@@ -75,28 +75,17 @@
 
 ## Simulation Architecture
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Architectural & Visual Engine</h3>
-      <ul>
-        <li><strong>OSM Urban Fabric</strong>: 23,322 buildings and 10,480 road segments clipped cleanly to an architectural diorama slab.</li>
-        <li><strong>Handcrafted Landmarks</strong>: Monas, Bundaran HI, Grand Indonesia, Plaza Indonesia, Sarinah, Istiqlal, Cathedral, Istana Merdeka, Stasiun Tanah Abang Baru (JPM & CC206 depot), Gambir, MRT Bundaran HI, Mall Taman Anggrek, Central Park & Tol Jakarta-Merak.</li>
-        <li><strong>Dual Render Modes</strong>: Switch live between <strong>Realism</strong> (PBR, PCSS contact-hardening shadows, GTAO, Kawase Bloom, AgX) and <strong>Ilustrasi (Cel)</strong>, in <strong>Ortho</strong> or <strong>Perspective</strong>.</li>
-        <li><strong>Pixel-Footprint LOD</strong>: Geometry-to-shader facade handoff driven by screen-space pixels-per-meter (<code>uPpm</code>) with TAA IGN dithering.</li>
-      </ul>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Living Jakarta & Weather</h3>
-      <ul>
-        <li><strong>Jakarta Multi-Modal Fleet</strong>: Cars, Bluebird / Green SM EV / Silverbird taxis, Gran Max / L300 vans, Colt Diesel / Fuso trucks, TransJakarta buses (busway + mixed arteries), Bajaj, Mikrolet & Gojek / Grab / ShopeeFood / Maxim motorbikes with strict toll bans.</li>
-        <li><strong>City Schedules (<code>Kerja</code> | <code>Jumat</code> | <code>CFD</code>)</strong>: Rush-hour arteries, Tanah Abang <em>ngetem</em>, Friday Istiqlal crowds, Sunday Thamrin-Sudirman Car Free Day, night PKL stalls & station ojol queues.</li>
-        <li><strong>Living Pedestrians & Transit</strong>: GPU skeletal walk / sit / chat / phone / jog states, umbrellas in rain, KRL & KAI Executive trains, commercial jets with contrails, helicopters & Ciliwung riverboats.</li>
-        <li><strong>Volumetric Sky & Weather</strong>: 6 procedural cloud archetypes, living cirrostratus with anvil blow-off, localized rain cells & storm lightning.</li>
-      </ul>
-    </td>
-  </tr>
-</table>
+### Architectural & Visual Engine
+- **OSM Urban Fabric**: 23,322 buildings and 10,480 road segments clipped cleanly to an architectural diorama slab.
+- **Handcrafted Landmarks**: Monas, Bundaran HI, Grand Indonesia, Plaza Indonesia, Sarinah, Istiqlal, Cathedral, Istana Merdeka, Stasiun Tanah Abang Baru (JPM & CC206 depot), Gambir, MRT Bundaran HI, Mall Taman Anggrek, Central Park & Tol Jakarta-Merak.
+- **Dual Render Modes**: Switch live between **Realism** (PBR, PCSS contact-hardening shadows, GTAO, Kawase Bloom, AgX) and **Ilustrasi (Cel)**, in **Ortho** or **Perspective**.
+- **Pixel-Footprint LOD**: Geometry-to-shader facade handoff driven by screen-space pixels-per-meter (`uPpm`) with TAA IGN dithering.
+
+### Living Jakarta & Weather
+- **Jakarta Multi-Modal Fleet**: Cars, Bluebird / Green SM EV / Silverbird taxis, Gran Max / L300 vans, Colt Diesel / Fuso trucks, TransJakarta buses (busway + mixed arteries), Bajaj, Mikrolet & Gojek / Grab / ShopeeFood / Maxim motorbikes with strict toll bans.
+- **City Schedules (`Kerja` | `Jumat` | `CFD`)**: Rush-hour arteries, Tanah Abang *ngetem*, Friday Istiqlal crowds, Sunday Thamrin-Sudirman Car Free Day, night PKL stalls & station ojol queues.
+- **Living Pedestrians & Transit**: GPU skeletal walk / sit / chat / phone / jog states, umbrellas in rain, KRL & KAI Executive trains, commercial jets with contrails, helicopters & Ciliwung riverboats.
+- **Volumetric Sky & Weather**: 6 procedural cloud archetypes, living cirrostratus with anvil blow-off, localized rain cells & storm lightning.
 
 <br/>
 
