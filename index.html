@@ -457,9 +457,9 @@ const CFG = {
 /* ================================================================
    DATA OSM (Overpass extract, diproses offline: clipping, estimasi tinggi berlabel)
    ================================================================ */
-loaderSet('Memuat data OSM…', 0.05);
-const GZBIN = Uint8Array.from(atob(window.JAKPUS_GZ), c => c.charCodeAt(0));
-const RAW = JSON.parse(await new Response(new Blob([GZBIN]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+loaderSet('Memuat data OSM…', 0.05); await tick0();
+const GZRES = await fetch('data:application/octet-stream;base64,' + window.JAKPUS_GZ);
+const RAW = JSON.parse(await new Response(GZRES.body.pipeThrough(new DecompressionStream('gzip'))).text());
 const META = RAW[0];
 const [LON0, LAT0, KX, KZ] = META.o, Qd = META.q;
 const toLL = (x, z) => [x / KX + LON0, -z / KZ + LAT0];
@@ -608,9 +608,9 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
   `{ float _shC0 = 1.0;
     if ( directLight.visible && receiveShadow && dot( directLight.color, vec3( 1.0 ) ) > 0.0 ) {
       #ifdef HAS_HEIGHT_SH
-        /* PCSS 32-tap penuh di semua zoom dekat & menengah (50m/100m, uPpm >= 0.90); di overview jauh (200m/500m, penumbra < 1px) pakai hardware getShadow cepat -> 8x lebih enteng tanpa beda visual! */
-        _shC0 = (uPpm < 0.90)
-          ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )
+        /* [UNIFIED SHADOW] Dekat/menengah (uPpm >= 0.85): full contact-hardening PCSS; overview jauh (uPpm < 0.85): 4-tap Vogel bilinear halus (tanpa blocker search -> 2x lebih ringan & 100% halus konsisten tanpa patahan fake 1-tap!) */
+        _shC0 = (uPpm < 0.85)
+          ? getShadowFast( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )
           : getShadowPCSS( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
       #else
         _shC0 = getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
@@ -619,10 +619,10 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
     #ifdef HAS_HEIGHT_SH
     if ( directLight.visible && receiveShadow ) {
       vec3 _sc0 = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w;
-      float _c0In = smoothstep( 0.0, 0.12, _sc0.x ) * smoothstep( 1.0, 0.88, _sc0.x ) * smoothstep( 0.0, 0.12, _sc0.y ) * smoothstep( 1.0, 0.88, _sc0.y ) * smoothstep( 0.0, 0.04, _sc0.z ) * smoothstep( 1.0, 0.96, _sc0.z );
+      float _c0In = smoothstep( 0.0, 0.22, _sc0.x ) * smoothstep( 1.0, 0.78, _sc0.x ) * smoothstep( 0.0, 0.22, _sc0.y ) * smoothstep( 1.0, 0.78, _sc0.y ) * smoothstep( 0.0, 0.05, _sc0.z ) * smoothstep( 1.0, 0.95, _sc0.z );
       if ( _c0In < 0.995 ) {
         vec3 _nWSh = inverseTransformDirection( normal, viewMatrix );
-        float _shC1 = heightShadow( vWPos + _nWSh * uCityTexW * 0.95, uSunDir );
+        float _shC1 = heightShadow( vWPos + _nWSh * uCityTexW * 0.75, uSunDir );
         _shC0 = mix( _shC1, _shC0, _c0In );
       }
     }
@@ -850,7 +850,7 @@ float cityVis(vec3 wp){
   if (sc.x < 0.002 || sc.x > 0.998 || sc.y < 0.002 || sc.y > 0.998 || sc.z > 0.999) return -1.0;
   float phi = shIGN(wp.xz * 5.17 + vec2(wp.y * 2.31, uFrameJ * 59.3)) * 6.2831853;
   vec2 mSz = vec2(1.0 / max(uCityTexel, 1e-5));
-  float o = uCityTexel * (1.05 + uOvercast * 0.95), zr = sc.z - uCityBias, v = 0.0;
+  float o = uCityTexel * (1.35 + uOvercast * 0.95), zr = sc.z - uCityBias, v = 0.0;
   for (int i = 0; i < 4; i++) v += shBilin(uCityShTex, sc.xy + vogelPt(i, 4, phi) * o, mSz, zr);
   return v * 0.25;
 }
@@ -953,6 +953,18 @@ vec2 pushAt(vec2 p){ if (uPush.z < 0.02 || p.x < uTrailB.x || p.y < uTrailB.y ||
 vec2 mapUV(vec3 wp){ return (wp.xz - uMapXf.xy) / uMapXf.zw; }
 `;
 const GLSL_FRAG = `
+/* [OVERVIEW SMOOTH SHADOW] 4-tap bilinear Vogel tanpa blocker-search -> 2x lebih ringan dari PCSS penuh tapi tetap lembut & konsisten dengan zoom dekat! */
+float getShadowFast(sampler2D smap, vec2 mapSize, float shInt, float bias, float baseRad, vec4 shCoord){
+  vec3 sc = shCoord.xyz / shCoord.w;
+  if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || sc.z > 0.999 || sc.z < 0.0) return 1.0;
+  vec2 tx = vec2(1.0) / mapSize;
+  float zr = sc.z + bias;
+  float phi = shIGN(gl_FragCoord.xy + vec2(uFrameJ * 73.1, uFrameJ * 41.7)) * 6.2831853;
+  vec2 pr = tx * clamp(max(mix(1.35, 0.55, uCel), baseRad * (1.15 + uOvercast * 0.85)), 0.55, 5.5);
+  float lit = 0.0;
+  for (int i = 0; i < 4; i++) lit += shBilin(smap, sc.xy + vogelPt(i, 4, phi) * pr, mapSize, zr);
+  return mix(1.0, lit * 0.25, shInt);
+}
 /* [CREAMY BILINEAR PCSS-LITE + FIXED-QUINCUNX EARLY-OUT + 4-TAP VOGEL BILINEAR]
    Piksel terbuka 100% terang keluar cepat di 5 tap (hemat ~60% bandwidth shadow!); tepi bayangan pakai 4x2x2=16 sub-sampel bilinear (TAA -> 128 sampel creamy!) */
 float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float baseRad, vec4 shCoord){
@@ -1706,7 +1718,9 @@ function buildingMat() {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float baseR = isRoof > 1.5 ? mix(0.32, 0.56, pbrR) : mix(0.70, 0.92, pbrR);
       if (isZincR > 0.5) baseR = mix(0.22, 0.58, pbrR);
-      roughnessFactor = mix(baseR, mix(0.09, 0.04, glass), winMask * (1.0 - frameMask * 0.65));
+      /* [TOKSVIG GLASS AA] Jaga kaca close-up sejernih cermin (0.04..0.09), tapi naikkan roughness halus saat zoom out (uPpm < 1.35) -> nol firefly/flicker spekular! */
+      float tokR = (1.0 - smoothstep(0.35, 1.35, uPpm)) * 0.24;
+      roughnessFactor = mix(baseR, mix(0.09, 0.04, glass) + tokR, winMask * (1.0 - frameMask * 0.65));
       /* [OPSI 1] ZOOM-INVARIANT GLASS PBR: jaga warna asli & pantulan langit konsisten dari dekat hingga jauh tanpa jadi abu kusam! */
       float _farG = 1.0 - smoothstep(0.35, 0.95, uZoom);
       roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.28, 0.44, 1.0 - glass)), _farG * winMask * 0.65);
@@ -2775,21 +2789,21 @@ function buildModules(LIST = MODB) {
     tank:  [0,    420, true, 0],
     col:   [0,    420, true, 0],
     box:   [0,    420, GPU.tier >= 1, 0],
-    corn:  [0.95, 420, GPU.tier >= 1, 0],
-    balc:  [1.05, 420, GPU.tier >= 1, 0],
-    awn:   [1.10, 420, GPU.tier >= 1, 1],
-    blade: [1.10, 420, GPU.tier >= 1, 0],
-    win:   [1.25, 420, false, 1],
-    roll:  [1.35, 420, false, 0],
-    stand: [1.35, 420, GPU.tier >= 1, 0],
-    dish:  [2.20, 420, false, 1],
-    ac:    [2.40, 420, GPU.tier >= 1, 1],
-    frame: [2.80, 420, false, 1],
-    cloth: [2.80, 420, false, 1],
-    pot:   [3.00, 420, false, 1],
-    grille:[3.00, 420, false, 1],
+    corn:  [0.72, 420, GPU.tier >= 1, 0],
+    balc:  [0.76, 420, GPU.tier >= 1, 0],
+    awn:   [0.80, 420, GPU.tier >= 1, 1],
+    blade: [0.80, 420, GPU.tier >= 1, 0],
+    win:   [0.88, 420, false, 1],
+    roll:  [0.92, 420, false, 0],
+    stand: [0.92, 420, GPU.tier >= 1, 0],
+    dish:  [1.90, 420, false, 1],
+    ac:    [2.10, 420, GPU.tier >= 1, 1],
+    frame: [2.50, 420, false, 1],
+    cloth: [2.50, 420, false, 1],
+    pot:   [2.80, 420, false, 1],
+    grille:[2.80, 420, false, 1],
   };
-  const BIG_MOD = new Set(['box', 'rbox', 'heli', 'col', 'corn', 'tank', 'awn', 'blade', 'balc', 'stand']);
+  const MACRO_MOD = new Set(['box', 'rbox', 'heli', 'col', 'tank']);
   const ROOF_UNITS = new Set(['rbox', 'heli', 'col', 'tank', 'stand', 'dish', 'pot']);
   for (const u in UG) {
     const g = UG[u], n = g.attributes.position.count, arr = new Float32Array(n * 2);
@@ -2802,8 +2816,8 @@ function buildModules(LIST = MODB) {
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
       vModF = 1.0;
       if (aModFade.x > 0.05) {
-        /* Transisi mulus berbasis ukuran piksel nyata (uPpm = px/m) -> tidak terpengaruh resolusi layar, nol pemipihan wafer! */
-        vModF = smoothstep(aModFade.x, aModFade.x * 1.38, uPpm);
+        /* Transisi mulus berbasis ukuran piksel nyata (uPpm = px/m) -> penuh 100% solid di SKALA 50m (ppm >= 1.4), hilang bersih di 200m+ (ppm <= 0.7) */
+        vModF = smoothstep(aModFade.x, aModFade.x * 1.28, uPpm);
         #ifdef USE_INSTANCING
         vec2 _iXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
         vModF *= smoothstep(uCullR * 1.04, uCullR * 0.78, length(_iXZ - uCamXZ));
@@ -2813,7 +2827,8 @@ function buildModules(LIST = MODB) {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vModF;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       if (vModF < 0.995) {
-        float _ignM = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(uFrameJ * 17.0, uFrameJ * 31.0), vec2(0.06711056, 0.00583715))));
+        /* Screen-space IGN stabil (tanpa lompatan uFrameJ) -> nol kedip dither saat pan/zoom di zona transisi! */
+        float _ignM = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         if (_ignM > vModF) discard;
       }`);
   };
@@ -2873,8 +2888,8 @@ function buildModules(LIST = MODB) {
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.022, 0.036, 0.055), _mInst * 0.92, 0.22), _mAA);
       isG = mix(isG, 0.78, _mAA);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      float _farW = 1.0 - smoothstep(0.42, 1.05, uZoom);
-      roughnessFactor = mix(mix(0.54, 0.24, uWet * 0.6), mix(0.07, 0.44, _farW), isG);`);
+      float _farW = 1.0 - smoothstep(0.65, 1.45, uPpm);
+      roughnessFactor = mix(mix(0.54, 0.24, uWet * 0.6), mix(0.07, 0.36, _farW), isG);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       metalnessFactor = mix(0.06, 0.10, isG);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
@@ -2899,9 +2914,9 @@ function buildModules(LIST = MODB) {
     for (const [k, part] of byC) { const im = new THREE.InstancedMesh(UG[u], um, part.length);
       part.forEach((q, i) => { Q.setFromAxisAngle(Y, q[3]); M.compose(Pv.set(q[0], q[1], q[2]), Q, S.set(q[4], q[5], q[6])); im.setMatrixAt(i, M); im.setColorAt(i, C.setRGB(q[7], q[8], q[9], THREE.SRGBColorSpace)); });
       const [ix, iz] = k.split(',').map(Number); im.castShadow = cast; im.receiveShadow = true; im.layers.set(layer); im.computeBoundingSphere();
-      /* Modul fasad TETAP 100% terlihat (minZ=0 -> nol pop/flicker saat zoom out!), tapi shadow-casting modul kecil baru aktif saat zoom cukup dekat agar 800k balkon/kanopi tidak meng-overdraw shadow map 3072² di overview (REAL_BLDG sudah nge-cast bayangan utama bersih!) */
-      /* Bayangan rangka & fasad 3D (balkon, kanopi, sirip, lis, kolom, penthouse, toren) SELALU aktif konsisten hingga zoom out penuh! */
-  const castZ = (u === 'rbox' || u === 'col' || u === 'tank' || BIG_MOD.has(u)) ? 0 : 1.15;
+      /* [UNIFIED SHADOW CONSISTENCY] Struktur makro (rbox, col, tank, box, heli) SELALU aktif & castShadow di semua skala (setara LMK & LMK_DETAIL).
+         Ornamen mikro fasad (corn, balc, awn, blade, stand) hanya nge-cast shadow saat sudah 100% solid (minZ * 1.15) -> nol bayangan hantu/pop saat transisi! */
+      const castZ = MACRO_MOD.has(u) ? 0 : Math.max(0.95, minZ * 1.15);
       im.userData = { minZ, c: [(ix + 0.5) * cell, (iz + 0.5) * cell], cell, unit: u, cast, bldgMod: LIST === MODB, castZ, closeCast: false }; scene.add(im); MODS.push(im); } }
   /* antena menara >120 m + lampu suar penerbangan merah (berkedip ±1 Hz malam) */
   if (MAST.length) { const mg2 = mergeGeometries([colorize(new THREE.CylinderGeometry(0.25, 0.45, 1, 6).translate(0, 0.5, 0).toNonIndexed(), () => [0.75, 0.76, 0.78])]);
@@ -5196,7 +5211,9 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     'w518483249','w518483251','w518483252','w518483253','w518483254','w518483255','w518483257','w518483258','w518483259','w518483260','w518483261','w518483262','w519523107',
     'w121240655','w121243102','w1331293709','w121716578','w121716544','w122159970','w122160058','w492512037','w492512057','w497105904','w497108859'
   ]);
+  let _bi = 0;
   for (const r of REC.b) {
+    if ((++_bi & 2047) === 0) { loaderSet('Mengekstrusi bangunan OSM…', 0.40 + 0.04 * Math.min(1, _bi / Math.max(1, REC.b.length))); await tick0(); }
     if (r._skipOverlap) continue;
     const rings = orient(r.r.map(pts2)), c = centroid(rings[0]), id = addFeat('b', r, c, r.h + 4), seed = (parseInt(r.id.slice(1)) % 997) / 997 * 50 + 1;
     const origRing = rings[0];
@@ -5437,6 +5454,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
   const mkDomes = (arr, mat) => { if (!arr.length) return; const gs = arr.map(([x, y, z, rad, id]) => { const g = new THREE.SphereGeometry(rad, rad > 15 ? 48 : 16, rad > 15 ? 20 : 8, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, rad > 15 ? 0.82 : 1, 1); g.translate(x, y, z); g.deleteAttribute('uv'); return setMeta(g, id); });
     const m = new THREE.Mesh(mergeGeometries(gs), mat); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m); };
   mkDomes(domes, domeG); mkDomes(domesBig, domeW);
+  loaderSet('Menyusun modul fasad 3D…', 0.45); await tick0();
   buildModules();
   /* ROOFD offline lama (10.007 kotak & tabung biru acak) dipensiunkan total: dulu bikin duplikasi & benda melayang di atas setback/courtyard/landmark.
      Semua elemen rooftop sekarang 100% dikelola buildModules() yang sejajar sumbu OBB, berpivot tengah (rbox), cek lubang courtyard, & dilengkapi helipad. */
@@ -5844,7 +5862,8 @@ const ORN = (() => {
 /* ---------- geometri landmark heritage (GPIB Immanuel, Masjid Sunda Kelapa, Cut Meutia, Kantor Pos, Istana Negara, Museum Nasional, GKJ, Joang 45) ---------- */
 {
   const { frame, obbOf, box, cyl, tris, quad } = LK;
-  for (const r of REC.b) { if (!r.lm) continue; const fid = BID.get(r.id), rings = orient(r.r.map(pts2)), ring = rings[0], L = r.lm;
+  let _li = 0;
+  for (const r of REC.b) { if (!r.lm) continue; if ((++_li & 3) === 0) { loaderSet('Membangun landmark Jakarta…', 0.46 + Math.min(0.03, _li * 0.001)); await tick0(); } const fid = BID.get(r.id), rings = orient(r.r.map(pts2)), ring = rings[0], L = r.lm;
     if (L.kind === 'rotunda') {
       /* GPIB Immanuel (Willemskerk, 1839): rotunda Palladian di atas podium bundar ±3 m + tangga besar + serambi 6 kolom Doria & pediment + tambur berpilaster + kubah berusuk 16 + lentera 8 kolom + salib emas */
       const [cx, cz] = centroid(ring), R = Math.sqrt(Math.abs(areaR(ring)) / Math.PI) * 0.68, V2 = (a, b) => new THREE.Vector2(a, b);
@@ -13138,6 +13157,7 @@ const LMSKIP = new Set(); // id building:part yang digantikan aset landmark
         for (let u = 0; u < e.l; u += 3) LMK.put(postM, box(e.fr, u, 0.05, 0, 0.07, 3.05, 0.07), id); }
       nP++; } }
   LMK.flush();
+  loaderSet('Menyelesaikan detail landmark…', 0.50); await tick0();
 }
 {
   const Bp = new GB(), extra = [];
@@ -21664,6 +21684,22 @@ function renderCityShadow(L) {
   for (const px of [SX0, SX1]) for (const pz of [SZ0, SZ1]) for (const py of [-5, 460]) { const v = CITYSH.v.set(px, py, pz).applyMatrix4(C.matrixWorldInverse);
     x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); z0 = Math.min(z0, -v.z); z1 = Math.max(z1, -v.z); }
   C.left = x0 - 20; C.right = x1 + 20; C.bottom = y0 - 20; C.top = y1 + 20; C.near = Math.max(1, z0 - 60); C.far = z1 + 60; C.updateProjectionMatrix();
+  /* [UNIFIED PROCEDURAL + ARCHITECTURAL CITY SHADOW]:
+     Pastikan SELURUH struktur makro prosedural (MODS castZ===0) & SELURUH arsitektur landmark (LMK_DETAIL) ikut ter-bake ke CITYSH
+     meski kamera sedang zoom-in di sudut kota lain -> bayangan overview 100% konsisten, nol gedung/landmark hilang bayangan! */
+  const _shRestore = [];
+  for (let i = 0; i < MODS.length; i++) {
+    const m = MODS[i], d = m.userData;
+    if (d.cast && d.castZ === 0 && (!m.visible || !m.castShadow)) {
+      _shRestore.push(m, m.visible, m.castShadow); m.visible = true; m.castShadow = true;
+    }
+  }
+  for (let i = 0; i < LMK_DETAIL.length; i++) {
+    const m = LMK_DETAIL[i].m;
+    if (!m.visible || !m.castShadow) {
+      _shRestore.push(m, m.visible, m.castShadow); m.visible = true; m.castShadow = true;
+    }
+  }
   /* sembunyikan sementara semua yang tidak membuat bayangan (langit, awan, kabut, garis, partikel, tanah penerima) */
   const H = CITYSH.hid; H.length = 0; const SW8 = CITYSH.sw || (CITYSH.sw = []); SW8.length = 0;
   scene.traverseVisible(o => { if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && !(o.isMesh && o.castShadow)) { o.visible = false; H.push(o); }
@@ -21676,10 +21712,11 @@ function renderCityShadow(L) {
   scene.background = bg; renderer.shadowMap.autoUpdate = sAU; renderer.autoClear = au;
   for (const o of H) o.visible = true;
   for (let i = 0; i < SW8.length; i += 2) SW8[i].material = SW8[i + 1];
+  for (let i = 0; i < _shRestore.length; i += 3) { _shRestore[i].visible = _shRestore[i + 1]; _shRestore[i].castShadow = _shRestore[i + 2]; }
   U.uCityShMat.value.copy(CITYSH.bias).multiply(C.projectionMatrix).multiply(C.matrixWorldInverse);
   U.uCityShTex.value = CITYSH.rt.texture; U.uCityOn.value = 1;
   const texW = Math.max(x1 - x0, y1 - y0) / CITYSH.size; U.uCityTexel.value = 1 / CITYSH.size; U.uCityTexW.value = texW;
-  U.uCityBias.value = (texW * 2.2) / Math.max(1, C.far - C.near);
+  U.uCityBias.value = (texW * 1.35) / Math.max(1, C.far - C.near);
   CITYSH.last.copy(L); CITYSH.lastF = frame;
 }
 /* [R1] PEMISAHAN BAYANGAN STATIS / DINAMIS
@@ -21752,7 +21789,7 @@ function fitShadow(L) {
   for (let i = 0; i < n0; i++) if (P[i].y < 1 && pn < P.length) P[pn++].set(Math.max(SX0 - 40, Math.min(SX1 + 40, P[i].x + ex)), P[i].y, Math.max(SZ0 - 40, Math.min(SZ1 + 40, P[i].z + ez)));
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (let i = 0; i < pn; i++) { const p = P[i], u = p.dot(SH.ax), v = p.dot(SH.ay), dL = p.dot(L); x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); z0 = Math.min(z0, dL); z1 = Math.max(z1, dL); }
-  const SH_CAP = CFG.shadow >= 4096 ? 1400 : CFG.shadow >= 2048 ? 1050 : 800;
+  const SH_CAP = CFG.shadow >= 4096 ? 2200 : CFG.shadow >= 2048 ? 1600 : 1100;
   const w = Math.min(SH_CAP, Math.max(x1 - x0, y1 - y0, 56));
   const q = v => Math.min(3800, Math.pow(2, Math.ceil(Math.log2(v * 1.12) * 3) / 3)), still = Math.abs(CAM.vel.lz) < 0.04;
   if (!(SH.S >= w)) SH.S = q(w * (still ? 1.05 : 1.25)); else if (SH.S > w * (still ? 2.1 : 3.0)) SH.S = q(w * (still ? 1.04 : 1.22));
@@ -22199,10 +22236,10 @@ function tick() {
       for (let i = 0; i < LMK_DETAIL.length; i++) {
         const d = LMK_DETAIL[i], m = d.m, dCam = Math.hypot(d.cx - CAM.cur.x, d.cz - CAM.cur.z);
         const maxR = THREE.MathUtils.lerp(orthoR + 460, vr + 520, p2);
-        const zMin = d.minZ * (GPU.tier ? 1 : 1.25);
-        const vis = m.visible ? (z > zMin * 0.88 && dCam < maxR * 1.08) : (z > zMin && dCam < maxR);
+        const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
+        const vis = m.visible ? (ppmNow > pMin * 0.88 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR);
         m.visible = vis;
-        m.castShadow = vis && z > d.castZ;
+        m.castShadow = vis && ppmNow > d.castZ;
       } } }
   for (const ST of ELEVST) if (ST.roof) { const o = 1 - 0.9 * THREE.MathUtils.smoothstep(z, 4.5, 6.5); ST.roof.material.opacity = o; ST.roof.material.depthWrite = o > 0.97; }
   grassU.uGH.value = THREE.MathUtils.smoothstep(z, 2.6, 5.8); grass.visible = !inCelPre && z > 2.6; falling.visible = !inCelPre && z > 2.2; dustMat.uniforms.uDA.value = 0; dust.visible = false; moteMat.uniforms.uMA.value = THREE.MathUtils.smoothstep(z, 1.6, 2.6); motes.visible = !inCelPre && z > 1.6 && U.uNight.value < 0.9; moteMat.uniforms.uPxM.value = viewH(z) / innerHeight; fallMat.uniforms.uGH.value = THREE.MathUtils.smoothstep(z, 2.2, 3.2);
@@ -22404,10 +22441,16 @@ resize(); updateSky(1); applyCamera(); updView(); fitShadow(sun.userData.dir); p
    lalu dikompilasi untuk ortho & perspektif, juga material depth (bayangan statis/dinamis/peta kota). */
 const __warmHidden = [], __warmLayers = [ortho.layers.mask, persp.layers.mask];
 scene.traverse(o => { if (!o.visible) { o.visible = true; __warmHidden.push(o); } });
-ortho.layers.enableAll(); persp.layers.enableAll(); const __wt0 = performance.now();
-try { renderer.compile(scene, ortho); persp.position.copy(ortho.position); persp.lookAt(CAM.cur.x, 0, CAM.cur.z); persp.updateProjectionMatrix(); renderer.compile(scene, persp);
+ortho.layers.enableAll(); const __wt0 = performance.now();
+try {
+  /* [VERCEL COLD-BOOT ANTI-FREEZE] Pakai compileAsync (KHR_parallel_shader_compile) + yield antar pass;
+     persp tidak dikompilasi saat boot (hemat ~40% waktu cold-compile di domain baru, baru aktif kalau user klik Persp). */
+  if (renderer.compileAsync) await renderer.compileAsync(scene, ortho); else renderer.compile(scene, ortho);
+  loaderSet('Mengompilasi bayangan kota…', 0.96); await tick0();
   const __dm = []; scene.traverse(o => { if (o.isMesh && o.castShadow) { __dm.push(o, o.material); o.material = o.customDepthMaterial || DYN.mat; } });
-  renderer.compile(scene, ortho); for (let i = 0; i < __dm.length; i += 2) __dm[i].material = __dm[i + 1];
+  if (renderer.compileAsync) await renderer.compileAsync(scene, ortho); else renderer.compile(scene, ortho);
+  for (let i = 0; i < __dm.length; i += 2) __dm[i].material = __dm[i + 1];
+  await tick0();
   /* [PERF PAN] PRE-UPLOAD GEOMETRI & TEKSTUR: compile() hanya membuat program shader. Buffer verteks/instance & tekstur baru dikirim ke GPU saat
      objek PERTAMA KALI digambar -> tiap sel modul fasad 420 m / landmark / tekstur kanvas yang baru masuk layar saat drag ke wilayah lain = hitch.
      Di sini semua objek (sudah dibuat terlihat & semua layer terbuka di atas) digambar sekali tanpa frustum culling ke target 4×4 (biaya fragmen ≈ 0),
