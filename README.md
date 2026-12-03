@@ -1,4 +1,7 @@
-# JakSim — Central Jakarta Real-Time Architectural Diorama
+# JakSim: Central Jakarta Real-Time Architectural Diorama
+
+> **Status: Under Active Development & Deployment · Open Source**
+> JakSim is fully open-sourced and actively evolving. Anyone is welcome to fork, experiment, and contribute new procedural or architectural assets, whether handwritten or built together with AI coding assistants (**Gemini**, **Claude**, etc.).
 
 An interactive WebGL2 / Three.js r180 architectural diorama and living-city simulation of **Central Jakarta (Jakarta Pusat)** built from real OpenStreetMap geometry: **23,322 buildings**, **10,480 road segments**, custom Jakarta landmarks, volumetric weather, and real-time multi-modal traffic.
 
@@ -56,6 +59,20 @@ Then open [http://127.0.0.1:8090/](http://127.0.0.1:8090/) in a WebGL2-capable b
 | Time of Day | Bottom dock slider, Play, or `LIVE` (WIB) |
 | Weather & Day Mode | `Auto` / `Cerah` / `Hujan` / `Badai` · `Kerja` / `Jumat` / `CFD` |
 | Camera / Style | `Ortho` / `Persp` · `Realism` / `Ilustrasi` (`C`) |
+
+## Open Source & Contributing (AI-Friendly Workflow)
+
+This project is **under active development and deployment**, and is **100% open source**. Anyone can build on top of JakSim or open Pull Requests to expand Jakarta's living cityscape.
+
+Because every building, landmark, prop, vehicle, and shader is written as **pure procedural Three.js / GLSL code** inside `index.html` (no proprietary 3D files or heavy build pipeline), contributors can rapidly prototype and generate new assets directly with **AI coding models such as Gemini or Claude**.
+
+### What You Can Build & Contribute
+
+- **Architectural Landmarks**: Iconic Jakarta towers, hotels, malls, ministries, colonial heritage buildings, mosques/churches, MRT/KRL/LRT stations, TransJakarta shelters, skybridges (JPO/JPM), flyovers, and elevated toll interchanges.
+- **Facade & Rooftop Modules**: Curtain-wall fins, louvers, balconies, ruko shophouse facades, Indonesian brand signboards, awnings, rooftop penthouses, helipads, cooling towers, billboards, and water tanks (*toren*).
+- **Procedural Street & Urban Props**: Street food stalls (*warung*, PKL tents, *gerobak*), bus stops, traffic lights, streetlamps, pedestrian plazas, fountains, river embankments, and tropical tree species.
+- **Living City & Mobility Assets**: Additional Indonesian vehicle types/liveries, train sets, riverboats, pedestrian animations, and Jakarta cultural or daily schedule events.
+- **Rendering & Simulation Upgrades**: Shader optimizations, lighting/weather presets, shadow/LOD improvements, or new interactive camera tools.
 
 ## Data Attribution
 
