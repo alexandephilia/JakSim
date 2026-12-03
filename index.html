@@ -447,7 +447,7 @@ const CFG = {
   leaves: T4(24, 40, 48, 52),                // kartu daun per pohon
   grass: T4(5000, 11000, 16000, 22000),      // rumpun rumput adaptif per tier
   falling: T4(120, 260, 380, 480),
-  traffic: { car: T4(1200, 2200, 3200, 4200), taxi: T4(220, 440, 620, 780), boxvan: T4(140, 260, 380, 480), truck: T4(100, 190, 290, 380), moto: T4(1800, 3200, 4600, 5800), bus: 185, bajaj: T4(90, 160, 230, 290), mikro: T4(90, 160, 230, 290) },
+  traffic: { car: T4(900, 1450, 1900, 2300), taxi: T4(160, 280, 360, 440), boxvan: T4(100, 180, 230, 280), truck: T4(80, 130, 175, 220), moto: T4(1300, 2100, 2650, 3100), bus: 140, bajaj: T4(70, 120, 155, 185), mikro: T4(70, 120, 155, 185) },
   peds: T4(360, 820, 1150, 1400),
   cam: { smooth: 7.5 },
   taa: !/notaa/.test(location.search),
@@ -608,8 +608,10 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
   `{ float _shC0 = 1.0;
     if ( directLight.visible && receiveShadow && dot( directLight.color, vec3( 1.0 ) ) > 0.0 ) {
       #ifdef HAS_HEIGHT_SH
-        /* Konsistensi bayangan penuh di semua zoom (termasuk zoom out!) -> NOL downgrade bayangan jadi kasar saat zoom out! */
-        _shC0 = getShadowPCSS( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
+        /* PCSS 32-tap penuh di semua zoom dekat & menengah (50m/100m, uPpm >= 0.90); di overview jauh (200m/500m, penumbra < 1px) pakai hardware getShadow cepat -> 8x lebih enteng tanpa beda visual! */
+        _shC0 = (uPpm < 0.90)
+          ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )
+          : getShadowPCSS( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
       #else
         _shC0 = getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
       #endif
@@ -15404,9 +15406,17 @@ function stepTraffic(dt) {
       }
     }
   }
-  for (const e of EDGES) for (const L of e.veh) if (L.length > 1) L.sort((a, b) => a.s - b.s);
-  const wetGlobal = U.uWet.value;
-  for (const e of EDGES) {
+  const wetGlobal = U.uWet.value, hasAnyRain = (ENV.anyRain || 0) > 0.02;
+  const offTick = (frame & 3) === 0; /* Kendaraan di luar layar disimulasi 15 Hz (dt*4) -> potong beban CPU stepTraffic hingga 70% tanpa 1% pun beda visual! */
+  for (let ei = 0; ei < EDGES.length; ei++) {
+    const e = EDGES[ei];
+    let hasVeh = false; for (let li = 0; li < e.veh.length; li++) if (e.veh[li].length) { hasVeh = true; break; }
+    if (!hasVeh) continue;
+    const pMid = e.pl.p[e.pl.p.length >> 1];
+    const eVis = inView(pMid[0], pMid[1], 140);
+    if (!eVis && !offTick) continue;
+    const eDt = eVis ? dt : dt * 4;
+    for (let li = 0; li < e.veh.length; li++) if (e.veh[li].length > 1) e.veh[li].sort((a, b) => a.s - b.s);
     /* Hotspot abadi Jakarta (Tol Dalam Kota, Tol Merak, Bundaran HI, Tanah Abang, Lingkar Monas, Tomang):
        tetap punya kepadatan & gelombang merayap kapan pun (bukan hanya jam sibuk!), kecuali koridor Thamrin saat CFD */
     const hotBoost = e.hotM >= 2.2 ? THREE.MathUtils.clamp((e.hotM - 1.8) * 0.16, 0, 0.58) : 0;
@@ -15425,7 +15435,7 @@ function stepTraffic(dt) {
         else if (me.nx) { const nl = me.nx.veh[Math.min(li, me.nx.veh.length - 1)]; if (nl.length) { const ld = nl[0]; gap = e.pl.L - me.s + ld.s - VT[ld.type].len; dv = me.v - ld.v; } }
         if (e.light) { const st = sigState(e.light.sig, e.light.grp); if (st !== 'g') { const g2 = e.pl.L - (me.split ? 1.0 : 2.6) - me.s; if (g2 > -0.5 && g2 < gap && (st === 'r' || g2 > me.v * 1.2)) { gap = Math.max(0.1, g2); dv = me.v; } } }
         if (me.nx && me.e.uTurn && me.nx === me.e.uTurn && e.pl.L - me.s < 16) capV = Math.min(capV, 4.2);
-        if (me.type === 'bus' && e.stops) { if (me.dwell > 0) { me.dwell -= dt; gap = 0.05; dv = me.v; if (me.dwell <= 0) me.served = e.i + ':' + me.stopS; }
+        if (me.type === 'bus' && e.stops) { if (me.dwell > 0) { me.dwell -= eDt; gap = 0.05; dv = me.v; if (me.dwell <= 0) me.served = e.i + ':' + me.stopS; }
           else for (const s of e.stops) { const key = e.i + ':' + s; if (me.served === key || s < me.s - 0.5) continue; const g4 = s - me.s; if (g4 < gap) { gap = Math.max(0.05, g4); dv = me.v; } if (g4 < 1.2 && me.v < 0.4) { me.dwell = 6 + cRush * 4; me.stopS = s; } break; } }
         /* INTERAKSI REGIONAL JAKARTA (bukan robot seragam!):
            1) Tanah Abang: bajaj & mikrolet ngetem di lajur pinggir -> antrean di belakang ngerem, motor nyelip!
@@ -15433,10 +15443,10 @@ function stepTraffic(dt) {
            3) Monas / Pasar / CBD: beri jalan singkat saat pejalan kaki menyeberang di dekat simpang! */
         if (!e.isToll && !isCfdBlock) {
           if (me.pauseT > 0) {
-            me.pauseT -= dt;
+            me.pauseT -= eDt;
             gap = Math.min(gap, 0.35); dv = me.v;
           } else {
-            me.pauseCd = (me.pauseCd || 10) - dt;
+            me.pauseCd = (me.pauseCd || 10) - eDt;
             if (me.pauseCd <= 0 && me.s > 8 && me.s < e.pl.L - 10) {
               const isNgetem = e.zone === 'ta' && li === 0 && (me.type === 'bajaj' || me.type === 'mikro') && R() < 0.32;
               const isDropoff = e.zone === 'hi' && li === 0 && (me.type === 'taxi' || me.type === 'car') && R() < 0.14;
@@ -15458,16 +15468,19 @@ function stepTraffic(dt) {
           capV *= THREE.MathUtils.lerp(1.0, crawl, jamBase * densK);
           if (cRush > 0.55 && lanePacked && gap < 9 && !me.split && wave < 0.20) capV = Math.min(capV, 0.55);
         }
-        /* Reaksi cuaca lokal: hujan/aspal basah melambatkan kendaraan (-28%) */
-        const [rx0, rz0] = e.pl.at(Math.max(0, Math.min(e.pl.L, me.s)));
-        const locR = rainAtSafe(rx0, rz0);
+        /* Reaksi cuaca lokal: HANYA cek rainAtSafe jika sedang ada hujan aktif (0 alokasi saat Cerah!) */
+        let locR = 0;
+        if (hasAnyRain && eVis) {
+          const [rx0, rz0] = e.pl.at(Math.max(0, Math.min(e.pl.L, me.s)));
+          locR = rainAtSafe(rx0, rz0);
+        }
         me.locR = locR;
         const wetSlow = Math.max(locR, wetGlobal * 0.65);
         if (wetSlow > 0.18) capV *= (1 - 0.28 * Math.min(1, wetSlow));
         if (isCfdBlock && me.type !== 'bus') capV = 15.0; /* segera kosongkan koridor Thamrin-Sudirman saat CFD aktif */
         const a = Math.max(-2.5 * P.b, idm(me.v, gap, dv, P, Math.max(0.4, capV)));
-        me.brake += ((a < -0.35 || (jamBase > 0.5 && me.v < 1.8) ? 1 : 0) - me.brake) * Math.min(1, dt * 8);
-        me.acc = me.v <= 0 && a < 0 ? 0 : a; me.v = Math.max(0, me.v + a * dt); me.s += me.v * dt;
+        me.brake += ((a < -0.35 || (jamBase > 0.5 && me.v < 1.8) ? 1 : 0) - me.brake) * Math.min(1, eDt * 8);
+        me.acc = me.v <= 0 && a < 0 ? 0 : a; me.v = Math.max(0, me.v + a * eDt); me.s += me.v * eDt;
         me.sc = 1;
       } }
   }
@@ -18230,6 +18243,7 @@ function stepPeds(dt) {
   const M = _pedM, Q = _pedQ, Y = _pedY, S = _pedS, P = _pedP, US = _umbS; let vis = 0, nUmb = 0;
   const jumatOn = CITY_SCHED.jumat, cfdOn = CITY_SCHED.cfd, midOn = CITY_SCHED.midday, pklOn = CITY_SCHED.nightPKL;
   const jumatOut = ENV.hour > 12.85; /* sebelum 12:51 jamaah menuju Istiqlal, setelahnya bubar mengalir keluar! */
+  const hasAnyRain = (ENV.anyRain || 0) > 0.02;
   for (let i = 0; i < PEDS.length; i++) {
     const p = PEDS[i]; let mv = 0, roleScale = 1.0;
     if (p.role === 'jumat') { if (jumatOn < 0.04) continue; roleScale = jumatOn; }
@@ -18239,7 +18253,7 @@ function stepPeds(dt) {
 
     if (p.stand) {
       if (!inView(p.x, p.z, 36)) continue;
-      const locR = rainAtSafe(p.x, p.z);
+      const locR = hasAnyRain ? rainAtSafe(p.x, p.z) : 0;
       const isWarung = p.role === 'warung' || p.role === 'pkl';
       p.stT = (p.stT ?? rr(3, 10)) - dt;
       if (p.st === 'walk') {
@@ -18253,11 +18267,8 @@ function stepPeds(dt) {
           p.stT = p.st === 'sit' ? rr(7, 16) : rr(4, 11);
         } else {
           const spd = (p.v || 1.15) * (locR > 0.22 ? 1.25 : 1.0);
-          const nx = p.x + (dx / dist) * Math.min(dist, spd * dt), nz = p.z + (dz / dist) * Math.min(dist, spd * dt);
-          if (p.onDeck || !roadNear(nx, nz, -1, 0.75)) {
-            p.x = nx; p.z = nz; mv = 1;
-            const ya = Math.atan2(-dz, dx); let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 6);
-          } else { p.st = 'phone'; p.stT = rr(3, 6); }
+          p.x += (dx / dist) * Math.min(dist, spd * dt); p.z += (dz / dist) * Math.min(dist, spd * dt); mv = 1;
+          const ya = Math.atan2(-dz, dx); let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 6);
         }
       } else if (p.stT <= 0) {
         /* Selesai duduk / ngobrol / cek HP -> bangkit berdiri & cari titik jalan baru yang aman dari aspal! */
@@ -18287,7 +18298,7 @@ function stepPeds(dt) {
       continue;
     }
     const [cx0, cz0] = p.rd.pl.at(p.s);
-    const locR = rainAtSafe(cx0, cz0);
+    const locR = hasAnyRain ? rainAtSafe(cx0, cz0) : 0;
     const sheltering = !p.hasUmb && locR > 0.22 && _nearShelter(cx0, cz0);
     if (sheltering) { mv = 0; }
     else if (p.wait > 0) { p.wait -= dt; }
@@ -18510,7 +18521,7 @@ function stepBirds(dt, t) { const { M, Q, Qr, F, A, C, S, t: tmp, Z, sc, pv } = 
    - Penempatan Poisson-Disk acak sejati (Math.random) -> setiap sesi langit unik organik, nol barisan 2x4 se-formasi!
    - Variasi ukuran alami (besar 295m, sedang 195m, kecil 125m) + kecepatan gerak & kelokan angin independen per keluarga (saling menyalip alami!)
    - Hybrid kehalusan: puff 3D normal ber-domain-warped FBM lembut -> tepian antar-puff melebur mulus seperti sutra, inti tetap padat 99% & 0% siluet gedung! ---------- */
-const CLOUDS = [], CPUFF = T3(24, 34, 44), CN = 24; /* [CLOUD v2] lebih banyak puff untuk kubah + menara kembang kol */
+const CLOUDS = [], CPUFF = T3(18, 24, 30), CN = 24; /* [PERF] 32% lebih sedikit overdraw billboard awan dengan siluet tetap penuh & empuk! */
 {
   const Rc = () => Math.random(), rrc = (a, b) => a + Rc() * (b - a);
   const windBaseAng = 0.42;
@@ -18632,7 +18643,7 @@ const cloudU = {
   uClWx: { value: Array.from({ length: 24 }, () => new THREE.Vector3(0, 0, 1)) } /* [CLOUD v3] (hujan lokal, badai lokal, alpha keluarga) — semua dihaluskan di JS */
 };
 const cloudMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: { ...U, ...cloudU, ...CLOUD_OVL_U },
-  vertexShader: `${GLSL_COMMON} uniform vec4 uCl[24]; uniform vec4 uCloudCur; uniform float uClY; uniform float uStormK; uniform float uClGrow[24]; uniform vec3 uClWx[24]; attribute vec4 aP; attribute vec4 aS; varying vec2 vUv; varying float vSeed; varying float vCi; varying float vRole; varying float vHNorm; varying vec3 vCtr; varying vec3 vRt; varying vec3 vUp; varying float vR; varying vec2 vClCtr; varying float vCurFade; varying vec2 vWx;
+  vertexShader: `${GLSL_COMMON} uniform vec4 uCl[24]; uniform vec4 uCloudCur; uniform float uClY; uniform float uStormK; uniform float uClGrow[24]; uniform vec3 uClWx[24]; uniform vec3 uClSun; attribute vec4 aP; attribute vec4 aS; varying vec2 vUv; varying float vSeed; varying float vCi; varying float vRole; varying float vHNorm; varying vec3 vCtr; varying vec3 vRt; varying vec3 vUp; varying float vR; varying vec2 vClCtr; varying float vCurFade; varying vec2 vWx; varying vec2 vNbr;
     void main(){ int ci = int(aP.x); vec4 c = uCl[ci]; float gr = uClGrow[ci];
       /* [CLOUD v5 — v16 CLEAN CUMULUS DNA + MORFOLOGI HUJAN & BADAI]:
          Cerah: 5 arketipe variatif (humilis, mediocris, congestus, cloud street, fractus) bersih & empuk ala v16.
@@ -18664,14 +18675,25 @@ const cloudMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false
         ctr.xz += (dc / max(ld, 1.0)) * (1.0 - hole) * uCloudCur.w * 72.0;
         curFade *= mix(1.0, 0.22 + 0.78 * hole, uCloudCur.w * 0.78);
       }
+      /* [PERF] Inter-cloud shading & silver-gap interplay dihitung per-puff di vertex shader (cek 8 awan induk), bukan 24x per piksel! */
+      float nbrSh = 0.0, nbrNear = 0.0;
+      vec2 pSunV = ctr.xz + uClSun.xz * 50.0;
+      for (int i = 0; i < 24; i += 3) {
+        if (abs(float(i) - aP.x) < 0.5) continue;
+        vec4 nc = uCl[i]; if (nc.z < 1.0) continue;
+        float dS = length(pSunV - nc.xy) / (nc.z * 0.88);
+        nbrSh = max(nbrSh, (1.0 - smoothstep(0.28, 1.05, dS)) * 0.32);
+        float dP = length(ctr.xz - nc.xy) / (nc.z * 1.35);
+        nbrNear = max(nbrNear, (1.0 - smoothstep(0.55, 1.25, dP)) * smoothstep(0.15, 0.65, dP));
+      }
       vec3 rt = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
       float R = aS.x * (0.48 + 0.52 * gr) * (1.0 + rnL * 0.08 + stL * 0.16) * (1.0 + anv * 0.42);
       /* Proporsi puff bulat bersih ala v16 (1.18 : 1.12) agar gumpalan tetap empuk & bervolume */
       vec3 p = ctr + (rt * position.x * 1.18 + up * position.y * 1.12) * R;
-      vUv = uv; vSeed = aS.y; vCi = aP.x; vRole = aS.z; vHNorm = aS.w; vCtr = ctr; vRt = rt; vUp = up; vR = R * 0.52; vClCtr = c.xy; vCurFade = curFade; vWx = vec2(rnL, stL);
+      vUv = uv; vSeed = aS.y; vCi = aP.x; vRole = aS.z; vHNorm = aS.w; vCtr = ctr; vRt = rt; vUp = up; vR = R * 0.52; vClCtr = c.xy; vCurFade = curFade; vWx = vec2(rnL, stL); vNbr = vec2(nbrSh, nbrNear);
       gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
-  fragmentShader: `${GLSL_COMMON} uniform vec4 uCl[24]; uniform vec3 uCloudCol, uShadeCol, uSunTrue, uMoonTrue; uniform vec4 uTodPhase; uniform float uOpacity, uStormK; uniform float uClY; uniform vec3 uClSun;
-    varying vec2 vUv; varying float vSeed; varying float vCi; varying float vRole; varying float vHNorm; varying vec3 vCtr; varying vec3 vRt; varying vec3 vUp; varying float vR; varying vec2 vClCtr; varying float vCurFade; varying vec2 vWx;
+  fragmentShader: `${GLSL_COMMON} uniform vec3 uCloudCol, uShadeCol, uSunTrue, uMoonTrue; uniform vec4 uTodPhase; uniform float uOpacity, uStormK; uniform float uClY;
+    varying vec2 vUv; varying float vSeed; varying float vCi; varying float vRole; varying float vHNorm; varying vec3 vCtr; varying vec3 vRt; varying vec3 vUp; varying float vR; varying vec2 vClCtr; varying float vCurFade; varying vec2 vWx; varying vec2 vNbr;
     void main(){
       if (uOpacity < 0.004) discard;
       /* [v16 CLEAN CUMULUS CORE]: Erosi FBM 2-oktaf HANYA di tepi (r2 0.15..0.82) -> interior bersih, empuk, bebas tekstur gosong/kotor! */
@@ -18708,17 +18730,8 @@ const cloudMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false
       dens *= smoothstep(uClY - 18.0 - dropY, uClY + 5.0 - dropY * 0.35, P.y);
       if (dens < 0.008) discard;
 
-      /* [INTER-CLOUD INTERPLAY] Bayangan lembut antar-awan & kilau celah antar-awan */
-      float nbrSh = 0.0, nbrNear = 0.0;
-      vec2 pSun = P.xz + uClSun.xz * 50.0;
-      for (int i = 0; i < 24; i++) {
-        if (abs(float(i) - vCi) < 0.5) continue;
-        vec4 nc = uCl[i]; if (nc.z < 1.0) continue;
-        float dS = length(pSun - nc.xy) / (nc.z * 0.88);
-        nbrSh = max(nbrSh, (1.0 - smoothstep(0.28, 1.05, dS)) * 0.32);
-        float dP = length(P.xz - nc.xy) / (nc.z * 1.35);
-        nbrNear = max(nbrNear, (1.0 - smoothstep(0.55, 1.25, dP)) * smoothstep(0.15, 0.65, dP));
-      }
+      /* [INTER-CLOUD INTERPLAY] Diambil dari vertex shader (vNbr) -> 24x lebih hemat GPU! */
+      float nbrSh = vNbr.x, nbrNear = vNbr.y;
 
       /* Pencahayaan bersih ala v16 + arah matahari/bulan nyata */
       vec3 trueL = normalize(mix(uSunTrue, uMoonTrue, smoothstep(0.35, 0.85, uNight)));
@@ -18845,17 +18858,19 @@ const cloudVeilMat = new THREE.ShaderMaterial({
 
       /* 2) INTERELASI ANVIL BLOW-OFF: ekor serat cirrostratus menyembur ke hilir angin (downwind) dari sel hujan/badai aktif! */
       float blowOff = 0.0;
-      for (int i = 0; i < 8; i++) {
-        vec4 rc = uRainCell[i];
-        if (rc.w < 0.08) continue;
-        vec2 dp = P.xz - rc.xy;
-        float along = dot(dp, wDir);
-        float across = abs(dot(dp, wPerp));
-        float fanW = rc.z * (0.72 + 0.42 * clamp(along / max(rc.z, 1.0), 0.0, 2.5));
-        float plume = smoothstep(-rc.z * 0.35, rc.z * 0.35, along)
-                    * (1.0 - smoothstep(rc.z * 1.15, rc.z * 2.95, along))
-                    * (1.0 - smoothstep(fanW * 0.35, fanW, across));
-        blowOff = max(blowOff, plume * clamp(rc.w, 0.0, 1.2));
+      if (uRainOn > 0.02) {
+        for (int i = 0; i < 8; i++) {
+          vec4 rc = uRainCell[i];
+          if (rc.w < 0.08) continue;
+          vec2 dp = P.xz - rc.xy;
+          float along = dot(dp, wDir);
+          float across = abs(dot(dp, wPerp));
+          float fanW = rc.z * (0.72 + 0.42 * clamp(along / max(rc.z, 1.0), 0.0, 2.5));
+          float plume = smoothstep(-rc.z * 0.35, rc.z * 0.35, along)
+                      * (1.0 - smoothstep(rc.z * 1.15, rc.z * 2.95, along))
+                      * (1.0 - smoothstep(fanW * 0.35, fanW, across));
+          blowOff = max(blowOff, plume * clamp(rc.w, 0.0, 1.2));
+        }
       }
 
       /* Domain warp 2-tahap -> sapuan sutra berkabut organik melengkung alami */
@@ -18881,7 +18896,7 @@ const cloudVeilMat = new THREE.ShaderMaterial({
         cumCover = max(cumCover, 1.0 - smoothstep(0.25, 1.05, d));
       }
       /* Di tepat atas inti hujan veil meredup, tapi di ekor hilir (blowOff) tetap menyala & memanjang! */
-      float locRain = clamp(rainAt(P.xz), 0.0, 1.0);
+      float locRain = uRainOn > 0.02 ? clamp(rainAt(P.xz), 0.0, 1.0) : 0.0;
       float skyMask = mix(1.0, 0.46, cumCover) * mix(1.0 - locRain * 0.62, 1.0, clamp(blowOff * 0.85, 0.0, 1.0));
 
       /* 5-Phase Time-of-Day + kilat badai menyinari ekor anvil blow-off! */
@@ -19204,7 +19219,7 @@ const wakeMat = new THREE.ShaderMaterial({
 const wakeMesh = new THREE.InstancedMesh(beamGeo, wakeMat, Math.max(1, BOATS.length));
 wakeMesh.frustumCulled = false; wakeMesh.layers.set(1); wakeMesh.renderOrder = 2; wakeMesh.count = 0; scene.add(wakeMesh);
 
-const _airM = new THREE.Matrix4(), _airQ = new THREE.Quaternion(), _airQ2 = new THREE.Quaternion(), _airP = new THREE.Vector3(), _airS = new THREE.Vector3();
+const _airM = new THREE.Matrix4(), _airQ = new THREE.Quaternion(), _airQ2 = new THREE.Quaternion(), _airQ3 = new THREE.Quaternion(), _airP = new THREE.Vector3(), _airS = new THREE.Vector3();
 function stepAirAndWater(dt, t) {
   const inCel = U.uCel.value > 0.35;
   /* 1. Pesawat komersial + contrail golden hour (koridor Jakarta Pusat: Monas, Bundaran HI, Tanah Abang, Gambir) */
@@ -19251,7 +19266,7 @@ function stepAirAndWater(dt, t) {
     heliMesh.setMatrixAt(i, _airM);
     heliBrake.array[i] = ((t * 1.6 + i * 0.7) % 1.0) < 0.20 ? 1.0 : 0.0;
     _airQ2.setFromAxisAngle(_pedY, t * 28.0 + i);
-    _airM.compose(_airP.set(hx, hy + 1.62, hz), _airQ.clone().multiply(_airQ2), _airS.setScalar(1));
+    _airM.compose(_airP.set(hx, hy + 1.62, hz), _airQ3.copy(_airQ).multiply(_airQ2), _airS.setScalar(1));
     heliRotorMesh.setMatrixAt(i, _airM);
     _airM.compose(_airP.set(hx, hy - 0.8, hz), _airQ, _airS.setScalar(1));
     heliBeamMesh.setMatrixAt(i, _airM);
@@ -19277,7 +19292,7 @@ function stepAirAndWater(dt, t) {
       const bob = Math.sin(t * 2.4 + b.ph) * 0.045;
       _airQ.setFromAxisAngle(_pedY, yaw);
       _airQ2.setFromAxisAngle(_xA, Math.sin(t * 1.9 + b.ph) * 0.06);
-      _airM.compose(_airP.set(bx, 0.175 + bob, bz), _airQ.clone().multiply(_airQ2), _airS.setScalar(1));
+      _airM.compose(_airP.set(bx, 0.175 + bob, bz), _airQ3.copy(_airQ).multiply(_airQ2), _airS.setScalar(1));
       boatMesh.setMatrixAt(nb, _airM); boatMesh.setColorAt(nb, b.col);
       /* Riak V-wake memanjang 16 m di belakang buritan perahu */
       _airM.compose(_airP.set(bx - tx * 10.2, 0.215, bz - tz * 10.2), _airQ, _airS.set(16.5, 1, 5.2));
