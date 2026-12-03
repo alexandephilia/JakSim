@@ -1,79 +1,179 @@
-# JakSim: Central Jakarta Real-Time Architectural Diorama
+<div align="center">
 
-> **Status: Under Active Development & Deployment · Open Source**
-> JakSim is fully open-sourced and actively evolving. Anyone is welcome to fork, experiment, and contribute new procedural or architectural assets, whether handwritten or built together with AI coding assistants (**Gemini**, **Claude**, etc.).
+<h1>JakSim</h1>
 
-An interactive WebGL2 / Three.js r180 architectural diorama and living-city simulation of **Central Jakarta (Jakarta Pusat)** built from real OpenStreetMap geometry: **23,322 buildings**, **10,480 road segments**, custom Jakarta landmarks, volumetric weather, and real-time multi-modal traffic.
+<p>
+  <strong>Central Jakarta Real-Time Architectural Diorama & Living-City Simulation</strong><br/>
+  Pure WebGL2 & Three.js r180 · Built from Real OpenStreetMap Geometry · Zero Build Step
+</p>
 
-![Central Jakarta Sunrise Overview](docs/screenshots/jakarta-sunrise-overview.jpg)
+<p>
+  <img src="https://img.shields.io/badge/STATUS-UNDER%20DEPLOYMENT-d97706?style=flat-square" alt="Status: Under Deployment"/>
+  <img src="https://img.shields.io/badge/LICENSE-OPEN%20SOURCE-16a34a?style=flat-square" alt="Open Source"/>
+  <img src="https://img.shields.io/badge/ENGINE-THREE.JS%20r180%20%2F%20WEBGL2-18181b?style=flat-square" alt="Three.js r180 WebGL2"/>
+  <img src="https://img.shields.io/badge/WORKFLOW-GEMINI%20%2F%20CLAUDE%20READY-2563eb?style=flat-square" alt="AI-Friendly Procedural"/>
+</p>
+
+<p>
+  <a href="#visual-showcase">Showcase</a> &nbsp;·&nbsp;
+  <a href="#simulation-architecture">Architecture</a> &nbsp;·&nbsp;
+  <a href="#contribute-procedural-assets">Build with AI</a> &nbsp;·&nbsp;
+  <a href="#run-locally">Run Locally</a>
+</p>
+
+<br/>
+
+<img src="docs/screenshots/jakarta-sunrise-overview.jpg" alt="Central Jakarta Sunrise Overview" width="100%"/>
+
+<br/>
+
+<table>
+  <tr>
+    <td align="center"><strong>23,322</strong><br/><sub>OSM Buildings</sub></td>
+    <td align="center"><strong>10,480</strong><br/><sub>Road Segments</sub></td>
+    <td align="center"><strong>5-Phase</strong><br/><sub>Physical Sky & ToD</sub></td>
+    <td align="center"><strong>100% Code</strong><br/><sub>Procedural Three.js / GLSL</sub></td>
+  </tr>
+</table>
+
+</div>
+
+<br/>
+
+> [!NOTE]
+> **Under Active Development & Deployment · Open Source**
+> JakSim is actively being built and deployed in the open. Anyone can fork this repo, customize Central Jakarta, or submit Pull Requests for new architectural landmarks and procedural street assets, either by hand or paired with **Gemini** / **Claude**.
+
+<br/>
 
 ## Visual Showcase
 
-### Bundaran HI · Jl. M.H. Thamrin CBD
-![Bundaran HI & Thamrin CBD](docs/screenshots/bundaran-hi-cbd.jpg)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/bundaran-hi-cbd.jpg" alt="Bundaran HI & Thamrin CBD" width="100%"/>
+      <p align="center"><strong>Bundaran HI · Jl. M.H. Thamrin CBD</strong><br/><sub>Golden-hour raking light, Fresnel glass glints, Monumen Selamat Datang & TransJakarta corridor</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/tomang-taman-anggrek.jpg" alt="Simpang Susun Tomang & Taman Anggrek" width="100%"/>
+      <p align="center"><strong>Simpang Susun Tomang · Mall Taman Anggrek</strong><br/><sub>Multi-level Tol Jakarta-Merak interchange, elevated ramps & strict tollway traffic rules</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/central-park-podomoro.jpg" alt="Central Park & Podomoro City" width="100%"/>
+      <p align="center"><strong>Central Park · Podomoro City</strong><br/><sub>Custom tower massing, curved podiums, pedestrian skybridge & pixel-footprint facade LOD</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/jakarta-localized-rain.jpg" alt="Localized Rain over Monas" width="100%"/>
+      <p align="center"><strong>Localized Tropical Rain · Monas</strong><br/><sub>Volumetric cumulus & cirrostratus veil, isolated rain cells, wet reflections & lightning</sub></p>
+    </td>
+  </tr>
+</table>
 
-### Simpang Susun Tomang · Mall Taman Anggrek · Tol Jakarta–Merak
-![Simpang Susun Tomang & Taman Anggrek](docs/screenshots/tomang-taman-anggrek.jpg)
+<br/>
 
-### Central Park · Podomoro City · West Corridor
-![Central Park & Podomoro City](docs/screenshots/central-park-podomoro.jpg)
+## Simulation Architecture
 
-### Localized Tropical Rain & Volumetric Clouds over Monas
-![Localized Rain over Monas](docs/screenshots/jakarta-localized-rain.jpg)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Architectural & Visual Engine</h3>
+      <ul>
+        <li><strong>OSM Urban Fabric</strong>: 23,322 buildings and 10,480 road segments clipped cleanly to an architectural diorama slab.</li>
+        <li><strong>Handcrafted Landmarks</strong>: Monas, Bundaran HI, Grand Indonesia, Plaza Indonesia, Sarinah, Istiqlal, Cathedral, Istana Merdeka, Stasiun Tanah Abang Baru (JPM & CC206 depot), Gambir, MRT Bundaran HI, Mall Taman Anggrek, Central Park & Tol Jakarta-Merak.</li>
+        <li><strong>Dual Render Modes</strong>: Switch live between <strong>Realism</strong> (PBR, PCSS contact-hardening shadows, GTAO, Kawase Bloom, AgX) and <strong>Ilustrasi (Cel)</strong>, in <strong>Ortho</strong> or <strong>Perspective</strong>.</li>
+        <li><strong>Pixel-Footprint LOD</strong>: Geometry-to-shader facade handoff driven by screen-space pixels-per-meter (<code>uPpm</code>) with TAA IGN dithering.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Living Jakarta & Weather</h3>
+      <ul>
+        <li><strong>Jakarta Multi-Modal Fleet</strong>: Cars, Bluebird / Green SM EV / Silverbird taxis, Gran Max / L300 vans, Colt Diesel / Fuso trucks, TransJakarta buses (busway + mixed arteries), Bajaj, Mikrolet & Gojek / Grab / ShopeeFood / Maxim motorbikes with strict toll bans.</li>
+        <li><strong>City Schedules (<code>Kerja</code> | <code>Jumat</code> | <code>CFD</code>)</strong>: Rush-hour arteries, Tanah Abang <em>ngetem</em>, Friday Istiqlal crowds, Sunday Thamrin-Sudirman Car Free Day, night PKL stalls & station ojol queues.</li>
+        <li><strong>Living Pedestrians & Transit</strong>: GPU skeletal walk / sit / chat / phone / jog states, umbrellas in rain, KRL & KAI Executive trains, commercial jets with contrails, helicopters & Ciliwung riverboats.</li>
+        <li><strong>Volumetric Sky & Weather</strong>: 6 procedural cloud archetypes, living cirrostratus with anvil blow-off, localized rain cells & storm lightning.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
-## Key Systems & Features
+<br/>
 
-### Architectural & Landmark Geometry
-- **Real OSM Urban Fabric**: 23,322 buildings and 10,480 road segments scaled cleanly on an isometric/perspective diorama slab with pixel-footprint (`ppm`) Geometry-to-Shader facade handoff and TAA IGN dithered transitions.
-- **Handcrafted Jakarta Landmarks**: Monas & Silang Monas, Bundaran HI & Monumen Selamat Datang, Grand Indonesia, Plaza Indonesia, Sarinah, Istiqlal Mosque & Jakarta Cathedral, Istana Merdeka, Stasiun Tanah Abang Baru (with Skybridge JPM & PT KAI CC206 locomotive depot), Stasiun Gambir, MRT Bundaran HI, Mall Taman Anggrek, Central Park, and the Tol Jakarta–Merak + Arjuna frontage corridor.
-- **Dual Visual Modes**: Switch seamlessly between **Realism** (PBR + PCSS contact-hardening shadows + GTAO + Kawase Bloom + AgX tone mapping) and **Ilustrasi (Cel)** mode, plus **Ortho** and **Perspective** camera projections.
+## Contribute Procedural Assets
 
-### Living Jakarta Simulation
-- **Jakarta Fleet & Tollway Rules**: Cars, Bluebird / Green SM EV / Silverbird taxis, Gran Max / L300 box vans, Colt Diesel / Hino Fuso cargo trucks, TransJakarta articulated buses (seamlessly merging between dedicated busway lanes and general arteries), Bajaj, Mikrolet, and Gojek / Grab / ShopeeFood / Maxim motorbikes. Strict tollway ban keeps 2-wheelers, bajaj, and mikrolet off Tol Dalam Kota and Tol Jakarta–Merak.
-- **Regional Character & City Schedule (`Kerja` | `Jumat` | `CFD`)**: Perpetual busy corridors (Bundaran HI, Monas, Tanah Abang, Tol), Tanah Abang bajaj/mikro *ngetem*, CBD taxi drop-offs, Friday Istiqlal congregation flows, Sunday morning Thamrin–Sudirman Car Free Day joggers & cyclists, night PKL stalls, and station ojol queues.
-- **Living Human State Machine**: GPU skeletal pedestrian animations with smooth walk, sit/stand, chat, phone/photo, and jogging states, plus automatic umbrellas and rain sheltering.
-- **Rail, Sky & River Depth**: KRL Commuter Line & PT KAI Executive trains with official livery decals, commercial airliners with golden-hour contrails, patrolling helicopters, and Ciliwung / Banjir Kanal Barat river boats with Kelvin V-wakes.
+Because JakSim has **no external `.glb` / Blender dependency** and builds every tower, facade, prop, vehicle, and shader in **pure procedural Three.js + GLSL** inside [`index.html`](index.html), anyone can extend the city rapidly using **Gemini** or **Claude**.
 
-### Atmosphere & Weather
-- **Physical 5-Phase Time of Day**: Dawn, crisp high-CRI midday, warm golden hour with Fresnel glass specular glints and raking facade light, twilight, and sodium-amber Jakarta night glow.
-- **Procedural 3D Clouds & Living Cirrostratus**: 6 procedural cloud archetypes (including classic fluffy cumulus domes, cloud streets, congestus towers, and storm Cumulonimbus anvils) paired with a living cirrostratus veil featuring birth/dissolve cycles and downwind anvil blow-off.
-- **Dynamic Weather (`Auto` | `Cerah` | `Hujan` | `Badai`)**: Localized rain cells, volumetric lightning bolts illuminating storm clouds from within, wet asphalt reflections, and vehicle tire spray.
+<table>
+  <thead>
+    <tr>
+      <th align="left">Asset Track</th>
+      <th align="left">Examples You Can Add</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Architectural Landmarks</strong></td>
+      <td>Towers, hotels, malls, ministries, colonial heritage buildings, mosques/churches, MRT/KRL/LRT stations, TransJakarta shelters, JPO/JPM skybridges, flyovers & toll gates.</td>
+    </tr>
+    <tr>
+      <td><strong>Facade & Rooftop Modules</strong></td>
+      <td>Curtain-wall fins, louvers, balconies, ruko shophouses, Indonesian brand signboards, awnings, rooftop penthouses, helipads, cooling towers, billboards & water tanks (<em>toren</em>).</td>
+    </tr>
+    <tr>
+      <td><strong>Street & Urban Props</strong></td>
+      <td><em>Warung</em> stalls, PKL tents, <em>gerobak</em> carts, traffic lights, streetlamps, plazas, fountains, river embankments & tropical tree species.</td>
+    </tr>
+    <tr>
+      <td><strong>Mobility & Living Systems</strong></td>
+      <td>Indonesian vehicle models & liveries, train sets, riverboats, pedestrian animations, Jakarta cultural events & shader/LOD optimizations.</td>
+    </tr>
+  </tbody>
+</table>
 
-## Running Locally
+<details>
+<summary><strong>Example prompt for Gemini / Claude to add a new Jakarta landmark</strong></summary>
 
-No build step required. Serve the repository root with any static HTTP server:
+```text
+Inspect the landmark builder (LK) in index.html.
+Add a procedural architectural model for [Building Name] at its real OSM footprint
+in Central Jakarta, using merged BufferGeometry, vertex colors, rooftop details,
+night emissive windows, and consistent castShadow/receiveShadow flags.
+Verify syntax with node --check before finishing.
+```
+
+</details>
+
+<br/>
+
+## Run Locally
+
+No bundler or install step required. Serve the repo root with any static HTTP server:
 
 ```bash
 python3 -m http.server 8090 --bind 127.0.0.1
 ```
 
-Then open [http://127.0.0.1:8090/](http://127.0.0.1:8090/) in a WebGL2-capable browser.
+Open **[http://127.0.0.1:8090/](http://127.0.0.1:8090/)** in a WebGL2-capable browser.
 
-## Controls
+<details>
+<summary><strong>Controls & Shortcuts</strong></summary>
 
-| Action | Control |
+<br/>
+
+| Action | Input |
 |---|---|
-| Pan | Left-drag / WASD / Arrow keys |
-| Zoom | Mouse wheel / `+` `-` buttons |
-| Rotate 90° | `Q` / `E` or dock rotate buttons |
-| Time of Day | Bottom dock slider, Play, or `LIVE` (WIB) |
-| Weather & Day Mode | `Auto` / `Cerah` / `Hujan` / `Badai` · `Kerja` / `Jumat` / `CFD` |
-| Camera / Style | `Ortho` / `Persp` · `Realism` / `Ilustrasi` (`C`) |
+| **Pan** | Left-drag / `W` `A` `S` `D` / Arrow keys |
+| **Zoom** | Mouse wheel / `+` `-` buttons |
+| **Rotate 90°** | `Q` / `E` or dock rotate buttons |
+| **Time of Day** | Bottom dock slider, Play, or `LIVE` (WIB) |
+| **Weather & Schedule** | `Auto` / `Cerah` / `Hujan` / `Badai` · `Kerja` / `Jumat` / `CFD` |
+| **Projection & Style** | `Ortho` / `Persp` · `Realism` / `Ilustrasi` (`C`) |
 
-## Open Source & Contributing (AI-Friendly Workflow)
+</details>
 
-This project is **under active development and deployment**, and is **100% open source**. Anyone can build on top of JakSim or open Pull Requests to expand Jakarta's living cityscape.
+<br/>
 
-Because every building, landmark, prop, vehicle, and shader is written as **pure procedural Three.js / GLSL code** inside `index.html` (no proprietary 3D files or heavy build pipeline), contributors can rapidly prototype and generate new assets directly with **AI coding models such as Gemini or Claude**.
-
-### What You Can Build & Contribute
-
-- **Architectural Landmarks**: Iconic Jakarta towers, hotels, malls, ministries, colonial heritage buildings, mosques/churches, MRT/KRL/LRT stations, TransJakarta shelters, skybridges (JPO/JPM), flyovers, and elevated toll interchanges.
-- **Facade & Rooftop Modules**: Curtain-wall fins, louvers, balconies, ruko shophouse facades, Indonesian brand signboards, awnings, rooftop penthouses, helipads, cooling towers, billboards, and water tanks (*toren*).
-- **Procedural Street & Urban Props**: Street food stalls (*warung*, PKL tents, *gerobak*), bus stops, traffic lights, streetlamps, pedestrian plazas, fountains, river embankments, and tropical tree species.
-- **Living City & Mobility Assets**: Additional Indonesian vehicle types/liveries, train sets, riverboats, pedestrian animations, and Jakarta cultural or daily schedule events.
-- **Rendering & Simulation Upgrades**: Shader optimizations, lighting/weather presets, shadow/LOD improvements, or new interactive camera tools.
-
-## Data Attribution
-
-Map geometry and building footprints derived from [OpenStreetMap](https://www.openstreetmap.org/) contributors.
+<div align="center">
+  <sub>Map geometry & building footprints derived from <a href="https://www.openstreetmap.org/">OpenStreetMap</a> contributors · Open Source Jakarta Diorama Project</sub>
+</div>
