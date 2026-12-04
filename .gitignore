@@ -1,10 +1,24 @@
 .DS_Store
 .dev/
 .playwright-mcp/
+.vercel/
+.vscode/
+.idea/
 *.log
+*.swp
+*.tmp
 node_modules/
 dist/
+coverage/
+.env
+.env.*
+!.env.example
 _orig.html
 bake-export-draft.js
 __pycache__/
 *.pyc
+
+# Legacy / raw OSM source data (runtime bundle lives in public/data/jakpus.json.gz)
+/data/
+/jakpus_osm.json.gz
+/jakpus_osm_detail.json.gz

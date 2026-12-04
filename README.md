@@ -4,7 +4,7 @@
 
 <p>
   <strong>Central Jakarta Real-Time Architectural Diorama & Living-City Simulation</strong><br/>
-  Pure WebGL2 & Three.js r180 · Built from Real OpenStreetMap Geometry · Zero Build Step
+  Pure WebGL2 & Three.js r180 · Built from Real OpenStreetMap Geometry · Modular Vite ESM
 </p>
 
 <p>
@@ -91,7 +91,7 @@
 
 ## Contribute Procedural Assets
 
-Because JakSim has **no external `.glb` / Blender dependency** and builds every tower, facade, prop, vehicle, and shader in **pure procedural Three.js + GLSL** inside [`index.html`](index.html), anyone can extend the city rapidly using **Gemini** or **Claude**.
+Because JakSim has **no external `.glb` / Blender dependency** and builds every tower, facade, prop, vehicle, and shader in **pure procedural Three.js + GLSL** across modular ES files in [`src/`](src/), anyone can extend the city rapidly using **Gemini** or **Claude**.
 
 <table>
   <thead>
@@ -124,11 +124,11 @@ Because JakSim has **no external `.glb` / Blender dependency** and builds every 
 <summary><strong>Example prompt for Gemini / Claude to add a new Jakarta landmark</strong></summary>
 
 ```text
-Inspect the landmark builder (LK) in index.html.
+Inspect the landmark builders in src/world/landmarks/ (and shared helpers in src/world/landmarks/toolkit.js).
 Add a procedural architectural model for [Building Name] at its real OSM footprint
-in Central Jakarta, using merged BufferGeometry, vertex colors, rooftop details,
-night emissive windows, and consistent castShadow/receiveShadow flags.
-Verify syntax with node --check before finishing.
+in Central Jakarta, using merged BufferGeometry, vertex colors, physical frame-glass offsets,
+rooftop details, night emissive windows, and consistent castShadow/receiveShadow flags.
+Verify with npm run build before finishing.
 ```
 
 </details>
@@ -137,13 +137,21 @@ Verify syntax with node --check before finishing.
 
 ## Run Locally
 
-No bundler or install step required. Serve the repo root with any static HTTP server:
+Requires Node.js 18+. Install dependencies and launch the Vite dev server:
 
 ```bash
-python3 -m http.server 8090 --bind 127.0.0.1
+npm install
+npm run dev
 ```
 
-Open **[http://127.0.0.1:8090/](http://127.0.0.1:8090/)** in a WebGL2-capable browser.
+Open **[http://127.0.0.1:8098/](http://127.0.0.1:8098/)** in a WebGL2-capable browser.
+
+For a production build and local preview:
+
+```bash
+npm run build
+npm run preview
+```
 
 <details>
 <summary><strong>Controls & Shortcuts</strong></summary>
