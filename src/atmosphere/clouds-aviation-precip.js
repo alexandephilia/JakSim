@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { initAviation } from './aviation.js';
 
 export function initCloudsAviationPrecip(ctx) {
   const {
@@ -187,240 +188,13 @@ const cloudVeilU = {
 const cloudVeilMesh = new THREE.Object3D(); cloudVeilMesh.visible = true;
 
 /* ================================================================
-   FASE 3: KEDALAMAN VERTIKAL (PESAWAT + CONTRAIL GOLDEN HOUR & HELIKOPTER) + KEHIDUPAN AIR (PERAHU / GETEK CILIWUNG & KANAL)
+   FASE 3: KEDALAMAN VERTIKAL (PESAWAT 5 MASKAPAI + HELIKOPTER TWIN-TURBINE) + KEHIDUPAN AIR (PERAHU / GETEK CILIWUNG & KANAL)
    ================================================================ */
-/* 1. Pesawat Komersial Tinggi (y = 580..760 m) + Contrail Golden Hour (Layer 5 post-GTAO!) */
-/* [JET v2] AIRLINER NARROWBODY 38 m (kelas 737/A320) + LIVERY PROSEDURAL MASKAPAI NUSANTARA:
-   - Geometri: fuselage lathe (hidung membulat, ekor kerucut naik), sayap sapuan 25° + dihedral + winglet, stabilizer, sirip tegak sapuan,
-     2 nacelle turbofan + pylon + inlet gelap. Satu InstancedMesh, satu material bertekstur atlas (3 maskapai × [fuselage kiri/kanan, sirip kiri/kanan, swatch]).
-   - Livery digambar Canvas2D (bergaya, bukan salinan logo resmi): Garuda Indonesia (sirip navy→teal + burung bulu putih), AirAsia (sirip merah + wordmark
-     putih, tulisan merah besar di badan), Lion Air (sirip merah + kepala singa bermane emas). Teks terbaca benar di kedua sisi (sisi kanan dicerminkan).
-   - Malam: jendela kabin & lampu logo sirip menyala (emissiveMap), strobo/beacon tetap via vehMat.
-   - Zoom in: TIDAK disembunyikan -> memudar real-time jadi transparan (lebih kuat bila menutupi tengah layar), contrail tetap ada. */
-const JET_LIV = [
-  { name: 'Garuda Indonesia', wing: '#cfd3d8', eng: '#eef0f2', acc: '#13808f', stab: '#e9ecef', belly: '#d9dde1' },
-  { name: 'AirAsia', wing: '#cfd2d6', eng: '#f2f2f2', acc: '#e3101b', stab: '#eceef0', belly: '#eef0f2' },
-  { name: 'Lion Air', wing: '#cdd1d6', eng: '#f0f1f2', acc: '#d7121b', stab: '#eaedf0', belly: '#dcdfe3' },
-];
-const JET_TEX = (() => {
-  const W = 1024, BH = 512, SC = 0.5, cv = document.createElement('canvas'), ce = document.createElement('canvas');
-  cv.width = ce.width = W * SC; cv.height = ce.height = BH * 3 * SC;
-  const g = cv.getContext('2d'), e = ce.getContext('2d');
-  g.scale(SC, SC); e.scale(SC, SC);
-  e.fillStyle = '#000'; e.fillRect(0, 0, W, BH * 3);
-  const FY = (side, th) => side * 160 + 4 + th * 152;                  /* baris fuselage: θ 0 (atas) .. 1 (perut) */
-  const txt = (c, s, x, y, font, col, mir) => { c.save(); c.translate(x, y); if (mir) c.scale(-1, 1); c.font = font; c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, 0, 0); c.restore(); };
-  JET_LIV.forEach((L, li) => {
-    g.save(); e.save(); g.translate(0, li * BH); e.translate(0, li * BH);
-    for (const side of [0, 1]) { const mir = side === 1;
-      g.fillStyle = '#f4f5f6'; g.fillRect(0, side * 160, W, 160);
-      /* perut */
-      const bg = g.createLinearGradient(0, FY(side, 0.55), 0, FY(side, 0.8)); bg.addColorStop(0, '#f4f5f6'); bg.addColorStop(1, L.belly);
-      g.fillStyle = bg; g.fillRect(0, FY(side, 0.55), W, FY(side, 1) - FY(side, 0.55) + 4);
-      /* warna sirip mengalir ke punggung ekor */
-      if (li === 0) { const gg = g.createLinearGradient(0, 0, 150, 0); gg.addColorStop(0, '#0b2c52'); gg.addColorStop(1, 'rgba(19,128,143,0)'); g.fillStyle = gg; g.fillRect(0, FY(side, 0), 150, FY(side, 0.3) - FY(side, 0)); }
-      if (li === 1) { g.fillStyle = L.acc; g.beginPath(); g.moveTo(0, FY(side, 0)); g.lineTo(130, FY(side, 0)); g.quadraticCurveTo(60, FY(side, 0.3), 0, FY(side, 0.62)); g.fill(); }
-      if (li === 2) { for (const [k, c] of [[0, '#d7121b'], [1, '#f07a12'], [2, '#f6c21a']]) { g.fillStyle = c; g.beginPath(); g.moveTo(0, FY(side, 0.02 + k * 0.1)); g.lineTo(150 - k * 30, FY(side, 0)); g.lineTo(170 - k * 30, FY(side, 0)); g.lineTo(0, FY(side, 0.1 + k * 0.1)); g.fill(); } }
-      /* garis jendela kabin + pintu + kokpit */
-      for (let a = 0.21; a < 0.84; a += 0.0135) { if (Math.abs(a - 0.5) < 0.012) continue;
-        g.fillStyle = '#1f2833'; g.fillRect(a * W - 3, FY(side, 0.36), 6, 8);
-        e.fillStyle = '#ffd69a'; e.fillRect(a * W - 3, FY(side, 0.36), 6, 8); }
-      g.strokeStyle = 'rgba(70,80,90,0.55)'; g.lineWidth = 1.5;
-      for (const a of [0.165, 0.5, 0.86]) g.strokeRect(a * W - 7, FY(side, 0.28), 14, FY(side, 0.62) - FY(side, 0.28));
-      g.fillStyle = '#18202a'; g.beginPath(); g.moveTo(0.935 * W, FY(side, 0.30)); g.lineTo(0.968 * W, FY(side, 0.31)); g.lineTo(0.975 * W, FY(side, 0.40)); g.lineTo(0.935 * W, FY(side, 0.41)); g.fill();
-      e.fillStyle = '#5a6a80'; e.fillRect(0.935 * W, FY(side, 0.31), 0.035 * W, FY(side, 0.40) - FY(side, 0.31));
-      /* titel maskapai */
-      if (li === 0) { txt(g, 'Garuda Indonesia', 0.6 * W, FY(side, 0.27), 'italic 600 30px Georgia, serif', '#0b2c52', mir); }
-      if (li === 1) { txt(g, 'AirAsia', 0.52 * W, FY(side, 0.52), 'italic 900 58px "Arial Black", Arial, sans-serif', L.acc, mir); }
-      if (li === 2) { txt(g, 'LION AIR', 0.6 * W, FY(side, 0.27), '900 30px Arial, sans-serif', L.acc, mir); }
-    }
-    /* SIRIP: region x [side*512 .. +512], y [320..480]; u 0 = ekor belakang, 1 = depan; v atas = puncak sirip */
-    for (const side of [0, 1]) { const ox = side * 512, mir = side === 1, cx = ox + 0.38 * 512, cy = 320 + 0.52 * 160;
-      if (li === 0) { const gg = g.createLinearGradient(0, 320, 0, 480); gg.addColorStop(0, '#0a2748'); gg.addColorStop(0.55, '#0f5a7a'); gg.addColorStop(1, '#16909b'); g.fillStyle = gg; }
-      else g.fillStyle = L.acc;
-      g.fillRect(ox, 320, 512, 160);
-      e.fillStyle = '#2a2a2a'; e.fillRect(ox, 320, 512, 160);
-      g.save(); g.translate(cx, cy); if (mir) g.scale(-1, 1);
-      if (li === 0) { /* burung: 5 bulu sayap melengkung naik ke depan + kepala */
-        g.strokeStyle = '#fff'; g.lineCap = 'round';
-        for (let k = 0; k < 5; k++) { g.lineWidth = 9 - k; g.beginPath(); g.moveTo(-70 + k * 6, 46 - k * 4); g.quadraticCurveTo(-10 + k * 10, 10 - k * 14, 60 + k * 6, -30 - k * 9); g.stroke(); }
-        g.fillStyle = '#fff'; g.beginPath(); g.arc(70, -10, 9, 0, 6.283); g.fill(); }
-      if (li === 1) { g.rotate(-0.08); txt(g, 'AirAsia', 0, 0, 'italic 900 50px "Arial Black", Arial, sans-serif', '#fff', false); }
-      if (li === 2) { /* kepala singa: mane emas berduri + wajah putih */
-        g.fillStyle = '#f6c21a'; g.beginPath(); for (let k = 0; k < 28; k++) { const a = k / 28 * 6.283, rr = k % 2 ? 40 : 56; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr * 0.92); } g.fill();
-        g.fillStyle = '#fff'; g.beginPath(); g.ellipse(4, 2, 30, 32, 0, 0, 6.283); g.fill();
-        g.fillStyle = L.acc; g.beginPath(); g.arc(-6, -8, 4, 0, 6.283); g.arc(14, -8, 4, 0, 6.283); g.fill();
-        g.beginPath(); g.moveTo(-2, 8); g.lineTo(10, 8); g.lineTo(4, 16); g.fill(); }
-      g.restore();
-    }
-    /* swatch warna solid: 0 sayap, 1 nacelle, 2 aksen/winglet, 3 stabilizer, 4 inlet gelap, 5 perut */
-    [L.wing, L.eng, L.acc, L.stab, '#20252b', L.belly].forEach((c, k) => { g.fillStyle = c; g.fillRect(k * 128, 484, 128, 28); });
-    g.restore(); e.restore();
-  });
-  const mk = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.flipY = false; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
-  return { map: mk(cv, true), emi: mk(ce, true) };
-})();
-const jetGeo = (() => {
-  const parts = [];
-  /* helper: geometri non-indexed + UV dari fungsi (pos, centroid) -> [u, vBlok] */
-  const fin = (geo, uvFn) => { const n = geo.index ? geo.toNonIndexed() : geo; n.deleteAttribute('uv'); const P = n.attributes.position, uv = new Float32Array(P.count * 2);
-    for (let t = 0; t < P.count; t += 3) { const cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
-      for (let k = 0; k < 3; k++) { const r = uvFn(P.getX(t + k), P.getY(t + k), P.getZ(t + k), cz); uv[(t + k) * 2] = r[0]; uv[(t + k) * 2 + 1] = r[1]; } }
-    n.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); n.computeVertexNormals(); parts.push(n); };
-  const SW = k => () => [(k * 128 + 64) / 1024, 498 / 512];
-  /* slab dari 4 sudut permukaan atas + vektor tebal (prisma) */
-  const slab = (c, off) => { const pos = [], q = (a, b, cc, d) => pos.push(...a, ...b, ...cc, ...a, ...cc, ...d);
-    const lo = c.map(v => [v[0] - off[0], v[1] - off[1], v[2] - off[2]]), hi = c.map(v => [v[0] + off[0], v[1] + off[1], v[2] + off[2]]);
-    q(hi[0], hi[1], hi[2], hi[3]); q(lo[3], lo[2], lo[1], lo[0]);
-    for (let k = 0; k < 4; k++) { const a = k, b = (k + 1) % 4; q(lo[a], lo[b], hi[b], hi[a]); }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); return geo; };
-  /* FUSELAGE */
-  const prof = [[-19.0, 0.22], [-17.6, 0.72], [-15.6, 1.25], [-13.0, 1.72], [-10.0, 1.95], [12.0, 1.95], [14.6, 1.84], [16.6, 1.52], [17.9, 1.08], [18.7, 0.55], [19.05, 0.0]];
-  const lat = new THREE.LatheGeometry(prof.map(([x, r]) => new THREE.Vector2(r, x)), 22).rotateZ(-Math.PI / 2);
-  { const P = lat.attributes.position; for (let k = 0; k < P.count; k++) { const x = P.getX(k); let dy = 0;
-      if (x < -10) dy += Math.pow((-10 - x) / 9, 1.4) * 0.95; if (x > 14) dy -= Math.pow((x - 14) / 5, 2) * 0.3; P.setY(k, P.getY(k) + dy); } }
-  const tailOff = x => (x < -10 ? Math.pow((-10 - x) / 9, 1.4) * 0.95 : 0) - (x > 14 ? Math.pow((x - 14) / 5, 2) * 0.3 : 0);
-  fin(lat, (x, y, z, cz) => { const th = Math.atan2(Math.abs(z), y - tailOff(x)) / Math.PI, side = cz >= 0 ? 0 : 1;
-    return [Math.min(0.999, Math.max(0.001, (x + 19.05) / 38.1)), (side * 160 + 4 + th * 152) / 512]; });
-  /* SAYAP + winglet (sapuan, dihedral) */
-  for (const sd of [-1, 1]) {
-    fin(slab([[2.2, -0.9, sd * 1.7], [-5.2, -0.9, sd * 1.7], [-8.6, 0.25, sd * 17.2], [-6.9, 0.25, sd * 17.2]], [0, 0.2, 0]), SW(0));
-    fin(slab([[-6.9, 0.25, sd * 17.2], [-8.6, 0.25, sd * 17.2], [-9.6, 2.6, sd * 17.45], [-8.7, 2.6, sd * 17.45]], [0, 0, sd * 0.08]), SW(2));
-    fin(slab([[-13.6, 0.95, sd * 1.0], [-17.4, 0.95, sd * 1.0], [-19.0, 1.25, sd * 6.6], [-17.7, 1.25, sd * 6.6]], [0, 0.14, 0]), SW(3));
-    /* nacelle + inlet + pylon */
-    fin(new THREE.CylinderGeometry(0.98, 0.72, 4.4, 14, 1, true).rotateZ(Math.PI / 2).translate(0.7, -1.85, sd * 5.7), SW(1));
-    fin(new THREE.CircleGeometry(0.9, 14).rotateY(Math.PI / 2).translate(2.88, -1.85, sd * 5.7), SW(4));
-    fin(new THREE.CircleGeometry(0.66, 10).rotateY(-Math.PI / 2).translate(-1.48, -1.85, sd * 5.7), SW(4));
-    fin(new THREE.BoxGeometry(3.2, 0.9, 0.3).translate(-0.6, -1.0, sd * 5.7), SW(0));
-  }
-  /* SIRIP TEGAK sapuan: UV planar ke region sirip per sisi */
-  fin(slab([[-11.8, 1.4, 0], [-18.2, 1.4, 0], [-19.0, 10.0, 0], [-16.6, 10.0, 0]], [0, 0, 0.2]), (x, y, z, cz) => {
-    const u = Math.min(0.995, Math.max(0.005, (x + 19.2) / 7.6)), v = Math.min(1, Math.max(0, (y - 1.4) / 8.6)), side = cz >= 0 ? 0 : 1;
-    return [(side * 512 + u * 512) / 1024, (320 + 3 + (1 - v) * 154) / 512]; });
-  return mergeGeometries(parts);
-})();
-/* lampu navigasi (hijau kanan / merah kiri) + beacon merah: tetap via vehMat (aLight/aBrake berkedip seperti sebelumnya) */
-const jetLightGeo = (() => {
-  const gs = [], addG = (gg, col, li) => { gg.deleteAttribute('uv'); const n = gg.index ? gg.toNonIndexed() : gg; colorize(n, () => col); fillAttr(n, 'aLight', 1, [li]); fillAttr(n, 'aPaint', 1, [0]); gs.push(n); };
-  for (const sd of [-1, 1]) addG(new THREE.SphereGeometry(0.42, 6, 5).translate(-8.0, 0.3, sd * 17.3), sd > 0 ? [0.1, 0.95, 0.3] : [1.0, 0.12, 0.1], sd > 0 ? 1 : 2);
-  addG(new THREE.SphereGeometry(0.36, 6, 5).translate(-2.0, 2.05, 0), [1.0, 0.12, 0.1], 2);
-  addG(new THREE.SphereGeometry(0.36, 6, 5).translate(-2.0, -2.0, 0), [1.0, 0.12, 0.1], 2);
-  return mergeGeometries(gs);
-})();
-/* Jalur pendekatan pesawat komersial (Garuda / Citilink / Batik) di bawah perut awan (y = 248..306 m, selalu di belakang awan & tirai hujan!) */
-const AIR_JETS = [
-  { x: -650,  z:  420, y: 312, ang:  0.42, baseAng:  0.42, bank: 0, v: 52, phase: 0.0, liv: 0 },
-  { x:  520,  z: -380, y: 330, ang: -2.52, baseAng: -2.52, bank: 0, v: 56, phase: 1.8, liv: 1 },
-  { x: -120,  z: 1180, y: 344, ang: -0.95, baseAng: -0.95, bank: 0, v: 48, phase: 3.6, liv: 2 },
-  { x: -1480, z: -260, y: 320, ang:  0.18, baseAng:  0.18, bank: 0, v: 54, phase: 2.4, liv: 0 },
-  { x:  880,  z:  760, y: 336, ang: -2.18, baseAng: -2.18, bank: 0, v: 50, phase: 4.9, liv: 1 },
-];
-for (const j of AIR_JETS) { j.fade = 1; j.cl = 620; }
-const jetMat = patch(new THREE.MeshStandardMaterial({ map: JET_TEX.map, emissiveMap: JET_TEX.emi, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3, metalness: 0.18, transparent: false, depthWrite: true, clippingPlanes: SLAB_CLIP }), 'jet', sh => {
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aLiv; attribute float aFade; varying float vJF;')
-    .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv.y = (vMapUv.y + aLiv) / 3.0; vEmissiveMapUv.y = (vEmissiveMapUv.y + aLiv) / 3.0; vJF = aFade;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vJF;')
-    .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n float _jR = rainAt(vWPos.xz); diffuseColor.rgb = mix(diffuseColor.rgb, uSkyHorCol * 0.62, clamp(_jR * 0.45, 0.0, 0.50)); if (vJF < 0.05) discard;');
-});
-jetMat.userData.hasArchPBR = true;
-const airJetMesh = new THREE.InstancedMesh(jetGeo, jetMat, AIR_JETS.length);
-const airJetLiv = new THREE.InstancedBufferAttribute(new Float32Array(AIR_JETS.map(j => j.liv)), 1), airJetFade = new THREE.InstancedBufferAttribute(new Float32Array(AIR_JETS.length).fill(1), 1);
-airJetMesh.geometry.setAttribute('aLiv', airJetLiv); airJetMesh.geometry.setAttribute('aFade', airJetFade);
-airJetMesh.frustumCulled = false; airJetMesh.castShadow = false; airJetMesh.receiveShadow = true; airJetMesh.layers.set(1); airJetMesh.renderOrder = 0; scene.add(airJetMesh);
-const airJetLights = new THREE.InstancedMesh(jetLightGeo, vehMat, AIR_JETS.length);
-const airJetBrake = new THREE.InstancedBufferAttribute(new Float32Array(AIR_JETS.length), 1);
-airJetLights.geometry.setAttribute('aBrake', airJetBrake);
-airJetLights.frustumCulled = false; airJetLights.castShadow = false; airJetLights.layers.set(1); scene.add(airJetLights);
-const _jetNdc = new THREE.Vector3();
-
-const contrailMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
-  uniforms: { ...U, ...cloudU, ...CLOUD_OVL_U },
-  vertexShader: `${GLSL_COMMON} varying vec2 vUv; varying vec3 vWPos;
-    void main(){
-      vUv = uv;
-      vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
-      vWPos = wp.xyz;
-      gl_Position = projectionMatrix * viewMatrix * wp;
-    }`,
-  fragmentShader: `${GLSL_COMMON}
-    uniform vec3 uCloudCol, uSunTrue, uMoonTrue; uniform vec4 uTodPhase; uniform float uOpacity;
-    uniform sampler2D tDepth; uniform vec2 uOvlRes;
-    varying vec2 vUv; varying vec3 vWPos;
-    void main(){
-      float sceneD = texture2D(tDepth, gl_FragCoord.xy / max(uOvlRes, vec2(1.0))).r;
-      if (uRevZ > 0.5 ? (gl_FragCoord.z < sceneD - 1e-4) : (gl_FragCoord.z > sceneD + 1e-4)) discard;
-      /* Klip lembut di tepi slab diorama -> contrail tak pernah menjuntai ke void luar */
-      vec2 dEdge = min(vWPos.xz - uMapXf.xy, (uMapXf.xy + uMapXf.zw) - vWPos.xz);
-      float inSlabC = smoothstep(10.0, 95.0, min(dEdge.x, dEdge.y));
-      if (inSlabC < 0.01) discard;
-      /* Interelasi Hujan & Badai: contrail buyar & terurai cepat di dalam curah hujan / downdraft badai! */
-      float rLocC = rainAt(vWPos.xz);
-      float rainDis = 1.0 - smoothstep(0.10, 0.72, rLocC) * 0.88;
-      /* u = 1 di belakang mesin pesawat -> 0 di ujung ekor yang melebar & buyar organik ditiup angin */
-      float u = vUv.x, y = abs(vUv.y - 0.5) * 2.0;
-      float spread = mix(0.96, 0.22, pow(u, 0.65)) * (1.0 + 0.35 * rLocC);
-      float nW = (vnoise(vec2(u * 26.0 - uTime * 0.35, vUv.y * 8.0 + uTime * 0.18)) - 0.35) * (0.18 + 0.25 * rLocC);
-      float twin = (1.0 - smoothstep(0.05, spread * 0.55, abs(y - mix(0.28, 0.14, u)))) + 0.55 * (1.0 - smoothstep(0.0, spread, y));
-      float lenFade = smoothstep(0.0, 0.58, u) * (1.0 - smoothstep(0.96, 1.0, u));
-      float a = clamp((twin + nW) * lenFade * inSlabC * rainDis * mix(0.54, 0.22, uNight) * mix(1.0, 0.55, smoothstep(0.9, 2.4, uZoom)), 0.0, 0.64);
-      if (a < 0.006) discard;
-      /* Golden Hour Magic: contrail tinggi langsung menyala oranye-tembaga & rose-gold saat matahari rendah! */
-      float lowSun = (1.0 - smoothstep(-0.02, 0.45, uSunTrue.y)) * smoothstep(-0.14, 0.01, uSunTrue.y);
-      float amK = uTodPhase.x, pmK = uTodPhase.y, twK = uTodPhase.z;
-      vec3 goldC = mix(vec3(1.18, 0.78, 0.52), vec3(1.42, 0.52, 0.22), clamp(pmK / max(amK + pmK, 1e-3), 0.0, 1.0));
-      goldC = mix(goldC, vec3(1.08, 0.38, 0.56), twK * 0.55);
-      vec3 col = mix(mix(vec3(0.96, 0.98, 1.02), uCloudCol * 1.12, 0.45), goldC, lowSun * 0.88);
-      col = mix(col, vec3(0.44, 0.56, 0.82), uNight * 0.88);
-      gl_FragColor = vec4(col, a);
-    }`
-});
-const contrailMesh = new THREE.InstancedMesh(beamGeo, contrailMat, AIR_JETS.length);
-contrailMesh.frustumCulled = false; contrailMesh.layers.set(5); contrailMesh.renderOrder = 12; scene.add(contrailMesh);
-
-/* 2. Helikopter Patroli / VIP (y = 148..205 m) melintas koridor Monas - Sudirman - Bundaran HI - Gambir */
-const heliGeo = (() => {
-  const gs = [], addG = (g, col, li = 0) => { g.deleteAttribute('uv'); const n = g.index ? g.toNonIndexed() : g; colorize(n, () => col); fillAttr(n, 'aLight', 1, [li]); fillAttr(n, 'aPaint', 1, [0]); gs.push(n); };
-  addG(new THREE.CapsuleGeometry(1.15, 3.6, 3, 8).rotateZ(Math.PI / 2).scale(1, 0.95, 0.88), [0.16, 0.24, 0.36]); /* bodi biru gelap VIP/Patroli */
-  addG(new THREE.BoxGeometry(2.2, 0.92, 1.65).translate(1.5, 0.2, 0), [0.10, 0.16, 0.24]); /* kaca kokpit */
-  addG(new THREE.BoxGeometry(5.2, 0.46, 0.42).translate(-4.4, 0.28, 0), [0.88, 0.90, 0.92]); /* tail boom putih */
-  addG(new THREE.BoxGeometry(0.9, 1.85, 0.18).translate(-6.8, 0.92, 0), [0.86, 0.20, 0.18]); /* sirip ekor merah */
-  addG(new THREE.CylinderGeometry(0.14, 0.16, 0.72, 6).translate(0, 1.25, 0), [0.22, 0.22, 0.25]); /* mast rotor */
-  for (const sd of [-1, 1]) addG(new THREE.BoxGeometry(3.8, 0.12, 0.14).translate(0.2, -1.25, sd * 1.05), [0.22, 0.22, 0.25]); /* skid */
-  addG(new THREE.SphereGeometry(0.24, 6, 5).translate(-6.8, 1.95, 0), [1.0, 0.12, 0.08], 2); /* beacon merah ekor */
-  addG(new THREE.SphereGeometry(0.26, 6, 5).translate(2.6, -0.35, 0), [1.0, 0.96, 0.85], 1); /* lampu sorot depan */
-  return mergeGeometries(gs);
-})();
-const heliRotorGeo = (() => {
-  const gs = [], addG = (g, col) => { g.deleteAttribute('uv'); const n = g.index ? g.toNonIndexed() : g; colorize(n, () => col); gs.push(n); };
-  addG(new THREE.BoxGeometry(10.8, 0.06, 0.34), [0.14, 0.15, 0.17]);
-  addG(new THREE.BoxGeometry(0.34, 0.06, 10.8).translate(0, 0.03, 0), [0.14, 0.15, 0.17]);
-  addG(new THREE.CylinderGeometry(5.4, 5.4, 0.03, 18).translate(0, 0.06, 0), [0.35, 0.38, 0.42]);
-  return mergeGeometries(gs);
-})();
-const heliRotorMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.48, depthWrite: false });
-const heliBeamGeo = new THREE.ConeGeometry(16, 120, 14, 1, true).translate(0, -60, 0);
-const heliBeamMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  uniforms: { uNight: U.uNight, uOvercast: U.uOvercast, uRainOn: U.uRainOn },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform float uNight, uOvercast, uRainOn; varying vec2 vUv;
-    void main(){ float vis = max(uNight, clamp(uRainOn * 0.55, 0.0, 0.55));
-      float a = pow(vUv.y, 1.6) * (1.0 - smoothstep(0.88, 1.0, vUv.y)) * vis * (0.16 + 0.14 * uOvercast);
-      if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.96, 0.98, 1.0) * a, 1.0); }`
-});
-const _MON_C = toXZ(106.82714, -6.17539), _HI_C = toXZ(106.82300, -6.19498);
-const AIR_HELIS = [
-  { cx: (_MON_C[0] + _HI_C[0]) * 0.5, cz: (_MON_C[1] + _HI_C[1]) * 0.5, rx: 560, rz: 1050, y: 162, w: 0.048, ph: 0.4 },
-  { cx: _MON_C[0] - 420, cz: _MON_C[1] + 220, rx: 780, rz: 640, y: 204, w: -0.036, ph: 3.1 },
-];
-const heliMesh = new THREE.InstancedMesh(heliGeo, vehMat, AIR_HELIS.length);
-const heliBrake = new THREE.InstancedBufferAttribute(new Float32Array(AIR_HELIS.length), 1);
-heliMesh.geometry.setAttribute('aBrake', heliBrake);
-const heliRotorMesh = new THREE.InstancedMesh(heliRotorGeo, heliRotorMat, AIR_HELIS.length);
-const heliBeamMesh = new THREE.InstancedMesh(heliBeamGeo, heliBeamMat, AIR_HELIS.length);
-for (const m of [heliMesh, heliRotorMesh, heliBeamMesh]) { m.frustumCulled = false; m.layers.set(1); scene.add(m); }
-heliMesh.castShadow = true; heliMesh.receiveShadow = true; heliMesh.userData.dyn = true;
+const {
+  AIR_JETS, AIR_HELIS, AVIATION_MESHES, airJetMesh, airJetLights, jetBeamMesh,
+  contrailMesh, heliMesh, heliRotorMesh, heliRotorDiscMesh, heliTailRotorMesh,
+  heliBeamMesh, airHaloMesh, jetGeo, jetLightGeo, stepAviation
+} = initAviation(ctx, { cloudU, CLOUD_OVL_U });
 
 /* 3. Kehidupan Air: 16 Perahu / Getek Kayu + Riak Arus & Pantulan di Sungai Ciliwung & Banjir Kanal Barat! */
 const RIVER_PATHS = [];
@@ -483,99 +257,8 @@ wakeMesh.frustumCulled = false; wakeMesh.layers.set(1); wakeMesh.renderOrder = 2
 
 const _airM = new THREE.Matrix4(), _airQ = new THREE.Quaternion(), _airQ2 = new THREE.Quaternion(), _airQ3 = new THREE.Quaternion(), _airP = new THREE.Vector3(), _airS = new THREE.Vector3(), _boatAt = [0, 0, 0, 0];
 function stepAirAndWater(dt, t) {
-  const { CAM, ENV, RAIN_CELLS } = ctx;
   const inCel = U.uCel.value > 0.35;
-  /* 1. Pesawat komersial + contrail golden hour dengan WEATHER RADAR AVOIDANCE (menghindari inti badai, turbulensi hujan, & lampu strobo!) */
-  const minX = Math.max(SX0 - 80, -2300), maxX = Math.min(SX1 + 80, 1700), minZ = Math.max(SZ0 - 80, -1800), maxZ = Math.min(SZ1 + 80, 2100), zz = CAM.cur.zoom;
-  const hasAnyRain = (ENV.anyRain || 0) > 0.04;
-  for (let i = 0; i < AIR_JETS.length; i++) {
-    const j = AIR_JETS[i];
-    let tx = Math.cos(j.ang), tz = Math.sin(j.ang);
-    /* Weather Radar Detour: saat mendeteksi sel badai di depan jalur, pesawat membelok (bank) lembut mengitari inti badai! */
-    let steer = 0;
-    if (hasAnyRain) {
-      for (let c = 0; c < 8; c++) {
-        const rc = U.uRainCell.value[c], rObj = RAIN_CELLS[c];
-        if (rc.w < 0.35 || !(rObj && (rObj.stK > 0.22 || ENV.wxMode === 3))) continue;
-        const dx = rc.x - j.x, dz = rc.y - j.z, dist = Math.hypot(dx, dz), avoidR = rc.z * 2.15 + 90;
-        if (dist < avoidR && dist > 1) {
-          const fwd = (dx * tx + dz * tz) / dist;
-          if (fwd > -0.15) {
-            const cross = tx * dz - tz * dx; /* >0: badai di kanan -> belok kiri (-), <0: belok kanan (+) */
-            const urg = (1 - dist / avoidR) * Math.min(1.2, rc.w);
-            steer += (cross >= 0 ? -1 : 1) * urg * 0.58;
-          }
-        }
-      }
-    }
-    /* Kembali mulus ke rute dasar (baseAng) setelah lewat inti badai */
-    let dAng = (j.baseAng ?? j.ang) - j.ang;
-    dAng -= Math.round(dAng / 6.283185) * 6.283185;
-    const turnRate = THREE.MathUtils.clamp(steer + dAng * 0.32, -0.14, 0.14);
-    j.ang += turnRate * dt;
-    tx = Math.cos(j.ang); tz = Math.sin(j.ang);
-    const locR = hasAnyRain ? rainAtSafe(j.x, j.z) : 0;
-    /* Turbulensi halus & variasi kecepatan saat menembus hujan */
-    const spdEff = j.v * (1 - 0.14 * Math.min(1, locR));
-    j.x += tx * spdEff * dt; j.z += tz * spdEff * dt;
-    let wr = false;
-    if (j.x > maxX) { j.x = minX; wr = true; } else if (j.x < minX) { j.x = maxX; wr = true; }
-    if (j.z > maxZ) { j.z = minZ; wr = true; } else if (j.z < minZ) { j.z = maxZ; wr = true; }
-    if (wr) { j.ang = j.baseAng ?? j.ang; j.bank = 0; }
-    /* Contrail tumbuh pas Cerah & otomatis memendek/buyar saat kena hujan/badai! */
-    const maxCL = Math.max(85, 620 * (1 - Math.min(0.86, locR * 0.78 + (ENV.stormT || 0) * 0.38)));
-    j.cl = wr ? 0 : (j.cl < maxCL ? Math.min(maxCL, j.cl + spdEff * dt) : Math.max(maxCL, j.cl - spdEff * 1.45 * dt));
-    const turbRoll = locR > 0.16 ? Math.sin(t * 2.8 + i * 3.1) * 0.04 * Math.min(1, locR) : 0;
-    const turbY = locR > 0.16 ? Math.sin(t * 2.1 + i * 2.3) * 0.55 * Math.min(1, locR) : 0;
-    const tgtBank = THREE.MathUtils.clamp(-turnRate * 0.85, -0.26, 0.26) + turbRoll;
-    j.bank = (j.bank || 0) + (tgtBank - (j.bank || 0)) * Math.min(1, dt * 4.5);
-    const yaw = Math.atan2(-tz, tx);
-    _airQ.setFromAxisAngle(_pedY, yaw);
-    _airQ2.setFromAxisAngle(_xA, j.bank);
-    _airQ3.copy(_airQ).multiply(_airQ2);
-    _airM.compose(_airP.set(j.x, j.y + turbY, j.z), _airQ3, _airS.setScalar(1));
-    airJetMesh.setMatrixAt(i, _airM); airJetLights.setMatrixAt(i, _airM);
-    /* Lampu strobo berkedip lebih rapat & terang saat hujan/badai! */
-    const stPer = locR > 0.18 ? 0.78 : 1.35;
-    airJetBrake.array[i] = ((t + j.phase) % stPer) < (locR > 0.18 ? 0.20 : 0.14) ? 1.0 : 0.0;
-    /* [JET v2] pudar real-time saat zoom in + meredup halus saat terselimuti hujan deras */
-    _jetNdc.set(j.x, j.y, j.z).project(ctx.state.cam);
-    const dC = Math.hypot(_jetNdc.x, _jetNdc.y), zk = THREE.MathUtils.smoothstep(zz, 1.0, 2.4);
-    const goal = Math.min(1 - 0.4 * zk, 1 - 0.68 * zk * (1 - THREE.MathUtils.smoothstep(dC, 0.15, 0.7))) * (1 - Math.min(0.45, locR * 0.38));
-    j.fade += (goal - j.fade) * Math.min(1, dt * 3.5); airJetFade.array[i] = j.fade;
-    /* Contrail stabil di ketinggian jalur pesawat (bebas goyang vertikal turbY, dirender post-TAA via JIT.projClean) */
-    const cLen = Math.max(1, j.cl);
-    _airM.compose(_airP.set(j.x - tx * (cLen * 0.5 + 14), j.y - 1.5, j.z - tz * (cLen * 0.5 + 14)), _airQ, _airS.set(cLen, 1, 24));
-    contrailMesh.setMatrixAt(i, _airM);
-  }
-  airJetMesh.visible = airJetLights.visible = !inCel; airJetMesh.instanceMatrix.needsUpdate = true; airJetLights.instanceMatrix.needsUpdate = true; airJetBrake.needsUpdate = true; airJetFade.needsUpdate = true;
-  jetMat.emissiveIntensity = Math.max(U.uNight.value * 1.1, (ENV.anyRain || 0) * 0.55);
-  contrailMesh.visible = !inCel; contrailMesh.instanceMatrix.needsUpdate = true;
-
-  /* 2. Helikopter patroli / VIP (menjauh halus dari inti badai & menyalakan lampu sorot saat hujan!) */
-  for (let i = 0; i < AIR_HELIS.length; i++) {
-    const h = AIR_HELIS[i], a = t * h.w + h.ph;
-    let hx = h.cx + Math.cos(a) * h.rx, hz = h.cz + Math.sin(a) * h.rz;
-    const vx = -Math.sin(a) * h.rx * h.w, vz = Math.cos(a) * h.rz * h.w;
-    const hRain = hasAnyRain ? rainAtSafe(hx, hz) : 0;
-    const yaw = Math.atan2(-vz, vx);
-    _airQ.setFromAxisAngle(_pedY, yaw);
-    _airQ2.setFromAxisAngle(_xA, Math.sign(h.w) * 0.14 + (hRain > 0.15 ? Math.sin(t * 8.2 + i) * 0.08 * Math.min(1, hRain) : 0));
-    _airQ.multiply(_airQ2);
-    const hy = h.y + Math.sin(t * 0.7 + h.ph) * 4.5 - Math.min(24, hRain * 22);
-    _airM.compose(_airP.set(hx, hy, hz), _airQ, _airS.setScalar(1));
-    heliMesh.setMatrixAt(i, _airM);
-    heliBrake.array[i] = ((t * 1.6 + i * 0.7) % 1.0) < (hRain > 0.18 ? 0.30 : 0.20) ? 1.0 : 0.0;
-    _airQ2.setFromAxisAngle(_pedY, t * 28.0 + i);
-    _airM.compose(_airP.set(hx, hy + 1.62, hz), _airQ3.copy(_airQ).multiply(_airQ2), _airS.setScalar(1));
-    heliRotorMesh.setMatrixAt(i, _airM);
-    _airM.compose(_airP.set(hx, hy - 0.8, hz), _airQ, _airS.setScalar(1));
-    heliBeamMesh.setMatrixAt(i, _airM);
-  }
-  heliMesh.visible = heliRotorMesh.visible = !inCel;
-  heliBeamMesh.visible = !inCel && (U.uNight.value > 0.22 || (ENV.anyRain || 0) > 0.28);
-  heliMesh.instanceMatrix.needsUpdate = true; heliBrake.needsUpdate = true;
-  heliRotorMesh.instanceMatrix.needsUpdate = true; heliBeamMesh.instanceMatrix.needsUpdate = true;
+  stepAviation(dt, t);
 
   /* 3. Perahu & Getek Ciliwung / Banjir Kanal Barat + Kelvin V-Wake */
   let nb = 0;
@@ -824,6 +507,6 @@ if (JET_ARR.length) { const JN = JET_ARR.length;
   const jets = new THREE.Mesh(jg, jm); jets.frustumCulled = false; jets.layers.set(1); scene.add(jets); REAL_JETS.push(jets); }
 
   Object.assign(ctx, {
-    AIR_JETS, BOLT_SEGS, CDBG, CLOUDS, CLOUD_OVL_U, CLOUD_P, CL_PTR, CN, REAL_JETS, airJetMesh, boatMesh, boltA0, boltA1, boltAW, boltB0, boltB1, boltBW, boltMat, boltMesh, cloudMesh, cloudU, cloudVeilMesh, cloudVeilU, contrailMesh, flashBeam, heliBeamMesh, heliMesh, heliRotorMesh, jetGeo, jetLightGeo, rain, rainMat, splash, steamMesh, stepAirAndWater, wakeMesh
+    AIR_JETS, AIR_HELIS, AVIATION_MESHES, BOLT_SEGS, CDBG, CLOUDS, CLOUD_OVL_U, CLOUD_P, CL_PTR, CN, REAL_JETS, airHaloMesh, airJetLights, airJetMesh, boatMesh, boltA0, boltA1, boltAW, boltB0, boltB1, boltBW, boltMat, boltMesh, cloudMesh, cloudU, cloudVeilMesh, cloudVeilU, contrailMesh, flashBeam, heliBeamMesh, heliMesh, heliRotorDiscMesh, heliRotorMesh, heliTailRotorMesh, jetBeamMesh, jetGeo, jetLightGeo, rain, rainMat, splash, steamMesh, stepAirAndWater, wakeMesh
   });
 }
