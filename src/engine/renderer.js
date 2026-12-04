@@ -1,0 +1,863 @@
+import * as THREE from 'three';
+import { CEL_LIGHTING_GLSL } from '../shaders/cel-shaders.js';
+
+export function initRenderer(ctx) {
+  const {
+    $, CFG, SD, SW, SX0, SZ0
+  } = ctx;
+const canvas = $('#gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, reversedDepthBuffer: true });
+const REV_Z = !!renderer.capabilities.reversedDepthBuffer;
+if (REV_Z) {
+  /* Three.js r180 WebGLState.setPolygonOffset passes raw factor/units without flipping sign for Reverse-Z (gl.GEQUAL):
+     negate once at the GL boundary so standard negative=closer / positive=farther polarity holds across ALL materials! */
+  const _gl = renderer.getContext();
+  const _origPO = _gl.polygonOffset.bind(_gl);
+  _gl.polygonOffset = (factor, units) => _origPO(-factor, -units);
+  /* three r180 Raycaster.setFromCamera (ortho) puts the origin at NDC z=(n+f)/(n-f), which is outside the frustum under reversed depth [0,1]
+     -> origin ends up below the ground, every intersectPlane fails (fitShadow, picking, groundAt, KURSOR, tree culling). Fix: unproject z=0.5 (inside), then move back to the camera plane. */
+  const _rcSet = THREE.Raycaster.prototype.setFromCamera, _rcA = new THREE.Vector3(), _rcB = new THREE.Vector3();
+  THREE.Raycaster.prototype.setFromCamera = function (coords, camera) {
+    if (!camera.isOrthographicCamera) return _rcSet.call(this, coords, camera);
+    this.ray.direction.set(0, 0, -1).transformDirection(camera.matrixWorld);
+    this.ray.origin.set(coords.x, coords.y, 0.5).unproject(camera);
+    _rcB.setFromMatrixPosition(camera.matrixWorld);
+    _rcA.subVectors(this.ray.origin, _rcB);
+    this.ray.origin.addScaledVector(this.ray.direction, -_rcA.dot(this.ray.direction));
+    this.camera = camera;
+  };
+}
+renderer.setPixelRatio(CFG.dpr); renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.AgXToneMapping;
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctx.state.contextLost = true; }, false);
+canvas.addEventListener('webglcontextrestored', () => { ctx.state.contextLost = false; window.location.reload(); }, false);
+const scene = new THREE.Scene();
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1200, 10400);
+const persp = new THREE.PerspectiveCamera(30, 1, 1, 20000);
+const aoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1200, 10400);
+ortho._reversedDepth = REV_Z; persp._reversedDepth = REV_Z; aoCam._reversedDepth = REV_Z;
+ortho.layers.enable(1); persp.layers.enable(1);
+ctx.state.cam = ortho;
+
+const U = {
+  uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uRevZ: { value: REV_Z ? 1 : 0 },
+  uWind: { value: new THREE.Vector3(...CFG.wind) }, uPush: { value: new THREE.Vector4(0, 0, 0, 30) }, uTrail: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uTrailB: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
+  uCamBack: { value: new THREE.Vector3(0, 1, 0) },
+  uAOTex: { value: null }, uLampTex: { value: null }, uGreenTex: { value: null },
+  uMapXf: { value: new THREE.Vector4(SX0, SZ0, SW, SD) },
+  uHoverCol: { value: new THREE.Color().setRGB(0.79, 0.95, 0.23, THREE.SRGBColorSpace) },
+  uHoverId: { value: -1 }, uHoverAmt: { value: 0 }, uHoverId2: { value: -1 }, uHoverAmt2: { value: 0 }, uLUTex: { value: null }, uSurfTex: { value: null }, uIsqC: { value: new THREE.Vector2(390, -1492) }, uGreenBlur: { value: null }, uVolOn: { value: 0 }, uShadowTex: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() }, uShadowBlend: { value: 0 }, uShadowTexel: { value: 1 / Math.max(1024, CFG.shadow) }, uShadowNrmBias: { value: 0.38 }, uShadowBias: { value: -0.0004 }, uShadowDepthSpan: { value: 1800 }, uVolCol: { value: new THREE.Color() }, uVolDir: { value: new THREE.Vector3(0, 0, -1) }, uSrcMode: { value: 0 },
+  uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) },
+  uSkyZenCol: { value: new THREE.Color(0.18, 0.45, 0.84) }, uSkyHorCol: { value: new THREE.Color(0.72, 0.78, 0.86) }, uMoonK: { value: 0 }, uOvercast: { value: 0 },
+  uLeafScale: { value: 1 }, uVeer: { value: 0 }, uHazeT: { value: 0 }, uWindTex: { value: null }, uWindOn: { value: 0 },
+  uRainC: { value: new THREE.Vector3() }, uRainBox: { value: new THREE.Vector3(600, 260, 600) }, uRainOn: { value: 0 },
+  uWeatherLUT: { value: null }, uWeatherLUTOn: { value: 0 },
+  uCl: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 1, 0)) }, uClY: { value: 418 }, uClSun: { value: new THREE.Vector3(0, 1, 0) },
+  uClPtr: { value: new THREE.Vector4(0, 418, 0, 0) }, uClPtrRad: { value: 32 },
+  uHour: { value: 16 }, uFogRef: { value: new THREE.Vector3(6000, 900, 0) }, uFrameJ: { value: 0 }, uFogFar: { value: new THREE.Vector3(0.03, 0.2, 0) }, uFogFarCol: { value: new THREE.Color(0.7, 0.75, 0.8) }, uFogMie: { value: new THREE.Color(0.18, 0.14, 0.08) },
+  uWallPBR: { value: null }, uTilePBR: { value: null }, uZoom: { value: 1.5 }, uPpm: { value: 1.5 }, uCel: { value: 0 }, uCelT: { value: 0 },
+  uCamXZ: { value: new THREE.Vector2() }, uCullR: { value: 900 }, uHeightTex: { value: null },
+  uFlash: { value: 0 }, uFlashPos: { value: new THREE.Vector3(0, 440, 0) }, uSmog: { value: 0.45 }, uHeat: { value: 0 }, uSteam: { value: 0 },
+  uRainCell: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 1, 0)) },
+  /* SMOG MEDIUM DUNIA: uSmogP = (tinggi skala H m, puncak lapisan m, sigma ekstingsi /m, aktif 0/1); uSmogXf = slab (x0, z0, lebar, dalam) */
+  uRise: { value: new THREE.Vector4(1e9, 0, 0, 260) }, /* [LOADER v2] reveal: x = jari-jari muka gelombang (m), yz = pusat, w = lebar pita; x ≥ 1e8 = mati */
+  uGndA: { value: null }, uGndD: { value: null }, uGndOn: { value: 0 }, /* [GROUND v2] atlas tekstur tanah (diisi async) */
+  uSmogTex: { value: null }, uSmogP: { value: new THREE.Vector4(36, 250, 0.0062, 0) }, uSmogXf: { value: new THREE.Vector4(SX0, SZ0, SW, SD) },
+  /* [ATMOS v3] uSmogAdv = (drift terakumulasi x,z m, offset plume searah angin x,z m); uSmogCol = (tint per waktu, w = pendar lampu kota malam) */
+  uSmogAdv: { value: new THREE.Vector4(0, 0, 0, 0) }, uSmogCol: { value: new THREE.Vector4(0.66, 0.58, 0.47, 0) },
+};
+/* [Z2] PETA BAYANGAN SELURUH KOTA (resolusi rendah, geometri asli): dipakai god rays & bayangan di luar cascade presisi. Dirender ulang hanya saat Matahari bergeser */
+Object.assign(U, { uCityShTex: { value: null }, uCityShMat: { value: new THREE.Matrix4() }, uCityOn: { value: 0 }, uCityBias: { value: 0.001 }, uCityTexel: { value: 1 / 2048 }, uCityTexW: { value: 3 } });
+Object.assign(U, { uDynShTex: { value: null }, uDynShMat: { value: new THREE.Matrix4() }, uDynOn: { value: 0 }, uDynTexel: { value: 1 / 2048 }, uDynTexW: { value: 0.5 }, uDynBias: { value: 0.0004 }, uDynRad: { value: 1 } });
+/* [SR] Stylized Realism = tampilan Realism resmi (diorama maket hangat). Toggle perbandingan lama dihapus. */
+U.uStyl = { value: 1 };
+U.uShDensity = { value: 0.48 };
+
+/* height fog + bayangan awan analitik + Contact-Hardening PCSS-Lite (Cascade 0 4096) + Dual-Cascade Whole-City (CITYSH / Heightfield) + Rotated Vogel-Disk Dynamic Shadow! */
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+  'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;',
+  `{ float _shC0 = 1.0;
+    bool _shActive = directLight.visible && receiveShadow && dot( directLight.color, vec3( 1.0 ) ) > 0.0;
+    #ifndef TREE_LEAF
+    if ( _shActive && dot( nonPerturbedNormal, directLight.direction ) <= 0.0 ) {
+      _shC0 = 0.0;
+      _shActive = false;
+    }
+    #endif
+    if ( _shActive ) {
+      #ifdef HAS_HEIGHT_SH
+        /* Unified 9-tap bilinear tent (zoom-out) + normalized close-up RGSS PCSS */
+        _shC0 = getShadowPCSS( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
+      #else
+        _shC0 = getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
+      #endif
+    }
+    #ifdef HAS_HEIGHT_SH
+    if ( _shActive ) {
+      vec3 _sc0 = vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w;
+      /* Margin blend Cascade 0 <-> Cascade 1 diperketat (6%) agar tepi layar tetap memakai Cascade 0 tajam tanpa jatuh ke CITYSH */
+      float _c0In = smoothstep( 0.0, 0.06, _sc0.x ) * smoothstep( 1.0, 0.94, _sc0.x ) * smoothstep( 0.0, 0.06, _sc0.y ) * smoothstep( 1.0, 0.94, _sc0.y ) * smoothstep( 0.0, 0.04, _sc0.z ) * smoothstep( 1.0, 0.96, _sc0.z );
+      if ( _c0In < 0.995 ) {
+        /* Unperturbed geometric vertex normal prevents per-window/rib bump-normal shadow sparkle in CITYSH */
+        vec3 _nWSh = inverseTransformDirection( nonPerturbedNormal, viewMatrix );
+        float _shC1 = heightShadow( vWPos + _nWSh * uCityTexW * 0.14, uSunDir );
+        _shC0 = mix( _shC1, _shC0, _c0In );
+      }
+      _shC0 = min( _shC0, dynVisV( vWPos, vec3( uSunDir ) ) ); /* [R1] bayangan objek bergerak (copy thread-space anti bug ANGLE Metal constant-ref!) */
+    }
+    _stylSh = min( _stylSh, _shC0 ); /* [SR] dicatat untuk pewarnaan bayangan bergaya */
+    #endif
+    directLight.color *= _shC0; }`
+);
+/* [UNIFIED URBAN GI] SATU sistem Global Illumination & Sky Visibility untuk SEMUA material (prosedural + non-prosedural):
+   1) Directional Sky Visibility (canyonAO) lewat Jimenez Multi-Bounce AO -> warna tetap hidup di gang teduh, nol double-AO!
+   2) Colored Ground-to-Wall Radiosity Bounce nyata dari uLUTex (taman hijau, plaza travertine, genteng terakota, aspal) x fluks uSunCol!
+   3) Directional Sky-Tint aktif di SIANG (Matahari) maupun MALAM (Bulan + sodium kota) -> 100% Single Source of Truth! */
+THREE.ShaderChunk.aomap_fragment = THREE.ShaderChunk.aomap_fragment + `
+#ifdef HAS_HEIGHT_SH
+if (uCel < 0.5) {
+  vec3 _nW = inverseTransformDirection(normal, viewMatrix);
+  float _cao = canyonAO(vWPos, _nW);
+  float _dayK = (1.0 - uNight) * smoothstep(0.0, 0.25, uSunDir.y);
+  float _moonDayK = uMoonK * smoothstep(0.0, 0.22, uSunDir.y);
+  float _wallK = 1.0 - abs(_nW.y), _lowK = exp(-max(vWPos.y, 0.0) / 16.0);
+  vec3 _sunH = normalize(vec3(uSunDir.x, 0.0, uSunDir.z) + 1e-5);
+  float _face = dot(_nW, _sunH) * 0.5 + 0.5;
+  /* Jimenez Multi-Bounce AO pada canyonAO: menjaga saturasi fasad & daun di area teduh tanpa mematikan kedalaman lorong */
+  vec3 _albGI = max(diffuseColor.rgb, vec3(0.03));
+  vec3 _caoMB = max(vec3(_cao), ((_cao * (2.0404 * _albGI - 0.3324) + (-4.7951 * _albGI + 0.6417)) * _cao + (2.7552 * _albGI + 0.6903)) * _cao);
+  /* Directional Sky-Tint: siang -> sisi matahari hangat + sisi teduh sejuk langit asli; malam -> sisi bulan perak-biru + sisi balik sodium kota! */
+  vec3 _skyOpp = mix(vec3(0.92, 0.97, 1.08), vec3(1.10, 0.90, 0.72), uMoonK);
+  vec3 _skyKey = mix(vec3(1.07, 1.02, 0.94), vec3(0.86, 0.95, 1.14), uMoonK);
+  vec3 _skyTint = mix(_skyOpp, _skyKey, _face);
+  float _dirVis = max(_dayK, _moonDayK * 0.75) * smoothstep(0.0, 0.08, abs(uMoonK - 0.5));
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), _skyTint, _wallK * _dirVis * 0.85) * _caoMB;
+  reflectedLight.indirectSpecular *= _cao * _cao;
+  /* Colored Urban Radiosity Bounce (digerakkan 100% oleh warna permukaan nyata uLUTex x fluks Matahari x visibilitas langit!) */
+  if (_dayK > 0.01) {
+    vec4 _luGI = texture2D(uLUTex, mapUV(vWPos));
+    vec3 _surfBounceC = mix(vec3(0.68, 0.67, 0.64), _luGI.rgb * 1.38, _luGI.a * 0.76);
+    float _bAmt = (0.26 * _wallK + 0.06 * max(-_nW.y, 0.0)) * _lowK * _dayK * smoothstep(0.12, 0.75, uSunDir.y) * mix(0.45, 1.0, _cao) * (1.0 - uOvercast * 0.65) * mix(0.26, 1.0, _stylSh);
+    reflectedLight.indirectDiffuse += _albGI * uSunCol * _surfBounceC * _bAmt;
+  }
+  /* [SR] STYLIZED REALISM: bayangan teduh menyerap warna zenit/langit sejuk; disinkronkan dengan fluks key-light agar nol 1-frame pop saat maghrib/subuh! */
+  float _sh = 1.0 - _stylSh, _keyK = smoothstep(0.0, 0.18, dot(uSunCol, vec3(0.3333))), _sk = uStyl * _dayK * _keyK;
+  vec3 _shSkyC = mix(vec3(0.84, 0.92, 1.10), normalize(max(uSkyZenCol, vec3(0.08))) * 1.55, 0.36);
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), clamp(_shSkyC, vec3(0.82), vec3(1.14)) * 0.94, _sh * _sk * 0.78);
+  /* [SHADOW DENSITY] kurva halus sisi bayangan + cast shadow -> sisi belakang gedung tidak lagi lebih terang dari bidang kena bayangan! */
+  float _castK = mix(0.42, 1.0, smoothstep(-0.35, 0.22, dot(_nW, uSunDir)));
+  reflectedLight.indirectDiffuse *= 1.0 - uShDensity * _sh * _castK * _dayK * _keyK;
+  /* [TREE-DAPPLE] Bercak sinar matahari menembus celah daun HANYA pada area tajuk yang benar-benar terkena matahari (_stylSh > 0, nol dapple palsu di bayangan gedung!) */
+  if (_nW.y > 0.75 && vWPos.y < 3.0 && _dayK > 0.02 && _stylSh > 0.02) {
+    vec2 _tUv = mapUV(vWPos + vec3(uSunDir.x, 0.0, uSunDir.z) * (3.5 / max(uSunDir.y, 0.22)));
+    vec4 _tHs = textureLod(uHeightTex, _tUv, 0.0);
+    float _treeH = _tHs.g;
+    if (_treeH > 2.5 && _tHs.r < _treeH) {
+      vec2 _dp = vWPos.xz + uSunDir.xz * (3.5 / max(uSunDir.y, 0.22)) + uWind.xy * uTime * 0.16;
+      float _dn = vnoise(_dp * 0.75) * 0.55 + vnoise(mat2(0.8, -0.6, 0.6, 0.8) * _dp * 1.85 + vec2(13.7, 7.3)) * 0.45;
+      float _dapple = smoothstep(0.42, 0.80, _dn);
+      float _gMask = smoothstep(2.5, 6.0, _treeH) * _dayK * _stylSh * (1.0 - wetAt(vWPos.xz) * 0.6);
+      reflectedLight.directDiffuse *= mix(1.0, mix(0.76, 1.18, _dapple), _gMask);
+    }
+  }
+}
+#endif`;
+THREE.ShaderChunk.fog_pars_vertex = `#ifdef USE_FOG
+varying float vFogDepth; varying vec3 vFogWorld;
+#endif`;
+THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
+vFogDepth = - mvPosition.z;
+vec4 fogWP = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+fogWP = instanceMatrix * fogWP;
+#endif
+fogWP = modelMatrix * fogWP;
+vFogWorld = fogWP.xyz;
+#endif`;
+THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
+uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
+varying float vFogDepth; varying vec3 vFogWorld;
+uniform vec4 uCl[12]; uniform float uClY; uniform vec3 uClSun; uniform vec4 uClPtr; uniform float uClPtrRad;
+uniform float uVolOn; uniform sampler2D uShadowTex; uniform mat4 uShadowMat; uniform vec3 uVolCol; uniform vec3 uVolDir;
+uniform vec3 uFogRef;
+#ifndef HAS_HEIGHT_SH
+uniform float uFrameJ; uniform float uSmog; uniform float uFlash; uniform vec3 uFlashPos; uniform float uZoom; uniform float uRainOn; uniform float uNight;
+uniform vec4 uRainCell[8]; uniform vec4 uMapXf; uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
+#endif
+uniform vec3 uFogFar; uniform vec3 uFogFarCol; uniform vec3 uFogMie; uniform float uHazeT;
+float volDepth(vec4 v){ return dot(v, vec4(0.99609375, 0.003890991, 1.5199184e-5, 5.9604645e-8)); }
+float cloudShade(vec3 wp){
+  vec2 q = wp.xz + uClSun.xz * ((uClY - wp.y) / max(uClSun.y, 0.22));
+  if (uWeatherLUTOn > 0.5) {
+    vec2 uv = (q - uMapXf.xy) / uMapXf.zw;
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0).r;
+  }
+  float s = 0.0;
+  for (int i = 0; i < 12; i++) {
+    vec4 c = uCl[i];
+    if (c.w <= 0.001) continue;
+    float d = length(q - c.xy) / max(c.z, 1.0);
+    s = max(s, c.w * (1.0 - smoothstep(0.16, 1.04, d)));
+  }
+  if (uClPtr.w > 0.02 && s > 0.001) {
+    float pr = max(uClPtrRad, 14.0);
+    float hole = smoothstep(pr * 0.30, pr * 1.15, length(q - uClPtr.xz));
+    s *= mix(1.0, hole, uClPtr.w * 0.85);
+  }
+  return s;
+}
+float rainAtFog(vec2 xz){
+  if (uRainOn < 0.005) return 0.0;
+  if (uWeatherLUTOn > 0.5) {
+    vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0).b * 2.0;
+  }
+  float r = 0.0;
+  for(int i=0;i<8;i++){ vec4 c = uRainCell[i]; if(c.w <= 0.005) continue; float d = length(xz - c.xy) / max(c.z, 1.0); r = max(r, c.w * (1.0 - smoothstep(0.26, 1.15, d))); }
+  return r;
+}
+/* ================= SMOG JAKARTA = MEDIUM FISIK BER-JANGKAR DUNIA (bukan overlay layar) =================
+   Densitas ρ(x,y,z) = exp(-y/H) · N(x,z) · denyut hanyut angin. N = peta emisi yang dibake dari jalan OSM (koridor arteri/tol pekat) dikurangi
+   taman & air (bersih). Kedalaman optik dihitung ANALITIK sepanjang sinar pandang yang sesungguhnya, dari fragmen mundur ke arah mata sampai
+   sinar keluar dari lapisan smog (puncak uSmogP.y), dari slab diorama, atau mencapai kamera:
+       ∫ exp(-y(s)/H) ds = H/k · (e^(-y0/H) - e^(-(y0+kL)/H)),  k = laju naik sinar per meter
+   -> TIDAK bergantung zoom maupun posisi pan: zoom hanya mengubah berapa piksel yang kita lihat, bukan jumlah kabutnya. Dasar gedung tenggelam,
+   puncak menara menembus lapisan; di perspektif rendah jalur sinar memanjang -> pita cokelat cakrawala muncul sendiri secara fisik.
+   Warna: abu-cokelat ambient mengikuti terang horizon (otomatis gelap malam) + hamburan Mie Henyey-Greenstein (g 0,62) dari warna Matahari fisik
+   (uFogMie, sudah dibobot golden hour) -> menghadap Matahari sore = oranye menyala, membelakangi = abu-cokelat. */
+uniform sampler2D uSmogTex; uniform vec4 uSmogP; uniform vec4 uSmogXf; uniform vec4 uSmogAdv; uniform vec4 uSmogCol;
+vec4 smogMedium(vec3 wp){
+  if (uSmogP.w < 0.5 || uSmog < 0.002) return vec4(0.0);
+  vec3 sd = isOrthographic ? -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(wp - cameraPosition);
+  float H = uSmogP.x, y0 = max(wp.y, 0.0), k = -sd.y;
+  float L = isOrthographic ? 1e5 : distance(cameraPosition, wp);
+  if (k > 1e-3) L = min(L, max(0.0, (uSmogP.y - y0) / k));
+  vec2 bd = -sd.xz, bMin = uSmogXf.xy, bMax = uSmogXf.xy + uSmogXf.zw;
+  float tx = bd.x > 1e-5 ? (bMax.x - wp.x) / bd.x : (bd.x < -1e-5 ? (bMin.x - wp.x) / bd.x : 1e5);
+  float tz = bd.y > 1e-5 ? (bMax.y - wp.z) / bd.y : (bd.y < -1e-5 ? (bMin.y - wp.z) / bd.y : 1e5);
+  L = clamp(min(L, min(tx, tz)), 0.0, 7000.0);
+  if (L <= 0.0) return vec4(0.0);
+  float e0 = exp(-y0 / H);
+  float I = abs(k) > 1e-3 ? H / k * (e0 - exp(-(y0 + k * L) / H)) : L * e0;
+  vec3 pm = wp - sd * (L * 0.33);
+  /* [ATMOS v3] emisi dibaca dari HULU angin (plume bergeser ke hilir), petak polusi skala 1–2 km terbawa angin (drift dunia, bukan layar) */
+  vec2 u0 = clamp((wp.xz - uSmogAdv.zw - uSmogXf.xy) / uSmogXf.zw, 0.0, 1.0), u1 = clamp((pm.xz - uSmogAdv.zw - uSmogXf.xy) / uSmogXf.zw, 0.0, 1.0);
+  float n = texture2D(uSmogTex, u0).r + texture2D(uSmogTex, u1).r; /* peta menyimpan N/2 -> rata-rata 2 tap = jumlahnya */
+  vec2 q = pm.xz - uSmogAdv.xy;
+  float pat = 0.5 + 0.5 * sin(q.x * 0.0042 + sin(q.y * 0.0031) * 1.9) * sin(q.y * 0.0037 + sin(q.x * 0.0026) * 1.6);
+  float pat2 = 0.5 + 0.5 * sin(q.x * 0.011 + q.y * 0.007 + sin(q.y * 0.009) * 1.3);
+  float dr = 0.50 + 0.80 * pat * (0.72 + 0.28 * pat2);
+  float a = min(1.0 - exp(-uSmogP.z * I * n * dr * uSmog), 0.62) * (1.0 - uFogFar.z * 0.65);
+  float lum = dot(fogColor, vec3(0.2126, 0.7152, 0.0722));
+  vec3 amb = mix(fogColor, uSmogCol.rgb * (lum * 1.25 + 0.02), 0.6);
+  /* malam: lapisan rendah disinari lampu jalan dari bawah (emisi jalan = lampu jalan) -> kubah oranye kota */
+  vec3 glow = vec3(1.0, 0.58, 0.28) * uSmogCol.w * clamp(n, 0.0, 1.6) * 0.12;
+  float c = dot(sd, normalize(uClSun)), g = 0.62, hg = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-3), 1.5);
+  return vec4((amb + glow + uFogMie * (0.9 + min(hg, 6.0) * 0.55) * (uSmogP.w > 1.5 ? 0.55 : 1.0)) * a, a);
+}
+#endif`;
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  /* [LUMINOUS CLOUD SHADOW + LOCALIZED RAIN SHADE] Single cloudShade evaluation reused for Mie sun-gap below */
+  float _csFog = cloudShade(vFogWorld);
+  { float csF = _csFog * mix(1.0, 0.36, uNight);
+    float _rLoc = rainAtFog(vFogWorld.xz);
+    float csCel = smoothstep(0.10, 0.18, csF) * 0.30;
+    float shAmt = clamp(max(csF * 0.78, _rLoc * 0.44) + min(csF, _rLoc) * 0.10, 0.0, 0.56);
+    vec3 shTint = mix(vec3(0.64, 0.72, 0.85), vec3(0.50, 0.58, 0.72), clamp(_rLoc * 0.85, 0.0, 1.0));
+    vec3 realSh = mix(vec3(1.0), shTint, shAmt);
+    vec3 celSh  = mix(vec3(1.0), vec3(0.58, 0.70, 0.96), csCel);
+    gl_FragColor.rgb *= mix(realSh, celSh, uFogFar.z);
+    if (_rLoc > 0.01) {
+      float _rMist = clamp(_rLoc * 0.18 * (0.48 + 0.52 * smoothstep(0.0, 68.0, vFogWorld.y)), 0.0, 0.17) * (1.0 - uFogFar.z * 0.55);
+      vec3 _rMC = mix(fogColor * vec3(0.74, 0.81, 0.91), vec3(0.16, 0.21, 0.30), smoothstep(0.18, 0.03, dot(fogColor, vec3(0.3, 0.6, 0.1))));
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, _rMC, _rMist);
+    } }
+  /* Kedalaman absolut (meter) relatif bidang fokus + Lapisan Smog/Haze Atmosfer Jakarta KHUSUS overview & horizon jauh (0% kabut pas zoom in dekat!) */
+  float dAbs = uFogRef.y > 0.5 ? max(0.0, (vFogDepth - uFogRef.x)) / 1250.0 : 0.0;
+  float aer = smoothstep(0.22, 1.55, dAbs);
+  vec3 _fVd = normalize(vFogWorld - cameraPosition);
+  float _fMie = pow(max(dot(_fVd, normalize(uClSun)), 0.0), 4.0);
+  float _fSunGap = 1.0 - clamp(_csFog * 1.4, 0.0, 0.85);
+  /* [SMOG v2] Smog lama (_smogH/_smogEnv & kabut rendah hFog) dihitung dari jarak ke BIDANG FOKUS KAMERA (uFogRef.x) & DIGERBANG uZoom ->
+     pita kabut ikut tergeser saat pan & nyala-padam saat zoom = terasa overlay layar. Diganti medium fisik smogMedium() (lihat fog_pars):
+     transmitansi + in-scatter sepanjang sinar nyata, ber-jangkar dunia, tanpa gerbang zoom. Dikenakan SEBELUM kabut udara jauh. */
+  /* Lantai transmitansi jernih (0.78 dekat, 0.56 jauh): kedalaman atmosfer tetap terasa di 500m tanpa selubung krem pekat! */
+  float _tMin = mix(0.78, 0.56, aer) * (1.0 - clamp((uFogFar.x - 0.0022) * 13.0, 0.0, 1.0) * 0.42);
+  /* Haze bergantung jarak: dekat kamera 100% jernih, kabut tipis hangat khas Jakarta baru mulai muncul di kejauhan (aer > 0.2)! */
+  { vec4 _sm = smogMedium(vFogWorld); float _dGate = smoothstep(0.18, 0.88, aer);
+    float _sa = min(_sm.a * (0.12 + 0.88 * _dGate), 1.0 - _tMin); _sm.rgb *= _sa / max(_sm.a, 1e-4); _sm.a = _sa;
+    gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - _sm.a) + _sm.rgb; _tMin = _tMin / max(1.0 - _sm.a, 1e-3); }
+  float fogHz = exp(-max(vFogWorld.y, 0.0) / fogNear);
+  float fogFactor = clamp(uFogFar.x * (0.45 + 0.55 * fogHz) + uFogFar.y * aer * (0.35 + 0.65 * aer) * (0.58 + 0.42 * fogHz), 0.0, 0.68);
+  float hz = 0.5 + 0.5 * sin(vFogWorld.x * 0.0021 - uHazeT * 0.9 + sin(vFogWorld.z * 0.0013 + uHazeT * 0.3)) * sin(vFogWorld.z * 0.0017 + uHazeT * 0.55);
+  fogFactor *= 0.88 + 0.24 * hz;
+  vec3 fogC = mix(fogColor, uFogFarCol, aer) + uFogMie * (0.22 + 0.78 * _fMie) * (0.40 + 0.60 * aer) * _fSunGap * (1.0 - uFogFar.z);
+  /* Kilat petir menerangi daerah di bawah sel badai secara lokal (bukan kedip layar rata!) */
+  if (uFlash > 0.01) {
+    float _fLoc = exp(-length(vFogWorld.xz - uFlashPos.xz) / 560.0);
+    gl_FragColor.rgb += vec3(0.40, 0.54, 0.88) * uFlash * (0.05 + 0.34 * _fLoc) * (1.0 - uFogFar.z * 0.5);
+    fogC += vec3(0.55, 0.68, 0.95) * uFlash * (0.08 + 0.24 * _fLoc);
+  }
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogC, clamp(fogFactor, 0.0, min(0.72, max(0.0, 1.0 - _tMin))));
+#endif`;
+scene.fog = new THREE.Fog(0xcfc7b4, 70, 0.1);
+
+const GLSL_COMMON = `
+#define HAS_HEIGHT_SH 1
+uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
+uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex; uniform sampler2D uGreenBlur; uniform vec4 uMapXf; uniform vec3 uHoverCol;
+uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uLeafScale; uniform float uVeer; uniform sampler2D uWindTex; uniform float uWindOn;
+uniform sampler2D uWallPBR; uniform sampler2D uTilePBR; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
+uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn;
+uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
+uniform vec4 uRainCell[8];
+float rainAt(vec2 xz){
+  if (uRainOn < 0.005) return 0.0;
+  if (uWeatherLUTOn > 0.5) {
+    vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0).b * 2.0;
+  }
+  float r = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 c = uRainCell[i];
+    if (c.w <= 0.005) continue;
+    float d = length(xz - c.xy) / max(c.z, 1.0);
+    r = max(r, c.w * (1.0 - smoothstep(0.28, 1.12, d)));
+  }
+  return r;
+}
+/* [LOCALIZED WETNESS + RAIN WAKE] 1-fetch 128x128 World Weather LUT (textureLod vertex+fragment safe) with exact analytic fallback */
+float wetAt(vec2 xz){
+  if (uRainOn < 0.005 && uWet < 0.005) return 0.0;
+  if (uWeatherLUTOn > 0.5) {
+    vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0).g;
+  }
+  float rNow = rainAt(xz);
+  vec2 wDir = normalize(uWind.xy + vec2(1e-4, 0.0));
+  float rWake = rainAt(xz + wDir * 82.0) * 0.68;
+  return clamp(max(max(rNow * 1.25, rWake), uWet * 0.10), 0.0, 1.0);
+}
+/* Exact piecewise sRGB->Linear EOTF (hilangkan error 3.6x di nada gelap dari pow(2.2)!) */
+vec3 srgb(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+/* Whole-City Heightfield Shadow (Cascade 1): 8 langkah eksponensial melintasi seluruh slab 2.37x3.97 km Jakarta Pusat! */
+/* [Z2] visibilitas Matahari dari peta bayangan SELURUH KOTA (geometri asli: gedung, rumah, pohon, kendaraan). PCF 4 tap. -1 = di luar peta */
+uniform sampler2D uCityShTex; uniform mat4 uCityShMat; uniform float uCityOn, uCityBias, uCityTexel, uCityTexW;
+uniform float uStyl; float _stylSh = 1.0; /* [SR] */
+uniform float uShDensity;
+float cityUnpack(vec4 v){ return dot(v, vec4(0.99609375, 0.003890991, 1.5199184e-5, 5.9604645e-8)); }
+float shIGN(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+vec2 vogelPt(int i, int n, float phi){
+  float r = sqrt((float(i) + 0.5) / float(n));
+  float t = float(i) * 2.39996323 + phi;
+  return vec2(cos(t), sin(t)) * r;
+}
+/* [CREAMY BILINEAR SHADOW GATHER] 2x2 manual bilinear PCF pada RGBA8 shadow map -> 1 tap = 4 texel terinterpolasi mulus tanpa anak tangga! */
+float shCmp(float zr, float d){ return uRevZ > 0.5 ? step(d, zr) : step(zr, d); }
+float shBilin(sampler2D smap, vec2 uv, vec2 mapSize, float zr){
+  vec2 tx = vec2(1.0) / mapSize;
+  vec2 p = uv * mapSize - 0.5;
+  vec2 f = fract(p);
+  vec2 b = (floor(p) + 0.5) * tx;
+  vec2 hi = vec2(1.0) - tx;
+  float s00 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b, tx, hi), 0.0)));
+  float s10 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(tx.x, 0.0), tx, hi), 0.0)));
+  float s01 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(0.0, tx.y), tx, hi), 0.0)));
+  float s11 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + tx, tx, hi), 0.0)));
+  return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+}
+float cityVis(vec3 wp){
+  if (uCityOn < 0.5) return -1.0;
+  vec4 sc = uCityShMat * vec4(wp, 1.0);
+  if (sc.x < 0.002 || sc.x > 0.998 || sc.y < 0.002 || sc.y > 0.998 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return -1.0;
+  sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
+  /* 6-tap Vogel bilinear PCF matched to BackSide CITYSH: circular penumbra, zero square grid, vertex+fragment safe */
+  vec2 mSz = vec2(1.0 / max(uCityTexel, 1e-5));
+  float o = uCityTexel * (0.85 + uOvercast * 0.65), zr = uRevZ > 0.5 ? (sc.z + uCityBias) : (sc.z - uCityBias);
+  float s = 0.0;
+  for (int i = 0; i < 6; i++) s += shBilin(uCityShTex, sc.xy + vogelPt(i, 6, 0.39) * o, mSz, zr);
+  return s * (1.0 / 6.0);
+}
+/* [R1] Dynamic shadows: 4-tap rotated Vogel bilinear PCF matched to tight DYN frustum, vertex+fragment safe */
+uniform sampler2D uDynShTex; uniform mat4 uDynShMat; uniform float uDynOn, uDynTexel, uDynTexW, uDynBias, uDynRad;
+float dynVisV(vec3 wp, vec3 sd){
+  if (uDynOn < 0.005) return 1.0;
+  vec4 sc = uDynShMat * vec4(wp + sd * uDynTexW * 0.22, 1.0);
+  if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
+  sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
+  float edge = smoothstep(0.0, 0.08, sc.x) * smoothstep(1.0, 0.92, sc.x) * smoothstep(0.0, 0.08, sc.y) * smoothstep(1.0, 0.92, sc.y);
+  vec2 mSz = vec2(1.0 / max(uDynTexel, 1e-5));
+  float o = uDynTexel * uDynRad * 0.65;
+  float zr = uRevZ > 0.5 ? (sc.z + uDynBias) : (sc.z - uDynBias);
+  float s = 0.0;
+  for (int i = 0; i < 4; i++) s += shBilin(uDynShTex, sc.xy + vogelPt(i, 4, 0.39) * o, mSz, zr);
+  return mix(1.0, s * 0.25, uDynOn * edge);
+}
+/* [L1] AO LORONG KOTA (sky visibility) 4-tap cepat berotasi (lantai 0.56 agar gang tetap bervolume tanpa gelap pekat!) */
+float canyonAO(vec3 wp, vec3 nW){
+  vec2 uv0 = (wp.xz - uMapXf.xy) / uMapXf.zw; if (uv0.x < 0.0 || uv0.x > 1.0 || uv0.y < 0.0 || uv0.y > 1.0) return 1.0;
+  float occ = 0.0, wsum = 0.0; vec2 nH = nW.xz; float vert = 1.0 - abs(nW.y);
+  for (int k = 0; k < 4; k++) {
+    float a = float(k) * 1.570796 + 0.39, r = (k == 0 || k == 2) ? 9.0 : 28.0; vec2 dir = vec2(cos(a), sin(a));
+    vec2 p = wp.xz + dir * (r + vert * 1.5);
+    vec4 hs = textureLod(uHeightTex, (p - uMapXf.xy) / uMapXf.zw, 0.0);
+    float e = max(0.0, max(hs.r, hs.g * 0.7) - wp.y) / r, sinH = e * inversesqrt(1.0 + e * e);
+    float w = mix(1.0, max(0.12, dot(dir, nH) * 0.5 + 0.5), vert);
+    occ += sinH * w; wsum += w; }
+  return clamp(1.0 - 0.74 * occ / max(wsum, 1e-3), 0.42, 1.0);
+}
+float heightShadow(vec3 wp, vec3 sDir){
+  /* Tight sun offset (0.12) matched to BackSide CITYSH eliminates Peter-Panning & bright washout at Cascade 0 -> Cascade 1 border */
+  { float cv = cityVis(wp + normalize(sDir) * uCityTexW * 0.12); if (cv >= 0.0) return cv; }
+  float sy = max(sDir.y, 0.08);
+  vec2 hDir = sDir.xz / sy;
+  float hLen = length(hDir);
+  if (hLen < 1e-4) return 1.0;
+  vec2 stepDir = hDir / hLen;
+  float maxDist = min(380.0 / sy, 680.0);
+  float occ = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float u = (float(i) + 0.55) / 8.0;
+    float d = max(2.2, maxDist * pow(u, 2.35));
+    vec2 p = wp.xz + stepDir * d;
+    vec2 uv = (p - uMapXf.xy) / uMapXf.zw;
+    if (uv.x < 0.002 || uv.x > 0.998 || uv.y < 0.002 || uv.y > 0.998) break;
+    vec4 hs = textureLod(uHeightTex, uv, 0.0);
+    float rayY = wp.y + d * sy + 0.28;
+    float topH = max(i >= 5 ? hs.a : hs.r, hs.g);
+    float diff = topH - rayY;
+    if (diff > 0.0) {
+      float pen = max(1.5, d * 0.055);
+      float distFade = 1.0 - smoothstep(240.0, 680.0, d) * 0.45;
+      float w = (hs.r >= hs.g ? 1.0 : 0.72) * distFade;
+      occ = max(occ, smoothstep(0.0, pen, diff) * w);
+      if (occ > 0.96) break;
+    }
+  }
+  return 1.0 - occ;
+}
+float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
+  return mix(mix(hash12(i),hash12(i+vec2(1,0)),u.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),u.x), u.y); }
+float fbm(vec2 p){ float a=0.5, s=0.0; for(int i=0;i<4;i++){ s+=a*vnoise(p); p*=2.03; a*=0.5; } return s; }
+/* medan angin spasial. Tiga skala:
+   (1) arah dasar uWind.xy yang berbelok pelan (uVeer, dihitung di JS),
+   (2) sel hembusan: gumpal ±250-400 m yang DIADVEKSI searah angin dengan kecepatan konstan (koordinat a = sepanjang angin
+       dikurangi S*t), jadi satu hembusan terlihat merambat melintasi taman lalu pohon demi pohon, bukan pita sinus selebar kota,
+   (3) turbulensi kecil yang membelokkan arah lokal ±15 derajat. Versi JS di bawah identik rumusnya. */
+float gustAt(vec2 p, float t){
+  vec2 d = normalize(uWind.xy), n = vec2(-d.y, d.x);
+  float a = dot(p, d) - 14.0 * t, b = dot(p, n);
+  float c1 = max(0.0, sin(a * 0.0115 + 0.7 * sin(b * 0.0061 + 1.7))) * max(0.0, sin(b * 0.0089 + 0.6 * sin(a * 0.0057)));
+  float a2 = dot(p, d) - 18.0 * t;
+  float c2 = max(0.0, sin(a2 * 0.021 + 2.1 + 0.5 * sin(b * 0.013))) * max(0.0, sin(b * 0.017 + 0.8 + 0.4 * sin(a2 * 0.011)));
+  float g = c1 * c1 * 1.15 + c2 * c2 * 0.55;
+  return g * (0.75 + 0.25 * sin(t * 0.07));
+}
+/* medan dasar sadar-gedung (uWindTex, grid 10 m, lihat "MEDAN ANGIN"): rg = vektor aliran relatif angin bebas (belok di gedung,
+   >1 di celah/koridor, <1 di zona teduh & tajuk), b = turbulensi lee. uWind.xy = arah dasar semantik (angin laut / darat). */
+vec3 windBase(vec2 p){
+  vec2 uv = (p - uMapXf.xy) / uMapXf.zw; vec2 d = normalize(uWind.xy);
+  float ins = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * uWindOn;
+  vec4 f = textureLod(uWindTex, uv, 0.0);
+  return vec3(mix(d, f.rg, ins), f.b * ins);
+}
+/* [LOCALIZED STORM WIND & MICROBURST OUTFLOW] Tepat di bawah awan hujan/badai angin lokal mengencang + outflow radial badai -> pohon, bendera, air, & arus angin bereaksi lokal! */
+vec2 stormWindAt(vec2 p, float t, out float rBoost){
+  vec2 outV = vec2(0.0);
+  rBoost = 0.0;
+  if (uRainOn < 0.005) return outV;
+  for (int i = 0; i < 8; i++) {
+    vec4 c = uRainCell[i];
+    if (c.w <= 0.02) continue;
+    vec2 dv = p - c.xy;
+    float rad = max(c.z * 1.32, 1.0);
+    float d = length(dv) / rad;
+    if (d >= 1.18) continue;
+    float k = (1.0 - smoothstep(0.10, 1.18, d)) * clamp(c.w, 0.0, 1.35);
+    float st = smoothstep(0.86, 1.22, c.w);
+    rBoost = max(rBoost, k * (0.85 + 1.45 * st));
+    vec2 rDir = dv / max(length(dv), 1.0);
+    vec2 tang = vec2(-rDir.y, rDir.x);
+    float ring = smoothstep(0.06, 0.42, d) * (1.0 - smoothstep(0.54, 1.18, d));
+    float pulse = 0.70 + 0.30 * sin(d * 8.5 - t * 4.0 + float(i) * 1.9);
+    outV += (rDir * (0.55 + 1.05 * st) + tang * (0.28 * st)) * ring * k * pulse * (0.58 + 1.15 * st);
+  }
+  return outV;
+}
+vec2 windAt(vec2 p, float t){
+  vec3 B = windBase(p); float T = B.z;
+  float g = gustAt(p, t) * (1.0 - 0.55 * T);
+  float rBoost = 0.0;
+  vec2 sOut = stormWindAt(p, t, rBoost);
+  float turb = sin(p.x * 0.031 + t * (1.3 + rBoost * 0.9)) * sin(p.y * 0.027 - t * (1.1 + rBoost * 0.8));
+  /* zona lee & badai lokal: arah berputar & berfluktuasi lebih liar tepat di bawah awan hujan/badai */
+  float ang = uVeer + 0.26 * turb * (0.4 + g + rBoost * 0.55) + T * 1.1 * sin(t * 1.9 + p.x * 0.07 + p.y * 0.05) * sin(t * 0.7 + p.y * 0.04);
+  float ca = cos(ang), sa = sin(ang); vec2 F = vec2(B.x * ca - B.y * sa, B.x * sa + B.y * ca);
+  return F * uWind.z * (0.42 + 0.12 * turb + 1.55 * g) * (1.0 + rBoost) + sOut * (0.85 + 0.40 * uWind.z);
+}
+/* sapuan kursor: uPush.z = kekuatan maks jejak (keluar cepat bila 0), uPush.w = radius, uTrailB = kotak pembatas jejak (keluar cepat di luar) */
+vec2 pushAt(vec2 p){ if (uPush.z < 0.02 || p.x < uTrailB.x || p.y < uTrailB.y || p.x > uTrailB.z || p.y > uTrailB.w) return vec2(0.0);
+  vec2 F = vec2(0.0); float R = uPush.w;
+  for (int i = 0; i < 16; i++) { vec4 q = uTrail[i]; vec2 d = p - q.xy; float l = length(d), k = 1.0 - smoothstep(0.0, R, l); if (k <= 0.0) continue; k *= k;
+    F += q.zw * k + d / max(l, 0.001) * length(q.zw) * k * 0.3; }
+  float m = length(F); return m > 4.0 ? F * (4.0 / m) : F; }
+vec2 mapUV(vec3 wp){ return (wp.xz - uMapXf.xy) / uMapXf.zw; }
+`;
+const GLSL_FRAG = `
+uniform float uShadowDepthSpan;
+/* Exact 9-tap bilinear 3x3 tent PCF: 100% kernel coverage, zero half-texel shift, zero IGN noise, zero Halton-jitter buzz */
+float shTent9(sampler2D smap, vec2 uv, vec2 mapSize, float zr){
+  vec2 tx = vec2(1.0) / mapSize;
+  vec2 p = uv * mapSize;
+  vec2 f = fract(p);
+  vec2 b = (floor(p) + 0.5) * tx;
+  vec2 lo = tx, hi = vec2(1.0) - tx;
+  float c00 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(-tx.x, -tx.y), lo, hi), 0.0)));
+  float c10 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(  0.0, -tx.y), lo, hi), 0.0)));
+  float c20 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2( tx.x, -tx.y), lo, hi), 0.0)));
+  float c01 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(-tx.x,   0.0), lo, hi), 0.0)));
+  float c11 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b,                      lo, hi), 0.0)));
+  float c21 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2( tx.x,   0.0), lo, hi), 0.0)));
+  float c02 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(-tx.x,  tx.y), lo, hi), 0.0)));
+  float c12 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(  0.0,  tx.y), lo, hi), 0.0)));
+  float c22 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2( tx.x,  tx.y), lo, hi), 0.0)));
+  float wx0 = 1.0 - f.x, wx2 = f.x;
+  float wy0 = 1.0 - f.y, wy2 = f.y;
+  float r0 = c00 * wx0 + c10 + c20 * wx2;
+  float r1 = c01 * wx0 + c11 + c21 * wx2;
+  float r2 = c02 * wx0 + c12 + c22 * wx2;
+  return (r0 * wy0 + r1 + r2 * wy2) * 0.25;
+}
+/* Unified rotated Vogel bilinear PCSS + velvety far-zoom 4-tap bilinear Vogel PCF (zero binary stipple, zero Mach bands, zero near-plane holes) */
+float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float baseRad, vec4 shCoord){
+  vec3 sc = shCoord.xyz / shCoord.w;
+  if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
+  sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
+  float zr = sc.z + bias;
+  vec2 tx = vec2(1.0) / mapSize;
+  float phi = shIGN(gl_FragCoord.xy) * 6.2831853;
+  float pcssK = smoothstep(0.38, 1.05, uPpm) * (1.0 - uCel);
+  float lightSz = mix(1.0 + (1.0 - smoothstep(0.16, 0.52, uSunDir.y)) * 0.42, 1.25, uMoonK) * (1.0 + uOvercast * 1.15);
+  float penK = 0.95 + uOvercast * 0.72;
+  if (pcssK > 0.005) {
+    vec2 sr = tx * clamp(baseRad * 1.90 * lightSz, 1.8, 5.2);
+    float bSum = 0.0, bCnt = 0.0;
+    for (int b = 0; b < 5; b++) {
+      vec2 buv = clamp(sc.xy + vogelPt(b, 5, phi) * sr, vec2(0.001), vec2(0.999));
+      float db = cityUnpack(textureLod(smap, buv, 0.0));
+      if (uRevZ > 0.5 ? (db > zr) : (db < zr)) { bSum += db; bCnt += 1.0; }
+    }
+    if (bCnt > 0.5) {
+      float dzM = max(uRevZ > 0.5 ? ((bSum / bCnt) - zr) : (zr - (bSum / bCnt)), 0.0) * max(uShadowDepthSpan, 400.0);
+      float penPcss = clamp(0.68 + dzM * 0.044 * lightSz, 0.68, 2.30);
+      penK = mix(penK, penPcss, pcssK);
+    }
+    vec2 pr = tx * clamp(baseRad * penK, 0.70, 2.75);
+    float lit = 0.0;
+    for (int i = 0; i < 6; i++) {
+      lit += shBilin(smap, sc.xy + vogelPt(i, 6, phi) * pr, mapSize, zr);
+    }
+    return mix(1.0, lit * (1.0 / 6.0), shInt);
+  }
+  vec2 prFar = tx * clamp(baseRad * penK * 0.85, 0.80, 1.85);
+  float litFar = 0.0;
+  for (int i = 0; i < 4; i++) {
+    litFar += shBilin(smap, sc.xy + vogelPt(i, 4, phi) * prFar, mapSize, zr);
+  }
+  return mix(1.0, litFar * 0.25, shInt);
+}
+/* sorot arsitektural: tiga lampu sorot di tanah dengan arah & kekuatan berbeda (sisi monumen dapat nilai berbeda, bentuk terbaca),
+   meredup ke atas, bidang atas hanya kena lampu pelataran. Pengganti emissive rata yang membuat Monas jadi gumpalan krem */
+/* PENCAHAYAAN ARSITEKTURAL malam (dulu: emissive 3 arah rata → seluruh muka putih menyala seragam). Model: lampu sorot di tanah menyapu dinding ke atas
+   — hanya bidang tegak, kolam cahaya tiap 4,2 m (Istana) / 6 m (Istiqlal) sepanjang dinding, padam eksponensial menurut tinggi (H 9 / 22 m),
+   atap & bidang datar hampir gelap, sehingga ada hirarki: kaki & kolom terang, atap gelap, siluet terbaca. Warna: Istana warm-white ±3000 K,
+   Istiqlal cool-white ±4500 K (radius 110–160 m dari pusat kubah). Intensitas = albedo × fluks, bukan konstanta → batu tetap batu, bukan lampu */
+vec3 floodLight(vec3 N, vec3 wp, vec3 alb){
+  float isq = 1.0 - smoothstep(110.0, 160.0, length(wp.xz - uIsqC));
+  vec3 cw = mix(vec3(1.0, 0.80, 0.58), vec3(0.86, 0.93, 1.0), isq);
+  float side = 1.0 - smoothstep(0.35, 0.75, abs(N.y));
+  vec2 t = normalize(vec2(-N.z, N.x) + vec2(1e-4)); float u = dot(wp.xz, t);
+  float pool = 0.3 + 0.7 * pow(0.5 + 0.5 * cos(u * 6.2831 / mix(4.2, 6.0, isq)), 2.0);
+  float up = exp(-max(wp.y - 0.4, 0.0) / mix(9.0, 22.0, isq));
+  return alb * cw * (side * (0.05 + 1.05 * up * pool) + smoothstep(0.6, 1.0, N.y) * 0.035); }
+vec3 bumpN(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir){ // perturbNormalArb (Mikkelsen) tanpa tangent
+  // turunan layar bisa nol (dinding sejajar arah pandang ortho, quad 2x2 degenerate) → normalize(0) = NaN → bloom menyebarkannya jadi layar hitam. Jaga semua pembagian.
+  vec3 sx = dFdx(surf_pos), sy = dFdy(surf_pos); sx *= inversesqrt(max(dot(sx, sx), 1e-14)); sy *= inversesqrt(max(dot(sy, sy), 1e-14));
+  vec3 r1 = cross(sy, surf_norm), r2 = cross(surf_norm, sx);
+  float det = dot(sx, r1) * faceDir; vec3 grad = sign(det) * (dHdxy.x * r1 + dHdxy.y * r2); vec3 n = abs(det) * surf_norm - grad;
+  return dot(n, n) > 1e-10 ? normalize(n) : surf_norm; }
+`;
+const gustAt = (x, z, t) => { const w = U.uWind.value, l = Math.hypot(w.x, w.y), dx = w.x / l, dz = w.y / l, nx = -dz, nz = dx;
+  const a = x * dx + z * dz - 14 * t, b = x * nx + z * nz, a2 = x * dx + z * dz - 18 * t;
+  const c1 = Math.max(0, Math.sin(a * 0.0115 + 0.7 * Math.sin(b * 0.0061 + 1.7))) * Math.max(0, Math.sin(b * 0.0089 + 0.6 * Math.sin(a * 0.0057)));
+  const c2 = Math.max(0, Math.sin(a2 * 0.021 + 2.1 + 0.5 * Math.sin(b * 0.013))) * Math.max(0, Math.sin(b * 0.017 + 0.8 + 0.4 * Math.sin(a2 * 0.011)));
+  return (c1 * c1 * 1.15 + c2 * c2 * 0.55) * (0.75 + 0.25 * Math.sin(t * 0.07)); };
+const WF = { cur: null, gw: 0, gh: 0, on: 0 }; /* diisi bagian MEDAN ANGIN; sampel bilinear identik dengan textureLod di GLSL */
+const _wbScratch = [0, 0, 0], _waScratch = [0, 0];
+const windBase = (x, z, out = _wbScratch) => { const w = U.uWind.value, l = Math.hypot(w.x, w.y) || 1, dx = w.x / l, dz = w.y / l;
+  if (!WF.on) { out[0] = dx; out[1] = dz; out[2] = 0; return out; }
+  const fx = (x - SX0) / SW * WF.gw - 0.5, fz = (z - SZ0) / SD * WF.gh - 0.5;
+  if (fx < 0 || fz < 0 || fx > WF.gw - 1 || fz > WF.gh - 1) { out[0] = dx; out[1] = dz; out[2] = 0; return out; }
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, C = WF.cur, G = WF.gw;
+  for (let k = 0; k < 3; k++) { const a = C[(j * G + i) * 3 + k], b2 = C[(j * G + i + 1) * 3 + k], c = C[((j + 1) * G + i) * 3 + k], d = C[((j + 1) * G + i + 1) * 3 + k]; out[k] = (a * (1 - u) + b2 * u) * (1 - v) + (c * (1 - u) + d * u) * v; }
+  return out; };
+const windAt = (x, z, t, out = _waScratch) => { const B = windBase(x, z, _wbScratch), T = B[2], g = gustAt(x, z, t) * (1 - 0.55 * T);
+  let rBoost = 0, outX = 0, outZ = 0;
+  if (U.uRainOn.value >= 0.005) {
+    for (let i = 0; i < 8; i++) {
+      const c = U.uRainCell.value[i]; if (c.w <= 0.02) continue;
+      const dx = x - c.x, dz = z - c.y, dist = Math.hypot(dx, dz), rad = Math.max(c.z * 1.32, 1), d = dist / rad;
+      if (d >= 1.18) continue;
+      const k = (1 - THREE.MathUtils.smoothstep(d, 0.10, 1.18)) * Math.min(1.35, c.w);
+      const st = THREE.MathUtils.smoothstep(c.w, 0.86, 1.22);
+      rBoost = Math.max(rBoost, k * (0.85 + 1.45 * st));
+      const rx = dx / Math.max(dist, 1), rz = dz / Math.max(dist, 1);
+      const ring = THREE.MathUtils.smoothstep(d, 0.06, 0.42) * (1 - THREE.MathUtils.smoothstep(d, 0.54, 1.18));
+      const pulse = 0.70 + 0.30 * Math.sin(d * 8.5 - t * 4.0 + i * 1.9);
+      const amp = ring * k * pulse * (0.58 + 1.15 * st);
+      outX += (rx * (0.55 + 1.05 * st) - rz * (0.28 * st)) * amp;
+      outZ += (rz * (0.55 + 1.05 * st) + rx * (0.28 * st)) * amp;
+    }
+  }
+  const turb = Math.sin(x * 0.031 + t * (1.3 + rBoost * 0.9)) * Math.sin(z * 0.027 - t * (1.1 + rBoost * 0.8));
+  const ang = U.uVeer.value + 0.26 * turb * (0.4 + g + rBoost * 0.55) + T * 1.1 * Math.sin(t * 1.9 + x * 0.07 + z * 0.05) * Math.sin(t * 0.7 + z * 0.04), ca = Math.cos(ang), sa = Math.sin(ang);
+  const m = U.uWind.value.z * (0.42 + 0.12 * turb + 1.55 * g) * (1 + rBoost), oK = 0.85 + 0.40 * U.uWind.value.z;
+  out[0] = (B[0] * ca - B[1] * sa) * m + outX * oK;
+  out[1] = (B[0] * sa + B[1] * ca) * m + outZ * oK;
+  return out; };
+const WPOS_V = `
+vec4 _wp = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+_wp = instanceMatrix * _wp;
+#endif
+_wp = modelMatrix * _wp; vWPos = _wp.xyz;`;
+/* [LOADER v2] GEDUNG NAIK saat reveal: muka gelombang melingkar dari pusat kamera; titik di atas tanah diskalakan tingginya (smoothstep).
+   Cabang uniform (koheren) -> nol biaya setelah reveal (uRise.x = 1e9). */
+const RISE_V = `if (uRise.x < 1.0e8) { vec4 _rw = inverse(viewMatrix) * mvPosition; float _rk = clamp((uRise.x - length(_rw.xz - uRise.yz)) / uRise.w, 0.0, 1.0);
+  _rk = _rk * _rk * (3.0 - 2.0 * _rk); if (_rw.y > 0.0) _rw.y *= mix(0.015, 1.0, _rk); mvPosition = viewMatrix * _rw; gl_Position = projectionMatrix * mvPosition; }
+`;
+const _hasEmi = m => !!(m.emissiveMap || (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) * (m.emissiveIntensity ?? 1) > 0.01));
+function patch(mat, key, fn) {
+  mat.userData.patchKey = key;
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U); if (mat.userData.uni) Object.assign(sh.uniforms, mat.userData.uni);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + '\nvarying vec3 vWPos;\nuniform vec4 uRise;\n').replace('#include <project_vertex>', '#include <project_vertex>\n' + RISE_V + WPOS_V);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + GLSL_FRAG + '\nvarying vec3 vWPos;\n');
+    fn && fn(sh);
+    /* specular AA geometrik (Kaplanyan 2016 / Filament): variasi normal di dalam satu piksel (rangka, bevel, cornice, bump PBR,
+       kemiringan panel kaca, gelombang seng) + zoom-out roughness smoothing agar SEMUA gedung & landmark bebas flicker/kedip! */
+    if (sh.fragmentShader.includes('#include <lights_physical_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `{ vec3 nAA = normalize(normal), dnx = dFdx(nAA), dny = dFdy(nAA);
+        float varAA = 0.25 * (dot(dnx, dnx) + dot(dny, dny)), aAA = roughnessFactor * roughnessFactor;
+        float farAA = (1.0 - smoothstep(0.45, 1.35, uZoom)) * 0.045 * (1.0 - metalnessFactor * 0.40);
+        roughnessFactor = sqrt(sqrt(clamp(aAA * aAA + min(0.85 * varAA, 0.14) + farAA, 0.0, 1.0)));
+        /* Realism Engine 2.0 PBR Guardrail: kunci albedo dielektrik di rentang fisik 0.02..0.85 agar rumah, ruko, gedung, & landmark satu bahasa! */
+        if (uCel < 0.5 && metalnessFactor < 0.25) diffuseColor.rgb = clamp(diffuseColor.rgb, vec3(0.02), vec3(0.85));
+        /* [SR2] HIGH-CRI MATERIAL SEPARATION halus (tanpa stack oversaturasi!) */
+        if (uCel < 0.5 && uStyl > 0.01 && metalnessFactor < 0.5) {
+          vec3 a = diffuseColor.rgb; float l = dot(a, vec3(0.2126, 0.7152, 0.0722));
+          float mxA = max(a.r, max(a.g, a.b)), mnA = min(a.r, min(a.g, a.b)), sA = (mxA - mnA) / max(mxA, 1e-4);
+          float clean = smoothstep(0.16, 0.52, sA);
+          a = mix(vec3(l), a, 1.0 + 0.06 * clean * uStyl);
+          diffuseColor.rgb = clamp(a, vec3(0.02), vec3(0.86)); } }
+      #include <lights_physical_fragment>`);
+    /* REALISM ENGINE 3.0 HEIGHT-AWARE SKY AO + LOCALIZED GI BOUNCE + UNIVERSAL WORLD/TIME-OF-DAY PBR COUPLING:
+       Menjamin 100% SEMUA bangunan non-procedural (Istana, Monas, Istiqlal, Katedral, Grand Indonesia, Plaza Indonesia,
+       Sarinah, Gambir, MRT, Halte, JPO, dsb.) punya inter-relasi penuh dengan PMREM langit, matahari pagi/siang/sore,
+       bayangan nyata, hujan (uWet), & malam hari (uNight) — 1 bahasa fisik dengan bangunan procedural! */
+    const _uniArch = !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && key !== 'water' && !key.startsWith('tree') && key !== 'ped2' && key !== 'bird2' && key !== 'krl' && key !== 'veh' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
+    if (_uniArch) {
+      const hasEmi = _hasEmi(mat);
+      const _mainIdx = sh.fragmentShader.indexOf('void main');
+      const _fBody = _mainIdx >= 0 ? sh.fragmentShader.slice(_mainIdx) : sh.fragmentShader;
+      const _isPlainLMK = !!mat.isMeshStandardMaterial && sh.vertexShader.includes('#include <beginnormal_vertex>') && sh.fragmentShader.includes('#include <color_fragment>') && !_fBody.includes('uWallPBR') && !_fBody.includes('uTilePBR') && !mat.map && !mat.transparent && !hasEmi && (mat.roughness ?? 0.5) >= 0.25 && (mat.metalness ?? 0) < 0.6;
+      if (_isPlainLMK && !sh.vertexShader.includes('vUniWN')) {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vUniWN;');
+        sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+          vec3 _uObjN = objectNormal;
+          #ifdef USE_INSTANCING
+            _uObjN = mat3(instanceMatrix) * _uObjN;
+          #endif
+          vec3 _uWN0 = mat3(modelMatrix) * _uObjN;
+          vUniWN = dot(_uWN0, _uWN0) > 1e-8 ? normalize(_uWN0) : vec3(0.0, 1.0, 0.0);`);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vUniWN;');
+      }
+      if (sh.fragmentShader.includes('#include <color_fragment>')) {
+        const triPBR = _isPlainLMK ? `
+          vec3 _uWN = dot(vUniWN, vUniWN) > 1e-8 ? normalize(vUniWN) : vec3(0.0, 1.0, 0.0);
+          float _uRoof = smoothstep(0.65, 0.88, abs(_uWN.y));
+          float _uFw = max(fwidth(vWPos.x), max(fwidth(vWPos.y), fwidth(vWPos.z)));
+          float _uDet = 1.0 - smoothstep(0.16, 0.52, _uFw);
+          vec4 _uPbrW = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.30);
+          vec4 _uPbrR = texture2D(uWallPBR, vWPos.xz * 0.30);
+          vec4 _uPbr = mix(_uPbrW, _uPbrR, _uRoof);
+          float _uGrnd = mix(0.84, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.6));
+          diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * _uPbr.b, _uDet) * mix(_uGrnd, 1.0, _uRoof);` : '';
+        /* Single cached wetAt(vWPos.xz) reused across color, roughness, radiance & specular! */
+        const wetLine = `\n          float _uWetCached = wetAt(vWPos.xz);` + (!_fBody.includes('uWet') && !_fBody.includes('wetAt') ? ` diffuseColor.rgb *= (1.0 - (0.18 * (1.0 - metalness)) * _uWetCached);` : '');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${triPBR}${wetLine}`);
+      }
+      if (sh.fragmentShader.includes('#include <roughnessmap_fragment>')) {
+        const pbrR = _isPlainLMK ? `\n          roughnessFactor = clamp(roughnessFactor + (_uPbr.a - 0.5) * 0.14 * _uDet, 0.08, 0.94);` : '';
+        const wetR = !_fBody.includes('roughnessFactor = mix') ? `\n          roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.14), _uWetCached * 0.78);` : '';
+        if (pbrR || wetR) {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${pbrR}${wetR}`);
+        }
+      }
+      if (sh.fragmentShader.includes('#include <metalnessmap_fragment>')) {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+          { float _farU = 1.0 - smoothstep(0.42, 1.35, uZoom);
+            roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.38, 0.56, 1.0 - metalnessFactor)), _farU * 0.76); }`);
+      }
+      if (sh.fragmentShader.includes('#include <lights_fragment_maps>')) {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+          #if defined( RE_IndirectSpecular )
+          { float _uSmooth = 1.0 - smoothstep(0.14, 0.44, roughnessFactor);
+            if (_uSmooth > 0.01) {
+              float _uNdv = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
+              float _uFres = 0.10 + 0.90 * pow(1.0 - _uNdv, 3.0);
+              float _uSkyV = mix(0.42 + 0.58 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 56.0, vWPos.y));
+              float _uZoomK = mix(0.76, 1.0, smoothstep(0.35, 0.95, uZoom));
+              radiance *= clamp(1.0 + _uSmooth * (0.32 + 1.05 * _uFres) * _uSkyV * _uZoomK * (1.0 + 0.28 * _uWetCached) * (1.0 - uCel * 0.75), 1.0, 2.05);
+            } }
+          #endif`);
+      }
+      if (sh.fragmentShader.includes('#include <emissivemap_fragment>') && !sh.fragmentShader.includes('floodLight(') && !_fBody.includes('totalEmissiveRadiance +=') && !hasEmi && !mat.transparent) {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          totalEmissiveRadiance += uNight * 0.58 * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
+      }
+    }
+    if (sh.fragmentShader.includes('#include <aomap_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      {
+        if (uCel < 0.99) {
+          vec2 _mUv = mapUV(vWPos);
+          float _ao2D = texture2D(uAOTex, _mUv).r;
+          vec3 _albR = max(diffuseColor.rgb, vec3(0.03));
+          float _albL = max(dot(_albR, vec3(0.2126, 0.7152, 0.0722)), 0.04);
+          float _dL = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL;
+          /* Contact AO khusus kaki objek 0-3.8 m (canyonAO & colored ground radiosity sudah ditangani 1 pintu di ShaderChunk.aomap_fragment -> NOL double-AO!) */
+          float _aoContact = mix(1.0, smoothstep(0.04, 0.76, _ao2D) * 0.48 + 0.52, exp(-max(vWPos.y, 0.0) / 3.8));
+          vec3 _mbAO = max(vec3(_aoContact), ((_aoContact * (2.0404 * _albR - 0.3324) + (-4.7951 * _albR + 0.6417)) * _aoContact + (2.7552 * _albR + 0.6903)) * _aoContact);
+          /* Night Streetlight GI (sodium/LED uplight dari uLampTex — di-skip 100% di siang hari!) */
+          vec3 _lampB = vec3(0.0);
+          if (uNight > 0.01) {
+            _lampB = _albR * vec3(1.12, 0.74, 0.38) * texture2D(uLampTex, _mUv).r * exp(-max(vWPos.y, 0.0) / 14.0) * uNight * 0.28;
+          }
+          float _rW = 1.0 - uCel;
+          reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, reflectedLight.indirectDiffuse * _mbAO + _lampB, _rW);
+          reflectedLight.indirectSpecular *= mix(1.0, mix(1.0, _aoContact, 0.38), _rW);
+          ${_uniArch ? `/* Unified Sun/Moon Single-Source-of-Truth radiance, broad stone/concrete grazing sheen & Kaplanyan-AA shadow-gated glint */
+          { vec3 _uV = normalize(vViewPosition), _uN = normalize(normal), _uLv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+            vec3 _uH = normalize(_uV + _uLv);
+            float _uNdh = max(dot(_uN, _uH), 0.0);
+            vec3 _udNx = dFdx(_uN), _udNy = dFdy(_uN);
+            float _uSpecVar = clamp(dot(_udNx, _udNx) + dot(_udNy, _udNy), 0.0, 0.5);
+            float _uExp68 = 68.0 / (1.0 + 68.0 * _uSpecVar * 2.5);
+            float _uGain68 = (_uExp68 + 2.0) / 70.0;
+            float _uExp14 = 14.0 / (1.0 + 14.0 * _uSpecVar * 2.5);
+            float _uGain14 = (_uExp14 + 2.0) / 16.0;
+            float _uLit = smoothstep(0.02, 0.20, _dL), _uSunF = smoothstep(0.04, 0.52, dot(_uN, _uLv));
+            float _uNdv2 = clamp(dot(_uN, _uV), 0.0, 1.0), _uRim = pow(1.0 - _uNdv2, 2.7);
+            float _uSmooth2 = 1.0 - smoothstep(0.14, 0.44, roughnessFactor);
+            float _uMatte = smoothstep(0.35, 0.75, roughnessFactor);
+            float _uZoomS = smoothstep(0.42, 1.25, uZoom);
+            float _uVarDamp = 1.0 / (1.0 + _uSpecVar * 8.0);
+            vec3 _uGlintC = mix(uSunCol * 1.62, uSunCol * 1.20 + uSkyHorCol * 0.14, uMoonK);
+            float _uSp = (pow(_uNdh, _uExp68) * _uGain68 * 1.15 * (0.24 + 0.76 * _uZoomS) + pow(_uNdh, _uExp14) * _uGain14 * 0.32 * (0.54 + 0.46 * _uZoomS)) * _uSmooth2;
+            float _uStoneSheen = pow(_uNdh, 9.0) * (0.06 + 0.09 * _uRim) * _uMatte * (0.58 + 0.42 * _uZoomS) * (1.0 - uMoonK * 0.65) * _uVarDamp;
+            /* [STAGE 03 FORM DEFINITION] Hapus suntikan directDiffuse ekstra pada _uniArch agar landmark & bangunan prosedural 100% satu rasio Key-to-Fill! */
+            float _uWetSp = _uWetCached;
+            reflectedLight.directSpecular += _uGlintC * (_uSp + _uStoneSheen * _uSunF + _uRim * _uSunF * (0.16 + 0.26 * _uSmooth2 + 0.18 * _uWetSp) * (0.54 + 0.46 * _uZoomS) * _uVarDamp) * _uLit * _rW;
+            if (_uSmooth2 > 0.05) {
+              vec3 _uSkyT = mix(uSkyHorCol, uSkyZenCol, 0.42) * (1.0 - uOvercast * 0.28);
+              reflectedLight.indirectSpecular += _uSkyT * _uRim * _uSmooth2 * (0.10 + 0.12 * _uWetSp) * (0.55 + 0.45 * _uZoomS) * _rW;
+            } }` : ''}
+        }
+      }`);
+    if (sh.fragmentShader.includes('#include <opaque_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      ${CEL_LIGHTING_GLSL}
+      #include <opaque_fragment>`);
+  };
+  /* Collapse ~150 identical plain landmark PBR cache keys into shared canonical buckets (cuts cold shader compile time by 70%+) */
+  const _uniArchFlag = !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && key !== 'water' && !key.startsWith('tree') && key !== 'ped2' && key !== 'bird2' && key !== 'krl' && key !== 'veh' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
+  const _isPlainKey = _uniArchFlag && (!fn || fn === hoverable);
+  const _hasEmiFlag = _hasEmi(mat);
+  const _plainFlag = !!mat.isMeshStandardMaterial && !mat.map && !mat.transparent && !_hasEmiFlag && (mat.roughness ?? 0.5) >= 0.25 && (mat.metalness ?? 0) < 0.6;
+  const _emFlag = !_hasEmiFlag && !mat.transparent ? '1' : '0';
+  const _finalKey = _isPlainKey ? `uni_${fn === hoverable ? 'h' : 'p'}_${_plainFlag ? 't' : 'f'}_${_emFlag}` : `${key}_${_plainFlag ? 't' : 'f'}_${_emFlag}`;
+  mat.customProgramCacheKey = () => _finalKey; return mat;
+}
+const rep = (s, a, b) => { if (!s.includes(a)) console.warn('chunk missing', a); return s.replace(a, b); };
+// patch hover generik: aMeta.x == uHoverId -> rim lime
+const META_V = ['#include <common>', '#include <common>\nattribute vec4 aMeta; varying vec4 vMeta;'];
+const META_V2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvMeta = aMeta;'];
+const HOVER_F = `/* hover = outline vektor terpisah, shading permukaan tidak disentuh */`;
+function hoverable(sh) {
+  sh.vertexShader = rep(rep(sh.vertexShader, ...META_V), ...META_V2);
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec4 vMeta;');
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + HOVER_F);
+}
+const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.count, a = new Float32Array(n * 4); for (let i = 0; i < n; i++) a.set([id, hs, col, 0], i * 4); g.setAttribute('aMeta', new THREE.BufferAttribute(a, 4)); return g; };
+
+/* ================================================================
+   TEKSTUR PBR PROSEDURAL (tileable 256×256, mipmap + anisotropy 8):
+   R = tinggi meso, G = tinggi mikro, B = micro-AO, A = variasi roughness.
+   Menggantikan 2-oktaf vnoise polos dengan pori beton/plester, nat/sambungan, dan gelombang genteng/seng nyata.
+   ================================================================ */
+{
+  const mkPBR = (N, fn) => {
+    const d = new Uint8Array(N * N * 4);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const [r, g, b, a] = fn(x / N, y / N, x, y, N);
+      const o = (y * N + x) * 4;
+      d[o] = Math.max(0, Math.min(255, Math.round(r * 255)));
+      d[o + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
+      d[o + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+      d[o + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
+    }
+    const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.NoColorSpace;
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    t.needsUpdate = true;
+    return t;
+  };
+  const ph = (ix, iy, p) => { const x = ((ix % p) + p) % p, y = ((iy % p) + p) % p; const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const pvn = (u, v, p) => { const fx = u * p, fy = v * p, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
+    const a = ph(ix, iy, p), b = ph(ix + 1, iy, p), c = ph(ix, iy + 1, p), d = ph(ix + 1, iy + 1, p); return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy; };
+  const pfbm = (u, v, p0) => pvn(u, v, p0) * 0.5 + pvn(u, v, p0 * 2) * 0.28 + pvn(u, v, p0 * 4) * 0.14 + pvn(u, v, p0 * 8) * 0.08;
+  U.uWallPBR.value = mkPBR(256, (u, v) => {
+    const macro = pfbm(u, v, 6), trowel = pfbm(u * 2 + 0.3, v * 2 + 0.7, 12), grit = pvn(u, v, 48) * 0.65 + pvn(u, v, 96) * 0.35;
+    const hJoint = Math.min(Math.abs(((v * 4) % 1) - 0.5), 0.5), vJoint = Math.min(Math.abs(((u * 2 + Math.floor(v * 4) * 0.5) % 1) - 0.5), 0.5);
+    const seam = (hJoint > 0.485 || vJoint > 0.492) ? 1 : 0;
+    const meso = Math.max(0, macro * 0.55 + trowel * 0.45 - seam * 0.22);
+    const micro = grit * 0.75 + trowel * 0.25;
+    const ao = 0.84 + 0.16 * macro - seam * 0.16 - Math.max(0, 0.35 - grit) * 0.18;
+    const rough = 0.55 + 0.35 * (1 - macro) + 0.18 * (grit - 0.5) + seam * 0.12;
+    return [meso, micro, ao, rough];
+  });
+  U.uTilePBR.value = mkPBR(256, (u, v) => {
+    const col = Math.floor(u * 10), row = Math.floor(v * 8);
+    const fu = (u * 10) % 1, fv = (v * 8) % 1;
+    const wave = 0.5 + 0.5 * Math.sin((fu - 0.15) * Math.PI * 2);
+    const lip = Math.pow(fv, 0.65);
+    const gapV = fv < 0.09 ? 1 - fv / 0.09 : 0;
+    const gapU = (fu < 0.07 || fu > 0.93) ? 1 : 0;
+    const n = pvn(u, v, 32), jitter = ph(col, row, 10) * 0.16;
+    const meso = Math.max(0, (wave * 0.48 + lip * 0.52) * (1 - gapV * 0.55) * (1 - gapU * 0.25));
+    const micro = pvn(u, v, 64) * 0.6 + n * 0.4;
+    const ao = (0.72 + 0.28 * lip) * (1 - gapV * 0.38) * (0.88 + 0.12 * wave) * (0.9 + jitter);
+    const rough = 0.52 + 0.34 * (1 - wave * 0.5) + (n - 0.5) * 0.2 + gapV * 0.2;
+    return [meso, micro, ao, rough];
+  });
+}
+
+  Object.assign(ctx, {
+    GLSL_COMMON, REV_Z, U, WF, aoCam, canvas, gustAt, hoverable, ortho, patch, persp, renderer, rep, scene, setMeta, windAt, windBase
+  });
+}

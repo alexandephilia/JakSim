@@ -9,7 +9,7 @@ import * as THREE from 'three';
    (2.5x lebih cepat dari PBR -> mengunci 60 FPS dengan visual print sejati!).
    ============================================================================ */
 
-export function createSignboardAtlas() {
+export function createSignboardAtlas(maxAniso = 4) {
   const S = 512;
   const cv = document.createElement('canvas');
   cv.width = S; cv.height = S;
@@ -47,22 +47,24 @@ export function createSignboardAtlas() {
   });
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = Math.min(4, Math.max(1, maxAniso));
   tex.needsUpdate = true;
   return tex;
 }
 
 const SHADOW_GLSL = `
 float unpackD(vec4 v){ return dot(v, vec4(0.99609375, 0.003890991, 1.5199184e-5, 5.9604645e-8)); }
+float shCmpT(float zr, float d){ return uRevZ > 0.5 ? step(d, zr) : step(zr, d); }
 float pcf4(sampler2D tex, mat4 mat, vec3 pOff, float bias, float tx){
   vec4 sc = mat * vec4(pOff, 1.0);
-  if (sc.x <= 0.003 || sc.x >= 0.997 || sc.y <= 0.003 || sc.y >= 0.997 || sc.z <= 0.0 || sc.z >= 0.999) return 1.0;
+  if (sc.x <= 0.003 || sc.x >= 0.997 || sc.y <= 0.003 || sc.y >= 0.997 || (uRevZ > 0.5 ? (sc.z <= 0.001 || sc.z >= 1.0) : (sc.z <= 0.0 || sc.z >= 0.999))) return 1.0;
+  float zr = uRevZ > 0.5 ? (sc.z + bias) : (sc.z - bias);
   /* Rotated 4-tap PCF: tepi tajam anti-grid & anti-flicker di sudut miring */
   float s = 0.0;
-  s += step(sc.z - bias, unpackD(texture2D(tex, sc.xy + vec2(-0.75 * tx, -1.15 * tx))));
-  s += step(sc.z - bias, unpackD(texture2D(tex, sc.xy + vec2( 1.15 * tx, -0.75 * tx))));
-  s += step(sc.z - bias, unpackD(texture2D(tex, sc.xy + vec2(-1.15 * tx,  0.75 * tx))));
-  s += step(sc.z - bias, unpackD(texture2D(tex, sc.xy + vec2( 0.75 * tx,  1.15 * tx))));
+  s += shCmpT(zr, unpackD(texture2D(tex, sc.xy + vec2(-0.75 * tx, -1.15 * tx))));
+  s += shCmpT(zr, unpackD(texture2D(tex, sc.xy + vec2( 1.15 * tx, -0.75 * tx))));
+  s += shCmpT(zr, unpackD(texture2D(tex, sc.xy + vec2(-1.15 * tx,  0.75 * tx))));
+  s += shCmpT(zr, unpackD(texture2D(tex, sc.xy + vec2( 0.75 * tx,  1.15 * tx))));
   return s * 0.25;
 }
 float sampleShadow4(vec3 wp, vec3 N){
@@ -72,10 +74,17 @@ float sampleShadow4(vec3 wp, vec3 N){
   /* Slope-scaled normalBias + sun offset -> NOL shadow acne pada dinding miring/vertikal di semua zoom! */
   vec3 pOff = wp + N * (uShadowNrmBias * (0.78 + 1.05 * slope)) + uSunDir * (uShadowNrmBias * 0.35);
   float bias = 0.00042 + slope * 0.00058;
-  float s1 = pcf4(uShadowTex, uShadowMat, pOff, bias, uShadowTexel);
-  if (uShadowBlend > 0.001) {
+  vec4 sc0 = uShadowMat * vec4(pOff, 1.0);
+  float c0In = smoothstep(0.0, 0.16, sc0.x) * smoothstep(1.0, 0.84, sc0.x) * smoothstep(0.0, 0.16, sc0.y) * smoothstep(1.0, 0.84, sc0.y) * smoothstep(0.0, 0.04, sc0.z) * smoothstep(1.0, 0.96, sc0.z);
+  float s1 = c0In > 0.001 ? pcf4(uShadowTex, uShadowMat, pOff, bias, uShadowTexel) : 1.0;
+  if (uShadowBlend > 0.001 && c0In > 0.001) {
     float s2 = pcf4(uShadowTex2, uShadowMat2, pOff, bias, uShadowTexel);
-    return mix(s1, s2, uShadowBlend);
+    s1 = mix(s1, s2, uShadowBlend);
+  }
+  if (c0In < 0.995 && uCityOn > 0.5) {
+    vec3 pCity = wp + N * (uCityTexW * 0.65);
+    float sCity = pcf4(uCityShTex, uCityShMat, pCity, uCityBias, uCityTexel);
+    return mix(sCity, s1, c0In);
   }
   return s1;
 }
@@ -92,6 +101,7 @@ export function createToonPrintMaterial({
     uCelT: U.uCelT,
     uNight: U.uNight,
     uWet: U.uWet,
+    uRevZ: U.uRevZ,
     uSunDir: U.uSunDir,
     uWind: U.uWind,
     uZoom: U.uZoom,
@@ -106,7 +116,13 @@ export function createToonPrintMaterial({
     uAOTex: U.uAOTex,
     uMapXf: U.uMapXf,
     uFogRef: U.uFogRef,
-    uSignMap: { value: signMap }
+    uCityShTex: U.uCityShTex,
+    uCityShMat: U.uCityShMat,
+    uCityOn: U.uCityOn,
+    uCityBias: U.uCityBias,
+    uCityTexel: U.uCityTexel,
+    uCityTexW: U.uCityTexW,
+    ...(isSign ? { uSignMap: { value: signMap } } : {})
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -145,7 +161,9 @@ export function createToonPrintMaterial({
           wn = mat3(instanceMatrix) * wn;
         ` : ''}
         wp = modelMatrix * wp;
-        wn = normalize(mat3(modelMatrix) * wn);
+        wn = mat3(modelMatrix) * wn;
+        float wnL2 = dot(wn, wn);
+        wn = wnL2 > 1e-10 ? wn * inversesqrt(wnL2) : vec3(0.0, 1.0, 0.0);
         vWPos = wp.xyz;
         vWNorm = wn;
         vec4 mvPosition = viewMatrix * wp;
@@ -156,10 +174,10 @@ export function createToonPrintMaterial({
     `,
     fragmentShader: `
       #include <clipping_planes_pars_fragment>
-      uniform float uTime, uCelT, uNight, uWet, uZoom, uShadowTexel, uShadowNrmBias, uShadowBlend;
+      uniform float uTime, uCelT, uNight, uWet, uRevZ, uZoom, uShadowTexel, uShadowNrmBias, uShadowBlend, uCityOn, uCityBias, uCityTexel, uCityTexW;
       uniform vec3 uSunDir, uWind, uFogRef;
-      uniform sampler2D uShadowTex, uShadowTex2, uLampTex, uAOTex;
-      uniform mat4 uShadowMat, uShadowMat2;
+      uniform sampler2D uShadowTex, uShadowTex2, uCityShTex, uLampTex, uAOTex;
+      uniform mat4 uShadowMat, uShadowMat2, uCityShMat;
       uniform vec4 uMapXf;
       ${isSign ? 'uniform sampler2D uSignMap;' : ''}
       varying vec3 vWPos;
@@ -170,7 +188,7 @@ export function createToonPrintMaterial({
       ${fragCommon}
       float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }
       float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
-      vec3 srgb(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }
+      vec3 srgb(vec3 c){ return pow(max(c, vec3(1e-5)), vec3(2.2)); }
       vec2 mapUV(vec3 wp){ return (wp.xz - uMapXf.xy) / uMapXf.zw; }
       /* Jimenez 2016 Multi-Bounce Colored AO: menjaga saturasi warna di celah gelap (bukan abu-abu mati!) */
       vec3 multiBounceAO(float ao, vec3 alb){
@@ -183,7 +201,8 @@ export function createToonPrintMaterial({
 
       void main(){
         #include <clipping_planes_fragment>
-        vec3 N = normalize(vWNorm);
+        float nL2 = dot(vWNorm, vWNorm);
+        vec3 N = nL2 > 1e-10 ? vWNorm * inversesqrt(nL2) : vec3(0.0, 1.0, 0.0);
         if (!gl_FrontFacing) N = -N;
         vec3 alb = vCol;
         vec3 emissive = vec3(0.0);
@@ -207,13 +226,13 @@ export function createToonPrintMaterial({
         float bMid = smoothstep(0.10, 0.21, lit);
         float bSun = smoothstep(0.44, 0.58, lit);
 
-        vec3 shCol  = mix(vec3(0.24, 0.27, 0.44), vec3(0.23, 0.17, 0.36), warmF);
+        vec3 shCol  = mix(vec3(0.32, 0.35, 0.52), vec3(0.30, 0.23, 0.42), warmF);
         vec3 midCol = mix(vec3(0.60, 0.65, 0.76), vec3(0.70, 0.54, 0.52), warmF);
         vec3 sunCol = mix(vec3(0.92, 0.85, 0.77), vec3(0.98, 0.73, 0.56), warmF);
 
         /* Arsiran pena arsitektur diagonal di Band 0 (bayangan siang/sore) */
         float hLine = smoothstep(0.56, 0.82, sin((gl_FragCoord.x + gl_FragCoord.y) * 0.92));
-        float hatch = (1.0 - bMid) * (1.0 - uNight) * hLine * 0.18;
+        float hatch = (1.0 - bMid) * (1.0 - uNight) * hLine * 0.16 * smoothstep(0.55, 1.35, uZoom);
 
         /* Dual-Bounce Radiosity GI: dinding bawah di bayangan menerima pantulan hangat tanah/jalan + langit sejuk di atas! */
         float skyVis = texture2D(uAOTex, mapUV(vWPos)).r;
@@ -233,7 +252,9 @@ export function createToonPrintMaterial({
         vec3 col = mix(dayC, nightC, uNight);
 
         /* 4) RIM-LIGHT TIPIS ESTETIS */
-        vec3 V = normalize(cameraPosition - vWPos);
+        vec3 vRaw = cameraPosition - vWPos;
+        float vL2 = dot(vRaw, vRaw);
+        vec3 V = vL2 > 1e-10 ? vRaw * inversesqrt(vL2) : vec3(0.0, 1.0, 0.0);
         float fres = smoothstep(0.58, 0.72, 1.0 - max(dot(N, V), 0.0));
         float rimM = fres * mix(bMid * smoothstep(0.0, 0.45, dot(N, uSunDir)), 0.75, uNight);
         col += alb * mix(mix(vec3(1.02, 0.84, 0.66), vec3(1.16, 0.76, 0.52), warmF) * 0.34, vec3(0.42, 0.64, 0.96) * 0.44, uNight) * rimM;
@@ -267,20 +288,22 @@ export function createCreaseInkMaterial({ U }) {
     uniforms: {
       uNight: U.uNight,
       uSunDir: U.uSunDir,
-      uFogRef: U.uFogRef
+      uFogRef: U.uFogRef,
+      uRevZ: U.uRevZ
     },
     transparent: true,
     depthWrite: false,
     vertexShader: `
       uniform vec3 uFogRef;
+      uniform float uRevZ;
       varying float vFar;
       void main(){
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float d = -mv.z;
         vFar = uFogRef.y > 0.5 ? clamp((d - uFogRef.x * 0.78) / max(uFogRef.y * 1.35, 1.0), 0.0, 1.0) : 0.0;
         gl_Position = projectionMatrix * mv;
-        /* Tarik mikro ke depan kamera supaya rusuk tinta TIDAK pernah z-fight dengan tembok/atap */
-        gl_Position.z -= 0.00022 * gl_Position.w;
+        /* Tarik mikro ke depan kamera supaya rusuk tinta TIDAK pernah z-fight dengan tembok/atap (skala 1:1 NDC [0..1] di Reverse-Z!) */
+        gl_Position.z += mix(-0.00022, 0.00011, uRevZ) * gl_Position.w;
       }
     `,
     fragmentShader: `

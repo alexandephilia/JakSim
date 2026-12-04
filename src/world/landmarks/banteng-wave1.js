@@ -1,0 +1,586 @@
+import * as THREE from 'three';
+
+export function initBantengWave1(ctx) {
+  const { frame, offR } = ctx.LK;
+  const {
+    BID, FT, LMK, REC, areaR, box, centroid, cyl, edges, ext, goldM, hip, hoverable, obbOf, orient, patch, pts2, rep, spireM, stoneLM, tileM, winIstana
+  } = ctx;
+const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughness: 0.48, metalness: 0.04 }), 'lbWhite', hoverable);
+    const lbConc = patch(new THREE.MeshStandardMaterial({ color: 0xb5afa3, roughness: 0.58, metalness: 0.06 }), 'lbConc', hoverable);
+    const lbBasalt = patch(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.68, metalness: 0.08 }), 'lbBasalt', hoverable);
+    const lbTeak = patch(new THREE.MeshStandardMaterial({ color: 0x7a5032, roughness: 0.62, metalness: 0.04 }), 'lbTeak', hoverable);
+    const lbTrack = patch(new THREE.MeshStandardMaterial({ color: 0xb54834, roughness: 0.78, metalness: 0.02 }), 'lbTrack', hoverable);
+    const lbTurf = patch(new THREE.MeshStandardMaterial({ color: 0x2f6d36, roughness: 0.86, metalness: 0.0 }), 'lbTurf', hoverable);
+    const lbBronze = patch(new THREE.MeshStandardMaterial({ color: 0x4b3826, roughness: 0.34, metalness: 0.78 }), 'lbBronze', hoverable);
+    const lbRed = patch(new THREE.MeshStandardMaterial({ color: 0xa42a22, roughness: 0.54, metalness: 0.08 }), 'lbRed', hoverable);
+    const lbPool = patch(new THREE.MeshStandardMaterial({ color: 0x168da8, roughness: 0.08, metalness: 0.16 }), 'lbPool', sh => { hoverable(sh);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.14, 0.68, 0.90) * (0.08 + uNight * 1.15);'); });
+    const lbGlow = patch(new THREE.MeshStandardMaterial({ color: 0xfff0c8, roughness: 0.22, emissive: 0xffc864, emissiveIntensity: 0.08 }), 'lbGlow', sh => { hoverable(sh);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.35, 0.98, 0.48) * (0.04 + 1.38 * uNight);'); });
+    const lbJet = patch(new THREE.MeshStandardMaterial({ color: 0xe6f7ff, roughness: 0.14, metalness: 0.05 }), 'lbJet', sh => { hoverable(sh);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.55, 0.88, 1.05) * (0.18 + 1.05 * uNight);'); });
+    const lbLantern = patch(new THREE.MeshStandardMaterial({ color: 0xff4028, roughness: 0.25, emissive: 0xff3b1f, emissiveIntensity: 0.04 }), 'lbLant', sh => { hoverable(sh);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.85, 0.48, 0.18) * (0.25 + 1.4 * uNight);'); });
+
+    /* 1) MONUMEN PEMBEBASAN IRIAN BARAT (w748910286, 35 m) + REVITALISASI AMFITEATER, KOLAM AIR MANCUR MENARI, DINDING KUTIPAN, & TRACK LARI LAPANGAN BANTENG */
+    const ir = REC.b.find(r => r.id === 'w748910286');
+    if (ir) {
+      const fid = BID.get(ir.id) ?? -1, [mx, mz] = centroid(orient(ir.r.map(pts2))[0]);
+      /* pelataran dasar oktagonal 3 undakan andesit-basalt gelap + travertine hangat + kolam refleksi melingkar + 4 tangga agung + 4 tiang Merah-Putih */
+      LMK.put(lbBasalt, cyl(mx, mz, 0, 0.42, 22.8, 22.4, 8), fid);
+      LMK.put(lbPool, cyl(mx, mz, 0.38, 0.16, 19.6, 19.6, 8), fid); // cincin kolam refleksi sekeliling kaki monumen
+      LMK.put(lbBasalt, cyl(mx, mz, 0.42, 0.36, 16.4, 16.1, 8), fid);
+      LMK.put(lbWhite, cyl(mx, mz, 0.78, 0.82, 13.4, 13.0, 8), fid);
+      LMK.put(lbBasalt, cyl(mx, mz, 1.60, 1.05, 9.8, 9.4, 8), fid);
+      /* 4 tangga seremonial kardinal (U/S/T/B) menjembatani kolam refleksi + 8 bollard lampu & 4 tiang bendera Merah-Putih */
+      for (let k = 0; k < 4; k++) {
+        const fa = frame(mx, mz, k * Math.PI / 2);
+        LMK.put(lbWhite, box(fa, 18.2, 0, 0.35, 7.6, 0.42, 5.2), fid);
+        for (const sd of [-1, 1]) LMK.put(lbBasalt, box(fa, 18.2, sd * 2.75, 0.35, 7.6, 0.72, 0.45), fid);
+        for (let s = 0; s < 4; s++) LMK.put(lbWhite, box(fa, 13.8 + s * 0.72, 0, 0.42, 0.76, 1.2 - s * 0.22, 4.8), fid);
+        /* promenade aksial batu granit menyambungkan monumen ke Amfiteater, Lapangan Bola, A.A. Maramis, & Katedral */
+        const pLen = k === 1 ? 26 : k === 3 ? 34 : 38;
+        LMK.put(lbBasalt, box(fa, 22.4 + pLen * 0.5, 0, 0.04, pLen, 0.18, 6.2), fid);
+        LMK.put(lbWhite, box(fa, 22.4 + pLen * 0.5, 0, 0.18, pLen - 0.6, 0.08, 4.6), fid);
+        /* bak bunga tropis merah-emas & tiang lampu taman di kanan-kiri promenade */
+        for (let d = 26; d <= 20 + pLen; d += 12) {
+          for (const sd of [-1, 1]) {
+            const [lx, lz] = fa.P(d, sd * 4.2);
+            LMK.put(lbBasalt, cyl(lx, lz, 0.04, 0.45, 0.24, 0.16, 8), fid);
+            LMK.put(spireM, cyl(lx, lz, 0.48, 3.8, 0.08, 0.055, 6), fid);
+            LMK.put(lbGlow, new THREE.SphereGeometry(0.28, 8, 6).translate(lx, 4.42, lz), fid);
+          }
+        }
+        /* tiang bendera Merah-Putih di 4 sudut diagonal pelataran */
+        const angD = k * Math.PI / 2 + Math.PI / 4;
+        const fxP = mx + Math.cos(angD) * 20.8, fzP = mz + Math.sin(angD) * 20.8;
+        LMK.put(lbBasalt, cyl(fxP, fzP, 0.42, 0.75, 0.55, 0.42, 8), fid);
+        LMK.put(spireM, cyl(fxP, fzP, 1.15, 11.2, 0.09, 0.045, 6), fid);
+        LMK.put(lbRed, box(frame(fxP, fzP, 0.25), 1.05, 0, 11.35, 2.0, 0.62, 0.08), fid);
+        LMK.put(lbWhite, box(frame(fxP, fzP, 0.25), 1.05, 0, 10.73, 2.0, 0.62, 0.08), fid);
+      }
+      for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8;
+        LMK.put(lbGlow, new THREE.SphereGeometry(0.32, 8, 6).translate(mx + Math.cos(a) * 14.8, 1.15, mz + Math.sin(a) * 14.8), fid); }
+      /* TWIN PARALLEL VERTICAL CONCRETE PORTAL PILLARS (100% akurat foto banteng_0.jpg!):
+         Dua pilar beton vertikal sejajar ramping tinggi menjulang ke y = 23.4 m dengan flare tumpuan dasar halus & balok lintel puncak */
+      for (const sd of [-1, 1]) {
+        LMK.put(lbConc, box(frame(mx + sd * 2.25, mz, 0), 0, 0, 2.5, 1.35, 20.6, 2.25), fid);
+        LMK.put(lbWhite, box(frame(mx + sd * 2.25, mz, 0), 0, 0, 2.5, 1.48, 19.8, 0.42), fid); // sirip relief vertikal tengah pilar
+        /* kaki tumpuan dasar bertingkat + panel relief perunggu di sisi luar kaki monumen */
+        LMK.put(lbBasalt, box(frame(mx + sd * 2.55, mz, 0), 0, 0, 2.5, 2.35, 3.6, 3.4), fid);
+        LMK.put(lbBronze, box(frame(mx + sd * 2.55, mz, 0), 0, 0, 3.1, 2.48, 1.85, 2.6), fid);
+      }
+      /* balok penghubung & kepala pelataran puncak pilar (y = 21,4 → 23,8 m) dengan pita relief perunggu & lampu sorot patung */
+      LMK.put(lbConc, box(frame(mx, mz, 0), 0, 0, 21.4, 6.2, 2.0, 2.8), fid);
+      LMK.put(lbBronze, box(frame(mx, mz, 0), 0, 0, 21.8, 6.35, 1.05, 2.95), fid);
+      LMK.put(lbWhite, box(frame(mx, mz, 0), 0, 0, 23.3, 6.8, 0.55, 3.4), fid);
+      for (const sd of [-1, 1]) LMK.put(lbGlow, box(frame(mx + sd * 2.4, mz, 0), 0, 0, 23.82, 1.35, 0.16, 2.2), fid);
+      /* PATUNG PERUNGGU HEROIK MEMUTUSKAN RANTAI (11,5 m, y = 23,8 → 35,3 m, menghadap selatan ke amfiteater!) */
+      const SY = 23.8;
+      LMK.put(lbBasalt, cyl(mx, mz, SY, 1.45, 1.55, 1.25, 12), fid); // umpak patung
+      for (const sd of [-1, 1]) {
+        /* tungkai kaki kokoh terbuka dinamis */
+        const thigh = new THREE.CylinderGeometry(0.46, 0.40, 2.4, 10).rotateZ(sd * 0.22).rotateX(sd * 0.12).translate(mx + sd * 0.56, SY + 4.0, mz + sd * 0.15);
+        const calf = new THREE.CylinderGeometry(0.38, 0.32, 2.4, 10).rotateZ(sd * 0.14).translate(mx + sd * 0.88, SY + 2.1, mz + sd * 0.22);
+        LMK.put(lbBronze, thigh, fid); LMK.put(lbBronze, calf, fid);
+      }
+      /* pinggul, torso tegap berotot, bahu lebar, & kepala mendongak ke langit */
+      LMK.put(lbBronze, cyl(mx, mz, SY + 4.9, 1.4, 0.92, 0.86, 12), fid);
+      LMK.put(lbBronze, cyl(mx, mz, SY + 6.1, 2.6, 0.88, 1.38, 12), fid);
+      LMK.put(lbBronze, new THREE.SphereGeometry(0.80, 14, 12).scale(0.92, 1.12, 1.0).translate(mx, SY + 9.45, mz + 0.18), fid);
+      /* kedua lengan terentang tinggi memutus belenggu rantai + rantai emas-perunggu putus berkibar! */
+      for (const sd of [-1, 1]) {
+        const upArm = new THREE.CylinderGeometry(0.34, 0.42, 2.5, 10).rotateZ(-sd * 0.78).rotateX(-0.15).translate(mx + sd * 1.65, SY + 8.95, mz + 0.30);
+        const loArm = new THREE.CylinderGeometry(0.28, 0.34, 2.4, 10).rotateZ(-sd * 0.42).rotateX(-0.24).translate(mx + sd * 3.05, SY + 10.45, mz + 0.62);
+        LMK.put(lbBronze, upArm, fid); LMK.put(lbBronze, loArm, fid);
+        LMK.put(lbBronze, new THREE.SphereGeometry(0.38, 8, 8).translate(mx + sd * 3.55, SY + 11.45, mz + 0.82), fid); // kepalan tangan
+        /* rantai putus melengkung dramatis dari kedua pergelangan tangan */
+        const chPts = [new THREE.Vector3(mx + sd * 3.55, SY + 11.35, mz + 0.82), new THREE.Vector3(mx + sd * 4.15, SY + 10.2, mz + 1.05), new THREE.Vector3(mx + sd * 4.45, SY + 8.6, mz + 0.95)];
+        LMK.put(goldM, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chPts), 10, 0.14, 6, false), fid);
+      }
+
+      /* AMFITEATER & KOLAM AIR MANCUR MENARI REVITALISASI YORI ANTAR (selatan monumen, x = 817.2, z = -1424.5) */
+      const fx = mx, fz = mz + 46;
+      LMK.put(lbBasalt, cyl(fx, fz, 0.04, 0.48, 22.8, 22.5, 40), fid);
+      LMK.put(lbWhite, cyl(fx, fz, 0.46, 0.44, 18.8, 18.5, 40), fid);
+      LMK.put(lbPool, cyl(fx, fz, 0.56, 0.36, 17.4, 17.4, 40), fid);
+      /* cincin LED bawah air ganda + 12 busur semburan air parabolik + 18 jet cincin luar + pilar semburan utama 9 m! */
+      LMK.put(lbGlow, new THREE.TorusGeometry(11.4, 0.24, 6, 36).rotateX(Math.PI / 2).translate(fx, 0.94, fz), fid);
+      LMK.put(lbGlow, new THREE.TorusGeometry(5.6, 0.18, 6, 28).rotateX(Math.PI / 2).translate(fx, 0.94, fz), fid);
+      for (let k = 0; k < 12; k++) {
+        const a = k / 12 * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        const arc = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(fx + ca * 13.8, 0.92, fz + sa * 13.8),
+          new THREE.Vector3(fx + ca * 8.2, 5.2 + (k % 2) * 1.4, fz + sa * 8.2),
+          new THREE.Vector3(fx + ca * 2.8, 1.0, fz + sa * 2.8)
+        ]);
+        LMK.put(lbJet, new THREE.TubeGeometry(arc, 12, 0.14, 6, false), fid);
+      }
+      for (let k = 0; k < 18; k++) {
+        const a = k / 18 * Math.PI * 2;
+        LMK.put(lbJet, cyl(fx + Math.cos(a) * 15.2, fz + Math.sin(a) * 15.2, 0.92, 2.8 + (k % 3) * 0.7, 0.12, 0.05, 5), fid);
+      }
+      LMK.put(lbJet, cyl(fx, fz, 0.92, 9.2, 0.42, 0.12, 10), fid);
+      /* 7 undakan amfiteater bertingkat (basalt + travertine + bangku kayu jati + 3 tangga akses radial + lampu strip hangat!) */
+      for (let st = 0; st < 7; st++) {
+        const rIn = 23.0 + st * 2.15, rOut = rIn + 2.22, hSt = 0.48 + st * 0.46;
+        const sh = new THREE.Shape();
+        for (let k = 0; k <= 24; k++) { const a = -Math.PI * 0.16 + (Math.PI * 1.32) * (k / 24); const px = Math.cos(a) * rOut, py = Math.sin(a) * rOut; k ? sh.lineTo(px, py) : sh.moveTo(px, py); }
+        for (let k = 24; k >= 0; k--) { const a = -Math.PI * 0.16 + (Math.PI * 1.32) * (k / 24); sh.lineTo(Math.cos(a) * rIn, Math.sin(a) * rIn); }
+        sh.closePath();
+        const gA = new THREE.ExtrudeGeometry(sh, { depth: hSt, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(fx, 0.05, fz);
+        LMK.put(st % 2 ? lbWhite : lbBasalt, gA, fid);
+        /* bilah bangku kayu jati hangat di tiap undakan */
+        const shB = new THREE.Shape();
+        for (let k = 0; k <= 24; k++) { const a = -Math.PI * 0.14 + (Math.PI * 1.28) * (k / 24); const px = Math.cos(a) * (rIn + 1.05), py = Math.sin(a) * (rIn + 1.05); k ? shB.lineTo(px, py) : shB.moveTo(px, py); }
+        for (let k = 24; k >= 0; k--) { const a = -Math.PI * 0.14 + (Math.PI * 1.28) * (k / 24); shB.lineTo(Math.cos(a) * (rIn + 0.32), Math.sin(a) * (rIn + 0.32)); }
+        shB.closePath();
+        LMK.put(lbTeak, new THREE.ExtrudeGeometry(shB, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(fx, 0.05 + hSt, fz), fid);
+      }
+      /* 2 Pergola Kayu-Baja Lengkung di mahkota tepi selatan amfiteater + Dinding Kutipan Sejarah (*Freedom Wall*) */
+      for (const [a0, a1] of [[Math.PI * 0.10, Math.PI * 0.42], [Math.PI * 0.58, Math.PI * 0.90]]) {
+        const rP = 39.2;
+        for (let k = 0; k <= 6; k++) {
+          const a = a0 + (a1 - a0) * (k / 6), px = fx + Math.cos(a) * rP, pz = fz - Math.sin(a) * rP;
+          LMK.put(lbBasalt, cyl(px, pz, 0.1, 3.8, 0.24, 0.20, 8), fid);
+          if (k < 6) {
+            const am = a0 + (a1 - a0) * ((k + 0.5) / 6), mx2 = fx + Math.cos(am) * rP, mz2 = fz - Math.sin(am) * rP;
+            LMK.put(lbTeak, box(frame(mx2, mz2, -am + Math.PI / 2), 0, 0, 3.82, 4.6, 0.24, 3.6), fid);
+            LMK.put(lbGlow, box(frame(mx2, mz2, -am + Math.PI / 2), 0, 0, 3.74, 3.8, 0.10, 0.22), fid);
+          }
+        }
+      }
+      /* Dinding Kutipan Sejarah (Freedom Wall) di sisi barat-selatan amfiteater */
+      { const fw = frame(fx - 34, fz - 16, 0.42);
+        LMK.put(lbBasalt, box(fw, 0, 0, 0.05, 22, 2.8, 0.72), fid);
+        LMK.put(lbBronze, box(fw, 0, 0.38, 0.75, 19.5, 1.45, 0.10), fid);
+        LMK.put(lbGlow, box(fw, 0, 0.44, 0.42, 19.5, 0.14, 0.18), fid); }
+
+      /* ZONA OLAHRAGA & TRACK LARI REVITALISASI LAPANGAN BANTENG (di-snap presisi milimeter ke poligon lapangan OSM w1178759823!) */
+      { const piRec = REC.a.find(a => a.id === 'w1178759823') || REC.a.find(a => a.id === 'w1178759818');
+        const oP = piRec && piRec.r ? obbOf(orient(piRec.r.map(pts2))[0]) : null;
+        const tx = oP ? oP.cx : mx - 73, tz = oP ? oP.cz : mz - 72;
+        const fTr = oP ? frame(tx, tz, oP.a) : frame(tx, tz, -0.05);
+        const TL = oP ? Math.max(58, oP.L + 10) : 68, TW2 = oP ? Math.max(38, oP.W + 10) : 44;
+        const FL = TL - 11.5, FW = TW2 - 11.5;
+        /* lintasan lari karet terakota-merah + border basalt + lapangan sepak bola hijau bergaris + gawang + 4 tiang lampu sorot */
+        LMK.put(lbBasalt, box(fTr, 0, 0, 0.03, TL + 1.8, 0.14, TW2 + 1.8), fid);
+        LMK.put(lbTrack, box(fTr, 0, 0, 0.15, TL, 0.10, TW2), fid);
+        LMK.put(lbWhite, box(fTr, 0, 0, 0.23, FL + 1.5, 0.08, FW + 1.5), fid);
+        LMK.put(lbTurf, box(fTr, 0, 0, 0.28, FL, 0.08, FW), fid);
+        const pL = FL - 3.6, pW = FW - 3.2;
+        for (const sv of [-pW / 2, pW / 2]) LMK.put(lbWhite, box(fTr, 0, sv, 0.36, pL, 0.05, 0.28), fid);
+        for (const su of [-pL / 2, 0, pL / 2]) LMK.put(lbWhite, box(fTr, su, 0, 0.36, 0.28, 0.05, pW), fid);
+        LMK.put(lbWhite, new THREE.TorusGeometry(Math.min(5.2, pW * 0.18), 0.14, 4, 24).rotateX(Math.PI / 2).translate(tx, 0.38, tz), fid);
+        for (const su of [-1, 1]) {
+          LMK.put(lbWhite, box(fTr, su * (pL / 2 - 6.5), 0, 0.36, 0.26, 0.05, Math.min(15, pW * 0.52)), fid);
+          for (const sv of [-Math.min(7.5, pW * 0.26), Math.min(7.5, pW * 0.26)]) LMK.put(lbWhite, box(fTr, su * (pL / 2 - 3.25), sv, 0.36, 6.5, 0.05, 0.26), fid);
+          for (const sv of [-3.2, 3.2]) LMK.put(lbWhite, cyl(...fTr.P(su * (pL / 2 + 0.1), sv), 0.36, 2.5, 0.10, 0.10, 6), fid);
+          LMK.put(lbWhite, box(fTr, su * (pL / 2 + 0.1), 0, 2.82, 0.18, 0.18, 6.6), fid);
+        }
+        for (const su of [-TL / 2 - 1.2, TL / 2 + 1.2]) for (const sv of [-TW2 / 2 - 1.2, TW2 / 2 + 1.2]) {
+          const [sx, sz] = fTr.P(su, sv);
+          LMK.put(lbBasalt, cyl(sx, sz, 0.05, 0.9, 0.45, 0.35, 8), fid);
+          LMK.put(spireM, cyl(sx, sz, 0.9, 13.5, 0.22, 0.12, 8), fid);
+          LMK.put(lbGlow, box(frame(sx, sz, -Math.atan2(tz - sz, tx - sx)), 0.35, 0, 14.2, 0.45, 0.95, 2.1), fid);
+        }
+      }
+      if (fid >= 0) Object.assign(FT[fid], { top: 38, hTxt: '35 m (Monumen 1963)', hSrc: 'Monumen Pembebasan Irian Barat (Henk Ngantung / Edhi Sunarso, 1963) + Revitalisasi Amfiteater, Air Mancur Menari, Freedom Wall, & Track Lari Lapangan Banteng.' });
+    }
+
+    /* 2) GEDUNG A.A. MARAMIS / ISTANA DAENDELS (w28705656, 1809 — Paleis van Weltevreden megah menghadap barat ke Lapangan Banteng!) */
+    const am = REC.b.find(r => r.id === 'w28705656');
+    if (am) {
+      const fid = BID.get(am.id) ?? -1, ring = orient(am.r.map(pts2))[0], o = obbOf(ring);
+      const fAM = frame(o.cx, o.cz, o.a), L = o.L, W = o.W, PL = 1.8, EH = 13.8;
+      /* alas granit + badan istana putih neoklasik Empire 2 lantai penuh */
+      LMK.put(stoneLM, ext([ring], 0, PL), fid);
+      LMK.put(lbWhite, ext([ring], PL, EH), fid);
+      /* pilaster & jendela lengkung kolonial rapi di sepanjang muka barat (menghadap Lapangan Banteng) & timur */
+      const westSign = fAM.v[0] < 0 ? 1 : -1;
+      for (const sv of [-1, 1]) {
+        for (let u = -L / 2 + 4; u <= L / 2 - 4; u += 6.2) {
+          LMK.put(lbWhite, box(fAM, u, sv * (W / 2 + 0.28), PL, 0.85, EH - PL + 0.4, 0.5), fid);
+          LMK.put(winIstana, box(fAM, u + 3.1, sv * (W / 2 + 0.14), PL + 1.4, 2.4, 3.6, 0.18), fid);
+          LMK.put(winIstana, box(fAM, u + 3.1, sv * (W / 2 + 0.14), PL + 6.8, 2.4, 3.8, 0.18), fid);
+        }
+        LMK.put(lbWhite, box(fAM, 0, sv * (W / 2 + 0.5), EH - 0.5, L + 1.2, 0.95, 1.05), fid);
+        LMK.put(lbWhite, box(fAM, 0, sv * (W / 2 + 0.2), EH + 0.45, L + 0.4, 1.05, 0.35), fid); // balustrade atap
+      }
+      /* Serambi Portico Agung 8 Kolom Korintia + Pediment Garuda Emas + Tangga Marmer menghadap Lapangan Banteng! */
+      const pv = westSign * (W / 2 + 4.2);
+      LMK.put(stoneLM, box(fAM, 0, westSign * (W / 2 + 3.2), 0, 34, PL, 7.2), fid);
+      for (let st = 0; st < 6; st++) LMK.put(lbWhite, box(fAM, 0, westSign * (W / 2 + 6.6 + st * 0.55), 0, 22 - st * 0.4, PL * (1 - st / 6), 0.6), fid);
+      for (let k = 0; k < 8; k++) {
+        const u = -14 + k * 4.0, [px, pz] = fAM.P(u, pv);
+        LMK.put(lbWhite, cyl(px, pz, PL, EH - PL - 0.4, 0.48, 0.4, 12), fid);
+        LMK.put(goldM, cyl(px, pz, EH - 0.65, 0.35, 0.58, 0.45, 12), fid);
+      }
+      LMK.put(lbWhite, box(fAM, 0, westSign * (W / 2 + 2.4), EH - 0.5, 35, 1.3, 8.6), fid);
+      /* pediment segitiga neoklasik + emblem emas */
+      { const pSh = new THREE.Shape(); pSh.moveTo(-17.5, 0); pSh.lineTo(17.5, 0); pSh.lineTo(0, 4.4); pSh.closePath();
+        const pg = new THREE.ExtrudeGeometry(pSh, { depth: 8.2, bevelEnabled: false }).translate(0, 0, -4.1).rotateY(fAM.ry);
+        const [gx, gz] = fAM.P(0, westSign * (W / 2 + 2.4));
+        LMK.put(lbWhite, pg.translate(gx, EH + 0.7, gz), fid);
+        const [ex, ez] = fAM.P(0, westSign * (W / 2 + 6.6));
+        LMK.put(goldM, new THREE.SphereGeometry(1.15, 10, 8).scale(1.4, 1.0, 0.35).rotateY(fAM.ry).translate(ex, EH + 2.2, ez), fid);
+      }
+      /* atap perisai terakota bertingkat megah + lampu sorot malam hangat */
+      const rh = 5.4;
+      LMK.put(tileM, hip(fAM, -L / 2 - 0.8, L / 2 + 0.8, -W / 2 - 0.8, W / 2 + 0.8, EH + 0.5, EH + 0.5 + rh), fid);
+      LMK.put(lbGlow, box(fAM, 0, westSign * (W / 2 + 6.4), EH - 0.1, 33, 0.22, 0.26), fid);
+      if (fid >= 0) Object.assign(FT[fid], { top: EH + rh + 4, hTxt: '19,5 m (Istana Kolonial 1809)', hSrc: 'Gedung A.A. Maramis / Paleis van Weltevreden (Daendels, 1809): istana Empire 8 kolom Korintia menghadap Lapangan Banteng.' });
+    }
+
+    /* 3) GERBANG PASAR BARU (1820) + DERET LAMPION MERAH-EMAS DI JL. PASAR BARU (tepat di tapak OSM w1233838806: x = 806.4, z = -1939.2!) */
+    { const pbRec = REC.b.find(r => r.id === 'w1233838806'), fid = pbRec ? (BID.get(pbRec.id) ?? -1) : -1;
+      const gx = 806.4, gz = -1939.2, fPB = frame(gx, gz, 0.06); // melintang Jl. Pasar Baru (utara-selatan)
+      /* 2 menara pilar gerbang kembar krem-merah + portal utama melengkung + 2 sayap pejalan kaki */
+      for (const sd of [-1, 1]) {
+        const [px, pz] = fPB.P(sd * 5.2, 0);
+        LMK.put(stoneLM, box(fPB, sd * 5.2, 0, 0, 2.6, 1.4, 2.8), fid);
+        LMK.put(lbWhite, box(fPB, sd * 5.2, 0, 1.4, 2.2, 7.6, 2.4), fid);
+        LMK.put(lbRed, box(fPB, sd * 5.2, 0, 5.2, 2.35, 0.9, 2.55), fid);
+        /* atap limasan oriental-kolonial bertingkat merah-terakota + mastaka emas */
+        LMK.put(tileM, new THREE.ConeGeometry(2.3, 2.4, 4).rotateY(Math.PI / 4 + fPB.ry).translate(px, 10.1, pz), fid);
+        LMK.put(goldM, new THREE.SphereGeometry(0.32, 8, 6).translate(px, 11.45, pz), fid);
+      }
+      /* balok gapura melintang Jl. Pasar Baru (bebas tinggi 5,6 m!) + atap lengkung oriental + papan cahaya emas */
+      LMK.put(lbWhite, box(fPB, 0, 0, 5.6, 11.8, 2.4, 2.2), fid);
+      LMK.put(lbRed, box(fPB, 0, 0, 6.2, 10.6, 1.35, 2.36), fid);
+      LMK.put(lbGlow, box(fPB, 0, 0, 6.6, 8.8, 0.52, 2.48), fid);
+      LMK.put(tileM, box(fPB, 0, 0, 8.0, 13.6, 0.75, 3.4), fid);
+      LMK.put(tileM, box(fPB, 0, 0, 8.75, 11.2, 0.85, 2.4), fid);
+      LMK.put(goldM, box(fPB, 0, 0, 9.6, 11.4, 0.25, 0.35), fid);
+      /* deret lampion festival merah-emas menggantung di sepanjang pintu masuk pedestrian Pasar Baru */
+      for (let dz = -3; dz >= -22; dz -= 4.5) {
+        for (const sd of [-2.8, 0, 2.8]) {
+          const [lx, lz] = fPB.P(sd, dz);
+          LMK.put(lbLantern, new THREE.SphereGeometry(0.34, 8, 6).scale(1, 1.25, 1).translate(lx, 5.2, lz), fid);
+          LMK.put(goldM, cyl(lx, lz, 5.55, 0.2, 0.14, 0.14, 6), fid);
+        }
+      }
+    }
+
+    /* 4) GEDUNG KESENIAN JAKARTA (w155112805) kini dirender penuh 4-pilar di blok Koridor Istiqlal–Katedral–Pasar Baru */
+
+    /* =========================================================================
+       WAVE 1 SEQUENTIAL ARCHITECTURAL DETAILING — MENARA & APARTEMEN JAKARTA PUSAT
+       Bersumber riset arsitektur nyata: Indonesia-1 (Mercurio Design Lab),
+       Luminary Tower Thamrin Nine (KPF), Fifty Seven Promenade Sky57/City57
+       (Broadway Malyan), The Pakubuwono Menteng (Airmas Asri), & The Stature
+       Jakarta (PDW + SHMA Landscape). Nol duplikasi footprint, nol z-fighting!
+       ========================================================================= */
+    /* Strict monotonic pure-units depth hierarchy (factor=0 -> 0m slope-scaled depth inversion!): decals (-6) > MODS (-4..-8) > archSolidPBR (-1) > archGlassPBR (+2) > REAL_BLDG (+4) */
+    const w1PO = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6.0 };
+    /* Parameterized shared shader programs: collapses 14 archGlassPBR -> 1 & 75 archSolidPBR -> 1! */
+    const archGlassPBR = (mat, _key, opts = {}) => {
+      mat.userData.hasArchPBR = true;
+      /* Positive slope push-back keeps recessed glass cleanly behind all 3D mullions/bands/pilasters even at grazing isometric angles */
+      mat.polygonOffset = true; mat.polygonOffsetFactor = 0.55; mat.polygonOffsetUnits = 4.0;
+      mat.userData.uni = Object.assign(mat.userData.uni || {}, {
+        uGlassP: { value: new THREE.Vector4(opts.floorH || 3.6, opts.bayW || 2.4, opts.envBoost || 1.35, opts.nightLit ?? 0.95) },
+        uGlassTint: { value: opts.warmTint ? new THREE.Vector3(1.18, 0.88, 0.42) : new THREE.Vector3(1.05, 0.84, 0.56) },
+      });
+      return patch(mat, 'archGlassPBR_shared', sh => {
+        hoverable(sh);
+        sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nvarying vec3 vArchWN;');
+        sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvArchWN = normalize(mat3(modelMatrix) * objectNormal);');
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vArchWN;\nuniform vec4 uGlassP;\nuniform vec3 uGlassTint;');
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+          vec3 _aWN = normalize(vArchWN);
+          float _isRoofG = smoothstep(0.65, 0.88, abs(_aWN.y));
+          vec2 _tXZ = vec2(-_aWN.z, _aWN.x); float _tLen = length(_tXZ);
+          float _hCoord = dot(vWPos.xz, _tLen > 1e-4 ? _tXZ / _tLen : vec2(1.0, 0.0));
+          float _flH = uGlassP.x, _bayW = uGlassP.y;
+          vec2 _gUv = mix(vec2(_hCoord / _bayW, vWPos.y / _flH), vWPos.xz / 3.2, _isRoofG);
+          float _fwHoriz = length(vec2(fwidth(vWPos.x), fwidth(vWPos.z)));
+          float _fwVert = fwidth(vWPos.y);
+          vec2 _gW = mix(vec2(_fwHoriz / _bayW, _fwVert / _flH), vec2(_fwHoriz / 3.2), _isRoofG) + 1e-4;
+          vec2 _gF = abs(fract(_gUv) - 0.5);
+          /* 3-Tier Nyquist-Safe Analytical Facade Handoff (10m -> 20m -> 50m -> 100m -> 200m -> 500m):
+             1) Fine mullions widen cleanly with energy conservation down to skala 100m (zero moire!)
+             2) 2-floor spandrel slabs + 3-bay structural piers carry crisp rhythm across 50m..200m
+             3) 5-floor macro bands preserve skyline architectural articulation all the way to 500m! */
+          float _mullFade = 1.0 - smoothstep(0.11, 0.34, max(_gW.x, _gW.y));
+          float _paneFade = 1.0 - smoothstep(0.06, 0.22, max(_gW.x, _gW.y));
+          float _mWx = max(0.032, _gW.x * 1.15), _mWy = max(0.048, _gW.y * 1.15);
+          float _mullX = smoothstep(0.5 - _mWx, 0.5, _gF.x) * min(1.0, 0.032 / _mWx);
+          float _mullY = smoothstep(0.5 - _mWy, 0.5, _gF.y) * min(1.0, 0.048 / _mWy);
+          float _gFrame = mix(0.11, clamp(max(_mullX, _mullY), 0.0, 1.0), _mullFade);
+          vec2 _paneId = floor(_gUv);
+          float _pH1 = hash12(_paneId + 7.13), _pH2 = hash12(_paneId * 1.37 + 19.4);
+          float _tiltAA = 1.0 - smoothstep(0.05, 0.18, max(_gW.x, _gW.y));
+          vec2 _pTilt = vec2(_pH1 - 0.5, _pH2 - 0.5) * 0.075 * (1.0 - _gFrame) * _tiltAA;
+          float _macY = vWPos.y / (_flH * 2.0), _macFwY = max(_fwVert / (_flH * 2.0), 1e-4);
+          float _macSlab = (1.0 - smoothstep(max(0.0, 0.13 - _macFwY * 1.1), 0.15 + _macFwY * 1.1, abs(fract(_macY) - 0.5))) * (1.0 - smoothstep(0.14, 0.36, _macFwY)) * (1.0 - _isRoofG);
+          float _macX = _hCoord / (_bayW * 3.0), _macFwX = max(_fwHoriz / (_bayW * 3.0), 1e-4);
+          float _macPier = (1.0 - smoothstep(max(0.0, 0.09 - _macFwX * 1.1), 0.11 + _macFwX * 1.1, abs(fract(_macX) - 0.5))) * (1.0 - smoothstep(0.14, 0.36, _macFwX)) * (1.0 - _isRoofG);
+          float _supY = vWPos.y / (_flH * 5.0), _supFwY = max(_fwVert / (_flH * 5.0), 1e-4);
+          float _supBand = (1.0 - smoothstep(max(0.0, 0.11 - _supFwY * 1.1), 0.14 + _supFwY * 1.1, abs(fract(_supY) - 0.5))) * (1.0 - smoothstep(0.14, 0.38, _supFwY)) * smoothstep(0.12, 0.28, _macFwY) * (1.0 - _isRoofG);
+          float _farRhythm = clamp(_macSlab * 0.65 + _macPier * 0.42 + _supBand * 0.72, 0.0, 1.0) * (1.0 - _mullFade * 0.75);
+          float _agWet = wetAt(vWPos.xz);
+          diffuseColor.rgb *= mix(1.0, 0.90 + 0.20 * _pH1, _paneFade) * (1.0 - 0.18 * _macSlab * (1.0 - _mullFade * 0.6) - 0.16 * _supBand);
+          diffuseColor.rgb = mix(diffuseColor.rgb, srgb(vec3(0.42, 0.46, 0.50)), clamp(_gFrame * 0.72 + _farRhythm * 0.34, 0.0, 0.85));`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { float _nAG = (1.0 - _gFrame) * _tiltAA;
+            if (_nAG > 0.005) {
+              vec3 _tU = normalize(abs(_aWN.y) > 0.8 ? vec3(1.0, 0.0, 0.0) : cross(vec3(0.0, 1.0, 0.0), _aWN));
+              vec3 _tV = normalize(cross(_aWN, _tU));
+              vec3 _pNW = normalize(_aWN + _tU * _pTilt.x + _tV * _pTilt.y);
+              normal = normalize(mix(normal, normalize((viewMatrix * vec4(_pNW, 0.0)).xyz), _nAG));
+            } }`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          /* Aligned zoom-out glass PBR with buildingMat (never turns dead matte grey at 200m-500m!) */
+          float _farAG = 1.0 - smoothstep(0.38, 1.20, uZoom);
+          float _paneR = mix(0.055, 0.11, mix(0.5, _pH2, _mullFade));
+          roughnessFactor = mix(_paneR, 0.42, _gFrame);
+          roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.34), _farAG * 0.72);
+          roughnessFactor = mix(roughnessFactor, 0.04, _agWet * 0.72 * (1.0 - _farAG * 0.35));`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+          metalnessFactor = mix(0.10, 0.58, _gFrame);`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+          #if defined( RE_IndirectSpecular )
+          { float _ndvAG = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
+            float _fresAG = 0.12 + 0.88 * pow(1.0 - _ndvAG, 3.0);
+            float _skyVisAG = mix(0.42 + 0.58 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 56.0, vWPos.y));
+            float _zoomAG = mix(0.74, 1.0, smoothstep(0.35, 1.05, uZoom));
+            float _boostAG = (1.0 - _gFrame) * (0.44 + uGlassP.z * _fresAG) * _skyVisAG * _zoomAG * (1.0 - uCel * 0.72);
+            radiance *= clamp(1.0 + _boostAG * (1.0 + 0.30 * _agWet), 1.0, 2.35); }
+          #endif`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+          { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+            vec3 _H = normalize(_V + _Lv);
+            float _ndH = max(dot(_N, _H), 0.0), _ndV = clamp(dot(_N, _V), 0.0, 1.0);
+            float _fresS = pow(1.0 - _ndV, 2.6);
+            float _sunFace = smoothstep(0.02, 0.48, dot(_N, _Lv));
+            float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
+            float _litS = smoothstep(0.015, 0.18, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL);
+            float _zoomS = smoothstep(0.42, 1.25, uZoom);
+            float _svAG = clamp(dot(dFdx(_N), dFdx(_N)) + dot(dFdy(_N), dFdy(_N)), 0.0, 0.5);
+            float _vdAG = 1.0 / (1.0 + _svAG * 8.0);
+            float _exp0 = mix(18.0, 82.0, _zoomS), _effE = _exp0 / (1.0 + _exp0 * _svAG * 2.5), _spGain = (_effE + 2.0) / (_exp0 + 2.0);
+            vec3 _glintC = mix(uSunCol * 1.68, uSunCol * 1.25 + uSkyHorCol * 0.14, uMoonK);
+            float _sp = (pow(_ndH, _effE) * _spGain * (0.24 + 1.28 * _zoomS) + pow(_ndH, 14.0) * 0.30 * (0.56 + 0.44 * _zoomS)) * (1.0 - _gFrame);
+            reflectedLight.directSpecular += _glintC * (_sp + _fresS * _sunFace * 0.52 * (0.56 + 0.44 * _zoomS) * _vdAG * (1.0 - _gFrame)) * _litS * (1.0 - uCel * 0.65);
+            vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, 0.36) * (1.0 - uOvercast * 0.28);
+            reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.14 + 0.16 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          { vec2 _rmId = vec2(floor(_hCoord / (_bayW * 1.6)), floor(vWPos.y / _flH));
+            float _rmH = hash12(_rmId + 31.7), _rmC = hash12(_rmId * 2.11 + 5.3);
+            float _litRaw = smoothstep(0.44, 0.56, _rmH) * (1.0 - _gFrame);
+            float _litOn = mix(0.42, _litRaw, _mullFade);
+            vec3 _intRaw = mix(uGlassTint, vec3(0.84, 0.92, 1.04), step(0.68, _rmC)) * (0.65 + 0.55 * _rmC);
+            vec3 _intCol = mix(uGlassTint * 0.88, _intRaw, _mullFade);
+            float _ndvT = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+            float _trans = mix(0.45 + 0.55 * _ndvT, 1.0, uNight);
+            float _curtain = mix(0.76, 0.55 + 0.45 * smoothstep(0.15, 0.82, fract(vWPos.y / _flH)), _mullFade);
+            totalEmissiveRadiance += _intCol * _litOn * _curtain * uNight * uGlassP.w * _trans; }`);
+      });
+    };
+    const archSolidPBR = (mat, _key, opts = {}) => {
+      mat.userData.hasArchPBR = true;
+      mat.polygonOffset = true; mat.polygonOffsetFactor = 0; mat.polygonOffsetUnits = -2.0;
+      mat.userData.uni = Object.assign(mat.userData.uni || {}, {
+        uArchP: { value: new THREE.Vector4(opts.scale || 0.36, opts.wetK ?? 0.24, mat.roughness ?? 0.62, opts.floodK ?? 0.85) },
+      });
+      return patch(mat, 'archSolidPBR_shared', sh => {
+        hoverable(sh);
+        sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nvarying vec3 vAsWN;');
+        sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+          vec3 _asObjN = objectNormal;
+          #ifdef USE_INSTANCING
+            _asObjN = mat3(instanceMatrix) * _asObjN;
+          #endif
+          vec3 _asN0 = mat3(modelMatrix) * _asObjN;
+          vAsWN = dot(_asN0, _asN0) > 1e-8 ? normalize(_asN0) : vec3(0.0, 1.0, 0.0);`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vAsWN;\nuniform vec4 uArchP;');
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+          vec3 _asWN = dot(vAsWN, vAsWN) > 1e-8 ? normalize(vAsWN) : vec3(0.0, 1.0, 0.0);
+          float _asRoof = smoothstep(0.65, 0.88, abs(_asWN.y));
+          /* Continuous uniform-flow fwidth detail fade & continuous world-space UVs (zero 2x2 quad mip-spike at polygon corners!) */
+          float _asFw = max(fwidth(vWPos.x), max(fwidth(vWPos.y), fwidth(vWPos.z)));
+          float _asDet = 1.0 - smoothstep(0.12, 0.38, _asFw);
+          vec4 _asPW = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * uArchP.x);
+          vec4 _asPR = texture2D(uWallPBR, vWPos.xz * uArchP.x);
+          vec4 _asP = mix(_asPW, _asPR, _asRoof);
+          float _asGrnd = mix(0.82, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.4));
+          float _asWet = wetAt(vWPos.xz);
+          diffuseColor.rgb *= mix(1.0, 0.93 + 0.13 * _asP.b, _asDet) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - uArchP.y * _asWet);`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          float _farAS = 1.0 - smoothstep(0.35, 1.05, uZoom);
+          roughnessFactor = mix(clamp(uArchP.z + (_asP.a - 0.5) * 0.16 * _asDet, 0.18, 0.94), 0.15, _asWet * 0.78);
+          roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.24, 0.36, 1.0 - metalness)), _farAS * 0.65);`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+          { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+            vec3 _H = normalize(_V + _Lv);
+            float _ndH = max(dot(_N, _H), 0.0);
+            float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
+            float _litS = smoothstep(0.02, 0.20, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL);
+            float _sunFace = smoothstep(0.04, 0.55, dot(_N, _Lv));
+            float _fresAS = pow(1.0 - clamp(dot(_N, _V), 0.0, 1.0), 2.7);
+            float _svAS = clamp(dot(dFdx(_N), dFdx(_N)) + dot(dFdy(_N), dFdy(_N)), 0.0, 0.5);
+            float _vdAS = 1.0 / (1.0 + _svAS * 8.0);
+            float _zAS = smoothstep(0.42, 1.25, uZoom);
+            float _rim = _fresAS * _sunFace * _litS;
+            float _sheenAS = pow(_ndH, 9.0) * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS;
+            vec3 _keyRimC = mix(uSunCol * 1.62, uSunCol * 1.30 + uSkyHorCol * 0.14, uMoonK);
+            /* Hapus suntikan directDiffuse ganda siang hari agar Wave-1 sejajar 1:1 dengan bangunan OSM (sisakan moonlight lift malam!) */
+            reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * _sunFace * _litS * (0.16 * uMoonK) * (1.0 - uCel);
+            reflectedLight.directSpecular += _keyRimC * (_sheenAS + _rim * (0.16 + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel); }`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          totalEmissiveRadiance += uNight * uArchP.w * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
+      });
+    };
+    const w1Champ = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa69270, roughness: 0.42, metalness: 0.48, ...w1PO }), 'w1Champ', { scale: 0.42, wetK: 0.16 });
+    const w1Bronze = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x735c46, roughness: 0.36, metalness: 0.54, ...w1PO }), 'w1Bronze', { scale: 0.42, wetK: 0.16 });
+    const w1Green = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2f642c, roughness: 0.80, metalness: 0.02, ...w1PO }), 'w1Green', { scale: 0.65, wetK: 0.18, floodK: 0.35 });
+    const w1Pool = patch(new THREE.MeshStandardMaterial({ color: 0x1d8aa6, roughness: 0.08, metalness: 0.06, ...w1PO }), 'w1Pool', sh => { hoverable(sh);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+        { float _pAA = 1.0 - smoothstep(0.14, 0.40, fwidth(vWPos.x) + fwidth(vWPos.z));
+          vec2 _p1 = vWPos.xz * 0.85 + vec2(uTime * 0.42, -uTime * 0.32), _p2 = vWPos.xz * 1.15 * mat2(0.8,-0.6,0.6,0.8) + vec2(-uTime * 0.35, uTime * 0.44);
+          float _pc = pow(clamp((1.0 - abs(sin(_p1.x + sin(_p1.y)) * cos(_p1.y + cos(_p1.x)))) * (1.0 - abs(sin(_p2.x + cos(_p2.y)) * cos(_p2.y + sin(_p2.x)))), 0.0, 1.0), 3.2);
+          diffuseColor.rgb += vec3(0.24, 0.62, 0.70) * _pc * _pAA * (1.0 - uNight * 0.55) * (1.0 - uOvercast * 0.65); }`);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        #if defined( RE_IndirectSpecular )
+        { float _fP = 0.14 + 0.86 * pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 3.0);
+          radiance *= clamp(1.0 + _fP * 1.15, 1.0, 2.05); }
+        #endif`);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.14, 0.76, 0.94) * (0.04 + uNight * 1.35);'); });
+    const w1GoldGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0xc2933f, roughness: 0.10, metalness: 0.14, ...w1PO }), 'w1GoldGlass', { floorH: 3.8, bayW: 2.4, envBoost: 1.45, nightLit: 1.05, warmTint: true });
+    const w1SkyGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1f364d, roughness: 0.08, metalness: 0.10, ...w1PO }), 'w1SkyGlass', { floorH: 3.6, bayW: 2.3, envBoost: 1.55, nightLit: 1.02 });
+    const getB = id => {
+      const r = REC.b.find(b => b.id === id); if (!r) return null;
+      const baseRing = orient(r.r.map(pts2))[0];
+      /* KRITIS: pakai r.topRing (badan menara inset aktual dari REC.b) & pusat OBB sejati o.P((u0+u1)/2,(v0+v1)/2) — NOL melayang! */
+      const ring = (r.topRing && r.topRing.length >= 3) ? r.topRing : baseRing;
+      const o = obbOf(ring), [cx, cz] = o.P((o.u0 + o.u1) / 2, (o.v0 + o.v1) / 2);
+      const scaleR = (rg, k) => {
+        if (Math.abs(k - 1) <= 0.075) {
+          const avgR = Math.min(26, Math.max(10, Math.sqrt(Math.abs(areaR(rg))) * 0.52));
+          return offR(rg, (k - 1) * avgR);
+        }
+        const c0 = centroid(rg);
+        return rg.map(p => [c0[0] + (p[0] - c0[0]) * k, c0[1] + (p[1] - c0[1]) * k]);
+      };
+      return { r, fid: BID.get(r.id) ?? -1, ring, baseRing, o, cx, cz, f: frame(cx, cz, o.a), scaleR };
+    };
+
+    /* 1) INDONESIA-1 NORTH (w851599145, 303 m) & SOUTH (w851599144, 306 m) — Mercurio Design Lab:
+       sirip vertikal emas tepat di tepi poligon badan menara, 2 skybridge penghubung, mahkota kubus + Bola VIP Club (South) & helipad (North)! */
+    { const iN = getB('w851599145'), iS = getB('w851599144');
+      for (const T of [iN, iS]) if (T) {
+        const { f, o, r, fid, ring, cx, cz, scaleR } = T, H = r.h;
+        for (const e of edges(ring, 4)) {
+          for (const u of [0.5, e.l * 0.5, e.l - 0.5]) LMK.put(w1Champ, box(e.fr, u, -0.30, 16, 0.65, H - 15, 0.55), fid);
+        }
+        const cw = Math.min(o.L, o.W) * 0.80, cy = H, ch = 20;
+        const cRing = scaleR(ring, 0.92);
+        for (const p of cRing) LMK.put(w1Champ, cyl(p[0], p[1], cy, ch, 0.65, 0.65, 6), fid);
+        for (const e of edges(cRing, 2)) {
+          LMK.put(w1Champ, box(e.fr, e.l / 2, 0, cy + ch - 1.1, e.l + 0.8, 1.1, 0.95), fid);
+          LMK.put(lbGlow, box(e.fr, e.l / 2, -0.52, cy + ch - 0.1, e.l, 0.32, 0.32), fid);
+        }
+        if (T === iS) {
+          const rad = Math.min(cw * 0.36, 9.8);
+          LMK.put(w1GoldGlass, new THREE.SphereGeometry(rad, 20, 14).translate(cx, cy + ch * 0.50, cz), fid);
+          LMK.put(spireM, new THREE.TorusGeometry(rad * 1.03, 0.28, 6, 24).rotateX(Math.PI / 2).translate(cx, cy + ch * 0.50, cz), fid);
+          LMK.put(spireM, new THREE.TorusGeometry(rad * 1.03, 0.24, 6, 24).translate(cx, cy + ch * 0.50, cz), fid);
+        } else {
+          LMK.put(w1SkyGlass, ext([scaleR(ring, 0.84)], cy + 0.3, cy + ch - 1.4), fid);
+          LMK.put(stoneLM, cyl(cx, cz, cy + ch + 0.05, 0.35, cw * 0.34, cw * 0.36, 18), fid);
+          LMK.put(lbGlow, new THREE.TorusGeometry(cw * 0.30, 0.20, 6, 20).rotateX(Math.PI / 2).translate(cx, cy + ch + 0.45, cz), fid);
+        }
+      }
+      if (iN && iS) {
+        const dx = iS.cx - iN.cx, dz = iS.cz - iN.cz, dist = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
+        const fBr = frame((iN.cx + iS.cx) / 2, (iN.cz + iS.cz) / 2, ang);
+        LMK.put(w1SkyGlass, box(fBr, 0, 0, 14, dist * 0.72, 11, 13.5), iN.fid);
+        LMK.put(w1Champ, box(fBr, 0, 0, 25, dist * 0.74, 0.8, 14.0), iN.fid);
+        LMK.put(w1SkyGlass, box(fBr, 0, 0, 66.32, dist * 0.76, 9.18, 13.0), iN.fid);
+        LMK.put(w1Champ, box(fBr, 0, 0, 65.4, dist * 0.78, 0.9, 13.6), iN.fid);
+        LMK.put(w1Green, box(fBr, 0, 0, 75.6, dist * 0.68, 0.85, 11.0), iN.fid);
+        LMK.put(lbGlow, box(fBr, 0, 6.8, 66.2, dist * 0.72, 0.32, 0.32), iN.fid);
+        LMK.put(lbGlow, box(fBr, 0, -6.8, 66.2, dist * 0.72, 0.32, 0.32), iN.fid);
+      }
+    }
+
+    /* 2) LUMINARY TOWER THAMRIN NINE (w851599140, 300 m) — KPF:
+       100% mengikuti tepi poligon r.topRing (ext + edges) -> sirip, setback sky-garden, & mahkota menempel presisi nol melayang! */
+    { const lum = getB('w851599140');
+      if (lum) {
+        const { r, fid, ring, scaleR } = lum, H = r.h;
+        for (const e of edges(ring, 5)) {
+          const nF = Math.max(2, Math.floor(e.l / 6.5));
+          for (let k = 0; k <= nF; k++) {
+            const u = (k / nF) * e.l;
+            LMK.put(w1Bronze, box(e.fr, u, -0.28, 24, 0.45, H - 23, 0.48), fid);
+          }
+        }
+        /* Pita setback sky-garden melingkar presisi pada poligon badan menara (lt 28, lt 45) */
+        const outerBand = scaleR(ring, 1.035), greenBand = scaleR(ring, 1.022);
+        for (const yh of [112, 182]) {
+          LMK.put(w1Bronze, ext([outerBand], yh, yh + 1.35), fid);
+          LMK.put(w1Green, ext([greenBand], yh + 1.35, yh + 2.15), fid);
+          for (const e of edges(outerBand, 5)) LMK.put(lbGlow, box(e.fr, e.l / 2, -0.18, yh + 0.3, e.l, 0.28, 0.28), fid);
+        }
+        /* Cantilevered Illuminated Glass Observation Deck (lt 56) menempel sisi terpanjang menara */
+        const longest = edges(ring, 5).sort((a, b) => b.l - a.l)[0];
+        if (longest) {
+          LMK.put(w1SkyGlass, box(longest.fr, longest.l * 0.5, -2.2, 236, longest.l * 0.55, 8.2, 5.2), fid);
+          LMK.put(w1Champ, box(longest.fr, longest.l * 0.5, -2.2, 235.4, longest.l * 0.57, 0.7, 5.5), fid);
+          LMK.put(lbGlow, box(longest.fr, longest.l * 0.5, -4.9, 235.8, longest.l * 0.54, 0.35, 0.3), fid);
+        }
+        /* Mahkota linier KPF bercahaya puncak tepat di atas r.topRing */
+        const crownR = scaleR(ring, 0.95);
+        LMK.put(w1Champ, ext([crownR], H, H + 10.5), fid);
+        for (const e of edges(crownR, 4)) LMK.put(lbGlow, box(e.fr, e.l / 2, -0.22, H + 9.8, e.l, 0.42, 0.35), fid);
+      }
+    }
+
+    /* 3) FIFTY SEVEN PROMENADE: SKY57 (w884084448, 201.6 m) & CITY57 (w884084449, 130 m) — Broadway Malyan:
+       pita lantai presisi ext(ring) + Sky Bridge penghubung tinggi dengan infinity sky pool & sky garden! */
+    { const s57 = getB('w884084448'), c57 = getB('w884084449');
+      for (const T of [s57, c57]) if (T) {
+        const { r, fid, ring, scaleR } = T, H = r.h;
+        const bandR = scaleR(ring, 1.028);
+        for (let yh = 24; yh < H - 4; yh += 24) LMK.put(w1Champ, ext([bandR], yh, yh + 0.65), fid);
+        const crR = scaleR(ring, 0.96);
+        LMK.put(w1Champ, ext([crR], H, H + 3.8), fid);
+        for (const e of edges(crR, 4)) LMK.put(lbGlow, box(e.fr, e.l / 2, -0.22, H + 3.3, e.l, 0.32, 0.28), fid);
+      }
+      if (s57 && c57) {
+        const dx = c57.cx - s57.cx, dz = c57.cz - s57.cz, dist = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
+        const fBr = frame((s57.cx + c57.cx) / 2, (s57.cz + c57.cz) / 2, ang);
+        LMK.put(w1SkyGlass, box(fBr, 0, 0, 82, dist * 0.80, 7.2, 10.5), s57.fid);
+        LMK.put(w1Champ, box(fBr, 0, 0, 81.4, dist * 0.82, 0.7, 11.2), s57.fid);
+        LMK.put(w1Pool, box(fBr, 0, 0, 89.3, dist * 0.46, 0.45, 5.8), s57.fid);
+        LMK.put(w1Green, box(fBr, dist * 0.30, 0, 89.3, dist * 0.13, 0.8, 8.8), s57.fid);
+        LMK.put(w1Green, box(fBr, -dist * 0.30, 0, 89.3, dist * 0.13, 0.8, 8.8), s57.fid);
+        LMK.put(lbGlow, box(fBr, 0, 5.5, 82.2, dist * 0.78, 0.30, 0.28), s57.fid);
+        LMK.put(lbGlow, box(fBr, 0, -5.5, 82.2, dist * 0.78, 0.30, 0.28), s57.fid);
+      }
+    }
+
+    /* 4) THE PAKUBUWONO MENTENG (w485997842, 130 m) — PT Airmas Asri:
+       100% mengikuti poligon aktual r.topRing (ext + edges) -> Mahkota 4.000 Blok Kaca Emas menempel presisi nol overhang! */
+    { const pk = getB('w485997842');
+      if (pk) {
+        const { r, fid, ring, scaleR } = pk, H = r.h;
+        for (const e of edges(ring, 5)) {
+          const nP = Math.max(2, Math.floor(e.l / 7.5));
+          for (let k = 0; k <= nP; k++) LMK.put(stoneLM, box(e.fr, (k / nP) * e.l, -0.28, 16, 0.55, H - 15, 0.45), fid);
+        }
+        /* Mahkota Blok Kaca Emas Muliaglass presisi mengikuti bentuk atap menara + lis emas + sky pool atap */
+        const gCrown = scaleR(ring, 0.90), gCap = scaleR(ring, 0.94), gPool = scaleR(ring, 0.52);
+        LMK.put(w1GoldGlass, ext([gCrown], H, H + 14.5), fid);
+        for (const p of gCrown) LMK.put(w1Champ, cyl(p[0], p[1], H, 15.2, 0.45, 0.45, 6), fid);
+        LMK.put(goldM, ext([gCap], H + 14.5, H + 15.3), fid);
+        LMK.put(w1Pool, ext([gPool], H + 15.33, H + 15.78), fid);
+      }
+    }
+
+  Object.assign(ctx, {
+    archGlassPBR, archSolidPBR, getB, lbGlow, w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass
+  });
+}

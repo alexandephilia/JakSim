@@ -1,0 +1,18 @@
+{
+  "name": "jaksim-diorama",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 8098",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 8098"
+  },
+  "dependencies": {
+    "motion": "12.43.0",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

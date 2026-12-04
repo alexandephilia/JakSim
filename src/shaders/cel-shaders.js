@@ -62,6 +62,9 @@ if (uCel > 0.001) {
 
 /* 2) EDITORIAL LIGNE-CLAIRE ARCHITECTURE: MACRO-READABLE SKY-SLASH WINDOWS, SLATE-BLUE ROOFS, BOLD EAVES */
 export const CEL_BUILDING_GLSL = `
+float _celFwX = fwidth(vWPos.x);
+float _celFwXZ = _celFwX + fwidth(vWPos.z);
+float _celFwUvY = fwidth(vUvW.y);
 if (uCel > 0.001) {
   float hRel = clamp((vUvW.y - vMeta.w) / max(vInfo.w - vMeta.w, 3.0), 0.0, 1.0);
   float palH = hash11(seed * 19.37 + 0.5);
@@ -83,11 +86,11 @@ if (uCel > 0.001) {
     if (isRoof > 1.5) {
       float rowP = fract(dot(vWPos.xz, vec2(0.707, 0.707)) * 0.55 + seed);
       float rowInk = 1.0 - smoothstep(0.05, 0.14, abs(rowP - 0.5));
-      float lodR = 1.0 - smoothstep(0.18, 0.52, fwidth(vWPos.x) + fwidth(vWPos.z));
+      float lodR = 1.0 - smoothstep(0.18, 0.52, _celFwXZ);
       celF = mix(celF, srgb(vec3(0.12, 0.10, 0.19)), rowInk * lodR * 0.42);
     } else {
       vec2 rp = abs(fract(vWPos.xz * 0.16 + seed) - 0.5);
-      float rLine = (1.0 - smoothstep(0.44, 0.49, max(rp.x, rp.y))) * (1.0 - smoothstep(0.14, 0.44, fwidth(vWPos.x)));
+      float rLine = (1.0 - smoothstep(0.44, 0.49, max(rp.x, rp.y))) * (1.0 - smoothstep(0.14, 0.44, _celFwX));
       celF = mix(celF, srgb(vec3(0.16, 0.14, 0.24)), rLine * 0.34);
     }
   } else {
@@ -106,7 +109,7 @@ if (uCel > 0.001) {
     float eaveInk  = step(vInfo.w - 0.38, vUvW.y);
     wallClean *= mix(1.0, 0.62, eaveBand);
     wallClean = mix(wallClean, srgb(vec3(0.11, 0.09, 0.18)), eaveInk * 0.76);
-    float flLine = (1.0 - smoothstep(0.03, 0.10, fract(vUvW.y / max(vFloor, 2.8)))) * (1.0 - smoothstep(0.18, 0.55, fwidth(vUvW.y)));
+    float flLine = (1.0 - smoothstep(0.03, 0.10, fract(vUvW.y / max(vFloor, 2.8)))) * (1.0 - smoothstep(0.18, 0.55, _celFwUvY));
     wallClean = mix(wallClean, srgb(vec3(0.16, 0.14, 0.24)), flLine * 0.38);
 
     if (winMask > 0.5) {
@@ -144,13 +147,14 @@ if (uCel > 0.001) {
 
 /* 3) MUTED PRUSSIAN-TEAL / SAGE MEADOWS (SIANG) -> DEEP PRUSSIAN-INDIGO (MALAM) */
 export const CEL_GROUND_PARK_GLSL = `
+float _celParkFwX = fwidth(vWPos.x);
 if (uCel > 0.001) {
   vec2 wDA = normalize(uWind.xy + vec2(1e-4, 0.0));
   float waveS = sin(dot(vWPos.xz, wDA) * 0.048 - uTime * 1.65);
   float wBand = step(0.20, waveS * 0.5 + 0.5 + (clump - 0.5) * 0.40);
   float wCrest = step(0.78, waveS);
   vec2 gq = fract(vWPos.xz * 0.45);
-  float stroke = step(0.74, hash12(floor(vWPos.xz * 0.45))) * step(abs(gq.x - 0.5), 0.14) * step(gq.y, 0.58) * (1.0 - smoothstep(0.15, 0.5, fwidth(vWPos.x)));
+  float stroke = step(0.74, hash12(floor(vWPos.xz * 0.45))) * step(abs(gq.x - 0.5), 0.14) * step(gq.y, 0.58) * (1.0 - smoothstep(0.15, 0.5, _celParkFwX));
   vec3 gDay = mix(srgb(vec3(0.25, 0.40, 0.44)), srgb(vec3(0.39, 0.54, 0.51)), wBand);
   gDay = mix(gDay, srgb(vec3(0.55, 0.66, 0.57)), wCrest * 0.60);
   gDay = mix(gDay, srgb(vec3(0.16, 0.28, 0.36)), stroke * 0.38);
@@ -163,8 +167,9 @@ if (uCel > 0.001) {
 
 /* 4) DRAWN ARCHITECTURAL GROUND: SLATE-BLUE ROADS + INKED PAVING GRIDS ON PLAZAS/PARKING */
 export const CEL_GROUND_SURFACE_GLSL = `
+float _celSurfFwXZ = fwidth(vWPos.x) + fwidth(vWPos.z);
 if (uCel > 0.001) {
-  float lodG = 1.0 - smoothstep(0.18, 0.62, fwidth(vWPos.x) + fwidth(vWPos.z));
+  float lodG = 1.0 - smoothstep(0.18, 0.62, _celSurfFwXZ);
   if (isRoadF > 0.5) {
     float lR = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float isMark = smoothstep(0.32, 0.52, lR);
@@ -189,12 +194,13 @@ if (uCel > 0.001) {
     paveC = mix(paveC, penC, clamp(joint * 0.30 + bigJ * 0.24, 0.0, 0.45));
     c = mix(c, paveC, uCel * 0.90);
   }
-  /* Kontak bayangan tanah: luminous steel-indigo agar gedung terasa menapak tegas */
+  /* Kontak bayangan tanah: di Realism (uCel=0), fisik AO penuh sudah dihitung di indirectDiffuse (renderer.js) + GTAO!
+     Jangan lagi memotong diffuseColor.rgb sampai 0.30x (double-AO bikin kaki gedung & bawah pohon gosong hitam pekat!). */
   float gaoStep = smoothstep(0.35, 0.64, gao);
   vec3 aoCel = mix(mix(vec3(0.52, 0.57, 0.74), vec3(0.40, 0.46, 0.66), uNight), vec3(1.0), gaoStep);
-  diffuseColor.rgb = mix(c * mix(0.3, 1.0, gao), c * aoCel, uCel);
+  diffuseColor.rgb = mix(c * mix(0.84, 1.0, gao), c * aoCel, uCel);
 } else {
-  diffuseColor.rgb = c * mix(0.3, 1.0, gao);
+  diffuseColor.rgb = c * mix(0.84, 1.0, gao);
 }
 `;
 

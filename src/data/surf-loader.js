@@ -1,0 +1,190 @@
+import * as THREE from 'three';
+import { loadCachedBinary, saveCachedBinaryDeferred } from '../core/cache.js';
+import { buildSurfAndHeight } from '../workers/surf-core.js';
+
+function packSurfPayload(ctx) {
+  const { CFG, MODB, RAILPL, REC, ROADS, SD, SPEC, SW, SX0, SZ0, TREES, hj, orient, pts2 } = ctx;
+  const G2 = CFG.surfCell || 2;
+
+  // 1. MODB buildings
+  let totalBPts = 0;
+  for (let i = 0; i < MODB.length; i++) totalBPts += MODB[i].ring.length;
+  const bPts = new Float32Array(totalBPts * 2);
+  const bOff = new Uint32Array(MODB.length);
+  const bLen = new Uint16Array(MODB.length);
+  const bTyp = new Uint8Array(MODB.length);
+  const bIsVilla = new Uint8Array(MODB.length);
+  const bCX = new Float32Array(MODB.length);
+  const bCZ = new Float32Array(MODB.length);
+  const bH = new Float32Array(MODB.length);
+  let p = 0;
+  const inModb = new Set();
+  for (let i = 0; i < MODB.length; i++) {
+    const B = MODB[i], ring = B.ring;
+    if (B.r) inModb.add(B.r);
+    bOff[i] = p; bLen[i] = ring.length;
+    for (let k = 0; k < ring.length; k++) { bPts[p++] = ring[k][0]; bPts[p++] = ring[k][1]; }
+    const typ = B.typ || '';
+    bTyp[i] = typ === 'kampung' ? 1 : typ === 'rumah' ? 2 : typ === 'ruko' ? 3 : /kantor|hotel|komersial|apartemen/.test(typ) ? 4 : 0;
+    bIsVilla[i] = (B.r.zone === 'villa' || /neoklasik|kontemp|biofilik|american/.test(B.r.indoArch || '')) ? 1 : 0;
+    bCX[i] = B.c[0]; bCZ[i] = B.c[1];
+    bH[i] = (typeof B.top === 'number' ? B.top : (B.r.h || 7));
+  }
+
+  // 2. REC.b landmarks/bespoke/building:part parents NOT already rasterized via MODB
+  const lmRings = [];
+  const lmHs = [];
+  let totalLmPts = 0;
+  for (let i = 0; i < REC.b.length; i++) {
+    const r = REC.b[i];
+    if (inModb.has(r) || r._skipOverlap || r.mon) continue;
+    const rh = r.h || 0;
+    if (rh < 4) continue;
+    const ring = orient(r.r.map(pts2))[0];
+    if (!ring || ring.length < 3) continue;
+    lmRings.push(ring); lmHs.push(rh); totalLmPts += ring.length;
+  }
+  const lmPts = new Float32Array(totalLmPts * 2);
+  const lmOff = new Uint32Array(lmRings.length);
+  const lmLen = new Uint16Array(lmRings.length);
+  const lmH = new Float32Array(lmRings.length);
+  p = 0;
+  for (let i = 0; i < lmRings.length; i++) {
+    const rg = lmRings[i];
+    lmOff[i] = p; lmLen[i] = rg.length; lmH[i] = lmHs[i];
+    for (let k = 0; k < rg.length; k++) { lmPts[p++] = rg[k][0]; lmPts[p++] = rg[k][1]; }
+  }
+
+  // 3. Elevated rail & roads
+  const lines = [];
+  let totalLPts = 0;
+  for (const rl of RAILPL) if (rl.y > 1.5) { lines.push([rl.pl.p, 3.2, rl.y + 1.0]); totalLPts += rl.pl.p.length; }
+  for (const rd of ROADS) if (rd.r.y > 1.5) { lines.push([rd.pl.p, (rd.r.w || 8) * 0.5, rd.r.y + 0.5]); totalLPts += rd.pl.p.length; }
+  const linePts = new Float32Array(totalLPts * 2);
+  const lineOff = new Uint32Array(lines.length);
+  const lineLen = new Uint16Array(lines.length);
+  const lineHW = new Float32Array(lines.length);
+  const lineH = new Float32Array(lines.length);
+  p = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const [pts, hw, h] = lines[i];
+    lineOff[i] = p; lineLen[i] = pts.length; lineHW[i] = hw; lineH[i] = h;
+    for (let k = 0; k < pts.length; k++) { linePts[p++] = pts[k][0]; linePts[p++] = pts[k][1]; }
+  }
+
+  // 4. Trees
+  const tCount = TREES.length;
+  const tXY = new Float32Array(tCount * 2);
+  const tRad = new Float32Array(tCount);
+  const tH = new Float32Array(tCount);
+  for (let i = 0; i < tCount; i++) {
+    const [tx, tz, sp, src, shr] = TREES[i], S0 = SPEC[sp] || SPEC[0];
+    const sc = (src === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hj(tx, tz)) * (shr || 1);
+    tXY[i * 2] = tx; tXY[i * 2 + 1] = tz;
+    tH[i] = (S0.H || 10) * sc * (0.88 + 0.25 * hj(tz, tx));
+    tRad[i] = Math.max(2.5, (S0.R || 4) * sc);
+  }
+
+  return {
+    SX0, SZ0, SW, SD, G2,
+    bPts, bOff, bLen, bTyp, bIsVilla, bCX, bCZ, bH, bCount: MODB.length,
+    lmPts, lmOff, lmLen, lmH, lmCount: lmRings.length,
+    monas: ctx.state.MONAS ? ctx.state.MONAS.c : null,
+    linePts, lineOff, lineLen, lineHW, lineH, lineCount: lines.length,
+    tXY, tRad, tH, tCount,
+  };
+}
+
+async function runSurfWorker(payload) {
+  if (typeof Worker !== 'undefined') {
+    try {
+      const worker = new Worker(new URL('../workers/surf.worker.js', import.meta.url), { type: 'module' });
+      return await new Promise((resolve, reject) => {
+        worker.onmessage = (ev) => {
+          worker.terminate();
+          if (ev.data?.ok) resolve(ev.data);
+          else reject(new Error(ev.data?.error || 'surf-worker failed'));
+        };
+        worker.onerror = (err) => {
+          worker.terminate();
+          reject(err);
+        };
+        worker.onmessageerror = (err) => {
+          worker.terminate();
+          reject(err);
+        };
+        // Clone (no transfer list) so main-thread fallback retains intact ArrayBuffers if worker fails
+        worker.postMessage(payload);
+      });
+    } catch (_) {
+      // Main-thread fallback
+    }
+  }
+  return buildSurfAndHeight(payload);
+}
+
+function saveSurfCache(metaTs, cacheTag, res, tier) {
+  const meta = {
+    NX: res.NX,
+    NZ: res.NZ,
+    HX: res.HX,
+    HZ: res.HZ,
+    surfBytes: res.data.byteLength,
+  };
+  const surfData = res.data;
+  const heightData = res.hData;
+  saveCachedBinaryDeferred(metaTs, cacheTag, meta, () => {
+    const combined = new Uint8Array(surfData.byteLength + heightData.byteLength);
+    combined.set(surfData, 0);
+    combined.set(new Uint8Array(heightData.buffer, heightData.byteOffset, heightData.byteLength), surfData.byteLength);
+    return combined;
+  }, tier);
+}
+
+export async function initSurfaceMaps(ctx) {
+  const { CFG, GPU, META, U, renderer } = ctx;
+  const g2 = CFG.surfCell || 2;
+  const tier = GPU?.tier;
+  const cacheTag = `surf-height-g${g2}`;
+
+  let res = null;
+  const cached = await loadCachedBinary(META?.ts, cacheTag, tier);
+  if (cached && cached.meta?.NX && cached.meta?.HX) {
+    const { NX, NZ, HX, HZ, surfBytes } = cached.meta;
+    if (cached.bytes.byteLength === surfBytes + HX * HZ * 8) {
+      const data = cached.bytes.subarray(0, surfBytes);
+      const hByteOffset = cached.bytes.byteOffset + surfBytes;
+      const hData = (hByteOffset & 1) === 0
+        ? new Uint16Array(cached.bytes.buffer, hByteOffset, HX * HZ * 4)
+        : (() => {
+            const hRaw = cached.bytes.slice(surfBytes);
+            return new Uint16Array(hRaw.buffer, hRaw.byteOffset, hRaw.byteLength >> 1);
+          })();
+      res = { NX, NZ, HX, HZ, data, hData, fromCache: true };
+    }
+  }
+
+  if (!res) {
+    const payload = packSurfPayload(ctx);
+    res = await runSurfWorker(payload);
+    // Defer packing, gzip compression & OPFS/IDB write to browser idle time after shader compile & first frames
+    saveSurfCache(META?.ts, cacheTag, res, tier);
+  }
+
+  const tex = new THREE.DataTexture(res.data, res.NX, res.NZ, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
+  tex.needsUpdate = true;
+  U.uSurfTex.value = tex;
+  window.__surf = { NX: res.NX, NZ: res.NZ, G2: g2, cached: !!res.fromCache };
+
+  const hTex = new THREE.DataTexture(res.hData, res.HX, res.HZ, THREE.RGBAFormat, THREE.HalfFloatType);
+  hTex.magFilter = THREE.LinearFilter;
+  hTex.minFilter = THREE.LinearFilter;
+  hTex.wrapS = hTex.wrapT = THREE.ClampToEdgeWrapping;
+  hTex.generateMipmaps = false;
+  hTex.needsUpdate = true;
+  U.uHeightTex.value = hTex;
+}

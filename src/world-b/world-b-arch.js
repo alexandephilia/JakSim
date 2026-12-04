@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createToonPrintMaterial, createCreaseInkMaterial, createSignboardAtlas } from './world-b-toon.js?v=12';
+import { createToonPrintMaterial, createCreaseInkMaterial, createSignboardAtlas } from './world-b-toon.js';
 
 /* ============================================================================
    WORLD-B-ARCH.JS — 100% INDEPENDENT WORLD B ARCHITECTURE & ATMOSPHERE ENGINE
@@ -71,7 +71,7 @@ function earTriangulate(ring) {
   return tris;
 }
 
-export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
+export function createWorldBArch({ U, MODB, EXTRA_BLDG = [], LAMPS, CFG, GPU, inView, maxAniso = 4 }) {
   const root = new THREE.Group();
   root.name = 'WORLD_B_ARCH';
   root.visible = false;
@@ -79,7 +79,7 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
   let built = false;
   let chunkEntries = [];
   let signMesh = null, awningMesh = null, coneMesh = null, beamMesh = null;
-  let coneMat = null, beamMat = null;
+  let coneMat = null, beamMat = null, signAtlas = null;
 
   function buildWorldBMaterial() {
     /* 100% NON-PBR ToonPrintMaterial khusus Arsitektur World B! */
@@ -108,16 +108,26 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
         float wSun = smoothstep(0.02, 0.55, 1.0 - max(uSunDir.y, 0.0));
         float hRel = clamp(vUv.y / topH, 0.0, 1.0);
 
+        /* Uniform-control-flow derivatives hoisted before all per-pixel branches & before fract()
+           (eliminates GLSL UB on Apple Metal/Mali/Adreno and 2x2 quad discontinuity gaps on window slashes!) */
+        vec2 fwWPosXZ = fwidth(vWPos.xz);
+        vec2 fwUv = fwidth(vUv);
+        float flH = topH > 18.0 ? 3.6 : 3.0;
+        float cellW = glass > 0.5 ? 2.8 : (topH > 18.0 ? 3.2 : 3.4);
+        vec2 fwG = max(fwUv / vec2(cellW, flH), vec2(1e-4));
+        float dgCoord = vUv.x * 0.025 + vUv.y * 0.021;
+        float fwD = max(fwidth(dgCoord), 0.015);
+
         if (isRoof > 0.5) {
           /* ATAP SLATE-BLUE / TERAKOTA + GARIS GENTENG & PANEL PENA */
           if (isRoof > 1.5) {
             float rowP = fract(dot(vWPos.xz, vec2(0.707, 0.707)) * 0.52 + seed);
             float rowInk = 1.0 - smoothstep(0.06, 0.14, abs(rowP - 0.5));
-            float lodR = 1.0 - smoothstep(0.20, 0.58, fwidth(vWPos.x) + fwidth(vWPos.z));
+            float lodR = 1.0 - smoothstep(0.20, 0.58, fwWPosXZ.x + fwWPosXZ.y);
             alb = mix(alb, srgb(vec3(0.11, 0.09, 0.18)), rowInk * lodR * 0.44);
           } else {
             vec2 rp = abs(fract(vWPos.xz * 0.16 + seed) - 0.5);
-            float rL = (1.0 - smoothstep(0.45, 0.49, max(rp.x, rp.y))) * (1.0 - smoothstep(0.16, 0.48, fwidth(vWPos.x)));
+            float rL = (1.0 - smoothstep(0.45, 0.49, max(rp.x, rp.y))) * (1.0 - smoothstep(0.16, 0.48, fwWPosXZ.x));
             alb = mix(alb, srgb(vec3(0.16, 0.14, 0.24)), rL * 0.34);
           }
         } else {
@@ -125,14 +135,12 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
           alb *= mix(vec3(0.74, 0.76, 0.88), vec3(1.02, 0.99, 0.95), hRel);
           float plinth = 1.0 - smoothstep(0.95, 1.35, vUv.y);
           alb = mix(alb, srgb(vec3(0.22, 0.24, 0.33)), plinth * 0.65);
-          float eaveSh = step(topH - 1.30, vUv.y);
+          float eaveSh = smoothstep(topH - 1.45, topH - 1.15, vUv.y) * (1.0 - smoothstep(0.25, 0.70, fwUv.y));
           alb *= mix(1.0, 0.48, eaveSh);
-          float flH = topH > 18.0 ? 3.6 : 3.0;
-          float cellW = glass > 0.5 ? 2.8 : (topH > 18.0 ? 3.2 : 3.4);
           vec2 g = vec2(vUv.x / cellW, vUv.y / flH);
           vec2 cid = floor(g);
           vec2 f = fract(g);
-          vec2 fw = max(fwidth(g), vec2(1e-4));
+          vec2 fw = fwG;
           float band = step(topH > 14.0 ? 3.8 : 1.1, vUv.y) * step(vUv.y, topH - 0.85);
           vec2 hw = glass > 0.5 ? vec2(0.42, 0.38) : vec2(0.30, 0.26);
           vec2 m2 = 1.0 - smoothstep(hw - fw, hw + fw, abs(f - 0.5));
@@ -146,8 +154,8 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
 
           if (winM > 0.35) {
             /* KACA ANIME CERAH + DIAGONAL PEACH-SKY REFLECTION SLASH LEBAR! */
-            float dg = fract((vUv.x * 0.025 + vUv.y * 0.021) + seed * 0.37 - uCelT * 0.002);
-            float slash = clamp(step(0.16, dg) * (1.0 - step(0.42, dg)) + 0.7 * step(0.50, dg) * (1.0 - step(0.57, dg)), 0.0, 1.0);
+            float dg = fract(dgCoord + seed * 0.37 - uCelT * 0.002);
+            float slash = clamp((smoothstep(0.16 - fwD, 0.16 + fwD, dg) * (1.0 - smoothstep(0.42 - fwD, 0.42 + fwD, dg)) + 0.7 * smoothstep(0.50 - fwD, 0.50 + fwD, dg) * (1.0 - smoothstep(0.57 - fwD, 0.57 + fwD, dg))) * (1.0 - smoothstep(0.18, 0.45, fwD)), 0.0, 1.0);
             vec3 gDay = mix(
               mix(srgb(vec3(0.42, 0.60, 0.72)), srgb(vec3(0.68, 0.80, 0.88)), hRel),
               mix(srgb(vec3(0.92, 0.88, 0.82)), srgb(vec3(0.96, 0.78, 0.63)), wSun),
@@ -160,7 +168,7 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
             /* Jendela menyala hangat merata se-kota dari senja sampai malam! */
             float wRnd = hash12(cid * 3.17 + seed * 11.3);
             float dusk = clamp(uNight + wSun * 0.48, 0.0, 1.0);
-            float wOn = step(mix(0.62, 0.28, uNight), wRnd) * dusk * (1.0 - frameM);
+            float winLodFade = 1.0 - max(lodX, lodY); float wOn = mix(0.24 * dusk, step(mix(0.62, 0.28, uNight), wRnd) * dusk * (1.0 - frameM), winLodFade);
             vec3 wC = wRnd > 0.84 ? vec3(1.14, 0.56, 0.36) : wRnd > 0.50 ? vec3(1.32, 0.94, 0.54) : vec3(0.84, 0.92, 1.0);
             emissive += wC * wOn * mix(0.76, 1.95, uNight) * winM;
           }
@@ -228,8 +236,9 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
     const awningPlacements = [];
     const rnd = mulberry(918273);
 
-    for (let bi = 0; bi < MODB.length; bi++) {
-      const B = MODB[bi];
+    const ALL_WB = EXTRA_BLDG.length ? MODB.concat(EXTRA_BLDG) : MODB;
+    for (let bi = 0; bi < ALL_WB.length; bi++) {
+      const B = ALL_WB[bi];
       /* KRITIS: Lewati building:part (Bp) agar TIDAK pernah menggandakan gedung landmark/pencakar langit -> NOL z-fighting! */
       if (B.isPart) continue;
       const baseRing = cleanCCW(B.ring || []);
@@ -350,6 +359,7 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
       }
     }
 
+    let usedInk = false;
     for (const ch of chunks.values()) {
       if (!ch.pos.length) continue;
       const g = new THREE.BufferGeometry();
@@ -373,13 +383,16 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
         lines = new THREE.LineSegments(lg, inkMat);
         lines.layers.set(1);
         root.add(lines);
+        usedInk = true;
       }
       chunkEntries.push({ cx: ch.cx, cz: ch.cz, mesh, lines });
     }
+    if (!chunkEntries.length) bMat.dispose();
+    if (!usedInk) inkMat.dispose();
 
     /* ---- 2) RETRO GLOWING JAKARTA SHOPFRONT SIGNBOARDS (KOPI, BAKMI, WARKOP, JAZZ, APOTEK!) ---- */
     if (signPlacements.length) {
-      const signAtlas = createSignboardAtlas();
+      signAtlas = createSignboardAtlas(maxAniso);
       const sGeo = new THREE.BoxGeometry(2.6, 1.35, 0.24);
       const aTile = new THREE.InstancedBufferAttribute(new Float32Array(signPlacements.length * 2), 2);
       sGeo.setAttribute('aTile', aTile);
@@ -389,16 +402,19 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
         vertexMain: 'vUv = vec2((uv.x + aTile.x) * 0.5, (uv.y + aTile.y) * 0.25);'
       });
       signMesh = new THREE.InstancedMesh(sGeo, signMat, signPlacements.length);
-      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color(1, 1, 1);
       signPlacements.forEach(([x, y, z, yaw, tileIdx, isVert], i) => {
         Q.setFromAxisAngle(Y, yaw + (isVert ? Math.PI * 0.5 : 0));
         S.set(isVert ? 0.78 : 1.0, isVert ? 1.45 : 0.92, 1.0);
         M.compose(P.set(x, y, z), Q, S);
         signMesh.setMatrixAt(i, M);
+        signMesh.setColorAt(i, C);
         aTile.setXY(i, tileIdx % 2, Math.floor(tileIdx / 2));
       });
       signMesh.instanceMatrix.needsUpdate = true;
+      if (signMesh.instanceColor) signMesh.instanceColor.needsUpdate = true;
       aTile.needsUpdate = true;
+      signMesh.computeBoundingSphere();
       signMesh.layers.set(0);
       root.add(signMesh);
     }
@@ -425,6 +441,7 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
       });
       awningMesh.instanceMatrix.needsUpdate = true;
       if (awningMesh.instanceColor) awningMesh.instanceColor.needsUpdate = true;
+      awningMesh.computeBoundingSphere();
       awningMesh.castShadow = true;
       awningMesh.layers.set(0);
       root.add(awningMesh);
@@ -458,7 +475,7 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
             float warmF = smoothstep(0.05, 0.58, 1.0 - max(uSunDir.y, 0.0));
             float on = clamp(uNight * 0.92 + warmF * 0.42, 0.0, 1.0);
             float vert = smoothstep(0.0, 0.88, vUv.y) * (1.0 - smoothstep(0.92, 1.0, vUv.y));
-            float edgeSoft = pow(abs(dot(normalize(vN), normalize(vV))), 1.25);
+            float edgeSoft = pow(max(abs(dot(normalize(vN), normalize(vV))), 1e-4), 1.25);
             float a = vert * edgeSoft * on * 0.24;
             if (a < 0.005) discard;
             vec3 c = mix(vec3(1.0, 0.78, 0.52), vec3(1.12, 0.86, 0.56), vUv.y);
@@ -546,5 +563,24 @@ export function createWorldBArch({ U, MODB, LAMPS, CFG, GPU, inView }) {
     if (coneMesh) coneMesh.visible = z > 0.95;
   }
 
-  return { root, ensureBuilt, update, get built() { return built; } };
+  function dispose() {
+    const mats = new Set();
+    root.traverse(o => {
+      if (o.isInstancedMesh && typeof o.dispose === 'function') o.dispose();
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        if (Array.isArray(o.material)) o.material.forEach(m => mats.add(m));
+        else mats.add(o.material);
+      }
+    });
+    for (const m of mats) m.dispose();
+    if (signAtlas) { signAtlas.dispose(); signAtlas = null; }
+    root.clear();
+    chunkEntries.length = 0;
+    signMesh = awningMesh = coneMesh = beamMesh = null;
+    coneMat = beamMat = null;
+    built = false;
+  }
+
+  return { root, ensureBuilt, update, dispose, get built() { return built; } };
 }

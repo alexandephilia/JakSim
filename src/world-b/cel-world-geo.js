@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createToonPrintMaterial } from './world-b-toon.js?v=12';
+import { createToonPrintMaterial } from './world-b-toon.js';
 
 /* ============================================================================
    CEL-WORLD-GEO.JS — TRUE 3D GEOMETRIC WORLD RECONSTRUCTION (WORLD B)
@@ -21,7 +21,13 @@ function mulberry(a) {
 }
 
 function paintGeo(geo, rgb) {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  let g;
+  if (geo.index) {
+    g = geo.toNonIndexed();
+    geo.dispose();
+  } else {
+    g = geo;
+  }
   if (g.attributes.uv) g.deleteAttribute('uv');
   if (!g.attributes.normal) g.computeVertexNormals();
   const n = g.attributes.position.count;
@@ -34,6 +40,12 @@ function paintGeo(geo, rgb) {
   }
   g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
   return g;
+}
+
+function mergeAndDispose(parts) {
+  const merged = mergeGeometries(parts);
+  for (let i = 0; i < parts.length; i++) parts[i].dispose();
+  return merged;
 }
 
 /* Helper: kubah tajuk Ghibli terpahat (flat-bottomed scalloped cloud dome — BUKAN bola polos Play-Doh!) */
@@ -390,6 +402,47 @@ function buildCelVehicleGeos() {
     ...wheels([1.08, -1.08], 0.88, 0.44),
   ]);
 
+  // Choro-Q Jakarta Taxi (Bluebird / Green SM / Silverbird + lampu atap TAXI!)
+  const taxi = mk([
+    ['box', [3.75, 0.84, 1.92, 0, 0.78, 0], W, 0, 1],
+    ['box', [2.15, 0.88, 1.70, -0.10, 1.54, 0], W, 0, 1],
+    ['box', [2.22, 0.62, 1.74, -0.10, 1.56, 0], GL, 0, 0],
+    ['box', [0.52, 0.28, 0.76, -0.05, 2.12, 0], [0.98, 0.90, 0.56], 1, 0], // lampu atap TAXI
+    ['box', [3.86, 0.24, 1.98, 0, 0.44, 0], [0.88, 0.86, 0.80], 0, 0],
+    ['sph', [0.22, 0.7, 1, 1, 1.88, 0.84, 0.62], HL, 1, 0],
+    ['sph', [0.22, 0.7, 1, 1, 1.88, 0.84, -0.62], HL, 1, 0],
+    ['box', [0.14, 0.26, 0.42, -1.90, 0.84, 0.62], TL, 2, 0],
+    ['box', [0.14, 0.26, 0.42, -1.90, 0.84, -0.62], TL, 2, 0],
+    ...wheels([1.12, -1.12], 0.88, 0.44),
+  ]);
+
+  // Choro-Q Delivery Boxvan (Gran Max / L300)
+  const boxvan = mk([
+    ['box', [1.55, 1.48, 1.92, 1.45, 1.24, 0], [0.92, 0.90, 0.85], 0, 0],
+    ['box', [0.24, 0.74, 1.78, 2.16, 1.52, 0], GL, 0, 0],
+    ['box', [3.05, 2.02, 2.04, -0.82, 1.58, 0], W, 0, 1],
+    ['box', [3.08, 0.16, 2.08, -0.82, 2.58, 0], [0.24, 0.28, 0.38], 0, 0],
+    ['box', [4.68, 0.26, 2.00, -0.05, 0.46, 0], [0.24, 0.26, 0.34], 0, 0],
+    ['sph', [0.22, 0.7, 1, 1, 2.24, 0.86, 0.64], HL, 1, 0],
+    ['sph', [0.22, 0.7, 1, 1, 2.24, 0.86, -0.64], HL, 1, 0],
+    ['box', [0.14, 0.28, 0.40, -2.36, 0.86, 0.72], TL, 2, 0],
+    ['box', [0.14, 0.28, 0.40, -2.36, 0.86, -0.72], TL, 2, 0],
+    ...wheels([1.35, -1.35], 0.94, 0.46),
+  ]);
+
+  // Choro-Q Cargo Truck (Colt Diesel / Hino Fuso)
+  const truck = mk([
+    ['box', [1.95, 2.15, 2.28, 2.25, 1.62, 0], [0.92, 0.72, 0.28], 0, 0],
+    ['box', [0.24, 0.92, 2.12, 3.16, 2.02, 0], GL, 0, 0],
+    ['box', [4.55, 2.55, 2.42, -1.08, 1.92, 0], W, 0, 1],
+    ['box', [6.55, 0.38, 2.12, -0.05, 0.62, 0], [0.20, 0.21, 0.28], 0, 0],
+    ['sph', [0.24, 0.7, 1, 1, 3.24, 0.96, 0.78], HL, 1, 0],
+    ['sph', [0.24, 0.7, 1, 1, 3.24, 0.96, -0.78], HL, 1, 0],
+    ['box', [0.14, 0.32, 0.46, -3.38, 0.88, 0.88], TL, 2, 0],
+    ['box', [0.14, 0.32, 0.46, -3.38, 0.88, -0.88], TL, 2, 0],
+    ...wheels([2.15, -1.95], 1.12, 0.56),
+  ]);
+
   // Scooter + Pengendara Berhelm Bulat Oversized (Ojol langsung ikonik!)
   const moto = mk([
     ['box', [1.85, 0.62, 0.68, 0, 0.66, 0], W, 0, 1],
@@ -438,7 +491,7 @@ function buildCelVehicleGeos() {
     ...wheels([1.28, -1.28], 0.88, 0.44),
   ]);
 
-  return { car, moto, bus, busR: bus, bajaj, mikro };
+  return { car, taxi, boxvan, truck, moto, bus, bajaj, mikro };
 }
 
 /* Chunky Stylized Anime KRL Carriage (lebih gagah, lampu bola besar, pita merah-krem tegas!) */
@@ -513,11 +566,15 @@ function buildLightningBoltGeo() {
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     cyl.applyQuaternion(q);
     cyl.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
-    segs.push(cyl.index ? cyl.toNonIndexed() : cyl);
+    if (cyl.index) {
+      const ni = cyl.toNonIndexed();
+      cyl.dispose();
+      segs.push(ni);
+    } else {
+      segs.push(cyl);
+    }
   }
-  const m = mergeGeometries(segs);
-  segs.forEach(s => s.dispose());
-  return m;
+  return mergeAndDispose(segs);
 }
 
 /* ============================================================================
@@ -533,6 +590,8 @@ export function createCelWorldGeo({
   scene.add(root);
 
   let built = false;
+  const _vCounts = { car: 0, taxi: 0, boxvan: 0, truck: 0, moto: 0, bus: 0, bajaj: 0, mikro: 0 };
+  const _pedAt = new Float32Array(4);
   let celTreeMeshes = [];
   let celPedMesh = null, celPedAttr = null;
   let celVMesh = {}, celDustMesh = null, celDustData = [];
@@ -561,7 +620,7 @@ export function createCelWorldGeo({
         vec2 _wd = normalize(uWind.xy + vec2(1e-4, 0.0));
         float _h = max(0.0, transformed.y - 1.5);
         float _wv = sin(dot(_tip.xz, _wd) * 0.042 - uTime * 2.1 + hash12(floor(_tip.xz)) * 6.28);
-        float _bend = _wv * 0.14 * pow(_h * 0.14, 1.25);
+        float _bend = _h > 0.0 ? _wv * 0.14 * pow(_h * 0.14, 1.25) : 0.0;
         transformed.xz += _wd * _bend;
         transformed.y *= 1.0 - abs(_wv) * 0.032 * clamp(_h * 0.12, 0.0, 1.0);
       `,
@@ -611,18 +670,23 @@ export function createCelWorldGeo({
     const buckets = { broadA: [], broadB: [], broadC: [], umbrella: [], umbrellaB: [], tall: [], palm: [], bloom: [], lilac: [], banana: [] };
     for (const t of TREES) {
       const sp = t[2], hVar = hj(t[0] * 0.73, t[1] * 0.91);
-      const key = (sp === 1 || sp === 6) ? (hVar < 0.5 ? 'umbrella' : 'umbrellaB')
-                : sp === 2 ? 'palm'
-                : sp === 3 ? 'tall'
+      const key = (sp === 1 || sp === 6 || sp === 10) ? (hVar < 0.5 ? 'umbrella' : 'umbrellaB')
+                : sp === 2 ? 'tall'
+                : sp === 3 ? 'palm'
                 : sp === 4 ? 'bloom'
                 : sp === 5 ? 'lilac'
+                : sp === 8 ? 'broadC'
                 : sp === 9 ? 'banana'
                 : (hVar < 0.36 ? 'broadA' : hVar < 0.68 ? 'broadB' : 'broadC');
       buckets[key].push(t);
     }
     const E = new THREE.Euler(), C3 = new THREE.Color();
     for (const [key, arr] of Object.entries(buckets)) {
-      if (!arr.length) continue;
+      if (!arr.length) {
+        treeGeos[key]?.dispose();
+        treeLod1[key]?.dispose();
+        continue;
+      }
       const mats = new Array(arr.length), cols = new Array(arr.length);
       arr.forEach(([x, z, sp, src, shr], i) => {
         const sc = (src === 0 ? 1.05 : 0.95) * (0.74 + 0.52 * hj(x, z)) * (shr || 1);
@@ -636,17 +700,19 @@ export function createCelWorldGeo({
       });
       const im0 = new THREE.InstancedMesh(treeGeos[key], celTreeMat, arr.length);
       const im1 = new THREE.InstancedMesh(treeLod1[key], celTreeMat, arr.length);
-      im0.castShadow = true;  im0.receiveShadow = true; im0.frustumCulled = false; im0.count = 0; im0.layers.set(0);
-      im1.castShadow = false; im1.receiveShadow = true; im1.frustumCulled = false; im1.count = 0; im1.layers.set(0);
+      im0.castShadow = true;  im0.receiveShadow = true; im0.frustumCulled = false; im0.count = 0; im0.layers.set(0); im0.userData.isTreeLOD = true;
+      im1.castShadow = false; im1.receiveShadow = true; im1.frustumCulled = false; im1.count = 0; im1.layers.set(0); im1.userData.isTreeLOD = true;
       im0.setColorAt(0, C3.setRGB(1, 1, 1)); im1.setColorAt(0, C3.setRGB(1, 1, 1));
       root.add(im0, im1);
       celTreeMeshes.push({ arr, mats, cols, im0, im1 });
     }
+    if (!celTreeMeshes.length) celTreeMat.dispose();
 
     /* ---- B) RECONSTRUCTED CHIBI / GHIBLI PEDESTRIANS (BOUNCY ANIME STRIDE!) ---- */
     const celPedGeo = buildCelPedGeo();
     const nP = Math.max(1, PEDS.length);
     celPedAttr = new THREE.InstancedBufferAttribute(new Float32Array(nP * 2), 2);
+    celPedAttr.setUsage(THREE.DynamicDrawUsage);
     celPedGeo.setAttribute('aPed', celPedAttr);
     const celPedMat = createToonPrintMaterial({
       U, shadowSize: CFG.shadow, instanced: true, vertexColors: true, hasUV: false,
@@ -674,6 +740,9 @@ export function createCelWorldGeo({
     });
     celPedMesh = new THREE.InstancedMesh(celPedGeo, celPedMat, nP);
     celPedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    celPedMesh.setColorAt(0, C3.setRGB(1, 1, 1));
+    if (celPedMesh.instanceColor) celPedMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    celPedMesh.count = 0;
     celPedMesh.castShadow = true; celPedMesh.frustumCulled = false; celPedMesh.layers.set(0);
     root.add(celPedMesh);
 
@@ -696,15 +765,17 @@ export function createCelWorldGeo({
         if (vLight > 1.5 && vLight < 2.5) emissive += vec3(0.96, 0.22, 0.18) * (0.20 + 2.4 * uNight + 3.6 * vBrake);
       `
     });
-    for (const t of ['car', 'moto', 'bus', 'busR', 'bajaj', 'mikro']) {
-      const max = CFG.traffic[t === 'busR' ? 'bus' : t];
-      const g = celVGeos[t].clone();
+    for (const t of ['car', 'taxi', 'boxvan', 'truck', 'moto', 'bus', 'bajaj', 'mikro']) {
+      const max = Math.max(1, CFG.traffic[t] || 1);
+      const g = celVGeos[t];
       const ab = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
       ab.setUsage(THREE.DynamicDrawUsage);
       g.setAttribute('aBrake', ab);
       const im = new THREE.InstancedMesh(g, celVehMat, max);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
+      im.setColorAt(0, C3.setRGB(1, 1, 1));
+      if (im.instanceColor) im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
       im.layers.set(0);
       root.add(im);
       celVMesh[t] = im;
@@ -753,15 +824,6 @@ export function createCelWorldGeo({
     /* ---- E) RECONSTRUCTED STYLIZED ROOFTOP SILHOUETTE ACCENTS (CHUNKY TOREN, CHIMNEYS & AWNINGS!) ---- */
     {
       const rnd = mulberry(445566);
-      const tGeo = mergeGeometries([
-        paintGeo(new THREE.CylinderGeometry(0.85, 0.92, 1.55, 10).translate(0, 0.78, 0), [0.80, 0.49, 0.34]),
-        paintGeo(new THREE.SphereGeometry(0.86, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(0, 1.54, 0), [0.80, 0.49, 0.34]),
-        paintGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 8).translate(0, 2.38, 0), [0.18, 0.20, 0.30]),
-      ]);
-      const cGeo = mergeGeometries([
-        paintGeo(new THREE.BoxGeometry(0.95, 2.2, 0.95).rotateZ(0.09).translate(0, 1.0, 0), [0.74, 0.42, 0.36]),
-        paintGeo(new THREE.BoxGeometry(1.25, 0.28, 1.25).rotateZ(0.09).translate(-0.10, 2.12, 0), [0.90, 0.85, 0.77]),
-      ]);
       const torList = [], chimList = [];
       for (let i = 0; i < MODB.length; i++) {
         const B = MODB[i];
@@ -773,16 +835,27 @@ export function createCelWorldGeo({
           else if (r1 < 0.36) chimList.push([B.c[0] + (rnd() - 0.5) * 2.5, h + 0.1, B.c[1] + (rnd() - 0.5) * 2.5, 0.8 + rnd() * 0.45, rnd() * 6.28]);
         }
       }
-      const propMat = createToonPrintMaterial({ U, shadowSize: CFG.shadow, instanced: true, vertexColors: true, hasUV: false });
-      if (torList.length) {
-        const im = new THREE.InstancedMesh(tGeo, propMat, torList.length);
-        torList.forEach(([x, y, z, s, a], i) => { _Q.setFromAxisAngle(_Y, a); _M.compose(_P.set(x, y, z), _Q, _S.setScalar(s)); im.setMatrixAt(i, _M); });
-        im.instanceMatrix.needsUpdate = true; im.castShadow = true; im.layers.set(0); root.add(im);
-      }
-      if (chimList.length) {
-        const im = new THREE.InstancedMesh(cGeo, propMat, chimList.length);
-        chimList.forEach(([x, y, z, s, a], i) => { _Q.setFromAxisAngle(_Y, a); _M.compose(_P.set(x, y, z), _Q, _S.setScalar(s)); im.setMatrixAt(i, _M); });
-        im.instanceMatrix.needsUpdate = true; im.castShadow = true; im.layers.set(0); root.add(im);
+      if (torList.length || chimList.length) {
+        const propMat = createToonPrintMaterial({ U, shadowSize: CFG.shadow, instanced: true, vertexColors: true, hasUV: false });
+        if (torList.length) {
+          const tGeo = mergeAndDispose([
+            paintGeo(new THREE.CylinderGeometry(0.85, 0.92, 1.55, 10).translate(0, 0.78, 0), [0.80, 0.49, 0.34]),
+            paintGeo(new THREE.SphereGeometry(0.86, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(0, 1.54, 0), [0.80, 0.49, 0.34]),
+            paintGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 8).translate(0, 2.38, 0), [0.18, 0.20, 0.30]),
+          ]);
+          const im = new THREE.InstancedMesh(tGeo, propMat, torList.length);
+          torList.forEach(([x, y, z, s, a], i) => { _Q.setFromAxisAngle(_Y, a); _M.compose(_P.set(x, y, z), _Q, _S.setScalar(s)); im.setMatrixAt(i, _M); });
+          im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.castShadow = true; im.layers.set(0); root.add(im);
+        }
+        if (chimList.length) {
+          const cGeo = mergeAndDispose([
+            paintGeo(new THREE.BoxGeometry(0.95, 2.2, 0.95).rotateZ(0.09).translate(0, 1.0, 0), [0.74, 0.42, 0.36]),
+            paintGeo(new THREE.BoxGeometry(1.25, 0.28, 1.25).rotateZ(0.09).translate(-0.10, 2.12, 0), [0.90, 0.85, 0.77]),
+          ]);
+          const im = new THREE.InstancedMesh(cGeo, propMat, chimList.length);
+          chimList.forEach(([x, y, z, s, a], i) => { _Q.setFromAxisAngle(_Y, a); _M.compose(_P.set(x, y, z), _Q, _S.setScalar(s)); im.setMatrixAt(i, _M); });
+          im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.castShadow = true; im.layers.set(0); root.add(im);
+        }
       }
     }
 
@@ -816,6 +889,7 @@ export function createCelWorldGeo({
         const baseS = new THREE.IcosahedronGeometry(0.62, 1);
         const sg = new THREE.InstancedBufferGeometry();
         sg.copy(baseS);
+        baseS.dispose();
         sg.setAttribute('aSrc', new THREE.InstancedBufferAttribute(new Float32Array(srcs), 4));
         sg.instanceCount = cnt;
         const sm = patch(new THREE.MeshStandardMaterial({ color: 0xfefcf6, roughness: 1.0, metalness: 0 }), 'celSteam3DB', sh => {
@@ -860,8 +934,10 @@ export function createCelWorldGeo({
       };
       for (const [cx, cz, ring, JN0, y0] of JET_SPEC) {
         const JN = Math.min(280, Math.max(40, Math.round(JN0 * 0.45)));
+        const baseJ = new THREE.IcosahedronGeometry(Math.max(0.22, ring * 0.018), 1);
         const jg = new THREE.InstancedBufferGeometry();
-        jg.copy(new THREE.IcosahedronGeometry(Math.max(0.22, ring * 0.018), 1));
+        jg.copy(baseJ);
+        baseJ.dispose();
         const js = new Float32Array(JN * 2);
         const rnd = mulberry(Math.round(cx * 17 + cz * 31));
         for (let i = 0; i < JN; i++) { js[i * 2] = rnd(); js[i * 2 + 1] = rnd(); }
@@ -903,7 +979,7 @@ export function createCelWorldGeo({
         }
       }
       if (pts.length) {
-        const flGeo = mergeGeometries([
+        const flGeo = mergeAndDispose([
           paintGeo(new THREE.ConeGeometry(0.45, 0.72, 5).translate(0, 0.36, 0), [0.30, 0.48, 0.48]),
           paintGeo(new THREE.SphereGeometry(0.24, 6, 5).translate(0.18, 0.62, 0.12), [0.92, 0.80, 0.64]),
           paintGeo(new THREE.SphereGeometry(0.20, 6, 5).translate(-0.20, 0.56, -0.10), [0.86, 0.64, 0.60]),
@@ -916,6 +992,7 @@ export function createCelWorldGeo({
           celFlowers.setMatrixAt(i, _M);
         });
         celFlowers.instanceMatrix.needsUpdate = true;
+        celFlowers.computeBoundingSphere();
         celFlowers.layers.set(0);
         root.add(celFlowers);
       }
@@ -947,8 +1024,17 @@ export function createCelWorldGeo({
             im1.setMatrixAt(n1, mats[i]); im1.setColorAt(n1, cols[i]); n1++;
           }
         }
-        im0.count = n0; im0.instanceMatrix.needsUpdate = true; if (im0.instanceColor) im0.instanceColor.needsUpdate = true;
-        im1.count = n1; im1.instanceMatrix.needsUpdate = true; if (im1.instanceColor) im1.instanceColor.needsUpdate = true;
+        const prev0 = im0.count, prev1 = im1.count;
+        im0.count = n0;
+        if (n0 > 0 || prev0 > 0) {
+          im0.instanceMatrix.needsUpdate = true;
+          if (im0.instanceColor) im0.instanceColor.needsUpdate = true;
+        }
+        im1.count = n1;
+        if (n1 > 0 || prev1 > 0) {
+          im1.instanceMatrix.needsUpdate = true;
+          if (im1.instanceColor) im1.instanceColor.needsUpdate = true;
+        }
       }
     }
 
@@ -969,7 +1055,13 @@ export function createCelWorldGeo({
           celPedAttr.array[k * 2] = p.ph;
           celPedAttr.array[k * 2 + 1] = 0;
         } else {
-          const [x, z0, tx, tz] = p.rd.pl.at(p.s);
+          let x, z0, tx, tz;
+          if (p.rd.pl.atInto) {
+            p.rd.pl.atInto(p.s, _pedAt);
+            x = _pedAt[0]; z0 = _pedAt[1]; tx = _pedAt[2]; tz = _pedAt[3];
+          } else {
+            [x, z0, tx, tz] = p.rd.pl.at(p.s);
+          }
           if (!inView(x, z0)) continue;
           const k = vis++;
           _Q.setFromAxisAngle(_Y, p.yaw || 0);
@@ -980,44 +1072,55 @@ export function createCelWorldGeo({
           celPedAttr.array[k * 2 + 1] = p.wait > 0 ? 0 : 1;
         }
       }
+      const prevVis = celPedMesh.count;
       celPedMesh.count = vis;
-      celPedMesh.instanceMatrix.needsUpdate = true;
-      celPedAttr.needsUpdate = true;
-      if (celPedMesh.instanceColor) celPedMesh.instanceColor.needsUpdate = true;
+      if (vis > 0 || prevVis > 0) {
+        celPedMesh.instanceMatrix.needsUpdate = true;
+        celPedAttr.needsUpdate = true;
+        if (celPedMesh.instanceColor) celPedMesh.instanceColor.needsUpdate = true;
+      }
     } else if (celPedMesh) {
       celPedMesh.visible = false;
     }
 
     /* 2) Update Chunky Choro-Q Vehicles with SQUASH & STRETCH + 3D Cartoon Dust Puffs! */
-    const counts = { car: 0, moto: 0, bus: 0, busR: 0, bajaj: 0, mikro: 0 };
-    for (const v of VEH) {
-      if (!v.rp) continue;
-      const [px, pz] = v.rp;
+    _vCounts.car = _vCounts.taxi = _vCounts.boxvan = _vCounts.truck = _vCounts.moto = _vCounts.bus = _vCounts.bajaj = _vCounts.mikro = 0;
+    for (let i = 0; i < VEH.length; i++) {
+      const v = VEH[i];
+      if (!v.hasRp) continue;
+      const px = v.rpx, pz = v.rpz;
       if (!inView(px, pz, 20)) continue;
-      const im = celVMesh[v.type];
-      if (!im || counts[v.type] >= im.instanceMatrix.count) continue;
-      const k = counts[v.type]++;
-      const sBase = v.sc * (1 - Math.min(1, v.dying || 0));
+      const vKey = celVMesh[v.type] ? v.type : 'car';
+      const im = celVMesh[vKey];
+      if (!im || _vCounts[vKey] >= im.instanceMatrix.count) continue;
+      const k = _vCounts[vKey]++;
+      const sBase = (v.sc ?? 1) * (1 - Math.min(1, v.dying || 0));
       /* SQUASH & STRETCH EKSPRESIF: melar saat akselerasi, memendek & menukik saat rem! */
       const stretch = THREE.MathUtils.clamp((v.acc || 0) * 0.055 - (v.brake || 0) * 0.14, -0.16, 0.22);
       const sx = sBase * (1 + stretch);
       const sy = sBase * (1 - stretch * 0.55);
       const sz = sBase * (1 - stretch * 0.35);
+      const sClamp = Math.max(0, Math.min(v.e.pl.L, v.s));
+      const py = v.e.yat(sClamp);
+      const roadSlope = v.e.rd && v.e.rd.yfn
+        ? THREE.MathUtils.clamp(Math.atan2(v.e.yat(Math.min(v.e.pl.L, sClamp + 1.5)) - v.e.yat(Math.max(0, sClamp - 1.5)), 3.0), -0.22, 0.22)
+        : 0;
       _Qa.setFromAxisAngle(_Y, v.ry || 0);
-      _Qb.setFromAxisAngle(_Z, (v.pit || 0) * 2.4);
+      _Qb.setFromAxisAngle(_Z, (v.pit || 0) * 2.4 + roadSlope);
       _Qc.setFromAxisAngle(_X, (v.rol || 0) * 1.8);
       _Q.copy(_Qa).multiply(_Qb).multiply(_Qc);
-      const py = v.e.yat(v.s);
       _M.compose(_P.set(px, py, pz), _Q, _S.set(sx, sy, sz));
       im.setMatrixAt(k, _M);
-      im.setColorAt(k, v.col);
+      const drawCol = (v.type === 'moto' && (v.locR || 0) > 0.16 && v.rainCol) ? v.rainCol : v.col;
+      im.setColorAt(k, drawCol);
       im.geometry.attributes.aBrake.array[k] = v.brake || 0;
 
       // Spawn 3D cartoon dust puff behind accelerating vehicles!
       if ((v.acc > 0.35 || v.v > 6.5) && Math.random() < dt * 2.4) {
         const d = celDustData[dustIdx++ % celDustData.length];
         const tx = Math.cos(-(v.ry || 0)), tz = Math.sin(-(v.ry || 0));
-        d.x = px - tx * 2.0; d.y = py + 0.42; d.z = pz - tz * 2.0;
+        const backOff = v.type === 'bus' ? 4.2 : v.type === 'truck' ? 3.4 : v.type === 'boxvan' ? 2.4 : v.type === 'moto' ? 1.1 : 2.0;
+        d.x = px - tx * backOff; d.y = py + 0.42; d.z = pz - tz * backOff;
         d.vx = -tx * 1.6 + (Math.random() - 0.5) * 0.8;
         d.vy = 1.4 + Math.random() * 1.2;
         d.vz = -tz * 1.6 + (Math.random() - 0.5) * 0.8;
@@ -1026,10 +1129,15 @@ export function createCelWorldGeo({
     }
     for (const tKey in celVMesh) {
       const im = celVMesh[tKey];
-      im.count = counts[tKey] || 0;
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      im.geometry.attributes.aBrake.needsUpdate = true;
+      const prevCount = im.count;
+      const nextCount = _vCounts[tKey] || 0;
+      im.count = nextCount;
+      im.visible = nextCount > 0;
+      if (nextCount > 0 || prevCount > 0) {
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.geometry.attributes.aBrake.needsUpdate = true;
+      }
     }
 
     // Step 3D Cartoon Dust Puffs
@@ -1046,9 +1154,10 @@ export function createCelWorldGeo({
         _M.compose(_P.set(d.x, d.y, d.z), _Q, _S.setScalar(sc));
         celDustMesh.setMatrixAt(nd++, _M);
       }
+      const prevNd = celDustMesh.count;
       celDustMesh.count = nd;
       celDustMesh.visible = nd > 0;
-      if (nd > 0) celDustMesh.instanceMatrix.needsUpdate = true;
+      if (nd > 0 || prevNd > 0) celDustMesh.instanceMatrix.needsUpdate = true;
     }
 
     /* 3) Update Chunky Anime KRL Trains + 3D Jagged Cartoon Lightning Bolts! */
@@ -1082,11 +1191,17 @@ export function createCelWorldGeo({
           }
         }
       }
-      celTrainHead.count = nh; celTrainHead.instanceMatrix.needsUpdate = true;
-      celTrainTail.count = nt; celTrainTail.instanceMatrix.needsUpdate = true;
-      celTrainMid.count  = nm; celTrainMid.instanceMatrix.needsUpdate = true;
-      celTrainMidP.count = np; celTrainMidP.instanceMatrix.needsUpdate = true;
-      celBoltMesh.count  = nb; celBoltMesh.visible = nb > 0; if (nb > 0) celBoltMesh.instanceMatrix.needsUpdate = true;
+      const updTrain = (im, n) => {
+        const prev = im.count;
+        im.count = n;
+        im.visible = n > 0;
+        if (n > 0 || prev > 0) im.instanceMatrix.needsUpdate = true;
+      };
+      updTrain(celTrainHead, nh);
+      updTrain(celTrainTail, nt);
+      updTrain(celTrainMid,  nm);
+      updTrain(celTrainMidP, np);
+      updTrain(celBoltMesh,  nb);
     }
 
     /* 4) Update 3D Sculpted Ghibli Nyudogumo Horizon Clouds (mengorbit pelan di cakrawala!) */
@@ -1102,5 +1217,32 @@ export function createCelWorldGeo({
     if (celFlowers) celFlowers.visible = z > 1.35;
   }
 
-  return { root, ensureBuilt, update, get built() { return built; } };
+  function dispose() {
+    const mats = new Set();
+    root.traverse(o => {
+      if (o.isInstancedMesh && typeof o.dispose === 'function') o.dispose();
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        if (Array.isArray(o.material)) o.material.forEach(m => mats.add(m));
+        else mats.add(o.material);
+      }
+    });
+    for (const m of mats) m.dispose();
+    root.clear();
+    celTreeMeshes.length = 0;
+    celPedMesh = null;
+    celPedAttr = null;
+    celVMesh = {};
+    celDustMesh = null;
+    celDustData.length = 0;
+    celTrainHead = celTrainTail = celTrainMid = celTrainMidP = celBoltMesh = null;
+    celCloudMeshes.length = 0;
+    celSteam3D = null;
+    celFountains3D.length = 0;
+    celFlowers = null;
+    lastTreeKey = '';
+    built = false;
+  }
+
+  return { root, ensureBuilt, update, dispose, get built() { return built; } };
 }

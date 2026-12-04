@@ -1,4 +1,10 @@
 .DS_Store
 .dev/
+.playwright-mcp/
 *.log
 node_modules/
+dist/
+_orig.html
+bake-export-draft.js
+__pycache__/
+*.pyc

@@ -11,7 +11,6 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
   const rx = (SX1 - SX0) * 0.58;
   const rz = (SZ1 - SZ0) * 0.42;
   const ry = 460;
-  const incl = 0.36;
 
   const root = new THREE.Group();
   root.position.set(cx, 20, cz);
@@ -22,7 +21,8 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
     const hLen = Math.hypot(dir.x, dir.z);
     const hx = hLen > 1e-4 ? dir.x / hLen : 0;
     const hz = hLen > 1e-4 ? dir.z / hLen : 1;
-    const y = dir.y >= 0 ? dir.y * ry + 90 : dir.y * 160 + 40;
+    const posY = 0.5 * (dir.y + Math.hypot(dir.y, 0.15));
+    const y = 68 + dir.y * 170 + posY * (ry - 170);
     return out.set(hx * rx * 1.14, y, hz * rz * 1.18);
   };
 
@@ -114,7 +114,7 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
     fog: false,
     transparent: true,
     depthWrite: false,
-    uniforms: { uVis: { value: 1 } },
+    uniforms: { uVis: { value: 1 }, uSunDir: { value: new THREE.Vector3(-0.58, 0.38, 0.72).normalize() } },
     vertexShader: `
       varying vec3 vN, vV, vP;
       void main() {
@@ -126,6 +126,7 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
       }`,
     fragmentShader: `
       uniform float uVis;
+      uniform vec3 uSunDir;
       varying vec3 vN, vV, vP;
       float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
       float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -142,9 +143,11 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
         float maria = vn3(p * 2.4 + vec3(1.1, 0.5, -0.7)) * 0.65 + vn3(p * 5.6 - vec3(2.0, 1.2, 0.4)) * 0.35;
         float cr = crater(p, 5.5) * 0.65 + crater(p + 2.7, 11.5) * 0.35;
         vec3 alb = mix(vec3(0.34, 0.39, 0.48), vec3(0.92, 0.94, 0.98), smoothstep(0.42, 0.64, maria)) * cr;
-        float lit = smoothstep(-0.22, 0.38, dot(N, normalize(vec3(-0.58, 0.38, 0.72))));
+        vec3 sunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+        vec3 moonKeyV = normalize(mix(V, -sunV, 0.42) + vec3(0.0, 0.25, 0.0));
+        float lit = smoothstep(-0.26, 0.36, dot(N, moonKeyV));
         float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.5) * 0.38;
-        vec3 col = alb * mix(vec3(0.22, 0.30, 0.48), vec3(1.32, 1.38, 1.50), lit) + vec3(0.55, 0.74, 1.0) * rim * lit;
+        vec3 col = alb * mix(vec3(0.24, 0.32, 0.50), vec3(1.32, 1.38, 1.50), lit) + vec3(0.55, 0.74, 1.0) * rim * lit;
         gl_FragColor = vec4(col, uVis);
       }`
   });
@@ -218,6 +221,7 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
       sunGroup.visible = sVis > 0.01;
 
       moonCoreMat.uniforms.uVis.value = mVis;
+      moonCoreMat.uniforms.uSunDir.value.copy(sunDir);
       moonHaloMat.uniforms.uVis.value = mVis;
       moonGroup.visible = mVis > 0.01;
     }

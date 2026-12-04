@@ -1,0 +1,12 @@
+# Source-only / legacy artifacts excluded from Vercel deployment
+data/
+jakpus_osm.json.gz
+jakpus_osm_detail.json.gz
+docs/
+.playwright-mcp/
+.dev/
+README.md
+.git/
+.DS_Store
+*.log
+node_modules/
