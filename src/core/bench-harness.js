@@ -229,6 +229,9 @@ export async function initBenchHarness(ctx) {
       await sleep(1200);
     }
     const wbAfterSwitch = ctx.getResourceInventory();
+    ctx.disposeWorldB?.();
+    await sleep(300);
+    const wbAfterDispose = ctx.getResourceInventory();
     report.scenarios.world_b_soak = {
       cycles: 5,
       maxSyncMs: +maxSync.toFixed(1),
@@ -238,6 +241,12 @@ export async function initBenchHarness(ctx) {
         textures: wbAfterSwitch.memory.textures - wbBefore.memory.textures,
         programs: wbAfterSwitch.memory.programs - wbBefore.memory.programs,
         heapMB: (wbAfterSwitch.heap && wbBefore.heap) ? +(wbAfterSwitch.heap.usedJSHeapMB - wbBefore.heap.usedJSHeapMB).toFixed(1) : null,
+      },
+      deltaAfterDispose: {
+        geometries: wbAfterDispose.memory.geometries - wbBefore.memory.geometries,
+        textures: wbAfterDispose.memory.textures - wbBefore.memory.textures,
+        programs: wbAfterDispose.memory.programs - wbBefore.memory.programs,
+        heapMB: (wbAfterDispose.heap && wbBefore.heap) ? +(wbAfterDispose.heap.usedJSHeapMB - wbBefore.heap.usedJSHeapMB).toFixed(1) : null,
       },
     };
   }

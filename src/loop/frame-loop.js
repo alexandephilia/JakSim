@@ -750,8 +750,13 @@ function tick(rafNow) {
     cloudVeilMesh.visible = !inCel && cloudVeilU.uVeilK.value > 0.02;
     cloudOvlPass.enabled = cloudMesh.visible || cloudVeilMesh.visible || contrailMesh.visible || rain.visible || boltMesh.visible || flashBeam.visible;
     if (ctx.steamMesh) ctx.steamMesh.visible = !inCel && U.uSteam.value > 0.015;
-    worldBArch.update({ active: inCel, z });
-    celWorldGeo.update({ active: inCel, dt, t, z, camX: CAM.cur.x, camZ: CAM.cur.z, camYaw: CAM.cur.yaw });
+    const wbArchSt = worldBArch.update({ active: inCel, z, camX: CAM.cur.x, camZ: CAM.cur.z });
+    const wbCelSt = celWorldGeo.update({ active: inCel, dt, t, z, camX: CAM.cur.x, camZ: CAM.cur.z, camYaw: CAM.cur.yaw });
+    if (wbArchSt > 0 || wbCelSt) {
+      ctx.state._staticVisDirty = true;
+      DYN.scanF = -999;
+      if (wbArchSt === 2 || (wbArchSt === 1 && (ctx.state.frame % 12) === 0)) SH.needStatic = true;
+    }
     /* Otomatis lepas VRAM World-B setelah 45 detik idle penuh di Realism */
     if (CEL.on || CEL.loading || CEL.cur > 0.001) {
       _wbIdleS = 0;

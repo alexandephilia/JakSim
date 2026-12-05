@@ -80,6 +80,7 @@ export function createWorldBArch({ U, MODB, EXTRA_BLDG = [], LAMPS, CFG, GPU, in
   let chunkEntries = [];
   let signMesh = null, awningMesh = null, coneMesh = null, beamMesh = null;
   let coneMat = null, beamMat = null, signAtlas = null;
+  let buildGen = 0, buildState = null;
 
   function buildWorldBMaterial() {
     /* 100% NON-PBR ToonPrintMaterial khusus Arsitektur World B! */
@@ -190,262 +191,55 @@ export function createWorldBArch({ U, MODB, EXTRA_BLDG = [], LAMPS, CFG, GPU, in
     });
   }
 
-  function ensureBuilt() {
+  function ensureBuilt(camX = 0, camZ = 0) {
     if (built) return;
     built = true;
+    const gen = ++buildGen;
 
     const bMat = buildWorldBMaterial();
     const inkMat = createCreaseInkMaterial({ U });
     const cCol = new THREE.Color();
 
-    /* ---- 1) CHUNKED INDEPENDENT WORLD B BUILDINGS + BAKED LIGNE CLAIRE CREASE INK ---- */
+    /* ---- 1) BUCKET BUILDINGS INTO SPATIAL CHUNKS (FRUSTUM-FIRST STREAMING <= 6ms/FRAME) ---- */
     const CELL = 360;
-    const chunks = new Map();
-    const getChunk = (x, z) => {
-      const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
-      let ch = chunks.get(k);
-      if (!ch) {
-        ch = { pos: [], norm: [], uv: [], col: [], bld: [], ink: [], cx: (Math.floor(x / CELL) + 0.5) * CELL, cz: (Math.floor(z / CELL) + 0.5) * CELL };
-        chunks.set(k, ch);
-      }
-      return ch;
-    };
-
-    const pushTri = (ch, a, b, c, n, ua, ub, uc, rgb, bld) => {
-      /* Pastikan winding segitiga selalu searah normal luar n (anti muka tembus / bolong di semua ring OSM!) */
-      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-      const dotN = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2];
-      if (dotN < 0) { const tb = b; b = c; c = tb; const tub = ub; ub = uc; uc = tub; }
-      cCol.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace);
-      ch.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-      ch.norm.push(n[0], n[1], n[2], n[0], n[1], n[2], n[0], n[1], n[2]);
-      ch.uv.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
-      ch.col.push(cCol.r, cCol.g, cCol.b, cCol.r, cCol.g, cCol.b, cCol.r, cCol.g, cCol.b);
-      ch.bld.push(bld[0], bld[1], bld[2], bld[3], bld[0], bld[1], bld[2], bld[3], bld[0], bld[1], bld[2], bld[3]);
-    };
-    const pushQuad = (ch, a, b, c, d, n, ua, ub, uc, ud, rgb, bld) => {
-      pushTri(ch, a, b, c, n, ua, ub, uc, rgb, bld);
-      pushTri(ch, a, c, d, n, ua, uc, ud, rgb, bld);
-    };
-    const pushInk = (ch, a, b) => {
-      ch.ink.push(a[0], a[1], a[2], b[0], b[1], b[2]);
-    };
-
-    const signPlacements = [];
-    const awningPlacements = [];
-    const rnd = mulberry(918273);
-
+    const cellMap = new Map();
     const ALL_WB = EXTRA_BLDG.length ? MODB.concat(EXTRA_BLDG) : MODB;
     for (let bi = 0; bi < ALL_WB.length; bi++) {
       const B = ALL_WB[bi];
-      /* KRITIS: Lewati building:part (Bp) agar TIDAK pernah menggandakan gedung landmark/pencakar langit -> NOL z-fighting! */
-      if (B.isPart) continue;
-      const baseRing = cleanCCW(B.ring || []);
-      if (!baseRing) continue;
-      const r = B.r || {};
-      const h = Math.max(3.0, r.h || 6);
-      const y0Base = Math.max(0, B.mh || 0);
+      if (B.isPart || !B.c) continue;
       const [cx, cz] = B.c;
-      const seed = B.seed || (bi * 0.37);
-      const ch = getChunk(cx, cz);
-
-      /* Palet dinding & atap Woodblock / Ligne Claire (100% sesuai referensi: apricot, cream-sand, slate-blue, terracotta!) */
-      const h1 = Math.abs(Math.sin(seed * 19.37)) % 1;
-      const h2 = Math.abs(Math.sin(seed * 31.71)) % 1;
-      const isTall = h > 22;
-      const isGlass = isTall && (r.st === 2 || h1 < 0.42);
-      const wallRGB = isTall
-        ? (h1 < 0.38 ? [0.64, 0.72, 0.79] : h1 < 0.72 ? [0.84, 0.77, 0.68] : [0.52, 0.62, 0.71])
-        : (h1 < 0.28 ? [0.86, 0.68, 0.55] : h1 < 0.52 ? [0.80, 0.54, 0.45] : h1 < 0.74 ? [0.57, 0.67, 0.75] : [0.87, 0.80, 0.71]);
-      const roofRGB = h <= 18
-        ? (h2 < 0.46 ? [0.33, 0.46, 0.57] : h2 < 0.72 ? [0.69, 0.40, 0.35] : h2 < 0.88 ? [0.26, 0.38, 0.49] : [0.76, 0.54, 0.41])
-        : (h2 < 0.55 ? [0.56, 0.63, 0.70] : [0.75, 0.70, 0.65]);
-      const trimRGB = [0.22, 0.25, 0.34];
-
-      /* A) Dinding utama (mendukung multi-tier setback podium+menara dari B.fac, dengan normal luar CCW matematis -> NOL normal terbalik pada poligon cekung!) */
-      const tiers = (B.fac && B.fac.length > 1)
-        ? B.fac.map(([rg, aY, bY]) => [cleanCCW(rg), aY, bY]).filter(([rg, aY, bY]) => rg && bY > aY + 0.1)
-        : [[baseRing, y0Base, h]];
-      if (!tiers.length) continue;
-
-      for (let ti = 0; ti < tiers.length; ti++) {
-        const [ring, y0, y1] = tiers[ti];
-        const isTopTier = ti === tiers.length - 1;
-        let per = 0;
-        const bldWall = [seed, 0, isGlass ? 1 : 0, y1];
-        for (let i = 0; i < ring.length; i++) {
-          const a = ring[i], b = ring[(i + 1) % ring.length];
-          const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
-          if (len < 0.15) continue;
-          /* Normal luar eksak untuk ring CCW (terbukti matematis untuk semua poligon cembung & cekung!) */
-          const nx = dz / len, nz = -dx / len;
-          const A0 = [a[0], y0, a[1]], B0 = [b[0], y0, b[1]];
-          const A1 = [a[0], y1, a[1]], B1 = [b[0], y1, b[1]];
-          pushQuad(ch, A0, B0, B1, A1, [nx, 0, nz], [per, y0], [per + len, y0], [per + len, y1], [per, y1], wallRGB, bldWall);
-          pushInk(ch, A0, A1);
-
-          /* Papan reklame retro & kanopi miring di fasad ruko/kampung lantai dasar menghadap jalan! */
-          if (ti === 0 && h >= 4.2 && h <= 20 && len >= 4.5 && len <= 24 && i === 0) {
-            const midX = (a[0] + b[0]) * 0.5, midZ = (a[1] + b[1]) * 0.5;
-            const yaw = Math.atan2(-dz, dx);
-            if (rnd() < 0.32 && signPlacements.length < 1300) {
-              signPlacements.push([midX + nx * 0.95, Math.min(h - 1.2, 3.6 + rnd() * 2.4), midZ + nz * 0.95, yaw, Math.floor(rnd() * 8), rnd() < 0.5]);
-            }
-            if (rnd() < 0.38 && awningPlacements.length < 1500) {
-              awningPlacements.push([midX + nx * 0.72, 2.95, midZ + nz * 0.72, yaw, Math.min(len * 0.78, 8.5), h2 < 0.5 ? 0 : 1]);
-            }
-          }
-          per += len;
-        }
-        /* Tutup dak podium pada tier bawah agar tidak bolong di antara podium dan menara! */
-        if (!isTopTier) {
-          const pTris = earTriangulate(ring);
-          const bldPod = [seed, 1, 0, y1];
-          for (const [i0, i1, i2] of pTris) {
-            const p0 = ring[i0], p1 = ring[i1], p2 = ring[i2];
-            pushTri(ch, [p0[0], y1, p0[1]], [p1[0], y1, p1[1]], [p2[0], y1, p2[1]], [0, 1, 0], [p0[0], p0[1]], [p1[0], p1[1]], [p2[0], p2[1]], roofRGB, bldPod);
-          }
-        }
+      const k = Math.floor(cx / CELL) + ',' + Math.floor(cz / CELL);
+      let cell = cellMap.get(k);
+      if (!cell) {
+        cell = { cx: (Math.floor(cx / CELL) + 0.5) * CELL, cz: (Math.floor(cz / CELL) + 0.5) * CELL, indices: [] };
+        cellMap.set(k, cell);
       }
-
-      /* B) ATAP BERGAYA ILUSTRASI pada tier teratas:
-            - Bangunan rendah/kampung/ruko (h <= 16.5m): OVERSTEK LEBAR (+0.78m) + ATAP LIMASAN/PERISAI + RUSUK TINTA!
-            - Menara sedang/tinggi: LIS CORNICE MENONJOL (+0.48m) + ATAP DATAR + GARIS TEPI TINTA! */
-      const [topRing, , topH] = tiers[tiers.length - 1];
-      let tcx = 0, tcz = 0;
-      for (const p of topRing) { tcx += p[0]; tcz += p[1]; }
-      tcx /= topRing.length; tcz /= topRing.length;
-      const wantPitch = tiers.length === 1 && ((topH <= 16.5 && topRing.length <= 10 && B.A < 520) || (r.hasPitch && topRing.length <= 10));
-      if (wantPitch) {
-        const ovRing = expandRing(topRing, 0.78);
-        const rise = Math.min(4.2, Math.max(1.35, Math.sqrt(Math.max(B.A, 16)) * 0.24));
-        const apex = [tcx, topH + rise, tcz];
-        const bldPitch = [seed, 2, 0, topH + rise];
-        const fasciaH = 0.42;
-        for (let i = 0; i < ovRing.length; i++) {
-          const a = ovRing[i], b = ovRing[(i + 1) % ovRing.length];
-          const dx = b[0] - a[0], dz = b[1] - a[1], nl = Math.hypot(dx, dz) || 1;
-          const nx = dz / nl, nz = -dx / nl;
-          const A0 = [a[0], topH - fasciaH, a[1]], B0 = [b[0], topH - fasciaH, b[1]];
-          const A1 = [a[0], topH, a[1]], B1 = [b[0], topH, b[1]];
-          pushQuad(ch, A0, B0, B1, A1, [nx, 0, nz], [0, 0], [1, 0], [1, 1], [0, 1], trimRGB, [seed, 1, 0, topH]);
-          const ux = B1[0] - A1[0], uy = B1[1] - A1[1], uz = B1[2] - A1[2];
-          const vx = apex[0] - A1[0], vy = apex[1] - A1[1], vz = apex[2] - A1[2];
-          let snx = uy * vz - uz * vy, sny = uz * vx - ux * vz, snz = ux * vy - uy * vx;
-          const snl = Math.hypot(snx, sny, snz) || 1;
-          snx /= snl; sny /= snl; snz /= snl;
-          if (sny < 0) { snx = -snx; sny = -sny; snz = -snz; }
-          pushTri(ch, A1, B1, apex, [snx, sny, snz], [a[0], a[1]], [b[0], b[1]], [tcx, tcz], roofRGB, bldPitch);
-          pushInk(ch, A1, B1);
-          pushInk(ch, A1, apex);
-        }
-      } else {
-        const cRing = expandRing(topRing, 0.48);
-        const cTop = topH + 0.72;
-        const bldFlat = [seed, 1, 0, cTop];
-        for (let i = 0; i < cRing.length; i++) {
-          const a = cRing[i], b = cRing[(i + 1) % cRing.length];
-          const dx = b[0] - a[0], dz = b[1] - a[1], nl = Math.hypot(dx, dz) || 1;
-          const nx = dz / nl, nz = -dx / nl;
-          pushQuad(ch, [a[0], topH, a[1]], [b[0], topH, b[1]], [b[0], cTop, b[1]], [a[0], cTop, a[1]], [nx, 0, nz], [0, 0], [1, 0], [1, 1], [0, 1], trimRGB, bldFlat);
-          pushInk(ch, [a[0], cTop, a[1]], [b[0], cTop, b[1]]);
-        }
-        const tris = earTriangulate(cRing);
-        for (const [i0, i1, i2] of tris) {
-          const p0 = cRing[i0], p1 = cRing[i1], p2 = cRing[i2];
-          pushTri(ch, [p0[0], cTop, p0[1]], [p1[0], cTop, p1[1]], [p2[0], cTop, p2[1]], [0, 1, 0], [p0[0], p0[1]], [p1[0], p1[1]], [p2[0], p2[1]], roofRGB, bldFlat);
-        }
-      }
+      cell.indices.push(bi);
     }
 
-    let usedInk = false;
-    for (const ch of chunks.values()) {
-      if (!ch.pos.length) continue;
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(ch.pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(ch.norm, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(ch.uv, 2));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(ch.col, 3));
-      g.setAttribute('aBuild', new THREE.Float32BufferAttribute(ch.bld, 4));
-      g.computeBoundingSphere();
-      const mesh = new THREE.Mesh(g, bMat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.layers.set(0);
-      root.add(mesh);
+    const pendingCells = Array.from(cellMap.values());
+    pendingCells.sort((a, b) => {
+      const av = inView(a.cx, a.cz, 280) ? 0 : 1;
+      const bv = inView(b.cx, b.cz, 280) ? 0 : 1;
+      if (av !== bv) return bv - av;
+      const da = (a.cx - camX) ** 2 + (a.cz - camZ) ** 2;
+      const db = (b.cx - camX) ** 2 + (b.cz - camZ) ** 2;
+      return db - da;
+    });
 
-      let lines = null;
-      if (ch.ink.length) {
-        const lg = new THREE.BufferGeometry();
-        lg.setAttribute('position', new THREE.Float32BufferAttribute(ch.ink, 3));
-        lg.computeBoundingSphere();
-        lines = new THREE.LineSegments(lg, inkMat);
-        lines.layers.set(1);
-        root.add(lines);
-        usedInk = true;
-      }
-      chunkEntries.push({ cx: ch.cx, cz: ch.cz, mesh, lines });
-    }
-    if (!chunkEntries.length) bMat.dispose();
-    if (!usedInk) inkMat.dispose();
-
-    /* ---- 2) RETRO GLOWING JAKARTA SHOPFRONT SIGNBOARDS (KOPI, BAKMI, WARKOP, JAZZ, APOTEK!) ---- */
-    if (signPlacements.length) {
-      signAtlas = createSignboardAtlas(maxAniso);
-      const sGeo = new THREE.BoxGeometry(2.6, 1.35, 0.24);
-      const aTile = new THREE.InstancedBufferAttribute(new Float32Array(signPlacements.length * 2), 2);
-      sGeo.setAttribute('aTile', aTile);
-      const signMat = createToonPrintMaterial({
-        U, shadowSize: CFG.shadow, instanced: true, vertexColors: false, isSign: true, signMap: signAtlas,
-        vertexCommon: 'attribute vec2 aTile;',
-        vertexMain: 'vUv = vec2((uv.x + aTile.x) * 0.5, (uv.y + aTile.y) * 0.25);'
-      });
-      signMesh = new THREE.InstancedMesh(sGeo, signMat, signPlacements.length);
-      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color(1, 1, 1);
-      signPlacements.forEach(([x, y, z, yaw, tileIdx, isVert], i) => {
-        Q.setFromAxisAngle(Y, yaw + (isVert ? Math.PI * 0.5 : 0));
-        S.set(isVert ? 0.78 : 1.0, isVert ? 1.45 : 0.92, 1.0);
-        M.compose(P.set(x, y, z), Q, S);
-        signMesh.setMatrixAt(i, M);
-        signMesh.setColorAt(i, C);
-        aTile.setXY(i, tileIdx % 2, Math.floor(tileIdx / 2));
-      });
-      signMesh.instanceMatrix.needsUpdate = true;
-      if (signMesh.instanceColor) signMesh.instanceColor.needsUpdate = true;
-      aTile.needsUpdate = true;
-      signMesh.computeBoundingSphere();
-      signMesh.layers.set(0);
-      root.add(signMesh);
-    }
-
-    /* ---- 3) SLANTED CORRUGATED SLATE-BLUE & TERRACOTTA SHOPFRONT AWNINGS ---- */
-    if (awningPlacements.length) {
-      const aGeo = new THREE.BoxGeometry(1.0, 0.14, 1.55);
-      aGeo.rotateX(0.32);
-      const awnMat = createToonPrintMaterial({
-        U, shadowSize: CFG.shadow, instanced: true, vertexColors: false,
-        fragColorHook: `
-          float stripe = step(0.45, fract(vUv.x * 8.0));
-          alb = mix(alb, alb * 0.72, stripe * 0.55);
-        `
-      });
-      awningMesh = new THREE.InstancedMesh(aGeo, awnMat, awningPlacements.length);
-      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
-      awningPlacements.forEach(([x, y, z, yaw, len, kind], i) => {
-        Q.setFromAxisAngle(Y, yaw);
-        M.compose(P.set(x, y, z), Q, S.set(len, 1, 1));
-        awningMesh.setMatrixAt(i, M);
-        const rgb = kind === 0 ? [0.32, 0.47, 0.58] : [0.72, 0.41, 0.35];
-        awningMesh.setColorAt(i, C.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace));
-      });
-      awningMesh.instanceMatrix.needsUpdate = true;
-      if (awningMesh.instanceColor) awningMesh.instanceColor.needsUpdate = true;
-      awningMesh.computeBoundingSphere();
-      awningMesh.castShadow = true;
-      awningMesh.layers.set(0);
-      root.add(awningMesh);
-    }
+    buildState = {
+      gen,
+      ALL_WB,
+      bMat,
+      inkMat,
+      cCol,
+      pendingCells,
+      signPlacements: [],
+      awningPlacements: [],
+      rnd: mulberry(918273),
+      usedInk: false,
+      extrasDone: false,
+    };
 
     /* ---- 4) STYLIZED ILLUSTRATION VOLUMETRIC STREETLAMP LIGHT CONES (0.05 ms GPU, ZERO NOISE!) ---- */
     if (LAMPS && LAMPS.length) {
@@ -546,12 +340,251 @@ export function createWorldBArch({ U, MODB, EXTRA_BLDG = [], LAMPS, CFG, GPU, in
       beamMesh.frustumCulled = false;
       root.add(beamMesh);
     }
+
+    pumpBuild(5);
   }
 
-  function update({ active, z }) {
-    if (active && !built) ensureBuilt();
+  function pumpBuild(budgetMs = 6) {
+    const st = buildState;
+    if (!st || st.gen !== buildGen) return 0;
+    const t0 = performance.now();
+    const { ALL_WB, bMat, inkMat, cCol, pendingCells, signPlacements, awningPlacements, rnd } = st;
+    let builtAny = false;
+
+    const pushTri = (ch, a, b, c, n, ua, ub, uc, rgb, bld) => {
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const dotN = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2];
+      if (dotN < 0) { const tb = b; b = c; c = tb; const tub = ub; ub = uc; uc = tub; }
+      cCol.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace);
+      ch.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      ch.norm.push(n[0], n[1], n[2], n[0], n[1], n[2], n[0], n[1], n[2]);
+      ch.uv.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
+      ch.col.push(cCol.r, cCol.g, cCol.b, cCol.r, cCol.g, cCol.b, cCol.r, cCol.g, cCol.b);
+      ch.bld.push(bld[0], bld[1], bld[2], bld[3], bld[0], bld[1], bld[2], bld[3], bld[0], bld[1], bld[2], bld[3]);
+    };
+    const pushQuad = (ch, a, b, c, d, n, ua, ub, uc, ud, rgb, bld) => {
+      pushTri(ch, a, b, c, n, ua, ub, uc, rgb, bld);
+      pushTri(ch, a, c, d, n, ua, uc, ud, rgb, bld);
+    };
+    const pushInk = (ch, a, b) => {
+      ch.ink.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+    };
+
+    while (pendingCells.length && (performance.now() - t0) < budgetMs) {
+      if (st.gen !== buildGen) return;
+      const cell = pendingCells.pop();
+      const ch = { pos: [], norm: [], uv: [], col: [], bld: [], ink: [], cx: cell.cx, cz: cell.cz };
+      for (let ii = 0; ii < cell.indices.length; ii++) {
+        const bi = cell.indices[ii];
+        const B = ALL_WB[bi];
+        const baseRing = cleanCCW(B.ring || []);
+        if (!baseRing) continue;
+        const r = B.r || {};
+        const h = Math.max(3.0, r.h || 6);
+        const y0Base = Math.max(0, B.mh || 0);
+        const seed = B.seed || (bi * 0.37);
+
+        const h1 = Math.abs(Math.sin(seed * 19.37)) % 1;
+        const h2 = Math.abs(Math.sin(seed * 31.71)) % 1;
+        const isTall = h > 22;
+        const isGlass = isTall && (r.st === 2 || h1 < 0.42);
+        const wallRGB = isTall
+          ? (h1 < 0.38 ? [0.64, 0.72, 0.79] : h1 < 0.72 ? [0.84, 0.77, 0.68] : [0.52, 0.62, 0.71])
+          : (h1 < 0.28 ? [0.86, 0.68, 0.55] : h1 < 0.52 ? [0.80, 0.54, 0.45] : h1 < 0.74 ? [0.57, 0.67, 0.75] : [0.87, 0.80, 0.71]);
+        const roofRGB = h <= 18
+          ? (h2 < 0.46 ? [0.33, 0.46, 0.57] : h2 < 0.72 ? [0.69, 0.40, 0.35] : h2 < 0.88 ? [0.26, 0.38, 0.49] : [0.76, 0.54, 0.41])
+          : (h2 < 0.55 ? [0.56, 0.63, 0.70] : [0.75, 0.70, 0.65]);
+        const trimRGB = [0.22, 0.25, 0.34];
+
+        const tiers = (B.fac && B.fac.length > 1)
+          ? B.fac.map(([rg, aY, bY]) => [cleanCCW(rg), aY, bY]).filter(([rg, aY, bY]) => rg && bY > aY + 0.1)
+          : [[baseRing, y0Base, h]];
+        if (!tiers.length) continue;
+
+        for (let ti = 0; ti < tiers.length; ti++) {
+          const [ring, y0, y1] = tiers[ti];
+          const isTopTier = ti === tiers.length - 1;
+          let per = 0;
+          const bldWall = [seed, 0, isGlass ? 1 : 0, y1];
+          for (let i = 0; i < ring.length; i++) {
+            const a = ring[i], b = ring[(i + 1) % ring.length];
+            const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+            if (len < 0.15) continue;
+            const nx = dz / len, nz = -dx / len;
+            const A0 = [a[0], y0, a[1]], B0 = [b[0], y0, b[1]];
+            const A1 = [a[0], y1, a[1]], B1 = [b[0], y1, b[1]];
+            pushQuad(ch, A0, B0, B1, A1, [nx, 0, nz], [per, y0], [per + len, y0], [per + len, y1], [per, y1], wallRGB, bldWall);
+            pushInk(ch, A0, A1);
+
+            if (ti === 0 && h >= 4.2 && h <= 20 && len >= 4.5 && len <= 24 && i === 0) {
+              const midX = (a[0] + b[0]) * 0.5, midZ = (a[1] + b[1]) * 0.5;
+              const yaw = Math.atan2(-dz, dx);
+              if (rnd() < 0.32 && signPlacements.length < 1300) {
+                signPlacements.push([midX + nx * 0.95, Math.min(h - 1.2, 3.6 + rnd() * 2.4), midZ + nz * 0.95, yaw, Math.floor(rnd() * 8), rnd() < 0.5]);
+              }
+              if (rnd() < 0.38 && awningPlacements.length < 1500) {
+                awningPlacements.push([midX + nx * 0.72, 2.95, midZ + nz * 0.72, yaw, Math.min(len * 0.78, 8.5), h2 < 0.5 ? 0 : 1]);
+              }
+            }
+            per += len;
+          }
+          if (!isTopTier) {
+            const pTris = earTriangulate(ring);
+            const bldPod = [seed, 1, 0, y1];
+            for (const [i0, i1, i2] of pTris) {
+              const p0 = ring[i0], p1 = ring[i1], p2 = ring[i2];
+              pushTri(ch, [p0[0], y1, p0[1]], [p1[0], y1, p1[1]], [p2[0], y1, p2[1]], [0, 1, 0], [p0[0], p0[1]], [p1[0], p1[1]], [p2[0], p2[1]], roofRGB, bldPod);
+            }
+          }
+        }
+
+        const [topRing, , topH] = tiers[tiers.length - 1];
+        let tcx = 0, tcz = 0;
+        for (const p of topRing) { tcx += p[0]; tcz += p[1]; }
+        tcx /= topRing.length; tcz /= topRing.length;
+        const wantPitch = tiers.length === 1 && ((topH <= 16.5 && topRing.length <= 10 && B.A < 520) || (r.hasPitch && topRing.length <= 10));
+        if (wantPitch) {
+          const ovRing = expandRing(topRing, 0.78);
+          const rise = Math.min(4.2, Math.max(1.35, Math.sqrt(Math.max(B.A, 16)) * 0.24));
+          const apex = [tcx, topH + rise, tcz];
+          const bldPitch = [seed, 2, 0, topH + rise];
+          const fasciaH = 0.42;
+          for (let i = 0; i < ovRing.length; i++) {
+            const a = ovRing[i], b = ovRing[(i + 1) % ovRing.length];
+            const dx = b[0] - a[0], dz = b[1] - a[1], nl = Math.hypot(dx, dz) || 1;
+            const nx = dz / nl, nz = -dx / nl;
+            const A0 = [a[0], topH - fasciaH, a[1]], B0 = [b[0], topH - fasciaH, b[1]];
+            const A1 = [a[0], topH, a[1]], B1 = [b[0], topH, b[1]];
+            pushQuad(ch, A0, B0, B1, A1, [nx, 0, nz], [0, 0], [1, 0], [1, 1], [0, 1], trimRGB, [seed, 1, 0, topH]);
+            const ux = B1[0] - A1[0], uy = B1[1] - A1[1], uz = B1[2] - A1[2];
+            const vx = apex[0] - A1[0], vy = apex[1] - A1[1], vz = apex[2] - A1[2];
+            let snx = uy * vz - uz * vy, sny = uz * vx - ux * vz, snz = ux * vy - uy * vx;
+            const snl = Math.hypot(snx, sny, snz) || 1;
+            snx /= snl; sny /= snl; snz /= snl;
+            if (sny < 0) { snx = -snx; sny = -sny; snz = -snz; }
+            pushTri(ch, A1, B1, apex, [snx, sny, snz], [a[0], a[1]], [b[0], b[1]], [tcx, tcz], roofRGB, bldPitch);
+            pushInk(ch, A1, B1);
+            pushInk(ch, A1, apex);
+          }
+        } else {
+          const cRing = expandRing(topRing, 0.48);
+          const cTop = topH + 0.72;
+          const bldFlat = [seed, 1, 0, cTop];
+          for (let i = 0; i < cRing.length; i++) {
+            const a = cRing[i], b = cRing[(i + 1) % cRing.length];
+            const dx = b[0] - a[0], dz = b[1] - a[1], nl = Math.hypot(dx, dz) || 1;
+            const nx = dz / nl, nz = -dx / nl;
+            pushQuad(ch, [a[0], topH, a[1]], [b[0], topH, b[1]], [b[0], cTop, b[1]], [a[0], cTop, a[1]], [nx, 0, nz], [0, 0], [1, 0], [1, 1], [0, 1], trimRGB, bldFlat);
+            pushInk(ch, [a[0], cTop, a[1]], [b[0], cTop, b[1]]);
+          }
+          const tris = earTriangulate(cRing);
+          for (const [i0, i1, i2] of tris) {
+            const p0 = cRing[i0], p1 = cRing[i1], p2 = cRing[i2];
+            pushTri(ch, [p0[0], cTop, p0[1]], [p1[0], cTop, p1[1]], [p2[0], cTop, p2[1]], [0, 1, 0], [p0[0], p0[1]], [p1[0], p1[1]], [p2[0], p2[1]], roofRGB, bldFlat);
+          }
+        }
+      }
+
+      if (!ch.pos.length) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(ch.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(ch.norm, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(ch.uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(ch.col, 3));
+      g.setAttribute('aBuild', new THREE.Float32BufferAttribute(ch.bld, 4));
+      g.computeBoundingSphere();
+      const mesh = new THREE.Mesh(g, bMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.layers.set(0);
+      root.add(mesh);
+
+      let lines = null;
+      if (ch.ink.length) {
+        const lg = new THREE.BufferGeometry();
+        lg.setAttribute('position', new THREE.Float32BufferAttribute(ch.ink, 3));
+        lg.computeBoundingSphere();
+        lines = new THREE.LineSegments(lg, inkMat);
+        lines.layers.set(1);
+        root.add(lines);
+        st.usedInk = true;
+      }
+      chunkEntries.push({ cx: ch.cx, cz: ch.cz, mesh, lines });
+      builtAny = true;
+    }
+
+    if (pendingCells.length || st.extrasDone) return builtAny ? 1 : 0;
+    st.extrasDone = true;
+    if (!chunkEntries.length) bMat.dispose();
+    if (!st.usedInk) inkMat.dispose();
+
+    /* ---- 2) RETRO GLOWING JAKARTA SHOPFRONT SIGNBOARDS (KOPI, BAKMI, WARKOP, JAZZ, APOTEK!) ---- */
+    if (signPlacements.length) {
+      signAtlas = createSignboardAtlas(maxAniso);
+      const sGeo = new THREE.BoxGeometry(2.6, 1.35, 0.24);
+      const aTile = new THREE.InstancedBufferAttribute(new Float32Array(signPlacements.length * 2), 2);
+      sGeo.setAttribute('aTile', aTile);
+      const signMat = createToonPrintMaterial({
+        U, shadowSize: CFG.shadow, instanced: true, vertexColors: false, isSign: true, signMap: signAtlas,
+        vertexCommon: 'attribute vec2 aTile;',
+        vertexMain: 'vUv = vec2((uv.x + aTile.x) * 0.5, (uv.y + aTile.y) * 0.25);'
+      });
+      signMesh = new THREE.InstancedMesh(sGeo, signMat, signPlacements.length);
+      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color(1, 1, 1);
+      signPlacements.forEach(([x, y, z, yaw, tileIdx, isVert], i) => {
+        Q.setFromAxisAngle(Y, yaw + (isVert ? Math.PI * 0.5 : 0));
+        S.set(isVert ? 0.78 : 1.0, isVert ? 1.45 : 0.92, 1.0);
+        M.compose(P.set(x, y, z), Q, S);
+        signMesh.setMatrixAt(i, M);
+        signMesh.setColorAt(i, C);
+        aTile.setXY(i, tileIdx % 2, Math.floor(tileIdx / 2));
+      });
+      signMesh.instanceMatrix.needsUpdate = true;
+      if (signMesh.instanceColor) signMesh.instanceColor.needsUpdate = true;
+      aTile.needsUpdate = true;
+      signMesh.computeBoundingSphere();
+      signMesh.layers.set(0);
+      root.add(signMesh);
+    }
+
+    /* ---- 3) SLANTED CORRUGATED SLATE-BLUE & TERRACOTTA SHOPFRONT AWNINGS ---- */
+    if (awningPlacements.length) {
+      const aGeo = new THREE.BoxGeometry(1.0, 0.14, 1.55);
+      aGeo.rotateX(0.32);
+      const awnMat = createToonPrintMaterial({
+        U, shadowSize: CFG.shadow, instanced: true, vertexColors: false,
+        fragColorHook: `
+          float stripe = step(0.45, fract(vUv.x * 8.0));
+          alb = mix(alb, alb * 0.72, stripe * 0.55);
+        `
+      });
+      awningMesh = new THREE.InstancedMesh(aGeo, awnMat, awningPlacements.length);
+      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
+      awningPlacements.forEach(([x, y, z, yaw, len, kind], i) => {
+        Q.setFromAxisAngle(Y, yaw);
+        M.compose(P.set(x, y, z), Q, S.set(len, 1, 1));
+        awningMesh.setMatrixAt(i, M);
+        const rgb = kind === 0 ? [0.32, 0.47, 0.58] : [0.72, 0.41, 0.35];
+        awningMesh.setColorAt(i, C.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace));
+      });
+      awningMesh.instanceMatrix.needsUpdate = true;
+      if (awningMesh.instanceColor) awningMesh.instanceColor.needsUpdate = true;
+      awningMesh.computeBoundingSphere();
+      awningMesh.castShadow = true;
+      awningMesh.layers.set(0);
+      root.add(awningMesh);
+    }
+
+    buildState = null;
+    return 2;
+  }
+
+  function update({ active, z, camX = 0, camZ = 0 }) {
+    if (active && !built) ensureBuilt(camX, camZ);
     root.visible = active;
-    if (!active || !built) return;
+    if (!active || !built) return 0;
+    const st = buildState ? pumpBuild(6) : 0;
     /* Frustum-cull building chunks & only show micro signs/awnings/cones at relevant zoom */
     for (const ch of chunkEntries) {
       const vis = inView(ch.cx, ch.cz, 280);
@@ -561,9 +594,16 @@ export function createWorldBArch({ U, MODB, EXTRA_BLDG = [], LAMPS, CFG, GPU, in
     if (signMesh) signMesh.visible = z > 1.25;
     if (awningMesh) awningMesh.visible = z > 1.35;
     if (coneMesh) coneMesh.visible = z > 0.95;
+    return st;
   }
 
   function dispose() {
+    ++buildGen;
+    if (buildState) {
+      buildState.bMat?.dispose();
+      buildState.inkMat?.dispose();
+      buildState = null;
+    }
     const mats = new Set();
     root.traverse(o => {
       if (o.isInstancedMesh && typeof o.dispose === 'function') o.dispose();

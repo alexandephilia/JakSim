@@ -2584,6 +2584,8 @@ function disposeWorldB() {
   }
   ctx.worldB = null;
   ctx.worldBPromise = null;
+  ctx.state._rescanShadows = true;
+  ctx.state._staticVisDirty = true;
 }
 const animeWorld = {
   get celPass() { return _wb ? _wb.animeWorld.celPass : null; },
@@ -2593,11 +2595,11 @@ const animeWorld = {
   swapTreeAtlas(on) { if (_wb) _wb.animeWorld.swapTreeAtlas(on); },
 };
 const celWorldGeo = {
-  update(opts) { if (_wb) _wb.celWorldGeo.update(opts); },
+  update(opts) { return _wb ? _wb.celWorldGeo.update(opts) : false; },
 };
 const worldBArch = {
   get root() { return _wb ? _wb.worldBArch.root : null; },
-  update(opts) { if (_wb) _wb.worldBArch.update(opts); },
+  update(opts) { return _wb ? _wb.worldBArch.update(opts) : 0; },
 };
 const CEL_PASS = {
   get enabled() { return _wb ? _wb.animeWorld.celPass.enabled : false; },

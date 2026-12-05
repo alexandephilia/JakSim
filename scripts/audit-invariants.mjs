@@ -74,6 +74,79 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
 }
 
+// 6. Check compiled world artifacts exist and are valid
+{
+  const reqCompiled = [
+    'public/compiled/manifest.json',
+    'public/compiled/pbr-bakes.bin.gz',
+    'public/compiled/wind-8dir.bin.gz',
+  ];
+  for (const p of reqCompiled) {
+    if (!fs.existsSync(p) || fs.statSync(p).size <= 0) {
+      findings.push(`[COMPILED-ASSET] Missing or empty compiled world artifact: ${p}`);
+    }
+  }
+  if (fs.existsSync('public/compiled/manifest.json')) {
+    try {
+      const m = JSON.parse(fs.readFileSync('public/compiled/manifest.json', 'utf8'));
+      if (!m || !m.pbr || !m.wind) {
+        findings.push(`[COMPILED-ASSET] public/compiled/manifest.json missing expected 'pbr' or 'wind' keys`);
+      }
+    } catch (e) {
+      findings.push(`[COMPILED-ASSET] public/compiled/manifest.json failed to parse: ${e.message}`);
+    }
+  }
+}
+
+// 7. Check AQ governor, cloudSteps clamp, and shadow DepthTexture regressions
+{
+  const aq = fs.readFileSync('src/loop/shadows-wind-aq.js', 'utf8');
+  if (/Math\.max\(\s*(?:48|56)\s*,/.test(aq)) {
+    findings.push(`[AQ-REGRESSION] src/loop/shadows-wind-aq.js: upward cloudSteps clamp Math.max(48/56) detected`);
+  }
+  if (aq.includes('now - AQ.t0 < 8000') || /if\s*\(\s*rdt\s*>\s*250\s*\)\s*return\b/.test(aq)) {
+    findings.push(`[AQ-REGRESSION] src/loop/shadows-wind-aq.js: blind 8000ms settle or rdt > 250 hitch-drop detected`);
+  }
+  const shRegion = aq.slice(0, Math.min(aq.length, 6000));
+  if (/CITYSH[\s\S]{0,600}DepthTexture|DYN[\s\S]{0,600}DepthTexture/.test(shRegion)) {
+    findings.push(`[SHADOW-REGRESSION] src/loop/shadows-wind-aq.js: DepthTexture attached to CITYSH/DYN (Metal 4x regression)`);
+  }
+}
+
+// 8. Check hierarchical OCC_EDGES usage in stepTraffic
+{
+  const tr = fs.readFileSync('src/sim/traffic.js', 'utf8');
+  const stIdx = tr.indexOf('function stepTraffic');
+  if (stIdx >= 0) {
+    const stBody = tr.slice(stIdx, stIdx + 4000);
+    if (!stBody.includes('OCC_EDGES')) {
+      findings.push(`[TRAFFIC-REGRESSION] src/sim/traffic.js: stepTraffic does not use OCC_EDGES`);
+    }
+  }
+}
+
+// 9. Check World B incremental streaming, abort guards, and disposal shadow rescan
+{
+  for (const wf of ['src/world-b/world-b-arch.js', 'src/world-b/cel-world-geo.js']) {
+    const ws = fs.readFileSync(wf, 'utf8');
+    if (!ws.includes('pumpBuild') || !ws.includes('buildGen')) {
+      findings.push(`[WORLDB-STREAM] ${wf}: missing pumpBuild or buildGen abort guard`);
+    }
+  }
+  const wbi = fs.readFileSync('src/world-b/index.js', 'utf8');
+  if (!/worldBArch\.ensureBuilt\([^)]+cam|worldBArch\.ensureBuilt\([^)]+CAM/.test(wbi)) {
+    findings.push(`[WORLDB-STREAM] src/world-b/index.js: worldBArch.ensureBuilt does not pass camera coordinates`);
+  }
+  const pip = fs.readFileSync('src/post/pipeline.js', 'utf8');
+  const dIdx = pip.indexOf('function disposeWorldB');
+  if (dIdx >= 0) {
+    const dBody = pip.slice(dIdx, dIdx + 400);
+    if (!dBody.includes('_rescanShadows') || !dBody.includes('_staticVisDirty')) {
+      findings.push(`[WORLDB-DISPOSE] src/post/pipeline.js: disposeWorldB does not reset _rescanShadows and _staticVisDirty`);
+    }
+  }
+}
+
 console.log('=== JakSim Performance & Lifecycle Invariant Audit ===');
 for (const w of warnings) console.log(w);
 for (const f of findings) console.log(f);

@@ -86,9 +86,9 @@ export function initWorldB(ctx) {
         maxAniso: ctx.renderer?.capabilities?.getMaxAnisotropy?.() || 4,
       });
 
-      // Build World B meshes immediately upon explicit lazy load
+      // Build World B meshes immediately upon explicit lazy load (camera-first chunking)
       celWorldGeo.ensureBuilt();
-      worldBArch.ensureBuilt();
+      worldBArch.ensureBuilt(ctx.CAM?.cur?.x || 0, ctx.CAM?.cur?.z || 0);
 
       // Pre-compile World B shaders off-scene (passing ctx.scene as targetScene) so Realism never flashes/z-fights!
       if (ctx.renderer.compileAsync) {
