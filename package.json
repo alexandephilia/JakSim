@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 8098",
     "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 8098"
+    "preview": "vite preview --host 127.0.0.1 --port 8098",
+    "audit:perf": "node scripts/audit-invariants.mjs"
   },
   "dependencies": {
     "motion": "12.43.0",

@@ -741,7 +741,12 @@ function tick(rafNow) {
   }
   /* Fit shadow cascade + whole-city bake + static/dynamic cache AFTER all LOD/visibility/sim updates and BEFORE TAA Halton jitter! */
   fitShadow(L);
-  renderCityShadow(L, !!SH.needStatic);
+  const _shTimed = !ctx.state.__warming && gpuTimerBegin?.('shadow');
+  try {
+    renderCityShadow(L, !!SH.needStatic);
+  } finally {
+    if (_shTimed) gpuTimerEnd?.();
+  }
   shadowFrame();
   { const SL = SH.A || sun;
     if (SL.shadow.map && (SH.refreshed || !U.uShadowTex.value)) {
@@ -856,10 +861,22 @@ function tick(rafNow) {
       gtao.pdMaterial.uniforms.tDepth.value = sceneDepthTex;
     }
   }
-  pm('taa'); renderDynShadow(); pm('dynsh');
-  const _gpuTimed = !ctx.state.__warming && gpuTimerBegin?.();
-  try { composer.render(); } finally { if (_gpuTimed) gpuTimerEnd?.(); }
-  shadowFrameEnd(); if (BENCH.cap) BENCH.cap(); pm('composer');
+  pm('taa');
+  const _dynTimed = !ctx.state.__warming && gpuTimerBegin?.('shadow');
+  try {
+    renderDynShadow();
+  } finally {
+    if (_dynTimed) gpuTimerEnd?.();
+  }
+  pm('dynsh');
+  const _gpuTimed = !ctx.state.__warming && gpuTimerBegin?.('post');
+  try {
+    composer.render();
+  } finally {
+    if (_gpuTimed) gpuTimerEnd?.();
+    shadowFrameEnd();
+  }
+  if (BENCH.cap) BENCH.cap(); pm('composer');
   const _workMs = performance.now() - _tWork0;
   if (_workSamples.length < 32) _workSamples.push(_workMs);
   stepAQ(); ctx.state.fpsAcc += dt; ctx.state.fpsN++; if (ctx.state.fpsAcc > 0.5) { if ($('#fps')) $('#fps').textContent = Math.round(1000 / (AQ.real || 16.7)); /* fps nyata dari performance.now; dt simulasi di-clamp */ if ($('#sv')) $('#sv').textContent = nv.toLocaleString('id-ID'); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; }
@@ -989,10 +1006,16 @@ loaderSet('Siap', 1);
     } finally {
       clearTimeout(_revealFailsafe);
       finishReveal();
+      if (window.__longTasks && !window.__longTasks.bootDoneAt) {
+        window.__longTasks.bootDoneAt = performance.now();
+      }
+      if (/[?&](bench|prof=dom)/.test(location.search)) {
+        import('../core/bench-harness.js').then(m => m.initBenchHarness(ctx)).catch(e => console.error('[BenchHarness]', e));
+      }
     }
   });
 }
-window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, TRAINS, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, VEH: ctx.VEH, PEDS: ctx.PEDS, EDGES: ctx.EDGES, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
+window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, TRAINS, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, VEH: ctx.VEH, PEDS: ctx.PEDS, EDGES: ctx.EDGES, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
   setRealTime: v => { ENV.realtime = !!v; if (v) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } },
   go: (lon, lat, z) => { const [x, zz] = toXZ(lon, lat); Object.assign(CAM.goal, { x, z: zz, zoom: z }); Object.assign(CAM.cur, { x, z: zz, zoom: z, yaw: CAM.goal.yaw }); for (const k in CAM.vel) CAM.vel[k] = 0; }, setProj, src: v => { ctx.state.SRC_GOAL = v; } };
 }

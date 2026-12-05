@@ -428,10 +428,13 @@ export function initScbdSemanggi(ctx) {
     for (let y = podH + 8.0; y <= towH - 8.0; y += 11.5) {
       LMK.put(matScbdSilver, box(tf, 0, 0, y, tL + 0.7, 0.55, tW + 0.7), fid);
     }
-    /* Beveled architectural silver crown + glowing cool rim + official OFFICE 8 logos! */
+    /* Beveled architectural silver crown + razor-thin perimeter cool LED rail + official OFFICE 8 logos! */
     LMK.put(matScbdSilver, box(tf, 0, 0, towH - 4.5, tL + 0.9, 5.2, tW + 0.9), fid);
     LMK.put(matRoofMech,   box(tf, 0, 0, towH + 0.5, tL * 0.78, 1.8, tW * 0.76), fid);
-    LMK.put(matScbdRimCool, box(tf, 0, 0, towH + 0.6, tL + 1.1, 0.36, tW + 1.1), fid);
+    for (const sd of [-1, 1]) {
+      LMK.put(matScbdRimCool, box(tf, 0, sd * (tW * 0.5 + 0.32), towH + 0.62, tL + 1.0, 0.28, 0.36), fid);
+      LMK.put(matScbdRimCool, box(tf, sd * (tL * 0.5 + 0.32), 0, towH + 0.62, 0.36, 0.28, tW + 1.0), fid);
+    }
     mountLogoOnFrame(ctx, tf, 0, +(tW * 0.5 + 0.65), towH - 1.8, 20, 4.6, 0, logoOffice8, { mat: matScbdDark, depth: 0.42, fid, label: 'Office 8 South' });
     mountLogoOnFrame(ctx, tf, -(tL * 0.5 + 0.65), 0, towH - 1.8, 18, 4.4, -Math.PI * 0.5, logoOffice8, { mat: matScbdDark, depth: 0.42, fid, label: 'Office 8 West' });
     mountLogoOnFrame(ctx, tf, +(tL * 0.5 + 0.65), 0, towH - 1.8, 18, 4.4, +Math.PI * 0.5, logoOffice8, { mat: matScbdDark, depth: 0.42, fid, label: 'Office 8 East' });
@@ -680,10 +683,10 @@ export function initScbdSemanggi(ctx) {
     gSlant.rotateZ(0.22); gSlant.rotateY(rf.ry); gSlant.translate(cx, H + 10.5, cz);
     LMK.put(matIdxGlass, gSlant, fid);
     LMK.put(spireM, cyl(cx, cz, H + 16.5, 14.0, 0.22, 0.06, 8), fid);
-    /* Official EQUITY TOWER crystal + wordmark mounted cleanly ABOVE diagrid on ALL 4 crown faces! */
+    /* Official EQUITY TOWER crystal + wordmark mounted cleanly ABOVE diagrid on ALL 4 attic faces! */
     for (const [dx, dz, tag] of [[1, 0, 'E'], [0, 1, 'S'], [-1, 0, 'W'], [0, -1, 'N']]) {
-      mountLogoFlushOnRing(ctx, scaleR(ring, 0.785), cx, cz, dx, dz, H + 2.8, 24, 6.0, logoEquity, {
-        off: 0.44, backing: { mat: matScbdDark, depth: 0.48, fid }, label: `Equity Crown ${tag}`,
+      mountLogoFlushOnRing(ctx, scaleR(ring, 0.845), cx, cz, dx, dz, 206.5, 22, 5.8, logoEquity, {
+        off: 0.48, backing: { mat: matScbdDark, depth: 0.48, fid }, label: `Equity Crown ${tag}`,
       });
     }
   });
@@ -750,10 +753,13 @@ export function initScbdSemanggi(ctx) {
       LMK.put(matGreenTer,   box(rf, du, dv, th, tL * 0.86, 0.85, tW * 0.86), fid);
       LMK.put(matScbdSilver, box(rf, du, dv, th - 1.4, tL + 0.65, 2.6, tW + 0.65), fid);
     }
-    LMK.put(matScbdRimWarm, box(rf, -L * 0.22, +W * 0.22, 207.4, L * 0.48 + 0.85, 0.36, W * 0.48 + 0.85), fid);
-    /* Official SEQUIS logos on the tall Banyan super-tube crown faces! */
+    /* Official SEQUIS logos + thin perimeter warm crown LED rails on the tall Banyan super-tube! */
     const [sx, sz] = rf.P(-L * 0.22, +W * 0.22);
     const sf = frame(sx, sz, rf.a);
+    for (const sd of [-1, 1]) {
+      LMK.put(matScbdRimWarm, box(sf, 0, sd * (W * 0.24 + 0.28), 207.4, L * 0.48 + 0.85, 0.28, 0.34), fid);
+      LMK.put(matScbdRimWarm, box(sf, sd * (L * 0.24 + 0.28), 0, 207.4, 0.34, 0.28, W * 0.48 + 0.85), fid);
+    }
     mountLogoOnFrame(ctx, sf, 0, +(W * 0.24 + 0.72), 202.0, 18, 5.2, 0, logoSequis, { mat: matScbdDark, depth: 0.44, fid, label: 'Sequis Crown S' });
     mountLogoOnFrame(ctx, sf, 0, -(W * 0.24 + 0.72), 202.0, 18, 5.2, Math.PI, logoSequis, { mat: matScbdDark, depth: 0.44, fid, label: 'Sequis Crown N' });
     mountLogoOnFrame(ctx, sf, +(L * 0.24 + 0.72), 0, 202.0, 18, 5.2, Math.PI * 0.5, logoSequis, { mat: matScbdDark, depth: 0.44, fid, label: 'Sequis Crown E' });
@@ -846,12 +852,15 @@ export function initScbdSemanggi(ctx) {
         LMK.put(matScbdSilver, box(rf, du, dv, y, sL + 0.60, 0.32, sW + 0.60), fid);
       }
     }
-    /* Chāo Cháo rooftop dining glass pavilion & warm illuminated perimeter crown */
+    /* Chāo Cháo rooftop dining glass pavilion & thin perimeter crown LED rails */
     LMK.put(matAlilaGlass, box(rf, +1.2, 0, 118.0, L * 0.72, 4.2, W * 0.68), fid);
     LMK.put(matScbdSilver, box(rf, +1.2, 0, 122.0, L * 0.86, 0.85, W * 0.82), fid);
-    LMK.put(matScbdRimWarm, box(rf, +1.2, 0, 117.9, L * 0.94, 0.36, W * 0.90), fid);
     const [tx, tz] = rf.P(+1.2, 0);
     const tf = frame(tx, tz, rf.a);
+    for (const sd of [-1, 1]) {
+      LMK.put(matScbdRimWarm, box(tf, 0, sd * (W * 0.45 + 0.14), 118.0, L * 0.94, 0.26, 0.32), fid);
+      LMK.put(matScbdRimWarm, box(tf, sd * (L * 0.47 + 0.14), 0, 118.0, 0.32, 0.26, W * 0.90), fid);
+    }
     mountLogoOnFrame(ctx, tf, 0, +(W * 0.44 + 0.75), 114.2, 20, 5.2, 0, logoAlila, { mat: matScbdDark, depth: 0.44, fid, label: 'Alila Crown South' });
     mountLogoOnFrame(ctx, tf, 0, -(W * 0.44 + 0.75), 114.2, 20, 5.2, Math.PI, logoAlila, { mat: matScbdDark, depth: 0.44, fid, label: 'Alila Crown North' });
     mountLogoOnFrame(ctx, tf, +(L * 0.46 + 0.75), 0, 114.2, 18, 5.0, Math.PI * 0.5, logoAlila, { mat: matScbdDark, depth: 0.44, fid, label: 'Alila Crown East' });

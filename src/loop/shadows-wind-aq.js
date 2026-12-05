@@ -570,8 +570,8 @@ addEventListener('resize', () => {
 });
 
 const clock = new THREE.Clock(); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; ctx.state.frame = 0; let lastG = null;
-/* ---------- AQ 2.2: ANTI-PANIC GOVERNOR + EXT_disjoint_timer_query_webgl2 4-QUERY RING ---------- */
-const AQ = { t0: performance.now(), last: performance.now(), acc: 0, n: 0, lvl: 0, good: 0, off: /noaq/.test(location.search), base: { vol: CFG.vol, ao: CFG.ao, dynEvery: CFG.dynEvery, volN: CFG.volN, cloudSteps: CFG.cloudSteps, cloudMaxPerPx: CFG.cloudMaxPerPx, cirrusLayers: CFG.cirrusLayers }, floor: 0, upAt: -1e9, aoK: CFG.ao ? 1 : 0, volK: CFG.vol ? 1 : 0, gpuMs: 0, gpuAcc: 0, gpuN: 0 };
+/* ---------- AQ 2.2: ANTI-PANIC GOVERNOR + EXT_disjoint_timer_query_webgl2 8-QUERY RING ---------- */
+const AQ = { t0: performance.now(), last: performance.now(), acc: 0, n: 0, lvl: 0, good: 0, off: /noaq/.test(location.search), base: { vol: CFG.vol, ao: CFG.ao, dynEvery: CFG.dynEvery, volN: CFG.volN, cloudSteps: CFG.cloudSteps, cloudMaxPerPx: CFG.cloudMaxPerPx, cirrusLayers: CFG.cirrusLayers }, floor: 0, upAt: -1e9, aoK: CFG.ao ? 1 : 0, volK: CFG.vol ? 1 : 0, gpuMs: 0, shadowGpuMs: 0, postGpuMs: 0, gpuAcc: 0, gpuN: 0 };
 const _gpuGl = renderer.getContext();
 let _gpuTimerExt = null;
 try {
@@ -590,7 +590,7 @@ function gpuTimerReset() {
   _gpuRing.length = 0;
   _gpuCursor = 0;
   _gpuActive = -1;
-  AQ.gpuMs = 0; AQ.gpuAcc = 0; AQ.gpuN = 0;
+  AQ.gpuMs = 0; AQ.shadowGpuMs = 0; AQ.postGpuMs = 0; AQ.gpuAcc = 0; AQ.gpuN = 0;
 }
 if (renderer.domElement) {
   renderer.domElement.addEventListener('webglcontextlost', () => { gpuTimerReset(); }, false);
@@ -613,8 +613,17 @@ function _gpuTimerPoll() {
         const ns = _gpuGl.getQueryParameter(slot.q, _gpuGl.QUERY_RESULT);
         const ms = ns * 1e-6;
         if (Number.isFinite(ms) && ms >= 0 && ms < 250) {
-          AQ.gpuMs = AQ.gpuMs > 0 ? AQ.gpuMs * 0.88 + ms * 0.12 : ms;
-          AQ.gpuAcc += ms; AQ.gpuN++;
+          if (slot.tag === 'shadow') {
+            AQ.shadowGpuMs = AQ.shadowGpuMs > 0 ? AQ.shadowGpuMs * 0.85 + ms * 0.15 : ms;
+          } else if (slot.tag === 'post') {
+            AQ.postGpuMs = AQ.postGpuMs > 0 ? AQ.postGpuMs * 0.85 + ms * 0.15 : ms;
+            const tot = AQ.shadowGpuMs + AQ.postGpuMs;
+            AQ.gpuMs = AQ.gpuMs > 0 ? AQ.gpuMs * 0.85 + tot * 0.15 : tot;
+            AQ.gpuAcc += tot; AQ.gpuN++;
+          } else {
+            AQ.gpuMs = AQ.gpuMs > 0 ? AQ.gpuMs * 0.88 + ms * 0.12 : ms;
+            AQ.gpuAcc += ms; AQ.gpuN++;
+          }
         }
       }
     }
@@ -623,16 +632,16 @@ function _gpuTimerPoll() {
     _gpuTimerExt = null;
   }
 }
-function gpuTimerBegin() {
+function gpuTimerBegin(tag = 'post') {
   if (!_gpuTimerExt || !_gpuGl || ctx.state.contextLost || _gpuGl.isContextLost?.()) return false;
   _gpuTimerPoll();
   if (!_gpuTimerExt || _gpuActive >= 0) return false;
   try {
-    if (_gpuRing.length < 4) {
-      for (let i = _gpuRing.length; i < 4; i++) {
+    if (_gpuRing.length < 8) {
+      for (let i = _gpuRing.length; i < 8; i++) {
         const q = _gpuGl.createQuery();
         if (!q) { gpuTimerReset(); _gpuTimerExt = null; return false; }
-        _gpuRing.push({ q, pending: false, disjoint: false });
+        _gpuRing.push({ q, pending: false, disjoint: false, tag: 'post' });
       }
     }
     let idx = -1;
@@ -643,6 +652,7 @@ function gpuTimerBegin() {
     if (idx < 0) return false;
     const slot = _gpuRing[idx];
     slot.disjoint = false;
+    slot.tag = tag;
     _gpuGl.beginQuery(_gpuTimerExt.TIME_ELAPSED_EXT, slot.q);
     _gpuActive = idx;
     _gpuCursor = (idx + 1) % _gpuRing.length;
@@ -738,9 +748,73 @@ function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
   gtao.enabled = Boolean(CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && AQ.aoK * (1 - U.uCel.value) > 0.005);
   const aoBase = THREE.MathUtils.lerp(0.30, 0.40, THREE.MathUtils.smoothstep(CAM.cur.zoom, 0.45, 2.0));
   gtao.blendIntensity = aoBase * AQ.aoK * (1 - U.uCel.value); }
-const PROF = /prof/.test(location.search) ? (window.__prof = {}) : null; ctx.state._pt = 0; const pm = k => { if (!PROF) return; const n = performance.now(); PROF[k] = (PROF[k] || 0) * 0.95 + (n - ctx.state._pt) * 0.05; ctx.state._pt = n; };
+const PROF = /prof/.test(location.search) ? (window.__prof = {}) : null;
+const PROF_RING = PROF ? (window.__profStats = {}) : null;
+ctx.state._pt = 0;
+const pm = k => {
+  if (!PROF) return;
+  const n = performance.now(), d = n - ctx.state._pt;
+  ctx.state._pt = n;
+  PROF[k] = (PROF[k] || 0) * 0.95 + d * 0.05;
+  let st = PROF_RING[k];
+  if (!st) st = PROF_RING[k] = { samples: [], idx: 0, max: 0 };
+  if (st.samples.length < 120) st.samples.push(d);
+  else { st.samples[st.idx] = d; st.idx = (st.idx + 1) % 120; }
+  if (d > st.max) st.max = d;
+};
+function getResourceInventory() {
+  const rts = [];
+  let totalRtMB = 0;
+  const addRt = (name, rt) => {
+    if (!rt || !rt.width || !rt.height) return;
+    const isHalf = rt.texture?.type === THREE.HalfFloatType;
+    const isFloat = rt.texture?.type === THREE.FloatType;
+    const bpp = isFloat ? 16 : isHalf ? 8 : 4;
+    const samp = Math.max(1, rt.samples || 1);
+    const depthBpp = (rt.depthBuffer || rt.depthTexture) ? 4 : 0;
+    const mb = (rt.width * rt.height * (bpp * samp + depthBpp * samp)) / (1024 * 1024);
+    totalRtMB += mb;
+    rts.push({ name, w: rt.width, h: rt.height, samp, bpp, mb: +mb.toFixed(2) });
+  };
+  addRt('composer.rt1', composer?.renderTarget1);
+  addRt('composer.rt2', composer?.renderTarget2);
+  addRt('sceneRT', ctx.renderPass?.rt);
+  addRt('depthCopy', ctx.depthCopy?.rt);
+  addRt('weatherLUT', ctx.weatherLutPass?.rt);
+  addRt('gtao.rt', gtao?.gtaoRenderTarget);
+  addRt('gtao.pdRt', gtao?.pdRenderTarget);
+  addRt('vol.rt', volPass?.rt);
+  addRt('vol.rtF', volPass?.rtF);
+  addRt('vol.hV0', volPass?.hV?.[0]);
+  addRt('vol.hV1', volPass?.hV?.[1]);
+  addRt('vol.hF0', volPass?.hF?.[0]);
+  addRt('vol.hF1', volPass?.hF?.[1]);
+  addRt('vol.rtB', volPass?.rtB);
+  addRt('taa.h0', ctx.taa?.hist?.[0]);
+  addRt('taa.h1', ctx.taa?.hist?.[1]);
+  addRt('cloudOvl.rt', cloudOvlPass?.rt);
+  addRt('bloom.pre', ctx.bloom?.rtPre);
+  if (ctx.bloom?.rts) ctx.bloom.rts.forEach((r, i) => addRt(`bloom.mip${i}`, r));
+  addRt('bokeh.pre', ctx.BOKEH_PASS?.rtPre);
+  addRt('bokeh.out', ctx.BOKEH_PASS?.rtOut);
+  addRt('CITYSH', CITYSH.rt);
+  addRt('DYN', DYN.rt);
+  addRt('sun.shadow', sun?.shadow?.map);
+  const mem = performance.memory ? {
+    usedJSHeapMB: +(performance.memory.usedJSHeapSize / 1048576).toFixed(1),
+    totalJSHeapMB: +(performance.memory.totalJSHeapSize / 1048576).toFixed(1),
+  } : null;
+  return {
+    render: { ...renderer.info.render },
+    memory: { ...renderer.info.memory, programs: renderer.info.programs?.length || 0 },
+    heap: mem,
+    rtCount: rts.length,
+    totalRtMB: +totalRtMB.toFixed(2),
+    rts,
+  };
+}
 
   Object.assign(ctx, {
-    AQ, DYN, PROF, SH, WIND, applyQ, clock, fitShadow, gpuTimerBegin, gpuTimerEnd, gpuTimerReset, placeScrim, pm, renderCityShadow, renderDynShadow, resize, ribMesh, shadowFrame, shadowFrameEnd, stepAQ, stepFX, stepSnake, stepSweep, stepWind
+    AQ, DYN, PROF, SH, WIND, applyQ, fitShadow, getResourceInventory, gpuTimerBegin, gpuTimerEnd, gpuTimerReset, placeScrim, pm, renderCityShadow, renderDynShadow, resize, ribMesh, shadowFrame, shadowFrameEnd, stepAQ, stepFX, stepSnake, stepSweep, stepWind, clock
   });
 }

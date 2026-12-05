@@ -48,6 +48,34 @@ import { initFrameLoop } from './loop/frame-loop.js';
 // css-ok: main.css sudah terpasang (import di atas dievaluasi lebih dulu); fonts-ok: font loader siap atau timeout 1,2 dtk
 document.documentElement.classList.add('css-ok');
 {
+  const lt = window.__longTasks = {
+    count: 0, totalMs: 0, maxMs: 0,
+    duringBootCount: 0, duringBootMaxMs: 0,
+    afterBootCount: 0, afterBootMaxMs: 0,
+    bootDoneAt: 0,
+  };
+  try {
+    if (typeof PerformanceObserver !== 'undefined') {
+      const po = new PerformanceObserver(list => {
+        for (const e of list.getEntries()) {
+          const d = e.duration || 0;
+          lt.count++;
+          lt.totalMs += d;
+          if (d > lt.maxMs) lt.maxMs = +d.toFixed(1);
+          if (!lt.bootDoneAt || e.startTime <= lt.bootDoneAt) {
+            lt.duringBootCount++;
+            if (d > lt.duringBootMaxMs) lt.duringBootMaxMs = +d.toFixed(1);
+          } else {
+            lt.afterBootCount++;
+            if (d > lt.afterBootMaxMs) lt.afterBootMaxMs = +d.toFixed(1);
+          }
+        }
+      });
+      po.observe({ type: 'longtask', buffered: true });
+    }
+  } catch (_) {}
+}
+{
   const root = document.documentElement, ok = () => root.classList.add('fonts-ok');
   const t = setTimeout(ok, 1200);
   const gate = () => {

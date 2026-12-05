@@ -120,6 +120,9 @@ export function initScbdDistrictEnv(ctx, H) {
   const matWarmBulb = patch(new THREE.MeshStandardMaterial({ color: 0xffebb8, roughness: 0.18, emissive: 0xffc668, emissiveIntensity: 0.12 }), 'scbdBlb', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.55, 1.12, 0.56) * (0.08 + 1.65 * uNight);');
   });
+  const matSoftEave = patch(new THREE.MeshStandardMaterial({ color: 0xdec48e, roughness: 0.34, emissive: 0xd4a050, emissiveIntensity: 0.04 }), 'scbdEav', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.95, 0.70, 0.35) * (0.02 + 0.28 * uNight);');
+  });
   const matCafeGlass = patch(new THREE.MeshStandardMaterial({ color: 0x26323c, roughness: 0.08, metalness: 0.18, emissive: 0xffcf84, emissiveIntensity: 0.10 }), 'scbdCafG', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.28, 0.90, 0.48) * (0.10 + 1.35 * smoothstep(0.05, 0.62, uNight));');
   });
@@ -211,62 +214,65 @@ export function initScbdDistrictEnv(ctx, H) {
     const gSky = new THREE.SphereGeometry(7.2, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.48)
       .scale(1.15, 0.52, 0.92).rotateY(rf.ry).translate(cx, 25.1, cz);
     LMK.put(matCyanGlass, gSky, fid);
-    LMK.put(matScbdRimWarm, box(rf, 0, 0, 26.15, L * 0.85, 0.26, W * 0.85), fid);
+    /* Razor-thin hollow perimeter LED cornice on Level 8 Rooftop (NEVER fills roof interior with blinding white!) */
+    LMK.put(matScbdRimWarm, hollowRim(ring, 26.05, 26.28, 0.865, 0.840), fid);
     /* Vertical champagne-brass architectural fins around ASHTA facades */
     addVerticalFins(rf, L * 0.96, W * 0.96, 6.2, 24.8, 7, 7, matAshtaBrass, fid, 0.28, 0.55);
 
-    /* B) ASHTA North Wing & Melting Pot Connector Podium (fills exact open plot between Prosperity z=4965 & Infinity z=5016: x≈-2295..-2222, z≈4966..5022!) */
-    const fNorth = frame(-2262, 4994, -0.15);
-    LMK.put(matAshtaTrav,  box(fNorth, 0, 0, -0.15, 62, 1.6, 48), fid);
-    LMK.put(matAshtaGlass, box(fNorth, 0, 0, 1.4, 59, 17.5, 45), fid);
+    /* B) ASHTA North Wing & Melting Pot Connector Podium (EXACT collision-free gap aligned to +0.20 rad District 8 grid!
+          Clears Prosperity z1=4965 by 8m, Infinity z0=5016.5 by 7.5m, Residence 8 x1=-2318 by 4m!) */
+    const fNorth = frame(-2282, 4991, 0.20);
+    LMK.put(matAshtaTrav,  box(fNorth, 0, 0, -0.15, 58, 1.6, 34), fid);
+    LMK.put(matAshtaGlass, box(fNorth, 0, 0, 1.4, 55, 17.5, 31), fid);
     for (const ySlab of [6.4, 12.6, 18.8]) {
-      LMK.put(matAshtaTrav, box(fNorth, 0, 0, ySlab, 63 - (ySlab - 6) * 0.35, 1.15, 49 - (ySlab - 6) * 0.3), fid);
+      LMK.put(matAshtaTrav, box(fNorth, 0, 0, ySlab, 59 - (ySlab - 6) * 0.35, 1.15, 35 - (ySlab - 6) * 0.3), fid);
     }
-    /* Curved glass rotunda on SCBD Drop-Off Lobby (east side facing Tulodong Atas) */
-    const [rotX, rotZ] = fNorth.P(30.5, 0);
-    LMK.put(matAshtaGlass, cyl(rotX, rotZ, 0.0, 18.8, 12.5, 12.5, 22), fid);
-    LMK.put(matAshtaTrav,  cyl(rotX, rotZ, 18.6, 1.4, 14.2, 14.2, 22), fid);
-    LMK.put(matAshtaBrass, cyl(rotX, rotZ, 6.2, 0.45, 14.4, 14.4, 22), fid);
-    LMK.put(matAshtaBrass, cyl(rotX, rotZ, 12.4, 0.45, 13.8, 13.8, 22), fid);
-    LMK.put(matWarmBulb,   cyl(rotX, rotZ, 19.9, 0.24, 14.2, 14.2, 22), fid);
+    /* Curved glass rotunda on SCBD Drop-Off Lobby (east side facing Jl. Tulodong Atas, clear of Infinity & Black Owl!) */
+    const [rotX, rotZ] = fNorth.P(29.0, 0);
+    LMK.put(matAshtaGlass, cyl(rotX, rotZ, 0.0, 18.8, 11.2, 11.2, 22), fid);
+    LMK.put(matAshtaTrav,  cyl(rotX, rotZ, 18.6, 1.4, 12.8, 12.8, 22), fid);
+    LMK.put(matAshtaBrass, cyl(rotX, rotZ, 6.2, 0.45, 13.0, 13.0, 22), fid);
+    LMK.put(matAshtaBrass, cyl(rotX, rotZ, 12.4, 0.45, 12.4, 12.4, 22), fid);
+    LMK.put(matScbdRimWarm, new THREE.TorusGeometry(12.7, 0.16, 6, 24).rotateX(Math.PI * 0.5).translate(rotX, 19.95, rotZ), fid);
     /* Lush rooftop garden + glass pergola on ASHTA North Wing */
-    LMK.put(matWarmDeck,   box(fNorth, 0, 0, 19.95, 52, 0.35, 38), fid);
-    LMK.put(matGreenTer,   box(fNorth, -14, 0, 20.30, 18, 0.45, 28), fid);
-    LMK.put(matGreenTer,   box(fNorth, +14, 0, 20.30, 16, 0.45, 24), fid);
-    LMK.put(matAshtaGlass, box(fNorth, 0, 0, 20.30, 14, 4.4, 16), fid);
-    LMK.put(matAshtaTrav,  box(fNorth, 0, 0, 24.70, 16, 0.55, 18), fid);
+    LMK.put(matWarmDeck,   box(fNorth, 0, 0, 19.95, 48, 0.35, 26), fid);
+    LMK.put(matGreenTer,   box(fNorth, -13, 0, 20.30, 15, 0.45, 19), fid);
+    LMK.put(matGreenTer,   box(fNorth, +13, 0, 20.30, 14, 0.45, 18), fid);
+    LMK.put(matAshtaGlass, box(fNorth, 0, 0, 20.30, 12, 4.4, 13), fid);
+    LMK.put(matAshtaTrav,  box(fNorth, 0, 0, 24.70, 14, 0.55, 15), fid);
 
-    /* C) ASHTA South Senopati Grand Entrance & Cascading Plaza (x≈-2304..-2248, z≈5100..5130 — clear of Jl. Senopati z=5140!) */
-    const fSouth = frame(-2282, 5112, -0.18);
-    LMK.put(matAshtaTrav,  box(fSouth, 0, 0, -0.15, 44, 18.4, 24), fid);
-    LMK.put(matAshtaGlass, box(fSouth, 0, 2.5, 1.2, 41, 16.0, 22), fid);
-    LMK.put(matAshtaTrav,  box(fSouth, 0, 6.0, 12.8, 45, 1.35, 16), fid); /* Iconic cantilevered Senopati drop-off overhang! */
-    LMK.put(matAshtaTrav,  box(fSouth, 0, 1.0, 18.2, 46, 1.45, 26), fid);
-    LMK.put(matWarmBulb,   box(fSouth, 0, 12.6, 12.55, 40, 0.22, 0.28), fid);
-    LMK.put(matGreenTer,   box(fSouth, 0, 0, 19.65, 38, 0.45, 18), fid);
+    /* Central Glass Arcade Connector linking fNorth (z=5008) smoothly into w498714775 (z=5052) west of Infinity! */
+    const fConn = frame(-2292, 5032, 0.20);
+    LMK.put(matAshtaGlass, box(fConn, 0, 0, 0.0, 22, 18.4, 38), fid);
+    for (const ySlab of [6.4, 12.6, 18.4]) LMK.put(matAshtaTrav, box(fConn, 0, 0, ySlab, 24, 1.05, 40), fid);
+    LMK.put(matWarmDeck,   box(fConn, 0, 0, 19.45, 20, 0.30, 34), fid);
+
+    /* C) ASHTA South Senopati Grand Entrance & Cascading Plaza (x=-2320..-2284, z=5100..5128 —
+          EXACT +0.20 rad alignment, 3m clear of Office 8 x1=-2323, 3m clear of Eternity x0=-2280, clear of Jl. Senopati!) */
+    const fSouth = frame(-2302, 5114, 0.20);
+    LMK.put(matAshtaTrav,  box(fSouth, 0, 0, -0.15, 34, 18.4, 24), fid);
+    LMK.put(matAshtaGlass, box(fSouth, 0, 2.2, 1.2, 31, 16.0, 21), fid);
+    LMK.put(matAshtaTrav,  box(fSouth, 0, 5.4, 12.8, 35, 1.35, 15), fid); /* Iconic cantilevered Senopati drop-off overhang! */
+    LMK.put(matAshtaTrav,  box(fSouth, 0, 0.8, 18.2, 36, 1.45, 25), fid);
+    LMK.put(matSoftEave,   box(fSouth, 0, 12.2, 12.55, 32, 0.16, 0.24), fid);
+    LMK.put(matGreenTer,   box(fSouth, 0, 0, 19.65, 29, 0.45, 17), fid);
     /* Grand Senopati reflection water pool & limestone steps */
-    LMK.put(matAndesite,   box(fSouth, 0, 15.2, 0.05, 34, 0.28, 6.2), fid);
-    LMK.put(matWaterRef,   box(fSouth, 0, 15.2, 0.24, 28, 0.16, 4.0), fid);
-    /* Sky-bridges linking ASHTA Atrium to Infinity (E) & Eternity (SE) */
-    LMK.put(matAshtaGlass, box(frame(-2268, 5060, -0.15), 0, 0, 8.0, 22, 11.0, 26), fid);
-    LMK.put(matAshtaTrav,  box(frame(-2268, 5060, -0.15), 0, 0, 19.0, 24, 1.2, 28), fid);
+    LMK.put(matAndesite,   box(fSouth, 0, 14.2, 0.05, 28, 0.28, 5.2), fid);
+    LMK.put(matWaterRef,   box(fSouth, 0, 14.2, 0.24, 22, 0.16, 3.2), fid);
 
-    /* D) Monumental Official ASHTA & ASHTA DISTRICT 8 Signage on Senopati, SCBD East, Atrium SE & West Faces! */
-    mountLogoOnFrame(ctx, fSouth, 0, 14.3, 15.8, 28, 6.0, 0, logoAshta, { mat: matScbdDark, depth: 0.48, fid, label: 'ASHTA Senopati Main' });
-    mountLogoOnFrame(ctx, fNorth, 32.0, 0, 16.0, 25, 6.2, Math.PI * 0.5, logoAshtaFull, { mat: matScbdDark, depth: 0.48, fid, label: 'ASHTA SCBD East' });
-    mountLogoOnFrame(ctx, fNorth, 0, 24.8, 16.0, 24, 5.8, 0, logoAshta, { mat: matScbdDark, depth: 0.48, fid, label: 'ASHTA North Wing South' });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.005), cx, cz, -1, 0, 16.0, 22, 5.6, logoAshtaFull, {
-      off: 0.40, backing: { mat: matScbdDark, depth: 0.46, fid }, label: 'ASHTA Atrium West',
-    });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.005), cx, cz, 1, 0, 22.8, 22, 5.6, logoAshtaFull, {
-      off: 0.42, backing: { mat: matScbdDark, depth: 0.46, fid }, label: 'ASHTA Atrium East',
+    /* D) Monumental Official ASHTA & ASHTA DISTRICT 8 Signage — 100% centered & ZERO tower clipping! */
+    mountLogoOnFrame(ctx, fSouth, 0, 13.5, 15.8, 25, 5.4, 0, logoAshta, { mat: matScbdDark, depth: 0.48, fid, label: 'ASHTA Senopati Main' });
+    mountLogoOnFrame(ctx, fNorth, 29.8, 0, 16.0, 22, 5.6, Math.PI * 0.5, logoAshtaFull, { mat: matScbdDark, depth: 0.48, fid, label: 'ASHTA SCBD East' });
+    mountLogoFlushOnRing(ctx, scaleR(ring, 1.005), cx, cz, -1, 0, 16.0, 22, 5.4, logoAshtaFull, {
+      off: 0.42, backing: { mat: matScbdDark, depth: 0.46, fid }, label: 'ASHTA Atrium West',
     });
 
     /* Register synthesized ASHTA North & South wings into REC.p + LMSKIP so trees never poke inside! */
     if (REC.p && ctx.LMSKIP) {
       for (const [aid, pts] of [
-        ['syn_ashta_north', [[-2295, 4968], [-2226, 4968], [-2226, 5022], [-2295, 5022]]],
-        ['syn_ashta_south', [[-2308, 5096], [-2252, 5096], [-2252, 5132], [-2308, 5132]]],
+        ['syn_ashta_north', [[-2314, 4972], [-2248, 4972], [-2248, 5012], [-2314, 5012]]],
+        ['syn_ashta_conn',  [[-2306, 5010], [-2278, 5010], [-2278, 5054], [-2306, 5054]]],
+        ['syn_ashta_south', [[-2322, 5098], [-2282, 5098], [-2282, 5130], [-2322, 5130]]],
       ]) {
         ctx.LMSKIP.add(aid);
         const flat = []; for (const [px, pz] of pts) flat.push(Math.round(px * 2), Math.round(pz * 2));
@@ -514,9 +520,9 @@ export function initScbdDistrictEnv(ctx, H) {
       for (let u = -rf.L * 0.40; u <= rf.L * 0.40; u += 6.0) {
         LMK.put(matScbdSilver, box(rf, u, 0, H + 0.22, 0.32, 0.22, rf.W * 0.84), fid);
       }
-      /* Perimeter steel columns & warm linear soffit lighting */
+      /* Perimeter steel columns & delicate warm under-eave cove lighting */
       addVerticalFins(rf, rf.L * 0.98, rf.W * 0.98, 0.35, H - 0.5, 6, 5, matScbdDark, fid, 0.32, 0.48);
-      LMK.put(matWarmBulb,  hollowRim(ring, H - 1.05, H - 0.85, 1.03, 1.00), fid);
+      LMK.put(matSoftEave,  hollowRim(ring, H - 1.02, H - 0.90, 1.025, 1.01), fid);
       /* Raised architectural glass skylight lantern + perimeter louver frame */
       LMK.put(matScbdDark,  box(rf, 0, 0, H + 0.22, rf.L * 0.46, 0.45, rf.W * 0.38), fid);
       LMK.put(matCyanGlass, box(rf, 0, 0, H + 0.65, rf.L * 0.42, 0.72, rf.W * 0.34), fid);
@@ -558,7 +564,7 @@ export function initScbdDistrictEnv(ctx, H) {
       /* Realistic charcoal-slate & warm sand architectural flat roofs (matching Satellite 4!) */
       LMK.put(isWarmRoof ? matAshtaTrav : matRoofMech, ext([safeInset(ring, 0.65)], H - 0.28, H + 0.16), fid);
       LMK.put(matCyanGlass, box(rf, 0, 0, H + 0.16, rf.L * 0.38, 0.32, rf.W * 0.32), fid);
-      LMK.put(matWarmBulb,  hollowRim(ring, H - 0.78, H - 0.60, 1.05, 1.01), fid);
+      LMK.put(matSoftEave,  hollowRim(ring, H - 0.76, H - 0.66, 1.032, 1.016), fid);
       for (const su of [-0.46, 0.46]) for (const sv of [-0.46, 0.46]) {
         LMK.put(matScbdDark, box(rf, su * rf.L, sv * rf.W, 0.30, 0.28, H - 0.8, 0.28), fid);
       }
@@ -739,10 +745,17 @@ export function initScbdDistrictEnv(ctx, H) {
       LMK.put(matRoofMech, box(rf, du, dv, H + 0.55, 5.2, 1.6, 4.4), fid);
     }
     LMK.put(matScbdRimCool, hollowRim(ring, H + 1.15, H + 1.48, 1.01, 0.98), fid);
-    /* Bold official electronic city logo mounted flush on ALL 4 facades (E, S, W, N!) */
-    for (const [dx, dz, tag] of [[1, 0, 'East'], [0, 1, 'South'], [-1, 0, 'West'], [0, -1, 'North']]) {
-      mountLogoFlushOnRing(ctx, scaleR(ring, 1.012), cx, cz, dx, dz, H - 1.0, 32, 6.4, logoElecCity, {
-        off: 0.44, backing: { mat: matScbdWhite, depth: 0.48, fid }, label: `Electronic City ${tag}`,
+    /* Bold official electronic city flagship signage strictly OUTSIDE the scaled blue fascia (+1.15m clearance on all 5 walls!) */
+    const ecFaces = [
+      [-1811.8, 4774.6, 0.03,  0,             24, 5.8, 'Electronic City SW Front'],
+      [-1773.3, 4756.5, 0.03,  0,             30, 6.2, 'Electronic City SE Main'],
+      [-1840.2, 4720.5, 0.03, -Math.PI * 0.5, 32, 6.4, 'Electronic City West'],
+      [-1746.6, 4721.8, 0.03, +Math.PI * 0.5, 32, 6.4, 'Electronic City East'],
+      [-1784.5, 4684.4, 0.03,  Math.PI,       34, 6.4, 'Electronic City North'],
+    ];
+    for (const [ex, ez, ea, rotY, ew, eh, lbl] of ecFaces) {
+      mountLogoOnFrame(ctx, frame(ex, ez, ea), 0, 0, H - 1.1, ew, eh, rotY, logoElecCity, {
+        mat: matScbdWhite, depth: 0.72, fid, label: lbl,
       });
     }
   });
@@ -756,12 +769,17 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matAshtaBrass, ext([scaleR(ring, 0.998)], 0.8, 1.4), fid);
     LMK.put(matAshtaBrass, ext([scaleR(ring, 0.998)], H - 1.2, H - 0.5), fid);
     /* Vertical golden LED ribs wrapping the nightlife arena facade */
-    addVerticalFins(rf, rf.L * 0.97, rf.W * 0.97, 1.4, H - 1.2, 8, 8, matWarmBulb, fid, 0.24, 0.42);
+    addVerticalFins(rf, rf.L * 0.97, rf.W * 0.97, 1.4, H - 1.2, 8, 8, matSoftEave, fid, 0.24, 0.42);
     /* Sculpted multi-stepped bright-white cantilevered wing roof conforming cleanly to the boomerang ring! */
     LMK.put(matHClubWhite, ext([scaleR(ring, 1.04)], H - 0.35, H + 0.85), fid);
     LMK.put(matHClubWhite, hollowParapet(ring, H + 0.70, H + 1.95, 0.35, 3.2), fid);
-    LMK.put(matScbdSilver, ext([safeInset(ring, 2.8)], H + 0.75, H + 1.15), fid);
-    LMK.put(matScbdRimWarm, hollowRim(ring, H + 1.85, H + 2.20, 1.045, 1.015), fid);
+    LMK.put(matScbdSilver, ext([safeInset(ring, 2.8)], H + 0.75, H + 1.25), fid);
+    /* Sculptural acoustic rooftop ribs & mechanical lantern adding realistic roof depth */
+    for (let u = -rf.L * 0.32; u <= rf.L * 0.32; u += 10.5) {
+      LMK.put(matHClubWhite, box(rf, u, 0, H + 1.25, 0.65, 0.48, rf.W * 0.42), fid);
+    }
+    LMK.put(matRoofMech,   box(rf, 0, 0, H + 1.25, 11.5, 1.35, 7.5), fid);
+    LMK.put(matScbdRimWarm, hollowRim(ring, H + 1.85, H + 2.15, 1.042, 1.022), fid);
     /* Iconic H CLUB gold-on-obsidian signage on ALL 4 sides (E, S, N, W!) */
     for (const [dx, dz, tag] of [[1, 0, 'East'], [0, 1, 'South'], [0, -1, 'North'], [-1, 0, 'West']]) {
       mountLogoFlushOnRing(ctx, scaleR(ring, 1.01), cx, cz, dx, dz, 8.4, 24, 5.8, logoHClub, {
@@ -770,23 +788,27 @@ export function initScbdDistrictEnv(ctx, H) {
     }
   });
 
-  /* APARTEMEN KUSUMA CANDRA (3 Modern Mediterranean Terracotta-Roof Towers + Lagoon Pool!) */
+  /* APARTEMEN KUSUMA CANDRA (3 Modern Mediterranean Terracotta-Roof Towers + Courtyard Lagoon Pool!) */
   for (const [id, H, hasPool] of [['w1244589758', 84.0, true], ['w1244589757', 64.0, false], ['w1244589759', 26.0, false]]) {
-    addDet(id, ({ fid, cx, cz, ring }) => {
+    addDet(id, ({ fid, ring }) => {
       const rf = rectFrameOf(ring);
+      /* Warm cream base podium */
       LMK.put(matKusumaCream, ext([scaleR(ring, 0.99)], -0.15, 10.0), fid);
-      LMK.put(matKusumaCream, ext([scaleR(ring, 0.95)], 10.0, H), fid);
-      LMK.put(matBronzeGlass, ext([scaleR(ring, 0.956)], 11.5, H - 2.0), fid);
-      for (let y = 12.0; y <= H - 2.0; y += 3.8) LMK.put(matKusumaCream, ext([scaleR(ring, 0.975)], y, y + 1.15), fid);
-      addVerticalFins(rf, rf.L * 0.94, rf.W * 0.94, 10.0, H, 5, 5, matKusumaCream, fid, 0.95, 0.85);
+      /* Unoccluded glossy dark-bronze residential glazing shaft (ZERO solid core hiding the glass!) */
+      LMK.put(matBronzeGlass, ext([scaleR(ring, 0.935)], 10.0, H), fid);
+      /* Protruding cream Mediterranean horizontal balcony floor slabs & vertical corner pilasters */
+      for (let y = 10.2; y <= H - 1.5; y += 3.6) {
+        LMK.put(matKusumaCream, ext([scaleR(ring, 0.985)], y, y + 1.15), fid);
+      }
+      addVerticalFins(rf, rf.L * 0.975, rf.W * 0.975, 10.0, H, 5, 5, matKusumaCream, fid, 0.95, 1.05);
       /* Unmistakable Mediterranean terracotta clay-tile hipped roof matching Satellite Image 3 & 5! */
-      LMK.put(matKusumaTile, polyLimasan(scaleR(ring, 1.01), H - 0.1, Math.min(7.5, Math.min(rf.L, rf.W) * 0.24), 0.45, 5.5, 4), fid);
+      LMK.put(matKusumaTile, polyLimasan(scaleR(ring, 1.02), H - 0.1, Math.min(7.5, Math.min(rf.L, rf.W) * 0.26), 0.55, 5.5, 4), fid);
       if (hasPool) {
-        /* Curved turquoise lagoon resort pool south-west of Kusuma Candra towers (visible on Satellite Image 3!) */
-        const px = -1732, pz = 4828;
+        /* Curved turquoise lagoon resort pool strictly inside Kusuma Candra courtyard (-1702, 4826 — clear of w457858649!) */
+        const px = -1702, pz = 4826;
         if (!hitsScbdRoad(px, pz, 2.0)) {
-          LMK.put(matKusumaCream, cyl(px, pz, 0.06, 0.22, 14.5, 14.5, 22), fid);
-          LMK.put(w1Pool,         cyl(px, pz, 0.20, 0.16, 10.8, 10.8, 22), fid);
+          LMK.put(matKusumaCream, cyl(px, pz, 0.06, 0.22, 12.8, 12.8, 22), fid);
+          LMK.put(w1Pool,         cyl(px, pz, 0.20, 0.16, 9.6, 9.6, 22), fid);
         }
       }
     });
