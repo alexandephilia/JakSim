@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import {
+  createExtraArchGeometries, EXTRA_LODC, EXTRA_CAPS, EXTRA_ROOF_UNITS, EXTRA_MACRO_MODS, EXTRA_MAT_KIND,
+} from './arch-primitives.js';
+import {
+  BRAND_COLS, BRAND_ROWS, pickRukoBrand, pickStandaloneQSR, emitRukoUnit, emitStandaloneQSR, buildJakartaBrandAtlas,
+} from './jakarta-retail-kits.js';
+import {
+  emitApartmentFacade, emitApartmentEntrance, emitApartmentRooftop,
+} from './jakarta-apartment-kits.js';
 
 export function initFacadeModules(ctx) {
   const {
@@ -33,41 +42,20 @@ if (typeof ctx.sanitizeGeometry === 'function' && !ctx.sanitizeGeometry._aInfoGu
   ctx.sanitizeGeometry = _wrappedSanitize;
 }
 let _cachedRG = null;
-function buildModules(LIST = ctx.MODB) {
+async function buildModules(LIST = ctx.MODB) {
+  const tick0 = ctx.tick0 || (() => Promise.resolve());
   /* grid jendela SAMA dengan shader fasad (styleOf: lebar sel, lebar & tinggi jendela relatif), keliling mulai (seed·37) mod 11 per ring */
   const WIN = { 0: [3.2, 0.55, 0.5], 1: [3.0, 0.45, 0.55], 2: [1.6, 0.9, 0.78], 3: [4.2, 0.32, 0.62], 4: [1, 0, 0], 5: [5.0, 0.45, 0.7], 6: [3.4, 0.34, 0.42], 7: [3.4, 0.34, 0.42] };
   const h1 = x => { x = Math.sin(x * 127.1) * 43758.5453; return x - Math.floor(x); };
-  const I = { box: [], rbox: [], heli: [], frame: [], balc: [], ac: [], awn: [], col: [], tank: [], roll: [], win: [], grille: [], corn: [], blade: [], dish: [], stand: [], pot: [], cloth: [] };
-  const cap = { box: T3(180000, 460000, 880000), rbox: T3(36000, 96000, 180000), heli: 320, frame: T3(120000, 320000, 640000), balc: T3(20000, 60000, 112000), ac: T3(18000, 48000, 96000), awn: T3(10000, 26000, 48000), col: T3(12000, 32000, 56000), tank: T3(5000, 14000, 24000),
-    roll: T3(7000, 20000, 32000), win: T3(24000, 64000, 124000), grille: T3(16000, 44000, 88000), corn: T3(14000, 38000, 68000), blade: T3(2000, 6000, 10000), dish: T3(2000, 6000, 11000), stand: T3(4000, 11000, 19000), pot: T3(5000, 17000, 30000), cloth: T3(1600, 5000, 9000) };
-  const add = (u, x, y, z, ang, sx, sy, sz, col) => { if (I[u].length < cap[u]) I[u].push([x, y, z, ang, sx, sy, sz, col[0], col[1], col[2]]); };
+  const cap = { box: T3(340000, 860000, 1550000), rbox: T3(58000, 155000, 290000), heli: 520, frame: T3(195000, 520000, 980000), balc: T3(34000, 98000, 185000), ac: T3(30000, 78000, 155000), awn: T3(16500, 42000, 78000), col: T3(19500, 52000, 92000), tank: T3(8200, 23000, 40000),
+    roll: T3(11500, 32000, 54000), win: T3(38000, 105000, 200000), grille: T3(26000, 72000, 145000), corn: T3(23000, 62000, 112000), blade: T3(3400, 9800, 16500), dish: T3(3400, 9800, 18000), stand: T3(6600, 18000, 31000), pot: T3(8200, 28000, 49000), cloth: T3(2600, 8200, 15000),
+    ...EXTRA_CAPS(T3) };
+  const I = Object.fromEntries(Object.keys(cap).map(k => [k, []]));
+  const add = (u, x, y, z, ang, sx, sy, sz, col) => { if (I[u] && I[u].length < cap[u]) I[u].push([x, y, z, ang, sx, sy, sz, col[0], col[1], col[2]]); };
   const CONC = [0.72, 0.69, 0.64], DARK = [0.22, 0.24, 0.27], WOOD = [0.48, 0.34, 0.22], WHITE = [0.78, 0.75, 0.70], ZINC = [0.54, 0.57, 0.60];
   const SIGN = [[0.78, 0.12, 0.1], [0.05, 0.32, 0.68], [0.95, 0.78, 0.1], [0.92, 0.92, 0.9], [0.1, 0.5, 0.25], [0.9, 0.42, 0.08]], TANK = [[0.9, 0.5, 0.14], [0.2, 0.38, 0.66], [0.88, 0.88, 0.85]];
   const MAST = [];
-  const BRAND_SIGNS = []; /* [x, y, z, ang, w, h, brandIdx] -> 1 single InstancedMesh 12-brand Jakarta atlas! */
-  /* 12 Brand Ruko Ikonik Jakarta 2026: [nama, warnaFasad1, warnaFasad2, warnaFasad3, style('mini'|'cafe'|'red'|'green'|'navy'|'pharm')] */
-  const JKT_BRANDS = [
-    { id: 0, re: /indomaret/i, c1: [0.06, 0.34, 0.72], c2: [0.95, 0.78, 0.10], c3: [0.82, 0.14, 0.14], kind: 'mini' },  // Indomaret (Biru-Kuning-Merah)
-    { id: 1, re: /alfamart/i,  c1: [0.84, 0.12, 0.14], c2: [0.96, 0.80, 0.10], c3: [0.06, 0.32, 0.70], kind: 'mini' },  // Alfamart (Merah-Kuning-Biru)
-    { id: 2, re: /alfamidi/i,  c1: [0.80, 0.10, 0.14], c2: [0.95, 0.95, 0.94], c3: [0.95, 0.76, 0.12], kind: 'mini' },  // Alfamidi (Merah-Putih-Kuning)
-    { id: 3, re: /kenangan/i,  c1: [0.13, 0.13, 0.15], c2: [0.88, 0.68, 0.22], c3: [0.76, 0.16, 0.18], kind: 'cafe' },  // Kopi Kenangan (Hitam-Emas-Merah)
-    { id: 4, re: /janji jiwa|jiwa|kopi/i, c1: [0.15, 0.13, 0.12], c2: [0.86, 0.72, 0.36], c3: [0.46, 0.30, 0.18], kind: 'cafe' }, // Janji Jiwa (Hitam-Krem-Kayu)
-    { id: 5, re: /mixue/i,     c1: [0.88, 0.12, 0.14], c2: [0.96, 0.96, 0.96], c3: [0.88, 0.12, 0.14], kind: 'red' },   // Mixue (Merah Menyala-Putih)
-    { id: 6, re: /fore/i,      c1: [0.08, 0.36, 0.22], c2: [0.95, 0.95, 0.92], c3: [0.48, 0.33, 0.20], kind: 'cafe' },  // Fore Coffee (Forest Green-Putih-Kayu)
-    { id: 7, re: /lawson/i,    c1: [0.07, 0.30, 0.68], c2: [0.95, 0.96, 0.98], c3: [0.84, 0.18, 0.24], kind: 'navy' },  // Lawson (Navy-Putih)
-    { id: 8, re: /familymart/i,c1: [0.08, 0.56, 0.30], c2: [0.96, 0.96, 0.96], c3: [0.08, 0.48, 0.80], kind: 'mini' },  // FamilyMart (Hijau-Putih-Biru)
-    { id: 9, re: /apotek|kimia farma|guardian|century/i, c1: [0.10, 0.56, 0.26], c2: [0.96, 0.96, 0.94], c3: [0.92, 0.52, 0.10], kind: 'pharm' }, // Apotek K-24 / Kimia Farma
-    { id: 10, re: /holland|bakery/i, c1: [0.10, 0.26, 0.58], c2: [0.90, 0.72, 0.22], c3: [0.94, 0.90, 0.82], kind: 'cafe' }, // Holland Bakery (Navy-Emas)
-    { id: 11, re: /jne|tiki|j&t|pos/i, c1: [0.08, 0.28, 0.64], c2: [0.84, 0.14, 0.16], c3: [0.95, 0.95, 0.96], kind: 'navy' }, // JNE Express (Biru-Merah)
-  ];
-  const pickRukoBrand = (rName, hVal) => {
-    if (rName) { const hit = JKT_BRANDS.find(b => b.re.test(rName)); if (hit) return hit; }
-    if (hVal > 0.34) return null; // ~34% ruko pinggir jalan pakai tenant brand ikonik Jakarta, 66% ruko lokal/kantor/rolling door klasik!
-    const w = [0.22, 0.21, 0.06, 0.11, 0.09, 0.07, 0.05, 0.04, 0.04, 0.05, 0.03, 0.03]; // bobot realistis jalanan Jakarta 2026
-    let acc = 0, p = hVal / 0.34;
-    for (let i = 0; i < w.length; i++) { acc += w[i]; if (p <= acc) return JKT_BRANDS[i]; }
-    return JKT_BRANDS[0];
-  };
+  const BRAND_SIGNS = []; /* [x, y, z, ang, w, h, brandIdx] -> 1 single InstancedMesh 20-brand 4x5 Jakarta atlas! */
   /* palet grammar ruko/kampung (interpretasi dari foto umum ruko & kampung kota Jakarta) */
   const PAINT = [[0.92, 0.88, 0.78], [0.93, 0.93, 0.91], [0.72, 0.82, 0.88], [0.74, 0.86, 0.78], [0.92, 0.76, 0.68], [0.74, 0.74, 0.73], [0.94, 0.86, 0.58], [0.66, 0.5, 0.4], [0.86, 0.8, 0.9]];
   const ROLLC = [[0.62, 0.64, 0.66], [0.3, 0.45, 0.62], [0.36, 0.55, 0.42], [0.72, 0.7, 0.62], [0.55, 0.3, 0.26]], GOODS = [[0.85, 0.3, 0.2], [0.2, 0.45, 0.75], [0.95, 0.8, 0.2], [0.3, 0.65, 0.35], [0.85, 0.85, 0.8], [0.55, 0.4, 0.28]];
@@ -84,9 +72,23 @@ function buildModules(LIST = ctx.MODB) {
   const RG = _cachedRG;
   const roadNear = (x, z, m) => { let best = 1e9; for (let gx = Math.floor((x - m) / RC); gx <= Math.floor((x + m) / RC); gx++) for (let gz = Math.floor((z - m) / RC); gz <= Math.floor((z + m) / RC); gz++) for (const [ax, az, bx2, bz, w] of RG.get(gx + ',' + gz) || []) {
       const dx = bx2 - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, tt = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); best = Math.min(best, Math.hypot(x - ax - dx * tt, z - az - dz * tt) - w); } return best; };
-  /* prioritas cap: menara & gedung besar dulu, lalu dekat pusat (Monas) → keluar; jadi bila GPU lemah, pinggiran yang kehilangan detail halus */
-  const order = LIST.slice().sort((a, b) => (b.major - a.major) || (Math.hypot(a.c[0], a.c[1] + 900) - Math.hypot(b.c[0], b.c[1] + 900)));
-  for (const B of order) { const { r, c, seed, mh, fac, top, typ, A, holes = [], machRing = null, machH = 0 } = B, st = r.st, [cw, wy, wz] = WIN[st] ?? WIN[Math.floor(st)] ?? WIN[0], fl = r.fl || 3.5, H = r.h, hs = k => h1(seed * 13.7 + k * 3.3);
+  /* prioritas cap multi-pusat (Monas/HI, Thamrin, GBK/Senayan/DPR, SCBD/Semanggi/Kuningan, Kebayoran/Blok M) agar seluruh Jaksel mendapat detail fasad 3D penuh! */
+  const hubDist = c => Math.min(
+    Math.hypot(c[0], c[1] + 900),
+    Math.hypot(c[0] + 500, c[1] - 1250),
+    Math.hypot(c[0] + 2750, c[1] - 3850),
+    Math.hypot(c[0] + 1550, c[1] - 4650),
+    Math.hypot(c[0] + 2350, c[1] - 5600),
+    Math.hypot(c[0] + 3150, c[1] - 6450)
+  );
+  const order = LIST.map(B => {
+    B._hubD = hubDist(B.c);
+    return B;
+  }).sort((a, b) => (b.major - a.major) || (a._hubD - b._hubD));
+  let _mi = 0, _mt0 = performance.now();
+  for (const B of order) {
+    if ((++_mi & 1023) === 0 && performance.now() - _mt0 > 24) { await tick0(); _mt0 = performance.now(); }
+    const { r, c, seed, mh, fac, top, typ, A, holes = [], machRing = null, machH = 0 } = B, st = r.st, [cw, wy, wz] = WIN[st] ?? WIN[Math.floor(st)] ?? WIN[0], fl = r.fl || 3.5, H = r.h, hs = k => h1(seed * 13.7 + k * 3.3);
     const inSafeRoof = (x, z, pad = 0.8) => {
       if (!top) return false;
       const pts = pad > 0 ? [[x, z], [x + pad, z], [x - pad, z], [x, z + pad], [x, z - pad]] : [[x, z]];
@@ -103,7 +105,7 @@ function buildModules(LIST = ctx.MODB) {
     else if (st === 2) { bRgb = [0.36, 0.44, 0.52]; }
     else if (st === 5) { bRgb = [0.58, 0.61, 0.65]; }
     const conc = bRgb.map(v => Math.min(0.76, v * tint));
-    const signC = SIGN[Math.floor(hs(3) * SIGN.length)], ww = cw * wy, wh = fl * wz; let longest = null;
+    const signC = SIGN[Math.floor(hs(3) * SIGN.length)], ww = cw * wy, wh = fl * wz; let longest = null, isStandaloneQSR = false;
     for (const [ring, y0, y1] of fac) { let per = (seed * 37) % 11; const lowB = y1 <= 8; const start = (y1 > 9 ? (y1 > 18 ? 4.6 : 3.0) : (lowB ? 0.65 : 1.0)) + (st === 7 ? 0.4 : 0), ground = Math.abs(y0 - mh) < 0.01;
       /* untuk rumah Indonesia: pilih SATU sisi muka depan kanonik (menghadap jalan terdekat hingga 36 m — jadi rumah Menteng berhalaman luas tetap punya teras depan & carport, dan rumah sudut tidak dobel teras) */
       let rumahFrontK = -1;
@@ -139,15 +141,12 @@ function buildModules(LIST = ctx.MODB) {
         switch (typ) {
           case 'ruko': {
             if (ground && front && l > 3.2 && y1 - y0 > 4.2) {
-              /* GRAMMAR RUKO JAKARTA 2026 — 5 ARSITEKTUR & 5 POSISI LOGO BERBEDA + COMPLIMENTARY STREETSCAPE!
-                 0 = Minimarket Modern (Indomaret/Alfamart/Lawson/FamilyMart: kanopi fascia terpadu + kolom + bangku/bollard/totem)
-                 1 = Kafe & Boutique Modern 2026 (Kopi Kenangan/Janji Jiwa/Fore: kaca penuh + kisi kayu WPC + box cantilever + dek kafe + logo flush dinding/atas!)
-                 2 = Kontemporer Industrial 2026 (Mixue/Apotek/Bakery/JNE: sirip menara asimetris + panel roster lantai 2 + logo di mahkota/fin atas!)
-                 3 = Heritage Kaki-Lima Art-Deco (arkade kolom klasik berumpak batu + kanopi lipat + parapet bertingkat Art-Deco + logo di pediment atap!)
-                 4 = Ruko Klasik 90an (rolling door + kerangkeng besi balkon + seng miring + tandon atap + logo di dinding antar-lantai!) */
+              /* 14 KIT ARSITEKTUR RUKO JAKARTA BERBASIS FOTO LAPANGAN ASLI (jakarta-retail-kits.js):
+                 Indomaret Standar, Indomaret Point, Alfamart/Alfamidi, Kopi Kenangan, Janji Jiwa Cage,
+                 Fore Coffee Glass, Kopi Tuku, Warteg Kharisma Bahari, Warung Sabang/RM Padang, Mixue,
+                 Lawson/FamilyMart/Apotek/Bakery/JNE, Bengkel, Ruko Modern 2026, Pasar Baru, & Peranakan Senen! */
               const nU = Math.max(1, Math.round(l / (4.3 + hs(90) * 1.2))), uw = l / nU, GF = r.grp ? r.grp.gf : Math.min(4.2, Math.max(3.4, fl + 0.4)), roof = Math.abs(y1 - H) < 0.01;
               const nF = Math.max(0, Math.floor((y1 - (mh + GF) - 0.3) / fl)), deep = A / l;
-              const R_TEAK = [0.44, 0.28, 0.16], R_SLATE = [0.28, 0.30, 0.34], R_TRAV = [0.85, 0.80, 0.72], R_ROST = [0.68, 0.36, 0.24];
               for (let i = 0; i <= nU; i++) at('box', i * uw, 0, mh, 0.36, y1 - mh + (roof ? 0.5 : 0), 0.30, conc);
               for (let i = 0; i < nU; i++) {
                 const um = (i + 0.5) * uw, q = k => hs(100 + i * 17 + k), w = uw - 0.38;
@@ -156,174 +155,11 @@ function buildModules(LIST = ctx.MODB) {
                 const [uX, uZ] = P(um, 0.4);
                 const rClrR = roadNear(uX, uZ, 12);
                 const maxCan = Math.max(0.85, Math.min(1.85, rClrR - 0.55));
-                /* Tentukan gaya arsitektur unit (selaras dengan tipe brand bila ber-brand, atau acak terstruktur 5 gaya!) */
-                const rStyle = brand
-                  ? (brand.kind === 'mini' || brand.kind === 'navy' ? 0 : brand.kind === 'cafe' ? 1 : 2)
-                  : (q(77) < 0.22 ? 1 : q(77) < 0.44 ? 2 : q(77) < 0.68 ? 3 : 4);
-                const signW = Math.max(1.75, Math.min(w - 0.34, 3.8));
-                const signH = Math.min(0.96, Math.max(0.68, signW * 0.29));
-                const putBrandAt = (uPos, zOut, yBot, sw, sh2, cabCol) => {
-                  at('box', uPos, zOut - 0.16, yBot, sw + 0.14, sh2 + 0.08, 0.20, cabCol);
-                  if (BRAND_SIGNS.length < 7000) {
-                    const [bx, bz] = P(uPos, zOut + 0.09);
-                    BRAND_SIGNS.push([bx, yBot + (sh2 + 0.08) * 0.5, bz, ang, sw, sh2, brand.id]);
-                  }
-                };
-                if (rStyle === 0) {
-                  /* GAYA 0: RUKO MINIMARKET MODERN (fascia overhang terpadu + kolom sudut + etalase kaca terang + ATM + bangku + bollard!) */
-                  const cd = maxCan, cy = mh + GF - 0.18;
-                  at('box', um, 0.02, mh, w - 0.02, 0.22, 0.48, R_TRAV); // undakan masuk keramik
-                  at('win', um, 0.04, mh + 0.22, w * 0.94, GF - 0.52, 1, WHITE);
-                  if (w > 3.4) at('box', um + w * 0.36, 0.06, mh + 0.22, 0.78, 1.95, 0.18, brand ? brand.c2 : DARK); // sudut ATM / poster promo
-                  /* Overhang fascia tebal — papan logo terintegrasi menyatu di muka fascia, BUKAN kotak terpisah nempel di atas! */
-                  at('box', um, 0.02, cy, w - 0.02, 0.20, cd, WHITE);
-                  for (const sd of [-1, 1]) at('col', um + sd * (w * 0.44), cd - 0.16, mh, 0.18, cy - mh, 0.18, brand ? brand.c1 : DARK);
-                  if (brand) putBrandAt(um, cd + 0.02, cy + 0.14, signW, signH, brand.c1);
-                  else at('box', um, cd - 0.04, cy + 0.16, w * 0.88, 0.82, 0.14, SIGN[Math.floor(q(6) * SIGN.length)]);
-                  /* Complimentary trotoar: bangku duduk + bollard pengaman + pot tanaman (hanya bila trotoar lapang!) */
-                  if (rClrR > 1.75) {
-                    at('box', um - w * 0.24, Math.min(1.05, rClrR - 0.7), mh, Math.min(1.45, w * 0.40), 0.46, 0.40, brand ? brand.c1 : WOOD);
-                    for (const sd of [-1, 1]) at('col', um + sd * (w * 0.38), Math.min(cd + 0.15, rClrR - 0.5), mh, 0.12, 0.75, 0.12, brand ? brand.c2 : DARK);
-                    if (rClrR > 2.2) at('pot', um + w * 0.40, 0.65, mh, 1.0, 1.15, 1.0, [1, 1, 1]);
-                  }
-                  if (nF) {
-                    at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, WHITE);
-                    for (let f = 0; f < nF; f++) {
-                      const yb = mh + GF + f * fl;
-                      at('win', um, 0.23, yb + 0.65, w * 0.82, fl * 0.54, 1, DARK);
-                      if (q(34 + f) < 0.6) at('ac', um + w * 0.34, 0.22, yb + 0.45, 1, 1, 1, WHITE);
-                    }
-                  }
-                } else if (rStyle === 1) {
-                  /* GAYA 1: RUKO KAFE & BOUTIQUE MODERN 2026 (kaca hitam penuh + kisi kayu WPC + box cantilever + dek kafe + logo flush dinding/kotak atas!) */
-                  at('box', um, 0.03, mh, w - 0.02, GF, 0.16, R_SLATE);
-                  at('win', um, 0.23, mh + 0.12, w * 0.82, GF - 0.42, 1, DARK);
-                  for (const sd of [-1, 1]) for (let ks = 0; ks < 3; ks++) at('box', um + sd * (w * 0.42 - ks * 0.14), 0.20, mh + 0.1, 0.07, GF - 0.2, 0.14, R_TEAK);
-                  /* TIDAK pakai kanopi beton generik -> pakai portal lis tipis gelap + dek kayu kafe & meja kursi! */
-                  at('box', um, 0.04, mh + GF - 0.22, w - 0.02, 0.22, 0.55, R_SLATE);
-                  if (rClrR > 1.7) {
-                    const dkD = Math.min(1.35, rClrR - 0.55);
-                    at('box', um, 0.04, mh, w * 0.92, 0.14, dkD, R_TEAK);
-                    for (const sd of [-1, 1]) {
-                      at('box', um + sd * (w * 0.24), dkD * 0.62, mh + 0.14, 0.62, 0.72, 0.62, WOOD); // meja kafe bistro
-                      at('col', um + sd * (w * 0.24), dkD * 0.62, mh + 0.14, 0.10, 0.70, 0.10, DARK);
-                    }
-                    at('pot', um - w * 0.42, dkD * 0.75, mh + 0.14, 0.95, 1.05, 0.95, [1, 1, 1]);
-                    at('box', um + w * 0.40, dkD * 0.82, mh + 0.14, 0.42, 0.95, 0.24, DARK); // papan menu A-frame!
-                  }
-                  if (nF) {
-                    /* Kotak cantilever gelap modern lantai 2 dengan plafon kayu hangat + kisi vertikal WPC (layer depth terpisah -> nol coplanar!) */
-                    const bw2 = w * 0.94, h2 = y1 - mh - GF;
-                    at('box', um, 0.03, mh + GF, bw2, h2, 0.16, R_SLATE);
-                    at('box', um, 0.05, mh + GF + 0.01, bw2, 0.22, 0.70, R_SLATE);
-                    at('box', um, 0.05, mh + GF + fl - 0.24, bw2, 0.24, 0.74, R_SLATE);
-                    at('box', um, 0.07, mh + GF + fl - 0.31, bw2 - 0.2, 0.06, 0.62, R_TEAK);
-                    for (let f = 0; f < nF; f++) {
-                      const yb = mh + GF + f * fl;
-                      at('win', um - w * 0.08, 0.23, yb + 0.30, w * 0.62, fl - 0.62, 1, DARK);
-                      for (let ks = 0; ks < 4; ks++) at('box', um + w * 0.26 + ks * 0.16, 0.22, yb + 0.24, 0.08, fl - 0.48, 0.22, R_TEAK);
-                    }
-                    /* POSISI LOGO #2: Nempel flush di frieze atas dinding atau tinggi di bibir kotak cantilever lantai 2 (BERBEDA dari minimarket!) */
-                    if (brand) {
-                      if (q(62) < 0.5) putBrandAt(um, 0.36, mh + GF + 0.12, signW * 0.92, signH * 0.92, DARK);
-                      else putBrandAt(um, 0.82, mh + GF + fl - 0.20, signW * 0.92, signH * 0.90, DARK);
-                    } else if (q(8) < 0.8) at('box', um, 0.24, mh + GF + 0.18, w * 0.72, 0.72, 0.14, DARK);
-                  } else if (brand) {
-                    putBrandAt(um, 0.62, mh + GF - 0.18, signW * 0.92, signH * 0.90, DARK);
-                  }
-                  if (q(10) < 0.55 && nF) at('blade', i * uw + 0.42, 0.38, mh + GF + 0.9, 1, 1.15, 1, brand ? brand.c1 : R_TEAK);
-                } else if (rStyle === 2) {
-                  /* GAYA 2: RUKO KONTEMPORER 2026 (sirip menara vertikal asimetris + panel ROSTER secondary-skin + visor kaca + logo di MAHKOTA/FIN ATAS!) */
-                  const finSide = q(65) < 0.5 ? -1 : 1;
-                  at('box', um + finSide * (w * 0.39), 0.04, mh, w * 0.21, (y1 - mh) + (roof ? 1.85 : 0.4), 0.58, brand ? brand.c1 : R_SLATE); // sirip menara vertikal!
-                  at('win', um - finSide * (w * 0.11), 0.05, mh + 0.12, w * 0.74, GF - 0.45, 1, DARK);
-                  at('awn', um - finSide * (w * 0.11), 0.05, mh + GF - 0.08, w * 0.74, 1, Math.min(1.1, maxCan), brand ? brand.c2 : R_SLATE);
-                  if (rClrR > 1.55) {
-                    at('pot', um + finSide * (w * 0.38), 0.72, mh, 1.05, 1.2, 1.05, [1, 1, 1]);
-                    at('box', um - finSide * (w * 0.25), 0.75, mh, 0.85, 0.48, 0.45, brand ? brand.c1 : R_TRAV);
-                  }
-                  if (nF) {
-                    /* pelat dinding lantai atas berhenti persis sebelum sirip menara -> NOL tumpang tindih coplanar! */
-                    at('box', um - finSide * (w * 0.11), 0.03, mh + GF, w * 0.75, y1 - mh - GF, 0.16, R_TRAV);
-                    for (let f = 0; f < nF; f++) {
-                      const yb = mh + GF + f * fl;
-                      at('win', um - finSide * (w * 0.16), 0.23, yb + 0.45, w * 0.48, fl * 0.62, 1, DARK);
-                      /* Panel ROSTER breeze-block terakota/batu di samping jendela lantai atas! */
-                      at('box', um + finSide * (w * 0.14), 0.21, yb + 0.35, w * 0.24, fl * 0.70, 0.18, R_ROST);
-                      at('grille', um + finSide * (w * 0.14), 0.40, yb + 0.35, w * 0.22, fl * 0.68, 1, R_SLATE);
-                    }
-                  }
-                  /* POSISI LOGO #3: Tinggi di mahkota parapet atap tepat di samping sirip menara (NOL tabrakan sirip!) */
-                  if (brand) {
-                    const yBr = roof ? y1 + 0.18 : mh + GF + 0.25;
-                    putBrandAt(um - finSide * (w * 0.11), 0.38, yBr, signW * 0.76, signH * 0.90, brand.c1);
-                  } else if (q(8) < 0.85) at('box', um - finSide * (w * 0.11), 0.26, y1 + 0.25, w * 0.64, 0.78, 0.16, SIGN[Math.floor(q(6) * SIGN.length)]);
-                } else if (rStyle === 3) {
-                  /* GAYA 3: RUKO HERITAGE KAKI-LIMA ART-DECO (arkade berkolom umpak batu + kanopi lipat garis + balkon Juliet + pediment atap bertingkat!) */
-                  const cd = Math.min(1.55, maxCan), cy = mh + GF - 0.12;
-                  at('box', um, 0.02, cy, w - 0.02, 0.20, cd, WHITE);
-                  for (const sd of [-1, 1]) {
-                    at('box', um + sd * (w * 0.44), cd - 0.28, mh, 0.34, 0.85, 0.34, R_SLATE); // umpak batu klasik
-                    at('col', um + sd * (w * 0.44), cd - 0.14, mh + 0.85, 0.24, cy - mh - 0.85, 0.24, WHITE);
-                  }
-                  at('awn', um, cd - 0.08, cy + 0.02, w * 0.96, 1, Math.min(0.85, Math.max(0.45, rClrR - cd - 0.3)), AWNC[Math.floor(q(13) * AWNC.length)]);
-                  at('box', um, 0.03, mh, w - 0.04, GF - 0.35, 0.08, [0.07, 0.07, 0.08]);
-                  for (let k = 0; k < 3; k++) at('box', um + (k - 1) * w * 0.30, 0.22 + q(12 + k) * 0.35, mh, w * 0.25, 0.55 + q(k + 5) * 0.65, 0.52, GOODS[Math.floor(q(18 + k) * GOODS.length)]);
-                  if (rClrR > cd + 0.7) at('pot', um + w * 0.36, cd + 0.15, mh, 0.95, 1.05, 0.95, [1, 1, 1]);
-                  if (nF) {
-                    at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, paint);
-                    for (let f = 0; f < nF; f++) {
-                      const yb = mh + GF + f * fl;
-                      for (const sd of [-1, 1]) {
-                        at('win', um + sd * w * 0.24, 0.23, yb + 0.55, w * 0.32, fl * 0.56, 1, WOOD);
-                        at('box', um + sd * w * 0.24, 0.21, yb + 0.55 + fl * 0.56, w * 0.38, 0.14, 0.42, WHITE); // luifel jendela heritage
-                      }
-                      at('balc', um, 0.20, yb, w * 0.86, 0.85, 0.62, WHITE);
-                    }
-                  }
-                  /* POSISI LOGO #4: Pediment Art-Deco bertingkat di puncak atap! */
-                  if (roof) {
-                    at('box', um, 0.03, y1, uw - 0.04, 0.94, 0.26, paint);
-                    at('box', um, 0.03, y1 + 0.96, uw * 0.68, 0.70, 0.28, paint);
-                    at('box', um, 0.03, y1 + 1.68, uw * 0.36, 0.48, 0.30, WHITE);
-                    at('corn', um, 0.03, y1 + 0.94, uw + 0.04, 0.9, 0.9, WHITE);
-                    if (brand) putBrandAt(um, 0.34, y1 + 0.18, signW * 0.90, signH * 0.88, WHITE);
-                    else if (q(8) < 0.85) at('box', um, 0.31, y1 + 0.22, w * 0.75, 0.65, 0.12, SIGN[Math.floor(q(6) * SIGN.length)]);
-                  }
-                } else {
-                  /* GAYA 4: RUKO KLASIK JAKARTA 90AN (rolling door seng + kerangkeng besi balkon lantai 2 + seng miring + tandon atap + logo di dinding tengah!) */
-                  const cd = Math.min(1.35, maxCan), cy = mh + GF - 0.08 + (q(3) - 0.5) * 0.35;
-                  if (q(1) < 0.52) at('roll', um, 0.03, mh, w - 0.02, GF - 0.35, 1, ROLLC[Math.floor(q(11) * ROLLC.length)]);
-                  else {
-                    at('box', um, 0.03, mh, w - 0.04, GF - 0.35, 0.08, [0.07, 0.07, 0.08]);
-                    for (let k = 0; k < 3; k++) at('box', um + (k - 1) * w * 0.31, 0.18 + q(12 + k) * 0.42, mh, w * 0.26, 0.48 + q(k + 5) * 0.72, 0.58, GOODS[Math.floor(q(18 + k) * GOODS.length)]);
-                  }
-                  at('awn', um, 0.02, cy + 0.22, w - 0.02, 1, cd, AWNC[Math.floor(q(13) * AWNC.length)]);
-                  if (rClrR > 1.5) at('box', um - w * 0.25, 0.82, mh, 1.35, 0.42, 0.36, WOOD); // bangku kayu warteg/toko
-                  if (nF) {
-                    at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, paint);
-                    /* POSISI LOGO #5: Menempel langsung di dinding antara lantai 1 & lantai 2 di atas seng miring! */
-                    if (brand) putBrandAt(um, 0.26, mh + GF + 0.28, signW * 0.88, signH * 0.86, brand.c1);
-                    else if (q(8) < 0.82) at('box', um, 0.21, mh + GF + 0.32, w * 0.78, 0.68, 0.12, SIGN[Math.floor(q(6) * SIGN.length)]);
-                    for (let f = 0; f < nF; f++) {
-                      const yb = mh + GF + f * fl, gc = GRC[Math.floor(q(30) * GRC.length)];
-                      if (f === 0 && brand) { at('win', um, 0.23, yb + 1.35, w * 0.72, Math.max(0.8, fl - 1.65), 1, frameC); continue; }
-                      at('balc', um, 0.20, yb, w * 0.90, 1, 0.82, conc);
-                      at('win', um, 0.23, yb + 0.25, w * 0.64, fl - 0.75, 1, frameC);
-                      at('grille', um, 1.10, yb + 0.12, w * 0.90, fl - 0.45, 1, gc); // kerangkeng besi balkon khas Jakarta!
-                      if (q(34 + f) < 0.6) at('ac', um + w * 0.35, 0.21, yb + 0.45, 1, 1, 1, WHITE);
-                    }
-                  }
-                  if (q(10) < 0.35 && nF) at('blade', i * uw + 0.55, 0.34, mh + GF + 0.8, 1, 0.95, 1, SIGN[Math.floor(q(16) * SIGN.length)]);
-                }
-                if (roof && rStyle !== 3) {
-                  const ph = 0.55 + q(40) * 1.15;
-                  at('box', um, 0.02, y1, w - 0.02, ph, 0.24, rStyle === 1 ? R_SLATE : rStyle === 0 ? WHITE : paint);
-                  at('corn', um, 0.02, y1 + ph, uw + 0.06, 1, 1, rStyle === 1 ? R_TEAK : WHITE);
-                  /* cek batas atap poligon dulu sebelum taruh tandon/parabola ruko agar 0% melayang di sudut miring/L-shape! */
-                  if (q(50) < 0.42 && deep > 6) { const [tx, tz] = P(um + (q(52) - 0.5) * w * 0.4, -2.5); if (inSafeRoof(tx, tz, 1.0)) { add('stand', tx, y1, tz, ang, 1.25, 1.4, 1.25, [0.4, 0.42, 0.44]); add('tank', tx, y1 + 1.4, tz, ang, 1.05, 1.25 + q(53) * 0.35, 1.05, TANK[Math.floor(q(54) * 3)]); } }
-                  if (q(51) < 0.18) { const [dx0, dz0] = P(um - w * 0.28, -1.4); if (inSafeRoof(dx0, dz0, 0.7)) add('dish', dx0, y1, dz0, ang, 1, 1, 1, WHITE); }
-                } else if (!roof) at('corn', um, 0, y1 - 0.4, uw, 0.8, 0.8, WHITE);
+                emitRukoUnit({
+                  at, add, P, ang, um, w, uw, mh, GF, fl, y1, nF, roof, deep,
+                  rClrR, maxCan, brand, q, paint, conc, frameC, DARK, WHITE, WOOD,
+                  SIGN, ROLLC, GOODS, AWNC, GRC, TANK, inSafeRoof, BRAND_SIGNS,
+                });
               }
               break; }
             if (ground && front && l > 2.5) { at('box', l / 2, 0, mh + 3.25, l, 0.18, 1.7, conc); at('box', l / 2, 1.58, mh + 3.43, l - 0.1, 0.75, 0.14, signC);
@@ -696,124 +532,77 @@ function buildModules(LIST = ctx.MODB) {
             } }
             break; }
           case 'apartemen': {
-            /* 5 ARKETIPE APARTEMEN JAKARTA 2025-2026 (sinkron dengan palet warna, mahkota Mediterania, & sky-pool/pergola atap!):
-               1) lux_glass  : Luxury Serviced Residence (sabuk sky-terrace sampanye tiap 4 lantai + mullion gelap + mahkota emas)
-               2) trop_bio   : Tropical Biophilic Green Condo (balkon zig-zag 2 lantai + sirip WPC jati + jalur sky-garden hijau tiap 3 lantai!)
-               3) monochrome : Modern Minimalist Monochrome (bingkai balkon kantilever interlocking hitam-putih bergantian + sirip grafit)
-               4) medit      : Jakarta Classic / Podomoro Mediterania (pilaster krem + pita balkon menerus + kornis klasik tiap 5 lantai + atap paviliun!)
-               5) urban_mid  : Mid-Rise / Rusunami & Co-Living Modern (strip aksen warna sage/terakota/teal/ochre + kisi jemur + kluster AC) */
-            const aptArch = r.aptArch || (H >= 44 && hs(81) < 0.45 ? 'lux_glass' : hs(82) < 0.35 ? 'trop_bio' : hs(82) < 0.62 ? 'monochrome' : hs(82) < 0.82 ? 'medit' : 'urban_mid');
-            const CHAMP_A = [0.78, 0.70, 0.54], TEAK_A = [0.46, 0.30, 0.18], CHARC_A = [0.24, 0.26, 0.30], TRAV_A = [0.84, 0.79, 0.70], LEAF_A = [0.22, 0.44, 0.21];
-            const IVORY_A = [0.86, 0.81, 0.72], BRONZ_A = [0.36, 0.28, 0.22];
-            if (aptArch === 'lux_glass') {
-              const colH = Math.max(0.5, y1 - y0 - 1.62);
-              for (const u of bounds(2)) at('box', u, 0.04, y0, 0.38, colH, 0.48, DARK);
-              for (const y of floorsY()) {
-                if (y > y1 - 1.75) continue;
-                const sky = Math.round(y / fl) % 4 === 0;
-                at('box', l / 2, 0.04, y - 0.14, l + (sky ? 0.60 : 0.18), sky ? 0.50 : 0.22, sky ? 1.18 : 0.34, sky ? CHAMP_A : conc);
-              }
-              for (const [u, ci] of cells) for (const [yc, j] of rows) if ((ci + j) % 2 === 0) at('balc', u, 0.04, yc - wh / 2 - 0.3, cw * 0.94, 1, 1.15, DARK);
-              at('box', l / 2, 0.04, y1 - 1.60, l + 0.60, 1.60, 0.68, CHAMP_A);
-            } else if (aptArch === 'trop_bio') {
-              /* Tropical Biophilic Condo: balkon 2 lantai zig-zag + sirip WPC jati + sabuk hanging sky-garden hijau tiap 3 lantai! */
-              const colH = Math.max(0.5, y1 - y0 - 1.54);
-              for (const u of bounds(2)) at('box', u, 0.04, y0, 0.44, colH, 0.56, TRAV_A);
-              for (const y of floorsY()) {
-                if (y > y1 - 1.65) continue;
-                const flIdx = Math.round((y - y0) / fl);
-                if (flIdx > 0 && flIdx % 3 === 0) {
-                  at('box', l / 2, 0.04, y - 0.18, l + 0.48, 0.36, 1.18, TRAV_A);
-                  at('box', l / 2, 0.74, y + 0.19, l * 0.92, 0.42, 0.42, LEAF_A); // sabuk taman gantung biofilik!
-                } else {
-                  at('box', l / 2, 0.04, y - 0.10, l + 0.18, 0.20, 0.36, conc);
-                }
-              }
-              for (const [u, ci] of cells) for (const [yc, j] of rows) {
-                if ((ci + Math.floor(j / 2)) % 2 === 0) {
-                  at('balc', u, 0.04, yc - wh / 2 - 0.3, cw * 0.96, 1, 1.16, WHITE);
-                  at('box', u, 0.04, yc + wh / 2 + 0.18, cw * 0.98, 0.22, 1.18, TRAV_A);
-                } else {
-                  at('box', u + cw * 0.36, 0.06, yc - wh / 2 - 0.25, 0.18, fl * 0.92, 0.38, TEAK_A);
-                  if (hs(ci * 4 + j) < 0.14) at('ac', u - cw * 0.24, 0.04, yc - wh / 2 - 0.15, 1, 1, 1, WHITE);
-                }
-              }
-              at('box', l / 2, 0.04, y1 - 1.52, l + 0.36, 0.15, 0.52, TEAK_A);
-              at('box', l / 2, 0.04, y1 - 1.35, l + 0.50, 1.35, 0.64, TRAV_A);
-            } else if (aptArch === 'monochrome') {
-              /* Modern Minimalist Monochrome: modul bingkai interlocking hitam-charcoal & putih bergantian (mahkota terpisah bersih tanpa overlap!) */
-              const colH = Math.max(0.5, y1 - y0 - 1.28);
-              for (const u of bounds(2)) at('box', u, 0.04, y0, 0.42, colH, 0.54, CHARC_A);
-              for (const [u, ci] of cells) for (const [yc, j] of rows) {
-                const pair = (ci + Math.floor(j / 2)) % 2 === 0;
-                const frC = pair ? WHITE : CHARC_A;
-                at('balc', u, 0.04, yc - wh / 2 - 0.3, cw * 0.95, 1, pair ? 1.18 : 0.88, frC);
-                if (j % 2 === 1 && pair) at('box', u, 0.04, yc + wh / 2 + 0.18, cw * 1.0, 0.28, 1.24, WHITE);
-                else if (j % 2 === 0 && !pair) at('box', u + cw * 0.42, 0.06, yc - wh / 2 - 0.25, 0.16, fl * 0.94, 0.46, CHARC_A);
-              }
-              at('box', l / 2, 0.04, y1 - 1.25, l + 0.62, 0.98, 0.72, CHARC_A);
-              at('box', l / 2, 0.04, y1 - 0.25, l + 0.72, 0.26, 0.88, WHITE);
-            } else if (aptArch === 'medit') {
-              /* Jakarta Classic / Podomoro Mediterania: pilaster krem + kornis horizontal tiap 5 lantai + balkon klasik */
-              const colH = Math.max(0.5, y1 - y0 - 1.18);
-              for (const u of bounds(2)) at('box', u, 0.04, y0, 0.52, colH, 0.54, IVORY_A);
-              for (const y of floorsY()) {
-                if (y > y1 - 1.35) continue;
-                const band = Math.round((y - y0) / fl) % 5 === 0;
-                at('box', l / 2, 0.04, y - 0.14, l + (band ? 0.50 : 0.24), band ? 0.38 : 0.22, band ? 0.78 : 0.38, IVORY_A);
-                if (band) at('corn', l / 2, 0.45, y + 0.25, l + 0.55, 0.78, 0.78, IVORY_A);
-              }
-              for (const [u, ci] of cells) for (const [yc, j] of rows) {
-                if (ci % 2 === 0 || hs(ci * 2.1 + 3) < 0.62) at('balc', u, 0.04, yc - wh / 2 - 0.3, cw * 0.90, 1, 1.02, BRONZ_A);
-                else if (hs(ci * 3 + j) < 0.22) at('ac', u + cw * 0.26, 0.04, yc - wh / 2 - 0.14, 1, 1, 1, WHITE);
-              }
-              frames();
-              at('box', l / 2, 0.04, y1 - 1.15, l + 0.48, 1.15, 0.64, IVORY_A);
-              at('corn', l / 2, 0.32, y1 - 0.02, l + 0.58, 0.88, 0.88, IVORY_A);
-            } else {
-              /* Urban Mid-Rise / Rusunami & Co-Living Modern: strip aksen warna arsitektural + kisi jemur + kluster AC */
-              const URB_ACC = [[0.34, 0.50, 0.41], [0.76, 0.42, 0.30], [0.24, 0.42, 0.54], [0.78, 0.60, 0.26]];
-              const accC = URB_ACC[Math.floor(hs(86) * URB_ACC.length)];
-              const balCol = ci => hs(ci * 1.7 + 9) < 0.56;
-              let bIdx = 0;
-              const colH = Math.max(0.5, y1 - y0 - 1.18);
-              for (const u of bounds(2)) { at('box', u, 0.04, y0, 0.46, colH, 0.56, (bIdx++ % 3 === 0) ? accC : conc); }
-              for (const y of floorsY()) if (y <= y1 - 1.35) at('box', l / 2, 0.04, y - 0.12, l + 0.22, 0.24, 0.38, conc);
-              for (const [u, ci] of cells) for (const [yc, j] of rows) {
-                if (balCol(ci)) at('balc', u, 0.04, yc - wh / 2 - 0.3, cw * 0.92, 1, 1, conc);
-                else { at('grille', u, 0.18, yc - wh / 2 - 0.1, cw * 0.55, wh * 0.72, 1, DARK); if (hs(ci * 4 + j) < 0.28) at('ac', u + cw * 0.28, 0.04, yc - wh / 2 - 0.15, 1, 1, 1, WHITE); }
-              }
-              frames(ci => balCol(ci));
-              at('box', l / 2, 0.04, y1 - 1.15, l + 0.42, 1.15, 0.64, accC);
-            }
+            const isPodiumTier = (fac.length >= 2 && y1 < H - 5.5 && (y1 - mh) <= 22) || (mh < 0.5 && H >= 9 && H <= 23 && A >= 480);
+            const rClrR = ground && mh < 0.5 && front ? roadNear(mid[0] + n[0] * 0.5, mid[1] + n[1] * 0.5, 14) : 0;
+            emitApartmentFacade({
+              r, H, fl, y0, y1, mh, l, ground, front, isPodiumTier,
+              cells, rows, cw, wh, bounds, floorsY, frames,
+              at, P, ang, hs, conc, DARK, WHITE, rClrR, BRAND_SIGNS,
+            });
             break; }
-          case 'hotel': for (const u of bounds(1)) at('box', u, 0.04, y0 + 0.5, 0.22, Math.max(0.5, y1 - y0 - 2.12), 0.88, conc);
-            for (const [u, ci] of cells) for (const [yc, j] of rows) if (r.n === 'Hotel Indonesia Kempinski' ? n[1] > 0.55 && yc > 10 : hs(ci * 2.3 + j * 0.7) < 0.3) at('balc', u, 0.04, yc - wh / 2 - 0.3, cw * (r.n === 'Hotel Indonesia Kempinski' ? 1.02 : 0.85), 1, r.n === 'Hotel Indonesia Kempinski' ? 1.65 : 1, r.n === 'Hotel Indonesia Kempinski' ? [0.9, 0.85, 0.72] : WHITE); /* HI Ramayana: balkon 2 m + peneduh krem di sisi selatan (Wikipedia) */
-            frames(); at('box', l / 2, 0.04, y1 - 1.6, l + 0.5, 1.6, 0.6, conc); break;
-          case 'kantor': if (glass) { /* curtain wall: mullion tegak tiap sel + transom tiap lantai, tiap 4 lantai pita lebih dalam (kedalaman terpisah bersih!) */
+          case 'hotel': {
+            const hTrim = hs(14) < 0.5 ? [0.76, 0.70, 0.60] : conc;
+            for (const u of bounds(1)) at('box', u, 0.04, y0 + 0.5, 0.24, Math.max(0.5, y1 - y0 - 2.12), 0.90, hTrim);
+            /* Pilar sudut tegak & sabuk podium mewah pada hotel >= 24 m */
+            if (H >= 24 && l >= 12) {
+              for (const cu of [0.35, l - 0.35]) at('box', cu, 0.08, y0, 0.62, Math.max(1.0, y1 - y0), 0.72, hTrim);
+              if (ground && y1 > mh + 10) at('box', l / 2, 0.10, mh + 8.8, l + 0.45, 0.55, 0.85, DARK);
+            }
+            for (const [u, ci] of cells) for (const [yc, j] of rows) if (r.n === 'Hotel Indonesia Kempinski' ? n[1] > 0.55 && yc > 10 : hs(ci * 2.3 + j * 0.7) < 0.34) at('balc', u, 0.04, yc - wh / 2 - 0.3, cw * (r.n === 'Hotel Indonesia Kempinski' ? 1.02 : 0.86), 1, r.n === 'Hotel Indonesia Kempinski' ? 1.65 : 1.05, r.n === 'Hotel Indonesia Kempinski' ? [0.9, 0.85, 0.72] : WHITE); /* HI Ramayana: balkon 2 m + peneduh krem di sisi selatan (Wikipedia) */
+            frames(); at('box', l / 2, 0.04, y1 - 1.6, l + 0.55, 1.65, 0.68, hTrim); break; }
+          case 'kantor': {
+            const officeIdiom = hs(12);
+            const metalTrim = officeIdiom < 0.34 ? [0.68, 0.71, 0.76] : officeIdiom < 0.68 ? [0.74, 0.68, 0.58] : DARK;
+            if (glass) { /* curtain wall v2: mullion tegak + transom bertingkat + sirip sudut logam + sabuk sky-lobby & mahkota bertingkat! */
               const colH = Math.max(0.5, y1 - y0 - 0.78);
-              for (const u of bounds(1)) at('box', u, 0.04, y0, 0.14, colH, 0.42, DARK);
-              for (const y of floorsY()) { if (y > y1 - 0.95) continue; const big = Math.round(y / fl) % 4 === 0; at('box', l / 2, 0.04, y - (big ? 0.25 : 0.08), l + 0.1, big ? 0.5 : 0.16, big ? 0.54 : 0.26, DARK); } }
-            else { /* modernis tropis Jakarta (era Thamrin/Merdeka/Cikini): sirip beton vertikal dalam + peneduh matahari horizontal (brise-soleil) */
-              const tropic = H >= 14 && hs(12) < 0.65, colH = Math.max(0.5, y1 - y0 - 0.78);
-              for (const u of bounds(1)) at('box', u, 0.04, y0, tropic ? 0.44 : 0.5, colH, tropic ? 0.74 : 0.52, conc);
-              for (const [yc] of rows) if (yc + wh / 2 < y1 - 0.85) at('box', l / 2, 0.04, yc + wh / 2, l + 0.16, Math.max(0.28, fl - wh), tropic ? 0.56 : 0.34, conc); }
-            at('box', l / 2, 0.04, y1 - 0.75, l + 0.35, 0.75, glass ? 0.64 : 0.80, glass ? DARK : conc); break;
+              for (const u of bounds(1)) at('box', u, 0.04, y0, 0.15, colH, 0.44, officeIdiom < 0.55 ? DARK : metalTrim);
+              for (const y of floorsY()) { if (y > y1 - 0.95) continue; const big = Math.round(y / fl) % 4 === 0; at('box', l / 2, 0.04, y - (big ? 0.25 : 0.08), l + 0.12, big ? 0.52 : 0.16, big ? 0.58 : 0.28, big ? metalTrim : DARK); }
+              if (H >= 36 && l >= 12) {
+                for (const cu of [0.28, l - 0.28]) at('box', cu, 0.10, y0, 0.46, colH + 0.78, 0.76, metalTrim);
+                if (H >= 65 && y1 > H - 4) at('box', l / 2, 0.08, y1 - 0.1, l + 0.5, 1.45, 0.72, metalTrim);
+              }
+            } else { /* modernis tropis Jakarta (era Thamrin/Sudirman/Kuningan): sirip beton vertikal dalam + brise-soleil horizontal + pilaster sudut */
+              const tropic = H >= 14 && officeIdiom < 0.72, colH = Math.max(0.5, y1 - y0 - 0.78);
+              for (const u of bounds(1)) at('box', u, 0.04, y0, tropic ? 0.46 : 0.52, colH, tropic ? 0.78 : 0.54, conc);
+              for (const [yc] of rows) if (yc + wh / 2 < y1 - 0.85) at('box', l / 2, 0.04, yc + wh / 2, l + 0.18, Math.max(0.30, fl - wh), tropic ? 0.62 : 0.36, conc);
+              if (H >= 36 && l >= 12) {
+                for (const cu of [0.30, l - 0.30]) at('box', cu, 0.08, y0, 0.60, colH + 0.78, 0.84, metalTrim);
+              }
+            }
+            at('box', l / 2, 0.04, y1 - 0.75, l + 0.40, 0.78, glass ? 0.68 : 0.84, glass ? metalTrim : conc); break; }
           case 'komersial': {
-            const cBr = (ground && front && l >= 4.5 && H <= 18) ? pickRukoBrand(r.n, hs(88) * 1.35) : null;
-            if (cBr && BRAND_SIGNS.length < 7000) {
+            if (ground && mh < 0.5 && front && !isStandaloneQSR) {
+              const qsr = pickStandaloneQSR(r.n, hs(188), l, H, A, mh);
+              if (qsr) {
+                const rClrQ = roadNear(mid[0] + n[0] * 0.5, mid[1] + n[1] * 0.5, 14);
+                if (emitStandaloneQSR({ at, add, P, ang, l, mh, y0, y1, H, brand: qsr, rClrR: rClrQ, DARK, WHITE, BRAND_SIGNS })) {
+                  isStandaloneQSR = true;
+                  break;
+                }
+              }
+            }
+            const cBr = (ground && mh < 0.5 && front && !isStandaloneQSR && l >= 4.5 && H <= 18) ? pickRukoBrand(r.n, hs(88) * 1.25) : null;
+            if (cBr && BRAND_SIGNS.length < 9000) {
               const hasCan = l > 10;
               const cyC = hasCan ? mh + 4.52 : mh + Math.min(3.8, H - 1.5);
               const czC = hasCan ? 3.36 : 1.02;
               const sW = Math.min(l * 0.56, 5.2), sH = Math.min(1.26, sW * 0.30);
-              at('box', l * 0.5, czC, cyC, sW + 0.18, sH + 0.12, 0.24, cBr.kind === 'cafe' ? DARK : cBr.c1);
+              at('box', l * 0.5, czC, cyC, sW + 0.18, sH + 0.12, 0.24, cBr.c1);
               const [bx, bz] = P(l * 0.5, czC + 0.30);
               BRAND_SIGNS.push([bx, cyC + (sH + 0.12) * 0.5, bz, ang, sW, sH, cBr.id]);
             }
             const colH = Math.max(0.5, y1 - y0 - 1.22);
-            for (const y of floorsY()) if (y <= y1 - 1.35) at('box', l / 2, 0.04, y - 0.35, l + 0.4, 0.18, 1.15, conc);
-            for (const u of bounds(2)) at('box', u, 0.04, y0, 0.42, colH, 0.48, conc);
-            at('box', l / 2, 0.04, y1 - 1.2, l + 0.3, 1.2, 0.56, conc); frames(); break; }
+            const comTrim = hs(17) < 0.5 ? [0.74, 0.68, 0.56] : [0.30, 0.34, 0.40];
+            for (const y of floorsY()) if (y <= y1 - 1.35) at('box', l / 2, 0.04, y - 0.35, l + 0.42, 0.20, 1.18, conc);
+            for (const u of bounds(2)) at('box', u, 0.04, y0, 0.44, colH, 0.52, conc);
+            /* Sirip arsitektural vertikal & lis fascia metalik untuk gedung mal/komersial >= 12 m agar tidak kotak polos! */
+            if (H >= 12 && l >= 14) {
+              at('box', l / 2, 0.12, y1 - 0.45, l + 0.55, 0.55, 0.72, comTrim);
+              if (front) {
+                for (let ul = 2.0; ul < l - 1.8; ul += 4.2) at('box', ul, 0.14, Math.min(y1 - 1.4, mh + 5.2), 0.14, Math.max(1.2, y1 - Math.min(y1 - 1.4, mh + 5.2) - 0.6), 0.42, comTrim);
+              }
+            }
+            at('box', l / 2, 0.04, y1 - 1.2, l + 0.35, 1.22, 0.60, conc); frames(); break; }
           case 'institusi': frames(); for (const [u] of cells) for (const [yc] of rows) at('box', u, 0, yc + wh / 2 + 0.16, ww + 0.6, 0.1, 0.62, conc); // luifel di atas jendela
             at('box', l / 2, 0, y1 - 0.35, l + 0.6, 0.35, 0.75, WHITE); break;
           case 'stasiun': for (let u = 0.5; u < l; u += 6) at('col', u, 1.4, y0, 0.6, y1 - y0, 0.6, conc); at('box', l / 2, -0.4, y1 - 0.1, l + 3, 0.45, 3.6, [0.42, 0.45, 0.48]); break;
@@ -831,10 +620,19 @@ function buildModules(LIST = ctx.MODB) {
         if (inRing(gx, gz, top) && [[2.2, 0], [-2.2, 0], [0, 2.2], [0, -2.2]].every(([ox, oz]) => inRing(gx + ox, gz + oz, top)))
           add('col', gx, 0, gz, 0, 0.34, mh + 0.05, 0.34, [0.36, 0.39, 0.42]); } }
     /* pintu masuk di tepi terpanjang lantai dasar: porte-cochère hotel, kanopi lobi, serambi institusi, teras rumah */
-    if (longest) { const { l, at } = longest, m = l / 2;
+    if (longest && mh < 0.5) { const { l, at, P, ang } = longest, m = l / 2;
       if (typ === 'hotel' && l > 14) { at('box', m, 0, mh + 4.6, Math.min(16, l * 0.5), 0.45, 7.5, conc); for (const s of [-1, 1]) at('col', m + s * Math.min(7, l * 0.22), 6.8, mh, 0.55, 4.6, 0.55, WHITE); }
-      else if ((typ === 'kantor' || typ === 'apartemen') && l > 10) { at('box', m, 0, mh + 4.3, Math.min(14, l * 0.5), 0.35, 4.2, glass ? DARK : conc); for (const s of [-1, 1]) at('col', m + s * Math.min(6, l * 0.2), 3.8, mh, 0.35, 4.3, 0.35, DARK); }
-      else if (typ === 'komersial' && l > 10) { at('box', m, 0, mh + 4.2, Math.min(12, l * 0.5), 0.3, 3.6, conc); if (H > 18) at('box', m, 0.2, Math.min(H - 3.5, mh + 7), Math.min(l * 0.55, 18), 2.6, 0.35, signC); }
+      else if (typ === 'apartemen' && l > 9) { emitApartmentEntrance({ r, H, mh, longest, hs, roadNear, add, DARK, WHITE }); }
+      else if (typ === 'kantor' && l > 10) {
+        at('box', m, 0, mh + 4.3, Math.min(14, l * 0.5), 0.35, 4.2, glass ? DARK : conc);
+        for (const s of [-1, 1]) at('col', m + s * Math.min(6, l * 0.2), 3.8, mh, 0.35, 4.3, 0.35, DARK);
+        const [mX, mZ] = P(m, 0.5); const rClrK = roadNear(mX, mZ, 16);
+        if (rClrK > 3.2) {
+          for (const s of [-1, 1]) { const [px, pz] = P(m + s * Math.min(6.8, l * 0.24), Math.min(2.6, rClrK - 1.0)); add('palmPot', px, mh, pz, ang, 0.9, 1.0, 0.9, [1, 1, 1]); }
+          if (rClrK > 4.6 && l > 16) { const [gx, gz] = P(m - Math.min(7.5, l * 0.28), Math.min(3.4, rClrK - 1.2)); add('boomGate', gx, mh, gz, ang, 0.9, 0.9, 0.9, [0.92, 0.62, 0.12]); }
+        }
+      }
+      else if (typ === 'komersial' && l > 10 && !isStandaloneQSR) { at('box', m, 0, mh + 4.2, Math.min(12, l * 0.5), 0.3, 3.6, conc); if (H > 18) at('box', m, 0.2, Math.min(H - 3.5, mh + 7), Math.min(l * 0.55, 18), 2.6, 0.35, signC); }
       else if (typ === 'institusi' && l > 12) { const nC = Math.max(3, Math.round(l * 0.7 / 3.6)), w = l * 0.7; at('box', m, 0, mh + Math.min(fl, H - 0.5), w + 0.8, 0.28, 3.0, WHITE);
         for (let i = 0; i < nC; i++) at('col', m - w / 2 + w * i / (nC - 1), 2.6, mh, 0.42, Math.min(fl, H - 0.5), 0.42, WHITE); } }
     /* atap datar: SELURUH elemen disejajarkan ke sumbu OBB gedung, memakai pivot tengah (rbox), uji 4 sudut terputar + lubang courtyard + ruang mesin -> 0% melayang! */
@@ -863,33 +661,65 @@ function buildModules(LIST = ctx.MODB) {
         }
         return null;
       };
+      /* 0) PARAPET COPING & FLASHING TRIM (memecah tepi atap kotak polos pada gedung >= 11 m ber-atap datar!) */
+      if (H >= 11 && At >= 80 && top.length >= 3 && top.length <= 24) {
+        const copCol = glass ? [0.24, 0.27, 0.31] : (hs(11) < 0.5 ? [0.58, 0.57, 0.54] : [0.32, 0.34, 0.37]);
+        for (let ei = 0; ei < top.length; ei++) {
+          const a = top[ei], b = top[(ei + 1) % top.length];
+          const edx = b[0] - a[0], edz = b[1] - a[1], el = Math.hypot(edx, edz);
+          if (el < 3.6) continue;
+          const eAng = Math.atan2(-edz, edx);
+          add('rbox', (a[0] + b[0]) * 0.5, H - 0.04, (a[1] + b[1]) * 0.5, eAng, el + 0.16, 0.34, 0.36, copCol);
+        }
+      }
       /* 1) HELIPAD H (menara tinggi CBD >= 75 m berluas atap lapang) — diletakkan rapi di dek atap utama */
       let placedHeli = false;
       if (H >= 75 && At >= 340 && /kantor|hotel|apartemen/.test(typ) && hs(15) < 0.55) {
         const hp = pick(16, 6.0, 6.0, true);
         if (hp) { add('heli', hp[0], H + 0.04, hp[1], oa, 11.4, 1, 11.4, [1, 1, 1]); placedHeli = true; }
       }
-      /* 1b) AMENITAS ROOFTOP APARTEMEN & RUMAH MODERN ATAP DATAR: Sky-Pool turquoise, Sky-Garden Pergola, & Green Roof Deck! */
-      if (typ === 'apartemen' && At >= 145 && !placedHeli && (r.aptArch === 'lux_glass' || r.aptArch === 'monochrome') && hs(112) < 0.72) {
-        const pw = Math.min(10.5, Math.max(5.5, uLen * 0.46)), pd = Math.min(5.2, Math.max(3.2, vLen * 0.34));
-        const pp = pick(114, pw / 2 + 0.4, pd / 2 + 0.4, true);
-        if (pp) {
-          add('rbox', pp[0], H, pp[1], oa, pw + 1.4, 0.24, pd + 1.4, [0.54, 0.38, 0.24]); // dek kayu ulin/jati keliling kolam
-          add('rbox', pp[0], H + 0.24, pp[1], oa, pw + 0.4, 0.14, pd + 0.4, [0.84, 0.82, 0.78]); // bibir batu alam kolam
-          add('rbox', pp[0], H + 0.30, pp[1], oa, pw - 0.2, 0.12, pd - 0.2, [0.16, 0.66, 0.78]); // air sky-pool biru-toska!
-        }
-      } else if (typ === 'apartemen' && At >= 100 && r.aptArch === 'trop_bio') {
-        const pw = Math.min(7.5, Math.max(4.0, uLen * 0.36)), pd = Math.min(4.6, Math.max(2.8, vLen * 0.32));
-        const pp = pick(118, pw / 2 + 0.3, pd / 2 + 0.3, true);
-        if (pp) {
-          add('rbox', pp[0], H, pp[1], oa, pw + 0.8, 0.22, pd + 0.8, [0.56, 0.40, 0.24]);
-          add('rbox', pp[0], H + 2.55, pp[1], oa, pw + 0.4, 0.14, pd + 0.4, [0.46, 0.30, 0.18]); // pergola kayu jati sky-garden
-          for (const [lu, lv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-            const lx = lu * (pw / 2 - 0.12), lz = lv * (pd / 2 - 0.12);
-            add('col', pp[0] + ca * lx + sa * lz, H + 0.22, pp[1] - sa * lx + ca * lz, 0, 0.16, 2.34, 0.16, DARK);
+      /* 1a) MAHKOTA ARSITEKTUR MENARA PERKANTORAN, HOTEL, & SKYLIGHT MAL (memecah siluet atap datar generik di seluruh Jakarta Selatan & Pusat!) */
+      if ((typ === 'kantor' || typ === 'hotel') && H >= 44 && At >= 200) {
+        const cw = Math.min(uLen * 0.46, 18.0), cd = Math.min(vLen * 0.46, 14.0), ch = 2.8 + hs(162) * 2.4;
+        const cp = pick(160, cw * 0.5 + 0.5, cd * 0.5 + 0.5, true);
+        if (cp) {
+          const crCol = glass ? [0.24, 0.28, 0.34] : [0.74, 0.72, 0.67];
+          const trCol = hs(164) < 0.5 ? [0.78, 0.72, 0.60] : [0.58, 0.64, 0.70];
+          /* Rumah mesin penthouse berlouver + bingkai mahkota bertingkat */
+          add('rbox', cp[0], H, cp[1], oa, cw, ch, cd, crCol);
+          add('rbox', cp[0], H + ch * 0.55, cp[1], oa, cw + 0.35, ch * 0.28, cd + 0.35, DARK);
+          add('rbox', cp[0], H + ch, cp[1], oa, cw + 0.6, 0.36, cd + 0.6, trCol);
+          /* Bilah mahkota kembar arsitektural di sisi kiri & kanan penthouse */
+          if (H >= 64) {
+            const finH = ch + 2.2 + hs(166) * 2.4;
+            for (const sd of [-1, 1]) {
+              const fx = cp[0] + ca * (sd * (cw * 0.48)), fz = cp[1] - sa * (sd * (cw * 0.48));
+              add('rbox', fx, H, fz, oa, 0.52, finH, cd * 0.86, trCol);
+            }
           }
-          for (let g = 0; g < 3; g++) { const gp = pick(122 + g * 3, 1.1, 0.6, true); if (gp) add('rbox', gp[0], H, gp[1], oa, 2.1, 0.42, 1.0, [0.24, 0.48, 0.22]); }
         }
+        /* Kolam & dek sky-lounge khusus hotel ber-atap luas */
+        if (typ === 'hotel' && At >= 320) {
+          const pw = Math.min(10.5, uLen * 0.34), pd = Math.min(5.8, vLen * 0.28);
+          const pp = pick(168, pw * 0.5 + 0.8, pd * 0.5 + 0.8, true);
+          if (pp) {
+            add('rbox', pp[0], H, pp[1], oa, pw + 1.4, 0.24, pd + 1.4, [0.68, 0.56, 0.42]);
+            add('rbox', pp[0], H + 0.24, pp[1], oa, pw, 0.14, pd, [0.14, 0.56, 0.74]);
+          }
+        }
+      } else if (typ === 'komersial' && H >= 12 && At >= 420) {
+        /* Skylight atrium kaca & baris panel surya atap untuk gedung mal & pusat perbelanjaan */
+        const sw = Math.min(uLen * 0.42, 16.0), sd2 = Math.min(vLen * 0.28, 8.5);
+        const sp = pick(172, sw * 0.5 + 0.6, sd2 * 0.5 + 0.6, true);
+        if (sp) {
+          add('rbox', sp[0], H, sp[1], oa, sw + 0.8, 0.55, sd2 + 0.8, WHITE);
+          add('rbox', sp[0], H + 0.55, sp[1], oa, sw, 0.95, sd2, [0.22, 0.42, 0.58]);
+          add('rbox', sp[0], H + 1.50, sp[1], oa, sw + 0.3, 0.18, sd2 + 0.3, [0.76, 0.78, 0.82]);
+        }
+      }
+      /* 1b) AMENITAS & MAHKOTA ROOFTOP APARTEMEN (Casa Domaine / Menteng Park / Thamrin / Cosmo Terrace / Biophilic) + RUMAH MODERN */
+      if (typ === 'apartemen') {
+        emitApartmentRooftop({ r, H, At, ob, oa, ca, sa, uLen, vLen, placedHeli, pick, fitRect, add, hs, DARK });
       } else if (typ === 'rumah' && At >= 42) {
         if (r.indoArch === 'biofilik') {
           for (let g = 0; g < 3; g++) {
@@ -914,13 +744,18 @@ function buildModules(LIST = ctx.MODB) {
           const kp2 = pick(146, 0.55, 0.55, true); if (kp2) add('pot', kp2[0], H, kp2[1], 1.1, 1.2, 1.25, 1.2, [1, 1, 1]);
         }
       }
-      /* 2) UNIT CHILLER / HVAC SEJAJAR SUMBU GEDUNG (rapi, berpasangan, tutup kipas gelap tepat di tengah) */
+      /* 2) RAKITAN CHILLER / HVAC MEP BERDETAIL (bodi kisi baja, 2 shroud kipas gelap terbenam, & kotak manifold pipa!) */
       const nM = typ === 'kampung' || typ === 'rumah' ? 0 : typ === 'ruko' ? (hs(19) < 0.3 ? 1 : 0) : Math.min(4, 1 + Math.floor(At / 360));
       for (let i = 0; i < nM; i++) {
-        const w = 1.8 + hs(30 + i) * 2.4, d = 1.4 + hs(31 + i) * 1.8, h = 1.15 + hs(32 + i) * 1.35;
-        const p = pick(20 + i * 13, w / 2, d / 2, true); if (!p) continue;
-        add('rbox', p[0], H, p[1], oa, w, h, d, [0.7, 0.72, 0.73]);
-        add('rbox', p[0], H + h, p[1], oa, w * 0.76, 0.24, d * 0.76, DARK);
+        const w = 1.9 + hs(30 + i) * 2.4, d = 1.45 + hs(31 + i) * 1.75, h = 1.15 + hs(32 + i) * 1.35;
+        const p = pick(20 + i * 13, w / 2 + 0.2, d / 2 + 0.2, true); if (!p) continue;
+        add('rbox', p[0], H, p[1], oa, w + 0.18, 0.14, d + 0.18, [0.46, 0.47, 0.49]); // plinth beton anti-getar
+        add('rbox', p[0], H + 0.14, p[1], oa, w, h, d, [0.70, 0.72, 0.74]);
+        add('rbox', p[0], H + 0.14 + h * 0.55, p[1], oa, w + 0.06, h * 0.34, d * 0.86, [0.42, 0.45, 0.49]); // pita kisi-kisi samping
+        for (const sf of [-0.26, 0.26]) {
+          const fx = p[0] + ca * (w * sf), fz = p[1] - sa * (w * sf);
+          add('rbox', fx, H + 0.14 + h, fz, oa, w * 0.38, 0.26, d * 0.68, DARK);
+        }
       }
       /* 3) TANDON AIR KONSENTRIS (dudukan rbox pusat 0,0 + silinder tank tepat di tengah — tidak pernah melayang keluar dudukannya!) */
       const nT = typ === 'ruko' || typ === 'kampung' || typ === 'rumah' || typ === 'apartemen' ? 1 + (hs(40) < 0.3 ? 1 : 0) : 0;
@@ -999,6 +834,7 @@ function buildModules(LIST = ctx.MODB) {
     cloth: mergeGeometries([white(mergeGeometries([bx(0.05, 1.9, 0.05, -0.5, 0.95, 0), bx(0.05, 1.9, 0.05, 0.5, 0.95, 0), bx(1, 0.015, 0.015, 0, 1.82, 0)])),
       ...[[0.85, 0.2, 0.2], [0.2, 0.4, 0.8], [0.95, 0.9, 0.85], [0.95, 0.75, 0.2], [0.3, 0.65, 0.4], [0.8, 0.45, 0.7]].map((c, k) => colorize(bx(0.11, 0.42 + (k % 3) * 0.12, 0.012, -0.38 + k * 0.15, 1.8 - (0.42 + (k % 3) * 0.12) / 2, 0), () => c))]),
     tank: mg([(() => { const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 7).translate(0, 0.5, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })(), (() => { const g = new THREE.SphereGeometry(0.5, 7, 3, 0, 6.283, 0, 1.0).scale(1, 0.35, 1).translate(0, 0.86, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })()]),
+    ...createExtraArchGeometries(),
   };
   /* LOD: [zoom minimal, ukuran petak, bayangan jauh/dekat, layer].
      Material dipecah per sifat fisik (beton/plester bertekstur PBR, logam/seng metalik, kaca jendela reflektif+nyala malam, prop organik)
@@ -1033,14 +869,15 @@ function buildModules(LIST = ctx.MODB) {
     cloth:   [1.20, 420, false, 1],
     pot:     [1.25, 420, false, 1],
     grille:  [1.20, 420, false, 1],
+    ...EXTRA_LODC(GPU),
   };
   UG.medBox = UG.box.clone();
   UG.thinBox = UG.box.clone();
   UG.medCol = UG.col.clone();
   UG.thinCol = UG.col.clone();
   UG.medRbox = UG.rbox.clone();
-  const MACRO_MOD = new Set(['box', 'rbox', 'heli', 'col']);
-  const ROOF_UNITS = new Set(['rbox', 'medRbox', 'heli', 'col', 'medCol', 'thinCol', 'tank', 'stand', 'dish', 'pot', 'cloth']);
+  const MACRO_MOD = new Set(['box', 'rbox', 'heli', 'col', ...EXTRA_MACRO_MODS]);
+  const ROOF_UNITS = new Set(['rbox', 'medRbox', 'heli', 'col', 'medCol', 'thinCol', 'tank', 'stand', 'dish', 'pot', 'cloth', ...EXTRA_ROOF_UNITS]);
   for (const u in UG) {
     if (!UG[u].index) { const ig = mergeVertices(UG[u]); UG[u].dispose(); UG[u] = ig; }
     const g = UG[u], n = g.attributes.position.count, arr = new Float32Array(n * 2);
@@ -1049,7 +886,16 @@ function buildModules(LIST = ctx.MODB) {
     g.setAttribute('aModFade', new THREE.BufferAttribute(arr, 2));
   }
   const modFadeV = sh => {
-    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec2 aModFade;');
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec2 aModFade; varying vec3 vModWN;');
+    if (sh.vertexShader.includes('#include <beginnormal_vertex>')) {
+      sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec3 _mn0 = objectNormal;
+        #ifdef USE_INSTANCING
+        _mn0 = mat3(instanceMatrix) * _mn0;
+        #endif
+        _mn0 = mat3(modelMatrix) * _mn0;
+        vModWN = dot(_mn0, _mn0) > 1e-8 ? normalize(_mn0) : vec3(0.0, 1.0, 0.0);`);
+    }
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
       float _modF = 1.0;
       bool _modCulled = false;
@@ -1090,24 +936,26 @@ function buildModules(LIST = ctx.MODB) {
   const matConc = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3.5 }), 'archC', sh => {
     modFadeV(sh);
     modBiasV(sh, 0.030);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vModWN;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
       vec2 wuvM = vec2(vWPos.x + vWPos.z, vWPos.y);
       float closeM = smoothstep(1.6, 6.5, uZoom);
       float detM = smoothstep(0.55, 1.55, uPpm);
       vec4 mp1 = texture2D(uWallPBR, wuvM * 0.24);
       vec4 mp2 = texture2D(uWallPBR, wuvM * 1.35);
-      float mAO = mix(0.78, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.2)) * mix(1.0, mp1.b * 0.65 + mp2.b * 0.35, (0.35 + 0.45 * closeM) * detM);
-      float mGrime = smoothstep(0.55, 0.9, fbm(wuvM * 0.14)) * 0.14 * detM;
+      float mAO = mix(0.76, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.2)) * mix(1.0, mp1.b * 0.65 + mp2.b * 0.35, (0.38 + 0.48 * closeM) * detM);
+      float mGrime = smoothstep(0.50, 0.88, fbm(wuvM * 0.14)) * 0.18 * detM;
+      float mBev = archBevelMask(normalize(vModWN), uZoom);
       float mBump = mp1.r * 0.5 + mp2.g * (0.25 + 0.45 * closeM);
       float mR = mix(mp1.a, mp2.a, 0.45 * closeM);
-      diffuseColor.rgb *= 0.94 * mAO * (1.0 - mGrime) * (1.0 - 0.22 * wetAt(vWPos.xz));`);
+      diffuseColor.rgb *= 0.94 * mAO * (1.0 - mGrime) * (1.0 - 0.22 * wetAt(vWPos.xz)) * (1.0 + 0.06 * mBev * (1.0 - uCel));`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { float bkM = 0.040 * (0.35 + 0.65 * closeM) * smoothstep(0.65, 1.65, uZoom) * (1.0 - smoothstep(0.04, 0.22, fwidth(wuvM.x)));
         vec2 dBM = clamp(vec2(dFdx(mBump), dFdy(mBump)), vec2(-0.16), vec2(0.16));
         normal = bumpN(-vViewPosition, normal, dBM * bkM * 14.0, faceDirection); }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float _farC = 1.0 - smoothstep(0.45, 1.45, uPpm);
-      roughnessFactor = mix(mix(0.76, 0.94, mR), 0.22, wetAt(vWPos.xz) * 0.74);
+      roughnessFactor = mix(mix(0.76, 0.94, mR), 0.32, wetAt(vWPos.xz) * 0.68);
       roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.86), _farC * 0.72);`);
   });
   const matMetal = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.46, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5.5 }), 'archM', sh => {
@@ -1127,7 +975,7 @@ function buildModules(LIST = ctx.MODB) {
         normal = bumpN(-vViewPosition, normal, dBM * bkM * 16.0, faceDirection); }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float _farM = 1.0 - smoothstep(0.45, 1.45, uPpm);
-      roughnessFactor = mix(mix(0.32, 0.58, mp1.a) + mWeath * 0.20, 0.16, wetAt(vWPos.xz) * 0.70);
+      roughnessFactor = mix(mix(0.32, 0.58, mp1.a) + mWeath * 0.20, 0.24, wetAt(vWPos.xz) * 0.68);
       roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.58), _farM * 0.78);`);
   });
   /* Window sits physically in front of Ruko cladding (o=0.23 > 0.19) with matching monotonic bias (0.042m > matConc 0.030m) */
@@ -1150,7 +998,7 @@ function buildModules(LIST = ctx.MODB) {
       isG = mix(isG, 0.78, _mAA);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float _farW = 1.0 - smoothstep(0.60, 1.55, uPpm);
-      roughnessFactor = mix(mix(0.56, 0.22, wetAt(vWPos.xz) * 0.65), mix(0.08, 0.42, _farW), isG);`);
+      roughnessFactor = mix(mix(0.56, 0.30, wetAt(vWPos.xz) * 0.62), mix(0.08, 0.42, _farW), isG);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       metalnessFactor = mix(0.06, 0.10, isG);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
@@ -1158,12 +1006,49 @@ function buildModules(LIST = ctx.MODB) {
       { float _ndvW = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
         float _frW = 0.10 + 0.90 * pow(1.0 - _ndvW, 3.0);
         float _zW = smoothstep(0.45, 1.15, uZoom);
-        radiance *= clamp(1.0 + isG * (0.30 + 0.85 * _frW) * (0.28 + 0.72 * _zW), 1.0, 1.85); }
+        radiance *= clamp(1.0 + isG * (0.30 + 0.85 * _frW) * (0.28 + 0.72 * _zW) * skyOccAt(vWPos.xz), 1.0, 1.80); }
       #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      float wLit = mix(step(0.42, hash12(wId * 3.17 + 1.3)), 0.48, _mAA);
-      vec3 wGlow = mix(mix(vec3(1.0, 0.72, 0.40), vec3(0.82, 0.92, 1.0), step(0.75, hash12(wId * 7.1))), vec3(0.96, 0.78, 0.50), _mAA * 0.7);
-      totalEmissiveRadiance += isG * mix(vec3(0.018, 0.022, 0.028), wGlow * 1.45 * wLit, uNight);`);
+      { float _hhW = uHour < 12.0 ? uHour + 24.0 : uHour;
+        float _wR1 = hash12(wId * 3.17 + 1.3), _wR2 = hash12(wId * 7.1 + 2.9);
+        float _wOn = 17.68 + _wR2 * 1.15, _wOff = 22.25 + _wR1 * 3.1;
+        float _wEve = smoothstep(_wOn, _wOn + 0.08, _hhW) * (1.0 - smoothstep(_wOff, _wOff + 0.10, _hhW));
+        float _wSub = step(0.68, _wR1) * smoothstep(28.35 + _wR2 * 0.5, 28.45 + _wR2 * 0.5, _hhW) * (1.0 - smoothstep(29.55, 29.85, _hhW));
+        float _wDusk = max(uNight, smoothstep(17.55, 18.10, _hhW) * (1.0 - smoothstep(29.65, 30.05, _hhW)));
+        float wLit = mix(step(0.38, _wR1) * max(_wEve, _wSub * 0.8), 0.48 * max(_wEve, _wSub * 0.5), _mAA) * _wDusk;
+        vec3 wGlow = mix(mix(vec3(1.0, 0.72, 0.40), vec3(0.84, 0.93, 1.0), step(0.74, _wR2)), vec3(0.96, 0.78, 0.50), _mAA * 0.7);
+        totalEmissiveRadiance += isG * mix(vec3(0.014, 0.018, 0.024), wGlow * 1.55, clamp(wLit, 0.0, 1.0)); }`);
+  });
+  /* Lit retail storefront glazing (cool 5500K minimarket / warm 2800K cafe / cyan McD curtain wall + interior depth & lower decal band!) */
+  const matShopWin = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4.5 }), 'archSW', sh => {
+    modFadeV(sh);
+    modBiasV(sh, 0.042);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+      float swMax = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+      float isPane = smoothstep(0.28, 0.42, swMax);
+      vec3 paneCol = diffuseColor.rgb;
+      float fy = fract(vWPos.y * 0.28);
+      float shelfBand = 0.78 + 0.22 * smoothstep(0.15, 0.65, sin(vWPos.y * 5.2 + vWPos.x * 0.8));
+      float decalMask = (1.0 - smoothstep(0.24, 0.34, fy)) * smoothstep(0.55, 0.80, swMax);
+      vec3 interiorDay = paneCol * mix(0.36, 0.62, shelfBand);
+      interiorDay = mix(interiorDay, paneCol * vec3(0.95, 0.86, 0.68) * 0.72, decalMask * 0.35);
+      diffuseColor.rgb = mix(diffuseColor.rgb, interiorDay, isPane);`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      float _farSW = 1.0 - smoothstep(0.60, 1.55, uPpm);
+      roughnessFactor = mix(0.54, mix(0.08, 0.36, _farSW), isPane);`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+      #if defined( RE_IndirectSpecular )
+      { float _ndvSW = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
+        float _frSW = 0.12 + 0.88 * pow(1.0 - _ndvSW, 3.0);
+        radiance *= clamp(1.0 + isPane * (0.28 + 0.82 * _frSW), 1.0, 1.80); }
+      #endif`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { float _hhS = uHour < 12.0 ? uHour + 24.0 : uHour;
+        float _sH = hash12(floor(vWPos.xz / 8.5) * 2.7 + 4.1);
+        float _sOn = 17.12 + _sH * 0.48;
+        float _sOff = mix(21.65 + _sH * 1.25, 29.85, step(0.82, _sH));
+        float _sGate = smoothstep(_sOn, _sOn + 0.07, _hhS) * (1.0 - smoothstep(_sOff, _sOff + 0.10, _hhS)) * max(uNight, smoothstep(17.08, 17.85, _hhS) * (1.0 - smoothstep(29.70, 30.10, _hhS)));
+        totalEmissiveRadiance += isPane * paneCol * mix(0.04, 1.72, _sGate) * shelfBand; }`);
   });
   const matProp = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6 }), 'archP', sh => {
     modFadeV(sh);
@@ -1171,9 +1056,11 @@ function buildModules(LIST = ctx.MODB) {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.86), (1.0 - smoothstep(0.45, 1.35, uPpm)) * 0.75);`);
   });
+  const MAT_MAP = { conc: matConc, metal: matMetal, win: matWin, shopWin: matShopWin, prop: matProp };
   const MAT_OF = { box: matConc, medBox: matConc, thinBox: matConc, rbox: matConc, medRbox: matConc, heli: matProp, col: matConc, medCol: matConc, thinCol: matConc, balc: matConc, corn: matConc, frame: matConc,
     ac: matMetal, awn: matMetal, roll: matMetal, grille: matMetal, blade: matMetal, dish: matMetal, stand: matMetal, tank: matMetal,
-    win: matWin, pot: matProp, cloth: matProp };
+    win: matWin, pot: matProp, cloth: matProp,
+    ...Object.fromEntries(Object.entries(EXTRA_MAT_KIND).map(([k, v]) => [k, MAT_MAP[v] || matProp])) };
   /* Axis-aware facade strip classification (sx = along wall, sy = height, sz = outward depth):
      Wide cladding walls, porte-cocheres, and macro crowns stay permanent (minZ=0); thin/med mullions, bands, fins, and luifels retract cleanly into the wall! */
   if (I.box) {
@@ -1225,60 +1112,19 @@ function buildModules(LIST = ctx.MODB) {
     const bl = new THREE.InstancedMesh(new THREE.SphereGeometry(0.55, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false }), MAST.length);
     MAST.forEach(([x, y, z, h], i) => { mm.setMatrixAt(i, M.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1))); bl.setMatrixAt(i, M.makeTranslation(x, y + h + 0.3, z)); });
     mm.castShadow = mm.receiveShadow = true; mm.computeBoundingSphere(); bl.computeBoundingSphere(); scene.add(mm, bl); BEACON.m = bl; }
-  /* 1-DRAW-CALL 2048x1536 (4x3 exact 512x512 cells + 16px gutter pad) ATLAS PAPAN BRAND RUKO JAKARTA 2026 */
+  /* 1-DRAW-CALL 2048x2560 (4x5 exact 512x512 cells + 16px gutter pad) PHOTO-ACCURATE 20-BRAND JAKARTA ATLAS */
   if (BRAND_SIGNS.length) {
-    const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1536;
-    const c = cv.getContext('2d'), cw0 = 512, ch0 = 512, padB = 16;
-    const drawCell = (idx, fn) => {
-      const col = idx % 4, row = Math.floor(idx / 4);
-      const x0 = col * cw0, y0 = row * ch0;
-      c.save(); c.beginPath(); c.rect(x0, y0, cw0, ch0); c.clip(); c.translate(x0, y0);
-      fn(cw0, ch0);
-      c.restore();
-      /* Edge bleed copy into outer pad strip so high mip levels stay locked inside each brand's palette */
-      c.save();
-      c.drawImage(cv, x0 + padB, y0 + padB, cw0 - padB * 2, 2, x0, y0, cw0, padB);
-      c.drawImage(cv, x0 + padB, y0 + ch0 - padB - 2, cw0 - padB * 2, 2, x0, y0 + ch0 - padB, cw0, padB);
-      c.restore();
-    };
-    const txt = (s, x, y, font, col, align = 'center') => { c.fillStyle = col; c.font = font; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(s, x, y); };
-    // 0: Indomaret
-    drawCell(0, (w, h) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h); c.fillStyle = '#0f56b8'; c.fillRect(0, 0, w, h * 0.16); c.fillStyle = '#f5c71a'; c.fillRect(0, h * 0.16, w, h * 0.10); c.fillStyle = '#d92323'; c.fillRect(0, h * 0.84, w, h * 0.16); txt('Indomaret', w * 0.5, h * 0.55, '900 84px sans-serif', '#0f56b8'); });
-    // 1: Alfamart
-    drawCell(1, (w, h) => { c.fillStyle = '#d91e24'; c.fillRect(0, 0, w, h); c.fillStyle = '#f7cb15'; c.fillRect(0, h * 0.76, w, h * 0.11); c.fillStyle = '#0f4fa8'; c.fillRect(0, h * 0.87, w, h * 0.13); txt('Alfamart', w * 0.5, h * 0.42, '900 92px sans-serif', '#ffffff'); });
-    // 2: Alfamidi
-    drawCell(2, (w, h) => { c.fillStyle = '#c8161d'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffffff'; c.fillRect(0, h * 0.72, w, h * 0.12); c.fillStyle = '#f4c41c'; c.fillRect(0, h * 0.84, w, h * 0.16); txt('Alfamidi', w * 0.5, h * 0.40, '900 90px sans-serif', '#ffffff'); });
-    // 3: Kopi Kenangan
-    drawCell(3, (w, h) => { c.fillStyle = '#18181b'; c.fillRect(0, 0, w, h); c.fillStyle = '#e5a938'; c.fillRect(0, h * 0.86, w, h * 0.14); c.fillStyle = '#d9262e'; c.beginPath(); c.arc(w * 0.14, h * 0.44, 34, 0, Math.PI * 2); c.fill(); txt('♥', w * 0.14, h * 0.47, '900 42px sans-serif', '#ffffff'); txt('KOPI KENANGAN', w * 0.56, h * 0.46, '800 46px sans-serif', '#ffffff'); });
-    // 4: Janji Jiwa
-    drawCell(4, (w, h) => { c.fillStyle = '#1e1a18'; c.fillRect(0, 0, w, h); c.strokeStyle = '#d8b25a'; c.lineWidth = 8; c.strokeRect(18, 18, w - 36, h - 36); txt('KOPI JANJI JIWA', w * 0.5, h * 0.42, '800 48px Georgia, serif', '#f2d388'); txt('JIWA TOAST', w * 0.5, h * 0.72, '700 30px sans-serif', '#d6c8b4'); });
-    // 5: Mixue
-    drawCell(5, (w, h) => { c.fillStyle = '#e61c24'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffffff'; c.beginPath(); c.arc(w * 0.17, h * 0.50, 56, 0, Math.PI * 2); c.fill(); txt('⛄', w * 0.17, h * 0.54, '700 66px sans-serif', '#e61c24'); txt('MIXUE', w * 0.60, h * 0.44, '900 84px sans-serif', '#ffffff'); txt('ICE CREAM & TEA', w * 0.60, h * 0.76, '700 26px sans-serif', '#ffe6e6'); });
-    // 6: Fore Coffee
-    drawCell(6, (w, h) => { c.fillStyle = '#0e5232'; c.fillRect(0, 0, w, h); txt('fore', w * 0.5, h * 0.42, '900 112px Georgia, serif', '#ffffff'); txt('C O F F E E', w * 0.5, h * 0.78, '700 32px sans-serif', '#c9ebd9'); });
-    // 7: Lawson
-    drawCell(7, (w, h) => { c.fillStyle = '#0e4c9c'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffffff'; c.fillRect(0, h * 0.74, w, h * 0.12); c.fillStyle = '#e02840'; c.fillRect(0, h * 0.86, w, h * 0.14); txt('LAWSON', w * 0.5, h * 0.42, '900 88px sans-serif', '#ffffff'); });
-    // 8: FamilyMart
-    drawCell(8, (w, h) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h); c.fillStyle = '#149448'; c.fillRect(0, 0, w, h * 0.20); c.fillStyle = '#1282cc'; c.fillRect(0, h * 0.80, w, h * 0.20); txt('FamilyMart', w * 0.5, h * 0.52, '900 76px sans-serif', '#1282cc'); });
-    // 9: Apotek K-24
-    drawCell(9, (w, h) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h); c.fillStyle = '#188e42'; c.fillRect(0, 0, w, h * 0.16); c.fillRect(0, h * 0.84, w, h * 0.16); c.fillRect(w * 0.08, h * 0.42, 68, 22); c.fillRect(w * 0.08 + 23, h * 0.42 - 23, 22, 68); txt('APOTEK K-24', w * 0.58, h * 0.52, '900 54px sans-serif', '#188e42'); });
-    // 10: Holland Bakery
-    drawCell(10, (w, h) => { c.fillStyle = '#163a78'; c.fillRect(0, 0, w, h); c.strokeStyle = '#e8b93a'; c.lineWidth = 10; c.strokeRect(14, 14, w - 28, h - 28); txt('Holland Bakery', w * 0.5, h * 0.52, '800 58px Georgia, serif', '#f5cf58'); });
-    // 11: JNE Express
-    drawCell(11, (w, h) => { c.fillStyle = '#104494'; c.fillRect(0, 0, w, h); c.fillStyle = '#d92228'; c.fillRect(0, h * 0.78, w, h * 0.22); txt('JNE', w * 0.30, h * 0.44, '900 96px sans-serif', '#ffffff'); txt('EXPRESS', w * 0.70, h * 0.46, '800 44px sans-serif', '#f5c71a'); });
-
-    const bTex = new THREE.CanvasTexture(cv);
-    bTex.colorSpace = THREE.SRGBColorSpace;
-    bTex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    const bTex = buildJakartaBrandAtlas(renderer);
     const bGeo = new THREE.PlaneGeometry(1, 1);
     const bCell = new Float32Array(BRAND_SIGNS.length * 2);
     for (let i = 0; i < BRAND_SIGNS.length; i++) {
       const idx = BRAND_SIGNS[i][6];
-      bCell[i * 2] = idx % 4;
-      bCell[i * 2 + 1] = 2 - Math.floor(idx / 4);
+      bCell[i * 2] = idx % BRAND_COLS;
+      bCell[i * 2 + 1] = (BRAND_ROWS - 1) - Math.floor(idx / BRAND_COLS);
     }
     bGeo.setAttribute('aBrandCell', new THREE.InstancedBufferAttribute(bCell, 2));
-    const bMat = patch(new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.32, metalness: 0.06, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -7 }), 'jktBrandSign', sh => {
+    const uStep = (1 / BRAND_COLS).toFixed(8), vStep = (1 / BRAND_ROWS).toFixed(8);
+    const bMat = patch(new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.30, metalness: 0.06, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -7 }), 'jktBrandSign', sh => {
       sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec2 aBrandCell;');
       sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
         float _bf = smoothstep(0.62, 1.12, uPpm);
@@ -1290,10 +1136,10 @@ function buildModules(LIST = ctx.MODB) {
       modBiasV(sh, 0.072);
       sh.vertexShader = rep(sh.vertexShader, '#include <uv_vertex>', `#include <uv_vertex>
         #ifdef USE_MAP
-        vMapUv = vec2((0.045 + vMapUv.x * 0.91 + aBrandCell.x) * 0.25, (0.045 + vMapUv.y * 0.91 + aBrandCell.y) * 0.33333333);
+        vMapUv = vec2((0.045 + vMapUv.x * 0.91 + aBrandCell.x) * ${uStep}, (0.045 + vMapUv.y * 0.91 + aBrandCell.y) * ${vStep});
         #endif`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * mix(0.14, 1.55, smoothstep(0.06, 0.72, uNight));`);
+        totalEmissiveRadiance += diffuseColor.rgb * mix(0.16, 1.58, smoothstep(0.06, 0.72, uNight));`);
     });
     const bMesh = new THREE.InstancedMesh(bGeo, bMat, BRAND_SIGNS.length);
     BRAND_SIGNS.forEach(([x, y, z, ang, sw, sh2], i) => {
@@ -1317,7 +1163,7 @@ function chunkInstanced(im, cell = 840) { const g = new Map(), m = new THREE.Mat
 /* builder geometri prosedural */
 class GB {
   constructor() { this.p = []; this.n = []; this.uv = []; this.t = []; this.i = []; this.f = []; this.m = []; this.meta = [0, 0, -1, 0]; }
-  v(x, y, z, n, u, w, t, info, fl) { this.p.push(x, y, z); this.n.push(...n); this.uv.push(u, w); this.t.push(...t); this.i.push(...info); this.f.push(fl); this.m.push(...this.meta); }
+  v(x, y, z, n, u, w, t, info, fl) { const m = this.meta; this.p.push(x, y, z); this.n.push(n[0], n[1], n[2]); this.uv.push(u, w); this.t.push(t[0], t[1], t[2]); this.i.push(info[0], info[1], info[2], info[3]); this.f.push(fl); this.m.push(m[0], m[1], m[2], m[3]); }
   walls(ring, y0, y1, info, fl) {
     let per = (info[0] * 37) % 11;
     for (let k = 0; k < ring.length; k++) {
@@ -1340,11 +1186,39 @@ class GB {
     quad4([ax1, ya1, az1, 0, 0], [ax2, ya1, az2, 0, w], [bx2, yb1, bz2, l, w], [bx1, yb1, bz1, l, 0], [0, 1, 0]);
   }
   cap(rings, y, info, fl) {
+    /* Fast path untuk atap 3 & 4 sudut konveks (~75% dari 96rb gedung Jakarta): nol alokasi Vector2 & nol ShapeUtils.triangulateShape! */
+    if (rings.length === 1) {
+      const r0 = rings[0], n0 = r0.length;
+      const emitTri = (pA, pB, pD) => {
+        const flip = (pB[1] - pA[1]) * (pD[0] - pA[0]) - (pB[0] - pA[0]) * (pD[1] - pA[1]) < 0;
+        const nU = [0, 1, 0], tU = [1, 0, 0];
+        this.v(pA[0], y, pA[1], nU, pA[0], pA[1], tU, info, fl);
+        if (flip) {
+          this.v(pD[0], y, pD[1], nU, pD[0], pD[1], tU, info, fl);
+          this.v(pB[0], y, pB[1], nU, pB[0], pB[1], tU, info, fl);
+        } else {
+          this.v(pB[0], y, pB[1], nU, pB[0], pB[1], tU, info, fl);
+          this.v(pD[0], y, pD[1], nU, pD[0], pD[1], tU, info, fl);
+        }
+      };
+      if (n0 === 3) { emitTri(r0[0], r0[1], r0[2]); return; }
+      if (n0 === 4) {
+        const a = r0[0], b = r0[1], c = r0[2], d = r0[3];
+        const s0 = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        const s1 = (c[0] - b[0]) * (d[1] - c[1]) - (c[1] - b[1]) * (d[0] - c[0]);
+        const s2 = (d[0] - c[0]) * (a[1] - d[1]) - (d[1] - c[1]) * (a[0] - d[0]);
+        const s3 = (a[0] - d[0]) * (b[1] - a[1]) - (a[1] - d[1]) * (b[0] - a[0]);
+        if ((s0 >= 0 && s1 >= 0 && s2 >= 0 && s3 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0 && s3 <= 0)) {
+          emitTri(a, b, c); emitTri(a, c, d); return;
+        }
+      }
+    }
     const c = rings[0].map(p => new THREE.Vector2(p[0], p[1])), holes = rings.slice(1).map(r => r.map(p => new THREE.Vector2(p[0], p[1])));
     const all = c.concat(...holes), tris = THREE.ShapeUtils.triangulateShape(c, holes);
+    const nU = [0, 1, 0], tU = [1, 0, 0];
     for (let [a, b, d] of tris) { const A = all[a], Bp = all[b], D = all[d];
       if ((Bp.y - A.y) * (D.x - A.x) - (Bp.x - A.x) * (D.y - A.y) < 0) [b, d] = [d, b];
-      for (const k of [a, b, d]) { const P = all[k]; this.v(P.x, y, P.y, [0, 1, 0], P.x, P.y, [1, 0, 0], info, fl); } }
+      for (const k of [a, b, d]) { const P = all[k]; this.v(P.x, y, P.y, nU, P.x, P.y, tU, info, fl); } }
   }
   capDown(rings, y, info, fl) {
     const c = rings[0].map(p => new THREE.Vector2(p[0], p[1])), holes = rings.slice(1).map(r => r.map(p => new THREE.Vector2(p[0], p[1])));

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export function initHeritageNorthWest(ctx) {
-  const { frame } = ctx.LK;
+  const { frame, offR, safeInset, hollowParapet } = ctx.LK;
   const {
     BID, FT, LMK, LMSKIP, ORN, REC, addDet, archGlassPBR, archSolidPBR, areaR, box, centroid, cyl, edges, ext, gable, goldM, hip, hoverable, insetRing, lampLM, matAndesite, matCourtBlue, matCourtGreen, matDarkCharc, mkGlowSignMat, obbOf, orient, patch, placeSignOnEdge, pts2, rep, scene, spireM, stallLM, stoneLM, w1Green, w1PO
   } = ctx;
@@ -11,6 +11,7 @@ export function initHeritageNorthWest(ctx) {
         const matColTerra  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc85226, roughness: 0.68, metalness: 0.04 }), 'colTer', { scale: 0.45, wetK: 0.24 });
         const matColMint   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b7a5d, roughness: 0.48, metalness: 0.08 }), 'colMnt', { scale: 0.38, wetK: 0.18 });
         const matColTeak   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b3120, roughness: 0.62, metalness: 0.05 }), 'colTek', { scale: 0.42, wetK: 0.22 });
+        const matPosZinc   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x808890, roughness: 0.44, metalness: 0.34 }), 'posZnc', { scale: 0.28, wetK: 0.14 });
         const matRagTile   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9ac6df, roughness: 0.28, metalness: 0.06 }), 'ragTil', { scale: 0.55, wetK: 0.15 });
         const matRagBlue   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x264488, roughness: 0.42, metalness: 0.08 }), 'ragBlu', { scale: 0.40, wetK: 0.18 });
         const matSolarPV   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x122238, roughness: 0.12, metalness: 0.38, ...w1PO }), 'solarPV', { floorH: 1.8, bayW: 1.1, envBoost: 1.55, nightLit: 0.02 });
@@ -25,6 +26,71 @@ export function initHeritageNorthWest(ctx) {
         const matKaiOrange = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe8641b, roughness: 0.38, metalness: 0.22 }), 'kaiOrg', { scale: 0.32, wetK: 0.16 });
         const matRedSide   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9a4c44, roughness: 0.76, metalness: 0.02 }), 'redSdw', { scale: 0.40, wetK: 0.25 });
         window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
+
+        /* Helper frame akurat sejajar sisi terpanjang poligon (NOL kemiringan PCA pada poligon L/H/U!),
+           atap limasan pintar sesuai sumbu panjang sayap, atap lengkung baja kolonial (Pos Bloc), & gable busur Art Deco! */
+        const edgeFrame = (ring, refUx = null, refUz = null) => {
+          const [cx, cz] = centroid(ring);
+          let ux = refUx, uz = refUz;
+          if (ux === null || uz === null) {
+            let bestL = 0; ux = 1; uz = 0;
+            for (let i = 0; i < ring.length; i++) {
+              const a = ring[i], b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+              if (l > bestL) { bestL = l; ux = dx / l; uz = dz / l; }
+            }
+          } else {
+            const l = Math.hypot(ux, uz) || 1; ux /= l; uz /= l;
+          }
+          const fr = frame(cx, cz, Math.atan2(uz, ux));
+          let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+          for (const [x, z] of ring) {
+            const du = (x - cx) * fr.u[0] + (z - cz) * fr.u[1], dv = (x - cx) * fr.v[0] + (z - cz) * fr.v[1];
+            if (du < u0) u0 = du; if (du > u1) u1 = du; if (dv < v0) v0 = dv; if (dv > v1) v1 = dv;
+          }
+          return Object.assign(fr, { u0, u1, v0, v1, L: u1 - u0, W: v1 - v0 });
+        };
+        const smartHip = (fr, u0, u1, v0, v1, ye, yr) => {
+          if ((u1 - u0) >= (v1 - v0)) return hip(fr, u0, u1, v0, v1, ye, yr);
+          const frRot = frame(fr.cx, fr.cz, fr.a + Math.PI * 0.5);
+          return hip(frRot, v0, v1, -u1, -u0, ye, yr);
+        };
+        const putHipWithRidge = (matRoof, fr, u0, u1, v0, v1, ye, yr, fid) => {
+          LMK.put(matRoof, smartHip(fr, u0, u1, v0, v1, ye, yr), fid);
+          const du = u1 - u0, dv = v1 - v0, uc = (u0 + u1) * 0.5, vc = (v0 + v1) * 0.5;
+          if (du >= dv) {
+            const rL = Math.max(0.4, du - dv);
+            LMK.put(matColCream, box(fr, uc, vc, yr - 0.10, rL + 0.35, 0.24, 0.38), fid);
+          } else {
+            const rL = Math.max(0.4, dv - du);
+            LMK.put(matColCream, box(fr, uc, vc, yr - 0.10, 0.38, 0.24, rL + 0.35), fid);
+          }
+        };
+        const barrelRoof = (fr, u0, u1, v0, v1, yBase, rise, segs = 14) => {
+          const sh = new THREE.Shape(), vc = (v0 + v1) * 0.5, hw = (v1 - v0) * 0.5;
+          sh.moveTo(-v1, 0);
+          sh.lineTo(-v0, 0);
+          for (let i = 1; i <= segs; i++) {
+            const v = v0 + (v1 - v0) * (i / segs), x = (v - vc) / hw;
+            sh.lineTo(-v, rise * Math.sqrt(Math.max(0, 1 - x * x * 0.92)));
+          }
+          sh.closePath();
+          const g = new THREE.ExtrudeGeometry(sh, { depth: u1 - u0, bevelEnabled: false, curveSegments: 1 });
+          g.rotateY(Math.PI / 2); g.translate(u0, yBase, 0); g.rotateY(fr.ry); g.translate(fr.cx, 0, fr.cz);
+          return g;
+        };
+        const archGable = (fr, u0, u1, vc, R, yBase, segs = 24) => {
+          const sh = new THREE.Shape();
+          sh.moveTo(-(vc + R), 0);
+          sh.lineTo(-(vc - R), 0);
+          for (let i = 1; i <= segs; i++) {
+            const ang = (i / segs) * Math.PI;
+            sh.lineTo(-(vc - R * Math.cos(ang)), R * Math.sin(ang));
+          }
+          sh.closePath();
+          const g = new THREE.ExtrudeGeometry(sh, { depth: u1 - u0, bevelEnabled: false, curveSegments: 1 });
+          g.rotateY(Math.PI / 2); g.translate(u0, yBase, 0); g.rotateY(fr.ry); g.translate(fr.cx, 0, fr.cz);
+          return g;
+        };
 
         /* Helper papan nama 3D berdiri/menempel berbasis mkGlowSignMat (100% aman ANGLE Metal) */
         const placeFreeSign = (x, y, z, w, h, ry, mat) => {
@@ -159,42 +225,80 @@ export function initHeritageNorthWest(ctx) {
           if (fid >= 0) Object.assign(FT[fid], { top: RH + 3, hTxt: '17,8 m (Schouwburg 1821)', hSrc: 'Gedung Kesenian Jakarta (J.C. Schultze, 1821): neoklasik putih, portiko 3 busur Korintia, atap terakota cerah, & huruf GEDUNG KESENIAN JAKARTA.' });
         });
 
-        /* 3) POS BLOC JAKARTA / GEDUNG FILATELI JAKARTA 1913 (r2084969 — 1:1 foto posbloc_0.jpg & posbloc_1.jpg!):
-              Warisan Art Deco–Kolonial putih menjaga 2 courtyard asli OSM, GABLE BUSUR SETENGAH LINGKARAN AGUNG menghadap Jl. Pos (-u)
-              dengan lis kaso kayu jati gelap + tulisan lengkung "GEDUNG FILATELI JAKARTA" + 4 PASANG KOLOM TUSCAN KEMBAR +
-              papan kotak hitam-emas "Pos Bloc" + atap monitor klerestori rangka baja melengkung + kubus duduk warna-warni! */
+        /* 3) POS BLOC JAKARTA / GEDUNG FILATELI JAKARTA 1913 (r2084969 — 100% akurat arsitektur nyata John van Hoytema!):
+              Warisan Art Deco–Kolonial putih dengan 2 COURTYARD ASLI OSM 100% TERBUKA KE LANGIT (NOL balok penutup/salib putih!),
+              fasad simetris Jl. Pos (+u) bergable busur setengah lingkaran proporsional (R = 6.2 m) + bingkai jati + fanlight kaca +
+              kanopi depan 4 pasang kolom Tuscan kembar + papan "GEDUNG FILATELI JAKARTA" & logo "Pos Bloc" hitam-emas,
+              sayap samping beratap terakota kolonial, & Great Hall belakang beratap LENGKUNG SENG BAJA BERUSUK + SKYLIGHT MONITOR! */
         { const pb = REC.b.find(b => b.id === 'r2084969');
           if (pb) {
-            const fid = BID.get(pb.id), rings = orient(pb.r.map(pts2)), outer = rings[0], holes = rings.slice(1), o = obbOf(outer);
-            const EH = 9.4;
+            const fid = BID.get(pb.id), rings = orient(pb.r.map(pts2)), outer = rings[0], holes = rings.slice(1);
+            /* Frame deterministik sejajar fasad Jl. Pos (v00=[651,-1848] -> v01=[703,-1876]): +u = NNW hadap Jl. Pos, +v = ENE hadap GKJ! */
+            const fPos = edgeFrame(outer, -0.4744, -0.8803);
+            const EH = 9.2, fU = fPos.u1, vC = (fPos.v0 + fPos.v1) * 0.5; // fU = +55.75, vC = -4.03 (pusat simetri fasad Jl. Pos!)
+            /* 1) Fondasi granit + dinding putih Art Deco–Kolonial menjaga KEDUA courtyard terbuka penuh! */
             LMK.put(stoneLM,     ext([outer, ...holes], -0.5, 1.15), fid);
             LMK.put(matColWhite, ext([outer, ...holes], 1.1, EH), fid);
-            /* Atap pelana-monitor klerestori rangka baja memanjang (posbloc_0.jpg!) + paviliun sudut bertingkat Art Deco */
-            LMK.put(matColWhite, ext([outer, ...holes], EH, EH + 0.95), fid);
-            LMK.put(matColTerra, box(o, 0, 0, EH + 0.85, o.L * 0.78, 1.65, o.W * 0.52), fid);
-            LMK.put(matColWhite, box(o, 0, 0, EH + 2.45, o.L * 0.72, 2.2, o.W * 0.24), fid); // monitor clerestory cahaya siang!
-            LMK.put(matSolarPV,  box(o, 0, 0, EH + 3.05, o.L * 0.73, 1.15, o.W * 0.255), fid);
-            /* Fasad depan agung menghadap Jl. Pos (-u): GABLE BUSUR SETENGAH LINGKARAN + kaso jati + 4 pasang kolom Tuscan + tangga marmer! */
-            const fU = o.u0 - 0.5;
-            const [arX, arZ] = o.P(fU, 0);
-            /* Busur putih setengah lingkaran agung + lis kayu jati gelap + pinakel Art Deco + tiang bendera! */
-            LMK.put(matColWhite, new THREE.CylinderGeometry(11.5, 11.5, 2.2, 24, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateY(o.ry).translate(arX, EH - 1.2, arZ), fid);
-            LMK.put(matColTeak,  new THREE.TorusGeometry(11.6, 0.35, 6, 24, Math.PI).rotateY(o.ry + Math.PI / 2).translate(arX - o.u[0] * 1.15, EH - 1.2, arZ - o.u[1] * 1.15), fid);
-            LMK.put(matColWhite, box(o, fU, 0, EH + 9.6, 1.8, 2.4, 3.6), fid); // pinakel mahkota Art Deco
-            LMK.put(spireM,      cyl(arX, arZ, EH + 11.8, 4.2, 0.08, 0.04, 6), fid);
-            /* Paviliun sudut bertingkat putih di kiri & kanan busur agung */
-            for (const sv of [-1, 1]) LMK.put(matColWhite, box(o, fU + 2.0, sv * 17.5, EH, 9.5, 2.6, 11.5), fid);
-            /* Kanopi datar berlis kaso kayu jati + 4 PASANG KOLOM TUSCAN KEMBAR (8 kolom!) + tangga marmer */
-            LMK.put(matColWhite, box(o, fU - 4.4, 0, -0.3, 9.2, 1.05, 24.5), fid);
-            LMK.put(matColTeak,  box(o, fU - 4.6, 0, 5.4, 9.6, 0.58, 25.4), fid);
-            LMK.put(matColWhite, box(o, fU - 4.6, 0, 5.95, 9.2, 0.25, 24.8), fid);
-            for (const dv of [-10.2, -3.6, 3.6, 10.2]) {
-              for (const dt of [-0.68, 0.68]) {
-                const [cxT, czT] = o.P(fU - 7.8, dv + dt);
-                LMK.put(matColWhite, cyl(cxT, czT, 1.05, 4.35, 0.32, 0.26, 10), fid);
+            LMK.put(matColCream, ext([offR(outer, 0.14), ...holes], 4.55, 4.92), fid); // sabuk Art Deco L2
+            LMK.put(matColWhite, ext([outer, ...holes], EH, EH + 0.85), fid); // parapet Art Deco keliling (tetap berlubang di kedua courtyard!)
+            /* 2) Atap sayap depan Jl. Pos (u: +40.5..+55.4) + 2 paviliun sudut Art Deco bertingkat simetris (ziggurat rendah)! */
+            LMK.put(matColTerra, smartHip(fPos, 40.5, fU - 0.35, fPos.v0 + 0.35, fPos.v1 - 0.35, EH + 0.15, EH + 2.85), fid);
+            for (const [va, vb] of [[fPos.v0, fPos.v0 + 10.6], [fPos.v1 - 10.6, fPos.v1]]) {
+              const vm = (va + vb) * 0.5, vw = vb - va;
+              LMK.put(matColWhite, box(fPos, fU - 5.2, vm, EH + 0.82, 10.6, 1.45, vw + 0.2), fid);
+              LMK.put(matColCream, box(fPos, fU - 5.2, vm, EH + 2.25, 10.9, 0.28, vw + 0.5), fid);
+            }
+            /* 3) Tiga sayap sempit pengapit 2 COURTYARD TERBUKA (u: +25.0..+40.7) -> hole1 & hole2 100% BEBAS ATAP! */
+            LMK.put(matColTerra, smartHip(fPos, 25.0, 40.8, fPos.v0 + 0.35, -23.85, EH + 0.15, EH + 2.15), fid); // sayap barat courtyard
+            LMK.put(matColTerra, smartHip(fPos, 25.0, 40.8, -16.15, 7.85, EH + 0.15, EH + 2.75), fid);           // galeri lobi tengah
+            LMK.put(matColTerra, smartHip(fPos, 25.0, 40.8, 16.20, fPos.v1 - 0.35, EH + 0.15, EH + 2.15), fid);  // sayap timur courtyard
+            /* 4) GREAT CREATIVE HALL BELAKANG (u: -23.4..+25.4) + SAYAP SW (u: -32.6..-23.2):
+                  Atap lengkung seng-baja kolonial berusuk (barrel vault) + monitor klerestori kaca ramping di puncak + sayap samping terakota! */
+            const vH0 = vC - 16.5, vH1 = vC + 16.5; // -20.53..+12.47 (lebar bentang hall 33 m, persis proporsi Great Hall!)
+            LMK.put(matPosZinc,  barrelRoof(fPos, -23.2, 25.4, vH0, vH1, EH + 0.18, 3.35, 14), fid);
+            for (let uR = -21.0; uR <= 23.5; uR += 6.4) {
+              LMK.put(matDarkCharc, barrelRoof(fPos, uR - 0.18, uR + 0.18, vH0 - 0.15, vH1 + 0.15, EH + 0.16, 3.52, 14), fid); // rusuk rangka baja eksterior
+            }
+            /* Monitor skylight klerestori kaca ramping di punggung kubah hall (lebar 4.6 m — elegan, NOL salib putih!) */
+            LMK.put(matDarkCharc, box(fPos, 1.0, vC, EH + 3.10, 41.0, 0.25, 4.9), fid);
+            LMK.put(matBoroGlass, box(fPos, 1.0, vC, EH + 3.32, 40.4, 0.88, 4.4), fid);
+            LMK.put(matPosZinc,   box(fPos, 1.0, vC, EH + 4.18, 41.6, 0.22, 5.2), fid);
+            /* Sayap samping kiri-kanan Great Hall + sayap ekstensi SW beratap terakota kolonial rendah di balik parapet */
+            LMK.put(matColTerra, smartHip(fPos, -23.4, 25.4, fPos.v0 + 0.35, vH0 + 0.2, EH + 0.15, EH + 2.05), fid);
+            LMK.put(matColTerra, smartHip(fPos, -23.4, 25.4, vH1 - 0.2, fPos.v1 - 0.35, EH + 0.15, EH + 2.05), fid);
+            LMK.put(matColTerra, smartHip(fPos, fPos.u0 + 0.35, -23.0, fPos.v0 + 0.35, 8.2, EH + 0.15, EH + 2.45), fid);
+            /* 5) FASAD DEPAN AGUNG JL. POS (+u = +55.75, berpusat tepat di vC = -4.03):
+                  Gable busur setengah lingkaran proporsional (R = 6.2 m) + bingkai jati + fanlight kaca + pinakel Art Deco + tiang bendera! */
+            LMK.put(matColWhite,  archGable(fPos, fU - 1.35, fU + 0.15, vC, 6.2, EH - 0.15, 24), fid);
+            LMK.put(matColTeak,   archGable(fPos, fU + 0.12, fU + 0.34, vC, 6.38, EH - 0.15, 24), fid);
+            LMK.put(matColWhite,  archGable(fPos, fU + 0.20, fU + 0.42, vC, 5.88, EH - 0.15, 24), fid); // cincin dalam putih membentuk bingkai jati rapi!
+            LMK.put(matBoroGlass, archGable(fPos, fU + 0.36, fU + 0.50, vC, 3.15, EH + 1.45, 18), fid); // jendela kipas kaca busur
+            LMK.put(matColWhite,  box(fPos, fU - 0.55, vC, EH + 5.75, 1.45, 1.35, 2.55), fid);          // pinakel mahkota Art Deco
+            const [fpX, fpZ] = fPos.P(fU - 0.55, vC);
+            LMK.put(spireM, cyl(fpX, fpZ, EH + 7.1, 3.6, 0.07, 0.04, 6), fid);
+            /* Deret jendela kolonial berbingkai jati & pilaster sepanjang fasad Jl. Pos & kedua sisi samping */
+            for (const dv of [-25.5, -20.5, -15.5, -11.5, 11.5, 15.5, 20.5, 25.5]) {
+              LMK.put(matColTeak,  box(fPos, fU + 0.08, vC + dv, 2.0, 0.18, 2.3, 1.65), fid);
+              LMK.put(matColTeak,  box(fPos, fU + 0.08, vC + dv, 5.5, 0.18, 2.4, 1.65), fid);
+              LMK.put(matColCream, box(fPos, fU + 0.16, vC + dv, 8.0, 0.32, 0.22, 2.10), fid);
+            }
+            for (const e of edges(outer, 14)) {
+              const nW = Math.min(14, Math.max(3, Math.floor(e.l / 5.4)));
+              for (let i = 1; i < nW; i++) {
+                LMK.put(matColTeak, box(e.fr, e.l * i / nW, -0.10, 5.4, 1.65, 2.35, 0.16), fid);
               }
             }
-            /* Papan lengkung "GEDUNG FILATELI JAKARTA" di bawah busur + Papan Hitam-Emas "Pos Bloc" di tengah lobi (persis posbloc_1.jpg!) */
+            /* Kanopi serambi depan Jl. Pos (+6.8 m ke pelataran, +4.8 m bebas trotoar!) + 4 PASANG KOLOM TUSCAN KEMBAR + tangga marmer */
+            LMK.put(matColWhite, box(fPos, fU + 3.4, vC, -0.3, 7.2, 1.05, 22.8), fid);
+            LMK.put(matColTeak,  box(fPos, fU + 3.6, vC, 5.15, 7.6, 0.50, 23.6), fid);
+            LMK.put(matColWhite, box(fPos, fU + 3.6, vC, 5.65, 7.3, 0.24, 23.0), fid);
+            for (const dv of [-9.4, -3.2, 3.2, 9.4]) {
+              for (const dt of [-0.62, 0.62]) {
+                const [cxT, czT] = fPos.P(fU + 6.45, vC + dv + dt);
+                LMK.put(matColWhite, cyl(cxT, czT, 1.05, 4.10, 0.28, 0.23, 10), fid);
+              }
+            }
+            /* Papan "GEDUNG FILATELI JAKARTA" di bawah busur & logo kotak hitam-emas "Pos Bloc" (hadap +u ke Jl. Pos!) */
             const matFilSign = mkGlowSignMat(768, 128, 'filateliSign', (c, w, h) => {
               c.clearRect(0, 0, w, h);
               c.fillStyle = '#1b1d1f'; c.font = '900 44px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -207,21 +311,24 @@ export function initHeritageNorthWest(ctx) {
               c.fillStyle = '#d8b44c'; c.font = 'bold 42px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
               c.fillText('Pos Bloc', w / 2, h * 0.78);
             }, 0.42);
-            const [fsX, fsZ] = o.P(fU - 1.35, 0);
-            placeFreeSign(fsX, EH + 6.4, fsZ, 12.2, 2.0, Math.atan2(-o.u[0], -o.u[1]), matFilSign);
-            const [pbX, pbZ] = o.P(fU - 1.45, 0);
-            placeFreeSign(pbX, 3.25, pbZ, 3.2, 3.2, Math.atan2(-o.u[0], -o.u[1]), matPosBlocLogo);
-            /* Kubus duduk kreatif warna-warni di courtyard Pos Bloc (persis posbloc_0.jpg!) */
-            const cubeCols = [0x1c4eb5, 0xb82438, 0xd8b24c, 0x7b2266];
+            const facePosAng = Math.atan2(fPos.u[0], fPos.u[1]);
+            const [fsX, fsZ] = fPos.P(fU + 0.58, vC);
+            placeFreeSign(fsX, EH + 0.55, fsZ, 10.6, 1.65, facePosAng, matFilSign);
+            const [pbX, pbZ] = fPos.P(fU + 7.52, vC);
+            placeFreeSign(pbX, 5.45, pbZ, 2.7, 2.7, facePosAng, matPosBlocLogo);
+            /* Pelataran batu hangat + kubus duduk kreatif warna-warni & payung kafe di KEDUA courtyard terbuka Pos Bloc! */
+            const cubeCols = [0x1c4eb5, 0xb82438, 0xd8b24c, 0x2a7a5c];
             for (const hl of holes) {
               const [hx, hz] = centroid(hl);
-              LMK.put(stoneLM, ext([hl.slice().reverse()], 0.04, 0.24), fid);
+              LMK.put(stoneLM, ext([hl.slice().reverse()], 0.04, 0.26), fid);
               for (let k = 0; k < 4; k++) {
-                const a = k * Math.PI / 2;
-                LMK.putC(stallLM, new THREE.BoxGeometry(1.3, 0.55, 1.3).translate(hx + Math.cos(a) * 2.2, 0.52, hz + Math.sin(a) * 2.2), fid, cubeCols[k]);
+                const a = k * Math.PI / 2 + 0.4;
+                LMK.putC(stallLM, new THREE.BoxGeometry(1.15, 0.52, 1.15).translate(hx + Math.cos(a) * 2.1, 0.52, hz + Math.sin(a) * 2.1), fid, cubeCols[k]);
               }
+              LMK.put(spireM, cyl(hx, hz, 0.26, 2.6, 0.06, 0.05, 6), fid);
+              LMK.put(matColCream, cyl(hx, hz, 2.75, 0.42, 1.85, 0.18, 8), fid); // payung kafe tengah courtyard
             }
-            if (fid >= 0) Object.assign(FT[fid], { top: EH + 14, hTxt: '14 m (Gedung Filateli 1913)', hSrc: 'Pos Bloc Jakarta / Gedung Filateli (1913): busur fasad agung, 4 pasang kolom Tuscan, papan Pos Bloc hitam-emas, & ruang kreatif.' });
+            if (fid >= 0) Object.assign(FT[fid], { top: EH + 8, hTxt: '15,2 m (Gedung Filateli 1913)', hSrc: 'Pos Bloc Jakarta / Gedung Filateli (John van Hoytema, 1913): fasad Art Deco–Kolonial berbusur setengah lingkaran, 4 pasang kolom Tuscan, 2 courtyard terbuka, & atap lengkung baja Great Hall.' });
           }
         }
 
@@ -237,11 +344,17 @@ export function initHeritageNorthWest(ctx) {
           const matPosSoff  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b4148, roughness: 0.62, metalness: 0.12 }), 'posSof', { scale: 0.35, wetK: 0.18 });
           const matPosBronz = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x453a2e, roughness: 0.34, metalness: 0.78 }), 'posBrz', { scale: 0.40, wetK: 0.18 });
           const matPosOrg   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeb5e1a, roughness: 0.36, metalness: 0.12 }), 'posOrg', { scale: 0.34, wetK: 0.16 });
-          /* 1) Sayap operasional & penghubung barat-laut pada poligon OSM penuh (tertanam -0.5..14.2 m) + lis oranye Pos Indonesia */
+          /* 1) Sayap operasional & penghubung barat-laut pada poligon OSM penuh (tertanam -0.5..15.1 m):
+                pakai safeInset/hollowParapet agar NOL atap oranye penuh & NOL distorsi skala pada poligon cekung! */
+          const nwGlass = safeInset(ring, 0.42);
           LMK.put(matPosClad,   ext([ring], -0.5, 4.4), fid);
-          LMK.put(matBoroGlass, ext([scaleR(ring, 0.985)], 4.4, 13.6), fid);
+          LMK.put(matBoroGlass, ext([nwGlass], 4.4, 13.8), fid);
           for (const yF of [4.3, 7.4, 10.5, 13.5]) LMK.put(matPosClad, ext([ring], yF, yF + 0.85), fid);
-          LMK.put(matPosOrg,    ext([scaleR(ring, 1.006)], 14.3, 14.85), fid);
+          /* Lis aksen oranye tipis Pos Indonesia hanya di tepi fasia (hollow parapet), atap datar abu-perak bersih + ruang mesin! */
+          LMK.put(matPosOrg,    hollowParapet(ring, 14.28, 14.68, 0.14, 0.65), fid);
+          LMK.put(matPosClad,   hollowParapet(ring, 14.66, 15.22, 0.02, 0.95), fid);
+          LMK.put(matPosSoff,   ext([safeInset(ring, 0.85)], 14.20, 14.55), fid);
+          LMK.put(matPosCrown,  box(frame(805.5, -1803.0, Math.atan2(0.2306, 0.973)), 0, 0, 14.55, 16.0, 1.75, 9.5), fid);
           /* 2) Badan Utama Oktagonal 5 Lantai (8 simpul oktagon persis OSM e5..e11, pusat [829, -1736], y = -0.5..17.8 m!) */
           const octCx = 829.0, octCz = -1736.0;
           const octRaw = [[794,-1762],[785,-1730],[803,-1699.5],[835,-1692],[864,-1708],[873,-1740.5],[856,-1770.5],[823.5,-1779.5]];
@@ -417,51 +530,153 @@ export function initHeritageNorthWest(ctx) {
             for (let i = 1; i < nW; i++) LMK.put(matColTeak, box(e.fr, e.l * i / nW, -0.14, 2.2, 1.45, 3.8, 0.18), fid);
           }
         });
-        /* 7 Gedung Kompleks Santa Ursula Jakarta: dinding putih kolonial + kusen HIJAU MINT (#3b7a5d) + atap genteng TERAKOTA ORANYE CERAH (#c85226)! */
-        for (const uId of ['w155112799', 'w501941727', 'w155242923', 'w501941686', 'w155112796', 'w501941706', 'w501941712']) {
-          addDet(uId, ({ r, fid, ring, o }) => {
-            const isChapel = (uId === 'w501941727');
-            const isMain = (uId === 'w501941686');
-            const EH = isChapel ? 9.6 : isMain ? 9.2 : 8.0;
-            const RH = EH + (isChapel ? 5.2 : 3.8);
-            LMK.put(stoneLM,     ext([ring], -0.4, 0.75), fid);
-            LMK.put(matColWhite, ext([ring], 0.7, EH), fid);
-            if (isChapel) {
-              const gCh = gable(o, o.u0, o.u1, o.W * 0.5, EH, RH, 0.5);
-              LMK.put(matColTerra, gCh.roof, fid); LMK.put(matColWhite, gCh.ends, fid);
-              for (const e of edges(ring, 8)) {
-                const nW = Math.max(3, Math.floor(e.l / 4.2));
-                for (let i = 1; i < nW; i++) ORN.gothicArch(e.fr, e.l * i / nW, -0.14, 2.2, 1.45, 4.8, fid);
-              }
-            } else {
-              LMK.put(matColTerra, hip(o, o.u0 - 0.5, o.u1 + 0.5, o.v0 - 0.5, o.v1 + 0.5, EH, RH), fid);
-              for (const e of edges(ring, 9)) {
-                const nW = Math.min(18, Math.max(2, Math.floor(e.l / 4.5)));
-                for (let i = 1; i < nW; i++) {
-                  LMK.put(matColMint, box(e.fr, e.l * i / nW, -0.14, 1.8, 1.6, 2.4, 0.16), fid);
-                  LMK.put(matColMint, box(e.fr, e.l * i / nW, -0.14, 5.2, 1.6, 2.4, 0.16), fid);
-                }
+        /* KOMPLEKS PENDIDIKAN SANTA URSULA JAKARTA (Yayasan Satya Bhakti, 1859 — Jl. Pos No. 2):
+           Seluruh 12 bangunan kampus direkonstruksi presisi mengikuti tapak poligon OSM asli (NOL piramida OBB menutup pelataran!):
+           dinding kolonial putih + kornis krem + kusen krepyak HIJAU MINT (#3b7a5d) + atap genteng TERAKOTA multi-sayap bersih! */
+        const putColonialWindows = (ring, EH, fid, twoTier = true) => {
+          for (const e of edges(ring, 7.5)) {
+            const nW = Math.min(20, Math.max(2, Math.floor(e.l / 4.4)));
+            for (let i = 1; i < nW; i++) {
+              const s = e.l * i / nW;
+              LMK.put(matColMint,  box(e.fr, s, -0.11, 1.65, 1.55, 2.35, 0.16), fid);
+              LMK.put(matColCream, box(e.fr, s, -0.18, 4.05, 1.85, 0.16, 0.24), fid);
+              if (twoTier && EH >= 7.8) {
+                LMK.put(matColMint,  box(e.fr, s, -0.11, 4.95, 1.55, 2.35, 0.16), fid);
+                LMK.put(matColCream, box(e.fr, s, -0.18, 7.35, 1.85, 0.16, 0.24), fid);
               }
             }
-            if (isMain) {
-              /* Papan nama hijau tua legendaris "SMP - SMA SANTA URSULA" (persis foto ursula_1.jpg, di 672, -1648 -> +39.8 m bebas jalan!) */
-              const matUrsSign = mkGlowSignMat(512, 192, 'santaUrsulaSign', (c, w, h) => {
-                c.fillStyle = '#1b4a32'; c.fillRect(0, 0, w, h);
-                c.strokeStyle = '#d4c48a'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
-                c.fillStyle = '#e8e4d4'; c.font = 'bold 26px sans-serif'; c.textAlign = 'center';
-                c.fillText('YAYASAN SATYA BHAKTI', w / 2, h * 0.28);
-                c.fillStyle = '#ffffff'; c.font = '900 38px Georgia,serif';
-                c.fillText('SMP - SMA SANTA URSULA', w / 2, h * 0.62);
-                c.fillStyle = '#c8d6cc'; c.font = '600 18px sans-serif';
-                c.fillText('JL. POS NO. 2 · JAKARTA PUSAT', w / 2, h * 0.85);
-              }, 0.35);
-              const fU = frame(672, -1648, 0.45);
-              for (const du of [-4.2, 4.2]) LMK.put(spireM, cyl(...fU.P(du, 0), -0.3, 4.2, 0.12, 0.12, 6), fid);
-              LMK.put(matColMint, box(fU, 0, 0, 2.2, 10.6, 3.8, 0.28), fid);
-              placeFreeSign(672 + fU.v[0] * 0.18, 4.1, -1648 + fU.v[1] * 0.18, 10.2, 3.6, Math.atan2(fU.v[0], fU.v[1]), matUrsSign);
+          }
+        };
+
+        /* 5A) GEDUNG UTAMA SMP & SMA SANTA URSULA (w501941686 — poligon biara 24 simpul mengelilingi pelataran tengah terbuka!):
+               6 sayap atap limasan terakota saling menyambung presisi 0.1 m mengikuti 24 simpul asli (0% menutupi pelataran & pohon tengah!) */
+        addDet('w501941686', ({ r, fid, ring }) => {
+          const EH = 8.8, ov = 0.44;
+          const fUrs = edgeFrame(ring, -0.4531, -0.8915); // +u = NNW hadap Jl. Pos, +v = ENE hadap Pos Bloc
+          LMK.put(stoneLM,     ext([ring], -0.4, 0.78), fid);
+          LMK.put(matColWhite, ext([ring], 0.74, EH), fid);
+          LMK.put(matColCream, ext([offR(ring, 0.20)], EH - 0.34, EH + 0.06), fid); // kornis atap kolonial
+          /* 6 sayap atap genteng terakota presisi mengikuti tapak H/U 24 simpul (pelataran tengah u:-21..+122, v:0..+29.5 100% TERBUKA!) */
+          putHipWithRidge(matColTerra, fUrs, -14.2, 122.05 + ov, 29.85 - ov, 43.94 + ov, EH, EH + 3.4, fid); // Sayap Panjang Timur (136x14m)
+          putHipWithRidge(matColTerra, fUrs, -46.66 - ov, -13.46 + ov, 24.54 - ov, 46.86 + ov, EH, EH + 4.1, fid); // Paviliun Sudut Tenggara
+          putHipWithRidge(matColTerra, fUrs, -37.56 - ov, -21.34 + ov, -31.57 - ov, 25.1 + ov, EH, EH + 3.5, fid); // Galeri Melintang Selatan
+          putHipWithRidge(matColTerra, fUrs, -31.02 - ov, -20.74 + ov, -41.14 - ov, -30.4, EH, EH + 2.7, fid);     // Anjungan Sudut Barat Daya
+          putHipWithRidge(matColTerra, fUrs, -21.5, -4.7, -31.02 - ov, -15.1, EH, EH + 3.0, fid);                  // Penghubung Tangga Barat A
+          putHipWithRidge(matColTerra, fUrs, -5.12 - ov, 4.59 + ov, -34.71 - ov, -14.7, EH, EH + 3.0, fid);        // Penghubung Tangga Barat B
+          putHipWithRidge(matColTerra, fUrs, -5.24 - ov, 70.78 + ov, -15.71 - ov, -0.50 + ov, EH, EH + 3.4, fid);  // Sayap Kelas Barat-Tengah (76x15m)
+          /* Jendela krepyak hijau mint 2 tingkat + deret pilaster serambi biara menghadap pelataran tengah! */
+          putColonialWindows(ring, EH, fid, true);
+          for (let du = 2; du <= 66; du += 5.2) {
+            LMK.put(matColWhite, box(fUrs, du, -0.15, 0.78, 0.62, EH - 0.8, 0.55), fid);
+          }
+          for (let du = -8; du <= 116; du += 5.4) {
+            LMK.put(matColWhite, box(fUrs, du, 29.55, 0.78, 0.62, EH - 0.8, 0.55), fid);
+          }
+          /* Gable lengkung kolonial SANCTA URSULA di fasad ujung utara Jl. Pos (u = +122.1, v = +36.9) */
+          LMK.put(matColWhite, archGable(fUrs, 121.6, 122.45, 36.9, 3.4, EH - 0.1, 18), fid);
+          LMK.put(matColCream, archGable(fUrs, 122.35, 122.58, 36.9, 3.55, EH - 0.1, 18), fid);
+          LMK.put(matColWhite, archGable(fUrs, 122.42, 122.64, 36.9, 3.15, EH - 0.1, 18), fid);
+          /* Taman semak rendah terawat di pelataran selatan biara (menghormati lapangan olahraga OSM asli di utara & 0% menabrak atap!) */
+          for (const [du, dv] of [[-12.0, 6.0], [-12.0, 15.0], [-12.0, 22.0], [15.0, 4.0], [15.0, 26.0]]) {
+            const [sx, sz] = fUrs.P(du, dv);
+            window.__EXTRA_SHRUBS.push([sx, 0.08, sz, du * 0.7, 1.35, 1.15, 1.35, 0.22, 0.50, 0.16]);
+          }
+          /* Papan nama hijau tua legendaris "SMP - SMA SANTA URSULA" di pelataran gerbang Jl. Pos No. 2 (643, -1841 -> bebas gedung & bebas jalan!) */
+          const matUrsSign = mkGlowSignMat(512, 192, 'santaUrsulaSign', (c, w, h) => {
+            c.fillStyle = '#1b4a32'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#d4c48a'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
+            c.fillStyle = '#e8e4d4'; c.font = 'bold 26px sans-serif'; c.textAlign = 'center';
+            c.fillText('YAYASAN SATYA BHAKTI', w / 2, h * 0.28);
+            c.fillStyle = '#ffffff'; c.font = '900 38px Georgia,serif';
+            c.fillText('SMP - SMA SANTA URSULA', w / 2, h * 0.62);
+            c.fillStyle = '#c8d6cc'; c.font = '600 18px sans-serif';
+            c.fillText('JL. POS NO. 2 · JAKARTA PUSAT', w / 2, h * 0.85);
+          }, 0.35);
+          const fU = frame(643, -1841, Math.atan2(-0.4531, 0.8915)); // sejajar tepi Jl. Pos, hadap NNW ke Jl. Pos!
+          for (const du of [-3.6, 3.6]) LMK.put(spireM, cyl(...fU.P(du, 0), -0.3, 3.8, 0.11, 0.11, 6), fid);
+          LMK.put(matColMint, box(fU, 0, 0, 1.85, 8.8, 3.1, 0.26), fid);
+          placeFreeSign(643 - fU.v[0] * 0.16, 3.4, -1841 - fU.v[1] * 0.16, 8.4, 2.9, Math.atan2(-fU.v[0], -fU.v[1]), matUrsSign);
+        });
+
+        /* 5B) GEDUNG KOLONIAL SELATAN SANTA URSULA (w155112799 — poligon bentuk-L 6 simpul tepat di belakang Katedral):
+               2 sayap atap limasan terakota saling potong presisi (NOL atap melayang di sudut pelataran kosong!) */
+        addDet('w155112799', ({ r, fid, ring }) => {
+          const EH = 8.4, ov = 0.45;
+          const fL = edgeFrame(ring, -0.9011, 0.4336);
+          LMK.put(stoneLM,     ext([ring], -0.4, 0.75), fid);
+          LMK.put(matColWhite, ext([ring], 0.72, EH), fid);
+          LMK.put(matColCream, ext([offR(ring, 0.18)], EH - 0.30, EH + 0.06), fid);
+          putHipWithRidge(matColTerra, fL, -3.54 - ov, 31.17 + ov, -17.32 - ov, 15.55 + ov, EH, EH + 3.8, fid); // Sayap Barat utama (35x33m)
+          putHipWithRidge(matColTerra, fL, -27.64 - ov, -2.5, 1.69 - ov, 15.55 + ov, EH, EH + 3.1, fid);        // Sayap Timur sempit (24x14m)
+          putColonialWindows(ring, EH, fid, true);
+        });
+
+        /* 5C) KAPEL NEO-GOTIK SANTA URSULA 1888 (w501941727): atap pelana curam terakota, jendela lancet runcing, butres dinding, & salib puncak putih! */
+        addDet('w501941727', ({ r, fid, ring }) => {
+          const EH = 9.4, RH = 14.8;
+          const fC = edgeFrame(ring);
+          LMK.put(stoneLM,     ext([ring], -0.4, 0.82), fid);
+          LMK.put(matColWhite, ext([ring], 0.78, EH), fid);
+          const gCh = gable(fC, fC.u0, fC.u1, fC.W * 0.5, EH, RH, 0.48);
+          LMK.put(matColTerra, gCh.roof, fid);
+          LMK.put(matColWhite, gCh.ends, fid);
+          LMK.put(matColCream, box(fC, (fC.u0 + fC.u1) * 0.5, 0, RH - 0.06, fC.L + 0.9, 0.26, 0.36), fid); // bubungan atap kapel
+          /* Salib Neo-Gotik putih di puncak gable kapel */
+          const [crX, crZ] = fC.P(fC.u1 - 0.2, 0);
+          LMK.put(matColWhite, cyl(crX, crZ, RH + 0.1, 2.4, 0.10, 0.08, 6), fid);
+          LMK.put(matColWhite, box(fC, fC.u1 - 0.2, 0, RH + 1.55, 0.18, 0.22, 1.35), fid);
+          for (const e of edges(ring, 8)) {
+            const nW = Math.max(3, Math.floor(e.l / 4.2));
+            for (let i = 1; i < nW; i++) {
+              ORN.gothicArch(e.fr, e.l * i / nW, -0.14, 2.2, 1.45, 4.8, fid);
+              LMK.put(matColWhite, box(e.fr, e.l * (i - 0.5) / nW, -0.25, 0.8, 0.65, EH - 1.2, 0.52), fid); // penopang butres Gotik
             }
+          }
+        });
+
+        /* 5D) 4 SAYAP PERSEGI HERITAGE SANTA URSULA (w155242923, w155112796, w501941706, w501941712) + 2 PAVILIUN PELATARAN (w501941687, w501941731):
+               Semuanya memakai edgeFrame sejajar dinding asli (NOL PCA miring!) + smartHip + kornis + jendela hijau mint! */
+        for (const [uId, EH, rise, twoT] of [
+          ['w155242923', 8.2, 3.6, true],
+          ['w155112796', 8.0, 3.0, true],
+          ['w501941706', 8.0, 3.3, true],
+          ['w501941712', 6.8, 2.8, false],
+          ['w501941687', 6.2, 2.9, false], // paviliun tengah di dalam pelataran terbuka w501941686!
+          ['w501941731', 6.6, 3.0, false], // paviliun kelas barat-tengah
+        ]) {
+          addDet(uId, ({ r, fid, ring }) => {
+            const fr = edgeFrame(ring), ov = 0.45;
+            LMK.put(stoneLM,     ext([ring], -0.4, 0.72), fid);
+            LMK.put(matColWhite, ext([ring], 0.68, EH), fid);
+            LMK.put(matColCream, ext([offR(ring, 0.16)], EH - 0.28, EH + 0.05), fid);
+            putHipWithRidge(matColTerra, fr, fr.u0 - ov, fr.u1 + ov, fr.v0 - ov, fr.v1 + ov, EH, EH + rise, fid);
+            putColonialWindows(ring, EH, fid, twoT);
           });
         }
+
+        /* 5E) 3 SAYAP CEKUNG/BENTUK-L KAMPUS SANTA URSULA (w501941700, w501941722, w155242921):
+               Atap limasan terakota multi-sayap presisi 2 kaki (NOL piramida OBB melayang!) */
+        addDet('w501941700', ({ r, fid, ring }) => {
+          const EH = 6.4, ov = 0.40, fr = edgeFrame(ring, -0.8824, 0.4706);
+          LMK.put(stoneLM, ext([ring], -0.4, 0.70), fid); LMK.put(matColWhite, ext([ring], 0.66, EH), fid);
+          putHipWithRidge(matColTerra, fr, 1.37 - ov, 12.16 + ov, -8.81 - ov, 10.42 + ov, EH, EH + 2.6, fid);
+          putHipWithRidge(matColTerra, fr, -13.75 - ov, 2.0, -8.81 - ov, -1.49 + ov, EH, EH + 2.2, fid);
+          putColonialWindows(ring, EH, fid, false);
+        });
+        addDet('w501941722', ({ r, fid, ring }) => {
+          const EH = 6.4, ov = 0.40, fr = edgeFrame(ring, 0.4396, 0.8982);
+          LMK.put(stoneLM, ext([ring], -0.4, 0.70), fid); LMK.put(matColWhite, ext([ring], 0.66, EH), fid);
+          putHipWithRidge(matColTerra, fr, -12.75 - ov, 13.43 + ov, -11.52 - ov, -1.01 + ov, EH, EH + 2.6, fid);
+          putHipWithRidge(matColTerra, fr, -12.75 - ov, -0.57 + ov, -1.6, 12.75 + ov, EH, EH + 2.6, fid);
+          putColonialWindows(ring, EH, fid, false);
+        });
+        addDet('w155242921', ({ r, fid, ring }) => {
+          const EH = 7.2, ov = 0.40, fr = edgeFrame(ring, -0.9024, 0.4309);
+          LMK.put(stoneLM, ext([ring], -0.4, 0.70), fid); LMK.put(matColWhite, ext([ring], 0.66, EH), fid);
+          putHipWithRidge(matColTerra, fr, -12.5, 41.63 + ov, -2.77 - ov, 5.06 + ov, EH, EH + 2.3, fid);
+          putHipWithRidge(matColTerra, fr, -19.87 - ov, -12.0, -5.91 - ov, 5.06 + ov, EH, EH + 2.5, fid);
+          putColonialWindows(ring, EH, fid, false);
+        });
 
         /* 6) STASIUN LAYANG KRL JUANDA (326.6, -1870.0, tepat di atas rel layang y = 9 m, tangent -1.628 rad -> 100% bebas kereta & jalan!):
               Concourse bawah (0..7.4 m) + peron kembar samping (v = ±4.0..±8.4 m, y = 10.1 m) bergaris kuning taktil +

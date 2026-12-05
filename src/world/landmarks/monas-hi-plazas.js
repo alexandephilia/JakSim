@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export function initMonasHIPlazas(ctx) {
+export async function initMonasHIPlazas(ctx) {
   const {
     ARCH, BID, FT, GB, ISQ, KAT_LATTICE, LATTICE, LK, LMK, LMSKIP, MODB, ORN, PICK, REC, addFeat, areaR, buildModules, buildingMat, centroid, domeM, flatPoly, goldM, groundMat, inRing, katLatticeM, lampLM, latticeD, latticeM, marble, monasFlameM, monasMarble, monasPlazaMat, orient, parseHex, pts2, scene, setMeta, spireM, squareLathe, stallLM, stoneLM, tileM, waterMat, winIsq, woodLM
   } = ctx;
@@ -15,7 +15,24 @@ export function initMonasHIPlazas(ctx) {
      gedungnya sudah digambar utuh (dengan parapet), part-nya menggandakan footprint & atap yang identik → z-fighting, atap berkedip.
      Aturan umum: part dengan id yang sama dengan gedung yang sudah digambar dilewati */
   const DRAWN_B = new Set(REC.b.filter(r => !r.hp && !r.mon && !r._skipOverlap).map(r => r.id));
-  const DRAWN_B_LIST = REC.b.filter(r => !r.hp && !r.mon && !r._skipOverlap && r.lm?.kind !== 'own').map(r => { const rg = orient(r.r.map(pts2))[0]; return { r, rg, c: centroid(rg) }; });
+  const DRAWN_BG = new Map();
+  for (const r of REC.b) {
+    if (r.hp || r.mon || r._skipOverlap || r.lm?.kind === 'own') continue;
+    const rg = r._ring || orient(r.r.map(pts2))[0], c = r._c || centroid(rg), k = Math.floor(c[0] / 96) + ',' + Math.floor(c[1] / 96);
+    let a = DRAWN_BG.get(k); if (!a) { a = []; DRAWN_BG.set(k, a); } a.push({ r, rg, c });
+  }
+  const hasCoveringDrawnB = (p, c) => {
+    const gx = Math.floor(c[0] / 96), gz = Math.floor(c[1] / 96);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const arr = DRAWN_BG.get((gx + dx) + ',' + (gz + dz));
+      if (!arr) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const b = arr[i];
+        if (Math.abs(b.c[0] - c[0]) < 85 && Math.abs(b.c[1] - c[1]) < 85 && (p.h <= b.r.h + 0.5 && (p.mh || 0) >= (b.r.mh || 0) - 0.5) && inRing(c[0], c[1], b.rg)) return true;
+      }
+    }
+    return false;
+  };
   const idSeed = id => {
     const s = String(id ?? '');
     let n = parseInt(s.slice(1), 10);
@@ -32,7 +49,7 @@ export function initMonasHIPlazas(ctx) {
     if (ctx.state.MONAS && (p.id === 'w1158893328' || p.id === 'w1158893330' || (p.pid === ctx.state.MONAS.r.id && p.rs === 'skillion'))) continue; /* inti dalam obelisk + blok redundan 114-115m + 12 blok skillion datar */
     const rings = orient(p.r.map(pts2)), c = centroid(rings[0]);
     if (!(ctx.state.MONAS && p.pid === ctx.state.MONAS.r.id) && !(ctx.state.ISTIQLAL && p.pid === ctx.state.ISTIQLAL.r.id)) {
-      if (DRAWN_B_LIST.some(b => Math.abs(b.c[0] - c[0]) < 85 && Math.abs(b.c[1] - c[1]) < 85 && (p.h <= b.r.h + 0.5 && (p.mh || 0) >= (b.r.mh || 0) - 0.5) && inRing(c[0], c[1], b.rg))) continue;
+      if (hasCoveringDrawnB(p, c)) continue;
     }
     if (ctx.state.MONAS && p.pid === ctx.state.MONAS.r.id && p.mh >= 6.5 && p.h <= 24.5 && Math.abs(areaR(rings[0])) > 400) { CAWAN.push([p.mh, p.h, Math.sqrt(Math.abs(areaR(rings[0]))) / 2, rings[0]]); continue; }
     const fid = p.pid && BID.has(p.pid) ? BID.get(p.pid) : addFeat('b', Object.assign({ t: 'building_part' }, p, { hs: p.hs }), c, p.h + 4);
@@ -129,9 +146,9 @@ export function initMonasHIPlazas(ctx) {
     /* part bertingkat (menara Keraton, The Plaza, GIST, dll.) dulu hanya prisma tanpa modul fasad → ikut generator fasad (pass kedua) */
     if (!mon && pH - p.mh > 12 && rings.length === 1 && A > 60) MODB_P.push({ isPart: true, r: Object.assign({}, p, { st: stP, rf: 0, fl: p.fl || 3.5, n: parent.n, h: pH }), ring: rings[0], c, seed, mh: p.mh, fac: [[rings[0], p.mh, pH]], top: rings[0], typ: pH >= 40 ? 'kantor' : 'komersial', A, major: pH >= 40 });
   }
-  /* Gabungkan building:part ke MODB lalu jalankan buildModules(MODB) SEKALI untuk seluruh gedung + part (nol duplicate RG/UG/material/mesh pass!) */
+  /* Gabungkan building:part ke MODB lalu jalankan buildModules(MODB) SEKALI untuk seluruh gedung + part (async time-sliced -> bebas freeze!) */
   if (MODB_P.length) MODB.push(...MODB_P);
-  buildModules(MODB);
+  await buildModules(MODB);
   if (CAWAN.length) { // ===== MONAS CAWAN + PELATARAN BAWAH + 4 TANGGA MONUMENTAL + SILANG MONAS & TAMAN MONAS =====
     CAWAN.sort((a, b) => a[0] - b[0]); const r0 = CAWAN[CAWAN.length - 1][3], ang = Math.atan2(r0[1][1] - r0[0][1], r0[1][0] - r0[0][0]) + Math.PI / 4;
     const [cx, cz] = centroid(r0), ctrl = [[6.01, CAWAN[0][2] * 0.97]]; CAWAN.forEach(([mh, h, hw]) => ctrl.push([h, hw]));
@@ -194,6 +211,12 @@ export function initMonasHIPlazas(ctx) {
       LMK.put(woodLM, new THREE.BoxGeometry(2.4, 0.1, 0.65).rotateY(ry).translate(bx, y0 + 0.52, bz), ctx.state.MONAS.id);
       LMK.put(woodLM, new THREE.BoxGeometry(2.4, 0.42, 0.09).rotateY(ry).translate(bx - Math.sin(ry) * 0.28, y0 + 0.82, bz - Math.cos(ry) * 0.28), ctx.state.MONAS.id);
       for (const sd of [-0.9, 0.9]) LMK.put(stoneLM, new THREE.BoxGeometry(0.18, 0.5, 0.6).translate(sd, 0.25, 0).rotateY(ry).translate(bx, y0, bz), ctx.state.MONAS.id);
+      if (ctx.WORLD_ANCHORS) {
+        const cr = Math.cos(ry), sr = Math.sin(ry), pYaw = ry - Math.PI / 2;
+        for (const lx of [-0.72, 0.0, 0.72]) {
+          ctx.WORLD_ANCHORS.seats.push({ x: bx + cr * lx + sr * 0.06, y: y0, z: bz - sr * lx + cr * 0.06, yaw: pYaw, kind: 'monas', occ: -1 });
+        }
+      }
     };
     /* 4 tangga monumental (Utara, Selatan, Timur, Barat): 14 undakan granit naik 0,22→6,01 m + pipi tangga marmer bertingkat + lampu + lereng rumput di samping tangga */
     for (let k = 0; k < 4; k++) {
@@ -285,7 +308,7 @@ export function initMonasHIPlazas(ctx) {
       for (const dL of [52, 74, 98, 124, 150, 174]) {
         for (const sd of [-1, 1]) {
           monasLamp(...cf.P(dL, sd * (dL < 74 ? 14.5 : 11.2)), YP, 5.0, true);
-          if (dL === 98 || dL === 148) monasBench(...cf.P(dL + 6, sd * 11.5), YP, -aCard + (sd > 0 ? 0 : Math.PI));
+          if (dL === 98 || dL === 150) monasBench(...cf.P(dL + 6, sd * 11.5), YP, -aCard + (sd > 0 ? 0 : Math.PI));
         }
       }
     }

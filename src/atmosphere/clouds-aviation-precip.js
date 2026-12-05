@@ -14,7 +14,7 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
   const scalePool = [0.40, 0.375, 0.355, 0.335, 0.315, 0.295, 0.275, 0.255];
   for (let i = scalePool.length - 1; i > 0; i--) { const j = Math.floor(Rc() * (i + 1)); [scalePool[i], scalePool[j]] = [scalePool[j], scalePool[i]]; }
   const anchors = [];
-  const xMin = SX0 + 170, xMax = SX1 - 170, zMin = SZ0 + 170, zMax = SZ1 - 170;
+  const xMin = SX0 + 230, xMax = SX1 - 230, zMin = SZ0 + 230, zMax = SZ1 - 230;
   /* 8 awan utama tersebar organik Poisson-Disk di seluruh diorama dengan jarak minimal >= 420 m agar celah langit & godrays lega */
   for (let f = 0; f < 8; f++) {
     let bx = rrc(xMin, xMax), bz = rrc(zMin, zMax), bestScore = -1;
@@ -31,13 +31,13 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
     const hScale = THREE.MathUtils.clamp(scalePool[f] + rrc(-0.012, 0.012), 0.25, 0.40);
     const hRad = hScale * CLOUD_SCALE_REF;
     const fSp = rrc(0.84, 1.16), fAng = windBaseAng + rrc(-0.55, 0.55);
-    const flatTgt = rrc(0.70, 1.70);
-    const densTgt = rrc(1.50, 2.00);
-    const edgeTgt = rrc(1.25, 1.85);
-    const detTgt  = rrc(0.85, 1.45);
+    const flatTgt = rrc(0.76, 1.65);
+    const densTgt = rrc(1.55, 2.05);
+    const edgeTgt = rrc(1.22, 1.78);
+    const detTgt  = rrc(0.88, 1.42);
     /* 6 hero clouds mulai matang variatif sementara 2 masih fase kondensasi awal (flatten 2.4, dens 0.45, edge 2.5) */
     const initSpawnP = f < 6 ? rrc(0.66, 0.98) : rrc(0.08, 0.36);
-    const spawnDur = rrc(6.0, 9.2);
+    const spawnDur = rrc(6.5, 9.8);
     const spawnEase = THREE.MathUtils.smoothstep(initSpawnP, 0.04, 1.0);
     const initFlat = THREE.MathUtils.lerp(2.40, flatTgt, spawnEase);
     const initDens = THREE.MathUtils.lerp(0.45, densTgt, spawnEase);
@@ -52,6 +52,8 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
       edgeTarget: edgeTgt, curEdge: initEdge,
       detTarget: detTgt, curDet: initDet,
       spawnT: initSpawnP * spawnDur, spawnDur,
+      evapK: 0, dissipating: false, evapDur: rrc(9.0, 12.5),
+      age: f * 24 + rrc(0, 22), maxAge: rrc(190, 310),
       swayVar: rrc(0.55, 1.45), swayFreq: rrc(0.78, 1.24), swaySpd: rrc(0.75, 1.25),
       stormSeed: 3.1 + f * 7.43 + Rc() * 4.2,
       sp: fSp, windVar: THREE.MathUtils.clamp(1.22 - (hRad - 66) / 380, 0.78, 1.22) * rrc(0.92, 1.08),
@@ -70,12 +72,12 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
     const sScale = THREE.MathUtils.clamp(hero.scaleBase * rrc(0.68, 0.80), 0.25, 0.31);
     const sRad = sScale * CLOUD_SCALE_REF;
     const dist = (hero.rad + sRad) * rrc(1.24, 1.56);
-    const flatTgt = rrc(0.75, 1.65);
-    const densTgt = rrc(1.50, 2.00);
-    const edgeTgt = rrc(1.25, 1.85);
-    const detTgt  = rrc(0.85, 1.45);
+    const flatTgt = rrc(0.78, 1.62);
+    const densTgt = rrc(1.55, 2.02);
+    const edgeTgt = rrc(1.22, 1.78);
+    const detTgt  = rrc(0.88, 1.42);
     const initSpawnP = k < 2 ? rrc(0.60, 0.94) : rrc(0.10, 0.38);
-    const spawnDur = rrc(5.5, 8.6);
+    const spawnDur = rrc(6.0, 9.2);
     const spawnEase = THREE.MathUtils.smoothstep(initSpawnP, 0.04, 1.0);
     const initFlat = THREE.MathUtils.lerp(2.40, flatTgt, spawnEase);
     const initDens = THREE.MathUtils.lerp(0.45, densTgt, spawnEase);
@@ -94,6 +96,8 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
       edgeTarget: edgeTgt, curEdge: initEdge,
       detTarget: detTgt, curDet: initDet,
       spawnT: initSpawnP * spawnDur, spawnDur,
+      evapK: 0, dissipating: false, detached: false, evapDur: rrc(8.0, 11.2),
+      age: k * 31 + rrc(0, 28), maxAge: rrc(175, 280),
       swayVar: rrc(0.60, 1.48), swayFreq: rrc(0.80, 1.26), swaySpd: rrc(0.78, 1.28),
       stormSeed: 61.3 + k * 9.17 + Rc() * 5.0,
       sp: hero.sp, windVar: rrc(0.92, 1.24), wOffX: 0, wOffZ: 0, upY: 0, swayPh: Rc() * 6.283,
@@ -122,15 +126,20 @@ const CLOUD_P = window.__cloud = {
     for (const c of CLOUDS) {
       c.spawnT = 0;
       c.alpha = 0;
+      c.evapK = 0;
+      c.dissipating = false;
+      c.detached = false;
+      c.age = 0;
+      c.maxAge = 185 + Math.random() * 120;
       c.scaleBase = c.role === 0 ? (0.25 + Math.random() * 0.15) : (0.25 + Math.random() * 0.06);
       c.rad = c.scaleBase * CLOUD_SCALE_REF;
       c.curFlat = 2.40;
-      c.flatTarget = 0.70 + Math.random() * 1.00;
+      c.flatTarget = 0.76 + Math.random() * 0.90;
       c.curDens = 0.45;
-      c.densTarget = 1.50 + Math.random() * 0.50;
+      c.densTarget = 1.55 + Math.random() * 0.50;
       c.curEdge = 2.50;
-      c.edgeTarget = 1.25 + Math.random() * 0.60;
-      c.detTarget = 0.85 + Math.random() * 0.60;
+      c.edgeTarget = 1.22 + Math.random() * 0.56;
+      c.detTarget = 0.88 + Math.random() * 0.54;
       c.curDet = c.detTarget * 0.76;
       c.swayVar = 0.55 + Math.random() * 0.90;
     }
@@ -152,6 +161,7 @@ const cloudU = {
   uShadeCol: { value: new THREE.Color(0.46, 0.56, 0.74) },
   uOpacity: { value: 0.98 },
   uStormK: { value: 0 },
+  uOvercastK: { value: 0 },
   uSunTrue: { value: new THREE.Vector3(0, 1, 0) },
   uMoonTrue: { value: new THREE.Vector3(0, 1, 0) },
   uTodPhase: { value: new THREE.Vector4(0, 0, 0, 0) },
@@ -160,20 +170,24 @@ const cloudU = {
   uClAnim: { value: CLOUDS.map(c => new THREE.Vector4(0, 0, 0, c.swayPh || 0)) },
   uClExtra: { value: CLOUDS.map(c => new THREE.Vector4(c.curFlat, c.swayVar, c.swayFreq, c.stormSeed)) },
   uClWOff: { value: new THREE.Vector3() },
-  uClWindV: { value: new THREE.Vector3(0.91, 0.41, 0.40) },
+  uClWindV: { value: new THREE.Vector3(0.91, 0.41, 0.24) },
   uClShapeP: { value: new THREE.Vector4(1.75, 1.50, 1.40, 0.48) },
-  uClDynP: { value: new THREE.Vector4(0.68, 4.5, 1.0, 0.40) },
+  uClDynP: { value: new THREE.Vector4(0.68, 4.5, 1.0, 0.24) },
   uClLightP: { value: new THREE.Vector4(1.0, 0.65, 0.40, 0.0) },
   uClLCol: { value: new THREE.Vector3(1.6, 1.5, 1.35) },
   uClAmbT: { value: new THREE.Vector3(0.42, 0.58, 0.88) },
   uClAmbB: { value: new THREE.Vector3(0.46, 0.50, 0.56) },
   uClHazeCol: { value: new THREE.Vector3(0.62, 0.74, 0.92) },
   uFlashCol: { value: new THREE.Vector3(0.82, 0.94, 1.52) },
+  uFlashCoreCol: { value: new THREE.Vector3(1.15, 1.24, 1.65) },
+  uFlashEnd: { value: new THREE.Vector3(0, 392, 0) },
   uFlashP: { value: new THREE.Vector4(0.11, 1.0, 360.0, 0.0) },
   uFlash2: { value: 0 },
   uFlash2Pos: { value: new THREE.Vector3(0, 440, 0) },
   uFlash2Col: { value: new THREE.Vector3(0.72, 0.86, 1.45) },
   uFlash2P: { value: new THREE.Vector4(0.06, 0.8, 480.0, 0.0) },
+  uBoltCol: { value: new THREE.Vector3(1.05, 1.15, 1.62) },
+  uBoltAge: { value: 0 },
   uClTrail: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 418, 0, 0)) }
 };
 const CL_PTR = { on: false, down: false, w: 0, clickPulse: 0, clickP: new THREE.Vector3(0, U.uClY.value + 32, 0), p: new THREE.Vector3(0, U.uClY.value + 32, 0), last: new THREE.Vector3(1e9, 0, 1e9), si: 0, stamps: Array.from({ length: 8 }, () => ({ p: new THREE.Vector3(), w: 0 })) };
@@ -222,7 +236,7 @@ if (RIVER_PATHS.length) {
   for (let i = 0; i < 16; i++) {
     let t = (i + 0.5) / 16 * totRL, rp = RIVER_PATHS[0];
     for (const r of RIVER_PATHS) { t -= r.pl.L; if (t <= 0) { rp = r; break; } }
-    BOATS.push({ rp, s: R() * rp.pl.L, d: R() < 0.5 ? 1 : -1, v: rr(1.35, 2.65), lat: rr(-0.22, 0.22) * Math.max(2.0, rp.w - 3.5), ph: R() * 6.28, col: new THREE.Color(pick(BOAT_PAL, BOAT_PAL.map(() => 1))) });
+    BOATS.push({ rp, s: R() * rp.pl.L, d: R() < 0.5 ? 1 : -1, v: rr(1.35, 2.65), lat: rr(-0.22, 0.22) * Math.max(2.0, rp.w - 3.5), ph: R() * 6.28, col: new THREE.Color(pick(BOAT_PAL, BOAT_PAL.map(() => 1))), wx: 0, wz: 0, vis: false });
   }
 }
 const boatMesh = new THREE.InstancedMesh(boatGeo, vehMat, Math.max(1, BOATS.length));
@@ -272,7 +286,9 @@ function stepAirAndWater(dt, t) {
       const x = _boatAt[0], z = _boatAt[1], tx0 = _boatAt[2], tz0 = _boatAt[3];
       const tx = tx0 * b.d, tz = tz0 * b.d;
       const bx = x + tz0 * b.lat, bz = z - tx0 * b.lat;
-      if (!inView(bx, bz, 55)) continue;
+      b.wx = bx; b.wz = bz;
+      if (!inView(bx, bz, 55)) { b.vis = false; continue; }
+      b.vis = true;
       const yaw = Math.atan2(-tz, tx);
       const bob = Math.sin(t * 2.4 + b.ph) * 0.045;
       _airQ.setFromAxisAngle(_pedY, yaw);
@@ -319,7 +335,7 @@ const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
         float dropT = (topH - c.y) / fall;
         c.xz = rc.xy + vec2(cos(ang), sin(ang)) * rad + w * dropT * 0.62;
         vec2 rSuv = mapUV(c);
-        float rSlab = smoothstep(0.015, 0.075, rSuv.x) * smoothstep(0.985, 0.925, rSuv.x) * smoothstep(0.015, 0.075, rSuv.y) * smoothstep(0.985, 0.925, rSuv.y);
+        float rSlab = smoothstep(0.0, 0.09, rSuv.x) * smoothstep(1.0, 0.91, rSuv.x) * smoothstep(0.0, 0.09, rSuv.y) * smoothstep(1.0, 0.91, rSuv.y);
         float topFade = smoothstep(topH, topH - 64.0, c.y);
         float radFade = 1.0 - smoothstep(rc.z * 0.40, rc.z * 0.82, length(c.xz - rc.xy - w * dropT * 0.36));
         /* Di overview, tirai hujan volumetrik 3D yang memimpin + jarum hujan halus tetap terbaca jelas di bawah awan! */
@@ -338,7 +354,7 @@ const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
         vec2 rawXZ = normXZ * boxXZ - w * ((boxY - c.y) / fall) * 0.85;
         c.xz = uRainC.xz + mod(rawXZ - uRainC.xz + boxXZ * 0.5, boxXZ) - boxXZ * 0.5;
         vec2 rSuv = mapUV(c);
-        float rSlab = smoothstep(0.015, 0.075, rSuv.x) * smoothstep(0.985, 0.925, rSuv.x) * smoothstep(0.015, 0.075, rSuv.y) * smoothstep(0.985, 0.925, rSuv.y);
+        float rSlab = smoothstep(0.0, 0.09, rSuv.x) * smoothstep(1.0, 0.91, rSuv.x) * smoothstep(0.0, 0.09, rSuv.y) * smoothstep(1.0, 0.91, rSuv.y);
         float locR = rainAt(c.xz);
         isStorm = clamp(max(uStormK, smoothstep(1.06, 1.32, locR)), 0.0, 1.0);
         float boxCov = boxXZ.x / max(uRainBox.x * 0.62, 1.0);
@@ -353,32 +369,37 @@ const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       vRW = p; vRUv = uv; vSt = isStorm;
       vA = intensity * mix(0.28, 0.50, isStorm) * (0.65 + 0.55 * aSeed.z);
       gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
-  fragmentShader: `${GLSL_COMMON} uniform sampler2D tDepth; uniform vec2 uOvlRes; uniform float uIsOrtho; varying float vA; varying vec3 vRW; varying vec2 vRUv; varying float vSt;
+  fragmentShader: `${GLSL_COMMON} uniform sampler2D tDepth; uniform vec2 uOvlRes; uniform float uIsOrtho; uniform vec3 uFlashCol; varying float vA; varying vec3 vRW; varying vec2 vRUv; varying float vSt;
     void main(){
       if (vA < 0.01) discard;
+      /* 3D world-space slab envelope (BUKAN screen-space scSky discard! Hujan di atas tepi Pasar Baru tetap nyambung utuh ke perut awan tanpa kepotong diagonal!) */
+      vec2 fSuv = mapUV(vRW);
+      float fSlab = smoothstep(-0.005, 0.055, fSuv.x) * smoothstep(1.005, 0.945, fSuv.x) * smoothstep(-0.005, 0.055, fSuv.y) * smoothstep(1.005, 0.945, fSuv.y);
+      if (fSlab < 0.01) discard;
       float scZ = texture2D(tDepth, gl_FragCoord.xy / max(uOvlRes, vec2(1.0))).r;
       bool scSky = uRevZ > 0.5 ? (scZ <= 0.00004) : (scZ >= 0.9992);
-      if (uIsOrtho > 0.5 && scSky) discard;
-      /* Soft-depth contact + ground fade: NOL garis hujan kepotong patah saat menyentuh atap gedung & aspal, dan tetap tampil di langit Perspektif! */
+      /* Soft-depth contact + ground fade: gedung tetap mengoklusi hujan di belakangnya, sementara hujan tinggi di atas tepi slab tidak pernah dipotong! */
       float dGap = uRevZ > 0.5 ? (gl_FragCoord.z - scZ) : (scZ - gl_FragCoord.z);
       float depthSoft = scSky ? 1.0 : smoothstep(0.0, uIsOrtho > 0.5 ? 0.0038 : 0.00025, dGap);
       float gndSoft = smoothstep(0.0, 7.5, vRW.y);
       if (depthSoft * gndSoft < 0.01) discard;
       float needle = smoothstep(0.0, 0.24, vRUv.y) * smoothstep(1.0, 0.16, vRUv.y) * smoothstep(0.5, 0.08, abs(vRUv.x - 0.5));
       if (needle < 0.02) discard;
-      float lampCatch = uNight > 0.02 ? texture2D(uLampTex, mapUV(vRW)).r * exp(-max(vRW.y, 0.0) / 48.0) * uNight : 0.0;
+      float lampCatch = uNight > 0.02 ? texture2D(uLampTex, clamp(fSuv, 0.0, 1.0)).r * exp(-max(vRW.y, 0.0) / 48.0) * uNight : 0.0;
       vec3 baseC = mix(vec3(0.76, 0.84, 0.94), vec3(0.90, 0.98, 1.18), uCel);
       vec3 sunRim = uSunCol * (0.36 * (1.0 - uNight));
       vec3 lampGlow = vec3(1.0, 0.78, 0.44) * lampCatch * 1.9;
-      vec3 flashGlow = vec3(0.92, 1.0, 1.50) * uFlash * 3.0;
+      vec3 flashGlow = uFlashCol * uFlash * 2.4;
       vec3 c = baseC * mix(0.92, 0.24, uNight) + sunRim + lampGlow + flashGlow;
-      float alpha = min(vA * needle * depthSoft * gndSoft * mix(1.0, 0.74, uNight) * (1.0 + lampCatch * 1.1 + uFlash * 1.4), mix(0.48, 0.72, vSt));
+      float alpha = min(vA * fSlab * needle * depthSoft * gndSoft * mix(1.0, 0.74, uNight) * (1.0 + lampCatch * 1.1 + uFlash * 1.4), mix(0.48, 0.72, vSt));
       gl_FragColor = vec4(c, alpha); }` });
+rainMat.uniforms.uFlashCol = cloudU.uFlashCol;
 const rain = new THREE.Mesh(rainGeo, rainMat); rain.frustumCulled = false; rain.layers.set(5); rain.renderOrder = 6; rain.visible = false; scene.add(rain);
 
 /* ---------- [GLSL VOLUMETRIC FORKED LIGHTNING + VOLUMETRIC FLASH COLUMN] ----------
-   Bukan LineBasicMaterial 1px! Ribbon quad 3D ber-GLSL dengan inti plasma HDR (tembus Kawase Bloom!) + korona biru-violet + kolom cahaya volumetrik! */
-const BOLT_SEGS = 44, boltGeo = new THREE.InstancedBufferGeometry();
+   Dirangkai 96 segmen fraktal midpoint-displacement, dirender SEBELUM komposit awan (cloudOvlPass -> readBuffer) agar muncul alami DARI DALAM perut awan (nol overlap di atas awan!)
+   + palet spektral adaptif Pagi / Siang / Sore / Malam + dart-leader propagation & ionized violet afterglow! */
+const BOLT_SEGS = 96, boltGeo = new THREE.InstancedBufferGeometry();
 boltGeo.copy(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0));
 const boltB0 = new Float32Array(BOLT_SEGS * 3), boltB1 = new Float32Array(BOLT_SEGS * 3), boltBW = new Float32Array(BOLT_SEGS * 4);
 const boltA0 = new THREE.InstancedBufferAttribute(boltB0, 3).setUsage(THREE.DynamicDrawUsage);
@@ -388,8 +409,8 @@ boltGeo.setAttribute('aB0', boltA0); boltGeo.setAttribute('aB1', boltA1); boltGe
 boltGeo.instanceCount = BOLT_SEGS;
 const boltMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  uniforms: { ...U, ...CLOUD_OVL_U, uBoltOp: { value: 0 } },
-  vertexShader: `${GLSL_COMMON} attribute vec3 aB0; attribute vec3 aB1; attribute vec4 aBW; uniform float uBoltOp; varying vec2 vUv; varying float vBr; varying float vOp; varying float vSd;
+  uniforms: { ...U, ...CLOUD_OVL_U, uBoltOp: { value: 0 }, uBoltCol: cloudU.uBoltCol, uFlashCol: cloudU.uFlashCol, uBoltAge: cloudU.uBoltAge, uTodPhase: cloudU.uTodPhase },
+  vertexShader: `${GLSL_COMMON} attribute vec3 aB0; attribute vec3 aB1; attribute vec4 aBW; uniform float uBoltOp; varying vec2 vUv; varying float vBr; varying float vOp; varying float vTop; varying float vSd;
     void main(){
       if (uBoltOp < 0.01 || aBW.x <= 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vOp = 0.0; return; }
       vec3 seg = aB1 - aB0; float len = max(length(seg), 0.01);
@@ -397,55 +418,80 @@ const boltMat = new THREE.ShaderMaterial({
       vec3 mid = (aB0 + aB1) * 0.5;
       vec3 toEye = isOrthographic ? uCamBack : normalize(cameraPosition - mid);
       vec3 side = normalize(cross(dir, toEye) + vec3(1e-5, 0.0, 0.0));
-      /* Lebar adaptif agar kilat tetap terbaca tegas dari overview maupun zoom in */
-      float w = aBW.x * mix(1.55, 0.65, smoothstep(0.5, 2.2, uZoom));
-      vec3 p = mix(aB0, aB1, position.y) + side * (position.x * w);
-      vUv = uv; vBr = aBW.y; vOp = uBoltOp * aBW.z; vSd = aBW.w;
+      /* Lebar adaptif + flare lembut di titik keluar perut awan (vTop -> 0) */
+      float w = aBW.x * mix(1.48, 0.62, smoothstep(0.5, 2.2, uZoom));
+      float topF = clamp(aBW.z + position.y * 0.035, 0.0, 1.0);
+      float emergeFlare = 1.0 + (1.0 - smoothstep(0.0, 0.14, topF)) * (1.0 - step(0.25, aBW.y)) * 0.55;
+      vec3 p = mix(aB0, aB1, position.y) + side * (position.x * w * emergeFlare);
+      vUv = uv; vBr = aBW.y; vOp = uBoltOp; vTop = topF; vSd = aBW.w;
       gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
-  fragmentShader: `${GLSL_COMMON} uniform sampler2D tDepth; uniform vec2 uOvlRes; varying vec2 vUv; varying float vBr; varying float vOp; varying float vSd;
+  fragmentShader: `${GLSL_COMMON} uniform sampler2D tDepth; uniform vec2 uOvlRes; uniform float uIsOrtho; uniform vec3 uBoltCol, uFlashCol; uniform float uBoltAge; uniform vec4 uTodPhase; varying vec2 vUv; varying float vBr; varying float vOp; varying float vTop; varying float vSd;
     void main(){
       if (vOp < 0.01) discard;
       float scZ = texture2D(tDepth, gl_FragCoord.xy / max(uOvlRes, vec2(1.0))).r;
-      if (uRevZ > 0.5 ? (gl_FragCoord.z < scZ) : (gl_FragCoord.z > scZ)) discard;
-      /* Micro-jitter listrik di sepanjang inti petir */
-      float zig = (fbm(vec2(vUv.y * 10.0 + vSd * 19.0, uTime * 35.0)) - 0.5) * 0.14;
+      bool scSky = uRevZ > 0.5 ? (scZ <= 0.00004) : (scZ >= 0.9992);
+      float dGap = uRevZ > 0.5 ? (gl_FragCoord.z - scZ) : (scZ - gl_FragCoord.z);
+      float depthSoft = scSky ? 1.0 : smoothstep(-0.0002, uIsOrtho > 0.5 ? 0.0022 : 0.00018, dGap);
+      if (depthSoft < 0.01) discard;
+      /* Return-stroke penuh dari dalam perut awan hingga atap kota (stepped leader fisik <2ms sudah tersambung!) + gelombang arus balik naik + ranting halus padam lebih cepat */
+      float surgeWave = 1.0 + 0.55 * exp(-pow((vTop - (1.0 - min(uBoltAge * 14.0, 1.0))) * 4.5, 2.0)) * (1.0 - smoothstep(0.18, 0.45, uBoltAge));
+      float branchFade = mix(1.0, max(0.0, 1.0 - uBoltAge * 0.72), vBr);
+      float coolK = smoothstep(0.45, 0.96, uBoltAge);
+      /* Micro-kink listrik frekuensi tinggi di sepanjang inti plasma */
+      float zig = (fbm(vec2(vUv.y * 12.0 + vSd * 23.0, uTime * 38.0)) - 0.5) * 0.13;
       float dx = abs(vUv.x - 0.5 + zig);
-      float core   = exp(-pow(dx * 11.5, 2.0));
+      float core   = exp(-pow(dx * 13.0, 2.0));
       float inner  = exp(-pow(dx * 4.8, 2.0));
-      float corona = exp(-pow(dx * 2.1, 2.0));
-      float endSoft = smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
-      vec3 col = vec3(4.5, 5.2, 7.2) * core + vec3(1.2, 1.9, 3.8) * inner + vec3(0.42, 0.58, 1.45) * corona * 0.65;
-      float a = clamp((core * 1.1 + corona * 0.55) * vOp * mix(1.0, 0.68, vBr) * endSoft, 0.0, 1.0);
+      float corona = exp(-pow(dx * 1.9, 2.0));
+      float endSoft = smoothstep(0.0, 0.035, vUv.y) * smoothstep(1.0, 0.965, vUv.y);
+      /* Inti putih-panas HDR + selubung spektral (Pagi cyan berkabut / Siang putih tajam / Sore violet-lilac / Malam kobalt elektrik!) */
+      vec3 hotCore = mix(vec3(11.5, 12.2, 14.5) * (0.45 + 0.55 * uBoltCol), vec3(2.8, 1.9, 5.2), coolK * 0.65);
+      vec3 sheathC = mix(uBoltCol * 4.2, vec3(1.05, 0.72, 2.35), coolK * 0.72);
+      vec3 auraC   = mix(uFlashCol * 1.75, vec3(0.62, 0.45, 1.55), coolK * 0.65);
+      float dayPunch = mix(1.58, 1.22, uNight);
+      float emergeGlow = (1.0 - smoothstep(0.0, 0.14, vTop)) * (1.0 - vBr) * 0.75;
+      float groundFlash = smoothstep(0.86, 1.0, vTop) * (1.0 - vBr) * 0.65;
+      vec3 col = (hotCore * core + sheathC * inner + auraC * corona * (0.78 + emergeGlow + groundFlash)) * dayPunch * surgeWave;
+      float a = clamp((core * 1.25 + inner * 0.68 + corona * (0.50 + emergeGlow * 0.35 + groundFlash * 0.30)) * vOp * branchFade * mix(1.0, 0.68, vBr) * endSoft * depthSoft, 0.0, 1.0);
       gl_FragColor = vec4(col * a, a); }`
 });
 const boltMesh = new THREE.Mesh(boltGeo, boltMat); boltMesh.frustumCulled = false; boltMesh.layers.set(5); boltMesh.renderOrder = 8; boltMesh.visible = false; scene.add(boltMesh);
 
-/* [VOLUMETRIC LIGHTNING FLASH SHAFT] Kolom cahaya volumetrik lembut menerangi tirai hujan & atmosfer di sekitar sambaran petir! */
+/* [VOLUMETRIC LIGHTNING FLASH SHAFT] Kolom cahaya volumetrik berbentuk kerucut dari titik keluar perut awan ke tirai hujan & kota! */
 const flashBeamGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
 const flashBeamMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  uniforms: { ...U, ...CLOUD_OVL_U, uFlashCol: cloudU.uFlashCol, uFlashP: cloudU.uFlashP },
-  vertexShader: `${GLSL_COMMON} uniform float uClY; uniform vec4 uFlashP; varying vec2 vUv;
+  uniforms: { ...U, ...CLOUD_OVL_U, uFlashCol: cloudU.uFlashCol, uFlashEnd: cloudU.uFlashEnd, uFlashP: cloudU.uFlashP, uTodPhase: cloudU.uTodPhase },
+  vertexShader: `${GLSL_COMMON} uniform float uClY; uniform vec3 uFlashEnd; uniform vec4 uFlashP; varying vec2 vUv; varying vec3 vWPos;
     void main(){
       if (uFlash < 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
       vec3 rt = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]) + vec3(1e-5, 0.0, 0.0));
-      float w = clamp(uFlashP.z, 180.0, 680.0) + uFlash * 150.0;
-      vec3 p = vec3(uFlashPos.x, 0.0, uFlashPos.z) + rt * (position.x * w) + vec3(0.0, position.y * (uClY - 12.0), 0.0);
-      vUv = uv; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
-  fragmentShader: `${GLSL_COMMON} uniform sampler2D tDepth; uniform vec2 uOvlRes; uniform float uIsOrtho; uniform vec3 uFlashCol; varying vec2 vUv;
+      float topY = max(uFlashEnd.y + 18.0, uClY - 40.0);
+      float w = clamp(uFlashP.z, 200.0, 740.0) * (1.15 - position.y * 0.28) + uFlash * 165.0;
+      vec3 baseP = vec3(uFlashEnd.x, 0.0, uFlashEnd.z);
+      vec3 p = baseP + rt * (position.x * w) + vec3(0.0, position.y * topY, 0.0);
+      vUv = uv; vWPos = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
+  fragmentShader: `${GLSL_COMMON} uniform sampler2D tDepth; uniform vec2 uOvlRes; uniform float uIsOrtho; uniform vec3 uFlashCol; uniform vec4 uTodPhase; varying vec2 vUv; varying vec3 vWPos;
     void main(){
       if (uFlash < 0.02) discard;
+      vec2 fSuv = mapUV(vWPos);
+      float fSlab = smoothstep(-0.04, 0.06, fSuv.x) * smoothstep(1.04, 0.94, fSuv.x) * smoothstep(-0.04, 0.06, fSuv.y) * smoothstep(1.04, 0.94, fSuv.y);
+      if (fSlab < 0.01) discard;
       float scZ = texture2D(tDepth, gl_FragCoord.xy / max(uOvlRes, vec2(1.0))).r;
       bool scSky = uRevZ > 0.5 ? (scZ <= 0.00004) : (scZ >= 0.9992);
-      if (uRevZ > 0.5 ? (gl_FragCoord.z < scZ) : (gl_FragCoord.z > scZ)) discard;
       float dGap = uRevZ > 0.5 ? (gl_FragCoord.z - scZ) : (scZ - gl_FragCoord.z);
-      float depthSoft = scSky ? 1.0 : smoothstep(0.0, uIsOrtho > 0.5 ? 0.0045 : 0.0003, dGap);
+      float depthSoft = scSky ? 1.0 : smoothstep(-0.001, uIsOrtho > 0.5 ? 0.0045 : 0.0003, dGap);
       if (depthSoft < 0.005) discard;
-      float xG = exp(-pow((vUv.x - 0.5) * 3.2, 2.0));
-      float yG = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
-      float rays = 0.72 + 0.28 * fbm(vec2(vUv.x * 14.0, vUv.y * 2.5 - uTime * 3.0));
-      float k = xG * yG * rays * uFlash * 0.36 * depthSoft;
-      gl_FragColor = vec4(uFlashCol * 0.85 * k, k); }`
+      /* Kerucut scatter: hotspot fokus tepat di bawah lubang keluar awan (vUv.y ~ 0.86) + tirai cahaya menyebar ke hujan di bawah */
+      float xCore = exp(-pow((vUv.x - 0.5) * mix(2.6, 4.4, vUv.y), 2.0));
+      float xWide = exp(-pow((vUv.x - 0.5) * 1.9, 2.0));
+      float cloudExit = exp(-pow((vUv.y - 0.90) * 4.2, 2.0)) * 0.72;
+      float yShaft = smoothstep(0.0, 0.24, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
+      float rays = 0.70 + 0.30 * fbm(vec2(vUv.x * 13.0, vUv.y * 2.4 - uTime * 3.2));
+      float mornFog = uTodPhase.x * (1.0 - uNight);
+      float todScale = mix(mix(0.30, 0.42, mornFog), 0.56, uNight);
+      float k = (xCore * yShaft * 0.85 + xWide * cloudExit) * rays * uFlash * todScale * depthSoft * fSlab;
+      gl_FragColor = vec4(uFlashCol * 0.92 * k, k); }`
 });
 const flashBeam = new THREE.Mesh(flashBeamGeo, flashBeamMat); flashBeam.frustumCulled = false; flashBeam.layers.set(5); flashBeam.renderOrder = 7; flashBeam.visible = false; scene.add(flashBeam);
 /* [OPSI A] Stiker asap/uap billboard jalanan dihapus — pasca-hujan cukup dari kilau aspal basah & pantulan genangan bersih! */
@@ -507,6 +553,6 @@ if (JET_ARR.length) { const JN = JET_ARR.length;
   const jets = new THREE.Mesh(jg, jm); jets.frustumCulled = false; jets.layers.set(1); scene.add(jets); REAL_JETS.push(jets); }
 
   Object.assign(ctx, {
-    AIR_JETS, AIR_HELIS, AVIATION_MESHES, BOLT_SEGS, CDBG, CLOUDS, CLOUD_OVL_U, CLOUD_P, CL_PTR, CN, REAL_JETS, airHaloMesh, airJetLights, airJetMesh, boatMesh, boltA0, boltA1, boltAW, boltB0, boltB1, boltBW, boltMat, boltMesh, cloudMesh, cloudU, cloudVeilMesh, cloudVeilU, contrailMesh, flashBeam, heliBeamMesh, heliMesh, heliRotorDiscMesh, heliRotorMesh, heliTailRotorMesh, jetBeamMesh, jetGeo, jetLightGeo, rain, rainMat, splash, steamMesh, stepAirAndWater, wakeMesh
+    AIR_JETS, AIR_HELIS, AVIATION_MESHES, BOATS, BOLT_SEGS, CDBG, CLOUDS, CLOUD_OVL_U, CLOUD_P, CL_PTR, CN, REAL_JETS, airHaloMesh, airJetLights, airJetMesh, boatMesh, boltA0, boltA1, boltAW, boltB0, boltB1, boltBW, boltMat, boltMesh, cloudMesh, cloudU, cloudVeilMesh, cloudVeilU, contrailMesh, flashBeam, heliBeamMesh, heliMesh, heliRotorDiscMesh, heliRotorMesh, heliTailRotorMesh, jetBeamMesh, jetGeo, jetLightGeo, rain, rainMat, splash, steamMesh, stepAirAndWater, wakeMesh
   });
 }

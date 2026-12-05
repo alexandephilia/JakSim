@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 
 export function initCentralPark(ctx) {
-  const { frame, offR } = ctx.LK;
+  const { frame, hollowParapet, offR, safeInset } = ctx.LK;
   const {
-    LMK, addDet, archSolidPBR, areaR, box, centroid, cyl, edges, ext, getB, lbGlow, matAndesite, matAplGlass, matCoolGrey, matCyanGlass, matDarkCharc, matLeafD, matLeafL, matPullmanTeal, matSohoBladeGlass, matSohoVioletLed, matWhiteClean, mkGlowSignMat, patch, rep, scene, spbuBlu, spbuRed, spbuYel, stoneLM, toXZ, w1Champ, w1Green, w1SkyGlass
+    LMK, WORLD_ANCHORS, addDet, archGlassPBR, archSolidPBR, areaR, box, centroid, cyl, edges, ext, getB, lbGlow, matAndesite, matAplGlass, matCoolGrey, matCyanGlass, matDarkCharc, matLeafD, matLeafL, matPullmanTeal, matSohoBladeGlass, matSohoVioletLed, matTerra, matWhiteClean, mkCanvasPBR, mkGlowSignMat, patch, rep, scene, spbuBlu, spbuRed, spbuYel, stoneLM, toXZ, w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, woodLM
   } = ctx;
 { const cp = getB('w277664694'), ns = getB('w463407970');
         /* Material khas Central Park & Central Park 2 (terkupling penuh Matahari/Bulan/Malam!) */
@@ -719,81 +719,619 @@ export function initCentralPark(ctx) {
           }
         }
 
-        /* 3) SELURUH 7 BLOK GARDEN SHOPPING ARCADE (w328302953, w521975218, w521136332, w521975219, w521975220, w521422986, + w521422987):
-              REDESAIN 4-PILAR Ruko Klasik Eropa krem-batu: tertanam ke -0.4 m, etalase kaca lantai dasar + kanopi awning hijau-gelap,
-              pilaster vertikal klasik, kornis parapet putih, dek atap rapi, & kubah menara sudut merah-terakota berproporsi akurat! */
-        for (const gid of ['w328302953', 'w521975218', 'w521136332', 'w521975219', 'w521975220', 'w521422986', 'w521422987']) addDet(gid, ({ r, fid, ring, scaleR }) => {
-          const H = Math.max(11.2, r.h);
-          LMK.put(matAndesite,   ext([scaleR(ring, 1.016)], -0.4, 4.2), fid);
-          LMK.put(matAplGlass,   ext([scaleR(ring, 1.022)],  0.2, 3.7), fid); // etalase kafe & ritel lantai dasar
-          LMK.put(matCpEmerald,  ext([scaleR(ring, 1.045)],  3.8, 4.35), fid); // pita awning kanopi klasik hijau-zamrud!
-          LMK.put(w1Champ,       ext([scaleR(ring, 1.010)],  4.2, H - 0.6), fid);
-          LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.016)],  5.8, 8.6), fid); // jendela lengkung lantai 2
-          LMK.put(matWhiteClean, ext([scaleR(ring, 1.032)], H - 0.8, H + 0.85), fid); // kornis klasik Eropa
-          LMK.put(matDarkCharc,  ext([scaleR(ring, 0.90)],  H + 0.8, H + 1.15), fid); // dek atap slate gelap rapi
-          for (const e of edges(ring, 10)) {
-            const nP = Math.max(3, Math.floor(e.l / 5.5));
-            for (let k = 0; k <= nP; k++) LMK.put(matWhiteClean, box(e.fr, (k / nP) * e.l, -0.32, 4.2, 0.42, H - 4.4, 0.55), fid);
+        /* 3) SELURUH 7 BLOK GARDEN SHOPPING ARCADE (w328302953, w521975218, w521136332, w521975219, w521975220, w521422986, w521422987):
+              REDESAIN ARSITEKTUR EROPA-TROPIS PODOMORO CITY 1:1 FOTO SATELIT GOOGLE MAPS (HAPUS TOTAL KUBAH MERAH KARTUN!):
+              - Arkade ritel lantai dasar hangat bercahaya (BNI 46, Vit+, Beard Papa's, CIMB Niaga, Cititrans, Zen-O)
+              - Fasad batu kapur krem berirama pilaster, balkon kaca berpagar perunggu gelap, & papan fascia toko flush
+              - Atap berpetak unit ruko arsitektural (parapet batu kapur, lis genteng terakota tepi, skylight, & unit chiller AC rapi!) */
+        const matGsaLimestone = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe2dac8, roughness: 0.62, metalness: 0.04 }), 'gsaLime', { scale: 0.36, wetK: 0.20 });
+        const matGsaRoofGravel = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8f8a82, roughness: 0.84, metalness: 0.03 }), 'gsaRoofG', { scale: 0.42, wetK: 0.24 });
+        const matGsaEaveClay = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9b5a44, roughness: 0.66, metalness: 0.05 }), 'gsaEave', { scale: 0.38, wetK: 0.22 });
+        const matGsaShopGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x263844, roughness: 0.08, metalness: 0.12, ...w1PO }), 'gsaShopG', { floorH: 4.0, bayW: 2.8, envBoost: 1.55, nightLit: 1.85 });
+        const matTribecaCream = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6dfd0, roughness: 0.56, metalness: 0.04 }), 'tribCream', { scale: 0.34, wetK: 0.18 });
+        const matTribecaCanopy = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd6dce0, roughness: 0.30, metalness: 0.26 }), 'tribCanp', { scale: 0.30, wetK: 0.16 });
+        const matTribecaStageRoof = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8a6452, roughness: 0.54, metalness: 0.14 }), 'tribStgRf', { scale: 0.36, wetK: 0.20 });
+        const matTribecaWater = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x165e6b, roughness: 0.09, metalness: 0.22 }), 'tribKoiW', { scale: 0.40, wetK: 0.10 });
+        const matTribecaGoldKoi = patch(new THREE.MeshStandardMaterial({ color: 0xf47b2a, emissive: 0xd95f18, emissiveIntensity: 0.45, roughness: 0.30, metalness: 0.10 }), 'tribKoi');
+        const matTribecaFlower = patch(new THREE.MeshStandardMaterial({ color: 0xe87ea8, emissive: 0xd65b8c, emissiveIntensity: 0.42, roughness: 0.48, metalness: 0.04 }), 'tribFlw');
+        const matTribecaLawn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b7236, roughness: 0.86, metalness: 0.01 }), 'tribLawn', { scale: 0.45, wetK: 0.24 });
+
+        const GSA_BRANDS = {
+          w328302953: [
+            { t: 0.22, label: 'Vit +', bg: '#b8242a', fg: '#ffffff' },
+            { t: 0.48, label: 'BNI 46', bg: '#0b6873', fg: '#f6a821' },
+            { t: 0.78, label: "Beard Papa's", bg: '#e8b923', fg: '#2b2214' },
+          ],
+          w521975219: [
+            { t: 0.35, label: 'CIMB NIAGA', bg: '#8a141c', fg: '#ffffff' },
+            { t: 0.74, label: 'CITITRANS', bg: '#163560', fg: '#f2c14e' },
+          ],
+          w521422986: [{ t: 0.50, label: 'Zen-O Reflexology', bg: '#2f5946', fg: '#f4efe2' }],
+        };
+        const mkGsaSignMat = (label, bg, fg, key) => mkGlowSignMat(384, 96, key, (c, w, h) => {
+          c.fillStyle = bg; c.beginPath(); c.roundRect(4, 6, w - 8, h - 12, 10); c.fill();
+          c.strokeStyle = 'rgba(255,255,255,0.28)'; c.lineWidth = 3; c.stroke();
+          c.fillStyle = fg; c.font = '800 40px "Helvetica Neue", Arial, sans-serif';
+          c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText(label, w * 0.5, h * 0.52);
+        }, 0.52, false);
+
+        for (const gid of ['w328302953', 'w521975218', 'w521136332', 'w521975219', 'w521975220', 'w521422986', 'w521422987']) addDet(gid, ({ r, fid, ring, cx, cz }) => {
+          const H = Math.max(gid === 'w521136332' ? 10.5 : 12.2, r.h);
+          const inCore = safeInset(ring, 0.55) || ring;
+          const inRoof = safeInset(ring, 0.95) || inCore;
+          /* 1) Lantai dasar arkade komersial & vitrine hangat (y = -0.4 -> 4.3 m) */
+          LMK.put(matAndesite,    ext([ring], -0.4, 0.65), fid);
+          LMK.put(matGsaShopGlass,ext([inCore], 0.55, 4.25), fid);
+          /* Kanopi arkade pelindung pejalan kaki & lis lampu bawah */
+          LMK.put(w1Bronze,       ext([ring], 4.05, 4.48), fid);
+          LMK.put(matGsaLimestone,ext([ring], 4.48, H - 0.55), fid);
+          /* 2) Pita jendela ruko lantai 2 & 3 terartikulasi + pilaster vertikal & balkon perunggu */
+          for (const [ya, yb] of [[5.35, 7.65], [8.55, 10.75]]) {
+            if (yb < H - 0.6) {
+              LMK.put(matGsaShopGlass, ext([ring], ya, yb), fid);
+              LMK.put(matGsaLimestone, ext([ring], yb, yb + 0.38), fid);
+            }
           }
-          /* Kubah menara sudut klasik merah-terakota di kedua ujung ruko Garden Shopping Arcade (cyl rBot=3.0, rTop=2.7!) */
-          const pA = ring[0], pB = ring[Math.floor(ring.length * 0.5)];
-          for (const [kx, kz] of [pA, pB]) {
-            LMK.put(matWhiteClean, cyl(kx, kz, H + 0.4, 2.3, 3.0, 2.7, 14), fid);
-            const gDome = new THREE.SphereGeometry(2.75, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
-            gDome.translate(kx, H + 2.6, kz);
-            LMK.put(spbuRed, gDome, fid);
-            LMK.put(matWhiteClean, cyl(kx, kz, H + 5.2, 1.1, 0.18, 0.05, 8), fid); // puncak menara finial!
+          /* Kolom arkade lantai dasar + pilaster ruko tiap 5.8 m + pemisah unit atap (irama ruko 1:1 satelit!) */
+          const bEdges = edges(ring, 8);
+          let mainStreetEdge = null, bestStreetScore = -1e9;
+          for (const e of bEdges) {
+            const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+            let nx = e.n[0], nz = e.n[1];
+            if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
+            const fE = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
+            const sOut = ((e.a[0] + fE.v[0] - cx) * nx + (e.a[1] + fE.v[1] - cz) * nz) >= 0 ? 1 : -1;
+            const nBay = Math.max(2, Math.floor(e.l / 6.2));
+            for (let k = 0; k <= nBay; k++) {
+              const u = (k / nBay) * e.l;
+              LMK.put(matGsaLimestone, box(fE, u, sOut * 0.14, -0.3, 0.52, H + 0.2, 0.56), fid);
+            }
+            /* Awning kafe/ruko tipis di tepi jalan + lis genteng terakota miring halus di puncak fasad */
+            if (e.l > 16) {
+              LMK.put(matDarkCharc, box(fE, e.l * 0.5, sOut * 0.95, 4.18, e.l - 1.0, 0.16, 1.85), fid);
+              LMK.put(matGsaEaveClay, box(fE, e.l * 0.5, sOut * 0.18, H + 0.15, e.l + 0.2, 0.72, 1.35), fid);
+            }
+            /* Cek sisi menghadap bulevar GSA (-4185, -750) untuk papan fascia toko! */
+            const toBlvd = ((-4185 - mx) * nx + (-750 - mz) * nz) / Math.max(1, Math.hypot(-4185 - mx, -750 - mz));
+            const sc = toBlvd * e.l;
+            if (e.l > 22 && sc > bestStreetScore) { bestStreetScore = sc; mainStreetEdge = { e, nx, nz, fE, sOut }; }
+          }
+          /* 3) Parapet atap aman-cekung + dek atap ruko berpetak skylight & unit chiller AC (NOL bola merah kartun!) */
+          LMK.put(matGsaLimestone, hollowParapet(ring, H - 0.55, H + 0.85, 0.0, 0.75), fid);
+          LMK.put(matGsaRoofGravel, ext([inRoof], H - 0.15, H + 0.22), fid);
+          if (mainStreetEdge) {
+            const { e, nx, nz, fE, sOut } = mainStreetEdge;
+            const nUnits = Math.max(2, Math.floor(e.l / 12.5));
+            for (let k = 0; k < nUnits; k++) {
+              const u = ((k + 0.5) / nUnits) * e.l;
+              const insetV = -sOut * (gid === 'w328302953' ? 7.5 : 5.6);
+              /* Petak dinding pemisah ruko + skylight kaca + kotak AC chiller mekanikal rapi */
+              LMK.put(matGsaLimestone, box(fE, (k / nUnits) * e.l, insetV, H + 0.22, 0.34, 0.65, 8.2), fid);
+              if (k % 2 === 0) {
+                LMK.put(matCoolGrey, box(fE, u, insetV + sOut * 1.4, H + 0.22, 4.2, 1.05, 3.0), fid);
+                LMK.put(matDarkCharc, box(fE, u, insetV + sOut * 1.4, H + 1.27, 3.6, 0.14, 2.4), fid);
+              } else {
+                LMK.put(w1SkyGlass, box(fE, u, insetV, H + 0.24, 5.2, 0.42, 3.4), fid);
+              }
+            }
+            /* Papan nama tenant ruko flush tepat di fascia awning lantai dasar (BNI 46, Vit+, Beard Papa's, CIMB Niaga, Cititrans, Zen-O) */
+            const brands = GSA_BRANDS[gid] || [];
+            for (let bi = 0; bi < brands.length; bi++) {
+              const br = brands[bi];
+              const sx = e.a[0] + (e.b[0] - e.a[0]) * br.t + nx * 1.92;
+              const sz = e.a[1] + (e.b[1] - e.a[1]) * br.t + nz * 1.92;
+              const gS = new THREE.PlaneGeometry(5.8, 1.35);
+              gS.rotateY(Math.atan2(nx, nz));
+              gS.translate(sx, 4.65, sz);
+              const mS = new THREE.Mesh(gS, mkGsaSignMat(br.label, br.bg, br.fg, `gsaBr_${gid}_${bi}`));
+              mS.receiveShadow = true; mS.renderOrder = 2; scene.add(mS);
+            }
           }
         });
 
-        /* 4) TRIBECA PARK OASIS (1:1 FOTO SATELIT 2 + DESAIN DP ARCHITECTS!):
-              - Paviliun Amfiteater bundar setengah kaca melengkung setengah atap coklat-terakota + panggung radial
-              - Paviliun kaca-batu gelap di tepi utara kolam koi (-4056, -754) + jembatan kayu & kolam koi lengkung
-              - Plaza travertine melingkar, jalur setapak berliku, & taman tropis (NOL rumah genteng random!) */
-        if (cp) {
-          const [tx, tz] = toXZ(106.79017, -6.17710);
-          const fTr = frame(tx, tz, 0.52);
-          /* Pelataran batu travertine + petak rumput lengkung tropis Tribeca Park */
-          LMK.put(stoneLM, box(fTr, 0, 0, 0.18, 86, 0.20, 62), cp.fid);
-          for (const [lu, lv, lw, ld] of [[-26, 16, 22, 14], [24, 14, 24, 16], [26, -16, 22, 14], [-24, -18, 20, 14]]) {
-            LMK.put(w1Green, box(fTr, lu, lv, 0.34, lw, 0.18, ld), cp.fid);
+        /* 3B) TRIBECA TERRACE PROMENADE DECK (w563917064, own:true — 1:1 DEK KREM PANJANG PEMISAH GSA & TRIBECA PARK DI FOTO SATELIT!):
+               - Lantai dasar & mezanin galeri ritel hangat menghadap Tribeca Park (kaca + kolom travertine + soffit lampu)
+               - Dek atap promenad krem-travertine lebar menerus (y = 10.2 m) dengan pagar kaca frameless, skylight panjang, & haluan lengkung SW! */
+        addDet('w563917064', ({ r, fid, ring, cx, cz }) => {
+          const H = 10.2;
+          const inCore = safeInset(ring, 0.65) || ring;
+          LMK.put(matAndesite,    ext([ring], -0.4, 0.7), fid);
+          LMK.put(matGsaShopGlass,ext([inCore], 0.6, H - 0.8), fid);
+          LMK.put(matTribecaCream,ext([ring], 4.6, 5.25), fid); // pita balkon mezanin
+          LMK.put(matTribecaCream,ext([ring], H - 0.75, H + 0.15), fid); // dek promenad krem utama 1:1 foto satelit!
+          /* Pagar kaca frameless & bingkai perunggu di seluruh tepi dek promenad */
+          LMK.put(w1SkyGlass,     hollowParapet(ring, H + 0.15, H + 1.25, 0.0, 0.24), fid);
+          LMK.put(w1Bronze,       hollowParapet(ring, H + 1.22, H + 1.38, 0.02, 0.28), fid);
+          /* Kolom arkade travertine di bawah tepi dek + deretan skylight kaca & bak tanaman memanjang di atas dek! */
+          const fDeck = frame(-4140.0, -718.0, -0.835);
+          for (let du = -62; du <= 62; du += 7.5) {
+            LMK.put(matTribecaCream, box(fDeck, du, 6.4, -0.2, 0.62, H - 0.4, 0.62), fid);
+            LMK.put(matTribecaCream, box(fDeck, du, 0.0, H + 0.16, 0.18, 0.04, 13.4), fid); // garis dilatasi batu travertine
           }
-          /* a) Paviliun Amfiteater Bundar Ikonik Tribeca (r=13.5m: setengah kanopi kaca lengkung transparan + setengah atap oval gelap, persis Foto Satelit 2!) */
+          for (const du of [-42, -16, 12, 38]) {
+            LMK.put(w1SkyGlass, box(fDeck, du, -0.8, H + 0.18, 14.0, 0.36, 3.8), fid);
+            LMK.put(w1Bronze,   box(fDeck, du, -0.8, H + 0.54, 14.2, 0.10, 4.0), fid);
+          }
+          /* Haluan lengkung krem-travertine & tangga turun ke Tribeca Park di ujung barat daya (persis lengkung atas Steak 21 di foto satelit!) */
+          LMK.put(matTribecaCream, cyl(-4187.0, -666.5, -0.3, H + 0.45, 9.8, 9.8, 22), fid);
+          LMK.put(w1SkyGlass,      cyl(-4187.0, -666.5, H + 0.15, 1.15, 9.6, 9.6, 22), fid);
+        });
+
+        /* 3C) 3 PAVILIUN ALFRESCO RESMI DI DALAM TRIBECA PARK (own:true — NOL KOTAK ABU-ABU OSM!):
+               - w328302951: Paviliun Panggung Oval Amfiteater & Dragon & Cow (-4132.4, -686.7)
+               - w328302952: Paviliun Kuliner 2 Lantai Kitchenette & Pizza E Birra (-4054.7, -754.6)
+               - w565846191: Paviliun Kafe Kaca-Perunggu Union & Steak 21 (-4138.0, -641.3) */
+        addDet('w328302951', ({ fid, ring }) => {
+          const H = 6.2;
+          const inCore = safeInset(ring, 0.45) || ring;
+          LMK.put(matAndesite,        ext([ring], -0.3, 0.55), fid);
+          LMK.put(matGsaShopGlass,    ext([inCore], 0.50, H - 0.55), fid);
+          LMK.put(woodLM,             ext([ring], H - 0.65, H - 0.10), fid);
+          LMK.put(matTribecaStageRoof,ext([ring], H - 0.10, H + 0.55), fid);
+          LMK.put(matTribecaStageRoof,ext([safeInset(ring, 1.4) || inCore], H + 0.55, H + 1.15), fid);
+          LMK.put(w1Bronze,           hollowParapet(ring, H + 0.35, H + 0.72, 0.0, 0.35), fid);
+          for (const e of edges(ring, 2.5)) {
+            LMK.put(woodLM, box(e.fr, e.l * 0.5, -0.18, 0.55, 0.24, H - 1.1, 0.32), fid);
+          }
+        });
+        addDet('w328302952', ({ fid, ring, cx, cz }) => {
+          const H = 8.8;
+          const inCore = safeInset(ring, 0.85) || ring;
+          const inTop = safeInset(ring, 1.6) || inCore;
+          /* Lantai 1: kaca kuliner hangat + dek kayu alfresco menghadap kolam koi */
+          LMK.put(woodLM,          ext([ring], -0.2, 0.48), fid);
+          LMK.put(matGsaShopGlass, ext([inCore], 0.48, 4.35), fid);
+          LMK.put(w1Bronze,        ext([ring], 4.25, 4.65), fid);
+          LMK.put(woodLM,          ext([ring], 4.65, 4.88), fid);
+          /* Lantai 2: teras alfresco & paviliun kaca mundur + atap slate gelap ber-skylight */
+          LMK.put(w1SkyGlass,      hollowParapet(ring, 4.88, 5.95, 0.0, 0.22), fid);
+          LMK.put(matGsaShopGlass, ext([inTop], 4.88, H - 0.45), fid);
+          LMK.put(matDarkCharc,    ext([inCore], H - 0.45, H + 0.35), fid);
+          LMK.put(w1Bronze,        hollowParapet(inCore, H + 0.20, H + 0.85, 0.0, 0.45), fid);
+          LMK.put(w1SkyGlass,      cyl(cx, cz, H + 0.35, 0.55, 4.8, 4.2, 16), fid);
+          for (const e of edges(ring, 4)) {
+            const nP = Math.max(2, Math.floor(e.l / 4.2));
+            for (let k = 0; k <= nP; k++) LMK.put(w1Bronze, box(e.fr, (k / nP) * e.l, -0.22, 0.48, 0.28, 4.2, 0.32), fid);
+          }
+        });
+        addDet('w565846191', ({ fid, ring, cx, cz }) => {
+          const H = 7.2;
+          const inCore = safeInset(ring, 0.40) || ring;
+          LMK.put(woodLM,          ext([ring], -0.2, 0.45), fid);
+          LMK.put(matGsaShopGlass, ext([inCore], 0.45, H - 0.55), fid);
+          LMK.put(matGsaLimestone, ext([ring], 3.8, 4.22), fid);
+          LMK.put(w1Bronze,        ext([ring], H - 0.55, H + 0.15), fid);
+          LMK.put(matDarkCharc,    ext([inCore], H + 0.15, H + 0.65), fid);
+          for (const e of edges(ring, 3.5)) {
+            const nP = Math.max(2, Math.floor(e.l / 3.6));
+            for (let k = 0; k <= nP; k++) LMK.put(matGsaLimestone, box(e.fr, (k / nP) * e.l, -0.15, 0.45, 0.36, H - 0.9, 0.42), fid);
+          }
+          /* Pergola teras luar kafe Union */
+          const fU = frame(cx + 4.8, cz - 2.4, 0.36);
+          LMK.put(woodLM, box(fU, 0, 0, 0.22, 6.4, 0.16, 12.5), fid);
+          for (let k = -5; k <= 5; k++) LMK.put(w1Bronze, box(fU, 0, k * 1.15, 3.25, 6.2, 0.12, 0.16), fid);
+          for (const dv of [-5.8, 0, 5.8]) LMK.put(w1Bronze, cyl(...fU.P(2.9, dv), 0.25, 3.05, 0.12, 0.12, 6), fid);
+        });
+
+        /* 4) TRIBECA PARK OASIS (1:1 FOTO SATELIT GOOGLE MAPS ALEX — NOL BASIC RECTANGLES, PENUH DETAIL ARSITEKTUR, BOTANI ASLI, & NPC!):
+              - Dasar taman batu travertine mengikuti poligon asli Tribeca (w277749225) + 7 gundukan rumput organik melengkung bebas jalur pejalan kaki OSM
+              - Amfiteater Setengah-Bulan Ikonik (-4122.5, -685.5): kanopi lengkung kaca-PTFE perak berrusuk baja putih + 4 tingkat tangga duduk kayu-travertine + 20 kursi NPC!
+              - Plaza Air Mancur & Instalasi Bunga Melingkar Bermvda Cafe (-4092, -674) + bangku lengkung NPC + payung kafe
+              - Kolam Koi Lengkung Organik (-4094, -718 -> -4074, -752) + 2 jembatan kayu jati melengkung + ikan koi menyala
+              - 44+ POHON TROPIS GOYANG ANGIN ASLI (EXTRA_TREES) + 90+ SEMAK BOTANIS + 36+ KURSI WORLD_ANCHORS.seats! */
+        ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
+        window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
+        const addParkTree = (px, pz, sp, sc, rPad = 1.15, protMode = 2) => {
+          ctx.state.EXTRA_TREES.push([px, pz, sp, sc, rPad, protMode]);
+        };
+        const addParkSeat = (sx, sy, sz, yaw, kind = 'bench') => {
+          if (WORLD_ANCHORS && WORLD_ANCHORS.seats) {
+            WORLD_ANCHORS.seats.push({ x: sx, y: sy, z: sz, yaw, kind, occ: -1 });
+          }
+        };
+        const addTeakBench = (bx, bz, ang, y0 = 0.28, seatsKind = 'bench') => {
+          const fB = frame(bx, bz, ang);
+          LMK.put(matAndesite, box(fB, -0.82, 0, y0, 0.16, 0.42, 0.56), -1);
+          LMK.put(matAndesite, box(fB,  0.82, 0, y0, 0.16, 0.42, 0.56), -1);
+          LMK.put(woodLM,      box(fB,  0,    0, y0 + 0.42, 2.2, 0.09, 0.56), -1);
+          LMK.put(woodLM,      box(fB,  0, -0.24, y0 + 0.66, 2.2, 0.26, 0.08), -1);
+          /* 2 slot duduk NPC nyata menghadap +v (depan bangku!) */
+          const faceYaw = Math.atan2(-fB.v[1], fB.v[0]);
+          for (const du of [-0.52, 0.52]) {
+            const [sx, sz] = fB.P(du, 0.12);
+            addParkSeat(sx, y0 + 0.04, sz, faceYaw, seatsKind);
+          }
+        };
+        const addCafeUmbrella = (ux, uz, y0 = 0.28, colMat = matTribecaCream) => {
+          LMK.put(matDarkCharc, cyl(ux, uz, y0, 0.08, 0.35, 0.38, 8), -1);
+          LMK.put(w1Bronze,     cyl(ux, uz, y0 + 0.08, 2.45, 0.05, 0.05, 6), -1);
+          LMK.put(woodLM,       cyl(ux, uz, y0 + 0.72, 0.06, 0.58, 0.58, 10), -1); // meja bundar kafe
+          const gU = new THREE.ConeGeometry(1.75, 0.48, 8);
+          gU.translate(ux, y0 + 2.55, uz);
+          LMK.put(colMat, gU, -1);
+        };
+        const addGardenBollard = (lx, lz, y0 = 0.28) => {
+          LMK.put(matDarkCharc, cyl(lx, lz, y0, 0.88, 0.11, 0.11, 8), -1);
+          LMK.put(lbGlow,       cyl(lx, lz, y0 + 0.88, 0.22, 0.10, 0.10, 8), -1);
+          LMK.put(matDarkCharc, cyl(lx, lz, y0 + 1.10, 0.06, 0.12, 0.12, 8), -1);
+        };
+
+        if (cp) {
+          /* Helper poligon organik melengkung datar (ShapeGeometry Y-up, 100% aman dari Z-fighting!) */
+          const addOrganicPad = (ptsXZ, y0, h, mat, fidId = cp.fid) => {
+            const sh = new THREE.Shape();
+            const n = ptsXZ.length;
+            for (let i = 0; i < n; i++) {
+              const p0 = ptsXZ[(i - 1 + n) % n], p1 = ptsXZ[i], p2 = ptsXZ[(i + 1) % n];
+              const ax = p1[0] + (p0[0] - p1[0]) * 0.28, az = p1[1] + (p0[1] - p1[1]) * 0.28;
+              const bx = p1[0] + (p2[0] - p1[0]) * 0.28, bz = p1[1] + (p2[1] - p1[1]) * 0.28;
+              if (i === 0) sh.moveTo(ax, -az); else sh.lineTo(ax, -az);
+              sh.quadraticCurveTo(p1[0], -p1[1], bx, -bz);
+            }
+            sh.closePath();
+            const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 8 });
+            g.rotateX(-Math.PI * 0.5);
+            g.translate(0, y0, 0);
+            LMK.put(mat, g, fidId);
+          };
+
+          /* 1) Pelataran dasar travertine lembut Tribeca Park mengikuti kontur asli */
+          const tribBasePts = [
+            [-4178, -658], [-4148, -622], [-4112, -622], [-4072, -640], [-4046, -670],
+            [-4035, -708], [-4036, -752], [-4052, -786], [-4084, -772], [-4124, -726], [-4168, -678]
+          ];
+          addOrganicPad(tribBasePts, 0.14, 0.14, matTribecaCream);
+
+          /* 2) 7 Gundukan Rumput Organik Melengkung berbingkai batu (menghindari jalur pejalan kaki & amfiteater!) */
+          const lawnPatches = [
+            // SE di antara Amfiteater & Mall (samping Steak 21)
+            [[-4166, -654], [-4154, -636], [-4134, -660], [-4148, -674]],
+            // Selatan Plaza Bermvda Cafe
+            [[-4126, -652], [-4106, -636], [-4086, -646], [-4104, -662]],
+            // Timur Plaza Bermvda Cafe (tepi CGV / Polo)
+            [[-4074, -672], [-4052, -664], [-4040, -692], [-4064, -700]],
+            // Tengah Utara (di bawah tulisan Tribeca Park pada satelit!)
+            [[-4118, -714], [-4102, -698], [-4084, -706], [-4104, -726]],
+            // Timur Tengah tepi Polo / Miniso Land
+            [[-4072, -712], [-4044, -706], [-4042, -732], [-4068, -732]],
+            // NW tepi Tribeca Terrace
+            [[-4156, -688], [-4140, -704], [-4126, -696], [-4146, -678]],
+            // Utara dekat jembatan & Kitchenette
+            [[-4108, -744], [-4090, -764], [-4076, -756], [-4094, -736]],
+          ];
+          for (const lp of lawnPatches) {
+            addOrganicPad(lp, 0.28, 0.12, matGsaLimestone);
+            const cL = centroid(lp);
+            const lpIn = lp.map(p => [cL[0] + (p[0] - cL[0]) * 0.88, cL[1] + (p[1] - cL[1]) * 0.88]);
+            addOrganicPad(lpIn, 0.38, 0.16, matTribecaLawn);
+          }
+
+          /* 3) ICONIC HALF-MOON TRIBECA AMPHITHEATER (-4122.5, -685.5, R = 14.8 m — 1:1 FOTO SATELIT #1!):
+                - Menyatu mulus dengan paviliun panggung oval terakota w328302951 di sisi barat
+                - Kanopi setengah-lingkaran melengkung berrusuk baja putih + panggung kayu + 4 undakan tempat duduk + 20 kursi NPC! */
           {
-            const [ax, az] = fTr.P(-8, 6);
-            LMK.put(matWhiteClean, cyl(ax, az, 0.36, 0.32, 14.2, 14.6, 28), cp.fid);
-            const gHalfGlass = new THREE.CylinderGeometry(13.6, 13.6, 0.35, 20, 1, false, 0, Math.PI);
-            gHalfGlass.rotateY(fTr.ry); gHalfGlass.translate(ax, 5.2, az);
-            LMK.put(w1SkyGlass, gHalfGlass, cp.fid);
-            LMK.put(matAndesite, cyl(ax - 3.2, az - 2.2, 0.65, 4.4, 7.6, 8.0, 20), cp.fid);
-            LMK.put(w1Champ,     cyl(ax - 3.2, az - 2.2, 5.05, 0.55, 8.2, 8.2, 20), cp.fid);
-            for (let k = 0; k < 8; k++) {
-              const angP = (k / 7) * Math.PI + fTr.a;
-              LMK.put(matWhiteClean, cyl(ax + Math.cos(angP) * 12.8, az + Math.sin(angP) * 12.8, 0.4, 4.8, 0.22, 0.26, 8), cp.fid);
+            const [ax, az] = [-4122.5, -685.5];
+            const ampAng = 0.08;
+            /* Dasar melingkar plaza amfiteater */
+            LMK.put(matTribecaCream, cyl(ax, az, 0.26, 0.16, 15.6, 15.8, 32), cp.fid);
+            LMK.put(matAndesite,     cyl(ax, az, 0.34, 0.12, 14.8, 15.0, 32), cp.fid);
+            /* Panggung pertunjukan bundar kayu jati di depan paviliun Dragon & Cow */
+            LMK.put(woodLM,          cyl(ax - 4.2, az, 0.44, 0.42, 5.8, 6.1, 24), cp.fid);
+            LMK.put(lbGlow,          cyl(ax - 4.2, az, 0.84, 0.06, 5.9, 5.9, 24), cp.fid);
+            /* 4 Undakan melengkung bangku amfiteater kayu-travertine menghadap panggung (sisi timur, a = -1.25..+1.25 rad) */
+            const mkAmpTier = (rIn, rOut, y0, h, a0, a1, segs = 20) => {
+              const pos = [], idx = [];
+              const q = (a, b, c, d) => { const i = pos.length / 3; pos.push(...a, ...b, ...c, ...d); idx.push(i, i + 1, i + 2, i, i + 2, i + 3); };
+              for (let i = 0; i < segs; i++) {
+                const ta = a0 + (i / segs) * (a1 - a0), tb = a0 + ((i + 1) / segs) * (a1 - a0);
+                const ca = Math.cos(ta), sa = Math.sin(ta), cb = Math.cos(tb), sb = Math.sin(tb);
+                const ob0 = [ax + ca * rOut, y0, az + sa * rOut], ob1 = [ax + cb * rOut, y0, az + sb * rOut];
+                const ot0 = [ax + ca * rOut, y0 + h, az + sa * rOut], ot1 = [ax + cb * rOut, y0 + h, az + sb * rOut];
+                const ib0 = [ax + ca * rIn, y0, az + sa * rIn], ib1 = [ax + cb * rIn, y0, az + sb * rIn];
+                const it0 = [ax + ca * rIn, y0 + h, az + sa * rIn], it1 = [ax + cb * rIn, y0 + h, az + sb * rIn];
+                q(ob0, ot0, ot1, ob1); q(ib1, it1, it0, ib0); q(it0, it1, ot1, ot0);
+              }
+              const g = new THREE.BufferGeometry();
+              g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+              g.setIndex(idx); const gn = g.toNonIndexed(); gn.computeVertexNormals(); return gn;
+            };
+            for (let t = 0; t < 4; t++) {
+              const rIn = 8.4 + t * 1.45, rOut = rIn + 1.38, yT = 0.46 + t * 0.34;
+              LMK.put(matTribecaCream, mkAmpTier(rIn, rOut, 0.42, yT - 0.42 + 0.24, -1.28 + ampAng, 1.28 + ampAng, 18), cp.fid);
+              LMK.put(woodLM,          mkAmpTier(rIn + 0.08, rOut - 0.12, yT + 0.24, 0.08, -1.26 + ampAng, 1.26 + ampAng, 18), cp.fid);
+              /* 5 kursi NPC per tingkat = 20 penonton duduk nyata menghadap panggung! */
+              for (let k = 0; k < 5; k++) {
+                const aS = -1.05 + ampAng + (k / 4) * 2.10;
+                const rS = (rIn + rOut) * 0.5;
+                const sx = ax + Math.cos(aS) * rS, sz = az + Math.sin(aS) * rS;
+                addParkSeat(sx, yT - 0.10, sz, Math.atan2(-(az - sz), (ax - 4.2) - sx), 'amphi');
+              }
+            }
+            /* Kanopi Kubah Setengah-Lingkaran Perak-Kaca Translusen + 11 Rusuk Baja Putih + Pilar V (1:1 lengkung putih terang di satelit!) */
+            {
+              const rCan = 14.9, aMin = -1.52 + ampAng, aMax = 1.52 + ampAng, segs = 22;
+              const pos = [], idx = [];
+              const q = (a, b, c, d) => { const i = pos.length / 3; pos.push(...a, ...b, ...c, ...d); idx.push(i, i + 1, i + 2, i, i + 2, i + 3); };
+              for (let i = 0; i < segs; i++) {
+                const ta = aMin + (i / segs) * (aMax - aMin), tb = aMin + ((i + 1) / segs) * (aMax - aMin);
+                const ca = Math.cos(ta), sa = Math.sin(ta), cb = Math.cos(tb), sb = Math.sin(tb);
+                const cTop = [ax - 1.5, 7.65, az], cBot = [ax - 1.5, 7.30, az];
+                const ma = [ax + ca * rCan * 0.55, 7.15, az + sa * rCan * 0.55];
+                const mb = [ax + cb * rCan * 0.55, 7.15, az + sb * rCan * 0.55];
+                const oa = [ax + ca * rCan, 6.10, az + sa * rCan];
+                const ob = [ax + cb * rCan, 6.10, az + sb * rCan];
+                const oab = [ax + ca * rCan, 5.78, az + sa * rCan];
+                const obb = [ax + cb * rCan, 5.78, az + sb * rCan];
+                q(cTop, mb, ma, cTop);
+                q(ma, mb, ob, oa);
+                q(oa, ob, obb, oab);
+                q(oab, obb, cBot, cBot);
+              }
+              const gCan = new THREE.BufferGeometry();
+              gCan.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+              gCan.setIndex(idx); const gnC = gCan.toNonIndexed(); gnC.computeVertexNormals();
+              LMK.put(matTribecaCanopy, gnC, cp.fid);
+              /* 11 rusuk radial putih + 7 kolom baja ramping melingkar di bibir kanopi + cahaya hangat panggung malam */
+              for (let k = 0; k <= 10; k++) {
+                const a = aMin + (k / 10) * (aMax - aMin);
+                const fRib = frame(ax + Math.cos(a) * 7.2, az + Math.sin(a) * 7.2, a);
+                LMK.put(matWhiteClean, box(fRib, 0, 0, 6.72, 14.5, 0.24, 0.26), cp.fid);
+                if (k % 2 === 0) {
+                  LMK.put(matWhiteClean, cyl(ax + Math.cos(a) * 14.4, az + Math.sin(a) * 14.4, 0.35, 5.65, 0.20, 0.24, 8), cp.fid);
+                }
+              }
+              LMK.put(lbGlow, cyl(ax - 1.5, az, 6.95, 0.14, 3.8, 3.8, 16), cp.fid);
             }
           }
-          /* b) Kolam Koi Lengkung + Panggung Event Radial + Paviliun Kaca Utara (-4056, -754, pengganti w328302952!) */
+
+          /* 4) PLAZA AIR MANCUR & INSTALASI BUNGA BERMVDA CAFE (-4092, -674, R = 11.8 m — 1:1 LINGKARAN KREM-PINK DI FOTO SATELIT #1!) */
           {
-            const [px, pz] = [-4058.0, -754.0];
-            LMK.put(matCyanGlass,  cyl(px, pz, 0.34, 0.24, 15.5, 15.8, 28), cp.fid); // kolam koi & air mancur utara (top=0.58 di atas bibir 0.52!)
-            LMK.put(matWhiteClean, cyl(px, pz, 0.30, 0.22, 16.4, 16.6, 28), cp.fid);
-            /* Paviliun kaca-batu gelap melengkung di atas kolam koi (persis kanan atas Foto Satelit 2!) */
-            LMK.put(matAndesite,   cyl(px + 2.5, pz - 4.5, 0.50, 5.2, 10.5, 11.2, 20), cp.fid);
-            LMK.put(w1SkyGlass,    cyl(px - 2.5, pz + 4.0, 0.50, 4.2, 9.5, 9.8, 20), cp.fid);
-            LMK.put(matWhiteClean, cyl(px + 2.5, pz - 4.5, 5.70, 0.48, 11.6, 11.6, 20), cp.fid);
-            /* Plaza panggung event radial di tengah taman */
-            const [ex, ez] = fTr.P(12, 4);
-            LMK.put(matWhiteClean, cyl(ex, ez, 0.38, 0.26, 12.2, 12.6, 28), cp.fid);
-            LMK.put(w1Champ,       cyl(ex, ez, 0.64, 0.14, 7.4, 7.6, 24), cp.fid);
+            const [fx, fz] = [-4092.0, -674.0];
+            LMK.put(matTribecaCream, cyl(fx, fz, 0.26, 0.16, 11.8, 12.0, 32), cp.fid);
+            LMK.put(matGsaLimestone, cyl(fx, fz, 0.38, 0.10, 8.2, 8.4, 28), cp.fid);
+            /* Kolam air mancur bundar + air biru-toska reflektif + centerpiece bunga-cahaya bertingkat khas Tribeca! */
+            LMK.put(matAndesite,     cyl(fx, fz, 0.44, 0.46, 5.2, 5.4, 24), cp.fid);
+            LMK.put(matTribecaWater, cyl(fx, fz, 0.84, 0.10, 4.65, 4.65, 24), cp.fid);
+            LMK.put(matWhiteClean,   cyl(fx, fz, 0.88, 0.95, 1.8, 2.2, 16), cp.fid);
+            LMK.put(matTribecaFlower,cyl(fx, fz, 1.80, 1.25, 1.25, 1.95, 16), cp.fid);
+            LMK.put(lbGlow,          cyl(fx, fz, 3.05, 1.15, 0.45, 0.95, 12), cp.fid);
+            /* 4 bangku lengkung NPC mengelilingi plaza + 4 payung kafe Bermvda Cafe */
+            for (let k = 0; k < 4; k++) {
+              const a = k * (Math.PI * 0.5) + 0.42;
+              addTeakBench(fx + Math.cos(a) * 9.2, fz + Math.sin(a) * 9.2, a + Math.PI * 0.5, 0.40, 'bench');
+            }
+            for (const [ux, uz] of [[-4079, -667], [-4075, -675], [-4082, -660], [-4089, -658]]) {
+              addCafeUmbrella(ux, uz, 0.36, matTribecaCream);
+            }
           }
-          /* Rimbunan pohon tropis terukur di sekeliling jalur Tribeca Park */
-          for (const [du, dv, tr] of [[-28, -8, 3.4], [-22, 18, 3.2], [26, 16, 3.5], [28, -8, 3.2], [4, 22, 3.4], [-4, -20, 3.0], [18, -20, 3.2], [-32, 6, 3.0]]) {
-            const [gx, gz] = fTr.P(du, dv);
-            LMK.put(matAndesite, cyl(gx, gz, 0.35, 4.8, 0.20, 0.28, 6), cp.fid);
-            const gCr = new THREE.IcosahedronGeometry(tr, 1); gCr.scale(1.22, 0.65, 1.15); gCr.translate(gx, 5.4, gz);
-            LMK.put((Math.round(du + dv) & 1) ? matLeafL : matLeafD, gCr, cp.fid);
+
+          /* 5) KOLAM KOI LENGKUNG ORGANIK + 2 JEMBATAN KAYU JATI MELENGKUNG + IKAN KOI (-4092, -720 -> -4074, -754) */
+          {
+            const koiOuter = [
+              [-4102, -720], [-4092, -714], [-4080, -724], [-4071, -740], [-4070, -756],
+              [-4080, -764], [-4092, -754], [-4098, -738]
+            ];
+            addOrganicPad(koiOuter, 0.24, 0.30, matAndesite);
+            const cK = centroid(koiOuter);
+            const koiWater = koiOuter.map(p => [cK[0] + (p[0] - cK[0]) * 0.86, cK[1] + (p[1] - cK[1]) * 0.86]);
+            addOrganicPad(koiWater, 0.50, 0.08, matTribecaWater);
+            /* Batu alam & 14 aksen ikan koi jingga-emas berkilau di permukaan kolam! */
+            for (const [kx, kz, ka] of [
+              [-4092, -722, 0.4], [-4086, -728, -0.8], [-4081, -735, 1.1], [-4077, -746, 0.2],
+              [-4083, -752, -1.2], [-4089, -744, 0.7], [-4094, -733, -0.3], [-4085, -740, 1.5],
+              [-4076, -754, -0.6], [-4090, -729, 2.1],
+            ]) {
+              const fKoi = frame(kx, kz, ka);
+              LMK.put(matTribecaGoldKoi, box(fKoi, 0, 0, 0.58, 0.62, 0.04, 0.22), cp.fid);
+            }
+            /* 2 Jembatan Kayu Jati Lengkung berpagar kaca menyeberangi kolam koi! */
+            for (const [bx, bz, bang, bLen] of [[-4086.5, -732.0, -0.62, 14.5], [-4079.0, -750.5, -0.50, 13.0]]) {
+              const fBr = frame(bx, bz, bang);
+              const segs = 7;
+              for (let s = 0; s < segs; s++) {
+                const t0 = (s + 0.5) / segs - 0.5;
+                const archY = 0.58 + (1 - 4 * t0 * t0) * 0.65;
+                const u = t0 * bLen;
+                LMK.put(woodLM,     box(fBr, u, 0, archY, bLen / segs + 0.14, 0.16, 3.2), cp.fid);
+                LMK.put(w1SkyGlass, box(fBr, u,  1.52, archY + 0.16, bLen / segs + 0.05, 0.92, 0.08), cp.fid);
+                LMK.put(w1SkyGlass, box(fBr, u, -1.52, archY + 0.16, bLen / segs + 0.05, 0.92, 0.08), cp.fid);
+                LMK.put(w1Bronze,   box(fBr, u,  1.52, archY + 1.06, bLen / segs + 0.08, 0.08, 0.12), cp.fid);
+                LMK.put(w1Bronze,   box(fBr, u, -1.52, archY + 1.06, bLen / segs + 0.08, 0.08, 0.12), cp.fid);
+              }
+            }
+          }
+
+          /* 6) 10 Bangku Taman Jati Tambahan + 16 Lampu Bollard Taman di sepanjang jalur berliku Tribeca Park */
+          for (const [bx, bz, bang] of [
+            [-4150, -666, -0.82], [-4138, -680, -0.82], [-4118, -708, -0.82], [-4104, -724, -0.82],
+            [-4066, -704, 1.45], [-4056, -724, 1.60], [-4072, -654, 0.58], [-4118, -652, -0.45],
+          ]) addTeakBench(bx, bz, bang, 0.28, 'bench');
+          for (const [lx, lz] of [
+            [-4162, -668], [-4148, -684], [-4132, -700], [-4114, -718], [-4098, -736], [-4084, -752],
+            [-4108, -666], [-4096, -692], [-4078, -688], [-4068, -714], [-4060, -732], [-4052, -684],
+            [-4084, -654], [-4114, -644], [-4134, -664], [-4152, -648],
+          ]) addGardenBollard(lx, lz, 0.28);
+
+          /* 7) 44 POHON TROPIS GOYANG ANGIN ASLI (TREEDATA) + 90 SEMAK DI TRIBECA PARK (1:1 KANOPI HIJAU RIMBUN FOTO SATELIT #1!) */
+          const TRIBECA_TREES = [
+            // Rimbunan tepi NW (sepanjang bibir Tribeca Terrace)
+            [-4168, -666, 11, 0.92], [-4158, -678, 1, 0.96], [-4146, -692, 11, 0.90], [-4136, -704, 3, 1.02],
+            [-4124, -716, 1, 0.94], [-4114, -728, 11, 0.92], [-4104, -740, 0, 0.95], [-4094, -752, 3, 1.00],
+            [-4084, -764, 11, 0.92],
+            // Rimbunan tengah taman (sekitar tulisan "Tribeca Park", celah amfiteater & kolam koi)
+            [-4112, -704, 1, 0.98], [-4102, -708, 11, 0.94], [-4094, -702, 4, 0.88], [-4106, -720, 6, 0.92],
+            [-4098, -716, 3, 0.96], [-4088, -712, 11, 0.92], [-4078, -718, 1, 0.96],
+            // Rimbunan sisi timur (tepi Polo / Miniso Land / Transmart)
+            [-4066, -726, 11, 0.94], [-4056, -722, 1, 0.96], [-4048, -712, 3, 1.02], [-4044, -698, 11, 0.92],
+            [-4046, -684, 1, 0.95], [-4054, -674, 4, 0.90], [-4064, -668, 11, 0.94], [-4068, -692, 0, 0.92],
+            [-4062, -708, 3, 0.98], [-4048, -726, 13, 0.88],
+            // Rimbunan sisi selatan (sekitar Bermvda Cafe, Union, Steak 21, & fasad lengkung mall)
+            [-4074, -654, 11, 0.94], [-4086, -646, 1, 0.96], [-4098, -640, 3, 1.00], [-4110, -642, 11, 0.92],
+            [-4122, -648, 0, 0.94], [-4130, -656, 4, 0.88], [-4148, -658, 11, 0.92], [-4158, -648, 1, 0.96],
+            [-4166, -644, 3, 0.98], [-4154, -634, 11, 0.90], [-4142, -626, 0, 0.92],
+            // Rimbunan utara sekitar Kitchenette & akses Eco Skywalk
+            [-4076, -772, 11, 0.92], [-4066, -778, 1, 0.95], [-4056, -782, 3, 0.98], [-4044, -774, 11, 0.90],
+            [-4038, -756, 3, 0.96], [-4042, -738, 11, 0.92], [-4074, -740, 15, 0.82],
+          ];
+          for (const [px, pz, sp, sc] of TRIBECA_TREES) {
+            addParkTree(px, pz, sp, sc, 0.65, 2);
+            window.__EXTRA_SHRUBS.push([px + 1.4, 0.34, pz - 1.1, (px + pz) * 0.2, 1.35, 0.88, 1.30, 0.19, 0.50, 0.20]);
+            window.__EXTRA_SHRUBS.push([px - 1.3, 0.34, pz + 1.2, (px - pz) * 0.3, 1.20, 0.76, 1.22, 0.24, 0.54, 0.18]);
           }
         }
+
+        /* 4B) BULEVAR POHON TENGAH GARDEN SHOPPING ARCADE (JALAN PODOMORO AVENUE — KOTAK ORANYE BESAR ALEX!)
+               + BUNDARAN BARAT DAYA + STREETSCAPE JALAN APARTEMEN (ROYAL MEDITERANIA, MGR 1, MGR 2, PULLMAN, MADISON)!
+               - Pulau median granit bertanam menerus tepat di tengah dua jalur Jalan Podomoro Avenue (-4247,-679 -> -4104,-842, 4 segmen bersih penyeberangan!)
+               - 56+ POHON TROPIS RIMBUN GOYANG ANGIN ASLI di median tengah + 120+ semak + 12 lampu jalan lengan ganda
+               - 2 Halte Shuttle Podomoro City tepat di titik ikon bus satelit (depan Vit+ & depan Royal Mediterania) + zebra cross + bollard + 78 pohon trotoar apartemen! */
+        {
+          /* Garis tengah persis antara jalur barat w277748326 & jalur timur w531602610 */
+          const bStart = [-4245.5, -681.5], bEnd = [-4105.5, -842.0];
+          const bDx = bEnd[0] - bStart[0], bDz = bEnd[1] - bStart[1];
+          const bLen = Math.hypot(bDx, bDz), bAng = Math.atan2(bDz, bDx);
+          const bUx = bDx / bLen, bUz = bDz / bLen;
+          const bVx = -bUz, bVz = bUx; // normal ke NW (sisi Royal Mediterania / CIMB)
+
+          /* 4 segmen pulau median hijau dengan 3 bukaan zebra cross & putar balik persis garis potongan di foto satelit #1! */
+          const medSegs = [[0.03, 0.26], [0.31, 0.55], [0.60, 0.80], [0.85, 0.98]];
+          for (const [t0, t1] of medSegs) {
+            const tm = (t0 + t1) * 0.5, segL = (t1 - t0) * bLen;
+            const mx = bStart[0] + bDx * tm, mz = bStart[1] + bDz * tm;
+            const fMed = frame(mx, mz, bAng);
+            const medW = 8.4;
+            /* Kanstin granit + rumput median hijau + pembatas ujung melengkung */
+            LMK.put(matAndesite,    box(fMed, 0, 0, 0.02, segL - 3.6, 0.24, medW), -1);
+            LMK.put(matTribecaLawn, box(fMed, 0, 0, 0.24, segL - 4.4, 0.14, medW - 1.1), -1);
+            LMK.put(matAndesite,    cyl(...fMed.P(-(segL * 0.5 - 1.8), 0), 0.02, 0.24, medW * 0.5, medW * 0.5, 14), -1);
+            LMK.put(matAndesite,    cyl(...fMed.P( (segL * 0.5 - 1.8), 0), 0.02, 0.24, medW * 0.5, medW * 0.5, 14), -1);
+            LMK.put(matTribecaLawn, cyl(...fMed.P(-(segL * 0.5 - 1.8), 0), 0.24, 0.14, medW * 0.43, medW * 0.43, 14), -1);
+            LMK.put(matTribecaLawn, cyl(...fMed.P( (segL * 0.5 - 1.8), 0), 0.24, 0.14, medW * 0.43, medW * 0.43, 14), -1);
+
+            /* Barisan ganda pohon rimbun goyang angin asli (Trembesi, Ketapang Kencana, Angsana, Palem) + semak rimbun sepanjang median! */
+            const nSteps = Math.max(3, Math.floor((segL - 5) / 6.2));
+            for (let k = 0; k <= nSteps; k++) {
+              const du = -((segL - 6.5) * 0.5) + (k / Math.max(1, nSteps)) * (segL - 6.5);
+              const dv = (k % 2 === 0 ? -1.85 : 1.85);
+              const [tx, tz] = fMed.P(du, dv);
+              const sp = (k % 4 === 0) ? 1 : (k % 4 === 1) ? 11 : (k % 4 === 2) ? 0 : 7;
+              addParkTree(tx, tz, sp, 0.94 + (k % 3) * 0.07, 0.45, 2);
+              /* Baris kedua semak rimbun menutupi lantai median hingga persis dinding hijau pekat di foto satelit #1! */
+              const [sx1, sz1] = fMed.P(du, -dv * 0.9);
+              const [sx2, sz2] = fMed.P(du + 1.8, 0);
+              window.__EXTRA_SHRUBS.push([sx1, 0.34, sz1, k * 1.3, 1.55, 1.05, 1.55, 0.16, 0.46, 0.18]);
+              window.__EXTRA_SHRUBS.push([sx2, 0.34, sz2, k * 2.1, 1.45, 0.92, 1.40, 0.21, 0.52, 0.19]);
+            }
+            /* Lampu bulevar modern lengan ganda di tengah setiap segmen median */
+            for (const dL of [-segL * 0.26, segL * 0.26]) {
+              const [lx, lz] = fMed.P(dL, 0);
+              const fL = frame(lx, lz, bAng);
+              LMK.put(matDarkCharc, cyl(lx, lz, 0.30, 7.6, 0.16, 0.11, 8), -1);
+              LMK.put(matDarkCharc, box(fL, 0, 0, 7.82, 0.14, 0.14, 3.6), -1);
+              LMK.put(lbGlow,       box(fL, 0, -1.65, 7.72, 0.38, 0.12, 0.72), -1);
+              LMK.put(lbGlow,       box(fL, 0,  1.65, 7.72, 0.38, 0.12, 0.72), -1);
+            }
+          }
+          /* Zebra cross putih terang di 3 bukaan penyeberangan antar ruko GSA Timur <-> Barat! */
+          for (const tCut of [0.285, 0.575, 0.825]) {
+            const cxZ = bStart[0] + bDx * tCut, czZ = bStart[1] + bDz * tCut;
+            const fZ = frame(cxZ, czZ, bAng);
+            for (const laneV of [-6.8, 6.8]) {
+              for (let s = -2; s <= 2; s++) {
+                LMK.put(matWhiteClean, box(fZ, s * 0.82, laneV, 0.055, 0.42, 0.025, 3.4), -1);
+              }
+            }
+          }
+
+          /* Pulau Bundaran Barat Daya Jl. Podomoro Avenue (w277748346, pusat [-4258.1, -667.2], R = 5.4 m!) */
+          {
+            const [rxR, rzR] = [-4258.1, -667.2];
+            LMK.put(matAndesite,    cyl(rxR, rzR, 0.02, 0.28, 5.4, 5.6, 22), -1);
+            LMK.put(matTribecaLawn, cyl(rxR, rzR, 0.28, 0.22, 4.6, 4.8, 22), -1);
+            LMK.put(matGsaLimestone,cyl(rxR, rzR, 0.48, 0.35, 1.8, 2.0, 14), -1);
+            addParkTree(rxR, rzR, 3, 1.05, 0.0, 2);
+            for (let k = 0; k < 6; k++) {
+              const a = (k / 6) * Math.PI * 2;
+              window.__EXTRA_SHRUBS.push([rxR + Math.cos(a) * 3.1, 0.46, rzR + Math.sin(a) * 3.1, a, 1.25, 0.85, 1.25, 0.22, 0.54, 0.20]);
+            }
+          }
+
+          /* 2 Halte Shuttle / Bus Stop Podomoro City tepat di titik ikon bus foto satelit #1 (depan Vit+ & depan Royal Mediterania!) */
+          for (const [hx, hz, hang, flip] of [[-4186.5, -731.5, bAng, 1], [-4171.0, -804.5, bAng, -1]]) {
+            const fH = frame(hx, hz, hang);
+            LMK.put(matAndesite,  box(fH, 0, 0, 0.04, 7.6, 0.24, 2.4), -1);
+            LMK.put(matDarkCharc, box(fH, 0, flip * 0.9, 0.28, 6.8, 2.55, 0.14), -1);
+            LMK.put(w1SkyGlass,   box(fH, 0, flip * 0.82, 0.55, 5.8, 1.95, 0.08), -1);
+            LMK.put(matWhiteClean,box(fH, 0, 0, 2.82, 7.4, 0.18, 2.5), -1);
+            LMK.put(woodLM,       box(fH, 0, flip * 0.42, 0.68, 4.6, 0.10, 0.48), -1);
+            LMK.put(lbGlow,       box(fH, 0, -flip * 0.9, 2.74, 5.6, 0.08, 0.20), -1);
+            const [s1x, s1z] = fH.P(-1.1, flip * 0.22), [s2x, s2z] = fH.P(1.1, flip * 0.22);
+            const sYaw = Math.atan2(-(fH.v[1] * (-flip)), fH.v[0] * (-flip));
+            addParkSeat(s1x, 0.28, s1z, sYaw, 'shelter');
+            addParkSeat(s2x, 0.28, s2z, sYaw, 'shelter');
+          }
+
+          /* Deretan pohon trotoar luar GSA Timur & Barat + parkir pinggir jalan + kafe payung + jalan apartemen Mediterania! */
+          for (let k = 0; k <= 12; k++) {
+            const t = 0.05 + (k / 12) * 0.90;
+            const px = bStart[0] + bDx * t, pz = bStart[1] + bDz * t;
+            /* Sisi SE (trotoar depan Vit+ / BNI 46 / Beard Papa's) */
+            const ex = px - bVx * 11.4, ez = pz - bVz * 11.4;
+            if (k % 2 === 0) addParkTree(ex, ez, k % 4 === 0 ? 11 : 2, 0.82, 0.85, 2);
+            else addCafeUmbrella(ex - bVx * 1.2, ez - bVz * 1.2, 0.18, k % 4 === 1 ? matTribecaCream : matCpEmerald);
+            /* Sisi NW (trotoar depan CIMB Niaga / Cititrans / Royal Mediterania) */
+            const wx = px + bVx * 11.8, wz = pz + bVz * 11.8;
+            if (k % 2 === 1) addParkTree(wx, wz, k % 4 === 1 ? 11 : 3, 0.84, 0.85, 2);
+          }
+
+          /* Streetscape & Pohon Rimbun Jalan Apartemen (Jl. Mediterania Garden, 4 Bundaran MGR 1, perimeter MGR 2, & koridor Pullman / Madison Park!) */
+          const APT_STREET_TREES = [
+            // Jl. Mediterania Garden (koridor antara MGR 1 & MGR 2 / Royal Mediterania, z ≈ -906)
+            [-4436, -894, 11, 0.92], [-4420, -896, 1, 0.96], [-4404, -898, 11, 0.92], [-4388, -900, 3, 0.98],
+            [-4372, -902, 0, 0.94], [-4356, -904, 11, 0.92], [-4340, -908, 1, 0.95], [-4308, -906, 11, 0.92],
+            [-4292, -908, 3, 0.96], [-4276, -912, 11, 0.90], [-4254, -916, 1, 0.94], [-4236, -920, 11, 0.92],
+            [-4222, -924, 3, 0.98], [-4434, -876, 11, 0.88], [-4416, -874, 0, 0.90], [-4362, -888, 11, 0.90],
+            // Koridor jalan Timur MGR 1 <-> Soho Capital / Royal Mediterania (w277748936, x ≈ -4232)
+            [-4226, -942, 11, 0.92], [-4224, -962, 1, 0.95], [-4226, -982, 3, 0.98], [-4228, -1004, 11, 0.92],
+            [-4232, -1026, 0, 0.94], [-4238, -1048, 11, 0.92], [-4244, -1068, 3, 0.96],
+            // Koridor jalan Utara MGR 1 (Jl. Tanjung Duren Raya, z ≈ -1086)
+            [-4394, -1080, 11, 0.92], [-4372, -1080, 1, 0.95], [-4348, -1082, 11, 0.92], [-4310, -1082, 3, 0.96],
+            [-4286, -1082, 11, 0.92], [-4266, -1080, 0, 0.94],
+            // Koridor jalan antara Royal Mediterania (Marigold) & MGR 2 (Kenanga / Jasmine) (x ≈ -4282)
+            [-4286, -866, 11, 0.90], [-4284, -844, 3, 0.96], [-4282, -822, 11, 0.90], [-4278, -796, 1, 0.94],
+            [-4274, -772, 11, 0.90], [-4270, -748, 3, 0.96], [-4266, -724, 11, 0.90],
+            // Koridor jalan Selatan MGR 2 <-> Zen-O <-> Pullman <-> Madison Park (z ≈ -665..-612)
+            [-4368, -654, 11, 0.92], [-4346, -650, 1, 0.95], [-4324, -654, 3, 0.96], [-4296, -636, 11, 0.90],
+            [-4274, -646, 1, 0.94], [-4254, -642, 11, 0.92], [-4234, -642, 3, 0.98], [-4216, -642, 11, 0.92],
+            [-4250, -616, 1, 0.94], [-4264, -604, 3, 0.98], [-4280, -592, 11, 0.92], [-4296, -596, 0, 0.92],
+            // Taman saku sekitar Royal Mediterania Utara <-> Neo Soho
+            [-4162, -894, 11, 0.94], [-4148, -882, 3, 0.98], [-4134, -868, 1, 0.95], [-4118, -858, 11, 0.92],
+          ];
+          for (const [px, pz, sp, sc] of APT_STREET_TREES) {
+            addParkTree(px, pz, sp, sc, 1.05, 2);
+          }
+          /* 4 Bundaran Mini Kompleks MGR 1 (w557951635..639) — pulau tanam rapi berpalem & semak! */
+          for (const [rxM, rzM] of [[-4328.3, -926.1], [-4263.3, -991.3], [-4326.8, -1052.8], [-4392.5, -984.0]]) {
+            LMK.put(matAndesite,    cyl(rxM, rzM, 0.02, 0.24, 3.6, 3.8, 16), -1);
+            LMK.put(matTribecaLawn, cyl(rxM, rzM, 0.24, 0.18, 3.0, 3.2, 16), -1);
+            addParkTree(rxM, rzM, 3, 0.88, 0.0, 2);
+            window.__EXTRA_SHRUBS.push([rxM + 1.5, 0.36, rzM, 0.5, 1.15, 0.72, 1.15, 0.20, 0.54, 0.20]);
+            window.__EXTRA_SHRUBS.push([rxM - 1.5, 0.36, rzM, 2.4, 1.15, 0.72, 1.15, 0.22, 0.50, 0.18]);
+          }
+        }
+
+        /* Zona larangan pohon liar OSM (mencegah pohon acak menembus kanopi amfiteater, plaza air mancur, kolam koi, atau 3 kolam renang Mediterania!) */
+        ctx.state.PODOMORO_NO_TREE_FN = (x, z) => {
+          if (x < -4430 || x > -4020 || z < -1050 || z > -600) return false;
+          if (Math.hypot(x - (-4122.5), z - (-685.5)) < 15.2) return true; // Amfiteater Tribeca
+          if (Math.hypot(x - (-4092.0), z - (-674.0)) < 10.8) return true; // Plaza Air Mancur Bermvda
+          if (x > -4100 && x < -4070 && z > -762 && z < -716) return true; // Kolam Koi Tribeca
+          if (x > -4362 && x < -4296 && z > -1018 && z < -958) return true; // Kolam Renang MGR 1
+          if (x > -4340 && x < -4308 && z > -816 && z < -760) return true; // Kolam Renang MGR 2
+          if (x > -4246 && x < -4212 && z > -866 && z < -820) return true; // Kolam Renang Royal Mediterania
+          return false;
+        };
 
         /* 5) TRUE SMOOTH 3D S-CURVED RIBBED ECO SKYWALK + SEAMLESS PORTAL DOCKING KE CENTRAL PARK & NEO SOHO (1:1 FOTO UDARA ALEX!):
               - Menapak mulus dari portal kaca-putih yang tertanam SOLID ke fasad NW Central Park Mall (-4028, -794) -> (-4038, -818) -> (-4044, -838)

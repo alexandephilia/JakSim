@@ -38,7 +38,8 @@ function renderCityShadow(L, shRefreshed = false) {
   if (!needFirst && ang < 0.025 && (fr < 10 || ang < minAng)) return;
   if (!CITYSH.rt) { CITYSH.rt = new THREE.WebGLRenderTarget(CITYSH.size, CITYSH.size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true }); }
   const C = CITYSH.cam, ctr = CITYSH.c.set((SX0 + SX1) / 2, 0, (SZ0 + SZ1) / 2);
-  C.position.copy(ctr).addScaledVector(L, 6000); C.up.set(0, 1, 0); if (Math.abs(L.y) > 0.98) C.up.set(0, 0, 1); C.lookAt(ctr); C.updateMatrixWorld();
+  const cityDist = Math.max(6000, Math.hypot(SW, SD) * 0.85);
+  C.position.copy(ctr).addScaledVector(L, cityDist); C.up.set(0, 1, 0); if (Math.abs(L.y) > 0.98) C.up.set(0, 0, 1); C.lookAt(ctr); C.updateMatrixWorld();
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (const px of [SX0, SX1]) for (const pz of [SZ0, SZ1]) for (const py of [-5, 460]) { const v = CITYSH.v.set(px, py, pz).applyMatrix4(C.matrixWorldInverse);
     x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); z0 = Math.min(z0, -v.z); z1 = Math.max(z1, -v.z); }
@@ -176,7 +177,7 @@ function shadowFrame() {
 }
 function shadowFrameEnd() { for (const o of DYN.off) { o.castShadow = true; o.userData._off = false; } DYN.off.length = 0; }
 function renderDynShadow(force = false) {
-  const dynFade = THREE.MathUtils.smoothstep(U.uPpm.value, 0.35, 0.72);
+  const dynFade = THREE.MathUtils.smoothstep(U.uPpm.value, 0.18, 0.52);
   if (!DYN.n || CEL.cur > 0.98 || dynFade <= 0.005) { U.uDynOn.value = 0; return; }
   if (!force && !ctx.state.__warming && !SH.refreshed && (ctx.state.frame % CFG.dynEvery !== 0) && DYN.rt) {
     if (U.uDynOn.value > 0) U.uDynOn.value = dynFade;
@@ -188,7 +189,7 @@ function renderDynShadow(force = false) {
   C.up.copy(sun.shadow.camera.up);
   C.position.copy(sun.position); C.lookAt(sun.target.position); C.updateMatrixWorld();
   const fullS = Math.max(100, sc.right - sc.left);
-  const dynS = Math.min(fullS, Math.max(220, viewH(CAM.cur.zoom) * 1.48));
+  const dynS = Math.min(fullS, Math.max(150, viewH(CAM.cur.zoom) * 1.32));
   const texW = dynS / DYN.size;
   const vCam = DYN.v.set(CAM.cur.x, 0, CAM.cur.z).applyMatrix4(C.matrixWorldInverse);
   const mcx = Math.round(vCam.x / texW) * texW, mcy = Math.round(vCam.y / texW) * texW;
@@ -207,7 +208,7 @@ function renderDynShadow(force = false) {
   for (let i = 0; i < SW.length; i += 2) SW[i].material = SW[i + 1]; for (const o of HD) o.visible = true;
   U.uDynShMat.value.copy(DYN.bias).multiply(C.projectionMatrix).multiply(C.matrixWorldInverse);
   U.uDynShTex.value = DYN.rt.texture; U.uDynOn.value = dynFade; U.uDynTexel.value = 1 / DYN.size; U.uDynTexW.value = texW;
-  U.uDynBias.value = (texW * 0.28) / Math.max(1, C.far - C.near); U.uDynRad.value = Math.min(1.45, Math.max(0.85, sun.shadow.radius * 0.80));
+  U.uDynBias.value = (texW * 0.20) / Math.max(1, C.far - C.near); U.uDynRad.value = Math.min(1.35, Math.max(0.75, sun.shadow.radius * 0.75));
 }
 function fitShadow(L) {
   if (Math.abs(L.y) > 0.98) SH.up.set(0, 0, 1); else SH.up.set(0, 1, 0);
@@ -215,8 +216,8 @@ function fitShadow(L) {
   let pn = 0; const P = SH.pool;
   const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
   const vh = viewH(CAM.cur.zoom), ppmS = vh / vpH; SH.ppm = ppmS;
-  SH.pl.constant = -Math.min(220, Math.max(48, vh * 0.36));
-  { const M = 64, lim = Math.max(65, Math.min(5400, vh * 2.10)), tc = SH.o.set(CAM.cur.x, 0, CAM.cur.z); ctx.state.cam.updateMatrixWorld();
+  SH.pl.constant = -Math.min(220, Math.max(12, vh * 0.38));
+  { const M = Math.round(THREE.MathUtils.lerp(18, 64, THREE.MathUtils.smoothstep(vh, 40, 260))), lim = Math.max(24, Math.min(5400, vh * 2.10)), tc = SH.o.set(CAM.cur.x, 0, CAM.cur.z); ctx.state.cam.updateMatrixWorld();
     for (const [sx, sy] of [[-M, -M], [vpW + M, -M], [vpW + M, vpH + M], [-M, vpH + M]]) {
       ndc.set(sx / vpW * 2 - 1, -(sy / vpH) * 2 + 1); ray.setFromCamera(ndc, ctx.state.cam);
       for (const pl of [groundPlane, SH.pl]) { const g = P[pn]; if (!ray.ray.intersectPlane(pl, g)) { g.copy(ray.ray.direction).setY(0); if (g.lengthSq() < 1e-6) continue; g.setLength(lim).add(tc).setY(-pl.constant); }
@@ -227,23 +228,23 @@ function fitShadow(L) {
         pn++; } }
     SH.o.set(0, 0, 0); }
   if (pn < 4) { const r = Math.min(1800, vh * 1.2); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) P[pn++].set(Math.max(SX0, Math.min(SX1, CAM.cur.x + a * r)), 0, Math.max(SZ0, Math.min(SZ1, CAM.cur.z + b * r))); }
-  /* Perpanjang jangkauan up-sun di matahari rendah (pagi/sore) agar bayangan menara 280-383m tidak terpotong */
+  /* Ekstensi up-sun proporsional terhadap vh: rapat saat close-up (texel 3-6 cm bebas anak tangga!), penuh saat menengah/overview (menara 300m tak terpotong!) */
   const lowSunExt = 1 + (1 - THREE.MathUtils.smoothstep(L.y, 0.16, 0.52)) * 0.65;
-  const extMax = Math.min(620, Math.max(120, vh * 0.85) * lowSunExt);
+  const extMax = Math.min(620, Math.max(36, vh * 0.72) * lowSunExt);
   const ext = Math.min(extMax, 280 / Math.max(Math.tan(Math.asin(Math.min(0.999, L.y))), 0.16)), lx = L.x, lz = L.z, ll = Math.hypot(lx, lz) || 1;
   const ex = lx / ll * ext, ez = lz / ll * ext, n0 = pn;
   for (let i = 0; i < n0; i++) if (P[i].y < 1 && pn < P.length) P[pn++].set(Math.max(SX0 - 40, Math.min(SX1 + 40, P[i].x + ex)), P[i].y, Math.max(SZ0 - 40, Math.min(SZ1 + 40, P[i].z + ez)));
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (let i = 0; i < pn; i++) { const p = P[i], u = p.dot(SH.ax), v = p.dot(SH.ay), dL = p.dot(L); x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); z0 = Math.min(z0, dL); z1 = Math.max(z1, dL); }
-  /* Dekat/menengah tetap ketat (1100..2150 m) untuk texel tajam; saat overview (200m-500m) melebar penuh menutup 100% slab 6.89 km agar NOL garis batas kotak yang ikut geser saat drag! */
+  /* Dekat/menengah ketat untuk texel tajam (<1 px/texel di close-up); saat overview (200m-500m) melebar penuh menutup 100% slab agar NOL garis batas kotak saat drag! */
   const farCapK = THREE.MathUtils.smoothstep(ppmS, 0.72, 2.20);
-  const capNear = CFG.shadow >= 3072 ? 2150 : CFG.shadow >= 2048 ? 1750 : CFG.shadow >= 1536 ? 1400 : 1100;
+  const capNear = CFG.shadow >= 4096 ? 2500 : CFG.shadow >= 3072 ? 2150 : CFG.shadow >= 2048 ? 1750 : 1400;
   const capFar = T4(5800, 6400, 6900, 7200);
   const SH_CAP = THREE.MathUtils.lerp(capNear, capFar, farCapK);
-  const w = Math.min(SH_CAP, Math.max(x1 - x0, y1 - y0, 56) * 1.12);
-  /* Kuantisasi 1/6-oktaf + hysteresis shrink ketat (1.16/1.24) agar bayangan langsung tajam kembali saat zoom in! */
-  const q = v => Math.min(7200, Math.pow(2, Math.ceil(Math.log2(v * 1.08) * 6) / 6)), still = Math.abs(CAM.vel.lz) < 0.04;
-  if (!(SH.S >= w)) SH.S = q(w * (still ? 1.03 : 1.10)); else if (SH.S > w * (still ? 1.16 : 1.24)) SH.S = q(w * (still ? 1.03 : 1.10));
+  const w = Math.min(SH_CAP, Math.max(x1 - x0, y1 - y0, 28) * 1.06);
+  /* Kuantisasi halus 1/8-oktaf + hysteresis shrink rapat (1.10/1.18) -> frustum langsung rapat maksimal begitu zoom in! */
+  const q = v => Math.min(7200, Math.pow(2, Math.ceil(Math.log2(v * 1.03) * 8) / 8)), still = Math.abs(CAM.vel.lz) < 0.04;
+  if (!(SH.S >= w)) SH.S = q(w * (still ? 1.02 : 1.07)); else if (SH.S > w * (still ? 1.10 : 1.18)) SH.S = q(w * (still ? 1.02 : 1.07));
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
   if (!SH.A) { SH.A = sun; SH.B = null; SH.SA = SH.S; SH.f = 0; }
   SH.I0 = sun.intensity; SH.SA = SH.S;
@@ -274,14 +275,14 @@ function fitShadow(L) {
     sc._reversedDepth = REV_Z;
     sc.updateProjectionMatrix();
     const depthSpan = Math.max(400, sc.far - sc.near);
-    sun.shadow.bias = (REV_Z ? 1 : -1) * Math.min(0.00032, Math.max(0.00004, (tex * 0.24) / depthSpan));
-    sun.shadow.normalBias = Math.min(0.58, Math.max(0.05, tex * 0.34));
+    sun.shadow.bias = (REV_Z ? 1 : -1) * Math.min(0.00028, Math.max(0.000025, (tex * 0.22) / depthSpan));
+    sun.shadow.normalBias = Math.min(0.52, Math.max(0.018, tex * 0.30));
     U.uShadowBias.value = sun.shadow.bias;
     U.uShadowDepthSpan.value = depthSpan;
     SH.sig = sig;
   }
-  /* Radius filter halus untuk rotated Vogel bilinear PCSS (1.15..1.75 tx -> penumbra creamy tanpa stipple atau kotak!) */
-  sun.shadow.radius = THREE.MathUtils.lerp(THREE.MathUtils.clamp(1.15 + (1 - THREE.MathUtils.smoothstep(ppmS, 0.30, 1.35)) * 0.60, 1.15, 1.75), 0.35, CEL.cur);
+  /* Radius filter halus spatiotemporal Vogel PCSS (1.25..2.00 tx -> penumbra creamy tanpa tangga atau pasir!) */
+  sun.shadow.radius = THREE.MathUtils.lerp(THREE.MathUtils.clamp(1.25 + (1 - THREE.MathUtils.smoothstep(ppmS, 0.18, 1.25)) * 0.75, 1.25, 2.00), 0.35, CEL.cur);
 }
 /* ---------- ALIRAN ANGIN ARSITEKTURAL JAKSIM (Silky Micro-Streamlines, bukan pita tebal kartun!):
    Garis arus udara gossamer halus yang mengalir mengikuti koridor menara CBD, menangkap cahaya matahari/hujan secara subtil,
@@ -553,6 +554,7 @@ function syncResizeUniforms(vpW, vpH) {
     if (p.uniforms.uMaxPx) p.uniforms.uMaxPx.value = CFG.tilt.maxPx * tiltDpr;
   });
   sscsPass.uniforms.uRes.value.copy(_drawSz); GRADE.uniforms.uRes.value.copy(_drawSz); animeWorld.resize(vpW, vpH, CFG.dpr);
+  if (ctx.resizeWaterRefl) ctx.resizeWaterRefl(vpW, vpH);
   OL.forEach(o => { o.front.material.resolution.set(vpW, vpH); o.back.material.resolution.set(vpW, vpH); });
   placeScrim();
 }

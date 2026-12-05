@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mkOfficialLogoMat } from './official-logos.js';
 
 export function initKatedralIstiqlalHI(ctx) {
   const { frame } = ctx.LK;
@@ -556,9 +557,15 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
           roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.34), (1.0 - smoothstep(0.38, 1.15, uZoom)) * 0.72);`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           { vec2 cell = floor(_giUv);
-            float lit = mix(0.46, step(0.46, hash12(cell + 17.3)), _giFade);
-            float lv = mix(0.82, 0.65 + 0.35 * hash12(cell * 1.9), _giFade);
-            totalEmissiveRadiance += uNight * (1.0 - _giMull) * mix(vec3(0.03, 0.04, 0.05), vec3(0.68, 0.54, 0.34) * lv, lit); }`); });
+            float hh = uHour < 12.0 ? uHour + 24.0 : uHour;
+            float rH1 = hash12(cell + 17.3), rH2 = hash12(cell * 1.9 + 5.1), flH = hash11(cell.y * 4.7 + 3.1);
+            float tOn = 17.55 + flH * 0.55 + rH2 * 0.25;
+            float tOff = mix(21.4 + flH * 2.2 + rH1 * 0.6, 29.65, step(0.86, rH1));
+            float stag = smoothstep(tOn, tOn + 0.08, hh) * (1.0 - smoothstep(tOff, tOff + 0.12, hh));
+            float duskE = max(uNight, smoothstep(17.15, 17.90, hh) * (1.0 - smoothstep(29.65, 30.05, hh)));
+            float lit = mix(0.42, step(0.48, rH1), _giFade) * stag * duskE;
+            float lv = mix(0.82, 0.62 + 0.38 * rH2, _giFade);
+            totalEmissiveRadiance += (1.0 - _giMull) * mix(vec3(0.015, 0.020, 0.030) * uNight, vec3(0.76, 0.58, 0.34) * lv, lit); }`); });
       const giShop = patch(new THREE.MeshStandardMaterial({ color: 0x324352, roughness: 0.09, metalness: 0.10, ..._poG }), 'giShop', sh => { hoverable(sh);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
           float _gsU = (vWPos.x + vWPos.z) * 0.22, _gsFw = max(fwidth(_gsU), 1e-4);
@@ -568,9 +575,13 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
         sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.34), (1.0 - smoothstep(0.38, 1.15, uZoom)) * 0.72);`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          { float bay = floor(_gsU);
-            float lit = mix(0.76, 0.55 + 0.45 * hash11(bay * 7.1 + 3.2), _gsFade);
-            totalEmissiveRadiance += uNight * (1.0 - _gsMull) * vec3(0.82, 0.66, 0.42) * lit; }`); });
+          { float bay = floor(_gsU), rH = hash11(bay * 7.1 + 3.2);
+            float hh = uHour < 12.0 ? uHour + 24.0 : uHour;
+            float tOn = 17.15 + rH * 0.45, tOff = mix(22.0 + rH * 1.0, 29.85, step(0.84, rH));
+            float stag = smoothstep(tOn, tOn + 0.08, hh) * (1.0 - smoothstep(tOff, tOff + 0.10, hh));
+            float duskE = max(uNight, smoothstep(17.10, 17.85, hh) * (1.0 - smoothstep(29.65, 30.05, hh)));
+            float lit = mix(0.76, 0.55 + 0.45 * rH, _gsFade) * stag * duskE;
+            totalEmissiveRadiance += (1.0 - _gsMull) * vec3(0.86, 0.68, 0.42) * lit; }`); });
       const giSkyG = patch(new THREE.MeshStandardMaterial({ color: 0x4f7490, roughness: 0.08, metalness: 0.10, transparent: true, opacity: 0.84, depthWrite: false }), 'giSkyG', sh => { hoverable(sh);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.62, 0.5, 0.32) * uNight * 0.65;'); });
       const giGlow = patch(new THREE.MeshStandardMaterial({ color: 0xfff0cf, roughness: 0.2, emissive: 0xffd180, emissiveIntensity: 0.06, ..._poL }), 'giGlow', sh => { hoverable(sh);
@@ -841,9 +852,17 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
           roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.34), (1.0 - smoothstep(0.38, 1.15, uZoom)) * 0.72);`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           { vec2 cell = floor(_wgUv);
-            float on = mix(${occ.toFixed(2)}, step(${(1 - occ).toFixed(2)}, hash12(cell + 11.7)), _wgFade);
-            float lv = mix(0.78, 0.55 + 0.45 * hash12(cell * 2.3 + 5.1), _wgFade);
-            totalEmissiveRadiance += uNight * (1.0 - _wgMull) * mix(vec3(0.025, 0.032, 0.045), vec3(${litRgb.map(v => v.toFixed(3)).join(',')}) * lv, on); }`); });
+            float hh = uHour < 12.0 ? uHour + 24.0 : uHour;
+            float rH1 = hash12(cell + 11.7), rH2 = hash12(cell * 2.3 + 5.1), flH = hash11(cell.y * 5.3 + 2.7);
+            float isShop = step(0.65, ${occ.toFixed(2)});
+            float tOn = mix(17.65 + flH * 0.55 + rH2 * 0.30, 17.15 + rH2 * 0.45, isShop);
+            float isKeep = step(0.86, rH1);
+            float tOff = mix(mix(20.90 + flH * 2.65 + rH1 * 0.55, 22.0 + rH1 * 1.1, isShop), 29.70, isKeep);
+            float stag = smoothstep(tOn, tOn + 0.08, hh) * (1.0 - smoothstep(tOff, tOff + 0.12, hh));
+            float duskE = max(uNight, smoothstep(17.10, 17.85, hh) * (1.0 - smoothstep(29.65, 30.05, hh)));
+            float on = mix(${occ.toFixed(2)}, step(${(1 - occ).toFixed(2)}, rH1), _wgFade) * stag * duskE;
+            float lv = mix(0.78, 0.55 + 0.45 * rH2, _wgFade);
+            totalEmissiveRadiance += (1.0 - _wgMull) * mix(vec3(0.014, 0.019, 0.028) * uNight, vec3(${litRgb.map(v => v.toFixed(3)).join(',')}) * lv, on); }`); });
       const piShop = mkWinGrid(0x3f4c58, [0.82, 0.66, 0.42], 0.72, 0.24, 0.16, 'piShop');
       const piGlass = mkWinGrid(0x283e52, [0.68, 0.55, 0.36], 0.52, 0.32, 0.24, 'piGlass');
       const piSkyGlass = mkWinGrid(0x284359, [0.48, 0.64, 0.82], 0.36, 0.28, 0.26, 'piSkyG');
@@ -1084,21 +1103,20 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
         LMK.put(piChamp, box(fCore, 0, 0, GHT, 22.4, 1.4, 22.4), ghFid);
         LMK.put(piGlow,  box(fCore, 0, 11.0, GHT - 0.3, 21.8, 0.32, 0.32), ghFid);
 
-        /* e) TULISAN & LOGO IKONIK: "GRAND HYATT" (puncak core + 2 sisi chevron podium) & "PLAZA INDONESIA" (gerbang depan HI!) */
-        const matGhTopTxt = mkHiSign(512, 192, 'ghTopSign', (c, w, h) => {
-          c.clearRect(0, 0, w, h); c.fillStyle = '#3a342c'; c.textAlign = 'center'; c.textBaseline = 'middle';
-          c.font = '700 54px Georgia, serif'; c.fillText('GRAND', w * 0.5, h * 0.34);
-          c.font = '700 56px Georgia, serif'; c.fillText('HYATT', w * 0.5, h * 0.74);
-        }, 'vec3(1.0, 0.96, 0.88)', 2.4);
-        const matGhLineTxt = mkHiSign(768, 128, 'ghLineSign', (c, w, h) => {
-          c.clearRect(0, 0, w, h); c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-          c.font = '700 60px Georgia, serif'; c.fillText('GRAND  HYATT', w * 0.5, h * 0.54);
+        /* e) TULISAN & LOGO RESMI: "GRAND HYATT" (`grand-hyatt.png` resmi!) & "PLAZA INDONESIA" (gerbang depan HI!) */
+        const matGhTopTxt = mkOfficialLogoMat(ctx, 'grand-hyatt', {
+          mode: 'cutout', forceMonoColor: '#3a342c',
+          wPx: 1024, hPx: 256, glowCol: 'vec3(1.0, 0.96, 0.88)', nightGain: 2.35,
+        });
+        const matGhLineTxt = mkOfficialLogoMat(ctx, 'grand-hyatt', {
+          mode: 'cutout', forceMonoColor: '#ffffff',
+          wPx: 1024, hPx: 224, glowCol: 'vec3(1.0, 0.96, 0.88)', nightGain: 2.15,
         });
         const matPiEntTxt = mkHiSign(768, 128, 'piEntSign', (c, w, h) => {
           c.clearRect(0, 0, w, h); c.fillStyle = '#3c342b'; c.textAlign = 'center'; c.textBaseline = 'middle';
           c.font = '700 56px Georgia, serif'; c.fillText('PLAZA  INDONESIA', w * 0.5, h * 0.54);
         }, 'vec3(1.0, 0.95, 0.84)', 2.1);
-        putHiPlane(matGhTopTxt,  15.5, 5.8, fCore, 0, 11.2, GHT - 5.2);   // GRAND HYATT di puncak core chamfer NW
+        putHiPlane(matGhTopTxt,  15.5, 5.8, fCore, 0, 10.90, GHT - 5.2);   // GRAND HYATT flush on 21.5m core chamfer NW
         putHiPlane(matGhLineTxt, 15.0, 2.8, fChL,  0, 3.65, 20.0);        // GRAND HYATT di faset chevron kiri
         putHiPlane(matGhLineTxt, 15.0, 2.8, fChR,  0, 3.65, 20.0);        // GRAND HYATT di faset chevron kanan
         putHiPlane(matPiEntTxt,  26.0, 2.6, fGH,   0, 25.25, 5.7);        // PLAZA INDONESIA di gerbang biru-krem Bundaran HI
@@ -1185,157 +1203,6 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
     }
   }
 
-  /* ===== KORIDOR TIMUR BUNDARAN HI: WISMA NUSANTARA (1972) + PULLMAN JAKARTA + MANDARIN ORIENTAL ===== */
-  {
-    const _eS = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 };
-    const _eM = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 };
-    const _eG = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 };
-    const _eL = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 };
-    const mkGridM = (col, litRgb, occ, sx, sy, key) => patch(new THREE.MeshStandardMaterial({ color: col, roughness: 0.12, metalness: 0.16, ..._eG }), key, sh => { hoverable(sh);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-        vec2 _egUv = vec2((vWPos.x + vWPos.z) * ${sx.toFixed(3)}, vWPos.y * ${sy.toFixed(3)});
-        vec2 _egFw = max(fwidth(_egUv), vec2(1e-4)), _egF = abs(fract(_egUv) - 0.5);
-        float _egFade = 1.0 - smoothstep(0.07, 0.24, max(_egFw.x, _egFw.y));
-        float _egMull = mix(0.14, max(smoothstep(0.455 - _egFw.x * 0.75, 0.455 + _egFw.x * 0.75, _egF.x), smoothstep(0.44 - _egFw.y * 0.75, 0.44 + _egFw.y * 0.75, _egF.y)), _egFade);
-        diffuseColor.rgb = mix(diffuseColor.rgb, srgb(vec3(0.42, 0.44, 0.47)), _egMull * 0.50);`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.44, _egMull);
-        roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.34), (1.0 - smoothstep(0.38, 1.15, uZoom)) * 0.72);`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { vec2 cell = floor(_egUv);
-          float on = mix(${occ.toFixed(2)}, step(${(1 - occ).toFixed(2)}, hash12(cell + 19.3)), _egFade);
-          float lv = mix(0.78, 0.55 + 0.45 * hash12(cell * 2.1 + 7.7), _egFade);
-          totalEmissiveRadiance += uNight * (1.0 - _egMull) * mix(vec3(0.025, 0.032, 0.044), vec3(${litRgb.map(v => v.toFixed(3)).join(',')}) * lv, on); }`); });
-    const eStone = patch(new THREE.MeshStandardMaterial({ color: 0xe6dfd0, roughness: 0.46, metalness: 0.08, ..._eS }), 'eStone', hoverable);
-    const eChamp = patch(new THREE.MeshStandardMaterial({ color: 0xcfb78c, roughness: 0.32, metalness: 0.58, ..._eM }), 'eChamp', hoverable);
-    const eDark = patch(new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.38, metalness: 0.54, ..._eM }), 'eDark', hoverable);
-    const eRoof = patch(new THREE.MeshStandardMaterial({ color: 0x626466, roughness: 0.84, metalness: 0.04, ..._eS }), 'eRoof', hoverable);
-    const eWinOff = mkGridM(0x273545, [0.58, 0.72, 0.86], 0.38, 0.3, 0.27, 'eWinOff');
-    const eWinHot = mkGridM(0x2e343c, [0.78, 0.58, 0.34], 0.4, 0.28, 0.29, 'eWinHot');
-    const eGlowG = patch(new THREE.MeshStandardMaterial({ color: 0xfff0ce, roughness: 0.2, emissive: 0xffd078, emissiveIntensity: 0.03, ..._eL }), 'eGlowG', sh => { hoverable(sh);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.15, 0.88, 0.46) * (0.02 + 1.25 * uNight);'); });
-    const eGlowC = patch(new THREE.MeshStandardMaterial({ color: 0xe8f5ff, roughness: 0.2, emissive: 0x8ad0ff, emissiveIntensity: 0.03, ..._eL }), 'eGlowC', sh => { hoverable(sh);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.74, 1.06, 1.44) * (0.02 + 1.30 * uNight);'); });
-    const ePool = patch(new THREE.MeshStandardMaterial({ color: 0x1ba4c2, roughness: 0.1, metalness: 0.12 }), 'ePool', sh => { hoverable(sh);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.14, 0.68, 0.86) * uNight * 0.95;'); });
-    const eTeak = patch(new THREE.MeshStandardMaterial({ color: 0x8e6b48, roughness: 0.68, metalness: 0.04, ..._eS }), 'eTeak', hoverable);
-    const eLawn = patch(new THREE.MeshStandardMaterial({ color: 0x3b6f34, roughness: 0.86, metalness: 0.02, ..._eS }), 'eLawn', hoverable);
-
-    /* 1) WISMA NUSANTARA (w120691360: 30 lantai 117,5 m — 3 modul baja bertingkat: sayap kiri-kanan 22 lt, inti tengah 30 lt) */
-    const wn = REC.b.find(r => r.id === 'w120691360');
-    if (wn) {
-      const fid = BID.get(wn.id) ?? -1, ring = orient(wn.r.map(pts2))[0], o = obbOf(ring);
-      const Lw = o.L, Ww = o.W, fWN = frame(o.cx, o.cz, o.a);
-      const POD = 11.0, MIDH = 85.0, TOPH = 117.5;
-      /* podium modernis 2 lantai + kanopi pintu masuk menghadap Jl. Thamrin (barat) */
-      LMK.put(eStone, ext([ring], 0, POD), fid);
-      LMK.put(eWinOff, box(fWN, 0, 0, 0.5, Lw + 0.3, POD - 1.2, Ww + 0.3), fid);
-      LMK.put(eDark, box(fWN, 0, 0, POD - 0.5, Lw + 1.0, 0.85, Ww + 1.0), fid);
-      /* 3 modul modernis vertikal: badan penuh sampai Lt 22 (85 m), lalu inti tengah naik sampai Lt 30 (117,5 m) */
-      LMK.put(eDark, box(fWN, 0, 0, POD, Lw - 1.6, MIDH - POD, Ww - 1.4), fid);
-      LMK.put(eWinOff, box(fWN, 0, 0, POD + 0.5, Lw - 1.1, MIDH - POD - 1.5, Ww - 0.9), fid);
-      /* sirip baja gelap vertikal khas Wisma Nusantara & spandrel horizontal per lantai */
-      for (const sv of [-1, 1]) {
-        for (let u = -Lw * 0.46; u <= Lw * 0.46; u += 3.8) LMK.put(eDark, box(fWN, u, sv * (Ww / 2 - 0.3), POD, 0.36, MIDH - POD + 0.5, 0.52), fid);
-        for (let y = POD + 3.6; y < MIDH; y += 3.6) LMK.put(eStone, box(fWN, 0, sv * (Ww / 2 - 0.38), y, Lw - 0.8, 0.48, 0.4), fid);
-      }
-      for (const su of [-1, 1]) {
-        for (let v = -Ww * 0.42; v <= Ww * 0.42; v += 3.6) LMK.put(eDark, box(fWN, su * (Lw / 2 - 0.55), v, POD, 0.52, MIDH - POD + 0.5, 0.36), fid);
-      }
-      LMK.put(eRoof, box(fWN, 0, 0, MIDH, Lw - 1.8, 0.4, Ww - 1.6), fid);
-      /* Modul inti tengah Lt 23–30 (85 → 117,5 m) + dak gelap + cincin LED mahkota biru-putih tipis + antena puncak */
-      const cL = Lw * 0.42;
-      LMK.put(eDark, box(fWN, 0, 0, MIDH, cL, TOPH - MIDH, Ww - 1.4), fid);
-      LMK.put(eWinOff, box(fWN, 0, 0, MIDH + 0.5, cL + 0.4, TOPH - MIDH - 1.5, Ww - 0.9), fid);
-      for (const sv of [-1, 1]) {
-        for (let u = -cL * 0.45; u <= cL * 0.45; u += 3.6) LMK.put(eDark, box(fWN, u, sv * (Ww / 2 - 0.3), MIDH, 0.34, TOPH - MIDH + 0.5, 0.52), fid);
-        for (let y = MIDH + 3.6; y < TOPH; y += 3.6) LMK.put(eStone, box(fWN, 0, sv * (Ww / 2 - 0.38), y, cL + 0.6, 0.48, 0.4), fid);
-      }
-      LMK.put(eRoof, box(fWN, 0, 0, TOPH, cL - 0.6, 0.4, Ww - 2.0), fid);
-      for (const sv of [-(Ww - 1.2) / 2, (Ww - 1.2) / 2]) LMK.put(eGlowC, box(fWN, 0, sv, TOPH + 0.35, cL + 0.6, 0.36, 0.4), fid);
-      for (const su of [-(cL + 0.6) / 2, (cL + 0.6) / 2]) LMK.put(eGlowC, box(fWN, su, 0, TOPH + 0.35, 0.4, 0.36, Ww - 1.2), fid);
-      LMK.put(eDark, box(fWN, 0, 0, TOPH + 0.4, 10, 3.6, 10), fid);
-      LMK.put(spireM, cyl(o.cx, o.cz, TOPH + 4.0, 14, 0.35, 0.14, 8), fid);
-      if (fid >= 0) Object.assign(FT[fid], { top: TOPH + 18, hTxt: '117,5 m (30 lantai)', hSrc: 'Wisma Nusantara (1972): pencakar langit rangka baja pertama Jakarta, 3 modul bertingkat (sayap 22 lt + inti 30 lt).' });
-    }
-
-    /* 2) PULLMAN JAKARTA INDONESIA (w120691230: hotel mewah 14 lantai 45 m bersebelahan Wisma Nusantara + dek kolam & porte-cochere Thamrin) */
-    const pm = REC.b.find(r => r.id === 'w120691230');
-    if (pm) {
-      const fid = BID.get(pm.id) ?? -1, ring = orient(pm.r.map(pts2))[0], o = obbOf(ring);
-      const fPM = frame(o.cx, o.cz, o.a), POD = 12.0, HPM = 45.0;
-      LMK.put(eStone, ext([ring], 0, POD), fid);
-      LMK.put(eRoof, ext([ring], POD, POD + 0.3), fid);
-      /* badan menara hotel mundur rapi di atas podium + kanopi drop-off menghadap Jl. Thamrin (barat) */
-      const pL = o.L * 0.84, pW = o.W * 0.72;
-      LMK.put(eStone, box(fPM, 0, 0, POD, pL, HPM - POD, pW), fid);
-      LMK.put(eWinHot, box(fPM, 0, 0, POD + 1.2, pL + 0.4, HPM - POD - 2.6, pW + 0.4), fid);
-      for (const sv of [-1, 1]) {
-        for (let y = POD + 3.4; y < HPM; y += 3.4) LMK.put(eStone, box(fPM, 0, sv * (pW / 2 + 0.25), y, pL + 0.8, 0.56, 0.44), fid);
-        for (let u = -pL * 0.46; u <= pL * 0.46; u += 6.5) LMK.put(eChamp, box(fPM, u, sv * (pW / 2 + 0.34), POD, 0.9, HPM - POD + 0.6, 0.55), fid);
-      }
-      LMK.put(eRoof, box(fPM, 0, 0, HPM, pL - 0.6, 0.35, pW - 0.6), fid);
-      for (const sv of [-(pW + 0.4) / 2, (pW + 0.4) / 2]) LMK.put(eGlowG, box(fPM, 0, sv, HPM + 0.3, pL + 0.6, 0.28, 0.36), fid);
-      for (const su of [-(pL + 0.4) / 2, (pL + 0.4) / 2]) LMK.put(eGlowG, box(fPM, su, 0, HPM + 0.3, 0.36, 0.28, pW + 0.6), fid);
-      /* kanopi drop-off Thamrin di sisi barat Pullman (-442, 1068) */
-      const fPC = frame(-444.5, 1068, 0);
-      LMK.put(eChamp, box(fPC, 0, 0, 7.0, 5.2, 0.48, 22), fid);
-      LMK.put(eGlowG, box(fPC, 0, 0, 6.80, 4.2, 0.14, 20), fid);
-      for (const sz of [-9, 0, 9]) LMK.put(eChamp, cyl(-446.6, 1068 + sz, 0, 7.0, 0.35, 0.3, 10), fid);
-      if (fid >= 0) Object.assign(FT[fid], { top: HPM + 6, hTxt: '45 m (14 lantai)', hSrc: 'Pullman Jakarta Indonesia: hotel bintang 5 di kompleks Wisma Nusantara, Jl. M.H. Thamrin.' });
-    }
-
-    /* 3) MANDARIN ORIENTAL JAKARTA (w374263985 + w374263986: sudut tenggara Bundaran HI, podium penuh + dek kolam tropis Level 5 + menara 114 m) */
-    const mo = REC.b.find(r => r.id === 'w374263985');
-    if (mo) {
-      LMSKIP.add('w374263986');
-      const fid = BID.get(mo.id) ?? -1, rMO = orient(mo.r.map(pts2))[0];
-      const mp = REC.p.find(p => p.id === 'w374263986');
-      const rShaft = mp ? orient(mp.r.map(pts2))[0] : rMO;
-      const oS = obbOf(rShaft), fMO = frame(oS.cx, oS.cz, oS.a);
-      const POD = 18.0, HM = 106.0, HT = 114.0;
-      /* Podium penuh 2.964 m² berlapis travertine sampanye + etalase hangat + kanopi porte-cochere menghadap Bundaran HI */
-      LMK.put(eStone, ext([rMO], 0, POD), fid);
-      LMK.put(eRoof, ext([rMO], POD, POD + 0.35), fid);
-      for (let i = 0; i < rMO.length; i++) {
-        const a = rMO[i], b = rMO[(i + 1) % rMO.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 3) continue;
-        const frE = frame(a[0], a[1], Math.atan2(b[1] - a[1], b[0] - a[0]));
-        LMK.put(eDark, box(frE, l / 2, 0, POD + 0.2, l + 0.2, 1.15, 0.5), fid);
-        LMK.put(eWinHot, box(frE, l / 2, 0, 1.0, l - 1.2, POD - 2.6, 0.3), fid);
-        LMK.put(eChamp, box(frE, l / 2, 0, POD - 0.5, l + 0.25, 0.55, 0.72), fid);
-      }
-      /* Dek Kolam Tropis Level 5 Mandarin Oriental menghadap Bundaran HI (utara-barat podium, x ≈ -432, z ≈ 1356) */
-      const fPool = frame(-432, 1357, 0.35);
-      LMK.put(eTeak, box(fPool, 0, 0, POD + 0.35, 34, 0.42, 22), fid);
-      LMK.put(eLawn, box(fPool, -11, -6, POD + 0.5, 10, 0.38, 10), fid);
-      LMK.put(eLawn, box(fPool, 11, -6, POD + 0.5, 10, 0.38, 10), fid);
-      LMK.put(stoneLM, box(fPool, 0, 1, POD + 0.55, 20, 0.42, 11), fid);
-      LMK.put(ePool, box(fPool, 0, 1, POD + 0.84, 17, 0.32, 8.2), fid);
-      /* Kanopi Drop-Off Mewah menghadap Bundaran HI / Jl. Imam Bonjol (-450, 1362) */
-      const fDrop = frame(-451.5, 1364, 0.22);
-      LMK.put(eChamp, box(fDrop, 0, 0, 7.6, 5.6, 0.5, 22), fid);
-      LMK.put(eGlowG, box(fDrop, 0, 0, 7.38, 4.4, 0.14, 20), fid);
-      for (const sz of [-8.5, 0, 8.5]) LMK.put(eChamp, cyl(-453.6, 1364 + sz, 0, 7.6, 0.38, 0.32, 10), fid);
-      /* Menara Hotel Mandarin Oriental (27 lantai, 18 → 114 m) berpilaster sampanye & kaca perunggu + mahkota emas */
-      const ML = Math.max(24, oS.L - 1.5), MW = Math.max(20, oS.W - 1.5);
-      LMK.put(eStone, box(fMO, 0, 0, POD, ML, HM - POD, MW), fid);
-      LMK.put(eWinHot, box(fMO, 0, 0, POD + 1.5, ML + 0.35, HM - POD - 3.0, MW + 0.35), fid);
-      for (const sv of [-1, 1]) {
-        for (let u = -ML * 0.46; u <= ML * 0.46; u += 5.4) LMK.put(eChamp, box(fMO, u, sv * (MW / 2 + 0.34), POD, 0.95, HM - POD + 0.8, 0.56), fid);
-        for (let y = POD + 3.6; y < HM; y += 3.6) LMK.put(eStone, box(fMO, 0, sv * (MW / 2 + 0.24), y, ML + 0.6, 0.55, 0.42), fid);
-      }
-      for (const su of [-1, 1]) {
-        for (let v = -MW * 0.45; v <= MW * 0.45; v += 5.4) LMK.put(eChamp, box(fMO, su * (ML / 2 + 0.34), v, POD, 0.56, HM - POD + 0.8, 0.95), fid);
-        for (let y = POD + 3.6; y < HM; y += 3.6) LMK.put(eStone, box(fMO, su * (ML / 2 + 0.24), 0, y, 0.42, 0.55, MW + 0.6), fid);
-      }
-      LMK.put(eChamp, box(fMO, 0, 0, HM, ML + 1.2, 1.3, MW + 1.2), fid);
-      LMK.put(eStone, box(fMO, 0, 0, HM + 1.1, ML - 6, HT - HM - 1.1, MW - 5), fid);
-      LMK.put(eWinHot, box(fMO, 0, 0, HM + 2.0, ML - 5.5, HT - HM - 3.6, MW - 4.5), fid);
-      LMK.put(eRoof, box(fMO, 0, 0, HT, ML - 6.6, 0.35, MW - 5.6), fid);
-      for (const sv of [-(MW - 4.8) / 2, (MW - 4.8) / 2]) LMK.put(eGlowG, box(fMO, 0, sv, HT + 0.32, ML - 5.4, 0.34, 0.4), fid);
-      for (const su of [-(ML - 5.4) / 2, (ML - 5.4) / 2]) LMK.put(eGlowG, box(fMO, su, 0, HT + 0.32, 0.4, 0.34, MW - 4.8), fid);
-      LMK.put(eDark, box(fMO, 0, 0, HT + 0.4, 12, 3.0, 9), fid);
-      if (fid >= 0) Object.assign(FT[fid], { top: HT + 8, hTxt: '114 m (27 lantai)', hSrc: 'Mandarin Oriental Jakarta: podium travertine penuh menghadap Bundaran HI, kolam tropis Level 5, & menara hotel 27 lantai.' });
-    }
-  }
+  /* Koridor Timur Bundaran HI (Wisma Nusantara, Pullman, Mandarin Oriental, Kempinski, Thamrin Nine)
+     kini dibangun penuh 1:1 foto 2024-2025 + logo resmi di `src/world/landmarks/thamrin-nine-hi.js`! */
 }

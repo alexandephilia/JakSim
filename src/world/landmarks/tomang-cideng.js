@@ -9,7 +9,7 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
       const spbuRed = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.36, metalness: 0.14 }), 'spbuRed', { scale: 0.48, wetK: 0.18 });
       const spbuYel = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf4c425, roughness: 0.36, metalness: 0.14 }), 'spbuYel', { scale: 0.48, wetK: 0.18 });
       const spbuBlu = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a56b8, roughness: 0.34, metalness: 0.16 }), 'spbuBlu', { scale: 0.48, wetK: 0.18 });
-      const matWhiteClean = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeceae3, roughness: 0.54, metalness: 0.04 }), 'matWhiteClean', { scale: 0.36, wetK: 0.22 });
+      const matWhiteClean = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe0ded6, roughness: 0.56, metalness: 0.04 }), 'matWhiteClean', { scale: 0.36, wetK: 0.22 });
       const matMint = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7cb5a3, roughness: 0.58, metalness: 0.04 }), 'matMint', { scale: 0.36, wetK: 0.22 });
       const matMaroon = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8e2c32, roughness: 0.60, metalness: 0.05 }), 'matMaroon', { scale: 0.36, wetK: 0.24 });
       const matAndesite = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x484c52, roughness: 0.78, metalness: 0.06 }), 'matAndesite', { scale: 0.42, wetK: 0.28, floodK: 0.65 });
@@ -28,7 +28,15 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
         if (opts.repeat) { tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(opts.repeat[0], opts.repeat[1]); }
-        return patch(new THREE.MeshStandardMaterial({ map: tex, roughness: opts.roughness ?? 0.46, metalness: opts.metalness ?? 0.08, alphaTest: opts.alphaTest ?? 0, side: opts.double ? THREE.DoubleSide : THREE.FrontSide, ...(opts.emissive ? { emissive: opts.emissive, emissiveMap: tex, emissiveIntensity: opts.emissiveIntensity ?? 0.5 } : {}), ...(opts.polygonOffset ? { polygonOffset: true, polygonOffsetFactor: opts.polygonOffsetFactor ?? 0, polygonOffsetUnits: opts.polygonOffsetUnits ?? 0 } : {}) }), key);
+        const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: opts.roughness ?? 0.46, metalness: opts.metalness ?? 0.08, alphaTest: opts.alphaTest ?? 0, side: opts.double ? THREE.DoubleSide : THREE.FrontSide, ...(opts.emissive ? { emissive: opts.emissive, emissiveMap: tex, emissiveIntensity: opts.emissiveIntensity ?? 0.5 } : {}), ...(opts.polygonOffset ? { polygonOffset: true, polygonOffsetFactor: opts.polygonOffsetFactor ?? 0, polygonOffsetUnits: opts.polygonOffsetUnits ?? 0 } : {}) });
+        if (opts.emissive && opts.alwaysLit !== true) {
+          /* Interelasi Time-of-Day: papan nama merespons matahari/bayangan fisik siang hari, lalu menyala bertahap saat senja & malam! */
+          return patch(mat, 'canvasSignTod', sh => {
+            sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+              totalEmissiveRadiance *= mix(0.06, 1.55, smoothstep(0.04, 0.65, uNight));`);
+          });
+        }
+        return patch(mat, key);
       };
       const addTexturedPanel = (mat, w, h, d, fr, du, dv, y0, rotYExtra = 0) => {
         const g = mat.alphaTest > 0

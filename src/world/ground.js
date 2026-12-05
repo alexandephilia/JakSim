@@ -92,6 +92,7 @@ const GROUND_FRAG = {
         bk = (0.72 * wLawn + mix(0.52, 0.34, wPlaza) * wHard + 0.52 * wAsph) * mix(0.25, 1.0, max(det, detL * 0.6)); /* [T1] relief pelat besar bertahan lebih lama */
         rv = -0.22 * wPlaza * wHard + 0.08 * wAsph;
         isRoadF = 0.55 * wAsph;
+        isOrg = wLawn;
         wetMask = max(clamp(0.35 * wLawn + 0.85 * wHard + 0.98 * wAsph, 0.25, 1.0), dampT);
         /* AO kontak kaki bangunan lembut (0.78..1.0 agar tidak double-crush bersama uAOTex _aoContact + canyonAO + GTAO!) */
         float wallAO = mix(0.78, 1.0, smoothstep(0.0, 2.8, dist));
@@ -119,7 +120,7 @@ const GROUND_FRAG = {
         float gs = gustAt(vWPos.xz, uTime); float br = gs * (0.55 + 0.45 * fbm(vWPos.xz * 0.35 - wD * uTime * 2.0)) * (1.0 - soil) * (1.0 - wetAt(vWPos.xz) * 0.7);
         c = mix(c, c * vec3(1.14, 1.18, 1.02), clamp(br * 0.85, 0.0, 0.52)); }
       ${CEL_GROUND_PARK_GLSL}
-      bh = tuft * 0.8 + vnoise(vWPos.xz*6.0)*0.35; bk = 0.85 * (1.0 - soil*0.5); rv = 0.05; wetMask = 0.25 + soil*0.5; lampK = 0.45;`,
+      bh = tuft * 0.8 + vnoise(vWPos.xz*6.0)*0.35; bk = 0.85 * (1.0 - soil*0.5); rv = 0.05; wetMask = 0.35 + soil*0.5; isOrg = 1.0 - soil * 0.65; lampK = 0.45;`,
   2: `float wR = vRoad.x, nL = max(vRoad.y, 1.0), ac = vUvW.y * wR, al = vUvW.x, lw = wR / nL, fl = vRoad.z, Lr = vRoad2.x;
       float isBus = mod(floor(fl/2.0), 2.0), isFoot = mod(floor(fl/4.0), 2.0), noZeb = mod(floor(fl/8.0), 2.0), two = mod(fl, 2.0), cls = vRoad2.y;
       vec3 c = srgb(mix(vec3(0.27,0.28,0.29), vec3(0.34,0.34,0.35), fbm(vWPos.xz*0.08)));
@@ -188,9 +189,8 @@ const GROUND_FRAG = {
       c *= 0.85 + 0.15*vnoise(vWPos.xz*0.4 + y); wetMask = 0.0;`,
   7: `float pFwS = fwidth(vWPos.x / 6.0);
       float pStrip = mix(0.5, smoothstep(0.5 - pFwS, 0.5 + pFwS, fract(vWPos.x / 6.0)), 1.0 - smoothstep(0.15, 0.36, pFwS));
-      vec3 c = srgb(mix(vec3(0.33,0.52,0.20), vec3(0.38,0.56,0.22), pStrip)); wetMask = 0.3;
-      vec2 q = fract(vWPos.xz/18.0); float qFw = max(fwidth(vWPos.x), fwidth(vWPos.z)) / 18.0;
-      float ln = (1.0 - smoothstep(0.0, max(0.012, qFw * 1.35), min(min(q.x,1.0-q.x), min(q.y,1.0-q.y)))) * (1.0 - smoothstep(0.06, 0.22, qFw)); c = mix(c, srgb(vec3(0.9)), ln*0.6);`,
+      float pClump = fbm(vWPos.xz * 0.14 + 2.3);
+      vec3 c = srgb(mix(vec3(0.28,0.49,0.20), vec3(0.37,0.56,0.23), pStrip * 0.65 + pClump * 0.35)); wetMask = 0.40; isOrg = 1.0;`,
   8: `float pkFw = fwidth(vWPos.x / 2.6), pkFade = 1.0 - smoothstep(0.16, 0.52, pkFw);
       vec3 c = srgb(mix(vec3(0.31,0.32,0.33), vec3(0.38,0.38,0.39), fbm(vWPos.xz*0.1)));
       float st = (1.0 - smoothstep(0.0, 0.05 + pkFw * 0.4, abs(fract(vWPos.x/2.6) - 0.5) - 0.45)) * pkFade; c = mix(c, srgb(vec3(0.85)), st*0.5*step(0.5, fract(vWPos.z/11.0)+0.3)); wetMask = 1.0; isRoadF = 1.0;`,
@@ -198,7 +198,7 @@ const GROUND_FRAG = {
       vec3 c = srgb(mix(vec3(0.62,0.61,0.58), vec3(0.72,0.71,0.68), vnoise(vWPos.xz*1.7)));
       float stp = mix(0.5, smoothstep(0.46 - cFw * 0.5, 0.54 + cFw * 0.5, fract(vUvW.x / 1.0)), cFade);
       c = mix(c, mix(srgb(vec3(0.10)), srgb(vec3(0.84)), stp), vRoad.z * (0.45 + 0.55 * cFade)); c *= mix(0.95, 0.9 + 0.1 * vnoise(vWPos.xz * 9.0), cFade); wetMask = 0.7; bh = vnoise(vWPos.xz*6.0)*cFade; bk = 0.3*cFade;`,
-  9: `float lit_ = fbm(vWPos.xz*1.3); vec3 c = srgb(mix(vec3(0.30,0.40,0.22), vec3(0.46,0.41,0.28), smoothstep(0.35,0.7,lit_))); bh = lit_; bk = 0.8; wetMask = 0.2;`,
+  9: `float lit_ = fbm(vWPos.xz*1.3); vec3 c = srgb(mix(vec3(0.30,0.40,0.22), vec3(0.46,0.41,0.28), smoothstep(0.35,0.7,lit_))); bh = lit_; bk = 0.8; wetMask = 0.32; isOrg = 0.9;`,
 };
 /* PENTING: tangga polygonOffset pure-units (factor=0 -> 0.0m slope-scaled depth inversion di semua zoom & kemiringan!):
    slab6 (+16) < base0 (+12) < park1 (+6) < area7/8/9 (+4) < water (+2) < sidewalk3/5 (-2) < kerb12/roadDisk (-4) < road2 (-6) < rail4 (-8) < zebra10/11 (-10) */
@@ -257,65 +257,128 @@ function groundMat(kind, extra = {}) {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
       uniform vec2 uPlazaC; varying vec2 vUvW; varying vec3 vRoad; varying vec2 vRoad2;`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-      float wetMask = 0.0; float isRoadF = 0.0; float bh = 0.0, bk = 0.0, rv = 0.0; float lampK = 1.0;
+      float wetMask = 0.0; float isRoadF = 0.0; float isOrg = 0.0; float bh = 0.0, bk = 0.0, rv = 0.0; float lampK = 1.0;
       ${GROUND_FRAG[kind]}
       ${GROUND_TEX[kind] || ''}
       vec2 muv = mapUV(vWPos);
       float gao = texture2D(uAOTex, muv).r;
-      float puddle = smoothstep(0.52, 0.62, fbm(vWPos.xz*0.06 + 3.0));
-      float localRain = rainAt(vWPos.xz);
-      float wet = wetAt(vWPos.xz) * wetMask;
-      c *= mix(1.0, 0.62, wet);
+      /* [TIME-OF-DAY GENANGAN / URBAN PUDDLES] Siklus kelembapan & genangan realistis Jakarta sepanjang hari (scrub-safe via uHour):
+         - Subuh/Pagi (04:00-08:30): embun pagi & sisa genangan semalam memantulkan fajar
+         - Siang (09:30-15:00): aspal kering hangat, hanya tepi got teduh sedikit lembap
+         - Sore / Golden Hour (15:30-18:45): genangan tropis pasca-gerimis sore memantulkan langit emas-jingga
+         - Malam (18:30-04:30): genangan aspal lembap memantulkan lampu PJU & pendaran neon kota */
+      float _todMorning = smoothstep(3.4, 5.4, uHour) * (1.0 - smoothstep(6.9, 9.4, uHour)) * 0.72;
+      float _todSore    = smoothstep(15.2, 16.7, uHour) * (1.0 - smoothstep(18.5, 20.4, uHour)) * 0.86;
+      float _todNight   = clamp(smoothstep(17.8, 20.0, uHour) + (1.0 - smoothstep(3.6, 5.8, uHour)), 0.0, 1.0) * 0.62;
+      float _todShade   = (1.0 - gao) * 0.16;
+      float _todAmt     = clamp(max(max(_todMorning, _todSore), _todNight) + _todShade, 0.0, 0.92);
+      float _pNoiseA    = fbm(vWPos.xz * 0.044 + vec2(3.1, 1.7));
+      float _pNoiseB    = vnoise(vWPos.xz * 0.19 - vec2(2.4, 5.1));
+      float _pBasin     = _pNoiseA * 0.78 + _pNoiseB * 0.22 + isRoadF * 0.10 + (1.0 - gao) * 0.08;
+      float puddle      = smoothstep(0.54, 0.65, _pBasin);
+      float _pRim       = smoothstep(0.47, 0.59, _pBasin) * _todAmt * wetMask * (1.0 - uCel);
+      float _pCore      = smoothstep(0.58, 0.66, _pBasin) * _todAmt * wetMask * (1.0 - uCel);
+      float localRain   = rainAt(vWPos.xz);
+      float _rainWet    = wetAt(vWPos.xz) * wetMask;
+      float wet         = clamp(max(_rainWet, _pRim * 0.56 + _pCore * 0.88), 0.0, 1.0);
+      /* Rumput/hutan tidak membentuk cermin genangan plastik; hanya tanah gundul & perkerasan aspal/plaza yang menampung genangan! */
+      float _puddleSheet = clamp(max(_pCore, _rainWet * puddle * mix(0.88, 0.56, 1.0 - isRoadF)), 0.0, 1.0) * (1.0 - isOrg * 0.88) * (1.0 - uCel);
+      c *= mix(1.0, mix(0.52, 0.70, isOrg), clamp(wet * 0.88 + _puddleSheet * 0.20, 0.0, 0.94));
       ${CEL_GROUND_SURFACE_GLSL}`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      /* Aspal & terrain basah saat hujan: lembap gelap berkilau lembut (roughness 0.22..0.46), BUKAN cermin 0.05 yang menyilaukan! */
-      roughnessFactor = mix(roughnessFactor, mix(0.46, 0.22, puddle), wet);
-      /* Aspal kering asli bertekstur kasar (roughness 0.78, BUKAN 0.40 plastik licin!) */
-      roughnessFactor = mix(roughnessFactor, 0.78, isRoadF*(1.0-wet)) + rv * (1.0 - wet);`);
-    /* ortho: spekular langsung diredam saat hujan, TAPI menyala berkilau (wet sheen pasca-hujan) begitu matahari keluar di atas aspal basah! */
+      /* Kontras taktil fisik per permukaan: aspal kering kasar (0.78), aspal basah (0.24..0.32), genangan beriak saat hujan aktif (0.13..0.20) & tenang pasca-hujan (0.075..0.11), rumput basah tetap matte lembap (0.56..0.68)! */
+      float _wetTargetR = mix(mix(0.32, 0.22, isRoadF), 0.62, isOrg);
+      roughnessFactor = mix(roughnessFactor, mix(_wetTargetR, mix(0.22, 0.54, isOrg), puddle), wet);
+      roughnessFactor = mix(roughnessFactor, 0.78, isRoadF * (1.0 - wet)) + rv * (1.0 - wet);
+      float _pudR = mix(0.085, 0.185, clamp(localRain * 0.95, 0.0, 1.0));
+      roughnessFactor = mix(roughnessFactor, max(_pudR, isOrg * 0.48), _puddleSheet);`);
+    /* Genangan & refleksi basah konservatif energi: bebas silau putih/perak saat hujan aktif, kilau hangat HANYA pasca-hujan cerah & riak PJU/lampu malam! */
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
-      float _postRainSun = wet * (1.0 - uOvercast * 0.88) * (1.0 - uNight);
-      reflectedLight.directSpecular *= mix(1.0, mix(0.18, 1.35, _postRainSun), wet) * mix(1.0, 0.45, uNight);
-      reflectedLight.indirectSpecular *= mix(1.0, mix(0.88, 1.28, _postRainSun), wet * puddle) * mix(1.0, 0.82, uNight * wet);
+      float _ovG = max(uOvercast, overcastAt(vWPos.xz));
+      float _sunVisG = clamp(_sunTrans * (1.0 - clamp(localRain * 1.10, 0.0, 0.95)), 0.0, 1.0);
+      float _skyOccG = skyOccAt(vWPos.xz);
+      float _postRainSun = wet * _sunVisG * (1.0 - uNight);
+      reflectedLight.directSpecular *= mix(1.0, mix(0.18, 1.15, _postRainSun), wet) * mix(1.0, 0.52, uNight);
+      reflectedLight.indirectSpecular *= mix(1.0, mix(0.76, 1.12, _postRainSun), wet * puddle) * mix(1.0, 0.88, uNight * wet);
       vec3 _Np = normalize(normal);
       float _svG = clamp(dot(dFdx(_Np), dFdx(_Np)) + dot(dFdy(_Np), dFdy(_Np)), 0.0, 0.5);
-      if (_postRainSun > 0.02) {
-        vec3 _Vp = normalize(vViewPosition), _Lp = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-        vec3 _Hp = normalize(_Vp + _Lp);
-        float _effG = 38.0 / (1.0 + 38.0 * _svG * 2.5), _gainG = (_effG + 2.0) / 40.0;
-        float _shGlint = pow(max(dot(_Np, _Hp), 0.0), _effG) * _gainG * (0.35 + 0.65 * puddle);
-        float _shFres = pow(1.0 - clamp(dot(_Np, _Vp), 0.0, 1.0), 3.2) * (0.28 + 0.72 * puddle);
-        float _shSunV = _stylSh;
-        reflectedLight.directSpecular += uSunCol * (_shGlint * 0.65 + _shFres * 0.24) * _postRainSun * _shSunV * isRoadF;
+      vec3 _Vp = normalize(vViewPosition);
+      float _ndVp = clamp(dot(_Np, _Vp), 0.0, 1.0);
+      float _pFres = clamp(0.025 + 0.975 * pow(1.0 - _ndVp, 4.4), 0.025, 0.90);
+      if (_puddleSheet > 0.01) {
+        #ifdef USE_FOG
+          float _pClSh = cloudShade(vWPos);
+        #else
+          float _pClSh = 0.0;
+        #endif
+        float _lowSunP = (1.0 - smoothstep(0.14, 0.55, uSunDir.y)) * smoothstep(0.01, 0.08, uSunDir.y) * (1.0 - uMoonK) * _sunVisG;
+        vec3 _pSky = mix(uSkyZenCol, uSkyHorCol, 0.45 + 0.40 * _pFres);
+        _pSky = mix(_pSky, mix(uSkyHorCol, uSunCol * 0.95, 0.48), _lowSunP * 0.65);
+        _pSky *= mix(1.0, 0.24, uNight) * _skyOccG * (1.0 - max(_pClSh * 0.55, _ovG * 0.48));
+        float _pOpen = mix(0.32, 1.0, gao);
+        reflectedLight.directDiffuse *= 1.0 - _puddleSheet * _pFres * 0.48;
+        reflectedLight.indirectSpecular += _pSky * _pFres * _puddleSheet * _pOpen * (0.20 + 0.16 * isRoadF) * (1.0 - localRain * 0.22);
       }
-      if (wet * uNight > 0.01) { vec2 cb = normalize(uCamBack.xz + vec2(1e-5)); float rs = 0.0;
-        for (int i = 0; i < 7; i++) { float d = 3.0 + float(i) * 2.6; float l = textureLod(uLampTex, mapUV(vWPos - vec3(cb.x, 0.0, cb.y) * d), 0.0).r; rs += l * l * l * (1.0 - float(i) / 7.0); }
-        /* Pantulan lampu jalan emas + pantulan NEON warna-warni CBD/ruko Jakarta di genangan aspal basah! */
+      if ((_postRainSun > 0.02 || (_puddleSheet > 0.02 && uNight < 0.85)) && _sunVisG > 0.06) {
+        vec3 _Lp = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+        vec3 _Hp = normalize(_Vp + _Lp);
+        float _effG = mix(38.0, 92.0, _puddleSheet) / (1.0 + 48.0 * _svG * 2.4), _gainG = (_effG + 2.0) / (mix(40.0, 94.0, _puddleSheet));
+        float _shGlint = pow(max(dot(_Np, _Hp), 0.0), _effG) * _gainG * (0.35 + 0.65 * max(puddle, _puddleSheet));
+        float _shSunV = _stylSh * _sunVisG;
+        float _glintAmt = max(_postRainSun * isRoadF, _puddleSheet * _sunVisG * (1.0 - uNight));
+        reflectedLight.directSpecular += uSunCol * (_shGlint * 0.64 + _pFres * 0.12 * _puddleSheet) * _glintAmt * _shSunV;
+      }
+      float _duskLampW = max(uNight, _ovG * smoothstep(15.8, 17.8, uHour) * 0.42);
+      if ((wet + _puddleSheet) * _duskLampW > 0.01) {
+        vec2 cb = normalize(uCamBack.xz + vec2(1e-5)); float rs = 0.0;
+        for (int i = 0; i < 6; i++) { float d = 2.8 + float(i) * 2.8; float l = textureLod(uLampTex, mapUV(vWPos - vec3(cb.x, 0.0, cb.y) * d), 0.0).r; rs += l * l * (1.0 - float(i) / 6.0); }
         vec2 _nCell = floor(vWPos.xz / 14.0);
         float _nH = hash12(_nCell + 17.3);
         vec3 _neonC = _nH < 0.28 ? vec3(0.16, 0.85, 1.0) : _nH < 0.56 ? vec3(1.0, 0.26, 0.44) : _nH < 0.80 ? vec3(1.0, 0.70, 0.22) : vec3(0.20, 0.92, 0.62);
-        float _nStreak = smoothstep(0.32, 0.86, sin(dot(vWPos.xz, vec2(cb.y, -cb.x)) * 0.55 + _nH * 6.28)) * smoothstep(0.15, 0.65, textureLod(uLampTex, muv, 2.0).r);
-        reflectedLight.indirectSpecular += (vec3(1.0, 0.74, 0.42) * rs * 0.46 + _neonC * _nStreak * 0.34 * isRoadF) * wet * uNight * mix(0.28, 1.0, puddle); }`);
+        float _nStreak = smoothstep(0.32, 0.86, sin(dot(vWPos.xz, vec2(cb.y, -cb.x)) * 0.55 + _nH * 6.28)) * smoothstep(0.12, 0.60, textureLod(uLampTex, muv, 2.0).r);
+        float _nwK = max(wet * mix(0.28, 0.95, puddle), _puddleSheet * 1.10) * (1.0 - isOrg * 0.80);
+        reflectedLight.indirectSpecular += (vec3(1.0, 0.74, 0.40) * rs * 0.52 + _neonC * _nStreak * 0.34 * isRoadF) * _nwK * _duskLampW;
+      }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      float bfade = 1.0 - smoothstep(0.03, 0.22, max(fwidth(vWPos.x), fwidth(vWPos.z))); vec2 dBh = clamp(vec2(dFdx(bh), dFdy(bh)), vec2(-0.35), vec2(0.35)); vec3 _bN = bumpN(-vViewPosition, normal, dBh * bk * bfade * (1.0 - wet * 0.6) * (1.0 - uCel * 0.90), faceDirection); if (bk > 0.0) normal = _bN;`);
+      float bfade = 1.0 - smoothstep(0.03, 0.22, max(fwidth(vWPos.x), fwidth(vWPos.z))); vec2 dBh = clamp(vec2(dFdx(bh), dFdy(bh)), vec2(-0.35), vec2(0.35)); vec3 _bN = bumpN(-vViewPosition, normal, dBh * bk * bfade * (1.0 - max(wet * 0.55, _puddleSheet * 0.90) * (1.0 - isOrg * 0.75)) * (1.0 - uCel * 0.90), faceDirection); if (bk > 0.0) normal = _bN;
+      if ((_puddleSheet > 0.02 || (localRain > 0.06 && wet > 0.15)) && isOrg < 0.5 && bfade > 0.02) {
+        float _pRip = (sin(vWPos.x * 1.8 + uTime * 1.6) * cos(vWPos.z * 1.7 - uTime * 1.3)) * 0.014 * _puddleSheet;
+        float _drpX = 0.0, _drpZ = 0.0;
+        if (localRain > 0.05) {
+          vec2 _g1 = fract(vWPos.xz * 0.55) - 0.5, _g2 = fract(vWPos.xz * 0.83 + vec2(0.37, 0.61)) - 0.5;
+          float _d1 = length(_g1), _d2 = length(_g2);
+          float _r1 = sin(_d1 * 40.0 - uTime * 14.0) * smoothstep(0.46, 0.05, _d1);
+          float _r2 = sin(_d2 * 36.0 - uTime * 11.5 + 2.3) * smoothstep(0.46, 0.05, _d2);
+          float _rAmp = clamp(localRain, 0.0, 1.1) * max(_puddleSheet, wet * 0.45) * 0.055;
+          _drpX = (_r1 * _g1.x / max(_d1, 0.04) + _r2 * _g2.x / max(_d2, 0.04)) * _rAmp;
+          _drpZ = (_r1 * _g1.y / max(_d1, 0.04) + _r2 * _g2.y / max(_d2, 0.04)) * _rAmp;
+        }
+        normal = normalize(normal + (viewMatrix * vec4((_pRip + _drpX) * bfade, 0.0, (-_pRip * 0.8 + _drpZ) * bfade, 0.0)).xyz);
+      }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      // [MALAM LEBIH HIDUP] Genangan cahaya lampu jalan di aspal (dual-temp sodium hangat + LED protokol putih-hangat), di-skip 100% siang hari!
-      if (uNight > 0.01) {
-        float lamp = texture2D(uLampTex, muv).r, lampW = texture2D(uLampTex, muv, 4.0).r;
-        float zonePick = step(0.46, fract(dot(floor(vWPos.xz / 65.0), vec2(0.37, 0.71))));
-        vec3 lcol = mix(vec3(1.0, 0.88, 0.70), vec3(1.0, 0.66, 0.34), zonePick);
-        float poolCore = smoothstep(0.18, 0.85, lamp) * lamp;
-        float lampUse = mix(poolCore * 3.1 + lampW * 0.95, floor(clamp(lamp * 1.25, 0.0, 1.0) * 3.0) / 3.0 * 2.1 + step(0.22, lampW) * 0.55, uCel);
-        totalEmissiveRadiance += lcol * uNight * (diffuseColor.rgb * lampK * lampUse * (1.0 + wet * 0.45) + poolCore * (0.06 + wet * 0.16) * isRoadF);
+      // [MALAM STAGED PJU] Genangan cahaya PJU di aspal & trotoar tersinkron sirkit feeder + pemanasan lampu sodium (scrub-safe via uHour)!
+      {
+        float _gTier = vRoad.x >= 10.5 ? 0.0 : (vRoad.x >= 5.5 || isRoadF > 0.5 ? 0.5 : 1.0);
+        vec2 _pjuG = pjuCircuitState(vWPos.xz, uHour, _gTier);
+        if (_pjuG.x > 0.005) {
+          float lamp = texture2D(uLampTex, muv).r, lampW = texture2D(uLampTex, muv, 4.0).r;
+          vec3 _cTol  = vec3(0.95, 0.94, 0.90);
+          vec3 _cArt  = mix(vec3(1.0, 0.34, 0.08), vec3(1.0, 0.72, 0.38), _pjuG.y);
+          vec3 _cKamp = vec3(1.0, 0.74, 0.40);
+          vec3 lcol = _gTier < 0.25 ? _cTol : (_gTier < 0.75 ? _cArt : _cKamp);
+          float poolCore = smoothstep(0.18, 0.85, lamp) * lamp;
+          float lampUse = mix(poolCore * 3.3 + lampW * 0.95, floor(clamp(lamp * 1.25, 0.0, 1.0) * 3.0) / 3.0 * 2.1 + step(0.22, lampW) * 0.55, uCel);
+          totalEmissiveRadiance += lcol * _pjuG.x * (diffuseColor.rgb * lampK * lampUse * (1.0 + wet * 0.48) + poolCore * (0.07 + wet * 0.18) * isRoadF);
+        }
       }`);
   });
 }
 const fillAttr = (g, name, size, val) => { const n = g.attributes.position.count, a = new Float32Array(n * size); for (let i = 0; i < n; i++) a.set(val, i * size); g.setAttribute(name, new THREE.BufferAttribute(a, size)); };
-const groundAttrs = (g, id = -1) => { fillAttr(g, 'aUvW', 2, [0, 0]); fillAttr(g, 'aRoad', 3, [1, 1, 0]); fillAttr(g, 'aRoad2', 2, [0, 0]); setMeta(g, id); return g; };
-function flatPoly(rings, y, id) {
+const groundAttrs = (g, id = -1, wType = 0, wExtra = 0) => { fillAttr(g, 'aUvW', 2, [0, 0]); fillAttr(g, 'aRoad', 3, [1, 1, wType]); fillAttr(g, 'aRoad2', 2, [0, wExtra]); setMeta(g, id); return g; };
+function flatPoly(rings, y, id, wType = 0, wExtra = 0) {
   const sh = new THREE.Shape(rings[0].map(p => new THREE.Vector2(p[0], -p[1])));
   rings.slice(1).forEach(h => sh.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], -p[1])))));
-  const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); g.translate(0, y, 0); g.deleteAttribute('uv'); return groundAttrs(g, id);
+  const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); g.translate(0, y, 0); g.deleteAttribute('uv'); return groundAttrs(g, id, wType, wExtra);
 }
 // pita jalan: y bisa naik (jembatan) dengan ramp mulus, lebar kontinu wfn(s), & normal miter nOvr di simpul sambungan!
 function ribbon(pl, w, y, road, road2, id, yfn, wfn, nOvr) {
@@ -346,7 +409,7 @@ class Buckets { constructor() { this.m = new Map(); } add(k, g) { if (!this.m.ha
 /* ================================================================
    MEMBANGUN DUNIA DARI DATA
    ================================================================ */
-const PICK = [];
+const PICK = [], REFL_HIDE = [], WATER_MESHES = [];
 loaderSet('Menyusun slab…', 0.12); await tick0();
 const slabDepth = 26;
 {
@@ -363,6 +426,7 @@ const slabDepth = 26;
   openBoxG.setAttribute('normal', new THREE.Float32BufferAttribute(fN, 3));
   const box = new THREE.Mesh(groundAttrs(openBoxG), groundMat(6));
   box.position.set((SX0 + SX1) / 2, -slabDepth / 2 - 1.2, (SZ0 + SZ1) / 2); box.receiveShadow = true; scene.add(box);
+  REFL_HIDE.push(box);
   /* Potongan lubang fisik nyata di bidang tanah y=0 tepat di mulut timur & barat Underpass Tomang (aman di main pass, GTAO, depthCopy, shadow & TAA!) */
   const mkTrenchHole = (cx, cz, ux, uz, hl, hw) => {
     const px = -uz, pz = ux;
@@ -385,6 +449,7 @@ const slabDepth = 26;
   const gr = cx.createRadialGradient(64, 64, 20, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 128, 128);
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(SW * 1.5, SD * 1.35).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, fog: false }));
   sh.position.set((SX0 + SX1) / 2, -slabDepth - 6, (SZ0 + SZ1) / 2); scene.add(sh);
+  REFL_HIDE.push(sh);
 }
 
 /* ---------- area (taman, rumput, hutan kota, lapangan, parkir, paving, air) ---------- */
@@ -411,68 +476,197 @@ const MA_PLAZAS = [
   [-168, -62, -1550, -1514], // halaman tengah antara gedung utama & menara MA
   [-205, -176, -1542, -1514], // pelataran Masjid Al Mahkamah
 ];
-const waterMat = patch(new THREE.MeshStandardMaterial({ color: 0x163b48, roughness: 0.045, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'water', sh => {
+const _waterRawMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.08, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1.2 });
+_waterRawMat.defines = { WATER_STABLE_SH: '' };
+const waterMat = patch(_waterRawMat, 'water4', sh => {
   hoverable(sh);
+  sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
+    attribute vec2 aUvW; attribute vec3 aRoad; attribute vec2 aRoad2;
+    varying vec2 vWUv; varying vec3 vWRoad; varying vec2 vWRoad2;`);
+  sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
+    vWUv = aUvW; vWRoad = aRoad; vWRoad2 = aRoad2;`);
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
+    varying vec2 vWUv; varying vec3 vWRoad; varying vec2 vWRoad2;`);
+  sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+    /* [WATER ENGINE 4.0 — 4 BIOMA AIR JAKARTA + EXPOSURE FISIK TERKALIBRASI + FULL WORLD & TIME-OF-DAY COUPLING]
+       wType (disimpan di vWRoad.z, atau otomatis 3 untuk air mancur landmark elevated y > 0.28 m):
+         0 = Sungai & Kanal Kota (BKB, Ciliwung, Cideng, Grogol, Krukut): hijau-zaitun-slate sedimen tropis + arus hilir
+         1 = Waduk & Danau Besar (Danau Senayan Park, Waduk Melati, Waduk Setiabudi): teal-emerald dalam + garis hembusan angin
+         2 = Kolam Taman & Situ Teduh (Situ Lembang, Kolam Trembesi, Hutan Kota GBK): hijau-botani gelap tenang bak cermin tajuk
+         3 = Kolam Arsitektural & Air Mancur (Bundaran HI, Pesona Monas, Patung Kuda, Istana, Plaza): toska-biru jernih + kaustik + uplight malam */
+    float _wType = vWPos.y > 0.28 ? 3.0 : floor(vWRoad.z + 0.5);
+    float _isRivRib = step(0.5, vWRoad2.y) * step(_wType, 0.5);
+    float _isRiver  = 1.0 - step(0.5, _wType);
+    float _isLake   = step(0.5, _wType) * (1.0 - step(1.5, _wType));
+    float _isPond   = step(1.5, _wType) * (1.0 - step(2.5, _wType));
+    float _isFount  = step(2.5, _wType);
+    float _aoW = texture2D(uAOTex, mapUV(vWPos)).r;
+    float _dBank = _isRivRib > 0.5 ? clamp(min(vWUv.y, 1.0 - vWUv.y) * 2.0, 0.0, 1.0) : clamp(smoothstep(0.18, 0.92, _aoW), 0.0, 1.0);
+    float _depthK = smoothstep(0.05, 0.82, _dBank);
+    float _flowPat = _isRivRib > 0.5
+      ? vnoise(vec2(vWUv.x * 0.085 - uTime * 0.14, vWUv.y * max(vWRoad.x, 6.0) * 0.24))
+      : vnoise(vWPos.xz * 0.055 + vec2(-uTime * 0.06, uTime * 0.04));
+    float _macroVar = vnoise(vWPos.xz * 0.018 + vec2(uTime * 0.014, -uTime * 0.011)) * 0.65 + vnoise(vWPos.xz * 0.045) * 0.35;
+    /* Albedo linear fisik terkalibrasi untuk sun.intensity = 6.85..8.10 (NOL air neon/overexposed!):
+       directDiffuse di siang hari ~ 2.0x albedo linear -> rentang 0.006..0.085 linear duduk manis di AgX! */
+    vec3 _cRiv   = mix(vec3(0.028, 0.044, 0.031) * (0.86 + 0.28 * _flowPat), vec3(0.008, 0.025, 0.026) * (0.90 + 0.20 * _macroVar), _depthK);
+    vec3 _cLake  = mix(vec3(0.018, 0.046, 0.048), vec3(0.005, 0.020, 0.036), 0.32 + 0.52 * _depthK * (0.72 + 0.28 * _macroVar));
+    vec3 _cPond  = mix(vec3(0.014, 0.042, 0.028), vec3(0.005, 0.024, 0.021), 0.35 + 0.45 * _macroVar);
+    vec3 _cFount = mix(vec3(0.022, 0.088, 0.118), vec3(0.009, 0.048, 0.082), 0.28 + 0.44 * _macroVar);
+    vec3 _wBody = _cRiv * _isRiver + _cLake * _isLake + _cPond * _isPond + _cFount * _isFount;
+    /* Gelapkan tepi dekat turap/dinding/pohon secara alami (contact shoreline absorption) */
+    float _shoreAO = mix(mix(0.54, 1.0, smoothstep(0.0, 0.22, _dBank)), 0.72 + 0.28 * _aoW, 1.0 - _isRivRib);
+    /* Busa sangat halus hanya di bibir turap sungai & arus tipis (tidak pernah jadi garis putih kapur!) */
+    float _foamN = vnoise(vec2(vWUv.x * 0.52 - uTime * 0.65, vWUv.y * 4.2)) * 0.60 + vnoise(vWPos.xz * 1.35 - uTime * 0.30) * 0.40;
+    float _edgeFoam = _isRivRib * (1.0 - smoothstep(0.0, 0.09, _dBank)) * smoothstep(0.56, 0.86, _foamN) * 0.11 * (1.0 - uCel * 0.55);
+    float _currLine = _isRiver * smoothstep(0.62, 0.90, _flowPat) * 0.014 * (1.0 - uNight * 0.75);
+    diffuseColor.rgb = _wBody * _shoreAO + vec3(0.22, 0.26, 0.25) * _edgeFoam + vec3(0.04, 0.08, 0.08) * _currLine;`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
     vec2 WW = windAt(vWPos.xz, uTime); float ws = length(WW); vec2 wd = WW / max(ws, 1e-3);
     float fp = fwidth(vWPos.x) + fwidth(vWPos.z);
     float wg = gustAt(vWPos.xz, uTime);
-    float E = clamp((ws + length(pushAt(vWPos.xz)) * 0.8) / max(uWind.z, 0.2) * (0.35 + 0.65 * wg), 0.0, 1.4) * (0.75 + 0.25 * vnoise(vWPos.xz * 0.04 - wd * uTime * 0.4));
-    float cap = clamp(E * 0.65, 0.0, 1.0);
-    /* Riak mikro halus untuk refleksi matahari/langit yang hidup di permukaan air */
-    float rN1 = vnoise(vWPos.xz * 0.85 - wd * uTime * 0.55) - 0.5;
-    float rN2 = vnoise(vWPos.xz * 1.9 + vec2(uTime * 0.42, -uTime * 0.36)) - 0.5;
+    float _calmK = _isPond > 0.5 ? 0.45 : (_isFount > 0.5 ? 0.58 : (_isLake > 0.5 ? 1.08 : 0.92));
+    float E = clamp((ws + length(pushAt(vWPos.xz)) * 0.8) / max(uWind.z, 0.2) * (0.36 + 0.64 * wg), 0.10, 1.45) * (0.72 + 0.28 * vnoise(vWPos.xz * 0.032 - wd * uTime * 0.30));
+    float cap = clamp(E * 0.65 * _calmK, 0.0, 1.0);
     float locRainW = clamp(rainAt(vWPos.xz) * 1.25, 0.0, 1.35);
-    float ripAmp = (0.024 + 0.022 * cap + 0.020 * locRainW) * (1.0 - smoothstep(0.25, 0.85, fp));
-    float rain = locRainW * (0.5 + 0.5 * sin(length(fract(vWPos.xz * 0.5) - 0.5) * 40.0 - uTime * 13.0));
-    float rainAA = 1.0 - smoothstep(0.22, 0.78, fp);
-    normal = normalize(normal + (viewMatrix * vec4(rN1 * ripAmp + 0.042 * rain * rainAA, 0.0, rN2 * ripAmp + 0.024 * rain * rainAA, 0.0)).xyz);
-    roughnessFactor = clamp(0.035 + 0.075 * E + 0.055 * locRainW, 0.025, 0.30); diffuseColor.rgb *= 1.0 - cap * 0.08;
-    /* [CAUSTICS AIR JAKARTA] Pola jaring cahaya refraksi ganda di dasar kanal & kolam (anti-alias fwidth + sun-gated!) */
-    { float _cAA = 1.0 - smoothstep(0.14, 0.58, fp);
-      if (_cAA > 0.01 && uNight < 0.85) {
-        vec2 _cw1 = vWPos.xz * 0.48 + vec2(uTime * 0.34, -uTime * 0.26) + vec2(rN1, rN2) * 0.45;
-        vec2 _cw2 = vWPos.xz * 0.72 * mat2(0.8, -0.6, 0.6, 0.8) + vec2(-uTime * 0.28, uTime * 0.38);
-        float _ca1 = 1.0 - abs(sin(_cw1.x + sin(_cw1.y * 1.3 + uTime * 0.7)) * cos(_cw1.y + cos(_cw1.x * 1.2 - uTime * 0.6)));
-        float _ca2 = 1.0 - abs(sin(_cw2.x + cos(_cw2.y * 1.4 - uTime * 0.8)) * cos(_cw2.y + sin(_cw2.x * 1.1 + uTime * 0.5)));
-        float _caust = pow(clamp(_ca1 * _ca2, 0.0, 1.0), 3.4);
-        float _cSun = heightShadow(vWPos + vec3(0.0, 0.4, 0.0), uSunDir);
-        diffuseColor.rgb += vec3(0.16, 0.42, 0.44) * _caust * _cSun * _cAA * (1.0 - uNight) * (1.0 - uOvercast * 0.75) * (1.0 - uCel * 0.5);
-      }
+    float _nearAA = 1.0 - smoothstep(0.22, 1.10, fp);
+    float _farMix = smoothstep(0.24, 1.40, fp);
+    vec2 _wUv1 = _isRivRib > 0.5
+      ? vec2(vWUv.x * 0.062 - uTime * 0.098, vWUv.y * max(vWRoad.x, 5.0) * 0.062) - wd * uTime * 0.015
+      : (_isRiver > 0.5 ? (vWPos.xz * 0.062 + vec2(-uTime * 0.070, uTime * 0.048)) : (vWPos.xz * 0.050 - wd * uTime * 0.052));
+    vec2 _wUv2 = mat2(0.819, -0.574, 0.574, 0.819) * (vWPos.xz * 0.108) - wd * uTime * 0.078 + vec2(0.37, 0.61);
+    vec2 _wUv3 = vWPos.xz * 0.24 + vec2(uTime * 0.12, -uTime * 0.09);
+    vec2 _wUvFarA = vWPos.xz * 0.015 - wd * uTime * 0.022;
+    vec2 _wUvFarB = mat2(0.766, -0.643, 0.643, 0.766) * (vWPos.xz * 0.026) + wd * uTime * 0.018 + vec2(0.19, 0.73);
+    vec4 _wt1 = texture2D(uWaterNormTex, _wUv1);
+    vec4 _wt2 = texture2D(uWaterNormTex, _wUv2);
+    vec4 _wt3 = texture2D(uWaterNormTex, _wUv3);
+    vec4 _wtFA = texture2D(uWaterNormTex, _wUvFarA);
+    vec4 _wtFB = texture2D(uWaterNormTex, _wUvFarB);
+    float _wAmpNear = (0.14 + 0.11 * cap + 0.07 * locRainW) * _calmK * (0.25 + 0.75 * _nearAA);
+    float _wAmpFar  = (mix(0.16, 0.22, _isLake) + 0.09 * cap) * _calmK * (0.38 + 0.62 * _farMix);
+    vec2 _nearSlope = (_wt1.rg * 2.0 - 1.0) * _wAmpNear
+                    + (_wt2.rg * 2.0 - 1.0) * (_wAmpNear * 0.74)
+                    + (_wt3.rg * 2.0 - 1.0) * (_wAmpNear * 0.38 * _nearAA);
+    vec2 _farSlope  = (_wtFA.rg * 2.0 - 1.0) * _wAmpFar
+                    + (_wtFB.rg * 2.0 - 1.0) * (_wAmpFar * 0.68);
+    vec3 _wn1 = normalize(vec3(_nearSlope, 1.0));
+    vec3 _wn2 = normalize(vec3(_farSlope, 1.0));
+    vec3 _tR = _wn1 + vec3(0.0, 0.0, 1.0);
+    vec3 _uR = _wn2 * vec3(-1.0, -1.0, 1.0);
+    vec3 _rnm = normalize(_tR * (dot(_tR, _uR) / max(_tR.z, 1e-4)) - _uR);
+    float rN1 = _rnm.x, rN2 = _rnm.y;
+    float _crestK = clamp(mix((_wt1.a + _wt2.a) * 0.5, (_wtFA.a + _wtFB.a) * 0.5, _farMix * 0.62), 0.0, 1.0);
+    /* Riak konsentris lembut khusus kolam air mancur (wType 3) */
+    float _fRing = 0.0;
+    if (_isFount > 0.5 && _nearAA > 0.05) {
+      vec2 _fc = fract(vWPos.xz * 0.14) - 0.5;
+      _fRing = sin(length(_fc) * 28.0 - uTime * 5.2) * smoothstep(0.46, 0.06, length(_fc)) * 0.032 * _nearAA;
     }
+    /* Cincin rintik hujan multi-fase saat hujan */
+    vec2 _rc1 = fract(vWPos.xz * 0.48) - 0.5, _rc2 = fract(vWPos.xz * 0.71 + 0.37) - 0.5;
+    float rain = locRainW * (0.55 * sin(length(_rc1) * 38.0 - uTime * 13.0) * smoothstep(0.48, 0.08, length(_rc1)) + 0.45 * sin(length(_rc2) * 34.0 - uTime * 11.0 + 2.1) * smoothstep(0.48, 0.08, length(_rc2)));
+    float rainAA = 1.0 - smoothstep(0.20, 0.76, fp);
+    float _rSlpX = _rnm.x * 0.42 + (0.055 * rain * rainAA) + _fRing;
+    float _rSlpZ = _rnm.y * 0.42 + (0.038 * rain * rainAA) - _fRing * 0.8;
+    normal = normalize(normal + (viewMatrix * vec4(_rSlpX, 0.0, _rSlpZ, 0.0)).xyz);
+    /* Kekasaran spesifik bioma: sungai lebih pekat/keruh (0.11..0.22), danau berpola cat's-paw angin (0.045..0.15), kolam taman cermin tenang (0.038..0.08), air mancur bersih (0.035..0.07) */
+    float _catPaw = _isLake * smoothstep(0.28, 0.86, wg * (0.55 + 0.45 * vnoise(vWPos.xz * 0.025 - wd * uTime * 0.18)));
+    float _baseR = 0.115 * _isRiver + (0.048 + 0.072 * _catPaw) * _isLake + 0.040 * _isPond + 0.036 * _isFount;
+    roughnessFactor = clamp(_baseR + 0.038 * E * _calmK + 0.095 * locRainW + _farMix * 0.028, 0.032, 0.32);
     ${CEL_WATER_GLSL}`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
     #if defined( RE_IndirectSpecular )
-    /* Konservatif energi: refleksi PMREM air maksimal 1.28x (air dielektrik F0 0.02..0.04, bukan cermin 2.93x!) */
-    radiance *= mix(1.28, 1.04, cap * 0.5) * (1.0 - uCel * 0.55);
+    /* Redam PMREM bawaan agar TIDAK menumpuk / memutihkan air; pantulan langit & lingkungan dikendalikan penuh secara fisik di bawah! */
+    radiance *= 0.14 * (1.0 - uCel * 0.55);
     #endif`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
-    { /* KILAU MATAHARI & BULAN DIGERBANG BAYANGAN HEIGHTFIELD + REFLEKSI SKYLINE SEKITAR! */
+    { /* [WATER ENGINE 4.0 — TRUE EXPOSURE + SHADOW/CLOUD/SKYLINE/CANOPY/TIME-OF-DAY INTER-RELATIONSHIP] */
       vec3 _Vw = normalize(vViewPosition), _Nw = normalize(normal), _Lw = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
       vec3 _Hw = normalize(_Vw + _Lw);
+      float _ndV = clamp(dot(_Nw, _Vw), 0.0, 1.0);
       float _ndH = max(dot(_Nw, _Hw), 0.0);
-      float _fresW = pow(1.0 - max(dot(_Nw, _Vw), 0.0), 3.6);
-      float _rip = vnoise(vWPos.xz * 1.45 - vec2(uTime * 0.65, -uTime * 0.42)) * 0.55 + vnoise(vWPos.xz * 3.4 + vec2(uTime * 0.95, uTime * 0.55)) * 0.45;
-      float _aaW = 1.0 - smoothstep(0.18, 0.65, fp);
-      float _wSunVis = _stylSh;
+      /* True physical water Fresnel (F0 = 0.02, pangkat 5): pandang atas lihat kedalaman air gelap kaya, puncak gelombang & sudut miring pantulkan langit! */
+      float _fresW = clamp(0.02 + 0.98 * pow(1.0 - _ndV, 5.0), 0.02, 0.90);
+      #ifdef USE_FOG
+        float _clShW = cloudShade(vWPos);
+      #else
+        float _clShW = 0.0;
+      #endif
+      float _ovW = max(uOvercast, overcastAt(vWPos.xz));
+      float _wSunVis = _stylSh * _sunTrans * (1.0 - _clShW * 0.55);
       vec3 _Vworld = isOrthographic ? uCamBack : normalize(cameraPosition - vWPos);
-      vec3 _Nworld = normalize(vec3(rN1 * ripAmp * 2.4, 1.0, rN2 * ripAmp * 2.4));
+      vec3 _Nworld = normalize(vec3(_rSlpX * 2.2, 1.0, _rSlpZ * 2.2));
       vec3 _Rworld = reflect(-_Vworld, _Nworld);
       vec2 _rDir = normalize(_Rworld.xz + vec2(1e-5));
-      float _aoNear = textureLod(uHeightTex, mapUV(vWPos + vec3(_rDir.x * 16.0, 0.0, _rDir.y * 16.0)), 0.0).b;
-      float _aoFar  = textureLod(uHeightTex, mapUV(vWPos + vec3(_rDir.x * 46.0, 0.0, _rDir.y * 46.0)), 0.0).b;
-      vec4 _luRefl  = texture2D(uLUTex, mapUV(vWPos + vec3(_rDir.x * 22.0, 0.0, _rDir.y * 22.0)));
-      float _bldgRefl = clamp((1.0 - min(_aoNear, _aoFar * 1.06)) * 1.35, 0.0, 1.0) * (1.0 - uCel);
-      vec3 _skylineTint = mix(vec3(0.24, 0.31, 0.40), _luRefl.rgb * 0.92 + vec3(0.10), _luRefl.a * 0.68);
-      float _nightWin = uNight * _bldgRefl * smoothstep(0.46, 0.84, vnoise(vWPos.xz * 0.65 + vec2(rN1 * 3.2, -uTime * 0.25))) * (0.35 + 0.65 * _fresW);
+      float _dayK = (1.0 - uNight) * smoothstep(0.01, 0.14, uSunDir.y);
+      float _lowSunW = (1.0 - smoothstep(0.10, 0.50, uSunDir.y)) * smoothstep(0.005, 0.08, uSunDir.y) * (1.0 - uMoonK) * (1.0 - _ovW * 0.82);
+      /* Energi pencahayaan langit terikat 1:1 ke dunia nyata (mendung lokal + awan badai -> air ikut meredup moody, nol menyala!) */
+      float _skyLumScale = mix(0.28, 0.13, _ovW) * (1.0 - _clShW * 0.42) * mix(1.0, 0.32, uNight);
+      float _sunAlign = pow(max(dot(normalize(_Rworld), normalize(uSunDir)), 0.0), 2.6);
+      vec3 _skyZen = uSkyZenCol * _skyLumScale;
+      vec3 _skyHor = uSkyHorCol * _skyLumScale;
+      vec3 _skyMirr = mix(_skyZen, _skyHor, 0.30 + 0.55 * _fresW);
+      /* Sore / Pagi: sisi gelombang menghadap matahari memantulkan emas-tembaga hangat, sisi belakang memantulkan zenit kobalt dalam! */
+      vec3 _warmMirr = mix(vec3(0.42, 0.21, 0.08), uSunCol * 0.26, 0.50);
+      _skyMirr = mix(_skyMirr, _warmMirr, _lowSunW * (0.22 + 0.65 * _sunAlign));
+      _skyMirr = mix(_skyMirr, vec3(0.014, 0.026, 0.055), uNight * 0.80);
+      /* Inter-relasi dunia nyata: pantulan siluet gedung (2-tap uHeightTex) + pantulan tajuk hijau taman (uGreenBlur)! */
+      vec4 _hNear = textureLod(uHeightTex, mapUV(vWPos + vec3(_rDir.x * 16.0, 0.0, _rDir.y * 16.0)), 0.0);
+      vec4 _hMid  = textureLod(uHeightTex, mapUV(vWPos + vec3(_rDir.x * 40.0, 0.0, _rDir.y * 40.0)), 0.0);
+      float _bldgRefl = clamp((1.0 - min(_hNear.b, _hMid.b * 1.04)) * 1.35, 0.0, 0.85) * (1.0 - uCel);
+      float _greenRefl = textureLod(uGreenBlur, mapUV(vWPos + vec3(_rDir.x * 12.0, 0.0, _rDir.y * 12.0)), 1.0).r * (1.0 - _bldgRefl * 0.65);
+      /* Bayangan gedung/jembatan di atas air (_stylSh) juga meredupkan pantulan langit lokal & memberi kontras tegas! */
+      float _shReflDamp = mix(0.58, 1.0, _wSunVis);
+      vec3 _canopyCol = mix(vec3(0.015, 0.042, 0.020), vec3(0.004, 0.012, 0.010), uNight) * (0.55 + 0.45 * _wSunVis);
+      vec3 _bldgDarkCol = mix(vec3(0.018, 0.024, 0.032), vec3(0.008, 0.012, 0.022), uNight);
+      vec3 _envRefl = mix(_skyMirr * _shReflDamp, _canopyCol, _greenRefl * mix(0.28, 0.62, _isPond + _isLake * 0.55));
+      _envRefl = mix(_envRefl, _bldgDarkCol, _bldgRefl * 0.72);
+      float _waveMod = mix(0.72 + 0.52 * _crestK, 0.80 + 0.36 * _crestK, _isRiver);
+      /* Kaustik matahari HANYA di air jernih (air mancur & tepi kolam taman) dan 100% digerbang bayangan nyata + awan! */
+      float _cAA = 1.0 - smoothstep(0.18, 0.75, fp);
+      if (_cAA > 0.01 && (_isFount + _isPond * 0.45) > 0.05 && _wSunVis > 0.04 && uNight < 0.80) {
+        vec2 _cw1 = vWPos.xz * 0.52 + vec2(uTime * 0.30, -uTime * 0.22) + _rnm.xy * 1.4;
+        vec2 _cw2 = vWPos.xz * 0.78 * mat2(0.8, -0.6, 0.6, 0.8) + vec2(-uTime * 0.24, uTime * 0.32);
+        float _ca1 = 1.0 - abs(sin(_cw1.x + sin(_cw1.y * 1.3 + uTime * 0.7)) * cos(_cw1.y + cos(_cw1.x * 1.2 - uTime * 0.6)));
+        float _ca2 = 1.0 - abs(sin(_cw2.x + cos(_cw2.y * 1.4 - uTime * 0.8)) * cos(_cw2.y + sin(_cw2.x * 1.1 + uTime * 0.5)));
+        float _caust = pow(clamp(_ca1 * _ca2, 0.0, 1.0), 3.0);
+        vec3 _caCol = mix(vec3(0.04, 0.11, 0.09), vec3(0.08, 0.22, 0.26), _isFount);
+        reflectedLight.directDiffuse += _caCol * _caust * _wSunVis * _cAA * (1.0 - uNight) * (1.0 - uOvercast * 0.75) * (1.0 - uCel * 0.6);
+      }
+      /* Malam hari: pendaran lampu PJU sirkit feeder + pantulan jendela menara tinggi di tepi kali/danau + uplight dasar kolam air mancur! */
+      vec3 _nightWaterGlow = vec3(0.0);
+      if (uNight > 0.01) {
+        vec2 _wPju = pjuCircuitState(vWPos.xz, uHour, 0.5);
+        float _wLamp0 = textureLod(uLampTex, mapUV(vWPos + vec3(_rDir.x * 8.0, 0.0, _rDir.y * 8.0)), 0.0).r;
+        float _wLamp1 = textureLod(uLampTex, mapUV(vWPos + vec3(_rDir.x * 22.0, 0.0, _rDir.y * 22.0)), 1.0).r;
+        float _shimmer = smoothstep(0.24, 0.82, _crestK);
+        vec3 _wLCol = mix(vec3(0.95, 0.38, 0.10), vec3(1.05, 0.68, 0.32), _wPju.y);
+        _nightWaterGlow += _wLCol * (_wLamp0 * 0.38 + _wLamp1 * 0.24) * (0.45 + 0.85 * _shimmer) * _wPju.x * (0.35 + 0.65 * _fresW);
+        /* Pantulan cahaya jendela gedung tinggi (>18m) di tepi kanal/waduk/danau */
+        float _tallBank = smoothstep(18.0, 75.0, max(_hNear.r, _hMid.r));
+        float _winRip = smoothstep(0.38, 0.85, vnoise(vWPos.xz * vec2(0.45, 0.18) + vec2(uTime * 0.25, -uTime * 0.18)));
+        _nightWaterGlow += vec3(0.75, 0.64, 0.48) * _tallBank * _winRip * (0.04 + 0.10 * _fresW) * uNight;
+        /* Uplight bawah air halus khusus kolam air mancur arsitektural (Bundaran HI, Pesona Monas, Istana, Lapangan Banteng) */
+        if (_isFount > 0.5) {
+          _nightWaterGlow += vec3(0.04, 0.15, 0.20) * (0.55 + 0.45 * _crestK) * uNight;
+        }
+      }
+      /* Skala refleksi per bioma: sungai kalem (0.55x), danau & kolam taman jernih (1.0x), air mancur (0.90x) */
+      float _bioReflK = 0.58 * _isRiver + 1.00 * _isLake + 1.05 * _isPond + 0.88 * _isFount;
+      float _reflStrength = clamp((0.12 + 0.78 * _fresW) * _bioReflK, 0.06, 0.86) * (1.0 - uCel);
+      /* Kunci bayangan gedung/awan pada directDiffuse & directSpecular air agar bayangan jatuh tegas dan gelap alami! */
+      reflectedLight.directDiffuse *= mix(0.84, 1.14, _crestK) * (1.0 - _clShW * 0.74) * (1.0 - _reflStrength * 0.32);
+      reflectedLight.indirectDiffuse *= (1.0 - _clShW * 0.28) * mix(0.68, 1.0, _shoreAO);
       float _svW = clamp(dot(dFdx(_Nw), dFdx(_Nw)) + dot(dFdy(_Nw), dFdy(_Nw)), 0.0, 0.5);
-      float _eBroad = 32.0 / (1.0 + 32.0 * _svW * 2.5), _gBroad = (_eBroad + 2.0) / 34.0;
-      float _eSpark = 104.0 / (1.0 + 104.0 * _svW * 2.5), _gSpark = (_eSpark + 2.0) / 106.0;
-      float _glitBroad = pow(_ndH, _eBroad) * _gBroad * (0.48 + 0.80 * smoothstep(0.38, 0.82, _rip));
-      float _glitSpark = pow(_ndH, _eSpark) * _gSpark * smoothstep(0.54, 0.86, _rip) * _aaW;
-      vec3 _glitCol = mix(uSunCol * 1.45, vec3(0.72, 0.88, 1.24) * 0.68, uNight);
-      reflectedLight.directSpecular = min(reflectedLight.directSpecular * mix(1.05, 0.48, uNight) * (1.0 - cap * 0.35) + _glitCol * (_glitBroad * 0.42 + _glitSpark * 0.95) * _wSunVis * (1.0 - cap * 0.25), vec3(1.85));
-      reflectedLight.indirectSpecular = reflectedLight.indirectSpecular * (1.0 - cap * 0.22) * (1.02 + 0.18 * _fresW) * mix(vec3(1.0), _skylineTint, _bldgRefl * (0.55 + 0.25 * _fresW)) + vec3(1.15, 0.74, 0.32) * _nightWin * 0.36;
+      float _eBroad = 48.0 / (1.0 + 48.0 * _svW * 2.4), _gBroad = (_eBroad + 2.0) / 50.0;
+      float _eSpark = 180.0 / (1.0 + 180.0 * _svW * 2.4), _gSpark = (_eSpark + 2.0) / 182.0;
+      float _glitBroad = pow(_ndH, _eBroad) * _gBroad * (0.40 + 0.75 * smoothstep(0.36, 0.86, _crestK));
+      float _glitSpark = pow(_ndH, _eSpark) * _gSpark * smoothstep(0.52, 0.88, _crestK) * (0.35 + 0.65 * _nearAA);
+      vec3 _glitCol = mix(uSunCol * (0.85 + 0.45 * _lowSunW), vec3(0.45, 0.58, 0.88) * 0.52, uNight);
+      float _glitAmt = (1.0 - _ovW * 0.90) * _sunTrans * mix(0.65, 1.0, 1.0 - _isRiver * 0.35);
+      reflectedLight.directSpecular = min(reflectedLight.directSpecular * (0.35 * (1.0 - _clShW * 0.75)) + _glitCol * (_glitBroad * 0.22 + _glitSpark * 0.68) * _wSunVis * _glitAmt, vec3(1.15));
+      reflectedLight.indirectSpecular = reflectedLight.indirectSpecular * 0.16 + _envRefl * _waveMod * _reflStrength + _nightWaterGlow;
     }`);
 });
 {
@@ -485,13 +679,53 @@ const waterMat = patch(new THREE.MeshStandardMaterial({ color: 0x163b48, roughne
     let c = centroid(ring); if (!inRing(c[0], c[1], ring)) { for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 2) % ring.length], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (inRing(m[0], m[1], ring)) { c = m; break; } } }
     return { r, ring, A: Math.abs(areaR(ring)), c, x0, x1, z0, z1 }; });
   const ADEPTH = new Map(), ADLV = new Map(), KRANK = { pk: 0, gd: 1, rg: 1, gr: 2, fo: 3, sc: 3, pi: 4, pa: 4, pv: 4, pf: 4 };
-  /* jaga seluruh poligon taman/lahan ketat di 0,048–0,152 m dengan jarak antar lapis ≥2,2 cm + stagger unik per poligon agar NOL z-fighting antar area! */
+  /* jaga seluruh poligon taman/lahan ketat di 0,036–0,128 m (bebas Bbank 0,136 m & seluruh air 0,146–0,194 m -> NOL Z-fighting tepi air!) */
   for (const q of AL) { let d = 0; for (const o of AL) if (o !== q && o.A > q.A && q.c[0] > o.x0 && q.c[0] < o.x1 && q.c[1] > o.z0 && q.c[1] < o.z1 && inRing(q.c[0], q.c[1], o.ring)) d++;
     const aSeed = parseInt((q.r.id || '0').slice(1)) || 0;
-    ADEPTH.set(q.r, 0.048 + 0.022 * Math.min(d, 4) + 0.003 * (KRANK[q.r.t] ?? 1) + ((aSeed % 17) / 17) * 0.008); ADLV.set(q.r, Math.min(d, 4)); }
+    ADEPTH.set(q.r, 0.036 + 0.018 * Math.min(d, 4) + 0.004 * (KRANK[q.r.t] ?? 1) + ((aSeed % 17) / 17) * 0.0015); ADLV.set(q.r, Math.min(d, 4)); }
+  /* Klasifikasi 4 bioma air OSM (0=sungai/kanal, 1=waduk/danau, 2=kolam taman/situ, 3=air mancur/pool) + graph-coloring elevasi anti-overlap! */
+  const _wSegs = (REC.w || []).map(w => { const p = pts2(w.p); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of p) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } return [x0, z0, x1, z1, p]; });
+  const _pkBoxes = AL.filter(q => q.r.t === 'pk' || q.r.t === 'gd' || q.r.t === 'gr' || q.r.t === 'fo' || q.r.t === 'rg');
+  const _waList = [];
   for (const r of REC.a) {
+    if (r.t !== 'wa') continue;
+    const rings = orient(r.r.map(pts2)), rg = rings[0], A = Math.abs(areaR(rg)), c = centroid(rg);
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, per = 0;
+    for (let i = 0; i < rg.length; i++) {
+      const a = rg[i], b = rg[(i + 1) % rg.length];
+      if (a[0] < x0) x0 = a[0]; if (a[0] > x1) x1 = a[0]; if (a[1] < z0) z0 = a[1]; if (a[1] > z1) z1 = a[1];
+      per += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    const comp = (4 * Math.PI * A) / (per * per || 1);
+    const nm = r.n || '';
+    const hitW = _wSegs.some(w => !(w[2] < x0 || x1 < w[0] || w[3] < z0 || z1 < w[1]) && w[4].some(([px, pz]) => px >= x0 && px <= x1 && pz >= z0 && pz <= z1 && inRing(px, pz, rg)));
+    const inPark = _pkBoxes.some(p => p.A > A * 1.4 && c[0] > p.x0 && c[0] < p.x1 && c[1] > p.z0 && c[1] < p.z1 && inRing(c[0], c[1], p.ring));
+    const isFount = /air mancur|fountain|kolam renang|pool/i.test(nm) || r.id === 'w48128485' || r.id === 'w748910299' || r.id === 'w256807121' || r.id === 'w119773144' || (comp > 0.94 && A < 5500) || (A < 850 && comp > 0.62 && !hitW);
+    const isSitu = /situ/i.test(nm);
+    const isWaduk = !isSitu && !isFount && (/waduk|danau/i.test(nm) || (A >= 5500 && comp >= 0.18));
+    const isRiv = !isWaduk && !isSitu && !isFount && (comp < 0.22 || (hitW && comp < 0.38));
+    const wType = isRiv ? 0 : isWaduk ? 1 : isFount ? 3 : (inPark || isSitu || A >= 1400 ? 2 : 3);
+    _waList.push({ r, rings, A, c, x0, z0, x1, z1, wType, layer: 0 });
+  }
+  /* Urutkan dari terbesar ke terkecil, lalu warnai graf overlap -> dua poligon air bertumpukan DIJAMIN beda elevasi >= 4.5 mm! */
+  _waList.sort((a, b) => b.A - a.A);
+  for (let i = 0; i < _waList.length; i++) {
+    const a = _waList[i], used = new Set();
+    for (let j = 0; j < i; j++) {
+      const b = _waList[j];
+      if (!(a.x1 < b.x0 - 2 || b.x1 < a.x0 - 2 || a.z1 < b.z0 - 2 || b.z1 < a.z0 - 2)) used.add(b.layer);
+    }
+    let lv = 0; while (used.has(lv)) lv++;
+    a.layer = Math.min(lv, 4);
+    const id = addFeat('a', a.r, a.c, 4);
+    const wy = 0.176 + a.layer * 0.0045;
+    (B.wa ||= new Buckets()).add(chunkKey(...a.rings[0][0]), flatPoly(a.rings, wy, id, a.wType, 0));
+    if (a.r.id === 'w1155592733') a.rings.idSkip = 1;
+    WATERP.push(a.rings); NON_GREEN.push(a.rings);
+  }
+  for (const r of REC.a) {
+    if (r.t === 'wa') continue;
     const rings = orient(r.r.map(pts2)), id = addFeat('a', r, centroid(rings[0]), 4);
-    if (r.t === 'wa') { (B.wa ||= new Buckets()).add(chunkKey(...rings[0][0]), flatPoly(rings, 0.175, id)); if (r.id === 'w1155592733') rings.idSkip = 1; /* kolam Pesona Monas: bibirnya aset air mancur menari */ WATERP.push(rings); NON_GREEN.push(rings); continue; }
     let [k] = AREA_KIND[r.t] || [1, 0.08], y = ADEPTH.get(r) ?? 0.08;
     /* 'pf' (platform) hanya peron bila dekat rel (≤ 25 m dari garis rel OSM). Di Taman Monas & plaza, tag yang sama dipakai untuk pelataran pejalan
        kaki → dulu jadi pelat beige 0,9 m dengan bayangan tajam di tengah taman. Di luar rel: paving rata tanah (seperti 'pv') */
@@ -525,14 +759,16 @@ const waterMat = patch(new THREE.MeshStandardMaterial({ color: 0x163b48, roughne
     /* Hamparan halaman hijau bersih di sekitar komplek 5-bay agar menghapus total bidang aspal abu-abu kosong */
     putGreen([[-4165, -162], [-3978, -168], [-3962, -10], [-4155, -8]], 0.044);
   }
-  /* lapisan sarang juga dapat polygonOffsetUnits sendiri (-1 per lapis, dijepit ≥ -4,5 supaya jalan -5 & trotoar selalu di atas). Units = kelipatan
-     resolusi depth buffer, jadi pemisahan ikut presisi di jarak berapa pun: di perspektif jauh selisih tinggi 1,3 cm < presisi depth (±1,3 cm di 2 km) → dulu berkedip */
-  const MATL = new Map(); for (const key in B) { const [k, lv] = key.split('|'), po = GND_POFF[+k] || [0, 0], base = po[1];
-    const mat = k === 'wa' ? waterMat : k === 'pfw' ? buildingMat() : (MATL.get(key) || MATL.set(key, groundMat(+k, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: Math.max(-2, base - (+lv || 0) * 0.5) })).get(key));
-    B[key].flush(mat).forEach(m => PICK.push(m)); }
+  /* lapisan sarang dipisah tegas dalam pita polygonOffset [+10.5 .. +3.0]:
+     base0 (+12) > park1 (+10..+6) > forest9 (+7.5..+4.5) > pitch/parking7/8 (+5.5..+3.5) > plaza/pv3 (+4.0..+2.8) > water (+2) > sidewalk (-2) > kerb (-4) > road (-6)! */
+  const AREA_POFF_BASE = { 1: 10.0, 9: 7.5, 7: 5.5, 8: 5.5, 3: 4.0 };
+  const MATL = new Map(); for (const key in B) { const [k, lv] = key.split('|'), kn = +k, lvN = (+lv || 0);
+    const areaUnit = (AREA_POFF_BASE[kn] ?? (GND_POFF[kn]?.[1] ?? 4)) - lvN * (kn === 1 ? 0.9 : 0.45);
+    const mat = k === 'wa' ? waterMat : k === 'pfw' ? buildingMat() : (MATL.get(key) || MATL.set(key, groundMat(kn, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: Math.max(2.6, areaUnit) })).get(key));
+    B[key].flush(mat).forEach(m => { PICK.push(m); if (k === 'wa') WATER_MESHES.push(m); }); }
 }
 
   Object.assign(ctx, {
-    AREA_LBL, Buckets, GREEN, ISTANA_BOUND, ISTANA_PLAZAS, MA_BOUND, MA_PLAZAS, NON_GREEN, PICK, WATERP, chunkKey, fillAttr, flatPoly, groundAttrs, groundMat, ribbon, waterMat
+    AREA_LBL, Buckets, GREEN, ISTANA_BOUND, ISTANA_PLAZAS, MA_BOUND, MA_PLAZAS, NON_GREEN, PICK, REFL_HIDE, WATERP, WATER_MESHES, chunkKey, fillAttr, flatPoly, groundAttrs, groundMat, ribbon, waterMat
   });
 }

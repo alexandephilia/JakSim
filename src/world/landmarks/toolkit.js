@@ -404,7 +404,89 @@ const LK = (() => {
       return [p[0] + nx * (d / cs), p[1] + nz * (d / cs)];
     });
   };
-  return { frame, obbOf, box, cyl, ext, tris, quad, rect, gable, hip, edges, dedupe, offR };
+  /* Concave-safe inward polygon inset: guarantees zero edge-flip/self-intersection even on Y/U/L/S-shaped rings! */
+  const safeInset = (rg, dist) => {
+    if (!rg || rg.length < 3 || dist <= 0) return rg;
+    const baseA = areaR(rg), baseSgn = baseA < 0 ? -1 : 1, minA = Math.abs(baseA) * 0.06;
+    const edgeOk = (a, b) => {
+      const n = a.length;
+      for (let i = 0; i < n; i++) {
+        const p0 = a[i], p1 = a[(i + 1) % n], q0 = b[i], q1 = b[(i + 1) % n];
+        if ((p1[0] - p0[0]) * (q1[0] - q0[0]) + (p1[1] - p0[1]) * (q1[1] - q0[1]) <= 0) return false;
+      }
+      return true;
+    };
+    let d = dist;
+    for (let k = 0; k < 6; k++) {
+      const cand = offR(rg, -d);
+      const cA = areaR(cand);
+      if (cand.length === rg.length && (cA < 0 ? -1 : 1) === baseSgn && Math.abs(cA) >= minA && edgeOk(rg, cand)) return cand;
+      d *= 0.55;
+    }
+    return offR(rg, -Math.min(0.25, dist * 0.15));
+  };
+  /* Guaranteed non-coplanar hollow perimeter parapet wall for concave or convex rings (ZERO solid cap z-fighting!) */
+  const hollowParapet = (rg, y0, y1, outerOff = 0.0, wallThick = 1.35) => {
+    const outR = Math.abs(outerOff) > 1e-4 ? (outerOff > 0 ? offR(rg, outerOff) : safeInset(rg, -outerOff)) : rg;
+    const inR = safeInset(outR, wallThick);
+    return ext([outR, [...inR].reverse()], y0, y1);
+  };
+  /* True OBB-centered rectangular hipped roof (handles L < W automatically, centered on true OBB midpoint, ZERO overhang!) */
+  const hipOBB = (o, yBase, hPeak, ov = 0.45) => {
+    const u0 = o.u0 - ov, u1 = o.u1 + ov, v0 = o.v0 - ov, v1 = o.v1 + ov;
+    if ((u1 - u0) >= (v1 - v0)) return hip(o, u0, u1, v0, v1, yBase, yBase + hPeak);
+    const frRot = frame(o.cx, o.cz, o.a + Math.PI * 0.5);
+    return hip(frRot, v0, v1, -u1, -u0, yBase, yBase + hPeak);
+  };
+  /* Polygon-conforming sloped Javanese Limasan / Joglo roof lofted directly from exact ring (ZERO overhanging pyramids!) */
+  const polyLimasan = (rg, yBase, hPeak, eaveOut = 0.40, maxInset = 6.5, steps = 5) => {
+    const baseR = eaveOut > 0 ? offR(rg, eaveOut) : rg;
+    const n = baseR.length;
+    /* Find maximum clean inset without collapsing narrowest wing */
+    const baseA = Math.abs(areaR(baseR)), baseSgn = areaR(baseR) < 0 ? -1 : 1;
+    const okInset = (d) => {
+      const c = offR(baseR, -d), cA = areaR(c);
+      if (c.length !== n || (cA < 0 ? -1 : 1) !== baseSgn || Math.abs(cA) < baseA * 0.08) return null;
+      for (let i = 0; i < n; i++) {
+        const p0 = baseR[i], p1 = baseR[(i + 1) % n], q0 = c[i], q1 = c[(i + 1) % n];
+        if ((p1[0] - p0[0]) * (q1[0] - q0[0]) + (p1[1] - p0[1]) * (q1[1] - q0[1]) <= 0) return null;
+      }
+      return c;
+    };
+    let dMax = maxInset;
+    while (dMax > 0.6 && !okInset(dMax)) dMax *= 0.72;
+    const layers = [[baseR, yBase]];
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const rS = okInset(dMax * t);
+      if (!rS) break;
+      /* Subtle authentic concave Javanese Limasan slope curve */
+      const yS = yBase + hPeak * Math.pow(t, 0.88);
+      layers.push([rS, yS]);
+    }
+    const pts = [];
+    for (let l = 0; l < layers.length - 1; l++) {
+      const [r0, y0] = layers[l], [r1, y1] = layers[l + 1];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const a = [r0[i][0], y0, r0[i][1]], b = [r0[j][0], y0, r0[j][1]];
+        const c = [r1[j][0], y1, r1[j][1]], d = [r1[i][0], y1, r1[i][1]];
+        pts.push(a, b, c, a, c, d);
+      }
+    }
+    const [topR, topY] = layers[layers.length - 1];
+    /* Close top deck cleanly with triangulated cap + eave soffit thickness */
+    const slopeGeo = tris(pts);
+    const capGeo = ext([topR], topY - 0.12, topY + 0.04);
+    const merged = mergeGeometries([slopeGeo, capGeo].map(g => {
+      const ng = g.index ? g.toNonIndexed() : g;
+      for (const k of Object.keys(ng.attributes)) if (k !== 'position' && k !== 'normal') ng.deleteAttribute(k);
+      if (!ng.attributes.normal) ng.computeVertexNormals();
+      return ng;
+    }));
+    return merged || slopeGeo;
+  };
+  return { frame, obbOf, box, cyl, ext, tris, quad, rect, gable, hip, edges, dedupe, offR, safeInset, hollowParapet, hipOBB, polyLimasan };
 })();
 /* ---------- TOOLKIT ORNAMEN ARSITEKTUR PROSEDURAL (ORN): kolom berkanelur Doria/Ionia/Korintia, pediment berdentil & akroteria,
    Garuda Pancasila ekstrusi, jendela krepyak berdaun kayu, busur ogive & tracery Neo-Gotik, jendela mawar 12 jari, bulan-bintang, kuda perunggu ---------- */

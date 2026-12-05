@@ -2,9 +2,14 @@ import * as THREE from 'three';
 import { loadCachedBinary, saveCachedBinaryDeferred } from '../core/cache.js';
 import { buildSurfAndHeight } from '../workers/surf-core.js';
 
-function packSurfPayload(ctx) {
-  const { CFG, MODB, RAILPL, REC, ROADS, SD, SPEC, SW, SX0, SZ0, TREES, hj, orient, pts2 } = ctx;
-  const G2 = CFG.surfCell || 2;
+function resolveSurfCell(ctx) {
+  const { CFG, SD, SW, renderer } = ctx;
+  const maxTex = Math.min(4096, renderer?.capabilities?.maxTextureSize || 4096);
+  return Math.max(CFG.surfCell || 2, Math.ceil(Math.max(SW, SD) / (maxTex - 16)));
+}
+
+function packSurfPayload(ctx, G2) {
+  const { MODB, RAILPL, REC, ROADS, SD, SPEC, SW, SX0, SZ0, TREES, hj, orient, pts2 } = ctx;
 
   // 1. MODB buildings
   let totalBPts = 0;
@@ -142,8 +147,8 @@ function saveSurfCache(metaTs, cacheTag, res, tier) {
 }
 
 export async function initSurfaceMaps(ctx) {
-  const { CFG, GPU, META, U, renderer } = ctx;
-  const g2 = CFG.surfCell || 2;
+  const { GPU, META, U, renderer } = ctx;
+  const g2 = resolveSurfCell(ctx);
   const tier = GPU?.tier;
   const cacheTag = `surf-height-g${g2}`;
 
@@ -165,7 +170,7 @@ export async function initSurfaceMaps(ctx) {
   }
 
   if (!res) {
-    const payload = packSurfPayload(ctx);
+    const payload = packSurfPayload(ctx, g2);
     res = await runSurfWorker(payload);
     // Defer packing, gzip compression & OPFS/IDB write to browser idle time after shader compile & first frames
     saveSurfCache(META?.ts, cacheTag, res, tier);

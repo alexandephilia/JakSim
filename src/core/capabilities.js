@@ -149,9 +149,10 @@ export function detectHardware() {
     profile = 'low-mem';
   }
 
-  // Respect saved adaptive calibration (versioned v2 key to flush broken v1 60Hz VSync traps)
+  // Respect saved adaptive calibration (v3 key flushes broken v2 cold-boot Tier-0 traps on Apple Silicon / desktop GPUs)
   const capTier = isSoftware ? 0 : (IS_IPHONE ? 1 : (IS_ANDROID ? (isAndroidFlagship ? 1 : 0) : (IS_IPAD ? 2 : 3)));
-  const storeKey = `dio.prof.v2.${profile}|${Math.round(screen.width)}x${Math.round(screen.height)}`;
+  const minTier = (!isSoftware && (isAppleSilicon || isHighDiscrete || isMidDiscrete)) ? 1 : 0;
+  const storeKey = `dio.prof.v3.${profile}|${Math.round(screen.width)}x${Math.round(screen.height)}`;
   let saved = null;
   try {
     saved = JSON.parse(localStorage.getItem(storeKey) || 'null');
@@ -161,7 +162,7 @@ export function detectHardware() {
 
   const baseTier = tier;
   if (saved && typeof saved.adj === 'number') {
-    tier = Math.max(0, Math.min(capTier, baseTier + saved.adj));
+    tier = Math.max(minTier, Math.min(capTier, baseTier + saved.adj));
   }
 
   const qTier = _qs.get('tier');
@@ -262,13 +263,13 @@ export function createConfig(gpu) {
     fastMobile,
     pitch: Math.atan(1 / Math.SQRT2),
     frustumH: 900,
-    zoom: { min: 0.28, max: 36, start: 1.5 },
+    zoom: { min: 0.18, max: 36, start: 1.5 },
     start: [106.82714, -6.17539],
     yaw: Math.PI / 4,
     hour: 7 + 41 / 60,
-    shadow: T4(1024, 1536, 2048, 3072),
+    shadow: T4(1536, 2048, 3072, 4096),
     dynShadow: T4(512, 768, 1024, 1536),
-    cityShadow: T4(1024, 1280, 1536, 2048),
+    cityShadow: T4(1280, 1536, 2048, 3072),
     dynEvery: T4(4, 3, 2, 2),
     taa: !fastMobile && !_qs.has('notaa'),
     msaa: fastMobile ? 2 : (_qs.has('notaa') ? T4(0, 2, 2, 2) : 0),
@@ -295,16 +296,17 @@ export function createConfig(gpu) {
     grass: T4(4500, 9500, 15000, 22000),
     birds: T4(28, 48, 72, 84),
     traffic: {
-      car: T4(900, 1450, 1900, 2300),
-      taxi: T4(160, 280, 360, 440),
-      boxvan: T4(100, 180, 230, 280),
-      truck: T4(80, 130, 175, 220),
-      moto: T4(1300, 2100, 2650, 3100),
-      bus: 140,
-      bajaj: T4(70, 120, 155, 185),
-      mikro: T4(70, 120, 155, 185),
+      car: T4(1900, 3100, 4200, 5200),
+      taxi: T4(300, 500, 700, 880),
+      boxvan: T4(180, 300, 420, 520),
+      truck: T4(145, 240, 330, 420),
+      container: T4(85, 145, 200, 250),
+      moto: T4(2350, 3850, 5200, 6400),
+      bus: T4(220, 280, 340, 390),
+      bajaj: T4(125, 210, 285, 345),
+      mikro: T4(135, 230, 315, 385),
     },
-    peds: T4(320, 720, 1100, 1400),
+    peds: T4(850, 1750, 2650, 3450),
     cam: { smooth: 7.5 },
     tilt: { band: 0.145, maxPx: 17 },
     fpsCap: gpu.isSoftware ? 30 : 60,

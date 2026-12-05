@@ -56,7 +56,7 @@ const U = {
   uCl: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 1, 0)) }, uClY: { value: 418 }, uClSun: { value: new THREE.Vector3(0, 1, 0) },
   uClPtr: { value: new THREE.Vector4(0, 418, 0, 0) }, uClPtrRad: { value: 32 },
   uHour: { value: 16 }, uFogRef: { value: new THREE.Vector3(6000, 900, 0) }, uFrameJ: { value: 0 }, uFogFar: { value: new THREE.Vector3(0.03, 0.2, 0) }, uFogFarCol: { value: new THREE.Color(0.7, 0.75, 0.8) }, uFogMie: { value: new THREE.Color(0.18, 0.14, 0.08) },
-  uWallPBR: { value: null }, uTilePBR: { value: null }, uZoom: { value: 1.5 }, uPpm: { value: 1.5 }, uCel: { value: 0 }, uCelT: { value: 0 },
+  uWallPBR: { value: null }, uTilePBR: { value: null }, uInteriorAtlas: { value: null }, uWaterNormTex: { value: null }, uWaterReflTex: { value: null }, uWaterReflMat: { value: new THREE.Matrix4() }, uWaterReflOn: { value: 0 }, uZoom: { value: 1.5 }, uPpm: { value: 1.5 }, uCel: { value: 0 }, uCelT: { value: 0 },
   uCamXZ: { value: new THREE.Vector2() }, uCullR: { value: 900 }, uHeightTex: { value: null },
   uFlash: { value: 0 }, uFlashPos: { value: new THREE.Vector3(0, 440, 0) }, uSmog: { value: 0.45 }, uHeat: { value: 0 }, uSteam: { value: 0 },
   uRainCell: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 1, 0)) },
@@ -107,8 +107,12 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
       _shC0 = min( _shC0, dynVisV( vWPos, vec3( uSunDir ) ) ); /* [R1] bayangan objek bergerak (copy thread-space anti bug ANGLE Metal constant-ref!) */
     }
     _stylSh = min( _stylSh, _shC0 ); /* [SR] dicatat untuk pewarnaan bayangan bergaya */
+    _sunTrans = sunTransAt( vWPos ); /* [REGIONAL RAIN/CLOUD OCCLUSION] Redam sinar matahari langsung SEBELUM shading agar bayangan keras luluh alami di bawah awan hujan! */
+    directLight.color *= _shC0 * _sunTrans;
+    #else
+    directLight.color *= _shC0;
     #endif
-    directLight.color *= _shC0; }`
+  }`
 );
 /* [UNIFIED URBAN GI] SATU sistem Global Illumination & Sky Visibility untuk SEMUA material (prosedural + non-prosedural):
    1) Directional Sky Visibility (canyonAO) lewat Jimenez Multi-Bounce AO -> warna tetap hidup di gang teduh, nol double-AO!
@@ -119,37 +123,43 @@ THREE.ShaderChunk.aomap_fragment = THREE.ShaderChunk.aomap_fragment + `
 if (uCel < 0.5) {
   vec3 _nW = inverseTransformDirection(normal, viewMatrix);
   float _cao = canyonAO(vWPos, _nW);
-  float _dayK = (1.0 - uNight) * smoothstep(0.0, 0.25, uSunDir.y);
-  float _moonDayK = uMoonK * smoothstep(0.0, 0.22, uSunDir.y);
+  float _ovGI = overcastAt(vWPos.xz);
+  float _sT = _sunTrans;
+  float _caoEff = pow(max(_cao, 0.001), mix(1.0, 1.24, _ovGI));
+  float _dayK = (1.0 - uNight) * smoothstep(0.015, 0.14, uSunDir.y);
+  float _moonDayK = uMoonK * smoothstep(0.0, 0.20, uSunDir.y);
   float _wallK = 1.0 - abs(_nW.y), _lowK = exp(-max(vWPos.y, 0.0) / 16.0);
   vec3 _sunH = normalize(vec3(uSunDir.x, 0.0, uSunDir.z) + 1e-5);
   float _face = dot(_nW, _sunH) * 0.5 + 0.5;
-  /* Jimenez Multi-Bounce AO pada canyonAO: menjaga saturasi fasad & daun di area teduh tanpa mematikan kedalaman lorong */
+  /* Jimenez Multi-Bounce AO pada canyonAO: menjaga saturasi fasad & daun di area teduh; sedikit lebih dalam saat mendung hujan agar bentuk gedung tetap bervolume! */
   vec3 _albGI = max(diffuseColor.rgb, vec3(0.03));
-  vec3 _caoMB = max(vec3(_cao), ((_cao * (2.0404 * _albGI - 0.3324) + (-4.7951 * _albGI + 0.6417)) * _cao + (2.7552 * _albGI + 0.6903)) * _cao);
-  /* Directional Sky-Tint: siang -> sisi matahari hangat + sisi teduh sejuk langit asli; malam -> sisi bulan perak-biru + sisi balik sodium kota! */
-  vec3 _skyOpp = mix(vec3(0.92, 0.97, 1.08), vec3(1.10, 0.90, 0.72), uMoonK);
-  vec3 _skyKey = mix(vec3(1.07, 1.02, 0.94), vec3(0.86, 0.95, 1.14), uMoonK);
+  vec3 _caoMB = max(vec3(_caoEff), ((_caoEff * (2.0404 * _albGI - 0.3324) + (-4.7951 * _albGI + 0.6417)) * _caoEff + (2.7552 * _albGI + 0.6903)) * _caoEff);
+  /* Directional Sky-Tint dinamis mengikuti uSkyZenCol & uSunCol: melunak menuju overcast dingin saat di bawah sel hujan */
+  float _lowSunGI = (1.0 - smoothstep(0.14, 0.52, uSunDir.y)) * _dayK * (1.0 - max(uOvercast, _ovGI) * 0.85) * _sT;
+  vec3 _skyOpp = mix(mix(vec3(0.90, 0.96, 1.10), vec3(0.80, 0.89, 1.16), _lowSunGI), vec3(1.10, 0.90, 0.72), uMoonK);
+  vec3 _skyKey = mix(mix(vec3(1.07, 1.02, 0.94), vec3(1.16, 0.99, 0.84), _lowSunGI), vec3(0.86, 0.95, 1.14), uMoonK);
   vec3 _skyTint = mix(_skyOpp, _skyKey, _face);
-  float _dirVis = max(_dayK, _moonDayK * 0.75) * smoothstep(0.0, 0.08, abs(uMoonK - 0.5));
-  reflectedLight.indirectDiffuse *= mix(vec3(1.0), _skyTint, _wallK * _dirVis * 0.85) * _caoMB;
-  reflectedLight.indirectSpecular *= _cao * _cao;
-  /* Colored Urban Radiosity Bounce (digerakkan 100% oleh warna permukaan nyata uLUTex x fluks Matahari x visibilitas langit!) */
-  if (_dayK > 0.01) {
+  float _dirVis = max(_dayK, _moonDayK * 0.75) * smoothstep(0.0, 0.08, abs(uMoonK - 0.5)) * mix(0.25, 1.0, _sT);
+  /* Redup regional lokal di bawah sel hujan (diffuse ambient + global IBL sky-occlusion backstop -> nol permukaan basah menyala memantulkan langit cerah!) */
+  float _locAmbDamp = mix(1.0, 0.64, _ovGI * (1.0 - uNight * 0.55));
+  vec3 _locCool = mix(vec3(1.0), vec3(0.86, 0.92, 1.03), _ovGI * (1.0 - uNight * 0.65));
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), _skyTint, _wallK * _dirVis * 0.88) * _caoMB * _locAmbDamp * _locCool;
+  reflectedLight.indirectSpecular *= _cao * _cao * skyOccAt(vWPos.xz);
+  /* Colored Urban Radiosity Bounce: hanya menyala saat matahari benar-benar tembus awan (_sT) */
+  if (_dayK > 0.01 && _sT > 0.04) {
     vec4 _luGI = texture2D(uLUTex, mapUV(vWPos));
     vec3 _surfBounceC = mix(vec3(0.68, 0.67, 0.64), _luGI.rgb * 1.38, _luGI.a * 0.76);
-    float _bAmt = (0.26 * _wallK + 0.06 * max(-_nW.y, 0.0)) * _lowK * _dayK * smoothstep(0.12, 0.75, uSunDir.y) * mix(0.45, 1.0, _cao) * (1.0 - uOvercast * 0.65) * mix(0.26, 1.0, _stylSh);
+    float _bAmt = (0.28 * _wallK + 0.06 * max(-_nW.y, 0.0)) * _lowK * _dayK * smoothstep(0.03, 0.45, uSunDir.y) * mix(0.45, 1.0, _cao) * _sT * mix(0.26, 1.0, _stylSh);
     reflectedLight.indirectDiffuse += _albGI * uSunCol * _surfBounceC * _bAmt;
   }
-  /* [SR] STYLIZED REALISM: bayangan teduh menyerap warna zenit/langit sejuk; disinkronkan dengan fluks key-light agar nol 1-frame pop saat maghrib/subuh! */
-  float _sh = 1.0 - _stylSh, _keyK = smoothstep(0.0, 0.18, dot(uSunCol, vec3(0.3333))), _sk = uStyl * _dayK * _keyK;
-  vec3 _shSkyC = mix(vec3(0.84, 0.92, 1.10), normalize(max(uSkyZenCol, vec3(0.08))) * 1.55, 0.36);
-  reflectedLight.indirectDiffuse *= mix(vec3(1.0), clamp(_shSkyC, vec3(0.82), vec3(1.14)) * 0.94, _sh * _sk * 0.78);
-  /* [SHADOW DENSITY] kurva halus sisi bayangan + cast shadow -> sisi belakang gedung tidak lagi lebih terang dari bidang kena bayangan! */
+  /* [SR] STYLIZED REALISM & SHADOW DENSITY: digerbang _sT agar bayangan keras luluh mulus di dalam zona hujan lokal! */
+  float _sh = 1.0 - _stylSh, _keyK = smoothstep(0.0, 0.14, dot(uSunCol, vec3(0.3333))) * _sT, _sk = uStyl * max(_dayK, _moonDayK * 0.55) * _keyK;
+  vec3 _shSkyC = mix(vec3(0.82, 0.91, 1.12), normalize(max(uSkyZenCol, vec3(0.08))) * 1.58, 0.44);
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), clamp(_shSkyC, vec3(0.78), vec3(1.16)) * 0.94, _sh * _sk * 0.82);
   float _castK = mix(0.42, 1.0, smoothstep(-0.35, 0.22, dot(_nW, uSunDir)));
-  reflectedLight.indirectDiffuse *= 1.0 - uShDensity * _sh * _castK * _dayK * _keyK;
-  /* [TREE-DAPPLE] Bercak sinar matahari menembus celah daun HANYA pada area tajuk yang benar-benar terkena matahari (_stylSh > 0, nol dapple palsu di bayangan gedung!) */
-  if (_nW.y > 0.75 && vWPos.y < 3.0 && _dayK > 0.02 && _stylSh > 0.02) {
+  reflectedLight.indirectDiffuse *= 1.0 - uShDensity * _sh * _castK * max(_dayK, _moonDayK * 0.55) * _keyK;
+  /* [TREE-DAPPLE] Bercak sinar matahari menembus celah daun HANYA saat tidak di bawah awan hujan (_sT) */
+  if (_nW.y > 0.75 && vWPos.y < 3.0 && _dayK > 0.02 && _stylSh > 0.02 && _sT > 0.12) {
     vec2 _tUv = mapUV(vWPos + vec3(uSunDir.x, 0.0, uSunDir.z) * (3.5 / max(uSunDir.y, 0.22)));
     vec4 _tHs = textureLod(uHeightTex, _tUv, 0.0);
     float _treeH = _tHs.g;
@@ -157,7 +167,7 @@ if (uCel < 0.5) {
       vec2 _dp = vWPos.xz + uSunDir.xz * (3.5 / max(uSunDir.y, 0.22)) + uWind.xy * uTime * 0.16;
       float _dn = vnoise(_dp * 0.75) * 0.55 + vnoise(mat2(0.8, -0.6, 0.6, 0.8) * _dp * 1.85 + vec2(13.7, 7.3)) * 0.45;
       float _dapple = smoothstep(0.42, 0.80, _dn);
-      float _gMask = smoothstep(2.5, 6.0, _treeH) * _dayK * _stylSh * (1.0 - wetAt(vWPos.xz) * 0.6);
+      float _gMask = smoothstep(2.5, 6.0, _treeH) * _dayK * _stylSh * _sT * (1.0 - wetAt(vWPos.xz) * 0.6);
       reflectedLight.directDiffuse *= mix(1.0, mix(0.76, 1.18, _dapple), _gMask);
     }
   }
@@ -258,19 +268,25 @@ vec4 smogMedium(vec3 wp){
 }
 #endif`;
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
-  /* [LUMINOUS CLOUD SHADOW + LOCALIZED RAIN SHADE] Single cloudShade evaluation reused for Mie sun-gap below */
+  /* [LUMINOUS CLOUD SHADOW + LOCALIZED RAIN MOOD TINT] Direct sun & ambient sudah diredam fisik SEBELUM shading; di sini hanya aksen sejuk tipis agar emissive lampu/jendela tetap menyala! */
   float _csFog = cloudShade(vFogWorld);
-  { float csF = _csFog * mix(1.0, 0.36, uNight);
+  { float csF = _csFog * mix(1.0, 0.28, uNight);
     float _rLoc = rainAtFog(vFogWorld.xz);
     float csCel = smoothstep(0.10, 0.18, csF) * 0.30;
-    float shAmt = clamp(max(csF * 0.78, _rLoc * 0.44) + min(csF, _rLoc) * 0.10, 0.0, 0.56);
-    vec3 shTint = mix(vec3(0.64, 0.72, 0.85), vec3(0.50, 0.58, 0.72), clamp(_rLoc * 0.85, 0.0, 1.0));
+    float shAmt = clamp(max(csF * 0.22, _rLoc * 0.16), 0.0, 0.20);
+    vec3 shTint = mix(vec3(0.76, 0.83, 0.93), vec3(0.66, 0.74, 0.86), clamp(_rLoc * 0.90, 0.0, 1.0));
     vec3 realSh = mix(vec3(1.0), shTint, shAmt);
     vec3 celSh  = mix(vec3(1.0), vec3(0.58, 0.70, 0.96), csCel);
     gl_FragColor.rgb *= mix(realSh, celSh, uFogFar.z);
-    if (_rLoc > 0.01) {
-      float _rMist = clamp(_rLoc * 0.18 * (0.48 + 0.52 * smoothstep(0.0, 68.0, vFogWorld.y)), 0.0, 0.17) * (1.0 - uFogFar.z * 0.55);
-      vec3 _rMC = mix(fogColor * vec3(0.74, 0.81, 0.91), vec3(0.16, 0.21, 0.30), smoothstep(0.18, 0.03, dot(fogColor, vec3(0.3, 0.6, 0.1))));
+    /* Distance-integrated Beer-Lambert localized rain depth veil: bidang fokus foreground 100% tajam kontras dalam, menara jauh di belakang fokus masuk kabut hujan dingin Jakarta! */
+    if (_rLoc > 0.02) {
+      float _dCam = isOrthographic ? max(0.0, vFogDepth - uFogRef.x) : distance(cameraPosition, vFogWorld);
+      float _dRain = max(0.0, _dCam - 24.0);
+      float _altF = 0.38 + 0.62 * exp(-max(vFogWorld.y, 0.0) / 95.0);
+      float _rMist = clamp((1.0 - exp(-_dRain * 0.00062 * _rLoc)) * _altF, 0.0, 0.24) * (1.0 - uFogFar.z * 0.65);
+      vec3 _rDayC = mix(fogColor * vec3(0.56, 0.64, 0.75), vec3(0.14, 0.19, 0.27), 0.54);
+      vec3 _rNgtC = vec3(0.036, 0.056, 0.098);
+      vec3 _rMC = mix(_rDayC, _rNgtC, smoothstep(0.16, 0.025, dot(fogColor, vec3(0.3, 0.6, 0.1))));
       gl_FragColor.rgb = mix(gl_FragColor.rgb, _rMC, _rMist);
     } }
   /* Kedalaman absolut (meter) relatif bidang fokus + Lapisan Smog/Haze Atmosfer Jakarta KHUSUS overview & horizon jauh (0% kabut pas zoom in dekat!) */
@@ -308,7 +324,7 @@ const GLSL_COMMON = `
 uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
 uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex; uniform sampler2D uGreenBlur; uniform vec4 uMapXf; uniform vec3 uHoverCol;
 uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uLeafScale; uniform float uVeer; uniform sampler2D uWindTex; uniform float uWindOn;
-uniform sampler2D uWallPBR; uniform sampler2D uTilePBR; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
+uniform sampler2D uWallPBR; uniform sampler2D uTilePBR; uniform sampler2D uInteriorAtlas; uniform sampler2D uWaterNormTex; uniform sampler2D uWaterReflTex; uniform mat4 uWaterReflMat; uniform float uWaterReflOn; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
 uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn;
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
 uniform vec4 uRainCell[8];
@@ -329,22 +345,52 @@ float rainAt(vec2 xz){
 }
 /* [LOCALIZED WETNESS + RAIN WAKE] 1-fetch 128x128 World Weather LUT (textureLod vertex+fragment safe) with exact analytic fallback */
 float wetAt(vec2 xz){
-  if (uRainOn < 0.005 && uWet < 0.005) return 0.0;
+  if (uRainOn < 0.005 && uWet < 0.005 && uOvercast < 0.50) return 0.0;
   if (uWeatherLUTOn > 0.5) {
     vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
     if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0).g;
   }
   float rNow = rainAt(xz);
   vec2 wDir = normalize(uWind.xy + vec2(1e-4, 0.0));
-  float rWake = rainAt(xz + wDir * 82.0) * 0.68;
-  return clamp(max(max(rNow * 1.25, rWake), uWet * 0.10), 0.0, 1.0);
+  float rWake = rainAt(xz + wDir * 88.0) * 0.72;
+  float ovDamp = smoothstep(0.52, 0.90, uOvercast) * 0.34;
+  return clamp(max(max(max(rNow * 1.25, rWake), uWet * 0.12), ovDamp), 0.0, 1.0);
+}
+/* [REGIONAL OVERCAST & CLOUD TRANSMITTANCE] Single-source per-pixel storm dome darkening, sky-IBL occlusion, & sun transmittance */
+float overcastAt(vec2 xz){
+  if (uWeatherLUTOn > 0.5) {
+    vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return max(textureLod(uWeatherLUT, uv, 0.0).a, uOvercast * 0.90);
+  }
+  return clamp(max(uOvercast, rainAt(xz) * 0.95), 0.0, 1.0);
+}
+float skyOccAt(vec2 xz){
+  return mix(1.0, 0.36, clamp(overcastAt(xz), 0.0, 1.0));
+}
+float sunTransAt(vec3 wp){
+  float cs = 0.0;
+  float ov = uOvercast * 0.88;
+  if (uWeatherLUTOn > 0.5) {
+    vec2 q = wp.xz + uSunDir.xz * ((240.0 - wp.y) / max(uSunDir.y, 0.22));
+    vec2 uvC = (q - uMapXf.xy) / uMapXf.zw;
+    if (uvC.x >= 0.0 && uvC.x <= 1.0 && uvC.y >= 0.0 && uvC.y <= 1.0) cs = textureLod(uWeatherLUT, uvC, 0.0).r;
+    vec2 uvW = (wp.xz - uMapXf.xy) / uMapXf.zw;
+    if (uvW.x >= 0.0 && uvW.x <= 1.0 && uvW.y >= 0.0 && uvW.y <= 1.0) {
+      vec4 wl = textureLod(uWeatherLUT, uvW, 0.0);
+      ov = max(ov, max(wl.a * 0.92, wl.b * 1.88));
+    }
+  } else {
+    ov = max(ov, rainAt(wp.xz) * 0.95);
+  }
+  float blk = max(cs * mix(0.65, 0.94, smoothstep(0.40, 0.84, max(cs, ov))), ov * 0.90);
+  return 1.0 - clamp(blk, 0.0, 0.93);
 }
 /* Exact piecewise sRGB->Linear EOTF (hilangkan error 3.6x di nada gelap dari pow(2.2)!) */
 vec3 srgb(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 /* Whole-City Heightfield Shadow (Cascade 1): 8 langkah eksponensial melintasi seluruh slab 2.37x3.97 km Jakarta Pusat! */
 /* [Z2] visibilitas Matahari dari peta bayangan SELURUH KOTA (geometri asli: gedung, rumah, pohon, kendaraan). PCF 4 tap. -1 = di luar peta */
 uniform sampler2D uCityShTex; uniform mat4 uCityShMat; uniform float uCityOn, uCityBias, uCityTexel, uCityTexW;
-uniform float uStyl; float _stylSh = 1.0; /* [SR] */
+uniform float uStyl; float _stylSh = 1.0; float _sunTrans = 1.0; /* [SR] */
 uniform float uShDensity;
 float cityUnpack(vec4 v){ return dot(v, vec4(0.99609375, 0.003890991, 1.5199184e-5, 5.9604645e-8)); }
 float shIGN(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -531,43 +577,52 @@ float shTent9(sampler2D smap, vec2 uv, vec2 mapSize, float zr){
   float r2 = c02 * wx0 + c12 + c22 * wx2;
   return (r0 * wy0 + r1 + r2 * wy2) * 0.25;
 }
-/* Unified rotated Vogel bilinear PCSS + velvety far-zoom 4-tap bilinear Vogel PCF (zero binary stipple, zero Mach bands, zero near-plane holes) */
+/* Unified Spatiotemporal Vogel Bilinear PCSS:
+   - Golden-ratio temporal IGN phase (uFrameJ) lets TAAPass accumulate 10 bilinear taps/frame -> ~120 effective taps (ZERO frozen grain!)
+   - Continuous 8-tap blocker search with smooth hit-confidence blend (ZERO per-pixel penumbra jumping!)
+   - Velvety anti-staircase smoothing floor (1.45..4.40 tx) + tight contact hardening near steps/feet! */
 float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float baseRad, vec4 shCoord){
   vec3 sc = shCoord.xyz / shCoord.w;
   if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
   float zr = sc.z + bias;
   vec2 tx = vec2(1.0) / mapSize;
-  float phi = shIGN(gl_FragCoord.xy) * 6.2831853;
-  float pcssK = smoothstep(0.38, 1.05, uPpm) * (1.0 - uCel);
-  float lightSz = mix(1.0 + (1.0 - smoothstep(0.16, 0.52, uSunDir.y)) * 0.42, 1.25, uMoonK) * (1.0 + uOvercast * 1.15);
-  float penK = 0.95 + uOvercast * 0.72;
+  #ifdef WATER_STABLE_SH
+    /* Animated water waves reject TAA history -> lock Vogel angle spatially so shadows on water NEVER flicker at 60Hz! */
+    float phi = shIGN(gl_FragCoord.xy) * 6.2831853;
+  #else
+    float phi = fract(shIGN(gl_FragCoord.xy) + uFrameJ) * 6.2831853;
+  #endif
+  float pcssK = smoothstep(0.35, 1.15, uPpm) * (1.0 - uCel);
+  float lightSz = mix(1.0 + (1.0 - smoothstep(0.14, 0.54, uSunDir.y)) * 0.50, 1.30, uMoonK) * (1.0 + uOvercast * 1.25);
+  float penK = 1.15 + uOvercast * 0.85;
   if (pcssK > 0.005) {
-    vec2 sr = tx * clamp(baseRad * 1.90 * lightSz, 1.8, 5.2);
+    vec2 sr = tx * clamp(baseRad * 2.35 * lightSz, 2.2, 6.8);
     float bSum = 0.0, bCnt = 0.0;
-    for (int b = 0; b < 5; b++) {
-      vec2 buv = clamp(sc.xy + vogelPt(b, 5, phi) * sr, vec2(0.001), vec2(0.999));
+    for (int b = 0; b < 8; b++) {
+      vec2 buv = clamp(sc.xy + vogelPt(b, 8, phi) * sr, vec2(0.001), vec2(0.999));
       float db = cityUnpack(textureLod(smap, buv, 0.0));
       if (uRevZ > 0.5 ? (db > zr) : (db < zr)) { bSum += db; bCnt += 1.0; }
     }
     if (bCnt > 0.5) {
       float dzM = max(uRevZ > 0.5 ? ((bSum / bCnt) - zr) : (zr - (bSum / bCnt)), 0.0) * max(uShadowDepthSpan, 400.0);
-      float penPcss = clamp(0.68 + dzM * 0.044 * lightSz, 0.68, 2.30);
-      penK = mix(penK, penPcss, pcssK);
+      float penPcss = clamp(1.02 + pow(dzM * 0.055 * lightSz, 0.85), 1.02, 3.20);
+      float hitConf = smoothstep(0.0, 3.0, bCnt);
+      penK = mix(penK, penPcss, pcssK * hitConf);
     }
-    vec2 pr = tx * clamp(baseRad * penK, 0.70, 2.75);
+    vec2 pr = tx * clamp(baseRad * penK, 1.45, 4.40);
     float lit = 0.0;
-    for (int i = 0; i < 6; i++) {
-      lit += shBilin(smap, sc.xy + vogelPt(i, 6, phi) * pr, mapSize, zr);
+    for (int i = 0; i < 10; i++) {
+      lit += shBilin(smap, sc.xy + vogelPt(i, 10, phi) * pr, mapSize, zr);
     }
-    return mix(1.0, lit * (1.0 / 6.0), shInt);
+    return mix(1.0, lit * 0.1, shInt);
   }
-  vec2 prFar = tx * clamp(baseRad * penK * 0.85, 0.80, 1.85);
+  vec2 prFar = tx * clamp(baseRad * penK * 0.90, 1.05, 2.30);
   float litFar = 0.0;
-  for (int i = 0; i < 4; i++) {
-    litFar += shBilin(smap, sc.xy + vogelPt(i, 4, phi) * prFar, mapSize, zr);
+  for (int i = 0; i < 6; i++) {
+    litFar += shBilin(smap, sc.xy + vogelPt(i, 6, phi) * prFar, mapSize, zr);
   }
-  return mix(1.0, litFar * 0.25, shInt);
+  return mix(1.0, litFar * (1.0 / 6.0), shInt);
 }
 /* sorot arsitektural: tiga lampu sorot di tanah dengan arah & kekuatan berbeda (sisi monumen dapat nilai berbeda, bentuk terbaca),
    meredup ke atas, bidang atas hanya kena lampu pelataran. Pengganti emissive rata yang membuat Monas jadi gumpalan krem */
@@ -575,14 +630,149 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
    — hanya bidang tegak, kolam cahaya tiap 4,2 m (Istana) / 6 m (Istiqlal) sepanjang dinding, padam eksponensial menurut tinggi (H 9 / 22 m),
    atap & bidang datar hampir gelap, sehingga ada hirarki: kaki & kolom terang, atap gelap, siluet terbaca. Warna: Istana warm-white ±3000 K,
    Istiqlal cool-white ±4500 K (radius 110–160 m dari pusat kubah). Intensitas = albedo × fluks, bukan konstanta → batu tetap batu, bukan lampu */
+/* Strict spatial mask for Jakarta's genuine floodlit architectural monuments (Monas, Istana, Istiqlal, Katedral, Lapangan Banteng, Bundaran HI, Patung Kuda/BI).
+   Prevents non-monument towers, apartments, and podiums from glowing flat unshadowed white at night! */
+float isMonumentFloodZone(vec2 xz){
+  float m = 0.0;
+  m = max(m, 1.0 - smoothstep(88.0, 128.0, length(xz - vec2(-39.0, -908.0))));     // Monas
+  m = max(m, 1.0 - smoothstep(140.0, 195.0, length(xz - vec2(-370.0, -1565.0))));  // Istana Merdeka & Negara
+  m = max(m, 1.0 - smoothstep(135.0, 185.0, length(xz - uIsqC)));                  // Masjid Istiqlal
+  m = max(m, 1.0 - smoothstep(68.0, 105.0, length(xz - vec2(675.0, -1475.0))));    // Gereja Katedral
+  m = max(m, 1.0 - smoothstep(115.0, 155.0, length(xz - vec2(817.0, -1440.0))));   // Lapangan Banteng / A.A. Maramis
+  m = max(m, 1.0 - smoothstep(26.0, 44.0, length(xz - vec2(-498.0, 1105.0))));     // Monumen Selamat Datang HI (strict pedestal & ring only!)
+  m = max(m, 1.0 - smoothstep(68.0, 105.0, length(xz - vec2(-485.0, -505.0))));    // Patung Kuda / Bank Indonesia
+  m = max(m, 1.0 - smoothstep(78.0, 118.0, length(xz - vec2(-3034.0, 2967.0))));   // Gedung Nusantara DPR/MPR RI
+  m = max(m, 1.0 - smoothstep(138.0, 178.0, length(xz - vec2(-2755.0, 3836.0))));  // Stadion Utama Gelora Bung Karno
+  m = max(m, 1.0 - smoothstep(22.0, 36.0, length(xz - vec2(-3103.5, 5046.0))));  // Patung Pemuda Bundaran Senayan
+  m = max(m, 1.0 - smoothstep(42.0, 68.0, length(xz - vec2(-3221.0, 6235.0))));    // Cakram CSW ASEAN
+  m = max(m, 1.0 - smoothstep(48.0, 76.0, length(xz - vec2(-3281.0, 6343.0))));    // Kejaksaan Agung RI
+  m = max(m, 1.0 - smoothstep(44.0, 70.0, length(xz - vec2(-3112.0, 5683.0))));    // Masjid Agung Al-Azhar
+  return m;
+}
+/* Deterministic 24-hour staggered PJU streetlight feeder-circuit state (100% scrub-safe forwards & backwards!).
+   roadTier: 0.0 = Tol/Protokol LED, 0.5 = Arterial/Collector, 1.0 = Kampung/Alley. Returns vec2(intensity01, warmUp01). */
+vec2 pjuCircuitState(vec2 xz, float hr, float roadTier){
+  float hh = hr < 12.0 ? hr + 24.0 : hr;
+  vec2 fc = floor(xz / 135.0);
+  float ch = hash12(fc * 1.73 + 11.4);
+  float sh = hash12(floor(xz / 24.0) * 3.17 + 4.2);
+  float baseOn = roadTier < 0.5 ? mix(17.58, 17.74, roadTier * 2.0) : mix(17.74, 17.88, (roadTier - 0.5) * 2.0);
+  float tOn = baseOn + ch * 0.24 + sh * 0.04;
+  float tOff = mix(29.88, 29.55, clamp(roadTier, 0.0, 1.0)) - ch * 0.20;
+  float onK = smoothstep(tOn, tOn + 0.055, hh) * (1.0 - smoothstep(tOff, tOff + 0.065, hh));
+  float warmK = smoothstep(tOn, tOn + 0.14, hh);
+  return vec2(onK, warmK);
+}
+/* Analytical screen-space curvature micro-bevel highlight for softening razor-sharp 90 deg architectural corners */
+float archBevelMask(vec3 N, float zoomK){
+  vec3 dNx = dFdx(N), dNy = dFdy(N);
+  float curv = clamp(length(dNx) + length(dNy), 0.0, 1.5);
+  return smoothstep(0.08, 0.42, curv) * smoothstep(0.55, 1.80, zoomK) * (1.0 - smoothstep(0.95, 1.45, curv) * 0.45);
+}
+/* Unified 3D Interior Mapping v2 + Typology-Aware 24-Hour Staged Room Schedule (shared by BOTH buildingMat & archGlassPBR!).
+   kind: 0 = CBD Office, 1 = Hotel/Apartment, 2 = Retail Podium/Ruko, 3 = Kampung/Residential */
+vec3 evalInteriorV2(vec3 rayT, vec2 cellUv, vec2 cellSz, vec2 roomId, float seed, float bldH, float kind, float hr, float nightK, float lodK, out float litOut){
+  float hh = hr < 12.0 ? hr + 24.0 : hr;
+  float rH1 = hash12(roomId * 3.17 + seed * 7.13);
+  float rH2 = hash12(roomId * 7.31 + seed * 1.91);
+  float flH = hash11(roomId.y * 5.23 + seed * 11.7);
+  float bSeed = hash11(seed * 4.41);
+  /* Typology-aware staged room & floor ignition / shutdown curves */
+  float lit = 0.0;
+  vec3 lampC = vec3(1.0, 0.78, 0.48);
+  if (kind > 1.5 && kind < 2.5) {
+    /* Retail Podium / Mall / Ruko: early dusk ignition (17:10-17:42), closes 21:40-22:50 (15% 24h minimarket!) */
+    float tOn = 17.15 + rH2 * 0.50;
+    float is24 = step(0.85, rH1);
+    float tOff = mix(21.65 + rH1 * 1.25, 29.85, is24);
+    float isOpen = step(0.14, rH1);
+    lit = isOpen * smoothstep(tOn, tOn + 0.07, hh) * (1.0 - smoothstep(tOff, tOff + 0.08, hh)) * 3.2;
+    lampC = rH2 < 0.45 ? vec3(0.90, 0.96, 1.02) : rH2 < 0.78 ? vec3(1.0, 0.84, 0.56) : vec3(1.0, 0.92, 0.72);
+  } else if (kind < 0.5) {
+    /* CBD Office Tower: floor-cluster ignition (17:42-18:28), floor-by-floor shutdown (20:30-23:45), 14% overtime desks! */
+    float floorOn = 17.68 + flH * 0.52 + rH2 * 0.24;
+    float isOT = step(0.86, rH1);
+    float floorOff = mix(20.50 + flH * 2.85 + rH2 * 0.45, 29.65, isOT);
+    float occ = step(0.20 + 0.22 * bSeed, mix(flH, rH1, 0.55));
+    lit = occ * smoothstep(floorOn, floorOn + 0.06, hh) * (1.0 - smoothstep(floorOff, floorOff + 0.09, hh)) * (2.25 + 0.75 * rH2);
+    lampC = rH2 < 0.62 ? vec3(0.86, 0.94, 1.02) : rH2 < 0.88 ? vec3(1.0, 0.88, 0.66) : vec3(1.0, 0.76, 0.44);
+  } else if (kind < 1.5) {
+    /* Apartment / Hotel: warm room-by-room ignition (17:48-19:15), lights-out 22:10-01:30 + early 04:45 wake-up */
+    float tOn = 17.78 + rH2 * 1.32;
+    float tOff = 22.15 + rH1 * 3.40;
+    float eve = smoothstep(tOn, tOn + 0.07, hh) * (1.0 - smoothstep(tOff, tOff + 0.09, hh));
+    float subuh = step(0.76, rH1) * smoothstep(28.70 + rH2 * 0.55, 28.80 + rH2 * 0.55, hh) * (1.0 - smoothstep(29.75, 29.95, hh));
+    float occ = step(0.42 + 0.24 * bSeed, rH1);
+    lit = occ * max(eve, subuh * 0.78) * (2.05 + 0.60 * rH2);
+    float isTv = step(0.89, hash12(roomId * 4.7 + seed * 2.1));
+    lampC = rH2 < 0.58 ? vec3(1.0, 0.74, 0.40) : rH2 < 0.86 ? vec3(1.0, 0.86, 0.62) : vec3(0.88, 0.94, 1.0);
+    if (isTv > 0.5) {
+      float fl = mix(0.72, 0.58 + 0.24 * sin(uTime * 3.1 + seed * 13.0) * sin(uTime * 1.3 + roomId.x), 1.0 - lodK);
+      lampC = vec3(0.46, 0.70, 1.05) * fl;
+    }
+  } else {
+    /* Kampung / Low-rise Residential: warm evening wave (17:50-18:35) + authentic Subuh 04:20-05:25 wake-up! */
+    float tOn = 17.82 + rH2 * 0.72;
+    float tOff = 22.10 + rH1 * 1.85;
+    float eve = smoothstep(tOn, tOn + 0.06, hh) * (1.0 - smoothstep(tOff, tOff + 0.08, hh));
+    float subuh = step(0.54, rH1) * smoothstep(28.32 + rH2 * 0.55, 28.42 + rH2 * 0.55, hh) * (1.0 - smoothstep(29.55, 29.80, hh));
+    float occ = step(0.24, rH1);
+    lit = occ * max(eve, subuh * 0.85) * 2.45;
+    lampC = rH2 < 0.72 ? vec3(1.0, 0.72, 0.36) : vec3(0.92, 0.96, 1.0);
+  }
+  /* Dawn cutoff safety so lights never stay stuck bright at high noon */
+  float duskEnv = max(nightK, smoothstep(17.05, 17.90, hh) * (1.0 - smoothstep(29.70, 30.15, hh)));
+  lit *= duskEnv;
+  litOut = clamp(lit * 0.42, 0.0, 1.0);
+
+  /* True 3D Ray-Box Parallax Interior Projection into 4x4 uInteriorAtlas */
+  vec3 roomRgb = vec3(0.22, 0.24, 0.27);
+  if (lodK < 0.98) {
+    vec3 p = vec3(clamp(cellUv * cellSz, vec2(0.001), cellSz - vec2(0.001)), 0.06);
+    float rx = abs(rayT.x) < 1e-4 ? 1e-4 : rayT.x;
+    float ry = abs(rayT.y) < 1e-4 ? -1e-4 : rayT.y;
+    float rz = max(rayT.z, 0.08);
+    float tx = ((rx > 0.0 ? cellSz.x : 0.0) - p.x) / rx;
+    float ty = ((ry > 0.0 ? cellSz.y : 0.0) - p.y) / ry;
+    float tz = 3.85 / rz;
+    float tm = clamp(min(min(tx, ty), tz), 0.0, 42.0);
+    vec3 h = p + vec3(rx, ry, rz) * tm;
+    /* Pick room row from typology (0=office, 1=hotel/apt, 2=living/kampung, 3=retail) & col from room hash */
+    float rowIdx = kind < 0.5 ? 0.0 : (kind < 1.5 ? (rH1 < 0.5 ? 1.0 : 2.0) : (kind < 2.5 ? 3.0 : 2.0));
+    float colIdx = floor(fract(rH1 * 7.13 + rH2 * 3.7) * 4.0);
+    vec2 subUv = vec2(0.5);
+    float faceShade = 1.0;
+    if (tm == tz) {
+      subUv = clamp(h.xy / cellSz, vec2(0.02), vec2(0.98));
+      faceShade = 1.0;
+    } else if (tm == tx) {
+      subUv = vec2(clamp(h.z / 3.85, 0.04, 0.96), clamp(h.y / cellSz.y, 0.02, 0.98));
+      faceShade = 0.68;
+    } else {
+      subUv = vec2(clamp(h.x / cellSz.x, 0.02, 0.98), clamp(h.z / 3.85, 0.04, 0.96));
+      faceShade = ry > 0.0 ? 1.24 : 0.44; /* lit ceiling fixture bright, floor darker */
+    }
+    vec2 atlUv = (vec2(colIdx, 3.0 - rowIdx) + clamp(subUv, vec2(0.03), vec2(0.97))) * 0.25;
+    roomRgb = texture2D(uInteriorAtlas, atlUv).rgb * faceShade * exp(-tm * 0.075);
+    /* Sheer venetian blinds / upper curtain partial cover */
+    float curH = 0.14 + 0.58 * hash12(roomId * 5.7 + seed);
+    float curtain = kind > 1.5 && kind < 2.5 ? 0.0 : smoothstep(1.0 - curH - 0.04, 1.0 - curH + 0.04, cellUv.y) * step(0.42, hash12(roomId * 9.1 + seed));
+    roomRgb = mix(roomRgb, vec3(0.58, 0.56, 0.52) * (0.55 + 0.35 * litOut), curtain * 0.72);
+  }
+  vec3 dayInterior = roomRgb * mix(0.28, 0.52, step(0.5, kind > 1.5 && kind < 2.5 ? 1.0 : 0.0));
+  vec3 nightInterior = roomRgb * lampC * lit;
+  return mix(dayInterior, nightInterior, clamp(litOut * 1.15, 0.0, 1.0));
+}
 vec3 floodLight(vec3 N, vec3 wp, vec3 alb){
+  float mon = isMonumentFloodZone(wp.xz);
+  if (mon < 0.005) return vec3(0.0);
   float isq = 1.0 - smoothstep(110.0, 160.0, length(wp.xz - uIsqC));
-  vec3 cw = mix(vec3(1.0, 0.80, 0.58), vec3(0.86, 0.93, 1.0), isq);
+  vec3 cw = mix(vec3(1.0, 0.80, 0.56), vec3(0.86, 0.93, 1.0), isq);
   float side = 1.0 - smoothstep(0.35, 0.75, abs(N.y));
   vec2 t = normalize(vec2(-N.z, N.x) + vec2(1e-4)); float u = dot(wp.xz, t);
-  float pool = 0.3 + 0.7 * pow(0.5 + 0.5 * cos(u * 6.2831 / mix(4.2, 6.0, isq)), 2.0);
-  float up = exp(-max(wp.y - 0.4, 0.0) / mix(9.0, 22.0, isq));
-  return alb * cw * (side * (0.05 + 1.05 * up * pool) + smoothstep(0.6, 1.0, N.y) * 0.035); }
+  float pool = 0.28 + 0.72 * pow(0.5 + 0.5 * cos(u * 6.2831 / mix(4.2, 6.0, isq)), 2.2);
+  float up = exp(-max(wp.y - 0.4, 0.0) / mix(10.0, 22.0, isq));
+  return alb * cw * mon * (side * (0.04 + 0.88 * up * pool) + smoothstep(0.6, 1.0, N.y) * 0.025); }
 vec3 bumpN(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir){ // perturbNormalArb (Mikkelsen) tanpa tangent
   // turunan layar bisa nol (dinding sejajar arah pandang ortho, quad 2x2 degenerate) → normalize(0) = NaN → bloom menyebarkannya jadi layar hitam. Jaga semua pembagian.
   vec3 sx = dFdx(surf_pos), sy = dFdy(surf_pos); sx *= inversesqrt(max(dot(sx, sx), 1e-14)); sy *= inversesqrt(max(dot(sy, sy), 1e-14));
@@ -667,7 +857,7 @@ function patch(mat, key, fn) {
        Menjamin 100% SEMUA bangunan non-procedural (Istana, Monas, Istiqlal, Katedral, Grand Indonesia, Plaza Indonesia,
        Sarinah, Gambir, MRT, Halte, JPO, dsb.) punya inter-relasi penuh dengan PMREM langit, matahari pagi/siang/sore,
        bayangan nyata, hujan (uWet), & malam hari (uNight) — 1 bahasa fisik dengan bangunan procedural! */
-    const _uniArch = !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && key !== 'water' && !key.startsWith('tree') && key !== 'ped2' && key !== 'bird2' && key !== 'krl' && key !== 'veh' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
+    const _uniArch = !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && !key.startsWith('water') && !key.startsWith('tree') && !key.startsWith('ped') && key !== 'bird2' && key !== 'krl' && !key.startsWith('veh') && key !== 'tjLivery' && key !== 'contLivery' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
     if (_uniArch) {
       const hasEmi = _hasEmi(mat);
       const _mainIdx = sh.fragmentShader.indexOf('void main');
@@ -689,19 +879,30 @@ function patch(mat, key, fn) {
           vec3 _uWN = dot(vUniWN, vUniWN) > 1e-8 ? normalize(vUniWN) : vec3(0.0, 1.0, 0.0);
           float _uRoof = smoothstep(0.65, 0.88, abs(_uWN.y));
           float _uFw = max(fwidth(vWPos.x), max(fwidth(vWPos.y), fwidth(vWPos.z)));
-          float _uDet = 1.0 - smoothstep(0.16, 0.52, _uFw);
-          vec4 _uPbrW = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.30);
-          vec4 _uPbrR = texture2D(uWallPBR, vWPos.xz * 0.30);
+          float _uDet = 1.0 - smoothstep(0.14, 0.48, _uFw);
+          vec4 _uPbrW = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.28);
+          vec4 _uPbrR = texture2D(uWallPBR, vWPos.xz * 0.28);
           vec4 _uPbr = mix(_uPbrW, _uPbrR, _uRoof);
-          float _uGrnd = mix(0.84, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.6));
-          diffuseColor.rgb *= mix(1.0, 0.92 + 0.14 * _uPbr.b, _uDet) * mix(_uGrnd, 1.0, _uRoof);` : '';
+          float _uGrnd = mix(0.80, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.4));
+          float _uDrip = smoothstep(0.52, 0.88, fbm(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08))) * (1.0 - _uRoof) * _uDet;
+          float _uSplash = (1.0 - smoothstep(0.15, 1.75, max(vWPos.y, 0.0))) * (1.0 - _uRoof) * _uDet;
+          float _uBev = archBevelMask(_uWN, uZoom);
+          diffuseColor.rgb *= mix(1.0, 0.88 + 0.20 * _uPbr.b, _uDet) * mix(_uGrnd, 1.0, _uRoof) * (1.0 - 0.09 * _uDrip - 0.08 * _uSplash);
+          diffuseColor.rgb *= (1.0 + 0.06 * _uBev * (1.0 - uCel));` : '';
         /* Single cached wetAt(vWPos.xz) reused across color, roughness, radiance & specular! */
         const wetLine = `\n          float _uWetCached = wetAt(vWPos.xz);` + (!_fBody.includes('uWet') && !_fBody.includes('wetAt') ? ` diffuseColor.rgb *= (1.0 - (0.18 * (1.0 - metalness)) * _uWetCached);` : '');
         sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${triPBR}${wetLine}`);
       }
+      if (_isPlainLMK && sh.fragmentShader.includes('#include <normal_fragment_maps>')) {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { float _uBH = _uPbr.r * 0.55 + _uPbr.g * 0.45;
+            vec2 _udB = clamp(vec2(dFdx(_uBH), dFdy(_uBH)), vec2(-0.14), vec2(0.14));
+            float _uBk = 0.036 * _uDet * smoothstep(0.75, 1.80, uZoom) * (1.0 - uCel * 0.90);
+            if (_uBk > 0.002) normal = bumpN(-vViewPosition, normal, _udB * _uBk * 12.0, faceDirection); }`);
+      }
       if (sh.fragmentShader.includes('#include <roughnessmap_fragment>')) {
-        const pbrR = _isPlainLMK ? `\n          roughnessFactor = clamp(roughnessFactor + (_uPbr.a - 0.5) * 0.14 * _uDet, 0.08, 0.94);` : '';
-        const wetR = !_fBody.includes('roughnessFactor = mix') ? `\n          roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.14), _uWetCached * 0.78);` : '';
+        const pbrR = _isPlainLMK ? `\n          roughnessFactor = clamp(roughnessFactor + (_uPbr.a - 0.5) * 0.22 * _uDet + _uSplash * 0.08 - _uBev * 0.12, 0.08, 0.96);` : '';
+        const wetR = !_fBody.includes('roughnessFactor = mix') ? `\n          roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(0.28, 0.34, rainAt(vWPos.xz))), _uWetCached * 0.72);` : '';
         if (pbrR || wetR) {
           sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${pbrR}${wetR}`);
         }
@@ -720,7 +921,8 @@ function patch(mat, key, fn) {
               float _uFres = 0.10 + 0.90 * pow(1.0 - _uNdv, 3.0);
               float _uSkyV = mix(0.42 + 0.58 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 56.0, vWPos.y));
               float _uZoomK = mix(0.76, 1.0, smoothstep(0.35, 0.95, uZoom));
-              radiance *= clamp(1.0 + _uSmooth * (0.32 + 1.05 * _uFres) * _uSkyV * _uZoomK * (1.0 + 0.28 * _uWetCached) * (1.0 - uCel * 0.75), 1.0, 2.05);
+              float _uSkyOcc = skyOccAt(vWPos.xz);
+              radiance *= clamp(1.0 + _uSmooth * (0.28 + 0.95 * _uFres) * _uSkyV * _uZoomK * _uSkyOcc * (1.0 - uCel * 0.75), 1.0, 1.92);
             } }
           #endif`);
       }
@@ -758,7 +960,7 @@ function patch(mat, key, fn) {
             float _uGain68 = (_uExp68 + 2.0) / 70.0;
             float _uExp14 = 14.0 / (1.0 + 14.0 * _uSpecVar * 2.5);
             float _uGain14 = (_uExp14 + 2.0) / 16.0;
-            float _uLit = smoothstep(0.02, 0.20, _dL), _uSunF = smoothstep(0.04, 0.52, dot(_uN, _uLv));
+            float _uLit = smoothstep(0.02, 0.20, _dL) * _sunTrans, _uSunF = smoothstep(0.04, 0.52, dot(_uN, _uLv));
             float _uNdv2 = clamp(dot(_uN, _uV), 0.0, 1.0), _uRim = pow(1.0 - _uNdv2, 2.7);
             float _uSmooth2 = 1.0 - smoothstep(0.14, 0.44, roughnessFactor);
             float _uMatte = smoothstep(0.35, 0.75, roughnessFactor);
@@ -769,10 +971,11 @@ function patch(mat, key, fn) {
             float _uStoneSheen = pow(_uNdh, 9.0) * (0.06 + 0.09 * _uRim) * _uMatte * (0.58 + 0.42 * _uZoomS) * (1.0 - uMoonK * 0.65) * _uVarDamp;
             /* [STAGE 03 FORM DEFINITION] Hapus suntikan directDiffuse ekstra pada _uniArch agar landmark & bangunan prosedural 100% satu rasio Key-to-Fill! */
             float _uWetSp = _uWetCached;
-            reflectedLight.directSpecular += _uGlintC * (_uSp + _uStoneSheen * _uSunF + _uRim * _uSunF * (0.16 + 0.26 * _uSmooth2 + 0.18 * _uWetSp) * (0.54 + 0.46 * _uZoomS) * _uVarDamp) * _uLit * _rW;
+            float _uOvLoc = overcastAt(vWPos.xz);
+            reflectedLight.directSpecular += _uGlintC * (_uSp + _uStoneSheen * _uSunF + _uRim * _uSunF * (0.16 + 0.26 * _uSmooth2 + 0.14 * _uWetSp) * (0.54 + 0.46 * _uZoomS) * _uVarDamp) * _uLit * _rW;
             if (_uSmooth2 > 0.05) {
-              vec3 _uSkyT = mix(uSkyHorCol, uSkyZenCol, 0.42) * (1.0 - uOvercast * 0.28);
-              reflectedLight.indirectSpecular += _uSkyT * _uRim * _uSmooth2 * (0.10 + 0.12 * _uWetSp) * (0.55 + 0.45 * _uZoomS) * _rW;
+              vec3 _uSkyT = mix(uSkyHorCol, uSkyZenCol, 0.42) * skyOccAt(vWPos.xz) * (1.0 - _uOvLoc * 0.52);
+              reflectedLight.indirectSpecular += _uSkyT * _uRim * _uSmooth2 * (0.08 + 0.07 * _uWetSp) * (0.55 + 0.45 * _uZoomS) * _rW;
             } }` : ''}
         }
       }`);
@@ -781,7 +984,7 @@ function patch(mat, key, fn) {
       #include <opaque_fragment>`);
   };
   /* Collapse ~150 identical plain landmark PBR cache keys into shared canonical buckets (cuts cold shader compile time by 70%+) */
-  const _uniArchFlag = !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && key !== 'water' && !key.startsWith('tree') && key !== 'ped2' && key !== 'bird2' && key !== 'krl' && key !== 'veh' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
+  const _uniArchFlag = !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && !key.startsWith('water') && !key.startsWith('tree') && !key.startsWith('ped') && key !== 'bird2' && key !== 'krl' && !key.startsWith('veh') && key !== 'tjLivery' && key !== 'contLivery' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
   const _isPlainKey = _uniArchFlag && (!fn || fn === hoverable);
   const _hasEmiFlag = _hasEmi(mat);
   const _plainFlag = !!mat.isMeshStandardMaterial && !mat.map && !mat.transparent && !_hasEmiFlag && (mat.roughness ?? 0.5) >= 0.25 && (mat.metalness ?? 0) < 0.6;
@@ -831,14 +1034,18 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
   const pvn = (u, v, p) => { const fx = u * p, fy = v * p, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
     const a = ph(ix, iy, p), b = ph(ix + 1, iy, p), c = ph(ix, iy + 1, p), d = ph(ix + 1, iy + 1, p); return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy; };
   const pfbm = (u, v, p0) => pvn(u, v, p0) * 0.5 + pvn(u, v, p0 * 2) * 0.28 + pvn(u, v, p0 * 4) * 0.14 + pvn(u, v, p0 * 8) * 0.08;
-  U.uWallPBR.value = mkPBR(256, (u, v) => {
-    const macro = pfbm(u, v, 6), trowel = pfbm(u * 2 + 0.3, v * 2 + 0.7, 12), grit = pvn(u, v, 48) * 0.65 + pvn(u, v, 96) * 0.35;
+  U.uWallPBR.value = mkPBR(512, (u, v) => {
+    const macro = pfbm(u, v, 6), trowel = pfbm(u * 2 + 0.3, v * 2 + 0.7, 14), grit = pvn(u, v, 56) * 0.62 + pvn(u, v, 112) * 0.38;
     const hJoint = Math.min(Math.abs(((v * 4) % 1) - 0.5), 0.5), vJoint = Math.min(Math.abs(((u * 2 + Math.floor(v * 4) * 0.5) % 1) - 0.5), 0.5);
-    const seam = (hJoint > 0.485 || vJoint > 0.492) ? 1 : 0;
-    const meso = Math.max(0, macro * 0.55 + trowel * 0.45 - seam * 0.22);
-    const micro = grit * 0.75 + trowel * 0.25;
-    const ao = 0.84 + 0.16 * macro - seam * 0.16 - Math.max(0, 0.35 - grit) * 0.18;
-    const rough = 0.55 + 0.35 * (1 - macro) + 0.18 * (grit - 0.5) + seam * 0.12;
+    const seam = (hJoint > 0.486 || vJoint > 0.492) ? 1 : 0;
+    /* Architectural concrete formwork tie-holes & subtle rain-wash vertical anisotropy */
+    const tu = ((u * 4) % 1) - 0.5, tv = ((v * 4) % 1) - 0.5;
+    const tieHole = Math.hypot(tu, tv) < 0.048 ? 1 : 0;
+    const streak = pvn(u, v * 0.25, 24);
+    const meso = Math.max(0, macro * 0.52 + trowel * 0.48 - seam * 0.28 - tieHole * 0.34);
+    const micro = grit * 0.74 + trowel * 0.26;
+    const ao = Math.max(0.45, 0.84 + 0.16 * macro - seam * 0.20 - tieHole * 0.26 - Math.max(0, 0.38 - grit) * 0.18 - (1 - streak) * 0.06);
+    const rough = Math.min(0.98, 0.56 + 0.34 * (1 - macro) + 0.22 * (grit - 0.5) + seam * 0.14 + (1 - streak) * 0.08);
     return [meso, micro, ao, rough];
   });
   U.uTilePBR.value = mkPBR(256, (u, v) => {
@@ -855,6 +1062,115 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
     const rough = 0.52 + 0.34 * (1 - wave * 0.5) + (n - 0.5) * 0.2 + gapV * 0.2;
     return [meso, micro, ao, rough];
   });
+  /* 512x512 4x4 Procedural Architectural Interior Room Atlas (16 real room silhouettes: CBD Offices, Hotels, Apartments/Kampung, Retail!) */
+  {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+    const c = cv.getContext('2d');
+    const S = 128;
+    const wallPals = [
+      /* Row 0: CBD Offices (cool crisp plaster/glass/acoustic ceiling) */
+      ['#cfd8e0', '#dce3ea', '#c8d2dc', '#d6dde4'],
+      /* Row 1: Executive / Luxury Hotel Rooms (warm cream/oak/draped) */
+      ['#e5d6be', '#dfd0b8', '#d8cab4', '#e8dac4'],
+      /* Row 2: Apartments & Kampung Living Rooms (warm domestic walls) */
+      ['#e2d2b8', '#d4dcd4', '#e0ccb2', '#d2d8e2'],
+      /* Row 3: Retail Storefronts / Cafes / Minimarkets */
+      ['#eef2f6', '#f2dfc2', '#e8eff4', '#ecd4b6'],
+    ];
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 4; col++) {
+        const x0 = col * S, y0 = row * S;
+        const g = c.createLinearGradient(x0, y0, x0, y0 + S);
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.18, wallPals[row][col]);
+        g.addColorStop(0.84, wallPals[row][col]);
+        g.addColorStop(1, '#584b3e');
+        c.fillStyle = g; c.fillRect(x0, y0, S, S);
+        /* Ceiling light fixtures (recessed LED troffers for office/retail, warm cove/pendant for hotel/apt) */
+        if (row === 0 || row === 3) {
+          c.fillStyle = '#ffffff';
+          c.fillRect(x0 + 16, y0 + 6, 38, 8);
+          c.fillRect(x0 + 74, y0 + 6, 38, 8);
+          c.fillStyle = 'rgba(180,210,235,0.22)';
+          c.fillRect(x0 + 8, y0 + 14, 112, 14);
+        } else {
+          c.fillStyle = '#fff3d6';
+          c.fillRect(x0 + 44, y0 + 5, 40, 9);
+          c.fillStyle = 'rgba(255,214,148,0.26)';
+          c.beginPath(); c.arc(x0 + 64, y0 + 26, 34, 0, Math.PI * 2); c.fill();
+        }
+        /* Floor baseboard & room furniture silhouettes */
+        c.fillStyle = row === 0 ? '#5c6672' : '#4a3a2d';
+        c.fillRect(x0, y0 + 104, S, 24);
+        if (row === 0) {
+          /* Office desks, monitor screens, glass partition & whiteboard */
+          c.fillStyle = 'rgba(90,110,130,0.35)'; c.fillRect(x0 + 62, y0 + 22, 4, 82);
+          c.fillStyle = '#e8eef5'; c.fillRect(x0 + 14, y0 + 34, 38, 24);
+          c.fillStyle = '#3d4550'; c.fillRect(x0 + 12, y0 + 78, 46, 26); c.fillRect(x0 + 70, y0 + 78, 46, 26);
+          c.fillStyle = '#8cc8ff'; c.fillRect(x0 + 22, y0 + 64, 18, 12); c.fillRect(x0 + 84, y0 + 64, 20, 12);
+        } else if (row === 1) {
+          /* Hotel headboard, warm bedside lamp glow, framed art & side curtains */
+          c.fillStyle = '#6c4d35'; c.fillRect(x0 + 24, y0 + 66, 80, 38);
+          c.fillStyle = '#e8e4dc'; c.fillRect(x0 + 30, y0 + 78, 68, 22);
+          c.fillStyle = '#8f7256'; c.fillRect(x0 + 44, y0 + 32, 40, 24);
+          c.fillStyle = '#ffda98'; c.fillRect(x0 + 14, y0 + 58, 10, 14); c.fillRect(x0 + 104, y0 + 58, 10, 14);
+          c.fillStyle = 'rgba(72,62,54,0.42)'; c.fillRect(x0, y0 + 16, 12, 92); c.fillRect(x0 + 116, y0 + 16, 12, 92);
+        } else if (row === 2) {
+          /* Apartment / Kampung living room: bookshelf, sofa, warm lamp, wall frames */
+          c.fillStyle = '#5f4634'; c.fillRect(x0 + 10, y0 + 36, 30, 68);
+          c.fillStyle = '#c4a47c'; for (let sy = 44; sy < 96; sy += 14) c.fillRect(x0 + 13, y0 + sy, 24, 4);
+          c.fillStyle = col % 2 ? '#42525e' : '#6c4f42'; c.fillRect(x0 + 48, y0 + 74, 64, 30);
+          c.fillStyle = '#9e8870'; c.fillRect(x0 + 60, y0 + 34, 28, 22);
+        } else {
+          /* Retail showcase: illuminated shelving rows + product blocks + counter */
+          c.fillStyle = '#3c444e'; c.fillRect(x0 + 10, y0 + 30, 108, 74);
+          for (let sy = 38; sy < 94; sy += 18) {
+            c.fillStyle = '#fff5dc'; c.fillRect(x0 + 14, y0 + sy, 100, 4);
+            c.fillStyle = sy % 36 === 2 ? '#d66844' : '#4a86b8'; c.fillRect(x0 + 18, y0 + sy + 4, 24, 10);
+            c.fillStyle = '#74a86c'; c.fillRect(x0 + 48, y0 + sy + 4, 28, 10);
+            c.fillStyle = '#e0b048'; c.fillRect(x0 + 82, y0 + sy + 4, 26, 10);
+          }
+        }
+        /* Subtle depth vignette per room cell */
+        c.strokeStyle = 'rgba(20,24,30,0.34)'; c.lineWidth = 4; c.strokeRect(x0 + 2, y0 + 2, S - 4, S - 4);
+      }
+    }
+    const itex = new THREE.CanvasTexture(cv);
+    itex.colorSpace = THREE.SRGBColorSpace;
+    itex.wrapS = itex.wrapT = THREE.ClampToEdgeWrapping;
+    itex.generateMipmaps = true; itex.minFilter = THREE.LinearMipmapLinearFilter; itex.magFilter = THREE.LinearFilter;
+    itex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    itex.needsUpdate = true;
+    U.uInteriorAtlas.value = itex;
+  }
+  /* 256x256 Seamless Tileable Multi-Band Gerstner + Capillary Directional Wave Normal+Height Map (replaces blurry vnoise!) */
+  {
+    const WAVES = [
+      [ 2,  1, 0.24, 0.3], [-1,  3, 0.20, 1.7], [ 3, -2, 0.16, 2.9], [ 4,  3, 0.13, 0.8],
+      [-4,  2, 0.11, 4.1], [ 5, -4, 0.09, 2.2], [-6, -3, 0.08, 5.4], [ 7,  5, 0.07, 1.1],
+      [-8,  6, 0.055, 3.6], [11, -7, 0.042, 0.5], [-13, -9, 0.035, 2.7], [17, 11, 0.026, 4.8]
+    ];
+    U.uWaterNormTex.value = mkPBR(256, (u, v) => {
+      const TAU = Math.PI * 2;
+      let h = 0, dhdu = 0, dhdv = 0, curv = 0;
+      for (let i = 0; i < WAVES.length; i++) {
+        const [kx, ky, amp, ph] = WAVES[i];
+        const th = TAU * (kx * u + ky * v) + ph;
+        const s = Math.sin(th), cs = Math.cos(th);
+        /* Steepened trochoidal crest wave shape (sharper crests, broader troughs!) */
+        h += amp * s + 0.18 * amp * Math.sin(2 * th);
+        const dScale = amp * (cs + 0.36 * Math.cos(2 * th));
+        dhdu += dScale * kx * 0.32;
+        dhdv += dScale * ky * 0.32;
+        curv += amp * Math.max(0, s);
+      }
+      const nx = Math.max(-1, Math.min(1, -dhdu * 0.42)) * 0.5 + 0.5;
+      const ny = Math.max(-1, Math.min(1, -dhdv * 0.42)) * 0.5 + 0.5;
+      const hn = Math.max(0, Math.min(1, h * 0.45 + 0.5));
+      const fn = Math.max(0, Math.min(1, curv * 0.85));
+      return [nx, ny, hn, fn];
+    });
+  }
 }
 
   Object.assign(ctx, {

@@ -1038,39 +1038,22 @@ export function createCelWorldGeo({
       }
     }
 
-    /* 1) Update Chibi Pedestrians from live PEDS state */
+    /* 1) Update Chibi Pedestrians from live unified PEDS state (sidewalks, crosswalks, benches, plazas) */
     if (celPedMesh && z > 1.0) {
       celPedMesh.visible = true;
       let vis = 0;
+      const maxCelP = celPedMesh.instanceMatrix.count;
       const S1 = _S.set(1.12, 1.12, 1.12);
-      for (let i = 0; i < PEDS.length; i++) {
+      for (let i = 0; i < PEDS.length && vis < maxCelP; i++) {
         const p = PEDS[i];
-        if (p.stand) {
-          if (!inView(p.x, p.z)) continue;
-          const k = vis++;
-          _Q.setFromAxisAngle(_Y, p.yaw);
-          _M.compose(_P.set(p.x, p.y, p.z), _Q, S1);
-          celPedMesh.setMatrixAt(k, _M);
-          celPedMesh.setColorAt(k, p.col);
-          celPedAttr.array[k * 2] = p.ph;
-          celPedAttr.array[k * 2 + 1] = 0;
-        } else {
-          let x, z0, tx, tz;
-          if (p.rd.pl.atInto) {
-            p.rd.pl.atInto(p.s, _pedAt);
-            x = _pedAt[0]; z0 = _pedAt[1]; tx = _pedAt[2]; tz = _pedAt[3];
-          } else {
-            [x, z0, tx, tz] = p.rd.pl.at(p.s);
-          }
-          if (!inView(x, z0)) continue;
-          const k = vis++;
-          _Q.setFromAxisAngle(_Y, p.yaw || 0);
-          _M.compose(_P.set(x + tz * p.lat, p.rd.y0 + 0.02, z0 - tx * p.lat), _Q, S1);
-          celPedMesh.setMatrixAt(k, _M);
-          celPedMesh.setColorAt(k, p.col);
-          celPedAttr.array[k * 2] = p.ph;
-          celPedAttr.array[k * 2 + 1] = p.wait > 0 ? 0 : 1;
-        }
+        if (p.x === undefined || !inView(p.x, p.z)) continue;
+        const k = vis++;
+        _Q.setFromAxisAngle(_Y, p.yaw || 0);
+        _M.compose(_P.set(p.x, p.y - (p.sitK || 0) * 0.32, p.z), _Q, S1);
+        celPedMesh.setMatrixAt(k, _M);
+        celPedMesh.setColorAt(k, p.col);
+        celPedAttr.array[k * 2] = p.ph;
+        celPedAttr.array[k * 2 + 1] = p.mv ? 1 : 0;
       }
       const prevVis = celPedMesh.count;
       celPedMesh.count = vis;
@@ -1090,7 +1073,7 @@ export function createCelWorldGeo({
       if (!v.hasRp) continue;
       const px = v.rpx, pz = v.rpz;
       if (!inView(px, pz, 20)) continue;
-      const vKey = celVMesh[v.type] ? v.type : 'car';
+      const vKey = celVMesh[v.type] ? v.type : (v.type === 'container' ? 'truck' : 'car');
       const im = celVMesh[vKey];
       if (!im || _vCounts[vKey] >= im.instanceMatrix.count) continue;
       const k = _vCounts[vKey]++;
@@ -1168,17 +1151,19 @@ export function createCelWorldGeo({
       for (const T of TRAINS) {
         if (T.idle > 0) continue;
         const { c, dir } = T, pl = c.pl, L = pl.L;
-        for (let i = 0; i < NCAR; i++) {
-          const sc = T.h - dir * (i * PITCH + PITCH / 2);
+        const nCars = T.nCars || NCAR, carPitch = T.carPitch || PITCH;
+        for (let i = 0; i < nCars; i++) {
+          const sc = T.h - dir * (i * carPitch + carPitch / 2);
           const a = trainAt(pl, sc + dir * 7), b = trainAt(pl, sc - dir * 7);
-          const yaw = Math.atan2(-(a[1] - b[1]), a[0] - b[0]) + (i === NCAR - 1 ? Math.PI : 0);
-          const ry0 = c.yAt(Math.max(0, Math.min(L, sc))) + 0.4;
           const cx0 = (a[0] + b[0]) / 2, cz0 = (a[1] + b[1]) / 2;
+          if (T.isMRT && (cz0 < 5518 || sc < -4 || sc > L + 18)) continue;
+          const yaw = Math.atan2(-(a[1] - b[1]), a[0] - b[0]) + (i === nCars - 1 ? Math.PI : 0);
+          const ry0 = c.yAt(Math.max(0, Math.min(L, sc))) + 0.4;
           _Q.setFromAxisAngle(_Y, yaw);
           _M.compose(_P.set(cx0, ry0, cz0), _Q, _S.set(1, 1, 1));
           if (i === 0 && nh < celTrainHead.instanceMatrix.count) celTrainHead.setMatrixAt(nh++, _M);
-          else if (i === NCAR - 1 && nt < celTrainTail.instanceMatrix.count) celTrainTail.setMatrixAt(nt++, _M);
-          else if (i === 2 || i === 5) {
+          else if (i === nCars - 1 && nt < celTrainTail.instanceMatrix.count) celTrainTail.setMatrixAt(nt++, _M);
+          else if (!T.isLRT && !T.isKAI && ((T.isMRT || T.isARS) ? (i === 1 || i === 4) : (i === 2 || i === 5))) {
             if (np < celTrainMidP.instanceMatrix.count) celTrainMidP.setMatrixAt(np++, _M);
             // 3D Jagged Cartoon Lightning Bolt snapping off pantograph at 12 fps!
             if (T.v > 2.0 && nb < celBoltMesh.instanceMatrix.count && ((step12 + T.id * 7 + i * 3) % 11) < 3) {

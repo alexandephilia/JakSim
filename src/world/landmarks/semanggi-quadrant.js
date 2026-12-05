@@ -1,0 +1,1194 @@
+import * as THREE from 'three';
+import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
+
+/**
+ * Semanggi 360° Quadrant Architectural & Environmental Overhaul (`own: true` — 1:1 Google Maps Satellite!):
+ *  - NW Quadrant: The Sultan Hotel & Residence Jakarta (Towers 1-2, Lagoon/Main/Garden Wings, Golden Ballroom
+ *    with unmistakable Javanese royal tiered terracotta Joglo/Limasan clay-tile roofs + lagoon pool & tennis courts)
+ *    + Plaza Parkir Timur Senayan North & South Solar-Roof Exhibition Pavilions!
+ *  - SW Quadrant: Polda Metro Jaya HQ (Gedung Promoter 70 m with official Polda Metro Jaya emblem + helipad,
+ *    Gedung Utama & Ditreskrimsus with Indonesian Limasan roofs, Stadion/Athletic Field Polda Metro Jaya
+ *    400 m red track + soccer pitch + grandstand + floodlights) + JPO Polda Metro Jaya (24 brushed-silver
+ *    sculptural steel rings + RGB architectural soffit lighting spanning Jl. Jend. Sudirman!).
+ *  - NE Quadrant: Unika Atma Jaya Semanggi (Gedung Karol Wojtyla, I.J. Kasimo, Gedung Y, Gedung Utama, K2, G,
+ *    Djajaseputra in cohesive warm terracotta-orange & cream academic architecture) + RS Jakarta (Jakarta Hospital)
+ *    + MRCCC Siloam Hospitals Semanggi + Plaza Central + Asia Tower + Telkom Semanggi.
+ *  - SE Quadrant: Aryaduta Suites Semanggi (3 curved champagne-cream hotel towers), Mangkuluhur ARTOTEL / Crowne Plaza,
+ *    The Tower (211 m), The Newton 2 (147 m), Menara Mulia (twin chamfered towers), Menara Mandiri 1 & 2 (124 m).
+ *  - CENTER: Semanggi Park 4-petal pedestrian footpath loops, circular gathering plazas, benches & warm park lamps
+ *    nested cleanly beneath the new REAL physical wind-animated 16-species trees in trees-wind-bakes.js!
+ */
+
+export const SEMANGGI_QUADRANT_CURATION = {
+  /* NW: The Sultan Hotel & Residence Jakarta + Golden Ballroom + Parkir Timur Solar Pavilions */
+  w122160062:  { n: 'The Sultan Residence Tower 1', h: 100, st: 1, t: 'apartments', own: true, note: 'Menara residensial ikonik karya Edward Killingsworth (1987, 30 lantai, ±100 m): panel keramik pracetak putih, rongga langit ganda, drum lift lengkung bergaris, & balkon sudut bertingkat.' },
+  w122152220:  { n: 'The Sultan Residence Tower 2', h: 100, st: 1, t: 'apartments', own: true, note: 'Menara kembar karya Edward Killingsworth (1989, 30 lantai, ±100 m) berotasi 90° menghadap kolam renang residensial & Taman Laguna Sultan.' },
+  w122152165:  { n: 'The Sultan Hotel (Lagoon Tower)', h: 64, st: 1, t: 'hotel', own: true, note: 'Lagoon Tower 16 lantai (1993) berfasad kisi beton waffle putih-krem, pergola atap beton terbuka, & helipad H di sayap barat laut.' },
+  w122159962:  { n: 'The Sultan Hotel (Main Wing)', h: 68, st: 1, t: 'hotel', own: true, note: 'Main Tower 17 lantai (1976) The Sultan Hotel Jakarta bersirip beton putih vertikal, mahkota logo Sultan emas, & deret 4 cooling tower atap.' },
+  w228319224:  { n: 'The Sultan Hotel (Garden Wing)', h: 68, st: 1, t: 'hotel', own: true, note: 'Garden Tower 17 lantai (1985) The Sultan Hotel Jakarta berfasad sirip putih, penthouse lantai 17 berkolam atap, & helipad H.' },
+  r9131415:    { n: 'The Sultan Residence Podium & Swimming Pool', h: 6.5, st: 1, t: 'apartments', own: true, note: 'Podium penghubung The Sultan Residence dengan kolam renang lap di halaman tengah, paviliun kebugaran kaca, & gazebo terakota Jawa.' },
+  w493629180:  { n: 'Lagoon Ballroom & NW Wing — The Sultan Hotel', h: 14, st: 1, t: 'hotel', own: true, note: 'Sayap Lagoon Ballroom & paviliun barat laut beratap limasan genteng terakota di sisi Lagoon Tower.' },
+  w495584302:  { n: 'Golden Ballroom & Main Lobby — The Sultan Hotel', h: 20, st: 1, t: 'hotel', own: true, note: 'Kompleks lobi utama & Golden Ballroom The Sultan Hotel berpodium atap hijau zamrud & atap limasan terakota Jawa megah.' },
+  w656485955:  { n: 'The Sultan Hotel North Pavilion', h: 11.5, st: 1, t: 'hotel', own: true, note: 'Sayap utilitas & paviliun utara beratap putih modernis di kompleks The Sultan Hotel Jakarta.' },
+  w228319223:  { n: 'The Sultan Hotel Banquet Hall (Kudus Hall)', h: 14.5, st: 1, t: 'hotel', own: true, note: 'Balai pertemuan Kudus Hall & galeri taman beratap limasan genteng terakota panjang menghadap kolam laguna.' },
+  w495574381:  { n: 'The Sultan Executive Club South Podium', h: 5.5, st: 1, t: 'apartments', own: true, note: 'Podium penghubung selatan & area klub penghuni di sisi selatan The Sultan Residence.' },
+  w849281960:  { n: 'The Sultan Executive Club Pavilion', h: 11, st: 1, t: 'apartments', own: true, note: 'Paviliun ikonik eks-Hilton Executive Club (1975) beratap lipat piramidal abu-abu gelap.' },
+  w656485956:  { n: 'The Sultan Lagoon Garden Function Hall', h: 7, st: 1, t: 'hotel', own: true, note: 'Balai serbaguna Lagoon Garden beratap datar hijau zamrud menghadap kolam koi tropis.' },
+  w656485958:  { n: 'The Sultan Residence North Gate Annex', h: 5.5, st: 1, t: 'apartments', own: true, note: 'Paviliun akses & layanan penghuni utara di kaki The Sultan Residence Tower 2.' },
+  w495584296:  { n: 'The Sultan North Entrance Pavilion', h: 6.5, st: 1, t: 'hotel', own: true, note: 'Paviliun gerbang utara The Sultan Hotel di sisi Jl. Gatot Subroto.' },
+  w1564878580: { n: 'GBK Food Court & East Plaza Pavilion', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Paviliun kuliner modern di sisi timur Plaza Parkir Timur Senayan.' },
+  w754964547:  { n: 'Plaza Parkir Timur (Paviliun Solar Utara)', h: 14, st: 2, t: 'parking', own: true, note: 'Paviliun parkir & pameran beratap panel surya biru di utara Plaza Parkir Timur Senayan.' },
+  w754964548:  { n: 'Plaza Parkir Timur (Paviliun Solar Selatan)', h: 14, st: 2, t: 'parking', own: true, note: 'Paviliun parkir & pameran beratap panel surya biru di selatan Plaza Parkir Timur Senayan.' },
+
+  /* SW: Polda Metro Jaya + Ditreskrimsus + Samsat */
+  w122159976:  { n: 'Gedung Promoter Polda Metro Jaya', h: 72, st: 1, t: 'government', own: true, note: 'Markas Promoter 23 lantai Polda Metro Jaya: podium granit hitam bertingkat 2 berkanopi kaca & huruf merah-kuning GEDUNG PROMOTER, menara batu travertin berjendela persegi gelap & helipad.' },
+  r9119538:    { n: 'Markas Komando & Ditreskrimsus Polda Metro Jaya', h: 18, st: 1, t: 'government', own: true, note: 'Kompleks kuadrangel halaman tengah terbuka (courtyard) Ditreskrimsus & Ditreskrimum Polda Metro Jaya.' },
+  w28715334:   { n: 'Gedung Utama Polda Metro Jaya', h: 22, st: 1, t: 'government', own: true, note: 'Gedung Utama granit gelap bertuliskan KEPOLISIAN DAERAH METROPOLITAN JAKARTA RAYA lengkap gerbang kembar Candi Bentar.' },
+  w28715336:   { n: 'Gedung Ditresnarkoba Polda Metro Jaya', h: 16, st: 1, t: 'government', own: true, note: 'Sayap operasional Polda Metro Jaya beratap limasan genteng terakota.' },
+  w28715337:   { n: 'Gedung Samsat & Pelayanan Polda Metro Jaya', h: 16, st: 1, t: 'government', own: true, note: 'Gedung pelayanan publik & Samsat Jakarta Selatan beratap terang di kompleks Polda Metro Jaya.' },
+  w481969930:  { n: 'Gedung Logistik & Auditorium Polda Metro Jaya', h: 14, st: 1, t: 'government', own: true, note: 'Gedung penunjang di selatan Lapangan Presisi Polda Metro Jaya.' },
+
+  /* NE: Unika Atma Jaya Semanggi + RS Jakarta + MRCCC Siloam + Plaza Central */
+  w491265995:  { n: 'Gedung Karol Wojtyla (Unika Atma Jaya)', h: 65, st: 1, t: 'university', own: true, note: 'Menara utama Kampus Semanggi Unika Atma Jaya berfasad krem-oranye modernis.' },
+  w491265993:  { n: 'Gedung I.J. Kasimo (Unika Atma Jaya)', h: 53, st: 1, t: 'university', own: true, note: 'Menara akademik Unika Atma Jaya Semanggi bersirip peneduh vertikal.' },
+  w484635873:  { n: 'Gedung Y (Unika Atma Jaya)', h: 52.5, st: 1, t: 'university', own: true, note: 'Gedung kuliah & auditorium Unika Atma Jaya berfasad krem-terakota.' },
+  w484635852:  { n: 'Gedung Utama Unika Atma Jaya', h: 45.5, st: 1, t: 'university', own: true, note: 'Gedung rektorat & kampus pusat Unika Atma Jaya Jl. Jenderal Sudirman.' },
+  w484635870:  { n: 'Gedung K2 (Unika Atma Jaya)', h: 18, st: 1, t: 'university', own: true, note: 'Sayap fakultas K2 Kampus Semanggi Unika Atma Jaya.' },
+  w484635874:  { n: 'Gedung G (Unika Atma Jaya)', h: 16, st: 1, t: 'university', own: true, note: 'Gedung G Kampus Semanggi Unika Atma Jaya berkoridor teduh.' },
+  w484635877:  { n: 'Gedung Djajaseputra (Unika Atma Jaya)', h: 14, st: 1, t: 'university', own: true, note: 'Sayap akademik & kapel kampus Unika Atma Jaya Semanggi.' },
+  w124163125:  { n: 'Rumah Sakit Jakarta (Jakarta Hospital)', h: 24, st: 1, t: 'hospital', own: true, note: 'Rumah Sakit Jakarta berfasad putih klinis, pita kaca biru medis & helipad darurat.' },
+  w485074669:  { n: 'MRCCC Siloam Hospitals Semanggi', h: 120, st: 2, t: 'hospital', own: true, note: 'Menara rumah sakit kanker & spesialis 29 lantai berfasad kaca biru-putih lengkung di Semanggi.' },
+  w120834545:  { n: 'Plaza Central Sudirman', h: 80, st: 1, t: 'office', own: true, note: 'Menara perkantoran granit krem-perunggu di koridor Jl. Jend. Sudirman.' },
+  w120834555:  { n: 'Asia Tower Sudirman', h: 28, st: 1, t: 'office', own: true, note: 'Gedung perkantoran modern di samping RS Jakarta & Sudirman.' },
+  w122152135:  { n: 'Gedung Telkom Semanggi', h: 18, st: 1, t: 'office', own: true, note: 'Sentral telekomunikasi & perkantoran Telkom di koridor Garnisun Semanggi.' },
+
+  /* SE & SCBD Edge: Aryaduta Suites Semanggi, Crowne Plaza / ARTOTEL, The Tower, Menara Mulia, Menara Mandiri 1-2 */
+  w1188471214: { n: 'Aryaduta Suites Semanggi (North Tower)', h: 160, st: 2, t: 'hotel', own: true, note: 'Menara 57 lantai Aryaduta Suites Semanggi berlangkan lengkung sampanye-krem.' },
+  w1188471215: { n: 'Aryaduta Suites Semanggi (South Tower)', h: 140, st: 2, t: 'hotel', own: true, note: 'Menara kembar selatan Aryaduta Suites Semanggi menghadap Jl. Garnisun.' },
+  w1188471216: { n: 'Aryaduta Suites Semanggi (East Wing)', h: 88, st: 2, t: 'hotel', own: true, note: 'Sayap hotel Aryaduta Semanggi berfasad batu krem & kaca perunggu.' },
+  w1188471210: { n: 'Mangkuluhur ARTOTEL Suites (eks Crowne Plaza)', h: 64, st: 1, t: 'hotel', own: true, note: 'Hotel bintang 5 karya Wong & Ouyang (1995): menara travertin krem-gading 19 lantai bergrid jendela persegi gelap cekung, pilaster sudut tegak & podium kolonnade modernis.' },
+  w1188471211: { n: 'Podium Ballroom & Lobby Mangkuluhur ARTOTEL Suites', h: 13, st: 1, t: 'hotel', own: true, note: 'Podium ballroom, kolam renang & gerbang kedatangan batu krem-gading Mangkuluhur ARTOTEL Suites.' },
+  w120840857:  { n: 'The Tower (Gatot Subroto)', h: 211, st: 2, t: 'office', own: true, note: 'Menara perkantoran 50 lantai (211 m) berkaca biru-perak berpotongan modern di Jl. Gatot Subroto.' },
+  w484672660:  { n: 'The Newton 2 (Ciputra World 2)', h: 147, st: 2, t: 'apartments', own: true, note: 'Menara apartemen modern 40 lantai berbingkai putih-kaca di koridor Karet Semanggi.' },
+  w482128635:  { n: 'Menara Mulia (Gatot Subroto)', h: 116, st: 2, t: 'office', own: true, note: 'Menara perkantoran kembar berfasad kaca perak-biru & granit di Jl. Gatot Subroto.' },
+  w113880139:  { n: 'Menara Mandiri 1 (Bapindo Plaza)', h: 124, st: 2, t: 'office', own: true, note: 'Menara kembar Bank Mandiri berkaca biru-navy & mahkota emas di Jl. Jend. Sudirman.' },
+  w656621434:  { n: 'Menara Mandiri 2 (Bapindo Plaza)', h: 124, st: 2, t: 'office', own: true, note: 'Menara kembar selatan Menara Mandiri berfasad granit perak & kaca biru gelap.' },
+};
+
+export function initSemanggiQuadrant(ctx) {
+  const { frame, safeInset, hollowParapet, polyLimasan, hip, edges, tris } = ctx.LK;
+  const {
+    LMK, addDet, addFeat, archGlassPBR, archSolidPBR, areaR, box, cyl, ext,
+    hoverable, matAndesite, matCyanGlass, matTerra, matWhiteClean, orient,
+    patch, pts2, rep, spireM, stoneLM, w1Bronze, w1Champ, w1PO, woodLM,
+  } = ctx;
+
+  /* Exact edge-aligned orthogonal frame (length²-weighted mod-90° angle — ZERO PCA skew on squares or L-shapes!) */
+  const rectFrameOf = (ring, prefDir = null) => {
+    let sx = 0, sy = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+      if (l < 1.5) continue;
+      const ang = Math.atan2(dz, dx);
+      sx += Math.cos(4 * ang) * l * l;
+      sy += Math.sin(4 * ang) * l * l;
+    }
+    let a0 = Math.atan2(sy, sx) * 0.25;
+    if (prefDir) {
+      let bestA = a0, bestDot = -1e9;
+      const pl = Math.hypot(prefDir[0], prefDir[1]) || 1;
+      const px = prefDir[0] / pl, pz = prefDir[1] / pl;
+      for (let k = 0; k < 4; k++) {
+        const ak = a0 + k * Math.PI * 0.5;
+        const d = Math.cos(ak) * px + Math.sin(ak) * pz;
+        if (d > bestDot) { bestDot = d; bestA = ak; }
+      }
+      a0 = bestA;
+    }
+    const ux = Math.cos(a0), uz = Math.sin(a0), vx = -uz, vz = ux;
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (const [x, z] of ring) {
+      const u = x * ux + z * uz, v = x * vx + z * vz;
+      if (u < u0) u0 = u; if (u > u1) u1 = u;
+      if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const uc = (u0 + u1) * 0.5, vc = (v0 + v1) * 0.5;
+    const cx = uc * ux + vc * vx, cz = uc * uz + vc * vz;
+    const fr = frame(cx, cz, a0);
+    return Object.assign(fr, {
+      u0: -(u1 - u0) * 0.5, u1: (u1 - u0) * 0.5,
+      v0: -(v1 - v0) * 0.5, v1: (v1 - v0) * 0.5,
+      L: u1 - u0, W: v1 - v0, hL: (u1 - u0) * 0.5, hW: (v1 - v0) * 0.5,
+    });
+  };
+
+  const scaleR = (rg, k) => {
+    let sx = 0, sz = 0; for (const p of rg) { sx += p[0]; sz += p[1]; }
+    sx /= rg.length; sz /= rg.length;
+    return rg.map(p => [sx + (p[0] - sx) * k, sz + (p[1] - sz) * k]);
+  };
+  const putCleanRoof = (ring, H, matPar, matRf, fid, parTop = 1.15, wallT = 1.45, outOff = 0.0) => {
+    const ry = H - 0.55;
+    LMK.put(matPar, hollowParapet(ring, H - 1.6, H + parTop, outOff, wallT), fid);
+    LMK.put(matRf,  ext([safeInset(ring, Math.max(0.35, wallT - 0.12 - outOff))], H - 1.5, ry), fid);
+    return ry;
+  };
+
+  /* ---------- Distinct Semanggi 360° Materials ---------- */
+  const matSulCream    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6dac4, roughness: 0.48, metalness: 0.06 }), 'sulCrm',  { scale: 0.30, wetK: 0.20, floodK: 0.90 });
+  const matSulLagCream = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeae0ce, roughness: 0.44, metalness: 0.05 }), 'sulLagC', { scale: 0.28, wetK: 0.18, floodK: 0.92 });
+  const matSulWhite    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf1efe9, roughness: 0.38, metalness: 0.04 }), 'sulWht',  { scale: 0.26, wetK: 0.18, floodK: 0.94 });
+  const matSulRoof     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc25830, roughness: 0.54, metalness: 0.04 }), 'sulRf',   { scale: 0.34, wetK: 0.22 });
+  const matSulRoofConc = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x676b70, roughness: 0.72, metalness: 0.08 }), 'sulRfC',  { scale: 0.40, wetK: 0.22 });
+  const matSulTealRoof = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2c926c, roughness: 0.56, metalness: 0.06 }), 'sulTeal', { scale: 0.36, wetK: 0.20 });
+  const matSulSlateRf  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b5157, roughness: 0.62, metalness: 0.10 }), 'sulSlt',  { scale: 0.38, wetK: 0.22 });
+  const matSulHeliGrn  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2d7454, roughness: 0.66, metalness: 0.05 }), 'sulHGrn', { scale: 0.40, wetK: 0.20 });
+  const matSulHeliBlu  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b868c, roughness: 0.64, metalness: 0.06 }), 'sulHBlu', { scale: 0.40, wetK: 0.20 });
+  const matSulClayRed  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8e3c2e, roughness: 0.78, metalness: 0.02 }), 'sulClay', { scale: 0.46, wetK: 0.20 });
+  const matSulCourtGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2b6e44, roughness: 0.74, metalness: 0.03 }), 'sulCGrn', { scale: 0.46, wetK: 0.18 });
+  const matSulKoiPond  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b4c3e, roughness: 0.12, metalness: 0.18 }), 'sulKoi',  { scale: 0.30, wetK: 0.10 });
+  const matSulBronzeG  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2c2824, roughness: 0.07, metalness: 0.22, ...w1PO }), 'sulBrG', { floorH: 3.35, bayW: 2.0, envBoost: 1.85, nightLit: 1.32 });
+
+  /* Custom Nyquist-AA glazed white ceramic precast facade shader for The Sultan Residence Towers 1 & 2:
+     Authentic Edward Killingsworth lower-vs-upper facade transition:
+     - Lower half (y < 46 m): cleaner broad white ceramic wall planes + sleek narrow paired horizontal slit openings
+     - Upper half (y >= 46 m): crisp paired vertical columns of rectangular dark apartment windows
+     Exact tangent-projected coordinates work identically on 45°/135° walls with zero corner stretching + warm night glow! */
+  const matSulWinWall = new THREE.MeshStandardMaterial({ color: 0xf1efe9, roughness: 0.38, metalness: 0.05 });
+  matSulWinWall.userData.hasArchPBR = true;
+  matSulWinWall.polygonOffset = true; matSulWinWall.polygonOffsetFactor = 0; matSulWinWall.polygonOffsetUnits = -2.0;
+  patch(matSulWinWall, 'sulResPrecastV2', sh => {
+    hoverable(sh);
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nvarying vec3 vSwWN;');
+    sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      { vec3 _swN = mat3(modelMatrix) * objectNormal;
+        vSwWN = dot(_swN, _swN) > 1e-8 ? normalize(_swN) : vec3(0.0, 1.0, 0.0); }`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vSwWN;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+      vec3 _swWN = dot(vSwWN, vSwWN) > 1e-8 ? normalize(vSwWN) : vec3(0.0, 1.0, 0.0);
+      float _swWall = 1.0 - smoothstep(0.28, 0.55, abs(_swWN.y));
+      vec2 _swTn = vec2(-_swWN.z, _swWN.x);
+      float _swTl = length(_swTn);
+      _swTn = _swTl > 1e-4 ? _swTn / _swTl : vec2(1.0, 0.0);
+      float _swU = dot(vWPos.xz, _swTn);
+      float _swY = vWPos.y - 5.2;
+      /* Paired structural bay rhythm (4.4m paired module -> 2 crisp windows flanked by solid white piers!) */
+      float _swIsUp = smoothstep(44.5, 47.5, vWPos.y);
+      float _swBayW = mix(4.60, 3.55, _swIsUp);
+      float _swCellU = _swU / _swBayW;
+      float _swCellY = _swY / 3.25;
+      float _swFu = fract(_swCellU), _swFy = fract(_swCellY);
+      float _swFwu = max(fwidth(_swCellU), 0.008), _swFwy = max(fwidth(_swCellY), 0.008);
+      float _swFade = 1.0 - smoothstep(0.32, 0.85, max(_swFwu, _swFwy));
+      float _swZone = step(0.0, _swY) * step(vWPos.y, 96.4) * _swWall;
+      /* Lower floors: sleek narrow ribbon slits (0.34..0.54 in Y); Upper floors: bold punched apartment windows (0.24..0.72 in Y) */
+      float _swY0 = mix(0.36, 0.24, _swIsUp);
+      float _swY1 = mix(0.58, 0.72, _swIsUp);
+      float _swU0 = mix(0.28, 0.22, _swIsUp);
+      float _swU1 = mix(0.72, 0.78, _swIsUp);
+      float _swInU = smoothstep(_swU0 - _swFwu, _swU0 + _swFwu, _swFu) * (1.0 - smoothstep(_swU1 - _swFwu, _swU1 + _swFwu, _swFu));
+      float _swInY = smoothstep(_swY0 - _swFwy, _swY0 + _swFwy, _swFy) * (1.0 - smoothstep(_swY1 - _swFwy, _swY1 + _swFwy, _swFy));
+      float _swWin = _swInU * _swInY * _swZone * _swFade;
+      /* Subtle horizontal ceramic precast panel seams */
+      vec2 _swTile = vec2(_swU / 1.80, vWPos.y / 1.625);
+      vec2 _swTf = abs(fract(_swTile) - 0.5), _swTw = fwidth(_swTile) + 1e-4;
+      float _swJoint = max(smoothstep(0.47 - _swTw.x * 1.2, 0.5, _swTf.x), smoothstep(0.47 - _swTw.y * 1.2, 0.5, _swTf.y)) * (1.0 - smoothstep(0.22, 0.52, max(_swTw.x, _swTw.y))) * _swWall;
+      vec4 _swP = texture2D(uWallPBR, vec2(_swU, vWPos.y) * 0.28);
+      float _swWet = wetAt(vWPos.xz);
+      float _swSeed = hash12(vec2(floor(_swCellU), floor(_swCellY) + floor(abs(_swWN.x) * 3.0) * 19.0));
+      vec3 _swCeramic = diffuseColor.rgb * (0.95 + 0.07 * _swP.b) * (1.0 - 0.06 * _swJoint) * (1.0 - 0.16 * _swWet);
+      vec3 _swGlass = mix(vec3(0.07, 0.08, 0.10), vec3(0.16, 0.18, 0.20), 0.35 + 0.65 * _swFy);
+      diffuseColor.rgb = mix(_swCeramic, _swGlass, _swWin);`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = mix(mix(0.40, 0.22, _swWet * 0.7), 0.09, _swWin);`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { float _swLit = step(0.48, _swSeed) * (0.45 + 0.55 * hash12(vec2(floor(_swCellU) + 7.1, floor(_swCellY) * 1.7)));
+        vec3 _swWarm = mix(vec3(1.15, 0.84, 0.44), vec3(0.95, 0.88, 0.72), fract(_swSeed * 7.3));
+        totalEmissiveRadiance += _swWarm * _swWin * _swLit * uNight * 1.28;
+        totalEmissiveRadiance += uNight * 0.88 * (1.0 - _swWin) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb); }`);
+  });
+  const matPoldaWht   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeeece6, roughness: 0.44, metalness: 0.06 }), 'pldWht', { scale: 0.28, wetK: 0.20, floodK: 0.88 });
+  const matPoldaRoof  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x6c3d2c, roughness: 0.62, metalness: 0.06 }), 'pldRf',  { scale: 0.38, wetK: 0.22 });
+  const matPoldaBlueG = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1c3d5c, roughness: 0.06, metalness: 0.20, ...w1PO }), 'pldBlG', { floorH: 3.8, bayW: 2.0, envBoost: 1.95, nightLit: 1.28 });
+  const matAtmaOrg    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc6622e, roughness: 0.50, metalness: 0.08 }), 'atmOrg', { scale: 0.34, wetK: 0.18 });
+  const matHospWht    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.38, metalness: 0.08 }), 'hspWht', { scale: 0.28, wetK: 0.16, floodK: 0.92 });
+  const matHospBluG   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x266c8c, roughness: 0.06, metalness: 0.18, ...w1PO }), 'hspBlG', { floorH: 3.8, bayW: 2.0, envBoost: 2.00, nightLit: 1.36 });
+  const matHospRed    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd2262a, roughness: 0.36, metalness: 0.18 }), 'hspRed', { scale: 0.38, wetK: 0.14 });
+  const matSolarPv    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x193152, roughness: 0.24, metalness: 0.54 }), 'ptPv',   { scale: 0.42, wetK: 0.16 });
+  const matSilver     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xcdd4dc, roughness: 0.28, metalness: 0.72 }), 'semSlv', { scale: 0.32, wetK: 0.14 });
+  const matDark       = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x222730, roughness: 0.44, metalness: 0.50 }), 'semDk',  { scale: 0.36, wetK: 0.20 });
+  const matRoofDk     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3c4149, roughness: 0.74, metalness: 0.14 }), 'semRfD', { scale: 0.42, wetK: 0.22 });
+  const matTrackRed   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa63f2e, roughness: 0.78, metalness: 0.02 }), 'pldTrk', { scale: 0.48, wetK: 0.20 });
+  const matTurfGrn    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2b7e34, roughness: 0.86, metalness: 0.0 }),  'pldTrf', { scale: 0.50, wetK: 0.18 });
+  const matCourtBlu   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x24628e, roughness: 0.72, metalness: 0.04 }), 'sulCB',  { scale: 0.46, wetK: 0.18 });
+  const matPoolLag    = patch(new THREE.MeshStandardMaterial({ color: 0x1ca2c4, roughness: 0.07, metalness: 0.16 }), 'sulPl', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.08, 0.48, 0.72) * (0.05 + uNight * 0.65);');
+  });
+  const matJpoRgb = patch(new THREE.MeshStandardMaterial({ color: 0xfff0f6, roughness: 0.18, emissive: 0x7ec4ff, emissiveIntensity: 0.10 }), 'jpoPldL', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { float _jPh = fract((vWPos.x - vWPos.z) * 0.025 - uTime * 0.10);
+        vec3 _jCol = mix(vec3(1.45, 0.62, 0.34), vec3(0.45, 0.92, 1.55), 0.5 + 0.5 * sin(_jPh * 6.2831));
+        totalEmissiveRadiance += _jCol * (0.05 + 1.65 * uNight); }`);
+  });
+  const matWarmLed = patch(new THREE.MeshStandardMaterial({ color: 0xffe4a8, roughness: 0.20, emissive: 0xffb848, emissiveIntensity: 0.08 }), 'semWrm', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.45, 0.98, 0.40) * (0.04 + 1.45 * uNight);');
+  });
+
+  /* ---------- Official Bundled Logos via official-logos.js ---------- */
+  const logoSultan   = mkOfficialLogoMat(ctx, 'sultan-hotel', { mode: 'fascia', bg: '#221810', accent: '#dab252', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
+  const logoPolda    = mkOfficialLogoMat(ctx, 'polda-metro',  { mode: 'badge-text', bg: '#141920', fg: '#f8f3dc', title: 'POLDA METRO JAYA', sub: 'GEDUNG PROMOTER · PRESISI', accent: '#e4bc40', badgeFrac: 0.24, wPx: 512, hPx: 150 });
+  const logoAtma     = mkOfficialLogoMat(ctx, 'atma-jaya',    { mode: 'fascia', bg: '#1e1612', accent: '#ee9848', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
+  const logoRsj      = mkOfficialLogoMat(ctx, 'rs-jakarta',   { mode: 'fascia', bg: '#f6f8fa', accent: '#d2262a', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
+  const logoSiloam   = mkOfficialLogoMat(ctx, 'siloam',       { mode: 'fascia', bg: '#f4f8fc', accent: '#1876bc', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
+  const logoAryaduta = mkOfficialLogoMat(ctx, 'aryaduta',     { mode: 'fascia', bg: '#1a1612', accent: '#d6b268', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
+  const logoMandiri  = mkOfficialLogoMat(ctx, 'mandiri',      { mode: 'fascia', bg: '#0c2c58', accent: '#f2b824', invertDarkToWhite: true, wPx: 512, hPx: 150, padX: 0.08, padY: 0.12 });
+
+  const hollowRim = (ring, y0, y1, oSc = 0.96, iSc = 0.88) => hollowParapet(ring, y0, y1, 0.0, Math.max(1.1, (oSc - iSc) * 18));
+
+  /* =========================================================================
+     1) NW QUADRANT: THE SULTAN HOTEL & RESIDENCE JAKARTA (1:1 PHOTO & SATELLITE VERIFIED!)
+        - The Sultan Residence Tower 1 & 2 (Edward Killingsworth 1987/1989):
+          Twin 90°-rotated H-split white precast ceramic towers, deep open canyons,
+          double open-air sky-voids, recessed semicircular stacked elevator-lobby decks,
+          bowed curved horizontal-ribbed elevator drums, stepped corner balconies,
+          terracotta ground entrance canopies, & 0.00° edge-aligned rooftop penthouses!
+        - Residence Courtyard Podium & Pool (r9131415): true hole-extruded podium deck,
+          28 m lap pool inside exact OSM courtyard hole, glass fitness hall & Joglo gazebo!
+        - Lagoon Tower (w122152165): white concrete waffle exoskeleton, full L-wing rooftop
+          pergola trellis, green/yellow H helipad on NW wing, elbow mechanical penthouse,
+          & emerald-canopy porte-cochère!
+        - Garden Tower (w228319224) & Main Tower (w122159962): crisp white vertical-finned
+          17F slabs, Garden penthouse/pool/helipad, Main 4 cooling towers & Sultan Crown logo!
+        - Golden Ballroom (w495584302), Kudus Hall (w228319223), Lagoon Ballroom (w493629180),
+          Lagoon Garden (w656485956), Executive Club (w849281960), & 1:1 satellite pool/courts!
+     ========================================================================= */
+
+  /* Helper: clean edge-aligned rooftop helipad (supports emerald-yellow Lagoon pad or teal-white Garden pad!) */
+  const putHelipad = (fr, du, dv, yTop, padSize, fid, padMat = matSulHeliGrn, ringMat = w1Champ) => {
+    const hs = padSize * 0.5;
+    LMK.put(matSulWhite, box(fr, du, dv, yTop, padSize + 0.9, 0.14, padSize + 0.9), fid);
+    LMK.put(padMat,      box(fr, du, dv, yTop + 0.14, padSize, 0.10, padSize), fid);
+    const [hx, hz] = fr.P(du, dv);
+    LMK.put(ringMat, new THREE.TorusGeometry(hs * 0.66, 0.24, 6, 28).rotateX(Math.PI * 0.5).translate(hx, yTop + 0.28, hz), fid);
+    /* Crisp white 'H' touchdown bars */
+    const hLen = hs * 0.68, hGap = hs * 0.26, barT = 0.52;
+    LMK.put(matSulWhite, box(fr, du - hGap, dv, yTop + 0.24, barT, 0.08, hLen), fid);
+    LMK.put(matSulWhite, box(fr, du + hGap, dv, yTop + 0.24, barT, 0.08, hLen), fid);
+    LMK.put(matSulWhite, box(fr, du, dv, yTop + 0.24, hGap * 2.0 + barT, 0.08, barT), fid);
+  };
+
+  /* Helper: smooth curved bowed slab extruded in tower local (u, v) frame (for Sultan Residence curved elevator drums) */
+  const putBowedDrum = (fr, su, uBack, uEdge, uApex, halfV, y0, y1, mat, fid) => {
+    const pts = [];
+    const nSeg = 8;
+    pts.push(fr.P(su * uBack, -halfV));
+    for (let i = 0; i <= nSeg; i++) {
+      const t = (i / nSeg) * 2 - 1; // -1..+1
+      const v = t * halfV;
+      const bow = Math.cos(t * Math.PI * 0.5);
+      const u = uEdge + (uApex - uEdge) * bow;
+      pts.push(fr.P(su * u, v));
+    }
+    pts.push(fr.P(su * uBack, halfV));
+    if (areaR(pts) < 0) pts.reverse();
+    LMK.put(mat, ext([pts], y0, y1), fid);
+  };
+
+  /* 1A) THE SULTAN RESIDENCE TOWER 1 (w122160062) & TOWER 2 (w122152220) — 1:1 Edward Killingsworth Architecture */
+  for (const [id, H, prefDrumDir] of [
+    ['w122160062', 98.0, [1, -1]], // Tower 1 (South): Curved Drums face NE (+u) & SW (-u); Open Canyons face SE (+v) & NW (-v)
+    ['w122152220', 98.0, [1,  1]], // Tower 2 (North): Rotated 90° -> Curved Drums face SE (+u) & NW (-u); Open Canyons face SW (+v) & NE (-v)
+  ]) {
+    addDet(id, ({ fid, ring }) => {
+      const rf = rectFrameOf(ring, prefDrumDir);
+      const A = rf.hL - 0.30; // ~21.0–21.7 m half-span along Drum axis (u)
+      const B = rf.hW - 0.30; // ~21.6–21.9 m half-span along Canyon axis (v)
+      const uIn = 4.15;       // half-width of deep open canyon slot along ±v (8.3 m clear open canyon!)
+      const vIn = 5.35;       // half-width of central drum & sky-void bay along ±u (10.7 m wide bay!)
+
+      /* Central Recessed Structural Elevator Core Spine (slender white ceramic spine deep inside the open canyon!) */
+      LMK.put(matSulWhite, box(rf, 0, 0, -0.25, 9.6, H + 0.8, 13.8), fid);
+
+      /* Four Full-Height Corner Residential Piers */
+      for (const su of [-1, 1]) {
+        for (const sv of [-1, 1]) {
+          const uPier0 = uIn, uPier1 = A;
+          const vPier0 = vIn, vPier1 = B;
+
+          /* Ground lobby plinth, recessed bronze glazing & perimeter transfer girder (y: -0.25 -> 5.0 m) */
+          LMK.put(matSulBronzeG, box(rf, su * (uPier0 + uPier1) * 0.5, sv * (vPier0 + vPier1) * 0.5, -0.20, (uPier1 - uPier0) - 1.5, 4.6, (vPier1 - vPier0) - 1.5), fid);
+          LMK.put(matSulWhite,   box(rf, su * (uPier0 + uPier1) * 0.5, sv * (vPier0 + vPier1) * 0.5, 4.2, (uPier1 - uPier0), 1.0, (vPier1 - vPier0)), fid);
+          for (const cu of [uPier0 + 0.55, (uPier0 + uPier1) * 0.5, uPier1 - 0.55]) {
+            for (const cv of [vPier0 + 0.55, vPier1 - 0.55]) {
+              LMK.put(matSulWhite, box(rf, su * cu, sv * cv, -0.25, 0.90, 4.65, 0.90), fid);
+            }
+          }
+
+          /* Main White Precast Ceramic Wing with Authentic Lower-vs-Upper Window Rhythm (y: 5.0 -> H) */
+          const mU0 = uPier0, mU1 = uPier1;
+          const mV0 = vPier0 + 1.50, mV1 = vPier1 - 2.45;
+          LMK.put(matSulWinWall, box(rf, su * (mU0 + mU1) * 0.5, sv * (mV0 + mV1) * 0.5, 5.0, mU1 - mU0, H - 5.0, mV1 - mV0), fid);
+
+          /* Inner Sky-Void Framing Return + Full-Height Recessed Dark-Bronze Vertical Glass Slit (verified ext4_tiket.jpg!) */
+          LMK.put(matSulWhite,   box(rf, su * (uPier0 + uPier1 - 1.40) * 0.5, sv * (vPier0 + 0.80), 5.0, (uPier1 - uPier0) - 1.40, H - 5.0, 1.60), fid);
+          LMK.put(matSulBronzeG, box(rf, su * (uPier1 - 0.95), sv * (vPier0 + 0.80), 5.0, 0.90, H - 5.8, 1.46), fid);
+
+          /* Outer Canyon-Facing Flank Cheek (y: 5.0 -> H) + Full-Height Recessed Dark Vertical Glass Reveal */
+          const flU0 = uPier0, flU1 = uPier1 - 3.55;
+          LMK.put(matSulWinWall, box(rf, su * (flU0 + flU1) * 0.5, sv * (vPier1 - 1.25), 5.0, flU1 - flU0, H - 5.0, 2.50), fid);
+          LMK.put(matSulBronzeG, box(rf, su * (uPier1 - 2.95), sv * (vPier1 - 1.55), 5.0, 1.28, H - 5.8, 1.85), fid);
+
+          /* Outer Corner Stepped Balcony Stack (recessed dark glass corner core + real 3D solid corner balconies with mid-tower setback!) */
+          LMK.put(matSulBronzeG, box(rf, su * (uPier1 - 1.60), sv * (vPier1 - 1.60), 5.0, 1.95, H - 6.0, 1.95), fid);
+          for (let yB = 5.4; yB <= H - 3.2; yB += 3.25) {
+            const isUpper = yB > 46.5;
+            const balS = isUpper ? 2.10 : 2.40;
+            const offU = uPier1 - balS * 0.5 - (isUpper ? 0.22 : 0.0);
+            const offV = vPier1 - balS * 0.5 - (isUpper ? 0.22 : 0.0);
+            LMK.put(matSulWhite, box(rf, su * offU, sv * offV, yB, balS, 1.22, balS), fid);
+          }
+
+          /* Pier Rooftop Weathered Concrete Deck & Crisp Edge-Aligned White Perimeter Parapet (ZERO red hat!) */
+          const rU0 = uPier0, rU1 = uPier1, rV0 = vPier0, rV1 = vPier1 - 0.30;
+          const rLU = rU1 - rU0, rLV = rV1 - rV0, rCU = su * (rU0 + rU1) * 0.5, rCV = sv * (rV0 + rV1) * 0.5;
+          const ptW = 1.05;
+          LMK.put(matSulRoofConc, box(rf, rCU, rCV, H - 0.6, rLU - 1.6, 0.95, rLV - 1.6), fid);
+          LMK.put(matSulWhite,    box(rf, su * (rU1 - ptW * 0.5), rCV, H - 0.4, ptW, 2.15, rLV), fid);
+          LMK.put(matSulWhite,    box(rf, su * (rU0 + ptW * 0.5), rCV, H - 0.4, ptW, 2.15, rLV), fid);
+          LMK.put(matSulWhite,    box(rf, rCU, sv * (rV1 - ptW * 0.5), H - 0.4, rLU, 2.15, ptW), fid);
+          LMK.put(matSulWhite,    box(rf, rCU, sv * (rV0 + ptW * 0.5), H - 0.4, rLU, 2.15, ptW), fid);
+        }
+
+        /* Broad Low-Slope Terracotta Clay-Tile Ground Canopy tucked cleanly across the ±u Lower Sky-Void base (ref_res_west.jpg!) */
+        {
+          const uTop = su * (A - 8.2), uEave = su * (A + 0.55);
+          const yTop = 6.35, yEave = 4.35, hv = vIn + 0.50;
+          const a = rf.P3(uTop, -hv, yTop), b = rf.P3(uTop, hv, yTop);
+          const c = rf.P3(uEave, hv, yEave), d = rf.P3(uEave, -hv, yEave);
+          LMK.put(matSulRoof,  tris([a, b, c, a, c, d]), fid);
+          LMK.put(matSulWhite, box(rf, su * (A - 4.0), 0, -0.20, 8.2, 4.40, hv * 2 - 0.3), fid);
+          LMK.put(matSulWhite, box(rf, su * (A + 0.30), 0, 4.05, 0.55, 0.48, hv * 2 + 0.2), fid);
+        }
+
+        /* PROMINENT RECESSED SEMICIRCULAR STACKED OPEN-AIR ELEVATOR-LOBBY DRUM inside BOTH Lower & Upper Sky-Voids!
+           Positioned prominently at u = A - 5.2 (~16.2 m) with dy = 1.58 m (> 1.50 m so LMK NEVER culls at ANY zoom! Verified ext4_tiket.jpg!) */
+        {
+          const [ex, ez] = rf.P(su * (A - 5.2), 0);
+          /* Bright white curved elevator core wall behind the open-air balcony rings */
+          LMK.put(matSulWhite,   box(rf, su * (A - 8.6), 0, 5.0, 2.8, H - 5.0, 7.6), fid);
+          LMK.put(matSulBronzeG, cyl(ex, ez, 6.2, H - 8.5, 2.95, 2.95, 16), fid);
+          /* Lower Sky-Void (y: 7.5 -> 31.5 m) stacked semicircular white concrete lobby decks */
+          for (let yL = 7.8; yL <= 30.8; yL += 3.25) {
+            LMK.put(matSulWhite, cyl(ex, ez, yL, 1.58, 3.85, 3.85, 16), fid);
+          }
+          /* Upper Sky-Void (y: 66.2 -> 78.6 m, authentic 4-story height!) stacked semicircular white concrete lobby decks */
+          for (let yL = 66.6; yL <= 78.0; yL += 3.25) {
+            LMK.put(matSulWhite, cyl(ex, ez, yL, 1.58, 3.85, 3.85, 16), fid);
+          }
+        }
+
+        /* ICONIC MID-RISE BOWED CURVED RIBBED ELEVATOR DRUM (y: 32.2 -> 65.5 m, tucked crisp & proud-framed by flanking white piers — matches ref_res_east.jpg!) */
+        {
+          const hvDrum = vIn + 0.65;
+          putBowedDrum(rf, su, A - 7.5, A - 1.10, A + 0.35, hvDrum, 32.0, 33.6, matSulWhite, fid);
+          putBowedDrum(rf, su, A - 7.3, A - 1.65, A - 0.25, hvDrum - 0.15, 33.4, 65.3, matSulBronzeG, fid);
+          for (let yR = 33.4; yR <= 64.2; yR += 3.25) {
+            putBowedDrum(rf, su, A - 2.4, A - 0.95, A + 0.45, hvDrum, yR, yR + 1.58, matSulWhite, fid);
+          }
+          putBowedDrum(rf, su, A - 7.5, A - 1.30, A + 0.10, hvDrum - 0.25, 65.25, 66.0, matSulRoofConc, fid);
+        }
+
+        /* ICONIC TOP CROWN BOWED CURVED RIBBED BRIDGE (y: 79.4 -> 99.6 m, beefy 6-story crown matching ref_res_east & ref_res_west!) */
+        {
+          const hvDrum = vIn + 0.65;
+          putBowedDrum(rf, su, A - 7.5, A - 1.10, A + 0.35, hvDrum, 79.2, 80.85, matSulWhite, fid);
+          putBowedDrum(rf, su, A - 7.3, A - 1.65, A - 0.25, hvDrum - 0.15, 80.7, 98.2, matSulBronzeG, fid);
+          for (let yR = 80.8; yR <= 96.4; yR += 3.25) {
+            putBowedDrum(rf, su, A - 2.4, A - 0.95, A + 0.45, hvDrum, yR, yR + 1.58, matSulWhite, fid);
+          }
+          putBowedDrum(rf, su, A - 7.5, A - 1.05, A + 0.40, hvDrum, 97.6, 99.6, matSulWhite, fid);
+          putBowedDrum(rf, su, A - 7.2, A - 1.85, A - 0.55, hvDrum - 0.85, 98.4, 99.75, matSulRoofConc, fid);
+        }
+      }
+
+      /* Broad Low-Slope Terracotta Clay-Tile Canopies filling the bottom of BOTH ±v Open Canyons (verified ref_res_west.jpg!) */
+      for (const sv of [-1, 1]) {
+        const vTop = sv * 6.8, vEave = sv * (B - 0.2), hu = uIn + 0.45;
+        const a = rf.P3(-hu, vTop, 6.25), b = rf.P3(hu, vTop, 6.25);
+        const c = rf.P3(hu, vEave, 4.35), d = rf.P3(-hu, vEave, 4.35);
+        LMK.put(matSulRoof,  tris([a, b, c, a, c, d]), fid);
+        LMK.put(matSulWhite, box(rf, 0, sv * (6.8 + B - 0.4) * 0.5, -0.20, hu * 2 - 0.3, 4.38, (B - 7.2)), fid);
+      }
+
+      /* Asymmetric Realistic Edge-Aligned Rooftop Mechanical & Elevator Machine Room Penthouse (0.00° aligned to rf!) */
+      LMK.put(matSulRoofConc, box(rf, 0, 0, H - 0.2, 11.4, 1.0, 14.8), fid);
+      LMK.put(matSulWhite,    box(rf, -1.2, 0.8, H + 0.7, 9.6, 6.2, 12.8), fid);
+      LMK.put(matDark,        box(rf, -1.2, 0.8, H + 4.3, 9.78, 1.30, 11.6), fid);
+      LMK.put(matDark,        box(rf, -1.2, 0.8, H + 4.3, 8.4, 1.30, 12.98), fid);
+      LMK.put(matSulWhite,    box(rf, -1.2, 0.8, H + 6.9, 9.8, 0.55, 13.0), fid);
+      LMK.put(matSulRoofConc, box(rf, -1.2, 0.8, H + 6.95, 8.4, 0.58, 11.6), fid);
+      /* Asymmetric secondary stair headhouse & compact rooftop chiller decks (matching ref_res_west.jpg!) */
+      LMK.put(matSulWhite,    box(rf, 6.2, -2.5, H + 0.7, 5.2, 3.6, 7.2), fid);
+      LMK.put(matSulRoofConc, box(rf, 6.2, -2.5, H + 4.25, 4.4, 0.22, 6.4), fid);
+      LMK.put(matSilver,      box(rf, -6.4, -4.2, H + 0.8, 3.2, 2.2, 4.4), fid);
+      const [mx1, mz1] = rf.P(-3.0, -3.5), [mx2, mz2] = rf.P(2.4, 5.2);
+      LMK.put(spireM, cyl(mx1, mz1, H + 7.2, 7.2, 0.14, 0.04, 6), fid);
+      LMK.put(spireM, cyl(mx2, mz2, H + 7.2, 5.4, 0.12, 0.04, 6), fid);
+    });
+  }
+
+  /* 1B) THE SULTAN RESIDENCE COURTYARD PODIUM, 28m LAP SWIMMING POOL, WEST DRIVEWAY & JOGLO GAZEBO (r9131415)
+         1:1 verified ref_res_east.jpg & ref_res_west.jpg:
+         - East half: sleek low garden pool deck (y = 2.6 m, NO high V-parapet walls blocking the pool!)
+         - Center: gleaming 28 m turquoise lap pool, lounge umbrellas, glass fitness hall & terracotta Joglo gazebo
+         - West half: open ground-level circular drop-off driveway & landscaped white-curbed U-island (NO dark tunnel bridge!) */
+  addDet('r9131415', ({ fid }) => {
+    const px = -2035.0, pz = 3991.5, fp = frame(px, pz, 0);
+    /* East Elevated Pool Garden Terrace Deck (y: -0.20 -> 2.65 m — sleek, low, unobstructed!) */
+    LMK.put(matSulWhite,   box(fp, 1.5, 1.0, -0.20, 21.5, 2.85, 58.0), fid);
+    LMK.put(stoneLM,       box(fp, 0.0, 0.0,  2.55, 16.5, 0.22, 35.0), fid); // sun-deck travertine surround
+    LMK.put(matPoolLag,    box(fp, 0.0, 0.0,  2.66, 9.2,  0.16, 26.8), fid); // crystal turquoise mosaic lap pool
+    LMK.put(matSulWhite,   box(fp, 0.0, -9.4, 2.72, 8.8,  0.12, 4.4),  fid); // shallow sun-shelf ledge
+    /* Low crisp architectural coping & lush east garden planter strip overlooking tennis courts */
+    LMK.put(matSulWhite,   box(fp, 11.8, 1.0, 2.65, 0.70, 0.55, 58.0), fid);
+    LMK.put(matTurfGrn,    box(fp, 9.5,  1.0, 2.65, 3.4,  0.32, 54.0), fid);
+    /* Poolside white lounge umbrellas along east deck (verified ext4_tiket.jpg!) */
+    for (let dz = -10.0; dz <= 10.0; dz += 5.0) {
+      LMK.put(woodLM,      box(fp, 5.6, dz, 2.78, 1.6, 0.32, 0.80), fid);
+      LMK.put(matSulWhite, cyl(px + 5.6, pz + dz, 4.55, 0.52, 1.25, 0.08, 8), fid);
+      LMK.put(matDark,     cyl(px + 5.6, pz + dz, 2.78, 1.80, 0.06, 0.05, 6), fid);
+    }
+    /* Sleek low Glass Poolside Fitness Cabana at north end of pool (proportioned to ext4_tiket.jpg & ref_res_east.jpg!) */
+    LMK.put(matSulBronzeG, box(fp, 0.0, -17.5, 2.65, 9.2, 2.5, 5.2), fid);
+    LMK.put(matSulWhite,   box(fp, 0.0, -17.5, 5.10, 9.8, 0.42, 5.8), fid);
+    /* Iconic Square Javanese Terracotta Joglo/Limasan Poolside Gazebo at SE podium corner next to Tower 1 (verified ref_res_east.jpg!) */
+    const gzFr = frame(-2031.2, 4017.2, 0.02);
+    LMK.put(matSulWhite,   box(gzFr, 0, 0, 2.65, 8.4, 3.0, 8.4), fid);
+    LMK.put(matSulRoof,    hip(gzFr, -4.8, 4.8, -4.8, 4.8, 5.65, 9.0), fid);
+
+    /* West Ground-Level Arrival Driveway Roundabout & White-Curbed U-Island (verified ref_res_west.jpg!) */
+    const dwFr = frame(-2052.5, 3994.0, 0.0);
+    LMK.put(matAndesite,   box(dwFr, 0, 0, 0.04, 22.0, 0.12, 34.0), fid);
+    LMK.put(matSulWhite,   box(dwFr, -2.5, 0, 0.16, 10.5, 0.45, 13.5), fid);
+    LMK.put(matTurfGrn,    box(dwFr, -2.5, 0, 0.55, 9.2,  0.22, 12.2), fid);
+  });
+
+  /* 1C) THE SULTAN HOTEL — LAGOON TOWER (w122152165, 16 floors, H = 64 m)
+         1:1 verified: warm cream-white concrete waffle exoskeleton, bold protruding rooftop pergola beams,
+         green/yellow H helipad on NW wing, elbow mechanical penthouse, & sweeping West arrival ramp + emerald porte-cochère! */
+  addDet('w122152165', ({ fid, ring }) => {
+    const H = 64.0;
+    const rf = rectFrameOf(ring, [1, -1]); // domAngle = -44.45°, center = (-2062.34, 3829.58)
+
+    /* Ground lobby & podium colonnade (y: -0.15 -> 6.4 m) */
+    LMK.put(matSulBronzeG,  ext([safeInset(ring, 1.45)], -0.15, 6.4), fid);
+    LMK.put(matSulLagCream, ext([safeInset(ring, 0.10)], 5.6, 6.8), fid);
+    /* Recessed warm-bronze glass curtain core (y: 6.4 -> H - 1.0) */
+    LMK.put(matSulBronzeG,  ext([safeInset(ring, 1.40)], 6.4, H - 1.0), fid);
+    /* 16 Warm-Cream Projecting Horizontal Concrete Balcony Ledges (Edward Killingsworth waffle grid — verified ext2_hhwt.jpg!) */
+    for (let y = 9.8; y <= H - 2.2; y += 3.55) {
+      LMK.put(matSulLagCream, ext([safeInset(ring, 0.14)], y, y + 0.90), fid);
+    }
+    /* Deep Projecting Vertical Warm-Cream Structural Waffle Fins along all long outer & courtyard facades */
+    for (const e of edges(ring, 10.0)) {
+      const nBays = Math.max(3, Math.round(e.l / 3.45));
+      for (let i = 0; i <= nBays; i++) {
+        const s = 0.6 + (e.l - 1.2) * (i / nBays);
+        LMK.put(matSulLagCream, box(e.fr, s, -0.58, 0.0, 0.58, H + 0.6, 1.52), fid);
+      }
+    }
+    /* Crisp White Perimeter Roof Parapet & Weathered Concrete Roof Deck (ZERO red hat!) */
+    const ry = putCleanRoof(ring, H, matSulWhite, matSulRoofConc, fid, 1.45, 1.35, 0.0);
+
+    /* SIGNATURE WHITE CONCRETE ROOFTOP PERGOLA / TRELLIS GRID with BOLD PROTRUDING BEAM TAILS (+1.15 m) & CLEAN OPEN CUTOUT AROUND THE NW HELIPAD! */
+    const pY = H + 1.35;
+    /* Outer NW wing longitudinal perimeter beams (continuous) */
+    for (const du of [14.8, 34.3]) {
+      LMK.put(matSulWhite, box(rf, du, -7.0, pY, 0.58, 0.66, 53.4), fid);
+    }
+    /* Interior NW wing longitudinal beams STOP cleanly outside the helipad square (dv: -26.5..-10.5 -> ZERO beams crossing helipad!) */
+    for (const du of [21.3, 27.8]) {
+      LMK.put(matSulWhite, box(rf, du, -30.1, pY, 0.58, 0.66, 7.2), fid);   // North of helipad (-33.7 .. -26.5)
+      LMK.put(matSulWhite, box(rf, du,   4.6, pY, 0.58, 0.66, 30.2), fid);  // South of helipad (-10.5 .. +19.7)
+    }
+    for (const dv of [-33.0, -29.5, -26.5, -10.5, -5.0, 0.5, 6.0, 11.5, 17.5]) {
+      LMK.put(matSulWhite, box(rf, 24.55, dv, pY + 0.10, 23.4, 0.58, 0.58), fid);
+    }
+    for (const dv of [11.4, 17.8, 24.2, 33.1]) {
+      LMK.put(matSulWhite, box(rf, -5.7, dv, pY, 59.0, 0.66, 0.58), fid);
+    }
+    for (let du = -34.2; du <= 15.5; du += 5.5) {
+      LMK.put(matSulWhite, box(rf, du, 22.25, pY + 0.10, 0.58, 0.58, 25.4), fid);
+    }
+
+    /* AUTHENTIC GREEN/YELLOW 'H' HELIPAD ON NW WING ROOF (100% open cutout, ZERO crossing bars!) */
+    putHelipad(rf, 24.55, -18.5, ry + 0.04, 14.8, fid, matSulHeliGrn, w1Champ);
+
+    /* Distinct White Elevator / Mechanical Penthouse cleanly tucked inside the inner L-elbow (taller & crisp, matching ref_lagoon.jpg!) */
+    LMK.put(matSulWhite,    box(rf, 23.8, 15.0, ry, 10.8, 6.2, 8.6), fid);
+    LMK.put(matSulRoofConc, box(rf, 23.8, 15.0, ry + 6.18, 9.6, 0.22, 7.4), fid);
+
+    /* SWEEPING WEST ARRIVAL DRIVEWAY RAMP + EMERALD-GREEN HIPPED PORTE-COCHÈRE (1:1 verified ref_lagoon.jpg & ext2_hhwt.jpg!) */
+    const pcFr = frame(-2062.0, 3826.5, 0.0);
+    /* Wide paved approach ramp + flanked white retaining parapets + landscaped forecourt */
+    LMK.put(matAndesite,    box(pcFr, -8.5, 0, 0.06, 42.0, 0.22, 13.5), fid);
+    LMK.put(matSulWhite,    box(pcFr, -8.5, -7.0, 0.04, 42.0, 0.72, 0.75), fid);
+    LMK.put(matSulWhite,    box(pcFr, -8.5,  7.0, 0.04, 42.0, 0.72, 0.75), fid);
+    LMK.put(matTurfGrn,     box(pcFr, -14.0, -11.5, 0.04, 24.0, 0.14, 8.0), fid);
+    LMK.put(matTurfGrn,     box(pcFr, -14.0,  11.5, 0.04, 24.0, 0.14, 8.0), fid);
+    /* Porte-cochère beam canopy + emerald hipped roof + official Sultan fascia */
+    LMK.put(matSulLagCream, box(pcFr, 4.5, 0, 5.2, 24.0, 1.05, 11.2), fid);
+    for (const cxP of [-6.0, 2.0, 10.0]) {
+      for (const czP of [-4.6, 4.6]) LMK.put(matSulLagCream, box(pcFr, cxP, czP, -0.15, 0.85, 5.4, 0.85), fid);
+    }
+    LMK.put(matSulTealRoof, hip(pcFr, 7.5, 16.5, -5.0, 5.0, 6.2, 8.8), fid);
+    mountLogoOnFrame(ctx, pcFr, -7.8, 0, 5.75, 5.6, 1.4, -Math.PI * 0.5, logoSultan, {
+      backing: { mat: matDark, depth: 0.25, fid }, label: 'The Sultan Lagoon Entrance',
+    });
+  });
+
+  /* 1D) THE SULTAN HOTEL — GARDEN TOWER (w228319224, 17F, H = 68 m) & MAIN TOWER (w122159962, 17F, H = 66.5 m)
+         1:1 verified ref_lagoon.jpg & crop_ext1_hotel.jpg: crisp bright white vertical-finned modernist slabs,
+         Garden penthouse/pool + centered green H helipad, Main 4 cylindrical cooling towers & proud rooftop Sultan Crown Logo! */
+  for (const [id, H, isMain] of [['w228319224', 68.0, false], ['w122159962', 66.5, true]]) {
+    addDet(id, ({ fid, cx, cz, ring }) => {
+      const rf = rectFrameOf(ring, [1, 0]); // East-West aligned (0.00°!)
+      LMK.put(matSulBronzeG, ext([safeInset(ring, 1.30)], -0.15, H - 1.2), fid);
+      LMK.put(matSulWhite,   ext([safeInset(ring, 0.12)], 5.4, 6.8), fid);
+      for (let y = 10.2; y <= H - 2.4; y += 3.65) {
+        LMK.put(matSulWhite, ext([safeInset(ring, 0.62)], y, y + 0.72), fid);
+      }
+      for (const e of edges(ring, 14.0)) {
+        const nFins = Math.max(4, Math.round(e.l / 3.35));
+        for (let i = 0; i <= nFins; i++) {
+          const s = 0.5 + (e.l - 1.0) * (i / nFins);
+          LMK.put(matSulWhite, box(e.fr, s, -0.52, 0.0, 0.68, H + 0.5, 1.35), fid);
+        }
+      }
+      const ry = putCleanRoof(ring, H, matSulWhite, matSulRoofConc, fid, 1.50, 1.35, 0.0);
+
+      if (!isMain) {
+        /* GARDEN TOWER (L = 54 m, W = 22 m): 17th-floor Penthouse Pavilion + Pool + Clear Centered Green H Helipad! */
+        LMK.put(matSulWhite,    box(rf, -14.5, -1.5, ry, 16.5, 3.6, 11.5), fid);
+        LMK.put(matSulBronzeG,  box(rf, -14.5,  4.2, ry + 0.4, 13.5, 2.5, 0.6), fid);
+        LMK.put(matSulRoofConc, box(rf, -14.5, -1.5, ry + 3.55, 15.0, 0.20, 10.0), fid);
+        LMK.put(matPoolLag,     box(rf, -2.5,   3.5, ry + 0.08, 7.2, 0.25, 4.4), fid);
+        /* Clear Teal-Blue & White H Helipad unobstructed on east-center deck (verified ref_lagoon.jpg!) */
+        putHelipad(rf, 12.0, 2.5, ry + 0.04, 12.2, fid, matSulHeliBlu, matSulWhite);
+      } else {
+        /* MAIN TOWER (L = 70 m, W = 18 m): Open mechanical roof with 4 Iconic White Cylindrical Cooling Towers (NO pergola cross-grid!) */
+        LMK.put(matSulWhite,    box(rf, -19.5, 0.5, ry, 17.0, 3.2, 10.2), fid);
+        LMK.put(matSulRoofConc, box(rf, -19.5, 0.5, ry + 3.18, 15.4, 0.20, 8.8), fid);
+        for (const du of [4.5, 12.0, 19.5, 27.0]) {
+          const [tx, tz] = rf.P(du, -0.4);
+          LMK.put(matSulWhite, cyl(tx, tz, ry, 3.4, 2.65, 2.30, 16), fid);
+          LMK.put(matDark,     cyl(tx, tz, ry + 3.35, 0.22, 1.80, 1.80, 14), fid);
+        }
+        /* Compact rooftop chiller boxes & perimeter mechanical screen rail */
+        LMK.put(matSilver, box(rf, -5.5, 0.0, ry, 6.2, 2.2, 6.8), fid);
+        /* Official Gold Sultan Crown Logo mounted PROUD on top of crown parapet (ABOVE vertical fins — 100% unobstructed!) */
+        mountLogoFlushOnRing(ctx, ring, cx, cz, 0, 1, H + 2.0, 16, 3.6, logoSultan, {
+          off: 0.65, backing: { mat: matDark, depth: 0.42, fid, rooftop: { roofY: H + 1.1, postMat: matDark, fid } }, label: 'The Sultan Main Tower S',
+        });
+        mountLogoFlushOnRing(ctx, ring, cx, cz, 0, -1, H + 2.0, 16, 3.6, logoSultan, {
+          off: 0.65, backing: { mat: matDark, depth: 0.42, fid, rooftop: { roofY: H + 1.1, postMat: matDark, fid } }, label: 'The Sultan Main Tower N',
+        });
+      }
+    });
+  }
+
+  /* 1E) GOLDEN BALLROOM & MAIN LOBBY COMPLEX (w495584302 — TRUE emerald-green flat podium + grand terracotta Ballroom hipped roof!) */
+  addDet('w495584302', ({ fid, ring }) => {
+    const H = 9.2;
+    LMK.put(matSulLagCream, ext([safeInset(ring, 0.15)], -0.15, 2.2), fid);
+    LMK.put(matSulBronzeG,  ext([safeInset(ring, 0.90)], 2.2, H - 1.5), fid);
+    /* Crisp colonnade pilasters along outer ballroom podium edges */
+    for (const e of edges(ring, 12.0)) {
+      const nP = Math.max(2, Math.floor(e.l / 6.0));
+      for (let i = 1; i < nP; i++) {
+        LMK.put(matSulWhite, box(e.fr, e.l * (i / nP), -0.45, 0.0, 0.72, H - 0.5, 0.90), fid);
+      }
+    }
+    /* FIX: NO blank cream slab above H-0.55! Now the authentic emerald-green flat podium roof shines clearly 1:1 with overlay_z18.png! */
+    putCleanRoof(ring, H, matSulWhite, matSulTealRoof, fid, 0.95, 1.15, 0.0);
+    /* Grand Rectangular Golden Ballroom Hall & Terracotta Hip Roof (-1935, 3762, 34 m x 60 m — 1:1 satellite!) */
+    const gbFr = frame(-1935.0, 3762.0, 0.0);
+    LMK.put(matSulLagCream, box(gbFr, 0, 0, H - 0.6, 33.5, 5.7, 58.0), fid);
+    LMK.put(matSulBronzeG,  box(gbFr, 0, 0, H + 0.6, 33.8, 3.0, 52.0), fid); // ballroom clerestory windows
+    LMK.put(matSulWhite,    box(gbFr, 0, 0, H + 4.4, 34.4, 0.75, 59.0), fid); // crisp white eave cornice
+    LMK.put(matSulRoof,     hip(gbFr, -18.0, 18.0, -30.4, 30.4, H + 5.1, H + 11.4), fid);
+    /* Secondary Javanese terracotta hipped lobby pavilions on East & South-West edges (1:1 satellite!) */
+    const e1Fr = frame(-1908.0, 3754.0, 0.0);
+    LMK.put(matSulLagCream, box(e1Fr, 0, 0, H - 0.5, 14.5, 1.6, 36.5), fid);
+    LMK.put(matSulRoof,     hip(e1Fr, -8.0, 8.0, -19.8, 19.8, H + 1.0, H + 5.0), fid);
+    const swFr = frame(-1963.5, 3798.0, 0.0);
+    LMK.put(matSulLagCream, box(swFr, 0, 0, H - 0.5, 15.5, 1.6, 19.5), fid);
+    LMK.put(matSulRoof,     hip(swFr, -8.6, 8.6, -10.8, 10.8, H + 1.0, H + 4.8), fid);
+  });
+
+  /* 1F) KUDUS HALL & SOUTH GARDEN BANQUET WING (w228319223 — long North-South terracotta hipped roof beside Hotel Lagoon Pool!) */
+  addDet('w228319223', ({ fid, ring }) => {
+    const H = 9.2;
+    LMK.put(matSulLagCream, ext([safeInset(ring, 0.15)], -0.15, 2.2), fid);
+    LMK.put(matSulBronzeG,  ext([safeInset(ring, 0.85)], 2.2, H - 1.4), fid);
+    putCleanRoof(ring, H, matSulLagCream, matSulRoofConc, fid, 0.55, 0.90, 0.0);
+    const khFr = frame(-1927.0, 3867.5, Math.PI * 0.5);
+    LMK.put(matSulWhite, box(khFr, 0, 0, H - 0.1, 57.2, 0.55, 23.6), fid);
+    LMK.put(matSulRoof,  hip(khFr, -29.2, 29.2, -12.6, 12.6, H + 0.4, H + 5.5), fid);
+  });
+
+  /* 1G) LAGOON BALLROOM & NW WING (w493629180 — dark-slate flat podium + colonnade + crisp NW terracotta Limasan hall roof!) */
+  addDet('w493629180', ({ fid, ring }) => {
+    const H = 9.0;
+    LMK.put(matSulLagCream, ext([safeInset(ring, 0.15)], -0.15, 2.2), fid);
+    LMK.put(matSulBronzeG,  ext([safeInset(ring, 0.85)], 2.2, H - 1.3), fid);
+    for (const e of edges(ring, 12.0)) {
+      const nP = Math.max(2, Math.floor(e.l / 5.5));
+      for (let i = 1; i < nP; i++) LMK.put(matSulWhite, box(e.fr, e.l * (i / nP), -0.45, 0.0, 0.65, H - 0.5, 0.85), fid);
+    }
+    putCleanRoof(ring, H, matSulLagCream, matRoofDk, fid, 0.70, 1.05, 0.0);
+    const lbFr = frame(-2065.2, 3751.0, 0.0);
+    LMK.put(matSulWhite, box(lbFr, 0, 0, H - 0.1, 27.2, 0.55, 36.2), fid);
+    LMK.put(matSulRoof,  hip(lbFr, -14.2, 14.2, -18.8, 18.8, H + 0.4, H + 5.0), fid);
+  });
+
+  /* 1H) LAGOON GARDEN FUNCTION HALL (w656485956 — real OSM emerald-teal low pavilion beside koi pond!) */
+  addDet('w656485956', ({ fid, ring }) => {
+    const H = 5.6;
+    LMK.put(matSulWhite,   ext([safeInset(ring, 0.15)], -0.15, 1.5), fid);
+    LMK.put(matSulBronzeG, ext([safeInset(ring, 0.75)], 1.5, H - 0.8), fid);
+    putCleanRoof(ring, H, matSulWhite, matSulTealRoof, fid, 0.42, 0.80, 0.0);
+  });
+
+  /* 1I) NORTH PAVILION (w656485955 — dark charcoal flat mechanical roof with crisp white fascia matching ref_lagoon.jpg!) & NORTH ENTRANCE PAVILION (w495584296) */
+  addDet('w656485955', ({ fid, ring }) => {
+    const H = 9.6;
+    LMK.put(matSulWhite,   ext([safeInset(ring, 0.15)], -0.15, 2.0), fid);
+    LMK.put(matSulBronzeG, ext([safeInset(ring, 0.85)], 2.0, H - 1.2), fid);
+    for (const e of edges(ring, 14.0)) {
+      const nP = Math.max(3, Math.floor(e.l / 5.5));
+      for (let i = 1; i < nP; i++) LMK.put(matSulWhite, box(e.fr, e.l * (i / nP), -0.45, 0.0, 0.65, H - 0.4, 0.85), fid);
+    }
+    putCleanRoof(ring, H, matSulWhite, matRoofDk, fid, 0.75, 1.10, 0.0);
+  });
+  addDet('w495584296', ({ fid, ring }) => {
+    const H = 6.4;
+    LMK.put(matSulWhite,   ext([safeInset(ring, 0.15)], -0.15, 1.8), fid);
+    LMK.put(matSulBronzeG, ext([safeInset(ring, 0.80)], 1.8, H - 1.1), fid);
+    putCleanRoof(ring, H, matSulWhite, matSulRoofConc, fid, 0.70, 1.00, 0.0);
+  });
+
+  /* 1J) RESIDENCE NORTH GATE ANNEX (w656485958 — discreet low pavilion tucked at NE foot of Tower 2) */
+  addDet('w656485958', ({ fid, ring, o }) => {
+    const H = 4.6;
+    LMK.put(matSulWhite,   ext([safeInset(ring, 0.25)], -0.15, 1.6), fid);
+    LMK.put(matSulBronzeG, ext([safeInset(ring, 0.80)], 1.6, H - 0.8), fid);
+    LMK.put(matSulRoof,    polyLimasan(safeInset(ring, 0.25), H - 0.75, 2.0, 0.20, Math.min(4.2, Math.min(o.L, o.W) * 0.22), 3), fid);
+  });
+
+  /* 1K) SOUTH EXECUTIVE CLUB PODIUM (w495574381) & SCULPTURAL TRIANGULAR ROOF PAVILION (w849281960, 1975!) */
+  addDet('w495574381', ({ fid, ring }) => {
+    const H = 5.4;
+    LMK.put(matSulWhite,   ext([safeInset(ring, 0.15)], -0.15, 1.6), fid);
+    LMK.put(matSulBronzeG, ext([safeInset(ring, 0.75)], 1.6, H - 0.9), fid);
+    putCleanRoof(ring, H, matSulWhite, matRoofDk, fid, 0.65, 0.95, 0.0);
+  });
+  addDet('w849281960', ({ fid, ring }) => {
+    /* Iconic 45°-rotated Hilton Executive Club Pavilion (dark slate folded sculptural pyramidal roof — verified ext1_trip.jpg bottom-left!) */
+    const H = 6.2;
+    const rf = rectFrameOf(ring, [1, 1]);
+    LMK.put(matSulWhite,   ext([safeInset(ring, 0.25)], -0.15, 1.8), fid);
+    LMK.put(matSulBronzeG, ext([safeInset(ring, 1.15)], 1.8, H - 0.6), fid);
+    LMK.put(matSulWhite,   ext([safeInset(ring, 0.10)], H - 0.6, H + 0.25), fid);
+    LMK.put(matSulSlateRf, hip(rf, -rf.hL - 0.4, rf.hL + 0.4, -rf.hW - 0.4, rf.hW + 0.4, H + 0.2, H + 5.6), fid);
+  });
+
+  /* GBK FOOD COURT & EAST PLAZA PAVILION (w1564878580 — crisp modern timber-glass-silver pavilion beside Parkir Timur!) */
+  addDet('w1564878580', ({ fid, ring }) => {
+    const H = 10.2;
+    LMK.put(matPoldaWht,   ext([safeInset(ring, 0.15)], -0.15, 2.2), fid);
+    LMK.put(matSulBronzeG, ext([safeInset(ring, 0.85)], 2.2, H - 1.4), fid);
+    LMK.put(woodLM,        ext([safeInset(ring, 0.35)], H - 1.6, H - 0.7), fid);
+    putCleanRoof(ring, H, matSilver, matRoofDk, fid, 0.85, 1.15, 0.0);
+  });
+
+  /* 1L) THE SULTAN HOTEL LAGOON SWIMMING POOL, KOI POND & RESORT COURT ENHANCEMENTS
+         NOTE: All 7 real tennis courts (w458621999..w458622004, w656485959) are ALREADY native OSM fenced pitch polygons!
+         ZERO duplicate overlapping courts — we add ONLY the missing Hotel Lagoon Pool & Koi Pond cleanly clear of all OSM courts! */
+  {
+    const fidLag = addFeat('m', { id: 'sultan_lagoon_resort', n: 'Kolam Laguna & Kolam Koi The Sultan Hotel', t: 'hotel', h: 2 }, [-1978, 3878], 14);
+    /* Hotel Main Lagoon Swimming Pool (-1978, 3878 — directly west of Kudus Hall & south of Garden Tower!) */
+    const fPool = frame(-1978, 3878, -0.35);
+    LMK.put(stoneLM,       box(fPool, 0, 0, 0.02, 29.0, 0.20, 15.5), fidLag);
+    LMK.put(matPoolLag,    box(fPool, 0, 0, 0.18, 24.0, 0.12, 11.2), fidLag);
+    LMK.put(woodLM,        box(fPool, 0, 0, 0.28, 3.6, 0.16, 12.0), fidLag); // tropical wooden footbridge across pool
+    /* Lagoon Koi Pond & Garden Deck (-2036, 3882 — between Lagoon Tower & Residence Tower 2!) */
+    const fKoi = frame(-2036, 3882, 0.0);
+    LMK.put(stoneLM,       box(fKoi, 0, 0, 0.02, 26.0, 0.16, 20.0), fidLag);
+    LMK.put(matSulKoiPond, box(fKoi, 0, 0, 0.14, 22.0, 0.10, 16.5), fidLag);
+  }
+
+  /* PLAZA PARKIR TIMUR SENAYAN NORTH & SOUTH SOLAR PAVILIONS (w754964547, w754964548 — centered accurately on OBB midpoint (uMid, vMid)!) */
+  for (const id of ['w754964547', 'w754964548']) {
+    addDet(id, ({ fid, ring, f, o }) => {
+      const H = 11.8;
+      LMK.put(matPoldaWht, ext([safeInset(ring, 0.15)], -0.15, 2.4), fid);
+      LMK.put(matDark,     ext([safeInset(ring, 1.10)], 2.4, H - 1.4), fid);
+      for (let y = 5.4; y <= H - 2.0; y += 3.0) LMK.put(matSilver, ext([safeInset(ring, 0.35)], y, y + 0.55), fid);
+      const ry = putCleanRoof(ring, H, matSilver, matRoofDk, fid, 0.85, 1.35, 0.0);
+      /* Deretan panel surya biru-gelap tepat terpusat di (uMid, vMid) OBB atap (ZERO off-center overhang!) */
+      const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
+      const spanU = Math.max(30, o.L - 12), spanV = Math.max(18, o.W - 10);
+      const nCols = Math.max(4, Math.floor(spanU / 11.2)), stepU = spanU / nCols;
+      const bankW = (spanV - 4.0) * 0.44;
+      for (let c = 0; c < nCols; c++) {
+        const du = uM - spanU * 0.5 + (c + 0.5) * stepU;
+        for (const sd of [-1, 1]) {
+          const dv = vM + sd * (bankW * 0.5 + 1.4);
+          LMK.put(matSilver,  box(f, du, dv, ry, stepU - 2.0, 0.28, bankW), fid);
+          LMK.put(matSolarPv, box(f, du, dv, ry + 0.28, stepU - 2.4, 0.22, bankW - 0.5), fid);
+        }
+      }
+      /* Jalan inspeksi perak tengah antar baris panel surya */
+      LMK.put(matSilver, box(f, uM, vM, ry, spanU, 0.14, 1.8), fid);
+    });
+  }
+
+  /* =========================================================================
+     2) SW QUADRANT: POLDA METRO JAYA (1:1 PHOTO & SATELLITE VERIFIED!)
+        - Gedung Promoter (w122159976, 72 m — polda_promoter_1.jpg!):
+          Dark polished black-granite 2-story angular podium, cable-stayed glass canopy,
+          yellow GEDUNG PROMOTER parapet + red foreground monument sign, warm travertine
+          23F tower with modular punched dark square windows + dark vertical glass center shaft!
+        - Markas Komando & Ditreskrimsus (r9119538 — TRUE COURTYARD HOLE `r.r[1]`!):
+          Hollow quadrangle preserving its massive 138x101m open central courtyard plaza!
+        - Gedung Utama (w28715334 — polda_wm_3.jpg!): dark charcoal-granite monolith
+          with glowing KEPOLISIAN DAERAH METROPOLITAN JAKARTA RAYA header + twin illuminated
+          Candi Bentar entrance gate monoliths facing Jl. Jend. Sudirman!
+     ========================================================================= */
+  {
+    /* Nyquist-AA Travertine Modular Punched-Window Shader shared for Gedung Promoter & ARTOTEL Suites! */
+    const mkPunchedStoneMat = (hexCol, key, bayW, flH, yStart, yStop) => {
+      const m = new THREE.MeshStandardMaterial({ color: hexCol, roughness: 0.44, metalness: 0.05 });
+      m.userData.hasArchPBR = true;
+      m.polygonOffset = true; m.polygonOffsetFactor = 0; m.polygonOffsetUnits = -2.0;
+      patch(m, key, sh => {
+        hoverable(sh);
+        sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nvarying vec3 vPsWN;');
+        sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+          { vec3 _pN = mat3(modelMatrix) * objectNormal;
+            vPsWN = dot(_pN, _pN) > 1e-8 ? normalize(_pN) : vec3(0.0, 1.0, 0.0); }`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vPsWN;');
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+          vec3 _pWN = dot(vPsWN, vPsWN) > 1e-8 ? normalize(vPsWN) : vec3(0.0, 1.0, 0.0);
+          float _pWall = 1.0 - smoothstep(0.28, 0.55, abs(_pWN.y));
+          vec2 _pTn = vec2(-_pWN.z, _pWN.x); float _pTl = length(_pTn);
+          _pTn = _pTl > 1e-4 ? _pTn / _pTl : vec2(1.0, 0.0);
+          float _pU = dot(vWPos.xz, _pTn);
+          float _pY = vWPos.y - ${yStart.toFixed(2)};
+          float _pCU = _pU / ${bayW.toFixed(2)}, _pCY = _pY / ${flH.toFixed(2)};
+          float _pFu = fract(_pCU), _pFy = fract(_pCY);
+          float _pFwu = max(fwidth(_pCU), 0.008), _pFwy = max(fwidth(_pCY), 0.008);
+          float _pFade = 1.0 - smoothstep(0.32, 0.85, max(_pFwu, _pFwy));
+          float _pZone = step(0.0, _pY) * step(vWPos.y, ${yStop.toFixed(2)}) * _pWall;
+          float _pInU = smoothstep(0.22 - _pFwu, 0.22 + _pFwu, _pFu) * (1.0 - smoothstep(0.78 - _pFwu, 0.78 + _pFwu, _pFu));
+          float _pInY = smoothstep(0.24 - _pFwy, 0.24 + _pFwy, _pFy) * (1.0 - smoothstep(0.74 - _pFwy, 0.74 + _pFwy, _pFy));
+          float _pWin = _pInU * _pInY * _pZone * _pFade;
+          vec4 _pP = texture2D(uWallPBR, vec2(_pU, vWPos.y) * 0.26);
+          float _pWet = wetAt(vWPos.xz);
+          float _pSeed = hash12(vec2(floor(_pCU), floor(_pCY) + floor(abs(_pWN.x) * 3.0) * 17.0));
+          vec3 _pStone = diffuseColor.rgb * (0.94 + 0.08 * _pP.b) * (1.0 - 0.16 * _pWet);
+          vec3 _pGlass = mix(vec3(0.06, 0.08, 0.11), vec3(0.15, 0.19, 0.24), 0.35 + 0.65 * _pFy);
+          diffuseColor.rgb = mix(_pStone, _pGlass, _pWin);`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = mix(mix(0.46, 0.24, _pWet * 0.7), 0.08, _pWin);`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          { float _pLit = step(0.46, _pSeed) * (0.45 + 0.55 * hash12(vec2(floor(_pCU) + 5.3, floor(_pCY) * 1.9)));
+            vec3 _pWarm = mix(vec3(1.12, 0.86, 0.48), vec3(0.92, 0.90, 0.78), fract(_pSeed * 6.7));
+            totalEmissiveRadiance += _pWarm * _pWin * _pLit * uNight * 1.25;
+            totalEmissiveRadiance += uNight * 0.75 * (1.0 - _pWin) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb); }`);
+      });
+      return m;
+    };
+
+    const matPoldaBlackGr  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x24282f, roughness: 0.32, metalness: 0.26 }), 'pldBlkG', { scale: 0.30, wetK: 0.14, floodK: 0.78 });
+    const matPoldaTravGrid = mkPunchedStoneMat(0xdcd4c6, 'pldTrvG', 3.45, 3.45, 11.2, 69.5);
+    const matArtotelGrid   = mkPunchedStoneMat(0xebe4d6, 'artTrvG', 3.10, 3.15, 13.8, 60.5);
+    const matArtotelStone  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xebe4d6, roughness: 0.42, metalness: 0.05 }), 'artStn', { scale: 0.28, wetK: 0.18, floodK: 0.92 });
+    const matPoldaRedSign  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc22222, roughness: 0.36, metalness: 0.16 }), 'pldRdS', { scale: 0.36, wetK: 0.14 });
+    const matPoldaLgtRoof  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbac0c6, roughness: 0.62, metalness: 0.18 }), 'pldLgR', { scale: 0.38, wetK: 0.20 });
+
+    const signPromoterPar = mkOfficialLogoMat(ctx, null, {
+      bg: '#1e2228', wPx: 512, hPx: 112, dayGlow: 0.10, nightGain: 1.65,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#e8c43a'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 54px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('GEDUNG PROMOTER', W * 0.5, H * 0.54);
+      },
+    });
+    const signPoldaUtama = mkOfficialLogoMat(ctx, null, {
+      bg: '#242830', wPx: 640, hPx: 140, dayGlow: 0.10, nightGain: 1.75,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#f6f8fa'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '700 32px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('KEPOLISIAN DAERAH METROPOLITAN', W * 0.5, H * 0.36);
+        c.font = '800 38px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('JAKARTA RAYA', W * 0.5, H * 0.72);
+      },
+    });
+    const signArtotel = mkOfficialLogoMat(ctx, null, {
+      bg: '#ebe4d6', wPx: 512, hPx: 128, dayGlow: 0.06, nightGain: 1.40,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#24201c'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 54px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('ARTOTEL SUITES', W * 0.5, H * 0.42);
+        c.font = '600 28px "Helvetica Neue", Arial, sans-serif';
+        c.fillStyle = '#5c5248';
+        c.fillText('MANGKULUHUR · JAKARTA', W * 0.5, H * 0.78);
+      },
+    });
+
+    /* A) GEDUNG PROMOTER POLDA METRO JAYA (w122159976 — 72 m, 1:1 polda_promoter_1.jpg & semanggi_overlay_z18.png!) */
+    addDet('w122159976', ({ fid, cx, cz, ring }) => {
+      const H = 72;
+      const rf = rectFrameOf(ring, [1, -1]);
+      /* 2-Story Angular Polished Black-Granite Podium (y=-0.15..10.8 m, exact polda_promoter_1.jpg!) */
+      LMK.put(matPoldaBlackGr, ext([safeInset(ring, 0.12)], -0.15, 10.8), fid);
+      LMK.put(matPoldaBlueG,   ext([safeInset(ring, 0.65)], 1.2, 7.6), fid);
+      LMK.put(matPoldaBlackGr, ext([safeInset(ring, 0.05)], 7.6, 11.2), fid);
+      /* Warm Travertine 23-Story T-Shaped Tower with Modular Punched Dark Square Windows (y=10.8..70.5 m) */
+      LMK.put(matPoldaTravGrid, ext([safeInset(ring, 1.35)], 10.8, H - 1.5), fid);
+      /* Wide Dark Vertical Central Glass Elevator Shaft Spine strictly inside NW wing (polda_promoter_1.jpg!) */
+      const fSpine = frame(-1715.2, 4227.5, -0.614);
+      LMK.put(matPoldaBlueG, box(fSpine, 0, 0, 10.8, 12.2, H - 12.2, 16.0), fid);
+      /* Crisp Stepped Travertine Crown Parapet & Dark Rooftop + Helipad */
+      LMK.put(matPoldaWht, hollowRim(ring, H - 2.4, H + 1.8, 0.96, 0.88), fid);
+      LMK.put(matRoofDk,   ext([safeInset(ring, 2.2)], H - 1.5, H + 0.5), fid);
+      LMK.put(matDark, cyl(cx, cz, H + 0.52, 0.24, 10.8, 10.8, 24), fid);
+      LMK.put(w1Champ, new THREE.TorusGeometry(8.2, 0.26, 6, 28).rotateX(Math.PI * 0.5).translate(cx, H + 0.82, cz), fid);
+      /* Cantilevered Glass & Steel Cable-Stayed Front Porte-Cochère Canopy + Red/White Monument Sign facing NW Jl. Sudirman! */
+      const fCan = frame(-1723.9, 4214.4, -0.614);
+      LMK.put(matSilver,       box(fCan, 0, 0, 5.4, 15.5, 0.42, 7.8), fid);
+      LMK.put(matCyanGlass,    box(fCan, 0, 0, 5.6, 14.5, 0.20, 7.0), fid);
+      LMK.put(matPoldaBlackGr, box(fCan, 0, -6.4, -0.10, 14.2, 1.45, 1.8), fid);
+      LMK.put(matPoldaRedSign, box(fCan, 0, -6.4, 1.35, 10.8, 1.15, 0.35), fid);
+      mountLogoFlushOnRing(ctx, safeInset(ring, 0.10), cx, cz, 0, -1, 9.2, 16, 3.2, signPromoterPar, {
+        backing: { mat: matPoldaBlackGr, depth: 0.35, fid }, label: 'Gedung Promoter Podium',
+      });
+      mountLogoFlushOnRing(ctx, safeInset(ring, 1.40), cx, cz, 0, -1, H - 1.0, 22, 5.2, logoPolda, {
+        backing: { mat: matDark, depth: 0.42, fid }, label: 'Polda Metro Jaya Promoter',
+      });
+    });
+
+    /* B) MARKAS KOMANDO & DITRESKRIMSUS POLDA METRO JAYA (r9119538 — PRESERVES TRUE 138x101m INNER COURTYARD HOLE!) */
+    addDet('r9119538', ({ r, fid, ring }) => {
+      const H = 18.0;
+      const ringsRaw = r?.r ? orient(r.r.map(pts2)) : [ring];
+      const hasHole = ringsRaw.length >= 2 && ringsRaw[1].length >= 3;
+      const holeRing = hasHole ? ringsRaw[1] : null;
+      const ringsForExt = hasHole ? [ringsRaw[0], holeRing] : [safeInset(ring, 0.15)];
+      /* True Hollow Quadrangle Extrusion — Leaves massive 138x101m interior ceremonial courtyard wide open! */
+      LMK.put(matPoldaWht,   ext(ringsForExt, -0.15, 3.6), fid);
+      LMK.put(matPoldaBlueG, ext(ringsForExt, 3.6, H - 1.6), fid);
+      for (let y = 4.6; y <= H - 2.2; y += 3.8) {
+        LMK.put(matPoldaWht, ext(ringsForExt, y, y + 1.10), fid);
+      }
+      LMK.put(matPoldaWht,  ext(ringsForExt, H - 1.6, H + 0.55), fid);
+      /* Clean Hollow Perimeter Pitched Roof Skirt around the quadrangle wings (ZERO giant solid pyramid filling courtyard!) */
+      LMK.put(matPoldaRoof, ext(ringsForExt, H + 0.50, H + 2.35), fid);
+      LMK.put(matPoldaWht,  hollowParapet(ringsRaw[0], H + 0.20, H + 2.65, 0.0, 1.35), fid);
+      if (holeRing) {
+        /* Paved Ceremonial Inner Courtyard Plaza inside the exact OSM hole! */
+        const holeCCW = areaR(holeRing) < 0 ? [...holeRing].reverse() : holeRing;
+        LMK.put(stoneLM,     ext([holeCCW], -0.08, 0.14), fid);
+        LMK.put(matPoldaWht, hollowParapet(holeCCW, H + 0.20, H + 2.55, 0.0, 1.15), fid);
+      }
+    });
+
+    /* C) GEDUNG UTAMA POLDA METRO JAYA (w28715334 — 22 m, 1:1 polda_wm_3.jpg + Twin Illuminated Candi Bentar Gate!) */
+    addDet('w28715334', ({ fid, cx, cz, ring, o }) => {
+      const H = 22.0;
+      LMK.put(matPoldaBlackGr, ext([safeInset(ring, 0.12)], -0.15, H - 0.8), fid);
+      LMK.put(matPoldaBlueG,   ext([safeInset(ring, 0.55)], 3.8, H - 3.6), fid);
+      for (let y = 4.5; y <= H - 4.0; y += 4.2) LMK.put(matPoldaBlackGr, ext([safeInset(ring, 0.18)], y, y + 1.05), fid);
+      LMK.put(matPoldaBlackGr, ext([safeInset(ring, 0.08)], H - 3.8, H + 0.45), fid);
+      /* Bright silver/light-grey pitched hip roof matching semanggi_overlay_z18.png bottom-left! */
+      LMK.put(matPoldaLgtRoof, polyLimasan(ring, H + 0.40, 4.2, 0.40, Math.min(7.0, Math.min(o.L, o.W) * 0.22), 4), fid);
+      mountLogoFlushOnRing(ctx, safeInset(ring, 0.10), cx, cz, -0.6, -0.8, H - 1.4, 24, 4.6, signPoldaUtama, {
+        backing: { mat: matPoldaBlackGr, depth: 0.36, fid }, label: 'Polda Metro Jaya Utama',
+      });
+      /* Iconic Twin Stepped Candi Bentar Entrance Gate Monoliths on Jl. Jend. Sudirman front (polda_wm_3.jpg!) */
+      const fGate = frame(-1868.0, 4214.0, -0.614);
+      for (const sd of [-1, 1]) {
+        LMK.put(matPoldaBlackGr, box(fGate, sd * 6.8, 0, -0.15, 3.2, 3.0, 2.2), fid);
+        LMK.put(matPoldaBlackGr, box(fGate, sd * 6.5, 0, 2.85,  2.4, 2.4, 1.8), fid);
+        LMK.put(matPoldaBlackGr, box(fGate, sd * 6.2, 0, 5.25,  1.6, 2.0, 1.4), fid);
+        LMK.put(matWarmLed,      box(fGate, sd * 6.5, 0, 2.95,  2.55, 0.22, 1.92), fid);
+        LMK.put(matWarmLed,      box(fGate, sd * 6.2, 0, 5.35,  1.75, 0.22, 1.52), fid);
+      }
+    });
+
+    /* D) DITRESNARKOBA (w28715336 — Terracotta Limasan Roof!), SAMSAT (w28715337 — Bright Silver Roof!), LOGISTIK (w481969930) */
+    for (const [id, H, roofMat] of [
+      ['w28715336', 16, matPoldaRoof],
+      ['w28715337', 16, matPoldaLgtRoof],
+      ['w481969930', 14, matRoofDk],
+    ]) {
+      addDet(id, ({ fid, ring, o }) => {
+        LMK.put(matPoldaWht,   ext([safeInset(ring, 0.15)], -0.15, 3.2), fid);
+        LMK.put(matPoldaBlueG, ext([safeInset(ring, 0.90)], 3.2, H - 1.4), fid);
+        for (let y = 4.2; y <= H - 2.0; y += 3.8) LMK.put(matPoldaWht, ext([safeInset(ring, 0.28)], y, y + 0.95), fid);
+        LMK.put(matPoldaWht,   ext([safeInset(ring, 0.12)], H - 1.4, H + 0.35), fid);
+        LMK.put(roofMat,       polyLimasan(ring, H + 0.30, 3.8, 0.40, Math.min(7.0, Math.min(o.L, o.W) * 0.22), 4), fid);
+      });
+    }
+
+    /* E) MANGKULUHUR ARTOTEL SUITES (w1188471210 — 64 m) & PODIUM (w1188471211 — 13 m)
+          1:1 Photo Verified RIGHT SIDE OF mangkuluhur_t1.webp & sarbini_2.jpg (Wong & Ouyang 1995):
+          Crisp warm-ivory travertine slab with modular punched square dark windows, vertical corner piers,
+          tall colonnaded cream ground podium, & proud central crown attic with ARTOTEL SUITES signage! */
+    addDet('w1188471210', ({ fid, ring }) => {
+      const H = 62.5;
+      const rf = rectFrameOf(ring, [1, 1]); // +u = long axis SE, -v = SW, +v = NE
+      const L = Math.max(48, rf.L - 0.8), W = Math.max(16, rf.W - 0.8);
+      /* Tall Double-Height Colonnaded Cream Stone Base Podium (y=-0.15..13.5 m, mangkuluhur_t1.webp right!) */
+      LMK.put(matSulBronzeG,  box(rf, 0, 0, -0.15, L - 2.6, 11.2, W - 2.4), fid);
+      LMK.put(matArtotelStone, box(rf, 0, 0, 10.8, L + 0.4, 3.0, W + 0.4), fid);
+      for (let du = -L * 0.46; du <= L * 0.46 + 0.1; du += L * 0.153) {
+        for (const sv of [-1, 1]) {
+          LMK.put(matArtotelStone, box(rf, du, sv * (W * 0.5 - 0.65), -0.15, 1.35, 11.2, 1.35), fid);
+        }
+      }
+      /* Main 19-Story Warm-Ivory Travertine Modular Punched-Square-Window Slab (y=13.5..62.5 m!) */
+      LMK.put(matArtotelGrid,  box(rf, 0, 0, 13.5, L, H - 13.5, W), fid);
+      /* Solid Travertine Corner & End Buttress Piers (exact right-edge detail of mangkuluhur_t1.webp!) */
+      for (const su of [-1, 1]) {
+        LMK.put(matArtotelStone, box(rf, su * (L * 0.5 - 2.4), 0, 13.5, 5.2, H - 12.2, W + 0.45), fid);
+      }
+      /* Crisp Flat Cream Parapet Coping + Proud Central Attic Crown with ARTOTEL SUITES Signage (ZERO red terracotta rim!) */
+      LMK.put(matArtotelStone, box(rf, 0, 0, H - 1.2, L + 0.7, 2.4, W + 0.7), fid);
+      LMK.put(matRoofDk,       box(rf, 0, 0, H + 0.2, L - 3.6, 0.9, W - 3.6), fid);
+      LMK.put(matArtotelStone, box(rf, 0, 0, H + 0.8, L * 0.44, 3.4, W * 0.72), fid);
+      LMK.put(matRoofDk,       box(rf, 0, 0, H + 4.1, L * 0.40, 0.4, W * 0.66), fid);
+      /* ARTOTEL SUITES signage facing BOTH main long sides (+v & -v) */
+      mountLogoOnFrame(ctx, rf, 0, -(W * 0.5 + 0.42), H - 0.1, 15.5, 3.4, Math.PI, signArtotel, { mat: matArtotelStone, depth: 0.24, fid });
+      mountLogoOnFrame(ctx, rf, 0, +(W * 0.5 + 0.42), H - 0.1, 15.5, 3.4, 0,       signArtotel, { mat: matArtotelStone, depth: 0.24, fid });
+    });
+
+    addDet('w1188471211', ({ fid, ring }) => {
+      const H = 12.8;
+      LMK.put(matArtotelStone, ext([safeInset(ring, 0.15)], -0.15, 3.6), fid);
+      LMK.put(matSulBronzeG,   ext([safeInset(ring, 0.75)], 3.6, H - 2.4), fid);
+      LMK.put(matArtotelStone, ext([safeInset(ring, 0.10)], H - 2.4, H + 0.4), fid);
+      putCleanRoof(ring, H, matArtotelStone, matRoofDk, fid, 0.95, 1.25, 0.0);
+    });
+  }
+
+  /* STADION / ATHLETIC FIELD POLDA METRO JAYA (w119742067, (-1754.9, 4321.0) — 1:1 GMap satellite!) */
+  {
+    const px = -1754.9, pz = 4321.0, ang = -0.62;
+    const fS = frame(px, pz, ang);
+    const fidSt = addFeat('m', { id: 'polda_athletic_field', n: 'Lapangan Presisi & Lintasan Atletik Polda Metro Jaya', t: 'stadium', h: 12 }, [px, pz], 14);
+    LMK.put(stoneLM,       new THREE.CylinderGeometry(1, 1, 0.20, 40).scale(49, 1, 36).rotateY(-ang).translate(px, 0.10, pz), fidSt);
+    LMK.put(matTrackRed,   new THREE.CylinderGeometry(1, 1, 0.22, 40).scale(45, 1, 32).rotateY(-ang).translate(px, 0.24, pz), fidSt);
+    LMK.put(matTurfGrn,    new THREE.CylinderGeometry(1, 1, 0.24, 36).scale(35, 1, 22).rotateY(-ang).translate(px, 0.36, pz), fidSt);
+    LMK.put(matWhiteClean, box(fS, 0, 0, 0.50, 56, 0.04, 0.35), fidSt);
+    LMK.put(matWhiteClean, box(fS, 0, 0, 0.50, 0.35, 0.04, 34), fidSt);
+    /* Tribun VIP beratap putih di sisi barat + 4 tiang lampu sorot */
+    LMK.put(matPoldaWht,   box(fS, 0, -35.5, 0.15, 42, 6.2, 8.5), fidSt);
+    LMK.put(matSilver,     box(fS, 0, -34.0, 7.6, 45, 0.45, 11.5), fidSt);
+    for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const [lx, lz] = fS.P(su * 44, sv * 30);
+      LMK.put(matDark,    cyl(lx, lz, -0.10, 14.5, 0.24, 0.14, 6), fidSt);
+      LMK.put(matWarmLed, box(frame(lx, lz, ang), 0, 0, 14.2, 1.8, 0.65, 0.5), fidSt);
+    }
+  }
+
+  /* JPO POLDA METRO JAYA (w592542439: (-1984, 4170) -> (-1940, 4211) — verified jpo_polda.jpg!)
+     24 brushed-silver sculpted steel portal rings glowing RGB/warm inside spanning Jl. Jend. Sudirman! */
+  {
+    const ax = -1984, az = 4170, bx = -1940, bz = 4211;
+    const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
+    const span = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bz - az, bx - ax);
+    const frJ = frame(mx, mz, ang);
+    const fidJ = addFeat('m', { id: 'jpo_polda_metro_rings', n: 'JPO Cincin Baja Polda Metro Jaya', t: 'bridge', h: 11 }, [mx, mz], 12);
+    const yD = 6.2;
+    LMK.put(matDark,   box(frJ, 0, 0, yD - 0.50, span + 6, 0.50, 4.8), fidJ);
+    LMK.put(woodLM,    box(frJ, 0, 0, yD, span + 5, 0.14, 4.2), fidJ);
+    /* 22 Cincin portal baja perak bersambung (persis foto jpo_polda.jpg!) + pencahayaan RGB malam */
+    const nR = 22;
+    for (let i = 0; i <= nR; i++) {
+      const t = i / nR, u = (t - 0.5) * span;
+      const [rx, rz] = frJ.P(u, 0);
+      const rRing = 2.75 + 0.55 * Math.sin(t * Math.PI * 3.0);
+      const gRing = new THREE.TorusGeometry(rRing, 0.20, 8, 20, Math.PI * 1.15);
+      gRing.rotateZ(-0.08);
+      gRing.rotateY(frJ.ry + Math.PI * 0.5);
+      gRing.scale(1, 1.12, 1);
+      gRing.translate(rx, yD + 1.1, rz);
+      LMK.put(matSilver, gRing.toNonIndexed(), fidJ);
+    }
+    for (const sd of [-1, 1]) {
+      LMK.put(matJpoRgb, box(frJ, 0, sd * 2.2, yD + 3.45, span, 0.22, 0.16), fidJ);
+      const uE = sd * (span * 0.5 + 3.0);
+      LMK.put(matAndesite, box(frJ, uE, 0, -0.15, 4.8, 0.65, 4.8), fidJ);
+      LMK.put(matCyanGlass, box(frJ, uE, 0, 0.50, 4.2, yD + 3.6, 4.2), fidJ);
+      LMK.put(matSilver,   box(frJ, uE, 0, yD + 4.1, 4.8, 0.55, 4.8), fidJ);
+    }
+  }
+
+  /* =========================================================================
+     3) NE QUADRANT: UNIKA ATMA JAYA + RS JAKARTA + MRCCC SILOAM + PLAZA CENTRAL
+     ========================================================================= */
+  for (const [id, H, hasLogo] of [
+    ['w491265995', 65, true], ['w491265993', 53, false], ['w484635873', 52.5, false],
+    ['w484635852', 45.5, false], ['w484635870', 18, false], ['w484635874', 16, false], ['w484635877', 14, false],
+  ]) {
+    addDet(id, ({ fid, cx, cz, ring }) => {
+      LMK.put(matSulCream,   ext([scaleR(ring, 0.98)], -0.15, Math.min(8.5, H * 0.35)), fid);
+      LMK.put(matSulBronzeG, ext([scaleR(ring, 0.92)], Math.min(8.5, H * 0.35), H - 2.6), fid);
+      for (let y = 9.0; y <= H - 3.0; y += 3.8) {
+        LMK.put(y % 7.6 < 3.8 ? matSulCream : matAtmaOrg, ext([scaleR(ring, 0.958)], y, y + 0.85), fid);
+      }
+      LMK.put(matSulCream, hollowRim(ring, H - 2.6, H + 1.4, 0.96, 0.87), fid);
+      LMK.put(matRoofDk,   ext([scaleR(ring, 0.87)], H - 1.2, H + 0.5), fid);
+      if (hasLogo) {
+        mountLogoFlushOnRing(ctx, scaleR(ring, 0.96), cx, cz, -1, 0, H - 0.8, 18, 4.4, logoAtma, {
+          backing: { mat: matDark, depth: 0.42, fid }, label: 'Unika Atma Jaya',
+        });
+      }
+    });
+  }
+
+  /* RUMAH SAKIT JAKARTA (w124163125 — 24 m) & MRCCC SILOAM HOSPITALS SEMANGGI (w485074669 — 120 m) */
+  addDet('w124163125', ({ fid, cx, cz, ring, f, o }) => {
+    const H = 24;
+    LMK.put(matHospWht,  ext([safeInset(ring, 0.15)], -0.15, 3.8), fid);
+    LMK.put(matHospBluG, ext([safeInset(ring, 0.95)], 3.8, H - 2.0), fid);
+    for (let y = 4.4; y <= H - 2.6; y += 3.8) LMK.put(matHospWht, ext([safeInset(ring, 0.30)], y, y + 1.05), fid);
+    LMK.put(matHospRed,  ext([safeInset(ring, 0.08)], H - 2.0, H - 1.25), fid);
+    const ry = putCleanRoof(ring, H, matHospWht, matRoofDk, fid, 0.95, 1.35, 0.0);
+    const [hx, hz] = f.P((o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5);
+    LMK.put(matHospWht, cyl(hx, hz, ry, 0.18, 7.6, 7.6, 20), fid);
+    LMK.put(matHospRed, box(f, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, ry + 0.18, 6.2, 0.08, 2.0), fid);
+    LMK.put(matHospRed, box(f, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, ry + 0.18, 2.0, 0.08, 6.2), fid);
+    mountLogoFlushOnRing(ctx, safeInset(ring, 0.15), cx, cz, 0, -1, H - 2.2, 18, 4.4, logoRsj, {
+      backing: { mat: matHospWht, depth: 0.42, fid }, label: 'Rumah Sakit Jakarta',
+    });
+  });
+
+  addDet('w485074669', ({ fid, cx, cz, ring }) => {
+    const H = 120;
+    LMK.put(matHospWht,  ext([scaleR(ring, 0.98)], -0.15, 16.0), fid);
+    LMK.put(matHospBluG, ext([scaleR(ring, 0.93)], 16.0, H - 5.0), fid);
+    for (let y = 20.0; y <= H - 7.0; y += 6.4) LMK.put(matHospWht, ext([scaleR(ring, 0.955)], y, y + 1.05), fid);
+    LMK.put(matHospWht, hollowRim(ring, H - 5.2, H + 2.4, 0.96, 0.87), fid);
+    LMK.put(matRoofDk,  ext([scaleR(ring, 0.87)], H - 1.5, H + 0.6), fid);
+    mountLogoFlushOnRing(ctx, scaleR(ring, 0.96), cx, cz, -1, 0, H - 1.8, 18, 4.6, logoSiloam, {
+      backing: { mat: matHospWht, depth: 0.42, fid }, label: 'Siloam Hospitals MRCCC',
+    });
+  });
+
+  for (const [id, H] of [['w120834545', 80], ['w120834555', 28], ['w122152135', 18]]) {
+    addDet(id, ({ fid, ring }) => {
+      LMK.put(matSulCream,   ext([scaleR(ring, 0.98)], -0.15, 8.0), fid);
+      LMK.put(matSulBronzeG, ext([scaleR(ring, 0.93)], 8.0, H - 3.0), fid);
+      for (let y = 12.0; y <= H - 4.0; y += 5.2) LMK.put(matSulCream, ext([scaleR(ring, 0.95)], y, y + 0.95), fid);
+      LMK.put(matSulCream, hollowRim(ring, H - 3.0, H + 1.2, 0.96, 0.87), fid);
+      LMK.put(matRoofDk,   ext([scaleR(ring, 0.87)], H - 1.0, H + 0.4), fid);
+    });
+  }
+
+  /* =========================================================================
+     4) SE QUADRANT & SCBD EDGE: ARYADUTA SUITES SEMANGGI, CROWNE PLAZA / ARTOTEL,
+        THE TOWER (211 m), THE NEWTON 2 (147 m), MENARA MULIA, MENARA MANDIRI 1-2
+     ========================================================================= */
+  for (const [id, H, hasLogo] of [['w1188471214', 160, true], ['w1188471215', 140, false], ['w1188471216', 88, false]]) {
+    addDet(id, ({ fid, cx, cz, ring }) => {
+      LMK.put(matSulCream,   ext([scaleR(ring, 0.98)], -0.15, 16.0), fid);
+      LMK.put(matSulBronzeG, ext([scaleR(ring, 0.90)], 16.0, H - 5.0), fid);
+      for (let y = 19.5; y <= H - 6.0; y += 5.0) LMK.put(matSulCream, ext([scaleR(ring, 0.952)], y, y + 1.15), fid);
+      LMK.put(w1Champ,   hollowRim(ring, H - 5.2, H + 2.6, 0.96, 0.86), fid);
+      LMK.put(matRoofDk, ext([scaleR(ring, 0.86)], H - 1.5, H + 0.6), fid);
+      if (hasLogo) {
+        mountLogoFlushOnRing(ctx, scaleR(ring, 0.96), cx, cz, -1, 0, H - 1.6, 18, 4.4, logoAryaduta, {
+          backing: { mat: matDark, depth: 0.42, fid }, label: 'Aryaduta Suites Semanggi',
+        });
+      }
+    });
+  }
+
+  /* w1188471210 & w1188471211 (Mangkuluhur ARTOTEL Suites & Podium) built above in photo-verified block */
+
+  addDet('w120840857', ({ fid, ring }) => {
+    /* THE TOWER (211 m) */
+    const H = 211;
+    LMK.put(matDark,       ext([scaleR(ring, 0.98)], -0.15, 18.0), fid);
+    LMK.put(matPoldaBlueG, ext([scaleR(ring, 0.92)], 18.0, H - 6.0), fid);
+    for (let y = 26.0; y <= H - 8.0; y += 8.6) LMK.put(matSilver, ext([scaleR(ring, 0.935)], y, y + 0.50), fid);
+    LMK.put(matSilver, hollowRim(ring, H - 6.2, H + 2.4, 0.94, 0.86), fid);
+    LMK.put(matRoofDk, ext([scaleR(ring, 0.86)], H - 1.5, H + 0.6), fid);
+  });
+
+  addDet('w484672660', ({ fid, ring }) => {
+    /* THE NEWTON 2 (147 m) */
+    const H = 147;
+    LMK.put(matPoldaWht,   ext([scaleR(ring, 0.98)], -0.15, 14.0), fid);
+    LMK.put(matPoldaBlueG, ext([scaleR(ring, 0.90)], 14.0, H - 4.0), fid);
+    for (let y = 18.0; y <= H - 5.0; y += 5.4) LMK.put(matPoldaWht, ext([scaleR(ring, 0.95)], y, y + 1.05), fid);
+    LMK.put(matPoldaWht, hollowRim(ring, H - 4.2, H + 2.0, 0.96, 0.86), fid);
+    LMK.put(matRoofDk,   ext([scaleR(ring, 0.86)], H - 1.5, H + 0.6), fid);
+  });
+
+  addDet('w482128635', ({ fid, ring, f, o }) => {
+    /* MENARA MULIA (116 m twin towers over Gatot Subroto podium) */
+    LMK.put(matSulCream, ext([scaleR(ring, 0.98)], -0.15, 16.0), fid);
+    const L = Math.max(48, o.L * 0.78), W = Math.max(36, o.W * 0.44);
+    for (const du of [-L * 0.25, +L * 0.25]) {
+      LMK.put(matHospBluG, box(f, du, 0, 16.0, L * 0.40, 98.0, W), fid);
+      for (let y = 24.0; y <= 110.0; y += 9.2) LMK.put(matSilver, box(f, du, 0, y, L * 0.41, 0.55, W + 0.6), fid);
+      LMK.put(matSilver, box(f, du, 0, 114.0, L * 0.42, 3.2, W + 0.8), fid);
+    }
+  });
+
+  for (const [id, isNorth] of [['w113880139', true], ['w656621434', false]]) {
+    /* MENARA MANDIRI 1 & 2 (124 m — iconic navy-glass & gold-rim twin towers!) */
+    addDet(id, ({ fid, cx, cz, ring }) => {
+      const H = 124;
+      LMK.put(matSilver,     ext([scaleR(ring, 0.98)], -0.15, 16.0), fid);
+      LMK.put(matPoldaBlueG, ext([scaleR(ring, 0.92)], 16.0, H - 5.0), fid);
+      for (let y = 22.0; y <= H - 7.0; y += 8.0) LMK.put(matSilver, ext([scaleR(ring, 0.938)], y, y + 0.65), fid);
+      LMK.put(w1Champ,   hollowRim(ring, H - 5.2, H + 2.2, 0.95, 0.86), fid);
+      LMK.put(matRoofDk, ext([scaleR(ring, 0.86)], H - 1.5, H + 0.6), fid);
+      if (isNorth) {
+        mountLogoFlushOnRing(ctx, scaleR(ring, 0.95), cx, cz, -1, 0, H - 1.8, 18, 4.4, logoMandiri, {
+          backing: { mat: matDark, depth: 0.42, fid }, label: 'Menara Mandiri SCBD',
+        });
+      }
+    });
+  }
+
+  /* =========================================================================
+     5) SEMANGGI PARK CLOVERLEAF PEDESTRIAN PATHS, PLAZAS, BENCHES & LAMPS
+        Nested cleanly underneath the REAL physical wind-animated trees!
+     ========================================================================= */
+  {
+    const fidSP = addFeat('m', { id: 'semanggi_park_plazas', n: 'Taman Semanggi · Plasa & Jalur Pejalan Kaki', t: 'park', h: 4 }, [-1665, 3960], 14);
+    const petals = [[-1744, 3892], [-1586, 3882], [-1738, 4046], [-1584, 4038]];
+    for (const [px, pz] of petals) {
+      /* Plasa bundar batu andesit tengah kelopak taman + cincin jalan setapak + bangku & lampu taman hangat! */
+      LMK.put(stoneLM,     cyl(px, pz, 0.04, 0.14, 11.5, 12.0, 24), fidSP);
+      LMK.put(matAndesite, new THREE.TorusGeometry(18.5, 1.35, 6, 32).scale(1, 1, 0.08).rotateX(Math.PI * 0.5).translate(px, 0.10, pz), fidSP);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const bx = px + Math.cos(a) * 10.2, bz = pz + Math.sin(a) * 10.2;
+        const frB = frame(bx, bz, a + Math.PI * 0.5);
+        LMK.put(woodLM,     box(frB, 0, 0, 0.22, 2.2, 0.46, 0.65), fidSP);
+        const lx = px + Math.cos(a + 0.52) * 17.5, lz = pz + Math.sin(a + 0.52) * 17.5;
+        LMK.put(matDark,    cyl(lx, lz, 0.04, 3.6, 0.09, 0.07, 6), fidSP);
+        LMK.put(matWarmLed, new THREE.SphereGeometry(0.24, 8, 6).translate(lx, 3.72, lz), fidSP);
+      }
+    }
+  }
+}

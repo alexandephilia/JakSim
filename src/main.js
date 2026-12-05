@@ -17,6 +17,19 @@ import { initPodomoroCity } from './world/landmarks/podomoro-city.js';
 import { initCentralPark } from './world/landmarks/central-park.js';
 import { initHeritageNorthWest } from './world/landmarks/heritage-north-west.js';
 import { initTamanAnggrekTrisakti } from './world/landmarks/taman-anggrek-trisakti.js';
+import { initTanahAbangSlipi } from './world/landmarks/tanah-abang-slipi.js';
+import { initRoxyGrogol } from './world/landmarks/roxy-grogol.js';
+import { initMonasParkAndBI } from './world/landmarks/monas-park-bi.js';
+import { initMonasSouthAndRing } from './world/landmarks/monas-south-ring.js';
+import { initThamrinNineHI } from './world/landmarks/thamrin-nine-hi.js';
+import { initThamrinCorridor } from './world/landmarks/thamrin-corridor.js';
+import { initKebonSirihHotels } from './world/landmarks/kebon-sirih-hotels.js';
+import { initSenayanGbkDpr } from './world/landmarks/senayan-gbk-dpr.js';
+import { initScbdSemanggi } from './world/landmarks/scbd-semanggi.js';
+import { initBlokmCswMbloc } from './world/landmarks/blokm-csw-mbloc.js';
+import { initSudirmanKuninganGatsu } from './world/landmarks/sudirman-kuningan-gatsu.js';
+import { initSemanggiQuadrant } from './world/landmarks/semanggi-quadrant.js';
+import { initJakselEnvDetails } from './world/streetscape/jaksel-env-details.js';
 import { initMonasHIPlazas } from './world/landmarks/monas-hi-plazas.js';
 import { initVegetationAndBakes } from './world/vegetation/trees-wind-bakes.js';
 import { initTraffic } from './sim/traffic.js';
@@ -29,6 +42,7 @@ import { initSkyWeather } from './atmosphere/sky-weather.js';
 import { initPostPipeline } from './post/pipeline.js';
 import { initCameraPickingHud } from './ui/camera-picking-hud.js';
 import { initShadowsWindAQ } from './loop/shadows-wind-aq.js';
+import { initAudio } from './audio/audio-engine.js';
 import { initFrameLoop } from './loop/frame-loop.js';
 
 // css-ok: main.css sudah terpasang (import di atas dievaluasi lebih dulu); fonts-ok: font loader siap atau timeout 1,2 dtk
@@ -49,45 +63,75 @@ document.documentElement.classList.add('css-ok');
 }
 
 async function boot() {
+  const _tBoot0 = performance.now();
+  const _prof = [];
+  const step = async (name, fn) => {
+    const t0 = performance.now();
+    const res = await fn();
+    _prof.push([name, Math.round(performance.now() - t0)]);
+    return res;
+  };
   const ctx = {
     state: {},
     worldB: null,
     worldBPromise: null,
     // volCloudMat uses analytic C1 _vn3() and never samples uNoise3D — skip wasted 1M-hash CPU 3D texture build at boot
     cloudNoise3D: null,
+    WORLD_ANCHORS: { seats: [], crosswalks: [], sidewalks: [], halteDecks: [], pklSpots: [] },
   };
 
-  initDom(ctx);
-  await initOsmData(ctx);
-  initMath(ctx);
-  initRenderer(ctx);
-  initBuildingMat(ctx);
-  initFacadeModules(ctx);
-  await initGround(ctx);
-  await initRoads(ctx);
-  await initOsmBuildings(ctx);
-  await initLandmarkToolkit(ctx);
-  initIstanaMA(ctx);
-  initKatedralIstiqlalHI(ctx);
-  initBantengWave1(ctx);
-  initTomangCideng(ctx);
-  initPodomoroCity(ctx);
-  initCentralPark(ctx);
-  initHeritageNorthWest(ctx);
-  await initTamanAnggrekTrisakti(ctx);
-  initMonasHIPlazas(ctx);
-  await initVegetationAndBakes(ctx);
-  await initTraffic(ctx);
-  await initStreetFurniture(ctx);
-  await initSurfaceMaps(ctx);
-  initTransitDecor(ctx);
-  await initTrainsPedsLife(ctx);
-  initCloudsAviationPrecip(ctx);
-  await initSkyWeather(ctx);
-  initPostPipeline(ctx);
-  initCameraPickingHud(ctx);
-  initShadowsWindAQ(ctx);
-  await initFrameLoop(ctx);
+  await step('dom', () => initDom(ctx));
+  await step('osmData', () => initOsmData(ctx));
+  await step('math', () => initMath(ctx));
+  await step('renderer', () => initRenderer(ctx));
+  await step('buildingMat', () => initBuildingMat(ctx));
+  await step('facadeModules', () => initFacadeModules(ctx));
+  await step('ground', () => initGround(ctx));
+  await step('roads', () => initRoads(ctx));
+  await step('osmBuildings', () => initOsmBuildings(ctx));
+  await step('landmarkToolkit', () => initLandmarkToolkit(ctx));
+  await step('landmarks', () => {
+    initIstanaMA(ctx);
+    initKatedralIstiqlalHI(ctx);
+    initBantengWave1(ctx);
+    initTomangCideng(ctx);
+    initPodomoroCity(ctx);
+    initCentralPark(ctx);
+    initHeritageNorthWest(ctx);
+  });
+  await step('tamanAnggrek', () => initTamanAnggrekTrisakti(ctx));
+  await step('landmarks2', async () => {
+    initTanahAbangSlipi(ctx);
+    initRoxyGrogol(ctx);
+    initMonasParkAndBI(ctx);
+    initMonasSouthAndRing(ctx);
+    initThamrinNineHI(ctx);
+    initThamrinCorridor(ctx);
+    initKebonSirihHotels(ctx);
+    initSenayanGbkDpr(ctx);
+    initScbdSemanggi(ctx);
+    initBlokmCswMbloc(ctx);
+    initSudirmanKuninganGatsu(ctx);
+    initSemanggiQuadrant(ctx);
+    initJakselEnvDetails(ctx);
+    await initMonasHIPlazas(ctx);
+  });
+  await step('vegAndBakes', () => initVegetationAndBakes(ctx));
+  await step('traffic', () => initTraffic(ctx));
+  await step('streetFurniture', () => initStreetFurniture(ctx));
+  await step('surfaceMaps', () => initSurfaceMaps(ctx));
+  await step('transitDecor', () => initTransitDecor(ctx));
+  await step('trainsPedsLife', () => initTrainsPedsLife(ctx));
+  await step('cloudsAviation', () => initCloudsAviationPrecip(ctx));
+  await step('skyWeather', () => initSkyWeather(ctx));
+  await step('postPipeline', () => initPostPipeline(ctx));
+  await step('cameraHud', () => initCameraPickingHud(ctx));
+  await step('shadowsWindAQ', () => initShadowsWindAQ(ctx));
+  await step('audio', () => initAudio(ctx));
+  await step('frameLoop', () => initFrameLoop(ctx));
+
+  const totalMs = Math.round(performance.now() - _tBoot0);
+  window.__bootProfile = { totalMs, steps: _prof, top: _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12), vegProf: window.__vegProf, flProf: window.__flProf };
 }
 
 boot().catch(err => {
