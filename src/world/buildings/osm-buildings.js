@@ -191,14 +191,16 @@ const PETOJO_CURATION = {
   w1098147938: { n: 'Hublife Taman Anggrek', h: 14, st: 3, t: 'commercial', note: 'Hublife (podium ritel gaya hidup di bawah menara Taman Anggrek Residences).' },
   w521154254:  { n: 'Taman Anggrek Residences · Marketing Gallery & Commercial Pavilion', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Paviliun komersial & marketing gallery modern rendah 3 lantai di sudut Jl. Tanjung Duren Timur 2 / Jl. Arjuna Utara (menggantikan bangunan prosedural 35 m yang keliru di OSM).' },
   w521149960: { n: 'Madison Park Apartment', h: 112, st: 3, t: 'apartments', own: true, note: 'Madison Park Apartment Podomoro City (32 lantai): fasad monokrom putih-grafit berjalur inti gelap tengah, 2 kotak sky-garden hijau kantilever 2 lantai, kolam renang podium, & podium ritel perunggu (Magnolia & Mahogany lobby).' },
-  w521422984: { n: 'Madison Park West Commercial & Shophouse', h: 14, st: 3, t: 'commercial', own: true, note: 'Kompleks Ruko & Podium Komersial Barat Madison Park Podomoro City (Jl. Tanjung Duren Timur).' },
-  w521422987: { n: 'Garden Shopping Arcade · Blok Barat Daya', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade blok barat daya sebelah Madison Park.' },
-  w328302953: { n: 'Garden Shopping Arcade · Blok Timur (BNI 46 / Vit+ / Beard Papa\'s)', h: 12.0, st: 3, t: 'commercial', own: true, note: 'Garden Shopping Arcade Podomoro City sisi timur: deretan ruko arsitektur Eropa-tropis 4 lantai dengan arkade pejalan kaki, etalase bank/kafe, & atap mekanikal rapi.' },
-  w521975218: { n: 'Garden Shopping Arcade · Blok Utara (Royal Mediterania)', h: 14.0, st: 3, t: 'commercial', own: true, note: 'Garden Shopping Arcade Podomoro City blok utara di depan Royal Mediterania Garden Residences.' },
-  w521136332: { n: 'Royal Mediterania · Podium Komersial Utara', h: 10.5, st: 3, t: 'commercial', own: true, note: 'Sayap ruko & podium komersial sisi timur laut Royal Mediterania Garden Residences.' },
-  w521975219: { n: 'Garden Shopping Arcade · Ruko Podomoro (CIMB Niaga / Cititrans)', h: 12.0, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City sisi barat (CIMB Niaga & Cititrans Ruko Central Park).' },
-  w521975220: { n: 'Garden Shopping Arcade · Blok Barat Tengah', h: 12.0, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City sisi barat tengah.' },
-  w521422986: { n: 'Garden Shopping Arcade · Blok Selatan (Zen-O)', h: 12.0, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City sisi selatan (Zen-O Family Reflexology).' },
+  w521422984: { n: 'Madison Park West Commercial & Shophouse (Timur)', h: 14, st: 3, t: 'commercial', own: true, note: 'Kompleks Ruko & Podium Komersial Madison Park (Wendy Tour, Rotama Tour, Jl. Tanjung Duren Timur).' },
+  w521422985: { n: 'Madison Park West Commercial & Shophouse (Barat)', h: 14, st: 3, t: 'commercial', own: true, note: 'Kompleks Ruko Komersial Barat Madison Park Podomoro City (4 lantai, Jl. Tanjung Duren Timur).' },
+  w521136331: { n: 'Ruko Tanjung Duren Square (FamilyMart / Fore / Richeese)', h: 14.5, st: 3, t: 'commercial', own: true, note: 'Deretan ruko 4 lantai Ruko Tanjung Duren Square (Jl. Tanjung Duren Raya): FamilyMart, Chatime, NOBU, Fore Coffee, Bank DKI, Tian La La, Ai-Cha, Bakso Rusuk Samanhudi, Richeese Factory, & ATM BCA/CIMB.' },
+  w521422987: { n: 'Garden Shopping Arcade · Blok Barat Daya', h: 14.0, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade blok barat daya sebelah Madison Park (4 lantai neoklasik Eropa-tropis).' },
+  w328302953: { n: 'Garden Shopping Arcade · Blok Timur (BNI 46 / BCA / Indomaret / Domino\'s)', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Garden Shopping Arcade Podomoro City sisi timur: deretan ruko 4 lantai neoklasik berkubah kupola sudut, arkade granit-batu kapur, promenad paving bata merah, & 14 tenant terverifikasi OSM.' },
+  w521975218: { n: 'Garden Shopping Arcade · Blok Utara & Gerbang Royal Mediterania', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Garden Shopping Arcade blok utara (Indomaret, Alfamart, Bank Mandiri, Mayapada Clinic) & porte-cochere lengkung kaca + menara kupola kembar Royal Mediterania.' },
+  w521136332: { n: 'Royal Mediterania · Podium Komersial Utara (Maybank / Victoria)', h: 11.2, st: 3, t: 'commercial', own: true, note: 'Sayap ruko & podium komersial sisi timur laut Royal Mediterania Garden Residences (Maybank, Bank Victoria).' },
+  w521975219: { n: 'Garden Shopping Arcade · Ruko Podomoro (CIMB Niaga / Cititrans / Woori)', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City sisi barat (Woori Saudara, Cititrans, CIMB Niaga).' },
+  w521975220: { n: 'Garden Shopping Arcade · Blok Barat Tengah (PHD)', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City sisi barat tengah (PHD Pizza Hut Delivery).' },
+  w521422986: { n: 'Garden Shopping Arcade · Blok Selatan (Zen-O)', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City sisi selatan (Zen-O Family Reflexology).' },
   w156926468: { n: 'PT Telkom Indonesia (Witel Jakbar)', h: 16, st: 3, t: 'office', own: true, note: 'Kantor PT Telkom Indonesia Jl. Letjen S. Parman lengkap dengan menara telekomunikasi kisi merah-putih tinggi.' },
   w156926497: { n: 'Gedung Sucofindo / KPP Pratama Grogol', h: 22, st: 3, t: 'office', own: true, note: 'Gedung Sucofindo & KPP Pratama Grogol Petamburan (Jl. Letjen S. Parman No. 102).' },
   w120908548: { n: 'Grand Slipi Tower', h: 145, st: 3, t: 'office', own: true, note: 'Grand Slipi Tower (37 lantai, Jl. Letjen S. Parman, Slipi).' },
@@ -1245,7 +1247,30 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     }
   }
   { const bm = buildingMat(); if (ctx.state.ISTIQLAL) U.uIsqC.value.set(ctx.state.ISTIQLAL.c[0], ctx.state.ISTIQLAL.c[1]);
-    for (const gb of Bk.values()) { const m = new THREE.Mesh(gb.build(), bm); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m); REAL_BLDG.push(m); } }
+    // Camera-first upload: attach chunks near initial Monas viewport immediately, stream distant chunks at <= 2ms/frame via TileStreamManager!
+    const initCenter = ctx.toXZ ? ctx.toXZ(...ctx.CFG.start) : [0, -900];
+    const cx0 = initCenter[0], cz0 = initCenter[1];
+    const CELL_B = 640;
+    const attachChunk = (gb) => {
+      const m = new THREE.Mesh(gb.build(), bm);
+      m.castShadow = m.receiveShadow = true;
+      m.updateMatrixWorld(true);
+      m.matrixAutoUpdate = false;
+      scene.add(m); PICK.push(m); REAL_BLDG.push(m);
+      ctx.state._staticVisDirty = true;
+      ctx.state._rescanShadows = true;
+    };
+    for (const [ck, gb] of Bk) {
+      const [ix, iz] = ck.split(',').map(Number);
+      const tx = (ix + 0.5) * CELL_B, tz = (iz + 0.5) * CELL_B;
+      if (!ctx.tileStream || Math.hypot(tx - cx0, tz - cz0) <= 1800) {
+        attachChunk(gb);
+      } else {
+        ctx.tileStream.enqueueTask(`bldg:${ck}`, tx, tz, CELL_B * 0.72, () => attachChunk(gb));
+      }
+    }
+    Bk.clear();
+  }
   const mkDomes = (arr, mat) => { if (!arr.length) return; const gs = arr.map(([x, y, z, rad, id]) => { const g = new THREE.SphereGeometry(rad, rad > 15 ? 48 : 16, rad > 15 ? 20 : 8, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, rad > 15 ? 0.82 : 1, 1); g.translate(x, y, z); g.deleteAttribute('uv'); return setMeta(g, id); });
     const m = new THREE.Mesh(mergeGeometries(gs), mat); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m); };
   mkDomes(domes, domeG); mkDomes(domesBig, domeW);

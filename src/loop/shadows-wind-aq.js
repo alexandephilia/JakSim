@@ -192,21 +192,14 @@ function shadowFrame() {
     for (let i = 0; i < DYN.dynCast.length; i++) { const o = DYN.dynCast[i]; if (o.castShadow) { o.castShadow = false; o.userData._off = true; DYN.off.push(o); } } }
 }
 function shadowFrameEnd() { for (const o of DYN.off) { o.castShadow = true; o.userData._off = false; } DYN.off.length = 0; }
-function renderSunShadow(cam) {
-  if (!renderer.shadowMap.enabled || !renderer.shadowMap.needsUpdate || !sun.visible || !sun.castShadow) {
-    if (AQ.passGpuMs.sunShadow) AQ.passGpuMs.sunShadow = +(AQ.passGpuMs.sunShadow * 0.85).toFixed(2);
-    shadowFrameEnd();
-    return false;
+function renderSunShadow() {
+  /* Three.js WebGLShadowMap.render() requires internal _currentRenderState initialized inside renderer.render(),
+     so sun.shadow renders cleanly during SceneRenderPass when renderer.shadowMap.needsUpdate is true.
+     shadowFrameEnd() runs in frame-loop's finally block after composer.render(). */
+  if (!SH.refreshed && AQ.passGpuMs.sunShadow) {
+    AQ.passGpuMs.sunShadow = +(AQ.passGpuMs.sunShadow * 0.85).toFixed(2);
   }
-  const _sunTimed = !ctx.state.__warming && gpuTimerBegin('sunShadow');
-  try {
-    scene.updateMatrixWorld();
-    renderer.shadowMap.render([sun], scene, cam);
-    return true;
-  } finally {
-    if (_sunTimed) gpuTimerEnd();
-    shadowFrameEnd();
-  }
+  return false;
 }
 function renderDynShadow(force = false) {
   const dynFade = THREE.MathUtils.smoothstep(U.uPpm.value, 0.18, 0.52);
@@ -947,6 +940,7 @@ function getResourceInventory() {
     totalRtMB: +totalRtMB.toFixed(2),
     rts,
     registry: ctx.resources?.getSummary?.() || null,
+    tileStream: ctx.tileStream?.getStats?.() || null,
     loopFaults: ctx.state._loopFaultCount || 0,
     topMeshes: meshStats.slice(0, 10),
     trisByKey,

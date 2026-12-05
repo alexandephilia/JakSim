@@ -77,13 +77,8 @@ function freezeStaticMatrices() {
   for (const m of MODS) freezeObj(m);
   for (const d of LMK_DETAIL) freezeObj(d.m);
   for (const m of PICK) freezeObj(m);
-  /* Also freeze static meshes added during Stage 1 landmarks & street furniture */
   scene.traverse(o => {
-    if (!o.isMesh || o.userData?.dyn || o.userData?.isTreeLOD || !o.matrixAutoUpdate) return;
-    if (o === skyDome || o === cloudMesh || o === cloudVeilMesh || o === grass || o === pedMesh || o === umbMesh || o === cfdBikeMesh || o === ojolQueueMesh || o === pklGlowMesh || o === sprayMesh || o === boatMesh || o === wakeMesh || o === ribMesh || o === dust || o === motes || o === falling || o === rain || o === boltMesh || o === flashBeam || o === contrailMesh || o === heliMesh || o === heliRotorMesh || o === heliBeamMesh || o === airJetMesh) return;
-    if (o.parent && (o.parent === CELESTIAL?.sunGroup || o.parent === CELESTIAL?.moonGroup)) return;
-    o.updateMatrixWorld(true);
-    o.matrixAutoUpdate = false;
+    if (o.isMesh && o.userData?.staticFreeze && o.matrixAutoUpdate) freezeObj(o);
   });
 }
 ctx.freezeStaticMatrices = freezeStaticMatrices;
@@ -806,10 +801,13 @@ function tickBody(rafNow) {
     }
   }
   /* Fit shadow cascade + whole-city bake + static/dynamic cache AFTER all LOD/visibility/sim updates and BEFORE TAA Halton jitter! */
+  if (!ctx.state.__warming && ctx.tileStream?.pendingCount) {
+    ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, 2.0);
+  }
   fitShadow(L);
   renderCityShadow(L, !!SH.needStatic);
   shadowFrame();
-  renderSunShadow(ctx.state.cam);
+  renderSunShadow();
   { const SL = SH.A || sun;
     if (SL.shadow.map && (SH.refreshed || !U.uShadowTex.value)) {
       SL.updateMatrixWorld(); SL.target.updateMatrixWorld(); SL.shadow.updateMatrices(SL);

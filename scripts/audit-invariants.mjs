@@ -172,6 +172,17 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
 }
 
+// 11. Phase 2: Prebaked city bakes, zero main-thread Gauss-Seidel wind solver, and TileStreamManager wired
+{
+  const twb = fs.readFileSync('src/world/vegetation/trees-wind-bakes.js', 'utf8');
+  if (twb.includes('const solveDir =') || twb.includes('requestIdleCallback')) {
+    findings.push(`[WIND-STALL] src/world/vegetation/trees-wind-bakes.js: synchronous main-thread solveDir/requestIdleCallback fallback still present`);
+  }
+  if (!fs.existsSync('src/world/tile-stream-manager.js')) {
+    findings.push(`[STREAMING] Missing src/world/tile-stream-manager.js`);
+  }
+}
+
 console.log('=== JakSim Performance & Lifecycle Invariant Audit ===');
 for (const w of warnings) console.log(w);
 for (const f of findings) console.log(f);

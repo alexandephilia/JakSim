@@ -541,8 +541,15 @@ const TREES = []; for (let i = 0; i < ctx.state.TREEDATA.length; i += 4) { const
     }
   }
   TREES.push([x, z, sp, src]); }
-/* [SHARED SPATIAL HASHES] Bangun 1x hash gedung (BH_ALL, 24m) & 1x hash jalan+rel (ROAD_H, 14m) dipakai ulang oleh
-   pekarangan, lahan lepas, pembersihan pohon-gedung, pohon-jalan, final clearance, & filter tiang PJU (hapus 4x rebuild!) */
+/* [SHARED SPATIAL HASHES] Bangun 1x hash gedung (BH_ALL, 24m) & 1x hash jalan+rel (ROAD_H, 14m) dengan packed integer key (nol string alloc!) */
+const _k2 = (gx, gz) => ((gx + 8192) << 15) | (gz + 8192);
+const compactTrees = (dropFn) => {
+  let w = 0;
+  for (let i = 0; i < TREES.length; i++) {
+    if (!dropFn(TREES[i])) TREES[w++] = TREES[i];
+  }
+  TREES.length = w;
+};
 const BH_G = 24, BH_ALL = new Map();
 {
   const addRecB = r => {
@@ -553,7 +560,7 @@ const BH_G = 24, BH_ALL = new Map();
     const e = { ring, h: r.h || 0, mh: r.mh || 0, rf: r.rf || 0, lm: !!r.lm, mon: !!r.mon, lg: LENGGANG_IDS.has(r.id), x0, x1, z0, z1 };
     const gx0 = Math.floor(x0 / BH_G), gx1 = Math.floor(x1 / BH_G), gz0 = Math.floor(z0 / BH_G), gz1 = Math.floor(z1 / BH_G);
     for (let a = gx0; a <= gx1; a++) for (let b = gz0; b <= gz1; b++) {
-      const k = a + ',' + b; let arr = BH_ALL.get(k); if (!arr) { arr = []; BH_ALL.set(k, arr); } arr.push(e);
+      const k = _k2(a, b); let arr = BH_ALL.get(k); if (!arr) { arr = []; BH_ALL.set(k, arr); } arr.push(e);
     }
   };
   for (let i = 0; i < REC.b.length; i++) addRecB(REC.b[i]);
@@ -562,7 +569,7 @@ const BH_G = 24, BH_ALL = new Map();
 const ROAD_G = 14, ROAD_H = new Map();
 {
   const putR = (x, z, rad, kind, swPad) => {
-    const k = Math.floor(x / ROAD_G) + ',' + Math.floor(z / ROAD_G);
+    const k = _k2(Math.floor(x / ROAD_G), Math.floor(z / ROAD_G));
     let arr = ROAD_H.get(k); if (!arr) { arr = []; ROAD_H.set(k, arr); }
     arr.push([x, z, rad, kind, swPad]);
   };
@@ -592,7 +599,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     const gx0 = Math.floor((x - pad) / BH_G), gx1 = Math.floor((x + pad) / BH_G);
     const gz0 = Math.floor((z - pad) / BH_G), gz1 = Math.floor((z + pad) / BH_G);
     for (let a = gx0; a <= gx1; a++) for (let b = gz0; b <= gz1; b++) {
-      const arr = BH_ALL.get(a + ',' + b); if (!arr) continue;
+      const arr = BH_ALL.get(_k2(a, b)); if (!arr) continue;
       for (let i = 0; i < arr.length; i++) {
         const e = arr[i];
         if (x < e.x0 - pad || x > e.x1 + pad || z < e.z0 - pad || z > e.z1 + pad) continue;
@@ -605,7 +612,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
   const onR = (x, z) => {
     const gx = Math.floor(x / ROAD_G), gz = Math.floor(z / ROAD_G);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const arr = ROAD_H.get((gx + a) + ',' + (gz + b)); if (!arr) continue;
+      const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
       for (let i = 0; i < arr.length; i++) {
         const q = arr[i]; if (q[3] === 2) continue;
         const lim = q[2] + (q[3] === 0 || q[3] === 3 ? q[4] + 1.2 : 1.2);
@@ -615,8 +622,25 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     }
     return false;
   };
-  const TH = new Map(); for (const [x, z] of TREES) { const k = Math.floor(x / 8) + ',' + Math.floor(z / 8); TH.set(k, (TH.get(k) || 0) + 1); }
-  const nearT = (x, z) => { const gx = Math.floor(x / 8), gz = Math.floor(z / 8); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (TH.get((gx + a) + ',' + (gz + b))) return true; return false; };
+  /* Flat Uint8Array 8m occupancy grid (O(1) lookup, ZERO string allocs vs old Map<string>) */
+  const TH_OX = Math.floor(SX0 / 8) - 2, TH_OZ = Math.floor(SZ0 / 8) - 2;
+  const TH_W = Math.ceil(SW / 8) + 6, TH_H = Math.ceil(SD / 8) + 6;
+  const TH_GRID = new Uint8Array(TH_W * TH_H);
+  const setTH = (x, z) => {
+    const ix = Math.floor(x / 8) - TH_OX, iz = Math.floor(z / 8) - TH_OZ;
+    if (ix >= 0 && ix < TH_W && iz >= 0 && iz < TH_H) TH_GRID[iz * TH_W + ix] = 1;
+  };
+  for (let i = 0; i < TREES.length; i++) setTH(TREES[i][0], TREES[i][1]);
+  const nearT = (x, z) => {
+    const ix = Math.floor(x / 8) - TH_OX, iz = Math.floor(z / 8) - TH_OZ;
+    const x0 = Math.max(0, ix - 1), x1 = Math.min(TH_W - 1, ix + 1);
+    const z0 = Math.max(0, iz - 1), z1 = Math.min(TH_H - 1, iz + 1);
+    for (let b = z0; b <= z1; b++) {
+      const row = b * TH_W;
+      for (let a = x0; a <= x1; a++) if (TH_GRID[row + a]) return true;
+    }
+    return false;
+  };
   let nY = 0; const CAPY = T3(10500, 20000, 29000);
   const _yCand = [];
   for (const B of MODB) { if (!/kampung|rumah/.test(B.typ)) continue; const q0 = hj(B.c[0] * 0.13, B.c[1] * 0.17); if (q0 > (B.typ === 'rumah' ? 0.55 : 0.35)) continue;
@@ -631,7 +655,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     const [x, z, sp] = _yCand[i];
     if (keepY < 1 && hj(x * 0.31 + 1.7, z * 0.29 + 3.1) > keepY) continue;
     if (nearT(x, z)) continue;
-    TREES.push([x, z, sp, 3]); TH.set(Math.floor(x / 8) + ',' + Math.floor(z / 8), 1); nY++;
+    TREES.push([x, z, sp, 3]); setTH(x, z); nY++;
   }
   /* lahan lepas (inferensi): rumpun pohon berkelompok (value noise) di grid 13 m yang ≥5 m dari gedung, di luar jalan, sungai, air,
      lapangan, parkir & plaza; rumput/taman OSM boleh. Hutan kota sudah berpohon dari data, jadi sel dekat pohon dilewati */
@@ -644,11 +668,11 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     const item = [ring, x0, x1, z0, z1];
     for (let gx = Math.floor(x0 / AR_C); gx <= Math.floor(x1 / AR_C); gx++)
       for (let gz = Math.floor(z0 / AR_C); gz <= Math.floor(z1 / AR_C); gz++) {
-        const k = gx + ',' + gz; let b = ARG.get(k); if (!b) { b = []; ARG.set(k, b); } b.push(item);
+        const k = _k2(gx, gz); let b = ARG.get(k); if (!b) { b = []; ARG.set(k, b); } b.push(item);
       }
   }
   const inA = (x, z) => {
-    const arr = ARG.get(Math.floor(x / AR_C) + ',' + Math.floor(z / AR_C));
+    const arr = ARG.get(_k2(Math.floor(x / AR_C), Math.floor(z / AR_C)));
     if (!arr) return false;
     for (let i = 0; i < arr.length; i++) {
       const a = arr[i];
@@ -680,14 +704,14 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     const [px, pz, sp, isM] = _lCand[i];
     if (!isM && keepL < 1 && hj(px * 0.23 + 5.1, pz * 0.19 + 2.7) > keepL) continue;
     if (nearT(px, pz)) continue;
-    TREES.push([px, pz, sp, 3]); TH.set(Math.floor(px / 8) + ',' + Math.floor(pz / 8), 1); nL++;
+    TREES.push([px, pz, sp, 3]); setTH(px, pz); nL++;
   }
   /* Pepohonan rimbun koridor Tol Jakarta-Merak (berm pemisah Arjuna Utara/Selatan + bantaran barat Kali Grogol + grove Tanjung Duren!) */
   {
     const plantCor = (x, z, sp) => {
       if (x < SX0 + 8 || x > SX1 - 8 || z < SZ0 + 8 || z > SZ1 - 8) return;
       if (inB(x, z) || onR(x, z)) return;
-      TREES.push([x, z, sp, 1]); TH.set(Math.floor(x / 8) + ',' + Math.floor(z / 8), 1);
+      TREES.push([x, z, sp, 1]); setTH(x, z);
     };
     const rdTolN = ROADS.find(x => x.r.id === 'w509530222'), rdTolS = ROADS.find(x => x.r.id === 'w509530221');
     if (rdTolN) for (let s = 12; s < rdTolN.pl.L - 10; s += 14) {
@@ -741,7 +765,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
       const ed = window.__elevDeckAt?.(x, z, 2.8);
       if (ed && ed.deckY < minDeckY) return false;
       TREES.push([x, z, sp, src]);
-      TH.set(Math.floor(x / 8) + ',' + Math.floor(z / 8), 1);
+      setTH(x, z);
       nJs++;
       return true;
     };
@@ -937,13 +961,12 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
   window.__yardTrees = [nY, nL]; }
 /* Pelataran Merdeka (148×148 m), 4 bulevar Silang Monas (20×186 m), & 8 parterre bunga bebas pohon liar, lalu ditanam barisan formal Palem Raja mengapit ke-4 bulevar */
 if (ctx.state.MONAS) { const [mx, mz] = ctx.state.MONAS.c;
-  for (let i = TREES.length - 1; i >= 0; i--) {
-    const dx = Math.abs(TREES[i][0] - mx), dz = Math.abs(TREES[i][1] - mz);
-    const inPlaza = dx < 77 && dz < 77;
-    const inAxis = (dx < 14 && dz < 188) || (dz < 14 && dx < 188);
-    const inParterre = (dx > 85 && dx < 152 && dz > 12 && dz < 33) || (dz > 85 && dz < 152 && dx > 12 && dx < 33);
-    if (inPlaza || inAxis || inParterre) TREES.splice(i, 1);
-  }
+  compactTrees(t => {
+    const dx = Math.abs(t[0] - mx), dz = Math.abs(t[1] - mz);
+    return (dx < 77 && dz < 77)
+      || (dx < 14 && dz < 188) || (dz < 14 && dx < 188)
+      || (dx > 85 && dx < 152 && dz > 12 && dz < 33) || (dz > 85 && dz < 152 && dx > 12 && dx < 33);
+  });
   /* barisan formal Palem Raja (sp = 3) mengapit ke-4 bulevar Silang Monas */
   for (let k = 0; k < 4; k++) { const cf = LK.frame(mx, mz, k * Math.PI / 2);
     for (const dP of [84, 102, 120, 138, 156, 174]) for (const sd of [-1, 1]) { const [px, pz] = cf.P(dP, sd * 12.6); TREES.push([px, pz, 3, 0]); } }
@@ -958,15 +981,17 @@ if (ctx.state.MONAS) { const [mx, mz] = ctx.state.MONAS.c;
 }
 /* bebas pohon di koridor JPO & pendaratan tangganya agar kanopi & tangga JPO tidak tertelan tajuk pohon tepi jalan */
 if (JPO_CLEAR.length) {
-  for (let i = TREES.length - 1; i >= 0; i--) {
-    const tx = TREES[i][0], tz = TREES[i][1]; let hitJ = false;
-    for (const [a, b] of JPO_CLEAR) {
+  compactTrees(t => {
+    const tx = t[0], tz = t[1];
+    for (let j = 0; j < JPO_CLEAR.length; j++) {
+      const a = JPO_CLEAR[j][0], b = JPO_CLEAR[j][1];
       const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
       const u = Math.max(-0.45, Math.min(1.45, ((tx - a[0]) * dx + (tz - a[1]) * dz) / l2));
-      if (Math.hypot(a[0] + dx * u - tx, a[1] + dz * u - tz) < 8.5) { hitJ = true; break; }
+      const ex = a[0] + dx * u - tx, ez = a[1] + dz * u - tz;
+      if (ex * ex + ez * ez < 72.25) return true;
     }
-    if (hitJ) TREES.splice(i, 1);
-  }
+    return false;
+  });
 }
 /* tapak tribun Air Mancur Menari (ujung kolam Pesona yang jauh dari Monas) bebas pohon */
 { const FP2 = (DX.fount?.p || []).find(f => f.n === 'Taman Air Mancur Pesona Monas');
@@ -975,19 +1000,28 @@ if (JPO_CLEAR.length) {
     const u0 = Math.min(...uv.map(q => q[0])), u1 = Math.max(...uv.map(q => q[0])), v0 = Math.min(...uv.map(q => q[1])), v1 = Math.max(...uv.map(q => q[1])), vc = (v0 + v1) / 2;
     const [xA, zA] = o.P(u0, vc), [xB, zB] = o.P(u1, vc), M = ctx.state.MONAS.c;
     const ue = Math.hypot(xA - M[0], zA - M[1]) > Math.hypot(xB - M[0], zB - M[1]) ? u0 : u1, dir = ue === u0 ? -1 : 1, uc = ue + dir * 5;
-    for (let i = TREES.length - 1; i >= 0; i--) { const du = (TREES[i][0] - o.cx) * o.u[0] + (TREES[i][1] - o.cz) * o.u[1], dv = (TREES[i][0] - o.cx) * o.v[0] + (TREES[i][1] - o.cz) * o.v[1];
-      if (Math.abs(du - uc) < 8 && Math.abs(dv - vc) < (v1 - v0) / 2 - 1) TREES.splice(i, 1); } } }
+    const halfV = (v1 - v0) / 2 - 1;
+    compactTrees(t => {
+      const du = (t[0] - o.cx) * o.u[0] + (t[1] - o.cz) * o.u[1], dv = (t[0] - o.cx) * o.v[0] + (t[1] - o.cz) * o.v[1];
+      return Math.abs(du - uc) < 8 && Math.abs(dv - vc) < halfV;
+    }); } }
 /* bebaskan Monumen Pembebasan Irian Barat, Amfiteater + Kolam, Track Lari Lapangan Banteng, Terowongan Silaturahim, Plaza Katedral, & Gerbang Pasar Baru dari pohon */
 const _noTreeRects = ctx.CUSTOM_NO_TREE_RECTS || [];
-for (let i = TREES.length - 1; i >= 0; i--) { const [tx, tz] = TREES[i];
+compactTrees(t => {
+  const tx = t[0], tz = t[1];
   const inLBTrack = Math.abs(tx - 744) < 42 && Math.abs(tz + 1542) < 34;
   const inKatPlaza = Math.abs(tx - 600) < 16 && Math.abs(tz + 1598) < 18;
   const inPosBlocCanopy = Math.hypot(tx - 674, tz + 1867) < 12;
   const inUrsulaTightCourt = Math.hypot(tx - 682, tz + 1705) < 11;
   const inSilat = Math.hypot(tx - 524, tz + 1566) < 11 || Math.hypot(tx - 576, tz + 1586) < 11;
   const inTarPod = tx > -4058 && tx < -3916 && tz > -408 && tz < -263;
-  const inCustomNoTree = _noTreeRects.some(rc => tx > rc[0] && tx < rc[1] && tz > rc[2] && tz < rc[3]);
-  if (Math.hypot(tx - 817.2, tz + 1470.5) < 26 || Math.hypot(tx - 817.2, tz + 1424.5) < 42 || inLBTrack || inKatPlaza || inPosBlocCanopy || inUrsulaTightCourt || inSilat || inTarPod || inCustomNoTree || Math.hypot(tx - 806.4, tz + 1939.2) < 14) TREES.splice(i, 1); }
+  let inCustomNoTree = false;
+  for (let r = 0; r < _noTreeRects.length; r++) {
+    const rc = _noTreeRects[r];
+    if (tx > rc[0] && tx < rc[1] && tz > rc[2] && tz < rc[3]) { inCustomNoTree = true; break; }
+  }
+  return Math.hypot(tx - 817.2, tz + 1470.5) < 26 || Math.hypot(tx - 817.2, tz + 1424.5) < 42 || inLBTrack || inKatPlaza || inPosBlocCanopy || inUrsulaTightCourt || inSilat || inTarPod || inCustomNoTree || Math.hypot(tx - 806.4, tz + 1939.2) < 14;
+});
   _vpM('treePlace', _vpt); _vpt = performance.now();
   /* JARAK BEBAS POHON–GEDUNG (pakai ulang BH_ALL + AABB early-reject + d2 tanpa sqrt di inner edge loop!) */
 { const CR = SPEC_CR, TH = SPEC_TH;
@@ -996,7 +1030,7 @@ for (let i = TREES.length - 1; i >= 0; i--) { const [tx, tz] = TREES[i];
     const gx0 = Math.floor((x - R2) / BH_G), gx1 = Math.floor((x + R2) / BH_G);
     const gz0 = Math.floor((z - R2) / BH_G), gz1 = Math.floor((z + R2) / BH_G);
     for (let a = gx0; a <= gx1; a++) for (let b = gz0; b <= gz1; b++) {
-      const arr = BH_ALL.get(a + ',' + b); if (!arr) continue;
+      const arr = BH_ALL.get(_k2(a, b)); if (!arr) continue;
       for (let ei = 0; ei < arr.length; ei++) {
         const e = arr[ei];
         if (e.mon || e.h < minH) continue;
@@ -1053,7 +1087,7 @@ for (let i = TREES.length - 1; i >= 0; i--) { const [tx, tz] = TREES[i];
       (x > -464 && x < -414 && z > -1502 && z < -1449) || // pelataran Masjid Baiturrahim
       (x > -432 && x < -341 && z > -1784 && z < -1738) || // pelataran depan Istana Negara
       (x > -168 && x < -62 && z > -1426 && z < -1379);     // pelataran upacara depan Mahkamah Agung RI
-    for (let i = TREES.length - 1; i >= 0; i--) if (clrIst(TREES[i][0], TREES[i][1])) TREES.splice(i, 1);
+    compactTrees(t => clrIst(t[0], t[1]));
     for (const px of [-391.5, -338.5]) for (const pz of [-1392, -1404, -1418, -1432]) TREES.push([px, pz, 2, 0, 1.05]); // barisan Palem Raja halaman depan Istana Merdeka
     for (const px of [-160, -144, -84, -68]) TREES.push([px, -1386, 2, 0, 1.0]); // Palem Raja mengapit depan Mahkamah Agung RI
     for (const [px, pz] of [[-412, -1436], [-412, -1402], [-314, -1436], [-314, -1402], [-398, -1564], [-354, -1564], [-398, -1608], [-354, -1608]]) TREES.push([px, pz, 2, 0, 1.0]);
@@ -1065,7 +1099,7 @@ for (let i = TREES.length - 1; i >= 0; i--) { const [tx, tz] = TREES[i];
     let worst = null;
     const gx = Math.floor(x / ROAD_G), gz = Math.floor(z / ROAD_G);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const arr = ROAD_H.get((gx + a) + ',' + (gz + b)); if (!arr) continue;
+      const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
       for (let i = 0; i < arr.length; i++) {
         const q = arr[i]; if (q[3] > 2) continue;
         const lim = q[3] === 0 ? q[2] - 0.2 : q[3] === 1 ? q[2] : q[2] + cr * 0.45;
@@ -1134,9 +1168,7 @@ for (let i = TREES.length - 1; i >= 0; i--) { const [tx, tz] = TREES[i];
     const rg = orient(ar.r.map(pts2))[0];
     if (ar.id === 'w28931539') {
       /* Bersihkan seluruh pohon liar/OSM lama di dalam Taman Rawa Kepa agar Jl. Tomang Raya 100% bebas tajuk! */
-      for (let i = TREES.length - 1; i >= 0; i--) {
-        if (inRing(TREES[i][0], TREES[i][1], rg)) TREES.splice(i, 1);
-      }
+      compactTrees(t => inRing(t[0], t[1], rg));
       /* Tepat 2 pohon raksasa hero SPEC[10] (trembesi_agung) saling berhadapan tegak lurus Jl. Tomang Raya di rumput terbuka utara & selatan Taman Rawa Kepa (bebas gedung >= 25m, bebas EZ Padel >= 80m, bebas aspal >= 12m!) */
       const HERO_RK = [[-2568, -1060, 0.94], [-2541, -1017, 0.90]];
       const nearTomangPadel = (x, z) => Math.hypot(x + 2608.7, z + 966.4) < 20 || Math.hypot(x + 2686.2, z + 1034.9) < 20;
@@ -1333,14 +1365,16 @@ for (let i = TREES.length - 1; i >= 0; i--) { const [tx, tz] = TREES[i];
     ]) {
       plantProtected(px, pz, sp, sc, 1.7);
     }
-    /* Pohon kurasi khusus landmark (Central Park / Tribeca Park / Bulevar GSA / Mediterania 1 & 2 / Royal Mediterania) */
-    for (const item of (ctx.state.EXTRA_TREES || [])) {
+    /* Pohon kurasi khusus landmark Stage 0 (Stage 1 landmarks flush via ctx.flushStage1Trees!) */
+    const _stage0Extra = ctx.state.EXTRA_TREES || [];
+    for (const item of _stage0Extra) {
       const [px, pz, sp, sc, rPad = 1.35, protMode = 1] = item;
       if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) continue;
       if (rPad > 0 && hit(px, pz, rPad)) continue;
       if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) continue;
       TREES.push([px, pz, sp, 0, sc, protMode]);
     }
+    ctx.state._extraTreesConsumed = _stage0Extra.length;
   }
   /* [FINAL GLOBAL CLEARANCE: POHON vs SELURUH GEDUNG & BUILDING:PART — pakai ulang BH_ALL + stamp dedup tanpa Set allocation!] */
   {
@@ -1352,7 +1386,7 @@ for (let i = TREES.length - 1; i >= 0; i--) { const [tx, tz] = TREES[i];
       const gz0 = Math.floor((z - R2) / BH_G), gz1 = Math.floor((z + R2) / BH_G);
       for (let a = gx0; a <= gx1; a++) {
         for (let b = gz0; b <= gz1; b++) {
-          const arr = BH_ALL.get(a + ',' + b); if (!arr) continue;
+          const arr = BH_ALL.get(_k2(a, b)); if (!arr) continue;
           for (let ei = 0; ei < arr.length; ei++) {
             const e = arr[ei];
             if (e._s === stamp || e.mon || e.h < 2.2) continue;
@@ -1457,8 +1491,23 @@ for (let i = TREES.length - 1; i >= 0; i--) { const [tx, tz] = TREES[i];
         const alt = [10, 6, 11, 3];
         t[2] = alt[clean.length & 3];
       }
-      if (ctx.state.SENAYAN_NO_TREE_FN && ctx.state.SENAYAN_NO_TREE_FN(x, z)) { finalDrop++; continue; }
-      if (ctx.state.PODOMORO_NO_TREE_FN && ctx.state.PODOMORO_NO_TREE_FN(x, z)) { finalDrop++; continue; }
+      if (prot !== 2 && ctx.state.SENAYAN_NO_TREE_FN && ctx.state.SENAYAN_NO_TREE_FN(x, z)) { finalDrop++; continue; }
+      if (prot !== 2 && ctx.state.PODOMORO_NO_TREE_FN && ctx.state.PODOMORO_NO_TREE_FN(x, z)) { finalDrop++; continue; }
+      /* Pre-bake SCBD exclusion gate: keeps stray OSM trees out of ASHTA, Pacific Place dome/tennis/pool, Discovery SCBD, SCBD Underpass trenches, Capital Res courtyard, Electronic City, H Club, Bengkel Space & Bundaran core */
+      if (x >= -2460 && x <= -1735 && z >= 4425 && z <= 5150) {
+        const dropScbd =
+          (x > -2324 && x < -2220 && z > 4964 && z < 5138) || // ASHTA District 8 + Senopati plaza
+          (x > -2022 && x < -1888 && z > 4430 && z < 4638) || // Pacific Place Mall, Dome, Tennis, Pool & Ritz wings
+          (x > -2186 && x < -2068 && z > 4602 && z < 4652) || // Discovery SCBD tower & twin pool podium
+          (x > -2185 && x < -2056 && z > 4656 && z < 4674) || // SCBD Underpass West Portal ramp & trench
+          (x > -1856 && x < -1744 && z > 4655 && z < 4674) || // SCBD Underpass East Portal ramp & trench
+          (x > -1840 && x < -1756 && z > 4580 && z < 4640) || // Capital Residence podium & checkerboard courtyard
+          (x > -1842 && x < -1746 && z > 4684 && z < 4776) || // Electronic City SCBD
+          (x > -1858 && x < -1782 && z > 4832 && z < 4908) || // The H Club SCBD
+          (x > -2024 && x < -1902 && z > 4902 && z < 4976) || // Bengkel Space Lot 8
+          (Math.hypot(x + 2334.6, z - 4753.9) < 9.2);         // Bundaran SCBD fountain core
+        if (dropScbd) { finalDrop++; continue; }
+      }
       const w = worstBld(x, z, cr);
       if (!w) { clean.push(t); continue; }
       /* Pohon bulevar & taman saku kurasi (prot === 1: >=0.85m; prot === 2: taman/median bulevar ketat >=0.25m dari dinding!) */
@@ -1517,68 +1566,14 @@ loaderSet('Medan angin…', 0.5); await tick0();
     U.uWindOn.value = 1;
     window.__wf = { GW, GH, prebaked: true, ms: Math.round(performance.now() - _wt0) };
   } else {
-  const H = new Float32Array(N), DR = new Float32Array(N), SOL = new Uint8Array(N);
-  const cell = (x, z) => [Math.floor((x - SX0) / CS), Math.floor((z - SZ0) / CS)];
-  for (const r of REC.b) { const h = +r.h || 0; if (h < 7) continue; const ring = r._ring || pts2(r.r[0]); let x0, z0, x1, z1; if (r._bb) { [x0, z0, x1, z1] = r._bb; } else { x0 = 1e9; x1 = -1e9; z0 = 1e9; z1 = -1e9; for (const [x, z] of ring) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
-    const [i0, j0] = cell(x0, z0), [i1, j1] = cell(x1, z1); let hit = 0;
-    for (let j = Math.max(0, j0); j <= Math.min(GH - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(GW - 1, i1); i++) { const cx = SX0 + (i + 0.5) * CS, cz = SZ0 + (j + 0.5) * CS; if (inRing(cx, cz, ring)) { const k = j * GW + i; SOL[k] = 1; H[k] = Math.max(H[k], h); hit = 1; } }
-    if (!hit) { const [i, j] = cell((x0 + x1) / 2, (z0 + z1) / 2); if (i >= 0 && j >= 0 && i < GW && j < GH) H[j * GW + i] = Math.max(H[j * GW + i], h * 0.6); } }
-  for (const t of TREES) { const [i, j] = cell(t[0], t[1]); if (i >= 0 && j >= 0 && i < GW && j < GH) DR[j * GW + i] += 0.09; }
-  for (let k = 0; k < N; k++) DR[k] = Math.min(0.45, DR[k]);
-  const ND = 8, FIELDS = new Array(ND).fill(null), u = new Float32Array(N), v = new Float32Array(N), p = new Float32Array(N), dv = new Float32Array(N);
-  /* satu arah: redaman tajuk -> proyeksi (Gauss-Seidel di tempat, 20 sapuan di grid 16m: konvergen penuh & 4x lebih cepat!) -> blur 3x3 -> lee 304 m */
-  const solveDir = di => { const an = di / ND * Math.PI * 2, dx = Math.cos(an), dz = Math.sin(an);
-    for (let k = 0; k < N; k++) { u[k] = SOL[k] ? 0 : dx; v[k] = SOL[k] ? 0 : dz; }
-    for (let it = 0; it < 2; it++) {
-      for (let k = 0; k < N; k++) { const f = 1 - DR[k] * 0.5; u[k] = u[k] * f + dx * (1 - f) * 0.15; v[k] = v[k] * f + dz * (1 - f) * 0.15; }
-      for (let j = 1; j < GH - 1; j++) for (let i = 1; i < GW - 1; i++) { const k = j * GW + i; dv[k] = SOL[k] ? 0 : 0.5 * (u[k + 1] - u[k - 1] + v[k + GW] - v[k - GW]); }
-      p.fill(0);
-      for (let q = 0; q < 20; q++) for (let j = 1; j < GH - 1; j++) for (let i = 1; i < GW - 1; i++) { const k = j * GW + i; if (SOL[k]) continue; const c = p[k];
-        p[k] = ((SOL[k - 1] ? c : p[k - 1]) + (SOL[k + 1] ? c : p[k + 1]) + (SOL[k - GW] ? c : p[k - GW]) + (SOL[k + GW] ? c : p[k + GW]) - dv[k]) * 0.25; }
-      for (let j = 1; j < GH - 1; j++) for (let i = 1; i < GW - 1; i++) { const k = j * GW + i; if (SOL[k]) { u[k] = v[k] = 0; continue; } const c = p[k];
-        const L = SOL[k - 1] ? c : p[k - 1], Rr = SOL[k + 1] ? c : p[k + 1], D = SOL[k - GW] ? c : p[k - GW], Uu = SOL[k + GW] ? c : p[k + GW];
-        u[k] -= 0.5 * (Rr - L); v[k] -= 0.5 * (Uu - D); } }
-    const F = new Float32Array(N * 3);
-    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const k = j * GW + i; let sx = 0, sz = 0, n = 0; /* blur 3x3 non-padat: hilangkan pola papan catur proyeksi beda-tengah */
-      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= GW || jj >= GH) continue; const kk = jj * GW + ii; if (SOL[kk]) continue; sx += u[kk]; sz += v[kk]; n++; }
-      let fx = n ? sx / n : 0, fz = n ? sz / n : 0, sh = 0;
-      for (let st = 1; st <= 19; st++) { const ii = Math.round(i - dx * st), jj = Math.round(j - dz * st); if (ii < 0 || jj < 0 || ii >= GW || jj >= GH) break; const h = H[jj * GW + ii]; if (h > 0) sh = Math.max(sh, Math.min(1, Math.max(0, (h / (st * CS) - 0.07) / 0.28))); }
-      const m = Math.hypot(fx, fz), cap = m > 1.7 ? 1.7 / m : 1, slow = 1 - 0.62 * sh; /* percepatan koridor dibatasi 1,7x */
-      F[k * 3] = fx * cap * slow; F[k * 3 + 1] = fz * cap * slow; F[k * 3 + 2] = SOL[k] ? 0 : Math.min(1, sh * 1.1 + DR[k] * 0.6); }
-    return F; };
-  const need = di => FIELDS[di] || (FIELDS[di] = solveDir(di));
-  /* saat muat: hanya 2 arah yang dibutuhkan jam simulasi awal; arah lain dihitung lazy saat arah angin benar-benar berpindah (nol freeze CPU setelah load!) */
-  { const a0 = Math.atan2(U.uWind.value.y, U.uWind.value.x), f = ((a0 / (Math.PI * 2)) % 1 + 1) % 1 * ND; need(Math.floor(f) % ND); await tick0(); need((Math.floor(f) + 1) % ND); }
-  const CUR = new Float32Array(N * 3), HD = new Uint16Array(N * 4), tex = new THREE.DataTexture(HD, GW, GH, THREE.RGBAFormat, THREE.HalfFloatType);
-  tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.generateMipmaps = false;
-  const toH = THREE.DataUtils.toHalfFloat; let last = 1e9;
-  WF.blend = an => { if (Math.abs(an - last) < 0.035) return; last = an; let f = ((an / (Math.PI * 2)) % 1 + 1) % 1 * ND; const i0 = Math.floor(f) % ND, i1 = (i0 + 1) % ND, w = f - Math.floor(f), A = need(i0), B = need(i1);
-    for (let k = 0; k < N * 3; k++) CUR[k] = A[k] * (1 - w) + B[k] * w;
-    for (let k = 0; k < N; k++) { HD[k * 4] = toH(CUR[k * 3]); HD[k * 4 + 1] = toH(CUR[k * 3 + 1]); HD[k * 4 + 2] = toH(CUR[k * 3 + 2]); HD[k * 4 + 3] = 15360; }
-    tex.needsUpdate = true; };
-  Object.assign(WF, { cur: CUR, gw: GW, gh: GH, SOL, H, FIELDS }); WF.blend(Math.atan2(U.uWind.value.y, U.uWind.value.x)); WF.on = 1; U.uWindTex.value = tex; U.uWindOn.value = 1;
-  /* Pre-warm sektor arah angin tersisa secara inkremental di waktu senggang (1 sektor per idle callback) agar rotasi angin tidak pernah stall 150–400 ms! */
-  {
-    const aInit = Math.atan2(U.uWind.value.y, U.uWind.value.x);
-    const baseI = Math.floor((((aInit / (Math.PI * 2)) % 1 + 1) % 1) * ND) % ND;
-    const queue = [];
-    for (let step = 1; step <= ND; step++) {
-      const p1 = (baseI + step) % ND, p2 = (baseI - step + ND) % ND;
-      if (!FIELDS[p1] && !queue.includes(p1)) queue.push(p1);
-      if (!FIELDS[p2] && !queue.includes(p2)) queue.push(p2);
-    }
-    const rIC = typeof requestIdleCallback === 'function'
-      ? fn => requestIdleCallback(fn, { timeout: 1500 })
-      : fn => setTimeout(fn, 80);
-    const warmNext = () => {
-      while (queue.length && FIELDS[queue[0]]) queue.shift();
-      if (!queue.length) return;
-      need(queue.shift());
-      if (queue.length) setTimeout(() => rIC(warmNext), 120);
-    };
-    if (queue.length) setTimeout(() => rIC(warmNext), 1800);
-  }
-  window.__wf = { GW, GH, solid: SOL.reduce((a, b) => a + b, 0), ms: Math.round(performance.now() - _wt0) }; } }
+    /* Zero-stall fallback when prebaked wind-8dir.bin.gz is unavailable:
+       shader windAt() falls back cleanly to uniform ambient uWind.xy without blocking main thread on Gauss-Seidel. */
+    WF.blend = () => {};
+    Object.assign(WF, { gw: GW, gh: GH, on: 0 });
+    U.uWindArrOn.value = 0;
+    U.uWindOn.value = 0;
+    window.__wf = { GW, GH, prebaked: false, uniformFallback: true, ms: Math.round(performance.now() - _wt0) };
+  } }
 _vpM('windField', _vpt); _vpt = performance.now();
 
 // Hybrid static GPU-resident trees:
@@ -1622,9 +1617,12 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
     if (!g) { g = genTree(S, sp * 101 + va * 13 + 1, lod); geoCache.set(gk, g); }
     return g;
   };
-  const buildTreeTransformAndColor = (arr) => {
-    const mats = new Array(arr.length), cols = new Array(arr.length);
-    for (let i = 0; i < arr.length; i++) {
+  const _mTmp = new THREE.Matrix4(), _cTmp = new THREE.Color();
+  const buildTreeBuffers = (arr) => {
+    const n = arr.length;
+    const matBuf = new Float32Array(n * 16);
+    const colBuf = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
       const [x, z, , src, shr] = arr[i];
       const inM = isMonasZone(x, z);
       const hAge = hj(x, z), hAsp = hj(z, x);
@@ -1634,30 +1632,39 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
       const scY = sc * (inM ? (0.88 + 0.25 * hAsp) : (0.80 + 0.42 * hAsp));
       E.set((hj(x + 1, z) - 0.5) * (inM ? 0.06 : 0.11), hj(x, z + 1) * 6.28, (hj(x + 2, z) - 0.5) * (inM ? 0.06 : 0.11));
       Q.setFromEuler(E);
-      mats[i] = new THREE.Matrix4().compose(_pV.set(x, 0.08, z), Q, _sV.set(sc, scY, sc));
-      if (isMonasZone(x, z)) {
-        cols[i] = new THREE.Color(0.86 + 0.26 * hj(x, z * 2), 0.9 + 0.2 * hj(x * 2, z), 0.84 + 0.2 * hj(z, x * 3));
+      _mTmp.compose(_pV.set(x, 0.08, z), Q, _sV.set(sc, scY, sc));
+      matBuf.set(_mTmp.elements, i * 16);
+      if (inM) {
+        _cTmp.setRGB(0.86 + 0.26 * hj(x, z * 2), 0.9 + 0.2 * hj(x * 2, z), 0.84 + 0.2 * hj(z, x * 3));
       } else {
         const vh = hj(x * 0.83, z * 1.17), vl = 0.76 + 0.36 * hj(x * 1.9, z * 0.61);
-        cols[i] = new THREE.Color(vl * (0.84 + 0.28 * vh), vl * (0.94 + 0.18 * (1 - Math.abs(vh - 0.5))), vl * (0.72 + 0.24 * (1 - vh)));
+        _cTmp.setRGB(vl * (0.84 + 0.28 * vh), vl * (0.94 + 0.18 * (1 - Math.abs(vh - 0.5))), vl * (0.72 + 0.24 * (1 - vh)));
       }
+      colBuf[i * 3] = _cTmp.r;
+      colBuf[i * 3 + 1] = _cTmp.g;
+      colBuf[i * 3 + 2] = _cTmp.b;
     }
-    return { mats, cols };
+    return {
+      count: n,
+      matAttr: new THREE.InstancedBufferAttribute(matBuf, 16),
+      colAttr: new THREE.InstancedBufferAttribute(colBuf, 3),
+    };
   };
-  const makeStaticTreeMesh = (geo, mat, dmat, mats, cols, bsSphere, frustumCulled, initVisible) => {
-    const im = new THREE.InstancedMesh(geo, mat, mats.length);
-    for (let i = 0; i < mats.length; i++) {
-      im.setMatrixAt(i, mats[i]);
-      im.setColorAt(i, cols[i]);
-    }
+  const makeStaticTreeMesh = (geo, mat, dmat, bufs, bsSphere, frustumCulled, initVisible, srcArr = null) => {
+    const im = new THREE.InstancedMesh(geo, mat, bufs.count);
+    im.instanceMatrix = bufs.matAttr;
+    im.instanceColor = bufs.colAttr;
     im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.instanceColor.needsUpdate = true;
     if (bsSphere) im.boundingSphere = bsSphere.clone();
     im.frustumCulled = frustumCulled;
     im.customDepthMaterial = dmat;
     im.castShadow = true;
     im.receiveShadow = true;
+    im.matrixAutoUpdate = false;
+    im.updateMatrix();
     im.userData.isTreeLOD = true;
+    if (srcArr) im.userData._treeArr = srcArr;
     im.visible = initVisible;
     im.layers.set(1);
     scene.add(im);
@@ -1669,18 +1676,18 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
   for (const [sp, arr] of bySpeciesFar) {
     if (performance.now() - _tgt0 > 24) { await tick0(); _tgt0 = performance.now(); }
     const S = SPEC[sp], g = getTreeGeo(S, sp, 0, 2);
-    const { mats, cols } = buildTreeTransformAndColor(arr);
+    const bufs = buildTreeBuffers(arr);
     const parts = [];
     for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
       if (!geo) continue;
-      const im = makeStaticTreeMesh(geo, mat, dmat, mats, cols, null, false, true);
+      const im = makeStaticTreeMesh(geo, mat, dmat, bufs, null, false, true, arr);
       TREE_FAR_CITY.push(im);
       parts.push(im);
     }
     TGROUPS.push({ arr, lods: [[], [], parts], palm: !!S.palm });
   }
 
-  // 2) Spatial 1200 m tiles for nearMeshes (LOD0/1) & per-tile farMeshes (LOD2 in mixed perspective)
+  // 2) Spatial 650 m tiles for nearMeshes (LOD0/1) & per-tile farMeshes (LOD2 in mixed perspective)
   for (const tileData of byTile.values()) {
     if (performance.now() - _tgt0 > 24) { await tick0(); _tgt0 = performance.now(); }
     const cx = (tileData.minX + tileData.maxX) * 0.5, cz = (tileData.minZ + tileData.maxZ) * 0.5;
@@ -1696,22 +1703,140 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
     for (const [k, arr] of tileData.nearGroups) {
       const sp = Math.floor(k / NVAR), va = k % NVAR, S = SPEC[sp], nearL = S.palm ? 0 : 1;
       const g = getTreeGeo(S, sp, va, nearL);
-      const { mats, cols } = buildTreeTransformAndColor(arr);
+      const bufs = buildTreeBuffers(arr);
       for (const [geo, mat, dmat] of [[g.wood, TMAT.wood, TMAT.dW], [g.leaf, TMAT.leaf, TMAT.dL]]) {
         if (!geo) continue;
-        tile.nearMeshes.push(makeStaticTreeMesh(geo, mat, dmat, mats, cols, tightSphere, true, false));
+        tile.nearMeshes.push(makeStaticTreeMesh(geo, mat, dmat, bufs, tightSphere, true, false, arr));
       }
     }
     for (const [sp, arr] of tileData.farGroups) {
       const S = SPEC[sp], g = getTreeGeo(S, sp, 0, 2);
-      const { mats, cols } = buildTreeTransformAndColor(arr);
+      const bufs = buildTreeBuffers(arr);
       for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
         if (!geo) continue;
-        tile.farMeshes.push(makeStaticTreeMesh(geo, mat, dmat, mats, cols, tightSphere, true, false));
+        tile.farMeshes.push(makeStaticTreeMesh(geo, mat, dmat, bufs, tightSphere, true, false, arr));
       }
     }
     TREE_TILES.push(tile);
   }
+
+  /* [STAGE-1 TREE PIPELINE] Hydrate curated trees pushed by Stage-1 landmarks (Central Park/Tribeca/GSA/Mediterania/Plaza Senayan/Senayan City/SCBD)
+     AND apply Stage-1 NO_TREE exclusion gates (PODOMORO_NO_TREE_FN, SENAYAN_NO_TREE_FN) onto Stage-0 instanced meshes! */
+  ctx.flushStage1Trees = () => {
+    const noFns = [ctx.state.SENAYAN_NO_TREE_FN, ctx.state.PODOMORO_NO_TREE_FN].filter(Boolean);
+    let culled = 0;
+    if (noFns.length) {
+      const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+      const cullMesh = (im) => {
+        const arr = im.userData?._treeArr;
+        if (!arr || !arr.length) return;
+        let dirty = false;
+        for (let i = 0; i < arr.length; i++) {
+          const t = arr[i];
+          if (!t || t[5] === 2) continue;
+          const x = t[0], z = t[1];
+          for (let f = 0; f < noFns.length; f++) {
+            if (noFns[f](x, z)) {
+              im.setMatrixAt(i, zeroM);
+              dirty = true;
+              culled++;
+              break;
+            }
+          }
+        }
+        if (dirty) im.instanceMatrix.needsUpdate = true;
+      };
+      for (let i = 0; i < TREE_FAR_CITY.length; i++) cullMesh(TREE_FAR_CITY[i]);
+      for (let ti = 0; ti < TREE_TILES.length; ti++) {
+        const tile = TREE_TILES[ti];
+        for (let j = 0; j < tile.nearMeshes.length; j++) cullMesh(tile.nearMeshes[j]);
+        for (let j = 0; j < tile.farMeshes.length; j++) cullMesh(tile.farMeshes[j]);
+      }
+    }
+    const extraAll = ctx.state.EXTRA_TREES || [];
+    const startIdx = ctx.state._extraTreesConsumed || 0;
+    const fresh = [];
+    for (let i = startIdx; i < extraAll.length; i++) {
+      const item = extraAll[i];
+      if (!item) continue;
+      const [px, pz, sp, sc = 1.0, , protMode = 2] = item;
+      if (!Number.isFinite(px) || !Number.isFinite(pz)) continue;
+      if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) continue;
+      if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) continue;
+      fresh.push([px, pz, Math.max(0, Math.min(SPEC.length - 1, sp | 0)), 0, sc || 1.0, protMode]);
+    }
+    ctx.state._extraTreesConsumed = extraAll.length;
+    if (fresh.length) {
+      const s1ByTile = new Map();
+      const s1BySpFar = new Map();
+      for (let i = 0; i < fresh.length; i++) {
+        const t = fresh[i];
+        TREES.push(t);
+        const gx = Math.floor(t[0] / TREE_TILE_SZ), gz = Math.floor(t[1] / TREE_TILE_SZ);
+        const tk = gx + ',' + gz;
+        let td = s1ByTile.get(tk);
+        if (!td) {
+          td = { minX: t[0], maxX: t[0], minZ: t[1], maxZ: t[1], nearGroups: new Map(), farGroups: new Map(), count: 0 };
+          s1ByTile.set(tk, td);
+        } else {
+          if (t[0] < td.minX) td.minX = t[0];
+          if (t[0] > td.maxX) td.maxX = t[0];
+          if (t[1] < td.minZ) td.minZ = t[1];
+          if (t[1] > td.maxZ) td.maxZ = t[1];
+        }
+        td.count++;
+        const sp0 = t[2];
+        const va = Math.floor(hj(t[0] * 1.3, t[1] * 0.7) * NVAR);
+        const kNear = sp0 * NVAR + va;
+        if (!td.nearGroups.has(kNear)) td.nearGroups.set(kNear, []);
+        td.nearGroups.get(kNear).push(t);
+        if (!td.farGroups.has(sp0)) td.farGroups.set(sp0, []);
+        td.farGroups.get(sp0).push(t);
+        if (!s1BySpFar.has(sp0)) s1BySpFar.set(sp0, []);
+        s1BySpFar.get(sp0).push(t);
+      }
+      for (const [sp, arr] of s1BySpFar) {
+        const S = SPEC[sp], g = getTreeGeo(S, sp, 0, 2);
+        const bufs = buildTreeBuffers(arr);
+        const parts = [];
+        for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
+          if (!geo) continue;
+          const im = makeStaticTreeMesh(geo, mat, dmat, bufs, null, false, _lastAllFar === true, arr);
+          TREE_FAR_CITY.push(im);
+          parts.push(im);
+        }
+        TGROUPS.push({ arr, lods: [[], [], parts], palm: !!S.palm });
+      }
+      for (const td of s1ByTile.values()) {
+        const cx = (td.minX + td.maxX) * 0.5, cz = (td.minZ + td.maxZ) * 0.5;
+        const rad = Math.hypot(td.maxX - td.minX, td.maxZ - td.minZ) * 0.5 + 24;
+        const tightSphere = new THREE.Sphere(new THREE.Vector3(cx, 12, cz), rad);
+        const tile = { cx, cz, nearMeshes: [], farMeshes: [], count: td.count, lastNear: null };
+        for (const [k, arr] of td.nearGroups) {
+          const sp = Math.floor(k / NVAR), va = k % NVAR, S = SPEC[sp], nearL = S.palm ? 0 : 1;
+          const g = getTreeGeo(S, sp, va, nearL);
+          const bufs = buildTreeBuffers(arr);
+          for (const [geo, mat, dmat] of [[g.wood, TMAT.wood, TMAT.dW], [g.leaf, TMAT.leaf, TMAT.dL]]) {
+            if (!geo) continue;
+            tile.nearMeshes.push(makeStaticTreeMesh(geo, mat, dmat, bufs, tightSphere, true, false, arr));
+          }
+        }
+        for (const [sp, arr] of td.farGroups) {
+          const S = SPEC[sp], g = getTreeGeo(S, sp, 0, 2);
+          const bufs = buildTreeBuffers(arr);
+          for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
+            if (!geo) continue;
+            tile.farMeshes.push(makeStaticTreeMesh(geo, mat, dmat, bufs, tightSphere, true, false, arr));
+          }
+        }
+        TREE_TILES.push(tile);
+      }
+    }
+    window.__stage1TreesFlushed = { added: fresh.length, culled };
+    ctx.state._staticVisDirty = true;
+    ctx.state._rescanShadows = true;
+    updateTreeLOD(true);
+  };
 }
 ctx.TREE_TILES = TREE_TILES;
 ctx.TREE_FAR_CITY = TREE_FAR_CITY;
@@ -1897,36 +2022,41 @@ function bakeMaskR8(draw, reqW = 1024) {
   return makeR8Tex(rBytes, W, H);
 }
 const pathOf = (rings, P, dx = 0) => { const p = new Path2D(); for (const r of rings) r.forEach((q, i) => { const [x, y] = P(q[0], q[1]); i ? p.lineTo(x + dx, y) : p.moveTo(x + dx, y); }), p.closePath(); return p; };
-/* [PURE-JS ZERO-SKIA CONTACT AO BAKE] Rasterize 96k OCC + 50k TREES directly into Float32Array, then 3x O(N) sliding-window blur -> ~60 ms vs 21,508 ms! */
+/* [PHASE 2 PREBAKED FAST-PATH] Use offline-compiled core-bakes.bin.gz (ao, greenBlur, smog, lu) when present, falling back cleanly to pure-JS rasterization */
+const _preBakes = !/[?&]procedural=1/.test(location.search) ? ctx.PREBAKED?.cityBakes : null;
 {
-  const [W, H] = clampBakeDims(MOBILE ? 768 : 1280), N = W * H;
-  const sx = W / SW, sz = H / SD, s = (sx + sz) * 0.5;
-  const occ = new Float32Array(N);
-  rasterPolysToBuf(OCC, occ, W, H, sx, sz, 1);
-  /* Stamp tajuk pohon langsung ke Float32Array (nol 50rb Path2D arc!) */
-  for (let i = 0; i < TREES.length; i++) {
-    const t = TREES[i], gx = (t[0] - SX0) * sx, gy = (t[1] - SZ0) * sz;
-    const rad = Math.max(0.7, (SPEC_CR[t[2]] || 3.5) * 0.62 * s), r2 = rad * rad;
-    const x0 = Math.max(0, Math.floor(gx - rad)), x1 = Math.min(W - 1, Math.ceil(gx + rad));
-    const y0 = Math.max(0, Math.floor(gy - rad)), y1 = Math.min(H - 1, Math.ceil(gy + rad));
-    for (let py = y0; py <= y1; py++) {
-      const dy = py - gy, dy2 = dy * dy, row = py * W;
-      for (let px = x0; px <= x1; px++) {
-        const dx = px - gx;
-        if (dx * dx + dy2 <= r2) occ[row + px] = 1;
+  const preAo = _preBakes?.ao;
+  if (preAo && preAo.data && preAo.w > 0 && preAo.h > 0) {
+    U.uAOTex.value = makeR8Tex(preAo.data, preAo.w, preAo.h);
+  } else {
+    const [W, H] = clampBakeDims(MOBILE ? 768 : 1280), N = W * H;
+    const sx = W / SW, sz = H / SD, s = (sx + sz) * 0.5;
+    const occ = new Float32Array(N);
+    rasterPolysToBuf(OCC, occ, W, H, sx, sz, 1);
+    for (let i = 0; i < TREES.length; i++) {
+      const t = TREES[i], gx = (t[0] - SX0) * sx, gy = (t[1] - SZ0) * sz;
+      const rad = Math.max(0.7, (SPEC_CR[t[2]] || 3.5) * 0.62 * s), r2 = rad * rad;
+      const x0 = Math.max(0, Math.floor(gx - rad)), x1 = Math.min(W - 1, Math.ceil(gx + rad));
+      const y0 = Math.max(0, Math.floor(gy - rad)), y1 = Math.min(H - 1, Math.ceil(gy + rad));
+      for (let py = y0; py <= y1; py++) {
+        const dy = py - gy, dy2 = dy * dy, row = py * W;
+        for (let px = x0; px <= x1; px++) {
+          const dx = px - gx;
+          if (dx * dx + dy2 <= r2) occ[row + px] = 1;
+        }
       }
     }
+    const tmp = new Float32Array(N), b0 = new Float32Array(N), b1 = new Float32Array(N), b2 = new Float32Array(N);
+    gaussBlur(occ, b0, tmp, W, H, Math.max(1, Math.round(24 * s * 0.55)), 2);
+    gaussBlur(occ, b1, tmp, W, H, Math.max(1, Math.round(7.5 * s * 0.55)), 2);
+    gaussBlur(occ, b2, tmp, W, H, Math.max(1, Math.round(2.4 * s * 0.55)), 1);
+    const aoBytes = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      const v = (1 - 0.34 * b0[i]) * (1 - 0.52 * b1[i]) * (1 - 0.62 * b2[i]);
+      aoBytes[i] = v <= 0 ? 0 : (v >= 1 ? 255 : ((v * 255 + 0.5) | 0));
+    }
+    U.uAOTex.value = makeR8Tex(aoBytes, W, H);
   }
-  const tmp = new Float32Array(N), b0 = new Float32Array(N), b1 = new Float32Array(N), b2 = new Float32Array(N);
-  gaussBlur(occ, b0, tmp, W, H, Math.max(1, Math.round(24 * s * 0.55)), 2);
-  gaussBlur(occ, b1, tmp, W, H, Math.max(1, Math.round(7.5 * s * 0.55)), 2);
-  gaussBlur(occ, b2, tmp, W, H, Math.max(1, Math.round(2.4 * s * 0.55)), 1);
-  const aoBytes = new Uint8Array(N);
-  for (let i = 0; i < N; i++) {
-    const v = (1 - 0.34 * b0[i]) * (1 - 0.52 * b1[i]) * (1 - 0.62 * b2[i]);
-    aoBytes[i] = v <= 0 ? 0 : (v >= 1 ? 255 : ((v * 255 + 0.5) | 0));
-  }
-  U.uAOTex.value = makeR8Tex(aoBytes, W, H);
 }
 _vpM('aoBake', _vpt); _vpt = performance.now();
 await tick0();
@@ -1935,7 +2065,7 @@ await tick0();
   const onRoad = (x, z) => {
     const gx = Math.floor(x / ROAD_G), gz = Math.floor(z / ROAD_G);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const arr = ROAD_H.get((gx + a) + ',' + (gz + b)); if (!arr) continue;
+      const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
       for (let i = 0; i < arr.length; i++) {
         const q = arr[i]; if (q[3] !== 0) continue;
         const lim = q[2] - 0.3; if (lim <= 0) continue;
@@ -2029,55 +2159,70 @@ await tick0();
 _vpM('lampBake', _vpt); _vpt = performance.now();
 await tick0();
 {
-  const [W, H] = clampBakeDims(MOBILE ? 512 : 1024), N = W * H;
-  const sx = W / SW, sz = H / SD, s = (sx + sz) * 0.5;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const cx = cv.getContext('2d', { willReadFrequently: true });
-  cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
-  cx.fillStyle = '#fff';
-  const gp = new Path2D();
-  for (const g of GREEN) for (const r of g) { for (let i = 0; i < r.length; i++) { const x = (r[i][0] - SX0) * sx, y = (r[i][1] - SZ0) * sz; i ? gp.lineTo(x, y) : gp.moveTo(x, y); } gp.closePath(); }
-  cx.fill(gp, 'evenodd');
-  const rgba = cx.getImageData(0, 0, W, H).data; cv.width = cv.height = 0;
-  const src = new Float32Array(N), dst = new Float32Array(N), tmp = new Float32Array(N);
-  for (let i = 0; i < N; i++) src[i] = rgba[i << 2] * (1 / 255);
-  gaussBlur(src, dst, tmp, W, H, Math.max(1, Math.round(7 * s * 0.55)), 2);
-  const out = new Uint8Array(N);
-  for (let i = 0; i < N; i++) out[i] = dst[i] >= 1 ? 255 : (dst[i] <= 0 ? 0 : ((dst[i] * 255 + 0.5) | 0));
-  U.uGreenBlur.value = makeR8Tex(out, W, H);
+  const preGb = _preBakes?.greenBlur;
+  if (preGb && preGb.data && preGb.w > 0 && preGb.h > 0) {
+    U.uGreenBlur.value = makeR8Tex(preGb.data, preGb.w, preGb.h);
+  } else {
+    const [W, H] = clampBakeDims(MOBILE ? 512 : 1024), N = W * H;
+    const sx = W / SW, sz = H / SD, s = (sx + sz) * 0.5;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
+    cx.fillStyle = '#fff';
+    const gp = new Path2D();
+    for (const g of GREEN) for (const r of g) { for (let i = 0; i < r.length; i++) { const x = (r[i][0] - SX0) * sx, y = (r[i][1] - SZ0) * sz; i ? gp.lineTo(x, y) : gp.moveTo(x, y); } gp.closePath(); }
+    cx.fill(gp, 'evenodd');
+    const rgba = cx.getImageData(0, 0, W, H).data; cv.width = cv.height = 0;
+    const src = new Float32Array(N), dst = new Float32Array(N), tmp = new Float32Array(N);
+    for (let i = 0; i < N; i++) src[i] = rgba[i << 2] * (1 / 255);
+    gaussBlur(src, dst, tmp, W, H, Math.max(1, Math.round(7 * s * 0.55)), 2);
+    const out = new Uint8Array(N);
+    for (let i = 0; i < N; i++) out[i] = dst[i] >= 1 ? 255 : (dst[i] <= 0 ? 0 : ((dst[i] * 255 + 0.5) | 0));
+    U.uGreenBlur.value = makeR8Tex(out, W, H);
+  }
 }
 _vpM('greenBlur', _vpt); _vpt = performance.now();
 await tick0();
-/* [SMOG v2] PETA EMISI SMOG N(x,z) — bucketed roads + O(N) separable box blur (nol 23k stroke calls, nol shadowBlur!) */
-{ const W = MOBILE ? 256 : 512, H = Math.round(W * SD / SW), N = W * H, s = W / SW, P = (x, z) => [(x - SX0) * s, (z - SZ0) * s];
-  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d', { willReadFrequently: true })]; };
-  const [cR, xR] = mk(); xR.fillStyle = '#000'; xR.fillRect(0, 0, W, H); xR.lineCap = 'butt'; xR.lineJoin = 'bevel'; xR.strokeStyle = '#fff';
-  const WT = c => /^(motorway|trunk)/.test(c) ? 1.0 : /^primary/.test(c) ? 0.8 : /^(busway|secondary)/.test(c) ? 0.55 : /^tertiary/.test(c) ? 0.32 : 0.12;
-  const rdBk = new Map();
-  for (let i = 0; i < ROADS.length; i++) {
-    const rd = ROADS[i], c = rd.r.c || '', p = rd.pl.p; if (!DRIVE_ANY(c) || p.length < 2) continue;
-    const al = Math.round(WT(c) * 0.55 * 20) / 20, lw = Math.max(1, Math.round((rd.r.w || 6) * s * 2.2 * 2) * 0.5);
-    const bk = al + ':' + lw; let bp = rdBk.get(bk); if (!bp) { bp = [al, lw, new Path2D()]; rdBk.set(bk, bp); }
-    const path = bp[2];
-    for (let j = 0; j < p.length; j++) { const [x, y] = P(p[j][0], p[j][1]); j ? path.lineTo(x, y) : path.moveTo(x, y); }
+/* [SMOG v2] PETA EMISI SMOG N(x,z) — prebaked R8 fast-path or bucketed fallback */
+{
+  const preSm = _preBakes?.smog;
+  if (preSm && preSm.data && preSm.w > 0 && preSm.h > 0) {
+    U.uSmogTex.value = makeR8Tex(preSm.data, preSm.w, preSm.h);
+    U.uSmogP.value.w = 1;
+  } else {
+    const W = MOBILE ? 256 : 512, H = Math.round(W * SD / SW), N = W * H, s = W / SW, P = (x, z) => [(x - SX0) * s, (z - SZ0) * s];
+    const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d', { willReadFrequently: true })]; };
+    const [cR, xR] = mk(); xR.fillStyle = '#000'; xR.fillRect(0, 0, W, H); xR.lineCap = 'butt'; xR.lineJoin = 'bevel'; xR.strokeStyle = '#fff';
+    const WT = c => /^(motorway|trunk)/.test(c) ? 1.0 : /^primary/.test(c) ? 0.8 : /^(busway|secondary)/.test(c) ? 0.55 : /^tertiary/.test(c) ? 0.32 : 0.12;
+    const rdBk = new Map();
+    for (let i = 0; i < ROADS.length; i++) {
+      const rd = ROADS[i], c = rd.r.c || '', p = rd.pl.p; if (!DRIVE_ANY(c) || p.length < 2) continue;
+      const al = Math.round(WT(c) * 0.55 * 20) / 20, lw = Math.max(1, Math.round((rd.r.w || 6) * s * 2.2 * 2) * 0.5);
+      const bk = al + ':' + lw; let bp = rdBk.get(bk); if (!bp) { bp = [al, lw, new Path2D()]; rdBk.set(bk, bp); }
+      const path = bp[2];
+      for (let j = 0; j < p.length; j++) { const [x, y] = P(p[j][0], p[j][1]); j ? path.lineTo(x, y) : path.moveTo(x, y); }
+    }
+    for (const [al, lw, path] of rdBk.values()) { xR.globalAlpha = al; xR.lineWidth = lw; xR.stroke(path); }
+    const rRaw = xR.getImageData(0, 0, W, H).data; cR.width = cR.height = 0;
+    const [cG, xG] = mk(); xG.fillStyle = '#000'; xG.fillRect(0, 0, W, H); xG.fillStyle = '#fff';
+    const gp = new Path2D();
+    for (const g of GREEN) for (const rg of g) { for (let j = 0; j < rg.length; j++) { const [x, y] = P(rg[j][0], rg[j][1]); j ? gp.lineTo(x, y) : gp.moveTo(x, y); } gp.closePath(); }
+    for (const g of WATERP) for (const rg of g) { for (let j = 0; j < rg.length; j++) { const [x, y] = P(rg[j][0], rg[j][1]); j ? gp.lineTo(x, y) : gp.moveTo(x, y); } gp.closePath(); }
+    xG.fill(gp, 'evenodd');
+    const gRaw = xG.getImageData(0, 0, W, H).data; cG.width = cG.height = 0;
+    const rSrc = new Float32Array(N), gSrc = new Float32Array(N), rBl = new Float32Array(N), gBl = new Float32Array(N), tmp = new Float32Array(N);
+    for (let i = 0; i < N; i++) { rSrc[i] = rRaw[i << 2] * (1 / 255); gSrc[i] = gRaw[i << 2] * (1 / 255); }
+    gaussBlur(rSrc, rBl, tmp, W, H, Math.max(1, Math.round(90 * s * 0.55)), 2);
+    gaussBlur(gSrc, gBl, tmp, W, H, Math.max(1, Math.round(120 * s * 0.55)), 2);
+    const smogBytes = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      const n = Math.min(1.6, Math.max(0.08, 0.42 + 1.25 * rBl[i] - 0.55 * gBl[i]));
+      smogBytes[i] = Math.max(0, Math.min(255, Math.round(n * 0.5 * 255)));
+    }
+    U.uSmogTex.value = makeR8Tex(smogBytes, W, H);
+    U.uSmogP.value.w = 1;
   }
-  for (const [al, lw, path] of rdBk.values()) { xR.globalAlpha = al; xR.lineWidth = lw; xR.stroke(path); }
-  const rRaw = xR.getImageData(0, 0, W, H).data; cR.width = cR.height = 0;
-  const [cG, xG] = mk(); xG.fillStyle = '#000'; xG.fillRect(0, 0, W, H); xG.fillStyle = '#fff';
-  const gp = new Path2D();
-  for (const g of GREEN) for (const rg of g) { for (let j = 0; j < rg.length; j++) { const [x, y] = P(rg[j][0], rg[j][1]); j ? gp.lineTo(x, y) : gp.moveTo(x, y); } gp.closePath(); }
-  for (const g of WATERP) for (const rg of g) { for (let j = 0; j < rg.length; j++) { const [x, y] = P(rg[j][0], rg[j][1]); j ? gp.lineTo(x, y) : gp.moveTo(x, y); } gp.closePath(); }
-  xG.fill(gp, 'evenodd');
-  const gRaw = xG.getImageData(0, 0, W, H).data; cG.width = cG.height = 0;
-  const rSrc = new Float32Array(N), gSrc = new Float32Array(N), rBl = new Float32Array(N), gBl = new Float32Array(N), tmp = new Float32Array(N);
-  for (let i = 0; i < N; i++) { rSrc[i] = rRaw[i << 2] * (1 / 255); gSrc[i] = gRaw[i << 2] * (1 / 255); }
-  gaussBlur(rSrc, rBl, tmp, W, H, Math.max(1, Math.round(90 * s * 0.55)), 2);
-  gaussBlur(gSrc, gBl, tmp, W, H, Math.max(1, Math.round(120 * s * 0.55)), 2);
-  const [cN, xN] = mk(), img = xN.createImageData(W, H), o = img.data;
-  for (let i = 0; i < N; i++) { const n = Math.min(1.6, Math.max(0.08, 0.42 + 1.25 * rBl[i] - 0.55 * gBl[i])), v = Math.round(n * 0.5 * 255); const q = i << 2; o[q] = o[q + 1] = o[q + 2] = v; o[q + 3] = 255; }
-  xN.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(cN); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-  U.uSmogTex.value = t; U.uSmogP.value.w = 1; window.__smogMap = cN; }
+}
 _vpM('smogBake', _vpt); _vpt = performance.now();
 /* [GROUND v2] muat atlas tekstur tanah SETELAH frame pertama (tidak menahan loading). Strip vertikal 4×512² -> DataArrayTexture + mipmap.
    Tier 0 / ?nogtex: tetap prosedural. Gagal muat -> diam, jalur prosedural tetap. */
@@ -2151,10 +2296,20 @@ if (GPU.tier >= 1 && !/[?&]nogtex/.test(location.search)) setTimeout(async () =>
 _vpM('greenBake', _vpt); _vpt = performance.now();
 await tick0();
 
-U.uLUTex.value = (() => { const COL = { 1: '#b2987d', 2: '#bab5ab', 3: '#c4c1b6', 4: '#889476', 5: '#c0b29c', 6: '#a58a6d', 7: '#7d9470', 8: '#8d8984', 9: '#c6c1b5' };
+U.uLUTex.value = (() => {
+  const preLu = _preBakes?.lu;
+  if (preLu && preLu.data && preLu.w > 0 && preLu.h > 0) {
+    const t = new THREE.DataTexture(preLu.data, preLu.w, preLu.h, THREE.RGBAFormat, THREE.UnsignedByteType);
+    t.flipY = false; t.colorSpace = THREE.NoColorSpace;
+    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  }
+  const COL = { 1: '#b2987d', 2: '#bab5ab', 3: '#c4c1b6', 4: '#889476', 5: '#c0b29c', 6: '#a58a6d', 7: '#7d9470', 8: '#8d8984', 9: '#c6c1b5' };
   const arr = (DX.lu?.d || []).map(l => ({ t: l.t, r: pts2(l.r) })).sort((a, b) => Math.abs(areaR(b.r)) - Math.abs(areaR(a.r)));
   const t = bakeCanvas((cx, P, s, W, H) => { cx.clearRect(0, 0, W, H); for (const l of arr) { cx.fillStyle = COL[l.t] || '#000'; cx.fill(pathOf([l.r], P)); } }, 1024);
-  t.format = THREE.RGBAFormat; return t; })();
+  t.format = THREE.RGBAFormat; return t;
+})();
 _vpM('luBake', _vpt); _vpt = performance.now();
 
 /* ---------- pagar, dinding, pagar hidup (barrier OSM) ---------- */

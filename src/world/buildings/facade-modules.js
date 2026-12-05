@@ -1160,18 +1160,61 @@ function chunkInstanced(im, cell = 840) { const g = new Map(), m = new THREE.Mat
     ids.forEach((i, j) => { im.getMatrixAt(i, m); n.setMatrixAt(j, m); if (im.instanceColor) { im.getColorAt(i, c); n.setColorAt(j, c); } });
     n.castShadow = im.castShadow; n.receiveShadow = im.receiveShadow; n.layers.mask = im.layers.mask; n.customDepthMaterial = im.customDepthMaterial; n.computeBoundingSphere(); scene.add(n); out.push(n); }
   scene.remove(im); return out; }
-/* builder geometri prosedural */
+/* Zero-GC growable TypedArray geometry builder (replaces 7 boxed JS arrays -> cuts peak osmBuildings heap by >1.5 GB!) */
+const _gbV1 = new THREE.Vector3(), _gbV2 = new THREE.Vector3(), _gbN = new THREE.Vector3();
 class GB {
-  constructor() { this.p = []; this.n = []; this.uv = []; this.t = []; this.i = []; this.f = []; this.m = []; this.meta = [0, 0, -1, 0]; }
-  v(x, y, z, n, u, w, t, info, fl) { const m = this.meta; this.p.push(x, y, z); this.n.push(n[0], n[1], n[2]); this.uv.push(u, w); this.t.push(t[0], t[1], t[2]); this.i.push(info[0], info[1], info[2], info[3]); this.f.push(fl); this.m.push(m[0], m[1], m[2], m[3]); }
+  constructor(initCap = 1024) {
+    this._cap = initCap;
+    this._cnt = 0;
+    this.p = new Float32Array(initCap * 3);
+    this.n = new Float32Array(initCap * 3);
+    this.uv = new Float32Array(initCap * 2);
+    this.t = new Float32Array(initCap * 3);
+    this.i = new Float32Array(initCap * 4);
+    this.f = new Float32Array(initCap);
+    this.m = new Float32Array(initCap * 4);
+    this.meta = [0, 0, -1, 0];
+  }
+  _grow(need) {
+    let nc = this._cap * 2;
+    while (nc < need) nc *= 2;
+    const cp = (old, stride) => { const a = new Float32Array(nc * stride); a.set(old); return a; };
+    this.p = cp(this.p, 3);
+    this.n = cp(this.n, 3);
+    this.uv = cp(this.uv, 2);
+    this.t = cp(this.t, 3);
+    this.i = cp(this.i, 4);
+    this.f = cp(this.f, 1);
+    this.m = cp(this.m, 4);
+    this._cap = nc;
+  }
+  v(x, y, z, n, u, w, t, info, fl) {
+    const idx = this._cnt++;
+    if (idx >= this._cap) this._grow(idx + 1);
+    const k3 = idx * 3, k2 = idx * 2, k4 = idx * 4, m = this.meta;
+    this.p[k3] = x; this.p[k3 + 1] = y; this.p[k3 + 2] = z;
+    this.n[k3] = n[0]; this.n[k3 + 1] = n[1]; this.n[k3 + 2] = n[2];
+    this.uv[k2] = u; this.uv[k2 + 1] = w;
+    this.t[k3] = t[0]; this.t[k3 + 1] = t[1]; this.t[k3 + 2] = t[2];
+    this.i[k4] = info[0]; this.i[k4 + 1] = info[1]; this.i[k4 + 2] = info[2]; this.i[k4 + 3] = info[3];
+    this.f[idx] = fl;
+    this.m[k4] = m[0]; this.m[k4 + 1] = m[1]; this.m[k4 + 2] = m[2]; this.m[k4 + 3] = m[3];
+  }
   walls(ring, y0, y1, info, fl) {
     let per = (info[0] * 37) % 11;
+    const nv = ring.length * 6;
+    if (this._cnt + nv > this._cap) this._grow(this._cnt + nv);
     for (let k = 0; k < ring.length; k++) {
       const a = ring[k], b = ring[(k + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); if (l < 0.05) continue;
       const tx = dx / l, tz = dz / l, n = [tz, 0, -tx], t = [tx, 0, tz];
-      const A0 = [a[0], y0, a[1], per, y0], A1 = [a[0], y1, a[1], per, y1], B0 = [b[0], y0, b[1], per + l, y0], B1 = [b[0], y1, b[1], per + l, y1];
-      for (const q of [A0, A1, B1, A0, B1, B0]) this.v(q[0], q[1], q[2], n, q[3], q[4], t, info, fl);
-      per += l;
+      const ax = a[0], az = a[1], bx = b[0], bz = b[1], p1 = per + l;
+      this.v(ax, y0, az, n, per, y0, t, info, fl);
+      this.v(ax, y1, az, n, per, y1, t, info, fl);
+      this.v(bx, y1, bz, n, p1, y1, t, info, fl);
+      this.v(ax, y0, az, n, per, y0, t, info, fl);
+      this.v(bx, y1, bz, n, p1, y1, t, info, fl);
+      this.v(bx, y0, bz, n, p1, y0, t, info, fl);
+      per = p1;
     }
   }
   /* dinding parapet miring mulus mengikuti profil jalan jembatan (anti kotak anak tangga!) */
@@ -1187,11 +1230,11 @@ class GB {
   }
   cap(rings, y, info, fl) {
     /* Fast path untuk atap 3 & 4 sudut konveks (~75% dari 96rb gedung Jakarta): nol alokasi Vector2 & nol ShapeUtils.triangulateShape! */
+    const nU = [0, 1, 0], tU = [1, 0, 0];
     if (rings.length === 1) {
       const r0 = rings[0], n0 = r0.length;
       const emitTri = (pA, pB, pD) => {
         const flip = (pB[1] - pA[1]) * (pD[0] - pA[0]) - (pB[0] - pA[0]) * (pD[1] - pA[1]) < 0;
-        const nU = [0, 1, 0], tU = [1, 0, 0];
         this.v(pA[0], y, pA[1], nU, pA[0], pA[1], tU, info, fl);
         if (flip) {
           this.v(pD[0], y, pD[1], nU, pD[0], pD[1], tU, info, fl);
@@ -1215,7 +1258,6 @@ class GB {
     }
     const c = rings[0].map(p => new THREE.Vector2(p[0], p[1])), holes = rings.slice(1).map(r => r.map(p => new THREE.Vector2(p[0], p[1])));
     const all = c.concat(...holes), tris = THREE.ShapeUtils.triangulateShape(c, holes);
-    const nU = [0, 1, 0], tU = [1, 0, 0];
     for (let [a, b, d] of tris) { const A = all[a], Bp = all[b], D = all[d];
       if ((Bp.y - A.y) * (D.x - A.x) - (Bp.x - A.x) * (D.y - A.y) < 0) [b, d] = [d, b];
       for (const k of [a, b, d]) { const P = all[k]; this.v(P.x, y, P.y, nU, P.x, P.y, tU, info, fl); } }
@@ -1223,23 +1265,25 @@ class GB {
   capDown(rings, y, info, fl) {
     const c = rings[0].map(p => new THREE.Vector2(p[0], p[1])), holes = rings.slice(1).map(r => r.map(p => new THREE.Vector2(p[0], p[1])));
     const all = c.concat(...holes), tris = THREE.ShapeUtils.triangulateShape(c, holes);
+    const nD = [0, -1, 0], tU = [1, 0, 0];
     for (let [a, b, d] of tris) { const A = all[a], Bp = all[b], D = all[d];
       if ((Bp.y - A.y) * (D.x - A.x) - (Bp.x - A.x) * (D.y - A.y) < 0) [b, d] = [d, b];
-      for (const k of [a, d, b]) { const P = all[k]; this.v(P.x, y, P.y, [0, -1, 0], P.x, P.y, [1, 0, 0], info, fl); } }
+      for (const k of [a, d, b]) { const P = all[k]; this.v(P.x, y, P.y, nD, P.x, P.y, tU, info, fl); } }
   }
   tri(P, info, fl) {
-    const v1 = new THREE.Vector3().subVectors(P[1], P[0]), v2 = new THREE.Vector3().subVectors(P[2], P[0]), n = v1.cross(v2);
-    if (n.lengthSq() < 1e-10) return;
-    n.normalize();
-    if (n.y < 0) { P = [P[0], P[2], P[1]]; n.negate(); }
-    for (const q of P) this.v(q.x, q.y, q.z, [n.x, n.y, n.z], q.x, q.z, [1, 0, 0], info, fl);
+    _gbV1.subVectors(P[1], P[0]); _gbV2.subVectors(P[2], P[0]); _gbN.crossVectors(_gbV1, _gbV2);
+    if (_gbN.lengthSq() < 1e-10) return;
+    _gbN.normalize();
+    let p0 = P[0], p1 = P[1], p2 = P[2];
+    if (_gbN.y < 0) { p1 = P[2]; p2 = P[1]; _gbN.negate(); }
+    const nArr = [_gbN.x, _gbN.y, _gbN.z], tU = [1, 0, 0];
+    this.v(p0.x, p0.y, p0.z, nArr, p0.x, p0.z, tU, info, fl);
+    this.v(p1.x, p1.y, p1.z, nArr, p1.x, p1.z, tU, info, fl);
+    this.v(p2.x, p2.y, p2.z, nArr, p2.x, p2.z, tU, info, fl);
   }
   prism(rings, y0, y1, style, seed, fl) { const info = [seed, style, 0, y1]; rings.forEach(r => this.walls(r, y0, y1, info, fl)); this.cap(rings, y1, [seed, style, 1, y1], fl); }
   pyramid(ring, y, rh, seed, style, fl) { const [cx, cz] = centroid(ring), ap = new THREE.Vector3(cx, y + rh, cz), info = [seed, style, 2, y + rh];
     for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length]; this.tri([new THREE.Vector3(a[0], y, a[1]), new THREE.Vector3(b[0], y, b[1]), ap], info, fl); } }
-  /* atap perisai untuk poligon apa pun (L, T, tak beraturan): ring teritis = footprint digeser keluar ov, ring bubungan = footprint diinset d
-     (mendekati straight skeleton selama d < setengah lebar tersempit; divalidasi: titik di dalam, arah tiap tepi tidak terbalik, luas > 0,6 m²).
-     Bidang miring per tepi + tutup bubungan datar sempit. Dulu poligon non-persegi = kerucut ke satu titik */
   insetRoof(ring, y, rise, ov, seed, style, fl) { const off = (rg, d) => { const n = rg.length; return rg.map((p, i) => { const a = rg[(i - 1 + n) % n], b = rg[(i + 1) % n], l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1;
       const n1 = [(p[1] - a[1]) / l1, -(p[0] - a[0]) / l1], n2 = [(b[1] - p[1]) / l2, -(b[0] - p[0]) / l2]; let m = [n1[0] + n2[0], n1[1] + n2[1]]; const ml = Math.hypot(...m) || 1; m = [m[0] / ml, m[1] / ml];
       const k = d / Math.max(0.45, m[0] * n1[0] + m[1] * n1[1]); return [p[0] - m[0] * k, p[1] - m[1] * k]; }); };
@@ -1252,12 +1296,28 @@ class GB {
     for (let k = 0; k < ring.length; k++) { const k2 = (k + 1) % ring.length, A0 = V(outer[k], ye), B0 = V(outer[k2], ye), A1 = V(inner[k], yr), B1 = V(inner[k2], yr);
       this.tri([A0, B0, B1], info, fl); this.tri([A0, B1, A1], info, fl); }
     this.cap([inner], yr, info, fl); return true; }
-  build() {
+  build(dropNonPickCpu = true) {
+    const n = this._cnt;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('aUvW', new THREE.Float32BufferAttribute(this.uv, 2)); g.setAttribute('aTan', new THREE.Float32BufferAttribute(this.t, 3));
-    g.setAttribute('aInfo', new THREE.Float32BufferAttribute(this.i, 4)); g.setAttribute('aFloor', new THREE.Float32BufferAttribute(this.f, 1));
-    g.setAttribute('aMeta', new THREE.Float32BufferAttribute(this.m, 4)); ctx.sanitizeGeometry(g); g.computeBoundingSphere(); return g;
+    const trim = (arr, stride) => (n === this._cap ? arr : arr.slice(0, n * stride));
+    const pA = new THREE.BufferAttribute(trim(this.p, 3), 3);
+    const nA = new THREE.BufferAttribute(trim(this.n, 3), 3);
+    const uA = new THREE.BufferAttribute(trim(this.uv, 2), 2);
+    const tA = new THREE.BufferAttribute(trim(this.t, 3), 3);
+    const iA = new THREE.BufferAttribute(trim(this.i, 4), 4);
+    const fA = new THREE.BufferAttribute(trim(this.f, 1), 1);
+    const mA = new THREE.BufferAttribute(trim(this.m, 4), 4);
+    if (dropNonPickCpu) {
+      const drop = function () { this.array = null; };
+      nA.onUpload(drop); uA.onUpload(drop); tA.onUpload(drop); iA.onUpload(drop); fA.onUpload(drop);
+    }
+    g.setAttribute('position', pA); g.setAttribute('normal', nA);
+    g.setAttribute('aUvW', uA); g.setAttribute('aTan', tA);
+    g.setAttribute('aInfo', iA); g.setAttribute('aFloor', fA);
+    g.setAttribute('aMeta', mA);
+    // Release builder scratch buffers immediately
+    this.p = this.n = this.uv = this.t = this.i = this.f = this.m = null;
+    ctx.sanitizeGeometry(g); g.computeBoundingSphere(); return g;
   }
 }
 

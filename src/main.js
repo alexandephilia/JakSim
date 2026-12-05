@@ -45,8 +45,9 @@ import { initCameraPickingHud } from './ui/camera-picking-hud.js';
 import { initShadowsWindAQ } from './loop/shadows-wind-aq.js';
 import { initAudio } from './audio/audio-engine.js';
 import { initFrameLoop } from './loop/frame-loop.js';
-import { loadPrebakedAssets } from './core/compiled-loader.js';
+import { createTileDecodePool, loadPrebakedAssets } from './core/compiled-loader.js';
 import { createResourceRegistry } from './core/resource-registry.js';
+import { createTileStreamManager } from './world/tile-stream-manager.js';
 
 // css-ok: main.css sudah terpasang (import di atas dievaluasi lebih dulu); fonts-ok: font loader siap atau timeout 1,2 dtk
 document.documentElement.classList.add('css-ok');
@@ -120,11 +121,14 @@ async function boot() {
   };
 
   await step('dom', () => initDom(ctx));
-  const prebakedPromise = loadPrebakedAssets(import.meta.env?.BASE_URL || './');
+  ctx.tileDecodePool = createTileDecodePool(2);
+  ctx.resources.createScope('core').trackCleanup(() => ctx.tileDecodePool?.dispose?.());
+  const prebakedPromise = loadPrebakedAssets(import.meta.env?.BASE_URL || './', ctx.tileDecodePool);
   await step('osmData', () => initOsmData(ctx));
   ctx.PREBAKED = await prebakedPromise;
   await step('math', () => initMath(ctx));
   await step('renderer', () => initRenderer(ctx));
+  ctx.tileStream = createTileStreamManager(ctx);
   await step('buildingMat', () => initBuildingMat(ctx));
   await step('facadeModules', () => initFacadeModules(ctx));
   await step('ground', () => initGround(ctx));
@@ -134,11 +138,7 @@ async function boot() {
   await step('coreLandmarks', () => {
     initIstanaMA(ctx);
     initKatedralIstiqlalHI(ctx);
-    initBantengWave1(ctx);
-    initTomangCideng(ctx);
-    initPodomoroCity(ctx);
-    initMonasParkAndBI(ctx);
-    initMonasSouthAndRing(ctx);
+    if (ctx.LMK?.bins?.size) ctx.LMK.flush();
   });
   await step('vegAndBakes', () => initVegetationAndBakes(ctx));
   await step('traffic', () => initTraffic(ctx));
@@ -164,6 +164,11 @@ async function boot() {
   // Stage 1: Budgeted post-reveal hydration (yields between modules so user can pan/zoom immediately)
   const yieldFrame = () => new Promise(r => requestAnimationFrame(r));
   const stage1Tasks = [
+    ['bantengWave1', () => initBantengWave1(ctx)],
+    ['tomangCideng', () => initTomangCideng(ctx)],
+    ['podomoroCity', () => initPodomoroCity(ctx)],
+    ['monasParkBI', () => initMonasParkAndBI(ctx)],
+    ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
     ['centralPark', () => initCentralPark(ctx)],
     ['heritageNW', () => initHeritageNorthWest(ctx)],
     ['tamanAnggrek', () => initTamanAnggrekTrisakti(ctx)],
@@ -181,6 +186,7 @@ async function boot() {
     ['monasHIPlazas', () => initMonasHIPlazas(ctx)],
     ['lmkFlushStage1', () => {
       if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+      ctx.flushStage1Trees?.();
       ctx.rebuildPickIndex?.();
     }],
     ['streetFurniture', () => initStreetFurniture(ctx)],
@@ -199,6 +205,7 @@ async function boot() {
     }
     const spEl = ctx.$?.('#sp');
     if (spEl) spEl.textContent = (ctx.PEDS?.length || 0).toLocaleString('id-ID');
+    ctx.freezeStaticMatrices?.();
     ctx.state.hydrationDone = true;
     ctx.state._rescanShadows = true;
     ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
