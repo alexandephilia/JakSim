@@ -674,8 +674,8 @@ addEventListener('resize', () => {
 });
 
 const clock = new THREE.Clock(); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; ctx.state.frame = 0; let lastG = null;
-/* ---------- AQ 2.2: ANTI-PANIC GOVERNOR + EXT_disjoint_timer_query_webgl2 8-QUERY RING ---------- */
-const AQ = { t0: performance.now(), last: performance.now(), acc: 0, n: 0, lvl: 0, good: 0, off: /noaq/.test(location.search), base: { vol: CFG.vol, ao: CFG.ao, dynEvery: CFG.dynEvery, volN: CFG.volN, cloudSteps: CFG.cloudSteps, cloudMaxPerPx: CFG.cloudMaxPerPx, cirrusLayers: CFG.cirrusLayers }, floor: 0, upAt: -1e9, aoK: CFG.ao ? 1 : 0, volK: CFG.vol ? 1 : 0, gpuMs: 0, shadowGpuMs: 0, postGpuMs: 0, passGpuMs: {}, gpuAcc: 0, gpuN: 0 };
+/* ---------- AQ 3.0: DUAL CPU/GPU ANTI-PANIC GOVERNOR + EXT_disjoint_timer_query_webgl2 24-QUERY RING ---------- */
+const AQ = { t0: performance.now(), last: performance.now(), acc: 0, n: 0, lvl: 0, cpuLvl: 0, good: 0, cpuBad: 0, cpuGood: 0, off: /noaq/.test(location.search), base: { vol: CFG.vol, ao: CFG.ao, dynEvery: CFG.dynEvery, volN: CFG.volN, cloudSteps: CFG.cloudSteps, cloudMaxPerPx: CFG.cloudMaxPerPx, cirrusLayers: CFG.cirrusLayers }, floor: 0, upAt: -1e9, aoK: CFG.ao ? 1 : 0, volK: CFG.vol ? 1 : 0, gpuMs: 0, cpuMs: 0, shadowGpuMs: 0, postGpuMs: 0, passGpuMs: {}, gpuAcc: 0, gpuN: 0, cpuAcc: 0, cpuN: 0 };
 const _gpuGl = renderer.getContext();
 let _gpuTimerExt = null;
 try {
@@ -795,7 +795,8 @@ function updateFpsTitle() {
   if (!el) return;
   const wgpu = GPU.webgpu?.probed ? ` · WebGPU:${GPU.webgpu.vendor || 'ok'}` : '';
   const gpuTxt = AQ.gpuMs > 0 ? ` · GPU ${AQ.gpuMs.toFixed(1)}ms` : '';
-  el.title = `${GPU.profile} · T${GPU.tier} (${GPU.name}, ${GPU.cores}c${wgpu}) · AQ L${AQ.lvl}${gpuTxt} · DPR ${CFG.dpr.toFixed(2)} · MSAA ${CFG.msaa}x · SH ${CFG.shadow}/${CFG.dynShadow}`;
+  const cpuTxt = AQ.cpuMs > 0 ? ` · CPU ${AQ.cpuMs.toFixed(1)}ms` : '';
+  el.title = `${GPU.profile} · T${GPU.tier} (${GPU.name}, ${GPU.cores}c${wgpu}) · AQ G${AQ.lvl}/C${AQ.cpuLvl}${cpuTxt}${gpuTxt} · DPR ${CFG.dpr.toFixed(2)} · MSAA ${CFG.msaa}x · SH ${CFG.shadow}/${CFG.dynShadow}`;
 }
 function applyPendD() {
   const d = AQ.pendD; AQ.pendD = 0;
@@ -813,55 +814,83 @@ function applyPendD() {
 }
 function applyQ(l) {
   AQ.lvl = l;
-  /* Progressive GPU shedding across L0..L3: turunkan cloud raymarch, cirrus, sample volumetrik, & AO secara halus tanpa pernah mematikan godrays (mencegah blink ON/OFF L2<->L3)! */
+  /* Progressive GPU shedding across L0..L3: shed heavy raymarch/bokeh passes BEFORE touching DPR, never kill godrays! */
   CFG.vol = AQ.base.vol;
   CFG.ao = l >= 3 ? false : AQ.base.ao;
   CFG.volN = l >= 3 ? Math.max(8, AQ.base.volN - 8)
     : l >= 2 ? Math.min(AQ.base.volN, Math.max(10, AQ.base.volN - 4))
     : l >= 1 ? Math.min(AQ.base.volN, Math.max(8, AQ.base.volN - 2))
     : AQ.base.volN;
-  CFG.dynEvery = AQ.base.dynEvery + (l >= 2 ? 2 : l >= 1 ? 1 : 0);
+  CFG.dynEvery = AQ.base.dynEvery + Math.max(l >= 2 ? 2 : l >= 1 ? 1 : 0, AQ.cpuLvl || 0);
   CFG.cloudSteps = l >= 3 ? Math.max(18, Math.round(AQ.base.cloudSteps * 0.62)) : l >= 2 ? Math.max(22, Math.round(AQ.base.cloudSteps * 0.74)) : l >= 1 ? Math.max(26, Math.round(AQ.base.cloudSteps * 0.86)) : AQ.base.cloudSteps;
   CFG.cloudMaxPerPx = l >= 3 ? 2 : AQ.base.cloudMaxPerPx;
   CFG.cirrusLayers = l >= 2 ? 1 : AQ.base.cirrusLayers;
+  if (ctx.BOKEH_PASS) ctx.BOKEH_PASS.fastMode = l >= 2;
   if (cloudOvlPass?.setScale) cloudOvlPass.setScale(l >= 3 ? 0.78 : l >= 2 ? 0.85 : l >= 1 ? 0.92 : 1.0);
-  const dScale = l >= 3 ? 0.78 : l >= 2 ? 0.92 : 1.0;
+  const dScale = l >= 3 ? 0.80 : l >= 2 ? 0.94 : 1.0;
   const dMin = GPU.tier >= 2 ? 1.0 : 0.80;
   const d = Math.max(dMin, CFG.dprMax * dScale);
   if (Math.abs(d - CFG.dpr) > 0.02) { AQ.pendD = d; AQ.pendAt = performance.now(); if (!AQ.live) applyPendD(); }
   updateFpsTitle();
 }
+function applyCpuQ(cl) {
+  AQ.cpuLvl = Math.max(0, Math.min(2, cl));
+  CFG.dynEvery = AQ.base.dynEvery + Math.max(AQ.lvl >= 2 ? 2 : AQ.lvl >= 1 ? 1 : 0, AQ.cpuLvl);
+  updateFpsTitle();
+}
 updateFpsTitle();
 try { localStorage.removeItem('dio.aq'); } catch (e) {}
-function stepAQ() {
+function stepAQ(workMs = 0) {
   const now = performance.now();
   if (ctx.state.__warming) { AQ.t0 = now; AQ.last = now; AQ.stillAt = now; return; }
   const c = CAM.cur, g = CAM.goal, mv = Math.hypot(g.x - c.x, g.z - c.z) > viewH(c.zoom) * 0.015 || Math.abs(g.zoom - c.zoom) > c.zoom * 0.01 || Math.abs(g.yaw - c.yaw) > 0.01;
   if (mv) AQ.stillAt = now;
   if (AQ.pendD && !mv && (now - (AQ.stillAt || now)) >= 1200) applyPendD();
   const rdt = now - AQ.last; AQ.last = now;
-  if (document.hidden) { AQ.acc = 0; AQ.n = 0; AQ.gpuAcc = 0; AQ.gpuN = 0; AQ.hitch = 0; return; }
+  if (document.hidden) { AQ.acc = 0; AQ.n = 0; AQ.gpuAcc = 0; AQ.gpuN = 0; AQ.cpuAcc = 0; AQ.cpuN = 0; AQ.hitch = 0; return; }
+  if (workMs > 0 && Number.isFinite(workMs)) {
+    const cw = Math.min(workMs, 150);
+    AQ.cpuMs = AQ.cpuMs > 0 ? AQ.cpuMs * 0.88 + cw * 0.12 : cw;
+    AQ.cpuAcc += cw; AQ.cpuN++;
+  }
   if (AQ.off || now - AQ.t0 < 1500) return;
   const crdt = Math.min(rdt, 250);
   if (rdt > 120) {
     AQ.hitch = (AQ.hitch || 0) + 1;
-    if (AQ.hitch >= 3 && AQ.lvl < 3 && now - (AQ.chg || 0) > 3000) {
-      AQ.hitch = 0; AQ.chg = now; applyQ(AQ.lvl + 1); AQ.good = 0;
+    if (AQ.hitch >= 3 && now - (AQ.chg || 0) > 3000) {
+      AQ.hitch = 0; AQ.chg = now;
+      /* Route severe hitches to CPU shedding first when CPU work dominates, else GPU shedding */
+      if (AQ.cpuMs > 14 && AQ.cpuLvl < 2) applyCpuQ(AQ.cpuLvl + 1);
+      else if (AQ.lvl < 3) { applyQ(AQ.lvl + 1); AQ.good = 0; }
     }
   }
   AQ.real = AQ.real ? AQ.real * 0.88 + crdt * 0.12 : crdt;
   AQ.acc += crdt; AQ.n++; if (AQ.acc < 1500) return;
   const fps = 1000 * AQ.n / AQ.acc; AQ.acc = 0; AQ.n = 0; AQ.hitch = 0;
   const gpuAvg = AQ.gpuN >= 4 ? (AQ.gpuAcc / AQ.gpuN) : 0; AQ.gpuAcc = 0; AQ.gpuN = 0;
-  if (AQ.gpuMs > 0) updateFpsTitle();
+  const cpuAvg = AQ.cpuN >= 4 ? (AQ.cpuAcc / AQ.cpuN) : AQ.cpuMs; AQ.cpuAcc = 0; AQ.cpuN = 0;
+  if (AQ.gpuMs > 0 || AQ.cpuMs > 0) updateFpsTitle();
   const cap = CFG.fpsCap || 60;
   const budgetMs = 1000 / Math.max(15, cap);
   const lowFps = Math.min(T4(24, 30, 38, 42), Math.round(cap * 0.76));
   const hiFps = Math.min(T4(38, 44, 50, 52), Math.round(cap * 0.90));
-  const gpuHot = gpuAvg > 0 && gpuAvg > budgetMs * 0.92;
+  /* 1) Independent CPU bottleneck shedding (sim cadence & streaming budget, zero visual/DPR degradation!) */
+  const cpuHot = cpuAvg > budgetMs * 0.72;
+  const cpuCool = cpuAvg < budgetMs * 0.45;
+  if (cpuHot && AQ.cpuLvl < 2 && (++AQ.cpuBad >= 2) && now - (AQ.cpuChg || 0) > 4000) {
+    AQ.cpuBad = 0; AQ.cpuGood = 0; AQ.cpuChg = now; applyCpuQ(AQ.cpuLvl + 1);
+  } else if (cpuCool && AQ.cpuLvl > 0 && (++AQ.cpuGood >= 2) && now - (AQ.cpuChg || 0) > 6000) {
+    AQ.cpuBad = 0; AQ.cpuGood = 0; AQ.cpuChg = now; applyCpuQ(AQ.cpuLvl - 1);
+  } else {
+    if (!cpuHot) AQ.cpuBad = 0;
+    if (!cpuCool) AQ.cpuGood = 0;
+  }
+  /* 2) GPU bottleneck shedding (never degrade GPU quality/DPR when bottleneck is pure CPU!) */
+  const gpuHot = gpuAvg > 0 && gpuAvg > budgetMs * 0.90;
   const gpuCool = gpuAvg <= 0 || gpuAvg < budgetMs * 0.66;
-  if ((fps < lowFps || gpuHot) && AQ.lvl < 3 && (AQ.bad = (AQ.bad || 0) + 1) >= 3 && now - (AQ.chg || 0) > 6000) { AQ.bad = 0; AQ.chg = now; applyQ(AQ.lvl + 1); AQ.good = 0; }
-  else if (fps > hiFps && gpuCool && AQ.lvl > 0 && now - (AQ.chg || 0) > 8000) { AQ.bad = 0; if (++AQ.good >= 2) { applyQ(AQ.lvl - 1); AQ.good = 0; AQ.upAt = now; AQ.chg = now; } } else { AQ.good = 0; if (fps >= lowFps && !gpuHot) AQ.bad = 0; } }
+  const fpsGpuSlow = fps < lowFps && (gpuAvg > 0 ? gpuAvg > budgetMs * 0.75 : !cpuHot);
+  if ((gpuHot || fpsGpuSlow) && AQ.lvl < 3 && (AQ.bad = (AQ.bad || 0) + 1) >= 3 && now - (AQ.chg || 0) > 6000) { AQ.bad = 0; AQ.chg = now; applyQ(AQ.lvl + 1); AQ.good = 0; }
+  else if (fps > hiFps && gpuCool && AQ.lvl > 0 && now - (AQ.chg || 0) > 8000) { AQ.bad = 0; if (++AQ.good >= 2) { applyQ(AQ.lvl - 1); AQ.good = 0; AQ.upAt = now; AQ.chg = now; } } else { AQ.good = 0; if (!fpsGpuSlow && !gpuHot) AQ.bad = 0; } }
 /* Zoom-adaptive GTAO: berdimensi tegas dari overview (0.42) hingga close-up (0.56) agar seluruh kota punya volume 3D mantap! */
 function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
   const aoWant = (CFG.ao && ctx.state.AO_ON && AQ.lvl < 2 && !CFG.fastMobile) ? 1 : 0;
@@ -936,8 +965,6 @@ function getResourceInventory() {
   addRt('vol.rtM', volPass?.rtM);
   addRt('vol.hV0', volPass?.hV?.[0]);
   addRt('vol.hV1', volPass?.hV?.[1]);
-  addRt('vol.hF0', volPass?.hF?.[0]);
-  addRt('vol.hF1', volPass?.hF?.[1]);
   addRt('taa.h0', ctx.taa?.hist?.[0]);
   addRt('taa.h1', ctx.taa?.hist?.[1]);
   addRt('smaa.edges', ctx.smaa?.edgesRT);

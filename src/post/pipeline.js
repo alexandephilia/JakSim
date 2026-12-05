@@ -20,9 +20,20 @@ const sceneRT = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
 sceneRT.depthTexture.minFilter = THREE.NearestFilter;
 sceneRT.depthTexture.magFilter = THREE.NearestFilter;
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
-  type: RT_TYPE, samples: 0, depthBuffer: false
+  type: RT_TYPE, samples: 0, depthBuffer: false,
 }));
 composer.setPixelRatio(CFG.dpr); composer.setSize(innerWidth, innerHeight);
+/* Zero-copy sceneRT handoff guard: ensures sceneRT is NEVER swapped into writeBuffer by downstream passes (zero WebGL2 depth feedback loops!) */
+const _origSwapBuffers = composer.swapBuffers.bind(composer);
+composer.swapBuffers = function () {
+  if (this.readBuffer === sceneRT) {
+    const nextRead = this.writeBuffer;
+    this.readBuffer = nextRead;
+    this.writeBuffer = (nextRead === this.renderTarget1) ? this.renderTarget2 : this.renderTarget1;
+    return;
+  }
+  _origSwapBuffers();
+};
 /* [WAVE 2 #1] DYNAMIC 128x128 RGBA8 WORLD WEATHER LUT (R=cloudShade on y=uClY, G=wetAt, B=rainAt*0.5, A=1)
    Replaces 12-cloud + 16-rain-cell per-fragment/per-vertex loops with ONE bilinear textureLod fetch across the entire city! */
 class WeatherLUTPass extends Pass {
@@ -143,6 +154,15 @@ class SceneRenderPass extends Pass {
     this.lastCalls = renderer.info.render.calls;
     this.lastTris = renderer.info.render.triangles;
     renderer.autoClear = oldAutoClear;
+    /* Zero-copy bypass when CFG.msaa === 0 & GTAO off & a swapping post-pass runs before CloudOverlayPass (saves 1 full-res HDR copy/frame!) */
+    const hasSwapBeforeCloud = Boolean(sscsPass?.enabled || (volPass?.enabled && U.uVolOn.value >= 0.5) || taa?.enabled || SANE?.enabled);
+    if (CFG.msaa === 0 && !this.renderToScreen && !gtao?.enabled && hasSwapBeforeCloud) {
+      this.needsSwap = false;
+      composer.readBuffer = this.rt;
+      composer.writeBuffer = composer.renderTarget1;
+      return;
+    }
+    this.needsSwap = true;
     this.blitMat.uniforms.tCol.value = this.rt.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.blitQ.render(renderer);
@@ -266,9 +286,9 @@ const sscsPass = new ShaderPass({
           /* Static screen-space Interleaved Gradient Noise -> nol buzz/kedip saat kamera diam! */
           float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           float occ = 0.0;
-          for (int i = 1; i <= 6; i++) {
+          for (int i = 1; i <= 4; i++) {
             float fi = float(i) - 0.5 + j;
-            vec3 Pray = Pstart + uSunView * (stepM * fi);
+            vec3 Pray = Pstart + uSunView * (stepM * 1.42 * fi);
             vec4 clip = uProj * vec4(Pray, 1.0);
             vec2 su = (clip.xy / clip.w) * 0.5 + 0.5;
             if (su.x < 0.002 || su.x > 0.998 || su.y < 0.002 || su.y > 0.998) break;
@@ -277,7 +297,7 @@ const sscsPass = new ShaderPass({
             vec3 Ps = viewPos(su, zS);
             float diff = Ps.z - Pray.z;
             float hit = smoothstep(minBias, minBias * 2.6, diff) * smoothstep(thick, thick * 0.28, diff);
-            occ = max(occ, hit * (1.0 - fi / 7.2));
+            occ = max(occ, hit * (1.0 - fi / 5.0));
           }
           vec3 shTint = mix(vec3(0.76, 0.82, 0.90), vec3(0.56, 0.52, 0.70), uCel);
           float str = mix(0.22, 0.28, uCel) * dayK * facing * nearK * litProxy;
@@ -328,8 +348,12 @@ const CITY_GLSL = `uniform sampler2D uCityShTex; uniform mat4 uCityShMat; unifor
 class VolumetricPass extends Pass {
   constructor() {
     super(); this.needsSwap = true;
+    /* Lean RT layout: rt (reused for blur output -> rt2 deleted!), rtF (RGBA8 static-IGN fan -> hF0/hF1 deleted!), rtM (RGBA8), hV[0..1] (HalfFloat) */
     this.rt = new THREE.WebGLRenderTarget(4, 4, { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    this.rtF = new THREE.WebGLRenderTarget(4, 4, { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); /* [A] kipas berkas berporos benda langit */
+    this.rtF = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); /* [A] kipas berkas berporos benda langit */
+    this._idleFrames = 0;
+    this._allocW = 4; this._allocH = 4;
+    this._targetW = 4; this._targetH = 4;
     this.rayMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false,
       uniforms: {
@@ -717,7 +741,8 @@ class VolumetricPass extends Pass {
             float len = min(dl, uFanLen);
             stepv = d * (len / max(dl, 1e-4)) / max(uFanN, 1.0);
           }
-          float j = fract(volIGN(gl_FragCoord.xy) + uFrameJ);
+          /* Static spatial IGN (no per-frame uFrameJ shimmer -> eliminates 2 HalfFloat history RTs hF0/hF1 & 1 temporal pass!) */
+          float j = volIGN(gl_FragCoord.xy);
           /* [R2] kipas MEMBACA peta visibilitas Matahari yang dihitung SEKALI per piksel (dulu tiap tap menghitung ulang bayangan+awan = ratusan fetch) */
           vec2 uv = vUv + stepv * j; float acc = 0.0, w = 1.0, ws = 0.0, tr = 1.0;
           for (int i = 0; i < 16; i++) {
@@ -773,7 +798,7 @@ class VolumetricPass extends Pass {
             }
           }
           gl_FragColor = vec4(m, g, rMistM, sTransM); }` });
-      this.rtM = new THREE.WebGLRenderTarget(4, 4, { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      this.rtM = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
       this.fanMat.uniforms.tMask.value = this.rtM.texture;
       this.qMask = new FullScreenQuad(this.maskMat);
       this.qFan = new FullScreenQuad(this.fanMat); }
@@ -783,7 +808,7 @@ class VolumetricPass extends Pass {
     /* [P2] AKUMULASI TEMPORAL KHUSUS BERKAS: riwayat beberapa frame digabung (20 sampel terasa ±160) -> nol noise/kedip.
        Reproyeksi lewat posisi dunia (depth) ke frame lalu + neighborhood clamp -> tidak ada ghosting saat kamera/objek bergerak */
     { const mkRT = () => new THREE.WebGLRenderTarget(4, 4, { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-      this.hV = [mkRT(), mkRT()]; this.hF = [mkRT(), mkRT()]; this.hi = 0; this.hValid = 0; this.prevVP = new THREE.Matrix4(); this.unjitteredVP = new THREE.Matrix4();
+      this.hV = [mkRT(), mkRT()]; this.hi = 0; this.hValid = 0; this.prevVP = new THREE.Matrix4(); this.unjitteredVP = new THREE.Matrix4();
       const RU = this.rayMat.uniforms;
       this.tmpMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false,
         uniforms: { tCur: { value: null }, tHist: { value: null }, tDepth: { value: depthCopy.rt.texture }, uInvProj: RU.uInvProj, uCamWorld: RU.uCamWorld, uRevZ: U.uRevZ,
@@ -805,10 +830,7 @@ class VolumetricPass extends Pass {
           gl_FragColor = mix(c, h, uK);
         }` });
       this.qTmp = new FullScreenQuad(this.tmpMat); }
-    /* SUN-ANCHORED SHAFT SMEAR: buffer berkas ditarik radial ke arah posisi Matahari di layar (perspektif = titik orb asli,
-       isometrik = titik virtual di luar tepi layar searah proyeksi arah Matahari) -> berkas panjang berasal dari benda langit,
-       sekaligus menghaluskan undakan grid heightfield ("kotak-kotak") */
-    this.rt2 = new THREE.WebGLRenderTarget(4, 4, { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    /* SUN-ANCHORED SHAFT SMEAR: reuses this.rt as blur destination (eliminates redundant rt2 HalfFloat RT!) */
     this.blurMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false,
       uniforms: { tVol: { value: this.rt.texture }, tDepth: { value: depthCopy.rt.texture }, uSun: { value: new THREE.Vector2(0.5, 1.5) }, uSunDir2D: { value: new THREE.Vector2(0.7, -0.3) }, uIsOrtho: this.rayMat.uniforms.uIsOrtho, uAsp: { value: 1.5 }, uJ: { value: 0 }, uLen: { value: 0.16 }, uMix: { value: 0 }, uDepthK: { value: 260 }, uNF: VOL_NF, uTol: VOL_TOL, uRevZ: U.uRevZ },
@@ -845,35 +867,57 @@ class VolumetricPass extends Pass {
     this.qBlur = new FullScreenQuad(this.blurMat);
     this.qComp = new FullScreenQuad(this.compMat);
   }
+  _resizeRTs(hw, hh) {
+    if (this._allocW === hw && this._allocH === hh) return;
+    this._allocW = hw; this._allocH = hh;
+    this.rt.setSize(hw, hh); this.rtF.setSize(hw, hh); this.rtM.setSize(hw, hh);
+    this.hV[0].setSize(hw, hh); this.hV[1].setSize(hw, hh);
+    this.hValid = 0;
+    this.tmpMat.uniforms.uTx.value.set(1 / hw, 1 / hh);
+    this.maskMat.uniforms.uMaskTx.value.set(1 / hw, 1 / hh);
+    this.compMat.uniforms.uTexel.value.set(1 / hw, 1 / hh);
+  }
   setSize(w, h) {
     /* Resolusi volumetrik adaptif sesuai spesifikasi GPU/Mac (0.50x penuh di Apple Silicon / diskrit; 0.42x di iGPU; 0.35x di mobile) */
     const sc = CFG.volScale || 0.50;
-    const hw = Math.max(4, Math.round(w * sc)), hh = Math.max(4, Math.round(h * sc));
-    this.rt.setSize(hw, hh); this.rt2.setSize(hw, hh); this.rtF.setSize(hw, hh); this.rtM.setSize(hw, hh);
-    for (const r of [...this.hV, ...this.hF]) r.setSize(hw, hh); this.hValid = 0; this.tmpMat.uniforms.uTx.value.set(1 / hw, 1 / hh);
-    this.maskMat.uniforms.uMaskTx.value.set(1 / hw, 1 / hh);
-    this.compMat.uniforms.uTexel.value.set(1 / hw, 1 / hh);
+    this._targetW = Math.max(4, Math.round(w * sc));
+    this._targetH = Math.max(4, Math.round(h * sc));
+    if (U.uVolOn.value >= 0.5 || this._allocW > 4) {
+      this._resizeRTs(this._targetW, this._targetH);
+    }
   }
   render(renderer, writeBuffer, readBuffer) {
     if (U.uVolOn.value < 0.5) {
       this.needsSwap = false; this.hValid = 0; SANE.enabled = !JIT.on;
+      /* Shrink idle volumetric RTs to 4x4 after 60 inactive frames (e.g. World B / ?novol) -> reclaims VRAM cleanly! */
+      if (++this._idleFrames === 60 && this._allocW > 4) this._resizeRTs(4, 4);
       return;
+    }
+    this._idleFrames = 0;
+    if (this._allocW !== this._targetW || this._allocH !== this._targetH) {
+      this._resizeRTs(this._targetW, this._targetH);
     }
     this.needsSwap = true; SANE.enabled = false; /* [R4] composite volumetrik sudah menyanitasi */
     shaftAnchor(); /* poros benda langit dihitung SAAT render dengan matriks kamera final (tanpa telat 1 frame) */
     renderer.setRenderTarget(this.rt); this.qRay.render(renderer);
     renderer.setRenderTarget(this.rtM); this.qMask.render(renderer); /* [R2] visibilitas Matahari sekali per piksel */
     renderer.setRenderTarget(this.rtF); this.qFan.render(renderer);
-    /* [P2] gabung dengan riwayat (reproyeksi + clamp) untuk volume & kipas */
+    /* [P2] temporal accumulation on 3D raymarched volume only (fan uses static IGN -> -1 pass, -2 RTs!) */
     const a = this.hi, b = 1 - a, TU = this.tmpMat.uniforms; TU.uValid.value = this.hValid;
-    TU.uK.value = 0.86; TU.tCur.value = this.rt.texture; TU.tHist.value = this.hV[b].texture; renderer.setRenderTarget(this.hV[a]); this.qTmp.render(renderer);
-    TU.uK.value = 0.80; TU.tCur.value = this.rtF.texture; TU.tHist.value = this.hF[b].texture; renderer.setRenderTarget(this.hF[a]); this.qTmp.render(renderer);
-    this.blurMat.uniforms.tVol.value = this.hV[a].texture; this.compMat.uniforms.tFan.value = this.hF[a].texture;
+    TU.uK.value = 0.86; TU.tCur.value = this.rt.texture; TU.tHist.value = this.hV[b].texture;
+    renderer.setRenderTarget(this.hV[a]); this.qTmp.render(renderer);
+    this.compMat.uniforms.tFan.value = this.rtF.texture;
     this.hi = b; this.hValid = 1;
-    /* Store live jittered VP so tmpMat reprojection matches jittered uInvProj & jittered hV/hF grid 1:1 (zero stationary shaft shimmer!) */
+    /* Store live jittered VP so tmpMat reprojection matches jittered uInvProj & jittered hV grid 1:1 (zero stationary shaft shimmer!) */
     this.prevVP.multiplyMatrices(ctx.state.cam.projectionMatrix, ctx.state.cam.matrixWorldInverse);
-    renderer.setRenderTarget(this.rt2); this.qBlur.render(renderer);
-    this.compMat.uniforms.tVol.value = this.rt2.texture;
+    /* Skip blur pass completely when sun-anchored smear weight is near 0 (midday); otherwise reuse this.rt as destination! */
+    if (this.blurMat.uniforms.uMix.value >= 0.01) {
+      this.blurMat.uniforms.tVol.value = this.hV[a].texture;
+      renderer.setRenderTarget(this.rt); this.qBlur.render(renderer);
+      this.compMat.uniforms.tVol.value = this.rt.texture;
+    } else {
+      this.compMat.uniforms.tVol.value = this.hV[a].texture;
+    }
     this.compMat.uniforms.tDiffuse.value = readBuffer.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.qComp.render(renderer);
@@ -2236,11 +2280,17 @@ class CloudOverlayPass extends Pass {
           this.qCirrus.render(renderer);
         }
       }
-      this.blitMat.uniforms.tCol.value = readBuffer.texture;
-      this.blitMat.uniforms.uHasCloud.value = hasCumOrRain ? 1 : 0;
-      renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
-      renderer.autoClear = false;
-      this.blitQ.render(renderer);
+      const needBlit = hasCumOrRain || (hasVeil && cloudVeilU.uVeilK.value > 0.01);
+      if (!needBlit && !this.renderToScreen) {
+        this.needsSwap = false;
+      } else {
+        this.needsSwap = true;
+        this.blitMat.uniforms.tCol.value = readBuffer.texture;
+        this.blitMat.uniforms.uHasCloud.value = hasCumOrRain ? 1 : 0;
+        renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+        renderer.autoClear = false;
+        this.blitQ.render(renderer);
+      }
     } finally {
       /* Pulihkan projectionMatrix kamera setelah CloudOverlayPass selesai */
       ctx.state.cam.projectionMatrix.copy(this._savedProj);
@@ -2649,7 +2699,7 @@ class BokehPass extends Pass {
           float coc0 = cocAt(vUv);
           float rad = coc0 * uMaxPx;
           vec3 c0 = min(max(texture2D(tDiffuse, vUv).rgb, vec3(0.0)), vec3(24.0));
-          if (rad < 0.25) { gl_FragColor = vec4(c0, coc0); return; }
+          if (rad < 1.05) { gl_FragColor = vec4(c0, coc0); return; }
           float gMin = max(coc0 * 0.45, 0.06);
           vec3 sum = c0 * 0.20;
           float wSum = 0.20;
@@ -2709,9 +2759,9 @@ class BokehPass extends Pass {
           float phi = _ign(gl_FragCoord.xy) * 6.2831853;
           vec3 sum = c0 * 0.15;
           float wSum = 0.15;
-          int nT = uHiQ > 0.5 ? 24 : 14;
+          int nT = uHiQ > 0.5 ? 14 : 10;
           float invN = 1.0 / float(nT);
-          for (int i = 0; i < 24; i++) {
+          for (int i = 0; i < 14; i++) {
             if (i >= nT) break;
             float fi = float(i);
             float rN = sqrt((fi + 0.5) * invN);
@@ -2748,22 +2798,30 @@ class BokehPass extends Pass {
     }
     this.uBokehOn.value = 1;
     const pu = this.preMat.uniforms, mu = this.uniforms;
-    pu.uRes.value.copy(mu.uRes.value);
-    pu.uFocus.value = mu.uFocus.value;
-    pu.uBand.value = mu.uBand.value;
-    pu.uStr.value = mu.uStr.value;
-    pu.uScrim.value = mu.uScrim.value;
-    pu.uTopH.value = mu.uTopH.value;
-    pu.uMaxPx.value = mu.uMaxPx.value;
-    pu.uHiQ.value = mu.uHiQ.value;
     const oldAC = renderer.autoClear;
     renderer.autoClear = false;
-    pu.tDiffuse.value = readBuffer.texture;
-    renderer.setRenderTarget(this.rtA);
-    this.qPre.render(renderer);
-    this.mat.uniforms.tDiffuse.value = this.rtA.texture;
-    renderer.setRenderTarget(this.rt);
-    this.q.render(renderer);
+    /* Under AQ GPU pressure (fastMode) or tiny blur radius, bypass 13-tap preMat pass -> 50% cheaper bokeh! */
+    const fastBokeh = Boolean(this.fastMode || (mu.uStr.value * mu.uMaxPx.value < 3.2 && mu.uScrim.value < 0.2));
+    if (fastBokeh) {
+      this.mat.uniforms.tDiffuse.value = readBuffer.texture;
+      renderer.setRenderTarget(this.rt);
+      this.q.render(renderer);
+    } else {
+      pu.uRes.value.copy(mu.uRes.value);
+      pu.uFocus.value = mu.uFocus.value;
+      pu.uBand.value = mu.uBand.value;
+      pu.uStr.value = mu.uStr.value;
+      pu.uScrim.value = mu.uScrim.value;
+      pu.uTopH.value = mu.uTopH.value;
+      pu.uMaxPx.value = mu.uMaxPx.value;
+      pu.uHiQ.value = mu.uHiQ.value;
+      pu.tDiffuse.value = readBuffer.texture;
+      renderer.setRenderTarget(this.rtA);
+      this.qPre.render(renderer);
+      this.mat.uniforms.tDiffuse.value = this.rtA.texture;
+      renderer.setRenderTarget(this.rt);
+      this.q.render(renderer);
+    }
     renderer.autoClear = oldAC;
   }
 }

@@ -223,6 +223,21 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
 }
 
+// 14. Phase 5: Lean VolumetricPass (zero rt2/hF0/hF1), zero-copy SceneRenderPass bypass, and Dual CPU/GPU AQ
+{
+  const pip = fs.readFileSync('src/post/pipeline.js', 'utf8');
+  if (pip.includes('this.rt2 =') || pip.includes('this.hF =')) {
+    findings.push(`[PHASE5-VOL] src/post/pipeline.js still allocates redundant VolumetricPass rt2 or hF history RTs`);
+  }
+  if (!pip.includes('hasSwapBeforeCloud') || !pip.includes('_origSwapBuffers')) {
+    findings.push(`[PHASE5-COPY] src/post/pipeline.js missing zero-copy SceneRenderPass bypass`);
+  }
+  const aq = fs.readFileSync('src/loop/shadows-wind-aq.js', 'utf8');
+  if (!aq.includes('applyCpuQ') || !aq.includes('AQ.cpuLvl')) {
+    findings.push(`[PHASE5-AQ] src/loop/shadows-wind-aq.js missing independent Dual CPU/GPU AQ governor`);
+  }
+}
+
 console.log('=== JakSim Performance & Lifecycle Invariant Audit ===');
 for (const w of warnings) console.log(w);
 for (const f of findings) console.log(f);
