@@ -33,9 +33,9 @@ function renderCityShadow(L, shRefreshed = false) {
   if (CITYSH.size <= 0 || L.y < 0.02) { U.uCityOn.value = 0; return; }
   const ang = CITYSH.last.angleTo(L), fr = ctx.state.frame - CITYSH.lastF;
   const needFirst = U.uCityOn.value < 0.5;
-  /* Jangan pernah lewati frame 1 (!uCityOn) & jaga sinkronisasi ketat CITYSH dengan Cascade 0 (ang < 0.0025 rad -> nol double/offset shadow!) */
-  const minAng = shRefreshed ? 0.0020 : 0.0035;
-  if (!needFirst && ang < 0.025 && (fr < 10 || ang < minAng)) return;
+  /* Throttle CITYSH re-bake during time scrub while keeping sun parity */
+  const minAng = shRefreshed ? 0.008 : 0.012;
+  if (!needFirst && ang < 0.035 && (fr < 16 || ang < minAng)) return;
   if (!CITYSH.rt) { CITYSH.rt = new THREE.WebGLRenderTarget(CITYSH.size, CITYSH.size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true }); }
   const C = CITYSH.cam, ctr = CITYSH.c.set((SX0 + SX1) / 2, 0, (SZ0 + SZ1) / 2);
   const cityDist = Math.max(6000, Math.hypot(SW, SD) * 0.85);
@@ -43,88 +43,79 @@ function renderCityShadow(L, shRefreshed = false) {
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (const px of [SX0, SX1]) for (const pz of [SZ0, SZ1]) for (const py of [-5, 460]) { const v = CITYSH.v.set(px, py, pz).applyMatrix4(C.matrixWorldInverse);
     x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); z0 = Math.min(z0, -v.z); z1 = Math.max(z1, -v.z); }
-  /* Square + texel-snapped CITYSH frustum -> texel isotropik & bebas crawl saat matahari bergerak! */
   const span = Math.max(x1 - x0, y1 - y0) + 40;
   const texW = span / CITYSH.size;
   const mcx = Math.round(((x0 + x1) * 0.5) / texW) * texW;
   const mcy = Math.round(((y0 + y1) * 0.5) / texW) * texW;
   C.left = mcx - span * 0.5; C.right = mcx + span * 0.5; C.bottom = mcy - span * 0.5; C.top = mcy + span * 0.5; C.near = Math.max(1, z0 - 60); C.far = z1 + 60; C._reversedDepth = REV_Z; C.updateProjectionMatrix();
-  /* [UNIFIED PROCEDURAL + ARCHITECTURAL + FULL-SLAB TREE CITY SHADOW]:
-     Pastikan SELURUH struktur makro (MODS castZ===0), LMK_DETAIL, & seluruh pohon se-kota (TGROUPS LOD2) ter-bake ke CITYSH. */
+
   const _shRestore = [];
-  for (let i = 0; i < MODS.length; i++) {
-    const m = MODS[i], d = m.userData;
-    if (d.cast && d.castZ === 0 && (!m.visible || !m.castShadow)) {
-      _shRestore.push(m, m.visible, m.castShadow); m.visible = true; m.castShadow = true;
+  const H = CITYSH.hid; H.length = 0; const SW8 = CITYSH.sw || (CITYSH.sw = []); SW8.length = 0;
+  const bg = scene.background, au = renderer.autoClear, sAU = renderer.shadowMap.autoUpdate, rtPrev = renderer.getRenderTarget(), ca = renderer.getClearAlpha(), prevCullR = U.uCullR.value;
+  renderer.getClearColor(CITYSH.clr);
+  try {
+    for (let i = 0; i < MODS.length; i++) {
+      const m = MODS[i], d = m.userData;
+      if (d.cast && d.castZ === 0 && (!m.visible || !m.castShadow)) {
+        _shRestore.push(m, m.visible, m.castShadow); m.visible = true; m.castShadow = true;
+      }
     }
-  }
-  for (let i = 0; i < LMK_DETAIL.length; i++) {
-    const d = LMK_DETAIL[i], m = d.m;
-    if (d.rangka || m.customDepthMaterial) {
-      if (m.castShadow) { _shRestore.push(m, m.visible, m.castShadow); m.castShadow = false; }
-      continue; /* Thin mullions & uPpm-faded detail cells never belong in 2m/texel overview CITYSH shadow map */
+    for (let i = 0; i < LMK_DETAIL.length; i++) {
+      const d = LMK_DETAIL[i], m = d.m;
+      if (d.rangka || m.customDepthMaterial) {
+        if (m.castShadow) { _shRestore.push(m, m.visible, m.castShadow); m.castShadow = false; }
+        continue;
+      }
+      if (!m.visible || !m.castShadow) {
+        _shRestore.push(m, m.visible, m.castShadow); m.visible = true; m.castShadow = true;
+      }
     }
-    if (!m.visible || !m.castShadow) {
-      _shRestore.push(m, m.visible, m.castShadow); m.visible = true; m.castShadow = true;
-    }
-  }
-  /* Isi sementara TGROUPS LOD2 dengan seluruh pohon se-slab untuk bake satu kali ini lalu pulihkan utuh */
-  const _treeRestore = [];
-  if (TGROUPS && CEL.cur <= 0.35) {
-    for (let gi = 0; gi < TGROUPS.length; gi++) {
-      const G = TGROUPS[gi];
-      for (const lNear of [0, 1]) {
-        const nearParts = G.lods[lNear];
-        if (!nearParts) continue;
-        for (let pi = 0; pi < nearParts.length; pi++) {
-          const im = nearParts[pi];
-          if (im.visible) { _shRestore.push(im, im.visible, im.castShadow); im.visible = false; }
+    /* Zero-copy tree LOD2 static shadow pass: toggle boolean .visible only (<=32 city-wide farMeshes, 0 copies, 0 uploads) */
+    const tiles = ctx.TREE_TILES, farCity = ctx.TREE_FAR_CITY;
+    if (CEL.cur <= 0.35) {
+      if (tiles) {
+        for (let ti = 0; ti < tiles.length; ti++) {
+          const tile = tiles[ti];
+          for (let ni = 0; ni < tile.nearMeshes.length; ni++) {
+            const im = tile.nearMeshes[ni];
+            if (im.visible) { _shRestore.push(im, im.visible, im.castShadow); im.visible = false; }
+          }
+          for (let fi = 0; fi < tile.farMeshes.length; fi++) {
+            const im = tile.farMeshes[fi];
+            if (im.visible) { _shRestore.push(im, im.visible, im.castShadow); im.visible = false; }
+          }
         }
       }
-      const farParts = G.lods[2];
-      if (!farParts || !G.mats || !G.mats.length) continue;
-      for (let pi = 0; pi < farParts.length; pi++) {
-        const im = farParts[pi];
-        const prevCount = im.count, prevVis = im.visible, prevCast = im.castShadow;
-        const savedBuf = prevCount > 0 ? im.instanceMatrix.array.slice(0, prevCount * 16) : null;
-        _treeRestore.push(im, prevCount, prevVis, prevCast, savedBuf);
-        for (let k = 0; k < G.mats.length; k++) im.setMatrixAt(k, G.mats[k]);
-        im.count = G.mats.length; im.visible = true; im.castShadow = true;
-        im.instanceMatrix.needsUpdate = true;
+      if (farCity) {
+        for (let i = 0; i < farCity.length; i++) {
+          const im = farCity[i];
+          if (!im.visible || !im.castShadow) { _shRestore.push(im, im.visible, im.castShadow); im.visible = true; im.castShadow = true; }
+        }
       }
     }
+    scene.traverseVisible(o => {
+      const isDyn = !!(o.userData?.dyn || o.userData?._isDyn || o.customDepthMaterial?.userData?.dynCast);
+      if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && (!(o.isMesh && o.castShadow) || isDyn)) { o.visible = false; H.push(o); }
+      else if (o.isMesh) { SW8.push(o, o.material); o.material = depthMatFor(o, CITYSH.mats); }
+    });
+    U.uCullR.value = 1e6;
+    scene.background = null; renderer.shadowMap.autoUpdate = false; renderer.autoClear = true;
+    renderer.setRenderTarget(CITYSH.rt);
+    if (REV_Z) renderer.setClearColor(0x000000, 0); else renderer.setClearColor(0xffffff, 1);
+    renderer.clear(true, true, false); renderer.render(scene, C);
+    U.uCityShMat.value.copy(CITYSH.bias).multiply(C.projectionMatrix).multiply(C.matrixWorldInverse);
+    U.uCityShTex.value = CITYSH.rt.texture; U.uCityOn.value = 1;
+    U.uCityTexel.value = 1 / CITYSH.size; U.uCityTexW.value = texW;
+    U.uCityBias.value = (texW * 0.18) / Math.max(1, C.far - C.near);
+    CITYSH.last.copy(L); CITYSH.lastF = ctx.state.frame;
+  } finally {
+    U.uCullR.value = prevCullR;
+    renderer.setRenderTarget(rtPrev); renderer.setClearColor(CITYSH.clr, ca);
+    scene.background = bg; renderer.shadowMap.autoUpdate = sAU; renderer.autoClear = au;
+    for (const o of H) o.visible = true;
+    for (let i = 0; i < SW8.length; i += 2) SW8[i].material = SW8[i + 1];
+    for (let i = 0; i < _shRestore.length; i += 3) { _shRestore[i].visible = _shRestore[i + 1]; _shRestore[i].castShadow = _shRestore[i + 2]; }
   }
-  /* Sembunyikan sementara non-caster & seluruh objek dinamis (mobil/kereta/pejalan/burung/bendera agar tidak jadi bayangan hantu beku di CITYSH!) */
-  const H = CITYSH.hid; H.length = 0; const SW8 = CITYSH.sw || (CITYSH.sw = []); SW8.length = 0;
-  scene.traverseVisible(o => {
-    const isDyn = !!(o.userData?.dyn || o.userData?._isDyn || o.customDepthMaterial?.userData?.dynCast);
-    if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && (!(o.isMesh && o.castShadow) || isDyn)) { o.visible = false; H.push(o); }
-    else if (o.isMesh) { SW8.push(o, o.material); o.material = depthMatFor(o, CITYSH.mats); }
-  });
-  const bg = scene.background, au = renderer.autoClear, sAU = renderer.shadowMap.autoUpdate, rtPrev = renderer.getRenderTarget(), ca = renderer.getClearAlpha(), prevCullR = U.uCullR.value;
-  U.uCullR.value = 1e6; /* pastikan seluruh streetscape/facade ter-bake penuh se-kota tanpa radius cull kamera */
-  renderer.getClearColor(CITYSH.clr);
-  scene.background = null; renderer.shadowMap.autoUpdate = false; renderer.autoClear = true;
-  renderer.setRenderTarget(CITYSH.rt);
-  if (REV_Z) renderer.setClearColor(0x000000, 0); else renderer.setClearColor(0xffffff, 1);
-  renderer.clear(true, true, false); renderer.render(scene, C);
-  U.uCullR.value = prevCullR;
-  renderer.setRenderTarget(rtPrev); renderer.setClearColor(CITYSH.clr, ca);
-  scene.background = bg; renderer.shadowMap.autoUpdate = sAU; renderer.autoClear = au;
-  for (const o of H) o.visible = true;
-  for (let i = 0; i < SW8.length; i += 2) SW8[i].material = SW8[i + 1];
-  for (let i = 0; i < _treeRestore.length; i += 5) {
-    const im = _treeRestore[i], prevCount = _treeRestore[i + 1], prevVis = _treeRestore[i + 2], prevCast = _treeRestore[i + 3], savedBuf = _treeRestore[i + 4];
-    if (savedBuf) im.instanceMatrix.array.set(savedBuf, 0);
-    im.count = prevCount; im.visible = prevVis; im.castShadow = prevCast;
-    im.instanceMatrix.needsUpdate = true;
-  }
-  for (let i = 0; i < _shRestore.length; i += 3) { _shRestore[i].visible = _shRestore[i + 1]; _shRestore[i].castShadow = _shRestore[i + 2]; }
-  U.uCityShMat.value.copy(CITYSH.bias).multiply(C.projectionMatrix).multiply(C.matrixWorldInverse);
-  U.uCityShTex.value = CITYSH.rt.texture; U.uCityOn.value = 1;
-  U.uCityTexel.value = 1 / CITYSH.size; U.uCityTexW.value = texW;
-  U.uCityBias.value = (texW * 0.18) / Math.max(1, C.far - C.near);
-  CITYSH.last.copy(L); CITYSH.lastF = ctx.state.frame;
 }
 /* [R1] PEMISAHAN BAYANGAN STATIS / DINAMIS
    - STATIS (shadow map three.js): dirender ulang HANYA saat cascade/Matahari/visibilitas/LOD pohon statis berubah. Objek bergerak dikecualikan.
@@ -146,7 +137,8 @@ function shadowFrame() {
     for (let i = 0; i < MODS.length; i++) if (MODS[i].userData?.cast) MODS[i].userData._canCast = true;
     for (let i = 0; i < LMK_DETAIL.length; i++) LMK_DETAIL[i].m.userData._canCast = true;
   }
-  if (ctx.state.frame - DYN.scanF > 180) {
+  if (DYN.scanF < 0 || ctx.state._rescanShadows) {
+    ctx.state._rescanShadows = false;
     DYN.cast.length = 0;
     scene.traverse(o => { if (canCastShadow(o)) DYN.cast.push(o); });
     DYN.scanF = ctx.state.frame;
@@ -154,7 +146,6 @@ function shadowFrame() {
   let sig = 0, n = 0;
   for (let i = 0; i < DYN.cast.length; i++) {
     const o = DYN.cast[i], ud = o.userData; let mv = false;
-    /* Pohon LOD jauh statis (isTreeLOD) tidak dipromosikan menjadi dyn 90-frame, tapi perubahan count/instanceMatrix tetap memperbarui sig statis! */
     if (o.isInstancedMesh && !ud.isTreeLOD) { const v = o.instanceMatrix.version * 4096 + o.count; if (ud._iv !== undefined && ud._iv !== v) mv = true; ud._iv = v; }
     const e = o.matrixWorld.elements, h = e[12] + e[13] * 1.7 + e[14] * 2.3 + e[0] * 5.1 + e[2] * 7.3 + e[5] * 3.1; if (ud._mh !== undefined && Math.abs(ud._mh - h) > 1e-4) mv = true; ud._mh = h;
     if (mv) ud._dT = ctx.state.frame;
@@ -163,13 +154,11 @@ function shadowFrame() {
     const vis = o.castShadow && wVis(o);
     if (dyn) { if (vis) n++; }
     else if (vis) {
-      let k = o.id * 31 + 17;
-      if (ud.isTreeLOD && o.isInstancedMesh) k += o.count * 131 + (o.instanceMatrix.version & 0xffff) * 7;
-      sig = (sig + k) % 1000000007;
+      sig = (sig + o.id * 31 + 17) % 1000000007;
     }
   }
   DYN.n = n;
-  const need = SH.needStatic || sig !== DYN.sig || ctx.state.frame - DYN.lastS > 600 || !DYN.init || /noshcache/.test(location.search);
+  const need = SH.needStatic || sig !== DYN.sig || !DYN.init || /noshcache/.test(location.search);
   DYN.sig = sig; SH.needStatic = false;
   renderer.shadowMap.autoUpdate = false; SH.refreshed = false;
   if (need) { renderer.shadowMap.needsUpdate = true; SH.refreshed = true; DYN.lastS = ctx.state.frame; DYN.init = true;
@@ -185,7 +174,6 @@ function renderDynShadow(force = false) {
   }
   if (!DYN.rt || DYN.rt.width !== CFG.dynShadow) { if (DYN.rt) DYN.rt.dispose(); DYN.size = CFG.dynShadow; DYN.rt = new THREE.WebGLRenderTarget(DYN.size, DYN.size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true }); }
   const sc = sun.shadow.camera, C = DYN.cam;
-  /* Tight-fit DYN frustum berpusat di titik pandang kamera & texel-snapped -> 2.5x..6x lebih tajam buat mobil/bus/kereta/pejalan! */
   C.up.copy(sun.shadow.camera.up);
   C.position.copy(sun.position); C.lookAt(sun.target.position); C.updateMatrixWorld();
   const fullS = Math.max(100, sc.right - sc.left);
@@ -197,18 +185,23 @@ function renderDynShadow(force = false) {
   C.near = sc.near; C.far = sc.far; C._reversedDepth = REV_Z; C.updateProjectionMatrix();
   const SW = DYN.sw; SW.length = 0;
   const HD = DYN.hd || (DYN.hd = []); HD.length = 0;
-  for (let i = 0; i < DYN.cast.length; i++) { const o = DYN.cast[i]; if (o.userData._isDyn) { if (!o.castShadow && !o.userData._off) { if (o.visible) { o.visible = false; HD.push(o); } continue; } SW.push(o, o.material); o.material = depthMatFor(o, DYN.mats); } } /* hormati castShadow yang dimatikan kode lain (tier/zoom) */
   const bg = scene.background, au = renderer.autoClear, prev = renderer.getRenderTarget(), ca = renderer.getClearAlpha(), nu = renderer.shadowMap.needsUpdate;
-  renderer.getClearColor(DYN.clr); renderer.shadowMap.needsUpdate = false;
-  scene.background = null; renderer.autoClear = true; renderer.setRenderTarget(DYN.rt);
-  if (REV_Z) renderer.setClearColor(0x000000, 0); else renderer.setClearColor(0xffffff, 1);
-  renderer.clear(true, true, false);
-  renderer.render(scene, C);
-  renderer.setRenderTarget(prev); renderer.setClearColor(DYN.clr, ca); scene.background = bg; renderer.autoClear = au; renderer.shadowMap.needsUpdate = nu;
-  for (let i = 0; i < SW.length; i += 2) SW[i].material = SW[i + 1]; for (const o of HD) o.visible = true;
-  U.uDynShMat.value.copy(DYN.bias).multiply(C.projectionMatrix).multiply(C.matrixWorldInverse);
-  U.uDynShTex.value = DYN.rt.texture; U.uDynOn.value = dynFade; U.uDynTexel.value = 1 / DYN.size; U.uDynTexW.value = texW;
-  U.uDynBias.value = (texW * 0.20) / Math.max(1, C.far - C.near); U.uDynRad.value = Math.min(1.35, Math.max(0.75, sun.shadow.radius * 0.75));
+  renderer.getClearColor(DYN.clr);
+  try {
+    for (let i = 0; i < DYN.cast.length; i++) { const o = DYN.cast[i]; if (o.userData._isDyn) { if (!o.castShadow && !o.userData._off) { if (o.visible) { o.visible = false; HD.push(o); } continue; } SW.push(o, o.material); o.material = depthMatFor(o, DYN.mats); } }
+    renderer.shadowMap.needsUpdate = false;
+    scene.background = null; renderer.autoClear = true; renderer.setRenderTarget(DYN.rt);
+    if (REV_Z) renderer.setClearColor(0x000000, 0); else renderer.setClearColor(0xffffff, 1);
+    renderer.clear(true, true, false);
+    renderer.render(scene, C);
+    U.uDynShMat.value.copy(DYN.bias).multiply(C.projectionMatrix).multiply(C.matrixWorldInverse);
+    U.uDynShTex.value = DYN.rt.texture; U.uDynOn.value = dynFade; U.uDynTexel.value = 1 / DYN.size; U.uDynTexW.value = texW;
+    U.uDynBias.value = (texW * 0.20) / Math.max(1, C.far - C.near); U.uDynRad.value = Math.min(1.35, Math.max(0.75, sun.shadow.radius * 0.75));
+  } finally {
+    renderer.setRenderTarget(prev); renderer.setClearColor(DYN.clr, ca); scene.background = bg; renderer.autoClear = au; renderer.shadowMap.needsUpdate = nu;
+    for (let i = 0; i < SW.length; i += 2) SW[i].material = SW[i + 1];
+    for (const o of HD) o.visible = true;
+  }
 }
 function fitShadow(L) {
   if (Math.abs(L.y) > 0.98) SH.up.set(0, 0, 1); else SH.up.set(0, 1, 0);
@@ -804,6 +797,37 @@ function getResourceInventory() {
     usedJSHeapMB: +(performance.memory.usedJSHeapSize / 1048576).toFixed(1),
     totalJSHeapMB: +(performance.memory.totalJSHeapSize / 1048576).toFixed(1),
   } : null;
+  const meshStats = [];
+  scene.traverseVisible(o => {
+    if (!o.isMesh || !o.geometry) return;
+    const g = o.geometry;
+    const baseTris = g.index ? (g.index.count / 3) : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+    const inst = o.isInstancedMesh ? o.count : 1;
+    const tris = Math.round(baseTris * inst);
+    if (tris > 0) {
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      meshStats.push({
+        name: o.name || o.userData?.name || o.userData?.label || (o.userData?.isTreeLOD ? 'treeLOD' : (o.userData?.bldgMod ? 'bldgMod' : '')),
+        type: o.isInstancedMesh ? 'InstancedMesh' : o.type,
+        inst,
+        tris,
+        mat: m?.type || '',
+        key: m?.customProgramCacheKey?.() || '',
+      });
+    }
+  });
+  meshStats.sort((a, b) => b.tris - a.tris);
+  const progMap = new Map();
+  const progs = renderer.info.programs || [];
+  for (let i = 0; i < progs.length; i++) {
+    const ck = String(progs[i].cacheKey || '');
+    const pref = ck.slice(0, 64);
+    progMap.set(pref, (progMap.get(pref) || 0) + 1);
+  }
+  const topProgramKeys = Array.from(progMap.entries())
+    .map(([prefix, count]) => ({ prefix, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 15);
   return {
     render: {
       ...renderer.info.render,
@@ -815,6 +839,8 @@ function getResourceInventory() {
     rtCount: rts.length,
     totalRtMB: +totalRtMB.toFixed(2),
     rts,
+    topMeshes: meshStats.slice(0, 12),
+    topProgramKeys,
   };
 }
 

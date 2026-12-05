@@ -177,6 +177,10 @@ async function boot() {
     ['semanggiQuadrant', () => initSemanggiQuadrant(ctx)],
     ['jakselEnvDetails', () => initJakselEnvDetails(ctx)],
     ['monasHIPlazas', () => initMonasHIPlazas(ctx)],
+    ['lmkFlushStage1', () => {
+      if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+      ctx.rebuildPickIndex?.();
+    }],
     ['streetFurniture', () => initStreetFurniture(ctx)],
     ['transitDecor', () => initTransitDecor(ctx)],
     ['trainsPedsLife', () => initTrainsPedsLife(ctx)],
@@ -194,6 +198,8 @@ async function boot() {
     const spEl = ctx.$?.('#sp');
     if (spEl) spEl.textContent = (ctx.PEDS?.length || 0).toLocaleString('id-ID');
     ctx.state.hydrationDone = true;
+    ctx.state._rescanShadows = true;
+    ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
     if (ctx.SH) ctx.SH.needStatic = true;
     if (ctx.DYN) ctx.DYN.scanF = -999;
     window.__bootProfile.hydratedMs = Math.round(performance.now() - _tBoot0);

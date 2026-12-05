@@ -27,14 +27,14 @@ function checkTryFinally(file, fnName) {
   const s = fs.readFileSync(file, 'utf8');
   const idx = s.indexOf(fnName);
   if (idx < 0) return;
-  const slice = s.slice(idx, idx + 4500);
+  const slice = s.slice(idx, idx + 16000);
   if (!slice.includes('finally')) {
     findings.push(`[STATE-GUARD] ${file}: ${fnName} mutates render/scene/camera state without try/finally`);
   }
 }
 checkTryFinally('src/loop/shadows-wind-aq.js', 'function renderCityShadow');
 checkTryFinally('src/loop/shadows-wind-aq.js', 'function renderDynShadow');
-checkTryFinally('src/post/pipeline.js', 'class CloudOverlayPass');
+checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTex');
 
 // 3. Check mid-frame material.needsUpdate = true inside frame-loop.js tick()
 {

@@ -92,6 +92,27 @@ document.addEventListener('visibilitychange', () => {
     if (!_rafId) _rafId = requestAnimationFrame(tick);
   }
 });
+let _lastInCelVis = null;
+function applyWorldModeVisibility(inCel, force = false) {
+  if (!force && inCel === _lastInCelVis) return;
+  _lastInCelVis = inCel;
+  for (let i = 0; i < REAL_BLDG.length; i++) REAL_BLDG[i].visible = !inCel;
+  const vm = ctx.VMESH || {};
+  for (const k in vm) vm[k].visible = !inCel;
+  for (let i = 0; i < REAL_JETS.length; i++) REAL_JETS[i].visible = !inCel;
+  if (inCel) {
+    if (ctx.umbMesh) ctx.umbMesh.visible = false;
+    if (ctx.cfdBikeMesh) ctx.cfdBikeMesh.visible = false;
+    if (ctx.ojolQueueMesh) ctx.ojolQueueMesh.visible = false;
+    if (ctx.pklGlowMesh) ctx.pklGlowMesh.visible = false;
+    if (ctx.sprayMesh) ctx.sprayMesh.visible = false;
+    if (ctx.boatMesh) ctx.boatMesh.visible = false;
+    if (ctx.wakeMesh) ctx.wakeMesh.visible = false;
+    for (let i = 0; i < AVIATION_MESHES.length; i++) AVIATION_MESHES[i].visible = false;
+  }
+  updateTreeLOD(true);
+}
+ctx.applyWorldModeVisibility = applyWorldModeVisibility;
 function tick(rafNow) {
   _rafId = 0;
   if (ctx.state.contextLost) return;
@@ -270,7 +291,6 @@ function tick(rafNow) {
   // LOD berbasis ukuran piksel nyata (ppm = px/m) & culling jarak kontinu saat transisi perspektif
   const inCelPre = CEL.cur > 0.35;
   pm('vol'); if (!inCelPre) updateTreeLOD(); pm('treeLOD');
-  window.__roofDetail.forEach(m => m.visible = true); /* [FIX KONSISTENSI ZOOM] detail atap tidak padam di zoom terjauh */
   /* Sinkronkan uCamXZ & uCullR buat smooth radial fade di shader -> NOL pop kotak 420m saat pan/zoom + pangkas draw calls! */
   U.uCamXZ.value.set(CAM.cur.x, CAM.cur.z);
   { const vh0 = viewH(z), asp0 = vpW / vpH, vr = Math.max(240, vh0 * 3.2), p2 = pProj * pProj, closeR = Math.max(70, vh0 * 1.35);
@@ -297,7 +317,7 @@ function tick(rafNow) {
         m.visible = vis;
         m.castShadow = vis && (m.castShadow ? ppmNow > d.castZ * 0.90 : ppmNow > d.castZ);
       } } }
-  for (const ST of ctx.state.ELEVST) if (ST.roof) { const o = 1 - 0.9 * THREE.MathUtils.smoothstep(z, 4.5, 6.5), m = ST.roof.material, tr = o < 0.99; m.opacity = o; m.depthWrite = o > 0.97; if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; } }
+  for (const ST of ctx.state.ELEVST) if (ST.roof) { const o = 1 - 0.9 * THREE.MathUtils.smoothstep(z, 4.5, 6.5), m = ST.roof.material; if (!m.transparent) m.transparent = true; m.opacity = o; m.depthWrite = o > 0.97; }
   grassU.uGH.value = THREE.MathUtils.smoothstep(z, 2.6, 5.8); grass.visible = !inCelPre && z > 2.6; falling.visible = !inCelPre && z > 2.2; dustMat.uniforms.uDA.value = 0; dust.visible = false; moteMat.uniforms.uMA.value = THREE.MathUtils.smoothstep(z, 1.6, 2.6); motes.visible = !inCelPre && z > 1.6 && U.uNight.value < 0.9; moteMat.uniforms.uPxM.value = viewH(z) / vpH; fallMat.uniforms.uGH.value = THREE.MathUtils.smoothstep(z, 2.2, 3.2);
   { /* rumpun menutup jejak layar di tanah (persegi sempit hasil proyeksi iso 35°), bukan cakram uGS 140 m yang kehilangan tepi saat zoom dekat.
          Lebar helai dikompensasi dengan kerapatan rumpun/m² supaya bentang tipis tidak terbaca renggang */
@@ -710,29 +730,15 @@ function tick(rafNow) {
   /* TRUE INDEPENDENT DUAL-WORLD SWAP: World A (Realism PBR) <-> World B (Independent Non-PBR Illustration Engine!) */
   {
     const inCel = CEL.cur > 0.35;
-    for (const m of REAL_BLDG) m.visible = !inCel;
+    applyWorldModeVisibility(inCel, false);
     if (window.__brandSigns) window.__brandSigns.visible = !inCel && ppmNow > 0.58;
-    for (const G of TGROUPS) for (const parts of G.lods) for (const im of parts) im.visible = !inCel;
-    const vm = ctx.VMESH || {};
-    for (const k in vm) vm[k].visible = !inCel;
     if (ctx.pedMesh) ctx.pedMesh.visible = !inCel && z > 0.88;
-    if (inCel) {
-      if (ctx.umbMesh) ctx.umbMesh.visible = false;
-      if (ctx.cfdBikeMesh) ctx.cfdBikeMesh.visible = false;
-      if (ctx.ojolQueueMesh) ctx.ojolQueueMesh.visible = false;
-      if (ctx.pklGlowMesh) ctx.pklGlowMesh.visible = false;
-      if (ctx.sprayMesh) ctx.sprayMesh.visible = false;
-      if (ctx.boatMesh) ctx.boatMesh.visible = false;
-      if (ctx.wakeMesh) ctx.wakeMesh.visible = false;
-      for (const m of AVIATION_MESHES) m.visible = false;
-    }
     const tMs = ctx.TRAIN_MESHES || ctx.TRAINS?.meshes || [];
     for (let i = 0; i < tMs.length; i++) tMs[i].visible = !inCel && tMs[i].count > 0;
     cloudMesh.visible = !inCel && cloudU.uOpacity.value > 0.004;
     cloudVeilMesh.visible = !inCel && cloudVeilU.uVeilK.value > 0.02;
     cloudOvlPass.enabled = cloudMesh.visible || cloudVeilMesh.visible || contrailMesh.visible || rain.visible || boltMesh.visible || flashBeam.visible;
     if (ctx.steamMesh) ctx.steamMesh.visible = !inCel && U.uSteam.value > 0.015;
-    for (const j of REAL_JETS) j.visible = !inCel;
     worldBArch.update({ active: inCel, z });
     celWorldGeo.update({ active: inCel, dt, t, z, camX: CAM.cur.x, camZ: CAM.cur.z, camYaw: CAM.cur.yaw });
     /* Otomatis lepas VRAM World-B setelah 45 detik idle penuh di Realism */

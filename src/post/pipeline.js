@@ -1991,208 +1991,211 @@ class CloudOverlayPass extends Pass {
   render(renderer, writeBuffer, readBuffer) {
     const oldAC = renderer.autoClear;
     const prevMask = ctx.state.cam.layers.mask;
-    CLOUD_OVL_U.tDepth.value = sceneDepthTex;
-    CLOUD_OVL_U.uOvlRes.value.set(Math.max(1, readBuffer.width), Math.max(1, readBuffer.height));
-    const isOrthoNow = ctx.state.cam.isOrthographicCamera ? 1 : 0;
-    if (!CLOUD_OVL_U.uIsOrtho) CLOUD_OVL_U.uIsOrtho = { value: isOrthoNow };
-    else CLOUD_OVL_U.uIsOrtho.value = isOrthoNow;
-    const hasCumOrRain = cloudMesh.visible || (U.uRainOn.value > 0.02 && U.uCel.value < 0.35);
-    const hasVeil = cloudVeilMesh.visible && U.uCel.value < 0.35;
-    /* [CRITICAL ANTI-SHAKE FIX]: CloudOverlayPass berjalan POST-TAA -> WAJIB pakai matriks proyeksi BERSIH (tanpa Halton sub-pixel jitter)! */
     this._savedProj.copy(ctx.state.cam.projectionMatrix);
     this._savedInvProj.copy(ctx.state.cam.projectionMatrixInverse);
-    if (JIT && JIT.projClean) {
-      ctx.state.cam.projectionMatrix.copy(JIT.projClean);
-      ctx.state.cam.projectionMatrixInverse.copy(JIT.invProjClean);
-    }
-    this.invProj.copy(ctx.state.cam.projectionMatrixInverse);
-    this.camWorld.copy(ctx.state.cam.matrixWorld);
-    const vu = this.volCloudMat.uniforms;
-    vu.uIsOrthoC.value = isOrthoNow;
-    vu.uCumOn.value = cloudMesh.visible ? 1 : 0;
-    vu.uVeilOn.value = hasVeil ? 1 : 0;
-    vu.uCirLayers.value = CFG.cirrusLayers || 2;
-    if (hasCumOrRain) {
-      /* CPU-precompute nearest coalescence neighbor (temporal low-pass + hysteresis) + 41x12 lobe table once/frame! */
-      const clArr = U.uCl.value, metaArr = cloudU.uClMeta.value, stArr = cloudU.uClState.value, animArr = cloudU.uClAnim.value, exArr = cloudU.uClExtra.value, mgArr = this.clMerge;
-      const ld = this.lobeData, wvx = cloudU.uClWindV.value.x, wvz = cloudU.uClWindV.value.y;
-      const nowM = performance.now();
-      const dtM = this._lastMT ? Math.min(0.05, Math.max(0.001, (nowM - this._lastMT) * 0.001)) : 0.016;
-      this._lastMT = nowM;
-      const fract = x => x - Math.floor(x);
-      const sstep = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-      for (let i = 0; i < 12; i++) {
-        const c = clArr[i], st = stArr[i];
-        if (c.z < 1 || st.z < 0.01) { mgArr[i].set(0, 0, 0, 0); this.clMergeIdx[i] = -1; continue; }
-        const meta = metaArr[i], anim = animArr[i], ex = exArr[i], clObj = CLOUDS[i];
-        const baseY = meta.x, sd = meta.y, ca = meta.z, sa = meta.w, invS = 1 / Math.max(c.z / 18, 1);
-        let bestIdx = -1, bestD = 1e9, bx = 0, by = 0, bz = 0, bmk = 0;
-        const prevIdx = this.clMergeIdx[i];
-        for (let m = 0; m < 12; m++) {
-          if (m === i) continue;
-          const oc = clArr[m], ost = stArr[m];
-          if (oc.z < 1 || ost.z < 0.14) continue;
-          const dx = oc.x - c.x, dz = oc.y - c.y, distM = Math.hypot(dx, dz);
-          if (distM < 1.5) continue;
-          const stMerge = Math.min(st.y, ost.y);
-          if (stMerge < 0.12) continue;
-          const mergeReach = (m === prevIdx ? 1.44 : 1.30) + 0.28 * stMerge;
-          const touchR = (c.z + oc.z) * mergeReach;
-          const effScore = m === prevIdx ? distM * 0.86 : distM;
-          if (distM < touchR && effScore < bestD) {
-            bestD = effScore;
-            bestIdx = m;
-            const t0 = touchR * 0.38;
-            const u = Math.max(0, Math.min(1, (distM - t0) / Math.max(1e-4, touchR - t0)));
-            bmk = (1 - u * u * (3 - 2 * u)) * ost.z * sstep(0.12, 0.65, stMerge);
-            const dy = metaArr[m].x - baseY;
-            bx = (dx * ca + dz * sa) * invS;
-            by = dy * invS;
-            bz = (-dx * sa + dz * ca) * invS;
-          }
-        }
-        this.clMergeIdx[i] = bestIdx;
-        const curMg = mgArr[i];
-        const wStep = Math.min(1, dtM * 0.55);
-        if (bmk > 0.01) {
-          if (curMg.w < 0.015) {
-            curMg.set(bx, by, bz, curMg.w + (bmk - curMg.w) * wStep);
-          } else {
-            const pStep = Math.min(1, dtM * 1.4);
-            curMg.x += (bx - curMg.x) * pStep;
-            curMg.y += (by - curMg.y) * pStep;
-            curMg.z += (bz - curMg.z) * pStep;
-            curMg.w += (bmk - curMg.w) * wStep;
-          }
-        } else {
-          /* Tahan xyz tetap diam sambil w memudar mulus ke 0 -> jembatan melarut halus di tempat tanpa meloncat! */
-          curMg.w = Math.max(0, curMg.w - curMg.w * wStep - dtM * 0.04);
-        }
-
-        /* Pack all 42 texels for cloud row i into this.lobeData (texel 40 = curFlat/curDens/curEdge/curDet, texel 41 = evapK/overcastK) */
-        const rowOff = i * 42 * 4;
-        const putL = (slot, x, y, z, w) => { const o = rowOff + slot * 4; ld[o] = x; ld[o + 1] = y; ld[o + 2] = z; ld[o + 3] = w; };
-        const wr = st.x, ws = st.y, mir = st.w < 0 ? -1 : 1;
-        const swPh = anim.w, swAmp = Math.max(0.35, Math.min(1.85, ex.y)), stSd = ex.w;
-        const bt = swPh * 0.24;
-        const swLobe = 0.75 + 0.50 * Math.max(0, Math.min(1, (swAmp - 0.55) / 0.90));
-        const wsMorph = sstep(0, 0.94, ws);
-        if (wsMorph < 0.99) {
-          const ph = sd * 0.37, mType = fract(sd * 0.6180339);
-          const deckW = 1.0 + 0.10 * ws, deckH = 1.0 + 0.18 * ws;
-          for (let k = 0; k < 7; k++) {
-            const driftL = Math.sin(bt + k * 1.73 + sd) * 0.22 * swLobe;
-            const liftL  = Math.cos(bt * 0.80 + k * 2.11 - sd) * 0.10 * swLobe;
-            const pulseL = 1.0 + 0.022 * Math.sin(bt * 1.05 + k * 1.4 + sd);
-            const cx = Math.sin(k * 2.1 + ph) * 10.0 * deckW + driftL;
-            const cy = 5.8 + k * 0.7 + Math.sin(k * 3.0 + ph) * 0.5 + liftL;
-            const cz = Math.cos(k * 1.7 + ph * 0.8) * 5.0 * deckW + Math.cos(bt * 0.72 + k * 1.3 + sd) * 0.14 * swLobe;
-            const rx = (8.2 + 3.0 * Math.sin(k * 1.3 + ph)) * deckW * pulseL;
-            const ry = (2.8 + 0.5 * Math.cos(k + ph)) * deckH;
-            const rz = (5.6 + 1.5 * Math.sin(k * 0.9 + ph)) * deckW * pulseL;
-            putL(k * 2, cx, cy, cz, 0);
-            putL(k * 2 + 1, 1 / rx, 1 / ry, 1 / rz, 0);
-          }
-          const hVar1 = 0.78 + 0.40 * fract(sd * 1.37), hVar2 = 0.78 + 0.42 * fract(sd * 2.13);
-          const mS = sstep(0.25, 0.75, mType);
-          const domL = 0.88 + 0.32 * mS, domR = 1.18 - 0.34 * mS;
-          const jx = Math.sin(sd * 1.9) * 1.8, jz = Math.cos(sd * 1.3) * 1.15;
-          const headSw = Math.sin(bt * 0.85 + sd * 2.1) * 0.22 * swLobe;
-          putL(14, -6.0 + jx + headSw,       9.6 + 1.1 * hVar1,  1.0 + jz,       4.1 * domL * (0.86 + 0.22 * hVar1));
-          putL(15,  5.0 - jx * 0.6 + headSw, 10.5 + 1.1 * hVar2, -2.0 - jz * 0.5, 4.7 * domR * (0.86 + 0.22 * hVar2));
-          putL(16,  5.5 - jx * 0.5 + headSw * 1.2, 13.5 + 1.2 * hVar2, -2.0 - jz * 0.5, 3.2 * domR * hVar2);
-          putL(17, -6.5 + jx * 0.8 + headSw * 1.2, 12.1 + 1.0 * hVar1,  1.5 + jz * 0.7, 2.7 * domL * hVar1);
-        }
-        if (wsMorph > 0.01) {
-          /* Cumulonimbus Monsun Tropis Asimetris:
-             - Dasar hujan lebar gelap (rx=18..20, ry=3.3) + bahu shelf rendah
-             - Menara konvektif asimetris bertingkat di sisi upwind (bukan bola brokoli bulat!)
-             - Kanopi Anvil panjang ramping tersapu angin downwind (1.85:1) + mammatus lembut + kubah overshooting! */
-          const s1 = fract(stSd * 0.6180339), s2 = fract(stSd * 0.3819660 + 0.17), s3 = fract(stSd * 0.7548777 + 0.43), s4 = fract(stSd * 0.5698403 + 0.71);
-          const wDirLx = wvx * ca + wvz * sa, wDirLz = -wvx * sa + wvz * ca;
-          const wdQx = wDirLx * mir, wdQz = wDirLz, wdLen = Math.max(Math.hypot(wdQx, wdQz), 0.001);
-          const wdNx = wdQx / wdLen, wdNz = wdQz / wdLen;
-          const tSwX = Math.sin(bt * 0.42 + stSd) * 0.08 * swLobe, tSwZ = Math.cos(bt * 0.36 + stSd * 1.3) * 0.05 * swLobe;
-          const jX = (s1 - 0.5) * 1.8, jZ = (s2 - 0.5) * 1.1;
-          const anvY = 20.6 + (s3 - 0.5) * 1.4;
-          /* 3 menara konvektif kembang kol asimetris mengarah ke sisi upwind (-wdNx) */
-          putL(23, -wdNx * 2.4 + jX * 0.25 + tSwX * 0.25, 8.0 + (s2 - 0.5) * 0.4, -wdNz * 1.6 + jZ * 0.25 + tSwZ * 0.25, 6.4 + s4 * 0.65);
-          putL(24, -wdNx * 1.4 + jX * 0.48 + tSwX * 0.48, 12.8 + (s3 - 0.5) * 0.5, -wdNz * 0.9 + jZ * 0.45 + tSwZ * 0.48, 5.4 + s1 * 0.60);
-          putL(25,  wdNx * 0.8 + jX * 0.65 + tSwX * 0.70, anvY - 3.6, wdNz * 0.5 + jZ * 0.60 + tSwZ * 0.70, 4.9 + s2 * 0.55);
-          /* Kanopi Anvil melebar ke downwind (+wdNx * 3.2) -> siluet landasan petir dramatis dari sudut 35°! */
-          const anvCx = wdNx * 3.2 + jX * 0.7 + tSwX, anvCz = wdNz * 2.0 + jZ * 0.6 + tSwZ;
-          putL(26, anvCx, anvY, anvCz, 0);
-          const anvRx = 20.5 + s4 * 2.4;
-          const anvRy = 3.25 + s2 * 0.40;
-          const anvRz = 10.6 + s1 * 1.4;
-          putL(27, 1 / anvRx, 1 / anvRy, 1 / anvRz, 0);
-          /* 6 kantong Mammatus bervolume menyatu organik di perut anvil downwind */
-          for (let m = 0; m < 6; m++) {
-            const ma = m * 1.05 + stSd * 2.13 + Math.sin(bt * 0.24 + m) * 0.04;
-            const mS1 = fract(stSd * 1.17 + m * 0.37), mS2 = fract(stSd * 1.73 + m * 0.41), mS3 = fract(stSd * 2.41 + m * 0.29);
-            const mxR = 6.6 + 3.4 * mS1;
-            const mzR = 3.8 + 1.8 * mS2;
-            const mRad = 2.35 + 0.52 * mS3;
-            const mY = (anvY - 2.65) + Math.sin(m * 2.0 + stSd * 1.3 + bt * 0.26) * 0.34;
-            putL(28 + m, anvCx + Math.cos(ma) * mxR, mY, anvCz + Math.sin(ma) * mzR, mRad);
-          }
-          /* Dasar awan hujan bawah lebar rata & sayap shelf gelap */
-          putL(34, -12.6 + (s1 - 0.5) * 1.5, 6.4 + (s2 - 0.5) * 0.45,  2.6 + (s3 - 0.5) * 0.9, 4.9 + s4 * 0.65);
-          putL(35,  13.0 + (s2 - 0.5) * 1.5, 6.2 + (s1 - 0.5) * 0.45, -2.2 + (s4 - 0.5) * 0.9, 5.1 + s3 * 0.65);
-          putL(36, -wdNx * 0.5, 5.4, -wdNz * 0.3, 0);
-          putL(37, 1 / (17.8 + s1 * 1.8), 1 / (3.30 + s2 * 0.35), 1 / (10.6 + s2 * 1.3), 0);
-          /* Kubah Overshooting puncak konvektif asimetris di atas kolom updraft */
-          if (s4 > 0.20) putL(38, -wdNx * 1.8 + (s2 - 0.5) * 2.0, anvY + 2.3, -wdNz * 1.2 + (s1 - 0.5) * 1.2, 4.2 + s3 * 0.95);
-          else putL(38, 0, 0, 0, -1);
-        }
-        const swTilt = sd * 1.618;
-        const baseCut = 4.2 + (3.55 - 4.2) * Math.max(0, Math.min(1, wr * 0.45 + ws * 0.70));
-        putL(39, Math.cos(swTilt), Math.sin(swTilt), 0.94 + 0.06 * Math.sin(swPh * 0.35 + sd * 3.7), baseCut);
-        putL(40, clObj ? clObj.curFlat : ex.x, clObj ? clObj.curDens : 1.78, clObj ? clObj.curEdge : 1.48, clObj ? clObj.curDet : 1.38);
-        putL(41, clObj ? (clObj.evapK || 0) : 0, cloudU.uOvercastK.value || 0, 0, 0);
+    try {
+      CLOUD_OVL_U.tDepth.value = sceneDepthTex;
+      CLOUD_OVL_U.uOvlRes.value.set(Math.max(1, readBuffer.width), Math.max(1, readBuffer.height));
+      const isOrthoNow = ctx.state.cam.isOrthographicCamera ? 1 : 0;
+      if (!CLOUD_OVL_U.uIsOrtho) CLOUD_OVL_U.uIsOrtho = { value: isOrthoNow };
+      else CLOUD_OVL_U.uIsOrtho.value = isOrthoNow;
+      const hasCumOrRain = cloudMesh.visible || (U.uRainOn.value > 0.02 && U.uCel.value < 0.35);
+      const hasVeil = cloudVeilMesh.visible && U.uCel.value < 0.35;
+      /* [CRITICAL ANTI-SHAKE FIX]: CloudOverlayPass berjalan POST-TAA -> WAJIB pakai matriks proyeksi BERSIH (tanpa Halton sub-pixel jitter)! */
+      if (JIT && JIT.projClean) {
+        ctx.state.cam.projectionMatrix.copy(JIT.projClean);
+        ctx.state.cam.projectionMatrixInverse.copy(JIT.invProjClean);
       }
-      this.lobeTex.needsUpdate = true;
-      vu.uClSteps.value = CFG.cloudSteps || 64;
-      vu.uClMaxHit.value = CFG.cloudMaxPerPx || 3;
-      vu.uClShSteps.value = CFG.cloudShadowSteps || 3;
-      const isO = ctx.state.cam.isOrthographicCamera;
-      this.blitNF.set(ctx.state.cam.near, ctx.state.cam.far, isO ? 1 : 0);
-      this.blitTol.set(isO ? Math.max(3.5, ctx.viewH(ctx.CAM.cur.zoom) * 0.012) : 1.5, isO ? 0 : 0.025);
-      renderer.setRenderTarget(this.rtCloud);
+      this.invProj.copy(ctx.state.cam.projectionMatrixInverse);
+      this.camWorld.copy(ctx.state.cam.matrixWorld);
+      const vu = this.volCloudMat.uniforms;
+      vu.uIsOrthoC.value = isOrthoNow;
+      vu.uCumOn.value = cloudMesh.visible ? 1 : 0;
+      vu.uVeilOn.value = hasVeil ? 1 : 0;
+      vu.uCirLayers.value = CFG.cirrusLayers || 2;
+      if (hasCumOrRain) {
+        /* CPU-precompute nearest coalescence neighbor (temporal low-pass + hysteresis) + 41x12 lobe table once/frame! */
+        const clArr = U.uCl.value, metaArr = cloudU.uClMeta.value, stArr = cloudU.uClState.value, animArr = cloudU.uClAnim.value, exArr = cloudU.uClExtra.value, mgArr = this.clMerge;
+        const ld = this.lobeData, wvx = cloudU.uClWindV.value.x, wvz = cloudU.uClWindV.value.y;
+        const nowM = performance.now();
+        const dtM = this._lastMT ? Math.min(0.05, Math.max(0.001, (nowM - this._lastMT) * 0.001)) : 0.016;
+        this._lastMT = nowM;
+        const fract = x => x - Math.floor(x);
+        const sstep = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+        for (let i = 0; i < 12; i++) {
+          const c = clArr[i], st = stArr[i];
+          if (c.z < 1 || st.z < 0.01) { mgArr[i].set(0, 0, 0, 0); this.clMergeIdx[i] = -1; continue; }
+          const meta = metaArr[i], anim = animArr[i], ex = exArr[i], clObj = CLOUDS[i];
+          const baseY = meta.x, sd = meta.y, ca = meta.z, sa = meta.w, invS = 1 / Math.max(c.z / 18, 1);
+          let bestIdx = -1, bestD = 1e9, bx = 0, by = 0, bz = 0, bmk = 0;
+          const prevIdx = this.clMergeIdx[i];
+          for (let m = 0; m < 12; m++) {
+            if (m === i) continue;
+            const oc = clArr[m], ost = stArr[m];
+            if (oc.z < 1 || ost.z < 0.14) continue;
+            const dx = oc.x - c.x, dz = oc.y - c.y, distM = Math.hypot(dx, dz);
+            if (distM < 1.5) continue;
+            const stMerge = Math.min(st.y, ost.y);
+            if (stMerge < 0.12) continue;
+            const mergeReach = (m === prevIdx ? 1.44 : 1.30) + 0.28 * stMerge;
+            const touchR = (c.z + oc.z) * mergeReach;
+            const effScore = m === prevIdx ? distM * 0.86 : distM;
+            if (distM < touchR && effScore < bestD) {
+              bestD = effScore;
+              bestIdx = m;
+              const t0 = touchR * 0.38;
+              const u = Math.max(0, Math.min(1, (distM - t0) / Math.max(1e-4, touchR - t0)));
+              bmk = (1 - u * u * (3 - 2 * u)) * ost.z * sstep(0.12, 0.65, stMerge);
+              const dy = metaArr[m].x - baseY;
+              bx = (dx * ca + dz * sa) * invS;
+              by = dy * invS;
+              bz = (-dx * sa + dz * ca) * invS;
+            }
+          }
+          this.clMergeIdx[i] = bestIdx;
+          const curMg = mgArr[i];
+          const wStep = Math.min(1, dtM * 0.55);
+          if (bmk > 0.01) {
+            if (curMg.w < 0.015) {
+              curMg.set(bx, by, bz, curMg.w + (bmk - curMg.w) * wStep);
+            } else {
+              const pStep = Math.min(1, dtM * 1.4);
+              curMg.x += (bx - curMg.x) * pStep;
+              curMg.y += (by - curMg.y) * pStep;
+              curMg.z += (bz - curMg.z) * pStep;
+              curMg.w += (bmk - curMg.w) * wStep;
+            }
+          } else {
+            /* Tahan xyz tetap diam sambil w memudar mulus ke 0 -> jembatan melarut halus di tempat tanpa meloncat! */
+            curMg.w = Math.max(0, curMg.w - curMg.w * wStep - dtM * 0.04);
+          }
+
+          /* Pack all 42 texels for cloud row i into this.lobeData (texel 40 = curFlat/curDens/curEdge/curDet, texel 41 = evapK/overcastK) */
+          const rowOff = i * 42 * 4;
+          const putL = (slot, x, y, z, w) => { const o = rowOff + slot * 4; ld[o] = x; ld[o + 1] = y; ld[o + 2] = z; ld[o + 3] = w; };
+          const wr = st.x, ws = st.y, mir = st.w < 0 ? -1 : 1;
+          const swPh = anim.w, swAmp = Math.max(0.35, Math.min(1.85, ex.y)), stSd = ex.w;
+          const bt = swPh * 0.24;
+          const swLobe = 0.75 + 0.50 * Math.max(0, Math.min(1, (swAmp - 0.55) / 0.90));
+          const wsMorph = sstep(0, 0.94, ws);
+          if (wsMorph < 0.99) {
+            const ph = sd * 0.37, mType = fract(sd * 0.6180339);
+            const deckW = 1.0 + 0.10 * ws, deckH = 1.0 + 0.18 * ws;
+            for (let k = 0; k < 7; k++) {
+              const driftL = Math.sin(bt + k * 1.73 + sd) * 0.22 * swLobe;
+              const liftL  = Math.cos(bt * 0.80 + k * 2.11 - sd) * 0.10 * swLobe;
+              const pulseL = 1.0 + 0.022 * Math.sin(bt * 1.05 + k * 1.4 + sd);
+              const cx = Math.sin(k * 2.1 + ph) * 10.0 * deckW + driftL;
+              const cy = 5.8 + k * 0.7 + Math.sin(k * 3.0 + ph) * 0.5 + liftL;
+              const cz = Math.cos(k * 1.7 + ph * 0.8) * 5.0 * deckW + Math.cos(bt * 0.72 + k * 1.3 + sd) * 0.14 * swLobe;
+              const rx = (8.2 + 3.0 * Math.sin(k * 1.3 + ph)) * deckW * pulseL;
+              const ry = (2.8 + 0.5 * Math.cos(k + ph)) * deckH;
+              const rz = (5.6 + 1.5 * Math.sin(k * 0.9 + ph)) * deckW * pulseL;
+              putL(k * 2, cx, cy, cz, 0);
+              putL(k * 2 + 1, 1 / rx, 1 / ry, 1 / rz, 0);
+            }
+            const hVar1 = 0.78 + 0.40 * fract(sd * 1.37), hVar2 = 0.78 + 0.42 * fract(sd * 2.13);
+            const mS = sstep(0.25, 0.75, mType);
+            const domL = 0.88 + 0.32 * mS, domR = 1.18 - 0.34 * mS;
+            const jx = Math.sin(sd * 1.9) * 1.8, jz = Math.cos(sd * 1.3) * 1.15;
+            const headSw = Math.sin(bt * 0.85 + sd * 2.1) * 0.22 * swLobe;
+            putL(14, -6.0 + jx + headSw,       9.6 + 1.1 * hVar1,  1.0 + jz,       4.1 * domL * (0.86 + 0.22 * hVar1));
+            putL(15,  5.0 - jx * 0.6 + headSw, 10.5 + 1.1 * hVar2, -2.0 - jz * 0.5, 4.7 * domR * (0.86 + 0.22 * hVar2));
+            putL(16,  5.5 - jx * 0.5 + headSw * 1.2, 13.5 + 1.2 * hVar2, -2.0 - jz * 0.5, 3.2 * domR * hVar2);
+            putL(17, -6.5 + jx * 0.8 + headSw * 1.2, 12.1 + 1.0 * hVar1,  1.5 + jz * 0.7, 2.7 * domL * hVar1);
+          }
+          if (wsMorph > 0.01) {
+            /* Cumulonimbus Monsun Tropis Asimetris:
+               - Dasar hujan lebar gelap (rx=18..20, ry=3.3) + bahu shelf rendah
+               - Menara konvektif asimetris bertingkat di sisi upwind (bukan bola brokoli bulat!)
+               - Kanopi Anvil panjang ramping tersapu angin downwind (1.85:1) + mammatus lembut + kubah overshooting! */
+            const s1 = fract(stSd * 0.6180339), s2 = fract(stSd * 0.3819660 + 0.17), s3 = fract(stSd * 0.7548777 + 0.43), s4 = fract(stSd * 0.5698403 + 0.71);
+            const wDirLx = wvx * ca + wvz * sa, wDirLz = -wvx * sa + wvz * ca;
+            const wdQx = wDirLx * mir, wdQz = wDirLz, wdLen = Math.max(Math.hypot(wdQx, wdQz), 0.001);
+            const wdNx = wdQx / wdLen, wdNz = wdQz / wdLen;
+            const tSwX = Math.sin(bt * 0.42 + stSd) * 0.08 * swLobe, tSwZ = Math.cos(bt * 0.36 + stSd * 1.3) * 0.05 * swLobe;
+            const jX = (s1 - 0.5) * 1.8, jZ = (s2 - 0.5) * 1.1;
+            const anvY = 20.6 + (s3 - 0.5) * 1.4;
+            /* 3 menara konvektif kembang kol asimetris mengarah ke sisi upwind (-wdNx) */
+            putL(23, -wdNx * 2.4 + jX * 0.25 + tSwX * 0.25, 8.0 + (s2 - 0.5) * 0.4, -wdNz * 1.6 + jZ * 0.25 + tSwZ * 0.25, 6.4 + s4 * 0.65);
+            putL(24, -wdNx * 1.4 + jX * 0.48 + tSwX * 0.48, 12.8 + (s3 - 0.5) * 0.5, -wdNz * 0.9 + jZ * 0.45 + tSwZ * 0.48, 5.4 + s1 * 0.60);
+            putL(25,  wdNx * 0.8 + jX * 0.65 + tSwX * 0.70, anvY - 3.6, wdNz * 0.5 + jZ * 0.60 + tSwZ * 0.70, 4.9 + s2 * 0.55);
+            /* Kanopi Anvil melebar ke downwind (+wdNx * 3.2) -> siluet landasan petir dramatis dari sudut 35°! */
+            const anvCx = wdNx * 3.2 + jX * 0.7 + tSwX, anvCz = wdNz * 2.0 + jZ * 0.6 + tSwZ;
+            putL(26, anvCx, anvY, anvCz, 0);
+            const anvRx = 20.5 + s4 * 2.4;
+            const anvRy = 3.25 + s2 * 0.40;
+            const anvRz = 10.6 + s1 * 1.4;
+            putL(27, 1 / anvRx, 1 / anvRy, 1 / anvRz, 0);
+            /* 6 kantong Mammatus bervolume menyatu organik di perut anvil downwind */
+            for (let m = 0; m < 6; m++) {
+              const ma = m * 1.05 + stSd * 2.13 + Math.sin(bt * 0.24 + m) * 0.04;
+              const mS1 = fract(stSd * 1.17 + m * 0.37), mS2 = fract(stSd * 1.73 + m * 0.41), mS3 = fract(stSd * 2.41 + m * 0.29);
+              const mxR = 6.6 + 3.4 * mS1;
+              const mzR = 3.8 + 1.8 * mS2;
+              const mRad = 2.35 + 0.52 * mS3;
+              const mY = (anvY - 2.65) + Math.sin(m * 2.0 + stSd * 1.3 + bt * 0.26) * 0.34;
+              putL(28 + m, anvCx + Math.cos(ma) * mxR, mY, anvCz + Math.sin(ma) * mzR, mRad);
+            }
+            /* Dasar awan hujan bawah lebar rata & sayap shelf gelap */
+            putL(34, -12.6 + (s1 - 0.5) * 1.5, 6.4 + (s2 - 0.5) * 0.45,  2.6 + (s3 - 0.5) * 0.9, 4.9 + s4 * 0.65);
+            putL(35,  13.0 + (s2 - 0.5) * 1.5, 6.2 + (s1 - 0.5) * 0.45, -2.2 + (s4 - 0.5) * 0.9, 5.1 + s3 * 0.65);
+            putL(36, -wdNx * 0.5, 5.4, -wdNz * 0.3, 0);
+            putL(37, 1 / (17.8 + s1 * 1.8), 1 / (3.30 + s2 * 0.35), 1 / (10.6 + s2 * 1.3), 0);
+            /* Kubah Overshooting puncak konvektif asimetris di atas kolom updraft */
+            if (s4 > 0.20) putL(38, -wdNx * 1.8 + (s2 - 0.5) * 2.0, anvY + 2.3, -wdNz * 1.2 + (s1 - 0.5) * 1.2, 4.2 + s3 * 0.95);
+            else putL(38, 0, 0, 0, -1);
+          }
+          const swTilt = sd * 1.618;
+          const baseCut = 4.2 + (3.55 - 4.2) * Math.max(0, Math.min(1, wr * 0.45 + ws * 0.70));
+          putL(39, Math.cos(swTilt), Math.sin(swTilt), 0.94 + 0.06 * Math.sin(swPh * 0.35 + sd * 3.7), baseCut);
+          putL(40, clObj ? clObj.curFlat : ex.x, clObj ? clObj.curDens : 1.78, clObj ? clObj.curEdge : 1.48, clObj ? clObj.curDet : 1.38);
+          putL(41, clObj ? (clObj.evapK || 0) : 0, cloudU.uOvercastK.value || 0, 0, 0);
+        }
+        this.lobeTex.needsUpdate = true;
+        vu.uClSteps.value = CFG.cloudSteps || 64;
+        vu.uClMaxHit.value = CFG.cloudMaxPerPx || 3;
+        vu.uClShSteps.value = CFG.cloudShadowSteps || 3;
+        const isO = ctx.state.cam.isOrthographicCamera;
+        this.blitNF.set(ctx.state.cam.near, ctx.state.cam.far, isO ? 1 : 0);
+        this.blitTol.set(isO ? Math.max(3.5, ctx.viewH(ctx.CAM.cur.zoom) * 0.012) : 1.5, isO ? 0 : 0.025);
+        renderer.setRenderTarget(this.rtCloud);
+        renderer.autoClear = false;
+        this.qCloud.render(renderer);
+      }
+      /* Render contrail, hujan 3D, DAN petir + volumetric flash shaft ke readBuffer SEBELUM blitQ!
+         -> Perut awan (rtCloud) secara fisik mengoklusi ujung atas petir & hujan, sehingga petir benar-benar muncul DARI DALAM awan (NOL overlap di atas awan!) */
+      if (contrailMesh && contrailMesh.visible) {
+        renderer.setRenderTarget(readBuffer);
+        renderer.autoClear = false;
+        ctx.state.cam.layers.set(5);
+        renderer.render(this.preCloudScene, ctx.state.cam);
+      }
+      if (rain.visible) {
+        renderer.setRenderTarget(readBuffer);
+        renderer.autoClear = false;
+        ctx.state.cam.layers.set(5);
+        renderer.render(this.rainScene, ctx.state.cam);
+      }
+      if ((boltMesh && boltMesh.visible) || (flashBeam && flashBeam.visible)) {
+        renderer.setRenderTarget(readBuffer);
+        renderer.autoClear = false;
+        ctx.state.cam.layers.set(5);
+        renderer.render(this.cloudScene, ctx.state.cam);
+      }
+      this.blitMat.uniforms.tCol.value = readBuffer.texture;
+      this.blitMat.uniforms.tDepth.value = sceneDepthTex;
+      this.blitMat.uniforms.uHasCloud.value = hasCumOrRain ? 1 : 0;
+      renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
       renderer.autoClear = false;
-      this.qCloud.render(renderer);
+      this.blitQ.render(renderer);
+    } finally {
+      /* Pulihkan projectionMatrix kamera setelah CloudOverlayPass selesai */
+      ctx.state.cam.projectionMatrix.copy(this._savedProj);
+      ctx.state.cam.projectionMatrixInverse.copy(this._savedInvProj);
+      ctx.state.cam.layers.mask = prevMask;
+      renderer.autoClear = oldAC;
     }
-    /* Render contrail, hujan 3D, DAN petir + volumetric flash shaft ke readBuffer SEBELUM blitQ!
-       -> Perut awan (rtCloud) secara fisik mengoklusi ujung atas petir & hujan, sehingga petir benar-benar muncul DARI DALAM awan (NOL overlap di atas awan!) */
-    if (contrailMesh && contrailMesh.visible) {
-      renderer.setRenderTarget(readBuffer);
-      renderer.autoClear = false;
-      ctx.state.cam.layers.set(5);
-      renderer.render(this.preCloudScene, ctx.state.cam);
-    }
-    if (rain.visible) {
-      renderer.setRenderTarget(readBuffer);
-      renderer.autoClear = false;
-      ctx.state.cam.layers.set(5);
-      renderer.render(this.rainScene, ctx.state.cam);
-    }
-    if ((boltMesh && boltMesh.visible) || (flashBeam && flashBeam.visible)) {
-      renderer.setRenderTarget(readBuffer);
-      renderer.autoClear = false;
-      ctx.state.cam.layers.set(5);
-      renderer.render(this.cloudScene, ctx.state.cam);
-    }
-    this.blitMat.uniforms.tCol.value = readBuffer.texture;
-    this.blitMat.uniforms.tDepth.value = sceneDepthTex;
-    this.blitMat.uniforms.uHasCloud.value = hasCumOrRain ? 1 : 0;
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
-    renderer.autoClear = false;
-    this.blitQ.render(renderer);
-    /* Pulihkan projectionMatrix kamera setelah CloudOverlayPass selesai */
-    ctx.state.cam.projectionMatrix.copy(this._savedProj);
-    ctx.state.cam.projectionMatrixInverse.copy(this._savedInvProj);
-    ctx.state.cam.layers.mask = prevMask;
-    renderer.autoClear = oldAC;
   }
 }
 const cloudOvlPass = new CloudOverlayPass();

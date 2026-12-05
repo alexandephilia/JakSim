@@ -1581,88 +1581,203 @@ loaderSet('Medan angin…', 0.5); await tick0();
   window.__wf = { GW, GH, solid: SOL.reduce((a, b) => a + b, 0), ms: Math.round(performance.now() - _wt0) }; } }
 _vpM('windField', _vpt); _vpt = performance.now();
 
-// tiap spesies 3 varian bentuk; tiap varian 2 LOD; instance dipartisi hi/lo/culled tiap kamera bergerak
-const NVAR = 3, TGROUPS = [];
+// Hybrid static GPU-resident trees:
+// - TREE_FAR_CITY: city-wide LOD2 grouped by species only (<= 32 draw calls total, used at overview & CITYSH)
+// - TREE_TILES (1200 m): per-tile nearMeshes (sp x var) & farMeshes (sp) with tight AABB boundingSpheres for zoomed-in / perspective views
+const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ = 1200;
 {
   const Q = new THREE.Quaternion(), E = new THREE.Euler(), _pV = new THREE.Vector3(), _sV = new THREE.Vector3();
-  const bySV = new Map(); TREES.forEach(t => { if (!t || !Number.isFinite(t[0]) || !Number.isFinite(t[1])) return; const sp0 = Math.max(0, Math.min(SPEC.length - 1, t[2] | 0)), v = Math.floor(hj(t[0] * 1.3, t[1] * 0.7) * NVAR), k = sp0 * NVAR + v; if (!bySV.has(k)) bySV.set(k, []); bySV.get(k).push(t); });
-  let _tgt0 = performance.now();
-  for (const [k, arr] of bySV) {
-    if (performance.now() - _tgt0 > 24) { await tick0(); _tgt0 = performance.now(); }
-    const sp = Math.floor(k / NVAR), va = k % NVAR, S = SPEC[sp];
-    const mats = arr.map(([x, z, s, src, shr]) => {
+  const byTile = new Map();
+  const bySpeciesFar = new Map();
+  TREES.forEach(t => {
+    if (!t || !Number.isFinite(t[0]) || !Number.isFinite(t[1])) return;
+    const gx = Math.floor(t[0] / TREE_TILE_SZ), gz = Math.floor(t[1] / TREE_TILE_SZ);
+    const tk = gx + ',' + gz;
+    let tileMap = byTile.get(tk);
+    if (!tileMap) {
+      tileMap = { gx, gz, minX: t[0], maxX: t[0], minZ: t[1], maxZ: t[1], nearGroups: new Map(), farGroups: new Map(), count: 0 };
+      byTile.set(tk, tileMap);
+    } else {
+      if (t[0] < tileMap.minX) tileMap.minX = t[0];
+      if (t[0] > tileMap.maxX) tileMap.maxX = t[0];
+      if (t[1] < tileMap.minZ) tileMap.minZ = t[1];
+      if (t[1] > tileMap.maxZ) tileMap.maxZ = t[1];
+    }
+    tileMap.count++;
+    const sp0 = Math.max(0, Math.min(SPEC.length - 1, t[2] | 0));
+    const v = Math.floor(hj(t[0] * 1.3, t[1] * 0.7) * NVAR);
+    const kNear = sp0 * NVAR + v;
+    if (!tileMap.nearGroups.has(kNear)) tileMap.nearGroups.set(kNear, []);
+    tileMap.nearGroups.get(kNear).push(t);
+    if (!tileMap.farGroups.has(sp0)) tileMap.farGroups.set(sp0, []);
+    tileMap.farGroups.get(sp0).push(t);
+    if (!bySpeciesFar.has(sp0)) bySpeciesFar.set(sp0, []);
+    bySpeciesFar.get(sp0).push(t);
+  });
+
+  const geoCache = new Map();
+  const getTreeGeo = (S, sp, va, lod) => {
+    const gk = sp + ':' + va + ':' + lod;
+    let g = geoCache.get(gk);
+    if (!g) { g = genTree(S, sp * 101 + va * 13 + 1, lod); geoCache.set(gk, g); }
+    return g;
+  };
+  const buildTreeTransformAndColor = (arr) => {
+    const mats = new Array(arr.length), cols = new Array(arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      const [x, z, , src, shr] = arr[i];
       const inM = isMonasZone(x, z);
       const hAge = hj(x, z), hAsp = hj(z, x);
       const sc = inM
         ? (src === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hAge) * (shr || 1)
         : (src === 0 ? 1.04 : 0.94) * (0.62 + 0.74 * hAge) * (shr || 1);
       const scY = sc * (inM ? (0.88 + 0.25 * hAsp) : (0.80 + 0.42 * hAsp));
-      E.set((hj(x + 1, z) - 0.5) * (inM ? 0.06 : 0.11), hj(x, z + 1) * 6.28, (hj(x + 2, z) - 0.5) * (inM ? 0.06 : 0.11)); Q.setFromEuler(E);
-      return new THREE.Matrix4().compose(_pV.set(x, 0.08, z), Q, _sV.set(sc, scY, sc));
-    });
-    const cols = arr.map(([x, z]) => {
-      if (isMonasZone(x, z)) return new THREE.Color(0.86 + 0.26 * hj(x, z * 2), 0.9 + 0.2 * hj(x * 2, z), 0.84 + 0.2 * hj(z, x * 3));
-      /* Variasi klorofil alami di luar Monas: zamrud teduh, zaitun hangat terpapar matahari, & pucuk muda segar! */
-      const vh = hj(x * 0.83, z * 1.17), vl = 0.76 + 0.36 * hj(x * 1.9, z * 0.61);
-      const rC = vl * (0.84 + 0.28 * vh), gC = vl * (0.94 + 0.18 * (1 - Math.abs(vh - 0.5))), bC = vl * (0.72 + 0.24 * (1 - vh));
-      return new THREE.Color(rC, gC, bC);
-    });
-    const grp = { arr, mats, cols, lods: [[], [], []], palm: !!S.palm };
-    /* OPSI 1 (ZERO BROKOLI + 33% HEMAT DRAW CALL + ~78% HEMAT SEGITIGA):
-       LOD 1 = klaster daun botani rapat + 3-tier wind flutter (zoom dekat/menengah);
-       LOD 2 = piringan daun botani leafAtlas bertingkat murni (nol blob icosahedron, nol mesh shell terpisah -> cuma 2 draw call: wood + leaf!) */
-    for (const lod of (S.palm ? [0, 2] : [1, 2])) { const g = genTree(S, sp * 101 + va * 13 + 1, lod), parts = [];
-      const F = lod === 2, useBlob = false;
-      for (const [geo, mat, dmat] of [[g.wood, F ? TMAT.woodF : TMAT.wood, F ? TMAT.dWF : TMAT.dW], [g.leaf, useBlob ? TMAT.leafB : (F ? TMAT.leafF : TMAT.leaf), useBlob ? TMAT.dLB : (F ? TMAT.dLF : TMAT.dL)]]) { if (!geo) continue;
-        const im = new THREE.InstancedMesh(geo, mat, arr.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.frustumCulled = false;
-        im.customDepthMaterial = dmat; im.castShadow = true; im.receiveShadow = true; im.userData.isTreeLOD = true; im.setColorAt(0, cols[0]); im.layers.set(1); scene.add(im); parts.push(im); }
-      grp.lods[lod] = parts; }
-    TGROUPS.push(grp);
+      E.set((hj(x + 1, z) - 0.5) * (inM ? 0.06 : 0.11), hj(x, z + 1) * 6.28, (hj(x + 2, z) - 0.5) * (inM ? 0.06 : 0.11));
+      Q.setFromEuler(E);
+      mats[i] = new THREE.Matrix4().compose(_pV.set(x, 0.08, z), Q, _sV.set(sc, scY, sc));
+      if (isMonasZone(x, z)) {
+        cols[i] = new THREE.Color(0.86 + 0.26 * hj(x, z * 2), 0.9 + 0.2 * hj(x * 2, z), 0.84 + 0.2 * hj(z, x * 3));
+      } else {
+        const vh = hj(x * 0.83, z * 1.17), vl = 0.76 + 0.36 * hj(x * 1.9, z * 0.61);
+        cols[i] = new THREE.Color(vl * (0.84 + 0.28 * vh), vl * (0.94 + 0.18 * (1 - Math.abs(vh - 0.5))), vl * (0.72 + 0.24 * (1 - vh)));
+      }
+    }
+    return { mats, cols };
+  };
+  const makeStaticTreeMesh = (geo, mat, dmat, mats, cols, bsSphere, frustumCulled, initVisible) => {
+    const im = new THREE.InstancedMesh(geo, mat, mats.length);
+    for (let i = 0; i < mats.length; i++) {
+      im.setMatrixAt(i, mats[i]);
+      im.setColorAt(i, cols[i]);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    if (bsSphere) im.boundingSphere = bsSphere.clone();
+    im.frustumCulled = frustumCulled;
+    im.customDepthMaterial = dmat;
+    im.castShadow = true;
+    im.receiveShadow = true;
+    im.userData.isTreeLOD = true;
+    im.visible = initVisible;
+    im.layers.set(1);
+    scene.add(im);
+    return im;
+  };
+
+  let _tgt0 = performance.now();
+  // 1) City-wide LOD2 meshes (<= 32 draw calls total for overview & CITYSH)
+  for (const [sp, arr] of bySpeciesFar) {
+    if (performance.now() - _tgt0 > 24) { await tick0(); _tgt0 = performance.now(); }
+    const S = SPEC[sp], g = getTreeGeo(S, sp, 0, 2);
+    const { mats, cols } = buildTreeTransformAndColor(arr);
+    const parts = [];
+    for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
+      if (!geo) continue;
+      const im = makeStaticTreeMesh(geo, mat, dmat, mats, cols, null, false, true);
+      TREE_FAR_CITY.push(im);
+      parts.push(im);
+    }
+    TGROUPS.push({ arr, lods: [[], [], parts], palm: !!S.palm });
+  }
+
+  // 2) Spatial 1200 m tiles for nearMeshes (LOD0/1) & per-tile farMeshes (LOD2 in mixed perspective)
+  for (const tileData of byTile.values()) {
+    if (performance.now() - _tgt0 > 24) { await tick0(); _tgt0 = performance.now(); }
+    const cx = (tileData.minX + tileData.maxX) * 0.5, cz = (tileData.minZ + tileData.maxZ) * 0.5;
+    const rad = Math.hypot(tileData.maxX - tileData.minX, tileData.maxZ - tileData.minZ) * 0.5 + 24;
+    const tightSphere = new THREE.Sphere(new THREE.Vector3(cx, 12, cz), rad);
+    const tile = {
+      cx, cz,
+      nearMeshes: [],
+      farMeshes: [],
+      count: tileData.count,
+      lastNear: null,
+    };
+    for (const [k, arr] of tileData.nearGroups) {
+      const sp = Math.floor(k / NVAR), va = k % NVAR, S = SPEC[sp], nearL = S.palm ? 0 : 1;
+      const g = getTreeGeo(S, sp, va, nearL);
+      const { mats, cols } = buildTreeTransformAndColor(arr);
+      for (const [geo, mat, dmat] of [[g.wood, TMAT.wood, TMAT.dW], [g.leaf, TMAT.leaf, TMAT.dL]]) {
+        if (!geo) continue;
+        tile.nearMeshes.push(makeStaticTreeMesh(geo, mat, dmat, mats, cols, tightSphere, true, false));
+      }
+    }
+    for (const [sp, arr] of tileData.farGroups) {
+      const S = SPEC[sp], g = getTreeGeo(S, sp, 0, 2);
+      const { mats, cols } = buildTreeTransformAndColor(arr);
+      for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
+        if (!geo) continue;
+        tile.farMeshes.push(makeStaticTreeMesh(geo, mat, dmat, mats, cols, tightSphere, true, false));
+      }
+    }
+    TREE_TILES.push(tile);
   }
 }
-// partisi LOD: dekat pusat pandang = penuh (ranting tersier, 4 kartu/cluster), cincin tengah = sedang, sisanya = jauh (tanpa cabang sekunder, kartu besar), luar layar = tidak digambar
-// LOD pohon dekat ↔ jauh dipilih dari zoom / ukuran di layar. Rentang zoom (dibagi CFG.lodK per tier GPU) bisa disetel di sini.
-const TREE_LODZ = { tree: [1.05, 1.55], palm: [1.20, 1.85] }, TREE_HYS = 0.04;
-let treeKey = '', treeLastT = 0; const TREE_STATS = [0, 0, 0];
+ctx.TREE_TILES = TREE_TILES;
+ctx.TREE_FAR_CITY = TREE_FAR_CITY;
+let treeKey = '', _lastAllFar = null; const TREE_STATS = [0, 0, 0];
 function updateTreeLOD(force) {
-  const { CAM, VIEW, groundAt, inView, viewH } = ctx;
-  const z = CAM.cur.zoom, moving = Math.abs(CAM.vel.x) > 4 || Math.abs(CAM.vel.z) > 4 || Math.abs(CAM.vel.lz) > 0.08;
-  /* [PERF PAN] Ortho: kuad culling diberi bantalan 12% layar di luar tepi & kunci posisi memakai grid ±60% bantalan (dibulatkan ke 36·2^n m).
-     Dulu grid tetap 36 m -> saat drag di zoom jauh, SELURUH buffer instance pohon ditulis & di-upload ulang hampir tiap 90 ms, dan pohon di tepi
-     layar telat muncul. Sekarang rebuild jauh lebih jarang & tepi layar selalu sudah terisi. Perspektif tetap memakai grid 36 m (LOD per jarak). */
-  const orthoT = CAM.cur.proj < 0.05, padPx = orthoT ? Math.round(0.12 * Math.max(innerWidth, innerHeight)) : 0;
-  const gs = orthoT ? 36 * Math.pow(2, Math.max(0, Math.floor(Math.log2(padPx * viewH(z) / Math.max(1, innerHeight) * 0.6 / 36)))) : 36;
-  const key = gs + ':' + Math.round(CAM.cur.x / gs) + ',' + Math.round(CAM.cur.z / gs) + ',' + Math.round(z * 12) + ',' + Math.round(CAM.cur.yaw * 10) + ',' + Math.round(CAM.cur.proj * 12);
-  const nowT = performance.now();
-  if (!force && moving && (nowT - treeLastT) < 90) return;
+  const { CAM, viewH } = ctx;
+  const z = CAM.cur.zoom;
+  const inCel = (ctx.U?.uCel?.value || 0) > 0.35;
+  const key = (inCel ? 'C:' : 'R:') + Math.round(z * 16) + ':' + Math.round(CAM.cur.proj * 12) + ':' + (CAM.cur.proj > 0.05 ? (Math.round(CAM.cur.x / 120) + ',' + Math.round(CAM.cur.z / 120)) : 'o');
   if (key === treeKey && !force) return;
-  treeKey = key; treeLastT = nowT;
-  ctx.state.cam.updateMatrixWorld();
-  const cs = [[-60 - padPx, -60 - padPx], [innerWidth + 60 + padPx, -60 - padPx], [innerWidth + 60 + padPx, innerHeight + 140 + padPx], [-60 - padPx, innerHeight + 140 + padPx]].map(([a, b]) => groundAt(a, b));
-  const quad = cs.every(Boolean) ? cs.map(p => [p.x, p.z]) : null;
-  /* LOD BERBASIS UKURAN DI LAYAR (bukan cincin jarak dari tengah pandang):
-     - Ortho/isometrik: semua pohon sama besar di layar -> satu layar penuh satu level detail, ganti hanya mengikuti zoom.
-     - Perspektif: zoom efektif dikali (jarak target / jarak pohon) -> pohon jauh yang kecil di layar otomatis LOD jauh.
-     - Ganti bertahap per pohon (ambang acak per pohon) + histeresis -> tidak pop serentak & tidak kedip saat zoom tipis.
-     Pohon TIDAK PERNAH dibuang: LOD jauh tetap model 3D kanopi + angin. */
+  treeKey = key;
+  if (inCel) {
+    if (_lastAllFar !== false || force) {
+      _lastAllFar = false;
+      for (let i = 0; i < TREE_FAR_CITY.length; i++) TREE_FAR_CITY[i].visible = false;
+    }
+    for (let i = 0; i < TREE_TILES.length; i++) {
+      const tile = TREE_TILES[i];
+      if (tile.lastNear !== null || force) {
+        tile.lastNear = null;
+        for (let j = 0; j < tile.nearMeshes.length; j++) tile.nearMeshes[j].visible = false;
+        for (let j = 0; j < tile.farMeshes.length; j++) tile.farMeshes[j].visible = false;
+      }
+    }
+    TREE_STATS[0] = TREE_STATS[1] = TREE_STATS[2] = 0;
+    return;
+  }
   const pP = CAM.cur.proj, cx = ctx.state.cam.position.x, cy = ctx.state.cam.position.y, cz = ctx.state.cam.position.z;
   const dRef = Math.max(1, Math.hypot(cx - CAM.cur.x, cy, cz - CAM.cur.z));
-  /* Kunci langsung ke piksel-per-meter (ppm = innerHeight / viewH(z)) yang SAMA dengan bar SKALA:
-     SKALA 50 m = ppm >= 1.40 -> transisi LOD selesai di ppm 0.95..1.35 sehingga tepat di SKALA 50 m 100% pohon SUDAH full detail daun & cabang! */
   const ppmBase = innerHeight / Math.max(1, viewH(z));
-  TREE_STATS.fill(0);
-  for (const G of TGROUPS) { const n = [0, 0, 0], a = G.palm ? 1.05 : 0.92, span = G.palm ? 0.40 : 0.40, nearL = G.palm ? 0 : 1;
-    if (!G.h) { G.h = Float32Array.from(G.arr, ([x, zz]) => hj(x * 2.31 + 7.1, zz * 1.73 - 3.3)); G.st = new Uint8Array(G.arr.length); }
-    for (let i = 0; i < G.arr.length; i++) { const [x, zz] = G.arr[i];
-      const ppmEff = pP > 0.001 ? ppmBase * (1 + pP * (dRef / Math.max(1, Math.hypot(x - cx, cy, zz - cz)) - 1)) : ppmBase;
-      const f = (ppmEff - a) / span, h = G.h[i]; let s = G.st[i];
-      if (f >= 1) s = 1; else if (f <= 0) s = 0; else if (s) { if (f < h - TREE_HYS) s = 0; } else if (f > h + TREE_HYS) s = 1;
-      G.st[i] = s;
-      if (quad) { if (!inRing(x, zz, quad)) continue; }
-      else if (VIEW.ok && !inView(x, zz, 24)) continue;
-      const l = s ? nearL : 2, k = n[l]++;
-      for (const im of G.lods[l]) { im.setMatrixAt(k, G.mats[i]); im.setColorAt(k, G.cols[i]); } }
-    G.lods.forEach((parts, l) => { TREE_STATS[l] += n[l]; for (const im of parts) { const had = im.count > 0; im.count = n[l]; if (n[l] > 0 || had) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; } } }); }
+  TREE_STATS[0] = 0; TREE_STATS[1] = 0; TREE_STATS[2] = 0;
+  let anyNear = false;
+  for (let i = 0; i < TREE_TILES.length; i++) {
+    const tile = TREE_TILES[i];
+    const ppmEff = pP > 0.001 ? ppmBase * (1 + pP * (dRef / Math.max(1, Math.hypot(tile.cx - cx, cy, tile.cz - cz)) - 1)) : ppmBase;
+    const useNear = ppmEff >= 1.15;
+    tile._wantNear = useNear;
+    if (useNear) { anyNear = true; TREE_STATS[1] += tile.count; }
+    else TREE_STATS[2] += tile.count;
+  }
+  if (!anyNear) {
+    if (_lastAllFar !== true || force) {
+      _lastAllFar = true;
+      for (let i = 0; i < TREE_FAR_CITY.length; i++) TREE_FAR_CITY[i].visible = true;
+      for (let i = 0; i < TREE_TILES.length; i++) {
+        const tile = TREE_TILES[i];
+        tile.lastNear = null;
+        for (let j = 0; j < tile.nearMeshes.length; j++) tile.nearMeshes[j].visible = false;
+        for (let j = 0; j < tile.farMeshes.length; j++) tile.farMeshes[j].visible = false;
+      }
+    }
+    return;
+  }
+  if (_lastAllFar !== false || force) {
+    _lastAllFar = false;
+    for (let i = 0; i < TREE_FAR_CITY.length; i++) TREE_FAR_CITY[i].visible = false;
+  }
+  for (let i = 0; i < TREE_TILES.length; i++) {
+    const tile = TREE_TILES[i];
+    const useNear = tile._wantNear;
+    if (tile.lastNear !== useNear || force) {
+      tile.lastNear = useNear;
+      for (let j = 0; j < tile.nearMeshes.length; j++) tile.nearMeshes[j].visible = useNear;
+      for (let j = 0; j < tile.farMeshes.length; j++) tile.farMeshes[j].visible = !useNear;
+    }
+  }
 }
 
 /* ---------- tekstur yang dibake: AO kontak, kolam cahaya lampu, masker hijau (100% O(N) typed-array, NOL shadowBlur & NOL GPU readback stall!) ---------- */
