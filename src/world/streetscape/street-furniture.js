@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildTransJakartaHaltes } from './transjakarta-haltes.js';
+import { attachCpuDropOnUpload } from '../tile-stream-manager.js';
 
 export async function initStreetFurniture(ctx) {
   const {
@@ -188,9 +189,10 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   const col = (g, c) => colorize(g, () => c), M = (parts) => mergeGeometries(parts);
   const W = [1, 1, 1], DK = [0.16, 0.17, 0.18], GL = [0.2, 0.26, 0.3];
   const mkParkedCar = () => {
-    const extP = (pts, depth, bev, c, taper = 1) => {
+    const extP = (pts, depth, c, taper = 1) => {
       const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
-      const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelSegments: 1, curveSegments: 2 });
+      /* Lean crisp silhouette (~165 tris/car vs ~750 tris/car -> saves 13.5M tris across Jakarta!) */
+      const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 1 });
       g.translate(0, 0, -depth * 0.5);
       if (taper < 0.999) {
         const p = g.attributes.position;
@@ -204,9 +206,9 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     };
     const parts = [
       col(bx(3.84, 0.11, 1.66, 0, 0.28, 0), DK),
-      extP([[-2.04, 0.31], [1.98, 0.31], [2.10, 0.48], [2.06, 0.76], [1.74, 0.90], [1.06, 0.98], [-1.84, 1.01], [-2.06, 0.86], [-2.08, 0.48]], 1.58, 0.055, W),
-      extP([[-1.82, 0.96], [1.04, 0.96], [0.42, 1.44], [-1.42, 1.47], [-1.82, 1.24]], 1.44, 0.03, [0.11, 0.15, 0.21], 0.84),
-      extP([[-1.44, 1.44], [0.44, 1.42], [0.34, 1.51], [-1.36, 1.53]], 1.22, 0.025, W),
+      extP([[-2.04, 0.31], [1.98, 0.31], [2.10, 0.48], [2.06, 0.76], [1.74, 0.90], [1.06, 0.98], [-1.84, 1.01], [-2.06, 0.86], [-2.08, 0.48]], 1.62, W),
+      extP([[-1.82, 0.96], [1.04, 0.96], [0.42, 1.44], [-1.42, 1.47], [-1.82, 1.24]], 1.46, [0.11, 0.15, 0.21], 0.84),
+      extP([[-1.44, 1.44], [0.44, 1.42], [0.34, 1.51], [-1.36, 1.53]], 1.24, W),
       col(bx(0.06, 0.18, 0.96, 2.13, 0.58, 0), DK),
       col(bx(0.08, 0.14, 1.50, -2.10, 0.38, 0), DK),
     ];
@@ -214,27 +216,24 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       parts.push(col(bx(0.07, 0.12, 0.34, 2.10, 0.72, sd * 0.58), [0.95, 0.93, 0.84]));
       parts.push(col(bx(0.07, 0.15, 0.38, -2.11, 0.82, sd * 0.58), [0.76, 0.10, 0.08]));
       for (const wx of [1.30, -1.28]) {
-        const tg = new THREE.CylinderGeometry(0.30, 0.30, 0.20, 8).rotateX(Math.PI / 2).translate(wx, 0.30, sd * 0.78); tg.deleteAttribute('uv');
-        const rg = new THREE.CylinderGeometry(0.17, 0.17, 0.22, 7).rotateX(Math.PI / 2).translate(wx, 0.30, sd * 0.78); rg.deleteAttribute('uv');
-        parts.push(col(tg.toNonIndexed(), [0.06, 0.065, 0.07]));
-        parts.push(col(rg.toNonIndexed(), [0.72, 0.74, 0.78]));
+        const tg = new THREE.CylinderGeometry(0.30, 0.30, 0.20, 6).rotateX(Math.PI / 2).translate(wx, 0.30, sd * 0.78); tg.deleteAttribute('uv');
+        parts.push(col(tg.toNonIndexed(), [0.08, 0.085, 0.09]));
       }
     }
     return M(parts);
   };
   const parkedCarG = mkParkedCar();
+  const parkedMotoG = M([
+    col(bx(1.18, 0.34, 0.36, -0.08, 0.56, 0), W), col(bx(0.42, 0.64, 0.42, 0.52, 0.68, 0), W), col(bx(0.86, 0.18, 0.34, -0.22, 0.82, 0), DK),
+    col(bx(0.14, 0.22, 0.68, 0.58, 1.04, 0), DK), col(bx(0.08, 0.14, 0.24, 0.74, 0.86, 0), [0.98, 0.96, 0.86]), col(bx(0.08, 0.12, 0.22, -0.7, 0.76, 0), [0.88, 0.14, 0.12]),
+    ...[-0.58, 0.62].map(x => col(new THREE.CylinderGeometry(0.29, 0.29, 0.13, 6).rotateX(Math.PI / 2).translate(x, 0.29, 0).toNonIndexed(), DK)),
+  ]);
   const U = {
-    box: col(bx(1, 1, 1, 0, 0.5, 0), W), cyl: col(cy(0.5, 0.5, 1, 10), W), oct: col(cy(0.5, 0.5, 1, 8), W),
-    /* mobil parkir statis: siluet bevel tumblehome lengkap dengan 4 roda, kaca gelap, grille, & lampu agar setara traffic bergerak! */
+    box: col(bx(1, 1, 1, 0, 0.5, 0), W), cyl: col(cy(0.5, 0.5, 1, 7), W), oct: col(cy(0.5, 0.5, 1, 6), W),
     car: parkedCarG,
-    roadCar: parkedCarG.clone(),
-    /* motor matic khas Indonesia (dek pijakan, tebeng depan ber-lampu, jok hitam kontur, setang + spion, lampu belakang merah, 2 ban) */
-    moto: M([col(bx(1.18, 0.34, 0.36, -0.08, 0.56, 0), W), col(bx(0.42, 0.64, 0.42, 0.52, 0.68, 0), W), col(bx(0.86, 0.18, 0.34, -0.22, 0.82, 0), DK),
-      col(bx(0.14, 0.22, 0.68, 0.58, 1.04, 0), DK), col(bx(0.08, 0.14, 0.24, 0.74, 0.86, 0), [0.98, 0.96, 0.86]), col(bx(0.08, 0.12, 0.22, -0.7, 0.76, 0), [0.88, 0.14, 0.12]),
-      ...[-0.58, 0.62].map(x => col(new THREE.CylinderGeometry(0.29, 0.29, 0.13, 10).rotateX(Math.PI / 2).translate(x, 0.29, 0).toNonIndexed(), DK))]),
-    roadMoto: M([col(bx(1.18, 0.34, 0.36, -0.08, 0.56, 0), W), col(bx(0.42, 0.64, 0.42, 0.52, 0.68, 0), W), col(bx(0.86, 0.18, 0.34, -0.22, 0.82, 0), DK),
-      col(bx(0.14, 0.22, 0.68, 0.58, 1.04, 0), DK), col(bx(0.08, 0.14, 0.24, 0.74, 0.86, 0), [0.98, 0.96, 0.86]), col(bx(0.08, 0.12, 0.22, -0.7, 0.76, 0), [0.88, 0.14, 0.12]),
-      ...[-0.58, 0.62].map(x => col(new THREE.CylinderGeometry(0.29, 0.29, 0.13, 10).rotateX(Math.PI / 2).translate(x, 0.29, 0).toNonIndexed(), DK))]),
+    roadCar: parkedCarG,
+    moto: parkedMotoG,
+    roadMoto: parkedMotoG,
     /* tenda warung PKL Kebon Kacang (terpal warna-warni + spanduk depan krem + meja kayu + bangku plastik + 4 tiang besi) */
     pklTent: M([
       ...[[-1.55, -1.05], [1.55, -1.05], [-1.55, 1.05], [1.55, 1.05]].map(([x, z]) => col(cy(0.035, 0.035, 2.25, 6, x, 0, z), DK)),
@@ -298,24 +297,24 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     })(),
     planter: M([col(bx(1, 0.5, 1, 0, 0.25, 0), [0.62, 0.6, 0.56]), col(bx(0.9, 0.05, 0.9, 0, 0.5, 0), [0.32, 0.24, 0.16])]),
     bench: M([col(bx(1.8, 0.06, 0.45, 0, 0.45, 0), W), col(bx(1.8, 0.4, 0.05, 0, 0.72, -0.22), W), ...[-0.75, 0.75].map(x => col(bx(0.06, 0.45, 0.45, x, 0.22, 0), DK))]),
-    bin: M([col(cy(0.24, 0.27, 0.85, 10), W), col(cy(0.29, 0.29, 0.06, 10, 0, 0.85), DK)]),
-    sign: M([col(cy(0.04, 0.04, 2.6, 6), [0.65, 0.66, 0.68]), col(new THREE.CylinderGeometry(0.32, 0.32, 0.03, 16).rotateX(Math.PI / 2).translate(0, 2.4, 0.05).toNonIndexed(), W)]),
-    nameplate: M([col(cy(0.05, 0.05, 3.0, 6), [0.65, 0.66, 0.68]), col(bx(1.3, 0.3, 0.04, 0.55, 2.85, 0), W)]),
-    bollard: col(cy(0.075, 0.075, 0.86, 6), W),
+    bin: M([col(cy(0.24, 0.27, 0.85, 6), W), col(cy(0.29, 0.29, 0.06, 6, 0, 0.85), DK)]),
+    sign: M([col(cy(0.04, 0.04, 2.6, 5), [0.65, 0.66, 0.68]), col(new THREE.CylinderGeometry(0.32, 0.32, 0.03, 8).rotateX(Math.PI / 2).translate(0, 2.4, 0.05).toNonIndexed(), W)]),
+    nameplate: M([col(cy(0.05, 0.05, 3.0, 5), [0.65, 0.66, 0.68]), col(bx(1.3, 0.3, 0.04, 0.55, 2.85, 0), W)]),
+    bollard: col(cy(0.075, 0.075, 0.86, 5), W),
     grate: col(bx(1, 1, 1, 0, 0.5, 0), W),
-    /* gerobak kaki lima khas Indonesia (bakso/mie ayam/siomay): gerobak kayu/biru + etalase kaca cyan + panci stainless + 2 roda jari + payung tenda + 2 kursi plastik merah/biru */
+    /* gerobak kaki lima khas Indonesia (bakso/mie ayam/siomay): gerobak kayu/biru + etalase kaca cyan + panci stainless + 2 roda + payung tenda + 2 kursi plastik */
     cart: M([
       col(bx(1.58, 0.68, 0.78, 0, 0.72, 0), W),
       col(bx(1.68, 0.06, 0.88, 0, 1.08, 0), [0.88, 0.87, 0.84]),
-      col(bx(0.86, 0.62, 0.64, -0.26, 1.42, 0), [0.68, 0.86, 0.92]), // etalase kaca depan
-      col(bx(0.92, 0.05, 0.7, -0.26, 1.74, 0), W),                    // atap kecil etalase
-      col(cy(0.19, 0.19, 0.28, 10, 0.45, 1.11, 0), [0.76, 0.78, 0.8]), // panci kuah bakso
-      ...[-0.44, 0.44].map(z => col(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 12).rotateX(Math.PI / 2).translate(0.32, 0.38, z).toNonIndexed(), DK)),
+      col(bx(0.86, 0.62, 0.64, -0.26, 1.42, 0), [0.68, 0.86, 0.92]),
+      col(bx(0.92, 0.05, 0.7, -0.26, 1.74, 0), W),
+      col(cy(0.19, 0.19, 0.28, 6, 0.45, 1.11, 0), [0.76, 0.78, 0.8]),
+      ...[-0.44, 0.44].map(z => col(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 7).rotateX(Math.PI / 2).translate(0.32, 0.38, z).toNonIndexed(), DK)),
       col(bx(0.1, 0.56, 0.08, -0.68, 0.28, -0.32), DK), col(bx(0.1, 0.56, 0.08, -0.68, 0.28, 0.32), DK),
-      col(cy(0.03, 0.03, 1.55, 6, -0.15, 1.12, 0), DK),
-      (() => { const g = new THREE.ConeGeometry(1.28, 0.46, 10, 1, false).translate(-0.15, 2.75, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => W); })(),
-      col(bx(0.36, 0.42, 0.36, -0.55, 0.21, 0.92), [0.85, 0.18, 0.16]), // kursi plastik merah
-      col(bx(0.36, 0.42, 0.36, 0.25, 0.21, 0.96), [0.16, 0.42, 0.8]),   // kursi plastik biru
+      col(cy(0.03, 0.03, 1.55, 5, -0.15, 1.12, 0), DK),
+      (() => { const g = new THREE.ConeGeometry(1.28, 0.46, 6, 1, false).translate(-0.15, 2.75, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => W); })(),
+      col(bx(0.36, 0.42, 0.36, -0.55, 0.21, 0.92), [0.85, 0.18, 0.16]),
+      col(bx(0.36, 0.42, 0.36, 0.25, 0.21, 0.96), [0.16, 0.42, 0.8]),
     ]),
     /* gapura gang kampung Jakarta (2 pilar dicat + balok atas RT/RW + ornamen bendera merah-putih di puncak) */
     gapura: M([
@@ -340,9 +339,9 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     trash: M([
       col(bx(1.32, 0.72, 0.84, 0, 0.72, 0), W),
       col(bx(1.38, 0.07, 0.9, 0, 1.1, 0), [0.22, 0.24, 0.26]),
-      ...[-0.46, 0.46].map(z => col(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 10).rotateX(Math.PI / 2).translate(0.12, 0.32, z).toNonIndexed(), DK)),
-      col(cy(0.22, 0.25, 0.72, 8, -0.98, 0, 0), [0.16, 0.48, 0.28]),
-      col(cy(0.22, 0.25, 0.72, 8, -1.48, 0, 0), [0.88, 0.66, 0.14]),
+      ...[-0.46, 0.46].map(z => col(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 6).rotateX(Math.PI / 2).translate(0.12, 0.32, z).toNonIndexed(), DK)),
+      col(cy(0.22, 0.25, 0.72, 6, -0.98, 0, 0), [0.16, 0.48, 0.28]),
+      col(cy(0.22, 0.25, 0.72, 6, -1.48, 0, 0), [0.88, 0.66, 0.14]),
     ]),
     shed: M([col(bx(2.4, 2.1, 2.0, 0, 1.05, 0), W), (() => { const g = new THREE.BoxGeometry(2.8, 0.05, 2.5).rotateZ(0.12).translate(0, 2.25, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => [0.62, 0.64, 0.65]); })(), col(bx(0.8, 1.8, 0.04, 0.6, 0.9, 1.01), DK)]),
     fence: M([col(bx(1, 1.5, 0.2, 0, 0.75, 0), W), col(bx(0.34, 1.9, 0.34, -0.5, 0.95, 0), W), col(bx(0.42, 0.1, 0.42, -0.5, 1.95, 0), W)]),
@@ -1002,28 +1001,27 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     const W1 = [1, 1, 1], ZC = [0.72, 0.72, 0.7], PKL_BULBS = window.__pklBulbs || [];
     /* tiang listrik beton PLN + 2 palang isolator + gulungan kabel fiber hitam melingkar khas Jakarta + lengan lampu gang! */
     U.pole = M([
-      col(cy(0.16, 0.10, 9.4, 8), W1),
+      col(cy(0.16, 0.10, 9.4, 6), W1),
       col(bx(1.8, 0.1, 0.1, 0, 8.75, 0), [0.46, 0.48, 0.5]),
       col(bx(1.3, 0.09, 0.09, 0, 7.85, 0), [0.46, 0.48, 0.5]),
-      ...[-0.75, 0, 0.75].map(x => col(cy(0.05, 0.035, 0.22, 6, x, 8.82, 0), [0.75, 0.55, 0.45])),
-      (() => { const g = new THREE.TorusGeometry(0.42, 0.065, 6, 14).rotateY(Math.PI / 2).translate(0.18, 6.25, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => [0.11, 0.12, 0.14]); })(), // gulungan kabel fiber hitam!
-      col(bx(0.08, 0.08, 1.35, 0, 7.35, 0.65), [0.5, 0.52, 0.54]), col(bx(0.24, 0.12, 0.42, 0, 7.3, 1.28), [0.85, 0.86, 0.84]), // lampu gang
+      ...[-0.75, 0, 0.75].map(x => col(cy(0.05, 0.035, 0.22, 5, x, 8.82, 0), [0.75, 0.55, 0.45])),
+      (() => { const g = new THREE.TorusGeometry(0.42, 0.065, 4, 8).rotateY(Math.PI / 2).translate(0.18, 6.25, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => [0.11, 0.12, 0.14]); })(),
+      col(bx(0.08, 0.08, 1.35, 0, 7.35, 0.65), [0.5, 0.52, 0.54]), col(bx(0.24, 0.12, 0.42, 0, 7.3, 1.28), [0.85, 0.86, 0.84]),
     ]);
-    U.trafo = M([col(bx(1.35, 0.09, 0.75, 0, 5.2, 0.35), [0.45, 0.47, 0.5]), ...[-0.32, 0.32].map(x => col(cy(0.26, 0.26, 0.82, 10, x, 5.28, 0.38), [0.60, 0.62, 0.64])), col(bx(0.54, 0.68, 0.32, 0, 1.25, 0.22), [0.58, 0.60, 0.62])]);
+    U.trafo = M([col(bx(1.35, 0.09, 0.75, 0, 5.2, 0.35), [0.45, 0.47, 0.5]), ...[-0.32, 0.32].map(x => col(cy(0.26, 0.26, 0.82, 6, x, 5.28, 0.38), [0.60, 0.62, 0.64])), col(bx(0.54, 0.68, 0.32, 0, 1.25, 0.22), [0.58, 0.60, 0.62])]);
     U.cabinet = col(bx(0.9, 1.25, 0.45, 0, 0.625, 0), W1);
-    U.manhole = col(cy(0.36, 0.36, 0.03, 12), W1);
-    /* warung kelontong / warkop / warteg lengkap spanduk, deret sachet gantung, meja etalase, & kursi plastik */
+    U.manhole = col(cy(0.36, 0.36, 0.03, 6), W1);
     U.warung = M([
       col(bx(2.65, 1.0, 1.5, 0, 0.5, 0), W1), col(bx(2.65, 2.35, 0.08, 0, 1.18, -0.72), W1),
       ...[-1.26, 1.26].map(x => col(bx(0.08, 2.42, 0.08, x, 1.21, 0.74), [0.28, 0.28, 0.3])),
       (() => { const g = new THREE.BoxGeometry(3.3, 0.06, 2.75).rotateX(0.14).translate(0, 2.48, 0.12); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => ZC); })(),
-      col(bx(2.55, 0.48, 0.05, 0, 2.16, 1.02), [0.96, 0.86, 0.18]), // spanduk kuning cerah
-      ...[-0.9, -0.45, 0, 0.45, 0.9].map((x, k) => col(bx(0.22, 0.44, 0.08, x, 1.56, 0.76), [[0.88,0.2,0.16],[0.18,0.48,0.82],[0.94,0.78,0.12],[0.2,0.62,0.34],[0.9,0.46,0.12]][k])), // rentengan sachet warung
-      ...[-0.82, 0, 0.82].map(x => col(cy(0.17, 0.17, 0.44, 8, x, 0, 1.32), [0.18, 0.44, 0.76])),
+      col(bx(2.55, 0.48, 0.05, 0, 2.16, 1.02), [0.96, 0.86, 0.18]),
+      ...[-0.9, -0.45, 0, 0.45, 0.9].map((x, k) => col(bx(0.22, 0.44, 0.08, x, 1.56, 0.76), [[0.88,0.2,0.16],[0.18,0.48,0.82],[0.94,0.78,0.12],[0.2,0.62,0.34],[0.9,0.46,0.12]][k])),
+      ...[-0.82, 0, 0.82].map(x => col(cy(0.17, 0.17, 0.44, 6, x, 0, 1.32), [0.18, 0.44, 0.76])),
     ]);
     U.tent = M([...[[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(([x, z]) => col(cy(0.03, 0.03, 2.2, 5, x, 0, z), [0.3, 0.3, 0.3])),
       (() => { const g = new THREE.ConeGeometry(2.1, 0.8, 4, 1, false).rotateY(Math.PI / 4).translate(0, 2.6, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => [1, 1, 1]); })()]);
-    U.dirsign = M([col(cy(0.12, 0.12, 6.4, 8), [0.6, 0.62, 0.64]), col(bx(0.1, 0.1, 3.6, 0, 6.1, 1.7), [0.6, 0.62, 0.64]), col(bx(0.08, 1.4, 3.0, 0.08, 5.2, 2.0), [0.05, 0.42, 0.24]), col(bx(0.09, 1.2, 2.8, 0.1, 5.2, 2.0), [0.08, 0.5, 0.3])]);
+    U.dirsign = M([col(cy(0.12, 0.12, 6.4, 6), [0.6, 0.62, 0.64]), col(bx(0.1, 0.1, 3.6, 0, 6.1, 1.7), [0.6, 0.62, 0.64]), col(bx(0.08, 1.4, 3.0, 0.08, 5.2, 2.0), [0.05, 0.42, 0.24]), col(bx(0.09, 1.2, 2.8, 0.1, 5.2, 2.0), [0.08, 0.5, 0.3])]);
     for (const k of ['pole', 'trafo', 'cabinet', 'manhole', 'warung', 'tent', 'dirsign']) I[k] = [];
     Object.assign(LOD, { pole: [1.6, 420, false], trafo: [1.6, 420, false], cabinet: [1.8, 420, false], manhole: [2.6, 420, false], warung: [1.0, 420, true], tent: [1.1, 420, true], dirsign: [1.5, 420, true] });
     const onB = (x, z) => { const i = ix(x), j = iz(z); return i >= 0 && j >= 0 && i < NX && j < NZ && OC[j * NX + i] === 2; };
@@ -1106,22 +1104,23 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       const bim = new THREE.InstancedMesh(bg, bmPkl, PKL_BULBS.length), bm4 = new THREE.Matrix4();
       PKL_BULBS.forEach(([bx, by, bz], i) => { bm4.makeTranslation(bx, by, bz); bim.setMatrixAt(i, bm4); });
       bim.layers.set(1); scene.add(bim);
-      const bChunks = chunkInstanced(bim, 420);
-      bChunks.forEach(c => { const p0 = new THREE.Vector3(); c.getMatrixAt(0, bm4); p0.setFromMatrixPosition(bm4); c.userData = { minZ: 2.2, c: [(Math.floor(p0.x / 420) + 0.5) * 420, (Math.floor(p0.z / 420) + 0.5) * 420], cell: 420, unit: 'pklBulb' }; MODS.push(c); });
+      const bChunks = chunkInstanced(bim, 840);
+      bChunks.forEach(c => { const p0 = new THREE.Vector3(); c.getMatrixAt(0, bm4); p0.setFromMatrixPosition(bm4); c.userData = { minZ: 2.2, c: [(Math.floor(p0.x / 840) + 0.5) * 840, (Math.floor(p0.z / 840) + 0.5) * 840], cell: 840, unit: 'pklBulb' }; MODS.push(c); });
     }
-    /* kabel: garis bersag (katenari 6 ruas) — LineSegments per petak 420 m, gelap, langsung terlihat dari zoom 1,15 sebagai jalinan kabel semrawut khas Jakarta! */
-    const byC = new Map(); for (const c of [...CAB, ...DROP]) { const k = Math.floor(c[0] / 420) + ',' + Math.floor(c[2] / 420); if (!byC.has(k)) byC.set(k, []); byC.get(k).push(c); }
+    /* kabel: garis bersag (katenari 6 ruas) — LineSegments per petak 840 m */
+    const byC = new Map(); for (const c of [...CAB, ...DROP]) { const k = Math.floor(c[0] / 840) + ',' + Math.floor(c[2] / 840); if (!byC.has(k)) byC.set(k, []); byC.get(k).push(c); }
     const lm = new THREE.LineBasicMaterial({ color: 0x121417, transparent: true, opacity: 0.88, depthWrite: false });
     for (const [k, arr] of byC) { const P = []; for (const [x0, y0, z0, x1, y1, z1, sag] of arr) { const N = 6, L = Math.hypot(x1 - x0, z1 - z0); for (let i = 0; i < N; i++) for (const t of [i / N, (i + 1) / N]) P.push(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - 4 * sag * Math.min(1.5, L / 30) * t * (1 - t), z0 + (z1 - z0) * t); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeBoundingSphere(); const ln = new THREE.LineSegments(g, lm); const [ax, az] = k.split(',').map(Number); ln.userData = { minZ: 1.15, c: [(ax + 0.5) * 420, (az + 0.5) * 420], cell: 420, unit: 'cable' }; scene.add(ln); MODS.push(ln); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeBoundingSphere(); attachCpuDropOnUpload(g, false); const ln = new THREE.LineSegments(g, lm); ln.matrixAutoUpdate = false; ln.updateMatrix(); const [ax, az] = k.split(',').map(Number); ln.userData = { minZ: 1.15, c: [(ax + 0.5) * 840, (az + 0.5) * 840], cell: 840, unit: 'cable' }; scene.add(ln); MODS.push(ln); }
     window.__util = { poles: nPole, cables: CAB.length, drops: DROP.length, warung: nW, gapura: nGap, poskam: nPos, signs: nSign };
   }
+  /* Supports BOTH instanced units (car/moto/shrub via aStrMinZ) AND static merged 840m tile meshes (via aStrAnchor = [ax, ay, az, minZ]) -> collapses 6,249 draws to ~180! */
   const streetFadeV = sh => {
-    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aStrMinZ;');
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\n#ifdef USE_INSTANCING\nattribute float aStrMinZ;\n#else\nattribute vec4 aStrAnchor;\n#endif');
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
+      float _srf = 1.0;
       #ifdef USE_INSTANCING
       vec2 _sXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
-      float _srf = 1.0;
       if (instanceMatrix[3].y < 1.5) {
         _srf *= smoothstep(uCullR * 1.04, uCullR * 0.78, length(_sXZ - uCamXZ));
       }
@@ -1130,10 +1129,17 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       }
       if (_srf < 0.025) transformed = vec3(0.0);
       else if (_srf < 0.999) transformed *= _srf;
+      #else
+      if (aStrAnchor.y < 1.5) {
+        _srf *= smoothstep(uCullR * 1.04, uCullR * 0.78, length(aStrAnchor.xz - uCamXZ));
+      }
+      if (aStrAnchor.w > 0.05) {
+        _srf *= smoothstep(aStrAnchor.w * 0.88, aStrAnchor.w * 1.48, uPpm);
+      }
+      if (_srf < 0.025) transformed = aStrAnchor.xyz;
+      else if (_srf < 0.999) transformed = aStrAnchor.xyz + (transformed - aStrAnchor.xyz) * _srf;
       #endif`);
-    sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `#ifdef USE_INSTANCING
-      if (_srf < 0.025) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
-      #endif
+    sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_srf < 0.025) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
       #include <logdepthbuf_vertex>`);
   };
   const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.14 }), 'street', sh => {
@@ -1158,8 +1164,11 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     for (const part of byC.values()) { const pos = new Float32Array(part.length * 18), col = new Float32Array(part.length * 18), nor = new Float32Array(part.length * 18);
       part.forEach((q, i) => { const h = q[4] / 2, y = q[5], C2 = C.setRGB(q[7], q[8], q[9], THREE.SRGBColorSpace);
         [[-h, -h], [-h, h], [h, h], [-h, -h], [h, h], [h, -h]].forEach(([dx, dz], j) => { pos.set([q[0] + dx, y, q[2] + dz], i * 18 + j * 3); col.set([C2.r, C2.g, C2.b], i * 18 + j * 3); nor.set([0, 1, 0], i * 18 + j * 3); }); });
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aStrMinZ', new THREE.BufferAttribute(new Float32Array(part.length * 6), 1)); g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m); } I.turf.length = 0; }
+      const anc = new Float32Array(part.length * 6 * 4);
+      for (let ai = 0; ai < part.length * 6; ai++) anc[ai * 4 + 1] = 10;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aStrAnchor', new THREE.BufferAttribute(anc, 4)); g.computeBoundingSphere();
+      attachCpuDropOnUpload(g, false);
+      const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); } I.turf.length = 0; }
   /* Material khusus semak daun fisik botani (leafAtlas alphaTest + goyang angin halus + shadow-gated chlorophyll SSS + bayangan daun berbintik!) */
   const shrubMat = patch(new THREE.MeshStandardMaterial({ map: leafAtlas, alphaTest: 0.40, side: THREE.DoubleSide, vertexColors: true, roughness: 0.64, metalness: 0.0 }), 'shrubLeaf', sh => {
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aStrMinZ;');
@@ -1193,27 +1202,57 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   const RPAD = { bench: 0.25, bin: 0.2, sign: 0.05, nameplate: 0.05, bollard: 0, pole: 0.1, trafo: 0.1, cabinet: 0.3, warung: 1.1, cart: 0.65, pklTent: 1.1, ojolHub: 1.1, poskam: 0.7, trash: 0.4, tent: 1.4, moto: 0.45, car: 1.1, shrub: 0.4, planter: 0.5, shed: 1.2, fence: 0.2, dirsign: 0.05 }; let nRoadDrop = 0;
   const nCurShrub = window.__EXTRA_SHRUBS ? window.__EXTRA_SHRUBS.length : 0;
   if (nCurShrub) I.shrub.push(...window.__EXTRA_SHRUBS);
-  /* Indeks semua geometri unit instanced & sematkan aStrMinZ agar SEMUA street prop pudar mulus terhadap uPpm (nol 1-frame hard-pop!) */
-  for (const u in U) if (U[u]) {
-    if (!U[u].index) { const ig = mergeVertices(U[u]); U[u].dispose(); U[u] = ig; }
-    const mZ = (u === 'box' || u === 'oct' || u === 'turf') ? 0 : ((LOD[u] && LOD[u][0]) || 0) * (GPU.tier ? 1 : 1.25);
-    const nV = U[u].attributes.position.count;
-    U[u].setAttribute('aStrMinZ', new THREE.BufferAttribute(new Float32Array(nV).fill(mZ), 1));
+  /* Phase 3 Hybrid 840m Tile Collapse:
+     - 25 static mat-material units -> 3 HLOD-banded merged indexed BufferGeometries per 840m cell (~90 meshes vs 5,200!)
+     - car+roadCar, moto+roadMoto, shrub -> 3 unified 840m InstancedMeshes per cell (~100 meshes vs 1,050!)
+     Total: 6,249 draw calls -> ~190 meshes city-wide (~15-22 visible), 0-alloc Float32Array buffers, instant CPU drop! */
+  const CELL_S = 840;
+  const INST_UNITS = new Set(['car', 'roadCar', 'moto', 'roadMoto', 'shrub']);
+  const MACRO_STATIC = new Set(['box', 'oct']);
+  const MID_STATIC = new Set(['cyl', 'pklTent', 'ojolHub', 'cart', 'gapura', 'poskam', 'shed', 'fence', 'stair', 'warung', 'tent', 'dirsign']);
+  const unitData = {};
+  for (const u in U) {
+    if (!U[u]) continue;
+    if (INST_UNITS.has(u)) {
+      if (!U[u].index && u !== 'roadCar' && u !== 'roadMoto') { const ig = mergeVertices(U[u]); U[u].dispose(); U[u] = ig; }
+      const mZ = ((LOD[u] && LOD[u][0]) || 0) * (GPU.tier ? 1 : 1.25);
+      const nV = U[u].attributes.position.count;
+      U[u].setAttribute('aStrMinZ', new THREE.BufferAttribute(new Float32Array(nV).fill(mZ), 1));
+    } else {
+      const g = U[u].index ? U[u] : mergeVertices(U[u]);
+      const p = g.attributes.position.array, n = g.attributes.normal.array, c = g.attributes.color.array;
+      const idx = g.index ? g.index.array : null;
+      const mZ = MACRO_STATIC.has(u) ? 0 : ((LOD[u] && LOD[u][0]) || 0) * (GPU.tier ? 1 : 1.25);
+      unitData[u] = { p, n, c, idx, vCnt: g.attributes.position.count, iCnt: idx ? idx.length : g.attributes.position.count, mZ };
+    }
   }
+  U.roadCar = U.car;
+  U.roadMoto = U.moto;
+
   const PKL_SPOTS_LOC = [];
-  for (const u in I) { if (!I[u].length) continue; const [minZ, cell, cast] = LOD[u], byC = new Map(), keep = Math.min(1, (CAP[u] ?? 1e9) / I[u].length);
-    const cell2 = cell === 420 ? 420 : 840; /* petak 420m optimal: culling frustum close-up rapat + draw call tetap minim! */
+  const staticBands = [new Map(), new Map(), new Map()]; // 0=macro(minZ=0,cast), 1=mid(minZ=0.85,cast), 2=micro(minZ=1.60,nocast)
+  const instMerged = { car: new Map(), moto: new Map(), shrub: new Map() };
+  const seatsOut = ctx.WORLD_ANCHORS ? ctx.WORLD_ANCHORS.seats : null;
+  const addLocalSeat = (q, lx, lz, yawOff, kind) => {
+    if (!seatsOut) return;
+    const ca = Math.cos(q[3]), sa = Math.sin(q[3]);
+    const sx = q[0] + ca * lx + sa * lz, sz = q[2] - sa * lx + ca * lz;
+    if (roadNear(sx, sz, -1, 0.25)) return;
+    seatsOut.push({ x: sx, y: q[1], z: sz, yaw: q[3] + yawOff, kind, occ: -1 });
+  };
+
+  for (const u in I) {
+    if (!I[u].length) continue;
+    const keep = Math.min(1, (CAP[u] ?? 1e9) / I[u].length);
     const curCut = u === 'shrub' ? I[u].length - nCurShrub : 1e9;
     const isPklUnit = u === 'pklTent' || u === 'warung' || u === 'cart';
-    const seatsOut = ctx.WORLD_ANCHORS ? ctx.WORLD_ANCHORS.seats : null;
-    const addLocalSeat = (q, lx, lz, yawOff, kind) => {
-      if (!seatsOut) return;
-      const ca = Math.cos(q[3]), sa = Math.sin(q[3]);
-      const sx = q[0] + ca * lx + sa * lz, sz = q[2] - sa * lx + ca * lz;
-      if (roadNear(sx, sz, -1, 0.25)) return;
-      seatsOut.push({ x: sx, y: q[1], z: sz, yaw: q[3] + yawOff, kind, occ: -1 });
-    };
-    for (const [n, q] of I[u].entries()) { if (n < curCut && keep < 1 && h1(n * 0.618 + 0.13) > keep) continue;
+    const isInst = INST_UNITS.has(u);
+    const instTarget = isInst ? (u === 'roadCar' ? 'car' : u === 'roadMoto' ? 'moto' : u) : null;
+    const bandIdx = MACRO_STATIC.has(u) ? 0 : MID_STATIC.has(u) ? 1 : 2;
+    const list = I[u];
+    for (let n = 0; n < list.length; n++) {
+      const q = list[n];
+      if (n < curCut && keep < 1 && h1(n * 0.618 + 0.13) > keep) continue;
       if (q[1] < 1 && ((RPAD[u] !== undefined && roadNear(q[0], q[2], -1, RPAD[u])) || ((RPAD[u] !== undefined || u === 'roadMoto' || u === 'roadCar') && onWater(q[0], q[2])))) { nRoadDrop++; continue; }
       if (isPklUnit && PKL_SPOTS_LOC.length < 720) PKL_SPOTS_LOC.push([q[0], q[1], q[2], u === 'pklTent' ? 1 : u === 'warung' ? 2 : 0, q[3]]);
       if (seatsOut) {
@@ -1223,23 +1262,139 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         else if (u === 'cart') { addLocalSeat(q, -0.55, 0.92, Math.PI / 2, 'pkl'); addLocalSeat(q, 0.25, 0.96, Math.PI / 2, 'pkl'); }
         else if (u === 'ojolHub') { addLocalSeat(q, -0.45, 0.04, -Math.PI / 2, 'ojol'); addLocalSeat(q, 0.45, 0.04, -Math.PI / 2, 'ojol'); }
       }
-      const k = Math.floor(q[0] / cell2) + ',' + Math.floor(q[2] / cell2); if (!byC.has(k)) byC.set(k, []); byC.get(k).push(q); }
-    const bigCast = ['box', 'oct', 'cyl', 'shed', 'tent', 'pklTent', 'warung', 'gapura', 'poskam', 'car', 'roadCar', 'fence', 'stair', 'dirsign', 'cart', 'ojolHub'].includes(u);
-    const isShrub = u === 'shrub';
-    for (const [k, part] of byC) { const im = new THREE.InstancedMesh(U[u], isShrub ? shrubMat : mat, part.length);
-      im.customDepthMaterial = isShrub ? shrubDepthMat : streetDepthMat;
-      part.forEach((q, i) => { Q.setFromAxisAngle(Y, q[3]); Mx.compose(P.set(q[0], q[1], q[2]), Q, S.set(q[4], q[5], q[6])); im.setMatrixAt(i, Mx);
-        if (isShrub) {
-          /* Normalisasi warna dasar semak jadi pengali tint cerah di atas leafAtlas (agar hijau x hijau tidak jadi gelap kusam!) */
+      const ax = Math.floor(q[0] / CELL_S), az = Math.floor(q[2] / CELL_S);
+      const ck = ((ax + 1024) << 12) | (az + 1024);
+      if (isInst) {
+        const mMap = instMerged[instTarget];
+        let cell = mMap.get(ck);
+        if (!cell) { cell = { ax, az, items: [] }; mMap.set(ck, cell); }
+        cell.items.push(q);
+      } else {
+        const ud = unitData[u];
+        if (!ud) continue;
+        const bMap = staticBands[bandIdx];
+        let cell = bMap.get(ck);
+        if (!cell) { cell = { ax, az, vTotal: 0, iTotal: 0, items: [] }; bMap.set(ck, cell); }
+        cell.vTotal += ud.vCnt;
+        cell.iTotal += ud.iCnt;
+        cell.items.push(ud, q);
+      }
+    }
+  }
+
+  /* 1) Build 3 HLOD-banded static merged meshes per 840m cell */
+  const BAND_META = [
+    { minZ: 0,    cast: true,  castZ: 0,   layer: 0, name: 'strMacro' },
+    { minZ: 0.85, cast: true,  castZ: 0,   layer: 0, name: 'strMid'   },
+    { minZ: 1.60, cast: false, castZ: 2.0, layer: 1, name: 'strMicro' },
+  ];
+  let _st0 = performance.now();
+  for (let bi = 0; bi < 3; bi++) {
+    const bm = BAND_META[bi];
+    for (const cell of staticBands[bi].values()) {
+      if (performance.now() - _st0 > 20) { await tick0(); _st0 = performance.now(); }
+      const nV = cell.vTotal, nI = cell.iTotal;
+      if (!nV || !nI) continue;
+      const pos = new Float32Array(nV * 3);
+      const nor = new Float32Array(nV * 3);
+      const colA = new Float32Array(nV * 3);
+      const anc = new Float32Array(nV * 4);
+      const idx = nV > 65535 ? new Uint32Array(nI) : new Uint16Array(nI);
+      let vOff = 0, iOff = 0;
+      const items = cell.items;
+      for (let it = 0; it < items.length; it += 2) {
+        const ud = items[it], q = items[it + 1];
+        const qx = q[0], qy = q[1], qz = q[2], ang = q[3], sx = q[4], sy = q[5], sz = q[6];
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const isx = Math.abs(sx) > 1e-4 ? 1 / sx : 1, isy = Math.abs(sy) > 1e-4 ? 1 / sy : 1, isz = Math.abs(sz) > 1e-4 ? 1 / sz : 1;
+        C.setRGB(q[7], q[8], q[9], THREE.SRGBColorSpace);
+        const cr = C.r, cg = C.g, cb = C.b;
+        const up = ud.p, un = ud.n, uc = ud.c, vc = ud.vCnt, mz = ud.mZ;
+        for (let v = 0; v < vc; v++) {
+          const v3 = v * 3, d3 = (vOff + v) * 3, d4 = (vOff + v) * 4;
+          const lx = up[v3] * sx, ly = up[v3 + 1] * sy, lz = up[v3 + 2] * sz;
+          pos[d3] = qx + ca * lx + sa * lz;
+          pos[d3 + 1] = qy + ly;
+          pos[d3 + 2] = qz - sa * lx + ca * lz;
+          const nlx = un[v3] * isx, nly = un[v3 + 1] * isy, nlz = un[v3 + 2] * isz;
+          let wnx = ca * nlx + sa * nlz, wny = nly, wnz = -sa * nlx + ca * nlz;
+          const nl = Math.hypot(wnx, wny, wnz) || 1;
+          nor[d3] = wnx / nl; nor[d3 + 1] = wny / nl; nor[d3 + 2] = wnz / nl;
+          colA[d3] = uc[v3] * cr; colA[d3 + 1] = uc[v3 + 1] * cg; colA[d3 + 2] = uc[v3 + 2] * cb;
+          anc[d4] = qx; anc[d4 + 1] = qy; anc[d4 + 2] = qz; anc[d4 + 3] = mz;
+        }
+        const ui = ud.idx;
+        if (ui) {
+          for (let j = 0; j < ui.length; j++) idx[iOff++] = vOff + ui[j];
+        } else {
+          for (let j = 0; j < vc; j++) idx[iOff++] = vOff + j;
+        }
+        vOff += vc;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(colA, 3));
+      g.setAttribute('aStrAnchor', new THREE.BufferAttribute(anc, 4));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.computeBoundingSphere();
+      attachCpuDropOnUpload(g, false);
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.customDepthMaterial = streetDepthMat;
+      mesh.castShadow = bm.cast;
+      mesh.receiveShadow = true;
+      mesh.layers.set(bm.layer);
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mesh.userData = { minZ: bm.minZ, c: [(cell.ax + 0.5) * CELL_S, (cell.az + 0.5) * CELL_S], cell: CELL_S, unit: bm.name, cast: bm.cast, castZ: bm.castZ };
+      scene.add(mesh);
+      MODS.push(mesh);
+    }
+  }
+
+  /* 2) Build 3 unified 840m instanced pools (car, moto, shrub) with zero-alloc Float32Arrays */
+  const INST_CFG = [
+    { key: 'car',   geo: U.car,   mat,          dmat: streetDepthMat, minZ: 1.25, cast: true,  castZ: 0,   layer: 0, isShrub: false },
+    { key: 'moto',  geo: U.moto,  mat,          dmat: streetDepthMat, minZ: 1.65, cast: false, castZ: 2.0, layer: 1, isShrub: false },
+    { key: 'shrub', geo: U.shrub, mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
+  ];
+  for (const cfg of INST_CFG) {
+    for (const cell of instMerged[cfg.key].values()) {
+      if (performance.now() - _st0 > 20) { await tick0(); _st0 = performance.now(); }
+      const part = cell.items, cnt = part.length;
+      if (!cnt) continue;
+      const matBuf = new Float32Array(cnt * 16);
+      const colBuf = new Float32Array(cnt * 3);
+      for (let i = 0; i < cnt; i++) {
+        const q = part[i];
+        Q.setFromAxisAngle(Y, q[3]);
+        Mx.compose(P.set(q[0], q[1], q[2]), Q, S.set(q[4], q[5], q[6]));
+        matBuf.set(Mx.elements, i * 16);
+        if (cfg.isShrub) {
           const gMax = Math.max(0.18, q[8]);
           C.setRGB(THREE.MathUtils.clamp(0.76 + (q[7] / gMax) * 0.42, 0.72, 1.16), THREE.MathUtils.clamp(0.88 + (q[8] - 0.25) * 0.85, 0.84, 1.18), THREE.MathUtils.clamp(0.72 + (q[9] / gMax) * 0.45, 0.68, 1.08));
-          im.setColorAt(i, C);
         } else {
-          im.setColorAt(i, C.setRGB(q[7], q[8], q[9], THREE.SRGBColorSpace));
+          C.setRGB(q[7], q[8], q[9], THREE.SRGBColorSpace);
         }
-      });
-      const [ax, az] = k.split(',').map(Number); im.castShadow = cast; im.receiveShadow = true; im.layers.set(['box', 'oct', 'cyl', 'stair', 'fence', 'shed', 'car', 'roadCar', 'turf', 'warung', 'tent', 'pklTent', 'gapura', 'poskam'].includes(u) ? 0 : 1); im.computeBoundingSphere();
-      im.userData = { minZ: u === 'box' || u === 'oct' || u === 'turf' ? 0 : minZ, c: [(ax + 0.5) * cell2, (az + 0.5) * cell2], cell: cell2, unit: u, cast, castZ: bigCast ? 0 : 1.5 }; scene.add(im); MODS.push(im); } }
+        colBuf[i * 3] = C.r; colBuf[i * 3 + 1] = C.g; colBuf[i * 3 + 2] = C.b;
+      }
+      const im = new THREE.InstancedMesh(cfg.geo, cfg.mat, cnt);
+      im.instanceMatrix = new THREE.InstancedBufferAttribute(matBuf, 16);
+      im.instanceColor = new THREE.InstancedBufferAttribute(colBuf, 3);
+      im.instanceMatrix.needsUpdate = true;
+      im.instanceColor.needsUpdate = true;
+      im.customDepthMaterial = cfg.dmat;
+      im.castShadow = cfg.cast;
+      im.receiveShadow = true;
+      im.layers.set(cfg.layer);
+      im.matrixAutoUpdate = false;
+      im.updateMatrix();
+      im.computeBoundingSphere();
+      im.userData = { minZ: cfg.minZ, c: [(cell.ax + 0.5) * CELL_S, (cell.az + 0.5) * CELL_S], cell: CELL_S, unit: cfg.key, cast: cfg.cast, castZ: cfg.castZ };
+      scene.add(im);
+      MODS.push(im);
+    }
+  }
   window.__PKL_SPOTS = PKL_SPOTS_LOC;
   window.__roadDrop = nRoadDrop;
   window.__street = { counts: Object.fromEntries(Object.entries(I).map(([k, v]) => [k, v.length])), nEmpty, cells: NX * NZ };

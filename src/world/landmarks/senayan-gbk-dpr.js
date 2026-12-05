@@ -361,7 +361,7 @@ export function initSenayanGbkDpr(ctx) {
      - Plaza Senayan: huruf serif brushed-silver terbuka "PLAZA SENAYAN" melengkung langsung di fascia toska Rotunda & balok Porte-Cochère!
      - Senayan City: emblem perisai SC biru-merah + garis perak "|" + huruf serif SENAYAN CITY & pita emas-limau TRANSPARAN langsung di fasad kaca!
      - SCTV & Panin: cutout transparan murni langsung di fasad kaca gelap puncak menara (NOL kotak putih!). */
-  const mkOpenCutoutTextMat = (key, drawFn, wPx = 1024, hPx = 160, nightGain = 1.65) => {
+  const mkOpenCutoutTextMat = (_key, drawFn, wPx = 1024, hPx = 160, nightGain = 1.65) => {
     const cv = document.createElement('canvas'); cv.width = wPx; cv.height = hPx;
     const c = cv.getContext('2d'); c.clearRect(0, 0, wPx, hPx);
     drawFn(c, wPx, hPx);
@@ -370,9 +370,11 @@ export function initSenayanGbkDpr(ctx) {
       map: tx, transparent: false, alphaTest: 0.18, roughness: 0.22, metalness: 0.48,
       side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6,
     });
-    return patch(m, key, sh => {
+    m.userData.uni = { uCutGain: { value: nightGain } };
+    return patch(m, 'openCutout_shared', sh => {
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform float uCutGain;');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.98, 0.92) * mix(0.14, ${nightGain.toFixed(2)}, smoothstep(0.05, 0.62, uNight));`);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.98, 0.92) * mix(0.14, uCutGain, smoothstep(0.05, 0.62, uNight));`);
     });
   };
   const logoPlazaSenayanMonolith = mkOfficialLogoMat(ctx, 'plaza-senayan', { mode: 'cutout', wPx: 512, hPx: 320, padX: 0.08, padY: 0.08, nightGain: 1.55 });

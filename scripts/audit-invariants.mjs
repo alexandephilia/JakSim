@@ -49,21 +49,20 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
 }
 
-// 4. Check unique patch keys & mkArchSign keys
+// 4. Check unique patch keys & verify mkArchSign uses shared shader key
 {
   const patchKeys = new Set();
-  const signKeys = new Set();
   let logoCalls = 0;
   for (const f of files) {
     const s = fs.readFileSync(f, 'utf8');
     for (const m of s.matchAll(/\bpatch\([^,]+,\s*['"]([^'"]+)['"]/g)) patchKeys.add(m[1]);
-    for (const m of s.matchAll(/\bmkArchSign\([^,]+,[^,]+,\s*['"]([^'"]+)['"]/g)) signKeys.add(m[1]);
     logoCalls += (s.match(/\bmkOfficialLogoMat\(/g) || []).length;
   }
-  warnings.push(`[INFO] Unique patch() keys: ${patchKeys.size}, mkArchSign() keys: ${signKeys.size}, mkOfficialLogoMat() calls: ${logoCalls}`);
-  if (signKeys.size > 15) {
-    warnings.push(`[SHADER-VARIANTS] ${signKeys.size} unique mkArchSign shader keys (target <= 1 shared key in Phase 3)`);
+  const tc = fs.readFileSync('src/world/landmarks/tomang-cideng.js', 'utf8');
+  if (!tc.includes("patch(mat, 'archSign_shared'")) {
+    findings.push(`[SHADER-VARIANTS] mkArchSign in tomang-cideng.js is not using shared key 'archSign_shared'`);
   }
+  warnings.push(`[INFO] Unique literal patch() keys: ${patchKeys.size}, mkOfficialLogoMat() calls: ${logoCalls}`);
 }
 
 // 5. Check surf-loader / osm-loader transfer lists
@@ -180,6 +179,18 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
   if (!fs.existsSync('src/world/tile-stream-manager.js')) {
     findings.push(`[STREAMING] Missing src/world/tile-stream-manager.js`);
+  }
+}
+
+// 12. Phase 3: Street furniture static collapse, landmark solid merger, and zero _rkNoPiston shader cloning
+{
+  const sf = fs.readFileSync('src/world/streetscape/street-furniture.js', 'utf8');
+  if (!sf.includes('aStrAnchor') || !sf.includes('attachCpuDropOnUpload')) {
+    findings.push(`[PHASE3-STREET] src/world/streetscape/street-furniture.js missing static tile merger (aStrAnchor / attachCpuDropOnUpload)`);
+  }
+  const tk = fs.readFileSync('src/world/landmarks/toolkit.js', 'utf8');
+  if (!tk.includes('archSolidMerged') || !tk.includes('_hasRkHook')) {
+    findings.push(`[PHASE3-LMK] src/world/landmarks/toolkit.js missing archSolidMerged collapse or uRkEnable program sharing`);
   }
 }
 

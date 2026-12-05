@@ -840,29 +840,38 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
       const piSilver = patch(new THREE.MeshStandardMaterial({ color: 0xc2cad2, roughness: 0.28, metalness: 0.68, ..._piM }), 'piSilv', hoverable);
       const piDark = patch(new THREE.MeshStandardMaterial({ color: 0x242930, roughness: 0.4, metalness: 0.5, ..._piM }), 'piDark', hoverable);
       /* kaca jendela ber-grid kamar/kantor realistis ber-fwidth AA + handoff mullion zoom-out + Toksvig roughness lift (NOL blink/semut!) */
-      const mkWinGrid = (col, litRgb, occ, sx, sy, key) => patch(new THREE.MeshStandardMaterial({ color: col, roughness: 0.09, metalness: 0.10, ..._piG }), key, sh => { hoverable(sh);
-        sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-          vec2 _wgUv = vec2((vWPos.x + vWPos.z) * ${sx.toFixed(3)}, vWPos.y * ${sy.toFixed(3)});
-          vec2 _wgFw = max(fwidth(_wgUv), vec2(1e-4)), _wgF = abs(fract(_wgUv) - 0.5);
-          float _wgFade = 1.0 - smoothstep(0.07, 0.24, max(_wgFw.x, _wgFw.y));
-          float _wgMull = mix(0.14, max(smoothstep(0.455 - _wgFw.x * 0.75, 0.455 + _wgFw.x * 0.75, _wgF.x), smoothstep(0.44 - _wgFw.y * 0.75, 0.44 + _wgFw.y * 0.75, _wgF.y)), _wgFade);
-          diffuseColor.rgb = mix(diffuseColor.rgb, srgb(vec3(0.46, 0.49, 0.52)), _wgMull * 0.52);`);
-        sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor, 0.42, _wgMull);
-          roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.34), (1.0 - smoothstep(0.38, 1.15, uZoom)) * 0.72);`);
-        sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          { vec2 cell = floor(_wgUv);
-            float hh = uHour < 12.0 ? uHour + 24.0 : uHour;
-            float rH1 = hash12(cell + 11.7), rH2 = hash12(cell * 2.3 + 5.1), flH = hash11(cell.y * 5.3 + 2.7);
-            float isShop = step(0.65, ${occ.toFixed(2)});
-            float tOn = mix(17.65 + flH * 0.55 + rH2 * 0.30, 17.15 + rH2 * 0.45, isShop);
-            float isKeep = step(0.86, rH1);
-            float tOff = mix(mix(20.90 + flH * 2.65 + rH1 * 0.55, 22.0 + rH1 * 1.1, isShop), 29.70, isKeep);
-            float stag = smoothstep(tOn, tOn + 0.08, hh) * (1.0 - smoothstep(tOff, tOff + 0.12, hh));
-            float duskE = max(uNight, smoothstep(17.10, 17.85, hh) * (1.0 - smoothstep(29.65, 30.05, hh)));
-            float on = mix(${occ.toFixed(2)}, step(${(1 - occ).toFixed(2)}, rH1), _wgFade) * stag * duskE;
-            float lv = mix(0.78, 0.55 + 0.45 * rH2, _wgFade);
-            totalEmissiveRadiance += (1.0 - _wgMull) * mix(vec3(0.014, 0.019, 0.028) * uNight, vec3(${litRgb.map(v => v.toFixed(3)).join(',')}) * lv, on); }`); });
+      const mkWinGrid = (col, litRgb, occ, sx, sy, _key) => {
+        const m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.09, metalness: 0.10, ..._piG });
+        m.userData.uni = {
+          uWgP: { value: new THREE.Vector4(sx, sy, occ, 1 - occ) },
+          uWgLit: { value: new THREE.Vector3(litRgb[0], litRgb[1], litRgb[2]) },
+        };
+        return patch(m, 'winGrid_shared', sh => { hoverable(sh);
+          sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec4 uWgP;\nuniform vec3 uWgLit;');
+          sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+            vec2 _wgUv = vec2((vWPos.x + vWPos.z) * uWgP.x, vWPos.y * uWgP.y);
+            vec2 _wgFw = max(fwidth(_wgUv), vec2(1e-4)), _wgF = abs(fract(_wgUv) - 0.5);
+            float _wgFade = 1.0 - smoothstep(0.07, 0.24, max(_wgFw.x, _wgFw.y));
+            float _wgMull = mix(0.14, max(smoothstep(0.455 - _wgFw.x * 0.75, 0.455 + _wgFw.x * 0.75, _wgF.x), smoothstep(0.44 - _wgFw.y * 0.75, 0.44 + _wgFw.y * 0.75, _wgF.y)), _wgFade);
+            diffuseColor.rgb = mix(diffuseColor.rgb, srgb(vec3(0.46, 0.49, 0.52)), _wgMull * 0.52);`);
+          sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            roughnessFactor = mix(roughnessFactor, 0.42, _wgMull);
+            roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.34), (1.0 - smoothstep(0.38, 1.15, uZoom)) * 0.72);`);
+          sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            { vec2 cell = floor(_wgUv);
+              float hh = uHour < 12.0 ? uHour + 24.0 : uHour;
+              float rH1 = hash12(cell + 11.7), rH2 = hash12(cell * 2.3 + 5.1), flH = hash11(cell.y * 5.3 + 2.7);
+              float isShop = step(0.65, uWgP.z);
+              float tOn = mix(17.65 + flH * 0.55 + rH2 * 0.30, 17.15 + rH2 * 0.45, isShop);
+              float isKeep = step(0.86, rH1);
+              float tOff = mix(mix(20.90 + flH * 2.65 + rH1 * 0.55, 22.0 + rH1 * 1.1, isShop), 29.70, isKeep);
+              float stag = smoothstep(tOn, tOn + 0.08, hh) * (1.0 - smoothstep(tOff, tOff + 0.12, hh));
+              float duskE = max(uNight, smoothstep(17.10, 17.85, hh) * (1.0 - smoothstep(29.65, 30.05, hh)));
+              float on = mix(uWgP.z, step(uWgP.w, rH1), _wgFade) * stag * duskE;
+              float lv = mix(0.78, 0.55 + 0.45 * rH2, _wgFade);
+              totalEmissiveRadiance += (1.0 - _wgMull) * mix(vec3(0.014, 0.019, 0.028) * uNight, uWgLit * lv, on); }`);
+        });
+      };
       const piShop = mkWinGrid(0x3f4c58, [0.82, 0.66, 0.42], 0.72, 0.24, 0.16, 'piShop');
       const piGlass = mkWinGrid(0x283e52, [0.68, 0.55, 0.36], 0.52, 0.32, 0.24, 'piGlass');
       const piSkyGlass = mkWinGrid(0x284359, [0.48, 0.64, 0.82], 0.36, 0.28, 0.26, 'piSkyG');
@@ -955,14 +964,21 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
       addPiCanopy(-660.0, 1163.5, -0.14, 0.99, 20.0, 4.8, 7.6);  // South-West Lobby menghadap Jl. H.M. Saleh Ishak
 
       /* Helper kanvas tanda & logo terkupling time-of-day khusus Kompleks Bundaran HI (Grand Hyatt, Plaza Indonesia, ThePlaza, Louis Vuitton!) */
-      const mkHiSign = (w, h, key, drawFn, emitCol = 'vec3(1.0, 0.96, 0.88)', nightGain = 1.95) => {
+      const _pv3Hi = s => {
+        const m = /vec3\s*\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/.exec(s || '');
+        return m ? new THREE.Vector3(+m[1] || 1, +m[2] || 1, +m[3] || 1) : new THREE.Vector3(1.0, 0.96, 0.88);
+      };
+      const mkHiSign = (w, h, _key, drawFn, emitCol = 'vec3(1.0, 0.96, 0.88)', nightGain = 1.95) => {
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         drawFn(cv.getContext('2d'), w, h);
         const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-        return patch(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.22, side: THREE.DoubleSide, roughness: 0.28, metalness: 0.10, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5 }), key, sh => {
+        const m = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.22, side: THREE.DoubleSide, roughness: 0.28, metalness: 0.10, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5 });
+        m.userData.uni = { uHiSignCol: { value: _pv3Hi(emitCol) }, uHiSignGain: { value: nightGain } };
+        return patch(m, 'hiSign_shared', sh => {
+          sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uHiSignCol;\nuniform float uHiSignGain;');
           sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-            totalEmissiveRadiance += diffuseColor.rgb * ${emitCol} * mix(0.16, ${nightGain.toFixed(2)}, smoothstep(0.06, 0.72, uNight));`);
+            totalEmissiveRadiance += diffuseColor.rgb * uHiSignCol * mix(0.16, uHiSignGain, smoothstep(0.06, 0.72, uNight));`);
         });
       };
       const putHiPlane = (mat, w, h, fr, du, dv, yMid, rotYExtra = 0) => {

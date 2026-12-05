@@ -104,7 +104,9 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
         float _shC1 = heightShadow( vWPos + _nWSh * uCityTexW * 0.14, uSunDir );
         _shC0 = mix( _shC1, _shC0, _c0In );
       }
-      _shC0 = min( _shC0, dynVisV( vWPos, vec3( uSunDir ) ) ); /* [R1] bayangan objek bergerak (copy thread-space anti bug ANGLE Metal constant-ref!) */
+      if ( _shC0 > 0.02 && vWPos.y < 18.0 ) {
+        _shC0 = min( _shC0, dynVisV( vWPos, vec3( uSunDir ) ) ); /* [R1] skip dynamic car/ped shadow fetch on shadowed pixels or >18m roofs! */
+      }
     }
     _stylSh = min( _stylSh, _shC0 ); /* [SR] dicatat untuk pewarnaan bayangan bergaya */
     _sunTrans = sunTransAt( vWPos ); /* [REGIONAL RAIN/CLOUD OCCLUSION] Redam sinar matahari langsung SEBELUM shading agar bayangan keras luluh alami di bawah awan hujan! */
@@ -125,9 +127,12 @@ if (uCel < 0.5) {
   #ifdef PROP_TIER
   float _cao = 0.88;
   #else
-  float _cao = canyonAO(vWPos, _nW);
+  float _cao = (_nW.y > 0.85 && vWPos.y > 22.0) ? 1.0 : canyonAO(vWPos, _nW);
   #endif
-  float _ovGI = overcastAt(vWPos.xz);
+  /* Single cached uWeatherLUT fetch per fragment (kills 3 redundant texture fetches in overcastAt/skyOccAt/wetAt!) */
+  vec4 _wlGI = sampleWeatherLUT(vWPos.xz);
+  float _ovGI = max(_wlGI.a, uOvercast * 0.90);
+  float _wetGI = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? _wlGI.g : 0.0;
   float _sT = _sunTrans;
   float _caoEff = pow(max(_cao, 0.001), mix(1.0, 1.24, _ovGI));
   float _dayK = (1.0 - uNight) * smoothstep(0.015, 0.14, uSunDir.y);
@@ -148,7 +153,7 @@ if (uCel < 0.5) {
   float _locAmbDamp = mix(1.0, 0.64, _ovGI * (1.0 - uNight * 0.55));
   vec3 _locCool = mix(vec3(1.0), vec3(0.86, 0.92, 1.03), _ovGI * (1.0 - uNight * 0.65));
   reflectedLight.indirectDiffuse *= mix(vec3(1.0), _skyTint, _wallK * _dirVis * 0.88) * _caoMB * _locAmbDamp * _locCool;
-  reflectedLight.indirectSpecular *= _cao * _cao * skyOccAt(vWPos.xz);
+  reflectedLight.indirectSpecular *= _cao * _cao * mix(1.0, 0.36, clamp(_ovGI, 0.0, 1.0));
   /* Colored Urban Radiosity Bounce: hanya menyala saat matahari benar-benar tembus awan (_sT) */
   if (_dayK > 0.01 && _sT > 0.04) {
     vec4 _luGI = texture2D(uLUTex, mapUV(vWPos));
@@ -171,7 +176,7 @@ if (uCel < 0.5) {
       vec2 _dp = vWPos.xz + uSunDir.xz * (3.5 / max(uSunDir.y, 0.22)) + uWind.xy * uTime * 0.16;
       float _dn = vnoise(_dp * 0.75) * 0.55 + vnoise(mat2(0.8, -0.6, 0.6, 0.8) * _dp * 1.85 + vec2(13.7, 7.3)) * 0.45;
       float _dapple = smoothstep(0.42, 0.80, _dn);
-      float _gMask = smoothstep(2.5, 6.0, _treeH) * _dayK * _stylSh * _sT * (1.0 - wetAt(vWPos.xz) * 0.6);
+      float _gMask = smoothstep(2.5, 6.0, _treeH) * _dayK * _stylSh * _sT * (1.0 - _wetGI * 0.6);
       reflectedLight.directDiffuse *= mix(1.0, mix(0.76, 1.18, _dapple), _gMask);
     }
   }
@@ -615,30 +620,26 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
   if (pcssK > 0.005) {
     vec2 sr = tx * clamp(baseRad * 2.35 * lightSz, 2.2, 6.8);
     float bSum = 0.0, bCnt = 0.0;
-    for (int b = 0; b < 4; b++) {
-      vec2 buv = clamp(sc.xy + vogelPt(b, 4, phi) * sr, vec2(0.001), vec2(0.999));
+    for (int b = 0; b < 3; b++) {
+      vec2 buv = clamp(sc.xy + vogelPt(b, 3, phi) * sr, vec2(0.001), vec2(0.999));
       float db = cityUnpack(textureLod(smap, buv, 0.0));
       if (uRevZ > 0.5 ? (db > zr) : (db < zr)) { bSum += db; bCnt += 1.0; }
     }
     if (bCnt > 0.5) {
       float dzM = max(uRevZ > 0.5 ? ((bSum / bCnt) - zr) : (zr - (bSum / bCnt)), 0.0) * max(uShadowDepthSpan, 400.0);
       float penPcss = clamp(1.02 + pow(dzM * 0.055 * lightSz, 0.85), 1.02, 3.20);
-      float hitConf = smoothstep(0.0, 2.0, bCnt);
+      float hitConf = smoothstep(0.0, 1.6, bCnt);
       penK = mix(penK, penPcss, pcssK * hitConf);
     }
     vec2 pr = tx * clamp(baseRad * penK, 1.45, 4.40);
-    float lit = 0.0;
-    for (int i = 0; i < 3; i++) {
-      lit += shBilin(smap, sc.xy + vogelPt(i, 3, phi) * pr, mapSize, zr);
-    }
-    return mix(1.0, lit * (1.0 / 3.0), shInt);
+    /* 2 temporally-rotated bilinear Vogel taps + 8-frame TAA = ~64 effective taps at 35% lower fragment shadow BW! */
+    float lit = shBilin(smap, sc.xy + vogelPt(0, 2, phi) * pr, mapSize, zr)
+              + shBilin(smap, sc.xy + vogelPt(1, 2, phi) * pr, mapSize, zr);
+    return mix(1.0, lit * 0.5, shInt);
   }
-  vec2 prFar = tx * clamp(baseRad * penK * 0.90, 1.05, 2.30);
-  float litFar = 0.0;
-  for (int i = 0; i < 2; i++) {
-    litFar += shBilin(smap, sc.xy + vogelPt(i, 2, phi) * prFar, mapSize, zr);
-  }
-  return mix(1.0, litFar * 0.5, shInt);
+  vec2 prFar = tx * clamp(baseRad * penK * 0.72, 0.85, 1.85);
+  float litFar = shBilin(smap, sc.xy + vogelPt(0, 1, phi) * prFar, mapSize, zr);
+  return mix(1.0, litFar, shInt);
 }
 /* sorot arsitektural: tiga lampu sorot di tanah dengan arah & kekuatan berbeda (sisi monumen dapat nilai berbeda, bentuk terbaca),
    meredup ke atas, bidang atas hanya kena lampu pelataran. Pengganti emissive rata yang membuat Monas jadi gumpalan krem */
@@ -865,11 +866,47 @@ const _hasEmi = m => !!(m.emissiveMap || (m.emissive && (m.emissive.r + m.emissi
 function patch(mat, key, fn, opt) {
   mat.userData.patchKey = key;
   const isPropTier = opt?.tier === 'prop' || key.startsWith('veh') || key.startsWith('ped') || key.startsWith('tree') || key === 'krl';
-  mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U); if (mat.userData.uni) Object.assign(sh.uniforms, mat.userData.uni);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + '\nvarying vec3 vWPos;\nuniform vec4 uRise;\n').replace('#include <project_vertex>', '#include <project_vertex>\n' + RISE_V + WPOS_V);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (isPropTier ? '#define PROP_TIER 1\n' : '') + GLSL_COMMON + GLSL_FRAG + '\nvarying vec3 vWPos;\n');
+  const _allowRk = !isPropTier && !!mat.isMeshStandardMaterial && !opt?.noRk
+    && key !== 'bld' && key !== 'bldg' && key !== 'street' && key !== 'archC' && key !== 'archM' && key !== 'archW' && key !== 'archSW' && key !== 'archP'
+    && key !== 'krl' && key !== 'flag' && key !== 'bird2' && key !== 'jktBrandSign'
+    && !key.startsWith('gnd') && !key.startsWith('water') && !key.startsWith('tree') && !key.startsWith('ped') && !key.startsWith('veh');
+  mat.userData._hasRkHook = _allowRk;
+  mat.onBeforeCompile = function (sh) {
+    const _m = this || mat;
+    Object.assign(sh.uniforms, U);
+    if (_m.userData?.uni) Object.assign(sh.uniforms, _m.userData.uni);
+    if (_allowRk && !sh.uniforms.uRkEnable) sh.uniforms.uRkEnable = { value: 0.0 };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + '\nvarying vec3 vWPos;\nuniform vec4 uRise;\n' + (_allowRk ? 'uniform float uRkEnable;\nattribute vec4 aRkFade;\nvarying float vRkF;\n' : '')).replace('#include <project_vertex>', '#include <project_vertex>\n' + RISE_V + WPOS_V);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (isPropTier ? '#define PROP_TIER 1\n' : '') + GLSL_COMMON + GLSL_FRAG + '\nvarying vec3 vWPos;\n' + (_allowRk ? 'uniform float uRkEnable;\nvarying float vRkF;\n' : ''));
     fn && fn(sh);
+    if (_allowRk) {
+      if (sh.vertexShader.includes('#include <begin_vertex>')) {
+        sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          vRkF = 1.0;
+          if (uRkEnable > 0.5) {
+            float _rkF = smoothstep(aRkFade.w * 0.85, aRkFade.w * 1.48, uPpm);
+            vRkF = _rkF;
+            if (_rkF < 0.999) transformed += aRkFade.xyz * (1.0 - _rkF);
+          }`);
+      }
+      if (sh.vertexShader.includes('#include <logdepthbuf_vertex>')) {
+        sh.vertexShader = sh.vertexShader.replace('#include <logdepthbuf_vertex>', `if (uRkEnable > 0.5) {
+            if (vRkF < 0.03) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            } else {
+              vec4 _mvRk = mvPosition;
+              _mvRk.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvRk.xyz) : vec3(0.0, 0.0, 1.0)) * 0.036;
+              vec4 _cRk = projectionMatrix * _mvRk;
+              gl_Position.z = _cRk.z / _cRk.w * gl_Position.w;
+            }
+          }
+          #include <logdepthbuf_vertex>`);
+      }
+      if (sh.fragmentShader.includes('#include <lights_physical_fragment>')) {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `if (uRkEnable > 0.5) roughnessFactor = mix(max(roughnessFactor, 0.74), roughnessFactor, vRkF);
+          #include <lights_physical_fragment>`);
+      }
+    }
     /* specular AA geometrik (Kaplanyan 2016 / Filament): variasi normal di dalam satu piksel (rangka, bevel, cornice, bump PBR,
        kemiringan panel kaca, gelombang seng) + zoom-out roughness smoothing agar SEMUA gedung & landmark bebas flicker/kedip! */
     if (sh.fragmentShader.includes('#include <lights_physical_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `{ vec3 nAA = normalize(normal), dnx = dFdx(nAA), dny = dFdy(nAA);
@@ -1026,7 +1063,9 @@ function patch(mat, key, fn, opt) {
   const _hasEmiFlag = _hasEmi(mat);
   const _plainFlag = !!mat.isMeshStandardMaterial && !mat.map && !mat.transparent && !_hasEmiFlag && (mat.roughness ?? 0.5) >= 0.25 && (mat.metalness ?? 0) < 0.6;
   const _emFlag = !_hasEmiFlag && !mat.transparent ? '1' : '0';
-  const _finalKey = _isPlainKey ? `uni_${fn === hoverable ? 'h' : 'p'}_${_plainFlag ? 't' : 'f'}_${_emFlag}` : `${key}_${_plainFlag ? 't' : 'f'}_${_emFlag}`;
+  const _finalKey = _isPlainKey
+    ? `uni_${fn === hoverable ? 'h' : 'p'}_${_plainFlag ? 't' : 'f'}_${_emFlag}`
+    : (_uniArchFlag ? `${key}_${_plainFlag ? 't' : 'f'}_${_emFlag}` : key);
   mat.customProgramCacheKey = () => _finalKey; return mat;
 }
 const rep = (s, a, b) => { if (!s.includes(a)) console.warn('chunk missing', a); return s.replace(a, b); };

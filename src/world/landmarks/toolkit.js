@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { attachCpuDropOnUpload } from '../tile-stream-manager.js';
 
 export async function initLandmarkToolkit(ctx) {
   const {
@@ -80,11 +81,97 @@ const stallLM = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexCo
     { vec4 kp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.42);
       diffuseColor.rgb *= (0.91 + 0.14 * kp.b) * (1.0 - 0.20 * wetAt(vWPos.xz)); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 0.7;'); });
-/* kaca jendela dielektrik PBR (roughness 0.08, metalness 0.10 + slope push-back positif agar bingkai & mullion selalu menang bersih!) */
-const glassLM = (col, glow, key) => patch(new THREE.MeshStandardMaterial({ color: col, roughness: 0.08, metalness: 0.10, polygonOffset: true, polygonOffsetFactor: 0.55, polygonOffsetUnits: 4.0 }), key, sh => { hoverable(sh);
-  sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-    totalEmissiveRadiance += uNight * vec3(${glow.map(v => v.toFixed(3)).join(',')}) * (0.75 + 0.25 * hash11(floor(vWPos.x * 0.7) + floor(vWPos.z * 0.7) * 17.0 + floor(vWPos.y * 0.4) * 5.0));`); });
+/* kaca jendela dielektrik PBR (1 shared WebGL program via uGlassGlow uniform instead of 3 duplicate programs!) */
+const glassLM = (col, glow, _key) => {
+  const m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.08, metalness: 0.10, polygonOffset: true, polygonOffsetFactor: 0.55, polygonOffsetUnits: 4.0 });
+  m.userData.uni = { uGlassGlow: { value: new THREE.Vector3(glow[0], glow[1], glow[2]) } };
+  return patch(m, 'glassLM_shared', sh => {
+    hoverable(sh);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uGlassGlow;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += uNight * uGlassGlow * (0.75 + 0.25 * hash11(floor(vWPos.x * 0.7) + floor(vWPos.z * 0.7) * 17.0 + floor(vWPos.y * 0.4) * 5.0));`);
+  });
+};
 const winIstana = glassLM(0x222c29, [1.65, 1.15, 0.58], 'winIst'), winKat = glassLM(0x1b253a, [1.45, 0.8, 1.05], 'winKat'), winIsq = glassLM(0x343634, [1.35, 1.05, 0.68], 'winIsq');
+const _rangkaDepthMatShared = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), 'rkDepth', sh => {
+  sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec4 aRkFade;');
+  sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
+    float _rkF = smoothstep(aRkFade.w * 0.85, aRkFade.w * 1.48, uPpm);
+    if (_rkF < 0.999) {
+      transformed += aRkFade.xyz * (1.0 - _rkF);
+    }`);
+  sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_rkF < 0.03) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
+    #include <logdepthbuf_vertex>`);
+});
+/* Unified vertex-colored archSolidPBR material: collapses ~1,800+ separate solid landmark draw calls into 1 mesh per 640m cell (0 extra programs!) */
+const _archSolidMergedBase = (() => {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.60, metalness: 0.15, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 });
+  m.userData.hasArchPBR = true;
+  m.userData.uni = { uRkEnable: { value: 0.0 } };
+  return patch(m, 'archSolidMerged', sh => {
+    hoverable(sh);
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec4 aArchM;\nvarying vec4 vArchM;\nvarying vec3 vAsWN;');
+    sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      vec3 _asN0 = mat3(modelMatrix) * objectNormal;
+      vAsWN = dot(_asN0, _asN0) > 1e-8 ? normalize(_asN0) : vec3(0.0, 1.0, 0.0);`);
+    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvArchM = aArchM;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec4 vArchM;\nvarying vec3 vAsWN;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+      vec3 _asWN = dot(vAsWN, vAsWN) > 1e-8 ? normalize(vAsWN) : vec3(0.0, 1.0, 0.0);
+      float _asRoof = smoothstep(0.65, 0.88, abs(_asWN.y));
+      float _asFw = max(fwidth(vWPos.x), max(fwidth(vWPos.y), fwidth(vWPos.z)));
+      float _asDet = 1.0 - smoothstep(0.12, 0.42, _asFw);
+      vec4 _asPW = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * vArchM.x);
+      vec4 _asPR = texture2D(uWallPBR, vWPos.xz * vArchM.x);
+      vec4 _asP = mix(_asPW, _asPR, _asRoof);
+      float _asGrnd = mix(0.80, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.4));
+      float _asDrip = smoothstep(0.50, 0.88, fbm(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08))) * (1.0 - _asRoof) * _asDet;
+      float _asSplash = (1.0 - smoothstep(0.15, 1.75, max(vWPos.y, 0.0))) * (1.0 - _asRoof) * _asDet;
+      float _asBev = archBevelMask(_asWN, uZoom);
+      float _asWet = wetAt(vWPos.xz);
+      float _asMetal = clamp((fract(vArchM.w * 0.5) * 2.0 - 0.05) / 0.90, 0.0, 1.0);
+      float _asFlood = floor(vArchM.w * 0.5) * 0.01;
+      diffuseColor.rgb *= mix(1.0, 0.88 + 0.20 * _asP.b, _asDet) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - 0.09 * _asDrip - 0.08 * _asSplash) * (1.0 - vArchM.y * _asWet);
+      diffuseColor.rgb *= (1.0 + 0.065 * _asBev * (1.0 - uCel));`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { float _asBH = _asP.r * 0.56 + _asP.g * 0.44;
+        vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.14), vec2(0.14));
+        float _asBk = 0.038 * _asDet * smoothstep(0.75, 1.85, uZoom) * (1.0 - uCel * 0.90);
+        if (_asBk > 0.002) normal = bumpN(-vViewPosition, normal, _asdB * _asBk * 12.0, faceDirection); }`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      float _farAS = 1.0 - smoothstep(0.35, 1.05, uZoom);
+      float _asDryR = clamp(vArchM.z + (_asP.a - 0.5) * 0.24 * _asDet + _asSplash * 0.08 - _asBev * 0.12, 0.16, 0.96);
+      roughnessFactor = mix(_asDryR, min(_asDryR, mix(0.28, 0.34, rainAt(vWPos.xz))), _asWet * 0.72);
+      roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.24, 0.36, 1.0 - _asMetal)), _farAS * 0.65);`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      metalnessFactor = _asMetal;`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+      { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+        vec3 _H = normalize(_V + _Lv);
+        float _ndH = max(dot(_N, _H), 0.0);
+        float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
+        float _litS = smoothstep(0.02, 0.20, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _sunTrans;
+        float _sunFace = smoothstep(0.04, 0.55, dot(_N, _Lv));
+        float _fresAS = pow(1.0 - clamp(dot(_N, _V), 0.0, 1.0), 2.7);
+        float _svAS = clamp(dot(dFdx(_N), dFdx(_N)) + dot(dFdy(_N), dFdy(_N)), 0.0, 0.5);
+        float _vdAS = 1.0 / (1.0 + _svAS * 8.0);
+        float _zAS = smoothstep(0.42, 1.25, uZoom);
+        float _rim = _fresAS * _sunFace * _litS;
+        float _sheenAS = pow(_ndH, 9.0) * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS;
+        vec3 _keyRimC = mix(uSunCol * 1.62, uSunCol * 1.30 + uSkyHorCol * 0.14, uMoonK);
+        reflectedLight.directSpecular += _keyRimC * (_sheenAS + _rim * (0.16 + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel); }`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += uNight * _asFlood * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
+  });
+})();
+const _archSolidMergedRk = (() => {
+  const rm = _archSolidMergedBase.clone();
+  rm.userData = Object.assign({}, _archSolidMergedBase.userData, { uni: { uRkEnable: { value: 1.0 } } });
+  rm.polygonOffset = true; rm.polygonOffsetFactor = 0; rm.polygonOffsetUnits = -3.5;
+  rm.onBeforeCompile = _archSolidMergedBase.onBeforeCompile;
+  rm.customProgramCacheKey = _archSolidMergedBase.customProgramCacheKey;
+  return rm;
+})();
 const LMK_DETAIL = [];
 const LMK = { bins: new Map(), lat: [],
   put(mat, g, fid) { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(mat.vertexColors && k === 'color')) g.deleteAttribute(k);
@@ -99,52 +186,50 @@ const LMK = { bins: new Map(), lat: [],
        2) View-space bias konstan +0.036 m + polygonOffset -3.5 aktif di SEMUA skala (termasuk skala 10m-50m).
        3) Custom depth material 1:1 (nol ghost shadow pop) + roughness AA smooth saat mendekati batas Nyquist. */
   flush() {
-    const _rangkaDepthMat = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), 'rkDepth', sh => {
-      sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec4 aRkFade;');
-      sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
-        float _rkF = smoothstep(aRkFade.w * 0.85, aRkFade.w * 1.48, uPpm);
-        if (_rkF < 0.999) {
-          transformed += aRkFade.xyz * (1.0 - _rkF);
-        }`);
-      sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_rkF < 0.03) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
-        #include <logdepthbuf_vertex>`);
-    });
+    const _rangkaDepthMat = _rangkaDepthMatShared;
     const _cloneRangkaMat = (mat) => {
       if (mat._rangkaMat) return mat._rangkaMat;
       const rm = mat.clone();
-      const origCompile = mat.onBeforeCompile;
-      const origKey = mat.customProgramCacheKey;
-      rm.userData = Object.assign({}, mat.userData);
       rm.transparent = false;
       rm.depthWrite = true;
       rm.polygonOffset = true;
       rm.polygonOffsetFactor = 0;
       rm.polygonOffsetUnits = Math.min(mat.polygonOffset ? (mat.polygonOffsetUnits ?? -2.0) : -2.0, -3.5);
-      rm.customProgramCacheKey = () => (origKey ? origKey.call(rm) : (rm.userData?.patchKey || '')) + '_rkNoPiston';
-      rm.onBeforeCompile = (sh, r) => {
-        if (origCompile) origCompile.call(rm, sh, r);
-        sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec4 aRkFade;\nvarying float vRkF;');
-        sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
-          float _rkF = smoothstep(aRkFade.w * 0.85, aRkFade.w * 1.48, uPpm);
-          vRkF = _rkF;
-          if (_rkF < 0.999) {
-            transformed += aRkFade.xyz * (1.0 - _rkF);
-          }`);
-        sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_rkF < 0.03) {
-            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          } else {
-            vec4 _mvRk = mvPosition;
-            _mvRk.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvRk.xyz) : vec3(0.0, 0.0, 1.0)) * 0.036;
-            vec4 _cRk = projectionMatrix * _mvRk;
-            gl_Position.z = _cRk.z / _cRk.w * gl_Position.w;
+      if (mat.userData?._hasRkHook) {
+        /* Share 100% the EXACT SAME compiled WebGL program via uRkEnable uniform (ZERO _rkNoPiston shader clones!) */
+        rm.userData = Object.assign({}, mat.userData, {
+          uni: Object.assign({}, mat.userData?.uni, { uRkEnable: { value: 1.0 } }),
+        });
+        rm.onBeforeCompile = mat.onBeforeCompile;
+        rm.customProgramCacheKey = mat.customProgramCacheKey;
+      } else {
+        const origCompile = mat.onBeforeCompile;
+        const origKey = mat.customProgramCacheKey;
+        rm.userData = Object.assign({}, mat.userData);
+        rm.customProgramCacheKey = () => (origKey ? origKey.call(rm) : (rm.userData?.patchKey || '')) + '_rkNoPiston';
+        rm.onBeforeCompile = (sh, r) => {
+          if (origCompile) origCompile.call(rm, sh, r);
+          sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec4 aRkFade;\nvarying float vRkF;');
+          sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
+            float _rkF = smoothstep(aRkFade.w * 0.85, aRkFade.w * 1.48, uPpm);
+            vRkF = _rkF;
+            if (_rkF < 0.999) transformed += aRkFade.xyz * (1.0 - _rkF);`);
+          sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_rkF < 0.03) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            } else {
+              vec4 _mvRk = mvPosition;
+              _mvRk.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvRk.xyz) : vec3(0.0, 0.0, 1.0)) * 0.036;
+              vec4 _cRk = projectionMatrix * _mvRk;
+              gl_Position.z = _cRk.z / _cRk.w * gl_Position.w;
+            }
+            #include <logdepthbuf_vertex>`);
+          sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vRkF;');
+          if (sh.fragmentShader.includes('#include <lights_physical_fragment>')) {
+            sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_physical_fragment>', `roughnessFactor = mix(max(roughnessFactor, 0.74), roughnessFactor, vRkF);
+              #include <lights_physical_fragment>`);
           }
-          #include <logdepthbuf_vertex>`);
-        sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vRkF;');
-        if (sh.fragmentShader.includes('#include <lights_physical_fragment>')) {
-          sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_physical_fragment>', `roughnessFactor = mix(max(roughnessFactor, 0.74), roughnessFactor, vRkF);
-            #include <lights_physical_fragment>`);
-        }
-      };
+        };
+      }
       mat._rangkaMat = rm;
       return rm;
     };
@@ -281,13 +366,36 @@ const LMK = { bins: new Map(), lat: [],
       return fadePpm;
     };
 
+    /* Shared cell accumulators for opaque FrontSide archSolidPBR_shared materials: collapses ~2,800 separate material draw calls -> ~1 mesh per 640m cell! */
+    const mergedSolidMacro = new Map(), mergedSolidDetail = new Map(), mergedSolidFine = new Map(), mergedSolidMed = new Map();
+    const _stampArchSolidAttrs = (g, mat) => {
+      const n = g.attributes.position.count;
+      const col = new Float32Array(n * 3);
+      const r = mat.color.r, gr = mat.color.g, b = mat.color.b;
+      for (let i = 0; i < n; i++) { col[i * 3] = r; col[i * 3 + 1] = gr; col[i * 3 + 2] = b; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const uP = mat.userData?.uni?.uArchP?.value;
+      const sc = uP ? uP.x : 0.36, wk = uP ? uP.y : 0.24, rg = uP ? uP.z : (mat.roughness ?? 0.62);
+      const flk = uP ? uP.w : 0.85;
+      const met = Math.max(0, Math.min(1.0, mat.metalness ?? 0.06));
+      const pkW = (0.05 + met * 0.90) + Math.round(Math.max(0, Math.min(2.5, flk)) * 100) * 2.0;
+      const am = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) { am[i * 4] = sc; am[i * 4 + 1] = wk; am[i * 4 + 2] = rg; am[i * 4 + 3] = pkW; }
+      g.setAttribute('aArchM', new THREE.BufferAttribute(am, 4));
+    };
+
     for (const [mat, arr] of this.bins) {
-      const macroCells = new Map(), detailCells = new Map(), fineCells = new Map(), medCells = new Map();
       const isEmissiveMat = !!(mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b) * (mat.emissiveIntensity ?? 1) > 0.01);
       const mKey = mat.userData?.patchKey || '';
       const isExcludedMat = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra)/i.test(mKey) || mat === tileM || mat === roofLM || mat === monasPlazaMat;
       const canRangka = !!mat.isMeshStandardMaterial && !mat.transparent && !isExcludedMat;
+      const canMergeSolid = mKey === 'archSolidPBR_shared' && !mat.map && !mat.transparent && !mat.alphaTest && !isEmissiveMat && mat.side === THREE.FrontSide && !mat.vertexColors && !mat.flatShading;
+      const macroCells = canMergeSolid ? mergedSolidMacro : new Map();
+      const detailCells = canMergeSolid ? mergedSolidDetail : new Map();
+      const fineCells = canMergeSolid ? mergedSolidFine : new Map();
+      const medCells = canMergeSolid ? mergedSolidMed : new Map();
       for (const g of arr) {
+        if (canMergeSolid) _stampArchSolidAttrs(g, mat);
         const bb = g.boundingBox, cx = (bb.min.x + bb.max.x) * 0.5, cz = (bb.min.z + bb.max.z) * 0.5;
         const dx = bb.max.x - bb.min.x, dy = bb.max.y - bb.min.y, dz = bb.max.z - bb.min.z;
         const s0 = Math.min(dx, dy, dz), s2 = Math.max(dx, dy, dz), s1 = dx + dy + dz - s0 - s2;
@@ -312,11 +420,14 @@ const LMK = { bins: new Map(), lat: [],
         if (!target.has(k)) target.set(k, []);
         target.get(k).push(g);
       }
+      if (canMergeSolid) continue;
       for (const part of macroCells.values()) {
         const g = mergeGeometries(part); if (!g) continue;
         ctx.sanitizeGeometry(g); g.computeBoundingSphere();
+        attachCpuDropOnUpload(g, true);
         const m = new THREE.Mesh(g, mat);
         m.castShadow = m.receiveShadow = true;
+        m.matrixAutoUpdate = false; m.updateMatrix();
         scene.add(m); PICK.push(m);
         for (const sg of part) sg.dispose();
       }
@@ -324,10 +435,12 @@ const LMK = { bins: new Map(), lat: [],
         for (const [k, part] of cells) {
           const g = mergeGeometries(part); if (!g) continue;
           ctx.sanitizeGeometry(g); g.computeBoundingSphere();
+          attachCpuDropOnUpload(g, false);
           const hasRkAttr = !!g.attributes.aRkFade;
           const useMat = hasRkAttr ? _cloneRangkaMat(mat) : mat;
           const m = new THREE.Mesh(g, useMat);
           m.castShadow = false; m.receiveShadow = true;
+          m.matrixAutoUpdate = false; m.updateMatrix();
           if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
           const [ix, iz] = k.split(',').map(Number);
           scene.add(m);
@@ -339,6 +452,37 @@ const LMK = { bins: new Map(), lat: [],
       flushDetail(fineCells,   { minZ: 0.95, castZ: 1.05, rangka: true });
       flushDetail(medCells,    { minZ: 0.38, castZ: 0.68, rangka: true });
     }
+    /* Flush collapsed archSolidPBR cells (1 draw call per 640m cell instead of 400 materials!) */
+    for (const part of mergedSolidMacro.values()) {
+      const g = mergeGeometries(part); if (!g) continue;
+      ctx.sanitizeGeometry(g); g.computeBoundingSphere();
+      attachCpuDropOnUpload(g, true);
+      const m = new THREE.Mesh(g, _archSolidMergedBase);
+      m.castShadow = m.receiveShadow = true;
+      m.matrixAutoUpdate = false; m.updateMatrix();
+      scene.add(m); PICK.push(m);
+      for (const sg of part) sg.dispose();
+    }
+    const flushMergedSolidDet = (cells, cfg) => {
+      for (const [k, part] of cells) {
+        const g = mergeGeometries(part); if (!g) continue;
+        ctx.sanitizeGeometry(g); g.computeBoundingSphere();
+        attachCpuDropOnUpload(g, false);
+        const hasRkAttr = !!g.attributes.aRkFade;
+        const useMat = hasRkAttr ? _archSolidMergedRk : _archSolidMergedBase;
+        const m = new THREE.Mesh(g, useMat);
+        m.castShadow = false; m.receiveShadow = true;
+        m.matrixAutoUpdate = false; m.updateMatrix();
+        if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
+        const [ix, iz] = k.split(',').map(Number);
+        scene.add(m);
+        LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 640, cz: (iz + 0.5) * 640, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
+        for (const sg of part) sg.dispose();
+      }
+    };
+    flushMergedSolidDet(mergedSolidDetail, { minZ: 0.72, castZ: 0.85, rangka: false });
+    flushMergedSolidDet(mergedSolidFine,   { minZ: 0.95, castZ: 1.05, rangka: true });
+    flushMergedSolidDet(mergedSolidMed,    { minZ: 0.38, castZ: 0.68, rangka: true });
     this.bins.clear();
   } };
 const LK = (() => {

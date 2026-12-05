@@ -925,11 +925,11 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   }
 
   /* 6) PAPAN NAMA LENGKUNG 3D "STASIUN TANAH ABANG BARU" + PORTAL "JEMBATAN PENYEBERANGAN MULTIGUNA TANAH ABANG" */
-  const mkSignTex = (w, h, drawFn, key) => {
+  const mkSignTex = (w, h, drawFn, _key) => {
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     drawFn(cv.getContext('2d'), w, h);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-    return patch(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.30, metalness: 0.14, transparent: true, alphaTest: 0.12, side: THREE.DoubleSide }), key, sh => {
+    return patch(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.30, metalness: 0.14, transparent: true, alphaTest: 0.12, side: THREE.DoubleSide }), 'transitSign_shared', sh => {
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * (0.12 + 0.95 * uNight);');
     });
   };

@@ -769,29 +769,30 @@ export function initSemanggiQuadrant(ctx) {
      ========================================================================= */
   {
     /* Nyquist-AA Travertine Modular Punched-Window Shader shared for Gedung Promoter & ARTOTEL Suites! */
-    const mkPunchedStoneMat = (hexCol, key, bayW, flH, yStart, yStop) => {
+    const mkPunchedStoneMat = (hexCol, _key, bayW, flH, yStart, yStop) => {
       const m = new THREE.MeshStandardMaterial({ color: hexCol, roughness: 0.44, metalness: 0.05 });
       m.userData.hasArchPBR = true;
+      m.userData.uni = { uPsP: { value: new THREE.Vector4(bayW, flH, yStart, yStop) } };
       m.polygonOffset = true; m.polygonOffsetFactor = 0; m.polygonOffsetUnits = -2.0;
-      patch(m, key, sh => {
+      patch(m, 'punchedStone_shared', sh => {
         hoverable(sh);
         sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nvarying vec3 vPsWN;');
         sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
           { vec3 _pN = mat3(modelMatrix) * objectNormal;
             vPsWN = dot(_pN, _pN) > 1e-8 ? normalize(_pN) : vec3(0.0, 1.0, 0.0); }`);
-        sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vPsWN;');
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec4 uPsP;\nvarying vec3 vPsWN;');
         sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
           vec3 _pWN = dot(vPsWN, vPsWN) > 1e-8 ? normalize(vPsWN) : vec3(0.0, 1.0, 0.0);
           float _pWall = 1.0 - smoothstep(0.28, 0.55, abs(_pWN.y));
           vec2 _pTn = vec2(-_pWN.z, _pWN.x); float _pTl = length(_pTn);
           _pTn = _pTl > 1e-4 ? _pTn / _pTl : vec2(1.0, 0.0);
           float _pU = dot(vWPos.xz, _pTn);
-          float _pY = vWPos.y - ${yStart.toFixed(2)};
-          float _pCU = _pU / ${bayW.toFixed(2)}, _pCY = _pY / ${flH.toFixed(2)};
+          float _pY = vWPos.y - uPsP.z;
+          float _pCU = _pU / uPsP.x, _pCY = _pY / uPsP.y;
           float _pFu = fract(_pCU), _pFy = fract(_pCY);
           float _pFwu = max(fwidth(_pCU), 0.008), _pFwy = max(fwidth(_pCY), 0.008);
           float _pFade = 1.0 - smoothstep(0.32, 0.85, max(_pFwu, _pFwy));
-          float _pZone = step(0.0, _pY) * step(vWPos.y, ${yStop.toFixed(2)}) * _pWall;
+          float _pZone = step(0.0, _pY) * step(vWPos.y, uPsP.w) * _pWall;
           float _pInU = smoothstep(0.22 - _pFwu, 0.22 + _pFwu, _pFu) * (1.0 - smoothstep(0.78 - _pFwu, 0.78 + _pFwu, _pFu));
           float _pInY = smoothstep(0.24 - _pFwy, 0.24 + _pFwy, _pFy) * (1.0 - smoothstep(0.74 - _pFwy, 0.74 + _pFwy, _pFy));
           float _pWin = _pInU * _pInY * _pZone * _pFade;
