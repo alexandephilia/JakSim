@@ -477,8 +477,14 @@ export function createAnimeWorld({
       obj.geometry?.dispose?.();
       obj.material?.dispose?.();
     }
+    if (fx.winMat) {
+      fx.winMat.dispose?.();
+      fx.winMat = null;
+    }
     if (celPass) {
       celPass.enabled = false;
+      celPass.material?.dispose?.();
+      celPass.fsQuad?.dispose?.();
       celPass.dispose?.();
     }
   }

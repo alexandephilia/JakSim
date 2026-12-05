@@ -19,8 +19,21 @@ export function initWorldB(ctx) {
     let animeWorld = null;
     let celWorldGeo = null;
     let worldBArch = null;
+    const wbScope = ctx.resources?.createScope?.('worldB') || null;
+    if (ctx.resources && ctx.U) {
+      for (const k in ctx.U) {
+        const v = ctx.U[k]?.value;
+        if (v && v.isTexture) ctx.resources.markShared(v);
+      }
+      if (ctx.sceneDepthTex) ctx.resources.markShared(ctx.sceneDepthTex);
+      if (ctx.leafAtlas) ctx.resources.markShared(ctx.leafAtlas);
+    }
 
     const cleanupPartial = () => {
+      if (wbScope) {
+        if (worldBArch?.root) wbScope.trackObject(worldBArch.root, true);
+        if (celWorldGeo?.root) wbScope.trackObject(celWorldGeo.root, true);
+      }
       if (animeWorld) {
         const idx = ctx.composer?.passes?.indexOf(animeWorld.celPass) ?? -1;
         if (idx >= 0) ctx.composer.passes.splice(idx, 1);
@@ -34,6 +47,7 @@ export function initWorldB(ctx) {
         celWorldGeo.dispose?.();
         ctx.scene?.remove?.(celWorldGeo.root);
       }
+      wbScope?.dispose?.();
       if (ctx.DYN) ctx.DYN.scanF = -999;
       if (ctx.SH) ctx.SH.needStatic = true;
     };
@@ -126,6 +140,15 @@ export function initWorldB(ctx) {
 
       // Splice celPass cleanly right before BOKEH_PASS (or GRADE fallback) inside EffectComposer (never duplicate)
       if (ctx.composer.passes.indexOf(animeWorld.celPass) < 0) {
+        if (ctx.PROF && typeof animeWorld.celPass.render === 'function' && !animeWorld.celPass._profWrapped) {
+          const origCelRender = animeWorld.celPass.render.bind(animeWorld.celPass);
+          animeWorld.celPass._profWrapped = true;
+          animeWorld.celPass.render = (ren, wb, rb, dt, ma) => {
+            const ok = !ctx.state.__warming && ctx.gpuTimerBegin?.('cel');
+            try { return origCelRender(ren, wb, rb, dt, ma); }
+            finally { if (ok) ctx.gpuTimerEnd?.(); }
+          };
+        }
         const targetPass = ctx.BOKEH_PASS || ctx.GRADE;
         let spliceIdx = targetPass ? ctx.composer.passes.indexOf(targetPass) : -1;
         if (spliceIdx < 0 && ctx.GRADE) spliceIdx = ctx.composer.passes.indexOf(ctx.GRADE);
@@ -136,6 +159,14 @@ export function initWorldB(ctx) {
         }
       }
       animeWorld.resize(window.innerWidth, window.innerHeight, ctx.CFG.dpr);
+      if (wbScope) {
+        wbScope.trackObject(worldBArch.root, true);
+        wbScope.trackObject(celWorldGeo.root, true);
+        if (animeWorld.fx?.petals) wbScope.trackObject(animeWorld.fx.petals, true);
+        if (animeWorld.fx?.wind) wbScope.trackObject(animeWorld.fx.wind, true);
+        if (animeWorld.fx?.glare) wbScope.trackObject(animeWorld.fx.glare, true);
+        if (animeWorld.celPass?.material) wbScope.trackMaterial(animeWorld.celPass.material, true);
+      }
 
       const handle = {
         animeWorld,

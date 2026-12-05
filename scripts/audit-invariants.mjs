@@ -147,6 +147,31 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
 }
 
+// 10. Phase 0: Loop fault resilience, wall-clock World B eviction, live reveal gate, truthful RT inventory & ResourceRegistry
+{
+  const fl = fs.readFileSync('src/loop/frame-loop.js', 'utf8');
+  const tickIdx = fl.indexOf('function tick(');
+  const tickHead = tickIdx >= 0 ? fl.slice(tickIdx, tickIdx + 1200) : '';
+  if (!tickHead.includes('finally') || !tickHead.includes('scheduleNext()')) {
+    findings.push(`[LOOP-SAFETY] src/loop/frame-loop.js: tick() must call scheduleNext() inside a try/finally guard`);
+  }
+  if (/const\s+med\s*=\s*16\.7\b/.test(fl)) {
+    findings.push(`[DEAD-GATE] src/loop/frame-loop.js: reveal gate still hardcodes const med = 16.7`);
+  }
+  if (fl.includes('_wbIdleS += dt')) {
+    findings.push(`[EVICTION-CLOCK] src/loop/frame-loop.js: World B eviction uses clamped sim dt instead of wall-clock performance.now()`);
+  }
+  const aq = fs.readFileSync('src/loop/shadows-wind-aq.js', 'utf8');
+  const invIdx = aq.indexOf('function getResourceInventory');
+  const invBody = invIdx >= 0 ? aq.slice(invIdx, invIdx + 2200) : '';
+  if (!invBody.includes('volPass?.rtM') || !invBody.includes('bloom?.mips') || !invBody.includes('BOKEH_PASS?.rtA') || !invBody.includes('BOKEH_PASS?.rt')) {
+    findings.push(`[TELEMETRY-RT] src/loop/shadows-wind-aq.js: getResourceInventory missing real RT fields (rtM/mips/rtA/rt)`);
+  }
+  if (!fs.existsSync('src/core/resource-registry.js')) {
+    findings.push(`[OWNERSHIP] Missing src/core/resource-registry.js`);
+  }
+}
+
 console.log('=== JakSim Performance & Lifecycle Invariant Audit ===');
 for (const w of warnings) console.log(w);
 for (const f of findings) console.log(f);

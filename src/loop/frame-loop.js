@@ -3,7 +3,7 @@ import { animate, stagger } from 'motion';
 
 export async function initFrameLoop(ctx) {
   const {
-    $, AIR_HELIS, AIR_JETS, ANIME, AQ, AVIATION_MESHES, BEACON, CAM, CEL, CELESTIAL, CEL_PASS, CFG, CITY_SCHED, CLOUDS, CLOUD_P, CL_PTR, CN, D, DYN, ENV, FT, GPU, GRADE, GRASS_K, JIT, LAMP_CONES, LMAP, LMK_DETAIL, MOBILE, MODB, MODS, MOUSE, PICK, PITCH, PROF, RAIN_CELLS, REAL_BLDG, REAL_JETS, REDUCED, REFL_HIDE, REV_Z, SA, SD, SH, SKY_UNI, STOPS, SW, SX0, SX1, SZ0, SZ1, TGROUPS, TILTS, TRAINS, TRAIN_MESHES, TREE_STATS, U, VMESH, VOL_ZREF, WATER_MESHES, WF, WIND, _cTmp, _cVolMul, _invVP, _tgtV, _v4, airJetMesh, animeWorld, aoCam, applyCamera, applyQ, bloom, boatMesh, boltMesh, celWorldGeo, cfdBikeMesh, clock, clockEl, cloudMesh, cloudOvlPass, cloudU, cloudVeilMesh, cloudVeilU, composer, contrailMesh, depthCopy, drawMini, dust, dustMat, fallMat, falling, fillL, fitShadow, flashBeam, fmt, focus, getWibHour, gpuTimerBegin, gpuTimerEnd, grass, grassGeo, grassU, groundAt, gtao, gustAt, halton, heliBeamMesh, heliMesh, heliRotorMesh, hemi, jetGeo, jetLightGeo, loaderSet, moteMat, motes, ndc, ojolQueueMesh, ortho, pedMesh, persp, phaseEl, phaseOf, pklGlowMesh, placeRim, placeScrim, pm, project, ptrs, rain, rainMat, ray, renderCityShadow, renderDynShadow, renderer, resize, resolveHover, ribMesh, rimL, scene, sceneDepthTex, setCel, setOutline, setProj, shadowFrame, shadowFrameEnd, showTip, skyDome, smaa, sprayMesh, sscsPass, steamMesh, stepAQ, stepAirAndWater, stepBirds, stepFX, stepFlags, stepLivingCity, stepOutline, stepPeds, stepSnake, stepSweep, stepTraffic, stepTrain, stepWind, sun, taa, tick0, timeEl, tip, tipwrap, toXZ, toggleCel, toggleGray, umbMesh, unpin, updView, updateHUD, updateLabels, updateSignals, updateSky, updateTreeLOD, viewH, volPass, wakeMesh, waterMat, windAt, windBase, worldBArch
+    $, AIR_HELIS, AIR_JETS, ANIME, AQ, AVIATION_MESHES, BEACON, CAM, CEL, CELESTIAL, CEL_PASS, CFG, CITY_SCHED, CLOUDS, CLOUD_P, CL_PTR, CN, D, DYN, ENV, FT, GPU, GRADE, GRASS_K, JIT, LAMP_CONES, LMAP, LMK_DETAIL, MOBILE, MODB, MODS, MOUSE, PICK, PITCH, PROF, RAIN_CELLS, REAL_BLDG, REAL_JETS, REDUCED, REFL_HIDE, REV_Z, SA, SD, SH, SKY_UNI, STOPS, SW, SX0, SX1, SZ0, SZ1, TGROUPS, TILTS, TRAINS, TRAIN_MESHES, TREE_STATS, U, VMESH, VOL_ZREF, WATER_MESHES, WF, WIND, _cTmp, _cVolMul, _invVP, _tgtV, _v4, airJetMesh, animeWorld, aoCam, applyCamera, applyQ, bloom, boatMesh, boltMesh, celWorldGeo, cfdBikeMesh, clock, clockEl, cloudMesh, cloudOvlPass, cloudU, cloudVeilMesh, cloudVeilU, composer, contrailMesh, depthCopy, drawMini, dust, dustMat, fallMat, falling, fillL, fitShadow, flashBeam, fmt, focus, getWibHour, gpuTimerBegin, gpuTimerEnd, grass, grassGeo, grassU, groundAt, gtao, gustAt, halton, heliBeamMesh, heliMesh, heliRotorMesh, hemi, jetGeo, jetLightGeo, loaderSet, moteMat, motes, ndc, ojolQueueMesh, ortho, pedMesh, persp, phaseEl, phaseOf, pklGlowMesh, placeRim, placeScrim, pm, project, ptrs, rain, rainMat, ray, renderCityShadow, renderDynShadow, renderSunShadow, renderer, resize, resolveHover, ribMesh, rimL, scene, sceneDepthTex, setCel, setOutline, setProj, shadowFrame, shadowFrameEnd, showTip, skyDome, smaa, sprayMesh, sscsPass, steamMesh, stepAQ, stepAirAndWater, stepBirds, stepFX, stepFlags, stepLivingCity, stepOutline, stepPeds, stepSnake, stepSweep, stepTraffic, stepTrain, stepWind, sun, taa, tick0, timeEl, tip, tipwrap, toXZ, toggleCel, toggleGray, umbMesh, unpin, updView, updateHUD, updateLabels, updateSignals, updateSky, updateTreeLOD, viewH, volPass, wakeMesh, waterMat, windAt, windBase, worldBArch
   } = ctx;
 const BENCH = window.__bench = { freeze: false, t: 0, cap: null };
 /* [WATER ENGINE 3.0] Single-pass zero-re-render optical water + time-of-day puddles:
@@ -13,7 +13,8 @@ ctx.resizeWaterRefl = () => {};
 function renderWaterReflection() {
   U.uWaterReflOn.value = 0;
 }
-let _rafId = 0, _lastRenderT = 0, _lastRafT = 0, _dispMs = 16.67, _dispN = 0, _airHiddenInCel = false, _wbIdleS = 0;
+let _rafId = 0, _lastRenderT = 0, _lastRafT = 0, _dispMs = 16.67, _dispN = 0, _airHiddenInCel = false, _wbIdleStartMs = 0;
+let _faultBurst = 0, _faultWindowStart = 0, _lastFaultMsg = '';
 const _workSamples = [];
 const _drawBufSz = new THREE.Vector2();
 const _clRayPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -U.uClY.value);
@@ -76,7 +77,16 @@ function freezeStaticMatrices() {
   for (const m of MODS) freezeObj(m);
   for (const d of LMK_DETAIL) freezeObj(d.m);
   for (const m of PICK) freezeObj(m);
+  /* Also freeze static meshes added during Stage 1 landmarks & street furniture */
+  scene.traverse(o => {
+    if (!o.isMesh || o.userData?.dyn || o.userData?.isTreeLOD || !o.matrixAutoUpdate) return;
+    if (o === skyDome || o === cloudMesh || o === cloudVeilMesh || o === grass || o === pedMesh || o === umbMesh || o === cfdBikeMesh || o === ojolQueueMesh || o === pklGlowMesh || o === sprayMesh || o === boatMesh || o === wakeMesh || o === ribMesh || o === dust || o === motes || o === falling || o === rain || o === boltMesh || o === flashBeam || o === contrailMesh || o === heliMesh || o === heliRotorMesh || o === heliBeamMesh || o === airJetMesh) return;
+    if (o.parent && (o.parent === CELESTIAL?.sunGroup || o.parent === CELESTIAL?.moonGroup)) return;
+    o.updateMatrixWorld(true);
+    o.matrixAutoUpdate = false;
+  });
 }
+ctx.freezeStaticMatrices = freezeStaticMatrices;
 function scheduleNext() {
   if (ctx.state.__warming || ctx.state.contextLost || window.__pause || document.hidden) return;
   _rafId = requestAnimationFrame(tick);
@@ -117,6 +127,31 @@ ctx.applyWorldModeVisibility = applyWorldModeVisibility;
 function tick(rafNow) {
   _rafId = 0;
   if (ctx.state.contextLost) return;
+  let _shouldReschedule = true;
+  try {
+    tickBody(rafNow);
+    _faultBurst = 0;
+  } catch (err) {
+    ctx.state._loopFaultCount = (ctx.state._loopFaultCount || 0) + 1;
+    const nowErr = performance.now();
+    if (nowErr - _faultWindowStart > 1000) { _faultWindowStart = nowErr; _faultBurst = 0; }
+    _faultBurst++;
+    const msg = String(err?.stack || err?.message || err);
+    if (msg !== _lastFaultMsg || _faultBurst <= 3) {
+      _lastFaultMsg = msg;
+      console.error(`[JakSim tick fault #${ctx.state._loopFaultCount}]`, err);
+    }
+    if (_faultBurst >= 10) {
+      _shouldReschedule = false;
+      console.error('[JakSim] Circuit breaker halted frame loop after 10 consecutive faults in 1s');
+    }
+  } finally {
+    shadowFrameEnd();
+    if (_shouldReschedule && !ctx.state.__warming && !window.__pause) scheduleNext();
+    else if (window.__pause) window.__resume = () => { window.__pause = false; scheduleNext(); };
+  }
+}
+function tickBody(rafNow) {
   /* Display-Hz-aware Adaptive FPS Cap: hanya aktif saat display refresh nyata jauh di atas fpsCap (mis. 120Hz ProMotion -> 60fps, atau SwiftShader -> 30fps). Nol drop frame di 60Hz/75Hz! */
   const nowP = typeof rafNow === 'number' ? rafNow : performance.now();
   if (_lastRafT > 0) {
@@ -132,7 +167,6 @@ function tick(rafNow) {
     const needCap = GPU.isSoftware || (_dispN >= 6 && _dispMs < (minMs - 2.5));
     if (needCap) {
       if (_lastRenderT && (nowP - _lastRenderT) < (minMs - 3.5)) {
-        scheduleNext();
         return;
       }
       _lastRenderT = nowP;
@@ -757,13 +791,14 @@ function tick(rafNow) {
       DYN.scanF = -999;
       if (wbArchSt === 2 || (wbArchSt === 1 && (ctx.state.frame % 12) === 0)) SH.needStatic = true;
     }
-    /* Otomatis lepas VRAM World-B setelah 45 detik idle penuh di Realism */
+    /* Otomatis lepas VRAM World-B setelah 45 detik wall-clock idle penuh di Realism (tidak tergantung clamped sim dt!) */
     if (CEL.on || CEL.loading || CEL.cur > 0.001) {
-      _wbIdleS = 0;
+      _wbIdleStartMs = 0;
     } else if (ctx.worldB && CEL.cur < 0.001 && CEL.wipe === 0) {
-      _wbIdleS += dt;
-      if (_wbIdleS >= 45) {
-        _wbIdleS = 0;
+      const wallNow = performance.now();
+      if (!_wbIdleStartMs) _wbIdleStartMs = wallNow;
+      if ((wallNow - _wbIdleStartMs) >= 45000) {
+        _wbIdleStartMs = 0;
         ctx.disposeWorldB?.();
         DYN.scanF = -999;
         SH.needStatic = true;
@@ -772,13 +807,9 @@ function tick(rafNow) {
   }
   /* Fit shadow cascade + whole-city bake + static/dynamic cache AFTER all LOD/visibility/sim updates and BEFORE TAA Halton jitter! */
   fitShadow(L);
-  const _shTimed = !ctx.state.__warming && gpuTimerBegin?.('shadow');
-  try {
-    renderCityShadow(L, !!SH.needStatic);
-  } finally {
-    if (_shTimed) gpuTimerEnd?.();
-  }
+  renderCityShadow(L, !!SH.needStatic);
   shadowFrame();
+  renderSunShadow(ctx.state.cam);
   { const SL = SH.A || sun;
     if (SL.shadow.map && (SH.refreshed || !U.uShadowTex.value)) {
       SL.updateMatrixWorld(); SL.target.updateMatrixWorld(); SL.shadow.updateMatrices(SL);
@@ -869,7 +900,7 @@ function tick(rafNow) {
     else { JIT.had = false; if (volPass.unjitteredVP) volPass.unjitteredVP.multiplyMatrices(ctx.state.cam.projectionMatrix, ctx.state.cam.matrixWorldInverse); } }
   if (!ctx.state.__warming) __liveF++;
   {
-    sscsPass.enabled = AQ.lvl < 2 && GPU.tier > 0 && U.uCel.value < 0.99 && !CFG.fastMobile && (ctx.state.__warming || __liveF > 3);
+    sscsPass.enabled = AQ.lvl < 2 && GPU.tier > 0 && U.uCel.value < 0.99 && !CFG.fastMobile && z >= 1.12 && (ctx.state.__warming || __liveF > 3);
     if (CEL_PASS) CEL_PASS.enabled = CEL.cur > 0.002 || CEL.wipe > 0.001;
     if (sscsPass.enabled) {
       const sDir = sun.userData.dir || U.uSunDir.value;
@@ -897,12 +928,7 @@ function tick(rafNow) {
     }
   }
   pm('taa');
-  const _dynTimed = !ctx.state.__warming && gpuTimerBegin?.('shadow');
-  try {
-    renderDynShadow();
-  } finally {
-    if (_dynTimed) gpuTimerEnd?.();
-  }
+  renderDynShadow();
   pm('dynsh');
   const _gpuTimed = !ctx.state.__warming && !PROF && gpuTimerBegin?.('post');
   try {
@@ -915,7 +941,6 @@ function tick(rafNow) {
   const _workMs = performance.now() - _tWork0;
   if (_workSamples.length < 32) _workSamples.push(_workMs);
   stepAQ(); ctx.state.fpsAcc += dt; ctx.state.fpsN++; if (ctx.state.fpsAcc > 0.5) { if ($('#fps')) $('#fps').textContent = Math.round(1000 / (AQ.real || 16.7)); /* fps nyata dari performance.now; dt simulasi di-clamp */ if ($('#sv')) $('#sv').textContent = nv.toLocaleString('id-ID'); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; }
-  if (!ctx.state.__warming && !window.__pause) scheduleNext(); else if (window.__pause) window.__resume = () => { window.__pause = false; scheduleNext(); };
 }
 
 const __fl0 = performance.now();
@@ -998,14 +1023,27 @@ loaderSet('Siap', 1);
   }, 3500);
   requestAnimationFrame(async () => {
     try {
-      /* [LOADER v2] 1) Immediate first-frame reveal (no 1500ms blind stall or 220ms artificial sleep) */
+      /* [LOADER v2] 1) Sample 4 live frames (capped at 350ms wall time) for truthful reveal calibration */
       _workSamples.length = 0;
       clock.getDelta();
       try { tick(); } catch (err) { console.error('[Reveal tick error]', err); }
-      await new Promise(r => requestAnimationFrame(r));
-      const ft = [16.7]; let wasHidden = document.hidden;
-      const med = 16.7, workMed = _workSamples.length ? _workSamples[0] : 16.7;
-      window.__gateMs = { med: +med.toFixed(1), workMed: +workMed.toFixed(1), n: 1 };
+      const ft = [];
+      let wasHidden = document.hidden;
+      const tGate0 = performance.now();
+      let tPrev = tGate0;
+      for (let i = 0; i < 4 && (performance.now() - tGate0) < 350; i++) {
+        await new Promise(r => requestAnimationFrame(r));
+        if (document.hidden) wasHidden = true;
+        const tn = performance.now();
+        ft.push(tn - tPrev);
+        tPrev = tn;
+      }
+      if (!ft.length) ft.push(16.7);
+      ft.sort((a, b) => a - b);
+      const ws = _workSamples.length ? _workSamples.slice().sort((a, b) => a - b) : [16.7];
+      const med = ft[Math.floor(ft.length * 0.5)];
+      const workMed = ws[Math.floor(ws.length * 0.5)];
+      window.__gateMs = { med: +med.toFixed(1), workMed: +workMed.toFixed(1), n: ft.length };
       if (!AQ.off && !wasHidden && !document.hidden) {
         try {
           const capMs = 1000 / Math.max(15, CFG.fpsCap || 60);
@@ -1040,7 +1078,7 @@ loaderSet('Siap', 1);
     }
   });
 }
-window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
+window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, resources: ctx.resources, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
   setRealTime: v => { ENV.realtime = !!v; if (v) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } },
   go: (lon, lat, z) => { const [x, zz] = toXZ(lon, lat); Object.assign(CAM.goal, { x, z: zz, zoom: z }); Object.assign(CAM.cur, { x, z: zz, zoom: z, yaw: CAM.goal.yaw }); for (const k in CAM.vel) CAM.vel[k] = 0; }, setProj, src: v => { ctx.state.SRC_GOAL = v; } };
 }

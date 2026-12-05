@@ -46,6 +46,7 @@ import { initShadowsWindAQ } from './loop/shadows-wind-aq.js';
 import { initAudio } from './audio/audio-engine.js';
 import { initFrameLoop } from './loop/frame-loop.js';
 import { loadPrebakedAssets } from './core/compiled-loader.js';
+import { createResourceRegistry } from './core/resource-registry.js';
 
 // css-ok: main.css sudah terpasang (import di atas dievaluasi lebih dulu); fonts-ok: font loader siap atau timeout 1,2 dtk
 document.documentElement.classList.add('css-ok');
@@ -106,7 +107,8 @@ async function boot() {
     return res;
   };
   const ctx = {
-    state: { hydrationDone: false },
+    state: { hydrationDone: false, _loopFaultCount: 0 },
+    resources: createResourceRegistry(),
     worldB: null,
     worldBPromise: null,
     // volCloudMat uses analytic C1 _vn3() and never samples uNoise3D — skip wasted 1M-hash CPU 3D texture build at boot

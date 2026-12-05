@@ -2,14 +2,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
+import { compileCityBakes } from './world-compiler/city-bakes.mjs';
+import { compileOsmBuildingTiles } from './world-compiler/bldg-tiles.mjs';
 
 const DATA_PATH = 'public/data/jakpus.json.gz';
 const OUT_DIR = 'public/compiled';
 const MANIFEST_PATH = path.join(OUT_DIR, 'manifest.json');
-const VERSION = 1;
+const VERSION = 2;
 
 const jakpusGz = fs.readFileSync(DATA_PATH);
-const sha256 = crypto.createHash('sha256').update(jakpusGz).digest('hex');
+const hash = crypto.createHash('sha256').update(jakpusGz);
+for (const srcFile of [
+  'scripts/compile-world.mjs',
+  'scripts/world-compiler/city-bakes.mjs',
+  'scripts/world-compiler/bldg-tiles.mjs',
+  'src/core/jkst-format.js',
+  'src/core/jkbk-format.js',
+  'src/workers/surf-core.js',
+]) {
+  if (fs.existsSync(srcFile)) hash.update(fs.readFileSync(srcFile));
+}
+const sha256 = hash.digest('hex');
 
 if (process.argv.includes('--if-stale') && fs.existsSync(MANIFEST_PATH)) {
   try {
@@ -18,7 +31,10 @@ if (process.argv.includes('--if-stale') && fs.existsSync(MANIFEST_PATH)) {
       prev.version === VERSION &&
       prev.sha256 === sha256 &&
       fs.existsSync(path.join(OUT_DIR, 'pbr-bakes.bin.gz')) &&
-      fs.existsSync(path.join(OUT_DIR, 'wind-8dir.bin.gz'))
+      fs.existsSync(path.join(OUT_DIR, 'wind-8dir.bin.gz')) &&
+      fs.existsSync(path.join(OUT_DIR, 'core-bakes.bin.gz')) &&
+      fs.existsSync(path.join(OUT_DIR, 'surf-height.bin.gz')) &&
+      fs.existsSync(path.join(OUT_DIR, 'lod2-skyline.jkst.gz'))
     ) {
       console.log('[compile-world] Up-to-date, skipping.');
       process.exit(0);
@@ -186,10 +202,9 @@ function bakeWind8Dir(RAW) {
         }
       }
     } else if (r.k === 'trees' && Array.isArray(r.d)) {
-      for (let ti = 0; ti < r.d.length; ti++) {
-        const t = r.d[ti];
-        const i = Math.floor((t[0] * Qd - SX0) / CS);
-        const j = Math.floor((t[1] * Qd - SZ0) / CS);
+      for (let ti = 0; ti + 3 < r.d.length; ti += 4) {
+        const i = Math.floor((r.d[ti] * Qd - SX0) / CS);
+        const j = Math.floor((r.d[ti + 1] * Qd - SZ0) / CS);
         if (i >= 0 && j >= 0 && i < GW && j < GH) DR[j * GW + i] += 0.09;
       }
     }
@@ -282,11 +297,16 @@ function bakeWind8Dir(RAW) {
 bakePbrTextures();
 const RAW = JSON.parse(zlib.gunzipSync(jakpusGz).toString());
 const windMeta = bakeWind8Dir(RAW);
+const cityBakesMeta = compileCityBakes(RAW, OUT_DIR);
+const bldgTilesMeta = compileOsmBuildingTiles(RAW, OUT_DIR);
 fs.writeFileSync(MANIFEST_PATH, JSON.stringify({
   version: VERSION,
   sha256,
   ts: windMeta.ts,
+  slab: RAW[0].slab,
   wind: { gw: windMeta.gw, gh: windMeta.gh, nd: windMeta.nd, scale: 1.75 },
   pbr: { wall: 512, tile: 256, water: 256 },
+  cityBakes: cityBakesMeta,
+  bldgTiles: bldgTilesMeta,
 }, null, 2));
 console.log(`[compile-world] Done in ${Math.round(performance.now() - tStart)} ms.`);
