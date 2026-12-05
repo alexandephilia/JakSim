@@ -4,7 +4,7 @@ export function initShadowsWindAQ(ctx) {
   const {
     $, CAM, CEL, CFG, ENV, GLSL_COMMON, GPU, GRADE, LMK_DETAIL, MODS, MOUSE, OL, R, REDUCED, REV_Z, SD, SW, SX0, SX1, SZ0, SZ1, T3, T4, TGROUPS, TILTS, U, WF, animeWorld, cloudOvlPass, cloudU, composer, groundPlane, gtao, gustAt, ndc, ptrs, ray, renderer, scene, sscsPass, sun, viewH, volPass, windAt, windBase
   } = ctx;
-const SH = { S: 0, A: null, B: null, SA: 0, SB: 0, f: 0, I0: 0, lastT: 0, m: new THREE.Matrix4(), ax: new THREE.Vector3(), ay: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), o: new THREE.Vector3(), ctr: new THREE.Vector3(), pl: new THREE.Plane(new THREE.Vector3(0, 1, 0), -110), pool: Array.from({ length: 24 }, () => new THREE.Vector3()) };
+const SH = { S: 0, A: null, B: null, SA: 0, SB: 0, f: 0, I0: 0, lastT: 0, lastL: new THREE.Vector3(0, -1, 0), bakedL: new THREE.Vector3(0, -1, 0), lastSunBakeMs: 0, lastSunChangeMs: 0, m: new THREE.Matrix4(), ax: new THREE.Vector3(), ay: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), o: new THREE.Vector3(), ctr: new THREE.Vector3(), pl: new THREE.Plane(new THREE.Vector3(0, 1, 0), -110), pool: Array.from({ length: 24 }, () => new THREE.Vector3()) };
 /* 1:1 WebGLShadowMap shadowSide parity (FrontSide -> BackSide, BackSide -> FrontSide, DoubleSide -> DoubleSide) */
 const _SH_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
 function mkDepthTriplet() {
@@ -26,23 +26,32 @@ const _shBiasMat = () => REV_Z
   ? new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 1, 0, 0, 0, 0, 1)
   : new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 const CITYSH = { size: CFG.cityShadow, rt: null, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), mats: mkDepthTriplet(),
-  last: new THREE.Vector3(0, -2, 0), lastF: -999, bias: _shBiasMat(), hid: [], c: new THREE.Vector3(), v: new THREE.Vector3(), clr: new THREE.Color() };
+  last: new THREE.Vector3(0, -2, 0), lastF: -999, lastBakeMs: 0, bakeId: 0, bias: _shBiasMat(), sw: [], c: new THREE.Vector3(), v: new THREE.Vector3(), clr: new THREE.Color() };
 CITYSH.cam._reversedDepth = REV_Z;
-CITYSH.cam.layers.enableAll();
+CITYSH.cam.layers.set(6);
 function renderCityShadow(L, shRefreshed = false) {
   if (CITYSH.size <= 0 || L.y < 0.02) {
     U.uCityOn.value = 0;
     if (AQ.passGpuMs.cityShadow) AQ.passGpuMs.cityShadow = +(AQ.passGpuMs.cityShadow * 0.85).toFixed(2);
     return false;
   }
+  const nowMs = performance.now();
   const ang = CITYSH.last.angleTo(L), fr = ctx.state.frame - CITYSH.lastF;
   const needFirst = U.uCityOn.value < 0.5;
-  /* Throttle CITYSH re-bake during time scrub while keeping sun parity */
+  /* Amortize CITYSH during continuous time-scrub (<= ~4.5 Hz while scrubbing, crisp settle once scrub pauses >= 120ms) */
   const minAng = shRefreshed ? 0.008 : 0.012;
-  if (!needFirst && ang < 0.035 && (fr < 16 || ang < minAng)) {
-    if (AQ.passGpuMs.cityShadow) AQ.passGpuMs.cityShadow = +(AQ.passGpuMs.cityShadow * 0.85).toFixed(2);
-    return false;
+  const scrubbing = !needFirst && !ctx.state.__warming && (nowMs - SH.lastSunChangeMs) < 120;
+  if (!needFirst && !ctx.state.__warming) {
+    if (scrubbing && (nowMs - CITYSH.lastBakeMs) < (ang > 0.18 ? 120 : 220)) {
+      if (AQ.passGpuMs.cityShadow) AQ.passGpuMs.cityShadow = +(AQ.passGpuMs.cityShadow * 0.85).toFixed(2);
+      return false;
+    }
+    if (ang < 0.035 && (fr < 16 || ang < minAng)) {
+      if (AQ.passGpuMs.cityShadow) AQ.passGpuMs.cityShadow = +(AQ.passGpuMs.cityShadow * 0.85).toFixed(2);
+      return false;
+    }
   }
+  shadowRegistry.ensureSynced();
   if (!CITYSH.rt) { CITYSH.rt = new THREE.WebGLRenderTarget(CITYSH.size, CITYSH.size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true }); }
   const C = CITYSH.cam, ctr = CITYSH.c.set((SX0 + SX1) / 2, 0, (SZ0 + SZ1) / 2);
   const cityDist = Math.max(6000, Math.hypot(SW, SD) * 0.85);
@@ -57,54 +66,53 @@ function renderCityShadow(L, shRefreshed = false) {
   C.left = mcx - span * 0.5; C.right = mcx + span * 0.5; C.bottom = mcy - span * 0.5; C.top = mcy + span * 0.5; C.near = Math.max(1, z0 - 60); C.far = z1 + 60; C._reversedDepth = REV_Z; C.updateProjectionMatrix();
 
   const _shRestore = [];
-  const H = CITYSH.hid; H.length = 0; const SW8 = CITYSH.sw || (CITYSH.sw = []); SW8.length = 0;
+  const SW8 = CITYSH.sw; SW8.length = 0;
+  const bakeId = ++CITYSH.bakeId;
+  const inCel = CEL.cur > 0.35;
   const bg = scene.background, au = renderer.autoClear, sAU = renderer.shadowMap.autoUpdate, rtPrev = renderer.getRenderTarget(), ca = renderer.getClearAlpha(), prevCullR = U.uCullR.value;
   renderer.getClearColor(CITYSH.clr);
+  const _addCityCaster = (m, forceVis) => {
+    if (!m || !m.isMesh || m._cityF === bakeId) return;
+    const ud = m.userData;
+    if (ud && (ud._isDyn || ud.dyn)) return;
+    if (m.customDepthMaterial?.userData?.dynCast) return;
+    if (!forceVis && (!m.castShadow || !wVis(m))) return;
+    if (forceVis && (!m.visible || !m.castShadow)) {
+      _shRestore.push(m, m.visible, m.castShadow);
+      m.visible = true;
+      m.castShadow = true;
+    }
+    m._cityF = bakeId;
+    SW8.push(m, m.material);
+    m.material = depthMatFor(m, CITYSH.mats);
+    m.layers.enable(6);
+  };
   try {
-    for (let i = 0; i < MODS.length; i++) {
-      const m = MODS[i], d = m.userData;
-      if (d.cast && d.castZ === 0 && (!m.visible || !m.castShadow)) {
-        _shRestore.push(m, m.visible, m.castShadow); m.visible = true; m.castShadow = true;
+    /* Zero-traverse static city shadow pass: uses dedicated layer 6 over explicit ShadowCasterRegistry (0 scene.traverseVisible!) */
+    if (!inCel) {
+      for (let i = 0; i < MODS.length; i++) {
+        const m = MODS[i], d = m.userData;
+        if (d.cast && d.castZ === 0) _addCityCaster(m, true);
       }
-    }
-    for (let i = 0; i < LMK_DETAIL.length; i++) {
-      const d = LMK_DETAIL[i], m = d.m;
-      if (d.rangka || m.customDepthMaterial) {
-        if (m.castShadow) { _shRestore.push(m, m.visible, m.castShadow); m.castShadow = false; }
-        continue;
+      for (let i = 0; i < LMK_DETAIL.length; i++) {
+        const d = LMK_DETAIL[i], m = d.m;
+        if (d.rangka || m.customDepthMaterial) { m._cityF = bakeId; continue; }
+        _addCityCaster(m, true);
       }
-      if (!m.visible || !m.castShadow) {
-        _shRestore.push(m, m.visible, m.castShadow); m.visible = true; m.castShadow = true;
-      }
-    }
-    /* Zero-copy tree LOD2 static shadow pass: toggle boolean .visible only (<=32 city-wide farMeshes, 0 copies, 0 uploads) */
-    const tiles = ctx.TREE_TILES, farCity = ctx.TREE_FAR_CITY;
-    if (CEL.cur <= 0.35) {
-      if (tiles) {
-        for (let ti = 0; ti < tiles.length; ti++) {
-          const tile = tiles[ti];
-          for (let ni = 0; ni < tile.nearMeshes.length; ni++) {
-            const im = tile.nearMeshes[ni];
-            if (im.visible) { _shRestore.push(im, im.visible, im.castShadow); im.visible = false; }
-          }
-          for (let fi = 0; fi < tile.farMeshes.length; fi++) {
-            const im = tile.farMeshes[fi];
-            if (im.visible) { _shRestore.push(im, im.visible, im.castShadow); im.visible = false; }
-          }
-        }
-      }
+      const farCity = ctx.TREE_FAR_CITY;
       if (farCity) {
-        for (let i = 0; i < farCity.length; i++) {
-          const im = farCity[i];
-          if (!im.visible || !im.castShadow) { _shRestore.push(im, im.visible, im.castShadow); im.visible = true; im.castShadow = true; }
-        }
+        for (let i = 0; i < farCity.length; i++) _addCityCaster(farCity[i], true);
+      }
+      for (let i = 0; i < DYN.staticCast.length; i++) {
+        const m = DYN.staticCast[i];
+        if (m.userData?.isTreeLOD) continue;
+        _addCityCaster(m, false);
+      }
+    } else {
+      for (let i = 0; i < DYN.staticCast.length; i++) {
+        _addCityCaster(DYN.staticCast[i], false);
       }
     }
-    scene.traverseVisible(o => {
-      const isDyn = !!(o.userData?.dyn || o.userData?._isDyn || o.customDepthMaterial?.userData?.dynCast);
-      if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && (!(o.isMesh && o.castShadow) || isDyn)) { o.visible = false; H.push(o); }
-      else if (o.isMesh) { SW8.push(o, o.material); o.material = depthMatFor(o, CITYSH.mats); }
-    });
     U.uCullR.value = 1e6;
     scene.background = null; renderer.shadowMap.autoUpdate = false; renderer.autoClear = true;
     renderer.setRenderTarget(CITYSH.rt);
@@ -119,18 +127,20 @@ function renderCityShadow(L, shRefreshed = false) {
     U.uCityShTex.value = CITYSH.rt.texture; U.uCityOn.value = 1;
     U.uCityTexel.value = 1 / CITYSH.size; U.uCityTexW.value = texW;
     U.uCityBias.value = (texW * 0.18) / Math.max(1, C.far - C.near);
-    CITYSH.last.copy(L); CITYSH.lastF = ctx.state.frame;
+    CITYSH.last.copy(L); CITYSH.lastF = ctx.state.frame; CITYSH.lastBakeMs = nowMs;
     return true;
   } finally {
     U.uCullR.value = prevCullR;
     renderer.setRenderTarget(rtPrev); renderer.setClearColor(CITYSH.clr, ca);
     scene.background = bg; renderer.shadowMap.autoUpdate = sAU; renderer.autoClear = au;
-    for (const o of H) o.visible = true;
-    for (let i = 0; i < SW8.length; i += 2) SW8[i].material = SW8[i + 1];
+    for (let i = 0; i < SW8.length; i += 2) {
+      SW8[i].material = SW8[i + 1];
+      SW8[i].layers.disable(6);
+    }
     for (let i = 0; i < _shRestore.length; i += 3) { _shRestore[i].visible = _shRestore[i + 1]; _shRestore[i].castShadow = _shRestore[i + 2]; }
   }
 }
-/* [R1] PEMISAHAN BAYANGAN STATIS / DINAMIS
+/* [R1] PEMISAHAN BAYANGAN STATIS / DINAMIS + EXPLICIT SHADOW CASTER REGISTRY
    - STATIS (shadow map three.js): dirender ulang HANYA saat cascade/Matahari/visibilitas/LOD pohon statis berubah. Objek bergerak dikecualikan.
    - DINAMIS (DYN): hanya objek bergerak saat zoom >= 0.55 (dipudarkan mulus 0.78 -> 0.55, 0 render pass & 0 fetch/px di overview 200m-500m!). */
 const DYN = { size: CFG.dynShadow, rt: null, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), mats: mkDepthTriplet(),
@@ -144,32 +154,67 @@ function canCastShadow(o) {
   if (o.castShadow || ud._canCast || ud.dyn || ud.isTreeLOD || ud.cast) { ud._canCast = true; return true; }
   return false;
 }
-function shadowFrame() {
-  if (!DYN.seeded) {
-    DYN.seeded = true;
-    for (let i = 0; i < MODS.length; i++) if (MODS[i].userData?.cast) MODS[i].userData._canCast = true;
-    for (let i = 0; i < LMK_DETAIL.length; i++) LMK_DETAIL[i].m.userData._canCast = true;
+let _shEpoch = 0, _regRealLen = 0;
+function _registerCaster(o) {
+  if (!canCastShadow(o)) return false;
+  const ud = o.userData;
+  if (ud._shEpoch === _shEpoch) return false;
+  ud._shEpoch = _shEpoch;
+  DYN.cast.push(o);
+  const isDyn = !!(ud.dyn || o.customDepthMaterial?.userData?.dynCast);
+  if (isDyn !== !!ud._isDyn) {
+    if (isDyn) o.layers.enable(7); else o.layers.disable(7);
+    ud._isDyn = isDyn;
   }
-  if (DYN.scanF < 0 || ctx.state._rescanShadows) {
-    ctx.state._rescanShadows = false;
+  if (isDyn) DYN.dynCast.push(o);
+  else DYN.staticCast.push(o);
+  return true;
+}
+const shadowRegistry = {
+  register(o) {
+    if (!o) return false;
+    if (DYN.scanF < 0) return false;
+    const added = _registerCaster(o);
+    if (added) ctx.state._staticVisDirty = true;
+    return added;
+  },
+  syncNewRealBldg() {
+    const rb = ctx.REAL_BLDG;
+    if (!rb || rb.length <= _regRealLen) return 0;
+    let added = 0;
+    for (let i = _regRealLen; i < rb.length; i++) {
+      if (this.register(rb[i])) added++;
+    }
+    _regRealLen = rb.length;
+    if (added > 0) SH.needStatic = true;
+    return added;
+  },
+  markDirty() {
+    ctx.state._rescanShadows = true;
     ctx.state._staticVisDirty = true;
-    DYN.cast.length = 0;
-    DYN.staticCast.length = 0;
-    DYN.dynCast.length = 0;
-    scene.traverse(o => {
-      if (!canCastShadow(o)) return;
-      DYN.cast.push(o);
-      const ud = o.userData;
-      const isDyn = !!(ud.dyn || o.customDepthMaterial?.userData?.dynCast);
-      if (isDyn !== !!ud._isDyn) {
-        if (isDyn) o.layers.enable(7); else o.layers.disable(7);
-        ud._isDyn = isDyn;
-      }
-      if (isDyn) DYN.dynCast.push(o);
-      else DYN.staticCast.push(o);
-    });
-    DYN.scanF = ctx.state.frame;
-  }
+    DYN.scanF = -999;
+  },
+  ensureSynced() {
+    if (!DYN.seeded) {
+      DYN.seeded = true;
+      for (let i = 0; i < MODS.length; i++) if (MODS[i].userData?.cast) MODS[i].userData._canCast = true;
+      for (let i = 0; i < LMK_DETAIL.length; i++) LMK_DETAIL[i].m.userData._canCast = true;
+    }
+    if (DYN.scanF < 0 || ctx.state._rescanShadows) {
+      ctx.state._rescanShadows = false;
+      ctx.state._staticVisDirty = true;
+      _shEpoch++;
+      DYN.cast.length = 0;
+      DYN.staticCast.length = 0;
+      DYN.dynCast.length = 0;
+      scene.traverse(o => { _registerCaster(o); });
+      _regRealLen = ctx.REAL_BLDG?.length || 0;
+      DYN.scanF = ctx.state.frame;
+    }
+  },
+};
+function shadowFrame() {
+  shadowRegistry.ensureSynced();
   let n = 0;
   for (let i = 0; i < DYN.dynCast.length; i++) {
     const o = DYN.dynCast[i];
@@ -229,7 +274,7 @@ function renderDynShadow(force = false) {
   const bg = scene.background, au = renderer.autoClear, prev = renderer.getRenderTarget(), ca = renderer.getClearAlpha(), nu = renderer.shadowMap.needsUpdate;
   renderer.getClearColor(DYN.clr);
   try {
-    for (let i = 0; i < DYN.cast.length; i++) { const o = DYN.cast[i]; if (o.userData._isDyn) { if (!o.castShadow && !o.userData._off) { if (o.visible) { o.visible = false; HD.push(o); } continue; } SW.push(o, o.material); o.material = depthMatFor(o, DYN.mats); } }
+    for (let i = 0; i < DYN.dynCast.length; i++) { const o = DYN.dynCast[i]; if (!o.castShadow && !o.userData._off) { if (o.visible) { o.visible = false; HD.push(o); } continue; } SW.push(o, o.material); o.material = depthMatFor(o, DYN.mats); }
     renderer.shadowMap.needsUpdate = false;
     scene.background = null; renderer.autoClear = true; renderer.setRenderTarget(DYN.rt);
     if (REV_Z) renderer.setClearColor(0x000000, 0); else renderer.setClearColor(0xffffff, 1);
@@ -251,6 +296,18 @@ function renderDynShadow(force = false) {
   }
 }
 function fitShadow(L) {
+  const nowMs = performance.now();
+  const sunMove = SH.lastL.y >= 0 ? SH.lastL.angleTo(L) : 1.0;
+  if (sunMove > 0.0018) SH.lastSunChangeMs = nowMs;
+  SH.lastL.copy(L);
+  const camMoved = Math.hypot(CAM.cur.x - (SH._lastCamX ?? CAM.cur.x), CAM.cur.z - (SH._lastCamZ ?? CAM.cur.z)) > 4
+    || Math.abs(CAM.cur.zoom - (SH._lastCamZoom ?? CAM.cur.zoom)) > 0.02
+    || Math.abs(CAM.cur.yaw - (SH._lastCamYaw ?? CAM.cur.yaw)) > 0.01;
+  const sunDeltaFromBake = SH.bakedL.y >= 0 ? SH.bakedL.angleTo(L) : 1.0;
+  /* Amortize static sun.shadow map during continuous time-scrub (~10.5 Hz while dragging, instant crisp settle on pause!) */
+  if (!ctx.state.__warming && !camMoved && SH.sig && SH.bakedL.y >= 0 && sunMove > 0.0018 && (nowMs - SH.lastSunBakeMs) < 95 && sunDeltaFromBake < 0.14) {
+    return;
+  }
   if (Math.abs(L.y) > 0.98) SH.up.set(0, 0, 1); else SH.up.set(0, 1, 0);
   SH.m.lookAt(L, SH.o.set(0, 0, 0), SH.up); SH.ax.setFromMatrixColumn(SH.m, 0); SH.ay.setFromMatrixColumn(SH.m, 1);
   let pn = 0; const P = SH.pool;
@@ -321,6 +378,12 @@ function fitShadow(L) {
     U.uShadowBias.value = sun.shadow.bias;
     U.uShadowDepthSpan.value = depthSpan;
     SH.sig = sig;
+    SH.bakedL.copy(L);
+    SH.lastSunBakeMs = nowMs;
+    SH._lastCamX = CAM.cur.x;
+    SH._lastCamZ = CAM.cur.z;
+    SH._lastCamZoom = CAM.cur.zoom;
+    SH._lastCamYaw = CAM.cur.yaw;
   }
   /* Radius filter halus spatiotemporal Vogel PCSS (1.25..2.00 tx -> penumbra creamy tanpa tangga atau pasir!) */
   sun.shadow.radius = THREE.MathUtils.lerp(THREE.MathUtils.clamp(1.25 + (1 - THREE.MathUtils.smoothstep(ppmS, 0.18, 1.25)) * 0.75, 1.25, 2.00), 0.35, CEL.cur);
@@ -949,6 +1012,6 @@ function getResourceInventory() {
 }
 
   Object.assign(ctx, {
-    AQ, DYN, PROF, SH, WIND, applyQ, fitShadow, getResourceInventory, gpuTimerBegin, gpuTimerEnd, gpuTimerReset, placeScrim, pm, renderCityShadow, renderDynShadow, renderSunShadow, resize, ribMesh, shadowFrame, shadowFrameEnd, stepAQ, stepFX, stepSnake, stepSweep, stepWind, clock
+    AQ, DYN, PROF, SH, WIND, applyQ, fitShadow, getResourceInventory, gpuTimerBegin, gpuTimerEnd, gpuTimerReset, placeScrim, pm, renderCityShadow, renderDynShadow, renderSunShadow, resize, ribMesh, shadowFrame, shadowFrameEnd, shadowRegistry, stepAQ, stepFX, stepSnake, stepSweep, stepWind, clock
   });
 }

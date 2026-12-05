@@ -112,14 +112,14 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
 }
 
-// 8. Check hierarchical OCC_EDGES usage in stepTraffic
+// 8. Check hierarchical spatial edge bucketing in stepTraffic
 {
   const tr = fs.readFileSync('src/sim/traffic.js', 'utf8');
   const stIdx = tr.indexOf('function stepTraffic');
   if (stIdx >= 0) {
-    const stBody = tr.slice(stIdx, stIdx + 4000);
-    if (!stBody.includes('OCC_EDGES')) {
-      findings.push(`[TRAFFIC-REGRESSION] src/sim/traffic.js: stepTraffic does not use OCC_EDGES`);
+    const stBody = tr.slice(stIdx, stIdx + 12000);
+    if (!stBody.includes('EDGE_TILES') && !stBody.includes('OCC_EDGES')) {
+      findings.push(`[TRAFFIC-REGRESSION] src/sim/traffic.js: stepTraffic does not use EDGE_TILES or OCC_EDGES`);
     }
   }
 }
@@ -191,6 +191,35 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   const tk = fs.readFileSync('src/world/landmarks/toolkit.js', 'utf8');
   if (!tk.includes('archSolidMerged') || !tk.includes('_hasRkHook')) {
     findings.push(`[PHASE3-LMK] src/world/landmarks/toolkit.js missing archSolidMerged collapse or uRkEnable program sharing`);
+  }
+}
+
+// 13. Phase 4: O(k) spatial traffic & ped bucketing, zero-traverse CITYSH layer 6, shadowRegistry, staggered fixed-step scheduler
+{
+  const tr = fs.readFileSync('src/sim/traffic.js', 'utf8');
+  const stIdx = tr.indexOf('function stepTraffic(');
+  const stEnd = tr.indexOf('window.__tollTrafficAudit', stIdx);
+  const stBody = stIdx >= 0 ? tr.slice(stIdx, stEnd > stIdx ? stEnd : stIdx + 20000) : '';
+  if (!tr.includes('EDGE_TILES') || /for\s*\(\s*let\s+\w+\s*=\s*0;\s*\w+\s*<\s*VEH\.length/.test(stBody)) {
+    findings.push(`[PHASE4-TRAFFIC] src/sim/traffic.js must bucket edges spatially (EDGE_TILES) with zero full-VEH scan in stepTraffic`);
+  }
+  const tp = fs.readFileSync('src/sim/trains-peds-life.js', 'utf8');
+  const spIdx = tp.indexOf('function stepPeds(');
+  const spEnd = tp.indexOf('const bikeGeo =', spIdx);
+  const spBody = spIdx >= 0 ? tp.slice(spIdx, spEnd > spIdx ? spEnd : spIdx + 18000) : '';
+  if (!tp.includes('PED_TILES') || /for\s*\(\s*let\s+\w+\s*=\s*0;\s*\w+\s*<\s*PEDS\.length/.test(spBody)) {
+    findings.push(`[PHASE4-PEDS] src/sim/trains-peds-life.js must bucket pedestrians spatially (PED_TILES) with zero full-PEDS scan in stepPeds`);
+  }
+  const aq = fs.readFileSync('src/loop/shadows-wind-aq.js', 'utf8');
+  const csIdx = aq.indexOf('function renderCityShadow(');
+  const csEnd = aq.indexOf('const DYN =', csIdx);
+  const csBody = csIdx >= 0 ? aq.slice(csIdx, csEnd > csIdx ? csEnd : csIdx + 5000) : '';
+  if (!aq.includes('CITYSH.cam.layers.set(6)') || /scene\.traverseVisible\s*\(/.test(csBody) || !aq.includes('shadowRegistry')) {
+    findings.push(`[PHASE4-SHADOW] src/loop/shadows-wind-aq.js must use layer-6 zero-traverse renderCityShadow + shadowRegistry`);
+  }
+  const fl = fs.readFileSync('src/loop/frame-loop.js', 'utf8');
+  if (!fl.includes('_sim.bgSlot')) {
+    findings.push(`[PHASE4-SCHED] src/loop/frame-loop.js missing staggered fixed-step simulation scheduler`);
   }
 }
 

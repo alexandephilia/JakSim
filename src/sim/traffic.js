@@ -1295,6 +1295,113 @@ export async function initTraffic(ctx) {
     return Math.max(0, Math.min(nL - 1, Math.round(ratio * (nL - 1))));
   }
 
+  /* O(k_visible) Spatial Edge Bucketing (512m tiles) + O(1) incremental VEH & edge-occupancy tracking */
+  const EDGE_TILE_SZ = 512;
+  const EDGE_TILES = [];
+  {
+    const _etMap = new Map();
+    for (let ei = 0; ei < EDGES.length; ei++) {
+      const e = EDGES[ei];
+      const gx = Math.floor((e.midX - SX0) / EDGE_TILE_SZ);
+      const gz = Math.floor((e.midZ - SZ0) / EDGE_TILE_SZ);
+      const k = ((gx + 256) << 12) | (gz + 256);
+      let tl = _etMap.get(k);
+      if (!tl) {
+        tl = {
+          idx: EDGE_TILES.length,
+          cx: SX0 + (gx + 0.5) * EDGE_TILE_SZ,
+          cz: SZ0 + (gz + 0.5) * EDGE_TILE_SZ,
+          half: EDGE_TILE_SZ * 0.72,
+          occ: [],
+        };
+        _etMap.set(k, tl);
+        EDGE_TILES.push(tl);
+      }
+      e._tile = tl;
+      e._tileIdx = -1;
+      e._vehCnt = 0;
+      e._visTick = -1;
+    }
+  }
+  const SPBU_VEH = [];
+  const _spbuVehAdd = v => {
+    if (v._spbuIdx >= 0) return;
+    v._spbuIdx = SPBU_VEH.length;
+    SPBU_VEH.push(v);
+  };
+  const _spbuVehRemove = v => {
+    const i = v._spbuIdx;
+    if (i == null || i < 0) return;
+    const last = SPBU_VEH.length - 1;
+    if (i !== last) {
+      const m = SPBU_VEH[last];
+      SPBU_VEH[i] = m;
+      m._spbuIdx = i;
+    }
+    SPBU_VEH.pop();
+    v._spbuIdx = -1;
+  };
+  const _tileAddOcc = e => {
+    const tl = e._tile;
+    if (!tl || e._tileIdx >= 0) return;
+    e._tileIdx = tl.occ.length;
+    tl.occ.push(e);
+  };
+  const _tileRemOcc = e => {
+    const tl = e._tile;
+    const i = e._tileIdx;
+    if (!tl || i < 0) return;
+    const last = tl.occ.length - 1;
+    if (i !== last) {
+      const m = tl.occ[last];
+      tl.occ[i] = m;
+      m._tileIdx = i;
+    }
+    tl.occ.pop();
+    e._tileIdx = -1;
+  };
+  const _edgeAttach = (e, li, v) => {
+    _insertSorted(e.veh[li], v);
+    if (++e._vehCnt === 1) _tileAddOcc(e);
+  };
+  const _edgeDetach = (e, li, v) => {
+    const arr = e.veh[li];
+    const idx = arr.indexOf(v);
+    if (idx < 0) return false;
+    const last = arr.length - 1;
+    if (idx !== last) arr[idx] = arr[last];
+    arr.pop();
+    if (--e._vehCnt <= 0) { e._vehCnt = 0; _tileRemOcc(e); }
+    return true;
+  };
+  const _vehAdd = v => {
+    v._vehIdx = VEH.length;
+    v._spbuIdx = -1;
+    v._renF = -2;
+    VEH.push(v);
+    _trHave[v.type] = (_trHave[v.type] || 0) + 1;
+  };
+  const _vehRemoveAt = idx => {
+    if (idx < 0 || idx >= VEH.length) return;
+    const v = VEH[idx];
+    const last = VEH.length - 1;
+    if (idx !== last) {
+      const m = VEH[last];
+      VEH[idx] = m;
+      m._vehIdx = idx;
+    }
+    VEH.pop();
+    v._vehIdx = -1;
+    if (_trHave[v.type] > 0) _trHave[v.type]--;
+  };
+  const _vehRemove = v => {
+    if (v._vehIdx >= 0 && VEH[v._vehIdx] === v) _vehRemoveAt(v._vehIdx);
+    else {
+      const idx = VEH.indexOf(v);
+      if (idx >= 0) _vehRemoveAt(idx);
+    }
+  };
+
   function spawn(type, preferArtery = false, fastScrub = false, maxCount = Infinity, forceRegion = null) {
     if (maxCount <= 0) return 0;
     const isBus = type === 'bus', noToll = NO_TOLL_TYPES.has(type), cfdOn = CITY_SCHED.cfd > 0.35 && !isBus;
@@ -1447,7 +1554,7 @@ export async function initTraffic(ctx) {
         v.lat = motoLat(v);
       }
       v.nx = chooseNext(v);
-      _insertSorted(L, v); VEH.push(v);
+      _edgeAttach(e, lane, v); _vehAdd(v);
       spawned++;
     }
     return spawned;
@@ -1563,7 +1670,8 @@ export async function initTraffic(ctx) {
       v.nx = chooseNext(v);
       ln.queue.push(v);
       if (phase === 'FUEL') ln.fuelingVeh = v;
-      VEH.push(v);
+      _vehAdd(v);
+      _spbuVehAdd(v);
     };
 
     for (let si = 0; si < SPBU_DOCKED.length; si++) {
@@ -1713,7 +1821,8 @@ export async function initTraffic(ctx) {
     moto: 0, bus: 0, busR: 0, bajaj: 0, mikro: 0
   };
   const _trM = new THREE.Matrix4(), _trQ = new THREE.Quaternion(), _trY = new THREE.Vector3(0, 1, 0), _trP = new THREE.Vector3(), _trS = new THREE.Vector3();
-  const OCC_EDGES = [];
+  const _visEdges = [], _offEdges = [], _transQ = [], _visVehs = [];
+  let _trTick = 0;
 
   function stepTraffic(dt) {
     const { CAM, ENV } = ctx;
@@ -1737,16 +1846,8 @@ export async function initTraffic(ctx) {
     _trWant.bajaj = Math.round(CFG.traffic.bajaj * (0.58 + cRush * 0.42 - cLate * 0.35));
     _trWant.mikro = Math.round(CFG.traffic.mikro * (0.58 + cRush * 0.42 - cLate * 0.35));
 
-    _trHave.car = _trHave.taxi = _trHave.boxvan = _trHave.truck = _trHave.container = _trHave.moto = _trHave.bus = _trHave.bajaj = _trHave.mikro = 0;
     const want = _trWant, have = _trHave;
-    const curFrame = (ctx.state.frame || 0) + 1;
-    OCC_EDGES.length = 0;
-    for (let i = 0; i < VEH.length; i++) {
-      const v = VEH[i];
-      have[v.type]++;
-      const ve = v.e;
-      if (ve && ve._occF !== curFrame) { ve._occF = curFrame; OCC_EDGES.push(ve); }
-    }
+    const simTick = ++_trTick;
 
     const fastS = CITY_SCHED.scrubBurst > 0;
     const maxAdd = fastS ? 140 : 56;
@@ -1758,7 +1859,6 @@ export async function initTraffic(ctx) {
           tries++;
           const added = spawn(t, t !== 'bus' && (cRush > 0.30 || R() < 0.65), fastS, budget);
           budget -= added;
-          have[t] += added;
         }
       }
     }
@@ -1807,8 +1907,7 @@ export async function initTraffic(ctx) {
           prevE: null, prevLane: 0, prevL: 0, prevE2: null, prevLane2: 0, prevL2: 0
         };
         v.nx = chooseNext(v);
-        _insertSorted(L, v); VEH.push(v);
-        have[tType]++;
+        _edgeAttach(te, lane, v); _vehAdd(v);
       }
     }
 
@@ -1861,19 +1960,19 @@ export async function initTraffic(ctx) {
           };
           if (pType === 'moto') { v.split = R() < 0.62; v.latK = v.split ? (R() < 0.5 ? -1 : 1) : rr(-0.35, 0.35); v.lat = motoLat(v); }
           v.nx = chooseNext(v);
-          _insertSorted(L, v); VEH.push(v);
-          have[pType]++;
+          _edgeAttach(pe, lane, v); _vehAdd(v);
         }
       }
     }
 
-    /* Recycle merata lintas seluruh wilayah dengan kursor rotasi (tidak memangkas ekor array Jaksel saja!) */
+    /* Recycle merata lintas seluruh wilayah dengan kursor rotasi bounded O(1) (256 probe per 4 tick -> nol scan O(N)!) */
     let nTrim = 0, maxTrim = fastS ? 110 : 32;
     const lenV = VEH.length;
-    if (lenV > 0) {
+    if (lenV > 0 && (fastS || (simTick & 3) === 0)) {
       let idx = ((ctx.state._trimPtr || 0) % lenV);
       let checked = 0;
-      while (checked < lenV && nTrim < maxTrim && VEH.length > 0) {
+      const maxCheck = Math.min(lenV, fastS ? 1200 : 256);
+      while (checked < maxCheck && nTrim < maxTrim && VEH.length > 0) {
         if (idx >= VEH.length) idx = 0;
         const v = VEH[idx];
         if (v.spbu) { idx = (idx + 7) % VEH.length; checked++; continue; }
@@ -1882,9 +1981,9 @@ export async function initTraffic(ctx) {
         if (overType || farRecycle) {
           plAtExtInto(v.e.lanes[v.lane], v.s, _trAt);
           if (!inView(_trAt[0], _trAt[1], 60)) {
-            _rmSwap(v.e.veh[v.lane], v);
-            const last = VEH.length - 1; if (idx !== last) VEH[idx] = VEH[last]; VEH.pop();
-            have[v.type]--; nTrim++;
+            _edgeDetach(v.e, v.lane, v);
+            _vehRemoveAt(idx);
+            nTrim++;
             checked++;
             continue;
           }
@@ -1895,15 +1994,41 @@ export async function initTraffic(ctx) {
       ctx.state._trimPtr = idx;
     }
 
-    /* 1) SORT ONLY OCCUPIED LANE ARRAYS (O(N) insertion sort) + POPULATE NEAR-VIEW SPATIAL CONFLICT GRID */
+    /* 0) SELECT ONLY VIEWPORT-OVERLAPPING SPATIAL EDGE TILES + ROTATING 1/8TH OFFSCREEN SLICE (O(k_visible)!) */
+    const offSlice = simTick & 7;
+    _visEdges.length = 0;
+    _offEdges.length = 0;
+    for (let ti = 0; ti < EDGE_TILES.length; ti++) {
+      const tl = EDGE_TILES[ti];
+      const occ = tl.occ;
+      const nOcc = occ.length;
+      if (!nOcc) continue;
+      if (inView(tl.cx, tl.cz, tl.half + 160)) {
+        for (let oi = 0; oi < nOcc; oi++) {
+          const e = occ[oi];
+          if (inView(e.midX, e.midZ, 160)) {
+            e._vis = true;
+            e._visTick = simTick;
+            _visEdges.push(e);
+          } else if ((tl.idx & 7) === offSlice) {
+            e._vis = false;
+            _offEdges.push(e);
+          }
+        }
+      } else if ((tl.idx & 7) === offSlice) {
+        for (let oi = 0; oi < nOcc; oi++) {
+          const e = occ[oi];
+          e._vis = false;
+          _offEdges.push(e);
+        }
+      }
+    }
+
+    /* 1) SORT ONLY VISIBLE + SLICE OCCUPIED LANE ARRAYS + POPULATE NEAR-VIEW SPATIAL CONFLICT GRID */
     SG_HEAD.fill(-1);
     _sgCount = 0;
-    const offTick = (ctx.state.frame % 10) === 0;
-    for (let ei = 0; ei < OCC_EDGES.length; ei++) {
-      const e = OCC_EDGES[ei];
-      const eVis = inView(e.midX, e.midZ, 160);
-      e._vis = eVis;
-      if (!eVis && !offTick) continue;
+    for (let ei = 0; ei < _visEdges.length; ei++) {
+      const e = _visEdges[ei];
       let hasVeh = false;
       for (let li = 0; li < e.veh.length; li++) {
         const laneArr = e.veh[li];
@@ -1921,60 +2046,79 @@ export async function initTraffic(ctx) {
       }
       e._hasVeh = hasVeh;
       if (!hasVeh) { e._vis = false; continue; }
-      if (eVis) {
-        const pri = e.isToll ? 3 : e.isArtery ? 2 : 1;
-        for (let li = 0; li < e.veh.length; li++) {
-          const L = e.veh[li];
-          for (let i = 0; i < L.length; i++) {
-            const v = L[i], P = VT[v.type];
-            plAtExtInto(e.lanes[li], v.s, _trAt);
-            const vy = e.yat(Math.max(0, Math.min(e.pl.L, v.s)));
-            const vx = _trAt[0] + _trAt[3] * (v.lat + (v.laneSlide || 0));
-            const vz = _trAt[1] - _trAt[2] * (v.lat + (v.laneSlide || 0));
-            _sgInsert(vx, vz, vy, _trAt[2], _trAt[3], Math.min(4.8, P.front + 0.9), e.i, v.uid, pri);
-            /* Untuk gandengan 16-19 m (kontainer 40ft & bus TJ), sisipkan titik konflik kedua di badan trailer agar tidak ditabrak arus melintang! */
-            if (v.type === 'container' || v.type === 'bus') {
-              const ry = sampleArticulated(v, 8.8, _trAt2);
-              _sgInsert(_trAt2[0], _trAt2[1], ry, _trAt2[2], _trAt2[3], 5.4, e.i, v.uid, pri);
-            }
+      const pri = e.isToll ? 3 : e.isArtery ? 2 : 1;
+      for (let li = 0; li < e.veh.length; li++) {
+        const L = e.veh[li];
+        for (let i = 0; i < L.length; i++) {
+          const v = L[i], P = VT[v.type];
+          plAtExtInto(e.lanes[li], v.s, _trAt);
+          const vy = e.yat(Math.max(0, Math.min(e.pl.L, v.s)));
+          const vx = _trAt[0] + _trAt[3] * (v.lat + (v.laneSlide || 0));
+          const vz = _trAt[1] - _trAt[2] * (v.lat + (v.laneSlide || 0));
+          _sgInsert(vx, vz, vy, _trAt[2], _trAt[3], Math.min(4.8, P.front + 0.9), e.i, v.uid, pri);
+          /* Untuk gandengan 16-19 m (kontainer 40ft & bus TJ), sisipkan titik konflik kedua di badan trailer agar tidak ditabrak arus melintang! */
+          if (v.type === 'container' || v.type === 'bus') {
+            const ry = sampleArticulated(v, 8.8, _trAt2);
+            _sgInsert(_trAt2[0], _trAt2[1], ry, _trAt2[2], _trAt2[3], 5.4, e.i, v.uid, pri);
           }
         }
       }
+    }
+    for (let ei = 0; ei < _offEdges.length; ei++) {
+      const e = _offEdges[ei];
+      let hasVeh = false;
+      for (let li = 0; li < e.veh.length; li++) {
+        const laneArr = e.veh[li];
+        const len = laneArr.length;
+        if (!len) continue;
+        hasVeh = true;
+        if (len > 1) {
+          for (let a = 1; a < len; a++) {
+            const cur = laneArr[a], cs = cur.s;
+            let b = a - 1;
+            while (b >= 0 && laneArr[b].s > cs) { laneArr[b + 1] = laneArr[b]; b--; }
+            laneArr[b + 1] = cur;
+          }
+        }
+      }
+      e._hasVeh = hasVeh;
     }
 
     /* 2) FRONT-TO-BACK NON-CLIPPING IDM + MOBIL LANE CHANGING + REAL CHOKEPOINT MACET PANJANG */
     const wetGlobal = U.uWet.value, hasAnyRain = (ENV.anyRain || 0) > 0.02;
     const simT = ctx.state.simT;
-    for (let ei = 0; ei < OCC_EDGES.length; ei++) {
-      const e = OCC_EDGES[ei];
+    /* 2-OFF) Offscreen rotating 1/8th macro tier: smooth amortized flow conservation without 10-frame spikes */
+    const offDt = Math.min(0.24, dt * 8);
+    for (let ei = 0; ei < _offEdges.length; ei++) {
+      const e = _offEdges[ei];
       if (!e._hasVeh) continue;
-      const eVis = e._vis;
-      if (!eVis && !offTick) continue;
-      const eDt = Math.min(0.24, eVis ? dt : dt * 10);
-      if (!eVis) {
-        /* Offscreen Macro tier (6 Hz): flow conservation without conflict grid, MOBIL lane changes, or weather queries */
-        const cfdBlk = cCfd > 0.35 && e.cfdClosed;
-        const macMax = cfdBlk ? 0 : (e.isToll ? 18.0 : e.isArtery ? 11.5 : 8.5) * (1 - cJam * 0.45);
-        for (let li = 0; li < e.veh.length; li++) {
-          const L = e.veh[li];
-          for (let i = L.length - 1; i >= 0; i--) {
-            const me = L[i];
-            if (me._stepF === curFrame) continue;
-            me._stepF = curFrame;
-            const P = VT[me.type];
-            const tgtV = Math.min(me.v0, macMax);
-            me.v += (tgtV - me.v) * Math.min(1, eDt * 1.6);
-            let nextS = me.s + me.v * eDt;
-            if (i < L.length - 1) {
-              const ld = L[i + 1], lP = VT[ld.type];
-              const maxS = ld.s - lP.rear - P.front - P.s0;
-              if (nextS > maxS) { nextS = Math.max(me.s, maxS); me.v = Math.min(me.v, ld.v); }
-            }
-            me.s = nextS;
+      const cfdBlk = cCfd > 0.35 && e.cfdClosed;
+      const macMax = cfdBlk ? 0 : (e.isToll ? 18.0 : e.isArtery ? 11.5 : 8.5) * (1 - cJam * 0.45);
+      for (let li = 0; li < e.veh.length; li++) {
+        const L = e.veh[li];
+        for (let i = L.length - 1; i >= 0; i--) {
+          const me = L[i];
+          if (me._stepF === simTick) continue;
+          me._stepF = simTick;
+          const P = VT[me.type];
+          const tgtV = Math.min(me.v0, macMax);
+          me.v += (tgtV - me.v) * Math.min(1, offDt * 1.6);
+          let nextS = me.s + me.v * offDt;
+          if (i < L.length - 1) {
+            const ld = L[i + 1], lP = VT[ld.type];
+            const maxS = ld.s - lP.rear - P.front - P.s0;
+            if (nextS > maxS) { nextS = Math.max(me.s, maxS); me.v = Math.min(me.v, ld.v); }
           }
+          me.s = nextS;
         }
-        continue;
       }
+    }
+    /* 2-VIS) Full IDM + MOBIL + signals + crosswalks + conflict grid strictly on viewport-visible edges */
+    for (let ei = 0; ei < _visEdges.length; ei++) {
+      const e = _visEdges[ei];
+      if (!e._hasVeh) continue;
+      const eVis = true;
+      const eDt = Math.min(0.24, dt);
       const isCfdBlock = cCfd > 0.35 && e.cfdClosed;
       const splitAllowed = canMotoSplit(e);
 
@@ -1983,8 +2127,8 @@ export async function initTraffic(ctx) {
         /* FRONT-TO-BACK: leader di depan SUDAH update s terbaru -> hard clamp 100% bebas tembus! */
         for (let i = L.length - 1; i >= 0; i--) {
           const me = L[i];
-          if (me._stepF === curFrame) continue;
-          me._stepF = curFrame;
+          if (me._stepF === simTick) continue;
+          me._stepF = simTick;
           const P = VT[me.type];
           const meSplit = me.split && splitAllowed;
           let gap = 1e4, dv = 0;
@@ -2279,6 +2423,7 @@ export async function initTraffic(ctx) {
             if (!bestLn) continue;
 
             L.splice(vi, 1);
+            if (--e._vehCnt <= 0) { e._vehCnt = 0; _tileRemOcc(e); }
             const initSpd = Math.max(2.6, Math.min(5.8, v.v));
             v.spbu = {
               dock, st, ln: bestLn, s: 0.0, spd: initSpd, phase: 'ENTER',
@@ -2286,6 +2431,7 @@ export async function initTraffic(ctx) {
             };
             v.v = initSpd; v.lat = 0; v.laneSlide = 0; v.jump = 1;
             bestLn.queue.push(v);
+            _spbuVehAdd(v);
             _spbuStats.totalEntries++;
           }
         }
@@ -2350,7 +2496,11 @@ export async function initTraffic(ctx) {
                   v.lat = v.type === 'moto' ? motoLat(v) : 0;
                   v.laneSlide = 0;
                   v.jump = 1;
-                  _insertSorted(v.e.veh[0], v);
+                  _spbuVehRemove(v);
+                  _edgeAttach(v.e, 0, v);
+                  if (v.e._visTick !== simTick && inView(v.e.midX, v.e.midZ, 160)) {
+                    v.e._vis = true; v.e._visTick = simTick; _visEdges.push(v.e);
+                  }
                   v.nx = chooseNext(v);
                   _spbuStats.totalExits++;
                   continue;
@@ -2373,16 +2523,36 @@ export async function initTraffic(ctx) {
       }
     }
 
-    /* 3) EDGE TRANSITIONS WITH ENTRY OCCUPANCY GUARD (Anti-Tembus Lintas Simpang!) */
-    for (let i = VEH.length - 1; i >= 0; i--) {
-      const v = VEH[i];
-      if (v.fueledCd > 0) v.fueledCd = Math.max(0, v.fueledCd - dt);
-      if (v.spbu) continue;
+    /* 3) EDGE TRANSITIONS WITH ENTRY OCCUPANCY GUARD (O(k_visible + k_offslice), ZERO full-VEH scan!) */
+    _transQ.length = 0;
+    const _collectTrans = (edgeList, stepDt) => {
+      for (let ei = 0; ei < edgeList.length; ei++) {
+        const e = edgeList[ei];
+        const cfdCheck = cCfd > 0.55 && e.cfdClosed;
+        const eLen = e.pl.L;
+        for (let li = 0; li < e.veh.length; li++) {
+          const L = e.veh[li];
+          for (let k = 0; k < L.length; k++) {
+            const v = L[k];
+            if (v._trF === simTick) continue;
+            v._trF = simTick;
+            if (v.fueledCd > 0) v.fueledCd = Math.max(0, v.fueledCd - stepDt);
+            if (v.s >= eLen || (cfdCheck && v.type !== 'bus')) _transQ.push(v);
+          }
+        }
+      }
+    };
+    _collectTrans(_visEdges, dt);
+    _collectTrans(_offEdges, offDt);
+
+    for (let qi = 0; qi < _transQ.length; qi++) {
+      const v = _transQ[qi];
+      if (v.spbu || v._vehIdx < 0) continue;
       if (cCfd > 0.55 && v.type !== 'bus' && v.e.cfdClosed) {
         plAtExtInto(v.e.lanes[v.lane], v.s, _trAt);
         if (!inView(_trAt[0], _trAt[1], 40) || v.s >= v.e.pl.L - 2) {
-          _rmSwap(v.e.veh[v.lane], v);
-          const last = VEH.length - 1; if (i !== last) VEH[i] = VEH[last]; VEH.pop();
+          _edgeDetach(v.e, v.lane, v);
+          _vehRemove(v);
           continue;
         }
       }
@@ -2391,8 +2561,8 @@ export async function initTraffic(ctx) {
           plAtExtInto(v.e.lanes[v.lane], v.s, _trAt);
           const pastSlab = _trAt[0] < SX0 - 16 || _trAt[0] > SX1 + 16 || _trAt[1] < SZ0 - 16 || _trAt[1] > SZ1 + 16;
           if (pastSlab || v.s >= v.e.pl.L + 26) {
-            _rmSwap(v.e.veh[v.lane], v);
-            const last = VEH.length - 1; if (i !== last) VEH[i] = VEH[last]; VEH.pop();
+            _edgeDetach(v.e, v.lane, v);
+            _vehRemove(v);
           }
           continue;
         }
@@ -2430,7 +2600,7 @@ export async function initTraffic(ctx) {
           }
         }
 
-        _rmSwap(v.e.veh[v.lane], v);
+        _edgeDetach(v.e, v.lane, v);
         v.prevE2 = v.prevE; v.prevLane2 = v.prevLane; v.prevL2 = v.prevL;
         v.prevE = v.e; v.prevLane = v.lane; v.prevL = v.e.pl.L;
         v.s = Math.min(Math.max(0.05, v.s - v.e.pl.L), Math.max(0.05, nx.pl.L - 0.5));
@@ -2439,7 +2609,10 @@ export async function initTraffic(ctx) {
         v.laneSlide = 0;
         if (v.type === 'moto') v.lat = motoLat(v);
         v.jump = 1;
-        _insertSorted(v.e.veh[v.lane], v);
+        _edgeAttach(v.e, v.lane, v);
+        if (nx._visTick !== simTick && inView(nx.midX, nx.midZ, 160)) {
+          nx._vis = true; nx._visTick = simTick; _visEdges.push(nx);
+        }
         v.nx = chooseNext(v);
       }
     }
@@ -2471,11 +2644,23 @@ export async function initTraffic(ctx) {
       }
     }
 
-    for (let vi = 0; vi < VEH.length; vi++) {
-      const v = VEH[vi];
-      if (!v.spbu && !v.e._vis) {
+    _visVehs.length = 0;
+    for (let ei = 0; ei < _visEdges.length; ei++) {
+      const e = _visEdges[ei];
+      for (let li = 0; li < e.veh.length; li++) {
+        const L = e.veh[li];
+        for (let k = 0; k < L.length; k++) _visVehs.push(L[k]);
+      }
+    }
+    for (let si = 0; si < SPBU_VEH.length; si++) _visVehs.push(SPBU_VEH[si]);
+
+    for (let vi = 0; vi < _visVehs.length; vi++) {
+      const v = _visVehs[vi];
+      if (v._renF === simTick) continue;
+      const wasVisPrev = v._renF === simTick - 1;
+      v._renF = simTick;
+      if (!wasVisPrev) {
         v.yaw = null; v.hasRp = false; v.ry = null; v.ox = v.oz = 0; v.jump = 0;
-        continue;
       }
       if (v.laneSlide) {
         v.laneSlide *= slideDecay;
@@ -2496,7 +2681,7 @@ export async function initTraffic(ctx) {
           busDwells.push({ x, y: v.e.yat(Math.max(0, Math.min(v.e.pl.L, v.s))), z, tx, tz, dwell: v.dwell, route: v.busRow || 0, id: v.uid });
         }
       }
-      if (!inView(x, z, 70)) { v.yaw = null; v.hasRp = false; v.ry = null; v.ox = v.oz = 0; v.jump = 0; continue; }
+      if (!inView(x, z, 70)) { v._renF = -1; v.yaw = null; v.hasRp = false; v.ry = null; v.ox = v.oz = 0; v.jump = 0; continue; }
 
       const yaw = Math.atan2(-tz, tx);
       const latTot = v.spbu ? 0 : (v.lat + (v.laneSlide || 0));

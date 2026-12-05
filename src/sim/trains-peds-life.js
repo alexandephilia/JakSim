@@ -1972,6 +1972,60 @@ for (const entry of ALL_STAND) {
 const tjNpcCtrl = createTransJakartaNpcController(ctx, { inHalteDeck, reserveNearestSeat, releaseSeat, SEATS });
 tjNpcCtrl.spawnAttendants(PEDS);
 
+/* O(k_visible) 256m Spatial Pedestrian Grid (eliminates 11,200-ped full-city scan every frame!) */
+const PED_TILE_SZ = 256;
+const _ptNx = Math.max(1, Math.ceil((SX1 - SX0) / PED_TILE_SZ));
+const _ptNz = Math.max(1, Math.ceil((SZ1 - SZ0) / PED_TILE_SZ));
+const PED_TILE_GRID = new Array(_ptNx * _ptNz);
+const PED_TILES = [];
+const _pedTileKey = (x, z) => {
+  const gx = Math.max(0, Math.min(_ptNx - 1, Math.floor((x - SX0) / PED_TILE_SZ)));
+  const gz = Math.max(0, Math.min(_ptNz - 1, Math.floor((z - SZ0) / PED_TILE_SZ)));
+  return gz * _ptNx + gx;
+};
+const _pedEnsureTile = tk => {
+  let tl = PED_TILE_GRID[tk];
+  if (!tl) {
+    const gx = tk % _ptNx, gz = (tk - gx) / _ptNx;
+    tl = {
+      idx: PED_TILES.length,
+      cx: SX0 + (gx + 0.5) * PED_TILE_SZ,
+      cz: SZ0 + (gz + 0.5) * PED_TILE_SZ,
+      half: PED_TILE_SZ * 0.72,
+      list: [],
+    };
+    PED_TILE_GRID[tk] = tl;
+    PED_TILES.push(tl);
+  }
+  return tl;
+};
+const _pedRebucket = p => {
+  const nk = _pedTileKey(p.x, p.z);
+  if (nk === p._tk) return;
+  const oldTl = PED_TILE_GRID[p._tk];
+  if (oldTl) {
+    const oi = p._ti, arr = oldTl.list, last = arr.length - 1;
+    if (oi >= 0 && oi <= last && arr[oi] === p) {
+      if (oi !== last) { const m = arr[last]; arr[oi] = m; m._ti = oi; }
+      arr.pop();
+    }
+  }
+  const newTl = _pedEnsureTile(nk);
+  p._tk = nk;
+  p._ti = newTl.list.length;
+  newTl.list.push(p);
+};
+for (let i = 0; i < PEDS.length; i++) {
+  const p = PEDS[i];
+  const tk = _pedTileKey(p.x, p.z);
+  const tl = _pedEnsureTile(tk);
+  p._tk = tk;
+  p._ti = tl.list.length;
+  p._stepF = -1;
+  tl.list.push(p);
+}
+let _pedStepId = 0;
+
 const NPT = PEDS.length;
 const pedMesh = new THREE.InstancedMesh(pedGeo, pedMat, Math.max(1, NPT)); pedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 const pedAttr = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, NPT) * 4), 4); pedAttr.setUsage(THREE.DynamicDrawUsage); pedMesh.geometry.setAttribute('aPed', pedAttr);
@@ -2016,9 +2070,57 @@ function stepPeds(dt) {
   for (let i = 0; i < CROSSWALKS.length; i++) CROSSWALKS[i].activePeds = 0;
   tjNpcCtrl.beginFrame();
 
-  for (let i = 0; i < PEDS.length; i++) {
-    const p = PEDS[i];
-    let mv = 0, roleScale = 1.0, actM = 0;
+  const stepId = ++_pedStepId;
+  const offSlice = stepId & 15;
+  const offDt = Math.min(0.45, dt * 16);
+
+  for (let ti = 0; ti < PED_TILES.length; ti++) {
+    const tl = PED_TILES[ti];
+    const list = tl.list;
+    if (!list.length) continue;
+    const tlVis = inView(tl.cx, tl.cz, tl.half + 95);
+    if (!tlVis) {
+      if ((tl.idx & 15) !== offSlice) continue;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const p = list[i];
+        if (p._stepF === stepId) continue;
+        p._stepF = stepId;
+        if (p.stand) continue;
+        if (p.role === 'cfd' && p.cfdE) {
+          if (cfdOn < 0.04) { p.mv = 0; continue; }
+          p.s += p.v * 1.15 * p.d * offDt;
+          if (p.s > p.cfdE.pl.L || p.s < 0) {
+            const outs = p.cfdE.out.filter(o => o.cfdClosed);
+            if (outs.length && p.d > 0) { p.cfdE = outs[Math.floor(R() * outs.length)]; p.s = 0; }
+            else { p.d *= -1; p.s = Math.max(0, Math.min(p.cfdE.pl.L, p.s)); }
+          }
+          p.cfdE.pl.atInto(p.s, _pedAt);
+          p.x = _pedAt[0] + _pedAt[3] * p.lat; p.z = _pedAt[1] - _pedAt[2] * p.lat; p.y = p.cfdE.rd.y0 + 0.02;
+          _pedRebucket(p);
+          continue;
+        }
+        if (!p.seg || p.st === 'sit_bench' || p.st === 'wait_xw') continue;
+        p.s += (p.v || 1.1) * p.d * offDt;
+        if (p.s > p.seg.pl.L || p.s < 0) {
+          const endIdx = p.s > p.seg.pl.L ? 1 : 0;
+          const opts = p.seg.out[endIdx];
+          if (opts.length) {
+            const ch = opts[Math.floor(R() * opts.length)];
+            p.seg = ch.seg; p.s = ch.enterEnd === 0 ? 0.1 : Math.max(0, ch.seg.pl.L - 0.1); p.d = ch.enterEnd === 0 ? 1 : -1;
+          } else { p.d *= -1; p.s = Math.max(0, Math.min(p.seg.pl.L, p.s)); }
+          p.seg.pl.atInto(p.s, _pedAt);
+          p.x = _pedAt[0] + _pedAt[3] * p.lat; p.z = _pedAt[1] - _pedAt[2] * p.lat; p.y = p.seg.y;
+          _pedRebucket(p);
+        }
+      }
+      continue;
+    }
+
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      if (p._stepF === stepId) continue;
+      p._stepF = stepId;
+      let mv = 0, roleScale = 1.0, actM = 0;
     if (p.role === 'jumat') { if (jumatOn < 0.04) { p.mv = 0; continue; } roleScale = jumatOn; }
     else if (p.role === 'cfd') { if (cfdOn < 0.04) { p.mv = 0; continue; } roleScale = cfdOn; }
     else if (p.role === 'gbk_jog') { if (gbkJogK < 0.05) { p.mv = 0; continue; } roleScale = gbkJogK; }
@@ -2131,6 +2233,7 @@ function stepPeds(dt) {
       const wantSit = (p.st === 'sit' && p.seatIdx >= 0 && !mv && locR < 0.24) ? 1 : 0;
       p.sitK = (p.sitK || 0) + (wantSit - (p.sitK || 0)) * Math.min(1, dt * 3.0);
       p.mv = mv;
+      if (mv) _pedRebucket(p);
       actM = mv ? 0 : (p.st === 'sit' ? (p.sitAct || 0) : p.st === 'chat' ? 1 : p.st === 'phone' ? 2 : p.st === 'wait_halte' ? 4 : 0);
       const wantUmb = (p.hasUmb && locR > 0.20) ? 1 : 0;
       p.umbK = (p.umbK || 0) + (wantUmb - (p.umbK || 0)) * Math.min(1, dt * 3.5);
@@ -2160,6 +2263,7 @@ function stepPeds(dt) {
       const ya = Math.atan2(-_pedAt[3] * p.d, _pedAt[2] * p.d);
       let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 6);
       p.x = px; p.y = py; p.z = pz; p.mv = 1;
+      _pedRebucket(p);
       if (!writeReal || !inView(px, pz, 36)) continue;
       const k = vis++; Q.setFromAxisAngle(Y, p.yaw); P.set(px, py, pz); S.setScalar(1.05 * roleScale);
       M.compose(P, Q, S); pedMesh.setMatrixAt(k, M); pedMesh.setColorAt(k, p.col);
@@ -2170,8 +2274,8 @@ function stepPeds(dt) {
     /* ======================== MODE C: PEJALAN KAKI TROTOAR + ZEBRA CROSS + SINGGAH BANGKU ======================== */
     if (!p.seg) continue;
     if (!inView(p.x, p.z, 95)) {
-      if ((ctx.state.frame % 6) === 0 && p.st !== 'sit_bench' && p.st !== 'wait_xw') {
-        p.s += (p.v || 1.1) * p.d * dt * 3;
+      if ((stepId & 3) === 0 && p.st !== 'sit_bench' && p.st !== 'wait_xw') {
+        p.s += (p.v || 1.1) * p.d * dt * 4;
         if (p.s > p.seg.pl.L || p.s < 0) {
           const endIdx = p.s > p.seg.pl.L ? 1 : 0;
           const opts = p.seg.out[endIdx];
@@ -2181,6 +2285,7 @@ function stepPeds(dt) {
           } else { p.d *= -1; p.s = Math.max(0, Math.min(p.seg.pl.L, p.s)); }
           p.seg.pl.atInto(p.s, _pedAt);
           p.x = _pedAt[0] + _pedAt[3] * p.lat; p.z = _pedAt[1] - _pedAt[2] * p.lat; p.y = p.seg.y;
+          _pedRebucket(p);
         }
       }
       continue;
@@ -2368,6 +2473,7 @@ function stepPeds(dt) {
     const wantSitW = (p.st === 'sit_bench' && p.seatIdx >= 0 && !mv && locR < 0.24) ? 1 : 0;
     p.sitK = (p.sitK || 0) + (wantSitW - (p.sitK || 0)) * Math.min(1, dt * 3.0);
     p.mv = mv;
+    if (mv) _pedRebucket(p);
     if (!writeReal || !inView(p.x, p.z, 36)) continue;
 
     Q.setFromAxisAngle(Y, p.yaw);
@@ -2381,6 +2487,7 @@ function stepPeds(dt) {
       const bob = mv ? Math.abs(Math.cos(U.uTime.value * 5.8 + p.ph)) * 0.045 : 0;
       P.set(p.x, p.y + (1.84 - p.sitK * 0.38 + bob) * roleScale, p.z); US.setScalar(p.umbK * roleScale);
       M.compose(P, Q, US); umbMesh.setMatrixAt(nUmb, M); umbMesh.setColorAt(nUmb++, p.umbCol);
+    }
     }
   }
   if (writeReal) {
