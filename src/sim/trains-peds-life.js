@@ -2173,6 +2173,22 @@ function stepPeds(dt) {
 
     /* ======================== MODE C: PEJALAN KAKI TROTOAR + ZEBRA CROSS + SINGGAH BANGKU ======================== */
     if (!p.seg) continue;
+    if (!inView(p.x, p.z, 95)) {
+      if ((ctx.state.frame % 6) === 0 && p.st !== 'sit_bench' && p.st !== 'wait_xw') {
+        p.s += (p.v || 1.1) * p.d * dt * 3;
+        if (p.s > p.seg.pl.L || p.s < 0) {
+          const endIdx = p.s > p.seg.pl.L ? 1 : 0;
+          const opts = p.seg.out[endIdx];
+          if (opts.length) {
+            const ch = opts[Math.floor(R() * opts.length)];
+            p.seg = ch.seg; p.s = ch.enterEnd === 0 ? 0.1 : Math.max(0, ch.seg.pl.L - 0.1); p.d = ch.enterEnd === 0 ? 1 : -1;
+          } else { p.d *= -1; p.s = Math.max(0, Math.min(p.seg.pl.L, p.s)); }
+          p.seg.pl.atInto(p.s, _pedAt);
+          p.x = _pedAt[0] + _pedAt[3] * p.lat; p.z = _pedAt[1] - _pedAt[2] * p.lat; p.y = p.seg.y;
+        }
+      }
+      continue;
+    }
     const locR = hasAnyRain ? rainAtSafe(p.x, p.z) : 0;
 
     if (p.st === 'to_seat') {

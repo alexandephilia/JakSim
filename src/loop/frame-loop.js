@@ -92,10 +92,11 @@ document.addEventListener('visibilitychange', () => {
     if (!_rafId) _rafId = requestAnimationFrame(tick);
   }
 });
-let _lastInCelVis = null;
+let _lastInCelVis = null, _lastSchedH = -999, _lastSchedDay = -1, _lastSkyT = -1e9, _lastSkyH = -999, _lastSkyR = -1, _lastSkyL = null, _lastMiniX = 1e9, _lastMiniZ = 1e9;
 function applyWorldModeVisibility(inCel, force = false) {
   if (!force && inCel === _lastInCelVis) return;
   _lastInCelVis = inCel;
+  ctx.state._staticVisDirty = true;
   for (let i = 0; i < REAL_BLDG.length; i++) REAL_BLDG[i].visible = !inCel;
   const vm = ctx.VMESH || {};
   for (const k in vm) vm[k].visible = !inCel;
@@ -144,7 +145,10 @@ function tick(rafNow) {
   const fullCel = CEL.cur > 0.99;
   U.uTime.value = t; ctx.state.simT += dt;
   if (ctx.state.PLAY) { ENV.hour = (ENV.hour + dt / 6) % 24; timeEl.value = ENV.hour; }
-  CITY_SCHED.update(ENV.hour);
+  if (Math.abs(ENV.hour - _lastSchedH) >= 0.015 || CITY_SCHED.dayMode !== _lastSchedDay) {
+    _lastSchedH = ENV.hour; _lastSchedDay = CITY_SCHED.dayMode;
+    CITY_SCHED.update(ENV.hour);
+  }
   { const ck = fmt(ENV.hour);
     const ph = phaseOf(ENV.hour);
     if (ck !== window.__lastCk) { clockEl.textContent = ck; window.__lastCk = ck; }
@@ -166,7 +170,8 @@ function tick(rafNow) {
     } else { CAM.projLin = CAM.goal.proj; CAM.cur.proj = CAM.goal.proj; CAM.vel.proj = 0; } }
   applyCamera();
   ctx.state.cam.updateMatrixWorld();
-  const { L } = updateSky(dt);
+  const skyDirty = !_lastSkyL || Math.abs(ENV.hour - _lastSkyH) > 0.004 || Math.abs((ENV.rainT || 0) - _lastSkyR) > 0.004 || (t - _lastSkyT) >= 0.10 || (ctx.state.frame % 6 === 0);
+  const L = skyDirty ? ((_lastSkyT = t, _lastSkyH = ENV.hour, _lastSkyR = ENV.rainT || 0, _lastSkyL = updateSky(dt).L)) : _lastSkyL;
   skyDome.position.copy(ctx.state.cam.position);
   const skyR = Math.max(500, ctx.state.cam.far * 0.86), orbDist = skyR * 0.92;
   /* CONSTANT ANGULAR SIZE di mode Perspektif: ukuran Matahari & Bulan di layar konstan (~4% tinggi layar) walau zoom in rapat ke jendela gedung! */
@@ -298,7 +303,7 @@ function tick(rafNow) {
     /* ortho: tepi dalam fade (uCullR × 0,78 di shader) selalu di LUAR pojok layar -> tidak ada lingkaran detail fasad saat zoom out */
     U.uCullR.value = THREE.MathUtils.lerp(orthoR * 1.06 + 40, vr + 160, p2);
     const modKey = Math.round(CAM.cur.x / 16) + ',' + Math.round(CAM.cur.z / 16) + ',' + Math.round(ppmNow * 24) + ',' + (inCelPre ? 1 : 0) + ',' + Math.round(pProj * 10);
-    if (modKey !== window.__modKey) { window.__modKey = modKey;
+    if (modKey !== window.__modKey) { window.__modKey = modKey; ctx.state._staticVisDirty = true;
       for (let i = 0; i < MODS.length; i++) { const m = MODS[i], d = m.userData; const dCam = Math.hypot(d.c[0] - CAM.cur.x, d.c[1] - CAM.cur.z);
         const hideInCel = inCelPre && d.bldgMod;
         const maxR = THREE.MathUtils.lerp(orthoR + d.cell * 0.72, vr + d.cell * 0.78 + (d.cell > 500 ? vr * 0.7 : 0), p2);
@@ -347,12 +352,18 @@ function tick(rafNow) {
       grassGeo.instanceCount = gCnt;
     } }
   // sim (Stage 1 hydrates traffic/trains/peds/furniture asynchronously after first frame)
-  pm('mods/lod'); const nv = ctx.stepTraffic ? ctx.stepTraffic(dt) : 0; pm('traffic'); ctx.stepTrain?.(dt);
+  pm('mods/lod'); const nv = ctx.stepTraffic ? ctx.stepTraffic(dt) : 0; pm('traffic');
+  if (z > 1.8 || (ctx.state.frame % 2 === 0)) ctx.stepTrain?.(z > 1.8 ? dt : dt * 2);
   if (ctx.pedMesh) ctx.pedMesh.visible = !inCelPre && z > 0.88;
   if (z > 0.85 && ctx.state.frame % 2 === 0) ctx.stepPeds?.(dt * 2);
-  if (!fullCel) { ctx.stepLivingCity?.(dt); stepAirAndWater(dt, t); ctx.stepSpbuSim?.(dt, ENV.hour, t); ctx.stepSenayanLife?.(dt, ENV.hour, t); ctx.stepStationCommuters?.(dt, ENV.hour, t); _airHiddenInCel = false; }
-  else if (!_airHiddenInCel) { stepAirAndWater(0, t); _airHiddenInCel = true; }
-  pm('train+peds'); if (ctx.state.frame % 2 === 0) { ctx.stepBirds?.(dt * 2, t); ctx.stepFlags?.(t, dt * 2); } U.uHazeT.value = t * 0.02; stepWind(dt, t); stepSnake(dt, t);
+  if (!fullCel) {
+    if (ctx.state.frame % 2 === 0) { ctx.stepLivingCity?.(dt * 2); stepAirAndWater(dt * 2, t); }
+    if (ctx.state.frame % 6 === 0) { ctx.stepSpbuSim?.(dt * 6, ENV.hour, t); ctx.stepSenayanLife?.(dt * 6, ENV.hour, t); ctx.stepStationCommuters?.(dt * 6, ENV.hour, t); }
+    _airHiddenInCel = false;
+  } else if (!_airHiddenInCel) { stepAirAndWater(0, t); _airHiddenInCel = true; }
+  pm('train+peds');
+  if (ctx.state.frame % 6 === 0) { ctx.stepBirds?.(dt * 6, t); ctx.stepFlags?.(t, dt * 6); stepWind(dt * 6, t); }
+  U.uHazeT.value = t * 0.02; stepSnake(dt, t);
   if (BEACON.m) { const n = U.uNight.value, on = (t % 1.2) < 0.18; BEACON.m.visible = n > 0.3 || ENV.rainT > 0.5; BEACON.m.material.color.setRGB(on ? 1 : 0.25, on ? 0.16 : 0.03, on ? 0.1 : 0.02).multiplyScalar(on ? 3 : 1); } if (ctx.state.frame % 6 === 0) ctx.updateSignals?.();
   /* [STYLE 02 GOLDEN DECK + CUMULONIMBUS STORM + METEOROLOGICAL EVAPORATION]:
      - Angin pada awan TETAP TENANG & MONUMENTAL di semua cuaca (Cerah/Hujan/Badai identik, NOL percepatan badai!)
@@ -716,7 +727,7 @@ function tick(rafNow) {
 
   // sapuan angin kursor (pohon, rumput, air, pita angin pendek)
   stepSweep(dt, t, vh, z);
-  ctx.audio?.step?.(dt, t);
+  if (ctx.state.frame % 6 === 0) ctx.audio?.step?.(dt * 6, t);
   pm('birds/flags/wind/clouds/mouse');
   // hover
   if ((MOUSE.dirty || ctx.state.candN > 0) && ptrs.size === 0 && ctx.state.frame % 2 === 0) { MOUSE.dirty = resolveHover(); }
@@ -823,7 +834,11 @@ function tick(rafNow) {
   if (ctx.state.tipF >= 0) { let tx, ty; if (ctx.state.tipF === ctx.state.pinnedF) { const F = FT[ctx.state.tipF], [ax, ay] = project(F.c[0], F.top, F.c[1]); tx = ax + 18; ty = ay - 20; } else { tx = MOUSE.x + 18; ty = MOUSE.y + 16; }
     tx = Math.max(12, Math.min(tx, vpW - 300)); ty = Math.max(110, Math.min(ty, vpH - (ctx.state.tipH || 180) - 12));
     ctx.state.tipPos[0] += (tx - ctx.state.tipPos[0]) * (REDUCED ? 1 : 0.35); ctx.state.tipPos[1] += (ty - ctx.state.tipPos[1]) * (REDUCED ? 1 : 0.35); tipwrap.style.transform = `translate(${ctx.state.tipPos[0].toFixed(1)}px,${ctx.state.tipPos[1].toFixed(1)}px)`; }
-  pm('hover/outline/focus'); if (ctx.state.frame % 2 === 0) updateLabels(); if (ctx.state.frame % 2 === 0) updateHUD(); if (ctx.state.frame % 4 === 0) drawMini(); pm('labels/hud/mini');
+  pm('hover/outline/focus'); if (ctx.state.frame % 2 === 0) updateLabels(); if (ctx.state.frame % 4 === 0) updateHUD();
+  if (ctx.state.frame % 12 === 0 || Math.hypot(CAM.cur.x - _lastMiniX, CAM.cur.z - _lastMiniZ) > 15) {
+    _lastMiniX = CAM.cur.x; _lastMiniZ = CAM.cur.z; drawMini();
+  }
+  pm('labels/hud/mini');
   /* TAA aktif kontinu di ortho & perspektif: simpan projectionMatrix BERSIH (tanpa Halton jitter) untuk post-TAA CloudOverlayPass agar awan 100% anteng & nol goyang! */
   { const useT = JIT.on && !CFG.fastMobile; taa.enabled = useT;
     JIT.projClean.copy(ctx.state.cam.projectionMatrix);

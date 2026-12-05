@@ -1726,12 +1726,14 @@ function updateTreeLOD(force) {
   if (inCel) {
     if (_lastAllFar !== false || force) {
       _lastAllFar = false;
+      ctx.state._staticVisDirty = true;
       for (let i = 0; i < TREE_FAR_CITY.length; i++) TREE_FAR_CITY[i].visible = false;
     }
     for (let i = 0; i < TREE_TILES.length; i++) {
       const tile = TREE_TILES[i];
       if (tile.lastNear !== null || force) {
         tile.lastNear = null;
+        ctx.state._staticVisDirty = true;
         for (let j = 0; j < tile.nearMeshes.length; j++) tile.nearMeshes[j].visible = false;
         for (let j = 0; j < tile.farMeshes.length; j++) tile.farMeshes[j].visible = false;
       }
@@ -1755,6 +1757,7 @@ function updateTreeLOD(force) {
   if (!anyNear) {
     if (_lastAllFar !== true || force) {
       _lastAllFar = true;
+      ctx.state._staticVisDirty = true;
       for (let i = 0; i < TREE_FAR_CITY.length; i++) TREE_FAR_CITY[i].visible = true;
       for (let i = 0; i < TREE_TILES.length; i++) {
         const tile = TREE_TILES[i];
@@ -1767,6 +1770,7 @@ function updateTreeLOD(force) {
   }
   if (_lastAllFar !== false || force) {
     _lastAllFar = false;
+    ctx.state._staticVisDirty = true;
     for (let i = 0; i < TREE_FAR_CITY.length; i++) TREE_FAR_CITY[i].visible = false;
   }
   for (let i = 0; i < TREE_TILES.length; i++) {
@@ -1774,6 +1778,7 @@ function updateTreeLOD(force) {
     const useNear = tile._wantNear;
     if (tile.lastNear !== useNear || force) {
       tile.lastNear = useNear;
+      ctx.state._staticVisDirty = true;
       for (let j = 0; j < tile.nearMeshes.length; j++) tile.nearMeshes[j].visible = useNear;
       for (let j = 0; j < tile.farMeshes.length; j++) tile.farMeshes[j].visible = !useNear;
     }

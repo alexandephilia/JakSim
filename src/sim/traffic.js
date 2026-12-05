@@ -1713,6 +1713,7 @@ export async function initTraffic(ctx) {
     moto: 0, bus: 0, busR: 0, bajaj: 0, mikro: 0
   };
   const _trM = new THREE.Matrix4(), _trQ = new THREE.Quaternion(), _trY = new THREE.Vector3(0, 1, 0), _trP = new THREE.Vector3(), _trS = new THREE.Vector3();
+  const OCC_EDGES = [];
 
   function stepTraffic(dt) {
     const { CAM, ENV } = ctx;
@@ -1738,7 +1739,14 @@ export async function initTraffic(ctx) {
 
     _trHave.car = _trHave.taxi = _trHave.boxvan = _trHave.truck = _trHave.container = _trHave.moto = _trHave.bus = _trHave.bajaj = _trHave.mikro = 0;
     const want = _trWant, have = _trHave;
-    for (let i = 0; i < VEH.length; i++) have[VEH[i].type]++;
+    const curFrame = (ctx.state.frame || 0) + 1;
+    OCC_EDGES.length = 0;
+    for (let i = 0; i < VEH.length; i++) {
+      const v = VEH[i];
+      have[v.type]++;
+      const ve = v.e;
+      if (ve && ve._occF !== curFrame) { ve._occF = curFrame; OCC_EDGES.push(ve); }
+    }
 
     const fastS = CITY_SCHED.scrubBurst > 0;
     const maxAdd = fastS ? 140 : 56;
@@ -1887,12 +1895,15 @@ export async function initTraffic(ctx) {
       ctx.state._trimPtr = idx;
     }
 
-    /* 1) SORT ALL ACTIVE LANE ARRAYS (O(N) insertion sort) + POPULATE NEAR-VIEW SPATIAL CONFLICT GRID */
+    /* 1) SORT ONLY OCCUPIED LANE ARRAYS (O(N) insertion sort) + POPULATE NEAR-VIEW SPATIAL CONFLICT GRID */
     SG_HEAD.fill(-1);
     _sgCount = 0;
-    const offTick = (ctx.state.frame & 3) === 0;
-    for (let ei = 0; ei < EDGES.length; ei++) {
-      const e = EDGES[ei];
+    const offTick = (ctx.state.frame % 10) === 0;
+    for (let ei = 0; ei < OCC_EDGES.length; ei++) {
+      const e = OCC_EDGES[ei];
+      const eVis = inView(e.midX, e.midZ, 160);
+      e._vis = eVis;
+      if (!eVis && !offTick) continue;
       let hasVeh = false;
       for (let li = 0; li < e.veh.length; li++) {
         const laneArr = e.veh[li];
@@ -1910,8 +1921,6 @@ export async function initTraffic(ctx) {
       }
       e._hasVeh = hasVeh;
       if (!hasVeh) { e._vis = false; continue; }
-      const eVis = inView(e.midX, e.midZ, 160);
-      e._vis = eVis;
       if (eVis) {
         const pri = e.isToll ? 3 : e.isArtery ? 2 : 1;
         for (let li = 0; li < e.veh.length; li++) {
@@ -1936,13 +1945,36 @@ export async function initTraffic(ctx) {
     /* 2) FRONT-TO-BACK NON-CLIPPING IDM + MOBIL LANE CHANGING + REAL CHOKEPOINT MACET PANJANG */
     const wetGlobal = U.uWet.value, hasAnyRain = (ENV.anyRain || 0) > 0.02;
     const simT = ctx.state.simT;
-    const curFrame = (ctx.state.frame || 0) + 1;
-    for (let ei = 0; ei < EDGES.length; ei++) {
-      const e = EDGES[ei];
+    for (let ei = 0; ei < OCC_EDGES.length; ei++) {
+      const e = OCC_EDGES[ei];
       if (!e._hasVeh) continue;
       const eVis = e._vis;
       if (!eVis && !offTick) continue;
-      const eDt = Math.min(0.16, eVis ? dt : dt * 4);
+      const eDt = Math.min(0.24, eVis ? dt : dt * 10);
+      if (!eVis) {
+        /* Offscreen Macro tier (6 Hz): flow conservation without conflict grid, MOBIL lane changes, or weather queries */
+        const cfdBlk = cCfd > 0.35 && e.cfdClosed;
+        const macMax = cfdBlk ? 0 : (e.isToll ? 18.0 : e.isArtery ? 11.5 : 8.5) * (1 - cJam * 0.45);
+        for (let li = 0; li < e.veh.length; li++) {
+          const L = e.veh[li];
+          for (let i = L.length - 1; i >= 0; i--) {
+            const me = L[i];
+            if (me._stepF === curFrame) continue;
+            me._stepF = curFrame;
+            const P = VT[me.type];
+            const tgtV = Math.min(me.v0, macMax);
+            me.v += (tgtV - me.v) * Math.min(1, eDt * 1.6);
+            let nextS = me.s + me.v * eDt;
+            if (i < L.length - 1) {
+              const ld = L[i + 1], lP = VT[ld.type];
+              const maxS = ld.s - lP.rear - P.front - P.s0;
+              if (nextS > maxS) { nextS = Math.max(me.s, maxS); me.v = Math.min(me.v, ld.v); }
+            }
+            me.s = nextS;
+          }
+        }
+        continue;
+      }
       const isCfdBlock = cCfd > 0.35 && e.cfdClosed;
       const splitAllowed = canMotoSplit(e);
 
@@ -2441,6 +2473,10 @@ export async function initTraffic(ctx) {
 
     for (let vi = 0; vi < VEH.length; vi++) {
       const v = VEH[vi];
+      if (!v.spbu && !v.e._vis) {
+        v.yaw = null; v.hasRp = false; v.ry = null; v.ox = v.oz = 0; v.jump = 0;
+        continue;
+      }
       if (v.laneSlide) {
         v.laneSlide *= slideDecay;
         if (Math.abs(v.laneSlide) < 0.015) v.laneSlide = 0;
