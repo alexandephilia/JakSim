@@ -805,7 +805,11 @@ function getResourceInventory() {
     totalJSHeapMB: +(performance.memory.totalJSHeapSize / 1048576).toFixed(1),
   } : null;
   return {
-    render: { ...renderer.info.render },
+    render: {
+      ...renderer.info.render,
+      calls: ctx.renderPass?.lastCalls ?? renderer.info.render.calls,
+      triangles: ctx.renderPass?.lastTris ?? renderer.info.render.triangles,
+    },
     memory: { ...renderer.info.memory, programs: renderer.info.programs?.length || 0 },
     heap: mem,
     rtCount: rts.length,

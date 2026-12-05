@@ -36,7 +36,7 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
               totalEmissiveRadiance *= mix(0.06, 1.55, smoothstep(0.04, 0.65, uNight));`);
           });
         }
-        return patch(mat, key);
+        return patch(mat, 'canvasPBR_shared');
       };
       const addTexturedPanel = (mat, w, h, d, fr, du, dv, y0, rotYExtra = 0) => {
         const g = mat.alphaTest > 0
@@ -1123,14 +1123,24 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
       });
 
       /* Helper papan nama & logo terkupling time-of-day (uNight) untuk RSUD Tarakan & Universitas Trisakti! */
-      const mkArchSign = (w, h, key, drawFn, emitCol = 'vec3(1.0, 0.98, 0.92)', nightGain = 1.65, alphaTest = 0) => {
+      const _pv3Sign = s => {
+        const m = /vec3\s*\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/.exec(s || '');
+        return m ? new THREE.Vector3(+m[1] || 1, +m[2] || 1, +m[3] || 1) : new THREE.Vector3(1.0, 0.98, 0.92);
+      };
+      const mkArchSign = (w, h, _key, drawFn, emitCol = 'vec3(1.0, 0.98, 0.92)', nightGain = 1.65, alphaTest = 0) => {
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         drawFn(cv.getContext('2d'), w, h);
         const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-        return patch(new THREE.MeshStandardMaterial({ map: tex, alphaTest, side: THREE.DoubleSide, roughness: 0.32, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5 }), key, sh => {
+        const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest, side: THREE.DoubleSide, roughness: 0.32, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5 });
+        mat.userData.uni = {
+          uSignGlowCol: { value: _pv3Sign(emitCol) },
+          uSignGlow: { value: new THREE.Vector2(0.10, nightGain) },
+        };
+        return patch(mat, 'archSign_shared', sh => {
+          sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uSignGlowCol;\nuniform vec2 uSignGlow;');
           sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-            totalEmissiveRadiance += diffuseColor.rgb * ${emitCol} * mix(0.10, ${nightGain.toFixed(2)}, smoothstep(0.06, 0.72, uNight));`);
+            totalEmissiveRadiance += diffuseColor.rgb * uSignGlowCol * mix(uSignGlow.x, uSignGlow.y, smoothstep(0.06, 0.72, uNight));`);
         });
       };
       const putArchSign = (mat, w, h, fr, du, dv, yMid, rotYExtra = 0) => {

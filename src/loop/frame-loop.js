@@ -326,12 +326,14 @@ function tick(rafNow) {
       grassU.uGL.value.set(c0 * (2 ** Lf), Lv - Lf, Lv, c0); grassU.uGO.value.set(Math.floor((CAM.cur.x - hx) / cL) - 1, Math.floor((CAM.cur.z - hz) / cL) - 1, nx, nz);
       grassGeo.instanceCount = gCnt;
     } }
-  // sim
-  pm('mods/lod'); const nv = stepTraffic(dt); pm('traffic'); stepTrain(dt); pedMesh.visible = !inCelPre && z > 0.88; if (z > 0.85 && ctx.state.frame % 2 === 0) stepPeds(dt * 2);
-  if (!fullCel) { stepLivingCity(dt); stepAirAndWater(dt, t); if (ctx.stepSpbuSim) ctx.stepSpbuSim(dt, ENV.hour, t); if (ctx.stepSenayanLife) ctx.stepSenayanLife(dt, ENV.hour, t); if (ctx.stepStationCommuters) ctx.stepStationCommuters(dt, ENV.hour, t); _airHiddenInCel = false; }
+  // sim (Stage 1 hydrates traffic/trains/peds/furniture asynchronously after first frame)
+  pm('mods/lod'); const nv = ctx.stepTraffic ? ctx.stepTraffic(dt) : 0; pm('traffic'); ctx.stepTrain?.(dt);
+  if (ctx.pedMesh) ctx.pedMesh.visible = !inCelPre && z > 0.88;
+  if (z > 0.85 && ctx.state.frame % 2 === 0) ctx.stepPeds?.(dt * 2);
+  if (!fullCel) { ctx.stepLivingCity?.(dt); stepAirAndWater(dt, t); ctx.stepSpbuSim?.(dt, ENV.hour, t); ctx.stepSenayanLife?.(dt, ENV.hour, t); ctx.stepStationCommuters?.(dt, ENV.hour, t); _airHiddenInCel = false; }
   else if (!_airHiddenInCel) { stepAirAndWater(0, t); _airHiddenInCel = true; }
-  pm('train+peds'); if (ctx.state.frame % 2 === 0) { stepBirds(dt * 2, t); stepFlags(t, dt * 2); } U.uHazeT.value = t * 0.02; stepWind(dt, t); stepSnake(dt, t);
-  if (BEACON.m) { const n = U.uNight.value, on = (t % 1.2) < 0.18; BEACON.m.visible = n > 0.3 || ENV.rainT > 0.5; BEACON.m.material.color.setRGB(on ? 1 : 0.25, on ? 0.16 : 0.03, on ? 0.1 : 0.02).multiplyScalar(on ? 3 : 1); } if (ctx.state.frame % 6 === 0) updateSignals();
+  pm('train+peds'); if (ctx.state.frame % 2 === 0) { ctx.stepBirds?.(dt * 2, t); ctx.stepFlags?.(t, dt * 2); } U.uHazeT.value = t * 0.02; stepWind(dt, t); stepSnake(dt, t);
+  if (BEACON.m) { const n = U.uNight.value, on = (t % 1.2) < 0.18; BEACON.m.visible = n > 0.3 || ENV.rainT > 0.5; BEACON.m.material.color.setRGB(on ? 1 : 0.25, on ? 0.16 : 0.03, on ? 0.1 : 0.02).multiplyScalar(on ? 3 : 1); } if (ctx.state.frame % 6 === 0) ctx.updateSignals?.();
   /* [STYLE 02 GOLDEN DECK + CUMULONIMBUS STORM + METEOROLOGICAL EVAPORATION]:
      - Angin pada awan TETAP TENANG & MONUMENTAL di semua cuaca (Cerah/Hujan/Badai identik, NOL percepatan badai!)
      - Siklus hidup penuh: condensing -> mature -> dissipating (density menipis + erosi tepi) -> respawn upwind tanpa pop! */
@@ -647,7 +649,7 @@ function tick(rafNow) {
   cloudVeilU.uVeilK.value = (1 - THREE.MathUtils.smoothstep(z, 0.92, 1.65)) * Math.max(0.55, 1 - ENV.rainT * 0.28 - ENV.stormT * 0.38) * Math.max(0, CLOUD_P.cirrusOpacity ?? 0.92);
   cloudMesh.visible = cloudU.uOpacity.value > 0.004;
   cloudVeilMesh.visible = cloudVeilU.uVeilK.value > 0.02;
-  steamMesh.visible = false;
+  if (ctx.steamMesh) ctx.steamMesh.visible = false;
   U.uRainC.value.set(CAM.cur.x, 0, CAM.cur.z); const vh = viewH(z), rSpan = Math.max(vh * 2.2, vh * (vpW / vpH) * 1.45); U.uRainBox.value.set(rSpan, Math.max(140, vh * 0.38), rSpan);
   rainMat.uniforms.uLen.value = THREE.MathUtils.clamp(vh / 42, 6, 36); rainMat.uniforms.uPx.value = vh / vpH * THREE.MathUtils.lerp(1, 0.45, pProj);
   /* [INTERAKTIF POINTER MODE PART / CARVE + KLIK BURST + 8-STAMP TRAIL (size 4.5, trailLife 0.44)]
@@ -711,18 +713,25 @@ function tick(rafNow) {
     for (const m of REAL_BLDG) m.visible = !inCel;
     if (window.__brandSigns) window.__brandSigns.visible = !inCel && ppmNow > 0.58;
     for (const G of TGROUPS) for (const parts of G.lods) for (const im of parts) im.visible = !inCel;
-    for (const k in VMESH) VMESH[k].visible = !inCel;
-    pedMesh.visible = !inCel && z > 0.88;
+    const vm = ctx.VMESH || {};
+    for (const k in vm) vm[k].visible = !inCel;
+    if (ctx.pedMesh) ctx.pedMesh.visible = !inCel && z > 0.88;
     if (inCel) {
-      umbMesh.visible = cfdBikeMesh.visible = ojolQueueMesh.visible = pklGlowMesh.visible = sprayMesh.visible = boatMesh.visible = wakeMesh.visible = false;
+      if (ctx.umbMesh) ctx.umbMesh.visible = false;
+      if (ctx.cfdBikeMesh) ctx.cfdBikeMesh.visible = false;
+      if (ctx.ojolQueueMesh) ctx.ojolQueueMesh.visible = false;
+      if (ctx.pklGlowMesh) ctx.pklGlowMesh.visible = false;
+      if (ctx.sprayMesh) ctx.sprayMesh.visible = false;
+      if (ctx.boatMesh) ctx.boatMesh.visible = false;
+      if (ctx.wakeMesh) ctx.wakeMesh.visible = false;
       for (const m of AVIATION_MESHES) m.visible = false;
     }
-    const tMs = TRAIN_MESHES || TRAINS.meshes || [];
+    const tMs = ctx.TRAIN_MESHES || ctx.TRAINS?.meshes || [];
     for (let i = 0; i < tMs.length; i++) tMs[i].visible = !inCel && tMs[i].count > 0;
     cloudMesh.visible = !inCel && cloudU.uOpacity.value > 0.004;
     cloudVeilMesh.visible = !inCel && cloudVeilU.uVeilK.value > 0.02;
     cloudOvlPass.enabled = cloudMesh.visible || cloudVeilMesh.visible || contrailMesh.visible || rain.visible || boltMesh.visible || flashBeam.visible;
-    steamMesh.visible = !inCel && U.uSteam.value > 0.015;
+    if (ctx.steamMesh) ctx.steamMesh.visible = !inCel && U.uSteam.value > 0.015;
     for (const j of REAL_JETS) j.visible = !inCel;
     worldBArch.update({ active: inCel, z });
     celWorldGeo.update({ active: inCel, dt, t, z, camX: CAM.cur.x, camZ: CAM.cur.z, camYaw: CAM.cur.yaw });
@@ -895,7 +904,7 @@ const __prepMs = Math.round(performance.now() - __fl0);
 const __wt0 = performance.now();
 try {
   if (renderer.compileAsync) {
-    await Promise.race([renderer.compileAsync(scene, ortho), new Promise(r => setTimeout(r, 1800))]);
+    await Promise.race([renderer.compileAsync(scene, ortho), new Promise(r => setTimeout(r, 350))]);
   } else {
     renderer.compile(scene, ortho);
   }
@@ -963,23 +972,14 @@ loaderSet('Siap', 1);
   }, 3500);
   requestAnimationFrame(async () => {
     try {
-      /* [LOADER v2] 1) GERBANG FRAME STABIL RINGKAS (maks 1.5s, 4 frame stabil -> boot jauh lebih responsif!) */
+      /* [LOADER v2] 1) Immediate first-frame reveal (no 1500ms blind stall or 220ms artificial sleep) */
       _workSamples.length = 0;
       clock.getDelta();
       try { tick(); } catch (err) { console.error('[Reveal tick error]', err); }
-      const ft = []; let wasHidden = document.hidden;
-      { let last = performance.now(), ok = 0; const g0 = last;
-        while (performance.now() - g0 < 1500) {
-          await new Promise(r => requestAnimationFrame(r));
-          if (document.hidden) wasHidden = true;
-          const n = performance.now(), d = n - last; last = n; ft.push(d);
-          if (ft.length > 3) { const sr = ft.slice(1).sort((x, y) => x - y), md = sr[sr.length >> 1]; if (d < Math.max(md * 1.5, 24)) { if (++ok >= 4) break; } else ok = 0; }
-        }
-      }
-      /* 2) BENCHMARK NYATA berbasis WORK-TIME (bebas jebakan 60Hz VSync 16.7ms -> promosi & demosi perangkat akurat di Mac/iPhone/Android!) */
-      const fs = ft.slice(1).sort((x, y) => x - y), med = fs.length ? fs[fs.length >> 1] : 16.7;
-      const ws = _workSamples.slice(1).sort((x, y) => x - y), workMed = ws.length ? ws[ws.length >> 1] : med;
-      window.__gateMs = { med: +med.toFixed(1), workMed: +workMed.toFixed(1), n: ft.length };
+      await new Promise(r => requestAnimationFrame(r));
+      const ft = [16.7]; let wasHidden = document.hidden;
+      const med = 16.7, workMed = _workSamples.length ? _workSamples[0] : 16.7;
+      window.__gateMs = { med: +med.toFixed(1), workMed: +workMed.toFixed(1), n: 1 };
       if (!AQ.off && !wasHidden && !document.hidden) {
         try {
           const capMs = 1000 / Math.max(15, CFG.fpsCap || 60);
@@ -994,11 +994,10 @@ loaderSet('Siap', 1);
           if (!wasHidden && !document.hidden) {
             /* Hanya demosi bila work-time nyata berat (bukan hitch cold-boot/VSync!) & jangan kunci permanen cap ke 0 di Apple Silicon / GPU desktop */
             if (workMed > 26 && med > 44 && GPU.tier > minT) { if ((pr.bad = (pr.bad || 0) + 1) >= 3) { pr.adj = Math.max(minT, GPU.tier - 1) - GPU.base; pr.bad = 0; } } else pr.bad = 0;
-            if (workMed < 9.5 && med < 22 && GPU.tier < (GPU.cap ?? 3) && ws.length >= 4) { pr.adj = Math.min(GPU.cap ?? 3, GPU.tier + 1) - GPU.base; pr.cap = GPU.cap ?? 3; }
+            if (workMed < 9.5 && med < 22 && GPU.tier < (GPU.cap ?? 3) && _workSamples.length >= 4) { pr.adj = Math.min(GPU.cap ?? 3, GPU.tier + 1) - GPU.base; pr.cap = GPU.cap ?? 3; }
           }
           pr.ms = +med.toFixed(1); pr.workMs = +workMed.toFixed(1); pr.at = Date.now(); localStorage.setItem(GPU.pk, JSON.stringify(pr)); } } catch (e) {}
-      /* 3) REVEAL: animasi transisi cepat tanpa tidur buatan 800ms! */
-      { const w = 220 - (performance.now() - (LMAP.doneAt || 0)); if (!REDUCED && w > 0) await new Promise(r => setTimeout(r, w)); }
+      /* 3) Immediate reveal */
       const tNow = performance.now();
       AQ.t0 = AQ.last = tNow; AQ.acc = AQ.n = AQ.bad = AQ.good = 0; AQ.real = 16.7; AQ.live = true;
     } catch (err) {
@@ -1015,7 +1014,7 @@ loaderSet('Siap', 1);
     }
   });
 }
-window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, TRAINS, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, VEH: ctx.VEH, PEDS: ctx.PEDS, EDGES: ctx.EDGES, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
+window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
   setRealTime: v => { ENV.realtime = !!v; if (v) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } },
   go: (lon, lat, z) => { const [x, zz] = toXZ(lon, lat); Object.assign(CAM.goal, { x, z: zz, zoom: z }); Object.assign(CAM.cur, { x, z: zz, zoom: z, yaw: CAM.goal.yaw }); for (const k in CAM.vel) CAM.vel[k] = 0; }, setProj, src: v => { ctx.state.SRC_GOAL = v; } };
 }

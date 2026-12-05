@@ -50,7 +50,9 @@ export const SCBD_SEMANGGI_CURATION = {
   w228375370:  { n: 'Bursa Efek Indonesia (IDX / BEI)', h: 140, st: 1, t: 'commercial', own: true, note: 'Menara kembar oktagonal Prambanan granit-kaca (140 m), skybridge kaca, papan ticker LED melengkung & 3 patung layar putih ikonik.' },
   w227442906:  { n: 'Equity Tower SCBD', h: 220, st: 2, t: 'office', own: true, note: 'Menara perkantoran Grade-A 44 lantai (220 m) karya DP Architects berpola diagrid kristal berlian perunggu-gelap & mahkota miring.' },
   w1244589743: { n: 'Equity Tower Podium & Terrace', h: 15.5, st: 2, t: 'office', own: true, note: 'Podium granit gelap, lobi utama & teras taman atap Equity Tower SCBD.' },
-  w122159999:  { n: 'The Energy Building SCBD', h: 217, st: 2, t: 'office', own: true, note: 'Menara kaca zamrud-perak 43 lantai (217 m) karya KPF berbidang kristal miring, jalousie vertikal gelap & sky-lobby.' },
+  w122159999:  { n: 'The Energy Building SCBD', h: 217, st: 2, t: 'office', own: true, note: 'Menara kristal miring 43 lantai (217 m) karya KPF berfasad kaca perak-biru & brise-soleil perunggu hangat, atap bilah diagonal ikonik, kolom portal miring & totem monumen pintu masuk.' },
+  w656621443:  { n: 'The Energy Arrival Pavilion (Soehanna Hall Annex)', h: 9.5, st: 2, t: 'commercial', own: true, note: 'Paviliun kedatangan & drop-off berkaca putih-perak dan kolom portal miring di kaki selatan The Energy Building.' },
+  w656621444:  { n: 'The Energy Drop-Off Gatehouse Canopy', h: 5.8, st: 2, t: 'roof', own: true, note: 'Kanopi kantilever kedatangan kendaraan & gerbang keamanan di jalur masuk The Energy Building SCBD.' },
   w513514530:  { n: 'Sequis Tower SCBD', h: 206, st: 2, t: 'office', own: true, note: 'Menara LEED Platinum karya KPF berbentuk 4 bundel tabung pohon beringin bersirip peneduh surya gradasi & taman langit terasering.' },
   w656621440:  { n: 'Sequis Tower North Garden Podium', h: 12, st: 2, t: 'commercial', own: true, note: 'Podium taman terasering hijau di sisi barat laut Sequis Tower.' },
   w656621441:  { n: 'Sequis / Energy West Landscaped Podium', h: 15, st: 2, t: 'commercial', own: true, note: 'Podium komersial & taman penghubung koridor Sequis Tower – The Energy Building.' },
@@ -73,7 +75,7 @@ export const SCBD_SEMANGGI_CURATION = {
 };
 
 export function initScbdSemanggi(ctx) {
-  const { frame, safeInset, hollowParapet, polyLimasan } = ctx.LK;
+  const { frame, safeInset, hollowParapet, polyLimasan, edges, tris } = ctx.LK;
   const {
     LMK, ROADS, addDet, addFeat, archGlassPBR, archSolidPBR, box, cyl, ext,
     matAndesite, matCyanGlass, patch, rep, spireM, w1Bronze, w1Champ, w1PO, w1Pool, woodLM,
@@ -168,7 +170,10 @@ export function initScbdSemanggi(ctx) {
   const matPewterGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x283340, roughness: 0.06, metalness: 0.24, ...w1PO }), 'pwtGls3', { floorH: 4.0, bayW: 2.0, envBoost: 1.92, nightLit: 1.28 });
   const matBronzeGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2f2a27, roughness: 0.06, metalness: 0.26, ...w1PO }), 'brzGls3', { floorH: 4.0, bayW: 2.1, envBoost: 1.92, nightLit: 1.32 });
   const matIdxGlass    = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1d5468, roughness: 0.06, metalness: 0.20, ...w1PO }), 'idxGls2', { floorH: 3.9, bayW: 2.2, envBoost: 1.95, nightLit: 1.26 });
-  const matEnergyGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x226466, roughness: 0.05, metalness: 0.22, ...w1PO }), 'nrgGls3', { floorH: 4.1, bayW: 2.0, envBoost: 2.06, nightLit: 1.32 });
+  const matEnergyGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x5684a3, roughness: 0.04, metalness: 0.28, ...w1PO }), 'nrgGls4', { floorH: 4.1, bayW: 1.5, envBoost: 2.38, nightLit: 1.34 });
+  const matEnergyBrzG  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x5d5347, roughness: 0.07, metalness: 0.26, ...w1PO }), 'nrgBrz4', { floorH: 4.1, bayW: 1.4, envBoost: 1.92, nightLit: 1.24 });
+  const matEnergyChar  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3a3631, roughness: 0.44, metalness: 0.26 }), 'nrgChr',  { scale: 0.34, wetK: 0.16 });
+  const matBoomRed     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd62828, roughness: 0.36, metalness: 0.12 }), 'nrgRed',  { scale: 0.40, wetK: 0.14 });
   const matSequisGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2f687d, roughness: 0.05, metalness: 0.20, ...w1PO }), 'seqGls3', { floorH: 4.2, bayW: 2.1, envBoost: 2.06, nightLit: 1.34 });
   const matAlilaGlass  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x243240, roughness: 0.06, metalness: 0.22, ...w1PO }), 'aliGls3', { floorH: 3.7, bayW: 2.0, envBoost: 1.92, nightLit: 1.50 });
 
@@ -191,7 +196,8 @@ export function initScbdSemanggi(ctx) {
   const logoRitz         = mkOfficialLogoMat(ctx, 'ritz-carlton',      { mode: 'fascia', bg: '#121620', accent: '#d8b566', wPx: 512, hPx: 184, padX: 0.08, padY: 0.10, dayGlow: dg, nightGain: ng });
   const logoIdx          = mkOfficialLogoMat(ctx, 'idx',               { mode: 'badge-text', bg: '#122236', fg: '#ffffff', title: 'BURSA EFEK INDONESIA', sub: 'INDONESIA STOCK EXCHANGE', accent: '#e0b850', invertDarkToWhite: true, badgeFrac: 0.22, wPx: 512, hPx: 144, dayGlow: dg, nightGain: ng });
   const logoEquity       = mkOfficialLogoMat(ctx, 'equity-tower',      { mode: 'badge-text', bg: '#101824', fg: '#ffffff', title: 'EQUITY TOWER', sub: 'SCBD LOT 9 · JAKARTA', accent: '#4cb6ec', badgeFrac: 0.20, wPx: 512, hPx: 156, dayGlow: dg, nightGain: ng });
-  const logoEnergy       = mkOfficialLogoMat(ctx, 'the-energy',        { mode: 'fascia', bg: '#101a20', accent: '#ee6a32', invertDarkToWhite: true, wPx: 512, hPx: 160, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
+  const logoEnergyEntry  = mkOfficialLogoMat(ctx, 'the-energy-entry',  { mode: 'cutout', wPx: 256, hPx: 640, padX: 0.0, padY: 0.0, dayGlow: 0.24, nightGain: 1.55 });
+  const logoEnergyDir    = mkOfficialLogoMat(ctx, 'the-energy-dir',    { mode: 'cutout', wPx: 320, hPx: 640, padX: 0.0, padY: 0.0, dayGlow: 0.24, nightGain: 1.55 });
   const logoSequis       = mkOfficialLogoMat(ctx, 'sequis',            { mode: 'fascia', bg: '#101c22', accent: '#00a896', invertDarkToWhite: true, wPx: 512, hPx: 170, padX: 0.08, padY: 0.10, dayGlow: dg, nightGain: ng });
   const logoFwd          = mkOfficialLogoMat(ctx, 'fwd',               { mode: 'fascia', bg: '#f8fafc', accent: '#ee7624', wPx: 512, hPx: 168, padX: 0.10, padY: 0.12, dayGlow: 0.22, nightGain: 1.75 });
   const logoCitibank     = mkOfficialLogoMat(ctx, 'citibank',          { mode: 'fascia', bg: '#f6f9fd', accent: '#003b70', wPx: 512, hPx: 150, padX: 0.08, padY: 0.14, dayGlow: 0.20, nightGain: 1.70 });
@@ -221,7 +227,7 @@ export function initScbdSemanggi(ctx) {
     }
   };
 
-  /* Helper: vertical architectural fins along the 4 edges of an edge-aligned frame (zero floating!) */
+  /* Helper: vertical architectural fins along the 4 edges of an edge-aligned frame */
   const addVerticalFins = (f, L, W, y0, y1, nU, nV, finMat, fid, thickness = 0.45, proj = 0.75) => {
     const h = y1 - y0;
     for (let i = 0; i < nU; i++) {
@@ -231,6 +237,17 @@ export function initScbdSemanggi(ctx) {
     for (let j = 0; j < nV; j++) {
       const v = ((j / Math.max(1, nV - 1)) - 0.5) * W * 0.92;
       for (const sd of [-1, 1]) LMK.put(finMat, box(f, sd * (L * 0.5), v, y0, proj, h, thickness), fid);
+    }
+  };
+
+  /* Helper: TRUE polygon-edge-conforming vertical fins (works on hexagonal, L-shaped & curved rings with ZERO floating poles!) */
+  const addEdgeFins = (ring, y0, y1, spacing, finMat, fid, thickness = 0.38, proj = 0.65) => {
+    const h = y1 - y0;
+    for (const e of edges(ring, 2.0)) {
+      const n = Math.max(1, Math.floor(e.l / spacing));
+      for (let k = 1; k < n; k++) {
+        LMK.put(finMat, box(e.fr, (k / n) * e.l, 0, y0, thickness, h, proj), fid);
+      }
     }
   };
 
@@ -692,22 +709,227 @@ export function initScbdSemanggi(ctx) {
   });
 
   addDet('w122159999', ({ fid, cx, cz, ring }) => {
-    /* THE ENERGY BUILDING 217 m (KPF): Super Silver & emerald-teal crystalline faceted tower + vertical jalousie fins */
-    const rf = rectFrameOf(ring), H = 217, L = rf.L * 0.90, W = rf.W * 0.90;
-    LMK.put(matScbdDark,    ext([scaleR(ring, 0.98)], -0.15, 18.0), fid);
-    LMK.put(matEnergyGlass, ext([scaleR(ring, 0.92)], 18.0, 134.0), fid);
-    LMK.put(matScbdDark,    ext([scaleR(ring, 0.885)], 134.0, 140.5), fid);
-    LMK.put(matEnergyGlass, ext([scaleR(ring, 0.93)], 140.5, 198.0), fid);
-    /* Subtle signature upward crystalline bevel/flare at the upper executive floors (198..217 m)! */
-    LMK.put(matEnergyGlass, ext([scaleR(ring, 0.955)], 198.0, H - 2.0), fid);
-    addVerticalFins(rf, L, W, 18.0, H - 2.0, 8, 8, matScbdDark, fid, 0.40, 1.02);
-    LMK.put(matScbdDark, hollowRim(ring, H - 3.0, H + 4.4, 0.96, 0.87), fid);
-    addCleanCrown(ring, cx, cz, H + 4.2, matScbdSilver, matScbdRimCool, fid, { crownH: 2.5, oSc: 0.965, iSc: 0.875 });
-    for (const [dx, dz, tag] of [[0, 1, 'S'], [-1, 0, 'W'], [1, 0, 'E']]) {
-      mountLogoFlushOnRing(ctx, scaleR(ring, 0.965), cx, cz, dx, dz, H + 1.0, 22, 5.4, logoEnergy, {
-        backing: { mat: matScbdDark, depth: 0.46, fid }, label: `The Energy Crown ${tag}`,
-      });
+    /* THE ENERGY BUILDING 217 m (KPF + Atelier 6 — REBUILT 1:1 TO REAL ARCHITECTURE!):
+       - Iconic sculpted SLOPED CRYSTALLINE BLADE rising diagonally from ~186 m (SW/South) up to
+         a razor-sharp 223 m anodized-silver knife-edge crown peak at the North-East prow!
+       - Broad reflective pale steel-sky-blue glass curtain wall with fine edge-conforming anodized
+         silver vertical mullions (ZERO floating OBB fins!).
+       - Shaded SW/West flank clad in warm champagne-bronze vertical brise-soleil louvers flush on
+         the actual polygon edges.
+       - Luminous bright-silver double-height glass lobby base with iconic ANGLED diagonal structural
+         steel mega-columns framing the arrival forecourt (ZERO black box podium, ZERO crown logo!).
+       - Authentic ground-level complimentary wayfinding monoliths ('The Energy / Entry ->' &
+         'Visitor / Tenant' split directional pylon + security boom gate + circular palm island)! */
+    const yBaseLobby = 15.0;
+    const slopeDir = [0.251, -0.968]; /* SSW -> NNE peak axis matching KPF prow orientation */
+    let sMin = 1e9, sMax = -1e9;
+    for (const [px, pz] of ring) {
+      const s = (px - cx) * slopeDir[0] + (pz - cz) * slopeDir[1];
+      if (s < sMin) sMin = s;
+      if (s > sMax) sMax = s;
     }
+    const yRoofAt = (x, z) => {
+      const s = (x - cx) * slopeDir[0] + (z - cz) * slopeDir[1];
+      const t = Math.max(0, Math.min(1, (s - sMin) / Math.max(1, sMax - sMin)));
+      return 184.0 + t * 34.0; /* 184 m SW/South -> 218 m NE/North roof deck */
+    };
+    const yBladeAt = (x, z) => {
+      const s = (x - cx) * slopeDir[0] + (z - cz) * slopeDir[1];
+      const t = Math.max(0, Math.min(1, (s - sMin) / Math.max(1, sMax - sMin)));
+      return 190.0 + t * 35.0; /* Bright silver knife-edge crown parapet rises to 225 m peak! */
+    };
+    const pushOutwardQuad = (arr, a, b, y0A, y0B, y1A, y1B) => {
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const mx = (a[0] + b[0]) * 0.5 - cx, mz = (a[1] + b[1]) * 0.5 - cz;
+      const out = mx * (-dz) + mz * dx >= 0;
+      const p0 = out ? [a[0], y0A, a[1]] : [b[0], y0B, b[1]];
+      const p1 = out ? [b[0], y0B, b[1]] : [a[0], y0A, a[1]];
+      const p2 = out ? [b[0], y1B, b[1]] : [a[0], y1A, a[1]];
+      const p3 = out ? [a[0], y1A, a[1]] : [b[0], y1B, b[1]];
+      arr.push(p0, p1, p2, p0, p2, p3);
+    };
+
+    const rShaft = scaleR(ring, 0.96);
+    const rInner = safeInset(rShaft, 1.45);
+    const blueWalls = [], bronzeWalls = [], roofCap = [], crownOuter = [], crownInner = [], crownTop = [];
+
+    /* 1) Sloped crystalline glass tower walls split cleanly into Silver-Blue Glass (E/NE/N/SE)
+          and Warm Champagne-Bronze Louvered Flank (SW/W) — 100% flush to exact 8-vertex polygon! */
+    for (let i = 0; i < rShaft.length; i++) {
+      const a = rShaft[i], b = rShaft[(i + 1) % rShaft.length];
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+      let nx = -dz / l, nz = dx / l;
+      const mx = (a[0] + b[0]) * 0.5 - cx, mz = (a[1] + b[1]) * 0.5 - cz;
+      if (mx * nx + mz * nz < 0) { nx = -nx; nz = -nz; }
+      const yA = yRoofAt(a[0], a[1]), yB = yRoofAt(b[0], b[1]);
+      const isWarmFlank = (nx < -0.45); /* West / SW shaded brise-soleil flank */
+      pushOutwardQuad(isWarmFlank ? bronzeWalls : blueWalls, a, b, yBaseLobby, yBaseLobby, yA, yB);
+      /* Sloped rooftop mechanical terrace deck */
+      const yC = yRoofAt(cx, cz);
+      roofCap.push([cx, yC - 0.6, cz], [a[0], yA - 0.6, a[1]], [b[0], yB - 0.6, b[1]]);
+      /* Bright anodized-silver angled crown blade parapet (rises higher on broad glass prow like KPF photo!) */
+      const bExtraA = (nx > -0.25) ? 6.8 : 2.6;
+      const bExtraB = (nx > -0.25) ? 6.8 : 2.6;
+      const ybA = yA + bExtraA, ybB = yB + bExtraB;
+      pushOutwardQuad(crownOuter, a, b, yA - 1.8, yB - 1.8, ybA, ybB);
+      const ia = rInner[i], ib = rInner[(i + 1) % rInner.length];
+      pushOutwardQuad(crownInner, ib, ia, yB - 1.8, yA - 1.8, ybB, ybA);
+      crownTop.push([a[0], ybA, a[1]], [b[0], ybB, b[1]], [ib[0], ybB, ib[1]], [a[0], ybA, a[1]], [ib[0], ybB, ib[1]], [ia[0], ybA, ia[1]]);
+    }
+    if (blueWalls.length)   LMK.put(matEnergyGlass, tris(blueWalls), fid);
+    if (bronzeWalls.length) LMK.put(matEnergyBrzG,  tris(bronzeWalls), fid);
+    if (roofCap.length)     LMK.put(matRoofMech,    tris(roofCap), fid);
+    if (crownOuter.length)  LMK.put(matScbdSilver,  tris(crownOuter), fid);
+    if (crownInner.length)  LMK.put(matScbdDark,    tris(crownInner), fid);
+    if (crownTop.length)    LMK.put(matScbdSilver,  tris(crownTop), fid);
+
+    /* Subtle dark structural mechanical core recessed inside sloped roof well */
+    LMK.put(matRoofMech, box(frame(cx, cz, -0.42), 0, 0, yRoofAt(cx, cz) - 6.0, 14.0, 7.0, 18.0), fid);
+
+    /* 2) Edge-Conforming Vertical Mullions & Warm Champagne Brise-Soleil Louvers (ZERO floating sticks!) */
+    for (const e of edges(rShaft, 3.0)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5 - cx, mz = (e.a[1] + e.b[1]) * 0.5 - cz;
+      let nx = e.n[0], nz = e.n[1];
+      if (mx * nx + mz * nz < 0) { nx = -nx; nz = -nz; }
+      const isWarmFlank = (nx < -0.45);
+      const step = isWarmFlank ? 2.1 : 2.9;
+      const nF = Math.max(2, Math.floor(e.l / step));
+      const finMat = isWarmFlank ? w1Champ : matScbdSilver;
+      const finThick = isWarmFlank ? 0.34 : 0.24;
+      const finProj = isWarmFlank ? 0.72 : 0.42;
+      for (let k = 0; k <= nF; k++) {
+        const frac = k / nF;
+        const px = e.a[0] + (e.b[0] - e.a[0]) * frac;
+        const pz = e.a[1] + (e.b[1] - e.a[1]) * frac;
+        const topH = yRoofAt(px, pz) + (isWarmFlank ? 2.2 : 6.2);
+        LMK.put(finMat, box(e.fr, frac * e.l, 0, yBaseLobby, finThick, topH - yBaseLobby, finProj), fid);
+      }
+      /* Recessed dark-steel vertical architectural spine slice along the East/SE narrow prow chamfer (matches Image 2 right edge!) */
+      if (nx > 0.70 && nz > 0.15) {
+        const spX = (e.a[0] + e.b[0]) * 0.5 + nx * 1.1;
+        const spZ = (e.a[1] + e.b[1]) * 0.5 + nz * 1.1;
+        LMK.put(matScbdDark, box(frame(spX, spZ, Math.atan2(e.t[1], e.t[0])), 0, 0, yBaseLobby, e.l * 0.62, 180.0, 2.4), fid);
+      }
+    }
+
+    /* Crisp horizontal floor-line glass spandrel mullions conforming to exact sloped height */
+    for (let y = 24.0; y <= 182.0; y += 12.3) {
+      LMK.put(matScbdSilver, ext([scaleR(rShaft, 1.006)], y, y + 0.32), fid);
+    }
+
+    /* Razor-thin cool architectural perimeter LED rim along upper sloped blade crest (night accent only!) */
+    const bladeRimPts = [];
+    for (let i = 0; i < rShaft.length; i++) {
+      const a = rShaft[i], b = rShaft[(i + 1) % rShaft.length];
+      const ya = yBladeAt(a[0], a[1]) - 0.3, yb = yBladeAt(b[0], b[1]) - 0.3;
+      const mx = (a[0] + b[0]) * 0.5 - cx, mz = (a[1] + b[1]) * 0.5 - cz;
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+      let nx = -dz / l, nz = dx / l;
+      if (mx * nx + mz * nz < 0) { nx = -nx; nz = -nz; }
+      if (nx > -0.25) pushOutwardQuad(bladeRimPts, a, b, ya - 0.32, yb - 0.32, ya + 0.12, yb + 0.12);
+    }
+    if (bladeRimPts.length) LMK.put(matScbdRimCool, tris(bladeRimPts), fid);
+
+    /* 3) Grand Luminous Double-Height Glass Lobby Base (y = -0.15..15.0 m) + Signature White-Silver
+          Angled Diagonal Structural Mega-Columns framing the drop-off forecourt (matching Image 2 & 3!) */
+    LMK.put(matScbdWhite,   ext([scaleR(ring, 0.99)], -0.15, 0.95), fid);
+    LMK.put(matEnergyGlass, ext([scaleR(ring, 0.935)], 0.95, yBaseLobby), fid);
+    LMK.put(matScbdSilver,  ext([scaleR(ring, 0.985)], yBaseLobby - 1.05, yBaseLobby + 0.35), fid);
+    /* Crisp bright silver perimeter lobby mullions & angled diagonal mega-columns on South/SE arrival front! */
+    for (const e of edges(scaleR(ring, 0.98), 4.0)) {
+      const nC = Math.max(2, Math.floor(e.l / 5.5));
+      for (let k = 0; k <= nC; k++) {
+        LMK.put(matScbdWhite, box(e.fr, (k / nC) * e.l, 0, 0.4, 0.72, yBaseLobby - 0.8, 0.92), fid);
+      }
+      /* Iconic KPF white-silver angled structural V-portal struts along South/SE entrance face! */
+      const mx = (e.a[0] + e.b[0]) * 0.5 - cx, mz = (e.a[1] + e.b[1]) * 0.5 - cz;
+      let nx = e.n[0], nz = e.n[1];
+      if (mx * nx + mz * nz < 0) { nx = -nx; nz = -nz; }
+      if (nz > 0.35 || nx > 0.55) {
+        for (const frac of [0.28, 0.72]) {
+          const gDiag = new THREE.BoxGeometry(1.15, 16.2, 1.05);
+          gDiag.rotateZ(0.24);
+          gDiag.rotateY(e.fr.ry);
+          const [px, pz] = e.fr.P(frac * e.l, 0.45);
+          gDiag.translate(px, 7.6, pz);
+          LMK.put(matScbdWhite, gDiag, fid);
+        }
+      }
+    }
+
+    /* 4) COMPLIMENTARY GROUND-LEVEL ARRIVAL ELEMENTS (EXACT 1:1 MATCH TO IMAGE 2 & IMAGE 3!):
+          - 2x Angled-Top Charcoal-Bronze & Brushed-Silver Entrance Monoliths ('The Energy / Entry ->')
+          - 1x Split Directional Pylon ('Visitor <- | -> Tenant') + Red/White Security Boom Gate
+          - Curbed Circular Landscaped Entry Island + Royal Palms framing the South drop-off plaza! */
+    const buildEnergyEntryMonolith = (mx, mz, yaw, labelTag) => {
+      const mf = frame(mx, mz, yaw);
+      /* Polished dark-granite plinth */
+      LMK.put(matAndesite, box(mf, 0, 0, 0.0, 2.35, 0.58, 0.95), fid);
+      /* Taller brushed-silver vertical backing fin along left/rear edge (exact match to Image 3 Left!) */
+      LMK.put(matScbdSilver, box(mf, -0.35, -0.20, 0.56, 1.50, 5.65, 0.34), fid);
+      /* Beveled/angled-top matte charcoal-bronze monolith body (sloping from y=6.05 on left to y=4.95 on right) */
+      const hw = 1.08, hd = 0.28, y0 = 0.56, yL = 6.02, yR = 4.94;
+      const pFL0 = mf.P3(-hw, +hd, y0), pFR0 = mf.P3(+hw, +hd, y0), pFR1 = mf.P3(+hw, +hd, yR), pFL1 = mf.P3(-hw, +hd, yL);
+      const pBL0 = mf.P3(-hw, -hd, y0), pBR0 = mf.P3(+hw, -hd, y0), pBR1 = mf.P3(+hw, -hd, yR), pBL1 = mf.P3(-hw, -hd, yL);
+      LMK.put(matEnergyChar, tris([
+        pFL0, pFR0, pFR1, pFL0, pFR1, pFL1,
+        pBR0, pBL0, pBL1, pBR0, pBL1, pBR1,
+        pBL0, pFL0, pFL1, pBL0, pFL1, pBL1,
+        pFR0, pBR0, pBR1, pFR0, pBR1, pFR1,
+        pFL1, pFR1, pBR1, pFL1, pBR1, pBL1,
+      ], true), fid);
+      /* Official 'The Energy / Entry ->' beveled cutout face strictly on FRONT (+v) facing incoming arrival traffic! */
+      mountLogoOnFrame(ctx, mf, 0, +(hd + 0.05), (y0 + yL) * 0.5, hw * 2.0, yL - y0, 0, logoEnergyEntry, { fid, label: `${labelTag} Front` });
+    };
+
+    /* Main Jl. Tulodong Atas 2 arrival monolith (faces SE toward traffic) & SW Bundaran forecourt monolith (faces SW) */
+    buildEnergyEntryMonolith(-2284.5, 4701.0, -0.52, 'Energy Entry SE');
+    buildEnergyEntryMonolith(-2328.5, 4705.5, +0.42, 'Energy Entry SW');
+
+    /* Split Directional Driveway Pylon ('Visitor | Tenant') + Security Boom Barrier Gate (Image 3 Right!) */
+    {
+      const df = frame(-2294.5, 4705.5, -0.52);
+      /* Medium-grey granite plinth + flat-top charcoal monolith */
+      LMK.put(matScbdSilver, box(df, 0, 0, 0.0, 2.45, 0.62, 0.72), fid);
+      LMK.put(matEnergyChar, box(df, 0, 0, 0.60, 2.32, 4.65, 0.44), fid);
+      mountLogoOnFrame(ctx, df, 0, +0.26, 2.92, 2.30, 4.60, 0, logoEnergyDir, { fid, label: 'Energy Visitor/Tenant F' });
+      mountLogoOnFrame(ctx, df, 0, -0.26, 2.92, 2.30, 4.60, Math.PI, logoEnergyDir, { fid, label: 'Energy Visitor/Tenant B' });
+      /* Security boom barrier gate right behind the Visitor/Tenant pylon (red-white striped arm + sensor posts!) */
+      const bf = frame(-2297.5, 4702.0, -0.52);
+      LMK.put(matEnergyChar, box(bf, -2.6, 0, 0.0, 0.58, 1.35, 0.52), fid);
+      LMK.put(matScbdWhite,  box(bf, +0.2, 0, 1.05, 5.2, 0.14, 0.12), fid);
+      for (let u = -1.8; u <= 2.2; u += 1.0) LMK.put(matBoomRed, box(bf, u, 0, 1.04, 0.46, 0.16, 0.14), fid);
+      /* Dual optical sensor pedestals on right curb */
+      LMK.put(matScbdSilver, cyl(bf.P(+2.9, 0)[0], bf.P(+2.9, 0)[1], 0.0, 1.15, 0.12, 0.12, 8), fid);
+    }
+
+    /* Curbed Circular Landscaped Entry Island + Royal Palms at South Arrival Plaza (Image 2 Bottom-Left!) */
+    LMK.put(matScbdWhite, cyl(-2314.0, 4711.5, 0.02, 0.28, 4.5, 4.5, 22), fid);
+    LMK.put(matGreenTer,  cyl(-2314.0, 4711.5, 0.22, 0.24, 3.8, 3.8, 22), fid);
+    const TREES = ctx.state && ctx.state.TREEDATA ? ctx.state.TREEDATA : null;
+    if (TREES) {
+      for (const [px, pz] of [[-2314.0, 4711.5], [-2324.0, 4708.5], [-2304.5, 4709.0], [-2288.0, 4705.5]]) {
+        TREES.push(Math.round(px * 2), Math.round(pz * 2), 3, 0);
+      }
+    }
+  });
+
+  addDet('w656621443', ({ fid, ring }) => {
+    /* THE ENERGY SOUTH ARRIVAL PAVILION / SOEHANNA HALL ANNEX (matches Image 2 bottom-left white sloped pavilion!) */
+    const H = 9.2;
+    LMK.put(matScbdWhite,   ext([scaleR(ring, 0.99)], -0.15, 1.0), fid);
+    LMK.put(matEnergyGlass, ext([scaleR(ring, 0.955)], 1.0, H - 1.2), fid);
+    addEdgeFins(scaleR(ring, 0.98), 0.8, H - 0.8, 3.2, matScbdWhite, fid, 0.46, 0.80);
+    LMK.put(matScbdWhite,   ext([scaleR(ring, 1.02)], H - 1.1, H + 0.25), fid);
+    LMK.put(matScbdSilver,  polyLimasan(scaleR(ring, 1.01), H + 0.15, 2.2, 0.30, 5.0, 3), fid);
+  });
+
+  addDet('w656621444', ({ fid, ring }) => {
+    /* THE ENERGY CANTILEVERED DROP-OFF GATEHOUSE CANOPY along Jl. Tulodong Atas 2 */
+    const H = 5.6;
+    LMK.put(matEnergyChar,  ext([safeInset(ring, 2.0)], -0.15, H - 0.6), fid);
+    LMK.put(matScbdSilver,  ext([scaleR(ring, 1.02)], H - 0.65, H + 0.25), fid);
+    LMK.put(matCyanGlass,   ext([safeInset(ring, 1.2)], H + 0.15, H + 0.42), fid);
   });
 
   /* SEQUIS TOWER PODIUM WINGS & SEQUIS CENTER */
@@ -949,7 +1171,7 @@ export function initScbdSemanggi(ctx) {
      6) LAUNCH COMPREHENSIVE SCBD DISTRICT, ASHTA, PARKS, EAST SCBD & STREETSCAPE!
      ========================================================================= */
   initScbdDistrictEnv(ctx, {
-    scaleR, rectFrameOf, hollowRim, addCleanCrown, addVerticalFins,
+    scaleR, rectFrameOf, hollowRim, addCleanCrown, addVerticalFins, addEdgeFins,
     matScbdSilver, matScbdWhite, matScbdCream, matScbdDark, matRoofMech,
     matTreasGlass, matIceGlass, matPewterGlass, matBronzeGlass, matIdxGlass,
     matSequisGlass, matAlilaGlass, matGreenTer, matScbdRimWarm, matScbdRimCool,

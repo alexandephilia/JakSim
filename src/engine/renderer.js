@@ -50,7 +50,7 @@ const U = {
   uHoverId: { value: -1 }, uHoverAmt: { value: 0 }, uHoverId2: { value: -1 }, uHoverAmt2: { value: 0 }, uLUTex: { value: null }, uSurfTex: { value: null }, uIsqC: { value: new THREE.Vector2(390, -1492) }, uGreenBlur: { value: null }, uVolOn: { value: 0 }, uShadowTex: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() }, uShadowBlend: { value: 0 }, uShadowTexel: { value: 1 / Math.max(1024, CFG.shadow) }, uShadowNrmBias: { value: 0.38 }, uShadowBias: { value: -0.0004 }, uShadowDepthSpan: { value: 1800 }, uVolCol: { value: new THREE.Color() }, uVolDir: { value: new THREE.Vector3(0, 0, -1) }, uSrcMode: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) },
   uSkyZenCol: { value: new THREE.Color(0.18, 0.45, 0.84) }, uSkyHorCol: { value: new THREE.Color(0.72, 0.78, 0.86) }, uMoonK: { value: 0 }, uOvercast: { value: 0 },
-  uLeafScale: { value: 1 }, uVeer: { value: 0 }, uHazeT: { value: 0 }, uWindTex: { value: null }, uWindOn: { value: 0 },
+  uLeafScale: { value: 1 }, uVeer: { value: 0 }, uHazeT: { value: 0 }, uWindTex: { value: null }, uWindOn: { value: 0 }, uWindArr: { value: null }, uWindArrOn: { value: 0 }, uWindIdx0: { value: 0 }, uWindIdx1: { value: 0 }, uWindMix: { value: 0 },
   uRainC: { value: new THREE.Vector3() }, uRainBox: { value: new THREE.Vector3(600, 260, 600) }, uRainOn: { value: 0 },
   uWeatherLUT: { value: null }, uWeatherLUTOn: { value: 0 },
   uCl: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 1, 0)) }, uClY: { value: 418 }, uClSun: { value: new THREE.Vector3(0, 1, 0) },
@@ -323,7 +323,7 @@ const GLSL_COMMON = `
 #define HAS_HEIGHT_SH 1
 uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
 uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex; uniform sampler2D uGreenBlur; uniform vec4 uMapXf; uniform vec3 uHoverCol;
-uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uLeafScale; uniform float uVeer; uniform sampler2D uWindTex; uniform float uWindOn;
+uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uLeafScale; uniform float uVeer; uniform sampler2D uWindTex; uniform float uWindOn; uniform highp sampler2DArray uWindArr; uniform float uWindArrOn; uniform float uWindIdx0; uniform float uWindIdx1; uniform float uWindMix;
 uniform sampler2D uWallPBR; uniform sampler2D uTilePBR; uniform sampler2D uInteriorAtlas; uniform sampler2D uWaterNormTex; uniform sampler2D uWaterReflTex; uniform mat4 uWaterReflMat; uniform float uWaterReflOn; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
 uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn;
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
@@ -507,6 +507,13 @@ float gustAt(vec2 p, float t){
 vec3 windBase(vec2 p){
   vec2 uv = (p - uMapXf.xy) / uMapXf.zw; vec2 d = normalize(uWind.xy);
   float ins = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * uWindOn;
+  if (uWindArrOn > 0.5) {
+    vec4 f0 = textureLod(uWindArr, vec3(uv, uWindIdx0), 0.0);
+    vec4 f1 = textureLod(uWindArr, vec3(uv, uWindIdx1), 0.0);
+    vec4 f = mix(f0, f1, uWindMix);
+    vec2 rg = (f.rg * 2.0 - 1.0) * 1.75;
+    return vec3(mix(d, rg, ins), f.b * ins);
+  }
   vec4 f = textureLod(uWindTex, uv, 0.0);
   return vec3(mix(d, f.rg, ins), f.b * ins);
 }
@@ -785,13 +792,29 @@ const gustAt = (x, z, t) => { const w = U.uWind.value, l = Math.hypot(w.x, w.y),
   const c1 = Math.max(0, Math.sin(a * 0.0115 + 0.7 * Math.sin(b * 0.0061 + 1.7))) * Math.max(0, Math.sin(b * 0.0089 + 0.6 * Math.sin(a * 0.0057)));
   const c2 = Math.max(0, Math.sin(a2 * 0.021 + 2.1 + 0.5 * Math.sin(b * 0.013))) * Math.max(0, Math.sin(b * 0.017 + 0.8 + 0.4 * Math.sin(a2 * 0.011)));
   return (c1 * c1 * 1.15 + c2 * c2 * 0.55) * (0.75 + 0.25 * Math.sin(t * 0.07)); };
-const WF = { cur: null, gw: 0, gh: 0, on: 0 }; /* diisi bagian MEDAN ANGIN; sampel bilinear identik dengan textureLod di GLSL */
+const WF = { cur: null, packed: null, i0: 0, i1: 0, mixW: 0, scale: 1.75, gw: 0, gh: 0, on: 0 }; /* diisi bagian MEDAN ANGIN; sampel bilinear identik dengan textureLod di GLSL */
 const _wbScratch = [0, 0, 0], _waScratch = [0, 0];
 const windBase = (x, z, out = _wbScratch) => { const w = U.uWind.value, l = Math.hypot(w.x, w.y) || 1, dx = w.x / l, dz = w.y / l;
   if (!WF.on) { out[0] = dx; out[1] = dz; out[2] = 0; return out; }
   const fx = (x - SX0) / SW * WF.gw - 0.5, fz = (z - SZ0) / SD * WF.gh - 0.5;
   if (fx < 0 || fz < 0 || fx > WF.gw - 1 || fz > WF.gh - 1) { out[0] = dx; out[1] = dz; out[2] = 0; return out; }
-  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, C = WF.cur, G = WF.gw;
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, G = WF.gw;
+  if (WF.packed) {
+    const P = WF.packed, stride = G * WF.gh * 4, o0 = WF.i0 * stride, o1 = WF.i1 * stride, mw = WF.mixW, sc = WF.scale;
+    const idx00 = (j * G + i) * 4, idx10 = idx00 + 4, idx01 = idx00 + G * 4, idx11 = idx01 + 4;
+    const w00 = (1 - u) * (1 - v), w10 = u * (1 - v), w01 = (1 - u) * v, w11 = u * v;
+    const s0x = (P[o0 + idx00] * w00 + P[o0 + idx10] * w10 + P[o0 + idx01] * w01 + P[o0 + idx11] * w11) / 255;
+    const s1x = (P[o1 + idx00] * w00 + P[o1 + idx10] * w10 + P[o1 + idx01] * w01 + P[o1 + idx11] * w11) / 255;
+    const s0y = (P[o0 + idx00 + 1] * w00 + P[o0 + idx10 + 1] * w10 + P[o0 + idx01 + 1] * w01 + P[o0 + idx11 + 1] * w11) / 255;
+    const s1y = (P[o1 + idx00 + 1] * w00 + P[o1 + idx10 + 1] * w10 + P[o1 + idx01 + 1] * w01 + P[o1 + idx11 + 1] * w11) / 255;
+    const s0t = (P[o0 + idx00 + 2] * w00 + P[o0 + idx10 + 2] * w10 + P[o0 + idx01 + 2] * w01 + P[o0 + idx11 + 2] * w11) / 255;
+    const s1t = (P[o1 + idx00 + 2] * w00 + P[o1 + idx10 + 2] * w10 + P[o1 + idx01 + 2] * w01 + P[o1 + idx11 + 2] * w11) / 255;
+    out[0] = ((s0x * (1 - mw) + s1x * mw) * 2 - 1) * sc;
+    out[1] = ((s0y * (1 - mw) + s1y * mw) * 2 - 1) * sc;
+    out[2] = s0t * (1 - mw) + s1t * mw;
+    return out;
+  }
+  const C = WF.cur;
   for (let k = 0; k < 3; k++) { const a = C[(j * G + i) * 3 + k], b2 = C[(j * G + i + 1) * 3 + k], c = C[((j + 1) * G + i) * 3 + k], d = C[((j + 1) * G + i + 1) * 3 + k]; out[k] = (a * (1 - u) + b2 * u) * (1 - v) + (c * (1 - u) + d * u) * v; }
   return out; };
 const windAt = (x, z, t, out = _waScratch) => { const B = windBase(x, z, _wbScratch), T = B[2], g = gustAt(x, z, t) * (1 - 0.55 * T);
@@ -1010,16 +1033,7 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
    Menggantikan 2-oktaf vnoise polos dengan pori beton/plester, nat/sambungan, dan gelombang genteng/seng nyata.
    ================================================================ */
 {
-  const mkPBR = (N, fn) => {
-    const d = new Uint8Array(N * N * 4);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const [r, g, b, a] = fn(x / N, y / N, x, y, N);
-      const o = (y * N + x) * 4;
-      d[o] = Math.max(0, Math.min(255, Math.round(r * 255)));
-      d[o + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
-      d[o + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
-      d[o + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
-    }
+  const mkPBRFromBytes = (d, N) => {
     const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.NoColorSpace;
@@ -1030,11 +1044,24 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
     t.needsUpdate = true;
     return t;
   };
+  const mkPBR = (N, fn) => {
+    const d = new Uint8Array(N * N * 4);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const [r, g, b, a] = fn(x / N, y / N, x, y, N);
+      const o = (y * N + x) * 4;
+      d[o] = Math.max(0, Math.min(255, Math.round(r * 255)));
+      d[o + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
+      d[o + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+      d[o + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
+    }
+    return mkPBRFromBytes(d, N);
+  };
+  const prePbr = ctx.PREBAKED?.pbr;
   const ph = (ix, iy, p) => { const x = ((ix % p) + p) % p, y = ((iy % p) + p) % p; const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
   const pvn = (u, v, p) => { const fx = u * p, fy = v * p, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
     const a = ph(ix, iy, p), b = ph(ix + 1, iy, p), c = ph(ix, iy + 1, p), d = ph(ix + 1, iy + 1, p); return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy; };
   const pfbm = (u, v, p0) => pvn(u, v, p0) * 0.5 + pvn(u, v, p0 * 2) * 0.28 + pvn(u, v, p0 * 4) * 0.14 + pvn(u, v, p0 * 8) * 0.08;
-  U.uWallPBR.value = mkPBR(512, (u, v) => {
+  U.uWallPBR.value = prePbr ? mkPBRFromBytes(prePbr.wall, 512) : mkPBR(512, (u, v) => {
     const macro = pfbm(u, v, 6), trowel = pfbm(u * 2 + 0.3, v * 2 + 0.7, 14), grit = pvn(u, v, 56) * 0.62 + pvn(u, v, 112) * 0.38;
     const hJoint = Math.min(Math.abs(((v * 4) % 1) - 0.5), 0.5), vJoint = Math.min(Math.abs(((u * 2 + Math.floor(v * 4) * 0.5) % 1) - 0.5), 0.5);
     const seam = (hJoint > 0.486 || vJoint > 0.492) ? 1 : 0;
@@ -1048,7 +1075,7 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
     const rough = Math.min(0.98, 0.56 + 0.34 * (1 - macro) + 0.22 * (grit - 0.5) + seam * 0.14 + (1 - streak) * 0.08);
     return [meso, micro, ao, rough];
   });
-  U.uTilePBR.value = mkPBR(256, (u, v) => {
+  U.uTilePBR.value = prePbr ? mkPBRFromBytes(prePbr.tile, 256) : mkPBR(256, (u, v) => {
     const col = Math.floor(u * 10), row = Math.floor(v * 8);
     const fu = (u * 10) % 1, fv = (v * 8) % 1;
     const wave = 0.5 + 0.5 * Math.sin((fu - 0.15) * Math.PI * 2);
@@ -1150,7 +1177,7 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
       [-4,  2, 0.11, 4.1], [ 5, -4, 0.09, 2.2], [-6, -3, 0.08, 5.4], [ 7,  5, 0.07, 1.1],
       [-8,  6, 0.055, 3.6], [11, -7, 0.042, 0.5], [-13, -9, 0.035, 2.7], [17, 11, 0.026, 4.8]
     ];
-    U.uWaterNormTex.value = mkPBR(256, (u, v) => {
+    U.uWaterNormTex.value = prePbr ? mkPBRFromBytes(prePbr.water, 256) : mkPBR(256, (u, v) => {
       const TAU = Math.PI * 2;
       let h = 0, dhdu = 0, dhdv = 0, curv = 0;
       for (let i = 0; i < WAVES.length; i++) {

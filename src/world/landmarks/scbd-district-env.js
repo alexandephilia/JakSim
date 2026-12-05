@@ -87,7 +87,7 @@ export function initScbdDistrictEnv(ctx, H) {
     patch, rep, spireM, stoneLM, w1Bronze, w1Champ, w1PO, w1Pool, woodLM,
   } = ctx;
   const {
-    scaleR, rectFrameOf, hollowRim, addCleanCrown, addVerticalFins,
+    scaleR, rectFrameOf, hollowRim, addCleanCrown, addVerticalFins, addEdgeFins,
     matScbdSilver, matScbdWhite, matScbdCream, matScbdDark, matRoofMech,
     matTreasGlass, matIceGlass, matPewterGlass, matBronzeGlass, matIdxGlass,
     matSequisGlass, matAlilaGlass, matGreenTer, matScbdRimWarm, matScbdRimCool,
@@ -731,8 +731,8 @@ export function initScbdDistrictEnv(ctx, H) {
     const H = 13.8;
     LMK.put(matScbdWhite,  ext([scaleR(ring, 0.995)], -0.15, H - 2.6), fid);
     LMK.put(matIceGlass,   ext([scaleR(ring, 1.002)], 1.2, 7.6), fid);
-    /* Crisp white structural mullions breaking up the retail showroom glazing */
-    addVerticalFins(rf, rf.L * 0.98, rf.W * 0.98, 0.4, H - 2.6, 9, 9, matScbdWhite, fid, 0.65, 0.55);
+    /* Crisp white structural mullions conforming strictly to L-shape edges (ZERO floating poles!) */
+    addEdgeFins(scaleR(ring, 1.002), 0.4, H - 2.6, 8.5, matScbdWhite, fid, 0.65, 0.55);
     /* Signature Electronic City royal-blue upper fascia band */
     LMK.put(matEcBlue,     ext([scaleR(ring, 1.008)], H - 2.8, H + 0.5), fid);
     LMK.put(matScbdWhite,  hollowParapet(ring, H + 0.2, H + 1.35, 0.10, 1.5), fid);
@@ -768,8 +768,8 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matHClubObs,   ext([scaleR(ring, 0.99)], -0.15, H), fid);
     LMK.put(matAshtaBrass, ext([scaleR(ring, 0.998)], 0.8, 1.4), fid);
     LMK.put(matAshtaBrass, ext([scaleR(ring, 0.998)], H - 1.2, H - 0.5), fid);
-    /* Vertical golden LED ribs wrapping the nightlife arena facade */
-    addVerticalFins(rf, rf.L * 0.97, rf.W * 0.97, 1.4, H - 1.2, 8, 8, matSoftEave, fid, 0.24, 0.42);
+    /* Vertical golden LED ribs conforming strictly to boomerang edges (ZERO floating courtyard poles!) */
+    addEdgeFins(scaleR(ring, 0.996), 1.4, H - 1.2, 6.2, matSoftEave, fid, 0.24, 0.42);
     /* Sculpted multi-stepped bright-white cantilevered wing roof conforming cleanly to the boomerang ring! */
     LMK.put(matHClubWhite, ext([scaleR(ring, 1.04)], H - 0.35, H + 0.85), fid);
     LMK.put(matHClubWhite, hollowParapet(ring, H + 0.70, H + 1.95, 0.35, 3.2), fid);
@@ -800,7 +800,7 @@ export function initScbdDistrictEnv(ctx, H) {
       for (let y = 10.2; y <= H - 1.5; y += 3.6) {
         LMK.put(matKusumaCream, ext([scaleR(ring, 0.985)], y, y + 1.15), fid);
       }
-      addVerticalFins(rf, rf.L * 0.975, rf.W * 0.975, 10.0, H, 5, 5, matKusumaCream, fid, 0.95, 1.05);
+      addEdgeFins(scaleR(ring, 0.985), 10.0, H, 5.6, matKusumaCream, fid, 0.85, 0.95);
       /* Unmistakable Mediterranean terracotta clay-tile hipped roof matching Satellite Image 3 & 5! */
       LMK.put(matKusumaTile, polyLimasan(scaleR(ring, 1.02), H - 0.1, Math.min(7.5, Math.min(rf.L, rf.W) * 0.26), 0.55, 5.5, 4), fid);
       if (hasPool) {

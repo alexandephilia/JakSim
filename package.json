@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 8098",
+    "compile:world": "node scripts/compile-world.mjs",
+    "prebuild": "node scripts/compile-world.mjs --if-stale",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 8098",
     "audit:perf": "node scripts/audit-invariants.mjs"

@@ -100,32 +100,46 @@ function packSurfPayload(ctx, G2) {
   };
 }
 
-async function runSurfWorker(payload) {
+async function runSurfWorker(ctx, g2) {
+  const payload = packSurfPayload(ctx, g2);
   if (typeof Worker !== 'undefined') {
     try {
       const worker = new Worker(new URL('../workers/surf.worker.js', import.meta.url), { type: 'module' });
+      const transfer = [
+        payload.bPts.buffer, payload.bOff.buffer, payload.bLen.buffer, payload.bTyp.buffer,
+        payload.bIsVilla.buffer, payload.bCX.buffer, payload.bCZ.buffer, payload.bH.buffer,
+        payload.lmPts.buffer, payload.lmOff.buffer, payload.lmLen.buffer, payload.lmH.buffer,
+        payload.linePts.buffer, payload.lineOff.buffer, payload.lineLen.buffer, payload.lineHW.buffer, payload.lineH.buffer,
+        payload.tXY.buffer, payload.tRad.buffer, payload.tH.buffer,
+      ];
       return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          worker.terminate();
+          reject(new Error('surf-worker timeout'));
+        }, 15000);
         worker.onmessage = (ev) => {
+          clearTimeout(timer);
           worker.terminate();
           if (ev.data?.ok) resolve(ev.data);
           else reject(new Error(ev.data?.error || 'surf-worker failed'));
         };
         worker.onerror = (err) => {
+          clearTimeout(timer);
           worker.terminate();
           reject(err);
         };
         worker.onmessageerror = (err) => {
+          clearTimeout(timer);
           worker.terminate();
           reject(err);
         };
-        // Clone (no transfer list) so main-thread fallback retains intact ArrayBuffers if worker fails
-        worker.postMessage(payload);
+        worker.postMessage(payload, transfer);
       });
     } catch (_) {
-      // Main-thread fallback
+      // Main-thread fallback repacks cleanly without duplicating buffers in the happy path
     }
   }
-  return buildSurfAndHeight(payload);
+  return buildSurfAndHeight(packSurfPayload(ctx, g2));
 }
 
 function saveSurfCache(metaTs, cacheTag, res, tier) {
@@ -170,8 +184,7 @@ export async function initSurfaceMaps(ctx) {
   }
 
   if (!res) {
-    const payload = packSurfPayload(ctx, g2);
-    res = await runSurfWorker(payload);
+    res = await runSurfWorker(ctx, g2);
     // Defer packing, gzip compression & OPFS/IDB write to browser idle time after shader compile & first frames
     saveSurfCache(META?.ts, cacheTag, res, tier);
   }

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "sha256": "ac747abcaefe5297bea1a6e64ce256bbc0cc623de8c02e1ccfc0e2378ee4119f",
+  "ts": "2026-12-05T04:52:30.000Z",
+  "wind": {
+    "gw": 353,
+    "gh": 571,
+    "nd": 8,
+    "scale": 1.75
+  },
+  "pbr": {
+    "wall": 512,
+    "tile": 256,
+    "water": 256
+  }
+}

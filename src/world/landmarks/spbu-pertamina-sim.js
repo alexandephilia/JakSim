@@ -60,22 +60,22 @@ export function initSpbuPertaminaSim(ctx) {
   const matTurf      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b7a38, roughness: 0.88, metalness: 0.01 }), 'spTurf',  { scale: 0.30, wetK: 0.28 });
   const matShopGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2c4b64, roughness: 0.06, metalness: 0.14 }), 'spShopG', { floorH: 3.4, bayW: 1.8, envBoost: 1.85, nightLit: 3.60 });
 
-  const matCanopyLed = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.16, emissive: 0xfff8ec, emissiveIntensity: 0.32 }), 'spCanLed', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(1.15, 1.10, 1.02) * (0.28 + 3.8 * smoothstep(0.02, 0.52, uNight));`);
-  });
-  const matEvLed = patch(new THREE.MeshStandardMaterial({ color: 0x8ef6ff, roughness: 0.16, emissive: 0x24d6ee, emissiveIntensity: 0.36 }), 'spEvLed', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(0.28, 1.65, 2.05) * (0.30 + 3.2 * smoothstep(0.02, 0.52, uNight));`);
-  });
-  const matWarmPorch = patch(new THREE.MeshStandardMaterial({ color: 0xffe4b0, roughness: 0.18, emissive: 0xffc055, emissiveIntensity: 0.24 }), 'spWrmL', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(1.85, 1.32, 0.62) * (0.14 + 3.1 * smoothstep(0.02, 0.52, uNight));`);
-  });
-  const matFloodLed = patch(new THREE.MeshStandardMaterial({ color: 0xfffaf0, roughness: 0.15, emissive: 0xfff2d6, emissiveIntensity: 0.25 }), 'spFldL', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(1.45, 1.38, 1.22) * (0.12 + 4.2 * smoothstep(0.02, 0.50, uNight));`);
-  });
+  const mkNightLed = (opts, colVec, dayV, nightV, e1 = 0.52) => {
+    const m = new THREE.MeshStandardMaterial(opts);
+    m.userData.uni = {
+      uNightEmiCol: { value: new THREE.Vector3(...colVec) },
+      uNightEmiRange: { value: new THREE.Vector4(dayV, nightV, 0.02, e1) },
+    };
+    return patch(m, 'nightEmi_shared', sh => {
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uNightEmiCol;\nuniform vec4 uNightEmiRange;');
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += uNightEmiCol * (uNightEmiRange.x + uNightEmiRange.y * smoothstep(uNightEmiRange.z, uNightEmiRange.w, uNight));`);
+    });
+  };
+  const matCanopyLed = mkNightLed({ color: 0xffffff, roughness: 0.16, emissive: 0xfff8ec, emissiveIntensity: 0.32 }, [1.15, 1.10, 1.02], 0.28, 3.8, 0.52);
+  const matEvLed     = mkNightLed({ color: 0x8ef6ff, roughness: 0.16, emissive: 0x24d6ee, emissiveIntensity: 0.36 }, [0.28, 1.65, 2.05], 0.30, 3.2, 0.52);
+  const matWarmPorch = mkNightLed({ color: 0xffe4b0, roughness: 0.18, emissive: 0xffc055, emissiveIntensity: 0.24 }, [1.85, 1.32, 0.62], 0.14, 3.1, 0.52);
+  const matFloodLed  = mkNightLed({ color: 0xfffaf0, roughness: 0.15, emissive: 0xfff2d6, emissiveIntensity: 0.25 }, [1.45, 1.38, 1.22], 0.12, 4.2, 0.50);
 
   /* ---------- Official & Authentic Brand Fascia + Price Totem Textures ---------- */
   const logoPertCanopy = mkOfficialLogoMat(ctx, 'pertamina', {

@@ -82,8 +82,12 @@ export async function initBenchHarness(ctx) {
     };
   }
 
-  // Wait briefly for loader transition
-  await sleep(600);
+  // Wait for Stage 1 hydration to complete before running full scenarios (still captures TTFI totalMs vs hydratedMs)
+  const w0 = performance.now();
+  while (!ctx.state.hydrationDone && performance.now() - w0 < 45000) {
+    await sleep(100);
+  }
+  await sleep(400);
 
   const dio = window.__dio;
   const inv0 = ctx.getResourceInventory();

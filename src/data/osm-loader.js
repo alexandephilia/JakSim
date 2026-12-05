@@ -157,7 +157,12 @@ function loop(){if(!on)return;const t=performance.now()/1000;
       if (!matchMedia('(prefers-reduced-motion:reduce)').matches && HTMLCanvasElement.prototype.transferControlToOffscreen) {
         try {
           sw = document.createElement('canvas'); sw.id = 'lsweep'; sw.setAttribute('aria-hidden', 'true'); cv.after(sw);
-          wk = new Worker(URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' })));
+          const blobUrl = URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' }));
+          try {
+            wk = new Worker(blobUrl);
+          } finally {
+            URL.revokeObjectURL(blobUrl);
+          }
           const oc2 = sw.transferControlToOffscreen();
           wk.postMessage({ t: 'init', c: oc2 }, [oc2]);
         } catch (e) { sw?.remove(); sw = wk = null; }

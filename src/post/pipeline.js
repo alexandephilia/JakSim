@@ -136,6 +136,8 @@ class SceneRenderPass extends Pass {
     renderer.setRenderTarget(this.rt);
     renderer.clear(true, true, false);
     renderer.render(this.scene, this.camera);
+    this.lastCalls = renderer.info.render.calls;
+    this.lastTris = renderer.info.render.triangles;
     renderer.autoClear = oldAutoClear;
     this.blitMat.uniforms.tCol.value = this.rt.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);

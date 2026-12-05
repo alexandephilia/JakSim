@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import './styles/main.css';
 import { initDom } from './core/dom.js';
 import { initOsmData } from './data/osm-loader.js';
@@ -44,6 +45,7 @@ import { initCameraPickingHud } from './ui/camera-picking-hud.js';
 import { initShadowsWindAQ } from './loop/shadows-wind-aq.js';
 import { initAudio } from './audio/audio-engine.js';
 import { initFrameLoop } from './loop/frame-loop.js';
+import { loadPrebakedAssets } from './core/compiled-loader.js';
 
 // css-ok: main.css sudah terpasang (import di atas dievaluasi lebih dulu); fonts-ok: font loader siap atau timeout 1,2 dtk
 document.documentElement.classList.add('css-ok');
@@ -93,23 +95,32 @@ document.documentElement.classList.add('css-ok');
 async function boot() {
   const _tBoot0 = performance.now();
   const _prof = [];
+  const _heapDeltas = [];
   const step = async (name, fn) => {
+    const h0 = performance.memory?.usedJSHeapSize || 0;
     const t0 = performance.now();
     const res = await fn();
+    const h1 = performance.memory?.usedJSHeapSize || 0;
     _prof.push([name, Math.round(performance.now() - t0)]);
+    if (h0 && h1) _heapDeltas.push([name, +((h1 - h0) / 1048576).toFixed(1), +(h1 / 1048576).toFixed(1)]);
     return res;
   };
   const ctx = {
-    state: {},
+    state: { hydrationDone: false },
     worldB: null,
     worldBPromise: null,
     // volCloudMat uses analytic C1 _vn3() and never samples uNoise3D — skip wasted 1M-hash CPU 3D texture build at boot
     cloudNoise3D: null,
     WORLD_ANCHORS: { seats: [], crosswalks: [], sidewalks: [], halteDecks: [], pklSpots: [] },
+    _pedY: new THREE.Vector3(0, 1, 0),
+    VEH: [], PEDS: [], EDGES: [], TRAINS: [], STOPS: [], VMESH: {}, TRAIN_MESHES: [],
+    AVIATION_MESHES: [], REAL_JETS: [],
   };
 
   await step('dom', () => initDom(ctx));
+  const prebakedPromise = loadPrebakedAssets(import.meta.env?.BASE_URL || './');
   await step('osmData', () => initOsmData(ctx));
+  ctx.PREBAKED = await prebakedPromise;
   await step('math', () => initMath(ctx));
   await step('renderer', () => initRenderer(ctx));
   await step('buildingMat', () => initBuildingMat(ctx));
@@ -118,48 +129,76 @@ async function boot() {
   await step('roads', () => initRoads(ctx));
   await step('osmBuildings', () => initOsmBuildings(ctx));
   await step('landmarkToolkit', () => initLandmarkToolkit(ctx));
-  await step('landmarks', () => {
+  await step('coreLandmarks', () => {
     initIstanaMA(ctx);
     initKatedralIstiqlalHI(ctx);
     initBantengWave1(ctx);
     initTomangCideng(ctx);
     initPodomoroCity(ctx);
-    initCentralPark(ctx);
-    initHeritageNorthWest(ctx);
-  });
-  await step('tamanAnggrek', () => initTamanAnggrekTrisakti(ctx));
-  await step('landmarks2', async () => {
-    initTanahAbangSlipi(ctx);
-    initRoxyGrogol(ctx);
     initMonasParkAndBI(ctx);
     initMonasSouthAndRing(ctx);
-    initThamrinNineHI(ctx);
-    initThamrinCorridor(ctx);
-    initKebonSirihHotels(ctx);
-    initSenayanGbkDpr(ctx);
-    initScbdSemanggi(ctx);
-    initBlokmCswMbloc(ctx);
-    initSudirmanKuninganGatsu(ctx);
-    initSemanggiQuadrant(ctx);
-    initJakselEnvDetails(ctx);
-    await initMonasHIPlazas(ctx);
   });
   await step('vegAndBakes', () => initVegetationAndBakes(ctx));
   await step('traffic', () => initTraffic(ctx));
-  await step('streetFurniture', () => initStreetFurniture(ctx));
   await step('surfaceMaps', () => initSurfaceMaps(ctx));
-  await step('transitDecor', () => initTransitDecor(ctx));
-  await step('trainsPedsLife', () => initTrainsPedsLife(ctx));
   await step('cloudsAviation', () => initCloudsAviationPrecip(ctx));
   await step('skyWeather', () => initSkyWeather(ctx));
   await step('postPipeline', () => initPostPipeline(ctx));
   await step('cameraHud', () => initCameraPickingHud(ctx));
   await step('shadowsWindAQ', () => initShadowsWindAQ(ctx));
-  await step('audio', () => initAudio(ctx));
   await step('frameLoop', () => initFrameLoop(ctx));
 
   const totalMs = Math.round(performance.now() - _tBoot0);
-  window.__bootProfile = { totalMs, steps: _prof, top: _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12), vegProf: window.__vegProf, flProf: window.__flProf };
+  window.__bootProfile = {
+    totalMs,
+    hydratedMs: null,
+    steps: _prof,
+    top: _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12),
+    heapDeltas: _heapDeltas,
+    vegProf: window.__vegProf,
+    flProf: window.__flProf,
+  };
+
+  // Stage 1: Budgeted post-reveal hydration (yields between modules so user can pan/zoom immediately)
+  const yieldFrame = () => new Promise(r => requestAnimationFrame(r));
+  const stage1Tasks = [
+    ['centralPark', () => initCentralPark(ctx)],
+    ['heritageNW', () => initHeritageNorthWest(ctx)],
+    ['tamanAnggrek', () => initTamanAnggrekTrisakti(ctx)],
+    ['tanahAbangSlipi', () => initTanahAbangSlipi(ctx)],
+    ['roxyGrogol', () => initRoxyGrogol(ctx)],
+    ['thamrinNineHI', () => initThamrinNineHI(ctx)],
+    ['thamrinCorridor', () => initThamrinCorridor(ctx)],
+    ['kebonSirihHotels', () => initKebonSirihHotels(ctx)],
+    ['senayanGbkDpr', () => initSenayanGbkDpr(ctx)],
+    ['scbdSemanggi', () => initScbdSemanggi(ctx)],
+    ['blokmCswMbloc', () => initBlokmCswMbloc(ctx)],
+    ['sudirmanKuninganGatsu', () => initSudirmanKuninganGatsu(ctx)],
+    ['semanggiQuadrant', () => initSemanggiQuadrant(ctx)],
+    ['jakselEnvDetails', () => initJakselEnvDetails(ctx)],
+    ['monasHIPlazas', () => initMonasHIPlazas(ctx)],
+    ['streetFurniture', () => initStreetFurniture(ctx)],
+    ['transitDecor', () => initTransitDecor(ctx)],
+    ['trainsPedsLife', () => initTrainsPedsLife(ctx)],
+    ['audio', () => initAudio(ctx)],
+  ];
+  (async () => {
+    for (const [name, fn] of stage1Tasks) {
+      await yieldFrame();
+      try {
+        await step(name, fn);
+      } catch (e) {
+        console.error(`[Stage1 ${name}]`, e);
+      }
+    }
+    const spEl = ctx.$?.('#sp');
+    if (spEl) spEl.textContent = (ctx.PEDS?.length || 0).toLocaleString('id-ID');
+    ctx.state.hydrationDone = true;
+    if (ctx.SH) ctx.SH.needStatic = true;
+    if (ctx.DYN) ctx.DYN.scanF = -999;
+    window.__bootProfile.hydratedMs = Math.round(performance.now() - _tBoot0);
+    window.__bootProfile.top = _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12);
+  })();
 }
 
 boot().catch(err => {

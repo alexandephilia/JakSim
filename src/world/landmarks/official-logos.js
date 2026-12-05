@@ -182,6 +182,10 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
   const glowCol = opts.glowCol || 'vec3(1.0, 0.98, 0.94)';
   const dayGlow = opts.dayGlow ?? 0.06;
   const nightGain = opts.nightGain ?? 1.55;
+  const _pv3 = s => {
+    const m = /vec3\s*\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/.exec(s || '');
+    return m ? new THREE.Vector3(+m[1] || 1, +m[2] || 1, +m[3] || 1) : new THREE.Vector3(1.0, 0.98, 0.94);
+  };
 
   const mat = new THREE.MeshStandardMaterial({
     map: tex,
@@ -194,11 +198,15 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
     polygonOffsetFactor: 0,
     polygonOffsetUnits: -6,
   });
+  mat.userData.uni = {
+    uLogoGlowCol: { value: _pv3(glowCol) },
+    uLogoGlow: { value: new THREE.Vector2(dayGlow, nightGain) },
+  };
 
-  const shaderKey = `offLogo_${dayGlow.toFixed(2)}_${nightGain.toFixed(2)}_${glowCol}`;
-  const patched = patch(mat, shaderKey, sh => {
+  const patched = patch(mat, 'offLogo_shared', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uLogoGlowCol;\nuniform vec2 uLogoGlow;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += diffuseColor.rgb * ${glowCol} * mix(${dayGlow.toFixed(3)}, ${nightGain.toFixed(3)}, smoothstep(0.06, 0.68, uNight));`);
+      totalEmissiveRadiance += diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y, smoothstep(0.06, 0.68, uNight));`);
   });
 
   _matCache.set(cacheKey, patched);

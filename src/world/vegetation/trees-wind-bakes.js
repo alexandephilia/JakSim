@@ -1490,6 +1490,33 @@ for (let i = TREES.length - 1; i >= 0; i--) { const [tx, tz] = TREES[i];
 _vpM('treeClear', _vpt); _vpt = performance.now();
 loaderSet('Medan angin…', 0.5); await tick0();
 { const _wt0 = performance.now(), CS = 16, GW = Math.ceil(SW / CS), GH = Math.ceil(SD / CS), N = GW * GH;
+  const preW = ctx.PREBAKED?.wind;
+  if (preW && preW.gw === GW && preW.gh === GH && preW.bytes?.byteLength === preW.nd * N * 4) {
+    const ND = preW.nd;
+    const texArr = new THREE.DataArrayTexture(preW.bytes, GW, GH, ND);
+    texArr.format = THREE.RGBAFormat;
+    texArr.type = THREE.UnsignedByteType;
+    texArr.magFilter = THREE.LinearFilter;
+    texArr.minFilter = THREE.LinearFilter;
+    texArr.wrapS = texArr.wrapT = THREE.ClampToEdgeWrapping;
+    texArr.generateMipmaps = false;
+    texArr.needsUpdate = true;
+    let last = 1e9;
+    WF.blend = an => {
+      if (Math.abs(an - last) < 0.015) return;
+      last = an;
+      const f = ((an / (Math.PI * 2)) % 1 + 1) % 1 * ND;
+      const i0 = Math.floor(f) % ND, i1 = (i0 + 1) % ND, w = f - Math.floor(f);
+      WF.i0 = i0; WF.i1 = i1; WF.mixW = w;
+      U.uWindIdx0.value = i0; U.uWindIdx1.value = i1; U.uWindMix.value = w;
+    };
+    Object.assign(WF, { packed: preW.bytes, scale: preW.scale || 1.75, gw: GW, gh: GH, on: 1 });
+    WF.blend(Math.atan2(U.uWind.value.y, U.uWind.value.x));
+    U.uWindArr.value = texArr;
+    U.uWindArrOn.value = 1;
+    U.uWindOn.value = 1;
+    window.__wf = { GW, GH, prebaked: true, ms: Math.round(performance.now() - _wt0) };
+  } else {
   const H = new Float32Array(N), DR = new Float32Array(N), SOL = new Uint8Array(N);
   const cell = (x, z) => [Math.floor((x - SX0) / CS), Math.floor((z - SZ0) / CS)];
   for (const r of REC.b) { const h = +r.h || 0; if (h < 7) continue; const ring = r._ring || pts2(r.r[0]); let x0, z0, x1, z1; if (r._bb) { [x0, z0, x1, z1] = r._bb; } else { x0 = 1e9; x1 = -1e9; z0 = 1e9; z1 = -1e9; for (const [x, z] of ring) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
@@ -1551,7 +1578,7 @@ loaderSet('Medan angin…', 0.5); await tick0();
     };
     if (queue.length) setTimeout(() => rIC(warmNext), 1800);
   }
-  window.__wf = { GW, GH, solid: SOL.reduce((a, b) => a + b, 0), ms: Math.round(performance.now() - _wt0) }; }
+  window.__wf = { GW, GH, solid: SOL.reduce((a, b) => a + b, 0), ms: Math.round(performance.now() - _wt0) }; } }
 _vpM('windField', _vpt); _vpt = performance.now();
 
 // tiap spesies 3 varian bentuk; tiap varian 2 LOD; instance dipartisi hi/lo/culled tiap kamera bergerak
