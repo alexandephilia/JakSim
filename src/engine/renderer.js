@@ -871,12 +871,14 @@ function patch(mat, key, fn, opt) {
     && key !== 'krl' && key !== 'flag' && key !== 'bird2' && key !== 'jktBrandSign'
     && !key.startsWith('gnd') && !key.startsWith('water') && !key.startsWith('tree') && !key.startsWith('ped') && !key.startsWith('veh');
   mat.userData._hasRkHook = _allowRk;
+  /* Airborne actors (jets, helicopters, birds) must NEVER be squashed to y=0 and rocketed upward by the building reveal wave! */
+  const _noRise = Boolean(opt?.noRise) || key === 'jet' || key === 'heli' || key === 'heliR' || key === 'bird2';
   mat.onBeforeCompile = function (sh) {
     const _m = this || mat;
     Object.assign(sh.uniforms, U);
     if (_m.userData?.uni) Object.assign(sh.uniforms, _m.userData.uni);
     if (_allowRk && !sh.uniforms.uRkEnable) sh.uniforms.uRkEnable = { value: 0.0 };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + '\nvarying vec3 vWPos;\nuniform vec4 uRise;\n' + (_allowRk ? 'uniform float uRkEnable;\nattribute vec4 aRkFade;\nvarying float vRkF;\n' : '')).replace('#include <project_vertex>', '#include <project_vertex>\n' + RISE_V + WPOS_V);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + '\nvarying vec3 vWPos;\nuniform vec4 uRise;\n' + (_allowRk ? 'uniform float uRkEnable;\nattribute vec4 aRkFade;\nvarying float vRkF;\n' : '')).replace('#include <project_vertex>', '#include <project_vertex>\n' + (_noRise ? '' : RISE_V) + WPOS_V);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (isPropTier ? '#define PROP_TIER 1\n' : '') + GLSL_COMMON + GLSL_FRAG + '\nvarying vec3 vWPos;\n' + (_allowRk ? 'uniform float uRkEnable;\nvarying float vRkF;\n' : ''));
     fn && fn(sh);
     if (_allowRk) {

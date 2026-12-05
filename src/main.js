@@ -31,7 +31,7 @@ import { initBlokmCswMbloc } from './world/landmarks/blokm-csw-mbloc.js';
 import { initSudirmanKuninganGatsu } from './world/landmarks/sudirman-kuningan-gatsu.js';
 import { initSemanggiQuadrant } from './world/landmarks/semanggi-quadrant.js';
 import { initJakselEnvDetails } from './world/streetscape/jaksel-env-details.js';
-import { initMonasHIPlazas } from './world/landmarks/monas-hi-plazas.js';
+import { initMonasHeroCore, initMonasHIPlazas } from './world/landmarks/monas-hi-plazas.js';
 import { initVegetationAndBakes } from './world/vegetation/trees-wind-bakes.js';
 import { initTraffic } from './sim/traffic.js';
 import { initStreetFurniture } from './world/streetscape/street-furniture.js';
@@ -136,8 +136,12 @@ async function boot() {
   await step('osmBuildings', () => initOsmBuildings(ctx));
   await step('landmarkToolkit', () => initLandmarkToolkit(ctx));
   await step('coreLandmarks', () => {
+    /* Build 100% of Monas Hero Core + Istana + Katedral + Istiqlal + Banteng + Bundaran HI Plaza in Stage 0
+       so Tugu Monas 132m, Silang Monas, Reflecting Pools, Istiqlal Minaret/Dome & HI appear INSTANTLY on Frame 1! */
     initIstanaMA(ctx);
     initKatedralIstiqlalHI(ctx);
+    initBantengWave1(ctx);
+    initMonasHeroCore(ctx);
     if (ctx.LMK?.bins?.size) ctx.LMK.flush();
   });
   await step('vegAndBakes', () => initVegetationAndBakes(ctx));
@@ -164,19 +168,24 @@ async function boot() {
   // Stage 1: Budgeted post-reveal hydration (yields between modules so user can pan/zoom immediately)
   const yieldFrame = () => new Promise(r => requestAnimationFrame(r));
   const stage1Tasks = [
-    ['bantengWave1', () => initBantengWave1(ctx)],
     ['tomangCideng', () => initTomangCideng(ctx)],
     ['podomoroCity', () => initPodomoroCity(ctx)],
     ['monasParkBI', () => initMonasParkAndBI(ctx)],
     ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
+    ['thamrinNineHI', () => initThamrinNineHI(ctx)],
+    ['thamrinCorridor', () => initThamrinCorridor(ctx)],
+    ['kebonSirihHotels', () => initKebonSirihHotels(ctx)],
+    ['lmkFlushCentral', () => {
+      if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+      ctx.rebuildPickIndex?.();
+      ctx.shadowRegistry?.markDirty?.();
+      if (ctx.SH) ctx.SH.needStatic = true;
+    }],
     ['centralPark', () => initCentralPark(ctx)],
     ['heritageNW', () => initHeritageNorthWest(ctx)],
     ['tamanAnggrek', () => initTamanAnggrekTrisakti(ctx)],
     ['tanahAbangSlipi', () => initTanahAbangSlipi(ctx)],
     ['roxyGrogol', () => initRoxyGrogol(ctx)],
-    ['thamrinNineHI', () => initThamrinNineHI(ctx)],
-    ['thamrinCorridor', () => initThamrinCorridor(ctx)],
-    ['kebonSirihHotels', () => initKebonSirihHotels(ctx)],
     ['senayanGbkDpr', () => initSenayanGbkDpr(ctx)],
     ['scbdSemanggi', () => initScbdSemanggi(ctx)],
     ['blokmCswMbloc', () => initBlokmCswMbloc(ctx)],

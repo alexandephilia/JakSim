@@ -238,6 +238,24 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
 }
 
+// 15. Phase 6: Raycast CPU-drop safety, airborne reveal-wave exemption, and Stage-0 Monas Hero Core
+{
+  const pk = fs.readFileSync('src/ui/camera-picking-hud.js', 'utf8');
+  if (!pk.includes('dropN') || !pk.includes('attrs.normal = undefined')) {
+    findings.push(`[PICK-NULL-GUARD] src/ui/camera-picking-hud.js missing dropped-attribute raycast guard`);
+  }
+  const rn = fs.readFileSync('src/engine/renderer.js', 'utf8');
+  if (!rn.includes("key === 'jet'") || !rn.includes('_noRise')) {
+    findings.push(`[AIR-REVEAL] src/engine/renderer.js missing airborne _noRise exemption for jet/heli/bird2`);
+  }
+  const mn = fs.readFileSync('src/main.js', 'utf8');
+  const clIdx = mn.indexOf("step('coreLandmarks'");
+  const clSlice = clIdx >= 0 ? mn.slice(clIdx, clIdx + 700) : '';
+  if (!clSlice.includes('initMonasHeroCore') || !clSlice.includes('ctx.LMK.flush()')) {
+    findings.push(`[BOOT-MONAS] src/main.js must build initMonasHeroCore + ctx.LMK.flush() inside Stage 0 coreLandmarks`);
+  }
+}
+
 console.log('=== JakSim Performance & Lifecycle Invariant Audit ===');
 for (const w of warnings) console.log(w);
 for (const f of findings) console.log(f);

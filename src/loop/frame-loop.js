@@ -16,7 +16,7 @@ function renderWaterReflection() {
 let _rafId = 0, _lastRenderT = 0, _lastRafT = 0, _dispMs = 16.67, _dispN = 0, _airHiddenInCel = false, _wbIdleStartMs = 0;
 let _faultBurst = 0, _faultWindowStart = 0, _lastFaultMsg = '';
 const _sim = {
-  trAcc: 0, trLastN: 0, trInit: false,
+  trAcc: 0, trLastN: 0, trInit: false, airInit: false,
   tnAcc: 0.016, pedAcc: 0.022, livAcc: 0.012, airAcc: 0.032,
   bgSlot: 0, bgDt: new Float32Array(6),
 };
@@ -440,9 +440,10 @@ function tickBody(rafNow) {
       ctx.stepLivingCity?.(sDt);
     }
     _sim.airAcc = Math.min(_sim.airAcc + dt, 0.12);
-    if (dt === 0 || _sim.airAcc >= 0.048) {
-      const sDt = dt === 0 ? 0 : _sim.airAcc;
+    if (!_sim.airInit || dt === 0 || _sim.airAcc >= 0.048) {
+      const sDt = (!_sim.airInit || dt === 0) ? 0 : _sim.airAcc;
       _sim.airAcc = 0;
+      _sim.airInit = true;
       stepAirAndWater(sDt, t);
     }
     _airHiddenInCel = false;
@@ -1023,7 +1024,7 @@ const __prepMs = Math.round(performance.now() - __fl0);
 const __wt0 = performance.now();
 try {
   if (renderer.compileAsync) {
-    await Promise.race([renderer.compileAsync(scene, ortho), new Promise(r => setTimeout(r, 350))]);
+    await Promise.race([renderer.compileAsync(scene, ortho), new Promise(r => setTimeout(r, 200))]);
   } else {
     renderer.compile(scene, ortho);
   }
@@ -1058,7 +1059,7 @@ try {
 window.__flProf = { prepMs: __prepMs, compileMs: window.__compileMs, warmupTickMs: Math.round(performance.now() - __tk0) };
 await new Promise(r => requestAnimationFrame(r));
 loaderSet('Menyiapkan tampilan…', 0.99); await tick0();
-if (document.fonts && document.fonts.ready) { try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 700))]); } catch (e) {} }
+if (document.fonts && document.fonts.ready) { try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 120))]); } catch (e) {} }
 await tick0();
 loaderSet('Siap', 1);
 {
@@ -1072,13 +1073,13 @@ loaderSet('Siap', 1);
       try {
         const r0 = performance.now(), cx = CAM.cur.x, cz = CAM.cur.z, R1 = viewH(CAM.cur.zoom) * Math.max(1, Math.max(1, innerWidth) / Math.max(1, innerHeight)) * 0.8 + 320, hasI = 'intensity' in sun.shadow, shI = hasI ? sun.shadow.intensity : 1;
         U.uRise.value.set(0, cx, cz, 260);
-        const rise = () => { const k = Math.min(1, (performance.now() - r0) / 1700), e = 1 - Math.pow(1 - k, 3); U.uRise.value.x = e * R1; if (hasI) sun.shadow.intensity = shI * (0.25 + 0.75 * e);
+        const rise = () => { const k = Math.min(1, (performance.now() - r0) / 900), e = 1 - Math.pow(1 - k, 3); U.uRise.value.x = e * R1; if (hasI) sun.shadow.intensity = shI * (0.25 + 0.75 * e);
           if (k < 1) requestAnimationFrame(rise); else { U.uRise.value.x = 1e9; if (hasI) sun.shadow.intensity = shI; } };
         requestAnimationFrame(rise);
       } catch (e) { U.uRise.value.x = 1e9; }
     }
-    if (ld) { ld.classList.add('reveal'); setTimeout(() => { try { LMAP.dispose?.(); } catch (e) {} ld.remove(); }, REDUCED ? 0 : 1700); }
-    try { animate('.ui', { opacity: [0, 1], scale: [REDUCED ? 1 : 0.92, 1] }, { delay: stagger(0.08, { startDelay: REDUCED ? 0.15 : 0.9 }), type: 'spring', stiffness: 420, damping: 22 }); } catch (e) { document.querySelectorAll('.ui').forEach(el => { el.style.opacity = '1'; }); }
+    if (ld) { ld.classList.add('reveal'); setTimeout(() => { try { LMAP.dispose?.(); } catch (e) {} ld.remove(); }, REDUCED ? 0 : 900); }
+    try { animate('.ui', { opacity: [0, 1], scale: [REDUCED ? 1 : 0.92, 1] }, { delay: stagger(0.06, { startDelay: REDUCED ? 0.1 : 0.35 }), type: 'spring', stiffness: 420, damping: 22 }); } catch (e) { document.querySelectorAll('.ui').forEach(el => { el.style.opacity = '1'; }); }
     try { placeScrim(); } catch (e) {}
   };
   /* Hard failsafe: #loader tidak boleh pernah terkunci permanen di "OK" walau tab sempat throttled / backgrounded atau ada error pasca-warmup */
@@ -1091,7 +1092,7 @@ loaderSet('Siap', 1);
   }, 3500);
   requestAnimationFrame(async () => {
     try {
-      /* [LOADER v2] 1) Sample 4 live frames (capped at 350ms wall time) for truthful reveal calibration */
+      /* [LOADER v2] 1) Sample 2 live frames (capped at 100ms wall time) for truthful reveal calibration without delaying initial reveal */
       _workSamples.length = 0;
       clock.getDelta();
       try { tick(); } catch (err) { console.error('[Reveal tick error]', err); }
@@ -1099,7 +1100,7 @@ loaderSet('Siap', 1);
       let wasHidden = document.hidden;
       const tGate0 = performance.now();
       let tPrev = tGate0;
-      for (let i = 0; i < 4 && (performance.now() - tGate0) < 350; i++) {
+      for (let i = 0; i < 2 && (performance.now() - tGate0) < 100; i++) {
         await new Promise(r => requestAnimationFrame(r));
         if (document.hidden) wasHidden = true;
         const tn = performance.now();

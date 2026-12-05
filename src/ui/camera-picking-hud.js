@@ -183,7 +183,10 @@ function rebuildPickIndex() {
     const m = PICK[i];
     if (!m || !m.geometry || !m.geometry.attributes?.aMeta) continue;
     const g = m.geometry;
-    if (!g.boundingBox) g.computeBoundingBox();
+    if (!g.boundingBox) {
+      if (!g.attributes.position?.array) continue;
+      g.computeBoundingBox();
+    }
     if (!g.boundingBox || g.boundingBox.isEmpty()) continue;
     m.updateMatrixWorld();
     const box = g.boundingBox.clone().applyMatrix4(m.matrixWorld);
@@ -209,12 +212,31 @@ function pickAll(sx, sy) {
   }
   if (!_pickCands.length) return [];
   if (_pickCands.length > 1) _pickCands.sort(_cmpPickCand);
-  for (let i = 0; i < _pickCands.length; i++) ray.intersectObject(_pickCands[i].m, false, _pickHits);
+  for (let i = 0; i < _pickCands.length; i++) {
+    const m = _pickCands[i].m;
+    const g = m.geometry;
+    const attrs = g?.attributes;
+    if (!attrs?.position?.array || !attrs?.aMeta?.array || (g.index && !g.index.array)) continue;
+    /* Guard Three.js r180 checkGeometryIntersection against CPU-dropped normal/uv/uv1 arrays (null[idx] crash!) */
+    const dropN = attrs.normal && !attrs.normal.array ? attrs.normal : null;
+    const dropU = attrs.uv && !attrs.uv.array ? attrs.uv : null;
+    const dropU1 = attrs.uv1 && !attrs.uv1.array ? attrs.uv1 : null;
+    if (dropN) attrs.normal = undefined;
+    if (dropU) attrs.uv = undefined;
+    if (dropU1) attrs.uv1 = undefined;
+    try {
+      ray.intersectObject(m, false, _pickHits);
+    } finally {
+      if (dropN) attrs.normal = dropN;
+      if (dropU) attrs.uv = dropU;
+      if (dropU1) attrs.uv1 = dropU1;
+    }
+  }
   if (_pickHits.length > 1) _pickHits.sort(_cmpPickHit);
   const out = [];
   for (let i = 0; i < _pickHits.length; i++) {
     const hit = _pickHits[i], a = hit.object.geometry.attributes.aMeta;
-    if (!a || !hit.face) continue;
+    if (!a || !a.array || !hit.face) continue;
     const id = Math.round(a.getX(hit.face.a));
     if (id >= 0 && !out.some(o => o.id === id)) out.push({ id, d: hit.distance });
     if (out.length > 5) break;

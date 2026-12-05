@@ -1610,26 +1610,20 @@ export async function initTraffic(ctx) {
     return P.a * (1 - Math.pow(v / v0, 4) - (ss / Math.max(gap, 0.18)) ** 2);
   };
 
-  /* Boot spawn seimbang ke SELURUH 3 wilayah (Jakpus 28%, Jakbar 30%, Jaksel 42%)! */
+  /* Camera-first fast boot spawn: seed 100% of Jakpus (Monas/Thamrin/HI) immediately for live Frame 1 traffic,
+     seed 35% of outer regions synchronously, and let stepTraffic backfill the rest organically over ~2s! */
   ctx.state.simT = 0;
-  const REG_WEIGHTS = [['jakpus', 0.28], ['jakbar', 0.30], ['jaksel', 0.42]];
+  const REG_WEIGHTS = [['jakpus', 0.30], ['jakbar', 0.12], ['jaksel', 0.16]];
   for (const t of BOOT_TYPES) {
-    const target = Math.ceil((CFG.traffic[t] || 60) * 1.15);
-    let made = 0;
+    const target = Math.ceil((CFG.traffic[t] || 60) * 1.0);
     for (const [rg, frac] of REG_WEIGHTS) {
       const regTarget = Math.ceil(target * frac);
       let regMade = 0, tries = 0;
-      while (regMade < regTarget && tries < regTarget * 2.4 && VEH.length < VEH_CAP) {
+      while (regMade < regTarget && tries < regTarget * 2.0 && VEH.length < VEH_CAP) {
         tries++;
         const add = spawn(t, false, false, regTarget - regMade, rg);
         regMade += add;
-        made += add;
       }
-    }
-    let tries = 0;
-    while (made < target && tries < target * 1.6 && VEH.length < VEH_CAP) {
-      tries++;
-      made += spawn(t, false, false, target - made, null);
     }
   }
 

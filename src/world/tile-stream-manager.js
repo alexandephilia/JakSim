@@ -6,6 +6,12 @@ import * as THREE from 'three';
  */
 export function attachCpuDropOnUpload(geometry, keepForPicking = false) {
   if (!geometry || !geometry.attributes) return geometry;
+  if (!geometry.boundingBox && geometry.attributes.position?.array) {
+    geometry.computeBoundingBox();
+  }
+  if (!geometry.boundingSphere && geometry.attributes.position?.array) {
+    geometry.computeBoundingSphere();
+  }
   const attrs = geometry.attributes;
   for (const name in attrs) {
     if (keepForPicking && (name === 'position' || name === 'aMeta')) continue;
