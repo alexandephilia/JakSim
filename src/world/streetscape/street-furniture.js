@@ -1151,7 +1151,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         float _rimS = pow(1.0 - clamp(dot(_Ns, _Vs), 0.0, 1.0), 2.4);
         reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * _canopyM * _litS * (0.42 + 0.58 * _rimS);
       }`);
-  }), Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
+  }, { tier: 'prop' }), Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
   const streetDepthMat = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), 'streetD', streetFadeV);
   { /* permukaan lahan: quad atas saja (2 segitiga), digabung per petak 840 m, bukan kotak 12 segitiga per sel (terukur 1 jt segitiga → ±170 rb) */
     const byC = new Map(); for (const q of I.turf) { const k = Math.floor(q[0] / 840) + ',' + Math.floor(q[2] / 840); if (!byC.has(k)) byC.set(k, []); byC.get(k).push(q); }

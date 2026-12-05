@@ -267,7 +267,7 @@ function genTree(S, seed, lod) {
       const az = j * 2.39996 + rnd() * 0.7, el = S.pElev + (rnd() - 0.5) * 0.3, dir = V(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).lerp(at.d, S.column ? 0 : 0.15);
       const len = H * S.pLen * (0.75 + rnd() * 0.5) * (S.column ? 1 - 0.5 * ft : 1), ph1 = rnd() * 6.28, r0 = S.r * (S.column ? 0.22 : 0.55) * (1 - 0.4 * ft), w0 = wT(at.p.y);
       const pP = grow(at.p, dir, len, 4, S.droop, 0.3); const wP = i => 0.26 * S.flex * (i / 4) * (len / 5);
-      if (lod < 2 || j < 3) tube(sub(pP), sub(pP.map((_, i) => r0 * (1 - 0.7 * i / 4))), radS[1], sub(pP.map((_, i) => [w0, wP(i), 0])), ph1, 0, false); /* jauh: hanya 3 cabang primer bawah yang terlihat di bawah gumpalan */ if (lod === 2 && S.column && j % 2) continue;
+      if (lod < 2) tube(sub(pP), sub(pP.map((_, i) => r0 * (1 - 0.7 * i / 4))), radS[1], sub(pP.map((_, i) => [w0, wP(i), 0])), ph1, 0, false); if (lod === 2 && S.column && j % 2) continue;
       for (let k = 0; k < S.nS; k++) {
         const t2 = 0.35 + 0.65 * (k + rnd() * 0.6) / S.nS, a2 = along(pP, Math.min(0.99, t2)), ph2 = rnd() * 6.28;
         const d2 = a2.d.clone().applyAxisAngle(V(rnd() - 0.5, 1, rnd() - 0.5).normalize(), (rnd() - 0.5) * 2.2); d2.y += S.column ? -0.4 : 0.25; d2.normalize();
@@ -294,7 +294,7 @@ function genTree(S, seed, lod) {
     // daun: kartu cluster, normal dibengkokkan ke arah luar tajuk (shading volumetrik), AO interior tajuk
     const cc = clusters.reduce((a, q) => a.add(q.c), V(0, 0, 0)).multiplyScalar(1 / Math.max(1, clusters.length)); let cr = 0; clusters.forEach(q => cr = Math.max(cr, q.c.distanceTo(cc))); cr = Math.max(cr, 1);
     if (lod === 2 && clusters.length) { /* [ZOOM-OUT CUTOUT CARDS] Gabung klaster ujung jadi K lobus makro -> lanjut ke loop kartu leafAtlas (nol bola/blob mulus!) */
-      const K = Math.min(clusters.length, Math.max(4, Math.min(6, Math.round(clusters.length / 4)))), seeds = [clusters[0]];
+      const K = Math.min(clusters.length, Math.max(3, Math.min(4, Math.round(clusters.length / 5)))), seeds = [clusters[0]];
       while (seeds.length < K) { let best = null, bd = -1; for (const q of clusters) { let d = 1e9; for (const s0 of seeds) d = Math.min(d, q.c.distanceTo(s0.c)); if (d > bd) { bd = d; best = q; } } seeds.push(best); }
       const grp = seeds.map(() => []); for (const q of clusters) { let bi = 0, bd = 1e9; seeds.forEach((s0, i) => { const d = q.c.distanceTo(s0.c); if (d < bd) { bd = d; bi = i; } }); grp[bi].push(q); }
       const merged = [];
@@ -1584,7 +1584,7 @@ _vpM('windField', _vpt); _vpt = performance.now();
 // Hybrid static GPU-resident trees:
 // - TREE_FAR_CITY: city-wide LOD2 grouped by species only (<= 32 draw calls total, used at overview & CITYSH)
 // - TREE_TILES (1200 m): per-tile nearMeshes (sp x var) & farMeshes (sp) with tight AABB boundingSpheres for zoomed-in / perspective views
-const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ = 1200;
+const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ = 650;
 {
   const Q = new THREE.Quaternion(), E = new THREE.Euler(), _pV = new THREE.Vector3(), _sV = new THREE.Vector3();
   const byTile = new Map();
@@ -1747,7 +1747,7 @@ function updateTreeLOD(force) {
   for (let i = 0; i < TREE_TILES.length; i++) {
     const tile = TREE_TILES[i];
     const ppmEff = pP > 0.001 ? ppmBase * (1 + pP * (dRef / Math.max(1, Math.hypot(tile.cx - cx, cy, tile.cz - cz)) - 1)) : ppmBase;
-    const useNear = ppmEff >= 1.15;
+    const useNear = ppmEff >= 2.25;
     tile._wantNear = useNear;
     if (useNear) { anyNear = true; TREE_STATS[1] += tile.count; }
     else TREE_STATS[2] += tile.count;

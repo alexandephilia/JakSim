@@ -564,7 +564,7 @@ addEventListener('resize', () => {
 
 const clock = new THREE.Clock(); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; ctx.state.frame = 0; let lastG = null;
 /* ---------- AQ 2.2: ANTI-PANIC GOVERNOR + EXT_disjoint_timer_query_webgl2 8-QUERY RING ---------- */
-const AQ = { t0: performance.now(), last: performance.now(), acc: 0, n: 0, lvl: 0, good: 0, off: /noaq/.test(location.search), base: { vol: CFG.vol, ao: CFG.ao, dynEvery: CFG.dynEvery, volN: CFG.volN, cloudSteps: CFG.cloudSteps, cloudMaxPerPx: CFG.cloudMaxPerPx, cirrusLayers: CFG.cirrusLayers }, floor: 0, upAt: -1e9, aoK: CFG.ao ? 1 : 0, volK: CFG.vol ? 1 : 0, gpuMs: 0, shadowGpuMs: 0, postGpuMs: 0, gpuAcc: 0, gpuN: 0 };
+const AQ = { t0: performance.now(), last: performance.now(), acc: 0, n: 0, lvl: 0, good: 0, off: /noaq/.test(location.search), base: { vol: CFG.vol, ao: CFG.ao, dynEvery: CFG.dynEvery, volN: CFG.volN, cloudSteps: CFG.cloudSteps, cloudMaxPerPx: CFG.cloudMaxPerPx, cirrusLayers: CFG.cirrusLayers }, floor: 0, upAt: -1e9, aoK: CFG.ao ? 1 : 0, volK: CFG.vol ? 1 : 0, gpuMs: 0, shadowGpuMs: 0, postGpuMs: 0, passGpuMs: {}, gpuAcc: 0, gpuN: 0 };
 const _gpuGl = renderer.getContext();
 let _gpuTimerExt = null;
 try {
@@ -583,7 +583,7 @@ function gpuTimerReset() {
   _gpuRing.length = 0;
   _gpuCursor = 0;
   _gpuActive = -1;
-  AQ.gpuMs = 0; AQ.shadowGpuMs = 0; AQ.postGpuMs = 0; AQ.gpuAcc = 0; AQ.gpuN = 0;
+  AQ.gpuMs = 0; AQ.shadowGpuMs = 0; AQ.postGpuMs = 0; AQ.passGpuMs = {}; AQ.gpuAcc = 0; AQ.gpuN = 0;
 }
 if (renderer.domElement) {
   renderer.domElement.addEventListener('webglcontextlost', () => { gpuTimerReset(); }, false);
@@ -606,6 +606,7 @@ function _gpuTimerPoll() {
         const ns = _gpuGl.getQueryParameter(slot.q, _gpuGl.QUERY_RESULT);
         const ms = ns * 1e-6;
         if (Number.isFinite(ms) && ms >= 0 && ms < 250) {
+          AQ.passGpuMs[slot.tag] = +(AQ.passGpuMs[slot.tag] > 0 ? AQ.passGpuMs[slot.tag] * 0.85 + ms * 0.15 : ms).toFixed(2);
           if (slot.tag === 'shadow') {
             AQ.shadowGpuMs = AQ.shadowGpuMs > 0 ? AQ.shadowGpuMs * 0.85 + ms * 0.15 : ms;
           } else if (slot.tag === 'post') {
@@ -613,9 +614,13 @@ function _gpuTimerPoll() {
             const tot = AQ.shadowGpuMs + AQ.postGpuMs;
             AQ.gpuMs = AQ.gpuMs > 0 ? AQ.gpuMs * 0.85 + tot * 0.15 : tot;
             AQ.gpuAcc += tot; AQ.gpuN++;
-          } else {
-            AQ.gpuMs = AQ.gpuMs > 0 ? AQ.gpuMs * 0.88 + ms * 0.12 : ms;
-            AQ.gpuAcc += ms; AQ.gpuN++;
+          } else if (slot.tag === 'grade') {
+            let pSum = 0;
+            for (const k of ['scene', 'gtao', 'sscs', 'vol', 'taa', 'cloud', 'bloom', 'bokeh', 'grade']) pSum += (AQ.passGpuMs[k] || 0);
+            AQ.postGpuMs = AQ.postGpuMs > 0 ? AQ.postGpuMs * 0.85 + pSum * 0.15 : pSum;
+            const tot = AQ.shadowGpuMs + AQ.postGpuMs;
+            AQ.gpuMs = AQ.gpuMs > 0 ? AQ.gpuMs * 0.85 + tot * 0.15 : tot;
+            AQ.gpuAcc += tot; AQ.gpuN++;
           }
         }
       }
@@ -630,8 +635,8 @@ function gpuTimerBegin(tag = 'post') {
   _gpuTimerPoll();
   if (!_gpuTimerExt || _gpuActive >= 0) return false;
   try {
-    if (_gpuRing.length < 8) {
-      for (let i = _gpuRing.length; i < 8; i++) {
+    if (_gpuRing.length < 24) {
+      for (let i = _gpuRing.length; i < 24; i++) {
         const q = _gpuGl.createQuery();
         if (!q) { gpuTimerReset(); _gpuTimerExt = null; return false; }
         _gpuRing.push({ q, pending: false, disjoint: false, tag: 'post' });
@@ -700,7 +705,7 @@ function applyQ(l) {
     : l >= 1 ? Math.min(AQ.base.volN, Math.max(8, AQ.base.volN - 2))
     : AQ.base.volN;
   CFG.dynEvery = AQ.base.dynEvery + (l >= 2 ? 2 : l >= 1 ? 1 : 0);
-  CFG.cloudSteps = l >= 3 ? Math.max(48, Math.round(AQ.base.cloudSteps * 0.60)) : l >= 2 ? Math.max(56, Math.round(AQ.base.cloudSteps * 0.74)) : l >= 1 ? Math.max(64, Math.round(AQ.base.cloudSteps * 0.86)) : AQ.base.cloudSteps;
+  CFG.cloudSteps = l >= 3 ? Math.max(18, Math.round(AQ.base.cloudSteps * 0.62)) : l >= 2 ? Math.max(22, Math.round(AQ.base.cloudSteps * 0.74)) : l >= 1 ? Math.max(26, Math.round(AQ.base.cloudSteps * 0.86)) : AQ.base.cloudSteps;
   CFG.cloudMaxPerPx = l >= 3 ? 2 : AQ.base.cloudMaxPerPx;
   CFG.cirrusLayers = l >= 2 ? 1 : AQ.base.cirrusLayers;
   if (cloudOvlPass?.setScale) cloudOvlPass.setScale(l >= 3 ? 0.78 : l >= 2 ? 0.85 : l >= 1 ? 0.92 : 1.0);
@@ -743,6 +748,31 @@ function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
   gtao.blendIntensity = aoBase * AQ.aoK * (1 - U.uCel.value); }
 const PROF = /prof/.test(location.search) ? (window.__prof = {}) : null;
 const PROF_RING = PROF ? (window.__profStats = {}) : null;
+if (PROF && composer?.passes) {
+  const _passTags = new Map([
+    [ctx.weatherLutPass, 'wlut'], [ctx.renderPass, 'scene'], [gtao, 'gtao'],
+    [sscsPass, 'sscs'], [volPass, 'vol'], [ctx.taa, 'taa'],
+    [cloudOvlPass, 'cloud'], [ctx.bloom, 'bloom'], [ctx.BOKEH_PASS, 'bokeh'], [GRADE, 'grade']
+  ]);
+  for (const p of composer.passes) {
+    const tag = _passTags.get(p);
+    if (!tag || typeof p.render !== 'function') continue;
+    const orig = p.render.bind(p);
+    p.render = (ren, wb, rb, dt, ma) => {
+      const ok = !ctx.state.__warming && gpuTimerBegin(tag);
+      try { return orig(ren, wb, rb, dt, ma); }
+      finally { if (ok) gpuTimerEnd(); }
+    };
+  }
+  const origCompose = composer.render.bind(composer);
+  composer.render = (dt) => {
+    if (!gtao?.enabled) AQ.passGpuMs.gtao = 0;
+    if (!sscsPass?.enabled) AQ.passGpuMs.sscs = 0;
+    if (U.uVolOn.value < 0.5) AQ.passGpuMs.vol = 0;
+    if (!cloudOvlPass?.enabled) AQ.passGpuMs.cloud = 0;
+    return origCompose(dt);
+  };
+}
 ctx.state._pt = 0;
 const pm = k => {
   if (!PROF) return;
@@ -785,7 +815,8 @@ function getResourceInventory() {
   addRt('vol.rtB', volPass?.rtB);
   addRt('taa.h0', ctx.taa?.hist?.[0]);
   addRt('taa.h1', ctx.taa?.hist?.[1]);
-  addRt('cloudOvl.rt', cloudOvlPass?.rt);
+  addRt('cloudOvl.rt', cloudOvlPass?.rtCloud);
+  addRt('cloudOvl.cir', cloudOvlPass?.rtCirrus);
   addRt('bloom.pre', ctx.bloom?.rtPre);
   if (ctx.bloom?.rts) ctx.bloom.rts.forEach((r, i) => addRt(`bloom.mip${i}`, r));
   addRt('bokeh.pre', ctx.BOKEH_PASS?.rtPre);
@@ -797,7 +828,7 @@ function getResourceInventory() {
     usedJSHeapMB: +(performance.memory.usedJSHeapSize / 1048576).toFixed(1),
     totalJSHeapMB: +(performance.memory.totalJSHeapSize / 1048576).toFixed(1),
   } : null;
-  const meshStats = [];
+  const meshStats = [], keyTotals = new Map();
   scene.traverseVisible(o => {
     if (!o.isMesh || !o.geometry) return;
     const g = o.geometry;
@@ -806,28 +837,33 @@ function getResourceInventory() {
     const tris = Math.round(baseTris * inst);
     if (tris > 0) {
       const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      const k = m?.customProgramCacheKey?.() || m?.type || '';
+      const kt = keyTotals.get(k) || { key: k, calls: 0, tris: 0 };
+      kt.calls++; kt.tris += tris;
+      keyTotals.set(k, kt);
       meshStats.push({
         name: o.name || o.userData?.name || o.userData?.label || (o.userData?.isTreeLOD ? 'treeLOD' : (o.userData?.bldgMod ? 'bldgMod' : '')),
         type: o.isInstancedMesh ? 'InstancedMesh' : o.type,
         inst,
         tris,
         mat: m?.type || '',
-        key: m?.customProgramCacheKey?.() || '',
+        key: k,
       });
     }
   });
   meshStats.sort((a, b) => b.tris - a.tris);
+  const trisByKey = Array.from(keyTotals.values()).sort((a, b) => b.tris - a.tris).slice(0, 15);
   const progMap = new Map();
   const progs = renderer.info.programs || [];
   for (let i = 0; i < progs.length; i++) {
     const ck = String(progs[i].cacheKey || '');
-    const pref = ck.slice(0, 64);
-    progMap.set(pref, (progMap.get(pref) || 0) + 1);
+    const suf = ck.length > 72 ? ck.slice(-72) : ck;
+    progMap.set(suf, (progMap.get(suf) || 0) + 1);
   }
   const topProgramKeys = Array.from(progMap.entries())
-    .map(([prefix, count]) => ({ prefix, count }))
+    .map(([suffix, count]) => ({ suffix, count }))
     .sort((a, b) => b.count - a.count)
-    .slice(0, 15);
+    .slice(0, 18);
   return {
     render: {
       ...renderer.info.render,
@@ -839,7 +875,8 @@ function getResourceInventory() {
     rtCount: rts.length,
     totalRtMB: +totalRtMB.toFixed(2),
     rts,
-    topMeshes: meshStats.slice(0, 12),
+    topMeshes: meshStats.slice(0, 10),
+    trisByKey,
     topProgramKeys,
   };
 }

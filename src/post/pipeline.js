@@ -104,9 +104,13 @@ class WeatherLUTPass extends Pass {
         }`
     });
     this.q = new FullScreenQuad(this.mat);
+    this._lastT = -1e9;
   }
   setSize() {}
   render(renderer) {
+    const now = performance.now();
+    if (U.uWeatherLUT.value && now - this._lastT < 125 && U.uClPtr.value.w < 0.02) return;
+    this._lastT = now;
     const oldAC = renderer.autoClear;
     renderer.autoClear = false;
     renderer.setRenderTarget(this.rt);
@@ -309,18 +313,17 @@ const CITY_GLSL = `uniform sampler2D uCityShTex; uniform mat4 uCityShMat; unifor
           if (sc.x < 0.002 || sc.x > 0.998 || sc.y < 0.002 || sc.y > 0.998 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return -1.0;
           sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
           float o = uCityTexel * 0.75, zr = uRevZ > 0.5 ? (sc.z + uCityBias) : (sc.z - uCityBias);
-          return 0.25 * (shCmpV(zr, cityUnpack(textureLod(uCityShTex, sc.xy + vec2(-o, -o), 0.0))) + shCmpV(zr, cityUnpack(textureLod(uCityShTex, sc.xy + vec2(o, -o), 0.0)))
-                       + shCmpV(zr, cityUnpack(textureLod(uCityShTex, sc.xy + vec2(-o, o), 0.0))) + shCmpV(zr, cityUnpack(textureLod(uCityShTex, sc.xy + vec2(o, o), 0.0))));
+          return 0.5 * (shCmpV(zr, cityUnpack(textureLod(uCityShTex, sc.xy + vec2(-o, -o), 0.0)))
+                      + shCmpV(zr, cityUnpack(textureLod(uCityShTex, sc.xy + vec2(o, o), 0.0))));
         }
         uniform sampler2D uDynShTex; uniform mat4 uDynShMat; uniform float uDynOn, uDynTexel, uDynTexW, uDynBias;
-        float dynVisV(vec3 wp, vec3 sd){ /* [R1] objek bergerak di udara: 4 tap cukup (dihaluskan akumulasi temporal) */
+        float dynVisV(vec3 wp, vec3 sd){
           if (uDynOn < 0.5) return 1.0;
           vec4 sc = uDynShMat * vec4(wp + sd * uDynTexW * 1.5, 1.0);
           if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
           sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
-          float o = uDynTexel * 0.75, zr = uRevZ > 0.5 ? (sc.z + uDynBias) : (sc.z - uDynBias);
-          return 0.25 * (shCmpV(zr, cityUnpack(textureLod(uDynShTex, sc.xy + vec2(-o, -o), 0.0))) + shCmpV(zr, cityUnpack(textureLod(uDynShTex, sc.xy + vec2(o, -o), 0.0)))
-                       + shCmpV(zr, cityUnpack(textureLod(uDynShTex, sc.xy + vec2(-o, o), 0.0))) + shCmpV(zr, cityUnpack(textureLod(uDynShTex, sc.xy + vec2(o, o), 0.0))));
+          float zr = uRevZ > 0.5 ? (sc.z + uDynBias) : (sc.z - uDynBias);
+          return shCmpV(zr, cityUnpack(textureLod(uDynShTex, sc.xy, 0.0)));
         }`;
 class VolumetricPass extends Pass {
   constructor() {
@@ -935,6 +938,8 @@ class CloudOverlayPass extends Pass {
     this.clMerge = Array.from({ length: 12 }, () => new THREE.Vector4());
     this.clMergeIdx = new Int8Array(12).fill(-1);
     this._lastMT = 0;
+    this._lastClT = -1e9;
+    this._lastClCam = '';
     /* [WAVE 2 #2A] CPU-hoisted 42x12 RGBA32F Cloud Lobe Table (texel 40 = curFlat/curDens/curEdge/curDet, texel 41 = evapK/overcastK!) */
     this.lobeData = new Float32Array(42 * 12 * 4);
     this.lobeTex = new THREE.DataTexture(this.lobeData, 42, 12, THREE.RGBAFormat, THREE.FloatType);
@@ -1313,13 +1318,13 @@ class CloudOverlayPass extends Pass {
 
           /* Adaptive raymarch step invariant + tepi lembut velvety bebas kotak/blok + pelunakan kabut saat evaporasi! */
           float rayLen = tEnd - tStart;
-          float baseStep = mix(0.60, 0.48, smoothstep(0.35, 1.0, uZoom));
-          float stepSz = max(baseStep, rayLen / max(uClSteps - 4.0, 32.0));
+          float baseStep = mix(0.75, 0.58, smoothstep(0.35, 1.0, uZoom));
+          float stepSz = max(baseStep, rayLen / max(uClSteps * 0.85, 24.0));
           float effEdge = mix(_gEdge, clamp(_gEdge * 0.92, 1.08, 1.64), _gWS) * (1.0 + _gEvap * 0.45);
           float extK = mix(0.74, 1.14, _gWS) * (1.0 + 0.24 * rainOnly);
           float t = tStart + jC * stepSz;
-          for (int i = 0; i < 128; i++) {
-            if (float(i) >= uClSteps || t > tEnd || T < 0.025) break;
+          for (int i = 0; i < 48; i++) {
+            if (float(i) >= uClSteps || t > tEnd || T < 0.04) break;
             vec3 p = roL + rdL * t;
             float cd = shapeD(p);
             if (cd > 2.8) { t += max(cd * 0.78, stepSz); continue; }
@@ -1331,11 +1336,12 @@ class CloudOverlayPass extends Pass {
             float dens = pow(clamp(-d / max(w, 0.08), 0.0, 1.0), mix(1.04, 1.14, _gWS)) * mix(3.35, 4.35, _gWS) * effDens * boxFade;
             if (dens > 0.02) {
               vec3 pl = p + lL * 0.95;
-              float ndl = clamp((fullD(pl, shapeD(pl)) - d) / 0.95, -1.0, 1.0);
+              float ndl = clamp((shapeD(pl) - cd) / 0.95, -1.0, 1.0);
               float diff = pow(clamp(ndl * 0.55 + 0.45, 0.0, 1.0), 1.55);
               float L = 0.0; vec3 lp = p;
-              for (int j = 0; j < 4; j++) { if (float(j) >= uClShSteps) break; lp += lL * (1.65 + float(j) * 1.45); L += densLite(lp); }
-              L *= 3.8 / max(uClShSteps, 1.0);
+              int shN = int(min(uClShSteps, 2.0));
+              for (int j = 0; j < 2; j++) { if (j >= shN) break; lp += lL * (2.1 + float(j) * 1.9); L += densLite(lp); }
+              L *= 3.8 / max(float(shN), 1.0);
               /* Self-shadow & absorption fisik kuat pada awan hujan & badai -> perut hujan gelap dramatis, puncak anvil tetap bercahaya perak! */
               float shadow = exp(-L * mix(0.55, 0.96, heavyWx) * min(effDens, 3.0));
               float multiScat = (0.36 * exp(-L * 0.22) + 0.14 * exp(-L * 0.08)) * mix(1.0, 0.50, heavyWx);
@@ -1620,12 +1626,17 @@ class CloudOverlayPass extends Pass {
     /* FULL-RES COMPOSITE + NATIVE RETINA CIRROSTRATUS/CIRRUS ENGINE (C2 quintic silk FBM, Nyquist fwidth AA, 4 varied morphologies, ZERO slab/cell cutoff!) */
     this.blitNF = new THREE.Vector3(1, 8000, 1);
     this.blitTol = new THREE.Vector2(4, 0);
-    this.blitMat = new THREE.ShaderMaterial({
+    /* Half-res Cirrostratus/Cirrus RT (4x fewer pixels; updated on camera motion or 10 Hz when still) */
+    this.rtCirrus = new THREE.WebGLRenderTarget(4, 4, {
+      type: RT_TYPE, depthBuffer: false,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
+    });
+    this._lastCirT = -1e9;
+    this._lastCirCam = '';
+    this.cirrusMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
       uniforms: {
-        tCol: { value: null }, tCloud: { value: this.rtCloud.texture }, tDepth: { value: sceneDepthTex },
-        uCloudTx: { value: new THREE.Vector2(1 / 640, 1 / 360) },
-        uClNF: { value: this.blitNF }, uClTol: { value: this.blitTol }, uHasCloud: { value: 1 },
+        tDepth: { value: sceneDepthTex },
         uTime: U.uTime, uNight: U.uNight, uRevZ: U.uRevZ, uMapXf: U.uMapXf, uClY: U.uClY,
         uClPtr: U.uClPtr, uClPtrRad: U.uClPtrRad, uSkyZenCol: U.uSkyZenCol, uLampTex: U.uLampTex,
         uCloudCol: cloudU.uCloudCol, uSunTrue: cloudU.uSunTrue, uMoonTrue: cloudU.uMoonTrue,
@@ -1638,8 +1649,8 @@ class CloudOverlayPass extends Pass {
       },
       vertexShader: vs,
       fragmentShader: `
-        uniform sampler2D tCol, tCloud, tDepth, uLampTex;
-        uniform float uHasCloud, uTime, uNight, uRevZ, uClY, uClPtrRad, uVeilK, uVeilDiurnal, uCirLayers, uIsOrthoC, uVeilOn;
+        uniform sampler2D tDepth, uLampTex;
+        uniform float uTime, uNight, uRevZ, uClY, uClPtrRad, uVeilK, uVeilDiurnal, uCirLayers, uIsOrthoC, uVeilOn;
         uniform vec2 uVeilAdv;
         uniform vec3 uSkyZenCol, uCloudCol, uSunTrue, uMoonTrue;
         uniform vec4 uMapXf, uClPtr, uTodPhase, uClLightP, uCirP1, uCirP2;
@@ -1847,12 +1858,8 @@ class CloudOverlayPass extends Pass {
         }
 
         void main(){
-          vec4 base = texture2D(tCol, vUv);
-          vec4 cl = uHasCloud > 0.5 ? texture2D(tCloud, vUv) : vec4(0.0);
-          if (uHasCloud > 0.5) {
-            base.rgb = base.rgb * (1.0 - cl.a) + cl.rgb;
-          }
-          if (uVeilOn > 0.5 && uVeilK > 0.01 && cl.a < 0.96) {
+          vec4 outC = vec4(0.0);
+          if (uVeilOn > 0.5 && uVeilK > 0.01) {
             float sceneD = texture2D(tDepth, vUv).r;
             bool isSky = uRevZ > 0.5 ? (sceneD <= 0.00004) : (sceneD > 0.9992);
             vec3 pN = _wfdB(vUv, mix(0.0, 1.0, uRevZ));
@@ -1961,11 +1968,35 @@ class CloudOverlayPass extends Pass {
                     veilCol = mix(veilCol, moonSilk, uNight * 0.92);
                   }
                   veilCol *= mix(1.05, clamp(uClLightP.z, 0.30, 0.50) * 1.55, uNight);
-                  float veilA = clamp(wTot * slabFrame * uVeilK * mix(0.38, 0.20, uNight) * (1.0 - cl.a * 0.90), 0.0, 0.40);
-                  base.rgb = base.rgb * (1.0 - veilA) + veilCol * veilA;
+                  float veilA = clamp(wTot * slabFrame * uVeilK * mix(0.38, 0.20, uNight), 0.0, 0.40);
+                  outC = vec4(clamp(veilCol * veilA, 0.0, 12.0), veilA);
                 }
               }
             }
+          }
+          gl_FragColor = outC;
+        }`
+    });
+    this.qCirrus = new FullScreenQuad(this.cirrusMat);
+    this.blitMat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+      uniforms: {
+        tCol: { value: null }, tCloud: { value: this.rtCloud.texture }, tCirrus: { value: this.rtCirrus.texture },
+        uHasCloud: { value: 1 }, uVeilOn: this.volCloudMat.uniforms.uVeilOn, uVeilK: cloudVeilU.uVeilK
+      },
+      vertexShader: vs,
+      fragmentShader: `
+        uniform sampler2D tCol, tCloud, tCirrus;
+        uniform float uHasCloud, uVeilOn, uVeilK;
+        varying vec2 vUv;
+        void main(){
+          vec4 base = texture2D(tCol, vUv);
+          vec4 cl = uHasCloud > 0.5 ? texture2D(tCloud, vUv) : vec4(0.0);
+          if (uHasCloud > 0.5) base.rgb = base.rgb * (1.0 - cl.a) + cl.rgb;
+          if (uVeilOn > 0.5 && uVeilK > 0.01 && cl.a < 0.96) {
+            vec4 cir = texture2D(tCirrus, vUv);
+            float vis = 1.0 - cl.a * 0.90;
+            base.rgb = base.rgb * (1.0 - cir.a * vis) + cir.rgb * vis;
           }
           gl_FragColor = vec4(clamp(base.rgb, 0.0, 12.0), base.a);
         }`
@@ -1986,7 +2017,9 @@ class CloudOverlayPass extends Pass {
     const sc = baseSc * (this.scaleMul || 1.0);
     const cw = Math.max(4, Math.round(rw * sc)), ch = Math.max(4, Math.round(rh * sc));
     this.rtCloud.setSize(cw, ch);
-    this.blitMat.uniforms.uCloudTx.value.set(1 / cw, 1 / ch);
+    this._lastClT = -1e9;
+    this.rtCirrus.setSize(Math.max(4, Math.round(rw * 0.5)), Math.max(4, Math.round(rh * 0.5)));
+    this._lastCirT = -1e9;
   }
   render(renderer, writeBuffer, readBuffer) {
     const oldAC = renderer.autoClear;
@@ -1995,6 +2028,7 @@ class CloudOverlayPass extends Pass {
     this._savedInvProj.copy(ctx.state.cam.projectionMatrixInverse);
     try {
       CLOUD_OVL_U.tDepth.value = sceneDepthTex;
+      this.cirrusMat.uniforms.tDepth.value = sceneDepthTex;
       CLOUD_OVL_U.uOvlRes.value.set(Math.max(1, readBuffer.width), Math.max(1, readBuffer.height));
       const isOrthoNow = ctx.state.cam.isOrthographicCamera ? 1 : 0;
       if (!CLOUD_OVL_U.uIsOrtho) CLOUD_OVL_U.uIsOrtho = { value: isOrthoNow };
@@ -2014,7 +2048,14 @@ class CloudOverlayPass extends Pass {
       vu.uVeilOn.value = hasVeil ? 1 : 0;
       vu.uCirLayers.value = CFG.cirrusLayers || 2;
       if (hasCumOrRain) {
-        /* CPU-precompute nearest coalescence neighbor (temporal low-pass + hysteresis) + 41x12 lobe table once/frame! */
+        const nowCl = performance.now();
+        const camCl = `${ctx.CAM.cur.x.toFixed(1)},${ctx.CAM.cur.z.toFixed(1)},${ctx.CAM.cur.zoom.toFixed(3)},${ctx.CAM.cur.yaw.toFixed(3)},${ctx.CAM.cur.proj.toFixed(2)},${U.uNight.value.toFixed(2)},${cloudU.uStormK.value.toFixed(2)}`;
+        const camMoved = camCl !== this._lastClCam;
+        const clMinDt = (U.uClPtr.value.w >= 0.02 || U.uFlash.value > 0.01 || (cloudU.uFlash2?.value || 0) > 0.01) ? 0 : (camMoved ? 32 : 100);
+        if (nowCl - this._lastClT >= clMinDt) {
+          this._lastClT = nowCl;
+          this._lastClCam = camCl;
+          /* CPU-precompute nearest coalescence neighbor (temporal low-pass + hysteresis) + 41x12 lobe table once/frame! */
         const clArr = U.uCl.value, metaArr = cloudU.uClMeta.value, stArr = cloudU.uClState.value, animArr = cloudU.uClAnim.value, exArr = cloudU.uClExtra.value, mgArr = this.clMerge;
         const ld = this.lobeData, wvx = cloudU.uClWindV.value.x, wvz = cloudU.uClWindV.value.y;
         const nowM = performance.now();
@@ -2159,9 +2200,10 @@ class CloudOverlayPass extends Pass {
         const isO = ctx.state.cam.isOrthographicCamera;
         this.blitNF.set(ctx.state.cam.near, ctx.state.cam.far, isO ? 1 : 0);
         this.blitTol.set(isO ? Math.max(3.5, ctx.viewH(ctx.CAM.cur.zoom) * 0.012) : 1.5, isO ? 0 : 0.025);
-        renderer.setRenderTarget(this.rtCloud);
-        renderer.autoClear = false;
-        this.qCloud.render(renderer);
+          renderer.setRenderTarget(this.rtCloud);
+          renderer.autoClear = false;
+          this.qCloud.render(renderer);
+        }
       }
       /* Render contrail, hujan 3D, DAN petir + volumetric flash shaft ke readBuffer SEBELUM blitQ!
          -> Perut awan (rtCloud) secara fisik mengoklusi ujung atas petir & hujan, sehingga petir benar-benar muncul DARI DALAM awan (NOL overlap di atas awan!) */
@@ -2183,8 +2225,18 @@ class CloudOverlayPass extends Pass {
         ctx.state.cam.layers.set(5);
         renderer.render(this.cloudScene, ctx.state.cam);
       }
+      if (hasVeil && cloudVeilU.uVeilK.value > 0.01) {
+        const nowCir = performance.now();
+        const camCir = `${ctx.CAM.cur.x.toFixed(1)},${ctx.CAM.cur.z.toFixed(1)},${ctx.CAM.cur.zoom.toFixed(3)},${ctx.CAM.cur.yaw.toFixed(3)},${ctx.CAM.cur.proj.toFixed(2)},${U.uNight.value.toFixed(2)}`;
+        if (camCir !== this._lastCirCam || nowCir - this._lastCirT >= 100 || U.uClPtr.value.w > 0.02) {
+          this._lastCirCam = camCir;
+          this._lastCirT = nowCir;
+          renderer.setRenderTarget(this.rtCirrus);
+          renderer.autoClear = false;
+          this.qCirrus.render(renderer);
+        }
+      }
       this.blitMat.uniforms.tCol.value = readBuffer.texture;
-      this.blitMat.uniforms.tDepth.value = sceneDepthTex;
       this.blitMat.uniforms.uHasCloud.value = hasCumOrRain ? 1 : 0;
       renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
       renderer.autoClear = false;

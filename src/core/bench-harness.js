@@ -71,6 +71,7 @@ export async function initBenchHarness(ctx) {
       gpuMs: +ctx.AQ.gpuMs.toFixed(2),
       shadowGpuMs: +ctx.AQ.shadowGpuMs.toFixed(2),
       postGpuMs: +ctx.AQ.postGpuMs.toFixed(2),
+      passGpuMs: ctx.AQ.passGpuMs ? { ...ctx.AQ.passGpuMs } : undefined,
       aqLvl: ctx.AQ.lvl,
       calls: inv.render.calls,
       tris: inv.render.triangles,

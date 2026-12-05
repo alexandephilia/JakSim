@@ -82,7 +82,7 @@ export function buildVehicleGeometries({ colorize, fillAttr }) {
   };
 
   const cyl = (rTop, rBot, h, seg, x, y, z, col, li = 0, pt = 0, rotAxis = 'x', rotAng = Math.PI * 0.5, mid = -1) => {
-    const g = new THREE.CylinderGeometry(rTop, rBot, h, seg);
+    const g = new THREE.CylinderGeometry(rTop, rBot, h, Math.min(seg, 7));
     if (rotAxis === 'x' && rotAng) g.rotateX(rotAng);
     else if (rotAxis === 'z' && rotAng) g.rotateZ(rotAng);
     g.translate(x, y, z);
@@ -90,7 +90,7 @@ export function buildVehicleGeometries({ colorize, fillAttr }) {
   };
 
   const cap = (r, l, x, y, z, col, li = 0, pt = 0, rz = 0, rx = 0, mid = -1) => {
-    const g = new THREE.CapsuleGeometry(r, l, 2, 7);
+    const g = new THREE.CapsuleGeometry(r, l, 1, 5);
     if (rz) g.rotateZ(rz);
     if (rx) g.rotateX(rx);
     g.translate(x, y, z);
@@ -98,7 +98,7 @@ export function buildVehicleGeometries({ colorize, fillAttr }) {
   };
 
   const ball = (r, x, y, z, col, li = 0, pt = 0, sx = 1, sy = 1, sz = 1, mid = -1) => {
-    const g = new THREE.SphereGeometry(r, 10, 8);
+    const g = new THREE.SphereGeometry(r, 6, 5);
     if (sx !== 1 || sy !== 1 || sz !== 1) g.scale(sx, sy, sz);
     g.translate(x, y, z);
     return prep(g, col, li, pt, mid);

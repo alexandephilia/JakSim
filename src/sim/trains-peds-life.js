@@ -1390,32 +1390,32 @@ const pedGeo = (() => {
     gs.push(n);
   };
   const SK = [0.64, 0.46, 0.34], PN = [1, 1, 1];
-  const cap = (r, len, x, y, z, sx = 1, sz = 1) => new THREE.CapsuleGeometry(r, len, 2, 7).scale(sx, 1, sz).translate(x, y, z);
+  const cap = (r, len, x, y, z, sx = 1, sz = 1) => new THREE.CapsuleGeometry(r, len, 1, 5).scale(sx, 1, sz).translate(x, y, z);
   const V2 = (a, b) => new THREE.Vector2(a, b);
   /* Torso pahatan berpinggang-bahu + kerah kemeja */
   part(new THREE.LatheGeometry([
     V2(0.01, 0.91), V2(0.145, 0.93), V2(0.155, 1.03), V2(0.138, 1.13),
     V2(0.175, 1.31), V2(0.195, 1.41), V2(0.135, 1.47), V2(0.055, 1.50)
-  ], 10).scale(0.68, 1, 1.08), 0, [1, 1, 1], 1);
-  part(new THREE.CylinderGeometry(0.068, 0.082, 0.045, 8).translate(0, 1.48, 0), 0, [0.92, 0.92, 0.94], 1);
+  ], 6).scale(0.68, 1, 1.08), 0, [1, 1, 1], 1);
+  part(new THREE.CylinderGeometry(0.068, 0.082, 0.045, 5).translate(0, 1.48, 0), 0, [0.92, 0.92, 0.94], 1);
   /* Kepala oval + rambut/hijab tudung + leher */
-  part(new THREE.SphereGeometry(0.104, 10, 8).scale(0.96, 1.12, 0.92).translate(0, 1.61, 0), 1, SK, 0);
-  part(new THREE.SphereGeometry(0.114, 10, 7, 0, Math.PI * 2, 0, 1.68).scale(1.03, 1.06, 0.96).translate(-0.012, 1.625, 0), 1, [0.08, 0.06, 0.05], 0);
-  part(new THREE.CylinderGeometry(0.048, 0.052, 0.10, 7).translate(0, 1.505, 0), 1, SK, 0);
+  part(new THREE.SphereGeometry(0.104, 6, 5).scale(0.96, 1.12, 0.92).translate(0, 1.61, 0), 1, SK, 0);
+  part(new THREE.SphereGeometry(0.114, 6, 4, 0, Math.PI * 2, 0, 1.68).scale(1.03, 1.06, 0.96).translate(-0.012, 1.625, 0), 1, [0.08, 0.06, 0.05], 0);
+  part(new THREE.CylinderGeometry(0.048, 0.052, 0.10, 5).translate(0, 1.505, 0), 1, SK, 0);
   /* Panggul + sabuk tipis */
   part(cap(0.118, 0.12, 0, 0.895, 0, 0.86, 1.36), 2, PN, 2);
-  part(new THREE.CylinderGeometry(0.155, 0.155, 0.036, 10).scale(0.68, 1, 1.06).translate(0, 0.935, 0), 2, [0.10, 0.08, 0.07], 0);
+  part(new THREE.CylinderGeometry(0.155, 0.155, 0.036, 6).scale(0.68, 1, 1.06).translate(0, 0.935, 0), 2, [0.10, 0.08, 0.07], 0);
   /* Paha, betis & sneakers */
   for (const [sd, th, sn] of [[1, 3, 5], [-1, 4, 6]]) {
     part(cap(0.074, 0.30, 0, 0.70, 0.092 * sd), th, PN, 2);
     part(cap(0.056, 0.32, 0, 0.27, 0.092 * sd), sn, PN, 2);
-    part(new THREE.CapsuleGeometry(0.046, 0.155, 2, 6).rotateZ(Math.PI / 2).scale(1, 0.88, 1.24).translate(0.052, 0.044, 0.092 * sd), sn, [0.14, 0.14, 0.16], 0);
+    part(new THREE.CapsuleGeometry(0.046, 0.155, 1, 4).rotateZ(Math.PI / 2).scale(1, 0.88, 1.24).translate(0.052, 0.044, 0.092 * sd), sn, [0.14, 0.14, 0.16], 0);
   }
   /* Lengan atas (7/8, bahu y=1.42) & lengan bawah+tangan (10/11, sendi siku y=1.15!) */
   for (const [sd, upId, loId] of [[1, 7, 10], [-1, 8, 11]]) {
     part(cap(0.048, 0.17, 0, 1.285, 0.238 * sd), upId, [1, 1, 1], 1);
     part(cap(0.039, 0.18, 0, 1.00, 0.242 * sd), loId, SK, 0);
-    part(new THREE.SphereGeometry(0.042, 6, 5).translate(0, 0.855, 0.242 * sd), loId, SK, 0);
+    part(new THREE.BoxGeometry(0.072, 0.072, 0.072).translate(0, 0.855, 0.242 * sd), loId, SK, 0);
   }
   /* Ransel komuter opsional (aPart = 9, muncul pada ~38% komuter & menyusut nol saat duduk!) */
   part(new THREE.BoxGeometry(0.15, 0.34, 0.25).translate(-0.155, 1.20, 0), 9, [0.16, 0.19, 0.25], 0);

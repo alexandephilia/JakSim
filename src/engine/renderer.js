@@ -122,7 +122,11 @@ THREE.ShaderChunk.aomap_fragment = THREE.ShaderChunk.aomap_fragment + `
 #ifdef HAS_HEIGHT_SH
 if (uCel < 0.5) {
   vec3 _nW = inverseTransformDirection(normal, viewMatrix);
+  #ifdef PROP_TIER
+  float _cao = 0.88;
+  #else
   float _cao = canyonAO(vWPos, _nW);
+  #endif
   float _ovGI = overcastAt(vWPos.xz);
   float _sT = _sunTrans;
   float _caoEff = pow(max(_cao, 0.001), mix(1.0, 1.24, _ovGI));
@@ -328,6 +332,13 @@ uniform sampler2D uWallPBR; uniform sampler2D uTilePBR; uniform sampler2D uInter
 uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn;
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
 uniform vec4 uRainCell[8];
+vec4 sampleWeatherLUT(vec2 xz){
+  if (uWeatherLUTOn > 0.5) {
+    vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) return textureLod(uWeatherLUT, uv, 0.0);
+  }
+  return vec4(0.0, 0.0, 0.0, uOvercast * 0.90);
+}
 float rainAt(vec2 xz){
   if (uRainOn < 0.005) return 0.0;
   if (uWeatherLUTOn > 0.5) {
@@ -418,14 +429,12 @@ float cityVis(vec3 wp){
   vec4 sc = uCityShMat * vec4(wp, 1.0);
   if (sc.x < 0.002 || sc.x > 0.998 || sc.y < 0.002 || sc.y > 0.998 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return -1.0;
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
-  /* 6-tap Vogel bilinear PCF matched to BackSide CITYSH: circular penumbra, zero square grid, vertex+fragment safe */
+  /* 1-tap bilinear PCF matched to BackSide CITYSH (4 fetches vs 24, vertex+fragment safe) */
   vec2 mSz = vec2(1.0 / max(uCityTexel, 1e-5));
-  float o = uCityTexel * (0.85 + uOvercast * 0.65), zr = uRevZ > 0.5 ? (sc.z + uCityBias) : (sc.z - uCityBias);
-  float s = 0.0;
-  for (int i = 0; i < 6; i++) s += shBilin(uCityShTex, sc.xy + vogelPt(i, 6, 0.39) * o, mSz, zr);
-  return s * (1.0 / 6.0);
+  float zr = uRevZ > 0.5 ? (sc.z + uCityBias) : (sc.z - uCityBias);
+  return shBilin(uCityShTex, sc.xy, mSz, zr);
 }
-/* [R1] Dynamic shadows: 4-tap rotated Vogel bilinear PCF matched to tight DYN frustum, vertex+fragment safe */
+/* [R1] Dynamic shadows: 1-tap bilinear PCF matched to tight DYN frustum (4 fetches vs 16, vertex+fragment safe) */
 uniform sampler2D uDynShTex; uniform mat4 uDynShMat; uniform float uDynOn, uDynTexel, uDynTexW, uDynBias, uDynRad;
 float dynVisV(vec3 wp, vec3 sd){
   if (uDynOn < 0.005) return 1.0;
@@ -434,11 +443,8 @@ float dynVisV(vec3 wp, vec3 sd){
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
   float edge = smoothstep(0.0, 0.08, sc.x) * smoothstep(1.0, 0.92, sc.x) * smoothstep(0.0, 0.08, sc.y) * smoothstep(1.0, 0.92, sc.y);
   vec2 mSz = vec2(1.0 / max(uDynTexel, 1e-5));
-  float o = uDynTexel * uDynRad * 0.65;
   float zr = uRevZ > 0.5 ? (sc.z + uDynBias) : (sc.z - uDynBias);
-  float s = 0.0;
-  for (int i = 0; i < 4; i++) s += shBilin(uDynShTex, sc.xy + vogelPt(i, 4, 0.39) * o, mSz, zr);
-  return mix(1.0, s * 0.25, uDynOn * edge);
+  return mix(1.0, shBilin(uDynShTex, sc.xy, mSz, zr), uDynOn * edge);
 }
 /* [L1] AO LORONG KOTA (sky visibility) 4-tap cepat berotasi (lantai 0.56 agar gang tetap bervolume tanpa gelap pekat!) */
 float canyonAO(vec3 wp, vec3 nW){
@@ -593,6 +599,9 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
   if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
   float zr = sc.z + bias;
+  #ifdef PROP_TIER
+    return mix(1.0, shBilin(smap, sc.xy, mapSize, zr), shInt);
+  #endif
   vec2 tx = vec2(1.0) / mapSize;
   #ifdef WATER_STABLE_SH
     /* Animated water waves reject TAA history -> lock Vogel angle spatially so shadows on water NEVER flicker at 60Hz! */
@@ -606,30 +615,30 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
   if (pcssK > 0.005) {
     vec2 sr = tx * clamp(baseRad * 2.35 * lightSz, 2.2, 6.8);
     float bSum = 0.0, bCnt = 0.0;
-    for (int b = 0; b < 8; b++) {
-      vec2 buv = clamp(sc.xy + vogelPt(b, 8, phi) * sr, vec2(0.001), vec2(0.999));
+    for (int b = 0; b < 4; b++) {
+      vec2 buv = clamp(sc.xy + vogelPt(b, 4, phi) * sr, vec2(0.001), vec2(0.999));
       float db = cityUnpack(textureLod(smap, buv, 0.0));
       if (uRevZ > 0.5 ? (db > zr) : (db < zr)) { bSum += db; bCnt += 1.0; }
     }
     if (bCnt > 0.5) {
       float dzM = max(uRevZ > 0.5 ? ((bSum / bCnt) - zr) : (zr - (bSum / bCnt)), 0.0) * max(uShadowDepthSpan, 400.0);
       float penPcss = clamp(1.02 + pow(dzM * 0.055 * lightSz, 0.85), 1.02, 3.20);
-      float hitConf = smoothstep(0.0, 3.0, bCnt);
+      float hitConf = smoothstep(0.0, 2.0, bCnt);
       penK = mix(penK, penPcss, pcssK * hitConf);
     }
     vec2 pr = tx * clamp(baseRad * penK, 1.45, 4.40);
     float lit = 0.0;
-    for (int i = 0; i < 10; i++) {
-      lit += shBilin(smap, sc.xy + vogelPt(i, 10, phi) * pr, mapSize, zr);
+    for (int i = 0; i < 3; i++) {
+      lit += shBilin(smap, sc.xy + vogelPt(i, 3, phi) * pr, mapSize, zr);
     }
-    return mix(1.0, lit * 0.1, shInt);
+    return mix(1.0, lit * (1.0 / 3.0), shInt);
   }
   vec2 prFar = tx * clamp(baseRad * penK * 0.90, 1.05, 2.30);
   float litFar = 0.0;
-  for (int i = 0; i < 6; i++) {
-    litFar += shBilin(smap, sc.xy + vogelPt(i, 6, phi) * prFar, mapSize, zr);
+  for (int i = 0; i < 2; i++) {
+    litFar += shBilin(smap, sc.xy + vogelPt(i, 2, phi) * prFar, mapSize, zr);
   }
-  return mix(1.0, litFar * (1.0 / 6.0), shInt);
+  return mix(1.0, litFar * 0.5, shInt);
 }
 /* sorot arsitektural: tiga lampu sorot di tanah dengan arah & kekuatan berbeda (sisi monumen dapat nilai berbeda, bentuk terbaca),
    meredup ke atas, bidang atas hanya kena lampu pelataran. Pengganti emissive rata yang membuat Monas jadi gumpalan krem */
@@ -853,12 +862,13 @@ const RISE_V = `if (uRise.x < 1.0e8) { vec4 _rw = inverse(viewMatrix) * mvPositi
   _rk = _rk * _rk * (3.0 - 2.0 * _rk); if (_rw.y > 0.0) _rw.y *= mix(0.015, 1.0, _rk); mvPosition = viewMatrix * _rw; gl_Position = projectionMatrix * mvPosition; }
 `;
 const _hasEmi = m => !!(m.emissiveMap || (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) * (m.emissiveIntensity ?? 1) > 0.01));
-function patch(mat, key, fn) {
+function patch(mat, key, fn, opt) {
   mat.userData.patchKey = key;
+  const isPropTier = opt?.tier === 'prop' || key.startsWith('veh') || key.startsWith('ped') || key.startsWith('tree') || key === 'krl';
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U); if (mat.userData.uni) Object.assign(sh.uniforms, mat.userData.uni);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + '\nvarying vec3 vWPos;\nuniform vec4 uRise;\n').replace('#include <project_vertex>', '#include <project_vertex>\n' + RISE_V + WPOS_V);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL_COMMON + GLSL_FRAG + '\nvarying vec3 vWPos;\n');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (isPropTier ? '#define PROP_TIER 1\n' : '') + GLSL_COMMON + GLSL_FRAG + '\nvarying vec3 vWPos;\n');
     fn && fn(sh);
     /* specular AA geometrik (Kaplanyan 2016 / Filament): variasi normal di dalam satu piksel (rangka, bevel, cornice, bump PBR,
        kemiringan panel kaca, gelombang seng) + zoom-out roughness smoothing agar SEMUA gedung & landmark bebas flicker/kedip! */
@@ -880,7 +890,7 @@ function patch(mat, key, fn) {
        Menjamin 100% SEMUA bangunan non-procedural (Istana, Monas, Istiqlal, Katedral, Grand Indonesia, Plaza Indonesia,
        Sarinah, Gambir, MRT, Halte, JPO, dsb.) punya inter-relasi penuh dengan PMREM langit, matahari pagi/siang/sore,
        bayangan nyata, hujan (uWet), & malam hari (uNight) — 1 bahasa fisik dengan bangunan procedural! */
-    const _uniArch = !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && !key.startsWith('water') && !key.startsWith('tree') && !key.startsWith('ped') && key !== 'bird2' && key !== 'krl' && !key.startsWith('veh') && key !== 'tjLivery' && key !== 'contLivery' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
+    const _uniArch = !isPropTier && !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && !key.startsWith('water') && !key.startsWith('tree') && !key.startsWith('ped') && key !== 'bird2' && key !== 'krl' && !key.startsWith('veh') && key !== 'tjLivery' && key !== 'contLivery' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
     if (_uniArch) {
       const hasEmi = _hasEmi(mat);
       const _mainIdx = sh.fragmentShader.indexOf('void main');
@@ -912,8 +922,9 @@ function patch(mat, key, fn) {
           float _uBev = archBevelMask(_uWN, uZoom);
           diffuseColor.rgb *= mix(1.0, 0.88 + 0.20 * _uPbr.b, _uDet) * mix(_uGrnd, 1.0, _uRoof) * (1.0 - 0.09 * _uDrip - 0.08 * _uSplash);
           diffuseColor.rgb *= (1.0 + 0.06 * _uBev * (1.0 - uCel));` : '';
-        /* Single cached wetAt(vWPos.xz) reused across color, roughness, radiance & specular! */
-        const wetLine = `\n          float _uWetCached = wetAt(vWPos.xz);` + (!_fBody.includes('uWet') && !_fBody.includes('wetAt') ? ` diffuseColor.rgb *= (1.0 - (0.18 * (1.0 - metalness)) * _uWetCached);` : '');
+        /* Single-fetch uWeatherLUT cached per fragment -> reused across wet, rain, roughness, and overcast! */
+        const wetLine = `\n          vec4 _wLut = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.02) ? sampleWeatherLUT(vWPos.xz) : vec4(0.0);
+          float _uWetCached = (uRainOn < 0.005 && uWet < 0.005 && uOvercast < 0.50) ? 0.0 : (uWeatherLUTOn > 0.5 ? _wLut.g : wetAt(vWPos.xz));` + (!_fBody.includes('uWet') && !_fBody.includes('wetAt') ? ` diffuseColor.rgb *= (1.0 - (0.18 * (1.0 - metalness)) * _uWetCached);` : '');
         sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>${triPBR}${wetLine}`);
       }
       if (_isPlainLMK && sh.fragmentShader.includes('#include <normal_fragment_maps>')) {
@@ -925,7 +936,8 @@ function patch(mat, key, fn) {
       }
       if (sh.fragmentShader.includes('#include <roughnessmap_fragment>')) {
         const pbrR = _isPlainLMK ? `\n          roughnessFactor = clamp(roughnessFactor + (_uPbr.a - 0.5) * 0.22 * _uDet + _uSplash * 0.08 - _uBev * 0.12, 0.08, 0.96);` : '';
-        const wetR = !_fBody.includes('roughnessFactor = mix') ? `\n          roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(0.28, 0.34, rainAt(vWPos.xz))), _uWetCached * 0.72);` : '';
+        const wetR = !_fBody.includes('roughnessFactor = mix') ? `\n          float _uRainCached = uRainOn < 0.005 ? 0.0 : (uWeatherLUTOn > 0.5 ? _wLut.b * 2.0 : rainAt(vWPos.xz));
+          roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(0.28, 0.34, _uRainCached)), _uWetCached * 0.72);` : '';
         if (pbrR || wetR) {
           sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${pbrR}${wetR}`);
         }
@@ -951,7 +963,9 @@ function patch(mat, key, fn) {
       }
       if (sh.fragmentShader.includes('#include <emissivemap_fragment>') && !sh.fragmentShader.includes('floodLight(') && !_fBody.includes('totalEmissiveRadiance +=') && !hasEmi && !mat.transparent) {
         sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          totalEmissiveRadiance += uNight * 0.58 * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
+          if (uNight > 0.01) {
+            totalEmissiveRadiance += uNight * 0.58 * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
+          }`);
       }
     }
     if (sh.fragmentShader.includes('#include <aomap_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
@@ -994,7 +1008,7 @@ function patch(mat, key, fn) {
             float _uStoneSheen = pow(_uNdh, 9.0) * (0.06 + 0.09 * _uRim) * _uMatte * (0.58 + 0.42 * _uZoomS) * (1.0 - uMoonK * 0.65) * _uVarDamp;
             /* [STAGE 03 FORM DEFINITION] Hapus suntikan directDiffuse ekstra pada _uniArch agar landmark & bangunan prosedural 100% satu rasio Key-to-Fill! */
             float _uWetSp = _uWetCached;
-            float _uOvLoc = overcastAt(vWPos.xz);
+            float _uOvLoc = uWeatherLUTOn > 0.5 ? max(_wLut.a, uOvercast * 0.90) : overcastAt(vWPos.xz);
             reflectedLight.directSpecular += _uGlintC * (_uSp + _uStoneSheen * _uSunF + _uRim * _uSunF * (0.16 + 0.26 * _uSmooth2 + 0.14 * _uWetSp) * (0.54 + 0.46 * _uZoomS) * _uVarDamp) * _uLit * _rW;
             if (_uSmooth2 > 0.05) {
               vec3 _uSkyT = mix(uSkyHorCol, uSkyZenCol, 0.42) * skyOccAt(vWPos.xz) * (1.0 - _uOvLoc * 0.52);
@@ -1007,7 +1021,7 @@ function patch(mat, key, fn) {
       #include <opaque_fragment>`);
   };
   /* Collapse ~150 identical plain landmark PBR cache keys into shared canonical buckets (cuts cold shader compile time by 70%+) */
-  const _uniArchFlag = !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && !key.startsWith('water') && !key.startsWith('tree') && !key.startsWith('ped') && key !== 'bird2' && key !== 'krl' && !key.startsWith('veh') && key !== 'tjLivery' && key !== 'contLivery' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
+  const _uniArchFlag = !isPropTier && !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && !key.startsWith('water') && !key.startsWith('tree') && !key.startsWith('ped') && key !== 'bird2' && key !== 'krl' && !key.startsWith('veh') && key !== 'tjLivery' && key !== 'contLivery' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
   const _isPlainKey = _uniArchFlag && (!fn || fn === hoverable);
   const _hasEmiFlag = _hasEmi(mat);
   const _plainFlag = !!mat.isMeshStandardMaterial && !mat.map && !mat.transparent && !_hasEmiFlag && (mat.roughness ?? 0.5) >= 0.25 && (mat.metalness ?? 0) < 0.6;

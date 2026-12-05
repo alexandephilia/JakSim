@@ -296,7 +296,7 @@ function tick(rafNow) {
   { const vh0 = viewH(z), asp0 = vpW / vpH, vr = Math.max(240, vh0 * 3.2), p2 = pProj * pProj, closeR = Math.max(70, vh0 * 1.35);
     const orthoR = Math.hypot(vh0 * asp0 * 0.56, vh0 / Math.sin(PITCH) * 0.56) + 240;
     /* ortho: tepi dalam fade (uCullR × 0,78 di shader) selalu di LUAR pojok layar -> tidak ada lingkaran detail fasad saat zoom out */
-    U.uCullR.value = THREE.MathUtils.lerp(orthoR / 0.74 + 40, vr + 160, p2);
+    U.uCullR.value = THREE.MathUtils.lerp(orthoR * 1.06 + 40, vr + 160, p2);
     const modKey = Math.round(CAM.cur.x / 16) + ',' + Math.round(CAM.cur.z / 16) + ',' + Math.round(ppmNow * 24) + ',' + (inCelPre ? 1 : 0) + ',' + Math.round(pProj * 10);
     if (modKey !== window.__modKey) { window.__modKey = modKey;
       for (let i = 0; i < MODS.length; i++) { const m = MODS[i], d = m.userData; const dCam = Math.hypot(d.c[0] - CAM.cur.x, d.c[1] - CAM.cur.z);
@@ -884,7 +884,7 @@ function tick(rafNow) {
     if (_dynTimed) gpuTimerEnd?.();
   }
   pm('dynsh');
-  const _gpuTimed = !ctx.state.__warming && gpuTimerBegin?.('post');
+  const _gpuTimed = !ctx.state.__warming && !PROF && gpuTimerBegin?.('post');
   try {
     composer.render();
   } finally {
