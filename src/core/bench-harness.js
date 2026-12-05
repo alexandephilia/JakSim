@@ -68,11 +68,14 @@ export async function initBenchHarness(ctx) {
       over20: dts.filter(d => d > 20).length,
       over33: dts.filter(d => d > 33.3).length,
       over100: dts.filter(d => d > 100).length,
+      cpuMs: +(ctx.AQ.cpuMs || 0).toFixed(2),
       gpuMs: +ctx.AQ.gpuMs.toFixed(2),
       shadowGpuMs: +ctx.AQ.shadowGpuMs.toFixed(2),
       postGpuMs: +ctx.AQ.postGpuMs.toFixed(2),
       passGpuMs: ctx.AQ.passGpuMs ? { ...ctx.AQ.passGpuMs } : undefined,
       aqLvl: ctx.AQ.lvl,
+      cpuLvl: ctx.AQ.cpuLvl || 0,
+      loopFaults: ctx.state._loopFaultCount || 0,
       calls: inv.render.calls,
       tris: inv.render.triangles,
       programs: inv.memory.programs,
@@ -120,12 +123,16 @@ export async function initBenchHarness(ctx) {
       modb: ctx.MODB?.length || 0,
       tgroups: ctx.TGROUPS?.length || 0,
       trees: ctx.TREE_STATS || null,
+      stage1Trees: window.__stage1TreesFlushed || null,
     },
     inventory0: inv0,
     scenarios: {},
   };
 
-  if (mode === 'auto') {
+  if (mode === 'quick') {
+    await sleep(600);
+    report.scenarios.current_view = await measureFrames(60);
+  } else if (mode === 'auto') {
     // 1. Default Start (Monas z=1.5)
     await sleep(800);
     report.scenarios.default_monas = await measureFrames(90);
@@ -210,10 +217,11 @@ export async function initBenchHarness(ctx) {
         heapMB: (wbAfter.heap && wbBefore.heap) ? +(wbAfter.heap.usedJSHeapMB - wbBefore.heap.usedJSHeapMB).toFixed(1) : null,
       },
     };
-  } else if (mode === 'worldb_soak') {
+  } else if (mode === 'worldb_soak' || mode === 'soak_all') {
+    const cycles = Math.max(1, Math.min(20, parseInt(qs.get('cycles') || '5', 10) || 5));
     const wbBefore = ctx.getResourceInventory();
     let maxSync = 0, maxGap = 0;
-    for (let k = 0; k < 5; k++) {
+    for (let k = 0; k < cycles; k++) {
       const t0 = performance.now();
       dio.toggleCel();
       const sMs = performance.now() - t0;
@@ -233,7 +241,7 @@ export async function initBenchHarness(ctx) {
     await sleep(300);
     const wbAfterDispose = ctx.getResourceInventory();
     report.scenarios.world_b_soak = {
-      cycles: 5,
+      cycles,
       maxSyncMs: +maxSync.toFixed(1),
       maxTransitionGapMs: +maxGap.toFixed(1),
       deltaAfterReturn: {
@@ -248,6 +256,37 @@ export async function initBenchHarness(ctx) {
         programs: wbAfterDispose.memory.programs - wbBefore.memory.programs,
         heapMB: (wbAfterDispose.heap && wbBefore.heap) ? +(wbAfterDispose.heap.usedJSHeapMB - wbBefore.heap.usedJSHeapMB).toFixed(1) : null,
       },
+    };
+    if (mode === 'soak_all') {
+      const rsBefore = ctx.getResourceInventory();
+      for (let r = 0; r < 16; r++) {
+        ctx.resize?.();
+        await nextRaf();
+      }
+      await sleep(200);
+      const rsAfter = ctx.getResourceInventory();
+      report.scenarios.resize_storm = {
+        resizes: 16,
+        deltaTextures: rsAfter.memory.textures - rsBefore.memory.textures,
+        deltaGeometries: rsAfter.memory.geometries - rsBefore.memory.geometries,
+        deltaRtMB: +(rsAfter.totalRtMB - rsBefore.totalRtMB).toFixed(2),
+        loopFaults: ctx.state._loopFaultCount || 0,
+      };
+    }
+  } else if (mode === 'resize_storm') {
+    const rsBefore = ctx.getResourceInventory();
+    for (let r = 0; r < 20; r++) {
+      ctx.resize?.();
+      await nextRaf();
+    }
+    await sleep(250);
+    const rsAfter = ctx.getResourceInventory();
+    report.scenarios.resize_storm = {
+      resizes: 20,
+      deltaTextures: rsAfter.memory.textures - rsBefore.memory.textures,
+      deltaGeometries: rsAfter.memory.geometries - rsBefore.memory.geometries,
+      deltaRtMB: +(rsAfter.totalRtMB - rsBefore.totalRtMB).toFixed(2),
+      loopFaults: ctx.state._loopFaultCount || 0,
     };
   }
 
