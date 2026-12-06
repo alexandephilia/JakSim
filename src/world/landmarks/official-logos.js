@@ -414,6 +414,7 @@ export function mountLogoOnEdge(ctx, e, cx, cz, yCenter, w, h, mat, off = 0.24, 
   };
   scene.add(mesh);
   if (ctx.LMK_DETAIL) {
+    mesh.visible = false;
     const logoMinZ = fitW >= 14 ? 0.55 : (fitW >= 8 ? 0.90 : 1.35);
     ctx.LMK_DETAIL.push({ m: mesh, mat, cx: px, cz: pz, minZ: logoMinZ, castZ: 99, rangka: false });
   }
@@ -485,6 +486,7 @@ export function mountLogoOnFrame(ctx, fr, du, dv, yCenter, w, h, rotYExtra, mat,
   };
   scene.add(mesh);
   if (ctx.LMK_DETAIL) {
+    mesh.visible = false;
     const logoMinZ = fitW >= 14 ? 0.55 : (fitW >= 8 ? 0.90 : 1.35);
     ctx.LMK_DETAIL.push({ m: mesh, mat, cx: px, cz: pz, minZ: logoMinZ, castZ: 99, rangka: false });
   }

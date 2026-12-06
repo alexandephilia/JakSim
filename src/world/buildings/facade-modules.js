@@ -800,7 +800,7 @@ class GB {
   build(dropNonPickCpu = true) {
     const n = this._cnt;
     const g = new THREE.BufferGeometry();
-    const trim = (arr, stride) => (n === this._cap ? arr : arr.slice(0, n * stride));
+    const trim = (arr, stride) => (n === this._cap ? arr : (n >= this._cap * 0.72 ? arr.subarray(0, n * stride) : arr.slice(0, n * stride)));
     const pA = new THREE.BufferAttribute(trim(this.p, 3), 3);
     const nA = new THREE.BufferAttribute(trim(this.n, 3), 3);
     const uA = new THREE.BufferAttribute(trim(this.uv, 2), 2);

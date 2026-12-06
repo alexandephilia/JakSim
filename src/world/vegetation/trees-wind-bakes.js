@@ -3063,6 +3063,7 @@ if (ctx.MODS) {
   for (let li = 0; li < lampChunks.length; li++) {
     const lc = lampChunks[li], bs = lc.boundingSphere;
     lc.matrixAutoUpdate = false; lc.updateMatrix();
+    lc.visible = false;
     lc.userData = { minZ: 2.25, c: [bs ? bs.center.x : 0, bs ? bs.center.z : 0], cell: 420, unit: 'lampPole', cast: false, castZ: 99 };
     ctx.MODS.push(lc);
   }

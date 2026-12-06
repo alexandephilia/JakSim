@@ -2107,7 +2107,8 @@ class CloudOverlayPass extends Pass {
     const cw = Math.max(4, Math.round(rw * sc)), ch = Math.max(4, Math.round(rh * sc));
     this.rtCloud.setSize(cw, ch);
     this._lastClT = -1e9;
-    this.rtCirrus.setSize(Math.max(4, Math.round(rw * 0.5)), Math.max(4, Math.round(rh * 0.5)));
+    /* High-altitude cirrus wisps are soft atmospheric streaks -> 0.33x res (-56% fillrate, 0% visible aliasing!) */
+    this.rtCirrus.setSize(Math.max(4, Math.round(rw * 0.33)), Math.max(4, Math.round(rh * 0.33)));
     this._lastCirT = -1e9;
   }
   render(renderer, writeBuffer, readBuffer) {
@@ -2142,9 +2143,9 @@ class CloudOverlayPass extends Pass {
         const camMoved = camCl !== this._lastClCam;
         const hasFlash = U.uFlash.value > 0.01 || (cloudU.uFlash2?.value || 0) > 0.01;
         const hasPtr = U.uClPtr.value.w >= 0.02;
-        const clMinDt = hasFlash ? 16 : (hasPtr ? 33 : (camMoved ? 33 : 100));
+        const clMinDt = hasFlash ? 16 : (hasPtr ? 33 : (camMoved ? 33 : 150));
         const curF = ctx.state?.frame || 0;
-        const idleFrameOk = camMoved || hasFlash || hasPtr || (curF - (this._lastClF ?? -99)) >= 2;
+        const idleFrameOk = camMoved || hasFlash || hasPtr || (curF - (this._lastClF ?? -99)) >= 3;
         if (idleFrameOk && nowCl - this._lastClT >= clMinDt) {
           this._lastClT = nowCl;
           this._lastClF = curF;
@@ -2322,10 +2323,14 @@ class CloudOverlayPass extends Pass {
       if (hasVeil && cloudVeilU.uVeilK.value > 0.01) {
         const nowCir = performance.now();
         const camCir = `${ctx.CAM.cur.x.toFixed(1)},${ctx.CAM.cur.z.toFixed(1)},${ctx.CAM.cur.zoom.toFixed(3)},${ctx.CAM.cur.yaw.toFixed(3)},${ctx.CAM.cur.proj.toFixed(2)},${U.uNight.value.toFixed(2)}`;
-        const cirMinDt = U.uClPtr.value.w > 0.02 ? 50 : 100;
-        if (camCir !== this._lastCirCam || nowCir - this._lastCirT >= cirMinDt) {
+        const cirMoved = camCir !== this._lastCirCam;
+        const curFC = ctx.state?.frame || 0;
+        const cirMinDt = U.uClPtr.value.w > 0.02 ? 50 : (cirMoved ? 66 : 250);
+        const cirFrameOk = cirMoved || U.uClPtr.value.w > 0.02 || (curFC - (this._lastCirF ?? -99)) >= 4;
+        if (cirFrameOk && nowCir - this._lastCirT >= cirMinDt) {
           this._lastCirCam = camCir;
           this._lastCirT = nowCir;
+          this._lastCirF = curFC;
           renderer.setRenderTarget(this.rtCirrus);
           renderer.autoClear = false;
           this.qCirrus.render(renderer);

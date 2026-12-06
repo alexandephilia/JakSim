@@ -187,6 +187,7 @@ async function boot() {
       if (ctx.LMK?.bins?.size) ctx.LMK.flush();
       ctx.rebuildPickIndex?.();
       ctx.shadowRegistry?.markDirty?.();
+      window.__modKey = '';
       if (ctx.SH) ctx.SH.needStatic = true;
     }],
     ['centralPark', () => initCentralPark(ctx)],
@@ -208,9 +209,11 @@ async function boot() {
       if (ctx.LMK?.bins?.size) ctx.LMK.flush();
       ctx.flushStage1Trees?.();
       ctx.rebuildPickIndex?.();
+      window.__modKey = '';
     }],
     ['streetFurniture', async () => {
       await initStreetFurniture(ctx);
+      window.__modKey = '';
       ctx.audio?.refreshDynamicAnchors?.();
     }],
     ['transitDecor', () => initTransitDecor(ctx)],
@@ -230,6 +233,7 @@ async function boot() {
     ctx.freezeStaticMatrices?.();
     ctx.state.hydrationDone = true;
     ctx.state._rescanShadows = true;
+    window.__modKey = '';
     ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
     if (ctx.SH) ctx.SH.needStatic = true;
     if (ctx.DYN) ctx.DYN.scanF = -999;

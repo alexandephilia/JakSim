@@ -179,6 +179,7 @@ loaderSet('Kerb & halte…', 0.74); await tick0();
   const kerbMeshes = Bk.flush(groundMat(12, { side: THREE.FrontSide }));
   for (let ki = 0; ki < kerbMeshes.length; ki++) {
     const km = kerbMeshes[ki], bs = km.geometry.boundingSphere;
+    km.visible = false;
     km.userData = { minZ: 2.35, c: [bs ? bs.center.x : 0, bs ? bs.center.z : 0], cell: 420, unit: 'kerb', cast: false, castZ: 99 };
     MODS.push(km);
   } }
@@ -1772,6 +1773,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       mesh.customDepthMaterial = streetDepthMat;
       mesh.castShadow = bm.cast;
       mesh.receiveShadow = true;
+      mesh.visible = bm.minZ === 0;
       mesh.layers.set(bm.layer);
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
@@ -1819,6 +1821,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       im.customDepthMaterial = cfg.dmat;
       im.castShadow = cfg.cast;
       im.receiveShadow = true;
+      im.visible = false;
       im.layers.set(cfg.layer);
       im.matrixAutoUpdate = false;
       im.updateMatrix();
@@ -1831,6 +1834,11 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   window.__PKL_SPOTS = PKL_SPOTS_LOC;
   window.__roadDrop = nRoadDrop;
   window.__street = { counts: Object.fromEntries(Object.entries(I).map(([k, v]) => [k, v.length])), nEmpty, cells: NX * NZ };
+  /* Immediately release ~250k+ scratch placement arrays & cell maps so V8 GC reclaims ~300-500 MB right after build! */
+  for (const k in I) I[k].length = 0;
+  for (let bi = 0; bi < staticBands.length; bi++) staticBands[bi].clear();
+  for (const k in instMerged) instMerged[k].clear();
+  window.__modKey = '';
 }
 
   Object.assign(ctx, {

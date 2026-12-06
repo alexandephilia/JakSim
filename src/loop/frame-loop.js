@@ -256,7 +256,9 @@ function tickBody(rafNow) {
     const horizK = THREE.MathUtils.smoothstep(sunY, -0.015, 0.045);
     const lowK = 1 - THREE.MathUtils.smoothstep(sunY, 0.04, 0.56);
     const goldenK = horizK * (0.25 + 0.75 * lowK) * (1 - THREE.MathUtils.smoothstep(sunY, 0.42, 0.66));
-    const rainVol = THREE.MathUtils.clamp(Math.max((ENV.anyRain || 0) * 0.95, ENV.rainT * 0.88, (ENV.stormT || 0) * 1.15), 0, 1.25);
+    /* Use viewport-local ENV.camRain (plus explicit Rain/Storm modes) so a distant cloud cell 4 km away never forces 6 volumetric sub-passes at dry midday! */
+    const localRain = Math.max(ENV.camRain || 0, ENV.wxMode >= 2 ? (ENV.rainT || 0) : 0);
+    const rainVol = THREE.MathUtils.clamp(Math.max(localRain * 0.95, (ENV.stormT || 0) * 1.15), 0, 1.25);
     const middayFade = 1 - THREE.MathUtils.smoothstep(sunY, 0.48, 0.62);
     const vk = Math.max(day * Math.max(goldenK, 0.14 * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06) * middayFade), U.uNight.value * 0.44) * (1 - ENV.rainT * 0.30) * (1 - U.uCel.value);
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
@@ -369,7 +371,8 @@ function tickBody(rafNow) {
         if ((prevVis && prevCast) !== (m.visible && m.castShadow)) anyShadowVisChanged = true; }
       for (let i = 0; i < LMK_DETAIL.length; i++) {
         const d = LMK_DETAIL[i], m = d.m, dCam = Math.hypot(d.cx - CAM.cur.x, d.cz - CAM.cur.z);
-        const maxR = THREE.MathUtils.lerp(orthoR + 520, vr + 560, p2);
+        const padR = d.cellR || 520;
+        const maxR = THREE.MathUtils.lerp(orthoR + padR, vr + padR + 40, p2);
         const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
         const prevVis = m.visible, prevCast = m.castShadow;
         const vis = !inCelPre && (prevVis ? (ppmNow > pMin * 0.90 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));

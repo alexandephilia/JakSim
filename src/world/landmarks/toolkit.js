@@ -182,6 +182,22 @@ const _archSolidMergedRk = (() => {
   rm.customProgramCacheKey = _archSolidMergedBase.customProgramCacheKey;
   return rm;
 })();
+const _archSolidMergedDS = (() => {
+  const dm = _archSolidMergedBase.clone();
+  dm.side = THREE.DoubleSide;
+  dm.userData = Object.assign({}, _archSolidMergedBase.userData, { uni: { uRkEnable: { value: 0.0 } } });
+  dm.onBeforeCompile = _archSolidMergedBase.onBeforeCompile;
+  dm.customProgramCacheKey = _archSolidMergedBase.customProgramCacheKey;
+  return dm;
+})();
+const _archSolidMergedDSRk = (() => {
+  const dm = _archSolidMergedRk.clone();
+  dm.side = THREE.DoubleSide;
+  dm.userData = Object.assign({}, _archSolidMergedRk.userData, { uni: { uRkEnable: { value: 1.0 } } });
+  dm.onBeforeCompile = _archSolidMergedBase.onBeforeCompile;
+  dm.customProgramCacheKey = _archSolidMergedBase.customProgramCacheKey;
+  return dm;
+})();
 /* Unified vertex-colored archGlassPBR material: collapses 134 separate curtain-wall glass materials into 1 draw call per cell! */
 const _archGlassMergedBase = (() => {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.10, metalness: 0.25, polygonOffset: true, polygonOffsetFactor: 0.55, polygonOffsetUnits: 4.0 });
@@ -523,7 +539,7 @@ const LMK = { bins: new Map(), lat: [],
 
     /* Shared cell accumulators collapsing archSolidPBR_shared, archGlassPBR_shared (134 mats), & plain opaque MeshStandardMaterials (~800 uni_p calls)! */
     const mkBucketSet = () => ({ macro: new Map(), detail: new Map(), fine: new Map(), med: new Map() });
-    const bSolid = mkBucketSet(), bGlass = mkBucketSet(), bPlainMatte = mkBucketSet(), bPlainMetal = mkBucketSet();
+    const bSolid = mkBucketSet(), bSolidDS = mkBucketSet(), bGlass = mkBucketSet(), bPlainMatte = mkBucketSet(), bPlainMetal = mkBucketSet();
     const _stampVertexColor = (g, mat) => {
       const n = g.attributes.position.count;
       const col = new Float32Array(n * 3);
@@ -561,20 +577,22 @@ const LMK = { bins: new Map(), lat: [],
       const mKey = mat.userData?.patchKey || '';
       const isExcludedMat = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra)/i.test(mKey) || mat === tileM || mat === roofLM || mat === monasPlazaMat;
       const canRangka = !!mat.isMeshStandardMaterial && !mat.transparent && !isExcludedMat;
-      const baseOpaqueOk = !mat.map && !mat.transparent && !mat.alphaTest && !isEmissiveMat && mat.side === THREE.FrontSide && !mat.vertexColors && !mat.flatShading;
+      const baseCommonOk = !mat.map && !mat.transparent && !mat.alphaTest && !isEmissiveMat && !mat.vertexColors && !mat.flatShading;
+      const baseOpaqueOk = baseCommonOk && mat.side === THREE.FrontSide;
       const canMergeSolid = mKey === 'archSolidPBR_shared' && baseOpaqueOk;
+      const canMergeSolidDS = mKey === 'archSolidPBR_shared' && baseCommonOk && mat.side === THREE.DoubleSide;
       const canMergeGlass = mKey === 'archGlassPBR_shared' && baseOpaqueOk;
       const cacheKey = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey() : '';
       const isPlainCanonical = !mKey || cacheKey === 'uni_p_t_1' || cacheKey === 'uni_p_f_1' || cacheKey === 'uni_h_t_1' || cacheKey === 'uni_h_f_1';
-      const canMergePlain = !canMergeSolid && !canMergeGlass && mat.isMeshStandardMaterial && isPlainCanonical && baseOpaqueOk && !mat.polygonOffset && !mat.normalMap && !mat.roughnessMap && !mat.metalnessMap && !mat.emissiveMap && !mat.alphaMap && !mat.userData?.noMerge;
-      const mergeSet = canMergeSolid ? bSolid : canMergeGlass ? bGlass : canMergePlain ? ((mat.metalness ?? 0) >= 0.40 ? bPlainMetal : bPlainMatte) : null;
+      const canMergePlain = !canMergeSolid && !canMergeSolidDS && !canMergeGlass && mat.isMeshStandardMaterial && isPlainCanonical && baseOpaqueOk && !mat.polygonOffset && !mat.normalMap && !mat.roughnessMap && !mat.metalnessMap && !mat.emissiveMap && !mat.alphaMap && !mat.userData?.noMerge;
+      const mergeSet = canMergeSolid ? bSolid : canMergeSolidDS ? bSolidDS : canMergeGlass ? bGlass : canMergePlain ? ((mat.metalness ?? 0) >= 0.40 ? bPlainMetal : bPlainMatte) : null;
       const macroCells = mergeSet ? mergeSet.macro : new Map();
       const detailCells = mergeSet ? mergeSet.detail : new Map();
       const fineCells = mergeSet ? mergeSet.fine : new Map();
       const medCells = mergeSet ? mergeSet.med : new Map();
-      const macroCellM = mergeSet ? 1024 : 640;
+      const bucketCellM = mergeSet ? 1024 : 640;
       for (const g of arr) {
-        if (canMergeSolid) _stampArchSolidAttrs(g, mat);
+        if (canMergeSolid || canMergeSolidDS) _stampArchSolidAttrs(g, mat);
         else if (canMergeGlass) _stampArchGlassAttrs(g, mat);
         else if (canMergePlain) _stampVertexColor(g, mat);
         const bb = g.boundingBox, cx = (bb.min.x + bb.max.x) * 0.5, cz = (bb.min.z + bb.max.z) * 0.5;
@@ -597,8 +615,7 @@ const LMK = { bins: new Map(), lat: [],
             target = fadePpm >= 1.0 ? fineCells : medCells;
           }
         }
-        const cellSz = target === macroCells ? macroCellM : 640;
-        const k = Math.floor(cx / cellSz) + ',' + Math.floor(cz / cellSz);
+        const k = Math.floor(cx / bucketCellM) + ',' + Math.floor(cz / bucketCellM);
         if (!target.has(k)) target.set(k, []);
         target.get(k).push(g);
       }
@@ -655,11 +672,12 @@ const LMK = { bins: new Map(), lat: [],
           const useMat = hasRkAttr ? rkMat : baseMat;
           const m = new THREE.Mesh(g, useMat);
           m.castShadow = false; m.receiveShadow = true;
+          m.visible = false;
           m.matrixAutoUpdate = false; m.updateMatrix();
           if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
           const [ix, iz] = k.split(',').map(Number);
           scene.add(m);
-          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 640, cz: (iz + 0.5) * 640, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
+          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 1024, cz: (iz + 0.5) * 1024, cellR: 780, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
           for (const sg of part) sg.dispose();
         }
       };
@@ -668,9 +686,11 @@ const LMK = { bins: new Map(), lat: [],
       flushDet(bSet.med,    { minZ: 0.38, castZ: 0.68, rangka: true });
     };
     flushCollapsedSet(bSolid, _archSolidMergedBase, _archSolidMergedRk);
+    flushCollapsedSet(bSolidDS, _archSolidMergedDS, _archSolidMergedDSRk);
     flushCollapsedSet(bGlass, _archGlassMergedBase, _archGlassMergedRk);
     flushCollapsedSet(bPlainMatte, _plainMatteMergedBase, _cloneRangkaMat(_plainMatteMergedBase));
     flushCollapsedSet(bPlainMetal, _plainMetalMergedBase, _cloneRangkaMat(_plainMetalMergedBase));
+    window.__modKey = '';
     this.bins.clear();
   } };
 const LK = (() => {
