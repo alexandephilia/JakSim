@@ -207,6 +207,7 @@ function tickBody(rafNow) {
   ctx.state.cam.updateMatrixWorld();
   const skyDirty = !_lastSkyL || Math.abs(ENV.hour - _lastSkyH) > 0.004 || Math.abs((ENV.rainT || 0) - _lastSkyR) > 0.004 || (t - _lastSkyT) >= 0.10 || (ctx.state.frame % 6 === 0);
   const L = skyDirty ? ((_lastSkyT = t, _lastSkyH = ENV.hour, _lastSkyR = ENV.rainT || 0, _lastSkyL = updateSky(dt).L)) : _lastSkyL;
+  ctx.stepWindClock?.(dt, t, false);
   skyDome.position.copy(ctx.state.cam.position);
   const skyR = Math.max(500, ctx.state.cam.far * 0.86), orbDist = skyR * 0.92;
   /* CONSTANT ANGULAR SIZE di mode Perspektif: ukuran Matahari & Bulan di layar konstan (~4% tinggi layar) walau zoom in rapat ke jendela gedung! */
@@ -467,7 +468,7 @@ function tickBody(rafNow) {
      - Angin pada awan TETAP TENANG & MONUMENTAL di semua cuaca (Cerah/Hujan/Badai identik, NOL percepatan badai!)
      - Siklus hidup penuh: condensing -> mature -> dissipating (density menipis + erosi tepi) -> respawn upwind tanpa pop! */
   { const P = CLOUD_P, W = U.uWind.value;
-    const baseAn = P.windDir == null ? (Math.atan2(W.y, W.x) + 0.12 + U.uVeer.value * 0.35) : THREE.MathUtils.degToRad(P.windDir);
+    const baseAn = P.windDir == null ? (Math.atan2(W.y, W.x) + 0.12) : THREE.MathUtils.degToRad(P.windDir);
     const wCos = Math.cos(baseAn), wSin = Math.sin(baseAn);
     /* Kunci kecepatan angin awan tenang & konstan (0.12..0.28 maks, DECOUPLED total dari W.z / badai -> NOL ngebut saat transisi!) */
     const rawSpd = Number.isFinite(P.windSpeed) ? P.windSpeed : 0.24;

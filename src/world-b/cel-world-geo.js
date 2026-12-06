@@ -633,11 +633,20 @@ export function createCelWorldGeo({
         vLocalY = transformed.y;
         vec3 _tip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
         vec2 _wd = normalize(uWind.xy + vec2(1e-4, 0.0));
-        float _h = max(0.0, transformed.y - 1.5);
-        float _wv = sin(dot(_tip.xz, _wd) * 0.042 - uTime * 2.1 + hash12(floor(_tip.xz)) * 6.28);
-        float _bend = _h > 0.0 ? _wv * 0.14 * pow(_h * 0.14, 1.25) : 0.0;
-        transformed.xz += _wd * _bend;
-        transformed.y *= 1.0 - abs(_wv) * 0.032 * clamp(_h * 0.12, 0.0, 1.0);
+        float _h = max(0.0, transformed.y - 1.4);
+        if (_h > 0.0) {
+          float _seed = hash12(floor(_tip.xz));
+          vec2 _wq = _tip.xz - uWindAdv.xy;
+          float _wave = sin(_wq.x * 0.024 + _wq.y * 0.018) * 0.55 + sin(_wq.x * 0.014 - _wq.y * 0.027) * 0.45;
+          float _osc = sin(uWindPh.x + (_seed - 0.5) * 0.78);
+          float _wAmt = clamp(uWind.z, 0.14, 2.3) / (1.0 + 0.22 * uWind.z);
+          float _bend = (0.58 + 0.22 * _wave + 0.20 * _osc) * 0.26 * _wAmt * (0.86 + 0.28 * _seed) * pow(_h * 0.16, 1.35);
+          vec2 _wDsp = _wd * _bend + vec2(-_wd.y, _wd.x) * (0.045 * _wAmt * sin(uWindPh.y * 0.85 + _seed * 4.0) * pow(_h * 0.16, 1.35));
+          float _wDy = -dot(_wDsp, _wDsp) / max(2.0 * transformed.y, 4.0);
+          mat3 _cim3 = mat3(instanceMatrix);
+          float _cisc2 = 1.0 / max(dot(_cim3[0], _cim3[0]), 1e-4);
+          transformed += transpose(_cim3) * vec3(_wDsp.x, _wDy, _wDsp.y) * _cisc2;
+        }
       `,
       fragCommon: `varying float vLocalY;
         float _tH2(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
@@ -1012,7 +1021,21 @@ export function createCelWorldGeo({
           paintGeo(new THREE.SphereGeometry(0.24, 6, 5).translate(0.18, 0.62, 0.12), [0.92, 0.80, 0.64]),
           paintGeo(new THREE.SphereGeometry(0.20, 6, 5).translate(-0.20, 0.56, -0.10), [0.86, 0.64, 0.60]),
         ]);
-        const flMat = createToonPrintMaterial({ U, shadowSize: CFG.shadow, instanced: true, vertexColors: true, hasUV: false });
+        const flMat = createToonPrintMaterial({
+          U, shadowSize: CFG.shadow, instanced: true, vertexColors: true, hasUV: false,
+          vertexMain: `
+            float _fh = max(0.0, transformed.y - 0.10);
+            if (_fh > 0.0) {
+              vec2 _fp = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+              vec2 _fw = normalize(uWind.xy + vec2(1e-4, 0.0));
+              float _fAmt = clamp(uWind.z, 0.14, 2.2) / (1.0 + 0.25 * uWind.z);
+              float _fs = (0.55 + 0.45 * sin(uWindPh.y + (hash12(floor(_fp)) - 0.5) * 0.9)) * 0.075 * _fAmt * _fh;
+              mat3 _fim3 = mat3(instanceMatrix);
+              float _fisc2 = 1.0 / max(dot(_fim3[0], _fim3[0]), 1e-4);
+              transformed += transpose(_fim3) * vec3(_fw.x * _fs, 0.0, _fw.y * _fs) * _fisc2;
+            }
+          `,
+        });
         celFlowers = new THREE.InstancedMesh(flGeo, flMat, pts.length);
         pts.forEach(([x, z, r], i) => {
           _Q.setFromAxisAngle(_Y, r * 6.28);

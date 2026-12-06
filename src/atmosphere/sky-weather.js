@@ -838,13 +838,9 @@ function updateSky(dt) {
   U.uSteam.value = 0;
   if (U.uFlash.value > 0.01) { fillL.intensity += U.uFlash.value * 1.20; hemi.intensity += U.uFlash.value * 0.44; }
   const anyR = ENV.anyRain || 0;
-  U.uRainOn.value = Math.min(1.35, anyR); rain.visible = anyR > 0.02; splash.visible = rain.visible && CAM.cur.zoom > 1.6; {
-    const h = ENV.hour, sea = THREE.MathUtils.smoothstep(h, 9.5, 11.5) * (1 - THREE.MathUtils.smoothstep(h, 18.5, 20.5)), tt = performance.now() / 1000;
-    const aSea = Math.atan2(0.94, -0.34), aLand = Math.atan2(-0.97, 0.24); let d = aSea - aLand; d = Math.atan2(Math.sin(d), Math.cos(d));
-    const ang = aLand + d * sea + 0.2 * Math.sin(tt * 0.013) + 0.07 * Math.sin(tt * 0.047 + 1.0);
-    const calm = THREE.MathUtils.smoothstep(h, 5.5, 7) * (1 - THREE.MathUtils.smoothstep(h, 8.5, 10.5));
-    U.uWind.value.x = Math.cos(ang); U.uWind.value.y = Math.sin(ang); U.uVeer.value = 0;
-    U.uWind.value.z = (0.5 + 0.6 * sea - 0.2 * calm) * (1 + rn * 1.45 + ENV.stormT * 0.85); if (WF.blend) WF.blend(ang); }
+  U.uRainOn.value = Math.min(1.35, anyR); rain.visible = anyR > 0.02; splash.visible = rain.visible && CAM.cur.zoom > 1.6;
+  /* Target diurnal Jakarta wind (offshore calm inversion night/dawn -> coastal sea-breeze peak 13:30-16:00 -> calm twilight) */
+  if (!_windState.init) stepWindClock(0, U.uTime.value || 0, true);
   /* [SINGLE SOURCE OF TRUTH: 24-HOUR SUN & MOON VOLUMETRIC CLOUD LIGHTING RIG]
      Interplay penuh Matahari (Pagi/Siang/Sore/Senja) & Bulan (Malam) mencakup azimuth, elevasi, & intensitas.
      Transisi Sun <-> Moon melewati busur zenit aman (NOL kolaps antipodal ke 0,0,0 saat senja/subuh!),
@@ -988,7 +984,63 @@ function updateSky(dt) {
 /* [SINGLE SOURCE OF TRUTH] Dead rimL dihapus dari scene (NUM_DIR_LIGHTS 3 -> 2); no-op dipertahankan untuk kompatibilitas pemanggil frame-loop */
 function placeRim() {}
 
+/* Diurnal Jakarta Wind & Integrated Monotonic Wind Clock (zero secular phase explosion, zero time-scrub whiplash!) */
+const _windState = { init: false, ang: Math.atan2(-0.97, 0.24), spd: 0.26, gust: 0.22, lastBlendAng: -999 };
+const _WIND_A_SEA = Math.atan2(0.94, -0.34), _WIND_A_LAND = Math.atan2(-0.97, 0.24);
+const _WIND_D_ANG = Math.atan2(Math.sin(_WIND_A_SEA - _WIND_A_LAND), Math.cos(_WIND_A_SEA - _WIND_A_LAND));
+function stepWindClock(dt, simT, snap = false) {
+  const h = ENV.hour;
+  const rn = Math.max(ENV.camRain || 0, (ENV.anyRain || 0) * 0.55);
+  const st = ENV.stormT || 0;
+  /* Sea breeze onshore window (09:30 -> 19:30) with realistic Gaussian-like convective afternoon peak at ~14:30 WIB */
+  const seaOn = THREE.MathUtils.smoothstep(h, 9.2, 12.2) * (1 - THREE.MathUtils.smoothstep(h, 17.6, 20.4));
+  const peakPM = Math.exp(-Math.pow((h - 14.5) / 2.6, 2));
+  const dawnCalm = THREE.MathUtils.smoothstep(h, 5.2, 6.8) * (1 - THREE.MathUtils.smoothstep(h, 8.4, 10.2));
+  const nightQuiet = 1 - THREE.MathUtils.smoothstep(h, 5.5, 8.5) * (1 - THREE.MathUtils.smoothstep(h, 19.5, 22.0));
+  const targetAng = _WIND_A_LAND + _WIND_D_ANG * seaOn + 0.16 * Math.sin(simT * 0.011) + 0.06 * Math.sin(simT * 0.037 + 1.0);
+  /* Base wind strength: ~0.19 nocturnal inversion, ~0.24 calm morning (07:00), ~0.95 afternoon sea-breeze peak, up to 2.5 in storm */
+  const baseSpd = 0.24 - 0.05 * nightQuiet - 0.02 * dawnCalm + 0.42 * seaOn + 0.34 * peakPM;
+  const targetSpd = Math.min(2.55, baseSpd * (1 + rn * 1.15 + st * 0.95));
+  const targetGust = THREE.MathUtils.clamp(0.18 + 0.26 * seaOn + 0.24 * peakPM - 0.03 * nightQuiet + rn * 0.36 + st * 0.48, 0.16, 1.25);
+
+  if (snap || !_windState.init) {
+    _windState.init = true;
+    _windState.ang = targetAng;
+    _windState.spd = targetSpd;
+    _windState.gust = targetGust;
+  } else if (dt > 0) {
+    const k = 1 - Math.exp(-dt * 2.2);
+    let da = targetAng - _windState.ang;
+    da = Math.atan2(Math.sin(da), Math.cos(da));
+    _windState.ang += da * k;
+    _windState.spd += (targetSpd - _windState.spd) * k;
+    _windState.gust += (targetGust - _windState.gust) * k;
+  }
+
+  const wx = Math.cos(_windState.ang), wy = Math.sin(_windState.ang), wEff = _windState.spd;
+  U.uWind.value.set(wx, wy, wEff);
+  if (WF.blend && (snap || Math.abs(_windState.ang - _windState.lastBlendAng) > 0.0025)) {
+    _windState.lastBlendAng = _windState.ang;
+    WF.blend(_windState.ang);
+  }
+
+  const advSpd = 2.6 + 5.6 * Math.min(wEff, 2.2);
+  U.uWindMeta.value.set(advSpd, _windState.gust, wEff, 0);
+  if (dt > 0) {
+    const adv = U.uWindAdv.value;
+    adv.x += wx * advSpd * dt;
+    adv.y += wy * advSpd * dt;
+    adv.z += wx * advSpd * 1.35 * dt;
+    adv.w += wy * advSpd * 1.35 * dt;
+    const ph = U.uWindPh.value, wC = Math.min(wEff, 1.9), P2 = 6283.1853;
+    ph.x = (ph.x + dt * (0.72 + 0.62 * Math.min(wEff, 1.8))) % P2;
+    ph.y = (ph.y + dt * (1.22 + 1.05 * wC)) % P2;
+    ph.z = (ph.z + dt * (2.10 + 2.25 * wC)) % P2;
+    ph.w = (ph.w + dt * (2.55 + 3.05 * wC)) % P2;
+  }
+}
+
   Object.assign(ctx, {
-    CELESTIAL, ENV, RAIN_CELLS, SKY_UNI, STORM, _cTmp, _cVolMul, fillL, getWibHour, hemi, placeRim, rainAtJS, rimL, setWxMode, skyDome, sun, triggerStrike, triggerStrikeAt, updateSky
+    CELESTIAL, ENV, RAIN_CELLS, SKY_UNI, STORM, _cTmp, _cVolMul, fillL, getWibHour, hemi, placeRim, rainAtJS, rimL, setWxMode, skyDome, stepWindClock, sun, triggerStrike, triggerStrikeAt, updateSky
   });
 }

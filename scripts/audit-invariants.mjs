@@ -256,6 +256,33 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
 }
 
+// 16. Diurnal Wind Physics & Zero-Orphan Vegetation Invariants
+{
+  const rn = fs.readFileSync('src/engine/renderer.js', 'utf8');
+  const sw = fs.readFileSync('src/atmosphere/sky-weather.js', 'utf8');
+  const tw = fs.readFileSync('src/world/vegetation/trees-wind-bakes.js', 'utf8');
+  const sf = fs.readFileSync('src/world/streetscape/street-furniture.js', 'utf8');
+  const wb = fs.readFileSync('src/world-b/cel-world-geo.js', 'utf8');
+  if (!rn.includes('uWindAdv') || !rn.includes('uWindPh') || !rn.includes('uWindMeta') || !sw.includes('function stepWindClock')) {
+    findings.push(`[WIND-CLOCK] Missing integrated diurnal wind clock uniforms (uWindAdv/uWindPh/uWindMeta) or stepWindClock`);
+  }
+  const deadWindRe = /\b(uVeer|uLeafScale|uWindTex|uWindArrOn|ATLAS_AVG|atlasAvg|leafB|dLB)\b|WF\.cur\b/;
+  for (const f of files) {
+    const s = fs.readFileSync(f, 'utf8');
+    const m = s.match(deadWindRe);
+    if (m) findings.push(`[WIND-DEAD-CODE] ${f}: orphaned wind/tree symbol '${m[0]}' still present`);
+  }
+  if (/uTime\s*\*\s*\([^)]*(?:\bgu\b|\bgs\b|\bwm\b|rBoost)/.test(tw + rn)) {
+    findings.push(`[WIND-SECULAR] Secular time-multiplied gust frequency uTime * f(gust) detected in tree/wind shader`);
+  }
+  if (!sf.includes('shrubWindV') || !sf.includes("'shrubD', shrubWindV")) {
+    findings.push(`[WIND-SHRUB] src/world/streetscape/street-furniture.js must bind shared shrubWindV to both shrubMat and shrubDepthMat`);
+  }
+  if (!wb.includes('uWindAdv') || !wb.includes('uWindPh')) {
+    findings.push(`[WIND-WORLDB] src/world-b/cel-world-geo.js must couple World B trees to integrated diurnal wind (uWindAdv/uWindPh)`);
+  }
+}
+
 console.log('=== JakSim Performance & Lifecycle Invariant Audit ===');
 for (const w of warnings) console.log(w);
 for (const f of findings) console.log(f);

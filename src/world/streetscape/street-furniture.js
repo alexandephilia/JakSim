@@ -1169,8 +1169,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aStrAnchor', new THREE.BufferAttribute(anc, 4)); g.computeBoundingSphere();
       attachCpuDropOnUpload(g, false);
       const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); } I.turf.length = 0; }
-  /* Material khusus semak daun fisik botani (leafAtlas alphaTest + goyang angin halus + shadow-gated chlorophyll SSS + bayangan daun berbintik!) */
-  const shrubMat = patch(new THREE.MeshStandardMaterial({ map: leafAtlas, alphaTest: 0.40, side: THREE.DoubleSide, vertexColors: true, roughness: 0.64, metalness: 0.0 }), 'shrubLeaf', sh => {
+  /* Shared shrub radial fade + true physical diurnal wind shader (used by BOTH shrubMat & shrubDepthMat so shadows match 1:1!) */
+  const shrubWindV = sh => {
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aStrMinZ;');
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
@@ -1183,11 +1183,28 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         _brf *= smoothstep(aStrMinZ * 0.88, aStrMinZ * 1.48, uPpm);
       }
       transformed *= mix(0.01, 1.0, _brf);
-      float _bPh = dot(_bXZ, vec2(0.37, 0.53));
-      float _bSw = max(transformed.y, 0.0) * (0.045 + 0.055 * uWind.z);
-      transformed.x += sin(uTime * 2.4 + _bPh) * _bSw * uWind.x;
-      transformed.z += cos(uTime * 2.1 + _bPh * 1.3) * _bSw * uWind.y;
+      float _sH = max(transformed.y, 0.0);
+      if (_sH > 0.02 && _brf > 0.05) {
+        vec2 _swR = windAt(_bXZ, uTime) + pushAt(_bXZ);
+        vec2 _swW = _swR / (1.0 + 0.25 * length(_swR));
+        vec2 _swP = vec2(-_swW.y, _swW.x);
+        float _sSeed = hash12(floor(_bXZ));
+        float _sPh = (_sSeed - 0.5) * 0.85;
+        vec2 _sQ = _bXZ - uWindAdv.xy;
+        float _sWave = sin(_sQ.x * 0.028 + _sQ.y * 0.022) * 0.55 + sin(_sQ.x * 0.017 - _sQ.y * 0.031) * 0.45;
+        float _sFlex = pow(_sH, 1.35) * 0.095;
+        vec2 _sDsp = (_swW * (0.62 + 0.22 * _sWave + 0.22 * sin(uWindPh.y + _sPh))
+                    + _swP * (0.16 * sin(uWindPh.z * 0.85 + _sPh * 1.4))) * _sFlex;
+        float _sDy = -dot(_sDsp, _sDsp) / max(2.0 * _sH, 0.65);
+        mat3 _sIm3 = mat3(instanceMatrix);
+        float _sIsc2 = 1.0 / max(dot(_sIm3[0], _sIm3[0]), 1e-4);
+        transformed += transpose(_sIm3) * vec3(_sDsp.x, _sDy, _sDsp.y) * _sIsc2;
+      }
       #endif`);
+  };
+  /* Material khusus semak daun fisik botani (leafAtlas alphaTest + angin diurnal fisik + shadow-gated chlorophyll SSS + bayangan sinkron!) */
+  const shrubMat = patch(new THREE.MeshStandardMaterial({ map: leafAtlas, alphaTest: 0.40, side: THREE.DoubleSide, vertexColors: true, roughness: 0.64, metalness: 0.0 }), 'shrubLeaf', sh => {
+    shrubWindV(sh);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
       /* Shadow-gated backlit chlorophyll translucency pada daun semak fisik (seragam 1 bahasa dengan tajuk pohon!) */
       {
@@ -1198,7 +1215,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.12, 1.36, 0.42) * uSunCol * (0.28 + 0.52 * _bRim) * _bSunG;
       }`);
   });
-  const shrubDepthMat = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafAtlas, alphaTest: 0.40, side: THREE.DoubleSide }), 'shrubD', streetFadeV);
+  const shrubDepthMat = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafAtlas, alphaTest: 0.40, side: THREE.DoubleSide }), 'shrubD', shrubWindV);
   const RPAD = { bench: 0.25, bin: 0.2, sign: 0.05, nameplate: 0.05, bollard: 0, pole: 0.1, trafo: 0.1, cabinet: 0.3, warung: 1.1, cart: 0.65, pklTent: 1.1, ojolHub: 1.1, poskam: 0.7, trash: 0.4, tent: 1.4, moto: 0.45, car: 1.1, shrub: 0.4, planter: 0.5, shed: 1.2, fence: 0.2, dirsign: 0.05 }; let nRoadDrop = 0;
   const nCurShrub = window.__EXTRA_SHRUBS ? window.__EXTRA_SHRUBS.length : 0;
   if (nCurShrub) I.shrub.push(...window.__EXTRA_SHRUBS);

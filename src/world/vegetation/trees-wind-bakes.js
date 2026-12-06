@@ -161,15 +161,9 @@ const SPEC = [
 ];
 const SPEC_CR = [5.0, 7.0, 1.6, 3.0, 3.5, 3.8, 8.0, 4.5, 4.5, 1.8, 10.5, 4.2, 3.4, 3.8, 6.4, 2.3];
 const SPEC_TH = [0.38, 0.30, 0.10, 0.90, 0.40, 0.38, 0.24, 0.42, 0.10, 0.50, 0.28, 0.36, 0.15, 0.40, 0.34, 0.12];
-/* warna rata-rata sel atlas daun (dibobot alpha, sRGB → linear), dikali 0,82: tajuk utuh lebih gelap dari satu helai karena bayangan antardaun.
-   Dipakai gumpalan LOD jauh yang tanpa tekstur. Dulu warna verteksnya hanya AO×tint ≈ putih → pohon memutih saat zoom out */
-const ATLAS_AVG = []; function atlasAvg(cell) { if (ATLAS_AVG[cell]) return ATLAS_AVG[cell]; const img = leafAtlas.image, W = img.width, H = img.height, d = img.data, x0 = Math.round(cell * W / ATLAS_N), x1 = Math.round((cell + 1) * W / ATLAS_N);
-  let r = 0, gg = 0, b = 0, a = 0; for (let y = 0; y < H; y += 2) for (let x = x0; x < x1; x += 2) { const i = (y * W + x) * 4, al = d[i + 3] / 255; if (al > 0.01) { r += d[i] * al; gg += d[i + 1] * al; b += d[i + 2] * al; a += al; } }
-  const invA = 1 / Math.max(a, 1e-4); const c = new THREE.Color().setRGB(r * invA / 255, gg * invA / 255, b * invA / 255, THREE.SRGBColorSpace); return (ATLAS_AVG[cell] = [c.r * 0.82, c.g * 0.82, c.b * 0.82]); }
 function genTree(S, seed, lod) {
   const rnd = mulberry(seed * 7919 + 17), V = (x, y, z) => new THREE.Vector3(x, y, z);
   const W = { P: [], N: [], C: [], UV: [], WI: [], PH: [], LF: [], I: [] }, L = { P: [], N: [], C: [], UV: [], WI: [], PH: [], LF: [], I: [] };
-  const Sh = { P: [], N: [], C: [], UV: [], WI: [], PH: [], LF: [], I: [] }; /* LOD jauh: kulit kartu daun di permukaan kubah (siluet bergerigi + bayangan berdaun) */
   const bark = new THREE.Color().setRGB(...S.bark, THREE.SRGBColorSpace), H = S.H * (0.85 + rnd() * 0.3);
   function tube(pts, radii, rad, wts, ph1, ph2, root) {
     const base = W.P.length / 3; let len = 0;
@@ -319,82 +313,92 @@ function genTree(S, seed, lod) {
   const mk = B => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(B.N, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(B.C, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.UV, 2)); g.setAttribute('aWind', new THREE.Float32BufferAttribute(B.WI, 3));
     g.setAttribute('aPh', new THREE.Float32BufferAttribute(B.PH, 2)); g.setAttribute('aLeaf', new THREE.Float32BufferAttribute(B.LF, 4)); g.setIndex(B.I); g.computeBoundingSphere(); return g; };
-  return { wood: mk(W), leaf: L.P.length ? mk(L) : null, shell: Sh.P.length ? mk(Sh) : null };
+  return { wood: mk(W), leaf: L.P.length ? mk(L) : null };
 }
 const TREE_V = `
   vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-  float tp = hash12(floor(ip.xz)) * 6.2831;
-  mat3 im3 = mat3(instanceMatrix); float isc2 = 1.0 / max(dot(im3[0], im3[0]), 1e-4); /* rotasi·skala hampir seragam: inverse = transpose/s² (dulu inverse() penuh per verteks) */
+  float _tSeed = hash12(floor(ip.xz));
+  float tp = (_tSeed - 0.5) * 0.82; /* ±0.41 rad organic individuality while preserving coherent park-wide wind waves */
+  float _stiff = 0.86 + 0.28 * _tSeed;
+  vec2 _wq = ip.xz - uWindAdv.xy;
+  float _wWave = sin(_wq.x * 0.022 + _wq.y * 0.017) * 0.55 + sin(_wq.x * 0.013 - _wq.y * 0.026) * 0.45;
+  mat3 im3 = mat3(instanceMatrix); float isc2 = 1.0 / max(dot(im3[0], im3[0]), 1e-4);
 #ifdef TREE_FAR
-  /* LOD jauh (redesain): medan angin yang SAMA dengan pohon dekat, tapi terbaca di layar saat zoom out.
-     - ayun batang+tajuk tetap 1 sampel windAt per pohon (murah), amplitudo dikompensasi zoom (farK) supaya tidak < 1 piksel
-     - hembusan (gustAt) dibaca per verteks -> gelombang hembusan merambat 14-18 m/s melintasi tajuk demi tajuk
-     - kubah tajuk "gemerisik" (permukaan bergelombang mengikuti hembusan), kartu kulit daun berkibas
-     - shadow pass memakai vertex shader ini juga -> bayangan ikut bergerak */
-  vec2 F = windAt(ip.xz, uTime - 0.4) + pushAt(ip.xz); float Fm = length(F);
-  float gu = gustAt((instanceMatrix * vec4(position, 1.0)).xz, uTime); vGu = gu;
-  /* [FIX] amplitudo diukur dalam PIKSEL layar, bukan meter: 1 px ≈ 0,9 m / zoom (frustumH 900). Dulu maks 2,4x di zoom 0,55 ->
-     di zoom terjauh 0,28 (±3,2 m/px) ayunan 1-3 m < 1 px = tampak diam. Sekarang naik proporsional 1/zoom (maks 5x) */
-  float farK = clamp(1.25 / max(uZoom, 0.2), 1.0, 5.0);
-  vec2 wDirA = normalize(uWind.xy + vec2(1e-4, 0.0));
-  float ghibliW = uCel * sin(dot(ip.xz, wDirA) * 0.042 - uTime * 1.85 + aPh.x) * (0.45 + 0.45 * Fm);
-  vec2 dsp = F * (aWind.x * 0.9 + aWind.y * (0.6 + 0.4 * sin(uTime * 1.45 + aPh.x + tp)) + aWind.z * 0.5 * sin(uTime * (3.0 + 1.4 * gu) + aPh.y + tp)) * farK * (1.0 + 0.8 * gu)
-           + wDirA * ghibliW * (aWind.y + aWind.z) * 1.35;
-  float dy = -(aWind.y + aWind.z) * Fm * 0.1 * farK + abs(ghibliW) * aWind.z * 0.22;
+  /* LOD jauh: biomekanika 3-tier koheren, fase monoton terintegrasi (uWindPh), Vogel drag reconfiguration, & arc-length droop.
+     Tajuk dan batang bergerak menyatu (farK maks 1.50 hanya pada lean makro, NOL 5x popcorn detachment & NOL secular phase explosion!). */
+  vec2 F = windAt(ip.xz, uTime - 0.35) + pushAt(ip.xz);
+  float Fm = length(F);
+  vec2 Fs = F / (1.0 + 0.22 * Fm);
+  float Fms = length(Fs);
+  vec2 Fp = vec2(-Fs.y, Fs.x);
+  float gu = gustAt(ip.xz, uTime); vGu = gu;
+  float farK = clamp(1.12 / max(uZoom, 0.58), 1.0, 1.50);
+  float trunkSway = 0.65 + 0.20 * _wWave + 0.18 * sin(uWindPh.x + tp);
+  float branchSway = 0.62 + 0.20 * _wWave + 0.22 * sin(uWindPh.y + tp + aPh.x * 0.35);
+  float crossSway = 0.12 * sin(uWindPh.y * 0.85 + tp + aPh.x * 0.45);
+  float twigOsc = 0.18 * sin(uWindPh.z + tp + aPh.y * 0.50);
+  vec2 dsp = (Fs * (aWind.x * 1.08 * trunkSway + aWind.y * 0.50 * branchSway + aWind.z * 0.20 * (0.45 + twigOsc))
+            + Fp * (aWind.y * 0.45 * crossSway + aWind.z * 0.14 * twigOsc)) * _stiff * farK;
+  float dy = -dot(dsp, dsp) / (2.0 * max(transformed.y, 4.0));
 #ifdef TREE_LEAF
-  if (aLeaf.w >= 0.0) { /* piringan ranting-daun: kibas lembut di pusat klaster (diredam saat zoom ekstrem agar bebas shimmer!) */
+  if (aLeaf.w >= 0.0) { /* Kibas lembut klaster daun: amplitudo murni ikut Fms (NOL floor getar saat pagi tenang!), diredam saat zoom out */
     vec3 off = transformed - aLeaf.xyz;
-    float flutK = smoothstep(0.28, 0.90, uZoom);
-    float a = sin(uTime * (4.6 + 2.8 * aLeaf.w + 3.6 * gu) + aLeaf.w * 40.0 + tp) * (0.07 + 0.20 * Fm + 0.22 * gu) * (0.30 + 0.70 * flutK);
-    vec3 ax = normalize(cross(normal, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0)); off = off * cos(a) + cross(ax, off) * sin(a); transformed = aLeaf.xyz + off; }
+    float flutK = smoothstep(0.45, 1.35, uZoom);
+    float a = sin(uWindPh.z * (0.92 + 0.28 * aLeaf.w) + aLeaf.w * 6.2831 + tp) * (0.010 + 0.14 * Fms * (0.75 + 0.45 * gu)) * flutK;
+    vec3 ax = normalize(cross(normal, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0));
+    off = off * cos(a) + cross(ax, off) * sin(a);
+    transformed = aLeaf.xyz + off;
+  }
 #endif
   transformed += transpose(im3) * vec3(dsp.x, dy, dsp.y) * isc2;
 #else
   vec2 vp = (instanceMatrix * vec4(position, 1.0)).xz;
-  /* tiga tingkat, tiga inersia: batang membaca angin 0,9 s lalu di pangkal (massa besar, telat), cabang 0,35 s lalu di tengah tajuk,
-     ranting & daun angin saat ini di posisinya sendiri. Hembusan yang merambat 14 m/s tiba di sisi hulu tajuk lebih dulu. */
-  vec2 F0 = windAt(ip.xz, uTime - 0.9) + pushAt(ip.xz);
-  vec2 F1 = windAt(mix(ip.xz, vp, 0.6), uTime - 0.35) + pushAt(ip.xz);
-  vec2 F = windAt(vp, uTime) + pushAt(vp); float Fm = length(F); vec2 Fp = vec2(-F.y, F.x);
+  /* 3-tier inersia sejati: batang membaca angin 0.80 s lalu (massa besar), cabang 0.30 s lalu, ranting/daun real-time.
+     Semua osilasi memakai fase monoton uWindPh (NOL sin(uTime * f(gust)) secular explosion!). */
+  vec2 F0r = windAt(ip.xz, uTime - 0.80) + pushAt(ip.xz);
+  vec2 F1r = windAt(mix(ip.xz, vp, 0.55), uTime - 0.30) + pushAt(ip.xz);
+  vec2 Fr  = windAt(vp, uTime) + pushAt(vp);
+  vec2 F0 = F0r / (1.0 + 0.22 * length(F0r));
+  vec2 F1 = F1r / (1.0 + 0.22 * length(F1r));
+  vec2 F  = Fr  / (1.0 + 0.22 * length(Fr));
+  float Fm = length(F);
+  vec2 F1p = vec2(-F1.y, F1.x), Fp = vec2(-F.y, F.x);
   float gu = gustAt(vp, uTime); vGu = gu;
-  vec2 dsp = F0 * aWind.x * (0.8 + 0.2 * sin(uTime * 0.7 + tp))
-          + (F1 * (0.6 + 0.4 * sin(uTime * 1.45 + aPh.x + tp)) + vec2(-F1.y, F1.x) * 0.2 * sin(uTime * 1.2 + aPh.x)) * aWind.y
-          + (F * 0.7 + Fp * 0.5) * aWind.z * sin(uTime * (3.0 + 1.6 * gu) + aPh.y + tp);
-  float dy = -(aWind.y + aWind.z) * Fm * 0.1 + aWind.z * sin(uTime * 2.6 + aPh.y) * 0.07 * Fm;
-  if (aLeaf.w >= 0.0) { vec3 off = transformed - aLeaf.xyz; float a = sin(uTime * (6.2 + 3.8 * aLeaf.w + 5.2 * gu) + aLeaf.w * 40.0 + tp) * (0.08 + 0.22 * Fm);
-    vec3 ax = normalize(cross(normal, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0)); off = off * cos(a) + cross(ax, off) * sin(a);
-    transformed = aLeaf.xyz + off * uLeafScale + normal * sin(uTime * 8.5 + dot(position, vec3(2.3, 3.1, 1.7))) * 0.045 * (0.45 + Fm); }
-  else if (aLeaf.w < -1.5) { /* pelepah palem: melengkung searah angin (kuadratik ke ujung) + ayun & kibas ujung */
+  float trunkSway = 0.65 + 0.20 * _wWave + 0.18 * sin(uWindPh.x + tp);
+  float branchSway = 0.62 + 0.20 * _wWave + 0.24 * sin(uWindPh.y + tp + aPh.x * 0.42);
+  float branchCross = 0.14 * sin(uWindPh.y * 0.85 + tp + aPh.x * 0.48);
+  float twigOsc = 0.24 * sin(uWindPh.z + tp + aPh.y * 0.60);
+  vec2 dsp = (F0 * aWind.x * 1.05 * trunkSway
+            + (F1 * branchSway + F1p * branchCross) * aWind.y * 0.58
+            + (F * (0.45 + twigOsc) + Fp * twigOsc * 0.65) * aWind.z * 0.34) * _stiff;
+  float dy = -dot(dsp, dsp) / (2.0 * max(transformed.y, 3.5)) + aWind.z * sin(uWindPh.z * 0.88 + aPh.y * 0.6 + tp) * 0.032 * Fm;
+  if (aLeaf.w >= 0.0) {
+    vec3 off = transformed - aLeaf.xyz;
+    float a = sin(uWindPh.z * (0.95 + 0.35 * aLeaf.w) + aLeaf.w * 6.2831 + tp) * (0.012 + 0.16 * Fm * (0.75 + 0.45 * gu));
+    vec3 ax = normalize(cross(normal, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0));
+    off = off * cos(a) + cross(ax, off) * sin(a);
+    float rustle = sin(uWindPh.z * 1.35 + dot(position, vec3(1.9, 2.3, 1.5)) + tp) * 0.022 * Fm;
+    transformed = aLeaf.xyz + off + normal * rustle;
+  } else if (aLeaf.w < -1.5) { /* pelepah palem: lengkung kantilever kuadratik searah angin + ayun lembut ujung */
     float k = length(position.xz - aLeaf.xz);
-    dsp += F * k * k * 0.012 + Fp * k * 0.02 * sin(uTime * 2.2 + aPh.y + k * 0.8);
-    dy += sin(uTime * 3.6 + aPh.y + k * 1.3) * 0.06 * k * (0.4 + Fm) - k * k * Fm * 0.006; }
+    vec2 fDsp = F * k * k * 0.0095 + Fp * k * 0.014 * sin(uWindPh.y * 1.1 + aPh.y * 0.5 + k * 0.55 + tp);
+    dsp += fDsp;
+    dy += sin(uWindPh.z * 0.82 + aPh.y * 0.5 + k * 0.8 + tp) * 0.032 * k * Fm - k * k * Fm * 0.0045;
+  }
   transformed += transpose(im3) * vec3(dsp.x, dy, dsp.y) * isc2;
 #endif`;
-function treeMat(leaf, far, blob) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: leaf ? 1.0 : 0.92, metalness: 0.0, envMapIntensity: leaf ? 0.2 : 1.0, side: leaf && !blob ? THREE.DoubleSide : THREE.FrontSide, map: leaf && !blob ? leafAtlas : null, alphaTest: leaf && !blob ? (far ? 0.38 : 0.5) : 0 });
+function treeMat(leaf, far) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: leaf ? 1.0 : 0.92, metalness: 0.0, envMapIntensity: leaf ? 0.2 : 1.0, side: leaf ? THREE.DoubleSide : THREE.FrontSide, map: leaf ? leafAtlas : null, alphaTest: leaf ? (far ? 0.38 : 0.5) : 0 });
   m.defines = { NO_VOL: '' }; if (far) m.defines.TREE_FAR = ''; if (leaf) m.defines.TREE_LEAF = ''; // overdraw daun tinggi: raymarch 9 sampel per fragmen daun = pemborosan, cukup tanah & bangunan yang membawa shafts
-  return patch(m, 'tree3' + (leaf ? 'L' : 'W') + (far ? 'F' : '') + (blob ? 'B' : ''), sh => {
+  return patch(m, 'tree3' + (leaf ? 'L' : 'W') + (far ? 'F' : ''), sh => {
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec3 aWind; attribute vec2 aPh; attribute vec4 aLeaf; varying vec2 vTUv; varying float vGu;');
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>' + TREE_V + '\nvTUv = uv;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec2 vTUv; varying float vGu;');
     if (leaf) {
-      if (blob) sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        /* [v16 CRISP LEAFY CANOPY] fwidth-gated & clamped world-space canopy bump -> bebas shimmer normal di 50m..500m! */
-        vec3 lq = vWPos * 1.35; float lf = vnoise(lq.xz + lq.y * 0.7) * 0.6 + vnoise(lq.zy * 2.1 + lq.x * 0.4) * 0.4;
-        float _lfFw = max(fwidth(vWPos.x), fwidth(vWPos.z));
-        float _lfAA = clamp(1.0 - smoothstep(0.18, 0.55, _lfFw), 0.0, 1.0);
-        vec2 _lfD = clamp(vec2(dFdx(lf), dFdy(lf)), vec2(-0.25), vec2(0.25));
-        normal = bumpN(-vViewPosition, normal, _lfD * 0.90 * _lfAA * (1.0 - uCel * 0.85), faceDirection);
-        float _lfF = mix(0.5, lf, _lfAA);
-        diffuseColor.rgb *= mix(0.72 + 0.50 * smoothstep(0.25, 0.80, _lfF), 0.92 + 0.16 * smoothstep(0.35, 0.65, _lfF), uCel);`);
-      else sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         /* Pertahankan bent canopy normal (tidak dibalik faceDirection pada DoubleSide) -> kartu daun silang sisi belakang tetap menyatu mulus jadi volume 3D! */
         normal = normalize(vNormal);`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <alphatest_fragment>', (blob ? `float _wT = wetAt(vWPos.xz); float ys = vnoise(vWPos.xz * 0.01); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 1.01, 0.90), smoothstep(0.55, 0.75, ys) * 0.36) * mix(1.0, 0.70, _wT);
-        float flipSc = mix(0.11, 0.9, smoothstep(0.28, 1.3, uZoom));
-        float flipB = clamp(vGu * mix(0.80, 0.55, smoothstep(0.28, 1.3, uZoom)), 0.0, mix(0.50, 0.38, smoothstep(0.28, 1.3, uZoom)))
-                    * smoothstep(0.35, 0.8, vnoise(vWPos.xz * flipSc + vWPos.y * flipSc + uTime * 1.6)) * (1.0 - _wT * 0.6);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.14, 1.18, 1.04) + vec3(0.008, 0.010, 0.005), flipB);` : `// alpha-cutout adaptif + mipmap coverage preservation: tajuk tetap rimbun & bergerigi daun asli meski zoom out jauh (nol lubang tipis, nol brokoli)
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <alphatest_fragment>', `// alpha-cutout adaptif + mipmap coverage preservation: tajuk tetap rimbun & bergerigi daun asli meski zoom out jauh (nol lubang tipis, nol brokoli)
         #ifdef TREE_FAR
           float baseThr = mix(0.30, 0.46, smoothstep(0.28, 1.10, uZoom));
           float thr = clamp(baseThr - clamp(fwidth(vTUv.x) * ${CELL * ATLAS_N}.0 * 0.04, 0.0, 0.14), 0.22, 0.48);
@@ -404,10 +408,10 @@ function treeMat(leaf, far, blob) {
         if (diffuseColor.a < thr) discard; diffuseColor.a = 1.0;
         float _wT = wetAt(vWPos.xz);
         float ys = fbm(vWPos.xz * 0.01); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 1.01, 0.90), smoothstep(0.55, 0.75, ys) * 0.36) * mix(1.0, 0.70, _wT);
-        /* hembusan membalik daun halus (skala bercak ikut zoom agar tidak shimmer berkedip dari jauh) */
-        float flipSc2 = mix(0.14, 2.4, smoothstep(0.28, 1.5, uZoom));
-        float flip = smoothstep(0.42, 0.90, vnoise(vWPos.xz * flipSc2 + vWPos.y * flipSc2 * 0.77 + uTime * 2.0)) * clamp(vGu * 0.48, 0.0, 0.32) * (1.0 - _wT * 0.6);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.16, 1.02) + vec3(0.006, 0.008, 0.004), flip);`) + `
+        /* hembusan membalik daun halus mengikuti uWindPh (skala bercak ikut zoom, tenang saat angin pelan) */
+        float flipSc2 = mix(0.14, 2.2, smoothstep(0.28, 1.5, uZoom));
+        float flip = smoothstep(0.45, 0.90, vnoise(vWPos.xz * flipSc2 + vWPos.y * flipSc2 * 0.77 + uWindPh.y * 0.42)) * clamp(vGu * uWind.z * 0.48, 0.0, 0.26) * (1.0 - _wT * 0.6);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.16, 1.02) + vec3(0.006, 0.008, 0.004), flip);
         { /* Albedo Tropis Alami (hijau zaitun-rimba dalam, skala variasi warna ikut zoom agar klaster daun tetap painterly & bebas shimmer saat zoom out!) */
           float _mA = smoothstep(5.5, 7.2, uHour) * (1.0 - smoothstep(8.4, 10.6, uHour));
           float _hA = smoothstep(1.4, 8.8, vWPos.y);
@@ -465,14 +469,13 @@ function treeMat(leaf, far, blob) {
     }
   });
 }
-function treeDepthMat(leaf, far, blob) { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leaf && !blob ? leafAtlas : null, alphaTest: leaf && !blob ? (far ? 0.24 : 0.42) : 0 }); if (far) m.defines = { TREE_FAR: '' }; if (leaf) m.defines = Object.assign(m.defines || {}, { TREE_LEAF: '' });
-  m.userData.dynCast = false; /* Keep near-LOD trees inside high-res static Cascade 0 shadow map instead of low-res DYN! */ return patch(m, 'tree3D' + (leaf ? 'L' : 'W') + (far ? 'F' : '') + (blob ? 'B' : ''), sh => { sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec3 aWind; attribute vec2 aPh; attribute vec4 aLeaf; varying float vGu;');
+function treeDepthMat(leaf, far) { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leaf ? leafAtlas : null, alphaTest: leaf ? (far ? 0.24 : 0.42) : 0 }); if (far) m.defines = { TREE_FAR: '' }; if (leaf) m.defines = Object.assign(m.defines || {}, { TREE_LEAF: '' });
+  m.userData.dynCast = false; /* Keep near-LOD trees inside high-res static Cascade 0 shadow map instead of low-res DYN! */ return patch(m, 'tree3D' + (leaf ? 'L' : 'W') + (far ? 'F' : ''), sh => { sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec3 aWind; attribute vec2 aPh; attribute vec4 aLeaf; varying float vGu;');
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>' + TREE_V);
     /* Three.js r180 WebGLShadowMap overwrites customDepthMaterial.alphaTest from color material -> lock shadow threshold directly in GLSL! */
-    if (leaf && !blob) sh.fragmentShader = rep(sh.fragmentShader, '#include <alphatest_fragment>', `if ( diffuseColor.a < ${far ? '0.24' : '0.42'} ) discard;`); }); }
+    if (leaf) sh.fragmentShader = rep(sh.fragmentShader, '#include <alphatest_fragment>', `if ( diffuseColor.a < ${far ? '0.24' : '0.42'} ) discard;`); }); }
 const _leafFMat = treeMat(true, true), _dLFMat = treeDepthMat(true, true);
-const TMAT = { wood: treeMat(false), leaf: treeMat(true), dW: treeDepthMat(false), dL: treeDepthMat(true), woodF: treeMat(false, true), leafF: _leafFMat, dWF: treeDepthMat(false, true), dLF: _dLFMat, leafB: treeMat(true, true, true), dLB: treeDepthMat(true, true, true) };
-U.uLeafScale.value = 1;
+const TMAT = { wood: treeMat(false), leaf: treeMat(true), dW: treeDepthMat(false), dL: treeDepthMat(true), woodF: treeMat(false, true), leafF: _leafFMat, dWF: treeDepthMat(false, true), dLF: _dLFMat };
 _vpM('atlas+mats', _vpt); _vpt = performance.now();
 /* Proteksi penuh kawasan Taman Monas & Silang Monas (permintaan Alex: vegetasi Monas 100% dibiarkan utuh!) */
 const _MONAS_C = ctx.state.MONAS ? ctx.state.MONAS.c : [-39.25, -908.0];
@@ -1562,7 +1565,6 @@ loaderSet('Medan angin…', 0.5); await tick0();
     Object.assign(WF, { packed: preW.bytes, scale: preW.scale || 1.75, gw: GW, gh: GH, on: 1 });
     WF.blend(Math.atan2(U.uWind.value.y, U.uWind.value.x));
     U.uWindArr.value = texArr;
-    U.uWindArrOn.value = 1;
     U.uWindOn.value = 1;
     window.__wf = { GW, GH, prebaked: true, ms: Math.round(performance.now() - _wt0) };
   } else {
@@ -1570,7 +1572,6 @@ loaderSet('Medan angin…', 0.5); await tick0();
        shader windAt() falls back cleanly to uniform ambient uWind.xy without blocking main thread on Gauss-Seidel. */
     WF.blend = () => {};
     Object.assign(WF, { gw: GW, gh: GH, on: 0 });
-    U.uWindArrOn.value = 0;
     U.uWindOn.value = 0;
     window.__wf = { GW, GH, prebaked: false, uniformFallback: true, ms: Math.round(performance.now() - _wt0) };
   } }
@@ -2358,12 +2359,14 @@ if (FLAGS.length) {
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
       vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]); float wm = length(windAt(ip.xz, uTime) + pushAt(ip.xz));
       float x = position.x; float ph = hash12(floor(ip.xz)) * 6.28; float u = x / 2.7;
-      /* gelombang berjalan dari tiang ke ujung: frekuensi & amplitudo naik dengan kecepatan angin, ditambah harmonik kedua (kibasan ujung).
-         Angin lemah: kain melorot ke bawah & sedikit menggulung, bukan tetap terbentang kaku. */
-      float w1 = sin(x * 2.4 - uTime * (5.0 + 3.0 * wm) + position.y * 0.7 + ph), w2 = sin(x * 5.3 - uTime * (9.0 + 4.0 * wm) + position.y * 1.9 + ph * 2.0);
-      transformed.z += (w1 * 0.2 + w2 * 0.06 * u) * u * (0.35 + wm);
-      float sag = max(0.0, 1.25 - wm);
-      transformed.y -= x * x * 0.09 * sag; transformed.x -= u * u * sag * 0.5; transformed.z += u * sag * 0.12 * sin(position.y * 2.0 + ph);`); });
+      /* gelombang berjalan dari tiang ke ujung memakai fase monoton uWindPh.w (NOL secular explosion saat gust berubah!).
+         Angin lemah: kain melorot ke bawah & bergelombang pelan; angin laut/badai: membentang & berkibar gagah. */
+      float wAmp = clamp(wm, 0.0, 2.2);
+      float w1 = sin(x * 2.4 - uWindPh.w * 1.15 + position.y * 0.7 + ph);
+      float w2 = sin(x * 5.3 - uWindPh.w * 2.10 + position.y * 1.9 + ph * 2.0);
+      transformed.z += (w1 * 0.18 + w2 * 0.055 * u) * u * (0.14 + 0.78 * wAmp);
+      float sag = max(0.0, 1.15 - wm);
+      transformed.y -= x * x * 0.085 * sag; transformed.x -= u * u * sag * 0.45; transformed.z += u * sag * 0.10 * sin(position.y * 2.0 + ph);`); });
   flagMesh = new THREE.InstancedMesh(fg, fm, FLAGS.length); flagMesh.castShadow = flagMesh.receiveShadow = true; flagMesh.userData.dyn = true; flagMesh.frustumCulled = false; scene.add(flagMesh);
   const pg = new THREE.CylinderGeometry(0.06, 0.1, 11, 6).translate(0, 5.5, 0); poleMesh = new THREE.InstancedMesh(pg, patch(new THREE.MeshStandardMaterial({ color: 0xdcdcd6, metalness: 0.6, roughness: 0.3 }), 'fpole'), FLAGS.length);
   const M = new THREE.Matrix4(); FLAGS.forEach(([x, z, , , skipPole], i) => { if (skipPole) M.makeScale(0, 0, 0); else M.makeTranslation(x, 0.2, z); poleMesh.setMatrixAt(i, M); }); poleMesh.castShadow = poleMesh.receiveShadow = true; poleMesh.computeBoundingSphere(); scene.add(poleMesh);
@@ -2616,15 +2619,19 @@ const grassMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: true, d
       float h = (0.20 + 0.34 * bs) * (0.8 + 0.4 * cs) * uGH * smoothstep(0.90, 0.98, m) * edge * alpha * (1.0 + uCel * 0.45);
       float ang = gH(fc, 0.0, 30.0 + bi) * 6.2831; vec2 dir = vec2(cos(ang), sin(ang)); id = bs * 97.0 + cs * 31.0;
       float y = position.y; float wdt = uGW * (1.0 - y * 0.9) * (1.0 + uCel * 0.95);
-      /* Evaluasi angin, gust, AO, kelembapan, & bayangan per-rumpun (wc) -> koheren cache & 4x lebih ringan! */
-      vec2 W = windAt(wc, uTime) + pushAt(wc); float gs = gustAt(wc, uTime);
-      vec2 wDA = normalize(uWind.xy + vec2(1e-4, 0.0));
-      float waveG = smoothstep(0.45, 0.95, sin(dot(wc, wDA) * 0.06 - uTime * 2.1));
-      vGs = mix(gs, max(gs, waveG), uCel);
-      float flut = sin(uTime * (4.0 + 4.0 * gs) + id) * (0.08 + 0.1 * gs);
+      /* Evaluasi angin, gust, AO, kelembapan, & bayangan per-rumpun (wc): fase monoton uWindPh.z + adveksi kontinu uWindAdv.xy! */
+      vec2 W = windAt(wc, uTime) + pushAt(wc); float Wm = length(W);
+      vec2 Ws = W / (1.0 + 0.25 * Wm); float Wms = length(Ws);
+      vec2 Wp = vec2(-Ws.y, Ws.x);
+      float gs = gustAt(wc, uTime);
+      vec2 gq = wc - uWindAdv.xy;
+      float waveG = smoothstep(0.40, 0.92, 0.5 + 0.5 * sin(gq.x * 0.048 + gq.y * 0.036));
+      vGs = mix(gs, max(gs, waveG * uWindMeta.y), uCel);
+      float flut = sin(uWindPh.z * 1.05 + id * 0.35 + gq.x * 0.18 + gq.y * 0.14) * (0.015 + 0.12 * Wms);
       vec3 transformed = vec3(wp.x, 0.13, wp.y) + vec3(dir.x, 0.0, dir.y) * position.x * wdt + vec3(0.0, y * h, 0.0);
-      transformed.xz += (W * (0.45 + 0.35 * uCel * waveG) + flut) * y * y * h;
-      transformed.y -= length(W) * 0.12 * y * y * h;
+      vec2 gDsp = (Ws * (0.48 + 0.24 * uCel * waveG) + Wp * flut) * y * y * h;
+      transformed.xz += gDsp;
+      transformed.y -= dot(gDsp, gDsp) / max(2.0 * h, 0.25);
       vT = y; vAO = textureLod(uAOTex, uvm, 0.0).r; vWetG = wetAt(wc);
       /* Rumput 3D menerima bayangan nyata gedung & pohon via uHeightTex per-rumpun (skip saat malam penuh)! */
       vSh = uNight > 0.95 ? 0.0 : heightShadow(vec3(wc.x, 0.2, wc.y), uSunDir);
@@ -2655,7 +2662,7 @@ const fallMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: 
       /* hembusan menahan & mengangkat daun lalu melepasnya: jatuh tidak linear, ada fase naik di jalur hembusan */
       float y = max(0.15, 8.5 + 2.0*hash11(id*3.3) - t * 8.5 / fallT + lg * 3.2 * sin(3.1416 * clamp(t / fallT, 0.0, 1.0)));
       vec2 xz = sp + W * min(t, fallT) * 0.9 + vec2(sin(t*2.3 + id), cos(t*1.7 + id)) * 0.8;
-      float a1 = t * (4.0 + 5.0 * lg) + id, a2 = t * (3.1 + 3.0 * lg) + id * 2.0;
+      float a1 = uWindPh.z * (0.85 + 0.45 * hash11(id * 2.3)) + id, a2 = uWindPh.y * (1.15 + 0.35 * hash11(id * 5.1)) + id * 2.0;
       vec3 p = position; p = vec3(p.x*cos(a1) - p.y*sin(a1), p.x*sin(a1)*cos(a2) + p.y*cos(a1)*cos(a2), p.y*sin(a2));
       vA = m * uGH * (1.0 - smoothstep(T - 1.5, T, t)) * smoothstep(0.0, 0.5, t);
       vCol = mix(vec3(0.62,0.52,0.18), vec3(0.42,0.5,0.16), hash11(id*6.1));
@@ -2692,7 +2699,7 @@ const moteMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
   vertexShader: `${GLSL_COMMON} uniform vec3 uGC; uniform vec2 uGS; uniform float uMA; uniform float uPxM; uniform float uMoteK; uniform vec3 uMStir; uniform sampler2D uShadowTex; uniform mat4 uShadowMat; varying vec2 vUv; varying float vA;
     float sDepth(vec4 v){ return dot(v, vec4(0.99609375, 0.003890991, 1.5199184e-5, 5.9604645e-8)); }
     void main(){ float id = float(gl_InstanceID); vec3 h = vec3(hash11(id*1.13), hash11(id*2.71 + 0.3), hash11(id*4.37 + 0.7));
-      vec2 drift = normalize(uWind.xy) * uTime * (2.2 + 1.4 * h.z) + vec2(sin(uTime * 0.3 + id), cos(uTime * 0.23 + id * 1.7)) * 2.0;
+      vec2 drift = uWindAdv.xy * (0.42 + 0.24 * h.z) + vec2(sin(uTime * 0.3 + id), cos(uTime * 0.23 + id * 1.7)) * 2.0;
       float B = exp2(ceil(log2(max(uGS.x, uGS.y) * 1.4))); vec2 xz = uGC.xz + (fract(h.xy + drift / B - uGC.xz / B) - 0.5) * B;
       /* golden hour: debu turun ke lapisan berkas (2-18 m) supaya berkilau tepat di dalam berkas cahaya */
       float y = mix(5.0 + 25.0 * h.z, 2.0 + 16.0 * h.z * h.z, uMoteK) + sin(uTime * 0.4 + id) * 1.5 + gustAt(xz, uTime) * 2.0;

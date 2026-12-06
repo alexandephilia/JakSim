@@ -50,7 +50,8 @@ const U = {
   uHoverId: { value: -1 }, uHoverAmt: { value: 0 }, uHoverId2: { value: -1 }, uHoverAmt2: { value: 0 }, uLUTex: { value: null }, uSurfTex: { value: null }, uIsqC: { value: new THREE.Vector2(390, -1492) }, uGreenBlur: { value: null }, uVolOn: { value: 0 }, uShadowTex: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() }, uShadowBlend: { value: 0 }, uShadowTexel: { value: 1 / Math.max(1024, CFG.shadow) }, uShadowNrmBias: { value: 0.38 }, uShadowBias: { value: -0.0004 }, uShadowDepthSpan: { value: 1800 }, uVolCol: { value: new THREE.Color() }, uVolDir: { value: new THREE.Vector3(0, 0, -1) }, uSrcMode: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) },
   uSkyZenCol: { value: new THREE.Color(0.18, 0.45, 0.84) }, uSkyHorCol: { value: new THREE.Color(0.72, 0.78, 0.86) }, uMoonK: { value: 0 }, uOvercast: { value: 0 },
-  uLeafScale: { value: 1 }, uVeer: { value: 0 }, uHazeT: { value: 0 }, uWindTex: { value: null }, uWindOn: { value: 0 }, uWindArr: { value: null }, uWindArrOn: { value: 0 }, uWindIdx0: { value: 0 }, uWindIdx1: { value: 0 }, uWindMix: { value: 0 },
+  uHazeT: { value: 0 }, uWindOn: { value: 0 }, uWindArr: { value: null }, uWindIdx0: { value: 0 }, uWindIdx1: { value: 0 }, uWindMix: { value: 0 },
+  uWindAdv: { value: new THREE.Vector4(0, 0, 0, 0) }, uWindPh: { value: new THREE.Vector4(0, 0, 0, 0) }, uWindMeta: { value: new THREE.Vector4(3.8, 0.24, 0.28, 0) },
   uRainC: { value: new THREE.Vector3() }, uRainBox: { value: new THREE.Vector3(600, 260, 600) }, uRainOn: { value: 0 },
   uWeatherLUT: { value: null }, uWeatherLUTOn: { value: 0 },
   uCl: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 1, 0)) }, uClY: { value: 418 }, uClSun: { value: new THREE.Vector3(0, 1, 0) },
@@ -332,7 +333,7 @@ const GLSL_COMMON = `
 #define HAS_HEIGHT_SH 1
 uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
 uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex; uniform sampler2D uGreenBlur; uniform vec4 uMapXf; uniform vec3 uHoverCol;
-uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uLeafScale; uniform float uVeer; uniform sampler2D uWindTex; uniform float uWindOn; uniform highp sampler2DArray uWindArr; uniform float uWindArrOn; uniform float uWindIdx0; uniform float uWindIdx1; uniform float uWindMix;
+uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uWindOn; uniform highp sampler2DArray uWindArr; uniform float uWindIdx0; uniform float uWindIdx1; uniform float uWindMix; uniform vec4 uWindAdv; uniform vec4 uWindPh; uniform vec4 uWindMeta;
 uniform sampler2D uWallPBR; uniform sampler2D uTilePBR; uniform sampler2D uInteriorAtlas; uniform sampler2D uWaterNormTex; uniform sampler2D uWaterReflTex; uniform mat4 uWaterReflMat; uniform float uWaterReflOn; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
 uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn;
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
@@ -499,34 +500,33 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
   return mix(mix(hash12(i),hash12(i+vec2(1,0)),u.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),u.x), u.y); }
 float fbm(vec2 p){ float a=0.5, s=0.0; for(int i=0;i<4;i++){ s+=a*vnoise(p); p*=2.03; a*=0.5; } return s; }
-/* medan angin spasial. Tiga skala:
-   (1) arah dasar uWind.xy yang berbelok pelan (uVeer, dihitung di JS),
-   (2) sel hembusan: gumpal ±250-400 m yang DIADVEKSI searah angin dengan kecepatan konstan (koordinat a = sepanjang angin
-       dikurangi S*t), jadi satu hembusan terlihat merambat melintasi taman lalu pohon demi pohon, bukan pita sinus selebar kota,
-   (3) turbulensi kecil yang membelokkan arah lokal ±15 derajat. Versi JS di bawah identik rumusnya. */
+/* Medan angin spasial terintegrasi (100% C-infinity kontinu saat rotasi arah angin harian & bebas secular phase explosion):
+   (1) uWind.xy = arah angin harian Jakarta (angin darat malam <-> angin laut siang-sore),
+   (2) uWindAdv = posisi adveksi dunia terintegrasi (kecepatan rambat ikut waktu & cuaca: ~3.8 m/s tenang -> ~8 m/s angin laut -> ~15 m/s badai),
+   (3) uWindPh = fase monoton 4-tier (batang, cabang, daun, bendera), uWindMeta = (advSpd, gustK, wEff, 0). Versi JS di bawah identik. */
 float gustAt(vec2 p, float t){
-  vec2 d = normalize(uWind.xy), n = vec2(-d.y, d.x);
-  float a = dot(p, d) - 14.0 * t, b = dot(p, n);
-  float c1 = max(0.0, sin(a * 0.0115 + 0.7 * sin(b * 0.0061 + 1.7))) * max(0.0, sin(b * 0.0089 + 0.6 * sin(a * 0.0057)));
-  float a2 = dot(p, d) - 18.0 * t;
-  float c2 = max(0.0, sin(a2 * 0.021 + 2.1 + 0.5 * sin(b * 0.013))) * max(0.0, sin(b * 0.017 + 0.8 + 0.4 * sin(a2 * 0.011)));
-  float g = c1 * c1 * 1.15 + c2 * c2 * 0.55;
-  return g * (0.75 + 0.25 * sin(t * 0.07));
+  vec2 d = normalize(uWind.xy + vec2(1e-4, 0.0));
+  float lag = t - uTime;
+  float spd = max(uWindMeta.x, 1.5);
+  vec2 q1 = p - (uWindAdv.xy + d * (spd * lag));
+  vec2 q2 = p - (uWindAdv.zw + d * (spd * 1.35 * lag));
+  float s1 = 0.5 + 0.5 * sin(q1.x * 0.0115 + 0.65 * sin(q1.y * 0.0073 + 1.4));
+  float s2 = 0.5 + 0.5 * sin(q1.y * 0.0097 + 0.60 * sin(q1.x * 0.0067 - 0.8));
+  float s3 = 0.5 + 0.5 * sin(q2.x * 0.0195 + 1.9 + 0.5 * sin(q2.y * 0.014));
+  float s4 = 0.5 + 0.5 * sin(q2.y * 0.0175 + 0.7 + 0.45 * sin(q2.x * 0.013));
+  float raw = smoothstep(0.16, 0.88, s1 * s2 * 0.72 + s3 * s4 * 0.38);
+  return raw * uWindMeta.y;
 }
-/* medan dasar sadar-gedung (uWindTex, grid 10 m, lihat "MEDAN ANGIN"): rg = vektor aliran relatif angin bebas (belok di gedung,
-   >1 di celah/koridor, <1 di zona teduh & tajuk), b = turbulensi lee. uWind.xy = arah dasar semantik (angin laut / darat). */
+/* medan dasar sadar-gedung (uWindArr prebaked 8-arah, grid 10 m): rg = vektor aliran relatif angin bebas, b = turbulensi lee. */
 vec3 windBase(vec2 p){
-  vec2 uv = (p - uMapXf.xy) / uMapXf.zw; vec2 d = normalize(uWind.xy);
+  vec2 uv = (p - uMapXf.xy) / uMapXf.zw; vec2 d = normalize(uWind.xy + vec2(1e-4, 0.0));
   float ins = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * uWindOn;
-  if (uWindArrOn > 0.5) {
-    vec4 f0 = textureLod(uWindArr, vec3(uv, uWindIdx0), 0.0);
-    vec4 f1 = textureLod(uWindArr, vec3(uv, uWindIdx1), 0.0);
-    vec4 f = mix(f0, f1, uWindMix);
-    vec2 rg = (f.rg * 2.0 - 1.0) * 1.75;
-    return vec3(mix(d, rg, ins), f.b * ins);
-  }
-  vec4 f = textureLod(uWindTex, uv, 0.0);
-  return vec3(mix(d, f.rg, ins), f.b * ins);
+  if (ins < 0.5) return vec3(d, 0.0);
+  vec4 f0 = textureLod(uWindArr, vec3(uv, uWindIdx0), 0.0);
+  vec4 f1 = textureLod(uWindArr, vec3(uv, uWindIdx1), 0.0);
+  vec4 f = mix(f0, f1, uWindMix);
+  vec2 rg = (f.rg * 2.0 - 1.0) * 1.75;
+  return vec3(rg, f.b);
 }
 /* [LOCALIZED STORM WIND & MICROBURST OUTFLOW] Tepat di bawah awan hujan/badai angin lokal mengencang + outflow radial badai -> pohon, bendera, air, & arus angin bereaksi lokal! */
 vec2 stormWindAt(vec2 p, float t, out float rBoost){
@@ -546,21 +546,20 @@ vec2 stormWindAt(vec2 p, float t, out float rBoost){
     vec2 rDir = dv / max(length(dv), 1.0);
     vec2 tang = vec2(-rDir.y, rDir.x);
     float ring = smoothstep(0.06, 0.42, d) * (1.0 - smoothstep(0.54, 1.18, d));
-    float pulse = 0.70 + 0.30 * sin(d * 8.5 - t * 4.0 + float(i) * 1.9);
-    outV += (rDir * (0.55 + 1.05 * st) + tang * (0.28 * st)) * ring * k * pulse * (0.58 + 1.15 * st);
+    float pulse = 0.72 + 0.28 * sin(d * 7.5 - uWindPh.y * 1.15 + float(i) * 1.9);
+    outV += (rDir * (0.55 + 1.05 * st) + tang * (0.28 * st)) * ring * k * pulse * (0.55 + 1.05 * st);
   }
   return outV;
 }
 vec2 windAt(vec2 p, float t){
   vec3 B = windBase(p); float T = B.z;
-  float g = gustAt(p, t) * (1.0 - 0.55 * T);
+  float g = gustAt(p, t) * (1.0 - 0.50 * T);
   float rBoost = 0.0;
   vec2 sOut = stormWindAt(p, t, rBoost);
-  float turb = sin(p.x * 0.031 + t * (1.3 + rBoost * 0.9)) * sin(p.y * 0.027 - t * (1.1 + rBoost * 0.8));
-  /* zona lee & badai lokal: arah berputar & berfluktuasi lebih liar tepat di bawah awan hujan/badai */
-  float ang = uVeer + 0.26 * turb * (0.4 + g + rBoost * 0.55) + T * 1.1 * sin(t * 1.9 + p.x * 0.07 + p.y * 0.05) * sin(t * 0.7 + p.y * 0.04);
+  float turb = sin(p.x * 0.024 + uWindPh.y * 0.55) * sin(p.y * 0.021 - uWindPh.x * 0.65);
+  float ang = 0.18 * turb * (0.35 + g + rBoost * 0.45) + T * 0.65 * sin(uWindPh.y * 0.72 + p.x * 0.05 + p.y * 0.04) * sin(uWindPh.x * 0.48 + p.y * 0.035);
   float ca = cos(ang), sa = sin(ang); vec2 F = vec2(B.x * ca - B.y * sa, B.x * sa + B.y * ca);
-  return F * uWind.z * (0.42 + 0.12 * turb + 1.55 * g) * (1.0 + rBoost) + sOut * (0.85 + 0.40 * uWind.z);
+  return F * uWind.z * (0.62 + 0.10 * turb + 0.78 * g) * (1.0 + rBoost) + sOut * (0.75 + 0.35 * uWind.z);
 }
 /* sapuan kursor: uPush.z = kekuatan maks jejak (keluar cepat bila 0), uPush.w = radius, uTrailB = kotak pembatas jejak (keluar cepat di luar) */
 vec2 pushAt(vec2 p){ if (uPush.z < 0.02 || p.x < uTrailB.x || p.y < uTrailB.y || p.x > uTrailB.z || p.y > uTrailB.w) return vec2(0.0);
@@ -797,37 +796,42 @@ vec3 bumpN(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir){ // perturb
   float det = dot(sx, r1) * faceDir; vec3 grad = sign(det) * (dHdxy.x * r1 + dHdxy.y * r2); vec3 n = abs(det) * surf_norm - grad;
   return dot(n, n) > 1e-10 ? normalize(n) : surf_norm; }
 `;
-const gustAt = (x, z, t) => { const w = U.uWind.value, l = Math.hypot(w.x, w.y), dx = w.x / l, dz = w.y / l, nx = -dz, nz = dx;
-  const a = x * dx + z * dz - 14 * t, b = x * nx + z * nz, a2 = x * dx + z * dz - 18 * t;
-  const c1 = Math.max(0, Math.sin(a * 0.0115 + 0.7 * Math.sin(b * 0.0061 + 1.7))) * Math.max(0, Math.sin(b * 0.0089 + 0.6 * Math.sin(a * 0.0057)));
-  const c2 = Math.max(0, Math.sin(a2 * 0.021 + 2.1 + 0.5 * Math.sin(b * 0.013))) * Math.max(0, Math.sin(b * 0.017 + 0.8 + 0.4 * Math.sin(a2 * 0.011)));
-  return (c1 * c1 * 1.15 + c2 * c2 * 0.55) * (0.75 + 0.25 * Math.sin(t * 0.07)); };
-const WF = { cur: null, packed: null, i0: 0, i1: 0, mixW: 0, scale: 1.75, gw: 0, gh: 0, on: 0 }; /* diisi bagian MEDAN ANGIN; sampel bilinear identik dengan textureLod di GLSL */
+const gustAt = (x, z, t) => {
+  const w = U.uWind.value, l = Math.hypot(w.x, w.y) || 1, dx = w.x / l, dz = w.y / l;
+  const adv = U.uWindAdv.value, meta = U.uWindMeta.value;
+  const lag = (t ?? U.uTime.value) - U.uTime.value;
+  const spd = Math.max(meta.x, 1.5);
+  const q1x = x - (adv.x + dx * spd * lag), q1z = z - (adv.y + dz * spd * lag);
+  const q2x = x - (adv.z + dx * spd * 1.35 * lag), q2z = z - (adv.w + dz * spd * 1.35 * lag);
+  const s1 = 0.5 + 0.5 * Math.sin(q1x * 0.0115 + 0.65 * Math.sin(q1z * 0.0073 + 1.4));
+  const s2 = 0.5 + 0.5 * Math.sin(q1z * 0.0097 + 0.60 * Math.sin(q1x * 0.0067 - 0.8));
+  const s3 = 0.5 + 0.5 * Math.sin(q2x * 0.0195 + 1.9 + 0.5 * Math.sin(q2z * 0.014));
+  const s4 = 0.5 + 0.5 * Math.sin(q2z * 0.0175 + 0.7 + 0.45 * Math.sin(q2x * 0.013));
+  const raw = THREE.MathUtils.smoothstep(s1 * s2 * 0.72 + s3 * s4 * 0.38, 0.16, 0.88);
+  return raw * meta.y;
+};
+const WF = { packed: null, i0: 0, i1: 0, mixW: 0, scale: 1.75, gw: 0, gh: 0, on: 0 }; /* sampel bilinear identik dengan textureLod(uWindArr) di GLSL */
 const _wbScratch = [0, 0, 0], _waScratch = [0, 0];
 const windBase = (x, z, out = _wbScratch) => { const w = U.uWind.value, l = Math.hypot(w.x, w.y) || 1, dx = w.x / l, dz = w.y / l;
-  if (!WF.on) { out[0] = dx; out[1] = dz; out[2] = 0; return out; }
+  if (!WF.on || !WF.packed) { out[0] = dx; out[1] = dz; out[2] = 0; return out; }
   const fx = (x - SX0) / SW * WF.gw - 0.5, fz = (z - SZ0) / SD * WF.gh - 0.5;
   if (fx < 0 || fz < 0 || fx > WF.gw - 1 || fz > WF.gh - 1) { out[0] = dx; out[1] = dz; out[2] = 0; return out; }
   const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, G = WF.gw;
-  if (WF.packed) {
-    const P = WF.packed, stride = G * WF.gh * 4, o0 = WF.i0 * stride, o1 = WF.i1 * stride, mw = WF.mixW, sc = WF.scale;
-    const idx00 = (j * G + i) * 4, idx10 = idx00 + 4, idx01 = idx00 + G * 4, idx11 = idx01 + 4;
-    const w00 = (1 - u) * (1 - v), w10 = u * (1 - v), w01 = (1 - u) * v, w11 = u * v;
-    const s0x = (P[o0 + idx00] * w00 + P[o0 + idx10] * w10 + P[o0 + idx01] * w01 + P[o0 + idx11] * w11) / 255;
-    const s1x = (P[o1 + idx00] * w00 + P[o1 + idx10] * w10 + P[o1 + idx01] * w01 + P[o1 + idx11] * w11) / 255;
-    const s0y = (P[o0 + idx00 + 1] * w00 + P[o0 + idx10 + 1] * w10 + P[o0 + idx01 + 1] * w01 + P[o0 + idx11 + 1] * w11) / 255;
-    const s1y = (P[o1 + idx00 + 1] * w00 + P[o1 + idx10 + 1] * w10 + P[o1 + idx01 + 1] * w01 + P[o1 + idx11 + 1] * w11) / 255;
-    const s0t = (P[o0 + idx00 + 2] * w00 + P[o0 + idx10 + 2] * w10 + P[o0 + idx01 + 2] * w01 + P[o0 + idx11 + 2] * w11) / 255;
-    const s1t = (P[o1 + idx00 + 2] * w00 + P[o1 + idx10 + 2] * w10 + P[o1 + idx01 + 2] * w01 + P[o1 + idx11 + 2] * w11) / 255;
-    out[0] = ((s0x * (1 - mw) + s1x * mw) * 2 - 1) * sc;
-    out[1] = ((s0y * (1 - mw) + s1y * mw) * 2 - 1) * sc;
-    out[2] = s0t * (1 - mw) + s1t * mw;
-    return out;
-  }
-  const C = WF.cur;
-  for (let k = 0; k < 3; k++) { const a = C[(j * G + i) * 3 + k], b2 = C[(j * G + i + 1) * 3 + k], c = C[((j + 1) * G + i) * 3 + k], d = C[((j + 1) * G + i + 1) * 3 + k]; out[k] = (a * (1 - u) + b2 * u) * (1 - v) + (c * (1 - u) + d * u) * v; }
+  const P = WF.packed, stride = G * WF.gh * 4, o0 = WF.i0 * stride, o1 = WF.i1 * stride, mw = WF.mixW, sc = WF.scale;
+  const idx00 = (j * G + i) * 4, idx10 = idx00 + 4, idx01 = idx00 + G * 4, idx11 = idx01 + 4;
+  const w00 = (1 - u) * (1 - v), w10 = u * (1 - v), w01 = (1 - u) * v, w11 = u * v;
+  const s0x = (P[o0 + idx00] * w00 + P[o0 + idx10] * w10 + P[o0 + idx01] * w01 + P[o0 + idx11] * w11) / 255;
+  const s1x = (P[o1 + idx00] * w00 + P[o1 + idx10] * w10 + P[o1 + idx01] * w01 + P[o1 + idx11] * w11) / 255;
+  const s0y = (P[o0 + idx00 + 1] * w00 + P[o0 + idx10 + 1] * w10 + P[o0 + idx01 + 1] * w01 + P[o0 + idx11 + 1] * w11) / 255;
+  const s1y = (P[o1 + idx00 + 1] * w00 + P[o1 + idx10 + 1] * w10 + P[o1 + idx01 + 1] * w01 + P[o1 + idx11 + 1] * w11) / 255;
+  const s0t = (P[o0 + idx00 + 2] * w00 + P[o0 + idx10 + 2] * w10 + P[o0 + idx01 + 2] * w01 + P[o0 + idx11 + 2] * w11) / 255;
+  const s1t = (P[o1 + idx00 + 2] * w00 + P[o1 + idx10 + 2] * w10 + P[o1 + idx01 + 2] * w01 + P[o1 + idx11 + 2] * w11) / 255;
+  out[0] = ((s0x * (1 - mw) + s1x * mw) * 2 - 1) * sc;
+  out[1] = ((s0y * (1 - mw) + s1y * mw) * 2 - 1) * sc;
+  out[2] = s0t * (1 - mw) + s1t * mw;
   return out; };
-const windAt = (x, z, t, out = _waScratch) => { const B = windBase(x, z, _wbScratch), T = B[2], g = gustAt(x, z, t) * (1 - 0.55 * T);
+const windAt = (x, z, t, out = _waScratch) => { const B = windBase(x, z, _wbScratch), T = B[2], g = gustAt(x, z, t) * (1 - 0.50 * T);
+  const ph = U.uWindPh.value;
   let rBoost = 0, outX = 0, outZ = 0;
   if (U.uRainOn.value >= 0.005) {
     for (let i = 0; i < 8; i++) {
@@ -839,15 +843,15 @@ const windAt = (x, z, t, out = _waScratch) => { const B = windBase(x, z, _wbScra
       rBoost = Math.max(rBoost, k * (0.85 + 1.45 * st));
       const rx = dx / Math.max(dist, 1), rz = dz / Math.max(dist, 1);
       const ring = THREE.MathUtils.smoothstep(d, 0.06, 0.42) * (1 - THREE.MathUtils.smoothstep(d, 0.54, 1.18));
-      const pulse = 0.70 + 0.30 * Math.sin(d * 8.5 - t * 4.0 + i * 1.9);
-      const amp = ring * k * pulse * (0.58 + 1.15 * st);
+      const pulse = 0.72 + 0.28 * Math.sin(d * 7.5 - ph.y * 1.15 + i * 1.9);
+      const amp = ring * k * pulse * (0.55 + 1.05 * st);
       outX += (rx * (0.55 + 1.05 * st) - rz * (0.28 * st)) * amp;
       outZ += (rz * (0.55 + 1.05 * st) + rx * (0.28 * st)) * amp;
     }
   }
-  const turb = Math.sin(x * 0.031 + t * (1.3 + rBoost * 0.9)) * Math.sin(z * 0.027 - t * (1.1 + rBoost * 0.8));
-  const ang = U.uVeer.value + 0.26 * turb * (0.4 + g + rBoost * 0.55) + T * 1.1 * Math.sin(t * 1.9 + x * 0.07 + z * 0.05) * Math.sin(t * 0.7 + z * 0.04), ca = Math.cos(ang), sa = Math.sin(ang);
-  const m = U.uWind.value.z * (0.42 + 0.12 * turb + 1.55 * g) * (1 + rBoost), oK = 0.85 + 0.40 * U.uWind.value.z;
+  const turb = Math.sin(x * 0.024 + ph.y * 0.55) * Math.sin(z * 0.021 - ph.x * 0.65);
+  const ang = 0.18 * turb * (0.35 + g + rBoost * 0.45) + T * 0.65 * Math.sin(ph.y * 0.72 + x * 0.05 + z * 0.04) * Math.sin(ph.x * 0.48 + z * 0.035), ca = Math.cos(ang), sa = Math.sin(ang);
+  const m = U.uWind.value.z * (0.62 + 0.10 * turb + 0.78 * g) * (1 + rBoost), oK = 0.75 + 0.35 * U.uWind.value.z;
   out[0] = (B[0] * ca - B[1] * sa) * m + outX * oK;
   out[1] = (B[0] * sa + B[1] * ca) * m + outZ * oK;
   return out; };
