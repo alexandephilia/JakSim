@@ -2895,9 +2895,9 @@ const GRADE = new ShaderPass({
       color = max(color, vec3(1e-10));
       color = clamp((log2(color) + 12.47393) / 16.50000, 0.0, 1.0);
       color = agxContrast(color);
-      /* AgX sculptural punch (1.16 + sat 1.13) -> deep clean shadows & separated sunlit facades without crushing foliage */
-      color = pow(max(color, vec3(0.0)), vec3(1.16));
-      color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.13);
+      /* AgX sculptural punch (1.20 + sat 1.20) -> richer diorama chroma & deeper clean shadows without crushing foliage */
+      color = pow(max(color, vec3(0.0)), vec3(1.20));
+      color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.20);
       color = AgXOutsetMatrix * color;
       color = pow(max(vec3(0.0), color), vec3(2.2));
       vec3 lin = clamp(LINEAR_REC2020_TO_LINEAR_SRGB * color, 0.0, 1.0);
@@ -3017,7 +3017,7 @@ const GRADE = new ShaderPass({
           log2(max(lum(texture2D(tDiffuse, clamp(vUv + vec2( cr.x, -cr.y), vec2(0.001), vec2(0.999))).rgb) * uExp, 1e-5)) +
           log2(max(lum(texture2D(tDiffuse, clamp(vUv + vec2(-cr.x, -cr.y), vec2(0.001), vec2(0.999))).rgb) * uExp, 1e-5))
         ) * 0.25;
-        float clarK = (0.08 + 0.03 * dayG) * (1.0 - 0.42 * farC) * rW * (1.0 - uWet * 0.4) * (1.0 - bMix * 0.85);
+        float clarK = (0.10 + 0.035 * dayG) * (1.0 - 0.42 * farC) * rW * (1.0 - uWet * 0.4) * (1.0 - bMix * 0.85);
         hdrReal *= clamp(exp2((log2(l0) - lb) * clarK), 0.88, 1.18);
         if (farC > 0.005) {
           float lc = max(lum(hdrReal), 1e-5), gk = 0.03 * farC * dayG * rW * (1.0 - uWet * 0.5);
@@ -3046,14 +3046,14 @@ const GRADE = new ShaderPass({
         cAn = cAn * 0.96 + mix(vec3(0.012, 0.008, 0.020), vec3(0.010, 0.009, 0.022), uNight) * (1.0 - lA);
         disp = mix(disp, clamp(cAn, 0.0, 1.0), uCel * uAmt);
       }
-      /* [AESTHETIC E] S-curve tipis setelah AgX */
-      { float lD = lum(disp); float lS = mix(lD, lD * lD * (3.0 - 2.0 * lD), 0.085 * rW * uAmt); disp *= lS / max(lD, 1e-4); }
+      /* [AESTHETIC E] S-curve halus setelah AgX (pivot l=0.5 -> kontras lebih nendang tanpa menggelapkan midtone) */
+      { float lD = lum(disp); float lS = mix(lD, lD * lD * (3.0 - 2.0 * lD), 0.135 * rW * uAmt); disp *= lS / max(lD, 1e-4); }
       if (rW > 0.01) {
         float lD = lum(disp), lH0 = max(lum(hdrIn), 1e-4);
         vec3 ref = clamp(hdrIn * (lD / lH0), 0.0, 1.0);
-        disp = mix(disp, ref, smoothstep(0.45, 0.92, lD) * 0.11 * rW * uAmt * (1.0 - uNight * 0.7));
+        disp = mix(disp, ref, smoothstep(0.45, 0.92, lD) * 0.15 * rW * uAmt * (1.0 - uNight * 0.7));
         float mxC = max(disp.r, max(disp.g, disp.b)), mnC = min(disp.r, min(disp.g, disp.b)), satD = (mxC - mnC) / max(mxC, 1e-4);
-        float vib = 0.10 * rW * uAmt * (1.0 - satD) * (1.0 - uNight * 0.5);
+        float vib = 0.16 * rW * uAmt * (1.0 - satD) * (1.0 - uNight * 0.45) * (1.0 - uWet * 0.25);
         disp = clamp(mix(vec3(lum(disp)), disp, 1.0 + vib), 0.0, 1.0);
       }
       /* [SR] HIGH-CRI ARCHITECTURAL FINISH ringan */

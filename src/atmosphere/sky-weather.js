@@ -793,8 +793,8 @@ function updateSky(dt) {
   skyMat.uniforms.uGnd.value.copy(_cSkyGndD).lerp(_cSkyGndN, night); skyMat.uniforms.uSun.value.copy(L); skyMat.uniforms.uSunTrue.value.copy(sunDir); skyMat.uniforms.uMoon.value.copy(moon); skyMat.uniforms.uSunC.value.copy(sun.color).multiplyScalar((1 - night) * (1 - rn) * 1.45);
   skyMat.uniforms.uNightS.value = night; skyMat.uniforms.uWarmS.value = warm * day * (1 - night); skyMat.uniforms.uCityC.value.copy(_cCity).multiplyScalar(0.75 + 0.4 * rn);
   skyMat.uniforms.uSkyl.value.copy(farUnif).multiplyScalar(0.62).lerp(_cSkylMid, 0.3).lerp(_cSkylN, night);
-  /* Exposure Anchoring seimbang: hujan & badai dibiarkan meredup alami (-0.05) alih-alih dinaikkan kembali ke terang siang! */
-  const expReal = 1.02 + night * 0.12 - rn * 0.05 + 0.06 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
+  /* Exposure Anchoring seimbang (+0.035 mengkompensasi AgX pow 1.20 agar midtone tetap cerah & highlight tajam); hujan & badai meredup alami (-0.05) */
+  const expReal = 1.055 + night * 0.12 - rn * 0.05 + 0.06 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
   const expCel  = 0.78 + night * 0.22 + 0.06 * warm * (1 - night);
   renderer.toneMappingExposure = THREE.MathUtils.lerp(expReal, expCel, celF);
   GRADE.uniforms.uExp.value = renderer.toneMappingExposure;
