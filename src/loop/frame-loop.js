@@ -257,7 +257,8 @@ function tickBody(rafNow) {
     const lowK = 1 - THREE.MathUtils.smoothstep(sunY, 0.04, 0.56);
     const goldenK = horizK * (0.25 + 0.75 * lowK) * (1 - THREE.MathUtils.smoothstep(sunY, 0.42, 0.66));
     const rainVol = THREE.MathUtils.clamp(Math.max((ENV.anyRain || 0) * 0.95, ENV.rainT * 0.88, (ENV.stormT || 0) * 1.15), 0, 1.25);
-    const vk = Math.max(day * Math.max(goldenK, 0.14 * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06)), U.uNight.value * 0.44) * (1 - ENV.rainT * 0.30) * (1 - U.uCel.value);
+    const middayFade = 1 - THREE.MathUtils.smoothstep(sunY, 0.48, 0.62);
+    const vk = Math.max(day * Math.max(goldenK, 0.14 * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06) * middayFade), U.uNight.value * 0.44) * (1 - ENV.rainT * 0.30) * (1 - U.uCel.value);
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
     /* VolumetricPass TETAP aktif selama ada hujan/badai (bahkan di siang bolong!) agar 3D rain mist, road spray, & volumetric lamp halos menyala! */
     U.uVolOn.value = !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.02) ? 1 : 0;
@@ -351,26 +352,32 @@ function tickBody(rafNow) {
         window.__perfBadge.textContent = `FPS ${fpsP} | DC ${rI.render.calls} | TRIS ${(rI.render.triangles / 1000).toFixed(0)}K | GEO ${rI.memory.geometries} | PROG ${rI.programs?.length || 0} | PLACE ${ps ? `${ps.visCells}/${ps.activeCells}c ${ps.visDrawCalls}dc ${(ps.visTris / 1000).toFixed(0)}Kt ${ps.estVramMB}MB ${ps.lastBuildMs}ms` : 'off'} | ZOOM ${z.toFixed(2)} PPM ${ppmNow.toFixed(2)}`;
       }
     }
-    const modKey = Math.round(CAM.cur.x / 16) + ',' + Math.round(CAM.cur.z / 16) + ',' + Math.round(ppmNow * 24) + ',' + (inCelPre ? 1 : 0) + ',' + Math.round(pProj * 10);
-    if (modKey !== window.__modKey) { window.__modKey = modKey; ctx.state._staticVisDirty = true;
+    const modKey = Math.round(CAM.cur.x / 48) + ',' + Math.round(CAM.cur.z / 48) + ',' + Math.round(ppmNow * 12) + ',' + (inCelPre ? 1 : 0) + ',' + Math.round(pProj * 10);
+    if (modKey !== window.__modKey) { window.__modKey = modKey;
+      let anyShadowVisChanged = false;
       for (let i = 0; i < MODS.length; i++) { const m = MODS[i], d = m.userData; const dCam = Math.hypot(d.c[0] - CAM.cur.x, d.c[1] - CAM.cur.z);
         const hideInCel = inCelPre && d.bldgMod;
         const maxR = THREE.MathUtils.lerp(orthoR + d.cell * 0.72, vr + d.cell * 0.78 + (d.cell > 500 ? vr * 0.7 : 0), p2);
         const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
-        const vis = !hideInCel && (m.visible ? (ppmNow > pMin * 0.88 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
+        const prevVis = m.visible, prevCast = m.castShadow;
+        const vis = !hideInCel && (prevVis ? (ppmNow > pMin * 0.88 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
         m.visible = vis;
         if (d.cast !== undefined) {
-          const castOn = m.castShadow ? (ppmNow > d.castZ * 0.88) : (ppmNow > d.castZ);
+          const castOn = prevCast ? (ppmNow > d.castZ * 0.88) : (ppmNow > d.castZ);
           m.castShadow = vis && d.cast && castOn && (!d.closeCast || dCam < closeR + d.cell * 0.55);
-        } }
+        }
+        if ((prevVis && prevCast) !== (m.visible && m.castShadow)) anyShadowVisChanged = true; }
       for (let i = 0; i < LMK_DETAIL.length; i++) {
         const d = LMK_DETAIL[i], m = d.m, dCam = Math.hypot(d.cx - CAM.cur.x, d.cz - CAM.cur.z);
         const maxR = THREE.MathUtils.lerp(orthoR + 520, vr + 560, p2);
         const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
-        const vis = !inCelPre && (m.visible ? (ppmNow > pMin * 0.90 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
+        const prevVis = m.visible, prevCast = m.castShadow;
+        const vis = !inCelPre && (prevVis ? (ppmNow > pMin * 0.90 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
         m.visible = vis;
-        m.castShadow = vis && (m.castShadow ? ppmNow > d.castZ * 0.90 : ppmNow > d.castZ);
-      } } }
+        m.castShadow = vis && (prevCast ? ppmNow > d.castZ * 0.90 : ppmNow > d.castZ);
+        if ((prevVis && prevCast) !== (m.visible && m.castShadow)) anyShadowVisChanged = true;
+      }
+      if (anyShadowVisChanged) ctx.state._staticVisDirty = true; } }
   for (const ST of ctx.state.ELEVST) if (ST.roof) { const o = 1 - 0.9 * THREE.MathUtils.smoothstep(z, 4.5, 6.5), m = ST.roof.material; if (!m.transparent) m.transparent = true; m.opacity = o; m.depthWrite = o > 0.97; }
   grassU.uGH.value = THREE.MathUtils.smoothstep(z, 2.6, 5.8); grass.visible = !inCelPre && z > 2.6; falling.visible = !inCelPre && z > 2.2; dustMat.uniforms.uDA.value = 0; dust.visible = false; moteMat.uniforms.uMA.value = THREE.MathUtils.smoothstep(z, 1.6, 2.6); motes.visible = !inCelPre && z > 1.6 && U.uNight.value < 0.9; moteMat.uniforms.uPxM.value = viewH(z) / vpH; fallMat.uniforms.uGH.value = THREE.MathUtils.smoothstep(z, 2.2, 3.2);
   { /* rumpun menutup jejak layar di tanah (persegi sempit hasil proyeksi iso 35°), bukan cakram uGS 140 m yang kehilangan tepi saat zoom dekat.
@@ -782,9 +789,11 @@ function tickBody(rafNow) {
   if (ctx.steamMesh) ctx.steamMesh.visible = false;
   U.uRainC.value.set(CAM.cur.x, 0, CAM.cur.z); const vh = viewH(z), rSpan = Math.max(vh * 2.2, vh * (vpW / vpH) * 1.45); U.uRainBox.value.set(rSpan, Math.max(140, vh * 0.38), rSpan);
   rainMat.uniforms.uLen.value = THREE.MathUtils.clamp(vh / 42, 6, 36); rainMat.uniforms.uPx.value = vh / vpH * THREE.MathUtils.lerp(1, 0.45, pProj);
-  /* [INTERAKTIF POINTER MODE PART / CARVE + KLIK BURST + 8-STAMP TRAIL (size 4.5, trailLife 0.44)]
-     Raycast presisi ke ketinggian pusat visual awan yang sedang dibidik -> ramping, tetap responsif untuk hover & klik interaktif! */
-  { const P = CLOUD_P, active = cloudMesh.visible && MOUSE.in && MOUSE.x >= 0 && P.pointerMode !== 'off';
+  /* [INTERAKTIF POINTER MODE PART / CARVE — ONLY ON ACTIVE PRESS/CLICK (eliminates passive hover sunlight spotlight & 6x cloud GPU spike!)] */
+  { const P = CLOUD_P;
+    CL_PTR.down = ptrs.size > 0 && ctx.state.dragMoved <= 4;
+    CL_PTR.clickPulse = Math.max(0, (CL_PTR.clickPulse || 0) - dt * 1.55);
+    const active = cloudMesh.visible && MOUSE.in && MOUSE.x >= 0 && P.pointerMode !== 'off' && (CL_PTR.down || CL_PTR.clickPulse > 0.01);
     let hitValid = false;
     if (active) {
       const res = raycastCloudAt(MOUSE.x, MOUSE.y);
@@ -795,18 +804,14 @@ function tickBody(rafNow) {
       }
     }
     CL_PTR.on = hitValid;
-    CL_PTR.down = ptrs.size > 0 && ctx.state.dragMoved <= 4;
-    CL_PTR.clickPulse = Math.max(0, (CL_PTR.clickPulse || 0) - dt * 1.55);
-    /* Jika kursor diparkir diam (>1.3 dtk tanpa klik), lepaskan carve pelan biar kursor diam tak melubangi awan yang lewat! */
-    const moved = Math.hypot(MOUSE.x - (CL_PTR.mx ?? MOUSE.x), MOUSE.y - (CL_PTR.my ?? MOUSE.y));
     CL_PTR.mx = MOUSE.x; CL_PTR.my = MOUSE.y;
-    CL_PTR.idle = (!hitValid || moved > 0.8 || CL_PTR.down || CL_PTR.clickPulse > 0.05) ? 0 : Math.min(4, (CL_PTR.idle || 0) + dt);
-    const idleKeep = 1 - THREE.MathUtils.smoothstep(CL_PTR.idle, 1.3, 2.2);
+    CL_PTR.idle = hitValid ? 0 : 4;
     const pulseW = CL_PTR.clickPulse > 0.01 ? Math.pow(CL_PTR.clickPulse, 0.72) * 1.12 : 0;
-    const hoverW = hitValid ? (CL_PTR.down ? 1.06 : 0.72 * idleKeep) : 0;
+    const hoverW = (hitValid && CL_PTR.down) ? 1.06 : 0;
     const tgtW = Math.max(hoverW, pulseW);
     if (!hitValid && pulseW > 0.01) CL_PTR.p.copy(CL_PTR.clickP);
     CL_PTR.w += (tgtW - CL_PTR.w) * Math.min(1, dt * (tgtW > CL_PTR.w ? 14 : 6.5));
+    if (CL_PTR.w < 0.002 && tgtW === 0) CL_PTR.w = 0;
     if (hitValid && P.trailLife > 0 && CL_PTR.p.distanceTo(CL_PTR.last) > 10) {
       const st = CL_PTR.stamps[CL_PTR.si = (CL_PTR.si + 1) % 8];
       st.p.copy(CL_PTR.p);
@@ -971,9 +976,14 @@ function tickBody(rafNow) {
     else { JIT.had = false; if (volPass.unjitteredVP) volPass.unjitteredVP.multiplyMatrices(ctx.state.cam.projectionMatrix, ctx.state.cam.matrixWorldInverse); } }
   if (!ctx.state.__warming) __liveF++;
   {
-    sscsPass.enabled = AQ.lvl < 2 && GPU.tier > 0 && U.uCel.value < 0.99 && !CFG.fastMobile && z >= 1.12 && (ctx.state.__warming || __liveF > 3);
+    const gtaoActive = Boolean(gtao && CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && AQ.aoK * (1 - U.uCel.value) > 0.005);
+    const sscsDetail = AQ.lvl < 2 && GPU.tier > 0 && U.uCel.value < 0.99 && !CFG.fastMobile && z >= 1.12 && (ctx.state.__warming || __liveF > 3);
+    sscsPass.enabled = sscsDetail || gtaoActive;
     if (CEL_PASS) CEL_PASS.enabled = CEL.cur > 0.002 || CEL.wipe > 0.001;
     if (sscsPass.enabled) {
+      sscsPass.uniforms.uSscsOn.value = sscsDetail ? 1 : 0;
+      sscsPass.uniforms.uGtaoInt.value = gtaoActive ? gtao.blendIntensity : 0;
+      if (gtaoActive && sscsPass.uniforms.tGtao) sscsPass.uniforms.tGtao.value = gtao.pdRenderTarget.texture;
       const sDir = sun.userData.dir || U.uSunDir.value;
       sscsPass.uniforms.uSunView.value.copy(sDir).transformDirection(ctx.state.cam.matrixWorldInverse).normalize();
       sscsPass.uniforms.uProj.value.copy(ctx.state.cam.projectionMatrix);
@@ -987,15 +997,15 @@ function tickBody(rafNow) {
       volPass.rayMat.uniforms.uIsOrtho.value = ctx.state.cam.isOrthographicCamera ? 1 : 0;
     }
     GRADE.uniforms.uInvProj.value.copy(ctx.state.cam.projectionMatrixInverse); GRADE.uniforms.uCamWorldG.value.copy(ctx.state.cam.matrixWorld); /* [ATMOS v3] heat haze dunia */
-  }
-  if (gtao) {
-    gtao.enabled = Boolean(CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && AQ.aoK * (1 - U.uCel.value) > 0.005);
-    if (gtao.enabled) {
-      const aoRad = THREE.MathUtils.clamp(viewH(z) * 0.028, 2.6, 12.5);
-      gtao.gtaoMaterial.uniforms.radius.value = aoRad;
-      gtao.gtaoMaterial.uniforms.thickness.value = aoRad * 0.92;
-      gtao.gtaoMaterial.uniforms.tDepth.value = sceneDepthTex;
-      gtao.pdMaterial.uniforms.tDepth.value = sceneDepthTex;
+    if (gtao) {
+      gtao.enabled = gtaoActive;
+      if (gtao.enabled) {
+        const aoRad = THREE.MathUtils.clamp(viewH(z) * 0.028, 2.6, 12.5);
+        gtao.gtaoMaterial.uniforms.radius.value = aoRad;
+        gtao.gtaoMaterial.uniforms.thickness.value = aoRad * 0.92;
+        gtao.gtaoMaterial.uniforms.tDepth.value = sceneDepthTex;
+        gtao.pdMaterial.uniforms.tDepth.value = sceneDepthTex;
+      }
     }
   }
   pm('taa');

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CEL_GROUND_PARK_GLSL, CEL_GROUND_SURFACE_GLSL, CEL_WATER_GLSL } from '../shaders/cel-shaders.js';
 import { createTerrainEngine } from './terrain-engine.js';
+import { attachCpuDropOnUpload } from './tile-stream-manager.js';
 
 export async function initGround(ctx) {
   const {
@@ -693,8 +694,8 @@ function ribbon(pl, w, y, road, road2, id, yfn, wfn, nOvr) {
 /* pengelompokan per chunk spasial: culling frustum + raycast lebih murah */
 const CH = 420, chunkKey = (x, z) => Math.floor((x - SX0) / CH) + ',' + Math.floor((z - SZ0) / CH);
 class Buckets { constructor() { this.m = new Map(); } add(k, g) { if (!this.m.has(k)) this.m.set(k, []); this.m.get(k).push(g); }
-  flush(mat, opts = {}) { const out = []; for (const [k, gs] of this.m) { const g = mergeGeometries(gs); if (!g) continue; ctx.sanitizeGeometry(g); g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat);
-    m.receiveShadow = opts.receive !== false; m.castShadow = !!opts.cast; scene.add(m); out.push(m); gs.forEach(x => x.dispose()); } return out; } }
+  flush(mat, opts = {}) { const out = []; for (const [k, gs] of this.m) { const g = mergeGeometries(gs); if (!g) continue; ctx.sanitizeGeometry(g); g.computeBoundingSphere(); attachCpuDropOnUpload(g, !!opts.keepForPicking); const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = opts.receive !== false; m.castShadow = !!opts.cast; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); out.push(m); gs.forEach(x => x.dispose()); } return out; } }
 
 /* ================================================================
    MEMBANGUN DUNIA DARI DATA
@@ -1140,7 +1141,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
   const MATL = new Map(); for (const key in B) { const [k, lv] = key.split('|'), kn = +k, lvN = (+lv || 0);
     const areaUnit = (AREA_POFF_BASE[kn] ?? (GND_POFF[kn]?.[1] ?? 4)) - lvN * (kn === 1 ? 0.9 : 0.45);
     const mat = k === 'wa' ? waterMat : k === 'pfw' ? buildingMat() : (MATL.get(key) || MATL.set(key, groundMat(kn, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: Math.max(2.6, areaUnit) })).get(key));
-    B[key].flush(mat).forEach(m => { PICK.push(m); if (k === 'wa') WATER_MESHES.push(m); }); }
+    B[key].flush(mat, { keepForPicking: true }).forEach(m => { PICK.push(m); if (k === 'wa') WATER_MESHES.push(m); }); }
 }
 
   Object.assign(ctx, {

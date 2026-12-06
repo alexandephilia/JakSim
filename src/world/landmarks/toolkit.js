@@ -182,6 +182,143 @@ const _archSolidMergedRk = (() => {
   rm.customProgramCacheKey = _archSolidMergedBase.customProgramCacheKey;
   return rm;
 })();
+/* Unified vertex-colored archGlassPBR material: collapses 134 separate curtain-wall glass materials into 1 draw call per cell! */
+const _archGlassMergedBase = (() => {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.10, metalness: 0.25, polygonOffset: true, polygonOffsetFactor: 0.55, polygonOffsetUnits: 4.0 });
+  m.userData.hasArchPBR = true;
+  m.userData.uni = { uRkEnable: { value: 0.0 } };
+  return patch(m, 'archGlassMerged', sh => {
+    hoverable(sh);
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec4 aGlassM;\nvarying vec4 vGlassM;\nvarying vec3 vArchWN;');
+    sh.vertexShader = rep(sh.vertexShader, '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      vec3 _agN0 = mat3(modelMatrix) * objectNormal;
+      vArchWN = dot(_agN0, _agN0) > 1e-8 ? normalize(_agN0) : vec3(0.0, 1.0, 0.0);`);
+    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvGlassM = aGlassM;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec4 vGlassM;\nvarying vec3 vArchWN;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
+      vec3 _aWN = normalize(vArchWN);
+      float _isRoofG = smoothstep(0.65, 0.88, abs(_aWN.y));
+      vec2 _tXZ = vec2(-_aWN.z, _aWN.x); float _tLen = length(_tXZ);
+      float _hCoord = dot(vWPos.xz, _tLen > 1e-4 ? _tXZ / _tLen : vec2(1.0, 0.0));
+      float _flH = vGlassM.x, _bayW = vGlassM.y;
+      vec2 _gUv = mix(vec2(_hCoord / _bayW, vWPos.y / _flH), vWPos.xz / 3.2, _isRoofG);
+      float _fwHoriz = length(vec2(fwidth(vWPos.x), fwidth(vWPos.z)));
+      float _fwVert = fwidth(vWPos.y);
+      vec2 _gW = mix(vec2(_fwHoriz / _bayW, _fwVert / _flH), vec2(_fwHoriz / 3.2), _isRoofG) + 1e-4;
+      vec2 _gF = abs(fract(_gUv) - 0.5);
+      float _mullFade = 1.0 - smoothstep(0.11, 0.34, max(_gW.x, _gW.y));
+      float _paneFade = 1.0 - smoothstep(0.06, 0.22, max(_gW.x, _gW.y));
+      float _mWx = max(0.032, _gW.x * 1.15), _mWy = max(0.048, _gW.y * 1.15);
+      float _mullX = smoothstep(0.5 - _mWx, 0.5, _gF.x) * min(1.0, 0.032 / _mWx);
+      float _mullY = smoothstep(0.5 - _mWy, 0.5, _gF.y) * min(1.0, 0.048 / _mWy);
+      float _gFrame = mix(0.11, clamp(max(_mullX, _mullY), 0.0, 1.0), _mullFade);
+      vec2 _paneId = floor(_gUv);
+      float _pH1 = hash12(_paneId + 7.13), _pH2 = hash12(_paneId * 1.37 + 19.4);
+      float _tiltAA = 1.0 - smoothstep(0.05, 0.18, max(_gW.x, _gW.y));
+      vec2 _pTilt = vec2(_pH1 - 0.5, _pH2 - 0.5) * 0.075 * (1.0 - _gFrame) * _tiltAA;
+      float _macY = vWPos.y / (_flH * 2.0), _macFwY = max(_fwVert / (_flH * 2.0), 1e-4);
+      float _macSlab = (1.0 - smoothstep(max(0.0, 0.13 - _macFwY * 1.1), 0.15 + _macFwY * 1.1, abs(fract(_macY) - 0.5))) * (1.0 - smoothstep(0.14, 0.36, _macFwY)) * (1.0 - _isRoofG);
+      float _macX = _hCoord / (_bayW * 3.0), _macFwX = max(_fwHoriz / (_bayW * 3.0), 1e-4);
+      float _macPier = (1.0 - smoothstep(max(0.0, 0.09 - _macFwX * 1.1), 0.11 + _macFwX * 1.1, abs(fract(_macX) - 0.5))) * (1.0 - smoothstep(0.14, 0.36, _macFwX)) * (1.0 - _isRoofG);
+      float _supY = vWPos.y / (_flH * 5.0), _supFwY = max(_fwVert / (_flH * 5.0), 1e-4);
+      float _supBand = (1.0 - smoothstep(max(0.0, 0.11 - _supFwY * 1.1), 0.14 + _supFwY * 1.1, abs(fract(_supY) - 0.5))) * (1.0 - smoothstep(0.14, 0.38, _supFwY)) * smoothstep(0.12, 0.28, _macFwY) * (1.0 - _isRoofG);
+      float _farRhythm = clamp(_macSlab * 0.65 + _macPier * 0.42 + _supBand * 0.72, 0.0, 1.0) * (1.0 - _mullFade * 0.75);
+      float _agWet = wetAt(vWPos.xz);
+      diffuseColor.rgb *= mix(1.0, 0.90 + 0.20 * _pH1, _paneFade) * (1.0 - 0.18 * _macSlab * (1.0 - _mullFade * 0.6) - 0.16 * _supBand);
+      diffuseColor.rgb = mix(diffuseColor.rgb, srgb(vec3(0.42, 0.46, 0.50)), clamp(_gFrame * 0.72 + _farRhythm * 0.34, 0.0, 0.85));`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { float _nAG = (1.0 - _gFrame) * _tiltAA;
+        if (_nAG > 0.005) {
+          vec3 _tU = normalize(abs(_aWN.y) > 0.8 ? vec3(1.0, 0.0, 0.0) : cross(vec3(0.0, 1.0, 0.0), _aWN));
+          vec3 _tV = normalize(cross(_aWN, _tU));
+          vec3 _pNW = normalize(_aWN + _tU * _pTilt.x + _tV * _pTilt.y);
+          normal = normalize(mix(normal, normalize((viewMatrix * vec4(_pNW, 0.0)).xyz), _nAG));
+        } }`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      float _farAG = 1.0 - smoothstep(0.38, 1.20, uZoom);
+      float _paneR = mix(0.055, 0.11, mix(0.5, _pH2, _mullFade));
+      roughnessFactor = mix(_paneR, 0.42, _gFrame);
+      roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.34), _farAG * 0.72);
+      roughnessFactor = mix(roughnessFactor, 0.04, _agWet * 0.72 * (1.0 - _farAG * 0.35));`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      metalnessFactor = mix(0.10, 0.58, _gFrame);`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+      #if defined( RE_IndirectSpecular )
+      { float _ndvAG = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
+        float _fresAG = 0.12 + 0.88 * pow(1.0 - _ndvAG, 3.0);
+        float _skyVisAG = mix(0.42 + 0.58 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 56.0, vWPos.y));
+        float _zoomAG = mix(0.74, 1.0, smoothstep(0.35, 1.05, uZoom));
+        float _skyOccAG = skyOccAt(vWPos.xz);
+        float _boostAG = (1.0 - _gFrame) * (0.44 + vGlassM.z * _fresAG) * _skyVisAG * _zoomAG * _skyOccAG * (1.0 - uCel * 0.72);
+        radiance *= clamp(1.0 + _boostAG, 1.0, 2.20); }
+      #endif`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
+      { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+        vec3 _H = normalize(_V + _Lv);
+        float _ndH = max(dot(_N, _H), 0.0), _ndV = clamp(dot(_N, _V), 0.0, 1.0);
+        float _fresS = pow(1.0 - _ndV, 2.6);
+        float _sunFace = smoothstep(0.02, 0.48, dot(_N, _Lv));
+        float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
+        float _litS = smoothstep(0.015, 0.18, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _sunTrans;
+        float _zoomS = smoothstep(0.42, 1.25, uZoom);
+        float _svAG = clamp(dot(dFdx(_N), dFdx(_N)) + dot(dFdy(_N), dFdy(_N)), 0.0, 0.5);
+        float _vdAG = 1.0 / (1.0 + _svAG * 8.0);
+        float _exp0 = mix(18.0, 82.0, _zoomS), _effE = _exp0 / (1.0 + _exp0 * _svAG * 2.5), _spGain = (_effE + 2.0) / (_exp0 + 2.0);
+        vec3 _glintC = mix(uSunCol * 1.68, uSunCol * 1.25 + uSkyHorCol * 0.14, uMoonK);
+        float _sp = (pow(_ndH, _effE) * _spGain * (0.24 + 1.28 * _zoomS) + pow(_ndH, 14.0) * 0.30 * (0.56 + 0.44 * _zoomS)) * (1.0 - _gFrame);
+        reflectedLight.directSpecular += _glintC * (_sp + _fresS * _sunFace * 0.52 * (0.56 + 0.44 * _zoomS) * _vdAG * (1.0 - _gFrame)) * _litS * (1.0 - uCel * 0.65);
+        float _ovAG = overcastAt(vWPos.xz);
+        vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, 0.36) * skyOccAt(vWPos.xz) * (1.0 - _ovAG * 0.48);
+        reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.12 + 0.08 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float _gNightLit = abs(vGlassM.w);
+      if (_gNightLit > 0.01) {
+        vec3 _gTint = vGlassM.w < 0.0 ? vec3(1.18, 0.88, 0.42) : vec3(1.05, 0.84, 0.56);
+        vec3 _aWN2 = normalize(vArchWN);
+        vec3 _aT = normalize(abs(_aWN2.y) > 0.85 ? vec3(1.0, 0.0, 0.0) : vec3(-_aWN2.z, 0.0, _aWN2.x));
+        vec3 _aB = vec3(0.0, 1.0, 0.0);
+        vec3 _aV = isOrthographic ? uCamBack : normalize(cameraPosition - vWPos);
+        vec3 _aRd = -_aV;
+        vec3 _aRayT = vec3(dot(_aRd, _aT), dot(_aRd, _aB), max(dot(_aRd, -_aWN2), 0.08));
+        vec2 _cellSzA = vec2(_bayW * 1.5, _flH);
+        vec2 _rmGrid = vec2(_hCoord / _cellSzA.x, vWPos.y / _cellSzA.y);
+        vec2 _rmId = floor(_rmGrid);
+        vec2 _rmUv = fract(_rmGrid);
+        float _bSeedA = hash12(floor(vWPos.xz / 34.0) * 1.37 + 9.1) * 97.0;
+        float _aKind = vWPos.y < 11.5 ? 2.0 : (vGlassM.w < 0.0 ? 1.0 : (hash12(floor(vWPos.xz / 55.0) + 3.1) > 0.62 ? 1.0 : 0.0));
+        float _litA = 0.0;
+        vec3 _int3D = evalInteriorV2(_aRayT, _rmUv, _cellSzA, _rmId, _bSeedA, 90.0, _aKind, uHour, uNight, 1.0 - _mullFade, _litA);
+        float _hhA = uHour < 12.0 ? uHour + 24.0 : uHour;
+        float _mRowY = floor(vWPos.y / _flH);
+        float _mColX = floor(_hCoord / (_bayW * 2.2));
+        float _flHA = hash11(_mRowY * 5.23 + _bSeedA * 11.7);
+        float _rmOcc = hash12(vec2(_mColX, _mRowY) + _bSeedA * 0.73);
+        float _spandrelM = smoothstep(0.14, 0.28, fract(vWPos.y / _flH)) * (1.0 - smoothstep(0.74, 0.88, fract(vWPos.y / _flH)));
+        float _bayGapM = smoothstep(0.06, 0.16, fract(_hCoord / (_bayW * 2.2))) * (1.0 - smoothstep(0.84, 0.94, fract(_hCoord / (_bayW * 2.2))));
+        float _mOnA = _aKind > 1.5 ? 17.18 : (_aKind < 0.5 ? 17.68 : 17.80);
+        float _mOffA = _aKind > 1.5 ? 22.4 : (_aKind < 0.5 ? 21.8 : 23.8);
+        float _mStagA = smoothstep(_mOnA + _flHA * 0.65, _mOnA + _flHA * 0.65 + 0.12, _hhA) * (1.0 - smoothstep(_mOffA + _flHA * 2.8, _mOffA + _flHA * 2.8 + 0.25, _hhA));
+        float _mDuskA = max(uNight, smoothstep(17.12, 17.90, _hhA) * (1.0 - smoothstep(29.70, 30.15, _hhA)));
+        float _occMask = smoothstep(0.46, 0.64, _rmOcc) * (0.24 + 0.76 * smoothstep(0.30, 0.74, _flHA));
+        vec3 _macTint = mix(vec3(0.76, 0.88, 1.0), _gTint, step(0.42, hash12(vec2(_mColX * 1.7, _mRowY * 2.3) + _bSeedA)));
+        vec3 _intMac = _macTint * (0.42 + 0.68 * _rmOcc) * _occMask * _spandrelM * _bayGapM * _mStagA * _mDuskA * 0.88;
+        vec3 _intFinal = mix(_intMac, _int3D, _mullFade);
+        float _ndvT = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+        float _trans = mix(0.42 + 0.58 * _ndvT, 1.0, max(uNight, _litA));
+        totalEmissiveRadiance += _intFinal * (1.0 - _gFrame) * (1.0 - _isRoofG) * (clamp(_gNightLit, 0.55, 1.05) * 0.58) * _trans;
+      }`);
+  });
+})();
+const _archGlassMergedRk = (() => {
+  const rm = _archGlassMergedBase.clone();
+  rm.userData = Object.assign({}, _archGlassMergedBase.userData, { uni: { uRkEnable: { value: 1.0 } } });
+  rm.onBeforeCompile = _archGlassMergedBase.onBeforeCompile;
+  rm.customProgramCacheKey = _archGlassMergedBase.customProgramCacheKey;
+  return rm;
+})();
+/* Shared vertex-colored plain PBR accumulators (reuses canonical uni_h_t_1 / uni_h_f_1 programs -> collapses ~890 uni_p_* draw calls -> ~30!) */
+const _plainMatteMergedBase = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.72, metalness: 0.08 }), 'plainMatteM', hoverable);
+const _plainMetalMergedBase = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.34, metalness: 0.68 }), 'plainMetalM', hoverable);
 const _geoAuditOn = typeof location !== 'undefined' && /[?&]geoAudit=1\b/i.test(location.search);
 if (!ctx._geoAudit) ctx._geoAudit = createGeoAuditSession({ enabled: _geoAuditOn, exclusions: ctx.CUSTOM_STERILE_RECTS || [] });
 const LMK_DETAIL = [];
@@ -384,14 +521,19 @@ const LMK = { bins: new Map(), lat: [],
       return fadePpm;
     };
 
-    /* Shared cell accumulators for opaque FrontSide archSolidPBR_shared materials: collapses ~2,800 separate material draw calls -> ~1 mesh per 640m cell! */
-    const mergedSolidMacro = new Map(), mergedSolidDetail = new Map(), mergedSolidFine = new Map(), mergedSolidMed = new Map();
-    const _stampArchSolidAttrs = (g, mat) => {
+    /* Shared cell accumulators collapsing archSolidPBR_shared, archGlassPBR_shared (134 mats), & plain opaque MeshStandardMaterials (~800 uni_p calls)! */
+    const mkBucketSet = () => ({ macro: new Map(), detail: new Map(), fine: new Map(), med: new Map() });
+    const bSolid = mkBucketSet(), bGlass = mkBucketSet(), bPlainMatte = mkBucketSet(), bPlainMetal = mkBucketSet();
+    const _stampVertexColor = (g, mat) => {
       const n = g.attributes.position.count;
       const col = new Float32Array(n * 3);
       const r = mat.color.r, gr = mat.color.g, b = mat.color.b;
       for (let i = 0; i < n; i++) { col[i * 3] = r; col[i * 3 + 1] = gr; col[i * 3 + 2] = b; }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      return n;
+    };
+    const _stampArchSolidAttrs = (g, mat) => {
+      const n = _stampVertexColor(g, mat);
       const uP = mat.userData?.uni?.uArchP?.value;
       const sc = uP ? uP.x : 0.36, wk = uP ? uP.y : 0.24, rg = uP ? uP.z : (mat.roughness ?? 0.62);
       const flk = uP ? uP.w : 0.85;
@@ -401,24 +543,44 @@ const LMK = { bins: new Map(), lat: [],
       for (let i = 0; i < n; i++) { am[i * 4] = sc; am[i * 4 + 1] = wk; am[i * 4 + 2] = rg; am[i * 4 + 3] = pkW; }
       g.setAttribute('aArchM', new THREE.BufferAttribute(am, 4));
     };
+    const _stampArchGlassAttrs = (g, mat) => {
+      const n = _stampVertexColor(g, mat);
+      const uG = mat.userData?.uni?.uGlassP?.value;
+      const uT = mat.userData?.uni?.uGlassTint?.value;
+      const flH = uG ? uG.x : 3.6, bayW = uG ? uG.y : 2.4, envB = uG ? uG.z : 1.35;
+      const nLit = uG ? uG.w : 0.95;
+      const isWarm = uT && uT.x > 1.12;
+      const pkW = isWarm ? -Math.abs(nLit) : Math.abs(nLit);
+      const gm = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) { gm[i * 4] = flH; gm[i * 4 + 1] = bayW; gm[i * 4 + 2] = envB; gm[i * 4 + 3] = pkW; }
+      g.setAttribute('aGlassM', new THREE.BufferAttribute(gm, 4));
+    };
 
     for (const [mat, arr] of this.bins) {
       const isEmissiveMat = !!(mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b) * (mat.emissiveIntensity ?? 1) > 0.01);
       const mKey = mat.userData?.patchKey || '';
       const isExcludedMat = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra)/i.test(mKey) || mat === tileM || mat === roofLM || mat === monasPlazaMat;
       const canRangka = !!mat.isMeshStandardMaterial && !mat.transparent && !isExcludedMat;
-      const canMergeSolid = mKey === 'archSolidPBR_shared' && !mat.map && !mat.transparent && !mat.alphaTest && !isEmissiveMat && mat.side === THREE.FrontSide && !mat.vertexColors && !mat.flatShading;
-      const macroCells = canMergeSolid ? mergedSolidMacro : new Map();
-      const detailCells = canMergeSolid ? mergedSolidDetail : new Map();
-      const fineCells = canMergeSolid ? mergedSolidFine : new Map();
-      const medCells = canMergeSolid ? mergedSolidMed : new Map();
+      const baseOpaqueOk = !mat.map && !mat.transparent && !mat.alphaTest && !isEmissiveMat && mat.side === THREE.FrontSide && !mat.vertexColors && !mat.flatShading;
+      const canMergeSolid = mKey === 'archSolidPBR_shared' && baseOpaqueOk;
+      const canMergeGlass = mKey === 'archGlassPBR_shared' && baseOpaqueOk;
+      const cacheKey = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey() : '';
+      const isPlainCanonical = !mKey || cacheKey === 'uni_p_t_1' || cacheKey === 'uni_p_f_1' || cacheKey === 'uni_h_t_1' || cacheKey === 'uni_h_f_1';
+      const canMergePlain = !canMergeSolid && !canMergeGlass && mat.isMeshStandardMaterial && isPlainCanonical && baseOpaqueOk && !mat.polygonOffset && !mat.normalMap && !mat.roughnessMap && !mat.metalnessMap && !mat.emissiveMap && !mat.alphaMap && !mat.userData?.noMerge;
+      const mergeSet = canMergeSolid ? bSolid : canMergeGlass ? bGlass : canMergePlain ? ((mat.metalness ?? 0) >= 0.40 ? bPlainMetal : bPlainMatte) : null;
+      const macroCells = mergeSet ? mergeSet.macro : new Map();
+      const detailCells = mergeSet ? mergeSet.detail : new Map();
+      const fineCells = mergeSet ? mergeSet.fine : new Map();
+      const medCells = mergeSet ? mergeSet.med : new Map();
+      const macroCellM = mergeSet ? 1024 : 640;
       for (const g of arr) {
         if (canMergeSolid) _stampArchSolidAttrs(g, mat);
+        else if (canMergeGlass) _stampArchGlassAttrs(g, mat);
+        else if (canMergePlain) _stampVertexColor(g, mat);
         const bb = g.boundingBox, cx = (bb.min.x + bb.max.x) * 0.5, cz = (bb.min.z + bb.max.z) * 0.5;
         const dx = bb.max.x - bb.min.x, dy = bb.max.y - bb.min.y, dz = bb.max.z - bb.min.z;
         const s0 = Math.min(dx, dy, dz), s2 = Math.max(dx, dy, dz), s1 = dx + dy + dz - s0 - s2;
         const isMicro = (s2 < 1.25 && dy < 1.25) || (s1 < 0.24 && s2 < 4.5 && dy < 3.5);
-        const k = Math.floor(cx / 640) + ',' + Math.floor(cz / 640);
         let target = macroCells;
         if (isMicro && canRangka) {
           const fid = g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1;
@@ -435,10 +597,12 @@ const LMK = { bins: new Map(), lat: [],
             target = fadePpm >= 1.0 ? fineCells : medCells;
           }
         }
+        const cellSz = target === macroCells ? macroCellM : 640;
+        const k = Math.floor(cx / cellSz) + ',' + Math.floor(cz / cellSz);
         if (!target.has(k)) target.set(k, []);
         target.get(k).push(g);
       }
-      if (canMergeSolid) continue;
+      if (mergeSet) continue;
       for (const part of macroCells.values()) {
         const g = mergeGeometries(part); if (!g) continue;
         ctx.sanitizeGeometry(g); g.computeBoundingSphere();
@@ -470,37 +634,43 @@ const LMK = { bins: new Map(), lat: [],
       flushDetail(fineCells,   { minZ: 0.95, castZ: 1.05, rangka: true });
       flushDetail(medCells,    { minZ: 0.38, castZ: 0.68, rangka: true });
     }
-    /* Flush collapsed archSolidPBR cells (1 draw call per 640m cell instead of 400 materials!) */
-    for (const part of mergedSolidMacro.values()) {
-      const g = mergeGeometries(part); if (!g) continue;
-      ctx.sanitizeGeometry(g); g.computeBoundingSphere();
-      attachCpuDropOnUpload(g, true);
-      const m = new THREE.Mesh(g, _archSolidMergedBase);
-      m.castShadow = m.receiveShadow = true;
-      m.matrixAutoUpdate = false; m.updateMatrix();
-      scene.add(m); PICK.push(m);
-      for (const sg of part) sg.dispose();
-    }
-    const flushMergedSolidDet = (cells, cfg) => {
-      for (const [k, part] of cells) {
+    /* Flush collapsed bucket sets (solid PBR, glass PBR, plain matte, plain metal -> 1024m macro / 640m detail!) */
+    const flushCollapsedSet = (bSet, baseMat, rkMat) => {
+      for (const part of bSet.macro.values()) {
         const g = mergeGeometries(part); if (!g) continue;
         ctx.sanitizeGeometry(g); g.computeBoundingSphere();
-        attachCpuDropOnUpload(g, false);
-        const hasRkAttr = !!g.attributes.aRkFade;
-        const useMat = hasRkAttr ? _archSolidMergedRk : _archSolidMergedBase;
-        const m = new THREE.Mesh(g, useMat);
-        m.castShadow = false; m.receiveShadow = true;
+        attachCpuDropOnUpload(g, true);
+        const m = new THREE.Mesh(g, baseMat);
+        m.castShadow = m.receiveShadow = true;
         m.matrixAutoUpdate = false; m.updateMatrix();
-        if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
-        const [ix, iz] = k.split(',').map(Number);
-        scene.add(m);
-        LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 640, cz: (iz + 0.5) * 640, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
+        scene.add(m); PICK.push(m);
         for (const sg of part) sg.dispose();
       }
+      const flushDet = (cells, cfg) => {
+        for (const [k, part] of cells) {
+          const g = mergeGeometries(part); if (!g) continue;
+          ctx.sanitizeGeometry(g); g.computeBoundingSphere();
+          attachCpuDropOnUpload(g, false);
+          const hasRkAttr = !!g.attributes.aRkFade;
+          const useMat = hasRkAttr ? rkMat : baseMat;
+          const m = new THREE.Mesh(g, useMat);
+          m.castShadow = false; m.receiveShadow = true;
+          m.matrixAutoUpdate = false; m.updateMatrix();
+          if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
+          const [ix, iz] = k.split(',').map(Number);
+          scene.add(m);
+          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 640, cz: (iz + 0.5) * 640, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
+          for (const sg of part) sg.dispose();
+        }
+      };
+      flushDet(bSet.detail, { minZ: 0.72, castZ: 0.85, rangka: false });
+      flushDet(bSet.fine,   { minZ: 0.95, castZ: 1.05, rangka: true });
+      flushDet(bSet.med,    { minZ: 0.38, castZ: 0.68, rangka: true });
     };
-    flushMergedSolidDet(mergedSolidDetail, { minZ: 0.72, castZ: 0.85, rangka: false });
-    flushMergedSolidDet(mergedSolidFine,   { minZ: 0.95, castZ: 1.05, rangka: true });
-    flushMergedSolidDet(mergedSolidMed,    { minZ: 0.38, castZ: 0.68, rangka: true });
+    flushCollapsedSet(bSolid, _archSolidMergedBase, _archSolidMergedRk);
+    flushCollapsedSet(bGlass, _archGlassMergedBase, _archGlassMergedRk);
+    flushCollapsedSet(bPlainMatte, _plainMatteMergedBase, _cloneRangkaMat(_plainMatteMergedBase));
+    flushCollapsedSet(bPlainMetal, _plainMetalMergedBase, _cloneRangkaMat(_plainMetalMergedBase));
     this.bins.clear();
   } };
 const LK = (() => {

@@ -247,7 +247,7 @@ function renderSunShadow() {
   return false;
 }
 function renderDynShadow(force = false) {
-  const dynFade = THREE.MathUtils.smoothstep(U.uPpm.value, 0.18, 0.52);
+  const dynFade = THREE.MathUtils.smoothstep(U.uPpm.value, 0.72, 1.35);
   if (!DYN.n || CEL.cur > 0.98 || dynFade <= 0.005) {
     U.uDynOn.value = 0;
     if (AQ.passGpuMs.dynShadow) AQ.passGpuMs.dynShadow = +(AQ.passGpuMs.dynShadow * 0.85).toFixed(2);
@@ -361,9 +361,15 @@ function fitShadow(L) {
   SH.fit = { S, lk, cx, cy, cz, halfZ };
   const sig = cx.toFixed(1) + ',' + cy.toFixed(1) + ',' + cz.toFixed(1) + ',' + halfZ.toFixed(0) + ',' + S.toFixed(1) + ',' + L.x.toFixed(3) + ',' + L.y.toFixed(3) + ',' + L.z.toFixed(3);
   const shChanged = sig !== SH.sig;
-  if (shChanged) SH.needStatic = true;
-  /* Hanya ubah kamera shadow/posisi/bias saat sig berubah -> 0 desync antara peta statis ter-cache dengan bias & DYN.cam! */
-  if (shChanged || !SH.sig) {
+  /* Rate-limit static shadow rebuilds during fast pan/zoom (~12 Hz) unless frustum scale jumped >1.35x; flushes crisply on settle! */
+  const sRatio = F0 && F0.S > 0 ? Math.max(S / F0.S, F0.S / S) : 9;
+  const deferPanShadow = Boolean(shChanged && SH.sig && !ctx.state.__warming && panFast && sRatio < 1.35 && (nowMs - (SH._lastPanBakeMs || 0)) < 85);
+  if (shChanged && !deferPanShadow) {
+    SH.needStatic = true;
+    SH._lastPanBakeMs = nowMs;
+  }
+  /* Hanya ubah kamera shadow/posisi/bias saat sig berubah & tidak ditunda -> 0 desync antara peta statis ter-cache dengan bias & DYN.cam! */
+  if ((shChanged && !deferPanShadow) || !SH.sig) {
     const sc = sun.shadow.camera;
     sc.left = -S / 2; sc.right = S / 2; sc.top = S / 2; sc.bottom = -S / 2;
     sc.near = 40; sc.far = halfZ * 2 + 160;
@@ -898,7 +904,8 @@ function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
   if (!gtao) return;
   gtao.enabled = Boolean(CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && AQ.aoK * (1 - U.uCel.value) > 0.005);
   const aoBase = THREE.MathUtils.lerp(0.30, 0.40, THREE.MathUtils.smoothstep(CAM.cur.zoom, 0.45, 2.0));
-  gtao.blendIntensity = aoBase * AQ.aoK * (1 - U.uCel.value); }
+  gtao.blendIntensity = aoBase * AQ.aoK * (1 - U.uCel.value);
+  if (sscsPass?.uniforms?.uGtaoInt) sscsPass.uniforms.uGtaoInt.value = gtao.enabled ? gtao.blendIntensity : 0; }
 const PROF = /prof/.test(location.search) ? (window.__prof = {}) : null;
 const PROF_RING = PROF ? (window.__profStats = {}) : null;
 if (PROF && composer?.passes) {

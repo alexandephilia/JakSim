@@ -2032,6 +2032,12 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
       }
     }
     window.__stage1TreesFlushed = { added: fresh.length, culled };
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.treeClear = JSON.stringify({
+        stage0: window.__treeClear || null,
+        stage1: window.__stage1TreesFlushed,
+      });
+    }
     ctx.state._staticVisDirty = true;
     ctx.state._rescanShadows = true;
     updateTreeLOD(true);
@@ -2802,7 +2808,7 @@ if (ctx.state.JAKSEL_FOUNTAINS) for (const jf of ctx.state.JAKSEL_FOUNTAINS) JET
   /* waduk/situ/kolam (natural=water): tanggul beton 0,6 m di tepi, air di bawah bibir */
   const _pondWallBot = (ctx.terrain && ctx.terrain.mode !== 'flat') ? -1.35 : 0;
   for (const rings of WATERP) { const r = rings[0], A = Math.abs(areaR(r)); if (A > 60000 || A < 30 || rings.idSkip) continue; const inn = insetRing(r, A > 4000 ? 1.2 : 0.5); if (inn) LMK.put(stoneLM, LK.ext([r, inn.slice().reverse()], _pondWallBot, 0.42), -1); }
-  LMK.flush(); Bw.flush(waterMat).forEach(m => PICK.push(m));
+  LMK.flush(); Bw.flush(waterMat, { keepForPicking: true }).forEach(m => PICK.push(m));
 }
 
 /* ---------- AIR MANCUR MENARI MONAS (Pesona Monas, kolam 80×45 m di Silang Monas Barat; dibuka 2005, diperbarui 2017):
@@ -3051,7 +3057,16 @@ const lampMesh = new THREE.InstancedMesh(lampGeo, lampMat, Math.max(1, POLE_LAMP
     lampMesh.setColorAt(i, col);
   });
   if (lampMesh.instanceColor) lampMesh.instanceColor.needsUpdate = true; }
-lampMesh.castShadow = false; lampMesh.receiveShadow = true; lampMesh.computeBoundingSphere(); scene.add(lampMesh); chunkInstanced(lampMesh, 420);
+lampMesh.castShadow = false; lampMesh.receiveShadow = true; lampMesh.computeBoundingSphere(); scene.add(lampMesh);
+const lampChunks = chunkInstanced(lampMesh, 420);
+if (ctx.MODS) {
+  for (let li = 0; li < lampChunks.length; li++) {
+    const lc = lampChunks[li], bs = lc.boundingSphere;
+    lc.matrixAutoUpdate = false; lc.updateMatrix();
+    lc.userData = { minZ: 2.25, c: [bs ? bs.center.x : 0, bs ? bs.center.z : 0], cell: 420, unit: 'lampPole', cast: false, castZ: 99 };
+    ctx.MODS.push(lc);
+  }
+}
 
 /* Kerucut cahaya PJU volumetrik lembut: sinkron 100% dengan pjuCircuitState(xz, uHour, tier), menguat saat hujan/kabut malam! */
 const lampConeGeo = new THREE.CylinderGeometry(0.20, 3.35, 7.72, 12, 1, true).translate(1.42, 4.08, 0);

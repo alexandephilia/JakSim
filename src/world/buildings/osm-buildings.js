@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { attachCpuDropOnUpload } from '../tile-stream-manager.js';
 import { MONAS_PARK_CLEANUP_IDS, MONAS_RING_CURATION } from '../landmarks/monas-park-bi.js';
 import { THAMRIN_NINE_HI_CURATION } from '../landmarks/thamrin-nine-hi.js';
 import { THAMRIN_CORRIDOR_CURATION } from '../landmarks/thamrin-corridor.js';
@@ -1556,7 +1557,9 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     // Match exact `chunkKey` grid (`CH = 420`, shifted by `SX0, SZ0` in `src/world/ground.js`) for accurate camera-first prioritization!
     const CH = 420;
     const attachChunk = (gb) => {
-      const m = new THREE.Mesh(gb.build(), bm);
+      const g = gb.build();
+      attachCpuDropOnUpload(g, true);
+      const m = new THREE.Mesh(g, bm);
       m.castShadow = m.receiveShadow = true;
       m.updateMatrixWorld(true);
       m.matrixAutoUpdate = false;
@@ -1576,7 +1579,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     Bk.clear();
   }
   const mkDomes = (arr, mat) => { if (!arr.length) return; const gs = arr.map(([x, y, z, rad, id]) => { const g = new THREE.SphereGeometry(rad, rad > 15 ? 48 : 16, rad > 15 ? 20 : 8, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, rad > 15 ? 0.82 : 1, 1); g.translate(x, y, z); g.deleteAttribute('uv'); return setMeta(g, id); });
-    const m = new THREE.Mesh(mergeGeometries(gs), mat); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m); };
+    const dg = mergeGeometries(gs); attachCpuDropOnUpload(dg, true); const m = new THREE.Mesh(dg, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); PICK.push(m); gs.forEach(x => x.dispose()); };
   mkDomes(domes, domeG); mkDomes(domesBig, domeW);
   ctx.ARCH = ARCH; ctx.MODB = MODB;
   /* buildModules(MODB) kini dipanggil SEKALI setelah building:part (MODB_P) digabung di initMonasHIPlazas -> nol rebuild RG/UG/material ganda!

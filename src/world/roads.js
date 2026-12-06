@@ -1349,7 +1349,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const sm = new THREE.Mesh(sg, patch(new THREE.MeshStandardMaterial({ color: 0xbcc4cc, roughness: 0.36, metalness: 0.72, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), 'flySteel'));
     sm.castShadow = sm.receiveShadow = true; scene.add(sm);
   }
-  Bs.flush(groundMat(2)).forEach(m => PICK.push(m)); Bw.flush(groundMat(3));
+  Bs.flush(groundMat(2), { keepForPicking: true }).forEach(m => PICK.push(m)); Bw.flush(groundMat(3));
   // simpang: isi celah miter antar ribbon dengan cakram aspal setinggi ruas tertinggi di simpang minus 8 mm (kecualikan ruas underpass!)
   const JN = ROAD_JN, Bj = new Buckets(), Bjs = new Buckets();
   for (const rd of ROADS) { const r = rd.r; if ((ROADCLS[r.c] || [0, 0])[1] < 2 || r.y || r.underpass || r.id === TOMANG_UP_GORE_ID) continue; for (const e of [0, 1]) { const p = e ? rd.pl.p[rd.pl.p.length - 1] : rd.pl.p[0], k = Math.round(p[0]) + ',' + Math.round(p[1]);
@@ -1741,7 +1741,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       }
     }
   }
-  Bwat.flush(waterMat).forEach(m => { PICK.push(m); WATER_MESHES.push(m); }); Bbank.flush(groundMat(9, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 3 }));
+  Bwat.flush(waterMat, { keepForPicking: true }).forEach(m => { PICK.push(m); WATER_MESHES.push(m); }); Bbank.flush(groundMat(9, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 3 }));
   /* Jembatan Box-Culvert Beton Simpang Grogol (Kali Grogol w29308293 & Kali Sekretaris w521155514):
      Menutup celah air biru antar-lajur Simpang Grogol & dek penyangga Halte Grogol Reformasi Barat pada y = 0.235 m (di atas air 0.175 m, di bawah aspal 0.488..0.592 m!) */
   {
@@ -2110,8 +2110,8 @@ const RAILPL = [];
   ctx.yOfLrt = yOfLrt;
   /* Rel permukaan datar castShadow = false; dek viaduk KRL layang tetap castShadow = true agar matahari TIDAK tembus viaduk! */
   const railMat = groundMat(4);
-  BbGnd.flush(railMat, { cast: false }).forEach(m => PICK.push(m));
-  BbElev.flush(railMat, { cast: true }).forEach(m => PICK.push(m));
+  BbGnd.flush(railMat, { cast: false, keepForPicking: true }).forEach(m => PICK.push(m));
+  BbElev.flush(railMat, { cast: true, keepForPicking: true }).forEach(m => PICK.push(m));
   if (rcP.length) {
     const rcg = new THREE.BufferGeometry();
     rcg.setAttribute('position', new THREE.Float32BufferAttribute(rcP, 3));

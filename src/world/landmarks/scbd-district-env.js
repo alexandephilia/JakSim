@@ -236,7 +236,7 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matScbdDark, tubeBetween(p1, p2, 0.17 * scale, 8), fid);
     LMK.put(matScbdDark, tubeBetween(p2, p3, 0.14 * scale, 8), fid);
     /* Base collar anchored cleanly to stone promenade */
-    LMK.put(matScbdDark, cyl(p0.x, p0.z, 0.02, 0.34, 0.44 * scale, 0.36 * scale, 10), fid);
+    LMK.put(matScbdDark, cyl(p0[0], p0[2], 0.02, 0.34, 0.44 * scale, 0.36 * scale, 10), fid);
     /* Pointed elliptical-leaf translucent off-white shade canopy tilted gracefully over promenade */
     const leafL = 4.4 * scale, leafW = 2.6 * scale;
     const sLeaf = new THREE.Shape();
@@ -247,7 +247,7 @@ export function initScbdDistrictEnv(ctx, H) {
     gLeaf.rotateX(-Math.PI * 0.5);
     gLeaf.rotateZ(-0.10);
     gLeaf.rotateY(fL.ry);
-    gLeaf.translate(p3.x, hStem + 0.04, p3.z);
+    gLeaf.translate(p3[0], hStem + 0.04, p3[2]);
     LMK.put(matTensileWht, gLeaf.toNonIndexed(), fid);
     /* Central spine & 6 pairs of radial dark-steel leaf-vein ribs (unmistakable silhouette from plan & oblique!) */
     const ptSpine0 = fL.P3(-leafL * 0.45, 0, hStem + 0.24);
@@ -266,7 +266,7 @@ export function initScbdDistrictEnv(ctx, H) {
       }
     }
     /* Subtle warm evening uplight collar under leaf hub */
-    LMK.put(matWarmBulb, cyl(p3.x, p3.z, hStem - 0.14, 0.14, 0.26 * scale, 0.20 * scale, 10), fid);
+    LMK.put(matWarmBulb, cyl(p3[0], p3[2], hStem - 0.14, 0.14, 0.26 * scale, 0.20 * scale, 10), fid);
   };
 
   /* =========================================================================
@@ -530,52 +530,56 @@ export function initScbdDistrictEnv(ctx, H) {
       margin: 2.2, maxW: 24.0, maxD: 14.0, screenH: 1.45, screenMat: matGlCream, skylight: true,
     });
 
-    /* 4) Find the longest parking-facing SW/SE edge & Bundaran-facing NE edge for cantilevered canopy + 3D signage! */
-    let bestFront = null, bestFrontScore = -1e9;
-    let bestStreet = null, bestStreetScore = -1e9;
+    /* 4) Find the verified SW parking-plaza entrance edge (clear of roads by +5.2 m!), SE boulevard edge, & NE Bundaran edge! */
+    let bestPark = null, bestParkScore = -1e9;
+    let bestBlvd = null, bestBlvdScore = -1e9;
+    let bestNorth = null, bestNorthScore = -1e9;
     for (const e of edges(ring, 14.0)) {
       const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
       let nx = e.n[0], nz = e.n[1];
       if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
       const ef = createEdgeFrame(mx, mz, e.t[0], e.t[1], nx, nz, 0, e.l);
-      const sFront  = (nx * 0.55 + nz * 0.84) * Math.min(e.l, 70);
-      const sStreet = (nx * 0.55 - nz * 0.84) * Math.min(e.l, 70);
-      if (sFront > bestFrontScore)   { bestFrontScore = sFront;   bestFront = ef; }
-      if (sStreet > bestStreetScore) { bestStreetScore = sStreet; bestStreet = ef; }
+      const sPark  = (-nx * 0.82 - nz * 0.57) * Math.min(e.l, 30);
+      const sBlvd  = ( nx * 0.80 + nz * 0.60) * Math.min(e.l, 70);
+      const sNorth = (-nx * 0.55 - nz * 0.84) * Math.min(e.l, 70);
+      if (sPark > bestParkScore && !hitsScbdRoad(mx + nx * 4.5, mz + nz * 4.5, 1.0)) { bestParkScore = sPark; bestPark = ef; }
+      if (sBlvd > bestBlvdScore)   { bestBlvdScore = sBlvd;   bestBlvd = ef; }
+      if (sNorth > bestNorthScore) { bestNorthScore = sNorth; bestNorth = ef; }
     }
-    if (bestFront) {
-      /* Wide dark-charcoal cantilevered entrance canopy facing GrandLucky parking plaza (exact photo match!) */
-      const cW = Math.min(28.0, bestFront.edgeLen * 0.44);
-      const cD = 6.2;
-      LMK.put(matGlCharcoal, bestFront.toWorldGeo(new THREE.BoxGeometry(cW, 0.72, cD), 0, 5.25, cD * 0.5 + 0.12), fid);
-      LMK.put(matScbdSilver, bestFront.toWorldGeo(new THREE.BoxGeometry(cW + 0.3, 0.14, cD + 0.25), 0, 5.64, cD * 0.5 + 0.12), fid);
-      /* Warm linear recessed ceiling downlights under the charcoal canopy */
+    if (bestPark) {
+      /* Wide dark-charcoal cantilevered entrance canopy strictly inside the SW parking forecourt (+5.2 m clear of asphalt!) */
+      const cW = Math.min(18.0, bestPark.edgeLen * 0.86);
+      const cD = 4.6;
+      LMK.put(matGlCharcoal, bestPark.toWorldGeo(new THREE.BoxGeometry(cW, 0.68, cD), 0, 5.20, cD * 0.5 + 0.12), fid);
+      LMK.put(matScbdSilver, bestPark.toWorldGeo(new THREE.BoxGeometry(cW + 0.3, 0.14, cD + 0.25), 0, 5.58, cD * 0.5 + 0.12), fid);
       for (const du of [-cW * 0.30, 0, +cW * 0.30]) {
-        LMK.put(matWarmBulb, bestFront.toWorldGeo(new THREE.BoxGeometry(cW * 0.22, 0.08, 0.36), du, 4.86, cD * 0.52), fid);
+        LMK.put(matWarmBulb, bestPark.toWorldGeo(new THREE.BoxGeometry(cW * 0.22, 0.08, 0.34), du, 4.84, cD * 0.52), fid);
       }
-      /* Grounded charcoal structural columns + angled tie-rods back into fascia */
-      for (const su of [-cW * 0.42, -cW * 0.14, +cW * 0.14, +cW * 0.42]) {
-        const [px, pz] = bestFront.P(su, cD - 0.55);
-        LMK.put(matGlCharcoal, cyl(px, pz, PLINTH_EMBED_Y, 5.2, 0.24, 0.22, 8), fid);
+      for (const su of [-cW * 0.42, 0, +cW * 0.42]) {
+        const [px, pz] = bestPark.P(su, cD - 0.50);
+        LMK.put(matGlCharcoal, cyl(px, pz, PLINTH_EMBED_Y, 5.15, 0.24, 0.22, 8), fid);
       }
-      /* Recessed dark storefront vestibule entry frame underneath canopy */
-      LMK.put(matGlCharcoal, bestFront.toWorldGeo(new THREE.BoxGeometry(cW * 0.65, 4.4, 0.55), 0, 2.2, 0.15), fid);
-      LMK.put(matCafeGlass,  bestFront.toWorldGeo(new THREE.BoxGeometry(cW * 0.56, 3.8, 0.32), 0, 2.0, 0.28), fid);
-      /* TRUE 3D sculpted yellow-red cap + "GrandLucky" / "SUPERSTORE" mounted flush on the royal-blue fascia! */
-      const efSign = createEdgeFrame(bestFront.ox + bestFront.nx * 0.18, bestFront.oz + bestFront.nz * 0.18, bestFront.tx, bestFront.tz, bestFront.nx, bestFront.nz, 0, bestFront.edgeLen);
-      putGrandLucky3DSign(efSign, 0, 7.65, 1.05, fid);
+      LMK.put(matGlCharcoal, bestPark.toWorldGeo(new THREE.BoxGeometry(cW * 0.72, 4.4, 0.52), 0, 2.2, 0.14), fid);
+      LMK.put(matCafeGlass,  bestPark.toWorldGeo(new THREE.BoxGeometry(cW * 0.62, 3.8, 0.30), 0, 2.0, 0.26), fid);
+      const efP = createEdgeFrame(bestPark.ox + bestPark.nx * 0.18, bestPark.oz + bestPark.nz * 0.18, bestPark.tx, bestPark.tz, bestPark.nx, bestPark.nz, 0, bestPark.edgeLen);
+      putGrandLucky3DSign(efP, 0, 7.65, 0.92, fid);
     }
-    if (bestStreet && bestStreet !== bestFront) {
-      const efSt = createEdgeFrame(bestStreet.ox + bestStreet.nx * 0.18, bestStreet.oz + bestStreet.nz * 0.18, bestStreet.tx, bestStreet.tz, bestStreet.nx, bestStreet.nz, 0, bestStreet.edgeLen);
-      putGrandLucky3DSign(efSt, 0, 7.65, 1.02, fid);
+    /* Flush TRUE 3D sculpted yellow-red cap + "GrandLucky SUPERSTORE" on SE boulevard & NE Bundaran royal-blue fascias (zero road overhang!) */
+    if (bestBlvd) {
+      const efB = createEdgeFrame(bestBlvd.ox + bestBlvd.nx * 0.18, bestBlvd.oz + bestBlvd.nz * 0.18, bestBlvd.tx, bestBlvd.tz, bestBlvd.nx, bestBlvd.nz, 0, bestBlvd.edgeLen);
+      putGrandLucky3DSign(efB, 0, 7.65, 1.06, fid);
     }
-    /* Freestanding roadside GrandLucky lawn sign (verified photo #6: yellow-red cap + blue/gold letters on stone curb!) */
-    const lawnX = -2380.0, lawnZ = 4812.0;
-    if (!hitsScbdRoad(lawnX, lawnZ, 1.6)) {
-      const efLawn = createEdgeFrame(lawnX, lawnZ, 0.74, -0.67, 0.67, 0.74, 0, 12.0);
+    if (bestNorth && bestNorth !== bestPark) {
+      const efN = createEdgeFrame(bestNorth.ox + bestNorth.nx * 0.18, bestNorth.oz + bestNorth.nz * 0.18, bestNorth.tx, bestNorth.tz, bestNorth.nx, bestNorth.nz, 0, bestNorth.edgeLen);
+      putGrandLucky3DSign(efN, 0, 7.65, 1.02, fid);
+    }
+    /* Freestanding roadside GrandLucky monument sign at parking plaza entrance forecourt (clear of asphalt!) */
+    const lawnX = -2424.0, lawnZ = 4848.0;
+    if (!hitsScbdRoad(lawnX, lawnZ, 1.4)) {
+      const efLawn = createEdgeFrame(lawnX, lawnZ, 0.89, 0.45, -0.45, 0.89, 0, 10.0);
       LMK.put(matAndesite,    efLawn.toWorldGeo(new THREE.BoxGeometry(9.2, 0.95, 1.15), 0, 0.38, 0), fid);
       LMK.put(matGlRoyalBlue, efLawn.toWorldGeo(new THREE.BoxGeometry(8.6, 2.05, 0.55), 0, 1.85, 0), fid);
-      putGrandLucky3DSign(createEdgeFrame(lawnX + 0.28 * 0.67, lawnZ + 0.28 * 0.74, 0.74, -0.67, 0.67, 0.74, 0, 8.4), 0, 1.12, 0.58, fid);
+      putGrandLucky3DSign(createEdgeFrame(lawnX - 0.28 * 0.45, lawnZ + 0.28 * 0.89, 0.89, 0.45, -0.45, 0.89, 0, 8.4), 0, 1.12, 0.58, fid);
     }
   });
 

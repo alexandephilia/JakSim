@@ -25,6 +25,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Compile deterministic world & parcel binary packs
+        run: npm run compile:world -- --if-stale && npm run compile:parcels -- --if-stale
+
       - name: Run behavioral & mutation-proof test suite
         run: npm test
 

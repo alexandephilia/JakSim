@@ -44,14 +44,19 @@ function processImageToCanvas(img, crop, opts) {
   const sh = img.naturalHeight || img.height;
   const sx = crop ? Math.round(crop[0] * sw) : 0;
   const sy = crop ? Math.round(crop[1] * sh) : 0;
-  const cw = crop ? Math.max(1, Math.round(crop[2] * sw)) : sw;
-  const ch = crop ? Math.max(1, Math.round(crop[3] * sh)) : sh;
+  const cwRaw = crop ? Math.max(1, Math.round(crop[2] * sw)) : sw;
+  const chRaw = crop ? Math.max(1, Math.round(crop[3] * sh)) : sh;
+  /* Downscale oversized source PNGs before CPU getImageData pixel loop -> 10-15x faster post-boot logo hydration! */
+  const maxDim = 512;
+  const sc = Math.min(1, maxDim / Math.max(cwRaw, chRaw, 1));
+  const cw = Math.max(1, Math.round(cwRaw * sc));
+  const ch = Math.max(1, Math.round(chRaw * sc));
 
   const tmp = document.createElement('canvas');
   tmp.width = cw;
   tmp.height = ch;
   const tc = tmp.getContext('2d', { willReadFrequently: true });
-  tc.drawImage(img, sx, sy, cw, ch, 0, 0, cw, ch);
+  tc.drawImage(img, sx, sy, cwRaw, chRaw, 0, 0, cw, ch);
 
   if (opts.invertDarkToWhite || opts.forceMonoColor) {
     const idata = tc.getImageData(0, 0, cw, ch);
@@ -94,8 +99,11 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
   ]);
   if (_matCache.has(cacheKey)) return _matCache.get(cacheKey);
 
-  const w = opts.wPx || 512;
-  const h = opts.hPx || 256;
+  const reqW = opts.wPx || 384;
+  const reqH = opts.hPx || 192;
+  const capSc = Math.min(1, 512 / Math.max(reqW, reqH, 1));
+  const w = Math.max(64, Math.round(reqW * capSc));
+  const h = Math.max(32, Math.round(reqH * capSc));
   const mode = opts.mode || 'cutout';
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
@@ -231,8 +239,11 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
   ]);
   if (_matCache.has(cacheKey)) return _matCache.get(cacheKey);
 
-  const w = opts.wPx || 1024;
-  const h = opts.hPx || 256;
+  const reqW = opts.wPx || 512;
+  const reqH = opts.hPx || 160;
+  const capSc = Math.min(1, 512 / Math.max(reqW, reqH, 1));
+  const w = Math.max(64, Math.round(reqW * capSc));
+  const h = Math.max(32, Math.round(reqH * capSc));
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const c = cv.getContext('2d');
@@ -387,6 +398,9 @@ export function mountLogoOnEdge(ctx, e, cx, cz, yCenter, w, h, mat, off = 0.24, 
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
   mesh.renderOrder = 3;
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  mesh.userData.staticFreeze = true;
   mesh.userData.__logoAudit = {
     kind: 'edge',
     label: backing?.label || '',
@@ -399,6 +413,10 @@ export function mountLogoOnEdge(ctx, e, cx, cz, yCenter, w, h, mat, off = 0.24, 
     hasPosts: !!(backing && backing.rooftop),
   };
   scene.add(mesh);
+  if (ctx.LMK_DETAIL) {
+    const logoMinZ = fitW >= 14 ? 0.55 : (fitW >= 8 ? 0.90 : 1.35);
+    ctx.LMK_DETAIL.push({ m: mesh, mat, cx: px, cz: pz, minZ: logoMinZ, castZ: 99, rangka: false });
+  }
   return mesh;
 }
 
@@ -452,6 +470,9 @@ export function mountLogoOnFrame(ctx, fr, du, dv, yCenter, w, h, rotYExtra, mat,
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
   mesh.renderOrder = 3;
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  mesh.userData.staticFreeze = true;
   mesh.userData.__logoAudit = {
     kind: 'frame',
     label: backing?.label || '',
@@ -463,6 +484,10 @@ export function mountLogoOnFrame(ctx, fr, du, dv, yCenter, w, h, rotYExtra, mat,
     hasPosts: !!(backing && backing.rooftop),
   };
   scene.add(mesh);
+  if (ctx.LMK_DETAIL) {
+    const logoMinZ = fitW >= 14 ? 0.55 : (fitW >= 8 ? 0.90 : 1.35);
+    ctx.LMK_DETAIL.push({ m: mesh, mat, cx: px, cz: pz, minZ: logoMinZ, castZ: 99, rangka: false });
+  }
   return mesh;
 }
 

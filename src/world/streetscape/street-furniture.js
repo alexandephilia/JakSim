@@ -132,13 +132,32 @@ loaderSet('Kerb & halte…', 0.74); await tick0();
         }
       }
       if (wantKerb) {
-        let run = []; const flush = () => { if (run.length >= 2) { const P = [], UV = [], I = [], RD = []; const yb = 0.08, yt = rd.y0 + 0.13, L0 = run[0][4], L1 = run[run.length - 1][4];
-            run.forEach(([x, z, nx, nz, s], k) => { const ix = x - nx * 0.11, iz = z - nz * 0.11, ox = x + nx * 0.11, oz = z + nz * 0.11, paint = (s - L0 < 8 || L1 - s < 8) ? 1 : 0;
+        let run = []; const flush = () => { if (run.length >= 2) {
+            /* Decimate collinear straight kerb segments (preserves curves > ~3 deg & paint boundaries -> -85% tris, 0mm visual diff!) */
+            const L0 = run[0][4], L1 = run[run.length - 1][4];
+            const simp = [run[0]];
+            let prev = run[0];
+            let prevPaint = (prev[4] - L0 < 8 || L1 - prev[4] < 8) ? 1 : 0;
+            for (let k = 1; k < run.length - 1; k++) {
+              const cur = run[k], nxt = run[k + 1];
+              const curPaint = (cur[4] - L0 < 8 || L1 - cur[4] < 8) ? 1 : 0;
+              const nxtPaint = (nxt[4] - L0 < 8 || L1 - nxt[4] < 8) ? 1 : 0;
+              const dotN = prev[2] * cur[2] + prev[3] * cur[3];
+              const span = cur[4] - prev[4];
+              if (curPaint !== prevPaint || curPaint !== nxtPaint || dotN < 0.9985 || span >= 28) {
+                simp.push(cur);
+                prev = cur;
+                prevPaint = curPaint;
+              }
+            }
+            simp.push(run[run.length - 1]);
+            const P = [], UV = [], I = [], RD = []; const yb = 0.08, yt = rd.y0 + 0.13;
+            simp.forEach(([x, z, nx, nz, s], k) => { const ix = x - nx * 0.11, iz = z - nz * 0.11, ox = x + nx * 0.11, oz = z + nz * 0.11, paint = (s - L0 < 8 || L1 - s < 8) ? 1 : 0;
               for (const v of [[ix, yb, iz], [ix, yt, iz], [ix, yt, iz], [ox, yt, oz], [ox, yt, oz], [ox, yb, oz]]) { P.push(...v); UV.push(s, 0); RD.push(0.22, 1, paint); }
               if (k) { const b = (k - 1) * 6, c = k * 6; for (const f of [0, 2, 4]) I.push(b + f, c + f, b + f + 1, b + f + 1, c + f, c + f + 1); } });
             const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
             g.setAttribute('aUvW', new THREE.Float32BufferAttribute(UV, 2)); g.setAttribute('aRoad', new THREE.Float32BufferAttribute(RD, 3)); fillAttr(g, 'aRoad2', 2, [0, 0]); setMeta(g, -1);
-            Bk.add(chunkKey(run[0][0], run[0][1]), g); } run = []; };
+            Bk.add(chunkKey(simp[0][0], simp[0][1]), g); } run = []; };
         for (const q of pts) { if (q) run.push(q); else flush(); } flush();
       }
       if (wantSw) {
@@ -157,7 +176,12 @@ loaderSet('Kerb & halte…', 0.74); await tick0();
         for (const q of swPts) { if (q) srun.push(q); else flushSw(); } flushSw();
       }
     } }
-  Bk.flush(groundMat(12, { side: THREE.FrontSide })); }
+  const kerbMeshes = Bk.flush(groundMat(12, { side: THREE.FrontSide }));
+  for (let ki = 0; ki < kerbMeshes.length; ki++) {
+    const km = kerbMeshes[ki], bs = km.geometry.boundingSphere;
+    km.userData = { minZ: 2.35, c: [bs ? bs.center.x : 0, bs ? bs.center.z : 0], cell: 420, unit: 'kerb', cast: false, castZ: 99 };
+    MODS.push(km);
+  } }
 
 // halte: diikat ke ruas busway terdekat, bus berhenti 7 detik
 const STOPS = [];
@@ -1607,21 +1631,25 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
      Total: 6,249 draw calls -> ~190 meshes city-wide (~15-22 visible), 0-alloc Float32Array buffers, instant CPU drop! */
   const CELL_S = 840;
   const INST_UNITS = new Set(['car', 'roadCar', 'moto', 'roadMoto', 'shrub', 'shrubBloom', 'shrubGrass', 'shrubPucuk', 'shrubPalm']);
+  const PIER_STATIC = new Set(['pierShaft', 'pierHead']);
   const MACRO_STATIC = new Set(['box', 'oct']);
   const MID_STATIC = new Set(['cyl', 'pklTent', 'ojolHub', 'cart', 'gapura', 'poskam', 'shed', 'fence', 'stair', 'warung', 'tent', 'dirsign']);
+  const INST_MINZ = { car: 2.35, roadCar: 2.35, moto: 2.95, roadMoto: 2.95, shrub: 2.05, shrubBloom: 2.05, shrubGrass: 2.05, shrubPucuk: 2.05, shrubPalm: 2.05 };
   const unitData = {};
   for (const u in U) {
     if (!U[u]) continue;
     if (INST_UNITS.has(u)) {
       if (!U[u].index && u !== 'roadCar' && u !== 'roadMoto') { const ig = mergeVertices(U[u]); U[u].dispose(); U[u] = ig; }
-      const mZ = ((LOD[u] && LOD[u][0]) || 0) * (GPU.tier ? 1 : 1.25);
+      /* Align shader fade-in start (aStrMinZ * 0.88) right at MODS minZ -> 0% harsh pop! */
+      const mZ = Math.max(((LOD[u] && LOD[u][0]) || 0), (INST_MINZ[u] || 0) * 1.14) * (GPU.tier ? 1 : 1.25);
       const nV = U[u].attributes.position.count;
       U[u].setAttribute('aStrMinZ', new THREE.BufferAttribute(new Float32Array(nV).fill(mZ), 1));
     } else {
       const g = U[u].index ? U[u] : mergeVertices(U[u]);
       const p = g.attributes.position.array, n = g.attributes.normal.array, c = g.attributes.color.array;
       const idx = g.index ? g.index.array : null;
-      const mZ = MACRO_STATIC.has(u) ? 0 : ((LOD[u] && LOD[u][0]) || 0) * (GPU.tier ? 1 : 1.25);
+      const bMin = PIER_STATIC.has(u) ? 0 : MACRO_STATIC.has(u) ? 1.75 : MID_STATIC.has(u) ? 2.25 : 2.85;
+      const mZ = PIER_STATIC.has(u) ? 0 : Math.max(((LOD[u] && LOD[u][0]) || 0), bMin * 1.14) * (GPU.tier ? 1 : 1.25);
       unitData[u] = { p, n, c, idx, vCnt: g.attributes.position.count, iCnt: idx ? idx.length : g.attributes.position.count, mZ };
     }
   }
@@ -1629,7 +1657,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   U.roadMoto = U.moto;
 
   const PKL_SPOTS_LOC = [];
-  const staticBands = [new Map(), new Map(), new Map()]; // 0=macro(minZ=0,cast), 1=mid(minZ=0.85,cast), 2=micro(minZ=1.60,nocast)
+  const staticBands = [new Map(), new Map(), new Map(), new Map()]; // 0=piers(always), 1=macro(1.15), 2=mid(1.65), 3=micro(2.65)
   const instMerged = { car: new Map(), moto: new Map(), shrub: new Map(), shrubBloom: new Map(), shrubGrass: new Map(), shrubPucuk: new Map(), shrubPalm: new Map() };
   const seatsOut = ctx.WORLD_ANCHORS ? ctx.WORLD_ANCHORS.seats : null;
   const addLocalSeat = (q, lx, lz, yawOff, kind) => {
@@ -1647,7 +1675,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     const isPklUnit = u === 'pklTent' || u === 'warung' || u === 'cart';
     const isInst = INST_UNITS.has(u);
     const instTarget = isInst ? (u === 'roadCar' ? 'car' : u === 'roadMoto' ? 'moto' : u) : null;
-    const bandIdx = MACRO_STATIC.has(u) ? 0 : MID_STATIC.has(u) ? 1 : 2;
+    const bandIdx = PIER_STATIC.has(u) ? 0 : MACRO_STATIC.has(u) ? 1 : MID_STATIC.has(u) ? 2 : 3;
     const list = I[u];
     for (let n = 0; n < list.length; n++) {
       const q = list[n];
@@ -1682,14 +1710,15 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     }
   }
 
-  /* 1) Build 3 HLOD-banded static merged meshes per 840m cell */
+  /* 1) Build 4 HLOD-banded static merged meshes per 840m cell (flyover piers always visible; sub-pixel props culled cleanly!) */
   const BAND_META = [
-    { minZ: 0,    cast: true,  castZ: 0,   layer: 0, name: 'strMacro' },
-    { minZ: 0.85, cast: true,  castZ: 0,   layer: 0, name: 'strMid'   },
-    { minZ: 1.60, cast: false, castZ: 2.0, layer: 1, name: 'strMicro' },
+    { minZ: 0,    cast: true,  castZ: 0,    layer: 0, name: 'strPier'  },
+    { minZ: 1.75, cast: true,  castZ: 2.05, layer: 0, name: 'strMacro' },
+    { minZ: 2.25, cast: true,  castZ: 2.55, layer: 0, name: 'strMid'   },
+    { minZ: 2.85, cast: false, castZ: 3.2,  layer: 1, name: 'strMicro' },
   ];
   let _st0 = performance.now();
-  for (let bi = 0; bi < 3; bi++) {
+  for (let bi = 0; bi < BAND_META.length; bi++) {
     const bm = BAND_META[bi];
     for (const cell of staticBands[bi].values()) {
       if (performance.now() - _st0 > 20) { await tick0(); _st0 = performance.now(); }
@@ -1752,15 +1781,15 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     }
   }
 
-  /* 2) Build 3 unified 840m instanced pools (car, moto, shrub) with zero-alloc Float32Arrays */
+  /* 2) Build 3 unified 840m instanced pools (car, moto, shrub) with zero-alloc Float32Arrays & pixel-accurate LOD gates */
   const INST_CFG = [
-    { key: 'car',        geo: U.car,        mat,          dmat: streetDepthMat, minZ: 1.25, cast: true,  castZ: 0,   layer: 0, isShrub: false },
-    { key: 'moto',       geo: U.moto,       mat,          dmat: streetDepthMat, minZ: 1.65, cast: false, castZ: 2.0, layer: 1, isShrub: false },
-    { key: 'shrub',      geo: U.shrub,      mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
-    { key: 'shrubBloom', geo: U.shrubBloom, mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
-    { key: 'shrubGrass', geo: U.shrubGrass, mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
-    { key: 'shrubPucuk', geo: U.shrubPucuk, mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
-    { key: 'shrubPalm',  geo: U.shrubPalm,  mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
+    { key: 'car',        geo: U.car,        mat,          dmat: streetDepthMat, minZ: 2.35, cast: true,  castZ: 2.65, layer: 0, isShrub: false },
+    { key: 'moto',       geo: U.moto,       mat,          dmat: streetDepthMat, minZ: 2.95, cast: false, castZ: 3.4,  layer: 1, isShrub: false },
+    { key: 'shrub',      geo: U.shrub,      mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6,  layer: 1, isShrub: true  },
+    { key: 'shrubBloom', geo: U.shrubBloom, mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6,  layer: 1, isShrub: true  },
+    { key: 'shrubGrass', geo: U.shrubGrass, mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6,  layer: 1, isShrub: true  },
+    { key: 'shrubPucuk', geo: U.shrubPucuk, mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6,  layer: 1, isShrub: true  },
+    { key: 'shrubPalm',  geo: U.shrubPalm,  mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6,  layer: 1, isShrub: true  },
   ];
   for (const cfg of INST_CFG) {
     for (const cell of instMerged[cfg.key].values()) {

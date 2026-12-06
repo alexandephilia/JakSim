@@ -4,9 +4,20 @@
 .vercel/
 .vscode/
 .idea/
+.agents/
+.claude/
+.cursor/
+.vite/
+tmp/
+scratch/
+playwright-report/
+test-results/
 *.log
 *.swp
 *.tmp
+*.bak
+*.orig
+*.local
 node_modules/
 dist/
 coverage/
@@ -23,9 +34,6 @@ __pycache__/
 /jakpus_osm.json.gz
 /jakpus_osm_detail.json.gz
 
-# Pre-compiled spatial binary tiles & city raster packs (generated via npm run compile:world)
-public/compiled/tiles/
-public/compiled/lod2-skyline.jkst.gz
-public/compiled/core-bakes.bin.gz
-public/compiled/surf-height.bin.gz
-public/compiled/city-bakes.bin.gz
+# Pre-compiled spatial binary tiles, parcel indexes & city raster packs
+# (100% deterministically generated via npm run compile:world && npm run compile:parcels)
+public/compiled/
