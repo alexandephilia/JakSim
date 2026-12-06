@@ -551,8 +551,8 @@ function buildingMat() {
       fcol = mix(fcol, srgb(glass > 0.5 ? vec3(0.42,0.46,0.51) : vec3(0.74,0.70,0.64)), frameMask * winMask);
       ${CEL_BUILDING_GLSL}
       float _wBld = wetAt(vWPos.xz);
-      /* Atap & fasad bangunan di bawah awan hujan langsung tampak lembap & menggelap alami sementara blok kering sebelahnya tetap cerah! */
-      diffuseColor.rgb = fcol * aoW * (1.0 - mix(0.22, 0.28, step(0.5, isRoof)) * _wBld * (1.0 - winMask));`);
+      /* Atap, fasad, & kaca bangunan di bawah awan hujan langsung tampak lembap & menggelap alami sementara blok kering sebelahnya tetap cerah! */
+      diffuseColor.rgb = fcol * aoW * (1.0 - mix(0.22, 0.28, step(0.5, isRoof)) * _wBld * (1.0 - winMask)) * (1.0 - 0.08 * _wBld * winMask * (1.0 - frameMask));`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
         /* Uniform-flow screen derivatives + smooth overview fadeout (uZoom 0.68..1.55) -> ZERO bump/reveal normal aliasing saat zoom out! */
@@ -587,10 +587,15 @@ function buildingMat() {
       /* Smoothing khusus atap genteng, seng bergelombang, & dinding saat zoom out */
       if (isRoof > 0.5) roughnessFactor = mix(roughnessFactor, max(roughnessFactor, isZincR > 0.5 ? 0.58 : 0.66), _farB * 0.78);
       else roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.54, 0.82, 1.0 - mMetal)), _farB * (1.0 - winMask) * 0.68);
-      /* Roughness basah fisik: atap genteng/beton (0.28..0.34), atap seng (0.22..0.28), dinding vertikal terlindung (0.36..0.44) -> gelap lembap realistis, NOL efek plastik perak! */
+      /* Roughness basah fisik: atap genteng/beton (0.28..0.34), atap seng (0.22..0.28), dinding vertikal terlindung (0.36..0.44), & kaca hujan ber-streak! */
       float _wRainB = rainAt(vWPos.xz);
       float _wRoughTgt = isZincR > 0.5 ? mix(0.22, 0.28, _wRainB) : (isRoof > 0.5 ? mix(0.28, 0.34, _wRainB) : 0.38);
-      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, _wRoughTgt), _wBld * (1.0 - winMask) * (isRoof > 0.5 ? 0.78 : 0.58));`);
+      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, _wRoughTgt), _wBld * (1.0 - winMask) * (isRoof > 0.5 ? 0.78 : 0.58));
+      /* Procedural building glass panes rain wetness roughness response: slick wet sheen + subtle active raindrop streak modulation */
+      float _wGlassStreak = 0.5 + 0.5 * vnoise(vec2(vUvW.x * 1.8, vUvW.y * 0.35 - uTime * 0.85));
+      float _wGlassTgt = mix(0.035, 0.115, _wRainB * _wGlassStreak);
+      roughnessFactor = mix(roughnessFactor, _wGlassTgt, _wBld * winMask * (1.0 - frameMask) * (1.0 - _farB * 0.65) * 0.72);
+      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.28), _wBld * winMask * frameMask * 0.60);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       /* Kaca arsitektural adalah dielektrik (F0 ~0.04..0.08, BUKAN logam 0.76!); hanya ACP & atap seng yang metalik */
       metalnessFactor = max(max(winMask * (0.04 + glass * 0.06), mMetal * (1.0 - winMask)), isZincR * 0.54);`);
@@ -660,30 +665,33 @@ function buildingMat() {
         if (_crGate > 0.005 || _lbGate > 0.005) {
           float _ybN = vUvW.y - vMeta.w, _topD = vInfo.w - vUvW.y;
           vec3 _decCol = _dh < 0.42 ? vec3(1.0, 0.80, 0.46) : _dh < 0.70 ? vec3(0.95, 0.94, 0.88) : _dh < 0.88 ? vec3(0.45, 0.82, 1.0) : vec3(1.0, 0.62, 0.34);
+          vec3 _decEm = vec3(0.0);
           if (vInfo.w > 18.0 && _dh < 0.86 && _crGate > 0.005) {
             float _cw = max(0.54, fwYb * 1.5);
             float _crownL = (1.0 - smoothstep(_cw * 0.30, _cw * 1.25, abs(_topD - 0.55))) * min(1.0, 0.54 / _cw) * (1.0 - winMask * 0.4);
-            totalEmissiveRadiance += _decCol * _crownL * _crGate * (vInfo.w > 45.0 ? 1.55 : 0.95);
+            _decEm += _decCol * _crownL * _crGate * (vInfo.w > 45.0 ? 1.04 : 0.78);
           }
           if (vInfo.w > 32.0 && hash11(seed * 41.9) < 0.52 && _ybN > 6.0 && _topD > 1.2 && _crGate > 0.005) {
             float _vx = abs(fract(vUvW.x / 18.0 + seed * 0.13) - 0.5);
             float _vFw = fwUv.x / 18.0;
             float _vw = max(0.016, _vFw * 1.4);
             float _vRib = (1.0 - smoothstep(_vw * 0.45, _vw * 1.35, _vx)) * min(1.0, 0.016 / _vw) * (1.0 - smoothstep(0.18, 0.55, fwUv.x));
-            totalEmissiveRadiance += _decCol * _vRib * _crGate * 0.85 * (1.0 - winMask * 0.5);
+            _decEm += _decCol * _vRib * _crGate * 0.68 * (1.0 - winMask * 0.5);
           }
           if ((ruko || vInfo.w > 14.0) && _ybN > 0.2 && _ybN < 4.2 && _lbGate > 0.005) {
             float _lw = max(0.38, fwYb * 1.5);
             float _lob = (1.0 - smoothstep(0.0, _lw, abs(_ybN - 3.45))) * min(1.0, 0.38 / _lw) * 0.65 + (1.0 - smoothstep(0.2, 3.8, _ybN)) * 0.18;
-            totalEmissiveRadiance += vec3(1.0, 0.78, 0.48) * _lob * _lbGate * (1.0 - winMask * 0.5) * (ruko ? 0.95 : 0.65);
+            _decEm += vec3(1.0, 0.78, 0.48) * _lob * _lbGate * (1.0 - winMask * 0.5) * (ruko ? 0.78 : 0.56);
           }
           if (vInfo.w > 20.0 && (1.0 - winMask) > 0.5 && _crGate > 0.005) {
             float _upG = exp(-_ybN / 7.5) * 0.14 + exp(-max(_topD, 0.0) / 4.5) * 0.12;
-            totalEmissiveRadiance += diffuseColor.rgb * _decCol * _upG * _crGate * 0.36;
+            _decEm += diffuseColor.rgb * _decCol * _upG * _crGate * 0.30;
           }
+          totalEmissiveRadiance += min(_decEm, vec3(1.08));
         }
       }
-      if (marbleS || (vInfo.y > 3.15 && vInfo.y < 3.35 && isRoof < 0.5)) totalEmissiveRadiance += uNight * (1.0 - winMask) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
+      if (marbleS || (vInfo.y > 3.15 && vInfo.y < 3.35 && isRoof < 0.5)) totalEmissiveRadiance += uNight * (1.0 - winMask) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
+      totalEmissiveRadiance = min(totalEmissiveRadiance, vec3(1.18));`);
   });
 }
 

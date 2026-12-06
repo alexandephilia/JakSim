@@ -1,0 +1,1605 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mkOfficialLogoMat, mkCutoutWordmarkMat, mountLogoOnFrame } from './official-logos.js';
+import { put3DText, put3DTextOnRing, mk3DChannelMat } from './text-3d.js';
+
+/**
+ * Curated real-world architecture metadata for the Eastern Monas / Gambir / Pejambon / Kwini /
+ * KKP / Graha Pertamina / Mess Mabesad / Kemenlu RI / RSPAD Gatot Soebroto / STOVIA / Kemenag zone.
+ *
+ * Every entry sets `own: true` so zero generic procedural OSM blocks survive inside the region.
+ * Spread AFTER `MONAS_RING_CURATION` in `osm-buildings.js` so KKP Mina Bahari I's true 7-floor
+ * height (30 m) cleanly overrides the legacy 48 m estimate.
+ */
+export const PEJAMBON_RSPAD_KKP_CURATION = {
+  /* ---- GRAHA PERTAMINA (Jl. Medan Merdeka Timur No. 11-13) ---- */
+  w633414530: { n: 'Graha Pertamina · Tower Fastron & Tower Pertamax', h: 87, st: 3, t: 'office', own: true, note: 'Graha Pertamina (Jl. Medan Merdeka Timur No. 11-13): menara kembar lengkung hijau 20 lantai (Tower Fastron & Tower Pertamax, 87 m), sayap timur 35 m, podium atrium kaca dengan dua kanopi porte-cochère ber-tie-rod baja, & monumen logo Pertamina.' },
+
+  /* ---- KEMENTERIAN KELAUTAN DAN PERIKANAN (KKP) — GEDUNG MINA BAHARI I–IV ---- */
+  w157490761: { n: 'Kementerian Kelautan dan Perikanan · Gedung Mina Bahari I', h: 30, st: 3, t: 'government_office', own: true, note: 'Gedung Mina Bahari I KKP RI (7 lantai, 30 m, Jl. Medan Merdeka Timur No. 16): podium granit, fasad kisi vertikal gading & kaca biru samudra menjorok ke dalam.' },
+  w29991024:  { n: 'Kementerian Kelautan dan Perikanan · Gedung Mina Bahari II', h: 62, st: 3, t: 'government_office', own: true, note: 'Gedung Mina Bahari II KKP RI (17 lantai, 62 m): menara kantor modern maritim ber-grid kolom gading, kaca biru reflektif tersembunyi, sun-breaker horizontal, & mahkota parapet berongga.' },
+  w122152078: { n: 'Kementerian Kelautan dan Perikanan · Gedung Mina Bahari III', h: 54, st: 3, t: 'government_office', own: true, note: 'Gedung Mina Bahari III KKP RI (15 lantai, 54 m): sayap panjang sisi timur Jl. Batu berfasad kisi beton gading & kaca biru laut.' },
+  w490024506: { n: 'Kementerian Kelautan dan Perikanan · Gedung Mina Bahari IV', h: 60, st: 3, t: 'government_office', own: true, note: 'Gedung Mina Bahari IV KKP RI (16 lantai, 60 m, Greenship Gold): ikon arsitektur maritim "Bahtera dengan Layar Terkembang" ber-podium sirip ombak melengkung & badan menara layar menggembung ke atas.' },
+
+  /* ---- MESS MABESAD PEJAMBON (TNI AD — Gedung A, B, C, D, E) ---- */
+  w490032594: { n: 'Mess Mabesad Pejambon · Gedung B', h: 28, st: 3, t: 'residential', own: true, note: 'Mess Mabesad TNI AD Pejambon Gedung B (Jl. Pejambon I): hunian dinas bertingkat ber-galeri selasar tersembunyi, kolom piloti, menara tangga hijau-zaitun, & atap limasan genteng terakota.' },
+  w492894820: { n: 'Mess Mabesad Pejambon · Gedung C', h: 28, st: 3, t: 'residential', own: true, note: 'Mess Mabesad TNI AD Pejambon Gedung C: blok hunian dinas tropis sejajar Gedung B dengan koridor balkon teduh & atap limasan terakota.' },
+  w490032593: { n: 'Mess Mabesad Pejambon · Gedung D', h: 28, st: 3, t: 'residential', own: true, note: 'Mess Mabesad TNI AD Pejambon Gedung D: blok hunian dinas ber-selasar dalam, lisplang pelindung hujan, & atap limasan terakota.' },
+  w490035265: { n: 'Mess Mabesad Pejambon · Gedung E', h: 28, st: 3, t: 'residential', own: true, note: 'Mess Mabesad TNI AD Pejambon Gedung E: blok hunian dinas sisi utara Jl. Pejambon dengan taman parkir & atap limasan genteng terakota.' },
+  w490032583: { n: 'Mess Mabesad Pejambon · Gedung A', h: 14, st: 3, t: 'residential', own: true, note: 'Mess Mabesad TNI AD Pejambon Gedung A (4 lantai): blok hunian & fasilitas penunjang beratap limasan terakota.' },
+
+  /* ---- KOMPLEKS KEMENTERIAN LUAR NEGERI RI (KEMENLU PEJAMBON) ---- */
+  w1201802725: { n: 'Gedung Pancasila · Kementerian Luar Negeri RI (1830)', h: 12.5, st: 3, t: 'government_office', own: true, note: 'Gedung Pancasila (1830, Ir. J. Tromp, Cagar Budaya): istana Neoklasik Indies Empire ber-portiko 8 kolom Ionia, pediment Garuda Pancasila + huruf emas GEDUNG PANCASILA, jendela krepyak kayu jati, & atap limasan genteng kolonial.' },
+  w494607321:  { n: 'Kementerian Luar Negeri RI · Gedung Tower Utama (1975)', h: 39.5, st: 3, t: 'government_office', own: true, note: 'Gedung Utama Kementerian Luar Negeri RI (Perentjana Djaja 1975 / Parama Loka 1990, Jl. Taman Pejambon No. 6): menara modernis-internasional 11 lantai serba putih ber-pita jendela horizontal gelap tersembunyi, dinding geser ujung putih masif, atap parapet datar ber-louver sejajar dinding & tiang antena diplomatik.' },
+  w122152151:  { n: 'Kementerian Luar Negeri RI · Gedung Roeslan Abdulgani', h: 31.5, st: 3, t: 'government_office', own: true, note: 'Gedung Roeslan Abdulgani Kemenlu RI: menara diplomatik putih 9 lantai selaras Gedung Utama ber-pita kaca horizontal tersembunyi.' },
+  w122152068:  { n: 'Kementerian Luar Negeri RI · Gedung Pelayanan Terpadu', h: 13.5, st: 3, t: 'government_office', own: true, note: 'Gedung Pelayanan Terpadu & Konsuler Kemenlu RI: sayap modernis putih ber-pita jendela horizontal & kanopi kedatangan.' },
+  r7319360:    { n: 'Kementerian Luar Negeri RI · Gedung Garuda', h: 11, st: 3, t: 'government_office', own: true, note: 'Gedung Garuda Kemenlu RI (eks Raad van Indië / BP7): sayap cagar budaya kolonial-tropis putih beratap limasan genteng terakota.' },
+  w1215072311: { n: 'Kantin Diplomasi · Kemenlu RI', h: 8.5, st: 3, t: 'government_office', own: true, note: 'Paviliun Kantin Diplomasi Kemenlu RI tepi Kali Ciliwung Pejambon beratap limasan terakota.' },
+
+  /* ---- HOTEL BOROBUDUR JAKARTA — GARDEN WING APARTMENTS (Jasa Ferrie Partners & Wiratman) ---- */
+  w1162337666: { n: 'Hotel Borobudur Jakarta · Garden Wing Apartments I', h: 20.5, st: 3, t: 'apartments', own: true, note: 'Garden Wing Apartments Hotel Borobudur Jakarta (Blok Utara, 6 lantai, Jasa Ferrie Partners): hunian resor bertingkat putih ber-balkon planter kantilever chamfer, kaca perunggu tersembunyi, kanopi atap genteng terakota lantai atas, & taman tropis 23 acre.' },
+  w122152271:  { n: 'Hotel Borobudur Jakarta · Garden Wing Apartments II', h: 20.5, st: 3, t: 'apartments', own: true, note: 'Garden Wing Apartments Hotel Borobudur Jakarta (Blok Tengah, 6 lantai): massa gergaji putih ber-balkon kantilever bertanaman tropis & teritis genteng terakota menghadap taman resor.' },
+  w122152167:  { n: 'Hotel Borobudur Jakarta · Garden Wing Apartments III', h: 20.5, st: 3, t: 'apartments', own: true, note: 'Garden Wing Apartments Hotel Borobudur Jakarta (Blok Selatan, 6 lantai): apartemen layanan resor putih ber-balkon chamfer menghadap oase hijau & jalur taman.' },
+
+  /* ---- KOMPLEKS RSPAD GATOT SOEBROTO & DITKESAD ---- */
+  w490042566:  { n: 'RSPAD Gatot Soebroto · Paviliun Kartika VVIP', h: 28, st: 3, t: 'hospital', own: true, note: 'Paviliun Kartika VVIP RSPAD Gatot Soebroto (Jl. Dr. Abdul Rahman Saleh): gedung perawatan modern 7 lantai ber-sun-breaker aluminium, kanopi ambulans/VVIP, & helipad medis atap.' },
+  r15726125:   { n: 'RSPAD Gatot Soebroto · Gedung Perawatan Utama', h: 28, st: 3, t: 'hospital', own: true, note: 'Gedung Perawatan Utama RSPAD Gatot Soebroto: blok rumah sakit rujukan nasional bertingkat dengan fasad kisi medis, taman halaman, & helipad atap.' },
+  r19249154:   { n: 'RSPAD Gatot Soebroto · Gedung Diagnostik & Bedah Sentral', h: 21, st: 3, t: 'hospital', own: true, note: 'Gedung Diagnostik & Bedah Sentral RSPAD Gatot Soebroto (6 lantai).' },
+  r19249155:   { n: 'RSPAD Gatot Soebroto · Gedung IGD & Poliklinik', h: 13.5, st: 3, t: 'hospital', own: true, note: 'Gedung IGD & Poliklinik RSPAD Gatot Soebroto ber-kanopi ambulans & atap limasan keliling.' },
+  w490032576:  { n: 'RSPAD Gatot Soebroto · Paviliun Rawat Inap Barat', h: 11, st: 3, t: 'hospital', own: true, note: 'Sayap Paviliun Rawat Inap Barat RSPAD Gatot Soebroto beratap limasan terakota keliling & selasar teduh.' },
+  w490032578:  { n: 'RSPAD Gatot Soebroto · Kompleks Rehabilitasi & Laboratorium', h: 11, st: 3, t: 'hospital', own: true, note: 'Kompleks Rehabilitasi Medik & Laboratorium RSPAD Gatot Soebroto beratap genteng terakota.' },
+  w490032577:  { n: 'RSPAD Gatot Soebroto · Pusat Jantung & Medical Check-Up', h: 14, st: 3, t: 'hospital', own: true, note: 'Gedung Pusat Jantung & Medical Check-Up RSPAD Gatot Soebroto ber-recess kaca medis & parapet batu.' },
+  w1394939688: { n: 'RSPAD Gatot Soebroto · Sayap Rawat Selatan', h: 17.5, st: 3, t: 'hospital', own: true, note: 'Sayap Rawat Selatan RSPAD Gatot Soebroto (5 lantai).' },
+  w1394939689: { n: 'RSPAD Gatot Soebroto · Paviliun Prof. Dr. Satrio', h: 17.5, st: 3, t: 'hospital', own: true, note: 'Paviliun Prof. Dr. Satrio RSPAD Gatot Soebroto (5 lantai).' },
+  w1394939690: { n: 'RSPAD Gatot Soebroto · Poliklinik Spesialis', h: 10.5, st: 3, t: 'hospital', own: true, note: 'Paviliun Poliklinik Spesialis RSPAD beratap limasan genteng terakota.' },
+  w1394939698: { n: 'RSPAD Gatot Soebroto · Gedung Farmasi & Logistik', h: 14, st: 3, t: 'hospital', own: true, note: 'Gedung Farmasi & Logistik Medik RSPAD Gatot Soebroto (4 lantai).' },
+  w1162704308: { n: 'RSPAD Gatot Soebroto · Gedung Perawatan Timur', h: 21, st: 3, t: 'hospital', own: true, note: 'Gedung Perawatan Timur RSPAD Gatot Soebroto (6 lantai).' },
+  w122152129:  { n: 'RSPAD Gatot Soebroto · Gedung Diklat & Administrasi', h: 21, st: 3, t: 'hospital', own: true, note: 'Gedung Diklat & Administrasi RSPAD Gatot Soebroto sisi Jl. Dr. Abdul Rahman Saleh.' },
+  w491288995:  { n: 'RSPAD Gatot Soebroto · Gedung Perawatan Utara-Timur', h: 21, st: 3, t: 'hospital', own: true, note: 'Gedung Perawatan Utara-Timur RSPAD Gatot Soebroto (6 lantai).' },
+  r7319357:    { n: 'Kompleks Perkantoran & Medis Kwini Timur', h: 21, st: 3, t: 'hospital', own: true, note: 'Gedung perkantoran & fasilitas penunjang medis koridor Jl. Dr. Abdul Rahman Saleh (6 lantai).' },
+  r7319359:    { n: 'Kompleks Kesehatan TNI AD Pejambon', h: 21, st: 3, t: 'hospital', own: true, note: 'Kompleks fasilitas kesehatan TNI AD sisi timur Kali Ciliwung (6 lantai).' },
+  w490035260:  { n: 'RSPAD Gatot Soebroto · Sayap Rawat Tengah', h: 14, st: 3, t: 'hospital', own: true, note: 'Sayap perawatan menengah RSPAD Gatot Soebroto (4 lantai).' },
+  w490035262:  { n: 'RSPAD Gatot Soebroto · Paviliun Klinik Barat', h: 11, st: 3, t: 'hospital', own: true, note: 'Paviliun klinik barat RSPAD beratap limasan terakota.' },
+  w490042570:  { n: 'RSPAD Gatot Soebroto · Paviliun Penunjang Utara', h: 10.5, st: 3, t: 'hospital', own: true, note: 'Paviliun penunjang utara RSPAD beratap limasan terakota.' },
+  w490035255:  { n: 'RSPAD Gatot Soebroto · Paviliun Asrama Medik', h: 10.5, st: 3, t: 'hospital', own: true, note: 'Paviliun asrama & penunjang medik RSPAD beratap limasan terakota.' },
+  w490035247:  { n: 'RSPAD Gatot Soebroto · Gedung Penunjang Utara', h: 14, st: 3, t: 'hospital', own: true, note: 'Gedung penunjang sisi utara Kompleks RSPAD Gatot Soebroto (4 lantai).' },
+  w490035263:  { n: 'SMK Farmasi DITKESAD · Puskesad TNI AD', h: 15.0, st: 3, t: 'school', own: true, note: 'Kompleks Pendidikan Kesehatan & SMK Farmasi DITKESAD / Puskesad TNI AD (4 lantai, Jl. Dr. Abdul Rahman Saleh / Pejambon): selasar koridor teduh & atap limasan genteng terakota.' },
+  w157490757:  { n: 'Rumah Duka Sentosa · RSPAD Gatot Soebroto', h: 10.5, st: 3, t: 'hospital', own: true, note: 'Rumah Duka Sentosa RSPAD Gatot Soebroto tepi Jl. Pejambon: gedung kolonial-tropis beratap limasan terakota & serambi teduh.' },
+  w490032590:  { n: 'Wisma Bermis · RSPAD Gatot Soebroto', h: 10.5, st: 3, t: 'hospital', own: true, note: 'Wisma Bermis RSPAD Gatot Soebroto beratap limasan genteng terakota.' },
+  w485453684:  { n: 'Kompleks Logistik & Asrama RSPAD Utara I', h: 10.5, st: 3, t: 'hospital', own: true, note: 'Paviliun logistik utara Kompleks RSPAD Gatot Soebroto beratap limasan terakota.' },
+  w485453687:  { n: 'Kompleks Logistik & Asrama RSPAD Utara II', h: 13.5, st: 3, t: 'hospital', own: true, note: 'Gedung asrama & penunjang utara RSPAD Gatot Soebroto beratap limasan terakota.' },
+  w485453691:  { n: 'Kompleks Logistik & Asrama RSPAD Timur', h: 10.5, st: 3, t: 'hospital', own: true, note: 'Sayap penunjang timur laut RSPAD Gatot Soebroto beratap limasan terakota.' },
+  w490042546:  { n: 'Paviliun Penunjang Medis Timur RSPAD', h: 10.5, st: 3, t: 'hospital', own: true, note: 'Paviliun penunjang medis timur RSPAD Gatot Soebroto beratap limasan terakota.' },
+  w490042571:  { n: 'Paviliun Administrasi Utara RSPAD', h: 10.5, st: 3, t: 'hospital', own: true, note: 'Paviliun administrasi utara RSPAD Gatot Soebroto beratap limasan terakota.' },
+
+  /* ---- MUSEUM KEBANGKITAN NASIONAL / EKS-STOVIA (1902) ---- */
+  w199034580:  { n: 'Museum Kebangkitan Nasional · Kompleks Eks-STOVIA (1902)', h: 9.5, st: 3, t: 'museum', own: true, note: 'Museum Kebangkitan Nasional (Eks-STOVIA 1902, Jl. Dr. Abdul Rahman Saleh No. 26): kompleks cagar budaya kolonial Belanda putih-bersih ber-selasar kolonade, daun jendela krepyak hijau-jati, & atap limasan genteng terakota.' },
+  w199034578:  { n: 'Museum Kebangkitan Nasional · Ruang Budi Oetomo', h: 9.0, st: 3, t: 'museum', own: true, note: 'Ruang Budi Oetomo (tempat lahirnya organisasi Budi Oetomo 20 Mei 1908) di Kompleks Eks-STOVIA.' },
+  w491288992:  { n: 'Museum Kebangkitan Nasional · Laboratorium STOVIA', h: 9.0, st: 3, t: 'museum', own: true, note: 'Paviliun Laboratorium Anatomi & Kedokteran Eks-STOVIA (1902) beratap limasan terakota.' },
+
+  /* ---- KEMENTERIAN AGAMA RI & KORIDOR MEDAN MERDEKA TIMUR ---- */
+  w28705058:   { n: 'Kementerian Agama Republik Indonesia (Lapangan Banteng Barat, 1985)', h: 28, st: 3, t: 'government_office', own: true, note: 'Kantor Pusat Kementerian Agama RI (1985, Ir. Indrawati Setijoso / Widya Pertiwi Engineering, Jl. Lapangan Banteng Barat No. 3-4): 3 blok modernis-internasional putih-gading 8 lantai ber-pita jendela horizontal gelap, panel vertikal mozaik roset Islam karya Decenta Bandung, atap parapet datar bersih, & pagar pilar lengkung bata.' },
+  w122152292:  { n: 'Gedung Sasana Amal Bakti · Kementerian Agama RI', h: 14.5, st: 3, t: 'government_office', own: true, note: 'Auditorium & Gedung Sasana Amal Bakti Kementerian Agama RI (1985): aula oktagonal ber-kolonade pilaster putih, jendela perunggu tinggi, lisplang hijau zamrud-emas, & mahkota atap lipat oktagonal konsentris ber-skylight.' },
+  w659012895:  { n: 'Menara Perkantoran Merdeka Timur', h: 63, st: 3, t: 'office', own: true, note: 'Menara perkantoran koridor Jl. Medan Merdeka Timur (63 m, 17 lantai): fasad kaca biru-perak menjorok, pilaster batu granit, & mahkota louver aluminium.' },
+  w157489864:  { n: 'Markas Komando Cadangan Strategis TNI AD (Makostrad)', h: 13.5, st: 3, t: 'government_office', own: true, note: 'Makostrad TNI AD (Jl. Medan Merdeka Timur No. 3): kompleks bersejarah berkolonade putih-krem, portiko resmi, & atap limasan genteng terakota.' },
+  w490039533:  { n: 'Baketrans · Kementerian Perhubungan RI', h: 13.0, st: 3, t: 'government_office', own: true, note: 'Badan Kebijakan Transportasi (Baketrans) Kementerian Perhubungan RI (Jl. Medan Merdeka Timur No. 5): bangunan heritage Art Deco / kolonial ber-selasar & atap limasan terakota.' },
+  w490039529:  { n: 'Inspektorat Jenderal Kementerian Dalam Negeri RI', h: 21, st: 3, t: 'government_office', own: true, note: 'Gedung Inspektorat Jenderal Kemendagri RI (Jl. Medan Merdeka Timur No. 8): gedung perkantoran negara 6 lantai ber-kisi beton travertine & kaca biru.' },
+  w201183526:  { n: 'Gedung Perkantoran Pejambon–Merdeka Timur', h: 21, st: 3, t: 'office', own: true, note: 'Blok perkantoran memanjang selatan Graha Pertamina (6 lantai) berfasad kaca biru-gelap & sun-breaker aluminium.' },
+  w490032595:  { n: 'SMK Negeri 2 Jakarta (Budi Utomo / Batu)', h: 14, st: 3, t: 'school', own: true, note: 'SMK Negeri 2 Jakarta (Jl. Batu III, Gambir): kompleks sekolah bertingkat mengelilingi lapangan upacara dengan atap limasan genteng terakota.' },
+  w490032571:  { n: 'SMA Negeri 4 Jakarta', h: 12, st: 3, t: 'school', own: true, note: 'SMA Negeri 4 Jakarta (Jl. Batu No. 3, Gambir): kompleks pendidikan ber-selasar teduh & atap limasan genteng terakota.' },
+  w122152254:  { n: 'Menara Perkantoran Kwitang–Senen Utara', h: 35, st: 3, t: 'office', own: true, note: 'Menara perkantoran 10 lantai koridor selatan Kwini ber-pilaster batu krem & kaca biru.' },
+  w122152076:  { n: 'Gedung Perkantoran Merdeka Timur Selatan', h: 35, st: 3, t: 'office', own: true, note: 'Gedung perkantoran 10 lantai koridor selatan KKP Mina Bahari ber-kisi horizontal & mahkota parapet.' },
+};
+
+export function initPejambonRspadKkp(ctx) {
+  const { frame, polyLimasan } = ctx.LK;
+  const {
+    BID, FT, LMK, LMSKIP, OCC, ORN, RAILPL, REC, ROADS, TEC,
+    addDet, archGlassPBR, archSolidPBR, areaR, box, centroid, cyl, ext,
+    goldM, inRing, lbGlow, matAndesite, matDarkCharc, matLeafD, matLeafL,
+    matTerra, matWhiteClean, obbOf, orient, patch, pts2, rep, scene,
+    stoneLM, w1PO, woodLM,
+  } = ctx;
+
+  /* ---- Architectural PBR Material Palette (100% archSolidPBR / archGlassPBR -> ZERO new shader keys!) ---- */
+  const matIvoryStone  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe7e1d4, roughness: 0.50, metalness: 0.05 }), 'pjIvory',  { scale: 0.34, wetK: 0.20 });
+  const matWarmSand    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd7d0c1, roughness: 0.62, metalness: 0.04 }), 'pjSand',   { scale: 0.38, wetK: 0.22 });
+  const matTravertine  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd4c7b0, roughness: 0.56, metalness: 0.05 }), 'pjTrav',   { scale: 0.36, wetK: 0.22 });
+  const matColWhite    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeeeae0, roughness: 0.52, metalness: 0.03 }), 'pjColW',   { scale: 0.34, wetK: 0.20 });
+  const matGranitePl   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x52565c, roughness: 0.64, metalness: 0.12 }), 'pjGranP',  { scale: 0.42, wetK: 0.28 });
+  const matGraniteLt   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2beb4, roughness: 0.68, metalness: 0.06 }), 'pjGranL',  { scale: 0.40, wetK: 0.24 });
+  const matAluSilver   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc9d2dc, roughness: 0.28, metalness: 0.62 }), 'pjAluS',   { scale: 0.34, wetK: 0.14 });
+  const matAluDark     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2b323b, roughness: 0.40, metalness: 0.52 }), 'pjAluD',   { scale: 0.38, wetK: 0.18 });
+  const matRoofDeck    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x62676e, roughness: 0.80, metalness: 0.06 }), 'pjRfDk',   { scale: 0.46, wetK: 0.26 });
+  const matRoofLight   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.78, metalness: 0.05 }), 'pjRfLt',   { scale: 0.44, wetK: 0.24 });
+  const matCeladon     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd6e6e0, roughness: 0.44, metalness: 0.06 }), 'pjCeld',   { scale: 0.36, wetK: 0.18 });
+  const matForestIron  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1d352a, roughness: 0.46, metalness: 0.42 }), 'pjFIrn',   { scale: 0.40, wetK: 0.18 });
+  const matBurgundy    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x722b26, roughness: 0.56, metalness: 0.06 }), 'pjBurg',   { scale: 0.38, wetK: 0.20 });
+  const matTerraRoof   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa44b34, roughness: 0.58, metalness: 0.05, side: THREE.DoubleSide }), 'pjTerRf', { scale: 0.34, wetK: 0.22 });
+  const matTerraRidge  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7b3322, roughness: 0.54, metalness: 0.06 }), 'pjTerRg',  { scale: 0.36, wetK: 0.20 });
+  const matArmyOlive   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b5c4e, roughness: 0.62, metalness: 0.08 }), 'pjOlive',  { scale: 0.40, wetK: 0.20 });
+  const matKkpNavy     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x13426e, roughness: 0.38, metalness: 0.26 }), 'pjKkpNv',  { scale: 0.36, wetK: 0.18 });
+  const matKkpAqua     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1f78a8, roughness: 0.34, metalness: 0.28 }), 'pjKkpAq',  { scale: 0.36, wetK: 0.18 });
+  const matMedTeal     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1f6e62, roughness: 0.44, metalness: 0.16 }), 'pjMedTl',  { scale: 0.38, wetK: 0.18 });
+  const matAgamaGrn    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1e6b44, roughness: 0.46, metalness: 0.14 }), 'pjAgGrn',  { scale: 0.38, wetK: 0.18 });
+  const matPertRed     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc9252d, roughness: 0.36, metalness: 0.16 }), 'pjPrtR',   { scale: 0.36, wetK: 0.16 });
+  const matPertBlue    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x0f5ca8, roughness: 0.36, metalness: 0.20 }), 'pjPrtB',   { scale: 0.36, wetK: 0.16 });
+  const matPertGreen   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x5ca42b, roughness: 0.38, metalness: 0.14 }), 'pjPrtG',   { scale: 0.36, wetK: 0.16 });
+  const matTeakWood    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x6f4b2b, roughness: 0.60, metalness: 0.04 }), 'pjTeak',   { scale: 0.40, wetK: 0.22 });
+  const matHeliYellow  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6b928, roughness: 0.48, metalness: 0.08 }), 'pjHeliY',  { scale: 0.42, wetK: 0.20 });
+  const matLawnRich    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x357c3a, roughness: 0.86, metalness: 0.02 }), 'pjLawn',   { scale: 0.52, wetK: 0.18 });
+  const matAsphaltLot  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.84, metalness: 0.04 }), 'pjAsph',   { scale: 0.46, wetK: 0.26 });
+  const matRiverWall   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7c7b74, roughness: 0.78, metalness: 0.05 }), 'pjRivW',   { scale: 0.42, wetK: 0.30 });
+  const matFlagRed     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc62026, roughness: 0.56, metalness: 0.02 }), 'pjFlgR',   { scale: 0.46, wetK: 0.16 });
+  const matPoolAqua    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x268cb8, roughness: 0.14, metalness: 0.18 }), 'pjPool',   { scale: 0.44, wetK: 0.28 });
+
+  /* ---- Architectural Glazing Materials (archGlassPBR -> shared glass shader!) ---- */
+  const matPertGlass   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1d3b4e, roughness: 0.05, metalness: 0.28, ...w1PO }), 'pjPrtGls', { floorH: 4.0, bayW: 2.0, envBoost: 2.15, nightLit: 1.25 });
+  const matKkpGlass    = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1b5882, roughness: 0.05, metalness: 0.24, ...w1PO }), 'pjKkpGls', { floorH: 3.7, bayW: 2.0, envBoost: 2.05, nightLit: 1.22 });
+  const matDipGlass    = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2c3438, roughness: 0.06, metalness: 0.22, ...w1PO }), 'pjDipGls', { floorH: 3.7, bayW: 2.0, envBoost: 1.85, nightLit: 1.32, warmTint: true });
+  const matMedGlass    = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2a6678, roughness: 0.06, metalness: 0.20, ...w1PO }), 'pjMedGls', { floorH: 3.6, bayW: 2.1, envBoost: 1.88, nightLit: 1.48, warmTint: true });
+  const matResGlass    = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2a323a, roughness: 0.08, metalness: 0.16, ...w1PO }), 'pjResGls', { floorH: 3.3, bayW: 2.2, envBoost: 1.65, nightLit: 1.60, warmTint: true });
+
+  /* ---- Reuse ALREADY-COMPILED 3D Channel Letter keys ('tc3dWht', 'tc3dGld', 'tc3dBca', 'tc3dRed') -> ZERO new shader keys! ---- */
+  const mat3dWht = mk3DChannelMat(patch, rep, 'tc3dWht', 0xf6f7fa, 'vec3(1.22, 1.20, 1.16)', { dayGlow: 0.22, nightGlow: 1.90 });
+  const mat3dGld = mk3DChannelMat(patch, rep, 'tc3dGld', 0xe6be54, 'vec3(1.36, 1.06, 0.40)', { dayGlow: 0.24, nightGlow: 1.95, metalness: 0.54 });
+  const mat3dBlu = mk3DChannelMat(patch, rep, 'tc3dBca', 0x1668d4, 'vec3(0.45, 0.92, 1.75)', { dayGlow: 0.26, nightGlow: 2.15 });
+  const mat3dRed = mk3DChannelMat(patch, rep, 'tc3dRed', 0xd81f24, 'vec3(1.52, 0.22, 0.18)', { dayGlow: 0.26, nightGlow: 2.05 });
+
+  /* ---- Helper: Smart Tectonic Roof (chooses OBB hip_eaves for simple rectangles, courtyard-safe perimeterHipRoof for L/U/H rings!) ---- */
+  const smartTerracottaRoof = (ring, yRoof, fid, opts = {}) => {
+    const o = obbOf(ring);
+    const fillRatio = Math.abs(areaR(ring)) / Math.max(1, o.L * o.W);
+    if (ring.length <= 6 && fillRatio >= 0.78) {
+      TEC.roofAssembly(ring, yRoof, fid, {
+        kind: 'hip_eaves',
+        matParapet: opts.matFascia || matColWhite,
+        matCoping: opts.matRidge || matTerraRidge,
+        matDeck: matRoofDeck,
+        matRoofTile: matTerraRoof,
+        matWood: matTeakWood,
+        eaveOverhang: opts.eaveOut ?? 1.05,
+        ridgeRise: opts.rise ?? 3.8,
+      });
+    } else {
+      TEC.perimeterHipRoof(ring, yRoof, fid, {
+        matRoofTile: matTerraRoof,
+        matFascia: opts.matFascia || matColWhite,
+        matDeck: matRoofDeck,
+        matRidge: opts.matRidge || matTerraRidge,
+        eaveOut: opts.eaveOut ?? 0.90,
+        ridgeInset: opts.ridgeInset ?? 3.4,
+        rise: opts.rise ?? 3.1,
+      });
+    }
+  };
+
+  /* ---- Helper: Flagpole on stepped marble plinth with Merah-Putih banner ---- */
+  const putFlagpole = (x, z, h = 11.5, fid = -1, dual = false) => {
+    LMK.put(matGraniteLt, cyl(x, z, 0, 0.42, 0.85, 0.72, 10), fid);
+    LMK.put(matColWhite,  cyl(x, z, 0.42, 0.40, 0.56, 0.48, 10), fid);
+    LMK.put(matAluSilver, cyl(x, z, 0.82, h, 0.085, 0.045, 8), fid);
+    LMK.put(goldM,        new THREE.SphereGeometry(0.14, 8, 6).translate(x, 0.82 + h + 0.08, z), fid);
+    // Gently billowing Merah-Putih flag attached cleanly to mast
+    const fw = 2.1, fh = 1.35, yTop = 0.82 + h - 0.18;
+    const fFr = frame(x, z, 0.35);
+    LMK.put(matFlagRed,  box(fFr, fw * 0.5 + 0.06, 0, yTop - fh * 0.5, fw, fh * 0.5, 0.05), fid);
+    LMK.put(matColWhite, box(fFr, fw * 0.5 + 0.06, 0, yTop - fh,       fw, fh * 0.5, 0.05), fid);
+    if (dual) {
+      LMK.put(matAluSilver, cyl(x + 2.8, z, 0, h * 0.88, 0.07, 0.04, 8), fid);
+      LMK.put(matPertBlue,  box(frame(x + 2.8, z, 0.35), 0.95, 0, h * 0.88 - 1.1, 1.8, 1.0, 0.05), fid);
+    }
+  };
+
+  /* ============================================================================
+     PART A: TECTONIC REGIONAL LANDMARKS & REAL-WORLD SIGNAGE
+     ============================================================================ */
+
+  /* 1) GRAHA PERTAMINA (`w633414530` + OSM REC.p parts `w872864514` Pertamax 87m, `w872864515` Fastron 87m, `w872864513` Annex 35m) */
+  addDet('w633414530', ({ fid, ring, cx, cz }) => {
+    const pFastron = REC.p.find(p => p.id === 'w872864515'); // West 87m curved tower (facing Jl. Medan Merdeka Timur)
+    const pPertamax = REC.p.find(p => p.id === 'w872864514'); // East 87m curved tower
+    const pAnnex = REC.p.find(p => p.id === 'w872864513');    // 35m East podium/annex
+    LMSKIP.add('w872864515');
+    LMSKIP.add('w872864514');
+    LMSKIP.add('w872864513');
+
+    // Grounded Arrival Podium connecting Tower Fastron, Tower Pertamax & East Annex (0 .. 8.8 m)
+    const podRing = TEC.chamferRing(ring, 1.4);
+    LMK.put(matGranitePl, ext([TEC.offsetRing(podRing, 0.25)], -0.25, 1.2), fid);
+    TEC.recessedBayWall(podRing, 1.2, 8.2, fid, {
+      matFrame: matAluSilver, matGlass: matPertGlass, matAccent: matAluDark,
+      floorH: 3.5, bayW: 4.8, recess: 0.72, spandrelH: 0.82, pierW: 0.46, browD: 0.34, cornerPierW: 1.4,
+    });
+    TEC.roofAssembly(podRing, 8.2, fid, {
+      kind: 'flat_parapet', matParapet: matAluSilver, matCoping: matAluDark, matDeck: matRoofDeck,
+      parapetH: 1.05, parapetT: 0.48, withPenthouse: false,
+    });
+    // Green landscaped sky-terrace strips on the connecting podium roof
+    const oPod = obbOf(podRing);
+    LMK.put(matLawnRich, box(oPod, 0, 0, 8.15, oPod.L * 0.24, 0.22, oPod.W * 0.46), fid);
+
+    // Twin Grounded Porte-Cochères (West Merdeka Timur arrival & North-West Fastron drop-off)
+    const eWest = TEC.pickEdge(podRing, -1, 0.15, 14);
+    const pcW = TEC.groundedPorteCochere(eWest, fid, {
+      matDeck: matGraniteLt, matColumn: matAluSilver, matFascia: matAluDark,
+      matSoffit: matTeakWood, matGlow: lbGlow, matGlass: matPertGlass,
+      width: 22, depth: 6.2, clearH: 5.8, nCols: 4, withTieRods: true, matSteel: matAluSilver,
+    });
+    if (pcW) {
+      // Official Pertamina 3-arrow emblem + crisp white fascia sign anchored cleanly on canopy top
+      const matPertSign = mkOfficialLogoMat(ctx, 'pertamina', {
+        mode: 'fascia', bg: '#f4f4f0', border: '#c9cfd6', wPx: 1024, hPx: 256,
+        glowCol: 'vec3(1.0, 0.98, 0.94)', nightGain: 1.55,
+      });
+      const pcFr = frame(pcW.frontX, pcW.frontZ, Math.atan2(-pcW.nx, pcW.nz));
+      mountLogoOnFrame(ctx, pcFr, 0, 0.14, pcW.midY + 0.04, 11.5, 2.4, 0, matPertSign, {
+        mat: matAluDark, fid, depth: 0.38, label: 'GrahaPertamina_Canopy',
+      });
+    }
+
+    // Build BOTH 87 m Curved Green-Building Towers (Fastron & Pertamax) from their curved OSM footprints!
+    const buildCurvedPertaminaTower = (part, isFastron) => {
+      if (!part) return;
+      const tRing = orient(part.r.map(pts2))[0];
+      const [tcx, tcz] = centroid(tRing);
+      const H = 87.0;
+      // Grounded podium-through structural base core
+      LMK.put(matGranitePl, ext([TEC.offsetRing(tRing, 0.16)], 0, 9.0), fid);
+      // Lower Shaft (9 .. 44 m) — recessed Low-E blue-slate glass inside sleek continuous horizontal aluminum brise-soleil
+      TEC.recessedBayWall(tRing, 9.0, 44.0, fid, {
+        matFrame: matAluSilver, matGlass: matPertGlass, matAccent: matAluDark,
+        floorH: 3.9, bayW: 3.8, recess: 0.56, spandrelH: 0.74, pierW: 0.34, browD: 0.42, cornerPierW: 1.15, minEdgeL: 2.5,
+      });
+      // Mid-tower recessed double-height sky-refuge & green-building louver belt (44 .. 48.2 m)
+      LMK.put(matAluDark, ext([TEC.offsetRing(tRing, -0.88)], 44.0, 48.2), fid);
+      LMK.put(matAluSilver, ext([TEC.offsetRing(tRing, 0.30)], 43.9, 44.45), fid);
+      LMK.put(matAluSilver, ext([TEC.offsetRing(tRing, 0.30)], 47.8, 48.35), fid);
+      // Upper Shaft (48.2 .. 82.0 m) — slightly stepped back & sleeker brise-soleil rhythm
+      const upperRing = TEC.offsetRing(tRing, -0.18);
+      TEC.recessedBayWall(upperRing, 48.2, 82.0, fid, {
+        matFrame: matAluSilver, matGlass: matPertGlass, matAccent: matAluDark,
+        floorH: 3.9, bayW: 3.8, recess: 0.54, spandrelH: 0.72, pierW: 0.32, browD: 0.44, cornerPierW: 1.10, minEdgeL: 2.5,
+      });
+      // Sculpted Stepped Louvered Crown & Roof Assembly (82.0 .. 87.6 m)
+      TEC.roofAssembly(upperRing, 82.0, fid, {
+        kind: 'flat_parapet', matParapet: matAluDark, matCoping: matAluSilver, matDeck: matRoofDeck,
+        matMech: matAluDark, matLouver: matAluSilver, matAccent: isFastron ? matPertBlue : matPertRed,
+        parapetH: 4.8, parapetT: 0.64, withPenthouse: true, withHelipad: !isFastron, matHeli: matHeliYellow,
+      });
+      // Architectural Pertamina corporate tri-stripe reveal tucked under crown coping (never floating!)
+      const eFace = TEC.pickEdge(upperRing, isFastron ? -1 : 0.35, isFastron ? -0.35 : -1, 10);
+      if (eFace) {
+        const yS = 84.4;
+        LMK.put(matPertBlue,  box(eFace.fr, eFace.l * 0.25, eFace.outS * 0.16, yS, eFace.l * 0.22, 0.44, 0.22), fid);
+        LMK.put(matPertGreen, box(eFace.fr, eFace.l * 0.50, eFace.outS * 0.16, yS, eFace.l * 0.22, 0.44, 0.22), fid);
+        LMK.put(matPertRed,   box(eFace.fr, eFace.l * 0.75, eFace.outS * 0.16, yS, eFace.l * 0.22, 0.44, 0.22), fid);
+      }
+      if (isFastron) {
+        // Real 3D Beveled Channel Letters "PERTAMINA" anchored cleanly on dark carrier rail facing Gambir/Monas!
+        put3DTextOnRing(LMK, ctx.edges, mat3dWht, 'PERTAMINA', upperRing, tcx, tcz, -1, -0.3, 82.8, 3.0, 0.52, fid, 0.14, 0.45, {
+          minL: 14, carrierMat: matAluDark,
+        });
+      }
+    };
+    buildCurvedPertaminaTower(pFastron, true);
+    buildCurvedPertaminaTower(pPertamax, false);
+
+    // 35 m East Annex (`w872864513`) — harmonized tectonic office wing
+    if (pAnnex) {
+      const aRing = TEC.chamferRing(orient(pAnnex.r.map(pts2))[0], 0.9);
+      TEC.recessedBayWall(aRing, 0, 34.5, fid, {
+        matFrame: matIvoryStone, matGlass: matPertGlass, matAccent: matAluSilver, matPlinth: matGranitePl,
+        plinthH: 3.4, floorH: 3.7, bayW: 4.4, recess: 0.62, spandrelH: 0.96, pierW: 0.52, browD: 0.34, cornerPierW: 1.35,
+      });
+      TEC.roofAssembly(aRing, 34.5, fid, {
+        kind: 'flat_parapet', matParapet: matIvoryStone, matCoping: matAluDark, matDeck: matRoofDeck,
+        matMech: matAluDark, matLouver: matAluSilver, parapetH: 1.45, parapetT: 0.55, withPenthouse: true,
+      });
+    }
+
+    // Grounded Entrance Monument Pylon at Jl. Medan Merdeka Timur forecourt
+    if (eWest) {
+      const [px, pz] = eWest.fr.P(eWest.l * 0.22, eWest.outS * 8.2);
+      const py = TEC.monumentPylon(px, pz, eWest.nx, eWest.nz, fid, {
+        matBase: matGranitePl, matBody: matAluDark, matTrim: matAluSilver, matAccent: matPertRed, w: 5.2, h: 3.1, d: 0.72,
+      });
+      const matPy = mkOfficialLogoMat(ctx, 'pertamina', {
+        mode: 'badge-text', bg: '#1e242c', fg: '#f4f6fa', accent: '#c9252d',
+        title: 'GRAHA PERTAMINA', sub: 'PT PERTAMINA (PERSERO)', invertDarkToWhite: true, wPx: 1024, hPx: 320,
+      });
+      mountLogoOnFrame(ctx, py.fr, 0, 0.39, py.midY, 4.6, 1.65, 0, matPy, { label: 'GrahaPertamina_Pylon' });
+    }
+    if (FT[fid]) FT[fid].top = 92;
+  });
+
+  /* 2) KEMENTERIAN KELAUTAN DAN PERIKANAN (KKP) — GEDUNG MINA BAHARI IV ("Bahtera dengan Layar Terkembang", 60 m!) */
+  addDet('w490024506', ({ fid, ring, cx, cz }) => {
+    const o = obbOf(ring);
+    const H = 60.0;
+    const baseR = TEC.chamferRing(ring, 1.1);
+    // Grounded granite ship-keel plinth (0 .. 2.8 m)
+    LMK.put(matGranitePl, ext([TEC.offsetRing(baseR, 0.30)], -0.25, 2.8), fid);
+    // Podium (2.8 .. 17.5 m): recessed ocean-blue glass wrapped in 5 sculpted undulating oceanic WAVE RIBBONS!
+    TEC.recessedBayWall(baseR, 2.8, 17.5, fid, {
+      matFrame: matIvoryStone, matGlass: matKkpGlass, matAccent: matKkpAqua,
+      floorH: 3.7, bayW: 4.5, recess: 0.78, spandrelH: 0.72, pierW: 0.44, browD: 0.22, cornerPierW: 1.4,
+    });
+    // 4 sculpted continuous undulating wave ribbons sweeping around podium via custom lofted shell!
+    for (let wIdx = 0; wIdx < 4; wIdx++) {
+      const yw0 = 4.2 + wIdx * 3.35;
+      const gWave = TEC.extrudeLoftedShell(baseR, yw0, yw0 + 0.78, {
+        steps: 3,
+        offsetFn: (t, nx, nz, i, n, dx, dz) => {
+          const uProj = (dx * o.u[0] + dz * o.u[1]) / Math.max(10, o.L * 0.5);
+          const wave = 0.45 + 0.52 * Math.sin(uProj * Math.PI * 2.2 + wIdx * 1.15);
+          return wave + Math.sin(t * Math.PI) * 0.14;
+        },
+        capTop: true,
+      });
+      LMK.put(wIdx % 2 === 0 ? matIvoryStone : matAluSilver, gWave, fid);
+    }
+
+    // UPPER SHIP-SAIL TOWER (17.5 .. 57.5 m): Custom lofted convex billowing Phinisi ship-sail shell!
+    const sailBaseR = TEC.offsetRing(baseR, -0.55);
+    // Inner structural recessed dark-blue glass sail core billowing gracefully outward along broad faces!
+    const gSailGlass = TEC.extrudeLoftedShell(sailBaseR, 17.5, 57.5, {
+      steps: 12,
+      offsetFn: (t, nx, nz) => {
+        // Broad faces (aligned with o.v) billow like a wind-filled Phinisi sail (+2.4 m at upper-mid height!)
+        const broadAlign = Math.abs(nx * o.v[0] + nz * o.v[1]);
+        const sailCurve = Math.sin(Math.pow(t, 0.85) * Math.PI) * 2.35 + t * 0.75;
+        return broadAlign * sailCurve - 0.35;
+      },
+      capTop: false,
+    });
+    LMK.put(matKkpGlass, gSailGlass, fid);
+
+    // Sculpted structural ivory-white sail ribs & horizontal floor deck bands following the EXACT billowing curve!
+    for (let fl = 0; fl <= 10; fl++) {
+      const t = fl / 10;
+      const yFl = 17.5 + t * 40.0;
+      const gBand = TEC.extrudeLoftedShell(sailBaseR, yFl - 0.28, yFl + 0.42, {
+        steps: 1,
+        offsetFn: (_st, nx, nz) => {
+          const broadAlign = Math.abs(nx * o.v[0] + nz * o.v[1]);
+          const sailCurve = Math.sin(Math.pow(t, 0.85) * Math.PI) * 2.35 + t * 0.75;
+          return broadAlign * sailCurve + 0.16;
+        },
+        capTop: fl === 10,
+      });
+      LMK.put(fl === 10 ? matKkpNavy : matIvoryStone, gBand, fid);
+    }
+    // Deep vertical sail-mast spine piers at prow & stern ends anchoring the sail structurally down to podium!
+    for (const sEnd of [-1, 1]) {
+      LMK.put(matIvoryStone, box(o, sEnd * (o.L * 0.44), 0, 17.5, 4.4, 42.2, o.W * 0.72), fid);
+      LMK.put(matKkpNavy,    box(o, sEnd * (o.L * 0.44), 0, 58.6, 4.8, 1.4,  o.W * 0.76), fid);
+    }
+    // Sweeping vertical navy aluminum sail-rib mullions following the exact convex Phinisi curvature!
+    for (const sSide of [-1, 1]) {
+      for (let m = -4; m <= 4; m++) {
+        const uPos = m * (o.L * 0.085);
+        const ribPts = [];
+        for (let k = 0; k <= 10; k++) {
+          const t = k / 10;
+          const y = 17.5 + t * 40.5;
+          const bulge = Math.sin(Math.pow(t, 0.85) * Math.PI) * 2.35 + t * 0.75;
+          const [rx, rz] = o.P(uPos, sSide * (o.W * 0.5 - 0.55 + bulge + 0.16));
+          ribPts.push(new THREE.Vector3(rx, y, rz));
+        }
+        LMK.put(matKkpNavy, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribPts), 12, 0.16, 6), fid);
+      }
+    }
+    // Sweeping Ship-Sail Crown Parapet, Screened MEP Penthouse & Mast Finial (57.5 .. 61.5 m)
+    const crownR = TEC.offsetRing(sailBaseR, 0.45);
+    TEC.roofAssembly(crownR, 57.5, fid, {
+      kind: 'flat_parapet', matParapet: matIvoryStone, matCoping: matKkpNavy, matDeck: matRoofDeck,
+      matMech: matAluDark, matLouver: matAluSilver, matAccent: matKkpAqua,
+      parapetH: 2.2, parapetT: 0.62, withPenthouse: true,
+    });
+
+    // Grounded Arrival Porte-Cochère facing west/north courtyard
+    const eMain = TEC.pickEdge(baseR, -0.35, -1, 14);
+    TEC.groundedPorteCochere(eMain, fid, {
+      matDeck: matGraniteLt, matColumn: matIvoryStone, matFascia: matKkpNavy,
+      matSoffit: matTeakWood, matGlow: lbGlow, matGlass: matKkpGlass,
+      width: 20, depth: 5.8, clearH: 5.4, nCols: 4, withTieRods: true, matSteel: matAluSilver,
+    });
+    // Authentic 3D Beveled Channel Letters "KKP RI" embedded cleanly on upper sail crown fascia (ZERO flat stickers!)
+    put3DTextOnRing(LMK, ctx.edges, mat3dWht, 'KKP RI', crownR, cx, cz, 0, -1, 57.8, 2.35, 0.42, fid, 0.14, 0.35, {
+      minL: 16, carrierMat: matKkpNavy,
+    });
+    if (FT[fid]) FT[fid].top = H + 4.5;
+  });
+
+  /* 3) KKP GEDUNG MINA BAHARI I (30m), II (62m), III (54m) — distinct tectonic maritime towers! */
+  for (const [id, H, bayW, label, dirX, dirZ] of [
+    ['w157490761', 30.0, 4.0, 'MINA BAHARI I',   -1,  0.2],
+    ['w29991024',  62.0, 4.2, 'MINA BAHARI II',   0, -1.0],
+    ['w122152078', 54.0, 4.6, 'MINA BAHARI III',  0, -1.0],
+  ]) {
+    addDet(id, ({ fid, ring, cx, cz }) => {
+      const rCham = TEC.chamferRing(ring, 0.95);
+      TEC.recessedBayWall(rCham, 0, H - 1.6, fid, {
+        matFrame: matIvoryStone, matGlass: matKkpGlass, matAccent: matKkpAqua, matPlinth: matGranitePl,
+        plinthH: 3.2, floorH: 3.7, bayW, recess: 0.72, spandrelH: 1.02, pierW: 0.56, browD: 0.38, cornerPierW: 1.65,
+      });
+      TEC.roofAssembly(rCham, H - 1.6, fid, {
+        kind: 'flat_parapet', matParapet: matIvoryStone, matCoping: matKkpNavy, matDeck: matRoofDeck,
+        matMech: matAluDark, matLouver: matAluSilver, matAccent: matKkpAqua,
+        parapetH: 1.6, parapetT: 0.58, withPenthouse: true,
+      });
+      const eEnt = TEC.pickEdge(rCham, dirX, dirZ, 12);
+      const pc = TEC.groundedPorteCochere(eEnt, fid, {
+        matDeck: matGraniteLt, matColumn: matIvoryStone, matFascia: matKkpNavy,
+        matSoffit: matTeakWood, matGlow: lbGlow, width: 16.5, depth: 5.0, clearH: 5.0, nCols: 4,
+      });
+      if (pc) {
+        const sCut = mkCutoutWordmarkMat(ctx, label, {
+          sub: 'KEMENTERIAN KELAUTAN DAN PERIKANAN', color: '#f4f6fa', subColor: '#b8dcf5',
+          wPx: 1024, hPx: 256, tracking: 0.09, glowCol: 'vec3(0.92, 0.97, 1.0)', nightGain: 1.45,
+        });
+        const pcFr = frame(pc.frontX, pc.frontZ, Math.atan2(-pc.nx, pc.nz));
+        mountLogoOnFrame(ctx, pcFr, 0, 0.14, pc.midY, 11.5, 1.8, 0, sCut, { label: 'KKP_' + id });
+      }
+      if (id === 'w157490761' && eEnt) {
+        // Grounded KKP Campus Monument Pylon at Jl. Medan Merdeka Timur No. 16!
+        const [px, pz] = eEnt.fr.P(eEnt.l * 0.20, eEnt.outS * 7.5);
+        const py = TEC.monumentPylon(px, pz, eEnt.nx, eEnt.nz, fid, {
+          matBase: matGranitePl, matBody: matKkpNavy, matTrim: matAluSilver, matAccent: matKkpAqua, w: 5.4, h: 3.0, d: 0.70,
+        });
+        const sPylon = mkCutoutWordmarkMat(ctx, 'KEMENTERIAN KELAUTAN', {
+          sub: 'DAN PERIKANAN REPUBLIK INDONESIA', color: '#f6f8fc', subColor: '#9cd6f8', wPx: 1024, hPx: 256,
+        });
+        mountLogoOnFrame(ctx, py.fr, 0, 0.38, py.midY, 4.8, 1.6, 0, sPylon, { label: 'KKP_MainPylon' });
+      }
+      if (FT[fid]) FT[fid].top = H + 3.8;
+    });
+  }
+
+  /* 4) MESS MABESAD PEJAMBON — GEDUNG B, C, D, E (28m) & GEDUNG A (14m)
+        Replaces the 4 glaring bright-white plastic blocks in Alex's screenshot with authentic TNI AD
+        warm-sandstone tropical gallery blocks, deep recessed loggia corridors, olive stair cores, & terracotta hipped roofs! */
+  for (const [id, H, isLow] of [
+    ['w490032594', 27.5, false], // Gedung B
+    ['w492894820', 27.5, false], // Gedung C
+    ['w490032593', 27.5, false], // Gedung D
+    ['w490035265', 27.5, false], // Gedung E
+    ['w490032583', 13.8, true],  // Gedung A
+  ]) {
+    addDet(id, ({ fid, ring }) => {
+      const o = obbOf(ring);
+      const yBodyTop = H - 1.2;
+      // Grounded dark stone plinth + recessed colonnaded ground-floor piloti/lobby (0 .. 4.2 m)
+      LMK.put(matGranitePl, ext([TEC.offsetRing(ring, 0.24)], -0.25, 1.0), fid);
+      LMK.put(matResGlass,  ext([TEC.offsetRing(ring, -1.05)], 1.0, 4.2), fid);
+      LMK.put(matWarmSand,  ext([TEC.offsetRing(ring, 0.14)], 3.85, 4.35), fid);
+      // Ground-floor tectonic perimeter pilotis supporting the upper residential slab
+      for (const e of TEC.polyEdges(ring, 5.0)) {
+        const nCol = Math.max(2, Math.round(e.l / 5.4));
+        for (let k = 0; k <= nCol; k++) {
+          const u = (k / nCol) * e.l;
+          LMK.put(matWarmSand, box(e.fr, u, -e.outS * 0.26, 1.0, 0.62, 3.1, 0.62), fid);
+        }
+      }
+      // Upper Residential Floors: warm sandstone frame, 0.85 m DEEP recessed gallery corridors, continuous safety rails & rain-eyebrow ledges!
+      TEC.recessedBayWall(ring, 4.2, yBodyTop, fid, {
+        matFrame: matWarmSand, matGlass: matResGlass, matAccent: matTravertine, matRail: matAluDark,
+        floorH: 3.25, bayW: 4.0, recess: 0.85, spandrelH: 0.96, pierW: 0.48, browD: 0.42, cornerPierW: 1.55,
+        galleryRailH: 0.98, minEdgeL: 4.0,
+      });
+      // Vertical olive-slate institutional stair & service core spines capped cleanly UNDER the roof eave (zero roof poke-through!)
+      for (const sU of (isLow ? [0] : [-o.L * 0.28, 0, o.L * 0.28])) {
+        LMK.put(matArmyOlive, box(o, sU, 0, 1.0, 4.0, yBodyTop - 1.18, o.W + 0.36), fid);
+        LMK.put(matResGlass,  box(o, sU, 0, 4.6, 1.7, yBodyTop - 5.6,  o.W + 0.46), fid);
+      }
+      // Grounded Entry Canopy on the courtyard side
+      const eEnt = TEC.pickEdge(ring, isLow ? -1 : (o.L > o.W ? 0 : 1), isLow ? 0 : 1, 10);
+      TEC.groundedPorteCochere(eEnt, fid, {
+        matDeck: matGraniteLt, matColumn: matWarmSand, matFascia: matArmyOlive,
+        matSoffit: matTeakWood, matGlow: lbGlow, width: 11.5, depth: 3.8, clearH: 3.8, nCols: 2,
+      });
+      // Authentic overhanging pitched terracotta hipped roof with eaves, fascia, corbels & ridge cap!
+      smartTerracottaRoof(ring, yBodyTop, fid, { matFascia: matWarmSand, eaveOut: 1.15, rise: isLow ? 3.2 : 4.2 });
+      if (FT[fid]) FT[fid].top = yBodyTop + (isLow ? 3.6 : 4.8);
+    });
+  }
+
+  /* 5) GEDUNG PANCASILA (1830, J. Tromp — Indies Empire Neoclassical Heritage Palace at Kemenlu RI!) */
+  addDet('w1201802725', ({ fid, ring, cx, cz }) => {
+    const o = obbOf(ring);
+    const podH = 1.45, bodyH = 9.2;
+    // Stepped classical limestone podium base
+    LMK.put(matGraniteLt, ext([TEC.offsetRing(ring, 0.85)], -0.25, podH * 0.5), fid);
+    LMK.put(matColWhite,  ext([TEC.offsetRing(ring, 0.45)], podH * 0.5, podH), fid);
+    // Main Indies Empire Neoclassical white-stucco body with deep perimeter recessed galleries
+    LMK.put(matColWhite, ext([TEC.offsetRing(ring, -0.35)], podH, podH + bodyH), fid);
+    // Continuous upper classical architrave, frieze & protruding dentil cornice
+    LMK.put(matColWhite, ext([TEC.offsetRing(ring, 0.32)], podH + bodyH - 0.85, podH + bodyH + 0.15), fid);
+    LMK.put(matTravertine, ext([TEC.offsetRing(ring, 0.48)], podH + bodyH + 0.15, podH + bodyH + 0.45), fid);
+
+    // Grand Front Ceremonial Portico facing Jl. Taman Pejambon (West-North-West) with 8 Fluted Ionic Columns & Pediment!
+    const eFront = TEC.pickEdge(ring, -1, -0.25, 12);
+    if (eFront) {
+      const pFr = frame(eFront.mx, eFront.mz, Math.atan2(eFront.nx, eFront.nz)); // +u points OUTWARD!
+      const pW = Math.min(20.5, eFront.l * 0.62);
+      const pD = 5.4;
+      // Extended marble portico platform + 5 ceremonial entry stairs
+      LMK.put(matColWhite, box(pFr, pD * 0.5, 0, 0, pD + 0.6, podH, pW + 1.2), fid);
+      for (let st = 0; st < 5; st++) {
+        LMK.put(matGraniteLt, box(pFr, pD + 0.35 + st * 0.48, 0, 0, 0.52, podH * (1 - st / 5), pW - 2.0 + st * 0.3), fid);
+      }
+      // 8 Ionic Classical Columns supporting the portico
+      for (let k = 0; k < 8; k++) {
+        const dv = -pW * 0.46 + (k / 7) * (pW * 0.92);
+        const [qx, qz] = pFr.P(pD - 0.55, dv);
+        ORN.col(qx, qz, podH, bodyH - 1.1, 0.36, 'ionic', fid, matColWhite, pFr.ry);
+      }
+      // Full Classical Neoclassical Pediment with Golden Garuda Pancasila relief inside tympanum!
+      ORN.pediment(pFr, -0.4, pD, 0, podH + bodyH - 1.1, pW + 0.6, fid, {
+        mat: matColWhite, roofMat: matTerraRoof, entH: 1.15, pH: pW * 0.14, garuda: true,
+      });
+      // Verified golden 3D "GEDUNG PANCASILA" lettering proud on white classical front frieze (kemlu_main.jpg)
+      LMK.put(matAluDark, box(pFr, pD + 0.16, 0, podH + bodyH - 0.88, 0.14, 0.94, Math.min(13.2, pW * 0.72)), fid);
+      const [gxT, gzT] = pFr.P(pD + 0.30, 0);
+      put3DText(LMK, mat3dGld, 'GEDUNG PANCASILA', gxT, podH + bodyH - 0.80, gzT, eFront.nx, eFront.nz, 0.78, 0.16, fid, 0.18, 0.06);
+      // Ceremonial Flagpole standing on the front forecourt lawn
+      const [fx, fz] = pFr.P(pD + 11.5, 0);
+      putFlagpole(fx, fz, 12.5, fid);
+    }
+
+    // Perimeter Indies Empire Krepyak Louvered Windows & Classical Balustrades on all facades
+    for (const e of TEC.polyEdges(ring, 8.0)) {
+      const nWin = Math.max(3, Math.floor((e.l - 4.0) / 4.2));
+      for (let k = 0; k < nWin; k++) {
+        const u = 2.4 + (k + 0.5) * ((e.l - 4.8) / nWin);
+        ORN.krepyakWin(e.fr, u, e.outS * 0.12, podH + 2.4, 1.45, 3.4, fid, matDipGlass, matColWhite);
+      }
+      ORN.balustrade(e.fr, 1.5, e.l - 1.5, e.outS * 0.25, podH + bodyH + 0.45, 0.95, fid, matColWhite, true);
+    }
+    // Authentic Dutch Colonial Hipped Terracotta Roof
+    smartTerracottaRoof(ring, podH + bodyH + 0.35, fid, { matFascia: matColWhite, eaveOut: 1.25, rise: 4.8 });
+    if (FT[fid]) FT[fid].top = podH + bodyH + 5.5;
+  });
+
+  /* 6) KOMPLEKS KEMENLU RI — TOWER UTAMA (39.5m, Perentjana Djaja 1975 / Parama Loka 1990),
+        ROESLAN ABDULGANI (31.5m), PELAYANAN TERPADU (13.5m), GARUDA (11m), KANTIN (8.5m) */
+  addDet('w494607321', ({ fid, ring, r }) => {
+    const holes = r.r.length > 1 ? orient(r.r.map(pts2)).slice(1) : null;
+    const rCham = TEC.chamferRing(ring, 0.65);
+    const yRoof = 38.0;
+    // Verified crisp bright-white horizontal precast ribbon bands + deeply recessed continuous dark strip glazing + blank white shear end-walls (kemlu_main.jpg!)
+    TEC.ribbonStripWall(rCham, 0, yRoof, fid, {
+      matSpandrel: matColWhite,
+      matGlass: matDipGlass,
+      matMullion: matAluDark,
+      matPlinth: matGranitePl,
+      matReveal: matIvoryStone,
+      floorH: 3.35,
+      spandrelH: 1.62,
+      recess: 0.78,
+      mullionBay: 2.5,
+      plinthH: 3.8,
+      endWallMaxL: 16.5,
+      cornerShearW: 2.1,
+    });
+    // Clean white parapet + light weathered concrete deck + wall-aligned flush mechanical louver screen + twin diplomatic radio masts (ZERO crooked overhanging box!)
+    TEC.roofAssembly(rCham, yRoof, fid, {
+      kind: 'flat_parapet',
+      matParapet: matColWhite,
+      matCoping: matIvoryStone,
+      matDeck: matRoofLight,
+      matMech: matAluDark,
+      matLouver: matAluSilver,
+      parapetH: 1.45,
+      parapetT: 0.54,
+      withPenthouse: true,
+      penthouseH: 1.85,
+      withAntennas: true,
+      holes,
+    });
+    const eEnt = TEC.pickEdge(rCham, -1, 0.15, 14);
+    const pc = TEC.groundedPorteCochere(eEnt, fid, {
+      matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matAluDark,
+      matSoffit: matTeakWood, matGlow: lbGlow, width: 20, depth: 5.4, clearH: 5.4, nCols: 4,
+    });
+    if (pc) {
+      const sKem = mkOfficialLogoMat(ctx, 'garuda-pancasila', {
+        mode: 'badge-text', bg: '#1e242c', fg: '#f6f4ec', accent: '#c9a342',
+        title: 'KEMENTERIAN LUAR NEGERI', sub: 'REPUBLIK INDONESIA', wPx: 1024, hPx: 256,
+      });
+      const pcFr = frame(pc.frontX, pc.frontZ, Math.atan2(-pc.nx, pc.nz));
+      mountLogoOnFrame(ctx, pcFr, 0, 0.14, pc.midY, 13.0, 2.15, 0, sKem, { label: 'Kemenlu_Canopy' });
+    }
+    if (FT[fid]) FT[fid].top = 41.5;
+  });
+
+  // Kemenlu RI sibling office & heritage wings (unified crisp white Perentjana Djaja ribbon language + terracotta heritage pavilions!)
+  for (const [id, H, isPitch] of [
+    ['w122152151', 31.5, false], // Gedung Roeslan Abdulgani
+    ['w122152068', 13.5, false], // Gedung Pelayanan Terpadu
+    ['r7319360',   10.5, true],  // Gedung Garuda
+    ['w1215072311', 8.2, true],  // Kantin Diplomasi
+  ]) {
+    addDet(id, ({ fid, ring, r }) => {
+      const holes = r.r.length > 1 ? orient(r.r.map(pts2)).slice(1) : null;
+      const rUse = isPitch ? ring : TEC.chamferRing(ring, 0.65);
+      const yTop = isPitch ? H - 2.6 : H - 1.35;
+      if (isPitch) {
+        TEC.recessedBayWall(rUse, 0, yTop, fid, {
+          matFrame: matColWhite, matGlass: matDipGlass, matAccent: matIvoryStone, matPlinth: matGranitePl,
+          plinthH: 1.3, floorH: 3.55, bayW: 4.2, recess: 0.66, spandrelH: 0.96, pierW: 0.50, browD: 0.32, cornerPierW: 1.35,
+        });
+        smartTerracottaRoof(rUse, yTop, fid, { matFascia: matColWhite, eaveOut: 1.05, rise: 3.1 });
+      } else {
+        TEC.ribbonStripWall(rUse, 0, yTop, fid, {
+          matSpandrel: matColWhite, matGlass: matDipGlass, matMullion: matAluDark, matPlinth: matGranitePl, matReveal: matIvoryStone,
+          floorH: 3.35, spandrelH: 1.58, recess: 0.72, mullionBay: 2.5, plinthH: 2.8, endWallMaxL: 13.5, cornerShearW: 1.75,
+        });
+        TEC.roofAssembly(rUse, yTop, fid, {
+          kind: 'flat_parapet', matParapet: matColWhite, matCoping: matIvoryStone, matDeck: matRoofLight,
+          matMech: matAluDark, matLouver: matAluSilver, parapetH: 1.35, parapetT: 0.50,
+          withPenthouse: H >= 24, penthouseH: 1.80, holes,
+        });
+        const eEnt = TEC.pickEdge(rUse, -1, 0, 10);
+        TEC.groundedPorteCochere(eEnt, fid, {
+          matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matAluDark,
+          matSoffit: matTeakWood, matGlow: lbGlow, width: 13.5, depth: 4.4, clearH: 4.5, nCols: 3,
+        });
+      }
+      if (FT[fid]) FT[fid].top = H + 2.0;
+    });
+  }
+
+  /* 6B) HOTEL BOROBUDUR JAKARTA — GARDEN WING APARTMENTS (w1162337666, w122152271, w122152167)
+         VERIFIED via garden_wing.jpg (1920x1277): 6-story (20.5m) stepped sawtooth crisp-white tropical resort
+         apartments with sculptural cantilevered chamfered white planter balconies, lush balcony greenery,
+         top-floor terracotta eave canopies, & ZERO oversized dark roof slabs! */
+  for (const id of ['w1162337666', 'w122152271', 'w122152167']) {
+    addDet(id, ({ fid, ring }) => {
+      const yTop = 19.35;
+      TEC.steppedBalconyWall(ring, 0, yTop, fid, {
+        matWall: matColWhite,
+        matGlass: matDipGlass,
+        matAccent: matTeakWood,
+        matPlinth: matGraniteLt,
+        matFoliage: matLawnRich,
+        matCanopyTile: matTerraRoof,
+        matWood: matTeakWood,
+        floorH: 3.15,
+        recess: 0.78,
+        balcProj: 0.88,
+        plinthH: 0.45,
+        minBalcEdgeL: 3.8,
+      });
+      // Clean crisp white parapet + light concrete waterproof deck (ZERO ugly dark rooftop penthouse boxes!)
+      TEC.roofAssembly(ring, yTop, fid, {
+        kind: 'flat_parapet',
+        matParapet: matColWhite,
+        matCoping: matIvoryStone,
+        matDeck: matRoofLight,
+        parapetH: 1.10,
+        parapetT: 0.46,
+        withPenthouse: false,
+      });
+      // Subtle low white stair/lift overrun strictly contained inside widest wing (1.3m tall, flush & white!)
+      const sb = TEC.safeRoofBox(ring, { maxW: 9.0, maxD: 5.5, minW: 4.0, minD: 3.0, margin: 2.2 });
+      if (sb) {
+        LMK.put(matColWhite, box(sb.fr, sb.cu, sb.cv, yTop - 0.1, sb.pw, 1.35, sb.pd), fid);
+        LMK.put(matIvoryStone, box(sb.fr, sb.cu, sb.cv, yTop + 1.25, sb.pw + 0.18, 0.16, sb.pd + 0.18), fid);
+      }
+      // Resort garden entrance canopy facing Hotel Borobudur's central oasis
+      const eEnt = TEC.pickEdge(ring, 0.7, -0.7, 5.5);
+      if (eEnt) {
+        TEC.groundedPorteCochere(eEnt, fid, {
+          matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matTeakWood,
+          matSoffit: matTeakWood, matGlow: lbGlow, width: Math.min(8.5, eEnt.l * 0.78), depth: 3.4, clearH: 3.6, nCols: 2,
+        });
+      }
+      if (FT[fid]) FT[fid].top = yTop + 1.8;
+    });
+  }
+
+  /* 7) KOMPLEKS RSPAD GATOT SOEBROTO — PAVILIUN KARTIKA VVIP (28m), GEDUNG UTAMA (28m) & ALL HOSPITAL WINGS */
+  for (const [id, H, isHero, label] of [
+    ['w490042566', 28.0, true,  'PAVILIUN KARTIKA'],
+    ['r15726125',  28.0, true,  'RSPAD GATOT SOEBROTO'],
+    ['r19249154',  21.0, false, null],
+    ['w1394939688',17.5, false, null],
+    ['w1394939689',17.5, false, null],
+    ['w1394939698',14.0, false, null],
+    ['w1162704308',21.0, false, null],
+    ['w122152129', 21.0, false, null],
+    ['w491288995', 21.0, false, null],
+    ['r7319357',   21.0, false, null],
+    ['r7319359',   21.0, false, null],
+    ['w490032577', 14.5, false, null],
+    ['w490035260', 14.0, false, null],
+    ['w490035247', 14.0, false, null],
+  ]) {
+    addDet(id, ({ fid, ring, r, cx, cz }) => {
+      const holes = r.r.length > 1 ? orient(r.r.map(pts2)).slice(1) : null;
+      const rCham = TEC.chamferRing(ring, 0.85);
+      const yTop = H - 1.4;
+      TEC.recessedBayWall(rCham, 0, yTop, fid, {
+        matFrame: isHero ? matIvoryStone : matWarmSand,
+        matGlass: matMedGlass,
+        matAccent: matAluSilver,
+        matPlinth: matGranitePl,
+        plinthH: isHero ? 3.2 : 1.8,
+        floorH: 3.6, bayW: 4.2, recess: 0.70, spandrelH: 1.0, pierW: 0.50, browD: 0.44, cornerPierW: 1.5,
+        holes,
+      });
+      TEC.roofAssembly(rCham, yTop, fid, {
+        kind: 'flat_parapet', matParapet: matIvoryStone, matCoping: matColWhite, matDeck: matRoofLight,
+        matMech: matAluDark, matLouver: matAluSilver, matAccent: isHero ? matMedTeal : null,
+        parapetH: 1.45, parapetT: 0.54, withPenthouse: H >= 17, penthouseH: 2.0, withHelipad: isHero, matHeli: matHeliYellow, holes,
+      });
+      if (isHero) {
+        const eEnt = TEC.pickEdge(rCham, -0.7, -0.7, 12);
+        const pc = TEC.groundedPorteCochere(eEnt, fid, {
+          matDeck: matGraniteLt, matColumn: matIvoryStone, matFascia: matMedTeal,
+          matSoffit: matColWhite, matGlow: lbGlow, width: 18, depth: 5.4, clearH: 5.0, nCols: 4,
+        });
+        if (pc && label) {
+          const sMed = mkCutoutWordmarkMat(ctx, label, {
+            sub: 'RSPAD GATOT SOEBROTO · PUSKESAD',
+            color: '#f6faf8', subColor: '#bde8dc', wPx: 1024, hPx: 256,
+          });
+          const pcFr = frame(pc.frontX, pc.frontZ, Math.atan2(-pc.nx, pc.nz));
+          mountLogoOnFrame(ctx, pcFr, 0, 0.14, pc.midY, 12.2, 1.85, 0, sMed, { label: 'RSPAD_' + id });
+        }
+        if (id === 'w490042566') {
+          put3DTextOnRing(LMK, ctx.edges, mat3dWht, 'RSPAD', rCham, cx, cz, -1, 0, yTop + 0.15, 2.2, 0.36, fid, 0.14, 0.32, {
+            minL: 16, carrierMat: matMedTeal,
+          });
+          if (eEnt) {
+            const [px, pz] = eEnt.fr.P(eEnt.l * 0.20, eEnt.outS * 7.8);
+            const py = TEC.monumentPylon(px, pz, eEnt.nx, eEnt.nz, fid, {
+              matBase: matGranitePl, matBody: matMedTeal, matTrim: matAluSilver, matAccent: matHeliYellow, w: 5.2, h: 2.9, d: 0.68,
+            });
+            const sPy = mkCutoutWordmarkMat(ctx, 'RSPAD GATOT SOEBROTO', {
+              sub: 'RUMAH SAKIT KEPRESIDENAN RI', color: '#f6faf8', subColor: '#ffe794', wPx: 1024, hPx: 256,
+            });
+            mountLogoOnFrame(ctx, py.fr, 0, 0.37, py.midY, 4.7, 1.55, 0, sPy, { label: 'RSPAD_Pylon' });
+          }
+        }
+      }
+      if (FT[fid]) FT[fid].top = H + (isHero ? 4.8 : 2.6);
+    });
+  }
+
+  /* 7B) SMK FARMASI DITKESAD · PUSKESAD TNI AD (w490035263, Pejambon / Jl. Dr. Abdul Rahman Saleh)
+         Redesigned at authentic 4-story (15.0m) institutional medical-education scale with shaded open
+         corridor galleries & courtyard-safe overhanging terracotta hipped roof (ZERO crooked flat roof box!). */
+  addDet('w490035263', ({ fid, ring }) => {
+    const yEave = 11.8;
+    TEC.recessedBayWall(ring, 0, yEave, fid, {
+      matFrame: matColWhite,
+      matGlass: matMedGlass,
+      matAccent: matArmyOlive,
+      matPlinth: matGranitePl,
+      matRail: matIvoryStone,
+      plinthH: 1.2,
+      floorH: 3.5,
+      bayW: 4.2,
+      recess: 0.78,
+      spandrelH: 0.88,
+      pierW: 0.46,
+      browD: 0.36,
+      cornerPierW: 1.35,
+      galleryRailH: 0.92,
+    });
+    smartTerracottaRoof(ring, yEave, fid, {
+      matFascia: matColWhite,
+      matRidge: matTerraRidge,
+      eaveOut: 1.15,
+      ridgeInset: 5.2,
+      rise: 3.8,
+    });
+    const eEnt = TEC.pickEdge(ring, -0.7, -0.7, 12);
+    const pc = TEC.groundedPorteCochere(eEnt, fid, {
+      matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matArmyOlive,
+      matSoffit: matTeakWood, matGlow: lbGlow, width: 14.5, depth: 4.6, clearH: 4.4, nCols: 4,
+    });
+    if (pc) {
+      const sDit = mkCutoutWordmarkMat(ctx, 'SMK FARMASI DITKESAD', {
+        sub: 'PUSKESAD TNI AD · PEJAMBON',
+        color: '#f6faf6', subColor: '#d4e8d2', wPx: 1024, hPx: 256,
+      });
+      const pcFr = frame(pc.frontX, pc.frontZ, Math.atan2(-pc.nx, pc.nz));
+      mountLogoOnFrame(ctx, pcFr, 0, 0.14, pc.midY, 11.2, 1.75, 0, sDit, { label: 'DITKESAD_Canopy' });
+    }
+    if (FT[fid]) FT[fid].top = yEave + 4.2;
+  });
+
+  /* 8) RSPAD LOW-RISE / HERITAGE COURTYARD PAVILIONS (w490032576, w490032578, r19249155, etc.)
+        Replaces giant dull flat grey slabs on the right half of Alex's screenshot with articulated
+        cream-stucco colonial-tropical hospital wings & courtyard-safe terracotta hipped roofs! */
+  for (const [id, H, wideRoof] of [
+    ['r19249155',  12.5, true],
+    ['w490032576', 10.2, true],
+    ['w490032578', 10.2, true],
+    ['w1394939690',10.2, false],
+    ['w490035262', 10.2, false],
+    ['w490042570', 10.0, false],
+    ['w490035255', 10.0, false],
+    ['w157490757', 10.5, false], // Rumah Duka Sentosa
+    ['w490032590', 10.2, false], // Wisma Bermis RSPAD
+    ['w485453684', 10.5, false],
+    ['w485453687', 13.0, false],
+    ['w485453691', 10.5, false],
+    ['w490042546', 10.5, false],
+    ['w490042571', 10.5, false],
+  ]) {
+    addDet(id, ({ fid, ring }) => {
+      const yEave = H - 2.4;
+      TEC.recessedBayWall(ring, 0, yEave, fid, {
+        matFrame: matColWhite, matGlass: matMedGlass, matAccent: matMedTeal, matPlinth: matGranitePl,
+        plinthH: 1.2, floorH: 3.4, bayW: 4.4, recess: 0.64, spandrelH: 0.92, pierW: 0.48, browD: 0.30, cornerPierW: 1.25,
+      });
+      smartTerracottaRoof(ring, yEave, fid, {
+        matFascia: matColWhite,
+        eaveOut: wideRoof ? 1.15 : 0.95,
+        ridgeInset: wideRoof ? 7.6 : 3.8,
+        rise: wideRoof ? 4.4 : 3.3,
+      });
+      if (id === 'r19249155' || id === 'w157490757') {
+        const eEnt = TEC.pickEdge(ring, -1, 0, 10);
+        TEC.groundedPorteCochere(eEnt, fid, {
+          matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matMedTeal,
+          matSoffit: matTeakWood, matGlow: lbGlow, width: 12.5, depth: 4.6, clearH: 4.2, nCols: 3,
+        });
+      }
+      if (FT[fid]) FT[fid].top = yEave + 3.6;
+    });
+  }
+
+  /* 9) MUSEUM KEBANGKITAN NASIONAL / EKS-STOVIA (1902 — w199034580, w199034578, w491288992) */
+  for (const [id, H, isMain] of [
+    ['w199034580', 9.2, true],
+    ['w199034578', 8.6, false],
+    ['w491288992', 8.6, false],
+  ]) {
+    addDet(id, ({ fid, ring }) => {
+      const yEave = H - 2.6;
+      LMK.put(matGranitePl, ext([TEC.offsetRing(ring, 0.32)], -0.25, 0.95), fid);
+      TEC.recessedBayWall(ring, 0.95, yEave, fid, {
+        matFrame: matColWhite, matGlass: matDipGlass, matAccent: matTeakWood,
+        floorH: 4.2, bayW: 3.8, recess: 0.72, spandrelH: 0.86, pierW: 0.46, browD: 0.24, cornerPierW: 1.2,
+      });
+      for (const e of TEC.polyEdges(ring, 8.0)) {
+        const nW = Math.max(2, Math.floor((e.l - 3.0) / 4.4));
+        for (let k = 0; k < nW; k++) {
+          const u = 1.8 + (k + 0.5) * ((e.l - 3.6) / nW);
+          ORN.krepyakWin(e.fr, u, e.outS * 0.10, 2.2, 1.25, 2.6, fid, matDipGlass, matColWhite);
+        }
+      }
+      smartTerracottaRoof(ring, yEave, fid, { matFascia: matColWhite, eaveOut: 1.15, ridgeInset: 3.2, rise: 3.4 });
+      if (isMain) {
+        const eEnt = TEC.pickEdge(ring, -1, 0, 12);
+        const pc = TEC.groundedPorteCochere(eEnt, fid, {
+          matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matColWhite,
+          matSoffit: matTeakWood, matGlow: lbGlow, width: 12.0, depth: 4.4, clearH: 4.2, nCols: 4,
+        });
+        if (pc) {
+          const sStovia = mkCutoutWordmarkMat(ctx, 'MUSEUM KEBANGKITAN NASIONAL', {
+            sub: 'EKS-STOVIA 1902 · CAGAR BUDAYA', color: '#242018', subColor: '#6f4b2b', wPx: 1024, hPx: 256, dayGlow: 0.04, nightGain: 0.7,
+          });
+          const pcFr = frame(pc.frontX, pc.frontZ, Math.atan2(-pc.nx, pc.nz));
+          mountLogoOnFrame(ctx, pcFr, 0, 0.14, pc.midY, 10.5, 1.5, 0, sStovia, { label: 'STOVIA_Sign' });
+        }
+      }
+      if (FT[fid]) FT[fid].top = yEave + 3.8;
+    });
+  }
+
+  /* 10) KEMENTERIAN AGAMA RI (`w28705058`, 28m, 1985 Ir. Indrawati Setijoso + Decenta Studio Bandung)
+         & GEDUNG SASANA AMAL BAKTI (`w122152292`, 14.5m octagonal ceremonial auditorium) */
+  addDet('w28705058', ({ fid, ring, r, cx, cz }) => {
+    const holes = r.r.length > 1 ? orient(r.r.map(pts2)).slice(1) : null;
+    const rCham = TEC.chamferRing(ring, 0.65);
+    const yTop = 26.4;
+    // VERIFIED via kemenag_1985.jpg: 8-story crisp off-white International-Style horizontal ribbon facade (NO fake terracotta hipped roof!)
+    TEC.ribbonStripWall(rCham, 0, yTop, fid, {
+      matSpandrel: matColWhite,
+      matGlass: matDipGlass,
+      matMullion: matAluDark,
+      matPlinth: matGranitePl,
+      matReveal: matIvoryStone,
+      floorH: 3.25,
+      spandrelH: 1.62,
+      recess: 0.74,
+      mullionBay: 2.6,
+      plinthH: 2.6,
+      endWallMaxL: 13.5,
+      cornerShearW: 1.85,
+    });
+    // Signature Decenta Studio Bandung vertical pale-celadon mosaic panel + 4 stacked golden-emerald Islamic star rosettes (kemenag_1985.jpg!)
+    // Placed strictly proud (+0.46..0.84m) outside the ribbon spandrel plane so it stands out sharply on East (Lapangan Banteng), SE (Sasana Amal Bakti) & West faces!
+    for (const [dx, dz, minL, fullRosettes] of [
+      [ 0.89, -0.45, 32, true],  // Primary 58.4m ENE front elevation facing Jl. Lapangan Banteng Barat
+      [ 0.47,  0.88, 28, true],  // Secondary 44.7m SE wing facing Gedung Sasana Amal Bakti & Plaza
+      [-0.89,  0.45, 14, false], // Clean celadon vertical stair-core relief on West elevation facing Pertamina Tower
+    ]) {
+      const eSp = TEC.pickEdge(rCham, dx, dz, minL);
+      if (!eSp) continue;
+      const uMid = eSp.l * 0.5;
+      const sn = eSp.outS;
+      const panelW = fullRosettes ? 6.8 : 4.6;
+      // Full-height pale celadon tiled vertical spine standing proudly outside ribbon spandrels, framed by crisp white pilasters
+      LMK.put(matCeladon,  box(eSp.fr, uMid, sn * 0.46, 2.4, panelW, yTop - 2.3, 0.62), fid);
+      LMK.put(matColWhite, box(eSp.fr, uMid - panelW * 0.5 - 0.24, sn * 0.52, 2.4, 0.52, yTop - 2.2, 0.74), fid);
+      LMK.put(matColWhite, box(eSp.fr, uMid + panelW * 0.5 + 0.24, sn * 0.52, 2.4, 0.52, yTop - 2.2, 0.74), fid);
+      LMK.put(matColWhite, box(eSp.fr, uMid, sn * 0.56, yTop - 0.1, panelW + 1.15, 0.45, 0.86), fid);
+      if (fullRosettes) {
+        // 4 stacked 8-pointed Islamic geometric star-rosette medallions ("Bintang Delapan" Decenta Bandung) rising proudly up the spine!
+        for (let m = 0; m < 4; m++) {
+          const ym = 6.0 + m * 5.25;
+          const [rx, rz] = eSp.fr.P(uMid, sn * 0.82);
+          const rAng = Math.atan2(-eSp.nx, eSp.nz);
+          const sq1 = new THREE.BoxGeometry(2.45, 2.45, 0.16).rotateY(rAng).translate(rx, ym, rz);
+          const sq2 = new THREE.BoxGeometry(2.45, 2.45, 0.16).rotateZ(Math.PI * 0.25).rotateY(rAng).translate(rx, ym, rz);
+          const ctr = new THREE.BoxGeometry(1.42, 1.42, 0.22).rotateZ(Math.PI * 0.25).rotateY(rAng).translate(rx, ym, rz);
+          const jwl = new THREE.BoxGeometry(0.62, 0.62, 0.28).rotateY(rAng).translate(rx, ym, rz);
+          LMK.put(goldM,       sq1, fid);
+          LMK.put(goldM,       sq2, fid);
+          LMK.put(matAgamaGrn, ctr, fid);
+          LMK.put(goldM,       jwl, fid);
+        }
+      }
+    }
+    // Clean flat white stepped parapet + light roof deck + strictly wall-aligned flush louver box (ZERO fake red roof!)
+    TEC.roofAssembly(rCham, yTop, fid, {
+      kind: 'flat_parapet',
+      matParapet: matColWhite,
+      matCoping: matIvoryStone,
+      matDeck: matRoofLight,
+      matMech: matAluDark,
+      matLouver: matAluSilver,
+      parapetH: 1.35,
+      parapetT: 0.54,
+      withPenthouse: true,
+      penthouseH: 1.85,
+      holes,
+    });
+
+    const eEnt = TEC.pickEdge(rCham, 0.89, -0.45, 24) || TEC.pickEdge(rCham, 1, 0, 14);
+    const pc = TEC.groundedPorteCochere(eEnt, fid, {
+      matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matAgamaGrn,
+      matSoffit: matTeakWood, matGlow: lbGlow, width: 20, depth: 5.8, clearH: 5.0, nCols: 4,
+    });
+    if (pc) {
+      const sAg = mkOfficialLogoMat(ctx, 'kemenag', {
+        mode: 'badge-text', bg: '#164d32', fg: '#f6f5ef', accent: '#d8b454',
+        title: 'KEMENTERIAN AGAMA RI', sub: 'IKHLAS BERAMAL', wPx: 1024, hPx: 256,
+      });
+      const pcFr = frame(pc.frontX, pc.frontZ, Math.atan2(-pc.nx, pc.nz));
+      mountLogoOnFrame(ctx, pcFr, 0, 0.14, pc.midY, 12.8, 2.05, 0, sAg, { label: 'Kemenag_Canopy' });
+    }
+    put3DTextOnRing(LMK, ctx.edges, mat3dGld, 'KEMENAG RI', rCham, cx, cz, 0.89, -0.45, yTop + 0.12, 1.95, 0.30, fid, 0.14, 0.30, {
+      minL: 20, carrierMat: matAgamaGrn,
+    });
+    if (FT[fid]) FT[fid].top = yTop + 3.2;
+  });
+
+  // Gedung Sasana Amal Bakti (w122152292): sculptural octagonal ceremonial auditorium with concentric stepped folded-plate skylight crown (ZERO crooked slab box!)
+  addDet('w122152292', ({ fid, ring }) => {
+    const [ocx, ocz] = centroid(ring);
+    const scaleRing = (rg, k) => rg.map(([x, z]) => [ocx + (x - ocx) * k, ocz + (z - ocz) * k]);
+    const connectSkirt = (rOut, yOut, rIn, yIn, mat) => {
+      const pts = [];
+      const n = rOut.length;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const a0 = [rOut[i][0], yOut, rOut[i][1]], b0 = [rOut[j][0], yOut, rOut[j][1]];
+        const a1 = [rIn[i][0],  yIn,  rIn[i][1]],  b1 = [rIn[j][0],  yIn,  rIn[j][1]];
+        // Ensure upward (+Y) normal on roof skirt
+        const ux = b0[0] - a0[0], uz = b0[2] - a0[2];
+        const vx = a1[0] - a0[0], vz = a1[2] - a0[2];
+        if (ux * vz - uz * vx < 0) pts.push(a0, b0, b1, a0, b1, a1);
+        else                       pts.push(a0, b1, b0, a0, a1, b1);
+      }
+      LMK.put(mat, ctx.LK.tris(pts), fid);
+    };
+
+    const yEave = 11.2;
+    // Double-height ceremonial white fluted colonnade + deep recessed bronze glazing
+    TEC.recessedBayWall(ring, 0, yEave, fid, {
+      matFrame: matColWhite,
+      matGlass: matDipGlass,
+      matAccent: matAgamaGrn,
+      matPlinth: matGranitePl,
+      plinthH: 1.5,
+      floorH: 4.85,
+      bayW: 3.6,
+      recess: 0.78,
+      spandrelH: 1.05,
+      pierW: 0.56,
+      browD: 0.36,
+      cornerPierW: 0.95,
+      minEdgeL: 2.0,
+    });
+    // Emerald & gold ceremonial octagonal frieze ring
+    LMK.put(matColWhite, ext([TEC.offsetRing(ring, 0.36)], yEave - 0.15, yEave + 0.65), fid);
+    LMK.put(matAgamaGrn, ext([TEC.offsetRing(ring, 0.44)], yEave + 0.65, yEave + 1.05), fid);
+    LMK.put(goldM,       ext([TEC.offsetRing(ring, 0.48)], yEave + 0.56, yEave + 0.68), fid);
+
+    // 100% Concentric Stepped Octagonal Pavilion Roof + Clerestory Skylight Lantern (zero misaligned box!)
+    const rOuter = TEC.offsetRing(ring, 0.42);
+    const rMid   = scaleRing(ring, 0.68);
+    const rInner = scaleRing(ring, 0.40);
+    connectSkirt(rOuter, yEave + 1.05, rMid, yEave + 2.45, matColWhite);
+    // Clerestory bronze glass drum rising concentrically
+    LMK.put(matDipGlass, ext([scaleRing(ring, 0.64)], yEave + 2.35, yEave + 3.65), fid);
+    LMK.put(matAgamaGrn, ext([scaleRing(ring, 0.70)], yEave + 3.55, yEave + 3.95), fid);
+    // Upper tapered folded-plate pavilion crown + central skylight & golden mastaka finial
+    connectSkirt(scaleRing(ring, 0.70), yEave + 3.95, rInner, yEave + 5.15, matColWhite);
+    LMK.put(matRoofLight, ext([rInner], yEave + 4.95, yEave + 5.18), fid);
+    LMK.put(matAgamaGrn, cyl(ocx, ocz, yEave + 5.15, 0.65, 1.85, 2.2, 8), fid);
+    LMK.put(goldM,       cyl(ocx, ocz, yEave + 5.80, 1.55, 0.08, 0.22, 8), fid);
+    LMK.put(goldM,       new THREE.SphereGeometry(0.42, 10, 8).translate(ocx, yEave + 6.15, ocz), fid);
+
+    // Ceremonial arrival canopy facing east/south-east courtyard
+    const eEnt = TEC.pickEdge(ring, 0.85, 0.45, 4.5);
+    if (eEnt) {
+      TEC.groundedPorteCochere(eEnt, fid, {
+        matDeck: matGraniteLt, matColumn: matColWhite, matFascia: matAgamaGrn,
+        matSoffit: matTeakWood, matGlow: lbGlow, width: Math.min(9.5, eEnt.l * 0.82), depth: 4.0, clearH: 4.2, nCols: 2,
+      });
+    }
+    if (FT[fid]) FT[fid].top = yEave + 7.2;
+  });
+
+  /* 11) MEDAN MERDEKA TIMUR CIVIC RIM & SCHOOLS:
+         w659012895 (63m), KOSTRAD (w157489864), Baketrans Kemenhub (w490039533), Itjen Kemendagri (w490039529),
+         w201183526 (21m), SMKN 2 (w490032595), SMAN 4 (w490032571), w122152254 (35m), w122152076 (35m) */
+  addDet('w659012895', ({ fid, ring }) => {
+    const rCham = TEC.chamferRing(ring, 1.3);
+    TEC.recessedBayWall(rCham, 0, 61.0, fid, {
+      matFrame: matTravertine, matGlass: matPertGlass, matAccent: matAluSilver, matPlinth: matGranitePl,
+      plinthH: 4.5, floorH: 3.8, bayW: 4.0, recess: 0.68, spandrelH: 0.95, pierW: 0.52, browD: 0.38, cornerPierW: 1.65,
+    });
+    TEC.roofAssembly(rCham, 61.0, fid, {
+      kind: 'flat_parapet', matParapet: matTravertine, matCoping: matAluDark, matDeck: matRoofDeck,
+      matMech: matAluDark, matLouver: matAluSilver, parapetH: 2.2, parapetT: 0.60, withPenthouse: true,
+    });
+    const eEnt = TEC.pickEdge(rCham, -1, 0, 12);
+    TEC.groundedPorteCochere(eEnt, fid, {
+      matDeck: matGraniteLt, matColumn: matTravertine, matFascia: matAluDark,
+      matSoffit: matTeakWood, matGlow: lbGlow, width: 15, depth: 5.0, clearH: 5.2, nCols: 4, withTieRods: true, matSteel: matAluSilver,
+    });
+    if (FT[fid]) FT[fid].top = 66.5;
+  });
+
+  for (const [id, H, isPitch, matWall, accent, label] of [
+    ['w157489864', 13.0, true,  matColWhite,   matArmyOlive, 'MAKOSTRAD TNI AD'],
+    ['w490039533', 12.6, true,  matColWhite,   matKkpNavy,   'BAKETRANS KEMENHUB'],
+    ['w490039529', 21.0, false, matTravertine, matAluDark,   'ITJEN KEMENDAGRI'],
+    ['w201183526', 21.0, false, matWarmSand,   matAluDark,   null],
+    ['w490032595', 13.5, true,  matWarmSand,   matTeakWood,  'SMKN 2 JAKARTA'],
+    ['w490032571', 11.8, true,  matWarmSand,   matTeakWood,  'SMAN 4 JAKARTA'],
+    ['w122152254', 35.0, false, matIvoryStone, matAluDark,   null],
+    ['w122152076', 35.0, false, matTravertine, matAluDark,   null],
+  ]) {
+    addDet(id, ({ fid, ring }) => {
+      const rUse = isPitch ? ring : TEC.chamferRing(ring, 0.85);
+      const yTop = isPitch ? H - 2.6 : H - 1.4;
+      TEC.recessedBayWall(rUse, 0, yTop, fid, {
+        matFrame: matWall, matGlass: isPitch ? matDipGlass : matPertGlass, matAccent: accent, matPlinth: matGranitePl,
+        plinthH: isPitch ? 1.2 : 2.6, floorH: 3.55, bayW: 4.2, recess: 0.68, spandrelH: 0.96, pierW: 0.50, browD: 0.36, cornerPierW: 1.4,
+      });
+      if (isPitch) {
+        smartTerracottaRoof(rUse, yTop, fid, { matFascia: matWall, eaveOut: 1.05, ridgeInset: 3.2, rise: 3.2 });
+      } else {
+        TEC.roofAssembly(rUse, yTop, fid, {
+          kind: 'flat_parapet', matParapet: matWall, matCoping: accent, matDeck: matRoofDeck,
+          matMech: matAluDark, matLouver: matAluSilver, parapetH: 1.45, parapetT: 0.54, withPenthouse: H >= 20,
+        });
+      }
+      if (label) {
+        const eEnt = TEC.pickEdge(rUse, -1, 0, 10);
+        const pc = TEC.groundedPorteCochere(eEnt, fid, {
+          matDeck: matGraniteLt, matColumn: matWall, matFascia: accent,
+          matSoffit: matTeakWood, matGlow: lbGlow, width: 14, depth: 4.6, clearH: 4.5, nCols: 4,
+        });
+        if (pc) {
+          const sLbl = mkCutoutWordmarkMat(ctx, label, {
+            color: '#f6f7fa', wPx: 1024, hPx: 220, tracking: 0.08,
+          });
+          const pcFr = frame(pc.frontX, pc.frontZ, Math.atan2(-pc.nx, pc.nz));
+          mountLogoOnFrame(ctx, pcFr, 0, 0.14, pc.midY, 10.5, 1.45, 0, sLbl, { label: 'Civ_' + id });
+        }
+      }
+      if (FT[fid]) FT[fid].top = H + 2.8;
+    });
+  }
+
+  /* ============================================================================
+     PART B: GROUND PARCELS, KALI CILIWUNG EMBANKMENTS, STREET CORNERS & PROPS
+     ============================================================================ */
+  {
+    const ZX0 = 330, ZX1 = 1190, ZZ0 = -1340, ZZ1 = -340;
+    // Local fast spatial collision guards (ctx.inBld is not yet built in Stage 1!)
+    const zoneOcc = OCC.filter(o => o.x1 >= ZX0 && o.x0 <= ZX1 && o.z1 >= ZZ0 && o.z0 <= ZZ1);
+    const inZoneBld = (x, z, pad = 1.6) => {
+      for (let i = 0; i < zoneOcc.length; i++) {
+        const o = zoneOcc[i];
+        if (x < o.x0 - pad || x > o.x1 + pad || z < o.z0 - pad || z > o.z1 + pad) continue;
+        if (inRing(x, z, o.ring)) return true;
+        if (pad > 0.2) {
+          const rg = o.ring;
+          for (let k = 0; k < rg.length; k++) {
+            const a = rg[k], b = rg[(k + 1) % rg.length];
+            const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+            const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+            if (Math.hypot(x - (a[0] + t * dx), z - (a[1] + t * dz)) < pad) return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    const zoneRoads = [];
+    for (const rd of ROADS || []) {
+      const pts = rd.pts || rd.p;
+      if (!pts || pts.length < 2) continue;
+      let rx0 = 1e9, rx1 = -1e9, rz0 = 1e9, rz1 = -1e9;
+      for (const p of pts) {
+        if (p[0] < rx0) rx0 = p[0]; if (p[0] > rx1) rx1 = p[0];
+        if (p[1] < rz0) rz0 = p[1]; if (p[1] > rz1) rz1 = p[1];
+      }
+      if (rx1 >= ZX0 && rx0 <= ZX1 && rz1 >= ZZ0 && rz0 <= ZZ1) {
+        zoneRoads.push({ pts, hw: (rd.w || 7) * 0.5, rx0, rx1, rz0, rz1 });
+      }
+    }
+    const nearZoneRoad = (x, z, pad = 1.8) => {
+      for (let i = 0; i < zoneRoads.length; i++) {
+        const r = zoneRoads[i], lim = r.hw + pad;
+        if (x < r.rx0 - lim || x > r.rx1 + lim || z < r.rz0 - lim || z > r.rz1 + lim) continue;
+        const pts = r.pts;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const a = pts[k], b = pts[k + 1];
+          const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+          if (Math.hypot(x - (a[0] + t * dx), z - (a[1] + t * dz)) < lim) return true;
+        }
+      }
+      return false;
+    };
+
+    const zoneWaters = [];
+    for (const w of REC.w || []) {
+      if (!w.r || !w.r[0]) continue;
+      const ring = orient(w.r.map(pts2))[0];
+      let wx0 = 1e9, wx1 = -1e9, wz0 = 1e9, wz1 = -1e9;
+      for (const [x, z] of ring) {
+        if (x < wx0) wx0 = x; if (x > wx1) wx1 = x;
+        if (z < wz0) wz0 = z; if (z > wz1) wz1 = z;
+      }
+      if (wx1 >= ZX0 && wx0 <= ZX1 && wz1 >= ZZ0 && wz0 <= ZZ1) {
+        zoneWaters.push({ ring, wx0, wx1, wz0, wz1 });
+      }
+    }
+    const inZoneWater = (x, z, pad = 1.2) => {
+      for (const w of zoneWaters) {
+        if (x < w.wx0 - pad || x > w.wx1 + pad || z < w.wz0 - pad || z > w.wz1 + pad) continue;
+        if (inRing(x, z, w.ring)) return true;
+        if (pad > 0.2) {
+          const rg = w.ring;
+          for (let k = 0; k < rg.length; k++) {
+            const a = rg[k], b = rg[(k + 1) % rg.length];
+            const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+            const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+            if (Math.hypot(x - (a[0] + t * dx), z - (a[1] + t * dz)) < pad) return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    const nearZoneRail = (x, z, pad = 3.5) => {
+      if (x > 425) return false;
+      for (const pl of RAILPL || []) {
+        for (let k = 0; k < pl.length - 1; k++) {
+          const a = pl[k], b = pl[k + 1];
+          const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+          if (Math.hypot(x - (a[0] + t * dx), z - (a[1] + t * dz)) < pad) return true;
+        }
+      }
+      return false;
+    };
+
+    // Exact Hotel Borobudur Olympic Swimming Pool & Tennis Court exclusion (heritage-north-west.js: fGrd(905, -1206, -0.3267))
+    const boroCos = Math.cos(-0.3267), boroSin = Math.sin(-0.3267);
+    const inBorobudurPoolOrCourt = (x, z, pad = 2.8) => {
+      const dx = x - 905, dz = z + 1206;
+      const u = dx * boroCos + dz * boroSin;
+      const v = -dx * boroSin + dz * boroCos;
+      // Olympic pool + marble deck (-53..9, -15..15) + gazebo + tennis court (20..56, -10..10)
+      if (u >= -54 - pad && u <= 11 + pad && v >= -16 - pad && v <= 16 + pad) return true;
+      if (u >= 18 - pad && u <= 58 + pad && v >= -11 - pad && v <= 11 + pad) return true;
+      return false;
+    };
+    // OSM water pools, sports pitches & formal parking courts inside Pejambon / Lapangan Banteng
+    const zoneKeepClearAreas = [];
+    for (const a of REC.a || []) {
+      if (!a.r || !a.r[0]) continue;
+      if (a.t !== 'wa' && a.t !== 'pi' && a.t !== 'pa') continue;
+      const ring = orient(a.r.map(pts2))[0];
+      let ax0 = 1e9, ax1 = -1e9, az0 = 1e9, az1 = -1e9;
+      for (const [x, z] of ring) {
+        if (x < ax0) ax0 = x; if (x > ax1) ax1 = x;
+        if (z < az0) az0 = z; if (z > az1) az1 = z;
+      }
+      if (ax1 >= ZX0 && ax0 <= ZX1 && az1 >= ZZ0 && az0 <= ZZ1) {
+        zoneKeepClearAreas.push({ ring, ax0, ax1, az0, az1, t: a.t });
+      }
+    }
+    const inKeepClearArea = (x, z, pad = 1.6) => {
+      for (let i = 0; i < zoneKeepClearAreas.length; i++) {
+        const a = zoneKeepClearAreas[i];
+        if (x < a.ax0 - pad || x > a.ax1 + pad || z < a.az0 - pad || z > a.az1 + pad) continue;
+        if (inRing(x, z, a.ring)) return true;
+      }
+      return false;
+    };
+    // Export global tree exclusion predicate for trees-wind-bakes.js so ZERO OSM/procedural trees spawn in Borobudur's pool, sports courts, parking courts, or footbridges!
+    ctx.state.PEJAMBON_NO_TREE_FN = (x, z) => {
+      if (x < 590 || x > 1060 || z < -1360 || z > -860) return false;
+      if (inBorobudurPoolOrCourt(x, z, 3.2)) return true;
+      if (inKeepClearArea(x, z, 1.4)) return true;
+      // Yellow pedestrian footbridge over Kali Ciliwung beside DITKESAD / RSPAD
+      if (x >= 752 && x <= 816 && z >= -934 && z <= -904) return true;
+      // Gedung Pancasila front pediment & Kemenlu black-granite gate wall sightline
+      if (x >= 620 && x <= 658 && z >= -1052 && z <= -1010) return true;
+      // Blue transit shelter along terracotta corridor east of Kemenlu
+      if (x >= 776 && x <= 796 && z >= -1088 && z <= -1064) return true;
+      return false;
+    };
+
+    const spotClear = (x, z, bPad = 2.0, rPad = 2.0, wPad = 1.6) =>
+      x > 350 && x < 1178 && z > -1320 && z < -370 &&
+      !inZoneBld(x, z, bPad) && !nearZoneRoad(x, z, rPad) && !inZoneWater(x, z, wPad) && !nearZoneRail(x, z, 3.8) &&
+      !inBorobudurPoolOrCourt(x, z, 2.5);
+
+    const treeSpotClear = (x, z, bPad = 2.4, rPad = 2.2, wPad = 1.8) =>
+      spotClear(x, z, bPad, rPad, wPad) && !(ctx.state.PEJAMBON_NO_TREE_FN && ctx.state.PEJAMBON_NO_TREE_FN(x, z));
+
+    ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
+    if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
+    const parkCars = []; // [x, z, yaw, colorHex]
+
+    /* B1) KALI CILIWUNG PEJAMBON–KWINI STEPPED EMBANKMENT WALLS, STEEL GUARDRAILS & RIPARIAN GREEN BELT! */
+    for (const w of zoneWaters) {
+      const rg = w.ring;
+      for (let i = 0; i < rg.length; i++) {
+        const a = rg[i], b = rg[(i + 1) % rg.length];
+        const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
+        if (mx < 430 || mx > 1176 || mz < -1280 || mz > -410) continue;
+        const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+        if (len < 1.8) continue;
+        const tx = dx / len, tz = dz / len;
+        let nx = tz, nz = -tx;
+        if (inRing(mx + nx * 0.4, mz + nz * 0.4, rg)) { nx = -nx; nz = -nz; }
+        const eFr = frame(a[0], a[1], Math.atan2(dz, dx));
+        const outS = (eFr.v[0] * nx + eFr.v[1] * nz) >= 0 ? 1 : -1;
+        // Skip bridge crossings where roads pass directly over the water
+        if (nearZoneRoad(mx, mz, 2.2)) continue;
+        // Stepped stone retaining wall + beveled concrete embankment coping along water edge
+        LMK.put(matRiverWall, box(eFr, len * 0.5, outS * 0.45, -0.35, len + 0.3, 1.02, 0.85), -1);
+        LMK.put(matGraniteLt, box(eFr, len * 0.5, outS * 0.45,  0.67, len + 0.36, 0.14, 1.02), -1);
+        // Tubular steel riverbank safety guardrail (posts every ~4.5m + top/mid rails)
+        const nSeg = Math.max(1, Math.round(len / 4.5));
+        for (let s = 0; s <= nSeg; s++) {
+          const u = (s / nSeg) * len;
+          const [px, pz] = eFr.P(u, outS * 0.62);
+          if (nearZoneRoad(px, pz, 1.8)) continue;
+          LMK.put(matAluDark, cyl(px, pz, 0.78, 0.96, 0.055, 0.055, 6), -1);
+        }
+        LMK.put(matAluSilver, box(eFr, len * 0.5, outS * 0.62, 1.66, len, 0.07, 0.07), -1);
+        LMK.put(matAluDark,   box(eFr, len * 0.5, outS * 0.62, 1.24, len, 0.05, 0.05), -1);
+        // Lush riparian shade trees & shrub hedges along safe bank pockets!
+        const nRip = Math.max(1, Math.floor(len / 13.5));
+        for (let s = 0; s < nRip; s++) {
+          const u = (s + 0.5) * (len / nRip);
+          const [txP, tzP] = eFr.P(u, outS * 3.2);
+          if (treeSpotClear(txP, tzP, 2.4, 2.2, 1.4)) {
+            ctx.state.EXTRA_TREES.push([txP, tzP, ((i + s) % 3 === 0 ? 11 : 3), 0.85 + ((i * 7 + s * 3) % 5) * 0.07, 1.0, 2]);
+            window.__EXTRA_SHRUBS.push([txP + nx * 0.8, tzP + nz * 0.8, 0.95]);
+          }
+        }
+      }
+    }
+
+    /* B2) GROUND PARCEL COURTYARDS, ARRIVAL APRONS, PARKING COURTS, GUARD POSTS & COVERED WALKWAYS! */
+    const putGuardGate = (x, z, yaw = 0) => {
+      if (!spotClear(x, z, 1.4, 1.4, 1.4)) return;
+      const gf = frame(x, z, yaw);
+      LMK.put(matGranitePl, box(gf, 0, 0, 0.0, 3.2, 0.22, 2.8), -1);
+      LMK.put(matWarmSand,  box(gf, 0, 0, 0.22, 2.6, 2.55, 2.2), -1);
+      LMK.put(matDipGlass,  box(gf, 0, 0, 1.15, 2.68, 1.15, 2.28), -1);
+      LMK.put(matAluDark,   box(gf, 0, 0, 2.75, 3.3, 0.24, 2.9), -1);
+      // Striped entry boom barrier arm
+      LMK.put(matFlagRed,   box(gf, 3.2, 0.6, 0.95, 3.6, 0.09, 0.09), -1);
+      LMK.put(matColWhite,  box(gf, 1.5, 0.6, 0.0,  0.34, 1.05, 0.34), -1);
+    };
+
+    const putParkingCourt = (cx, cz, yaw, cols, rows) => {
+      const pf = frame(cx, cz, yaw);
+      const pw = cols * 2.85 + 2.4, pd = rows * 5.4 + 2.4;
+      if (!spotClear(cx, cz, 1.0, 1.2, 1.4)) return;
+      // Grounded asphalt parking apron + raised perimeter granite curb
+      LMK.put(matAsphaltLot, box(pf, 0, 0, 0.01, pw, 0.12, pd), -1);
+      LMK.put(matGraniteLt,  box(pf, 0, -pd * 0.5, 0.0, pw + 0.3, 0.22, 0.34), -1);
+      LMK.put(matGraniteLt,  box(pf, 0,  pd * 0.5, 0.0, pw + 0.3, 0.22, 0.34), -1);
+      const carPalette = [0xd8dde4, 0x242a34, 0x7c8692, 0x1c3a5e, 0x9c2828, 0xc9c3b8];
+      for (let r = 0; r < rows; r++) {
+        const dv = (r - (rows - 1) * 0.5) * 5.2;
+        for (let c = 0; c < cols; c++) {
+          const du = (c - (cols - 1) * 0.5) * 2.85;
+          // Crisp painted white parking bay divider stripe
+          LMK.put(matColWhite, box(pf, du - 1.42, dv, 0.12, 0.10, 0.03, 4.4), -1);
+          // Populate ~68% of bays with parked cars cleanly checked against buildings/roads
+          if (((r * 7 + c * 5) % 10) < 7) {
+            const [wx, wz] = pf.P(du, dv);
+            if (spotClear(wx, wz, 1.2, 1.2, 1.2)) {
+              parkCars.push([wx, wz, yaw + (r % 2 ? Math.PI * 0.5 : -Math.PI * 0.5), carPalette[(r * 3 + c) % carPalette.length]]);
+            }
+          }
+        }
+      }
+    };
+
+    const putCoveredWalkway = (x0, z0, x1, z1, matRoof = matMedTeal) => {
+      const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+      if (len < 3.5) return;
+      const wf = frame(x0, z0, Math.atan2(dz, dx));
+      LMK.put(matGraniteLt, box(wf, len * 0.5, 0, 0.02, len, 0.14, 2.4), -1);
+      LMK.put(matRoof,      box(wf, len * 0.5, 0, 3.05, len + 0.3, 0.18, 2.7), -1);
+      const nP = Math.max(2, Math.round(len / 5.0));
+      for (let i = 0; i <= nP; i++) {
+        const u = (i / nP) * len;
+        for (const sv of [-1.05, 1.05]) {
+          const [px, pz] = wf.P(u, sv);
+          LMK.put(matAluDark, cyl(px, pz, 0.12, 2.95, 0.08, 0.08, 6), -1);
+        }
+      }
+    };
+
+    // 1) Graha Pertamina forecourt & Merdeka Timur approach
+    putGuardGate(478, -662, 0.05);
+    putFlagpole(485, -624, 13.0, -1, true);
+    putParkingCourt(602, -678, 0.08, 6, 1);
+
+    // 2) KKP Mina Bahari Campus courtyard, reflecting feature pool, parking & flagpoles
+    if (spotClear(635, -522, 1.5, 1.5, 1.5)) {
+      const kf = frame(635, -522, 0.04);
+      LMK.put(matGraniteLt, box(kf, 0, 0, 0.02, 24, 0.18, 12), -1);
+      LMK.put(matGranitePl, box(kf, 0, 0, 0.18, 13, 0.36, 5.4), -1);
+      LMK.put(matPoolAqua,  box(kf, 0, 0, 0.42, 12, 0.12, 4.4), -1);
+    }
+    putFlagpole(612, -498, 12.5, -1, false);
+    putGuardGate(540, -492, 0.02);
+    putParkingCourt(686, -536, 0.04, 7, 1);
+
+    // 3) Mess Mabesad Pejambon (Gedung B, C, D, E) — courtyard parking, futsal court, walkways & shade gardens!
+    putParkingCourt(731, -760, 0.02, 8, 2);
+    putParkingCourt(684, -718, 1.57, 6, 1);
+    putCoveredWalkway(729, -694, 734, -694, matArmyOlive);
+    putCoveredWalkway(742, -810, 742, -802, matArmyOlive);
+    putGuardGate(682, -792, 0.0);
+    // Small institutional sports/badminton court between Mess D & E courtyard pocket
+    if (spotClear(676, -804, 1.5, 1.5, 1.5)) {
+      const sf = frame(676, -804, 0.02);
+      LMK.put(matLawnRich,  box(sf, 0, 0, 0.02, 16, 0.12, 10), -1);
+      LMK.put(matMedTeal,   box(sf, 0, 0, 0.09, 13.4, 0.08, 6.8), -1);
+      LMK.put(matColWhite,  box(sf, 0, 0, 0.17, 13.0, 0.02, 0.10), -1);
+    }
+
+    // 4) Kemenlu RI & Gedung Pancasila ceremonial forecourt, wrought-iron Taman Pejambon fence, monument sign & diplomatic campus lawns (VERIFIED in kemlu_main.jpg!)
+    // Segment-by-segment dark forest-green wrought-iron fence with gilded gold finials along Jl. Taman Pejambon frontage
+    for (let fz = -1066; fz <= -986; fz += 3.6) {
+      const fx = 621.5;
+      if (inZoneBld(fx, fz, 1.0) || nearZoneRoad(fx, fz, 1.0)) continue;
+      const ff = frame(fx, fz, 0.0);
+      LMK.put(matGranitePl,  box(ff, 0, 0, 0.0, 0.66, 0.45, 3.65), -1);
+      LMK.put(matForestIron, box(ff, 0, 0, 0.45, 0.14, 2.05, 3.55), -1);
+      LMK.put(matForestIron, cyl(fx, fz, 0.45, 2.28, 0.11, 0.11, 6), -1);
+      LMK.put(goldM, new THREE.SphereGeometry(0.16, 7, 6).translate(fx, 2.80, fz), -1);
+    }
+    // Monumental polished black-granite entrance plaque ("KEMENTERIAN LUAR NEGERI REPUBLIK INDONESIA") cleanly facing Jl. Taman Pejambon!
+    {
+      const wx = 624.5, wz = -1042.0;
+      const wf = frame(wx, wz, 0.0);
+      LMK.put(matGraniteLt, box(wf, 0.4, 0, 0.0, 3.2, 0.16, 11.4), -1);
+      LMK.put(matAluDark,   box(wf, 0, 0, 0.14, 0.62, 2.05, 9.6), -1);
+      LMK.put(goldM,        box(wf, 0, 0, 2.18, 0.72, 0.10, 9.8), -1);
+      const sKemWall = mkCutoutWordmarkMat(ctx, 'KEMENTERIAN LUAR NEGERI', {
+        sub: 'REPUBLIK INDONESIA · PEJAMBON', color: '#f2f4f8', subColor: '#e6c86e', wPx: 1024, hPx: 256,
+      });
+      mountLogoOnFrame(ctx, frame(wx - 0.34, wz, Math.PI * 0.5), 0, 0.04, 1.18, 8.6, 1.56, 0, sKemWall, { label: 'Kemenlu_GateWall' });
+    }
+    // Diplomatic campus manicured lawns & paved perimeter strips eliminating bare dusty earth pockets around Kemenlu & Gedung Nusantara
+    const dipLawns = [
+      [748, -1060, 0.08, 22, 26], [744, -1094, 0.08, 26, 18], [642, -966, 0.04, 24, 22],
+      [632, -1076, 0.06, 22, 20], [776, -982, 0.08, 16, 28],  [770, -948, 0.08, 16, 22],
+      [856, -895, 0.04, 24, 24],  // Open central garden courtyard inside RSPAD r7319359!
+    ];
+    for (const [lx, lz, lyaw, lw, ld] of dipLawns) {
+      if (nearZoneRoad(lx, lz, 1.2) || inZoneWater(lx, lz, 1.2)) continue;
+      const lfr = frame(lx, lz, lyaw);
+      LMK.put(matGraniteLt, box(lfr, 0, 0, 0.02, lw + 1.2, 0.10, ld + 1.2), -1);
+      LMK.put(matLawnRich,  box(lfr, 0, 0, 0.08, lw, 0.08, ld), -1);
+      LMK.put(matLeafD,     box(lfr, 0, -ld * 0.42, 0.14, lw * 0.72, 0.65, 0.72), -1);
+    }
+    // Diplomatic flag array along Kemenlu arrival lawn
+    if (spotClear(642, -1046, 1.4, 1.4, 1.4)) putFlagpole(642, -1046, 11.8, -1, true);
+    putGuardGate(612, -1006, 0.0);
+    putParkingCourt(680, -935, 0.02, 6, 1);
+
+    // 4B) Hotel Borobudur Jakarta — Garden Wing 23-Acre Tropical Oasis (strictly OUTSIDE the Olympic pool & tennis courts — VERIFIED in garden_wing.jpg!)
+    const putGardenLantern = (lx, lz) => {
+      if (!spotClear(lx, lz, 1.2, 1.2, 1.2)) return;
+      LMK.put(matAluDark, cyl(lx, lz, 0.0, 2.15, 0.09, 0.07, 6), -1);
+      LMK.put(matAluDark, box(frame(lx, lz, 0.2), 0, 0, 2.05, 0.92, 0.09, 0.10), -1);
+      LMK.put(lbGlow,     box(frame(lx, lz, 0.2), -0.36, 0, 2.14, 0.26, 0.30, 0.26), -1);
+      LMK.put(lbGlow,     box(frame(lx, lz, 0.2),  0.36, 0, 2.14, 0.26, 0.30, 0.26), -1);
+    };
+    const oasisPads = [
+      [898, -1138, 0.28, 26, 20], [902, -1090, 0.28, 28, 20], [872, -1068, 0.24, 24, 18],
+      [794, -1154, 0.28, 18, 24], [804, -1104, 0.28, 18, 22], [848, -1060, 0.18, 20, 16],
+    ];
+    for (const [ox, oz, oyaw, ow, od] of oasisPads) {
+      if (!spotClear(ox, oz, 1.0, 1.4, 1.4)) continue;
+      const ofr = frame(ox, oz, oyaw);
+      LMK.put(matLawnRich,   box(ofr, 0, 0, 0.02, ow, 0.10, od), -1);
+      LMK.put(matAsphaltLot, box(ofr, 0, od * 0.36, 0.08, ow * 0.92, 0.06, 2.2), -1);
+      // Clipped dark-green tropical boxwood hedge strips framing the resort lawn (garden_wing.jpg)
+      LMK.put(matLeafD, box(ofr, -ow * 0.32, -od * 0.22, 0.12, ow * 0.28, 0.78, 0.85), -1);
+      LMK.put(matLeafD, box(ofr,  ow * 0.24, -od * 0.22, 0.12, ow * 0.26, 0.78, 0.85), -1);
+      const [lx1, lz1] = ofr.P(-ow * 0.22, od * 0.22);
+      const [lx2, lz2] = ofr.P( ow * 0.22, od * 0.22);
+      putGardenLantern(lx1, lz1);
+      putGardenLantern(lx2, lz2);
+      // Resort palms & lush tropical canopy clusters strictly clear of Borobudur Olympic pool & courts!
+      for (const [du, dv, sp] of [[-ow * 0.34, 0.5, 9], [ow * 0.32, -0.5, 9], [0, -od * 0.30, 11]]) {
+        const [tx, tz] = ofr.P(du, dv);
+        if (treeSpotClear(tx, tz, 2.6, 2.2, 1.8)) {
+          ctx.state.EXTRA_TREES.push([tx, tz, sp, 0.96, 1.0, 2]);
+          window.__EXTRA_SHRUBS.push([tx + 1.1, tz - 0.9, 0.95]);
+        }
+      }
+    }
+
+    // 5) RSPAD Gatot Soebroto & SMK Farmasi DITKESAD campus walkways, assembly court, ambulance staging bays & guard gates!
+    if (spotClear(782, -974, 1.4, 1.4, 1.4)) {
+      const df = frame(782, -974, 0.05);
+      LMK.put(matGraniteLt, box(df, 0, 0, 0.02, 18, 0.14, 22), -1);
+      LMK.put(matLawnRich,  box(df, 0, -8.2, 0.12, 14, 0.10, 4.2), -1);
+      putFlagpole(782, -974, 11.0, -1, false);
+    }
+    putGuardGate(992, -885, 0.12);
+    putGuardGate(964, -772, 0.05);
+    putFlagpole(1012, -860, 12.0, -1, false);
+    putParkingCourt(978, -856, 0.10, 6, 2);
+    putParkingCourt(1038, -756, 0.05, 6, 1);
+    putParkingCourt(1042, -622, 0.05, 6, 1);
+    putParkingCourt(1058, -1042, 0.08, 7, 2);
+    putParkingCourt(1124, -996, 0.08, 6, 1);
+    putCoveredWalkway(1045, -836, 1062, -826, matMedTeal);
+    putCoveredWalkway(1078, -776, 1094, -748, matMedTeal);
+
+    // 6) STOVIA & Kemenag / Sasana Amal Bakti ceremonial plaza + verified white-and-burgundy arched gate piers (kemenag_1985.jpg!)
+    putFlagpole(1108, -546, 11.5, -1, false);
+    putFlagpole(650, -1218, 12.5, -1, false);
+    putParkingCourt(618, -1220, 0.0, 7, 1);
+    putGuardGate(602, -1236, 0.0);
+    if (spotClear(704, -1165, 1.5, 1.5, 1.5)) {
+      const sf = frame(704, -1165, 0.0);
+      LMK.put(matGraniteLt, box(sf, 0, 0, 0.02, 18, 0.16, 24), -1);
+      // Octagonal reflecting fountain & emerald planter centered before Gedung Sasana Amal Bakti
+      LMK.put(matColWhite, cyl(704, -1165, 0.14, 0.45, 3.6, 3.8, 8), -1);
+      LMK.put(matPoolAqua, cyl(704, -1165, 0.46, 0.14, 3.1, 3.1, 8), -1);
+      LMK.put(matAgamaGrn, cyl(704, -1165, 0.52, 0.65, 0.72, 0.85, 8), -1);
+      LMK.put(goldM,       new THREE.SphereGeometry(0.32, 8, 6).translate(704, 1.28, -1165), -1);
+    }
+    // Authentic white-and-burgundy arched Kemenag perimeter gate pillars along Jl. Lapangan Banteng Barat (kemenag_1985.jpg!)
+    for (let gz = -1298; gz <= -1218; gz += 16) {
+      if (!spotClear(706, gz, 1.4, 1.4, 1.4)) continue;
+      const gfr = frame(706, gz, 0.0);
+      LMK.put(matColWhite, box(gfr, 0, 0, 0.0, 0.92, 2.95, 0.92), -1);
+      LMK.put(matColWhite, box(gfr, 0, 0, 2.95, 1.12, 0.22, 1.12), -1);
+      LMK.put(matBurgundy, box(gfr, 0, 2.6, 0.0, 0.42, 2.25, 4.2), -1);
+      LMK.put(matColWhite, box(gfr, 0, 2.6, 2.25, 0.56, 0.18, 4.4), -1);
+    }
+
+    /* B3) STREET CORNERS, SIDEWALK ISLANDS, BOLLARDS, BENCHES, SHELTERS, LAMPS & AVENUE CANOPY TREES! */
+    const putCornerSet = (x, z, yaw = 0, withShelter = false) => {
+      if (!spotClear(x, z, 1.8, 1.8, 1.6)) return;
+      const cf = frame(x, z, yaw);
+      // Raised granite corner sidewalk apron + 4 protective stainless steel bollards
+      LMK.put(matGraniteLt, box(cf, 0, 0, 0.02, 5.4, 0.18, 4.2), -1);
+      for (const bu of [-2.2, -0.75, 0.75, 2.2]) {
+        const [bx, bz] = cf.P(bu, 1.75);
+        LMK.put(matAluSilver, cyl(bx, bz, 0.18, 0.84, 0.075, 0.075, 6), -1);
+      }
+      // Teak-and-steel public bench + recycling bin
+      LMK.put(matTeakWood, box(cf, -1.1, -0.6, 0.56, 1.9, 0.10, 0.55), -1);
+      LMK.put(matTeakWood, box(cf, -1.1, -0.84, 0.88, 1.9, 0.36, 0.08), -1);
+      LMK.put(matAluDark,  box(cf, -1.85, -0.6, 0.18, 0.12, 0.40, 0.50), -1);
+      LMK.put(matAluDark,  box(cf, -0.35, -0.6, 0.18, 0.12, 0.40, 0.50), -1);
+      LMK.put(matMedTeal,  cyl(...cf.P(1.5, -0.6), 0.18, 0.82, 0.22, 0.24, 8), -1);
+      // Optional modern Jakarta bus stop shelter with glass wind-screen & lit fascia
+      if (withShelter) {
+        LMK.put(matAluDark,  box(cf, 0, -1.45, 0.18, 4.4, 2.55, 0.12), -1);
+        LMK.put(matPertGlass,box(cf, 0, -1.40, 0.48, 4.0, 2.05, 0.06), -1);
+        LMK.put(matAluSilver,box(cf, 0, -0.65, 2.75, 4.9, 0.22, 1.95), -1);
+        LMK.put(lbGlow,      box(cf, 0, -0.65, 2.68, 4.2, 0.08, 0.55), -1);
+      }
+      // Double-arm Merdeka/Pejambon streetlamp pole
+      const [lx, lz] = cf.P(2.1, -1.2);
+      LMK.put(matAluDark, cyl(lx, lz, 0.18, 6.2, 0.11, 0.075, 8), -1);
+      LMK.put(matAluDark, box(cf, 2.1, -1.2, 6.1, 1.9, 0.10, 0.12), -1);
+      LMK.put(lbGlow,     box(cf, 2.95, -1.2, 5.96, 0.42, 0.12, 0.22), -1);
+      LMK.put(lbGlow,     box(cf, 1.25, -1.2, 5.96, 0.42, 0.12, 0.22), -1);
+    };
+
+    // Strategic street corners across Gambir, Merdeka Timur, Pejambon, Taman Pejambon, Batu, Kwini & Dr. Abdul Rahman Saleh
+    const cornerSites = [
+      [464, -616, 0.0, true],  [468, -708, 0.0, false], [472, -818, 0.0, true],
+      [476, -918, 0.0, false], [478, -1012, 0.0, true], [505, -530, 0.1, false],
+      [536, -456, 0.1, true],  [622, -456, 0.0, false], [718, -464, 0.0, true],
+      [848, -466, 0.0, false], [678, -638, 1.5, false], [682, -748, 1.5, true],
+      [684, -852, 1.5, false], [608, -960, 0.2, true],  [616, -1080, 0.1, false],
+      [632, -1188, 0.0, true], [776, -1096, 0.4, false],[842, -1036, 0.3, false],
+      [924, -906, 0.1, true],  [976, -720, 0.0, false], [1018, -622, 0.0, true],
+      [1086, -562, 0.0, true], [1062, -922, 0.1, false],[904, -592, 0.0, false],
+    ];
+    for (const [cx, cz, yaw, sh] of cornerSites) putCornerSet(cx, cz, yaw, sh);
+
+    /* B4) DENSE RHYTHMIC AVENUE TREES, ROYAL PALMS & SHRUB POCKETS FILLING ALL BARE DIRT CORNERS! */
+    // Systematic grid sweep across the entire region placing trees ONLY in genuinely clear green/sidewalk pockets
+    for (let x = 445; x <= 1168; x += 18) {
+      for (let z = -1305; z <= -405; z += 18) {
+        const jx = x + (((x * 13 + z * 7) % 11) - 5) * 0.7;
+        const jz = z + (((x * 5 + z * 17) % 11) - 5) * 0.7;
+        if (!treeSpotClear(jx, jz, 3.0, 2.6, 2.2)) continue;
+        // Royal palms along formal Jl. Medan Merdeka Timur & Gedung Pancasila / Graha Pertamina frontages; rich Angsana/Mahoni elsewhere
+        const isFormal = (jx < 525) || (jx > 600 && jx < 710 && jz < -950 && jz > -1080);
+        const kind = isFormal ? 9 : (((Math.abs(x + z) / 18) | 0) % 3 === 0 ? 11 : 3);
+        const sc = isFormal ? (0.95 + ((x + z) & 3) * 0.06) : (0.88 + ((x * 3 + z) & 3) * 0.08);
+        ctx.state.EXTRA_TREES.push([jx, jz, kind, sc, 1.0, 2]);
+        if (((x * 7 + z * 3) & 3) === 0) {
+          window.__EXTRA_SHRUBS.push([jx + 1.4, jz - 1.1, 0.92]);
+        }
+      }
+    }
+
+    /* B5) SINGLE INSTANCED MESH FOR ALL PARKED CAMPUS VEHICLES (2-tier sedan silhouette, 1 draw call!) */
+    if (parkCars.length > 0) {
+      const bodyG = new THREE.BoxGeometry(1.78, 0.72, 4.18).translate(0, 0.44, 0);
+      const cabG  = new THREE.BoxGeometry(1.52, 0.56, 2.15).translate(0, 1.06, -0.18);
+      const carGeo = mergeGeometries([bodyG, cabG], false);
+      bodyG.dispose(); cabG.dispose();
+      const carMat = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.34, metalness: 0.40 }), 'pjCarM', { scale: 0.5, wetK: 0.16 });
+      const im = new THREE.InstancedMesh(carGeo, carMat, parkCars.length);
+      im.castShadow = true;
+      im.receiveShadow = true;
+      const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s4 = new THREE.Vector3(1, 1, 1), p4 = new THREE.Vector3(), col = new THREE.Color();
+      const up = new THREE.Vector3(0, 1, 0);
+      for (let i = 0; i < parkCars.length; i++) {
+        const [x, z, yaw, hex] = parkCars[i];
+        p4.set(x, 0.12, z);
+        q4.setFromAxisAngle(up, yaw);
+        m4.compose(p4, q4, s4);
+        im.setMatrixAt(i, m4);
+        im.setColorAt(i, col.setHex(hex));
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      scene.add(im);
+    }
+  }
+}

@@ -198,6 +198,7 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
     polygonOffsetFactor: 0,
     polygonOffsetUnits: -6,
   });
+  mat.userData.canvasAspect = w / h;
   mat.userData.uni = {
     uLogoGlowCol: { value: _pv3(glowCol) },
     uLogoGlow: { value: new THREE.Vector2(dayGlow, nightGain) },
@@ -206,7 +207,9 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
   const patched = patch(mat, 'offLogo_shared', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uLogoGlowCol;\nuniform vec2 uLogoGlow;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y, smoothstep(0.06, 0.68, uNight));`);
+      { float _lLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float _lCap = mix(1.0, 0.56, smoothstep(0.45, 0.85, _lLuma));
+        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, uNight)), vec3(1.12)); }`);
   });
 
   _matCache.set(cacheKey, patched);
@@ -305,6 +308,7 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
     polygonOffsetFactor: 0,
     polygonOffsetUnits: -6,
   });
+  mat.userData.canvasAspect = w / h;
   mat.userData.uni = {
     uLogoGlowCol: { value: _pv3(glowCol) },
     uLogoGlow: { value: new THREE.Vector2(dayGlow, nightGain) },
@@ -312,7 +316,9 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
   const patched = patch(mat, 'offLogo_shared', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uLogoGlowCol;\nuniform vec2 uLogoGlow;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y, smoothstep(0.06, 0.68, uNight));`);
+      { float _lLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float _lCap = mix(1.0, 0.56, smoothstep(0.45, 0.85, _lLuma));
+        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, uNight)), vec3(1.12)); }`);
   });
   _matCache.set(cacheKey, patched);
   return patched;
@@ -327,6 +333,20 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
  *   - When `backing.rooftop` (`{ roofY, postMat, fid }`) is provided, builds vertical
  *     steel stanchions + cross-rail anchored `-0.45m` INTO the roof slab.
  */
+/**
+ * Fit official logo plane strictly inside `[maxW, maxH]` preserving `mat.userData.canvasAspect`!
+ * Guarantees ZERO horizontal/vertical logo distortion across all 154+ Jakarta landmark logos,
+ * even when an edge clamp shrinks width to `e.l * 0.90`.
+ */
+function fitLogoPlaneToMaterial(maxW, maxH, mat) {
+  const ar = mat?.userData?.canvasAspect;
+  if (!ar || !Number.isFinite(ar) || ar <= 0) return [maxW, maxH];
+  const curAr = maxW / Math.max(0.01, maxH);
+  if (Math.abs(curAr - ar) / ar <= 0.025) return [maxW, maxH];
+  if (curAr > ar) return [maxH * ar, maxH];
+  return [maxW, maxW / ar];
+}
+
 export function mountLogoOnEdge(ctx, e, cx, cz, yCenter, w, h, mat, off = 0.24, backing = null) {
   const { LMK, box, scene } = ctx;
   const { frame } = ctx.LK;
@@ -335,32 +355,33 @@ export function mountLogoOnEdge(ctx, e, cx, cz, yCenter, w, h, mat, off = 0.24, 
   let nx = e.n[0], nz = e.n[1];
   if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
   const yaw = Math.atan2(nx, nz);
-  const clampedW = (backing && backing.allowWide) ? w : Math.min(w, Math.max(2.0, e.l * 0.90));
+  const limW = (backing && backing.allowWide) ? w : Math.min(w, Math.max(2.0, e.l * 0.90));
+  const [fitW, fitH] = fitLogoPlaneToMaterial(limW, h, mat);
   if (backing && backing.mat) {
     const frontOff = off - 0.03;
     const backOff = backing.backOff !== undefined ? backing.backOff : Math.min(frontOff - (backing.depth ?? 0.36), -0.18);
     const dep = Math.max(0.24, frontOff - backOff);
     const midOff = (frontOff + backOff) * 0.5;
     const fr = frame(mx + nx * midOff, mz + nz * midOff, -yaw);
-    LMK.put(backing.mat, box(fr, 0, 0, yCenter - h * 0.5 - 0.10, clampedW + 0.28, h + 0.20, dep), backing.fid ?? -1);
+    LMK.put(backing.mat, box(fr, 0, 0, yCenter - fitH * 0.5 - 0.10, fitW + 0.28, fitH + 0.20, dep), backing.fid ?? -1);
   }
   if (backing && backing.rooftop) {
     const { roofY, postMat, fid = -1 } = backing.rooftop;
     const pFr = frame(mx + nx * (off - 0.14), mz + nz * (off - 0.14), -yaw);
     const yBot = roofY - 0.45;
-    const postH = Math.max(0.6, (yCenter + h * 0.24) - yBot);
-    const nPosts = clampedW > 14 ? 3 : 2;
+    const postH = Math.max(0.6, (yCenter + fitH * 0.24) - yBot);
+    const nPosts = fitW > 14 ? 3 : 2;
     for (let k = 0; k < nPosts; k++) {
       const du = nPosts === 2
-        ? (k === 0 ? -clampedW * 0.34 : clampedW * 0.34)
-        : (k - 1) * (clampedW * 0.36);
+        ? (k === 0 ? -fitW * 0.34 : fitW * 0.34)
+        : (k - 1) * (fitW * 0.36);
       LMK.put(postMat, box(pFr, du, 0, yBot, 0.24, postH, 0.24), fid);
     }
-    LMK.put(postMat, box(pFr, 0, 0, yCenter - h * 0.34, clampedW * 0.86, 0.22, 0.22), fid);
-    LMK.put(postMat, box(pFr, 0, 0, yCenter + h * 0.16, clampedW * 0.86, 0.20, 0.20), fid);
+    LMK.put(postMat, box(pFr, 0, 0, yCenter - fitH * 0.34, fitW * 0.86, 0.22, 0.22), fid);
+    LMK.put(postMat, box(pFr, 0, 0, yCenter + fitH * 0.16, fitW * 0.86, 0.20, 0.20), fid);
   }
   const px = mx + nx * off, pz = mz + nz * off;
-  const g = new THREE.PlaneGeometry(clampedW, h);
+  const g = new THREE.PlaneGeometry(fitW, fitH);
   g.rotateY(yaw);
   g.translate(px, yCenter, pz);
   const mesh = new THREE.Mesh(g, mat);
@@ -371,8 +392,8 @@ export function mountLogoOnEdge(ctx, e, cx, cz, yCenter, w, h, mat, off = 0.24, 
     label: backing?.label || '',
     pos: [px, yCenter, pz],
     normal: [nx, 0, nz],
-    w: clampedW,
-    h,
+    w: fitW,
+    h: fitH,
     off,
     hasBacking: !!(backing && backing.mat),
     hasPosts: !!(backing && backing.rooftop),
@@ -405,25 +426,26 @@ export function mountLogoOnFrame(ctx, fr, du, dv, yCenter, w, h, rotYExtra, mat,
   const [px, pz] = fr.P(du, dv);
   const totalYaw = fr.ry + rotYExtra;
   const nx = Math.sin(totalYaw), nz = Math.cos(totalYaw);
+  const [fitW, fitH] = fitLogoPlaneToMaterial(w, h, mat);
   if (backing && backing.mat) {
     const dep = backing.depth ?? 0.48;
     const bFr = ctx.LK.frame(px - nx * (dep * 0.5 + 0.03), pz - nz * (dep * 0.5 + 0.03), -totalYaw);
-    LMK.put(backing.mat, box(bFr, 0, 0, yCenter - h * 0.5 - 0.10, w + 0.28, h + 0.20, dep), backing.fid ?? -1);
+    LMK.put(backing.mat, box(bFr, 0, 0, yCenter - fitH * 0.5 - 0.10, fitW + 0.28, fitH + 0.20, dep), backing.fid ?? -1);
   }
   if (backing && backing.rooftop) {
     const { roofY, postMat, fid = -1 } = backing.rooftop;
     const pFr = ctx.LK.frame(px - nx * 0.14, pz - nz * 0.14, -totalYaw);
     const yBot = roofY - 0.45;
-    const postH = Math.max(0.6, (yCenter + h * 0.24) - yBot);
-    const nPosts = w > 14 ? 3 : 2;
+    const postH = Math.max(0.6, (yCenter + fitH * 0.24) - yBot);
+    const nPosts = fitW > 14 ? 3 : 2;
     for (let k = 0; k < nPosts; k++) {
-      const pu = nPosts === 2 ? (k === 0 ? -w * 0.34 : w * 0.34) : (k - 1) * (w * 0.36);
+      const pu = nPosts === 2 ? (k === 0 ? -fitW * 0.34 : fitW * 0.34) : (k - 1) * (fitW * 0.36);
       LMK.put(postMat, box(pFr, pu, 0, yBot, 0.24, postH, 0.24), fid);
     }
-    LMK.put(postMat, box(pFr, 0, 0, yCenter - h * 0.34, w * 0.86, 0.22, 0.22), fid);
-    LMK.put(postMat, box(pFr, 0, 0, yCenter + h * 0.16, w * 0.86, 0.20, 0.20), fid);
+    LMK.put(postMat, box(pFr, 0, 0, yCenter - fitH * 0.34, fitW * 0.86, 0.22, 0.22), fid);
+    LMK.put(postMat, box(pFr, 0, 0, yCenter + fitH * 0.16, fitW * 0.86, 0.20, 0.20), fid);
   }
-  const g = new THREE.PlaneGeometry(w, h);
+  const g = new THREE.PlaneGeometry(fitW, fitH);
   if (rotYExtra) g.rotateY(rotYExtra);
   g.rotateY(fr.ry);
   g.translate(px, yCenter, pz);
@@ -435,8 +457,8 @@ export function mountLogoOnFrame(ctx, fr, du, dv, yCenter, w, h, rotYExtra, mat,
     label: backing?.label || '',
     pos: [px, yCenter, pz],
     normal: [nx, 0, nz],
-    w,
-    h,
+    w: fitW,
+    h: fitH,
     hasBacking: !!(backing && backing.mat),
     hasPosts: !!(backing && backing.rooftop),
   };

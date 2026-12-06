@@ -1,45 +1,33 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import {
+  PLINTH_EMBED_Y,
+  localBox,
+  localCyl,
+  tubeBetween,
+  strutBetween,
+  mergeParts,
+} from '../arch/tectonic-kernel.js';
+import { paintGeoLinear } from '../arch/material-roles.js';
 
 /**
  * Architectural & Streetscape 3D Primitive Library for JakSim Procedural Buildings.
- * Every unit geometry is normalized, non-indexed with clean vertex colors (no uv attribute)
- * so it merges cleanly into facade-modules.js InstancedMesh pools with modFadeV Nyquist handoff.
+ * Every unit geometry is normalized, non-indexed with exact linear vertex colors (no uv attribute)
+ * so it merges cleanly into facade-modules.js / place-streamer.js packed cell buffers.
  *
  * Coordinate convention:
  *   - Origin at base (y = 0), +x along facade wall, +y up, +z outward from wall.
+ *   - Ground-mounted plinths/posts extend cleanly to y = PLINTH_EMBED_Y (-0.15 m).
+ *   - All local rotations occur BEFORE translation via `localBox`/`localCyl`, and diagonal
+ *     braces/tie-rods are built point-to-point via `tubeBetween`/`strutBetween`.
  *   - Ground/rooftop freestanding props (ROOF_UNITS) are centered at (x = 0, z = 0).
  */
 
-const bx = (w, h, d, x = 0, y = 0, z = 0) => {
-  const g = new THREE.BoxGeometry(w, h, d);
-  g.translate(x, y, z);
-  g.deleteAttribute('uv');
-  return g.toNonIndexed();
-};
-
-const cyl = (rt, rb, h, seg = 6, x = 0, y = 0, z = 0) => {
-  const g = new THREE.CylinderGeometry(rt, rb, h, seg);
-  g.translate(x, y, z);
-  g.deleteAttribute('uv');
-  return g.toNonIndexed();
-};
-
-const paint = (g, rgb) => {
-  const n = g.attributes.position.count;
-  const col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    col[i * 3] = rgb[0];
-    col[i * 3 + 1] = rgb[1];
-    col[i * 3 + 2] = rgb[2];
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g;
-};
-
-const white = g => paint(g, [1, 1, 1]);
-const mgWhite = parts => white(mergeGeometries(parts));
-const mgRaw = parts => mergeGeometries(parts);
+const bx = (w, h, d, x = 0, y = 0, z = 0) => localBox(w, h, d, x, y, z);
+const cyl = (rt, rb, h, seg = 6, x = 0, y = 0, z = 0) => localCyl(rt, rb, h, seg, x, y, z);
+const paint = (g, rgb) => paintGeoLinear(g, rgb);
+const white = g => paintGeoLinear(g, [1, 1, 1]);
+const mgWhite = parts => paintGeoLinear(mergeParts(parts), [1, 1, 1]);
+const mgRaw = parts => mergeParts(parts);
 
 /** Build right-slanted wedge prism (centered X/Z, y in [0..1], high at -z, 0 at +z). */
 function makeWedgeGeo() {
@@ -70,23 +58,23 @@ function makeGableGeo() {
 /** Build a single lightweight parked scooter (Beat/Vario/NMAX silhouette, slim diorama geometry). */
 function makeScooterParts(ox, oz, rotY, bodyCol) {
   const parts = [];
-  const rot = g => {
-    g.rotateY(rotY);
-    g.translate(ox, 0, oz);
+  const place = g => {
+    if (rotY) g.rotateY(rotY);
+    if (ox || oz) g.translate(ox, 0, oz);
     return g;
   };
   const TIRE = [0.11, 0.12, 0.13], SEAT = [0.16, 0.16, 0.18];
-  // Front & rear tires (5-seg cylinders -> crisp at diorama scale, half the tris!)
-  const tw1 = cyl(0.24, 0.24, 0.11, 5); tw1.rotateZ(Math.PI / 2); tw1.translate(0, 0.24, 0.56);
-  const tw2 = cyl(0.24, 0.24, 0.11, 5); tw2.rotateZ(Math.PI / 2); tw2.translate(0, 0.24, -0.52);
-  parts.push(rot(paint(tw1, TIRE)), rot(paint(tw2, TIRE)));
-  // Front leg-shield + fairing
-  const fr = bx(0.36, 0.64, 0.18, 0, 0.58, 0.42); fr.rotateX(-0.18);
-  parts.push(rot(paint(fr, bodyCol)));
+  // Front & rear tires (rotate around local origin FIRST, translate SECOND)
+  parts.push(
+    place(localCyl(0.24, 0.24, 0.11, 5, 0, 0.24, 0.56, 0, 0, Math.PI / 2, TIRE)),
+    place(localCyl(0.24, 0.24, 0.11, 5, 0, 0.24, -0.52, 0, 0, Math.PI / 2, TIRE)),
+  );
+  // Front leg-shield + fairing (local X rake BEFORE translation!)
+  parts.push(place(localBox(0.36, 0.64, 0.18, 0, 0.58, 0.42, -0.18, 0, 0, bodyCol)));
   // Rear body deck + seat + handlebar head
-  parts.push(rot(paint(bx(0.38, 0.36, 0.86, 0, 0.52, -0.22), bodyCol)));
-  parts.push(rot(paint(bx(0.30, 0.14, 0.68, 0, 0.74, -0.26), SEAT)));
-  parts.push(rot(paint(bx(0.62, 0.09, 0.14, 0, 0.96, 0.40), SEAT)));
+  parts.push(place(localBox(0.38, 0.36, 0.86, 0, 0.52, -0.22, 0, 0, 0, bodyCol)));
+  parts.push(place(localBox(0.30, 0.14, 0.68, 0, 0.74, -0.26, 0, 0, 0, SEAT)));
+  parts.push(place(localBox(0.62, 0.09, 0.14, 0, 0.96, 0.40, 0, 0, 0, SEAT)));
   return parts;
 }
 
@@ -97,20 +85,21 @@ export function createExtraArchGeometries() {
   const WOOD = [0.56, 0.39, 0.23];
   const LEAF = [0.20, 0.46, 0.20];
   const LEAF_HI = [0.28, 0.56, 0.24];
+  const EMB = PLINTH_EMBED_Y; // -0.15 m
 
-  /* 1) winShop: Lit retail storefront glass + sleek aluminum mullions & transom (instanceColor tints interior!) */
+  /* 1) winShop: Tectonic recessed retail storefront glazing behind deep outer jambs, overhanging lintel drip-cap, sill ledge, mullions & transom */
   const winShop = mgRaw([
-    // Glass pane at z = 0.055 colored white so instanceColor sets exact interior tint (cool 5500K vs warm 2800K!)
-    white((() => { const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0.055); g.deleteAttribute('uv'); return g.toNonIndexed(); })()),
-    // Crisp dark/silver frame rails + double mullions + upper transom bar
-    paint(mergeGeometries([
-      bx(1.02, 0.055, 0.11, 0, 0.975, 0.055),
-      bx(1.04, 0.055, 0.13, 0, 0.025, 0.065),
-      bx(0.045, 0.96, 0.10, -0.49, 0.5, 0.055),
-      bx(0.045, 0.96, 0.10, 0.49, 0.5, 0.055),
-      bx(0.036, 0.94, 0.045, -0.17, 0.5, 0.082),
-      bx(0.036, 0.94, 0.045, 0.17, 0.5, 0.082),
-      bx(0.96, 0.036, 0.045, 0, 0.74, 0.082),
+    // Recessed glass pane set back inside structural jamb depth (reads clearly even in untextured clay!)
+    white((() => { const g = new THREE.PlaneGeometry(0.96, 0.92); g.translate(0, 0.49, 0.032); g.deleteAttribute('uv'); return g.toNonIndexed(); })()),
+    // Deep tectonic perimeter frame: overhanging lintel drip-cap, recessed side jambs, kick-plate sill, mullions & transom
+    paint(mergeParts([
+      bx(1.06, 0.075, 0.18, 0, 0.968, 0.088),     // overhanging top lintel drip-cap
+      bx(1.06, 0.070, 0.16, 0, 0.035, 0.080),     // grounded stone/metal sill ledge
+      bx(0.060, 0.94, 0.14, -0.485, 0.5, 0.070),  // left structural jamb
+      bx(0.060, 0.94, 0.14,  0.485, 0.5, 0.070),  // right structural jamb
+      bx(0.038, 0.90, 0.075, -0.165, 0.5, 0.066), // left mullion
+      bx(0.038, 0.90, 0.075,  0.165, 0.5, 0.066), // right mullion
+      bx(0.94, 0.042, 0.080, 0, 0.74, 0.068),     // horizontal transom rail
     ]), [0.18, 0.20, 0.23]),
   ]);
 
@@ -130,52 +119,53 @@ export function createExtraArchGeometries() {
     paint(bx(1.0, 0.035, 0.04, 0, 0.02, 0.02), METAL),
   ]);
 
-  /* 4) lollipop: Freestanding circular pole sign + BUKA 24 JAM sub-plate (slim 8-seg disc!) */
-  const disc = cyl(0.44, 0.44, 0.11, 8);
-  disc.rotateX(Math.PI / 2);
-  disc.translate(0, 2.75, 0);
+  /* 4) lollipop: Freestanding circular pole sign + BUKA 24 JAM sub-plate (grounded plinth -> -0.15 m!) */
   const lollipop = mgRaw([
     paint(cyl(0.05, 0.06, 2.35, 5, 0, 1.175, 0), [0.34, 0.24, 0.19]),
-    paint(bx(0.32, 0.06, 0.32, 0, 0.03, 0), DARK),
-    paint(disc, WHITE),
+    paint(bx(0.34, 0.08 - EMB, 0.34, 0, (0.08 + EMB) * 0.5, 0), DARK),
+    localCyl(0.44, 0.44, 0.11, 8, 0, 2.75, 0, Math.PI / 2, 0, 0, WHITE),
     white(bx(0.84, 0.32, 0.09, 0, 2.10, 0)),
-    white(cyl(0.20, 0.20, 0.14, 6).rotateX(Math.PI / 2).translate(0, 2.75, 0)),
+    localCyl(0.20, 0.20, 0.14, 6, 0, 2.75, 0, Math.PI / 2, 0, 0, [1, 1, 1]),
   ]);
 
-  /* 5) cubeSign: Freestanding glowing cube lightbox on thin steel pole (Toko Kopi Tuku!) */
+  /* 5) cubeSign: Freestanding glowing cube lightbox on thin steel pole (grounded plinth -> -0.15 m!) */
   const cubeSign = mgRaw([
     paint(cyl(0.045, 0.055, 2.20, 7, 0, 1.10, 0), DARK),
-    paint(bx(0.28, 0.05, 0.28, 0, 0.025, 0), DARK),
+    paint(bx(0.30, 0.08 - EMB, 0.30, 0, (0.08 + EMB) * 0.5, 0), DARK),
     white(bx(0.62, 0.62, 0.62, 0, 2.50, 0)),
     paint(bx(0.65, 0.04, 0.65, 0, 2.19, 0), DARK),
   ]);
 
-  /* 6) pylon: Tall backlit monolith totem (McD / KFC / Indomaret / Apartment entrance) */
+  /* 6) pylon: Grounded stepped architectural monument totem (stone foot embedded to -0.15 m!) */
   const pylon = mgRaw([
-    paint(bx(0.92, 0.14, 0.36, 0, 0.07, 0), [0.24, 0.25, 0.27]),
-    paint(bx(0.76, 0.62, 0.24, 0, 0.45, 0), DARK),
-    white(bx(0.80, 0.36, 0.28, 0, 0.82, 0)), // glowing upper brand header
-    paint(bx(0.06, 0.96, 0.28, -0.41, 0.52, 0), METAL),
-    paint(bx(0.06, 0.96, 0.28, 0.41, 0.52, 0), METAL),
+    paint(bx(1.02, 0.09 - EMB, 0.46, 0, (0.09 + EMB) * 0.5, 0), [0.30, 0.31, 0.33]), // lower stone foot (-0.15..0.09)
+    paint(bx(0.90, 0.09, 0.38, 0, 0.135, 0), [0.22, 0.23, 0.25]),                     // upper stepped plinth
+    paint(bx(0.74, 0.56, 0.22, 0, 0.46, 0), DARK),                                    // recessed lower trunk
+    white(bx(0.76, 0.32, 0.24, 0, 0.80, 0)),                                          // recessed backlit brand panel
+    paint(bx(0.075, 0.86, 0.29, -0.41, 0.55, 0), METAL),                              // left vertical structural frame rail
+    paint(bx(0.075, 0.86, 0.29,  0.41, 0.55, 0), METAL),                              // right vertical structural frame rail
+    paint(bx(0.92, 0.055, 0.33, 0, 0.995, 0), METAL),                                 // beveled top coping cap
   ]);
 
-  /* 7) driveThru: Overhead clearance gantry beam + hanging yellow height pipe (McD Hayam Wuruk!) */
+  /* 7) driveThru: Overhead clearance gantry beam + hanging yellow height pipe (footing embedded to -0.15 m!) */
   const driveThru = mgRaw([
     paint(bx(0.28, 1.0, 0.28, -0.48, 0.5, 0), DARK),
-    paint(bx(0.36, 0.10, 0.36, -0.48, 0.05, 0), [0.35, 0.36, 0.38]),
-    white(bx(1.06, 0.16, 0.22, 0.04, 0.92, 0)), // bold red/brand overhead beam
+    paint(bx(0.38, 0.10 - EMB, 0.38, -0.48, (0.10 + EMB) * 0.5, 0), [0.35, 0.36, 0.38]),
+    white(bx(1.06, 0.16, 0.22, 0.04, 0.92, 0)),                     // bold red/brand overhead beam
     paint(bx(0.84, 0.05, 0.06, 0.08, 0.78, 0), [0.96, 0.80, 0.12]), // hanging yellow clearance bar
     paint(bx(0.02, 0.12, 0.02, -0.22, 0.84, 0), METAL),
     paint(bx(0.02, 0.12, 0.02, 0.38, 0.84, 0), METAL),
   ]);
 
-  /* 8) boomGate: Modern apartment security kiosk + red-white parking barrier arm */
+  /* 8) boomGate: Modern apartment security kiosk + red-white parking barrier arm (grounded bases -> -0.15 m!) */
   const boomGate = mgRaw([
-    // Guard kiosk
+    // Guard kiosk + embedded concrete base plinth
+    paint(bx(1.24, 0.14 - EMB, 1.24, -1.65, (0.14 + EMB) * 0.5, 0), [0.46, 0.47, 0.48]),
     paint(bx(1.15, 2.25, 1.15, -1.65, 1.125, 0), [0.26, 0.28, 0.31]),
     paint(bx(1.42, 0.12, 1.42, -1.65, 2.30, 0), [0.85, 0.83, 0.78]),
     paint(bx(1.19, 0.95, 1.19, -1.65, 1.55, 0), [0.10, 0.16, 0.22]), // dark wrap glass
-    // Barrier housing post
+    // Barrier housing post embedded to -0.15 m
+    paint(bx(0.38, 0.10 - EMB, 0.38, -0.75, (0.10 + EMB) * 0.5, 0), [0.46, 0.47, 0.48]),
     white(bx(0.30, 0.98, 0.30, -0.75, 0.49, 0)),
     // Red-white barrier arm
     paint(bx(0.75, 0.07, 0.05, -0.22, 0.84, 0), [0.88, 0.16, 0.16]),
@@ -184,17 +174,16 @@ export function createExtraArchGeometries() {
     paint(bx(0.65, 0.07, 0.05, 1.98, 0.84, 0), WHITE),
   ]);
 
-  /* 9) cart: UMKM gerobak/veranda food booth + 2 blue Aqua 5-gallon water jugs (slim 5-seg!) */
-  const cartRoof = bx(1.52, 0.06, 0.96, 0, 1.88, 0);
-  cartRoof.rotateX(0.14);
+  /* 9) cart: UMKM gerobak/veranda food booth + 2 blue Aqua 5-gallon water jugs (local roof pitch BEFORE translate!) */
+  const cartRoof = localBox(1.52, 0.06, 0.96, 0, 1.88, 0, 0.14, 0, 0, [1, 1, 1]);
   const cart = mgRaw([
     paint(bx(1.30, 0.88, 0.68, 0, 0.54, 0), [0.58, 0.42, 0.26]),
     paint(bx(1.18, 0.52, 0.56, 0, 1.24, 0), [0.86, 0.90, 0.92]),
     paint(bx(0.06, 0.96, 0.62, -0.60, 1.40, 0), DARK),
     paint(bx(0.06, 0.96, 0.62, 0.60, 1.40, 0), DARK),
-    white(cartRoof),
-    paint(cyl(0.24, 0.24, 0.06, 5).rotateZ(Math.PI / 2).translate(-0.68, 0.26, 0), DARK),
-    paint(cyl(0.24, 0.24, 0.06, 5).rotateZ(Math.PI / 2).translate(0.68, 0.26, 0), DARK),
+    cartRoof,
+    localCyl(0.24, 0.24, 0.06, 5, -0.68, 0.26, 0, 0, 0, Math.PI / 2, DARK),
+    localCyl(0.24, 0.24, 0.06, 5,  0.68, 0.26, 0, 0, 0, Math.PI / 2, DARK),
     paint(cyl(0.13, 0.14, 0.42, 5, 0.92, 0.21, 0.14), [0.16, 0.54, 0.86]),
     paint(cyl(0.13, 0.14, 0.42, 5, 0.94, 0.21, -0.18), [0.16, 0.54, 0.86]),
   ]);
@@ -231,13 +220,12 @@ export function createExtraArchGeometries() {
     ]),
   ]);
 
-  /* 14) aframe: Real triangular A-frame sidewalk menu board */
-  const legF = bx(0.54, 0.96, 0.04, 0, 0.48, 0.14); legF.rotateX(-0.22);
-  const legB = bx(0.54, 0.96, 0.04, 0, 0.48, -0.14); legB.rotateX(0.22);
+  /* 14) aframe: Real triangular A-frame sidewalk menu board (rotate local BEFORE translate -> clean apex meeting!) */
   const aframe = mgRaw([
-    paint(legF, DARK),
-    paint(legB, DARK),
-    white(bx(0.44, 0.64, 0.05, 0, 0.52, 0.16).rotateX(-0.22)),
+    localBox(0.54, 0.96, 0.04, 0, 0.47,  0.106, -0.22, 0, 0, DARK),
+    localBox(0.54, 0.96, 0.04, 0, 0.47, -0.106,  0.22, 0, 0, DARK),
+    localBox(0.56, 0.04, 0.06, 0, 0.94,  0.000,  0.00, 0, 0, DARK),          // top hinge bar closing apex
+    localBox(0.44, 0.64, 0.03, 0, 0.514, 0.121, -0.22, 0, 0, [1, 1, 1]),     // menu poster flush on front board
   ]);
 
   /* 15) cone: Iconic orange Indonesian parking traffic cone with reflective white stripe */
@@ -263,7 +251,7 @@ export function createExtraArchGeometries() {
   const wedge = makeWedgeGeo();
   const gable = makeGableGeo();
 
-  /* 18) palmPot: Square stone planter box + fanning tropical palm fronds (Thamrin Residence / KFC / Pasar Baru) */
+  /* 18) palmPot: Square stone planter box + radiating arched tropical palm fronds (exact point-to-point fronds from trunk!) */
   const palmParts = [
     paint(bx(0.92, 0.52, 0.92, 0, 0.26, 0), [0.42, 0.41, 0.39]),
     paint(bx(0.84, 0.08, 0.84, 0, 0.52, 0), [0.22, 0.19, 0.16]), // soil
@@ -271,11 +259,16 @@ export function createExtraArchGeometries() {
   ];
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2;
-    const frond = bx(0.28, 0.05, 0.95, 0, 0, 0.48);
-    frond.rotateX(0.32 + (k % 2) * 0.16);
-    frond.rotateY(a);
-    frond.translate(0, 1.38, 0);
-    palmParts.push(paint(frond, k % 2 ? LEAF : LEAF_HI));
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const col = k % 2 ? LEAF : LEAF_HI;
+    const midR = 0.48, tipR = 0.92;
+    const midY = 1.56 + (k % 2) * 0.10;
+    const tipY = 1.24 + (k % 2) * 0.08;
+    // Two-segment arched frond originating cleanly inside trunk crown (0, 1.38, 0)
+    palmParts.push(
+      strutBetween([0, 1.38, 0], [sa * midR, midY, ca * midR], 0.24, 0.045, col),
+      strutBetween([sa * midR, midY, ca * midR], [sa * tipR, tipY, ca * tipR], 0.18, 0.038, col),
+    );
   }
   const palmPot = mgRaw(palmParts);
 
@@ -299,20 +292,17 @@ export function createExtraArchGeometries() {
     paint(bx(1.70, 0.18, 3.96, 0, 0.34, 0), DARK),
     paint(bx(1.48, 0.14, 0.05, 0, 0.62, 1.96), LAMP_F),
     paint(bx(1.48, 0.14, 0.05, 0, 0.66, -1.96), LAMP_R),
-    ...[-0.80, 0.80].flatMap(wx => [-1.22, 1.24].map(wz => {
-      const w = cyl(0.28, 0.28, 0.18, 5);
-      w.rotateZ(Math.PI / 2);
-      w.translate(wx, 0.28, wz);
-      return paint(w, TIRE_C);
-    })),
+    ...[-0.80, 0.80].flatMap(wx => [-1.22, 1.24].map(wz =>
+      localCyl(0.28, 0.28, 0.18, 5, wx, 0.28, wz, 0, 0, Math.PI / 2, TIRE_C)
+    )),
   ]);
 
   /* 21) motoSingle: Single parked Beat/Vario scooter (tight kampung lanes & individual bay slots!) */
   const motoSingle = mgRaw(makeScooterParts(0, 0, 0, [0.95, 0.95, 0.95]));
 
-  /* 22) atmBooth: Climate-controlled glass ATM vestibule (slim!) */
+  /* 22) atmBooth: Climate-controlled glass ATM vestibule (grounded base plinth -> -0.15 m!) */
   const atmBooth = mgRaw([
-    paint(bx(2.15, 0.12, 1.50, 0, 0.06, 0.75), [0.58, 0.58, 0.56]),
+    paint(bx(2.15, 0.12 - EMB, 1.50, 0, (0.12 + EMB) * 0.5, 0.75), [0.58, 0.58, 0.56]),
     paint(bx(2.10, 2.38, 0.12, 0, 1.31, 0.06), [0.84, 0.86, 0.88]),
     paint(bx(1.96, 1.96, 1.32, 0, 1.12, 0.76), [0.22, 0.34, 0.44]),
     paint(bx(1.42, 1.42, 0.46, 0, 0.84, 0.42), [0.24, 0.26, 0.30]),
@@ -322,7 +312,7 @@ export function createExtraArchGeometries() {
 
   /* 23) pharmCross: Projecting 3D illuminated green pharmacy cross (Apotek K-24 / Kimia Farma!) */
   const pharmCross = mgRaw([
-    paint(bx(0.08, 0.40, 0.32, 0, 0.50, 0.16), METAL),
+    paint(bx(0.08, 0.40, 0.36, 0, 0.50, 0.14), METAL),
     paint(bx(0.14, 0.86, 0.86, 0, 0.50, 0.72), WHITE),
     white(bx(0.18, 0.66, 0.24, 0, 0.50, 0.72)),
     white(bx(0.18, 0.24, 0.66, 0, 0.50, 0.72)),
@@ -350,23 +340,20 @@ export function createExtraArchGeometries() {
   const tireRack = mgRaw([
     paint(bx(1.26, 0.06, 0.48, 0, 0.03, 0), DARK),
     paint(bx(1.24, 0.06, 0.06, 0, 0.42, 0), DARK),
-    ...[-0.38, -0.12, 0.14, 0.38].map(tx => {
-      const tr = cyl(0.28, 0.28, 0.16, 5);
-      tr.rotateZ(Math.PI / 2);
-      tr.translate(tx, 0.68, 0);
-      return paint(tr, TIRE_C);
-    }),
+    ...[-0.38, -0.12, 0.14, 0.38].map(tx =>
+      localCyl(0.28, 0.28, 0.16, 5, tx, 0.68, 0, 0, 0, Math.PI / 2, TIRE_C)
+    ),
     white(cyl(0.24, 0.24, 0.84, 6, 0.96, 0.42, 0)),
-    paint(cyl(0.16, 0.16, 0.52, 5).rotateZ(Math.PI / 2).translate(-0.98, 0.28, 0), [0.84, 0.18, 0.16]),
+    localCyl(0.16, 0.16, 0.52, 5, -0.98, 0.28, 0, 0, 0, Math.PI / 2, [0.84, 0.18, 0.16]),
   ]);
 
   /* 27) laundryRack: Commercial stacked washer-dryer silhouette + colorful laundry baskets */
   const laundryRack = mgRaw([
     paint(bx(1.32, 1.48, 0.62, 0, 0.74, 0.31), [0.92, 0.94, 0.96]),
-    paint(cyl(0.22, 0.22, 0.06, 6).rotateX(Math.PI / 2).translate(-0.34, 0.48, 0.64), [0.22, 0.32, 0.42]),
-    paint(cyl(0.22, 0.22, 0.06, 6).rotateX(Math.PI / 2).translate(0.34, 0.48, 0.64), [0.22, 0.32, 0.42]),
-    paint(cyl(0.22, 0.22, 0.06, 6).rotateX(Math.PI / 2).translate(-0.34, 1.12, 0.64), [0.22, 0.32, 0.42]),
-    paint(cyl(0.22, 0.22, 0.06, 6).rotateX(Math.PI / 2).translate(0.34, 1.12, 0.64), [0.22, 0.32, 0.42]),
+    localCyl(0.22, 0.22, 0.06, 6, -0.34, 0.48, 0.64, Math.PI / 2, 0, 0, [0.22, 0.32, 0.42]),
+    localCyl(0.22, 0.22, 0.06, 6,  0.34, 0.48, 0.64, Math.PI / 2, 0, 0, [0.22, 0.32, 0.42]),
+    localCyl(0.22, 0.22, 0.06, 6, -0.34, 1.12, 0.64, Math.PI / 2, 0, 0, [0.22, 0.32, 0.42]),
+    localCyl(0.22, 0.22, 0.06, 6,  0.34, 1.12, 0.64, Math.PI / 2, 0, 0, [0.22, 0.32, 0.42]),
     white(bx(0.46, 0.34, 0.38, -0.40, 0.17, 0.95)),
     paint(bx(0.44, 0.32, 0.36, 0.22, 0.16, 0.98), [0.92, 0.42, 0.56]),
   ]);
@@ -383,9 +370,9 @@ export function createExtraArchGeometries() {
     paint(bx(0.95, 0.15, 0.19, 0.00, 0.075, 0), [0.95, 0.78, 0.12]),
   ]);
 
-  /* 30) bollard: Cylindrical stainless/safety sidewalk bollard with reflective collar */
+  /* 30) bollard: Cylindrical stainless/safety sidewalk bollard (embedded cleanly to -0.15 m!) */
   const bollard = mgRaw([
-    white(cyl(0.08, 0.085, 0.82, 5, 0, 0.41, 0)),
+    white(cyl(0.08, 0.085, 0.82 - EMB, 5, 0, (0.82 + EMB) * 0.5, 0)),
     paint(cyl(0.088, 0.088, 0.11, 5, 0, 0.68, 0), [0.96, 0.80, 0.14]),
   ]);
 
@@ -401,9 +388,9 @@ export function createExtraArchGeometries() {
   ];
   const gateSlider = mgWhite(gateParts);
 
-  /* 32) guardBooth: Indonesian Pos Satpam / Parking Gate Booth (1.6x2.35x1.5m, sliding dark window + visor + safety plinth) */
+  /* 32) guardBooth: Indonesian Pos Satpam / Parking Gate Booth (grounded safety plinth -> -0.15 m!) */
   const guardBooth = mgRaw([
-    paint(bx(1.68, 0.20, 1.58, 0, 0.10, 0), [0.22, 0.23, 0.25]),
+    paint(bx(1.68, 0.20 - EMB, 1.58, 0, (0.20 + EMB) * 0.5, 0), [0.22, 0.23, 0.25]),
     paint(bx(1.66, 0.08, 1.56, 0, 0.22, 0), [0.95, 0.78, 0.12]),
     white(bx(1.54, 1.02, 1.44, 0, 0.77, 0)),
     paint(bx(1.58, 0.88, 1.48, 0, 1.68, 0), [0.10, 0.16, 0.24]),
@@ -411,22 +398,26 @@ export function createExtraArchGeometries() {
     white(bx(1.96, 0.08, 1.92, 0, 2.32, 0.08)),
   ]);
 
-  /* 33) spandekCanopy: Deep West-Jakarta arterial ruko galvanized pipe truss + sloped spandek roof (unit W x 1 x D, wall at z=0) */
-  const spandekSheet = bx(1.0, 0.055, 1.04, 0, 0.02, 0.50);
-  spandekSheet.rotateX(0.14);
+  /* 33) spandekCanopy: Galvanized pipe truss + sloped spandek roof + exact point-to-point rafters & knee-braces (wall at z=0) */
+  const spandekSheet = localBox(1.02, 0.050, 1.06, 0, -0.02, 0.50, 0.14, 0, 0, [1, 1, 1]);
   const spandekCanopy = mgRaw([
-    white(spandekSheet),
-    paint(bx(1.0, 0.07, 0.06, 0, -0.09, 0.98), METAL),
-    paint(bx(0.05, 0.07, 1.0, -0.46, -0.05, 0.50), METAL),
-    paint(bx(0.05, 0.07, 1.0,  0.46, -0.05, 0.50), METAL),
-    paint(bx(0.04, 0.06, 1.0,  0.00, -0.05, 0.50), METAL),
-    paint(bx(0.04, 0.04, 0.72, -0.46, -0.32, 0.34).rotateX(-0.55), METAL),
-    paint(bx(0.04, 0.04, 0.72,  0.46, -0.32, 0.34).rotateX(-0.55), METAL),
+    spandekSheet,
+    paint(bx(1.02, 0.10, 0.08, 0, 0.00, 0.01), METAL),          // wall anchor ledger embedded at z=0
+    paint(bx(1.02, 0.08, 0.06, 0, -0.11, 0.98), METAL),         // front eaves gutter beam
+    // Sloped rafters flush beneath sloped spandek sheet (zero detachment or roof skewering!)
+    strutBetween([-0.46, 0.01, 0.02], [-0.46, -0.12, 0.98], 0.045, 0.060, METAL),
+    strutBetween([ 0.00, 0.01, 0.02], [ 0.00, -0.12, 0.98], 0.040, 0.055, METAL),
+    strutBetween([ 0.46, 0.01, 0.02], [ 0.46, -0.12, 0.98], 0.045, 0.060, METAL),
+    // Wall gusset baseplates + exact point-to-point diagonal knee-braces anchored from wall up to rafters
+    paint(bx(0.08, 0.12, 0.05, -0.46, -0.52, 0.01), METAL),
+    paint(bx(0.08, 0.12, 0.05,  0.46, -0.52, 0.01), METAL),
+    strutBetween([-0.46, -0.52, 0.02], [-0.46, -0.09, 0.68], 0.042, 0.042, METAL),
+    strutBetween([ 0.46, -0.52, 0.02], [ 0.46, -0.09, 0.68], 0.042, 0.042, METAL),
   ]);
 
-  /* 34) fuelPumpIsland: Raised SPBU island curb + twin double-sided dispensers + U-bollards (centered) */
+  /* 34) fuelPumpIsland: Raised SPBU island curb (embedded to -0.15 m!) + twin double-sided dispensers + U-bollards */
   const fuelPumpIsland = mgRaw([
-    paint(bx(1.45, 0.20, 4.40, 0, 0.10, 0), [0.56, 0.58, 0.60]),
+    paint(bx(1.45, 0.20 - EMB, 4.40, 0, (0.20 + EMB) * 0.5, 0), [0.56, 0.58, 0.60]),
     paint(bx(1.49, 0.08, 4.44, 0, 0.16, 0), [0.95, 0.78, 0.12]),
     ...[-1.05, 1.05].flatMap(oz => [
       paint(bx(0.76, 1.65, 0.52, 0, 1.02, oz), WHITE),
@@ -436,23 +427,22 @@ export function createExtraArchGeometries() {
     ...[-1.98, 1.98].map(oz => paint(cyl(0.07, 0.07, 0.92, 5, 0, 0.56, oz), [0.88, 0.16, 0.14])),
   ]);
 
-  /* 35) priceTotem: Tall SPBU LED price monolith totem (1.45x6.4x0.36m, centered) */
+  /* 35) priceTotem: Tall SPBU LED price monolith totem (base embedded to -0.15 m!) */
   const priceTotem = mgRaw([
-    paint(bx(1.60, 0.35, 0.58, 0, 0.175, 0), [0.34, 0.35, 0.37]),
+    paint(bx(1.60, 0.35 - EMB, 0.58, 0, (0.35 + EMB) * 0.5, 0), [0.34, 0.35, 0.37]),
     paint(bx(1.38, 4.45, 0.34, 0, 2.58, 0), [0.18, 0.19, 0.22]),
     white(bx(1.44, 1.55, 0.38, 0, 5.58, 0)),
     ...[1.4, 2.2, 3.0, 3.8].map(py => paint(bx(1.16, 0.38, 0.38, 0, py, 0), [0.96, 0.80, 0.12])),
   ]);
 
-  /* 36) busShelterBay: Terminal Grogol corrugated AKAP passenger shelter + red kiosk bay + metal bench (centered) */
-  const shRoof = bx(8.6, 0.14, 3.4, 0, 3.15, 0);
-  shRoof.rotateX(0.10);
+  /* 36) busShelterBay: Terminal Grogol corrugated AKAP passenger shelter (local roof pitch + grounded slab/posts to -0.15 m!) */
+  const shRoof = localBox(8.6, 0.14, 3.4, 0, 3.08, 0, 0.10, 0, 0, [0.46, 0.50, 0.54]);
   const busShelterBay = mgRaw([
-    paint(bx(8.4, 0.18, 3.2, 0, 0.09, 0), [0.58, 0.58, 0.56]),
-    paint(shRoof, [0.46, 0.50, 0.54]),
-    ...[-3.8, -1.2, 1.4, 3.8].map(ox => paint(cyl(0.08, 0.09, 3.05, 5, ox, 1.58, -1.15), [0.22, 0.44, 0.32])),
-    ...[-3.8, 3.8].map(ox => paint(cyl(0.08, 0.09, 2.85, 5, ox, 1.48, 1.15), [0.22, 0.44, 0.32])),
-    // Corrugated red ticket booth on left end (Terminal Grogol photo grogol_wm_1.jpg!)
+    paint(bx(8.4, 0.18 - EMB, 3.2, 0, (0.18 + EMB) * 0.5, 0), [0.58, 0.58, 0.56]),
+    shRoof,
+    ...[-3.8, -1.2, 1.4, 3.8].map(ox => paint(cyl(0.08, 0.09, 3.14 - EMB, 5, ox, (3.14 + EMB) * 0.5, -1.15), [0.22, 0.44, 0.32])),
+    ...[-3.8, 3.8].map(ox => paint(cyl(0.08, 0.09, 2.91 - EMB, 5, ox, (2.91 + EMB) * 0.5, 1.15), [0.22, 0.44, 0.32])),
+    // Corrugated red ticket booth on left end
     white(bx(2.4, 2.55, 1.95, -2.65, 1.44, -0.25)),
     paint(bx(1.45, 0.95, 0.08, -2.65, 1.58, 0.74), [0.12, 0.16, 0.22]),
     // Green tubular steel passenger bench on right side
@@ -460,14 +450,195 @@ export function createExtraArchGeometries() {
     paint(bx(4.4, 0.42, 0.07, 1.35, 0.78, -0.92), [0.16, 0.48, 0.32]),
   ]);
 
-  /* 37) overheadCablePole: Concrete Jakarta PLN/Telkom pole + crossarm + junction box + cable coil (9.2m tall, centered) */
+  /* 37) overheadCablePole: Concrete Jakarta PLN/Telkom pole (embedded to -0.15 m!) + crossarm + junction box + cable coil */
   const overheadCablePole = mgRaw([
-    paint(cyl(0.11, 0.17, 9.2, 6, 0, 4.6, 0), [0.62, 0.61, 0.58]),
+    paint(cyl(0.11, 0.17, 9.2 - EMB, 6, 0, (9.2 + EMB) * 0.5, 0), [0.62, 0.61, 0.58]),
     paint(bx(1.65, 0.10, 0.10, 0, 8.75, 0), METAL),
     paint(bx(1.35, 0.09, 0.09, 0, 7.85, 0), METAL),
-    // Coiled black fiber-optic cable bundle + weathered cream PLN junction box (kt_wm_2.jpg!)
-    paint(cyl(0.32, 0.32, 0.18, 8).rotateX(Math.PI / 2).translate(0.18, 6.95, 0.22), [0.12, 0.13, 0.14]),
+    // Coiled black fiber-optic cable bundle + weathered cream PLN junction box
+    localCyl(0.32, 0.32, 0.18, 8, 0.18, 6.95, 0.22, Math.PI / 2, 0, 0, [0.12, 0.13, 0.14]),
     paint(bx(0.42, 0.58, 0.32, 0, 3.35, 0.24), [0.84, 0.80, 0.70]),
+  ]);
+
+  /* 38) archM3d: Sculpted 3D Golden Arches `M` extrusion (McDonald's corner, fascia & pylon crown! x in [-0.5..0.5], y in [0..1]) */
+  const GOLD_M = [1.00, 0.80, 0.08];
+  const archParts = [];
+  for (const side of [-1, 1]) {
+    const segs = 10;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs; // 0 = outer foot, 1 = center junction
+      const x = side * (0.44 * (1 - t) + 0.03 * t);
+      const y = 0.04 + 0.90 * Math.sin(t * Math.PI * 0.86) + (t > 0.7 ? (1 - t) * 0.15 : 0);
+      pts.push([x, Math.min(0.96, y)]);
+    }
+    for (let i = 0; i < segs; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      const dx = x1 - x0, dy = y1 - y0, segL = Math.hypot(dx, dy) + 0.045;
+      archParts.push(localBox(segL, 0.115, 0.20, (x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.10, 0, 0, Math.atan2(dy, dx), GOLD_M));
+    }
+  }
+  archParts.push(paint(bx(0.08, 0.12, 0.12, -0.34, 0.38, 0.0), DARK));
+  archParts.push(paint(bx(0.08, 0.12, 0.12,  0.34, 0.38, 0.0), DARK));
+  const archM3d = mgRaw(archParts);
+
+  /* 39) sirenDisc: Illuminated 3D Emerald Starbucks Siren Medallion (facing +z, base y=0, dia=1.0) */
+  const SBX_GRN = [0.00, 0.44, 0.29];
+  const sirenDisc = mgRaw([
+    localCyl(0.50, 0.50, 0.16, 12, 0, 0.50, 0.08, Math.PI / 2, 0, 0, DARK),
+    localCyl(0.45, 0.45, 0.18, 12, 0, 0.50, 0.09, Math.PI / 2, 0, 0, SBX_GRN),
+    localCyl(0.28, 0.28, 0.20, 10, 0, 0.50, 0.095, Math.PI / 2, 0, 0, WHITE),
+    localCyl(0.18, 0.18, 0.21, 8, 0, 0.48, 0.10, Math.PI / 2, 0, 0, SBX_GRN),
+    paint(bx(0.14, 0.14, 0.215, 0, 0.66, 0.10), WHITE),
+  ]);
+
+  /* 40) miniSideProps: Alfamart/Indomaret side-terrace 4-seat stainless waiting bench + portable red-black backup genset */
+  const CHROME = [0.76, 0.79, 0.83];
+  const GEN_RED = [0.78, 0.12, 0.14];
+  const miniSideProps = mgRaw([
+    paint(bx(1.85, 0.06, 0.44, -0.45, 0.44, 0.28), CHROME),
+    paint(bx(1.85, 0.42, 0.05, -0.45, 0.68, 0.08), CHROME),
+    paint(bx(1.70, 0.06, 0.06, -0.45, 0.36, 0.26), DARK),
+    ...[-1.25, -0.45, 0.35].map(lx => paint(bx(0.06, 0.42, 0.40, lx, 0.21, 0.28), DARK)),
+    paint(bx(0.68, 0.52, 0.50, 0.92, 0.36, 0.32), GEN_RED),
+    paint(bx(0.72, 0.04, 0.54, 0.92, 0.64, 0.32), DARK),
+    paint(bx(0.72, 0.04, 0.54, 0.92, 0.10, 0.32), DARK),
+    paint(bx(0.05, 0.56, 0.05, 0.58, 0.36, 0.08), DARK),
+    paint(bx(0.05, 0.56, 0.05, 1.26, 0.36, 0.08), DARK),
+    paint(bx(0.05, 0.56, 0.05, 0.58, 0.36, 0.56), DARK),
+    paint(bx(0.05, 0.56, 0.05, 1.26, 0.36, 0.56), DARK),
+    localCyl(0.11, 0.11, 0.07, 6, 0.66, 0.11, 0.58, Math.PI / 2, 0, 0, DARK),
+    localCyl(0.11, 0.11, 0.07, 6, 1.18, 0.11, 0.58, Math.PI / 2, 0, 0, DARK),
+  ]);
+
+  /* 41) alfaPylonRig: Authentic Alfamart Red L-Pole Pylon (grounded plinth -> -0.15 m + exact point-to-point diagonal gusset!) */
+  const ALFA_RED = [0.82, 0.12, 0.14];
+  const ALFA_YEL = [0.96, 0.78, 0.10];
+  const alfaPylonRig = mgRaw([
+    // Concrete footing plinth embedded cleanly to -0.15 m + main crimson steel pole on right flank (+0.86)
+    paint(bx(0.48, 0.24 - EMB, 0.48, 0.86, (0.24 + EMB) * 0.5, 0), [0.42, 0.43, 0.45]),
+    paint(cyl(0.075, 0.09, 4.65, 7, 0.86, 2.38, 0), ALFA_RED),
+    // Lower yellow painted stripe on pole base + upper cantilevered horizontal arm & exact point-to-point gusset brace!
+    paint(cyl(0.088, 0.094, 0.85, 7, 0.86, 0.65, 0), ALFA_YEL),
+    paint(bx(1.66, 0.10, 0.10, 0.04, 3.16, 0), ALFA_RED),
+    strutBetween([0.84, 2.66, 0], [0.36, 3.16, 0], 0.075, 0.075, ALFA_RED),
+    // Red-framed lightbox cabinet (front & back BrandSign faces mount at z = +/-0.145, center y = 3.98, 1.56 x 1.32m)
+    paint(bx(1.68, 1.44, 0.24, 0.0, 3.98, 0), ALFA_RED),
+    // Clamped lower `PROMO HEMAT` standing metal frame
+    paint(bx(0.78, 1.32, 0.08, 0.42, 1.02, 0), DARK),
+    paint(bx(0.70, 0.24, 0.10, 0.42, 1.54, 0), [0.16, 0.48, 0.22]),
+    paint(bx(0.70, 0.94, 0.10, 0.42, 0.94, 0), [0.96, 0.90, 0.44]),
+    paint(bx(0.62, 0.22, 0.11, 0.42, 1.24, 0), ALFA_RED),
+  ]);
+
+  /* 42) indoPylonRig: Authentic Indomaret Silver T-Pole Pylon (grounded plinth -> -0.15 m!) + cradle + lightbox + mid-pole ATM blade */
+  const GALV = [0.74, 0.77, 0.80];
+  const indoPylonRig = mgRaw([
+    paint(bx(0.46, 0.22 - EMB, 0.46, 0, (0.22 + EMB) * 0.5, 0), [0.44, 0.45, 0.46]),
+    paint(cyl(0.075, 0.09, 3.25, 7, 0, 1.66, 0), GALV),
+    paint(bx(1.96, 0.08, 0.08, 0, 3.20, 0), GALV),
+    paint(bx(0.08, 1.02, 0.08, 0.98, 3.68, 0), GALV),
+    paint(bx(1.94, 0.98, 0.22, 0, 3.74, 0), WHITE),
+    paint(bx(0.56, 0.48, 0.10, -0.34, 2.38, 0), WHITE),
+    paint(bx(0.48, 0.14, 0.11, -0.34, 2.48, 0), [0.08, 0.34, 0.72]),
+  ]);
+
+  /* 43) rearService: Back-of-house steel service door + exhaust vent hood + dual AC condenser cages + utility pipe */
+  const rearService = mgRaw([
+    paint(bx(1.06, 2.15, 0.10, -0.85, 1.075, 0.05), [0.36, 0.39, 0.43]),
+    paint(bx(1.24, 0.14, 0.48, -0.85, 2.22, 0.24), DARK),
+    paint(bx(0.68, 0.56, 0.36, 0.55, 2.48, 0.18), METAL),
+    paint(bx(0.32, 1.35, 0.26, 0.55, 3.25, 0.13), GALV),
+    paint(bx(0.82, 0.54, 0.32, 0.65, 1.10, 0.16), WHITE),
+    paint(bx(0.82, 0.54, 0.32, 0.65, 1.78, 0.16), WHITE),
+    paint(bx(0.36, 0.36, 0.34, 0.48, 1.10, 0.17), DARK),
+    paint(bx(0.36, 0.36, 0.34, 0.48, 1.78, 0.17), DARK),
+  ]);
+
+  /* 44) cantileverVisor: Tectonic cantilevered entrance visor canopy with exact point-to-point stainless tension tie-rods! */
+  const cantileverVisor = mgRaw([
+    paint(bx(1.02, 0.18, 0.10, 0, 0.09, 0.01), DARK),                                    // wall ledger embedded -0.04 into wall
+    white(bx(1.00, 0.14, 1.02, 0, 0.09, 0.49)),                                          // perimeter cantilevered fascia slab
+    paint(bx(0.92, 0.05, 0.88, 0, 0.025, 0.50), DARK),                                   // recessed underside soffit
+    paint(bx(0.06, 0.10, 0.10, -0.36, 0.62, 0.02), DARK),                                // left wall tension anchor gusset
+    paint(bx(0.06, 0.10, 0.10,  0.36, 0.62, 0.02), DARK),                                // right wall tension anchor gusset
+    // Exact point-to-point tension tie-rods sloping DOWNWARD from wall anchor (y=0.62, z=0.05) to outer slab tip (y=0.15, z=0.90)!
+    tubeBetween([-0.36, 0.62, 0.05], [-0.36, 0.15, 0.90], 0.020, 6, METAL),
+    tubeBetween([ 0.36, 0.62, 0.05], [ 0.36, 0.15, 0.90], 0.020, 6, METAL),
+  ]);
+
+  /* 45) carportCanopy: Grounded Jakarta hollow-steel carport (local roof pitch + plinth boots embedded to -0.15 m!) */
+  const cpRoof = localBox(1.02, 0.032, 1.04, 0, 0.965, 0.50, 0.05, 0, 0, [1, 1, 1]);
+  const carportCanopy = mgRaw([
+    paint(bx(1.02, 0.075, 0.08, 0, 0.96, 0.01), DARK),                                   // wall-embedded steel ledger
+    paint(bx(1.04, 0.085, 0.06, 0, 0.91, 0.99), DARK),                                   // front hollow-steel rain fascia
+    paint(bx(0.04, 0.055, 0.98, -0.46, 0.94, 0.50), DARK),                               // left rafter
+    paint(bx(0.04, 0.055, 0.98,  0.00, 0.94, 0.50), DARK),                               // center rafter
+    paint(bx(0.04, 0.055, 0.98,  0.46, 0.94, 0.50), DARK),                               // right rafter
+    cpRoof,                                                                              // tinted polycarbonate / spandek sheet
+    paint(bx(0.045, 0.92, 0.045, -0.45, 0.46, 0.95), DARK),                              // left grounded hollow-steel column
+    paint(bx(0.045, 0.92, 0.045,  0.45, 0.46, 0.95), DARK),                              // right grounded hollow-steel column
+    paint(bx(0.095, 0.14 - EMB, 0.095, -0.45, (0.14 + EMB) * 0.5, 0.95), [0.36, 0.37, 0.39]), // left concrete plinth boot
+    paint(bx(0.095, 0.14 - EMB, 0.095,  0.45, (0.14 + EMB) * 0.5, 0.95), [0.36, 0.37, 0.39]), // right concrete plinth boot
+  ]);
+
+  /* 46) patioDeck: Raised cafe outdoor timber deck (kerb embedded to -0.15 m!) + integrated stone planter boxes & shrubs */
+  const patioDeck = mgRaw([
+    paint(bx(1.00, 0.14 - EMB, 1.00, 0, (0.14 + EMB) * 0.5, 0.50), [0.22, 0.23, 0.25]),  // grounded steel edge kerb
+    paint(bx(0.96, 0.05, 0.96, 0, 0.165, 0.50), WOOD),                                   // warm teak deck planks
+    paint(bx(0.24, 0.36, 0.22, -0.36, 0.36, 0.86), [0.80, 0.78, 0.73]),
+    paint(bx(0.24, 0.36, 0.22,  0.36, 0.36, 0.86), [0.80, 0.78, 0.73]),
+    paint(bx(0.21, 0.28, 0.18, -0.36, 0.64, 0.86), LEAF),
+    paint(bx(0.21, 0.28, 0.18,  0.36, 0.64, 0.86), LEAF_HI),
+    paint(bx(0.025, 1.18, 0.025, -0.47, 0.76, 0.94), DARK),
+    paint(bx(0.025, 1.18, 0.025,  0.47, 0.76, 0.94), DARK),
+    white(bx(0.96, 0.025, 0.025,  0.00, 1.32, 0.94)),
+  ]);
+
+  /* 47) gonjongCap: Authentic Minangkabau curved horn-gable architectural roof ornament (`Atap Gonjong` for RM Padang!) */
+  const gjSh = new THREE.Shape();
+  gjSh.moveTo(-0.52, 0);
+  gjSh.lineTo(0.52, 0);
+  gjSh.quadraticCurveTo(0.32, 0.28, 0.44, 0.96);
+  gjSh.quadraticCurveTo(0.16, 0.42, 0.0, 0.58);
+  gjSh.quadraticCurveTo(-0.16, 0.42, -0.44, 0.96);
+  gjSh.quadraticCurveTo(-0.32, 0.28, -0.52, 0);
+  gjSh.closePath();
+  const gjGeo = new THREE.ExtrudeGeometry(gjSh, { depth: 0.72, bevelEnabled: false, curveSegments: 5 });
+  gjGeo.translate(0, 0, -0.58);
+  gjGeo.deleteAttribute('uv');
+  const gonjongCap = mgRaw([
+    white(gjGeo.index ? gjGeo.toNonIndexed() : gjGeo),
+    paint(bx(1.06, 0.09, 0.78, 0, 0.045, -0.22), [0.88, 0.70, 0.16]),
+  ]);
+
+  /* 48) floodStep: Authentic Jakarta kampung concrete stepped flood threshold (embedded cleanly to -0.15 m!) */
+  const floodStep = mgRaw([
+    paint(bx(1.00, 0.18 - EMB, 0.65, 0, (0.18 + EMB) * 0.5, 0.325), [0.64, 0.63, 0.60]),
+    paint(bx(0.88, 0.18, 0.38, 0, 0.27, 0.19), [0.72, 0.71, 0.68]),
+    paint(bx(0.08, 0.42 - EMB, 0.68, -0.48, (0.42 + EMB) * 0.5, 0.34), [0.56, 0.55, 0.53]),
+    paint(bx(0.08, 0.42 - EMB, 0.68,  0.48, (0.42 + EMB) * 0.5, 0.34), [0.56, 0.55, 0.53]),
+  ]);
+
+  /* 49) villaGatePost: Monumental Menteng/Kebayoran estate stone gate pier (granite plinth embedded to -0.15 m!) */
+  const villaGatePost = mgRaw([
+    paint(bx(0.68, 0.24 - EMB, 0.68, 0, (0.24 + EMB) * 0.5, 0), [0.30, 0.31, 0.33]), // dark granite plinth base
+    white(bx(0.56, 1.98, 0.56, 0, 1.23, 0)),                                         // travertine/stone shaft
+    paint(bx(0.68, 0.14, 0.68, 0, 2.28, 0), [0.34, 0.35, 0.38]),                     // overhanging beveled cap
+    paint(bx(0.24, 0.28, 0.24, 0, 2.49, 0), DARK),                                   // lantern cage
+    paint(bx(0.16, 0.18, 0.16, 0, 2.48, 0), [1.00, 0.86, 0.56]),                     // warm glowing estate lamp
+    paint(bx(0.32, 0.18, 0.05, 0, 1.52, 0.30), [0.78, 0.62, 0.28]),                  // brass house-number plaque
+  ]);
+
+  /* 50) kampungLoteng: Makeshift 2F kampung cantilevered timber/zinc loft extension (local roof pitch + exact knee struts!) */
+  const kRoof = localBox(1.08, 0.05, 1.15, 0, 0.99, 0.52, 0.14, 0, 0, [0.54, 0.50, 0.47]);
+  const kampungLoteng = mgRaw([
+    white(bx(0.96, 0.94, 0.92, 0, 0.48, 0.42)),                                      // main cantilevered loft embedded -0.04 into wall
+    kRoof,                                                                           // weathered corrugated zinc roof skirt
+    paint(bx(0.56, 0.34, 0.06, 0, 0.56, 0.89), [0.14, 0.15, 0.17]),                  // dark louvered air vent / window
+    paint(bx(0.60, 0.05, 0.10, 0, 0.74, 0.90), WOOD),                                // timber lintel
+    strutBetween([-0.42, -0.42, 0.00], [-0.42, 0.02, 0.78], 0.032, 0.032, DARK),     // left structural diagonal strut
+    strutBetween([ 0.42, -0.42, 0.00], [ 0.42, 0.02, 0.78], 0.032, 0.032, DARK),     // right structural diagonal strut
   ]);
 
   return {
@@ -477,6 +648,8 @@ export function createExtraArchGeometries() {
     parkedCar, motoSingle, atmBooth, pharmCross, aquaLpgStack, crateRack,
     tireRack, laundryRack, plnMeter, wheelStop, bollard, gateSlider,
     guardBooth, spandekCanopy, fuelPumpIsland, priceTotem, busShelterBay, overheadCablePole,
+    archM3d, sirenDisc, miniSideProps, alfaPylonRig, indoPylonRig, rearService, cantileverVisor,
+    carportCanopy, patioDeck, gonjongCap, floodStep, villaGatePost, kampungLoteng,
   };
 }
 
@@ -519,47 +692,19 @@ export const EXTRA_LODC = (GPU) => ({
   priceTotem:   [0.52, 420, GPU.tier >= 2, 0],
   busShelterBay:[0.58, 420, false, 1],
   overheadCablePole:[0.68, 420, false, 1],
-});
-
-export const EXTRA_CAPS = (T3) => ({
-  winShop:      T3(10000, 28000, 52000),
-  floodArm:     T3(2500, 7000, 14000),
-  banner:       T3(3500, 9000, 18000),
-  lollipop:     T3(1000, 2600, 5000),
-  cubeSign:     T3(800, 2000, 4000),
-  pylon:        T3(1400, 3800, 7200),
-  driveThru:    T3(400, 1200, 2400),
-  boomGate:     T3(600, 1800, 3400),
-  cart:         T3(1200, 3400, 6800),
-  bin:          T3(1800, 5200, 10000),
-  motoPark:     T3(2400, 6800, 13000),
-  umbrella:     T3(1200, 3600, 7200),
-  bistro:       T3(1800, 5200, 10000),
-  aframe:       T3(1400, 4000, 8000),
-  cone:         T3(1200, 3200, 6400),
-  trellis:      T3(1600, 4800, 9600),
-  wedge:        T3(2400, 6800, 14000),
-  gable:        T3(3000, 8400, 16000),
-  palmPot:      T3(2400, 6800, 13000),
-  flagPole:     T3(400, 1200, 2400),
-  parkedCar:    T3(2400, 6400, 12000),
-  motoSingle:   T3(2400, 6400, 12000),
-  atmBooth:     T3(800, 2200, 4400),
-  pharmCross:   T3(600, 1800, 3600),
-  aquaLpgStack: T3(1400, 4000, 8000),
-  crateRack:    T3(1400, 4000, 8000),
-  tireRack:     T3(800, 2400, 4800),
-  laundryRack:  T3(800, 2400, 4800),
-  plnMeter:     T3(2000, 5600, 11000),
-  wheelStop:    T3(2400, 6800, 13000),
-  bollard:      T3(2600, 7200, 14000),
-  gateSlider:   T3(2400, 6800, 13000),
-  guardBooth:   T3(400, 1200, 2400),
-  spandekCanopy:T3(1600, 4400, 8800),
-  fuelPumpIsland:T3(300, 900, 1800),
-  priceTotem:   T3(300, 900, 1800),
-  busShelterBay:T3(200, 600, 1200),
-  overheadCablePole:T3(800, 2200, 4400),
+  archM3d:      [0.52, 420, false, 1],
+  sirenDisc:    [0.58, 420, false, 1],
+  miniSideProps:[1.02, 420, false, 1],
+  alfaPylonRig: [0.55, 420, GPU.tier >= 2, 0],
+  indoPylonRig: [0.55, 420, GPU.tier >= 2, 0],
+  rearService:  [0.95, 420, false, 1],
+  cantileverVisor:[0.62, 420, false, 1],
+  carportCanopy:[0.72, 420, false, 1],
+  patioDeck:    [0.82, 420, false, 1],
+  gonjongCap:   [0.45, 420, GPU.tier >= 2, 0],
+  floodStep:    [1.10, 420, false, 1],
+  villaGatePost:[0.76, 420, false, 1],
+  kampungLoteng:[0.82, 420, false, 1],
 });
 
 export const EXTRA_ROOF_UNITS = [
@@ -567,9 +712,8 @@ export const EXTRA_ROOF_UNITS = [
   'motoPark', 'umbrella', 'bistro', 'aframe', 'cone', 'wedge', 'palmPot', 'flagPole',
   'parkedCar', 'motoSingle', 'aquaLpgStack', 'crateRack', 'tireRack', 'wheelStop', 'bollard',
   'guardBooth', 'fuelPumpIsland', 'priceTotem', 'busShelterBay', 'overheadCablePole',
+  'alfaPylonRig', 'indoPylonRig', 'villaGatePost',
 ];
-
-export const EXTRA_MACRO_MODS = ['wedge', 'gable'];
 
 export const EXTRA_MAT_KIND = {
   winShop:      'shopWin',
@@ -610,4 +754,17 @@ export const EXTRA_MAT_KIND = {
   priceTotem:   'prop',
   busShelterBay:'prop',
   overheadCablePole:'conc',
+  archM3d:      'prop',
+  sirenDisc:    'prop',
+  miniSideProps:'metal',
+  alfaPylonRig: 'prop',
+  indoPylonRig: 'prop',
+  rearService:  'metal',
+  cantileverVisor:'metal',
+  carportCanopy:'metal',
+  patioDeck:    'prop',
+  gonjongCap:   'conc',
+  floodStep:    'conc',
+  villaGatePost:'conc',
+  kampungLoteng:'conc',
 };

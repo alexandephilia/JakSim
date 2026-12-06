@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createTransJakartaNpcController } from './transjakarta-npc-events.js';
 import { createRailCrossingSystem } from './rail-crossings.js';
 import { initStationCommuterSim } from './station-commuter-sim.js';
+import { buildIndonesianTrainAssets } from './train-models.js';
 
 export async function initTrainsPedsLife(ctx) {
   const {
@@ -265,108 +266,6 @@ const RAIL_STATIONS = [];
   }
   const CH = MAIN.slice();
   const NCAR = 8, PITCH = 20.5, LEN = NCAR * PITCH, VMAX = 16.5, ACC = 0.75, DEC = 0.9;
-  /* ---- model: ex-JR 205 / Tokyo Metro bodi stainless 20 m, livery KAI Commuter (2020-): pita merah + garis putih & abu di bawah jendela,
-     garis merah di bawah atap, logo KAI Commuter di panel ujung dekat pintu, logo putih di muka. 4 pintu per sisi, AC atap, pantograf lengan tunggal */
-  const W = 1.42, SS = [0.74, 0.76, 0.78], SSD = [0.63, 0.65, 0.67], RED = [0.8, 0.08, 0.09], WHT = [0.94, 0.94, 0.92], DK = [0.15, 0.15, 0.17], DKG = [0.2, 0.21, 0.23],
-    GLS = [0.07, 0.09, 0.12], ROOF = [0.5, 0.51, 0.53], UND = [0.12, 0.12, 0.13], ACU = [0.68, 0.69, 0.71];
-  const SIDE_Y = [0.95, 1.25, 1.33, 1.6, 1.67, 1.78, 1.85, 2.58, 2.62, 2.78, 2.9, 2.98, 3.05];
-  const HALF = SIDE_Y.map(y => [W, y]); for (const a of [25, 50, 75]) { const t = a * Math.PI / 180; HALF.push([W - 0.33 + 0.33 * Math.cos(t), 3.05 + 0.33 * Math.sin(t)]); }
-  HALF.push([W - 0.33, 3.38], [0.6, 3.47]); const SEC = [...HALF, [0, 3.5], ...HALF.slice().reverse().map(([z, y]) => [-z, y])]; /* loop tertutup (z,y); tepi bawah menutup sendiri */
-  const MK = () => { const P = [], C = [], Lt = [], Mt = [], c3 = new THREE.Color();
-    const tri = (a, b, c, col, li, mt, out) => { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      if (out && nx * out[0] + ny * out[1] + nz * out[2] < 0) [b, c] = [c, b]; P.push(...a, ...b, ...c); c3.setRGB(col[0], col[1], col[2], THREE.SRGBColorSpace); for (let k = 0; k < 3; k++) { C.push(c3.r, c3.g, c3.b); Lt.push(li); Mt.push(mt); } };
-    const quad = (a, b, c, d, col, li, mt, out) => { tri(a, b, c, col, li, mt, out); tri(a, c, d, col, li, mt, out); };
-    const geo = (g, col, li = 0, mt = 0) => { if (g.index) g = g.toNonIndexed(); const p = g.attributes.position.array; c3.setRGB(col[0], col[1], col[2], THREE.SRGBColorSpace); for (let i = 0; i < p.length; i += 3) { P.push(p[i], p[i + 1], p[i + 2]); C.push(c3.r, c3.g, c3.b); Lt.push(li); Mt.push(mt); } };
-    const box = (w, h, d, x, y, z, col, li = 0, mt = 0) => geo(new THREE.BoxGeometry(w, h, d).translate(x, y, z), col, li, mt);
-    const rod = (x0, y0, x1, y1, z, t, col) => { const l = Math.hypot(x1 - x0, y1 - y0), g = new THREE.BoxGeometry(l, t, t); g.rotateZ(Math.atan2(y1 - y0, x1 - x0)); g.translate((x0 + x1) / 2, (y0 + y1) / 2, z); geo(g, col, 0, 1); };
-    const build = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-      g.setAttribute('aLight', new THREE.Float32BufferAttribute(Lt, 1)); g.setAttribute('aMat', new THREE.Float32BufferAttribute(Mt, 1)); g.computeVertexNormals(); return g; };
-    return { tri, quad, geo, box, rod, build }; };
-  /* mt: 0 cat/vinyl, 1 stainless, 2 kaca */
-  const sideCol = (seg, y) => { if (y > 3.05) return [ROOF, 0, 0];
-    if (seg === 'g' && y < 2.78) return [DK, 0, 0];
-    const b = y < 1.25 ? SS : y < 1.33 ? DK : y < 1.6 ? RED : y < 1.67 ? WHT : (y > 2.9 && y < 2.98) ? RED : null; if (b) return [b, 0, b === SS ? 1 : 0];
-    if (seg === 'w' && y > 1.78 && y < 2.62) return [GLS, 4, 2];
-    if (seg === 'd' && y < 2.78) return y > 1.85 && y < 2.58 ? [GLS, 4, 2] : [SSD, 0, 1];
-    return [SS, 0, 1]; };
-  const segs = cab => { const S = [], add = (a, b, t) => S.push([a, b, t]);
-    const winRun = (a, b) => { const w = (b - a - 0.6) / 2; add(a, a + 0.2, 'p'); add(a + 0.2, a + 0.2 + w, 'w'); add(a + 0.2 + w, a + 0.4 + w, 'p'); add(a + 0.4 + w, b - 0.2, 'w'); add(b - 0.2, b, 'p'); };
-    const door = c => { add(c - 0.65, c - 0.6, 'g'); add(c - 0.6, c + 0.6, 'd'); add(c + 0.6, c + 0.65, 'g'); };
-    if (cab) add(-10, -7.55, 'p'); else { add(-10, -9.65, 'p'); add(-9.65, -8.75, 'w'); add(-8.75, -7.55, 'p'); } /* kabin: panel ujung polos untuk logo */ door(-6.9); winRun(-6.25, -2.95); door(-2.3); winRun(-1.65, 1.65); door(2.3); winRun(2.95, 6.25); door(6.9);
-    if (cab) { add(7.55, 8.05, 'p'); add(8.05, 9.05, 'w'); add(9.05, 10, 'p'); } else add(7.55, 10, 'p'); return S; };
-  const carGeo = (cab, tail, panto) => { const B = MK();
-    for (const [x0, x1, t] of segs(cab)) for (let k = 0; k < SEC.length; k++) { const a = SEC[k], b = SEC[(k + 1) % SEC.length], ym = (a[1] + b[1]) / 2, zm = (a[0] + b[0]) / 2;
-      const [col, li, mt] = (a[1] === b[1] && a[1] < 1) ? [UND, 0, 0] : sideCol(t, ym); B.quad([x0, a[1], a[0]], [x1, a[1], a[0]], [x1, b[1], b[0]], [x0, b[1], b[0]], col, li, mt, [0, ym - 2.2, zm]); }
-    const fan = (x, sgn, colFn) => { for (let k = 0; k < SEC.length; k++) { const a = SEC[k], b = SEC[(k + 1) % SEC.length]; const [col, li, mt] = colFn((a[1] + b[1]) / 2); B.tri([x, 2.2, 0], [x, a[1], a[0]], [x, b[1], b[0]], col, li, mt, [sgn, 0, 0]); } };
-    fan(-10, -1, () => [SS, 0, 1]);
-    if (!cab) fan(10, 1, () => [SS, 0, 1]);
-    else { /* muka kabin: strip horizontal mengikuti level pita samping, jadi livery membungkus ke muka */
-      const fc = y => y < 1.25 ? [DKG, 0, 0] : y < 1.33 ? [DK, 0, 0] : y < 1.6 ? [RED, 0, 0] : y < 1.67 ? [WHT, 0, 0] : y < 1.78 ? [DKG, 0, 0] : y < 2.78 ? [GLS, 0, 2] : [DKG, 0, 0];
-      for (let k = 0; k < SIDE_Y.length - 1; k++) { const ya = SIDE_Y[k], yb = SIDE_Y[k + 1], [col, li, mt] = fc((ya + yb) / 2); B.quad([10, ya, -W], [10, ya, W], [10, yb, W], [10, yb, -W], col, li, mt, [1, 0, 0]); }
-      const RT = SEC.filter(([, y]) => y >= 3.05); for (let k = 0; k < RT.length - 1; k++) B.tri([10, 3.05, 0], [10, RT[k][1], RT[k][0]], [10, RT[k + 1][1], RT[k + 1][0]], ROOF, 0, 0, [1, 0, 0]);
-      for (const z of [-0.47, 0.47]) B.box(0.04, 0.98, 0.07, 10.02, 2.28, z, DKG);              /* pilar kaca muka (3 jendela) */
-      B.box(0.05, 0.15, 1.15, 10.02, 2.88, 0, [0.9, 0.55, 0.15], 3);                                /* papan tujuan LED oranye */
-      for (const z of [-1.05, 1.05]) B.box(0.05, 0.16, 0.34, 10.02, 1.46, z, tail ? [0.75, 0.75, 0.7] : [1, 0.97, 0.88], tail ? 0 : 1, 2); /* lampu utama */
-      for (const z of [-0.66, 0.66]) B.box(0.05, 0.12, 0.22, 10.02, 1.46, z, tail ? [0.9, 0.08, 0.06] : [0.35, 0.06, 0.05], tail ? 2 : 0, 2); /* lampu belakang */
-      B.box(0.3, 0.42, 2.6, 9.9, 0.62, 0, RED); B.box(0.3, 0.16, 0.3, 10.15, 0.82, 0, DK); }       /* skirt/cowcatcher + kopler */
-    for (const e of (cab ? [-1] : [-1, 1])) B.box(0.25, 2.1, 1.75, e * 10.125, 2.05, 0, DK);         /* bellow gangway: 0,25 m tiap ujung = celah 0,5 m */
-    B.box(17, 0.4, 2.5, 0, 0.75, 0, UND); for (const x of [-4.2, -1.2, 2.4, 4.8]) B.box(1.6 + (x % 2) * 0.3, 0.32, 2.62, x, 0.72, 0, [0.18, 0.18, 0.2]); /* rangka bawah + kotak peralatan */
-    for (const bx of [-7, 7]) { B.box(2.4, 0.22, 2.0, bx, 0.6, 0, UND); for (const z of [-0.97, 0.97]) B.box(2.6, 0.3, 0.14, bx, 0.42, z, [0.1, 0.1, 0.11]);
-      for (const ax of [-1.05, 1.05]) for (const z of [-0.74, 0.74]) B.geo(new THREE.CylinderGeometry(0.43, 0.43, 0.1, 12).rotateX(Math.PI / 2).translate(bx + ax, 0.33, z), [0.2, 0.19, 0.18], 0, 1); }
-    B.box(4.2, 0.34, 1.9, 0, 3.64, 0, ACU, 0, 1); B.box(3.4, 0.03, 1.4, 0, 3.82, 0, [0.32, 0.33, 0.35]); /* AC atap + kisi */
-    for (const x of [-6.5, 6.5]) B.box(0.9, 0.12, 0.7, x, 3.53, 0, ACU, 0, 1);
-    if (panto) { const px = 5.6; for (const z of [-0.5, 0.5]) for (const x of [px - 0.6, px + 0.6]) B.box(0.14, 0.22, 0.14, x, 3.6, z, [0.85, 0.85, 0.82]); /* isolator */
-      B.box(1.5, 0.08, 1.1, px, 3.74, 0, DK, 0, 1); for (const z of [-0.35, 0.35]) { B.rod(px - 0.5, 3.8, px + 0.9, 4.65, z, 0.07, DK); B.rod(px + 0.9, 4.65, px - 0.1, 5.3, z * 0.3, 0.05, DK); }
-      B.box(0.12, 0.06, 1.7, px - 0.1, 5.33, 0, [0.3, 0.3, 0.32], 0, 1); }
-    return B.build(); };
-  /* ---- logo KAI Commuter: path SVG resmi (Wikimedia Commons "Logo KAI Commuter.svg", public domain), 130,9 × 47,7.
-     Atlas: atas = berwarna (biru tua #2d2a70, oranye #ed6b23, merah #ed1c24) untuk sisi; bawah = siluet putih untuk muka */
-  const LOGO = [['m 23.054,28.747 h 6.61 l -1.516,-2.492 z m 3.858,-4.52 -6.87,-11.29 L 33.36,0 H 22.84 A 3.16,3.16 0 0 0 20.632,0.898 L 11.302,10.016 12.35,0 H 2.848 L 0.01,27.033 c -0.047,0.438 0.095,0.876 0.4,1.203 0.305,0.327 0.715,0.514 1.156,0.514 H 9.33 l 0.646,-6.07 2.865,-2.777 5.04,7.968 a 1.88,1.88 0 0 0 1.59,0.875 h 3.582 l 1.807,-3.603 z', '#2d2a70'],
-    ['m 32.64,28.747 12.87,-7.824 1.638,6.644 c 0.17,0.695 0.794,1.183 1.51,1.183 h 8.33 L 53.268,16.2 67.438,7.58 67.498,7 23.065,28.742 Z M 51.936,11.703 48.462,0 H 40.277 A 4.52,4.52 0 0 0 36.239,2.492 L 24.54,25.774 67.584,6.137 67.651,5.477 Z M 38.1,17.18 40.97,11.107 41.727,9.429 c 0.09,-0.2 0.298,-0.32 0.516,-0.3 0.218,0.02 0.4,0.175 0.454,0.387 l 1.312,5.323 z', '#ed6b23'],
-    ['M 62.384,0 A 4.52,4.52 0 0 0 57.892,4.048 L 57.312,9.574 67.654,5.478 68.218,0 Z m -7.082,28.747 h 9.95 l 2.18,-21.164 -10.588,6.443 z', '#2d2a70'],
-    ['m 53.257,47.102 q -2.635,0 -4.246,-1.757 -1.6,-1.757 -1.3,-4.598 0.318,-2.824 2.343,-4.598 2.043,-1.774 4.6,-1.774 2.342,0 3.62,1.188 1.296,1.188 1.52,2.86 l -2.318,0.706 q -0.142,-1.033 -0.9,-1.74 -0.745,-0.723 -2.192,-0.723 -1.498,0 -2.755,1.068 -1.24,1.068 -1.46,3.014 -0.2,1.86 0.77,2.945 0.997,1.085 2.565,1.085 1.43,0 2.357,-0.74 0.945,-0.74 1.352,-1.757 l 2.146,0.672 q -0.273,0.74 -0.783,1.447 -0.493,0.706 -1.234,1.326 -0.74,0.62 -1.818,1 -1.06,0.38 -2.282,0.38 z M 62.7,44.38 q 0.565,0.637 1.46,0.637 0.896,0 1.587,-0.637 0.7,-0.637 0.837,-1.774 0.128,-1.137 -0.437,-1.774 -0.548,-0.637 -1.444,-0.637 -0.896,0 -1.605,0.637 -0.692,0.637 -0.82,1.774 -0.128,1.137 0.42,1.774 z m -1.1,-4.994 q 1.418,-1.274 3.33,-1.274 1.912,0 3.025,1.274 1.13,1.274 0.912,3.22 -0.22,1.946 -1.637,3.22 -1.4,1.274 -3.312,1.274 -1.912,0 -3.043,-1.274 -1.114,-1.274 -0.895,-3.22 0.22,-1.946 1.62,-3.22 z', '#ed1c24'],
-    ['m 72.175,46.843 h -2.29 l 0.954,-8.473 h 2.187 l -0.116,1.033 q 0.393,-0.586 1.138,-0.93 0.745,-0.344 1.485,-0.344 1.843,0 2.355,1.412 1.072,-1.412 2.846,-1.412 1.292,0 2.08,0.81 0.804,0.81 0.624,2.41 l -0.62,5.494 h -2.222 l 0.566,-5.03 q 0.08,-0.723 -0.25,-1.154 -0.31,-0.448 -1.07,-0.448 -0.706,0 -1.19,0.482 -0.485,0.482 -0.564,1.188 l -0.56,4.96 h -2.273 l 0.566,-5.03 q 0.08,-0.723 -0.25,-1.154 -0.328,-0.448 -1.07,-0.448 -0.723,0 -1.208,0.482 -0.483,0.465 -0.564,1.188 z', '#ed1c24', [0, 14.947]],
-    ['m 105.255,46.843 q -0.03,-0.344 0.034,-0.913 -0.4,0.568 -1.08,0.86 -0.668,0.276 -1.392,0.276 -1.498,0 -2.253,-0.947 -0.753,-0.964 -0.592,-2.394 l 0.603,-5.356 h 2.3 l -0.55,4.9 q -0.085,0.758 0.256,1.24 0.344,0.465 1.102,0.465 0.74,0 1.222,-0.448 0.483,-0.465 0.568,-1.223 l 0.555,-4.926 h 2.3 l -0.782,6.94 q -0.1,0.8 -0.087,1.533 z m 8.298,-11.005 -0.285,2.532 h 1.705 l -0.23,2.032 h -1.705 l -0.4,3.548 q -0.06,0.534 0.156,0.758 0.216,0.224 0.733,0.224 0.465,0 0.714,-0.07 l -0.213,1.894 q -0.523,0.207 -1.315,0.207 -1.24,0 -1.886,-0.7 -0.644,-0.706 -0.506,-1.93 l 0.444,-3.944 h -1.533 l 0.23,-2.032 h 0.43 q 0.637,0 1.005,-0.362 0.387,-0.38 0.455,-0.982 l 0.134,-1.188 z m 4.27,5.804 h 3.8 q 0.045,-0.706 -0.383,-1.188 -0.4,-0.482 -1.323,-0.482 -0.827,0 -1.402,0.517 -0.575,0.517 -0.68,1.154 z m 3.765,2.204 1.848,0.568 q -0.476,1.17 -1.578,1.93 -1.084,0.758 -2.583,0.758 -1.826,0 -2.962,-1.223 -1.135,-1.24 -0.902,-3.307 0.22,-1.963 1.6,-3.203 1.382,-1.257 3.07,-1.257 1.963,0 2.934,1.17 0.988,1.17 0.757,3.22 -0.016,0.138 -0.052,0.3 -0.02,0.172 -0.03,0.276 l -0.03,0.12 h -6.062 q -0.06,0.827 0.5,1.378 0.558,0.55 1.42,0.55 1.464,0 2.074,-1.292 z m 9.315,-5.51 -0.26,2.308 q -0.337,-0.07 -0.68,-0.07 -0.982,0 -1.648,0.568 -0.665,0.55 -0.808,1.826 l -0.436,3.875 h -2.3 l 0.954,-8.473 h 2.222 l -0.142,1.257 q 0.77,-1.326 2.56,-1.326 0.2,0 0.53,0.034 z', '#ed1c24']];
-  const logoTex = (() => { const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 768; const c = cv.getContext('2d'), s = 1000 / 131;
-    for (const half of [0, 1]) for (const [d, col, offs = [0]] of LOGO) for (const ox of offs) { c.save(); c.translate(12 + ox * s, half * 384 + 10); c.scale(s, s); c.fillStyle = half ? '#ffffff' : col; c.fill(new Path2D(d)); c.restore(); }
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); return t; })();
-  const decalGeo = cab => { const gs = [], LW = 1.5, LH = LW * 47.7 / 131, uvRemap = (g, white) => { const uv = g.attributes.uv, v0 = white ? 1 - 758 / 768 : 1 - 374 / 768; for (let i = 0; i < uv.count; i++) uv.setXY(i, (12 + uv.getX(i) * 1000) / 1024, v0 + uv.getY(i) * 364 / 768); return g; };
-    for (const sd of [1, -1]) { const g = uvRemap(new THREE.PlaneGeometry(LW, LH), 0); if (sd < 0) g.rotateY(Math.PI); g.translate(cab ? -8.78 : 8.78, 2.2, sd * (W + 0.012)); gs.push(g); }
-    if (cab) { const g = uvRemap(new THREE.PlaneGeometry(0.78, 0.78 * 47.7 / 131), 1); g.rotateY(Math.PI / 2); g.translate(10.012, 1.1, 0); gs.push(g); }
-    return mergeGeometries(gs); };
-  /* ---- logo resmi PT KAI (biru #2d2a70 + oranye #ed6b23) untuk Lokomotif CC206 & Kereta Eksekutif KAI (pakai 3 path SVG resmi dari LOGO[0..2]) ---- */
-  const kaiLogoTex = (() => {
-    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
-    const c = cv.getContext('2d'), s = 470 / 69;
-    for (const half of [0, 1]) {
-      for (const [d, col] of LOGO.slice(0, 3)) {
-        c.save(); c.translate(20, half * 256 + 26); c.scale(s, s);
-        c.fillStyle = half ? '#ffffff' : col; c.fill(new Path2D(d)); c.restore();
-      }
-    }
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); return t;
-  })();
-  const kaiDecalGeo = isLoco => {
-    const gs = [], uvK = (g, white) => {
-      const uv = g.attributes.uv, v0 = white ? 1 - 492 / 512 : 1 - 236 / 512;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, (16 + uv.getX(i) * 480) / 512, v0 + uv.getY(i) * 212 / 512);
-      return g;
-    };
-    if (isLoco) {
-      /* Sisi kiri-kanan bodi putih CC206: logo KAI besar 2.75 m + hidung depan & belakang 1.15 m */
-      const LW = 2.75, LH = LW * 29.5 / 69;
-      for (const sd of [1, -1]) { const g = uvK(new THREE.PlaneGeometry(LW, LH), 0); if (sd < 0) g.rotateY(Math.PI); g.translate(0.4, 2.48, sd * 1.392); gs.push(g); }
-      const NW = 1.18, NH = NW * 29.5 / 69;
-      for (const sd of [1, -1]) { const g = uvK(new THREE.PlaneGeometry(NW, NH), 0); g.rotateY(sd > 0 ? Math.PI / 2 : -Math.PI / 2); g.translate(sd * 8.91, 2.04, 0); gs.push(g); }
-    } else {
-      /* Gerbong Eksekutif KAI: logo KAI biru-oranye di panel putih bersih dekat kedua ujung pintu (bebas jendela!) */
-      const CW = 1.24, CH = CW * 29.5 / 69;
-      for (const sd of [1, -1]) for (const xp of [-9.02, 9.02]) {
-        const g = uvK(new THREE.PlaneGeometry(CW, CH), 0); if (sd < 0) g.rotateY(Math.PI); g.translate(xp, 2.24, sd * 1.432); gs.push(g);
-      }
-    }
-    return mergeGeometries(gs);
-  };
   /* material KRL & KAI: stainless metalik, vinyl livery doff, kaca licin; interior menyala di malam hari; dipotong mulus di tepi slab */
   const CLIP = SLAB_CLIP;
   const krlMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3, clippingPlanes: CLIP, clipShadows: true }), 'krl', sh => {
@@ -402,211 +301,76 @@ const RAIL_STATIONS = [];
       if (vLight > 0.5 && vLight < 1.5) totalEmissiveRadiance += vec3(1.0,0.94,0.8) * (0.2 + 9.0*uNight);
       if (vLight > 1.5 && vLight < 2.5) totalEmissiveRadiance += vec3(1.0,0.06,0.03) * (0.3 + 3.5*uNight);
       if (vLight > 2.5 && vLight < 3.5) totalEmissiveRadiance += vec3(1.0,0.5,0.1) * (0.5 + 2.2*uNight) * (0.75 + 0.25*step(0.5, fract(vWPos.y*30.0)));
-      if (vLight > 3.5) totalEmissiveRadiance += vec3(0.82,0.9,1.0) * uNight * 0.85; /* lampu TL kabin penumpang lewat jendela */`); });
-  const logoMat = patch(new THREE.MeshStandardMaterial({ map: logoTex, alphaTest: 0.45, roughness: 0.45, metalness: 0, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6, clippingPlanes: CLIP, clipShadows: true }), 'krlLogo');
-  const kaiLogoMat = patch(new THREE.MeshStandardMaterial({ map: kaiLogoTex, alphaTest: 0.45, roughness: 0.42, metalness: 0, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6, clippingPlanes: CLIP, clipShadows: true }), 'kaiLogo');
-  /* ---- model KAI Jarak Jauh / Bandara: Lokomotif CC206 (GE CM20EMP) + Gerbong Eksekutif KAI (Putih + Pita Biru Tua #1d3b72 & Oranye #ed6b23) ---- */
-  const KAI_BLU = [0.11, 0.23, 0.45], KAI_ORG = [0.92, 0.42, 0.14], KAI_YEL = [0.95, 0.78, 0.12];
-  const cc206Geo = () => {
-    const B = MK();
-    /* badan utama lokomotif CC206 putih-biru-oranye KAI (panjang 17.6 m) */
-    B.box(14.4, 2.25, 2.74, 0, 2.18, 0, WHT, 0, 0);
-    B.box(14.5, 0.44, 2.78, 0, 1.32, 0, KAI_BLU, 0, 0);
-    B.box(14.5, 0.24, 2.79, 0, 1.68, 0, KAI_ORG, 0, 0);
-    B.box(14.4, 0.34, 2.66, 0, 3.42, 0, ROOF, 0, 0); // atap lokomotif
-    B.box(4.8, 0.30, 1.85, -1.2, 3.68, 0, DKG, 0, 1); // kisi radiator & dynamic brake blister CC206
-    B.box(1.1, 0.42, 1.1, 3.4, 3.66, 0, DK, 0, 1);   // cerobong knalpot diesel
-    /* hidung kabin miring ikonik GE CC206 (depan +7.2..+9.0 m & belakang -9.0..-7.2 m) */
-    for (const sd of [1, -1]) {
-      const fHead = sd > 0;
-      B.box(1.75, 1.32, 2.68, sd * 8.0, 1.65, 0, WHT, 0, 0);
-      B.box(1.80, 0.44, 2.74, sd * 8.02, 1.32, 0, KAI_BLU, 0, 0);
-      B.box(1.82, 0.22, 2.75, sd * 8.03, 1.68, 0, KAI_ORG, 0, 0);
-      B.box(1.25, 0.96, 2.52, sd * 7.55, 2.72, 0, WHT, 0, 0);
-      B.box(0.08, 0.72, 2.15, sd * 8.20, 2.72, 0, GLS, 4, 2); // kaca depan panorama CC206
-      B.box(0.32, 0.46, 2.64, sd * 8.82, 0.68, 0, KAI_BLU, 0, 0); // cowcatcher biru KAI
-      B.box(0.08, 0.18, 0.34, sd * 8.90, 1.62, 0.78, fHead ? [1, 0.97, 0.86] : [0.9, 0.1, 0.08], fHead ? 1 : 2, 2);
-      B.box(0.08, 0.18, 0.34, sd * 8.90, 1.62, -0.78, fHead ? [1, 0.97, 0.86] : [0.9, 0.1, 0.08], fHead ? 1 : 2, 2);
-      B.box(0.08, 0.18, 0.46, sd * 8.22, 3.22, 0, fHead ? [1, 0.96, 0.82] : [0.5, 0.1, 0.1], fHead ? 1 : 0, 2); // lampu sorot atas CC206!
-      for (const z of [-1.25, 1.25]) B.box(0.10, 1.1, 0.08, sd * 8.86, 1.55, z, KAI_YEL, 0, 0); // handrail kuning CC206
+      if (vLight > 3.5) totalEmissiveRadiance += vec3(0.86,0.91,1.0) * uNight * 0.90; /* lampu kabin penumpang & skylight Panoramic */`); });
+  /* Geometri kereta api Indonesia pahatan tektonik (CC206, CC203, SSNG+Panoramic+Pembangkit, KRL JR205/CLI-125/TM6000, ARS EA203, MRT Ratangga, LRT Jabodebek) + Atlas Logo Resmi + Jembatan Kopler Dinamis! */
+  const { G, CAR_DIMS, railLogoMat } = buildIndonesianTrainAssets({ renderer, patch, SLAB_CLIP: CLIP });
+  const IM = (g, m, n, cast = true) => { const im = new THREE.InstancedMesh(g, m, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = cast; if (cast) im.userData.dyn = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; im.visible = false; im._n = 0; im._n0 = 0; scene.add(im); return im; };
+  /* Helper hitung offset kumulatif presisi tiap gerbong berdasarkan dimensi fisik CAR_DIMS -> NOL celah kosong antara lokomotif & gerbong maupun antar-gerbong! */
+  const buildConsistLayout = (series, nCars) => {
+    const cars = [];
+    for (let i = 0; i < nCars; i++) {
+      let d;
+      if (series === 'cc206_ssng') d = i === 0 ? CAR_DIMS.cc206 : CAR_DIMS.kai;
+      else if (series === 'cc203_argo') d = i === 0 ? CAR_DIMS.cc203 : CAR_DIMS.kai;
+      else if (series === 'lrt_inka') d = (i === 0 || i === nCars - 1) ? CAR_DIMS.lrtCab : CAR_DIMS.lrtMid;
+      else if (series === 'mrt_ratangga') d = (i === 0 || i === nCars - 1) ? CAR_DIMS.mrtCab : CAR_DIMS.mrtMid;
+      else if (series === 'ars_ea203') d = (i === 0 || i === nCars - 1) ? CAR_DIMS.arsCab : CAR_DIMS.arsMid;
+      else d = (i === 0 || i === nCars - 1) ? CAR_DIMS.krlCab : CAR_DIMS.krlMid;
+      const isTailFlipped = (series !== 'cc206_ssng' && series !== 'cc203_argo') && i === nCars - 1;
+      const fLen = isTailFlipped ? d.rear : d.front;
+      const rLen = isTailFlipped ? d.front : d.rear;
+      cars.push({ fLen, rLen, sOff: 0, gapBefore: 0 });
     }
-    B.box(16.2, 0.44, 2.55, 0, 0.80, 0, UND);
-    for (const bx of [-5.6, 5.6]) {
-      B.box(3.4, 0.28, 2.08, bx, 0.62, 0, UND);
-      for (const ax of [-1.3, 0, 1.3]) for (const z of [-0.74, 0.74]) B.geo(new THREE.CylinderGeometry(0.45, 0.45, 0.12, 10).rotateX(Math.PI / 2).translate(bx + ax, 0.34, z), [0.2, 0.19, 0.18], 0, 1);
-    }
-    return B.build();
-  };
-  const kaiCoachGeo = (isTail) => {
-    const B = MK();
-    /* gerbong Eksekutif KAI New Generation: bodi putih/stainless + pita biru tua & oranye KAI + jendela panorama hangat */
-    B.box(19.6, 2.15, 2.82, 0, 2.05, 0, WHT, 0, 1);
-    B.box(19.66, 0.34, 2.86, 0, 1.32, 0, KAI_BLU, 0, 0);
-    B.box(19.66, 0.20, 2.87, 0, 1.60, 0, KAI_ORG, 0, 0);
-    B.box(19.66, 0.14, 2.84, 0, 2.94, 0, KAI_BLU, 0, 0);
-    B.box(19.4, 0.40, 2.66, 0, 3.28, 0, ROOF, 0, 0);
-    /* deretan 8 jendela eksekutif lebar di kedua sisi (menyala hangat saat malam!) */
-    for (let wi = -3.5; wi <= 3.5; wi += 1.0) {
-      for (const z of [-1.42, 1.42]) B.box(1.55, 0.78, 0.05, wi * 2.15, 2.24, z, GLS, 4, 2);
-    }
-    for (const e of (isTail ? [-1] : [-1, 1])) B.box(0.26, 2.1, 1.75, e * 9.95, 2.05, 0, DK);
-    if (isTail) {
-      for (const z of [-0.72, 0.72]) B.box(0.08, 0.18, 0.24, 9.84, 1.48, z, [0.92, 0.08, 0.06], 2, 2);
-    }
-    B.box(17.2, 0.40, 2.52, 0, 0.76, 0, UND);
-    for (const bx of [-6.8, 6.8]) {
-      B.box(2.4, 0.22, 2.0, bx, 0.60, 0, UND);
-      for (const ax of [-1.05, 1.05]) for (const z of [-0.74, 0.74]) B.geo(new THREE.CylinderGeometry(0.43, 0.43, 0.10, 10).rotateX(Math.PI / 2).translate(bx + ax, 0.33, z), [0.2, 0.19, 0.18], 0, 1);
-    }
-    for (const x of [-4.5, 4.5]) B.box(3.4, 0.30, 1.85, x, 3.58, 0, ACU, 0, 1);
-    return B.build();
-  };
-  /* ---- model MRT Jakarta Ratangga (Nippon Sharyo 6-gerbong: stainless + pita biru kobalt #0c4da2 & cyan #00a2e8 + kabin kaca gelap panoramik!) ---- */
-  const MRT_BLU = [0.05, 0.30, 0.64], MRT_CYN = [0.02, 0.64, 0.90];
-  const mrtCarGeo = (cab, tail, panto) => {
-    const B = MK();
-    B.box(19.6, 2.55, 2.86, 0, 2.18, 0, SS, 0, 1);
-    B.box(19.65, 0.44, 2.90, 0, 1.38, 0, MRT_BLU, 0, 0);
-    B.box(19.68, 0.16, 2.91, 0, 1.66, 0, MRT_CYN, 0, 0);
-    B.box(19.65, 0.14, 2.89, 0, 3.06, 0, MRT_BLU, 0, 0);
-    B.box(19.4, 0.34, 2.68, 0, 3.56, 0, ROOF, 0, 0);
-    B.box(17.5, 0.42, 2.45, 0, 0.72, 0, UND, 0, 0);
-    for (const bx of [-6.8, 6.8]) B.box(2.4, 0.46, 2.15, bx, 0.46, 0, DKG, 0, 0);
-    for (const x of [-6.6, -2.2, 2.2, 6.6]) {
-      for (const sd of [-1, 1]) {
-        B.box(1.30, 1.68, 0.04, x, 2.02, sd * 1.44, SSD, 0, 1);
-        B.box(1.10, 0.78, 0.05, x, 2.34, sd * 1.445, GLS, 4, 2);
+    let cursor = 0;
+    for (let i = 0; i < nCars; i++) {
+      if (i === 0) {
+        cars[i].sOff = cars[i].fLen;
+        cursor = cars[i].fLen + cars[i].rLen;
+      } else {
+        const isLocoJoint = (series === 'cc206_ssng' || series === 'cc203_argo') && i === 1;
+        const gap = isLocoJoint ? CAR_DIMS.locoGap : CAR_DIMS.gangGap;
+        cars[i].gapBefore = gap;
+        cars[i].sOff = cursor + gap + cars[i].fLen;
+        cursor = cars[i].sOff + cars[i].rLen;
       }
     }
-    for (const x of [-4.4, 0, 4.4]) {
-      for (const sd of [-1, 1]) B.box(2.35, 0.84, 0.05, x, 2.34, sd * 1.445, GLS, 4, 2);
-    }
-    B.box(4.4, 0.30, 1.85, 0, 3.82, 0, ACU, 0, 1);
-    if (panto) {
-      B.box(1.4, 0.08, 1.1, 4.8, 3.82, 0, DK, 0, 1);
-      for (const z of [-0.3, 0.3]) { B.rod(4.3, 3.86, 5.5, 4.55, z, 0.06, DK); B.rod(5.5, 4.55, 4.7, 5.15, z * 0.3, 0.05, DK); }
-      B.box(0.12, 0.06, 1.65, 4.7, 5.18, 0, [0.3, 0.32, 0.35], 0, 1);
-    }
-    if (cab) {
-      /* Hidung aerodinamis hitam-biru khas Ratangga MRT Jakarta + lampu LED tajam + display rute cyan */
-      B.box(0.65, 2.55, 2.86, 9.95, 2.18, 0, DKG, 0, 0);
-      B.box(0.22, 1.18, 2.52, 10.22, 2.42, 0, GLS, 0, 2);
-      B.box(0.24, 0.18, 1.15, 10.24, 3.08, 0, MRT_CYN, 3, 0);
-      B.box(0.28, 0.44, 2.76, 10.16, 1.38, 0, MRT_BLU, 0, 0);
-      for (const z of [-0.96, 0.96]) B.box(0.12, 0.16, 0.42, 10.28, 1.50, z, tail ? [0.92, 0.08, 0.06] : [0.96, 0.98, 1.0], tail ? 2 : 1, 2);
-      B.box(0.32, 0.44, 2.58, 10.02, 0.64, 0, MRT_BLU, 0, 0);
-    }
-    for (const e of (cab ? [-1] : [-1, 1])) B.box(0.24, 2.12, 1.80, e * 9.92, 2.08, 0, DK, 0, 0);
-    return B.build();
+    return { cars, tLen: cursor };
   };
-  /* ---- model LRT Jabodebek (PT INKA 6-gerbong GoA-3 tanpa masinis: bodi putih-perak + sabuk merah menyala #D21D22 + pita kaca hitam panoramik + NOL pantograf / 750V third-rail!) ---- */
-  const LRT_WHT = [0.91, 0.92, 0.94], LRT_RED = [0.83, 0.11, 0.14], LRT_BLK = [0.11, 0.12, 0.14];
-  const lrtCarGeo = (cab, tail) => {
-    const B = MK();
-    const len = 17.8; /* car length 17.8 m (pitch 18.5 m — real PT INKA LRT Jabodebek!) */
-    B.box(len, 2.38, 2.66, 0, 2.08, 0, LRT_WHT, 0, 1);
-    B.box(len + 0.04, 0.56, 2.70, 0, 1.32, 0, LRT_RED, 0, 0);
-    B.box(len + 0.05, 0.14, 2.71, 0, 2.94, 0, LRT_RED, 0, 0);
-    /* Pita kaca gelap kontinu di sepanjang sisi + jendela berpendar hangat saat malam */
-    B.box(len + 0.04, 0.96, 2.69, 0, 2.30, 0, LRT_BLK, 0, 0);
-    for (const x of [-5.8, -1.9, 1.9, 5.8]) {
-      for (const sd of [-1, 1]) B.box(1.22, 1.72, 0.04, x, 1.98, sd * 1.35, LRT_WHT, 0, 1);
-      for (const sd of [-1, 1]) B.box(1.02, 0.80, 0.05, x, 2.30, sd * 1.355, GLS, 4, 2);
-    }
-    for (const x of [-3.85, 0, 3.85]) {
-      for (const sd of [-1, 1]) B.box(2.15, 0.82, 0.05, x, 2.30, sd * 1.355, GLS, 4, 2);
-    }
-    /* Atap aerodinamis putih-abu + pod AC terintegrasi (TANPA pantograf!) */
-    B.box(len - 0.3, 0.32, 2.48, 0, 3.42, 0, ROOF, 0, 0);
-    for (const x of [-4.2, 4.2]) B.box(3.4, 0.24, 1.65, x, 3.66, 0, ACU, 0, 1);
-    /* Rangka bawah & bogie kompak */
-    B.box(15.6, 0.40, 2.34, 0, 0.70, 0, UND, 0, 0);
-    for (const bx of [-5.8, 5.8]) B.box(2.1, 0.42, 2.02, bx, 0.44, 0, DKG, 0, 0);
-    if (cab) {
-      /* Hidung raked hitam-merah futuristik khas LRT Jabodebek + lampu LED sipit tajam */
-      B.box(0.85, 2.32, 2.64, 9.25, 2.06, 0, LRT_BLK, 0, 0);
-      B.box(0.55, 0.72, 2.68, 9.40, 1.32, 0, LRT_RED, 0, 0);
-      B.box(0.28, 1.18, 2.36, 9.58, 2.36, 0, GLS, 0, 2);
-      B.box(0.26, 0.16, 1.10, 9.58, 3.00, 0, [1.0, 0.62, 0.14], 3, 0); /* display LED oranye: DUKUH ATAS / JATIMULYA / HARJAMUKTI */
-      for (const z of [-0.88, 0.88]) B.box(0.14, 0.15, 0.46, 9.68, 1.48, z, tail ? [0.95, 0.08, 0.06] : [1.0, 0.98, 0.94], tail ? 2 : 1, 2);
-      B.box(0.38, 0.44, 2.48, 9.32, 0.62, 0, LRT_RED, 0, 0);
-    }
-    for (const e of (cab ? [-1] : [-1, 1])) B.box(0.24, 2.05, 1.72, e * 9.02, 2.02, 0, DK, 0, 0);
-    return B.build();
-  };
-  /* ---- model KA Bandara Soekarno-Hatta (ARS / Railink EA203 6-gerbong: aerodinamis putih mutiara + biru tua navy #133163 + oranye Railink #ED6B23!) ---- */
-  const ARS_WHT = [0.95, 0.95, 0.96], ARS_NVY = [0.08, 0.19, 0.39], ARS_ORG = [0.93, 0.42, 0.14];
-  const arsCarGeo = (cab, tail, panto) => {
-    const B = MK();
-    B.box(19.6, 2.44, 2.84, 0, 2.14, 0, ARS_WHT, 0, 1);
-    B.box(19.66, 0.42, 2.88, 0, 1.28, 0, ARS_NVY, 0, 0);
-    B.box(19.68, 0.20, 2.89, 0, 1.58, 0, ARS_ORG, 0, 0);
-    B.box(19.65, 0.16, 2.86, 0, 2.98, 0, ARS_NVY, 0, 0);
-    /* Pita kaca eksekutif lebar (2 pintu per sisi, jendela panorama besar) */
-    B.box(19.64, 0.88, 2.86, 0, 2.34, 0, DKG, 0, 0);
-    for (let wi = -3.0; wi <= 3.0; wi += 1.0) {
-      if (Math.abs(wi) === 2.0) continue;
-      for (const sd of [-1, 1]) B.box(1.75, 0.82, 0.05, wi * 2.45, 2.34, sd * 1.44, GLS, 4, 2);
-    }
-    for (const dx of [-4.9, 4.9]) {
-      for (const sd of [-1, 1]) {
-        B.box(1.26, 1.78, 0.04, dx, 2.04, sd * 1.435, ARS_WHT, 0, 1);
-        B.box(0.86, 0.78, 0.05, dx, 2.34, sd * 1.44, GLS, 4, 2);
-      }
-    }
-    B.box(19.3, 0.34, 2.66, 0, 3.50, 0, ROOF, 0, 0);
-    for (const x of [-4.5, 4.5]) B.box(3.6, 0.28, 1.82, x, 3.76, 0, ACU, 0, 1);
-    B.box(17.4, 0.42, 2.46, 0, 0.74, 0, UND, 0, 0);
-    for (const bx of [-6.8, 6.8]) B.box(2.4, 0.44, 2.12, bx, 0.46, 0, DKG, 0, 0);
-    if (panto) {
-      B.box(1.4, 0.08, 1.1, 4.8, 3.76, 0, DK, 0, 1);
-      for (const z of [-0.3, 0.3]) { B.rod(4.3, 3.80, 5.5, 4.55, z, 0.06, DK); B.rod(5.5, 4.55, 4.7, 5.20, z * 0.3, 0.05, DK); }
-      B.box(0.12, 0.06, 1.65, 4.7, 5.24, 0, [0.3, 0.32, 0.35], 0, 1);
-    }
-    if (cab) {
-      /* Hidung aerodinamis meruncing putih-navy-oranye khas EA203 KA Bandara */
-      B.box(0.95, 2.38, 2.82, 10.10, 2.12, 0, ARS_WHT, 0, 0);
-      B.box(1.02, 0.48, 2.84, 10.12, 1.28, 0, ARS_NVY, 0, 0);
-      B.box(1.04, 0.22, 2.85, 10.14, 1.60, 0, ARS_ORG, 0, 0);
-      B.box(0.32, 1.06, 2.46, 10.50, 2.42, 0, GLS, 0, 2);
-      B.box(0.24, 0.16, 1.18, 10.52, 3.04, 0, ARS_ORG, 3, 0);
-      for (const z of [-0.94, 0.94]) B.box(0.14, 0.16, 0.40, 10.60, 1.48, z, tail ? [0.95, 0.08, 0.06] : [1.0, 0.98, 0.90], tail ? 2 : 1, 2);
-      B.box(0.42, 0.46, 2.60, 10.22, 0.64, 0, ARS_NVY, 0, 0);
-    }
-    for (const e of (cab ? [-1] : [-1, 1])) B.box(0.24, 2.10, 1.78, e * 9.92, 2.06, 0, DK, 0, 0);
-    return B.build();
-  };
-  const G = {
-    head: carGeo(true, false, false), tail: carGeo(true, true, false), mid: carGeo(false, false, false), midP: carGeo(false, false, true),
-    dCab: decalGeo(true), dMid: decalGeo(false),
-    kaiLoco: cc206Geo(), kaiMid: kaiCoachGeo(false), kaiTail: kaiCoachGeo(true),
-    kaiDCab: kaiDecalGeo(true), kaiDMid: kaiDecalGeo(false),
-    mrtHead: mrtCarGeo(true, false, false), mrtTail: mrtCarGeo(true, true, false), mrtMid: mrtCarGeo(false, false, false), mrtMidP: mrtCarGeo(false, false, true),
-    lrtHead: lrtCarGeo(true, false), lrtTail: lrtCarGeo(true, true), lrtMid: lrtCarGeo(false, false),
-    arsHead: arsCarGeo(true, false, false), arsTail: arsCarGeo(true, true, false), arsMid: arsCarGeo(false, false, false), arsMidP: arsCarGeo(false, false, true),
-  };
-  const IM = (g, m, n, cast = true) => { const im = new THREE.InstancedMesh(g, m, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = cast; if (cast) im.userData.dyn = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; im.visible = false; scene.add(im); return im; };
-  let nKRL = 0, nKAI = 0, nMRT = 0, nLRT = 0, nARS = 0;
+  let nKRL = 0, nCLI = 0, nTM = 0, nKAI = 0, nKAI203 = 0, nMRT = 0, nLRT = 0, nARS = 0;
+  let krlCycle = 0, kaiCycle = 0;
   for (const c of MAIN) {
     const nTr = c.nTrains || 2;
     let anchorHs = null;
     for (let k = 0; k < nTr; k++) {
-      /* 5 Layanan Rail Nyata Jakarta:
-         - LRT-Jabodebek-NB/SB: PT INKA 6-gerbong (pitch 18.5 m)
-         - MRT-NS-South/North: Ratangga 6-gerbong (pitch 20.5 m)
-         - Cikarang-A/B (k=1): KA Bandara Soekarno-Hatta ARS EA203 6-gerbong (berhenti di Tanah Abang & BNI City!)
-         - Bogor-A/B (k=1): KAI Jarak Jauh CC206 8-gerbong (berhenti EKSKLUSIF di Stasiun Gambir!)
-         - Lainnya: KRL Commuter Line 8-gerbong */
+      /* 8 Varian Sarana Rail Nyata Indonesia di Jakarta:
+         - LRT-Jabodebek-NB/SB: PT INKA GoA-3 6-gerbong (pitch 18.5 m) + logo KAI & LRT Jabodebek
+         - MRT-NS-South/North: Ratangga 6-gerbong (pitch 20.5 m) + logo MRT Jakarta
+         - Cikarang-A/B (k=1): KA Bandara Soekarno-Hatta ARS EA203 6-gerbong + logo KAI Bandara
+         - Bogor-A/B (k=1): KAI Jarak Jauh bergantian CC206 + SSNG (Pembangkit P + Eksekutif + Panoramic!) & CC203 + Eksekutif Argo!
+         - KRL Commuter Line: rotasi nyata CLI-125 (CRRC 2025+), Ex-JR 205, dan Tokyo Metro 6000! */
       const isLRT = Boolean(c.isLRT);
       const isMRT = Boolean(c.isMRT);
       const isARS = Boolean(!isLRT && !isMRT && /Cikarang/i.test(c.corrName || '') && k === 1);
       const isKAI = Boolean(!isLRT && !isMRT && !isARS && c.kaiMix && k === 1);
       const service = isLRT ? 'lrt' : isMRT ? 'mrt' : isARS ? 'ars' : isKAI ? 'kai' : 'krl';
-      if (isLRT) nLRT++; else if (isMRT) nMRT++; else if (isARS) nARS++; else if (isKAI) nKAI++; else nKRL++;
+      let series = 'jr205';
+      if (isLRT) { nLRT++; series = 'lrt_inka'; }
+      else if (isMRT) { nMRT++; series = 'mrt_ratangga'; }
+      else if (isARS) { nARS++; series = 'ars_ea203'; }
+      else if (isKAI) {
+        if ((kaiCycle++ & 1) === 0) { nKAI++; series = 'cc206_ssng'; }
+        else { nKAI203++; series = 'cc203_argo'; }
+      } else {
+        const mod = krlCycle++ % 3;
+        if (mod === 0) { nCLI++; series = 'cli125'; }
+        else if (mod === 1) { nKRL++; series = 'jr205'; }
+        else { nTM++; series = 'tm6000'; }
+      }
       const nCars = (isLRT || isMRT || isARS) ? 6 : NCAR;
       const carPitch = isLRT ? 18.5 : PITCH;
-      const T = { c, dir: c.dir, h: 0, v: 0, dwell: 0, dwellTotal: 0, doorOpen: 0, stopInfo: null, doorSpots: [], idle: 0, done: new Set(), id: TRAINS.length, isKAI, isMRT, isLRT, isARS, service, nCars, carPitch, turnPause: 0 };
-      const L = c.pl.L, tLen = nCars * carPitch;
+      const layout = buildConsistLayout(series, nCars);
+      const T = { c, dir: c.dir, h: 0, v: 0, dwell: 0, dwellTotal: 0, doorOpen: 0, stopInfo: null, doorSpots: [], idle: 0, done: new Set(), id: TRAINS.length, isKAI, isMRT, isLRT, isARS, service, series, nCars, carPitch, carLayout: layout.cars, tLen: layout.tLen, turnPause: 0 };
+      const L = c.pl.L, tLen = layout.tLen;
       let hs;
       if (c.isLrtSB) {
         /* Start LRT-SB evenly along Dukuh Atas BSI -> Kuningan -> Longspan -> East Slab (never past buffer stop!) */
@@ -655,84 +419,182 @@ const RAIL_STATIONS = [];
       TRAINS.push(T);
     }
   }
-  /* Pool bersama InstancedMesh (5 Armada: KRL + KAI CC206 + KA Bandara ARS + MRT Ratangga + LRT Jabodebek) */
-  const krlHead = IM(G.head,    krlMat,     Math.max(1, nKRL),            true);
-  const krlTail = IM(G.tail,    krlMat,     Math.max(1, nKRL),            true);
-  const krlMid  = IM(G.mid,     krlMat,     Math.max(1, nKRL * 4),        true);
-  const krlMidP = IM(G.midP,    krlMat,     Math.max(1, nKRL * 2),        true);
-  const krlDCab = IM(G.dCab,    logoMat,    Math.max(1, nKRL * 2),        false);
-  const krlDMid = IM(G.dMid,    logoMat,    Math.max(1, nKRL * (NCAR - 2)), false);
-  const kaiLoco = IM(G.kaiLoco, krlMat,     Math.max(1, nKAI),            true);
-  const kaiTail = IM(G.kaiTail, krlMat,     Math.max(1, nKAI),            true);
-  const kaiMid  = IM(G.kaiMid,  krlMat,     Math.max(1, nKAI * (NCAR - 2)), true);
-  const kaiDCab = IM(G.kaiDCab, kaiLogoMat, Math.max(1, nKAI),            false);
-  const kaiDMid = IM(G.kaiDMid, kaiLogoMat, Math.max(1, nKAI * (NCAR - 1)), false);
-  const mrtHead = IM(G.mrtHead, krlMat,     Math.max(1, nMRT),            true);
-  const mrtTail = IM(G.mrtTail, krlMat,     Math.max(1, nMRT),            true);
-  const mrtMid  = IM(G.mrtMid,  krlMat,     Math.max(1, nMRT * 2),        true);
-  const mrtMidP = IM(G.mrtMidP, krlMat,     Math.max(1, nMRT * 2),        true);
-  const lrtHead = IM(G.lrtHead, krlMat,     Math.max(1, nLRT),            true);
-  const lrtTail = IM(G.lrtTail, krlMat,     Math.max(1, nLRT),            true);
-  const lrtMid  = IM(G.lrtMid,  krlMat,     Math.max(1, nLRT * 4),        true);
-  const arsHead = IM(G.arsHead, krlMat,     Math.max(1, nARS),            true);
-  const arsTail = IM(G.arsTail, krlMat,     Math.max(1, nARS),            true);
-  const arsMid  = IM(G.arsMid,  krlMat,     Math.max(1, nARS * 2),        true);
-  const arsMidP = IM(G.arsMidP, krlMat,     Math.max(1, nARS * 2),        true);
-  const _krlMs = [krlHead, krlTail, krlMid, krlMidP, krlDCab, krlDMid];
-  const _kaiMs = [kaiLoco, kaiTail, kaiMid, kaiDCab, kaiDMid];
-  const _mrtMs = [mrtHead, mrtTail, mrtMid, mrtMidP];
-  const _lrtMs = [lrtHead, lrtTail, lrtMid];
-  const _arsMs = [arsHead, arsTail, arsMid, arsMidP];
-  const TRAIN_MESHES = [..._krlMs, ..._kaiMs, ..._mrtMs, ..._lrtMs, ..._arsMs];
-  const TRAIN_POOL = {
-    krlHead, krlTail, krlMid, krlMidP, krlDCab, krlDMid,
-    kaiLoco, kaiTail, kaiMid, kaiDCab, kaiDMid,
-    mrtHead, mrtTail, mrtMid, mrtMidP,
-    lrtHead, lrtTail, lrtMid,
-    arsHead, arsTail, arsMid, arsMidP,
-    meshes: TRAIN_MESHES,
-  };
+  /* Pool bersama InstancedMesh (8 Varian Kereta Indonesia + 1 Shared railLogoMat Resmi!) */
+  const nKrlTot = Math.max(1, nKRL + nCLI + nTM);
+  const nKaiTot = Math.max(1, nKAI + nKAI203);
+  const krlHead = IM(G.head,         krlMat,      Math.max(1, nKRL),            true);
+  const krlTail = IM(G.tail,         krlMat,      Math.max(1, nKRL),            true);
+  const krlMid  = IM(G.mid,          krlMat,      Math.max(1, nKRL * 4),        true);
+  const krlMidP = IM(G.midP,         krlMat,      Math.max(1, nKRL * 2),        true);
+  const krlDCab = IM(G.dCab,         railLogoMat, Math.max(1, nKRL * 2),        false);
+
+  const cliHead = IM(G.cliHead,      krlMat,      Math.max(1, nCLI),            true);
+  const cliTail = IM(G.cliTail,      krlMat,      Math.max(1, nCLI),            true);
+  const cliMid  = IM(G.cliMid,       krlMat,      Math.max(1, nCLI * 4),        true);
+  const cliMidP = IM(G.cliMidP,      krlMat,      Math.max(1, nCLI * 2),        true);
+  const cliDCab = IM(G.cliDCab,      railLogoMat, Math.max(1, nCLI * 2),        false);
+
+  const tmHead  = IM(G.tmHead,       krlMat,      Math.max(1, nTM),             true);
+  const tmTail  = IM(G.tmTail,       krlMat,      Math.max(1, nTM),             true);
+  const tmMid   = IM(G.tmMid,        krlMat,      Math.max(1, nTM * 4),         true);
+  const tmMidP  = IM(G.tmMidP,       krlMat,      Math.max(1, nTM * 2),         true);
+  const tmDCab  = IM(G.tmDCab,       railLogoMat, Math.max(1, nTM * 2),         false);
+  const krlDMid = IM(G.dMid,         railLogoMat, Math.max(1, nKrlTot * (NCAR - 2)), false);
+
+  const kaiLoco    = IM(G.kaiLoco,       krlMat,      Math.max(1, nKAI),        true);
+  const kaiDCab    = IM(G.kaiDCab,       railLogoMat, Math.max(1, nKAI),        false);
+  const kaiLoco203 = IM(G.kaiLoco203,    krlMat,      Math.max(1, nKAI203),     true);
+  const kaiD203    = IM(G.kaiD203,       railLogoMat, Math.max(1, nKAI203),     false);
+  const kaiSsngMid = IM(G.kaiSsngMid,    krlMat,      Math.max(1, nKAI * 5),    true);
+  const kaiSsngTail= IM(G.kaiSsngTail,   krlMat,      Math.max(1, nKAI),        true);
+  const kaiPembangkit = IM(G.kaiPembangkit, krlMat,   Math.max(1, nKaiTot),     true);
+  const kaiPanoramic  = IM(G.kaiPanoramic,  krlMat,   Math.max(1, nKAI),        true);
+  const kaiMid     = IM(G.kaiMid,        krlMat,      Math.max(1, nKAI203 * 6), true);
+  const kaiTail    = IM(G.kaiTail,       krlMat,      Math.max(1, nKAI203),     true);
+  const kaiDMid    = IM(G.kaiDMid,       railLogoMat, Math.max(1, nKaiTot * (NCAR - 1)), false);
+  const kaiDPemb   = IM(G.kaiDPemb,      railLogoMat, Math.max(1, nKaiTot),     false);
+  const kaiDPano   = IM(G.kaiDPano,      railLogoMat, Math.max(1, nKAI),        false);
+
+  /* Pool bersama Jembatan Sambungan Antar-Gerbong & Kopler Lokomotif Dinamis (NOL celah bahkan di tikungan tajam!) */
+  const maxGangways = Math.max(16, TRAINS.reduce((s, t) => s + Math.max(0, (t.nCars || NCAR) - 1), 0));
+  const trainGangway     = IM(G.gangway,     krlMat, maxGangways, true);
+  const trainLocoCoupler = IM(G.locoCoupler, krlMat, Math.max(4, nKaiTot * 2), true);
+
+  const mrtHead = IM(G.mrtHead,      krlMat,      Math.max(1, nMRT),            true);
+  const mrtTail = IM(G.mrtTail,      krlMat,      Math.max(1, nMRT),            true);
+  const mrtMid  = IM(G.mrtMid,       krlMat,      Math.max(1, nMRT * 2),        true);
+  const mrtMidP = IM(G.mrtMidP,      krlMat,      Math.max(1, nMRT * 2),        true);
+  const mrtDCab = IM(G.mrtDCab,      railLogoMat, Math.max(1, nMRT * 2),        false);
+  const mrtDMid = IM(G.mrtDMid,      railLogoMat, Math.max(1, nMRT * 4),        false);
+
+  const lrtHead = IM(G.lrtHead,      krlMat,      Math.max(1, nLRT),            true);
+  const lrtTail = IM(G.lrtTail,      krlMat,      Math.max(1, nLRT),            true);
+  const lrtMid  = IM(G.lrtMid,       krlMat,      Math.max(1, nLRT * 4),        true);
+  const lrtDCab = IM(G.lrtDCab,      railLogoMat, Math.max(1, nLRT * 2),        false);
+  const lrtDMid = IM(G.lrtDMid,      railLogoMat, Math.max(1, nLRT * 4),        false);
+
+  const arsHead = IM(G.arsHead,      krlMat,      Math.max(1, nARS),            true);
+  const arsTail = IM(G.arsTail,      krlMat,      Math.max(1, nARS),            true);
+  const arsMid  = IM(G.arsMid,       krlMat,      Math.max(1, nARS * 2),        true);
+  const arsMidP = IM(G.arsMidP,      krlMat,      Math.max(1, nARS * 2),        true);
+  const arsDCab = IM(G.arsDCab,      railLogoMat, Math.max(1, nARS * 2),        false);
+  const arsDMid = IM(G.arsDMid,      railLogoMat, Math.max(1, nARS * 4),        false);
+
+  const _jrMs  = [krlHead, krlTail, krlMid, krlMidP, krlDCab, krlDMid, trainGangway];
+  const _cliMs = [cliHead, cliTail, cliMid, cliMidP, cliDCab, krlDMid, trainGangway];
+  const _tmMs  = [tmHead, tmTail, tmMid, tmMidP, tmDCab, krlDMid, trainGangway];
+  const _kaiSsngMs = [kaiLoco, kaiDCab, kaiPembangkit, kaiPanoramic, kaiSsngMid, kaiSsngTail, kaiDMid, kaiDPemb, kaiDPano, trainGangway, trainLocoCoupler];
+  const _kai203Ms  = [kaiLoco203, kaiD203, kaiPembangkit, kaiMid, kaiTail, kaiDMid, kaiDPemb, trainGangway, trainLocoCoupler];
+  const _mrtMs = [mrtHead, mrtTail, mrtMid, mrtMidP, mrtDCab, mrtDMid, trainGangway];
+  const _lrtMs = [lrtHead, lrtTail, lrtMid, lrtDCab, lrtDMid, trainGangway];
+  const _arsMs = [arsHead, arsTail, arsMid, arsMidP, arsDCab, arsDMid, trainGangway];
+  const TRAIN_MESHES = [
+    krlHead, krlTail, krlMid, krlMidP, krlDCab,
+    cliHead, cliTail, cliMid, cliMidP, cliDCab,
+    tmHead, tmTail, tmMid, tmMidP, tmDCab, krlDMid,
+    kaiLoco, kaiDCab, kaiLoco203, kaiD203, kaiSsngMid, kaiSsngTail, kaiPembangkit, kaiPanoramic, kaiMid, kaiTail, kaiDMid, kaiDPemb, kaiDPano,
+    mrtHead, mrtTail, mrtMid, mrtMidP, mrtDCab, mrtDMid,
+    lrtHead, lrtTail, lrtMid, lrtDCab, lrtDMid,
+    arsHead, arsTail, arsMid, arsMidP, arsDCab, arsDMid,
+    trainGangway, trainLocoCoupler,
+  ];
+  const TRAIN_POOL = { meshes: TRAIN_MESHES, gangway: trainGangway, locoCoupler: trainLocoCoupler };
   for (let i = 0; i < TRAINS.length; i++) {
     const T = TRAINS[i];
     if (T.isLRT) {
-      T.head = lrtHead; T.tail = lrtTail; T.mid = lrtMid; T.midP = lrtMid; T.ms = _lrtMs;
+      T.head = lrtHead; T.tail = lrtTail; T.mid = lrtMid; T.midP = lrtMid; T.dCab = lrtDCab; T.dMid = lrtDMid; T.ms = _lrtMs;
     } else if (T.isMRT) {
-      T.head = mrtHead; T.tail = mrtTail; T.mid = mrtMid; T.midP = mrtMidP; T.ms = _mrtMs;
+      T.head = mrtHead; T.tail = mrtTail; T.mid = mrtMid; T.midP = mrtMidP; T.dCab = mrtDCab; T.dMid = mrtDMid; T.ms = _mrtMs;
     } else if (T.isARS) {
-      T.head = arsHead; T.tail = arsTail; T.mid = arsMid; T.midP = arsMidP; T.ms = _arsMs;
+      T.head = arsHead; T.tail = arsTail; T.mid = arsMid; T.midP = arsMidP; T.dCab = arsDCab; T.dMid = arsDMid; T.ms = _arsMs;
     } else if (T.isKAI) {
-      T.head = kaiLoco; T.tail = kaiTail; T.mid = kaiMid; T.midP = kaiMid; T.dCab = kaiDCab; T.dMid = kaiDMid; T.ms = _kaiMs;
+      if (T.series === 'cc206_ssng') {
+        T.head = kaiLoco; T.car1 = kaiPembangkit; T.carPano = kaiPanoramic; T.mid = kaiSsngMid; T.midP = kaiSsngMid; T.tail = kaiSsngTail; T.dCab = kaiDCab; T.dCar1 = kaiDPemb; T.dPano = kaiDPano; T.dMid = kaiDMid; T.ms = _kaiSsngMs;
+      } else {
+        T.head = kaiLoco203; T.car1 = kaiPembangkit; T.mid = kaiMid; T.midP = kaiMid; T.tail = kaiTail; T.dCab = kaiD203; T.dCar1 = kaiDPemb; T.dMid = kaiDMid; T.ms = _kai203Ms;
+      }
+    } else if (T.series === 'cli125') {
+      T.head = cliHead; T.tail = cliTail; T.mid = cliMid; T.midP = cliMidP; T.dCab = cliDCab; T.dMid = krlDMid; T.ms = _cliMs;
+    } else if (T.series === 'tm6000') {
+      T.head = tmHead; T.tail = tmTail; T.mid = tmMid; T.midP = tmMidP; T.dCab = tmDCab; T.dMid = krlDMid; T.ms = _tmMs;
     } else {
-      T.head = krlHead; T.tail = krlTail; T.mid = krlMid; T.midP = krlMidP; T.dCab = krlDCab; T.dMid = krlDMid; T.ms = _krlMs;
+      T.head = krlHead; T.tail = krlTail; T.mid = krlMid; T.midP = krlMidP; T.dCab = krlDCab; T.dMid = krlDMid; T.ms = _jrMs;
     }
   }
-  /* Rangkaian KAI CC206 & Kereta Eksekutif terparkir di Depo Tanah Abang + 1 Ratangga cadangan di sepur tengah Stasiun MRT Blok M BCA (w512998830)! */
+  /* Rangkaian KAI CC206+SSNG+Panoramic & CC203+Argo terparkir di Depo Tanah Abang + 1 Ratangga cadangan berlogo MRT Jakarta di Blok M BCA — 100% TERSAMBUNG FISIK TANPA CELAH! */
   {
-    const parkM = new THREE.Matrix4(), parkQ = new THREE.Quaternion(), parkY = new THREE.Vector3(0, 1, 0), parkP = new THREE.Vector3(), park1 = new THREE.Vector3(1, 1, 1);
-    const placeDepotCar = (trackId, sOff, geo, dGeo, flip = false, yPad = 0.14) => {
-      const seg = RAILPL.find(x => x.r.id === trackId); if (!seg || sOff < 12 || sOff > seg.pl.L - 12) return;
-      const [x, z, tx, tz] = seg.pl.at(sOff);
-      parkQ.setFromAxisAngle(parkY, Math.atan2(-tz, tx) + (flip ? Math.PI : 0));
-      parkM.compose(parkP.set(x, seg.y + yPad, z), parkQ, park1);
-      const im = new THREE.Mesh(geo, krlMat); im.applyMatrix4(parkM); im.castShadow = true; im.receiveShadow = true; scene.add(im);
-      if (dGeo) { const dm = new THREE.Mesh(dGeo, kaiLogoMat); dm.applyMatrix4(parkM); scene.add(dm); }
+    const parkM = new THREE.Matrix4(), parkQ = new THREE.Quaternion(), parkY = new THREE.Vector3(0, 1, 0), parkP = new THREE.Vector3(), parkS = new THREE.Vector3(1, 1, 1);
+    const placeDepotConsist = (trackId, sHead, dirSign, carsSpec, yPad = 0.14) => {
+      const seg = RAILPL.find(x => x.r?.id === trackId); if (!seg) return;
+      let cursor = sHead;
+      let prevRear = null;
+      for (let i = 0; i < carsSpec.length; i++) {
+        const sp = carsSpec[i];
+        const fLen = sp.flipRear ? sp.dim.rear : sp.dim.front;
+        const rLen = sp.flipRear ? sp.dim.front : sp.dim.rear;
+        if (i === 0) cursor = sHead;
+        else cursor = cursor + dirSign * (sp.gap + fLen);
+        const sc = cursor;
+        if (sc >= 10 && sc <= seg.pl.L - 10) {
+          const [x, z, tx, tz] = seg.pl.at(sc);
+          const yawBase = Math.atan2(-tz, tx);
+          const yaw = yawBase + (sp.flipMesh ? Math.PI : 0);
+          parkQ.setFromAxisAngle(parkY, yaw);
+          const cy = seg.y + yPad;
+          parkM.compose(parkP.set(x, cy, z), parkQ, parkS.set(1, 1, 1));
+          const im = new THREE.Mesh(sp.geo, krlMat); im.applyMatrix4(parkM); im.castShadow = true; im.receiveShadow = true; scene.add(im);
+          if (sp.dGeo) { const dm = new THREE.Mesh(sp.dGeo, railLogoMat); dm.applyMatrix4(parkM); scene.add(dm); }
+          /* Hitung titik ujung depan & belakang gerbong dalam ruang dunia untuk menyambung jembatan kopler/gangway! */
+          const hx = tx * dirSign, hz = tz * dirSign; // arah dari kepala menuju ekor (dirSign)
+          const curFront = [x - hx * fLen, cy, z - hz * fLen];
+          const curRear  = [x + hx * rLen, cy, z + hz * rLen];
+          if (prevRear) {
+            const dx = prevRear[0] - curFront[0], dz = prevRear[2] - curFront[2];
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.05 && dist < 3.0) {
+              parkQ.setFromAxisAngle(parkY, Math.atan2(-dz, dx));
+              parkM.compose(
+                parkP.set((prevRear[0] + curFront[0]) * 0.5, (prevRear[1] + curFront[1]) * 0.5, (prevRear[2] + curFront[2]) * 0.5),
+                parkQ,
+                parkS.set(dist + 0.28, 1, 1)
+              );
+              const cm = new THREE.Mesh(sp.isLocoJoint ? G.locoCoupler : G.gangway, krlMat);
+              cm.applyMatrix4(parkM); cm.castShadow = true; cm.receiveShadow = true; scene.add(cm);
+            }
+          }
+          prevRear = curRear;
+        }
+        cursor = sc + dirSign * rLen;
+      }
     };
-    /* Sepur 1 Depo (w1217668325): 1 Lokomotif KAI CC206 + 3 Kereta Eksekutif KAI New Generation siap dinas! */
-    placeDepotCar('w1217668325', 225, G.kaiLoco, G.kaiDCab);
-    placeDepotCar('w1217668325', 246, G.kaiMid,  G.kaiDMid);
-    placeDepotCar('w1217668325', 266.5, G.kaiMid, G.kaiDMid);
-    placeDepotCar('w1217668325', 287, G.kaiTail, G.kaiDMid);
-    /* Sepur 2 Depo (w1217668324): 1 Lokomotif KAI CC206 + 1 Kereta Eksekutif di dekat sepur badug selatan */
-    placeDepotCar('w1217668324', 180, G.kaiLoco, G.kaiDCab);
-    placeDepotCar('w1217668324', 201, G.kaiTail, G.kaiDMid);
-    /* Sepur Tengah Cadangan MRT Blok M BCA (w512998830, 252 m): 1 rangkaian 6-gerbong Ratangga standby! */
+    /* Sepur 1 Depo (w1217668325): CC206 + Kopler Berat + Pembangkit (P) + SSNG Eksekutif + Kereta Panoramic Skylight + SSNG Tail (100% tersambung!) */
+    placeDepotConsist('w1217668325', 215, +1, [
+      { geo: G.kaiLoco,       dGeo: G.kaiDCab,  dim: CAR_DIMS.cc206, flipMesh: true,  gap: 0 },
+      { geo: G.kaiPembangkit, dGeo: G.kaiDPemb, dim: CAR_DIMS.kai,   flipMesh: false, gap: CAR_DIMS.locoGap, isLocoJoint: true },
+      { geo: G.kaiSsngMid,    dGeo: G.kaiDMid,  dim: CAR_DIMS.kai,   flipMesh: false, gap: CAR_DIMS.gangGap },
+      { geo: G.kaiPanoramic,  dGeo: G.kaiDPano, dim: CAR_DIMS.kai,   flipMesh: false, gap: CAR_DIMS.gangGap },
+      { geo: G.kaiSsngTail,   dGeo: G.kaiDMid,  dim: CAR_DIMS.kai,   flipMesh: false, gap: CAR_DIMS.gangGap },
+    ], 0.14);
+    /* Sepur 2 Depo (w1217668324): CC203 Hidung Miring (menghadap utara) + Kopler Berat + Pembangkit (P) + Eksekutif Argo + Tail (100% tersambung!) */
+    placeDepotConsist('w1217668324', 176, +1, [
+      { geo: G.kaiLoco203,    dGeo: G.kaiD203,  dim: CAR_DIMS.cc203, flipMesh: true,  gap: 0 },
+      { geo: G.kaiPembangkit, dGeo: G.kaiDPemb, dim: CAR_DIMS.kai,   flipMesh: false, gap: CAR_DIMS.locoGap, isLocoJoint: true },
+      { geo: G.kaiMid,        dGeo: G.kaiDMid,  dim: CAR_DIMS.kai,   flipMesh: false, gap: CAR_DIMS.gangGap },
+      { geo: G.kaiTail,       dGeo: G.kaiDMid,  dim: CAR_DIMS.kai,   flipMesh: false, gap: CAR_DIMS.gangGap },
+    ], 0.14);
+    /* Sepur Tengah Cadangan MRT Blok M BCA (w512998830, 252 m): 1 rangkaian 6-gerbong Ratangga tersambung penuh! */
     const pkSeg = RAILPL.find(x => x.r?.id === 'w512998830');
     if (pkSeg && pkSeg.pl.L > 140) {
-      const s0 = pkSeg.pl.L * 0.5 + 2.5 * PITCH;
-      const parkGeos = [G.mrtHead, G.mrtMidP, G.mrtMid, G.mrtMid, G.mrtMidP, G.mrtTail];
-      for (let i = 0; i < 6; i++) {
-        placeDepotCar('w512998830', s0 - i * PITCH, parkGeos[i], null, i === 5, 0.40);
-      }
+      const mrtLay = buildConsistLayout('mrt_ratangga', 6);
+      const sHeadMrt = pkSeg.pl.L * 0.5 + mrtLay.tLen * 0.5 - CAR_DIMS.mrtCab.front;
+      placeDepotConsist('w512998830', sHeadMrt, -1, [
+        { geo: G.mrtHead, dGeo: G.mrtDCab, dim: CAR_DIMS.mrtCab, flipMesh: false, gap: 0 },
+        { geo: G.mrtMidP, dGeo: G.mrtDMid, dim: CAR_DIMS.mrtMid, flipMesh: false, gap: CAR_DIMS.gangGap },
+        { geo: G.mrtMid,  dGeo: G.mrtDMid, dim: CAR_DIMS.mrtMid, flipMesh: false, gap: CAR_DIMS.gangGap },
+        { geo: G.mrtMid,  dGeo: G.mrtDMid, dim: CAR_DIMS.mrtMid, flipMesh: false, gap: CAR_DIMS.gangGap },
+        { geo: G.mrtMidP, dGeo: G.mrtDMid, dim: CAR_DIMS.mrtMid, flipMesh: false, gap: CAR_DIMS.gangGap },
+        { geo: G.mrtTail, dGeo: G.mrtDCab, dim: CAR_DIMS.mrtCab, flipMesh: true,  flipRear: true, gap: CAR_DIMS.gangGap },
+      ], 0.40);
     }
     for (const [dId, dS] of [['w1217668325', 225], ['w1217668324', 180]]) {
       const seg = RAILPL.find(x => x.r.id === dId);
@@ -810,7 +672,7 @@ const RAIL_STATIONS = [];
 }
 const TRAIN_MESHES = TRAINS.meshes || [];
 const railCrossings = createRailCrossingSystem(ctx);
-const _tp = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqP = new THREE.Quaternion(), _tm = new THREE.Matrix4(), _tY = new THREE.Vector3(0, 1, 0), _tZ = new THREE.Vector3(0, 0, 1), _t1 = new THREE.Vector3(1, 1, 1), _tS = new THREE.Vector3();
+const _tp = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqP = new THREE.Quaternion(), _tqG = new THREE.Quaternion(), _tm = new THREE.Matrix4(), _tY = new THREE.Vector3(0, 1, 0), _tZ = new THREE.Vector3(0, 0, 1), _t1 = new THREE.Vector3(1, 1, 1), _tS = new THREE.Vector3();
 /* Lampu Sorot Rel Malam Hari (Night Train Headlight Cones) — additive warm beam mengikuti kontur 3D rel! */
 const trainBeamGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
 const trainBeamMesh = new THREE.InstancedMesh(trainBeamGeo, new THREE.ShaderMaterial({
@@ -949,15 +811,15 @@ function stepTrain(dt) {
   const krlFxOn = U.uCel.value > 0.02;
   const beamOn = writeReal && (U.uNight?.value || 0) > 0.08;
   let nSp = 0, nSl = 0, nBm = 0, nDO = 0, nDL = 0;
-  let nKH = 0, nKT = 0, nKM = 0, nKP = 0, nKDC = 0, nKDM = 0;
-  let nAL = 0, nAT = 0, nAM = 0, nADC = 0, nADM = 0;
-  let nMH = 0, nMT = 0, nMM = 0, nMP = 0;
-  let nLH = 0, nLT = 0, nLM = 0;
-  let nRH = 0, nRT = 0, nRM = 0, nRP = 0;
+  const poolMeshes = pool ? pool.meshes : [];
+  for (let i = 0; i < poolMeshes.length; i++) poolMeshes[i]._n = 0;
+  const pushCar = (im, mat) => {
+    if (im && im._n < im.instanceMatrix.count) im.setMatrixAt(im._n++, mat);
+  };
   for (let ti = 0; ti < TRAINS.length; ti++) {
     const T = TRAINS[ti];
     let c = T.c, pl = c.pl, L = pl.L, dir = T.dir;
-    const nCars = T.nCars || NCAR, carPitch = T.carPitch || PITCH, tLen = nCars * carPitch;
+    const nCars = T.nCars || NCAR, carPitch = T.carPitch || PITCH, tLen = T.tLen || (nCars * carPitch);
     if (T.doorSpots) T.doorSpots.length = 0;
     if (T.idle > 0) {
       T.idle -= dt;
@@ -1063,29 +925,32 @@ function stepTrain(dt) {
       T.v = T.v < vt ? Math.min(vt, T.v + ACC * dt) : Math.max(vt, T.v - DEC * 1.4 * dt);
       T.h += T.v * dir * dt;
     }
-    const kh0 = nKH, kt0 = nKT, km0 = nKM, kp0 = nKP, kdc0 = nKDC, kdm0 = nKDM;
-    const al0 = nAL, at0 = nAT, am0 = nAM, adc0 = nADC, adm0 = nADM;
-    const mh0 = nMH, mt0 = nMT, mm0 = nMM, mp0 = nMP;
-    const lh0 = nLH, lt0 = nLT, lm0 = nLM;
-    const rh0 = nRH, rt0 = nRT, rm0 = nRM, rp0 = nRP;
+    const tMs = T.ms || [];
+    for (let mi = 0; mi < tMs.length; mi++) tMs[mi]._n0 = tMs[mi]._n;
     const bm0 = nBm;
     let anyInSlab = false;
-    const bogieHalf = T.isLRT ? 6.2 : 7.0;
+    const bogieHalf = T.isLRT ? 6.0 : 6.8;
+    const cLay = T.carLayout;
+    let prevRearX = 0, prevRearY = 0, prevRearZ = 0, hasPrevRear = false;
     for (let i = 0; i < nCars; i++) {
-      const sc = T.h - dir * (i * carPitch + carPitch * 0.5);
+      const cSpec = cLay ? cLay[i] : null;
+      const sc = T.h - dir * (cSpec ? cSpec.sOff : (i * carPitch + carPitch * 0.5));
       const sF = sc + dir * bogieHalf, sB = sc - dir * bogieHalf;
       trainAtInto(pl, sF, _trA);
       trainAtInto(pl, sB, _trB);
       const cx0 = (_trA[0] + _trB[0]) * 0.5, cz0 = (_trA[1] + _trB[1]) * 0.5;
       /* Sembunyikan gerbong MRT saat seluruh bodi berada jauh di dalam terowongan tertutup (z < 5518; kepala muncul mulus tepat di mulut gelap z=5536!) */
-      if (T.isMRT && (cz0 < 5518 || sc < -4 || sc > L + 18)) continue;
+      if (T.isMRT && (cz0 < 5518 || sc < -4 || sc > L + 18)) { hasPrevRear = false; continue; }
       if (cx0 > SX0 - 16 && cx0 < SX1 + 16 && cz0 > SZ0 - 16 && cz0 < SZ1 + 16) anyInSlab = true;
-      if (!writeReal && !krlFxOn) continue;
+      if (!writeReal && !krlFxOn) { hasPrevRear = false; continue; }
       const isTailFlipped = !T.isKAI && i === nCars - 1;
-      const yaw = Math.atan2(-(_trA[1] - _trB[1]), _trA[0] - _trB[0]) + (isTailFlipped ? Math.PI : 0);
+      const fwdDx = _trA[0] - _trB[0], fwdDz = _trA[1] - _trB[1];
+      const dHoriz = Math.hypot(fwdDx, fwdDz) || (bogieHalf * 2);
+      const fwdUx = fwdDx / dHoriz, fwdUz = fwdDz / dHoriz;
+      const yawFwd = Math.atan2(-fwdDz, fwdDx);
+      const yaw = yawFwd + (isTailFlipped ? Math.PI : 0);
       const yF = c.yAt(Math.max(0, Math.min(L, sF)));
       const yB = c.yAt(Math.max(0, Math.min(L, sB)));
-      const dHoriz = Math.hypot(_trA[0] - _trB[0], _trA[1] - _trB[1]) || (bogieHalf * 2);
       const rawPitch = Math.atan2(yF - yB, dHoriz);
       const pitch = isTailFlipped ? -rawPitch : rawPitch;
       _tq.setFromAxisAngle(_tY, yaw);
@@ -1095,6 +960,31 @@ function stepTrain(dt) {
       }
       const yBase = (yF + yB) * 0.5;
       const ry0 = yBase + (yBase > 4 ? 0.40 : 0.22);
+      /* Pasang jembatan kopler/gangway dinamis antar-gerbong pada titik tengah presisi (menutup 100% celah di jalan lurus MAUPUN tikungan!) */
+      const fLen = cSpec ? cSpec.fLen : (carPitch * 0.48);
+      const rLen = cSpec ? cSpec.rLen : (carPitch * 0.48);
+      const sinP = Math.sin(rawPitch), cosP = Math.cos(rawPitch);
+      const curFrontX = cx0 + fwdUx * cosP * fLen, curFrontY = ry0 + sinP * fLen, curFrontZ = cz0 + fwdUz * cosP * fLen;
+      const curRearX  = cx0 - fwdUx * cosP * rLen, curRearY  = ry0 - sinP * rLen, curRearZ  = cz0 - fwdUz * cosP * rLen;
+      if (writeReal && hasPrevRear && pool) {
+        const gDx = prevRearX - curFrontX, gDy = prevRearY - curFrontY, gDz = prevRearZ - curFrontZ;
+        const gHor = Math.hypot(gDx, gDz);
+        const gLen = Math.hypot(gHor, gDy);
+        if (gLen > 0.05 && gLen < 3.5) {
+          _tqP.setFromAxisAngle(_tY, Math.atan2(-gDz, gDx));
+          if (Math.abs(gDy) > 1e-4 && gHor > 1e-3) {
+            _tqG.setFromAxisAngle(_tZ, Math.atan2(gDy, gHor));
+            _tqP.multiply(_tqG);
+          }
+          _tm.compose(
+            _tp.set((prevRearX + curFrontX) * 0.5, (prevRearY + curFrontY) * 0.5, (prevRearZ + curFrontZ) * 0.5),
+            _tqP,
+            _tS.set(gLen + 0.28, 1, 1)
+          );
+          pushCar((T.isKAI && i === 1) ? pool.locoCoupler : pool.gangway, _tm);
+        }
+      }
+      prevRearX = curRearX; prevRearY = curRearY; prevRearZ = curRearZ; hasPrevRear = true;
       if (writeReal) _tm.compose(_tp.set(cx0, ry0, cz0), _tq, _t1);
       /* PINTU GESER TERANIMASI & REKAM KOORDINAT PINTU TERBUKA UNTUK BOARDING/ALIGHTING PENUMPANG! */
       if (T.doorOpen > 0.02 && !(T.isKAI && i === 0)) {
@@ -1132,11 +1022,8 @@ function stepTrain(dt) {
       }
       if (i === 0) {
         if (writeReal) {
-          if (T.isLRT) { pool.lrtHead.setMatrixAt(nLH++, _tm); }
-          else if (T.isMRT) { pool.mrtHead.setMatrixAt(nMH++, _tm); }
-          else if (T.isARS) { pool.arsHead.setMatrixAt(nRH++, _tm); }
-          else if (T.isKAI) { pool.kaiLoco.setMatrixAt(nAL++, _tm); pool.kaiDCab.setMatrixAt(nADC++, _tm); }
-          else { pool.krlHead.setMatrixAt(nKH++, _tm); pool.krlDCab.setMatrixAt(nKDC++, _tm); }
+          pushCar(T.head, _tm);
+          pushCar(T.dCab, _tm);
           if (beamOn && nBm < trainBeamMesh.instanceMatrix.count && anyInSlab) {
             const bx = _trA[0], bz = _trA[1];
             _tm.compose(_tp.set(bx, yF + (yF > 4 ? 0.65 : 0.45), bz), _tq, _tS.set(36, 1, 5.4));
@@ -1146,28 +1033,20 @@ function stepTrain(dt) {
         if (krlFxOn && T.v > 2.0 && nSl < KRL_SL_MAX) { _tm.compose(_tp.set(cx0, ry0 + 2.4, cz0), _tq, _tS.set(42, 1, 5.2)); krlSlipMesh.setMatrixAt(nSl++, _tm); }
       } else if (i === nCars - 1) {
         if (writeReal) {
-          if (T.isLRT) { pool.lrtTail.setMatrixAt(nLT++, _tm); }
-          else if (T.isMRT) { pool.mrtTail.setMatrixAt(nMT++, _tm); }
-          else if (T.isARS) { pool.arsTail.setMatrixAt(nRT++, _tm); }
-          else if (T.isKAI) { pool.kaiTail.setMatrixAt(nAT++, _tm); pool.kaiDMid.setMatrixAt(nADM++, _tm); }
-          else { pool.krlTail.setMatrixAt(nKT++, _tm); pool.krlDCab.setMatrixAt(nKDC++, _tm); }
+          pushCar(T.tail, _tm);
+          pushCar(T.isKAI ? T.dMid : T.dCab, _tm);
         }
       } else {
-        const isPanto = T.isLRT ? false : (T.isMRT || T.isARS) ? (i === 1 || i === 4) : (i === 2 || i === 5);
-        if (isPanto) {
-          if (writeReal) {
-            if (T.isMRT) { pool.mrtMidP.setMatrixAt(nMP++, _tm); }
-            else if (T.isARS) { pool.arsMidP.setMatrixAt(nRP++, _tm); }
-            else if (T.isKAI) { pool.kaiMid.setMatrixAt(nAM++, _tm); pool.kaiDMid.setMatrixAt(nADM++, _tm); }
-            else { pool.krlMidP.setMatrixAt(nKP++, _tm); pool.krlDMid.setMatrixAt(nKDM++, _tm); }
-          }
-          if (!T.isKAI && !T.isLRT && krlFxOn && T.v > 2.0 && nSp < KRL_SP_MAX) { _tm.compose(_tp.set(cx0, ry0 + 5.75, cz0), _tq, _tS.set(3.4, 3.4, 3.4)); krlSparkMesh.setMatrixAt(nSp++, _tm); }
-        } else if (writeReal) {
-          if (T.isLRT) { pool.lrtMid.setMatrixAt(nLM++, _tm); }
-          else if (T.isMRT) { pool.mrtMid.setMatrixAt(nMM++, _tm); }
-          else if (T.isARS) { pool.arsMid.setMatrixAt(nRM++, _tm); }
-          else if (T.isKAI) { pool.kaiMid.setMatrixAt(nAM++, _tm); pool.kaiDMid.setMatrixAt(nADM++, _tm); }
-          else { pool.krlMid.setMatrixAt(nKM++, _tm); pool.krlDMid.setMatrixAt(nKDM++, _tm); }
+        const isPanto = T.isLRT ? false : (T.isMRT || T.isARS) ? (i === 1 || i === 4) : (!T.isKAI && (i === 2 || i === 5));
+        if (writeReal) {
+          if (i === 1 && T.car1) { pushCar(T.car1, _tm); pushCar(T.dCar1 || T.dMid, _tm); }
+          else if (i === 4 && T.carPano) { pushCar(T.carPano, _tm); pushCar(T.dPano || T.dMid, _tm); }
+          else if (isPanto) { pushCar(T.midP, _tm); pushCar(T.dMid, _tm); }
+          else { pushCar(T.mid, _tm); pushCar(T.dMid, _tm); }
+        }
+        if (isPanto && !T.isKAI && !T.isLRT && krlFxOn && T.v > 2.0 && nSp < KRL_SP_MAX) {
+          _tm.compose(_tp.set(cx0, ry0 + 5.75, cz0), _tq, _tS.set(3.4, 3.4, 3.4));
+          krlSparkMesh.setMatrixAt(nSp++, _tm);
         }
       }
     }
@@ -1177,22 +1056,12 @@ function stepTrain(dt) {
     if (pastEnd && (!anyInSlab || T.isMRT)) {
       const rushK = 1 - CITY_SCHED.rush * 0.58;
       T.idle = (6 + Math.random() * 14) * rushK;
-      nKH = kh0; nKT = kt0; nKM = km0; nKP = kp0; nKDC = kdc0; nKDM = kdm0;
-      nAL = al0; nAT = at0; nAM = am0; nADC = adc0; nADM = adm0;
-      nMH = mh0; nMT = mt0; nMM = mm0; nMP = mp0;
-      nLH = lh0; nLT = lt0; nLM = lm0;
-      nRH = rh0; nRT = rt0; nRM = rm0; nRP = rp0;
+      for (let mi = 0; mi < tMs.length; mi++) tMs[mi]._n = tMs[mi]._n0;
       nBm = bm0;
     }
   }
   if (writeReal && pool) {
-    _syncTrainPool(pool.krlHead, nKH); _syncTrainPool(pool.krlTail, nKT); _syncTrainPool(pool.krlMid, nKM); _syncTrainPool(pool.krlMidP, nKP);
-    _syncTrainPool(pool.krlDCab, nKDC); _syncTrainPool(pool.krlDMid, nKDM);
-    _syncTrainPool(pool.kaiLoco, nAL); _syncTrainPool(pool.kaiTail, nAT); _syncTrainPool(pool.kaiMid, nAM);
-    _syncTrainPool(pool.kaiDCab, nADC); _syncTrainPool(pool.kaiDMid, nADM);
-    _syncTrainPool(pool.mrtHead, nMH); _syncTrainPool(pool.mrtTail, nMT); _syncTrainPool(pool.mrtMid, nMM); _syncTrainPool(pool.mrtMidP, nMP);
-    _syncTrainPool(pool.lrtHead, nLH); _syncTrainPool(pool.lrtTail, nLT); _syncTrainPool(pool.lrtMid, nLM);
-    _syncTrainPool(pool.arsHead, nRH); _syncTrainPool(pool.arsTail, nRT); _syncTrainPool(pool.arsMid, nRM); _syncTrainPool(pool.arsMidP, nRP);
+    for (let i = 0; i < poolMeshes.length; i++) _syncTrainPool(poolMeshes[i], poolMeshes[i]._n);
   }
   trainBeamMesh.visible = beamOn && nBm > 0;
   trainBeamMesh.count = beamOn ? nBm : 0;
@@ -2812,7 +2681,7 @@ function stepBirds(dt, t) { const { M, Q, Qr, F, A, C, S, t: tmp, Z, sc, pv } = 
       if (T.idle <= 0) activeByService[T.service] = (activeByService[T.service] || 0) + 1;
       const p = T.c.pl.at(Math.max(0, Math.min(T.c.pl.L, T.h)));
       trains.push({
-        id: T.id, svc: T.service, corr: T.c.corrName,
+        id: T.id, svc: T.service, series: T.series, corr: T.c.corrName,
         x: Math.round(p[0]), y: +(T.c.yAt(Math.max(0, Math.min(T.c.pl.L, T.h)))).toFixed(1), z: Math.round(p[1]),
         v: +(T.v || 0).toFixed(1), idle: +(T.idle || 0).toFixed(1), dwell: +(T.dwell || 0).toFixed(1),
         doorOpen: +(T.doorOpen || 0).toFixed(2), stop: T.stopInfo?.name || null,

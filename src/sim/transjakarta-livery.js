@@ -2,492 +2,36 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
- * TransJakarta Real Fleet Livery, Logo, Route LED Matrix & Dwell Lighting System
- * 2-draw-call InstancedMesh overlay (front + articulated rear) using a 2048x1280
- * 5-livery CanvasTexture albedo + emissive atlas calibrated from real Jakarta photos:
- *   Row 0: Classic Royal Blue-White BRT (1 BLOK M - KOTA)
- *   Row 1: EV Bus Listrik Zhongtong/BYD (2 PULOGADUNG - MONAS)
- *   Row 2: Bus Pink Khusus Wanita (1 BLOK M - KOTA)
- *   Row 3: Metrotrans Orange-White (9 PINANG RANTI - PLUIT)
- *   Row 4: Classic Royal Blue-White West Corridor (3 KALIDERES - MONAS)
+ * TransJakarta Real Official Vector Fleet Livery, Route LED Matrix & Dwell Lighting System
+ *
+ * Uses ONE shared 2048x1536 official baked vector atlas (`public/logos/tj-bus-albedo.png` &
+ * `tj-bus-emissive.png`) rasterized from verified Wikimedia Commons `TransJakarta_Logo.svg`
+ * & `JakLingko.svg` across 6 authentic Jakarta BRT fleet liveries:
+ *   Row 0: Classic Royal Blue-White Articulated BRT (Koridor 1 BLOK M - KOTA, Scania K320IA)
+ *   Row 1: EV Bus Listrik Electric Blue-White (Koridor 2 PULOGADUNG - MONAS, Zhongtong EV)
+ *   Row 2: Bus Pink Khusus Wanita (Koridor 1 BLOK M - KOTA, TJ-477)
+ *   Row 3: Metrotrans Coral-Orange White (Koridor 9 PINANG RANTI - PLUIT, Laksana Cityline 2)
+ *   Row 4: Classic Royal Blue-White West Corridor (Koridor 3 KALIDERES - MONAS, MYS-21308)
+ *   Row 5: BYD K9 Mint-Teal EV Bus Listrik #INTEGRASI (Koridor 6 RAGUNAN - MONAS, MYS-22339)
+ *
+ * Tectonic Host Mapping:
+ *   - Side livery sits cleanly on the solid painted lower waist (Y=0.65..1.71) BETWEEN real
+ *     3D recessed BRT sliding doors and BELOW exposed 3D glossy panoramic windows!
+ *   - Compact glowing amber/red LED side route box sits cleanly in the lower front window pane.
+ *   - Large official TransJakarta branding strip sits flush on the aerodynamic roof cowling
+ *     so elevated diorama views immediately display the real TransJakarta emblem & wordmark!
  */
 
-const N_ROWS = 5;
-const AW = 2048;
-const ROW_H = 256;
-const AH = ROW_H * N_ROWS;
+const N_ROWS = 6;
 
 export const TJ_FLEET_PALETTE = [
-  new THREE.Color('#105BC4'), // Row 0: Classic Royal Blue BRT
-  new THREE.Color('#1470E4'), // Row 1: EV Bus Listrik Electric Blue
-  new THREE.Color('#DC4996'), // Row 2: Bus Pink Khusus Wanita
-  new THREE.Color('#E85E32'), // Row 3: Metrotrans Coral Orange
-  new THREE.Color('#0E52B4'), // Row 4: Classic Royal Blue West Corridor
+  new THREE.Color('#0E58BC'), // Row 0: Classic Royal Blue BRT
+  new THREE.Color('#1168DB'), // Row 1: EV Bus Listrik Electric Blue
+  new THREE.Color('#D94B9A'), // Row 2: Bus Pink Khusus Wanita
+  new THREE.Color('#E64A28'), // Row 3: Metrotrans Coral Orange
+  new THREE.Color('#0C4FA8'), // Row 4: Classic Royal Blue West Corridor
+  new THREE.Color('#00C49A'), // Row 5: BYD K9 Mint-Teal EV Bus Listrik #INTEGRASI
 ];
-
-const FLEET_SPECS = [
-  {
-    kind: 'classic',
-    corridor: '1',
-    dest: 'BLOK M - KOTA',
-    code: 'TJ-0812',
-    plate: 'B 7124 TJA',
-    primary: '#0E58BC',
-    accent: '#28A9E0',
-    ledCol: '#FF9818',
-    ledGlow: '#FF7400',
-    sub: 'Connecting the Life of Jakarta',
-  },
-  {
-    kind: 'ev',
-    corridor: '2',
-    dest: 'PULOGADUNG - MONAS',
-    code: 'DMR-240144',
-    plate: 'B 7097 TGX',
-    primary: '#1168DB',
-    accent: '#22C7E8',
-    ledCol: '#FF5428',
-    ledGlow: '#FF3608',
-    sub: 'Connecting the Life of Jakarta',
-  },
-  {
-    kind: 'pink',
-    corridor: '1',
-    dest: 'BLOK M - KOTA',
-    code: 'TJ-477',
-    plate: 'B 7477 TJA',
-    primary: '#D94B9A',
-    accent: '#F48CC2',
-    ledCol: '#FF9818',
-    ledGlow: '#FF7000',
-    sub: 'SMART Mobility for Smart City',
-  },
-  {
-    kind: 'metrotrans',
-    corridor: '9',
-    dest: 'PINANG RANTI - PLUIT',
-    code: 'TJ-0749',
-    plate: 'B 7706 TGC',
-    primary: '#E65E32',
-    accent: '#FF9A44',
-    ledCol: '#FFB020',
-    ledGlow: '#FF8400',
-    sub: 'SMART Mobility for Smart City',
-  },
-  {
-    kind: 'classic',
-    corridor: '3',
-    dest: 'KALIDERES - MONAS',
-    code: 'MYS-21308',
-    plate: 'B 7308 TJA',
-    primary: '#0C4FA8',
-    accent: '#1E9CE0',
-    ledCol: '#FFA01C',
-    ledGlow: '#FF7800',
-    sub: 'Connecting the Life of Jakarta',
-  },
-];
-
-/* Draw authentic circular TransJakarta swoosh emblem */
-function drawTJEmblem(c, cx, cy, r, bg = '#0E58BC', fg = '#FFFFFF') {
-  c.save();
-  c.beginPath();
-  c.arc(cx, cy, r, 0, Math.PI * 2);
-  c.fillStyle = bg;
-  c.fill();
-  /* Double dynamic S/Z highway swoosh inside circle */
-  c.strokeStyle = fg;
-  c.lineWidth = r * 0.24;
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
-  c.beginPath();
-  c.moveTo(cx - r * 0.56, cy - r * 0.28);
-  c.quadraticCurveTo(cx - r * 0.12, cy - r * 0.58, cx + r * 0.24, cy - r * 0.18);
-  c.lineTo(cx - r * 0.24, cy + r * 0.18);
-  c.quadraticCurveTo(cx + r * 0.12, cy + r * 0.58, cx + r * 0.56, cy + r * 0.28);
-  c.stroke();
-  /* Tiny outer blue/white crisp ring */
-  c.lineWidth = Math.max(1.5, r * 0.08);
-  c.strokeStyle = fg;
-  c.beginPath();
-  c.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
-  c.stroke();
-  c.restore();
-}
-
-/* Draw JakLingko badge */
-function drawJakLingko(c, x, y, h) {
-  c.save();
-  c.fillStyle = '#0D62C8';
-  c.beginPath();
-  c.roundRect(x, y, h * 2.15, h, h * 0.18);
-  c.fill();
-  c.fillStyle = '#40C4FF';
-  c.beginPath();
-  c.arc(x + h * 1.72, y + h * 0.34, h * 0.22, 0, Math.PI * 2);
-  c.fill();
-  c.fillStyle = '#FFFFFF';
-  c.font = `700 ${Math.round(h * 0.42)}px "Helvetica Neue", Arial, sans-serif`;
-  c.textBaseline = 'top';
-  c.fillText('Jak', x + h * 0.14, y + h * 0.08);
-  c.fillText('Lingko', x + h * 0.14, y + h * 0.48);
-  c.restore();
-}
-
-/* Draw Indonesian yellow commercial plate (e.g. B 7124 TJA) */
-function drawYellowPlate(c, x, y, w, h, text) {
-  c.save();
-  c.fillStyle = '#F7C91C';
-  c.fillRect(x, y, w, h);
-  c.strokeStyle = '#181A1E';
-  c.lineWidth = Math.max(2, h * 0.06);
-  c.strokeRect(x + 1, y + 1, w - 2, h - 2);
-  c.fillStyle = '#111216';
-  c.font = `900 ${Math.round(h * 0.56)}px "Helvetica Neue", Arial, sans-serif`;
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText(text, x + w * 0.5, y + h * 0.44);
-  c.font = `700 ${Math.round(h * 0.22)}px "Helvetica Neue", Arial, sans-serif`;
-  c.fillText('12 · 28', x + w * 0.5, y + h * 0.82);
-  c.restore();
-}
-
-/* Draw dot-matrix LED destination display onto BOTH albedo and emissive canvases */
-function drawLedMatrix(ca, ce, x, y, w, h, corridor, dest, ledCol, ledGlow) {
-  for (const ctx of [ca, ce]) {
-    ctx.save();
-    ctx.fillStyle = ctx === ca ? '#090B0E' : '#000000';
-    ctx.fillRect(x, y, w, h);
-    if (ctx === ca) {
-      ctx.strokeStyle = '#1E242E';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-    }
-    /* Corridor route box on left */
-    const boxW = Math.round(h * 1.15);
-    ctx.fillStyle = ctx === ce ? ledGlow : ledCol;
-    ctx.font = `900 ${Math.round(h * 0.72)}px "Helvetica Neue", Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(corridor, x + boxW * 0.54, y + h * 0.54);
-    /* Destination scrolling dot-matrix text */
-    ctx.textAlign = 'left';
-    ctx.font = `800 ${Math.round(h * 0.48)}px "Helvetica Neue", Arial, sans-serif`;
-    ctx.fillText(dest, x + boxW + 10, y + h * 0.54, w - boxW - 18);
-    /* Subtle LED scanline dot grid */
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    for (let gy = y + 3; gy < y + h; gy += 5) ctx.fillRect(x, gy, w, 1.5);
-    ctx.restore();
-  }
-}
-
-function createBusAtlas() {
-  const caCanvas = document.createElement('canvas');
-  caCanvas.width = AW;
-  caCanvas.height = AH;
-  const ca = caCanvas.getContext('2d');
-
-  const ceCanvas = document.createElement('canvas');
-  ceCanvas.width = AW;
-  ceCanvas.height = AH;
-  const ce = ceCanvas.getContext('2d');
-  ce.fillStyle = '#000000';
-  ce.fillRect(0, 0, AW, AH);
-
-  /* Layout per 2048x256 row:
-     [0..1152]    Side wrap panel (u: 0.0000..0.5625) — top half = window brand strip, bottom half = body livery + logos
-     [1152..1536] Front brow LED + logo + lower plate (u: 0.5625..0.7500)
-     [1536..1920] Rear window LED + logo + lower plate (u: 0.7500..0.9375)
-     [1920..2048] Doorway interior warm light strip (u: 0.9375..1.0000)
-  */
-  for (let r = 0; r < N_ROWS; r++) {
-    const sp = FLEET_SPECS[r];
-    const y0 = r * ROW_H;
-
-    /* ==================== 1. SIDE PANEL [0..1152] ==================== */
-    const sW = 1152;
-    /* Upper window glass tint (top 116px) & crisp white/colored lower body (bottom 140px) */
-    ca.fillStyle = '#0E141D';
-    ca.fillRect(0, y0, sW, 116);
-    ca.fillStyle = '#F6F7F9';
-    ca.fillRect(0, y0 + 116, sW, 140);
-
-    if (sp.kind === 'classic') {
-      /* Royal blue lower skirt + sky-blue dynamic wave ribbon */
-      ca.fillStyle = sp.primary;
-      ca.fillRect(0, y0 + 206, sW, 50);
-      ca.fillStyle = sp.accent;
-      ca.beginPath();
-      ca.moveTo(0, y0 + 196);
-      ca.bezierCurveTo(320, y0 + 192, 640, y0 + 212, sW, y0 + 178);
-      ca.lineTo(sW, y0 + 210);
-      ca.lineTo(0, y0 + 210);
-      ca.closePath();
-      ca.fill();
-      /* Diagonal blue-cyan speed chevrons on rear quarter */
-      ca.save();
-      ca.fillStyle = sp.primary;
-      for (let k = 0; k < 3; k++) {
-        const bx = 760 + k * 42;
-        ca.beginPath();
-        ca.moveTo(bx, y0 + 256);
-        ca.lineTo(bx + 76, y0 + 116);
-        ca.lineTo(bx + 102, y0 + 116);
-        ca.lineTo(bx + 26, y0 + 256);
-        ca.closePath();
-        ca.fill();
-      }
-      ca.restore();
-      /* Authentic TransJakarta logo + tagline on crisp white middle band */
-      drawTJEmblem(ca, 215, y0 + 156, 30, sp.primary, '#FFFFFF');
-      ca.fillStyle = sp.primary;
-      ca.font = 'italic 900 44px "Helvetica Neue", Arial, sans-serif';
-      ca.textAlign = 'left';
-      ca.textBaseline = 'middle';
-      ca.fillText('transjakarta', 256, y0 + 150);
-      ca.fillStyle = '#394656';
-      ca.font = '600 17px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText(sp.sub, 258, y0 + 182);
-      /* JakLingko badge + Fleet code */
-      drawJakLingko(ca, 588, y0 + 132, 44);
-      ca.fillStyle = '#243040';
-      ca.font = '800 18px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText(sp.code, 1020, y0 + 158);
-      ca.fillStyle = '#FFFFFF';
-      ca.font = '700 16px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText('1500-102  ·  BRT KORIDOR ' + sp.corridor, 260, y0 + 234);
-    } else if (sp.kind === 'ev') {
-      /* EV Bus Listrik — directly modeled from Wikimedia Zhongtong/BYD photo! */
-      /* Large bold white BATTERY ICON + ELECTRIC BUS lettering on black upper window band */
-      ca.save();
-      ca.strokeStyle = '#FFFFFF';
-      ca.lineWidth = 6;
-      ca.strokeRect(110, y0 + 18, 92, 42);
-      ca.fillStyle = '#FFFFFF';
-      ca.fillRect(202, y0 + 28, 10, 22);
-      /* Lightning bolt inside battery */
-      ca.beginPath();
-      ca.moveTo(160, y0 + 14);
-      ca.lineTo(140, y0 + 42);
-      ca.lineTo(156, y0 + 42);
-      ca.lineTo(148, y0 + 66);
-      ca.lineTo(174, y0 + 36);
-      ca.lineTo(158, y0 + 36);
-      ca.closePath();
-      ca.fill();
-      ca.font = '800 44px "Helvetica Neue", Arial, sans-serif';
-      ca.textAlign = 'left';
-      ca.textBaseline = 'middle';
-      ca.fillText('ELECTRIC BUS', 230, y0 + 46);
-      /* Diagonal bright cyan & electric blue chevrons across glass + body (right half) */
-      const chevCols = ['#22C7E8', '#1470E4', '#40D8FF'];
-      for (let k = 0; k < 3; k++) {
-        const bx = 740 + k * 46;
-        ca.fillStyle = chevCols[k];
-        ca.beginPath();
-        ca.moveTo(bx, y0 + 0);
-        ca.lineTo(bx + 24, y0 + 0);
-        ca.lineTo(bx + 112, y0 + 130);
-        ca.lineTo(bx + 30, y0 + 256);
-        ca.lineTo(bx + 4, y0 + 256);
-        ca.lineTo(bx + 86, y0 + 130);
-        ca.closePath();
-        ca.fill();
-      }
-      ca.restore();
-      /* Crisp white lower body with blue lower trim + TransJakarta logo */
-      ca.fillStyle = sp.primary;
-      ca.fillRect(0, y0 + 224, sW, 32);
-      drawTJEmblem(ca, 198, y0 + 158, 32, sp.primary, '#FFFFFF');
-      ca.fillStyle = sp.primary;
-      ca.font = 'italic 900 44px "Helvetica Neue", Arial, sans-serif';
-      ca.textAlign = 'left';
-      ca.textBaseline = 'middle';
-      ca.fillText('transjakarta', 240, y0 + 152);
-      ca.fillStyle = '#2B3A4C';
-      ca.font = '600 18px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText(sp.sub, 242, y0 + 188);
-      drawJakLingko(ca, 580, y0 + 136, 44);
-      ca.fillStyle = '#FFFFFF';
-      ca.font = '800 16px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText('ZERO EMISSION  ·  ' + sp.code, 240, y0 + 241);
-    } else if (sp.kind === 'pink') {
-      /* Bus Pink Khusus Wanita — directly modeled from Wikimedia Bus Wanita photo! */
-      /* Crisp white front half + vibrant magenta pink rear half */
-      ca.fillStyle = sp.primary;
-      ca.beginPath();
-      ca.moveTo(640, y0 + 116);
-      ca.lineTo(sW, y0 + 116);
-      ca.lineTo(sW, y0 + 256);
-      ca.lineTo(540, y0 + 256);
-      ca.closePath();
-      ca.fill();
-      /* Triple magenta-pink & white diagonal V chevrons spanning window & body */
-      for (let k = 0; k < 3; k++) {
-        const bx = 460 + k * 34;
-        ca.fillStyle = '#E55AA6';
-        ca.beginPath();
-        ca.moveTo(bx, y0 + 0);
-        ca.lineTo(bx + 18, y0 + 0);
-        ca.lineTo(bx + 118, y0 + 128);
-        ca.lineTo(bx + 26, y0 + 256);
-        ca.lineTo(bx + 8, y0 + 256);
-        ca.lineTo(bx + 100, y0 + 128);
-        ca.closePath();
-        ca.fill();
-      }
-      /* "Bus Wanita / Women Bus" header in warm pink on dark window */
-      ca.fillStyle = '#FF9ED2';
-      ca.font = 'italic 800 38px Georgia, serif';
-      ca.textAlign = 'left';
-      ca.textBaseline = 'middle';
-      ca.fillText('Bus Wanita', 110, y0 + 44);
-      ca.fillStyle = '#FFFFFF';
-      ca.font = 'italic 600 20px Georgia, serif';
-      ca.fillText('Women Bus', 114, y0 + 78);
-      /* Stylized colorful floral & hijab art accents on rear glass */
-      const artCols = ['#FFD166', '#9B5DE5', '#00BBF9', '#F15BB5'];
-      for (let i = 0; i < 4; i++) {
-        ca.fillStyle = artCols[i];
-        ca.beginPath();
-        ca.arc(860 + i * 54, y0 + 62 + (i % 2) * 14, 22, 0, Math.PI * 2);
-        ca.fill();
-      }
-      /* TransJakarta logo + TJ-477 box */
-      drawTJEmblem(ca, 180, y0 + 162, 30, '#0E58BC', '#FFFFFF');
-      ca.fillStyle = '#0E58BC';
-      ca.font = 'italic 900 40px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText('transjakarta', 220, y0 + 156);
-      ca.fillStyle = '#334050';
-      ca.font = '600 16px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText(sp.sub, 222, y0 + 188);
-      ca.strokeStyle = sp.primary;
-      ca.lineWidth = 3;
-      ca.strokeRect(438, y0 + 136, 98, 40);
-      ca.fillStyle = sp.primary;
-      ca.font = '900 22px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText(sp.code, 448, y0 + 158);
-      ca.fillStyle = '#FFFFFF';
-      ca.font = '800 18px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText('KHUSUS PENUMPANG WANITA · 1500-102', 660, y0 + 216);
-    } else {
-      /* Metrotrans Orange-White — directly modeled from Wikimedia Metrotrans photo! */
-      ca.fillStyle = sp.primary;
-      ca.fillRect(0, y0 + 212, sW, 44);
-      /* Front & rear coral-orange triangular shoulders */
-      ca.beginPath();
-      ca.moveTo(0, y0 + 116);
-      ca.lineTo(135, y0 + 116);
-      ca.lineTo(65, y0 + 256);
-      ca.lineTo(0, y0 + 256);
-      ca.closePath();
-      ca.fill();
-      ca.beginPath();
-      ca.moveTo(860, y0 + 116);
-      ca.lineTo(sW, y0 + 116);
-      ca.lineTo(sW, y0 + 256);
-      ca.lineTo(790, y0 + 256);
-      ca.closePath();
-      ca.fill();
-      /* Signature Metrotrans orange V-chevron graphics on black upper glass */
-      for (let k = 0; k < 3; k++) {
-        ca.strokeStyle = k === 1 ? '#FFB040' : '#E85E32';
-        ca.lineWidth = 10;
-        ca.beginPath();
-        ca.moveTo(690 + k * 28, y0 + 6);
-        ca.lineTo(760 + k * 28, y0 + 108);
-        ca.lineTo(830 + k * 28, y0 + 6);
-        ca.stroke();
-      }
-      /* Crisp blue metrotrans + TJ swoosh logo */
-      drawTJEmblem(ca, 212, y0 + 162, 30, '#0E58BC', '#FFFFFF');
-      ca.fillStyle = '#0E58BC';
-      ca.font = 'italic 900 44px "Helvetica Neue", Arial, sans-serif';
-      ca.textAlign = 'left';
-      ca.textBaseline = 'middle';
-      ca.fillText('metrotrans', 252, y0 + 156);
-      ca.fillStyle = '#384654';
-      ca.font = '600 17px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText(sp.sub, 254, y0 + 190);
-      drawJakLingko(ca, 588, y0 + 136, 44);
-      ca.fillStyle = '#FFFFFF';
-      ca.font = '800 18px "Helvetica Neue", Arial, sans-serif';
-      ca.fillText(sp.code + '  ·  1500-102', 882, y0 + 166);
-    }
-
-    /* Side glowing amber LED route indicator (top-center of side glass) */
-    drawLedMatrix(ca, ce, 320, y0 + 76, 260, 32, sp.corridor, sp.dest, sp.ledCol, sp.ledGlow);
-
-    /* ==================== 2. FRONT BROW & PLATE [1152..1536] ==================== */
-    const fX = 1152, fW = 384;
-    ca.fillStyle = '#0A0D12';
-    ca.fillRect(fX, y0, fW, ROW_H);
-    /* Top glowing dot-matrix LED destination screen (y: 12..82) */
-    drawLedMatrix(ca, ce, fX + 18, y0 + 14, fW - 36, 68, sp.corridor, sp.dest, sp.ledCol, sp.ledGlow);
-    /* Middle header strip: TJ emblem + Bus Listrik / transjakarta / Bus Wanita / metrotrans (y: 92..152) */
-    drawTJEmblem(ca, fX + 46, y0 + 122, 24, sp.primary, '#FFFFFF');
-    ca.fillStyle = '#FFFFFF';
-    ca.font = '800 32px "Helvetica Neue", Arial, sans-serif';
-    ca.textAlign = 'left';
-    ca.textBaseline = 'middle';
-    const browLabel = sp.kind === 'ev' ? 'Bus Listrik' : sp.kind === 'pink' ? 'Bus Wanita' : sp.kind === 'metrotrans' ? 'metrotrans' : 'transjakarta';
-    ca.fillText(browLabel, fX + 82, y0 + 122);
-    ca.fillStyle = '#9FB2C8';
-    ca.font = '700 16px "Helvetica Neue", Arial, sans-serif';
-    ca.textAlign = 'right';
-    ca.fillText(sp.code, fX + fW - 20, y0 + 124);
-    /* Lower yellow license plate region (y: 164..244) */
-    ca.fillStyle = sp.primary;
-    ca.fillRect(fX, y0 + 160, fW, 96);
-    drawYellowPlate(ca, fX + 82, y0 + 174, 220, 68, sp.plate);
-
-    /* ==================== 3. REAR PANEL & PLATE [1536..1920] ==================== */
-    const rX = 1536, rW = 384;
-    ca.fillStyle = '#0D1219';
-    ca.fillRect(rX, y0, rW, 118);
-    ca.fillStyle = '#F6F7F9';
-    ca.fillRect(rX, y0 + 118, rW, 74);
-    ca.fillStyle = sp.primary;
-    ca.fillRect(rX, y0 + 192, rW, 64);
-    /* Rear glowing LED corridor number + destination */
-    drawLedMatrix(ca, ce, rX + 26, y0 + 18, rW - 52, 58, sp.corridor, sp.dest, sp.ledCol, sp.ledGlow);
-    /* Rear TransJakarta logo on white band */
-    drawTJEmblem(ca, rX + 68, y0 + 154, 22, sp.primary, '#FFFFFF');
-    ca.fillStyle = sp.primary;
-    ca.font = 'italic 900 32px "Helvetica Neue", Arial, sans-serif';
-    ca.textAlign = 'left';
-    ca.textBaseline = 'middle';
-    ca.fillText(sp.kind === 'metrotrans' ? 'metrotrans' : 'transjakarta', rX + 98, y0 + 150);
-    ca.fillStyle = '#334050';
-    ca.font = '700 14px "Helvetica Neue", Arial, sans-serif';
-    ca.fillText('Call Center 1500-102', rX + 100, y0 + 176);
-    /* Rear yellow plate */
-    drawYellowPlate(ca, rX + 96, y0 + 200, 192, 48, sp.plate);
-
-    /* ==================== 4. DOORWAY WARM LIGHT STRIP [1920..2048] ==================== */
-    const dX = 1920, dW = 128;
-    const grd = ca.createLinearGradient(dX, y0, dX, y0 + ROW_H);
-    grd.addColorStop(0, '#FFF4D2');
-    grd.addColorStop(0.55, '#FFD980');
-    grd.addColorStop(1, '#F5B82E');
-    ca.fillStyle = grd;
-    ca.fillRect(dX, y0, dW, ROW_H);
-    ce.fillStyle = '#FFE4A0';
-    ce.fillRect(dX, y0, dW, ROW_H);
-  }
-
-  const albedoTex = new THREE.CanvasTexture(caCanvas);
-  albedoTex.colorSpace = THREE.SRGBColorSpace;
-  albedoTex.anisotropy = 8;
-  albedoTex.needsUpdate = true;
-
-  const emissiveTex = new THREE.CanvasTexture(ceCanvas);
-  emissiveTex.colorSpace = THREE.SRGBColorSpace;
-  emissiveTex.anisotropy = 4;
-  emissiveTex.needsUpdate = true;
-
-  return { albedoTex, emissiveTex };
-}
 
 /* Helper to build a UV-mapped quad with local v in [0,1] (mapped to row in shader) & doorMask in aDoor */
 function makeDecalQuad(w, h, u0, u1, v0, v1, rx, ry, rz, tx, ty, tz, isDoor = 0) {
@@ -508,38 +52,55 @@ function makeDecalQuad(w, h, u0, u1, v0, v1, rx, ry, rz, tx, ty, tz, isDoor = 0)
   return g;
 }
 
+/* Atlas horizontal UV regions (2048px wide):
+   SIDE WAIST: [0.002 .. 0.498]  (0..1024px)
+   FRONT:      [0.502 .. 0.686]  (1024..1408px) -> LED v:[0.665..0.960], Nose Logo v:[0.355..0.630], Plate v:[0.045..0.305]
+   REAR:       [0.690 .. 0.872]  (1408..1792px) -> LED v:[0.680..0.955], Rear Logo v:[0.265..0.638], Plate v:[0.035..0.235]
+   ROOF STRIP: [0.878 .. 0.958]  (1792..1968px) -> official TransJakarta logo rotated along bus length!
+   DOOR GLOW:  [0.964 .. 0.996]  (1968..2048px)
+*/
+
 function buildBusDecalGeoFront() {
   const parts = [];
-  /* Right side (+Z) & Left side (-Z) full opaque livery + branding wrap (Z=±1.315 -> 30..45 mm clear of hull/doors/mullions!) */
-  parts.push(makeDecalQuad(8.84, 2.02, 0.002, 0.560, 0.01, 0.99, 0, 0, 0, -0.08, 1.84, 1.315, 0));
-  parts.push(makeDecalQuad(8.84, 2.02, 0.002, 0.560, 0.01, 0.99, 0, Math.PI, 0, -0.08, 1.84, -1.315, 0));
-  /* Top roof fleet branding strip (Y=3.675 -> 45 mm cleanly above HVAC louver top 3.630!) */
-  parts.push(makeDecalQuad(4.10, 0.76, 0.060, 0.360, 0.12, 0.52, -Math.PI * 0.5, 0, 0, 0.10, 3.675, 0, 0));
-  /* Front upper glowing LED destination brow & "Bus Listrik / transjakarta" header (+X=4.890 -> 45 mm clear of bezel 4.845!) */
-  parts.push(makeDecalQuad(2.20, 0.56, 0.565, 0.747, 0.40, 0.99, 0, Math.PI * 0.5, 0, 4.890, 2.84, 0, 0));
-  /* Front lower yellow commercial plate (+X=4.885 -> 45 mm clear of bumper chin 4.840!) */
-  parts.push(makeDecalQuad(0.76, 0.24, 0.602, 0.710, 0.03, 0.34, 0, Math.PI * 0.5, 0, 4.885, 0.80, 0, 0));
+  /* 1) Left & Right LOWER WAIST livery panels (X=[-2.62..+2.94], Y=[0.65..1.71]) cleanly BELOW 3D glass & BETWEEN 3D BRT doors! */
+  parts.push(makeDecalQuad(5.56, 1.06, 0.002, 0.498, 0.01, 0.99, 0, 0, 0, 0.16, 1.18, 1.305, 0));
+  parts.push(makeDecalQuad(5.56, 1.06, 0.002, 0.498, 0.01, 0.99, 0, Math.PI, 0, 0.16, 1.18, -1.305, 0));
+  /* 2) Compact glowing amber/red side LED destination plaque nestled in lower glass pane (leaving 90% of 3D reflective glass exposed!) */
+  parts.push(makeDecalQuad(1.68, 0.25, 0.507, 0.680, 0.668, 0.960, 0, 0, 0, 0.28, 1.98, 1.302, 0));
+  parts.push(makeDecalQuad(1.68, 0.25, 0.507, 0.680, 0.668, 0.960, 0, Math.PI, 0, 0.28, 1.98, -1.302, 0));
+  /* 3) Large official TransJakarta logo strip flush on top of aerodynamic roof cowling (Y=3.612) */
+  parts.push(makeDecalQuad(1.30, 4.35, 0.878, 0.958, 0.02, 0.98, -Math.PI * 0.5, -Math.PI * 0.5, 0, 0.56, 3.612, 0, 0));
+  /* 4) Front raked glowing LED destination brow (+X=4.73, tilted rz=0.13 matching glossy panoramic windshield!) */
+  parts.push(makeDecalQuad(2.04, 0.34, 0.506, 0.682, 0.665, 0.960, 0, Math.PI * 0.5, 0.13, 4.735, 2.86, 0, 0));
+  /* 5) Front charcoal nose fascia with crisp white official TransJakarta logo & fleet code (+X=4.875) */
+  parts.push(makeDecalQuad(1.64, 0.32, 0.503, 0.685, 0.355, 0.630, 0, Math.PI * 0.5, 0, 4.875, 1.16, 0, 0));
+  /* 6) Front yellow commercial license plate (+X=4.875) */
+  parts.push(makeDecalQuad(0.72, 0.21, 0.535, 0.652, 0.045, 0.305, 0, Math.PI * 0.5, 0, 4.875, 0.72, 0, 0));
   return mergeGeometries(parts);
 }
 
 function buildBusDecalGeoRear() {
   const parts = [];
-  /* Right side (+Z) & Left side (-Z) full articulated rear opaque livery wrap (Z=±1.315 -> 30..45 mm clear!) */
-  parts.push(makeDecalQuad(8.40, 2.02, 0.002, 0.560, 0.01, 0.99, 0, 0, 0, 0.08, 1.84, 1.315, 0));
-  parts.push(makeDecalQuad(8.40, 2.02, 0.002, 0.560, 0.01, 0.99, 0, Math.PI, 0, 0.08, 1.84, -1.315, 0));
-  /* Rear upper glowing LED route display + transjakarta wordmark (-X=-4.685 -> 45 mm clear of rear window -4.640 & hull -4.605!) */
-  parts.push(makeDecalQuad(2.12, 1.14, 0.753, 0.935, 0.26, 0.98, 0, -Math.PI * 0.5, 0, -4.685, 2.34, 0, 0));
-  /* Rear yellow plate (-X=-4.685 -> 45 mm clear of rear engine grille!) */
-  parts.push(makeDecalQuad(0.68, 0.20, 0.796, 0.892, 0.02, 0.24, 0, -Math.PI * 0.5, 0, -4.685, 0.84, 0, 0));
+  /* 1) Left & Right LOWER WAIST livery panels (X=[-4.17..+2.25], Y=[0.65..1.71]) cleanly BELOW 3D glass & behind rear 3D BRT door! */
+  parts.push(makeDecalQuad(6.42, 1.06, 0.002, 0.498, 0.01, 0.99, 0, 0, 0, -0.96, 1.18, 1.305, 0));
+  parts.push(makeDecalQuad(6.42, 1.06, 0.002, 0.498, 0.01, 0.99, 0, Math.PI, 0, -0.96, 1.18, -1.305, 0));
+  /* 2) Rear roof cowling official TransJakarta branding strip (Y=3.612) */
+  parts.push(makeDecalQuad(1.26, 3.60, 0.878, 0.958, 0.02, 0.98, -Math.PI * 0.5, -Math.PI * 0.5, 0, 0.68, 3.612, 0, 0));
+  /* 3) Rear upper glowing LED route display (-X=-4.645) */
+  parts.push(makeDecalQuad(1.88, 0.32, 0.695, 0.868, 0.680, 0.955, 0, -Math.PI * 0.5, 0, -4.645, 2.84, 0, 0));
+  /* 4) Rear deck HUGE official TransJakarta logo + Call Center 1500-102 (-X=-4.655) */
+  parts.push(makeDecalQuad(1.96, 0.56, 0.690, 0.872, 0.265, 0.638, 0, -Math.PI * 0.5, 0, -4.655, 1.62, 0, 0));
+  /* 5) Rear yellow commercial license plate (-X=-4.660) */
+  parts.push(makeDecalQuad(0.68, 0.20, 0.728, 0.836, 0.035, 0.235, 0, -Math.PI * 0.5, 0, -4.660, 0.78, 0, 0));
   return mergeGeometries(parts);
 }
 
 function buildBusDoorGlowGeoFront() {
   const parts = [];
-  /* Warm boarding doorway glow strips cleanly proud of side livery (Z=±1.355 -> 40 mm clear of livery ±1.315!) */
+  /* Warm boarding doorway glow strips aligned exactly to exposed 3D BRT doors (dx=+3.68 & dx=-3.48)! */
   for (const sd of [-1, 1]) {
-    parts.push(makeDecalQuad(1.30, 1.70, 0.942, 0.996, 0.05, 0.95, 0, sd > 0 ? 0 : Math.PI, 0, 1.05, 1.68, sd * 1.355, 1));
-    parts.push(makeDecalQuad(1.30, 1.70, 0.942, 0.996, 0.05, 0.95, 0, sd > 0 ? 0 : Math.PI, 0, -2.15, 1.68, sd * 1.355, 1));
+    parts.push(makeDecalQuad(0.98, 1.92, 0.964, 0.996, 0.05, 0.95, 0, sd > 0 ? 0 : Math.PI, 0, 3.68, 1.78, sd * 1.325, 1));
+    parts.push(makeDecalQuad(1.36, 1.92, 0.964, 0.996, 0.05, 0.95, 0, sd > 0 ? 0 : Math.PI, 0, -3.48, 1.78, sd * 1.325, 1));
   }
   return mergeGeometries(parts);
 }
@@ -547,15 +108,27 @@ function buildBusDoorGlowGeoFront() {
 function buildBusDoorGlowGeoRear() {
   const parts = [];
   for (const sd of [-1, 1]) {
-    parts.push(makeDecalQuad(1.30, 1.70, 0.942, 0.996, 0.05, 0.95, 0, sd > 0 ? 0 : Math.PI, 0, 0.65, 1.68, sd * 1.355, 1));
+    parts.push(makeDecalQuad(1.36, 1.92, 0.964, 0.996, 0.05, 0.95, 0, sd > 0 ? 0 : Math.PI, 0, 3.28, 1.78, sd * 1.325, 1));
   }
   return mergeGeometries(parts);
 }
 
 export function createTransJakartaLiverySystem(ctx, maxBuses, slabClip) {
-  const { patch, rep, scene } = ctx;
+  const { patch, renderer, rep, scene } = ctx;
   const SLAB_CLIP = slabClip || ctx.SLAB_CLIP;
-  const { albedoTex, emissiveTex } = createBusAtlas();
+  const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL)
+    ? import.meta.env.BASE_URL
+    : './';
+  const loader = new THREE.TextureLoader();
+  const maxAniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 8;
+  const albedoTex = loader.load(`${baseUrl.replace(/\/?$/, '/')}logos/tj-bus-albedo.png`);
+  albedoTex.colorSpace = THREE.SRGBColorSpace;
+  albedoTex.anisotropy = maxAniso;
+  albedoTex.needsUpdate = true;
+
+  const emissiveTex = loader.load(`${baseUrl.replace(/\/?$/, '/')}logos/tj-bus-emissive.png`);
+  emissiveTex.anisotropy = Math.min(4, maxAniso);
+  emissiveTex.needsUpdate = true;
 
   /* 1) Strictly OPAQUE PBR livery wrap (zero transparent queue sorting bugs, zero depth z-fighting!) */
   const mat = patch(new THREE.MeshStandardMaterial({
@@ -564,12 +137,12 @@ export function createTransJakartaLiverySystem(ctx, maxBuses, slabClip) {
     emissive: new THREE.Color('#000000'),
     emissiveIntensity: 1.0,
     roughness: 0.24,
-    metalness: 0.12,
+    metalness: 0.10,
     transparent: false,
     depthWrite: true,
     polygonOffset: true,
     polygonOffsetFactor: 0,
-    polygonOffsetUnits: -4,
+    polygonOffsetUnits: -5,
     clippingPlanes: SLAB_CLIP,
     clipShadows: false,
   }), 'tjLivery', sh => {
@@ -579,9 +152,9 @@ export function createTransJakartaLiverySystem(ctx, maxBuses, slabClip) {
       varying float vBusY;`);
     sh.vertexShader = rep(sh.vertexShader, '#include <uv_vertex>', `#include <uv_vertex>
       vBusY = position.y;
-      float _row = clamp(floor(aLivery.x + 0.5), 0.0, ${N_ROWS - 1}.0);
+      float _row = clamp(floor(aLivery.x + 0.5), 0.0, ${(N_ROWS - 1).toFixed(1)});
       float _vIn = mix(0.008, 0.992, uv.y);
-      vAtlasUv = vec2(uv.x, (1.0 - (_row + 1.0) / ${N_ROWS}.0) + _vIn / ${N_ROWS}.0);`);
+      vAtlasUv = vec2(uv.x, (1.0 - (_row + 1.0) / ${N_ROWS.toFixed(1)}) + _vIn / ${N_ROWS.toFixed(1)});`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
       varying vec2 vAtlasUv;
       varying float vBusY;`);
@@ -597,9 +170,9 @@ export function createTransJakartaLiverySystem(ctx, maxBuses, slabClip) {
       roughnessFactor = mix(roughnessFactor, mix(0.13, 0.19, clamp(_tjRain, 0.0, 1.0)), _tjWet * 0.72);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#ifdef USE_EMISSIVEMAP
       vec4 emissiveColor = texture2D( emissiveMap, vAtlasUv );
-      /* ONLY glowing dot-matrix LED destinations emit; modulated cleanly by uNight & storm overcast so LED signs pop in rain! */
+      /* ONLY glowing dot-matrix LED destinations emit; calibrated so white bus body never blows out at night! */
       float _tjLed = max(smoothstep(0.05, 0.65, uNight), overcastAt(vWPos.xz) * 0.45);
-      totalEmissiveRadiance = emissiveColor.rgb * mix(0.42, 3.10, _tjLed) + diffuseColor.rgb * (0.01 + 0.14 * uNight);
+      totalEmissiveRadiance = emissiveColor.rgb * mix(0.55, 3.00, _tjLed) + diffuseColor.rgb * (0.01 + 0.12 * uNight);
       #endif`);
   });
 
@@ -625,9 +198,9 @@ export function createTransJakartaLiverySystem(ctx, maxBuses, slabClip) {
       varying vec2 vAtlasUv;`);
     sh.vertexShader = rep(sh.vertexShader, '#include <uv_vertex>', `#include <uv_vertex>
       vDwell = aLivery.y;
-      float _row = clamp(floor(aLivery.x + 0.5), 0.0, ${N_ROWS - 1}.0);
+      float _row = clamp(floor(aLivery.x + 0.5), 0.0, ${(N_ROWS - 1).toFixed(1)});
       float _vIn = mix(0.008, 0.992, uv.y);
-      vAtlasUv = vec2(uv.x, (1.0 - (_row + 1.0) / ${N_ROWS}.0) + _vIn / ${N_ROWS}.0);`);
+      vAtlasUv = vec2(uv.x, (1.0 - (_row + 1.0) / ${N_ROWS.toFixed(1)}) + _vIn / ${N_ROWS.toFixed(1)});`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
       varying float vDwell;
       varying vec2 vAtlasUv;`);
@@ -687,26 +260,37 @@ export function createTransJakartaLiverySystem(ctx, maxBuses, slabClip) {
   let _nDF = 0;
   let _nDR = 0;
 
-  /* Geographically authentic TransJakarta fleet distribution by corridor/zone */
+  /* Geographically authentic TransJakarta fleet distribution by corridor/zone (6 real liveries!) */
   function pickLiveryForPos(x, z, rng) {
     const r = rng();
+    /* South / SCBD / Kuningan / Ragunan axis (z > 2200) -> BYD Mint EV + Classic Blue + Metrotrans */
+    if (z > 2200) {
+      if (r < 0.34) return 0; // Classic Royal Blue 1 BLOK M - KOTA
+      if (r < 0.60) return 5; // BYD K9 Mint-Teal EV #INTEGRASI (Koridor 6 / 1)
+      if (r < 0.78) return 1; // EV Bus Listrik Electric Blue
+      if (r < 0.90) return 2; // Bus Pink Wanita
+      return 3;               // Metrotrans
+    }
     /* West corridors (Grogol / Tanjung Duren / Roxy / Tomang: x < -1400) -> Koridor 3 & Koridor 9 heavy */
     if (x < -1400) {
-      if (r < 0.40) return 4; // Classic Blue Koridor 3 KALIDERES - MONAS
-      if (r < 0.70) return 3; // Metrotrans Koridor 9 PINANG RANTI - PLUIT
-      if (r < 0.88) return 1; // EV Bus Listrik
+      if (r < 0.36) return 4; // Classic Blue Koridor 3 KALIDERES - MONAS
+      if (r < 0.64) return 3; // Metrotrans Koridor 9 PINANG RANTI - PLUIT
+      if (r < 0.80) return 1; // EV Bus Listrik
+      if (r < 0.92) return 5; // BYD K9 Mint EV
       return 0;               // Classic Blue Koridor 1
     }
     /* East corridors (Gambir / Juanda / Balai Kota / Istiqlal: x > -220) -> Koridor 2 EV + Classic heavy */
     if (x > -220) {
-      if (r < 0.42) return 1; // EV Bus Listrik Koridor 2 PULOGADUNG - MONAS
-      if (r < 0.74) return 0; // Classic Blue
-      if (r < 0.88) return 3; // Metrotrans
+      if (r < 0.36) return 1; // EV Bus Listrik Koridor 2 PULOGADUNG - MONAS
+      if (r < 0.64) return 0; // Classic Blue
+      if (r < 0.80) return 5; // BYD K9 Mint EV #INTEGRASI
+      if (r < 0.90) return 3; // Metrotrans
       return 2;               // Bus Pink
     }
-    /* Central Thamrin - Monas - Bundaran HI spine -> Koridor 1 Classic + EV Bus Listrik + Bus Pink! */
-    if (r < 0.44) return 0; // Classic Royal Blue 1 BLOK M - KOTA
-    if (r < 0.72) return 1; // EV Bus Listrik
+    /* Central Thamrin - Monas - Bundaran HI spine -> Koridor 1 Classic + EV Bus Listrik + BYD Mint + Bus Pink! */
+    if (r < 0.36) return 0; // Classic Royal Blue 1 BLOK M - KOTA
+    if (r < 0.58) return 1; // EV Bus Listrik
+    if (r < 0.74) return 5; // BYD K9 Mint-Teal EV #INTEGRASI
     if (r < 0.86) return 2; // Bus Pink Khusus Wanita
     if (r < 0.94) return 3; // Metrotrans
     return 4;               // Classic Blue Koridor 3

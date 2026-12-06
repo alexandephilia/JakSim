@@ -170,7 +170,7 @@ export const SG_SUBZONE_PROFILES = {
       [22, 0.24], // Bank BRI
       [21, 0.18], // Bank Mandiri
       [20, 0.16], // Bank BCA
-      [7,  0.16], // Coffee / Starbucks
+      [40, 0.16], // Starbucks Coffee
       [12, 0.14], // FamilyMart
       [15, 0.12], // Pharmacy / Clinic
     ],
@@ -184,7 +184,7 @@ export const SG_SUBZONE_PROFILES = {
     brandPool: [
       [20, 0.14], // Bank BCA (4 verified OSM in semanggi_core)
       [23, 0.13], // BNI (3 verified OSM)
-      [7,  0.13], // Starbucks / Cafe (3 verified OSM)
+      [40, 0.13], // Starbucks Coffee (3 verified OSM)
       [21, 0.11], // Bank Mandiri
       [6,  0.10], // Fore Coffee
       [12, 0.10], // FamilyMart / K3 Mart
@@ -203,7 +203,7 @@ export const SG_SUBZONE_PROFILES = {
       [21, 0.22], // Bank Mandiri
       [20, 0.20], // Bank BCA
       [22, 0.18], // BRI
-      [7,  0.16], // Coffee / Tanamera
+      [46, 0.16], // Tanamera Coffee
       [0,  0.12], // Indomaret
       [15, 0.12], // Apotek / Klinik
     ],
@@ -216,10 +216,11 @@ export const SG_SUBZONE_PROFILES = {
     rukoWeights: { senopati_boutique: 0.76, ruko_modern_2026: 0.24 },
     brandPool: [
       [6,  0.22], // Fore Coffee / Specialty Cafe
-      [7,  0.22], // Artisan Coffee / Bakery
+      [45, 0.12], // Anomali / Specialty Coffee
+      [7,  0.10], // Toko Kopi Tuku
       [4,  0.16], // Kopi Kenangan
       [5,  0.14], // Janji Jiwa / Bistro
-      [16, 0.14], // Artisan Bakery
+      [48, 0.14], // Monsieur Spoon / Artisan Bakery
       [20, 0.12], // Private Bank / BCA Prioritas
     ],
     parcel: { surfaceTile: 2, curbStyle: 'bw', pMoto: 0.42, pCart: 0.04, wantGuardBooth: true, weathering: 0.16 },
@@ -252,11 +253,11 @@ export const SG_SUBZONE_PROFILES = {
       [21, 0.14], // Bank Mandiri (5 verified OSM)
       [20, 0.14], // Bank BCA (5 verified OSM)
       [23, 0.12], // BNI (4 verified OSM)
-      [7,  0.11], // Starbucks / Cafe (4 verified OSM)
+      [40, 0.11], // Starbucks Coffee (4 verified OSM)
       [2,  0.11], // Alfamart (3 verified OSM)
       [11, 0.10], // Lawson (2 verified OSM)
       [12, 0.10], // FamilyMart (2 verified OSM)
-      [14, 0.10], // HokBen / Office Lunch
+      [49, 0.10], // HokBen / Office Lunch
       [22, 0.08], // BRI / Bank Victoria
     ],
     parcel: { surfaceTile: 1, curbStyle: 'bw', pMoto: 0.68, pCart: 0.36, wantGuardBooth: true, weathering: 0.36 },

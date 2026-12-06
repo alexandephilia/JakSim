@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload } from '../tile-stream-manager.js';
+import { createTectonicGrammar } from './tectonic-grammar.js';
+import {
+  offR as kernelOffR,
+  safeInset as kernelSafeInset,
+  chamferRing as kernelChamferRing,
+  dominantWallAngle as kernelDominantWallAngle,
+  safeRoofBox as kernelSafeRoofBox,
+  tubeBetween,
+} from '../arch/tectonic-kernel.js';
+import { createGeoAuditSession } from '../arch/geo-audit.js';
 
 export async function initLandmarkToolkit(ctx) {
   const {
@@ -172,11 +182,19 @@ const _archSolidMergedRk = (() => {
   rm.customProgramCacheKey = _archSolidMergedBase.customProgramCacheKey;
   return rm;
 })();
+const _geoAuditOn = typeof location !== 'undefined' && /[?&]geoAudit=1\b/i.test(location.search);
+if (!ctx._geoAudit) ctx._geoAudit = createGeoAuditSession({ enabled: _geoAuditOn, exclusions: ctx.CUSTOM_STERILE_RECTS || [] });
 const LMK_DETAIL = [];
 const LMK = { bins: new Map(), lat: [],
-  put(mat, g, fid) { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(mat.vertexColors && k === 'color')) g.deleteAttribute(k);
+  put(mat, g, fid, auditMeta) { g = g.index ? g.toNonIndexed() : g;
+    const _pArr = g.attributes?.position?.array;
+    if (!_pArr || !_pArr.length) return;
+    for (let _i = 0; _i < _pArr.length; _i++) if (!Number.isFinite(_pArr[_i])) { g.dispose(); return; }
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(mat.vertexColors && k === 'color')) g.deleteAttribute(k);
     if (mat.vertexColors && !g.attributes.color) { const n = g.attributes.position.count, c = new Float32Array(n * 3).fill(1); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
-    if (!g.attributes.normal) g.computeVertexNormals(); setMeta(g, fid); if (mat === latticeM) { LATTICE.push(g); return; } if (!this.bins.has(mat)) this.bins.set(mat, []); this.bins.get(mat).push(g); },
+    if (!g.attributes.normal) g.computeVertexNormals(); setMeta(g, fid);
+    if (ctx._geoAudit?.enabled) ctx._geoAudit.record(g, { fid, matKey: mat?.userData?.patchKey || mat?.name || '', ...(auditMeta || {}) });
+    if (mat === latticeM) { LATTICE.push(g); return; } if (!this.bins.has(mat)) this.bins.set(mat, []); this.bins.get(mat).push(g); },
   putC(mat, g, fid, hex) { g = g.index ? g.toNonIndexed() : g; const col = new THREE.Color(hex), n = g.attributes.position.count, arr = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; } g.setAttribute('color', new THREE.BufferAttribute(arr, 3)); this.put(mat, g, fid); },
   /* [ZERO-PISTON ANTI-FLICKER RANGKA HANDOFF (LMK_RANGKA)]:
@@ -525,49 +543,42 @@ const LK = (() => {
   const edges = (ring, minL = 0.5) => { const o = []; for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < minL) continue;
     const t = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; o.push({ a, b, l, t, n: [t[1], -t[0]], fr: frame(a[0], a[1], Math.atan2(t[1], t[0])) }); } return o; };
   const dedupe = ring => ring.filter((p, i) => { const q = ring[(i + 1) % ring.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.3; });
-  /* True edge-normal miter polygon offset (d > 0 = outward, d < 0 = inward), winding-safe, duplicate-safe & concave-safe with miter clamp <= 1.8x */
-  const offR = (rg, d) => {
-    if (!rg || rg.length < 3 || Math.abs(d) < 1e-5) return rg;
+  const _cleanRing = (rg) => {
     const clean = [];
     for (let i = 0; i < rg.length; i++) {
       const p = rg[i], prev = clean.length ? clean[clean.length - 1] : null;
       if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > 1e-4) clean.push(p);
     }
     if (clean.length > 2 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) <= 1e-4) clean.pop();
-    if (clean.length < 3) return rg;
-    const sgn = areaR(clean) < 0 ? -1 : 1, n = clean.length;
-    return clean.map((p, i) => {
-      const a = clean[(i - 1 + n) % n], b = clean[(i + 1) % n];
-      const l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1;
-      const n1 = [sgn * (p[1] - a[1]) / l1, -sgn * (p[0] - a[0]) / l1];
-      const n2 = [sgn * (b[1] - p[1]) / l2, -sgn * (b[0] - p[0]) / l2];
-      let bx = n1[0] + n2[0], bz = n1[1] + n2[1], bl = Math.hypot(bx, bz);
-      if (bl < 1e-3) { bx = n1[0]; bz = n1[1]; bl = 1; }
-      const nx = bx / bl, nz = bz / bl;
-      const cs = Math.max(0.55, nx * n1[0] + nz * n1[1]);
-      return [p[0] + nx * (d / cs), p[1] + nz * (d / cs)];
-    });
+    return clean;
   };
-  /* Concave-safe inward polygon inset: guarantees zero edge-flip/self-intersection even on Y/U/L/S-shaped rings! */
+  /* True edge-normal miter polygon offset (d > 0 = outward, d < 0 = inward), duplicate-safe & delegated to shared `tectonic-kernel.js` */
+  const offR = (rg, d) => {
+    if (!rg || rg.length < 3 || Math.abs(d) < 1e-5) return rg;
+    const clean = _cleanRing(rg);
+    if (clean.length < 3) return rg;
+    return kernelOffR(clean, d);
+  };
+  /* Concave-safe inward polygon inset aligned with shared `tectonic-kernel.js` (progressive backoff guarantees non-null return for all landmark callers!) */
   const safeInset = (rg, dist) => {
     if (!rg || rg.length < 3 || dist <= 0) return rg;
-    const baseA = areaR(rg), baseSgn = baseA < 0 ? -1 : 1, minA = Math.abs(baseA) * 0.06;
-    const edgeOk = (a, b) => {
-      const n = a.length;
-      for (let i = 0; i < n; i++) {
-        const p0 = a[i], p1 = a[(i + 1) % n], q0 = b[i], q1 = b[(i + 1) % n];
-        if ((p1[0] - p0[0]) * (q1[0] - q0[0]) + (p1[1] - p0[1]) * (q1[1] - q0[1]) <= 0) return false;
-      }
-      return true;
-    };
+    const clean = _cleanRing(rg);
+    if (clean.length < 3) return rg;
     let d = dist;
     for (let k = 0; k < 6; k++) {
-      const cand = offR(rg, -d);
-      const cA = areaR(cand);
-      if (cand.length === rg.length && (cA < 0 ? -1 : 1) === baseSgn && Math.abs(cA) >= minA && edgeOk(rg, cand)) return cand;
+      const cand = kernelSafeInset(clean, d);
+      if (cand) return cand;
       d *= 0.55;
     }
-    return offR(rg, -Math.min(0.25, dist * 0.15));
+    return kernelSafeInset(clean, Math.min(0.25, dist * 0.15)) || kernelOffR(clean, -Math.min(0.25, dist * 0.15));
+  };
+  const chamferRing = (rg, c = 0.6) => kernelChamferRing(rg, c);
+  const dominantWallAngle = (rg) => kernelDominantWallAngle(rg);
+  const safeRoofBox = (rg, opts = {}) => {
+    const sb = kernelSafeRoofBox(rg, opts);
+    if (!sb) return null;
+    const [rcx, rcz] = centroid(rg);
+    return { ...sb, fr: frame(rcx, rcz, sb.ang) };
   };
   /* Guaranteed non-coplanar hollow perimeter parapet wall for concave or convex rings (ZERO solid cap z-fighting!) */
   const hollowParapet = (rg, y0, y1, outerOff = 0.0, wallThick = 1.35) => {
@@ -584,26 +595,16 @@ const LK = (() => {
   };
   /* Polygon-conforming sloped Javanese Limasan / Joglo roof lofted directly from exact ring (ZERO overhanging pyramids!) */
   const polyLimasan = (rg, yBase, hPeak, eaveOut = 0.40, maxInset = 6.5, steps = 5) => {
-    const baseR = eaveOut > 0 ? offR(rg, eaveOut) : rg;
+    const baseR = eaveOut > 0 ? offR(rg, eaveOut) : _cleanRing(rg);
     const n = baseR.length;
-    /* Find maximum clean inset without collapsing narrowest wing */
-    const baseA = Math.abs(areaR(baseR)), baseSgn = areaR(baseR) < 0 ? -1 : 1;
-    const okInset = (d) => {
-      const c = offR(baseR, -d), cA = areaR(c);
-      if (c.length !== n || (cA < 0 ? -1 : 1) !== baseSgn || Math.abs(cA) < baseA * 0.08) return null;
-      for (let i = 0; i < n; i++) {
-        const p0 = baseR[i], p1 = baseR[(i + 1) % n], q0 = c[i], q1 = c[(i + 1) % n];
-        if ((p1[0] - p0[0]) * (q1[0] - q0[0]) + (p1[1] - p0[1]) * (q1[1] - q0[1]) <= 0) return null;
-      }
-      return c;
-    };
+    /* Find maximum clean inset without collapsing narrowest wing via kernel `safeInset` */
     let dMax = maxInset;
-    while (dMax > 0.6 && !okInset(dMax)) dMax *= 0.72;
+    while (dMax > 0.6 && !kernelSafeInset(baseR, dMax)) dMax *= 0.72;
     const layers = [[baseR, yBase]];
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
-      const rS = okInset(dMax * t);
-      if (!rS) break;
+      const rS = kernelSafeInset(baseR, dMax * t);
+      if (!rS || rS.length !== n) break;
       /* Subtle authentic concave Javanese Limasan slope curve */
       const yS = yBase + hPeak * Math.pow(t, 0.88);
       layers.push([rS, yS]);
@@ -630,7 +631,146 @@ const LK = (() => {
     }));
     return merged || slopeGeo;
   };
-  return { frame, obbOf, box, cyl, ext, tris, quad, rect, gable, hip, edges, dedupe, offR, safeInset, hollowParapet, hipOBB, polyLimasan };
+  /* Tectonic Builder 1: Positive-Negative Recessed Facade Bay Grid (reads crisp even in untextured clay!) */
+  const recessedBayGrid = (lmk, fr, opts) => {
+    const {
+      u0, u1, y0, y1, vFace = 0, outDir = 1,
+      cols = 4, floors = 4, pierW = 0.68, spandrelH = 0.92,
+      recessD = 0.42, sillD = 0.14, wallMat, glassMat, sillMat = null, fid = -1,
+    } = opts;
+    const spanU = u1 - u0, spanY = y1 - y0;
+    if (spanU <= 0.5 || spanY <= 0.5) return;
+    const uMid = (u0 + u1) * 0.5;
+    // Recessed glazing backing plane strictly behind pier/spandrel front plane
+    if (glassMat) {
+      lmk.put(glassMat, box(fr, uMid, vFace - outDir * (recessD - 0.08), y0 + 0.15, spanU - 0.25, spanY - 0.30, 0.16), fid);
+    }
+    const frameD = recessD + 0.16;
+    const vMidFrame = vFace - outDir * (recessD * 0.5 - 0.08);
+    // Vertical structural piers
+    for (let c = 0; c <= cols; c++) {
+      const u = u0 + (c / Math.max(1, cols)) * spanU;
+      lmk.put(wallMat, box(fr, u, vMidFrame, y0, pierW, spanY, frameD), fid);
+    }
+    // Horizontal spandrel beams + projecting drip sills
+    const vSill = vFace + outDir * (0.08 + sillD * 0.5);
+    for (let f = 0; f <= floors; f++) {
+      const y = y0 + (f / Math.max(1, floors)) * (spanY - spandrelH);
+      lmk.put(wallMat, box(fr, uMid, vMidFrame, y, spanU + pierW * 0.5, spandrelH, frameD), fid);
+      if (f > 0 && sillD > 0) {
+        lmk.put(sillMat || wallMat, box(fr, uMid, vSill, y + spandrelH - 0.06, spanU + pierW * 0.5, 0.14, sillD + 0.10), fid);
+      }
+    }
+  };
+
+  /* Tectonic Builder 2: Mechanically Anchored Canopy (Steel Tension Tie-Rods OR Grounded Columns) */
+  const tectonicCanopy = (lmk, fr, opts) => {
+    const {
+      uMid = 0, vWall = 0, outDir = 1, yCanopy = 5.8, width = 18.0, depth = 4.6, thick = 0.48,
+      support = 'tie-rods', yAnchor = 9.4, nSupports = 4, wallEmbed = 0.40,
+      fasciaMat, soffitMat, glassMat, steelMat, colMat = null, glowMat = null, fid = -1,
+    } = opts;
+    const vCenter = vWall + outDir * (depth * 0.5 - wallEmbed * 0.5);
+    const totalD = depth + wallEmbed;
+    // Wall-embedded steel transom header
+    lmk.put(steelMat || fasciaMat, box(fr, uMid, vWall - outDir * (wallEmbed * 0.35), yCanopy - 0.04, width + 0.4, thick + 0.12, wallEmbed + 0.32), fid);
+    // Perimeter fascia frame & dark recessed soffit
+    lmk.put(fasciaMat, box(fr, uMid, vCenter, yCanopy, width, thick, totalD), fid);
+    if (soffitMat) lmk.put(soffitMat, box(fr, uMid, vCenter, yCanopy - 0.06, width - 0.8, 0.10, totalD - 0.6), fid);
+    if (glowMat)   lmk.put(glowMat,   box(fr, uMid, vWall + outDir * (depth - 0.8), yCanopy - 0.08, width - 1.4, 0.08, 0.22), fid);
+    if (glassMat)  lmk.put(glassMat,  box(fr, uMid, vCenter + outDir * 0.15, yCanopy + thick, width - 1.2, 0.12, depth - 1.0), fid);
+    // Structural support assembly
+    const nS = Math.max(2, nSupports);
+    for (let i = 0; i < nS; i++) {
+      const u = uMid - width * 0.40 + (i / (nS - 1)) * (width * 0.80);
+      if (support === 'tie-rods') {
+        const pWall = fr.P3(u, vWall - outDir * 0.08, yAnchor);
+        const pCan  = fr.P3(u, vWall + outDir * (depth - 0.55), yCanopy + thick * 0.6);
+        // Wall gusset plate & front clevis lug
+        lmk.put(steelMat || fasciaMat, box(fr, u, vWall + outDir * 0.12, yAnchor - 0.24, 0.38, 0.48, 0.42), fid);
+        lmk.put(steelMat || fasciaMat, box(fr, u, vWall + outDir * (depth - 0.55), yCanopy + thick * 0.5, 0.28, 0.28, 0.34), fid);
+        // Exact point-to-point diagonal tubular steel tie-rod via shared `tectonic-kernel.js`
+        lmk.put(steelMat || fasciaMat, tubeBetween(pWall, pCan, 0.065, 7), fid);
+      } else {
+        const [px, pz] = fr.P(u, vWall + outDir * (depth - 0.75));
+        lmk.put(steelMat || fasciaMat, cyl(px, pz, 0.0, 0.48, 0.52, 0.46, 10), fid);
+        lmk.put(colMat || fasciaMat,   cyl(px, pz, 0.48, Math.max(0.5, yCanopy - 0.48), 0.36, 0.32, 10), fid);
+      }
+    }
+  };
+
+  /* Tectonic Builder 3: Profiled Non-Coplanar Roof Parapet + Overhanging Coping + Guardrail */
+  const profiledParapet = (lmk, ring, yRoof, opts) => {
+    const {
+      parH = 1.25, wallT = 0.95, capOut = 0.24, capH = 0.22,
+      deckMat, wallMat, capMat, railMat = null, railH = 0.95, fid = -1,
+    } = opts;
+    if (deckMat) {
+      const deckR = safeInset(ring, Math.max(0.25, wallT * 0.45));
+      lmk.put(deckMat, ext([deckR], yRoof - 0.25, yRoof + 0.06), fid);
+    }
+    if (wallMat) lmk.put(wallMat, hollowParapet(ring, yRoof - 0.35, yRoof + parH, 0.04, wallT), fid);
+    if (capMat)  lmk.put(capMat,  hollowParapet(ring, yRoof + parH, yRoof + parH + capH, capOut, wallT + capOut), fid);
+    if (railMat) {
+      const railR = offR(ring, -wallT * 0.45);
+      const yTop = yRoof + parH + capH;
+      for (const e of edges(railR, 2.5)) {
+        lmk.put(railMat, box(e.fr, e.l * 0.5, 0, yTop + railH - 0.08, e.l + 0.08, 0.07, 0.07), fid);
+        const nP = Math.max(2, Math.floor(e.l / 4.5));
+        for (let k = 0; k <= nP; k++) {
+          lmk.put(railMat, box(e.fr, (k / nP) * e.l, 0, yTop, 0.07, railH, 0.07), fid);
+        }
+      }
+    }
+  };
+
+  /* Tectonic Builder 4: Flush-Recessed Architectural Videotron Housing (Zero Floating, Zero Mullion Overlap) */
+  const tectonicVideotronHousing = (lmk, fr, opts) => {
+    const {
+      uMid = 0, vWall = 0, outDir = 1, y0, w, h,
+      embed = 0.35, protrude = 0.52, frameT = 0.42, chassisMat, browMat = null, fid = -1,
+    } = opts;
+    const totalD = embed + protrude;
+    const vMid = vWall + outDir * (protrude - totalD * 0.5);
+    lmk.put(chassisMat, box(fr, uMid, vMid, y0 - frameT * 0.5, w + frameT * 2, h + frameT, totalD), fid);
+    if (browMat) {
+      lmk.put(browMat, box(fr, uMid, vMid + outDir * 0.12, y0 + h + frameT * 0.5, w + frameT * 2 + 0.24, 0.24, totalD + 0.28), fid);
+      lmk.put(browMat, box(fr, uMid, vMid + outDir * 0.12, y0 - frameT * 0.5 - 0.22, w + frameT * 2 + 0.24, 0.22, totalD + 0.28), fid);
+    }
+    const [cx, cz] = fr.P(uMid, vWall);
+    // transit-decor.js panel(): nx = tz, nz = -tx. For outward normal (ox, oz) = (fr.v[0]*outDir, fr.v[1]*outDir):
+    // tz = ox, tx = -oz!
+    const ox = fr.v[0] * outDir, oz = fr.v[1] * outDir;
+    return { cx, cz, tx: -oz, tz: ox, w, h, y0, off: protrude + 0.04, noFrame: true };
+  };
+
+  /* Tectonic Builder 5: True Curved-Corner Architectural LED Housing (e.g. City Vision "The Curved") */
+  const curvedCornerHousing = (lmk, cx, cz, y0, radius, arcStart, arcSpan, h, opts = {}) => {
+    const { radialDepth = 1.4, segs = 12, chassisMat, browMat = null, fid = -1 } = opts;
+    const rIn = Math.max(0.5, radius - radialDepth);
+    const sh = new THREE.Shape();
+    sh.absarc(0, 0, radius, -arcStart, -(arcStart + arcSpan), arcSpan > 0);
+    sh.absarc(0, 0, rIn, -(arcStart + arcSpan), -arcStart, arcSpan < 0);
+    sh.closePath();
+    const gBody = new THREE.ExtrudeGeometry(sh, { depth: h + 0.48, bevelEnabled: false, curveSegments: segs }).rotateX(-Math.PI / 2).translate(cx, y0 - 0.24, cz);
+    lmk.put(chassisMat, gBody, fid);
+    if (browMat) {
+      const shB = new THREE.Shape();
+      shB.absarc(0, 0, radius + 0.26, -arcStart, -(arcStart + arcSpan), arcSpan > 0);
+      shB.absarc(0, 0, Math.max(0.4, rIn - 0.1), -(arcStart + arcSpan), -arcStart, arcSpan < 0);
+      shB.closePath();
+      lmk.put(browMat, new THREE.ExtrudeGeometry(shB, { depth: 0.26, bevelEnabled: false, curveSegments: segs }).rotateX(-Math.PI / 2).translate(cx, y0 + h + 0.24, cz), fid);
+      lmk.put(browMat, new THREE.ExtrudeGeometry(shB, { depth: 0.24, bevelEnabled: false, curveSegments: segs }).rotateX(-Math.PI / 2).translate(cx, y0 - 0.48, cz), fid);
+    }
+    return { cx, cz, y0, h, curved: true, radius: radius + 0.06, arcStart, arcSpan, segs };
+  };
+
+  return {
+    frame, obbOf, box, cyl, ext, tris, quad, rect, gable, hip, edges, dedupe,
+    offR, safeInset, chamferRing, dominantWallAngle, safeRoofBox,
+    hollowParapet, hipOBB, polyLimasan,
+    recessedBayGrid, tectonicCanopy, profiledParapet, tectonicVideotronHousing, curvedCornerHousing,
+  };
 })();
 /* ---------- TOOLKIT ORNAMEN ARSITEKTUR PROSEDURAL (ORN): kolom berkanelur Doria/Ionia/Korintia, pediment berdentil & akroteria,
    Garuda Pancasila ekstrusi, jendela krepyak berdaun kayu, busur ogive & tracery Neo-Gotik, jendela mawar 12 jari, bulan-bintang, kuda perunggu ---------- */
@@ -1014,7 +1154,8 @@ const ORN = (() => {
 }
 const LMSKIP = new Set();
 
+  const TEC = createTectonicGrammar({ ...ctx, LK, LMK });
   Object.assign(ctx, {
-    LK, LMK, LMK_DETAIL, LMSKIP, ORN, katLatticeM, lampLM, latticeD, latticeM, roofLM, spireM, stallLM, stoneLM, tileM, winIsq, winIstana, winKat, woodLM
+    LK, LMK, LMK_DETAIL, LMSKIP, ORN, TEC, katLatticeM, lampLM, latticeD, latticeM, roofLM, spireM, stallLM, stoneLM, tileM, winIsq, winIstana, winKat, woodLM
   });
 }

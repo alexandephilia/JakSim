@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from '../landmarks/official-logos.js';
+import { mkOfficialLogoMat, mountLogoOnFrame } from '../landmarks/official-logos.js';
 
 /**
  * Jakarta Selatan Complimentary Transit, Streetscape & Active Open-Zone Detailing (Wave F):

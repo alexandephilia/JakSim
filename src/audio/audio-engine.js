@@ -6,30 +6,36 @@ import {
   safeSetValue,
 } from './event-director.js';
 import { createSpatialFrustum } from './spatial-frustum.js';
-import { createAmbienceLayers, createUrbanReverbBuffer, createUrbanEarlyReflections } from './ambience-layers.js';
+import { createAcousticGIS } from './acoustic-gis.js';
+import { createOcclusionSolver, createAcousticSpace } from './acoustic-propagation.js';
+import { createAmbienceLayers } from './ambience-layers.js';
 import { createSpatialEntities } from './spatial-entities.js';
 import { createFoleySynth } from './foley-synth.js';
 import { createSampleBank } from './sample-bank.js';
 
 /**
- * JakSim Living Spatial Soundscape Engine v5 — SimCity-Grade 4-Stratum Spatial Audio.
+ * JakSim Living Acoustic World Engine v7.
  *
- * Architecture guarantees:
- *   1. Monotonic Generation-Guarded Lifecycle FSM (`bootGen` / `stateGen`):
- *      - Rapid mute/unmute/tab-hide/show can NEVER race or revive stale resume()/suspend() promises.
- *      - Never binds AudioContext.resume() to `wheel` (prevents Chrome/Safari permanent promise deadlock).
- *   2. Exact 4-Stratum Zoom Acoustics (Macro -> Skyline -> Corridor -> Micro):
- *      - Uses single source of truth `camFrame` strata from `spatial-frustum.js` (`computeZoomStrata`).
- *      - Helicopters HARD ZERO at macro overview; monotonic ground/train/traffic presence into micro zoom.
- *   3. Context-Aware World Sensing:
- *      - 3-channel land-use grid: Green Parks, Calm Ponds (`WATERP`), & Flowing Rivers/Canals (`REC.w`: Ciliwung, BKB, Kali Grogol).
- *      - Precomputed ground-level railway crossings (`perlintasan sebidang`) from `RAILPL` x `ROADS`.
- *      - Frustum-tight traffic scanner tracking macet, free-flow, green-wave launch, scooter swarm, ngetem, & CFD bikes.
- *      - Schedule-accurate crowd sampler ignoring hidden/inactive `cfd` / `jumat` / `warung` / `pkl` peds.
- *   4. Central Event Director:
- *      - Suppresses sound bursts during camera teleports (>120 m), rapid time-of-day scrubs, and tab resumes.
- *      - Smoothly ducks ambient beds during hero events (train horns, flybys, thunder) for clean mix separation.
+ * Architectural Guarantees:
+ *   1. True Frame-Rate-Independent Two-Tier Scheduler:
+ *      - Spatial Control Tier (~28 Hz, 35.7 ms): camera sync, listener/HRTF updates, Doppler,
+ *        zoom strata transitions, gain/filter automation, AudioContext-clock sample decks.
+ *      - Environment Scan Tier (~6.5 Hz, 154 ms, or immediate on teleport/pan/projection flip):
+ *        O(k_local) 512 m tile traffic scan (via `ctx.EDGE_TILES`), traffic-signal green-wave
+ *        release detection, OSM Acoustic GIS multi-zone blending, crowd/bike density, and
+ *        zone-driven sample residency updates.
+ *   2. Data-Driven OSM Acoustic GIS (`acoustic-gis.js`):
+ *      - 14 spatial influence channels + overlapping equal-power multi-zone blending + directional
+ *        corridors + surface material acoustics + spatial-hashed OSM environmental emitters.
+ *   3. Multi-Environment Propagation (`acoustic-propagation.js`):
+ *      - Cached 5-tap Fresnel urban diffraction occlusion + viaduct/underpass shielding.
+ *      - 3-IR Convolution Reverb + 4-tap Early Reflections continuously morphed across 7 spaces.
+ *   4. Interactive Latency & Drift-Free Lifecycle:
+ *      - `latencyHint: 'interactive'` (fallback safe) + generation-guarded suspend/resume FSM.
  */
+
+const CONTROL_DT = 1 / 28; // ~28 Hz lightweight spatial control loop (20-30 Hz target)
+const SCAN_DT = 1 / 6.5;   // ~6.5 Hz environment scan loop
 
 function safeGet(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
 function safeSet(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
@@ -50,227 +56,10 @@ function computeTimeOfDayWeights(h) {
   return { pagiK, siangK, soreK, malamK, diniHariK, todLabel };
 }
 
-/**
- * Pre-bake fast 160x256 3-channel land-use grid (~35m/cell across 5.6km x 9.1km JakPus+JakBar+JakSel):
- *   - green: parks (`GREEN`) + street trees (`TREES`)
- *   - pond:  calm ornamental ponds & pools (`WATERP`)
- *   - river: flowing rivers & canals (`REC.w`: Ciliwung, Banjir Kanal Barat, Kali Grogol, Cideng)
- */
-function buildLandUseGrid(ctx) {
-  const { GREEN, WATERP, REC, TREES, SX0, SZ0, SW, SD, inRing, pts2 } = ctx;
-  const GW = 160, GH = 256;
-  const green = new Float32Array(GW * GH);
-  const pond  = new Float32Array(GW * GH);
-  const river = new Float32Array(GW * GH);
-  const cellW = SW / GW, cellD = SD / GH;
-
-  const stampDisk = (arr, px, pz, val, radiusCells = 0) => {
-    const ix0 = Math.floor((px - SX0) / cellW);
-    const iz0 = Math.floor((pz - SZ0) / cellD);
-    for (let dz = -radiusCells; dz <= radiusCells; dz++) {
-      const iz = iz0 + dz; if (iz < 0 || iz >= GH) continue;
-      for (let dx = -radiusCells; dx <= radiusCells; dx++) {
-        const ix = ix0 + dx; if (ix < 0 || ix >= GW) continue;
-        const idx = iz * GW + ix;
-        if (arr[idx] < val) arr[idx] = val;
-      }
-    }
-  };
-
-  const stampRing = (ring, arr, val, stampEdges = false) => {
-    if (!ring || ring.length < 3) return;
-    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-    for (let i = 0; i < ring.length; i++) {
-      const p = ring[i];
-      if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
-      if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1];
-    }
-    const ix0 = Math.max(0, Math.floor((x0 - SX0) / cellW));
-    const ix1 = Math.min(GW - 1, Math.ceil((x1 - SX0) / cellW));
-    const iz0 = Math.max(0, Math.floor((z0 - SZ0) / cellD));
-    const iz1 = Math.min(GH - 1, Math.ceil((z1 - SZ0) / cellD));
-    if (inRing) {
-      for (let iz = iz0; iz <= iz1; iz++) {
-        const cz = SZ0 + (iz + 0.5) * cellD;
-        for (let ix = ix0; ix <= ix1; ix++) {
-          const cx = SX0 + (ix + 0.5) * cellW;
-          if (inRing(cx, cz, ring)) {
-            const idx = iz * GW + ix;
-            if (arr[idx] < val) arr[idx] = val;
-          }
-        }
-      }
-    }
-    if (stampEdges || !inRing) {
-      for (let i = 0; i < ring.length; i++) {
-        const a = ring[i], b = ring[(i + 1) % ring.length];
-        const segL = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        const steps = Math.max(1, Math.ceil(segL / (Math.min(cellW, cellD) * 0.75)));
-        for (let s = 0; s <= steps; s++) {
-          const u = s / steps;
-          stampDisk(arr, a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, val, 0);
-        }
-      }
-    }
-  };
-
-  if (GREEN) {
-    for (let i = 0; i < GREEN.length; i++) {
-      const g = GREEN[i];
-      stampRing(Array.isArray(g?.[0]?.[0]) ? g[0] : g, green, 0.88, false);
-    }
-  }
-  if (TREES) {
-    for (let i = 0; i < TREES.length; i++) {
-      const tr = TREES[i];
-      const x = tr[0] ?? tr.x, z = tr[1] ?? tr.z;
-      if (x === undefined || z === undefined) continue;
-      const ix = Math.floor((x - SX0) / cellW);
-      const iz = Math.floor((z - SZ0) / cellD);
-      if (ix >= 0 && ix < GW && iz >= 0 && iz < GH) {
-        const idx = iz * GW + ix;
-        green[idx] = Math.min(1, green[idx] + 0.09);
-      }
-    }
-  }
-  if (WATERP) {
-    for (let i = 0; i < WATERP.length; i++) {
-      const w = WATERP[i];
-      stampRing(Array.isArray(w?.[0]?.[0]) ? w[0] : w, pond, 1.0, true);
-    }
-  }
-  if (REC?.w && pts2) {
-    for (let i = 0; i < REC.w.length; i++) {
-      const wr = REC.w[i];
-      if (!wr?.p) continue;
-      const pts = pts2(wr.p);
-      if (!pts || pts.length < 2) continue;
-      const val = clamp(0.65 + (wr.w || 6) / 28, 0.65, 1.0);
-      const radCells = (wr.w || 6) >= 18 ? 1 : 0;
-      for (let k = 0; k < pts.length - 1; k++) {
-        const a = pts[k], b = pts[k + 1];
-        const segL = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        const steps = Math.max(1, Math.ceil(segL / (Math.min(cellW, cellD) * 0.65)));
-        for (let s = 0; s <= steps; s++) {
-          const u = s / steps;
-          stampDisk(river, a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, val, radCells);
-        }
-      }
-    }
-  }
-
-  const blur = src => {
-    const dst = new Float32Array(GW * GH);
-    for (let iz = 0; iz < GH; iz++) {
-      for (let ix = 0; ix < GW; ix++) {
-        let sum = 0, cnt = 0;
-        for (let dz = -1; dz <= 1; dz++) {
-          const z = iz + dz; if (z < 0 || z >= GH) continue;
-          for (let dx = -1; dx <= 1; dx++) {
-            const x = ix + dx; if (x < 0 || x >= GW) continue;
-            sum += src[z * GW + x]; cnt++;
-          }
-        }
-        dst[iz * GW + ix] = sum / cnt;
-      }
-    }
-    return dst;
-  };
-
-  const gBlur = blur(green);
-  const pBlur = blur(pond);
-  const rBlur = blur(river);
-
-  const sampleBilinear = (arr, fx, fz) => {
-    const ix = clamp(Math.floor(fx), 0, GW - 2);
-    const iz = clamp(Math.floor(fz), 0, GH - 2);
-    const ux = clamp(fx - ix, 0, 1);
-    const uz = clamp(fz - iz, 0, 1);
-    const i00 = iz * GW + ix;
-    return (arr[i00] * (1 - ux) + arr[i00 + 1] * ux) * (1 - uz)
-         + (arr[i00 + GW] * (1 - ux) + arr[i00 + GW + 1] * ux) * uz;
-  };
-
-  return function sampleLandUse(x, z) {
-    const fx = ((x - SX0) / SW) * (GW - 1);
-    const fz = ((z - SZ0) / SD) * (GH - 1);
-    return [
-      sampleBilinear(gBlur, fx, fz),
-      sampleBilinear(pBlur, fx, fz),
-      sampleBilinear(rBlur, fx, fz),
-    ];
-  };
-}
-
-/**
- * Precompute ground-level railway crossings (`perlintasan sebidang`) by intersecting ground `RAILPL`
- * segments against ground vehicular `ROADS` segments and deduplicating within 38 m.
- */
-function buildRailCrossings(ctx) {
-  const { RAILPL, ROADS } = ctx;
-  if (!RAILPL || !ROADS) return [];
-
-  const SKIP_FOOT = new Set(['footway', 'pedestrian', 'steps', 'path', 'cycleway', 'service']);
-  const rSegs = [];
-  for (let i = 0; i < RAILPL.length; i++) {
-    const seg = RAILPL[i];
-    if (!seg || seg.isMrt || (seg.y || 0) >= 2.2 || !seg.pl?.p) continue;
-    const p = seg.pl.p;
-    for (let k = 0; k < p.length - 1; k++) {
-      const a = p[k], b = p[k + 1];
-      rSegs.push([
-        a[0], a[1], b[0], b[1],
-        Math.min(a[0], b[0]), Math.max(a[0], b[0]),
-        Math.min(a[1], b[1]), Math.max(a[1], b[1]),
-      ]);
-    }
-  }
-  if (!rSegs.length) return [];
-
-  const crossings = [];
-  const segIntersect = (ax, az, bx, bz, cx, cz, dx, dz) => {
-    const rX = bx - ax, rZ = bz - az;
-    const sX = dx - cx, sZ = dz - cz;
-    const denom = rX * sZ - rZ * sX;
-    if (Math.abs(denom) < 1e-6) return null;
-    const qpX = cx - ax, qpZ = cz - az;
-    const t = (qpX * sZ - qpZ * sX) / denom;
-    const u = (qpX * rZ - qpZ * rX) / denom;
-    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
-      return [ax + t * rX, az + t * rZ];
-    }
-    return null;
-  };
-
-  for (let i = 0; i < ROADS.length; i++) {
-    const rd = ROADS[i];
-    const r = rd?.r;
-    if (!r || r.y || r.underpass || SKIP_FOOT.has(r.c) || !rd.pl?.p) continue;
-    const p = rd.pl.p;
-    for (let k = 0; k < p.length - 1; k++) {
-      const a = p[k], b = p[k + 1];
-      const rx0 = Math.min(a[0], b[0]), rx1 = Math.max(a[0], b[0]);
-      const rz0 = Math.min(a[1], b[1]), rz1 = Math.max(a[1], b[1]);
-      for (let ri = 0; ri < rSegs.length; ri++) {
-        const rs = rSegs[ri];
-        if (rx1 < rs[4] || rx0 > rs[5] || rz1 < rs[6] || rz0 > rs[7]) continue;
-        const hit = segIntersect(a[0], a[1], b[0], b[1], rs[0], rs[1], rs[2], rs[3]);
-        if (!hit) continue;
-        let dup = false;
-        for (let ci = 0; ci < crossings.length; ci++) {
-          if (Math.hypot(crossings[ci].x - hit[0], crossings[ci].z - hit[1]) < 38) { dup = true; break; }
-        }
-        if (!dup) crossings.push({ x: hit[0], z: hit[1] });
-      }
-    }
-  }
-  return crossings;
-}
-
 export function initAudio(ctx) {
-  const sampleLandUse = buildLandUseGrid(ctx);
-  ctx._railCrossings = buildRailCrossings(ctx);
-  const frustum = createSpatialFrustum(ctx);
+  const gis = createAcousticGIS(ctx);
+  const occlusion = createOcclusionSolver(ctx, gis);
+  const frustum = createSpatialFrustum(ctx, occlusion);
   const director = createEventDirector();
 
   const stored = safeGet('dio.audio');
@@ -282,25 +71,50 @@ export function initAudio(ctx) {
   let bootGen = 0;
   let stateGen = 0;
   let ac = null;
+  let latencyMode = 'interactive';
   let ready = false;
   let startPromise = null;
   let masterGain = null;
   let toneShelf = null;
-  let reverbGain = null;
-  let earlyRefl = null;
+  let acousticSpace = null;
   let catGains = null;
+  let catGainValues = { traffic: 1, trains: 1, aviation: 1, weather: 1, ecology: 1, foley: 1 };
   let meters = null;
   let ambience = null;
   let entities = null;
   let foley = null;
   let sampleBank = null;
-  let _acc = 0;
+
+  // Two-tier scheduler accumulators & live telemetry
+  let _ctrlAcc = 0;
+  let _scanAcc = SCAN_DT; // run initial scan immediately on first tick
+  let _lastCtrlWallMs = 0;
+  let _lastScanWallMs = 0;
+  let _ctrlHzEma = 0;
+  let _scanHzEma = 0;
+  let _ctrlCpuMsEma = 0;
+  let _scanCpuMsEma = 0;
+  let _lastScanCamX = 1e9;
+  let _lastScanCamZ = 1e9;
+
   let _lastState = null;
+  let _cachedScan = null;
+  let _cachedGis = null;
+  let _cachedGreenQuad = [0, 0, 0, 0];
+  let _cachedGreenK = 0;
+  let _cachedCanyonH = 14;
+  let _cachedCrowd = 0;
+  let _cachedCfdBikes = 0;
   let _zoomDirVel = 0;
   let _suspendTimer = 0;
   let _prevCamX = null;
   let _prevCamZ = null;
   let _prevHour = null;
+  let _nextVehUid = 1;
+
+  // Live traffic-light green-wave tracker (detects RED -> GREEN phase transitions near camera!)
+  const _prevSigState = new WeakMap();
+  let _signalSurgeBoost = 0;
 
   const _meterBuf = new Float32Array(256);
   const readDb = (an) => {
@@ -319,57 +133,6 @@ export function initAudio(ctx) {
     weather:  readDb(meters.weather),
     ecology:  readDb(meters.ecology),
   });
-
-  const _dbgOn = typeof location !== 'undefined' && new URLSearchParams(location.search).has('audiodebug');
-  let _dbgEl = null;
-  const updateAudioDebug = () => {
-    if (!_dbgOn) return;
-    if (!_dbgEl && typeof document !== 'undefined') {
-      _dbgEl = document.createElement('pre');
-      _dbgEl.id = 'audio-debug-hud';
-      _dbgEl.style.cssText = 'position:fixed;top:12px;left:12px;z-index:9999;background:rgba(10,14,20,0.88);color:#d7f3e3;font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;padding:8px 10px;border-radius:6px;pointer-events:none;white-space:pre;max-width:600px;';
-      document.body.appendChild(_dbgEl);
-    }
-    if (!_dbgEl) return;
-    const s = _lastState;
-    const v = s?.voices || {};
-    const ev = v.events || {};
-    const m = readMeters() || {};
-    const ds = director.getStats();
-    const sb = sampleBank?.getStats?.() || { loaded: 0, total: 0, activeDecks: 0 };
-    _dbgEl.textContent = s
-      ? `AUDIO v6 REALPACK | fsm=${fsmState} ac=${ac?.state} worklet=${!!ambience?.isWorklet} hrtf=${entities?.hrtf} smp=${sb.loaded}/${sb.total}(act=${sb.activeDecks})\n` +
-        `region=${s.dominantRegion || 'JAKARTA'} (pk=${(s.regionParkK||0).toFixed(2)} mkt=${(s.regionMarketK||0).toFixed(2)} nl=${(s.regionNightlifeK||0).toFixed(2)} cbd=${(s.regionCbdK||0).toFixed(2)} tol=${(s.tolDens||0).toFixed(2)} riv=${(s.riverK||0).toFixed(2)})\n` +
-        `zoom=${s.zoom.toFixed(2)} zNorm=${s.zNorm.toFixed(2)} earY=${s.earY.toFixed(0)}m airLPF=${s.airLPF.toFixed(0)}Hz M/S/C/u=${s.macroK.toFixed(2)}/${s.skyK.toFixed(2)}/${s.corridorK.toFixed(2)}/${s.microK.toFixed(2)}\n` +
-        `gates(heli/jet/trn)=${s.heliZoomGate.toFixed(2)}/${s.jetZoomGate.toFixed(2)}/${s.trainZoomGate.toFixed(2)} duck=${ds.heroDuck.toFixed(2)} supp=${ds.suppressed ? 1 : 0} xings=${ctx._railCrossings.length}\n` +
-        `dBFS: M=${m.master} traf=${m.traffic} trn=${m.trains} avi=${m.aviation} wx=${m.weather} eco=${m.ecology}\n` +
-        `traf FL/FR/RL/RR=${s.trafQuad.map(x => x.toFixed(2)).join('/')} macet=${s.macetK.toFixed(2)} flow=${s.flowK.toFixed(2)} lnch=${s.launchK.toFixed(2)} sct=${s.scooterSwarmK.toFixed(2)}\n` +
-        `voices: jets=${v.jets||0} helis=${v.helis||0}(vis ${v.heliVis0}/${v.heliVis1}/${v.heliVis2}) trn=${v.trains||0} veh=${v.vehs||0} fnt=${v.fountains||0} xing=${v.xingActive||0} dep=${v.depotActive||0}\n` +
-        `ev(arr/wrn/hrn/clk/xng/tap/thn)=${ev.arrive||0}/${ev.departWarn||0}/${ev.departHorn||0}/${ev.railClacks||0}/${ev.xingBell||0}/${ev.tjTapsFired||0}/${ev.thunders||0} tod=${s.todLabel}(${s.hour.toFixed(2)}) rain=${s.rainLocal.toFixed(2)} strm=${s.stormK.toFixed(2)}`
-      : `AUDIO v6 REALPACK | fsm=${fsmState} ac=${ac?.state || 'uninit'} muted=${muted}`;
-  };
-
-  const SOCIAL_HUBS = ctx.toXZ ? [
-    [...ctx.toXZ(106.82714, -6.17539), 265, 0.90, 'park_sport', 'MONAS_PARK'],     // Monas
-    [...ctx.toXZ(106.83520, -6.17040), 210, 0.84, 'park_sport', 'LAP_BANTENG'],    // Lapangan Banteng
-    [...ctx.toXZ(106.82300, -6.19498), 230, 0.95, 'cbd',        'BUNDARAN_HI'],    // Bundaran HI / GI / PI
-    [...ctx.toXZ(106.82365, -6.18745), 205, 0.92, 'nightlife',  'SABANG_SARINAH'], // Sarinah / Jl. Sabang
-    [...ctx.toXZ(106.81260, -6.18580), 290, 1.08, 'market',     'TANAH_ABANG'],    // Stasiun & Pasar Tanah Abang
-    [...ctx.toXZ(106.80303, -6.16627), 215, 0.88, 'market',     'ROXY_MAS'],       // ITC Roxy Mas
-    [...ctx.toXZ(106.79933, -6.16626), 185, 0.78, 'transit',    'ROXY_SQ'],        // Roxy Square
-    [...ctx.toXZ(106.78998, -6.16892), 230, 0.85, 'cbd',        'GROGOL_CAMPUS'],  // UNTAR & Trisakti Grogol
-    [...ctx.toXZ(106.79017, -6.17710), 225, 0.88, 'cbd',        'CENTRAL_PARK'],   // Central Park / Neo Soho
-    [...ctx.toXZ(106.83060, -6.17665), 195, 0.82, 'transit',    'GAMBIR_STN'],     // Stasiun Gambir
-    [...ctx.toXZ(106.82290, -6.20070), 235, 0.95, 'transit',    'DUKUH_ATAS'],     // Dukuh Atas / Sudirman TOD
-    [...ctx.toXZ(106.80010, -6.21045), 220, 0.75, 'transit',    'PALMERAH'],       // DPR/MPR RI & Stasiun Palmerah
-    [...ctx.toXZ(106.80263, -6.21831), 330, 0.92, 'park_sport', 'GBK_HUTAN_KOTA'], // Kompleks GBK / Hutan Kota / fX
-    [...ctx.toXZ(106.81300, -6.22060), 230, 0.80, 'transit',    'SEMANGGI'],       // Simpang Susun Semanggi
-    [...ctx.toXZ(106.80820, -6.22620), 295, 0.98, 'cbd',        'SCBD'],           // SCBD / District 8 / Pacific Place
-    [...ctx.toXZ(106.79880, -6.22750), 260, 0.90, 'cbd',        'SENAYAN_CBD'],    // Plaza Senayan / Senayan City
-    [...ctx.toXZ(106.81150, -6.23450), 260, 0.92, 'nightlife',  'SENOPATI'],       // Senopati / Gunawarman
-    [...ctx.toXZ(106.79842, -6.24000), 250, 0.92, 'transit',    'CSW_ASEAN'],      // CSW Disc Hub / MRT ASEAN
-    [...ctx.toXZ(106.79880, -6.24350), 305, 1.04, 'nightlife',  'BLOK_M_MBLOC'],   // M Bloc Space / Blok M / Melawai
-  ] : [];
 
   const syncBtn = () => {
     const b = ctx.$?.('#audiob');
@@ -393,7 +156,7 @@ export function initAudio(ctx) {
     }
   }
 
-  /** Monotonic generation-guarded state reconciler: rapid mute/unmute/tab-switch can NEVER race! */
+  /** Monotonic generation-guarded state reconciler: zero race conditions & zero drift on tab resume. */
   function reconcileAudioState() {
     const myGen = ++stateGen;
     if (_suspendTimer) { clearTimeout(_suspendTimer); _suspendTimer = 0; }
@@ -403,6 +166,8 @@ export function initAudio(ctx) {
     const now = ac.currentTime;
 
     if (wantRun) {
+      _ctrlAcc = 0;
+      _scanAcc = SCAN_DT;
       if (ac.state === 'suspended') {
         ac.resume().then(() => {
           if (myGen !== stateGen || !ac || muted || document.hidden) return;
@@ -450,12 +215,23 @@ export function initAudio(ctx) {
     startPromise = (async () => {
       let localAc = null;
       try {
-        localAc = new AudioCtx({ latencyHint: 'playback' });
-        if (localAc.state === 'suspended') {
-          await Promise.race([
-            localAc.resume().catch(() => {}),
-            new Promise((r) => setTimeout(r, 450)),
-          ]);
+        try {
+          localAc = new AudioCtx({ latencyHint: 'interactive' });
+          latencyMode = 'interactive';
+        } catch (_) {
+          localAc = new AudioCtx();
+          latencyMode = 'default';
+        }
+        // Expose ac immediately so any synchronous user gesture during async graph/worklet init unlocks it immediately!
+        ac = localAc;
+        localAc.onstatechange = () => {
+          if (ready && !muted && !document.hidden && ac === localAc && localAc.state === 'running' && fsmState !== 'RUNNING') {
+            reconcileAudioState();
+          }
+        };
+        if (localAc.state === 'suspended' && !muted && !document.hidden) {
+          // Non-blocking kick: zero 450 ms stall during pre-warm; resumes instantaneously if autoplay is permitted!
+          localAc.resume().catch(() => {});
         }
         configureCanonicalListener(localAc);
 
@@ -478,16 +254,9 @@ export function initAudio(ctx) {
         const dryBus = localAc.createGain();
         dryBus.gain.value = 1.0;
 
-        earlyRefl = createUrbanEarlyReflections(localAc, toneShelf);
-
-        const reverb = localAc.createConvolver();
-        reverb.buffer = createUrbanReverbBuffer(localAc);
-        reverbGain = localAc.createGain();
-        reverbGain.gain.value = 0.22;
-
-        const reverbSend = localAc.createGain();
-        reverbSend.gain.value = 1.0;
-        reverbSend.connect(reverb).connect(reverbGain).connect(toneShelf);
+        // Multi-Environment 3-IR Convolution Reverb + 4-Tap Parametric Early Reflections
+        acousticSpace = createAcousticSpace(localAc, toneShelf);
+        const reverbSend = acousticSpace.inputBus;
 
         dryBus.connect(toneShelf);
         toneShelf.connect(comp).connect(limiter).connect(masterGain).connect(localAc.destination);
@@ -501,7 +270,7 @@ export function initAudio(ctx) {
           foley:    localAc.createGain(),
         };
         for (const k of Object.keys(catGains)) {
-          catGains[k].gain.value = 1.0;
+          catGains[k].gain.value = catGainValues[k];
           catGains[k].connect(dryBus);
         }
 
@@ -520,24 +289,29 @@ export function initAudio(ctx) {
           ecology:  mkMeter(catGains.ecology),
         };
 
-        const buses = { dryBus, reverbSend, earlySend: earlyRefl.input, catGains };
-        sampleBank = createSampleBank(localAc);
+        const buses = { dryBus, reverbSend, earlySend: null, catGains };
+        sampleBank = createSampleBank(localAc, { memoryBudgetMB: 48, concurrency: 3 });
         ambience = await createAmbienceLayers(localAc, buses, director, sampleBank);
 
         if (myBoot !== bootGen) {
           ambience.dispose();
           sampleBank.dispose();
+          acousticSpace.dispose();
           sampleBank = null;
+          if (ac === localAc) ac = null;
           try { localAc.close(); } catch (_) {}
           return false;
         }
 
-        entities = createSpatialEntities(localAc, ambience, buses, frustum, director, ctx, sampleBank);
+        entities = createSpatialEntities(localAc, ambience, buses, frustum, director, ctx, sampleBank, gis);
         foley = createFoleySynth(localAc, catGains.foley, reverbSend);
-        sampleBank.preloadAll(4);
+
+        // Demand-driven initial residency instead of unconditional preloadAll()
+        sampleBank.ensureForContext({ wxMode: ctx.ENV?.wxMode || 0, rain: ctx.ENV?.rainT || 0, storm: ctx.ENV?.stormT || 0 });
 
         ac = localAc;
         ready = true;
+        _scanAcc = SCAN_DT;
         director.onResume(ac.currentTime);
         ambience.rearmTimers(ac.currentTime);
         entities.rearmTimers(ac.currentTime);
@@ -546,19 +320,23 @@ export function initAudio(ctx) {
           safeSetValue(masterGain.gain, 0, ac.currentTime);
           fsmState = 'SUSPENDED';
           if (ac.state === 'running') ac.suspend().catch(() => {});
-        } else {
-          fsmState = ac.state === 'running' ? 'RUNNING' : 'SUSPENDED';
+        } else if (ac.state === 'running') {
+          fsmState = 'RUNNING';
           const now = ac.currentTime;
           safeSetValue(masterGain.gain, 0.0001, now);
-          masterGain.gain.linearRampToValueAtTime(volume, now + 0.60);
+          masterGain.gain.linearRampToValueAtTime(volume, now + 0.18);
+        } else {
+          safeSetValue(masterGain.gain, 0.0001, ac.currentTime);
+          fsmState = 'SUSPENDED';
         }
         return true;
       } catch (err) {
         console.warn('[JakSim Audio init skipped]', err);
         if (sampleBank) { try { sampleBank.dispose(); } catch (_) {} }
+        if (acousticSpace) { try { acousticSpace.dispose(); } catch (_) {} }
         if (localAc) { try { localAc.close(); } catch (_) {} }
         ac = null; ready = false; fsmState = 'IDLE';
-        ambience = null; entities = null; foley = null; meters = null; earlyRefl = null; sampleBank = null;
+        ambience = null; entities = null; foley = null; meters = null; acousticSpace = null; sampleBank = null;
         return false;
       } finally {
         startPromise = null;
@@ -568,25 +346,37 @@ export function initAudio(ctx) {
   }
 
   function unlockFromGesture() {
-    if (muted) return;
+    if (muted || document.hidden) return;
+    if (ac && ac.state === 'suspended') {
+      // Must execute synchronously inside the user-gesture call stack to beat browser autoplay lock!
+      ac.resume().then(() => {
+        if (ready && !muted && !document.hidden) reconcileAudioState();
+      }).catch(() => {});
+    }
     if (!ready) {
       ensureStarted();
-    } else if (ac && ac.state === 'suspended' && !document.hidden) {
+    } else if (ac && ac.state === 'running' && fsmState !== 'RUNNING') {
       reconcileAudioState();
     }
   }
 
   const onUserGesture = () => {
     unlockFromGesture();
-    if (ready && ac && ac.state === 'running') {
+    if (ready && ac && ac.state === 'running' && fsmState === 'RUNNING') {
       window.removeEventListener('pointerdown', onUserGesture, true);
       window.removeEventListener('click', onUserGesture, true);
       window.removeEventListener('keydown', onUserGesture, true);
+      window.removeEventListener('touchstart', onUserGesture, true);
+      window.removeEventListener('wheel', onUserGesture, true);
     }
   };
   window.addEventListener('pointerdown', onUserGesture, { capture: true, passive: true });
   window.addEventListener('click', onUserGesture, { capture: true, passive: true });
   window.addEventListener('keydown', onUserGesture, { capture: true, passive: true });
+  window.addEventListener('touchstart', onUserGesture, { capture: true, passive: true });
+  window.addEventListener('wheel', onUserGesture, { capture: true, passive: true });
+  // Pre-warm audio DSP graph + AudioWorklet + core samples immediately on Stage-0 boot (0 ms unlock wait!)
+  if (!muted && !document.hidden) ensureStarted();
 
   document.addEventListener('visibilitychange', () => {
     reconcileAudioState();
@@ -615,8 +405,10 @@ export function initAudio(ctx) {
   }
 
   function setCategoryGain(cat, v) {
+    const val = clamp(Number(v) || 0, 0, 1.8);
+    if (catGainValues[cat] !== undefined) catGainValues[cat] = val;
     if (!catGains || !catGains[cat] || !ac) return false;
-    safeSetTarget(catGains[cat].gain, clamp(Number(v) || 0, 0, 1.8), ac.currentTime, 0.06);
+    safeSetTarget(catGains[cat].gain, val, ac.currentTime, 0.06);
     return true;
   }
 
@@ -636,24 +428,13 @@ export function initAudio(ctx) {
   }
 
   /**
-   * Viewport-Tight Frustum-Aware Spatial Traffic Scanner over ALL ctx.VEH:
-   * - Scales scan radius tightly down to 42m in micro zoom (zero off-screen street bleed!).
-   * - Camera-aligned viewport bounds reject off-screen vehicles before quadrant/macet/tol accumulation.
-   * - Tracks macetK, flowK, launchK (green wave), dieselDens, scooterSwarmK (weaving motos),
-   *   ngetemCand (pausing bajaj/mikro), plus idling close vehicles for topVehs!
+   * O(k_local) Spatial-Tile Traffic Scanner using `ctx.EDGE_TILES` (512 m buckets of occupied edges).
+   * Eliminates full O(20,500) `VEH` iteration every tick, detects traffic-signal green-wave
+   * RED -> GREEN releases near camera, and assigns deterministic vehicle IDs (`v._aid`)!
    */
   const _vehPosBuf = [0, 0, 0, 0];
-  function scanTrafficSpatial(camFrame, rad) {
-    const VEH = ctx.VEH;
-    if (!VEH || !VEH.length) {
-      return {
-        trafQuad: [0, 0, 0, 0], avgSpd: 7,
-        tolDens: 0, tolSpd: 14, tolDirX: 0, tolDirZ: -0.8,
-        macetK: 0, flowK: 0.5, launchK: 0, dieselDens: 0, scooterSwarmK: 0,
-        topVehs: [], honkCand: null, honkCand2: null, ngetemCand: null, brakingVeh: null,
-      };
-    }
-
+  function scanTrafficSpatial(camFrame, rad, scanDt = SCAN_DT) {
+    const { EDGE_TILES, VEH, sigState } = ctx;
     const { camX, camZ, rightX, rightZ, fwdX, fwdZ, vh, vw } = camFrame;
     const r2 = rad * rad;
     const rHalf2 = Math.max(900, (rad * 0.46) * (rad * 0.46));
@@ -666,48 +447,49 @@ export function initAudio(ctx) {
     let spdSum = 0, wAll = 0;
     let tolW = 0, tolSpdSum = 0, tolRxSum = 0, tolRzSum = 0;
     let slowW = 0, fastW = 0, launchW = 0, dieselW = 0, scooterW = 0;
+    let visitedVehs = 0;
+    let greenReleases = 0;
 
     const topVehs = [];
     let honkCand = null, honkCand2 = null, hScore1 = -1, hScore2 = -1;
     let ngetemCand = null, ngetemScore = -1;
     let brakingVeh = null, brakeScore = -1;
 
-    for (let i = 0; i < VEH.length; i++) {
-      const v = VEH[i];
-      const e = v && v.e;
+    const evalVehicle = (v, e) => {
+      visitedVehs++;
       const pl = e && e.pl;
-      if (!pl || !pl.p || !pl.p.length) continue;
+      if (!pl || !pl.p || !pl.p.length) return;
 
       let vx, vz, dirX = 1, dirZ = 0;
       if (v.hasRp) {
         vx = v.rpx; vz = v.rpz;
         const dx0 = vx - camX, dz0 = vz - camZ;
-        if (dx0 * dx0 + dz0 * dz0 >= r2) continue;
+        if (dx0 * dx0 + dz0 * dz0 >= r2) return;
         if (v.ry != null) { dirX = Math.cos(v.ry); dirZ = -Math.sin(v.ry); }
       } else if (pl.atInto) {
         pl.atInto(clamp(v.s || 0, 0, pl.L), _vehPosBuf);
         vx = _vehPosBuf[0]; vz = _vehPosBuf[1];
         const dx0 = vx - camX, dz0 = vz - camZ;
-        if (dx0 * dx0 + dz0 * dz0 >= r2) continue;
+        if (dx0 * dx0 + dz0 * dz0 >= r2) return;
         dirX = _vehPosBuf[2]; dirZ = _vehPosBuf[3];
       } else {
-        continue;
+        return;
       }
 
       const dx = vx - camX;
       const dz = vz - camZ;
       const rx = dx * rightX + dz * rightZ;
       const fwd = dx * fwdX + dz * fwdZ;
-      // Tight viewport rectangle reject -> zero off-screen vehicle bleed at micro zoom!
-      if (Math.abs(rx) > maxHalfW || Math.abs(fwd) > maxHalfH) continue;
+      if (Math.abs(rx) > maxHalfW || Math.abs(fwd) > maxHalfH) return;
 
       const d2 = dx * dx + dz * dz;
       const w = 1 / (1 + d2 / rHalf2);
       const spd = v.v || 0;
       const acc = v.acc || 0;
       const typ = v.type || 'car';
+      const isHeavy = typ === 'bus' || typ === 'truck' || typ === 'container';
 
-      if (typ === 'bus' || typ === 'truck') dieselW += w;
+      if (isHeavy) dieselW += w;
 
       if (e.isToll) {
         tolW += w;
@@ -715,7 +497,7 @@ export function initAudio(ctx) {
         tolRxSum += rx * w;
         tolRzSum += (-fwd) * w;
       } else {
-        const typW = (typ === 'bus' || typ === 'truck') ? 1.42 : (typ === 'moto' ? 0.78 : 1.0);
+        const typW = isHeavy ? 1.46 : (typ === 'moto' ? 0.78 : typ === 'bajaj' ? 1.08 : 1.0);
         const ww = w * typW;
         const qSpan = Math.max(24, vh * 0.45);
         const lr = clamp(0.5 + rx / qSpan, 0, 1);
@@ -729,21 +511,21 @@ export function initAudio(ctx) {
 
         if (spd < 3.0) slowW += ww;
         else if (spd > 6.0) fastW += ww;
-        if (acc > 0.62 && spd < 8.0) launchW += ww;
-        if (typ === 'moto' && (v.split || spd < 4.5)) scooterW += w;
+        if (acc > 0.58 && spd < 8.5) launchW += ww;
+        if (typ === 'moto' && (v.split || spd < 4.8)) scooterW += w;
       }
 
-      // Close-range strictly in-view candidates for 4 physical Worklet vehicle voices (includes idling cars in macet!)
       if (d2 < closeR2 && (spd > 0.35 || d2 < 9000)) {
         const pr = frustum.projectEntity(vx, 1.2, vz, camFrame, 6, 0.95, {});
         if (pr.frustumVis > 0.04) {
+          if (!v._aid) v._aid = _nextVehUid++;
           const moveBias = spd > 0.4 ? 1.0 : 0.72;
-          const score = (pr.frustumVis * pr.focusW * moveBias * (typ === 'bus' || typ === 'truck' ? 1.25 : 1.0)) / (1 + pr.rayDist * 0.024);
+          const score = (pr.frustumVis * pr.focusW * moveBias * (isHeavy ? 1.28 : typ === 'bajaj' ? 1.12 : 1.0)) / (1 + pr.rayDist * 0.024);
           const item = {
-            ref: v, x: vx, z: vz,
+            id: v._aid, ref: v, x: vx, z: vz,
             vx: dirX * spd, vz: dirZ * spd,
             spd, acc, type: typ, isToll: !!e.isToll,
-            braking: acc < -1.0, pr, score,
+            braking: acc < -1.0 || (v.brake || 0) > 0.65, pr, score,
           };
           if (topVehs.length < 4) {
             topVehs.push(item);
@@ -755,16 +537,15 @@ export function initAudio(ctx) {
         }
       }
 
-      // Event-driven in-view klakson, ngetem & hard-braking candidates
       if (!e.isToll && d2 < eventR2) {
-        const isHardBrake = acc < -1.35 && spd > 1.1;
+        const isHardBrake = (acc < -1.30 || (v.brake || 0) > 0.75) && spd > 1.1;
         const isJammed = spd < 2.2;
         const isNgetem = (v.pauseT || 0) > 0.15;
         if (isHardBrake || isJammed || isNgetem) {
           const pr = frustum.projectEntity(vx, 1.2, vz, camFrame, 6, 0.85, {});
           if (pr.frustumVis > 0.35) {
             if (isHardBrake) {
-              const bs = (-acc) * pr.frustumVis / (1 + pr.rayDist * 0.02);
+              const bs = Math.max(-acc, (v.brake || 0) * 2.2) * pr.frustumVis / (1 + pr.rayDist * 0.02);
               if (bs > brakeScore) { brakeScore = bs; brakingVeh = { x: vx, z: vz, type: typ, pr }; }
             }
             if (isNgetem) {
@@ -783,11 +564,49 @@ export function initAudio(ctx) {
           }
         }
       }
+    };
+
+    // Fast O(k_local) scan over 512 m spatial edge buckets (`ctx.EDGE_TILES`)!
+    if (EDGE_TILES && EDGE_TILES.length) {
+      for (let ti = 0; ti < EDGE_TILES.length; ti++) {
+        const tl = EDGE_TILES[ti];
+        if (!tl.occ.length) continue;
+        const maxSpan = tl.half + rad + 120;
+        if (Math.abs(tl.cx - camX) > maxSpan || Math.abs(tl.cz - camZ) > maxSpan) continue;
+        const occ = tl.occ;
+        for (let ei = 0; ei < occ.length; ei++) {
+          const e = occ[ei];
+          const edx = e.midX - camX, edz = e.midZ - camZ;
+          const eReach = rad + (e.pl?.L || 60) * 0.5 + 30;
+          if (edx * edx + edz * edz > eReach * eReach) continue;
+
+          // Detect live traffic-light RED -> GREEN release on occupied queued edges near camera!
+          if (e.light && sigState && e._vehCnt >= 2 && edx * edx + edz * edz < eventR2) {
+            const stNow = sigState(e.light.sig, e.light.grp);
+            const prevSt = _prevSigState.get(e);
+            _prevSigState.set(e, stNow);
+            if (prevSt === 0 && stNow === 2) greenReleases++;
+          }
+
+          const lanes = e.veh;
+          for (let li = 0; li < lanes.length; li++) {
+            const L = lanes[li];
+            for (let k = 0; k < L.length; k++) {
+              evalVehicle(L[k], e);
+            }
+          }
+        }
+      }
+    } else if (VEH && VEH.length) {
+      for (let i = 0; i < VEH.length; i++) {
+        const v = VEH[i];
+        if (v && v.e) evalVehicle(v, v.e);
+      }
     }
 
+    _signalSurgeBoost = Math.max(0, _signalSurgeBoost * Math.exp(-scanDt * 0.9) + greenReleases * 0.65);
     topVehs.sort((a, b) => b.score - a.score);
 
-    // Smooth density scaling that adapts cleanly down to small micro-zoom viewports!
     const normArea = Math.max(0.22, Math.pow(rad / 170, 1.65));
     const scaleQ = 1 / (8.0 * normArea);
     const totalW = wAll + 0.001;
@@ -797,7 +616,7 @@ export function initAudio(ctx) {
     const fastFrac = fastW / totalW;
     const macetK = clamp(slowFrac * clamp(rawDensity * 1.45, 0, 1.15), 0, 1);
     const flowK  = clamp(fastFrac * 0.85 + (1 - slowFrac) * 0.35, 0, 1);
-    const launchK = clamp(launchW / (4.2 * normArea), 0, 1);
+    const launchK = clamp(launchW / (4.2 * normArea) + _signalSurgeBoost, 0, 1.15);
     const dieselDens = clamp(dieselW / (6.0 * normArea), 0, 1.2);
     const scooterSwarmK = clamp(scooterW / (4.5 * normArea), 0, 1);
 
@@ -820,14 +639,12 @@ export function initAudio(ctx) {
       tolSpd: tolW > 0.01 ? tolSpdSum / tolW : 16,
       tolDirX, tolDirZ,
       macetK, flowK, launchK, dieselDens, scooterSwarmK,
+      visitedVehs, greenReleases,
       topVehs, honkCand, honkCand2, ngetemCand, brakingVeh,
     };
   }
 
-  /**
-   * Schedule-accurate & viewport-tight live NPC crowd sampler over ctx.PEDS.
-   * Skips inactive scheduled roles (`cfd`, `jumat`, `warung`, `pkl`) so empty plazas stay quiet!
-   */
+  /** Schedule-accurate & viewport-tight live NPC crowd sampler over ctx.PEDS. */
   function sampleCrowdInView(camFrame, sched) {
     const PEDS = ctx.PEDS;
     if (!PEDS || !PEDS.length || camFrame.corridorK < 0.14) return 0;
@@ -884,21 +701,36 @@ export function initAudio(ctx) {
     return cnt;
   }
 
-  /** Throttled 30 Hz spatial audio update called from frame-loop.js. */
+  /**
+   * Frame-rate-independent two-tier audio step called every rendered frame from frame-loop.js.
+   *   Tier A (~28 Hz): camera sync, HRTF coordinates, moving entity Doppler/filters, sample decks.
+   *   Tier B (~6.5 Hz or on camera jump/proj flip): O(k) tile traffic scan, GIS zones, residency.
+   */
   function step(dt, t) {
-    _zoomDirVel *= Math.exp(-dt * 9.5);
+    const safeDt = clamp(Number.isFinite(dt) ? dt : 0.016, 0, 0.12);
+    _zoomDirVel *= Math.exp(-safeDt * 9.5);
     if (Math.abs(_zoomDirVel) < 0.002) _zoomDirVel = 0;
     if (!ready || muted || !ac || ac.state !== 'running' || !ambience || !entities) return;
-    _acc += dt;
-    if (_acc < 0.033) return;
-    const stepDt = _acc;
-    _acc = 0;
+
+    _ctrlAcc += safeDt;
+    _scanAcc += safeDt;
+    if (_ctrlAcc < CONTROL_DT) return;
+
+    const tStartMs = performance.now();
+    const stepDt = _ctrlAcc;
+    _ctrlAcc = 0;
+
+    if (_lastCtrlWallMs > 0) {
+      const instHz = 1000 / Math.max(8, tStartMs - _lastCtrlWallMs);
+      _ctrlHzEma = _ctrlHzEma > 0 ? (_ctrlHzEma * 0.85 + instHz * 0.15) : instHz;
+    }
+    _lastCtrlWallMs = tStartMs;
 
     const now = ac.currentTime;
-    const camFrame = frustum.captureCamFrame(_zoomDirVel);
+    const camFrame = frustum.captureCamFrame(_zoomDirVel, stepDt);
     const {
       camX, camZ, zoom, zNorm, earY, vh, rightX, rightZ, fwdX, fwdZ,
-      macroK, skyK, corridorK, streetK, microK, groundPresence, airLPF,
+      macroK, skyK, corridorK, microK, groundPresence, airLPF,
       heliZoomGate, jetZoomGate, trainZoomGate,
       celK, diveVel, ascendVel, signedZoomVel,
     } = camFrame;
@@ -911,10 +743,8 @@ export function initAudio(ctx) {
     _prevCamX = camX; _prevCamZ = camZ; _prevHour = ENV.hour;
     director.beginTick(now, stepDt, camJumpM, deltaHour);
 
-    // 1) Explicit 5-Phase Jakarta Time-of-Day Weights
+    // 1) Time-of-Day + Weather & Rain Cells (lightweight)
     const tod = computeTimeOfDayWeights(ENV.hour);
-
-    // 2) 3D Camera-Rotated Wind Vector
     const wVec = windAt ? windAt(camX, camZ, t) : [2, 1];
     const wx = wVec[0] || 0, wz = wVec[1] || 0;
     const windMag = Math.hypot(wx, wz);
@@ -922,69 +752,6 @@ export function initAudio(ctx) {
     const windDirZ = windMag > 0.2 ? -(wx * fwdX + wz * fwdZ) / windMag : -0.4;
     const gustK = gustAt ? clamp(gustAt(camX, camZ, t) * 0.72, 0, 1.5) : 0.2;
 
-    // 3) 4-Quadrant Surround Land-Use Gradient (Green Parks, Calm Ponds, & Flowing Rivers/Canals!)
-    const qOff = clamp(vh * 0.28, 28, 190);
-    const [greenC, pondC, riverC] = sampleLandUse(camX, camZ);
-    const [gFL, pFL, rFL] = sampleLandUse(camX + (-rightX + fwdX) * qOff, camZ + (-rightZ + fwdZ) * qOff);
-    const [gFR, pFR, rFR] = sampleLandUse(camX + ( rightX + fwdX) * qOff, camZ + ( rightZ + fwdZ) * qOff);
-    const [gRL, pRL, rRL] = sampleLandUse(camX + (-rightX - fwdX) * qOff, camZ + (-rightZ - fwdZ) * qOff);
-    const [gRR, pRR, rRR] = sampleLandUse(camX + ( rightX - fwdX) * qOff, camZ + ( rightZ - fwdZ) * qOff);
-    const greenQuad = [gFL, gFR, gRL, gRR];
-    const greenK = Math.max(greenC, (gFL + gFR + gRL + gRR) * 0.25);
-
-    const waterK = Math.max(pondC, (pFL + pFR + pRL + pRR) * 0.45);
-    const pSum = pFL + pFR + pRL + pRR;
-    const waterDirX = pSum > 0.04 ? clamp(((pFR + pRR) - (pFL + pRL)) / pSum, -1, 1) : 0;
-    const waterDirZ = pSum > 0.04 ? clamp(((pRL + pRR) - (pFL + pFR)) / pSum - 0.35, -1, 1) : -0.7;
-
-    const riverK = Math.max(riverC, (rFL + rFR + rRL + rRR) * 0.48);
-    const rSum = rFL + rFR + rRL + rRR;
-    const riverDirX = rSum > 0.04 ? clamp(((rFR + rRR) - (rFL + rRL)) / rSum, -1, 1) : 0;
-    const riverDirZ = rSum > 0.04 ? clamp(((rRL + rRR) - (rFL + rFR)) / rSum - 0.35, -1, 1) : -0.7;
-
-    const canyonH = frustum.sampleCanyonHeight(camX, camZ);
-
-    // 4) Live Schedule-Accurate NPC Crowd Density + CFD Bikes + Regional Jakarta District Sensing
-    const cfdK = CITY_SCHED?.cfd || 0;
-    const crowdInView = sampleCrowdInView(camFrame, CITY_SCHED);
-    const cfdBikeCount = sampleCfdBikesInView(camFrame, cfdK);
-    let hubActivity = 0, nightlifeK = 0, parkSportK = 0, marketHubK = 0, cbdHubK = 0;
-    let topHubName = '', topHubW = 0;
-    for (let i = 0; i < SOCIAL_HUBS.length; i++) {
-      const h = SOCIAL_HUBS[i];
-      const d = Math.hypot(camX - h[0], camZ - h[1]);
-      if (d < h[2]) {
-        const w = (1 - d / h[2]) * h[3];
-        if (w > hubActivity) hubActivity = w;
-        if (w > topHubW) { topHubW = w; topHubName = h[5] || ''; }
-        const kind = h[4];
-        if (kind === 'nightlife' && w > nightlifeK) nightlifeK = w;
-        else if (kind === 'park_sport' && w > parkSportK) parkSportK = w;
-        else if (kind === 'market' && w > marketHubK) marketHubK = w;
-        else if (kind === 'transit' && w * 0.72 > marketHubK) marketHubK = w * 0.72;
-        else if (kind === 'cbd' && w > cbdHubK) cbdHubK = w;
-      }
-    }
-
-    // 5) Viewport-Tight Frustum-Aware Spatial Traffic Scanner
-    const scanRad = clamp(vh * 0.72, 42, 480);
-    const scan = scanTrafficSpatial(camFrame, scanRad);
-
-    // Synthesize clean per-region Jakarta weights & active zone label
-    const regionParkK = clamp(Math.max(greenK * 1.05, parkSportK * 0.95), 0, 1.15);
-    const regionMarketK = clamp(marketHubK, 0, 1.15);
-    const regionNightlifeK = clamp(nightlifeK, 0, 1.15);
-    const regionCbdK = clamp(Math.max(cbdHubK, clamp((canyonH - 22) / 42, 0, 0.85)), 0, 1.10);
-    let dominantRegion = 'JAKARTA_MACRO';
-    if (macroK < 0.65) {
-      if (scan.tolDens > 0.55 && scan.tolDens >= topHubW) dominantRegion = 'TOL_DALAM_KOTA';
-      else if (topHubW > 0.24 && topHubName) dominantRegion = topHubName;
-      else if (regionParkK > 0.36) dominantRegion = 'TAMAN_HIJAU';
-      else if (regionCbdK > 0.35) dominantRegion = 'KORIDOR_CBD';
-      else dominantRegion = 'JAKARTA_URBAN';
-    }
-
-    // 6) 4-Quadrant Surround Rain Cell Projection
     const rainLocal = rainAtJS ? clamp(rainAtJS(camX, camZ), 0, 1.25) : 0;
     const rainQuad = [0, 0, 0, 0];
     let rainBroad = 0, panNum = 0, panDen = 0;
@@ -1008,8 +775,7 @@ export function initAudio(ctx) {
           rainQuad[1] = Math.max(rainQuad[1], w * lr       * (1 - fb) * 1.45);
           rainQuad[2] = Math.max(rainQuad[2], w * (1 - lr) * fb       * 1.45);
           rainQuad[3] = Math.max(rainQuad[3], w * lr       * fb       * 1.45);
-          const p = clamp(rx / span, -1, 1);
-          panNum += p * w;
+          panNum += clamp(rx / span, -1, 1) * w;
           panDen += w;
         }
       }
@@ -1019,12 +785,8 @@ export function initAudio(ctx) {
     const anyRain = clamp(ENV.anyRain || 0, 0, 1.35);
     const rainT = clamp(ENV.rainT || 0, 0, 1);
     const stormK = clamp(Math.max(ENV.stormT || 0, ctx.cloudU?.uStormK?.value || 0), 0, 1);
-    // In explicit Hujan (2) / Badai (3), preserve realistic city-wide overcast rain continuity between cell cores
-    if (wxMode === 2) {
-      rainBroad = Math.max(rainBroad, anyRain * 0.58, rainT * 0.72);
-    } else if (wxMode === 3) {
-      rainBroad = Math.max(rainBroad, anyRain * 0.88, rainT * 0.95, stormK * 0.75);
-    }
+    if (wxMode === 2) rainBroad = Math.max(rainBroad, anyRain * 0.58, rainT * 0.72);
+    else if (wxMode === 3) rainBroad = Math.max(rainBroad, anyRain * 0.88, rainT * 0.95, stormK * 0.75);
     const rainLocalEff = wxMode === 3
       ? Math.max(rainLocal, rainBroad * 0.62)
       : wxMode === 2
@@ -1033,22 +795,100 @@ export function initAudio(ctx) {
     const wetK = clamp(Math.max(rainLocalEff * 1.15, (U.uWet?.value || 0) * 0.55), 0, 1);
     const ptrWhoosh = clamp((U.uClPtr?.value?.w || 0) * 0.65 + (U.uPush?.value?.z || 0) * 0.22, 0, 1);
 
-    // 7) Master Tonal Balance + Dynamic Early Reflections + Late Canyon Reverb
+    // 2) TIER B — Environment Scan (~6.5 Hz, OR instant on teleport / >30m pan / projection change)
+    const movedSinceScan = Math.hypot(camX - _lastScanCamX, camZ - _lastScanCamZ);
+    const needScan = !_cachedScan || _scanAcc >= SCAN_DT || camFrame.teleported || camFrame.projChanged || movedSinceScan > 32;
+    const cfdK = CITY_SCHED?.cfd || 0;
+
+    if (needScan) {
+      const scanT0 = performance.now();
+      const scanDt = Math.max(0.03, _scanAcc);
+      _scanAcc = 0;
+      if (_lastScanWallMs > 0) {
+        const instScanHz = 1000 / Math.max(16, scanT0 - _lastScanWallMs);
+        _scanHzEma = _scanHzEma > 0 ? (_scanHzEma * 0.8 + instScanHz * 0.2) : instScanHz;
+      }
+      _lastScanWallMs = scanT0;
+      _lastScanCamX = camX;
+      _lastScanCamZ = camZ;
+
+      // OSM Acoustic GIS Multi-Zone Field Evaluation (equal-power overlapping zones!)
+      const immediateGis = !_cachedGis || camFrame.teleported;
+      _cachedGis = gis.sampleAt(camX, camZ, tod, rainLocalEff, wetK, scanDt, immediateGis);
+
+      // 4-Quadrant Park Green Sampling from GIS raster
+      const qOff = clamp(vh * 0.28, 28, 190);
+      const qFL = gis.sampleSurfaceMix(camX + (-rightX + fwdX) * qOff, camZ + (-rightZ + fwdZ) * qOff, wetK).grass;
+      const qFR = gis.sampleSurfaceMix(camX + ( rightX + fwdX) * qOff, camZ + ( rightZ + fwdZ) * qOff, wetK).grass;
+      const qRL = gis.sampleSurfaceMix(camX + (-rightX - fwdX) * qOff, camZ + (-rightZ - fwdZ) * qOff, wetK).grass;
+      const qRR = gis.sampleSurfaceMix(camX + ( rightX - fwdX) * qOff, camZ + ( rightZ - fwdZ) * qOff, wetK).grass;
+      _cachedGreenQuad = [clamp(qFL * 1.6, 0, 1), clamp(qFR * 1.6, 0, 1), clamp(qRL * 1.6, 0, 1), clamp(qRR * 1.6, 0, 1)];
+      _cachedGreenK = clamp(Math.max(_cachedGis.fields.park, (_cachedGreenQuad[0] + _cachedGreenQuad[1] + _cachedGreenQuad[2] + _cachedGreenQuad[3]) * 0.25), 0, 1);
+
+      _cachedCanyonH = frustum.sampleCanyonHeight(camX, camZ);
+      _cachedCrowd = sampleCrowdInView(camFrame, CITY_SCHED);
+      _cachedCfdBikes = sampleCfdBikesInView(camFrame, cfdK);
+
+      const scanRad = clamp(vh * 0.72, 42, 480);
+      _cachedScan = scanTrafficSpatial(camFrame, scanRad, scanDt);
+
+      // Zone- & Stratum-Driven Sample Residency Update (lazy decode only what's relevant!)
+      const prevVoiceStats = entities.getStats();
+      sampleBank?.ensureForContext({
+        highway: _cachedGis.fields.highway,
+        tolDens: _cachedScan.tolDens,
+        market: _cachedGis.fields.market,
+        crowd: _cachedCrowd,
+        nightlife: _cachedGis.fields.nightlife,
+        rail: _cachedGis.fields.rail,
+        station: _cachedGis.fields.station,
+        nearRail: (prevVoiceStats?.nearestTrainDist || 9999) < 620,
+        hasKai: true,
+        nearJet: (prevVoiceStats?.nearestJetDist || 9999) < 1100,
+        nearHeli: (prevVoiceStats?.nearestHeliDist || 9999) < 750,
+        skyK,
+        heliGate: heliZoomGate,
+        rain: rainLocalEff,
+        storm: stormK,
+        wxMode,
+      });
+
+      const scanDur = performance.now() - scanT0;
+      _scanCpuMsEma = _scanCpuMsEma > 0 ? (_scanCpuMsEma * 0.8 + scanDur * 0.2) : scanDur;
+    }
+
+    const scan = _cachedScan;
+    const gisNow = _cachedGis;
+    const canyonH = _cachedCanyonH;
+    const greenK = _cachedGreenK;
+    const greenQuad = _cachedGreenQuad;
+
+    // 3) Blend directional arterial/highway flank influence when standing in a park beside a major road
+    const tq = scan.trafQuad.slice();
+    if (gisNow.fields.park > 0.35 && gisNow.dirs.arterial[2] > 0.15) {
+      const [adx, adz, ag] = gisNow.dirs.arterial;
+      const rx = adx * rightX + adz * rightZ;
+      const fwd = adx * fwdX + adz * fwdZ;
+      const lr = clamp(0.5 + rx * 0.5, 0, 1);
+      const fb = clamp(0.5 - fwd * 0.5, 0, 1);
+      const flank = ag * 0.22 * (1 - macroK);
+      tq[0] += flank * (1 - lr) * (1 - fb);
+      tq[1] += flank * lr       * (1 - fb);
+      tq[2] += flank * (1 - lr) * fb;
+      tq[3] += flank * lr       * fb;
+    }
+
+    // 4) Master Tonal Balance + Multi-Environment Acoustic Space Morph (7 Spaces + Surface Acoustics!)
     const todTiltDb = tod.pagiK * 1.6 - tod.malamK * 1.1 - tod.diniHariK * 2.0 - celK * 3.2;
     safeSetTarget(toneShelf.gain, todTiltDb, now, 0.14);
+    acousticSpace?.updateSpace(gisNow.reverbMix, gisNow.surfaceMix, wetK, earY, tod.diniHariK > 0.4 || U.uNight.value > 0.55, now);
 
-    earlyRefl?.update(canyonH, groundPresence, macroK, now);
-    const revAmt = clamp(
-      0.13 + (canyonH / 58) * 0.22 * (0.30 + 0.70 * clamp(groundPresence, 0, 1))
-      + tod.diniHariK * 0.16 + rainBroad * 0.08 + macroK * 0.05,
-      0.12, 0.46
-    );
-    safeSetTarget(reverbGain.gain, revAmt, now, 0.14);
+    const dominantRegion = macroK >= 0.65 ? 'JAKARTA_MACRO' : gisNow.dominantRegion;
 
-    const tq = scan.trafQuad;
     const state = {
       vh, zoom, zNorm, earY,
-      macroK, skyK, corridorK, streetK, microK, groundPresence, airLPF,
+      dominantStratum: camFrame.dominantStratum,
+      macroK, skyK, corridorK, microK, groundPresence, airLPF,
       heliZoomGate, jetZoomGate, trainZoomGate,
       hour: ENV.hour,
       nightK: U.uNight.value,
@@ -1063,31 +903,293 @@ export function initAudio(ctx) {
       rushK: CITY_SCHED?.rush || 0,
       jamK: CITY_SCHED?.jamK || 0,
       cfdK,
-      cfdBikeCount,
+      cfdBikeCount: _cachedCfdBikes,
       jumatK: CITY_SCHED?.jumat || 0,
       pklK: CITY_SCHED?.nightPKL || 0,
       lateNightK: tod.diniHariK,
       windMag, windDirX, windDirZ, gustK, canyonH,
       greenK, greenQuad,
-      waterK, waterDirX, waterDirZ,
-      riverK, riverDirX, riverDirZ,
       wetK, rainLocal: rainLocalEff, rainBroad, rainQuad, rainPanVal, stormK, wxMode, simTime: t,
-      diveVel, ascendVel, signedZoomVel, ptrWhoosh, crowdInView, hubActivity, nightlifeK, parkSportK,
-      regionParkK, regionMarketK, regionNightlifeK, regionCbdK, dominantRegion,
+      diveVel, ascendVel, signedZoomVel, ptrWhoosh,
+      crowdInView: _cachedCrowd,
+      hubActivity: gisNow.socialEnergy,
+      nightlifeK: gisNow.regionNightlifeK,
+      parkSportK: gisNow.regionParkK,
+      regionParkK: gisNow.regionParkK,
+      regionMarketK: gisNow.regionMarketK,
+      regionNightlifeK: gisNow.regionNightlifeK,
+      regionCbdK: gisNow.regionCbdK,
+      regionIndK: gisNow.regionIndK,
+      regionResK: gisNow.regionResK,
+      regionUnderpassK: gisNow.regionUnderpassK,
+      regionHighwayK: gisNow.regionHighwayK,
+      dominantRegion,
+      dominantZoneLabel: gisNow.dominantZoneLabel,
+      dominantCategory: gisNow.dominantCategory,
+      topZones: gisNow.topZones,
+      gisFields: gisNow.fields,
+      reverbMix: gisNow.reverbMix,
+      surfaceMix: gisNow.surfaceMix,
+      listener: {
+        pos: camFrame.listenerPos.map(v => +v.toFixed(1)),
+        yawDeg: Math.round((camFrame.yaw * 180) / Math.PI),
+        pitchDeg: Math.round((camFrame.pitchRad * 180) / Math.PI),
+        proj: camFrame.isPersp ? 'PERSP' : 'ORTHO',
+      },
       heroDuck: director.heroDuck,
     };
 
-    // Update entities first so any heroDuck pulse from close trains/horns/flybys applies immediately this tick!
+    // 5) TIER A — Spatial Entities + Ambience Beds + AudioContext-Clock Sample Decks
     entities.update(ctx, camFrame, scan, state, stepDt, t, now);
     state.heroDuck = director.heroDuck;
     ambience.update(state, now);
-    // Advance dual-deck anti-repetition crossfade scheduler on exact AudioContext clock
     sampleBank?.tick(now);
 
     state.voices = entities.getStats();
+    state.activeEmitters = entities.getActiveEmitters();
+    state.space = acousticSpace?.getTelemetry?.() || null;
+    state.perf = {
+      controlHz: +_ctrlHzEma.toFixed(1),
+      scanHz: +_scanHzEma.toFixed(1),
+      controlCpuMs: +_ctrlCpuMsEma.toFixed(2),
+      scanCpuMs: +_scanCpuMsEma.toFixed(2),
+      visitedVehs: scan.visitedVehs,
+      occlusionCache: occlusion.getStats(),
+    };
     _lastState = state;
+
+    const ctrlDur = performance.now() - tStartMs;
+    _ctrlCpuMsEma = _ctrlCpuMsEma > 0 ? (_ctrlCpuMsEma * 0.85 + ctrlDur * 0.15) : ctrlDur;
+
     if (_dbgOn) updateAudioDebug();
   }
+
+  // ==================== REPRODUCIBLE 14 AUDIO VALIDATION SCENARIOS ====================
+  const jumpCam = (x, z, zoom, opts = {}) => {
+    if (!ctx.CAM) return;
+    ctx.CAM.goal.x = x; ctx.CAM.goal.z = z; ctx.CAM.goal.zoom = zoom;
+    if (!opts.smooth) {
+      ctx.CAM.cur.x = x; ctx.CAM.cur.z = z; ctx.CAM.cur.zoom = zoom;
+      if (ctx.CAM.vel) for (const k in ctx.CAM.vel) ctx.CAM.vel[k] = 0;
+    }
+    if (opts.hour !== undefined && ctx.ENV) {
+      ctx.ENV.realtime = false;
+      ctx.ENV.hour = opts.hour;
+      ctx.CITY_SCHED?.update?.(opts.hour);
+    }
+    if (opts.wxMode !== undefined && ctx.ENV) {
+      ctx.ENV.wxMode = opts.wxMode;
+      ctx.ENV.rainT = opts.wxMode >= 2 ? (opts.wxMode === 3 ? 1.0 : 0.72) : 0;
+      ctx.ENV.stormT = opts.wxMode === 3 ? 1.0 : 0;
+      ctx.ENV.anyRain = opts.wxMode >= 2 ? 1.0 : 0;
+      if (ctx.U?.uWet) ctx.U.uWet.value = opts.wxMode >= 2 ? 0.85 : 0.0;
+    }
+  };
+  const ll = (lon, lat) => (ctx.toXZ ? ctx.toXZ(lon, lat) : [0, 0]);
+
+  const SCENARIOS = [
+    { id: 1, key: 'full_city_overview', name: '1. Full City Overview', run: () => { const [x, z] = ll(106.8271, -6.1754); jumpCam(x, z, 0.24, { hour: 11.0, wxMode: 0 }); } },
+    { id: 2, key: 'urban_skyline', name: '2. Urban Skyline (Sudirman/HI)', run: () => { const [x, z] = ll(106.8230, -6.1950); jumpCam(x, z, 1.45, { hour: 15.5, wxMode: 0 }); } },
+    { id: 3, key: 'dense_traffic_corridor', name: '3. Dense Traffic Corridor', run: () => { const [x, z] = ll(106.8130, -6.2206); jumpCam(x, z, 4.4, { hour: 17.6, wxMode: 0 }); } },
+    { id: 4, key: 'traditional_market', name: '4. Traditional Market (Tanah Abang)', run: () => { const [x, z] = ll(106.8134, -6.1859); jumpCam(x, z, 5.6, { hour: 10.5, wxMode: 0 }); } },
+    { id: 5, key: 'urban_park', name: '5. Urban Park (Monas / Suropati)', run: () => { const [x, z] = ll(106.8326, -6.1994); jumpCam(x, z, 5.4, { hour: 7.2, wxMode: 0 }); } },
+    { id: 6, key: 'railway_corridor', name: '6. Railway Corridor (Dukuh Atas)', run: () => { const [x, z] = ll(106.8229, -6.2016); jumpCam(x, z, 4.8, { hour: 8.5, wxMode: 0 }); } },
+    { id: 7, key: 'train_passing_camera', name: '7. Train Passing Camera', run: () => {
+      const tr = (ctx.TRAINS || []).find(t => t && t.idle <= 0 && (t.v || 0) > 4 && t.c?.pl);
+      if (tr) { const p = [0, 0, 0, 0]; tr.c.pl.atInto(clamp(tr.h, 0, tr.c.pl.L), p); jumpCam(p[0], p[1], 7.8, { hour: 9.0, wxMode: 0 }); }
+      else { const [x, z] = ll(106.8306, -6.1766); jumpCam(x, z, 7.5, { hour: 9.0, wxMode: 0 }); }
+    } },
+    { id: 8, key: 'train_arrival_departure', name: '8. Train Arrival & Departure', run: () => {
+      const dw = (ctx.TRAINS || []).find(t => t && t.idle <= 0 && t.dwell > 0 && t.c?.pl);
+      if (dw) { const p = [0, 0, 0, 0]; dw.c.pl.atInto(clamp(dw.h, 0, dw.c.pl.L), p); jumpCam(p[0], p[1], 7.2, { hour: 8.2, wxMode: 0 }); }
+      else { const [x, z] = ll(106.8306, -6.1766); jumpCam(x, z, 6.8, { hour: 8.2, wxMode: 0 }); }
+    } },
+    { id: 9, key: 'railway_crossing', name: '9. Railway Crossing (JPL)', run: () => {
+      const jpls = ctx.railCrossings?.jpls || ctx.WORLD_ANCHORS?.railCrossings || [];
+      const j = jpls.find(x => x.warn || x.closed) || jpls[0];
+      if (j) jumpCam(j.x, j.z, 6.4, { hour: 8.5, wxMode: 0 });
+      else { const [x, z] = ll(106.8001, -6.2104); jumpCam(x, z, 6.4, { hour: 8.5, wxMode: 0 }); }
+    } },
+    { id: 10, key: 'rainy_commercial_street', name: '10. Rainy Commercial Street', run: () => { const [x, z] = ll(106.8230, -6.1950); jumpCam(x, z, 5.4, { hour: 16.5, wxMode: 2 }); } },
+    { id: 11, key: 'nightlife_area', name: '11. Nightlife Area (Blok M / Senopati)', run: () => { const [x, z] = ll(106.7988, -6.2435); jumpCam(x, z, 5.8, { hour: 21.5, wxMode: 0 }); } },
+    { id: 12, key: 'rapid_zoom_pan', name: '12. Rapid Zoom & Pan Sweep', run: () => {
+      const [x1, z1] = ll(106.8271, -6.1754);
+      const [x2, z2] = ll(106.8230, -6.1950);
+      jumpCam(x1, z1, 0.55, { hour: 14.0, wxMode: 0 });
+      setTimeout(() => jumpCam(x2, z2, 9.5, { smooth: true }), 120);
+    } },
+    { id: 13, key: 'camera_teleport', name: '13. Camera Teleport (Monas -> SCBD)', run: () => {
+      const [x1, z1] = ll(106.8271, -6.1754);
+      const [x2, z2] = ll(106.8082, -6.2262);
+      jumpCam(x1, z1, 5.0, { hour: 13.0, wxMode: 0 });
+      setTimeout(() => jumpCam(x2, z2, 5.5), 180);
+    } },
+    { id: 14, key: 'tab_background_resume', name: '14. Tab Suspend & Resume Check', run: () => {
+      if (!ac) return;
+      ac.suspend().then(() => setTimeout(() => { reconcileAudioState(); }, 250)).catch(() => {});
+    } },
+  ];
+
+  function runScenario(idOrKey) {
+    const sc = SCENARIOS.find(s => s.id === idOrKey || s.key === idOrKey);
+    if (!sc) return null;
+    sc.run();
+    return { id: sc.id, key: sc.key, name: sc.name };
+  }
+
+  // ==================== UPGRADED ?audiodebug TELEMETRY HUD ====================
+  const _dbgOn = typeof location !== 'undefined' && new URLSearchParams(location.search).has('audiodebug');
+  let _dbgBox = null;
+  let _dbgPre = null;
+  let _dbgSuitePre = null;
+  let _suiteRunning = false;
+
+  async function runAllScenarios(dwellMs = 750) {
+    if (_suiteRunning) return null;
+    _suiteRunning = true;
+    setMuted(false, false);
+    await ensureStarted();
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(650);
+    const results = [];
+    for (let i = 0; i < SCENARIOS.length; i++) {
+      const sc = SCENARIOS[i];
+      sc.run();
+      await wait(sc.id >= 12 ? Math.max(1050, dwellMs) : dwellMs);
+      const snap = getDebugSnapshot();
+      results.push({
+        id: sc.id,
+        key: sc.key,
+        zone: snap.zone,
+        cat: snap.category,
+        stratum: snap.strata?.dominant || '?',
+        earY: snap.strata?.earY ?? -1,
+        space: snap.space?.dominantSpace || '?',
+        dBFS: snap.dBFS?.master ?? -99,
+        ctrlHz: snap.perf?.controlHz ?? 0,
+        scanHz: snap.perf?.scanHz ?? 0,
+        cpuMs: snap.perf?.controlCpuMs ?? 0,
+        tileVehs: snap.perf?.visitedVehs ?? 0,
+        voices: snap.voices?.totalActiveVoices ?? 0,
+        emitters: snap.activeEmitters?.length ?? 0,
+        smpLoaded: snap.samples?.loaded ?? 0,
+        smpTotal: snap.samples?.total ?? 0,
+        smpMB: snap.samples?.decodedMB ?? 0,
+        smpFail: snap.samples?.failed ?? 0,
+        acState: snap.acState,
+      });
+      if (_dbgSuitePre) {
+        _dbgSuitePre.textContent = formatSuiteReport(results, i + 1, SCENARIOS.length);
+      }
+    }
+    _suiteRunning = false;
+    if (_dbgBox) _dbgBox.dataset.suiteDone = '1';
+    window.__audioSuiteResults = results;
+    return results;
+  }
+
+  function formatSuiteReport(rows, doneN, totalN) {
+    const hdr = `\n--- 14-SCENARIO SUITE (${doneN}/${totalN}) ---\nID  STRAT   EAR  dBFS  cHz  sHz  CPU   tVeh V/E  SMP(MB,f)  SPACE            ZONE`;
+    const lines = rows.map(r =>
+      `S${String(r.id).padEnd(2)} ${String(r.stratum).slice(0, 6).padEnd(6)} ${String(r.earY).padStart(4)}m ${String(r.dBFS).padStart(5)} ${String(r.ctrlHz).padStart(4)} ${String(r.scanHz).padStart(4)} ${String(r.cpuMs).padStart(4)}ms ${String(r.tileVehs).padStart(4)} ${r.voices}/${r.emitters}  ${r.smpLoaded}/${r.smpTotal}(${r.smpMB}M,f${r.smpFail}) ${String(r.space).slice(0, 15).padEnd(15)} ${String(r.zone).slice(0, 28)}`
+    );
+    return hdr + '\n' + lines.join('\n');
+  }
+
+  function getDebugSnapshot() {
+    const s = _lastState;
+    const sb = sampleBank?.getStats?.() || null;
+    return {
+      version: 'v7-acoustic-world',
+      fsmState,
+      acState: ac?.state || 'uninitialized',
+      latencyHint: latencyMode,
+      baseLatencyMs: ac?.baseLatency ? +(ac.baseLatency * 1000).toFixed(1) : null,
+      outputLatencyMs: ac?.outputLatency ? +(ac.outputLatency * 1000).toFixed(1) : null,
+      worklet: !!ambience?.isWorklet,
+      hrtf: entities ? entities.hrtf : true,
+      gisZonesTotal: gis.getZoneCount(),
+      staticEmittersTotal: gis.getStaticEmitterCount(),
+      zone: s?.dominantZoneLabel || 'UNINIT',
+      category: s?.dominantCategory || 'none',
+      topZones: s?.topZones || [],
+      listener: s?.listener || null,
+      strata: s ? { dominant: s.dominantStratum, zoom: +s.zoom.toFixed(2), zNorm: +s.zNorm.toFixed(2), earY: Math.round(s.earY), macro: +s.macroK.toFixed(2), sky: +s.skyK.toFixed(2), corr: +s.corridorK.toFixed(2), micro: +s.microK.toFixed(2) } : null,
+      space: s?.space || null,
+      surfaceMix: s?.surfaceMix || null,
+      categoryGains: { ...catGainValues },
+      dBFS: readMeters(),
+      voices: s?.voices || null,
+      activeEmitters: s?.activeEmitters || [],
+      samples: sb,
+      perf: s?.perf || null,
+      director: director.getStats(),
+    };
+  }
+
+  const updateAudioDebug = () => {
+    if (!_dbgOn || typeof document === 'undefined') return;
+    if (!_dbgBox) {
+      _dbgBox = document.createElement('div');
+      _dbgBox.id = 'audio-debug-hud';
+      _dbgBox.style.cssText = 'position:fixed;top:12px;left:12px;z-index:9999;background:rgba(9,13,19,0.92);color:#d7f3e3;font:10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;padding:8px 10px;border-radius:6px;max-width:740px;max-height:84vh;overflow:auto;border:1px solid rgba(120,210,170,0.28);';
+      const bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:3px;margin-bottom:6px;';
+      const runAllBtn = document.createElement('button');
+      runAllBtn.id = 'audio-run-all';
+      runAllBtn.textContent = 'Run S1-S14';
+      runAllBtn.style.cssText = 'padding:2px 7px;background:#1b6e4c;color:#fff;border:1px solid #45b887;border-radius:3px;cursor:pointer;font:700 10px monospace;';
+      runAllBtn.onclick = () => { runAllScenarios(750); };
+      bar.appendChild(runAllBtn);
+      for (const sc of SCENARIOS) {
+        const btn = document.createElement('button');
+        btn.id = `audio-sc-${sc.id}`;
+        btn.textContent = `S${sc.id}`;
+        btn.title = sc.name;
+        btn.style.cssText = 'padding:2px 5px;background:#1e3a4c;color:#e5f7ee;border:1px solid #35677f;border-radius:3px;cursor:pointer;font:700 9.5px monospace;';
+        btn.onclick = () => { setMuted(false, false); ensureStarted(); runScenario(sc.id); };
+        bar.appendChild(btn);
+      }
+      _dbgPre = document.createElement('pre');
+      _dbgPre.style.cssText = 'margin:0;white-space:pre;pointer-events:none;';
+      _dbgSuitePre = document.createElement('pre');
+      _dbgSuitePre.id = 'audio-suite-report';
+      _dbgSuitePre.style.cssText = 'margin:4px 0 0;white-space:pre;color:#a8e6cf;pointer-events:none;';
+      _dbgBox.appendChild(bar);
+      _dbgBox.appendChild(_dbgPre);
+      _dbgBox.appendChild(_dbgSuitePre);
+      document.body.appendChild(_dbgBox);
+    }
+    const s = _lastState;
+    if (!s) {
+      _dbgPre.textContent = `AUDIO v7 ACOUSTIC WORLD | fsm=${fsmState} ac=${ac?.state || 'uninit'} muted=${muted} gisZones=${gis.getZoneCount()} staticEmitters=${gis.getStaticEmitterCount()}\nClick canvas or "Run S1-S14" to unlock Web Audio & run live telemetry.`;
+      return;
+    }
+    const v = s.voices || {};
+    const ev = v.events || {};
+    const m = readMeters() || {};
+    const ds = director.getStats();
+    const sb = sampleBank?.getStats?.() || { loaded: 0, total: 0, activeDecks: 0, decodedMB: 0, budgetMB: 48, failed: 0, failedKeys: [], activeDeckList: [] };
+    const sp = s.space || {};
+    const pf = s.perf || {};
+    const znStr = (s.topZones || []).map(z => `${z.name}(${z.weight.toFixed(2)})`).join(' + ') || 'none';
+    const deckStr = (sb.activeDeckList || []).map(d => `${d.label}:${d.key}`).join(', ') || 'idle';
+    const emLines = (s.activeEmitters || []).slice(0, 7).map(e =>
+      `  ${e.id.padEnd(11)} ${e.type.padEnd(13)} d=${String(e.dist3D).padStart(4)}m pos=[${e.worldPos.join(',')}] hrtf=[${e.hrtf.join(',')}] dop=${e.doppler.toFixed(2)} occ=${e.occlusion.toFixed(2)} rev=${e.reverbSend.toFixed(2)} ${e.lifecycle}`
+    ).join('\n');
+
+    _dbgPre.textContent =
+      `AUDIO v7 ACOUSTIC WORLD | fsm=${fsmState} ac=${ac?.state} lat=${latencyMode}(${ac?.baseLatency ? (ac.baseLatency * 1000).toFixed(0) : '?'}ms) worklet=${!!ambience?.isWorklet} hrtf=${entities?.hrtf}\n` +
+      `SCHED: ctrl=${pf.controlHz || 0}Hz (${pf.controlCpuMs || 0}ms) | scan=${pf.scanHz || 0}Hz (${pf.scanCpuMs || 0}ms) | tileVehs=${pf.visitedVehs || 0} | occCache=${pf.occlusionCache?.size || 0}(hit=${pf.occlusionCache?.hits || 0})\n` +
+      `GIS ZONE: ${s.dominantZoneLabel} | blend: ${znStr}\n` +
+      `SPACE: ${sp.dominantSpace || '?'} (open=${sp.openSend} cyn=${sp.canyonSend} enc=${sp.enclosedSend} er=${sp.erGain} lpf=${sp.wetLPF}Hz) | surfBright=${sp.surfBright}\n` +
+      `LISTENER: pos=[${s.listener.pos.join(',')}] yaw=${s.listener.yawDeg}deg pitch=${s.listener.pitchDeg}deg ${s.listener.proj} | ${s.dominantStratum} z=${s.zoom.toFixed(2)} earY=${s.earY.toFixed(0)}m M/S/C/u=${s.macroK.toFixed(2)}/${s.skyK.toFixed(2)}/${s.corridorK.toFixed(2)}/${s.microK.toFixed(2)}\n` +
+      `SAMPLES: ${sb.loaded}/${sb.total} loaded | mem=${sb.decodedMB}/${sb.budgetMB}MB | failed=${sb.failed}${sb.failed ? '(' + sb.failedKeys.join(',') + ')' : ''} | decks=${sb.activeDecks}/${sb.decks} [${deckStr}]\n` +
+      `VOICES(${v.totalActiveVoices || 0}): jet=${v.jets || 0} heli=${v.helis || 0} trn=${v.trains || 0} veh=${v.vehs || 0} micro=${v.ctxMicro || 0} xing=${v.xingActive || 0} dep=${v.depotActive || 0} | duck=${ds.heroDuck.toFixed(2)} supp=${ds.suppressed ? 1 : 0}\n` +
+      `dBFS: M=${m.master} traf=${m.traffic} trn=${m.trains} avi=${m.aviation} wx=${m.weather} eco=${m.ecology} | catG=${Object.entries(catGainValues).map(([k, val]) => `${k[0]}:${val.toFixed(1)}`).join(' ')}\n` +
+      `TRAF: FL/FR/RL/RR=${s.trafQuad.map(x => x.toFixed(2)).join('/')} macet=${s.macetK.toFixed(2)} flow=${s.flowK.toFixed(2)} lnch=${s.launchK.toFixed(2)} sct=${s.scooterSwarmK.toFixed(2)} | ev(arr/wrn/hrn/clk/xng/pa/cns/thn)=${ev.arrive || 0}/${ev.departWarn || 0}/${ev.departHorn || 0}/${ev.railClacks || 0}/${ev.xingBell || 0}/${ev.stationPaIndo || 0}/${ev.construction || 0}/${ev.thunders || 0}\n` +
+      `EMITTERS (${(s.activeEmitters || []).length}):\n${emLines || '  (none in active range)'}`;
+  };
 
   function onLightning(fx, fy, fz, intensity, hasBolt, cls, meta) {
     if (!ready || muted || !ac || ac.state !== 'running' || !entities) return;
@@ -1130,6 +1232,11 @@ export function initAudio(ctx) {
     setCategoryGain,
     setHrtf,
     unlock: unlockFromGesture,
+    refreshDynamicAnchors: () => gis.refreshDynamicAnchors?.(),
+    runScenario,
+    runAllScenarios,
+    scenarios: SCENARIOS.map(s => ({ id: s.id, key: s.key, name: s.name })),
+    getDebugSnapshot,
     get muted() { return muted; },
     get volume() { return volume; },
     get ready() { return ready; },
@@ -1141,18 +1248,22 @@ export function initAudio(ctx) {
       fsmState,
       muted,
       volume,
+      latencyMode,
       hrtf: entities ? entities.hrtf : true,
       acState: ac?.state || 'uninitialized',
       isWorklet: !!ambience?.isWorklet,
       dBFS: readMeters(),
       samples: sampleBank?.getStats?.() || null,
       director: director.getStats(),
-      crossingsCount: ctx._railCrossings?.length || 0,
+      gisZones: gis.getZoneCount(),
+      staticEmitters: gis.getStaticEmitterCount(),
+      crossingsCount: ctx.railCrossings?.jpls?.length || ctx.WORLD_ANCHORS?.railCrossings?.length || 0,
       last: _lastState,
     }),
   };
 
   ctx.audio = api;
   window.__audio = api;
+  if (_dbgOn) updateAudioDebug();
   return api;
 }

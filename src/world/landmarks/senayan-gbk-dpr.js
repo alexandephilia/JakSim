@@ -160,6 +160,7 @@ export function initSenayanGbkDpr(ctx) {
 
   /* ---------- Material PBR khusus DPR / GBK / Senayan ---------- */
   const matDprShell      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x319468, roughness: 0.40, metalness: 0.26, side: THREE.DoubleSide }), 'dprShell2', { scale: 0.26, wetK: 0.20, floodK: 0.92 });
+  const matDprN3Copper   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2a7657, roughness: 0.58, metalness: 0.14, side: THREE.DoubleSide }), 'dprN3Cpr', { scale: 0.26, wetK: 0.22, floodK: 0.85 });
   const matDprRib        = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x20684a, roughness: 0.40, metalness: 0.40 }), 'dprRib2', { scale: 0.36, wetK: 0.18 });
   const matDprArchGrey   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7a8189, roughness: 0.56, metalness: 0.14 }), 'dprArchG', { scale: 0.34, wetK: 0.22 });
   const matDprTravertine = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xded2bc, roughness: 0.56, metalness: 0.05 }), 'dprTrav', { scale: 0.28, wetK: 0.22, floodK: 0.90 });
@@ -169,9 +170,15 @@ export function initSenayanGbkDpr(ctx) {
   const matDprGold       = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd4a634, roughness: 0.72, metalness: 0.04 }), 'dprGold', { scale: 0.50, wetK: 0.14 });
   const matDprFlagR      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xcc2222, roughness: 0.62, metalness: 0.02, side: THREE.DoubleSide }), 'dprFlgR', { scale: 0.50, wetK: 0.12 });
   const matDprWhite      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeeeae0, roughness: 0.46, metalness: 0.05, side: THREE.DoubleSide }), 'dprWht', { scale: 0.30, wetK: 0.22, floodK: 0.85 });
+  const matDprSolarPv    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b2b42, roughness: 0.18, metalness: 0.64, side: THREE.DoubleSide }), 'dprSlrPv', { scale: 0.22, wetK: 0.14 });
+  const matDprZincRoof   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9aa4ae, roughness: 0.34, metalness: 0.56, side: THREE.DoubleSide }), 'dprZncR', { scale: 0.26, wetK: 0.16 });
+  const matDprZincBlue   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8ea2b8, roughness: 0.36, metalness: 0.48, side: THREE.DoubleSide }), 'dprZncB', { scale: 0.28, wetK: 0.16 });
+  const matDprTerraRoof  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8c473b, roughness: 0.44, metalness: 0.30, side: THREE.DoubleSide }), 'dprTerR', { scale: 0.28, wetK: 0.18 });
+  const matDprRoofConc   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbcbab2, roughness: 0.72, metalness: 0.05 }), 'dprRfCn', { scale: 0.32, wetK: 0.22 });
   const matDprBronze     = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x20272a, roughness: 0.08, metalness: 0.18, ...w1PO }), 'dprBrzG', { floorH: 3.6, bayW: 2.0, envBoost: 1.70, nightLit: 1.15 });
   const matHedgeRed      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8f2e2c, roughness: 0.86, metalness: 0.0 }), 'dprHdgR', { scale: 0.55, wetK: 0.14 });
   const matHedgeGrn      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2f7636, roughness: 0.86, metalness: 0.0 }), 'dprHdgG', { scale: 0.55, wetK: 0.14 });
+  const matHedgeDark     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a5428, roughness: 0.88, metalness: 0.0 }), 'dprHdgD', { scale: 0.55, wetK: 0.14 });
   const matGbkRoof = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf0eee8, roughness: 0.42, metalness: 0.12, side: THREE.DoubleSide }), 'gbkRoof2', { scale: 0.24, wetK: 0.20, floodK: 0.85 });
   const matGbkMetal = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2c7ce, roughness: 0.34, metalness: 0.58, side: THREE.DoubleSide }), 'gbkMet', { scale: 0.30, wetK: 0.16 });
   const matGbkTruss = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2c323a, roughness: 0.48, metalness: 0.62, side: THREE.DoubleSide }), 'gbkTrs', { scale: 0.38, wetK: 0.18 });
@@ -182,8 +189,8 @@ export function initSenayanGbkDpr(ctx) {
   const matGbkSeatR = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb6322b, roughness: 0.68, metalness: 0.04 }), 'gbkStR2', { scale: 0.55, wetK: 0.20 });
   const matGbkSeatW = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdad5ca, roughness: 0.66, metalness: 0.04 }), 'gbkStW2', { scale: 0.55, wetK: 0.20 });
   const matRoofDark = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x434850, roughness: 0.72, metalness: 0.14 }), 'senRfDk', { scale: 0.40, wetK: 0.22 });
-  const matPoolBlu = patch(new THREE.MeshStandardMaterial({ color: 0x1aa4c8, roughness: 0.07, metalness: 0.16 }), 'gbkPool2', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.10, 0.55, 0.78) * (0.06 + uNight * 0.78);');
+  const matPoolBlu = patch(new THREE.MeshStandardMaterial({ color: 0x157da6, roughness: 0.24, metalness: 0.12 }), 'gbkPool2', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.08, 0.48, 0.72) * (0.04 + uNight * 0.74);');
   });
   const matStadFlood = patch(new THREE.MeshStandardMaterial({ color: 0xfff8eb, roughness: 0.18, emissive: 0xfff0d4, emissiveIntensity: 0.08 }), 'gbkFld2', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.65, 1.55, 1.32) * (0.04 + 1.65 * uNight);');
@@ -658,16 +665,23 @@ export function initSenayanGbkDpr(ctx) {
       LMK.put(matDprPave, box(fDpr, 305, sd * 24.5, 0.04, 245, 0.12, 22.0), fid);
     }
 
-    /* 5b) Taman Bunga Geometris Merah-Kuning-Hijau (w367725573, u = +100..+152 m — persis Photo #2 tengah!) */
-    LMK.put(matDprWhite, box(fDpr, 126, 0, 0.08, 52.0, 0.28, 21.5), fid);
-    LMK.put(matHedgeGrn, box(fDpr, 126, 0, 0.24, 50.0, 0.24, 19.5), fid);
-    for (const du of [-17.5, -6.0, 6.0, 17.5]) {
-      LMK.put(matHedgeRed, box(fDpr, 126 + du, 0, 0.42, 4.2, 0.26, 15.6), fid);
-      LMK.put(matDprGold,  box(fDpr, 126 + du + 2.8, 0, 0.44, 1.6, 0.24, 13.8), fid);
+    /* 5b) Taman Topiary Geometris Formal Depan Nusantara III (w367725573: u=105..161, v=-13.5..+9.2 — 1:1 Google Earth Image 2!) */
+    LMK.put(matDprWhite, box(fDpr, 133.0, -2.2, 0.08, 56.0, 0.30, 22.4), fid);
+    LMK.put(matGbkTurf,  box(fDpr, 133.0, -2.2, 0.28, 54.0, 0.24, 20.4), fid);
+    /* Bingkai semak topiary hijau gelap keliling + motif belah ketupat & chevron diagonal tajam + roset tengah */
+    for (const sd of [-1, 1]) {
+      LMK.put(matHedgeDark, box(fDpr, 133.0, -2.2 + sd * 8.8, 0.50, 50.5, 0.55, 1.65), fid);
+      LMK.put(matHedgeDark, box(fDpr, 133.0 + sd * 24.4, -2.2, 0.50, 1.65, 0.55, 19.0), fid);
+      LMK.put(matHedgeDark, box(fDpr, 133.0 + sd * 14.0, -2.2, 0.50, 1.45, 0.55, 16.0), fid);
+      for (const angD of [-0.62, 0.62]) {
+        const fDiag = frame(...fDpr.P(133.0 + sd * 12.2, -2.2), DPR_ANG + angD);
+        LMK.put(matHedgeDark, box(fDiag, 0, 0, 0.50, 19.2, 0.55, 1.35), fid);
+      }
     }
-    for (const dv of [-6.8, 0, 6.8]) {
-      LMK.put(matHedgeRed, box(fDpr, 126, dv, 0.42, 42.0, 0.26, 2.2), fid);
-    }
+    const [gxC, gzC] = fDpr.P(133.0, -2.2);
+    LMK.put(matDprWhite,  cyl(gxC, gzC, 0.40, 0.30, 4.8, 4.8, 16), fid);
+    LMK.put(matHedgeDark, cyl(gxC, gzC, 0.56, 0.52, 3.4, 3.1, 16), fid);
+    LMK.put(matDprGold,   cyl(gxC, gzC, 0.80, 0.34, 1.5, 1.2, 12), fid);
 
     /* 5c) KOLAM AIR MANCUR PERSEGI PANJANG ASLI OSM (w367725578, u = +185..+315 m — 130 m x 22 m!) */
     const rPool = (REC?.a || []).find(a => a.id === 'w367725578');
@@ -753,16 +767,22 @@ export function initSenayanGbkDpr(ctx) {
     /* Monolit travertin krem utama y=3.85..13.85 m */
     LMK.put(matDprTravertine, ext([safeInset(ring, 0.12)], 3.85, 13.85), fid);
     LMK.put(matRoofDark,      ext([safeInset(ring, 1.10)], 13.60, 14.05), fid);
-    /* Atap pelana lengkung cekung gelap di atas monolit travertin (persis Photo #4 & #5!) */
+    /* Atap pelana lengkung cekung gelap + rangkaian PLTS Atap DPR RI (1:1 Photo #4 & Google Earth top-right!) */
     {
       const fN4 = frame(-2909.3, 2784.3, DPR_ANG);
       const nSeg = 14;
       for (let i = 0; i < nSeg; i++) {
         const uA = -1 + (2 * i) / nSeg, uB = -1 + (2 * (i + 1)) / nSeg, uM = (uA + uB) * 0.5;
-        const ySaddle = 14.45 + 3.45 * (uM * uM);
-        LMK.put(matRoofDark, box(fN4, uM * 30.5, 0, ySaddle, 5.2, 0.55, 44.0), fid);
+        const ySaddle = 14.35 + 2.85 * (uM * uM);
+        LMK.put(matRoofDark, box(fN4, uM * 30.5, 0, ySaddle, 5.2, 0.48, 44.0), fid);
+        if (i >= 1 && i <= nSeg - 2) {
+          for (const vBank of [-11.0, +11.0]) {
+            LMK.put(matDprSolarPv, box(fN4, uM * 30.5, vBank, ySaddle + 0.52, 3.6, 0.10, 17.5), fid);
+            LMK.put(matGbkMetal,   box(fN4, uM * 30.5, vBank, ySaddle + 0.44, 3.8, 0.08, 17.8), fid);
+          }
+        }
       }
-      LMK.put(matDprShell, box(fN4, 0, 0, 14.2, 56.0, 0.42, 41.0), fid);
+      LMK.put(matDprShell, hollowParapet(ring, 13.7, 14.45, 0.0, 2.2), fid);
     }
     /* PAPAN HURUF TIMBUL RESMI DI FASAD NORTHEAST ([-2893.5,2736] -> [-2859,2777.5], menghadap DEAD NORTHEAST ke Tol Dalam Kota!) */
     {
@@ -845,45 +865,382 @@ export function initSenayanGbkDpr(ctx) {
     LMK.put(matDprWhite,  box(sbFr, 0, 0, 14.65, 38, 0.60, 6.4), fid);
   });
 
-  /* 1D) GEDUNG NUSANTARA III (w367725584 — 35 m, iconic chamfered white-marble executive slab — Photo #2 left & #3 right!) */
-  addDet('w367725584', ({ fid, ring, f, o }) => {
-    const H = 35.0;
-    LMK.put(matDprWhite,  ext([safeInset(ring, 0.15)], -0.15, 5.2), fid);
-    LMK.put(matDprBronze, ext([safeInset(ring, 1.35)], 5.2, H - 1.5), fid);
-    for (let y = 8.4; y <= H - 2.2; y += 3.45) {
-      LMK.put(matDprWhite, ext([safeInset(ring, 0.42)], y, y + 0.85), fid);
+  /* =========================================================================
+     DPR/MPR/DPD ARCHITECTURAL HELPERS (100% LOCKED TO SOEJOEDI MASTERPLAN AXIS `fDpr`!)
+     Eliminates EVERY generic box penthouse, crooked OBB angle, and flat green slab!
+     ========================================================================= */
+  const mkDprMesh = (verts) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    g.computeVertexNormals();
+    return g;
+  };
+  const pushTriW = (arr, a, b, c) => { arr.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); };
+  /* Invariant upward-facing roof triangle: guarantees normal.y > 0 so sunlight ALWAYS illuminates roof slopes correctly! */
+  const pushRoofTriW = (arr, a, b, c) => {
+    const e1x = b[0] - a[0], e1z = b[2] - a[2], e2x = c[0] - a[0], e2z = c[2] - a[2];
+    if (e1z * e2x - e1x * e2z < 0) arr.push(a[0], a[1], a[2], c[0], c[1], c[2], b[0], b[1], b[2]);
+    else                           arr.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  };
+  const pushRoofQuadW = (arr, a, b, c, d) => { pushRoofTriW(arr, a, b, c); pushRoofTriW(arr, a, c, d); };
+
+  const addDprFacadeFins = (ring, y0, y1, fid, step = 4.6) => {
+    for (const e of edges(ring, 8.0)) {
+      const nF = Math.max(2, Math.floor(e.l / step));
+      for (let k = 1; k < nF; k++) {
+        LMK.put(matDprWhite, box(e.fr, (k / nF) * e.l, -0.45, y0, 0.36, y1 - y0, 0.85), fid);
+      }
     }
-    const ry = putCleanRoof(ring, H, matDprWhite, matRoofDark, fid, 1.25, 1.65, 0.0);
-    const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
-    LMK.put(matDprWhite,  box(f, uM - 16, vM, ry, 28, 3.4, 14), fid);
-    LMK.put(matRoofDark,  box(f, uM - 16, vM, ry + 3.38, 25, 0.25, 11.5), fid);
-    LMK.put(matDprShell,  box(f, uM + 20, vM, ry, 24, 1.8, 14), fid);
+  };
+
+  /* Real PLTS Atap DPR RI Rooftop Solar PV Panel Arrays (1:1 Google Earth, polygon-clipped when ring supplied!) */
+  const addDprSolarGrid = (u0, u1, v0, v1, y0, fid, { alongU = true, pitch = 3.1, panelW = 2.05, aisle = 2.4, ring = null } = {}) => {
+    const uM = (u0 + u1) * 0.5, vM = (v0 + v1) * 0.5, L = u1 - u0, W = v1 - v0;
+    if (L < 5 || W < 5) return;
+    const inner = ring ? safeInset(ring, 1.1) : null;
+    const okStrip = (uc, vc, du, dv) => {
+      if (!inner) return true;
+      for (const [su, sv] of [[uc, vc], [uc - du, vc - dv], [uc + du, vc + dv]]) {
+        const [wx, wz] = fDpr.P(su, sv);
+        if (!inRing(wx, wz, inner)) return false;
+      }
+      return true;
+    };
+    if (!inner) LMK.put(matDprRoofConc, box(fDpr, uM, vM, y0, L, 0.14, W), fid);
+    if (alongU) {
+      const hasAisle = L > 34;
+      const segs = hasAisle ? [[u0 + 1.2, uM - aisle * 0.5], [uM + aisle * 0.5, u1 - 1.2]] : [[u0 + 1.2, u1 - 1.2]];
+      for (const [su0, su1] of segs) {
+        const sL = su1 - su0, sM = (su0 + su1) * 0.5;
+        for (let v = v0 + 1.8; v <= v1 - 1.8; v += pitch) {
+          if (!okStrip(sM, v, sL * 0.48, 0)) continue;
+          LMK.put(matGbkMetal,   box(fDpr, sM, v, y0 + 0.16, sL, 0.10, panelW + 0.16), fid);
+          LMK.put(matDprSolarPv, box(fDpr, sM, v, y0 + 0.26, sL - 0.18, 0.08, panelW), fid);
+        }
+      }
+    } else {
+      const hasAisle = W > 34;
+      const segs = hasAisle ? [[v0 + 1.2, vM - aisle * 0.5], [vM + aisle * 0.5, v1 - 1.2]] : [[v0 + 1.2, v1 - 1.2]];
+      for (const [sv0, sv1] of segs) {
+        const sW = sv1 - sv0, sM = (sv0 + sv1) * 0.5;
+        for (let u = u0 + 1.8; u <= u1 - 1.8; u += pitch) {
+          if (!okStrip(u, sM, 0, sW * 0.48)) continue;
+          LMK.put(matGbkMetal,   box(fDpr, u, sM, y0 + 0.16, panelW + 0.16, 0.10, sW), fid);
+          LMK.put(matDprSolarPv, box(fDpr, u, sM, y0 + 0.26, panelW, 0.08, sW - 0.18), fid);
+        }
+      }
+    }
+  };
+
+  /* True Dual-Slope Standing-Seam Pitched Gable Roof in fDpr Coordinates (outward normals mathematically guaranteed!) */
+  const addDprGableRoof = (u0, u1, v0, v1, yEave, ridgeH, ridgeAlongU, roofMat, ribMat, fid, { ribStep = 4.6 } = {}) => {
+    const uM = (u0 + u1) * 0.5, vM = (v0 + v1) * 0.5, yTop = yEave + ridgeH;
+    const roofV = [], endV = [];
+    if (ridgeAlongU) {
+      const a0 = toDprW(u0, v0, yEave), a1 = toDprW(u1, v0, yEave);
+      const b0 = toDprW(u0, v1, yEave), b1 = toDprW(u1, v1, yEave);
+      const r0 = toDprW(u0, vM, yTop),  r1 = toDprW(u1, vM, yTop);
+      pushRoofQuadW(roofV, a0, a1, r1, r0);
+      pushRoofQuadW(roofV, r0, r1, b1, b0);
+      pushTriW(endV, a0, b0, r0); // -u outward
+      pushTriW(endV, a1, r1, b1); // +u outward
+      LMK.put(roofMat, mkDprMesh(roofV), fid);
+      LMK.put(matDprWhite, mkDprMesh(endV), fid);
+      LMK.put(ribMat, box(fDpr, uM, vM, yTop - 0.08, u1 - u0 + 0.4, 0.26, 0.55), fid);
+      for (let u = u0 + 1.5; u <= u1 - 1.5; u += ribStep) {
+        const pL = new THREE.Vector3(...toDprW(u, v0, yEave + 0.10));
+        const pM = new THREE.Vector3(...toDprW(u, vM, yTop + 0.12));
+        const pR = new THREE.Vector3(...toDprW(u, v1, yEave + 0.10));
+        LMK.put(ribMat, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([pL, pM, pR]), 4, 0.11, 4), fid);
+      }
+    } else {
+      const a0 = toDprW(u0, v0, yEave), a1 = toDprW(u0, v1, yEave);
+      const b0 = toDprW(u1, v0, yEave), b1 = toDprW(u1, v1, yEave);
+      const r0 = toDprW(uM, v0, yTop),  r1 = toDprW(uM, v1, yTop);
+      pushRoofQuadW(roofV, a0, r0, r1, a1);
+      pushRoofQuadW(roofV, r0, b0, b1, r1);
+      pushTriW(endV, a0, r0, b0); // -v outward
+      pushTriW(endV, a1, b1, r1); // +v outward
+      LMK.put(roofMat, mkDprMesh(roofV), fid);
+      LMK.put(matDprWhite, mkDprMesh(endV), fid);
+      LMK.put(ribMat, box(fDpr, uM, vM, yTop - 0.08, 0.55, 0.26, v1 - v0 + 0.4), fid);
+      for (let v = v0 + 1.5; v <= v1 - 1.5; v += ribStep) {
+        const pL = new THREE.Vector3(...toDprW(u0, v, yEave + 0.10));
+        const pM = new THREE.Vector3(...toDprW(uM, v, yTop + 0.12));
+        const pR = new THREE.Vector3(...toDprW(u1, v, yEave + 0.10));
+        LMK.put(ribMat, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([pL, pM, pR]), 4, 0.11, 4), fid);
+      }
+    }
+  };
+
+  /* True Sloped Single-Pitch Standing-Seam Roof with sealed vertical gable ends + back fascia (Gedung Nusantara III!) */
+  const addDprSlopeShed = (u0, u1, v0, v1, yV0, yV1, roofMat, ribMat, fid, { ribStep = 4.5, yBase = Math.min(yV0, yV1) - 0.35 } = {}) => {
+    const a0 = toDprW(u0, v0, yV0), a1 = toDprW(u1, v0, yV0);
+    const b0 = toDprW(u0, v1, yV1), b1 = toDprW(u1, v1, yV1);
+    const k0 = toDprW(u0, v0, yBase), k1 = toDprW(u1, v0, yBase);
+    const l0 = toDprW(u0, v1, yBase), l1 = toDprW(u1, v1, yBase);
+    const rv = [], ev = [];
+    pushRoofQuadW(rv, a0, a1, b1, b0);
+    /* Sealed side cheek walls (-u and +u) + sealed high-side back wall (-v) */
+    pushTriW(ev, k0, l0, b0); pushTriW(ev, k0, b0, a0); // -u outward
+    pushTriW(ev, k1, a1, b1); pushTriW(ev, k1, b1, l1); // +u outward
+    pushTriW(ev, k0, a0, a1); pushTriW(ev, k0, a1, k1); // -v outward
+    LMK.put(roofMat, mkDprMesh(rv), fid);
+    LMK.put(matDprWhite, mkDprMesh(ev), fid);
+    for (let u = u0 + 1.8; u <= u1 - 1.8; u += ribStep) {
+      const p0 = new THREE.Vector3(...toDprW(u, v0, yV0 + 0.18));
+      const p1 = new THREE.Vector3(...toDprW(u, v1, yV1 + 0.18));
+      LMK.put(ribMat, new THREE.TubeGeometry(new THREE.LineCurve3(p0, p1), 2, 0.14, 4), fid);
+    }
+  };
+
+  /* GEDUNG DPD RI Iconic Elongated Faceted Octagonal Silver-Zinc Dome Roof + Matching 8-Sided Clerestory Drum! */
+  const addDpdOctagonalDome = (u0, u1, v0, v1, yBase, drumH, domeH, fid) => {
+    const uM = (u0 + u1) * 0.5, vM = (v0 + v1) * 0.5;
+    const hU = (u1 - u0) * 0.5, hV = (v1 - v0) * 0.5;
+    const chU = hU * 0.34, chV = hV * 0.28;
+    const yEave = yBase + drumH, yPeak = yEave + domeH;
+    const rV = hV * 0.42; // elongated central ridge spine along v!
+    const mkOctRing = (ins = 0) => {
+      const iu = hU - ins, iv = hV - ins;
+      const icu = chU * (iu / hU), icv = chV * (iv / hV);
+      return [
+        fDpr.P(uM - iu + icu, vM - iv),
+        fDpr.P(uM + iu - icu, vM - iv),
+        fDpr.P(uM + iu,       vM - iv + icv),
+        fDpr.P(uM + iu,       vM + iv - icv),
+        fDpr.P(uM + iu - icu, vM + iv),
+        fDpr.P(uM - iu + icu, vM + iv),
+        fDpr.P(uM - iu,       vM + iv - icv),
+        fDpr.P(uM - iu,       vM - iv + icv),
+      ];
+    };
+    /* Matching 8-sided chamfered octagonal clerestory drum & crisp white eave ring (ZERO square corners poking out!) */
+    const octDrum = orient([mkOctRing(1.6)])[0];
+    const octCorn = orient([mkOctRing(0.15)])[0];
+    LMK.put(matDprBronze, ext([octDrum], yBase, yEave - 0.35), fid);
+    LMK.put(matDprWhite,  ext([octCorn], yEave - 0.65, yEave + 0.08), fid);
+
+    const eave2d = mkOctRing(0.0);
+    const eave = eave2d.map(([wx, wz]) => [wx, yEave + 0.06, wz]);
+    const pN = toDprW(uM, vM - rV, yPeak);
+    const pS = toDprW(uM, vM + rV, yPeak);
+    const domeV = [];
+    pushRoofTriW(domeV, eave[0], eave[1], pN);
+    pushRoofTriW(domeV, eave[1], eave[2], pN);
+    pushRoofTriW(domeV, eave[7], eave[0], pN);
+    pushRoofQuadW(domeV, eave[2], eave[3], pS, pN);
+    pushRoofQuadW(domeV, eave[6], eave[7], pN, pS);
+    pushRoofTriW(domeV, eave[3], eave[4], pS);
+    pushRoofTriW(domeV, eave[4], eave[5], pS);
+    pushRoofTriW(domeV, eave[5], eave[6], pS);
+    LMK.put(matDprZincRoof, mkDprMesh(domeV), fid);
+
+    /* Crisp raised silver-steel standing-seam hip fold ribs + intermediate longitudinal ribs & central crest spine */
+    const ribPairs = [
+      [eave[0], pN], [eave[1], pN], [eave[2], pN], [eave[7], pN],
+      [eave[3], pS], [eave[4], pS], [eave[5], pS], [eave[6], pS],
+      [pN, pS],
+    ];
+    for (const [pa, pb] of ribPairs) {
+      LMK.put(matSencyAcp, new THREE.TubeGeometry(new THREE.LineCurve3(
+        new THREE.Vector3(pa[0], pa[1] + 0.16, pa[2]),
+        new THREE.Vector3(pb[0], pb[1] + 0.16, pb[2])
+      ), 3, 0.24, 5), fid);
+    }
+    /* Perimeter dark eaves gutter collar */
+    for (let i = 0; i < 8; i++) {
+      const pa = eave[i], pb = eave[(i + 1) % 8];
+      LMK.put(matRoofDark, new THREE.TubeGeometry(new THREE.LineCurve3(
+        new THREE.Vector3(pa[0], pa[1], pa[2]),
+        new THREE.Vector3(pb[0], pb[1], pb[2])
+      ), 2, 0.28, 4), fid);
+    }
+  };
+
+  /* 1D) GEDUNG NUSANTARA III (w367725584 — REBUILT 1:1 TO PHOTO 03_dpr_complex & GOOGLE EARTH IMAGE 2!)
+         Exact OSM UV flush fit: front steps at v=-53.1 (u=21..52) and v=-47.0 (u=52..176)! */
+  addDet('w367725584', ({ fid, ring }) => {
+    const Hpod = 11.2, Htow = 34.8;
+    LMK.put(matAndesite,  ext([safeInset(ring, 0.08)], -0.15, 0.65), fid);
+    LMK.put(matDprBronze, ext([safeInset(ring, 1.85)], 0.65, Hpod - 0.8), fid);
+    LMK.put(matDprWhite,  ext([safeInset(ring, 0.12)], 4.6, 5.75), fid);
+    LMK.put(matDprWhite,  ext([safeInset(ring, 0.12)], Hpod - 1.1, Hpod + 0.35), fid);
+    for (let u = 56; u <= 172; u += 8.0) {
+      LMK.put(matDprWhite, box(fDpr, u, -47.6, 0.55, 0.72, Hpod - 0.6, 0.85), fid);
+    }
+
+    /* B) SE Front Sloped Emerald-Patina Pitched Podium Roof (2 flush OSM segments, rich weathered copper + crisp standing seams!) */
+    addDprSlopeShed(21.6, 52.2, -74.0, -53.3, 16.4, 12.2, matDprN3Copper, matDprRib, fid, { ribStep: 5.2, yBase: Hpod });
+    addDprSlopeShed(52.0, 175.6, -74.0, -47.2, 16.4, 11.5, matDprN3Copper, matDprRib, fid, { ribStep: 5.2, yBase: Hpod });
+    for (let u = 62; u <= 160; u += 18.0) {
+      LMK.put(matDprArchGrey, box(fDpr, u, -49.5, 11.75, 3.6, 0.72, 2.0), fid);
+      LMK.put(matRoofDark,    box(fDpr, u, -49.5, 12.45, 3.0, 0.18, 1.5), fid);
+    }
+
+    /* C) NW Rear 8-Story Soejoedi White Executive Slab Tower (u: 32..154, v: -94.6..-74.2, y: 11.2..34.8 m!) */
+    LMK.put(matDprBronze, box(fDpr, 93.0, -84.4, Hpod, 119.5, Htow - Hpod - 0.8, 19.0), fid);
+    for (let y = 14.2; y <= Htow - 1.4; y += 3.25) {
+      LMK.put(matDprWhite, box(fDpr, 93.0, -84.4, y, 122.0, 0.82, 20.6), fid);
+    }
+    for (let u = 33.5; u <= 152.5; u += 7.0) {
+      for (const vF of [-94.6, -74.2]) {
+        LMK.put(matDprWhite, box(fDpr, u, vF, Hpod, 0.65, Htow - Hpod, 0.72), fid);
+      }
+    }
+    for (const sd of [-1, 1]) {
+      LMK.put(matDprWhite, box(fDpr, 93.0, -84.4 + sd * 9.95, Htow - 0.6, 122.0, 1.55, 0.85), fid);
+      LMK.put(matDprWhite, box(fDpr, 93.0 + sd * 60.6, -84.4, Htow - 0.6, 0.85, 1.55, 20.6), fid);
+    }
+    addDprSolarGrid(34.0, 152.0, -93.2, -75.6, Htow - 0.35, fid, { alongU: true, pitch: 2.9, panelW: 1.95, aisle: 4.2 });
+    LMK.put(matDprWhite, box(fDpr, 93.0, -84.4, Htow - 0.2, 16.0, 2.8, 8.0), fid);
+    LMK.put(matRoofDark, box(fDpr, 93.0, -84.4, Htow + 2.6, 14.5, 0.22, 6.6), fid);
+
+    /* D) NE Silver-Blue Connector Wing (LPSE / Nusantara IV link, u: 154..185.8, v: -103.8..-87.2) */
+    addDprGableRoof(154.0, 185.8, -103.8, -87.2, Hpod + 0.2, 2.6, true, matDprZincBlue, matSencyAcp, fid, { ribStep: 4.5 });
+
+    /* E) Front MPR/DPR Ceremonial Parking Apron Cars (u: 132..212, v: -34.5 & -26.0 — 1:1 Google Earth Image 2!) */
+    const carPal = [matDprWhite, matRoofDark, matSencyAcp, matDprArchGrey, matDprBronzeDark];
+    let cIdx = 0;
+    for (let u = 132; u <= 212; u += 4.2) {
+      if ((Math.round(u) % 5) === 0) continue;
+      for (const vRow of [-34.5, -26.0]) {
+        const cm = carPal[(cIdx++) % carPal.length];
+        LMK.put(cm,          box(fDpr, u, vRow, 0.22, 1.85, 0.88, 4.35), fid);
+        LMK.put(matRoofDark, box(fDpr, u, vRow, 1.08, 1.55, 0.56, 2.25), fid);
+      }
+    }
   });
 
-  /* 1E) GEDUNG NUSANTARA II, V + SEKJEN + PUSTAKALOKA + ANNEXES DPR (Nusantara II & V with iconic emerald-green auditorium roofs — Photo #2!) */
-  for (const [id, H, hasGreenRoof] of [
-    ['w367725585', 18.2, true],  // Nusantara II (atap hijau-emerald auditorium!)
-    ['w367725588', 15.8, true],  // Nusantara V (atap hijau-emerald paripurna!)
-    ['w367725589', 21.0, false], // Sekjen DPR
-    ['w493555406', 23.5, true],  // Pustakaloka / Badan Keahlian
-    ['w493555396', 14.5, false], // Administrasi Parlemen
-    ['w367725598', 12.2, false], // Kantin DPR
-    ['w496025641', 10.2, false], // Penunjang Utara DPR
-    ['w493555408', 11.6, false], // Diklat & Arsip DPR
-    ['w367725583', 9.2,  false], // Gedung Mekanik DPR
-  ]) {
-    addDet(id, ({ fid, ring, f, o }) => {
-      LMK.put(matDprWhite,  ext([safeInset(ring, 0.15)], -0.15, 2.4), fid);
-      LMK.put(matDprBronze, ext([safeInset(ring, 1.20)], 2.4, H - 1.4), fid);
-      for (let y = 4.2; y <= H - 1.8; y += 3.4) {
-        LMK.put(matDprWhite, ext([safeInset(ring, 0.38)], y, y + 0.78), fid);
+  /* 1E) GEDUNG NUSANTARA II (w367725585 — REBUILT 1:1 TO GOOGLE EARTH IMAGE 2 BOTTOM-LEFT!) */
+  addDet('w367725585', ({ fid, ring }) => {
+    const H = 18.2;
+    LMK.put(matDprWhite,  ext([safeInset(ring, 0.12)], -0.15, 2.6), fid);
+    LMK.put(matDprBronze, ext([safeInset(ring, 1.25)], 2.6, H - 1.2), fid);
+    for (let y = 5.4; y <= H - 1.6; y += 3.3) {
+      LMK.put(matDprWhite, ext([safeInset(ring, 0.32)], y, y + 0.82), fid);
+    }
+    addDprFacadeFins(ring, 2.6, H - 0.8, fid, 4.8);
+    const ry = putCleanRoof(ring, H, matDprWhite, matDprRoofConc, fid, 1.15, 1.35, 0.0);
+    /* Wing A (SE Bank Mandiri wing: u -77..+20, v -95.2..-67.5), Wing B (Center: u -53.5..+15.4, v -154..-105.5), Wing C (NW Library: u -82.8..-8.2, v -173.5..-151) */
+    addDprSolarGrid(-77.0, 20.0, -95.2, -67.5, ry + 0.04, fid, { alongU: true, pitch: 3.1, panelW: 2.1, aisle: 3.2, ring });
+    addDprSolarGrid(-53.5, 15.4, -154.0, -105.5, ry + 0.04, fid, { alongU: true, pitch: 3.2, panelW: 2.15, aisle: 3.2, ring });
+    addDprSolarGrid(-82.8, -8.2, -173.5, -151.0, ry + 0.04, fid, { alongU: true, pitch: 3.1, panelW: 2.05, aisle: 2.8, ring });
+    LMK.put(matDprWhite, box(fDpr, -44.0, -129.0, ry, 10.5, 2.4, 8.0), fid);
+    LMK.put(matRoofDark, box(fDpr, -44.0, -129.0, ry + 2.4, 9.2, 0.22, 6.8), fid);
+  });
+
+  /* 1F) GEDUNG SEKRETARIAT JENDERAL DPR RI (w367725589 — REBUILT 1:1 TO GOOGLE EARTH IMAGE 2 CENTER!)
+         Exact OSM offset wings: SE half u=60.5..81.0 v=-146.5..-113.7 (solar), NW half u=67.0..88.5 v=-175.0..-142.0 (3 circular cooling towers)! */
+  addDet('w367725589', ({ fid, ring }) => {
+    const H = 22.8;
+    LMK.put(matDprWhite,  ext([safeInset(ring, 0.12)], -0.15, 3.0), fid);
+    LMK.put(matDprBronze, ext([safeInset(ring, 1.15)], 3.0, H - 1.2), fid);
+    for (let y = 6.0; y <= H - 1.6; y += 3.35) {
+      LMK.put(matDprWhite, ext([safeInset(ring, 0.30)], y, y + 0.78), fid);
+    }
+    addDprFacadeFins(ring, 3.0, H - 0.8, fid, 4.4);
+    const ry = putCleanRoof(ring, H, matDprWhite, matDprRoofConc, fid, 1.15, 1.35, 0.0);
+    /* SE Roof Half: neat PLTS Solar PV panel strings strictly inside u=61.8..79.8, v=-144.5..-114.5 */
+    addDprSolarGrid(61.8, 79.8, -144.5, -114.5, ry + 0.04, fid, { alongU: false, pitch: 2.9, panelW: 1.95, aisle: 2.2, ring });
+    /* NW Roof Half: recessed walled HVAC yard + 3 iconic circular white/sage cooling towers dead-center at u=77.8! */
+    LMK.put(matDprWhite, box(fDpr, 77.8, -159.0, ry, 17.5, 2.2, 26.0), fid);
+    LMK.put(matRoofDark, box(fDpr, 77.8, -159.0, ry + 0.18, 15.5, 2.08, 24.0), fid);
+    for (const vCt of [-167.2, -159.0, -150.8]) {
+      const [cxCt, czCt] = fDpr.P(77.8, vCt);
+      LMK.put(matDprWhite, cyl(cxCt, czCt, ry + 0.25, 2.95, 3.15, 2.95, 16), fid);
+      LMK.put(matDprShell, cyl(cxCt, czCt, ry + 2.95, 0.45, 2.75, 2.55, 16), fid);
+      LMK.put(matRoofDark, cyl(cxCt, czCt, ry + 3.28, 0.20, 2.05, 2.05, 14), fid);
+    }
+  });
+
+  /* 1G) GEDUNG NUSANTARA V & GEDUNG DPD RI (w367725588 — REBUILT 1:1 TO GOOGLE EARTH IMAGE 2 TOP-CENTER!)
+         Exact OSM wings respecting BOTH 4.5 m interior courtyard slots (u=119.3..123.8 and u=186.5..192.0)! */
+  addDet('w367725588', ({ fid, ring }) => {
+    const Hbase = 13.8;
+    LMK.put(matDprWhite,  ext([safeInset(ring, 0.12)], -0.15, 2.6), fid);
+    LMK.put(matDprBronze, ext([safeInset(ring, 1.15)], 2.6, Hbase - 1.0), fid);
+    for (let y = 5.6; y <= Hbase - 1.4; y += 3.25) {
+      LMK.put(matDprWhite, ext([safeInset(ring, 0.30)], y, y + 0.78), fid);
+    }
+    addDprFacadeFins(ring, 2.6, Hbase - 0.8, fid, 4.8);
+    const ry = putCleanRoof(ring, Hbase, matDprWhite, matDprRoofConc, fid, 0.95, 1.25, 0.0);
+
+    /* A) SW Long Burgundy-Terracotta Standing-Seam Gable Hall Wing (u: 98.0..119.2, v: -188.5..-95.5) */
+    addDprGableRoof(98.0, 119.2, -188.5, -95.5, ry + 0.45, 4.2, false, matDprTerraRoof, matDprMuralRed, fid, { ribStep: 4.8 });
+    LMK.put(matSencyAcp, box(fDpr, 108.6, -142.0, ry + 4.65, 1.45, 0.32, 84.0), fid);
+
+    /* B) CENTER-NORTH HERO: GEDUNG DPD RI FACETED ELONGATED OCTAGONAL SILVER-ZINC DOME (u: 125.5..185.5, v: -193.5..-115.0!) */
+    addDpdOctagonalDome(125.5, 185.5, -193.5, -115.0, ry, 3.0, 12.6, fid);
+    /* 4 Recessed Dark Industrial Chiller Units lined cleanly on the SE skirt directly below the DPD dome (v = -108.2!) */
+    for (let k = 0; k < 4; k++) {
+      const uc = 142.5 + k * 10.8;
+      LMK.put(matDprWhite, box(fDpr, uc, -108.2, ry, 7.8, 2.2, 7.2), fid);
+      LMK.put(matRoofDark, box(fDpr, uc, -108.2, ry + 2.15, 6.6, 0.32, 6.0), fid);
+      LMK.put(matGbkMetal, cyl(...fDpr.P(uc - 1.7, -108.2), ry + 2.35, 0.35, 1.35, 1.20, 10), fid);
+      LMK.put(matGbkMetal, cyl(...fDpr.P(uc + 1.7, -108.2), ry + 2.35, 0.35, 1.35, 1.20, 10), fid);
+    }
+
+    /* C) NE Pale Silver-Blue Standing-Seam Corrugated Annex Hall (u: 192.2..210.2, v: -187.5..-95.5) */
+    addDprGableRoof(192.2, 210.2, -187.5, -95.5, ry + 0.45, 3.2, false, matDprZincBlue, matSencyAcp, fid, { ribStep: 4.5 });
+  });
+
+  /* 1H) PUSTAKALOKA / KOMISI VI NORTH HALL (w493555406 — 103m x 32m, TOP-LEFT OF GOOGLE EARTH IMAGE 2!)
+         Long ribbed silver-zinc corrugated pitched metal roof with skylights + solar array (ZERO flat green box!) */
+  addDet('w493555406', ({ fid, ring }) => {
+    const H = 16.5;
+    LMK.put(matDprWhite,  ext([safeInset(ring, 0.12)], -0.15, 2.6), fid);
+    LMK.put(matDprBronze, ext([safeInset(ring, 1.15)], 2.6, H - 1.2), fid);
+    for (let y = 5.6; y <= H - 1.6; y += 3.3) {
+      LMK.put(matDprWhite, ext([safeInset(ring, 0.30)], y, y + 0.78), fid);
+    }
+    addDprFacadeFins(ring, 2.6, H - 0.8, fid, 5.2);
+    const ry = putCleanRoof(ring, H, matDprWhite, matDprRoofConc, fid, 0.95, 1.25, 0.0);
+    addDprGableRoof(-45.5, 55.0, -273.0, -243.5, ry + 0.35, 4.4, true, matDprZincRoof, matGbkSteel, fid, { ribStep: 4.2 });
+    LMK.put(matCyanGlass, box(fDpr, 4.5, -258.2, ry + 4.72, 86.0, 0.34, 2.2), fid);
+    /* Rear Jl. DPR & MPR parking apron cars (visible right between Nusantara II & Commission VI in Google Earth Image 2!) */
+    const carPal = [matDprWhite, matRoofDark, matSencyAcp, matDprArchGrey];
+    let cIdx = 0;
+    for (let u = -34; u <= 42; u += 4.4) {
+      if ((Math.round(u) % 4) === 0) continue;
+      for (const vRow of [-204.0, -193.0]) {
+        const cm = carPal[(cIdx++) % carPal.length];
+        LMK.put(cm,          box(fDpr, u, vRow, 0.22, 1.85, 0.88, 4.35), fid);
+        LMK.put(matRoofDark, box(fDpr, u, vRow, 1.08, 1.55, 0.56, 2.25), fid);
       }
-      const ry = putCleanRoof(ring, H, matDprWhite, hasGreenRoof ? matDprShell : matRoofDark, fid, 1.05, 1.50, 0.0);
-      const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
-      const pL = Math.min(26, o.L * 0.28), pW = Math.min(14, o.W * 0.24);
-      if (pL > 6 && pW > 4) {
-        LMK.put(hasGreenRoof ? matDprShell : matDprWhite, box(f, uM, vM, ry, pL, 2.2, pW), fid);
-        LMK.put(matRoofDark, box(f, uM, vM, ry + 2.18, pL - 1.4, 0.20, pW - 1.4), fid);
+    }
+  });
+
+  /* 1I) REMAINING DPR CAMPUS ANNEXES (w493555396, w367725598, w496025641, w493555408, w367725583)
+         100% aligned to Soejoedi `fDpr` axis — real solar arrays & louvered chiller courts (ZERO crooked generic boxes!) */
+  for (const [id, H, bounds] of [
+    ['w493555396', 14.5, [15.5, 74.5, -335.0, -316.0, true]],  // Administrasi NW (solar array!)
+    ['w367725598', 12.2, [-246.0, -226.5, -139.5, -103.5, true]], // Kantin DPR (solar array!)
+    ['w496025641', 10.2, null],
+    ['w493555408', 11.6, [-41.5, -26.5, -317.5, -282.0, false]], // Diklat & Arsip (pitched zinc roof!)
+    ['w367725583', 9.2,  [-237.0, -223.5, -96.0, -75.0, false]], // Gedung Mekanik (cooling towers!)
+  ]) {
+    addDet(id, ({ fid, ring }) => {
+      LMK.put(matDprWhite,  ext([safeInset(ring, 0.14)], -0.15, 2.4), fid);
+      LMK.put(matDprBronze, ext([safeInset(ring, 1.10)], 2.4, H - 1.2), fid);
+      for (let y = 4.6; y <= H - 1.6; y += 3.3) {
+        LMK.put(matDprWhite, ext([safeInset(ring, 0.34)], y, y + 0.76), fid);
+      }
+      addDprFacadeFins(ring, 2.4, H - 0.8, fid, 5.4);
+      const ry = putCleanRoof(ring, H, matDprWhite, matDprRoofConc, fid, 0.95, 1.35, 0.0);
+      if (bounds) {
+        const [u0, u1, v0, v1, isSolar] = bounds;
+        if (isSolar) {
+          addDprSolarGrid(u0, u1, v0, v1, ry + 0.04, fid, { alongU: (u1 - u0) > (v1 - v0), pitch: 3.1, panelW: 2.0, aisle: 2.4 });
+        } else if (id === 'w367725583') {
+          for (const vC of [-90.5, -81.0]) {
+            const [cxC, czC] = fDpr.P(-230.2, vC);
+            LMK.put(matGbkMetal, cyl(cxC, czC, ry + 0.05, 2.6, 2.8, 2.6, 14), fid);
+            LMK.put(matRoofDark, cyl(cxC, czC, ry + 2.60, 0.25, 2.1, 2.1, 12), fid);
+          }
+        } else {
+          addDprGableRoof(u0, u1, v0, v1, ry + 0.3, 2.8, false, matDprZincRoof, matGbkSteel, fid, { ribStep: 4.6 });
+        }
       }
     });
   }
@@ -1465,6 +1822,21 @@ export function initSenayanGbkDpr(ctx) {
           const [tx, tz] = fDpr.P(pu, pv);
           pushDprTree(tx, tz, SP_CANOPY[ti++ % SP_CANOPY.length]);
           pushDprShrub(tx + 1.5, tz - 1.5, 1.45);
+        }
+      }
+      /* 6) Sabuk hijau rindang Jl. DPR & MPR (antara Nusantara II, Setjen & Komisi VI — 1:1 Google Earth Image 2!) */
+      for (let pu = -72; pu <= 76; pu += 13.5) {
+        for (const pv of [-235.5, -182.0]) {
+          const [tx, tz] = fDpr.P(pu, pv);
+          pushDprTree(tx, tz, SP_CANOPY[ti++ % SP_CANOPY.length]);
+          pushDprShrub(tx + 1.6, tz + 1.4, 1.40);
+        }
+      }
+      for (let pv = -172; pv <= -102; pv += 14.0) {
+        for (const pu of [34.0, 48.0]) {
+          const [tx, tz] = fDpr.P(pu, pv);
+          pushDprTree(tx, tz, SP_CANOPY[ti++ % SP_CANOPY.length]);
+          pushDprShrub(tx - 1.4, tz + 1.5, 1.35);
         }
       }
     }

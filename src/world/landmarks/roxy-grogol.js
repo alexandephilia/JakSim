@@ -5,17 +5,39 @@ export function initRoxyGrogol(ctx) {
   const {
     LMK, OCC, WORLD_ANCHORS, addDet, archGlassPBR, archSolidPBR, box, cyl, edges, ext, goldM, lbGlow,
     matAndesite, matBpGrn, matCoolGrey, matCyanGlass, matDarkCharc, matLeafD, matLeafL, matMaroon,
-    matPullmanTeal, matTerra, matWhiteClean, mkArchSign, placeSignOnEdge, putArchSign,
+    matPullmanTeal, matTerra, matWhiteClean, mkArchSign, patch, placeSignOnEdge, putArchSign, rep,
     spbuBlu, spbuRed, spbuYel, spireM, stoneLM, tileM, w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, woodLM
   } = ctx;
 
   /* ---- Material PBR foto-referensi khusus koridor Roxy – ITC Roxy Mas – Roxy Square – RS Sumber Waras – UNTAR – Grogol Reformasi – Grand Tropic ---- */
-  const matRoxySand     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe3d3b6, roughness: 0.56, metalness: 0.04 }), 'roxySand',     { scale: 0.36, wetK: 0.22 });
-  const matRoxyCobalt   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b5299, roughness: 0.40, metalness: 0.16 }), 'roxyCobalt',   { scale: 0.42, wetK: 0.18 });
-  const matRoxySkyRing  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b8fd6, roughness: 0.34, metalness: 0.26 }), 'roxySkyRing',  { scale: 0.40, wetK: 0.18 });
-  const matRoxyTeal     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x157a8c, roughness: 0.36, metalness: 0.28 }), 'roxyTeal',     { scale: 0.40, wetK: 0.18 });
-  const matRoxyRed      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb92b27, roughness: 0.44, metalness: 0.10 }), 'roxyRed',      { scale: 0.44, wetK: 0.20 });
-  const matRoxyGlass    = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x174f82, roughness: 0.06, metalness: 0.18, ...w1PO }), 'roxyGlass', { floorH: 4.0, bayW: 2.2, envBoost: 1.92, nightLit: 1.15 });
+  const matRoxySand       = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe3d3b6, roughness: 0.56, metalness: 0.04 }), 'roxySand',     { scale: 0.36, wetK: 0.22 });
+  const matRoxyCream      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeadbb0, roughness: 0.52, metalness: 0.04 }), 'roxyCream',    { scale: 0.34, wetK: 0.20 });
+  const matRoxyPeriwinkle = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x6f8ec2, roughness: 0.44, metalness: 0.12 }), 'roxyPeriwink', { scale: 0.38, wetK: 0.18 });
+  const matRoxyPeach      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd9a266, roughness: 0.48, metalness: 0.06 }), 'roxyPeach',    { scale: 0.38, wetK: 0.20 });
+  const matRoxyDeepTeal   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x184b6e, roughness: 0.36, metalness: 0.28 }), 'roxyDpTeal',   { scale: 0.40, wetK: 0.18 });
+  const matRoxyRoofDeck   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc9c2b2, roughness: 0.72, metalness: 0.04 }), 'roxyRoofDk',   { scale: 0.44, wetK: 0.24 });
+  const matRoxyCobalt     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b5299, roughness: 0.40, metalness: 0.16 }), 'roxyCobalt',   { scale: 0.42, wetK: 0.18 });
+  const matRoxySkyRing    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x5c94cf, roughness: 0.34, metalness: 0.24 }), 'roxySkyRing',  { scale: 0.40, wetK: 0.18 });
+  const matRoxyTeal       = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x157a8c, roughness: 0.36, metalness: 0.28 }), 'roxyTeal',     { scale: 0.40, wetK: 0.18 });
+  const matRoxyRed        = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb92623, roughness: 0.42, metalness: 0.12 }), 'roxyRed',      { scale: 0.44, wetK: 0.20 });
+  const matRoxyCrimson    = matRoxyRed;
+  const matRoxyGlass      = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x174f82, roughness: 0.06, metalness: 0.18, ...w1PO }), 'roxyGlass', { floorH: 3.6, bayW: 2.2, envBoost: 1.92, nightLit: 1.18 });
+  const matTennisRed      = patch(new THREE.MeshStandardMaterial({ color: 0xa24e3e, roughness: 0.86, metalness: 0.02 }), 'roxyTenRed');
+  const matTennisGrn      = patch(new THREE.MeshStandardMaterial({ color: 0x2d6e43, roughness: 0.84, metalness: 0.02 }), 'roxyTenGrn');
+  const matGazeboRoof     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3f322a, roughness: 0.72, metalness: 0.06 }), 'roxyGazRoof', { scale: 0.44, wetK: 0.24 });
+  const matPoolWater      = patch(new THREE.MeshStandardMaterial({ color: 0x1b96b4, roughness: 0.36, metalness: 0.04, emissive: 0x0a4b5c, emissiveIntensity: 0.42 }), 'roxyPoolW');
+  const matBriBlue        = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x00529b, roughness: 0.34, metalness: 0.24 }), 'roxyBriBlu',  { scale: 0.38, wetK: 0.16 });
+  const matBriOrange      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf37021, roughness: 0.40, metalness: 0.10 }), 'roxyBriOrg',  { scale: 0.40, wetK: 0.18 });
+  const matBusGlassRoxy   = patch(new THREE.MeshStandardMaterial({ color: 0x2a4f68, roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.68, side: THREE.DoubleSide }), 'roxyBusGl');
+  const matRoxyFenceNet   = patch(new THREE.MeshStandardMaterial({ color: 0x1d422d, roughness: 0.68, metalness: 0.18, transparent: true, opacity: 0.30, side: THREE.DoubleSide, depthWrite: false }), 'roxyTenNet');
+  const mk3DLetterMat = (key, hex, glowVec) => patch(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.26, metalness: 0.28 }), key, sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += ${glowVec} * (0.12 + 1.35 * smoothstep(0.04, 0.60, uNight));`);
+  });
+  const mat3DBlue  = mk3DLetterMat('roxy3DLtrBlu', 0x123e82, 'vec3(0.32, 0.62, 1.38)');
+  const mat3DWhite = mk3DLetterMat('roxy3DLtrWht', 0xf8fafc, 'vec3(1.18, 1.14, 1.05)');
+  const mat3DRed   = mk3DLetterMat('roxy3DLtrRed', 0xc91e1e, 'vec3(1.42, 0.28, 0.24)');
+  const mat3DGold  = mk3DLetterMat('roxy3DLtrGld', 0xf4b925, 'vec3(1.38, 0.96, 0.22)');
   const matRoxySqCream  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdfd3be, roughness: 0.48, metalness: 0.08 }), 'roxySqCream',  { scale: 0.34, wetK: 0.20 });
   const matRoxySqLouver = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7b8691, roughness: 0.36, metalness: 0.46 }), 'roxySqLouver', { scale: 0.42, wetK: 0.18 });
   const matSwYellow     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xead7a4, roughness: 0.56, metalness: 0.04 }), 'swYellow',     { scale: 0.38, wetK: 0.22 });
@@ -84,231 +106,529 @@ export function initRoxyGrogol(ctx) {
   };
 
   /* ============================================================================
-     1. ITC ROXY MAS (w121716529) — 1:1 FOTO SINAR MAS LAND & STREET VIEW:
-        - Menara sudut silinder kaca biru raksasa (NW) + drum skylight putih & antena
-        - Podium ritel 5 lantai krem-pasir + pilaster biru kobalt & aksen merah terakota
-        - Kanopi lengkung merah di pangkal rotunda + kanopi barrel-vault biru-putih pintu utama
-        - Twin L-wing upper towers 11 lantai (46 m) + bay silinder kaca biru + menara BTS merah-putih
-        - Billboard smartphone raksasa menyala (vivo / OPPO / SAMSUNG / ITC ROXY MAS)
-        - Plaza drop-off berpalem, pylon totem, bangku, & JPO kaca biru melintasi Jl. KH Hasyim Ashari
+     TRUE 3D EXTRUDED ARCHITECTURAL CHANNEL LETTERING ENGINE (ZERO FLAT BOXES,
+     ZERO FLOATING — EVERY GLYPH EMBEDDED -0.12 m DIRECTLY INTO TARGET WALL!)
+     Right-handed basis: Z = outward normal (nx,0,nz), Y = (0,1,0), X = (nz,0,-nx)
+     guarantees crisp left-to-right reading & true outward normals at ANY angle!
+     ============================================================================ */
+  const _mkGlyphShapes = (ch) => {
+    const mk = (pts, holes = []) => {
+      const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+      for (const h of holes) sh.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
+      return sh;
+    };
+    switch (ch) {
+      case 'I': return { adv: 0.42, shapes: [mk([[0.06,0],[0.36,0],[0.36,1],[0.06,1]])] };
+      case 'T': return { adv: 0.86, shapes: [mk([[0.28,0],[0.56,0],[0.56,0.77],[0.84,0.77],[0.84,1],[0,1],[0,0.77],[0.28,0.77]])] };
+      case 'C': return { adv: 0.86, shapes: [mk([[0.82,0.24],[0.64,0.01],[0.24,0.01],[0.04,0.22],[0.04,0.78],[0.24,0.99],[0.64,0.99],[0.82,0.76],[0.57,0.69],[0.50,0.78],[0.32,0.78],[0.26,0.70],[0.26,0.30],[0.32,0.22],[0.50,0.22],[0.57,0.31]])] };
+      case 'R': return { adv: 0.88, shapes: [mk([[0,0],[0.24,0],[0.24,0.40],[0.42,0.40],[0.60,0],[0.86,0],[0.66,0.44],[0.82,0.56],[0.82,0.84],[0.64,1],[0,1]], [[[0.24,0.58],[0.54,0.58],[0.58,0.64],[0.58,0.78],[0.54,0.82],[0.24,0.82]]])] };
+      case 'O': return { adv: 0.90, shapes: [mk([[0.24,0],[0.62,0],[0.86,0.22],[0.86,0.78],[0.62,1],[0.24,1],[0,0.78],[0,0.22]], [[[0.30,0.20],[0.56,0.20],[0.62,0.28],[0.62,0.72],[0.56,0.80],[0.30,0.80],[0.24,0.72],[0.24,0.28]]])] };
+      case 'Q': return { adv: 0.94, shapes: [mk([[0.24,0],[0.62,0],[0.86,0.22],[0.86,0.78],[0.62,1],[0.24,1],[0,0.78],[0,0.22]], [[[0.30,0.20],[0.56,0.20],[0.62,0.28],[0.62,0.72],[0.56,0.80],[0.30,0.80],[0.24,0.72],[0.24,0.28]]]), mk([[0.54,0.24],[0.72,0.24],[0.94,-0.08],[0.74,-0.08]])] };
+      case 'X': return { adv: 0.88, shapes: [mk([[0,0],[0.26,0],[0.43,0.32],[0.60,0],[0.86,0],[0.57,0.50],[0.86,1],[0.60,1],[0.43,0.68],[0.26,1],[0,1],[0.29,0.50]])] };
+      case 'Y': return { adv: 0.86, shapes: [mk([[0.30,0],[0.54,0],[0.54,0.44],[0.84,1],[0.58,1],[0.42,0.66],[0.26,1],[0,1],[0.30,0.44]])] };
+      case 'M': return { adv: 1.04, shapes: [mk([[0,0],[0.22,0],[0.22,0.64],[0.44,0.24],[0.56,0.24],[0.78,0.64],[0.78,0],[1.00,0],[1.00,1],[0.76,1],[0.50,0.52],[0.24,1],[0,1]])] };
+      case 'A': return { adv: 0.90, shapes: [mk([[0,0],[0.23,0],[0.30,0.24],[0.58,0.24],[0.65,0],[0.88,0],[0.56,1],[0.32,1]], [[[0.35,0.42],[0.53,0.42],[0.44,0.74]]])] };
+      case 'S': return { adv: 0.86, shapes: [mk([[0.04,0.18],[0.22,0],[0.64,0],[0.82,0.16],[0.82,0.44],[0.66,0.58],[0.30,0.62],[0.26,0.68],[0.26,0.76],[0.34,0.82],[0.58,0.82],[0.66,0.74],[0.80,0.84],[0.64,1],[0.22,1],[0.04,0.84],[0.04,0.58],[0.22,0.44],[0.56,0.39],[0.60,0.33],[0.60,0.24],[0.52,0.18],[0.28,0.18],[0.18,0.28]])] };
+      case 'U': return { adv: 0.88, shapes: [mk([[0.22,0],[0.62,0],[0.84,0.20],[0.84,1],[0.60,1],[0.60,0.28],[0.52,0.20],[0.32,0.20],[0.24,0.28],[0.24,1],[0,1],[0,0.20]])] };
+      case 'E': return { adv: 0.80, shapes: [mk([[0,0],[0.76,0],[0.76,0.20],[0.24,0.20],[0.24,0.41],[0.68,0.41],[0.68,0.60],[0.24,0.60],[0.24,0.80],[0.76,0.80],[0.76,1],[0,1]])] };
+      case 'B': return { adv: 0.86, shapes: [mk([[0,0],[0.62,0],[0.82,0.14],[0.82,0.42],[0.68,0.51],[0.78,0.62],[0.78,0.86],[0.60,1],[0,1]], [[[0.22,0.18],[0.54,0.18],[0.58,0.23],[0.58,0.38],[0.54,0.43],[0.22,0.43]], [[0.22,0.58],[0.52,0.58],[0.56,0.63],[0.56,0.78],[0.52,0.82],[0.22,0.82]]])] };
+      case 'L': return { adv: 0.74, shapes: [mk([[0,0],[0.72,0],[0.72,0.22],[0.24,0.22],[0.24,1],[0,1]])] };
+      case 'P': return { adv: 0.84, shapes: [mk([[0,0],[0.24,0],[0.24,0.40],[0.62,0.40],[0.82,0.56],[0.82,0.86],[0.62,1],[0,1]], [[[0.24,0.58],[0.54,0.58],[0.58,0.64],[0.58,0.78],[0.54,0.82],[0.24,0.82]]])] };
+      case 'N': return { adv: 0.90, shapes: [mk([[0,0],[0.22,0],[0.22,0.64],[0.64,0],[0.86,0],[0.86,1],[0.64,1],[0.64,0.36],[0.22,1],[0,1]])] };
+      case 'K': return { adv: 0.88, shapes: [mk([[0,0],[0.24,0],[0.24,0.40],[0.36,0.48],[0.62,0],[0.88,0],[0.54,0.56],[0.86,1],[0.60,1],[0.24,0.58],[0.24,1],[0,1]])] };
+      default:  return { adv: 0.44, shapes: [] };
+    }
+  };
+  const put3DText = (mat, text, wx, y0, wz, nx, nz, charH, depth, fid = -1, track = 0.14) => {
+    const nLen = Math.hypot(nx, nz) || 1;
+    const ux = nx / nLen, uz = nz / nLen;
+    const basis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(uz, 0, -ux),
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(ux, 0, uz)
+    );
+    const items = [];
+    let totalU = 0;
+    for (let i = 0; i < text.length; i++) {
+      const g = _mkGlyphShapes(text[i].toUpperCase());
+      items.push({ u: totalU, shapes: g.shapes });
+      totalU += g.adv + (i < text.length - 1 ? track : 0);
+    }
+    const halfU = totalU * 0.5;
+    const embed = 0.12;
+    const bev = Math.min(depth * 0.07, charH * 0.014);
+    for (const it of items) {
+      for (const sh of it.shapes) {
+        const g = new THREE.ExtrudeGeometry(sh, {
+          depth: depth + embed,
+          bevelEnabled: bev > 0.008,
+          bevelThickness: bev,
+          bevelSize: bev,
+          bevelSegments: 1,
+          curveSegments: 2,
+        });
+        g.scale(charH, charH, 1.0);
+        g.translate((it.u - halfU) * charH, 0, -embed);
+        g.applyMatrix4(basis);
+        g.translate(wx, y0, wz);
+        LMK.put(mat, g, fid);
+      }
+    }
+  };
+
+  /* Helper: Curved Barrel-Vault Arched Steel-and-Glass Canopy (exact ITC Roxy Mas Photo #3!) */
+  const putVaultCanopy = (fr, u0, v0, ySpring, spanW, riseH, projD, fid) => {
+    const segs = 12;
+    const archShape = new THREE.Shape();
+    const outerR = spanW * 0.5;
+    const thick = 0.65;
+    for (let i = 0; i <= segs; i++) {
+      const a = Math.PI * (1 - i / segs);
+      const ax = Math.cos(a) * outerR, ay = Math.sin(a) * riseH;
+      if (i === 0) archShape.moveTo(ax, ay); else archShape.lineTo(ax, ay);
+    }
+    for (let i = segs; i >= 0; i--) {
+      const a = Math.PI * (1 - i / segs);
+      archShape.lineTo(Math.cos(a) * (outerR - thick), Math.max(0, Math.sin(a) * (riseH - thick * 0.85)));
+    }
+    archShape.closePath();
+    const basis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(fr.u[0], 0, fr.u[1]),
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(-fr.v[0], 0, -fr.v[1])
+    );
+    const [wx, wz] = fr.P(u0, v0);
+    /* Outer dark-teal steel vault roof shell + translucent smoked-glass skylight infill */
+    const gShell = new THREE.ExtrudeGeometry(archShape, { depth: projD, bevelEnabled: false, curveSegments: 2 });
+    gShell.applyMatrix4(basis).translate(wx, ySpring, wz);
+    LMK.put(matRoxyDeepTeal, gShell, fid);
+    /* Front glass lunette infill recessed cleanly inside the arch opening */
+    const lunShape = new THREE.Shape();
+    for (let i = 0; i <= segs; i++) {
+      const a = Math.PI * (1 - i / segs);
+      const ax = Math.cos(a) * (outerR - thick * 0.8), ay = Math.sin(a) * (riseH - thick * 0.65);
+      if (i === 0) lunShape.moveTo(ax, ay); else lunShape.lineTo(ax, ay);
+    }
+    lunShape.closePath();
+    const gLun = new THREE.ExtrudeGeometry(lunShape, { depth: 0.22, bevelEnabled: false, curveSegments: 2 });
+    gLun.translate(0, 0, projD - 0.55);
+    gLun.applyMatrix4(basis).translate(wx, ySpring, wz);
+    LMK.put(matRoxyGlass, gLun, fid);
+    /* Bold horizontal blue-teal fascia beam & glowing soffit along front eaves */
+    LMK.put(matRoxyDeepTeal, box(fr, u0, v0 - projD * 0.5, ySpring - 0.55, spanW + 0.8, 0.72, projD + 0.5), fid);
+    LMK.put(lbGlow,          box(fr, u0, v0 - projD * 0.5, ySpring - 0.68, spanW - 2.4, 0.14, projD - 1.2), fid);
+    /* 7 crisp white vertical steel mullions subdividing the curved glass lunette (Photo #3!) */
+    for (let k = -3; k <= 3; k++) {
+      const mu = k * (spanW * 0.125);
+      const frac = Math.min(0.98, Math.abs(mu) / (outerR - thick));
+      const mh = Math.sqrt(Math.max(0.05, 1 - frac * frac)) * (riseH - thick * 0.65);
+      LMK.put(matWhiteClean, box(fr, u0 + mu, v0 - projD + 0.32, ySpring, 0.22, mh, 0.28), fid);
+    }
+    /* 4 Cream Travertine Entrance Columns supporting the canopy front */
+    for (const cu of [-spanW * 0.44, -spanW * 0.16, spanW * 0.16, spanW * 0.44]) {
+      LMK.put(matRoxyCream, cyl(...fr.P(u0 + cu, v0 - projD + 0.55), 0.15, ySpring - 0.4, 0.52, 0.48, 12), fid);
+      LMK.put(matAndesite,  cyl(...fr.P(u0 + cu, v0 - projD + 0.55), 0.05, 0.65, 0.64, 0.58, 12), fid);
+    }
+  };
+
+  /* ============================================================================
+     1. ITC ROXY MAS (w121716529) — 1:1 PHOTO #1, #2 (SATELLITE) & #3 REDESIGN!
+        - Exact 5F Periwinkle-Blue, Cream & Warm-Peach Pilaster Mall Podium (0..22.5 m)
+        - Twin Cylindrical Steel-Blue Glass Corner Rotundas (NW & NE) with curved
+          crimson ground awnings & crimson-silver crown rings + 3D "ITC" / "X"
+        - True Curved Barrel-Vault Steel-and-Glass Main Entrance Canopy (Photo #3)
+        - TRUE 3D EXTRUDED CHANNEL LETTERING ("ITC" navy + "ROXY MAS" white on red bar)
+          anchored flush into concrete wall & tower crown — ZERO flat box logos, ZERO floating!
+        - Exact L-Shaped Butter-Cream & Powder-Blue 14F Upper Tower (54 m) with curved
+          silver-blue cylindrical elevator bay & red-white lattice telecom mast
+        - ALL 4 Authentic Satellite Rooftop Quadrants (y = 22 m):
+          (1) NE Kidney Resort Pool + 2 Circular Dark-Shingle Gazebos + Tropical Deck
+          (2) West Fenced Red/Green Rooftop Tennis Court
+          (3) SW Trio of 3 Circular Cooling Towers ("O O O")
+          (4) South Landscaped Rooftop Garden Terrace
      ============================================================================ */
   addDet('w121716529', ({ r, fid, ring, scaleR, cx, cz }) => {
-    const H_POD = 24.0;
-    const H_TOW = r.h || 46.0;
-    const rCore = scaleR(ring, 0.992), rTrim = scaleR(ring, 1.012);
+    const H_POD = 22.4;
+    const H_TOW = r.h || 54.0;
+    const rCore = scaleR(ring, 0.994), rTrim = scaleR(ring, 1.008);
+    /* Exact North facade angle from OSM vertices [-2761,-1906] -> [-2659.5,-1907.5] */
+    const northAng = Math.atan2(-1907.5 - (-1906.0), -2659.5 - (-2761.0)); // -0.01478 rad!
+    const fNorth = frame(-2710.25, -1906.75, northAng); // +u = East, -v = North (outward!)
 
-    /* A. Podium Ritel 5 Lantai (0..24 m) mengikuti tepat poligon 5 titik OSM */
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], 0, 1.4), fid);
-    LMK.put(matRoxySand,   ext([rCore], 1.4, H_POD), fid);
-    /* Pita jendela kaca biru reflektif keliling per lantai + sabuk spandrel */
-    for (const y of [4.2, 8.8, 13.4, 18.0]) {
-      LMK.put(matRoxyGlass, ext([scaleR(ring, 0.998)], y, y + 2.35), fid);
-      LMK.put(w1Champ,      ext([rTrim], y + 2.35, y + 2.85), fid);
+    /* A. 5-Storey Periwinkle-Blue, Cream & Peach Articulated Mall Podium (0..22.4 m) */
+    LMK.put(matAndesite,       ext([scaleR(ring, 1.006)], 0.0, 1.15), fid);
+    LMK.put(matRoxyPeriwinkle, ext([rCore], 1.15, H_POD), fid);
+    /* Recessed illuminated ground storefront arcade (1.15..4.8 m) */
+    LMK.put(matRoxyGlass,      ext([scaleR(ring, 0.999)], 1.25, 4.6), fid);
+    LMK.put(lbGlow,            ext([scaleR(ring, 0.996)], 4.55, 4.82), fid);
+    /* 2F–3F crisp white-cream horizontal band moldings & recessed dark-blue ribbon windows */
+    for (const y of [5.4, 9.8]) {
+      LMK.put(matRoxyCream,    ext([rTrim], y - 0.55, y + 0.15), fid);
+      LMK.put(matRoxyGlass,    ext([scaleR(ring, 0.999)], y + 0.15, y + 2.35), fid);
     }
-    /* Parapet mahkota toska-biru podium + dek atap */
-    LMK.put(matRoxyTeal,   ext([scaleR(ring, 1.018)], H_POD, H_POD + 1.45), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.022)], H_POD + 1.45, H_POD + 1.95), fid);
+    /* 4F–5F Signature Teal-Blue Glazed Upper Mall Arcade (14.0..21.2 m, exact Photo #1 & #3!) */
+    LMK.put(matRoxyCream,      ext([rTrim], 13.6, 14.25), fid);
+    LMK.put(matRoxyGlass,      ext([scaleR(ring, 1.001)], 14.25, 20.85), fid);
+    LMK.put(matRoxyDeepTeal,   ext([scaleR(ring, 1.006)], 17.5, 18.05), fid);
+    /* Crisp Stepped Powder-Blue & Deep-Teal Podium Parapet + Warm Travertine Roof Deck (y = H_POD + 0.08 -> ABOVE blue podium top!) */
+    LMK.put(matRoxyPeriwinkle, hollowParapet(ring, H_POD - 1.2, H_POD + 1.05, 0.0, 1.25), fid);
+    LMK.put(matRoxyDeepTeal,   hollowParapet(ring, H_POD + 1.05, H_POD + 1.55, 0.04, 0.85), fid);
+    LMK.put(matRoxyRoofDeck,   ext([safeInset(ring, 1.05) || rCore], H_POD - 0.12, H_POD + 0.08), fid);
 
-    /* Pilaster vertikal biru kobalt & merah bata di seluruh fasad podium (khas ITC Roxy Mas!) */
+    /* Signature Warm Peach-Ochre Vertical Cylindrical Pilasters with Classical Finials along Podium Arcade (Photo #1!) */
     for (const e of edges(ring, 20)) {
-      const nBay = Math.max(4, Math.floor(e.l / 11.5));
-      for (let k = 0; k <= nBay; k++) {
+      const nBay = Math.max(5, Math.floor(e.l / 9.2));
+      for (let k = 1; k < nBay; k++) {
         const s = (k / nBay) * e.l;
-        const pMat = (k % 3 === 0) ? matRoxyCobalt : (k % 3 === 1 ? matRoxyRed : matRoxySand);
-        LMK.put(pMat, box(e.fr, s, -0.45, 1.4, 1.35, H_POD - 1.2, 0.85), fid);
+        const [px, pz] = e.fr.P(s, -0.35);
+        /* Skip center North main entrance portal bay (u = -16..+8) */
+        if (pz < -1902 && px > -2726 && px < -2700) continue;
+        LMK.put(matRoxyPeriwinkle, box(e.fr, s, -0.25, 1.2, 1.05, 12.6, 0.72), fid);
+        LMK.put(matRoxyPeach,      cyl(px, pz, 13.8, 7.6, 0.48, 0.44, 10), fid);
+        LMK.put(matRoxyCream,      cyl(px, pz, 21.4, 1.15, 0.62, 0.34, 10), fid);
       }
-      /* Lampu lis fascia malam di puncak podium */
-      LMK.put(lbGlow, box(e.fr, e.l * 0.5, -0.55, H_POD + 0.9, e.l * 0.88, 0.32, 0.25), fid);
     }
 
-    /* B. MENARA SUDUT SILINDER KACA BIRU RAKSASA NW (-2757, -1901) — ikon #1 ITC Roxy Mas! */
-    const rxNW = -2756.5, rzNW = -1901.5;
-    LMK.put(matAndesite,  cyl(rxNW, rzNW, 0, 1.4, 13.2, 13.2, 24), fid);
-    LMK.put(matRoxyGlass, cyl(rxNW, rzNW, 1.4, 26.2, 12.2, 12.2, 24), fid);
-    /* Cincin spandrel biru-langit & krem bergantian mengelilingi silinder rotunda */
-    for (const y of [4.8, 9.2, 13.6, 18.0, 22.4, 26.6]) {
-      LMK.put(y > 25 ? matWhiteClean : matRoxySkyRing, cyl(rxNW, rzNW, y, 0.95, 12.75, 12.75, 24), fid);
-    }
-    /* Kolom mullion putih vertikal melingkari silinder kaca */
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2;
-      const fx = rxNW + Math.cos(a) * 12.35, fz = rzNW + Math.sin(a) * 12.35;
-      LMK.put(matWhiteClean, cyl(fx, fz, 1.4, 26.0, 0.26, 0.26, 6), fid);
-    }
-    /* Drum Skylight Kaca Putih Bertingkat + Sangkar Kubah Toska + Antena Mast */
-    LMK.put(matWhiteClean, cyl(rxNW, rzNW, 27.55, 1.1, 10.6, 10.6, 20), fid);
-    LMK.put(matRoxyGlass,  cyl(rxNW, rzNW, 28.65, 3.2, 8.6, 8.6, 20), fid);
-    LMK.put(matRoxyTeal,   cyl(rxNW, rzNW, 31.85, 0.75, 9.2, 9.2, 20), fid);
-    LMK.put(matCyanGlass,  cyl(rxNW, rzNW, 32.6, 2.2, 7.6, 2.2, 16), fid);
-    LMK.put(spireM,        cyl(rxNW, rzNW, 34.6, 8.5, 0.26, 0.08, 8), fid);
-    LMK.put(spbuRed,       cyl(rxNW, rzNW, 43.0, 0.55, 0.35, 0.35, 8), fid);
-    /* Kanopi Lengkung Merah-Putih di Pangkal Rotunda (persis foto Street View!) */
-    LMK.put(matRoxyRed,    cyl(rxNW, rzNW, 4.7, 1.15, 15.6, 15.6, 20), fid);
-    LMK.put(matWhiteClean, cyl(rxNW, rzNW, 5.85, 0.38, 15.8, 15.8, 20), fid);
-    for (let k = 0; k < 8; k++) {
-      const a = Math.PI * 0.9 + (k / 7) * Math.PI * 1.15;
-      LMK.put(matWhiteClean, cyl(rxNW + Math.cos(a) * 14.4, rzNW + Math.sin(a) * 14.4, 0, 4.8, 0.36, 0.36, 8), fid);
-    }
+    /* B. TWIN ICONIC CYLINDRICAL STEEL-BLUE GLASS CORNER ROTUNDAS (NW & NE — Exact Photo #1 & #2!) */
+    const buildCornerRotunda = (rx, rz, isNW) => {
+      const R = 10.2;
+      LMK.put(matAndesite,       cyl(rx, rz, 0.0, 1.2, R + 0.8, R + 0.8, 24), fid);
+      LMK.put(matRoxyGlass,      cyl(rx, rz, 1.2, 24.4, R, R, 24), fid);
+      /* Horizontal periwinkle-blue & silver spandrel rings */
+      for (const y of [4.8, 9.0, 13.2, 17.4, 21.6]) {
+        LMK.put(matRoxyPeriwinkle, cyl(rx, rz, y, 0.92, R + 0.42, R + 0.42, 24), fid);
+        LMK.put(matRoxyDeepTeal,   cyl(rx, rz, y + 0.92, 0.24, R + 0.48, R + 0.48, 24), fid);
+      }
+      /* 14 Vertical dark-steel curtain mullions */
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
+        LMK.put(matRoxyDeepTeal, cyl(rx + Math.cos(a) * (R + 0.16), rz + Math.sin(a) * (R + 0.16), 1.2, 24.2, 0.18, 0.18, 6), fid);
+      }
+      /* Iconic Curved Crimson-Red & Brushed-Silver Top Crown Band (Photo #1!) + 3D "X" & "ITC" */
+      LMK.put(matRoxyCrimson,    cyl(rx, rz, 23.8, 0.72, R + 0.78, R + 0.78, 24), fid);
+      LMK.put(matRoxySkyRing,    cyl(rx, rz, 24.52, 1.85, R + 0.55, R + 0.55, 24), fid);
+      LMK.put(matRoxyCrimson,    cyl(rx, rz, 26.37, 0.62, R + 0.78, R + 0.78, 24), fid);
+      LMK.put(matRoxyDeepTeal,   cyl(rx, rz, 26.95, 0.55, R - 0.6, R - 1.2, 24), fid);
+      LMK.put(matAndesite,       cyl(rx, rz, 27.45, 1.65, R * 0.48, R * 0.44, 16), fid);
+      /* True 3D crimson "X" & navy "ITC" mounted flush onto outer face of rotunda crown band */
+      const angCrown = isNW ? -Math.PI * 0.75 : -Math.PI * 0.25;
+      const cnx = Math.cos(angCrown), cnz = Math.sin(angCrown);
+      put3DText(mat3DRed, 'X', rx + cnx * (R + 0.52), 24.62, rz + cnz * (R + 0.52), cnx, cnz, 1.72, 0.42, fid);
+      put3DText(mat3DBlue, 'ITC', rx + (isNW ? 0.35 : -0.35) * (R + 0.52), 24.75, rz - (R + 0.45), isNW ? 0.32 : -0.32, -0.95, 1.48, 0.38, fid, 0.12);
+      /* Iconic Curved Terracotta-Crimson Ribbed Ground Canopy wrapping outer arc (Photo #1!) */
+      LMK.put(matRoxyCrimson,    cyl(rx, rz, 4.45, 1.05, R + 3.2, R + 2.4, 24), fid);
+      LMK.put(matWhiteClean,     cyl(rx, rz, 4.25, 0.22, R + 3.25, R + 3.25, 24), fid);
+      const aStart = isNW ? Math.PI * 0.85 : -Math.PI * 0.85;
+      for (let k = 0; k < 6; k++) {
+        const a = aStart + (k / 5) * Math.PI * 0.95;
+        LMK.put(matDarkCharc, cyl(rx + Math.cos(a) * (R + 2.4), rz + Math.sin(a) * (R + 2.4), 0.1, 4.2, 0.22, 0.20, 8), fid);
+      }
+    };
+    buildCornerRotunda(-2754.0, -1900.0, true);  // NW Corner Rotunda (Jl. Tanjung Selor x Hasyim Ashari)
+    buildCornerRotunda(-2666.0, -1901.5, false); // NE Corner Rotunda (East Ruko x Hasyim Ashari)
 
-    /* C. Bay Sudut Kaca Biru NE (-2662.5, -1903.5) */
-    LMK.put(matRoxyGlass,   cyl(-2662.5, -1903.5, 1.4, 24.4, 7.2, 7.2, 18), fid);
-    for (const y of [5.2, 10.4, 15.6, 20.8, 25.0]) {
-      LMK.put(matRoxySkyRing, cyl(-2662.5, -1903.5, y, 0.78, 7.6, 7.6, 18), fid);
+    /* C. MAIN NORTH ENTRANCE PORTAL, CURVED VAULT CANOPY & TRUE 3D EXTRUDED "ITC / ROXY MAS" (Photo #3!) */
+    const entU = -4.0; // Aligns cleanly with N-S Upper Tower nose right behind it!
+    /* Cream-Yellow Architectural Entrance Portal Frame flush on North wall (v = -0.85 outward) */
+    LMK.put(matRoxyCream,    box(fNorth, entU, 0.2, 1.15, 26.5, H_POD + 1.8, 2.2), fid);
+    for (const pu of [-12.4, -8.8, 8.8, 12.4]) {
+      LMK.put(matRoxySand,   box(fNorth, entU + pu, -0.95, 1.15, 1.45, H_POD + 1.6, 0.72), fid);
     }
+    /* Recessed upper arched glass atrium window directly above "ITC" lettering (exact Photo #3!) */
+    LMK.put(matRoxyGlass,    box(fNorth, entU, -0.78, 16.4, 12.5, 6.4, 0.45), fid);
+    LMK.put(matRoxyDeepTeal, box(fNorth, entU, -1.02, 19.4, 12.6, 0.26, 0.24), fid);
+    for (const mu of [-3.8, 0, 3.8]) LMK.put(matRoxyDeepTeal, box(fNorth, entU + mu, -1.02, 16.4, 0.24, 6.4, 0.24), fid);
+    /* Ground entrance glass doors recessed behind vaulted canopy */
+    LMK.put(matRoxyGlass,    box(fNorth, entU, -0.90, 1.15, 18.0, 4.6, 0.40), fid);
+    LMK.put(matAndesite,     box(fNorth, entU, -4.6,  0.08, 28.0, 0.22, 9.2), fid);
+    /* TRUE CURVED ARCHED STEEL-AND-GLASS BARREL-VAULT CANOPY (Photo #3!) */
+    putVaultCanopy(fNorth, entU, -0.85, 5.4, 24.8, 3.1, 8.2, fid);
+    /* TRUE 3D EXTRUDED CHANNEL LETTERING — ANCHORED FLUSH INTO CREAM PORTAL FACE (ZERO FLOATING!) */
+    const [itcX, itcZ] = fNorth.P(entU, -0.90);
+    const nOutX = -fNorth.v[0], nOutZ = -fNorth.v[1]; // Exact unit outward North normal!
+    /* Giant Bold Deep-Navy 3D "ITC" right above crimson bar (exact Photo #3!) */
+    put3DText(mat3DBlue, 'ITC', itcX, 11.45, itcZ, nOutX, nOutZ, 3.85, 0.68, fid, 0.22);
+    /* Crisp Crimson-Red 3D Backing Channel Bar + True 3D Extruded White "ROXY MAS" */
+    LMK.put(matRoxyCrimson, box(fNorth, entU, -1.05, 9.25, 13.8, 1.72, 0.48), fid);
+    const [rmX, rmZ] = fNorth.P(entU, -1.26);
+    put3DText(mat3DWhite, 'ROXY MAS', rmX, 9.52, rmZ, nOutX, nOutZ, 1.16, 0.32, fid, 0.16);
 
-    /* D. Pintu Masuk Utama Utara & Kanopi Barrel-Vault Putih-Biru menghadap Jl. KH Hasyim Ashari */
-    const fNorth = frame(-2710.0, -1907.2, 0.015); // -v menghadap Utara (-z) ke Jl. KH Hasyim Ashari
-    LMK.put(matRoxyCobalt, box(fNorth, 0, -0.8, 1.4, 24.0, 9.2, 2.2), fid);
-    LMK.put(matRoxyGlass,  box(fNorth, 0, -1.6, 1.4, 18.0, 5.6, 0.8), fid);
-    /* Kanopi lengkung barrel-vault 3-lapis */
-    LMK.put(matWhiteClean, box(fNorth, 0, -5.2, 5.4, 22.0, 0.85, 7.8), fid);
-    LMK.put(matRoxyCobalt, box(fNorth, 0, -5.2, 6.25, 18.4, 0.95, 7.2), fid);
-    LMK.put(matCyanGlass,  box(fNorth, 0, -5.2, 7.2, 12.6, 0.75, 6.8), fid);
-    for (const sx of [-9.2, -3.4, 3.4, 9.2]) {
-      LMK.put(matWhiteClean, cyl(...fNorth.P(sx, -8.4), 0, 5.5, 0.42, 0.42, 8), fid);
+    /* D. FLUSH-BOLTED SMARTPHONE FACADE BILLBOARDS (Strictly inside podium bays, ZERO parapet overhang!) */
+    const matAdSamsung = mkArchSign(512, 768, 'roxyAdSamV2', (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#0f172a'); g.addColorStop(0.55, '#172554'); g.addColorStop(1, '#090d16');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#38bdf8'; c.fillRect(w * 0.28, h * 0.16, w * 0.44, h * 0.46);
+      c.fillStyle = '#0f172a'; c.fillRect(w * 0.31, h * 0.19, w * 0.38, h * 0.40);
+      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = '900 58px sans-serif'; c.fillText('SAMSUNG', w * 0.5, h * 0.74);
+      c.fillStyle = '#93c5fd'; c.font = '700 30px sans-serif'; c.fillText('GALAXY S25 ULTRA', w * 0.5, h * 0.85);
+    }, 'vec3(0.82, 0.90, 1.0)', 1.65);
+    const matAdOppo = mkArchSign(512, 640, 'roxyAdOppoV2', (c, w, h) => {
+      c.fillStyle = '#057a4b'; c.fillRect(0, 0, w, h * 0.36);
+      c.fillStyle = '#f8fafc'; c.fillRect(0, h * 0.36, w, h * 0.64);
+      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = '900 84px sans-serif'; c.fillText('OPPO', w * 0.5, h * 0.19);
+      c.fillStyle = '#0f172a'; c.font = '800 56px sans-serif'; c.fillText('Reno13 5G', w * 0.5, h * 0.60);
+      c.fillStyle = '#057a4b'; c.font = '700 32px sans-serif'; c.fillText('AI PORTRAIT EXPERT', w * 0.5, h * 0.78);
+    }, 'vec3(0.84, 1.0, 0.90)', 1.55);
+    const matAdVivo = mkArchSign(512, 640, 'roxyAdVivoV2', (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#1e40af'); g.addColorStop(1, '#0c1f5c');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = '900 94px sans-serif'; c.fillText('vivo', w * 0.5, h * 0.36);
+      c.fillStyle = '#bfdbfe'; c.font = '700 36px sans-serif'; c.fillText('V40 ZEISS 5G', w * 0.5, h * 0.64);
+    }, 'vec3(0.78, 0.92, 1.0)', 1.60);
+    const matAdXiaomi = mkArchSign(512, 640, 'roxyAdMiV2', (c, w, h) => {
+      c.fillStyle = '#ea580c'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#ffffff'; c.fillRect(w * 0.25, h * 0.16, w * 0.50, h * 0.36);
+      c.fillStyle = '#ea580c'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = '900 86px sans-serif'; c.fillText('mi', w * 0.5, h * 0.34);
+      c.fillStyle = '#ffffff'; c.font = '800 44px sans-serif'; c.fillText('XIAOMI 15', w * 0.5, h * 0.72);
+    }, 'vec3(1.0, 0.85, 0.70)', 1.60);
+    /* Bolted flush on steel backing frames strictly inside flat podium bays (ZERO rotunda overlap!) */
+    for (const [bu, bw, bh, by, matAd] of [
+      [-24.2, 9.6, 11.4, 11.8, matAdOppo],
+      [ 16.2, 8.8, 12.6, 12.2, matAdSamsung],
+      [ 27.6, 7.6, 10.6, 11.8, matAdVivo],
+    ]) {
+      LMK.put(matDarkCharc, box(fNorth, bu, -0.55, by - bh * 0.5, bw + 0.45, bh + 0.45, 0.34), fid);
+      putArchSign(matAd, bw, bh, fNorth, bu, -0.78, by, Math.PI);
     }
+    /* 4th Billboard (Xiaomi) mounted cleanly flush on West podium facade facing Jl. Tanjung Selor! */
+    const fWestPod = frame(-2760.2, -1852.0, Math.PI * 0.5);
+    LMK.put(matDarkCharc, box(fWestPod, -8.0, 0.55, 6.2, 8.4, 11.2, 0.34), fid);
+    putArchSign(matAdXiaomi, 8.0, 10.6, fWestPod, -8.0, 0.78, 11.8, 0);
 
-    /* E. TWIN L-WING 11-STORY BEIGE UPPER TOWERS (y = 25..46 m) + Bay Silinder Biru + Menara BTS Merah-Putih */
-    const fTow = frame(-2714.0, -1846.0, 0.015);
-    const buildUpperWing = (u, v, L, D, H) => {
-      const y0 = H_POD + 1.4;
+    /* E. EXACT L-SHAPED 14-STOREY BUTTER-CREAM & POWDER-BLUE UPPER TOWER (Apartemen ITC Roxy Mas, y = 22..54 m!)
+          Perimeter piers placed STRICTLY along outer corners/edges (NEVER covering window faces!) */
+    const fTow = frame(-2715.0, -1861.0, northAng);
+    const buildLTowerWing = (u, v, L, D, H) => {
+      const y0 = H_POD + 0.05;
       const dh = H - y0;
-      LMK.put(matRoxySand, box(fTow, u, v, y0, L, dh, D), fid);
-      for (let y = y0 + 2.0; y < H - 1.2; y += 3.4) {
-        LMK.put(matRoxyGlass, box(fTow, u, v, y, L + 0.35, 1.55, D + 0.35), fid);
-        LMK.put(w1Champ,      box(fTow, u, v, y + 1.55, L + 0.55, 0.42, D + 0.55), fid);
+      LMK.put(matRoxyCream, box(fTow, u, v, y0, L, dh, D), fid);
+      /* 9 upper residential floors: crisp recessed steel-blue glass windows + powder-blue horizontal ribbon spandrels (Photo #1!) */
+      for (let y = y0 + 2.0; y < H - 2.6; y += 3.15) {
+        LMK.put(matRoxyGlass,      box(fTow, u, v, y, L + 0.34, 1.52, D + 0.34), fid);
+        LMK.put(matRoxyPeriwinkle, box(fTow, u, v, y + 1.52, L + 0.48, 0.58, D + 0.48), fid);
       }
-      /* Pilaster vertikal tiap 7 m */
-      const nU = Math.max(3, Math.round(L / 7.5));
+      /* Crisp butter-cream perimeter vertical piers along North/South faces ONLY (width 0.85 m, depth 0.78 m -> NEVER covers windows!) */
+      const nU = Math.max(3, Math.round(L / 6.0));
       for (let k = 0; k <= nU; k++) {
         const pu = u - L * 0.5 + (k / nU) * L;
-        LMK.put(matRoxySand, box(fTow, pu, v, y0, 0.85, dh + 0.4, D + 0.85), fid);
+        LMK.put(matRoxyCream, box(fTow, pu, v - D * 0.5 - 0.14, y0, 0.92, dh + 0.30, 0.78), fid);
+        LMK.put(matRoxyCream, box(fTow, pu, v + D * 0.5 + 0.14, y0, 0.92, dh + 0.30, 0.78), fid);
       }
-      LMK.put(matRoxyTeal,   box(fTow, u, v, H, L + 1.0, 1.25, D + 1.0), fid);
-      LMK.put(matWhiteClean, box(fTow, u, v, H + 1.25, L + 1.2, 0.45, D + 1.2), fid);
-      LMK.put(matAndesite,   box(fTow, u, v, H + 1.7, L * 0.42, 2.8, D * 0.42), fid);
+      /* Perimeter vertical piers along West/East faces ONLY (thickness 0.78 m -> NEVER spans full L!) */
+      const nV = Math.max(3, Math.round(D / 6.0));
+      for (let k = 1; k < nV; k++) {
+        const pv = v - D * 0.5 + (k / nV) * D;
+        LMK.put(matRoxyCream, box(fTow, u - L * 0.5 - 0.14, pv, y0, 0.78, dh + 0.30, 0.92), fid);
+        LMK.put(matRoxyCream, box(fTow, u + L * 0.5 + 0.14, pv, y0, 0.78, dh + 0.30, 0.92), fid);
+      }
+      /* Stepped Periwinkle & Deep-Teal Upper Crown Parapet + Rooftop Penthouse Core */
+      LMK.put(matRoxyPeriwinkle, box(fTow, u, v, H - 1.2, L + 0.95, 1.65, D + 0.95), fid);
+      LMK.put(matRoxyDeepTeal,   box(fTow, u, v, H + 0.45, L + 1.15, 0.52, D + 1.15), fid);
+      LMK.put(matRoxyRoofDeck,   box(fTow, u, v, H - 0.05, L - 1.2,  0.35, D - 1.2), fid);
+      LMK.put(matRoxyCream,      box(fTow, u, v, H + 0.25, L * 0.36, 2.8,  D * 0.36), fid);
     };
-    /* Sayap Timur-Barat (tengah belakang podium) + Sayap Utara-Selatan (sisi barat) */
-    buildUpperWing(6.0,   4.0, 74.0, 22.0, H_TOW);
-    buildUpperWing(-27.0, 0.0, 24.0, 72.0, H_TOW - 2.0);
-    /* Menara Bay Silinder Biru di Sudut Luar Upper Tower */
-    for (const [bu, bv, bh] of [[42.5, -6.5, H_TOW + 0.8], [-38.5, 34.5, H_TOW - 1.2]]) {
+    buildLTowerWing(0.0,   -1.0, 22.0, 72.0, H_TOW);        // Wing 1: N-S Center-West Spine (right behind main entrance!)
+    buildLTowerWing(18.5,  22.0, 58.0, 21.5, H_TOW - 1.2);  // Wing 2: E-W South-East Wing (100% clear of SE chamfer!)
+
+    /* Signature Curved Silver-Blue Cylindrical Glass Elevator/Stair Bays projecting on Tower Noses (Photo #1!) */
+    for (const [bu, bv, bh, br] of [
+      [  4.5, -36.8, H_TOW + 1.2, 5.2], // North Nose Curved Bay (exact feature at front of yellow tower in Photo #1!)
+      [ 47.5,  22.0, H_TOW,       4.6], // East Wing End Curved Bay (cleanly inside East edge!)
+      [-11.0,  33.5, H_TOW + 0.2, 4.4], // SW Corner Bay
+    ]) {
       const [bx, bz] = fTow.P(bu, bv);
-      LMK.put(matRoxyGlass,   cyl(bx, bz, H_POD + 1.4, bh - H_POD - 1.4, 4.8, 4.8, 14), fid);
-      LMK.put(matRoxyTeal,    cyl(bx, bz, bh, 0.85, 5.1, 5.1, 14), fid);
+      LMK.put(matRoxyGlass,      cyl(bx, bz, H_POD + 0.05, bh - H_POD, br, br, 16), fid);
+      for (let y = H_POD + 2.2; y < bh - 1.0; y += 3.15) {
+        LMK.put(matRoxySkyRing,  cyl(bx, bz, y + 1.48, 0.55, br + 0.24, br + 0.24, 16), fid);
+      }
+      LMK.put(matRoxyDeepTeal,   cyl(bx, bz, bh, 0.85, br + 0.35, br + 0.35, 16), fid);
     }
-    /* Menara Telekomunikasi Kisi Merah-Putih Ikonik di Atap Tower Barat */
-    const [tx, tz] = fTow.P(-26.0, -14.0);
+
+    /* TRUE 3D EXTRUDED CROWN LETTERING ON UPPER TOWER — Embedded flush & 100% clear of Wing 1 (u = +11.0..+46.0)! */
+    const [twNX, twNZ] = fTow.P(29.2, 10.9);
+    LMK.put(matRoxyCream, box(fTow, 29.2, 11.2, H_TOW - 4.6, 29.5, 3.8, 0.72), fid);
+    put3DText(mat3DBlue,  'ITC ROXY MAS', twNX, H_TOW - 4.05, twNZ, nOutX, nOutZ, 2.55, 0.62, fid, 0.14);
+    const [twSX, twSZ] = fTow.P(18.5, 33.1);
+    LMK.put(matRoxyCream, box(fTow, 18.5, 32.8, H_TOW - 4.8, 34.0, 4.2, 0.72), fid);
+    put3DText(mat3DBlue,  'ITC ROXY MAS', twSX, H_TOW - 4.2, twSZ, -nOutX, -nOutZ, 2.90, 0.62, fid, 0.16);
+    const [twWX, twWZ] = fTow.P(-11.4, -2.0);
+    LMK.put(matRoxyCream, box(fTow, -11.1, -2.0, H_TOW - 4.2, 0.72, 4.2, 36.0), fid);
+    put3DText(mat3DBlue,  'ITC ROXY MAS', twWX, H_TOW - 3.6, twWZ, -fTow.u[0], -fTow.u[1], 3.00, 0.65, fid, 0.16);
+
+    /* Iconic Red-and-White Lattice Telecom Antenna Mast rising from Tower L-Core (Photo #1!) */
+    const [tx, tz] = fTow.P(-2.0, 20.0);
     for (let seg = 0; seg < 6; seg++) {
-      const sy = H_TOW - 0.5 + seg * 3.1;
-      const r0 = 2.2 - seg * 0.28, r1 = 2.2 - (seg + 1) * 0.28;
+      const sy = H_TOW + 0.8 + seg * 3.1;
+      const r0 = 2.0 - seg * 0.25, r1 = 2.0 - (seg + 1) * 0.25;
       LMK.put(seg % 2 === 0 ? spbuRed : matWhiteClean, cyl(tx, tz, sy, 3.1, r0, r1, 4), fid);
     }
-    LMK.put(spireM,  cyl(tx, tz, H_TOW + 18.1, 4.2, 0.14, 0.05, 6), fid);
-    LMK.put(spbuRed, cyl(tx, tz, H_TOW + 22.2, 0.45, 0.28, 0.28, 8), fid);
+    LMK.put(spireM,  cyl(tx, tz, H_TOW + 19.4, 4.4, 0.14, 0.05, 6), fid);
+    LMK.put(spbuRed, cyl(tx, tz, H_TOW + 23.6, 0.48, 0.30, 0.30, 8), fid);
 
-    /* F. BILLBOARD SMARTPHONE RAKSASA MENYALA (Signature ITC Roxy Mas: ITC ROXY MAS, vivo, OPPO, SAMSUNG!) */
-    const matItcMain = mkArchSign(1280, 256, 'itcRoxyMainSign', (c, w, h) => {
-      const g = c.createLinearGradient(0, 0, w, 0);
-      g.addColorStop(0, '#0d3f7a'); g.addColorStop(0.5, '#175ca8'); g.addColorStop(1, '#0c3568');
-      c.fillStyle = g; c.fillRect(0, 0, w, h);
-      c.fillStyle = '#f2c94c'; c.fillRect(0, 0, w, 18); c.fillRect(0, h - 18, w, 18);
-      c.fillStyle = '#d62828'; c.fillRect(28, 36, 172, h - 72);
-      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.font = '900 84px sans-serif'; c.fillText('ITC', 114, h * 0.52);
-      c.font = '900 104px sans-serif'; c.fillText('ROXY MAS', w * 0.55, h * 0.44);
-      c.fillStyle = '#fde68a'; c.font = '700 38px sans-serif';
-      c.fillText('PUSAT PONSEL & ELEKTRONIK TERBESAR JAKARTA', w * 0.55, h * 0.78);
-    }, 'vec3(0.95, 0.98, 1.0)', 1.85);
+    /* F. ALL 4 AUTHENTIC PODIUM ROOFTOP QUADRANTS (y = H_POD + 0.08 -> on top of warm travertine roof deck!) */
+    {
+      const yR = H_POD + 0.08;
+      /* 1) NE QUADRANT: RESORT KIDNEY SWIMMING POOL + 2 CIRCULAR DARK-SHINGLE GAZEBOS + TROPICAL DECK! */
+      for (const [px, pz, rx, rz, ang] of [
+        [-2679.5, -1885.5, 7.6, 9.6,  0.22],
+        [-2685.5, -1877.0, 7.2, 8.4, -0.35],
+        [-2675.5, -1874.5, 6.2, 7.2,  0.15],
+      ]) {
+        const gCop = new THREE.CylinderGeometry(1, 1, 0.28, 22);
+        gCop.scale(rx + 1.05, 1, rz + 1.05); gCop.rotateY(ang); gCop.translate(px, yR + 0.14, pz);
+        LMK.put(matWhiteClean, gCop, fid);
+        const gWat = new THREE.CylinderGeometry(1, 1, 0.26, 22);
+        gWat.scale(rx, 1, rz); gWat.rotateY(ang); gWat.translate(px, yR + 0.22, pz);
+        LMK.put(matPoolWater, gWat, fid);
+      }
+      /* 2 Circular Dark-Shingle Resort Gazebos / Cabanas (100% clear of NE Rotunda r=10.2!) */
+      for (const [gx, gz, gr] of [[-2688.5, -1874.0, 4.8], [-2668.5, -1886.0, 3.7]]) {
+        LMK.put(matAndesite,   cyl(gx, gz, yR, 0.35, gr + 0.4, gr + 0.5, 14), fid);
+        LMK.put(matGazeboRoof, cyl(gx, gz, yR + 3.1, 2.25, gr + 0.85, 0.45, 14), fid);
+        LMK.put(lbGlow,        cyl(gx, gz, yR + 2.85, 0.22, gr * 0.42, gr * 0.42, 10), fid);
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          LMK.put(woodLM, cyl(gx + Math.cos(a) * (gr - 0.55), gz + Math.sin(a) * (gr - 0.55), yR + 0.35, 2.85, 0.16, 0.14, 6), fid);
+        }
+      }
+      /* Poolside white sun loungers, parasols & rooftop lush garden beds around NE courtyard */
+      for (const [lx, lz] of [[-2697, -1892], [-2697, -1885], [-2697, -1866], [-2669, -1868], [-2669, -1861]]) {
+        LMK.put(matWhiteClean, box(frame(lx, lz, 0), 0, 0, yR + 0.06, 2.2, 0.38, 1.05), fid);
+        LMK.put(woodLM,        cyl(lx + 1.4, lz, yR + 0.06, 2.35, 0.05, 0.04, 6), fid);
+        LMK.put(matWhiteClean, cyl(lx + 1.4, lz, yR + 2.25, 0.46, 1.55, 0.16, 10), fid);
+      }
+      for (const [gx, gz, gw, gd] of [[-2686, -1899, 22, 3.6], [-2663.5, -1871, 4.0, 26], [-2686, -1854, 24, 3.8]]) {
+        LMK.put(matAndesite, box(frame(gx, gz, 0), 0, 0, yR, gw, 0.48, gd), fid);
+        LMK.put(w1Green,     box(frame(gx, gz, 0), 0, 0, yR + 0.45, gw - 0.7, 0.16, gd - 0.7), fid);
+      }
+      for (const [px, pz] of [[-2696, -1898], [-2681, -1899], [-2664, -1877], [-2664, -1862], [-2692, -1854], [-2676, -1854]]) {
+        putPalm(px, pz, yR + 0.45, 5.2, 2.1, fid);
+      }
 
-    const matAdVivo = mkArchSign(768, 384, 'roxyAdVivo', (c, w, h) => {
-      const g = c.createLinearGradient(0, 0, w, h);
-      g.addColorStop(0, '#1e50ff'); g.addColorStop(1, '#0b2580');
-      c.fillStyle = g; c.fillRect(0, 0, w, h);
-      c.fillStyle = 'rgba(255,255,255,0.14)'; c.beginPath(); c.arc(w * 0.78, h * 0.5, 135, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#ffffff'; c.textAlign = 'left'; c.textBaseline = 'middle';
-      c.font = '900 116px sans-serif'; c.fillText('vivo', 58, h * 0.40);
-      c.font = '700 44px sans-serif'; c.fillStyle = '#bfdbfe'; c.fillText('V40 5G · ZEISS PORTRAIT', 62, h * 0.72);
-    }, 'vec3(0.75, 0.90, 1.0)', 1.75);
+      /* 2) WEST-NORTH QUADRANT: FENCED ROOFTOP TENNIS COURT (exact red/green court in Photo #2!) */
+      const fTen = frame(-2742.5, -1864.0, northAng);
+      LMK.put(matTennisRed, box(fTen, 0, 0, yR + 0.04, 21.0, 0.10, 39.0), fid);
+      LMK.put(matTennisGrn, box(fTen, 0, 0, yR + 0.12, 13.4, 0.08, 28.0), fid);
+      LMK.put(matWhiteClean, box(fTen,  0, -13.9, yR + 0.19, 13.4, 0.04, 0.20), fid);
+      LMK.put(matWhiteClean, box(fTen,  0,  13.9, yR + 0.19, 13.4, 0.04, 0.20), fid);
+      LMK.put(matWhiteClean, box(fTen, -6.6, 0,   yR + 0.19, 0.20, 0.04, 28.0), fid);
+      LMK.put(matWhiteClean, box(fTen,  6.6, 0,   yR + 0.19, 0.20, 0.04, 28.0), fid);
+      LMK.put(matWhiteClean, box(fTen,  0,   0,   yR + 0.22, 14.2, 0.98, 0.10), fid);
+      for (const sd of [-1, 1]) {
+        LMK.put(matRoxyFenceNet, box(fTen, sd * 10.4, 0, yR + 0.14, 0.08, 3.6, 38.8), fid);
+        LMK.put(matRoxyFenceNet, box(fTen, 0, sd * 19.4, yR + 0.14, 20.8, 3.6, 0.08), fid);
+        for (let dv = -19; dv <= 19; dv += 9.5) LMK.put(matDarkCharc, cyl(...fTen.P(sd * 10.4, dv), yR + 0.14, 3.8, 0.08, 0.07, 6), fid);
+      }
 
-    const matAdOppo = mkArchSign(768, 384, 'roxyAdOppo', (c, w, h) => {
-      const g = c.createLinearGradient(0, 0, w, h);
-      g.addColorStop(0, '#057a4b'); g.addColorStop(1, '#0a4d34');
-      c.fillStyle = g; c.fillRect(0, 0, w, h);
-      c.fillStyle = '#a7f3d0'; c.fillRect(0, h - 22, w, 22);
-      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.font = '900 112px sans-serif'; c.fillText('OPPO', w * 0.5, h * 0.40);
-      c.font = '700 42px sans-serif'; c.fillStyle = '#d1fae5'; c.fillText('Reno12 Series · AI Phone', w * 0.5, h * 0.72);
-    }, 'vec3(0.78, 1.0, 0.88)', 1.70);
+      /* 3) SOUTH-WEST QUADRANT: 3 ICONIC CIRCULAR COOLING TOWERS ("O O O" in Photo #2!) */
+      const fMech = frame(-2743.5, -1820.5, northAng);
+      LMK.put(matAndesite, box(fMech, 0, 0, yR, 21.5, 0.22, 34.0), fid);
+      for (const [dv, mr] of [[-10.2, 3.8], [0.0, 3.8], [10.2, 3.8]]) {
+        const [mx, mz] = fMech.P(-1.5, dv);
+        LMK.put(matWhiteClean, cyl(mx, mz, yR + 0.22, 4.4, mr, mr * 0.94, 18), fid);
+        LMK.put(matDarkCharc,  cyl(mx, mz, yR + 4.35, 0.55, mr * 0.68, mr * 0.62, 16), fid);
+        LMK.put(matCoolGrey,   cyl(mx, mz, yR + 2.2,  0.38, mr + 0.18, mr + 0.18, 18), fid);
+      }
+      LMK.put(matCoolGrey, box(fMech, 6.2, 0, yR + 0.22, 4.8, 3.2, 28.0), fid);
 
-    const matAdSamsung = mkArchSign(768, 384, 'roxyAdSamsung', (c, w, h) => {
-      const g = c.createLinearGradient(0, 0, w, h);
-      g.addColorStop(0, '#1428a0'); g.addColorStop(1, '#070f42');
-      c.fillStyle = g; c.fillRect(0, 0, w, h);
-      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.font = '900 94px sans-serif'; c.fillText('SAMSUNG', w * 0.5, h * 0.40);
-      c.font = '700 44px sans-serif'; c.fillStyle = '#93c5fd'; c.fillText('Galaxy S25 Ultra · Galaxy AI', w * 0.5, h * 0.72);
-    }, 'vec3(0.80, 0.90, 1.0)', 1.75);
-
-    /* Rangka baja billboard atap depan menghadap Jl. KH Hasyim Ashari (Utara) */
-    LMK.put(matDarkCharc, box(fNorth, 0, -1.35, H_POD + 1.8, 54.0, 6.2, 0.75), fid);
-    putArchSign(matItcMain,   28.0, 5.4, fNorth,   0.0, -1.85, H_POD + 4.9, Math.PI);
-    putArchSign(matAdVivo,    13.2, 6.2, fNorth, -21.5, -1.75, 16.5, Math.PI);
-    putArchSign(matAdOppo,    13.2, 6.2, fNorth,  22.5, -1.75, 16.5, Math.PI);
-    putArchSign(matAdSamsung, 14.5, 6.6, fNorth,  35.5, -1.75, H_POD + 5.2, Math.PI);
-    /* Papan besar ITC ROXY MAS di mahkota upper tower (terlihat jauh dari Flyover Roxy & BKB!) */
-    putArchSign(matItcMain, 34.0, 6.0, fTow, 6.0, -11.8, H_TOW - 1.5, Math.PI);
-    putArchSign(matItcMain, 30.0, 5.4, fTow, 6.0,  11.8, H_TOW - 1.5, 0);
-
-    /* G. ENVIRONMENTAL DETAILING: Plaza Palem Depan, Pylon Totem, Bangku, & JPO Kaca Biru Jl. KH Hasyim Ashari! */
-    const fPlaza = frame(-2710.0, -1918.5, 0.015);
-    LMK.put(matPlazaStone, box(fPlaza, 0, 0, 0.06, 108.0, 0.16, 19.5), -1);
-    /* Planter granit & 10 pohon palem tropis berjajar rapi sepanjang trotoar depan ITC Roxy Mas */
-    for (const px of [-48, -36, -24, -14, 14, 24, 36, 48]) {
-      const [wx, wz] = fPlaza.P(px, -7.8);
-      LMK.put(matWhiteClean, box(fPlaza, px, -7.8, 0.22, 3.6, 0.55, 2.4), -1);
-      LMK.put(w1Green,       box(fPlaza, px, -7.8, 0.77, 3.1, 0.35, 1.9), -1);
-      putPalm(wx, wz, 0.9, 8.6 + (Math.abs(px) % 3) * 0.5, 2.65);
+      /* 4) SOUTH ROOFTOP GARDEN TERRACE (100% INSIDE the diagonal SE chamfer [-2701.5,-1804] -> [-2658.5,-1837]!) */
+      LMK.put(matAndesite, box(frame(-2711.5, -1813.0, northAng), 0, 0, yR, 25.0, 0.45, 9.6), fid);
+      LMK.put(w1Green,     box(frame(-2711.5, -1813.0, northAng), 0, 0, yR + 0.42, 23.4, 0.16, 8.0), fid);
+      for (const px of [-2720, -2711.5, -2703]) putPalm(px, -1813.0, yR + 0.45, 4.8, 1.95, fid);
     }
-    /* Bangku plaza publik (terdaftar di WORLD_ANCHORS.seats!) */
-    for (const bx of [-30, -19, 19, 30, 42]) {
-      const [wx, wz] = fPlaza.P(bx, -3.6);
-      putBench(wx, wz, 0.015, 0.22);
-    }
-    /* Pylon Totem Monolitik ITC Roxy Mas di Sudut Barat-Laut menghadap Flyover Roxy */
-    const fPyl = frame(-2771.0, -1921.0, -0.35);
-    LMK.put(matAndesite,   box(fPyl, 0, 0, 0.0, 3.8, 1.4, 2.2), -1);
-    LMK.put(matRoxyCobalt, box(fPyl, 0, 0, 1.4, 2.6, 13.8, 1.25), -1);
-    LMK.put(matRoxyRed,    box(fPyl, 0, 0, 15.2, 2.8, 2.2, 1.35), -1);
-    const matPylSign = mkArchSign(256, 768, 'roxyPylonSign', (c, w, h) => {
-      c.fillStyle = '#0f4180'; c.fillRect(0, 0, w, h);
-      c.fillStyle = '#d62828'; c.fillRect(0, 0, w, 150);
-      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.font = '900 84px sans-serif'; c.fillText('ITC', w * 0.5, 78);
-      c.font = '900 66px sans-serif'; c.fillText('ROXY', w * 0.5, 270);
-      c.fillText('MAS', w * 0.5, 355);
-      c.fillStyle = '#facc15'; c.font = '700 32px sans-serif';
-      c.fillText('PONSEL', w * 0.5, 495); c.fillText('& GADGET', w * 0.5, 545);
-      c.fillStyle = '#bfdbfe'; c.font = '700 28px sans-serif'; c.fillText('SINAR MAS', w * 0.5, 690);
-    }, 'vec3(0.95, 0.98, 1.0)', 1.75);
-    putArchSign(matPylSign, 2.4, 13.2, fPyl, 0, -0.68, 8.8, Math.PI);
-    putArchSign(matPylSign, 2.4, 13.2, fPyl, 0,  0.68, 8.8, 0);
 
-    /* JPO ITC ROXY MAS melintasi kedua jalur Jl. KH Hasyim Ashari (z = -1924..-1964, clear y = 6.2 m!) */
-    const fJpo = frame(-2722.0, -1944.0, Math.PI * 0.5);
-    LMK.put(matRoxyCobalt, box(fJpo, 0, 0, 6.2, 38.0, 0.65, 3.8), -1);
-    LMK.put(matCyanGlass,  box(fJpo, 0, 0, 6.85, 37.2, 2.4, 3.2), -1);
-    LMK.put(matRoxyCobalt, box(fJpo, 0, 0, 9.25, 38.6, 0.55, 4.4), -1);
-    LMK.put(matWhiteClean, box(fJpo, 0, 0, 9.8, 38.6, 0.25, 2.6), -1);
-    /* Pilar penopang & tangga JPO di sisi selatan (plaza) dan utara (seberang Jl. KH Hasyim Ashari) */
-    for (const su of [-17.5, 17.5]) {
-      LMK.put(matRoxyCobalt, box(fJpo, su, 0, 0.0, 3.4, 6.4, 3.8), -1);
-      LMK.put(matWhiteClean, box(fJpo, su, 3.6, 0.0, 3.2, 6.2, 5.2), -1);
-      LMK.put(matRoxyTeal,   box(fJpo, su, 3.6, 6.2, 3.6, 0.45, 5.6), -1);
+    /* G. NORTH FRONT PLAZA, CURVED HEDGE BERM, WHITE PICKET FENCE, MERAH-PUTIH FLAGPOLE,
+          YELLOW TENANT PYLON, SILVER MONUMENT TOTEM & SECURITY GATEHOUSES (Photo #1 & #3!) */
+    ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
+    if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
+    const fPlaza = frame(-2710.25, -1918.2, northAng);
+    LMK.put(matPlazaStone, box(fPlaza, 0, 0, 0.06, 108.0, 0.14, 20.5), -1);
+    /* Curved lush green landscaped berm along North front curb + low blue-white Samsung/OPPO sign wall (Photo #1!) */
+    for (const [bu, bw] of [[-33.0, 26.0], [26.0, 28.0]]) {
+      LMK.put(matAndesite, box(fPlaza, bu, -7.8, 0.16, bw, 0.46, 3.8), -1);
+      LMK.put(w1Green,     box(fPlaza, bu, -7.8, 0.58, bw - 0.6, 0.14, 3.2), -1);
+      for (let su = bu - bw * 0.44; su <= bu + bw * 0.44; su += 3.4) {
+        const [sx, sz] = fPlaza.P(su, -7.8);
+        window.__EXTRA_SHRUBS.push([sx, 0.62, sz, su * 0.4, 2.05, 1.32, 1.95, 0.17, 0.50, 0.19]);
+      }
     }
-    /* Papan neon melintang JPO menghadap pengendara Jl. KH Hasyim Ashari */
-    putArchSign(matItcMain, 18.0, 2.8, fJpo, 0, -2.15, 8.1, Math.PI);
-    putArchSign(matItcMain, 18.0, 2.8, fJpo, 0,  2.15, 8.1, 0);
+    const matLowWallSign = mkArchSign(1024, 160, 'roxyLowWallBrand', (c, w, h) => {
+      c.fillStyle = '#0f3673'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, 14); c.fillRect(0, h - 14, w, 14);
+      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = '900 72px sans-serif';
+      c.fillText('SAMSUNG   ·   OPPO   ·   XIAOMI   ·   vivo', w * 0.5, h * 0.52);
+    }, 'vec3(0.92, 0.96, 1.0)', 1.45);
+    LMK.put(matRoxyCobalt, box(fPlaza, 26.0, -9.8, 0.16, 22.0, 2.15, 0.46), -1);
+    putArchSign(matLowWallSign, 21.4, 1.92, fPlaza, 26.0, -10.08, 1.24, Math.PI);
+
+    /* Real Wind-Animated Royal Palms & Angsana Trees lining North Plaza (NO fake box-cross palms!) */
+    for (const [pu, sp] of [[-46, 3], [-36, 3], [-24, 3], [14, 3], [24, 3], [36, 11], [46, 3]]) {
+      const [wx, wz] = fPlaza.P(pu, -7.8);
+      ctx.state.EXTRA_TREES.push([wx, wz, sp, 1.12, 0.70, 2]);
+    }
+
+    /* White Iron Picket Security Fence & Terracotta Flower Pots + Indonesian Merah-Putih Flagpole right at Main Entrance (Photo #3!) */
+    for (const fu of [-16.5, 9.5]) {
+      LMK.put(matWhiteClean, box(fPlaza, fu, -3.5, 0.20, 7.6, 0.14, 0.14), -1);
+      LMK.put(matWhiteClean, box(fPlaza, fu, -3.5, 1.45, 7.6, 0.12, 0.12), -1);
+      for (let du = -3.6; du <= 3.6; du += 0.6) {
+        LMK.put(matWhiteClean, cyl(...fPlaza.P(fu + du, -3.5), 0.22, 1.38, 0.04, 0.04, 5), -1);
+      }
+      /* Terracotta flower pots flanking entrance sidewalk (Photo #3 foreground!) */
+      for (const du of [-2.4, 2.4]) {
+        const [tx, tz] = fPlaza.P(fu + du, -4.6);
+        LMK.put(matTerra, cyl(tx, tz, 0.18, 0.72, 0.36, 0.48, 10), -1);
+        window.__EXTRA_SHRUBS.push([tx, 0.88, tz, du, 1.05, 0.82, 1.05, 0.20, 0.54, 0.22]);
+      }
+    }
+    /* Merah-Putih Flagpole directly in front of arched canopy (exact Photo #3!) */
+    const [flX, flZ] = fPlaza.P(entU + 1.5, -5.2);
+    LMK.put(matAndesite,   cyl(flX, flZ, 0.18, 0.55, 0.58, 0.48, 8), -1);
+    LMK.put(spireM,        cyl(flX, flZ, 0.70, 10.6, 0.09, 0.05, 8), -1);
+    LMK.put(spbuRed,       box(frame(flX + 1.15, flZ, 0.22), 0, 0, 9.95, 2.2, 0.78, 0.06), -1);
+    LMK.put(matWhiteClean, box(frame(flX + 1.15, flZ, 0.22), 0, 0, 9.17, 2.2, 0.78, 0.06), -1);
+
+    /* Iconic Tall Golden-Yellow & Red Tenant/McDonald's Pylon Pole right beside Entrance (Photo #1!) */
+    const [mcX, mcZ] = fPlaza.P(entU + 15.5, -8.8);
+    LMK.put(matAndesite,   cyl(mcX, mcZ, 0.14, 0.85, 0.72, 0.62, 10), -1);
+    LMK.put(matDarkCharc,  cyl(mcX, mcZ, 0.95, 13.8, 0.34, 0.26, 10), -1);
+    LMK.put(matRoxyCrimson, box(frame(mcX, mcZ, northAng), 0, 0, 11.4, 3.8, 1.55, 0.75), -1);
+    LMK.put(mat3DGold,     cyl(mcX - 0.65, mcZ, 13.0, 2.6, 0.36, 0.28, 10), -1);
+    LMK.put(mat3DGold,     cyl(mcX + 0.65, mcZ, 13.0, 2.6, 0.36, 0.28, 10), -1);
+    LMK.put(mat3DGold,     box(frame(mcX, mcZ, northAng), 0, 0, 15.2, 2.6, 0.45, 0.42), -1);
+
+    /* Sleek Brushed-Silver & Blue Cylindrical Vertical Monument Totem (exact Photo #1 foreground-left!) */
+    const [pyX, pyZ] = fPlaza.P(43.5, -8.8);
+    LMK.put(matAndesite,   cyl(pyX, pyZ, 0.14, 0.95, 1.35, 1.25, 16), -1);
+    LMK.put(matCoolGrey,   cyl(pyX, pyZ, 1.05, 10.4, 0.92, 0.88, 16), -1);
+    LMK.put(matRoxyCobalt, cyl(pyX, pyZ, 11.45, 1.95, 0.96, 0.96, 16), -1);
+    LMK.put(matRoxySkyRing, cyl(pyX, pyZ, 13.4, 0.48, 1.02, 0.82, 16), -1);
+    put3DText(mat3DWhite, 'ITC', pyX, 11.85, pyZ - 0.90, 0, -1, 0.78, 0.24, -1, 0.12);
+
+    /* Entry/Exit Parking Security Gatehouses + Red-White Barrier Arms (NW & NE access mouths!) */
+    for (const [gx, gz, yaw] of [[-2765.0, -1917.5, 0], [-2653.5, -1917.0, 0]]) {
+      const fg = frame(gx, gz, yaw);
+      LMK.put(matAndesite,    box(fg, 0, 0, 0.12, 2.4, 0.22, 2.8), -1);
+      LMK.put(matWhiteClean,  box(fg, 0, 0, 0.34, 1.9, 2.35, 2.2), -1);
+      LMK.put(matRoxyGlass,   box(fg, 0, 0, 1.25, 2.0, 1.05, 1.6), -1);
+      LMK.put(matRoxyCobalt,  box(fg, 0, 0, 2.68, 2.8, 0.32, 3.0), -1);
+      LMK.put(spbuRed,        box(fg, -2.6, 0, 1.05, 3.6, 0.12, 0.12), -1);
+      LMK.put(matWhiteClean,  box(fg, -1.7, 0, 1.05, 0.8, 0.14, 0.14), -1);
+      LMK.put(matWhiteClean,  box(fg, -3.5, 0, 1.05, 0.8, 0.14, 0.14), -1);
+    }
+
+    /* Plaza benches & warm pedestrian bollards */
+    for (const bx of [-30, -19, 19, 30]) {
+      const [wx, wz] = fPlaza.P(bx, -2.6);
+      putBench(wx, wz, northAng, 0.22);
+    }
 
     ctx.CUSTOM_STERILE_RECTS.push([-2774, -2652, -1929, -1905]);
     ctx.CUSTOM_NO_TREE_RECTS.push([-2774, -2652, -1929, -1905]);
@@ -316,43 +636,99 @@ export function initRoxyGrogol(ctx) {
   });
 
   /* ============================================================================
-     2. KOMPLEKS RUKO NIAGA ROXY MAS (9 blok ruko niaga ponsel & bank sekeliling ITC Roxy Mas)
+     2. KOMPLEKS RUKO NIAGA ITC ROXY MAS (Blok A–E), BANK BRI ROXY & MASJID JAMI AR-RAHMAT
+        Authentic Jakarta Roxy gadget-district 4-storey shophouses (NO garish cyan boxes!),
+        corporate Bank BRI Jakarta Roxy with 3D "BRI" lettering, & Masjid Jami Ar-Rahmat dome!
      ============================================================================ */
   const RUKO_BRANDS = [
-    ['ERAFONE · ROXY MAS', '#c81e1e', '#ffffff', '#fbbf24'],
-    ['TELKOMSEL GRAPARI',  '#b91c1c', '#ffffff', '#f8fafc'],
-    ['XIAOMI STORE ROXY',  '#ea580c', '#ffffff', '#fef08a'],
-    ['XL CENTER · GADGET', '#1d4ed8', '#ffffff', '#38bdf8'],
-    ['APPLE & ANDROID SVC','#0f172a', '#ffffff', '#38bdf8'],
-    ['BCA KCP ROXY MAS',   '#003d8f', '#ffffff', '#f59e0b'],
+    ['ERAFONE · ROXY MAS',      '#b91c1c', '#ffffff', '#fbbf24'],
+    ['XL CENTER · ROXY',        '#1d4ed8', '#ffffff', '#38bdf8'],
+    ['SERVICE iBOX · AASP',     '#0f172a', '#ffffff', '#38bdf8'],
+    ['TELKOMSEL GRAPARI',       '#c8102e', '#ffffff', '#f8fafc'],
+    ['RAKKIPANDA · GADGET',     '#1e293b', '#ffffff', '#f59e0b'],
+    ['XIAOMI EXCLUSIVE SVC',    '#ea580c', '#ffffff', '#fef08a'],
+    ['BCA KCP ROXY MAS',        '#003d8f', '#ffffff', '#f59e0b'],
+    ['OPPO & vivo SERVICE',     '#057a4b', '#ffffff', '#a7f3d0'],
   ];
-  ['w498780229', 'w498780255', 'w498780228', 'w498780358', 'w498780394', 'w498735825', 'w498735821', 'w498735818', 'w498735793'].forEach((rid, idx) => {
+  const RUKO_WALLS = [matRoxyCream, matWhiteClean, matRoxySand, matCoolGrey];
+  const RUKO_AWNS  = [matRoxyDeepTeal, matRoxyCrimson, matBriOrange, matRoxyCobalt];
+  ['w498780229', 'w498780255', 'w498780228', 'w498780358', 'w498780394', 'w498735825', 'w498735821', 'w498735818'].forEach((rid, idx) => {
     addDet(rid, ({ r, fid, ring, scaleR, cx, cz }) => {
       const H = r.h || 14;
-      const isOffice = rid === 'w498735793';
-      LMK.put(matAndesite, ext([scaleR(ring, 1.006)], 0, 1.1), fid);
-      LMK.put(isOffice ? matUntarTrav : matRoxySand, ext([scaleR(ring, 0.992)], 1.1, H), fid);
-      /* Selasar ruko lantai dasar gelap kaca + kanopi biru/merah */
-      LMK.put(matRoxyGlass, ext([scaleR(ring, 0.998)], 1.1, 4.0), fid);
-      LMK.put(idx % 2 === 0 ? matRoxyCobalt : matRoxyRed, ext([scaleR(ring, 1.045)], 4.0, 4.75), fid);
-      /* Jendela ruko 3–4 lantai + pilaster pemisah antar unit ruko */
-      for (let y = 5.4; y < H - 1.2; y += 3.4) {
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.002)], y, y + 1.85), fid);
-        LMK.put(w1Champ,    ext([scaleR(ring, 1.018)], y + 1.85, y + 2.25), fid);
+      const wallM = RUKO_WALLS[idx % RUKO_WALLS.length];
+      const awnM  = rid === 'w498735825' ? matBriOrange : RUKO_AWNS[idx % RUKO_AWNS.length];
+      LMK.put(matAndesite,  ext([scaleR(ring, 1.006)], 0, 0.9), fid);
+      LMK.put(wallM,        ext([scaleR(ring, 0.992)], 0.9, H), fid);
+      /* Recessed dark-glass ground retail bays + cantilevered metal shop awning */
+      LMK.put(matRoxyGlass, ext([scaleR(ring, 0.998)], 1.0, 3.9), fid);
+      LMK.put(awnM,         ext([scaleR(ring, 1.042)], 3.9, 4.55), fid);
+      /* Crisp 2F–4F ruko recessed window bands & concrete sun-shades */
+      for (let y = 5.3; y < H - 1.2; y += 3.35) {
+        LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.001)], y, y + 1.75), fid);
+        LMK.put(matWhiteClean, ext([scaleR(ring, 1.016)], y + 1.75, y + 2.08), fid);
       }
-      LMK.put(isOffice ? matRoxyCobalt : matRoxyTeal, ext([scaleR(ring, 1.028)], H - 0.5, H + 0.95), fid);
-      LMK.put(matAndesite, ext([scaleR(ring, 0.55)], H + 0.95, H + 2.2), fid);
+      /* Realistic charcoal-slate roof parapet + rooftop water tanks & AC condensers */
+      LMK.put(matDarkCharc,  hollowParapet(ring, H - 0.3, H + 0.85, 0.0, 0.65), fid);
+      LMK.put(matAndesite,   ext([safeInset(ring, 0.65) || scaleR(ring, 0.92)], H - 0.3, H + 0.05), fid);
+      LMK.put(matCoolGrey,   ext([scaleR(ring, 0.42)], H + 0.05, H + 1.35), fid);
+      LMK.put(matRoxyCobalt, cyl(cx + 2.2, cz - 1.5, H + 0.1, 1.65, 0.72, 0.72, 10), fid);
+      LMK.put(matRoxyCobalt, cyl(cx - 2.2, cz + 1.5, H + 0.1, 1.65, 0.72, 0.72, 10), fid);
       const es = longestEdges(ring, 12);
       for (const e of es.slice(0, 2)) {
-        const nU = Math.max(2, Math.floor(e.l / 5.5));
-        for (let k = 0; k <= nU; k++) LMK.put(matWhiteClean, box(e.fr, (k / nU) * e.l, -0.35, 1.1, 0.42, H - 1.0, 0.52), fid);
+        const nU = Math.max(2, Math.floor(e.l / 5.0));
+        for (let k = 0; k <= nU; k++) LMK.put(matWhiteClean, box(e.fr, (k / nU) * e.l, -0.32, 0.9, 0.38, H - 0.8, 0.46), fid);
       }
       if (es[0]) {
-        const [title, bg, fg, acc] = RUKO_BRANDS[idx % RUKO_BRANDS.length];
+        const [title, bg, fg, acc] = rid === 'w498735825' ? RUKO_BRANDS[5] : RUKO_BRANDS[idx % RUKO_BRANDS.length];
         const sMat = makeLabelSign(`roxyRukoSign_${idx}`, title, null, bg, fg, acc, 768, 160);
-        placeSignOnEdge(es[0], cx, cz, 5.2, Math.min(18, es[0].l * 0.52), 2.1, sMat, 1.25);
+        placeSignOnEdge(es[0], cx, cz, 4.95, Math.min(18, es[0].l * 0.54), 1.95, sMat, 1.18);
       }
     });
+  });
+
+  /* 2B. BANK BRI JAKARTA ROXY OFFICE BRANCH (w498735793, x: -2540..-2519, z: -1907.5..-1870.5, h: 22 m)
+         Sleek corporate BRI royal-blue glass & silver ACP fin office tower + TRUE 3D "BRI" lettering! */
+  addDet('w498735793', ({ r, fid, ring, scaleR, cx, cz }) => {
+    const H = r.h || 22.0;
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.012)], 0, 1.2), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 1.2, H), fid);
+    LMK.put(matRoxyGlass,  ext([scaleR(ring, 0.998)], 1.8, H - 2.2), fid);
+    for (let y = 4.8; y < H - 2.4; y += 3.6) {
+      LMK.put(matWhiteClean, ext([scaleR(ring, 1.012)], y, y + 0.52), fid);
+    }
+    /* Signature BRI Royal Blue Crown Band + Orange Accent Stripe */
+    LMK.put(matBriBlue,    ext([scaleR(ring, 1.018)], H - 2.6, H + 1.2), fid);
+    LMK.put(matBriOrange,  ext([scaleR(ring, 1.022)], H - 2.95, H - 2.55), fid);
+    LMK.put(matAndesite,   ext([scaleR(ring, 0.58)], H + 1.2, H + 2.8), fid);
+    /* Vertical silver architectural fins on all sides */
+    for (const e of edges(ring, 12)) {
+      const nB = Math.max(3, Math.floor(e.l / 4.2));
+      for (let k = 0; k <= nB; k++) LMK.put(matWhiteClean, box(e.fr, (k / nB) * e.l, -0.32, 1.2, 0.36, H - 3.6, 0.55), fid);
+    }
+    /* Porte-cochere blue-orange entrance canopy facing North (Jl. KH Hasyim Ashari) + TRUE 3D "BRI" letters! */
+    const fBri = frame(cx, -1907.5, 0);
+    LMK.put(matBriBlue,    box(fBri, 0, -2.6, 4.6, 12.5, 0.65, 5.2), fid);
+    LMK.put(matBriOrange,  box(fBri, 0, -5.2, 4.6, 12.6, 0.24, 0.24), fid);
+    for (const sx of [-5.2, 5.2]) LMK.put(matWhiteClean, cyl(cx + sx, -1912.2, 0.1, 4.55, 0.32, 0.30, 8), fid);
+    put3DText(mat3DWhite, 'BRI', cx, H - 1.95, -1907.8, 0, -1, 2.35, 0.52, fid, 0.16);
+    put3DText(mat3DWhite, 'BRI', cx - 10.6, H - 1.95, cz, -1, 0, 2.20, 0.48, fid, 0.16);
+  });
+
+  /* 2C. MASJID JAMI AR-RAHMAT (w492482608, x: -2463..-2445, z: -1870..-1855.5)
+         Authentic Jakarta neighborhood mosque: white plastered hall, emerald-green dome, golden crescent finial! */
+  addDet('w492482608', ({ fid, ring, scaleR, cx, cz }) => {
+    const H = 8.4;
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.03)], 0, 0.8), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 0.99)], 0.8, H), fid);
+    LMK.put(matSwEmerald,  ext([scaleR(ring, 1.02)], H - 0.8, H + 0.55), fid);
+    LMK.put(matRoxyGlass,  ext([scaleR(ring, 0.998)], 2.2, 5.8), fid);
+    /* Octagonal Drum + Ribbed Emerald Dome + Golden Finial Spire */
+    LMK.put(matWhiteClean, cyl(cx, cz, H + 0.5, 2.2, 5.2, 5.2, 8), fid);
+    const gDome = new THREE.SphereGeometry(5.1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    gDome.translate(cx, H + 2.6, cz);
+    LMK.put(matSwEmerald, gDome, fid);
+    LMK.put(goldM, cyl(cx, cz, H + 7.6, 2.4, 0.14, 0.04, 8), fid);
+    LMK.put(goldM, new THREE.SphereGeometry(0.32, 8, 8).translate(cx, H + 9.2, cz), fid);
   });
 
   /* ============================================================================
@@ -420,20 +796,21 @@ export function initRoxyGrogol(ctx) {
       LMK.put(matRoxySqLouver, box(fSq, lu, -1.25, 8.2, 8.8, 9.4, 1.4), fid);
       for (let ly = 9.0; ly < 17.2; ly += 1.15) LMK.put(matDarkCharc, box(fSq, lu, -2.0, ly, 8.6, 0.22, 0.28), fid);
     }
-    /* Papan Nama Merah ROXY SQUARE & PINTU UTAMA */
-    const matRoxySqSign = mkArchSign(1024, 224, 'roxySqSign', (c, w, h) => {
-      c.fillStyle = '#dfd3be'; c.fillRect(0, 0, w, h);
-      c.fillStyle = '#b91c1c'; c.fillRect(0, h - 18, w, 18);
-      c.fillStyle = '#b91c1c'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.font = '900 104px sans-serif'; c.fillText('ROXY SQUARE', w * 0.5, h * 0.44);
-      c.fillStyle = '#1e293b'; c.font = '700 36px sans-serif'; c.fillText('PINTU UTAMA · JL. KYAI TAPA', w * 0.5, h * 0.78);
-    }, 'vec3(1.0, 0.85, 0.80)', 1.55);
-    putArchSign(matRoxySqSign, 16.5, 3.4, fSq, 10.0, -9.1, 8.2, Math.PI);
-    putArchSign(matRoxySqSign, 24.0, 4.4, fSq, -24.0, -1.3, 21.8, Math.PI);
-    /* Palem & bangku sepanjang ramp depan Roxy Square */
+    /* TRUE 3D EXTRUDED CRIMSON-RED "ROXY SQUARE" LETTERING (ZERO flat generic billboard boxes, ZERO floating!) */
+    const [sqCanX, sqCanZ] = fSq.P(10.0, -9.0);
+    const sqNx = -fSq.v[0], sqNz = -fSq.v[1];
+    /* Canopy top fascia rail + flush-bolted 3D "ROXY SQUARE" letters */
+    LMK.put(matRoxySqCream, box(fSq, 10.0, -8.85, 7.50, 16.4, 2.35, 0.55), fid);
+    put3DText(mat3DRed, 'ROXY SQUARE', sqCanX, 7.95, sqCanZ, sqNx, sqNz, 1.48, 0.36, fid, 0.14);
+    /* Upper facade 3D "ROXY SQUARE" crimson channel letters anchored flush directly onto white terrace wall (ZERO protruding box!) */
+    const [sqTopX, sqTopZ] = fSq.P(-24.0, -0.52);
+    LMK.put(matWhiteClean, box(fSq, -24.0, 0.35, 19.3, 24.0, 3.4, 1.75), fid);
+    put3DText(mat3DRed, 'ROXY SQUARE', sqTopX, 20.05, sqTopZ, sqNx, sqNz, 2.28, 0.54, fid, 0.15);
+    /* Real wind-animated palms & benches along Roxy Square ramp */
+    ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
     for (const px of [-44, -26, -8, 26, 40]) {
       const [wx, wz] = fSq.P(px, -6.2);
-      putPalm(wx, wz, 0.2, 7.6, 2.35);
+      ctx.state.EXTRA_TREES.push([wx, wz, 3, 1.04, 0.70, 2]);
     }
     for (const bx of [-16, 2, 18]) {
       const [wx, wz] = fSq.P(bx, -5.2);
@@ -562,127 +939,11 @@ export function initRoxyGrogol(ctx) {
   }
 
   /* ============================================================================
-     5. UNIVERSITAS TARUMANAGARA (UNTAR KAMPUS 1 — 5 MENARA) — 1:1 FOTO (untar_1.jpg & untar_2.jpg):
-        - Curtain-wall kaca biru kobalt cemerlang dengan sky-box reses berbingkai putih bertingkat!
-        - Sayap samping travertine putih beriga vertikal beremblem segilima UNTAR
-        - Gedung J & L bergabel pediment segitiga klasik putih + logo segilima UNTAR (untar_2.jpg)
-        - Jembatan udara penghubung antar gedung + plaza bendera mahasiswa!
+     5. UNIVERSITAS TARUMANAGARA (UNTAR KAMPUS 1):
+        Dipindah penuh & direkonstruksi foto-verifikasi tunggal di grogol-trisakti-untar.js
+        (Gedung Utama 74m + sayap layar miring + 4 sky-box + 3D UNTAR + Gedung P atap lengkung biru +
+         Graha Swara + J&L pediment + Gedung K + Gedung R + 6 skybridge terjangkar + T-Space Plaza)!
      ============================================================================ */
-  const drawUntarCrest = (c, cx, cy, R) => {
-    c.save(); c.translate(cx, cy);
-    c.beginPath();
-    for (let i = 0; i < 5; i++) {
-      const a = -Math.PI * 0.5 + (i / 5) * Math.PI * 2;
-      const px = Math.cos(a) * R, py = Math.sin(a) * R;
-      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    c.closePath();
-    c.fillStyle = '#f8fafc'; c.fill();
-    c.lineWidth = Math.max(4, R * 0.08); c.strokeStyle = '#1e293b'; c.stroke();
-    c.fillStyle = '#1e293b';
-    c.beginPath(); c.arc(0, R * 0.06, R * 0.42, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#f8fafc';
-    c.beginPath(); c.arc(0, R * 0.06, R * 0.20, 0, Math.PI * 2); c.fill();
-    c.restore();
-  };
-
-  const matUntarMainSign = mkArchSign(1024, 224, 'untarMainSign', (c, w, h) => {
-    c.fillStyle = '#11589c'; c.fillRect(0, 0, w, h);
-    drawUntarCrest(c, 132, h * 0.5, 76);
-    c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '900 108px sans-serif'; c.fillText('UNTAR', w * 0.56, h * 0.44);
-    c.fillStyle = '#dbeafe'; c.font = '700 32px sans-serif'; c.fillText('UNIVERSITAS TARUMANAGARA · KAMPUS 1', w * 0.56, h * 0.80);
-  }, 'vec3(0.88, 0.95, 1.0)', 1.75);
-
-  const matUntarCrestPanel = mkArchSign(512, 512, 'untarCrestPanel', (c, w, h) => {
-    c.fillStyle = '#e9e6df'; c.fillRect(0, 0, w, h);
-    c.strokeStyle = 'rgba(30,41,59,0.12)'; c.lineWidth = 4;
-    for (let x = 0; x < w; x += 32) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); }
-    drawUntarCrest(c, w * 0.5, h * 0.46, 170);
-  });
-
-  const buildUntarTower = (id, style) => {
-    addDet(id, ({ r, fid, ring, scaleR, cx, cz }) => {
-      const H = r.h || 66;
-      /* Podium dasar putih bersih + badan curtain-wall kaca biru kobalt */
-      LMK.put(matUntarTrav,  ext([scaleR(ring, 1.015)], 0, 5.2), fid);
-      LMK.put(matUntarBlueG, ext([scaleR(ring, 0.996)], 5.2, H), fid);
-      /* Grid spandrel halus per 2 lantai */
-      for (let y = 9.0; y < H - 1.5; y += 7.6) {
-        LMK.put(w1Champ, ext([scaleR(ring, 1.006)], y, y + 0.45), fid);
-      }
-      const es = longestEdges(ring, 16);
-      for (let ei = 0; ei < Math.min(2, es.length); ei++) {
-        const e = es[ei];
-        /* Sayap travertine putih vertikal di ujung sisi menara (persis untar_1.jpg!) */
-        LMK.put(matUntarTrav, box(e.fr, e.l * 0.88, -0.7, 5.0, Math.min(14, e.l * 0.22), H - 1.0, 2.2), fid);
-        /* Menara tangga louver kaca di samping sayap putih */
-        LMK.put(matRoxySqLouver, box(e.fr, e.l * 0.72, -0.95, 5.2, 6.2, H - 5.5, 2.0), fid);
-        for (let ly = 8.0; ly < H - 2.0; ly += 3.8) {
-          LMK.put(matUntarTrav, box(e.fr, e.l * 0.72, -1.95, ly, 6.6, 0.42, 0.65), fid);
-        }
-        /* 4 Kotak Sky-Box Reses Berbingkai Putih Bertingkat (ciri khas arsitektur Gedung Utama UNTAR!) */
-        if (style === 'skybox') {
-          const slots = [
-            [0.14, 14.0], [0.42, 24.0], [0.24, 38.0], [0.54, 48.0]
-          ];
-          for (const [frac, sy] of slots) {
-            if (sy + 11 > H) continue;
-            const su = e.l * frac;
-            LMK.put(matUntarTrav, box(e.fr, su, -0.55, sy, 5.2, 10.6, 1.2), fid);
-            LMK.put(matDarkCharc, box(e.fr, su, -0.95, sy + 0.6, 4.0, 9.4, 0.65), fid);
-          }
-        }
-      }
-      /* Mahkota Atap: gaya pediment segitiga klasik (untar_2.jpg) untuk Gedung J&L, atau parapet modern untuk lainnya */
-      LMK.put(matUntarTrav, ext([scaleR(ring, 1.018)], H - 0.8, H + 1.4), fid);
-      if (style === 'pediment') {
-        /* Gable segitiga putih klasik beremblem UNTAR di atap! */
-        LMK.put(matUntarTrav, ext([scaleR(ring, 0.58)], H + 1.4, H + 5.2), fid);
-        LMK.put(matUntarTrav, ext([scaleR(ring, 0.42)], H + 5.2, H + 8.4), fid);
-        LMK.put(matUntarTrav, ext([scaleR(ring, 0.24)], H + 8.4, H + 11.2), fid);
-        if (es[0]) placeSignOnEdge(es[0], cx, cz, H + 4.8, 8.8, 8.8, matUntarCrestPanel, 2.2);
-      } else {
-        LMK.put(matAndesite,  ext([scaleR(ring, 0.44)], H + 1.4, H + 4.6), fid);
-        if (es[0]) {
-          /* Fix total logo overlap: papan utama UNTAR di sisi depan (es[0]), lambang terpisah bersih di sisi samping (es[1])! */
-          placeSignOnEdge(es[0], cx, cz, H - 3.2, Math.min(22, es[0].l * 0.42), 4.2, matUntarMainSign, 0.85);
-        }
-        if (es[1] && es[1].l >= 18) {
-          placeSignOnEdge(es[1], cx, cz, H - 5.2, 7.6, 7.6, matUntarCrestPanel, 0.92);
-        }
-      }
-    });
-  };
-  buildUntarTower('w518483241', 'skybox');   // Gedung M / Utama
-  buildUntarTower('w518483242', 'skybox');   // Gedung I (muka S. Parman)
-  buildUntarTower('w518483239', 'pediment'); // Gedung J & L (pediment klasik untar_2.jpg)
-  buildUntarTower('w518483240', 'modern');   // Gedung P
-  buildUntarTower('w518483234', 'modern');   // Gedung R
-
-  /* Jembatan udara kampus UNTAR (Gedung M <-> P, M <-> J/L, I <-> M) + Plaza Kampus */
-  {
-    const putSkybridge = (x, z, yaw, len, y0) => {
-      const fs = frame(x, z, yaw);
-      LMK.put(matUntarTrav,  box(fs, 0, 0, y0, len, 0.65, 4.6), -1);
-      LMK.put(matUntarBlueG, box(fs, 0, 0, y0 + 0.65, len, 3.2, 4.2), -1);
-      LMK.put(matUntarTrav,  box(fs, 0, 0, y0 + 3.85, len, 0.55, 4.8), -1);
-    };
-    putSkybridge(-4177.0, -1602.0, Math.PI * 0.5, 18.0, 14.0);
-    putSkybridge(-4177.0, -1602.0, Math.PI * 0.5, 18.0, 28.0);
-    putSkybridge(-4120.5, -1622.0, 0.0,           22.0, 18.0);
-    putSkybridge(-4224.0, -1604.0, 0.0,           14.0, 16.0);
-    /* Plaza mahasiswa UNTAR dengan tiang bendera, palem, & bangku */
-    const fUPlaza = frame(-4155.0, -1602.0, 0);
-    LMK.put(matPlazaStone, box(fUPlaza, 0, 0, 0.06, 36.0, 0.14, 15.0), -1);
-    LMK.put(spireM, cyl(-4155.0, -1602.0, 0.2, 13.5, 0.14, 0.07, 8), -1);
-    LMK.put(spbuRed, box(fUPlaza, 1.3, 0, 12.1, 2.6, 0.9, 0.08), -1);
-    LMK.put(matWhiteClean, box(fUPlaza, 1.3, 0, 11.2, 2.6, 0.9, 0.08), -1);
-    for (const ux of [-13, -6, 6, 13]) {
-      putPalm(-4155 + ux, -1596.5, 0.2, 8.0, 2.3);
-      putBench(-4155 + ux, -1606.0, 0, 0.2);
-    }
-  }
 
   /* ============================================================================
      6. GRAND TROPIC SUITES HOTEL (w121716554, 88 m) — 1:1 FOTO (grand_tropic.jpg & grand_tropic_pool.jpg):
@@ -940,30 +1201,7 @@ export function initRoxyGrogol(ctx) {
     LMK.put(matDarkCharc,  box(fDom,  18.2, -5.2, 1.25, 1.76, 0.82, 1.56), -1);
   });
 
-  /* C. Balai Besar PPEI · Kementerian Perdagangan RI (w156926466 38 m + w156926462 15 m auditorium) */
-  addDet('w156926466', ({ r, fid, ring, scaleR, cx, cz }) => {
-    const H = r.h || 38;
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.015)], 0, 3.8), fid);
-    LMK.put(matUntarBlueG, ext([scaleR(ring, 0.996)], 3.8, H - 1.4), fid);
-    for (let y = 7.4; y < H - 1.4; y += 3.6) LMK.put(matUntarTrav, ext([scaleR(ring, 1.018)], y, y + 0.58), fid);
-    for (const e of edges(ring, 12)) {
-      const nF = Math.max(3, Math.floor(e.l / 5.5));
-      for (let k = 0; k <= nF; k++) LMK.put(matWhiteClean, box(e.fr, (k / nF) * e.l, -0.45, 3.8, 0.62, H - 4.2, 0.85), fid);
-    }
-    LMK.put(matRoxyCobalt, hollowParapet(ring, H - 1.4, H + 1.2, 0.25, 1.4), fid);
-    LMK.put(goldM,         hollowParapet(ring, H + 1.15, H + 1.65, 0.28, 0.85), fid);
-    LMK.put(matDarkCharc,  ext([safeInset(ring, 1.15)], H - 1.4, H - 0.35), fid);
-    const matPpeiSign = makeLabelSign('ppeiKemendagSign', 'PPEI · KEMENDAG RI', 'BALAI BESAR PELATIHAN EKSPOR', '#13315c', '#ffffff', '#eab308');
-    const es = longestEdges(ring, 14);
-    if (es[0]) placeSignOnEdge(es[0], cx, cz, H - 0.5, 20.0, 3.8, matPpeiSign, 1.35);
-  });
-  addDet('w156926462', ({ r, fid, ring, scaleR }) => {
-    const H = r.h || 15;
-    LMK.put(matUntarTrav,  ext([scaleR(ring, 0.994)], 0, H), fid);
-    for (const y of [4.2, 8.8]) LMK.put(w1SkyGlass, ext([scaleR(ring, 1.004)], y, y + 2.4), fid);
-    LMK.put(matRoxyCobalt, hollowParapet(ring, H - 0.4, H + 0.85, 0.22, 1.2), fid);
-    LMK.put(matTerra,      polyLimasan(scaleR(ring, 1.03), H + 0.75, 4.2, 0.35, 6.0, 4), fid);
-  });
+  /* C. Balai Besar PPEJP / IDDC Kemendag RI (w156926466 + w156926462) kini dikelola penuh di sparman-tomang-zone.js */
 
   /* D. Kantor Dukcapil Provinsi DKI Jakarta (w518483317, 24 m) */
   addDet('w518483317', ({ r, fid, ring, scaleR, cx, cz }) => {
@@ -1217,65 +1455,8 @@ export function initRoxyGrogol(ctx) {
     };
     const carMats = [matWhiteClean, matCoolGrey, matDarkCharc, matRoxyCobalt, matMaroon];
 
-    /* 1) ASTON KARTIKA GROGOL (KT-2, -3906, -1815) & HALAMAN BARAT/DEPAN YANG TADINYA KOSONG:
-          Taman bundar air mancur, pulau tanaman palem, semak tebal keliling, parkir tamu, bangku & lampu! */
-    {
-      // Pulau taman bundar + kolam air mancur di sisi depan-utara Aston (-3906, -1845)
-      LMK.put(matAndesite, cyl(-3906, -1845, 0.10, 0.42, 7.6, 7.8, 18), -1);
-      LMK.put(w1Pool,      cyl(-3906, -1845, 0.44, 0.18, 5.8, 5.8, 18), -1);
-      LMK.put(matWhiteClean, cyl(-3906, -1845, 0.58, 1.35, 0.85, 0.35, 10), -1);
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        putKtBush(-3906 + Math.cos(a) * 6.8, -1845 + Math.sin(a) * 6.8, 1.55, 0.98, k % 2 ? [0.18, 0.52, 0.20] : [0.68, 0.22, 0.34], 0.42);
-      }
-      // Taman lanskap + parkir tamu di pelataran barat luas antara Trisakti & Aston (-3965..-3934, -1835..-1785)
-      putKtPlanter(-3948, -1842, 20.0, 3.6, -0.068, true);
-      putKtPlanter(-3948, -1798, 18.0, 3.6, -0.068, true);
-      for (let k = 0; k < 5; k++) {
-        const px = -3962 + k * 5.8;
-        putKtCar(px, -1822, Math.PI * 0.5, carMats[k % carMats.length]);
-        LMK.put(matWhiteClean, box(frame(px + 2.8, -1822, 0), 0, 0, 0.15, 0.12, 0.03, 5.2), -1);
-        putKtLampBollard(px, -1836);
-      }
-      // Deretan semak besar + pohon pelindung + bangku membingkai kaki timur/selatan Aston
-      for (let x = -3932; x <= -3878; x += 6.5) {
-        putKtBush(x, -1800, 1.85, 1.25, [0.16, 0.47, 0.18]);
-        putKtBush(x, -1830, 1.55, 0.98, [0.20, 0.54, 0.22]);
-      }
-      for (const [tx, tz, sp] of [[-3962, -1844, 0], [-3936, -1842, 6], [-3962, -1800, 1], [-3934, -1796, 3], [-3878, -1844, 3]]) {
-        putKtProtTree(tx, tz, sp, 1.05);
-      }
-      putBench(-3918, -1842, 0, 0.18);
-      putBench(-3894, -1842, 0, 0.18);
-    }
-
-    /* 2) KAMPUS A UNIVERSITAS TRISAKTI (KT-1, -4240..-3980, -1842..-1800):
-          Pagar kompleks andesit+besi hitam, taman bulevar kampus, parkir mobil/motor, pergola & bangku mahasiswa! */
-    {
-      for (const [x0, x1] of [[-4245, -4175], [-4135, -4035]]) {
-        const xm = (x0 + x1) * 0.5, len = x1 - x0;
-        const zm = ktRoadZLocal(xm) + 24.5;
-        const fFn = frame(xm, zm, -0.068);
-        LMK.put(matAndesite,  box(fFn, 0, 0, 0.12, len, 0.72, 0.36), -1);
-        LMK.put(matDarkCharc, box(fFn, 0, 0, 1.65, len, 0.08, 0.08), -1);
-        for (let u = -len * 0.48; u <= len * 0.48; u += 4.2) {
-          const [px, pz] = fFn.P(u, 0);
-          LMK.put(matAndesite, box(fFn, u, 0, 0.12, 0.42, 1.78, 0.42), -1);
-          putKtBush(px, pz + 2.2, 1.95, 1.35, [0.16, 0.48, 0.19]);
-        }
-      }
-      // Taman mahasiswa & bangku di halaman depan Gedung S / T / C Trisakti
-      for (const [gx, gz] of [[-4120, -1820], [-4072, -1822], [-4015, -1815]]) {
-        putKtPlanter(gx, gz, 11.5, 3.2, -0.068, true);
-        putBench(gx - 3.0, gz + 3.0, 0, 0.18);
-        putBench(gx + 3.0, gz + 3.0, 0, 0.18);
-        putKtLampBollard(gx - 5.5, gz - 2.0);
-        putKtLampBollard(gx + 5.5, gz - 2.0);
-      }
-      for (const [tx, tz, sp] of [[-4145, -1824, 0], [-4095, -1826, 6], [-4038, -1828, 1], [-3996, -1822, 6]]) {
-        putKtProtTree(tx, tz, sp, 1.08);
-      }
-    }
+    /* 1 & 2) ASTON KARTIKA GROGOL & KAMPUS A TRISAKTI FORECOURTS:
+          Dipindah penuh ke grogol-trisakti-untar.js (ground-grammar terpadu + podium melengkung Idachi Fitness!). */
 
     /* 3) APARTEMEN GLORIA, BNI 46, PLAZA TOYOTA & HKBP PETOJO (KT-3, -3595..-3448):
           Planter perimeter keliling, semak lebat, parkir mobil tamu/nasabah, taman gereja & lampu taman! */
@@ -1364,32 +1545,9 @@ export function initRoxyGrogol(ctx) {
       for (const [bx, bz] of [[-3246, -1788], [-3214, -1788], [-3230, -1772], [-3230, -1804]]) putKtLampBollard(bx, bz, 0.42);
     }
 
-    /* 5) SEMAK PENEDUH BESAR KELILING TERMINAL GROGOL, BUS APRON, ASTON SOUTH COURTYARD & ROXY SQUARE (KT-2 & KT-5) */
+    /* 5) SEMAK PENEDUH BESAR KELILING TERMINAL GROGOL, BUS APRON & ROXY SQUARE (KT-2 & KT-5)
+          (Area selatan Aston Kartika kini terisi Podium Konferensi/Idachi Fitness & Rooftop Pool di grogol-trisakti-untar.js!) */
     {
-      // Aston Kartika / Trisakti South Landscaped Garden Courtyard (-3954..-3898, -1794..-1748 — hilangkan pelataran krem kosong!)
-      const fAstS = frame(-3926, -1771, 0);
-      LMK.put(matAndesite, box(fAstS, 0, 0, 0.14, 34.0, 0.30, 26.0), -1);
-      LMK.put(w1Green,   box(fAstS, 0, 0, 0.40, 32.4, 0.12, 24.4), -1);
-      LMK.put(stoneLM,     box(fAstS, 0, 0, 0.46, 34.4, 0.08, 3.0), -1);
-      LMK.put(stoneLM,     box(fAstS, 0, 0, 0.46, 3.0, 0.08, 26.4), -1);
-      // Pergola taman teduh + bangku + lampu bollard
-      LMK.put(matDarkCharc, box(fAstS, 0, 0, 3.35, 9.2, 0.22, 6.2), -1);
-      for (const [du, dv] of [[-4.2, -2.7], [4.2, -2.7], [-4.2, 2.7], [4.2, 2.7]]) {
-        LMK.put(matDarkCharc, cyl(...fAstS.P(du, dv), 0.50, 2.85, 0.14, 0.12, 6), -1);
-      }
-      putBench(-3926, -1768.5, 0, 0.52);
-      putBench(-3926, -1773.5, Math.PI, 0.52);
-      for (const [tx, tz, sp] of [
-        [-3940, -1780, 3], [-3912, -1780, 6], [-3940, -1762, 6], [-3912, -1762, 3],
-        [-3926, -1784, 11], [-3926, -1758, 11], [-3950, -1772, 3], [-3902, -1772, 6],
-      ]) putKtProtTree(tx, tz, sp, 1.08);
-      for (let bx = -3942; bx <= -3910; bx += 5.2) {
-        putKtBush(bx, -1783, 2.1, 1.35, [0.16, 0.49, 0.19], 0.46);
-        putKtBush(bx, -1759, 2.1, 1.35, [0.19, 0.53, 0.21], 0.46);
-      }
-      for (let k = 0; k < 5; k++) putKtCar(-3948, -1785 + k * 6.5, 0, carMats[k % carMats.length]);
-      for (const [lx, lz] of [[-3942, -1771], [-3910, -1771], [-3926, -1783], [-3926, -1759]]) putKtLampBollard(lx, lz, 0.46);
-
       // Terminal Grogol Bus Boarding Apron & 4 Parked TransJakarta/City Buses (-4024..-3962, -1930..-1898!)
       const fTgCan = frame(-3992, -1918, -0.068);
       LMK.put(matAndesite,  box(fTgCan, 0, 0, 0.14, 42.0, 0.24, 5.2), -1);
@@ -1425,6 +1583,151 @@ export function initRoxyGrogol(ctx) {
       for (let z = -1908; z <= -1856; z += 7.5) {
         putKtBush(-3192, z, 2.15, 1.45, [0.18, 0.50, 0.20]);
         putKtBush(-3045, z, 2.15, 1.45, [0.18, 0.50, 0.20]);
+      }
+    }
+
+    /* ========================================================================
+       9D) FULL ITC ROXY MAS PRECINCT, MOTORCYCLE PARKING SEA, RUKO PERTOKOAN
+           PARKING LANES, REAL JPO ROXY MAS, BUS SHELTERS & WEST CANAL GREENING!
+           (1:1 Match to Satellite Photo #2 & Street View Photos #1 & #3!)
+       ======================================================================== */
+    {
+      const putRoxyMoto = (x, z, yaw, colMat, y0 = 0.14) => {
+        const fm = frame(x, z, yaw);
+        LMK.put(matDarkCharc, box(fm, 0, 0, y0 + 0.12, 1.72, 0.36, 0.42), -1);
+        LMK.put(colMat,       box(fm, 0.15, 0, y0 + 0.48, 0.92, 0.44, 0.48), -1);
+        LMK.put(matDarkCharc, box(fm, -0.32, 0, y0 + 0.54, 0.65, 0.18, 0.40), -1);
+      };
+      const putRoxyBusShelter = (x, z, yaw, key, label) => {
+        const fb = frame(x, z, yaw);
+        LMK.put(matAndesite,     box(fb, 0, 0, 0.10, 9.2, 0.22, 3.0), -1);
+        LMK.put(spbuYel,         box(fb, 0, 1.32, 0.30, 8.8, 0.04, 0.24), -1);
+        LMK.put(matBusGlassRoxy, box(fb, -0.6, -1.05, 0.42, 6.2, 2.25, 0.09), -1);
+        for (const du of [-4.0, -1.2, 1.6, 4.0]) {
+          LMK.put(matDarkCharc,  box(fb, du, -1.05, 0.30, 0.15, 2.75, 0.15), -1);
+        }
+        LMK.put(matRoxyDeepTeal, box(fb, 0, 0.08, 3.02, 9.4, 0.18, 2.85), -1);
+        LMK.put(lbGlow,          box(fb, 0, 0.08, 2.92, 7.8, 0.08, 0.22), -1);
+        putBench(...fb.P(-0.8, -0.52), yaw, 0.32);
+        const sBus = makeLabelSign(key, 'BUS STOP · ROXY MAS', label, '#0f365c', '#ffffff', '#f0a818', 1024, 180);
+        putArchSign(sBus, 5.4, 0.68, fb, -0.2, 1.46, 3.22, 0);
+      };
+      const motoMats = [matDarkCharc, matRoxyRed, matWhiteClean, matRoxyCobalt, matCoolGrey];
+
+      /* 1) ICONIC ITC ROXY MAS WEST MOTORCYCLE PARKING SEA (52 motorcycles under dark shade canopies along x=-2767..-2762!) */
+      for (const [za, zb] of [[-1888, -1856], [-1846, -1808]]) {
+        const zm = (za + zb) * 0.5, zl = zb - za;
+        LMK.put(matAndesite,  box(frame(-2764.8, zm, 0), 0, 0, 0.10, 5.8, 0.10, zl), -1);
+        LMK.put(matDarkCharc, box(frame(-2764.8, zm, 0), 0, 0, 2.65, 5.2, 0.14, zl - 1.2), -1);
+        for (let z = za + 2; z <= zb - 2; z += 7.5) {
+          LMK.put(matCoolGrey, cyl(-2762.5, z, 0.16, 2.5, 0.08, 0.07, 6), -1);
+          LMK.put(matCoolGrey, cyl(-2767.0, z, 0.16, 2.5, 0.08, 0.07, 6), -1);
+        }
+        let mi = 0;
+        for (let z = za + 1.6; z <= zb - 1.6; z += 2.2) {
+          putRoxyMoto(-2763.5, z, 0.18,  motoMats[mi % motoMats.length]);
+          putRoxyMoto(-2766.0, z, -0.15, motoMats[(mi + 2) % motoMats.length]);
+          mi++;
+        }
+      }
+      /* 2 Modern Glass Bus Stop Shelters on Jl. Tanjung Selor (matching the 2 blue bus stop icons in Photo #2!) */
+      putRoxyBusShelter(-2787.2, -1886.0, -Math.PI * 0.5, 'busRoxySelorN', 'JL. TANJUNG SELOR · ITC ROXY MAS');
+      putRoxyBusShelter(-2782.0, -1812.0, -Math.PI * 0.5, 'busRoxySelorS', 'JL. TANJUNG SELOR · HARI HARI');
+
+      /* 2) ITC ROXY MAS EAST PARKING APRON + LUSH TREE STRIP SEPARATING XIAOMI SERVICE CENTER (Photo #2!) */
+      for (let z = -1896, k = 0; z <= -1842; z += 6.2, k++) {
+        putKtCar(-2652.2, z, 0.0, carMats[k % carMats.length]);
+        LMK.put(matWhiteClean, box(frame(-2652.2, z + 3.0, 0), 0, 0, 0.14, 4.6, 0.02, 0.10), -1);
+      }
+      /* Dense green tree & bush median strip along x = -2641.2 (clearly visible green stripe east of ITC in Photo #2!) */
+      for (let z = -1920, k = 0; z <= -1838; z += 9.5, k++) {
+        putKtProtTree(-2641.2, z, k % 2 === 0 ? 6 : 11, 1.08);
+        putKtBush(-2641.2, z + 4.2, 2.2, 1.45, [0.16, 0.48, 0.19]);
+        if (k % 2 === 0) putKtLampBollard(-2641.2, z - 2.2);
+      }
+      /* Front North entrance queued visitor cars & East corner parked vans */
+      for (const [cx0, cz0, yaw, mi] of [
+        [-2732, -1914.5, 0, 0], [-2724, -1914.5, 0, 1], [-2688, -1914.5, 0, 2], [-2680, -1914.5, 0, 3],
+        [-2752, -1914.5, 0.15, 4], [-2668, -1914.5, -0.1, 0],
+      ]) putKtCar(cx0, cz0, yaw, carMats[mi]);
+
+      /* 3) SOUTH LOADING DOCK & SERVICE APRON (-2745..-2705, -1793) */
+      for (let k = 0; k < 3; k++) {
+        const fx = -2738 + k * 9.5;
+        LMK.put(matWhiteClean, box(frame(fx, -1793.5, 0), 0, 0, 0.45, 5.8, 2.25, 2.35), -1);
+        LMK.put(matRoxyCobalt, box(frame(fx + 3.5, -1793.5, 0), 0, 0, 0.45, 1.85, 1.85, 2.20), -1);
+        LMK.put(matDarkCharc,  box(frame(fx + 0.5, -1793.5, 0), 0, 0, 0.14, 7.0, 0.35, 2.15), -1);
+      }
+
+      /* 4) (JPO Jl. KH Hasyim Ashari timur flyover sudah dirender 1:1 dari OSM asli tepat di x=-2538 depan Bank BRI — nol duplikasi!) */
+
+      /* 5) KOMPLEK RUKO NIAGA ITC ROXY MAS (JL. ROXY MAS PERTOKOAN) — POCKET PARK GROVE,
+            BANK BRI FORECOURT, MASJID COURTYARD & 38+ PARKED CARS/MOTORCYCLES ALONG SHOPHOUSE BAYS! */
+      /* Signature Lush Green Pocket Park Grove south-east of Xiaomi Exclusive Service Center (-2608, -1788, Photo #2!) */
+      LMK.put(matAndesite, cyl(-2608.0, -1788.0, 0.12, 0.30, 10.5, 10.2, 18), -1);
+      LMK.put(w1Green,     cyl(-2608.0, -1788.0, 0.38, 0.14, 9.6, 9.6, 18), -1);
+      for (const [tx, tz, sp] of [
+        [-2613, -1791, 6], [-2604, -1792, 0], [-2609, -1784, 1], [-2602, -1785, 11], [-2614, -1784, 3],
+      ]) putKtProtTree(tx, tz, sp, 1.18);
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2;
+        putKtBush(-2608 + Math.cos(a) * 7.8, -1788 + Math.sin(a) * 7.8, 2.35, 1.55, [0.16, 0.50, 0.19], 0.42);
+      }
+      putBench(-2608, -1798.5, 0, 0.20);
+      putBench(-2618.5, -1788, Math.PI * 0.5, 0.20);
+
+      /* Diagonal Ruko Niaga Parking Bays (cars + motorcycles lining Jl. Roxy Mas Pertokoan, Photo #2!) */
+      const rukoParkingRows = [
+        /* Along NE Ruko row north of Xiaomi / toward Bank BRI (z = -1913..-1870) */
+        [-2618, -1912.5, 0, 5, 6.2, 0],
+        [-2618, -1871.5, 0, 6, 6.2, 0],
+        [-2552, -1913.0, 0, 4, 6.2, 0], // Bank BRI Roxy front parking
+        /* Along diagonal Jl. Roxy Mas Pertokoan alleys south & southeast of ITC Roxy Mas */
+        [-2732, -1768.0, -0.56, 6, 6.8, -4.2],
+        [-2705, -1722.0, -0.56, 6, 6.8, -4.2],
+        [-2638, -1754.0,  0.98, 5, 4.2,  6.2],
+        [-2592, -1768.0,  0.98, 5, 4.2,  6.2],
+      ];
+      let rcIdx = 0;
+      for (const [sx, sz, yaw, count, dx, dz] of rukoParkingRows) {
+        for (let k = 0; k < count; k++) {
+          const px = sx + k * dx, pz = sz + k * dz;
+          putKtCar(px, pz, yaw, carMats[rcIdx % carMats.length]);
+          if (k % 2 === 1) putRoxyMoto(px + 2.4, pz - 1.4, yaw + 0.3, motoMats[rcIdx % motoMats.length]);
+          rcIdx++;
+        }
+      }
+      /* Masjid Jami Ar-Rahmat courtyard greenery & shade trees (-2464..-2444, -1874..-1852) */
+      for (const [tx, tz, sp] of [[-2465, -1871, 3], [-2444, -1871, 3], [-2465, -1855, 6], [-2444, -1855, 11]]) {
+        putKtProtTree(tx, tz, sp, 1.04);
+        putKtBush(tx, tz + 1.8, 1.85, 1.25, [0.16, 0.50, 0.19]);
+      }
+
+      /* 6) JL. KH. HASYIM ASHARI & WEST CANAL (KALI DURI / BANJIR KANAL BARAT) LUSH RIPARIAN GREENING! */
+      /* South & North sidewalk trees + thick roadside bushes along Jl. KH. Hasyim Ashari (x = -2760..-2455) */
+      for (let x = -2634, k = 0; x <= -2455; x += 14, k++) {
+        if (Math.abs(x + 2508) < 10) continue; // skip JPO stairs
+        putKtProtTree(x, -1926.5, k % 3 === 0 ? 3 : 11, 1.06);
+        putKtBush(x + 3.2, -1926.5, 2.35, 1.50, [0.17, 0.50, 0.19]);
+        putKtProtTree(x + 4, -1964.0, k % 2 === 0 ? 6 : 11, 1.08);
+        putKtBush(x, -1963.5, 2.25, 1.45, [0.16, 0.48, 0.18]);
+      }
+      /* Kali Duri & Jl. Tanjung Selor West Riparian Embankment (lush trees + bushes + canal railing, z = -1925..-1725!) */
+      for (let z = -1924, k = 0; z <= -1728; z += 13, k++) {
+        const tC = (z + 1924) / 196;
+        const cxD = -2805.0 + tC * 42.0; // tracks Kali Duri bank cleanly
+        putKtProtTree(cxD + 7.5, z, k % 2 === 0 ? 6 : 11, 1.12);
+        putKtBush(cxD + 7.0, z + 3.8, 2.75, 1.85, [0.15, 0.47, 0.18]);
+        putKtBush(cxD - 8.5, z,       2.55, 1.70, [0.17, 0.49, 0.19]);
+        if (k % 2 === 0) putKtProtTree(cxD - 9.2, z + 4.0, 1, 1.06);
+      }
+      /* Banjir Kanal Barat East Embankment (far left of Photo #2: lush green riverfront trees & bushes!) */
+      for (let k = 0; k <= 12; k++) {
+        const tB = k / 12;
+        const bx = -2968.0 + tB * 118.0;
+        const bz = -1910.0 + tB * 176.0;
+        putKtProtTree(bx, bz, k % 2 === 0 ? 6 : 0, 1.18);
+        putKtBush(bx + 3.5, bz - 2.5, 3.2, 2.1, [0.15, 0.46, 0.18]);
       }
     }
   }

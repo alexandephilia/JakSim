@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PLINTH_EMBED_Y } from '../arch/tectonic-kernel.js';
 import { mkCutoutWordmarkMat, mountLogoOnFrame } from './official-logos.js';
 
 /**
@@ -27,6 +28,7 @@ export function initScbdSiteKit(ctx, H) {
   } = ctx;
   const {
     matScbdDark, matScbdWhite, matScbdCream, matScbdSilver, matBlackGranite,
+    putFrame3DText, mat3DWhite,
   } = H;
 
   const fidKit = addFeat('m', {
@@ -181,6 +183,8 @@ export function initScbdSiteKit(ctx, H) {
   const matTactileYel  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd9b82c, roughness: 0.52, metalness: 0.04 }), 'scbdTcY', { scale: 0.44, wetK: 0.18 });
   const matKerbBlk     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.72, metalness: 0.04 }), 'scbdSKB', { scale: 0.40, wetK: 0.22 });
   const matKerbWht     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xebeae4, roughness: 0.62, metalness: 0.04 }), 'scbdSKW', { scale: 0.40, wetK: 0.20 });
+  const matKerbRed     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc42828, roughness: 0.62, metalness: 0.04 }), 'scbdSKR', { scale: 0.40, wetK: 0.20 });
+  const matGateNavy    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x0f3b7d, roughness: 0.34, metalness: 0.22 }), 'scbdGtN', { scale: 0.34, wetK: 0.16 });
   const matTentWhite   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf4f5f7, roughness: 0.36, metalness: 0.06 }), 'scbdTnW', { scale: 0.30, wetK: 0.14 });
   const matBoomRed     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd62626, roughness: 0.36, metalness: 0.12 }), 'scbdBmR', { scale: 0.42, wetK: 0.14 });
   const matHedgeDark   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x265422, roughness: 0.84, metalness: 0.0 }),  'scbdHdG', { scale: 0.46, wetK: 0.14 });
@@ -299,7 +303,8 @@ export function initScbdSiteKit(ctx, H) {
     }, { glow: 0.14, nightGlow: 1.10 });
     addFlatPanel(matHalteBejSign, 6.2, 1.15, fBej, 0, 2.12, 3.42, 0);
 
-    /* 3) White Tensioned-Membrane Security Drop-Off Canopies + Pos Satpam + Boom Barriers */
+    /* 3) Modern Cantilevered White-and-Navy SCBD Security Gatehouses + Pos Parkir + Boom Barriers
+          (replaces ConeGeometry tents! Includes GrandLucky Lot 12 entry parking gatehouse!) */
     const securityPosts = [
       [-2159.0, 4872.0, Math.PI * 0.5], // PCP West driveway (clear of w943484447!)
       [-2073.5, 4722.0, Math.PI * 0.5], // Equity Tower East arrival
@@ -307,23 +312,109 @@ export function initScbdSiteKit(ctx, H) {
       [-2294.0, 4802.0, 0.22],          // District 8 / Langham arrival
       [-1946.0, 4446.0, 0.0],           // Pacific Place North arrival
       [-2242.0, 4684.0, 0.18],          // Sequis / Energy East security drop-off
+      [-2418.0, 4852.0, 0.46],          // GrandLucky Lot 12 Parking Plaza entry gatehouse & ticket kiosk!
     ];
     for (const [sx, sz, sang] of securityPosts) {
       if (hitsDrive(sx, sz, 0.45) || inBld(sx, sz, 0.5)) continue;
-      synBoxes.push([sx - 4.0, sx + 4.0, sz - 4.0, sz + 4.0]);
+      synBoxes.push([sx - 4.4, sx + 4.4, sz - 4.0, sz + 4.0]);
       const fS = frame(sx, sz, sang);
-      LMK.put(matGranitePave, box(fS, 0, 0, 0.06, 6.4, 0.20, 3.2), fidKit);
-      LMK.put(matScbdWhite,   box(fS, -1.6, 0, 0.26, 2.1, 2.55, 1.9), fidKit);
-      LMK.put(matScbdDark,    box(fS, -1.6, 0, 1.15, 2.18, 1.05, 1.98), fidKit);
-      for (const [du, dv] of [[-2.9, -1.3], [2.9, -1.3], [-2.9, 1.3], [2.9, 1.3]]) {
-        LMK.put(matScbdWhite, cyl(fS.P(du, dv)[0], fS.P(du, dv)[1], 0.24, 3.55, 0.08, 0.07, 6), fidKit);
+      LMK.put(matGranitePave, box(fS, 0, 0, PLINTH_EMBED_Y, 6.8, 0.42, 3.3), fidKit);
+      /* Guardhouse booth: grounded white architectural base + wraparound dark tinted observation glass */
+      LMK.put(matScbdWhite,   box(fS, -1.65, 0, 0.26, 2.25, 1.05, 1.95), fidKit);
+      LMK.put(matScbdDark,    box(fS, -1.65, 0, 1.31, 2.10, 1.25, 1.82), fidKit);
+      LMK.put(matScbdWhite,   box(fS, -1.65, 0, 2.56, 2.30, 0.34, 2.02), fidKit);
+      /* Sleek cantilevered modern flat aluminum-and-navy SCBD gatehouse canopy (replaces ConeGeometry tent!) */
+      for (const [du, dv] of [[-2.95, -1.15], [-2.95, +1.15], [+0.25, -1.15], [+0.25, +1.15]]) {
+        LMK.put(matScbdDark, box(fS, du, dv, 0.24, 0.18, 3.25, 0.18), fidKit);
       }
-      const gTent = new THREE.ConeGeometry(4.2, 1.05, 4, 1, false).rotateY(Math.PI * 0.25 + fS.ry).scale(1.15, 0.72, 0.78).translate(sx, 4.15, sz);
-      LMK.put(matTentWhite, gTent.toNonIndexed(), fidKit);
-      LMK.put(matScbdDark, box(fS, 0.65, 0.85, 0.26, 0.42, 1.15, 0.36), fidKit);
+      LMK.put(matTentWhite,   box(fS, +0.25, 0, 3.45, 7.6, 0.44, 3.6), fidKit);
+      LMK.put(matGateNavy,    box(fS, +0.25, 0, 3.74, 7.7, 0.22, 3.68), fidKit);
+      LMK.put(matHaloLed,     box(fS, +0.25, 0, 3.36, 6.4, 0.08, 0.36), fidKit);
+      /* Automated ticket dispenser kiosk + striped boom barrier arm */
+      LMK.put(matGateNavy,    box(fS, +0.75, 0.85, 0.26, 0.46, 1.25, 0.38), fidKit);
+      LMK.put(matHaloLed,     box(fS, +0.75, 1.05, 1.08, 0.26, 0.24, 0.06), fidKit);
       for (let k = 0; k < 5; k++) {
-        LMK.put(k % 2 === 0 ? matBoomRed : matScbdWhite, box(fS, 1.2 + k * 0.72, 0.85, 0.96, 0.68, 0.11, 0.09), fidKit);
+        LMK.put(k % 2 === 0 ? matBoomRed : matScbdWhite, box(fS, 1.25 + k * 0.72, 0.85, 0.96, 0.68, 0.11, 0.09), fidKit);
       }
+    }
+
+    /* 3B) AUTHENTIC SCBD DIGITAL LED MONOLITH BILLBOARDS WITH SILVER "SCBD" TOP-LEFT HEADER TAB
+           (verified step_126_shot_3_scbd_totem_post.png photos #1, #4, #10, #11!) */
+    const matScbdMonoScreen = mkGantryMat(512, 256, (c, w, h) => {
+      const gr = c.createLinearGradient(0, 0, w, h);
+      gr.addColorStop(0, '#0a1c38'); gr.addColorStop(0.55, '#12386c'); gr.addColorStop(1, '#184b84');
+      c.fillStyle = gr; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#e6c258'; c.fillRect(28, 36, 84, 6);
+      c.fillStyle = '#f8fafc'; c.textAlign = 'left'; c.textBaseline = 'middle';
+      c.font = '800 44px "Helvetica Neue", Arial, sans-serif';
+      c.fillText('SCBD  JAKARTA', 28, 86);
+      c.fillStyle = '#9cd0f8'; c.font = '600 24px "Helvetica Neue", Arial, sans-serif';
+      c.fillText('SUDIRMAN CENTRAL BUSINESS DISTRICT', 28, 134);
+      c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(28, 168, w - 56, 56);
+      c.fillStyle = '#f4df96'; c.font = '700 22px "Helvetica Neue", Arial, sans-serif';
+      c.fillText('LOT 6-28  ·  PACIFIC PLACE  ·  ASHTA  ·  SCBD PARK', 44, 196);
+    }, { glow: 0.24, nightGlow: 1.65 });
+    const ledMonoliths = [
+      [-2040.0, 4740.0, Math.PI * 0.5], // Equity / Northway corner
+      [-1858.0, 4690.0, -0.35],         // Electronic City corner
+      [-1936.0, 4436.0, 0.15],          // Pacific Place / Sudirman approach
+      [-2356.0, 4778.0, 0.50],          // Bundaran / GrandLucky approach
+      [-2240.0, 4956.0, 0.22],          // District 8 / ASHTA gateway
+    ];
+    for (const [mx, mz, mang] of ledMonoliths) {
+      if (hitsDrive(mx, mz, 1.0) || inBld(mx, mz, 0.8)) continue;
+      synBoxes.push([mx - 3.8, mx + 3.8, mz - 2.4, mz + 2.4]);
+      const fL = frame(mx, mz, mang);
+      /* Heavy dark charcoal steel pedestal + cantilevered T-pylon LED cabinet */
+      LMK.put(matGranitePave, box(fL, 0, 0, PLINTH_EMBED_Y, 3.2, 0.48, 1.8), fidKit);
+      LMK.put(matScbdDark,    box(fL, 0, 0, 0.30, 1.35, 3.8, 0.95), fidKit);
+      LMK.put(matScbdDark,    box(fL, 0, 0, 3.85, 7.6, 4.15, 0.82), fidKit);
+      /* Signature brushed-silver "SCBD" top-left header tab crowning the LED monolith! */
+      LMK.put(matScbdSilver,  box(fL, -2.25, 0, 8.0, 3.1, 0.92, 0.84), fidKit);
+      putFrame3DText(fL, -2.25, +0.44, 8.18, +1, 'SCBD', 0.52, 0.10, mat3DWhite, fidKit, { track: 0.14 });
+      putFrame3DText(fL, -2.25, -0.44, 8.18, -1, 'SCBD', 0.52, 0.10, mat3DWhite, fidKit, { track: 0.14 });
+      addFlatPanel(matScbdMonoScreen, 7.0, 3.55, fL, 0, +0.43, 5.92, 0);
+      addFlatPanel(matScbdMonoScreen, 7.0, 3.55, fL, 0, -0.43, 5.92, Math.PI);
+    }
+
+    /* 3C) AUTHENTIC SCBD MATTE-BLACK DIRECTIONAL WAYFINDING TOTEMS (verified step_126_shot_3_scbd_totem_post.png bottom-left!) */
+    const matWayTotem = mkGantryMat(256, 512, (c, w, h) => {
+      c.fillStyle = '#181b20'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#d4dae2'; c.fillRect(24, 34, w - 48, 4);
+      c.fillStyle = '#f8fafc'; c.textAlign = 'left'; c.textBaseline = 'middle';
+      c.font = '800 32px "Helvetica Neue", Arial, sans-serif';
+      c.fillText('SCBD', 24, 72);
+      const rows = [['→', 'LOT 6-8', 'SCBD PARK'], ['↑', 'LOT 9-11', 'EQUITY · SEQUIS'], ['←', 'LOT 12-14', 'GRANDLUCKY'], ['↗', 'LOT 28', 'DISTRICT 8 · ASHTA']];
+      rows.forEach(([arr, lot, nm], idx) => {
+        const y = 148 + idx * 86;
+        c.fillStyle = '#f8fafc'; c.font = '800 40px "Helvetica Neue", Arial, sans-serif';
+        c.fillText(arr, 24, y);
+        c.fillStyle = '#e2c268'; c.font = '700 20px "Helvetica Neue", Arial, sans-serif';
+        c.fillText(lot, 76, y - 14);
+        c.fillStyle = '#eef2f6'; c.font = '600 18px "Helvetica Neue", Arial, sans-serif';
+        c.fillText(nm, 76, y + 14, w - 92);
+        c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(24, y + 40, w - 48, 2);
+      });
+    }, { glow: 0.10, nightGlow: 0.88 });
+    const wayTotems = [
+      [-2362, 4764, 0.45],  // Bundaran / GrandLucky
+      [-2212, 4740, 0.20],  // Fairgrounds / Energy
+      [-2044, 4690, 1.57],  // Equity / Underpass W
+      [-1962, 4742, 0.0],   // SCBD Park north entry
+      [-1868, 4722, 1.57],  // Electronic City / Capital
+      [-2050, 4882, 1.57],  // PCP / Lot 17
+      [-2272, 4964, 0.20],  // District 8 / ASHTA north
+      [-1948, 4634, 0.0],   // Pacific Place south promenade
+    ];
+    for (const [wx, wz, wang] of wayTotems) {
+      if (hitsDrive(wx, wz, 0.65) || inBld(wx, wz, 0.55)) continue;
+      synBoxes.push([wx - 1.0, wx + 1.0, wz - 1.0, wz + 1.0]);
+      const fW = frame(wx, wz, wang);
+      LMK.put(matGranitePave, box(fW, 0, 0, PLINTH_EMBED_Y, 1.15, 0.32, 0.65), fidKit);
+      LMK.put(matScbdDark,    box(fW, 0, 0, 0.16, 0.88, 2.75, 0.24), fidKit);
+      LMK.put(matScbdSilver,  box(fW, 0, 0, 2.91, 0.90, 0.08, 0.26), fidKit);
+      addFlatPanel(matWayTotem, 0.82, 2.45, fW, 0, +0.135, 1.56, 0);
+      addFlatPanel(matWayTotem, 0.82, 2.45, fW, 0, -0.135, 1.56, Math.PI);
     }
 
     /* 4) Fluted Concrete SCBD District Gateway Monolith Walls + Triple White Flagpoles */
@@ -528,10 +619,24 @@ export function initScbdSiteKit(ctx, H) {
     g.setIndex(idx);
     return g;
   })();
+  /* Multi-tiered organic clipped tropical boxwood shrub (replaces raw IcosahedronGeometry ball!) */
   const gTopiary = M([
-    col(new THREE.IcosahedronGeometry(0.58, 1).scale(1.08, 0.92, 1.08).translate(0, 0.55, 0).toNonIndexed(), [0.22, 0.48, 0.18]),
+    col(cy(0.62, 0.48, 0.42, 9, 0, 0.02, 0), [0.18, 0.42, 0.15]),
+    col(cy(0.50, 0.34, 0.38, 9, 0.06, 0.38, -0.04), [0.24, 0.50, 0.19]),
+    col(cy(0.32, 0.18, 0.26, 8, -0.04, 0.70, 0.05), [0.28, 0.56, 0.21]),
   ]);
   const gTreeCollar = col(cy(0.58, 0.56, 0.72, 12, 0, 0, 0), [0.14, 0.16, 0.19]);
+  /* Authentic SCBD 4-Post Dark-Timber/Steel Tree-Staking Frame (verified step_126_shot_3_scbd_totem_post.png!) */
+  const gTreeStake = M([
+    ...[[0.52, 0.52], [-0.52, 0.52], [0.52, -0.52], [-0.52, -0.52]].map(([dx, dz]) =>
+      col(bx(0.08, 2.25, 0.08, dx, 1.12, dz), [0.26, 0.19, 0.14])),
+    ...[0.72, 1.48, 2.12].flatMap(yy => [
+      col(bx(1.12, 0.07, 0.07, 0, yy, 0.52), [0.28, 0.20, 0.15]),
+      col(bx(1.12, 0.07, 0.07, 0, yy, -0.52), [0.28, 0.20, 0.15]),
+      col(bx(0.07, 0.07, 1.12, 0.52, yy, 0), [0.28, 0.20, 0.15]),
+      col(bx(0.07, 0.07, 1.12, -0.52, yy, 0), [0.28, 0.20, 0.15]),
+    ]),
+  ]);
 
   /* Natural botanical color palettes (realistic tropical Jakarta foliage, ZERO neon slop!) */
   const CANOPY_TINTS = [
@@ -549,7 +654,7 @@ export function initScbdSiteKit(ctx, H) {
     [1.08, 0.56, 0.78], // Bougainvillea tropical bloom accent
   ];
 
-  const royalPalms = [], canopyTrees = [], midPalms = [], lushBushes = [], heliconias = [], topiaries = [], treeCollars = [];
+  const royalPalms = [], canopyTrees = [], midPalms = [], lushBushes = [], heliconias = [], topiaries = [], treeCollars = [], treeStakes = [];
 
   const pushRoyal = (x, y, z, sc = 1.0, { skipGuard = false, minDist = 4.2 } = {}) => {
     if (!skipGuard) {
@@ -738,10 +843,9 @@ export function initScbdSiteKit(ctx, H) {
 
   /* ZONE 5: WEST SCBD, FAIRGROUNDS / ZORA, BUNDARAN SCBD, ENERGY, SEQUIS, DISCOVERY & GRANDLUCKY (Sat Photo #1!) */
   populateGreenBelt(-2395, -2165, 4580, 4815, { treeStep: 9.2, bushStep: 3.5, palmRatio: 0.22, canopyScale: 1.00, bushScale: 1.08 });
-  /* Bundaran SCBD Roundabout Center Island Lush Palms & Concentric Tropical Shrub Ring! */
+  /* Bundaran SCBD roundabout shrubs (palms routed cleanly to Stage-1 EXTRA_TREES inside scbd-district-env.js!) */
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2;
-    pushRoyal(-2335.0 + Math.cos(a) * 6.8, 0.24, 4754.0 + Math.sin(a) * 6.8, 0.86, { skipGuard: true });
     pushBush(-2335.0 + Math.cos(a + 0.5) * 9.5, 0.22, 4754.0 + Math.sin(a + 0.5) * 9.5, 1.10, { skipGuard: true, accent: true });
   }
 
@@ -757,10 +861,21 @@ export function initScbdSiteKit(ctx, H) {
      6) OSM-ROAD-DRIVEN REGIONAL BOULEVARD TREES, CONTINUOUS BUSH STRIPS,
         SCBD LED LAMPS, BENCHES, BINS & HYDRANTS (100% ALIGNED TO EVERY ROAD!)
      ========================================================================= */
+  /* Authentic SCBD Sculptural Twin Cross-Arm Street Lamp (verified step_106_shot_4_str.png!) */
   const gScbdLamp = M([
-    col(cy(0.11, 0.07, 9.2, 7, 0, 0, 0), [0.22, 0.24, 0.28]),
-    col(bx(2.1, 0.10, 0.12, 1.0, 9.15, 0), [0.24, 0.26, 0.30]),
-    col(bx(0.85, 0.08, 0.34, 1.85, 9.08, 0), [0.96, 0.92, 0.78]),
+    col(cy(0.12, 0.08, 9.6, 8, 0, 0, 0), [0.64, 0.67, 0.71]),
+    col(bx(0.08, 0.08, 2.2, 0, 7.6, 0), [0.68, 0.71, 0.75]),       // mid architectural cross-spar
+    col(bx(3.2, 0.09, 0.11, 0, 9.45, 0), [0.66, 0.69, 0.73]),      // twin top arms
+    col(bx(0.90, 0.09, 0.36, +1.55, 9.42, 0), [0.96, 0.93, 0.82]), // luminaire head E
+    col(bx(0.90, 0.09, 0.36, -1.55, 9.42, 0), [0.96, 0.93, 0.82]), // luminaire head W
+  ]);
+  /* Authentic SCBD Yellow-and-Black Striped Intersection Corner Bollard (verified step_4_shot_2.png!) */
+  const gYelBlkBollard = M([
+    col(cy(0.11, 0.11, 0.22, 10, 0, 0.00, 0), [0.11, 0.12, 0.14]),
+    col(cy(0.11, 0.11, 0.22, 10, 0, 0.22, 0), [0.92, 0.76, 0.12]),
+    col(cy(0.11, 0.11, 0.22, 10, 0, 0.44, 0), [0.11, 0.12, 0.14]),
+    col(cy(0.11, 0.11, 0.22, 10, 0, 0.66, 0), [0.92, 0.76, 0.12]),
+    col(cy(0.11, 0.10, 0.10, 10, 0, 0.88, 0), [0.11, 0.12, 0.14]),
   ]);
   const gBench = M([
     col(bx(2.0, 0.10, 0.52, 0, 0.46, 0), [0.60, 0.42, 0.26]),  // teak slat seat
@@ -783,7 +898,7 @@ export function initScbdSiteKit(ctx, H) {
     col(bx(0.38, 0.12, 0.34, +0.22, 0.88, 0), [0.86, 0.68, 0.16]),
   ]);
 
-  const bollards = [], scbdLamps = [], benches = [], hydrants = [], bins = [];
+  const bollards = [], yelBlkBollards = [], scbdLamps = [], benches = [], hydrants = [], bins = [];
 
   /* Walk EVERY vehicular road across SCBD core (x:-2450..-1665, z:4425..5155) and dress BOTH curbs automatically! */
   const inOpenParkingLot = (x, z) =>
@@ -821,7 +936,9 @@ export function initScbdSiteKit(ctx, H) {
           if (isPalmAve && h01(tx, tz, 32) < 0.55) {
             pushRoyal(tx, 0.15, tz, 0.92, { minDist: 6.2 });
           } else {
-            pushCanopy(tx, 0.15, tz, 0.94, { minDist: 6.8 });
+            if (pushCanopy(tx, 0.15, tz, 0.94, { minDist: 6.8 }) && isMajor && h01(tx, tz, 39) < 0.36) {
+              treeStakes.push([tx, 0.14, tz, roadYaw, 1, 1, 1]);
+            }
           }
         }
 
@@ -850,7 +967,7 @@ export function initScbdSiteKit(ctx, H) {
   /* =========================================================================
      7) PILLAR 5 (ANCILLARY): RAISED CREAM-TRAVERTINE PLANTERS & KANSTIN CURBS
      ========================================================================= */
-  const addPlanterStrip = (x0, z0, x1, z1, width = 1.6, hWall = 0.42, { withHedge = true, withHeliconia = false, withTopiary = false, withKerb = true } = {}) => {
+  const addPlanterStrip = (x0, z0, x1, z1, width = 1.6, hWall = 0.42, { withHedge = true, withHeliconia = false, withTopiary = false, withKerb = true, redKerb = false } = {}) => {
     const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
     if (L < 1.5) return;
     const fr = frame((x0 + x1) * 0.5, (z0 + z1) * 0.5, Math.atan2(dz, dx));
@@ -881,8 +998,9 @@ export function initScbdSiteKit(ctx, H) {
     }
     if (withKerb) {
       const nK = Math.max(2, Math.round(L / 1.25));
+      const altKerb = redKerb ? matKerbRed : matKerbBlk;
       for (let k = 0; k < nK; k++) {
-        LMK.put(k % 2 === 0 ? matKerbWht : matKerbBlk, box(fr, ((k + 0.5) / nK - 0.5) * L, width * 0.5 + 0.14, 0.14, L / nK - 0.04, 0.22, 0.24), fidKit);
+        LMK.put(k % 2 === 0 ? matKerbWht : altKerb, box(fr, ((k + 0.5) / nK - 0.5) * L, width * 0.5 + 0.14, 0.14, L / nK - 0.04, 0.22, 0.24), fidKit);
       }
     }
   };
@@ -896,7 +1014,8 @@ export function initScbdSiteKit(ctx, H) {
   addPlanterStrip(-2068, 4872, -2068, 4908, 2.2, 0.48, { withHedge: true, withHeliconia: true, withKerb: true });
   addPlanterStrip(-1906, 4642, -1886, 4628, 2.2, 0.42, { withHedge: true, withTopiary: true, withKerb: true });
   addPlanterStrip(-2074, 4698, -2074, 4742, 1.9, 0.46, { withHedge: true, withHeliconia: true, withKerb: true });
-  addPlanterStrip(-2026, 4634, -1992, 4640, 1.6, 0.40, { withHedge: true, withTopiary: true, withKerb: true });
+  addPlanterStrip(-2026, 4634, -1992, 4640, 1.6, 0.40, { withHedge: true, withTopiary: true, withKerb: true, redKerb: true });
+  addPlanterStrip(-1984, 4424, -1926, 4424, 1.6, 0.40, { withHedge: true, withTopiary: true, withKerb: true, redKerb: true }); // Pacific Place / One PP North Red-White Kanstin Boulevard!
   addPlanterStrip(-2028, 4676, -1972, 4676, 1.5, 0.38, { withHedge: true, withHeliconia: true, withKerb: true }); // Habitat Park NW border planter
   addPlanterStrip(-1948, 4676, -1894, 4676, 1.5, 0.38, { withHedge: true, withHeliconia: true, withKerb: true }); // Habitat Park NE border planter
   addPlanterStrip(-2320, 5130, -2280, 5136, 1.8, 0.44, { withHedge: true, withTopiary: true, withKerb: true });   // ASHTA Senopati frontage planter
@@ -962,6 +1081,11 @@ export function initScbdSiteKit(ctx, H) {
       LMK.put(matSigGreen, box(fSig, 3.8, 0.20, 5.58, 0.24, 0.24, 0.06), fidKit);
       LMK.put(matScbdDark, box(fSig, 2.8, 0, 5.75, 0.65, 0.72, 0.26), fidKit);
       LMK.put(matSigGreen, box(fSig, 2.8, 0.14, 5.88, 0.42, 0.46, 0.05), fidKit);
+      /* Authentic SCBD Yellow-and-Black Striped Corner Guard Bollards framing every traffic light pole (verified step_4_shot_2.png!) */
+      for (const [du, dv] of [[-0.85, -0.55], [+0.85, -0.55], [-0.85, +0.55], [+0.85, +0.55]]) {
+        const [bx0, bz0] = fSig.P(du, dv);
+        if (!hitsDrive(bx0, bz0, 0.25)) yelBlkBollards.push([bx0, 0.14, bz0, 0, 1, 1, 1]);
+      }
     }
   }
 
@@ -1107,7 +1231,9 @@ export function initScbdSiteKit(ctx, H) {
   spawnInstanced(gHeliconia,   matFoliage, heliconias,   { castShadow: false });
   spawnInstanced(gTopiary,     matVCol,    topiaries,    { castShadow: false });
   spawnInstanced(gTreeCollar,  matVCol,    treeCollars,  { castShadow: false });
+  spawnInstanced(gTreeStake,   matVCol,    treeStakes,   { castShadow: false });
   spawnInstanced(gBollard,     matVCol,    bollards,     { castShadow: false });
+  spawnInstanced(gYelBlkBollard, matVCol,  yelBlkBollards, { castShadow: false });
   spawnInstanced(gScbdLamp,    matVCol,    scbdLamps,    { castShadow: true });
   spawnInstanced(gBench,       matVCol,    benches,      { castShadow: false });
   spawnInstanced(gHydrant,     matVCol,    hydrants,     { castShadow: false });

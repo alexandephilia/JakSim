@@ -183,6 +183,14 @@ export function initSudirmanKuninganGatsu(ctx) {
   const logoPlazaSem    = mkOfficialLogoMat(ctx, 'plaza-semanggi', { mode: 'fascia', bg: '#181a22', accent: '#d8b056', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
 
   const hollowRim = (ring, y0, y1, oSc = 0.96, iSc = 0.88) => ext([scaleR(ring, oSc), [...scaleR(ring, iSc)].reverse()], y0, y1);
+  /* 4-wall hollow rectangular parapet (corner-trimmed so zero walls overlap or z-fight on rooftops!) */
+  const putHollowBoxParapet = (rf, y0, h, L, W, th, mat, fid) => {
+    LMK.put(mat, box(rf, 0, +(W * 0.5 - th * 0.5), y0, L, h, th), fid);
+    LMK.put(mat, box(rf, 0, -(W * 0.5 - th * 0.5), y0, L, h, th), fid);
+    const inW = Math.max(0.5, W - th * 2);
+    LMK.put(mat, box(rf, +(L * 0.5 - th * 0.5), 0, y0, th, h, inW), fid);
+    LMK.put(mat, box(rf, -(L * 0.5 - th * 0.5), 0, y0, th, h, inW), fid);
+  };
   const addCleanCrown = (ring, H, pMat, rimMat, fid, crownH = 5.0, oSc = 0.95, iSc = 0.87) => {
     LMK.put(pMat, hollowRim(ring, H - 0.5, H + crownH, oSc, iSc), fid);
     LMK.put(matSkRoof, ext([scaleR(ring, iSc + 0.01)], H - 0.5, H + 0.9), fid);
@@ -617,65 +625,66 @@ export function initSudirmanKuninganGatsu(ctx) {
       },
     });
 
-    /* A) GEDUNG BRI II (w120834549 — 143 m, exact 47.3 x 47.3 m square!) */
-    addDet('w120834549', ({ fid, cx, cz, ring }) => {
-      const H = 143;
+    /* A) GEDUNG BRI II (w120834549 — 143 m, exact 47.3 x 47.3 m square, ZERO coplanar rooftop faces!) */
+    addDet('w120834549', ({ fid, ring }) => {
       const rf = rectFrameOf(ring, [1, -1]); // +u = NE along Sudirman, +v = SE facing Jl. Sudirman!
       const L = Math.max(44, rf.L - 0.6), W = Math.max(44, rf.W - 0.6);
-      /* 1) Dark Mahogany-Brown Polished Granite 3-Story Podium (y=-0.15..14.4 m, bri2_pin.jpg!) */
-      LMK.put(matMoriGlass, box(rf, 0, 0, -0.15, L - 2.6, 8.2, W - 2.6), fid); // recessed pale-glass double-height colonnade
-      LMK.put(matBriMahog,  box(rf, 0, 0, 7.6, L + 0.3, 6.8, W + 0.3), fid);   // upper mahogany granite podium entablature
-      LMK.put(matSkSilver,  box(rf, 0, 0, 14.3, L + 0.6, 0.55, W + 0.6), fid); // crisp silver-granite water table
+      /* 1) Dark Mahogany-Brown Polished Granite 3-Story Podium (y=-0.15..14.0 m, bri2_pin.jpg!) */
+      LMK.put(matMoriGlass, box(rf, 0, 0, -0.15, L - 2.6, 8.0, W - 2.6), fid); // recessed pale-glass double-height colonnade
+      LMK.put(matBriMahog,  box(rf, 0, 0, 7.6, L + 0.3, 6.4, W + 0.3), fid);   // upper mahogany granite podium entablature (top 14.0)
+      LMK.put(matSkSilver,  box(rf, 0, 0, 14.0, L + 0.6, 0.80, W + 0.6), fid); // crisp silver-granite water table (14.0..14.8)
       // Colonnade piers around all 4 podium facades + signature 11 recessed dark square podium windows!
       for (let i = 0; i < 11; i++) {
         const u = ((i + 0.5) / 11 - 0.5) * (L - 5.2);
         const v = ((i + 0.5) / 11 - 0.5) * (W - 5.2);
         for (const sd of [-1, 1]) {
-          LMK.put(matAstraGlass, box(rf, u, sd * (W * 0.5 + 0.14), 9.4, 2.15, 2.55, 0.36), fid);
-          LMK.put(matAstraGlass, box(rf, sd * (L * 0.5 + 0.14), v, 9.4, 0.36, 2.55, 2.15), fid);
+          LMK.put(matAstraGlass, box(rf, u, sd * (W * 0.5 + 0.24), 9.4, 2.15, 2.55, 0.26), fid);
+          LMK.put(matAstraGlass, box(rf, sd * (L * 0.5 + 0.24), v, 9.4, 0.26, 2.55, 2.15), fid);
         }
       }
       for (let i = 0; i <= 7; i++) {
         const u = (i / 7 - 0.5) * (L - 1.6), v = (i / 7 - 0.5) * (W - 1.6);
         for (const sd of [-1, 1]) {
-          LMK.put(matBriMahog, box(rf, u, sd * (W * 0.5 - 0.4), -0.15, 1.35, 8.2, 1.35), fid);
-          LMK.put(matBriMahog, box(rf, sd * (L * 0.5 - 0.4), v, -0.15, 1.35, 8.2, 1.35), fid);
+          LMK.put(matBriMahog, box(rf, u, sd * (W * 0.5 - 0.4), -0.15, 1.35, 7.75, 1.35), fid);
+          LMK.put(matBriMahog, box(rf, sd * (L * 0.5 - 0.4), v, -0.15, 1.35, 7.75, 1.35), fid);
         }
       }
-      /* 2) Soaring Seamless Reflective Sky/Cobalt-Blue Curtain-Wall Shaft (y=14.8..126.5 m) */
-      LMK.put(matBriSkyGlass, box(rf, 0, 0, 14.8, L - 2.0, 111.7, W - 2.0), fid);
-      // Slender silver-grey granite corner piers + subtle horizontal silver spandrel accent lines every 4 floors
+      /* 2) Soaring Seamless Reflective Sky/Cobalt-Blue Curtain-Wall Shaft (y=14.8..121.8 m — stops cleanly below attic!) */
+      LMK.put(matBriSkyGlass, box(rf, 0, 0, 14.8, L - 2.0, 107.0, W - 2.0), fid);
+      // Slender silver-grey granite corner piers (stop cleanly at y=126.8 into parapet base — zero top-plane fighting!)
       for (const su of [-1, 1]) for (const sv of [-1, 1]) {
-        LMK.put(matSkSilver, box(rf, su * (L * 0.5 - 1.15), sv * (W * 0.5 - 1.15), 14.8, 2.35, 113.4, 2.35), fid);
+        LMK.put(matSkSilver, box(rf, su * (L * 0.5 - 1.15), sv * (W * 0.5 - 1.15), 14.8, 2.35, 112.0, 2.35), fid);
       }
-      for (let y = 26.0; y <= 118.0; y += 15.6) {
-        LMK.put(matSkSilver, box(rf, 0, 0, y, L - 1.75, 0.36, W - 1.75), fid);
+      for (let y = 26.0; y <= 116.0; y += 15.6) {
+        LMK.put(matSkSilver, box(rf, 0, 0, y, L - 1.72, 0.36, W - 1.72), fid);
       }
       /* 3) Signature Top-Floor Band of 11 White-Mullioned Square Attic Windows (y=121.8..126.8 m, bri2_pin.jpg!) */
-      LMK.put(matSkWhite, box(rf, 0, 0, 121.8, L - 1.4, 5.2, W - 1.4), fid);
+      LMK.put(matSkWhite, box(rf, 0, 0, 121.8, L - 1.4, 5.0, W - 1.4), fid);
       for (let i = 0; i < 11; i++) {
         const u = ((i + 0.5) / 11 - 0.5) * (L - 6.0);
         const v = ((i + 0.5) / 11 - 0.5) * (W - 6.0);
         for (const sd of [-1, 1]) {
-          LMK.put(matAstraGlass, box(rf, u, sd * (W * 0.5 - 0.62), 122.7, 2.2, 3.1, 0.36), fid);
-          LMK.put(matAstraGlass, box(rf, sd * (L * 0.5 - 0.62), v, 122.7, 0.36, 3.1, 2.2), fid);
+          LMK.put(matAstraGlass, box(rf, u, sd * (W * 0.5 - 0.54), 122.7, 2.2, 3.1, 0.30), fid);
+          LMK.put(matAstraGlass, box(rf, sd * (L * 0.5 - 0.54), v, 122.7, 0.30, 3.1, 2.2), fid);
         }
       }
-      LMK.put(matSkSilver, box(rf, 0, 0, 126.8, L - 0.9, 1.45, W - 0.9), fid);
-      /* 4) Stepped Silver-Blue Glass Mechanical Attic (y=128.0..135.5 m) + Clean Rooftop Deck */
-      LMK.put(matSkRoof,    box(rf, 0, 0, 127.6, L - 4.0, 0.9, W - 4.0), fid);
-      LMK.put(matMoriGlass, box(rf, 0, 0, 128.2, L * 0.80, 7.2, W * 0.80), fid);
-      LMK.put(matSkSilver,  box(rf, 0, 0, 134.8, L * 0.82, 1.15, W * 0.82), fid);
-      /* 5) Iconic Curved Red-Louvered Rooftop Sail / Crest (y=135.8..144.8 m, 1:1 bri2_pin.jpg — NO solid drum!) */
+      /* 4) Main Roof Deck (126.8..127.6 m) + TRUE Hollow 4-Wall Silver Parapet (126.8..128.6 m — 1.0m clear separation!) */
+      LMK.put(matSkRoof, box(rf, 0, 0, 126.8, L - 3.6, 0.80, W - 3.6), fid);
+      putHollowBoxParapet(rf, 126.8, 1.80, L - 0.9, W - 0.9, 1.35, matSkSilver, fid);
+      /* 5) Stepped Silver-Blue Glass Mechanical Attic (127.6..134.8 m) + Hollow Crown Parapet (134.8..136.4 m) */
+      LMK.put(matMoriGlass, box(rf, 0, 0, 127.6, L * 0.80, 7.2, W * 0.80), fid);
+      LMK.put(matSkRoof,    box(rf, 0, 0, 134.8, L * 0.78, 0.75, W * 0.78), fid);
+      putHollowBoxParapet(rf, 134.8, 1.60, L * 0.82, W * 0.82, 1.20, matSkSilver, fid);
+      /* 6) Iconic Curved Red-Louvered Rooftop Sail / Crest (plinth 135.55..136.45, ribs cleanly above 136.45..144.8!) */
+      LMK.put(matSkSilver, box(rf, 0, 0, 135.55, 29.2, 0.90, 4.2), fid);
       for (let k = -5; k <= 5; k++) {
         const t = k / 5;
-        const sailH = 2.6 + (1.0 - t * t) * 6.4;
-        LMK.put(matSkCrimson, box(rf, k * 2.55, 0, 135.8, 1.15, sailH, W * 0.54 * (1.0 - 0.28 * Math.abs(t))), fid);
+        const sailH = 2.4 + (1.0 - t * t) * 6.2;
+        LMK.put(matSkCrimson, box(rf, k * 2.55, 0, 136.45, 1.15, sailH, W * 0.54 * (1.0 - 0.28 * Math.abs(t))), fid);
       }
-      LMK.put(matSkSilver, box(rf, 0, 0, 135.8, 28.5, 0.85, 3.6), fid);
       /* Crisp BRI Logo mounted cleanly on SE (Jl. Sudirman) & NW mechanical attic faces */
-      mountLogoOnFrame(ctx, rf, 0, +(W * 0.41 + 0.16), 131.8, 18.0, 4.4, 0,       logoBri, { mat: matSkWhite, depth: 0.32, fid });
-      mountLogoOnFrame(ctx, rf, 0, -(W * 0.41 + 0.16), 131.8, 18.0, 4.4, Math.PI, logoBri, { mat: matSkWhite, depth: 0.32, fid });
+      mountLogoOnFrame(ctx, rf, 0, +(W * 0.40 + 0.22), 131.6, 18.0, 4.4, 0,       logoBri, { mat: matSkWhite, depth: 0.30, fid });
+      mountLogoOnFrame(ctx, rf, 0, -(W * 0.40 + 0.22), 131.6, 18.0, 4.4, Math.PI, logoBri, { mat: matSkWhite, depth: 0.30, fid });
     });
 
     /* B) GEDUNG BRI I (w120837226 — 95 m, 1:1 bri_tower_2025.jpg: Diagonal White Architectural Slice + Sky-Cobalt Glass!) */
@@ -686,24 +695,25 @@ export function initSudirmanKuninganGatsu(ctx) {
       /* Ground Granite Podium + Porte-Cochère */
       LMK.put(matBriMahog,    ext([scaleR(ring, 0.98)], -0.15, 10.5), fid);
       LMK.put(matBriSkyGlass, ext([scaleR(ring, 0.99)], 1.6, 8.6), fid);
-      LMK.put(matSkSilver,    box(rf, 0, W * 0.5 + 3.2, 5.2, 22.0, 0.55, 7.6), fid);
-      /* Main Vibrant Sky-Cobalt Reflective Curtain-Wall Tower (y=10.5..93.5 m) */
-      LMK.put(matBriSkyGlass, box(rf, 0, 0, 10.5, L, H - 12.0, W), fid);
+      LMK.put(matSkSilver,    box(rf, 0, W * 0.5 + 3.6, 5.2, 22.0, 0.55, 7.6), fid);
+      /* Main Vibrant Sky-Cobalt Reflective Curtain-Wall Tower (y=10.5..93.0 m) */
+      LMK.put(matBriSkyGlass, box(rf, 0, 0, 10.5, L, H - 12.5, W), fid);
       for (let y = 18.0; y <= H - 6.0; y += 7.8) {
         LMK.put(matSkSilver, box(rf, 0, 0, y, L + 0.35, 0.32, W + 0.35), fid);
       }
-      LMK.put(matSkSilver, box(rf, 0, 0, H - 2.0, L + 0.8, 2.2, W + 0.8), fid);
-      LMK.put(matSkRoof,   box(rf, 0, 0, H - 0.6, L - 2.8, 0.8, W - 2.8), fid);
-      /* Signature Renovated Sweeping Diagonal Pure-White Precast Triangular Facade Plane (1:1 bri_tower_2025.jpg!) */
+      /* Recessed Dark Roof Deck (93.0..94.0 m) + TRUE Hollow 4-Wall Silver Parapet (93.0..95.4 m — ZERO coplanar fighting!) */
+      LMK.put(matSkRoof, box(rf, 0, 0, H - 2.0, L - 2.6, 1.00, W - 2.6), fid);
+      putHollowBoxParapet(rf, H - 2.0, 2.40, L + 0.4, W + 0.4, 1.50, matSkSilver, fid);
+      /* Signature Renovated Sweeping Diagonal Pure-White Precast Triangular Facade Plane (clears parapet cleanly!) */
       const mkDiagSlab = (sv) => {
         const sh = new THREE.Shape();
         sh.moveTo(-L * 0.505, 10.4);
         sh.lineTo(+L * 0.505, 10.4);
-        sh.lineTo(+L * 0.505, H + 1.4);
-        sh.lineTo(-L * 0.14,  H + 1.4);
+        sh.lineTo(+L * 0.505, H + 1.0);
+        sh.lineTo(-L * 0.14,  H + 1.0);
         sh.lineTo(-L * 0.505, 10.4);
         const g = new THREE.ExtrudeGeometry(sh, { depth: 1.05, bevelEnabled: false });
-        g.translate(0, 0, sv > 0 ? W * 0.5 - 0.15 : -(W * 0.5 + 0.90));
+        g.translate(0, 0, sv > 0 ? W * 0.5 + 0.46 : -(W * 0.5 + 1.51));
         g.rotateY(rf.ry);
         g.translate(rf.cx, 0, rf.cz);
         return g.index ? g.toNonIndexed() : g;
@@ -712,17 +722,17 @@ export function initSudirmanKuninganGatsu(ctx) {
       LMK.put(matSkWhite, mkDiagSlab(-1), fid);
       /* Subtle horizontal architectural reveal grooves across the diagonal white precast face */
       for (let y = 20.0; y <= H - 4.0; y += 11.5) {
-        const frac = (y - 10.4) / (H + 1.4 - 10.4);
+        const frac = (y - 10.4) / (H + 1.0 - 10.4);
         const uLeft = -L * 0.505 + frac * (L * 0.365);
         const segW = L * 0.505 - uLeft;
         const uMid = (uLeft + L * 0.505) * 0.5;
         for (const sv of [-1, 1]) {
-          LMK.put(matSkSilver, box(rf, uMid, sv * (W * 0.5 + 0.92), y, segW, 0.24, 0.16), fid);
+          LMK.put(matSkSilver, box(rf, uMid, sv * (W * 0.5 + 1.56), y, segW, 0.24, 0.14), fid);
         }
       }
       /* Glowing Blue Square BRI Emblem right at the sharp white peak (bri_tower_2025.jpg top-left!) */
-      mountLogoOnFrame(ctx, rf, +L * 0.33, +(W * 0.5 + 1.02), H - 7.5, 8.2, 8.2, 0,       logoBriSq, { mat: matSkWhite, depth: 0.28, fid });
-      mountLogoOnFrame(ctx, rf, +L * 0.33, -(W * 0.5 + 1.02), H - 7.5, 8.2, 8.2, Math.PI, logoBriSq, { mat: matSkWhite, depth: 0.28, fid });
+      mountLogoOnFrame(ctx, rf, +L * 0.33, +(W * 0.5 + 1.62), H - 7.5, 8.2, 8.2, 0,       logoBriSq, { mat: matSkWhite, depth: 0.26, fid });
+      mountLogoOnFrame(ctx, rf, +L * 0.33, -(W * 0.5 + 1.62), H - 7.5, 8.2, 8.2, Math.PI, logoBriSq, { mat: matSkWhite, depth: 0.26, fid });
     });
 
     /* C) GEDUNG PARKIR BRI SUDIRMAN (w120834557 — 27 m, 7-Level White Precast Multi-Story Parking Deck!) */
@@ -785,9 +795,8 @@ export function initSudirmanKuninganGatsu(ctx) {
       LMK.put(matAstraGlass, ext([safeInset(ring, 1.8)],  4.8, 12.8), fid);
       LMK.put(matSkWhite,    ext([safeInset(ring, 0.45)], 11.8, 14.2), fid);
       LMK.put(matSkGreen,    ext([safeInset(ring, 2.2)],  13.8, 15.2), fid);
-      /* 2) Deep Recessed Dark-Bronze Glass Core (y=14.0..93.6 m, capped cleanly inside top visor!) */
-      LMK.put(matAstraGlass, box(rf, 0, 0, 14.0, L * 0.68, 79.6, W * 0.68), fid);
-      LMK.put(matSkWhite,    box(rf, 0, 0, 93.4, L * 0.66, 0.95, W * 0.66), fid);
+      /* 2) Deep Recessed Dark-Bronze Glass Core (y=14.0..92.6 m — cleanly below top visor 94.15!) */
+      LMK.put(matAstraGlass, box(rf, 0, 0, 14.0, L * 0.68, 78.6, W * 0.68), fid);
       /* 3) 8 Bold Cylindrical White Exterior Structural Columns (intiland_ext.jpg!) */
       for (const [cu, cv] of [
         [-L * 0.36, -W * 0.36], [0, -W * 0.40], [L * 0.36, -W * 0.36],
@@ -1453,9 +1462,9 @@ export function initSudirmanKuninganGatsu(ctx) {
       }
       /* Tall Solid White Side Service Core bearing the Green-Maroon Industrial Gear Emblem */
       LMK.put(matSkWhite, box(rf, -L * 0.44, 0, 10.0, 8.8, H - 9.0, W * 0.72), fid);
-      /* Crisp 3D KEMENTERIAN PERINDUSTRIAN Parapet Header Crown (y=88.5..94.5 m) */
-      LMK.put(matSkWhite, box(rf, 0, 0, H - 5.8, L + 0.4, 6.2, W + 0.4), fid);
-      LMK.put(matSkRoof,  box(rf, 0, 0, H - 0.6, L - 3.6, 0.8, W - 3.6), fid);
+      /* Crisp 3D KEMENTERIAN PERINDUSTRIAN Hollow Parapet Crown (y=88.5..94.6 m, recessed roof 91.8..93.0 m!) */
+      putHollowBoxParapet(rf, H - 5.8, 6.4, L + 0.4, W + 0.4, 1.85, matSkWhite, fid);
+      LMK.put(matSkRoof, box(rf, 0, 0, H - 2.2, L - 3.6, 1.2, W - 3.6), fid);
       mountLogoOnFrame(ctx, rf, 0, -(W * 0.5 + 0.35), H - 2.6, 36.0, 4.6, Math.PI, signKemenperin, { mat: matSkWhite, depth: 0.24, fid });
       mountLogoOnFrame(ctx, rf, 0, +(W * 0.5 + 0.35), H - 2.6, 36.0, 4.6, 0,       signKemenperin, { mat: matSkWhite, depth: 0.24, fid });
       mountLogoOnFrame(ctx, rf, -L * 0.5 - 0.35, 0, H - 16.0, 9.6, 9.6, -Math.PI * 0.5, signKemenGear, { mat: matSkWhite, depth: 0.22, fid });
@@ -1471,9 +1480,9 @@ export function initSudirmanKuninganGatsu(ctx) {
       LMK.put(matAstraGlass, ext([safeInset(ring, 1.35)], 3.2, H - 2.0), fid);
       /* White Classical Fluted Pilasters + Dentil Cornice Frieze (balai_kartini.jpg!) */
       addVerticalFins(rf, L - 0.8, W - 0.8, 3.0, H - 1.8, 15, 13, matSkWhite, fid, 1.15, 1.35);
-      LMK.put(matSkWhite,    ext([safeInset(ring, 0.05)], H - 2.0, H + 0.45), fid);
-      LMK.put(matRimWarm,    ext([safeInset(ring, 0.02)], H - 2.25, H - 2.0), fid); // subtle classical warm uplighting band
-      LMK.put(matSkRoof,     ext([safeInset(ring, 1.8)],  H - 0.8, H + 0.15), fid);
+      LMK.put(matSkWhite,    hollowParapet(ring, H - 2.0, H + 0.65, 0.0, 1.85), fid);
+      LMK.put(matRimWarm,    hollowParapet(ring, H - 2.28, H - 2.0, 0.02, 0.55), fid); // subtle classical warm uplighting band
+      LMK.put(matSkRoof,     ext([safeInset(ring, 1.80)], H - 1.4, H - 0.55), fid);
       /* Pointed Pyramid Glass/White Roof Lantern over Main Ballroom + Classical Front Triangular Pediment! */
       const gPyr = new THREE.ConeGeometry(Math.min(L, W) * 0.34, 6.8, 4);
       gPyr.rotateY(rf.ry + Math.PI * 0.25);
@@ -1498,9 +1507,9 @@ export function initSudirmanKuninganGatsu(ctx) {
       /* Broad 3-Story White & Sapphire Exhibition Podium following exact 61-vertex OSM polygon */
       LMK.put(matSkWhite,    ext([safeInset(ring, 0.20)], -0.15, 4.0), fid);
       LMK.put(matGamaGlass,  ext([safeInset(ring, 1.0)],  4.0, 12.0), fid);
-      LMK.put(matSkWhite,    ext([safeInset(ring, 0.15)], 11.6, 14.2), fid);
-      LMK.put(matSmescoBlue, ext([safeInset(ring, 0.12)], 13.6, 14.5), fid);
-      LMK.put(matSkRoof,     ext([safeInset(ring, 1.8)],  13.2, 14.0), fid);
+      LMK.put(matSkWhite,    hollowParapet(ring, 11.6, 13.8, 0.0, 1.70), fid);
+      LMK.put(matSmescoBlue, hollowParapet(ring, 13.8, 14.7, 0.0, 1.65), fid);
+      LMK.put(matSkRoof,     ext([safeInset(ring, 1.65)], 12.6, 13.5), fid);
       /* Gold-Trimmed Pitched Glass Pediment 'UKM GALLERY' Entrance Podium facing North toward Jl. Gatot Subroto */
       LMK.put(matMoriGlass, box(rf, -14.0, -(rf.hW * 0.62), 0.0, 32.0, 12.6, 14.0), fid);
       LMK.put(w1Champ,      box(rf, -14.0, -(rf.hW * 0.62), 12.4, 34.0, 0.85, 15.2), fid);

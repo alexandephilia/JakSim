@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "sha256": "9659209222016ddd282cc9cc496139b3b4d30bbc369beb21d7830ecf4af87ca5",
+  "sha256": "4d678bc0000379e77e954e1d681db54a42cebf7fc0566a40c438ddd4d3862cc0",
   "ts": "2026-12-05T04:52:30.000Z",
   "slab": [
     -4450,
@@ -20,8 +20,8 @@
     "water": 256
   },
   "cityBakes": {
-    "coreBytesGz": 2112531,
-    "surfBytesGz": 14080638,
+    "coreBytesGz": 8595731,
+    "surfBytesGz": 21116908,
     "maps": {
       "ao": {
         "w": 1280,
@@ -42,6 +42,26 @@
         "w": 1024,
         "h": 1660,
         "format": "rgba8"
+      },
+      "envSdf": {
+        "w": 1409,
+        "h": 2284,
+        "format": "rgba8",
+        "extra": {
+          "g": 4
+        }
+      },
+      "terrainDem": {
+        "w": 1409,
+        "h": 2284,
+        "format": "rgba8",
+        "extra": {
+          "g": 4,
+          "minASL": 4.3,
+          "maxASL": 26.95,
+          "monasASL": 6.09,
+          "carveMaxM": 1.75
+        }
       },
       "surf": {
         "w": 1879,

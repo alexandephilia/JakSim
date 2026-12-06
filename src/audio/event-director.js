@@ -18,7 +18,7 @@ export const smoothstep = (e0, e1, x) => {
   return t * t * (3 - 2 * t);
 };
 export const lerp = (a, b, t) => a + (b - a) * t;
-export const safeNum = (v, fb = 0) => (Number.isFinite(v) ? v : fb);
+const safeNum = (v, fb = 0) => (Number.isFinite(v) ? v : fb);
 
 /** Safe AudioParam helpers: never throw RangeError or inject NaN into Web Audio automation queues. */
 export function safeSetValue(param, val, t) {

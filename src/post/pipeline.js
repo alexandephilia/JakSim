@@ -2895,9 +2895,15 @@ const GRADE = new ShaderPass({
       color = max(color, vec3(1e-10));
       color = clamp((log2(color) + 12.47393) / 16.50000, 0.0, 1.0);
       color = agxContrast(color);
-      /* AgX sculptural punch (1.20 + sat 1.20) -> richer diorama chroma & deeper clean shadows without crushing foliage */
-      color = pow(max(color, vec3(0.0)), vec3(1.20));
-      color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.20);
+      /* AgX look REAL: kontras berpivot di mid-grey 18% (encoded 0.50) -> highlight kena matahari NAIK, bayangan turun, midtone diam
+         (pow 1.20 lama menggelapkan midtone ~26% linear = sinar matahari terasa mati). Saturasi berbobot luminance:
+         bayangan 0.86 (bersih, tidak biru pekat/keruh) -> midtone ~1.03 -> area kena matahari 1.20 (vivid). Mode Cel tetap pakai look lama. */
+      vec3 cOld = pow(max(color, vec3(0.0)), vec3(1.20));
+      cOld = mix(vec3(dot(cOld, vec3(0.2126, 0.7152, 0.0722))), cOld, 1.20);
+      vec3 cNew = 0.50 + (color - 0.50) * 1.12;
+      float lN = dot(cNew, vec3(0.2126, 0.7152, 0.0722));
+      cNew = max(mix(vec3(lN), cNew, mix(0.86, 1.20, smoothstep(0.22, 0.62, lN))), vec3(0.0));
+      color = mix(cNew, cOld, uCel);
       color = AgXOutsetMatrix * color;
       color = pow(max(vec3(0.0), color), vec3(2.2));
       vec3 lin = clamp(LINEAR_REC2020_TO_LINEAR_SRGB * color, 0.0, 1.0);
@@ -3018,7 +3024,7 @@ const GRADE = new ShaderPass({
           log2(max(lum(texture2D(tDiffuse, clamp(vUv + vec2(-cr.x, -cr.y), vec2(0.001), vec2(0.999))).rgb) * uExp, 1e-5))
         ) * 0.25;
         float clarK = (0.10 + 0.035 * dayG) * (1.0 - 0.42 * farC) * rW * (1.0 - uWet * 0.4) * (1.0 - bMix * 0.85);
-        hdrReal *= clamp(exp2((log2(l0) - lb) * clarK), 0.88, 1.18);
+        hdrReal *= clamp(exp2((log2(l0) - lb) * clarK), 0.94, 1.18); /* lantai 0.94: tidak ada halo gelap di tepi fasad kena matahari */
         if (farC > 0.005) {
           float lc = max(lum(hdrReal), 1e-5), gk = 0.03 * farC * dayG * rW * (1.0 - uWet * 0.5);
           hdrReal *= clamp(pow(lc / 0.26, gk), 0.90, 1.14);
@@ -3026,7 +3032,7 @@ const GRADE = new ShaderPass({
         /* [AESTHETIC D] SPLIT TONING HALUS */
         float key = smoothstep(-5.0, 0.8, log2(max(lum(hdrReal), 1e-5)));
         vec3 sunH = hueOf(max(uSunCol, vec3(1e-4))), skyH = hueOf(max(uAmbCol, vec3(1e-4)));
-        float sH = (0.015 + 0.035 * uWarm) * dayG * rW, sS = (0.04 + 0.035 * dayG + 0.02 * uWarm) * rW;
+        float sH = (0.015 + 0.035 * uWarm) * dayG * rW, sS = (0.026 + 0.023 * dayG + 0.013 * uWarm) * rW; /* tint langit di bayangan -35% -> bayangan bersih, tidak dicat biru */
         vec3 tint = mix(vec3(1.0), skyH, (1.0 - key) * (1.0 - key) * sS) * mix(vec3(1.0), sunH, key * key * sH);
         hdrReal *= tint / max(lum(tint), 1e-4);
       }
@@ -3065,7 +3071,7 @@ const GRADE = new ShaderPass({
       /* [FINAL OPTICS] Top scrim darkening + subtle radial vignette + integer-pixel film grain + anti-banding dither (fused into GRADE!) */
       disp *= 1.0 - 0.48 * scTilt * scTilt;
       { vec2 qV = vUv - 0.5;
-        disp *= 1.0 - 0.28 * smoothstep(0.36, 0.86, length(qV * vec2(uRes.x / max(uRes.y, 1.0), 1.0) * 0.9));
+        disp *= 1.0 - 0.18 * smoothstep(0.36, 0.86, length(qV * vec2(uRes.x / max(uRes.y, 1.0), 1.0) * 0.9));
         disp *= 1.0 + 0.028 * (_gH(floor(gl_FragCoord.xy)) - 0.5); }
       { vec2 fc = gl_FragCoord.xy + fract(uTime * 7.31) * vec2(113.0, 71.0);
         float n1 = ign(fc), n2 = ign(fc + vec2(37.0, 17.0));

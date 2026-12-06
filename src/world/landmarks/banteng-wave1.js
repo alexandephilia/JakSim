@@ -512,10 +512,10 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
       return { r, fid: BID.get(r.id) ?? -1, ring, baseRing, o, cx, cz, f: frame(cx, cz, o.a), scaleR };
     };
 
-    /* 1) INDONESIA-1 NORTH (w851599145, 303 m) & SOUTH (w851599144, 306 m) — Mercurio Design Lab:
-       sirip vertikal emas tepat di tepi poligon badan menara, 2 skybridge penghubung, mahkota kubus + Bola VIP Club (South) & helipad (North)! */
+    /* 1) INDONESIA-1 NORTH (w851599145) & SOUTH (w851599144) — now own:true bespoke in thamrin-cfd-showcase.js! */
     { const iN = getB('w851599145'), iS = getB('w851599144');
-      for (const T of [iN, iS]) if (T) {
+      if ((iN && iN.r.lm?.kind !== 'own') || (iS && iS.r.lm?.kind !== 'own')) {
+      for (const T of [iN, iS]) if (T && T.r.lm?.kind !== 'own') {
         const { f, o, r, fid, ring, cx, cz, scaleR } = T, H = r.h;
         for (const e of edges(ring, 4)) {
           for (const u of [0.5, e.l * 0.5, e.l - 0.5]) LMK.put(w1Champ, box(e.fr, u, -0.30, 16, 0.65, H - 15, 0.55), fid);
@@ -538,7 +538,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
           LMK.put(lbGlow, new THREE.TorusGeometry(cw * 0.30, 0.20, 6, 20).rotateX(Math.PI / 2).translate(cx, cy + ch + 0.45, cz), fid);
         }
       }
-      if (iN && iS) {
+      if (iN && iS && iN.r.lm?.kind !== 'own') {
         const dx = iS.cx - iN.cx, dz = iS.cz - iN.cz, dist = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
         const fBr = frame((iN.cx + iS.cx) / 2, (iN.cz + iS.cz) / 2, ang);
         LMK.put(w1SkyGlass, box(fBr, 0, 0, 14, dist * 0.72, 11, 13.5), iN.fid);
@@ -549,12 +549,12 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
         LMK.put(lbGlow, box(fBr, 0, 6.8, 66.2, dist * 0.72, 0.32, 0.32), iN.fid);
         LMK.put(lbGlow, box(fBr, 0, -6.8, 66.2, dist * 0.72, 0.32, 0.32), iN.fid);
       }
+      }
     }
 
-    /* 2) LUMINARY TOWER THAMRIN NINE (w851599140, 300 m) — KPF:
-       100% mengikuti tepi poligon r.topRing (ext + edges) -> sirip, setback sky-garden, & mahkota menempel presisi nol melayang! */
+    /* 2) LUMINARY TOWER THAMRIN NINE (w851599140) — now own:true bespoke in thamrin-nine-hi.js! */
     { const lum = getB('w851599140');
-      if (lum) {
+      if (lum && lum.r.lm?.kind !== 'own') {
         const { r, fid, ring, scaleR } = lum, H = r.h;
         for (const e of edges(ring, 5)) {
           const nF = Math.max(2, Math.floor(e.l / 6.5));
@@ -584,10 +584,9 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
       }
     }
 
-    /* 3) FIFTY SEVEN PROMENADE: SKY57 (w884084448, 201.6 m) & CITY57 (w884084449, 130 m) — Broadway Malyan:
-       pita lantai presisi ext(ring) + Sky Bridge penghubung tinggi dengan infinity sky pool & sky garden! */
+    /* 3) FIFTY SEVEN PROMENADE: SKY57 & CITY57 — now own:true bespoke in thamrin-cfd-showcase.js! */
     { const s57 = getB('w884084448'), c57 = getB('w884084449');
-      for (const T of [s57, c57]) if (T) {
+      for (const T of [s57, c57]) if (T && T.r.lm?.kind !== 'own') {
         const { r, fid, ring, scaleR } = T, H = r.h;
         const bandR = scaleR(ring, 1.028);
         for (let yh = 24; yh < H - 4; yh += 24) LMK.put(w1Champ, ext([bandR], yh, yh + 0.65), fid);
@@ -595,7 +594,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
         LMK.put(w1Champ, ext([crR], H, H + 3.8), fid);
         for (const e of edges(crR, 4)) LMK.put(lbGlow, box(e.fr, e.l / 2, -0.22, H + 3.3, e.l, 0.32, 0.28), fid);
       }
-      if (s57 && c57) {
+      if (s57 && c57 && s57.r.lm?.kind !== 'own') {
         const dx = c57.cx - s57.cx, dz = c57.cz - s57.cz, dist = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
         const fBr = frame((s57.cx + c57.cx) / 2, (s57.cz + c57.cz) / 2, ang);
         LMK.put(w1SkyGlass, box(fBr, 0, 0, 82, dist * 0.80, 7.2, 10.5), s57.fid);

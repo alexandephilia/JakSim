@@ -28,6 +28,7 @@ export default defineConfig({
           if (id.includes('node_modules/three')) return 'vendor-three';
           if (id.includes('node_modules/motion')) return 'vendor-motion';
           if (id.includes('/src/world-b/')) return 'world-b';
+          if (id.includes('/src/world/arch/')) return 'arch-kernel';
           if (id.includes('/src/world/landmarks/')) return 'city-landmarks';
           if (id.includes('/src/world/')) return 'city-world';
           if (id.includes('/src/sim/')) return 'city-sim';

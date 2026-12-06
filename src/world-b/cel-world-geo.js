@@ -1133,7 +1133,7 @@ export function createCelWorldGeo({
       if (!v.hasRp) continue;
       const px = v.rpx, pz = v.rpz;
       if (!inView(px, pz, 20)) continue;
-      const vKey = celVMesh[v.type] ? v.type : (v.type === 'container' ? 'truck' : 'car');
+      const vKey = celVMesh[v.type] ? v.type : (v.type === 'container' ? 'truck' : v.type === 'coach' ? 'bus' : 'car');
       const im = celVMesh[vKey];
       if (!im || _vCounts[vKey] >= im.instanceMatrix.count) continue;
       const k = _vCounts[vKey]++;

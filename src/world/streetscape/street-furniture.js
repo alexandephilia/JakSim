@@ -251,49 +251,95 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       col(bx(2.0, 0.08, 0.48, 0, 0.46, 0), [0.56, 0.38, 0.22]),
       ...[-0.8, 0.8].map(x => col(bx(0.08, 0.46, 0.42, x, 0.23, 0), DK)),
     ]),
-    /* SEMAK DAUN FISIK BOTANI (9 piringan ranting-daun leafAtlas bersilangan & melengkung + normal bola + self-AO interior -> NOL bola/icosahedron brokoli!) */
-    shrub: (() => {
-      const pos = [], nrm = [], uv = [], colA = [], idx = [];
-      const addCard = (cx, cy, cz, yaw, tilt, w, h, cell, ao) => {
-        const u0 = cell / ATLAS_N + 2 / (CELL * ATLAS_N), u1 = (cell + 1) / ATLAS_N - 2 / (CELL * ATLAS_N);
-        const cyw = Math.cos(yaw), syw = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt);
-        const rx = cyw, rz = -syw;
-        const ux = syw * st, uy = ct, uz = cyw * st;
-        const b = pos.length / 3;
-        const corners = [[-w * 0.5, -h * 0.5, u0, 0], [w * 0.5, -h * 0.5, u1, 0], [w * 0.5, h * 0.5, u1, 1], [-w * 0.5, h * 0.5, u0, 1]];
-        for (const [lx, ly, cu, cv] of corners) {
-          const px = cx + rx * lx + ux * ly, py = Math.max(0.02, cy + uy * ly), pz = cz + rz * lx + uz * ly;
-          pos.push(px, py, pz);
-          /* Normal melengkung keluar seperti tajuk bulat agar pencahayaan matahari & SSS terasa 3D organik */
-          let nx = px, ny = Math.max(0.18, py - 0.12), nz = pz;
-          const nl = Math.hypot(nx, ny, nz) || 1;
-          nrm.push(nx / nl, ny / nl, nz / nl);
-          uv.push(cu, cv);
-          const tipK = ao * (0.82 + 0.30 * Math.min(1, py / 0.85));
-          colA.push(tipK, tipK, tipK);
-        }
-        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    /* SEMAK DAUN FISIK BOTANI: 5 arketipe berangin (shrub dome, shrubBloom berbunga, shrubGrass rumput hias, shrubPucuk tajuk api bertingkat, shrubPalm palem/pakis kipas) */
+    ...(() => {
+      const mkShrubGeo = (buildFn) => {
+        const pos = [], nrm = [], uv = [], colA = [], idx = [];
+        const addCard = (cx, cy, cz, yaw, tilt, w, h, cell, ao, tint = [1, 1, 1]) => {
+          const u0 = cell / ATLAS_N + 2 / (CELL * ATLAS_N), u1 = (cell + 1) / ATLAS_N - 2 / (CELL * ATLAS_N);
+          const cyw = Math.cos(yaw), syw = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt);
+          const rx = cyw, rz = -syw;
+          const ux = syw * st, uy = ct, uz = cyw * st;
+          const b = pos.length / 3;
+          const corners = [[-w * 0.5, -h * 0.5, u0, 0], [w * 0.5, -h * 0.5, u1, 0], [w * 0.5, h * 0.5, u1, 1], [-w * 0.5, h * 0.5, u0, 1]];
+          for (const [lx, ly, cu, cv] of corners) {
+            const px = cx + rx * lx + ux * ly, py = Math.max(0.02, cy + uy * ly), pz = cz + rz * lx + uz * ly;
+            pos.push(px, py, pz);
+            let nx = px, ny = Math.max(0.18, py - 0.12), nz = pz;
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            nrm.push(nx / nl, ny / nl, nz / nl);
+            uv.push(cu, cv);
+            const tipK = ao * (0.82 + 0.30 * Math.min(1, py / 0.85));
+            colA.push(tipK * tint[0], tipK * tint[1], tipK * tint[2]);
+          }
+          idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+        };
+        buildFn(addCard);
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
+        g.setIndex(idx);
+        return g;
       };
-      /* 3 piringan skirt luar rendah miring 42° memeluk tanah */
-      for (let i = 0; i < 3; i++) {
-        const a = i * 2.0944 + 0.35;
-        addCard(Math.cos(a) * 0.24, 0.26, Math.sin(a) * 0.24, a + Math.PI * 0.5, 0.72, 0.86, 0.72, i % 2, 0.86);
-      }
-      /* 4 piringan daun silang vertikal-miring (membentuk siluet daun bergerigi nyata dari segala sudut!) */
-      for (let i = 0; i < 4; i++) {
-        const a = i * 0.7854 + 0.22;
-        addCard(Math.cos(a) * 0.12, 0.44, Math.sin(a) * 0.12, a, 0.28 * (i % 2 ? 1 : -1), 0.96, 0.82, (i + 1) % 2, 0.96);
-      }
-      /* 2 piringan mahkota kubah atas miring lembut (tertutup penuh di pandangan isometrik 35°!) */
-      addCard(0.05, 0.68, -0.04, 0.4, 1.24, 0.92, 0.88, 0, 1.06);
-      addCard(-0.06, 0.62, 0.06, 2.0, 1.18, 0.86, 0.82, 1, 1.02);
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
-      g.setIndex(idx);
-      return g;
+      return {
+        shrub: mkShrubGeo((addCard) => {
+          for (let i = 0; i < 3; i++) {
+            const a = i * 2.0944 + 0.35;
+            addCard(Math.cos(a) * 0.24, 0.26, Math.sin(a) * 0.24, a + Math.PI * 0.5, 0.72, 0.86, 0.72, i % 2, 0.86);
+          }
+          for (let i = 0; i < 4; i++) {
+            const a = i * 0.7854 + 0.22;
+            addCard(Math.cos(a) * 0.12, 0.44, Math.sin(a) * 0.12, a, 0.28 * (i % 2 ? 1 : -1), 0.96, 0.82, (i + 1) % 2, 0.96);
+          }
+          addCard(0.05, 0.68, -0.04, 0.4, 1.24, 0.92, 0.88, 0, 1.06);
+          addCard(-0.06, 0.62, 0.06, 2.0, 1.18, 0.86, 0.82, 1, 1.02);
+        }),
+        shrubBloom: mkShrubGeo((addCard) => {
+          for (let i = 0; i < 4; i++) {
+            const a = i * 1.5708 + 0.28;
+            addCard(Math.cos(a) * 0.25, 0.28, Math.sin(a) * 0.25, a + Math.PI * 0.5, 0.78, 0.92, 0.74, 0, 0.84, [0.76, 0.94, 0.76]);
+          }
+          for (let i = 0; i < 4; i++) {
+            const a = i * 0.7854 + 0.45;
+            addCard(Math.cos(a) * 0.14, 0.52, Math.sin(a) * 0.14, a, 0.38 * (i % 2 ? 1 : -1), 0.96, 0.82, i % 2 ? 4 : 5, 1.04, [1.14, 0.96, 1.04]);
+          }
+          addCard(0.04, 0.74, -0.03, 0.6, 1.15, 0.88, 0.84, 4, 1.08, [1.16, 0.98, 1.04]);
+        }),
+        shrubGrass: mkShrubGeo((addCard) => {
+          for (let i = 0; i < 6; i++) {
+            const a = i * 1.0472 + 0.18;
+            addCard(Math.cos(a) * 0.16, 0.34, Math.sin(a) * 0.16, a + Math.PI * 0.5, 0.52, 0.72, 0.78, 7, 0.88 + (i % 2) * 0.10, [0.88, 1.08, 0.76]);
+          }
+          for (let i = 0; i < 3; i++) {
+            const a = i * 2.0944 + 0.5;
+            addCard(Math.cos(a) * 0.06, 0.48, Math.sin(a) * 0.06, a, 0.18, 0.64, 0.90, 7, 1.04, [0.94, 1.10, 0.82]);
+          }
+        }),
+        shrubPucuk: mkShrubGeo((addCard) => {
+          for (let i = 0; i < 4; i++) {
+            const a = i * 1.5708 + 0.2;
+            addCard(Math.cos(a) * 0.18, 0.36, Math.sin(a) * 0.18, a + Math.PI * 0.5, 0.42, 0.78, 0.76, 2, 0.84, [0.78, 0.98, 0.72]);
+          }
+          for (let i = 0; i < 4; i++) {
+            const a = i * 0.7854 + 0.55;
+            addCard(Math.cos(a) * 0.10, 0.72, Math.sin(a) * 0.10, a, 0.24 * (i % 2 ? 1 : -1), 0.66, 0.76, 2, 0.94, [0.96, 0.94, 0.72]);
+          }
+          addCard(0.0, 1.08, 0.0, 0.45, 0.20, 0.52, 0.64, 9, 1.08, [1.22, 0.72, 0.58]);
+          addCard(0.0, 1.06, 0.0, 2.02, 0.22, 0.50, 0.62, 9, 1.06, [1.20, 0.70, 0.56]);
+        }),
+        shrubPalm: mkShrubGeo((addCard) => {
+          for (let i = 0; i < 6; i++) {
+            const a = i * 1.0472 + 0.12;
+            addCard(Math.cos(a) * 0.22, 0.48, Math.sin(a) * 0.22, a + Math.PI * 0.5, 0.84, 0.92, 0.96, 3, 0.92 + (i % 2) * 0.08, [0.88, 1.04, 0.80]);
+          }
+          for (let i = 0; i < 3; i++) {
+            const a = i * 2.0944 + 0.65;
+            addCard(Math.cos(a) * 0.08, 0.74, Math.sin(a) * 0.08, a + Math.PI * 0.5, 0.46, 0.78, 0.88, 3, 1.06, [0.95, 1.08, 0.84]);
+          }
+        }),
+      };
     })(),
     planter: M([col(bx(1, 0.5, 1, 0, 0.25, 0), [0.62, 0.6, 0.56]), col(bx(0.9, 0.05, 0.9, 0, 0.5, 0), [0.32, 0.24, 0.16])]),
     bench: M([col(bx(1.8, 0.06, 0.45, 0, 0.45, 0), W), col(bx(1.8, 0.4, 0.05, 0, 0.72, -0.22), W), ...[-0.75, 0.75].map(x => col(bx(0.06, 0.45, 0.45, x, 0.22, 0), DK))]),
@@ -347,6 +393,20 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     fence: M([col(bx(1, 1.5, 0.2, 0, 0.75, 0), W), col(bx(0.34, 1.9, 0.34, -0.5, 0.95, 0), W), col(bx(0.42, 0.1, 0.42, -0.5, 1.95, 0), W)]),
     rail: M([col(bx(1, 0.32, 0.08, 0, 1.08, 0), [0.75, 0.77, 0.78]), col(bx(0.1, 1.0, 0.1, -0.5, 0.5, -0.06), [0.5, 0.52, 0.54])]),
     stair: col(bx(1, 1, 1, 0, 0.5, 0), W), sep: col(bx(1, 1, 1, 0, 0.5, 0), W), turf: col(bx(1, 1, 1, 0, 0.5, 0), W),
+    pierShaft: col((() => { const g = new THREE.CylinderGeometry(0.56, 0.46, 1, 8).translate(0, 0.5, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })(), W),
+    pierHead: col((() => {
+      const sh = new THREE.Shape();
+      sh.moveTo(-0.5, -0.32); sh.lineTo(0.5, -0.32); sh.lineTo(0.5, 0.32); sh.lineTo(-0.5, 0.32); sh.closePath();
+      const g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 1 });
+      g.rotateX(-Math.PI / 2);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const t = Math.max(0, Math.min(1, p.getY(i)));
+        p.setX(i, p.getX(i) * (0.58 + 0.42 * t));
+        p.setZ(i, p.getZ(i) * (0.88 + 0.14 * t));
+      }
+      g.computeVertexNormals(); g.deleteAttribute('uv'); return g.toNonIndexed();
+    })(), W),
   };
   /* Shadow hanya untuk struktur besar (box/cyl/oct/shed/tent/pklTent/warung/gapura/poskam/car/roadCar/fence/stair/dirsign/cart/ojolHub); prop mikro pakai kontak GTAO (pangkas ~13.5M shadow tris!) */
   const idNum = id => {
@@ -359,19 +419,23 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     }
     return Math.abs(n);
   };
-  const LOD = { box: [1.2, 420, true], cyl: [1.4, 420, true], oct: [1.2, 420, true], car: [1.3, 420, true], roadCar: [1.2, 420, true], moto: [1.8, 420, false], roadMoto: [1.6, 420, false], pklTent: [1.0, 420, true], ojolHub: [1.3, 420, true], shrub: [0.95, 420, false], planter: [1.8, 420, false],
-    bench: [1.8, 420, false], bin: [2.0, 420, false], sign: [1.8, 420, false], nameplate: [2.0, 420, false], bollard: [2.2, 420, false], grate: [2.5, 420, false], cart: [1.2, 420, true], gapura: [0.85, 420, true], poskam: [0.95, 420, true], trash: [1.8, 420, false], shed: [1.1, 420, true], fence: [1.3, 420, true], rail: [1.8, 420, false], stair: [1.5, 420, true], sep: [2.0, 420, false], turf: [0, 840, false] };
+  const LOD = { box: [1.2, 420, true], cyl: [1.4, 420, true], oct: [1.2, 420, true], car: [1.3, 420, true], roadCar: [1.2, 420, true], moto: [1.8, 420, false], roadMoto: [1.6, 420, false], pklTent: [1.0, 420, true], ojolHub: [1.3, 420, true], shrub: [0.95, 420, false], shrubBloom: [0.95, 420, false], shrubGrass: [0.95, 420, false], shrubPucuk: [0.95, 420, false], shrubPalm: [0.95, 420, false], planter: [1.8, 420, false],
+    bench: [1.8, 420, false], bin: [2.0, 420, false], sign: [1.8, 420, false], nameplate: [2.0, 420, false], bollard: [2.2, 420, false], grate: [2.5, 420, false], cart: [1.2, 420, true], gapura: [0.85, 420, true], poskam: [0.95, 420, true], trash: [1.8, 420, false], shed: [1.1, 420, true], fence: [1.3, 420, true], rail: [1.8, 420, false], stair: [1.5, 420, true], sep: [2.0, 420, false], turf: [0, 840, false], pierShaft: [1.3, 420, true], pierHead: [1.3, 420, true] };
   const CAP = { car: T3(6000, 14000, 23500), roadCar: T3(4000, 8800, 14200), moto: T3(6000, 14000, 23000), roadMoto: T3(7400, 16200, 25500), shrub: T3(12000, 27000, 44000), grate: T3(6800, 17000, 27000), bollard: T3(5000, 12000, 20000), fence: T3(10000, 23500, 40000), box: T3(40000, 94000, 155000) };
   const I = {}; for (const k in U) I[k] = [];
   const add = (u, x, y, z, ang, sx, sy, sz, c) => I[u].push([x, y, z, ang, sx, sy, sz, c[0], c[1], c[2]]); // cap diterapkan saat render dengan penipisan merata (bukan potong urutan → bias wilayah)
   const CON = [0.74, 0.72, 0.68], STEEL = [0.6, 0.62, 0.64], CARC = [[0.92, 0.92, 0.9], [0.12, 0.13, 0.14], [0.62, 0.64, 0.66], [0.55, 0.08, 0.08], [0.15, 0.25, 0.45], [0.75, 0.72, 0.66], [0.3, 0.32, 0.34]];
 
-  /* ---- 1) pilar rinci (menggantikan balok polos): pile cap, kolom oktagonal, hammerhead, bantalan, talang ---- */
-  for (const [x, z, a, h, w] of PIERS) { const wc = Math.min(w, 3.2), cw = Math.max(wc * 1.9, w * 1.25), c = Math.cos(a), s = Math.sin(a), ox = -s, oz = -c; // (ox,oz) = arah melintang
-    add('box', x, 0, z, a, 3.0, 0.45, wc + 1.8, [0.66, 0.65, 0.62]); add('oct', x, 0.45, z, a, 1.5, h - 2.05, wc * 0.62, CON);
-    add('box', x, h - 1.6, z, a, 1.7, 0.6, cw * 0.7, CON); add('box', x, h - 1.0, z, a, 1.9, 1.0, cw, CON);
-    for (const sd of [-1, 1]) add('box', x + ox * sd * cw * 0.32, h, z + oz * sd * cw * 0.32, a, 0.6, 0.12, 0.6, DK);
-    add('cyl', x + ox * (wc * 0.31 + 0.12), 0.3, z + oz * (wc * 0.31 + 0.12), 0, 0.16, h - 1.3, 0.16, [0.3, 0.32, 0.34]); }
+  /* ---- 1) pilar rinci arsitektural: pile cap tertanam, kolom oktagonal melebar ke atas, hammerhead trapesium, bantalan, talang ---- */
+  for (const [x, z, a, h, w] of PIERS) {
+    const wc = Math.min(w, 3.2), cw = Math.max(wc * 1.75, w * 1.18), c = Math.cos(a), s = Math.sin(a), ox = -s, oz = -c;
+    const shaftH = Math.max(0.8, h - 1.56);
+    add('box', x, -0.22, z, a, 2.5, 0.65, wc + 1.1, [0.58, 0.57, 0.54]);
+    add('pierShaft', x, 0.43, z, a, 1.48, shaftH, wc * 0.62, CON);
+    add('pierHead', x, 0.43 + shaftH, z, a, 2.05, 1.25, cw, CON);
+    for (const sd of [-1, 1]) add('box', x + ox * sd * cw * 0.30, h + 0.04, z + oz * sd * cw * 0.30, a, 0.58, 0.14, 0.58, DK);
+    add('cyl', x + ox * (wc * 0.28 + 0.10), 0.3, z + oz * (wc * 0.28 + 0.10), 0, 0.14, Math.max(0.5, shaftH + 0.1), 0.14, [0.3, 0.32, 0.34]);
+  }
 
   /* ---- dek flyover & JPO (kanopi tangga mulus, bordes atas berkolom, lift kaca DKI, zero floating ends, hindari halte) ---- */
   const JPO_SG = [], JPO_SCAN = [], JPO_SLED = [], JM4 = new THREE.Matrix4(), JQ = new THREE.Quaternion(), JYv = new THREE.Vector3(0, 1, 0), JP = new THREE.Vector3(), JS1 = new THREE.Vector3(1, 1, 1);
@@ -438,6 +502,31 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     if (jpo) { const ri = ROADS.indexOf(rd), W = Math.max(w, 2.8), typ = r._jpoTyp || 'std';
       const onB2 = (x, z) => fastOnModb(x, z);
       const nearStop = (x, z) => fastNearStop(x, z, 7.8, 9.0);
+      const _noStairBoxes = ctx.CUSTOM_NO_STAIR_BOXES || [];
+      const inNoStair = (x, z, pad = 1.1) => {
+        for (let k = 0; k < _noStairBoxes.length; k++) {
+          const b = _noStairBoxes[k];
+          if (x >= b[0] - pad && x <= b[1] + pad && z >= b[2] - pad && z <= b[3] + pad) return true;
+        }
+        return false;
+      };
+      const spotClear = (x, z, rPad = 1.05, bPad = 1.25) =>
+        !roadNear(x, z, ri, rPad) && !nearStop(x, z) && !inNoStair(x, z, bPad) &&
+        !onB2(x, z) && !onB2(x + bPad, z) && !onB2(x - bPad, z) && !onB2(x, z + bPad) && !onB2(x, z - bPad);
+      const flightClear = (xA, zA, xB, zB, sW, rPad = 0.90, bPad = 1.05) => {
+        const dx = xB - xA, dz = zB - zA, len = Math.hypot(dx, dz);
+        if (len < 3.0) return false;
+        const nx = dz / len, nz = -dx / len, hw = sW * 0.48;
+        for (const f of [0.28, 0.52, 0.76, 1.0]) {
+          const px = xA + dx * f, pz = zA + dz * f;
+          if (!spotClear(px, pz, rPad, bPad)) return false;
+          for (const sd of [-1, 1]) {
+            const ex = px + nx * sd * hw, ez = pz + nz * sd * hw;
+            if (onB2(ex, ez) || inNoStair(ex, ez, 0.55) || (f >= 0.5 && roadNear(ex, ez, ri, rPad * 0.75))) return false;
+          }
+        }
+        return true;
+      };
       const STL = typ === 'dki' ? [0.18, 0.20, 0.23] : [0.24, 0.27, 0.31];
       const WHT = typ === 'dki' ? [0.74, 0.48, 0.26] : [0.90, 0.90, 0.89];
       const CRM = [0.93, 0.91, 0.87], GRY = [0.56, 0.58, 0.60], TEAK = [0.54, 0.37, 0.22], BLU_LIFT = [0.10, 0.32, 0.66];
@@ -486,8 +575,14 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         const [x0, z0, tx0, tz0] = pl.at(sTop);
         if (isJpoJoint(rd, x0, z0)) continue; // sambungan internal antar-segmen JPO, bukan ujung terminal!
         const dir = end ? 1 : -1, ax = tx0 * dir, az = tz0 * dir, angSpan = Math.atan2(-az, ax);
-        /* 1) bordes atas datar (2,4 m) + kolom baja ganda di atas umpak beton + atap bordes menyatu ke kanopi utama */
-        const bx = x0 + ax * 1.0, bz = z0 + az * 1.0;
+        /* 1) bordes atas datar (2,4 m) + kolom baja ganda di atas umpak beton + atap bordes menyatu ke kanopi utama
+              Tarik bordes mundur ke dalam jika ujung OSM terlalu mepet / menyentuh aspal jalan agar pilar & tangga selalu mendarat di rumput/trotoar! */
+        let bOff = 1.0;
+        for (const cand of [1.0, 0.2, -0.6, -1.4, -2.2, -3.0]) {
+          const cxB = x0 + ax * cand, czB = z0 + az * cand;
+          if (!roadNear(cxB, czB, ri, 1.05)) { bOff = cand; break; }
+        }
+        const bx = x0 + ax * bOff, bz = z0 + az * bOff;
         jpoBox(JPO_SG, 2.4, 0.48, W + 0.25, bx, yTop - 0.26, bz, angSpan, 0, 0, typ === 'dki' ? STL : GRY);
         jpoBox(JPO_SG, 2.48, 0.54, W + 0.35, bx, yTop - 0.20, bz, angSpan, 0, 0, WHT);
         if (typ === 'dki') jpoBox(JPO_SG, 2.34, 0.08, W - 0.04, bx, yTop + 0.02, bz, angSpan, 0, 0, TEAK);
@@ -507,11 +602,13 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
           jpoBox(JPO_SG, 0.14, 2.95, 0.14, bx - az * sd * (W / 2 + 0.06), yTop + 1.46, bz + ax * sd * (W / 2 + 0.06), angSpan, 0, 0, typ === 'dki' ? CRM : STL);
         }
 
-        /* 1B) Menara Lift Kaca Aksesibel Pemprov DKI di sisi trotoar bordes atas (khusus JPO 'dki'!) */
+        /* 1B) Menara Lift Kaca Aksesibel Pemprov DKI di sisi trotoar bordes atas (khusus JPO 'dki' — cek penuh 4 sudut bebas gedung/MRT/jalan!) */
+        let liftSd = 0;
         if (typ === 'dki') {
-          for (const sd of [1, -1]) {
+          for (const sd of (ax > 0 ? [-1, 1] : [1, -1])) {
             const ex = bx - az * sd * (W * 0.5 + 1.55), ez = bz + ax * sd * (W * 0.5 + 1.55);
-            if (!roadNear(ex, ez, ri, 1.15) && !onB2(ex, ez) && !nearStop(ex, ez)) {
+            if (spotClear(ex, ez, 1.15, 2.05)) {
+              liftSd = sd;
               const liftH = yTop + 3.25;
               jpoBox(JPO_SG, 2.55, 0.55, 2.55, ex, 0.48, ez, angSpan, 0, 0, CON);
               for (const cu of [-1.15, 1.15]) for (const cv of [-1.15, 1.15]) {
@@ -530,18 +627,39 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
           }
         }
 
-        /* 2) Cari titik pendaratan tangga lurus yang bebas jalan, gedung, & halte */
-        const sx0 = x0 + ax * 2.0, sz0 = z0 + az * 2.0, run = yTop * 1.65, sW = Math.min(W, 2.4);
-        let land = null;
-        for (const lat of [5, -5, 7, -7, 3, -3, 0, 9, -9, 11, -11]) {
-          for (let d = lat ? 1.5 : run * 0.85; d <= run + 10 && !land; d += 1.5) {
-            const lx = sx0 + ax * d - az * lat, lz = sz0 + az * d + ax * lat;
-            if (!roadNear(lx, lz, ri, 1.1) && !roadNear(lx + ax * 1.4, lz + az * 1.4, ri, 0.7) && !onB2(lx, lz) && !nearStop(lx, lz)) land = [lx, lz];
+        /* 2) Cari titik pendaratan tangga lurus / belok 90° sejajar trotoar yang 100% bebas jalan, gedung, MRT, & lift sepanjang koridor tangga! */
+        const sx0 = x0 + ax * 1.8, sz0 = z0 + az * 1.8, run = Math.max(8.5, yTop * 1.55), sW = Math.min(W, 2.4);
+        let land = null, landStart = [sx0, sz0];
+        const latPref = liftSd ? [-liftSd, liftSd] : [1, -1];
+        /* 2A) Prioritaskan tangga sejajar trotoar (belok 90° dari bordes atas, sangat bersih untuk koridor padat seperti Thamrin!) */
+        for (const sgn of latPref) {
+          for (const latAbs of [run * 0.95, run * 1.15, run * 0.80, run * 1.35]) {
+            const lat = sgn * latAbs;
+            for (const d of [0.2, 1.6, -0.6, 3.2]) {
+              const stX = bx - az * sgn * (W * 0.45), stZ = bz + ax * sgn * (W * 0.45);
+              const lx = stX + ax * d - az * lat, lz = stZ + az * d + ax * lat;
+              if (flightClear(stX, stZ, lx, lz, sW, 0.95, 1.15) && spotClear(lx - az * sgn * 1.2, lz + ax * sgn * 1.2, 0.75, 0.85)) {
+                land = [lx, lz]; landStart = [stX, stZ]; break;
+              }
+            }
+            if (land) break;
           }
           if (land) break;
         }
+        /* 2B) Jika tidak ada ruang sejajar trotoar, cari tangga lurus / diagonal ke depan */
+        if (!land) {
+          for (const lat of [0, 3, -3, 5, -5, 7, -7, 9, -9, 11, -11]) {
+            for (let d = lat ? 2.5 : run * 0.82; d <= run + 8 && !land; d += 1.5) {
+              const lx = sx0 + ax * d - az * lat, lz = sz0 + az * d + ax * lat;
+              if (flightClear(sx0, sz0, lx, lz, sW, 0.95, 1.10) && spotClear(lx + ax * 1.2, lz + az * 1.2, 0.70, 0.80)) {
+                land = [lx, lz]; landStart = [sx0, sz0];
+              }
+            }
+            if (land) break;
+          }
+        }
         if (land) {
-          const res = buildFlight(sx0, sz0, yTop, land[0], land[1], 0.2, sW);
+          const res = buildFlight(landStart[0], landStart[1], yTop, land[0], land[1], 0.2, sW);
           if (res) add('box', land[0] + res[1] * 0.75, 0.2, land[1] + res[2] * 0.75, res[0], 1.7, 0.14, sW + 0.7, [0.7, 0.69, 0.66]);
           continue;
         }
@@ -549,11 +667,11 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         /* 3) FALLBACK ZERO-FLOATING: Tangga lipat switchback 2-flight sejajar trotoar di koridor padat! */
         let swOk = false;
         const yMid = 0.2 + (yTop - 0.2) * 0.52;
-        for (const lat of [2.6, -2.6, 4.0, -4.0, 1.6, -1.6, 5.5, -5.5]) {
+        for (const lat of [3.2, -3.2, 4.6, -4.6, 2.2, -2.2, 6.0, -6.0]) {
           for (const dMid of [4.2, 5.6, 3.0, 7.0]) {
             const mxL = sx0 + ax * dMid - az * lat, mzL = sz0 + az * dMid + ax * lat;
             const fxL = sx0 + ax * 0.6 - az * (lat + Math.sign(lat) * 2.2), fzL = sz0 + az * 0.6 + ax * (lat + Math.sign(lat) * 2.2);
-            if (!roadNear(mxL, mzL, ri, 0.85) && !roadNear(fxL, fzL, ri, 0.85) && !onB2(mxL, mzL) && !onB2(fxL, fzL)) {
+            if (flightClear(sx0, sz0, mxL, mzL, 2.0, 0.80, 0.95) && flightClear(mxL, mzL, fxL, fzL, 2.0, 0.80, 0.95)) {
               buildFlight(sx0, sz0, yTop, mxL, mzL, yMid, Math.min(sW, 2.0));
               jpoBox(JPO_SG, 2.3, 0.36, 2.3, mxL, yMid - 0.18, mzL, angSpan, 0, 0, WHT);
               add('cyl', mxL, 0.2, mzL, 0, 0.28, yMid - 0.3, 0.28, STL);
@@ -565,15 +683,23 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
           }
           if (swOk) break;
         }
-        /* 4) Fallback akhir: Menara tangga kompak vertikal menapak tanah (DIJAMIN 0 ujung JPO melayang!) */
+        /* 4) Fallback akhir: Menara tangga kompak vertikal menapak tanah, HANYA di titik bebas badan jalan (nol menara nyangkut di lajur aspal!) */
         if (!swOk) {
-          const txF = bx + ax * 1.4, tzF = bz + az * 1.4;
-          const twH = yTop + 2.8;
-          jpoBox(JPO_SG, 2.6, 0.5, 2.8, txF, 0.45, tzF, angSpan, 0, 0, CON);
-          jpoBox(JPO_SCAN, 2.3, twH - 0.6, 2.5, txF, 0.5 + (twH - 0.6) * 0.5, tzF, angSpan, 0, 0, CAN);
-          jpoBox(JPO_SG, 2.75, 0.35, 2.95, txF, 0.2 + twH, tzF, angSpan, 0, 0, WHT);
-          for (const cu of [-1.2, 1.2]) for (const cv of [-1.3, 1.3]) {
-            jpoBox(JPO_SG, 0.18, twH, 0.18, txF + ax * cu - az * cv, 0.2 + twH * 0.5, tzF + az * cu + ax * cv, angSpan, 0, 0, STL);
+          let txF = null, tzF = null;
+          for (const [du, dv] of [[1.4, 0], [0.2, 0], [-0.8, 0], [0.2, 1.8], [0.2, -1.8], [-1.6, 0]]) {
+            const cxF = bx + ax * du - az * dv, czF = bz + az * du + ax * dv;
+            if (!roadNear(cxF, czF, ri, 1.05) && !onB2(cxF, czF) && !inNoStair(cxF, czF, 0.8)) {
+              txF = cxF; tzF = czF; break;
+            }
+          }
+          if (txF !== null) {
+            const twH = yTop + 2.8;
+            jpoBox(JPO_SG, 2.6, 0.5, 2.8, txF, 0.45, tzF, angSpan, 0, 0, CON);
+            jpoBox(JPO_SCAN, 2.3, twH - 0.6, 2.5, txF, 0.5 + (twH - 0.6) * 0.5, tzF, angSpan, 0, 0, CAN);
+            jpoBox(JPO_SG, 2.75, 0.35, 2.95, txF, 0.2 + twH, tzF, angSpan, 0, 0, WHT);
+            for (const cu of [-1.2, 1.2]) for (const cv of [-1.3, 1.3]) {
+              jpoBox(JPO_SG, 0.18, twH, 0.18, txF + ax * cu - az * cv, 0.2 + twH * 0.5, tzF + az * cu + ax * cv, angSpan, 0, 0, STL);
+            }
           }
         }
       }
@@ -646,7 +772,103 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     }
     return false;
   };
-  for (let rdIdx = 0; rdIdx < ROADS.length; rdIdx++) { const rd = ROADS[rdIdx], r = rd.r, pl = rd.pl, L = pl.L, w = r.w; if (r.y || r.underpass || r.id === TOMANG_UP_GORE_ID) continue; const side = SIDEWALK.has(r.c), main = /primary|secondary/.test(r.c), bus = r.c === 'busway', seed = idNum(r.id) % 9973;
+  /* Indeks spasial lahan parkir OSM (t==='pa') & koridor modern bebas tiang/gapura kampung (Senayan/GBK/DPR/Semanggi/SCBD/Sudirman/Kuningan) */
+  const PA_AREAS = [], PA_G = new Map(), PA_C = 48;
+  for (const r of REC.a) {
+    if (r.t !== 'pa' || !r.r || !r.r[0]) continue;
+    const rg = orient(r.r.map(pts2))[0];
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let k = 0; k < rg.length; k++) { const x = rg[k][0], z = rg[k][1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const entry = { r, rg, x0, x1, z0, z1 };
+    PA_AREAS.push(entry);
+    for (let gx = Math.floor((x0 - 4) / PA_C); gx <= Math.floor((x1 + 4) / PA_C); gx++)
+      for (let gz = Math.floor((z0 - 4) / PA_C); gz <= Math.floor((z1 + 4) / PA_C); gz++) {
+        const k = gx + ',' + gz; let a = PA_G.get(k); if (!a) { a = []; PA_G.set(k, a); } a.push(entry);
+      }
+  }
+  const inParkingArea = (x, z) => {
+    const arr = PA_G.get(Math.floor(x / PA_C) + ',' + Math.floor(z / PA_C));
+    if (!arr) return false;
+    for (let i = 0; i < arr.length; i++) {
+      const p = arr[i];
+      if (x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1 && inRing(x, z, p.rg)) return true;
+    }
+    return false;
+  };
+  /* Koridor protokol modern (Senayan–GBK–DPR–Semanggi–Sudirman–SCBD–Gatsu) steril dari gapura RW, pos kamling, & tiang kabel kampung! */
+  const isModernCivicCorridor = (x, z) =>
+    (x >= -2680 && x <= -1180 && z >= 2920 && z <= 5120) ||
+    (x >= -1550 && x <= -420 && z >= 1200 && z <= 3950);
+
+  /* Unified O(1) spatial exclusion index honoring BOTH legacy `[x0, x1, z0, z1]` tuples AND
+     `registerParcelExclusion` `{ x0, x1, z0, z1, cx, cz, hx, hz, ang, tag }` OBB records PLUS
+     pre-indexed commercial & ruko forecourt aprons from `ctx.PARCEL_STORE` so benches, PJU poles,
+     gerobak PKL, and parked motorbikes NEVER clip inside commercial forecourts, parking gates, or driveways! */
+  const _STERILE_G = new Map(), _ST_C = 32;
+  const _sterileEntries = [];
+  const _indexSterile = (x0, x1, z0, z1, cx = 0, cz = 0, hx = 0, hz = 0, cosA = 1, sinA = 0, isObb = false) => {
+    if (!Number.isFinite(x0) || !Number.isFinite(x1) || !Number.isFinite(z0) || !Number.isFinite(z1)) return;
+    const a0 = Math.min(x0, x1), a1 = Math.max(x0, x1), b0 = Math.min(z0, z1), b1 = Math.max(z0, z1);
+    const rec = { x0: a0, x1: a1, z0: b0, z1: b1, cx, cz, hx, hz, cosA, sinA, isObb };
+    _sterileEntries.push(rec);
+    const gx0 = Math.floor((a0 - 2) / _ST_C), gx1 = Math.floor((a1 + 2) / _ST_C);
+    const gz0 = Math.floor((b0 - 2) / _ST_C), gz1 = Math.floor((b1 + 2) / _ST_C);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+      const k = gx + ',' + gz;
+      let arr = _STERILE_G.get(k);
+      if (!arr) { arr = []; _STERILE_G.set(k, arr); }
+      arr.push(rec);
+    }
+  };
+  for (const rc of (ctx.CUSTOM_STERILE_RECTS || [])) {
+    if (Array.isArray(rc) && rc.length >= 4) {
+      _indexSterile(rc[0], rc[1], rc[2], rc[3]);
+    } else if (rc && typeof rc === 'object') {
+      const hasObb = Number.isFinite(rc.cx) && Number.isFinite(rc.cz) && rc.hx > 0 && rc.hz > 0;
+      const ang = rc.ang || 0;
+      _indexSterile(rc.x0, rc.x1, rc.z0, rc.z1, rc.cx || 0, rc.cz || 0, rc.hx || 0, rc.hz || 0, Math.cos(ang), Math.sin(ang), hasObb);
+    }
+  }
+  if (ctx.PARCEL_STORE && MODB?.length) {
+    const _tmpP = { frontEdge: 255, frontClearM: 0 };
+    for (let bi = 0; bi < MODB.length; bi++) {
+      const B = MODB[bi];
+      if (!B || B.mh > 0.5 || (B.typ !== 'komersial' && B.typ !== 'ruko') || !B.ring || B.ring.length < 3) continue;
+      const pr = ctx.PARCEL_STORE.readInto(B.r?.id, _tmpP);
+      if (!pr || pr.frontEdge >= B.ring.length || pr.frontClearM < 2.15) continue;
+      const a = B.ring[pr.frontEdge], b = B.ring[(pr.frontEdge + 1) % B.ring.length];
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+      if (l < 3.2) continue;
+      const tx = dx / l, tz = dz / l, nx = tz, nz = -tx;
+      const maxD = B.typ === 'komersial' ? 9.2 : 6.8;
+      const apronD = Math.min(maxD, Math.max(0, pr.frontClearM - 0.36));
+      if (apronD < 1.35) continue;
+      const cx = (a[0] + b[0]) * 0.5 + nx * (apronD * 0.5);
+      const cz = (a[1] + b[1]) * 0.5 + nz * (apronD * 0.5);
+      const hx = l * 0.5 + 0.25, hz = apronD * 0.5 + 0.25;
+      const ang = Math.atan2(nx, nz);
+      const cosA = Math.cos(ang), sinA = Math.sin(ang);
+      const rx = hx * Math.abs(cosA) + hz * Math.abs(sinA);
+      const rz = hx * Math.abs(sinA) + hz * Math.abs(cosA);
+      _indexSterile(cx - rx, cx + rx, cz - rz, cz + rz, cx, cz, hx, hz, cosA, sinA, true);
+    }
+  }
+  const inCustomSterile = (x, z, pad = 0) => {
+    const arr = _STERILE_G.get(Math.floor(x / _ST_C) + ',' + Math.floor(z / _ST_C));
+    if (!arr) return false;
+    for (let i = 0; i < arr.length; i++) {
+      const r = arr[i];
+      if (x < r.x0 - pad || x > r.x1 + pad || z < r.z0 - pad || z > r.z1 + pad) continue;
+      if (!r.isObb) return true;
+      const dx = x - r.cx, dz = z - r.cz;
+      const lx = dx * r.cosA - dz * r.sinA;
+      const lz = dx * r.sinA + dz * r.cosA;
+      if (Math.abs(lx) <= r.hx + pad && Math.abs(lz) <= r.hz + pad) return true;
+    }
+    return false;
+  };
+
+  for (let rdIdx = 0; rdIdx < ROADS.length; rdIdx++) { const rd = ROADS[rdIdx], r = rd.r, pl = rd.pl, L = pl.L, w = r.w; if (r.y || r.underpass || r.id === TOMANG_UP_GORE_ID) continue; const side = SIDEWALK.has(r.c), isTrunk = r.c === 'trunk' || r.c === 'trunk_link', main = /primary|secondary|trunk/.test(r.c), bus = r.c === 'busway', seed = idNum(r.id) % 9973;
     if (bus) {
       /* Segmen busway pendek belokan simpang (<22 m) & tepi Underpass Tomang: tanpa separator (dibatasi dinding penahan beton underpass!) */
       if (L < 22 || r.id === TOMANG_UP_BUSWAY_ID) continue;
@@ -665,17 +887,36 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     if (!DRIVE.has(r.c)) continue;
     for (let s = 6; s < L - 6; s += 15) for (const sd of [-1, 1]) { const [x, z, tx, tz] = pl.at(s), a = Math.atan2(-tz, tx), o = w / 2 - 0.35; if (roadNear(x + tz * sd * (o + 1.5), z - tx * sd * (o + 1.5), rd.ri ?? -2, 0.2)) continue;
       add('grate', x + tz * sd * o, rd.y0 - 0.02, z - tx * sd * o, a, 0.9, 0.05, 0.45, [0.12, 0.12, 0.13]); }
-    if (!side) continue;
-    for (let s = 2; s < L - 2; s += 2.05) for (const sd of [-1, 1]) { const [x, z, tx, tz] = pl.at(s), a = Math.atan2(-tz, tx), o = w / 2 + 1.75, px = x + tz * sd * o, pz = z - tx * sd * o; // tutup saluran
-      if (roadNear(px, pz, -1, -0.2)) continue; add('grate', px, 0.205, pz, a, 1.95, 0.05, 0.55, [0.6, 0.59, 0.56]); }
-    if (main) for (let s = 3; s < L - 3; s += 2.6) for (const sd of [-1, 1]) { if (h1(seed + Math.floor(s / 40) * 7 + sd) > 0.55) continue; const [x, z, tx, tz] = pl.at(s), o = w / 2 + 0.35, px = x + tz * sd * o, pz = z - tx * sd * o;
-      if (!roadNear(px, pz, -1, 0.05)) add('bollard', px, 0.205, pz, 0, 1, 1, 1, [0.78, 0.79, 0.8]); }
-    for (let s = 25 + h1(seed) * 30; s < L - 10; s += main ? 55 : 90) for (const sd of [-1, 1]) { const [x, z, tx, tz] = pl.at(s), a = Math.atan2(-tz, tx), o = w / 2 + 1.25, px = x + tz * sd * o, pz = z - tx * sd * o, q = h1(seed + s * 0.13 + sd);
-      if (roadNear(px, pz, -1, 0.1)) continue;
+    if (!side && !isTrunk) continue;
+    if (side) {
+      for (let s = 2; s < L - 2; s += 2.05) for (const sd of [-1, 1]) { const [x, z, tx, tz] = pl.at(s), a = Math.atan2(-tz, tx), o = w / 2 + 1.75, px = x + tz * sd * o, pz = z - tx * sd * o; // tutup saluran
+        if (roadNear(px, pz, -1, -0.2)) continue; add('grate', px, 0.205, pz, a, 1.95, 0.05, 0.55, [0.6, 0.59, 0.56]); }
+    }
+    if (main) {
+      for (let s = 3; s < L - 3; s += isTrunk ? 4.2 : 2.6) for (const sd of [-1, 1]) {
+        if (h1(seed + Math.floor(s / 40) * 7 + sd) > (isTrunk ? 0.42 : 0.55)) continue;
+        const [x, z, tx, tz] = pl.at(s), o = w / 2 + (isTrunk ? 0.95 : 0.35), px = x + tz * sd * o, pz = z - tx * sd * o;
+        if (!roadNear(px, pz, rdIdx, isTrunk ? 0.55 : 0.05) && !inBld(px, pz, 0.6) && !inCustomSterile(px, pz, 0.25)) add('bollard', px, 0.205, pz, 0, 1, 1, 1, [0.78, 0.79, 0.8]);
+      }
+      /* Jalur hijau & pot planter tepi koridor protokol (Gatot Subroto, Gerbang Pemuda, Sudirman, Thamrin, Rasuna Said!) */
+      for (let s = 8 + h1(seed * 1.7) * 10; s < L - 8; s += 18) for (const sd of [-1, 1]) {
+        const [x, z, tx, tz] = pl.at(s), a = Math.atan2(-tz, tx), o = w / 2 + (isTrunk ? 2.8 : 2.2), px = x + tz * sd * o, pz = z - tx * sd * o;
+        if (roadNear(px, pz, rdIdx, 1.0) || inBld(px, pz, 1.1) || inParkingArea(px, pz) || inCustomSterile(px, pz, 0.35)) continue;
+        const qP = h1(seed + s * 0.29 + sd * 3.1);
+        if (qP < 0.55) {
+          add('planter', px, 0.20, pz, a, 1.25, 0.95, 1.0, [0.78, 0.77, 0.73]);
+          add('shrub', px, 0.52, pz, a + qP * 3, 1.15, 0.82, 1.05, qP < 0.14 ? [0.78, 0.22, 0.44] : [0.16 + qP * 0.12, 0.42 + qP * 0.14, 0.15]);
+        } else if (qP < 0.82) {
+          add('shrub', px, 0.14, pz, qP * 6.28, 1.45, 0.88, 1.35, [0.15 + qP * 0.08, 0.38 + qP * 0.10, 0.14]);
+        }
+      }
+    }
+    for (let s = 25 + h1(seed) * 30; s < L - 10; s += main ? 48 : 90) for (const sd of [-1, 1]) { const [x, z, tx, tz] = pl.at(s), a = Math.atan2(-tz, tx), o = w / 2 + (isTrunk ? 2.1 : 1.25), px = x + tz * sd * o, pz = z - tx * sd * o, q = h1(seed + s * 0.13 + sd);
+      if (roadNear(px, pz, rdIdx, isTrunk ? 0.8 : 0.1) || inBld(px, pz, 0.9) || inCustomSterile(px, pz, 0.45)) continue;
       if (q < 0.35) { add('bench', px, 0.205, pz, a + (sd > 0 ? Math.PI : 0), 1, 1, 1, [0.55, 0.4, 0.26]); add('bin', px + tx * 1.6, 0.205, pz + tz * 1.6, 0, 1, 1, 1, h1(s) < 0.5 ? [0.92, 0.45, 0.1] : [0.15, 0.45, 0.25]); }
       else if (q < 0.6) add('sign', px, 0.205, pz, a + (sd > 0 ? -Math.PI / 2 : Math.PI / 2), 1, 1, 1, SIGNC[Math.floor(h1(s * 3) * 3)]);
-      else if (q < 0.72) add('bin', px, 0.205, pz, 0, 1, 1, 1, [0.92, 0.45, 0.1]); }
-    for (const e of [0, 1]) { const s = e ? L - 4 : 4; if (L < 30 || h1(seed + e) > 0.6) continue; const [x, z, tx, tz] = pl.at(s), o = w / 2 + 1.6; add('nameplate', x + tz * o, 0.205, z - tx * o, Math.atan2(-tz, tx), 1, 1, 1, [0.08, 0.42, 0.24]); } }
+      else if (q < 0.75) add('bin', px, 0.205, pz, 0, 1, 1, 1, [0.92, 0.45, 0.1]); }
+    if (side) for (const e of [0, 1]) { const s = e ? L - 4 : 4; if (L < 30 || h1(seed + e) > 0.6) continue; const [x, z, tx, tz] = pl.at(s), o = w / 2 + 1.6; add('nameplate', x + tz * o, 0.205, z - tx * o, Math.atan2(-tz, tx), 1, 1, 1, [0.08, 0.42, 0.24]); } }
 
   /* ---- 5) lahan kosong: grid okupansi 5 m ---- */
   const G = 5, NX = Math.ceil(SW / G), NZ = Math.ceil(SD / G), OC = new Uint8Array(NX * NZ), ix = x => Math.floor((x - SX0) / G), iz = z => Math.floor((z - SZ0) / G);
@@ -702,9 +943,15 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   const BTY = new Map(); // sel 20 m → gedung (tipe) untuk konteks
   for (const B of MODB) { fillRing(B.ring, 2, B.r?._bb); const k = Math.floor(B.c[0] / 20) + ',' + Math.floor(B.c[1] / 20); if (!BTY.has(k)) BTY.set(k, []); BTY.get(k).push(B); }
   for (const r of REC.b) if (r.lm || r.hp || r.mon) fillRing(r._ring || orient(r.r.map(pts2))[0], 2, r._bb);
-  /* Sterilkan langsung rect landmark non-OSM (TPU Petamburan, PAM Jaya, Lapangan Apel, Museum Tekstil, Lapangan Rusun) tanpa raster ulang 42rb gedung OCC! */
-  for (const rc of (ctx.CUSTOM_STERILE_RECTS || [])) {
-    for (let x = rc[0]; x <= rc[1]; x += G) for (let z = rc[2]; z <= rc[3]; z += G) mark(x, z, 4);
+  /* Sterilkan langsung rect landmark non-OSM & parcel komersial (`CUSTOM_STERILE_RECTS` tuple + OBB object!) */
+  for (let si = 0; si < _sterileEntries.length; si++) {
+    const r = _sterileEntries[si];
+    for (let x = r.x0; x <= r.x1; x += G) {
+      for (let z = r.z0; z <= r.z1; z += G) {
+        if (!r.isObb || inCustomSterile(x, z, 0.5)) mark(x, z, 4);
+      }
+    }
+    mark((r.x0 + r.x1) * 0.5, (r.z0 + r.z1) * 0.5, 4);
   }
   for (const r of REC.a) fillRing(orient(r.r.map(pts2))[0], 3);
   if (ctx.state.HIREC) fillRing(orient(ctx.state.HIREC.r.map(pts2))[0], 3);
@@ -724,7 +971,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     for (let s = 0; s <= rd.pl.L; s += 2) { const [x, z, tx, tz] = rd.pl.at(s); for (let o = -hw; o <= hw; o += 2) mark(x + tz * o, z - tx * o, 4); } }
   for (const R of RAILPL) for (let s = 0; s <= R.pl.L; s += 2) { const [x, z, tx, tz] = R.pl.at(s); for (let o = -6; o <= 6; o += 2) mark(x + tz * o, z - tx * o, 4); }
   const WAT = new Uint8Array(NX * NZ);
-  for (const r of REC.w) { const p = pts2(r.p), pl = new PL(p); for (let s = 0; s <= pl.L; s += 2) { const [x, z, tx, tz] = pl.at(s); for (let o = -(r.w || 6) / 2 - 2.4; o <= (r.w || 6) / 2 + 2.4; o += 1.5) { const wx = x + tz * o, wz = z - tx * o; mark(wx, wz, 4); const wi = ix(wx), wj = iz(wz); if (wi >= 0 && wj >= 0 && wi < NX && wj < NZ) WAT[wj * NX + wi] = 1; } } }
+  for (const r of REC.w) { if (r.id === 'w330572240') continue; const p = pts2(r.p), pl = new PL(p); for (let s = 0; s <= pl.L; s += 2) { const [x, z, tx, tz] = pl.at(s); for (let o = -(r.w || 6) / 2 - 2.4; o <= (r.w || 6) / 2 + 2.4; o += 1.5) { const wx = x + tz * o, wz = z - tx * o; mark(wx, wz, 4); const wi = ix(wx), wj = iz(wz); if (wi >= 0 && wj >= 0 && wi < NX && wj < NZ) WAT[wj * NX + wi] = 1; } } }
   const onWater = (x, z) => { const wi = ix(x), wj = iz(z); return wi >= 0 && wj >= 0 && wi < NX && wj < NZ && WAT[wj * NX + wi] === 1; };
   for (const [x, z] of TREES) mark(x, z, 1);
   const near = (x, z, R) => { let best = null, bd = R; for (let a = Math.floor((x - R) / 20); a <= Math.floor((x + R) / 20); a++) for (let b = Math.floor((z - R) / 20); b <= Math.floor((z + R) / 20); b++) for (const B of BTY.get(a + ',' + b) || []) { const d = Math.hypot(B.c[0] - x, B.c[1] - z) - Math.sqrt(B.A) / 2; if (d < bd) { bd = d; best = B; } } return best ? [best, bd] : null; };
@@ -739,13 +986,56 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       nEmpty++;
       if (oc) continue; // sel berpohon: lewati sebelum near()/roadNear()/ARCH.obb()!
       const x = SX0 + (i + 0.5) * G;
+      const q = h1(i * 131.7 + j * 71.3), q2 = h1(i * 17.1 + j * 191.3);
       const nb = near(x, z, 32);
-      if (!nb) continue;
+      if (!nb) {
+        /* RUANG PUBLIK PULAU JALAN, KOLONG RAMP, & SEPADAN ARTERI:
+           Dulu dilewati total (tanah gundul!) bila > 32 m dari gedung MODB! Sekarang khusus di sepadan
+           arteri/simpang susun (motorway/trunk/primary) dipasang hamparan rumput taman (turf), semak
+           tropis rapat + bougainvillea, & pot planter beton — nol menipiskan budget shrub kampung! */
+        const rsArt = (!onWater(x, z) && !roadNear(x, z, -1, 2.0)) ? roadNear(x, z, -1, 22.0) : null;
+        const artCls = rsArt ? (ROADS[rsArt[5]]?.r?.c || '') : '';
+        if (rsArt && /^(motorway|trunk|primary)/.test(artCls)) {
+          const patchN = Math.sin(x * 0.055) * Math.cos(z * 0.055) + 0.55 * Math.sin((x + z) * 0.038);
+          /* Hamparan rumput hijau taman kota (turf, static 840m tile -> 0 ekstra draw call!) di setiap sel pulau jalan & bahu arteri */
+          if (!roadNear(x, z, -1, 2.6) && !inBld(x, z, 1.3)) {
+            const gShade = 0.88 + 0.22 * q2;
+            add('turf', x, 0.02, z, 0, 5.15, 0.14, 5.15, [0.16 * gShade, 0.38 * gShade, 0.13 * gShade]);
+          }
+          if (patchN > -0.10 && q < 0.78) {
+            const nCl = q < 0.42 ? 2 : 1;
+            for (let k = 0; k < nCl; k++) {
+              const sx = x + (h1(q + k * 2.1) - 0.5) * 3.2, sz = z + (h1(q2 + k * 3.3) - 0.5) * 3.2;
+              if (roadNear(sx, sz, -1, 1.8) || inBld(sx, sz, 1.0) || onWater(sx, sz)) continue;
+              const isFlw = h1(sx * 0.31 + sz * 0.73) < 0.18;
+              const colS = isFlw
+                ? (q2 < 0.5 ? [0.78, 0.20, 0.44] : [0.90, 0.66, 0.14])
+                : [0.14 + 0.10 * h1(q + k), 0.36 + 0.16 * h1(q2 + k), 0.12 + 0.05 * h1(q * 3 + k)];
+              add('shrub', sx, 0.12, sz, (q + k) * 6.28, 1.55 + h1(q * 7 + k) * 1.15, 0.78 + h1(q * 5 + k) * 0.62, 1.45 + h1(q * 2 + k) * 1.05, colS);
+            }
+          } else if (q2 < 0.28 && !roadNear(x, z, -1, 3.0) && !window.__elevDeckAt?.(x, z, 3.0)) {
+            add('planter', x, 0.14, z, q * 3.14, 1.40, 0.92, 1.05, [0.80, 0.78, 0.74]);
+            add('shrub', x, 0.48, z, q * 6.28, 1.22, 0.82, 1.12, [0.18, 0.46, 0.16]);
+          }
+        }
+        continue;
+      }
       const B = nb[0], d = nb[1], typ = B.typ || '';
       const park = d < 30 && d > 6 && /kantor|hotel|komersial|apartemen/.test(typ);
       const isRumah = typ === 'rumah';
-      if (!park && !isRumah) continue;
-      const q = h1(i * 131.7 + j * 71.3), q2 = h1(i * 17.1 + j * 191.3);
+      if (!park && !isRumah) {
+        /* Sepadan institusi / kampus / RS / landmark yang masih terbuka -> hamparan rumput taman (turf) + semak rapi bebas jalan! */
+        if (d >= 2.6 && !onWater(x, z) && !roadNear(x, z, -1, 2.2) && !inBld(x, z, 1.2)) {
+          const gShade = 0.88 + 0.22 * q2;
+          if (!roadNear(x, z, -1, 2.6)) add('turf', x, 0.02, z, 0, 5.15, 0.14, 5.15, [0.16 * gShade, 0.38 * gShade, 0.13 * gShade]);
+          if (q < 0.62) {
+            const isFlw = h1(x * 0.37 + z * 0.61) < 0.16;
+            const colS = isFlw ? (q2 < 0.5 ? [0.78, 0.20, 0.44] : [0.90, 0.66, 0.14]) : [0.15 + q * 0.09, 0.38 + q2 * 0.14, 0.13];
+            add('shrub', x + (q2 - 0.5) * 2.6, 0.12, z + (q - 0.5) * 2.6, q * 6.28, 1.48, 0.84, 1.38, colS);
+          }
+        }
+        continue;
+      }
       if (park) {
         const rs = roadNear(x, z, -1, 4.5);
         const ang = rs ? Math.atan2(-(rs[3] - rs[1]), rs[2] - rs[0]) : getObbA(B);
@@ -788,21 +1078,102 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     }
   }
 
-  /* ---- 6) depan ruko: motor berjajar & gerobak PKL (muka depan = sisi yang menghadap jalan) ---- */
+  /* ---- 5C) POPULATOR SISTEMIK 196 LAHAN PARKIR OSM (t==='pa') + KLASTER PARKIR SERVICE (JCC/GBK/SENAYAN/DPR/MAL!):
+     Mengisi lahan parkir kosong dengan barisan mobil 90°, marka stall putih, pagar semak tepi, bollard, & pos parkir! ---- */
+  {
+    let nPaCars = 0, nPaBooths = 0;
+    const isPaSterile = (x, z) =>
+      inRing(x, z, ISTANA_BOUND) || inRing(x, z, MA_BOUND) ||
+      (ctx.state.MONAS && Math.abs(x - ctx.state.MONAS.c[0]) < 275 && Math.abs(z - ctx.state.MONAS.c[1]) < 275) ||
+      (ctx.state.HIREC && Math.hypot(x - ctx.state.HI.c[0], z - ctx.state.HI.c[1]) < 66);
+    for (let pi = 0; pi < PA_AREAS.length; pi++) {
+      const { rg, x0, x1, z0, z1 } = PA_AREAS[pi];
+      const wA = x1 - x0, dA = z1 - z0;
+      if (wA < 10 || dA < 10) continue;
+      const cxP = (x0 + x1) * 0.5, czP = (z0 + z1) * 0.5;
+      if (isPaSterile(cxP, czP)) continue;
+      const ob = ARCH.obb(rg);
+      const ca = Math.cos(ob.a), sa = Math.sin(ob.a);
+      const uLen = ob.u1 - ob.u0, vLen = ob.v1 - ob.v0;
+      const angCar = -ob.a + Math.PI * 0.5;
+      let boothPlaced = false;
+      /* Baris parkir double-loaded 90° mengikuti sumbu OBB lahan parkir! */
+      for (let v = ob.v0 + 4.2; v <= ob.v1 - 4.2; v += 14.4) {
+        for (const rowOff of [-2.6, +2.6]) {
+          const vv = v + rowOff;
+          if (vv < ob.v0 + 2.4 || vv > ob.v1 - 2.4) continue;
+          for (let u = ob.u0 + 2.6; u <= ob.u1 - 2.6; u += 2.85) {
+            const [px, pz] = ob.P(u, vv);
+            if (!inRing(px, pz, rg) || inBld(px, pz, 1.45) || roadNear(px, pz, -1, 1.25) || onWater(px, pz) || window.__elevDeckAt?.(px, pz, 2.2)) continue;
+            const qC = h1(px * 0.73 + pz * 0.41);
+            add('sep', px - ca * 1.4, 0.05, pz - sa * 1.4, angCar, 4.4, 0.014, 0.10, [0.92, 0.92, 0.90]);
+            if (qC < 0.62) {
+              const flip = rowOff > 0 ? Math.PI : 0;
+              add('car', px, 0.03, pz, angCar + flip + (h1(qC * 19) - 0.5) * 0.08, 1, 1, 1, CARC[Math.floor(h1(px * 3.1 + pz * 1.7) * CARC.length)]);
+              nPaCars++;
+            } else if (!boothPlaced && qC > 0.88 && roadNear(px, pz, -1, 9.0)) {
+              /* Pos loket & palang parkir modern di pintu masuk lahan parkir */
+              add('box', px, 0.04, pz, -ob.a, 1.85, 2.45, 1.65, [0.16, 0.34, 0.62]);
+              add('box', px, 2.48, pz, -ob.a, 2.45, 0.18, 2.15, [0.92, 0.93, 0.94]);
+              boothPlaced = true; nPaBooths++;
+            }
+          }
+        }
+      }
+      /* Tepian pagar semak & bollard pembatas sekeliling batas lahan parkir OSM */
+      for (let k = 0; k < rg.length; k++) {
+        const a = rg[k], b = rg[(k + 1) % rg.length], el = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (el < 6) continue;
+        for (let s = 2.5; s < el - 2.0; s += 5.2) {
+          const f = s / el, ex = a[0] + (b[0] - a[0]) * f, ez = a[1] + (b[1] - a[1]) * f;
+          if (roadNear(ex, ez, -1, 1.2) || inBld(ex, ez, 0.9) || onWater(ex, ez)) continue;
+          const qE = h1(ex * 0.5 + ez * 0.9);
+          if (qE < 0.68) add('shrub', ex, 0.06, ez, qE * 6.28, 1.45, 0.85, 1.25, [0.16 + qE * 0.08, 0.40 + qE * 0.12, 0.15]);
+          else add('bollard', ex, 0.06, ez, 0, 1, 1, 1, [0.85, 0.72, 0.16]);
+        }
+      }
+    }
+    /* B) Klaster jalur parkir `service` sejajar tanpa poligon `pa` (misal Parkir JCC/GBK w973474062..w973474066 di sudut Flyover Gerbang Pemuda!): */
+    for (let ri = 0; ri < ROADS.length; ri++) {
+      const rd = ROADS[ri], r = rd.r;
+      if (r.y || r.c !== 'service' || (r.w || 4) > 4.2 || rd.pl.L < 14 || rd.pl.L > 95) continue;
+      const pMid = rd.pl.at(rd.pl.L * 0.5);
+      if (isPaSterile(pMid[0], pMid[1]) || inParkingArea(pMid[0], pMid[1])) continue;
+      if (!isModernCivicCorridor(pMid[0], pMid[1])) continue;
+      const pl = rd.pl, L = pl.L;
+      for (const sd of [-1, 1]) {
+        for (let s = 3.2; s < L - 3.0; s += 3.0) {
+          const [x, z, tx, tz] = pl.at(s);
+          const px = x + tz * sd * ((r.w || 3.5) * 0.5 + 2.35), pz = z - tx * sd * ((r.w || 3.5) * 0.5 + 2.35);
+          if (inBld(px, pz, 1.45) || roadNear(px, pz, ri, 0.95) || onWater(px, pz) || window.__elevDeckAt?.(px, pz, 2.2)) continue;
+          const ang = Math.atan2(-tz, tx) + (sd > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+          const qP = h1(px * 0.67 + pz * 0.39);
+          add('sep', px - tx * 1.45, 0.05, pz - tz * 1.45, ang, 4.3, 0.014, 0.10, [0.92, 0.92, 0.90]);
+          if (qP < 0.66) {
+            add('car', px, 0.03, pz, ang + (h1(qP * 13) - 0.5) * 0.07, 1, 1, 1, CARC[Math.floor(h1(px * 2.3 + pz * 5.1) * CARC.length)]);
+            nPaCars++;
+          }
+        }
+      }
+    }
+    window.__parkingPopAudit = { lots: PA_AREAS.length, cars: nPaCars, booths: nPaBooths };
+  }
+
+  /* ---- 6) depan ruko: motor berjajar & gerobak PKL (hanya jika tidak tertutup parcel komersial/ruko yang sudah disusun!) ---- */
   for (const B of MODB) { if (B.typ !== 'ruko') continue; const ring = B.ring; for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 3) continue;
     const t = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], n = [t[1], -t[0]], m = [(a[0] + b[0]) / 2 + n[0] * 3.2, (a[1] + b[1]) / 2 + n[1] * 3.2]; if (!roadNear(m[0] + n[0] * 3, m[1] + n[1] * 3, -1, 2)) continue;
     const ang = Math.atan2(n[0], n[1]) - Math.PI / 2;
-    for (let u = 0.8; u < l - 0.8; u += 0.85) if (h1(B.seed + u * 3) < 0.5 && !roadNear(a[0] + t[0] * u + n[0] * 2.6, a[1] + t[1] * u + n[1] * 2.6, -1, 0.4)) add('moto', a[0] + t[0] * u + n[0] * 2.6, 0.02, a[1] + t[1] * u + n[1] * 2.6, ang + Math.PI / 2, 1, 1, 1, CARC[Math.floor(h1(B.seed * 2 + u) * CARC.length)]);
-    if (h1(B.seed * 5.3) < 0.22 && !roadNear(m[0] + t[0] * (l * 0.2), m[1] + t[1] * (l * 0.2), -1, 0.6)) add('cart', m[0] + t[0] * (l * 0.2), 0.02, m[1] + t[1] * (l * 0.2), Math.atan2(-t[1], t[0]), 1, 1, 1, SIGNC[Math.floor(h1(B.seed) * 3)]); } }
+    for (let u = 0.8; u < l - 0.8; u += 0.85) { const mx = a[0] + t[0] * u + n[0] * 2.6, mz = a[1] + t[1] * u + n[1] * 2.6; if (h1(B.seed + u * 3) < 0.5 && !inCustomSterile(mx, mz, 0.35) && !roadNear(mx, mz, -1, 0.4)) add('moto', mx, 0.02, mz, ang + Math.PI / 2, 1, 1, 1, CARC[Math.floor(h1(B.seed * 2 + u) * CARC.length)]); }
+    const cxP = m[0] + t[0] * (l * 0.2), czP = m[1] + t[1] * (l * 0.2);
+    if (h1(B.seed * 5.3) < 0.22 && !inCustomSterile(cxP, czP, 0.45) && !roadNear(cxP, czP, -1, 0.6)) add('cart', cxP, 0.02, czP, Math.atan2(-t[1], t[0]), 1, 1, 1, SIGNC[Math.floor(h1(B.seed) * 3)]); } }
 
   /* ---- 6B) PARKIR TEPI JALAN ALA INDONESIA (motor berjajar serong & mobil parkir paralel di pinggir jalan luar / bahu jalan / sekitar mall & ruko):
      Hadir natural di Jl. Teluk Betung, Jl. H.M. Saleh Ishak (sekeliling Grand Indonesia & Plaza Indonesia), jalan sekunder/tersier/lokal & ruko;
-     steril dari Kompleks Istana, Mahkamah Agung, pelataran Monas, Bundaran HI, halte TJ, jalur busway, & tidak pernah menabrak dinding gedung! ---- */
+     steril dari Kompleks Istana, Mahkamah Agung, pelataran Monas, Bundaran HI, halte TJ, jalur busway, parcel komersial, & dinding gedung! ---- */
   {
-    const _sterileRects = ctx.CUSTOM_STERILE_RECTS || [];
     const isSterile = (x, z) => inRing(x, z, ISTANA_BOUND) || inRing(x, z, MA_BOUND) || (ctx.state.MONAS && Math.abs(x - ctx.state.MONAS.c[0]) < 275 && Math.abs(z - ctx.state.MONAS.c[1]) < 275)
       || (ctx.state.HIREC && Math.hypot(x - ctx.state.HI.c[0], z - ctx.state.HI.c[1]) < 66)
-      || _sterileRects.some(rc => x >= rc[0] && x <= rc[1] && z >= rc[2] && z <= rc[3])
+      || inCustomSterile(x, z, 0.45)
       || fastNearStop(x, z, 10, 14);
     const MOTOC = [[0.11, 0.12, 0.13], [0.92, 0.92, 0.9], [0.68, 0.12, 0.12], [0.14, 0.24, 0.46], [0.42, 0.44, 0.47], [0.16, 0.17, 0.19], [0.09, 0.56, 0.3], [0.82, 0.84, 0.85]];
     const TAXIC = [0.16, 0.44, 0.82];
@@ -910,6 +1281,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       const pl = rd.pl, L = pl.L, w = r.w || 3.5;
       if (L < 18) continue;
       const pMid = pl.at(L * 0.5), znR = ctx.state.ZONEAT(pMid[0], pMid[1]);
+      if (inParkingArea(pMid[0], pMid[1]) || isModernCivicCorridor(pMid[0], pMid[1])) continue;
       const inKK = pMid[0] >= -1110 && pMid[0] <= -725 && pMid[1] >= 920 && pMid[1] <= 1450;
       const isKampOrRuko = inKK || znR === 'kampung' || znR === 'ruko' || znR === 'mixed' || znR === 'hub';
       if (!isKampOrRuko) continue;
@@ -928,7 +1300,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
             for (let k = 0; k < nT && s < L - 8; k++, s += 3.9) {
               const [tx0, tz0, dtx, dtz] = pl.at(s);
               const px = tx0 + dtz * sd * oT, pz = tz0 - dtx * sd * oT;
-              if (isSterile(px, pz) || inBld(px, pz, 1.55) || roadNear(px, pz, ri, 0.12) || !freePKL(px, pz, 3.4)) continue;
+              if (isSterile(px, pz) || inBld(px, pz, 1.55) || roadNear(px, pz, ri, 0.12, 99) || !freePKL(px, pz, 3.4)) continue;
               const ta = Math.atan2(-dtz, dtx) + (sd > 0 ? Math.PI : 0);
               add('pklTent', px, 0.12, pz, ta, 1, 1, 1, PKLC[Math.floor(h1(rSeed + s + k * 3.7) * PKLC.length)]);
               PKL_BULBS.push([px, 2.08, pz]);
@@ -943,7 +1315,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
             /* GEROBAK JUALAN KAKI LIMA (bakso / mie ayam / siomay / martabak + payung + kursi plastik + bohlam malam!) */
             const oC = w / 2 + (isLiving ? 0.92 : 1.18);
             const px = x + tz * sd * oC, pz = z - tx * sd * oC;
-            if (!isSterile(px, pz) && !inBld(px, pz, 1.05) && !roadNear(px, pz, ri, 0.08) && freePKL(px, pz, 5.2)) {
+            if (!isSterile(px, pz) && !inBld(px, pz, 1.05) && !roadNear(px, pz, ri, 0.08, 99) && freePKL(px, pz, 5.2)) {
               const ca = a + (sd > 0 ? Math.PI : 0);
               add('cart', px, 0.08, pz, ca, 1, 1, 1, CARTC[Math.floor(h1(rSeed + s * 1.9) * CARTC.length)]);
               PKL_BULBS.push([px, 1.55, pz]);
@@ -954,7 +1326,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
             /* PANGKALAN OJOL (tenda hijau ojol + barisan motor ojol!) */
             const oO = w / 2 + 1.35;
             const px = x + tz * sd * oO, pz = z - tx * sd * oO;
-            if (!isSterile(px, pz) && !inBld(px, pz, 1.45) && !roadNear(px, pz, ri, 0.12) && freePKL(px, pz, 11.0)) {
+            if (!isSterile(px, pz) && !inBld(px, pz, 1.45) && !roadNear(px, pz, ri, 0.12, 99) && freePKL(px, pz, 11.0)) {
               add('ojolHub', px, 0.12, pz, a + (sd > 0 ? Math.PI : 0), 1, 1, 1, [0.08, 0.58, 0.3]);
               PKL_BULBS.push([px, 2.15, pz]);
               addUsedPKL(px, pz);
@@ -1031,7 +1403,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       const isGang = r.c === 'living_street' || r.c === 'service';
       const stepP = isGang ? 22 : 28;
       for (let s = 5 + h1(rN) * 8; s < L - 3; s += stepP + h1(s) * 5) { const [x, z, tx, tz] = pl.at(s), o = r.w / 2 + (SIDEWALK.has(r.c) ? 2.4 : 0.48), px = x + tz * sd * o, pz = z - tx * sd * o, zn = ctx.state.ZONEAT(px, pz);
-        if (!POLEZ.has(zn) || onB(px, pz) || roadNear(px, pz, -1, -0.18) || window.__elevDeckAt?.(px, pz, 3.0)) { prev = null; continue; } const a = Math.atan2(-tz, tx);
+        if (!POLEZ.has(zn) || onB(px, pz) || inParkingArea(px, pz) || isModernCivicCorridor(px, pz) || inCustomSterile(px, pz, 0.45) || roadNear(px, pz, -1, -0.18) || window.__elevDeckAt?.(px, pz, 3.0)) { prev = null; continue; } const a = Math.atan2(-tz, tx);
         add('pole', px, 0, pz, a, 1, 1, 1, [0.76, 0.75, 0.72]); nPole++; const top = [px, 8.78, pz], arm = [tx, tz];
         if (prev && Math.hypot(prev[0][0] - px, prev[0][2] - pz) < 42 && !window.__segHitsElevDeck?.(prev[0][0], prev[0][2], top[0], top[2], 2.5)) {
           /* 3 kabel listrik atas + 2 kabel fiber/telkom semrawut menggantung lebih rendah khas Jakarta! */
@@ -1057,9 +1429,9 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     };
     const putG = (map, x, z) => { const k = Math.floor(x / PG_C) + ',' + Math.floor(z / PG_C); let a = map.get(k); if (!a) { a = []; map.set(k, a); } a.push([x, z]); };
     for (const nd of NODE.values()) { if (nd.ro.length < 3) continue; const zn = ctx.state.ZONEAT(nd.x, nd.z), q = h1(nd.x * 0.37 + nd.z * 0.11);
-      if ((zn === 'kampung' || zn === 'ruko' || zn === 'mixed') && q < 0.72) { const A0 = nd.ro[0], A1 = nd.ro[1], bis = [A0.tx + A1.tx, A0.tz + A1.tz], bl = Math.hypot(...bis) || 1, w = Math.max(A0.rd.r.w, A1.rd.r.w) / 2 + 2.8;
+      if ((zn === 'kampung' || zn === 'ruko' || zn === 'mixed') && !inParkingArea(nd.x, nd.z) && !isModernCivicCorridor(nd.x, nd.z) && q < 0.72) { const A0 = nd.ro[0], A1 = nd.ro[1], bis = [A0.tx + A1.tx, A0.tz + A1.tz], bl = Math.hypot(...bis) || 1, w = Math.max(A0.rd.r.w, A1.rd.r.w) / 2 + 2.8;
         const cx = nd.x + bis[0] / bl * w * 1.35, cz = nd.z + bis[1] / bl * w * 1.35; /* sudut di antara dua ruas, di luar badan jalan */
-        if (!onB(cx, cz) && !roadNear(cx, cz, -1, 0.35)) { const a = Math.atan2(-A0.tz, A0.tx);
+        if (!onB(cx, cz) && !roadNear(cx, cz, -1, 0.35) && !inCustomSterile(cx, cz, 0.65)) { const a = Math.atan2(-A0.tz, A0.tx);
           if ((zn === 'kampung' || zn === 'mixed') && q < 0.32 && !nearG(posGrid, cx, cz, 42)) {
             /* POS KAMLING / GARDU RONDA di sudut gang kampung! */
             add('poskam', cx, 0.02, cz, a, 1, 1, 1, [0.92, 0.90, 0.84]);
@@ -1071,8 +1443,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
           }
           for (let m2 = 0; m2 < 3 + Math.floor(q * 6); m2++) { const mx = cx - A1.tx * (2.8 + m2 * 0.85), mz = cz - A1.tz * (2.8 + m2 * 0.85); if (!onB(mx, mz) && !roadNear(mx, mz, -1, 0.2)) add('moto', mx, 0.02, mz, Math.atan2(-A1.tz, A1.tx) + Math.PI / 2, 1, 1, 1, CARC[Math.floor(h1(mx) * CARC.length)]); }
           nW++; } }
-      /* GAPURA GANG KAMPUNG melengkung di mulut gang sempit (living_street/service/residential w ≤ 6,2 m) yang masuk ke kampung! */
-      if (zn === 'kampung' || zn === 'mixed' || zn === 'ruko') {
+      /* GAPURA GANG KAMPUNG melengkung di mulut gang sempit (steril dari lahan parkir & koridor modern Senayan/GBK/Sudirman!) */
+      if ((zn === 'kampung' || zn === 'mixed' || zn === 'ruko') && !inParkingArea(nd.x, nd.z) && !isModernCivicCorridor(nd.x, nd.z)) {
         const hasWide = nd.ro.some(R0 => (R0.rd.r.w || 4) >= 5.0);
         for (const R0 of nd.ro) {
           const rw = R0.rd.r.w || 4, isNarrow = /^(living_street|service)$/.test(R0.rd.r.c || '') || (R0.rd.r.c === 'residential' && rw <= 6.2 && hasWide);
@@ -1082,7 +1454,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
           if (onWater(gx, gz) || nearG(gapGrid, gx, gz, 26)) continue;
           const span = Math.max(0.84, Math.min(1.26, (rw + 0.8) / 4.3));
           const p1x = gx + tz * 2.15 * span, p1z = gz - tx * 2.15 * span, p2x = gx - tz * 2.15 * span, p2z = gz + tx * 2.15 * span;
-          if (!onB(p1x, p1z) && !onB(p2x, p2z)) {
+          if (!onB(p1x, p1z) && !onB(p2x, p2z) && !inCustomSterile(gx, gz, 0.65)) {
             const ga = Math.atan2(-tz, tx);
             const gCol = h1(gx + gz) < 0.62 ? [0.94, 0.94, 0.92] : [0.16, 0.56, 0.32]; // putih-merah atau hijau-kuning khas RW Jakarta
             add('gapura', gx, 0.02, gz, ga, 1, 1, span, gCol);
@@ -1090,9 +1462,9 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
           }
         }
       }
-      for (const R0 of nd.ro) { if (!/^(primary|secondary)/.test(R0.rd.r.c || '') || R0.rd.pl.L < 70 || h1(nd.x + R0.tx) > 0.5) continue; /* rambu arah: 35 m sebelum simpang, sisi kiri lajur (lalu lintas kiri) */
-        const s = R0.e ? R0.rd.pl.L - 35 : 35, [x, z, tx, tz] = R0.rd.pl.at(s), dir = R0.e ? 1 : -1, o = R0.rd.r.w / 2 + 1.2, px = x - tz * dir * o, pz = z + tx * dir * o;
-        if (!onB(px, pz) && !roadNear(px, pz, -1, 0.1) && !window.__elevDeckAt?.(px, pz, 3.0)) { add('dirsign', px, 0, pz, Math.atan2(-tz * dir, tx * dir) + Math.PI / 2, 1, 1, 1, [1, 1, 1]); nSign++; } } }
+      for (const R0 of nd.ro) { if (!/^(trunk|primary|secondary)/.test(R0.rd.r.c || '') || R0.rd.pl.L < 55 || h1(nd.x + R0.tx) > 0.55) continue; /* rambu arah RPPJ hijau: 30 m sebelum simpang, sisi kiri lajur (lalu lintas kiri) */
+        const s = R0.e ? R0.rd.pl.L - 30 : 30, [x, z, tx, tz] = R0.rd.pl.at(s), dir = R0.e ? 1 : -1, o = R0.rd.r.w / 2 + 1.35, px = x - tz * dir * o, pz = z + tx * dir * o;
+        if (!onB(px, pz) && !roadNear(px, pz, -1, 0.25) && !inCustomSterile(px, pz, 0.45) && !window.__elevDeckAt?.(px, pz, 3.0)) { add('dirsign', px, 0, pz, Math.atan2(-tz * dir, tx * dir) + Math.PI / 2, 1, 1, 1, [1, 1, 1]); nSign++; } } }
     /* pangkalan ojek di zona hub: 2 deret motor + tenda di trotoar terdekat stasiun */
     for (const st of REC.b.filter(r => r.t === 'train_station')) { const c = centroid(orient(st.r.map(pts2))[0]); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.4, x = c[0] + Math.cos(a) * 45, z = c[1] + Math.sin(a) * 45, rs = roadNear(x, z, -1, 14); if (!rs || onB(x, z) || roadNear(x, z, -1, 0.3)) continue;
       const ang = Math.atan2(-(rs[3] - rs[1]), rs[2] - rs[0]), tx = Math.cos(-ang), tz = Math.sin(-ang); add('tent', x, 0.02, z, ang, 1, 1, 1, [0.1, 0.55, 0.3]); for (let m2 = -5; m2 <= 5; m2++) for (const rw of [-1.2, 1.2]) if (h1(m2 * 3 + rw + k) < 0.8) add('moto', x + tx * m2 * 0.85 - tz * rw, 0.02, z + tz * m2 * 0.85 + tx * rw, ang + Math.PI / 2, 1, 1, 1, h1(m2 + k) < 0.5 ? [0.1, 0.55, 0.3] : CARC[Math.floor(h1(m2 * 7 + k) * CARC.length)]); } }
@@ -1217,14 +1589,24 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   });
   const shrubDepthMat = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafAtlas, alphaTest: 0.40, side: THREE.DoubleSide }), 'shrubD', shrubWindV);
   const RPAD = { bench: 0.25, bin: 0.2, sign: 0.05, nameplate: 0.05, bollard: 0, pole: 0.1, trafo: 0.1, cabinet: 0.3, warung: 1.1, cart: 0.65, pklTent: 1.1, ojolHub: 1.1, poskam: 0.7, trash: 0.4, tent: 1.4, moto: 0.45, car: 1.1, shrub: 0.4, planter: 0.5, shed: 1.2, fence: 0.2, dirsign: 0.05 }; let nRoadDrop = 0;
-  const nCurShrub = window.__EXTRA_SHRUBS ? window.__EXTRA_SHRUBS.length : 0;
-  if (nCurShrub) I.shrub.push(...window.__EXTRA_SHRUBS);
+  const curShrubCnt = { shrub: 0, shrubBloom: 0, shrubGrass: 0, shrubPucuk: 0, shrubPalm: 0 };
+  if (window.__EXTRA_SHRUBS && window.__EXTRA_SHRUBS.length) {
+    for (const q of window.__EXTRA_SHRUBS) {
+      if (!q || q.length < 7 || !Number.isFinite(q[0]) || !Number.isFinite(q[2])) continue;
+      /* Zero Ground-Shrub Building Penetration: reject any non-elevated shrub clipping inside a solid building */
+      if (q[1] < 1.2 && inBld(q[0], q[2], Math.max(0.75, (q[4] || 1) * 0.60))) continue;
+      const k = (q[10] && I[q[10]]) ? q[10] : (q[7] > q[8] + 0.14 ? 'shrubBloom' : 'shrub');
+      I[k].push(q);
+      curShrubCnt[k]++;
+    }
+  }
+  const nCurShrub = curShrubCnt.shrub;
   /* Phase 3 Hybrid 840m Tile Collapse:
      - 25 static mat-material units -> 3 HLOD-banded merged indexed BufferGeometries per 840m cell (~90 meshes vs 5,200!)
-     - car+roadCar, moto+roadMoto, shrub -> 3 unified 840m InstancedMeshes per cell (~100 meshes vs 1,050!)
+     - car+roadCar, moto+roadMoto, shrub archetypes -> unified 840m InstancedMeshes per cell (~100 meshes vs 1,050!)
      Total: 6,249 draw calls -> ~190 meshes city-wide (~15-22 visible), 0-alloc Float32Array buffers, instant CPU drop! */
   const CELL_S = 840;
-  const INST_UNITS = new Set(['car', 'roadCar', 'moto', 'roadMoto', 'shrub']);
+  const INST_UNITS = new Set(['car', 'roadCar', 'moto', 'roadMoto', 'shrub', 'shrubBloom', 'shrubGrass', 'shrubPucuk', 'shrubPalm']);
   const MACRO_STATIC = new Set(['box', 'oct']);
   const MID_STATIC = new Set(['cyl', 'pklTent', 'ojolHub', 'cart', 'gapura', 'poskam', 'shed', 'fence', 'stair', 'warung', 'tent', 'dirsign']);
   const unitData = {};
@@ -1248,7 +1630,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
 
   const PKL_SPOTS_LOC = [];
   const staticBands = [new Map(), new Map(), new Map()]; // 0=macro(minZ=0,cast), 1=mid(minZ=0.85,cast), 2=micro(minZ=1.60,nocast)
-  const instMerged = { car: new Map(), moto: new Map(), shrub: new Map() };
+  const instMerged = { car: new Map(), moto: new Map(), shrub: new Map(), shrubBloom: new Map(), shrubGrass: new Map(), shrubPucuk: new Map(), shrubPalm: new Map() };
   const seatsOut = ctx.WORLD_ANCHORS ? ctx.WORLD_ANCHORS.seats : null;
   const addLocalSeat = (q, lx, lz, yawOff, kind) => {
     if (!seatsOut) return;
@@ -1261,7 +1643,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   for (const u in I) {
     if (!I[u].length) continue;
     const keep = Math.min(1, (CAP[u] ?? 1e9) / I[u].length);
-    const curCut = u === 'shrub' ? I[u].length - nCurShrub : 1e9;
+    const curCut = curShrubCnt[u] !== undefined ? I[u].length - curShrubCnt[u] : 1e9;
     const isPklUnit = u === 'pklTent' || u === 'warung' || u === 'cart';
     const isInst = INST_UNITS.has(u);
     const instTarget = isInst ? (u === 'roadCar' ? 'car' : u === 'roadMoto' ? 'moto' : u) : null;
@@ -1270,7 +1652,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     for (let n = 0; n < list.length; n++) {
       const q = list[n];
       if (n < curCut && keep < 1 && h1(n * 0.618 + 0.13) > keep) continue;
-      if (q[1] < 1 && ((RPAD[u] !== undefined && roadNear(q[0], q[2], -1, RPAD[u])) || ((RPAD[u] !== undefined || u === 'roadMoto' || u === 'roadCar') && onWater(q[0], q[2])))) { nRoadDrop++; continue; }
+      const roadMaxY = (isPklUnit || u === 'ojolHub' || u === 'tent') ? 99 : 1.6;
+      if (q[1] < 1 && ((RPAD[u] !== undefined && roadNear(q[0], q[2], -1, RPAD[u], roadMaxY)) || ((RPAD[u] !== undefined || u === 'roadMoto' || u === 'roadCar') && onWater(q[0], q[2])))) { nRoadDrop++; continue; }
       if (isPklUnit && PKL_SPOTS_LOC.length < 720) PKL_SPOTS_LOC.push([q[0], q[1], q[2], u === 'pklTent' ? 1 : u === 'warung' ? 2 : 0, q[3]]);
       if (seatsOut) {
         if (u === 'bench') { addLocalSeat(q, -0.48, 0.08, -Math.PI / 2, 'bench'); addLocalSeat(q, 0.48, 0.08, -Math.PI / 2, 'bench'); }
@@ -1371,9 +1754,13 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
 
   /* 2) Build 3 unified 840m instanced pools (car, moto, shrub) with zero-alloc Float32Arrays */
   const INST_CFG = [
-    { key: 'car',   geo: U.car,   mat,          dmat: streetDepthMat, minZ: 1.25, cast: true,  castZ: 0,   layer: 0, isShrub: false },
-    { key: 'moto',  geo: U.moto,  mat,          dmat: streetDepthMat, minZ: 1.65, cast: false, castZ: 2.0, layer: 1, isShrub: false },
-    { key: 'shrub', geo: U.shrub, mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
+    { key: 'car',        geo: U.car,        mat,          dmat: streetDepthMat, minZ: 1.25, cast: true,  castZ: 0,   layer: 0, isShrub: false },
+    { key: 'moto',       geo: U.moto,       mat,          dmat: streetDepthMat, minZ: 1.65, cast: false, castZ: 2.0, layer: 1, isShrub: false },
+    { key: 'shrub',      geo: U.shrub,      mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
+    { key: 'shrubBloom', geo: U.shrubBloom, mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
+    { key: 'shrubGrass', geo: U.shrubGrass, mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
+    { key: 'shrubPucuk', geo: U.shrubPucuk, mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
+    { key: 'shrubPalm',  geo: U.shrubPalm,  mat: shrubMat, dmat: shrubDepthMat, minZ: 0.95, cast: false, castZ: 2.0, layer: 1, isShrub: true  },
   ];
   for (const cfg of INST_CFG) {
     for (const cell of instMerged[cfg.key].values()) {

@@ -40,12 +40,135 @@ const D = Math.max(6000, Math.ceil(SLAB_DIAG * 0.85)), PITCH = CFG.pitch, viewH 
 const _tgtV = new THREE.Vector3(), _offV = new THREE.Vector3();
 const offDir = yaw => _offV.set(Math.cos(PITCH) * Math.sin(yaw), Math.sin(PITCH), Math.cos(PITCH) * Math.cos(yaw));
 ctx.state.AO_ON = true;
-/* uji geometri: semua MeshStandardMaterial diganti satu abu netral (tanpa tekstur/warna/jendela shader). Yang tersisa = bentuk mesh.
-   Tombol g atau ?gray. Kisi (discard) jadi pelat penuh, wajar */
-const GRAY = { on: false, m: new THREE.MeshStandardMaterial({ color: 0x9c9c9a, roughness: 0.85, metalness: 0 }) };
-function toggleGray(v = !GRAY.on) { GRAY.on = v; scene.traverse(o => { if (!o.isMesh) return;
-  if (v) { if (o.material?.isMeshStandardMaterial && !o.material.transparent) { o.userData.mat0 = o.material; o.material = GRAY.m; if (o.instanceColor && MODS.includes(o)) { o.userData.ic0 = o.instanceColor; o.instanceColor = null; } /* hanya modul statis: kendaraan/pohon menulis instanceColor tiap frame */ } }
-  else if (o.userData.mat0) { o.material = o.userData.mat0; delete o.userData.mat0; if (o.userData.ic0) { o.instanceColor = o.userData.ic0; delete o.userData.ic0; } } }); }
+/* uji geometri QA: Clay Render (G / ?gray) & GPU CAD Wireframe (W / ?wire). Pakai scene.overrideMaterial (100% aman untuk CPU-dropped GPU geometry & otomatis mencakup cell PlaceStreamer baru!). */
+const GRAY = { on: false, m: new THREE.MeshStandardMaterial({ color: 0xbcbab4, roughness: 0.86, metalness: 0 }) };
+const WIRE = { on: false };
+let _qaSkySaved = null;
+let _clayWireMat = null;
+let _qaToastEl = null, _qaToastTmr = 0;
+function _syncQaHud(flashNormal = false) {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (!_qaToastEl) {
+    const el = document.createElement('div');
+    el.id = 'qaModeToast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;display:none;padding:5px 11px;border-radius:7px;background:rgba(14,16,13,.78);border:1px solid rgba(255,255,255,.16);color:#f6f7f2;font:500 11px/1.2 var(--mono,monospace);letter-spacing:.05em;text-transform:uppercase;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 2px 10px rgba(0,0,0,.38);';
+    document.body.appendChild(el);
+    _qaToastEl = el;
+  }
+  if (_qaToastTmr) { clearTimeout(_qaToastTmr); _qaToastTmr = 0; }
+  if (GRAY.on || WIRE.on) {
+    const label = GRAY.on && WIRE.on ? 'QA · CLAY + WIREFRAME (G / W)' : GRAY.on ? 'QA · CLAY (G)' : 'QA · WIREFRAME (W)';
+    _qaToastEl.textContent = label;
+    _qaToastEl.style.borderColor = 'rgba(201,242,59,.45)';
+    _qaToastEl.style.color = '#c9f23b';
+    _qaToastEl.style.display = 'block';
+  } else if (flashNormal) {
+    _qaToastEl.textContent = 'QA · NORMAL';
+    _qaToastEl.style.borderColor = 'rgba(255,255,255,.16)';
+    _qaToastEl.style.color = '#f6f7f2';
+    _qaToastEl.style.display = 'block';
+    _qaToastTmr = setTimeout(() => { if (_qaToastEl && !GRAY.on && !WIRE.on) _qaToastEl.style.display = 'none'; _qaToastTmr = 0; }, 1100);
+  } else {
+    _qaToastEl.style.display = 'none';
+  }
+}
+function _buildCadWireMat(clayStyle = false) {
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      varying vec3 vWPos;
+      varying vec3 vVPos;
+      void main() {
+        vec4 wp = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vWPos = wp.xyz;
+        vec4 mv = viewMatrix * wp;
+        vVPos = mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: clayStyle ? `
+      varying vec3 vWPos;
+      varying vec3 vVPos;
+      void main() {
+        vec3 nFace = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+        float nCrease = length(fwidth(nFace));
+        float zJump = fwidth(length(vVPos)) / max(1.0, length(vVPos) * 0.008);
+        float edge = clamp(smoothstep(0.05, 0.22, nCrease) * 1.15 + smoothstep(0.30, 0.90, zJump) * 0.85, 0.0, 1.0);
+        float lit = 0.44 + 0.48 * max(dot(nFace, normalize(vec3(0.55, 0.78, 0.30))), 0.0);
+        vec3 clay = vec3(0.74, 0.73, 0.70) * lit;
+        vec3 ink = vec3(0.04, 0.06, 0.09);
+        gl_FragColor = vec4(mix(clay, ink, edge), 1.0);
+      }
+    ` : `
+      varying vec3 vWPos;
+      varying vec3 vVPos;
+      void main() {
+        vec3 nFace = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+        float nCrease = length(fwidth(nFace));
+        float zJump = fwidth(length(vVPos)) / max(1.0, length(vVPos) * 0.008);
+        vec3 gCoord = abs(fract(vWPos * 0.25 - 0.5) - 0.5) / max(fwidth(vWPos * 0.25), vec3(0.0005));
+        float gridL = 1.0 - min(min(gCoord.x, gCoord.z), gCoord.y);
+        float microGrid = smoothstep(0.0, 0.45, gridL) * 0.22;
+        float edge = clamp(smoothstep(0.05, 0.24, nCrease) * 1.15 + smoothstep(0.32, 0.95, zJump) * 0.85 + microGrid, 0.0, 1.0);
+        float lit = 0.52 + 0.34 * max(dot(nFace, normalize(vec3(0.55, 0.78, 0.30))), 0.0);
+        vec3 paper = vec3(0.64, 0.68, 0.72) * lit;
+        vec3 ink = vec3(0.02, 0.05, 0.11);
+        gl_FragColor = vec4(mix(paper, ink, edge), 1.0);
+      }
+    `,
+  });
+}
+function _applyQaOverride() {
+  const active = GRAY.on || WIRE.on;
+  if (active && !_qaSkySaved) {
+    const hideList = new Set([ctx.skyDome, ctx.cloudMesh, ctx.cloudVeilMesh].filter(Boolean));
+    // Also hide additive / non-depthWrite helper cones (streetlight glow cones, beacons, particles)
+    // so Clay & GPU CAD Wireframe stay 100% pure architectural form with zero giant solid cones!
+    scene.traverse(o => {
+      if (!o.isMesh || !o.visible || !o.material) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m) return;
+      if (m.blending === THREE.AdditiveBlending || (m.transparent && m.depthWrite === false && !m.alphaTest)) {
+        hideList.add(o);
+      }
+    });
+    _qaSkySaved = [...hideList].map(o => [o, o.visible]);
+    for (const [o] of _qaSkySaved) o.visible = false;
+  } else if (!active && _qaSkySaved) {
+    for (const [o, vis] of _qaSkySaved) o.visible = vis;
+    _qaSkySaved = null;
+  }
+  if (GRAY.on && WIRE.on) {
+    if (!_clayWireMat) _clayWireMat = _buildCadWireMat(true);
+    scene.overrideMaterial = _clayWireMat;
+  } else if (WIRE.on) {
+    if (!_wireMat) _wireMat = _buildCadWireMat(false);
+    scene.overrideMaterial = _wireMat;
+  } else if (GRAY.on) {
+    scene.overrideMaterial = GRAY.m;
+  } else {
+    scene.overrideMaterial = null;
+  }
+}
+function toggleGray(v = !GRAY.on) {
+  GRAY.on = !!v;
+  _applyQaOverride();
+  _syncQaHud(true);
+  return GRAY.on;
+}
+function toggleWireframe(v = !WIRE.on) {
+  WIRE.on = !!v;
+  _applyQaOverride();
+  _syncQaHud(true);
+  return WIRE.on;
+}
+window.__toggleWireframe = toggleWireframe;
+window.__toggleClay = toggleGray;
 function applyCamera() {
   const c = CAM.cur, vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight), asp = vpW / vpH, H = CFG.frustumH, tgt = _tgtV.set(c.x, 0, c.z), off = offDir(c.yaw);
   /* DYNAMIC SLAB-BOUNDED ORTHO DEPTH TIGHTENING + REVERSE-Z:
@@ -155,7 +278,7 @@ const _isTxtIn = t => !!(t && ((t.tagName === 'INPUT' && !['range', 'checkbox', 
 addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; const k = e.key.toLowerCase(), onRange = e.target && e.target.tagName === 'INPUT' && e.target.type === 'range';
   if (k === 'q') rotate(-1); else if (k === 'e') rotate(1); else if (k === '+' || k === '=') zoomAt(1.3, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2); else if (k === '-') zoomAt(1 / 1.3, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2);
   else if (!onRange && k === 'arrowleft') panBy(60, 0); else if (!onRange && k === 'arrowright') panBy(-60, 0); else if (!onRange && k === 'arrowup') panBy(0, 60); else if (!onRange && k === 'arrowdown') panBy(0, -60);
-  else if (k === 'p') setProj(CAM.goal.proj ? 0 : 1); else if (k === 'w') toggleWind(); else if (k === 'a') ctx.state.AO_ON = !ctx.state.AO_ON; else if (k === 'g') toggleGray(); else if (k === 'escape') unpin(); });
+  else if (k === 'p') setProj(CAM.goal.proj ? 0 : 1); else if (!e.ctrlKey && !e.metaKey && !e.altKey && k === 'w') { if (e.shiftKey) toggleWind(); else toggleWireframe(); } else if (k === 'a') ctx.state.AO_ON = !ctx.state.AO_ON; else if (!e.ctrlKey && !e.metaKey && !e.altKey && k === 'g') toggleGray(); else if (k === 'escape') unpin(); });
 
 /* ================================================================
    HOVER (semua fitur OSM), FOKUS TILT-SHIFT, TOOLTIP KACA, LABEL
@@ -168,6 +291,10 @@ function groundAt(sx, sy, out = new THREE.Vector3()) {
   const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
   ndc.set(sx / vpW * 2 - 1, -(sy / vpH) * 2 + 1);
   ray.setFromCamera(ndc, ctx.state.cam);
+  if (ctx.terrain && ctx.terrain.mode === 'dem') {
+    const o = ray.ray.origin, d = ray.ray.direction;
+    return ctx.terrain.raycastHeight(o.x, o.y, o.z, d.x, d.y, d.z, out);
+  }
   return ray.ray.intersectPlane(groundPlane, out) ? out : null;
 }
 /* Indeks spasial AABB ringan atas PICK (di-cache saat pick pertama & otomatis dibangun ulang jika PICK berubah):
@@ -673,22 +800,52 @@ function setProj(v) {
   const l = $('#pjLbl'); if (l) l.textContent = v ? 'Persp' : 'Ortho';
 }
 $('#pjb').addEventListener('click', () => { const nv = CAM.goal.proj ? 0 : 1; ctx.audio?.playUiTick?.('proj', nv); setProj(nv); });
-const timeEl = $('#time'), clockEl = $('#clock'), phaseEl = $('#phase'); ctx.state.PLAY = false;
+const timeEl = $('#time'), clockEl = $('#clock'), phaseEl = $('#phase'), phaseIconEl = $('#phaseIcon'), phaseTxtEl = $('#phaseTxt'); ctx.state.PLAY = false;
 const fmt = h => { h = ((h % 24) + 24) % 24; const H = Math.floor(h), M = Math.floor((h - H) * 60); return String(H).padStart(2, '0') + ':' + String(M).padStart(2, '0'); };
 const phaseOf = h => {
-  const wd = CITY_SCHED.dayMode !== 2;
   if (h < 4.5) return 'Dini hari';
   if (h < 6.5) return 'Subuh';
-  if (CITY_SCHED.dayMode === 2 && h >= 6.0 && h < 10.0) return 'Pagi · CFD';
-  if (wd && h >= 7.0 && h < 9.25) return 'Pagi · Jam Sibuk';
   if (h < 10.5) return 'Pagi';
-  if (CITY_SCHED.dayMode === 1 && h >= 11.2 && h < 13.4) return 'Siang · Jumat';
   if (h < 14.5) return 'Siang';
-  if (wd && h >= 17.0 && h < 18.25) return 'Sore · Pulang Kerja';
-  if (wd && h >= 18.25 && h < 19.5) return 'Malam · Pulang Kerja';
   if (h < 17.6) return 'Sore';
   if (h < 19.0) return 'Senja';
   return 'Malam';
+};
+const phaseCondOf = h => {
+  const wd = CITY_SCHED.dayMode !== 2;
+  if (CITY_SCHED.dayMode === 2 && h >= 6.0 && h < 10.0) return { key: 'cfd', title: 'Car Free Day (CFD)' };
+  if (wd && h >= 7.0 && h < 9.25) return { key: 'rush', title: 'Jam Sibuk Pagi' };
+  if (CITY_SCHED.dayMode === 1 && h >= 11.2 && h < 13.4) return { key: 'jumat', title: 'Sholat Jumat' };
+  if (wd && h >= 17.0 && h < 19.5) return { key: 'rush', title: 'Jam Sibuk Pulang Kerja' };
+  return null;
+};
+const PHASE_COND_SVG = {
+  rush: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 10.6v-2l1.6-3.1A1.2 1.2 0 0 1 4.9 4.8h6.2a1.2 1.2 0 0 1 1.1.7l1.6 3.1v2"/><path d="M2.2 10.6h11.6M4.2 10.6v1.8M11.8 10.6v1.8"/><circle cx="4.8" cy="8.4" r=".7" fill="currentColor" stroke="none"/><circle cx="11.2" cy="8.4" r=".7" fill="currentColor" stroke="none"/></svg>',
+  cfd: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="11.2" r="2.3"/><circle cx="12" cy="11.2" r="2.3"/><path d="M4 11.2 7 6.6h3.2l1.8 4.6M7 6.6l1.3 4.6M6 5h2.2"/></svg>',
+  jumat: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.8 10.5A4.9 4.9 0 0 1 6.1 3.1a5.3 5.3 0 1 0 5.7 7.4Z"/></svg>',
+};
+let _lastPhKey = '';
+const updatePhaseUI = h => {
+  const ph = phaseOf(h);
+  const cond = phaseCondOf(h);
+  const key = ph + '|' + (cond ? cond.key + ':' + cond.title : '');
+  if (key === _lastPhKey) return;
+  _lastPhKey = key;
+  if (phaseTxtEl) phaseTxtEl.textContent = ph;
+  else if (phaseEl) phaseEl.textContent = ph;
+  if (phaseIconEl) {
+    if (cond) {
+      phaseIconEl.hidden = false;
+      phaseIconEl.dataset.cond = cond.key;
+      phaseIconEl.innerHTML = PHASE_COND_SVG[cond.key] || '';
+      phaseEl?.setAttribute('title', `${ph} · ${cond.title}`);
+    } else {
+      phaseIconEl.hidden = true;
+      delete phaseIconEl.dataset.cond;
+      phaseIconEl.innerHTML = '';
+      phaseEl?.removeAttribute('title');
+    }
+  }
 };
 timeEl.addEventListener('input', () => { ENV.realtime = false; $('#live')?.setAttribute('aria-pressed', 'false'); ENV.hour = +timeEl.value; CITY_SCHED.scrubBurst = 2.5; CITY_SCHED.update(ENV.hour); ctx.audio?.playUiTick?.('time', ENV.hour); });
 $('#play').addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); ctx.state.PLAY = !ctx.state.PLAY; if (ctx.state.PLAY) { ENV.realtime = false; $('#live')?.setAttribute('aria-pressed', 'false'); } e.currentTarget.setAttribute('aria-pressed', ctx.state.PLAY); });
@@ -757,6 +914,8 @@ window.__jaksimJump = (x, z, zoom, yaw, proj = 0, hour = null) => {
   if (Number.isFinite(zoom)) CAM.goal.zoom = CAM.cur.zoom = zoom;
   if (Number.isFinite(yaw)) CAM.goal.yaw = CAM.cur.yaw = yaw;
   setProj(proj ? 1 : 0);
+  CAM.cur.proj = CAM.projLin = CAM.goal.proj;
+  CAM.vel.proj = 0;
   if (hour !== null && Number.isFinite(hour)) {
     ENV.realtime = false;
     ENV.hour = hour;
@@ -767,12 +926,29 @@ window.__jaksimJump = (x, z, zoom, yaw, proj = 0, hour = null) => {
   applyCamera();
   return { x: CAM.cur.x, z: CAM.cur.z, zoom: CAM.cur.zoom, yaw: CAM.cur.yaw, hour: ENV.hour };
 };
+let _wireMat = null;
+window.__jaksimRenderMode = (mode = 'normal') => {
+  if (mode === 'clay') {
+    GRAY.on = true; WIRE.on = false;
+  } else if (mode === 'wireframe') {
+    GRAY.on = false; WIRE.on = true;
+  } else if (mode === 'clay_wire') {
+    GRAY.on = true; WIRE.on = true;
+  } else {
+    GRAY.on = false; WIRE.on = false;
+  }
+  _applyQaOverride();
+  _syncQaHud(false);
+  return mode;
+};
 const _applyHashCam = () => {
   const raw = (location.hash || '').replace(/^#/, '');
   if (!raw) return;
   const hp = new URLSearchParams(raw);
   const camH = hp.get('cam');
   const tH = hp.get('t');
+  const modeH = hp.get('mode');
+  if (modeH) window.__jaksimRenderMode(modeH);
   const hourVal = tH !== null && Number.isFinite(+tH) ? +tH : null;
   if (camH) {
     const p = camH.split(',').map(Number);
@@ -787,6 +963,6 @@ addEventListener('hashchange', _applyHashCam);
 _applyHashCam();
 
   Object.assign(ctx, {
-    CAM, CEL, D, MOUSE, OL, PITCH, _tgtV, applyCamera, clockEl, drawMini, fmt, focus, groundAt, groundPlane, ndc, phaseEl, phaseOf, project, ptrs, ray, rebuildPickIndex, resolveHover, setCel, setOutline, setProj, showTip, stepOutline, timeEl, tip, tipwrap, toggleCel, toggleGray, unpin, updateHUD, updateLabels, viewH
+    CAM, CEL, D, MOUSE, OL, PITCH, _tgtV, applyCamera, clockEl, drawMini, fmt, focus, groundAt, groundPlane, ndc, phaseEl, phaseOf, project, ptrs, ray, rebuildPickIndex, resolveHover, setCel, setOutline, setProj, showTip, stepOutline, timeEl, tip, tipwrap, toggleCel, toggleGray, toggleWireframe, unpin, updateHUD, updateLabels, updatePhaseUI, viewH
   });
 }

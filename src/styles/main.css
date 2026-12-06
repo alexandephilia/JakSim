@@ -89,7 +89,8 @@ button:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
 #dock .pill-tog svg{flex-shrink:0;opacity:.88;width:12px;height:12px}
 #dock .pill-tog[aria-pressed=true]{background:var(--ink);color:#121411;border-color:transparent}
 #dock #celb[aria-pressed=true]{background:linear-gradient(135deg,#f0b38a,#df876a);color:#16121d;border-color:transparent;box-shadow:0 0 12px rgba(232,157,114,.30)}
-#dock #timecard>div:first-child{display:flex;flex-direction:column;justify-content:center;gap:1px;line-height:1;width:52px;flex-shrink:0}#dock #clock{min-width:0;font-size:12.5px;line-height:1;letter-spacing:-.02em}#dock #phase{font-size:8.5px;line-height:1;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);white-space:nowrap}
+#dock #timecard>div:first-child{display:flex;flex-direction:column;justify-content:center;gap:1px;line-height:1;width:56px;flex-shrink:0}#dock #clock{min-width:0;font-size:12.5px;line-height:1;letter-spacing:-.02em}#dock #phase{display:inline-flex;align-items:center;gap:3px;font-size:8.5px;line-height:1;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);white-space:nowrap}
+#phaseIcon{display:inline-flex;align-items:center;justify-content:center;width:10px;height:10px;flex-shrink:0}#phaseIcon[hidden]{display:none}#phaseIcon svg{width:10px;height:10px;display:block}#phaseIcon[data-cond="rush"]{color:#f0a25a}#phaseIcon[data-cond="cfd"]{color:var(--lime)}#phaseIcon[data-cond="jumat"]{color:var(--ink)}
 #dock #time{height:24px;margin:0}
 #dock input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:3px}
 #dock input[type=range]::-webkit-slider-thumb{width:13px;height:13px;border:2.5px solid #101210;margin-top:-5px}

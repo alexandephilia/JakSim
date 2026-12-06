@@ -6,6 +6,10 @@
 .playwright-mcp/
 .dev/
 /README.md
+/AGENTS.md
+.agents/
+/tests/
+.github/
 .git/
 .DS_Store
 *.log

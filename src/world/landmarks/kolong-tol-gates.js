@@ -271,13 +271,13 @@ export function initKolongTolAndGates(ctx, shared) {
   for (let i = 0; i < PIERS.length; i++) {
     const [px, pz, ang, h, hw] = PIERS[i];
     if (h < 4.2 || h > 24) continue;
-    /* Lewati pilar di atas air kali */
-    if (hitSegGrid(watGrid, px, pz, 1.2)) continue;
+    /* Lewati pilar di atas air kali atau mepet aspal jalan (extra defense-in-depth!) */
+  if (hitSegGrid(watGrid, px, pz, 1.2) || hitSegGrid(gndGrid, px, pz, 1.45) || hitBldBox(px, pz, 1.0)) continue;
     const fP = frame(px, pz, -ang);
-    const pw = Math.max(1.35, Math.min(2.6, hw * 0.42));
+    const pw = Math.max(1.25, Math.min(2.2, hw * 0.36));
     /* Plinth pelindung tabrakan + pita chevron kuning-hitam dasar pilar */
-    LMK.put(matGtCurb,   box(fP, 0, 0, 0.18, pw + 0.52, 0.52, pw + 0.52), -1);
-    LMK.put(matGtHazard, box(fP, 0, 0, 0.70, pw + 0.36, 0.68, pw + 0.36), -1);
+    LMK.put(matGtCurb,   box(fP, 0, 0, 0.14, pw + 0.34, 0.46, pw + 0.34), -1);
+    LMK.put(matGtHazard, box(fP, 0, 0, 0.60, pw + 0.22, 0.62, pw + 0.22), -1);
     /* Sabuk identitas arsitektural biru-emas + lampu dinding pilar untuk malam hari */
     if (h >= 5.2) {
       LMK.put(matPierBand, box(fP, 0, 0, h * 0.58, pw + 0.22, 0.46, pw + 0.22), -1);
@@ -319,19 +319,21 @@ export function initKolongTolAndGates(ctx, shared) {
     const isTolOrMajor = /^(motorway|trunk|primary|busway)/.test(cls);
     if (!isTolOrMajor) continue;
 
-    /* 1) Lampu LED soffit bawah box-girder (tiap 24 m pada dek tinggi >= 5.8 m) */
-    for (let s = 14; s < fd.pl.L - 10; s += 24) {
+    /* 1) Lampu LED soffit bawah box-girder (tiap 24 m pada dek tinggi >= 5.2 m) + Taman Kolong & Pulau Ramp Flyover (y >= 2.8 m!) */
+    for (let s = 14; s < fd.pl.L - 10; s += 20) {
       const yDeck = fd.yfn ? fd.yfn(s) : 6.5;
-      if (yDeck < 5.6 || yDeck > 18.5) continue;
+      if (yDeck < 2.8 || yDeck > 18.5) continue;
       const [dx, dz, tx, tz] = fd.pl.at(s);
-      const ySof = yDeck - 1.24;
-      const fS = frame(dx, dz, Math.atan2(tz, tx));
-      LMK.put(matGtSteel,    box(fS, 0, 0, ySof - 0.06, 1.85, 0.08, 0.52), -1);
-      LMK.put(matSoffitGlow, box(fS, 0, 0, ySof - 0.11, 1.62, 0.06, 0.34), -1);
-      nSoffitLamps++;
+      if (yDeck >= 5.2) {
+        const ySof = yDeck - 1.24;
+        const fS = frame(dx, dz, Math.atan2(tz, tx));
+        LMK.put(matGtSteel,    box(fS, 0, 0, ySof - 0.06, 1.85, 0.08, 0.52), -1);
+        LMK.put(matSoffitGlow, box(fS, 0, 0, ySof - 0.11, 1.62, 0.06, 0.34), -1);
+        nSoffitLamps++;
+      }
 
       /* 2) Rambu Batas Tinggi 4.2 M saat dek layang melintasi jalan raya bawah (dedup 42 m!) */
-      if (yDeck >= 5.8 && yDeck <= 12.2 && hitSegGrid(gndGrid, dx, dz, 0.5)) {
+      if (yDeck >= 5.5 && yDeck <= 12.2 && hitSegGrid(gndGrid, dx, dz, 0.5)) {
         const sk = Math.floor(dx / 42) + ',' + Math.floor(dz / 42);
         if (!usedSignCells.has(sk)) {
           usedSignCells.add(sk);
@@ -343,48 +345,50 @@ export function initKolongTolAndGates(ctx, shared) {
         }
       }
 
-      /* 3) Taman Kolong Tol 3D (median hijau bertingkat, kanstin hitam-putih, semak tropis + bougainvillea, bollard, & bangku komuter) */
-      if (yDeck >= 5.6 && isClearSpot(dx, dz, 1.45, 2.8, 1.8)) {
-        const tk = Math.floor(dx / 22) + ',' + Math.floor(dz / 22);
-        if (!usedKolongCells.has(tk)) {
-          usedKolongCells.add(tk);
-          const angT = Math.atan2(tz, tx);
-          const fT = frame(dx, dz, angT);
-          const padL = 12.8, padW = Math.min(4.4, Math.max(2.3, fd.hw * 0.68));
-          /* Pelat trotoar andesit median + kanstin hitam-putih Jakarta di kedua tepi */
-          LMK.put(matAndesite, box(fT, 0, 0, 0.18, padL, 0.14, padW), -1);
-          for (let ku = -padL * 0.44; ku <= padL * 0.44; ku += 1.6) {
-            const kMat = (Math.round(ku) & 1) ? matKanstinW : matKanstinB;
-            LMK.put(kMat, box(fT, ku,  padW * 0.5 - 0.10, 0.24, 1.52, 0.18, 0.20), -1);
-            LMK.put(kMat, box(fT, ku, -padW * 0.5 + 0.10, 0.24, 1.52, 0.18, 0.20), -1);
-          }
-          /* Pot planter beton bertingkat di tengah kolong + semak botani hidup + bunga bougainvillea! */
-          LMK.put(matGtCurb, box(fT, 0, 0, 0.30, padL - 3.6, 0.46, padW - 0.85), -1);
-          for (const uSh of [-3.4, 0, 3.4]) {
-            const [sx, sz] = fT.P(uSh, 0);
-            window.__EXTRA_SHRUBS.push([sx, 0.74, sz, angT + uSh * 0.2, 1.35, 0.92, 1.20, 0.20, 0.54, 0.22]);
-            /* Semburat aksen bunga bougainvillea / puring tropis di atas planter */
-            const gFl = new THREE.IcosahedronGeometry(0.42, 0);
-            gFl.scale(1.2, 0.65, 1.1);
-            gFl.translate(sx, 1.48, sz);
-            LMK.put(((nTamanKolong + Math.round(uSh)) & 1) ? matBougPink : matBougGold, gFl, -1);
-          }
-          /* Bollard pengaman kuning-hitam di kedua ujung pulau median kolong tol */
-          for (const uEnd of [-padL * 0.5 - 0.55, padL * 0.5 + 0.55]) {
-            const [bx, bz] = fT.P(uEnd, 0);
-            LMK.put(matJmYellow, cyl(bx, bz, 0.20, 0.82, 0.09, 0.09, 8), -1);
-            LMK.put(matGtSteel,  cyl(bx, bz, 0.72, 0.14, 0.095, 0.095, 8), -1);
-          }
-          /* Jika ruang kolong sangat lega (>= 5.2 m dari jalan), tambahkan bangku istirahat komuter teduh terdaftar di WORLD_ANCHORS.seats! */
-          if (isClearSpot(dx, dz, 4.8, 3.5, 2.5)) {
-            const [bx1, bz1] = fT.P(-padL * 0.38, padW * 0.26);
-            LMK.put(matGtSteel, box(fT, -padL * 0.38, padW * 0.26, 0.32, 1.85, 0.40, 0.48), -1);
-            LMK.put(woodLM,     box(fT, -padL * 0.38, padW * 0.26, 0.72, 1.92, 0.08, 0.52), -1);
-            if (waSeats) waSeats.push({ x: bx1, z: bz1, dir: angT + Math.PI * 0.5, y: 0.76 });
-            kolongGreenSpots.push([dx, dz]);
-          }
-          nTamanKolong++;
+      /* 3) Taman Kolong Tol / Flyover & Pulau Ramp 3D (cek sumbu tengah & pulau bahu ±6.2 / ±12.5 m agar pulau ramp Gerbang Pemuda & seluruh flyover hidup!) */
+      const nxK = tz, nzK = -tx;
+      for (const latOff of [0, 6.2, -6.2, 12.5, -12.5]) {
+        if (latOff === 0 && yDeck < 4.2) continue;
+        const kx = dx + nxK * latOff, kz = dz + nzK * latOff;
+        if (!isClearSpot(kx, kz, 2.1, 2.8, 1.8)) continue;
+        if (!isClearSpot(kx + tx * 5.6, kz + tz * 5.6, 1.5, 2.0, 1.5) || !isClearSpot(kx - tx * 5.6, kz - tz * 5.6, 1.5, 2.0, 1.5)) continue;
+        const tk = Math.floor(kx / 20) + ',' + Math.floor(kz / 20);
+        if (usedKolongCells.has(tk)) continue;
+        usedKolongCells.add(tk);
+        const angT = Math.atan2(tz, tx);
+        const fT = frame(kx, kz, angT);
+        const padL = latOff === 0 ? 12.8 : 11.4, padW = Math.min(4.4, Math.max(2.5, fd.hw * 0.68));
+        /* Pelat trotoar andesit median + kanstin hitam-putih Jakarta di kedua tepi */
+        LMK.put(matAndesite, box(fT, 0, 0, 0.18, padL, 0.14, padW), -1);
+        for (let ku = -padL * 0.44; ku <= padL * 0.44; ku += 1.6) {
+          const kMat = (Math.round(ku) & 1) ? matKanstinW : matKanstinB;
+          LMK.put(kMat, box(fT, ku,  padW * 0.5 - 0.10, 0.24, 1.52, 0.18, 0.20), -1);
+          LMK.put(kMat, box(fT, ku, -padW * 0.5 + 0.10, 0.24, 1.52, 0.18, 0.20), -1);
         }
+        /* Pot planter beton bertingkat + semak botani hidup + bunga bougainvillea! */
+        LMK.put(matGtCurb, box(fT, 0, 0, 0.30, padL - 3.6, 0.46, padW - 0.85), -1);
+        for (const uSh of [-3.2, 0, 3.2]) {
+          const [sx, sz] = fT.P(uSh, 0);
+          window.__EXTRA_SHRUBS.push([sx, 0.74, sz, angT + uSh * 0.2, 1.35, 0.92, 1.20, 0.20, 0.54, 0.22]);
+          const gFl = new THREE.IcosahedronGeometry(0.42, 0);
+          gFl.scale(1.2, 0.65, 1.1);
+          gFl.translate(sx, 1.48, sz);
+          LMK.put(((nTamanKolong + Math.round(uSh)) & 1) ? matBougPink : matBougGold, gFl, -1);
+        }
+        /* Bollard pengaman kuning-hitam di kedua ujung pulau taman kolong */
+        for (const uEnd of [-padL * 0.5 - 0.55, padL * 0.5 + 0.55]) {
+          const [bx, bz] = fT.P(uEnd, 0);
+          LMK.put(matJmYellow, cyl(bx, bz, 0.20, 0.82, 0.09, 0.09, 8), -1);
+          LMK.put(matGtSteel,  cyl(bx, bz, 0.72, 0.14, 0.095, 0.095, 8), -1);
+        }
+        if (yDeck >= 5.2 && isClearSpot(kx, kz, 4.8, 3.5, 2.5)) {
+          const [bx1, bz1] = fT.P(-padL * 0.38, padW * 0.26);
+          LMK.put(matGtSteel, box(fT, -padL * 0.38, padW * 0.26, 0.32, 1.85, 0.40, 0.48), -1);
+          LMK.put(woodLM,     box(fT, -padL * 0.38, padW * 0.26, 0.72, 1.92, 0.08, 0.52), -1);
+          if (waSeats) waSeats.push({ x: bx1, z: bz1, dir: angT + Math.PI * 0.5, y: 0.76 });
+          kolongGreenSpots.push([kx, kz]);
+        }
+        nTamanKolong++;
       }
     }
   }

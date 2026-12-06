@@ -16,7 +16,6 @@
 
 import noiseWorkletUrl from './noise.worklet.js?url&no-inline';
 import {
-  MIN_EXP,
   clamp,
   lerp,
   safeSetTarget,
@@ -26,82 +25,6 @@ import {
   applyEqualPowerLoopCrossfade,
   createShuffleBag,
 } from './event-director.js';
-
-/** Create a procedural stereo urban-canyon late impulse response buffer (1.45s, air-damped glass/concrete tail). */
-export function createUrbanReverbBuffer(ac) {
-  const sr = ac.sampleRate;
-  const len = Math.floor(sr * 1.45);
-  const buf = ac.createBuffer(2, len, sr);
-  let seed = 0x51a7c3f1;
-  const rnd = () => {
-    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
-    return ((seed >>> 0) / 4294967296) * 2 - 1;
-  };
-  for (let ch = 0; ch < 2; ch++) {
-    const data = buf.getChannelData(ch);
-    let lp = 0;
-    for (let i = 0; i < len; i++) {
-      const t = i / sr;
-      if (t < 0.018) { data[i] = 0; continue; }
-      const td = t - 0.018;
-      const env = Math.exp(-td * 3.15) * (1 - Math.exp(-td * 65));
-      const n = rnd();
-      const alpha = lerp(0.46, 0.058, Math.min(1, td / 1.15));
-      lp += alpha * (n - lp);
-      data[i] = lp * env * 0.42;
-    }
-  }
-  return buf;
-}
-
-/**
- * Create a lightweight 4-tap stereo Urban Canyon Early-Reflection bank (glass tower & ruko facade slapbacks).
- * Scales delay spread subtly with surrounding skyscraper canyon height (canyonH).
- */
-export function createUrbanEarlyReflections(ac, destination) {
-  const input = ac.createGain();
-  input.gain.value = 1.0;
-
-  const outGain = ac.createGain();
-  outGain.gain.value = 0.16;
-  outGain.connect(destination);
-
-  const hp = ac.createBiquadFilter();
-  hp.type = 'highpass'; hp.frequency.value = 240; hp.Q.value = 0.7;
-  const lp = ac.createBiquadFilter();
-  lp.type = 'lowpass'; lp.frequency.value = 3400; lp.Q.value = 0.7;
-  input.connect(hp).connect(lp);
-
-  const baseTaps = [
-    { t: 0.022, g: 0.34, pan: -0.75 },
-    { t: 0.037, g: 0.28, pan:  0.72 },
-    { t: 0.056, g: 0.20, pan: -0.52 },
-    { t: 0.079, g: 0.14, pan:  0.58 },
-  ];
-  const taps = baseTaps.map((cfg) => {
-    const d = ac.createDelay(0.16);
-    d.delayTime.value = cfg.t;
-    const g = ac.createGain();
-    g.gain.value = cfg.g;
-    const p = ac.createStereoPanner();
-    p.pan.value = cfg.pan;
-    lp.connect(d).connect(g).connect(p).connect(outGain);
-    return { d, baseT: cfg.t };
-  });
-
-  function update(canyonH, groundPresence, macroK, now) {
-    const canyonK = clamp((canyonH - 10) / 55, 0, 1);
-    const delayScale = lerp(0.85, 1.38, canyonK);
-    for (let i = 0; i < taps.length; i++) {
-      safeSetTarget(taps[i].d.delayTime, taps[i].baseT * delayScale, now, 0.18);
-    }
-    const gp = clamp(groundPresence, 0, 1.15);
-    const lvl = clamp((0.06 + canyonK * 0.19) * (0.30 + 0.70 * gp) * (1 - macroK * 0.62), 0.03, 0.28);
-    safeSetTarget(outGain.gain, lvl, now, 0.14);
-  }
-
-  return { input, outGain, update };
-}
 
 /**
  * Fallback 4-channel & 2-channel decorrelated buffers when AudioWorklet is unavailable.
@@ -469,51 +392,51 @@ export async function createAmbienceLayers(ac, buses, director, sampleBank) {
   rainRealLP.connect(rainRealRev).connect(reverbSend);
   const rainLightDeck = sampleBank
     ? sampleBank.createSeamlessSampleDeck(['rain_light'], rainRealLP, {
-        xfadeSec: 2.4, minSliceSec: 6.5, maxSliceSec: 10.5, rateDrift: 0.025, zonesPerBuf: 5,
+        label: 'rain_light', xfadeSec: 2.4, minSliceSec: 6.5, maxSliceSec: 10.5, rateDrift: 0.025, zonesPerBuf: 5,
       })
     : null;
   const rainStormDeck = sampleBank
     ? sampleBank.createSeamlessSampleDeck(['rain_storm'], rainRealLP, {
-        xfadeSec: 2.4, minSliceSec: 6.5, maxSliceSec: 10.5, rateDrift: 0.025, zonesPerBuf: 5,
+        label: 'rain_storm', xfadeSec: 2.4, minSliceSec: 6.5, maxSliceSec: 10.5, rateDrift: 0.025, zonesPerBuf: 5,
       })
     : null;
 
-  // 2) Parks & Green Spaces (Monas, GBK, Hutan Kota, Lapangan Banteng): real subtropical park birdsong & breeze
+  // 2) Parks & Green Spaces (Monas, GBK, Hutan Kota, Taman Suropati): subtropical park birdsong & breeze
   const regParkLP = mkFilter('lowpass', 6200, 0.70);
   const regParkRev = mkGain(0.24);
   regParkLP.connect(ecologyBus);
   regParkLP.connect(regParkRev).connect(reverbSend);
   const regParkDeck = sampleBank
     ? sampleBank.createSeamlessSampleDeck(['reg_park_birds'], regParkLP, {
-        xfadeSec: 2.3, minSliceSec: 6.2, maxSliceSec: 10.0, rateDrift: 0.03, zonesPerBuf: 5,
+        label: 'park_birds', xfadeSec: 2.3, minSliceSec: 6.2, maxSliceSec: 10.0, rateDrift: 0.03, zonesPerBuf: 5,
       })
     : null;
 
-  // 3) Markets & Transit Hubs (Pasar Tanah Abang, Roxy, Dukuh Atas, Gambir, CFD): real Indonesian street/market crowd
+  // 3) Markets & Indonesian Street Life (Tanah Abang, Pasar Baru, Roxy, Dukuh Atas): verified Indonesian Malioboro + Sidoarjo street variants
   const regMarketLP = mkFilter('lowpass', 5200, 0.70);
   const regMarketRev = mkGain(0.26);
   regMarketLP.connect(ecologyBus);
   regMarketLP.connect(regMarketRev).connect(reverbSend);
   if (earlySend) regMarketLP.connect(earlySend);
   const regMarketDeck = sampleBank
-    ? sampleBank.createSeamlessSampleDeck(['reg_market'], regMarketLP, {
-        xfadeSec: 2.4, minSliceSec: 6.5, maxSliceSec: 10.2, rateDrift: 0.025, zonesPerBuf: 5,
+    ? sampleBank.createSeamlessSampleDeck(['reg_market', 'reg_street_indo'], regMarketLP, {
+        label: 'market_indo', xfadeSec: 2.4, minSliceSec: 6.5, maxSliceSec: 10.2, rateDrift: 0.025, zonesPerBuf: 5,
       })
     : null;
 
-  // 4) Nightlife & Culinary Hangout (Blok M / M Bloc / Melawai, Senopati, Jl. Sabang / Sarinah): warm evening outdoor chatter
+  // 4) Nightlife & Evening Culinary (Blok M / M Bloc, Senopati, Sabang, Cikini): verified Indonesian evening cafe + Asian outdoor courtyard
   const regNightLP = mkFilter('lowpass', 4800, 0.72);
   const regNightRev = mkGain(0.28);
   regNightLP.connect(ecologyBus);
   regNightLP.connect(regNightRev).connect(reverbSend);
   if (earlySend) regNightLP.connect(earlySend);
   const regNightDeck = sampleBank
-    ? sampleBank.createSeamlessSampleDeck(['reg_night_cafe'], regNightLP, {
-        xfadeSec: 2.3, minSliceSec: 6.2, maxSliceSec: 9.8, rateDrift: 0.025, zonesPerBuf: 5,
+    ? sampleBank.createSeamlessSampleDeck(['reg_night_cafe_indo', 'reg_night_cafe'], regNightLP, {
+        label: 'nightlife_indo', xfadeSec: 2.3, minSliceSec: 6.2, maxSliceSec: 9.8, rateDrift: 0.025, zonesPerBuf: 5,
       })
     : null;
 
-  // 5) CBD & Arterial Traffic Corridors (Sudirman, Thamrin, SCBD, Bundaran HI): real dense Asian scooter + urban street flow
+  // 5) CBD & Arterial Traffic Corridors (Sudirman, Thamrin, SCBD, Bundaran HI): dense Asian scooter + urban street flow
   const regTrafficLP = mkFilter('lowpass', 4200, 0.70);
   const regTrafficRev = mkGain(0.20);
   regTrafficLP.connect(trafficBus);
@@ -521,16 +444,16 @@ export async function createAmbienceLayers(ac, buses, director, sampleBank) {
   if (earlySend) regTrafficLP.connect(earlySend);
   const regTrafficDeck = sampleBank
     ? sampleBank.createSeamlessSampleDeck(['reg_city_traffic'], regTrafficLP, {
-        xfadeSec: 2.3, minSliceSec: 6.0, maxSliceSec: 9.6, rateDrift: 0.03, zonesPerBuf: 5,
+        label: 'arterial_traffic', xfadeSec: 2.3, minSliceSec: 6.0, maxSliceSec: 9.6, rateDrift: 0.03, zonesPerBuf: 5,
       })
     : null;
 
-  // 6) Tol Dalam Kota Expressway: real continuous highway traffic steered into 3D HRTF tolPan
+  // 6) Tol Dalam Kota Expressway: continuous highway traffic steered into 3D HRTF tolPan
   const regHighwayLP = mkFilter('lowpass', 3600, 0.70);
   regHighwayLP.connect(tolPan);
   const regHighwayDeck = sampleBank
     ? sampleBank.createSeamlessSampleDeck(['reg_highway'], regHighwayLP, {
-        xfadeSec: 2.2, minSliceSec: 5.8, maxSliceSec: 9.2, rateDrift: 0.03, zonesPerBuf: 5,
+        label: 'highway_flow', xfadeSec: 2.2, minSliceSec: 5.8, maxSliceSec: 9.2, rateDrift: 0.03, zonesPerBuf: 5,
       })
     : null;
 
@@ -751,18 +674,19 @@ export async function createAmbienceLayers(ac, buses, director, sampleBank) {
       macetK, flowK, launchK, dieselDens, scooterSwarmK,
       cfdK, cfdBikeCount, jumatK, pklK,
       windMag, windDirX, windDirZ, gustK, canyonH,
-      greenK, greenQuad, waterK, waterDirX, waterDirZ,
-      riverK, riverDirX, riverDirZ,
+      greenK, greenQuad,
       wetK, rainLocal, rainBroad, rainQuad, rainPanVal, stormK, wxMode, simTime,
       diveVel, ascendVel, ptrWhoosh, crowdInView, hubActivity, nightlifeK, parkSportK,
-      regionParkK, regionMarketK, regionNightlifeK, regionCbdK, trafficDensity,
+      regionParkK, regionMarketK, regionNightlifeK, regionCbdK, regionIndK, regionResK,
+      regionUnderpassK, regionHighwayK, trafficDensity, surfaceMix,
       heroDuck,
     } = s;
 
     const gp = groundPresence != null ? groundPresence : clamp((corridorK || 0) * 0.76 + (microK || 0) * 0.44, 0, 1.20);
-    const corr = corridorK ?? (s.streetK || 0);
+    const corr = corridorK || 0;
     const celSoft = 1 - celK * 0.30;
-    const parkDamp = 1 - greenK * 0.56;
+    const resQuiet = 1 - clamp((regionResK || 0) * 0.24, 0, 0.24);
+    const parkDamp = (1 - greenK * 0.56) * resQuiet;
     const cfdDamp = 1 - cfdK * 0.78;
     const todEnergy = clamp(
       0.84 * pagiK + 0.92 * siangK + 1.12 * soreK + 0.72 * malamK + 0.16 * diniHariK,
@@ -830,32 +754,37 @@ export async function createAmbienceLayers(ac, buses, director, sampleBank) {
     movePanner(scooterPan, idleX * 5.8, -1.1, idleZ * 5.8, now, 0.10);
 
     // ---------- B3) TOL DALAM KOTA HIGH-SPEED HIGHWAY WHOOSH (REAL FIELD RECORDING + 3D HRTF!) ----------
-    const tolFlow = clamp(tolSpd / 13, 0.15, 1.25);
+    const effTolDens = Math.max(tolDens || 0, (regionHighwayK || 0) * 0.48 * todEnergy);
+    const tolFlow = clamp((tolSpd || 11) / 13, 0.18, 1.25);
     const tolRealLive = !!(regHighwayDeck && regHighwayDeck.isPlaying());
-    const tolLvl = clamp(tolDens, 0, 1.25) * tolFlow
+    const tolLvl = clamp(effTolDens, 0, 1.25) * tolFlow
                  * (0.030 * macroK + 0.072 * skyK * (1 - corr * 0.55) + 0.168 * gp) * celSoft * bedDuck * (tolRealLive ? 0.34 : 1.0);
     safeSetTarget(tolGain.gain, tolLvl, now, tc);
     movePanner(tolPan, (tolDirX || 0) * 8.0, -0.8, (tolDirZ || -0.8) * 8.0, now, tc);
-    safeSetTarget(tolBP.frequency, lerp(440, 1080, clamp(tolSpd / 20, 0, 1)), now, tc);
+    safeSetTarget(tolBP.frequency, lerp(440, 1080, clamp((tolSpd || 11) / 20, 0, 1)), now, tc);
     safeSetTarget(tolLP.frequency, clamp(airLPF * 0.76, 620, 5800), now, tc);
     if (regHighwayDeck) {
-      const hwyLvl = clamp(tolDens, 0, 1.25) * tolFlow * (0.05 * skyK * (1 - corr * 0.5) + 0.24 * gp) * celSoft * bedDuck;
+      const hwyLvl = clamp(effTolDens, 0, 1.25) * tolFlow * (0.05 * skyK * (1 - corr * 0.5) + 0.24 * gp) * celSoft * bedDuck;
       regHighwayDeck.setGain(regHighwayDeck.isReady() ? hwyLvl : 0, now, tc);
-      regHighwayDeck.setRate(clamp(0.84 + (tolSpd / 22) * 0.28, 0.80, 1.18), now, 0.12);
+      regHighwayDeck.setRate(clamp(0.84 + ((tolSpd || 11) / 22) * 0.28, 0.80, 1.18), now, 0.12);
       safeSetTarget(regHighwayLP.frequency, clamp(airLPF * 0.72, 580, 5200), now, tc);
     }
 
-    // Wet Asphalt Tire Spray Sizzle
-    const wetLvl = wetK * clamp(trafSum * 0.32, 0, 1.15) * clamp(flowK * 1.1, 0.05, 1.0)
+    // Wet Asphalt Tire Spray Sizzle (modulated by GIS surfaceMix.wetAsphalt!)
+    const surfWetMul = surfaceMix ? clamp(0.65 + (surfaceMix.wetAsphalt || 0) * 1.45 - (surfaceMix.grass || 0) * 0.45, 0.35, 1.45) : 1.0;
+    const wetLvl = wetK * surfWetMul * clamp(trafSum * 0.32, 0, 1.15) * clamp(flowK * 1.1, 0.05, 1.0)
                  * (0.14 * skyK * (1 - corr * 0.5) + 0.92 * gp)
                  * clamp(trafficSpeed / 10, 0.12, 1.15) * 0.145 * celSoft;
     safeSetTarget(wetGain.gain, wetLvl, now, tc);
     movePanner(wetPan, idleX * 6.5, -1.2, idleZ * 6.5, now, tc);
 
-    // ---------- B4) CBD SKYSCRAPER ROOFTOP HVAC / CHILLER HUM ----------
+    // ---------- B4) CBD ROOFTOP HVAC + INDUSTRIAL MACHINERY + UNDERPASS VENTILATION HUM ----------
     const cbdTowerK = clamp((canyonH - 20) / 48, 0, 1);
+    const indBoost = clamp((regionIndK || 0) * (0.75 * pagiK + 1.0 * siangK + 0.85 * soreK + 0.35 * malamK) * 0.85, 0, 0.85);
+    const underHum = clamp((regionUnderpassK || 0) * 0.72, 0, 0.72);
     const hvacTod = clamp(0.45 * siangK + 0.25 * soreK + 0.32 * malamK + 0.58 * diniHariK + 0.15 * pagiK, 0.15, 0.7);
-    const hvacLvl = cbdTowerK * hvacTod * (0.38 * skyK + 0.58 * corr * (1 - microK * 0.32)) * 0.020 * (1 - rainLocal * 0.6);
+    const hvacLvl = Math.max(cbdTowerK * hvacTod, indBoost * 0.72, underHum * 0.65)
+                  * (0.38 * skyK + 0.58 * corr * (1 - microK * 0.25)) * 0.024 * (1 - rainLocal * 0.55);
     safeSetTarget(hvacGain.gain, hvacLvl, now, 0.20);
 
     // ---------- C) 3D OVERHEAD ALTITUDE WIND + CANYON VENTURI + 4-QUAD LEAVES + ZOOM APERTURE ----------
@@ -930,15 +859,19 @@ export async function createAmbienceLayers(ac, buses, director, sampleBank) {
     const stormSubLvl = stK * (0.24 * macroK + 0.16 * skyK + 0.10 * corr) * subBreath * 0.46;
     safeSetTarget(stormSubGain.gain, stormSubLvl, now, 0.18);
 
-    // D4: Dual-Surface Stochastic Rain Patter ('atap seng' tin roof + asphalt splashes)
-    const dropDrive = Math.max(rainLocal, stK * rainBroad * 0.55);
+    // D4: Surface-Driven Dual-Surface Stochastic Rain Patter ('atap seng' kampung metal roofs vs grass absorption vs wet asphalt)
+    const underShelter = clamp(1 - (regionUnderpassK || 0) * 0.62, 0.35, 1.0);
+    const dropDrive = Math.max(rainLocal, stK * rainBroad * 0.55) * underShelter;
     const dropAmt = dropDrive * (0.14 * skyK * (1 - corr * 0.5) + 0.72 * corr + 0.68 * microK);
     safeSetTarget(dropGain.gain, dropAmt * (0.30 + stK * 0.24), now, 0.09);
     safeSetTarget(dropPan.pan, clamp(rainPanVal * 0.72, -0.78, 0.78), now, 0.10);
     if (workletNode) {
-      const sengMix = clamp((1 - canyonK * 0.72) * (1 - greenK * 0.65), 0.18, 0.88);
+      const osmMetal = surfaceMix ? clamp((surfaceMix.metalRoof || 0) * 2.2, 0, 1) : 0;
+      const osmGrass = surfaceMix ? clamp((surfaceMix.grass || 0) * 1.4, 0, 1) : greenK;
+      const sengMix = clamp(osmMetal * 0.75 + (1 - canyonK * 0.70) * (1 - osmGrass * 0.72) * 0.45, 0.12, 0.94);
+      const surfBrightRain = surfaceMix ? clamp(0.75 + (surfaceMix.metalRoof || 0) * 0.8 + (surfaceMix.concrete || 0) * 0.25 - (surfaceMix.grass || 0) * 0.45, 0.35, 1.0) : 0.75;
       safeSetTarget(workletNode.parameters.get('dropRate'), dropAmt * (300 + stK * 580), now, 0.09);
-      safeSetTarget(workletNode.parameters.get('dropBright'), clamp(lerp(0.40, 0.94, microK + stK * 0.22), 0.2, 1.0), now, 0.09);
+      safeSetTarget(workletNode.parameters.get('dropBright'), clamp(lerp(0.38, 0.96, microK + stK * 0.20) * surfBrightRain, 0.2, 1.0), now, 0.09);
       safeSetTarget(workletNode.parameters.get('sengMix'), sengMix, now, 0.15);
     }
 

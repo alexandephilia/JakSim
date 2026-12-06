@@ -293,10 +293,12 @@ function stepAirAndWater(dt, t) {
       const bob = Math.sin(t * 2.4 + b.ph) * 0.045;
       _airQ.setFromAxisAngle(_pedY, yaw);
       _airQ2.setFromAxisAngle(_xA, Math.sin(t * 1.9 + b.ph) * 0.06);
-      _airM.compose(_airP.set(bx, 0.175 + bob, bz), _airQ3.copy(_airQ).multiply(_airQ2), _airS.setScalar(1));
+      const boatBaseY = (ctx.terrain && ctx.terrain.mode !== 'flat') ? ctx.terrain.constants.RIVER_BOAT_Y : 0.175;
+      const wakeBaseY = (ctx.terrain && ctx.terrain.mode !== 'flat') ? ctx.terrain.constants.RIVER_WAKE_Y : 0.215;
+      _airM.compose(_airP.set(bx, boatBaseY + bob, bz), _airQ3.copy(_airQ).multiply(_airQ2), _airS.setScalar(1));
       boatMesh.setMatrixAt(nb, _airM); boatMesh.setColorAt(nb, b.col);
       /* Riak V-wake memanjang 16 m di belakang buritan perahu */
-      _airM.compose(_airP.set(bx - tx * 10.2, 0.215, bz - tz * 10.2), _airQ, _airS.set(16.5, 1, 5.2));
+      _airM.compose(_airP.set(bx - tx * 10.2, wakeBaseY, bz - tz * 10.2), _airQ, _airS.set(16.5, 1, 5.2));
       wakeMesh.setMatrixAt(nb++, _airM);
     }
   }

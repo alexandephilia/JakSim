@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MAT_ROLE, roleToByte } from '../arch/material-roles.js';
+import { BRAND_ATLAS_ASPECT, fitBrandSign } from '../arch/tectonic-kernel.js';
 
 /**
  * High-Performance 2-Tier Spatial Place Streamer & Zero-GC Indexed Packed Geometry Merger.
@@ -114,6 +116,10 @@ export class CellGeometryBuilder {
       new PrimQueue(32),
       new PrimQueue(64),
     ];
+    // Arbitrary unscaled parametric BufferGeometry queues (0..4, merged into the EXACT same <=7 draw calls/cell!)
+    this.geoQueues = [[], [], [], [], []];
+    this.geoVCount = [0, 0, 0, 0, 0];
+    this.geoICount = [0, 0, 0, 0, 0];
     // Site surface quads: flat Float32 (17 floats/quad)
     this.siteData = new Float32Array(64 * 17);
     this.siteLen = 0;
@@ -124,11 +130,11 @@ export class CellGeometryBuilder {
 
   get vCounts() {
     return {
-      conc: this.queues[0].vCount,
-      metal: this.queues[1].vCount,
-      win: this.queues[2].vCount,
-      shopWin: this.queues[3].vCount,
-      prop: this.queues[4].vCount,
+      conc: this.queues[0].vCount + this.geoVCount[0],
+      metal: this.queues[1].vCount + this.geoVCount[1],
+      win: this.queues[2].vCount + this.geoVCount[2],
+      shopWin: this.queues[3].vCount + this.geoVCount[3],
+      prop: this.queues[4].vCount + this.geoVCount[4],
     };
   }
 
@@ -141,6 +147,29 @@ export class CellGeometryBuilder {
     const t = this.byName[u];
     if (!t) return;
     this.queues[t.matIdx].push(t, x, y, z, ang, sx, sy, sz, col[0], col[1], col[2]);
+  }
+
+  /**
+   * Append unscaled parametric BufferGeometry directly into one of the 5 packed cell buckets
+   * (`conc`, `metal`, `win`, `shopWin`, `prop`) with zero extra draw calls and per-vertex `matRole`!
+   */
+  addGeometry(matKey, geo, ax, ay, az, minZ = 0.62, rgb = [1, 1, 1], matRole = MAT_ROLE.CONCRETE, isRoof = 0) {
+    if (!geo || !geo.attributes?.position?.count) return;
+    const mi = MAT_IDX[matKey] ?? 0;
+    const vCount = geo.attributes.position.count;
+    const iCount = geo.index ? geo.index.count : vCount;
+    this.geoQueues[mi].push({
+      geo,
+      ax, ay, az,
+      minB: Math.min(255, Math.max(0, Math.round(minZ * 100))),
+      roofB: isRoof ? 255 : 0,
+      cr: srgbLin(rgb[0]) * 255,
+      cg: srgbLin(rgb[1]) * 255,
+      cb: srgbLin(rgb[2]) * 255,
+      roleB: roleToByte(matRole),
+    });
+    this.geoVCount[mi] += vCount;
+    this.geoICount[mi] += iCount;
   }
 
   addSiteQuad(ax, az, bx, bz, cx, cz, dx, dz, y, uW, vD, col, tileIdx = 0, mode = 0, vStart = 0) {
@@ -160,6 +189,9 @@ export class CellGeometryBuilder {
   }
 
   addBrandSign(x, y, z, ang, sw, sh, brandId) {
+    // Hard Aspect-Lock Invariant: fit strictly inside `[sw, sh]` at exact `BRAND_ATLAS_ASPECT` (2.00:1)
+    // so NO caller anywhere in JakSim can ever emit a stretched, squished, or distorted brand sign!
+    const fitted = fitBrandSign(sw, sh, BRAND_ATLAS_ASPECT);
     let d = this.brandData;
     const o = this.brandLen;
     if (o + 7 > d.length) {
@@ -168,7 +200,7 @@ export class CellGeometryBuilder {
       this.brandData = d = next;
     }
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = ang;
-    d[o + 4] = sw; d[o + 5] = sh; d[o + 6] = brandId;
+    d[o + 4] = fitted.sw; d[o + 5] = fitted.sh; d[o + 6] = brandId;
     this.brandLen = o + 7;
   }
 
@@ -176,8 +208,9 @@ export class CellGeometryBuilder {
   bakeMaterialStep(mi, grp, mats, resScope, opts) {
     const mk = MAT_KEYS[mi];
     const q = this.queues[mi];
-    const vTotal = q.vCount;
-    const iTotal = q.iCount;
+    const gq = this.geoQueues[mi];
+    const vTotal = q.vCount + this.geoVCount[mi];
+    const iTotal = q.iCount + this.geoICount[mi];
     if (!vTotal || !iTotal) return { tris: 0, drawCalls: 0, estBytes: 0 };
 
     const { castShadow = false, receiveShadow = true, layer = 0, isMacro = false, dropCpu = true } = opts;
@@ -186,7 +219,14 @@ export class CellGeometryBuilder {
     const colArr = new Uint8Array(vTotal * 3);
     const origArr = new Int16Array(vTotal * 3);
     const fadeArr = new Uint8Array(vTotal * 2);
+    const roleArr = new Uint8Array(vTotal);
     const idxArr = vTotal > 65535 ? new Uint32Array(iTotal) : new Uint16Array(iTotal);
+
+    const defaultRoleB = roleToByte(
+      mk === 'metal' ? MAT_ROLE.PAINTED_STEEL :
+      (mk === 'win' || mk === 'shopWin') ? MAT_ROLE.ARCH_GLASS :
+      mk === 'prop' ? MAT_ROLE.FABRIC_RUBBER : MAT_ROLE.CONCRETE
+    );
 
     const data = q.data;
     const qLen = q.len;
@@ -250,6 +290,7 @@ export class CellGeometryBuilder {
 
         fadeArr[o2] = minB;
         fadeArr[o2 + 1] = roofB;
+        roleArr[vOff + k] = defaultRoleB;
       }
 
       const tIdx = t.idx;
@@ -263,11 +304,73 @@ export class CellGeometryBuilder {
       iOff += nI;
     }
 
+    // Merge unscaled parametric BufferGeometry items into the exact same cell mesh!
+    for (let gi = 0; gi < gq.length; gi++) {
+      const it = gq[gi];
+      const g = it.geo;
+      const pAttr = g.attributes.position.array;
+      const nAttr = g.attributes.normal?.array;
+      const cAttr = g.attributes.color?.array;
+      const nV = g.attributes.position.count;
+      const ox16 = Math.max(-32767, Math.min(32767, Math.round(it.ax * 4)));
+      const oy16 = Math.max(-32767, Math.min(32767, Math.round(it.ay * 4)));
+      const oz16 = Math.max(-32767, Math.min(32767, Math.round(it.az * 4)));
+      const minB = isMacro ? 0 : it.minB;
+      const roofB = it.roofB;
+      const roleB = it.roleB;
+      const cr = it.cr, cg = it.cg, cb = it.cb;
+
+      for (let k = 0; k < nV; k++) {
+        const i3 = k * 3;
+        const o3 = (vOff + k) * 3;
+        const o2 = (vOff + k) * 2;
+        posArr[o3] = pAttr[i3];
+        posArr[o3 + 1] = pAttr[i3 + 1];
+        posArr[o3 + 2] = pAttr[i3 + 2];
+
+        if (nAttr) {
+          nrmArr[o3] = Math.max(-127, Math.min(127, Math.round(nAttr[i3] * 127)));
+          nrmArr[o3 + 1] = Math.max(-127, Math.min(127, Math.round(nAttr[i3 + 1] * 127)));
+          nrmArr[o3 + 2] = Math.max(-127, Math.min(127, Math.round(nAttr[i3 + 2] * 127)));
+        } else {
+          nrmArr[o3] = 0; nrmArr[o3 + 1] = 127; nrmArr[o3 + 2] = 0;
+        }
+
+        const r8 = (cAttr ? cAttr[i3] : 1) * cr;
+        const g8 = (cAttr ? cAttr[i3 + 1] : 1) * cg;
+        const b8 = (cAttr ? cAttr[i3 + 2] : 1) * cb;
+        colArr[o3] = r8 > 255 ? 255 : (r8 < 0 ? 0 : r8 | 0);
+        colArr[o3 + 1] = g8 > 255 ? 255 : (g8 < 0 ? 0 : g8 | 0);
+        colArr[o3 + 2] = b8 > 255 ? 255 : (b8 < 0 ? 0 : b8 | 0);
+
+        origArr[o3] = ox16;
+        origArr[o3 + 1] = oy16;
+        origArr[o3 + 2] = oz16;
+
+        fadeArr[o2] = minB;
+        fadeArr[o2 + 1] = roofB;
+        roleArr[vOff + k] = roleB;
+      }
+
+      if (g.index) {
+        const gIdx = g.index.array;
+        const nI = gIdx.length;
+        for (let k = 0; k < nI; k++) idxArr[iOff + k] = vOff + gIdx[k];
+        iOff += nI;
+      } else {
+        for (let k = 0; k < nV; k++) idxArr[iOff + k] = vOff + k;
+        iOff += nV;
+      }
+      vOff += nV;
+      g.dispose();
+    }
+
     const pA = new THREE.BufferAttribute(posArr, 3);
     const nA = new THREE.BufferAttribute(nrmArr, 3, true);
     const cA = new THREE.BufferAttribute(colArr, 3, true);
     const oA = new THREE.BufferAttribute(origArr, 3, false);
     const fA = new THREE.BufferAttribute(fadeArr, 2, true);
+    const rA = new THREE.BufferAttribute(roleArr, 1, true);
     const iA = new THREE.BufferAttribute(idxArr, 1);
 
     const geo = new THREE.BufferGeometry();
@@ -276,6 +379,7 @@ export class CellGeometryBuilder {
     geo.setAttribute('color', cA);
     geo.setAttribute('aOrigin', oA);
     geo.setAttribute('aModFade', fA);
+    geo.setAttribute('aMatRole', rA);
     geo.setIndex(iA);
     geo.computeBoundingSphere();
 
@@ -285,6 +389,7 @@ export class CellGeometryBuilder {
       cA.onUpload(dropCpuOnUpload);
       oA.onUpload(dropCpuOnUpload);
       fA.onUpload(dropCpuOnUpload);
+      rA.onUpload(dropCpuOnUpload);
       iA.onUpload(dropCpuOnUpload);
     }
 
@@ -297,14 +402,17 @@ export class CellGeometryBuilder {
     resScope?.trackGeometry?.(geo);
     grp.add(mesh);
 
-    // Release scratch queue immediately
+    // Release scratch queues immediately
     q.data = null;
     q.len = 0;
+    this.geoQueues[mi] = [];
+    this.geoVCount[mi] = 0;
+    this.geoICount[mi] = 0;
 
     return {
       tris: (iTotal / 3) | 0,
       drawCalls: 1,
-      estBytes: posArr.byteLength + nrmArr.byteLength + colArr.byteLength + origArr.byteLength + fadeArr.byteLength + idxArr.byteLength,
+      estBytes: posArr.byteLength + nrmArr.byteLength + colArr.byteLength + origArr.byteLength + fadeArr.byteLength + roleArr.byteLength + idxArr.byteLength,
     };
   }
 
@@ -318,8 +426,10 @@ export class CellGeometryBuilder {
     const posArr = new Float32Array(vTotal * 3);
     const nrmArr = new Int8Array(vTotal * 3);
     const uvArr = new Float32Array(vTotal * 2);
+    const edgeArr = new Float32Array(vTotal * 2);
     const colArr = new Uint8Array(vTotal * 3);
     const tileArr = new Float32Array(vTotal * 2);
+    const roleArr = new Uint8Array(vTotal);
     const idxArr = vTotal > 65535 ? new Uint32Array(iTotal) : new Uint16Array(iTotal);
     const sq = this.siteData;
     const sLen = this.siteLen;
@@ -349,6 +459,11 @@ export class CellGeometryBuilder {
       uvArr[o2 + 4] = uW; uvArr[o2 + 5] = vS + vD;
       uvArr[o2 + 6] = 0; uvArr[o2 + 7] = vS + vD;
 
+      edgeArr[o2] = 0; edgeArr[o2 + 1] = 0;
+      edgeArr[o2 + 2] = 1; edgeArr[o2 + 3] = 0;
+      edgeArr[o2 + 4] = 1; edgeArr[o2 + 5] = 1;
+      edgeArr[o2 + 6] = 0; edgeArr[o2 + 7] = 1;
+
       for (let k = 0; k < 4; k++) {
         const k3 = (p0 + k) * 3, k2 = (p0 + k) * 2;
         nrmArr[k3] = 0; nrmArr[k3 + 1] = 127; nrmArr[k3 + 2] = 0;
@@ -372,16 +487,20 @@ export class CellGeometryBuilder {
     const pA = new THREE.BufferAttribute(posArr, 3);
     const nA = new THREE.BufferAttribute(nrmArr, 3, true);
     const uA = new THREE.BufferAttribute(uvArr, 2);
+    const eA = new THREE.BufferAttribute(edgeArr, 2);
     const cA = new THREE.BufferAttribute(colArr, 3, true);
     const tA = new THREE.BufferAttribute(tileArr, 2);
+    const rA = new THREE.BufferAttribute(roleArr, 1, true);
     const iA = new THREE.BufferAttribute(idxArr, 1);
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', pA);
     geo.setAttribute('normal', nA);
     geo.setAttribute('uv', uA);
+    geo.setAttribute('aEdge', eA);
     geo.setAttribute('color', cA);
     geo.setAttribute('aTile', tA);
+    geo.setAttribute('aMatRole', rA);
     geo.setIndex(iA);
     geo.computeBoundingSphere();
 
@@ -389,8 +508,10 @@ export class CellGeometryBuilder {
       pA.onUpload(dropCpuOnUpload);
       nA.onUpload(dropCpuOnUpload);
       uA.onUpload(dropCpuOnUpload);
+      eA.onUpload(dropCpuOnUpload);
       cA.onUpload(dropCpuOnUpload);
       tA.onUpload(dropCpuOnUpload);
+      rA.onUpload(dropCpuOnUpload);
       iA.onUpload(dropCpuOnUpload);
     }
 
@@ -607,7 +728,8 @@ export class PlaceStreamer {
     }
 
     // Phase 2: Incrementally bake at most 1-2 material meshes per frame within budget
-    const bakeOpts = { castShadow: false, receiveShadow: true, layer: 1, isMacro: false, dropCpu: true };
+    // Enable crisp shadows on structural Tier B buckets (`conc` & `metal` gated inside bakeMaterialStep!)
+    const bakeOpts = { castShadow: true, receiveShadow: true, layer: 1, isMacro: false, dropCpu: true };
     while (job.bakeStep <= 6) {
       let r;
       if (job.bakeStep < 5) {

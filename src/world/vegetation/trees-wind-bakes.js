@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CEL_TREE_GLSL } from '../../shaders/cel-shaders.js';
+import {
+  WALL_CLEARANCE_M,
+  computeTreeInstanceScale,
+  effectiveCrownRadius,
+  signedDistToPolygonWithHoles,
+  resolveTreeBuildingClearance,
+} from './tree-clearance.js';
 
 export async function initVegetationAndBakes(ctx) {
   const {
@@ -513,6 +520,8 @@ const nearArtBiome = (x, z) => {
 const TREES = []; for (let i = 0; i < ctx.state.TREEDATA.length; i += 4) { const x = ctx.state.TREEDATA[i] * Qd, z = ctx.state.TREEDATA[i + 1] * Qd; let sp = ctx.state.TREEDATA[i + 2]; const src = ctx.state.TREEDATA[i + 3];
   /* Bersihkan inti simpang CSW & sayap eskalator barat-timur agar nol pohon menembus pilar / skybridge CSW! */
   if (Math.hypot(x + 3221, z - 6222) < 42 || (x > -3292 && x < -3133 && z > 6208 && z < 6236)) continue;
+  /* Bersihkan plaza depan & kanopi gelombang Menara Danareksa + bentang Skybridge BSI–Danareksa agar pohon tertata akurat di tepi plaza (bukan menembus kanopi/jembatan)! */
+  if ((x > -326 && x < -266 && z > -314 && z < -288) || (x > -367 && x < -306 && z > -272 && z < -250)) continue;
   const h = hj(x * 0.37, z * 0.53);
   if (isMonasZone(x, z)) {
     /* Zona Monas: 100% distribusi asli tanpa perubahan! */
@@ -556,11 +565,14 @@ const compactTrees = (dropFn) => {
 const BH_G = 24, BH_ALL = new Map();
 {
   const addRecB = r => {
-    const ring = r._ring || orient(r.r.map(pts2))[0];
+    const hasHoles = r.r && r.r.length > 1;
+    const oriented = (!r._ring || hasHoles) ? orient(r.r.map(pts2)) : null;
+    const ring = r._ring || oriented[0];
+    const holes = hasHoles && oriented.length > 1 ? oriented.slice(1) : null;
     let x0, z0, x1, z1;
     if (r._bb) { [x0, z0, x1, z1] = r._bb; }
     else { x0 = 1e9; x1 = -1e9; z0 = 1e9; z1 = -1e9; for (const [x, z] of ring) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
-    const e = { ring, h: r.h || 0, mh: r.mh || 0, rf: r.rf || 0, lm: !!r.lm, mon: !!r.mon, lg: LENGGANG_IDS.has(r.id), x0, x1, z0, z1 };
+    const e = { ring, holes, h: r.h || 0, mh: r.mh || 0, rf: r.rf || 0, lm: !!r.lm, mon: !!r.mon, lg: LENGGANG_IDS.has(r.id), x0, x1, z0, z1 };
     const gx0 = Math.floor(x0 / BH_G), gx1 = Math.floor(x1 / BH_G), gz0 = Math.floor(z0 / BH_G), gz1 = Math.floor(z1 / BH_G);
     for (let a = gx0; a <= gx1; a++) for (let b = gz0; b <= gz1; b++) {
       const k = _k2(a, b); let arr = BH_ALL.get(k); if (!arr) { arr = []; BH_ALL.set(k, arr); } arr.push(e);
@@ -1025,6 +1037,57 @@ compactTrees(t => {
   }
   return Math.hypot(tx - 817.2, tz + 1470.5) < 26 || Math.hypot(tx - 817.2, tz + 1424.5) < 42 || inLBTrack || inKatPlaza || inPosBlocCanopy || inUrsulaTightCourt || inSilat || inTarPod || inCustomNoTree || Math.hypot(tx - 806.4, tz + 1939.2) < 14;
 });
+/* Bersihkan pohon prosedural (src !== 0) yang menembus apron komersial / minimarket / ruko / gerbang parkir (O(1) spatial hash dari PARCEL_STORE + MODB!) */
+if (!ctx.PARCEL_STORE && ctx.PARCEL_ASSETS_PROMISE) {
+  try { const _pa = await ctx.PARCEL_ASSETS_PROMISE; if (_pa?.store) ctx.PARCEL_STORE = _pa.store; } catch {}
+}
+if (ctx.PARCEL_STORE && ctx.MODB && ctx.MODB.length) {
+  const _AP_G = 24, _AP_H = new Map();
+  const _tmpP = { frontEdge: 255, frontClearM: 0 };
+  for (let i = 0; i < ctx.MODB.length; i++) {
+    const B = ctx.MODB[i];
+    const typ = B?.r?.typ;
+    if (typ !== 'komersial' && typ !== 'ruko') continue;
+    const rg = B.ring;
+    if (!rg || rg.length < 3) continue;
+    const rec = ctx.PARCEL_STORE.readInto(B.r.id, _tmpP);
+    if (!rec || rec.frontEdge >= rg.length || rec.frontClearM < 2.2) continue;
+    const a = rg[rec.frontEdge], b = rg[(rec.frontEdge + 1) % rg.length];
+    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+    if (l < 3.2) continue;
+    const tx = dx / l, tz = dz / l, nx = tz, nz = -tx;
+    const apD = Math.min(typ === 'komersial' ? 7.8 : 5.4, Math.max(1.8, rec.frontClearM - 0.32));
+    const entry = { ax: a[0], az: a[1], tx, tz, nx, nz, l, apD };
+    const x0 = Math.min(a[0], b[0], a[0] + nx * apD, b[0] + nx * apD) - 1.0;
+    const x1 = Math.max(a[0], b[0], a[0] + nx * apD, b[0] + nx * apD) + 1.0;
+    const z0 = Math.min(a[1], b[1], a[1] + nz * apD, b[1] + nz * apD) - 1.0;
+    const z1 = Math.max(a[1], b[1], a[1] + nz * apD, b[1] + nz * apD) + 1.0;
+    const gx0 = Math.floor(x0 / _AP_G), gx1 = Math.floor(x1 / _AP_G);
+    const gz0 = Math.floor(z0 / _AP_G), gz1 = Math.floor(z1 / _AP_G);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+      const k = _k2(gx, gz);
+      let arr = _AP_H.get(k);
+      if (!arr) { arr = []; _AP_H.set(k, arr); }
+      arr.push(entry);
+    }
+  }
+  if (_AP_H.size) {
+    compactTrees(t => {
+      if (t[3] === 0) return false; // pertahankan pohon hero terkurasi
+      const tx = t[0], tz = t[1];
+      const arr = _AP_H.get(_k2(Math.floor(tx / _AP_G), Math.floor(tz / _AP_G)));
+      if (!arr) return false;
+      for (let j = 0; j < arr.length; j++) {
+        const e = arr[j];
+        const rx = tx - e.ax, rz = tz - e.az;
+        const u = rx * e.tx + rz * e.tz;
+        const o = rx * e.nx + rz * e.nz;
+        if (u > -0.35 && u < e.l + 0.35 && o > 0.08 && o < e.apD) return true;
+      }
+      return false;
+    });
+  }
+}
   _vpM('treePlace', _vpt); _vpt = performance.now();
   /* JARAK BEBAS POHON–GEDUNG (pakai ulang BH_ALL + AABB early-reject + d2 tanpa sqrt di inner edge loop!) */
 { const CR = SPEC_CR, TH = SPEC_TH;
@@ -1038,21 +1101,9 @@ compactTrees(t => {
         const e = arr[ei];
         if (e.mon || e.h < minH) continue;
         if (x < e.x0 - R2 || x > e.x1 + R2 || z < e.z0 - R2 || z > e.z1 + R2) continue;
-        const ins = inRing(x, z, e.ring);
-        let dm2 = 1e18, cpx = 0, cpz = 0, enx = 0, enz = 0, bestL2 = 1;
-        const rg = e.ring;
-        for (let k = 0; k < rg.length; k++) {
-          const p0 = rg[k], p1 = rg[(k + 1) % rg.length], dx = p1[0] - p0[0], dz = p1[1] - p0[1], l2 = dx * dx + dz * dz || 1;
-          const t = Math.max(0, Math.min(1, ((x - p0[0]) * dx + (z - p0[1]) * dz) / l2));
-          const qx = p0[0] + dx * t, qz = p0[1] + dz * t, ex = qx - x, ez = qz - z, d2 = ex * ex + ez * ez;
-          if (d2 < dm2) { dm2 = d2; cpx = qx; cpz = qz; enx = dz; enz = -dx; bestL2 = l2; }
-        }
-        const dm = Math.sqrt(dm2);
-        const sd = ins ? -dm : dm;
+        const { sd, cp, en } = signedDistToPolygonWithHoles(x, z, e.ring, e.holes, inRing);
         if (!best || sd < best.sd) {
-          const invL = 1 / Math.sqrt(bestL2); let nx = enx * invL, nz = enz * invL;
-          if (inRing(cpx + nx * 0.2, cpz + nz * 0.2, rg)) { nx = -nx; nz = -nz; }
-          best = { sd, cp: [cpx, cpz], en: [nx, nz], h: e.h, rf: e.rf, lm: e.lm, lg: e.lg };
+          best = { sd, cp, en, h: e.h, rf: e.rf, lm: e.lm, lg: e.lg };
         }
       }
     }
@@ -1097,6 +1148,7 @@ compactTrees(t => {
   }
   window.__treeClear = { moved, shrunk, dropped, kept: TREES.length }; }
 /* POHON vs REL & BADAN JALAN (pakai ulang ROAD_H yang sudah dibangun 1x!) */
+let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
 { const CR = SPEC_CR;
   const hit = (x, z, cr) => {
     let worst = null;
@@ -1115,6 +1167,7 @@ compactTrees(t => {
     }
     return worst;
   };
+  _hitRoad = hit;
   let railDrop = 0, roadMove = 0; const keep = [];
   for (const t of TREES) { const sc = (t[3] === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hj(t[0], t[1])) * (t[4] || 1), cr = CR[t[2]] * sc, h = hit(t[0], t[1], cr); if (!h) { keep.push(t); continue; }
     const q = h[1]; if (q[3] !== 0 || t[3] === 3 || h[2] < 0.3) { railDrop++; continue; }
@@ -1317,7 +1370,13 @@ compactTrees(t => {
       plantProtected(kx - 2.2, kz - 1.4, 15, 0.64, 1.6, true);
     }
     /* 4) BANTARAN HIJAU KALI GROGOL (w28931504 & w29308293) + RTH TAMAN ANGGREK TIMUR + BAJI GT TOMANG + KAMPUS TRISAKTI/SIMPANG GROGOL!
-          Menghilangkan 100% zona lahan abu-abu kosong di seberang Mall Taman Anggrek, tepi GT Tomang, GT Tanjung Duren, & halaman Trisakti! */
+          Filter ketat (+3.5m margin tajuk!) bebas tapak kompleks Orange Box #1 (w500590663, w521160138, w521160139, w521160140) & parkiran! */
+    const inBox1Bldg = (x, z) => (
+      (x > -3760 && x < -3689 && z > -619 && z < -493) || // w500590663 + west parking apron + full canopy margin
+      (x > -3694 && x < -3639 && z > -565 && z < -474) || // w521160138 + east driveway + full canopy margin
+      (x > -3765 && x < -3725 && z > -533 && z < -467) || // w521160139 + full canopy margin
+      (x > -3780 && x < -3747 && z > -510 && z < -456)    // w521160140 + full canopy margin
+    );
     for (const wr of REC.w) {
       if (wr.id !== 'w28931504' && wr.id !== 'w29308293') continue;
       const plW = new PL(pts2(wr.p)), hwW = (wr.w || 18) * 0.5;
@@ -1327,20 +1386,20 @@ compactTrees(t => {
           if (wz < -1940 || wz > -120) continue;
           const lat = hwW + 2.4 + hj(wx * 0.5, wz * 0.5) * 1.8;
           const px = wx + tz * sd * lat, pz = wz - tx * sd * lat;
+          if (inBox1Bldg(px, pz)) continue;
           const q = hj(px * 1.1, pz * 0.9);
           const sp = q < 0.24 ? 11 : q < 0.44 ? 1 : q < 0.62 ? 3 : q < 0.78 ? 13 : q < 0.90 ? 6 : 15;
           plantProtected(px, pz, sp, 0.84 + hj(pz, px) * 0.34, 1.7);
         }
       }
     }
-    /* RTH Taman Anggrek (seberang timur Jl. Tanjung Duren Timur II, x:-3796..-3696, z:-688..-426) — kebun kota tropis rindang berlapis! */
+    /* Sabuk hijau tepian Jl. Tanjung Duren Timur II & ruang terbuka utara/selatan Orange Box #1 (100% BEBAS atap gedung!) */
     for (let gx = -3794; gx <= -3700; gx += 13) {
       for (let gz = -682; gz <= -428; gz += 13) {
         const px = gx + (hj(gx * 0.7, gz * 0.5) - 0.5) * 7.5;
         const pz = gz + (hj(gz * 0.6, gx * 0.8) - 0.5) * 7.5;
-        /* Hindari area tengah 2 paviliun gazebo (-3758,-618) & (-3740,-470) */
-        if (Math.hypot(px + 3758, pz + 618) < 9.5 || Math.hypot(px + 3740, pz + 470) < 9.5) continue;
-        /* Hanya tanam di dalam segitiga antara Jl. Tanjung Duren Timur II dan Kali Grogol */
+        if (inBox1Bldg(px, pz)) continue;
+        /* Hanya tanam di ruang terbuka bebas gedung antara Jl. Tanjung Duren Timur II dan Kali Grogol */
         if (px > -3698 || px < -3798) continue;
         const q = hj(px * 1.3, pz * 0.7);
         if (q > 0.78) continue;
@@ -1371,19 +1430,46 @@ compactTrees(t => {
     /* Pohon kurasi khusus landmark Stage 0 (Stage 1 landmarks flush via ctx.flushStage1Trees!) */
     const _stage0Extra = ctx.state.EXTRA_TREES || [];
     for (const item of _stage0Extra) {
-      const [px, pz, sp, sc, rPad = 1.35, protMode = 1] = item;
+      const [px, pz, sp, sc, rPad = 1.35, protMode = 1, yBase = 0.08] = item;
       if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) continue;
+      if (yBase > 1.0) {
+        TREES.push([px, pz, sp, 0, sc, 3, yBase]);
+        continue;
+      }
       if (rPad > 0 && hit(px, pz, rPad)) continue;
       if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) continue;
-      TREES.push([px, pz, sp, 0, sc, protMode]);
+      TREES.push([px, pz, sp, 0, sc, protMode, 0.08]);
     }
     ctx.state._extraTreesConsumed = _stage0Extra.length;
   }
   /* [FINAL GLOBAL CLEARANCE: POHON vs SELURUH GEDUNG & BUILDING:PART — pakai ulang BH_ALL + stamp dedup tanpa Set allocation!] */
   {
     let _wbTick = 0;
-    const worstBld = (x, z, cr) => {
-      const R2 = cr + 3.0, stamp = ++_wbTick;
+    const minBldSignedDist = (x, z, searchR) => {
+      const R2 = searchR + 1.5, stamp = ++_wbTick;
+      let best = null;
+      const gx0 = Math.floor((x - R2) / BH_G), gx1 = Math.floor((x + R2) / BH_G);
+      const gz0 = Math.floor((z - R2) / BH_G), gz1 = Math.floor((z + R2) / BH_G);
+      for (let a = gx0; a <= gx1; a++) {
+        for (let b = gz0; b <= gz1; b++) {
+          const arr = BH_ALL.get(_k2(a, b)); if (!arr) continue;
+          for (let ei = 0; ei < arr.length; ei++) {
+            const e = arr[ei];
+            if (e._s === stamp || e.mon || e.h < 2.2) continue;
+            e._s = stamp;
+            if (x < e.x0 - R2 || x > e.x1 + R2 || z < e.z0 - R2 || z > e.z1 + R2) continue;
+            const { sd, cp, en } = signedDistToPolygonWithHoles(x, z, e.ring, e.holes, inRing);
+            if (!best || sd < best.sd) {
+              best = { sd, cp, en, h: e.h };
+            }
+          }
+        }
+      }
+      return best;
+    };
+    const worstBld = (x, z, cr, effCr = cr * 1.16) => {
+      const hardMin = effCr + WALL_CLEARANCE_M;
+      const R2 = Math.max(hardMin, cr * 1.25 + 2.8) + 1.5, stamp = ++_wbTick;
       let worst = null;
       const gx0 = Math.floor((x - R2) / BH_G), gx1 = Math.floor((x + R2) / BH_G);
       const gz0 = Math.floor((z - R2) / BH_G), gz1 = Math.floor((z + R2) / BH_G);
@@ -1395,29 +1481,22 @@ compactTrees(t => {
             if (e._s === stamp || e.mon || e.h < 2.2) continue;
             e._s = stamp;
             if (x < e.x0 - R2 || x > e.x1 + R2 || z < e.z0 - R2 || z > e.z1 + R2) continue;
-            const req = e.h >= 30 ? (cr * 1.25 + 2.8) : e.h >= 12 ? (cr * 1.15 + 2.0) : e.h >= 5 ? (cr * 0.72 + 0.9) : Math.max(1.2, cr * 0.48);
-            const ins = inRing(x, z, e.ring);
-            let dm2 = 1e18, cpx = 0, cpz = 0, enx = 0, enz = 0, bestL2 = 1;
-            const rg = e.ring;
-            for (let k = 0; k < rg.length; k++) {
-              const p0 = rg[k], p1 = rg[(k + 1) % rg.length], dx = p1[0] - p0[0], dz = p1[1] - p0[1], l2 = dx * dx + dz * dz || 1;
-              const u = Math.max(0, Math.min(1, ((x - p0[0]) * dx + (z - p0[1]) * dz) / l2));
-              const qx = p0[0] + dx * u, qz = p0[1] + dz * u, ex = qx - x, ez = qz - z, d2 = ex * ex + ez * ez;
-              if (d2 < dm2) { dm2 = d2; cpx = qx; cpz = qz; enx = dz; enz = -dx; bestL2 = l2; }
-            }
-            const dm = Math.sqrt(dm2);
-            const sd = ins ? -dm : dm;
+            const req = Math.max(
+              hardMin,
+              e.h >= 30 ? (cr * 1.25 + 2.8) : e.h >= 12 ? (cr * 1.15 + 2.0) : hardMin
+            );
+            const { sd, cp, en } = signedDistToPolygonWithHoles(x, z, e.ring, e.holes, inRing);
             const def = req - sd;
             if (def > 0 && (!worst || def > worst.def)) {
-              const invL = 1 / Math.sqrt(bestL2); let nx = enx * invL, nz = enz * invL;
-              if (inRing(cpx + nx * 0.2, cpz + nz * 0.2, rg)) { nx = -nx; nz = -nz; }
-              worst = { def, sd, req, cp: [cpx, cpz], en: [nx, nz] };
+              worst = { def, sd, req, cp, en, h: e.h };
             }
           }
         }
       }
       return worst;
     };
+    _worstBld = worstBld;
+    _minBldSignedDist = minBldSignedDist;
     /* Zona bebas total Gerbang Tol Tomang (apron beton/aspal melebar + sayap operasional NW): nol pohon & nol tiang PJU tumbuh di tengah plaza tol! */
     const inGtTomang = (x, z, pad = 0) => {
       const dx = x - (-3755.75), dz = z - (-228.0);
@@ -1480,12 +1559,15 @@ compactTrees(t => {
       }
       return false;
     };
-    let finalDrop = 0, finalPush = 0;
+    let finalDrop = 0, finalPush = 0, finalDownshift = 0;
     const clean = [];
     for (const t of TREES) {
       const [x, z, sp, src, shr, prot] = t;
-      const sc = (src === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hj(x, z)) * (shr || 1);
+      const inM = isMonasZone(x, z);
+      const hAge = hj(x, z);
+      const sc = computeTreeInstanceScale(src, hAge, shr, inM);
       const cr = CR[sp] * sc;
+      const effCr = effectiveCrownRadius(sp, sc);
       if (inGtTomang(x, z, cr * 0.65 + 1.4)) { finalDrop++; continue; }
       if (prot !== 2 && inSultanClear(x, z, cr * 0.72 + 0.8)) { finalDrop++; continue; }
       if (prot !== 2 && inSemanggiOrMrtClear(x, z, cr * 0.62 + 0.6)) { finalDrop++; continue; }
@@ -1496,6 +1578,8 @@ compactTrees(t => {
       }
       if (prot !== 2 && ctx.state.SENAYAN_NO_TREE_FN && ctx.state.SENAYAN_NO_TREE_FN(x, z)) { finalDrop++; continue; }
       if (prot !== 2 && ctx.state.PODOMORO_NO_TREE_FN && ctx.state.PODOMORO_NO_TREE_FN(x, z)) { finalDrop++; continue; }
+      if (prot !== 2 && ctx.state.TOMANG_NO_WILD_TREE_FN && ctx.state.TOMANG_NO_WILD_TREE_FN(x, z)) { finalDrop++; continue; }
+      if (ctx.state.PEJAMBON_NO_TREE_FN && ctx.state.PEJAMBON_NO_TREE_FN(x, z)) { finalDrop++; continue; }
       /* Pre-bake SCBD exclusion gate: keeps stray OSM trees out of ASHTA, Pacific Place dome/tennis/pool, Discovery SCBD, SCBD Underpass trenches, Capital Res courtyard, Electronic City, H Club, Bengkel Space & Bundaran core */
       if (x >= -2460 && x <= -1735 && z >= 4425 && z <= 5150) {
         const dropScbd =
@@ -1511,23 +1595,76 @@ compactTrees(t => {
           (Math.hypot(x + 2334.6, z - 4753.9) < 9.2);         // Bundaran SCBD fountain core
         if (dropScbd) { finalDrop++; continue; }
       }
-      const w = worstBld(x, z, cr);
-      if (!w) { clean.push(t); continue; }
-      /* Pohon bulevar & taman saku kurasi (prot === 1: >=0.85m; prot === 2: taman/median bulevar ketat >=0.25m dari dinding!) */
-      if (prot === 1 || prot === 2) {
-        if (w.sd >= (prot === 2 ? 0.25 : 0.85)) { clean.push(t); continue; }
-        finalDrop++; continue;
+      if (x > -550 && x < -425 && z > 336 && z < 540) {
+        const dropThamrin =
+          (x > -548 && x < -512 && z > 338 && z < 363) || // McDonald's Thamrin Jaya outdoor umbrella patio & fairy-light terrace
+          (x > -464 && x < -428 && z > 350 && z < 365) || // Starbucks Skyline SW corner outdoor seating terrace
+          (x > -505 && x < -490 && z > 436 && z < 538);   // Halte TransJakarta M.H. Thamrin median deck
+        if (dropThamrin) { finalDrop++; continue; }
       }
-      if (w.sd < -1.0) { finalDrop++; continue; }
-      const nx = w.cp[0] + w.en[0] * (w.req + 0.7), nz = w.cp[1] + w.en[1] * (w.req + 0.7);
-      if (!worstBld(nx, nz, cr) && !hit(nx, nz, cr) && !inSultanClear(nx, nz, cr * 0.72 + 0.8) && !inSemanggiOrMrtClear(nx, nz, cr * 0.62 + 0.6)) {
-        t[0] = nx; t[1] = nz; finalPush++; clean.push(t);
-      } else {
+      if (x > -4310 && x < -3874 && z > -1842 && z < -1554) {
+        const dropGrogolCampus =
+          (x > -3938 && x < -3878 && z > -1828 && z < -1742) || // Aston Kartika / Kartika Towers 3-story podium, Idachi Fitness & rooftop pool deck
+          (x > -4226 && x < -4194 && z > -1816 && z < -1780) || // Trisakti NW outdoor basketball court
+          (x > -4242 && x < -4158 && z > -1836 && z < -1746) || // Monumen 12 Mei plaza & Gerbang Utama Trisakti walkway corridor
+          (x > -4292 && x < -4226 && z > -1606 && z < -1556) || // UNTAR Gedung Utama drop-off & podium
+          (x > -4188 && x < -4168 && z > -1614 && z < -1590);   // UNTAR M <-> P central double-deck skybridge clear span
+        if (dropGrogolCampus) { finalDrop++; continue; }
+      }
+      if (x > -372 && x < 285 && z > -330 && z < -90) {
+        const dropMerdekaCivic =
+          (x > -328 && x < -266 && z > -315 && z < -286) || // Menara Danareksa NW/North arrival court, sweeping copper wave canopy & fountain
+          (x > -367 && x < -306 && z > -272 && z < -250) || // BUMN Center Skybridge clear span over Jl. H. Agus Salim
+          (prot !== 2 && x > -246 && x < -192 && z > -318 && z < -234) || // Kementerian BUMN RI circular fountain plaza, drop-off canopy & Garuda+BU/MN street monument (keeps curated prot=2 courtyard trees; note OSM trees have prot===undefined!)
+          (x > -170 && x < -108 && z > -316 && z < -296) || // Telkom STO Gambir front parking apron
+          (x >  -92 && x <  -54 && z > -314 && z < -295) || // Perpusnas RI heritage circular fountain & parking
+          (x >  -18 && x <   36 && z > -318 && z < -298) || // Lemhannas RI front parking apron & flagpole plaza
+          (x >  104 && x <  178 && z > -312 && z < -278) || // Balai Kota Pendopo Star Fountain, travertine plaza & parking
+          (x >   90 && x <  152 && z > -124 && z <  -96) || // DPRD DKI Jakarta Kebon Sirih arrival parking apron
+          (x >  196 && x <  270 && z > -324 && z < -305);   // Istana Wapres reflecting pool & motorcade parking
+        if (dropMerdekaCivic) { finalDrop++; continue; }
+      }
+      if (t[5] === 3 || (Number.isFinite(t[6]) && t[6] > 1.0)) { clean.push(t); continue; }
+      const curSp = t[2];
+      const curEffCr = effectiveCrownRadius(curSp, sc);
+      const curCr = CR[curSp] * sc;
+      const w = worstBld(x, z, curCr, curEffCr);
+      if (!w) { clean.push(t); continue; }
+      /* Wild / inferred trees (`!prot`): try nudging outward into open yard/verge first */
+      if (prot !== 1 && prot !== 2 && w.sd >= -1.0) {
+        const nx = w.cp[0] + w.en[0] * (w.req + 0.7), nz = w.cp[1] + w.en[1] * (w.req + 0.7);
+        const hAgeN = hj(nx, nz);
+        const scN = computeTreeInstanceScale(src, hAgeN, shr, isMonasZone(nx, nz));
+        const crN = CR[curSp] * scN;
+        const effN = effectiveCrownRadius(curSp, scN);
+        if (!worstBld(nx, nz, crN, effN) && !hit(nx, nz, crN) && !inSultanClear(nx, nz, crN * 0.72 + 0.8) && !inSemanggiOrMrtClear(nx, nz, crN * 0.62 + 0.6)) {
+          t[0] = nx; t[1] = nz; finalPush++; clean.push(t); continue;
+        }
+      }
+      /* Zero-Penetration Canopy Law: NEVER allow ANY tree (including prot=1/prot=2) to penetrate a building wall or roof!
+         Downshift wide park species or clamp scale to exact wall clearance; drop if trunk < 1.30 m from wall. */
+      const nb = minBldSignedDist(x, z, curEffCr + 1.5);
+      const fit = resolveTreeBuildingClearance({
+        sp: curSp,
+        src,
+        shr: t[4] || 1,
+        hAge,
+        inMonas: inM,
+        signedDist: nb ? nb.sd : w.sd,
+        seed: x * 0.73 + z * 1.19,
+        allowSpeciesDownshift: !inM,
+      });
+      if (fit.action === 'drop') {
         finalDrop++;
+      } else {
+        t[2] = fit.sp;
+        t[4] = fit.shr;
+        if (fit.action !== 'keep') finalDownshift++;
+        clean.push(t);
       }
     }
     TREES.length = 0; TREES.push(...clean);
-    Object.assign(window.__treeClear, { finalDrop, finalPush, kept: clean.length });
+    Object.assign(window.__treeClear, { finalDrop, finalPush, finalDownshift, kept: clean.length });
   }
 }
 /* ================================================================
@@ -1624,16 +1761,16 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
     const matBuf = new Float32Array(n * 16);
     const colBuf = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
-      const [x, z, , src, shr] = arr[i];
+      const [x, z, , src, shr, , yRaw] = arr[i];
+      const hTer = (Number.isFinite(yRaw) && yRaw > 1.0) ? 0 : (ctx.terrainH ? ctx.terrainH(x, z) : 0);
+      const yBase = (Number.isFinite(yRaw) ? yRaw : 0.08) + hTer;
       const inM = isMonasZone(x, z);
       const hAge = hj(x, z), hAsp = hj(z, x);
-      const sc = inM
-        ? (src === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hAge) * (shr || 1)
-        : (src === 0 ? 1.04 : 0.94) * (0.62 + 0.74 * hAge) * (shr || 1);
+      const sc = computeTreeInstanceScale(src, hAge, shr, inM);
       const scY = sc * (inM ? (0.88 + 0.25 * hAsp) : (0.80 + 0.42 * hAsp));
       E.set((hj(x + 1, z) - 0.5) * (inM ? 0.06 : 0.11), hj(x, z + 1) * 6.28, (hj(x + 2, z) - 0.5) * (inM ? 0.06 : 0.11));
       Q.setFromEuler(E);
-      _mTmp.compose(_pV.set(x, 0.08, z), Q, _sV.set(sc, scY, sc));
+      _mTmp.compose(_pV.set(x, yBase, z), Q, _sV.set(sc, scY, sc));
       matBuf.set(_mTmp.elements, i * 16);
       if (inM) {
         _cTmp.setRGB(0.86 + 0.26 * hj(x, z * 2), 0.9 + 0.2 * hj(x * 2, z), 0.84 + 0.2 * hj(z, x * 3));
@@ -1724,7 +1861,7 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
   /* [STAGE-1 TREE PIPELINE] Hydrate curated trees pushed by Stage-1 landmarks (Central Park/Tribeca/GSA/Mediterania/Plaza Senayan/Senayan City/SCBD)
      AND apply Stage-1 NO_TREE exclusion gates (PODOMORO_NO_TREE_FN, SENAYAN_NO_TREE_FN) onto Stage-0 instanced meshes! */
   ctx.flushStage1Trees = () => {
-    const noFns = [ctx.state.SENAYAN_NO_TREE_FN, ctx.state.PODOMORO_NO_TREE_FN].filter(Boolean);
+    const noFns = [ctx.state.SENAYAN_NO_TREE_FN, ctx.state.PODOMORO_NO_TREE_FN, ctx.state.TOMANG_NO_WILD_TREE_FN].filter(Boolean);
     let culled = 0;
     if (noFns.length) {
       const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -1760,11 +1897,69 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
     for (let i = startIdx; i < extraAll.length; i++) {
       const item = extraAll[i];
       if (!item) continue;
-      const [px, pz, sp, sc = 1.0, , protMode = 2] = item;
+      const [px, pz, sp, sc = 1.0, rPad = 1.1, protMode = 2, yBase = 0.08] = item;
       if (!Number.isFinite(px) || !Number.isFinite(pz)) continue;
       if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) continue;
+      const sp0 = Math.max(0, Math.min(SPEC.length - 1, sp | 0));
+      if (yBase > 1.0) {
+        fresh.push([px, pz, sp0, 0, sc || 1.0, 3, yBase]);
+        continue;
+      }
       if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) continue;
-      fresh.push([px, pz, Math.max(0, Math.min(SPEC.length - 1, sp | 0)), 0, sc || 1.0, protMode]);
+      const inTaZone = (px >= -4180 && px <= -3450 && pz >= -760 && pz <= -120)
+        || (px >= -340 && px <= 430 && pz >= -345 && pz <= 10);
+      if (px > -4310 && px < -3874 && pz > -1842 && pz < -1554) {
+        if (
+          (px > -3938 && px < -3878 && pz > -1828 && pz < -1742) ||
+          (px > -4226 && px < -4194 && pz > -1816 && pz < -1780) ||
+          (px > -4242 && px < -4158 && pz > -1836 && pz < -1746) ||
+          (px > -4292 && px < -4226 && pz > -1606 && pz < -1556) ||
+          (px > -4188 && px < -4168 && pz > -1614 && pz < -1590)
+        ) continue;
+      }
+      if (px > -372 && px < 285 && pz > -330 && pz < -90) {
+        if (
+          (px > -328 && px < -266 && pz > -315 && pz < -286) ||
+          (px > -367 && px < -306 && pz > -272 && pz < -250) ||
+          (px > -233 && px < -219 && pz > -304 && pz < -291) ||
+          (px > -170 && px < -108 && pz > -316 && pz < -296) ||
+          (px >  -92 && px <  -54 && pz > -314 && pz < -295) ||
+          (px >  -18 && px <   36 && pz > -318 && pz < -298) ||
+          (px >  104 && px <  178 && pz > -312 && pz < -278) ||
+          (px >   90 && px <  152 && pz > -124 && pz <  -96) ||
+          (px >  196 && px <  270 && pz > -324 && pz < -305)
+        ) continue;
+      }
+      /* Global Road & Building Canopy Clearance Gate:
+         1. Never place a ground tree inside any road carriageway (`rPad > 0`).
+         2. Never allow ANY Stage-1 ground tree trunk or 3D leaf crown (`effCrownR + 0.42 m`)
+            to penetrate or overlap any solid building wall, parapet, or roof! */
+      if (rPad > 0 && _hitRoad && _hitRoad(px, pz, Math.max(0.85, rPad))) continue;
+      let finalSp = sp0;
+      let finalShr = sc || 1.0;
+      if (_minBldSignedDist) {
+        const inM = isMonasZone(px, pz);
+        const hAge = hj(px, pz);
+        const scGpu0 = computeTreeInstanceScale(0, hAge, finalShr, inM);
+        const eff0 = effectiveCrownRadius(finalSp, scGpu0);
+        const nb = _minBldSignedDist(px, pz, eff0 + 1.5);
+        if (nb) {
+          const fit = resolveTreeBuildingClearance({
+            sp: finalSp,
+            src: 0,
+            shr: finalShr,
+            hAge,
+            inMonas: inM,
+            signedDist: nb.sd,
+            seed: px * 0.73 + pz * 1.19,
+            allowSpeciesDownshift: !inM,
+          });
+          if (fit.action === 'drop') continue;
+          finalSp = fit.sp;
+          finalShr = fit.shr;
+        }
+      }
+      fresh.push([px, pz, finalSp, 0, finalShr, protMode, 0.08]);
     }
     ctx.state._extraTreesConsumed = extraAll.length;
     if (fresh.length) {
@@ -1776,14 +1971,16 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
         const gx = Math.floor(t[0] / TREE_TILE_SZ), gz = Math.floor(t[1] / TREE_TILE_SZ);
         const tk = gx + ',' + gz;
         let td = s1ByTile.get(tk);
+        const ty = Number.isFinite(t[6]) ? t[6] : 0.08;
         if (!td) {
-          td = { minX: t[0], maxX: t[0], minZ: t[1], maxZ: t[1], nearGroups: new Map(), farGroups: new Map(), count: 0 };
+          td = { minX: t[0], maxX: t[0], minZ: t[1], maxZ: t[1], maxY: ty, nearGroups: new Map(), farGroups: new Map(), count: 0 };
           s1ByTile.set(tk, td);
         } else {
           if (t[0] < td.minX) td.minX = t[0];
           if (t[0] > td.maxX) td.maxX = t[0];
           if (t[1] < td.minZ) td.minZ = t[1];
           if (t[1] > td.maxZ) td.maxZ = t[1];
+          if (ty > td.maxY) td.maxY = ty;
         }
         td.count++;
         const sp0 = t[2];
@@ -1810,8 +2007,9 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
       }
       for (const td of s1ByTile.values()) {
         const cx = (td.minX + td.maxX) * 0.5, cz = (td.minZ + td.maxZ) * 0.5;
-        const rad = Math.hypot(td.maxX - td.minX, td.maxZ - td.minZ) * 0.5 + 24;
-        const tightSphere = new THREE.Sphere(new THREE.Vector3(cx, 12, cz), rad);
+        const maxY = td.maxY || 12;
+        const rad = Math.hypot(td.maxX - td.minX, td.maxZ - td.minZ) * 0.5 + 24 + maxY * 0.45;
+        const tightSphere = new THREE.Sphere(new THREE.Vector3(cx, Math.max(12, maxY * 0.5 + 8), cz), rad);
         const tile = { cx, cz, nearMeshes: [], farMeshes: [], count: td.count, lastNear: null };
         for (const [k, arr] of td.nearGroups) {
           const sp = Math.floor(k / NVAR), va = k % NVAR, S = SPEC[sp], nearL = S.palm ? 0 : 1;
@@ -2238,11 +2436,68 @@ if (GPU.tier >= 1 && !/[?&]nogtex/.test(location.search)) setTimeout(async () =>
   /* [ANTI-KEDIP] masuk dengan fade 0,9 s, bukan lompat 0->1 dalam satu frame (bila termuat setelah maket terlihat) */
   const g0 = performance.now(), gr = () => { const k = Math.min(1, (performance.now() - g0) / 900); U.uGndOn.value = Math.max(0.0011, k * k * (3 - 2 * k)); if (k < 1) requestAnimationFrame(gr); }; gr();
 } catch (e) { console.warn('[GROUND v2] tekstur tanah gagal dimuat, tetap prosedural', e); } }, 1500);
+if (!U.uEnvSdfTex.value || U.uEnvSdfTex.value._isPlaceholder) {
+  const G_FB = 6, EW = Math.ceil(SW / G_FB), EH = Math.ceil(SD / G_FB), sxF = EW / SW, szF = EH / SD;
+  const Pfb = (x, z) => [(x - SX0) * sxF, (z - SZ0) * szF];
+  const mkC = () => { const c = document.createElement('canvas'); c.width = EW; c.height = EH; return [c, c.getContext('2d', { willReadFrequently: true })]; };
+  const [cR, xR] = mkC(); xR.fillStyle = '#fff'; xR.fillRect(0, 0, EW, EH); xR.strokeStyle = '#000'; xR.lineCap = 'round';
+  for (const { pl, r } of ROADS) { if ((r.y || 0) > 1.5) continue; xR.lineWidth = Math.max(1.5, (r.w || 6) * sxF * 1.4); xR.beginPath(); pl.p.forEach((q, i) => { const [x, y] = Pfb(q[0], q[1]); i ? xR.lineTo(x, y) : xR.moveTo(x, y); }); xR.stroke(); }
+  const [cG, xG] = mkC(); xG.fillStyle = '#fff'; xG.fillRect(0, 0, EW, EH); xG.fillStyle = '#000';
+  const gpF = new Path2D(); for (const g of GREEN) for (const r of g) { for (let j = 0; j < r.length; j++) { const [x, y] = Pfb(r[j][0], r[j][1]); j ? gpF.lineTo(x, y) : gpF.moveTo(x, y); } gpF.closePath(); }
+  xG.fill(gpF, 'evenodd');
+  const [cW, xW] = mkC(); xW.fillStyle = '#fff'; xW.fillRect(0, 0, EW, EH); xW.fillStyle = '#000'; xW.strokeStyle = '#000';
+  const wpF = new Path2D(); for (const w of WATERP) for (const r of w) { for (let j = 0; j < r.length; j++) { const [x, y] = Pfb(r[j][0], r[j][1]); j ? wpF.lineTo(x, y) : wpF.moveTo(x, y); } wpF.closePath(); }
+  xW.fill(wpF, 'evenodd');
+  for (const r of REC.w) { const pts = pts2(r.p); if (pts.length < 2) continue; xW.lineWidth = Math.max(1.5, (r.w || 6) * sxF); xW.beginPath(); pts.forEach((q, i) => { const [x, y] = Pfb(q[0], q[1]); i ? xW.lineTo(x, y) : xW.moveTo(x, y); }); xW.stroke(); }
+  const dR = xR.getImageData(0, 0, EW, EH).data, dG = xG.getImageData(0, 0, EW, EH).data, dW = xW.getImageData(0, 0, EW, EH).data;
+  cR.width = cR.height = cG.width = cG.height = cW.width = cW.height = 0;
+  const fbBytes = new Uint8Array(EW * EH * 4);
+  for (let i = 0; i < EW * EH; i++) {
+    const o = i * 4;
+    fbBytes[o] = dR[o] < 128 ? 0 : 255;
+    fbBytes[o + 1] = dG[o] < 128 ? 64 : 200;
+    fbBytes[o + 2] = dW[o] < 128 ? 0 : 255;
+    fbBytes[o + 3] = 122;
+  }
+  const fbTex = new THREE.DataTexture(fbBytes, EW, EH, THREE.RGBAFormat, THREE.UnsignedByteType);
+  fbTex.flipY = false; fbTex.colorSpace = THREE.NoColorSpace; fbTex.minFilter = THREE.LinearFilter; fbTex.magFilter = THREE.LinearFilter; fbTex.wrapS = fbTex.wrapT = THREE.ClampToEdgeWrapping; fbTex.needsUpdate = true;
+  const oldE = U.uEnvSdfTex.value;
+  U.uEnvSdfTex.value = fbTex;
+  if (oldE && oldE._isPlaceholder) oldE.dispose();
+}
 {
   const [W, H] = clampBakeDims(T3(1024, 1280, 1536)), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const cx = cv.getContext('2d', { willReadFrequently: true }), sx = W / SW, sz = H / SD, s = (sx + sz) * 0.5;
   const P = (x, z) => [(x - SX0) * sx, (z - SZ0) * sz];
   cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
+  /* Ekspansi rumput 3D ke bahu jalan permukiman/kolektor (berpetak organik) & pinggiran taman sebelum punch-out keras! */
+  {
+    const preEnvG = !/[?&]procedural=1/.test(location.search) ? ctx.PREBAKED?.cityBakes?.envSdf : null;
+    if (preEnvG?.data) {
+      const EW = preEnvG.w, EH = preEnvG.h, eD = preEnvG.data;
+      const img = cx.getImageData(0, 0, W, H);
+      const px = img.data;
+      for (let py = 0; py < H; py++) {
+        const wz = SZ0 + (py + 0.5) / sz;
+        const ey = Math.max(0, Math.min(EH - 1, Math.floor(((wz - SZ0) / SD) * EH)));
+        for (let pxI = 0; pxI < W; pxI++) {
+          const wx = SX0 + (pxI + 0.5) / sx;
+          const ex = Math.max(0, Math.min(EW - 1, Math.floor(((wx - SX0) / SW) * EW)));
+          const eo = (ey * EW + ex) * 4;
+          const dRoad = (eD[eo] / 255) * 32.0;
+          const sGreen = (eD[eo + 1] / 255 - 0.5) * 48.0;
+          const biome = eD[eo + 3] / 255;
+          const parkHalo = sGreen < 5.0;
+          const vergePatch = biome < 0.50 && dRoad >= 2.4 && dRoad <= 5.5 && hj(Math.floor(wx * 0.08), Math.floor(wz * 0.08)) > 0.34;
+          if (parkHalo || vergePatch) {
+            const po = (py * W + pxI) * 4;
+            px[po] = px[po + 1] = px[po + 2] = 242; px[po + 3] = 255;
+          }
+        }
+      }
+      cx.putImageData(img, 0, 0);
+    }
+  }
   cx.fillStyle = '#fff';
   {
     const gp = new Path2D();
@@ -2398,50 +2653,65 @@ const stoneM = patch(new THREE.MeshStandardMaterial({ color: 0xd1cab9, roughness
   const V2 = (a, b) => new THREE.Vector2(a, b), V3 = (a, b, c) => new THREE.Vector3(a, b, c);
   for (const [x2, z2, n, t] of (DX.art?.d || [])) { const x = x2 * Qd, z = z2 * Qd; if (x < SX0 || x > SX1 || z < SZ0 || z > SZ1) continue;
     const id = addFeat('m', { n, t, id: '' }, [x, z], 18); FT[id].note = 'Posisi dari node OSM (' + t + '). Bentuk pahatan arsitektural prosedural.';
-    if (/Selamat Datang/.test(n)) { /* Monumen Selamat Datang (Henk Ngantung / Edhi Sunarso, 1962): pulau kolam bertingkat + voetstuk 16,5 m berusuk oktagonal & plakat perunggu + patung perunggu sepasang 7,5 m (total ±26 m) */
+    if (/Selamat Datang/.test(n)) { /* Monumen Selamat Datang (Henk Ngantung / Edhi Sunarso, 1962 — 1:1 Foto Siang & Malam!):
+         pulau kolam bundar + voetstuk PILAR KEMBAR BER-CELAH VERTIKAL TERBUKA 23 m (twin-pier open-slot travertine pylon) +
+         sorot amber hangat di dalam celah portal atas + lengan outrigger lampu sorot + patung perunggu sepasang 7,8 m menghadap utara ke Monas! */
       const P = (g, k) => add(g, k, id, x, z);
-      /* pulau air mancur bertingkat di tengah kolam Ø100 m + 8 pancuran perunggu & lampu sorot ke atas */
-      P(new THREE.LatheGeometry([V2(0, 0), V2(5.9, 0), V2(5.9, 0.55), V2(5.35, 0.72), V2(5.1, 1.35), V2(4.2, 1.5), V2(3.8, 2.05), V2(0, 2.05)], 40), 's');
-      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4;
-        P(new THREE.CylinderGeometry(0.11, 0.16, 1.35, 8).rotateZ(Math.PI / 3).rotateY(-a).translate(Math.cos(a) * 4.9, 1.45, Math.sin(a) * 4.9), 'b');
-        LMK.put(lampLM, new THREE.CylinderGeometry(0.24, 0.28, 0.22, 8).translate(x + Math.cos(a) * 3.1, 2.15, z + Math.sin(a) * 3.1), id);
+      /* Pulau kolam marmer rendah + cincin 16 pancuran perunggu & lampu sorot dasar */
+      P(new THREE.LatheGeometry([V2(0, 0), V2(5.6, 0), V2(5.6, 0.50), V2(4.9, 0.68), V2(4.6, 1.20), V2(3.7, 1.38), V2(3.4, 1.72), V2(0, 1.72)], 40), 's');
+      for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8;
+        P(new THREE.CylinderGeometry(0.09, 0.14, 1.25, 8).rotateZ(Math.PI / 3.2).rotateY(-a).translate(Math.cos(a) * 4.8, 1.25, Math.sin(a) * 4.8), 'b');
+        if (k % 2 === 0) LMK.put(lampLM, new THREE.CylinderGeometry(0.22, 0.26, 0.20, 8).translate(x + Math.cos(a) * 3.0, 1.82, z + Math.sin(a) * 3.0), id);
       }
-      /* voetstuk modernis meruncing tinggi 14,5 m dengan 8 rusuk pilaster timbul, cincin sabuk tengah, & 4 plakat relief perunggu */
-      P(new THREE.LatheGeometry([V2(0, 0), V2(2.65, 0), V2(2.65, 0.4), V2(2.25, 0.65), V2(2.05, 1.1), V2(0, 1.1)], 16).rotateY(Math.PI / 8).translate(0, 2.05, 0), 's');
-      P(new THREE.CylinderGeometry(1.18, 2.02, 13.6, 8, 6).rotateY(Math.PI / 8).translate(0, 3.15 + 6.8, 0), 's');
-      for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4;
-        P(new THREE.TubeGeometry(new THREE.LineCurve3(V3(Math.cos(a) * 2.02, 3.1, Math.sin(a) * 2.02), V3(Math.cos(a) * 1.2, 16.75, Math.sin(a) * 1.2)), 2, 0.11, 6), 's'); }
-      for (const cy of [7.2, 11.8]) P(new THREE.CylinderGeometry(1.82 - (cy - 3.15) * 0.058, 1.88 - (cy - 3.15) * 0.058, 0.32, 8).rotateY(Math.PI / 8).translate(0, cy, 0), 's');
-      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2;
-        P(new THREE.BoxGeometry(1.35, 0.82, 0.16).rotateY(a).translate(Math.sin(a) * 1.98, 4.35, Math.cos(a) * 1.98), 'b');
-        LMK.put(goldM, new THREE.BoxGeometry(1.15, 0.14, 0.18).rotateY(a).translate(x + Math.sin(a) * 1.99, 4.92, z + Math.cos(a) * 1.99), id); }
-      /* mahkota teratai kapital penyangga patung + sorot malam ke patung perunggu */
-      P(new THREE.LatheGeometry([V2(0, 0), V2(1.22, 0), V2(1.65, 0.35), V2(1.92, 0.55), V2(1.98, 0.92), V2(1.75, 1.05), V2(0, 1.05)], 24).rotateY(Math.PI / 8).translate(0, 16.75, 0), 's');
-      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4;
-        LMK.put(lampLM, new THREE.SphereGeometry(0.18, 8, 6).translate(x + Math.cos(a) * 1.65, 17.85, z + Math.sin(a) * 1.65), id); }
-      /* sepasang patung perunggu Selamat Datang (±7,5 m, menghadap utara ke Monas): pemuda & pemudi melambai + buket bunga */
-      const S = 3.25, Y0 = 17.8, tube = (pts, r, k = 'b') => P(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([a, b, c]) => V3(a * S, Y0 + b * S, c * S))), 12, r * S, 8), k);
+      /* Tumpuan kaki batu travertine bertingkat (y = 1.72 -> 3.10 m) */
+      P(new THREE.BoxGeometry(5.2, 0.65, 3.6).translate(0, 2.04, 0), 's');
+      P(new THREE.BoxGeometry(4.5, 0.72, 2.9).translate(0, 2.72, 0), 's');
+      /* TWIN-PIER OPEN-SLOT TRAVERTINE PYLON (y = 3.08 -> 23.4 m): dua pilar persegi ramping terpisah celah tengah terbuka + ambang puncak! */
+      const PYL_H = 20.3, PYL_Y = 3.08 + PYL_H * 0.5;
+      for (const sx of [-1.45, 1.45]) {
+        P(new THREE.BoxGeometry(1.12, PYL_H, 2.25).translate(sx, PYL_Y, 0), 's');
+        /* Garis sambungan panel travertine tipis horizontal tiap 3,4 m */
+        for (let py = 6.2; py < 22.8; py += 3.4) P(new THREE.BoxGeometry(1.18, 0.14, 2.31).translate(sx, py, 0), 's');
+      }
+      /* Ambang portal puncak (lintel, y = 23.2 -> 24.7 m) + plakat perunggu dasar */
+      P(new THREE.BoxGeometry(4.18, 1.55, 2.48).translate(0, 23.95, 0), 's');
+      P(new THREE.BoxGeometry(4.42, 0.28, 2.72).translate(0, 24.78, 0), 's');
+      for (const sz of [-1.48, 1.48]) {
+        P(new THREE.BoxGeometry(2.1, 0.78, 0.14).translate(0, 3.85, sz), 'b');
+      }
+      /* IKONIK: Pencahayaan Amber-Oranye Vertikal di dalam Celah Tengah & Bawah Ambang Portal (1:1 Foto Malam Bundaran HI!) */
+      LMK.put(lampLM, new THREE.BoxGeometry(1.65, 0.22, 1.75).translate(x, 23.12, z), id);
+      LMK.put(lampLM, new THREE.BoxGeometry(0.18, 16.5, 0.45).translate(x - 0.85, 14.5, z), id);
+      LMK.put(lampLM, new THREE.BoxGeometry(0.18, 16.5, 0.45).translate(x + 0.85, 14.5, z), id);
+      LMK.put(lampLM, new THREE.BoxGeometry(1.55, 0.24, 1.45).translate(x, 3.22, z), id);
+      /* Lengan Outrigger Lampu Sorot Kantilever di puncak kiri-kanan patung (1:1 Foto Malam!) */
+      for (const sx of [-2.45, 2.45]) {
+        P(new THREE.BoxGeometry(1.85, 0.12, 0.22).translate(sx, 24.82, -0.35), 'b');
+        LMK.put(lampLM, new THREE.CylinderGeometry(0.18, 0.22, 0.26, 8).translate(x + sx * 1.15, 24.98, z - 0.35), id);
+      }
+      /* Sepasang Patung Perunggu Selamat Datang (±7,8 m, berdiri gagah di puncak y = 24.92 m menghadap utara ke Monas!) */
+      const S = 3.40, Y0 = 24.92, tube = (pts, r, k = 'b') => P(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([a, b, c]) => V3(a * S, Y0 + b * S, c * S))), 12, r * S, 8), k);
       const lathe = (prof, ox, sx = 1, sz = 1) => P(new THREE.LatheGeometry(prof.map(([r, y]) => V2(r * S, y * S)), 20).scale(sx, 1, sz).translate(ox * S, Y0, 0), 'b');
       const ball = (r, a, b, c, sy = 1) => P(new THREE.SphereGeometry(r * S, 14, 10).scale(1, sy, 1).translate(a * S, Y0 + b * S, c * S), 'b');
       for (const [ox, woman, sd] of [[-0.29, false, -1], [0.29, true, 1]]) {
         if (woman) {
           lathe([[0, 0.04], [0.27, 0.04], [0.24, 0.38], [0.18, 0.78], [0.145, 0.98], [0.155, 1.12], [0.18, 1.32], [0.19, 1.42], [0.085, 1.5], [0, 1.52]], ox, 1.18, 0.82);
-          /* selendang / sabuk pinggang melingkar */
           P(new THREE.TorusGeometry(0.165 * S, 0.032 * S, 6, 16).rotateX(Math.PI / 2 + 0.14).translate(ox * S, Y0 + 1.02 * S, 0), 'b');
         } else {
           lathe([[0, 0.88], [0.17, 0.88], [0.155, 1.06], [0.18, 1.24], [0.225, 1.4], [0.1, 1.5], [0, 1.52]], ox, 1.28, 0.78);
           for (const lg of [-1, 1]) { tube([[ox + lg * 0.09, 0.92, 0], [ox + lg * 0.105, 0.5, lg * 0.04], [ox + lg * 0.1, 0.08, -lg * 0.04]], 0.072); ball(0.062, ox + lg * 0.1, 0.03, -0.06 - lg * 0.04, 0.58); }
         }
-        ball(0.11, ox, 1.63, -0.01, 1.14); ball(0.095, ox, 1.68, 0.03, 0.92); if (woman) ball(0.078, ox, 1.63, 0.125); // kepala & konde pemudi
-        /* lengan kanan/luar terangkat tinggi melambai menyambut */
-        tube([[ox + sd * 0.2, 1.43, 0], [ox + sd * 0.38, 1.74, -0.05], [ox + sd * 0.46, 2.12, -0.1]], 0.048); ball(0.056, ox + sd * 0.47, 2.18, -0.11, 1.25);
+        ball(0.11, ox, 1.63, -0.01, 1.14); ball(0.095, ox, 1.68, 0.03, 0.92); if (woman) ball(0.078, ox, 1.63, 0.125);
+        /* Lengan luar terangkat tinggi melambai menyambut + buket bunga besar */
+        tube([[ox + sd * 0.2, 1.43, 0], [ox + sd * 0.38, 1.74, -0.05], [ox + sd * 0.48, 2.16, -0.10]], 0.048); ball(0.058, ox + sd * 0.49, 2.22, -0.11, 1.25);
         if (woman) {
-          /* lengan kiri memegang rangkaian bunga tinggi ke depan */
-          tube([[ox - sd * 0.18, 1.4, 0], [ox - sd * 0.22, 1.18, -0.14], [ox - sd * 0.09, 1.26, -0.28]], 0.044);
-          for (let k = 0; k < 11; k++) ball(0.058, ox - sd * 0.06 + Math.cos(k * 0.7) * 0.075, 1.33 + (k % 4) * 0.045, -0.32 + Math.sin(k * 0.7) * 0.065);
-        } else tube([[ox - sd * 0.2, 1.43, 0], [ox - sd * 0.25, 1.16, -0.05], [ox - sd * 0.23, 0.9, -0.08]], 0.048);
+          tube([[ox - sd * 0.18, 1.40, 0], [ox - sd * 0.36, 1.52, -0.12], [ox - sd * 0.52, 1.68, -0.22]], 0.044);
+          for (let k = 0; k < 12; k++) ball(0.064, ox - sd * 0.55 + Math.cos(k * 0.7) * 0.09, 1.72 + (k % 4) * 0.048, -0.24 + Math.sin(k * 0.7) * 0.075);
+        } else {
+          tube([[ox - sd * 0.2, 1.43, 0], [ox - sd * 0.34, 1.72, -0.06], [ox - sd * 0.42, 2.02, -0.10]], 0.048);
+        }
       }
-      FT[id].top = 36; FT[id].note = 'Monumen Selamat Datang (Edhi Sunarso & Henk Ngantung, 1962): pulau air mancur bertingkat, voetstuk 16,5 m berusuk oktagonal & plakat perunggu, patung perunggu sepasang 7,5 m menghadap utara ke Monas.'; }
+      FT[id].top = 36; FT[id].note = 'Monumen Selamat Datang (Edhi Sunarso & Henk Ngantung, 1962): voetstuk pilar kembar travertine bercelahan vertikal terbuka 24 m ber-sorot amber malam + lengan lampu sorot + patung perunggu sepasang 7,8 m menghadap utara ke Monas.'; }
     else if (/Arjuna Wijaya/.test(n)) {
       /* Patung Arjuna Wijaya / Patung Kuda (Nyoman Nuarta, 1987): umpak air terjun bertingkat + 8 kuda perunggu menerjang (2 barisan × 4) + kereta perang beroda jari-jari + Kresna & Arjuna membidik panah */
       const rot = 0.3, P = (g, k) => add(g, k, id, x, z, rot);
@@ -2530,7 +2800,8 @@ if (ctx.state.JAKSEL_FOUNTAINS) for (const jf of ctx.state.JAKSEL_FOUNTAINS) JET
     LMK.put(stoneLM, LK.ext([ring, ring.map(([px, pz]) => [x + (px - x) * 0.82, z + (pz - z) * 0.82]).reverse()], 0, 0.62), -1); LMK.put(stoneLM, LK.cyl(x, z, 0, 0.9, 0.35, 0.28, 10), -1);
     Bw.add('f', flatPoly([ring.map(([px, pz]) => [x + (px - x) * 0.82, z + (pz - z) * 0.82])], 0.4, -1)); JET_SPEC.push([x, z, 1.2, 60, 0.4]); }
   /* waduk/situ/kolam (natural=water): tanggul beton 0,6 m di tepi, air di bawah bibir */
-  for (const rings of WATERP) { const r = rings[0], A = Math.abs(areaR(r)); if (A > 60000 || A < 30 || rings.idSkip) continue; const inn = insetRing(r, A > 4000 ? 1.2 : 0.5); if (inn) LMK.put(stoneLM, LK.ext([r, inn.slice().reverse()], 0, 0.6), -1); }
+  const _pondWallBot = (ctx.terrain && ctx.terrain.mode !== 'flat') ? -1.35 : 0;
+  for (const rings of WATERP) { const r = rings[0], A = Math.abs(areaR(r)); if (A > 60000 || A < 30 || rings.idSkip) continue; const inn = insetRing(r, A > 4000 ? 1.2 : 0.5); if (inn) LMK.put(stoneLM, LK.ext([r, inn.slice().reverse()], _pondWallBot, 0.42), -1); }
   LMK.flush(); Bw.flush(waterMat).forEach(m => PICK.push(m));
 }
 
@@ -2629,6 +2900,15 @@ const grassMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: true, d
       vGs = mix(gs, max(gs, waveG * uWindMeta.y), uCel);
       float flut = sin(uWindPh.z * 1.05 + id * 0.35 + gq.x * 0.18 + gq.y * 0.14) * (0.015 + 0.12 * Wms);
       vec3 transformed = vec3(wp.x, 0.13, wp.y) + vec3(dir.x, 0.0, dir.y) * position.x * wdt + vec3(0.0, y * h, 0.0);
+      {
+        vec4 _eG = textureLod(uEnvSdfTex, uvm, 0.0);
+        float _dR = _eG.r * 32.0, _sG = (_eG.g - 0.5) * 48.0, _dW = _eG.b * 32.0;
+        float _tEnv = smoothstep(-6.0, -22.0, _sG) * smoothstep(8.5, 16.5, _dR) * smoothstep(5.5, 12.0, _dW);
+        if (_tEnv > 0.001) {
+          float _tH = _tEnv * (0.12 + 0.38 * (0.5 + 0.5 * sin(wp.x * 0.047 + wp.y * 0.031) * cos(wp.x * 0.029 - wp.y * 0.053)) + 0.16 * (0.5 + 0.5 * sin(wp.x * 0.091 - wp.y * 0.077)));
+          transformed.y += _tH;
+        }
+      }
       vec2 gDsp = (Ws * (0.48 + 0.24 * uCel * waveG) + Wp * flut) * y * y * h;
       transformed.xz += gDsp;
       transformed.y -= dot(gDsp, gDsp) / max(2.0 * h, 0.25);

@@ -303,6 +303,7 @@ export function createConfig(gpu) {
       container: T4(70, 115, 155, 195),
       moto: T4(1850, 2900, 3800, 4600),
       bus: T4(190, 240, 290, 330),
+      coach: T4(70, 105, 140, 175),
       bajaj: T4(100, 160, 210, 260),
       mikro: T4(110, 175, 235, 285),
     },

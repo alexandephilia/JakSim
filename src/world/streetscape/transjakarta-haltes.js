@@ -865,8 +865,33 @@ export function buildTransJakartaHaltes(ctx, deps) {
     HQ.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(tx, 0, tz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)));
     HP.set(fx, y0, fz); let F = HM.clone().compose(HP, HQ, HS);
 
-    /* Non-BRT roadside shelter (Metrotrans / JakLingko stop): strictly disjoint geometry + Totem + Planter! */
+    /* Non-BRT roadside shelter (Metrotrans / JakLingko stop): strictly disjoint geometry + Totem + Planter!
+       Hindari kolisi dengan tangga/lift pendaratan JPO (geser sepanjang trotoar atau lewati bila tumpang-tindih JPO!) */
     if (!tj) {
+      const _jpoC = ctx.JPO_CLEAR || [];
+      const nearAnyJpo = (px, pz, rad = 11.5) => {
+        const r2 = rad * rad;
+        for (let ji = 0; ji < _jpoC.length; ji++) {
+          const a = _jpoC[ji][0], b = _jpoC[ji][1];
+          const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+          const u = Math.max(-0.22, Math.min(1.22, ((px - a[0]) * dx + (pz - a[1]) * dz) / l2));
+          const ex = a[0] + dx * u - px, ez = a[1] + dz * u - pz;
+          if (ex * ex + ez * ez < r2) return true;
+        }
+        return false;
+      };
+      if (nearAnyJpo(fx, fz, 11.5)) {
+        let shifted = false;
+        for (const ds of [16, -16, 22, -22]) {
+          const sx2 = fx + tx * ds, sz2 = fz + tz * ds;
+          if (!nearAnyJpo(sx2, sz2, 11.5) && !roadNear(sx2, sz2, -1, 0.45)) {
+            fx = sx2; fz = sz2;
+            HP.set(fx, y0, fz); F = HM.clone().compose(HP, HQ, HS);
+            shifted = true; break;
+          }
+        }
+        if (!shifted) continue;
+      }
       box(HG, 6.2, 0.16, 2.2, 0, 0.08, 0, F, CON);
       box(HG, 6.0, 0.03, 0.28, 0, 0.19, -0.90, F, YEL); // +1.5cm clear above slab
       box(HG, 6.6, 0.16, 2.42, 0, 2.74, 0.12, F, WH);
@@ -1196,8 +1221,30 @@ export function buildTransJakartaHaltes(ctx, deps) {
       }
     };
 
+    /* ==================== OVERHEAD JPO SKYBRIDGE CROSSING DETECTOR (ZERO ROOF CLASH + TOD TRANSFER VESTIBULE!) ==================== */
+    let jpoCross = null;
+    {
+      const jSegs = ctx.JPOSEG || [];
+      let sxJ = 0, szJ = 0, syJ = 0, cntJ = 0;
+      for (let ji = 0; ji < jSegs.length; ji++) {
+        const [ja, jb, jya, jyb] = jSegs[ji];
+        for (let t = 0; t <= 1.001; t += 0.125) {
+          const px = ja[0] + (jb[0] - ja[0]) * t, pz = ja[1] + (jb[1] - ja[1]) * t;
+          if (inRing(px, pz, ring)) {
+            sxJ += px; szJ += pz; syJ += jya + (jyb - jya) * t; cntJ++;
+          }
+        }
+      }
+      if (cntJ > 0) {
+        const jx = sxJ / cntJ, jz = szJ / cntJ, deckY = syJ / cntJ;
+        const localX = (jx - pcaOrigin.x) * pca.ax + (jz - pcaOrigin.z) * pca.az;
+        jpoCross = { x: jx, z: jz, deckY, localX };
+      }
+    }
+
     /* ==================== ARCHETYPE-SPECIFIC SUPERSTRUCTURES (100% DISJOINT BANDS, ZERO Z-FIGHTING!) ==================== */
     let roofTopLocal = roofY - top + 0.65;
+    let roofWorldTop = roofY + 0.65;
 
     if (arch === 'cruise_south' || arch === 'cruise_north') {
       /* ===== ICONIC CRUISE-SHIP 2-STORY REVITALISASI (Bundaran HI ASTRA & Halte Tosari):
@@ -1344,35 +1391,45 @@ export function buildTransJakartaHaltes(ctx, deps) {
         halteEvents.skydeck.push({ x: sx, y: bDeckY + 0.09, z: sz, lookX: hiC[0], lookZ: hiC[1], deckId: skyDeckId });
       }
       roofTopLocal = roofY - top - 0.18;
+      roofWorldTop = top + cRoofTop;
     } else if (arch === 'thamrin') {
-      /* ===== HALTE M.H. THAMRIN: Strictly Disjoint 2-Story Pavilion + Solar + Logo Medallion ===== */
-      extBand(roofY - 0.08, roofY + 0.26, WH, 0.46);
-      const upY = roofY + 0.28, upH = 3.15;
-      extBand(upY, upY + upH - 0.22, GLC, -0.26, GG);
-      const nM = Math.max(14, Math.floor(pca.L / 3.4));
-      for (let i = 0; i < nM; i++) {
-        const lx = -pca.L * 0.46 + (pca.L * 0.92) * (i / Math.max(1, nM - 1));
+      /* ===== HALTE REVITALISASI KORIDOR 1 (M.H. Thamrin, Karet, Benhil, Polda, Senayan):
+         Paviliun 1-lantai modern ramping putih-sampanye-terakota (atap puncak ~4.94 m -> >= 1.35 m BERSIH di bawah soffit JPO!)
+         + lampu plafon hangat, sirip aksen terakota, solar PV & medali logo aman dari koridor JPO, NOL ramp miring menjorok! ===== */
+      extBand(roofY - 0.10, roofY + 0.22, WH, 1.05);
+      extBand(roofY + 0.24, roofY + 0.54, CHAMP, 1.24);
+      extBand(roofY + 0.56, roofY + 0.64, ALUM, 1.08);
+      const tTopLoc = roofY + 0.64 - top;
+      roofWorldTop = roofY + 0.64;
+      /* Warm terracotta architectural accent fins along perimeter glass bays + recessed warm ceiling downlights */
+      const nFins = Math.max(8, Math.floor(pca.L / 6.2));
+      for (let i = 0; i < nFins; i++) {
+        const lx = -pca.L * 0.44 + (pca.L * 0.88) * (i / Math.max(1, nFins - 1));
+        if (jpoCross && Math.abs(lx - jpoCross.localX) < 3.4) continue;
         for (const sd of [-1, 1]) {
-          box(HG, 0.20, upH - 0.08, 0.24, lx, upY - top + upH * 0.5, sd * (pca.W * 0.46), pcaFrame, WH);
-          if (i % 4 === 1) box(HG, 1.85, upH - 0.44, 0.14, lx + 1.1, upY - top + upH * 0.5, sd * (pca.W * 0.34), pcaFrame, TERRA);
+          box(HG, 0.36, 0.06, 0.36, lx, roofY - top - 0.14, sd * (pca.W * 0.5 + 0.52), pcaFrame, LEDW);
+          if (i % 2 === 0) box(HG, 0.26, colH * 0.88, 0.14, lx, colH * 0.46, sd * (pca.W * 0.48), pcaFrame, TERRA);
         }
       }
-      /* Strictly disjoint roof slab [upY+upH .. +0.30] + standing-seam ridge [upY+upH+0.32 .. +0.86] */
-      const tRoofBot = upY + upH;
-      const tRoofTop = tRoofBot + 0.30;
-      extBand(tRoofBot, tRoofTop, WH, 0.72);
-      const tTopLoc = tRoofTop - top;
-      box(HG, pca.L * 0.92, 0.52, pca.W * 0.56, 0, tTopLoc + 0.28, 0, pcaFrame, [0.88, 0.90, 0.93]);
+      /* Standing-seam aluminum roof ribs (cleanly split around any overhead JPO skybridge!) */
       for (let rx = -pca.L * 0.44; rx <= pca.L * 0.44; rx += 4.0) {
-        box(HG, 0.12, 0.06, pca.W * 0.58, rx, tTopLoc + 0.58, 0, pcaFrame, ALUM);
+        if (jpoCross && Math.abs(rx - jpoCross.localX) < 4.2) continue;
+        box(HG, 0.12, 0.06, pca.W + 1.6, rx, tTopLoc + 0.04, 0, pcaFrame, ALUM);
       }
-      addSolarArray(HG, SG, box, pcaFrame, -pca.L * 0.34, pca.L * 0.34, tTopLoc + 0.56, 0, atlas.UV_SOLAR);
-      addLogoMedallion(HG, SG, box, 2.0, -pca.L * 0.48, tTopLoc + 1.15, 0, pcaFrame, atlas.UV_LOGO_BADGE, Math.PI * 0.5);
-      /* Sloped glass escalator ramp wing */
-      box(HG, 14.5, 0.26, pca.W * 0.85, pca.L * 0.5 + 5.8, upY - top + 1.2, 0, pcaFrame, WH, -0.34);
-      box(GG, 13.6, 2.5, pca.W * 0.76, pca.L * 0.5 + 5.6, upY - top - 0.32, 0, pcaFrame, GLC, -0.34);
-      /* Prominent glowing M.H. Thamrin fascia signboards */
-      mountEdgeSigns(roofY - top + 0.65, 1.48, signLen, 2, 0.72);
+      /* Rooftop Solar PV arrays strictly clear of any JPO crossing corridor */
+      if (jpoCross) {
+        const xA0 = -pca.L * 0.40, xA1 = jpoCross.localX - 5.2;
+        const xB0 = jpoCross.localX + 5.2, xB1 = pca.L * 0.40;
+        if (xA1 - xA0 > 8.0) addSolarArray(HG, SG, box, pcaFrame, xA0, xA1, tTopLoc + 0.03, 0, atlas.UV_SOLAR);
+        if (xB1 - xB0 > 8.0) addSolarArray(HG, SG, box, pcaFrame, xB0, xB1, tTopLoc + 0.03, 0, atlas.UV_SOLAR);
+      } else {
+        addSolarArray(HG, SG, box, pcaFrame, -pca.L * 0.36, pca.L * 0.36, tTopLoc + 0.03, 0, atlas.UV_SOLAR);
+      }
+      const medSign = (jpoCross && jpoCross.localX < 0) ? 1 : -1;
+      addRoofHVAC(HG, box, pcaFrame, -medSign * pca.L * 0.40, tTopLoc + 0.03, 0);
+      addLogoMedallion(HG, SG, box, 1.95, medSign * pca.L * 0.44, tTopLoc + 1.08, 0, pcaFrame, atlas.UV_LOGO_BADGE, medSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+      /* Prominent glowing M.H. Thamrin fascia signboards mounted flush on outer architectural fascia (strictly < 5.2 m -> zero JPO clash!) */
+      mountEdgeSigns(tTopLoc - 0.12, 1.18, signLen, 2, 1.30);
       roofTopLocal = roofY - top - 0.14;
     } else if (arch === 'balaikota') {
       /* ===== HALTE BALAI KOTA REVITALISASI: Strictly Disjoint Teak Soffit + Charcoal Fascia + Solar + Logo ===== */
@@ -1417,10 +1474,12 @@ export function buildTransJakartaHaltes(ctx, deps) {
         box(HG, 0.12, 0.07, pca.W + 1.8, rx, wTopLoc + 0.05, 0, pcaFrame, ALUM);
       }
       addSolarArray(HG, SG, box, pcaFrame, -pca.L * 0.32, pca.L * 0.32, wTopLoc + 0.03, 0, atlas.UV_SOLAR);
-      addLogoMedallion(HG, SG, box, 1.9, pca.L * 0.44, wTopLoc + 1.05, 0, pcaFrame, atlas.UV_LOGO_BADGE, Math.PI * 0.5);
+      const wMedSign = (jpoCross && jpoCross.localX > 0) ? -1 : 1;
+      addLogoMedallion(HG, SG, box, 1.9, wMedSign * pca.L * 0.44, wTopLoc + 1.05, 0, pcaFrame, atlas.UV_LOGO_BADGE, wMedSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
       mountEdgeSigns(roofY - top - 0.42, 1.24, signLen, 2, 0.42);
       mountEdgeSigns(wTopLoc + 0.82, 1.44, signLen * 0.88, 2, 1.24);
       roofTopLocal = roofY - top - 0.14;
+      roofWorldTop = roofY + 1.02;
     } else if (arch === 'grogol') {
       /* ===== WEST INTERCHANGE TERMINAL (Grogol Reformasi & Grogol): Strictly Disjoint + Ribs + Solar + Logo ===== */
       extBand(roofY - 0.10, roofY + 0.22, DKG, 1.40);
@@ -1451,6 +1510,35 @@ export function buildTransJakartaHaltes(ctx, deps) {
       addLogoMedallion(HG, SG, box, 1.6, pca.L * 0.44, kTopLoc + 0.90, 0, pcaFrame, atlas.UV_LOGO_BADGE, Math.PI * 0.5);
       mountEdgeSigns(kTopLoc + 0.82, 1.34, signLen, 2, 0.68);
       roofTopLocal = roofY - top - 0.18;
+      roofWorldTop = roofY + 0.56;
+    }
+
+    /* ==================== INTEGRATED TOD SKYBRIDGE-TO-HALTE GLAZED TRANSFER VESTIBULE ====================
+       Saat JPO melintas bersih di atas atap Halte (jpoCross.deckY > roofWorldTop + 0.6), bangun inti eskalator/tangga
+       kaca berbingkai perunggu-sampanye yang menyambungkan lantai peron Halte ke dek JPO secara arsitektural! */
+    if (jpoCross && jpoCross.deckY > roofWorldTop + 0.65 && Math.abs(jpoCross.localX) < pca.L * 0.46) {
+      const vx = jpoCross.localX;
+      const vW = Math.min(4.6, Math.max(3.0, pca.L * 0.14));
+      const vD = Math.min(4.2, Math.max(2.6, pca.W - 1.8));
+      const yBaseLoc = roofWorldTop - top + 0.04;
+      const yTopLoc = (jpoCross.deckY - 0.34) - top;
+      const vH = yTopLoc - yBaseLoc;
+      if (vH > 0.35 && vH < 5.5) {
+        /* Champagne-bronze roof curb collar + upper JPO docking collar */
+        box(HG, vW + 0.36, 0.18, vD + 0.36, vx, yBaseLoc + 0.09, 0, pcaFrame, CHAMP);
+        box(HG, vW + 0.28, 0.18, vD + 0.28, vx, yTopLoc - 0.09, 0, pcaFrame, CHAMP);
+        /* 4 structural corner steel piers anchoring JPO transfer core cleanly down to Halte platform */
+        const fullPierH = yTopLoc;
+        for (const cx2 of [-vW * 0.48, vW * 0.48]) {
+          for (const cz2 of [-vD * 0.48, vD * 0.48]) {
+            box(HG, 0.18, fullPierH, 0.18, vx + cx2, fullPierH * 0.5, cz2, pcaFrame, DKG);
+          }
+        }
+        /* Translucent glass shaft enclosure + warm teak internal stair flights visible inside! */
+        box(GG, vW - 0.10, vH - 0.16, vD - 0.10, vx, yBaseLoc + vH * 0.5, 0, pcaFrame, GLC);
+        box(HG, vW * 0.56, 0.22, vD * 0.56, vx, yBaseLoc + vH * 0.35, 0, pcaFrame, TEAK, 0.42);
+        box(HG, vW * 0.42, 0.08, vD * 0.42, vx, yTopLoc - 0.22, 0, pcaFrame, LEDW);
+      }
     }
 
     /* ==================== INTERIOR TERMINAL HARDWARE ON EVERY SINGLE HALTE ==================== */

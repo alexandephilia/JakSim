@@ -4,6 +4,7 @@ import { CEL_VEHICLE_GLSL } from '../shaders/cel-shaders.js';
 import { buildVehicleGeometries } from './traffic-models.js';
 import { createTransJakartaLiverySystem, TJ_FLEET_PALETTE } from './transjakarta-livery.js';
 import { createContainerLiverySystem, CONTAINER_PALETTE, TRACTOR_CAB_PALETTE } from './container-livery.js';
+import { createFleetLiverySystem, FLEET_BODY_COL } from './fleet-livery.js';
 
 export async function initTraffic(ctx) {
   const {
@@ -174,6 +175,7 @@ export async function initTraffic(ctx) {
     /* INVARIAN MUTLAK JAKARTA: TOL KHUSUS RODA 4+ (MOBIL, TAKSI, BOXVAN, TRUK, KONTAINER, BUS). NOL MOTOR/BAJAJ/MIKRO DI TOL! */
     if (e.isToll) return !NO_TOLL_TYPES.has(type);
     if (type === 'bus') return e.isArtery || (/link/.test(e.r.c || '') && e.r.w >= 6.0);
+    if (type === 'coach') return !e.isAlley && !e.isNarrow && (e.isArtery || (/link/.test(e.r.c || '') && e.r.w >= 6.0));
     /* Truk kontainer 40ft khusus koridor tol & arteri logistik lebar (tidak masuk gang/jalan lokal sempit!) */
     if (type === 'container') {
       if (e.isAlley || e.isNarrow || e.cfdClosed) return false;
@@ -784,11 +786,12 @@ export async function initTraffic(ctx) {
     container: { front: 3.05, rear: 14.60,len: 17.65,v0: 11.2, a: 0.85, b: 2.0,  s0: 3.40, T: 1.62 },
     moto:      { front: 1.05, rear: 1.05, len: 2.10, v0: 15.4, a: 2.85, b: 3.6,  s0: 1.05, T: 0.78 },
     bus:       { front: 4.95, rear: 14.65,len: 19.60,v0: 12.4, a: 1.05, b: 2.15, s0: 2.95, T: 1.48 },
+    coach:     { front: 5.80, rear: 5.80, len: 11.60,v0: 13.4, a: 1.15, b: 2.35, s0: 2.75, T: 1.38 },
     bajaj:     { front: 1.45, rear: 1.45, len: 2.90, v0: 10.6, a: 1.60, b: 2.8,  s0: 1.35, T: 0.95 },
     mikro:     { front: 2.38, rear: 2.38, len: 4.76, v0: 13.2, a: 1.65, b: 2.7,  s0: 1.85, T: 1.12 },
   };
 
-  /* Geometri 3D kendaraan + 40ft Container Semi-Trailer + Alphard MPV + Executive Sedan */
+  /* Geometri 3D kendaraan + 40ft Container Semi-Trailer + Alphard MPV + Executive Sedan + Armada Lengkap Jakarta */
   const VGEO = buildVehicleGeometries({ colorize, fillAttr });
 
   renderer.localClippingEnabled = true;
@@ -799,11 +802,19 @@ export async function initTraffic(ctx) {
     new THREE.Plane(new THREE.Vector3(0, 0, -1), SZ1 - 0.05)
   ];
   const _trAt = new Float32Array(4), _trAt2 = new Float32Array(4);
-  const _trWant = { car: 0, taxi: 0, boxvan: 0, truck: 0, container: 0, moto: 0, bus: 0, bajaj: 0, mikro: 0 };
-  const _trHave = { car: 0, taxi: 0, boxvan: 0, truck: 0, container: 0, moto: 0, bus: 0, bajaj: 0, mikro: 0 };
-  const VEH_TYPES = ['car', 'taxi', 'boxvan', 'truck', 'container', 'moto', 'bus', 'bajaj', 'mikro'];
-  const BOOT_TYPES = ['bus', 'container', 'bajaj', 'mikro', 'taxi', 'boxvan', 'truck', 'car', 'moto'];
-  const VMESH_KEYS = ['car', 'hatch', 'suv', 'pickup', 'mpvLux', 'sedan', 'taxi', 'boxvan', 'truck', 'semiCab', 'semiTrailer', 'moto', 'bus', 'busR', 'bajaj', 'mikro'];
+  const _trWant = { car: 0, taxi: 0, boxvan: 0, truck: 0, container: 0, moto: 0, bus: 0, coach: 0, bajaj: 0, mikro: 0 };
+  const _trHave = { car: 0, taxi: 0, boxvan: 0, truck: 0, container: 0, moto: 0, bus: 0, coach: 0, bajaj: 0, mikro: 0 };
+  const VEH_TYPES = ['car', 'taxi', 'boxvan', 'truck', 'container', 'moto', 'bus', 'coach', 'bajaj', 'mikro'];
+  const BOOT_TYPES = ['bus', 'coach', 'container', 'bajaj', 'mikro', 'taxi', 'boxvan', 'truck', 'car', 'moto'];
+  const VMESH_KEYS = [
+    'car', 'hatch', 'suv', 'pickup', 'mpvLux', 'sedan', 'evMicro', 'patwal',
+    'taxi', 'boxvan', 'ambulance', 'vanCommuter',
+    'truck', 'truckBak', 'truckMixer', 'truckTank', 'truckDump', 'truckSampah', 'truckFire',
+    'semiCab', 'semiTrailer',
+    'bus', 'busR', 'busJoint', 'busDouble', 'busCoach', 'busSingle',
+    'moto', 'motoOjol', 'motoPillion', 'motoMaxi', 'motoSport', 'motoCargo',
+    'bajaj', 'bajajOrg', 'mikro', 'angkot'
+  ];
   const VEH_CAP = 20500;
 
   const _uploadRange = (attr, count) => {
@@ -857,7 +868,17 @@ export async function initTraffic(ctx) {
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vBrake = aBrake; vPaint = aPaint; vMatId = aMatId; vVehY = position.y; vVehId = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);');
     sh.vertexShader = rep(sh.vertexShader, '#include <color_vertex>', `vColor = vec3(1.0); vColor *= color;
       #ifdef USE_INSTANCING_COLOR
-      vColor *= mix(vec3(1.0), instanceColor.xyz, aPaint);
+      float _pId = floor(aPaint + 0.5);
+      if (_pId > 1.5) {
+        float _ch = fract(dot(instanceColor.rgb, vec3(12.9898, 78.233, 37.719)) * 437.5453);
+        float _ch2 = fract(dot(instanceColor.rgb, vec3(39.346, 11.135, 83.155)) * 291.73);
+        vec3 _secCol = _pId < 2.5
+          ? (_ch < 0.16 ? vec3(0.13, 0.23, 0.44) : _ch < 0.32 ? vec3(0.60, 0.12, 0.14) : _ch < 0.48 ? vec3(0.84, 0.85, 0.84) : _ch < 0.64 ? vec3(0.13, 0.14, 0.16) : _ch < 0.80 ? vec3(0.16, 0.42, 0.36) : vec3(0.72, 0.44, 0.14))
+          : (_ch2 < 0.22 ? vec3(0.90, 0.90, 0.91) : _ch2 < 0.44 ? vec3(0.10, 0.11, 0.13) : _ch2 < 0.66 ? vec3(0.74, 0.14, 0.14) : _ch2 < 0.84 ? vec3(0.12, 0.28, 0.58) : vec3(0.84, 0.68, 0.14));
+        vColor *= _secCol;
+      } else {
+        vColor *= mix(vec3(1.0), instanceColor.xyz, aPaint);
+      }
       #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vLight; varying float vBrake; varying float vPaint; varying float vMatId; varying float vVehY; varying float vVehId;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -919,11 +940,20 @@ export async function initTraffic(ctx) {
       vec3 _headTint = mix(vec3(1.0, 0.88, 0.66), vec3(0.90, 0.96, 1.0), smoothstep(0.38, 0.72, vVehId));
       if (vLight > 0.5 && vLight < 1.5) totalEmissiveRadiance += _headTint * (0.04 + 9.2 * _vLampOn);
       if (vLight > 1.5 && vLight < 2.5) totalEmissiveRadiance += vec3(1.0,0.05,0.03) * (0.08 + 2.8 * _vLampOn + 5.8 * vBrake);
-      if (vLight > 2.5) totalEmissiveRadiance += vec3(1.0,0.55,0.12) * (0.55 + 3.0 * _vStag) * (0.75 + 0.25*step(0.5, fract(vWPos.x*0.9 + vWPos.z*0.9)));`);
+      if (vLight > 2.5 && vLight < 3.5) totalEmissiveRadiance += vec3(1.0,0.55,0.12) * (0.55 + 3.0 * _vStag) * (0.75 + 0.25*step(0.5, fract(vWPos.x*0.9 + vWPos.z*0.9)));
+      if (vLight > 3.5 && vLight < 4.5) {
+        float _stB = step(0.5, fract(uTime * 4.2 + vVehId * 3.7));
+        totalEmissiveRadiance += vec3(0.08, 0.48, 1.0) * (_stB * (2.6 + 6.5 * _vLampOn) + 0.35);
+      }
+      if (vLight > 4.5) {
+        float _stR = 1.0 - step(0.5, fract(uTime * 4.2 + vVehId * 3.7));
+        totalEmissiveRadiance += vec3(1.0, 0.08, 0.06) * (_stR * (2.6 + 6.5 * _vLampOn) + 0.35);
+      }`);
   });
 
   const contMax = CFG.traffic.container || 90;
-  const BEAM_MAX = Math.min(9000, CFG.traffic.car + CFG.traffic.taxi + CFG.traffic.boxvan + CFG.traffic.truck + contMax + CFG.traffic.moto + CFG.traffic.bus + 128);
+  const coachMax = CFG.traffic.coach || 105;
+  const BEAM_MAX = Math.min(9200, CFG.traffic.car + CFG.traffic.taxi + CFG.traffic.boxvan + CFG.traffic.truck + contMax + CFG.traffic.moto + CFG.traffic.bus + coachMax + 128);
   const beamGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const headBeamGeo = (() => {
     const g0 = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).toNonIndexed();
@@ -1053,10 +1083,18 @@ export async function initTraffic(ctx) {
   vehShadowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); vehShadowMesh.frustumCulled = false; vehShadowMesh.count = 0; vehShadowMesh.visible = false; vehShadowMesh.renderOrder = 1; scene.add(vehShadowMesh);
   const VEH_SH_DIM = {
     car: [4.6, 2.25, 1.45], hatch: [4.0, 2.05, 1.35], suv: [4.9, 2.38, 1.75], pickup: [4.95, 2.25, 1.65],
-    mpvLux: [5.15, 2.35, 1.95], sedan: [4.85, 2.20, 1.38],
-    taxi: [4.6, 2.25, 1.45], boxvan: [5.4, 2.35, 2.35], truck: [7.8, 2.75, 3.1],
+    mpvLux: [5.15, 2.35, 1.95], sedan: [4.85, 2.20, 1.38], evMicro: [3.2, 1.75, 1.55], patwal: [4.8, 2.30, 1.80],
+    taxi: [4.6, 2.25, 1.45],
+    boxvan: [5.4, 2.35, 2.35], ambulance: [5.4, 2.35, 2.35], vanCommuter: [5.5, 2.30, 2.25],
+    truck: [7.8, 2.75, 3.1], truckBak: [7.8, 2.75, 3.2], truckMixer: [7.8, 2.75, 3.4],
+    truckTank: [7.8, 2.75, 3.1], truckDump: [7.8, 2.75, 3.1], truckSampah: [7.8, 2.75, 3.1], truckFire: [7.9, 2.80, 3.2],
     semiCab: [6.0, 2.85, 3.5], semiTrailer: [12.5, 2.85, 4.0],
-    moto: [2.15, 0.95, 1.05], bus: [9.8, 2.85, 3.1], busR: [9.4, 2.85, 3.1], bajaj: [2.85, 1.55, 1.7], mikro: [4.7, 2.15, 2.0]
+    bus: [9.8, 2.85, 3.1], busR: [9.4, 2.85, 3.1],
+    busDouble: [11.8, 2.90, 4.1], busCoach: [11.8, 2.90, 3.7], busSingle: [11.8, 2.85, 3.2],
+    moto: [2.15, 0.95, 1.05], motoOjol: [2.25, 1.00, 1.25], motoPillion: [2.25, 0.98, 1.15],
+    motoMaxi: [2.30, 1.05, 1.20], motoSport: [2.25, 0.98, 1.10], motoCargo: [2.25, 1.28, 1.20],
+    bajaj: [2.85, 1.55, 1.7], bajajOrg: [2.75, 1.50, 1.7],
+    mikro: [4.7, 2.15, 2.0], angkot: [4.3, 1.95, 1.9]
   };
   const animeTrailMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
@@ -1085,10 +1123,18 @@ export async function initTraffic(ctx) {
     boxvan: ['#e8eaed', '#f4f5f7', '#d2dae2', '#1f5eb0', '#e8aa14', '#c72c24', '#b4d2c8', '#224c8c', '#e6e8eb'],
     truck: ['#d8dde2', '#efefef', '#23416b', '#e26b1b', '#b62d26', '#2e6b3e', '#1f7a7a', '#d8a620'],
     container: ['#137A3C'],
-    moto: ['#1d1f22', '#b3261e', '#2a4d7a', '#ecebe7', '#3a6b3f', '#c7a23a', '#484d54', '#8e2430'],
-    bus: ['#ffffff'], bajaj: ['#ffffff'], mikro: ['#ffffff']
+    moto: ['#1d1f24', '#b3261e', '#264a78', '#ecebe7', '#2e5c42', '#c78c28', '#484d56', '#8e2430', '#36586e', '#6e3458', '#b44424'],
+    bus: ['#ffffff'], coach: ['#1058b0'], bajaj: ['#ffffff'], mikro: ['#ffffff']
   };
   const LUX_COL = ['#14161a', '#16181d', '#f4f4f0', '#ecece8', '#2d3138'].map(c => new THREE.Color(c));
+  const EV_COL = ['#f0f2f4', '#cde6da', '#f6d8ca', '#b8d6ee', '#f2e08e', '#22262e', '#d6c8e8'].map(c => new THREE.Color(c));
+  const VAN_COL = ['#f2f3f5', '#c0c6cc', '#1d2228', '#1e3c68', '#6e2428', '#cfc4ae'].map(c => new THREE.Color(c));
+  const TRUCK_CAB_COL = ['#e8a814', '#1d6f42', '#f2f3f5', '#1f58a8', '#d84818', '#c42824'].map(c => new THREE.Color(c));
+  const MIXER_COL = ['#e86814', '#1668b8', '#187c42', '#c82428', '#e6a814'].map(c => new THREE.Color(c));
+  const BUS_DOUBLE_COL = ['#d42228', '#f0aa14', '#1674c4', '#9e2468', '#108866'].map(c => new THREE.Color(c));
+  const BUS_COACH_COL = ['#183a78', '#c82228', '#0e6c44', '#d87a14', '#ecece8', '#5e2678', '#1c7296'].map(c => new THREE.Color(c));
+  const BUS_SINGLE_COL = ['#1058b0', '#0096d6', '#168a5c', '#f06a14', '#1c3668'].map(c => new THREE.Color(c));
+  const ANGKOT_COL = ['#1488b4', '#1898c0', '#8e1c26', '#147e96', '#b82e26'].map(c => new THREE.Color(c));
   const OJOL = ['#00a54f', '#00b14f', '#00c458', '#00a54f', '#ee4d2d', '#f4b400'];
   const PAL_COL = {};
   for (const t of VEH_TYPES) PAL_COL[t] = PAL[t].map(c => new THREE.Color(c));
@@ -1096,14 +1142,33 @@ export async function initTraffic(ctx) {
   const OJOL_RAIN_COL = new THREE.Color('#00d85c');
 
   for (const t of VMESH_KEYS) {
-    const max = t === 'busR' ? CFG.traffic.bus
+    const max = (t === 'busR' || t === 'busJoint') ? CFG.traffic.bus
       : (t === 'semiCab' || t === 'semiTrailer') ? contMax
-      : t === 'car' ? Math.ceil(CFG.traffic.car * 0.42)
-      : t === 'hatch' ? Math.ceil(CFG.traffic.car * 0.30)
-      : t === 'suv' ? Math.ceil(CFG.traffic.car * 0.28)
-      : t === 'mpvLux' ? Math.ceil(CFG.traffic.car * 0.26)
-      : t === 'sedan' ? Math.ceil(CFG.traffic.car * 0.24)
-      : t === 'pickup' ? Math.ceil(CFG.traffic.car * 0.16)
+      : t === 'car' ? Math.ceil(CFG.traffic.car * 0.36)
+      : t === 'hatch' ? Math.ceil(CFG.traffic.car * 0.26)
+      : t === 'suv' ? Math.ceil(CFG.traffic.car * 0.24)
+      : t === 'mpvLux' ? Math.ceil(CFG.traffic.car * 0.24)
+      : t === 'sedan' ? Math.ceil(CFG.traffic.car * 0.22)
+      : t === 'pickup' ? Math.ceil(CFG.traffic.car * 0.14)
+      : t === 'evMicro' ? Math.ceil(CFG.traffic.car * 0.15)
+      : t === 'patwal' ? Math.max(24, Math.ceil(CFG.traffic.car * 0.06))
+      : t === 'boxvan' ? Math.ceil(CFG.traffic.boxvan * 0.70)
+      : t === 'vanCommuter' ? Math.ceil(CFG.traffic.boxvan * 0.50)
+      : t === 'ambulance' ? Math.max(24, Math.ceil(CFG.traffic.boxvan * 0.24))
+      : t === 'truck' ? Math.ceil(CFG.traffic.truck * 0.40)
+      : (t === 'truckBak' || t === 'truckMixer' || t === 'truckTank') ? Math.ceil(CFG.traffic.truck * 0.32)
+      : (t === 'truckDump' || t === 'truckSampah') ? Math.ceil(CFG.traffic.truck * 0.24)
+      : t === 'truckFire' ? Math.max(16, Math.ceil(CFG.traffic.truck * 0.14))
+      : (t === 'busDouble' || t === 'busCoach' || t === 'busSingle') ? Math.ceil(coachMax * 0.65)
+      : t === 'motoOjol' ? Math.ceil(CFG.traffic.moto * 0.38)
+      : t === 'motoPillion' ? Math.ceil(CFG.traffic.moto * 0.34)
+      : t === 'moto' ? Math.ceil(CFG.traffic.moto * 0.32)
+      : t === 'motoMaxi' ? Math.ceil(CFG.traffic.moto * 0.24)
+      : (t === 'motoSport' || t === 'motoCargo') ? Math.ceil(CFG.traffic.moto * 0.18)
+      : t === 'bajaj' ? Math.ceil(CFG.traffic.bajaj * 0.85)
+      : t === 'bajajOrg' ? Math.ceil(CFG.traffic.bajaj * 0.45)
+      : t === 'mikro' ? Math.ceil(CFG.traffic.mikro * 0.72)
+      : t === 'angkot' ? Math.ceil(CFG.traffic.mikro * 0.62)
       : CFG.traffic[t];
     const im = new THREE.InstancedMesh(VGEO[t], vehMat, max);
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1115,6 +1180,9 @@ export async function initTraffic(ctx) {
   }
   const tjLivery = createTransJakartaLiverySystem(ctx, CFG.traffic.bus, SLAB_CLIP);
   const contLivery = createContainerLiverySystem(ctx, contMax, SLAB_CLIP);
+  const fleetCaps = {};
+  for (const t of VMESH_KEYS) fleetCaps[t] = VMESH[t].instanceMatrix.count;
+  const fleetLivery = createFleetLiverySystem(ctx, fleetCaps, SLAB_CLIP);
   ctx.state.BUS_DWELLS = [];
 
   const VEH = [];
@@ -1268,26 +1336,146 @@ export async function initTraffic(ctx) {
   }
   function pickCarSub(e) {
     const rSub = R();
-    /* Kawasan SCBD / Sudirman / Thamrin / Senayan -> jauh lebih banyak Alphard/Vellfire & sedan eksekutif! */
-    if (e.zone === 'hi' || e.reg === 'jaksel') {
-      if (rSub < 0.25) return 'car';
-      if (rSub < 0.43) return 'hatch';
-      if (rSub < 0.60) return 'suv';
-      if (rSub < 0.80) return 'mpvLux';
-      if (rSub < 0.94) return 'sedan';
+    const isVIP = e && (e.zone === 'hi' || e.zone === 'monas' || e.reg === 'jaksel');
+    if (isVIP) {
+      if (rSub < 0.22) return 'car';
+      if (rSub < 0.37) return 'hatch';
+      if (rSub < 0.53) return 'suv';
+      if (rSub < 0.71) return 'mpvLux';
+      if (rSub < 0.83) return 'sedan';
+      if (rSub < 0.925) return 'evMicro';
+      if (rSub < 0.955) return 'patwal';
       return 'pickup';
     }
-    if (rSub < 0.30) return 'car';
-    if (rSub < 0.50) return 'hatch';
-    if (rSub < 0.67) return 'suv';
-    if (rSub < 0.79) return 'mpvLux';
-    if (rSub < 0.91) return 'sedan';
+    if (rSub < 0.27) return 'car';
+    if (rSub < 0.45) return 'hatch';
+    if (rSub < 0.61) return 'suv';
+    if (rSub < 0.72) return 'mpvLux';
+    if (rSub < 0.83) return 'sedan';
+    if (rSub < 0.895) return 'evMicro';
+    if (rSub < 0.92) return 'patwal';
     return 'pickup';
+  }
+  function pickBoxvanSub(e) {
+    const r = R();
+    if (r < 0.54) return 'boxvan';
+    if (r < 0.88) return 'vanCommuter';
+    return 'ambulance';
+  }
+  function pickTruckSub(e) {
+    const r = R();
+    if (e && e.isToll) {
+      if (r < 0.28) return 'truck';
+      if (r < 0.48) return 'truckBak';
+      if (r < 0.66) return 'truckTank';
+      if (r < 0.82) return 'truckMixer';
+      if (r < 0.94) return 'truckDump';
+      return r < 0.97 ? 'truckSampah' : 'truckFire';
+    }
+    if (r < 0.22) return 'truck';
+    if (r < 0.42) return 'truckBak';
+    if (r < 0.58) return 'truckMixer';
+    if (r < 0.72) return 'truckTank';
+    if (r < 0.84) return 'truckDump';
+    if (r < 0.94) return 'truckSampah';
+    return 'truckFire';
+  }
+  function pickCoachSub(e) {
+    const r = R();
+    if (e && (e.zone === 'monas' || e.zone === 'hi' || e.cfdClosed)) {
+      if (r < 0.50) return 'busDouble';
+      if (r < 0.85) return 'busSingle';
+      return 'busCoach';
+    }
+    if (e && e.isToll) {
+      if (r < 0.62) return 'busCoach';
+      if (r < 0.92) return 'busSingle';
+      return 'busDouble';
+    }
+    if (r < 0.50) return 'busSingle';
+    if (r < 0.80) return 'busCoach';
+    return 'busDouble';
+  }
+  function pickMotoSub(e) {
+    const r = R();
+    const isMarket = e && (e.zone === 'ta' || e.isAlley || !e.isArtery);
+    if (isMarket) {
+      if (r < 0.24) return 'motoOjol';
+      if (r < 0.46) return 'motoPillion';
+      if (r < 0.66) return 'moto';
+      if (r < 0.77) return 'motoMaxi';
+      if (r < 0.84) return 'motoSport';
+      return 'motoCargo';
+    }
+    if (r < 0.26) return 'motoOjol';
+    if (r < 0.48) return 'motoPillion';
+    if (r < 0.67) return 'moto';
+    if (r < 0.82) return 'motoMaxi';
+    if (r < 0.92) return 'motoSport';
+    return 'motoCargo';
+  }
+  const _pickCol = arr => arr[Math.floor(R() * arr.length)];
+  function pickVehicleAppearance(type, e, s) {
+    const palCols = PAL_COL[type];
+    let sub = type, baseCol = _pickCol(palCols), colHex = null, trailerCol = null, isOjol = false, busRow = 0, contRow = 0;
+    if (type === 'car') {
+      sub = pickCarSub(e);
+      if (sub === 'mpvLux') baseCol = _pickCol(LUX_COL);
+      else if (sub === 'evMicro') baseCol = _pickCol(EV_COL);
+      else if (sub === 'patwal') baseCol = PAL_COL.bus[0];
+    } else if (type === 'taxi') {
+      const ti = Math.floor(R() * palCols.length);
+      baseCol = palCols[ti];
+      colHex = PAL.taxi[ti];
+    } else if (type === 'boxvan') {
+      sub = pickBoxvanSub(e);
+      if (sub === 'vanCommuter') baseCol = _pickCol(VAN_COL);
+      else if (sub === 'ambulance') baseCol = PAL_COL.bus[0];
+    } else if (type === 'truck') {
+      sub = pickTruckSub(e);
+      if (sub === 'truckBak' || sub === 'truckDump') baseCol = _pickCol(TRUCK_CAB_COL);
+      else if (sub === 'truckMixer') baseCol = _pickCol(MIXER_COL);
+      else if (sub === 'truckTank' || sub === 'truckSampah' || sub === 'truckFire') baseCol = PAL_COL.bus[0];
+    } else if (type === 'bus') {
+      if (e && e.pl) {
+        e.pl.atInto(Math.max(0, Math.min(e.pl.L, s || 0)), _trAt);
+        busRow = tjLivery.pickLiveryForPos(_trAt[0], _trAt[1], R);
+      }
+      baseCol = TJ_FLEET_PALETTE[busRow];
+    } else if (type === 'coach') {
+      sub = pickCoachSub(e);
+      baseCol = sub === 'busDouble' ? _pickCol(BUS_DOUBLE_COL) : sub === 'busCoach' ? _pickCol(BUS_COACH_COL) : _pickCol(BUS_SINGLE_COL);
+    } else if (type === 'container') {
+      contRow = contLivery.pickContainerLine(R);
+      baseCol = _pickCol(TRACTOR_CAB_PALETTE);
+      trailerCol = CONTAINER_PALETTE[contRow];
+    } else if (type === 'moto') {
+      sub = pickMotoSub(e);
+      isOjol = sub === 'motoOjol' || (sub === 'motoPillion' && R() < 0.28);
+      if (isOjol) {
+        const oi = Math.floor(R() * OJOL_COL.length);
+        baseCol = OJOL_COL[oi];
+        colHex = OJOL[oi];
+      } else {
+        baseCol = _pickCol(palCols);
+      }
+    } else if (type === 'bajaj') {
+      sub = R() < 0.72 ? 'bajaj' : 'bajajOrg';
+    } else if (type === 'mikro') {
+      sub = R() < 0.54 ? 'mikro' : 'angkot';
+      if (sub === 'angkot') baseCol = _pickCol(ANGKOT_COL);
+    }
+    const fleetRow = fleetLivery.pickFleetRow(sub, colHex, R);
+    if (fleetRow >= 0 && FLEET_BODY_COL[fleetRow] && sub !== 'motoOjol' && sub !== 'taxi') {
+      baseCol = FLEET_BODY_COL[fleetRow];
+    }
+    const rainCol = type === 'moto' ? (isOjol ? OJOL_RAIN_COL : _pickCol(RAINCOAT_COL)) : null;
+    return { sub, baseCol, trailerCol, rainCol, isOjol, busRow, contRow, fleetRow };
   }
   function mapLane(v, nextE) {
     const nL = nextE.lanes.length;
     if (nL <= 1) return 0;
-    if (v.type === 'container' || v.type === 'truck') return 0;
+    if (v.type === 'container' || v.type === 'truck' || v.type === 'coach') return 0;
     if ((v.type === 'boxvan' || v.type === 'bajaj' || v.type === 'mikro') && R() < 0.72) return 0;
     const prevN = v.e.lanes.length;
     if (prevN <= 1) return Math.min(nL - 1, Math.floor(R() * nL));
@@ -1426,6 +1614,11 @@ export async function initTraffic(ctx) {
           if (BUS_E.length && R() < 0.52) { arr = BUS_E; tot = W.bus; }
           else if (BUS_MIX_E.length) { arr = BUS_MIX_E; tot = W.busMix; }
           else { arr = ARTERY_4W_E; tot = W.art4w; }
+        } else if (type === 'coach') {
+          if (MONAS_4W_E.length && R() < 0.22) { arr = MONAS_4W_E; tot = W.monas; }
+          else if (HI_4W_E.length && R() < 0.28) { arr = HI_4W_E; tot = W.hi; }
+          else if (TOLL_E.length && R() < 0.30) { arr = TOLL_E; tot = W.toll; }
+          else { arr = ARTERY_4W_E; tot = W.art4w; }
         } else if (type === 'container') {
           if (TOLL_E.length && R() < 0.72) { arr = TOLL_E; tot = W.toll; }
           else { arr = CONT_FALLBACK; tot = W.cont; }
@@ -1483,7 +1676,7 @@ export async function initTraffic(ctx) {
        - Mobil/taksi/motor mengisi MERATA SELURUH LAJUR (0..N-1), bukan menumpuk di satu lajur saja! */
     let lane = Math.floor(R() * e.lanes.length);
     if (e.lanes.length >= 2) {
-      if ((type === 'container' || type === 'truck') && R() < 0.88) lane = 0;
+      if ((type === 'container' || type === 'truck' || type === 'coach') && R() < 0.88) lane = 0;
       else if ((type === 'boxvan' || type === 'bajaj' || type === 'mikro') && R() < 0.72) lane = 0;
       else if ((type === 'car' || type === 'taxi') && e.isToll && e.lanes.length >= 3 && R() < 0.35) lane = e.lanes.length - 1;
     }
@@ -1491,7 +1684,7 @@ export async function initTraffic(ctx) {
     if (!usePortal && type === 'container' && e.pl.L < 22) return 0;
     const s0 = usePortal ? -4 : R() * e.pl.L;
     const L = e.veh[lane];
-    const minSp = P.front + P.rear + (type === 'moto' ? 1.6 : (type === 'bus' || type === 'container') ? 4.5 : 2.4);
+    const minSp = P.front + P.rear + (type === 'moto' ? 1.6 : (type === 'bus' || type === 'coach' || type === 'container') ? 4.5 : 2.4);
     /* Platoon/convoy jam sibuk di koridor macet (terutama saat jam sibuk atau scrub ke jam sibuk!) */
     const rawConvoy = (!usePortal && (e.hotM >= 2.2 || e.isToll || e.choke > 0 || e.isPmCorridor) && (type === 'car' || type === 'taxi' || type === 'moto'))
       ? (type === 'moto'
@@ -1515,33 +1708,14 @@ export async function initTraffic(ctx) {
         e.pl.atInto(s, _trAt);
         if (inView(_trAt[0], _trAt[1], fastScrub ? 18 : 62)) continue;
       }
-      const isOjol = type === 'moto' && R() < 0.45;
-      let busRow = 0, contRow = 0, baseCol, trailerCol = null;
-      let sub = type;
-      if (type === 'car') {
-        sub = pickCarSub(e);
-        baseCol = sub === 'mpvLux'
-          ? LUX_COL[Math.floor(R() * LUX_COL.length)]
-          : palCols[Math.floor(R() * palCols.length)];
-      } else if (type === 'bus') {
-        e.pl.atInto(Math.max(0, Math.min(e.pl.L, s)), _trAt);
-        busRow = tjLivery.pickLiveryForPos(_trAt[0], _trAt[1], R);
-        baseCol = TJ_FLEET_PALETTE[busRow];
-      } else if (type === 'container') {
-        contRow = contLivery.pickContainerLine(R);
-        baseCol = TRACTOR_CAB_PALETTE[Math.floor(R() * TRACTOR_CAB_PALETTE.length)];
-        trailerCol = CONTAINER_PALETTE[contRow];
-      } else {
-        baseCol = isOjol ? OJOL_COL[Math.floor(R() * OJOL_COL.length)] : palCols[Math.floor(R() * palCols.length)];
-      }
-      const rainCol = type === 'moto' ? (isOjol ? OJOL_RAIN_COL : RAINCOAT_COL[Math.floor(R() * RAINCOAT_COL.length)]) : null;
+      const { sub, baseCol, trailerCol, rainCol, isOjol, busRow, contRow, fleetRow } = pickVehicleAppearance(type, e, s);
       const v = {
         uid: ++_vehUid,
         type, sub, e, lane, s,
         v: P.v0 * rr(0.55, 0.95),
         v0: P.v0 * rr(0.88, 1.14),
         lat: 0, laneSlide: 0,
-        col: baseCol, baseCol, trailerCol, rainCol, isOjol, busRow, contRow, dwellGlow: 0,
+        col: baseCol, baseCol, trailerCol, rainCol, isOjol, busRow, contRow, fleetRow, dwellGlow: 0,
         brake: 0, sc: 1, acc: 0, yaw: null, pit: 0, pv: 0, rol: 0, rv: 0,
         pauseT: 0, pauseCd: rr(10, 26), lcCd: rr(0.6, 2.2), yieldT: 0,
         servedE: -1, servedS: -1,
@@ -1585,6 +1759,7 @@ export async function initTraffic(ctx) {
         ? (dot > -0.45 ? 2.6 : 0.55)
         : (dot > 0.65 ? 2.60 : dot > -0.25 ? 1.15 : 0.24);
       if (isBus && o.bus) w *= 4.8;
+      else if (v.type === 'coach' && (o.isArtery || o.isToll)) w *= 2.2;
       else if (v.type === 'container' && o.isToll) w *= 3.8;
       else if (v.type === 'truck' && o.isToll) w *= 2.3;
       else if ((v.type === 'car' || v.type === 'taxi') && o.isArtery) w *= 1.28;
@@ -1634,18 +1809,7 @@ export async function initTraffic(ctx) {
       const dock = st.dock;
       const type = ln.isMoto ? 'moto' : (R() < 0.20 ? 'taxi' : 'car');
       const P = VT[type];
-      const palCols = PAL_COL[type];
-      const isOjol = type === 'moto' && R() < 0.52;
-      let sub = type, baseCol;
-      if (type === 'car') {
-        sub = pickCarSub(dock.entryE);
-        baseCol = sub === 'mpvLux' ? LUX_COL[Math.floor(R() * LUX_COL.length)] : palCols[Math.floor(R() * palCols.length)];
-      } else if (type === 'moto') {
-        baseCol = isOjol ? OJOL_COL[Math.floor(R() * OJOL_COL.length)] : palCols[Math.floor(R() * palCols.length)];
-      } else {
-        baseCol = palCols[Math.floor(R() * palCols.length)];
-      }
-      const rainCol = type === 'moto' ? (isOjol ? OJOL_RAIN_COL : RAINCOAT_COL[Math.floor(R() * RAINCOAT_COL.length)]) : null;
+      const { sub, baseCol, rainCol, isOjol, fleetRow } = pickVehicleAppearance(type, dock.entryE, dock.entryS);
       const fuelDur = type === 'moto' ? rr(5.5, 9.5) : rr(8.5, 13.5);
       const v = {
         uid: ++_vehUid,
@@ -1653,7 +1817,7 @@ export async function initTraffic(ctx) {
         v: phase === 'FUEL' ? 0 : 3.2,
         v0: P.v0 * rr(0.90, 1.12),
         lat: 0, laneSlide: 0,
-        col: baseCol, baseCol, trailerCol: null, rainCol, isOjol, busRow: 0, contRow: 0, dwellGlow: 0,
+        col: baseCol, baseCol, trailerCol: null, rainCol, isOjol, busRow: 0, contRow: 0, fleetRow, dwellGlow: 0,
         brake: phase === 'FUEL' ? 0.85 : 0.2, sc: 1, acc: 0, yaw: null, pit: 0, pv: 0, rol: 0, rv: 0,
         pauseT: 0, pauseCd: rr(10, 26), lcCd: rr(0.6, 2.2), yieldT: 0,
         servedE: -1, servedS: -1, fueledCd: 0,
@@ -1809,11 +1973,7 @@ export async function initTraffic(ctx) {
     return -1;
   }
 
-  const _trCounts = {
-    car: 0, hatch: 0, suv: 0, pickup: 0, mpvLux: 0, sedan: 0,
-    taxi: 0, boxvan: 0, truck: 0, semiCab: 0, semiTrailer: 0,
-    moto: 0, bus: 0, busR: 0, bajaj: 0, mikro: 0
-  };
+  const _trCounts = Object.fromEntries(VMESH_KEYS.map(k => [k, 0]));
   const _trM = new THREE.Matrix4(), _trQ = new THREE.Quaternion(), _trY = new THREE.Vector3(0, 1, 0), _trP = new THREE.Vector3(), _trS = new THREE.Vector3();
   const _visEdges = [], _offEdges = [], _transQ = [], _visVehs = [];
   let _trTick = 0;
@@ -1837,6 +1997,7 @@ export async function initTraffic(ctx) {
     _trWant.container = Math.round(contMax * contMul);
     _trWant.moto = Math.round(CFG.traffic.moto * motoMul);
     _trWant.bus = Math.round(CFG.traffic.bus * busMul);
+    _trWant.coach = Math.round(coachMax * busMul);
     _trWant.bajaj = Math.round(CFG.traffic.bajaj * (0.58 + cRush * 0.42 - cLate * 0.35));
     _trWant.mikro = Math.round(CFG.traffic.mikro * (0.58 + cRush * 0.42 - cLate * 0.35));
 
@@ -1864,11 +2025,11 @@ export async function initTraffic(ctx) {
       for (let ti = 0; ti < TOLL_ENTRY_E.length && VEH.length < VEH_CAP - 100; ti++) {
         const te = TOLL_ENTRY_E[ti];
         const rPick = R();
-        const tType = rPick < 0.50 ? 'car' : rPick < 0.65 ? 'taxi' : rPick < 0.77 ? 'boxvan' : rPick < 0.86 ? 'truck' : rPick < 0.94 ? 'container' : 'bus';
+        const tType = rPick < 0.48 ? 'car' : rPick < 0.62 ? 'taxi' : rPick < 0.74 ? 'boxvan' : rPick < 0.84 ? 'truck' : rPick < 0.91 ? 'container' : rPick < 0.96 ? 'coach' : 'bus';
         if (!canUseEdge(tType, te)) continue;
         let lane = Math.floor(R() * te.lanes.length);
         if (te.lanes.length >= 2) {
-          if ((tType === 'container' || tType === 'truck') && R() < 0.90) lane = 0;
+          if ((tType === 'container' || tType === 'truck' || tType === 'coach') && R() < 0.90) lane = 0;
           else if (tType === 'boxvan' && R() < 0.75) lane = 0;
           else if ((tType === 'car' || tType === 'taxi') && R() < 0.55) lane = te.lanes.length - 1;
         }
@@ -1877,24 +2038,11 @@ export async function initTraffic(ctx) {
         let clear = true;
         for (let li = 0; li < L.length; li++) { if (L[li].s - VT[L[li].type].rear < needClr) { clear = false; break; } }
         if (!clear) continue;
-        const palCols = PAL_COL[tType];
-        let sub = tType, baseCol, trailerCol = null, contRow = 0;
-        if (tType === 'car') {
-          sub = pickCarSub(te);
-          baseCol = sub === 'mpvLux' ? LUX_COL[Math.floor(R() * LUX_COL.length)] : palCols[Math.floor(R() * palCols.length)];
-        } else if (tType === 'bus') {
-          baseCol = TJ_FLEET_PALETTE[0];
-        } else if (tType === 'container') {
-          contRow = contLivery.pickContainerLine(R);
-          baseCol = TRACTOR_CAB_PALETTE[Math.floor(R() * TRACTOR_CAB_PALETTE.length)];
-          trailerCol = CONTAINER_PALETTE[contRow];
-        } else {
-          baseCol = palCols[Math.floor(R() * palCols.length)];
-        }
+        const { sub, baseCol, trailerCol, busRow, contRow, fleetRow } = pickVehicleAppearance(tType, te, 0);
         const v = {
           uid: ++_vehUid,
           type: tType, sub, e: te, lane, s: -4.5, v: P.v0 * rr(0.78, 1.08), v0: P.v0 * rr(0.92, 1.16),
-          lat: 0, laneSlide: 0, col: baseCol, baseCol, trailerCol, rainCol: null, isOjol: false, busRow: 0, contRow, dwellGlow: 0,
+          lat: 0, laneSlide: 0, col: baseCol, baseCol, trailerCol, rainCol: null, isOjol: false, busRow, contRow, fleetRow, dwellGlow: 0,
           brake: 0, sc: 1, acc: 0, yaw: null, pit: 0, pv: 0, rol: 0, rv: 0,
           pauseT: 0, pauseCd: rr(12, 26), lcCd: rr(0.8, 2.4), yieldT: 0,
           servedE: -1, servedS: -1,
@@ -1930,23 +2078,12 @@ export async function initTraffic(ctx) {
             pe.pl.atInto(s, _trAt);
             if (inView(_trAt[0], _trAt[1], 18)) continue;
           }
-          const isOjol = pType === 'moto' && R() < 0.48;
-          const palCols = PAL_COL[pType];
-          let sub = pType, baseCol;
-          if (pType === 'car') {
-            sub = pickCarSub(pe);
-            baseCol = sub === 'mpvLux' ? LUX_COL[Math.floor(R() * LUX_COL.length)] : palCols[Math.floor(R() * palCols.length)];
-          } else if (pType === 'moto') {
-            baseCol = isOjol ? OJOL_COL[Math.floor(R() * OJOL_COL.length)] : palCols[Math.floor(R() * palCols.length)];
-          } else {
-            baseCol = palCols[Math.floor(R() * palCols.length)];
-          }
-          const rainCol = pType === 'moto' ? (isOjol ? OJOL_RAIN_COL : RAINCOAT_COL[Math.floor(R() * RAINCOAT_COL.length)]) : null;
+          const { sub, baseCol, rainCol, isOjol, fleetRow } = pickVehicleAppearance(pType, pe, s);
           const v = {
             uid: ++_vehUid,
             type: pType, sub, e: pe, lane, s,
             v: P.v0 * rr(0.18, 0.48), v0: P.v0 * rr(0.88, 1.12),
-            lat: 0, laneSlide: 0, col: baseCol, baseCol, trailerCol: null, rainCol, isOjol, busRow: 0, contRow: 0, dwellGlow: 0,
+            lat: 0, laneSlide: 0, col: baseCol, baseCol, trailerCol: null, rainCol, isOjol, busRow: 0, contRow: 0, fleetRow, dwellGlow: 0,
             brake: 0.65, sc: 1, acc: 0, yaw: null, pit: 0, pv: 0, rol: 0, rv: 0,
             pauseT: 0, pauseCd: rr(10, 26), lcCd: rr(0.6, 2.2), yieldT: 0,
             servedE: -1, servedS: -1, fueledCd: 0,
@@ -2626,15 +2763,17 @@ export async function initTraffic(ctx) {
     const counts = _trCounts, M = _trM, Q = _trQ, Y = _trY, Pv = _trP, S = _trS;
     const busDwells = ctx.state.BUS_DWELLS;
     busDwells.length = 0;
-    const showBusDecals = writeReal && CAM.cur.zoom >= 1.25;
+    const showBusDecals = writeReal && CAM.cur.zoom >= 0.85;
     const showContDecals = writeReal && CAM.cur.zoom >= 0.75;
+    const showFleetDecals = writeReal && CAM.cur.zoom >= 0.85;
     const near = CAM.cur.zoom > 1.2 && dt > 0;
     const slideDecay = Math.exp(-3.4 * dt);
 
     if (writeReal) {
+      fleetLivery.reset();
       for (let i = 0; i < VMESH_KEYS.length; i++) {
         const m = VMESH[VMESH_KEYS[i]], ud = m.userData;
-        if (ud.geoLo) { const g = CAM.cur.zoom < 1.25 ? ud.geoLo : ud.geoHi; if (m.geometry !== g) m.geometry = g; }
+        if (ud.geoLo) { const g = CAM.cur.zoom < 0.85 ? ud.geoLo : ud.geoHi; if (m.geometry !== g) m.geometry = g; }
       }
     }
 
@@ -2702,7 +2841,7 @@ export async function initTraffic(ctx) {
         if (v.yaw !== null) { let d = yaw - v.yaw; d -= Math.round(d / 6.2832) * 6.2832; yr = THREE.MathUtils.clamp(d / dt, -1.5, 1.5); }
         v.yaw = yaw;
         const moto = v.type === 'moto';
-        const isHeavy = v.type === 'bus' || v.type === 'container' || v.type === 'truck';
+        const isHeavy = v.type === 'bus' || v.type === 'coach' || v.type === 'container' || v.type === 'truck';
         const pT = THREE.MathUtils.clamp(-v.acc * (moto ? 0.006 : isHeavy ? 0.007 : 0.014), -0.045, 0.045);
         const rT = THREE.MathUtils.clamp(yr * v.v * (moto ? -0.09 : 0.011), moto ? -0.48 : -0.055, moto ? 0.48 : 0.055);
         const kS = moto ? 40 : 22, kD = moto ? 11 : 6.5;
@@ -2714,7 +2853,7 @@ export async function initTraffic(ctx) {
       const needBeam = beamsOn && nb < BEAM_MAX;
       if (!writeReal && !needBeam && !needTrail) continue;
 
-      const meshKey = v.type === 'car' ? (v.sub || 'car') : (v.type === 'container' ? 'semiCab' : v.type);
+      const meshKey = v.type === 'container' ? 'semiCab' : (v.sub || v.type);
       const im = VMESH[meshKey];
       let k = -1;
       if (writeReal) {
@@ -2734,6 +2873,7 @@ export async function initTraffic(ctx) {
         const drawCol = (v.type === 'moto' && vLocR > 0.16 && v.rainCol) ? v.rainCol : v.col;
         M.compose(Pv, Q, S); im.setMatrixAt(k, M); im.setColorAt(k, drawCol); im.geometry.attributes.aBrake.array[k] = v.brake;
         if (v.type === 'bus' && showBusDecals) tjLivery.updateBusFront(k, M, v.busRow || 0, v.dwellGlow || 0);
+        if (showFleetDecals && v.fleetRow >= 0) fleetLivery.push(meshKey, M, v.fleetRow);
         if (nsh < VEH_SH_MAX) {
           const sd = VEH_SH_DIM[meshKey] || VEH_SH_DIM.car;
           _qa.setFromAxisAngle(Y, v.ry); _qa.multiply(_qb);
@@ -2758,6 +2898,21 @@ export async function initTraffic(ctx) {
             BP.set(rx + shOffUX * sd[2] * 0.45, ry2 + 0.032, rz + shOffUZ * sd[2] * 0.45);
             BS.set(sd[0] * (1 + shDay * 0.10), 1, sd[1] * (1 + shDay * 0.10));
             BM.compose(BP, _qa, BS); vehShadowMesh.setMatrixAt(nsh++, BM);
+          }
+          /* Dynamic midpoint 7-pleat accordion articulation bellows bridging bus rear (-4.62) to busR front (+4.48) — ZERO gap even on sharp turns! */
+          if (counts.busJoint < VMESH.busJoint.instanceMatrix.count) {
+            const kj = counts.busJoint++, imJ = VMESH.busJoint;
+            const fTx = Math.cos(v.ry), fTz = -Math.sin(v.ry);
+            const fRearX = px - fTx * 4.62, fRearZ = pz - fTz * 4.62;
+            const rFrontX = rx + rtx * 4.48, rFrontZ = rz + rtz * 4.48;
+            const jdx = fRearX - rFrontX, jdz = fRearZ - rFrontZ;
+            const jLen = Math.hypot(jdx, jdz);
+            _qa.setFromAxisAngle(Y, jLen > 0.05 ? Math.atan2(-jdz, jdx) : v.ry);
+            _qa.multiply(_qb);
+            Pv.set((fRearX + rFrontX) * 0.5, (fy + ry2) * 0.5, (fRearZ + rFrontZ) * 0.5);
+            S.set(Math.max(0.36, Math.min(2.2, jLen + 0.30)), 1, 1);
+            M.compose(Pv, _qa, S);
+            imJ.setMatrixAt(kj, M); imJ.setColorAt(kj, v.col); imJ.geometry.attributes.aBrake.array[kj] = 0;
           }
         }
         tailX = rx; tailY = ry2; tailZ = rz; tailTx = rtx; tailTz = rtz;
@@ -2785,8 +2940,8 @@ export async function initTraffic(ctx) {
 
       if (sprayOn && nsp < SPRAY_MAX && v.type !== 'moto' && v.v > 3.0 && (vLocR > 0.14 || wetGlobal > 0.30)) {
         const spLen = THREE.MathUtils.clamp(v.v * 0.62, 2.2, 7.2);
-        const spWid = (v.type === 'bus' || v.type === 'truck' || v.type === 'container') ? 2.9 : v.type === 'boxvan' ? 2.3 : 2.1;
-        const spOff = v.type === 'container' ? 6.1 : v.type === 'bus' ? 4.4 : v.type === 'truck' ? 4.0 : v.type === 'boxvan' ? 2.5 : 2.0;
+        const spWid = (v.type === 'bus' || v.type === 'coach' || v.type === 'truck' || v.type === 'container') ? 2.9 : v.type === 'boxvan' ? 2.3 : 2.1;
+        const spOff = v.type === 'container' ? 6.1 : v.type === 'coach' ? 5.6 : v.type === 'bus' ? 4.4 : v.type === 'truck' ? 4.0 : v.type === 'boxvan' ? 2.5 : 2.0;
         _qa.setFromAxisAngle(Y, Math.atan2(-tailTz, tailTx));
         BP.set(tailX - tailTx * (spOff + spLen * 0.45), tailY + 0.34, tailZ - tailTz * (spOff + spLen * 0.45));
         BS.set(spLen, 1, spWid); BM.compose(BP, _qa, BS); sprayMesh.setMatrixAt(nsp++, BM);
@@ -2794,12 +2949,12 @@ export async function initTraffic(ctx) {
 
       if (needBeam && (duskCascadeOn || U.uNight.value > 0.02 || vLocR > 0.16 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25))) {
         const fTx = Math.cos(v.ry), fTz = -Math.sin(v.ry);
-        const isHeavy = v.type === 'bus' || v.type === 'truck' || v.type === 'container';
+        const isHeavy = v.type === 'bus' || v.type === 'coach' || v.type === 'truck' || v.type === 'container';
         const bLen = (isHeavy ? 21 : v.type === 'moto' ? 11.5 : 17.5);
         const bWid = (isHeavy ? 7.6 : v.type === 'moto' ? 3.8 : 6.6);
-        const hOff = (v.type === 'bus' ? 4.8 : v.type === 'container' ? 2.9 : v.type === 'truck' ? 3.6 : v.type === 'boxvan' ? 2.4 : v.type === 'moto' ? 0.9 : 2.1);
+        const hOff = (v.type === 'coach' ? 5.6 : v.type === 'bus' ? 4.8 : v.type === 'container' ? 2.9 : v.type === 'truck' ? 3.6 : v.type === 'boxvan' ? 2.4 : v.type === 'moto' ? 0.9 : 2.1);
         BP.set(px + fTx * (hOff + bLen * 0.5), fy + 0.08, pz + fTz * (hOff + bLen * 0.5)); BS.set(bLen, 1, bWid); BM.compose(BP, Q, BS); headBeams.setMatrixAt(nb, BM);
-        const tOff = (v.type === 'container' ? 6.1 : v.type === 'bus' ? 4.6 : v.type === 'truck' ? 3.9 : v.type === 'boxvan' ? 2.5 : v.type === 'moto' ? 0.9 : 2.1);
+        const tOff = (v.type === 'container' ? 6.1 : v.type === 'coach' ? 5.6 : v.type === 'bus' ? 4.6 : v.type === 'truck' ? 3.9 : v.type === 'boxvan' ? 2.5 : v.type === 'moto' ? 0.9 : 2.1);
         const tLen = (isHeavy ? 6.4 : v.type === 'moto' ? 3.8 : 5.2) * (1 + v.brake * 0.68 + U.uWet.value * 0.55);
         const tWid = (isHeavy ? 3.9 : v.type === 'moto' ? 2.1 : 3.2) * (1 + v.brake * 0.35);
         _qa.setFromAxisAngle(Y, Math.atan2(-tailTz, tailTx)); _qa.multiply(_qb);
@@ -2809,8 +2964,8 @@ export async function initTraffic(ctx) {
 
       if (needTrail) {
         const tLen = Math.min(18, Math.max(3.0, v.v * (U.uNight.value > 0.35 ? 1.45 : 1.05)));
-        const tWid = ((v.type === 'bus' || v.type === 'truck' || v.type === 'container') ? 2.4 : v.type === 'moto' ? 0.85 : 1.65);
-        const hOff = (v.type === 'container' ? 6.2 : v.type === 'bus' ? 5.2 : v.type === 'truck' ? 4.0 : v.type === 'boxvan' ? 2.5 : v.type === 'moto' ? 1.0 : 2.2);
+        const tWid = ((v.type === 'bus' || v.type === 'coach' || v.type === 'truck' || v.type === 'container') ? 2.4 : v.type === 'moto' ? 0.85 : 1.65);
+        const hOff = (v.type === 'container' ? 6.2 : v.type === 'coach' ? 5.6 : v.type === 'bus' ? 5.2 : v.type === 'truck' ? 4.0 : v.type === 'boxvan' ? 2.5 : v.type === 'moto' ? 1.0 : 2.2);
         BP.set(tailX - tailTx * (hOff + tLen * 0.5), tailY + (v.type === 'moto' ? 0.55 : 0.72), tailZ - tailTz * (hOff + tLen * 0.5));
         BS.set(tLen, 1, tWid); BM.compose(BP, Q, BS); animeTrails.setMatrixAt(nt++, BM);
       }
@@ -2836,6 +2991,7 @@ export async function initTraffic(ctx) {
     }
     tjLivery.finalize(counts.bus, counts.busR, showBusDecals);
     contLivery.finalize(counts.semiTrailer, showContDecals);
+    fleetLivery.finalize(showFleetDecals);
     return VEH.length;
   }
 
@@ -2857,6 +3013,7 @@ export async function initTraffic(ctx) {
     let merak = 0, gtTomang = 0, allGates = 0, overlapCount = 0;
     const byRegion = { jakpus: 0, jakbar: 0, jaksel: 0 };
     const byType = {};
+    const bySub = {};
     let avgFreeV = 0, freeN = 0, brakingN = 0;
     let pmVeh = 0, pmBraking = 0, pmVSum = 0, spbuIn = 0, spbuFuel = 0;
     for (let i = 0; i < VEH.length; i++) {
@@ -2868,6 +3025,7 @@ export async function initTraffic(ctx) {
       if (e.isPmCorridor && !e.isToll) { pmVeh++; pmVSum += v.v; if (v.brake > 0.45 || v.v < 2.2) pmBraking++; }
       byRegion[e.reg] = (byRegion[e.reg] || 0) + 1;
       byType[v.type] = (byType[v.type] || 0) + 1;
+      bySub[v.sub || v.type] = (bySub[v.sub || v.type] || 0) + 1;
       if (v.brake > 0.5) brakingN++;
       if (v.v > 4) { avgFreeV += v.v; freeN++; }
     }
@@ -2886,7 +3044,7 @@ export async function initTraffic(ctx) {
     return {
       totalVeh: VEH.length, tollEntries: TOLL_ENTRY_E.length, boundGateEdges: TOLL_GATE_EDGE_SET.size,
       merak, gtTomang, allGates, containers: byType.container || 0,
-      byRegion, byType, overlapCount, brakingN,
+      byRegion, byType, bySub, overlapCount, brakingN,
       avgMovingKmh: freeN ? +(avgFreeV / freeN * 3.6).toFixed(1) : 0,
       jamK: +CITY_SCHED.jamK.toFixed(2), rush: +CITY_SCHED.rush.toFixed(2),
       rushPM: +CITY_SCHED.rushPM.toFixed(2), pulangKerja: +CITY_SCHED.pulangKerja.toFixed(2),
@@ -2984,6 +3142,6 @@ export async function initTraffic(ctx) {
   }
 
   Object.assign(ctx, {
-    BUS_E, CFD_EDGES, CITY_SCHED, DRIVE, DRIVE_E, EDGES, OJOL, SIGNALS, SIGP, SLAB_CLIP, VEH, VGEO, VIEW, VMESH, _isThamrinSudirman, _xA, beamGeo, canUseEdge, inView, nkey, rainAtSafe, sigState, sprayMesh, stepTraffic, updView, vehMat
+    BUS_E, CFD_EDGES, CITY_SCHED, DRIVE, DRIVE_E, EDGES, EDGE_TILES, EDGE_TILE_SZ, OJOL, SIGNALS, SIGP, SLAB_CLIP, VEH, VGEO, VIEW, VMESH, _isThamrinSudirman, _xA, beamGeo, canUseEdge, inView, nkey, rainAtSafe, sigState, sprayMesh, stepTraffic, updView, vehMat
   });
 }

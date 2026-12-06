@@ -40,6 +40,20 @@ ortho._reversedDepth = REV_Z; persp._reversedDepth = REV_Z; aoCam._reversedDepth
 ortho.layers.enable(1); persp.layers.enable(1);
 ctx.state.cam = ortho;
 
+const _envSdfPlaceholder = new THREE.DataTexture(new Uint8Array([255, 255, 255, 122]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+_envSdfPlaceholder._isPlaceholder = true;
+_envSdfPlaceholder.minFilter = THREE.LinearFilter;
+_envSdfPlaceholder.magFilter = THREE.LinearFilter;
+_envSdfPlaceholder.wrapS = _envSdfPlaceholder.wrapT = THREE.ClampToEdgeWrapping;
+_envSdfPlaceholder.needsUpdate = true;
+
+const _terrainDemPlaceholder = new THREE.DataTexture(new Uint8Array([64, 0, 0, 128]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+_terrainDemPlaceholder._isPlaceholder = true;
+_terrainDemPlaceholder.minFilter = THREE.LinearFilter;
+_terrainDemPlaceholder.magFilter = THREE.LinearFilter;
+_terrainDemPlaceholder.wrapS = _terrainDemPlaceholder.wrapT = THREE.ClampToEdgeWrapping;
+_terrainDemPlaceholder.needsUpdate = true;
+
 const U = {
   uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uRevZ: { value: REV_Z ? 1 : 0 },
   uWind: { value: new THREE.Vector3(...CFG.wind) }, uPush: { value: new THREE.Vector4(0, 0, 0, 30) }, uTrail: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uTrailB: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
@@ -47,7 +61,7 @@ const U = {
   uAOTex: { value: null }, uLampTex: { value: null }, uGreenTex: { value: null },
   uMapXf: { value: new THREE.Vector4(SX0, SZ0, SW, SD) },
   uHoverCol: { value: new THREE.Color().setRGB(0.79, 0.95, 0.23, THREE.SRGBColorSpace) },
-  uHoverId: { value: -1 }, uHoverAmt: { value: 0 }, uHoverId2: { value: -1 }, uHoverAmt2: { value: 0 }, uLUTex: { value: null }, uSurfTex: { value: null }, uIsqC: { value: new THREE.Vector2(390, -1492) }, uGreenBlur: { value: null }, uVolOn: { value: 0 }, uShadowTex: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() }, uShadowBlend: { value: 0 }, uShadowTexel: { value: 1 / Math.max(1024, CFG.shadow) }, uShadowNrmBias: { value: 0.38 }, uShadowBias: { value: -0.0004 }, uShadowDepthSpan: { value: 1800 }, uVolCol: { value: new THREE.Color() }, uVolDir: { value: new THREE.Vector3(0, 0, -1) }, uSrcMode: { value: 0 },
+  uHoverId: { value: -1 }, uHoverAmt: { value: 0 }, uHoverId2: { value: -1 }, uHoverAmt2: { value: 0 }, uLUTex: { value: null }, uSurfTex: { value: null }, uEnvSdfTex: { value: _envSdfPlaceholder }, uTerrainDemTex: { value: _terrainDemPlaceholder }, uIsqC: { value: new THREE.Vector2(390, -1492) }, uGreenBlur: { value: null }, uVolOn: { value: 0 }, uShadowTex: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowTex2: { value: null }, uShadowMat2: { value: new THREE.Matrix4() }, uShadowBlend: { value: 0 }, uShadowTexel: { value: 1 / Math.max(1024, CFG.shadow) }, uShadowNrmBias: { value: 0.38 }, uShadowBias: { value: -0.0004 }, uShadowDepthSpan: { value: 1800 }, uVolCol: { value: new THREE.Color() }, uVolDir: { value: new THREE.Vector3(0, 0, -1) }, uSrcMode: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) },
   uSkyZenCol: { value: new THREE.Color(0.18, 0.45, 0.84) }, uSkyHorCol: { value: new THREE.Color(0.72, 0.78, 0.86) }, uMoonK: { value: 0 }, uOvercast: { value: 0 },
   uHazeT: { value: 0 }, uWindOn: { value: 0 }, uWindArr: { value: null }, uWindIdx0: { value: 0 }, uWindIdx1: { value: 0 }, uWindMix: { value: 0 },
@@ -333,7 +347,7 @@ const GLSL_COMMON = `
 #define HAS_HEIGHT_SH 1
 uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
 uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex; uniform sampler2D uGreenBlur; uniform vec4 uMapXf; uniform vec3 uHoverCol;
-uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uWindOn; uniform highp sampler2DArray uWindArr; uniform float uWindIdx0; uniform float uWindIdx1; uniform float uWindMix; uniform vec4 uWindAdv; uniform vec4 uWindPh; uniform vec4 uWindMeta;
+uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform sampler2D uEnvSdfTex; uniform sampler2D uTerrainDemTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uWindOn; uniform highp sampler2DArray uWindArr; uniform float uWindIdx0; uniform float uWindIdx1; uniform float uWindMix; uniform vec4 uWindAdv; uniform vec4 uWindPh; uniform vec4 uWindMeta;
 uniform sampler2D uWallPBR; uniform sampler2D uTilePBR; uniform sampler2D uInteriorAtlas; uniform sampler2D uWaterNormTex; uniform sampler2D uWaterReflTex; uniform mat4 uWaterReflMat; uniform float uWaterReflOn; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
 uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn;
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
@@ -938,7 +952,7 @@ function patch(mat, key, fn, opt) {
       const hasEmi = _hasEmi(mat);
       const _mainIdx = sh.fragmentShader.indexOf('void main');
       const _fBody = _mainIdx >= 0 ? sh.fragmentShader.slice(_mainIdx) : sh.fragmentShader;
-      const _isPlainLMK = !!mat.isMeshStandardMaterial && sh.vertexShader.includes('#include <beginnormal_vertex>') && sh.fragmentShader.includes('#include <color_fragment>') && !_fBody.includes('uWallPBR') && !_fBody.includes('uTilePBR') && !mat.map && !mat.transparent && !hasEmi && (mat.roughness ?? 0.5) >= 0.25 && (mat.metalness ?? 0) < 0.6;
+      const _isPlainLMK = !!mat.isMeshStandardMaterial && key !== 'archP' && key !== 'siteSurf' && sh.vertexShader.includes('#include <beginnormal_vertex>') && sh.fragmentShader.includes('#include <color_fragment>') && !_fBody.includes('uWallPBR') && !_fBody.includes('uTilePBR') && !mat.map && !mat.transparent && !hasEmi && (mat.roughness ?? 0.5) >= 0.25 && (mat.metalness ?? 0) < 0.6;
       if (_isPlainLMK && !sh.vertexShader.includes('vUniWN')) {
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vUniWN;');
         sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -954,13 +968,14 @@ function patch(mat, key, fn, opt) {
         const triPBR = _isPlainLMK ? `
           vec3 _uWN = dot(vUniWN, vUniWN) > 1e-8 ? normalize(vUniWN) : vec3(0.0, 1.0, 0.0);
           float _uRoof = smoothstep(0.65, 0.88, abs(_uWN.y));
+          float _uWallU = abs(_uWN.x) > abs(_uWN.z) ? vWPos.z : vWPos.x;
           float _uFw = max(fwidth(vWPos.x), max(fwidth(vWPos.y), fwidth(vWPos.z)));
           float _uDet = 1.0 - smoothstep(0.14, 0.48, _uFw);
-          vec4 _uPbrW = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.28);
+          vec4 _uPbrW = texture2D(uWallPBR, vec2(_uWallU, vWPos.y) * 0.28);
           vec4 _uPbrR = texture2D(uWallPBR, vWPos.xz * 0.28);
           vec4 _uPbr = mix(_uPbrW, _uPbrR, _uRoof);
           float _uGrnd = mix(0.80, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.4));
-          float _uDrip = smoothstep(0.52, 0.88, fbm(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08))) * (1.0 - _uRoof) * _uDet;
+          float _uDrip = smoothstep(0.52, 0.88, fbm(vec2(_uWallU * 0.42, vWPos.y * 0.08))) * (1.0 - _uRoof) * _uDet;
           float _uSplash = (1.0 - smoothstep(0.15, 1.75, max(vWPos.y, 0.0))) * (1.0 - _uRoof) * _uDet;
           float _uBev = archBevelMask(_uWN, uZoom);
           diffuseColor.rgb *= mix(1.0, 0.88 + 0.20 * _uPbr.b, _uDet) * mix(_uGrnd, 1.0, _uRoof) * (1.0 - 0.09 * _uDrip - 0.08 * _uSplash);
@@ -985,7 +1000,7 @@ function patch(mat, key, fn, opt) {
           sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${pbrR}${wetR}`);
         }
       }
-      if (sh.fragmentShader.includes('#include <metalnessmap_fragment>')) {
+      if (sh.fragmentShader.includes('#include <metalnessmap_fragment>') && !_fBody.includes('_far')) {
         sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
           { float _farU = 1.0 - smoothstep(0.42, 1.35, uZoom);
             roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.38, 0.56, 1.0 - metalnessFactor)), _farU * 0.76); }`);
@@ -1067,7 +1082,7 @@ function patch(mat, key, fn, opt) {
   const _uniArchFlag = !isPropTier && !!mat.isMeshStandardMaterial && !mat.userData.hasArchPBR && key !== 'bld' && key !== 'bldg' && !key.startsWith('gnd') && !key.startsWith('water') && !key.startsWith('tree') && !key.startsWith('ped') && key !== 'bird2' && key !== 'krl' && !key.startsWith('veh') && key !== 'tjLivery' && key !== 'contLivery' && key !== 'sig' && key !== 'monasFlame' && key !== 'flag';
   const _isPlainKey = _uniArchFlag && (!fn || fn === hoverable);
   const _hasEmiFlag = _hasEmi(mat);
-  const _plainFlag = !!mat.isMeshStandardMaterial && !mat.map && !mat.transparent && !_hasEmiFlag && (mat.roughness ?? 0.5) >= 0.25 && (mat.metalness ?? 0) < 0.6;
+  const _plainFlag = !!mat.isMeshStandardMaterial && key !== 'archP' && key !== 'siteSurf' && !mat.map && !mat.transparent && !_hasEmiFlag && (mat.roughness ?? 0.5) >= 0.25 && (mat.metalness ?? 0) < 0.6;
   const _emFlag = !_hasEmiFlag && !mat.transparent ? '1' : '0';
   const _finalKey = _isPlainKey
     ? `uni_${fn === hoverable ? 'h' : 'p'}_${_plainFlag ? 't' : 'f'}_${_emFlag}`

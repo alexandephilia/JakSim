@@ -27,12 +27,13 @@ import {
   scheduleAHR,
   createShuffleBag,
 } from './event-director.js';
+import { computeAttenuation, computeAirAbsorptionHz } from './acoustic-propagation.js';
 
 const VEH_TYPE_CODE = {
   car: 0, taxi: 0, mikro: 0, boxvan: 0,
   moto: 1,
   bajaj: 2,
-  bus: 3, truck: 3,
+  bus: 3, truck: 3, container: 3,
 };
 
 const JET_PROFILES = [
@@ -60,7 +61,7 @@ function computeVehicleRpm(type, spd, acc) {
     const gear = spd < 3.5 ? (spd / 3.5) : ((spd - 3.5) / 6.5);
     return clamp(0.22 + gear * 0.62 + aBoost, 0.20, 1.0);
   }
-  if (type === 'bus' || type === 'truck') {
+  if (type === 'bus' || type === 'truck' || type === 'container') {
     let gFrac;
     if (spd < 3.4) gFrac = spd / 3.4;
     else if (spd < 6.8) gFrac = 0.28 + ((spd - 3.4) / 3.4) * 0.66;
@@ -141,41 +142,7 @@ function assignStickySlotsFSM(slots, candidates, getKey, keyField, now, releaseD
   return assigned;
 }
 
-/** Cluster concentric fountain rings (JET_SPEC) + large dancing-fountain arrays (JET_ARR) into 3D emitters. */
-function buildFountainClusters(jetSpec, jetArr) {
-  const clusters = [];
-  const addPt = (cx, cz, ring, jn0, y0) => {
-    if (!Number.isFinite(cx) || !Number.isFinite(cz)) return;
-    let found = null;
-    for (let k = 0; k < clusters.length; k++) {
-      if (Math.hypot(clusters[k].x - cx, clusters[k].z - cz) < 62) { found = clusters[k]; break; }
-    }
-    if (found) {
-      found.jets += (jn0 || 120);
-      if (ring > found.rad) found.rad = ring;
-    } else {
-      clusters.push({ id: clusters.length, x: cx, y: (y0 || 0.45) + 2.5, z: cz, rad: Math.max(8, ring || 8), jets: jn0 || 120 });
-    }
-  };
-  if (jetSpec && jetSpec.length) {
-    for (let i = 0; i < jetSpec.length; i++) {
-      const [cx, cz, ring, jn0, y0] = jetSpec[i];
-      addPt(cx, cz, ring, jn0, y0);
-    }
-  }
-  if (jetArr && jetArr.length) {
-    for (let i = 0; i < jetArr.length; i += 6) {
-      const [jx, jz] = jetArr[i];
-      addPt(jx, jz, 22, 42, 0.55);
-    }
-  }
-  for (let i = 0; i < clusters.length; i++) {
-    clusters[i].power = clamp(Math.pow(clusters[i].jets / 2800, 0.36), 0.32, 1.15);
-  }
-  return clusters;
-}
-
-export function createSpatialEntities(ac, ambience, buses, frustum, director, ctx, sampleBank) {
+export function createSpatialEntities(ac, ambience, buses, frustum, director, ctx, sampleBank, gis = null) {
   const { airNoise, windNoise, heliSplit, vvvfSplit, vehSplit, workletNode } = ambience;
   const { reverbSend, earlySend, catGains } = buses;
   const aviBus   = catGains.aviation;
@@ -184,7 +151,6 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
   const wxBus    = catGains.weather;
   const ecoBus   = catGains.ecology;
 
-  const fountains = buildFountainClusters(ctx.JET_SPEC, ctx.JET_ARR);
   const allPanners = [];
   let useHrtf = true;
 
@@ -571,8 +537,61 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     };
   });
 
-  // ==================== 5. FOUNTAIN AMBIENT VOICES DISABLED (ZERO UNWANTED SPLASHING NOISE!) ====================
-  const fountainVoices = [];
+  // ==================== 5. CONTEXTUAL STATIC MICRO-EMITTER POOL (CONSTRUCTION / HVAC / MICRO-WATER) ====================
+  const ctxMicroVoice = (() => {
+    const panner = mkDirectionalPanner();
+    const bp = mkFilter('bandpass', 680, 1.4);
+    const outG = mkGain(0);
+    const revS = mkGain(0.18);
+    windNoise.connect(bp).connect(outG).connect(panner);
+    panner.connect(ecoBus);
+    panner.connect(revS).connect(reverbSend);
+    return { panner, bp, outG, revS, activeId: null };
+  })();
+  let nextConstrAt = 0;
+  const _staticCandBuf = [];
+
+  /** Daytime construction hammer / steel clank micro-event at real OSM t==='construction' parcels. */
+  function triggerConstructionPulse(pr, now, vol, canyonH, isNight) {
+    if (director && !director.tryAcquire('construction', now, 1.8, 'normal')) return;
+    const revAmt = frustum.computeReverbSend(clamp(pr.dist3D / 180, 0, 1), 0.15, canyonH, isNight);
+    const panner = leaseEcoEvent(pr, revAmt, 0.85, now);
+    if (!panner) return;
+    const hits = 2 + Math.floor(Math.random() * 2);
+    for (let h = 0; h < hits; h++) {
+      const t0 = now + 0.02 + h * (0.24 + Math.random() * 0.06);
+      const osc = ac.createOscillator();
+      const bp = mkFilter('bandpass', 620 + Math.random() * 260, 4.5);
+      const g = mkGain(0);
+      osc.type = 'triangle';
+      safeSetValue(osc.frequency, 480 + Math.random() * 140, t0);
+      safeExpRamp(osc.frequency, 155, t0 + 0.09);
+      scheduleAHR(g.gain, t0, vol * (h === 0 ? 1.0 : 0.78), 0.003, 0.012, 0.11);
+      osc.connect(bp).connect(g).connect(panner);
+      osc.onended = () => { try { osc.disconnect(); bp.disconnect(); g.disconnect(); } catch (_) {} };
+      osc.start(t0); osc.stop(t0 + 0.15);
+    }
+  }
+
+  /** Authentic Indonesian KAI station PA announcement (verified Wikimedia Commons field recording). */
+  function triggerIndonesianStationPa(pr, now, vol, canyonH, isNight) {
+    if (!sampleBank) return false;
+    if (director && !director.tryAcquire('station_pa_real', now, 18.0, 'normal')) return false;
+    const revAmt = frustum.computeReverbSend(clamp(pr.dist3D / 240, 0, 1), 0.10, canyonH, isNight, 0.45);
+    const panner = leaseTrainEvent(pr, revAmt, 7.6, now);
+    if (!panner) return false;
+    return sampleBank.playSampleOneShot('station_pa_indo', panner, now, {
+      gain: clamp(vol * 1.15, 0.02, 0.16),
+      offset: Math.random() * 6.5,
+      maxDur: 6.8,
+      hpFreq: 380,
+      lpFreq: 3400,
+      attack: 0.25,
+      release: 0.65,
+      rate: 1.0,
+      rateJitter: 0.015,
+    });
+  }
 
   // ==================== ONE-SHOT 3D HRTF SYNTHS (ZERO REWIRING, ZERO LEAKS, ANTI-REPEAT) ====================
 
@@ -581,7 +600,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     if (delayOffset === 0 && director && !director.tryAcquire('honk', now, 0.45, 'normal')) return;
     const typ = veh.type || 'car';
     const isMoto = typ === 'moto' || typ === 'bajaj';
-    const isHeavy = typ === 'bus' || typ === 'truck';
+    const isHeavy = typ === 'bus' || typ === 'truck' || typ === 'container';
 
     const variant = isHeavy
       ? heavyHornBag.nextVariant(0.04, 0.08)
@@ -819,7 +838,6 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     _evCounters.railClacks++;
 
     const isHollow = isElev || profile === 'viaduct_hollow';
-    const crispMul = profile === 'fishplate_crisp' ? 1.28 : profile === 'wesel_clatter' ? 1.38 : profile === 'wide_gap_heavy' ? 0.92 : 1.08;
     const thumpMul = profile === 'wide_gap_heavy' ? 1.28 : isHollow ? 1.20 : 1.0;
 
     for (let s = 0; s < strikes.length; s++) {
@@ -1391,13 +1409,13 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
   let nextStationPaAt = 0;
   let nextHonkAt = 0, honkArmed = false;
   let nextSqueakAt = 0, squeakArmed = false;
-  let nextBoatAt = 0;
   let nextBirdEntAt = 0;
   let lastHalteChimeAt = -10;
   let lastTapSeq = 0;
   const _prevDwellIds = new Set();
   const _curDwellIds = new Set();
-  const _evCounters = { arrive: 0, departWarn: 0, departHorn: 0, xingBell: 0, tjTapsFired: 0, railClacks: 0, thunders: 0 };
+  const _evCounters = { arrive: 0, departWarn: 0, departHorn: 0, xingBell: 0, tjTapsFired: 0, railClacks: 0, thunders: 0, stationPaIndo: 0, construction: 0 };
+  const _activeEmitters = [];
 
   function rearmTimers(now) {
     kaiArmed = honkArmed = squeakArmed = false;
@@ -1405,19 +1423,18 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     nextStationPaAt = now + 8.0 + Math.random() * 8.0;
     nextHonkAt      = now + 2.4 + Math.random() * 3.0;
     nextSqueakAt    = now + 4.0 + Math.random() * 4.5;
-    nextBoatAt      = now + 3.0 + Math.random() * 3.0;
     nextBirdEntAt   = now + 6.0 + Math.random() * 6.0;
-    // Sync turnstile ring buffer pointer so resume never replays stale taps
+    nextConstrAt    = now + 4.0 + Math.random() * 4.0;
     const tb = ctx.state?.TJ_TAP_EVENTS;
     if (tb) lastTapSeq = tb.seq || 0;
   }
 
   let _activeStats = {
-    jets: 0, helis: 0, trains: 0, vehs: 0, fountains: 0,
+    jets: 0, helis: 0, trains: 0, vehs: 0, ctxMicro: 0,
     xingActive: 0, depotActive: 0,
     nearestJetDist: 9999, nearestHeliDist: 9999, nearestTrainDist: 9999,
     heliVis0: 0, heliVis1: 0, heliVis2: 0,
-    heliCountTotal: 0, fountainClusters: fountains.length,
+    heliCountTotal: 0,
     events: { ..._evCounters },
   };
 
@@ -1431,24 +1448,30 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     return false;
   }
 
-  // ==================== REAL-TIME 30Hz FRUSTUM-GATED 3D ENTITY ENGINE ====================
+  // ==================== REAL-TIME ~28Hz FRUSTUM-GATED 3D ENTITY ENGINE ====================
   function update(ctxLive, camFrame, scan, state, dt, t, now) {
-    const tc = 0.060;
-    const { AIR_JETS, AIR_HELIS, TRAINS, RAIL_STATIONS, BOATS, BIRDS, U } = ctxLive;
+    const tc = 0.055;
+    _activeEmitters.length = 0;
+    const { AIR_JETS, AIR_HELIS, TRAINS, RAIL_STATIONS, BIRDS, U } = ctxLive;
     const {
-      vh, celK, rightX, rightZ, fwdX, fwdZ,
+      celK, rightX, rightZ, fwdX, fwdZ,
       skyK, corridorK, microK, groundPresence, airLPF,
       heliZoomGate, jetZoomGate, trainZoomGate,
     } = camFrame;
     const {
       pagiK, siangK, soreK, diniHariK,
-      macetK, rushK, cfdK, greenK, canyonH, rainLocal,
+      macetK, rushK, cfdK, greenK, canyonH, rainLocal, wetK,
     } = state;
 
     const inCel = U.uCel.value > 0.65;
     const celMute = inCel ? 0 : (1 - celK * 0.35);
     const isNight = diniHariK > 0.4 || state.nightK > 0.55;
     const dryOk = (rainLocal || 0) < 0.35;
+    const humidK = clamp(0.42 + (wetK || 0) * 0.48 + (rainLocal || 0) * 0.25, 0.35, 1.0);
+
+    const recordEmitter = (em) => {
+      if (_activeEmitters.length < 18) _activeEmitters.push(em);
+    };
 
     // 0) Keep active 3D thunder panners smoothly camera-tracked during travel delay & tail
     for (let i = 0; i < thunderSlots.length; i++) {
@@ -1498,8 +1521,8 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       const doppler = 343 / (343 - vRad * 1.65);
 
       setPannerCoords(v.panner, pr.hrtfX, pr.hrtfY, pr.hrtfZ, now, v.justAcquired ? 0 : tc);
-      const prox = 1 / (1 + Math.pow(pr.dist3D / 360, 1.45));
-      const gain = pr.frustumVis * pr.focusW * prox * jVis * jetZoomGate * 0.56 * celMute;
+      const prox = computeAttenuation(pr.dist3D, 'elevated_aviation', 360, 2600);
+      const gain = pr.frustumVis * pr.focusW * prox * jVis * jetZoomGate * 0.58 * celMute;
       if (gain > 0.26) director?.pulseHeroDuck(clamp(gain * 0.72, 0.18, 0.40));
 
       // Asymmetric Approach -> Overhead -> Recede spectral evolution
@@ -1510,10 +1533,21 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       safeSetTarget(v.lloydDelay.delayTime, lloydDt, now, 0.045);
       safeSetTarget(v.lloydInv.gain, -clamp(0.28 + prox * 0.26, 0.24, 0.54), now, tc);
 
-      const distCut = lerp(5600, 680, clamp(pr.dist3D / 1450, 0, 1));
+      const distCut = computeAirAbsorptionHz(pr.dist3D, humidK, 6200);
+      const revAmt = frustum.computeReverbSend(clamp(pr.dist3D / 950, 0, 1), 0, canyonH, isNight);
       safeSetTarget(v.outG.gain, gain, now, tc);
       safeSetTarget(v.airLP.frequency, clamp(Math.min(distCut, airLPF * 1.15), 420, 6400), now, tc);
-      safeSetTarget(v.revS.gain, frustum.computeReverbSend(clamp(pr.dist3D / 950, 0, 1), 0, canyonH, isNight), now, 0.14);
+      safeSetTarget(v.revS.gain, revAmt, now, 0.14);
+
+      recordEmitter({
+        id: `jet:${item.idx}`, type: 'jet', label: prof.name,
+        worldPos: [Math.round(j.x), Math.round(j.y), Math.round(j.z)],
+        velocity: [+(vx).toFixed(1), 0, +(vz).toFixed(1)],
+        dist3D: Math.round(pr.dist3D),
+        hrtf: [+pr.hrtfX.toFixed(1), +pr.hrtfY.toFixed(1), +pr.hrtfZ.toFixed(1)],
+        doppler: +doppler.toFixed(3), occlusion: 0, reverbSend: +revAmt.toFixed(2),
+        gain: +gain.toFixed(3), attenuationModel: 'elevated_aviation', lifecycle: v.slotState,
+      });
 
       const jetRealOn = v.jetDeck && v.jetDeck.isReady();
       if (v.jetDeck) {
@@ -1583,16 +1617,29 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       const doppler = 343 / (343 - vRad * 1.55);
       const approachK = smoothstep(-22, 24, vRad);
 
-      const prox = 1 / (1 + Math.pow(pr.dist3D / 225, 1.48));
+      const prox = computeAttenuation(pr.dist3D, 'elevated_aviation', 225, 1150);
       setPannerCoords(v.panner, pr.hrtfX, pr.hrtfY, pr.hrtfZ, now, v.justAcquired ? 0 : tc);
 
       const gain = pr.frustumVis * pr.focusW * prox * heliZoomGate * prof.gainMul * 0.62 * celMute;
       if (gain > 0.30) director?.pulseHeroDuck(clamp(gain * 0.60, 0.16, 0.36));
 
-      const distCut = lerp(4400, 620, clamp(pr.dist3D / 720, 0, 1));
+      const distCut = computeAirAbsorptionHz(pr.dist3D, humidK, 4800);
+      const revAmt = frustum.computeReverbSend(clamp(pr.dist3D / 650, 0, 1), 0, canyonH, isNight);
       safeSetTarget(v.outG.gain, gain, now, tc);
       safeSetTarget(v.airLP.frequency, clamp(Math.min(distCut, airLPF * 1.05), 420, 4800), now, tc);
-      safeSetTarget(v.revS.gain, frustum.computeReverbSend(clamp(pr.dist3D / 650, 0, 1), 0, canyonH, isNight), now, 0.14);
+      safeSetTarget(v.revS.gain, revAmt, now, 0.14);
+
+      const hxW = h.x ?? (h.cx + Math.cos(a) * h.rx);
+      const hzW = h.z ?? (h.cz + Math.sin(a) * h.rz);
+      recordEmitter({
+        id: `heli:${item.idx}`, type: 'helicopter', label: prof.name,
+        worldPos: [Math.round(hxW), Math.round(h.yCur ?? h.y), Math.round(hzW)],
+        velocity: [+hvx.toFixed(1), 0, +hvz.toFixed(1)],
+        dist3D: Math.round(pr.dist3D),
+        hrtf: [+pr.hrtfX.toFixed(1), +pr.hrtfY.toFixed(1), +pr.hrtfZ.toFixed(1)],
+        doppler: +doppler.toFixed(3), occlusion: 0, reverbSend: +revAmt.toFixed(2),
+        gain: +gain.toFixed(3), attenuationModel: 'elevated_aviation', lifecycle: v.slotState,
+      });
 
       const bpf = clamp(prof.baseBpf * doppler, 6.2, 22);
       safeSetTarget(workletNode?.parameters.get(`heliFreq${hi}`), bpf, now, tc);
@@ -1615,22 +1662,18 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       safeSetTarget(v.turbG.gain, 0.072 * clamp(prox * 1.2, 0.08, 1.0) * pr.frustumVis * (0.65 + 0.45 * approachK) * lerp(0.55, 1.0, heliSynScale), now, tc);
     }
 
-    // ----- 3) 3-VOICE TRAINS (CONTINUOUS CONSIST PROJECTION + FULL STATION/DEPARTURE FSM + CROSSINGS!) -----
+    // ----- 3) 3-VOICE TRAINS (5-SERVICE REALISM: KRL / MRT / LRT JABODEBEK / ARS / KAI DIESEL + LIVE STATION & JPL) -----
     const trCands = [];
     let nearestTrainDist = 9999;
-    const activeGroundTrains = [];
 
     if (!inCel && trainZoomGate > 0.005 && TRAINS && TRAINS.length) {
       for (let i = 0; i < TRAINS.length; i++) {
         const T = TRAINS[i];
         if (!T || T.idle > 0 || !T.c?.pl) continue;
-        const proj = frustum.projectConsistClosest(T, camFrame, TRAINS.PITCH || 20.5);
+        const proj = frustum.projectConsistClosest(T, camFrame, T.carPitch || TRAINS.PITCH || 20.5);
         const pr = proj.pr;
         if (pr.rayDist < nearestTrainDist) nearestTrainDist = pr.rayDist;
-        if (!T.c.isElev && (T.v || 0) > 0.4) {
-          activeGroundTrains.push({ T, wx: proj.wx, wz: proj.wz });
-        }
-        if (pr.frustumVis > 0.005 && pr.rayDist < 540) {
+        if (pr.frustumVis > 0.005 && pr.rayDist < 560) {
           trCands.push({ T, ...proj });
         }
       }
@@ -1655,9 +1698,14 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       const spd = Math.max(0, T.v || 0);
       const spdN = clamp(spd / 16.5, 0, 1.25);
       const dwell = Math.max(0, T.dwell || 0);
+      const doorOpen = clamp(T.doorOpen || 0, 0, 1);
       const isKAI = !!T.isKAI;
       const isMRT = !!T.isMRT;
-      const isElev = !!T.c.isElev;
+      const isLRT = !!T.isLRT;
+      const isARS = !!T.isARS;
+      const svc = T.service || (isLRT ? 'lrt' : isMRT ? 'mrt' : isARS ? 'ars' : isKAI ? 'kai' : 'krl');
+      const isElev = !!(T.c.isElev || isLRT || (wy > 4.5));
+      const isCwrWelded = isMRT || isLRT;
       const moving = spd > 0.30;
 
       // Persistent per-train FSM state keyed strictly by T.id (NEVER recycled with slot!)
@@ -1666,86 +1714,116 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         st = {
           prevDwell: dwell,
           prevV: spd,
+          prevDoorOpen: doorOpen,
           departWarnFired: dwell > 0 && dwell <= 2.4,
           departHornFired: dwell > 0 && dwell <= 0.85,
           approachBrakeFired: false,
+          paFiredForStop: false,
           clackPhase: Math.random(),
-          jointSpan: isMRT ? 16.5 : (9.2 + Math.random() * 3.4),
+          // Physical rail bar / bogie joint spacing: CWR welded 25m (MRT/LRT) vs 12.5m jointed ballast track (KRL/KAI)
+          jointSpan: isCwrWelded ? 25.0 : 12.5,
         };
         trainStateMap.set(T.id, st);
       }
 
-      const occ = frustum.sampleBuildingOcclusion(wx, wy, wz, camFrame);
+      const trainAcc = (spd - st.prevV) / Math.max(0.015, dt || 0.036);
+      const occProfile = isElev ? 'elevated_open' : 'rail_track';
+      const occ = frustum.sampleBuildingOcclusion(wx, wy, wz, camFrame, occProfile);
       setPannerCoords(v.panner, pr.hrtfX, pr.hrtfY, pr.hrtfZ, now, v.justAcquired ? 0 : tc);
 
       const vRight = dirX * rightX + dirZ * rightZ;
       const vDepth = -(dirX * fwdX + dirZ * fwdZ);
-      const vRad = clamp(-(vRight * pr.rayRx + vDepth * pr.rayRz) / Math.max(18, pr.rayDist) * spd, -26, 26);
-      const doppler = 343 / (343 - vRad * 1.25);
+      const vRad = clamp(-(vRight * pr.rayRx + vDepth * pr.rayRz) / Math.max(18, pr.rayDist) * spd, -28, 28);
+      const doppler = 343 / (343 - vRad * 1.28);
 
-      // Wide 138m acoustic reach for a 10-car steel consist -> loud & unmistakable at zoom 3..8x and chest-deep at 12..24x!
-      const prox = 1 / (1 + Math.pow(pr.dist3D / 138, 1.22));
-      const portalMuffle = (isMRT && wy < 4.5) ? smoothstep(1.8, 4.5, wy) : 1.0;
-      const distCut = lerp(9600, 920, clamp(pr.dist3D / 560, 0, 1));
-      const airCut = clamp(Math.min(distCut, airLPF * 1.15) * (1 - occ * 0.42) * lerp(0.35, 1.0, portalMuffle), 420, 11000);
+      // Cylindrical line-corridor attenuation for multi-car train consist (realistic corridor projection!)
+      const prox = computeAttenuation(pr.dist3D, 'line_corridor', 142, 680);
+      // MRT underground portal damping (north of Senayan ramp) vs open viaduct
+      const portalMuffle = (isMRT && wy < 4.2) ? smoothstep(1.2, 4.2, wy) : 1.0;
+      const distCut = computeAirAbsorptionHz(pr.dist3D, humidK, 10800);
+      const airCut = clamp(Math.min(distCut, airLPF * 1.15) * (1 - occ * 0.42) * lerp(0.32, 1.0, portalMuffle), 420, 11200);
 
       const baseVol = clamp(
         pr.frustumVis * pr.focusW * prox * trainZoomGate
-        * (moving ? (0.38 + 0.50 * spdN) : 0.22)
-        * lerp(0.45, 1.0, portalMuffle) * celMute,
+        * (moving ? (0.38 + 0.52 * spdN) : 0.24)
+        * lerp(0.42, 1.0, portalMuffle) * celMute,
         0, 0.96
       );
       if (moving && baseVol > 0.24) director?.pulseHeroDuck(clamp((baseVol - 0.18) * 0.78, 0.16, 0.46));
 
+      const spaceBoost = (dwell > 0 || (isMRT && wy < 4.2)) ? 0.55 : isElev ? 0.15 : 0;
+      const revAmt = frustum.computeReverbSend(clamp(pr.dist3D / 360, 0, 1), occ, canyonH, isNight, spaceBoost);
       safeSetTarget(v.outG.gain, baseVol, now, tc);
       safeSetTarget(v.airLP.frequency, airCut, now, tc);
-      safeSetTarget(v.revS.gain, frustum.computeReverbSend(clamp(pr.dist3D / 360, 0, 1), occ, canyonH, isNight), now, 0.14);
+      safeSetTarget(v.revS.gain, revAmt, now, 0.14);
 
-      // Real exterior trackside passing-train steel wheels on iron tracks (speed & Doppler coupled!)
-      const mrtQuiet = isMRT ? 0.82 : 1.0;
+      recordEmitter({
+        id: `train:${T.id}`, type: `train_${svc}`, label: `${svc.toUpperCase()} #${T.id}${T.stopInfo ? ' @' + T.stopInfo.name : ''}`,
+        worldPos: [Math.round(wx), Math.round(wy), Math.round(wz)],
+        velocity: [+(dirX * spd).toFixed(1), 0, +(dirZ * spd).toFixed(1)],
+        dist3D: Math.round(pr.dist3D),
+        hrtf: [+pr.hrtfX.toFixed(1), +pr.hrtfY.toFixed(1), +pr.hrtfZ.toFixed(1)],
+        doppler: +doppler.toFixed(3), occlusion: +occ.toFixed(2), reverbSend: +revAmt.toFixed(2),
+        gain: +baseVol.toFixed(3), attenuationModel: 'line_corridor',
+        lifecycle: dwell > 0 ? `DWELL(${dwell.toFixed(1)}s)` : trainAcc > 0.35 ? 'ACCEL' : trainAcc < -0.35 ? 'BRAKE' : 'CRUISE',
+      });
+
+      // 5-service trackside rolling selection & spectral shaping
+      const smoothScale = isLRT ? 0.78 : isMRT ? 0.82 : isARS ? 0.88 : 1.0;
       if (v.railDeck) {
-        const wantKeys = isMRT
+        const wantKeys = (isMRT || isLRT)
           ? MRT_RAIL_KEYS
           : isKAI
           ? (moving ? KAI_MOVE_KEYS : KAI_IDLE_KEYS)
           : (isElev ? KRL_ELEV_KEYS : KRL_RAIL_KEYS);
         v.railDeck.setKeys(wantKeys, now);
         const railRate = moving
-          ? clamp((0.72 + spdN * 0.54) * doppler, 0.62, 1.48)
+          ? clamp((0.72 + spdN * 0.54 + (isLRT ? 0.06 : 0)) * doppler, 0.62, 1.48)
           : 0.94;
         v.railDeck.setRate(railRate, now, tc);
         const realRailGain = moving
-          ? ((1.15 + 1.45 * spdN) * mrtQuiet)
+          ? ((1.15 + 1.45 * spdN) * smoothScale)
           : (isKAI ? 0.54 : 0);
         v.railDeck.setGain(v.railDeck.isReady() ? realRailGain : 0, now, tc);
-        safeSetTarget(v.railDeckLP.frequency, clamp((isElev ? 6800 : 8200) * (0.68 + 0.42 * spdN), 1800, 10200), now, tc);
+        const deckLpBase = isLRT ? 6200 : isElev ? 6800 : 8200;
+        safeSetTarget(v.railDeckLP.frequency, clamp(deckLpBase * (0.68 + 0.42 * spdN), 1800, 10200), now, tc);
       }
 
       const realRailLive = !!(v.railDeck && v.railDeck.isPlaying());
       const synRollScale = realRailLive ? 0.30 : 0.90;
       const synHissScale = realRailLive ? 0.22 : 0.60;
 
-      safeSetTarget(v.rollBP.frequency, (isElev ? 135 : 195) + spdN * 220, now, tc);
-      safeSetTarget(v.rollG.gain, moving ? ((2.2 + 2.6 * spdN) * mrtQuiet * synRollScale) : 0.05, now, tc);
-      safeSetTarget(v.railHissBP.frequency, 1550 + spdN * 1150, now, tc);
-      safeSetTarget(v.railHissG.gain, moving ? ((1.0 + 1.5 * spdN) * mrtQuiet * synHissScale) : 0.01, now, tc);
-      safeSetTarget(v.viaductG.gain, (moving && isElev) ? (1.85 * spdN * mrtQuiet) : 0, now, tc);
+      // LRT Jabodebek hollow concrete U-girder resonance (105..190 Hz) vs steel viaduct vs ballast ground
+      const rollCenter = isLRT ? (108 + spdN * 140) : (isElev ? 135 : 195) + spdN * 220;
+      safeSetTarget(v.rollBP.frequency, rollCenter, now, tc);
+      safeSetTarget(v.rollG.gain, moving ? ((2.2 + 2.6 * spdN) * smoothScale * synRollScale) : 0.05, now, tc);
+      safeSetTarget(v.railHissBP.frequency, (isLRT ? 1850 : 1550) + spdN * 1150, now, tc);
+      // LRT uses 750V DC third-rail (no overhead pantograph wire hiss!)
+      const hissMul = isLRT ? 0.52 : smoothScale;
+      safeSetTarget(v.railHissG.gain, moving ? ((1.0 + 1.5 * spdN) * hissMul * synHissScale) : 0.01, now, tc);
+      const viaductRes = isLRT ? 2.45 : isElev ? 1.85 : 0;
+      safeSetTarget(v.viaductG.gain, (moving && viaductRes > 0) ? (viaductRes * spdN * smoothScale) : 0, now, tc);
 
-      const squealK = (!isMRT && moving && spd > 3.2 && curvature > 0.20)
-        ? clamp((curvature - 0.20) * 1.4, 0, 1) * clamp(spdN, 0.2, 1.0)
+      // Curvature + speed-coupled flange squeal (sharper on tight steel curves & LRT/KRL bends)
+      const squealThresh = isLRT ? 0.16 : isMRT ? 0.26 : 0.18;
+      const squealK = (moving && spd > 2.8 && curvature > squealThresh)
+        ? clamp((curvature - squealThresh) * 1.55, 0, 1) * clamp(spdN, 0.22, 1.05) * (isMRT ? 0.45 : isLRT ? 0.75 : 1.0)
         : 0;
-      safeSetTarget(v.squealBP.frequency, clamp((2850 + curvature * 650) * doppler, 2200, 3900), now, 0.08);
-      safeSetTarget(v.squealG.gain, squealK * 0.42, now, 0.08);
+      safeSetTarget(v.squealBP.frequency, clamp(((isLRT ? 3150 : 2800) + curvature * 720) * doppler, 2200, 4200), now, 0.08);
+      safeSetTarget(v.squealG.gain, squealK * 0.46, now, 0.08);
 
-      // Dwelling rooftop AC / blower hum (alive at station platforms!)
-      safeSetTarget(v.idleG.gain, (!moving && !isKAI) ? 0.44 : (moving ? 0.10 : 0.12), now, 0.10);
+      // Dwelling rooftop AC / blower hum (alive at station platforms)
+      safeSetTarget(v.idleG.gain, (!moving && !isKAI) ? 0.46 : (moving ? 0.10 : 0.12), now, 0.10);
 
+      // Traction motor / diesel prime mover modulated by REAL simulation acceleration (`trainAcc`)!
+      const accLoad = clamp(1.0 + clamp(trainAcc * 0.45, -0.35, 0.65), 0.65, 1.65);
       if (isKAI) {
         safeSetTarget(v.invG.gain, 0, now, tc);
         if (vi < 2) safeSetTarget(workletNode?.parameters.get(`trainSpd${vi}`), 0, now, 0.07);
-        safeSetTarget(v.dslOsc.frequency, (42 + spdN * 36) * doppler, now, tc);
-        safeSetTarget(v.dslSub.frequency, (30 + spdN * 22) * doppler, now, tc);
-        safeSetTarget(v.dslG.gain, moving ? (0.48 + 0.36 * spdN) : 0.42, now, tc);
+        const notchBoost = clamp(Math.max(0, trainAcc) * 0.40, 0, 0.55);
+        safeSetTarget(v.dslOsc.frequency, (42 + spdN * 36 + notchBoost * 16) * doppler, now, tc);
+        safeSetTarget(v.dslSub.frequency, (30 + spdN * 22 + notchBoost * 10) * doppler, now, tc);
+        safeSetTarget(v.dslG.gain, moving ? ((0.48 + 0.38 * spdN) * accLoad) : 0.44, now, tc);
 
         if (vi === 0 && moving && pr.frustumVis > 0.30) {
           anyKaiEligible = true;
@@ -1760,29 +1838,31 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         }
       } else {
         safeSetTarget(v.dslG.gain, 0, now, tc);
-        const invEnv = moving ? (smoothstep(0.25, 1.8, spd) * (1 - smoothstep(14.0, 22, spd) * 0.38)) : 0;
+        const invEnv = moving ? (smoothstep(0.22, 1.8, spd) * (1 - smoothstep(14.5, 22, spd) * 0.36) * accLoad) : 0;
+        const modernElectric = isMRT || isLRT || isARS;
         if (vi < 2 && vvvfSplit) {
           safeSetTarget(workletNode?.parameters.get(`trainSpd${vi}`), spd, now, tc);
           safeSetTarget(workletNode?.parameters.get(`trainDop${vi}`), clamp(doppler, 0.72, 1.32), now, tc);
-          safeSetValue(workletNode?.parameters.get(`trainMode${vi}`), isMRT ? 1 : 0, now);
-          safeSetTarget(v.invBP.frequency, clamp((isMRT ? (820 + spdN * 980) : (380 + spdN * 820)) * doppler, 260, 2900), now, tc);
-          safeSetTarget(v.invG.gain, invEnv * (isMRT ? 0.50 : 0.64), now, tc);
+          safeSetValue(workletNode?.parameters.get(`trainMode${vi}`), modernElectric ? 1 : 0, now);
+          const fBase = isLRT ? (960 + spdN * 1080) : isMRT ? (820 + spdN * 980) : isARS ? (640 + spdN * 920) : (380 + spdN * 820);
+          safeSetTarget(v.invBP.frequency, clamp(fBase * doppler, 260, 3100), now, tc);
+          safeSetTarget(v.invG.gain, invEnv * (isLRT ? 0.46 : isMRT ? 0.50 : isARS ? 0.54 : 0.64), now, tc);
         } else if (v.invOsc1) {
-          const fInv = (isMRT ? (420 + spdN * 520) : (195 + spdN * 420)) * doppler;
+          const fInv = (modernElectric ? (440 + spdN * 560) : (195 + spdN * 420)) * doppler;
           safeSetTarget(v.invOsc1.frequency, fInv, now, tc);
-          safeSetTarget(v.invOsc2.frequency, fInv * 1.5, now, tc);
-          safeSetTarget(v.invBP.frequency, clamp(fInv * 1.25, 220, 1900), now, tc);
+          safeSetTarget(v.invOsc2.frequency, fInv * (isLRT ? 1.33 : 1.5), now, tc);
+          safeSetTarget(v.invBP.frequency, clamp(fInv * 1.25, 220, 2100), now, tc);
           safeSetTarget(v.invG.gain, invEnv * 0.38, now, tc);
         }
       }
 
-      // ---- PER-TRAIN STATION & DEPARTURE LIFECYCLE FSM ----
+      // ---- PER-TRAIN STATION & DOOR LIFECYCLE FSM (BOUND TO LIVE T.dwell + T.doorOpen + T.stopInfo!) ----
       const evBaseVol = clamp(pr.frustumVis * prox * trainZoomGate * celMute, 0.04, 1.15);
 
-      // 1) APPROACH braking squeal when slowing into a station stop
-      if (dwell <= 0 && spd > 1.2 && spd < st.prevV - 0.05 && !st.approachBrakeFired && pr.frustumVis > 0.22 && isNearTrainStop(T, 85)) {
+      // 1) APPROACH braking squeal when decelerating hard into a station stop
+      if (dwell <= 0 && spd > 1.2 && trainAcc < -0.45 && !st.approachBrakeFired && pr.frustumVis > 0.22 && isNearTrainStop(T, 90)) {
         st.approachBrakeFired = true;
-        triggerTrainBrakeSqueal(pr, now, clamp(evBaseVol * 0.24, 0.03, 0.24), isMRT, canyonH, isNight);
+        triggerTrainBrakeSqueal(pr, now, clamp(evBaseVol * 0.24, 0.03, 0.24), isMRT || isLRT, canyonH, isNight);
       }
 
       // 2) ARRIVE at station (dwell just started)
@@ -1790,21 +1870,33 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         st.departWarnFired = false;
         st.departHornFired = false;
         st.approachBrakeFired = false;
+        st.paFiredForStop = false;
         if (pr.frustumVis > 0.20) {
-          triggerStationArrival(pr, now, clamp(evBaseVol * 0.32, 0.04, 0.30), isMRT, isKAI, pr.dist3D < 240, canyonH, isNight);
+          triggerStationArrival(pr, now, clamp(evBaseVol * 0.32, 0.04, 0.30), isMRT || isLRT, isKAI, pr.dist3D < 240, canyonH, isNight);
         }
       }
 
-      // 3) DEPART_WARN (~2.4s before departure): KRL "tut-tut-tut" door warning + door hiss / MRT 2-tone / KAI PPKA whistle
-      if (dwell > 0 && dwell <= 2.4 && !st.departWarnFired && pr.frustumVis > 0.20) {
-        st.departWarnFired = true;
-        triggerTrainDoorWarn(pr, now, clamp(evBaseVol * 0.32, 0.04, 0.28), isMRT, isKAI, canyonH, isNight);
+      // 2b) DOOR OPEN -> genuine Indonesian KAI/KRL station PA at major Jakarta stations!
+      if (dwell > 4.5 && st.prevDoorOpen < 0.15 && doorOpen >= 0.15 && !st.paFiredForStop && pr.frustumVis > 0.24 && pr.dist3D < 220 && diniHariK < 0.55) {
+        st.paFiredForStop = true;
+        if (isKAI || !isMRT) {
+          if (triggerIndonesianStationPa(pr, now, clamp(evBaseVol * 0.18, 0.03, 0.14), canyonH, isNight)) {
+            _evCounters.stationPaIndo++;
+          }
+        }
       }
 
-      // 4) DEPART_HORN (~0.85s before rolling out): KRL commuter horn / KAI Semboyan 35 / MRT departure horn
+      // 3) DOOR CLOSING / DEPART_WARN (bound directly to live doorOpen closing OR dwell <= 2.4s)
+      const doorClosing = (st.prevDoorOpen > 0.90 && doorOpen <= 0.90 && dwell < (T.dwellTotal || 14) * 0.5);
+      if (dwell > 0 && (doorClosing || dwell <= 2.4) && !st.departWarnFired && pr.frustumVis > 0.20) {
+        st.departWarnFired = true;
+        triggerTrainDoorWarn(pr, now, clamp(evBaseVol * 0.32, 0.04, 0.28), isMRT || isLRT, isKAI, canyonH, isNight);
+      }
+
+      // 4) DEPART_HORN (~0.85s before rolling out): KRL commuter horn / KAI Semboyan 35 / MRT-LRT departure horn
       if (dwell > 0 && dwell <= 0.85 && !st.departHornFired && pr.frustumVis > 0.18) {
         st.departHornFired = true;
-        triggerTrainDepartHorn(pr, now, clamp(evBaseVol * 0.30, 0.05, 0.30), isMRT, isKAI, airCut, canyonH, isNight);
+        triggerTrainDepartHorn(pr, now, clamp(evBaseVol * 0.30, 0.05, 0.30), isMRT || isLRT, isKAI, airCut, canyonH, isNight);
       }
 
       // 5) ACCEL pull-away reset
@@ -1812,68 +1904,74 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         st.departWarnFired = false;
         st.departHornFired = false;
         st.approachBrakeFired = false;
+        st.paFiredForStop = false;
       }
 
       st.prevDwell = dwell;
       st.prevV = spd;
+      st.prevDoorOpen = doorOpen;
 
-      // Speed-synced REAL recorded steel bogie rail-joint thumps ("ba-DUG... ba-DUG!") while rolling past camera!
+      // Speed & physical rail-bar / bogie-spacing synced rail-joint impacts!
       if (moving && spd > 1.3 && pr.frustumVis > 0.18 && pr.dist3D < 280) {
-        const jSpan = st.jointSpan || (isMRT ? 19.0 : 12.2);
-        st.clackPhase += (spd * dt) / jSpan;
+        // Real track physics: 12.5m rail bars for ground KRL/KAI (double bogie hit per joint), 25m CWR expansion joints for MRT/LRT
+        const barLen = isCwrWelded ? 25.0 : 12.5;
+        st.clackPhase += (spd * dt) / Math.max(6, st.jointSpan || barLen);
         if (st.clackPhase >= 1) {
           st.clackPhase -= Math.floor(st.clackPhase);
-          st.jointSpan = isMRT ? (17.5 + Math.random() * 5.0) : (10.5 + Math.random() * 3.8);
+          st.jointSpan = barLen * (0.94 + Math.random() * 0.12);
           const jKey = realRailJointBag.next();
-          const jGain = clamp(baseVol * (isMRT ? 0.30 : 0.62) * clamp(0.45 + spdN * 0.65, 0.4, 1.15), 0.05, 0.58);
+          const jGain = clamp(baseVol * (isCwrWelded ? 0.26 : 0.62) * clamp(0.45 + spdN * 0.65, 0.4, 1.15), 0.04, 0.58);
           const playedRealJoint = sampleBank && jKey && sampleBank.getBuffer(jKey) && (() => {
-            if (director && !director.tryAcquire('bogie_clack', now, 0.12, 'normal')) return true;
-            const revAmt = frustum.computeReverbSend(clamp(pr.dist3D / 270, 0, 1), occ, canyonH, isNight);
+            if (director && !director.tryAcquire('bogie_clack', now, 0.11, 'normal')) return true;
             const panner = leaseTrainEvent(pr, revAmt, 0.56, now);
             if (!panner) return true;
             _evCounters.railClacks++;
             return sampleBank.playSampleOneShot(jKey, panner, now, {
               gain: jGain,
               rate: clamp((0.76 + spdN * 0.42) * doppler, 0.70, 1.28),
-              rateJitter: 0.06,
-              lpFreq: clamp(airCut * 0.60, 480, 1650),
+              rateJitter: 0.05,
+              lpFreq: clamp(airCut * 0.60, 480, 1750),
               hpFreq: 42,
-              attack: 0.014,
+              attack: 0.012,
               release: 0.16,
               maxDur: 0.50,
             });
           })();
           if (!playedRealJoint && !realRailLive) {
             const nearStp = isNearTrainStop(T, 165);
-            const clVol = clamp(evBaseVol * (isMRT ? 0.14 : 0.28) * clamp(0.32 + spdN * 0.72, 0.28, 1.0), 0.03, 0.30);
-            triggerBogieCascade(pr, now, clVol, spd, isElev, isMRT, nearStp, canyonH, isNight);
+            const clVol = clamp(evBaseVol * (isCwrWelded ? 0.14 : 0.28) * clamp(0.32 + spdN * 0.72, 0.28, 1.0), 0.03, 0.30);
+            triggerBogieCascade(pr, now, clVol, spd, isElev, isCwrWelded, nearStp, canyonH, isNight);
           }
         }
       }
     }
     if (!anyKaiEligible) kaiArmed = false;
 
-    // ----- 3b) RAILWAY LEVEL CROSSING BELLS (PERLINTASAN SEBIDANG) -----
+    // ----- 3b) LIVE RAILWAY LEVEL CROSSING BELLS (BOUND DIRECTLY TO rail-crossings.js jpl.warn / jpl.closed!) -----
     let xingActive = 0;
-    const crossings = ctxLive._railCrossings;
-    if (!inCel && crossings && crossings.length && corridorK > 0.40 && activeGroundTrains.length) {
-      for (let i = 0; i < crossings.length; i++) {
-        const cx = crossings[i];
-        const pr = frustum.projectEntity(cx.x, 2.0, cx.z, camFrame, 12, 0.95);
-        if (pr.frustumVis < 0.28 || pr.dist3D > 200) continue;
-        // Check if any moving ground train is within 175 m of this crossing
-        let trainNear = false;
-        for (let ti = 0; ti < activeGroundTrains.length; ti++) {
-          const gt = activeGroundTrains[ti];
-          if (Math.hypot(gt.wx - cx.x, gt.wz - cx.z) < 175) { trainNear = true; break; }
-        }
-        if (trainNear) {
-          xingActive = 1;
-          const prox = 1 / (1 + Math.pow(pr.dist3D / 65, 1.35));
-          const bVol = clamp(pr.frustumVis * prox * corridorK * 0.22 * celMute, 0.03, 0.20);
-          triggerCrossingBell(pr, now, bVol, canyonH, isNight);
-          break;
-        }
+    const liveJpls = ctxLive.railCrossings?.jpls || ctxLive.WORLD_ANCHORS?.railCrossings || [];
+    if (!inCel && liveJpls.length && corridorK > 0.36) {
+      for (let i = 0; i < liveJpls.length; i++) {
+        const jpl = liveJpls[i];
+        if (!jpl || (!jpl.warn && !jpl.closed)) continue;
+        const pr = frustum.projectEntity(jpl.x, 2.2, jpl.z, camFrame, 14, 1.05);
+        if (pr.frustumVis < 0.24 || pr.dist3D > 230) continue;
+        xingActive = 1;
+        const prox = computeAttenuation(pr.dist3D, 'point_spherical', 65, 240);
+        const occX = frustum.sampleBuildingOcclusion(jpl.x, 2.2, jpl.z, camFrame, 'street_corridor');
+        const bVol = clamp(pr.frustumVis * prox * (1 - occX * 0.45) * corridorK * 0.24 * celMute, 0.03, 0.22);
+        triggerCrossingBell(pr, now, bVol, canyonH, isNight);
+        recordEmitter({
+          id: `jpl:${i}`, type: 'rail_crossing', label: jpl.name || `JPL #${i}`,
+          worldPos: [Math.round(jpl.x), 2, Math.round(jpl.z)],
+          velocity: [0, 0, 0], dist3D: Math.round(pr.dist3D),
+          hrtf: [+pr.hrtfX.toFixed(1), +pr.hrtfY.toFixed(1), +pr.hrtfZ.toFixed(1)],
+          doppler: 1.0, occlusion: +occX.toFixed(2),
+          reverbSend: +frustum.computeReverbSend(clamp(pr.dist3D / 220, 0, 1), occX, canyonH, isNight).toFixed(2),
+          gain: +bVol.toFixed(3), attenuationModel: 'point_spherical',
+          lifecycle: jpl.closed ? 'CLOSED_WARN' : 'ARM_MOVING',
+        });
+        break;
       }
     }
 
@@ -1912,14 +2010,24 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       }
 
       if (bestPaStn && bestPaPr) {
-        const prox = 1 / (1 + Math.pow(bestPaDist / 85, 1.35));
+        const prox = computeAttenuation(bestPaDist, 'point_spherical', 85, 220);
         setPannerCoords(stationAmbVoice.panner, bestPaPr.hrtfX, bestPaPr.hrtfY, bestPaPr.hrtfZ, now, 0.09);
         const stnLvl = bestPaPr.frustumVis * prox * microK * (1 - diniHariK * 0.78) * (1 - (rainLocal || 0) * 0.45) * 0.145 * celMute;
         safeSetTarget(stationAmbVoice.outG.gain, stnLvl, now, 0.14);
-        safeSetTarget(stationAmbVoice.lp.frequency, clamp(Math.min(lerp(5600, 1200, clamp(bestPaDist / 180, 0, 1)), airLPF), 900, 6200), now, 0.12);
+        safeSetTarget(stationAmbVoice.lp.frequency, clamp(Math.min(computeAirAbsorptionHz(bestPaDist, humidK, 6200), airLPF), 900, 6200), now, 0.12);
         stationAmbVoice.deck?.setGain(stnLvl > 0.003 ? 1.0 : 0, now, 0.14);
+        recordEmitter({
+          id: `stn:${bestPaStn.name || 'hub'}`, type: 'station_platform', label: bestPaStn.name || 'Stasiun',
+          worldPos: [Math.round(bestPaStn.x), Math.round(bestPaStn.y || 2.5), Math.round(bestPaStn.z)],
+          velocity: [0, 0, 0], dist3D: Math.round(bestPaDist),
+          hrtf: [+bestPaPr.hrtfX.toFixed(1), +bestPaPr.hrtfY.toFixed(1), +bestPaPr.hrtfZ.toFixed(1)],
+          doppler: 1.0, occlusion: 0.1, reverbSend: 0.42, gain: +stnLvl.toFixed(3),
+          attenuationModel: 'point_spherical', lifecycle: 'ACTIVE',
+        });
         if (now >= nextStationPaAt) {
-          triggerStationPaChime(bestPaPr, now, clamp(bestPaPr.frustumVis * prox * microK * 0.11 * celMute, 0.02, 0.11), bestPaStn.kind, canyonH, isNight);
+          const playedRealPa = bestPaStn.kind !== 'mrt' && triggerIndonesianStationPa(bestPaPr, now, clamp(bestPaPr.frustumVis * prox * microK * 0.14 * celMute, 0.025, 0.13), canyonH, isNight);
+          if (playedRealPa) _evCounters.stationPaIndo++;
+          else triggerStationPaChime(bestPaPr, now, clamp(bestPaPr.frustumVis * prox * microK * 0.11 * celMute, 0.02, 0.11), bestPaStn.kind, canyonH, isNight);
           nextStationPaAt = now + 24.0 + Math.random() * 18.0;
         }
       } else {
@@ -1933,10 +2041,67 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       stationAmbVoice.deck?.setGain(0, now, 0.12);
     }
 
-    // ----- 4) FOUNTAIN AMBIENT VOICES DISABLED (NO UNWANTED WATER SPLASH NOISE OVER MONAS / BUNDARAN HI!) -----
-    const activeFountains = 0;
+    // ----- 4) SPATIAL-HASHED OSM CONTEXTUAL MICRO-EMITTERS (CONSTRUCTION / ROOFTOP HVAC / INTIMATE FOUNTAIN) -----
+    let activeCtxMicro = 0;
+    if (!inCel && gis && (corridorK > 0.35 || microK > 0.25)) {
+      const nearStat = gis.queryStaticEmitters(camFrame.camX, camFrame.camZ, 180, _staticCandBuf);
+      let bestCont = null;
+      let bestContScore = 0;
+      for (let i = 0; i < nearStat.length; i++) {
+        const em = nearStat[i];
+        // Daytime OSM construction machinery pulse
+        if (em.type === 'construction' && dryOk && (pagiK + siangK + soreK) > 0.40 && now >= nextConstrAt) {
+          const pr = frustum.projectEntity(em.x, em.y, em.z, camFrame, 16, 0.95);
+          if (pr.frustumVis > 0.32 && pr.dist3D < 165) {
+            const att = computeAttenuation(pr.dist3D, 'point_spherical', 52, 175);
+            triggerConstructionPulse(pr, now, clamp(pr.frustumVis * att * corridorK * 0.14 * celMute, 0.02, 0.12), canyonH, isNight);
+            _evCounters.construction++;
+            nextConstrAt = now + 7.5 + Math.random() * 9.5;
+          }
+          continue;
+        }
+        // Continuous intimate micro-emitters (rooftop HVAC, or strictly ultra-close <34m micro-only fountain)
+        if (em.type === 'hvac' && microK > 0.28) {
+          const pr = frustum.projectEntity(em.x, em.y, em.z, camFrame, 14, 0.90, {});
+          if (pr.frustumVis > 0.30 && pr.dist3D < 95) {
+            const sc = pr.frustumVis * computeAttenuation(pr.dist3D, 'micro_intimate', 32, 95) * microK;
+            if (sc > bestContScore) { bestContScore = sc; bestCont = { em, pr, freq: 240, q: 1.8, maxG: 0.028 }; }
+          }
+        } else if ((em.type === 'fountain' || em.type === 'river_edge') && microK > 0.55 && dryOk) {
+          // Ultra-restrained intimate water edge ONLY when zoomed right down onto the fountain/bank (< 34 m)!
+          const pr = frustum.projectEntity(em.x, em.y, em.z, camFrame, 6, 0.75, {});
+          if (pr.frustumVis > 0.50 && pr.dist3D < 34) {
+            const sc = pr.frustumVis * computeAttenuation(pr.dist3D, 'micro_intimate', 14, 34) * microK;
+            if (sc > bestContScore) { bestContScore = sc; bestCont = { em, pr, freq: 1450, q: 0.9, maxG: 0.016 }; }
+          }
+        }
+      }
+      if (bestCont && bestContScore > 0.05) {
+        activeCtxMicro = 1;
+        const { em, pr, freq, q, maxG } = bestCont;
+        const snap = ctxMicroVoice.activeId !== em.id;
+        ctxMicroVoice.activeId = em.id;
+        setPannerCoords(ctxMicroVoice.panner, pr.hrtfX, pr.hrtfY, pr.hrtfZ, now, snap ? 0 : 0.09);
+        safeSetTarget(ctxMicroVoice.bp.frequency, freq, now, 0.12);
+        safeSetTarget(ctxMicroVoice.bp.Q, q, now, 0.12);
+        const gVal = clamp(bestContScore * maxG * celMute, 0, maxG);
+        safeSetTarget(ctxMicroVoice.outG.gain, gVal, now, 0.14);
+        recordEmitter({
+          id: em.id, type: em.type, label: em.name,
+          worldPos: [Math.round(em.x), Math.round(em.y), Math.round(em.z)],
+          velocity: [0, 0, 0], dist3D: Math.round(pr.dist3D),
+          hrtf: [+pr.hrtfX.toFixed(1), +pr.hrtfY.toFixed(1), +pr.hrtfZ.toFixed(1)],
+          doppler: 1.0, occlusion: 0, reverbSend: 0.18, gain: +gVal.toFixed(3),
+          attenuationModel: 'micro_intimate', lifecycle: 'ACTIVE',
+        });
+      } else {
+        safeSetTarget(ctxMicroVoice.outG.gain, 0, now, 0.12);
+      }
+    } else {
+      safeSetTarget(ctxMicroVoice.outG.gain, 0, now, 0.12);
+    }
 
-    // ----- 5) 4-VOICE REALISTIC URBAN VEHICLES (MONOTONIC ZOOM + MACET IDLE + OCCLUSION) -----
+    // ----- 5) 4-VOICE REALISTIC URBAN VEHICLES (ALL JAKARTA VEHICLE CLASSES + REAL ACCEL/BRAKE + WET SPRAY) -----
     const topVehs = scan.topVehs || [];
     const vehZoomEnv = clamp(0.06 * skyK * (1 - corridorK * 0.5) + 0.96 * groundPresence, 0, 1.32) * celMute;
     const vehSlots = assignStickySlotsFSM(vehVoices, (!inCel && vehZoomEnv > 0.05) ? topVehs : [], c => c.ref, 'vehRef', now, 0.14);
@@ -1959,16 +2124,18 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       const doppler = 343 / (343 - vRad * 1.55);
 
       const typeCode = VEH_TYPE_CODE[type] ?? 0;
+      const isContainerOrTruck = type === 'truck' || type === 'container';
       const rpm = computeVehicleRpm(type, spd, acc);
-      const load = clamp(Math.max(0, acc) * 0.52 + (spd > 8 ? 0.22 : (spd < 0.45 ? 0.14 : 0.08)), 0.05, 1.0);
-      const occ = frustum.sampleBuildingOcclusion(x, 1.4, z, camFrame);
+      const load = clamp(Math.max(0, acc) * 0.55 + (spd > 8 ? 0.24 : (spd < 0.45 ? 0.16 : 0.09)), 0.05, 1.0);
+      const occ = frustum.sampleBuildingOcclusion(x, 1.4, z, camFrame, 'street_corridor');
 
       setPannerCoords(v.panner, pr.hrtfX, pr.hrtfY, pr.hrtfZ, now, v.justAcquired ? 0 : 0.05);
-      const prox = 1 / (1 + Math.pow(pr.dist3D / 46, 1.42));
-      const distCut = lerp(7400, 760, clamp(pr.dist3D / 240, 0, 1));
+      const prox = computeAttenuation(pr.dist3D, 'point_spherical', isContainerOrTruck ? 58 : 46, 260);
+      const distCut = computeAirAbsorptionHz(pr.dist3D, humidK, 7600);
       const airCut = clamp(Math.min(distCut, airLPF) * (1 - occ * 0.50), 420, 7800);
+      const revAmt = frustum.computeReverbSend(clamp(pr.dist3D / 200, 0, 1), occ, canyonH, isNight);
       safeSetTarget(v.airLP.frequency, airCut, now, tc);
-      safeSetTarget(v.revS.gain, frustum.computeReverbSend(clamp(pr.dist3D / 200, 0, 1), occ, canyonH, isNight), now, 0.14);
+      safeSetTarget(v.revS.gain, revAmt, now, 0.14);
 
       if (workletNode) {
         safeSetValue(workletNode.parameters.get(`vehType${vi}`), typeCode, now);
@@ -1980,16 +2147,31 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         safeSetTarget(v.fbOsc.frequency, (40 + rpm * 95) * doppler, now, 0.05);
       }
 
-      const engCut = typeCode === 1 ? (1450 + load * 900)
-        : typeCode === 2 ? (1150 + load * 520)
-        : typeCode === 3 ? (850 + load * 750)
-        : (1350 + load * 850);
-      const classGain = typeCode === 3 ? 0.54 : typeCode === 1 ? 0.40 : typeCode === 2 ? 0.44 : 0.38;
+      // Per-class engine cutoff & weight (heavy container/truck deeper than bus; bajaj choppy; moto crisp; wet asphalt adds upper sheen)
+      const wetLift = (wetK || 0) * clamp(spd / 12, 0, 1) * 480;
+      const engCut = typeCode === 1 ? (1520 + load * 920 + wetLift)
+        : typeCode === 2 ? (1180 + load * 560)
+        : isContainerOrTruck ? (680 + load * 620 + wetLift * 0.5)
+        : typeCode === 3 ? (880 + load * 750 + wetLift * 0.6)
+        : (1350 + load * 850 + wetLift);
+      const classGain = isContainerOrTruck ? 0.62 : typeCode === 3 ? 0.54 : typeCode === 2 ? 0.46 : typeCode === 1 ? 0.42 : 0.38;
       const nightSoloBoost = (diniHariK > 0.45 && spd > 6.0) ? 1.32 : 1.0;
+      const outGainVal = pr.frustumVis * pr.focusW * prox * vehZoomEnv * 0.38 * nightSoloBoost;
 
-      safeSetTarget(v.engLP.frequency, clamp(engCut, 320, 3200), now, 0.05);
+      safeSetTarget(v.engLP.frequency, clamp(engCut, 320, 3400), now, 0.05);
       safeSetTarget(v.engG.gain, classGain, now, 0.05);
-      safeSetTarget(v.outG.gain, pr.frustumVis * pr.focusW * prox * vehZoomEnv * 0.38 * nightSoloBoost, now, 0.055);
+      safeSetTarget(v.outG.gain, outGainVal, now, 0.055);
+
+      recordEmitter({
+        id: `veh:${item.id}`, type: `veh_${type}`, label: `${type} (${spd.toFixed(1)}m/s)`,
+        worldPos: [Math.round(x), 1, Math.round(z)],
+        velocity: [+vx.toFixed(1), 0, +vz.toFixed(1)],
+        dist3D: Math.round(pr.dist3D),
+        hrtf: [+pr.hrtfX.toFixed(1), +pr.hrtfY.toFixed(1), +pr.hrtfZ.toFixed(1)],
+        doppler: +doppler.toFixed(3), occlusion: +occ.toFixed(2), reverbSend: +revAmt.toFixed(2),
+        gain: +outGainVal.toFixed(3), attenuationModel: 'point_spherical',
+        lifecycle: braking ? 'BRAKING' : acc > 0.8 ? 'ACCEL' : spd < 0.5 ? 'IDLE' : 'ROLLING',
+      });
 
       if (typeCode === 3 && braking && pr.frustumVis > 0.35 && pr.dist3D < 120 && corridorK > 0.25 && now - v.lastBrakeAt > 5.5) {
         v.lastBrakeAt = now;
@@ -2117,9 +2299,10 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       helis: activeHelis,
       trains: activeTrains,
       vehs: activeVehs,
-      fountains: activeFountains,
+      ctxMicro: activeCtxMicro,
       xingActive,
       depotActive,
+      totalActiveVoices: activeJets + activeHelis + activeTrains + activeVehs + activeCtxMicro + xingActive + depotActive,
       nearestJetDist: Math.round(nearestJetDist),
       nearestHeliDist: Math.round(nearestHeliDist),
       nearestTrainDist: Math.round(nearestTrainDist),
@@ -2127,7 +2310,6 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       heliVis1: heliVis[1] || 0,
       heliVis2: heliVis[2] || 0,
       heliCountTotal: AIR_HELIS ? AIR_HELIS.length : 0,
-      fountainClusters: fountains.length,
       events: { ..._evCounters },
     };
   }
@@ -2142,7 +2324,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     for (const j of jetVoices) { try { j.fan1.stop(); j.fan2.stop(); j.jetDeck?.dispose(); } catch (_) {} }
     for (const h of heliVoices) { try { h.turbOsc.stop(); h.fbLfo?.stop(); h.heliDeck?.dispose(); } catch (_) {} }
     for (const tr of trainVoices) { try { tr.idleOsc.stop(); tr.invOsc1?.stop(); tr.invOsc2?.stop(); tr.dslOsc.stop(); tr.dslSub.stop(); tr.railDeck?.dispose(); } catch (_) {} }
-    for (const f of fountainVoices) { try { f.fntDeck?.dispose(); } catch (_) {} }
+    try { ctxMicroVoice.outG.disconnect(); } catch (_) {}
     try { depotVoice.osc1.stop(); depotVoice.osc2.stop(); depotVoice.depotDeck?.dispose(); } catch (_) {}
     try { stationAmbVoice.deck?.dispose(); } catch (_) {}
     for (const v of vehVoices) { try { v.fbOsc?.stop(); } catch (_) {} }
@@ -2155,6 +2337,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     setHrtf,
     get hrtf() { return useHrtf; },
     getStats: () => _activeStats,
+    getActiveEmitters: () => _activeEmitters.slice(),
     dispose,
   };
 }

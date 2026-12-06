@@ -13,6 +13,7 @@ const VERSION = 2;
 const jakpusGz = fs.readFileSync(DATA_PATH);
 const hash = crypto.createHash('sha256').update(jakpusGz);
 for (const srcFile of [
+  'public/data/jakarta-dem.json',
   'scripts/compile-world.mjs',
   'scripts/world-compiler/city-bakes.mjs',
   'scripts/world-compiler/bldg-tiles.mjs',

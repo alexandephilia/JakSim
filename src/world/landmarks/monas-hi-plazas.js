@@ -293,35 +293,49 @@ export function initMonasHeroCore(ctx) {
     const Rout = outer.reduce((m, p) => Math.max(m, Math.hypot(p[0] - hx, p[1] - hz)), 0);
     const Rinn = inner ? inner.reduce((s, p) => s + Math.hypot(p[0] - hx, p[1] - hz), 0) / inner.length : Rout * 0.72;
     ctx.state.HI = { c, R: Rout, Rinn };
-    LMK.put(monasMarble, new THREE.TorusGeometry(Rinn + 0.35, 0.34, 8, 56).rotateX(Math.PI / 2).translate(hx, 0.72, hz), id);
-    LMK.put(stoneLM, new THREE.TorusGeometry(Rout - 0.35, 0.28, 8, 64).rotateX(Math.PI / 2).translate(hx, 0.68, hz), id);
-    const Rmid = (Rinn + Rout) * 0.5, bw = Math.max(1.8, (Rout - Rinn) * 0.42);
-    for (let k = 0; k < 24; k++) {
-      const a = (k / 24) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-      const lx = hx + ca * (Rout - 1.35), lz = hz + sa * (Rout - 1.35);
-      LMK.put(spireM, LK.cyl(lx, lz, 0.62, 0.45, 0.2, 0.14, 8), id);
-      LMK.put(spireM, LK.cyl(lx, lz, 1.07, 3.6, 0.08, 0.055, 6), id);
-      LMK.put(spireM, new THREE.BoxGeometry(0.9, 0.07, 0.07).rotateY(-a).translate(lx, 4.55, lz), id);
-      for (const sd of [-0.38, 0.38]) {
-        const gx = lx - sa * sd, gz = lz + ca * sd;
-        LMK.put(lampLM, new THREE.SphereGeometry(0.2, 8, 6).translate(gx, 4.72, gz), id);
-        LMK.put(goldM, new THREE.ConeGeometry(0.22, 0.14, 8).translate(gx, 4.92, gz), id);
+    LMK.put(monasMarble, new THREE.TorusGeometry(Rinn + 0.35, 0.36, 8, 64).rotateX(Math.PI / 2).translate(hx, 0.70, hz), id);
+    LMK.put(stoneLM,     new THREE.TorusGeometry(Rout - 0.35, 0.28, 8, 72).rotateX(Math.PI / 2).translate(hx, 0.66, hz), id);
+    /* Cincin Mozaik Batik / Parang Kelopak Batu Terang 1:1 Foto Bundaran HI (menghapus kotak-kotak warna lama yang norak!) */
+    const Rmid = (Rinn + Rout) * 0.5, ringW = Math.max(2.6, Rout - Rinn);
+    LMK.put(monasMarble, new THREE.TorusGeometry(Rmid, 0.14, 6, 72).rotateX(Math.PI / 2).scale(1, 0.22, 1).translate(hx, 0.64, hz), id);
+    const nPetal = 24;
+    for (let k = 0; k < nPetal; k++) {
+      const a0 = (k / nPetal) * Math.PI * 2;
+      const a1 = ((k + 1) / nPetal) * Math.PI * 2;
+      const aMid = (a0 + a1) * 0.5;
+      /* Dua rusuk lengkung kelopak batik saling silang membentuk ornamen geometris pelataran bundar */
+      for (let s = 0; s < 5; s++) {
+        const t0 = s / 5, t1 = (s + 1) / 5;
+        const aa0 = a0 + (a1 - a0) * t0, aa1 = a0 + (a1 - a0) * t1;
+        const r0 = Rinn + 0.55 + Math.sin(t0 * Math.PI) * (ringW - 1.25);
+        const r1 = Rinn + 0.55 + Math.sin(t1 * Math.PI) * (ringW - 1.25);
+        const x0 = hx + Math.cos(aa0) * r0, z0 = hz + Math.sin(aa0) * r0;
+        const x1 = hx + Math.cos(aa1) * r1, z1 = hz + Math.sin(aa1) * r1;
+        const segL = Math.hypot(x1 - x0, z1 - z0);
+        const angS = -Math.atan2(z1 - z0, x1 - x0);
+        LMK.put(stoneLM, new THREE.BoxGeometry(segL + 0.14, 0.08, 0.42).rotateY(angS).translate((x0 + x1) * 0.5, 0.65, (z0 + z1) * 0.5), id);
       }
-      const a2 = a + Math.PI / 24, fx = hx + Math.cos(a2) * Rmid, fz = hz + Math.sin(a2) * Rmid;
-      const arcL = (2 * Math.PI * Rmid / 24) * 0.72;
-      LMK.putC(stallLM, new THREE.BoxGeometry(bw, 0.46, arcL).rotateY(-a2).translate(fx, 0.85, fz), id, 0x2c6028);
-      LMK.putC(stallLM, new THREE.BoxGeometry(bw * 0.55, 0.34, arcL * 0.78).rotateY(-a2).translate(fx, 1.12, fz), id, [0xc92c46, 0xe3a424, 0xb53478][k % 3]);
-      LMK.put(monasMarble, new THREE.BoxGeometry(bw + 0.3, 0.22, arcL + 0.3).rotateY(-a2).translate(fx, 0.73, fz), id);
+      /* Rusuk radial & lampu bollard modern ramping di tepi luar promenade */
+      const ca = Math.cos(aMid), sa = Math.sin(aMid);
+      const lx = hx + ca * (Rout - 0.95), lz = hz + sa * (Rout - 0.95);
+      LMK.put(spireM, LK.cyl(lx, lz, 0.62, 0.95, 0.10, 0.11, 6), id);
+      LMK.put(lampLM, new THREE.CylinderGeometry(0.105, 0.105, 0.18, 6).translate(lx, 1.48, lz), id);
+      if (k % 3 === 0) {
+        const px = hx + Math.cos(a0) * (Rout - 1.45), pz = hz + Math.sin(a0) * (Rout - 1.45);
+        LMK.put(spireM, LK.cyl(px, pz, 0.62, 3.8, 0.075, 0.05, 6), id);
+        LMK.put(lampLM, new THREE.SphereGeometry(0.20, 8, 6).translate(px, 4.55, pz), id);
+      }
     }
-    for (const [rg, nNoz] of [[8, 12], [17, 20], [27, 28]]) {
-      LMK.put(spireM, new THREE.TorusGeometry(rg, 0.12, 6, 48).rotateX(Math.PI / 2).translate(hx, 0.46, hz), id);
+    /* Cincin Nosel Air Mancur Konsentris (Cincin dalam rapat di sekitar Monumen + cincin luar lebar 1:1 Foto Bundaran HI!) */
+    for (const [rg, nNoz] of [[9.2, 32], [22.0, 28], [32.0, 44]]) {
+      LMK.put(spireM, new THREE.TorusGeometry(rg, 0.12, 6, 56).rotateX(Math.PI / 2).translate(hx, 0.46, hz), id);
       for (let k = 0; k < nNoz; k++) {
         const a = (k / nNoz) * Math.PI * 2, nx = hx + Math.cos(a) * rg, nz = hz + Math.sin(a) * rg;
-        LMK.put(goldM, LK.cyl(nx, nz, 0.46, 0.45, 0.08, 0.04, 6), id);
+        LMK.put(goldM, LK.cyl(nx, nz, 0.46, 0.48, 0.08, 0.04, 6), id);
         if (k % 2 === 0) LMK.put(lampLM, new THREE.CylinderGeometry(0.18, 0.22, 0.14, 8).translate(nx + Math.cos(a) * 0.35, 0.52, nz + Math.sin(a) * 0.35), id);
       }
     }
-    FT[id].note = 'Bundaran HI (relation OSM 4633700): kolam air mancur Ø100 m dengan 3 cincin manifold nosel & sorot bawah air, bibir marmer bertingkat, cincin taman bunga tropis, dan 24 lampu plaza heritage.';
+    FT[id].note = 'Bundaran HI (relation OSM 4633700): kolam refleksi air mancur Ø100 m dengan 3 cincin manifold nosel, pelataran mozaik kelopak Batik/parang batu terang, dan lampu bollard promenade.';
   }
 }
 

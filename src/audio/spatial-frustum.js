@@ -2,55 +2,68 @@ import * as THREE from 'three';
 import { clamp, smoothstep, lerp } from './event-director.js';
 
 /**
- * JakSim Spatial Surround Soundscape v5 — True 3D Camera-Ray Frustum Truth & SimCity 4-Stratum Zoom Physics.
+ * JakSim Hybrid Diorama Spatial Acoustics — World-Space Listener + Screen-Coherent Projection.
  *
- * Fixes over v4:
- *   1. Zoom normalization matches actual CFG.zoom [0.18 .. 36.0] (zero dead flat zones at extremes).
- *   2. Exact Camera-Ray Elevation Compensation: projects screen-center ray onto entity elevation `wy`,
- *      fixing the 467 m jet & 255 m helicopter isometric ground-offset bug so Doppler & peak volume align 1:1 with visuals.
- *   3. True 3D Virtual-Ear Distance `dist3D` (10 m micro .. 2400 m satellite) -> guarantees monotonic zoom-in presence
- *      and hard zero helicopters/micro sounds at macro overview.
- *   4. Continuous Closest-Point Train Consist Projection + local track curvature estimation (fixes 36 m blind spots & enables curve squeal).
+ * Acoustic Architecture Note (Isometric/Orthographic vs Perspective Diorama):
+ *   A raw 1:1 Three.js camera listener fails for orthographic/isometric dioramas because the
+ *   orthographic camera sits ~4,000 m back along the view ray; placing Web Audio's AudioListener
+ *   at the raw camera position collapses distance cues and makes nearby street sounds silent.
+ *   Instead, JakSim uses a **Hybrid Virtual-Ear Model**:
+ *     - Listener world position sits directly above the focal point `CAM.cur` at zoom-derived
+ *       virtual ear altitude `earY` (10 m street micro .. 2400 m full-city macro), oriented along
+ *       the active camera's horizontal basis `(right, fwd)` and pitch.
+ *     - Elevation-compensated ray reference `(rayRefX, wy, rayRefZ)` aligns high-altitude
+ *       entities (jets, helicopters, elevated MRT/LRT viaducts) 1:1 with screen center so
+ *       Doppler inflection and peak loudness match visual flybys in BOTH Ortho and Perspective.
+ *     - HRTF 3D unit-sphere coordinates blend true 360-degree camera-frame world azimuth
+ *       `(rayRx, dyEar, rayRz)` with viewport alignment inside the frustum, eliminating NDC
+ *       edge-clamp distortion and behind-camera flips when rotating or switching projections.
  */
 
-export const ZOOM_MIN = 0.18;
-export const ZOOM_MAX = 36.0;
-export const LOG_Z_MIN = Math.log2(ZOOM_MIN);
-export const LOG_Z_SPAN = Math.log2(ZOOM_MAX / ZOOM_MIN);
+const ZOOM_MIN = 0.18;
+const ZOOM_MAX = 36.0;
+const LOG_Z_MIN = Math.log2(ZOOM_MIN);
+const LOG_Z_SPAN = Math.log2(ZOOM_MAX / ZOOM_MIN);
 
-/** Compute normalized, zero-double-peak 4-stratum SimCity zoom weights + monotonic air absorption. */
+/** Compute continuous overlapping 4-stratum zoom weights (Macro -> Skyline -> Corridor -> Micro). */
 export function computeZoomStrata(zoom) {
   const z = clamp(zoom || 1.5, ZOOM_MIN, ZOOM_MAX);
   const zNorm = clamp((Math.log2(z) - LOG_Z_MIN) / LOG_Z_SPAN, 0, 1);
 
-  // Virtual ear altitude: 2400m at full-city satellite zoom (0.18) down to 10m at micro street zoom (36.0)
+  // Virtual ear altitude: 2400 m at full-city overview (0.18) down to 10 m at micro street zoom (36.0)
   const earY = clamp(2400 * Math.pow(10 / 2400, zNorm), 10, 2400);
 
-  // 1) Macro Overview (0.18..0.55): calm urban basin + sky wind; zero helicopters/micro detail
-  const macroK = 1 - smoothstep(0.14, 0.42, zNorm);
+  // 1) Macro Overview (0.18..0.55): city-wide basin hum, distant transport, wind, high aviation
+  const macroK = 1 - smoothstep(0.14, 0.44, zNorm);
 
-  // 2) Skyline / Aviation Band (0.55..3.5): peaks where jets & helicopters live visually
-  const skyK = smoothstep(0.16, 0.34, zNorm) * (1 - smoothstep(0.56, 0.80, zNorm));
+  // 2) Skyline / Elevated Band (0.55..3.5): urban traffic corridors, elevated rail/toll, aircraft
+  const skyK = smoothstep(0.15, 0.34, zNorm) * (1 - smoothstep(0.56, 0.82, zNorm));
 
-  // 3) Corridor & Street Presence (MONOTONICALLY RISING from zoom ~0.9 -> 3.2 and stays 1.0 to 36x!)
-  const corridorK = smoothstep(0.28, 0.54, zNorm);
+  // 3) Corridor & District Presence (rises continuously from zoom ~0.85 -> 3.0 and stays full to 36x)
+  const corridorK = smoothstep(0.26, 0.54, zNorm);
 
-  // 4) Micro Street Diorama Detail (MONOTONICALLY RISING from zoom ~3.5 -> 18..36x!)
-  const microK = smoothstep(0.54, 0.86, zNorm);
+  // 4) Micro Street Detail (rises continuously from zoom ~3.2 -> 18..36x)
+  const microK = smoothstep(0.52, 0.86, zNorm);
 
-  // Monotonic combined ground-level energy (NEVER drops at mid-zoom like old skyK+streetK!)
+  // Monotonic combined ground-level energy (never drops at mid-zoom transitions)
   const groundPresence = clamp(corridorK * 0.76 + microK * 0.44, 0, 1.20);
 
-  // Strict aviation altitude gates:
-  // - Helicopters: HARD 0 at macro (<0.50), full 1.0 in skyline/corridor (1.0..6.5), soft overhead-only (0.24) in deep micro (>15)
+  // Per-domain altitude gates:
+  // - Helicopters: zero at macro overview (<0.50), full in skyline/corridor, soft overhead in deep micro
   const heliZoomGate = smoothstep(0.20, 0.34, zNorm) * lerp(1.0, 0.24, smoothstep(0.68, 0.90, zNorm));
-  // - Commercial Jets: whisper-quiet distant atmospheric trail (0.06) at macro, full 1.0 in skyline/corridor, soft high overhead (0.28) in micro
+  // - Commercial Jets: quiet distant sky trail at macro, full in skyline/corridor, soft overhead in micro
   const jetZoomGate = lerp(0.06, 1.0, smoothstep(0.14, 0.34, zNorm)) * lerp(1.0, 0.28, smoothstep(0.66, 0.92, zNorm));
-  // - Trains: HARD 0 at macro (<0.52), commanding presence across corridor (2..6x) into vivid micro-zoom (1.58)
-  const trainZoomGate = smoothstep(0.21, 0.40, zNorm) * lerp(0.68, 1.58, smoothstep(0.32, 0.80, zNorm));
+  // - Trains: whisper-quiet at macro, strong across corridor into vivid micro-zoom detail
+  const trainZoomGate = smoothstep(0.19, 0.39, zNorm) * lerp(0.68, 1.56, smoothstep(0.32, 0.80, zNorm));
 
-  // Monotonic atmospheric air absorption low-pass cutoff (Hz)
-  const airLPF = lerp(620, 19500, Math.pow(zNorm, 1.38));
+  // Baseline altitude air-absorption low-pass cutoff (Hz)
+  const airLPF = lerp(650, 19500, Math.pow(zNorm, 1.36));
+
+  let dominantStratum = 'CORRIDOR';
+  if (microK >= 0.55) dominantStratum = 'MICRO';
+  else if (corridorK >= 0.60) dominantStratum = 'CORRIDOR';
+  else if (skyK >= macroK && skyK >= 0.35) dominantStratum = 'SKYLINE';
+  else dominantStratum = 'MACRO';
 
   return {
     zoom: z,
@@ -58,9 +71,9 @@ export function computeZoomStrata(zoom) {
     earY,
     macroK,
     skyK,
-    streetK: corridorK, // backwards-compatible alias
     corridorK,
     microK,
+    dominantStratum,
     groundPresence,
     heliZoomGate,
     jetZoomGate,
@@ -69,7 +82,7 @@ export function computeZoomStrata(zoom) {
   };
 }
 
-export function createSpatialFrustum(ctx) {
+export function createSpatialFrustum(ctx, occlusionSolver = null) {
   const _mVP = new THREE.Matrix4();
   const _v4 = new THREE.Vector4();
   const _vFwd = new THREE.Vector3();
@@ -80,6 +93,13 @@ export function createSpatialFrustum(ctx) {
   const _trTmpA = [0, 0, 0, 0];
   const _trTmpB = [0, 0, 0, 0];
 
+  let _occlusion = occlusionSolver;
+  let _prevX = null;
+  let _prevZ = null;
+  let _prevZoom = null;
+  let _prevYaw = null;
+  let _prevProj = null;
+
   const _projOut = {
     ndcX: 0, ndcY: 0, inFront: true,
     outsideNdc: 0, frustumVis: 0, focusW: 0,
@@ -89,11 +109,15 @@ export function createSpatialFrustum(ctx) {
     hrtfX: 0, hrtfY: 0, hrtfZ: -10,
   };
 
+  function setOcclusionSolver(solver) {
+    _occlusion = solver;
+  }
+
   /**
-   * Capture a consistent camera snapshot once per 30 Hz audio tick.
-   * Called after applyCamera() and BEFORE TAA Halton jitter so projectionMatrix is 100% clean.
+   * Capture a consistent camera & listener snapshot at ~25-30 Hz.
+   * Called after applyCamera() and BEFORE TAA Halton jitter so projectionMatrix is clean.
    */
-  function captureCamFrame(zoomDirVel) {
+  function captureCamFrame(zoomDirVel, dt = 0.036) {
     const { CAM, viewH, U } = ctx;
     const cam = ctx.state.cam;
     const camX = CAM.cur.x;
@@ -101,7 +125,11 @@ export function createSpatialFrustum(ctx) {
     const strata = computeZoomStrata(CAM.cur.zoom);
     const { zoom, zNorm, earY } = strata;
     const vh = viewH(zoom);
-    const aspect = Math.max(0.5, (typeof innerWidth === 'number' ? innerWidth : 1280) / Math.max(1, typeof innerHeight === 'number' ? innerHeight : 800));
+    const aspect = Math.max(
+      0.5,
+      (typeof innerWidth === 'number' ? innerWidth : 1280) /
+        Math.max(1, typeof innerHeight === 'number' ? innerHeight : 800)
+    );
     const vw = vh * aspect;
     const yaw = CAM.cur.yaw;
     const isPersp = !!(cam && cam.isPerspectiveCamera);
@@ -130,7 +158,9 @@ export function createSpatialFrustum(ctx) {
     const fLen = Math.hypot(fX, fZ) || 1;
     fX /= fLen; fZ /= fLen;
 
-    // Normalized vector from ground target (camX,0,camZ) back toward camera (for exact isometric elevation ray-shift!)
+    const pitchRad = Math.asin(clamp(-_vFwd.y, -1, 1));
+
+    // Normalized vector from ground target (camX, 0, camZ) back toward camera (isometric elevation ray-shift)
     const cb = U.uCamBack?.value;
     let backX = cb ? cb.x : -_vFwd.x;
     let backY = cb ? cb.y : -_vFwd.y;
@@ -138,23 +168,53 @@ export function createSpatialFrustum(ctx) {
     const bLen = Math.hypot(backX, backY, backZ) || 1;
     backX /= bLen; backY = Math.max(0.20, backY / bLen); backZ /= bLen;
 
+    const safeDt = Math.max(0.008, Math.min(0.25, dt || 0.036));
+    let panDist = 0;
+    let panSpeed = 0;
+    let rotVel = 0;
+    let zoomRatio = 1;
+    let projChanged = false;
+    let teleported = false;
+
+    if (_prevX !== null) {
+      panDist = Math.hypot(camX - _prevX, camZ - _prevZ);
+      panSpeed = panDist / safeDt;
+      let dYaw = yaw - _prevYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      rotVel = dYaw / safeDt;
+      zoomRatio = Math.max(zoom / Math.max(0.05, _prevZoom), _prevZoom / Math.max(0.05, zoom));
+      projChanged = isPersp !== _prevProj;
+      teleported = panDist > 120 || zoomRatio > 2.2;
+    }
+    _prevX = camX;
+    _prevZ = camZ;
+    _prevZoom = zoom;
+    _prevYaw = yaw;
+    _prevProj = isPersp;
+
     const springLzVel = CAM.vel?.lz || 0;
     const signedZoomVel = clamp(springLzVel * 0.58 + (zoomDirVel || 0) * 0.42, -1.5, 1.5);
     const diveVel = Math.max(0, signedZoomVel);
     const ascendVel = Math.max(0, -signedZoomVel);
 
-    // Tight frustum soft edge so off-screen entities don't bleed into close views, while still allowing smooth flyby lead-in
-    const frustumSoftEdge = lerp(0.42, 0.18, smoothstep(0.18, 0.72, zNorm));
+    // Frustum soft margin tightens gently as you zoom into street-level micro view
+    const frustumSoftEdge = lerp(0.46, 0.20, smoothstep(0.18, 0.72, zNorm));
 
     return {
-      cam, isPersp,
-      camX, camZ, vh, vw, aspect, yaw,
+      cam, isPersp, projChanged, teleported,
+      camX, camZ, vh, vw, aspect, yaw, pitchRad,
       ...strata,
       cosY: Math.cos(yaw), sinY: Math.sin(yaw),
       rightX: rX, rightZ: rZ,
       fwdX: fX, fwdZ: fZ,
       backX, backY, backZ,
       camPosX: _camPos.x, camPosY: _camPos.y, camPosZ: _camPos.z,
+      listenerPos: [camX, earY, camZ],
+      listenerFwd: [fX, _vFwd.y, fZ],
+      listenerRight: [rX, 0, rZ],
+      listenerUp: [_vUp.x, _vUp.y, _vUp.z],
+      panDist, panSpeed, rotVel,
       signedZoomVel, diveVel, ascendVel,
       frustumSoftEdge,
       celK: U.uCel.value,
@@ -163,8 +223,8 @@ export function createSpatialFrustum(ctx) {
   }
 
   /**
-   * Project any 3D world point (wx, wy, wz) onto camera frustum, exact elevation-compensated camera ray,
-   * and canonical 3D HRTF surround sphere.
+   * Project any 3D world point (wx, wy, wz) into frustum visibility, elevation-compensated
+   * world-space acoustic distance, and continuous 360-degree hybrid HRTF surround coordinates.
    */
   function projectEntity(wx, wy, wz, camFrame, entityRadiusM = 12, extraMarginMul = 1.0, out = _projOut) {
     let ndcX = 0, ndcY = 0, inFront = true;
@@ -175,8 +235,8 @@ export function createSpatialFrustum(ctx) {
         inFront = false;
         const dx0 = wx - camFrame.camX, dz0 = wz - camFrame.camZ;
         const r0 = dx0 * camFrame.rightX + dz0 * camFrame.rightZ;
-        ndcX = r0 >= 0 ? 4.0 : -4.0;
-        ndcY = -4.0;
+        ndcX = r0 >= 0 ? 3.5 : -3.5;
+        ndcY = -3.5;
       } else {
         const invW = Math.abs(w) > 1e-5 ? (1.0 / w) : 1.0;
         ndcX = _v4.x * invW;
@@ -190,7 +250,7 @@ export function createSpatialFrustum(ctx) {
       ndcY = fz0 / Math.max(camFrame.vh * 0.5, 10);
     }
 
-    // 1) Raw ground-plane offset from target (camX, 0, camZ)
+    // 1) Raw ground-plane offset from listener focal point (camX, 0, camZ)
     const dxG = wx - camFrame.camX;
     const dzG = wz - camFrame.camZ;
     const rx = dxG * camFrame.rightX + dzG * camFrame.rightZ;
@@ -198,9 +258,7 @@ export function createSpatialFrustum(ctx) {
     const rz = -fwd;
     const horizDist = Math.hypot(rx, rz);
 
-    // 2) Exact Elevation-Compensated Camera-Ray offset on plane y = wy!
-    //    Point (rayRefX, wy, rayRefZ) lies dead-center on the camera center ray (ndc = 0,0).
-    //    Eliminates the 467m jet / 255m heli isometric ground shift -> Doppler & proximity lock 1:1 with visuals!
+    // 2) Exact Elevation-Compensated Camera-Ray offset on plane y = wy
     const yShift = wy / camFrame.backY;
     const rayRefX = camFrame.camX + camFrame.backX * yShift;
     const rayRefZ = camFrame.camZ + camFrame.backZ * yShift;
@@ -211,30 +269,40 @@ export function createSpatialFrustum(ctx) {
     const rayRz = -rayFwd;
     const rayDist = Math.hypot(rayRx, rayRz);
 
-    // True 3D acoustic distance combining camera-ray lateral offset & virtual ear elevation difference
+    // 3D virtual-ear acoustic distance combining camera-ray lateral offset & ear altitude delta
     const dyEar = wy - camFrame.earY;
     const dist3D = Math.hypot(rayDist, dyEar);
 
-    // Pad NDC footprint by entity radius so wide objects (planes/trains) don't prematurely clip at screen edge
+    // Viewport footprint padding so wide vehicles/trains/jets lead in smoothly before screen center
     const padX = clamp(entityRadiusM / Math.max(camFrame.vw * 0.5, 16), 0.02, 0.45);
     const padY = clamp(entityRadiusM / Math.max(camFrame.vh * 0.5, 16), 0.02, 0.45);
     const outX = Math.max(0, Math.abs(ndcX) - (1.0 + padX));
     const outY = Math.max(0, Math.abs(ndcY) - (1.0 + padY));
-    const outsideNdc = inFront ? Math.hypot(outX, outY) : 4.0;
+    const outsideNdc = inFront ? Math.hypot(outX, outY) : 3.5;
 
-    const softEdge = Math.max(0.08, camFrame.frustumSoftEdge * extraMarginMul);
+    const softEdge = Math.max(0.10, camFrame.frustumSoftEdge * extraMarginMul);
     const frustumVis = inFront ? (1.0 - smoothstep(0.0, softEdge, outsideNdc)) : 0.0;
 
-    // Screen-center spotlight weighting (SimCity focal lens: tightens naturally as you zoom in!)
+    // Focal spotlight weighting (tightens naturally as you zoom into micro detail)
     const ndcRad = Math.hypot(ndcX * 0.82, ndcY);
-    const spotStrength = lerp(0.32, 0.72, smoothstep(0.28, 0.84, camFrame.zNorm));
+    const spotStrength = lerp(0.30, 0.70, smoothstep(0.28, 0.84, camFrame.zNorm));
     const focusW = 1.0 - smoothstep(0.16, 1.25, ndcRad) * spotStrength;
 
-    // True 3D HRTF Surround Direction on a 10m sphere around canonical listener (0,0,0) facing (0,0,-1)
-    const sx = clamp(ndcX * 1.18, -1.85, 1.85);
-    const sz = clamp(-0.42 - ndcY * 1.05, -1.65, 1.15);
-    const elevScale = Math.max(55, camFrame.earY * 1.05);
-    const sy = clamp(dyEar / elevScale, -0.58, 0.94);
+    // Hybrid World-Space + Screen-Coherent 3D HRTF Coordinates on canonical 10 m sphere:
+    // - True world-space horizontal vector in listener frame: (rayRx, rayRz) where -Z is ahead, +Z is behind
+    // - Blended smoothly with screen-coherent projection when inside the viewport so visual left/right
+    //   stays dead-accurate in both Ortho & Perspective while off-screen/behind-camera sources orbit smoothly in 360 deg.
+    const refSpan = Math.max(24, camFrame.vh * 0.52);
+    const worldX = rayRx / refSpan;
+    const worldZ = rayRz / refSpan - 0.28; // gentle forward diorama presence bias when centered overhead
+    const screenX = clamp(ndcX * 1.15, -1.85, 1.85);
+    const screenZ = clamp(-0.42 - ndcY * 1.02, -1.65, 1.15);
+    const screenBlend = inFront ? (0.48 * frustumVis) : 0.0;
+
+    const sx = lerp(worldX, screenX, screenBlend);
+    const sz = lerp(worldZ, screenZ, screenBlend);
+    const elevScale = Math.max(48, camFrame.earY * 1.05);
+    const sy = clamp(dyEar / elevScale, -0.62, 0.94);
 
     const mag = Math.hypot(sx, sy, sz) || 1;
     const R = 10.0;
@@ -259,7 +327,7 @@ export function createSpatialFrustum(ctx) {
 
   /**
    * Continuous closest-point projection along a full train consist [tailS .. headS].
-   * Eliminates 36 m blind spots on micro-zoom and computes local track curvature for flange squeal.
+   * Eliminates blind spots at micro-zoom and estimates local track curvature for flange squeal.
    */
   function projectConsistClosest(T, camFrame, pitch = 20.5) {
     const pl = T.c.pl;
@@ -274,7 +342,6 @@ export function createSpatialFrustum(ctx) {
     const sMax = Math.max(sHead, sTail);
     const span = Math.max(1, sMax - sMin);
 
-    // Coarse scan (~16m steps, 9..11 samples) followed by local refinement around best sample
     const nSamples = clamp(Math.ceil(span / 16) + 1, 5, 13);
     let bestS = sHead;
     let bestRayDist = 1e9;
@@ -284,7 +351,7 @@ export function createSpatialFrustum(ctx) {
       const s = sMin + (span * k) / (nSamples - 1);
       pl.atInto(s, _trTmpA);
       const ty = T.c.yAt ? (T.c.yAt(s) + 1.8) : defaultY;
-      const pr = projectEntity(_trTmpA[0], ty, _trTmpA[1], camFrame, 18, 1.12);
+      const pr = projectEntity(_trTmpA[0], ty, _trTmpA[1], camFrame, 18, 1.15);
       const sc = pr.frustumVis * pr.focusW / (1 + pr.rayDist * 0.008);
       if (sc > bestVisScore || (bestVisScore <= 0 && pr.rayDist < bestRayDist)) {
         bestVisScore = sc;
@@ -293,13 +360,13 @@ export function createSpatialFrustum(ctx) {
       }
     }
 
-    // Refine +/- 8m around bestS in 3 steps for sub-4m precision at 36x micro-zoom
+    // Sub-4 m refinement around bestS
     const stepRef = Math.min(10, span / Math.max(2, nSamples - 1));
     for (let r = -1; r <= 1; r += 2) {
       const s = clamp(bestS + r * stepRef * 0.5, sMin, sMax);
       pl.atInto(s, _trTmpA);
       const ty = T.c.yAt ? (T.c.yAt(s) + 1.8) : defaultY;
-      const pr = projectEntity(_trTmpA[0], ty, _trTmpA[1], camFrame, 18, 1.12);
+      const pr = projectEntity(_trTmpA[0], ty, _trTmpA[1], camFrame, 18, 1.15);
       const sc = pr.frustumVis * pr.focusW / (1 + pr.rayDist * 0.008);
       if (sc > bestVisScore) {
         bestVisScore = sc;
@@ -309,19 +376,18 @@ export function createSpatialFrustum(ctx) {
 
     pl.atInto(bestS, _trTmpA);
     const wy = T.c.yAt ? (T.c.yAt(bestS) + 1.8) : defaultY;
-    const pr = projectEntity(_trTmpA[0], wy, _trTmpA[1], camFrame, 20, 1.12, {});
+    const pr = projectEntity(_trTmpA[0], wy, _trTmpA[1], camFrame, 20, 1.15, {});
     const dirX = _trTmpA[2] * dir;
     const dirZ = _trTmpA[3] * dir;
 
-    // Estimate track curvature around bestS over +/- 14m window for realistic curve flange squeal
+    // Track curvature over +/- 14 m window for realistic flange squeal
     const sA = clamp(bestS - 14, 0, pl.L);
     const sB = clamp(bestS + 14, 0, pl.L);
     pl.atInto(sA, _trTmpA);
     pl.atInto(sB, _trTmpB);
     const cross = Math.abs(_trTmpA[2] * _trTmpB[3] - _trTmpA[3] * _trTmpB[2]);
-    const curvature = clamp(cross / Math.max(8, sB - sA) * 28, 0, 1);
+    const curvature = clamp((cross / Math.max(8, sB - sA)) * 28, 0, 1);
 
-    // Re-read exact bestS position after curvature check
     pl.atInto(bestS, _trTmpA);
     return {
       pr,
@@ -336,8 +402,11 @@ export function createSpatialFrustum(ctx) {
     };
   }
 
-  /** 3-tap building heightfield occlusion between entity (wx, wy, wz) and camera focus (camX, camZ). */
-  function sampleBuildingOcclusion(wx, wy, wz, camFrame) {
+  /** Delegates to cached Fresnel spatial acoustic occlusion solver when available; clean fallback otherwise. */
+  function sampleBuildingOcclusion(wx, wy, wz, camFrame, profile = 'standard') {
+    if (_occlusion) {
+      return _occlusion.sampleOcclusion(wx, wy, wz, camFrame, profile);
+    }
     const WF = ctx.WF;
     if (!WF || !WF.H || !WF.gw || !WF.gh || wy > 95) return 0;
     const { SX0, SZ0, SW, SD } = ctx;
@@ -359,7 +428,7 @@ export function createSpatialFrustum(ctx) {
     return occ * smoothstep(0.28, 0.70, camFrame.zNorm);
   }
 
-  /** Sample surrounding skyscraper canyon height for urban reverb & Venturi wind. */
+  /** Sample surrounding building canyon height for reverb and Venturi wind. */
   function sampleCanyonHeight(x, z) {
     const WF = ctx.WF;
     if (!WF || !WF.H || !WF.gw || !WF.gh) return 12;
@@ -379,14 +448,15 @@ export function createSpatialFrustum(ctx) {
     return (sum / cnt) * 0.6 + maxH * 0.28;
   }
 
-  /** Physical Direct-to-Reverb ratio: close focal micro objects stay dry/crisp, distant/occluded sounds carry canyon tail. */
-  function computeReverbSend(normDist, occlusion, canyonH, isNight) {
+  /** Direct-to-Reverb send scaled by normalized distance, occlusion, canyon geometry, and space profile. */
+  function computeReverbSend(normDist, occlusion, canyonH, isNight, spaceBoost = 0) {
     const canyonK = clamp((canyonH - 12) / 55, 0, 1);
-    const base = lerp(0.09, 0.54, clamp(normDist * 0.72 + occlusion * 0.45, 0, 1));
-    return clamp(base * (0.75 + canyonK * 0.55) + (isNight ? 0.12 : 0), 0.08, 0.78);
+    const base = lerp(0.08, 0.56, clamp(normDist * 0.72 + occlusion * 0.45, 0, 1));
+    return clamp(base * (0.72 + canyonK * 0.55) + spaceBoost * 0.22 + (isNight ? 0.10 : 0), 0.06, 0.84);
   }
 
   return {
+    setOcclusionSolver,
     captureCamFrame,
     projectEntity,
     projectConsistClosest,

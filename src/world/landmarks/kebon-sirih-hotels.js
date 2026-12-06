@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoOnEdge, mountLogoOnFrame, mountLogoFlushOnRing, pickEdgeFacing } from './official-logos.js';
+import { put3DTextOnRing, mk3DChannelMat } from './text-3d.js';
 
 /**
  * Curated metadata & real-world heights for Wave 4: Kebon Sirih Media Hub,
@@ -17,7 +18,7 @@ export const KEBON_SIRIH_HOTELS_CURATION = {
   w121706082:  { n: 'Ascott Jakarta (Kebon Kacang)', h: 88, st: 3, t: 'hotel', own: true, note: 'Ascott Jakarta (Jl. Kebon Kacang Raya No. 2): menara serviced-residence mewah sampanye-kaca bertingkat & logo resmi The Ascott.' },
   w668630194:  { n: 'ibis Styles Jakarta Tanah Abang', h: 63, st: 3, t: 'hotel', own: true, note: 'ibis Styles Jakarta Tanah Abang (Jl. H. Fachrudin): fasad blok geometris modern beraksen warna hijau-kuning-koral terinspirasi pasar tekstil & logo resmi ibis Styles.' },
   w668630195:  { n: 'Midpoint Place Tanah Abang', h: 84, st: 3, t: 'office', own: true, note: 'Midpoint Place (Jl. H. Fachrudin No. 26): menara perkantoran & gaya hidup kaca perak-biru berdampingan dengan ibis Styles Tanah Abang.' },
-  w156926457:  { n: 'Aston Kartika Grogol Hotel & Conference Center', h: 70, st: 3, t: 'hotel', own: true, note: 'Aston Kartika Grogol Hotel (Jl. Kyai Tapa): menara hotel putih-perunggu ramping, podium ballroom konferensi, & logo resmi Aston.' },
+  /* Aston Kartika Grogol (w156926457) dikelola tunggal di osm-buildings.js + grogol-trisakti-untar.js (nol duplikasi/overlap logo!) */
   w1533737142: { n: 'Fairfield by Marriott Jakarta Soekarno-Hatta / Slipi', h: 77, st: 3, t: 'hotel', own: true, note: 'Fairfield Inn Slipi (Jl. Letjen S. Parman): menara hotel modern kaca-pasir hangat bermahkota biru navy & logo resmi Fairfield by Marriott.' },
   w155112976:  { n: 'Morrissey Hotel Residences Menteng', h: 28, st: 3, t: 'hotel', own: true, note: 'Morrissey Hotel Menteng (Jl. K.H. Wahid Hasyim No. 70): hotel butik loft industrial bata merah ekspos, rangka baja hitam, & balkon Juliet.' },
   w120827522:  { n: 'All Seasons Jakarta Thamrin', h: 48, st: 3, t: 'hotel', own: true, note: 'All Seasons Thamrin (Jl. Talang Betutu, Dukuh Atas): fasad putih-modern beraksen hijau limau khas Accor & mahkota LED hijau.' },
@@ -267,11 +268,22 @@ export function initKebonSirihHotels(ctx) {
 
   addDet('w127341869', ({ r, fid, ring, cx, cz, scaleR }) => {
     const H = 74;
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.005)], 0, 2.2), fid);
-    LMK.put(matMncBlueG,  ext([scaleR(ring, 0.980)], 2.2, H - 3.5), fid);
-    for (let y = 2.2; y < H - 3.5; y += 3.7) LMK.put(matPureWhite, ext([scaleR(ring, 1.002)], y, y + 1.85), fid);
-    LMK.put(matTelRed,    ext([scaleR(ring, 1.012)], H - 3.5, H + 0.5), fid);
-    LMK.put(spireM, cyl(cx, cz, H + 0.5, 22.0, 0.45, 0.10, 6), fid);
+    const matTelWhite3D = mk3DChannelMat(patch, rep, 'ksTelW3D', 0xffffff, 'vec3(1.15, 1.15, 1.15)', { dayGlow: 0.24, nightGlow: 1.85 });
+    LMK.put(matDarkSte,   ext([scaleR(ring, 1.008)], 0, 5.2), fid);
+    LMK.put(matMncBlueG,  ext([scaleR(ring, 0.980)], 5.2, H - 4.2), fid);
+    for (let y = 5.2; y < H - 4.8; y += 3.85) LMK.put(matPureWhite, ext([scaleR(ring, 0.996)], y, y + 0.88), fid);
+    for (const e of edges(ring, 8)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+      for (let s = 2.0; s < e.l - 1.4; s += 3.6) LMK.put(matAluSilv, box(e.fr, s, -0.28 * outS, 5.2, 0.44, H - 9.4, 0.54), fid);
+    }
+    LMK.put(matTelRed,    ext([scaleR(ring, 1.014)], H - 4.2, H + 0.2), fid);
+    LMK.put(matIvory,     ext([scaleR(ring, 0.990)], H - 0.4, H + 0.35), fid);
+    LMK.put(matDarkSte,   ext([scaleR(ring, 0.55)],  H + 0.35, H + 3.4), fid);
+    LMK.put(matTelRed,    cyl(cx, cz, H + 3.4, 18.0, 0.45, 0.14, 6), fid);
+    LMK.put(matPureWhite, cyl(cx, cz, H + 10.0, 5.5, 0.34, 0.26, 6), fid);
+    put3DTextOnRing(LMK, edges, matTelWhite3D, 'TELKOM', scaleR(ring, 1.014), cx, cz, 0, -1, H - 3.25, 2.15, 0.42, fid, { minL: 10, wallOff: 0.06, embed: 0.28 });
+    put3DTextOnRing(LMK, edges, matTelWhite3D, 'TELKOM', scaleR(ring, 1.014), cx, cz, 0,  1, H - 3.25, 2.15, 0.42, fid, { minL: 10, wallOff: 0.06, embed: 0.28 });
   });
 
   /* ============================================================================
@@ -421,21 +433,7 @@ export function initKebonSirihHotels(ctx) {
     LMK.put(matAluSilv,  ext([scaleR(ring, 1.008)], H - 3.2, H + 0.4), fid);
   });
 
-  /* 5C) Aston Kartika Grogol (w156926457, 70 m) & Fairfield Inn Slipi (w1533737142, 77 m) */
-  addDet('w156926457', ({ r, fid, ring, cx, cz, scaleR }) => {
-    const H = 70;
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.005)], 0, 10), fid);
-    LMK.put(matHotWarmG,  ext([scaleR(ring, 0.980)], 10, H - 4.8), fid);
-    for (let y = 10; y < H - 4.8; y += 3.4) LMK.put(matPureWhite, ext([scaleR(ring, 1.002)], y, y + 1.65), fid);
-    LMK.put(w1Bronze, ext([scaleR(ring, 1.012)], H - 4.8, H + 0.5), fid);
-    const sAst = mkOfficialLogoMat(ctx, 'aston', {
-      mode: 'fascia', bg: '#1e1b18', forceMonoColor: '#f2d998', accent: '#c9a24b',
-      wPx: 1024, hPx: 280, glowCol: 'vec3(1.12, 0.96, 0.62)', nightGain: 2.0,
-    });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.012), cx, cz, 0, -1, H - 2.3, 19, 4.4, sAst, {
-      minL: 12, backing: { mat: w1Bronze, fid }, label: 'Aston_Kartika',
-    });
-  });
+  /* 5C) Fairfield Inn Slipi (w1533737142, 77 m — Aston Kartika w156926457 dipindah tunggal ke grogol-trisakti-untar.js!) */
   addDet('w1533737142', ({ r, fid, ring, cx, cz, scaleR }) => {
     const H = 77;
     LMK.put(matAndesite, ext([scaleR(ring, 1.005)], 0, 10), fid);

@@ -6,33 +6,57 @@ import crypto from 'node:crypto';
 /**
  * Build-Time Jakarta Parcel Metadata & Site Surface Trim-Sheet Compiler.
  * Outputs isolated artifacts under public/compiled/ so it never collides with compile-world.mjs:
- *  - public/compiled/parcels.bin.gz    : 16 bytes/building packed frontage, setback, side clearance, corner, road class & age seed
- *  - public/compiled/site-trim.bin.gz  : 1024x1024 RGBA8 albedo + 1024x1024 RGBA8 PBR [bump, rough, metal, ao] 2x2 tileable site trim sheet
+ *  - public/compiled/parcels.bin.gz    : JKP2 header (8B) + 20 bytes/building (collision-free 64-bit lo32+hi32 hash + frontage, setback, side clearance, corner, road class & age seed)
+ *  - public/compiled/site-trim.bin.gz  : 512x512 RGBA8 albedo + 512x512 RGBA8 PBR [bump, rough, metal, ao] 2x2 tileable site trim sheet (256x256 per tile)
  *  - public/compiled/parcels-meta.json : manifest & SHA256 cache guard
  */
 
 const DATA_PATH = 'public/data/jakpus.json.gz';
+const SCRIPT_PATH = 'scripts/compile-parcels.mjs';
 const OUT_DIR = 'public/compiled';
 const META_PATH = path.join(OUT_DIR, 'parcels-meta.json');
 const PARCELS_PATH = path.join(OUT_DIR, 'parcels.bin.gz');
 const TRIM_PATH = path.join(OUT_DIR, 'site-trim.bin.gz');
-const VERSION = 1;
+const PARCEL_MAGIC = 0x32504b4a; // 'JKP2' little-endian
+const VERSION = 2;
+const HEADER_BYTES = 8;
+const RECORD_STRIDE = 20;
+
+const ifStale = process.argv.includes('--if-stale');
+if (ifStale && fs.existsSync(META_PATH) && fs.existsSync(PARCELS_PATH) && fs.existsSync(TRIM_PATH)) {
+  try {
+    const prev = JSON.parse(fs.readFileSync(META_PATH, 'utf8'));
+    if (prev.version === VERSION && prev.parcels?.collisions === 0 && prev.parcels?.stride === RECORD_STRIDE) {
+      const dataMtime = fs.statSync(DATA_PATH).mtimeMs;
+      const scriptMtime = fs.statSync(SCRIPT_PATH).mtimeMs;
+      const parcelsMtime = fs.statSync(PARCELS_PATH).mtimeMs;
+      const trimMtime = fs.statSync(TRIM_PATH).mtimeMs;
+      const newestInput = Math.max(dataMtime, scriptMtime);
+      if (parcelsMtime >= newestInput && trimMtime >= scriptMtime) {
+        console.log('[compile-parcels] Up-to-date (mtime fresh), skipping.');
+        process.exit(0);
+      }
+    }
+  } catch (_) {}
+}
 
 const jakpusGz = fs.readFileSync(DATA_PATH);
 const hash = crypto.createHash('sha256').update(jakpusGz);
-hash.update(fs.readFileSync('scripts/compile-parcels.mjs'));
+hash.update(fs.readFileSync(SCRIPT_PATH));
 const sha256 = hash.digest('hex');
 
-if (process.argv.includes('--if-stale') && fs.existsSync(META_PATH)) {
+if (ifStale && fs.existsSync(META_PATH)) {
   try {
     const prev = JSON.parse(fs.readFileSync(META_PATH, 'utf8'));
     if (
       prev.version === VERSION &&
       prev.sha256 === sha256 &&
+      prev.parcels?.collisions === 0 &&
+      prev.parcels?.stride === RECORD_STRIDE &&
       fs.existsSync(PARCELS_PATH) &&
       fs.existsSync(TRIM_PATH)
     ) {
-      console.log('[compile-parcels] Up-to-date, skipping.');
+      console.log('[compile-parcels] Up-to-date (sha256 match), skipping.');
       process.exit(0);
     }
   } catch (_) {}
@@ -47,6 +71,26 @@ function fnv1a32(str) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 16777619) >>> 0;
   }
+  return h >>> 0;
+}
+
+function murmur3_32(str, seed = 0x9e3779b1) {
+  let h = seed >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    let k = str.charCodeAt(i);
+    k = Math.imul(k, 0xcc9e2d51) >>> 0;
+    k = ((k << 15) | (k >>> 17)) >>> 0;
+    k = Math.imul(k, 0x1b873593) >>> 0;
+    h ^= k;
+    h = ((h << 13) | (h >>> 19)) >>> 0;
+    h = (Math.imul(h, 5) + 0xe6546b64) >>> 0;
+  }
+  h ^= str.length;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
   return h >>> 0;
 }
 
@@ -228,22 +272,32 @@ function compileParcels(RAW) {
     return best;
   }
 
-  // 3) Pack 16 bytes per building
-  const stride = 16;
-  const buf = new ArrayBuffer(parsed.length * stride);
+  // 3) Pack 8-byte JKP2 header + 20 bytes per building (collision-free 64-bit lo32+hi32 hash)
+  const stride = RECORD_STRIDE;
+  const buf = new ArrayBuffer(HEADER_BYTES + parsed.length * stride);
   const dv = new DataView(buf);
+  dv.setUint32(0, PARCEL_MAGIC, true);
+  dv.setUint16(4, VERSION, true);
+  dv.setUint16(6, stride, true);
+  const idSeenCount = new Map();
   const hashSeen = new Set();
-  let collisions = 0, nCorner = 0, nTouchRow = 0, nForecourt = 0, nStandalone = 0;
+  let collisions = 0, dupIds = 0, nCorner = 0, nTouchRow = 0, nForecourt = 0, nStandalone = 0;
 
   for (let i = 0; i < parsed.length; i++) {
     const b = parsed[i];
     const r = b.r;
     const rg = b.ring;
     const n = rg.length;
-    const idStr = String(r.id);
-    const idHash = fnv1a32(idStr);
-    if (hashSeen.has(idHash)) collisions++;
-    else hashSeen.add(idHash);
+    const baseId = String(r.id);
+    const seenN = idSeenCount.get(baseId) || 0;
+    idSeenCount.set(baseId, seenN + 1);
+    const idStr = seenN === 0 ? baseId : `${baseId}#${seenN}`;
+    if (seenN > 0) dupIds++;
+    const idLo = fnv1a32(idStr);
+    const idHi = murmur3_32(idStr);
+    const key64 = (BigInt(idHi) << 32n) | BigInt(idLo);
+    if (hashSeen.has(key64)) collisions++;
+    else hashSeen.add(key64);
 
     // Score each edge for TRUE road-facing candidacy (normal approaches road + edge aligns with road tangent!)
     let bestK = 255, bestScore = 1e9, bestClr = 999, bestCls = 0, bestLen = 0, bestN = [0, 0], bestT = [1, 0], bestA = null, bestRT = [1, 0];
@@ -361,7 +415,7 @@ function compileParcels(RAW) {
       (isStandalone ? 16 : 0);
 
     // Deterministic context-weighted maintenance/renovation age (0 = fresh renovated, 255 = heavily weathered)
-    const rawH = ((idHash * 2654435761) >>> 0) / 4294967296;
+    const rawH = (((idLo ^ idHi) * 2654435761) >>> 0) / 4294967296;
     const h = +r.h || 4;
     let ageBias = 0.42;
     if (h >= 36) ageBias = 0.22; // modern towers cleaner
@@ -369,31 +423,36 @@ function compileParcels(RAW) {
     else if (bestCls >= 4) ageBias = 0.34; // arterial fronts renovated more frequently
     const ageVal = Math.max(0, Math.min(255, Math.round((rawH * 0.65 + ageBias * 0.35) * 255)));
 
-    const off = i * stride;
-    dv.setUint32(off, idHash, true);
-    dv.setUint8(off + 4, bestK);
-    dv.setUint8(off + 5, secK);
-    dv.setUint16(off + 6, frontCm, true);
-    dv.setUint8(off + 8, sideLDm);
-    dv.setUint8(off + 9, sideRDm);
-    dv.setUint8(off + 10, bestCls);
-    dv.setUint8(off + 11, flags);
-    dv.setUint8(off + 12, ageVal);
-    dv.setUint8(off + 13, lenDm);
-    dv.setUint16(off + 14, Math.min(65535, secClr), true);
+    const off = HEADER_BYTES + i * stride;
+    dv.setUint32(off, idLo, true);
+    dv.setUint32(off + 4, idHi, true);
+    dv.setUint8(off + 8, bestK);
+    dv.setUint8(off + 9, secK);
+    dv.setUint16(off + 10, frontCm, true);
+    dv.setUint8(off + 12, sideLDm);
+    dv.setUint8(off + 13, sideRDm);
+    dv.setUint8(off + 14, bestCls);
+    dv.setUint8(off + 15, flags);
+    dv.setUint8(off + 16, ageVal);
+    dv.setUint8(off + 17, lenDm);
+    dv.setUint16(off + 18, Math.min(65535, secClr), true);
+  }
+
+  if (collisions > 0) {
+    throw new Error(`[compile-parcels] Unexpected 64-bit hash collision count: ${collisions}`);
   }
 
   const gz = zlib.gzipSync(Buffer.from(buf), { level: 9 });
   fs.writeFileSync(PARCELS_PATH, gz);
   console.log(
-    `[compile-parcels] parcels.bin.gz: ${parsed.length} bldgs, ${(gz.length / 1024).toFixed(1)} KB ` +
-    `(corner=${nCorner}, row=${nTouchRow}, forecourt=${nForecourt}, standalone=${nStandalone}, hashColl=${collisions}) in ${Math.round(performance.now() - t0)} ms`
+    `[compile-parcels] parcels.bin.gz (JKP2, 64-bit hash): ${parsed.length} bldgs, ${(gz.length / 1024).toFixed(1)} KB ` +
+    `(corner=${nCorner}, row=${nTouchRow}, forecourt=${nForecourt}, standalone=${nStandalone}, dupOsmParts=${dupIds}, hashColl=${collisions}) in ${Math.round(performance.now() - t0)} ms`
   );
-  return { count: parsed.length, stride, collisions, bytesGz: gz.length };
+  return { count: parsed.length, stride, hashBits: 64, dupOsmParts: dupIds, collisions, bytesGz: gz.length };
 }
 
 /**
- * Bake 1024x1024 2x2 Tileable Jakarta Site Surface Trim Sheet (Albedo RGBA8 + PBR [bump, rough, metal, ao] RGBA8):
+ * Bake 512x512 2x2 Tileable Jakarta Site Surface Trim Sheet (256x256 per tile; Albedo RGBA8 + PBR [bump, rough, metal, ao] RGBA8):
  *   Tile (0,0) = Interlocking Grey Conblock Paving (herringbone/running bond 20x10cm + sand joints + subtle moss/dust)
  *   Tile (1,0) = Brushed Concrete Apron + 1.5m Expansion Joints + Hairline Cracks + Oil/Grease Weathering
  *   Tile (0,1) = Weathered Commercial Parking Asphalt + Aggregate Patches + Subtle Tire Wear
@@ -401,10 +460,11 @@ function compileParcels(RAW) {
  */
 function compileSiteTrimSheet() {
   const t0 = performance.now();
-  const S = 512;
+  const W = 1024;
+  const H = 512;
   const T = 256;
-  const alb = new Uint8Array(S * S * 4);
-  const pbr = new Uint8Array(S * S * 4);
+  const alb = new Uint8Array(W * H * 4);
+  const pbr = new Uint8Array(W * H * 4);
 
   const ph = (ix, iy, p) => {
     const x = ((ix % p) + p) % p;
@@ -425,7 +485,7 @@ function compileSiteTrimSheet() {
     pvn(u, v, p0) * 0.52 + pvn(u, v, p0 * 2) * 0.28 + pvn(u, v, p0 * 4) * 0.13 + pvn(u, v, p0 * 8) * 0.07;
 
   const setPx = (x, y, r, g, b, a, bump, rough, metal, ao) => {
-    const o = (y * S + x) * 4;
+    const o = (y * W + x) * 4;
     alb[o] = Math.max(0, Math.min(255, Math.round(r * 255)));
     alb[o + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
     alb[o + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
@@ -443,7 +503,7 @@ function compileSiteTrimSheet() {
       const grit = pvn(u, v, 64) * 0.6 + pvn(u, v, 128) * 0.4;
       const macro = fbm(u, v, 4);
 
-      // TILE (0, 0): Jakarta Interlocking Conblock Paving (16 x 32 running brick grid over 4x4m tile -> 25x12.5cm pavers)
+      // TILE (0, 0) [idx 0]: Jakarta Interlocking Conblock Paving
       {
         const rows = 32, cols = 16;
         const ry = Math.floor(v * rows);
@@ -451,13 +511,13 @@ function compileSiteTrimSheet() {
         const fu = (u * cols + shift) % 1;
         const fv = (v * rows) % 1;
         const cx = Math.floor(u * cols + shift) % cols;
-        const edgeU = Math.min(fu, 1 - fu) * (1 / cols) * 4.0; // meters
+        const edgeU = Math.min(fu, 1 - fu) * (1 / cols) * 4.0;
         const edgeV = Math.min(fv, 1 - fv) * (1 / rows) * 4.0;
         const joint = Math.min(edgeU, edgeV);
         const isJoint = joint < 0.011 ? 1 - joint / 0.011 : 0;
         const bevel = Math.min(1, joint / 0.022);
         const bVar = ph(cx, ry, 32);
-        const warm = bVar < 0.14 ? 1 : 0; // occasional terracotta-tinted conblock paver accent
+        const warm = bVar < 0.14 ? 1 : 0;
         const dirt = Math.max(0, (macro - 0.45) * 1.4);
         const moss = Math.max(0, (fbm(u + 0.3, v + 0.7, 6) - 0.62) * 2.2) * isJoint;
         let r = (warm ? 0.61 : 0.55) + (bVar - 0.5) * 0.09 + (grit - 0.5) * 0.06 - dirt * 0.09;
@@ -472,7 +532,7 @@ function compileSiteTrimSheet() {
         setPx(tx, ty, r, g, b, 1, bump, rough, 0.02, ao);
       }
 
-      // TILE (1, 0): Brushed Concrete Apron + Expansion Joints + Cracks + Oil Stains
+      // TILE (1, 0) [idx 1]: Brushed Concrete Apron + Expansion Joints + Cracks + Oil Stains
       {
         const expU = Math.min(Math.abs(((u * 2) % 1) - 0.5), 0.5);
         const expV = Math.min(Math.abs(((v * 2) % 1) - 0.5), 0.5);
@@ -492,7 +552,7 @@ function compileSiteTrimSheet() {
         setPx(T + tx, ty, r, g, b, 1, bump, rough, 0.02, ao);
       }
 
-      // TILE (0, 1): Weathered Commercial Parking Asphalt + Aggregate Patches + Subtle Tire Wear
+      // TILE (2, 0) [idx 2]: Weathered Commercial Parking Asphalt + Aggregate Patches + Tire Wear
       {
         const patch = fbm(u + 0.25, v + 0.55, 3);
         const isPatch = patch > 0.63 ? Math.min(1, (patch - 0.63) * 8.0) : 0;
@@ -503,13 +563,12 @@ function compileSiteTrimSheet() {
         const bump = Math.max(0, 0.52 + (agg - 0.5) * 0.34 - isPatch * 0.08);
         const rough = Math.max(0.42, Math.min(0.94, 0.78 - isPatch * 0.12 - wear * 0.14 + (agg - 0.5) * 0.12));
         const ao = Math.max(0.55, 0.88 - (0.5 - agg) * 0.16);
-        setPx(tx, T + ty, r, g, b, 1, bump, rough, 0.02, ao);
+        setPx(T * 2 + tx, ty, r, g, b, 1, bump, rough, 0.02, ao);
       }
 
-      // TILE (1, 1): Stamped Granite Drop-Off Cobble & Concrete Gutter Slab + Cast-Iron Slotted Grate Strip (v > 0.78)
+      // TILE (3, 0) [idx 3]: Stamped Granite Drop-Off Cobble + Cast-Iron Slotted Grate Strip (v > 0.76)
       {
         if (v > 0.76) {
-          // Cast-iron roadside drain grate band along outer edge (got!)
           const lv = (v - 0.76) / 0.24;
           const border = lv < 0.12 || lv > 0.88 ? 1 : 0;
           const slotU = (u * 24) % 1;
@@ -518,9 +577,8 @@ function compileSiteTrimSheet() {
           const r = isBar ? (0.28 + rust * 0.18 + (grit - 0.5) * 0.05) : 0.05;
           const g = isBar ? (0.29 + rust * 0.07 + (grit - 0.5) * 0.05) : 0.05;
           const b = isBar ? (0.31 - rust * 0.04 + (grit - 0.5) * 0.05) : 0.06;
-          setPx(T + tx, T + ty, r, g, b, 1, isBar ? 0.78 : 0.08, isBar ? 0.44 + rust * 0.28 : 0.92, isBar ? 0.62 - rust * 0.25 : 0.0, isBar ? 0.88 : 0.25);
+          setPx(T * 3 + tx, ty, r, g, b, 1, isBar ? 0.78 : 0.08, isBar ? 0.44 + rust * 0.28 : 0.92, isBar ? 0.62 - rust * 0.25 : 0.0, isBar ? 0.88 : 0.25);
         } else {
-          // Dark basalt/granite stamped cobble for apartment drop-off & luxury hotel forecourt
           const rows = 20, cols = 20;
           const ry = Math.floor((v / 0.76) * rows);
           const shift = (ry & 1) * 0.5;
@@ -536,7 +594,82 @@ function compileSiteTrimSheet() {
           const bump = Math.max(0, 0.72 * (1 - isJ * 0.70) + (grit - 0.5) * 0.14);
           const rough = Math.min(0.92, 0.58 + isJ * 0.28 + (grit - 0.5) * 0.10);
           const ao = Math.max(0.45, 0.92 - isJ * 0.42);
-          setPx(T + tx, T + ty, r, g, b, 1, bump, rough, 0.04, ao);
+          setPx(T * 3 + tx, ty, r, g, b, 1, bump, rough, 0.04, ao);
+        }
+      }
+
+      // TILE (0, 1) [idx 4]: Lush Tropical Lawn Turf (multi-tone blades, organic clumping, matte)
+      {
+        const clump = fbm(u + 0.13, v + 0.41, 6);
+        const blades = pvn(u, v, 72) * 0.55 + pvn(u * 1.7, v * 1.7, 128) * 0.45;
+        const drySpot = Math.max(0, (macro - 0.62) * 2.1);
+        const r = 0.26 + clump * 0.14 + (blades - 0.5) * 0.08 + drySpot * 0.14;
+        const g = 0.44 + clump * 0.16 + (blades - 0.5) * 0.10 + drySpot * 0.04;
+        const b = 0.18 + clump * 0.07 + (blades - 0.5) * 0.05;
+        const bump = Math.max(0.15, Math.min(0.98, 0.45 + blades * 0.48));
+        const rough = Math.max(0.84, Math.min(0.96, 0.88 + (1 - blades) * 0.06));
+        const ao = Math.max(0.55, 0.76 + blades * 0.24);
+        setPx(tx, T + ty, r, g, b, 1, bump, rough, 0.0, ao);
+      }
+
+      // TILE (1, 1) [idx 5]: Rich Tropical Garden Soil & Bark Mulch
+      {
+        const humus = fbm(u + 0.71, v + 0.19, 8);
+        const chip = pvn(u * 2.2, v * 0.9, 44);
+        const speck = pvn(u, v, 112);
+        const dark = Math.max(0, 0.5 - humus) * 0.35;
+        const r = 0.33 + (humus - 0.5) * 0.11 + (chip - 0.5) * 0.09 - dark * 0.12;
+        const g = 0.27 + (humus - 0.5) * 0.09 + (chip - 0.5) * 0.07 - dark * 0.10;
+        const b = 0.19 + (humus - 0.5) * 0.07 + (chip - 0.5) * 0.05 - dark * 0.08;
+        const bump = Math.max(0.10, Math.min(0.96, 0.38 + chip * 0.42 + (speck - 0.5) * 0.24));
+        const rough = Math.max(0.86, Math.min(0.97, 0.90 + (1 - speck) * 0.06));
+        const ao = Math.max(0.45, 0.70 + humus * 0.28);
+        setPx(T + tx, T + ty, r, g, b, 1, bump, rough, 0.0, ao);
+      }
+
+      // TILE (2, 1) [idx 6]: Crushed Drainage Gravel (Batu Koral)
+      {
+        const gx = u * 24, gy = v * 24;
+        const ix = Math.floor(gx), iy = Math.floor(gy);
+        let dMin = 9, stoneH = 0.5;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const cx = ix + dx, cy = iy + dy;
+            const jx = cx + 0.2 + 0.6 * ph(cx, cy, 24);
+            const jy = cy + 0.2 + 0.6 * ph(cy + 7, cx + 13, 24);
+            const d = Math.hypot(gx - jx, gy - jy);
+            if (d < dMin) { dMin = d; stoneH = ph(cx + 3, cy + 19, 24); }
+          }
+        }
+        const facet = Math.max(0, 1 - dMin * 1.35);
+        const shade = 0.42 + (stoneH - 0.5) * 0.18 + (grit - 0.5) * 0.06;
+        const r = shade * (0.98 + 0.06 * stoneH) * (0.72 + 0.28 * facet);
+        const g = shade * 0.98 * (0.72 + 0.28 * facet);
+        const b = shade * (0.94 - 0.04 * stoneH) * (0.72 + 0.28 * facet);
+        const bump = Math.max(0.12, 0.22 + facet * 0.72);
+        const rough = Math.max(0.80, Math.min(0.94, 0.84 + (1 - facet) * 0.08));
+        const ao = Math.max(0.42, 0.58 + facet * 0.40);
+        setPx(T * 2 + tx, T + ty, r, g, b, 1, bump, rough, 0.02, ao);
+      }
+
+      // TILE (3, 1) [idx 7]: Perforated Grass-Block / Stepping Paver (Grassblock)
+      {
+        const cells = 8;
+        const fu = (u * cells) % 1, fv = (v * cells) % 1;
+        const cx = Math.floor(u * cells), cy = Math.floor(v * cells);
+        const holeU = Math.abs(fu - 0.5), holeV = Math.abs(fv - 0.5);
+        const inGrass = holeU < 0.26 && holeV < 0.26;
+        if (inGrass) {
+          const blades = pvn(u, v, 84);
+          const r = 0.25 + (blades - 0.5) * 0.09;
+          const g = 0.45 + (blades - 0.5) * 0.12;
+          const b = 0.18 + (blades - 0.5) * 0.05;
+          setPx(T * 3 + tx, T + ty, r, g, b, 1, 0.35 + blades * 0.25, 0.90, 0.0, 0.72);
+        } else {
+          const seam = Math.min(Math.min(fu, 1 - fu), Math.min(fv, 1 - fv)) < 0.045 ? 1 : 0;
+          const tone = 0.58 + (ph(cx, cy, 8) - 0.5) * 0.08 + (grit - 0.5) * 0.06;
+          const cVal = tone * (1 - seam * 0.35);
+          setPx(T * 3 + tx, T + ty, cVal * 1.01, cVal, cVal * 0.96, 1, seam ? 0.35 : 0.78, seam ? 0.92 : 0.80, 0.02, seam ? 0.55 : 0.92);
         }
       }
     }
@@ -547,8 +680,8 @@ function compileSiteTrimSheet() {
   combined.set(pbr, alb.length);
   const gz = zlib.gzipSync(combined, { level: 9 });
   fs.writeFileSync(TRIM_PATH, gz);
-  console.log(`[compile-parcels] site-trim.bin.gz (${S}x${S} alb+pbr): ${(gz.length / 1024).toFixed(1)} KB in ${Math.round(performance.now() - t0)} ms`);
-  return { size: S, tiles: 4, bytesGz: gz.length };
+  console.log(`[compile-parcels] site-trim.bin.gz (${W}x${H} 8-tile alb+pbr): ${(gz.length / 1024).toFixed(1)} KB in ${Math.round(performance.now() - t0)} ms`);
+  return { w: W, h: H, cols: 4, rows: 2, size: H, tiles: 8, bytesGz: gz.length };
 }
 
 const RAW = JSON.parse(zlib.gunzipSync(jakpusGz).toString());

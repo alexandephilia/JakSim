@@ -18,18 +18,23 @@ import { initPodomoroCity } from './world/landmarks/podomoro-city.js';
 import { initCentralPark } from './world/landmarks/central-park.js';
 import { initHeritageNorthWest } from './world/landmarks/heritage-north-west.js';
 import { initTamanAnggrekTrisakti } from './world/landmarks/taman-anggrek-trisakti.js';
+import { initTomangRayaCorridor } from './world/landmarks/tomang-raya-corridor.js';
+import { initGrogolTrisaktiUntar } from './world/landmarks/grogol-trisakti-untar.js';
 import { initTanahAbangSlipi } from './world/landmarks/tanah-abang-slipi.js';
 import { initRoxyGrogol } from './world/landmarks/roxy-grogol.js';
 import { initMonasParkAndBI } from './world/landmarks/monas-park-bi.js';
 import { initMonasSouthAndRing } from './world/landmarks/monas-south-ring.js';
+import { initPejambonRspadKkp } from './world/landmarks/pejambon-rspad-kkp.js';
 import { initThamrinNineHI } from './world/landmarks/thamrin-nine-hi.js';
 import { initThamrinCorridor } from './world/landmarks/thamrin-corridor.js';
+import { initThamrinCfdShowcase } from './world/landmarks/thamrin-cfd-showcase.js';
 import { initKebonSirihHotels } from './world/landmarks/kebon-sirih-hotels.js';
 import { initSenayanGbkDpr } from './world/landmarks/senayan-gbk-dpr.js';
 import { initScbdSemanggi } from './world/landmarks/scbd-semanggi.js';
 import { initBlokmCswMbloc } from './world/landmarks/blokm-csw-mbloc.js';
 import { initSudirmanKuninganGatsu } from './world/landmarks/sudirman-kuningan-gatsu.js';
 import { initSemanggiQuadrant } from './world/landmarks/semanggi-quadrant.js';
+import { initJakartaNotableMalls } from './world/landmarks/jakarta-notable-malls.js';
 import { initJakselEnvDetails } from './world/streetscape/jaksel-env-details.js';
 import { initMonasHeroCore, initMonasHIPlazas } from './world/landmarks/monas-hi-plazas.js';
 import { initVegetationAndBakes } from './world/vegetation/trees-wind-bakes.js';
@@ -139,8 +144,8 @@ async function boot() {
     /* Build 100% of Monas Hero Core + Istana + Katedral + Istiqlal + Banteng + Bundaran HI Plaza in Stage 0
        so Tugu Monas 132m, Silang Monas, Reflecting Pools, Istiqlal Minaret/Dome & HI appear INSTANTLY on Frame 1! */
     initIstanaMA(ctx);
-    initKatedralIstiqlalHI(ctx);
     initBantengWave1(ctx);
+    initKatedralIstiqlalHI(ctx);
     initMonasHeroCore(ctx);
     if (ctx.LMK?.bins?.size) ctx.LMK.flush();
   });
@@ -151,6 +156,7 @@ async function boot() {
   await step('skyWeather', () => initSkyWeather(ctx));
   await step('postPipeline', () => initPostPipeline(ctx));
   await step('cameraHud', () => initCameraPickingHud(ctx));
+  await step('audio', () => initAudio(ctx));
   await step('shadowsWindAQ', () => initShadowsWindAQ(ctx));
   await step('frameLoop', () => initFrameLoop(ctx));
 
@@ -172,8 +178,10 @@ async function boot() {
     ['podomoroCity', () => initPodomoroCity(ctx)],
     ['monasParkBI', () => initMonasParkAndBI(ctx)],
     ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
+    ['pejambonRspadKkp', () => initPejambonRspadKkp(ctx)],
     ['thamrinNineHI', () => initThamrinNineHI(ctx)],
     ['thamrinCorridor', () => initThamrinCorridor(ctx)],
+    ['thamrinCfdShowcase', () => initThamrinCfdShowcase(ctx)],
     ['kebonSirihHotels', () => initKebonSirihHotels(ctx)],
     ['lmkFlushCentral', () => {
       if (ctx.LMK?.bins?.size) ctx.LMK.flush();
@@ -184,6 +192,8 @@ async function boot() {
     ['centralPark', () => initCentralPark(ctx)],
     ['heritageNW', () => initHeritageNorthWest(ctx)],
     ['tamanAnggrek', () => initTamanAnggrekTrisakti(ctx)],
+    ['tomangRayaCorridor', () => initTomangRayaCorridor(ctx)],
+    ['grogolTrisaktiUntar', () => initGrogolTrisaktiUntar(ctx)],
     ['tanahAbangSlipi', () => initTanahAbangSlipi(ctx)],
     ['roxyGrogol', () => initRoxyGrogol(ctx)],
     ['senayanGbkDpr', () => initSenayanGbkDpr(ctx)],
@@ -191,6 +201,7 @@ async function boot() {
     ['blokmCswMbloc', () => initBlokmCswMbloc(ctx)],
     ['sudirmanKuninganGatsu', () => initSudirmanKuninganGatsu(ctx)],
     ['semanggiQuadrant', () => initSemanggiQuadrant(ctx)],
+    ['jakartaNotableMalls', () => initJakartaNotableMalls(ctx)],
     ['jakselEnvDetails', () => initJakselEnvDetails(ctx)],
     ['monasHIPlazas', () => initMonasHIPlazas(ctx)],
     ['lmkFlushStage1', () => {
@@ -198,10 +209,12 @@ async function boot() {
       ctx.flushStage1Trees?.();
       ctx.rebuildPickIndex?.();
     }],
-    ['streetFurniture', () => initStreetFurniture(ctx)],
+    ['streetFurniture', async () => {
+      await initStreetFurniture(ctx);
+      ctx.audio?.refreshDynamicAnchors?.();
+    }],
     ['transitDecor', () => initTransitDecor(ctx)],
     ['trainsPedsLife', () => initTrainsPedsLife(ctx)],
-    ['audio', () => initAudio(ctx)],
   ];
   (async () => {
     for (const [name, fn] of stage1Tasks) {

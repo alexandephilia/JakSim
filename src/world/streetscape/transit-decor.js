@@ -170,9 +170,9 @@ export function initTransitDecor(ctx) {
         kabinet bezel hitam + layar LED animasi terang (di sekitar Bundaran HI, Grand Indonesia, Jl. Teluk Betung, Thamrin, Sudirman, Kebon Sirih, dsb.) ---------- */
   { const P = [], UV = [], SZ = [], SD = [], FR = [];
     const inRingAny = (x, z, pad = 0.0) => inBld(x, z, pad);
-    const isSterileVT = (x, z) => inRing(x, z, ISTANA_BOUND) || inRing(x, z, MA_BOUND) || (ctx.state.MONAS && Math.abs(x - ctx.state.MONAS.c[0]) < 270 && Math.abs(z - ctx.state.MONAS.c[1]) < 270) || (ctx.state.HIREC && Math.hypot(x - ctx.state.HI.c[0], z - ctx.state.HI.c[1]) < 56);
+    const isSterileVT = (x, z) => inRing(x, z, ISTANA_BOUND) || inRing(x, z, MA_BOUND) || (ctx.state.MONAS && Math.abs(x - ctx.state.MONAS.c[0]) < 270 && Math.abs(z - ctx.state.MONAS.c[1]) < 270) || (ctx.state.HIREC && Math.hypot(x - ctx.state.HI.c[0], z - ctx.state.HI.c[1]) < 165);
     /* kabinet videotron menempel di LUAR dinding (standoff +1,35 m ke arah normal luar nx,nz, bingkai baja hitam) */
-    const panel = (cx, y0, cz, tx, tz, w, h, seed, id, off = 1.35, doubleSide = false) => {
+    const panel = (cx, y0, cz, tx, tz, w, h, seed, id, off = 1.35, doubleSide = false, noFrame = false) => {
       const nx = tz, nz = -tx;
       const emitFace = (dir) => {
         const dOff = dir > 0 ? (off + 0.04) : -0.04;
@@ -183,10 +183,25 @@ export function initTransitDecor(ctx) {
       };
       emitFace(1);
       if (doubleSide) emitFace(-1);
-      const B3 = new THREE.Matrix4().makeBasis(new THREE.Vector3(tx, 0, tz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz));
-      const g = new THREE.BoxGeometry(w + 0.56, h + 0.56, off);
-      g.applyMatrix4(B3.clone().setPosition(cx + nx * off / 2, y0 + h / 2, cz + nz * off / 2));
-      FR.push(setMeta(clean(g), id ?? -1));
+      if (!noFrame) {
+        const B3 = new THREE.Matrix4().makeBasis(new THREE.Vector3(tx, 0, tz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz));
+        const g = new THREE.BoxGeometry(w + 0.56, h + 0.56, off);
+        g.applyMatrix4(B3.clone().setPosition(cx + nx * off / 2, y0 + h / 2, cz + nz * off / 2));
+        FR.push(setMeta(clean(g), id ?? -1));
+      }
+    };
+    const curvedPanel = (cx, y0, cz, radius, arcStart, arcSpan, h, seed, segs = 12) => {
+      const arcLen = Math.abs(arcSpan) * radius;
+      const triOrder = arcSpan >= 0 ? [0, 3, 2, 0, 2, 1] : [0, 1, 2, 0, 2, 3];
+      for (let s = 0; s < segs; s++) {
+        const t0 = s / segs, t1 = (s + 1) / segs;
+        const a0 = arcStart + t0 * arcSpan, a1 = arcStart + t1 * arcSpan;
+        const x0 = cx + Math.cos(a0) * radius, z0 = cz + Math.sin(a0) * radius;
+        const x1 = cx + Math.cos(a1) * radius, z1 = cz + Math.sin(a1) * radius;
+        const u0 = t0 * arcLen, u1 = t1 * arcLen;
+        const c = [[x0, y0, z0, u0, 0], [x1, y0, z1, u1, 0], [x1, y0 + h, z1, u1, h], [x0, y0 + h, z0, u0, h]];
+        for (const k of triOrder) { P.push(c[k][0], c[k][1], c[k][2]); UV.push(c[k][3], c[k][4]); SZ.push(arcLen, h); SD.push(seed); }
+      }
     };
     /* videotron berdiri tepi jalan ber-FONDASI HITAM matte bertingkat + kolom baja hitam + rangka penyangga + layar LED */
     const addRoadVideotron = (cx, cz, fx, fz, w = 8.4, h = 4.8, colH = 5.6, sd = 1.7, doubleSide = true) => {
@@ -242,11 +257,17 @@ export function initTransitDecor(ctx) {
         n0.n++; n0.at.push(v.nm);
       }
     }
-    /* 2) Videotron EKSTERIOR terverifikasi milik Plaza Indonesia (pita LED Thamrin, pita Bundaran HI selatan, layar sudut utara) & Sarinah */
+    /* 2) Videotron EKSTERIOR terverifikasi milik Plaza Indonesia (pita LED Thamrin, layar sudut lengkung "The Curved", layar utara — flush tertanam pada housing baja!) & Sarinah */
     if (window.__PI_VTRONS) {
       for (const v of window.__PI_VTRONS) {
-        panel(v.cx, v.y0, v.cz, v.tx, v.tz, v.w, v.h, v.sd, v.fid, 1.25, false);
-        addGroundGlare(v.cx + v.tz * 10.5, v.cz - v.tx * 10.5, Math.min(22, v.w * 0.52), v.sd);
+        if (v.curved) {
+          curvedPanel(v.cx, v.y0, v.cz, v.radius, v.arcStart, v.arcSpan, v.h, v.sd, v.segs || 12);
+          const aMid = v.arcStart + v.arcSpan * 0.5;
+          addGroundGlare(v.cx + Math.cos(aMid) * (v.radius + 9.0), v.cz + Math.sin(aMid) * (v.radius + 9.0), 16, v.sd);
+        } else {
+          panel(v.cx, v.y0, v.cz, v.tx, v.tz, v.w, v.h, v.sd, v.fid, v.off ?? 1.25, false, !!v.noFrame);
+          addGroundGlare(v.cx + v.tz * 10.5, v.cz - v.tx * 10.5, Math.min(22, v.w * 0.52), v.sd);
+        }
         n0.n++; n0.at.push(v.nm);
       }
     }
@@ -283,17 +304,10 @@ export function initTransitDecor(ctx) {
       return false;
     };
     const CURATED_VT = [
-      /* koridor Bundaran HI – Grand Indonesia – Plaza Indonesia – Thamrin – Sudirman – Jl. Teluk Betung – Jl. H.M. Saleh Ishak */
-      [-514, 1388, 0.25, -0.97, 8.8, 5.0, 5.6, 1.3],   // Tepi Jl. Sudirman / Thamrin tepat di sudut utara East Mall GI menghadap Bundaran HI
-      [-516, 1478, 0.22, -0.97, 8.6, 4.8, 5.6, 4.1],   // Tepi Jl. Sudirman selatan Menara BCA / GI
-      [-566, 1205, 0.96, 0.28, 7.8, 4.5, 5.4, 6.8],    // Tepi Jl. H.M. Saleh Ishak dekat sudut Bundaran HI / Hotel Indonesia
-      [-676, 1202, 0.98, 0.16, 7.6, 4.4, 5.4, 2.7],    // Tepi jalan utara Grand Indonesia antara East Mall & Jl. Teluk Betung
+      /* koridor Thamrin – Sudirman – Jl. Teluk Betung (ring dalam Bundaran HI dibersihkan total agar bebas overlap fasad Plaza Indonesia, GI, Kempinski, Wisma Nusantara, & Mandarin!) */
+      [-516, 1482, 0.22, -0.97, 8.6, 4.8, 5.6, 4.1],   // Tepi Jl. Sudirman selatan Menara BCA / GI
       [-768, 1218, 0.22, -0.97, 7.8, 4.5, 5.4, 8.2],   // Tepi persimpangan Jl. Teluk Betung & Jl. H.M. Saleh Ishak (pintu masuk West Mall!)
       [-722, 1338, -0.68, 0.73, 7.6, 4.4, 5.4, 5.5],   // Tepi Jl. Teluk Betung selatan menghadap arus menuju Skybridge GI
-      [-464, 1202, -0.25, 0.97, 8.6, 4.8, 5.6, 9.1],   // Tepi timur Bundaran HI / Jl. Thamrin menghadap arus dari utara
-      [-458, 1344, -0.15, -0.99, 8.6, 4.8, 5.6, 3.6],  // Tepi timur Jl. Sudirman / sudut Jl. Imam Bonjol
-      [-474, 1082, -0.1, 0.99, 8.4, 4.8, 5.6, 7.2],    // Tepi Jl. M.H. Thamrin depan Wisma Nusantara / Plaza Indonesia
-      [-518, 1185, 0.18, -0.98, 8.4, 4.8, 5.5, 5.1],   // Tepi barat Thamrin tepat di sudut selatan Plaza Indonesia / Bundaran HI
       [-514, 940, 0.1, -0.99, 8.6, 4.8, 5.6, 1.9],     // Tepi Jl. M.H. Thamrin koridor Sarinah – Wahid Hasyim
       [-472, 760, -0.1, 0.99, 8.6, 4.8, 5.6, 4.9],     // Tepi Jl. M.H. Thamrin utara Sarinah / Kebon Sirih
       /* koridor Ekspansi Barat: Central Park, Simpang Tomang, Slipi Jaya, Roxy, Cideng / Tarakan, & Tanah Abang II (muka Mall Taman Anggrek dibebaskan agar fasad LED 354m bersih total!) */
@@ -383,7 +397,7 @@ export function initTransitDecor(ctx) {
     window.__led = n0; }
   /* MAHKOTA & PAPAN NAMA MENARA BERNAMA (≥ 90 m, selain Menara BCA yang sudah punya aset): sirip mahkota tegak keliling ring atap teratas (rangka baja),
      lis puncak, dan papan nama gedung (huruf putih, menyala malam) di muka atas yang menghadap jalan utama terdekat. Teks = nama OSM, bukan logo resmi */
-  { const TW = MODB.filter(B => B.r.n && B.r.h >= 90 && !/Menara BCA/.test(B.r.n) && B.top && B.top.length >= 4 && B.top.length <= 8).slice(0, 24), cv = document.createElement('canvas'); cv.width = 1024; const slotH = 80; cv.height = slotH * Math.max(1, TW.length); const g2 = cv.getContext('2d');
+  { const TW = MODB.filter(B => !B.r.lm && B.r.n && B.r.h >= 90 && !/Menara BCA|Wisma Nusantara|Mandarin|Kempinski|Plaza Indonesia|Grand Hyatt|The Plaza|Keraton|Deutsche Bank|Autograph|Luminary|UOB|City Tower|Indonesia-1/i.test(B.r.n) && B.top && B.top.length >= 4 && B.top.length <= 8).slice(0, 24), cv = document.createElement('canvas'); cv.width = 1024; const slotH = 80; cv.height = slotH * Math.max(1, TW.length); const g2 = cv.getContext('2d');
     g2.clearRect(0, 0, cv.width, cv.height); g2.fillStyle = '#fff'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
     const crown = [], sign = [], SUV = [];
     TW.forEach((B, i) => { const lab = B.r.n.toUpperCase().replace(/,.*$/, '').replace(/\b(JAKARTA|TOWER|MENARA|GEDUNG|HOTEL|THE)\b/g, '').replace(/\s+/g, ' ').trim().slice(0, 16) || B.r.n.slice(0, 12); g2.font = 'bold 42px Helvetica, Arial'; g2.fillText(lab, 512, i * slotH + slotH * 0.5, 980);
