@@ -2,9 +2,14 @@ import * as THREE from 'three';
 import { loadCachedBinary, saveCachedBinaryDeferred } from '../core/cache.js';
 import { buildSurfAndHeight } from '../workers/surf-core.js';
 
-function packSurfPayload(ctx) {
-  const { CFG, MODB, RAILPL, REC, ROADS, SD, SPEC, SW, SX0, SZ0, TREES, hj, orient, pts2 } = ctx;
-  const G2 = CFG.surfCell || 2;
+function resolveSurfCell(ctx) {
+  const { CFG, SD, SW, renderer } = ctx;
+  const maxTex = Math.min(4096, renderer?.capabilities?.maxTextureSize || 4096);
+  return Math.max(CFG.surfCell || 2, Math.ceil(Math.max(SW, SD) / (maxTex - 16)));
+}
+
+function packSurfPayload(ctx, G2) {
+  const { MODB, RAILPL, REC, ROADS, SD, SPEC, SW, SX0, SZ0, TREES, hj, orient, pts2 } = ctx;
 
   // 1. MODB buildings
   let totalBPts = 0;
@@ -95,32 +100,46 @@ function packSurfPayload(ctx) {
   };
 }
 
-async function runSurfWorker(payload) {
+async function runSurfWorker(ctx, g2) {
+  const payload = packSurfPayload(ctx, g2);
   if (typeof Worker !== 'undefined') {
     try {
       const worker = new Worker(new URL('../workers/surf.worker.js', import.meta.url), { type: 'module' });
+      const transfer = [
+        payload.bPts.buffer, payload.bOff.buffer, payload.bLen.buffer, payload.bTyp.buffer,
+        payload.bIsVilla.buffer, payload.bCX.buffer, payload.bCZ.buffer, payload.bH.buffer,
+        payload.lmPts.buffer, payload.lmOff.buffer, payload.lmLen.buffer, payload.lmH.buffer,
+        payload.linePts.buffer, payload.lineOff.buffer, payload.lineLen.buffer, payload.lineHW.buffer, payload.lineH.buffer,
+        payload.tXY.buffer, payload.tRad.buffer, payload.tH.buffer,
+      ];
       return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          worker.terminate();
+          reject(new Error('surf-worker timeout'));
+        }, 15000);
         worker.onmessage = (ev) => {
+          clearTimeout(timer);
           worker.terminate();
           if (ev.data?.ok) resolve(ev.data);
           else reject(new Error(ev.data?.error || 'surf-worker failed'));
         };
         worker.onerror = (err) => {
+          clearTimeout(timer);
           worker.terminate();
           reject(err);
         };
         worker.onmessageerror = (err) => {
+          clearTimeout(timer);
           worker.terminate();
           reject(err);
         };
-        // Clone (no transfer list) so main-thread fallback retains intact ArrayBuffers if worker fails
-        worker.postMessage(payload);
+        worker.postMessage(payload, transfer);
       });
     } catch (_) {
-      // Main-thread fallback
+      // Main-thread fallback repacks cleanly without duplicating buffers in the happy path
     }
   }
-  return buildSurfAndHeight(payload);
+  return buildSurfAndHeight(packSurfPayload(ctx, g2));
 }
 
 function saveSurfCache(metaTs, cacheTag, res, tier) {
@@ -141,11 +160,79 @@ function saveSurfCache(metaTs, cacheTag, res, tier) {
   }, tier);
 }
 
+function applySurfTextures(ctx, res, g2, sourceTag) {
+  const { U, renderer } = ctx;
+  const tex = new THREE.DataTexture(res.data, res.NX, res.NZ, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
+  tex.needsUpdate = true;
+  const oldSurf = U.uSurfTex.value;
+  U.uSurfTex.value = tex;
+  ctx.resources?.markShared?.(tex);
+  if (oldSurf && oldSurf._isSurfPlaceholder) oldSurf.dispose();
+  window.__surf = { NX: res.NX, NZ: res.NZ, G2: g2, source: sourceTag, cached: sourceTag !== 'worker' };
+
+  const hTex = new THREE.DataTexture(res.hData, res.HX, res.HZ, THREE.RGBAFormat, THREE.HalfFloatType);
+  hTex.magFilter = THREE.LinearFilter;
+  hTex.minFilter = THREE.LinearFilter;
+  hTex.wrapS = hTex.wrapT = THREE.ClampToEdgeWrapping;
+  hTex.generateMipmaps = false;
+  hTex.needsUpdate = true;
+  const oldH = U.uHeightTex.value;
+  U.uHeightTex.value = hTex;
+  ctx.resources?.markShared?.(hTex);
+  if (oldH && oldH._isSurfPlaceholder) oldH.dispose();
+}
+
 export async function initSurfaceMaps(ctx) {
-  const { CFG, GPU, META, U, renderer } = ctx;
-  const g2 = CFG.surfCell || 2;
+  const { GPU, META, U } = ctx;
+  const g2 = resolveSurfCell(ctx);
   const tier = GPU?.tier;
   const cacheTag = `surf-height-g${g2}`;
+  const forceProc = /[?&]procedural=1/.test(location.search);
+
+  // Fast Path 1: Pre-compiled offline surf-height.bin.gz decoded in parallel Web Worker (0 ms critical path!)
+  if (!forceProc && ctx.PREBAKED?.surfHeightPromise) {
+    // Seed 1x1 neutral placeholders so Frame 1 never blocks on network/gunzip if still in flight
+    if (!U.uSurfTex.value) {
+      const pSurf = new THREE.DataTexture(new Uint8Array([128, 128, 255, 128]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+      pSurf._isSurfPlaceholder = true; pSurf.needsUpdate = true;
+      U.uSurfTex.value = pSurf;
+    }
+    if (!U.uHeightTex.value) {
+      const pH = new THREE.DataTexture(new Uint16Array([0, 0, 15360, 0]), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+      pH._isSurfPlaceholder = true; pH.needsUpdate = true;
+      U.uHeightTex.value = pH;
+    }
+    const attachPrebaked = async () => {
+      const maps = await ctx.PREBAKED.surfHeightPromise;
+      if (maps?.surf?.data && maps?.height?.data) {
+        applySurfTextures(ctx, {
+          NX: maps.surf.w,
+          NZ: maps.surf.h,
+          HX: maps.height.w,
+          HZ: maps.height.h,
+          data: maps.surf.data,
+          hData: maps.height.data,
+        }, maps.surf.extra?.g2 || g2, 'prebaked');
+        return true;
+      }
+      return false;
+    };
+    // Give already-decoded worker payload up to 40ms to attach synchronously before Frame 1; otherwise resolve non-blocking!
+    const fastHit = await Promise.race([attachPrebaked(), new Promise(r => setTimeout(() => r('pending'), 40))]);
+    if (fastHit === true) return;
+    if (fastHit === 'pending') {
+      attachPrebaked().then(ok => {
+        if (!ok) {
+          runSurfWorker(ctx, g2).then(res => applySurfTextures(ctx, res, g2, 'worker')).catch(() => {});
+        }
+      }).catch(() => {});
+      return;
+    }
+  }
 
   let res = null;
   const cached = await loadCachedBinary(META?.ts, cacheTag, tier);
@@ -165,26 +252,10 @@ export async function initSurfaceMaps(ctx) {
   }
 
   if (!res) {
-    const payload = packSurfPayload(ctx);
-    res = await runSurfWorker(payload);
+    res = await runSurfWorker(ctx, g2);
     // Defer packing, gzip compression & OPFS/IDB write to browser idle time after shader compile & first frames
     saveSurfCache(META?.ts, cacheTag, res, tier);
   }
 
-  const tex = new THREE.DataTexture(res.data, res.NX, res.NZ, THREE.RGBAFormat, THREE.UnsignedByteType);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
-  tex.needsUpdate = true;
-  U.uSurfTex.value = tex;
-  window.__surf = { NX: res.NX, NZ: res.NZ, G2: g2, cached: !!res.fromCache };
-
-  const hTex = new THREE.DataTexture(res.hData, res.HX, res.HZ, THREE.RGBAFormat, THREE.HalfFloatType);
-  hTex.magFilter = THREE.LinearFilter;
-  hTex.minFilter = THREE.LinearFilter;
-  hTex.wrapS = hTex.wrapT = THREE.ClampToEdgeWrapping;
-  hTex.generateMipmaps = false;
-  hTex.needsUpdate = true;
-  U.uHeightTex.value = hTex;
+  applySurfTextures(ctx, res, g2, res.fromCache ? 'idb-cache' : 'worker');
 }

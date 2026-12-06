@@ -136,6 +136,15 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
         for (let k = 24; k >= 0; k--) { const a = -Math.PI * 0.14 + (Math.PI * 1.28) * (k / 24); shB.lineTo(Math.cos(a) * (rIn + 0.32), Math.sin(a) * (rIn + 0.32)); }
         shB.closePath();
         LMK.put(lbTeak, new THREE.ExtrudeGeometry(shB, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(fx, 0.05 + hSt, fz), fid);
+        if (ctx.WORLD_ANCHORS) {
+          const rSeat = rIn + 0.68, floorY = 0.05 + hSt + 0.14 - 0.45;
+          const nS = 10 + st * 2;
+          for (let k = 0; k < nS; k++) {
+            const a = -Math.PI * 0.10 + (Math.PI * 1.20) * ((k + 0.5) / nS);
+            const sx = fx + Math.cos(a) * rSeat, sz = fz - Math.sin(a) * rSeat;
+            ctx.WORLD_ANCHORS.seats.push({ x: sx, y: floorY, z: sz, yaw: Math.atan2(-(fz - sz), fx - sx), kind: 'amphi', occ: -1 });
+          }
+        }
       }
       /* 2 Pergola Kayu-Baja Lengkung di mahkota tepi selatan amfiteater + Dinding Kutipan Sejarah (*Freedom Wall*) */
       for (const [a0, a1] of [[Math.PI * 0.10, Math.PI * 0.42], [Math.PI * 0.58, Math.PI * 0.90]]) {
@@ -345,8 +354,9 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
             float _fresAG = 0.12 + 0.88 * pow(1.0 - _ndvAG, 3.0);
             float _skyVisAG = mix(0.42 + 0.58 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 56.0, vWPos.y));
             float _zoomAG = mix(0.74, 1.0, smoothstep(0.35, 1.05, uZoom));
-            float _boostAG = (1.0 - _gFrame) * (0.44 + uGlassP.z * _fresAG) * _skyVisAG * _zoomAG * (1.0 - uCel * 0.72);
-            radiance *= clamp(1.0 + _boostAG * (1.0 + 0.30 * _agWet), 1.0, 2.35); }
+            float _skyOccAG = skyOccAt(vWPos.xz);
+            float _boostAG = (1.0 - _gFrame) * (0.44 + uGlassP.z * _fresAG) * _skyVisAG * _zoomAG * _skyOccAG * (1.0 - uCel * 0.72);
+            radiance *= clamp(1.0 + _boostAG, 1.0, 2.20); }
           #endif`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
           { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
@@ -355,7 +365,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
             float _fresS = pow(1.0 - _ndV, 2.6);
             float _sunFace = smoothstep(0.02, 0.48, dot(_N, _Lv));
             float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
-            float _litS = smoothstep(0.015, 0.18, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL);
+            float _litS = smoothstep(0.015, 0.18, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _sunTrans;
             float _zoomS = smoothstep(0.42, 1.25, uZoom);
             float _svAG = clamp(dot(dFdx(_N), dFdx(_N)) + dot(dFdy(_N), dFdy(_N)), 0.0, 0.5);
             float _vdAG = 1.0 / (1.0 + _svAG * 8.0);
@@ -363,19 +373,46 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
             vec3 _glintC = mix(uSunCol * 1.68, uSunCol * 1.25 + uSkyHorCol * 0.14, uMoonK);
             float _sp = (pow(_ndH, _effE) * _spGain * (0.24 + 1.28 * _zoomS) + pow(_ndH, 14.0) * 0.30 * (0.56 + 0.44 * _zoomS)) * (1.0 - _gFrame);
             reflectedLight.directSpecular += _glintC * (_sp + _fresS * _sunFace * 0.52 * (0.56 + 0.44 * _zoomS) * _vdAG * (1.0 - _gFrame)) * _litS * (1.0 - uCel * 0.65);
-            vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, 0.36) * (1.0 - uOvercast * 0.28);
-            reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.14 + 0.16 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
+            float _ovAG = overcastAt(vWPos.xz);
+            vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, 0.36) * skyOccAt(vWPos.xz) * (1.0 - _ovAG * 0.48);
+            reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.12 + 0.08 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          { vec2 _rmId = vec2(floor(_hCoord / (_bayW * 1.6)), floor(vWPos.y / _flH));
-            float _rmH = hash12(_rmId + 31.7), _rmC = hash12(_rmId * 2.11 + 5.3);
-            float _litRaw = smoothstep(0.44, 0.56, _rmH) * (1.0 - _gFrame);
-            float _litOn = mix(0.42, _litRaw, _mullFade);
-            vec3 _intRaw = mix(uGlassTint, vec3(0.84, 0.92, 1.04), step(0.68, _rmC)) * (0.65 + 0.55 * _rmC);
-            vec3 _intCol = mix(uGlassTint * 0.88, _intRaw, _mullFade);
+          if (uGlassP.w > 0.01) {
+            /* TRUE 3D INTERIOR PARALLAX MAPPING v2 + STAGED 24-HOUR ROOM/FLOOR SCHEDULE FOR ALL BESPOKE LANDMARKS! */
+            vec3 _aWN2 = normalize(vArchWN);
+            vec3 _aT = normalize(abs(_aWN2.y) > 0.85 ? vec3(1.0, 0.0, 0.0) : vec3(-_aWN2.z, 0.0, _aWN2.x));
+            vec3 _aB = vec3(0.0, 1.0, 0.0);
+            vec3 _aV = isOrthographic ? uCamBack : normalize(cameraPosition - vWPos);
+            vec3 _aRd = -_aV;
+            vec3 _aRayT = vec3(dot(_aRd, _aT), dot(_aRd, _aB), max(dot(_aRd, -_aWN2), 0.08));
+            vec2 _cellSzA = vec2(_bayW * 1.5, _flH);
+            vec2 _rmGrid = vec2(_hCoord / _cellSzA.x, vWPos.y / _cellSzA.y);
+            vec2 _rmId = floor(_rmGrid);
+            vec2 _rmUv = fract(_rmGrid);
+            float _bSeedA = hash12(floor(vWPos.xz / 34.0) * 1.37 + 9.1) * 97.0;
+            float _aKind = vWPos.y < 11.5 ? 2.0 : (uGlassTint.r > 1.12 ? 1.0 : (hash12(floor(vWPos.xz / 55.0) + 3.1) > 0.62 ? 1.0 : 0.0));
+            float _litA = 0.0;
+            vec3 _int3D = evalInteriorV2(_aRayT, _rmUv, _cellSzA, _rmId, _bSeedA, 90.0, _aKind, uHour, uNight, 1.0 - _mullFade, _litA);
+            /* Nyquist-safe macro fallback for overview zoom-out (dark floor spandrels + selective lit rooms + warm/cool offices!) */
+            float _hhA = uHour < 12.0 ? uHour + 24.0 : uHour;
+            float _mRowY = floor(vWPos.y / _flH);
+            float _mColX = floor(_hCoord / (_bayW * 2.2));
+            float _flHA = hash11(_mRowY * 5.23 + _bSeedA * 11.7);
+            float _rmOcc = hash12(vec2(_mColX, _mRowY) + _bSeedA * 0.73);
+            float _spandrelM = smoothstep(0.14, 0.28, fract(vWPos.y / _flH)) * (1.0 - smoothstep(0.74, 0.88, fract(vWPos.y / _flH)));
+            float _bayGapM = smoothstep(0.06, 0.16, fract(_hCoord / (_bayW * 2.2))) * (1.0 - smoothstep(0.84, 0.94, fract(_hCoord / (_bayW * 2.2))));
+            float _mOnA = _aKind > 1.5 ? 17.18 : (_aKind < 0.5 ? 17.68 : 17.80);
+            float _mOffA = _aKind > 1.5 ? 22.4 : (_aKind < 0.5 ? 21.8 : 23.8);
+            float _mStagA = smoothstep(_mOnA + _flHA * 0.65, _mOnA + _flHA * 0.65 + 0.12, _hhA) * (1.0 - smoothstep(_mOffA + _flHA * 2.8, _mOffA + _flHA * 2.8 + 0.25, _hhA));
+            float _mDuskA = max(uNight, smoothstep(17.12, 17.90, _hhA) * (1.0 - smoothstep(29.70, 30.15, _hhA)));
+            float _occMask = smoothstep(0.46, 0.64, _rmOcc) * (0.24 + 0.76 * smoothstep(0.30, 0.74, _flHA));
+            vec3 _macTint = mix(vec3(0.76, 0.88, 1.0), uGlassTint, step(0.42, hash12(vec2(_mColX * 1.7, _mRowY * 2.3) + _bSeedA)));
+            vec3 _intMac = _macTint * (0.42 + 0.68 * _rmOcc) * _occMask * _spandrelM * _bayGapM * _mStagA * _mDuskA * 0.88;
+            vec3 _intFinal = mix(_intMac, _int3D, _mullFade);
             float _ndvT = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-            float _trans = mix(0.45 + 0.55 * _ndvT, 1.0, uNight);
-            float _curtain = mix(0.76, 0.55 + 0.45 * smoothstep(0.15, 0.82, fract(vWPos.y / _flH)), _mullFade);
-            totalEmissiveRadiance += _intCol * _litOn * _curtain * uNight * uGlassP.w * _trans; }`);
+            float _trans = mix(0.42 + 0.58 * _ndvT, 1.0, max(uNight, _litA));
+            totalEmissiveRadiance += _intFinal * (1.0 - _gFrame) * (1.0 - _isRoofG) * (clamp(uGlassP.w, 0.55, 1.05) * 0.58) * _trans;
+          }`);
       });
     };
     const archSolidPBR = (mat, _key, opts = {}) => {
@@ -400,23 +437,33 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
           float _asRoof = smoothstep(0.65, 0.88, abs(_asWN.y));
           /* Continuous uniform-flow fwidth detail fade & continuous world-space UVs (zero 2x2 quad mip-spike at polygon corners!) */
           float _asFw = max(fwidth(vWPos.x), max(fwidth(vWPos.y), fwidth(vWPos.z)));
-          float _asDet = 1.0 - smoothstep(0.12, 0.38, _asFw);
+          float _asDet = 1.0 - smoothstep(0.12, 0.42, _asFw);
           vec4 _asPW = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * uArchP.x);
           vec4 _asPR = texture2D(uWallPBR, vWPos.xz * uArchP.x);
           vec4 _asP = mix(_asPW, _asPR, _asRoof);
-          float _asGrnd = mix(0.82, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.4));
+          float _asGrnd = mix(0.80, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.4));
+          float _asDrip = smoothstep(0.50, 0.88, fbm(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08))) * (1.0 - _asRoof) * _asDet;
+          float _asSplash = (1.0 - smoothstep(0.15, 1.75, max(vWPos.y, 0.0))) * (1.0 - _asRoof) * _asDet;
+          float _asBev = archBevelMask(_asWN, uZoom);
           float _asWet = wetAt(vWPos.xz);
-          diffuseColor.rgb *= mix(1.0, 0.93 + 0.13 * _asP.b, _asDet) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - uArchP.y * _asWet);`);
+          diffuseColor.rgb *= mix(1.0, 0.88 + 0.20 * _asP.b, _asDet) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - 0.09 * _asDrip - 0.08 * _asSplash) * (1.0 - uArchP.y * _asWet);
+          diffuseColor.rgb *= (1.0 + 0.065 * _asBev * (1.0 - uCel));`);
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { float _asBH = _asP.r * 0.56 + _asP.g * 0.44;
+            vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.14), vec2(0.14));
+            float _asBk = 0.038 * _asDet * smoothstep(0.75, 1.85, uZoom) * (1.0 - uCel * 0.90);
+            if (_asBk > 0.002) normal = bumpN(-vViewPosition, normal, _asdB * _asBk * 12.0, faceDirection); }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           float _farAS = 1.0 - smoothstep(0.35, 1.05, uZoom);
-          roughnessFactor = mix(clamp(uArchP.z + (_asP.a - 0.5) * 0.16 * _asDet, 0.18, 0.94), 0.15, _asWet * 0.78);
+          float _asDryR = clamp(uArchP.z + (_asP.a - 0.5) * 0.24 * _asDet + _asSplash * 0.08 - _asBev * 0.12, 0.16, 0.96);
+          roughnessFactor = mix(_asDryR, min(_asDryR, mix(0.28, 0.34, rainAt(vWPos.xz))), _asWet * 0.72);
           roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.24, 0.36, 1.0 - metalness)), _farAS * 0.65);`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
           { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
             vec3 _H = normalize(_V + _Lv);
             float _ndH = max(dot(_N, _H), 0.0);
             float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
-            float _litS = smoothstep(0.02, 0.20, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL);
+            float _litS = smoothstep(0.02, 0.20, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _sunTrans;
             float _sunFace = smoothstep(0.04, 0.55, dot(_N, _Lv));
             float _fresAS = pow(1.0 - clamp(dot(_N, _V), 0.0, 1.0), 2.7);
             float _svAS = clamp(dot(dFdx(_N), dFdx(_N)) + dot(dFdy(_N), dFdy(_N)), 0.0, 0.5);
@@ -425,8 +472,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
             float _rim = _fresAS * _sunFace * _litS;
             float _sheenAS = pow(_ndH, 9.0) * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS;
             vec3 _keyRimC = mix(uSunCol * 1.62, uSunCol * 1.30 + uSkyHorCol * 0.14, uMoonK);
-            /* Hapus suntikan directDiffuse ganda siang hari agar Wave-1 sejajar 1:1 dengan bangunan OSM (sisakan moonlight lift malam!) */
-            reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * _sunFace * _litS * (0.16 * uMoonK) * (1.0 - uCel);
+            /* Hapus suntikan directDiffuse ganda siang & malam agar Wave-1 sejajar 1:1 dengan bangunan OSM (nol gedung putih menyilaukan saat malam!) */
             reflectedLight.directSpecular += _keyRimC * (_sheenAS + _rim * (0.16 + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel); }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           totalEmissiveRadiance += uNight * uArchP.w * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
@@ -466,10 +512,10 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
       return { r, fid: BID.get(r.id) ?? -1, ring, baseRing, o, cx, cz, f: frame(cx, cz, o.a), scaleR };
     };
 
-    /* 1) INDONESIA-1 NORTH (w851599145, 303 m) & SOUTH (w851599144, 306 m) — Mercurio Design Lab:
-       sirip vertikal emas tepat di tepi poligon badan menara, 2 skybridge penghubung, mahkota kubus + Bola VIP Club (South) & helipad (North)! */
+    /* 1) INDONESIA-1 NORTH (w851599145) & SOUTH (w851599144) — now own:true bespoke in thamrin-cfd-showcase.js! */
     { const iN = getB('w851599145'), iS = getB('w851599144');
-      for (const T of [iN, iS]) if (T) {
+      if ((iN && iN.r.lm?.kind !== 'own') || (iS && iS.r.lm?.kind !== 'own')) {
+      for (const T of [iN, iS]) if (T && T.r.lm?.kind !== 'own') {
         const { f, o, r, fid, ring, cx, cz, scaleR } = T, H = r.h;
         for (const e of edges(ring, 4)) {
           for (const u of [0.5, e.l * 0.5, e.l - 0.5]) LMK.put(w1Champ, box(e.fr, u, -0.30, 16, 0.65, H - 15, 0.55), fid);
@@ -492,7 +538,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
           LMK.put(lbGlow, new THREE.TorusGeometry(cw * 0.30, 0.20, 6, 20).rotateX(Math.PI / 2).translate(cx, cy + ch + 0.45, cz), fid);
         }
       }
-      if (iN && iS) {
+      if (iN && iS && iN.r.lm?.kind !== 'own') {
         const dx = iS.cx - iN.cx, dz = iS.cz - iN.cz, dist = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
         const fBr = frame((iN.cx + iS.cx) / 2, (iN.cz + iS.cz) / 2, ang);
         LMK.put(w1SkyGlass, box(fBr, 0, 0, 14, dist * 0.72, 11, 13.5), iN.fid);
@@ -503,12 +549,12 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
         LMK.put(lbGlow, box(fBr, 0, 6.8, 66.2, dist * 0.72, 0.32, 0.32), iN.fid);
         LMK.put(lbGlow, box(fBr, 0, -6.8, 66.2, dist * 0.72, 0.32, 0.32), iN.fid);
       }
+      }
     }
 
-    /* 2) LUMINARY TOWER THAMRIN NINE (w851599140, 300 m) — KPF:
-       100% mengikuti tepi poligon r.topRing (ext + edges) -> sirip, setback sky-garden, & mahkota menempel presisi nol melayang! */
+    /* 2) LUMINARY TOWER THAMRIN NINE (w851599140) — now own:true bespoke in thamrin-nine-hi.js! */
     { const lum = getB('w851599140');
-      if (lum) {
+      if (lum && lum.r.lm?.kind !== 'own') {
         const { r, fid, ring, scaleR } = lum, H = r.h;
         for (const e of edges(ring, 5)) {
           const nF = Math.max(2, Math.floor(e.l / 6.5));
@@ -538,10 +584,9 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
       }
     }
 
-    /* 3) FIFTY SEVEN PROMENADE: SKY57 (w884084448, 201.6 m) & CITY57 (w884084449, 130 m) — Broadway Malyan:
-       pita lantai presisi ext(ring) + Sky Bridge penghubung tinggi dengan infinity sky pool & sky garden! */
+    /* 3) FIFTY SEVEN PROMENADE: SKY57 & CITY57 — now own:true bespoke in thamrin-cfd-showcase.js! */
     { const s57 = getB('w884084448'), c57 = getB('w884084449');
-      for (const T of [s57, c57]) if (T) {
+      for (const T of [s57, c57]) if (T && T.r.lm?.kind !== 'own') {
         const { r, fid, ring, scaleR } = T, H = r.h;
         const bandR = scaleR(ring, 1.028);
         for (let yh = 24; yh < H - 4; yh += 24) LMK.put(w1Champ, ext([bandR], yh, yh + 0.65), fid);
@@ -549,7 +594,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
         LMK.put(w1Champ, ext([crR], H, H + 3.8), fid);
         for (const e of edges(crR, 4)) LMK.put(lbGlow, box(e.fr, e.l / 2, -0.22, H + 3.3, e.l, 0.32, 0.28), fid);
       }
-      if (s57 && c57) {
+      if (s57 && c57 && s57.r.lm?.kind !== 'own') {
         const dx = c57.cx - s57.cx, dz = c57.cz - s57.cz, dist = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
         const fBr = frame((s57.cx + c57.cx) / 2, (s57.cz + c57.cz) / 2, ang);
         LMK.put(w1SkyGlass, box(fBr, 0, 0, 82, dist * 0.80, 7.2, 10.5), s57.fid);

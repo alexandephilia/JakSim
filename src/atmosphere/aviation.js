@@ -41,6 +41,53 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     return geo;
   };
 
+  /* True NACA-profile multi-station airfoil wing/fin/blade loft (curved leading edge, cambered upper surface, razor trailing edge — ZERO flat prism slabs!) */
+  const airfoilLoft = (stations, axis = 'z', nProf = 12) => {
+    const prof = [];
+    for (let i = 0; i < nProf; i++) {
+      const th = (i / nProf) * Math.PI * 2;
+      const u = 0.5 * (1 - Math.cos(th));
+      const sgn = Math.sin(th) >= 0 ? 1 : -1;
+      const yt = 5.0 * (0.2969 * Math.sqrt(Math.max(0, u)) - 0.1260 * u - 0.3516 * u * u + 0.2843 * u * u * u - 0.1015 * u * u * u * u);
+      const yc = 4.0 * u * (1 - u);
+      prof.push([u, sgn * yt, yc]);
+    }
+    const pos = [];
+    const evalPt = (st, [u, yt, yc]) => {
+      const [xLE, xTE, y0, z0, thick, camb = 0] = st;
+      const chord = xLE - xTE;
+      const x = xLE - u * chord;
+      const off = yt * thick + yc * camb * thick;
+      if (axis === 'z') return [x, y0 + off, z0];
+      return [x, y0, z0 + off];
+    };
+    const spanDir = stations[stations.length - 1][axis === 'y' ? 2 : 3] - stations[0][axis === 'y' ? 2 : 3];
+    const flipW = (axis === 'y') ? (spanDir >= 0) : (spanDir < 0);
+    const pushQuad = (a, b, c, d) => flipW
+      ? pos.push(...a, ...d, ...c, ...a, ...c, ...b)
+      : pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+    for (let s = 0; s < stations.length - 1; s++) {
+      const A = stations[s], B = stations[s + 1];
+      for (let i = 0; i < nProf; i++) {
+        const p0 = prof[i], p1 = prof[(i + 1) % nProf];
+        pushQuad(evalPt(A, p0), evalPt(A, p1), evalPt(B, p1), evalPt(B, p0));
+      }
+    }
+    for (const [si, flip] of [[0, !flipW], [stations.length - 1, flipW]]) {
+      const st = stations[si];
+      const cx = (st[0] + st[1]) * 0.5, cy = st[2], cz = st[3];
+      for (let i = 0; i < nProf; i++) {
+        const a = evalPt(st, prof[i]), b = evalPt(st, prof[(i + 1) % nProf]);
+        if (flip) pos.push(cx, cy, cz, ...b, ...a);
+        else pos.push(cx, cy, cz, ...a, ...b);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    return geo;
+  };
+
   /* Multi-station aerodynamic lofted hull along +X (outward normals guaranteed!) */
   const loftHull = (stations, segs = 24) => {
     const pos = [];
@@ -153,16 +200,35 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
   });
 
   /* ================================================================
-     1. PESAWAT KOMERSIAL (5 MASKAPAI INDONESIA OTENTIK + VOLUMETRIC NIGHT)
+     1. PESAWAT KOMERSIAL (6 MASKAPAI INDONESIA OTENTIK + REAL WIKIMEDIA LOGOS!)
      ================================================================ */
   const JET_LIV = [
-    { name: 'Garuda Indonesia', wing: '#bcc4ce', eng: '#eceff4', acc: '#00a0b0', stab: '#cfd6de', belly: '#b8c1cc', lip: '#a4aeb8' },
+    { name: 'Garuda Indonesia', wing: '#bcc4ce', eng: '#eceff4', acc: '#00a0b0', stab: '#cfd6de', belly: '#b8c1cc', lip: '#b6c0ca' },
     { name: 'Batik Air',        wing: '#c2c5cc', eng: '#eef0f4', acc: '#8c1438', stab: '#d3d6dd', belly: '#c6c9d1', lip: '#b4a890' },
     { name: 'Citilink',         wing: '#bdc8bf', eng: '#6eb82c', acc: '#00843d', stab: '#cedbd0', belly: '#c0cec2', lip: '#a6b4aa' },
     { name: 'AirAsia',          wing: '#c0c4cb', eng: '#dc1422', acc: '#dc1422', stab: '#d4d7dc', belly: '#d8dce2', lip: '#adb3bc' },
-    { name: 'Lion Air',         wing: '#c0c5cc', eng: '#edf0f4', acc: '#c8102e', stab: '#d2d6dc', belly: '#c4cad2', lip: '#a6aeb8' }
+    { name: 'Lion Air',         wing: '#c0c5cc', eng: '#edf0f4', acc: '#c8102e', stab: '#d2d6dc', belly: '#c4cad2', lip: '#a6aeb8' },
+    { name: 'Super Air Jet',    wing: '#c5c7ce', eng: '#b9936c', acc: '#b9936c', stab: '#d5d8de', belly: '#c8ccd4', lip: '#b0b5be' }
   ];
   const JET_LIV_N = JET_LIV.length;
+
+  const _avBase = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) ? import.meta.env.BASE_URL : './';
+  let _avBrandImg = null;
+  const _avBrandCbs = [];
+  {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => { _avBrandImg = im; for (const fn of _avBrandCbs) fn(im); _avBrandCbs.length = 0; };
+    im.src = `${_avBase.replace(/\/?$/, '/')}logos/aviation-brand-atlas.png`;
+  }
+  const drawAvCell = (ctx, im, col, row, dx, dy, dw, dh, mir = false) => {
+    if (!im) return;
+    ctx.save();
+    ctx.translate(dx + dw * 0.5, dy + dh * 0.5);
+    if (mir) ctx.scale(-1, 1);
+    ctx.drawImage(im, col * 512, row * 256, 512, 256, -dw * 0.5, -dh * 0.5, dw, dh);
+    ctx.restore();
+  };
 
   const JET_TEX = (() => {
     const W = 1024, BH = 512, SC = MOBILE ? 0.5 : 1.0;
@@ -173,10 +239,14 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     const tailTmp = document.createElement('canvas');
     tailTmp.width = 512 * SC; tailTmp.height = 160 * SC;
     const tg = tailTmp.getContext('2d');
-    g.scale(SC, SC);
-    e.scale(SC, SC);
-    e.fillStyle = '#000';
-    e.fillRect(0, 0, W, BH * JET_LIV_N);
+
+    const paintAllJets = (brandIm) => {
+      g.setTransform(SC, 0, 0, SC, 0, 0);
+      e.setTransform(SC, 0, 0, SC, 0, 0);
+      g.fillStyle = '#f6f8fa';
+      g.fillRect(0, 0, W, BH * JET_LIV_N);
+      e.fillStyle = '#000';
+      e.fillRect(0, 0, W, BH * JET_LIV_N);
 
     const FY = (side, th) => side * 160 + 4 + th * 152;
     const drawText = (c, s, x, y, font, col, mir, align = 'center') => {
@@ -417,7 +487,7 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
           g.bezierCurveTo(240, FY(side, 0.42), 185, FY(side, 0.78), 85, FY(side, 1.0));
           g.lineTo(0, FY(side, 1.0));
           g.closePath(); g.fill();
-        } else {
+        } else if (li === 4) {
           /* Lion Air: tiga pita kecepatan merah-oranye-emas menyapu diagonal ke ekor */
           const stripes = [
             ['#c8102e', 0.00, 260, 0.46],
@@ -434,6 +504,14 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
             g.closePath();
             g.fill();
           });
+        } else {
+          const sg = g.createLinearGradient(0, FY(side, 0), 290, FY(side, 0.80));
+          sg.addColorStop(0, '#8f6c47'); sg.addColorStop(0.6, '#b9936c'); sg.addColorStop(1, '#d8be9e');
+          g.fillStyle = sg;
+          g.beginPath();
+          g.moveTo(0, FY(side, 0)); g.lineTo(280, FY(side, 0));
+          g.bezierCurveTo(210, FY(side, 0.36), 130, FY(side, 0.68), 0, FY(side, 0.84));
+          g.closePath(); g.fill();
         }
 
         /* Panel seams halus & pintu darurat / kabin */
@@ -475,27 +553,27 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
         /* Bendera merah putih registrasi Indonesia */
         drawIDFlag(g, 0.80 * W, FY(side, 0.24));
 
-        /* Wordmark / Titel Maskapai Presisi & Jelas Terbaca dari sudut isometrik 35° */
-        if (li === 0) {
+        /* Official Wikimedia Vector Airline Wordmarks & Emblems on Fuselage! */
+        if (brandIm) {
+          if (li === 0) drawAvCell(g, brandIm, 0, 0, 0.36 * W, FY(side, 0.08), 0.42 * W, 46, mir);
+          else if (li === 1) drawAvCell(g, brandIm, 2, 0, 0.42 * W, FY(side, 0.08), 0.34 * W, 46, mir);
+          else if (li === 2) drawAvCell(g, brandIm, 3, 0, 0.42 * W, FY(side, 0.09), 0.34 * W, 44, mir);
+          else if (li === 3) drawAvCell(g, brandIm, 0, 1, 0.46 * W, FY(side, 0.08), 0.20 * W, 56, mir);
+          else if (li === 4) drawAvCell(g, brandIm, 2, 1, 0.40 * W, FY(side, 0.08), 0.38 * W, 48, mir);
+          else drawAvCell(g, brandIm, 0, 2, 0.40 * W, FY(side, 0.10), 0.38 * W, 42, mir);
+        } else if (li === 0) {
           drawText(g, 'Garuda Indonesia', 0.56 * W, FY(side, 0.22), 'italic 700 44px Georgia, "Times New Roman", serif', '#002258', mir);
-          g.save();
-          g.translate(0.755 * W, FY(side, 0.22));
-          if (mir) g.scale(-1, 1);
-          drawGarudaBird(g, 0.30, '#005792', '#00a2b2');
-          g.restore();
+          g.save(); g.translate(0.755 * W, FY(side, 0.22)); if (mir) g.scale(-1, 1); drawGarudaBird(g, 0.30, '#005792', '#00a2b2'); g.restore();
         } else if (li === 1) {
           drawText(g, 'Batik Air', 0.58 * W, FY(side, 0.22), 'italic 800 48px Georgia, "Times New Roman", serif', '#8c1438', mir);
         } else if (li === 2) {
           drawText(g, 'Citilink', 0.58 * W, FY(side, 0.22), 'italic 900 50px "Helvetica Neue", Arial, sans-serif', '#007a3d', mir);
         } else if (li === 3) {
           drawText(g, 'AirAsia', 0.56 * W, FY(side, 0.34), 'italic 900 68px "Arial Black", "Helvetica Neue", Arial, sans-serif', '#dc1422', mir);
-        } else {
+        } else if (li === 4) {
           drawText(g, 'LION AIR', 0.57 * W, FY(side, 0.22), '900 46px "Arial Black", Arial, sans-serif', '#c8102e', mir);
-          g.save();
-          g.translate(0.745 * W, FY(side, 0.22));
-          if (mir) g.scale(-1, 1);
-          drawLionCrest(g, 0.30);
-          g.restore();
+        } else {
+          drawText(g, 'SUPER AIR JET', 0.57 * W, FY(side, 0.22), 'italic 900 40px "Arial Black", Arial, sans-serif', '#a47d54', mir);
         }
       }
 
@@ -505,38 +583,36 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
         const cx = ox + (mir ? 0.56 : 0.44) * 512, cy = 320 + 0.52 * 160;
         if (li === 0) {
           const gg = g.createLinearGradient(0, 320, 0, 480);
-          gg.addColorStop(0, '#001e4d');
-          gg.addColorStop(0.50, '#00568f');
-          gg.addColorStop(1, '#00a4b4');
-          g.fillStyle = gg;
-          g.fillRect(ox, 320, 512, 160);
-          g.save(); g.translate(cx, cy); if (mir) g.scale(-1, 1);
-          drawGarudaBird(g, 1.32, '#ffffff', '#a8f4fa');
-          g.restore();
+          gg.addColorStop(0, '#001e4d'); gg.addColorStop(0.50, '#00568f'); gg.addColorStop(1, '#00a4b4');
+          g.fillStyle = gg; g.fillRect(ox, 320, 512, 160);
+          if (brandIm) drawAvCell(g, brandIm, 1, 0, cx - 135, cy - 60, 270, 120, mir);
+          else { g.save(); g.translate(cx, cy); if (mir) g.scale(-1, 1); drawGarudaBird(g, 1.32, '#ffffff', '#a8f4fa'); g.restore(); }
         } else if (li === 1) {
           drawBatikTail(g, ox);
         } else if (li === 2) {
           drawCitilinkTail(g, ox, mir);
+          if (brandIm) drawAvCell(g, brandIm, 0, 3, cx - 125, cy - 36, 250, 72, mir);
         } else if (li === 3) {
           const gg = g.createLinearGradient(ox, 320, ox + 512, 480);
-          gg.addColorStop(0, '#b90d1a');
-          gg.addColorStop(0.55, '#dc1422');
-          gg.addColorStop(1, '#ef2330');
-          g.fillStyle = gg;
-          g.fillRect(ox, 320, 512, 160);
-          g.save(); g.translate(cx, cy); if (mir) g.scale(-1, 1); g.rotate(-0.10);
-          drawText(g, 'AirAsia', 0, 0, 'italic 900 70px "Arial Black", Arial, sans-serif', '#ffffff', false);
-          g.restore();
+          gg.addColorStop(0, '#b90d1a'); gg.addColorStop(0.55, '#dc1422'); gg.addColorStop(1, '#ef2330');
+          g.fillStyle = gg; g.fillRect(ox, 320, 512, 160);
+          if (brandIm) drawAvCell(g, brandIm, 1, 1, cx - 120, cy - 64, 240, 128, mir);
+          else { g.save(); g.translate(cx, cy); if (mir) g.scale(-1, 1); g.rotate(-0.10); drawText(g, 'AirAsia', 0, 0, 'italic 900 70px "Arial Black", Arial, sans-serif', '#ffffff', false); g.restore(); }
+        } else if (li === 4) {
+          const gg = g.createLinearGradient(0, 320, 0, 480);
+          gg.addColorStop(0, '#a80c24'); gg.addColorStop(0.55, '#c8102e'); gg.addColorStop(1, '#de1a38');
+          g.fillStyle = gg; g.fillRect(ox, 320, 512, 160);
+          if (brandIm) drawAvCell(g, brandIm, 3, 1, cx - 135, cy - 48, 270, 96, mir);
+          else { g.save(); g.translate(cx, cy); if (mir) g.scale(-1, 1); drawLionCrest(g, 1.30); g.restore(); }
         } else {
           const gg = g.createLinearGradient(0, 320, 0, 480);
-          gg.addColorStop(0, '#a80c24');
-          gg.addColorStop(0.55, '#c8102e');
-          gg.addColorStop(1, '#de1a38');
-          g.fillStyle = gg;
-          g.fillRect(ox, 320, 512, 160);
-          g.save(); g.translate(cx, cy); if (mir) g.scale(-1, 1);
-          drawLionCrest(g, 1.30);
-          g.restore();
+          gg.addColorStop(0, '#d8c29e'); gg.addColorStop(0.55, '#c6a779'); gg.addColorStop(1, '#e8d7bc');
+          g.fillStyle = gg; g.fillRect(ox, 320, 512, 160);
+          if (brandIm) drawAvCell(g, brandIm, 0, 2, cx - 140, cy - 42, 280, 84, mir);
+          else {
+            g.fillStyle = '#2a221b'; g.font = 'italic 900 84px "Arial Black", Arial, sans-serif';
+            g.save(); g.translate(cx, cy + 4); if (mir) g.scale(-1, 1); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SAJ', 0, 0); g.restore();
+          }
         }
 
         /* Tail Logo Floodlight malam: salin warna & logo asli ekor lalu masker dengan kerucut sorot dari stabilizer -> logo maskapai terbaca terang malam hari! */
@@ -565,7 +641,9 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
       });
       g.restore(); e.restore();
     });
+    };
 
+    paintAllJets(_avBrandImg);
     const mk = (c, srgb) => {
       const t = new THREE.CanvasTexture(c);
       t.flipY = false;
@@ -574,7 +652,9 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
       t.needsUpdate = true;
       return t;
     };
-    return { map: mk(cv, true), emi: mk(ce, true) };
+    const outTex = { map: mk(cv, true), emi: mk(ce, true) };
+    _avBrandCbs.push(im => { paintAllJets(im); outTex.map.needsUpdate = true; outTex.emi.needsUpdate = true; });
+    return outTex;
   })();
 
   /* Model Pesawat Komersial Boeing 737-800 / A320neo Detailed Sculpted Geometry */
@@ -622,41 +702,67 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     fin(new THREE.CapsuleGeometry(1.15, 7.2, 4, 12).rotateZ(Math.PI / 2).scale(1, 0.58, 1.52).translate(-1.2, -1.62, 0), SW(5));
     fin(new THREE.CapsuleGeometry(0.45, 2.1, 3, 10).rotateZ(Math.PI / 2).scale(1, 0.55, 0.72).translate(1.8, 2.08, 0), SW(5));
 
-    /* 2) SAYAP SAPUAN + SPLIT-SCIMITAR SHARKLETS + FLAP-TRACK CANOES + TURBOFAN MULTI-PART */
+    /* 2) SAYAP NACA SUPERCRITICAL AIRFOIL + BLENDED SPLIT-SCIMITAR SHARKLETS + FLAP-TRACK CANOES + SCULPTED TURBOFANS! */
     for (const sd of [-1, 1]) {
-      /* Inner wing chord + outer tapered swept wing (dihedral alami) */
-      fin(slab([[3.0, -0.95, sd * 1.6], [-5.6, -0.95, sd * 1.6], [-6.8, -0.35, sd * 7.8], [-1.2, -0.35, sd * 7.8]], [0, 0.24, 0]), SW(0));
-      fin(slab([[-1.2, -0.35, sd * 7.8], [-6.8, -0.35, sd * 7.8], [-8.8, 0.40, sd * 17.4], [-7.0, 0.40, sd * 17.4]], [0, 0.16, 0]), SW(0));
-      /* Blended Sharklet / Split-Scimitar Winglet (atas + strake bawah) */
-      fin(slab([[-7.0, 0.40, sd * 17.4], [-8.8, 0.40, sd * 17.4], [-9.9, 2.85, sd * 17.75], [-8.85, 2.85, sd * 17.75]], [0, 0, sd * 0.09]), SW(2));
-      fin(slab([[-7.4, 0.35, sd * 17.35], [-8.6, 0.35, sd * 17.35], [-9.2, -0.55, sd * 17.55], [-8.5, -0.55, sd * 17.55]], [0, 0, sd * 0.06]), SW(2));
-      /* 3 Flap-Track Fairing Canoes di bawah tiap sayap */
-      for (const [fx, fy, fz, fl] of [[-5.6, -0.92, 5.2, 2.5], [-6.8, -0.45, 9.6, 2.1], [-7.9, 0.02, 13.6, 1.7]]) {
-        fin(new THREE.CapsuleGeometry(0.18, fl, 2, 6).rotateZ(Math.PI / 2).translate(fx, fy, sd * fz), SW(0));
+      const wingStations = [
+        [3.15, -5.75, -0.96, sd * 1.50, 0.92, 0.22],
+        [-1.10, -6.85, -0.34, sd * 7.80, 0.62, 0.20],
+        [-7.05, -8.85,  0.42, sd * 17.45, 0.28, 0.16]
+      ];
+      fin(airfoilLoft(sd > 0 ? wingStations : wingStations.slice().reverse(), 'z', 14), SW(0));
+      fin(airfoilLoft([
+        [-7.05, -8.85, 0.42, sd * 17.42, 0.22, 0],
+        [-8.15, -9.45, 1.65, sd * 17.64, 0.17, 0],
+        [-8.90, -9.92, 2.92, sd * 17.82, 0.11, 0]
+      ], 'y', 10), SW(2));
+      fin(airfoilLoft([
+        [-7.45, -8.62,  0.34, sd * 17.36, 0.14, 0],
+        [-8.55, -9.24, -0.60, sd * 17.58, 0.08, 0]
+      ], 'y', 8), SW(2));
+      for (const [fx, fy, fz, fl] of [[-5.6, -0.94, 5.2, 2.6], [-6.8, -0.46, 9.6, 2.2], [-7.9, 0.02, 13.6, 1.8]]) {
+        fin(new THREE.CapsuleGeometry(0.18, fl, 3, 8).rotateZ(Math.PI / 2).translate(fx, fy, sd * fz), SW(0));
       }
-      /* Horizontal Stabilizer sapuan */
-      fin(slab([[-13.5, 1.0, sd * 0.95], [-17.5, 1.0, sd * 0.95], [-19.2, 1.38, sd * 6.8], [-17.8, 1.38, sd * 6.8]], [0, 0.13, 0]), SW(3));
+      const stabStations = [
+        [-13.40, -17.60, 1.00, sd * 0.92, 0.44, 0],
+        [-17.80, -19.25, 1.40, sd * 6.85, 0.18, 0]
+      ];
+      fin(airfoilLoft(sd > 0 ? stabStations : stabStations.slice().reverse(), 'z', 10), SW(3));
 
-      /* Mesin Turbofan High-Bypass Detail: intake lip metalik + cowling livery + fan hub + spinner + exhaust cone + pylon */
-      const ex = 0.85, ey = -1.85, ez = sd * 5.75;
-      fin(new THREE.CylinderGeometry(1.04, 0.78, 4.3, 18, 1, true).rotateZ(Math.PI / 2).translate(ex, ey, ez), SW(1));
-      fin(new THREE.TorusGeometry(0.98, 0.11, 8, 18).rotateY(Math.PI / 2).translate(ex + 2.15, ey, ez), SW(6)); /* silver metallic intake lip */
-      fin(new THREE.CircleGeometry(0.94, 16).rotateY(Math.PI / 2).translate(ex + 1.92, ey, ez), SW(4)); /* recessed dark fan blades */
-      fin(new THREE.ConeGeometry(0.28, 0.65, 10).rotateZ(-Math.PI / 2).translate(ex + 2.18, ey, ez), SW(6)); /* metallic fan spinner */
-      fin(new THREE.CylinderGeometry(0.56, 0.34, 1.45, 14).rotateZ(Math.PI / 2).translate(ex - 2.65, ey, ez), SW(7)); /* hot-core exhaust nozzle */
-      fin(new THREE.ConeGeometry(0.32, 0.9, 10).rotateZ(Math.PI / 2).translate(ex - 3.62, ey, ez), SW(7)); /* exhaust plug */
-      fin(slab([[1.6, -0.82, ez], [-2.0, -0.82, ez], [-1.6, -1.65, ez], [1.2, -1.65, ez]], [0, 0, 0.18]), SW(0)); /* swept engine pylon */
+      const ex = 0.90, ey = -1.86, ez = sd * 5.75;
+      const nacProf = [
+        [2.28, 0.94], [2.15, 1.08], [1.60, 1.15], [0.40, 1.14],
+        [-0.95, 1.02], [-2.05, 0.84], [-2.18, 0.78]
+      ];
+      fin(new THREE.LatheGeometry(nacProf.map(([x, r]) => new THREE.Vector2(r, x)), 20).rotateZ(-Math.PI / 2).translate(ex, ey, ez), SW(1));
+      fin(new THREE.TorusGeometry(0.99, 0.115, 8, 20).rotateY(Math.PI / 2).translate(ex + 2.20, ey, ez), SW(6));
+      fin(new THREE.CircleGeometry(0.95, 18).rotateY(Math.PI / 2).translate(ex + 1.88, ey, ez), SW(4));
+      for (let fb = 0; fb < 10; fb++) {
+        const fa = (fb / 10) * Math.PI * 2;
+        fin(new THREE.BoxGeometry(0.08, 0.84, 0.15).rotateY(0.45).translate(0, 0.44, 0).rotateX(fa).translate(ex + 1.96, ey, ez), SW(7));
+      }
+      fin(new THREE.ConeGeometry(0.28, 0.72, 12).rotateZ(-Math.PI / 2).translate(ex + 2.18, ey, ez), SW(6));
+      fin(new THREE.CylinderGeometry(0.60, 0.38, 1.55, 16).rotateZ(Math.PI / 2).translate(ex - 2.68, ey, ez), SW(7));
+      fin(new THREE.ConeGeometry(0.35, 0.96, 12).rotateZ(Math.PI / 2).translate(ex - 3.68, ey, ez), SW(7));
+      fin(airfoilLoft([
+        [1.75, -2.05, -0.80, ez, 0.34, 0],
+        [1.35, -1.75, -1.68, ez, 0.28, 0]
+      ], 'y', 8), SW(0));
     }
 
-    /* 3) SIRIP TEGAK (VERTICAL STABILIZER) + DORSAL FIN FILLET */
-    fin(slab([[-11.6, 1.45, 0], [-18.4, 1.45, 0], [-19.3, 10.2, 0], [-16.6, 10.2, 0]], [0, 0, 0.21]), (x, y, z, cz) => {
-      const u = Math.min(0.995, Math.max(0.005, (x + 19.4) / 7.9));
-      const v = Math.min(1, Math.max(0, (y - 1.45) / 8.75));
+    /* 3) SIRIP TEGAK (TRUE NACA AIRFOIL VERTICAL STABILIZER) + DORSAL FIN FILLET + VHF BLADE ANTENNAS */
+    fin(airfoilLoft([
+      [-11.40, -18.45,  1.42, 0, 0.56, 0],
+      [-14.60, -18.92,  5.85, 0, 0.40, 0],
+      [-16.65, -19.35, 10.28, 0, 0.22, 0]
+    ], 'y', 12), (x, y, z, cz) => {
+      const u = Math.min(0.995, Math.max(0.005, (x + 19.4) / 8.0));
+      const v = Math.min(1, Math.max(0, (y - 1.42) / 8.86));
       const side = cz >= 0 ? 0 : 1;
       return [(side * 512 + u * 512) / 1024, (320 + 3 + (1 - v) * 154) / 512];
     });
-    /* Dorsal fin root fillet */
-    fin(slab([[-9.4, 1.82, 0], [-12.2, 1.82, 0], [-12.5, 2.75, 0], [-11.5, 2.75, 0]], [0, 0, 0.14]), SW(5));
+    fin(airfoilLoft([[-9.2, -12.4, 1.80, 0, 0.30, 0], [-11.5, -12.6, 2.85, 0, 0.22, 0]], 'y', 8), SW(5));
+    fin(airfoilLoft([[8.8, 7.6, 1.96, 0, 0.08, 0], [8.3, 7.7, 2.52, 0, 0.04, 0]], 'y', 6), SW(5));
+    fin(airfoilLoft([[-4.2, -5.2, -1.96, 0, 0.08, 0], [-4.6, -5.1, -2.44, 0, 0.04, 0]], 'y', 6), SW(5));
 
     return mergeGeometries(parts);
   })();
@@ -680,17 +786,20 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
   })();
 
   const jetLightMat = new THREE.ShaderMaterial({
-    transparent: false,
+    transparent: true,
     depthTest: true,
-    depthWrite: true,
+    depthWrite: false,
     clipping: true,
     clippingPlanes: SLAB_CLIP,
     uniforms: { uNight: U.uNight },
     vertexShader: `
       #include <clipping_planes_pars_vertex>
+      attribute float aFade;
       varying vec3 vCol;
+      varying float vJF;
       void main(){
         vCol = color;
+        vJF = aFade;
         vec4 mvPosition = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
         #include <clipping_planes_vertex>
         gl_Position = projectionMatrix * mvPosition;
@@ -700,37 +809,42 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
       #include <clipping_planes_pars_fragment>
       uniform float uNight;
       varying vec3 vCol;
+      varying float vJF;
       void main(){
         #include <clipping_planes_fragment>
+        if (vJF < 0.02) discard;
         float nightVis = smoothstep(0.22, 0.72, uNight);
         /* Siang hari: lensa kaca redup alami; Malam hari: menyala HDR warna aviasi asli! */
         vec3 c = vCol * mix(0.45, 5.2, nightVis);
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(c, vJF);
       }
     `,
     vertexColors: true
   });
 
-  /* 5 Pesawat Komersial: semua 5 maskapai Nusantara aktif melintas Jakarta Pusat! */
+  /* 6 Pesawat Komersial: 6 maskapai nyata Indonesia tersebar di seluruh langit Jakarta Pusat -> SCBD -> Senayan! */
   const AIR_JETS = [
-    { x: -650,  z:  420, y: 312, ang:  0.42, baseAng:  0.42, bank: 0, v: 50, phase: 0.0, liv: 0 }, /* Garuda Indonesia */
-    { x:  520,  z: -380, y: 328, ang: -2.52, baseAng: -2.52, bank: 0, v: 54, phase: 1.4, liv: 1 }, /* Batik Air */
-    { x: -120,  z: 1180, y: 342, ang: -0.95, baseAng: -0.95, bank: 0, v: 48, phase: 2.9, liv: 2 }, /* Citilink */
-    { x: -1480, z: -260, y: 320, ang:  0.18, baseAng:  0.18, bank: 0, v: 52, phase: 4.1, liv: 3 }, /* AirAsia */
-    { x:  880,  z:  760, y: 336, ang: -2.18, baseAng: -2.18, bank: 0, v: 49, phase: 5.3, liv: 4 }  /* Lion Air */
+    { x: -650,  z:  420, y: 312, ang:  0.42, baseAng:  0.42, bank: 0, v: 50, phase: 0.0, liv: 0 }, /* Garuda Indonesia (JakPus) */
+    { x:  520,  z: -380, y: 328, ang: -2.52, baseAng: -2.52, bank: 0, v: 54, phase: 1.4, liv: 1 }, /* Batik Air (JakPus Timur) */
+    { x: -1620, z: 3880, y: 338, ang: -0.62, baseAng: -0.62, bank: 0, v: 49, phase: 2.9, liv: 2 }, /* Citilink (Semanggi · SCBD) */
+    { x: -1480, z: -260, y: 320, ang:  0.18, baseAng:  0.18, bank: 0, v: 52, phase: 4.1, liv: 3 }, /* AirAsia (JakBar · Slipi) */
+    { x: -2420, z: 5620, y: 330, ang: -2.28, baseAng: -2.28, bank: 0, v: 50, phase: 5.3, liv: 4 }, /* Lion Air (GBK · Senayan · Blok M) */
+    { x: -220,  z: 1950, y: 318, ang:  2.72, baseAng:  2.72, bank: 0, v: 51, phase: 0.8, liv: 5 }  /* Super Air Jet (Thamrin · Dukuh Atas) */
   ];
-  for (const j of AIR_JETS) { j.fade = 1; j.cl = 620; }
+  for (const j of AIR_JETS) { j.fade = 1; j.visFade = 1; j.cl = 620; }
 
+  /* Material pesawat 100% OPAQUE PBR (identik heliMat -> nol bug tembus pandang/depth-sort!):
+     saat vJF < 0.995 (hanya di tepi batas slab atau micro-zoom > 7.5x), larut halus pakai IGN stochastic dissolve + TAA! */
   const jetMat = patch(new THREE.MeshStandardMaterial({
     map: JET_TEX.map, emissiveMap: JET_TEX.emi, emissive: 0xffffff, emissiveIntensity: 0,
-    roughness: 0.48, metalness: 0.14, transparent: false, depthWrite: true, clippingPlanes: SLAB_CLIP
+    roughness: 0.30, metalness: 0.22, transparent: false, depthWrite: true, clippingPlanes: SLAB_CLIP
   }), 'jet', sh => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aLiv; attribute float aFade; varying float vJF;')
       .replace('#include <uv_vertex>', `#include <uv_vertex>\n vMapUv.y = (vMapUv.y + aLiv) / ${JET_LIV_N.toFixed(1)}; vEmissiveMapUv.y = (vEmissiveMapUv.y + aLiv) / ${JET_LIV_N.toFixed(1)}; vJF = aFade;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vJF;')
-      .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n float _jR = rainAt(vWPos.xz); diffuseColor.rgb = mix(diffuseColor.rgb, uSkyHorCol * 0.62, clamp(_jR * 0.45, 0.0, 0.50)); if (vJF < 0.05) discard;');
+      .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n if (vJF < 0.02) discard; if (vJF < 0.995) { float _jIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(uTime * 19.0, uTime * 31.0), vec2(0.06711056, 0.00583715)))); if (_jIgn > vJF) discard; } float _jR = rainAt(vWPos.xz); diffuseColor.rgb = mix(diffuseColor.rgb, uSkyHorCol * 0.62, clamp(_jR * 0.45, 0.0, 0.50)); diffuseColor.rgb = mix(diffuseColor.rgb, uSkyHorCol, (1.0 - vJF) * 0.42); diffuseColor.a = 1.0;');
   });
   jetMat.userData.hasArchPBR = true;
 
@@ -743,6 +857,7 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
   scene.add(airJetMesh);
 
   const airJetLights = new THREE.InstancedMesh(jetLightGeo, jetLightMat, AIR_JETS.length);
+  airJetLights.geometry.setAttribute('aFade', airJetFade);
   airJetLights.frustumCulled = false; airJetLights.castShadow = false; airJetLights.layers.set(1);
   scene.add(airJetLights);
 
@@ -757,13 +872,22 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
 
   const _jetNdc = new THREE.Vector3();
 
-  /* Contrail Golden Hour (Layer 5 post-TAA via CloudOverlayPass!) */
+  /* Contrail Golden Hour + Lingering Detached Wake Pool (jejak tetap melayang & buyar pelan terbawa angin meski pesawat udah keluar!) */
+  const LINGER_N = 10;
+  const CONTRAIL_MAX = AIR_JETS.length + LINGER_N;
+  const LINGER_TRAILS = Array.from({ length: LINGER_N }, () => ({ active: false, cx: 0, y: 320, cz: 0, yaw: 0, len: 0, w: 24, age: 0, maxAge: 24 }));
+  let _lingerCursor = 0;
+  const contrailGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const contrailAttr = new THREE.InstancedBufferAttribute(new Float32Array(CONTRAIL_MAX * 2), 2).setUsage(THREE.DynamicDrawUsage);
+  contrailGeo.setAttribute('aCTrail', contrailAttr);
   const contrailMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
     uniforms: { ...U, ...cloudU, ...CLOUD_OVL_U },
-    vertexShader: `${GLSL_COMMON} varying vec2 vUv; varying vec3 vWPos;
+    vertexShader: `${GLSL_COMMON} attribute vec2 aCTrail; varying vec2 vUv; varying vec3 vWPos; varying vec2 vCT;
       void main(){
         vUv = uv;
+        vCT = aCTrail;
+        if (aCTrail.x < 0.005) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
         vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
         vWPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -771,21 +895,24 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     fragmentShader: `${GLSL_COMMON}
       uniform vec3 uCloudCol, uSunTrue, uMoonTrue; uniform vec4 uTodPhase; uniform float uOpacity;
       uniform sampler2D tDepth; uniform vec2 uOvlRes;
-      varying vec2 vUv; varying vec3 vWPos;
+      varying vec2 vUv; varying vec3 vWPos; varying vec2 vCT;
       void main(){
+        float trAlpha = vCT.x, trAge = vCT.y;
+        if (trAlpha < 0.005) discard;
         float sceneD = texture2D(tDepth, gl_FragCoord.xy / max(uOvlRes, vec2(1.0))).r;
         if (uRevZ > 0.5 ? (gl_FragCoord.z < sceneD - 1e-4) : (gl_FragCoord.z > sceneD + 1e-4)) discard;
         vec2 dEdge = min(vWPos.xz - uMapXf.xy, (uMapXf.xy + uMapXf.zw) - vWPos.xz);
-        float inSlabC = smoothstep(10.0, 95.0, min(dEdge.x, dEdge.y));
+        float inSlabC = smoothstep(8.0, 105.0, min(dEdge.x, dEdge.y));
         if (inSlabC < 0.01) discard;
         float rLocC = rainAt(vWPos.xz);
         float rainDis = 1.0 - smoothstep(0.10, 0.72, rLocC) * 0.88;
         float u = vUv.x, y = abs(vUv.y - 0.5) * 2.0;
-        float spread = mix(0.96, 0.22, pow(u, 0.65)) * (1.0 + 0.35 * rLocC);
-        float nW = (vnoise(vec2(u * 26.0 - uTime * 0.35, vUv.y * 8.0 + uTime * 0.18)) - 0.35) * (0.18 + 0.25 * rLocC);
-        float twin = (1.0 - smoothstep(0.05, spread * 0.55, abs(y - mix(0.28, 0.14, u)))) + 0.55 * (1.0 - smoothstep(0.0, spread, y));
-        float lenFade = smoothstep(0.0, 0.58, u) * (1.0 - smoothstep(0.96, 1.0, u));
-        float a = clamp((twin + nW) * lenFade * inSlabC * rainDis * mix(0.54, 0.22, uNight) * mix(1.0, 0.55, smoothstep(0.9, 2.4, uZoom)), 0.0, 0.64);
+        /* Jejak lama (trAge > 0) melebar & terurai lebih buyar tertiup angin dari ekor ke kepala */
+        float spread = mix(0.96, mix(0.22, 0.68, trAge), pow(u, 0.65)) * (1.0 + 0.35 * rLocC + 0.40 * trAge);
+        float nW = (vnoise(vec2(u * 26.0 - uTime * 0.25, vUv.y * 8.0 + uTime * 0.14)) - 0.35) * (0.18 + 0.25 * rLocC + 0.26 * trAge);
+        float twin = (1.0 - smoothstep(0.05, spread * 0.55, abs(y - mix(0.28, 0.14, u) * (1.0 - 0.35 * trAge)))) + 0.55 * (1.0 - smoothstep(0.0, spread, y));
+        float lenFade = smoothstep(0.0, min(0.92, 0.56 + trAge * 0.36), u) * (1.0 - smoothstep(mix(0.96, 0.78, trAge), 1.0, u));
+        float a = clamp((twin + nW) * lenFade * trAlpha * inSlabC * rainDis * mix(0.54, 0.22, uNight) * mix(1.0, 0.55, smoothstep(0.9, 2.4, uZoom)), 0.0, 0.64);
         if (a < 0.006) discard;
         float lowSun = (1.0 - smoothstep(-0.02, 0.45, uSunTrue.y)) * smoothstep(-0.14, 0.01, uSunTrue.y);
         float amK = uTodPhase.x, pmK = uTodPhase.y, twK = uTodPhase.z;
@@ -796,16 +923,17 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
         gl_FragColor = vec4(col, a);
       }`
   });
-  const contrailMesh = new THREE.InstancedMesh(beamGeo, contrailMat, AIR_JETS.length);
+  const contrailMesh = new THREE.InstancedMesh(contrailGeo, contrailMat, CONTRAIL_MAX);
   contrailMesh.frustumCulled = false; contrailMesh.layers.set(5); contrailMesh.renderOrder = 12;
   scene.add(contrailMesh);
 
   /* ================================================================
-     2. HELIKOPTER TWIN-TURBINE MODERN (KELAS AIRBUS H145 / BELL 429)
+     2. HELIKOPTER TWIN-TURBINE MODERN (3 OPERATOR RESMI: POLRI, BASARNAS SAR, PELITA AIR VIP!)
      ================================================================ */
   const HELI_LIV = [
     { name: 'Polisi Udara', upper: '#f2f5f8', lower: '#162844', stripe: '#d22027', gold: '#e5b942', fin: '#162844', finTip: '#d22027', doghouse: '#1d3252', skid: '#262b33' },
-    { name: 'Jakarta VIP',  upper: '#1f2836', lower: '#d8dee6', stripe: '#cfa042', gold: '#f0cf7b', fin: '#1f2836', finTip: '#cfa042', doghouse: '#2a3546', skid: '#242930' }
+    { name: 'Basarnas SAR', upper: '#f26518', lower: '#132a4e', stripe: '#f8d018', gold: '#ffffff', fin: '#f26518', finTip: '#f8d018', doghouse: '#d85412', skid: '#242930' },
+    { name: 'Pelita Air',   upper: '#f6f8fa', lower: '#142a48', stripe: '#ce1c24', gold: '#8cc63f', fin: '#142a48', finTip: '#ce1c24', doghouse: '#1e3554', skid: '#242930' }
   ];
 
   const HELI_TEX = (() => {
@@ -814,10 +942,12 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     cv.width = ce.width = W * SC;
     cv.height = ce.height = BH * HELI_LIV.length * SC;
     const g = cv.getContext('2d'), e = ce.getContext('2d');
-    g.scale(SC, SC);
-    e.scale(SC, SC);
-    e.fillStyle = '#000';
-    e.fillRect(0, 0, W, BH * HELI_LIV.length);
+
+    const paintAllHelis = (brandIm) => {
+      g.setTransform(SC, 0, 0, SC, 0, 0);
+      e.setTransform(SC, 0, 0, SC, 0, 0);
+      e.fillStyle = '#000';
+      e.fillRect(0, 0, W, BH * HELI_LIV.length);
 
     const HY = (side, th) => side * 210 + 4 + th * 202;
     HELI_LIV.forEach((L, li) => {
@@ -888,15 +1018,20 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
         g.strokeRect(W * 0.575, HY(side, 0.20), W * 0.19, 68);
         g.beginPath(); g.moveTo(W * 0.49, HY(side, 0.32)); g.lineTo(W * 0.575, HY(side, 0.32)); g.stroke();
 
-        /* Marking tail boom & emblem */
+        /* Marking tail boom & REAL OFFICIAL AGENCY EMBLEMS (POLRI / BASARNAS / PELITA AIR!) */
+        if (brandIm) {
+          if (li === 0) drawAvCell(g, brandIm, 2, 2, W * 0.45, HY(side, 0.22), 62, 54, mir);
+          else if (li === 1) drawAvCell(g, brandIm, 3, 2, W * 0.45, HY(side, 0.22), 62, 54, mir);
+          else drawAvCell(g, brandIm, 1, 2, W * 0.42, HY(side, 0.22), 116, 46, mir);
+        }
         g.save();
-        g.translate(W * 0.30, HY(side, 0.36));
+        g.translate(W * 0.28, HY(side, 0.36));
         if (mir) g.scale(-1, 1);
-        g.font = '800 18px "Helvetica Neue", Arial, sans-serif';
-        g.fillStyle = li === 0 ? '#162844' : '#f0cf7b';
+        g.font = '900 20px "Helvetica Neue", Arial, sans-serif';
+        g.fillStyle = li === 1 ? '#ffffff' : '#162844';
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText(li === 0 ? 'POLISI UDARA' : 'JAKARTA VIP', 0, 0);
+        g.fillText(li === 0 ? 'POLISI UDARA' : li === 1 ? 'BASARNAS · SAR' : 'PELITA AIR', 0, 0);
         g.restore();
       }
 
@@ -908,7 +1043,9 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
       });
       g.restore(); e.restore();
     });
+    };
 
+    paintAllHelis(_avBrandImg);
     const mk = (c, srgb) => {
       const t = new THREE.CanvasTexture(c);
       t.flipY = false;
@@ -917,7 +1054,9 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
       t.needsUpdate = true;
       return t;
     };
-    return { map: mk(cv, true), emi: mk(ce, true) };
+    const outHTex = { map: mk(cv, true), emi: mk(ce, true) };
+    _avBrandCbs.push(im => { paintAllHelis(im); outHTex.map.needsUpdate = true; outHTex.emi.needsUpdate = true; });
+    return outHTex;
   })();
 
   /* Geometri Helikopter Twin-Turbine Sculpted (NO sausage capsule, NO floating skids, NO Lego boxes!) */
@@ -982,18 +1121,18 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     /* Main Rotor Mast Fairing Collar */
     fin(new THREE.CylinderGeometry(0.22, 0.34, 0.42, 12).translate(0, 1.66, 0), SW(4));
 
-    /* 3) Empennage: Swept Horizontal Stabilizer + Twin Endplates + Swept Vertical Fin + Shrouded Fenestron Duct! */
+    /* 3) Empennage: NACA Airfoil Horizontal Stabilizer + Endplate Fins + Swept Vertical Fin + Shrouded Fenestron Duct! */
     for (const sd of [-1, 1]) {
-      fin(slab([[-5.05, 0.54, sd * 0.18], [-5.85, 0.54, sd * 0.18], [-6.12, 0.56, sd * 1.32], [-5.42, 0.56, sd * 1.32]], [0, 0.05, 0]), SW(1));
-      /* Endplate fins di ujung horizontal stabilizer */
-      fin(slab([[-5.35, 0.98, sd * 1.32], [-6.15, 0.98, sd * 1.32], [-6.05, 0.14, sd * 1.32], [-5.45, 0.14, sd * 1.32]], [0, 0, 0.04]), SW(2));
+      const hSt = [[-5.02, -5.88, 0.54, sd * 0.16, 0.14, 0], [-5.40, -6.14, 0.56, sd * 1.34, 0.09, 0]];
+      fin(airfoilLoft(sd > 0 ? hSt : hSt.slice().reverse(), 'z', 8), SW(1));
+      fin(airfoilLoft([[-5.35, -6.15, 0.98, sd * 1.34, 0.08, 0], [-5.45, -6.05, 0.14, sd * 1.34, 0.08, 0]], 'y', 6), SW(2));
     }
-    /* Shrouded Fenestron Tail-Rotor Duct Ring + Swept Upper Fin + Lower Tail-Strike Bumper Fin */
     fin(new THREE.TorusGeometry(0.60, 0.15, 10, 22).translate(-7.35, 1.15, 0), SW(6));
-    fin(slab([[-6.85, 1.52, 0], [-7.85, 1.52, 0], [-8.25, 2.48, 0], [-7.42, 2.48, 0]], [0, 0, 0.08]), SW(2));
-    fin(slab([[-6.85, 0.62, 0], [-7.55, 0.62, 0], [-7.75, -0.22, 0], [-7.28, -0.22, 0]], [0, 0, 0.07]), SW(1));
-    /* Fenestron central gearbox hub */
+    fin(airfoilLoft([[-6.84, -7.86, 1.50, 0, 0.18, 0], [-7.42, -8.28, 2.52, 0, 0.12, 0]], 'y', 8), SW(2));
+    fin(airfoilLoft([[-6.86, -7.56, 0.62, 0, 0.15, 0], [-7.28, -7.78, -0.24, 0, 0.10, 0]], 'y', 8), SW(1));
     fin(new THREE.CylinderGeometry(0.16, 0.16, 0.32, 10).rotateX(Math.PI / 2).translate(-7.35, 1.15, 0), SW(4));
+    fin(strutBetween([0.10, 0.96, 0.84], [0.10, 1.18, 1.44], 0.042, 0.036, 8), SW(4));
+    fin(new THREE.CylinderGeometry(0.12, 0.12, 0.42, 10).rotateZ(Math.PI / 2).translate(0.10, 1.16, 1.38), SW(5));
 
     /* 4) Welded Tubular Landing Skid Gear (4 Cross-Struts + Curved Front Ski Tips + Boarding Steps!) */
     for (const sd of [-1, 1]) {
@@ -1048,18 +1187,16 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     addG(new THREE.CylinderGeometry(0.32, 0.36, 0.09, 12).translate(0, -0.08, 0), [0.22, 0.25, 0.30]);
     addG(new THREE.CylinderGeometry(0.26, 0.38, 0.18, 12).translate(0, 0.08, 0), [0.16, 0.18, 0.22]);
     addG(new THREE.SphereGeometry(0.26, 10, 6).scale(1, 0.45, 1).translate(0, 0.17, 0), [0.18, 0.20, 0.24]);
-    /* 4 Articulated Tapered Carbon Blades with 2.5° upward lift coning + high-vis yellow/white tip bands */
-    const cone = 0.044; /* ~2.5° aerodynamic lift coning angle */
+    /* 4 Articulated Tapered Carbon Airfoil Blades with 2.5° upward lift coning + pitch-link rods + high-vis tips */
+    const cone = 0.044;
     for (let b = 0; b < 4; b++) {
       const ang = (b / 4) * Math.PI * 2;
       const rotBlade = g => g.rotateZ(cone).rotateY(ang);
-      /* Blade root grip cuff */
-      addG(rotBlade(new THREE.BoxGeometry(0.75, 0.09, 0.17).translate(0.58, 0.03, 0)), [0.28, 0.31, 0.36]);
-      /* Main tapered carbon airfoil spar (r = 0.90 .. 4.92 m) */
-      addG(rotBlade(slab([[0.90, 0.03, -0.15], [4.92, 0.03, -0.11], [4.92, 0.03, 0.11], [0.90, 0.03, 0.15]], [0, 0.028, 0])), [0.11, 0.12, 0.15]);
-      /* High-vis white safety band + swept yellow tip (r = 4.92 .. 5.55 m) */
-      addG(rotBlade(slab([[4.92, 0.03, -0.11], [5.14, 0.03, -0.105], [5.14, 0.03, 0.105], [4.92, 0.03, 0.11]], [0, 0.025, 0])), [0.95, 0.96, 0.98]);
-      addG(rotBlade(slab([[5.14, 0.03, -0.105], [5.55, 0.03, -0.07], [5.55, 0.03, 0.095], [5.14, 0.03, 0.105]], [0, 0.022, 0])), [0.96, 0.78, 0.12]);
+      addG(rotBlade(strutBetween([0.28, -0.06, 0.10], [0.48, 0.05, 0.10], 0.022, 0.022, 6)), [0.68, 0.72, 0.78]);
+      addG(rotBlade(new THREE.CylinderGeometry(0.058, 0.064, 0.76, 8).rotateZ(Math.PI / 2).translate(0.56, 0.03, 0)), [0.28, 0.31, 0.36]);
+      addG(rotBlade(airfoilLoft([[0.15, -0.15, 0.03, 0.90, 0.075, 0.18], [0.11, -0.11, 0.03, 4.92, 0.055, 0.16]], 'z', 8).rotateY(Math.PI * 0.5)), [0.11, 0.12, 0.15]);
+      addG(rotBlade(airfoilLoft([[0.11, -0.11, 0.03, 4.92, 0.055, 0.15], [0.105, -0.105, 0.03, 5.14, 0.050, 0.14]], 'z', 8).rotateY(Math.PI * 0.5)), [0.95, 0.96, 0.98]);
+      addG(rotBlade(airfoilLoft([[0.105, -0.105, 0.03, 5.14, 0.050, 0.14], [0.095, -0.070, 0.03, 5.58, 0.040, 0.10]], 'z', 8).rotateY(Math.PI * 0.5)), [0.96, 0.78, 0.12]);
     }
     return mergeGeometries(gs);
   })();
@@ -1149,9 +1286,11 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
   const heliBeamMat = mkVolBeamMat({ tint: [0.92, 0.96, 1.06], strength: 0.30, noiseScale: 5.0, edgePow: 1.75 });
 
   const _MON_C = toXZ(106.82714, -6.17539), _HI_C = toXZ(106.82300, -6.19498);
+  const _SCBD_C = toXZ(106.80780, -6.22620), _GBK_C = toXZ(106.80263, -6.21831), _BLOKM_C = toXZ(106.79880, -6.24350);
   const AIR_HELIS = [
-    { cx: (_MON_C[0] + _HI_C[0]) * 0.5, cz: (_MON_C[1] + _HI_C[1]) * 0.5, rx: 540, rz: 980, y: 156, w: 0.044, ph: 0.4, liv: 0 },
-    { cx: _MON_C[0] - 360, cz: _MON_C[1] + 200, rx: 720, rz: 620, y: 194, w: -0.034, ph: 3.1, liv: 1 }
+    { cx: (_MON_C[0] + _HI_C[0]) * 0.5, cz: (_MON_C[1] + _HI_C[1]) * 0.5, rx: 540, rz: 980, y: 156, w: 0.044, ph: 0.4, liv: 0, heliType: 0 }, /* Patroli Monas · Thamrin · HI (H145 POLRI Polisi Udara) */
+    { cx: _MON_C[0] - 360, cz: _MON_C[1] + 200, rx: 720, rz: 620, y: 194, w: -0.034, ph: 3.1, liv: 1, heliType: 1 },                          /* Patroli SAR JakBar · Tanah Abang (BASARNAS Orange SAR) */
+    { cx: (_SCBD_C[0] + _GBK_C[0]) * 0.5, cz: (_GBK_C[1] + _BLOKM_C[1]) * 0.5, rx: 680, rz: 1220, y: 176, w: 0.038, ph: 1.85, liv: 2, heliType: 2 } /* Koridor SCBD · GBK · Senayan · Blok M (Pelita Air VIP) */
   ];
 
   const heliMesh = new THREE.InstancedMesh(heliGeo, heliMat, AIR_HELIS.length);
@@ -1285,8 +1424,8 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     const inCel = U.uCel.value > 0.35;
     /* KHUSUS MALAM/SENJA: 0.0 mutlak di siang & sore hari (06:00..17:45) */
     const nightVis = THREE.MathUtils.smoothstep(U.uNight.value, 0.24, 0.72);
-    const minX = Math.max(SX0 - 80, -2300), maxX = Math.min(SX1 + 80, 1700);
-    const minZ = Math.max(SZ0 - 80, -1800), maxZ = Math.min(SZ1 + 80, 2100);
+    const minX = SX0 - 45, maxX = SX1 + 45;
+    const minZ = SZ0 - 45, maxZ = SZ1 + 45;
     const zz = CAM.cur.zoom;
     const hasAnyRain = (ENV.anyRain || 0) > 0.04;
     let hi = 0;
@@ -1318,11 +1457,28 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
       tx = Math.cos(j.ang); tz = Math.sin(j.ang);
       const locR = hasAnyRain ? rainAtSafe(j.x, j.z) : 0;
       const spdEff = j.v * (1 - 0.14 * Math.min(1, locR));
+      const prevX = j.x, prevZ = j.z, prevCL = j.cl, prevYaw = Math.atan2(-tz, tx);
       j.x += tx * spdEff * dt; j.z += tz * spdEff * dt;
       let wr = false;
       if (j.x > maxX) { j.x = minX; wr = true; } else if (j.x < minX) { j.x = maxX; wr = true; }
       if (j.z > maxZ) { j.z = minZ; wr = true; } else if (j.z < minZ) { j.z = maxZ; wr = true; }
-      if (wr) { j.ang = j.baseAng ?? j.ang; j.bank = 0; }
+      if (wr) {
+        /* Lepaskan jejak contrail lama ke LINGER_TRAILS agar tetap melayang & buyar pelan tertiup angin di langit (TIDAK ikut hilang!) */
+        if (prevCL > 35) {
+          const lt = LINGER_TRAILS[_lingerCursor++ % LINGER_N];
+          lt.active = true;
+          lt.cx = prevX - tx * (prevCL * 0.5 + 14);
+          lt.y = j.y - 1.5;
+          lt.cz = prevZ - tz * (prevCL * 0.5 + 14);
+          lt.yaw = prevYaw;
+          lt.len = prevCL;
+          lt.w = 24;
+          lt.age = 0;
+          lt.maxAge = 24;
+        }
+        j.ang = j.baseAng ?? j.ang;
+        j.bank = 0;
+      }
       const maxCL = Math.max(85, 620 * (1 - Math.min(0.86, locR * 0.78 + (ENV.stormT || 0) * 0.38)));
       j.cl = wr ? 0 : (j.cl < maxCL ? Math.min(maxCL, j.cl + spdEff * dt) : Math.max(maxCL, j.cl - spdEff * 1.45 * dt));
       const turbRoll = locR > 0.16 ? Math.sin(t * 2.8 + i * 3.1) * 0.04 * Math.min(1, locR) : 0;
@@ -1339,24 +1495,32 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
       airJetMesh.setMatrixAt(i, _airM);
       airJetLights.setMatrixAt(i, _airM);
 
-      /* Fade halus saat zoom sangat dekat */
+      /* 100% SOLID OPAQUE dari full-map sampai zoom detail (<= 7.5x) agar livery, sayap, & mesin tajam tanpa pernah transparan!
+         Fade lembut baru mulai jauh di street micro-zoom (7.5x -> 16.0x) dan di tepi luar batas slab (6..65 m). */
+      const dSlab = Math.min(j.x - SX0, SX1 - j.x, j.z - SZ0, SZ1 - j.z);
+      const edgeVis = THREE.MathUtils.smoothstep(dSlab, 6, 65);
       _jetNdc.set(j.x, j.y, j.z).project(ctx.state.cam);
-      const dC = Math.hypot(_jetNdc.x, _jetNdc.y), zk = THREE.MathUtils.smoothstep(zz, 1.0, 2.4);
-      const goal = Math.min(1 - 0.35 * zk, 1 - 0.60 * zk * (1 - THREE.MathUtils.smoothstep(dC, 0.15, 0.7))) * (1 - Math.min(0.40, locR * 0.34));
-      j.fade += (goal - j.fade) * Math.min(1, dt * 3.5);
-      airJetFade.array[i] = j.fade;
+      const dC = Math.hypot(_jetNdc.x, _jetNdc.y);
+      const zk = THREE.MathUtils.smoothstep(zz, 12.5, 22.0);
+      const centerObstruct = 1.0 - THREE.MathUtils.smoothstep(dC, 0.25, 0.95);
+      const zoomVis = 1.0 - zk * (0.72 + 0.28 * centerObstruct);
+      j.fade += (zoomVis - j.fade) * Math.min(1, dt * (zoomVis > j.fade ? 18.0 : 4.5));
+      if (j.fade > 0.992 && zoomVis >= 0.999) j.fade = 1.0;
+      const visFade = j.fade * edgeVis;
+      j.visFade = visFade;
+      airJetFade.array[i] = visFade;
 
-      /* Twin Volumetric Landing Light Cones (wing roots ±3.2 m, terikat lokal ke _airQ3!) */
+      /* Twin Volumetric Landing Light Cones (wing roots ±3.2 m, ikut fade mulus di tepi slab!) */
       if (nightVis > 0.005) {
         for (let s = 0; s < 2; s++) {
           const sd = s === 0 ? -1 : 1;
           _tmpL.set(3.0, -0.95, sd * 3.2).applyQuaternion(_airQ3).add(_airP.set(j.x, jy, j.z));
-          _airM.compose(_tmpL, _airQ3, _airS.setScalar(j.fade));
+          _airM.compose(_tmpL, _airQ3, _airS.setScalar(visFade));
           jetBeamMesh.setMatrixAt(i * 2 + s, _airM);
         }
       }
 
-      /* Ritme Airbus/Boeing Double-Flash Strobe + Anti-Collision Beacon (KHUSUS MALAM!) */
+      /* Ritme Airbus/Boeing Double-Flash Strobe + Anti-Collision Beacon (KHUSUS MALAM, ikut edgeVis!) */
       const stCy = (t + j.phase) % 1.38;
       const doubleStrobe = (stCy < 0.075 || (stCy > 0.15 && stCy < 0.225)) ? 1.0 : 0.0;
       const bcCy = (t * 0.92 + j.phase * 0.7) % 1.0;
@@ -1369,21 +1533,49 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
         haloPosArr[o3 + 1] = jy + _tmpL.y;
         haloPosArr[o3 + 2] = j.z + _tmpL.z;
         let inten = 0, streak = 0;
-        if (nightVis > 0.005) {
-          if (nd[7] === 0) inten = 1.95 * nightVis * j.fade;
-          else if (nd[7] === 1) { inten = (0.20 + 3.40 * doubleStrobe) * nightVis * j.fade; streak = 0.25 + doubleStrobe * 1.15; }
-          else if (nd[7] === 2) inten = (0.22 + 2.85 * beaconPulse) * nightVis * j.fade;
-          else { inten = 2.40 * nightVis * j.fade; streak = 0.95; }
+        if (nightVis > 0.005 && visFade > 0.02) {
+          if (nd[7] === 0) inten = 1.95 * nightVis * visFade;
+          else if (nd[7] === 1) { inten = (0.20 + 3.40 * doubleStrobe) * nightVis * visFade; streak = 0.25 + doubleStrobe * 1.15; }
+          else if (nd[7] === 2) inten = (0.22 + 2.85 * beaconPulse) * nightVis * visFade;
+          else { inten = 2.40 * nightVis * visFade; streak = 0.95; }
         }
         haloColArr[o4] = nd[3]; haloColArr[o4 + 1] = nd[4]; haloColArr[o4 + 2] = nd[5]; haloColArr[o4 + 3] = inten;
         haloSizeArr[o2] = nd[6]; haloSizeArr[o2 + 1] = streak;
         hi++;
       }
 
-      /* Contrail stabil (Layer 5 post-TAA) */
+      /* Active Contrail stabil (Layer 5 post-TAA) */
       const cLen = Math.max(1, j.cl);
       _airM.compose(_airP.set(j.x - tx * (cLen * 0.5 + 14), j.y - 1.5, j.z - tz * (cLen * 0.5 + 14)), _airQ, _airS.set(cLen, 1, 24));
       contrailMesh.setMatrixAt(i, _airM);
+      contrailAttr.array[i * 2] = j.cl > 2 ? 1.0 : 0.0;
+      contrailAttr.array[i * 2 + 1] = 0.0;
+    }
+    /* Step Lingering Detached Contrails: melayang ikut arah angin, melebar & buyar lembut selama ~24 detik! */
+    const wVec = U.uWind.value;
+    for (let li = 0; li < LINGER_N; li++) {
+      const lt = LINGER_TRAILS[li], idx = AIR_JETS.length + li;
+      if (!lt.active) {
+        contrailAttr.array[idx * 2] = 0;
+        contrailAttr.array[idx * 2 + 1] = 1;
+        continue;
+      }
+      lt.age += dt;
+      const age01 = lt.age / lt.maxAge;
+      if (age01 >= 1.0) {
+        lt.active = false;
+        contrailAttr.array[idx * 2] = 0;
+        contrailAttr.array[idx * 2 + 1] = 1;
+        continue;
+      }
+      lt.cx += wVec.x * 3.8 * dt;
+      lt.cz += wVec.y * 3.8 * dt;
+      const curW = lt.w + age01 * 42.0;
+      _airQ.setFromAxisAngle(_pedY, lt.yaw);
+      _airM.compose(_airP.set(lt.cx, lt.y, lt.cz), _airQ, _airS.set(lt.len, 1, curW));
+      contrailMesh.setMatrixAt(idx, _airM);
+      contrailAttr.array[idx * 2] = Math.pow(1.0 - age01, 1.35);
+      contrailAttr.array[idx * 2 + 1] = age01;
     }
     airJetMesh.visible = airJetLights.visible = !inCel;
     jetBeamMesh.visible = !inCel && nightVis > 0.005;
@@ -1393,6 +1585,7 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     airJetFade.needsUpdate = true;
     if (jetBeamMesh.visible) jetBeamMesh.instanceMatrix.needsUpdate = true;
     contrailMesh.instanceMatrix.needsUpdate = true;
+    contrailAttr.needsUpdate = true;
     /* Emissive kabin + lampu sorot logo ekor KHUSUS MALAM (0.0 mutlak di siang/sore!) */
     jetMat.emissiveIntensity = nightVis * 2.35;
 

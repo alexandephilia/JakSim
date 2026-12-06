@@ -9,7 +9,7 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
       const spbuRed = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.36, metalness: 0.14 }), 'spbuRed', { scale: 0.48, wetK: 0.18 });
       const spbuYel = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf4c425, roughness: 0.36, metalness: 0.14 }), 'spbuYel', { scale: 0.48, wetK: 0.18 });
       const spbuBlu = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a56b8, roughness: 0.34, metalness: 0.16 }), 'spbuBlu', { scale: 0.48, wetK: 0.18 });
-      const matWhiteClean = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeceae3, roughness: 0.54, metalness: 0.04 }), 'matWhiteClean', { scale: 0.36, wetK: 0.22 });
+      const matWhiteClean = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe0ded6, roughness: 0.56, metalness: 0.04 }), 'matWhiteClean', { scale: 0.36, wetK: 0.22 });
       const matMint = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7cb5a3, roughness: 0.58, metalness: 0.04 }), 'matMint', { scale: 0.36, wetK: 0.22 });
       const matMaroon = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8e2c32, roughness: 0.60, metalness: 0.05 }), 'matMaroon', { scale: 0.36, wetK: 0.24 });
       const matAndesite = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x484c52, roughness: 0.78, metalness: 0.06 }), 'matAndesite', { scale: 0.42, wetK: 0.28, floodK: 0.65 });
@@ -28,7 +28,15 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
         if (opts.repeat) { tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(opts.repeat[0], opts.repeat[1]); }
-        return patch(new THREE.MeshStandardMaterial({ map: tex, roughness: opts.roughness ?? 0.46, metalness: opts.metalness ?? 0.08, alphaTest: opts.alphaTest ?? 0, side: opts.double ? THREE.DoubleSide : THREE.FrontSide, ...(opts.emissive ? { emissive: opts.emissive, emissiveMap: tex, emissiveIntensity: opts.emissiveIntensity ?? 0.5 } : {}), ...(opts.polygonOffset ? { polygonOffset: true, polygonOffsetFactor: opts.polygonOffsetFactor ?? 0, polygonOffsetUnits: opts.polygonOffsetUnits ?? 0 } : {}) }), key);
+        const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: opts.roughness ?? 0.46, metalness: opts.metalness ?? 0.08, alphaTest: opts.alphaTest ?? 0, side: opts.double ? THREE.DoubleSide : THREE.FrontSide, ...(opts.emissive ? { emissive: opts.emissive, emissiveMap: tex, emissiveIntensity: opts.emissiveIntensity ?? 0.5 } : {}), ...(opts.polygonOffset ? { polygonOffset: true, polygonOffsetFactor: opts.polygonOffsetFactor ?? 0, polygonOffsetUnits: opts.polygonOffsetUnits ?? 0 } : {}) });
+        if (opts.emissive && opts.alwaysLit !== true) {
+          /* Interelasi Time-of-Day: papan nama merespons matahari/bayangan fisik siang hari, lalu menyala bertahap saat senja & malam! */
+          return patch(mat, 'canvasSignTod', sh => {
+            sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+              totalEmissiveRadiance *= mix(0.06, 1.55, smoothstep(0.04, 0.65, uNight));`);
+          });
+        }
+        return patch(mat, 'canvasPBR_shared');
       };
       const addTexturedPanel = (mat, w, h, d, fr, du, dv, y0, rotYExtra = 0) => {
         const g = mat.alphaTest > 0
@@ -274,8 +282,9 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
           mkStripe(hw - 0.30, 0.10, false); mkStripe(hw - 0.50, 0.10, false);
           mkStripe(-(hw - 0.30), 0.10, false); mkStripe(-(hw - 0.50), 0.10, false);
 
-          /* Dinding penahan beton miring kiri & kanan + kanstin kuning-hitam + planter bougainvillea */
+          /* Dinding penahan beton miring kiri & kanan + panel motif geometris luar + kanstin kuning-hitam + planter bougainvillea */
           for (const side of [Lside, Rside]) {
+            const isOuterNorth = (side === Lside);
             for (let i = 0; i < side.p.length - 1; i++) {
               const s0 = pl.c[i], s1 = pl.c[i + 1];
               if (s1 < sStart || s0 > sEnd) continue;
@@ -296,6 +305,12 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
                   const u0 = (k + 0.5) / nK, yk = ya + (yb2 - ya) * u0;
                   LMK.put((i * 3 + k) % 2 === 0 ? matUpYel : matUpBlk, box(frK, u0 * segL, 0, yk - 0.04, segL / nK - 0.04, 0.28, 0.62), -1);
                 }
+                /* Panel motif beton geometris di sisi luar dinding penahan East U-trough (persis foto Street View #4!) */
+                if (isEast && s0 >= sStart + 6 && s1 <= sEnd - 2) {
+                  const midTop = (topA + topB) * 0.5;
+                  const wallH = Math.max(0.32, midTop - (y0 + 0.04));
+                  addTexturedPanel(matMotifWall, segL, wallH, 0.08, frK, segL * 0.5, isOuterNorth ? -0.28 : 0.28, y0 + 0.04);
+                }
               }
               /* Deretan pagar perdu bougainvillea kontinu rimbun di atas dinding penahan beton (inti daun rapat + gugus bunga tumpang-tindih organik!) */
               if ((isEast && s0 >= sStart + 10 && s1 <= sEnd - 1.5) || (!isEast && s0 >= sStart + 1.5 && s1 <= sEnd - 10)) {
@@ -308,6 +323,31 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
                 }
               }
             }
+          }
+          /* Elemen Jalan Tol / Underpass Pendekatan Timur (bahu merah bata, kanstin kuning-hitam, PJU ganda tinggi, kotak trafo, rambu jalur sepeda - Foto #4!) */
+          if (isEast) {
+            for (let sP = sStart + 12; sP < sEnd - 6; sP += 24) {
+              const [px, pz, ptx, ptz] = pl.at(sP);
+              const fLamp = frame(px, pz, Math.atan2(ptz, ptx));
+              const [lx, lz] = fLamp.P(0, -(hw + 0.32));
+              LMK.put(matPadGry, cyl(lx, lz, y0 + 0.85, 7.6, 0.09, 0.14, 8), -1);
+              LMK.put(matPadGry, box(fLamp, 0, -(hw + 0.32) + 1.0, y0 + 8.38, 0.12, 0.10, 2.1), -1);
+              LMK.put(matPadGry, box(fLamp, 0, -(hw + 0.32) - 1.0, y0 + 8.38, 0.12, 0.10, 2.1), -1);
+              LMK.put(lbGlow,    box(fLamp, 0, -(hw + 0.32) + 1.9, y0 + 8.28, 0.32, 0.08, 0.56), -1);
+              LMK.put(lbGlow,    box(fLamp, 0, -(hw + 0.32) - 1.9, y0 + 8.28, 0.32, 0.08, 0.56), -1);
+            }
+            /* Bahu jalan bata terakota di sisi luar utara dinding penahan + kotak trafo PLN/dishub */
+            const redSh = pl.offset(-(hw + 1.25));
+            for (let i = 0; i < redSh.p.length - 1; i++) {
+              const s0 = pl.c[i], s1 = pl.c[i + 1];
+              if (s1 < sStart + 6 || s0 > sEnd - 2) continue;
+              const gRed = slopedPrism(redSh.p[i], redSh.p[i + 1], y0 + 0.005, y0 + 0.018, y0 + 0.005, y0 + 0.018, 1.15);
+              if (gRed) LMK.put(matTerra, gRed, -1);
+            }
+            const [txU, tzU, utx, utz] = pl.at(26);
+            const fBoxU = frame(txU, tzU, Math.atan2(utz, utx));
+            LMK.put(matPadGry, box(fBoxU, 0, -(hw + 0.35), y0 + 0.95, 1.15, 1.35, 0.72), -1);
+            LMK.put(matUpBlk,  box(fBoxU, 0, -(hw + 0.72), y0 + 1.25, 0.75, 0.65, 0.06), -1);
           }
         };
 
@@ -401,45 +441,59 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
           /* Sisi Selatan/Barat (terakota merah "Jakarta", persis foto Street View Apr 2025!) */
           { id: 'w320149214', x: -3454.9, z: -436.9, yellow: false },
           { id: 'w320149211', x: -3468.0, z: -434.3, yellow: false },
-          { id: 'w560008527', x: -3483.5, z: -430.0, yellow: false },
+          { id: 'w560008527', x: -3478.8, z: -420.5, yellow: false },
           { id: 'w560008527', x: -3470.0, z: -399.5, yellow: false },
         ];
+        const pushLoftedFlaredPier = (mat, fr, y0p, y1p, w0, d0, w1, d1) => {
+          const ch = 0.22;
+          const ring8 = (y, w, d) => {
+            const hw = w * 0.5, hd = d * 0.5, cw = hw * (1 - ch), cd = hd * (1 - ch);
+            const pts = [
+              [-hd, cw], [-cd, hw], [cd, hw], [hd, cw],
+              [hd, -cw], [cd, -hw], [-cd, -hw], [-hd, -cw],
+            ];
+            return pts.map(([u, v]) => { const [wx, wz] = fr.P(u, v); return [wx, y, wz]; });
+          };
+          const bot = ring8(y0p, w0, d0), top = ring8(y1p, w1, d1);
+          const pos = [], n = 8;
+          for (let k = 0; k < n; k++) {
+            const kn = (k + 1) % n;
+            pos.push(...bot[k], ...bot[kn], ...top[kn], ...bot[k], ...top[kn], ...top[k]);
+          }
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          g.computeVertexNormals();
+          LMK.put(mat, g, -1);
+        };
         for (const bp of BRANDED_PIERS) {
           const f = flyById.get(bp.id); if (!f) continue;
-          /* Cari posisi s & arah tangent terdekat pada polyline flyover induk */
           let bestS = 0, bestD = 1e9;
           for (let s = 0; s <= f.pl.L; s += 3) {
             const [px, pz] = f.pl.at(s), d = Math.hypot(px - bp.x, pz - bp.z);
             if (d < bestD) { bestD = d; bestS = s; }
           }
           const [, , tx, tz] = f.pl.at(bestS);
-          /* Fondasi & pilar menyatu rapat ke lengkungan haunched girder (D ≈ 2.25m di tumpuan abutment!) */
-          const ySoffit = Math.max(4.1, f.yfn(bestS) - 1.85);
+          const ySoffit = Math.max(4.1, f.yfn(bestS) - 1.75);
           const frP = frame(bp.x, bp.z, Math.atan2(tz, tx));
-          /* Pondasi umpak beton + kanstin hitam-putih + bak tanaman hijau rendah di kaki fondasi pilar (persis foto Street View!) */
-          LMK.put(matAndesite, box(frP, 0, 0, 0.16, 3.15, 0.38, 4.95), -1);
+          /* Pondasi umpak beton tertanam (y = -0.20..0.46) + kanstin hitam-putih rapat */
+          LMK.put(matAndesite, box(frP, 0, 0, -0.20, 2.75, 0.66, 4.35), -1);
           for (let k = -2; k <= 2; k++) {
-            LMK.put(Math.abs(k) % 2 === 0 ? matWhiteClean : matUpBlk, box(frP, 1.62, k * 0.92, 0.16, 0.16, 0.32, 0.88), -1);
-            LMK.put(Math.abs(k) % 2 === 0 ? matWhiteClean : matUpBlk, box(frP, -1.62, k * 0.92, 0.16, 0.16, 0.32, 0.88), -1);
+            LMK.put(Math.abs(k) % 2 === 0 ? matWhiteClean : matUpBlk, box(frP, 1.44, k * 0.82, 0.14, 0.16, 0.30, 0.78), -1);
+            LMK.put(Math.abs(k) % 2 === 0 ? matWhiteClean : matUpBlk, box(frP, -1.44, k * 0.82, 0.14, 0.16, 0.30, 0.78), -1);
           }
-          /* Badan pilar trapesium melebar ke atas (flared wall pier 3.8 m -> 5.4 m!) */
+          /* Badan pilar trapesium LOFT KONTINU (mulus dari 3.2x1.65 m melebar ke 5.2x2.25 m -> NOL anak tangga!) */
           const pMat = bp.yellow ? matPierY : matPierR;
           const bMat = bp.yellow ? matPierBrandY : matPierBrandR;
-          const nTier = 4, hTier = (ySoffit - 0.52) / nTier;
-          for (let t = 0; t < nTier; t++) {
-            const frac = (t + 0.5) / nTier, wT = 3.85 + frac * 1.55, thT = 1.95 + frac * 0.42;
-            LMK.put(pMat, box(frP, 0, 0, 0.52 + t * hTier, thT, hTier + 0.05, wT), -1);
-          }
-          /* Panel grafis mural "Jakarta" pada kedua sisi lebar pilar (menghadap Jl. Tomang Raya!) */
-          const panelH = Math.min(2.55, ySoffit - 1.10);
-          addTexturedPanel(bMat, 0.08, panelH, 3.95, frP, 1.20, 0, 0.88);
-          addTexturedPanel(bMat, 0.08, panelH, 3.95, frP, -1.20, 0, 0.88, Math.PI);
-          /* Kepala bantalan beton besar (haunched abutment cap) menopang rapat box-girder */
-          LMK.put(matUpWall, box(frP, 0, 0, ySoffit - 0.45, 2.85, 0.62, 6.15), -1);
-          /* Semak hijau rimbun di dasar fondasi jembatan sisi selatan & utara (persis kiri foto Street View!) */
-          for (const dv of [-2.4, 2.4]) {
+          pushLoftedFlaredPier(pMat, frP, 0.45, ySoffit - 0.42, 3.20, 1.65, 5.20, 2.25);
+          /* Panel grafis mural "Jakarta" miring sejajar kemiringan pilar pada kedua sisi lebar */
+          const panelH = Math.min(2.35, ySoffit - 1.15);
+          addTexturedPanel(bMat, 0.08, panelH, 3.45, frP, 1.00, 0, 0.82);
+          addTexturedPanel(bMat, 0.08, panelH, 3.45, frP, -1.00, 0, 0.82, Math.PI);
+          /* Kepala bantalan beton miring (haunched abutment cap) menopang rapat box-girder */
+          LMK.put(matUpWall, box(frP, 0, 0, ySoffit - 0.44, 2.65, 0.68, 5.85), -1);
+          for (const dv of [-2.15, 2.15]) {
             const [bx, bz] = frP.P(0, dv);
-            const gBush = new THREE.IcosahedronGeometry(0.95, 0); gBush.scale(1.35, 0.72, 1.15); gBush.translate(bx, 0.85, bz);
+            const gBush = new THREE.IcosahedronGeometry(0.88, 0); gBush.scale(1.25, 0.68, 1.08); gBush.translate(bx, 0.82, bz);
             LMK.put(matLeafD, gBush, -1);
           }
         }
@@ -604,33 +658,62 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
               c.closePath(); c.fill();
             }, { roughness: 0.42, metalness: 0.08 });
 
-            /* 2) Apron beton bundar bawah (r = 5.2m, h = 0.16m) + tepi miring */
-            LMK.put(matPadGry, cyl(cxI, czI, yBase, 0.16, 5.08, 5.24, 36), -1);
-            /* 3) Dinding silinder chevron kuning-hitam (r = 4.3m, h = 0.92m, y = 0.72 -> 1.64m) */
-            const gChevOuter = new THREE.CylinderGeometry(4.28, 4.34, 0.92, 40, 1, true);
-            gChevOuter.translate(cxI, yBase + 0.16 + 0.46, czI);
+            /* 2) Apron beton bundar bawah kompak (r = 2.65m -> 100% bebas lajur traffic!) */
+            LMK.put(matPadGry, cyl(cxI, czI, yBase, 0.16, 2.55, 2.65, 28), -1);
+            /* 3) Dinding silinder chevron kuning-hitam (r = 2.25m, h = 0.78m) */
+            const gChevOuter = new THREE.CylinderGeometry(2.22, 2.26, 0.78, 32, 1, true);
+            gChevOuter.translate(cxI, yBase + 0.16 + 0.39, czI);
             const mChevOuter = new THREE.Mesh(gChevOuter, matChevWall);
             mChevOuter.castShadow = true; mChevOuter.receiveShadow = true; scene.add(mChevOuter);
-            /* Dinding dalam cekung gelap (flip winding index & hitung ulang normal menghadap ke dalam, tanpa scale negatif!) + dasar cekung gelap + bibir koping atas bundaran */
-            const gChevInner = new THREE.CylinderGeometry(3.86, 3.86, 0.92, 32, 1, true);
+            /* Dinding dalam cekung gelap */
+            const gChevInner = new THREE.CylinderGeometry(1.92, 1.92, 0.78, 28, 1, true);
             const ciIdx = gChevInner.index.array;
             for (let i = 0; i < ciIdx.length; i += 3) { const tmp = ciIdx[i + 1]; ciIdx[i + 1] = ciIdx[i + 2]; ciIdx[i + 2] = tmp; }
             gChevInner.index.needsUpdate = true;
             gChevInner.computeVertexNormals();
-            gChevInner.translate(cxI, yBase + 0.16 + 0.46, czI);
+            gChevInner.translate(cxI, yBase + 0.16 + 0.39, czI);
             const mChevInner = new THREE.Mesh(gChevInner, matTunIn);
             mChevInner.receiveShadow = true; scene.add(mChevInner);
-            LMK.put(matTunIn, cyl(cxI, czI, yBase + 0.16, 0.24, 3.86, 3.86, 28), -1);
-            const gRim = new THREE.RingGeometry(3.84, 4.32, 40);
-            gRim.rotateX(-Math.PI * 0.5); gRim.translate(cxI, yBase + 0.16 + 0.922, czI);
+            LMK.put(matTunIn, cyl(cxI, czI, yBase + 0.16, 0.22, 1.92, 1.92, 24), -1);
+            const gRim = new THREE.RingGeometry(1.90, 2.24, 32);
+            gRim.rotateX(-Math.PI * 0.5); gRim.translate(cxI, yBase + 0.16 + 0.782, czI);
             const mRim = new THREE.Mesh(gRim, matUpBlk); mRim.receiveShadow = true; scene.add(mRim);
 
             /* 4) 3 rambu peringatan chevron vertikal kuning-hitam di bibir bundaran menghadap arus datang */
             for (const angS of [-0.46, -0.46 + (Math.PI * 2) / 3, -0.46 + (Math.PI * 4) / 3]) {
-              const sx = cxI + Math.cos(angS) * 4.04, sz = czI + Math.sin(angS) * 4.04;
+              const sx = cxI + Math.cos(angS) * 2.08, sz = czI + Math.sin(angS) * 2.08;
               const fS = frame(sx, sz, angS);
-              LMK.put(matUpBlk, cyl(sx, sz, yBase + 0.16, 1.85, 0.045, 0.05, 8), -1);
-              addTexturedPanel(matChevSign, 0.07, 0.94, 0.66, fS, 0.02, 0, yBase + 1.12);
+              LMK.put(matUpBlk, cyl(sx, sz, yBase + 0.16, 1.65, 0.045, 0.05, 8), -1);
+              addTexturedPanel(matChevSign, 0.07, 0.84, 0.58, fS, 0.02, 0, yBase + 1.02);
+            }
+          }
+
+          /* 5) PULAU PLANTER SEGITIGA BERTINGKAT PUTIH (Wedge Islands, Foto #3 & #5) + JALUR SEPEDA HIJAU (Foto #4 & #5)! */
+          const putWedgePlanter = (wx, wz, yaw, len = 6.2, wid = 3.2) => {
+            const fw = frame(wx, wz, yaw);
+            LMK.put(matPadGry,     box(fw, 0, 0, 0.58, len, 0.14, wid), -1);
+            LMK.put(matWhiteClean, box(fw, -0.3, 0, 0.72, len * 0.82, 0.42, wid * 0.76), -1);
+            LMK.put(matUpCap,      box(fw, -0.3, 0, 1.14, len * 0.86, 0.08, wid * 0.80), -1);
+            for (let k = -2; k <= 2; k++) {
+              LMK.put(k % 2 === 0 ? matWhiteClean : matUpBlk, box(fw, k * (len * 0.18),  wid * 0.46, 0.62, len * 0.16, 0.18, 0.22), -1);
+              LMK.put(k % 2 === 0 ? matUpBlk : matWhiteClean, box(fw, k * (len * 0.18), -wid * 0.46, 0.62, len * 0.16, 0.18, 0.22), -1);
+            }
+            for (let k = -1; k <= 1; k++) {
+              const [sx, sz] = fw.P(k * 1.4, 0);
+              addBougCluster(sx, 1.15, sz, Math.round(wx + wz) + k * 7);
+            }
+          };
+          putWedgePlanter(-3448.5, -497.5, -0.46, 5.4, 2.8);
+          putWedgePlanter(-3471.0, -408.5, 1.08, 5.8, 3.0);
+
+          /* Jalur Sepeda Hijau Kontinu sepanjang tepi utara Jl. Tomang Raya (menghadap Simpang Tomang, Foto #4 & #5!) */
+          for (const ridBike of ['w688103037', 'w560008540', 'w1239767490']) {
+            const rdB = ROADS.find(x => x.r.id === ridBike);
+            if (!rdB || !rdB.pl) continue;
+            const bOff = rdB.pl.offset(-(rdB.r.w * 0.5 - 0.85));
+            for (let i = 0; i < bOff.p.length - 1; i++) {
+              const gBk = slopedPrism(bOff.p[i], bOff.p[i + 1], rdB.y0 + 0.008, rdB.y0 + 0.022, rdB.y0 + 0.008, rdB.y0 + 0.022, 1.35);
+              if (gBk) LMK.put(matBikeG, gBk, -1);
             }
           }
 
@@ -1018,8 +1101,27 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
           for (const bx of [-3.6, -1.6, 1.6, 3.6]) LMK.put(bx < 0 ? matOrangeBar : matWhiteClean, box(fP, bx, 3.4, 0.2, 1.5, 0.85, 0.52), -1);
         };
         putPosPol(-772, -1774, 0.35);  // Pos Polisi Simpang Harmoni — 100% di atas daratan trotoar sudut barat Harmoni (38,5 m dari air, 8,9 m dari jalan!)
-        const [tpx, tpz] = toXZ(106.79485, -6.17865);
-        putPosPol(tpx, tpz, 0.32);     // Pos Polisi Simpang Susun Tomang
+        /* Pos Polisi Lalu Lintas Simpang Susun Tomang (pulau aman di sisi barat-utara kolong antara pilar w320149214 & w320149211, Foto #1 & #2!) */
+        {
+          const fPolT = frame(-3498.5, -509.5, -0.46);
+          LMK.put(matAndesite,   box(fPolT, 0, 0, -0.15, 7.6, 0.56, 5.8), -1);
+          LMK.put(matWhiteClean, box(fPolT, 0, 0,  0.41, 6.4, 0.95, 4.4), -1);
+          LMK.put(w1SkyGlass,    box(fPolT, 0, 0,  1.36, 6.1, 1.65, 4.1), -1);
+          LMK.put(matPoliceBlu,  box(fPolT, 0, 0,  3.01, 7.2, 0.58, 5.0), -1);
+          LMK.put(matWhiteClean, box(fPolT, 0, 0,  3.59, 5.8, 0.36, 3.8), -1);
+          LMK.put(matTJBlu,      box(fPolT, -0.6, 0, 4.05, 0.55, 0.30, 0.38), -1);
+          LMK.put(spbuRed,       box(fPolT,  0.6, 0, 4.05, 0.55, 0.30, 0.38), -1);
+          const matPolSignT = mkCanvasPBR(512, 128, 'polTomSign', (c, w, h) => {
+            c.fillStyle = '#0f3670'; c.fillRect(0, 0, w, h);
+            c.fillStyle = '#ffffff'; c.font = '900 44px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.fillText('POLISI', w * 0.5, h * 0.38);
+            c.fillStyle = '#f2c22e'; c.font = '700 22px sans-serif';
+            c.fillText('POS LALU LINTAS TOMANG', w * 0.5, h * 0.76);
+          }, { emissive: 0x224488, emissiveIntensity: 0.45 });
+          addTexturedPanel(matPolSignT, 0.12, 0.54, 4.2, fPolT, 0, 2.52, 3.02, Math.PI * 0.5);
+          /* Dinding panel abutment putih bersih di sisi belakang pos (persis kiri Foto #1 & #2!) */
+          LMK.put(matWhiteClean, box(fPolT, -6.2, -1.8, -0.15, 5.2, 3.45, 0.65), -1);
+        }
         /* 2) Halte TransJakarta Harmoni Temporer (2024–2026, sesuai harmoni_top.jpg & halte_tj_0.jpg!):
               Sepasang halte presisi di bantaran tepi Kanal Ciliwung (Gajah Mada & Hayam Wuruk) — nol sentuh air & nol makan lajur mobil! */
         const angCanal = Math.atan2(-147, -33.5);
@@ -1115,14 +1217,24 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
       });
 
       /* Helper papan nama & logo terkupling time-of-day (uNight) untuk RSUD Tarakan & Universitas Trisakti! */
-      const mkArchSign = (w, h, key, drawFn, emitCol = 'vec3(1.0, 0.98, 0.92)', nightGain = 1.65, alphaTest = 0) => {
+      const _pv3Sign = s => {
+        const m = /vec3\s*\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/.exec(s || '');
+        return m ? new THREE.Vector3(+m[1] || 1, +m[2] || 1, +m[3] || 1) : new THREE.Vector3(1.0, 0.98, 0.92);
+      };
+      const mkArchSign = (w, h, _key, drawFn, emitCol = 'vec3(1.0, 0.98, 0.92)', nightGain = 1.65, alphaTest = 0) => {
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         drawFn(cv.getContext('2d'), w, h);
         const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-        return patch(new THREE.MeshStandardMaterial({ map: tex, alphaTest, side: THREE.DoubleSide, roughness: 0.32, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5 }), key, sh => {
+        const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest, side: THREE.DoubleSide, roughness: 0.32, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5 });
+        mat.userData.uni = {
+          uSignGlowCol: { value: _pv3Sign(emitCol) },
+          uSignGlow: { value: new THREE.Vector2(0.10, nightGain) },
+        };
+        return patch(mat, 'archSign_shared', sh => {
+          sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uSignGlowCol;\nuniform vec2 uSignGlow;');
           sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-            totalEmissiveRadiance += diffuseColor.rgb * ${emitCol} * mix(0.10, ${nightGain.toFixed(2)}, smoothstep(0.06, 0.72, uNight));`);
+            totalEmissiveRadiance += diffuseColor.rgb * uSignGlowCol * mix(uSignGlow.x, uSignGlow.y, smoothstep(0.06, 0.72, uNight));`);
         });
       };
       const putArchSign = (mat, w, h, fr, du, dv, yMid, rotYExtra = 0) => {

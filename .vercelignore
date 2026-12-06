@@ -1,4 +1,4 @@
-# Source-only / legacy artifacts excluded from Vercel deployment
+# Source-only / legacy / dev artifacts excluded from Vercel deployment
 /data/
 /jakpus_osm.json.gz
 /jakpus_osm_detail.json.gz
@@ -6,7 +6,24 @@
 .playwright-mcp/
 .dev/
 /README.md
+/AGENTS.md
+.agents/
+.claude/
+.cursor/
+.vite/
+tmp/
+scratch/
+playwright-report/
+test-results/
+/tests/
+.github/
 .git/
 .DS_Store
 *.log
+*.tmp
+*.bak
+*.orig
+__pycache__/
+*.pyc
+scripts/expand_jaksel_osm.py
 node_modules/

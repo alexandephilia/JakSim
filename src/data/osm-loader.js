@@ -157,7 +157,12 @@ function loop(){if(!on)return;const t=performance.now()/1000;
       if (!matchMedia('(prefers-reduced-motion:reduce)').matches && HTMLCanvasElement.prototype.transferControlToOffscreen) {
         try {
           sw = document.createElement('canvas'); sw.id = 'lsweep'; sw.setAttribute('aria-hidden', 'true'); cv.after(sw);
-          wk = new Worker(URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' })));
+          const blobUrl = URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' }));
+          try {
+            wk = new Worker(blobUrl);
+          } finally {
+            URL.revokeObjectURL(blobUrl);
+          }
           const oc2 = sw.transferControlToOffscreen();
           wk.postMessage({ t: 'init', c: oc2 }, [oc2]);
         } catch (e) { sw?.remove(); sw = wk = null; }
@@ -203,9 +208,9 @@ function loop(){if(!on)return;const t=performance.now()/1000;
     const DROP_B = new Set([
       'w1159366629', 'w201183545', 'w492910627', 'w1160482503', 'w518301889', 'w156915162',
       'w492512050', 'w493561612', 'w1567013670', 'w1502558099', 'w1502549287', 'w368051201',
-      'w500590663', 'w521160138', 'w521160139', 'w1502558096', 'w1049799429', 'w328302951',
-      'w565846191', 'w328302952', 'w1510396955', 'w1504736315', 'w521474171', 'w662240401',
+      'w521474171', 'w662240401',
       'w654690185', 'w654690186', 'w654690187',
+      'w1193274377', 'w1193274378', 'w1193274379',
     ]);
     REC.b = REC.b.filter(r => !DROP_B.has(r.id));
     REC.p = REC.p.filter(r => !DROP_B.has(r.id));

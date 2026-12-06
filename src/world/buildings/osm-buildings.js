@@ -1,9 +1,49 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { attachCpuDropOnUpload } from '../tile-stream-manager.js';
+import { MONAS_PARK_CLEANUP_IDS, MONAS_RING_CURATION } from '../landmarks/monas-park-bi.js';
+import { THAMRIN_NINE_HI_CURATION } from '../landmarks/thamrin-nine-hi.js';
+import { THAMRIN_CORRIDOR_CURATION } from '../landmarks/thamrin-corridor.js';
+import { THAMRIN_CFD_SHOWCASE_CURATION } from '../landmarks/thamrin-cfd-showcase.js';
+import { KEBON_SIRIH_HOTELS_CURATION } from '../landmarks/kebon-sirih-hotels.js';
+import { SENAYAN_GBK_DPR_CURATION } from '../landmarks/senayan-gbk-dpr.js';
+import { SCBD_SEMANGGI_CURATION } from '../landmarks/scbd-semanggi.js';
+import { BLOKM_CSW_MBLOC_CURATION } from '../landmarks/blokm-csw-mbloc.js';
+import { SUDIRMAN_KUNINGAN_CURATION } from '../landmarks/sudirman-kuningan-gatsu.js';
+import { SEMANGGI_QUADRANT_CURATION } from '../landmarks/semanggi-quadrant.js';
+import { PEJAMBON_RSPAD_KKP_CURATION } from '../landmarks/pejambon-rspad-kkp.js';
+import { JAKARTA_NOTABLE_MALLS_CURATION } from '../landmarks/jakarta-notable-malls.js';
+import { JAKSEL_LRT_STATIONS_CURATION } from '../streetscape/jaksel-env-details.js';
+import { hydrateKyaiTapaCorridor } from './regional-grammars/kyai-tapa-grammar.js';
+import { hydrateSudirmanGatsuCorridor } from './regional-grammars/sudirman-gatsu-grammar.js';
+import { resolveJakartaDistrict, resolveResidentialTier } from './regional-grammars/jakarta-districts.js';
+import {
+  PLINTH_EMBED_Y,
+  safeInset,
+  safeRoofBox,
+  emitCappedHollowParapetToGB,
+  emitClosedHipRoofToGB,
+} from '../arch/tectonic-kernel.js';
+
+const NOTABLE_LANDMARK_CURATION = {
+  ...MONAS_RING_CURATION,
+  ...PEJAMBON_RSPAD_KKP_CURATION,
+  ...THAMRIN_NINE_HI_CURATION,
+  ...THAMRIN_CORRIDOR_CURATION,
+  ...THAMRIN_CFD_SHOWCASE_CURATION,
+  ...KEBON_SIRIH_HOTELS_CURATION,
+  ...SENAYAN_GBK_DPR_CURATION,
+  ...SCBD_SEMANGGI_CURATION,
+  ...BLOKM_CSW_MBLOC_CURATION,
+  ...SUDIRMAN_KUNINGAN_CURATION,
+  ...SEMANGGI_QUADRANT_CURATION,
+  ...JAKARTA_NOTABLE_MALLS_CURATION,
+  ...JAKSEL_LRT_STATIONS_CURATION,
+};
 
 export async function initOsmBuildings(ctx) {
   const {
-    FT, GB, PICK, Qd, REC, ROADS, SX0, SX1, SZ0, SZ1, U, addFeat, areaR, buildingMat, centroid, chunkKey, hj, hoverable, inRing, loaderSet, orient, patch, pts2, rep, scene, setMeta, tick0
+    FT, GB, PICK, Qd, RAILPL, REC, ROADS, SX0, SX1, SZ0, SZ1, U, addFeat, areaR, buildingMat, centroid, chunkKey, hj, hoverable, inRing, loaderSet, orient, patch, pts2, rep, scene, setMeta, tick0
   } = ctx;
 loaderSet('Mengekstrusi bangunan OSM…', 0.4); await tick0();
 const marble = patch(new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.54 }), /* marmer/plester kolonial PBR dengan urat halus & micro-bump */ 'marble', sh => { hoverable(sh);
@@ -19,7 +59,7 @@ const marble = patch(new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness
     { float bk = 0.045 * (0.4 + 0.8 * mClose) * (1.0 - smoothstep(0.08, 0.38, fwidth(mUv.x)));
       normal = bumpN(-vViewPosition, normal, vec2(dFdx(mBump), dFdy(mBump)) * bk * 22.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = mix(0.42 + 0.24 * mp.a, 0.16, wetAt(vWPos.xz) * 0.78);`);
+    roughnessFactor = mix(0.42 + 0.24 * mp.a, 0.28, wetAt(vWPos.xz) * 0.72);`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);'); });
 const goldM = patch(new THREE.MeshStandardMaterial({ color: 0xd8b454, roughness: 0.34, metalness: 0.62 }), 'gold', sh => { hoverable(sh);
   /* logam kuningan/emas arsitektural PBR murni (Garuda Istana, mastaka): 100% tunduk pada pencahayaan matahari & sorot malam tanpa self-emission palsu! */
@@ -49,7 +89,7 @@ const monasMarble = patch(new THREE.MeshStandardMaterial({ color: 0xebe7de, roug
     { float mk = 0.05 * (1.0 - smoothstep(0.12, 0.45, fwidth(mmUv.x)));
       normal = bumpN(-vViewPosition, normal, vec2(dFdx(mmBump), dFdy(mmBump)) * mk * 24.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = mix(0.28 + 0.22 * mmTex.a + 0.18 * mpLine, 0.12, wetAt(vWPos.xz) * 0.78);`);
+    roughnessFactor = mix(0.28 + 0.22 * mmTex.a + 0.18 * mpLine, 0.22, wetAt(vWPos.xz) * 0.72);`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 1.15;'); });
 const monasPlazaMat = patch(new THREE.MeshStandardMaterial({ color: 0xd9d3c7, roughness: 0.64, metalness: 0.04 }), 'monasPlaza', sh => { hoverable(sh);
   /* pelataran granit Pelataran Merdeka & Silang Monas: kisi ubin granit 1,8 m + pita andesit gelap konsentris & aksial + PBR micro-bump */
@@ -69,7 +109,7 @@ const monasPlazaMat = patch(new THREE.MeshStandardMaterial({ color: 0xd9d3c7, ro
     vec3 granite = mix(diffuseColor.rgb * tileVar, vec3(0.24, 0.24, 0.25), darkBand * 0.72);
     diffuseColor.rgb = granite * (1.0 - 0.13 * gLine) * (0.93 + 0.12 * gp.b) * (1.0 - 0.26 * wetAt(vWPos.xz));`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = mix(0.52 + 0.24 * texture2D(uWallPBR, vWPos.xz * 0.22).a, 0.14, wetAt(vWPos.xz) * 0.82);`); });
+    roughnessFactor = mix(0.52 + 0.24 * texture2D(uWallPBR, vWPos.xz * 0.22).a, mix(0.24, 0.30, rainAt(vWPos.xz)), wetAt(vWPos.xz) * 0.74);`); });
 const domeM = patch(new THREE.MeshStandardMaterial({ color: 0xd6dadb, roughness: 0.32, metalness: 0.7 }), 'dome', sh => { hoverable(sh);
   /* kubah disorot dari cincin di kakinya: terang di bawah, meredup ke puncak */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float dl = pow(1.0 - clamp(Nw.y, 0.0, 1.0), 2.2), crw = smoothstep(0.93, 1.0, Nw.y); totalEmissiveRadiance += diffuseColor.rgb * vec3(0.86, 0.93, 1.0) * uNight * (0.025 + 0.85 * dl + 0.22 * crw); }'); /* kubah: wash cool-white dari cincin lampu di tambur, meredup ke puncak, aksen tipis di puncak */ });
@@ -152,41 +192,93 @@ const PETOJO_CURATION = {
   w492507079: { n: 'RSUD Tarakan · Gedung B (Rawat Jalan & Parkir)', h: 20, st: 3, t: 'hospital', own: true, note: 'Gedung B / Rawat Jalan & Parkir Bertingkat RSUD Tarakan Jakarta Pusat, terhubung langsung via Skybridge tertutup ke Sky Hospital.' },
   w493578079: { n: 'Wisma Abadi', h: 16.5, st: 3, t: 'office', note: 'Wisma Abadi (Jl. Kyai Caringin No. 29–31, seberang Kali Cideng & RSUD Tarakan): gedung perkantoran 4 lantai berfasad pita putih bersih & jendela kaca horizontal menerus.' },
   w277664694: { n: 'Central Park Mall', h: 35, st: 3, t: 'commercial', own: true, note: 'Central Park Mall Podomoro City (DP Architects): mal fasad kisi putih melengkung, Laguna Conical Rotunda miring berlogo bunga CP, Tribeca Park, & 3 menara Central Park Residences.' },
-  w463407970: { n: 'Neo Soho / Central Park 2', h: 34, st: 3, t: 'commercial', own: true, note: 'Neo Soho / Central Park 2 (DP Architects): podium melengkung gelap berlayar LED lengkung raksasa, logo APL & neo SOHO, sky-terrace atap hijau, SOHO Residence, & Eco Skywalk.' },
+  w463407970: { n: 'Central Park 2 (ex-Neo Soho)', h: 34, st: 3, t: 'commercial', own: true, note: 'Central Park 2 Podomoro City (2026 rebrand dari Neo Soho, DP Architects): podium melengkung gelap berlayar perisai frosted 2026, logo [APL] | Central Park 2 & AZ·KO, Level 5 Sky-Park ber-pod organik, SOHO Residence, & Eco Skywalk.' },
+  w1502558096: { n: 'Central Park · Gerbang Masuk Utama & Pos Security S. Parman', h: 5.2, st: 1, t: 'commercial', own: true, note: 'Kanopi gerbang masuk kendaraan utama Jl. Letjen S. Parman ke Central Park & Podomoro City: pulau beton, pos penjagaan kaca, dispenser karcis cashless mobil & jalur khusus motor, palang ANPR, & portal batas tinggi.' },
+  w1510396955: { n: 'Central Park 2 · Kanopi Gerbang Parkir & Ticketing Barat', h: 5.5, st: 1, t: 'commercial', own: true, note: 'Kanopi portal ticketing parkir mobil & motor sisi barat Central Park 2 lengkap dengan pulau beton, pos satpam, mesin tap e-money, & jalur khusus motor berpagar.' },
+  w1504736315: { n: 'Central Park · Gardu Utilitas & Pos Kontrol Keluar Parkir', h: 6.4, st: 2, t: 'commercial', own: true, note: 'Bangunan utilitas ruang genset-trafo ber-louver akustik & pos kontrol keluar parkir di sisi barat daya Pullman / Loading Dock A.' },
+  w1049799429: { n: 'Podomoro City · Paviliun Komersial Sansure', h: 4.2, st: 1, t: 'commercial', own: true, note: 'Paviliun ritel 1 lantai ber-etalase kaca & kanopi fascia gelap di simpang Podomoro Avenue / Garden Shopping Arcade.' },
+  w515415643: { n: 'Polsek Tanjung Duren', h: 11.0, st: 3, t: 'civic', own: true, note: 'Kantor Polsek Metro Tanjung Duren 3 lantai beratap limasan gelap dengan portiko masuk bertiang kembar, pagar keliling, pos jaga, & tiang bendera.' },
+  w521136340: { n: 'Ruko Komersial Utara Central Park 2', h: 14.0, st: 4, t: 'commercial', own: true, note: 'Deretan ruko komersial 4 lantai ber-arkade & kanopi di sisi utara Central Park 2 / Jl. Tanjung Duren Raya.' },
   w277665612: { n: 'APL Tower', h: 182, st: 3, t: 'office', own: true, note: 'Agung Podomoro Land Tower (42 lantai, Podomoro City): menara kaca kristal cyan-biru bergaris horizontal perak, mahkota diagonal kisi gelap berlis LED hangat, & kanopi berlogo APL TOWER.' },
   w662240402: { n: 'SOHO Capital Podomoro City', h: 178, st: 3, t: 'office', own: true, note: 'SOHO Capital (43 lantai, DP Architects): berdiri dari tanah (y=0) di sebelah utara podium Neo Soho dengan kaki melengkung berteras hijau & bilah kaca biru-kobalt bertingkat.' },
-  w277662900: { n: 'Pullman Jakarta Central Park', h: 95, mh: 35, st: 3, t: 'hotel', own: true, note: 'Pullman Hotel Jakarta Central Park (25 lantai): bilah kaca hijau-zamrud berkilau dengan pola lampu malam, lis LED atap hangat, & logo putih pullman HOTELS.' },
-  w521474163: { n: 'Mandiri Digital Tower', h: 150, st: 3, t: 'office', own: true, note: 'Mandiri Digital Tower (32 lantai, Alien Design Consultant, Jl. Letjen S. Parman): konsep Urban Tree berpinggang ramping, sirip aluminium emas vertikal, mahkota kaca zig-zag, panel surya atap, & logo besar livin\' / kopra by mandiri.' },
-  w1396568457: { n: 'Mandiri Digital Tower · Podium Selatan', h: 16, st: 3, t: 'office', own: true, note: 'Sayap podium kaca lengkung & lobi selatan Mandiri Digital Tower.' },
+  w277662900: { n: 'Pullman Jakarta Central Park', h: 95, mh: 35, st: 3, t: 'hotel', own: true, note: 'Pullman Hotel Jakarta Central Park (25 lantai): bilah kaca lengkung slate-teal ber-mullion perunggu-grafit gelap, teras atap zen & penthouse mekanikal, serta papan fascia pullman menyatu rapat di parapet (nol melayang).' },
+  w563917064: { n: 'Central Park · Tribeca Terrace & Promenade Deck', h: 10.5, st: 3, t: 'commercial', own: true, note: 'Dek teras promenad krem-travertine menerus (150 m) pemisah Garden Shopping Arcade & Tribeca Park lengkap dengan pagar kaca, skylight, tangga lengkung, & galeri ritel alfresco.' },
+  w328302951: { n: 'Tribeca Park · Amphitheater Stage & Dragon & Cow', h: 7.0, st: 3, t: 'commercial', own: true, note: 'Paviliun panggung oval terakota-perunggu & alfresco Dragon & Cow yang menyatu dengan kanopi setengah-lingkaran Amfiteater Tribeca Park.' },
+  w328302952: { n: 'Tribeca Park · Kitchenette & Pizza E Birra Pavilion', h: 9.5, st: 3, t: 'commercial', own: true, note: 'Paviliun kuliner kaca-kayu hangat 2 lantai Kitchenette & Pizza E Birra di tepi utara kolam koi Tribeca Park.' },
+  w565846191: { n: 'Tribeca Park · Union & Steak 21 Pavilion', h: 7.5, st: 3, t: 'commercial', own: true, note: 'Paviliun kafe alfresco kaca-perunggu Union & Steak 21 di sisi barat daya Tribeca Park.' },
+  w521474163: { n: 'Mandiri Digital Tower', h: 150, st: 3, t: 'office', own: true, note: 'Mandiri Digital Tower (32 lantai, Alien Design Consultant, Jl. Letjen S. Parman): konsep Urban Tree berpinggang ramping, sirip aluminium emas vertikal, mahkota kaca zig-zag, panel surya atap, & logo besar 3D livin\' / kopra by mandiri.' },
+  w1396568457: { n: 'Mandiri Digital Tower · Podium Selatan', h: 14, st: 3, t: 'office', own: true, note: 'Sayap podium kaca lengkung, atap taman teras, & lobi selatan Mandiri Digital Tower.' },
   w1396568460: { n: 'Mandiri Digital Tower · Sayap Barat', h: 12, st: 3, t: 'office', own: true, note: 'Podium teras hijau & plaza sisi barat Mandiri Digital Tower.' },
-  w1396568459: { n: 'Mandiri Digital Tower · Gedung Parkir & Annex', h: 24, st: 3, t: 'office', own: true, note: 'Gedung parkir bertingkat & annex ber-louver modern Mandiri Digital Tower.' },
-  w156924651: { n: 'Mall Taman Anggrek', h: 28, st: 3, t: 'commercial', own: true, note: 'Mall Taman Anggrek (Jl. S. Parman): podium mal ikonik dengan fasad LED raksasa 354 m (Guinness World Record) + 8 menara kondominium.' },
-  w1098147938: { n: 'Hublife Taman Anggrek', h: 14, st: 3, t: 'commercial', note: 'Hublife (podium ritel gaya hidup di bawah menara Taman Anggrek Residences).' },
+  w1396568459: { n: 'Mandiri Digital Tower · Gedung Parkir & Annex', h: 21, st: 3, t: 'office', own: true, note: 'Gedung parkir bertingkat 6 lantai, skybridge, & atap taman Mandiri Digital Tower.' },
+  w521474172: { n: 'Paviliun Lapangan Tenis Mandiri', h: 7.5, st: 3, t: 'commercial', own: true, note: 'Paviliun clubhouse beratap limasan putih di samping 2 lapangan tenis biru Mandiri Digital Tower.' },
+  w521466384: { n: 'Balai & Aula Korporat S. Parman', h: 12, st: 3, t: 'commercial', own: true, note: 'Gedung aula beratap limasan terakota-marun di antara kompleks Mandiri dan Graha Sucofindo.' },
+  w1396568462: { n: 'Gedung Penunjang Operasional Tomang', h: 15, st: 3, t: 'office', own: true, note: 'Gedung perkantoran & operasional 4 lantai di sisi timur Plasa Telkom Jakarta Barat.' },
+  w521466388: { n: 'Harlys Residence Tomang', h: 11.5, st: 3, t: 'apartments', own: true, note: 'Kost eksklusif & hunian tropis modern 3 lantai di Jl. Gelong Baru Utara / Gang XIX Buntu.' },
+  w521474149: { n: 'Hunian & Kost Gelong Baru Utara A', h: 10.5, st: 3, t: 'apartments', own: true, note: 'Bangunan hunian & kost bertingkat 3 lantai kawasan Gelong Baru Utara, Tomang.' },
+  w521474151: { n: 'Rumah Tinggal Gelong Baru Utara B', h: 7.5, st: 3, t: 'house', own: true, note: 'Rumah tinggal tropis beratap limasan genteng kawasan Gelong Baru Utara.' },
+  w521466383: { n: 'Ruko & Niaga Gelong Baru Utara C', h: 10.5, st: 3, t: 'commercial', own: true, note: 'Ruko komersial & hunian 3 lantai kawasan Gelong Baru Utara.' },
+  w521466381: { n: 'Hunian Taman Gelong Baru D', h: 10.5, st: 3, t: 'apartments', own: true, note: 'Hunian & kost taman 3 lantai di sisi timur kompleks olahraga Gelong Baru.' },
+  w521466379: { n: 'Kost Eksklusif Gelong Baru E', h: 10.5, st: 3, t: 'apartments', own: true, note: 'Kost modern 3 lantai berfasad balkon & atap limasan di Gelong Baru Utara.' },
+  w521466366: { n: 'Kost Eksklusif Gelong Baru F', h: 10.5, st: 3, t: 'apartments', own: true, note: 'Kost & penginapan tropis 3 lantai di kawasan Gelong Baru Utara.' },
+  w521466487: { n: 'Ruko Sudut Gelong Baru Barat G', h: 10.5, st: 3, t: 'commercial', own: true, note: 'Ruko sudut 3 lantai beratap limasan di kawasan Gelong Baru Barat.' },
+  w521466476: { n: 'Rumah Tinggal Gelong Baru Barat H', h: 10.5, st: 3, t: 'house', own: true, note: 'Hunian keluarga bertingkat beratap limasan kawasan Gelong Baru Barat.' },
+  w521466475: { n: 'Rumah Tinggal Gelong Baru Barat I', h: 10.5, st: 3, t: 'house', own: true, note: 'Hunian keluarga bertingkat beratap limasan kawasan Gelong Baru Barat.' },
+  w521466474: { n: 'Rumah Tinggal Gelong Baru Barat J', h: 10.5, st: 3, t: 'house', own: true, note: 'Hunian keluarga bertingkat beratap limasan kawasan Gelong Baru Barat.' },
+  w156924651: { n: 'Mall Taman Anggrek', h: 28, st: 3, t: 'commercial', own: true, note: 'Mall Taman Anggrek (Jl. S. Parman): podium mal ikonik dengan fasad LED raksasa 354 m (Guinness World Record), huruf timbul 3D TAMAN ANGGREK & IKEA, Skyrink, oasis atap, + 8 menara kondominium.' },
+  w368051202: { n: 'Taman Anggrek Condominium · Tower Vanda', h: 151, mh: 28, st: 3, t: 'apartments', own: true, note: 'Menara Kondominium Mall Taman Anggrek berfasad batu kapur krem-champagne & kaca hunian gelap.' },
+  w368051203: { n: 'Taman Anggrek Condominium · Tower Kirchara', h: 151, mh: 28, st: 3, t: 'apartments', own: true, note: 'Menara Kondominium Mall Taman Anggrek berfasad batu kapur krem-champagne & kaca hunian gelap.' },
+  w368051204: { n: 'Taman Anggrek Condominium · Tower Miltonia', h: 151, mh: 28, st: 3, t: 'apartments', own: true, note: 'Menara Kondominium Mall Taman Anggrek berfasad batu kapur krem-champagne & kaca hunian gelap.' },
+  w368051205: { n: 'Taman Anggrek Condominium · Tower Potinara', h: 151, mh: 28, st: 3, t: 'apartments', own: true, note: 'Menara Kondominium Mall Taman Anggrek berfasad batu kapur krem-champagne & kaca hunian gelap.' },
+  w368051206: { n: 'Taman Anggrek Condominium · Tower Laelia', h: 151, mh: 28, st: 3, t: 'apartments', own: true, note: 'Menara Kondominium Mall Taman Anggrek berfasad batu kapur krem-champagne & kaca hunian gelap.' },
+  w368051207: { n: 'Taman Anggrek Condominium · Tower Disa', h: 151, mh: 28, st: 3, t: 'apartments', own: true, note: 'Menara Kondominium Mall Taman Anggrek berfasad batu kapur krem-champagne & kaca hunian gelap.' },
+  w368051210: { n: 'Taman Anggrek Condominium · Tower Anselia', h: 151, mh: 28, st: 3, t: 'apartments', own: true, note: 'Menara Kondominium Mall Taman Anggrek berfasad batu kapur krem-champagne & kaca hunian gelap.' },
+  w368051215: { n: 'Taman Anggrek Condominium · Tower Cattleya', h: 151, mh: 28, st: 3, t: 'apartments', own: true, note: 'Menara Kondominium Mall Taman Anggrek berfasad batu kapur krem-champagne & kaca hunian gelap.' },
+  w1098147938: { n: 'Hublife Taman Anggrek', h: 15, st: 3, t: 'commercial', own: true, note: 'Hublife Taman Anggrek (Extension Mall Taman Anggrek): rotunda kaca beratap hijau ber-skylight oculus, skybridge kaca melengkung beratap taman, teras rumput bertingkat, & huruf timbul 3D HUBLIFE.' },
+  w521157070: { n: 'Taman Anggrek Residences · Tower Fragrant', h: 140, mh: 14, st: 3, t: 'apartments', own: true, note: 'Menara hunian Taman Anggrek Residences bergaya modern minimalis putih-champagne di atas podium resor Hublife.' },
+  w521157071: { n: 'Taman Anggrek Residences · Tower Azalea', h: 140, mh: 14, st: 3, t: 'apartments', own: true, note: 'Menara hunian Taman Anggrek Residences bergaya modern minimalis putih-champagne di atas podium resor Hublife.' },
+  w521157072: { n: 'Taman Anggrek Residences · Tower Calypso', h: 140, mh: 14, st: 3, t: 'apartments', own: true, note: 'Menara hunian Taman Anggrek Residences bergaya modern minimalis putih-champagne di atas podium resor Hublife.' },
+  w521157073: { n: 'Taman Anggrek Residences · Tower Beech', h: 140, mh: 14, st: 3, t: 'apartments', own: true, note: 'Menara hunian Taman Anggrek Residences bergaya modern minimalis putih-champagne di atas podium resor Hublife.' },
+  w521157074: { n: 'Taman Anggrek Residences · Tower Daffodil', h: 140, mh: 14, st: 3, t: 'apartments', own: true, note: 'Menara hunian Taman Anggrek Residences bergaya modern minimalis putih-champagne di atas podium resor Hublife.' },
+  w785807799: { n: 'Taman Anggrek Residences · Tower Espiritu', h: 140, mh: 14, st: 3, t: 'apartments', own: true, note: 'Menara hunian Taman Anggrek Residences bergaya modern minimalis putih-champagne di atas podium resor Hublife.' },
+  w521154254:  { n: 'Taman Anggrek Residences · Courtyard Commercial Pavilion', h: 13.5, st: 3, t: 'commercial', own: true, note: 'Kompleks komersial & galeri berk halaman taman tengah di Jl. Tanjung Duren Timur I.' },
+  w500590663:  { n: 'Kompleks Tepian Kali Grogol · Sayap Barat', h: 16.5, st: 3, t: 'commercial', own: true, note: 'Gedung komersial & pengembangan tepi barat Kali Grogol seberang Mall Taman Anggrek.' },
+  w521160138:  { n: 'Kompleks Tepian Kali Grogol · Sayap Timur', h: 15.5, st: 3, t: 'commercial', own: true, note: 'Gedung komersial tepi timur Kali Grogol sejajar Tol Dalam Kota.' },
+  w521160139:  { n: 'Paviliun Niaga Tepian Kali Grogol Selatan', h: 10.5, st: 3, t: 'commercial', own: true, note: 'Kompleks layanan & niaga beratap genteng terakota di tepi Kali Grogol.' },
+  w521160140:  { n: 'Ruko Komersial Jl. Tanjung Duren Timur 2', h: 12.5, st: 3, t: 'commercial', own: true, note: 'Gedung niaga rendah tepi Jl. Tanjung Duren Timur 2 di depan Taman Anggrek.' },
+  w500590681:  { n: 'Kompleks Komersial Tanjung Duren Timur A', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Deretan ruko & showroom komersial selatan Westmark Apartment.' },
+  w500590682:  { n: 'Kompleks Komersial Tanjung Duren Timur B', h: 11.0, st: 3, t: 'commercial', own: true, note: 'Deretan ruko & layanan komersial Tanjung Duren Timur.' },
+  w500590683:  { n: 'Kompleks Komersial Tanjung Duren Timur C', h: 11.0, st: 3, t: 'commercial', own: true, note: 'Deretan ruko & gudang ritel dekat Gerbang Tol Tomang.' },
+  w500590684:  { n: 'Kompleks Komersial Tanjung Duren Timur D', h: 11.0, st: 3, t: 'commercial', own: true, note: 'Deretan ruko & gudang ritel dekat Gerbang Tol Tomang.' },
+  w500590685:  { n: 'Kompleks Komersial Tanjung Duren Timur E', h: 11.0, st: 3, t: 'commercial', own: true, note: 'Deretan ruko & showroom dekat Gerbang Tol Tomang.' },
+  w1453115266: { n: 'Showroom & Layanan Tomang Barat', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Gedung showroom & servis komersial utara Gerbang Tol Tomang.' },
+  w156926469:  { n: 'KPP Pratama Jakarta Grogol Petamburan', h: 16.5, st: 3, t: 'office', own: true, note: 'Kantor Pelayanan Pajak Pratama Jakarta Grogol Petamburan di sisi timur Tol Dalam Kota Tomang.' },
   w521149960: { n: 'Madison Park Apartment', h: 112, st: 3, t: 'apartments', own: true, note: 'Madison Park Apartment Podomoro City (32 lantai): fasad monokrom putih-grafit berjalur inti gelap tengah, 2 kotak sky-garden hijau kantilever 2 lantai, kolam renang podium, & podium ritel perunggu (Magnolia & Mahogany lobby).' },
-  w521422984: { n: 'Madison Park West Commercial & Shophouse', h: 14, st: 3, t: 'commercial', own: true, note: 'Kompleks Ruko & Podium Komersial Barat Madison Park Podomoro City (Jl. Tanjung Duren Timur).' },
-  w521422987: { n: 'Garden Shopping Arcade · Blok Barat Daya', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade blok barat daya sebelah Madison Park.' },
-  w328302953: { n: 'Garden Shopping Arcade · Blok Utama', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Garden Shopping Arcade Podomoro City: ruko klasik Eropa krem-batu berkubah merah.' },
-  w521975218: { n: 'Garden Shopping Arcade · Blok Utara', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Garden Shopping Arcade Podomoro City blok utara.' },
-  w521136332: { n: 'Garden Shopping Arcade (GSA)', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Garden Shopping Arcade Podomoro City: ruko gaya klasik Eropa krem-putih berkubah merah.' },
-  w521975219: { n: 'Garden Shopping Arcade · Ruko Podomoro', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City.' },
-  w521975220: { n: 'Garden Shopping Arcade · Blok Barat', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City.' },
-  w521422986: { n: 'Garden Shopping Arcade · Blok Selatan', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City.' },
-  w156926468: { n: 'PT Telkom Indonesia (Witel Jakbar)', h: 16, st: 3, t: 'office', own: true, note: 'Kantor PT Telkom Indonesia Jl. Letjen S. Parman lengkap dengan menara telekomunikasi kisi merah-putih tinggi.' },
-  w156926497: { n: 'Gedung Sucofindo / KPP Pratama Grogol', h: 22, st: 3, t: 'office', own: true, note: 'Gedung Sucofindo & KPP Pratama Grogol Petamburan (Jl. Letjen S. Parman No. 102).' },
+  w521422984: { n: 'Madison Park West Commercial & Shophouse (Timur)', h: 14, st: 3, t: 'commercial', own: true, note: 'Kompleks Ruko & Podium Komersial Madison Park (Wendy Tour, Rotama Tour, Jl. Tanjung Duren Timur).' },
+  w521422985: { n: 'Madison Park West Commercial & Shophouse (Barat)', h: 14, st: 3, t: 'commercial', own: true, note: 'Kompleks Ruko Komersial Barat Madison Park Podomoro City (4 lantai, Jl. Tanjung Duren Timur).' },
+  w521136331: { n: 'Ruko Tanjung Duren Square (FamilyMart / Fore / Richeese)', h: 14.5, st: 3, t: 'commercial', own: true, note: 'Deretan ruko 4 lantai Ruko Tanjung Duren Square (Jl. Tanjung Duren Raya): FamilyMart, Chatime, NOBU, Fore Coffee, Bank DKI, Tian La La, Ai-Cha, Bakso Rusuk Samanhudi, Richeese Factory, & ATM BCA/CIMB.' },
+  w521422987: { n: 'Garden Shopping Arcade · Blok Barat Daya', h: 14.0, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade blok barat daya sebelah Madison Park (4 lantai neoklasik Eropa-tropis).' },
+  w328302953: { n: 'Garden Shopping Arcade · Blok Timur (BNI 46 / BCA / Indomaret / Domino\'s)', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Garden Shopping Arcade Podomoro City sisi timur: deretan ruko 4 lantai neoklasik berkubah kupola sudut, arkade granit-batu kapur, promenad paving bata merah, & 14 tenant terverifikasi OSM.' },
+  w521975218: { n: 'Garden Shopping Arcade · Blok Utara & Gerbang Royal Mediterania', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Garden Shopping Arcade blok utara (Indomaret, Alfamart, Bank Mandiri, Mayapada Clinic) & porte-cochere lengkung kaca + menara kupola kembar Royal Mediterania.' },
+  w521136332: { n: 'Royal Mediterania · Podium Komersial Utara (Maybank / Victoria)', h: 11.2, st: 3, t: 'commercial', own: true, note: 'Sayap ruko & podium komersial sisi timur laut Royal Mediterania Garden Residences (Maybank, Bank Victoria).' },
+  w521975219: { n: 'Garden Shopping Arcade · Ruko Podomoro (CIMB Niaga / Cititrans / Woori)', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City sisi barat (Woori Saudara, Cititrans, CIMB Niaga).' },
+  w521975220: { n: 'Garden Shopping Arcade · Blok Barat Tengah (PHD)', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City sisi barat tengah (PHD Pizza Hut Delivery).' },
+  w521422986: { n: 'Garden Shopping Arcade · Blok Selatan (Zen-O)', h: 14.2, st: 3, t: 'commercial', own: true, note: 'Ruko Garden Shopping Arcade Podomoro City sisi selatan (Zen-O Family Reflexology).' },
+  w156926468: { n: 'PT Telkom Indonesia (Witel Jakbar & Telkom Akses)', h: 26, st: 3, t: 'office', own: true, note: 'Gedung Telkom Jakarta Barat / PT Telkom Akses HQ & Plasa Telkom Group (Jl. Letjen S. Parman Kav. 8): menara kaca gelap bersirip aluminium merah, pilar krom kembar, kanopi merah Plasa Telkom, sayap STO putih-merah, & menara pemancar 68 m.' },
+  w156926497: { n: 'Graha Sucofindo S. Parman', h: 21, st: 3, t: 'office', own: true, note: 'Gedung Graha Sucofindo (Jl. Letjen S. Parman Kav. 102): fasad putih modern berjendela slot vertikal reses, kanopi lobi, & huruf timbul 3D SUCOFINDO.' },
   w120908548: { n: 'Grand Slipi Tower', h: 145, st: 3, t: 'office', own: true, note: 'Grand Slipi Tower (37 lantai, Jl. Letjen S. Parman, Slipi).' },
-  /* 12 Menara Mediterania Garden Residences 1, 2 & Royal Mediterania (Podomoro City — fasad krem bermahkota paviliun terakota merah ikonik!) */
-  w521136334: { n: 'Royal Mediterania · Tower Lavender', h: 122.5, st: 3, t: 'apartments', note: 'Royal Mediterania Garden Residences Tower L (Lavender, Podomoro City): menara apartemen krem dengan mahkota atap paviliun terakota merah.' },
-  w521136335: { n: 'Royal Mediterania · Tower Marigold', h: 122.5, st: 3, t: 'apartments', note: 'Royal Mediterania Garden Residences Tower M (Marigold, Podomoro City).' },
-  w521136339: { n: 'Mediterania Garden 1 · Tower Azalea', h: 108.5, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 1 Tower A (Azalea, Podomoro City).' },
-  w521136336: { n: 'Mediterania Garden 1 · Tower Bougenville', h: 105, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 1 Tower B (Bougenville, Podomoro City).' },
-  w521136337: { n: 'Mediterania Garden 1 · Tower Catelya', h: 105, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 1 Tower C (Catelya, Podomoro City).' },
-  w521136338: { n: 'Mediterania Garden 1 · Tower Dahlia', h: 108.5, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 1 Tower D (Dahlia, Podomoro City).' },
-  w463398985: { n: 'Mediterania Garden 2 · Tower Edelweiss', h: 112, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 2 Tower E (Edelweiss, Podomoro City).' },
-  w463398986: { n: 'Mediterania Garden 2 · Tower Flamboyan', h: 112, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 2 Tower F (Flamboyan, Podomoro City).' },
-  w463398987: { n: 'Mediterania Garden 2 · Tower Gardena', h: 112, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 2 Tower G (Gardena, Podomoro City).' },
-  w463400997: { n: 'Mediterania Garden 2 · Tower Heliconia', h: 112, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 2 Tower H (Heliconia, Podomoro City).' },
-  w463400996: { n: 'Mediterania Garden 2 · Tower Jasmine', h: 112, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 2 Tower J (Jasmine, Podomoro City).' },
-  w463400995: { n: 'Mediterania Garden 2 · Tower Kenanga', h: 112, st: 3, t: 'apartments', note: 'Mediterania Garden Residences 2 Tower K (Kenanga, Podomoro City).' },
+  /* 12 Menara 3 Kompleks Apartemen Podomoro City (100% own:true & arsitektur berbeda 1:1 foto satelit Google Maps!) */
+  w521136334: { n: 'Royal Mediterania · Tower Lavender (L)', h: 122.5, st: 3, t: 'apartments', own: true, note: 'Royal Mediterania Garden Residences Tower L (Lavender, Podomoro City): menara mewah L-shape batu gading & kaca champagne, atap datar mekanikal bertingkat, & kolam renang laguna tengah.' },
+  w521136335: { n: 'Royal Mediterania · Tower Marigold (M)', h: 122.5, st: 3, t: 'apartments', own: true, note: 'Royal Mediterania Garden Residences Tower M (Marigold, Podomoro City): menara mewah batu gading & kaca champagne menghadap kolam renang laguna tengah.' },
+  w521136339: { n: 'Mediterania Garden 1 · Tower Azalea (A)', h: 108.5, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 1 Tower A (Azalea, Podomoro City): sayap barat-selatan kuadran klasik Mediterania beratap limasan terakota merah mengelilingi kolam renang resor tengah.' },
+  w521136336: { n: 'Mediterania Garden 1 · Tower Bougenville (B)', h: 105, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 1 Tower B (Bougenville, Podomoro City): sayap barat-utara beratap limasan terakota merah.' },
+  w521136337: { n: 'Mediterania Garden 1 · Tower Catelya (C)', h: 105, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 1 Tower C (Catelya, Podomoro City): sayap timur-utara beratap limasan terakota merah.' },
+  w521136338: { n: 'Mediterania Garden 1 · Tower Dahlia (D)', h: 108.5, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 1 Tower D (Dahlia, Podomoro City): sayap timur-selatan beratap limasan terakota merah.' },
+  w463398985: { n: 'Mediterania Garden 2 · Tower Edelweiss (E)', h: 112, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 2 Tower E (Edelweiss, Podomoro City): menara slab modern beratap metalik lengkung bergaris gelap & pita balkon krem-terakota.' },
+  w463398986: { n: 'Mediterania Garden 2 · Tower Flamboyan (F)', h: 112, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 2 Tower F (Flamboyan, Podomoro City): menara slab modern beratap metalik lengkung bergaris gelap menghadap kolam renang resor tengah.' },
+  w463398987: { n: 'Mediterania Garden 2 · Tower Gardena (G)', h: 112, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 2 Tower G (Gardena, Podomoro City): menara slab modern beratap metalik lengkung bergaris gelap.' },
+  w463400997: { n: 'Mediterania Garden 2 · Tower Heliconia (H)', h: 112, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 2 Tower H (Heliconia, Podomoro City): sayap selatan beratap metalik lengkung bergaris gelap.' },
+  w463400996: { n: 'Mediterania Garden 2 · Tower Jasmine (J)', h: 112, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 2 Tower J (Jasmine, Podomoro City): sayap timur beratap metalik lengkung bergaris gelap menghadap kolam renang resor tengah.' },
+  w463400995: { n: 'Mediterania Garden 2 · Tower Kenanga (K)', h: 112, st: 3, t: 'apartments', own: true, note: 'Mediterania Garden Residences 2 Tower K (Kenanga, Podomoro City): sayap timur-utara beratap metalik lengkung bergaris gelap menghadap kolam renang resor tengah.' },
   /* Koridor Jl. Tomang Raya & Jembatan Banjir Kanal Barat (terverifikasi Google Maps + OSM POI) */
   w506372644: { n: 'J Trust Bank · KCP Tomang', h: 18, st: 3, t: 'bank', note: 'J Trust Bank KCP Tomang (Jl. Tomang Raya, sudut utara ramp Jembatan Tomang): gedung perbankan modern fasad kaca biru & granit.' },
   w506372662: { n: 'Panorama JTB (Head Office) · PT Gawih Jaya', h: 24, st: 3, t: 'office', note: 'Gedung Panorama JTB Head Office / PT Gawih Jaya Jakarta 2 (Jl. Tomang Raya, 5.465 m²): gedung kantor modern 6 lantai dengan sirip aluminium & kaca lebar.' },
@@ -199,50 +291,117 @@ const PETOJO_CURATION = {
   w121716541: { n: 'Gedung Darmawan Tomang', h: 12.5, st: 3, t: 'office', note: 'Gedung Darmawan (Jl. Tomang Raya): perkantoran 3 lantai.' },
   w497108693: { n: 'BRI KCP Tomang Raya', h: 11, st: 3, t: 'bank', note: 'Bank Rakyat Indonesia (BRI) KCP Tomang Raya: gedung perbankan korporat biru-putih.' },
   w521437857: { n: 'SPBU bp Ultimate & Toko Kopi TUKU Tomang', h: 6.5, st: 3, t: 'fuel', note: 'SPBU bp Ultimate & Toko Kopi TUKU (Jl. Tomang Raya): kanopi modern hijau-kuning khas bp + gerai kopi.' },
-  w492512050: { n: 'Stasiun Pompa Cideng (Banjir Kanal Barat)', h: 9.5, st: 3, t: 'industrial', note: 'Stasiun Pompa Cideng (Jl. Bakti, tepi timur Banjir Kanal Barat, 4.587 m²): rumah pompa pengendali banjir besar DKI Jakarta.' },
+  w492512050: { n: 'Stasiun Pompa Cideng (Banjir Kanal Barat)', h: 11, st: 3, t: 'industrial', own: true, note: 'Stasiun Pompa Cideng Dinas SDA DKI Jakarta (Jl. Bakti, tepi timur Banjir Kanal Barat, 4.587 m²): rumah pompa pengendali banjir besar dengan bak intake pintu air, rumah genset industri biru-putih, & gantry crane.' },
   w492512049: { n: 'STMIK Indonesia Cideng', h: 19, st: 3, t: 'college', note: 'Kampus STMIK Indonesia (Jl. Cideng / Tomang, 5 lantai).' },
   w493561770: { n: 'Badan Penghubung Sulawesi Tengah', h: 13, st: 3, t: 'government_office', note: 'Kantor Badan Penghubung Provinsi Sulawesi Tengah (Cideng / Tomang).' },
-  /* Tomang – Grogol – Slipi: Kampus, Mal, RS, SPBU, & Minimarket */
-  w518483250: { n: 'Universitas Trisakti · Gedung M (Dr. Sjarif Thajeb)', h: 46, st: 3, t: 'university', own: true, note: 'Gedung Rektorat Dr. Sjarif Thajeb (Gedung M, 12 lantai + Museum Tragedi 12 Mei 1998, Kampus A Universitas Trisakti, Jl. Kyai Tapa No. 1 Grogol).' },
-  w518483254: { n: 'Universitas Trisakti · Gedung H, I, K (FTI / Hukum)', h: 34, st: 3, t: 'university', note: 'Kompleks Gedung H, I, K Kampus A Universitas Trisakti, Grogol.' },
-  w518483255: { n: 'Universitas Trisakti · Gedung F & G (FTSP)', h: 34, st: 3, t: 'university', note: 'Gedung F & G Fakultas Teknik Sipil & Perencanaan Universitas Trisakti, Kampus A Grogol.' },
-  w518483249: { n: 'Universitas Trisakti · Gedung S (FEB)', h: 32, st: 3, t: 'university', note: 'Gedung S Fakultas Ekonomi & Bisnis Universitas Trisakti, Kampus A Grogol.' },
-  w518483259: { n: 'Universitas Trisakti · Gedung T', h: 32, st: 3, t: 'university', note: 'Gedung T Kampus A Universitas Trisakti, Jl. Kyai Tapa No. 1 Grogol.' },
-  w518483260: { n: 'Universitas Trisakti · Gedung C (FTSP / FALTL)', h: 32, st: 3, t: 'university', note: 'Gedung C Kampus A Universitas Trisakti, Jl. Kyai Tapa No. 1 Grogol.' },
-  w518483261: { n: 'Universitas Trisakti · Gedung E', h: 32, st: 3, t: 'university', note: 'Gedung E Kampus A Universitas Trisakti, Grogol.' },
-  w518483262: { n: 'Universitas Trisakti · Gedung D (FSRD)', h: 32, st: 3, t: 'university', note: 'Gedung D Fakultas Seni Rupa & Desain Universitas Trisakti, Kampus A Grogol.' },
-  w518483251: { n: 'Universitas Trisakti · Gedung N', h: 12, st: 3, t: 'university', note: 'Gedung N Kampus A Universitas Trisakti, Grogol.' },
-  w518483252: { n: 'Universitas Trisakti · Gedung O', h: 12, st: 3, t: 'university', note: 'Gedung O Kampus A Universitas Trisakti, Grogol.' },
-  w518483253: { n: 'Universitas Trisakti · Gedung P', h: 12, st: 3, t: 'university', note: 'Gedung P Kampus A Universitas Trisakti, Grogol.' },
-  w518483257: { n: 'Universitas Trisakti · Gedung A2', h: 12, st: 3, t: 'university', note: 'Gedung A2 Kampus A Universitas Trisakti, Grogol.' },
-  w518483258: { n: 'Universitas Trisakti · Gedung A1', h: 12, st: 3, t: 'university', note: 'Gedung A1 Kampus A Universitas Trisakti, Grogol.' },
+  /* Tomang - Grogol - Slipi: Kampus, Mal, RS, SPBU, & Minimarket */
+  w518483250: { n: 'Universitas Trisakti · Gedung M (Dr. Sjarif Thajeb)', h: 46, st: 3, t: 'university', own: true, note: 'Gedung Rektorat Dr. Sjarif Thajeb (Gedung M, 12 lantai + Museum Tragedi 12 Mei 1998, Kampus A Universitas Trisakti, Jl. Kyai Tapa No. 1): podium kantilever berplafon waffle-coffered 3D, tangga granit, pita keramik putih melebar, & huruf timbul 3D.' },
+  w518483260: { n: 'Universitas Trisakti · Gedung C (Elang Mulia Lesmana / FTSP)', h: 36, st: 3, t: 'university', own: true, note: 'Gedung C FTSP / FALTL (9 lantai, Kampus A Trisakti): fasad galeri brise-soleil putih dengan rangka seismik X-brace eksterior, trim mint-teal, & menara inti beton abu gelap.' },
+  w518483259: { n: 'Universitas Trisakti · GEMA (Gelanggang Mahasiswa / Gedung T)', h: 17, st: 3, t: 'university', own: true, note: 'Gelanggang Mahasiswa (GEMA) Kampus A Universitas Trisakti: aula kegiatan mahasiswa & olahraga bentang lebar beratap limasan metal putih-sage dengan fascia biru.' },
+  w518483249: { n: 'Universitas Trisakti · Gedung S (Hendriawan Sie / FEB)', h: 32, st: 3, t: 'university', own: true, note: 'Gedung S Fakultas Ekonomi dan Bisnis (8 lantai, Kampus A Trisakti): fasad abu-slate berspandrel terang, parapet mansard metal biru kobalt, & menara tengah berlogo Trisula.' },
+  w518483246: { n: 'Universitas Trisakti · Masjid Asy-Syuhada (Gedung U)', h: 14, st: 3, t: 'mosque', own: true, note: 'Masjid Asy-Syuhada Kampus A Universitas Trisakti: balai kubus putih modernis 2 lantai bertangga lebar dengan kisi vertikal tinggi, atap limasan piramida perunggu gelap, & menara beton ramping.' },
+  w518483255: { n: 'Universitas Trisakti · Gedung F & G (Hery Hartanto / FTI)', h: 30, st: 3, t: 'university', own: true, note: 'Gedung F & G (Hery Hartanto, 8 lantai, FTI & FTSP Kampus A Trisakti): sayap U berdinding geser putih, galeri kelas reses gelap, & pergola rangka baja atap.' },
+  w518483254: { n: 'Universitas Trisakti · Gedung H, I, K (FH / FEB / FALTL)', h: 32, st: 3, t: 'university', own: true, note: 'Kompleks terpadu Gedung H (FH 9 lt), Gedung I (FEB 5 lt berteras), & Gedung K (FALTL 9 lt ber-rooftop garden) sepanjang 167 m di sisi selatan Kampus A Trisakti.' },
+  w518483262: { n: 'Universitas Trisakti · Gedung D (FTKE / FSRD)', h: 30, st: 3, t: 'university', own: true, note: 'Gedung D Fakultas Teknologi Kebumian & Energi / FSRD (8 lantai, sisi timur Kampus A Trisakti): fasad sirip beton vertikal precast abu-putih & core tangga kaca.' },
+  w518483261: { n: 'Universitas Trisakti · Gedung E (FTI)', h: 24, st: 3, t: 'university', own: true, note: 'Gedung E Fakultas Teknologi Industri (6 lantai, Kampus A Trisakti): koridor laboratorium ber-sun-breaker beton horizontal & halaman servis timur.' },
+  w518483251: { n: 'Universitas Trisakti · Gedung N (Sayap Kuliah FEB)', h: 13.5, st: 3, t: 'university', own: true, note: 'Gedung N (3 lantai, Kampus A Trisakti): blok ruang kuliah putih-krem beratap pelana metal abu terang dengan selasar teduh.' },
+  w518483252: { n: 'Universitas Trisakti · Gedung O (Sayap Kuliah FEB)', h: 13.5, st: 3, t: 'university', own: true, note: 'Gedung O (3 lantai, Kampus A Trisakti): blok ruang kuliah putih-krem beratap pelana metal abu terang dengan selasar teduh.' },
+  w518483253: { n: 'Universitas Trisakti · Gedung P (Sayap Kuliah FEB)', h: 13.5, st: 3, t: 'university', own: true, note: 'Gedung P (3 lantai, Kampus A Trisakti): blok ruang kuliah putih-krem beratap pelana metal abu terang menghadap lapangan olahraga.' },
+  w518483257: { n: 'Universitas Trisakti · Gedung A2', h: 12.5, st: 3, t: 'university', own: true, note: 'Gedung A2 (3 lantai, Kampus A Trisakti): paviliun perkuliahan putih-krem beratap pelana terakota & selasar kanopi.' },
+  w518483258: { n: 'Universitas Trisakti · Gedung A1', h: 12.5, st: 3, t: 'university', own: true, note: 'Gedung A1 (3 lantai, Kampus A Trisakti): paviliun perkuliahan putih-krem beratap pelana terakota & selasar kanopi.' },
+  w519523107: { n: 'Universitas Trisakti · Gedung R (Sekretariat & Kuliah)', h: 13.5, st: 3, t: 'university', own: true, note: 'Gedung R (3 lantai, sisi utara Kampus A Trisakti): gedung perkuliahan berkolonade yang menyambut koridor Gerbang Utama Jl. Kyai Tapa.' },
+  w519523108: { n: 'Universitas Trisakti · Gedung L (Sayap Barat Daya)', h: 16, st: 3, t: 'university', own: true, note: 'Gedung L (4 lantai, sayap barat daya Kampus A Trisakti): blok studio & kuliah putih-biru menghadap boulevard perbatasan UNTAR & New Gate S. Parman.' },
+  w518483244: { n: 'Universitas Trisakti · Paviliun J (Kantin & UKM)', h: 6.5, st: 3, t: 'university', own: true, note: 'Paviliun J Kampus A Trisakti: bangunan kantin mahasiswa & ruang kegiatan beratap limasan terakota.' },
+  w518483245: { n: 'Universitas Trisakti · Paviliun X (Koperasi & UKM)', h: 6.5, st: 3, t: 'university', own: true, note: 'Paviliun X Kampus A Trisakti: ruang koperasi mahasiswa & sekretariat UKM beratap limasan.' },
+  w518483247: { n: 'Universitas Trisakti · Paviliun W (Kantin Tengah)', h: 6.5, st: 3, t: 'university', own: true, note: 'Paviliun W Kampus A Trisakti: sentra kantin & selasar teduh di jantung kampus.' },
+  w156926457: { n: 'Aston Kartika Grogol Hotel & Conference Center (Kartika Towers)', h: 82, st: 3, t: 'hotel', own: true, note: 'Aston Kartika Grogol Hotel & Conference Center / Kartika Towers (Jl. Kyai Tapa No. 101): menara 25 lantai berbingkai portal lengkung abu-arang & mullion kaca zigzag LED, podium 3 lantai melengkung (Grand Ballroom, Idachi Fitness Lt. 2, Kolam Renang & Rooftop Garden Lt. 3), serta huruf 3D ASTON KARTIKA & KARTIKA Towers.' },
+  w162934216: { n: "Masjid Al-Mu'minn Tanjung Gedong", h: 11, st: 3, t: 'mosque', own: true, note: "Masjid Al-Mu'minn (Jl. Tanjung Gedong 1, timur Aston Kartika): masjid lingkungan 2 lantai berkubah hijau-emas, serambi kolom, & menara kecil." },
   w518483263: { n: 'Trisakti School of Management (TSM)', h: 36, st: 3, t: 'university', own: true, note: 'Trisakti School of Management (Jl. Kyai Tapa No. 20, Grogol): gedung kampus modern 10 lantai dengan brise-soleil beton miring & sirip menara trapesium berlogo Trisakti.' },
   w518483265: { n: 'Universitas Trisakti Kampus B · Fakultas Kedokteran & FKG', h: 28, st: 3, t: 'university', own: true, note: 'Kampus B Universitas Trisakti — Fakultas Kedokteran & Kedokteran Gigi (Gedung Ki Hajar Dewantara, Jl. Kyai Tapa No. 260): menara akademik 8 lantai + gerbang tangga marmer putih & dinding lengkung perunggu berlogo emas.' },
-  w121716529: { n: 'ITC Roxy Mas', h: 36, st: 3, t: 'commercial', note: 'ITC Roxy Mas (10 lantai, Jl. K.H. Hasyim Ashari): pusat niaga elektronik & ponsel Jakarta Barat.' },
-  w494066797: { n: 'Roxy Square', h: 24, st: 3, t: 'commercial', note: 'Roxy Square (Jl. Kyai Tapa, Grogol).' },
-  w122159980: { n: 'RSAB Harapan Kita (IGD & Gedung Utama)', h: 18, st: 3, t: 'hospital', note: 'Rumah Sakit Anak dan Bunda Harapan Kita (Jl. Letjen S. Parman, Slipi).' },
-  w496038145: { n: 'RSAB Harapan Kita (Sayap Farmasi)', h: 16, st: 3, t: 'hospital', note: 'Kompleks RSAB Harapan Kita Slipi.' },
-  w496038045: { n: 'RSAB Harapan Kita (Administrasi)', h: 16, st: 3, t: 'hospital', note: 'Gedung Administrasi & Pendidikan RSAB Harapan Kita.' },
-  w120911811: { n: 'Plaza Slipi Jaya', h: 20, st: 3, t: 'commercial', note: 'Plaza Slipi Jaya (Jl. Letjen S. Parman, Slipi).' },
-  w121240655: { n: 'Wisma 77 Slipi', h: 62, st: 3, t: 'office', note: 'Wisma 77 (16 lantai, Jl. Letjen S. Parman, Slipi).' },
-  w121243102: { n: 'Wisma Slipi', h: 56, st: 3, t: 'office', note: 'Wisma Slipi (15 lantai, Jl. Letjen S. Parman, Slipi).' },
-  w762105880: { n: 'SPBU Pertamina 31.114.04 Tomang', h: 6, st: 3, t: 'fuel', note: 'SPBU Pertamina COCO Jl. Tomang Raya No. 42.' },
-  w757042422: { n: 'SPBU Pertamina S. Parman', h: 6, st: 3, t: 'fuel', note: 'SPBU Pertamina Jl. Letjen S. Parman, Slipi.' },
-  w1319706058: { n: 'SPBU Shell Kyai Tapa', h: 6, st: 3, t: 'fuel', note: 'SPBU Shell Jl. Kyai Tapa, Grogol.' },
-  w1319706064: { n: 'SPBU Shell S. Parman', h: 6, st: 3, t: 'fuel', note: 'SPBU Shell Jl. Letjen S. Parman, Slipi.' },
-  w1317971455: { n: 'SPBU VIVO Cideng', h: 6, st: 3, t: 'fuel', note: 'SPBU VIVO Jl. Cideng Timur.' },
+  w121716529: { n: 'ITC Roxy Mas', h: 54, st: 3, t: 'commercial', own: true, note: 'ITC Roxy Mas (Sinar Mas Land, Jl. K.H. Hasyim Ashari No. 125): pusat ponsel & elektronik legendaris Jakarta dengan menara apartemen L-wing 14 lantai kuning-krem & biru-periwinkle, twin rotunda sudut kaca biru bermahkota cincin merah-perak, kanopi lengkung barrel-vault baja-kaca berhuruf timbul 3D ITC ROXY MAS, kolam laguna + 2 gazebo, lapangan tenis atap, 3 menara pendingin silinder, & menara BTS.' },
+  w494066797: { n: 'Roxy Square', h: 26, st: 3, t: 'commercial', own: true, note: 'Roxy Square (Jl. Kyai Tapa No. 1, Grogol): pusat perbelanjaan modern berfasad lengkung ACP krem, drum kaca biru sudut barat bermahkota pergola baja melingkar, atrium spider-glass tengah berkanopi lengkung & huruf timbul 3D merah ROXY SQUARE, menara sirip abu bertingkat, & teras lengkung atas.' },
+  w122159980: { n: 'RSAB Harapan Kita · Gedung Utama & IGD', h: 24, st: 3, t: 'hospital', own: true, note: 'Rumah Sakit Anak dan Bunda Harapan Kita (Jl. Letjen S. Parman Kav. 87, Slipi): gedung utama krem melengkung berjendela persegi & atap gelombang kaca hijau-toska berlogo RSAB Harapan Kita.' },
+  w496038145: { n: 'RSAB Harapan Kita · Sayap Poliklinik & Farmasi', h: 20, st: 3, t: 'hospital', own: true, note: 'Sayap poliklinik, IGD, & farmasi RSAB Harapan Kita Slipi beraksen hijau-toska medis & selasar penghubung.' },
+  w496038045: { n: 'RSAB Harapan Kita · Gedung Administrasi & Pendidikan', h: 16, st: 3, t: 'hospital', note: 'Gedung Administrasi & Pendidikan RSAB Harapan Kita.' },
+  w120911811: { n: 'Plaza Slipi Jaya', h: 22, st: 3, t: 'commercial', own: true, note: 'Plaza Slipi Jaya (Jl. Letjen S. Parman Kav. 17–18, Slipi): pusat perbelanjaan 5 lantai berfasad panel perak-biru & papan nama PLAZA SLIPI JAYA.' },
+  w121240655: { n: 'Wisma 77 Tower 1 Slipi', h: 68, st: 3, t: 'office', own: true, note: 'Wisma 77 Tower 1 (17 lantai, Jl. Letjen S. Parman Kav. 77, Slipi): sirip spandrel perak-putih horizontal bergantian dengan pita kaca biru-hijau gelap & kanopi kaca rangka ruang segitiga.' },
+  w121243102: { n: 'Wisma Slipi', h: 58, st: 3, t: 'office', own: true, note: 'Wisma Slipi (15 lantai, Jl. Letjen S. Parman Kav. 12, Slipi): menara perkantoran granit krem-abu berpilaster vertikal & pita kaca reflektif.' },
+  w762105880: { n: 'SPBU Pertamina 31.114.04 Tomang', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU Pertamina COCO Jl. Tomang Raya No. 42: kanopi terbuka merah-putih berkolom baja, pulau dispenser BBM, & totem harga.' },
+  w757042422: { n: 'SPBU Pertamina S. Parman', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU Pertamina Jl. Letjen S. Parman, Slipi: kanopi terbuka merah-putih berkolom baja & pulau dispenser BBM.' },
+  w762013752: { n: 'SPBU Pertamina Kemanggisan', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU Pertamina Kemanggisan: kanopi terbuka merah-putih berkolom baja & pulau dispenser BBM.' },
+  w1319706058: { n: 'SPBU Shell Kyai Tapa', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU Shell Jl. Kyai Tapa, Grogol: kanopi terbuka kuning-merah khas Shell berkolom baja & pulau dispenser.' },
+  w1319706064: { n: 'SPBU Shell S. Parman', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU Shell Jl. Letjen S. Parman, Slipi: kanopi terbuka kuning-merah khas Shell berkolom baja & pulau dispenser.' },
+  w1319706062: { n: 'SPBU Shell Kemanggisan', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU Shell Kemanggisan: kanopi terbuka kuning-merah khas Shell berkolom baja & pulau dispenser.' },
+  w1317971455: { n: 'SPBU VIVO Cideng', h: 6, st: 3, t: 'fuel', own: true, note: 'SPBU VIVO Jl. Cideng Timur: kanopi terbuka biru-putih khas VIVO berkolom baja & pulau dispenser.' },
+  /* Gerbang Tol Tomang (PT Jasa Marga, Simpang Susun Tomang): tapak OSM way/500593024 (building=roof, layer=1) + way/500590679 (kantor kontrol lantai 2 melayang, min_level=1, layer=1) */
+  w500593024: { n: 'Gerbang Tol Tomang (PT Jasa Marga)', h: 9.8, st: 3, t: 'roof', own: true, note: 'Gerbang Tol Tomang (PT Jasa Marga, Ruas Tol Dalam Kota / Simpang Susun Tomang): kanopi bentang lebar bentuk-L melayang berfasi kuning-biru Jasa Marga, 5 gardu GTO otomatis berpulau beton chevron & palang pintu, apron beton rigid, lampu LED bawah kanopi, & papan nama GERBANG TOL TOMANG.' },
+  w500590679: { n: 'Gerbang Tol Tomang · Kantor Operasional & Ruang Kontrol', h: 11.4, mh: 6.2, st: 3, t: 'office', own: true, note: 'Kantor Operasional & Ruang Kontrol Gerbang Tol Tomang (PT Jasa Marga): bangunan kontrol lantai 2 melayang di atas kanopi gerbang tol (OSM building:min_level=1, layer=1) berjendela pita panoramik, kisi peneduh aluminium, panel surya, & menara komunikasi tol.' },
   /* Koridor Jl. Kesehatan – Suryopranoto – Cideng – Simpang Susun Tomang (Gedung Perkantoran, Instansi DKI, & Menara Ikonik) */
   w494063985: { n: 'Dinas Kesehatan Provinsi DKI Jakarta', h: 30, st: 3, t: 'government_office', note: 'Kantor Dinas Kesehatan Provinsi DKI Jakarta (Jl. Kesehatan No. 10, 8 lantai, 1.392 m²): gedung instansi modern putih dengan sirip peneduh & portiko.' },
-  w122159970: { n: 'Wisma Barito Pacific II', h: 96, st: 3, t: 'office', note: 'Wisma Barito Pacific II (24 lantai, Jl. Letjen S. Parman / Simpang Tomang): menara perkantoran arsitektur hijau ber-sky terrace & living green wall.' },
-  w122160058: { n: 'Hotel Twin Plaza Tomang', h: 88, st: 3, t: 'hotel', note: 'Hotel Twin Plaza (Jl. Letjen S. Parman Kav. 93–94, Simpang Susun Tomang): hotel klasik era 90-an berfasad krem-batu & kornis klasik.' },
+  w122159970: { n: 'Wisma Barito Pacific · Tower A', h: 86, st: 3, t: 'office', note: 'Wisma Barito Pacific Tower A (Jl. Letjen S. Parman Kav. 62–63, Simpang Tomang): menara perkantoran modern.' },
+  w122160058: { n: 'Hotel Twin Plaza Tomang', h: 88, st: 3, t: 'hotel', own: true, note: 'Hotel Twin Plaza (Jl. Letjen S. Parman Kav. 93–94, Simpang Susun Tomang): hotel klasik era 90-an 22 lantai berfasad batu krem-hangat, menara kembar & kornis klasik.' },
   w156924639: { n: 'Westmark Apartment Tomang', h: 105, st: 3, t: 'apartments', own: true, note: 'Westmark Apartment (30 lantai, tepat di samping Mall Taman Anggrek): menara bertingkat putih-abu modern dengan pita kaca fasilitas lantai tengah & pergola baja terbuka di atap.' },
-  w1331293709: { n: 'Jakarta International Tower', h: 84, st: 3, t: 'office', note: 'Jakarta International Tower (21 lantai, Jl. Letjen S. Parman, Simpang Tomang).' },
-  w492512037: { n: 'Dinas Cipta Karya / Teknis DKI Jakarta', h: 62, st: 3, t: 'government_office', note: 'Gedung Dinas Teknis & Pengawasan Bangunan Provinsi DKI Jakarta (16 lantai, 3.154 m², Jl. Taman Jatibaru / Cideng).' },
-  w492512057: { n: 'Dinas Perumahan Rakyat DKI Jakarta', h: 34, st: 3, t: 'government_office', note: 'Gedung Dinas Perumahan dan Gedung Provinsi DKI Jakarta (9 lantai, Jl. Taman Jatibaru).' },
+  w1331293709: { n: 'Jakarta International Tower', h: 84, st: 3, t: 'office', own: true, note: 'Jakarta International Tower (21 lantai, Jl. Letjen S. Parman, Simpang Tomang): menara kaca reflektif biru-baja & spandrel aluminium perak.' },
+  w492512037: { n: 'Dinas Cipta Karya, Tata Ruang & Pertanahan (DCKTRP) DKI Jakarta', h: 62, st: 3, t: 'government_office', own: true, note: 'Gedung Dinas Teknis Jatibaru / DCKTRP Provinsi DKI Jakarta (16 lantai, Jl. Taman Jatibaru No. 1): menara instansi Pemprov DKI putih-abu berkisi horizontal & inti kaca biru.' },
+  w492512057: { n: 'Dinas Perumahan Rakyat & Kawasan Permukiman DKI Jakarta', h: 34, st: 3, t: 'government_office', own: true, note: 'Gedung Dinas Perumahan Rakyat Provinsi DKI Jakarta (9 lantai, Jl. Taman Jatibaru).' },
   w497105904: { n: 'Millennium Hotel Sirih Jakarta', h: 56, st: 3, t: 'hotel', note: 'Millennium Hotel Sirih Jakarta (15 lantai, Jl. Fachrudin / Tanah Abang).' },
   w497108859: { n: 'CIMB Niaga Tomang Raya', h: 26, st: 3, t: 'bank', note: 'Gedung Bank CIMB Niaga (7 lantai, Jl. Tomang Raya): fasad korporat kaca & aksen merah marun CIMB.' },
-  w121716578: { n: 'Gedung Mandala Tomang', h: 38, st: 3, t: 'office', note: 'Gedung Mandala (10 lantai, Jl. Tomang Raya).' },
-  w121716544: { n: 'PT Halim Sakti Building', h: 38, st: 3, t: 'office', note: 'Gedung PT Halim Sakti (10 lantai, Jl. Tomang Raya).' },
+  w121716578: { n: 'Gedung Mandala Tomang', h: 38, st: 3, t: 'office', own: true, note: 'Gedung Mandala (10 lantai, Jl. Tomang Raya): menara perkantoran granit krem & kaca reflektif ikonik koridor Tomang.' },
+  w121716544: { n: 'Gedung Komersial & Kuliner Tomang Raya 5A', h: 12, st: 3, t: 'commercial', own: true, note: 'Bangunan niaga beratap perisai coklat-gelap di sisi barat kompleks JNE Tomang Raya (PT Halim Sakti aktual berada di No. 4 sisi selatan).' },
+  /* Kawasan Koridor Timur Jl. Letjen S. Parman, Tomang Utara & Jl. Tomang Raya (Foto 2 — Kurasi Arsitektural Lengkap) */
+  w156926466: { n: 'PPEJP · Kementerian Perdagangan RI', h: 35, st: 3, t: 'government_office', own: true, note: 'Gedung Utama PPEJP / Balai Besar Pelatihan Ekspor (Kemendag RI, Jl. Letjen S. Parman No. 112).' },
+  w156926462: { n: 'IDDC & Balai Diklat PPEJP Kemendag RI', h: 14.5, st: 3, t: 'government_office', own: true, note: 'Indonesia Design Development Center (IDDC) & Balai Diklat PPEJP Kemendag RI: fasad bilah ACP miring kontemporer, layar kisi motif Kawung perunggu, & pilon totem 3D PPEJP/IDDC.' },
+  w518483317: { n: 'Dinas Dukcapil Provinsi DKI Jakarta', h: 21, st: 3, t: 'government_office', own: true, note: 'Kantor Dinas Kependudukan & Pencatatan Sipil DKI Jakarta (Jl. Letjen S. Parman No. 7, Tomang).' },
+  w156926489: { n: 'Kejaksaan Negeri Jakarta Barat', h: 14, st: 3, t: 'government_office', own: true, note: 'Kantor Kejaksaan Negeri Jakarta Barat di koridor Jl. Letjen S. Parman, Tomang.' },
+  w156926487: { n: 'Cluster Oase · Graha S. Parman', h: 21, st: 3, t: 'commercial', own: true, note: 'Kompleks perkantoran & hunian komersial Cluster Oase di sisi timur Jl. S. Parman.' },
+  w156926494: { n: 'Gedung Perkantoran & Showroom S. Parman', h: 21, st: 3, t: 'commercial', own: true, note: 'Gedung komersial & showroom modern sisi timur Jl. Letjen S. Parman seberang Central Park.' },
+  w521466489: { n: 'Graha Komersial Tomang S. Parman', h: 22, st: 3, t: 'commercial', own: true, note: 'Gedung perkantoran & komersial sisi timur Jl. Letjen S. Parman, Tomang.' },
+  w521422055: { n: 'Total Building (PT Total Bangun Persada Tbk)', h: 44, st: 3, t: 'office', own: true, note: 'Total Building (12 lantai, Jl. Letjen S. Parman Kav. 106A, Tomang): menara kaca-aluminium modern kantor pusat Total Bangun Persada.' },
+  w521422054: { n: 'Total Building Annex · S. Parman 106B', h: 22, st: 3, t: 'commercial', own: true, note: 'Sayap perkantoran & ritel modern di samping Total Building, Jl. S. Parman.' },
+  w162934217: { n: 'Masjid Al-Muhtidin Tomang', h: 14, st: 3, t: 'mosque', own: true, note: 'Masjid besar berkubah hijau zamrud & menara kembar di jantung permukiman Tomang Utara.' },
+  w121716539: { n: 'Gedung Mayora · PT Mayora Indah Tbk Head Office', h: 32, st: 3, t: 'office', own: true, note: 'Gedung Kantor Pusat PT Mayora Indah Tbk & Bank Mayora (9 lantai, Jl. Tomang Raya No. 21–23, Jakarta Barat): pita horizontal ACP perak-antrasit & kaca biru langit.' },
+  w156926485: { n: 'Kantor Pusat JNE Express (Tomang 11)', h: 26.5, st: 3, t: 'office', own: true, note: 'Gedung Kantor Pusat PT Tiki Jalur Nugraha Ekakurir / JNE Express (7 lantai, Jl. Tomang Raya No. 11): sirip fasad origami ACP perak, monumen Gunungan Wayang perak, & papan atap resmi JNE.' },
+  w498169279: { n: 'Cermati.com Head Office', h: 16, st: 3, t: 'office', own: true, note: 'Kantor pusat fintech Cermati.com (Jl. Tomang Raya No. 38, Jatipulo, Palmerah).' },
+  w156915063: { n: 'JAGAT Office Building (JOB)', h: 36, st: 3, t: 'office', own: true, note: 'JAGAT Office Building / JOB (10 lantai, Jl. Tomang Raya No. 28, rancangan Sindhu Hadiprana & Studio Sa_e): komposisi asimetris bertingkat kaca biru & kisi sirip vertikal beton dengan huruf tanah 3D JAGAT.' },
+  w156915071: { n: 'Wisma Lampung (Badan Perwakilan Prov. Lampung)', h: 24.5, st: 3, t: 'government_office', own: true, note: 'Gedung Wisma Lampung di Jl. Tomang Raya, Jakarta Barat.' },
+  w121716559: { n: 'Kredivo Operations Office (Gedung FinAccel)', h: 12.2, st: 3, t: 'office', own: true, note: 'Kantor operasional Kredivo / Gedung FinAccel (3 lantai, Jl. Tomang Raya No. 1): sudut terpancung ACP abu-perak, grafis kaca low-poly biru-oranye, & atap limasan metal.' },
+  w518301830: { n: 'KPP Pratama Jakarta Grogol Petamburan', h: 15, st: 3, t: 'government_office', own: true, note: 'Kantor Pelayanan Pajak Pratama Grogol Petamburan (Direktorat Jenderal Pajak Kemenkeu RI).' },
+  w156915176: { n: 'KPP Pratama Jakarta Palmerah', h: 15, st: 3, t: 'government_office', own: true, note: 'Kantor Pelayanan Pajak Pratama Jakarta Palmerah (Jl. Letjen S. Parman No. 99).' },
+  w521178709: { n: 'Lapangan Tenis & Klub Olahraga Tomang Raya', h: 4.5, st: 3, t: 'sports_centre', own: true, note: 'Lapangan tenis outdoor hijau-ungu beserta paviliun klub tepat di sisi barat Kredivo Operations Office (Jl. Gelong Baru Selatan / Tomang Raya).' },
+  w521178707: { n: 'PermataBank KCP Tomang Raya', h: 14, st: 3, t: 'bank', own: true, note: 'Kantor Cabang Pembantu PermataBank (Jl. Tomang Raya No. 5 B–C).' },
+  w521178708: { n: 'PermataBank Annex · Tomang Utara', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Sayap belakang gedung komersial Jl. Tomang Raya No. 5.' },
+  w521178706: { n: 'XO Suki & Gedung Kuliner Tomang Raya 7', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Restoran XO & bangunan komersial beratap perisai Jl. Tomang Raya No. 7.' },
+  w521178705: { n: 'JNE Express Operational & Sorting Hub (Tomang 9)', h: 11.5, st: 3, t: 'office', own: true, note: 'Hub operasional, sortir paket, & armada blind-van JNE Express Jl. Tomang Raya No. 9.' },
+  w521178704: { n: 'JNE Learning Center (Tomang Raya 9B)', h: 15.5, st: 3, t: 'office', own: true, note: 'Gedung JNE Learning Center berportal trapesium ACP abu-gelap & kaca biru tepat di sisi barat Kantor Pusat JNE Tomang 11.' },
+  w521162584: { n: 'Optik Melawai · Tomang Raya No. 15', h: 15.5, st: 3, t: 'commercial', own: true, note: 'Gerai flagship Optik Melawai Kacamata & Softlens (Jl. Tomang Raya No. 15).' },
+  w521162583: { n: 'PT Karindo Alkestron (Tomang 17)', h: 15, st: 3, t: 'office', own: true, note: 'Kantor pusat PT Karindo Alkestron Jl. Tomang Raya No. 17.' },
+  w156926484: { n: 'Gedung Komersial & Logistik Tomang 19', h: 14.5, st: 3, t: 'commercial', own: true, note: 'Bangunan komersial modern putih berjendela pita horizontal tepat di sisi barat Gedung Mayora (Jl. Tomang Raya No. 19).' },
+  w521162571: { n: 'Roemah Kopi & Gedung Niaga Tomang 25', h: 12.5, st: 3, t: 'commercial', own: true, note: 'Bangunan niaga & kedai kopi teras taman di sisi timur Gedung Mayora (Jl. Tomang Raya No. 25).' },
+  w521162567: { n: 'Ruko Komersial Tomang Raya 25B', h: 11, st: 3, t: 'commercial', own: true, note: 'Ruko komersial Jl. Tomang Raya No. 25B.' },
+  w156926467: { n: 'PT Mobilindo (Tomang Raya 27)', h: 14.5, st: 3, t: 'office', own: true, note: 'Gedung kantor PT Mobilindo Jl. Tomang Raya No. 27.' },
+  w121716571: { n: 'Gedung Net Wave (Tomang Raya No. 2)', h: 14.5, st: 3, t: 'office', own: true, note: 'Gedung perkantoran modern putih bertingkat di sudut Jl. Tomang Raya No. 2.' },
+  w500586582: { n: 'Gedung Utilitas & Komersial Tomang 2B', h: 11, st: 3, t: 'commercial', own: true, note: 'Bangunan pendukung & menara BTS telekomunikasi Tomang Raya No. 2.' },
+  w500586567: { n: 'PT Halim Sakti Pratama (Tomang Raya No. 4)', h: 15.6, st: 3, t: 'office', own: true, note: 'Gedung kantor pusat PT Halim Sakti Pratama (4 lantai, Jl. Tomang Raya No. 4): fasad keramik putih berpilaster klasik, sudut kanan melengkung, & pagar tanaman hijau.' },
+  w497108668: { n: 'JNE Tomang 6 (Flagship Counter 24 Jam)', h: 10.8, st: 3, t: 'commercial', own: true, note: 'Gerai & hub layanan pelanggan 24 jam JNE Tomang 6 (Jl. Tomang Raya No. 6) lengkap dengan kanopi drop-off, pilon JNE, kurir motor, & blind van.' },
+  w497108763: { n: 'Bank Mandiri KCP Tomang Raya', h: 12, st: 3, t: 'bank', own: true, note: 'Kantor Cabang Pembantu Bank Mandiri Jl. Tomang Raya No. 8.' },
+  w497108826: { n: 'Bank DKI KCP Tomang Raya', h: 11.2, st: 3, t: 'bank', own: true, note: 'Kantor Cabang Bank DKI Jl. Tomang Raya.' },
+  w497108686: { n: 'Bank BTN KCP Tomang Raya 10', h: 12.2, st: 3, t: 'bank', own: true, note: 'Kantor Cabang Bank BTN Jl. Tomang Raya No. 10.' },
+  w498165293: { n: 'Ruko Niaga Tomang Raya 10B', h: 10.2, st: 3, t: 'commercial', own: true, note: 'Ruko komersial deret selatan Jl. Tomang Raya.' },
+  w498165288: { n: 'Gedung Komersial Tomang Raya 12', h: 12.8, st: 3, t: 'commercial', own: true, note: 'Bangunan niaga Jl. Tomang Raya No. 12.' },
+  w497108844: { n: 'Maybank KCP Tomang Raya 14', h: 12.5, st: 3, t: 'bank', own: true, note: 'Kantor Cabang Maybank Jl. Tomang Raya No. 14.' },
+  w122160004: { n: 'Kanwil DJP Jakarta Barat (Gedung Utama)', h: 26.5, st: 3, t: 'government_office', own: true, note: 'Gedung utama Kanwil DJP Jakarta Barat Kemenkeu RI (7 lantai bermahkota bertingkat, Jl. Tomang Raya No. 16–18): pita ACP putih-perak, kaca pita hijau-toska, & monumen granit hitam berjajar palem.' },
+  w122159896: { n: 'Kanwil DJP Jakarta Barat · Gedung Sayap Timur', h: 18.5, st: 3, t: 'government_office', own: true, note: 'Sayap timur Kanwil DJP Jakarta Barat Jl. Tomang Raya No. 18.' },
+  w122159953: { n: 'Paviliun Diklat & Layanan Pajak Tomang 20', h: 12.5, st: 3, t: 'commercial', own: true, note: 'Gedung beratap limasan terakota berskylight tengah di sisi timur Kanwil DJP Jakarta Barat.' },
+  w498169426: { n: 'Kompleks Taman & Paviliun Kemuning (Tomang 22)', h: 11.5, st: 3, t: 'commercial', own: true, note: 'Kompleks bangunan beratap terakota & taman rindang koridor Tomang Raya – Jl. Kemuning.' },
+  w497108672: { n: 'SMBC Indonesia / Bank BTPN Tomang Raya', h: 12.5, st: 3, t: 'bank', own: true, note: 'Kantor Cabang SMBC Indonesia (eks BTPN) Jl. Tomang Raya No. 24.' },
+  w498169372: { n: 'Paviliun Taman Kemuning Barat (Tomang 26A)', h: 9.5, st: 3, t: 'commercial', own: true, note: 'Sayap paviliun beratap terakota merah di kompleks taman sebelah barat JAGAT Office Building.' },
+  w498169367: { n: 'Paviliun Taman Kemuning Timur (Tomang 26B)', h: 9.5, st: 3, t: 'commercial', own: true, note: 'Sayap paviliun beratap terakota merah di samping barat JAGAT Office Building.' },
+  w497108730: { n: 'Bank Mandiri Tomang Raya Timur (No. 30)', h: 13.5, st: 3, t: 'bank', own: true, note: 'Gedung cabang Bank Mandiri di sisi timur JAGAT Office Building.' },
+  w156915040: { n: "Masjid Jami' Nurul Huda Kemuning", h: 10.5, st: 3, t: 'mosque', own: true, note: "Masjid Jami' Nurul Huda berkubah hijau di Jl. Kemuning, Jatipulo, selatan Jl. Tomang Raya." },
+  w156926480: { n: 'Kampus STIE IBEK Tomang', h: 14, st: 3, t: 'college', own: true, note: 'Kampus STIE IBEK di kawasan pendidikan Tomang, Jakarta Barat.' },
+  w518483274: { n: 'Kantor Kelurahan Tomang', h: 10.5, st: 3, t: 'village_office', own: true, note: 'Kantor Kelurahan Tomang (Kec. Grogol Petamburan, Jakarta Barat).' },
+  w163102343: { n: 'Masjid Al-Muhtadin Tomang Raya', h: 11, st: 3, t: 'mosque', own: true, note: 'Masjid berkubah hijau di lingkungan Tomang.' },
+  w518483301: { n: 'Masjid Jami Al Hidayah Tanjung Gedong', h: 11, st: 3, t: 'mosque', own: true, note: 'Masjid Jami Al Hidayah di dekat kawasan kampus UNTAR / Tanjung Gedong.' },
   /* Kawasan Simpang Harmoni (terverifikasi foto Wikimedia Menara BTN, Istana Harmoni, Halte Harmoni Temporer 2024–2026) */
   w501899081: { n: 'Menara Bank BTN (Kantor Pusat)', h: 99, st: 3, t: 'office', note: 'Menara Bank BTN (Jl. Gajah Mada No. 1, Harmoni): menara krem-batu & kaca biru reflektif dengan segitiga kaca puncak, logo BTN biru-merah, & menara antena telekomunikasi tinggi.' },
   w121986304: { n: 'Apartemen Istana Harmoni', h: 98, st: 3, t: 'apartments', note: 'Apartemen Istana Harmoni (Jl. Suryopranoto No. 2, Harmoni): menara residensial pita balkon krem-putih horizontal bermahkota oktagonal & galeri atap berkisi.' },
@@ -258,6 +417,7 @@ const PETOJO_CURATION = {
   w636067321: { n: 'Skybridge Tanah Abang (JPM Jl. Jatibaru Raya)', h: 11, st: 3, t: 'roof', own: true, note: 'Jembatan Penyeberangan Multiguna (JPM) Tanah Abang sepanjang 386 m melayang di atas Jl. Jatibaru Raya menghubungkan Stasiun Tanah Abang dengan Pasar Tanah Abang Blok F & G.' },
   w1443046233: { n: 'Kanopi Drop-Off Stasiun Tanah Abang Baru', h: 8, st: 3, t: 'roof', own: true, note: 'Kanopi plaza & akses antarmoda TransJakarta/ojol sisi timur Stasiun Tanah Abang Baru.' },
   w493626823: { n: 'Plaza Timur Stasiun Tanah Abang Baru', h: 6, st: 3, t: 'roof', own: true, note: 'Pelataran & selasar masuk sisi timur laut Stasiun Tanah Abang Baru.' },
+  w506313910: { n: 'Stasiun Pompa Air SDA DKI Jakarta · Banjir Kanal Barat', h: 6.2, st: 3, t: 'pumping_station', own: true, note: 'Stasiun Pompa Air pengendali banjir Dinas SDA DKI Jakarta di tepi barat Banjir Kanal Barat, dilengkapi pipa pembuangan baja biru & pintu air ganda.' },
   w605535396: { n: 'Stasiun Karet (KRL Commuter Line)', h: 9, st: 3, t: 'train_station', note: 'Stasiun KRL Karet (koridor Lingkar Cikarang: Tanah Abang – Karet – Sudirman – Manggarai).' },
   /* Koridor Istiqlal – Katedral – Lapangan Banteng – Pasar Baru – Jl. Veteran I (Redesain 4-Pilar Terverifikasi Foto 2025) */
   w121706052: { n: 'Hotel Borobudur Jakarta', h: 68, st: 3, t: 'hotel', own: true, note: 'Hotel Borobudur Jakarta (1974): arsitektur modernis-brutalis tropis putih berpelat peneduh horizontal rapat, mahkota eksekutif kantilever 3 lantai berkolom vertikal, penthouse kaca toska, taman tropis 23 acre & kolam renang Olimpiade.' },
@@ -267,10 +427,15 @@ const PETOJO_CURATION = {
   w155112799: { n: 'Kompleks Santa Ursula · Gedung Kolonial Selatan', h: 11, st: 3, t: 'school', own: true, note: 'Kompleks Pendidikan Santa Ursula Jakarta (Yayasan Satya Bhakti, 1859): bangunan kolonial putih berkusen hijau mint & atap genteng terakota cerah.' },
   w501941727: { n: 'Kapel Santa Ursula Jakarta', h: 13.5, st: 3, t: 'church', own: true, note: 'Kapel Neo-Gotik Santa Ursula (Jl. Pos / Lapangan Banteng Utara): fasad putih berjendela lancet runcing & atap pelana terakota berdormer.' },
   w155242923: { n: 'Kompleks Santa Ursula · Sayap Timur', h: 11, st: 3, t: 'school', own: true, note: 'Gedung kolonial putih beratap terakota Kompleks Santa Ursula menghadap Jl. Lapangan Banteng Utara.' },
-  w501941686: { n: 'SMP & SMA Santa Ursula Jakarta', h: 12, st: 3, t: 'school', own: true, note: 'Gedung utama SMP–SMA Santa Ursula Jakarta (1859): fasad putih kolonial dengan gable lengkung SANCTA URSULA, kusen hijau mint, atap genteng merah-oranye, & papan nama hijau tua ikonik.' },
+  w501941686: { n: 'SMP & SMA Santa Ursula Jakarta', h: 12, st: 3, t: 'school', own: true, note: 'Gedung utama SMP–SMA Santa Ursula Jakarta (1859): kompleks biara-sekolah kolonial putih beratap genteng terakota multi-sayap mengelilingi pelataran tengah terbuka, kusen hijau mint, & papan nama hijau tua ikonik.' },
   w155112796: { n: 'SD Santa Ursula · Sayap Barat', h: 10.5, st: 3, t: 'school', own: true, note: 'Sayap barat kompleks kolonial putih beratap terakota Santa Ursula Jakarta.' },
   w501941706: { n: 'Santa Ursula · Paviliun Tengah', h: 9.5, st: 3, t: 'school', own: true, note: 'Paviliun tengah beratap terakota Kompleks Santa Ursula Jakarta.' },
   w501941712: { n: 'TK Santa Ursula Jakarta', h: 8.5, st: 3, t: 'kindergarten', own: true, note: 'TK Santa Ursula Jakarta (sudut barat laut kompleks Yayasan Satya Bhakti).' },
+  w501941687: { n: 'Santa Ursula · Paviliun Halaman Tengah', h: 9.0, st: 3, t: 'school', own: true, note: 'Paviliun kolonial di tengah pelataran dalam Kompleks Santa Ursula Jakarta.' },
+  w501941731: { n: 'Santa Ursula · Sayap Kelas Barat-Tengah', h: 9.5, st: 3, t: 'school', own: true, note: 'Gedung kelas kolonial beratap terakota sisi barat pelataran Santa Ursula Jakarta.' },
+  w501941700: { n: 'Santa Ursula · Paviliun L-Barat', h: 9.0, st: 3, t: 'school', own: true, note: 'Bangunan kelas kolonial bentuk-L beratap terakota Kompleks Santa Ursula Jakarta.' },
+  w501941722: { n: 'Santa Ursula · Paviliun L-Selatan', h: 9.0, st: 3, t: 'school', own: true, note: 'Bangunan kelas kolonial bentuk-L dekat Kapel Santa Ursula Jakarta.' },
+  w155242921: { n: 'Santa Ursula · Selasar & Sayap Barat Daya', h: 9.5, st: 3, t: 'school', own: true, note: 'Sayap penghubung kolonial putih beratap terakota Kompleks Santa Ursula Jakarta.' },
   w1502926933:{ n: 'Kanopi Plaza Al-Fattah Timur Istiqlal', h: 4.5, st: 3, t: 'roof', own: true, note: 'Selasar teduh & pergola modern hasil revitalisasi Plaza Al-Fattah tepi Kali Ciliwung.' },
   w485453685: { n: 'Gedung Dhanapala · Kementerian Keuangan RI', h: 18, st: 3, t: 'government_office', own: true, note: 'Gedung Dhanapala (Kementerian Keuangan RI, Jl. Senen Raya No. 1): aula serbaguna & balai sidang megah modern-klasik berportiko pilar batu & atap limasan bertingkat.' },
   /* Kompleks Kementerian Pertahanan Republik Indonesia (Jl. Medan Merdeka Barat No. 13–14, 1:1 Foto Referensi) */
@@ -279,6 +444,99 @@ const PETOJO_CURATION = {
   w292272609: { n: 'Kementerian Pertahanan RI · Gedung S. Parman', h: 14, st: 3, t: 'military', own: true, note: 'Gedung S. Parman (Kompleks Kementerian Pertahanan RI): sayap utara-selatan Art Deco putih berplint hitam & sirip peneduh horizontal.' },
   w492953280: { n: 'Kementerian Pertahanan RI · Gedung Urip Sumoharjo', h: 11.5, st: 3, t: 'military', own: true, note: 'Gedung Urip Sumoharjo (Aula & Gedung Protokol Kompleks Kementerian Pertahanan RI).' },
   w292272621: { n: 'Kementerian Pertahanan RI · Gedung Bhinneka Tunggal Ika', h: 18, st: 3, t: 'government_office', own: true, note: 'Gedung Bhinneka Tunggal Ika (sayap barat 4 lantai Kompleks Kementerian Pertahanan RI).' },
+  /* ===== KORIDOR TANAH ABANG – KS TUBUN – PETAMBURAN – BHAYANGKARA – RS PELNI – PEJOMPONGAN – THREE DIAMOND – SLIPI (TERVERIFIKASI FOTO REFERENSI) ===== */
+  w497048673: { n: 'Pasar Tanah Abang Blok A', h: 46, st: 3, t: 'commercial', own: true, note: 'Pasar Tanah Abang Blok A (pusat grosir tekstil terbesar se-Asia Tenggara): fasad krem-beige modern Islami dengan panel relief arabesk hijau limau, gerbang lengkung merah-putih Moorish, kanopi masuk merah BLOK A, & kisi parkir perunggu.' },
+  w497048672: { n: 'Pasar Tanah Abang Blok B', h: 46, st: 3, t: 'commercial', own: true, note: 'Pasar Tanah Abang Blok B: pusat grosir tekstil berbusur kaca runcing Islami raksasa, panel arabesk hijau limau, medali ornamen sudut, & jembatan udara tertutup ke Blok A dan Blok F.' },
+  w155106922: { n: 'Pusat Grosir Metro Tanah Abang (PGMTA)', h: 44, st: 3, t: 'commercial', own: true, note: 'Pusat Grosir Metro Tanah Abang (Jl. KH Wahid Hasyim / Fakhrudin): gedung grosir modern berfasad kaca biru-perak, pita aksen oranye-emas, & papan nama METRO TANAH ABANG.' },
+  w155111940: { n: 'Pasar Tanah Abang Blok F', h: 24, st: 3, t: 'commercial', own: true, note: 'Pasar Tanah Abang Blok F: gedung grosir memanjang di timur Jl. Jatibaru Raya, terhubung langsung dengan Skybridge JPM Tanah Abang & Blok A/B.' },
+  w155110267: { n: 'Pasar Tanah Abang Blok G', h: 19, st: 3, t: 'commercial', own: true, note: 'Pasar Tanah Abang Blok G (Jl. Kebon Jati / Jatibaru): gedung pasar ikonik penuh warna dengan pilar vertikal oranye-jeruk, spandrel biru kobalt, pita kuning cerah, & pagar perimeter hijau.' },
+  w155110264: { n: 'Pasar Tanah Abang Blok C', h: 18, st: 3, t: 'commercial', note: 'Pasar Tanah Abang Blok C (sisi selatan Blok B, Jl. Kebon Jati).' },
+  w505444563: { n: 'Rusunawa KS Tubun', h: 56, st: 3, t: 'apartments', own: true, note: 'Rusunawa KS Tubun (Jl. KS Tubun, Kota Bambu Selatan, 16 lantai): menara hunian abu-terang beraksen pita vertikal pastel koral-merah muda, hijau mint, & kuning kunyit yang terlihat mencolok dari Skybridge Tanah Abang.' },
+  w121706048: { n: 'Museum Tekstil Jakarta', h: 10, st: 3, t: 'museum', own: true, note: 'Museum Tekstil Jakarta (Jl. Aipda KS Tubun No. 2–4, bekas rumah bangsawan Prancis abad ke-19): vila kolonial Indies putih murni, atap limasan terakota cerah, beranda atap seng biru-abu berlisplang gigi balang Betawi putih, kolom Doria kembar, krepyak toska gelap, pediment MUSEUM TEKSTIL, Taman Pewarna Alam, & Pendopo Batik.' },
+  w487378284: { n: 'RS Pelni · Merial Tower', h: 36, st: 3, t: 'hospital', own: true, note: 'RS Pelni Petamburan — Merial Tower (IHC, 9 lantai, Jl. KS Tubun No. 92–94): menara medis putih modern dengan kisi brise-soleil egg-crate aluminium penuh, kanopi kaca-aluminium kantilever, & menara lift putih bertuliskan IHC RUMAH SAKIT PELNI.' },
+  w487378282: { n: 'RS Pelni · Paviliun Heritage 1918 (KPM Ziekenhuis)', h: 12, st: 3, t: 'hospital', own: true, note: 'Paviliun bersejarah RS Pelni (KPM Ziekenhuis 1918): bangunan kolonial Hindia Belanda putih bersih beratap perisai genteng terakota cerah & serambi teduh.' },
+  w487378302: { n: 'RS Pelni · Gedung Rawat Inap', h: 16, st: 3, t: 'hospital', own: true, note: 'Gedung Rawat Inap Rumah Sakit Pelni Petamburan (4 lantai modern putih-toska).' },
+  w582182388: { n: 'RS Pelni · Ruang Teratai', h: 15, st: 3, t: 'hospital', own: true, note: 'Gedung Ruang Teratai Rumah Sakit Pelni Petamburan.' },
+  w497089940: { n: 'Kompleks Bhayangkara · Markas Kepolisian Negara RI Petamburan', h: 24, st: 3, t: 'government_office', own: true, note: 'Markas & Kompleks Bhayangkara Kepolisian Negara RI Petamburan (Jl. KS Tubun III): gedung dinas putih-biru dongker beraksen emas Tri Brata, gerbang komando, & Lapangan Apel Bhayangkara.' },
+  w497090175: { n: 'Polda Metro Jaya · Dit Sabhara Unit Satwa K-9 Petamburan', h: 14, st: 3, t: 'government_office', own: true, note: 'Markas Direktorat Sabhara Unit Satwa K-9 Polda Metro Jaya (Kompleks Bhayangkara Petamburan): bangunan komando putih-navy lengkap dengan lapangan latihan K-9.' },
+  w497090440: { n: 'Sat Brimob Polda Metro Jaya · Asrama Petamburan', h: 14, st: 3, t: 'government_office', own: true, note: 'Kompleks Satuan Brimob Polda Metro Jaya Asrama Petamburan (Jl. KS Tubun III).' },
+  w504724988: { n: 'Gereja Katolik Kristus Salvator Slipi', h: 14, st: 3, t: 'church', own: true, note: 'Gereja Katolik Paroki Slipi — Kristus Salvator (Jl. KS Tubun No. 128): atap pelana tinggi terakota, menara salib putih, & fasad kaca patri.' },
+  w315571713: { n: 'Kantor Sudin Pertamanan & Pemakaman TPU Petamburan', h: 18, st: 3, t: 'government_office', note: 'Kantor Suku Dinas Pertamanan dan Hutan Kota di tepi utara TPU Petamburan (Jl. KS Tubun / Petamburan V).' },
+  w492962114: { n: 'PAM Jaya · Kantor Pusat Logistik Pejompongan', h: 15, st: 3, t: 'industrial', own: true, note: 'Kantor & fasilitas operasional PAM Jaya di koridor Jl. Penjernihan 1, Pejompongan.' },
+  w495395052: { n: 'Pusat Jantung Nasional Harapan Kita (RSJPD) & RS Kanker Dharmais', h: 32, st: 3, t: 'hospital', own: true, note: 'Rumah Sakit Jantung dan Pembuluh Darah Harapan Kita & Kompleks RS Kanker Dharmais (Jl. Letjen S. Parman Kav. 87, Slipi): prisma kaca hijau-zamrud miring dramatis di atas panel granit putih berlogo jantung merah-biru.' },
+  w1331301711: { n: 'RS Kanker Dharmais · Menara Layanan Kanker Baru', h: 60, st: 3, t: 'hospital', own: true, note: 'Gedung Layanan Kanker Ibu dan Anak (Tower C baru 16 lantai, 60 m) RS Kanker Dharmais Slipi: fasad sirip putih-biru vertikal modern & helipad/mahkota medis.' },
+  w1050185304: { n: 'Hotel Menara Peninsula Slipi', h: 84, st: 3, t: 'hotel', own: true, note: 'Hotel Menara Peninsula (24 lantai, 84 m, Jl. Letjen S. Parman Kav. 78, Slipi — koreksi dari OSM 14 m!): menara sayap-Y krem-persik hangat, tulang kaca reflektif biru-toska tengah, mahkota kaca panorama 4 lantai melebar, & podium granit terakota.' },
+  w501109540: { n: 'Wisma 77 Tower 2 Slipi', h: 84, st: 3, t: 'office', own: true, note: 'Wisma 77 Tower 2 (22 lantai, Jl. Letjen S. Parman Kav. 77, Slipi): rangka struktural putih bersih membungkus dinding tirai kaca biru-toska cerah.' },
+  w121240654: { n: 'Wisma 76 Slipi', h: 76, st: 3, t: 'office', own: true, note: 'Wisma 76 (20 lantai, Jl. Letjen S. Parman Kav. 76, Slipi): menara kaca reflektif biru-sian bertulang vertikal putih bertingkat.' },
+  w495395115: { n: 'Menara BCA · Wisma Asia Slipi', h: 68, st: 3, t: 'office', own: true, note: 'Menara BCA KCU Wisma Asia (18 lantai, Jl. Letjen S. Parman Kav. 79, Slipi): fasad kaca biru-perak korporat dengan aksen biru BCA & kanopi lobi lebar.' },
+  w122160048: { n: 'Gedung Citicon Slipi', h: 82, st: 3, t: 'office', own: true, note: 'Gedung Citicon (21 lantai, Jl. Letjen S. Parman Kav. 72, Slipi): menara perkantoran kaca reflektif abu-biru dengan pita spandrel aluminium perak.' },
+  w1331313604: { n: 'Wisma Barito Pacific II Slipi', h: 108, st: 3, t: 'office', own: true, note: 'Wisma Barito Pacific II (26 lantai, 108 m, Jl. Letjen S. Parman Kav. 60, Slipi): menara perkantoran ramah lingkungan modern berkisi aluminium ramping & sky-terrace hijau bertingkat.' },
+  w120908550: { n: 'Kimaya Slipi Jakarta by Harris', h: 60, st: 3, t: 'hotel', own: true, note: 'Kimaya Slipi Jakarta by Harris (eks Hotel Ibis Slipi, 16 lantai, Jl. Letjen S. Parman Kav. 59): menara hotel putih-abu hangat beraksen jingga Harris & podium kolam renang.' },
+  /* ===== NOTABLE LANDMARKS JATIPULO – KOTA BAMBU – SLIPI – KEMANGGISAN – PETAMBURAN – PEJOMPONGAN (REVISIT BERBASIS REAL OSM + FOTO REFERENSI) ===== */
+  w505191630: { n: 'Wisma 81 · TOTO Tower Slipi', h: 92, st: 3, t: 'office', own: true, note: 'Wisma 81 / TOTO Headquarters (24 lantai, 92 m, PT Airmas Asri, GREENSHIP Platinum, Jl. Letjen S. Parman Kav. 81): dua bilah kaca biru tua reflektif terpisah core perak + podium sirip aluminium bergelombang tema tetesan air berlogo TOTO.' },
+  w493636125: { n: 'Kapal Api Group Global HQ · Gedung B', h: 28, st: 3, t: 'office', own: true, note: 'Kantor Pusat Kapal Api Group Gedung B (8 lantai, Atelier Cosmas Gozali, Jl. Taman Jatibaru Barat): fasad beton ekspos panel geometris "biji kopi merekah", kisi kayu jati horizontal, kanopi kaca toska, & taman atap.' },
+  w493636133: { n: 'Kapal Api Group Global HQ · Gedung A', h: 22, st: 3, t: 'office', own: true, note: 'Kantor Pusat Kapal Api Group Gedung A (6 lantai, Atelier Cosmas Gozali, Jl. Taman Jatibaru Barat): beton ekspos miring biji kopi merekah & mahkota atap modern terinspirasi Rumah Toraja.' },
+  w492512013: { n: 'Gedung Parkir & Pelayanan Teknis Jatibaru', h: 36, st: 3, t: 'parking', own: true, note: 'Gedung Parkir Bertingkat & Pelayanan Teknis Pemprov DKI Jakarta (Jl. Taman Jatibaru No. 1).' },
+  w492512041: { n: 'Masjid Al-Amanah Jatibaru', h: 11, st: 3, t: 'mosque', own: true, note: 'Masjid Al-Amanah Kompleks Dinas Teknis Jatibaru: masjid modern putih berkubah hijau zamrud beriga & menara ramping.' },
+  w497089957: { n: 'Polres Metro Jakarta Barat', h: 38, st: 3, t: 'police', own: true, note: 'Markas Komando Polres Metro Jakarta Barat (Jl. Letjen S. Parman No. 31, Slipi): sayap depan Satreskrim 4 lantai krem-putih berfasi kuning + kanopi lengkung putih & menara utama Mako 10 lantai perak-biru.' },
+  w122152161: { n: 'PT PLN (Persero) · Pusat Enjiniring Ketenagalistrikan (PUSENLIS)', h: 28, st: 3, t: 'office', own: true, note: 'Kantor Pusat Enjiniring Ketenagalistrikan PT PLN (Persero) (7 lantai, Jl. KS Tubun I No. 2, Kota Bambu Selatan): fasad korporat putih beraksen sian-kuning PLN & teras atap coworking hijau.' },
+  w121239712: { n: 'UPDL Jakarta · PLN Corporate University', h: 24, st: 3, t: 'college', own: true, note: 'Unit Pelaksana Pendidikan dan Pelatihan (UPDL) Jakarta — PLN Corporate University (Jl. Letjen S. Parman No. 27 / Jl. Anggrek Garuda, Slipi).' },
+  w155112811: { n: 'Dinas Pertamanan & Hutan Kota Provinsi DKI Jakarta', h: 18, st: 3, t: 'government_office', own: true, note: 'Kantor Dinas Pertamanan dan Hutan Kota Provinsi DKI Jakarta (Jl. Aipda KS Tubun No. 1, Petamburan): fasad biofilik putih-kayu berbalkon tanaman rimbun & atap terakota.' },
+  w120910680: { n: 'Pasar Slipi (Perumda Pasar Jaya)', h: 14, st: 3, t: 'commercial', own: true, note: 'Pasar Slipi Perumda Pasar Jaya (Jl. Brigjen Katamso / Anggrek Garuda): gedung pasar tradisional-modern beratap monitor ventilasi & fasad oranye-toska.' },
+  w315562271: { n: 'Pasar Pintu Air Petamburan', h: 12, st: 3, t: 'commercial', own: true, note: 'Pasar Pintu Air Petamburan (sebelah Rusun Petamburan & Banjir Kanal Barat).' },
+  w155110132: { n: 'Pasar Lontar Kebon Melati', h: 11, st: 3, t: 'commercial', own: true, note: 'Pasar Lontar Kebon Melati (Jl. Sabeni / Lontar Atas, Tanah Abang).' },
+  w500037697: { n: 'Rumah Susun Petamburan · Blok A', h: 20, st: 3, t: 'apartments', own: true, note: 'Rumah Susun Petamburan Pemprov DKI Jakarta (koridor balkon terbuka & inti tangga warna pastel).' },
+  w500037698: { n: 'Rumah Susun Petamburan · Blok B', h: 20, st: 3, t: 'apartments', own: true, note: 'Rumah Susun Petamburan Pemprov DKI Jakarta.' },
+  w500037699: { n: 'Rumah Susun Petamburan · Blok C', h: 20, st: 3, t: 'apartments', own: true, note: 'Rumah Susun Petamburan Pemprov DKI Jakarta.' },
+  w500037700: { n: 'Rumah Susun Petamburan · Blok D', h: 20, st: 3, t: 'apartments', own: true, note: 'Rumah Susun Petamburan Pemprov DKI Jakarta.' },
+  w500037701: { n: 'Rumah Susun Petamburan · Blok E', h: 20, st: 3, t: 'apartments', own: true, note: 'Rumah Susun Petamburan Pemprov DKI Jakarta.' },
+  w500037702: { n: 'Rumah Susun Petamburan · Blok F', h: 16, st: 3, t: 'apartments', own: true, note: 'Rumah Susun Petamburan Pemprov DKI Jakarta.' },
+  w496830040: { n: 'Lapangan Olahraga Rumah Susun Petamburan', h: 1, st: 3, t: 'pitch', own: true, note: 'Lapangan basket & futsal komunitas warga Rumah Susun Petamburan.' },
+  w155115834: { n: 'Rumah Susun Bendungan Hilir II', h: 38, st: 3, t: 'apartments', own: true, note: 'Rumah Susun Bendungan Hilir II (11 lantai, Pejompongan / Jl. Penjernihan).' },
+  w122152099: { n: 'Politeknik STIA LAN Jakarta', h: 22, st: 3, t: 'college', own: true, note: 'Kampus Politeknik STIA LAN Jakarta (Lembaga Administrasi Negara RI, Jl. Administrasi II Pejompongan): gedung kampus klasik-modern putih-navy beratap limasan terakota.' },
+  w155112815: { n: 'Graha Wisesa · LAN RI Pejompongan', h: 20, st: 3, t: 'government_office', own: true, note: 'Gedung Graha Wisesa Lembaga Administrasi Negara RI (Pejompongan, Jakarta Pusat).' },
+  w496829943: { n: 'Balai Bahasa & Kompleks LAN Pejompongan', h: 14, st: 3, t: 'government_office', own: true, note: 'Balai Bahasa & perkantoran Lembaga Administrasi Negara Pejompongan.' },
+  w496829676: { n: 'GBI Petamburan', h: 16, st: 3, t: 'church', own: true, note: 'Gereja Bethel Indonesia (GBI) Petamburan (Jl. KS Tubun / Jl. Petamburan IV).' },
+  w496829688: { n: 'Sekolah Tinggi Teologi (STT) Bethel Indonesia', h: 18, st: 3, t: 'college', own: true, note: 'Kampus STT Bethel Indonesia Petamburan: gedung akademik krem-putih berjendela vertikal & atap terakota.' },
+  w156918903: { n: 'Kompleks PT Saltek · Kota Bambu Selatan', h: 18, st: 3, t: 'commercial', own: true, note: 'Kompleks niaga & gudang modern PT Saltek di sisi utara Jl. Brigjen Katamso / Slipi I.' },
+  w156919180: { n: 'RS Patria IKKT Slipi', h: 18, st: 3, t: 'hospital', own: true, note: 'Rumah Sakit Patria IKKT (Jl. Cendrawasih No. 1, Komplek Kemhan Slipi): fasilitas medis putih-hijau medis modern.' },
+  w122159982: { n: 'Pusdiklat BNI Pejompongan', h: 22, st: 3, t: 'office', own: true, note: 'BNI Corporate University / Pusdiklat BNI Pejompongan: fasad korporat toska-oranye khas BNI.' },
+  w487352808: { n: 'SMP & SMA Regina Pacis Jakarta', h: 16, st: 3, t: 'school', own: true, note: 'Kompleks Pendidikan Katolik SMP & SMA Regina Pacis Jakarta (Palmerah / Slipi): bangunan sekolah putih-krem 4 lantai beratap terakota.' },
+  /* ===== KORIDOR BARAT LAUT: ITC ROXY MAS – KOMPLEKS NIAGA ROXY MAS – ROXY SQUARE – RS SUMBER WARAS – UNTAR KAMPUS 1 – HALTE GROGOL REFORMASI – GRAND TROPIC – TOMANG UTARA (TERVERIFIKASI FOTO REFERENSI) ===== */
+  w498780229: { n: 'Kompleks Niaga Roxy Mas · Blok C1–C2', h: 14, st: 3, t: 'commercial', own: true, note: 'Deretan ruko niaga 4 lantai Kompleks ITC Roxy Mas: pusat grosir aksesoris ponsel, servis gadget, & gerai operator.' },
+  w498780255: { n: 'Kompleks Niaga Roxy Mas · Blok D1–D2', h: 14, st: 3, t: 'commercial', own: true, note: 'Kompleks Ruko Niaga Roxy Mas Blok D: shophouse elektronik berkanopi biru & papan gerai telekomunikasi.' },
+  w498780228: { n: 'Kompleks Niaga Roxy Mas · Blok B', h: 12, st: 3, t: 'commercial', own: true, note: 'Kompleks Ruko Niaga Roxy Mas Blok B di sisi selatan-timur ITC Roxy Mas.' },
+  w498780358: { n: 'Kompleks Niaga Roxy Mas · Blok E Barat', h: 14, st: 3, t: 'commercial', own: true, note: 'Ruko perniagaan Jl. KH Hasyim Ashari sisi barat ITC Roxy Mas (dekat Flyover Roxy).' },
+  w498780394: { n: 'Kompleks Niaga Roxy Mas · Blok E Depan', h: 16, st: 3, t: 'commercial', own: true, note: 'Ruko 4 lantai menghadap Flyover Roxy & Jl. KH Hasyim Ashari.' },
+  w498735825: { n: 'Xiaomi Exclusive Service Center · Ruko Niaga Roxy Mas', h: 14, st: 3, t: 'commercial', own: true, note: 'Kompleks Ruko Niaga Blok A1 sisi timur ITC Roxy Mas (Xiaomi Exclusive Service Center & gerai aksesoris ponsel).' },
+  w498735821: { n: 'Ruko Roxy Mas Timur · Blok A2', h: 14, st: 3, t: 'commercial', own: true, note: 'Ruko niaga elektronik Jl. KH Hasyim Ashari sisi timur.' },
+  w498735818: { n: 'Ruko Roxy Mas Timur · Blok A3', h: 12, st: 3, t: 'commercial', own: true, note: 'Ruko komersial & kuliner dekat jembatan Banjir Kanal Barat Roxy.' },
+  w498735793: { n: 'Bank BRI Jakarta Roxy Office Branch', h: 22, st: 3, t: 'office', own: true, note: 'Kantor Cabang Bank BRI Jakarta Roxy 6 lantai di Jl. KH Hasyim Ashari berfasad kaca biru korporat & huruf timbul 3D BRI.' },
+  w492482608: { n: 'Masjid Jami Ar-Rahmat (Roxy Mas)', h: 12, st: 3, t: 'mosque', own: true, note: 'Masjid Jami Ar-Rahmat sisi timur Roxy Mas berkubah hijau zamrud, jendela lengkung Islami & halaman teduh.' },
+  w121716531: { n: 'Rumah Sakit Sumber Waras · Gedung Utama', h: 24, st: 3, t: 'hospital', own: true, note: 'Rumah Sakit Sumber Waras (Jl. Kyai Tapa No. 1, Grogol, sejak 1962): gedung rumah sakit ikonik berkanopi kantilever putih lebar di atas pilar bundar krem-kuning, atap limasan terakota cerah, & papan atap hijau zamrud RUMAH SAKIT SUMBER WARAS HOSPITAL.' },
+  w519523081: { n: 'RS Sumber Waras · Gedung Poliklinik & Drop-Off Utama', h: 16, st: 3, t: 'hospital', own: true, note: 'Gedung Poliklinik, Lobi Utama & IGD 24 Jam RS Sumber Waras berkanopi kantilever putih panjang, deretan pilar krem-kuning, & papan atap hijau zamrud.' },
+  w519523080: { n: 'RS Sumber Waras · Sayap IGD & Diagnostik', h: 14, st: 3, t: 'hospital', own: true, note: 'Sayap Instalasi Gawat Darurat (IGD) & Radiologi RS Sumber Waras menghadap Jl. Kyai Tapa.' },
+  w519523085: { n: 'RS Sumber Waras · Paviliun Rawat Inap Timur', h: 16, st: 3, t: 'hospital', own: true, note: 'Paviliun Rawat Inap sisi timur Kompleks RS Sumber Waras beratap perisai terakota & selasar penghubung teduh.' },
+  w518483334: { n: 'RS Sumber Waras · Gedung Keperawatan & Farmasi', h: 12, st: 3, t: 'hospital', own: true, note: 'Gedung Farmasi & Keperawatan RS Sumber Waras.' },
+  w519523090: { n: 'RS Sumber Waras · Sayap Medis Tengah', h: 12, st: 3, t: 'hospital', own: true, note: 'Sayap Medis & Laboratorium Kompleks RS Sumber Waras.' },
+  w519523105: { n: 'RS Sumber Waras · Paviliun Selatan A', h: 12, st: 3, t: 'hospital', own: true, note: 'Paviliun Rawat Inap Selatan Kompleks RS Sumber Waras.' },
+  w518483335: { n: 'RS Sumber Waras · Paviliun Selatan B', h: 12, st: 3, t: 'hospital', own: true, note: 'Paviliun Penunjang Medis & Akademi Keperawatan Sumber Waras.' },
+  w518483242: { n: 'Universitas Tarumanagara (UNTAR) · Gedung Utama (Main Building)', h: 74, st: 3, t: 'university', own: true, note: 'Gedung Utama Universitas Tarumanagara Kampus 1 (21 lantai, sudut Jl. Letjen S. Parman No. 1): menara kaca biru kobalt dengan 4 sky-box reses 3-lantai berbingkai putih, menara tangga louver, sayap layar travertine putih miring berlogo resmi segilima UNTAR, & huruf timbul 3D UNTAR.' },
+  w518483241: { n: 'Universitas Tarumanagara (UNTAR) · Gedung M & Graha Swara', h: 36, st: 3, t: 'university', own: true, note: 'Gedung M & Auditorium Graha Swara UNTAR Kampus 1 (8 lantai): kantor rektorat, admisi, & concert hall utama dengan pilaster vertikal putih-biru & drop-off utara.' },
+  w518483240: { n: 'Universitas Tarumanagara (UNTAR) · Gedung P (Hall & Parkir Akademik)', h: 26, st: 3, t: 'university', own: true, note: 'Gedung P UNTAR Kampus 1 (6 lantai, menghadap Jl. Taman S. Parman): fasad sirip vertikal beton putih-abu beraksen biru dengan atap lengkung/pelana metal biru-slate ikonik.' },
+  w518483239: { n: 'Universitas Tarumanagara (UNTAR) · Gedung J & L (FK & Teknik)', h: 34, st: 3, t: 'university', own: true, note: 'Gedung J & L UNTAR Kampus 1 (8 lantai, FK UNTAR & Teknik): kompleks U berhalaman tengah dengan kolonade putih modern-klasik & pediment segitiga berlogo resmi UNTAR.' },
+  w518483236: { n: 'Universitas Tarumanagara (UNTAR) · Gedung K (Fakultas & Studio)', h: 32, st: 3, t: 'university', own: true, note: 'Gedung K UNTAR Kampus 1 (8 lantai): blok penghubung ber-brise-soleil putih-biru yang terhubung skybridge ke Gedung J/L & Gedung R.' },
+  w518483234: { n: 'Universitas Tarumanagara (UNTAR) · Gedung R (Sayap Timur)', h: 38, st: 3, t: 'university', own: true, note: 'Gedung R UNTAR Kampus 1 (9 lantai, sayap timur melengkung): menara fakultas berkaca biru reses & sirip vertikal putih mengikuti kurva jalan akses timur.' },
+  w121716554: { n: 'Grand Tropic Suites Hotel Jakarta', h: 88, st: 3, t: 'hotel', own: true, note: 'Grand Tropic Suites\' Hotel (Jl. Letjen S. Parman Kav. 3, Slipi–Grogol): menara kembar putih murni 24 lantai berprofil oktagonal bertingkat dengan teras sky-garden kantilever berlis merah marun penuh pohon palem tropis, pergola atap putih, kolam laguna resort, & papan neon emas GRAND TROPIC.' },
+  w1284871161: { n: 'Halte TransJakarta Grogol Reformasi', h: 7.5, st: 3, t: 'transportation', own: true, note: 'Halte BRT TransJakarta Grogol Reformasi (eks Grogol 2, Koridor 3, 8, & 9): halte revitalisasi modern berfasad arang-hitam & panel ACP krem-sage, huruf timbul berpendar JakLingko · transjakarta · BRT · 9/20 · Grogol Reformasi, JPO tabung kaca panjang, & menara BTS.' },
+  w156926483: { n: 'Apartemen Gloria (Menara Gloria)', h: 56, st: 3, t: 'apartments', own: true, note: 'Apartemen Gloria (16 lantai, Jl. Kyai Tapa, Grogol): menara hunian krem-putih berbalkon bertingkat & mahkota terakota.' },
+  w156926456: { n: 'Bank BNI 46 · KC Kyai Tapa (Daan Mogot)', h: 24, st: 3, t: 'bank', own: true, note: 'Bank Negara Indonesia (BNI 46) Cabang Kyai Tapa / Grogol: gedung perbankan 6 lantai berfasad kaca biru-toska & pita korporat toska-oranye BNI.' },
+  w156926466: { n: 'Menara PPEI · Kementerian Perdagangan RI', h: 38, st: 3, t: 'government_office', own: true, note: 'Menara Balai Besar Pendidikan dan Pelatihan Ekspor Indonesia (PPEI, Kementerian Perdagangan RI, Jl. Letjen S. Parman No. 112): menara diklat 10 lantai berfasad kaca biru-abu & sirip beton putih.' },
+  w156926462: { n: 'Balai Besar PPEI · Gedung Auditorium & Diklat Kemendag', h: 15, st: 3, t: 'government_office', own: true, note: 'Gedung Auditorium & Pelatihan Balai Besar PPEI Kementerian Perdagangan RI (Jl. Letjen S. Parman).' },
+  w518483317: { n: 'Kantor Dinas Kependudukan & Pencatatan Sipil (Dukcapil) DKI Jakarta', h: 24, st: 3, t: 'government_office', own: true, note: 'Kantor Dinas Kependudukan dan Pencatatan Sipil Provinsi DKI Jakarta (Jl. Letjen S. Parman No. 7, Grogol): gedung pelayanan publik 6 lantai putih-abu berkisi horizontal & portiko pelayanan.' },
+  w162934217: { n: 'Masjid Al-Muhtadin Tomang', h: 15, st: 3, t: 'mosque', own: true, note: 'Masjid Al-Muhtadin Tomang (Jl. Tomang Tinggi / Taman S. Parman): masjid lingkungan besar berkubah hijau zamrud beriga, galeri lengkung putih, & menara azan ramping.' },
+  w492106148: { n: 'SMA Negeri 25 Jakarta', h: 14, st: 3, t: 'school', own: true, note: 'SMA Negeri 25 Jakarta (Jl. AM Sangaji No. 22–24, Petojo Utara): gedung sekolah negeri berbentuk U 3–4 lantai putih-krem beratap genteng terakota dengan lapangan upacara tengah.' },
+  w518483332: { n: 'Gereja HKBP Petojo / Grogol', h: 12, st: 3, t: 'church', own: true, note: 'Huria Kristen Batak Protestan (HKBP) Resort Petojo (Jl. Kyai Tapa, Grogol): gereja beratap pelana tinggi terakota, menara lonceng salib putih, & kaca patri.' },
 };
 /* ================================================================
    KURASI KORIDOR TOL JAKARTA–MERAK (JL. ARJUNA UTARA & JL. ARJUNA SELATAN — VERIFIKASI SATELIT BING 2026):
@@ -305,17 +563,23 @@ const PETOJO_CURATION = {
     }
   }
   const hitExist = (x0, x1, z0, z1) => existB.some(a => x0 < a[1] && x1 > a[0] && z0 < a[3] && z1 > a[2]);
+  const arjRoadSegs = [];
+  for (const rd of ROADS) {
+    if (rd.r.y) continue;
+    const p = rd.pl.p, hw0 = (rd.r.w || 6) * 0.5;
+    for (let i = 0; i < p.length - 1; i++) {
+      const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
+      if (Math.max(ax, bx) < -4480 || Math.min(ax, bx) > -3800 || Math.max(az, bz) < -240 || Math.min(az, bz) > 280) continue;
+      arjRoadSegs.push([ax, az, bx, bz, hw0, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz)]);
+    }
+  }
   const hitRoadCor = (cx, cz, pad = 6.5) => {
-    for (const rd of ROADS) {
-      if (rd.r.y) continue;
-      const p = rd.pl.p, hw = (rd.r.w || 6) * 0.5 + pad;
-      for (let i = 0; i < p.length - 1; i++) {
-        const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
-        if (cx < Math.min(ax, bx) - hw || cx > Math.max(ax, bx) + hw || cz < Math.min(az, bz) - hw || cz > Math.max(az, bz) + hw) continue;
-        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
-        const u = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / l2));
-        if (Math.hypot(ax + dx * u - cx, az + dz * u - cz) < hw) return true;
-      }
+    for (let i = 0; i < arjRoadSegs.length; i++) {
+      const s = arjRoadSegs[i], hw = s[4] + pad;
+      if (cx < s[5] - hw || cx > s[6] + hw || cz < s[7] - hw || cz > s[8] + hw) continue;
+      const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
+      const u = Math.max(0, Math.min(1, ((cx - s[0]) * dx + (cz - s[1]) * dz) / l2));
+      if (Math.hypot(s[0] + dx * u - cx, s[1] + dz * u - cz) < hw) return true;
     }
     return false;
   };
@@ -394,12 +658,236 @@ const PETOJO_CURATION = {
     }
   }
 }
+/* ================================================================
+   INFILL URBAN FABRIC KORIDOR TANAH ABANG – CIDENG BARAT – KEBON MELATI –
+   PETAMBURAN – ASRAMA POLRI BHAYANGKARA – PEJOMPONGAN – KOTA BAMBU – SLIPI:
+   Menghapus seluruh lahan abu-abu kosong (0–11% cakupan OSM) memakai spatial grid 50 m
+   dengan validasi ketat anti-tabrak bangunan eksisting, jalan, rel KRL, sungai BKB/Kali Slipi,
+   taman REC.a, serta zona eksklusi TPU Petamburan, PAM Jaya, Stasiun Tanah Abang, & Lapangan Apel!
+   ================================================================ */
+{
+  const qInv = 1 / Qd;
+  const BX0 = -4450, BX1 = -1170, BZ0 = -1990, BZ1 = 1965;
+  const CS = 50;
+  const gKey = (ix, iz) => ix + ',' + iz;
+  const bGrid = new Map(), rGrid = new Map(), railGrid = new Map();
+  const addToGrid = (map, x0, x1, z0, z1, item) => {
+    const ix0 = Math.floor(x0 / CS), ix1 = Math.floor(x1 / CS);
+    const iz0 = Math.floor(z0 / CS), iz1 = Math.floor(z1 / CS);
+    for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
+      const k = gKey(ix, iz);
+      let arr = map.get(k); if (!arr) { arr = []; map.set(k, arr); }
+      arr.push(item);
+    }
+  };
+  for (const b of REC.b) {
+    const ring = b.r && b.r[0]; if (!ring || ring.length < 6) continue;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < ring.length; i += 2) { const x = ring[i] * Qd, z = ring[i + 1] * Qd; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    if (x1 < BX0 - 20 || x0 > BX1 + 20 || z1 < BZ0 - 20 || z0 > BZ1 + 20) continue;
+    addToGrid(bGrid, x0 - 1.6, x1 + 1.6, z0 - 1.6, z1 + 1.6, [x0 - 1.6, x1 + 1.6, z0 - 1.6, z1 + 1.6]);
+  }
+  const mainRoadSegs = [];
+  for (const rd of ROADS) {
+    const p = rd.pl.p; if (!p || p.length < 2) continue;
+    const isElev = !!rd.r.y;
+    const hw = (rd.r.w || 6) * 0.5 + (isElev ? 5.2 : 3.4);
+    const isMain = !isElev && /^(primary|secondary|tertiary)/.test(rd.r.c || '');
+    for (let i = 0; i < p.length - 1; i++) {
+      const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
+      const x0 = Math.min(ax, bx) - hw, x1 = Math.max(ax, bx) + hw;
+      const z0 = Math.min(az, bz) - hw, z1 = Math.max(az, bz) + hw;
+      if (x1 < BX0 - 20 || x0 > BX1 + 20 || z1 < BZ0 - 20 || z0 > BZ1 + 20) continue;
+      const seg = [ax, az, bx, bz, hw, isMain];
+      addToGrid(rGrid, x0, x1, z0, z1, seg);
+      if (isMain) mainRoadSegs.push(seg);
+    }
+  }
+  for (const rl of RAILPL) {
+    const p = rl.pl.p; if (!p || p.length < 2) continue;
+    const hw = 10.5;
+    for (let i = 0; i < p.length - 1; i++) {
+      const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
+      const x0 = Math.min(ax, bx) - hw, x1 = Math.max(ax, bx) + hw;
+      const z0 = Math.min(az, bz) - hw, z1 = Math.max(az, bz) + hw;
+      if (x1 < BX0 - 20 || x0 > BX1 + 20 || z1 < BZ0 - 20 || z0 > BZ1 + 20) continue;
+      addToGrid(railGrid, x0, x1, z0, z1, [ax, az, bx, bz, hw]);
+    }
+  }
+  const polyBlock = [];
+  for (const src of [REC.w || [], REC.a || []]) {
+    for (const r of src) {
+      if (!r.r || !r.r[0] || r.r[0].length < 6) continue;
+      const ring = pts2(r.r[0]);
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      for (const [x, z] of ring) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      if (x1 < BX0 - 20 || x0 > BX1 + 20 || z1 < BZ0 - 20 || z0 > BZ1 + 20) continue;
+      polyBlock.push([x0 - 4, x1 + 4, z0 - 4, z1 + 4, ring]);
+    }
+  }
+  /* Zona eksklusi absolut (TPU Petamburan, PAM Jaya IPA I/II, Stasiun Tanah Abang + Skybridge JPM, Lapangan Apel Bhayangkara, Taman/Museum Tekstil, RS Pelni courtyard) */
+  const EXCL = [
+    [-2645, -2465, 1592, 1885], // TPU Petamburan & Mausoleum O.G. Khouw
+    [-2645, -2460, 1885, 1985], // PAM Jaya Pejompongan IPA I (west basins)
+    [-1625, -1535, 1850, 1938], // PAM Jaya Pejompongan Penjernihan (east basins)
+    [-1915, -1745, -195,  565], // Stasiun Tanah Abang Baru, 6 rel, & Skybridge JPM
+    [-2648, -2568, 1252, 1310], // Lapangan Apel Sat Brimob & Kompleks Bhayangkara Petamburan (100% bebas jalan & bangunan!)
+    [-2010, -1952,  450,  545], // Halaman & Taman Pewarna Alam Museum Tekstil
+    [-2625, -2535, 1018, 1085], // Halaman dalam & Taman RS Pelni
+    [-3350, -3140,   75,  465], // Halaman & plaza kompleks RSAB/RSJPD Harapan Kita & Dharmais
+    [-2065, -1835,  580, 1605], // Koridor Banjir Kanal Barat & tanggul hijau
+  ];
+  const hitBox = (x0, x1, z0, z1) => {
+    for (const e of EXCL) if (x0 < e[1] && x1 > e[0] && z0 < e[3] && z1 > e[2]) return true;
+    const ix0 = Math.floor(x0 / CS), ix1 = Math.floor(x1 / CS);
+    const iz0 = Math.floor(z0 / CS), iz1 = Math.floor(z1 / CS);
+    for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
+      const arr = bGrid.get(gKey(ix, iz)); if (!arr) continue;
+      for (const a of arr) if (x0 < a[1] && x1 > a[0] && z0 < a[3] && z1 > a[2]) return true;
+    }
+    return false;
+  };
+  const segHit = (map, px, pz) => {
+    const arr = map.get(gKey(Math.floor(px / CS), Math.floor(pz / CS))); if (!arr) return false;
+    for (const s of arr) {
+      const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
+      const u = Math.max(0, Math.min(1, ((px - s[0]) * dx + (pz - s[1]) * dz) / l2));
+      if (Math.hypot(s[0] + dx * u - px, s[1] + dz * u - pz) < s[4]) return true;
+    }
+    return false;
+  };
+  const nearMainDir = (px, pz) => {
+    const arr = rGrid.get(gKey(Math.floor(px / CS), Math.floor(pz / CS))); if (!arr) return null;
+    let bestD = 22, bestAng = null;
+    for (const s of arr) {
+      if (!s[5]) continue;
+      const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
+      const u = Math.max(0, Math.min(1, ((px - s[0]) * dx + (pz - s[1]) * dz) / l2));
+      const d = Math.hypot(s[0] + dx * u - px, s[1] + dz * u - pz);
+      if (d < bestD) { bestD = d; bestAng = Math.atan2(dz, dx); }
+    }
+    return bestAng;
+  };
+  const polyHit = (px, pz) => {
+    for (const p of polyBlock) {
+      if (px < p[0] || px > p[1] || pz < p[2] || pz > p[3]) continue;
+      if (inRing(px, pz, p[4])) return true;
+    }
+    return false;
+  };
+  const KAMP_COLS = ['#e4d7c3', '#dcd0bc', '#c8d6cc', '#d4d8dd', '#e6cfad', '#dfd5c6', '#c6d4c2', '#e0c6b6'];
+  const RUKO_TA   = ['#e6dfd1', '#d8dce0', '#e4d5be', '#cbd6cf', '#dfd8cc', '#d4c9b8'];
+  const ASR_COLS  = ['#ebe8df', '#e5e2d8', '#eceae2'];
+  let taSyn = 1;
+  const placeInfill = (cx, cz, w, d, ang, h, st, t, cHex, rf, name = null) => {
+    const ca = Math.cos(ang), sa = Math.sin(ang), hw = w * 0.5, hd = d * 0.5;
+    const pts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([lx, lz]) => [cx + lx * ca - lz * sa, cz + lx * sa + lz * ca]);
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const [px, pz] of pts) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
+    if (x0 < SX0 + 10 || x1 > SX1 - 10 || z0 < SZ0 + 10 || z1 > SZ1 - 10) return false;
+    if (hitBox(x0, x1, z0, z1)) return false;
+    const checks = [[cx, cz], pts[0], pts[1], pts[2], pts[3]];
+    for (const [px, pz] of checks) {
+      if (segHit(rGrid, px, pz) || segHit(railGrid, px, pz) || polyHit(px, pz)) return false;
+    }
+    const ring = []; for (const [px, pz] of pts) ring.push(Math.round(px * qInv), Math.round(pz * qInv));
+    REC.b.push({ k: 'b', id: 'syn_ta_' + (taSyn++), r: [ring], h, st, rf, fl: st === 7 ? 3.5 : 3.1, t, c: cHex, n: name });
+    addToGrid(bGrid, x0 - 1.3, x1 + 1.3, z0 - 1.3, z1 + 1.3, [x0 - 1.3, x1 + 1.3, z0 - 1.3, z1 + 1.3]);
+    return true;
+  };
+  /* Setelah +19.541 gedung OSM riil di-merge langsung ke jakpus.json.gz (x: -4020..-1420),
+     infill prosedural HANYA menyisakan celah kecil Kebon Melati Timur (x: -1425..-1190) yang belum terpetakan penuh di OSM! */
+  const ZONES = [
+    { x0: -1425, x1: -1190, z0: 625, z1: 1945, kind: 'melati', step: 11.5 }, // Kebon Melati Timur & Jl. Awaludin IV
+  ];
+  for (const Z of ZONES) {
+    for (let gx = Z.x0; gx <= Z.x1; gx += Z.step) {
+      for (let gz = Z.z0; gz <= Z.z1; gz += Z.step) {
+        const h1 = hj(gx * 0.071, gz * 0.093), h2 = hj(gx * 0.137 + 4.1, gz * 0.061 + 2.3);
+        const jx = gx + (Z.kind === 'asrama' ? 0 : (h1 - 0.5) * 4.2);
+        const jz = gz + (Z.kind === 'asrama' ? 0 : (h2 - 0.5) * 4.2);
+        const mainAng = nearMainDir(jx, jz);
+        if (Z.kind === 'asrama') {
+          const w = 13.5, d = 9.2, h = 7.4 + (h1 > 0.55 ? 3.2 : 0);
+          placeInfill(jx, jz, w, d, 0.04, h, 3, 'residential', ASR_COLS[Math.floor(h2 * ASR_COLS.length)], 1, 'Asrama Polri Petamburan');
+        } else if (mainAng !== null && h1 > 0.22) {
+          const w = 8.6 + h2 * 3.2, d = 10.2 + h1 * 2.8, h = 10.6 + Math.floor(h2 * 3) * 1.6;
+          placeInfill(jx, jz, w, d, mainAng, h, 7, 'commercial', RUKO_TA[Math.floor(h2 * RUKO_TA.length)], 0, null);
+        } else {
+          const w = 8.2 + h1 * 4.2, d = 7.8 + h2 * 4.0, ang = (h1 - 0.5) * 0.14;
+          const h = 5.4 + Math.floor(h2 * 3) * 1.5;
+          placeInfill(jx, jz, w, d, ang, h, 1, 'residential', KAMP_COLS[Math.floor((h1 + h2) * 3.9) % KAMP_COLS.length], 1, null);
+        }
+      }
+    }
+  }
+  /* Regional Asset Intelligence: Jl. Kyai Tapa, Jakarta Barat (KT-1..KT-5)
+     Suntik poligon infill terverifikasi satelit + pin POI Overpass + tag subzona! */
+  const placeKyaiTapaLot = (cx, cz, w, d, ang, h, st, t, cHex, rf, name = null) => {
+    const ca = Math.cos(ang), sa = Math.sin(ang), hw = w * 0.5, hd = d * 0.5;
+    const pts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([lx, lz]) => [cx + lx * ca - lz * sa, cz + lx * sa + lz * ca]);
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const [px, pz] of pts) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
+    if (x0 < SX0 + 4 || x1 > SX1 - 4 || z0 < SZ0 + 1.0 || z1 > SZ1 - 4) return false;
+    if (hitBox(x0 + 0.4, x1 - 0.4, z0 + 0.4, z1 - 0.4)) return false;
+    const checks = [
+      [cx, cz], pts[0], pts[1], pts[2], pts[3],
+      [(pts[0][0] + pts[1][0]) * 0.5, (pts[0][1] + pts[1][1]) * 0.5],
+      [(pts[2][0] + pts[3][0]) * 0.5, (pts[2][1] + pts[3][1]) * 0.5],
+    ];
+    for (const [px, pz] of checks) {
+      if (segHit(rGrid, px, pz) || segHit(railGrid, px, pz) || polyHit(px, pz)) return false;
+    }
+    const ring = []; for (const [px, pz] of pts) ring.push(Math.round(px * qInv), Math.round(pz * qInv));
+    REC.b.push({ k: 'b', id: 'syn_kt_' + (taSyn++), r: [ring], h, st, rf, fl: st === 7 ? 3.4 : 3.2, t, c: cHex, n: name });
+    addToGrid(bGrid, x0 - 0.8, x1 + 0.8, z0 - 0.8, z1 + 0.8, [x0 - 0.8, x1 + 0.8, z0 - 0.8, z1 + 0.8]);
+    return true;
+  };
+  window.__kyaiTapaHydrate = hydrateKyaiTapaCorridor(REC, { placeInfill: placeKyaiTapaLot, pts2, centroid, Qd });
+  window.__sudirmanGatsuHydrate = hydrateSudirmanGatsuCorridor(REC, { pts2, centroid, Qd });
+  /* Jl. H. Agus Salim (Jl. Sabang) & Jl. K.H. Wahid Hasyim Thamrin-back retail brand grammar hydrator:
+     stamps verified culinary & chain brands onto real low/mid-rise ruko & commercial lots flanking Thamrin! */
+  const SABANG_BRANDS = [
+    'Alfamart', 'Indomaret Point', 'Starbucks', 'Kopi Kenangan', 'Janji Jiwa',
+    'RM Padang Sederhana', 'Fore Coffee', 'Warteg Kharisma Bahari', 'Indomaret', 'McDonald\'s', 'KFC',
+  ];
+  let sbCount = 0;
+  for (const r of REC.b) {
+    if (r._skipOverlap || r.lm || (r.h || 7) > 15.5) continue;
+    const rg = pts2(r.r?.[0] || []);
+    if (!rg.length) continue;
+    const [cx, cz] = centroid(rg);
+    const inSabang = cx >= -385 && cx <= -265 && cz >= 55 && cz <= 365;
+    const inWahidHasyim = cx >= -680 && cx <= -310 && cz >= 342 && cz <= 425 && !(cx >= -545 && cx <= -445);
+    if (!inSabang && !inWahidHasyim) continue;
+    if (!r.region) {
+      r.region = 'sudirman_gatsu';
+      r.subzone = inSabang ? 'SG-5' : 'SG-3';
+      r.sgKit = inSabang ? 'senopati_boutique' : 'sudirman_office_arcade';
+      if (!r.n && (sbCount % 2 === 0)) {
+        r.brandHint = SABANG_BRANDS[(sbCount >> 1) % SABANG_BRANDS.length];
+      }
+      sbCount++;
+    }
+  }
+}
 for (const r of REC.b) { if (r.n === 'Menara BCA' || r.n === 'Kempinski Private Apartment') r.st = 2; if (r.n === 'Wisma Nusantara' || r.n === 'Sarinah') r.st = 3;
+  if (MONAS_PARK_CLEANUP_IDS.has(r.id)) { r._skipOverlap = true; continue; }
+  if (NOTABLE_LANDMARK_CURATION[r.id]) { const p = NOTABLE_LANDMARK_CURATION[r.id]; r.n = p.n; r.h = p.h; if (p.mh) r.mh = p.mh; r.st = p.st; r.t = p.t; r.hs = 2; r.hNote = p.note; if (p.own) r.lm = { kind: 'own', note: p.note }; continue; }
   if (PETOJO_CURATION[r.id]) { const p = PETOJO_CURATION[r.id]; r.n = p.n; r.h = p.h; if (p.mh) r.mh = p.mh; r.st = p.st; r.t = p.t; r.hs = 2; r.hNote = p.note; if (p.own) r.lm = { kind: 'own', note: p.note }; continue; }
   if (r.id === 'w122152278') { r.n = 'Menara Mahkamah Agung RI'; r.h = 52; r.hs = 2; r.lm = { kind: 'own', maTower: true, note: 'Gedung Menara Mahkamah Agung RI (15 lantai): menara neoklasik modern berpilaster marmer putih, kaca perunggu & mahkota kornis klasik.' }; continue; }
   if (r.id === 'w748910293' || r.id === 'w1233838806') { r.lm = { kind: 'own', note: r.id === 'w748910293' ? 'Amfiteater Terbuka Lapangan Banteng.' : 'Gerbang Pasar Baru (1820).' }; continue; }
   if (ISTANA_WING_IDS.has(r.id)) { if (!r.n) r.n = ISTANA_WING_NAMES[r.id]; r.lm = { kind: 'own', istWing: true, note: 'Kompleks Istana Kepresidenan & Mahkamah Agung RI: paviliun neoklasik kolonial putih beratap terakota.' }; continue; }
   if (!r.n) continue; const L = LANDMARKS.find(l => l.re.test(r.n)); if (!L) continue; if (L.h) { r.h = L.h; r.hs = L.hs; } if (L.nodome) r.dome = null; if (L.kind === 'portico') { r.st = 3.2; if (!r.c) r.c = '#e6e1d5'; } if (L.kind) r.lm = L; else r.hNote = L.note; }
+/* Guard sistemik kanopi OSM (19 record building=roof zona ekspansi Barat kehilangan flag rf=2 & mh):
+   mencegah ekstrusi gedung pejal 2-6 lantai di atas jalan/service/footway. */
+for (const r of REC.b) {
+  if (r.t === 'roof' && r.rf !== 2 && !r.lm && !r._skipOverlap) {
+    r.rf = 2;
+    r.mh = Math.max(r.mh || 0, 3.8);
+    r.h = Math.max(r.mh + 0.7, Math.min(r.h || 4.6, 4.8));
+  }
+}
 /* koreksi tinggi kompleks Bundaran HI dari sumber publik (setiapgedung.id, Wikipedia): GIST 13 lapis mal + parkir (barat lebih tinggi), jembatan 5 lantai
    di lantai 3–7 melintasi Jl. Teluk Betung, Plaza Indonesia 6 lantai ritel. Tinggi per lantai mal ±4,5 m = asumsi */
 { const HFIX = { 'Grand Indonesia West Mall': [0, 58, 'GIST barat: 13 lapis + parkir (setiapgedung.id). Tinggi lantai asumsi 4,5 m.'], 'Grand Indonesia East Mall': [0, 40, 'GIST timur mengelilingi sayap Ganesha HI (setiapgedung.id). Tinggi: asumsi.'],
@@ -427,8 +915,10 @@ const ARCH = {
     if (r.lm) return 'landmark';
     if (t === 'train_station') return 'stasiun';
     if (t === 'hotel' || (/\bhotel\b|\binn\b/i.test(n) && h >= 7)) return 'hotel';
-    if (/apartments|dormitory/.test(t) || /apartemen|apartment|residence|suites/i.test(n)) return h >= 12 ? 'apartemen' : 'rumah';
-    if (/school|kindergarten|university|college|hospital|clinic|government|townhall|embassy|governor|village_office|community|military|church|mosque|public|civic/.test(t)) return h >= 30 ? 'kantor' : 'institusi';
+    if (/apartments|dormitory/.test(t) || /apartemen|apartment|residence|suites|rusun|rumah susun/i.test(n)) return h >= 12 ? 'apartemen' : 'rumah';
+    if ((/clinic|pharmacy/.test(t) || /\bapotek\b|\bkimia farma\b|\bk-?24\b|\bklinik\b/i.test(n)) && h < 18) return 'komersial';
+    if (/school|kindergarten|university|college|hospital|government|townhall|embassy|governor|village_office|community|military|church|mosque|public|civic/.test(t)) return h >= 30 ? 'kantor' : 'institusi';
+    if ((t === 'bank' || /\bbank\b|\bbca\b|\bmandiri\b|\bbri\b|\bbni\b/i.test(n)) && h < 24) return 'komersial';
     if (/office|bank/.test(t)) return 'kantor';
     if (/retail|commercial|parking|supermarket/.test(t)) return r.st === 7 ? 'ruko' : h >= 40 ? 'kantor' : 'komersial';
     if (r.st === 7) return 'ruko';
@@ -449,15 +939,22 @@ const ARCH = {
 /* segitiga tegak dengan normal yang diminta (ujung pelana): winding ditentukan dari normal, bukan ditebak */
 GB.prototype.vtri = function (P, n, info, fl) { const v1 = new THREE.Vector3().subVectors(P[1], P[0]), v2 = new THREE.Vector3().subVectors(P[2], P[0]); if (v1.cross(v2).dot(n) < 0) P = [P[0], P[2], P[1]];
   const t = new THREE.Vector3(-n.z, 0, n.x); for (const q of P) this.v(q.x, q.y, q.z, [n.x, n.y, n.z], q.x * t.x + q.z * t.z, q.y, [t.x, 0, t.z], info, fl); };
-/* atap perisai / pelana di OBB (bubungan sepanjang sisi panjang), dengan teritis keluar dari dinding */
-GB.prototype.hipRoof = function (o, u0, u1, v0, v1, ye, yr, seed, style, fl, gable, wallSt) { const info = [seed, style, 2, yr], swap = (u1 - u0) < (v1 - v0);
+/* atap perisai / pelana di OBB (bubungan sepanjang sisi panjang), dengan lisplang vertikal & plafon teritis tertutup (anti-floating sheet!) */
+GB.prototype.hipRoof = function (o, u0, u1, v0, v1, ye, yr, seed, style, fl, gable, wallSt) {
+  const info = [seed, style, 2, yr], swap = (u1 - u0) < (v1 - v0);
   const V = swap ? (a, b, y) => o.P3(b, a, y) : (a, b, y) => o.P3(a, b, y), [a0, a1, b0, b1] = swap ? [v0, v1, u0, u1] : [u0, u1, v0, v1], hw = (b1 - b0) / 2, bc = (b0 + b1) / 2;
   const r0 = gable ? a0 : Math.min(a0 + hw, (a0 + a1) / 2), r1 = gable ? a1 : Math.max(a1 - hw, (a0 + a1) / 2);
   const A = V(a0, b0, ye), B = V(a1, b0, ye), C = V(a1, b1, ye), D = V(a0, b1, ye), R0 = V(r0, bc, yr), R1 = V(r1, bc, yr);
+  const fasciaH = Math.min(0.26, Math.max(0.14, (yr - ye) * 0.14)), ySoffit = ye - fasciaH;
+  const eaveQuad = [[A.x, A.z], [B.x, B.z], [C.x, C.z], [D.x, D.z]];
+  if (areaR(eaveQuad) < 0) eaveQuad.reverse();
+  this.walls(eaveQuad, ySoffit, ye, [seed, 4, 0, ye], fl);
+  this.capDown([eaveQuad], ySoffit, [seed, 4, 1, ySoffit], fl);
   this.tri([A, B, R1], info, fl); this.tri([A, R1, R0], info, fl); this.tri([C, D, R0], info, fl); this.tri([C, R0, R1], info, fl);
   if (!gable) { this.tri([D, A, R0], info, fl); this.tri([B, C, R1], info, fl); return; }
   const ax = new THREE.Vector3().subVectors(B, A).normalize(), wi = [seed, wallSt, 0, ye];
-  this.vtri([D.clone(), A.clone(), R0.clone()], ax.clone().negate(), wi, fl); this.vtri([B.clone(), C.clone(), R1.clone()], ax, wi, fl); };
+  this.vtri([D.clone(), A.clone(), R0.clone()], ax.clone().negate(), wi, fl); this.vtri([B.clone(), C.clone(), R1.clone()], ax, wi, fl);
+};
 const MODB = [], REAL_BLDG = [], WORLD_B_EXTRA_BLDG = [], HALTE_OSM = [], LENGGANG = []; ctx.state.GAMBIR = null; ctx.state.ELEVST = []; ctx.state.SARINAH = null; ctx.state.HOTELI = null; ctx.state.ZONEAT = () => 'mixed';
 const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
 {
@@ -482,10 +979,23 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const civRe = /istana|museum|gereja|katedral|kantor pos|kesenian|mahkamah|kementerian|departemen|sekretariat|bank indonesia|balai|gedung (a|b|c|d|i|ii|utama)\b|joang|perpustakaan|arsip|pancasila|filateli|immanuel|stasiun gambir|wisma negara|bina graha/i;
     /* ruko = deret berdinding bersama ATAU muka ke jalan utama. Heuristik lama (6–18 m, < 500 m², tanpa tag → ruko) membuat rumah taman Menteng
        ikut jadi ruko. Uji fisik: tetangga bersentuhan (< 1,2 m) & jarak ke jalan primer–tersier */
-    const PRE = REC.b.filter(r => !r.mon && r.r).map(r => { const ring = orient(r.r.map(pts2))[0]; return { r, ring, c: centroid(ring), A: Math.abs(areaR(ring)), touch: 0 }; }), PG = new Map();
-    PRE.forEach((b, i) => { const k = Math.floor(b.c[0] / 40) + ',' + Math.floor(b.c[1] / 40); if (!PG.has(k)) PG.set(k, []); PG.get(k).push(i); });
+    /* Cache ring, centroid, area, & bbox ONCE across all 96k buildings (reused by ZONE, overlap pre-pass, extrusion, monas-hi-plazas, trees-wind-bakes, & street-furniture -> eliminates 5x redundant orient/pts2 passes!) */
+    const PRE = [];
+    for (const r of REC.b) {
+      if (!r.r) continue;
+      const rings = orient(r.r.map(pts2)), ring = rings[0];
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      for (let k = 0; k < ring.length; k++) { const x = ring[k][0], z = ring[k][1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      const c = centroid(ring), A = Math.abs(areaR(ring));
+      r._rings = rings; r._ring = ring; r._c = c; r._A = A; r._bb = [x0, z0, x1, z1];
+      if (!r.mon) PRE.push({ r, ring, c, A, touch: 0 });
+    }
+    const PG = new Map();
+    /* P.touch HANYA dipakai kandidat ruko beratap datar (rf===0, 6<=h<18, A<500) -> skip >30rb rumah kampung rf===1 biar boot 10x lebih kencang! */
+    const needTouch = p => !p.r.lm && p.r.rf === 0 && p.r.h >= 6 && p.r.h < 18 && p.A < 500 && p.r.st !== 2 && p.r.st !== 4;
+    PRE.forEach((b, i) => { if (!needTouch(b)) return; const k = Math.floor(b.c[0] / 40) + ',' + Math.floor(b.c[1] / 40); if (!PG.has(k)) PG.set(k, []); PG.get(k).push(i); });
     const segD = (p, rg) => { let m = 1e9; for (let k = 0; k < rg.length; k++) { const a = rg[k], b = rg[(k + 1) % rg.length], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1))); m = Math.min(m, Math.hypot(a[0] + dx * t - p[0], a[1] + dz * t - p[1])); } return m; };
-    PRE.forEach((b, i) => { const R0 = Math.sqrt(b.A); for (let a = -1; a <= 1; a++) for (let c2 = -1; c2 <= 1; c2++) for (const j of PG.get((Math.floor(b.c[0] / 40) + a) + ',' + (Math.floor(b.c[1] / 40) + c2)) || []) { if (j <= i) continue; const o = PRE[j];
+    PRE.forEach((b, i) => { if (!needTouch(b)) return; const R0 = Math.sqrt(b.A); for (let a = -1; a <= 1; a++) for (let c2 = -1; c2 <= 1; c2++) for (const j of PG.get((Math.floor(b.c[0] / 40) + a) + ',' + (Math.floor(b.c[1] / 40) + c2)) || []) { if (j <= i) continue; const o = PRE[j];
       if (Math.hypot(o.c[0] - b.c[0], o.c[1] - b.c[1]) > (R0 + Math.sqrt(o.A)) * 0.75 + 2) continue; if (b.ring.some(p => segD(p, o.ring) < 1.2) || o.ring.some(p => segD(p, b.ring) < 1.2)) { b.touch++; o.touch++; } } });
     const MR = new Map(); for (const rd of REC.r) { if (!/^(primary|secondary|tertiary)/.test(rd.c || '') || !rd.p) continue; for (let i = 0; i + 1 < rd.p.length; i += 2) { const x = rd.p[i] * Qd, z = rd.p[i + 1] * Qd, k = Math.floor(x / 30) + ',' + Math.floor(z / 30); if (!MR.has(k)) MR.set(k, []); MR.get(k).push([x, z]); } }
     const nearMain = b => { const R1 = Math.sqrt(b.A) / 2 + 14; for (let a = -1; a <= 1; a++) for (let c2 = -1; c2 <= 1; c2++) for (const [x, z] of MR.get((Math.floor(b.c[0] / 30) + a) + ',' + (Math.floor(b.c[1] / 30) + c2)) || []) if (Math.hypot(x - b.c[0], z - b.c[1]) < R1) return true; return false; };
@@ -503,11 +1013,28 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       else if (S.rN / S.n > 0.22 || S.ruko / A > 0.3) L = 'ruko'; /* deret ruko linear: kalah porsi di sel 100 m bila kampung dicek dulu */ else if (S.kN / S.n > 0.42 && S.n > 10) L = 'kampung'; else if (S.hN / S.n > 0.35 && S.kN / S.n < 0.35) L = 'villa'; /* porsi jumlah: rumah kampung kecil kalah di porsi luas */ else if (S.inst / A > 0.35) L = 'inst';
       lab.set(k, L); }
     const at = (x, z) => lab.get(key(x, z)) || 'mixed'; ctx.state.ZONEAT = at;
-    /* deret/blok: union-find gedung bersinggungan dalam zona sama */
-    const par = B0.map((_, i) => i), find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }, G = new Map(), gk = (x, z) => Math.floor(x / 40) + ',' + Math.floor(z / 40);
-    B0.forEach((b, i) => { b.zone = at(...b.c); b.rad = Math.sqrt(b.A) / 2; const k = gk(...b.c); if (!G.has(k)) G.set(k, []); G.get(k).push(i); });
-    B0.forEach((b, i) => { const [x, z] = b.c; for (let a = -1; a <= 1; a++) for (let c2 = -1; c2 <= 1; c2++) for (const j of G.get((Math.floor(x / 40) + a) + ',' + (Math.floor(z / 40) + c2)) || []) { if (j <= i) continue; const o = B0[j];
-      if (o.zone === b.zone && Math.hypot(o.c[0] - x, o.c[1] - z) < b.rad + o.rad + 4) par[find(i)] = find(j); } });
+    /* deret/blok: union-find gedung bersinggungan dalam zona sama (sel 20 m + d2 tanpa sqrt -> 6x lebih cepat!) */
+    const par = new Int32Array(B0.length); for (let i = 0; i < B0.length; i++) par[i] = i;
+    const find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+    const G = new Map(), UGS = 20;
+    for (let i = 0; i < B0.length; i++) {
+      const b = B0[i]; b.zone = at(b.c[0], b.c[1]); b.rad = Math.sqrt(b.A) * 0.5;
+      const k = Math.floor(b.c[0] / UGS) + ',' + Math.floor(b.c[1] / UGS);
+      let arr = G.get(k); if (!arr) { arr = []; G.set(k, arr); } arr.push(i);
+    }
+    for (let i = 0; i < B0.length; i++) {
+      const b = B0[i], x = b.c[0], z = b.c[1], bz = b.zone, br = b.rad;
+      const gx = Math.floor(x / UGS), gz = Math.floor(z / UGS), span = br > 12 ? 2 : 1;
+      for (let a = -span; a <= span; a++) for (let c2 = -span; c2 <= span; c2++) {
+        const arr = G.get((gx + a) + ',' + (gz + c2)); if (!arr) continue;
+        for (let m = 0; m < arr.length; m++) {
+          const j = arr[m]; if (j <= i) continue;
+          const o = B0[j]; if (o.zone !== bz) continue;
+          const dx = o.c[0] - x, dz = o.c[1] - z, lim = br + o.rad + 4;
+          if (dx * dx + dz * dz < lim * lim) par[find(i)] = find(j);
+        }
+      }
+    }
     const PAL = {
       civic: ['#e4d9c3', '#e8dec8', '#dbcdb4', '#e2d5be'],
       villa: ['#e6dac4', '#e2cfb4', '#dfcbb0', '#d8dfc8', '#e5d4bc'],
@@ -522,8 +1049,19 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       if (!r.lm && !r.m && r.rf === 0 && r.h >= 42 && r.st !== 3 && r.st !== 4 && r.n !== 'Wisma Nusantara' && r.n !== 'Sarinah' && r.n !== 'Hotel Indonesia Kempinski' && (b.zone === 'cbd' || r.h >= 65) && hj(b.c[0] * 0.13 + 1.7, b.c[1] * 0.17) < 0.58) { r.st = 2; }
       if (!r.c && b.grp.base && !r.lm && r.st !== 2) { const c = new THREE.Color(b.grp.base), j = 0.95 + 0.1 * hj(b.c[0], b.c[1]); c.multiplyScalar(j); r.c = '#' + c.getHexString(); r.cZone = 1; } } /* warna kawasan: satu keluarga per deret, ±5 % nilai per gedung */
     window.__zone = { counts: nz, groups: grp.size }; return { at, lab, CS }; })();
-  const zoneTyp = (r, typ, A) => { if (r.t || r.lm) return typ; const z = r.zone; if (r.typHint && typ !== 'ruko') typ = r.typHint; /* koreksi tipologi inferensi sesuai kawasan */
-    if (z !== 'villa' && A < 72 && r.h < 9.5 && (typ === 'rumah' || typ === 'kampung')) return 'kampung';
+  const RETAIL_CHAIN_RE = /alfamart|alfamidi|indomaret|starbucks|mcdonald|\bmcd\b|\bkfc\b|kopi kenangan|janji jiwa|fore coffee|kopi tuku|kopi nako|anomali|tanamera|bakoel|monsieur spoon|hokben|hoka hoka bento|burger king|gacoan|bakmi gm|sederhana|pagi sore|chatime|haus!|solaria|richeese|mixue|lawson|familymart|apotek|kimia farma|ahass|bengkel|holland bakery|warteg/i;
+  const zoneTyp = (r, typ, A, district = '') => {
+    if (!r.lm && (r.h || 7) <= 16.5 && A <= 2000 && (RETAIL_CHAIN_RE.test(r.n || '') || RETAIL_CHAIN_RE.test(r.brandHint || ''))) {
+      r.rf = 0;
+      if (r.st === 0 || r.st === 6) r.st = 3;
+      return 'komersial';
+    }
+    if (r.t || r.lm) return typ; const z = r.zone; if (r.typHint && typ !== 'ruko') typ = r.typHint; /* koreksi tipologi inferensi sesuai kawasan */
+    const isEliteDist = district === 'menteng_elite' || district === 'kebayoran_elite' || district === 'kebayoran_senopati' || district === 'patra_kuningan';
+    const isKampDist = district === 'tanah_abang_kampung';
+    if (isEliteDist && ((typ === 'kampung' && A > 58) || (typ === 'institusi' && r.h <= 12.5 && A < 1000))) return 'rumah';
+    if (isKampDist && (typ === 'rumah' || typ === 'kampung') && A < 108 && r.h < 9.5) return 'kampung';
+    if (!isEliteDist && z !== 'villa' && A < 72 && r.h < 9.5 && (typ === 'rumah' || typ === 'kampung')) return 'kampung';
     if (z === 'kampung' && typ === 'rumah' && A < 160 && r.h < 9.5) return 'kampung';
     if (z === 'villa' && ((typ === 'kampung' && A > 70) || (typ === 'institusi' && r.h <= 12.5 && A < 1000))) return 'rumah';
     if (z === 'cbd' && (typ === 'komersial' || typ === 'institusi') && r.h >= 24) return 'kantor'; if (z === 'civic' && (typ === 'komersial' || typ === 'kantor') && r.h < 22) return 'institusi'; return typ; };
@@ -536,14 +1074,13 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
      2) Gedung generik yang menembus landmark kustom (mis. w1514023978 di dalam Sarinah w97550317) -> dilewati.
      3) Bangunan kecil yang terkubur penuh di dalam gedung lebih besar & lebih tinggi (AOSET, dll.) -> dilewati. */
   {
-    const act = [], grid = new Map(), CS = 120;
+    const act = [], grid = new Map(), CS = 24;
     for (const r of REC.b) {
-      if (r.hp || r.mon || r.lm?.kind === 'own') continue;
-      const rg = orient(r.r.map(pts2))[0];
-      if (!rg || rg.length < 3) continue;
-      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-      for (const [x, z] of rg) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
-      const item = { r, rg, c: centroid(rg), A: Math.abs(areaR(rg)), bb: [x0, z0, x1, z1], custom: (r.n === 'Sarinah' || r.n === 'Hotel Indonesia Kempinski') };
+      if (r.hp || r.mon || r.lm?.kind === 'own' || !r._ring) continue;
+      const rg = r._ring;
+      if (rg.length < 3) continue;
+      const [x0, z0, x1, z1] = r._bb;
+      const item = { r, rg, c: r._c, A: r._A, bb: r._bb, custom: (r.n === 'Sarinah' || r.n === 'Hotel Indonesia Kempinski') };
       const idx = act.length; act.push(item);
       for (let gx = Math.floor(x0 / CS); gx <= Math.floor(x1 / CS); gx++)
         for (let gz = Math.floor(z0 / CS); gz <= Math.floor(z1 / CS); gz++) {
@@ -552,22 +1089,34 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     }
     const seen = new Set(); let nPodLift = 0, nBuriedSkip = 0;
     for (const bucket of grid.values()) {
-      for (let ii = 0; ii < bucket.length; ii++) for (let jj = ii + 1; jj < bucket.length; jj++) {
-        const i = bucket[ii], j = bucket[jj], pk = i < j ? i * 16384 + j : j * 16384 + i;
-        if (seen.has(pk)) continue; seen.add(pk);
-        const a = act[i], b = act[j];
-        if (a.bb[2] <= b.bb[0] || b.bb[2] <= a.bb[0] || a.bb[3] <= b.bb[1] || b.bb[3] <= a.bb[1]) continue;
-        const sm = a.A < b.A ? a : b, lg = a.A < b.A ? b : a;
-        if (sm.r._skipOverlap || lg.r._skipOverlap) continue;
-        let inCnt = 0; for (const [px, pz] of sm.rg) if (inRing(px, pz, lg.rg)) inCnt++;
-        const cenIn = inRing(sm.c[0], sm.c[1], lg.rg), ratio = inCnt / sm.rg.length;
-        if (!cenIn && ratio < 0.45) continue;
-        if (lg.custom && (cenIn || ratio >= 0.45)) { sm.r._skipOverlap = true; nBuriedSkip++; continue; }
-        if (sm.r.h > lg.r.h + 1.5 && sm.A < lg.A * 0.82 && (cenIn || ratio >= 0.5)) {
-          const liftY = Math.max(sm.r.mh || 0, lg.r.h - 0.15);
-          if (liftY < sm.r.h - 2.5) { sm.r.mh = liftY; sm.r._onPodium = true; nPodLift++; }
-        } else if (sm.r.h <= lg.r.h + 0.5 && cenIn && ratio >= 0.5) {
-          sm.r._skipOverlap = true; nBuriedSkip++;
+      const bl = bucket.length;
+      for (let ii = 0; ii < bl; ii++) {
+        const i = bucket[ii], a = act[i], abb = a.bb;
+        if (a.r._skipOverlap) continue;
+        for (let jj = ii + 1; jj < bl; jj++) {
+          const j = bucket[jj], b = act[j], bbb = b.bb;
+          /* Tolak AABB 4-float SEBELUM Set.has/add -> pangkas 3,5 juta alokasi Set jadi ~4rb! */
+          if (abb[2] <= bbb[0] || bbb[2] <= abb[0] || abb[3] <= bbb[1] || bbb[3] <= abb[1]) continue;
+          if (b.r._skipOverlap) continue;
+          const pk = i < j ? i * 262144 + j : j * 262144 + i;
+          if (seen.has(pk)) continue; seen.add(pk);
+          const sm = a.A < b.A ? a : b, lg = a.A < b.A ? b : a;
+          let inCnt = 0; for (const [px, pz] of sm.rg) if (inRing(px, pz, lg.rg)) inCnt++;
+          const cenIn = inRing(sm.c[0], sm.c[1], lg.rg), ratio = inCnt / sm.rg.length;
+          if (!cenIn && ratio < 0.45) {
+            /* Partial-overlap same-height anti-Z-fight stagger (kills coplanar roof flicker on touching/overlapping OSM wings!) */
+            if (inCnt >= 1 && Math.abs(sm.r.h - lg.r.h) < 0.38) sm.r.h += 0.44;
+            continue;
+          }
+          if (lg.custom && (cenIn || ratio >= 0.45)) { sm.r._skipOverlap = true; nBuriedSkip++; continue; }
+          if (sm.r.h > lg.r.h + 1.5 && sm.A < lg.A * 0.82 && (cenIn || ratio >= 0.5)) {
+            const liftY = Math.max(sm.r.mh || 0, lg.r.h - 0.15);
+            if (liftY < sm.r.h - 2.5) { sm.r.mh = liftY; sm.r._onPodium = true; nPodLift++; }
+          } else if (sm.r.h <= lg.r.h + 0.5 && cenIn && ratio >= 0.5) {
+            sm.r._skipOverlap = true; nBuriedSkip++;
+          } else if (Math.abs(sm.r.h - lg.r.h) < 0.38) {
+            sm.r.h += 0.44;
+          }
         }
       }
     }
@@ -585,7 +1134,6 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     'w521157070','w521157071','w521157072','w521157073','w521157074','w785807799','w1098147938','w155112805','w28705625',
     'w506372644','w506372662','w497108813','w497108756','w121716547','w521437829','w521437836','w497108693','w121716556','w121716541','w492512049','w521437857',
     'w762105880','w757042422','w762013752','w1319706058','w1319706064','w1319706062','w1317971455',
-    'w1110209212','w495380274','w521136926','w507225463','w508848985',
     'w518483249','w518483251','w518483252','w518483253','w518483254','w518483255','w518483257','w518483258','w518483259','w518483260','w518483261','w518483262','w519523107',
     'w122159980','w496038145','w496038045','w121716529','w494066797','w120911811','w121240655','w121243102','w1331293709','w121716578','w121716544','w122159970',
     'w122160058','w492512037','w492512057','w497105904','w497108859',
@@ -603,23 +1151,94 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     'w121240655','w121243102','w1331293709','w121716578','w121716544','w122159970','w122160058','w492512037','w492512057','w497105904','w497108859',
     'w751814035','w501876618','w521437857'
   ]);
-  let _bi = 0;
+  /* Reusable zero-GC adapters bridging `tectonic-kernel.js` (`emitCappedHollowParapetToGB`, `emitClosedHipRoofToGB`)
+     to real `GB` (`walls(ring, y0, y1, info, fl)`, `cap(rings, y, info, fl)`, `capDown(rings, y, info, fl)`, `tri`, `gb.meta`). */
+  const _kV0 = new THREE.Vector3(), _kV1 = new THREE.Vector3(), _kV2 = new THREE.Vector3(), _kV3 = new THREE.Vector3();
+  const _kParapetGb = {
+    gb: null, yRoof: 0, wallCall: 0, skipDeckCap: true,
+    walls(ring, y0, y1, seed, st, topH, fl, fid, hs, col, mh) {
+      const g = this.gb;
+      g.meta = [fid, hs, col, mh];
+      const isInner = (this.wallCall++ & 1) === 1;
+      g.walls(ring, y0, y1, isInner ? [seed, 3, 1, topH] : [seed, st, 0, topH], fl);
+    },
+    cap(ringsArg, y, seed, st, topH, fl, fid, hs, col, mh) {
+      // Skip duplicate coplanar roof deck cap at `yRoof` when `gb.prism` already emitted it (prevents Z-fighting!)
+      if (this.skipDeckCap && Math.abs(y - this.yRoof) < 1e-4) return;
+      const g = this.gb;
+      g.meta = [fid, hs, col, mh];
+      g.cap(ringsArg, y, [seed, st, 1, topH], fl);
+    },
+  };
+  const _kHipGb = {
+    gb: null, yEave: 0, fasciaSt: 4, fasciaCol: -1,
+    walls(ring, y0, y1, seed, st, topH, fl, fid, hs, col, mh) {
+      const g = this.gb;
+      g.meta = [fid, hs, this.fasciaCol, mh];
+      g.walls(ring, y0, y1, [seed, this.fasciaSt, 0, y1], fl);
+    },
+    cap(ringsArg, y, seed, st, topH, fl, fid, hs, col, mh) {
+      const g = this.gb;
+      if (y < this.yEave - 1e-4) {
+        // Underside eave soffit ring MUST face downward (-Y) via `capDown`!
+        g.meta = [fid, hs, this.fasciaCol, mh];
+        g.capDown(ringsArg, y, [seed, this.fasciaSt, 1, y], fl);
+      } else {
+        g.meta = [fid, hs, col, mh];
+        g.cap(ringsArg, y, [seed, st, 2, topH], fl);
+      }
+    },
+    insetRoof(outerR, innerR, y0, y1, seed, st, topH, fl, fid, hs, col, mh) {
+      const g = this.gb;
+      g.meta = [fid, hs, col, mh];
+      const info = [seed, st, 2, topH];
+      const n = Math.min(outerR.length, innerR.length);
+      for (let k = 0; k < n; k++) {
+        const k2 = (k + 1) % n;
+        _kV0.set(outerR[k][0], y0, outerR[k][1]);
+        _kV1.set(outerR[k2][0], y0, outerR[k2][1]);
+        _kV2.set(innerR[k2][0], y1, innerR[k2][1]);
+        _kV3.set(innerR[k][0], y1, innerR[k][1]);
+        g.tri([_kV0, _kV1, _kV2], info, fl);
+        g.tri([_kV0, _kV2, _kV3], info, fl);
+      }
+    },
+  };
+  const emitKernelParapet = (gb, topRings, yRoof, parapetH, wallThick, seed, st, fl, fid, hs, col, mh) => {
+    _kParapetGb.gb = gb;
+    _kParapetGb.yRoof = yRoof;
+    _kParapetGb.wallCall = 0;
+    _kParapetGb.skipDeckCap = true;
+    return emitCappedHollowParapetToGB(_kParapetGb, topRings, yRoof, parapetH, wallThick, seed, st, yRoof + parapetH, fl, fid, hs, col, mh);
+  };
+  const emitKernelHipRoof = (gb, roofRings, yEave, roofH, eaveOut, seed, rStyle, fl, fid, hs, mh, fasciaCol = -1) => {
+    _kHipGb.gb = gb;
+    _kHipGb.yEave = yEave;
+    _kHipGb.fasciaSt = 4;
+    _kHipGb.fasciaCol = fasciaCol;
+    emitClosedHipRoofToGB(_kHipGb, roofRings, yEave, roofH, eaveOut, seed, rStyle, yEave + roofH, fl, fid, hs, -1, mh);
+  };
+  let _bi = 0, _bt0 = performance.now();
   for (const r of REC.b) {
-    if ((++_bi & 2047) === 0) { loaderSet('Mengekstrusi bangunan OSM…', 0.40 + 0.04 * Math.min(1, _bi / Math.max(1, REC.b.length))); await tick0(); }
+    if ((++_bi & 1023) === 0 && performance.now() - _bt0 > 24) { loaderSet('Mengekstrusi bangunan OSM…', 0.40 + 0.04 * Math.min(1, _bi / Math.max(1, REC.b.length))); await tick0(); _bt0 = performance.now(); }
     if (r._skipOverlap) continue;
-    const rings = orient(r.r.map(pts2)), c = centroid(rings[0]), id = addFeat('b', r, c, r.h + 4), seed = idSeed(r.id);
+    const rings = r._rings ? r._rings.slice() : orient(r.r.map(pts2)), c = r._c || centroid(rings[0]), id = addFeat('b', r, c, r.h + 4), seed = idSeed(r.id);
     const origRing = rings[0];
     OCC.push(rings[0]); BID.set(r.id, id); if (r.lm || r.hNote) FT[id].hSrc = r.lm ? r.lm.note : r.hNote;
     if (r.mon) { ctx.state.MONAS = { r, rings, c, id }; FT[id].top = 140; continue; }
-    if (r.dome && r.hp) { const [dx, dz, dr, big] = r.dome; (big ? domesBig : domes).push([dx * Qd, r.h, dz * Qd, dr, id]); if (big) { ctx.state.ISTIQLAL = { r, id, c: [dx * Qd, dz * Qd], h: r.h, dr }; FT[id].top = r.h + dr + 8; } }
+    if (r.dome && r.hp) {
+      if (Array.isArray(r.dome)) { const [dx, dz, dr, big] = r.dome; (big ? domesBig : domes).push([dx * Qd, r.h, dz * Qd, dr, id]); if (big) { ctx.state.ISTIQLAL = { r, id, c: [dx * Qd, dz * Qd], h: r.h, dr }; FT[id].top = r.h + dr + 8; } }
+      else { domes.push([c[0], r.h, c[1], Math.min(7.5, Math.max(2.4, Math.sqrt(Math.max(16, A)) * 0.24)), id]); }
+    }
     if (r.hp) continue; // bangunan dengan building:part digambar dari part-nya
     if (r.lm?.kind === 'own') continue; // landmark dengan aset sendiri (LANDMARK v2)
     if (r.t === 'train_station' && /^Stasiun (Gambir|Gondangdia)$/.test(r.n || '')) { const S = { r, rings, c, id }; ctx.state.ELEVST.push(S); if (/Gambir/.test(r.n)) ctx.state.GAMBIR = S; FT[id].top = 22; continue; } /* Gondangdia ikut: dulu balok 10,5 m yang ditembus viaduk 9 m, KRL berhenti setengah terbenam di atapnya */ /* stasiun layang: dibangun sebagai aset sendiri (concourse + peron + kanopi), bukan balok yang ditembus viaduk 9 m */
-    if (r.t === 'transportation' && /halte|damri|shelter/i.test(r.n || '')) { HALTE_OSM.push({ r, rings, c }); continue; } /* halte TJ di OSM = building tanpa tinggi → dulu jadi gedung 7 m berjendela di median */
+    if (r.t === 'transportation' && /halte|damri|shelter|balai kota|pecenongan|pasar baru|taman anggrek|podomoro/i.test(r.n || '')) { HALTE_OSM.push({ r, rings, c }); continue; } /* seluruh 30 halte TJ di OSM dialihkan ke transjakarta-haltes.js (tidak lagi jadi gedung generik) */
     const k = chunkKey(...c); if (!Bk.has(k)) Bk.set(k, new GB()); const gb = Bk.get(k);
     const mh = r.mh || 0;
+    const yBase = mh === 0 ? PLINTH_EMBED_Y : mh; // embed ground shells -0.15 m to eliminate floating seams while keeping skybridges/overhangs at mh
     /* tipologi (8 472 dari 9 184 gedung tanpa tag tipe di OSM → inferensi). r.st = 7 tetap memberi shader etalase ruko */
-    const A = Math.abs(areaR(rings[0])), t0 = r.t || '';
+    const A = r._A ?? Math.abs(areaR(rings[0])), t0 = r.t || '';
     /* ANTI-Z-FIGHTING DINDING BERDEMPETAN & JAKET BESPOKE:
        - 84 gedung berjaket LMK penuh: inset cangkang GB 0.30 m ke dalam (fallback scale 0.96) -> celah fisik 35..55 cm di balik kaca LMK (0% Z-fighting di sudut cekung!)
        - 23.000+ gedung prosedural OSM: micro-inset 0.055 m (nat 11 cm antar ruko/blok dempet) + jitter tinggi atap deterministik 0..4.5 cm! */
@@ -629,13 +1248,26 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     } else if (!r.lm) {
       if (A > 6) {
         const dIn = A > 18 ? 0.055 : 0.042;
-        const shR = insetRing(rings[0], dIn) || ARCH.inset(rings[0], c, A, dIn);
-        if (shR) rings[0] = shR;
+        if (rings.length === 1 && rings[0].length === 4 && A < 180) {
+          const kSc = Math.max(0.92, 1 - (dIn * 2) / Math.sqrt(A));
+          const rg0 = rings[0], cx0 = c[0], cz0 = c[1];
+          rings[0] = [
+            [cx0 + (rg0[0][0] - cx0) * kSc, cz0 + (rg0[0][1] - cz0) * kSc],
+            [cx0 + (rg0[1][0] - cx0) * kSc, cz0 + (rg0[1][1] - cz0) * kSc],
+            [cx0 + (rg0[2][0] - cx0) * kSc, cz0 + (rg0[2][1] - cz0) * kSc],
+            [cx0 + (rg0[3][0] - cx0) * kSc, cz0 + (rg0[3][1] - cz0) * kSc],
+          ];
+        } else {
+          const shR = insetRing(rings[0], dIn) || ARCH.inset(rings[0], c, A, dIn);
+          if (shR) rings[0] = shR;
+        }
       }
       if (Number.isFinite(r.h) && r.h > 2.0) r.h += ((seed * 13.7) % 1) * 0.06;
     }
     /* r.st = 7 (ruko) sudah diputuskan di prapass zona: deret bersentuhan / muka jalan utama, bukan sekadar 6–18 m */
-    const typ = zoneTyp(r, ARCH.classify(r, A, seed), A), hs = (seed * 3.71) % 1, single = rings.length === 1, fac = []; let top = rings[0];
+    r.district = resolveJakartaDistrict(c[0], c[1], r.zone);
+    const typ = zoneTyp(r, ARCH.classify(r, A, seed), A, r.district), hs = (seed * 3.71) % 1, single = rings.length === 1, fac = []; let top = rings[0];
+    r.resTier = resolveResidentialTier(r.district, r.zone, typ, A, r.h);
     /* Upgrade otomatis gedung tinggi modern Jakarta (sebelumnya cuma 17 menara yang punya curtain wall kaca st=2, sisanya 1.343 gedung semua beton krem polos st=0!):
        menara CBD & apartemen tinggi ≥40 m mendapat variasi kaca curtain wall biru/teal/perunggu (st=2), fasad modern ber-rib (st=3), & batu arsitektural gelap/hangat! */
     if (!r.lm && (r.st === 0 || r.st === 1) && (r.h >= 42 || (r.zone === 'cbd' && r.h >= 26))) {
@@ -643,17 +1275,20 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       if (glassTower || hs < 0.56) r.st = 2;
       else if (hs < 0.78) r.st = 3;
     }
-    /* 11 ARKETIPE RUMAH INDONESIA 2025-2026 + 5 ARKETIPE APARTEMEN JAKARTA 2026:
-       warna plester/bata/beton/siding & bentuk/material atap terkunci utuh per arketipe! */
+    /* 11 ARKETIPE RUMAH INDONESIA 2025-2026 + 3 STRATA SOSIO-SPASIAL JAKARTA (elite_villa vs middle_class vs kampung_gang):
+       warna plester/bata/beton/siding & bentuk/material atap terkunci utuh per arketipe dan distrik! */
     if (typ === 'rumah' && !r.lm) {
-      const isV = r.zone === 'villa' || A >= 170;
+      const isV = r.resTier === 'elite_villa' || r.zone === 'villa' || A >= 195;
+      const isMentengCol = r.district === 'menteng_elite' || r.district === 'cikini_sabang';
       const h1a = Math.sin((seed * 13.7 + c[0] * 0.071 + 46.2) * 127.1) * 43758.5453, fh = h1a - Math.floor(h1a);
       const h2a = Math.sin((seed * 29.3 + c[1] * 0.083 + 11.9) * 311.7) * 43758.5453, fh2 = h2a - Math.floor(h2a);
       r.indoArch = isV
-        ? (fh < 0.24 ? 'kontemp' : fh < 0.44 ? 'neoklasik' : fh < 0.60 ? 'tropis_mod' : fh < 0.72 ? 'american' : fh < 0.82 ? 'biofilik' : fh < 0.91 ? 'japandi' : 'warm_min')
+        ? (isMentengCol
+            ? (fh < 0.34 ? 'neoklasik' : fh < 0.58 ? 'kontemp' : fh < 0.74 ? 'tropis_mod' : fh < 0.86 ? 'biofilik' : 'american')
+            : (fh < 0.30 ? 'kontemp' : fh < 0.50 ? 'neoklasik' : fh < 0.66 ? 'biofilik' : fh < 0.80 ? 'tropis_mod' : fh < 0.91 ? 'american' : 'warm_min'))
         : (r.h >= 5.2 && A >= 62)
-          ? (fh < 0.14 ? 'tropis_mod' : fh < 0.26 ? 'japandi' : fh < 0.37 ? 'warm_min' : fh < 0.47 ? 'trop_ind' : fh < 0.56 ? 'industrial' : fh < 0.65 ? 'scandi' : fh < 0.73 ? 'biofilik' : fh < 0.80 ? 'american' : fh < 0.87 ? 'kontemp' : fh < 0.92 ? 'neoklasik' : 'tropis')
-          : (fh < 0.24 ? 'tropis' : fh < 0.40 ? 'tropis_mod' : fh < 0.54 ? 'japandi' : fh < 0.67 ? 'scandi' : fh < 0.79 ? 'trop_ind' : fh < 0.90 ? 'warm_min' : 'biofilik');
+          ? (fh < 0.16 ? 'tropis_mod' : fh < 0.30 ? 'japandi' : fh < 0.42 ? 'warm_min' : fh < 0.53 ? 'trop_ind' : fh < 0.63 ? 'industrial' : fh < 0.73 ? 'scandi' : fh < 0.81 ? 'biofilik' : fh < 0.88 ? 'american' : fh < 0.94 ? 'tropis' : 'kontemp')
+          : (fh < 0.28 ? 'tropis' : fh < 0.44 ? 'tropis_mod' : fh < 0.58 ? 'japandi' : fh < 0.70 ? 'scandi' : fh < 0.81 ? 'trop_ind' : fh < 0.91 ? 'warm_min' : 'biofilik');
       const a0 = r.indoArch;
       if (!r.t && (r.st === 0 || r.st === 6)) {
         r.st = a0 === 'industrial' ? (fh2 < 0.55 ? 6.08 : 6.16)
@@ -684,7 +1319,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       }
     }
     if (typ === 'kampung' && !r.lm) {
-      r.slum = (A < 60 || r.zone === 'kampung') ? 1 : 0;
+      r.slum = (A < 64 || r.zone === 'kampung' || r.district === 'tanah_abang_kampung') ? 1 : 0;
       if (!r.t && (r.st === 0 || r.st === 6)) r.st = r.slum ? 6.4 : 6.3;
     }
     if (typ === 'apartemen' && !r.lm) {
@@ -735,68 +1370,125 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       continue;
     }
     const gist = /^Grand Indonesia Shopping Town$/.test(r.n || '') && single;
+    const isArticulatedMidRise = !gist && !r._onPodium && !r.lm && !isJacket && r.rf === 0 && single
+      && r.h >= 16 && r.h < 40 && A > 140
+      && (typ === 'komersial' || typ === 'kantor' || typ === 'apartemen' || typ === 'hotel' || typ === 'institusi');
     if (!gist && !r._onPodium && r.n !== 'Hotel Indonesia Kempinski' && r.rf === 0 && (r.h >= 40 || (r.zone === 'cbd' && r.h >= 24 && A > 300)) && A > 250 && single && r.n !== 'Wisma Nusantara' && r.n !== 'Sarinah') { /* CBD: gedung menengah ≥ 24 m juga podium + badan menara mundur */ /* menara: podium penuh footprint → badan menara diinset → mahkota diinset lagi */
-      const fl = r.fl, pod = mh + Math.min(r.h * 0.25, Math.max(3, Math.round(14 / fl)) * fl), d1 = 2.2 + hs * 2.6, t1 = ARCH.inset(rings[0], c, A, d1), nC = r.h > 120 ? 3 : 2, yc = r.h - nC * fl;
-      const t2 = t1 && hs > 0.25 ? ARCH.inset(rings[0], c, A, d1 + 1.6 + hs * 1.5) : null;
+      const fl = r.fl, pod = mh + Math.min(r.h * 0.25, Math.max(3, Math.round(14 / fl)) * fl), d1 = 2.2 + hs * 2.6, t1 = safeInset(rings[0], d1) || ARCH.inset(rings[0], c, A, d1), nC = r.h > 120 ? 3 : 2, yc = r.h - nC * fl;
+      const t2 = t1 && hs > 0.25 ? (safeInset(rings[0], d1 + 1.6 + hs * 1.5) || ARCH.inset(rings[0], c, A, d1 + 1.6 + hs * 1.5)) : null;
       if (t1 && pod < yc - 6) {
         /* podium gedung tinggi Jakarta: ±50% memakai podium parkir berlouver gelap (st = 5) di atas lantai lobi dasar */
         const parkPod = r.h >= 48 && pod > mh + 9 && hs > 0.45;
         if (parkPod) {
           const lobH = mh + 4.8;
-          gb.prism([rings[0]], mh, lobH, r.st, seed, 4.8); fac.push([rings[0], mh, lobH]);
+          gb.prism([rings[0]], yBase, lobH, r.st, seed, 4.8); fac.push([rings[0], mh, lobH]);
           gb.prism([rings[0]], lobH, pod, 5, seed, 3.1); fac.push([rings[0], lobH, pod]);
         } else {
-          gb.prism([rings[0]], mh, pod, r.st, seed, fl); fac.push([rings[0], mh, pod]);
+          gb.prism([rings[0]], yBase, pod, r.st, seed, fl); fac.push([rings[0], mh, pod]);
         }
         gb.prism([t1], pod, t2 ? yc : r.h, r.st, seed, fl); fac.push([t1, pod, t2 ? yc : r.h]); top = t1;
         if (t2) { gb.prism([t2], yc, r.h, r.st, seed, fl); fac.push([t2, yc, r.h]); top = t2; } }
-      else { gb.prism(rings, mh, r.h, r.st, seed, fl); fac.push([rings[0], mh, r.h]); } }
+      else { gb.prism(rings, yBase, r.h, r.st, seed, fl); fac.push([rings[0], mh, r.h]); } }
     else if (gist) { /* GIST (RTKL 2007): mal 8 lapis ritel penuh tapak + lantai parkir di atasnya mundur (setiapgedung.id: 5 lantai teratas parkir), atap kolam renang */
-      const y1 = mh + Math.round(r.h * 0.62 / 4.5) * 4.5, t1 = ARCH.inset(rings[0], c, A, 3.5); r.st = 3;
-      gb.prism([rings[0]], mh, y1, r.st, seed, 4.5); fac.push([rings[0], mh, y1]); if (t1) { gb.prism([t1], y1, r.h, 5, seed, 3.2); fac.push([t1, y1, r.h]); top = t1; } else { gb.prism([rings[0]], y1, r.h, 5, seed, 3.2); fac.push([rings[0], y1, r.h]); } }
+      const y1 = mh + Math.round(r.h * 0.62 / 4.5) * 4.5, t1 = safeInset(rings[0], 3.5) || ARCH.inset(rings[0], c, A, 3.5); r.st = 3;
+      gb.prism([rings[0]], yBase, y1, r.st, seed, 4.5); fac.push([rings[0], mh, y1]); if (t1) { gb.prism([t1], y1, r.h, 5, seed, 3.2); fac.push([t1, y1, r.h]); top = t1; } else { gb.prism([rings[0]], y1, r.h, 5, seed, 3.2); fac.push([rings[0], y1, r.h]); } }
     else if (r.n === 'Hotel Indonesia Kempinski' && single) { /* Hotel Indonesia (Abel Sorensen 1962): denah T — Ramayana Wing lempeng timur–barat 14 lantai 52 m (kamar menghadap utara/selatan),
          Ganesha Wing utara–selatan 8 lantai (Wikipedia, setiapgedung.id), lobi/podium 2 lantai mengisi sisa tapak OSM. Batas sayap diukur dari tapak OSM w120691276 */
       const R4 = (a, b, cc, d) => { const q = [[c[0] + a, c[1] + cc], [c[0] + b, c[1] + cc], [c[0] + b, c[1] + d], [c[0] + a, c[1] + d]]; return areaR(q) < 0 ? q.reverse() : q; };
       const ram = R4(-50, 66, 30, 46), gan = R4(-24, 0, -60, 24), pod = mh + 9;
-      gb.prism([rings[0]], mh, pod, r.st, seed, 4.5); fac.push([rings[0], mh, pod]); gb.prism([ram], pod, 52, r.st, seed, 3.3); fac.push([ram, pod, 52]); gb.prism([gan], pod, 30, r.st, seed, 3.3); fac.push([gan, pod, 30]); top = ram; ctx.state.HOTELI = { c, id };
+      gb.prism([rings[0]], yBase, pod, r.st, seed, 4.5); fac.push([rings[0], mh, pod]); gb.prism([ram], pod, 52, r.st, seed, 3.3); fac.push([ram, pod, 52]); gb.prism([gan], pod, 30, r.st, seed, 3.3); fac.push([gan, pod, 30]); top = ram; ctx.state.HOTELI = { c, id };
       r.h = 52; FT[id].hSrc = 'Ramayana 14 lantai 52 m, Ganesha 8 lantai (Wikipedia/setiapgedung.id); lobi 2 lantai: asumsi.'; }
     else if (r.n === 'Sarinah' && single) { /* podium 4 lantai penuh tapak + menara lempeng 15 lantai ±1 800 m²/lantai (Kompas) di sisi Jl. Thamrin (timur) */
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       const pod = mh + 18, T = [[x1 - 24, z0 + 8], [x1 - 2, z0 + 8], [x1 - 2, z1 - 8], [x1 - 24, z1 - 8]]; if (areaR(T) < 0) T.reverse();
-      gb.prism([rings[0]], mh, pod, r.st, seed, 4.5); fac.push([rings[0], mh, pod]); gb.prism([T], pod, r.h, r.st, seed, r.fl); fac.push([T, pod, r.h]); top = T;
+      gb.prism([rings[0]], yBase, pod, r.st, seed, 4.5); fac.push([rings[0], mh, pod]); gb.prism([T], pod, r.h, r.st, seed, r.fl); fac.push([T, pod, r.h]); top = T;
       ctx.state.SARINAH = { x0, x1, z0, z1, T, pod, h: r.h, id }; }
     else if (r.n === 'Wisma Nusantara' && single) { /* tiga kotak disatukan; dua kotak samping dipangkas di lantai 23 (setiapgedung.id: lantai 23–30 hanya kotak tengah) */
       const o = ARCH.obb(rings[0]), Lw = o.u1 - o.u0, Ww = o.v1 - o.v0, along = Lw >= Ww, yc = mh + 22 * (r.h / 30), rect = (u0, u1, v0, v1) => { const q = [o.P(u0, v0), o.P(u1, v0), o.P(u1, v1), o.P(u0, v1)]; return areaR(q) < 0 ? q.reverse() : q; };
       const mid = along ? rect(o.u0 + Lw / 3, o.u1 - Lw / 3, o.v0, o.v1) : rect(o.u0, o.u1, o.v0 + Ww / 3, o.v1 - Ww / 3);
-      gb.prism([rings[0]], mh, yc, r.st, seed, r.fl); fac.push([rings[0], mh, yc]); gb.prism([mid], yc, r.h, r.st, seed, r.fl); fac.push([mid, yc, r.h]); top = mid; }
+      gb.prism([rings[0]], yBase, yc, r.st, seed, r.fl); fac.push([rings[0], mh, yc]); gb.prism([mid], yc, r.h, r.st, seed, r.fl); fac.push([mid, yc, r.h]); top = mid; }
+    else if (isArticulatedMidRise) { /* mid-rise articulated massing (16 <= h < 40, A > 140): podium + setback shaft / stepped penthouse crown via concave-safe `safeInset` */
+      const fl = r.fl;
+      const wantPodium = r.h >= 22 && A > 200 && (typ === 'kantor' || typ === 'komersial' || typ === 'hotel' || (typ === 'apartemen' && hs > 0.52) || hs > 0.58);
+      if (wantPodium) {
+        const pod = mh + Math.min(r.h * 0.34, Math.max(2, Math.round(8.5 / fl)) * fl);
+        const t1 = safeInset(rings[0], 1.25 + hs * 1.35);
+        const yc = r.h - fl * (r.h >= 32 ? 2 : 1);
+        const t2 = (t1 && r.h >= 28 && hs > 0.52 && yc > pod + fl * 1.5) ? safeInset(t1, 1.30 + hs * 0.95) : null;
+        if (t1 && pod < r.h - fl * 1.5) {
+          gb.prism([rings[0]], yBase, pod, r.st, seed, fl); fac.push([rings[0], mh, pod]);
+          gb.prism([t1], pod, t2 ? yc : r.h, r.st, seed, fl); fac.push([t1, pod, t2 ? yc : r.h]); top = t1;
+          if (t2) { gb.prism([t2], yc, r.h, r.st, seed, fl); fac.push([t2, yc, r.h]); top = t2; }
+        } else {
+          gb.prism(rings, yBase, r.h, r.st, seed, fl); fac.push([rings[0], mh, r.h]);
+        }
+      } else {
+        const stepFloors = r.h >= 25 && hs > 0.55 ? 2 : 1;
+        const y1 = r.h - fl * stepFloors;
+        const t1 = safeInset(rings[0], 1.35 + hs * 1.45);
+        if (t1 && y1 > mh + fl * 2.0) {
+          gb.prism([rings[0]], yBase, y1, r.st, seed, fl); fac.push([rings[0], mh, y1]);
+          gb.prism([t1], y1, r.h, r.st, seed, fl); fac.push([t1, y1, r.h]); top = t1;
+        } else {
+          gb.prism(rings, yBase, r.h, r.st, seed, fl); fac.push([rings[0], mh, r.h]);
+        }
+      }
+      if (typ === 'apartemen' && r.aptArch === 'medit' && top !== rings[0]) {
+        const oM = ARCH.obb(top), swM = Math.min(oM.u1 - oM.u0, oM.v1 - oM.v0);
+        if (swM > 4.5) {
+          emitKernelHipRoof(gb, [top], r.h, Math.min(4.8, 0.28 * swM), 0.55, seed, hs < 0.62 ? 6.0 : 6.26, r.fl, id, r.hs, mh, -1);
+          gb.meta = [id, r.hs, parseHex(r.c), mh];
+          r.hasMeditCrown = 1;
+        }
+      }
+    }
     else if (typ === 'apartemen' && r.rf === 0 && r.h >= 18 && single && A > 200) { /* apartemen: lantai teratas mundur -> teras atap (+ mahkota paviliun genteng khusus gaya Mediterania/Podomoro!) */
-      const t1 = ARCH.inset(rings[0], c, A, 2.2 + hs * 1.5), y1 = r.h - r.fl;
+      const t1 = safeInset(rings[0], 2.2 + hs * 1.5) || ARCH.inset(rings[0], c, A, 2.2 + hs * 1.5), y1 = r.h - r.fl;
       if (t1) {
-        gb.prism([rings[0]], mh, y1, r.st, seed, r.fl); fac.push([rings[0], mh, y1]);
+        gb.prism([rings[0]], yBase, y1, r.st, seed, r.fl); fac.push([rings[0], mh, y1]);
         gb.prism([t1], y1, r.h, r.st, seed, r.fl); fac.push([t1, y1, r.h]); top = t1;
         if (r.aptArch === 'medit') {
           const oM = ARCH.obb(t1), swM = Math.min(oM.u1 - oM.u0, oM.v1 - oM.v0);
           if (swM > 4.5) {
-            gb.meta = [id, r.hs, -1, mh];
-            gb.hipRoof(oM, oM.u0 - 0.55, oM.u1 + 0.55, oM.v0 - 0.55, oM.v1 + 0.55, r.h, r.h + Math.min(4.8, 0.28 * swM), seed, hs < 0.62 ? 6.0 : 6.26, r.fl, false, r.st);
+            emitKernelHipRoof(gb, [t1], r.h, Math.min(4.8, 0.28 * swM), 0.55, seed, hs < 0.62 ? 6.0 : 6.26, r.fl, id, r.hs, mh, -1);
             gb.meta = [id, r.hs, parseHex(r.c), mh];
             r.hasMeditCrown = 1;
           }
         }
       }
-      else { gb.prism(rings, mh, r.h, r.st, seed, r.fl); fac.push([rings[0], mh, r.h]); } }
-    else { gb.prism(rings, mh, r.h, r.st, seed, r.fl); fac.push([rings[0], mh, r.h]); }
+      else { gb.prism(rings, yBase, r.h, r.st, seed, r.fl); fac.push([rings[0], mh, r.h]); } }
+    else { gb.prism(rings, yBase, r.h, r.st, seed, r.fl); fac.push([rings[0], mh, r.h]); }
     const civRoof = r.rf === 0 && r.zone === 'civic' && typ === 'institusi' && r.h <= 22 && A > 150 && single && !r.lm; /* kolonial/pemerintahan: atap perisai genteng, bukan dak beton */
     const aR = r.indoArch || 'tropis';
     const flatMod = (aR === 'kontemp' && hs < 0.72) || (aR === 'warm_min' && hs < 0.55) || (aR === 'industrial' && hs < 0.48) || (aR === 'biofilik' && hs < 0.48) || (aR === 'trop_ind' && hs < 0.36) || (aR === 'tropis_mod' && hs < 0.24);
     const wantIndoPitch = r.rf === 0 && ((typ === 'rumah' && !flatMod && r.h <= 12.5) || (typ === 'kampung' && r.h <= 9.2));
     let machRing = null, machH = 0;
-    if (r.rf === 0 && r.h > 4.5 && !wantIndoPitch && !civRoof && !r.hasMeditCrown) { // parapet di ring teratas: dinding luar naik 0,9 m + muka dalam yang diinset
-      const At = Math.abs(areaR(top)), ct = centroid(top), k = Math.max(0.8, 1 - 0.35 / Math.max(2, Math.sqrt(At) / 2)), inner = top.map(q => [ct[0] + (q[0] - ct[0]) * k, ct[1] + (q[1] - ct[1]) * k]).reverse();
-      gb.walls(top, r.h, r.h + 0.9, [seed, r.st, 0, r.h + 0.9], r.fl); gb.walls(inner, r.h, r.h + 0.9, [seed, 3, 1, r.h + 0.9], r.fl);
-      if (r.h > 35 && At > 300 && single) { const k2 = 0.36, pr = top.map(q => [ct[0] + (q[0] - ct[0]) * k2, ct[1] + (q[1] - ct[1]) * k2]); // ruang mesin mekanikal bersih di atap menara (st=4 beton/louver tanpa jendela hunian!)
-        if (pr.every(q => inRing(q[0], q[1], top))) { machH = 3.2 + (seed % 1.8); machRing = pr; gb.prism([pr], r.h, r.h + machH, 4, seed + 3, 3.2); } } }
-    if (civRoof) { gb.meta = [id, r.hs, -1, mh]; if (gb.insetRoof(rings[0], r.h, Math.min(5.5, Math.sqrt(A) * 0.13), 0.7, seed, 6, r.fl)) { r.civRoof = 1; r.hasPitch = 1; } }
+    if (r.rf === 0 && r.h > 4.5 && !wantIndoPitch && !civRoof && !r.hasMeditCrown) { // watertight capped hollow parapet (termasuk lubang courtyard!)
+      const topRings = top === rings[0] ? rings : [top];
+      const topHoles = top === rings[0] && rings.length > 1 ? rings.slice(1) : null;
+      const At = Math.abs(areaR(top));
+      emitKernelParapet(gb, topRings, r.h, 0.9, 0.36, seed, r.st, r.fl, id, r.hs, parseHex(r.c), mh);
+      if (r.h > 35 && At > 300) { // ruang mesin mekanikal sejajar dinding dominan & ketat di dalam atap (nol overhang/courtyard!)
+        const sb = safeRoofBox(top, { maxW: 16.0, maxD: 11.0, minW: 4.0, minD: 3.0, margin: 1.8, holes: topHoles });
+        if (sb) {
+          const hw = sb.pw * 0.5, hd = sb.pd * 0.5;
+          const pr = [
+            sb.fr.P(sb.cu - hw, sb.cv - hd),
+            sb.fr.P(sb.cu + hw, sb.cv - hd),
+            sb.fr.P(sb.cu + hw, sb.cv + hd),
+            sb.fr.P(sb.cu - hw, sb.cv + hd),
+          ];
+          if (areaR(pr) < 0) pr.reverse();
+          machH = 3.2 + (seed % 1.8); machRing = pr;
+          gb.meta = [id, r.hs, parseHex(r.c), mh];
+          gb.prism([pr], r.h, r.h + machH, 4, seed + 3, 3.2);
+        }
+      }
+    }
+    if (civRoof) {
+      emitKernelHipRoof(gb, rings, r.h, Math.min(5.5, Math.sqrt(A) * 0.13), 0.7, seed, 6, r.fl, id, r.hs, mh, -1);
+      r.civRoof = 1; r.hasPitch = 1;
+    }
     if (r.rf === 1 || wantIndoPitch) {
       r.hasPitch = 1;
       gb.meta = [id, r.hs, -1, mh]; const o = ARCH.obb(rings[0]), L = o.u1 - o.u0, W = o.v1 - o.v0, rect = A / Math.max(1, L * W), sw = Math.min(L, W);
@@ -833,12 +1525,18 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
           : aR === 'neoklasik' ? false
           : hs < 0.36
         );
-        gb.hipRoof(o, o.u0 - ov, o.u1 + ov, o.v0 - ov, o.v1 + ov, r.h, r.h + rise, seed, rStyle, r.fl, isGable, r.st);
+        if (isGable) {
+          gb.hipRoof(o, o.u0 - ov, o.u1 + ov, o.v0 - ov, o.v1 + ov, r.h, r.h + rise, seed, rStyle, r.fl, true, r.st);
+        } else {
+          emitKernelHipRoof(gb, [rings[0]], r.h, rise, ov, seed, rStyle, r.fl, id, r.hs, mh, -1);
+        }
         if (kp && A > 22 && hs > 0.42 && r.h <= 5.5) { const cut = L >= W ? [o.u0, o.u0 + L * (0.44 + hs * 0.22), o.v0, o.v1] : [o.u0, o.u1, o.v0, o.v0 + W * (0.44 + hs * 0.22)];
           const sub = [o.P(cut[0], cut[2]), o.P(cut[1], cut[2]), o.P(cut[1], cut[3]), o.P(cut[0], cut[3])];
           if (areaR(sub) < 0) sub.reverse(); gb.meta = [id, r.hs, parseHex(r.c), mh]; gb.prism([sub], r.h - 0.2, r.h + 2.75, 6.4, seed + 1, 2.75); fac.push([sub, r.h - 0.2, r.h + 2.75]);
-          gb.meta = [id, r.hs, -1, mh]; gb.hipRoof(o, cut[0] - 0.28, cut[1] + 0.28, cut[2] - 0.28, cut[3] + 0.28, r.h + 2.75, r.h + 3.7, seed + 1, 6.4, 2.75, false, 6.4); top = sub; } }
-      else { if (!gb.insetRoof(rings[0], r.h, kp ? 1.2 : villa ? 3.2 : 2.5, kp ? 0.35 : villa ? 0.9 : 0.65, seed, rStyle, r.fl)) gb.pyramid(rings[0], r.h, Math.min(3.4, 0.25 * Math.sqrt(A)), seed, rStyle, r.fl); }
+          emitKernelHipRoof(gb, [sub], r.h + 2.75, 0.95, 0.28, seed + 1, 6.4, 2.75, id, r.hs, mh, -1); top = sub; } }
+      else {
+        emitKernelHipRoof(gb, rings, r.h, kp ? 1.2 : villa ? 3.2 : 2.5, kp ? 0.35 : villa ? 0.9 : 0.65, seed, rStyle, r.fl, id, r.hs, mh, -1);
+      }
     }
     r.typ = typ;
     if (!r.lm && !BESPOKE_DET_IDS.has(r.id)) {
@@ -847,12 +1545,41 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       WORLD_B_EXTRA_BLDG.push({ r, ring: rings[0], holes: rings.slice(1), machRing, machH, c, seed, mh, fac, top, typ, A, major: r.h >= 40 });
     }
     r.topRing = isJacket ? (top === rings[0] ? origRing : (() => { const tc = centroid(top); return top.map(([x, z]) => [tc[0] + (x - tc[0]) * 1.028, tc[1] + (z - tc[1]) * 1.028]); })()) : top;
-    if (r.dome) { const [dx, dz, dr, big] = r.dome; (big ? domesBig : domes).push([dx * Qd, r.h, dz * Qd, dr, id]); if (big) { ctx.state.ISTIQLAL = { r, id, c: [dx * Qd, dz * Qd], h: r.h, dr }; FT[id].top = r.h + dr + 8; } }
+    if (r.dome) {
+      if (Array.isArray(r.dome)) { const [dx, dz, dr, big] = r.dome; (big ? domesBig : domes).push([dx * Qd, r.h, dz * Qd, dr, id]); if (big) { ctx.state.ISTIQLAL = { r, id, c: [dx * Qd, dz * Qd], h: r.h, dr }; FT[id].top = r.h + dr + 8; } }
+      else { domes.push([c[0], r.h, c[1], Math.min(7.5, Math.max(2.4, Math.sqrt(Math.max(16, A)) * 0.24)), id]); }
+    }
   }
   { const bm = buildingMat(); if (ctx.state.ISTIQLAL) U.uIsqC.value.set(ctx.state.ISTIQLAL.c[0], ctx.state.ISTIQLAL.c[1]);
-    for (const gb of Bk.values()) { const m = new THREE.Mesh(gb.build(), bm); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m); REAL_BLDG.push(m); } }
+    // Camera-first upload: attach chunks near initial Monas viewport immediately, stream distant chunks at <= 2ms/frame via TileStreamManager!
+    const initCenter = ctx.toXZ ? ctx.toXZ(...ctx.CFG.start) : [0, -900];
+    const cx0 = initCenter[0], cz0 = initCenter[1];
+    // Match exact `chunkKey` grid (`CH = 420`, shifted by `SX0, SZ0` in `src/world/ground.js`) for accurate camera-first prioritization!
+    const CH = 420;
+    const attachChunk = (gb) => {
+      const g = gb.build();
+      attachCpuDropOnUpload(g, true);
+      const m = new THREE.Mesh(g, bm);
+      m.castShadow = m.receiveShadow = true;
+      m.updateMatrixWorld(true);
+      m.matrixAutoUpdate = false;
+      scene.add(m); PICK.push(m); REAL_BLDG.push(m);
+      ctx.state._staticVisDirty = true;
+      ctx.state._rescanShadows = true;
+    };
+    for (const [ck, gb] of Bk) {
+      const [ix, iz] = ck.split(',').map(Number);
+      const tx = SX0 + (ix + 0.5) * CH, tz = SZ0 + (iz + 0.5) * CH;
+      if (!ctx.tileStream || Math.hypot(tx - cx0, tz - cz0) <= 1800) {
+        attachChunk(gb);
+      } else {
+        ctx.tileStream.enqueueTask(`bldg:${ck}`, tx, tz, CH * 0.72, () => attachChunk(gb));
+      }
+    }
+    Bk.clear();
+  }
   const mkDomes = (arr, mat) => { if (!arr.length) return; const gs = arr.map(([x, y, z, rad, id]) => { const g = new THREE.SphereGeometry(rad, rad > 15 ? 48 : 16, rad > 15 ? 20 : 8, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, rad > 15 ? 0.82 : 1, 1); g.translate(x, y, z); g.deleteAttribute('uv'); return setMeta(g, id); });
-    const m = new THREE.Mesh(mergeGeometries(gs), mat); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m); };
+    const dg = mergeGeometries(gs); attachCpuDropOnUpload(dg, true); const m = new THREE.Mesh(dg, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); PICK.push(m); gs.forEach(x => x.dispose()); };
   mkDomes(domes, domeG); mkDomes(domesBig, domeW);
   ctx.ARCH = ARCH; ctx.MODB = MODB;
   /* buildModules(MODB) kini dipanggil SEKALI setelah building:part (MODB_P) digabung di initMonasHIPlazas -> nol rebuild RG/UG/material ganda!

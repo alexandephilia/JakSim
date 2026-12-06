@@ -9,17 +9,166 @@ export function initCameraPickingHud(ctx) {
     $, AREA_LBL, CFG, CITY_SCHED, ENV, FT, GREEN, MODS, PEDS, PICK, RAILPL, REDUCED, REV_Z, ROADCLS, ROADS, SD, SW, SX0, SX1, SZ0, SZ1, TREES, U, WATERP, animeWorld, aoCam, areaR, canvas, ensureWorldB, getWibHour, gtao, gtaoMatO, gtaoMatP, orient, ortho, pathOf, persp, pts2, renderPass, scene, setWxMode, toLL, toXZ
   } = ctx;
 const st0 = toXZ(...CFG.start);
-const CAM = { cur: { x: st0[0], z: st0[1], zoom: CFG.zoom.start, yaw: Math.PI / 4, proj: 0 }, goal: { x: st0[0], z: st0[1], zoom: CFG.zoom.start, yaw: Math.PI / 4, proj: 0 }, vel: { x: 0, z: 0, lz: 0, yaw: 0, proj: 0 }, projLin: 0 };
-const D = 6000, PITCH = CFG.pitch, viewH = z => CFG.frustumH / z;
+let initX = st0[0], initZ = st0[1], initZoom = CFG.zoom.start, initYaw = Math.PI / 4, initProj = 0;
+{
+  const sp = new URLSearchParams(location.search);
+  const camQ = sp.get('cam'), llQ = sp.get('ll');
+  if (camQ) {
+    const parts = camQ.split(',').map(Number);
+    if (Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+      initX = Math.max(SX0, Math.min(SX1, parts[0]));
+      initZ = Math.max(SZ0, Math.min(SZ1, parts[1]));
+      if (Number.isFinite(parts[2]) && parts[2] > 0) initZoom = Math.max(CFG.zoom.min, Math.min(CFG.zoom.max, parts[2]));
+      if (Number.isFinite(parts[3])) initYaw = parts[3];
+      if (parts[4] === 1) initProj = 1;
+    }
+  } else if (llQ) {
+    const parts = llQ.split(',').map(Number);
+    if (Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+      const xz = toXZ(parts[0], parts[1]);
+      initX = Math.max(SX0, Math.min(SX1, xz[0]));
+      initZ = Math.max(SZ0, Math.min(SZ1, xz[1]));
+      if (Number.isFinite(parts[2]) && parts[2] > 0) initZoom = Math.max(CFG.zoom.min, Math.min(CFG.zoom.max, parts[2]));
+      if (Number.isFinite(parts[3])) initYaw = parts[3];
+      if (parts[4] === 1) initProj = 1;
+    }
+  }
+}
+const CAM = { cur: { x: initX, z: initZ, zoom: initZoom, yaw: initYaw, proj: initProj }, goal: { x: initX, z: initZ, zoom: initZoom, yaw: initYaw, proj: initProj }, vel: { x: 0, z: 0, lz: 0, yaw: 0, proj: 0 }, projLin: initProj };
+const SLAB_DIAG = Math.hypot(SW, SD);
+const D = Math.max(6000, Math.ceil(SLAB_DIAG * 0.85)), PITCH = CFG.pitch, viewH = z => CFG.frustumH / z;
 const _tgtV = new THREE.Vector3(), _offV = new THREE.Vector3();
 const offDir = yaw => _offV.set(Math.cos(PITCH) * Math.sin(yaw), Math.sin(PITCH), Math.cos(PITCH) * Math.cos(yaw));
 ctx.state.AO_ON = true;
-/* uji geometri: semua MeshStandardMaterial diganti satu abu netral (tanpa tekstur/warna/jendela shader). Yang tersisa = bentuk mesh.
-   Tombol g atau ?gray. Kisi (discard) jadi pelat penuh, wajar */
-const GRAY = { on: false, m: new THREE.MeshStandardMaterial({ color: 0x9c9c9a, roughness: 0.85, metalness: 0 }) };
-function toggleGray(v = !GRAY.on) { GRAY.on = v; scene.traverse(o => { if (!o.isMesh) return;
-  if (v) { if (o.material?.isMeshStandardMaterial && !o.material.transparent) { o.userData.mat0 = o.material; o.material = GRAY.m; if (o.instanceColor && MODS.includes(o)) { o.userData.ic0 = o.instanceColor; o.instanceColor = null; } /* hanya modul statis: kendaraan/pohon menulis instanceColor tiap frame */ } }
-  else if (o.userData.mat0) { o.material = o.userData.mat0; delete o.userData.mat0; if (o.userData.ic0) { o.instanceColor = o.userData.ic0; delete o.userData.ic0; } } }); }
+/* uji geometri QA: Clay Render (G / ?gray) & GPU CAD Wireframe (W / ?wire). Pakai scene.overrideMaterial (100% aman untuk CPU-dropped GPU geometry & otomatis mencakup cell PlaceStreamer baru!). */
+const GRAY = { on: false, m: new THREE.MeshStandardMaterial({ color: 0xbcbab4, roughness: 0.86, metalness: 0 }) };
+const WIRE = { on: false };
+let _qaSkySaved = null;
+let _clayWireMat = null;
+let _qaToastEl = null, _qaToastTmr = 0;
+function _syncQaHud(flashNormal = false) {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (!_qaToastEl) {
+    const el = document.createElement('div');
+    el.id = 'qaModeToast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;display:none;padding:5px 11px;border-radius:7px;background:rgba(14,16,13,.78);border:1px solid rgba(255,255,255,.16);color:#f6f7f2;font:500 11px/1.2 var(--mono,monospace);letter-spacing:.05em;text-transform:uppercase;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 2px 10px rgba(0,0,0,.38);';
+    document.body.appendChild(el);
+    _qaToastEl = el;
+  }
+  if (_qaToastTmr) { clearTimeout(_qaToastTmr); _qaToastTmr = 0; }
+  if (GRAY.on || WIRE.on) {
+    const label = GRAY.on && WIRE.on ? 'QA · CLAY + WIREFRAME (G / W)' : GRAY.on ? 'QA · CLAY (G)' : 'QA · WIREFRAME (W)';
+    _qaToastEl.textContent = label;
+    _qaToastEl.style.borderColor = 'rgba(201,242,59,.45)';
+    _qaToastEl.style.color = '#c9f23b';
+    _qaToastEl.style.display = 'block';
+  } else if (flashNormal) {
+    _qaToastEl.textContent = 'QA · NORMAL';
+    _qaToastEl.style.borderColor = 'rgba(255,255,255,.16)';
+    _qaToastEl.style.color = '#f6f7f2';
+    _qaToastEl.style.display = 'block';
+    _qaToastTmr = setTimeout(() => { if (_qaToastEl && !GRAY.on && !WIRE.on) _qaToastEl.style.display = 'none'; _qaToastTmr = 0; }, 1100);
+  } else {
+    _qaToastEl.style.display = 'none';
+  }
+}
+function _buildCadWireMat(clayStyle = false) {
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      varying vec3 vWPos;
+      varying vec3 vVPos;
+      void main() {
+        vec4 wp = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vWPos = wp.xyz;
+        vec4 mv = viewMatrix * wp;
+        vVPos = mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: clayStyle ? `
+      varying vec3 vWPos;
+      varying vec3 vVPos;
+      void main() {
+        vec3 nFace = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+        float nCrease = length(fwidth(nFace));
+        float zJump = fwidth(length(vVPos)) / max(1.0, length(vVPos) * 0.008);
+        float edge = clamp(smoothstep(0.05, 0.22, nCrease) * 1.15 + smoothstep(0.30, 0.90, zJump) * 0.85, 0.0, 1.0);
+        float lit = 0.44 + 0.48 * max(dot(nFace, normalize(vec3(0.55, 0.78, 0.30))), 0.0);
+        vec3 clay = vec3(0.74, 0.73, 0.70) * lit;
+        vec3 ink = vec3(0.04, 0.06, 0.09);
+        gl_FragColor = vec4(mix(clay, ink, edge), 1.0);
+      }
+    ` : `
+      varying vec3 vWPos;
+      varying vec3 vVPos;
+      void main() {
+        vec3 nFace = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+        float nCrease = length(fwidth(nFace));
+        float zJump = fwidth(length(vVPos)) / max(1.0, length(vVPos) * 0.008);
+        vec3 gCoord = abs(fract(vWPos * 0.25 - 0.5) - 0.5) / max(fwidth(vWPos * 0.25), vec3(0.0005));
+        float gridL = 1.0 - min(min(gCoord.x, gCoord.z), gCoord.y);
+        float microGrid = smoothstep(0.0, 0.45, gridL) * 0.22;
+        float edge = clamp(smoothstep(0.05, 0.24, nCrease) * 1.15 + smoothstep(0.32, 0.95, zJump) * 0.85 + microGrid, 0.0, 1.0);
+        float lit = 0.52 + 0.34 * max(dot(nFace, normalize(vec3(0.55, 0.78, 0.30))), 0.0);
+        vec3 paper = vec3(0.64, 0.68, 0.72) * lit;
+        vec3 ink = vec3(0.02, 0.05, 0.11);
+        gl_FragColor = vec4(mix(paper, ink, edge), 1.0);
+      }
+    `,
+  });
+}
+function _applyQaOverride() {
+  const active = GRAY.on || WIRE.on;
+  if (active && !_qaSkySaved) {
+    const hideList = new Set([ctx.skyDome, ctx.cloudMesh, ctx.cloudVeilMesh].filter(Boolean));
+    // Also hide additive / non-depthWrite helper cones (streetlight glow cones, beacons, particles)
+    // so Clay & GPU CAD Wireframe stay 100% pure architectural form with zero giant solid cones!
+    scene.traverse(o => {
+      if (!o.isMesh || !o.visible || !o.material) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m) return;
+      if (m.blending === THREE.AdditiveBlending || (m.transparent && m.depthWrite === false && !m.alphaTest)) {
+        hideList.add(o);
+      }
+    });
+    _qaSkySaved = [...hideList].map(o => [o, o.visible]);
+    for (const [o] of _qaSkySaved) o.visible = false;
+  } else if (!active && _qaSkySaved) {
+    for (const [o, vis] of _qaSkySaved) o.visible = vis;
+    _qaSkySaved = null;
+  }
+  if (GRAY.on && WIRE.on) {
+    if (!_clayWireMat) _clayWireMat = _buildCadWireMat(true);
+    scene.overrideMaterial = _clayWireMat;
+  } else if (WIRE.on) {
+    if (!_wireMat) _wireMat = _buildCadWireMat(false);
+    scene.overrideMaterial = _wireMat;
+  } else if (GRAY.on) {
+    scene.overrideMaterial = GRAY.m;
+  } else {
+    scene.overrideMaterial = null;
+  }
+}
+function toggleGray(v = !GRAY.on) {
+  GRAY.on = !!v;
+  _applyQaOverride();
+  _syncQaHud(true);
+  return GRAY.on;
+}
+function toggleWireframe(v = !WIRE.on) {
+  WIRE.on = !!v;
+  _applyQaOverride();
+  _syncQaHud(true);
+  return WIRE.on;
+}
+window.__toggleWireframe = toggleWireframe;
+window.__toggleClay = toggleGray;
 function applyCamera() {
   const c = CAM.cur, vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight), asp = vpW / vpH, H = CFG.frustumH, tgt = _tgtV.set(c.x, 0, c.z), off = offDir(c.yaw);
   /* DYNAMIC SLAB-BOUNDED ORTHO DEPTH TIGHTENING + REVERSE-Z:
@@ -40,7 +189,8 @@ function applyCamera() {
       }
     }
   }
-  const oHalf = THREE.MathUtils.clamp(viewH(c.zoom) * 1.18 + 460, 820, 3400);
+  const oHalfMax = Math.max(3400, Math.ceil(SLAB_DIAG * 0.56));
+  const oHalf = THREE.MathUtils.clamp(viewH(c.zoom) * 1.18 + 460, 820, oHalfMax);
   ortho.near = Math.max(150, Math.max(D - oHalf, slabMinD - 180));
   ortho.far = Math.min(D + oHalf, slabMaxD + 260);
   if (ortho.far < ortho.near + 900) { ortho.near = Math.max(150, D - 1100); ortho.far = D + 1100; }
@@ -56,8 +206,9 @@ function applyCamera() {
     const dist = (viewH(c.zoom) / 2) / tanH;
     persp.fov = fov; persp.aspect = asp;
     /* Tightened Perspective frustum paired with WebGL2 DEPTH_COMPONENT32F Reverse-Z (no hard far cap so dolly-zoom never inverts near > far!) */
+    const pFarPad = Math.max(4600, Math.ceil(SLAB_DIAG * 0.65));
     persp.near = Math.max(4.5, Math.max(dist * 0.16, dist - 3200));
-    persp.far = Math.max(persp.near + 2400, dist + 4600);
+    persp.far = Math.max(persp.near + 2400, dist + pFarPad);
     persp.position.copy(tgt).addScaledVector(off, dist); persp.lookAt(tgt);
     persp._reversedDepth = REV_Z;
     persp.updateProjectionMatrix();
@@ -89,6 +240,7 @@ function zoomAt(k, sx, sy) { const g = CAM.goal, vpW = Math.max(1, innerWidth), 
   const nz = Math.max(CFG.zoom.min, Math.min(CFG.zoom.max, g.zoom * k)), kk = nz / g.zoom;
   g.x += ox * (1 - 1 / kk); g.z += oz * (1 - 1 / kk);
   if (nz < g.zoom && nz < 0.65) { const pull = (1 - nz / 0.65) * 0.18; g.x *= (1 - pull); g.z *= (1 - pull); }
+  if (Math.abs(kk - 1) > 1e-4) ctx.audio?.notifyZoom?.(Math.log2(kk) * 2.8);
   g.zoom = nz; clampT(); }
 const MOUSE = { x: -1, y: -1, dirty: false, in: false, gx: 0, gz: 0, push: 0 };
 const ptrs = new Map(); ctx.state.dragMoved = 0; let pinch0 = 0, pinchAng0 = 0, lastPinchMid = null;
@@ -126,7 +278,7 @@ const _isTxtIn = t => !!(t && ((t.tagName === 'INPUT' && !['range', 'checkbox', 
 addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; const k = e.key.toLowerCase(), onRange = e.target && e.target.tagName === 'INPUT' && e.target.type === 'range';
   if (k === 'q') rotate(-1); else if (k === 'e') rotate(1); else if (k === '+' || k === '=') zoomAt(1.3, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2); else if (k === '-') zoomAt(1 / 1.3, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2);
   else if (!onRange && k === 'arrowleft') panBy(60, 0); else if (!onRange && k === 'arrowright') panBy(-60, 0); else if (!onRange && k === 'arrowup') panBy(0, 60); else if (!onRange && k === 'arrowdown') panBy(0, -60);
-  else if (k === 'p') setProj(CAM.goal.proj ? 0 : 1); else if (k === 'w') toggleWind(); else if (k === 'a') ctx.state.AO_ON = !ctx.state.AO_ON; else if (k === 'g') toggleGray(); else if (k === 'escape') unpin(); });
+  else if (k === 'p') setProj(CAM.goal.proj ? 0 : 1); else if (!e.ctrlKey && !e.metaKey && !e.altKey && k === 'w') { if (e.shiftKey) toggleWind(); else toggleWireframe(); } else if (k === 'a') ctx.state.AO_ON = !ctx.state.AO_ON; else if (!e.ctrlKey && !e.metaKey && !e.altKey && k === 'g') toggleGray(); else if (k === 'escape') unpin(); });
 
 /* ================================================================
    HOVER (semua fitur OSM), FOKUS TILT-SHIFT, TOOLTIP KACA, LABEL
@@ -139,6 +291,10 @@ function groundAt(sx, sy, out = new THREE.Vector3()) {
   const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
   ndc.set(sx / vpW * 2 - 1, -(sy / vpH) * 2 + 1);
   ray.setFromCamera(ndc, ctx.state.cam);
+  if (ctx.terrain && ctx.terrain.mode === 'dem') {
+    const o = ray.ray.origin, d = ray.ray.direction;
+    return ctx.terrain.raycastHeight(o.x, o.y, o.z, d.x, d.y, d.z, out);
+  }
   return ray.ray.intersectPlane(groundPlane, out) ? out : null;
 }
 /* Indeks spasial AABB ringan atas PICK (di-cache saat pick pertama & otomatis dibangun ulang jika PICK berubah):
@@ -154,7 +310,10 @@ function rebuildPickIndex() {
     const m = PICK[i];
     if (!m || !m.geometry || !m.geometry.attributes?.aMeta) continue;
     const g = m.geometry;
-    if (!g.boundingBox) g.computeBoundingBox();
+    if (!g.boundingBox) {
+      if (!g.attributes.position?.array) continue;
+      g.computeBoundingBox();
+    }
     if (!g.boundingBox || g.boundingBox.isEmpty()) continue;
     m.updateMatrixWorld();
     const box = g.boundingBox.clone().applyMatrix4(m.matrixWorld);
@@ -180,12 +339,31 @@ function pickAll(sx, sy) {
   }
   if (!_pickCands.length) return [];
   if (_pickCands.length > 1) _pickCands.sort(_cmpPickCand);
-  for (let i = 0; i < _pickCands.length; i++) ray.intersectObject(_pickCands[i].m, false, _pickHits);
+  for (let i = 0; i < _pickCands.length; i++) {
+    const m = _pickCands[i].m;
+    const g = m.geometry;
+    const attrs = g?.attributes;
+    if (!attrs?.position?.array || !attrs?.aMeta?.array || (g.index && !g.index.array)) continue;
+    /* Guard Three.js r180 checkGeometryIntersection against CPU-dropped normal/uv/uv1 arrays (null[idx] crash!) */
+    const dropN = attrs.normal && !attrs.normal.array ? attrs.normal : null;
+    const dropU = attrs.uv && !attrs.uv.array ? attrs.uv : null;
+    const dropU1 = attrs.uv1 && !attrs.uv1.array ? attrs.uv1 : null;
+    if (dropN) attrs.normal = undefined;
+    if (dropU) attrs.uv = undefined;
+    if (dropU1) attrs.uv1 = undefined;
+    try {
+      ray.intersectObject(m, false, _pickHits);
+    } finally {
+      if (dropN) attrs.normal = dropN;
+      if (dropU) attrs.uv = dropU;
+      if (dropU1) attrs.uv1 = dropU1;
+    }
+  }
   if (_pickHits.length > 1) _pickHits.sort(_cmpPickHit);
   const out = [];
   for (let i = 0; i < _pickHits.length; i++) {
     const hit = _pickHits[i], a = hit.object.geometry.attributes.aMeta;
-    if (!a || !hit.face) continue;
+    if (!a || !a.array || !hit.face) continue;
     const id = Math.round(a.getX(hit.face.a));
     if (id >= 0 && !out.some(o => o.id === id)) out.push({ id, d: hit.distance });
     if (out.length > 5) break;
@@ -374,6 +552,7 @@ function onClick(sx, sy) {
   const vpH = Math.max(1, innerHeight);
   const hs = pickAll(sx, sy);
   const fi = hs.length ? hs.reduce((b, h) => (PRI[FT[h.id].kind] ?? 0) > (PRI[FT[b.id].kind] ?? 0) && h.d < hs[0].d + 3 ? h : b, hs[0]).id : -1;
+  ctx.audio?.playFeatureClick?.(fi >= 0 ? FT[fi] : null, sx);
   const fk = fi >= 0 ? FT[fi].kind : '';
   const targetLockF = (fi >= 0 && (fk === 'b' || fk === 'm' || fk === 'hi' || fk === 'l')) ? fi : -1;
   /* Tap kedua pada target/titik terkunci (saat !HOVER_ON) melepas kunci fokus agar mobile tidak pernah terjebak lock permanen */
@@ -412,56 +591,158 @@ function unpin(keepTiltLock = false) {
   ctx.state.pinnedF = -1; ctx.state.tipF = -2; showTip(ctx.state.hoverF);
 }
 
-/* Label per kawasan / daerah (bukan per gedung) berbasis koordinat GPS akurat -> rapi & mudah orientasi */
-const AREA_LABELS = [
-  ['Monas · Gambir', 'Medan Merdeka', 106.82715, -6.17539, 138],
-  ['Petojo Selatan', 'Petojo Melintang', 106.81680, -6.17220, 28],
-  ['Tanah Abang', 'Tanah Abang I–III', 106.81780, -6.17650, 24],
-  ['Cideng · Tarakan', 'RSUD Tarakan', 106.81000, -6.17190, 74],
-  ['Tomang · S. Parman', 'Simpang Tomang', 106.79950, -6.17550, 32],
-  ['Central Park · CP 2', 'Podomoro City', 106.79050, -6.17680, 185],
-  ['Taman Anggrek', 'Grogol Petamburan', 106.79240, -6.17950, 42],
-  ['Slipi · Harapan Kita', 'Jl. Letjen S. Parman', 106.79850, -6.18850, 58],
-  ['Roxy · Trisakti', 'Kyai Tapa', 106.79950, -6.16700, 38],
-  ['Pecenongan · Harmoni', 'Gambir Utara', 106.82350, -6.16780, 26],
-  ['Pasar Baru', 'Sawah Besar', 106.83420, -6.16720, 24],
-  ['Lapangan Banteng', 'Istiqlal · Katedral', 106.83480, -6.17080, 42],
-  ['Kebon Sirih', 'Menteng Utara', 106.82680, -6.18350, 32],
-  ['Thamrin · Bundaran HI', 'Koridor CBD', 106.82300, -6.19496, 65],
-  ['Kebon Kacang', 'Tanah Abang Timur', 106.81850, -6.19120, 34],
-  ['Menteng', 'Taman Suropati', 106.83260, -6.19920, 22],
-  ['Cikini · Gondangdia', 'TIM · Cikini Raya', 106.83850, -6.18950, 26],
+/* ---------- LABEL KAWASAN: flat map text saat zoom out saja (NOL tooltip/chip kotak saat zoom in!) ----------
+   Zoom jauh (viewH ≳ 1,0 km, z < 0.95): nama KAWASAN MAKRO, teks peta rata tanpa wadah/kotak.
+   Zoom dekat (z >= 0.95): bersih tanpa tooltip regional mengambang, orientasi dipegang breadcrumb #here di header.
+   Rentang zoom 0.18 – 36, viewH = frustumH / zoom (900 m @ zoom 1). */
+const MACRO_AREAS = [
+  /* key, nama, lon, lat, prioritas */
+  ['gambir', 'Gambir', 106.82720, -6.17540, 5],
+  ['pasarbaru', 'Pasar Baru', 106.83100, -6.16860, 3],
+  ['tanahabang', 'Tanah Abang', 106.81330, -6.18680, 4],
+  ['cideng', 'Petojo · Cideng', 106.80880, -6.17320, 2],
+  ['grogol', 'Grogol', 106.79410, -6.17440, 3],
+  ['menteng', 'Menteng', 106.83270, -6.19070, 4],
+  ['thamrin', 'Thamrin · Sudirman', 106.82180, -6.20150, 4],
+  ['palmerah', 'Slipi · Palmerah', 106.79930, -6.19950, 2],
+  ['senayan', 'Senayan', 106.80100, -6.22100, 4],
+  ['scbd', 'SCBD · Semanggi', 106.81080, -6.22710, 4],
+  ['blokm', 'Blok M', 106.79860, -6.24180, 3],
 ];
-const PIN_ICON = '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 16s5-4.7 5-8.8A5 5 0 0 0 4 7.2C4 11.3 9 16 9 16z"/><circle cx="9" cy="7.2" r="1.8" fill="currentColor" stroke="none"/></svg>';
-const LABELS = AREA_LABELS.map(([t, d, lon, lat, h]) => {
+/* Sub-kawasan: judul, subjudul, lon, lat, tinggi jangkar (m), kawasan makro induk, prioritas */
+const AREA_LABELS = [
+  ['Monas · Gambir', 'Medan Merdeka', 106.82715, -6.17539, 138, 'gambir', 3],
+  ['Petojo Selatan', 'Petojo Melintang', 106.81680, -6.17220, 28, 'cideng', 1],
+  ['Tanah Abang', 'Tanah Abang I–III', 106.81780, -6.17650, 24, 'tanahabang', 2],
+  ['Cideng · Tarakan', 'RSUD Tarakan', 106.81000, -6.17190, 74, 'cideng', 2],
+  ['Tomang · S. Parman', 'Simpang Tomang', 106.79950, -6.17550, 32, 'cideng', 1],
+  ['Central Park · CP 2', 'Podomoro City', 106.79050, -6.17680, 185, 'grogol', 3],
+  ['Taman Anggrek', 'Grogol Petamburan', 106.79240, -6.17950, 42, 'grogol', 2],
+  ['Slipi · Harapan Kita', 'Jl. Letjen S. Parman', 106.79850, -6.18850, 58, 'palmerah', 2],
+  ['Roxy · Trisakti', 'Kyai Tapa', 106.79950, -6.16700, 38, 'grogol', 1],
+  ['Pecenongan · Harmoni', 'Gambir Utara', 106.82350, -6.16780, 26, 'pasarbaru', 1],
+  ['Pasar Baru', 'Sawah Besar', 106.83420, -6.16720, 24, 'pasarbaru', 3],
+  ['Lapangan Banteng', 'Istiqlal · Katedral', 106.83480, -6.17080, 42, 'pasarbaru', 2],
+  ['Kebon Sirih', 'Menteng Utara', 106.82680, -6.18350, 32, 'menteng', 1],
+  ['Thamrin · Bundaran HI', 'Koridor CBD', 106.82300, -6.19496, 65, 'thamrin', 3],
+  ['Kebon Kacang', 'Tanah Abang Timur', 106.81850, -6.19120, 34, 'tanahabang', 1],
+  ['Menteng', 'Taman Suropati', 106.83260, -6.19920, 22, 'menteng', 3],
+  ['Cikini · Gondangdia', 'TIM · Cikini Raya', 106.83850, -6.18950, 26, 'menteng', 2],
+  /* Jakarta Selatan: poros Palmerah · DPR -> GBK · Senayan -> Semanggi · SCBD -> CSW · M Bloc · Blok M */
+  ['DPR/MPR RI · Palmerah', 'Gedung Nusantara', 106.80010, -6.21045, 72, 'palmerah', 2],
+  ['Senayan · GBK', 'Stadion Utama GBK', 106.80263, -6.21831, 40, 'senayan', 3],
+  ['Simpang Semanggi', 'Jl. Jend. Sudirman', 106.81300, -6.22060, 24, 'scbd', 2],
+  ['SCBD · District 8', 'Treasury · Pacific Place · BEI', 106.80780, -6.22620, 165, 'scbd', 3],
+  ['Plaza Senayan · Sency', 'Jl. Asia Afrika', 106.79840, -6.22640, 48, 'senayan', 2],
+  ['Bundaran Senayan', 'Patung Pemuda', 106.79942, -6.22932, 26, 'senayan', 1],
+  ['Senopati · Gunawarman', 'Kebayoran Baru', 106.81150, -6.23450, 24, 'scbd', 1],
+  ['CSW · ASEAN · Kejagung', 'MRT ASEAN · Koridor 13', 106.79842, -6.24000, 36, 'blokm', 2],
+  ['M Bloc · Blok M', 'Taman Literasi · Melawai', 106.79880, -6.24350, 32, 'blokm', 3],
+];
+/* Ambang fade-out label teks kawasan makro saat mulai zoom in */
+const LBL_TIER = { macroOut0: 0.62, macroOut1: 0.95 };
+const MACRO_BY_KEY = new Map();
+const MACROS = MACRO_AREAS.map(([key, name, lon, lat, prio], i) => {
   const [cx, cz] = toXZ(lon, lat);
-  const el = document.createElement('div'); el.className = 'chip glass';
-  const ic = document.createElement('i'); ic.appendChild(makeSvgNode(PIN_ICON, 15));
-  const txt = document.createElement('div');
-  const b = document.createElement('b'); b.textContent = t;
-  const sm = document.createElement('small'); sm.textContent = d;
-  txt.append(b, sm);
-  el.append(ic, txt);
-  el.addEventListener('click', () => { CAM.goal.x = cx; CAM.goal.z = cz; CAM.goal.zoom = Math.max(CAM.goal.zoom, 1.8); });
+  const el = document.createElement('div'); el.className = 'macro';
+  el.textContent = name;
+  el.addEventListener('click', () => { ctx.audio?.playUiTick?.('seg'); CAM.goal.x = cx; CAM.goal.z = cz; CAM.goal.zoom = Math.max(CAM.goal.zoom, 1.25); });
   $('#labels').appendChild(el);
-  return { cx, cz, el, y: h };
+  const M = { key, name, cx, cz, el, y: 0, prio, i, w: 0, h: 0, shown: false, ox: 0, oy: 0 };
+  MACRO_BY_KEY.set(key, M);
+  return M;
 });
+/* Data koordinat sub-kawasan HANYA dipakai untuk breadcrumb header #hereT (NOL elemen chip/tooltip regional di peta!) */
+const LABELS = AREA_LABELS.map(([t, d, lon, lat, h, macro, prio], i) => {
+  const [cx, cz] = toXZ(lon, lat);
+  return { t, d, macro, cx, cz, y: h, prio, i };
+});
+/* breadcrumb header: "Menteng › Taman Suropati". Jika judul chip sudah memuat nama makro, pakai subjudul agar tidak dobel */
+const hereEl = $('#hereT');
+let _hereTxt = '';
+function crumbOf(L) { const M = MACRO_BY_KEY.get(L.macro); if (!M) return L.t; const second = L.t.toLowerCase().includes(M.name.toLowerCase()) ? L.d : L.t; return `${M.name} › ${second}`; }
+function updateHere() {
+  if (!hereEl) return;
+  const c = CAM.cur; let best = null, bd = Infinity;
+  for (const L of LABELS) { const d = (L.cx - c.x) ** 2 + (L.cz - c.z) ** 2; if (d < bd) { bd = d; best = L; } }
+  let txt;
+  if (best && bd < 1100 * 1100) txt = crumbOf(best);
+  else { let bm = null, bmd = Infinity; for (const M of MACROS) { const d = (M.cx - c.x) ** 2 + (M.cz - c.z) ** 2; if (d < bmd) { bmd = d; bm = M; } } txt = bm ? bm.name : 'Jakarta'; }
+  if (txt === _hereTxt) return;
+  _hereTxt = txt; hereEl.textContent = txt;
+  if (!REDUCED) animate(hereEl, { opacity: [0.35, 1], y: [3, 0] }, { duration: 0.28 });
+}
 let LABELS_ON = true, _lblKey = '', _hudKey = '', _miniKey = '';
+const _lblAccepted = [];
+const _cmpLbl = (a, b) => (b.prio - a.prio) || ((b.shown ? 1 : 0) - (a.shown ? 1 : 0)) || (a.i - b.i);
+/* Tata letak satu tier: proyeksi -> buang yang di luar layar/HUD -> greedy collision (prioritas, lalu yang sudah tampil menang = histeresis anti-kedip) */
+function layoutTier(list, vis, vpW, vpH, isMacro) {
+  _lblAccepted.length = 0;
+  const cands = [];
+  for (const L of list) {
+    if (vis <= 0.01) { if (L.el.style.display !== 'none') L.el.style.display = 'none'; L.shown = false; continue; }
+    const [x, y, d] = project(L.cx, L.y + (isMacro ? 0 : 8), L.cz);
+    const inHud = (x < 330 && y < 140) || (x < 435 && y > vpH - 270) || (x > vpW - 190 && y > vpH - 220);
+    const onScreen = d < 1 && (REV_Z ? d > 0 : d > -1) && !inHud && x > 12 && x < vpW - (isMacro ? 12 : 120) && y > 60 && y < vpH - 20;
+    if (!onScreen) { if (L.el.style.display !== 'none') L.el.style.display = 'none'; L.shown = false; continue; }
+    if (L.el.style.display === 'none') L.el.style.display = 'flex';
+    if (!L.w) { L.w = L.el.offsetWidth; L.h = L.el.offsetHeight; }
+    /* makro: jangkar di tengah teks; chip: pin di kiri bawah (offset lama) */
+    const px = isMacro ? x - L.w / 2 : x + L.ox, py = isMacro ? y - L.h / 2 : y + L.oy;
+    L._x = px; L._y = py; L._sx = x; L._sy = y; cands.push(L);
+  }
+  cands.sort(_cmpLbl);
+  const pad = isMacro ? 14 : 6;
+  for (const L of cands) {
+    let hit = false;
+    for (const A of _lblAccepted) { if (L._x < A._x + A.w + pad && L._x + L.w + pad > A._x && L._y < A._y + A.h + pad && L._y + L.h + pad > A._y) { hit = true; break; } }
+    L.shown = !hit;
+    if (!hit) _lblAccepted.push(L);
+    /* makro dipusatkan via CSS (-50%) supaya tetap center walau letter-spacing beranimasi */
+    L.el.style.transform = isMacro ? `translate(${L._sx.toFixed(1)}px,${L._sy.toFixed(1)}px) translate(-50%,-50%)` : `translate(${L._x.toFixed(1)}px,${L._y.toFixed(1)}px)`;
+    L.el.style.opacity = hit ? '0' : vis.toFixed(2);
+    L.el.style.pointerEvents = hit || vis < 0.4 ? 'none' : 'auto';
+  }
+}
 function updateLabels() {
   const c = CAM.cur, vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
   const key = `${LABELS_ON ? 1 : 0}|${c.x.toFixed(1)}|${c.z.toFixed(1)}|${c.zoom.toFixed(3)}|${c.yaw.toFixed(3)}|${c.proj.toFixed(3)}|${vpW}x${vpH}`;
   if (key === _lblKey) return;
   _lblKey = key;
-  const vis = LABELS_ON ? THREE.MathUtils.smoothstep(c.zoom, 0.35, 0.65) : 0;
-  for (const L of LABELS) { const [x, y, d] = project(L.cx, L.y + 8, L.cz);
-    const inHud = (x < 330 && y < 120) || (x < 435 && y > vpH - 270) || (x > vpW - 210 && y > vpH - 200);
-    const on = vis > 0.01 && d < 1 && (REV_Z ? d > 0 : d > -1) && !inHud && x > 12 && x < vpW - 120 && y > 60 && y < vpH - 20;
-    L.el.style.display = on ? 'flex' : 'none'; if (on) { L.el.style.transform = `translate(${(x - 16).toFixed(1)}px,${(y - 44).toFixed(1)}px)`; L.el.style.opacity = vis.toFixed(2); } } }
+  updateHere();
+  const z = c.zoom, T = LBL_TIER, ss = THREE.MathUtils.smoothstep;
+  const vMacro = LABELS_ON ? 1 - ss(z, T.macroOut0, T.macroOut1) : 0;
+  /* makro "mengunci fokus" saat muncul: letter-spacing merapat dari 0.5em ke 0.3em seiring fade-in */
+  const ls = (0.3 + 0.2 * (1 - vMacro)).toFixed(3) + 'em';
+  for (const M of MACROS) if (M.el.style.letterSpacing !== ls) M.el.style.letterSpacing = ls;
+  layoutTier(MACROS, vMacro, vpW, vpH, true);
+}
+addEventListener('resize', () => { for (const M of MACROS) M.w = 0; _lblKey = ''; });
 
 /* ---------- minimap ---------- */
-/* kanvas mengikuti rasio wilayah data (2370 x 3970 m), jadi peta mengisi penuh kotaknya tanpa letterbox */
-$('#mm').height = Math.round($('#mm').width * SD / SW);
-const mm = $('#mm'), mx = mm.getContext('2d'), MMW = mm.width, MMH = mm.height;
+/* Tinggi minimap disamakan presisi dengan tinggi menu dock kiri (expanded) agar sejajar rapi di dasar layar */
+const mm = $('#mm');
+{
+  const dockEl = $('#dock');
+  const miniEl = $('#mini');
+  const wasCollapsed = dockEl?.classList.contains('collapsed');
+  if (wasCollapsed) dockEl.classList.remove('collapsed');
+  const dockH = dockEl ? dockEl.getBoundingClientRect().height : 0;
+  if (wasCollapsed) dockEl.classList.add('collapsed');
+  const targetOuterH = dockH > 120 ? dockH : 194;
+  const lblH = miniEl?.querySelector('.lbl')?.getBoundingClientRect().height || 17;
+  const chromeH = Math.round(lblH + 14); /* padding 6px*2 + border 1px*2 + label */
+  const cssMaxH = Math.max(120, Math.min(170, Math.round(targetOuterH - chromeH)));
+  const cssMaxW = 132;
+  const cssScale = Math.min(cssMaxW / SW, cssMaxH / SD);
+  const cssW = Math.max(88, Math.round(SW * cssScale));
+  const cssH = Math.max(88, Math.round(SD * cssScale));
+  mm.style.width = cssW + 'px';
+  mm.style.height = cssH + 'px';
+  mm.width = Math.round(cssW * 2);
+  mm.height = Math.round(cssH * 2);
+}
+const mx = mm.getContext('2d'), MMW = mm.width, MMH = mm.height;
 const mmS = Math.min(MMW / SW, MMH / SD), mmOX = (MMW - SW * mmS) / 2, mmOY = (MMH - SD * mmS) / 2, mmP = (x, z) => [mmOX + (x - SX0) * mmS, mmOY + (z - SZ0) * mmS];
 const mmBase = document.createElement('canvas'); mmBase.width = MMW; mmBase.height = MMH;
 /* kotak navigasi: peta ringkas asli (UI/UX tetap bersih dan konsisten di kedua dunia) */
@@ -477,7 +758,7 @@ function drawMini() {
   mx.clearRect(0, 0, MMW, MMH); mx.drawImage(mmBase, 0, 0);
   const cs = [[0, 0], [vpW, 0], [vpW, vpH], [0, vpH]].map(([a, b]) => groundAt(a, b)).filter(Boolean);
   if (cs.length === 4) { mx.beginPath(); cs.forEach((p, i) => { const [x, y] = mmP(p.x, p.z); i ? mx.lineTo(x, y) : mx.moveTo(x, y); }); mx.closePath(); mx.fillStyle = 'rgba(201,242,59,.12)'; mx.fill(); mx.strokeStyle = '#c9f23b'; mx.lineWidth = 2; mx.stroke(); } }
-mm.addEventListener('click', e => { const r = mm.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * MMW, y = (e.clientY - r.top) / r.height * MMH; CAM.goal.x = (x - mmOX) / mmS + SX0; CAM.goal.z = (y - mmOY) / mmS + SZ0; clampT(); });
+mm.addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); const r = mm.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * MMW, y = (e.clientY - r.top) / r.height * MMH; CAM.goal.x = (x - mmOX) / mmS + SX0; CAM.goal.z = (y - mmOY) / mmS + SZ0; clampT(); });
 
 /* ---------- kompas, skala, koordinat ---------- */
 const needle = $('#needle'), sbar = $('#sbar'), sval = $('#sval'), llEl = $('#ll');
@@ -493,13 +774,13 @@ function updateHUD() {
   else { sval.textContent = 'n/a di perspektif'; sbar.style.opacity = 0.2; }
   if (MOUSE.in) { const g = groundAt(MOUSE.x, MOUSE.y, _hudG); if (g) { if (U.uPush.value.z < 0.02) { MOUSE.gx = g.x; MOUSE.gz = g.z; } const [lo, la] = toLL(g.x, g.z); llEl.textContent = `${la.toFixed(5)}°, ${lo.toFixed(5)}°`; } }
 }
-$('#compass').addEventListener('click', () => { CAM.goal.yaw = Math.round((CAM.goal.yaw - Math.PI / 4) / (Math.PI * 2)) * Math.PI * 2 + Math.PI / 4; });
+$('#compass').addEventListener('click', () => { ctx.audio?.playUiTick?.('rot'); CAM.goal.yaw = Math.round((CAM.goal.yaw - Math.PI / 4) / (Math.PI * 2)) * Math.PI * 2 + Math.PI / 4; });
 
 /* ---------- dok kontrol (Motion untuk semua gerak UI) ---------- */
 function segInit(id, onPick) {
   const el = $(id), pill = el.querySelector('.pill'), bs = [...el.querySelectorAll('button')];
   const place = (b, inst) => { const r = b.getBoundingClientRect(), pr = el.getBoundingClientRect(); animate(pill, { x: r.left - pr.left - 3, width: r.width }, inst || REDUCED ? { duration: 0 } : { type: 'spring', stiffness: 480, damping: 36 }); };
-  bs.forEach(b => b.addEventListener('click', () => { bs.forEach(o => o.setAttribute('aria-pressed', o === b)); place(b); onPick(+b.dataset.v); }));
+  bs.forEach(b => b.addEventListener('click', () => { ctx.audio?.playUiTick?.('seg'); bs.forEach(o => o.setAttribute('aria-pressed', o === b)); place(b); onPick(+b.dataset.v); }));
   requestAnimationFrame(() => place(bs.find(b => b.getAttribute('aria-pressed') === 'true'), true));
   addEventListener('resize', () => place(bs.find(b => b.getAttribute('aria-pressed') === 'true'), true));
   return v => { const b = bs.find(x => +x.dataset.v === v); bs.forEach(o => o.setAttribute('aria-pressed', o === b)); place(b); };
@@ -518,20 +799,66 @@ function setProj(v) {
   const b = $('#pjb'); if (b) b.setAttribute('aria-pressed', String(!!v));
   const l = $('#pjLbl'); if (l) l.textContent = v ? 'Persp' : 'Ortho';
 }
-$('#pjb').addEventListener('click', () => setProj(CAM.goal.proj ? 0 : 1));
-const timeEl = $('#time'), clockEl = $('#clock'), phaseEl = $('#phase'); ctx.state.PLAY = false;
+$('#pjb').addEventListener('click', () => { const nv = CAM.goal.proj ? 0 : 1; ctx.audio?.playUiTick?.('proj', nv); setProj(nv); });
+const timeEl = $('#time'), clockEl = $('#clock'), phaseEl = $('#phase'), phaseIconEl = $('#phaseIcon'), phaseTxtEl = $('#phaseTxt'); ctx.state.PLAY = false;
 const fmt = h => { h = ((h % 24) + 24) % 24; const H = Math.floor(h), M = Math.floor((h - H) * 60); return String(H).padStart(2, '0') + ':' + String(M).padStart(2, '0'); };
-const phaseOf = h => h < 4.5 ? 'Dini hari' : h < 6.5 ? 'Subuh' : h < 10.5 ? 'Pagi' : h < 14.5 ? 'Siang' : h < 17.6 ? 'Sore' : h < 19 ? 'Senja' : 'Malam';
-timeEl.addEventListener('input', () => { ENV.realtime = false; $('#live')?.setAttribute('aria-pressed', 'false'); ENV.hour = +timeEl.value; CITY_SCHED.scrubBurst = 2.5; CITY_SCHED.update(ENV.hour); });
-$('#play').addEventListener('click', e => { ctx.state.PLAY = !ctx.state.PLAY; if (ctx.state.PLAY) { ENV.realtime = false; $('#live')?.setAttribute('aria-pressed', 'false'); } e.currentTarget.setAttribute('aria-pressed', ctx.state.PLAY); });
-$('#live')?.addEventListener('click', e => { const on = !ENV.realtime; ENV.realtime = on; if (on) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } e.currentTarget.setAttribute('aria-pressed', on); });
-$('#rl').addEventListener('click', () => rotate(-1)); $('#rr').addEventListener('click', () => rotate(1));
-$('#zin').addEventListener('click', () => zoomAt(1.45, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2)); $('#zout').addEventListener('click', () => zoomAt(1 / 1.45, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2));
+const phaseOf = h => {
+  if (h < 4.5) return 'Dini hari';
+  if (h < 6.5) return 'Subuh';
+  if (h < 10.5) return 'Pagi';
+  if (h < 14.5) return 'Siang';
+  if (h < 17.6) return 'Sore';
+  if (h < 19.0) return 'Senja';
+  return 'Malam';
+};
+const phaseCondOf = h => {
+  const wd = CITY_SCHED.dayMode !== 2;
+  if (CITY_SCHED.dayMode === 2 && h >= 6.0 && h < 10.0) return { key: 'cfd', title: 'Car Free Day (CFD)' };
+  if (wd && h >= 7.0 && h < 9.25) return { key: 'rush', title: 'Jam Sibuk Pagi' };
+  if (CITY_SCHED.dayMode === 1 && h >= 11.2 && h < 13.4) return { key: 'jumat', title: 'Sholat Jumat' };
+  if (wd && h >= 17.0 && h < 19.5) return { key: 'rush', title: 'Jam Sibuk Pulang Kerja' };
+  return null;
+};
+const PHASE_COND_SVG = {
+  rush: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 10.6v-2l1.6-3.1A1.2 1.2 0 0 1 4.9 4.8h6.2a1.2 1.2 0 0 1 1.1.7l1.6 3.1v2"/><path d="M2.2 10.6h11.6M4.2 10.6v1.8M11.8 10.6v1.8"/><circle cx="4.8" cy="8.4" r=".7" fill="currentColor" stroke="none"/><circle cx="11.2" cy="8.4" r=".7" fill="currentColor" stroke="none"/></svg>',
+  cfd: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="11.2" r="2.3"/><circle cx="12" cy="11.2" r="2.3"/><path d="M4 11.2 7 6.6h3.2l1.8 4.6M7 6.6l1.3 4.6M6 5h2.2"/></svg>',
+  jumat: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.8 10.5A4.9 4.9 0 0 1 6.1 3.1a5.3 5.3 0 1 0 5.7 7.4Z"/></svg>',
+};
+let _lastPhKey = '';
+const updatePhaseUI = h => {
+  const ph = phaseOf(h);
+  const cond = phaseCondOf(h);
+  const key = ph + '|' + (cond ? cond.key + ':' + cond.title : '');
+  if (key === _lastPhKey) return;
+  _lastPhKey = key;
+  if (phaseTxtEl) phaseTxtEl.textContent = ph;
+  else if (phaseEl) phaseEl.textContent = ph;
+  if (phaseIconEl) {
+    if (cond) {
+      phaseIconEl.hidden = false;
+      phaseIconEl.dataset.cond = cond.key;
+      phaseIconEl.innerHTML = PHASE_COND_SVG[cond.key] || '';
+      phaseEl?.setAttribute('title', `${ph} · ${cond.title}`);
+    } else {
+      phaseIconEl.hidden = true;
+      delete phaseIconEl.dataset.cond;
+      phaseIconEl.innerHTML = '';
+      phaseEl?.removeAttribute('title');
+    }
+  }
+};
+timeEl.addEventListener('input', () => { ENV.realtime = false; $('#live')?.setAttribute('aria-pressed', 'false'); ENV.hour = +timeEl.value; CITY_SCHED.scrubBurst = 2.5; CITY_SCHED.update(ENV.hour); ctx.audio?.playUiTick?.('time', ENV.hour); });
+$('#play').addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); ctx.state.PLAY = !ctx.state.PLAY; if (ctx.state.PLAY) { ENV.realtime = false; $('#live')?.setAttribute('aria-pressed', 'false'); } e.currentTarget.setAttribute('aria-pressed', ctx.state.PLAY); });
+$('#live')?.addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); const on = !ENV.realtime; ENV.realtime = on; if (on) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } e.currentTarget.setAttribute('aria-pressed', on); });
+$('#rl').addEventListener('click', () => { ctx.audio?.playUiTick?.('rot'); rotate(-1); }); $('#rr').addEventListener('click', () => { ctx.audio?.playUiTick?.('rot'); rotate(1); });
+$('#zin').addEventListener('click', () => { ctx.audio?.playUiTick?.('zoom', 1); zoomAt(1.45, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2); }); $('#zout').addEventListener('click', () => { ctx.audio?.playUiTick?.('zoom', -1); zoomAt(1 / 1.45, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2); });
 ctx.state.SRC_GOAL = 0;
-$('#srcbtn').addEventListener('click', e => { ctx.state.SRC_GOAL = ctx.state.SRC_GOAL ? 0 : 1; e.currentTarget.setAttribute('aria-pressed', !!ctx.state.SRC_GOAL); const lg = $('#legend');
+$('#srcbtn').addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); ctx.state.SRC_GOAL = ctx.state.SRC_GOAL ? 0 : 1; e.currentTarget.setAttribute('aria-pressed', !!ctx.state.SRC_GOAL); const lg = $('#legend');
   if (ctx.state.SRC_GOAL) { lg.style.display = 'flex'; animate(lg, { opacity: [0, 1], y: [-4, 0] }, springUI); } else lg.style.display = 'none'; });
-$('#lbls').addEventListener('click', e => { LABELS_ON = !LABELS_ON; e.currentTarget.setAttribute('aria-pressed', LABELS_ON); });
-const toggleWind = () => { if (!ctx.WIND) return; ctx.WIND.on = !ctx.WIND.on; safeSet('dio.wind', ctx.WIND.on ? '1' : '0'); $('#windb').setAttribute('aria-pressed', ctx.WIND.on); }; $('#windb').setAttribute('aria-pressed', String(safeGet('dio.wind') !== '0')); $('#windb').addEventListener('click', toggleWind);
+$('#lbls').addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); LABELS_ON = !LABELS_ON; e.currentTarget.setAttribute('aria-pressed', LABELS_ON); });
+const toggleWind = () => { ctx.audio?.playUiTick?.('btn'); if (!ctx.WIND) return; ctx.WIND.on = !ctx.WIND.on; safeSet('dio.wind', ctx.WIND.on ? '1' : '0'); $('#windb').setAttribute('aria-pressed', ctx.WIND.on); }; $('#windb').setAttribute('aria-pressed', String(safeGet('dio.wind') !== '0')); $('#windb').addEventListener('click', toggleWind);
+$('#audiob')?.addEventListener('click', () => ctx.audio?.toggle?.());
+addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; if (e.key === 's' || e.key === 'S') ctx.audio?.toggle?.(); });
 const CEL = { on: false, cur: 0, wipe: 0, dir: 1, t15: 0, loading: false };
 let _celSeq = 0;
 function syncCelUI(on) {
@@ -576,13 +903,66 @@ async function setCel(on, inst = false) {
 const _initCel = /[?&]cel=1\b/.test(location.search) || safeGet('dio.cel') === '1';
 syncCelUI(_initCel);
 if (_initCel) setCel(true, true);
-const toggleCel = () => setCel(!(CEL.loading ? true : CEL.on));
+const toggleCel = () => { const nx = !(CEL.loading ? true : CEL.on); ctx.audio?.playUiTick?.('cel', nx); setCel(nx); };
 $('#celb').addEventListener('click', toggleCel);
 addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; if (e.key === 'c' || e.key === 'C') toggleCel(); });
 document.querySelectorAll('button').forEach(b => press(b, el => { if (!REDUCED) animate(el, { scale: 0.93 }, { type: 'spring', stiffness: 700, damping: 30 }); return () => { if (!REDUCED) animate(el, { scale: 1 }, { type: 'spring', stiffness: 500, damping: 22 }); }; }));
 if ($('#st')) $('#st').textContent = TREES.length.toLocaleString('id-ID'); if ($('#sp')) $('#sp').textContent = PEDS.length.toLocaleString('id-ID');
+window.__jaksimJump = (x, z, zoom, yaw, proj = 0, hour = null) => {
+  CAM.goal.x = CAM.cur.x = x;
+  CAM.goal.z = CAM.cur.z = z;
+  if (Number.isFinite(zoom)) CAM.goal.zoom = CAM.cur.zoom = zoom;
+  if (Number.isFinite(yaw)) CAM.goal.yaw = CAM.cur.yaw = yaw;
+  setProj(proj ? 1 : 0);
+  CAM.cur.proj = CAM.projLin = CAM.goal.proj;
+  CAM.vel.proj = 0;
+  if (hour !== null && Number.isFinite(hour)) {
+    ENV.realtime = false;
+    ENV.hour = hour;
+    timeEl.value = hour;
+    CITY_SCHED.update(ENV.hour);
+  }
+  clampT();
+  applyCamera();
+  return { x: CAM.cur.x, z: CAM.cur.z, zoom: CAM.cur.zoom, yaw: CAM.cur.yaw, hour: ENV.hour };
+};
+let _wireMat = null;
+window.__jaksimRenderMode = (mode = 'normal') => {
+  if (mode === 'clay') {
+    GRAY.on = true; WIRE.on = false;
+  } else if (mode === 'wireframe') {
+    GRAY.on = false; WIRE.on = true;
+  } else if (mode === 'clay_wire') {
+    GRAY.on = true; WIRE.on = true;
+  } else {
+    GRAY.on = false; WIRE.on = false;
+  }
+  _applyQaOverride();
+  _syncQaHud(false);
+  return mode;
+};
+const _applyHashCam = () => {
+  const raw = (location.hash || '').replace(/^#/, '');
+  if (!raw) return;
+  const hp = new URLSearchParams(raw);
+  const camH = hp.get('cam');
+  const tH = hp.get('t');
+  const modeH = hp.get('mode');
+  if (modeH) window.__jaksimRenderMode(modeH);
+  const hourVal = tH !== null && Number.isFinite(+tH) ? +tH : null;
+  if (camH) {
+    const p = camH.split(',').map(Number);
+    if (Number.isFinite(p[0]) && Number.isFinite(p[1])) {
+      window.__jaksimJump(p[0], p[1], Number.isFinite(p[2]) ? p[2] : CAM.cur.zoom, Number.isFinite(p[3]) ? p[3] : CAM.cur.yaw, p[4] === 1 ? 1 : 0, hourVal);
+    }
+  } else if (hourVal !== null) {
+    window.__jaksimJump(CAM.cur.x, CAM.cur.z, CAM.cur.zoom, CAM.cur.yaw, CAM.cur.proj > 0.5 ? 1 : 0, hourVal);
+  }
+};
+addEventListener('hashchange', _applyHashCam);
+_applyHashCam();
 
   Object.assign(ctx, {
-    CAM, CEL, D, MOUSE, OL, PITCH, _tgtV, applyCamera, clockEl, drawMini, fmt, focus, groundAt, groundPlane, ndc, phaseEl, phaseOf, project, ptrs, ray, rebuildPickIndex, resolveHover, setCel, setOutline, setProj, showTip, stepOutline, timeEl, tip, tipwrap, toggleCel, toggleGray, unpin, updateHUD, updateLabels, viewH
+    CAM, CEL, D, MOUSE, OL, PITCH, _tgtV, applyCamera, clockEl, drawMini, fmt, focus, groundAt, groundPlane, ndc, phaseEl, phaseOf, project, ptrs, ray, rebuildPickIndex, resolveHover, setCel, setOutline, setProj, showTip, stepOutline, timeEl, tip, tipwrap, toggleCel, toggleGray, toggleWireframe, unpin, updateHUD, updateLabels, updatePhaseUI, viewH
   });
 }

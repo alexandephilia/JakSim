@@ -4,9 +4,20 @@
 .vercel/
 .vscode/
 .idea/
+.agents/
+.claude/
+.cursor/
+.vite/
+tmp/
+scratch/
+playwright-report/
+test-results/
 *.log
 *.swp
 *.tmp
+*.bak
+*.orig
+*.local
 node_modules/
 dist/
 coverage/
@@ -22,3 +33,7 @@ __pycache__/
 /data/
 /jakpus_osm.json.gz
 /jakpus_osm_detail.json.gz
+
+# Pre-compiled spatial binary tiles, parcel indexes & city raster packs
+# (100% deterministically generated via npm run compile:world && npm run compile:parcels)
+public/compiled/

@@ -589,7 +589,7 @@ export function createCelWorldGeo({
   root.visible = false;
   scene.add(root);
 
-  let built = false;
+  let built = false, buildGen = 0, buildQueue = null, pendingTreeRes = null;
   const _vCounts = { car: 0, taxi: 0, boxvan: 0, truck: 0, moto: 0, bus: 0, bajaj: 0, mikro: 0 };
   const _pedAt = new Float32Array(4);
   let celTreeMeshes = [];
@@ -604,9 +604,24 @@ export function createCelWorldGeo({
   const _M = new THREE.Matrix4(), _Q = new THREE.Quaternion(), _Qa = new THREE.Quaternion(), _Qb = new THREE.Quaternion(), _Qc = new THREE.Quaternion();
   const _P = new THREE.Vector3(), _S = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0), _Z = new THREE.Vector3(0, 0, 1), _X = new THREE.Vector3(1, 0, 0);
 
+  function pumpBuild(budgetMs = 6) {
+    if (!buildQueue || !buildQueue.length) return false;
+    const t0 = performance.now();
+    let ran = false;
+    while (buildQueue.length && (performance.now() - t0) < budgetMs) {
+      const task = buildQueue.shift();
+      task();
+      ran = true;
+    }
+    if (!buildQueue.length) buildQueue = null;
+    return ran;
+  }
+
   function ensureBuilt() {
     if (built) return;
     built = true;
+    const gen = ++buildGen;
+    buildQueue = [];
 
     /* ---- A) RECONSTRUCTED SCULPTED TREES WITH SPHERICAL NORMAL TRANSFER + FRUSTUM CULLING + 2-LOD (NON-PBR!) ---- */
     const treeGeos = buildCelTreeGeos();
@@ -618,11 +633,20 @@ export function createCelWorldGeo({
         vLocalY = transformed.y;
         vec3 _tip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
         vec2 _wd = normalize(uWind.xy + vec2(1e-4, 0.0));
-        float _h = max(0.0, transformed.y - 1.5);
-        float _wv = sin(dot(_tip.xz, _wd) * 0.042 - uTime * 2.1 + hash12(floor(_tip.xz)) * 6.28);
-        float _bend = _h > 0.0 ? _wv * 0.14 * pow(_h * 0.14, 1.25) : 0.0;
-        transformed.xz += _wd * _bend;
-        transformed.y *= 1.0 - abs(_wv) * 0.032 * clamp(_h * 0.12, 0.0, 1.0);
+        float _h = max(0.0, transformed.y - 1.4);
+        if (_h > 0.0) {
+          float _seed = hash12(floor(_tip.xz));
+          vec2 _wq = _tip.xz - uWindAdv.xy;
+          float _wave = sin(_wq.x * 0.024 + _wq.y * 0.018) * 0.55 + sin(_wq.x * 0.014 - _wq.y * 0.027) * 0.45;
+          float _osc = sin(uWindPh.x + (_seed - 0.5) * 0.78);
+          float _wAmt = clamp(uWind.z, 0.14, 2.3) / (1.0 + 0.22 * uWind.z);
+          float _bend = (0.58 + 0.22 * _wave + 0.20 * _osc) * 0.26 * _wAmt * (0.86 + 0.28 * _seed) * pow(_h * 0.16, 1.35);
+          vec2 _wDsp = _wd * _bend + vec2(-_wd.y, _wd.x) * (0.045 * _wAmt * sin(uWindPh.y * 0.85 + _seed * 4.0) * pow(_h * 0.16, 1.35));
+          float _wDy = -dot(_wDsp, _wDsp) / max(2.0 * transformed.y, 4.0);
+          mat3 _cim3 = mat3(instanceMatrix);
+          float _cisc2 = 1.0 / max(dot(_cim3[0], _cim3[0]), 1e-4);
+          transformed += transpose(_cim3) * vec3(_wDsp.x, _wDy, _wDsp.y) * _cisc2;
+        }
       `,
       fragCommon: `varying float vLocalY;
         float _tH2(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
@@ -667,6 +691,7 @@ export function createCelWorldGeo({
       `
     });
 
+    pendingTreeRes = { treeGeos, treeLod1, celTreeMat };
     const buckets = { broadA: [], broadB: [], broadC: [], umbrella: [], umbrellaB: [], tall: [], palm: [], bloom: [], lilac: [], banana: [] };
     for (const t of TREES) {
       const sp = t[2], hVar = hj(t[0] * 0.73, t[1] * 0.91);
@@ -687,26 +712,36 @@ export function createCelWorldGeo({
         treeLod1[key]?.dispose();
         continue;
       }
-      const mats = new Array(arr.length), cols = new Array(arr.length);
-      arr.forEach(([x, z, sp, src, shr], i) => {
-        const sc = (src === 0 ? 1.05 : 0.95) * (0.74 + 0.52 * hj(x, z)) * (shr || 1);
-        E.set((hj(x + 1, z) - 0.5) * 0.12, hj(x, z + 1) * 6.28, (hj(x + 2, z) - 0.5) * 0.12);
-        _Q.setFromEuler(E);
-        const m = new THREE.Matrix4().compose(_P.set(x, 0.06, z), _Q, _S.set(sc * (0.90 + 0.22 * hj(x * 3, z)), sc * (0.86 + 0.30 * hj(z, x)), sc * (0.90 + 0.22 * hj(x, z * 3))));
-        mats[i] = m;
-        const tH = hj(x * 1.3, z * 1.7);
-        const tint = tH < 0.28 ? [0.84, 0.90, 0.98] : tH < 0.65 ? [0.96, 1.00, 0.98] : tH < 0.85 ? [1.06, 1.02, 0.92] : [1.10, 1.12, 1.16];
-        cols[i] = new THREE.Color(tint[0], tint[1], tint[2]);
+      buildQueue.push(() => {
+        if (gen !== buildGen) return;
+        const mats = new Float32Array(arr.length * 16);
+        const cols = new Float32Array(arr.length * 3);
+        for (let i = 0; i < arr.length; i++) {
+          const [x, z, , src, shr] = arr[i];
+          const sc = (src === 0 ? 1.05 : 0.95) * (0.74 + 0.52 * hj(x, z)) * (shr || 1);
+          E.set((hj(x + 1, z) - 0.5) * 0.12, hj(x, z + 1) * 6.28, (hj(x + 2, z) - 0.5) * 0.12);
+          _Q.setFromEuler(E);
+          _M.compose(_P.set(x, 0.06, z), _Q, _S.set(sc * (0.90 + 0.22 * hj(x * 3, z)), sc * (0.86 + 0.30 * hj(z, x)), sc * (0.90 + 0.22 * hj(x, z * 3))));
+          mats.set(_M.elements, i * 16);
+          const tH = hj(x * 1.3, z * 1.7);
+          const tint = tH < 0.28 ? [0.84, 0.90, 0.98] : tH < 0.65 ? [0.96, 1.00, 0.98] : tH < 0.85 ? [1.06, 1.02, 0.92] : [1.10, 1.12, 1.16];
+          cols[i * 3] = tint[0]; cols[i * 3 + 1] = tint[1]; cols[i * 3 + 2] = tint[2];
+        }
+        const im0 = new THREE.InstancedMesh(treeGeos[key], celTreeMat, arr.length);
+        const im1 = new THREE.InstancedMesh(treeLod1[key], celTreeMat, arr.length);
+        im0.castShadow = true;  im0.receiveShadow = true; im0.frustumCulled = false; im0.count = 0; im0.layers.set(0); im0.userData.isTreeLOD = true;
+        im1.castShadow = false; im1.receiveShadow = true; im1.frustumCulled = false; im1.count = 0; im1.layers.set(0); im1.userData.isTreeLOD = true;
+        im0.setColorAt(0, C3.setRGB(1, 1, 1)); im1.setColorAt(0, C3.setRGB(1, 1, 1));
+        root.add(im0, im1);
+        celTreeMeshes.push({ arr, mats, cols, im0, im1 });
+        lastTreeKey = '';
       });
-      const im0 = new THREE.InstancedMesh(treeGeos[key], celTreeMat, arr.length);
-      const im1 = new THREE.InstancedMesh(treeLod1[key], celTreeMat, arr.length);
-      im0.castShadow = true;  im0.receiveShadow = true; im0.frustumCulled = false; im0.count = 0; im0.layers.set(0); im0.userData.isTreeLOD = true;
-      im1.castShadow = false; im1.receiveShadow = true; im1.frustumCulled = false; im1.count = 0; im1.layers.set(0); im1.userData.isTreeLOD = true;
-      im0.setColorAt(0, C3.setRGB(1, 1, 1)); im1.setColorAt(0, C3.setRGB(1, 1, 1));
-      root.add(im0, im1);
-      celTreeMeshes.push({ arr, mats, cols, im0, im1 });
     }
-    if (!celTreeMeshes.length) celTreeMat.dispose();
+    buildQueue.push(() => {
+      if (gen !== buildGen) return;
+      if (!celTreeMeshes.length) celTreeMat.dispose();
+      pendingTreeRes = null;
+    });
 
     /* ---- B) RECONSTRUCTED CHIBI / GHIBLI PEDESTRIANS (BOUNCY ANIME STRIDE!) ---- */
     const celPedGeo = buildCelPedGeo();
@@ -822,7 +857,8 @@ export function createCelWorldGeo({
     root.add(celBoltMesh);
 
     /* ---- E) RECONSTRUCTED STYLIZED ROOFTOP SILHOUETTE ACCENTS (CHUNKY TOREN, CHIMNEYS & AWNINGS!) ---- */
-    {
+    buildQueue.push(() => {
+      if (gen !== buildGen) return;
       const rnd = mulberry(445566);
       const torList = [], chimList = [];
       for (let i = 0; i < MODB.length; i++) {
@@ -857,7 +893,7 @@ export function createCelWorldGeo({
           im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.castShadow = true; im.layers.set(0); root.add(im);
         }
       }
-    }
+    });
 
     /* ---- F) 3D SCULPTED GHIBLI NYUDOGUMO HORIZON CLOUDS (MENJULANG DI CAKRAWALA, TIDAK PERNAH MENUTUPI KAMERA!) ---- */
     const cloud3DMat = createToonPrintMaterial({ U, shadowSize: CFG.shadow, instanced: false, vertexColors: true, hasUV: false });
@@ -954,7 +990,8 @@ export function createCelWorldGeo({
     }
 
     /* ---- I) 3D STYLIZED WILDFLOWERS & CHUNKY GRASS TUFTS IN PARKS ---- */
-    {
+    buildQueue.push(() => {
+      if (gen !== buildGen) return;
       const rnd = mulberry(889911);
       const pip = (x, z, ring) => {
         let inside = false;
@@ -984,7 +1021,21 @@ export function createCelWorldGeo({
           paintGeo(new THREE.SphereGeometry(0.24, 6, 5).translate(0.18, 0.62, 0.12), [0.92, 0.80, 0.64]),
           paintGeo(new THREE.SphereGeometry(0.20, 6, 5).translate(-0.20, 0.56, -0.10), [0.86, 0.64, 0.60]),
         ]);
-        const flMat = createToonPrintMaterial({ U, shadowSize: CFG.shadow, instanced: true, vertexColors: true, hasUV: false });
+        const flMat = createToonPrintMaterial({
+          U, shadowSize: CFG.shadow, instanced: true, vertexColors: true, hasUV: false,
+          vertexMain: `
+            float _fh = max(0.0, transformed.y - 0.10);
+            if (_fh > 0.0) {
+              vec2 _fp = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+              vec2 _fw = normalize(uWind.xy + vec2(1e-4, 0.0));
+              float _fAmt = clamp(uWind.z, 0.14, 2.2) / (1.0 + 0.25 * uWind.z);
+              float _fs = (0.55 + 0.45 * sin(uWindPh.y + (hash12(floor(_fp)) - 0.5) * 0.9)) * 0.075 * _fAmt * _fh;
+              mat3 _fim3 = mat3(instanceMatrix);
+              float _fisc2 = 1.0 / max(dot(_fim3[0], _fim3[0]), 1e-4);
+              transformed += transpose(_fim3) * vec3(_fw.x * _fs, 0.0, _fw.y * _fs) * _fisc2;
+            }
+          `,
+        });
         celFlowers = new THREE.InstancedMesh(flGeo, flMat, pts.length);
         pts.forEach(([x, z, r], i) => {
           _Q.setFromAxisAngle(_Y, r * 6.28);
@@ -996,14 +1047,16 @@ export function createCelWorldGeo({
         celFlowers.layers.set(0);
         root.add(celFlowers);
       }
-    }
+    });
+    pumpBuild(5);
   }
 
   let dustIdx = 0, lastTreeKey = '';
   function update({ active, dt, t, z, camX = 0, camZ = 0, camYaw = 0 }) {
     if (active && !built) ensureBuilt();
     root.visible = active;
-    if (!active || !built) return;
+    if (!active || !built) return false;
+    const streamed = buildQueue ? pumpBuild(6) : false;
 
     /* 0) Frustum Culling + 2-LOD Pohon Sculpted (hanya jalan saat kamera berpindah -> 0 CPU saat diam, hemat 90% tris GPU!) */
     const tKey = `${Math.round(camX / 18)},${Math.round(camZ / 18)},${Math.round(z * 16)},${Math.round(camYaw * 16)}`;
@@ -1014,14 +1067,21 @@ export function createCelWorldGeo({
       for (const G of celTreeMeshes) {
         let n0 = 0, n1 = 0;
         const { arr, mats, cols, im0, im1 } = G;
+        const m0Arr = im0.instanceMatrix.array, c0Arr = im0.instanceColor.array;
+        const m1Arr = im1.instanceMatrix.array, c1Arr = im1.instanceColor.array;
         for (let i = 0; i < arr.length; i++) {
           const x = arr[i][0], zz = arr[i][1];
           if (!inView(x, zz, 38)) continue;
           const dx = x - camX, dz = zz - camZ;
+          const mOff = i * 16, cOff = i * 3;
           if (dx * dx + dz * dz < lodR2) {
-            im0.setMatrixAt(n0, mats[i]); im0.setColorAt(n0, cols[i]); n0++;
+            m0Arr.set(mats.subarray(mOff, mOff + 16), n0 * 16);
+            c0Arr[n0 * 3] = cols[cOff]; c0Arr[n0 * 3 + 1] = cols[cOff + 1]; c0Arr[n0 * 3 + 2] = cols[cOff + 2];
+            n0++;
           } else {
-            im1.setMatrixAt(n1, mats[i]); im1.setColorAt(n1, cols[i]); n1++;
+            m1Arr.set(mats.subarray(mOff, mOff + 16), n1 * 16);
+            c1Arr[n1 * 3] = cols[cOff]; c1Arr[n1 * 3 + 1] = cols[cOff + 1]; c1Arr[n1 * 3 + 2] = cols[cOff + 2];
+            n1++;
           }
         }
         const prev0 = im0.count, prev1 = im1.count;
@@ -1038,39 +1098,22 @@ export function createCelWorldGeo({
       }
     }
 
-    /* 1) Update Chibi Pedestrians from live PEDS state */
+    /* 1) Update Chibi Pedestrians from live unified PEDS state (sidewalks, crosswalks, benches, plazas) */
     if (celPedMesh && z > 1.0) {
       celPedMesh.visible = true;
       let vis = 0;
+      const maxCelP = celPedMesh.instanceMatrix.count;
       const S1 = _S.set(1.12, 1.12, 1.12);
-      for (let i = 0; i < PEDS.length; i++) {
+      for (let i = 0; i < PEDS.length && vis < maxCelP; i++) {
         const p = PEDS[i];
-        if (p.stand) {
-          if (!inView(p.x, p.z)) continue;
-          const k = vis++;
-          _Q.setFromAxisAngle(_Y, p.yaw);
-          _M.compose(_P.set(p.x, p.y, p.z), _Q, S1);
-          celPedMesh.setMatrixAt(k, _M);
-          celPedMesh.setColorAt(k, p.col);
-          celPedAttr.array[k * 2] = p.ph;
-          celPedAttr.array[k * 2 + 1] = 0;
-        } else {
-          let x, z0, tx, tz;
-          if (p.rd.pl.atInto) {
-            p.rd.pl.atInto(p.s, _pedAt);
-            x = _pedAt[0]; z0 = _pedAt[1]; tx = _pedAt[2]; tz = _pedAt[3];
-          } else {
-            [x, z0, tx, tz] = p.rd.pl.at(p.s);
-          }
-          if (!inView(x, z0)) continue;
-          const k = vis++;
-          _Q.setFromAxisAngle(_Y, p.yaw || 0);
-          _M.compose(_P.set(x + tz * p.lat, p.rd.y0 + 0.02, z0 - tx * p.lat), _Q, S1);
-          celPedMesh.setMatrixAt(k, _M);
-          celPedMesh.setColorAt(k, p.col);
-          celPedAttr.array[k * 2] = p.ph;
-          celPedAttr.array[k * 2 + 1] = p.wait > 0 ? 0 : 1;
-        }
+        if (p.x === undefined || !inView(p.x, p.z)) continue;
+        const k = vis++;
+        _Q.setFromAxisAngle(_Y, p.yaw || 0);
+        _M.compose(_P.set(p.x, p.y - (p.sitK || 0) * 0.32, p.z), _Q, S1);
+        celPedMesh.setMatrixAt(k, _M);
+        celPedMesh.setColorAt(k, p.col);
+        celPedAttr.array[k * 2] = p.ph;
+        celPedAttr.array[k * 2 + 1] = p.mv ? 1 : 0;
       }
       const prevVis = celPedMesh.count;
       celPedMesh.count = vis;
@@ -1090,7 +1133,7 @@ export function createCelWorldGeo({
       if (!v.hasRp) continue;
       const px = v.rpx, pz = v.rpz;
       if (!inView(px, pz, 20)) continue;
-      const vKey = celVMesh[v.type] ? v.type : 'car';
+      const vKey = celVMesh[v.type] ? v.type : (v.type === 'container' ? 'truck' : v.type === 'coach' ? 'bus' : 'car');
       const im = celVMesh[vKey];
       if (!im || _vCounts[vKey] >= im.instanceMatrix.count) continue;
       const k = _vCounts[vKey]++;
@@ -1168,17 +1211,19 @@ export function createCelWorldGeo({
       for (const T of TRAINS) {
         if (T.idle > 0) continue;
         const { c, dir } = T, pl = c.pl, L = pl.L;
-        for (let i = 0; i < NCAR; i++) {
-          const sc = T.h - dir * (i * PITCH + PITCH / 2);
+        const nCars = T.nCars || NCAR, carPitch = T.carPitch || PITCH;
+        for (let i = 0; i < nCars; i++) {
+          const sc = T.h - dir * (i * carPitch + carPitch / 2);
           const a = trainAt(pl, sc + dir * 7), b = trainAt(pl, sc - dir * 7);
-          const yaw = Math.atan2(-(a[1] - b[1]), a[0] - b[0]) + (i === NCAR - 1 ? Math.PI : 0);
-          const ry0 = c.yAt(Math.max(0, Math.min(L, sc))) + 0.4;
           const cx0 = (a[0] + b[0]) / 2, cz0 = (a[1] + b[1]) / 2;
+          if (T.isMRT && (cz0 < 5518 || sc < -4 || sc > L + 18)) continue;
+          const yaw = Math.atan2(-(a[1] - b[1]), a[0] - b[0]) + (i === nCars - 1 ? Math.PI : 0);
+          const ry0 = c.yAt(Math.max(0, Math.min(L, sc))) + 0.4;
           _Q.setFromAxisAngle(_Y, yaw);
           _M.compose(_P.set(cx0, ry0, cz0), _Q, _S.set(1, 1, 1));
           if (i === 0 && nh < celTrainHead.instanceMatrix.count) celTrainHead.setMatrixAt(nh++, _M);
-          else if (i === NCAR - 1 && nt < celTrainTail.instanceMatrix.count) celTrainTail.setMatrixAt(nt++, _M);
-          else if (i === 2 || i === 5) {
+          else if (i === nCars - 1 && nt < celTrainTail.instanceMatrix.count) celTrainTail.setMatrixAt(nt++, _M);
+          else if (!T.isLRT && !T.isKAI && ((T.isMRT || T.isARS) ? (i === 1 || i === 4) : (i === 2 || i === 5))) {
             if (np < celTrainMidP.instanceMatrix.count) celTrainMidP.setMatrixAt(np++, _M);
             // 3D Jagged Cartoon Lightning Bolt snapping off pantograph at 12 fps!
             if (T.v > 2.0 && nb < celBoltMesh.instanceMatrix.count && ((step12 + T.id * 7 + i * 3) % 11) < 3) {
@@ -1215,9 +1260,18 @@ export function createCelWorldGeo({
 
     /* 5) Wildflowers visible at street/park zoom */
     if (celFlowers) celFlowers.visible = z > 1.35;
+    return streamed;
   }
 
   function dispose() {
+    ++buildGen;
+    buildQueue = null;
+    if (pendingTreeRes) {
+      for (const g of Object.values(pendingTreeRes.treeGeos)) g?.dispose();
+      for (const g of Object.values(pendingTreeRes.treeLod1)) g?.dispose();
+      pendingTreeRes.celTreeMat?.dispose();
+      pendingTreeRes = null;
+    }
     const mats = new Set();
     root.traverse(o => {
       if (o.isInstancedMesh && typeof o.dispose === 'function') o.dispose();

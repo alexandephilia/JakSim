@@ -104,6 +104,9 @@ export function createToonPrintMaterial({
     uRevZ: U.uRevZ,
     uSunDir: U.uSunDir,
     uWind: U.uWind,
+    uWindAdv: U.uWindAdv,
+    uWindPh: U.uWindPh,
+    uWindMeta: U.uWindMeta,
     uZoom: U.uZoom,
     uShadowTex: U.uShadowTex,
     uShadowMat: U.uShadowMat,
@@ -134,6 +137,7 @@ export function createToonPrintMaterial({
       #include <clipping_planes_pars_vertex>
       uniform float uTime, uCelT, uNight, uWet, uZoom;
       uniform vec3 uSunDir, uWind;
+      uniform vec4 uWindAdv, uWindPh, uWindMeta;
       varying vec3 vWPos;
       varying vec3 vWNorm;
       varying vec3 vCol;

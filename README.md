@@ -1,17 +1,22 @@
 <div align="center">
 
-<h1>JakSim</h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/badges/jaksim-crest-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/badges/jaksim-crest-light.svg" />
+  <img src="docs/badges/jaksim-crest-dark.svg" alt="JakSim · Jakarta Real-Time 3D Architectural Diorama" width="240" />
+</picture>
 
 <p>
-  <strong>Central Jakarta Real-Time Architectural Diorama & Living-City Simulation</strong><br/>
-  Pure WebGL2 & Three.js r180 · Built from Real OpenStreetMap Geometry · Modular Vite ESM
+  <strong>Jakarta Real-Time Architectural Diorama &amp; Living-City Simulation</strong><br/>
+  Pure WebGL2 &amp; Three.js r180 · Real OpenStreetMap &amp; Copernicus DEM · Modular Vite ESM
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/STATUS-UNDER%20DEPLOYMENT-d97706?style=flat-square" alt="Status: Under Deployment"/>
-  <img src="https://img.shields.io/badge/LICENSE-OPEN%20SOURCE-16a34a?style=flat-square" alt="Open Source"/>
-  <img src="https://img.shields.io/badge/ENGINE-THREE.JS%20r180%20%2F%20WEBGL2-18181b?style=flat-square" alt="Three.js r180 WebGL2"/>
-  <img src="https://img.shields.io/badge/WORKFLOW-GEMINI%20%2F%20CLAUDE%20READY-2563eb?style=flat-square" alt="AI-Friendly Procedural"/>
+  <img src="docs/badges/status-active-deploy.svg" alt="Status: Active Deploy" height="30" />&nbsp;
+  <img src="docs/badges/license-open-source.svg" alt="License: Open Source" height="30" />&nbsp;
+  <img src="docs/badges/engine-three-webgl2.svg" alt="Engine: Three.js r180 WebGL2" height="30" /><br/>
+  <img src="docs/badges/spatial-osm-dem.svg" alt="Spatial: OSM &amp; Copernicus DEM" height="30" />&nbsp;
+  <img src="docs/badges/workflow-ai-ready.svg" alt="Workflow: Gemini &amp; Claude Ready" height="30" />
 </p>
 
 <p>
@@ -23,7 +28,7 @@
 
 <br/>
 
-<img src="docs/screenshots/jakarta-sunrise-overview.jpg" alt="Central Jakarta Sunrise Overview" width="100%"/>
+<img src="docs/screenshots/jakarta-diorama-overview.jpg" alt="Jakarta Real-Time 3D Architectural Diorama Overview" width="100%"/>
 
 <br/>
 
@@ -51,22 +56,52 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/bundaran-hi-cbd.jpg" alt="Bundaran HI & Thamrin CBD" width="100%"/>
-      <p align="center"><strong>Bundaran HI · Jl. M.H. Thamrin CBD</strong><br/><sub>Golden-hour raking light, Fresnel glass glints, Monumen Selamat Datang & TransJakarta corridor</sub></p>
+      <img src="docs/screenshots/monas-istiqlal-katedral.jpg" alt="Monas, Masjid Istiqlal & Gereja Katedral" width="100%"/>
+      <p align="center"><strong>Monas · Masjid Istiqlal · Gereja Katedral</strong><br/><sub>Medan Merdeka, Lapangan Banteng, Stasiun Gambir &amp; elevated Stasiun Juanda rail corridor</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/tomang-taman-anggrek.jpg" alt="Simpang Susun Tomang & Taman Anggrek" width="100%"/>
-      <p align="center"><strong>Simpang Susun Tomang · Mall Taman Anggrek</strong><br/><sub>Multi-level Tol Jakarta-Merak interchange, elevated ramps & strict tollway traffic rules</sub></p>
+      <img src="docs/screenshots/bundaran-hi-thamrin-cbd.jpg" alt="Bundaran HI, Plaza Indonesia & Thamrin Nine" width="100%"/>
+      <p align="center"><strong>Bundaran HI · Plaza Indonesia · Thamrin Nine</strong><br/><sub>7-tier Plaza Indonesia &amp; Grand Hyatt complex, Grand Indonesia, Autograph &amp; Luminary towers</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/central-park-podomoro.jpg" alt="Central Park & Podomoro City" width="100%"/>
-      <p align="center"><strong>Central Park · Podomoro City</strong><br/><sub>Custom tower massing, curved podiums, pedestrian skybridge & pixel-footprint facade LOD</sub></p>
+      <img src="docs/screenshots/scbd-simpang-semanggi.jpg" alt="SCBD & Simpang Susun Semanggi" width="100%"/>
+      <p align="center"><strong>SCBD · Simpang Susun Semanggi</strong><br/><sub>Cloverleaf interchange, Polda Metro Jaya, District 8, Pacific Place &amp; volumetric cumulus shadows</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/jakarta-localized-rain.jpg" alt="Localized Rain over Monas" width="100%"/>
-      <p align="center"><strong>Localized Tropical Rain · Monas</strong><br/><sub>Volumetric cumulus & cirrostratus veil, isolated rain cells, wet reflections & lightning</sub></p>
+      <img src="docs/screenshots/senayan-gbk-complex.jpg" alt="Gelora Bung Karno & Senayan Complex" width="100%"/>
+      <p align="center"><strong>Gelora Bung Karno · Senayan</strong><br/><sub>Stadion Utama GBK, Istora, Stadion Madya, Senayan Park lake, TVRI &amp; parliamentary axis</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/dpr-mpr-parlemen-senayan.jpg" alt="Kompleks Parlemen DPR/MPR RI Senayan" width="100%"/>
+      <p align="center"><strong>Kompleks Parlemen DPR/MPR RI · Senayan</strong><br/><sub>Twin split-shell Nusantara dome, reflective fountain court, solar roof arrays &amp; sculpted grounds</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/stasiun-tanah-abang-jpm.jpg" alt="Stasiun Tanah Abang Baru & JPM Skybridge" width="100%"/>
+      <p align="center"><strong>Stasiun Tanah Abang Baru · JPM Skybridge</strong><br/><sub>Curved concourse rotunda, commuter KRL &amp; KAI rail yards, elevated flyover &amp; drifting cumulus</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/tomang-taman-anggrek-podomoro.jpg" alt="Simpang Susun Tomang, Mall Taman Anggrek & Podomoro City" width="100%"/>
+      <p align="center"><strong>Simpang Susun Tomang · Taman Anggrek · Podomoro City</strong><br/><sub>Multi-level Tol Jakarta-Merak interchange, 8-tower Taman Anggrek, Central Park &amp; jet contrails</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/jakarta-tropical-thunderstorm.jpg" alt="Localized Tropical Thunderstorm over Sudirman-SCBD" width="100%"/>
+      <p align="center"><strong>Localized Tropical Thunderstorm · Sudirman-SCBD</strong><br/><sub>Isolated cumulonimbus rain cells, live lightning strikes &amp; dynamic wet PBR reflections</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/scbd-senayan-perspective.jpg" alt="SCBD to GBK Senayan Perspective View" width="100%"/>
+      <p align="center"><strong>SCBD to GBK Senayan · Perspective Mode</strong><br/><sub>Wide skyline depth from District 8 &amp; Energy Tower across Simpang Semanggi to Stadion Utama GBK</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/cideng-petojo-localized-rain.jpg" alt="Cideng, RSUD Tarakan & Petojo Selatan Localized Rain" width="100%"/>
+      <p align="center"><strong>RSUD Tarakan · Cideng &amp; Petojo Selatan</strong><br/><sub>District area markers, commercial aviation contrails &amp; micro-localized tropical rain shafts</sub></p>
     </td>
   </tr>
 </table>
@@ -77,7 +112,7 @@
 
 ### Architectural & Visual Engine
 - **OSM Urban Fabric**: 23,322 buildings and 10,480 road segments clipped cleanly to an architectural diorama slab.
-- **Handcrafted Landmarks**: Monas, Bundaran HI, Grand Indonesia, Plaza Indonesia, Sarinah, Istiqlal, Cathedral, Istana Merdeka, Stasiun Tanah Abang Baru (JPM & CC206 depot), Gambir, MRT Bundaran HI, Mall Taman Anggrek, Central Park & Tol Jakarta-Merak.
+- **Handcrafted Landmarks & Superblocks**: Monas, Bundaran HI, Plaza Indonesia & Grand Hyatt, Grand Indonesia, Thamrin Nine (Autograph & Luminary), Sarinah, Istiqlal, Cathedral, Istana Merdeka, Stasiun Tanah Abang Baru (JPM & CC206 depot), Gambir & elevated Juanda, SCBD & Simpang Susun Semanggi, GBK Senayan, Kompleks Parlemen DPR/MPR RI, ITC Kuningan & Mall Ambasador, RSUD Tarakan, Mall Taman Anggrek, Central Park / Podomoro City & Tol Jakarta-Merak.
 - **Dual Render Modes**: Switch live between **Realism** (PBR, PCSS contact-hardening shadows, GTAO, Kawase Bloom, AgX) and **Ilustrasi (Cel)**, in **Ortho** or **Perspective**.
 - **Pixel-Footprint LOD**: Geometry-to-shader facade handoff driven by screen-space pixels-per-meter (`uPpm`) with TAA IGN dithering.
 

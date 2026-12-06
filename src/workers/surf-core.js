@@ -173,52 +173,80 @@ export function buildSurfAndHeight(inp) {
       const jx = ix - BX0;
       const a0 = NG[ry0 + jx], b0 = NG[ry0 + jx + 1], c0 = NG[ry1 + jx], d0 = NG[ry1 + jx + 1];
       const n = a0 + (b0 - a0) * u + (c0 - a0) * w + (a0 - b0 - c0 + d0) * u * w;
+      const n2 = hj(Math.floor(x * 0.125), Math.floor(z * 0.125));
+      const nMix = n * 0.72 + n2 * 0.28;
       const lh = bi >= 0 ? bLH[bi] : 0.5;
       const typ = bi >= 0 ? bTyp[bi] : 0;
 
-      let cl;
-      if (bi < 0 || d > 46) cl = n < 0.35 ? 1 : 7;
-      else if (typ === 1) cl = d < 18 ? (n < 0.15 ? 6 : (lh < 0.32 ? 2 : 8)) : (n < 0.4 ? 1 : 8);
-      else if (typ === 2) {
-        const isV = bIsVilla[bi];
-        cl = isV
-          ? (d < 3.4 ? (lh < 0.58 ? 2 : 1) : d < 12 ? (lh < 0.25 ? 2 : 4) : 1)
-          : (d < 5.6 ? (lh < 0.62 ? 2 : 1) : d < 11 ? (lh < 0.5 ? 8 : 4) : 1);
-      } else if (typ === 3) cl = d < 7 ? 1 : d < 18 ? 2 : 7;
-      else if (typ === 4) cl = d < 9 ? (lh < 0.6 ? 3 : 2) : 7;
-      else cl = d < 10 ? 2 : d < 26 ? 1 : 7;
+      const s01 = (e0, e1, v) => {
+        const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
+        return t * t * (3 - 2 * t);
+      };
 
-      const sVal = cl === 4 || cl === 5 ? 0.06 : cl === 6 ? 0.24 : cl === 7 ? 0.94 : 0.48;
-      const pVal = cl === 3 ? 0.96 : cl === 8 || cl === 6 ? 0.12 : cl === 2 ? 0.58 : 0.46;
+      let sVal = 0.46;
+      let pVal = 0.46;
+      if (bi < 0 || d > 44) {
+        const kOpen = s01(0.28, 0.72, nMix);
+        sVal = 0.14 + 0.72 * kOpen;
+        pVal = 0.42 - 0.18 * kOpen;
+      } else if (typ === 1) {
+        // Kampung padat: gang beton hangat dekat dinding, bercampur aspal servis & sedikit rumput liar di celah terbuka
+        const farK = s01(12, 26, d);
+        sVal = 0.34 + 0.24 * (1 - farK) * lh + 0.36 * farK * s01(0.32, 0.72, nMix) - 0.14 * s01(0.75, 0.95, 1 - nMix) * (1 - farK);
+        pVal = 0.16 + 0.28 * (1 - lh) * (1 - farK);
+      } else if (typ === 2) {
+        // Perumahan & villa: halaman rumput/taman dominan di luar teras rumah, perkerasan dekat dinding
+        const isV = bIsVilla[bi];
+        const yardK = s01(isV ? 2.4 : 3.8, isV ? 8.5 : 11.5, d);
+        const paveBias = isV ? 0.58 : 0.48;
+        sVal = 0.48 * (1 - yardK * (1 - lh * 0.35)) + 0.08 * yardK + 0.16 * s01(0.55, 0.88, nMix) * (1 - yardK);
+        pVal = paveBias * (1 - yardK * 0.5) + 0.32 * yardK;
+      } else if (typ === 3) {
+        // Ruko: pelataran conblock/beton di depan, transisi mulus ke aspal parkir
+        const parkK = s01(6.0, 18.0, d);
+        sVal = 0.46 * (1 - parkK) + 0.88 * parkK;
+        pVal = 0.58 * (1 - parkK) + 0.38 * parkK;
+      } else if (typ === 4) {
+        // CBD / Kantor / Hotel / Apartemen: plaza granit mulus di dekat podium -> aspal akses di luar
+        const plazaK = 1 - s01(7.5, 19.0, d);
+        sVal = 0.50 * plazaK + 0.88 * (1 - plazaK);
+        pVal = 0.92 * plazaK + 0.42 * (1 - plazaK);
+      } else {
+        const outerK = s01(8.0, 26.0, d);
+        sVal = 0.44 * (1 - outerK) + (0.18 + 0.68 * s01(0.30, 0.72, nMix)) * outerK;
+        pVal = 0.52 * (1 - outerK) + 0.40 * outerK;
+      }
       const o = k * 4;
-      data[o] = (sVal * 255 + 0.5) | 0;
-      data[o + 1] = (pVal * 255 + 0.5) | 0;
+      data[o] = Math.max(0, Math.min(255, (sVal * 255 + 0.5) | 0));
+      data[o + 1] = Math.max(0, Math.min(255, (pVal * 255 + 0.5) | 0));
       data[o + 2] = Math.min(255, (d * 4 + 0.5) | 0);
       data[o + 3] = (lh * 255) | 0;
     }
   }
 
-  // 1-pass separable tent blur [1,2,1]/4 on R,G,A
+  // 3-pass separable tent blur [1,2,1]/4 on R,G,A (keeps B distBldg sharp for wall contact AO!)
   const tmp = new Uint8Array(N * 4);
-  for (let j = 0; j < NZ; j++) {
-    const row = j * NX;
-    for (let i = 0; i < NX; i++) {
-      const o = (row + i) * 4;
-      const ol = i > 0 ? o - 4 : o, or = i < NX - 1 ? o + 4 : o;
-      tmp[o] = (data[ol] + (data[o] << 1) + data[or]) >> 2;
-      tmp[o + 1] = (data[ol + 1] + (data[o + 1] << 1) + data[or + 1]) >> 2;
-      tmp[o + 2] = data[o + 2];
-      tmp[o + 3] = (data[ol + 3] + (data[o + 3] << 1) + data[or + 3]) >> 2;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let j = 0; j < NZ; j++) {
+      const row = j * NX;
+      for (let i = 0; i < NX; i++) {
+        const o = (row + i) * 4;
+        const ol = i > 0 ? o - 4 : o, or = i < NX - 1 ? o + 4 : o;
+        tmp[o] = (data[ol] + (data[o] << 1) + data[or]) >> 2;
+        tmp[o + 1] = (data[ol + 1] + (data[o + 1] << 1) + data[or + 1]) >> 2;
+        tmp[o + 2] = data[o + 2];
+        tmp[o + 3] = (data[ol + 3] + (data[o + 3] << 1) + data[or + 3]) >> 2;
+      }
     }
-  }
-  for (let j = 0; j < NZ; j++) {
-    const r0 = (j > 0 ? j - 1 : j) * NX, r1 = j * NX, r2 = (j < NZ - 1 ? j + 1 : j) * NX;
-    for (let i = 0; i < NX; i++) {
-      const o0 = (r0 + i) * 4, o1 = (r1 + i) * 4, o2 = (r2 + i) * 4;
-      data[o1] = (tmp[o0] + (tmp[o1] << 1) + tmp[o2]) >> 2;
-      data[o1 + 1] = (tmp[o0 + 1] + (tmp[o1 + 1] << 1) + tmp[o2 + 1]) >> 2;
-      data[o1 + 2] = tmp[o1 + 2];
-      data[o1 + 3] = (tmp[o0 + 3] + (tmp[o1 + 3] << 1) + tmp[o2 + 3]) >> 2;
+    for (let j = 0; j < NZ; j++) {
+      const r0 = (j > 0 ? j - 1 : j) * NX, r1 = j * NX, r2 = (j < NZ - 1 ? j + 1 : j) * NX;
+      for (let i = 0; i < NX; i++) {
+        const o0 = (r0 + i) * 4, o1 = (r1 + i) * 4, o2 = (r2 + i) * 4;
+        data[o1] = (tmp[o0] + (tmp[o1] << 1) + tmp[o2]) >> 2;
+        data[o1 + 1] = (tmp[o0 + 1] + (tmp[o1 + 1] << 1) + tmp[o2 + 1]) >> 2;
+        data[o1 + 2] = tmp[o1 + 2];
+        data[o1 + 3] = (tmp[o0 + 3] + (tmp[o1 + 3] << 1) + tmp[o2 + 3]) >> 2;
+      }
     }
   }
 

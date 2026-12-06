@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import './styles/main.css';
 import { initDom } from './core/dom.js';
 import { initOsmData } from './data/osm-loader.js';
@@ -17,7 +18,25 @@ import { initPodomoroCity } from './world/landmarks/podomoro-city.js';
 import { initCentralPark } from './world/landmarks/central-park.js';
 import { initHeritageNorthWest } from './world/landmarks/heritage-north-west.js';
 import { initTamanAnggrekTrisakti } from './world/landmarks/taman-anggrek-trisakti.js';
-import { initMonasHIPlazas } from './world/landmarks/monas-hi-plazas.js';
+import { initTomangRayaCorridor } from './world/landmarks/tomang-raya-corridor.js';
+import { initGrogolTrisaktiUntar } from './world/landmarks/grogol-trisakti-untar.js';
+import { initTanahAbangSlipi } from './world/landmarks/tanah-abang-slipi.js';
+import { initRoxyGrogol } from './world/landmarks/roxy-grogol.js';
+import { initMonasParkAndBI } from './world/landmarks/monas-park-bi.js';
+import { initMonasSouthAndRing } from './world/landmarks/monas-south-ring.js';
+import { initPejambonRspadKkp } from './world/landmarks/pejambon-rspad-kkp.js';
+import { initThamrinNineHI } from './world/landmarks/thamrin-nine-hi.js';
+import { initThamrinCorridor } from './world/landmarks/thamrin-corridor.js';
+import { initThamrinCfdShowcase } from './world/landmarks/thamrin-cfd-showcase.js';
+import { initKebonSirihHotels } from './world/landmarks/kebon-sirih-hotels.js';
+import { initSenayanGbkDpr } from './world/landmarks/senayan-gbk-dpr.js';
+import { initScbdSemanggi } from './world/landmarks/scbd-semanggi.js';
+import { initBlokmCswMbloc } from './world/landmarks/blokm-csw-mbloc.js';
+import { initSudirmanKuninganGatsu } from './world/landmarks/sudirman-kuningan-gatsu.js';
+import { initSemanggiQuadrant } from './world/landmarks/semanggi-quadrant.js';
+import { initJakartaNotableMalls } from './world/landmarks/jakarta-notable-malls.js';
+import { initJakselEnvDetails } from './world/streetscape/jaksel-env-details.js';
+import { initMonasHeroCore, initMonasHIPlazas } from './world/landmarks/monas-hi-plazas.js';
 import { initVegetationAndBakes } from './world/vegetation/trees-wind-bakes.js';
 import { initTraffic } from './sim/traffic.js';
 import { initStreetFurniture } from './world/streetscape/street-furniture.js';
@@ -29,10 +48,42 @@ import { initSkyWeather } from './atmosphere/sky-weather.js';
 import { initPostPipeline } from './post/pipeline.js';
 import { initCameraPickingHud } from './ui/camera-picking-hud.js';
 import { initShadowsWindAQ } from './loop/shadows-wind-aq.js';
+import { initAudio } from './audio/audio-engine.js';
 import { initFrameLoop } from './loop/frame-loop.js';
+import { createTileDecodePool, loadPrebakedAssets } from './core/compiled-loader.js';
+import { createResourceRegistry } from './core/resource-registry.js';
+import { createTileStreamManager } from './world/tile-stream-manager.js';
 
 // css-ok: main.css sudah terpasang (import di atas dievaluasi lebih dulu); fonts-ok: font loader siap atau timeout 1,2 dtk
 document.documentElement.classList.add('css-ok');
+{
+  const lt = window.__longTasks = {
+    count: 0, totalMs: 0, maxMs: 0,
+    duringBootCount: 0, duringBootMaxMs: 0,
+    afterBootCount: 0, afterBootMaxMs: 0,
+    bootDoneAt: 0,
+  };
+  try {
+    if (typeof PerformanceObserver !== 'undefined') {
+      const po = new PerformanceObserver(list => {
+        for (const e of list.getEntries()) {
+          const d = e.duration || 0;
+          lt.count++;
+          lt.totalMs += d;
+          if (d > lt.maxMs) lt.maxMs = +d.toFixed(1);
+          if (!lt.bootDoneAt || e.startTime <= lt.bootDoneAt) {
+            lt.duringBootCount++;
+            if (d > lt.duringBootMaxMs) lt.duringBootMaxMs = +d.toFixed(1);
+          } else {
+            lt.afterBootCount++;
+            if (d > lt.afterBootMaxMs) lt.afterBootMaxMs = +d.toFixed(1);
+          }
+        }
+      });
+      po.observe({ type: 'longtask', buffered: true });
+    }
+  } catch (_) {}
+}
 {
   const root = document.documentElement, ok = () => root.classList.add('fonts-ok');
   const t = setTimeout(ok, 1200);
@@ -49,45 +100,146 @@ document.documentElement.classList.add('css-ok');
 }
 
 async function boot() {
+  const _tBoot0 = performance.now();
+  const _prof = [];
+  const _heapDeltas = [];
+  const step = async (name, fn) => {
+    const h0 = performance.memory?.usedJSHeapSize || 0;
+    const t0 = performance.now();
+    const res = await fn();
+    const h1 = performance.memory?.usedJSHeapSize || 0;
+    _prof.push([name, Math.round(performance.now() - t0)]);
+    if (h0 && h1) _heapDeltas.push([name, +((h1 - h0) / 1048576).toFixed(1), +(h1 / 1048576).toFixed(1)]);
+    return res;
+  };
   const ctx = {
-    state: {},
+    state: { hydrationDone: false, _loopFaultCount: 0 },
+    resources: createResourceRegistry(),
     worldB: null,
     worldBPromise: null,
     // volCloudMat uses analytic C1 _vn3() and never samples uNoise3D — skip wasted 1M-hash CPU 3D texture build at boot
     cloudNoise3D: null,
+    WORLD_ANCHORS: { seats: [], crosswalks: [], sidewalks: [], halteDecks: [], pklSpots: [] },
+    _pedY: new THREE.Vector3(0, 1, 0),
+    VEH: [], PEDS: [], EDGES: [], TRAINS: [], STOPS: [], VMESH: {}, TRAIN_MESHES: [],
+    AVIATION_MESHES: [], REAL_JETS: [],
   };
 
-  initDom(ctx);
-  await initOsmData(ctx);
-  initMath(ctx);
-  initRenderer(ctx);
-  initBuildingMat(ctx);
-  initFacadeModules(ctx);
-  await initGround(ctx);
-  await initRoads(ctx);
-  await initOsmBuildings(ctx);
-  await initLandmarkToolkit(ctx);
-  initIstanaMA(ctx);
-  initKatedralIstiqlalHI(ctx);
-  initBantengWave1(ctx);
-  initTomangCideng(ctx);
-  initPodomoroCity(ctx);
-  initCentralPark(ctx);
-  initHeritageNorthWest(ctx);
-  await initTamanAnggrekTrisakti(ctx);
-  initMonasHIPlazas(ctx);
-  await initVegetationAndBakes(ctx);
-  await initTraffic(ctx);
-  await initStreetFurniture(ctx);
-  await initSurfaceMaps(ctx);
-  initTransitDecor(ctx);
-  await initTrainsPedsLife(ctx);
-  initCloudsAviationPrecip(ctx);
-  await initSkyWeather(ctx);
-  initPostPipeline(ctx);
-  initCameraPickingHud(ctx);
-  initShadowsWindAQ(ctx);
-  await initFrameLoop(ctx);
+  await step('dom', () => initDom(ctx));
+  ctx.tileDecodePool = createTileDecodePool(2);
+  ctx.resources.createScope('core').trackCleanup(() => ctx.tileDecodePool?.dispose?.());
+  const prebakedPromise = loadPrebakedAssets(import.meta.env?.BASE_URL || './', ctx.tileDecodePool);
+  await step('osmData', () => initOsmData(ctx));
+  ctx.PREBAKED = await prebakedPromise;
+  await step('math', () => initMath(ctx));
+  await step('renderer', () => initRenderer(ctx));
+  ctx.tileStream = createTileStreamManager(ctx);
+  await step('buildingMat', () => initBuildingMat(ctx));
+  await step('facadeModules', () => initFacadeModules(ctx));
+  await step('ground', () => initGround(ctx));
+  await step('roads', () => initRoads(ctx));
+  await step('osmBuildings', () => initOsmBuildings(ctx));
+  await step('landmarkToolkit', () => initLandmarkToolkit(ctx));
+  await step('coreLandmarks', () => {
+    /* Build 100% of Monas Hero Core + Istana + Katedral + Istiqlal + Banteng + Bundaran HI Plaza in Stage 0
+       so Tugu Monas 132m, Silang Monas, Reflecting Pools, Istiqlal Minaret/Dome & HI appear INSTANTLY on Frame 1! */
+    initIstanaMA(ctx);
+    initBantengWave1(ctx);
+    initKatedralIstiqlalHI(ctx);
+    initMonasHeroCore(ctx);
+    if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+  });
+  await step('vegAndBakes', () => initVegetationAndBakes(ctx));
+  await step('traffic', () => initTraffic(ctx));
+  await step('surfaceMaps', () => initSurfaceMaps(ctx));
+  await step('cloudsAviation', () => initCloudsAviationPrecip(ctx));
+  await step('skyWeather', () => initSkyWeather(ctx));
+  await step('postPipeline', () => initPostPipeline(ctx));
+  await step('cameraHud', () => initCameraPickingHud(ctx));
+  await step('audio', () => initAudio(ctx));
+  await step('shadowsWindAQ', () => initShadowsWindAQ(ctx));
+  await step('frameLoop', () => initFrameLoop(ctx));
+
+  const totalMs = Math.round(performance.now() - _tBoot0);
+  window.__bootProfile = {
+    totalMs,
+    hydratedMs: null,
+    steps: _prof,
+    top: _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12),
+    heapDeltas: _heapDeltas,
+    vegProf: window.__vegProf,
+    flProf: window.__flProf,
+  };
+
+  // Stage 1: Budgeted post-reveal hydration (yields between modules so user can pan/zoom immediately)
+  const yieldFrame = () => new Promise(r => requestAnimationFrame(r));
+  const stage1Tasks = [
+    ['tomangCideng', () => initTomangCideng(ctx)],
+    ['podomoroCity', () => initPodomoroCity(ctx)],
+    ['monasParkBI', () => initMonasParkAndBI(ctx)],
+    ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
+    ['pejambonRspadKkp', () => initPejambonRspadKkp(ctx)],
+    ['thamrinNineHI', () => initThamrinNineHI(ctx)],
+    ['thamrinCorridor', () => initThamrinCorridor(ctx)],
+    ['thamrinCfdShowcase', () => initThamrinCfdShowcase(ctx)],
+    ['kebonSirihHotels', () => initKebonSirihHotels(ctx)],
+    ['lmkFlushCentral', () => {
+      if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+      ctx.rebuildPickIndex?.();
+      ctx.shadowRegistry?.markDirty?.();
+      window.__modKey = '';
+      if (ctx.SH) ctx.SH.needStatic = true;
+    }],
+    ['centralPark', () => initCentralPark(ctx)],
+    ['heritageNW', () => initHeritageNorthWest(ctx)],
+    ['tamanAnggrek', () => initTamanAnggrekTrisakti(ctx)],
+    ['tomangRayaCorridor', () => initTomangRayaCorridor(ctx)],
+    ['grogolTrisaktiUntar', () => initGrogolTrisaktiUntar(ctx)],
+    ['tanahAbangSlipi', () => initTanahAbangSlipi(ctx)],
+    ['roxyGrogol', () => initRoxyGrogol(ctx)],
+    ['senayanGbkDpr', () => initSenayanGbkDpr(ctx)],
+    ['scbdSemanggi', () => initScbdSemanggi(ctx)],
+    ['blokmCswMbloc', () => initBlokmCswMbloc(ctx)],
+    ['sudirmanKuninganGatsu', () => initSudirmanKuninganGatsu(ctx)],
+    ['semanggiQuadrant', () => initSemanggiQuadrant(ctx)],
+    ['jakartaNotableMalls', () => initJakartaNotableMalls(ctx)],
+    ['jakselEnvDetails', () => initJakselEnvDetails(ctx)],
+    ['monasHIPlazas', () => initMonasHIPlazas(ctx)],
+    ['lmkFlushStage1', () => {
+      if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+      ctx.flushStage1Trees?.();
+      ctx.rebuildPickIndex?.();
+      window.__modKey = '';
+    }],
+    ['streetFurniture', async () => {
+      await initStreetFurniture(ctx);
+      window.__modKey = '';
+      ctx.audio?.refreshDynamicAnchors?.();
+    }],
+    ['transitDecor', () => initTransitDecor(ctx)],
+    ['trainsPedsLife', () => initTrainsPedsLife(ctx)],
+  ];
+  (async () => {
+    for (const [name, fn] of stage1Tasks) {
+      await yieldFrame();
+      try {
+        await step(name, fn);
+      } catch (e) {
+        console.error(`[Stage1 ${name}]`, e);
+      }
+    }
+    const spEl = ctx.$?.('#sp');
+    if (spEl) spEl.textContent = (ctx.PEDS?.length || 0).toLocaleString('id-ID');
+    ctx.freezeStaticMatrices?.();
+    ctx.state.hydrationDone = true;
+    ctx.state._rescanShadows = true;
+    window.__modKey = '';
+    ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
+    if (ctx.SH) ctx.SH.needStatic = true;
+    if (ctx.DYN) ctx.DYN.scanF = -999;
+    window.__bootProfile.hydratedMs = Math.round(performance.now() - _tBoot0);
+    window.__bootProfile.top = _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12);
+  })();
 }
 
 boot().catch(err => {
