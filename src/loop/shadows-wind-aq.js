@@ -828,11 +828,12 @@ function applyQ(l) {
     : l >= 1 ? Math.min(AQ.base.volN, Math.max(8, AQ.base.volN - 2))
     : AQ.base.volN;
   CFG.dynEvery = AQ.base.dynEvery + Math.max(l >= 2 ? 2 : l >= 1 ? 1 : 0, AQ.cpuLvl || 0);
-  CFG.cloudSteps = l >= 3 ? Math.max(18, Math.round(AQ.base.cloudSteps * 0.62)) : l >= 2 ? Math.max(22, Math.round(AQ.base.cloudSteps * 0.74)) : l >= 1 ? Math.max(26, Math.round(AQ.base.cloudSteps * 0.86)) : AQ.base.cloudSteps;
+  /* Keep cloud march steps >= 24 & scale >= 0.90 even at AQ L3 so 2-phase surface march stays silky & pancake-free! */
+  CFG.cloudSteps = l >= 3 ? Math.max(24, Math.round(AQ.base.cloudSteps * 0.84)) : l >= 2 ? Math.max(26, Math.round(AQ.base.cloudSteps * 0.90)) : l >= 1 ? Math.max(28, Math.round(AQ.base.cloudSteps * 0.95)) : AQ.base.cloudSteps;
   CFG.cloudMaxPerPx = l >= 3 ? 2 : AQ.base.cloudMaxPerPx;
   CFG.cirrusLayers = l >= 2 ? 1 : AQ.base.cirrusLayers;
   if (ctx.BOKEH_PASS) ctx.BOKEH_PASS.fastMode = l >= 2;
-  if (cloudOvlPass?.setScale) cloudOvlPass.setScale(l >= 3 ? 0.78 : l >= 2 ? 0.85 : l >= 1 ? 0.92 : 1.0);
+  if (cloudOvlPass?.setScale) cloudOvlPass.setScale(l >= 3 ? 0.90 : l >= 2 ? 0.94 : l >= 1 ? 0.98 : 1.0);
   const dScale = l >= 3 ? 0.80 : l >= 2 ? 0.94 : 1.0;
   const dMin = GPU.tier >= 2 ? 1.0 : 0.80;
   const d = Math.max(dMin, CFG.dprMax * dScale);

@@ -2995,15 +2995,16 @@ export async function initTraffic(ctx) {
     return VEH.length;
   }
 
-  // Garis henti di depan lampu merah
+  // Garis henti di depan lampu merah (chunk 840 m agar tidak memecah ratusan draw call mikro!)
   {
     const Bs = new Buckets();
+    const stopChunkKey = (x, z) => Math.floor((x - SX0) / 840) + ',' + Math.floor((z - SZ0) / 840);
     for (const e of EDGES) {
       if (!e.light || e.pl.L < 7.5) continue;
       const two = !e.r.o, half = two ? e.r.w * 0.5 : e.r.w, off = two ? e.r.w * 0.25 : 0;
       const a = e.pl.at(Math.max(0.4, e.pl.L - 3.5)), b = e.pl.at(Math.max(0.9, e.pl.L - 3.0));
       const pl = new PL([[a[0] + a[3] * off, a[1] - a[2] * off], [b[0] + b[3] * off, b[1] - b[2] * off]]);
-      Bs.add(chunkKey(a[0], a[1]), ribbon(pl, Math.max(1.2, half - 0.4), e.rd.y0 + 0.07, [half, 1, 0], [pl.L, 0], -1));
+      Bs.add(stopChunkKey(a[0], a[1]), ribbon(pl, Math.max(1.2, half - 0.4), e.rd.y0 + 0.07, [half, 1, 0], [pl.L, 0], -1));
     }
     Bs.flush(groundMat(11));
   }

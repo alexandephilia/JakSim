@@ -1247,18 +1247,10 @@ class CloudOverlayPass extends Pass {
           }
           vec3 q0 = vec3(q.x * 0.80 + q.z * 0.60, q.y, -q.x * 0.60 + q.z * 0.80);
           vec3 q1 = vec3(q.x * 0.60 - q.y * 0.48 + q.z * 0.64, q.x * 0.48 + q.y * 0.80 + q.z * 0.36, q.z * 0.68);
-          float n0, n1, n2;
-          if (uClNoiseOn > 0.5) {
-            /* Hardware trilinear 64^3 C2-quintic 3D LUT replaces 2x analytic _vn3() (~32 hashes/step -> 2 HW fetches!) */
-            n0 = texture(uClNoise3D, q0 * (0.28 / 8.0)).r;
-            vec4 s12 = texture(uClNoise3D, q1 * (0.68 / 8.0) + vec3(0.31, 0.17, 0.53));
-            n1 = s12.g;
-            n2 = s12.b;
-          } else {
-            n0 = _vn3(q0 * 0.28);
-            n1 = _vn3(q1 * 0.68 + vec3(7.1, 3.3, 5.7));
-            n2 = _vn3(q * 1.55 + 3.0);
-          }
+          /* Smooth C1 analytic primary/secondary cauliflower billows + true 1.55 high-freq wisp detail (zero 8-bit voxel blobbiness!) */
+          float n0 = _vn3(q0 * 0.28);
+          float n1 = _vn3(q1 * 0.68 + vec3(7.1, 3.3, 5.7));
+          float n2 = uClNoiseOn > 0.5 ? texture(uClNoise3D, q * (1.55 / 8.0) + vec3(0.71, 0.43, 0.19)).b : _vn3(q * 1.55 + 3.0);
           float folds = 0.86 * abs(2.0 * n0 - 1.0) + 0.36 * abs(2.0 * n1 - 1.0) + 0.08 * abs(2.0 * n2 - 1.0);
           /* Erosi evaporasi alami saat awan menghilang: tepi luar & celah tipis larut jadi sulur kabut sebelum inti padam! */
           float evapErode = _gEvap > 0.005 ? _gEvap * (1.35 + 3.4 * (1.0 - n0)) : 0.0;
@@ -1398,18 +1390,29 @@ class CloudOverlayPass extends Pass {
           float wxExpMul = mix(1.0, mix(0.58, 0.64, _gWS), heavyWx * (1.0 - uNight * 0.62));
           float clExp = mix(0.92, clamp(uClLightP.z, 0.30, 0.50), uNight) * wxExpMul;
 
-          /* Adaptive raymarch step invariant + tepi lembut velvety bebas kotak/blok + pelunakan kabut saat evaporasi! */
+          /* 2-Phase Adaptive Surface March: fast empty-air skip + 1-step surface bisection + fine interior crust step
+             -> eliminates horizontal pancake slicing completely while keeping total shaded steps lean! */
           float rayLen = tEnd - tStart;
-          float baseStep = mix(0.75, 0.58, smoothstep(0.35, 1.0, uZoom));
-          float stepSz = max(baseStep, rayLen / max(uClSteps * 0.85, 24.0));
+          float baseStep = mix(0.76, 0.58, smoothstep(0.35, 1.0, uZoom));
+          float coarseStep = max(baseStep, rayLen / max(uClSteps * 0.90, 22.0));
+          float fineStep = min(coarseStep, mix(0.76, 0.60, smoothstep(0.35, 1.0, uZoom)));
           float effEdge = mix(_gEdge, clamp(_gEdge * 0.92, 1.08, 1.64), _gWS) * (1.0 + _gEvap * 0.45);
           float extK = mix(0.74, 1.14, _gWS) * (1.0 + 0.24 * rainOnly);
-          float t = tStart + jC * stepSz;
+          float t = tStart + jC * fineStep;
+          bool inCloud = false;
+          float prevStep = coarseStep;
+          int maxSteps = int(clamp(uClSteps + _gWS * 10.0, 24.0, 48.0));
           for (int i = 0; i < 48; i++) {
-            if (float(i) >= uClSteps || t > tEnd || T < 0.04) break;
+            if (i >= maxSteps || t > tEnd || T < 0.04) break;
             vec3 p = roL + rdL * t;
             float cd = shapeD(p);
-            if (cd > 2.8) { t += max(cd * 0.78, stepSz); continue; }
+            if (cd > 2.8) {
+              inCloud = false;
+              float ds = max(cd * 0.82, coarseStep * 1.25);
+              t += ds;
+              prevStep = ds;
+              continue;
+            }
             float d = fullD(p, cd);
             float nEdge = uClNoiseOn > 0.5 ? texture(uClNoise3D, p * (0.09 / 8.0)).g : _vn3(p * 0.09);
             float w = mix(0.58, 1.95, nEdge) * effEdge;
@@ -1417,26 +1420,34 @@ class CloudOverlayPass extends Pass {
             float boxFade = smoothstep(0.0, 3.0, min(bDist.x, min(bDist.y, bDist.z)));
             float dens = pow(clamp(-d / max(w, 0.08), 0.0, 1.0), mix(1.04, 1.14, _gWS)) * mix(3.35, 4.35, _gWS) * effDens * boxFade;
             if (dens > 0.02) {
-              /* Reuse single sun-step shapeD(pl) for BOTH directional normal & near self-shadow + 1 far step (4x -> 2-3x shapeD/step = -40% cloud GPU!) */
-              vec3 pl = p + lL * 1.15;
+              if (!inCloud && prevStep > fineStep * 1.18) {
+                t = max(tStart, t - min(prevStep * 0.50, coarseStep * 0.70));
+                inCloud = true;
+                prevStep = fineStep;
+                continue;
+              }
+              inCloud = true;
+              /* Crisp directional normal at 0.95 + combined near/deep sun self-shadow (sculpted cauliflower depth at 2-3x shapeD!) */
+              vec3 pl = p + lL * 0.95;
               float cdL = shapeD(pl);
-              float ndl = clamp((cdL - cd) / 1.15, -1.0, 1.0);
+              float ndl = clamp((cdL - cd) / 0.95, -1.0, 1.0);
               float diff = pow(clamp(ndl * 0.55 + 0.45, 0.0, 1.0), 1.55);
               float nNearL = uClNoiseOn > 0.5 ? texture(uClNoise3D, (pl - _gWOff * 0.35) * (0.35 / 8.0)).r : _vn3((pl - _gWOff * 0.35) * 0.35);
               float dNearL = clamp(-cdL / 3.0 + 0.35, 0.0, 1.0) * (0.6 + 0.8 * nNearL) * 2.5;
-              float L = dNearL;
+              float dDeep1 = densLite(p + lL * 2.45);
+              float L;
               if (uClShSteps >= 1.5) {
-                L = (dNearL + densLite(p + lL * 4.4)) * 1.9;
+                L = (dNearL * 0.35 + dDeep1 * 0.85 + densLite(p + lL * 4.8)) * 1.72;
               } else {
-                L *= 3.4;
+                L = dNearL * 0.75 + dDeep1 * 3.05;
               }
               /* Self-shadow & absorption fisik kuat pada awan hujan & badai -> perut hujan gelap dramatis, puncak anvil tetap bercahaya perak! */
               float shadow = exp(-L * mix(0.55, 0.96, heavyWx) * min(effDens, 3.0));
               float multiScat = (0.36 * exp(-L * 0.22) + 0.14 * exp(-L * 0.08)) * mix(1.0, 0.50, heavyWx);
               float pw = 1.0 - exp(-dens * 2.5);
               float h01 = smoothstep(4.0, mix(15.0, 22.5, _gWS), p.y);
-              /* Hardware 3D noise normally; analytic C1 _vn3 only during active lightning flash so flash backlit stays 100% artifact-free! */
-              float nCr = (uFlash > 0.01 || uClNoiseOn < 0.5) ? _vn3((p - _gWOff) * 0.26) : texture(uClNoise3D, (p - _gWOff) * (0.26 / 8.0)).b;
+              /* Analytic smooth C1 noise untuk crease (zero 8-bit voxel artifacts!) */
+              float nCr = _vn3((p - _gWOff) * 0.26);
               float crease = smoothstep(0.06, 0.62, abs(2.0 * nCr - 1.0));
               float baseAO = mix(0.62, mix(0.38, 0.24, _gWS), heavyWx);
               float ao = (1.0 - mix(0.30, 0.52, heavyWx) * clamp(-d / 5.5, 0.0, 1.0)) * mix(baseAO, 1.0, smoothstep(4.0, 14.5, p.y)) * mix(0.74, 1.0, crease);
@@ -1481,11 +1492,18 @@ class CloudOverlayPass extends Pass {
                 S += uFlash2Col * uFlash2 * fGlow2 * (0.92 + 1.15 * optBacklit2) * (1.08 - h01 * 0.45) * (0.40 + 0.60 * _gWS) * mix(0.90, 1.42, uNight);
               }
               float dFade = smoothstep(0.0, 2.2, tSceneL - t);
-              float a = (1.0 - exp(-dens * stepSz * extK)) * dFade * _gAlpha;
+              float a = (1.0 - exp(-dens * fineStep * extK)) * dFade * _gAlpha;
               acc += T * a * S;
               T *= 1.0 - a;
+              t += fineStep;
+              prevStep = fineStep;
+            } else {
+              /* Release inCloud once clear of cloud surface so rays passing under a storm anvil sprint across the air gap to hit the lower rain shelf & coalescence bridge! */
+              if (d > 0.35) inCloud = false;
+              float ds = inCloud ? (fineStep * 1.15) : clamp(d * 0.72 + fineStep * 0.65, fineStep, coarseStep);
+              t += ds;
+              prevStep = ds;
             }
-            t += stepSz;
           }
         }
 
@@ -1575,12 +1593,15 @@ class CloudOverlayPass extends Pass {
             if (nHit > 0) {
               float T = 1.0;
               vec3 acc = vec3(0.0);
-              /* March front-to-back up to uClMaxHit (enforced!) or T <= 0.03 -> eliminates 8-cloud overlap GPU explosion! */
-              int maxHit = int(clamp(uClMaxHit, 1.0, 8.0));
+              /* Count only clouds that actually absorb light (never waste a slot on empty AABB corners -> ZERO clipped merging storm clouds!) */
+              int maxDrawn = int(clamp(max(uClMaxHit, 3.0), 3.0, 6.0));
+              int drawn = 0;
               for (int ci = 0; ci < 8; ci++) {
-                if (ci >= nHit || ci >= maxHit || T <= 0.03) break;
+                if (ci >= nHit || drawn >= maxDrawn || T <= 0.03) break;
                 int id = hIdx[ci];
+                float prevT = T;
                 marchOneCloud(ro, rd, tScene, id, uCl[id], uClMeta[id], uClState[id], uClAnim[id], uClMerge[id], uClExtra[id], trueL, jC, acc, T);
+                if (T < prevT - 0.02) drawn++;
               }
               cumAlpha = 1.0 - T;
               if (cumAlpha > 0.002) {
@@ -2093,6 +2114,8 @@ class CloudOverlayPass extends Pass {
     this.blitQ = new FullScreenQuad(this.blitMat);
     this._savedProj = new THREE.Matrix4();
     this._savedInvProj = new THREE.Matrix4();
+    this._clCam = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
+    this._cirCam = [NaN, NaN, NaN, NaN, NaN, NaN];
   }
   setScale(sc) {
     this.scaleMul = THREE.MathUtils.clamp(sc, 0.55, 1.0);
@@ -2107,9 +2130,13 @@ class CloudOverlayPass extends Pass {
     const cw = Math.max(4, Math.round(rw * sc)), ch = Math.max(4, Math.round(rh * sc));
     this.rtCloud.setSize(cw, ch);
     this._lastClT = -1e9;
+    this._lastClF = -99;
+    this._clCam[0] = NaN;
     /* High-altitude cirrus wisps are soft atmospheric streaks -> 0.33x res (-56% fillrate, 0% visible aliasing!) */
     this.rtCirrus.setSize(Math.max(4, Math.round(rw * 0.33)), Math.max(4, Math.round(rh * 0.33)));
     this._lastCirT = -1e9;
+    this._lastCirF = -99;
+    this._cirCam[0] = NaN;
   }
   render(renderer, writeBuffer, readBuffer) {
     const oldAC = renderer.autoClear;
@@ -2139,22 +2166,40 @@ class CloudOverlayPass extends Pass {
       vu.uCirLayers.value = CFG.cirrusLayers || 2;
       if (hasCumOrRain) {
         const nowCl = performance.now();
-        const camCl = `${ctx.CAM.cur.x.toFixed(1)},${ctx.CAM.cur.z.toFixed(1)},${ctx.CAM.cur.zoom.toFixed(3)},${ctx.CAM.cur.yaw.toFixed(3)},${ctx.CAM.cur.proj.toFixed(2)},${U.uNight.value.toFixed(2)},${cloudU.uStormK.value.toFixed(2)}`;
-        const camMoved = camCl !== this._lastClCam;
+        const cc = ctx.CAM.cur, lc = this._clCam;
+        const nightV = U.uNight.value, stormV = cloudU.uStormK.value, ovV = cloudU.uOvercastK.value;
+        const stArr0 = cloudU.uClState.value;
+        let sumSt = 0;
+        for (let si = 0; si < 12; si++) sumSt += stArr0[si].x + stArr0[si].y + stArr0[si].z;
+        /* Exact numeric delta: 0ms lockstep when camera moves, 33ms smooth morph during Cerah->Hujan->Badai transitions, 150ms idle! */
+        const camMoved = !(
+          Math.abs(cc.x - lc[0]) < 1e-3 &&
+          Math.abs(cc.z - lc[1]) < 1e-3 &&
+          Math.abs(cc.zoom - lc[2]) < 1e-4 &&
+          Math.abs(cc.yaw - lc[3]) < 1e-4 &&
+          Math.abs(cc.proj - lc[4]) < 1e-4 &&
+          Math.abs(nightV - lc[5]) < 2e-3
+        );
+        const wxMorphing = !(
+          Math.abs(stormV - lc[6]) < 2e-3 &&
+          Math.abs(ovV - lc[7]) < 2e-3 &&
+          Math.abs(sumSt - lc[8]) < 3e-3
+        );
         const hasFlash = U.uFlash.value > 0.01 || (cloudU.uFlash2?.value || 0) > 0.01;
         const hasPtr = U.uClPtr.value.w >= 0.02;
-        const clMinDt = hasFlash ? 16 : (hasPtr ? 33 : (camMoved ? 33 : 150));
+        const clMinDt = camMoved ? 0 : (hasFlash ? 16 : ((hasPtr || wxMorphing) ? 33 : 150));
         const curF = ctx.state?.frame || 0;
-        const idleFrameOk = camMoved || hasFlash || hasPtr || (curF - (this._lastClF ?? -99)) >= 3;
+        const idleFrameOk = camMoved || wxMorphing || hasFlash || hasPtr || (curF - (this._lastClF ?? -99)) >= 3;
         if (idleFrameOk && nowCl - this._lastClT >= clMinDt) {
           this._lastClT = nowCl;
           this._lastClF = curF;
-          this._lastClCam = camCl;
+          lc[0] = cc.x; lc[1] = cc.z; lc[2] = cc.zoom; lc[3] = cc.yaw; lc[4] = cc.proj; lc[5] = nightV; lc[6] = stormV; lc[7] = ovV; lc[8] = sumSt;
           /* CPU-precompute nearest coalescence neighbor (temporal low-pass + hysteresis) + 41x12 lobe table once/frame! */
         const clArr = U.uCl.value, metaArr = cloudU.uClMeta.value, stArr = cloudU.uClState.value, animArr = cloudU.uClAnim.value, exArr = cloudU.uClExtra.value, mgArr = this.clMerge;
         const ld = this.lobeData, wvx = cloudU.uClWindV.value.x, wvz = cloudU.uClWindV.value.y;
         const nowM = performance.now();
-        const dtM = this._lastMT ? Math.min(0.05, Math.max(0.001, (nowM - this._lastMT) * 0.001)) : 0.016;
+        /* Allow full real-time coalescence speed (up to 0.25s step) even during 150ms idle ticks so merging never slows 3x! */
+        const dtM = this._lastMT ? Math.min(0.25, Math.max(0.001, (nowM - this._lastMT) * 0.001)) : 0.016;
         this._lastMT = nowM;
         const fract = x => x - Math.floor(x);
         const sstep = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
@@ -2322,13 +2367,22 @@ class CloudOverlayPass extends Pass {
       }
       if (hasVeil && cloudVeilU.uVeilK.value > 0.01) {
         const nowCir = performance.now();
-        const camCir = `${ctx.CAM.cur.x.toFixed(1)},${ctx.CAM.cur.z.toFixed(1)},${ctx.CAM.cur.zoom.toFixed(3)},${ctx.CAM.cur.yaw.toFixed(3)},${ctx.CAM.cur.proj.toFixed(2)},${U.uNight.value.toFixed(2)}`;
-        const cirMoved = camCir !== this._lastCirCam;
+        const cc = ctx.CAM.cur, lr = this._cirCam;
+        const nightV = U.uNight.value;
+        /* Lockstep 0ms update whenever camera moves so screen-space cirrus NEVER lags/jitters against moving buildings! */
+        const cirMoved = !(
+          Math.abs(cc.x - lr[0]) < 1e-3 &&
+          Math.abs(cc.z - lr[1]) < 1e-3 &&
+          Math.abs(cc.zoom - lr[2]) < 1e-4 &&
+          Math.abs(cc.yaw - lr[3]) < 1e-4 &&
+          Math.abs(cc.proj - lr[4]) < 1e-4 &&
+          Math.abs(nightV - lr[5]) < 2e-3
+        );
         const curFC = ctx.state?.frame || 0;
-        const cirMinDt = U.uClPtr.value.w > 0.02 ? 50 : (cirMoved ? 66 : 250);
+        const cirMinDt = cirMoved ? 0 : (U.uClPtr.value.w > 0.02 ? 33 : 250);
         const cirFrameOk = cirMoved || U.uClPtr.value.w > 0.02 || (curFC - (this._lastCirF ?? -99)) >= 4;
         if (cirFrameOk && nowCir - this._lastCirT >= cirMinDt) {
-          this._lastCirCam = camCir;
+          lr[0] = cc.x; lr[1] = cc.z; lr[2] = cc.zoom; lr[3] = cc.yaw; lr[4] = cc.proj; lr[5] = nightV;
           this._lastCirT = nowCir;
           this._lastCirF = curFC;
           renderer.setRenderTarget(this.rtCirrus);

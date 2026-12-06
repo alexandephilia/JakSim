@@ -942,7 +942,11 @@ function stepTrain(dt) {
       /* Sembunyikan gerbong MRT saat seluruh bodi berada jauh di dalam terowongan tertutup (z < 5518; kepala muncul mulus tepat di mulut gelap z=5536!) */
       if (T.isMRT && (cz0 < 5518 || sc < -4 || sc > L + 18)) { hasPrevRear = false; continue; }
       if (cx0 > SX0 - 16 && cx0 < SX1 + 16 && cz0 > SZ0 - 16 && cz0 < SZ1 + 16) anyInSlab = true;
-      if (!writeReal && !krlFxOn) { hasPrevRear = false; continue; }
+      const carVis = inView(cx0, cz0, 95);
+      if (!carVis && !(T.doorOpen > 0.35 && !(T.isKAI && i === 0))) { hasPrevRear = false; continue; }
+      if (!writeReal && !krlFxOn && !(T.doorOpen > 0.35 && !(T.isKAI && i === 0))) { hasPrevRear = false; continue; }
+      const drawCar = carVis && writeReal;
+      const drawFx = carVis && krlFxOn;
       const isTailFlipped = !T.isKAI && i === nCars - 1;
       const fwdDx = _trA[0] - _trB[0], fwdDz = _trA[1] - _trB[1];
       const dHoriz = Math.hypot(fwdDx, fwdDz) || (bogieHalf * 2);
@@ -966,7 +970,7 @@ function stepTrain(dt) {
       const sinP = Math.sin(rawPitch), cosP = Math.cos(rawPitch);
       const curFrontX = cx0 + fwdUx * cosP * fLen, curFrontY = ry0 + sinP * fLen, curFrontZ = cz0 + fwdUz * cosP * fLen;
       const curRearX  = cx0 - fwdUx * cosP * rLen, curRearY  = ry0 - sinP * rLen, curRearZ  = cz0 - fwdUz * cosP * rLen;
-      if (writeReal && hasPrevRear && pool) {
+      if (drawCar && hasPrevRear && pool) {
         const gDx = prevRearX - curFrontX, gDy = prevRearY - curFrontY, gDz = prevRearZ - curFrontZ;
         const gHor = Math.hypot(gDx, gDz);
         const gLen = Math.hypot(gHor, gDy);
@@ -984,8 +988,8 @@ function stepTrain(dt) {
           pushCar((T.isKAI && i === 1) ? pool.locoCoupler : pool.gangway, _tm);
         }
       }
-      prevRearX = curRearX; prevRearY = curRearY; prevRearZ = curRearZ; hasPrevRear = true;
-      if (writeReal) _tm.compose(_tp.set(cx0, ry0, cz0), _tq, _t1);
+      prevRearX = curRearX; prevRearY = curRearY; prevRearZ = curRearZ; hasPrevRear = carVis;
+      if (drawCar) _tm.compose(_tp.set(cx0, ry0, cz0), _tq, _t1);
       /* PINTU GESER TERANIMASI & REKAM KOORDINAT PINTU TERBUKA UNTUK BOARDING/ALIGHTING PENUMPANG! */
       if (T.doorOpen > 0.02 && !(T.isKAI && i === 0)) {
         const dXs = T.isLRT ? _lrtDoorXs : (T.isARS || T.isKAI) ? _arsDoorXs : _krlDoorXs;
@@ -996,7 +1000,7 @@ function stepTrain(dt) {
         for (let di = 0; di < dXs.length; di++) {
           const dxLocal = dXs[di];
           for (const sd of [-1, 1]) {
-            if (writeReal && nDO < MAX_DOOR_APERTURES) {
+            if (drawCar && nDO < MAX_DOOR_APERTURES) {
               _doorOff.set(dxLocal, doorY, sd * (halfW + 0.015)).applyQuaternion(_tq);
               _doorPos.set(cx0 + _doorOff.x, ry0 + _doorOff.y, cz0 + _doorOff.z);
               _tm.compose(_doorPos, _tq, _tS.set(openW, 1, 1));
@@ -1018,10 +1022,10 @@ function stepTrain(dt) {
             }
           }
         }
-        if (writeReal) _tm.compose(_tp.set(cx0, ry0, cz0), _tq, _t1);
+        if (drawCar) _tm.compose(_tp.set(cx0, ry0, cz0), _tq, _t1);
       }
       if (i === 0) {
-        if (writeReal) {
+        if (drawCar) {
           pushCar(T.head, _tm);
           pushCar(T.dCab, _tm);
           if (beamOn && nBm < trainBeamMesh.instanceMatrix.count && anyInSlab) {
@@ -1030,21 +1034,21 @@ function stepTrain(dt) {
             trainBeamMesh.setMatrixAt(nBm++, _tm);
           }
         }
-        if (krlFxOn && T.v > 2.0 && nSl < KRL_SL_MAX) { _tm.compose(_tp.set(cx0, ry0 + 2.4, cz0), _tq, _tS.set(42, 1, 5.2)); krlSlipMesh.setMatrixAt(nSl++, _tm); }
+        if (drawFx && T.v > 2.0 && nSl < KRL_SL_MAX) { _tm.compose(_tp.set(cx0, ry0 + 2.4, cz0), _tq, _tS.set(42, 1, 5.2)); krlSlipMesh.setMatrixAt(nSl++, _tm); }
       } else if (i === nCars - 1) {
-        if (writeReal) {
+        if (drawCar) {
           pushCar(T.tail, _tm);
           pushCar(T.isKAI ? T.dMid : T.dCab, _tm);
         }
       } else {
         const isPanto = T.isLRT ? false : (T.isMRT || T.isARS) ? (i === 1 || i === 4) : (!T.isKAI && (i === 2 || i === 5));
-        if (writeReal) {
+        if (drawCar) {
           if (i === 1 && T.car1) { pushCar(T.car1, _tm); pushCar(T.dCar1 || T.dMid, _tm); }
           else if (i === 4 && T.carPano) { pushCar(T.carPano, _tm); pushCar(T.dPano || T.dMid, _tm); }
           else if (isPanto) { pushCar(T.midP, _tm); pushCar(T.dMid, _tm); }
           else { pushCar(T.mid, _tm); pushCar(T.dMid, _tm); }
         }
-        if (isPanto && !T.isKAI && !T.isLRT && krlFxOn && T.v > 2.0 && nSp < KRL_SP_MAX) {
+        if (isPanto && !T.isKAI && !T.isLRT && drawFx && T.v > 2.0 && nSp < KRL_SP_MAX) {
           _tm.compose(_tp.set(cx0, ry0 + 5.75, cz0), _tq, _tS.set(3.4, 3.4, 3.4));
           krlSparkMesh.setMatrixAt(nSp++, _tm);
         }

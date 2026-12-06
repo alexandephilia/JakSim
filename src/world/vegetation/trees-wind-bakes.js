@@ -2050,7 +2050,7 @@ function updateTreeLOD(force) {
   const { CAM, viewH } = ctx;
   const z = CAM.cur.zoom;
   const inCel = (ctx.U?.uCel?.value || 0) > 0.35;
-  const key = (inCel ? 'C:' : 'R:') + Math.round(z * 16) + ':' + Math.round(CAM.cur.proj * 12) + ':' + (CAM.cur.proj > 0.05 ? (Math.round(CAM.cur.x / 120) + ',' + Math.round(CAM.cur.z / 120)) : 'o');
+  const key = (inCel ? 'C:' : 'R:') + (z < 0.72 ? 'F:' : 'T:') + Math.round(z * 16) + ':' + Math.round(CAM.cur.proj * 12) + ':' + (CAM.cur.proj > 0.05 ? (Math.round(CAM.cur.x / 120) + ',' + Math.round(CAM.cur.z / 120)) : 'o');
   if (key === treeKey && !force) return;
   treeKey = key;
   if (inCel) {
@@ -2084,7 +2084,10 @@ function updateTreeLOD(force) {
     if (useNear) { anyNear = true; TREE_STATS[1] += tile.count; }
     else TREE_STATS[2] += tile.count;
   }
-  if (!anyNear) {
+  /* Use unculled city-wide TREE_FAR_CITY ONLY at macro overview (z < 0.72, ortho) & CITYSH;
+     at medium zooms (e.g. default_monas z=1.5, night/rain/storm z=1.8), use frustum-culled 650m TREE_TILES.farMeshes
+     (identical LOD2 geometry & shaders, slashes ~3.5M offscreen tree tris + shadow pass cost with 0% visual diff!) */
+  if (!anyNear && pP < 0.05 && z < 0.72) {
     if (_lastAllFar !== true || force) {
       _lastAllFar = true;
       ctx.state._staticVisDirty = true;

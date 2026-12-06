@@ -335,6 +335,16 @@ const _archGlassMergedRk = (() => {
 /* Shared vertex-colored plain PBR accumulators (reuses canonical uni_h_t_1 / uni_h_f_1 programs -> collapses ~890 uni_p_* draw calls -> ~30!) */
 const _plainMatteMergedBase = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.72, metalness: 0.08 }), 'plainMatteM', hoverable);
 const _plainMetalMergedBase = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.34, metalness: 0.68 }), 'plainMetalM', hoverable);
+const _clonePlainDS = (base) => {
+  const dm = base.clone();
+  dm.side = THREE.DoubleSide;
+  dm.userData = Object.assign({}, base.userData);
+  dm.onBeforeCompile = base.onBeforeCompile;
+  dm.customProgramCacheKey = base.customProgramCacheKey;
+  return dm;
+};
+const _plainMatteMergedDS = _clonePlainDS(_plainMatteMergedBase);
+const _plainMetalMergedDS = _clonePlainDS(_plainMetalMergedBase);
 const _geoAuditOn = typeof location !== 'undefined' && /[?&]geoAudit=1\b/i.test(location.search);
 if (!ctx._geoAudit) ctx._geoAudit = createGeoAuditSession({ enabled: _geoAuditOn, exclusions: ctx.CUSTOM_STERILE_RECTS || [] });
 const LMK_DETAIL = [];
@@ -539,12 +549,21 @@ const LMK = { bins: new Map(), lat: [],
 
     /* Shared cell accumulators collapsing archSolidPBR_shared, archGlassPBR_shared (134 mats), & plain opaque MeshStandardMaterials (~800 uni_p calls)! */
     const mkBucketSet = () => ({ macro: new Map(), detail: new Map(), fine: new Map(), med: new Map() });
-    const bSolid = mkBucketSet(), bSolidDS = mkBucketSet(), bGlass = mkBucketSet(), bPlainMatte = mkBucketSet(), bPlainMetal = mkBucketSet();
+    const bSolid = mkBucketSet(), bSolidDS = mkBucketSet(), bGlass = mkBucketSet(), bPlainMatte = mkBucketSet(), bPlainMetal = mkBucketSet(), bPlainMatteDS = mkBucketSet(), bPlainMetalDS = mkBucketSet();
     const _stampVertexColor = (g, mat) => {
       const n = g.attributes.position.count;
       const col = new Float32Array(n * 3);
       const r = mat.color.r, gr = mat.color.g, b = mat.color.b;
-      for (let i = 0; i < n; i++) { col[i * 3] = r; col[i * 3 + 1] = gr; col[i * 3 + 2] = b; }
+      const existing = mat.vertexColors ? g.attributes.color : null;
+      if (existing) {
+        for (let i = 0; i < n; i++) {
+          col[i * 3] = existing.getX(i) * r;
+          col[i * 3 + 1] = existing.getY(i) * gr;
+          col[i * 3 + 2] = existing.getZ(i) * b;
+        }
+      } else {
+        for (let i = 0; i < n; i++) { col[i * 3] = r; col[i * 3 + 1] = gr; col[i * 3 + 2] = b; }
+      }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       return n;
     };
@@ -577,15 +596,19 @@ const LMK = { bins: new Map(), lat: [],
       const mKey = mat.userData?.patchKey || '';
       const isExcludedMat = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra)/i.test(mKey) || mat === tileM || mat === roofLM || mat === monasPlazaMat;
       const canRangka = !!mat.isMeshStandardMaterial && !mat.transparent && !isExcludedMat;
-      const baseCommonOk = !mat.map && !mat.transparent && !mat.alphaTest && !isEmissiveMat && !mat.vertexColors && !mat.flatShading;
+      const baseNoMapOk = !mat.map && !mat.transparent && !mat.alphaTest && !isEmissiveMat && !mat.flatShading;
+      const baseCommonOk = baseNoMapOk && !mat.vertexColors;
       const baseOpaqueOk = baseCommonOk && mat.side === THREE.FrontSide;
       const canMergeSolid = mKey === 'archSolidPBR_shared' && baseOpaqueOk;
       const canMergeSolidDS = mKey === 'archSolidPBR_shared' && baseCommonOk && mat.side === THREE.DoubleSide;
       const canMergeGlass = mKey === 'archGlassPBR_shared' && baseOpaqueOk;
       const cacheKey = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey() : '';
       const isPlainCanonical = !mKey || cacheKey === 'uni_p_t_1' || cacheKey === 'uni_p_f_1' || cacheKey === 'uni_h_t_1' || cacheKey === 'uni_h_f_1';
-      const canMergePlain = !canMergeSolid && !canMergeSolidDS && !canMergeGlass && mat.isMeshStandardMaterial && isPlainCanonical && baseOpaqueOk && !mat.polygonOffset && !mat.normalMap && !mat.roughnessMap && !mat.metalnessMap && !mat.emissiveMap && !mat.alphaMap && !mat.userData?.noMerge;
-      const mergeSet = canMergeSolid ? bSolid : canMergeSolidDS ? bSolidDS : canMergeGlass ? bGlass : canMergePlain ? ((mat.metalness ?? 0) >= 0.40 ? bPlainMetal : bPlainMatte) : null;
+      const plainAttrsOk = !canMergeSolid && !canMergeSolidDS && !canMergeGlass && mat.isMeshStandardMaterial && isPlainCanonical && baseNoMapOk && !mat.polygonOffset && !mat.normalMap && !mat.roughnessMap && !mat.metalnessMap && !mat.emissiveMap && !mat.alphaMap && !mat.userData?.noMerge;
+      const canMergePlain = plainAttrsOk && mat.side === THREE.FrontSide;
+      const canMergePlainDS = plainAttrsOk && mat.side === THREE.DoubleSide;
+      const isMetalPlain = (mat.metalness ?? 0) >= 0.40;
+      const mergeSet = canMergeSolid ? bSolid : canMergeSolidDS ? bSolidDS : canMergeGlass ? bGlass : canMergePlain ? (isMetalPlain ? bPlainMetal : bPlainMatte) : canMergePlainDS ? (isMetalPlain ? bPlainMetalDS : bPlainMatteDS) : null;
       const macroCells = mergeSet ? mergeSet.macro : new Map();
       const detailCells = mergeSet ? mergeSet.detail : new Map();
       const fineCells = mergeSet ? mergeSet.fine : new Map();
@@ -594,7 +617,7 @@ const LMK = { bins: new Map(), lat: [],
       for (const g of arr) {
         if (canMergeSolid || canMergeSolidDS) _stampArchSolidAttrs(g, mat);
         else if (canMergeGlass) _stampArchGlassAttrs(g, mat);
-        else if (canMergePlain) _stampVertexColor(g, mat);
+        else if (canMergePlain || canMergePlainDS) _stampVertexColor(g, mat);
         const bb = g.boundingBox, cx = (bb.min.x + bb.max.x) * 0.5, cz = (bb.min.z + bb.max.z) * 0.5;
         const dx = bb.max.x - bb.min.x, dy = bb.max.y - bb.min.y, dz = bb.max.z - bb.min.z;
         const s0 = Math.min(dx, dy, dz), s2 = Math.max(dx, dy, dz), s1 = dx + dy + dz - s0 - s2;
@@ -639,6 +662,7 @@ const LMK = { bins: new Map(), lat: [],
           const useMat = hasRkAttr ? _cloneRangkaMat(mat) : mat;
           const m = new THREE.Mesh(g, useMat);
           m.castShadow = false; m.receiveShadow = true;
+          m.visible = false;
           m.matrixAutoUpdate = false; m.updateMatrix();
           if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
           const [ix, iz] = k.split(',').map(Number);
@@ -690,6 +714,8 @@ const LMK = { bins: new Map(), lat: [],
     flushCollapsedSet(bGlass, _archGlassMergedBase, _archGlassMergedRk);
     flushCollapsedSet(bPlainMatte, _plainMatteMergedBase, _cloneRangkaMat(_plainMatteMergedBase));
     flushCollapsedSet(bPlainMetal, _plainMetalMergedBase, _cloneRangkaMat(_plainMetalMergedBase));
+    flushCollapsedSet(bPlainMatteDS, _plainMatteMergedDS, _cloneRangkaMat(_plainMatteMergedDS));
+    flushCollapsedSet(bPlainMetalDS, _plainMetalMergedDS, _cloneRangkaMat(_plainMetalMergedDS));
     window.__modKey = '';
     this.bins.clear();
   } };
