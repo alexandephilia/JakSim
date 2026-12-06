@@ -29,14 +29,24 @@ export function initJakselIconicVenues(ctx) {
   /* ---- Material PBR Khusus Jakarta Selatan Venues (harmonized with JakSim lighting/wet/cel!) ---- */
   const matJccDome    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x267988, roughness: 0.36, metalness: 0.28 }), 'jccDomeTeal', { scale: 0.36, wetK: 0.24 });
   const matJccMetal   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbfc6cc, roughness: 0.34, metalness: 0.46 }), 'jccMetalRoof', { scale: 0.40, wetK: 0.20 });
+  const matGolfRough  = patch(new THREE.MeshStandardMaterial({ color: 0x255c2b, roughness: 0.91, metalness: 0.01 }), 'golfRoughBase');
+  const matGolfUnder  = patch(new THREE.MeshStandardMaterial({ color: 0x1b4621, roughness: 0.93, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), 'golfUnderBase');
   const matGolfFair   = patch(new THREE.MeshStandardMaterial({ color: 0x3b8a3f, roughness: 0.86, metalness: 0.01 }), 'golfFairway');
   const matGolfFairB  = patch(new THREE.MeshStandardMaterial({ color: 0x479c47, roughness: 0.84, metalness: 0.01 }), 'golfFairwayB');
   const matGolfGreen  = patch(new THREE.MeshStandardMaterial({ color: 0x54b550, roughness: 0.80, metalness: 0.01 }), 'golfPutting');
   const matGolfSand   = patch(new THREE.MeshStandardMaterial({ color: 0xe8ddc2, roughness: 0.90, metalness: 0.01 }), 'golfBunker');
-  const matGolfWater  = patch(new THREE.MeshStandardMaterial({ color: 0x1a5f74, roughness: 0.14, metalness: 0.18 }), 'golfPond');
+  const matGolfWater  = patch(new THREE.MeshStandardMaterial({ color: 0x0b5264, roughness: 0.48, metalness: 0.02, emissive: 0x052d38, emissiveIntensity: 0.38 }), 'golfPond');
   const matCartPath   = patch(new THREE.MeshStandardMaterial({ color: 0xcbc6ba, roughness: 0.78, metalness: 0.02 }), 'golfCartPath');
   const matRangeTeal  = patch(new THREE.MeshStandardMaterial({ color: 0x2b7e86, roughness: 0.80, metalness: 0.04 }), 'golfRangeTeal');
   const matRangeNet   = patch(new THREE.MeshStandardMaterial({ color: 0x1c3d44, roughness: 0.65, metalness: 0.12, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }), 'golfRangeNet');
+  const matGolfPerimNet = patch(new THREE.MeshStandardMaterial({ color: 0x172924, roughness: 0.72, metalness: 0.15, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }), 'golfPerimNet');
+  const matBusGlass   = patch(new THREE.MeshStandardMaterial({ color: 0x2c4e64, roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.68, side: THREE.DoubleSide }), 'senBusGlass');
+  const matCarObsid   = patch(new THREE.MeshStandardMaterial({ color: 0x191d24, roughness: 0.24, metalness: 0.58 }), 'senCarObs');
+  const matCarPearl   = patch(new THREE.MeshStandardMaterial({ color: 0xe8eaec, roughness: 0.26, metalness: 0.42 }), 'senCarPrl');
+  const matCarNavy    = patch(new THREE.MeshStandardMaterial({ color: 0x1a2d4c, roughness: 0.24, metalness: 0.56 }), 'senCarNvy');
+  const matCarSilv    = patch(new THREE.MeshStandardMaterial({ color: 0xaeb6bf, roughness: 0.24, metalness: 0.56 }), 'senCarSlv');
+  const matBinGrn     = patch(new THREE.MeshStandardMaterial({ color: 0x24783c, roughness: 0.48, metalness: 0.14 }), 'senBinGrn');
+  const matBinYel     = patch(new THREE.MeshStandardMaterial({ color: 0xd99b22, roughness: 0.48, metalness: 0.14 }), 'senBinYel');
   const matClayCourt  = patch(new THREE.MeshStandardMaterial({ color: 0xb2513a, roughness: 0.82, metalness: 0.02 }), 'psClayCourt');
   const matFenceMesh  = patch(new THREE.MeshStandardMaterial({ color: 0x204032, roughness: 0.65, metalness: 0.22, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false }), 'psCourtFence');
   const matTeakClub   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7b5230, roughness: 0.62, metalness: 0.04 }), 'corkTeak', { scale: 0.44, wetK: 0.22 });
@@ -169,12 +179,171 @@ export function initJakselIconicVenues(ctx) {
           Jl. Asia Afrika (z=3890..4940), GBK park triangle, Fairmont & Plaza Senayan!
      ========================================================================== */
   {
+    /* Stage-1 Protected Tree Pusher (ctx.state.EXTRA_TREES, protMode = 2 -> 100% rendered via flushStage1Trees!) */
+    ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
+    const pushProtTree = (x, z, sp, sc = 1.0, rPad = 0.85) => {
+      ctx.state.EXTRA_TREES.push([x, z, sp, sc, rPad, 2]);
+    };
+    /* Exact OSM West curb curve of Jl. Asia Afrika (always 11-13 m West of West carriageway centerline!) */
+    const asiaAfrikaWestX = (z) => {
+      if (z >= 4792) return -3258.5;
+      if (z >= 4549) return -3253.5;
+      if (z >= 4408) return -3253.5 - ((4549 - z) / 141) * 2.0;
+      if (z >= 4342) return -3255.5 - ((4408 - z) / 66) * 5.0;
+      if (z >= 4252) return -3260.5 - ((4342 - z) / 90) * 3.0;
+      if (z >= 4140) return -3263.5 - ((4252 - z) / 112) * 4.0;
+      if (z >= 4028) return -3267.5 - ((4140 - z) / 112) * 3.5;
+      if (z >= 3997) return -3271.0 + ((4028 - z) / 31) * 2.0;
+      if (z >= 3876) return -3269.0 + ((3997 - z) / 121) * 1.5;
+      return -3266.0 + Math.max(0, (3876 - z) / 220) * 2.5;
+    };
+    const asiaAfrikaEastX = (z) => {
+      if (z >= 4770) return -3220.0;
+      if (z >= 4548) return -3220.5;
+      if (z >= 4421) return -3220.5 - ((4548 - z) / 127) * 1.5;
+      if (z >= 4318) return -3222.0 - ((4421 - z) / 103) * 5.5;
+      if (z >= 4169) return -3227.5 - ((4318 - z) / 149) * 4.5;
+      if (z >= 3982) return -3232.0 + ((4169 - z) / 187) * 1.0;
+      return -3229.0;
+    };
+    const bushPalette = [
+      [0.14, 0.44, 0.16], [0.18, 0.50, 0.18], [0.22, 0.54, 0.19],
+      [0.12, 0.39, 0.15], [0.24, 0.52, 0.17], [0.16, 0.47, 0.18],
+    ];
+    const putBush = (x, z, sx, sy, sz, idx = 0, y = 0.22, flower = false) => {
+      const col = flower ? (idx % 2 === 0 ? [0.68, 0.16, 0.42] : [0.78, 0.24, 0.28]) : bushPalette[Math.abs(idx) % bushPalette.length];
+      window.__EXTRA_SHRUBS.push([x, y, z, (x * 0.37 + z * 0.23 + idx * 0.9) % 6.28, sx, sy, sz, col[0], col[1], col[2]]);
+    };
+    const putParkCar = (x, z, yaw, matBody, y0 = 0.16) => {
+      const fc = frame(x, z, yaw);
+      LMK.put(matBody,     box(fc, 0, 0, y0 + 0.26, 4.45, 0.62, 1.84), -1);
+      LMK.put(matBody,     box(fc, -0.22, 0, y0 + 0.84, 2.38, 0.54, 1.58), -1);
+      LMK.put(w1SkyGlass,  box(fc, -0.22, 0, y0 + 0.86, 2.16, 0.42, 1.62), -1);
+      LMK.put(matArtCharc, box(fc, 0, 0, y0 + 0.08, 4.10, 0.26, 1.72), -1);
+    };
+    const putGolfCart = (x, z, yaw, y0 = 0.22) => {
+      const fg = frame(x, z, yaw);
+      LMK.put(matWhiteClean, box(fg, 0, 0, y0 + 0.18, 2.35, 0.42, 1.18), -1);
+      LMK.put(matArtCharc,   box(fg, -0.20, 0, y0 + 0.60, 0.95, 0.32, 1.04), -1);
+      LMK.put(matWhiteClean, box(fg, -0.10, 0, y0 + 1.62, 1.85, 0.09, 1.14), -1);
+      for (const [du, dv] of [[-0.85, -0.50], [-0.85, 0.50], [0.55, -0.50], [0.55, 0.50]]) {
+        LMK.put(matArtCharc, cyl(...fg.P(du, dv), y0 + 0.56, 1.08, 0.03, 0.03, 5), -1);
+      }
+      LMK.put(matFlagRed,    cyl(...fg.P(-0.98, -0.22), y0 + 0.55, 0.72, 0.14, 0.12, 6), -1);
+      LMK.put(matCarNavy,    cyl(...fg.P(-0.98,  0.22), y0 + 0.55, 0.72, 0.14, 0.12, 6), -1);
+    };
+    const putBusShelter = (x, z, yaw, signKey, label) => {
+      const fb = frame(x, z, yaw);
+      /* Granite platform + yellow tactile edge strip + charcoal frame + cantilevered glass canopy + glowing ad lightbox */
+      LMK.put(matAndesite,   box(fb, 0, 0, 0.12, 10.6, 0.24, 3.4), -1);
+      LMK.put(matBinYel,     box(fb, 0, 1.48, 0.35, 10.2, 0.04, 0.28), -1);
+      LMK.put(matArtCharc,   box(fb, 0, -1.15, 0.36, 9.2, 0.18, 0.18), -1);
+      LMK.put(matBusGlass,   box(fb, -1.0, -1.15, 0.52, 6.4, 2.35, 0.09), -1);
+      for (const du of [-4.4, -1.4, 1.6, 4.4]) {
+        LMK.put(matArtCharc, box(fb, du, -1.15, 0.36, 0.16, 2.92, 0.16), -1);
+        LMK.put(matArtCharc, box(fb, du,  0.15, 3.12, 0.14, 0.14, 2.85), -1);
+      }
+      LMK.put(matArtCharc,   box(fb, 0, 0.10, 3.22, 10.2, 0.16, 3.05), -1);
+      LMK.put(matBusGlass,   box(fb, 0, 0.10, 3.36, 9.8, 0.07, 2.75), -1);
+      LMK.put(lbGlow,        box(fb, 0, 0.10, 3.10, 8.6, 0.08, 0.26), -1);
+      /* Illuminated route/ad citylight totem on end panel */
+      LMK.put(matArtCharc,   box(fb, 3.4, -0.35, 0.36, 0.24, 2.65, 1.55), -1);
+      LMK.put(lbGlow,        box(fb, 3.4, -0.35, 0.65, 0.28, 2.05, 1.25), -1);
+      /* Stainless waiting bench + dual waste sorting bin */
+      putSeatBench(fb, -1.2, -0.55, 0.36, 4.4, 1);
+      LMK.put(matBinGrn,     box(fb, -4.8, -0.55, 0.36, 0.42, 0.86, 0.42), -1);
+      LMK.put(matBinYel,     box(fb, -4.8,  0.02, 0.36, 0.42, 0.86, 0.42), -1);
+      const matBusSgn = makeSign(signKey, 'BUS STOP · TRANSJAKARTA', label, '#0f365c', '#ffffff', '#f0a818', 1024, 180);
+      putArchSign(matBusSgn, 6.2, 0.72, fb, -0.4, 1.54, 3.38, 0);
+    };
+    const putWayfindingTotem = (x, z, yaw = 0) => {
+      const ft = frame(x, z, yaw);
+      LMK.put(matAndesite, box(ft, 0, 0, 0.14, 1.05, 0.24, 0.52), -1);
+      LMK.put(matArtCharc, box(ft, 0, 0, 0.38, 0.84, 2.65, 0.26), -1);
+      LMK.put(lbGlow,      box(ft, 0, 0, 0.95, 0.68, 1.65, 0.30), -1);
+      LMK.put(w1Bronze,    box(ft, 0, 0, 2.98, 0.88, 0.10, 0.30), -1);
+    };
+    const putSortBins = (x, z, yaw = 0, y0 = 0.20) => {
+      const fbn = frame(x, z, yaw);
+      LMK.put(matArtCharc, box(fbn, 0, 0, y0, 1.08, 0.08, 0.52), -1);
+      LMK.put(matBinGrn,   box(fbn, -0.26, 0, y0 + 0.08, 0.44, 0.84, 0.42), -1);
+      LMK.put(matBinYel,   box(fbn,  0.26, 0, y0 + 0.08, 0.44, 0.84, 0.42), -1);
+      LMK.put(matArtCharc, box(fbn, 0, 0, y0 + 0.92, 1.02, 0.08, 0.46), -1);
+    };
+
     const golfIds = [
       'w403736651', 'w403736652', 'w403736653', 'w504950093',
       'w475898693', 'w475898694', 'w475898695', 'w475898696',
       'w475898698', 'w475898701', 'w475898705', 'w475898708',
       'w475898712', 'w475898715', 'w475898719', 'w475898722',
     ];
+
+    /* ========================================================================
+       2.0) CONTINUOUS LUSH MULTI-TONE GOLF COURSE, ACTA PARK & FAIRMONT TERRAIN BASE!
+            Eliminates 100% of raw grey concrete voids between the 16 narrow OSM fairways!
+            Top face sits cleanly at y = 0.122 (BELOW Kali Grogol 0.146+, fairways 0.140..0.162,
+            ponds 0.148..0.228, cart paths 0.19+, and roads!) -> ZERO z-fighting!
+       ======================================================================== */
+    {
+      const golfCourseBaseRing = orient([[
+        [-3544, 3889], [-3267, 3888], [-3269, 3997], [-3271, 4028],
+        [-3267, 4140], [-3263, 4252], [-3260, 4342], [-3255, 4408],
+        [-3253, 4549], [-3253, 4703], [-3326, 4703], [-3326, 4743],
+        [-3454, 4743], [-3466, 4862], [-3515, 4894], [-3608, 4892],
+        [-3610, 4840], [-3605, 4750], [-3596, 4645], [-3586, 4473],
+        [-3587, 4400], [-3612, 4365], [-3606, 4260], [-3586, 4145],
+        [-3560, 3973],
+      ]])[0];
+      LMK.put(matGolfRough, ext([golfCourseBaseRing], 0.040, 0.122), -1);
+
+      /* Deeper shaded emerald forest-floor strips beneath central inter-fairway wooded spines (organic aerial depth!) */
+      for (const spine of [
+        [[-3475, 3920], [-3440, 3920], [-3468, 4330], [-3505, 4330]],
+        [[-3372, 3930], [-3338, 3930], [-3360, 4465], [-3396, 4465]],
+        [[-3292, 3915], [-3266, 3915], [-3258, 4510], [-3288, 4510]],
+        [[-3568, 4410], [-3530, 4410], [-3555, 4865], [-3590, 4865]],
+      ]) {
+        LMK.put(matGolfUnder, ext([orient([spine])[0]], 0.080, 0.129), -1);
+      }
+
+      /* North ACTA Brasserie & Patal Senayan Creekside Parkland Base (strictly clear of Kali Grogol, sits at y=0.153 above bare ground!) */
+      const actaParkEastRing = orient([[
+        [-3362, 3622], [-3264, 3622], [-3264, 3850], [-3274, 3860], [-3360, 3864], [-3360, 3802], [-3364, 3748],
+      ]])[0];
+      LMK.put(matGolfRough, ext([actaParkEastRing], 0.040, 0.153), -1);
+      const actaParkWestRing = orient([[
+        [-3466, 3626], [-3396, 3626], [-3392, 3740], [-3402, 3800], [-3452, 3700],
+      ]])[0];
+      LMK.put(matGolfRough, ext([actaParkWestRing], 0.040, 0.153), -1);
+
+      /* GBK Madya East Parkland Base (East of Jl. Asia Afrika z = 3645..3952 -> eliminates huge bare grey concrete opposite ACTA/Golf!) */
+      const gbkMadyaParkRing = orient([[
+        [-3224, 3645], [-3142, 3645], [-3142, 3952], [-3226, 3952],
+      ]])[0];
+      LMK.put(matGolfRough, ext([gbkMadyaParkRing], 0.040, 0.153), -1);
+      for (let gx = -3216, gi = 0; gx <= -3152; gx += 16, gi++) {
+        for (let gz = 3662; gz <= 3938; gz += 18) {
+          /* Strictly skip GBK Madya running track + west grandstand roof footprint (x > -3194, z = 3685..3935 -> ZERO roof trees!) */
+          if (gx > -3194 && gz > 3685 && gz < 3935) continue;
+          const jx = ((gx * 7 + gz * 11) % 7) - 3;
+          const jz = ((gx * 13 + gz * 5) % 7) - 3;
+          pushProtTree(gx + jx, gz + jz, [0, 6, 11, 1, 3][(gi + Math.round(gz)) % 5], 1.12, 0.75);
+          putBush(gx + jx + 2.5, gz + jz - 2.0, 2.8, 1.85, 2.7, gi + Math.round(gz), 0.22);
+        }
+      }
+      /* Massive roadside bush wall along East side of Jl. Asia Afrika framing GBK Madya (z = 3650..3945) */
+      for (let gz = 3652, k = 0; gz <= 3946; gz += 5.5, k++) {
+        if (Math.abs(gz - 3862) < 16) continue; // intersection opposite Jl. Patal Senayan
+        putBush(-3223.5, gz, 3.0 + (k % 3) * 0.6, 1.95 + (k % 2) * 0.6, 3.3 + (k % 3) * 0.5, k, 0.22, k % 11 === 0);
+        if (k % 3 === 0) pushProtTree(-3222.0, gz, k % 2 === 0 ? 6 : 11, 1.14, 0.75);
+      }
+
+      /* Fairmont / GBK Madya Triangle Parkland Base (East of Jl. Asia Afrika z = 3948..4132) */
+      const fairmontTriRing = orient([[
+        [-3228, 3955], [-3150, 3955], [-3150, 4092], [-3175, 4128], [-3224, 4128],
+      ]])[0];
+      LMK.put(matGolfRough, ext([fairmontTriRing], 0.040, 0.146), -1);
+    }
     const pointInPoly = (px, pz, poly) => {
       let inside = false;
       for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -278,14 +447,32 @@ export function initJakselIconicVenues(ctx) {
       [-3342, 4652, 13, 24,  0.08], /* Kolam Resor Country Club persis barat Cork&Screw */
     ];
     for (const [px, pz, rx, rz, ang] of pondSpots) {
+      /* Natural stone/earth bank rim + deeper reflective tropical golf lake + dense riparian shrubs */
+      const gRim = new THREE.CylinderGeometry(1, 1, 0.12, 24);
+      gRim.scale(rx + 1.4, 1, rz + 1.4); gRim.rotateY(ang); gRim.translate(px, 0.132, pz);
+      LMK.put(matGolfUnder, gRim, -1);
       const gP = new THREE.CylinderGeometry(1, 1, 0.16, 24);
-      gP.scale(rx, 1, rz); gP.rotateY(ang); gP.translate(px, 0.148, pz);
+      gP.scale(rx, 1, rz); gP.rotateY(ang); gP.translate(px, 0.150, pz);
       LMK.put(matGolfWater, gP, -1);
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * Math.PI * 2;
-        const sx = px + Math.cos(a) * (rx + 2.2), sz = pz + Math.sin(a) * (rz + 2.2);
-        if (sx > -3324 || isInsideDrvRange(sx, sz)) continue;
-        window.__EXTRA_SHRUBS.push([sx, 0.20, sz, a, 1.45, 0.92, 1.35, 0.18, 0.54, 0.22]);
+      const nSh = 16;
+      for (let k = 0; k < nSh; k++) {
+        const a = (k / nSh) * Math.PI * 2 + ang * 0.5;
+        const sx = px + Math.cos(a) * (rx + 1.8), sz = pz + Math.sin(a) * (rz + 1.8);
+        if (sx > -3322 || isInsideDrvRange(sx, sz)) continue;
+        putBush(sx, sz, 1.85 + (k % 3) * 0.45, 1.15 + (k % 2) * 0.45, 1.75 + (k % 3) * 0.35, k, 0.20, k % 7 === 0);
+      }
+    }
+    /* Render OSM North Lakes (w403736631 right south of ACTA Brasserie + w403736630) cleanly ABOVE w504950093 green! */
+    for (const nWid of ['w403736631', 'w403736630']) {
+      const rw = findRec(nWid);
+      if (rw && rw.r) {
+        const rgW = orient([pts2(rw.r[0])])[0];
+        LMK.put(matGolfUnder, ext([scaleRing(rgW, 1.06)], 0.130, 0.168), -1);
+        LMK.put(matGolfWater, ext([rgW], 0.155, 0.184), -1);
+        for (let k = 0; k < rgW.length; k += Math.max(1, Math.floor(rgW.length / 12))) {
+          const [bx, bz] = rgW[k];
+          putBush(bx, bz, 2.2, 1.45, 2.1, k, 0.22);
+        }
       }
     }
     /* Jembatan kayu golf cart melintasi kolam Country Club (-3342, 4652) */
@@ -373,9 +560,9 @@ export function initJakselIconicVenues(ctx) {
       }
     };
     const roadRecs = REC.r || [];
-    for (const cid of ['w403736638', 'w403736639']) {
+    for (const cid of ['w403736638', 'w403736639', 'w403736637', 'w403736644', 'w1078087925', 'w403736633']) {
       const rr = roadRecs.find(x => x.id === cid);
-      if (rr && rr.p) buildCartRibbon(pts2(rr.p), 2.7, 0.19);
+      if (rr && rr.p) buildCartRibbon(pts2(rr.p), cid.startsWith('w403736638') || cid.startsWith('w403736639') ? 2.7 : 2.3, 0.19);
     }
     /* Jalur cart path selatan dari Clubhouse menyeberang Kali Grogol menuju fairway Simprug (persis Image #2 bawah-kiri!) */
     buildCartRibbon([
@@ -452,15 +639,63 @@ export function initJakselIconicVenues(ctx) {
       const matCorkSign = makeSign('corkScrewSign', 'CORK&SCREW', 'COUNTRY CLUB · SENAYAN GOLF', '#2b211a', '#f6eee0', '#c89b54', 1024, 224);
       putArchSign(matCorkSign, 13.5, 2.3, frame(-3263.4, 4680.8, 0), 0, 0, 8.6, Math.PI * 0.5);
       putArchSign(matCorkSign, 13.5, 2.3, frame(-3311.4, 4680.8, 0), 0, 0, 8.6, -Math.PI * 0.5);
-      /* Palem resor & semak frangipani mengelilingi Cork&Screw */
+      /* Palem resor & semak frangipani mengelilingi Cork&Screw (protMode = 2 -> 100% rendered!) */
       for (const [tx, tz, sp] of [
         [-3260, 4660, 3], [-3260, 4702, 3], [-3278, 4658, 11], [-3298, 4658, 3],
         [-3282, 4705, 11], [-3302, 4706, 3], [-3322, 4654, 3], [-3322, 4708, 3],
-      ]) pushTree(tx, tz, sp);
+      ]) pushProtTree(tx, tz, sp, 1.06, 0.70);
       for (const [sx, sz] of [
         [-3260, 4668], [-3260, 4694], [-3276, 4661], [-3294, 4661], [-3276, 4701], [-3296, 4701],
-      ]) window.__EXTRA_SHRUBS.push([sx, 0.24, sz, 0.4, 1.55, 1.0, 1.45, 0.22, 0.56, 0.24]);
+      ]) putBush(sx, sz, 2.25, 1.45, 2.15, Math.round(sz), 0.24);
       void cxC; void czC;
+    }
+
+    /* ========================================================================
+       2A-EXT) CORK&SCREW / PANIN TOWER EXECUTIVE VALET COURTYARD (w458184109,
+               x: -3323..-3260.5, z: 4706.5..4741.0)
+               Transforms bare grey parking concrete into landscaped tropical
+               country-club valet court: 2 palm planter islands, 14 painted bays,
+               9 parked luxury sedans, timber-glass valet booth, bollards & walkway!
+       ======================================================================== */
+    {
+      const fVal = frame(-3292.0, 4724.0, 0);
+      /* Warm dark-andesite valet court surface + granite curb border + pedestrian timber-stone link to Cork&Screw */
+      LMK.put(matAndesite, box(fVal, 0, 0, 0.10, 61.5, 0.12, 33.5), -1);
+      LMK.put(stoneLM,     box(frame(-3288.0, 4707.5, 0), 0, 0, 0.18, 44.0, 0.12, 3.6), -1);
+      /* 2 Landscaped Tropical Planter Islands dividing the valet lanes */
+      for (const [iz, pCols] of [[4716.8, [-3314, -3302, -3290, -3278]], [4731.2, [-3314, -3302, -3290, -3278]]]) {
+        LMK.put(stoneLM,     box(frame(-3296.0, iz, 0), 0, 0, 0.18, 44.0, 0.34, 3.2), -1);
+        LMK.put(matGolfFair, box(frame(-3296.0, iz, 0), 0, 0, 0.44, 42.8, 0.12, 2.4), -1);
+        for (let k = 0; k < pCols.length; k++) {
+          pushProtTree(pCols[k], iz, k % 2 === 0 ? 3 : 11, 1.04, 0.65);
+          LMK.put(matArtCharc, cyl(pCols[k] + 5.5, iz, 0.46, 0.88, 0.08, 0.07, 6), -1);
+          LMK.put(lbGlow,      cyl(pCols[k] + 5.5, iz, 1.30, 0.15, 0.09, 0.09, 6), -1);
+        }
+        for (let bx = -3316; bx <= -3276; bx += 3.8) {
+          putBush(bx, iz, 1.85, 1.15, 1.65, Math.round(bx + iz), 0.48, Math.round(bx) % 19 === 0);
+        }
+      }
+      /* 14 Crisp Painted Valet Bays + 9 Parked Luxury Sedans/SUVs */
+      const carMats = [matCarObsid, matCarPearl, matCarSilv, matCarNavy, matCarObsid, matCarPearl, matCarObsid, matCarSilv, matCarNavy];
+      let ci = 0;
+      for (const [rz, yaw] of [[4711.6, Math.PI * 0.5], [4724.0, Math.PI * 0.5], [4736.6, -Math.PI * 0.5]]) {
+        for (let bx = -3316; bx <= -3278; bx += 6.2) {
+          LMK.put(matWhiteClean, box(frame(bx - 1.5, rz, 0), 0, 0, 0.21, 0.12, 0.02, 4.6), -1);
+          if ((Math.round(bx + rz) % 3) !== 0 && ci < carMats.length) {
+            putParkCar(bx + 1.4, rz, yaw, carMats[ci++], 0.20);
+          }
+        }
+      }
+      /* Timber-and-Glass Valet Pergola Booth & Monument Sign near East Entry (-3265.5, 4724) */
+      const fBooth = frame(-3266.0, 4724.0, 0);
+      LMK.put(matAndesite, box(fBooth, 0, 0, 0.18, 4.4, 0.20, 6.2), -1);
+      LMK.put(matTeakClub, box(fBooth, 0, 0, 0.36, 3.2, 2.75, 4.2), -1);
+      LMK.put(matClubGlow, box(fBooth, 0.3, 0, 1.15, 2.8, 1.55, 3.6), -1);
+      LMK.put(matBaliRoof, box(fBooth, 0, 0, 3.10, 5.2, 0.48, 7.2), -1);
+      LMK.put(lbGlow,      box(fBooth, 0, 0, 2.98, 4.0, 0.12, 5.6), -1);
+      putSeatBench(frame(-3276.0, 4707.5, 0), 0, 0, 0.28, 2.4, 1);
+      putSeatBench(frame(-3296.0, 4707.5, 0), 0, 0, 0.28, 2.4, 1);
+      putSortBins(-3270.0, 4707.5, 0, 0.28);
     }
 
     /* ========================================================================
@@ -494,37 +729,106 @@ export function initJakselIconicVenues(ctx) {
       for (const [tx, tz, sp] of [
         [-3334, 4496, 3], [-3334, 4544, 3], [-3352, 4484, 11], [-3386, 4484, 3],
         [-3352, 4556, 11], [-3386, 4556, 3], [-3408, 4504, 3], [-3408, 4538, 3],
-      ]) pushTree(tx, tz, sp);
+      ]) pushProtTree(tx, tz, sp, 1.08, 0.70);
+      /* The MAJ Arrival Roundabout Planter, Monument Sign, Warm Drive Bollards & 6 Golf Carts */
+      LMK.put(matAndesite, cyl(-3316.0, 4522.0, 0.14, 0.36, 5.4, 5.2, 20), -1);
+      LMK.put(matGolfFair, cyl(-3316.0, 4522.0, 0.46, 0.14, 4.6, 4.6, 20), -1);
+      pushProtTree(-3316.0, 4522.0, 3, 1.15, 0.60);
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2;
+        putBush(-3316.0 + Math.cos(a) * 3.1, 4522.0 + Math.sin(a) * 3.1, 1.65, 1.05, 1.55, k, 0.52, k % 3 === 0);
+      }
+      /* Low granite landmark wall at Senayan Golf entry (-3266, 4534) */
+      LMK.put(matAndesite, box(frame(-3266.5, 4533.0, 0), 0, 0, 0.16, 1.4, 2.2, 7.6), -1);
+      const matGolfGateSgn = makeSign('senGolfGateSign', 'SENAYAN GOLF CLUB', 'THE MAJ SENAYAN · JAKARTA', '#1b2e22', '#f7f1e0', '#c8a048', 1024, 200);
+      putArchSign(matGolfGateSgn, 6.8, 1.35, frame(-3265.7, 4533.0, 0), 0, 0, 1.35, Math.PI * 0.5);
+      /* 6 Staged Golf Carts beside Clubhouse Porte-Cochere & Cart Staging Deck */
+      for (let g = 0; g < 6; g++) {
+        putGolfCart(-3342.0 - (g % 2) * 3.2, 4552.0 + Math.floor(g / 2) * 3.8, g % 2 === 0 ? 0.12 : -0.08, 0.22);
+      }
+      for (let dx = -3328; dx <= -3268; dx += 10) {
+        LMK.put(matArtCharc, cyl(dx, 4538.0, 0.18, 0.90, 0.08, 0.07, 6), -1);
+        LMK.put(lbGlow,      cyl(dx, 4538.0, 1.04, 0.14, 0.09, 0.09, 6), -1);
+        LMK.put(matArtCharc, cyl(dx, 4546.5, 0.18, 0.90, 0.08, 0.07, 6), -1);
+        LMK.put(lbGlow,      cyl(dx, 4546.5, 1.04, 0.14, 0.09, 0.09, 6), -1);
+      }
     }
 
     /* ========================================================================
-       2C) KORIDOR BOULEVARD MEWAH JL. ASIA AFRIKA (z=4460..4975) + JALAN SAMPING SENAYAN CITY!
-           100% PAKAI ctx.state.EXTRA_TREES (protMode = 2) AGAR NOL POHON TERHAPUS worstBld()!
-           1) Pulau Median Pagar Tanaman & Palem Tinggi Depan Plaza Senayan (x = -3213.5, z = 4505..4772, 1:1 Photo #3 & #5!)
-           2) Trotoar & Verge Hijau Sisi Barat Jl. Asia Afrika (Senayan Golf & Forecourt Senayan City x = -3258.5, 1:1 Photo #2!)
-           3) Trotoar & Median Pohon Sisi Timur Jl. Asia Afrika (STC Senayan & Plaza Senayan x = -3220.5)
-           4) JALAN SAMPING SENAYAN CITY (Koridor Selatan SCTV / Valet z=4930..4978 persis jalan kiri Photo #2!,
-              Koridor Utara z=4748 & Barat x=-3456 — lengkap dengan pohon palem, ketapang, lampu bulevar, & kanstin granit!)
+       2B-EXT) ACTA BRASSERIE (w1516167271, own:true! x: -3350..-3328.5, z: 3661..3679)
+               & PATAL SENAYAN CREEKSIDE GARDEN (persis bagian atas citra satelit Alex!)
+               Contemporary tropical teak-charcoal-glass dining pavilion + outdoor
+               parasol garden terrace + lakeside wooden deck + lush riparian forest!
        ======================================================================== */
     {
-      ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
-      const pushProtTree = (x, z, sp, sc = 0.96, rPad = 0.95) => {
-        ctx.state.EXTRA_TREES.push([x, z, sp, sc, rPad, 2]);
-      };
+      const rActa = findRec('w1516167271');
+      if (rActa && rActa.r) {
+        const rgA = orient([pts2(rActa.r[0])])[0];
+        LMK.put(matDjpStone, ext([rgA], -0.15, 1.05), -1);
+        LMK.put(matClubGlow, ext([safeInset(rgA, 0.35)], 1.05, 6.2), -1);
+        LMK.put(matArtCharc, ext([scaleRing(rgA, 1.04)], 6.0, 6.75), -1);
+        LMK.put(matBaliRoof, polyLimasan(scaleRing(rgA, 1.12), 6.70, 2.75, 0.35, 3.2, 4), -1);
+        LMK.put(lbGlow,      ext([scaleRing(rgA, 1.01)], 5.75, 5.95), -1);
+        for (const e of edges(rgA, 5)) {
+          const nC = Math.max(3, Math.floor(e.l / 3.2));
+          for (let k = 0; k <= nC; k++) LMK.put(matTeakClub, box(e.fr, (k / nC) * e.l, -0.22, 1.0, 0.20, 5.1, 0.34), -1);
+        }
+        const matActaSign = makeSign('actaBrassSign', 'ACTA BRASSERIE', 'SENAYAN PARK · ALL-DAY TROPICAL DINING', '#1d2420', '#f6f0e2', '#c8a050', 1024, 210);
+        putArchSign(matActaSign, 11.5, 1.9, frame(-3327.6, 3670.0, 0), 0, 0, 6.3, Math.PI * 0.5);
+        putArchSign(matActaSign, 11.5, 1.9, frame(-3339.2, 3680.2, 0), 0, 0, 6.3, 0);
+      }
+      /* Outdoor Garden Dining Terrace (timber deck + 5 cream parasols + teak tables + warm bollards!) */
+      const fTerr = frame(-3324.0, 3682.0, -0.18);
+      LMK.put(matAndesite, box(fTerr, 0, 0, 0.14, 15.5, 0.24, 18.0), -1);
+      LMK.put(woodLM,      box(fTerr, 0, 0, 0.36, 14.4, 0.16, 16.8), -1);
+      for (const [pu, pv] of [[-4.2, -5.0], [3.2, -5.0], [-4.2, 1.2], [3.2, 1.2], [-0.5, 6.2]]) {
+        const [ux, uz] = fTerr.P(pu, pv);
+        LMK.put(matTeakClub,   cyl(ux, uz, 0.50, 2.45, 0.05, 0.04, 6), -1);
+        LMK.put(matWhiteClean, cyl(ux, uz, 2.80, 0.52, 1.75, 0.16, 10), -1);
+        LMK.put(matTeakClub,   cyl(ux, uz, 0.50, 0.74, 0.68, 0.65, 8), -1);
+        LMK.put(lbGlow,        new THREE.SphereGeometry(0.14, 6, 6).translate(ux, 2.72, uz), -1);
+      }
+      /* Wooden Lakeside Viewing Deck overlooking North Pond w403736631 (-3312, 3765) */
+      const fDkN = frame(-3326.0, 3766.0, 0.22);
+      LMK.put(woodLM,      box(fDkN, 0, 0, 0.24, 12.0, 0.22, 5.2), -1);
+      LMK.put(matTeakClub, box(fDkN, 0, -2.4, 0.45, 11.6, 0.85, 0.14), -1);
+      putSeatBench(fDkN, -2.5, -1.6, 0.44, 2.2, 1);
+      putSeatBench(fDkN,  2.5, -1.6, 0.44, 2.2, 1);
+      putSortBins(-3333.5, 3762.0, 0.22, 0.20);
+      /* Riparian & Forest Canopy surrounding ACTA Brasserie, w403736629 Forest & Kali Grogol North Bank */
+      const actaTrees = [
+        [-3362, 3656, 0], [-3375, 3672, 6], [-3360, 3688, 1], [-3344, 3696, 11],
+        [-3322, 3654, 3], [-3304, 3652, 6], [-3286, 3660, 11], [-3278, 3682, 3],
+        [-3378, 3714, 0], [-3366, 3740, 6], [-3356, 3770, 1], [-3352, 3798, 11],
+        [-3358, 3826, 6], [-3342, 3846, 3], [-3312, 3844, 11], [-3286, 3838, 6],
+        [-3276, 3802, 3], [-3274, 3754, 11], [-3276, 3712, 3],
+      ];
+      for (let i = 0; i < actaTrees.length; i++) {
+        const [tx, tz, sp] = actaTrees[i];
+        pushProtTree(tx, tz, sp, 1.06 + (i % 3) * 0.12, 0.70);
+        putBush(tx + 2.4, tz - 1.8, 2.6 + (i % 3) * 0.6, 1.7 + (i % 2) * 0.5, 2.5 + (i % 3) * 0.5, i, 0.22, i % 6 === 0);
+      }
+    }
+
+    /* ========================================================================
+       2C) KORIDOR BOULEVARD MEWAH JL. ASIA AFRIKA (z=3640..4975), MASSIVE
+           ROADSIDE BUSH WALL (SENAYAN CITY -> CORK&SCREW -> SENAYAN GOLF ->
+           JL. PATAL SENAYAN) + PUBLIC STREETSCAPE & BUS STOP SHELTERS!
+       ======================================================================== */
+    {
 
       /* A) PULAU MEDIAN PAGAR TANAMAN HIJAU & PALEM DEPAN PLAZA SENAYAN (x = -3213.5, bebas Jl. Asia Afrika -3224 & Driveway -3203!) */
       for (const [zA, zB] of [[4506.0, 4590.0], [4608.0, 4628.0], [4648.0, 4716.0], [4732.0, 4770.0]]) {
         const zM = (zA + zB) * 0.5, zL = zB - zA;
         LMK.put(matAndesite, box(frame(-3213.5, zM, 0), 0, 0, 0.08, 4.4, 0.28, zL), -1);
         LMK.put(matGolfFair, box(frame(-3213.5, zM, 0), 0, 0, 0.34, 3.6, 0.14, zL - 0.8), -1);
-        /* Pagar semak terpangkas rapat 1.2 m (persis hedge hijau depan Plaza Senayan Photo #5!) + tiang bendera putih */
-        for (let zs = zA + 2.5; zs <= zB - 2.5; zs += 4.2) {
-          window.__EXTRA_SHRUBS.push([-3213.5, 0.42, zs, zs * 0.2, 1.55, 1.05, 1.65, 0.17, 0.49, 0.18]);
+        /* Pagar semak lebat berlapis 1.6-2.1 m + tiang bendera putih */
+        for (let zs = zA + 2.2; zs <= zB - 2.2; zs += 3.6) {
+          putBush(-3213.5, zs, 2.25, 1.55, 2.35, Math.round(zs), 0.42, Math.round(zs) % 21 === 0);
         }
         for (let zp = zA + 6.0; zp <= zB - 5.0; zp += 13.5) {
           const idxP = Math.floor(zp / 13.5);
-          /* Kombinasi Palem Raja/Foxtail tinggi & pohon rindang Ketapang/Angsana persis Photo #5! */
-          pushProtTree(-3213.5, zp, idxP % 3 === 1 ? 11 : 3, idxP % 3 === 1 ? 0.96 : 1.08, 0.80);
+          pushProtTree(-3213.5, zp, idxP % 3 === 1 ? 11 : 3, idxP % 3 === 1 ? 1.02 : 1.14, 0.80);
           if (idxP % 2 === 0) {
             LMK.put(matWhiteClean, cyl(-3211.2, zp + 4.0, 0.20, 6.2, 0.07, 0.05, 6), -1);
             LMK.put(matWhiteClean, box(frame(-3211.2, zp + 4.0, 0), 0, 0.45, 3.2, 0.08, 2.6, 0.72), -1);
@@ -532,9 +836,145 @@ export function initJakselIconicVenues(ctx) {
         }
       }
 
-      /* B) TROTOAR GRANIT & DERETAN POHON JL. ASIA AFRIKA SISI BARAT (Senayan Golf & Forecourt Senayan City x=-3258.5) & TIMUR (x=-3221.0) */
-      LMK.put(stoneLM, box(frame(-3258.5, 4765.0, 0), 0, 0, 0.08, 4.6, 0.14, 330.0), -1);
-      LMK.put(stoneLM, box(frame(-3220.5, 4845.0, 0), 0, 0, 0.08, 4.6, 0.14, 155.0), -1);
+      /* B) GRANITE SIDEWALK PROMENADE (FULL LENGTH z=3888..4950) & MASSIVE 3-TIER ROADSIDE BUSH WALL! */
+      LMK.put(stoneLM, box(frame(-3257.5, 4765.0, 0), 0, 0, 0.08, 5.2, 0.14, 335.0), -1);
+      LMK.put(stoneLM, box(frame(-3220.5, 4845.0, 0), 0, 0, 0.08, 4.8, 0.14, 165.0), -1);
+      /* Continuous granite sidewalk segments curving along Jl. Asia Afrika North (z = 3888..4600, both West & East!) */
+      for (let zs = 3895; zs < 4600; zs += 22) {
+        const zMid = zs + 11;
+        const wx0 = asiaAfrikaWestX(zs), wx1 = asiaAfrikaWestX(zs + 22);
+        const ex0 = asiaAfrikaEastX(zs), ex1 = asiaAfrikaEastX(zs + 22);
+        const angW = Math.atan2(wx1 - wx0, 22), angE = Math.atan2(ex1 - ex0, 22);
+        LMK.put(stoneLM, box(frame((wx0 + wx1) * 0.5 + 1.4, zMid, -angW), 0, 0, 0.08, 3.8, 0.14, 23.2), -1);
+        if (Math.abs(zMid - 4253) > 20 && Math.abs(zMid - 4148) > 24) {
+          LMK.put(stoneLM, box(frame((ex0 + ex1) * 0.5 - 1.0, zMid, -angE), 0, 0, 0.08, 3.8, 0.14, 23.2), -1);
+        }
+      }
+
+      /* B1) MASSIVE 3-TIER ROADSIDE TROPICAL BUSH WALL — RIGHT BESIDE SENAYAN CITY (z=4756..4932) ->
+             CORK&SCREW (z=4658..4742) -> FULL SENAYAN GOLF PERIMETER (z=3888..4658) -> ACTA NORTH (z=3640..3852)!
+             Skips ONLY verified vehicle driveway mouths! */
+      let bwIdx = 0;
+      for (let z = 3642; z <= 4932; z += 4.6) {
+        /* Skip exact road crossings & vehicle entrances:
+           - Jl. Patal Senayan intersection (3852..3887)
+           - The MAJ / Senayan Golf main entrance (4532..4566)
+           - Cork&Screw entry (4668..4690) & valet/north road entry (4734..4755)
+           - Senayan City main drop-off mouth (4808..4851) */
+        const skipEntrance =
+          (z >= 3852 && z <= 3887) ||
+          (z >= 4532 && z <= 4566) ||
+          (z >= 4668 && z <= 4690) ||
+          (z >= 4734 && z <= 4755) ||
+          (z >= 4808 && z <= 4851);
+        if (skipEntrance) { bwIdx++; continue; }
+
+        const bxEdge = asiaAfrikaWestX(z);
+        const hVar = ((bwIdx * 17) % 7) / 6; // deterministic 0..1 organic variation
+        const isSenayanCity = z >= 4756;
+        const isGolfPerim   = z >= 3888 && z < 4658;
+
+        if (isSenayanCity) {
+          /* BESIDE SENAYAN CITY: Lush raised granite planter curb + MASSIVE 2-tier dense roadside bush wall
+             sitting 100% clear of service lanes w1232203871 (-3255), w1503119101 (-3270.5) & w1043601093 (-3265.5)
+             so ZERO bushes get culled by roadNear() — PLUS towering foundation bushes hugging Senayan City's East terrace! */
+          if (z < 4808) {
+            /* North wing beside Panin Tower & Senayan City NE (clear pocket x = -3261.8..-3265.4 + foundation x = -3277..-3281) */
+            if (bwIdx % 2 === 0) LMK.put(matAndesite, box(frame(-3263.5, z, 0), 0, 0, 0.14, 4.6, 0.44, 9.2), -1);
+            putBush(-3262.0, z,        3.3 + hVar * 1.0, 2.2 + hVar * 0.8, 3.8 + hVar * 0.9, bwIdx,     0.48, bwIdx % 8 === 0);
+            putBush(-3265.2, z + 2.2,  3.8 + hVar * 1.1, 2.7 + hVar * 0.9, 4.2 + hVar * 1.0, bwIdx + 3, 0.44);
+            putBush(-3278.5, z + 1.0,  3.6 + hVar * 1.0, 2.4 + hVar * 0.8, 4.0 + hVar * 0.9, bwIdx + 5, 0.28, bwIdx % 10 === 0);
+          } else {
+            /* South wing beside Senayan City SE & SCTV Tower (clear pocket x = -3258.5..-3261.4 + foundation x = -3274..-3279, skip fountain!) */
+            if (bwIdx % 2 === 0) LMK.put(matAndesite, box(frame(-3259.8, z, 0), 0, 0, 0.14, 3.6, 0.44, 9.2), -1);
+            putBush(-3258.8, z,        3.2 + hVar * 0.9, 2.1 + hVar * 0.8, 3.8 + hVar * 0.9, bwIdx,     0.48, bwIdx % 9 === 0);
+            putBush(-3261.2, z + 2.2,  3.6 + hVar * 1.0, 2.6 + hVar * 0.9, 4.2 + hVar * 1.0, bwIdx + 2, 0.44);
+            if (z < 4904) {
+              putBush(-3276.0, z + 1.5, 3.5 + hVar * 1.0, 2.3 + hVar * 0.8, 3.9 + hVar * 0.9, bwIdx + 4, 0.28);
+            }
+          }
+        } else if (isGolfPerim) {
+          /* ALONG SENAYAN GOLF CLUB (770 m continuous!):
+             MASSIVE 3-TIER TROPICAL BUSH WALL (2.0..4.0 m tall!) + low andesite retaining curb + 8.5 m dark golf safety netting! */
+          if (bwIdx % 3 === 0) {
+            LMK.put(matAndesite, box(frame(bxEdge - 1.6, z, 0), 0, 0, 0.12, 0.65, 0.62, 13.8), -1);
+          }
+          /* Tier 1 (curbside dense tropical hedge, 1.8-2.4m tall) */
+          putBush(bxEdge - 2.3, z,       3.0 + hVar * 0.8, 1.85 + hVar * 0.65, 3.6 + hVar * 0.8, bwIdx,     0.22, bwIdx % 11 === 0);
+          /* Tier 2 (MASSIVE towering mid bush wall, 2.6-3.6m tall!) */
+          putBush(bxEdge - 5.0, z + 2.1, 4.1 + hVar * 1.1, 2.75 + hVar * 0.95, 4.6 + hVar * 1.1, bwIdx + 2, 0.22);
+          /* Tier 3 (deep jungle thicket understory behind fence, 3.1-4.2m tall!) */
+          if (bwIdx % 2 === 0) {
+            putBush(bxEdge - 8.2, z - 1.5, 4.8 + hVar * 1.2, 3.25 + hVar * 0.95, 5.2 + hVar * 1.2, bwIdx + 5, 0.20);
+          }
+          /* Dark Golf Perimeter Safety Netting (8.5 m tall slender charcoal stanchions + translucent mesh) */
+          if (bwIdx % 4 === 0 && z <= 4645) {
+            LMK.put(matArtCharc,     cyl(bxEdge - 3.8, z, 0.14, 8.6, 0.11, 0.08, 6), -1);
+            LMK.put(matGolfPerimNet, box(frame(bxEdge - 3.8, z + 9.2, 0), 0, 0, 0.8, 0.10, 7.8, 18.4), -1);
+          }
+        } else {
+          /* Cork&Screw frontage & ACTA North roadside edge: lush 2-tier roadside bush wall! */
+          putBush(bxEdge - 2.2, z,       2.9 + hVar * 0.8, 1.85 + hVar * 0.65, 3.4 + hVar * 0.9, bwIdx,     0.22, bwIdx % 8 === 0);
+          putBush(bxEdge - 4.8, z + 2.0, 3.6 + hVar * 1.0, 2.45 + hVar * 0.85, 4.0 + hVar * 1.0, bwIdx + 4, 0.22);
+        }
+        bwIdx++;
+      }
+
+      /* B2) JL. PATAL SENAYAN MASSIVE ROADSIDE BUSH WALL (BOTH SIDES x=-3546..-3272, skipping Kali Grogol bridge -3398..-3372!) */
+      for (let x = -3546, k = 0; x <= -3274; x += 5.4, k++) {
+        if (x > -3400 && x < -3370) continue; // Kali Grogol bridge span
+        const tP = (x + 3550) / 278;
+        const zSouth = 3889.0 - tP * 7.5; // south edge hugging Senayan Golf North fence
+        const zNorth = 3864.5 - tP * 8.5; // north edge hugging ACTA park (east of kampung x > -3400)
+        const hV = ((k * 13) % 5) / 4;
+        putBush(x, zSouth + 2.2, 3.3 + hV * 1.0, 2.1 + hV * 0.8, 3.0 + hV * 0.8, k,     0.22, k % 10 === 0);
+        putBush(x, zSouth + 5.2, 4.2 + hV * 1.1, 2.8 + hV * 0.9, 3.8 + hV * 1.0, k + 3, 0.20);
+        if (k % 3 === 0) pushProtTree(x, zSouth + 4.4, k % 2 === 0 ? 6 : 11, 1.12, 0.75);
+        if (x > -3370) {
+          putBush(x, zNorth - 2.6, 3.1 + hV * 0.9, 2.0 + hV * 0.7, 2.9 + hV * 0.8, k + 2, 0.22);
+          if (k % 3 === 1) pushProtTree(x, zNorth - 5.2, 3, 1.08, 0.75);
+        }
+      }
+      /* Kali Grogol stone bridge parapets on Jl. Patal Senayan (-3396..-3374) */
+      for (const zb of [3866.8, 3878.2]) {
+        LMK.put(matAndesite, box(frame(-3385.0, zb, 0), 0, 0, 0.16, 22.0, 1.05, 0.45), -1);
+        LMK.put(matWhiteClean, box(frame(-3385.0, zb, 0), 0, 0, 1.20, 22.2, 0.14, 0.56), -1);
+      }
+
+      /* B3) JL. ASIA AFRIKA EAST SIDE LUSH HEDGE BORDER (z = 3905..4950, GBK Madya -> Fairmont -> Plaza Senayan -> STC!) */
+      for (let z = 3905, k = 0; z <= 4948; z += 5.5, k++) {
+        const skipE =
+          (z > 4118 && z < 4174) || // Jl. Pintu Satu Senayan
+          (z > 4226 && z < 4282) || // Fairmont main porte-cochere
+          (z > 4458 && z < 4504) || // Plaza Senayan North entry
+          (z > 4590 && z < 4646) || // Plaza Senayan Main entry
+          (z > 4716 && z < 4736) || // Sentral Senayan III entry
+          (z > 4868 && z < 4898);   // STC Senayan entry
+        if (skipE) continue;
+        const ex = asiaAfrikaEastX(z) + 1.8;
+        putBush(ex, z, 2.3 + (k % 3) * 0.45, 1.35 + (k % 2) * 0.45, 2.6 + (k % 3) * 0.4, k, 0.22, k % 12 === 0);
+      }
+
+      /* B4) 3 MODERN JAKARTA GLASS-AND-STEEL BUS STOP SHELTERS + PUBLIC WAYFINDING TOTEMS + CORNER PLAZA! */
+      putBusShelter(-3257.4, 4878.0,  Math.PI * 0.5, 'busSency',   'SENAYAN CITY · JL. ASIA AFRIKA');
+      putBusShelter(-3219.8, 4688.0, -Math.PI * 0.5, 'busPlazaS',  'PLAZA SENAYAN · SENTRAL SENAYAN');
+      putBusShelter(-3260.2, 4385.0,  Math.PI * 0.5, 'busSenGolf', 'SENAYAN GOLF · FAIRMONT');
+      /* Illuminated Jakarta City Wayfinding Totems + Dual Sorting Bins at Key Pedestrian Crossings */
+      for (const [tx, tz, yaw] of [
+        [-3257.2, 4838.0, Math.PI * 0.5], [-3256.8, 4663.0, Math.PI * 0.5],
+        [-3256.5, 4526.0, Math.PI * 0.5], [-3264.5, 4240.0, Math.PI * 0.5],
+        [-3267.5, 3896.0, Math.PI * 0.25], [-3220.4, 4784.0, -Math.PI * 0.5],
+      ]) {
+        putWayfindingTotem(tx, tz, yaw);
+        putSortBins(tx, tz + 2.8, yaw, 0.20);
+      }
+      /* Patal Senayan x Jl. Asia Afrika Corner Pocket Plaza Landmark Wall (-3272, 3896) */
+      LMK.put(stoneLM,     box(frame(-3271.5, 3896.5, -0.35), 0, 0, 0.14, 9.5, 0.22, 6.5), -1);
+      LMK.put(matAndesite, box(frame(-3273.5, 3898.0, -0.35), 0, 0, 0.34, 6.8, 1.85, 0.95), -1);
+      const matPatalSgn = makeSign('patalCornerSign', 'SENAYAN · ASIA AFRIKA', 'SENAYAN GOLF & GBK PRECINCT', '#182b24', '#f7f1e0', '#d4a644', 1024, 196);
+      putArchSign(matPatalSgn, 6.2, 1.15, frame(-3273.0, 3897.2, -0.35), 0, 0, 1.32, 0);
+      putSeatBench(frame(-3269.5, 3895.0, -0.35), 0, 0, 0.34, 2.4, 1);
+
       /* 3 Zebra Cross & Pulau Median Penyeberangan Utama (Plaza Senayan <-> Cork&Screw & Senayan City <-> STC/Plaza Senayan) */
       for (const [zc, medX] of [[4668.0, -3235.0], [4784.0, -3234.8], [4834.0, -3238.5]]) {
         for (let sx = medX - 11.5; sx <= medX + 11.5; sx += 3.0) {
@@ -547,26 +987,32 @@ export function initJakselIconicVenues(ctx) {
           LMK.put(lbGlow,      cyl(medX, zc + dz, 1.18, 0.14, 0.13, 0.13, 6), -1);
         }
       }
-      /* Deretan pohon terproteksi & bollard hangat sepanjang Jl. Asia Afrika (z = 4505..4955) */
-      const blvdSpecies = [3, 11, 3, 0, 3, 11, 13, 3];
+      /* Raised Granite Planter & Trimmed Green Hedge along Jl. Asia Afrika Central Median (z = 4560..4925, skipping crosswalks!) */
+      for (const [za, zb, mx] of [[4560, 4656, -3235.0], [4678, 4772, -3235.0], [4795, 4822, -3236.5], [4846, 4922, -3239.2]]) {
+        const zm = (za + zb) * 0.5, zl = zb - za;
+        LMK.put(matAndesite, box(frame(mx, zm, 0), 0, 0, 0.14, 2.1, 0.30, zl), -1);
+        LMK.put(matGolfFair, box(frame(mx, zm, 0), 0, 0, 0.40, 1.5, 0.10, zl - 1.0), -1);
+        for (let z = za + 2.5; z <= zb - 2.5; z += 4.2) {
+          putBush(mx, z, 1.65, 0.92, 2.25, Math.round(z), 0.46, Math.round(z) % 25 === 0);
+        }
+      }
+      /* Deretan pohon terproteksi, bangku, tempat sampah & bollard hangat sepanjang Jl. Asia Afrika (z = 4505..4955) */
+      const blvdSpecies = [3, 11, 3, 0, 3, 11, 6, 3];
       let bi = 0;
       for (let z = 4508; z <= 4952; z += 15) {
         const sp = blvdSpecies[bi % blvdSpecies.length];
-        /* Sisi Barat Jl. Asia Afrika (-3258.5: Senayan Golf -> Cork&Screw -> Forecourt Senayan City — skip mulut drop-off!) */
-        const skipW = (z > 4818 && z < 4852) || (z > 4668 && z < 4694) || (z > 4742 && z < 4760);
+        const skipW = (z > 4808 && z < 4852) || (z > 4668 && z < 4694) || (z > 4736 && z < 4760);
         if (!skipW) {
           const wx = z > 4820 ? -3259.5 : -3256.5;
-          pushProtTree(wx, z, sp, sp === 3 ? 1.06 : 0.94, 0.85);
+          pushProtTree(wx, z, sp, sp === 3 ? 1.12 : 1.02, 0.85);
           LMK.put(matAndesite, box(frame(wx, z, 0), 0, 0, 0.18, 2.2, 0.30, 2.2), -1);
-          window.__EXTRA_SHRUBS.push([wx, 0.44, z + 3.2, bi * 0.7, 1.25, 0.72, 1.25, 0.18, 0.50, 0.19]);
           LMK.put(matArtCharc, cyl(wx + 2.1, z - 4.5, 0.18, 0.95, 0.10, 0.09, 6), -1);
           LMK.put(lbGlow,      cyl(wx + 2.1, z - 4.5, 1.08, 0.15, 0.11, 0.11, 6), -1);
-          if (bi % 2 === 0 && z >= 4630) putSeatBench(frame(wx + 1.0, z + 4.5, Math.PI * 0.5), 0, 0, 0.22, 2.2, 1);
+          if (bi % 2 === 0 && z >= 4580 && Math.abs(z - 4878) > 10) putSeatBench(frame(wx + 1.0, z + 4.5, Math.PI * 0.5), 0, 0, 0.22, 2.2, 1);
+          if (bi % 4 === 1 && z >= 4600) putSortBins(wx + 1.2, z - 2.0, Math.PI * 0.5, 0.22);
         }
-        /* Sisi Timur Jl. Asia Afrika bagian Selatan (-3220.5: Sentral Senayan III & STC Senayan z = 4780..4950) */
         if (z >= 4778 && z <= 4950 && Math.abs(z - 4882) > 12) {
-          pushProtTree(-3220.2, z, bi % 2 === 0 ? 3 : 11, 0.98, 0.85);
-          window.__EXTRA_SHRUBS.push([-3220.2, 0.38, z + 3.5, bi * 1.1, 1.25, 0.68, 1.25, 0.19, 0.52, 0.20]);
+          pushProtTree(-3220.2, z, bi % 2 === 0 ? 3 : 11, 1.04, 0.85);
         }
         bi++;
       }
@@ -623,12 +1069,16 @@ export function initJakselIconicVenues(ctx) {
           pushProtTree(sx - 3.5, 4976.5, k % 3 === 0 ? 3 : 11, k % 3 === 0 ? 1.10 : 0.96, 0.75);
           window.__EXTRA_SHRUBS.push([sx + 2.2, 0.34, 4976.5, k * 1.4, 1.45, 0.90, 1.40, 0.19, 0.52, 0.20]);
         }
-        /* Sisi Utara jalan akses Senayan City (z = 4743.5, x = -3442..-3272) & Sisi Barat (x = -3456.5, z = 4764..4920) */
-        for (let sx = -3440, k = 0; sx <= -3272; sx += 16, k++) {
-          pushProtTree(sx, 4743.5, k % 2 === 0 ? 11 : 3, 0.96, 0.75);
+        /* Sisi Utara jalan akses Senayan City (z = 4743.5, x = -3442..-3328) & Sisi Barat (x = -3456.5, z = 4764..4920) + dense bush hedge! */
+        for (let sx = -3444, k = 0; sx <= -3328; sx += 14, k++) {
+          pushProtTree(sx, 4743.5, k % 2 === 0 ? 11 : 3, 1.02, 0.75);
+          putBush(sx + 3.2, 4743.2, 2.8, 1.75, 2.5, k, 0.22);
+          putBush(sx - 3.2, 4743.2, 2.5, 1.55, 2.3, k + 2, 0.22);
         }
-        for (let sz = 4766, k = 0; sz <= 4918; sz += 17, k++) {
-          pushProtTree(-3456.5, sz, k % 2 === 0 ? 1 : 11, 0.96, 0.75);
+        for (let sz = 4764, k = 0; sz <= 4920; sz += 14, k++) {
+          pushProtTree(-3456.5, sz, k % 2 === 0 ? 1 : 11, 1.04, 0.75);
+          putBush(-3455.5, sz + 3.5, 2.8, 1.85, 2.9, k, 0.22);
+          putBush(-3455.5, sz - 3.5, 2.6, 1.65, 2.7, k + 3, 0.22);
         }
       }
 
@@ -636,7 +1086,7 @@ export function initJakselIconicVenues(ctx) {
       for (const [tx, tz, sp] of [
         [-3272, 4768, 3], [-3270, 4786, 3], [-3264, 4896, 3], [-3264, 4912, 3],
         [-3278, 4908, 11], [-3286, 4922, 3], [-3302, 4922, 11],
-        [-3196, 4858, 11], [-3196, 4912, 13], [-3298, 5028, 11], [-3342, 5034, 3], [-3392, 5034, 11], [-3436, 5034, 3],
+        [-3196, 4858, 11], [-3196, 4912, 6], [-3298, 5028, 11], [-3342, 5034, 3], [-3392, 5034, 11], [-3436, 5034, 3],
       ]) pushProtTree(tx, tz, sp, 0.98, 0.75);
 
       /* ======================================================================
@@ -666,19 +1116,21 @@ export function initJakselIconicVenues(ctx) {
         }
         return false;
       };
-      /* 1) Dinding pohon lebat pemisah antar-fairway Senayan Golf Club (deterministic jittered grid!) */
-      for (let gx = -3596; gx <= -3270; gx += 13) {
-        for (let gz = 3896; gz <= 4878; gz += 13) {
+      /* 1) Dinding pohon lebat pemisah antar-fairway Senayan Golf Club (Stage-1 protMode=2 -> 100% RENDERED!) */
+      for (let gx = -3596; gx <= -3272; gx += 11.5) {
+        for (let gz = 3896; gz <= 4878; gz += 11.5) {
           /* Hash deterministik agar organik & tidak berbaris kaku seperti grid */
           const h1 = Math.sin(gx * 12.9898 + gz * 78.233) * 43758.5453;
           const h2 = Math.sin(gx * 39.3467 + gz * 11.135) * 24634.6345;
           const f1 = h1 - Math.floor(h1), f2 = h2 - Math.floor(h2);
-          const tx = gx + (f1 - 0.5) * 8.4;
-          const tz = gz + (f2 - 0.5) * 8.4;
-          /* Filter batas luar Senayan Golf (aman dari Jl. Patal Senayan 1 / Simprug Golf 1 / Senayan City) */
-          if (tz > 4748 && tx > -3456) continue;
-          if (tz > 4380 && tx < -3588) continue;
-          if (tz <= 4380 && tx < -3544 && tz < 3940) continue;
+          const tx = gx + (f1 - 0.5) * 7.8;
+          const tz = gz + (f2 - 0.5) * 7.8;
+          /* Filter batas luar Senayan Golf (100% aman dari Jl. Patal Senayan / Simprug / Senayan City / Cork&Screw / Jl. Asia Afrika!) */
+          if (tx > asiaAfrikaWestX(tz) - 4.5) continue;
+          if (tz > 4740 && tx > -3456) continue;
+          if (tz > 4700 && tx > -3328) continue;
+          if (tz > 4380 && tx < -3584) continue;
+          if (tz <= 4380 && tx < -3544 && tz < 3945) continue;
           if (isInsideDrvRange(tx, tz) || isInsideClubOrCork(tx, tz)) continue;
           if (tx > -3372 && tx < -3344 && tz > 4674 && tz < 4724) continue; /* Range House */
           if (distToPolyline(tx, tz, grogolPts) < 10.5) continue;
@@ -689,36 +1141,54 @@ export function initJakselIconicVenues(ctx) {
           }
           if (onFairway) continue;
           const sp = golfSpecies[(gTreeCount + Math.floor(f1 * 7)) % golfSpecies.length];
-          pushTree(tx, tz, sp);
-          if (gTreeCount % 3 === 0) {
-            window.__EXTRA_SHRUBS.push([tx + 2.2, 0.20, tz - 1.8, f2 * 6.28, 1.65, 1.05, 1.55, 0.16, 0.48, 0.19]);
+          const sc = 1.04 + f2 * 0.32;
+          pushProtTree(tx, tz, sp, sc, 0.70);
+          if (gTreeCount % 2 === 0) {
+            putBush(tx + (f1 - 0.5) * 4.2, tz + (f2 - 0.5) * 4.2, 2.5 + f1 * 1.4, 1.55 + f2 * 0.95, 2.4 + f2 * 1.3, gTreeCount, 0.20);
           }
           gTreeCount++;
         }
       }
-      /* 2) Jalur kanopi Jl. Asia Afrika Utara (z=3895..4615, mengikuti kurva ruas jalan asli!) */
-      for (let z = 3900; z <= 4612; z += 18) {
-        const tCurve = Math.max(0, Math.min(1, (z - 4050) / 480));
-        const westX = -3266 + tCurve * 10;
-        const eastX = -3232 + tCurve * 14;
-        const spA = golfSpecies[Math.floor(z / 18) % golfSpecies.length];
-        /* Sisi Barat (tepi lapangan golf) */
-        if (Math.abs(z - 4542) > 16) pushTree(westX - 3.2, z, spA);
-        /* Sisi Timur (tepi GBK / Fairmont / Sentral Senayan — skip mulut porte-cochère Fairmont & Pintu Satu!) */
-        if (Math.abs(z - 4253) > 22 && Math.abs(z - 4148) > 26 && Math.abs(z - 4480) > 16) {
-          pushTree(eastX + 3.5, z + 5, spA === 3 ? 11 : spA);
+      /* 2) Jalur kanopi Jl. Asia Afrika Utara (z=3895..4615, mengikuti kurva ruas jalan OSM asli — protMode=2 + lampu bulevar!) */
+      for (let z = 3900; z <= 4612; z += 15) {
+        const westX = asiaAfrikaWestX(z);
+        const eastX = asiaAfrikaEastX(z);
+        const spA = golfSpecies[Math.floor(z / 15) % golfSpecies.length];
+        /* Sisi Barat (tepi dinding semak Senayan Golf) */
+        if (Math.abs(z - 4549) > 18) {
+          pushProtTree(westX - 3.6, z, spA, 1.08 + (z % 3) * 0.08, 0.75);
+          LMK.put(matArtCharc, cyl(westX + 2.0, z - 4.0, 0.18, 0.92, 0.09, 0.08, 6), -1);
+          LMK.put(lbGlow,      cyl(westX + 2.0, z - 4.0, 1.05, 0.14, 0.10, 0.10, 6), -1);
+          if (Math.floor(z / 15) % 4 === 0 && Math.abs(z - 4385) > 12) {
+            putSeatBench(frame(westX + 0.6, z + 3.5, Math.PI * 0.5), 0, 0, 0.22, 2.2, 1);
+          }
         }
-        /* Median Palem Raja di bagian lurus selatan Fairmont */
-        if (z >= 4340 && z <= 4610 && Math.floor(z / 18) % 2 === 0) {
-          pushTree((westX + eastX) * 0.5, z, 3);
+        /* Sisi Timur (tepi GBK / Fairmont / Sentral Senayan — skip mulut porte-cochère Fairmont & Pintu Satu!) */
+        if (Math.abs(z - 4253) > 26 && Math.abs(z - 4148) > 28 && Math.abs(z - 4480) > 20) {
+          pushProtTree(eastX + 1.8, z + 5, spA === 3 ? 11 : spA, 1.06, 0.75);
+        }
+        /* Median Palem Raja & Lampu Bulevar Lengan Ganda di tengah Jl. Asia Afrika Utara */
+        const medMidX = (westX + eastX) * 0.5;
+        if (z >= 3915 && z <= 4610 && Math.floor(z / 15) % 2 === 0 && Math.abs(z - 4148) > 24 && Math.abs(z - 4549) > 18) {
+          pushProtTree(medMidX, z, 3, 1.12, 0.65);
+        }
+        if (z >= 3920 && z <= 4600 && Math.floor(z / 15) % 3 === 1 && Math.abs(z - 4148) > 24) {
+          const fLm = frame(medMidX, z, 0);
+          LMK.put(matArtCharc, cyl(medMidX, z, 0.18, 8.8, 0.14, 0.10, 8), -1);
+          LMK.put(matArtCharc, box(fLm, 0, 0, 8.95, 3.6, 0.14, 0.14), -1);
+          LMK.put(lbGlow,      box(fLm, -1.65, 0, 8.84, 0.72, 0.12, 0.36), -1);
+          LMK.put(lbGlow,      box(fLm,  1.65, 0, 8.84, 0.72, 0.12, 0.36), -1);
         }
       }
-      /* 3) Hutan taman segitiga utara Fairmont & barat Stadion Baseball (w403720843 + w403720869, Image #2 kanan-atas!) */
-      for (let tx = -3222; tx <= -3156; tx += 13) {
-        for (let tz = 3972; tz <= 4122; tz += 13) {
-          if (tx > -3172 && tz > 4092) continue; /* hindari Jl. Pintu Satu Senayan */
+      /* 3) Hutan taman segitiga utara Fairmont & barat Stadion Baseball (w403720843 + w403720869, protMode=2 + bush understory!) */
+      for (let tx = -3220; tx <= -3156; tx += 12) {
+        for (let tz = 3964; tz <= 4122; tz += 12) {
+          if (tx > -3172 && tz > 4090) continue; /* hindari Jl. Pintu Satu Senayan */
           const jitter = ((tx * 7 + tz * 13) % 5) - 2;
-          pushTree(tx + jitter, tz - jitter * 0.8, golfSpecies[Math.abs(tx + tz) % 6]);
+          pushProtTree(tx + jitter, tz - jitter * 0.8, golfSpecies[Math.abs(tx + tz) % 6], 1.10, 0.70);
+          if ((Math.abs(tx + tz) % 3) === 0) {
+            putBush(tx + jitter + 2.2, tz - jitter * 0.8 + 1.8, 2.6, 1.65, 2.5, Math.abs(tx + tz), 0.22);
+          }
         }
       }
       /* 4) Rimbunan hijau mengelilingi Fairmont, Plaza Senayan, Terra Charge, Parkir Selatan & Sentral Senayan I/II/III */
@@ -737,9 +1207,10 @@ export function initJakselIconicVenues(ctx) {
         [-3028, 4424, 1], [-3002, 4466, 6], [-2986, 4488, 11], [-2962, 4376, 4],
         [-2932, 4380, 6], [-2914, 4474, 1], [-2990, 4364, 11], [-3062, 4416, 6],
       ];
-      for (const [tx, tz, sp] of senayanGroves) {
-        pushTree(tx, tz, sp);
-        window.__EXTRA_SHRUBS.push([tx + 1.5, 0.22, tz + 1.5, tx * 0.1, 1.45, 0.90, 1.45, 0.18, 0.52, 0.20]);
+      for (let i = 0; i < senayanGroves.length; i++) {
+        const [tx, tz, sp] = senayanGroves[i];
+        pushProtTree(tx, tz, sp, 1.06, 0.70);
+        putBush(tx + 1.6, tz + 1.6, 2.2, 1.35, 2.1, i, 0.22);
       }
 
       /* 5) GERBANG PENGECUALIAN POHON FINAL & STERILISASI KLUTER UNTUK trees-wind-bakes.js + street-furniture.js!
@@ -782,9 +1253,10 @@ export function initJakselIconicVenues(ctx) {
         [-3136, 5152, 11], [-3152, 5192, 6], [-3164, 5232, 11], [-3176, 5274, 6], [-3186, 5318, 11], [-3192, 5368, 6],
         [-3188, 5148, 11], [-3204, 5186, 6], [-3216, 5228, 11], [-3226, 5272, 6], [-3236, 5318, 11], [-3242, 5368, 6],
       ];
-      for (const [tx, tz, sp] of bundaranTrees) {
-        pushTree(tx, tz, sp);
-        window.__EXTRA_SHRUBS.push([tx + 1.4, 0.22, tz - 1.2, tx * 0.13, 1.35, 0.82, 1.35, 0.18, 0.52, 0.20]);
+      for (let i = 0; i < bundaranTrees.length; i++) {
+        const [tx, tz, sp] = bundaranTrees[i];
+        pushProtTree(tx, tz, sp, 1.02, 0.70);
+        putBush(tx + 1.4, tz - 1.2, 1.85, 1.10, 1.80, i, 0.22);
       }
 
       ctx.state.SENAYAN_NO_TREE_FN = (x, z) => {

@@ -1276,15 +1276,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
             backing: { mat: matAndesite, depth: 0.42, fid }, label: 'Aston Kartika Grogol',
           });
         });
-        addDet('w156926483', ({ r, fid, ring, scaleR }) => {
-          /* Apartemen Gloria Kyai Tapa (52.5 m) */
-          const H = r.h || 52.5;
-          LMK.put(matUsaTile, ext([scaleR(ring, 1.016)], 0, 8.0), fid);
-          LMK.put(w1SkyGlass, ext([scaleR(ring, 1.008)], 8.0, H - 2.2), fid);
-          for (let y = 11.5; y < H - 2.0; y += 3.5) LMK.put(w1Champ, ext([scaleR(ring, 1.024)], y, y + 0.62), fid);
-          LMK.put(matUsaTile, ext([scaleR(ring, 1.032)], H - 2.2, H + 1.2), fid);
-          LMK.put(matAndesite, ext([scaleR(ring, 0.86)], H + 0.5, H + 1.35), fid);
-        });
+        /* Apartemen Gloria (w156926483) & BNI 46 KC Kyai Tapa (w156926456) dikelola tunggal di roxy-grogol.js (nol duplikasi/z-fighting!) */
         addDet('w518483324', ({ r, fid, ring, scaleR, cx, cz }) => {
           const H = r.h || 12;
           LMK.put(matWhiteClean, ext([scaleR(ring, 1.018)], 0, H - 1.6), fid);
@@ -1296,64 +1288,16 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
             backing: { mat: spbuBlu, depth: 0.34, fid }, label: 'Bank Mandiri Kyai Tapa',
           });
         });
-        for (const [bid, accentM] of [['w156926456', matUsaCanG], ['w156926464', spbuBlu]]) {
-          addDet(bid, ({ r, fid, ring, scaleR }) => {
-            const H = r.h || 16;
-            LMK.put(matUsaTile, ext([scaleR(ring, 1.016)], 0, H - 1.6), fid);
-            LMK.put(w1SkyGlass, ext([scaleR(ring, 1.022)], 3.2, H - 2.4), fid);
-            LMK.put(accentM,    ext([scaleR(ring, 1.030)], H - 1.6, H + 0.6), fid);
-            LMK.put(matAndesite, ext([scaleR(ring, 0.90)], H + 0.1, H + 0.75), fid);
-          });
-        }
+        addDet('w156926464', ({ r, fid, ring, scaleR }) => {
+          const H = r.h || 16;
+          LMK.put(matUsaTile, ext([scaleR(ring, 1.016)], 0, H - 1.6), fid);
+          LMK.put(w1SkyGlass, ext([scaleR(ring, 1.022)], 3.2, H - 2.4), fid);
+          LMK.put(spbuBlu,    ext([scaleR(ring, 1.030)], H - 1.6, H + 0.6), fid);
+          LMK.put(matAndesite, ext([scaleR(ring, 0.90)], H + 0.1, H + 0.75), fid);
+        });
 
-        /* B) 13 Blok Ruko & Komersial Kampus Kyai Tapa (di kavling kosong terverifikasi bebas jalan & bangunan OSM!) */
-        const rukoMats = [matUsaTile, w1Champ, matWhiteClean, matUsaTaupe];
-        const awningMats = [spbuRed, matUsaCanG, spbuBlu, matUsaBrnz, matMaroon];
-        const rukoSlots = [
-          [-4228, -1926, 22, 11.5, 13.5, 0],
-          [-4116, -1962, 22, 11.5, 11.0, 1],
-          [-4116, -1944, 22, 11.5, 14.0, 2],
-          [-3724, -1926, 23, 11.5, 14.2, 0],
-          [-3696, -1926, 23, 11.5, 11.8, 3],
-          [-3668, -1926, 23, 11.5, 14.5, 1],
-          [-3640, -1926, 23, 11.5, 12.4, 2],
-          [-3584, -1962, 24, 12.0, 15.0, 0],
-          [-3444, -1944, 23, 11.5, 13.8, 1],
-          [-3416, -1944, 23, 11.5, 11.6, 3],
-          [-3360, -1944, 23, 11.5, 14.0, 2],
-          [-3584, -1812, 21, 11.0, 13.5, 1],
-          [-4200, -1832, 18, 10.5, 12.0, 0],
-        ];
-        for (let ri = 0; ri < rukoSlots.length; ri++) {
-          const [rx, rz, rL, rW, rH, mi] = rukoSlots[ri];
-          const frR = frame(rx, rz, -0.075); // sejajar sudut Jl. Kyai Tapa!
-          const faceSouth = rz < -1890; // ruko utara menghadap Selatan (+v) ke Jl. Kyai Tapa; ruko selatan menghadap Utara (-v)
-          const fSign = faceSouth ? 1 : -1;
-          /* Badan ruko 3–4 lantai dengan 3 petak toko per blok */
-          LMK.put(rukoMats[mi % rukoMats.length], box(frR, 0, 0, 0.14, rL, rH, rW), -1);
-          LMK.put(matAndesite, box(frR, 0, 0, rH + 0.14, rL + 0.3, 0.32, rW + 0.3), -1);
-          /* Etalase kaca toko lantai 1 + kanopi ruko warna-warni + balkon lantai 2-3 + tangki air atap */
-          LMK.put(matUsaDarkG, box(frR, 0, fSign * (rW * 0.5 + 0.04), 0.5, rL * 0.88, 3.2, 0.24), -1);
-          LMK.put(lbGlow,      box(frR, 0, fSign * (rW * 0.5 + 0.16), 3.65, rL * 0.84, 0.20, 0.16), -1);
-          LMK.put(awningMats[ri % awningMats.length], box(frR, 0, fSign * (rW * 0.5 + 1.15), 3.75, rL * 0.94, 0.55, 2.2), -1);
-          for (let fy = 7.2; fy < rH - 1.2; fy += 3.4) {
-            LMK.put(matUsaDarkG,   box(frR, 0, fSign * (rW * 0.5 + 0.04), fy, rL * 0.82, 1.85, 0.20), -1);
-            LMK.put(matWhiteClean, box(frR, 0, fSign * (rW * 0.5 + 0.42), fy - 0.32, rL * 0.88, 0.32, 0.95), -1);
-          }
-          /* Pembatas vertikal antar petak ruko + tandon air oranye/biru & unit AC atap */
-          for (const du of [-rL * 0.33, 0, rL * 0.33]) {
-            LMK.put(matWhiteClean, box(frR, du, fSign * (rW * 0.5 + 0.22), 0.14, 0.42, rH, 0.48), -1);
-          }
-          LMK.put(spbuBlu, cyl(...frR.P(-rL * 0.28, -fSign * 2.2), rH + 0.46, 1.55, 0.72, 0.68, 10), -1);
-          LMK.put(matAndesite, box(frR, rL * 0.22, 0, rH + 0.46, 2.2, 1.15, 1.6), -1);
-          /* Daftarkan tapak ruko ke REC.p + LMSKIP agar pohon tidak menembus bangunan ruko! */
-          if (REC.p && ctx.LMSKIP) {
-            const rid = '__ruko_kt_' + ri;
-            ctx.LMSKIP.add(rid);
-            const c0 = frR.P(-rL * 0.52, -rW * 0.52), c1 = frR.P(rL * 0.52, -rW * 0.52), c2 = frR.P(rL * 0.52, rW * 0.52), c3 = frR.P(-rL * 0.52, rW * 0.52);
-            REC.p.push({ id: rid, h: rH, mh: 0, lm: true, r: [[c0[0]*2, c0[1]*2, c1[0]*2, c1[1]*2, c2[0]*2, c2[1]*2, c3[0]*2, c3[1]*2]] });
-          }
-        }
+        /* B) 13 blok rukoSlots kasar dihapus dan digantikan Regional Asset Grammar Jl. Kyai Tapa
+              (src/world/buildings/regional-grammars/kyai-tapa-grammar.js) lewat pipeline 6-layer resmi! */
 
         /* C) PENGHIJAUAN 160+ POHON FISIK BERANGIN MULTI-SPESIES (`ctx.state.TREEDATA`) + SEMAK DI TRISAKTI, UNTAR & JL. KYAI TAPA! */
         const pushKtTree = (x, z, sp) => {
@@ -1385,25 +1329,44 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
           pushKtTree(tx, tz, sp);
           pushKtBush(tx + 2.0, tz + 1.2, tx * 0.05, sp === 13 ? [0.76, 0.60, 0.18] : sp === 4 ? [0.68, 0.25, 0.34] : [0.19, 0.54, 0.21]);
         }
-        /* 2) Jalur hijau bulevar & median sepanjang Jl. Kyai Tapa (x = -4340 .. -3300, dari Grogol ke Sumber Waras / Roxy!) */
-        const ktSp = [11, 7, 13, 1, 11, 3, 14, 0, 11, 4, 7, 15];
-        for (let i = 0, x = -4335; x <= -3300; x += 22, i++) {
-          const zRoad = -1868 - ((x + 4335) / 1035) * 44; // mengikuti kemiringan eksak Jl. Kyai Tapa!
-          const spN = ktSp[i % ktSp.length];
-          const spS = ktSp[(i + 5) % ktSp.length];
-          /* Sisi Utara trotoar Jl. Kyai Tapa */
-          pushKtTree(x, zRoad - 22, spN);
-          pushKtBush(x + 4.5, zRoad - 20, i * 0.4, i % 4 === 0 ? [0.76, 0.60, 0.18] : [0.18, 0.52, 0.21]);
-          /* Sisi Selatan trotoar Jl. Kyai Tapa (kecuali bukaan driveway SPBU Pertamina di x = -3645..-3595!) */
-          if (x < -3655 || x > -3585) {
-            pushKtTree(x + 8, zRoad + 22, spS);
-            pushKtBush(x + 12, zRoad + 20, i * 0.7, i % 5 === 0 ? [0.68, 0.24, 0.32] : [0.20, 0.54, 0.22]);
+        /* 2) Ekologi Pohon & Semak Multi-Spesies Per Subzona Jl. Kyai Tapa (KT-1..KT-5, X = -4340..-3060):
+              - KT-1..KT-3: Kanopi bulevar rindang (angsana 0, trembesi 1, ketapang kencana 6) sesuai foto kt_wm_1.jpg
+              - KT-4..KT-5: Glodokan tiang (2) & tabebuya (4, 8) + palem (3) ramping di sela ruko/RS/Roxy
+              - Melewati bukaan Halte Grogol, Terminal Grogol, SPBU Shell Kyai Tapa-1 (-3448..-3412), Halte Roxy, & ramp Roxy Square! */
+        const ktRoadZEco = x => -1852 - (Math.max(0, Math.min(1, (x + 4395) / 1367)) * 94);
+        const lushSp = [0, 1, 6, 0, 11, 1, 6, 0];
+        const slimSp = [2, 8, 3, 2, 4, 6, 3, 2];
+        for (let i = 0, x = -4335; x <= -3060; i++) {
+          const isEast = x >= -3470;
+          const stepX = isEast ? (17 + (i % 3) * 3) : (15 + (i % 3) * 2.5);
+          const zRoad = ktRoadZEco(x);
+          const spN = isEast ? slimSp[i % slimSp.length] : lushSp[i % lushSp.length];
+          const spS = isEast ? slimSp[(i + 3) % slimSp.length] : lushSp[(i + 4) % lushSp.length];
+
+          /* Sisi Utara trotoar Jl. Kyai Tapa (hindari pelataran Terminal Grogol -3948..-3860 & pastikan Z >= -1982!) */
+          const inTermN = x > -3950 && x < -3858;
+          const zNorth = zRoad - (isEast ? 18.8 : 21.5);
+          if (!inTermN && zNorth > -1982.0) {
+            pushKtTree(x, zNorth, spN);
+            pushKtBush(x + 3.4, zNorth + 1.6, i * 0.45, i % 4 === 0 ? [0.76, 0.60, 0.18] : [0.18, 0.52, 0.21]);
           }
-          /* Taman tepi utara sejajar batas map (mengisi ruang kosong di sisi kanan-atas lingkaran oranye!) */
-          if (i % 2 === 0 && zRoad - 48 > -1978) {
-            pushKtTree(x + 5, zRoad - 52, ktSp[(i + 3) % ktSp.length]);
-            pushKtBush(x + 9, zRoad - 49, i * 0.3, [0.17, 0.50, 0.20]);
+          /* Lingkar pohon peneduh di sisi barat/timur/utara tepi Terminal Bus Grogol (grogol_wm_1.jpg!) */
+          if (x >= -3945 && x <= -3862 && i % 2 === 0) {
+            pushKtTree(x, zRoad - 43.5, i % 4 === 0 ? 1 : 0);
           }
+
+          /* Sisi Selatan trotoar Jl. Kyai Tapa (bebaskan driveway SPBU Pertamina -3645..-3595, SPBU Shell -3452..-3408, Plaza Toyota -3496..-3474, & ramp Roxy -3188..-3050!) */
+          const inPertaminaDrive = x > -3645 && x < -3595;
+          const inShellDrive = x > -3452 && x < -3408;
+          const inToyotaDrive = x > -3496 && x < -3474;
+          const inRoxyRamp = x > -3188 && x < -3050;
+          if (!inPertaminaDrive && !inShellDrive && !inToyotaDrive && !inRoxyRamp) {
+            const xs = x + 6.5;
+            const zSouth = ktRoadZEco(xs) + (isEast ? 19.5 : 21.8);
+            pushKtTree(xs, zSouth, spS);
+            pushKtBush(xs + 3.6, zSouth - 1.5, i * 0.7, i % 5 === 0 ? [0.68, 0.24, 0.32] : [0.20, 0.54, 0.22]);
+          }
+          x += stepX;
         }
       }
       /* RSAB Harapan Kita (Slipi) */

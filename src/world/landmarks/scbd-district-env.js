@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
+import { mkCutoutWordmarkMat, mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
 
 /**
  * SCBD Comprehensive District Architecture & Environmental Realm Module:
@@ -66,11 +66,11 @@ export const SCBD_ENV_CURATION = {
   w528667326:  { n: 'Motoplex SCBD', h: 10, st: 2, t: 'commercial', own: true, note: 'Galeri otomotif kontemporer Motoplex di koridor selatan SCBD Park.' },
 
   /* East SCBD: Capital Residence, Electronic City, H Club, Kusuma Candra, Élysée, Masjid Al-Kautsar */
-  w228320888:  { n: 'The Capital Residence Podium & Resort Deck', h: 20, st: 1, t: 'apartments', own: true, note: 'Podium granit mewah & dek kolam renang tropis The Capital Residence SCBD.' },
-  w1244589755: { n: 'The Capital Residence (Towers 1 & 2)', h: 161, st: 2, t: 'apartments', own: true, note: 'Menara residensial mewah 38 lantai terinspirasi Tri Angga Candi Prambanan berkaca gelap & mahkota piramida 3 tingkat bercahaya.' },
-  w1244589756: { n: 'The Capital Residence (Tower 3)', h: 148, st: 2, t: 'apartments', own: true, note: 'Menara barat The Capital Residence SCBD bermahkota bertingkat tiga khas Prambanan.' },
-  w189016559:  { n: 'SCBD Suites (The Capital Complex)', h: 112, st: 2, t: 'apartments', own: true, note: 'Menara apartemen mewah SCBD Suites berfasad granit hangat & kaca biru-gelap di timur Capital Residence.' },
-  w121870254:  { n: 'Electronic City SCBD (Flagship Store)', h: 16, st: 2, t: 'retail', own: true, note: 'Gerai flagship Electronic City SCBD Lot 22 berfasad panel putih bersih, pita biru korporat, atrium kaca sudut & atap metal berusuk.' },
+  w228320888:  { n: 'The Capital Residence Podium & Checkerboard Courtyard', h: 20, st: 1, t: 'apartments', own: true, note: 'Podium granit kolonade The Capital Residence SCBD lengkap pelataran papan catur hitam-putih, clubhouse pergola & dinding penahan palem raja.' },
+  w1244589755: { n: 'The Capital Residence (Towers 1 & 2)', h: 161, st: 2, t: 'apartments', own: true, note: 'Menara residensial mewah 38 lantai berkaca gelap-perunggu, pilaster balkon putih & mahkota ziggurat persegi 3 tingkat bercahaya hangat.' },
+  w1244589756: { n: 'The Capital Residence (Tower 3)', h: 148, st: 2, t: 'apartments', own: true, note: 'Menara barat The Capital Residence SCBD bermahkota ziggurat persegi 3 tingkat.' },
+  w189016559:  { n: 'SCBD Suites (The Capital Complex)', h: 112, st: 2, t: 'apartments', own: true, note: 'Menara apartemen mewah SCBD Suites berfasad granit hangat & mahkota ziggurat persegi di timur Capital Residence.' },
+  w121870254:  { n: 'Electronic City SCBD (Flagship Store)', h: 16, st: 2, t: 'retail', own: true, note: 'Gerai flagship Electronic City SCBD Lot 22 berfasad tirai kaca biru-safir reflektif, kanopi porte-cochere kisi putih kantilever & gerbang parkir otomatis.' },
   w492281468:  { n: 'The H Club SCBD (HW Group)', h: 14, st: 2, t: 'commercial', own: true, note: 'Megaclub ikonik terbesar di Asia karya HW Group beratap sayap lengkung putih skulptural, dinding obsidian & rusuk LED emas.' },
   w1244589758: { n: 'Apartemen Kusuma Candra — Tower 3', h: 87.5, st: 1, t: 'apartments', own: true, note: 'Menara tertinggi (23 lantai) Apartemen Kusuma Candra bergaya Mediterania modern beratap limasan terakota.' },
   w1244589757: { n: 'Apartemen Kusuma Candra — Tower 2', h: 66.5, st: 1, t: 'apartments', own: true, note: 'Menara tengah (17 lantai) Apartemen Kusuma Candra beratap genteng terakota menghadap kolam laguna.' },
@@ -129,30 +129,32 @@ export function initScbdDistrictEnv(ctx, H) {
   const matWaterRef = patch(new THREE.MeshStandardMaterial({ color: 0x1c7e98, roughness: 0.06, metalness: 0.20 }), 'scbdWtr', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.08, 0.40, 0.56) * (0.06 + 0.65 * uNight);');
   });
-  const matParkCarA = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdce0e6, roughness: 0.30, metalness: 0.45 }), 'scbdCarA', { scale: 0.40, wetK: 0.14 });
-  const matParkCarB = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x222730, roughness: 0.30, metalness: 0.48 }), 'scbdCarB', { scale: 0.40, wetK: 0.14 });
-  const matParkCarC = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7c8692, roughness: 0.32, metalness: 0.42 }), 'scbdCarC', { scale: 0.40, wetK: 0.14 });
+  const matEcGlass     = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x16549a, roughness: 0.04, metalness: 0.24, ...w1PO }), 'ecGls2', { floorH: 4.4, bayW: 2.2, envBoost: 2.25, nightLit: 1.48 });
+  const matTensileWht  = patch(new THREE.MeshStandardMaterial({ color: 0xf4f2ea, roughness: 0.44, metalness: 0.04, emissive: 0xffd28c, emissiveIntensity: 0.06 }), 'habTns', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.18, 0.86, 0.44) * (0.04 + 1.15 * smoothstep(0.08, 0.65, uNight));');
+  });
+  const matFountainJet = patch(new THREE.MeshStandardMaterial({ color: 0x72f0e8, roughness: 0.14, metalness: 0.06, emissive: 0x20d8d0, emissiveIntensity: 0.24 }), 'ashJet', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.24, 1.38, 1.32) * (0.20 + 1.55 * uNight);');
+  });
+  const matFountainAmb = patch(new THREE.MeshStandardMaterial({ color: 0xffd688, roughness: 0.22, emissive: 0xffa830, emissiveIntensity: 0.22 }), 'ashAmb', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.65, 1.05, 0.32) * (0.14 + 1.65 * uNight);');
+  });
+  const matCapWarmWash = patch(new THREE.MeshStandardMaterial({ color: 0xf4e8d2, roughness: 0.36, metalness: 0.06, emissive: 0xffd488, emissiveIntensity: 0.08 }), 'capWsh', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.38, 1.12, 0.72) * (0.04 + 1.35 * smoothstep(0.08, 0.68, uNight));');
+  });
+  const matGateYel     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6b41c, roughness: 0.38, metalness: 0.14 }), 'ecGtY', { scale: 0.42, wetK: 0.14 });
 
-  /* ---------- Official Unique Brand Logos (ALL verified in public/logos/) ---------- */
-  const dg = 0.28, ng = 1.92;
-  const logoAshta       = mkOfficialLogoMat(ctx, 'ashta',             { mode: 'fascia', bg: '#15181e', accent: '#d8b874', wPx: 512, hPx: 148, padX: 0.08, padY: 0.16, dayGlow: dg, nightGain: ng });
-  const logoAshtaFull   = mkOfficialLogoMat(ctx, 'ashta-wm',          { mode: 'fascia', bg: '#14171c', accent: '#e0c07c', invertDarkToWhite: true, wPx: 512, hPx: 180, padX: 0.08, padY: 0.12, dayGlow: dg, nightGain: ng });
-  const logoBlackOwl    = mkOfficialLogoMat(ctx, 'black-owl',         { mode: 'fascia', bg: '#141418', accent: '#e4b85c', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
-  const logoEximbank    = mkOfficialLogoMat(ctx, 'eximbank',          { mode: 'fascia', bg: '#0c2648', accent: '#f2b830', wPx: 512, hPx: 150, padX: 0.06, padY: 0.12, dayGlow: dg, nightGain: ng });
-  const logoPlazaAsia   = mkOfficialLogoMat(ctx, 'plaza-asia',        { mode: 'fascia', bg: '#1a1612', accent: '#e0b660', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
-  const logoMenSudirman = mkOfficialLogoMat(ctx, 'menara-sudirman',   { mode: 'fascia', bg: '#181a20', accent: '#e2c282', wPx: 512, hPx: 150, padX: 0.06, padY: 0.12, dayGlow: dg, nightGain: ng });
-  const logoSummitmas   = mkOfficialLogoMat(ctx, 'summitmas',         { mode: 'fascia', bg: '#122030', accent: '#8ac6e8', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
-  const logoGrandLucky  = mkOfficialLogoMat(ctx, 'grandlucky',        { mode: 'fascia', bg: '#104426', accent: '#f6c824', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
-  const logoHabitat     = mkOfficialLogoMat(ctx, 'habitat-park',      { mode: 'fascia', bg: '#173826', accent: '#86dc94', wPx: 512, hPx: 160, padX: 0.08, padY: 0.14, dayGlow: dg, nightGain: ng });
-  const logoScbdPark    = mkOfficialLogoMat(ctx, 'scbd-park',         { mode: 'fascia', bg: '#14261c', accent: '#7ed98e', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
-  const logoScbdBadge   = mkOfficialLogoMat(ctx, 'scbd',              { mode: 'fascia', bg: '#141820', accent: '#c92a2a', wPx: 256, hPx: 256, padX: 0.12, padY: 0.12, dayGlow: dg, nightGain: ng });
-  const logoBengkel     = mkOfficialLogoMat(ctx, 'bengkel-space',     { mode: 'fascia', bg: '#1a222c', accent: '#f07b32', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
-  const logo18Parc      = mkOfficialLogoMat(ctx, '18-parc-place',     { mode: 'fascia', bg: '#181c24', accent: '#d6b26c', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
-  const logoHyundai     = mkOfficialLogoMat(ctx, 'hyundai',           { mode: 'fascia', bg: '#f4f7fa', accent: '#002c5f', wPx: 512, hPx: 150, padX: 0.08, padY: 0.16, dayGlow: 0.20, nightGain: 1.70 });
-  const logoCapitalRes  = mkOfficialLogoMat(ctx, 'capital-residence', { mode: 'fascia', bg: '#161412', accent: '#dfc07a', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
-  const logoElecCity    = mkOfficialLogoMat(ctx, 'electronic-city',   { mode: 'fascia', bg: '#f6f9fd', accent: '#1054a4', wPx: 512, hPx: 168, padX: 0.08, padY: 0.10, dayGlow: 0.24, nightGain: 1.80 });
-  const logoHClub       = mkOfficialLogoMat(ctx, 'h-club',            { mode: 'fascia', bg: '#101218', accent: '#f2c660', wPx: 512, hPx: 168, padX: 0.06, padY: 0.10, dayGlow: dg, nightGain: ng });
-  const logoElysee      = mkOfficialLogoMat(ctx, 'elysee',            { mode: 'fascia', bg: '#18161a', accent: '#d8b674', wPx: 512, hPx: 170, padX: 0.10, padY: 0.10, dayGlow: dg, nightGain: ng });
+  /* ---------- Authentic Cutout Architectural Signage (ZERO dark rectangular billboard plaques!) ---------- */
+  const cutAshta        = mkCutoutWordmarkMat(ctx, 'ASHTA',           { color: '#f8fafc', weight: '800', tracking: 0.24, wPx: 768, hPx: 192, dayGlow: 0.30, nightGain: 2.05 });
+  const cutAshtaLobby   = mkCutoutWordmarkMat(ctx, 'SCBD LOBBY',      { color: '#f4f0e4', weight: '700', tracking: 0.14, wPx: 640, hPx: 128, dayGlow: 0.24, nightGain: 1.75 });
+  const cutElecCity     = mkCutoutWordmarkMat(ctx, 'electronic city', { color: '#f6f9fe', stroke: 'rgba(12,48,104,0.45)', strokeWidth: 5, weight: '800', tracking: 0.04, wPx: 1024, hPx: 192, dayGlow: 0.26, nightGain: 1.85 });
+  const cutGrandLucky   = mkCutoutWordmarkMat(ctx, 'GrandLucky',      { sub: 'SUPERSTORE', color: '#f8df44', subColor: '#ffffff', stroke: 'rgba(12,56,28,0.55)', strokeWidth: 6, weight: '800', tracking: 0.04, wPx: 896, hPx: 224, dayGlow: 0.24, nightGain: 1.75 });
+  const cutHabitat      = mkCutoutWordmarkMat(ctx, 'Habitat',         { sub: 'PARK  SCBD', color: '#f4f6f2', subColor: '#b4e4be', weight: '800', tracking: 0.06, wPx: 768, hPx: 200, dayGlow: 0.22, nightGain: 1.65 });
+  const cutBengkel      = mkCutoutWordmarkMat(ctx, 'BENGKEL SPACE',   { color: '#f6f4ee', stroke: 'rgba(20,24,30,0.55)', strokeWidth: 5, weight: '800', tracking: 0.12, wPx: 896, hPx: 176, dayGlow: 0.22, nightGain: 1.70 });
+  const cutHClub        = mkCutoutWordmarkMat(ctx, 'H CLUB',          { sub: 'SCBD', color: '#f4ce6a', subColor: '#f8fafc', weight: '900', tracking: 0.18, wPx: 768, hPx: 224, dayGlow: 0.28, nightGain: 1.95, glowCol: 'vec3(1.0, 0.88, 0.50)' });
+  const cutElysee       = mkCutoutWordmarkMat(ctx, 'ÉLYSÉE',          { color: '#e6ca86', font: 'Georgia, serif', weight: '700', tracking: 0.18, wPx: 768, hPx: 192, dayGlow: 0.20, nightGain: 1.60 });
+  const cutHyundai      = mkOfficialLogoMat(ctx, 'hyundai',           { mode: 'cutout', wPx: 512, hPx: 150, padX: 0.08, padY: 0.14, dayGlow: 0.20, nightGain: 1.55 });
+  const cutScbdBadge    = mkOfficialLogoMat(ctx, 'scbd',              { mode: 'cutout', wPx: 256, hPx: 256, padX: 0.08, padY: 0.08, dayGlow: 0.24, nightGain: 1.65 });
 
   /* Fast SCBD drive-road proximity check so zero environmental props ever clip onto asphalt! */
   const scbdRoads = (ROADS || []).filter(rd => {
@@ -256,18 +258,28 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matAshtaTrav,  box(fSouth, 0, 0.8, 18.2, 36, 1.45, 25), fid);
     LMK.put(matSoftEave,   box(fSouth, 0, 12.2, 12.55, 32, 0.16, 0.24), fid);
     LMK.put(matGreenTer,   box(fSouth, 0, 0, 19.65, 29, 0.45, 17), fid);
-    /* Grand Senopati reflection water pool & limestone steps */
-    LMK.put(matAndesite,   box(fSouth, 0, 14.2, 0.05, 28, 0.28, 5.2), fid);
-    LMK.put(matWaterRef,   box(fSouth, 0, 14.2, 0.24, 22, 0.16, 3.2), fid);
+    /* Grand Senopati & SCBD Lobby Tiered Illuminated Fountain Plaza (REBUILT 1:1 to ref 04_ashta_district8_wiki.jpg!) */
+    LMK.put(matScbdDark, box(fSouth, 0, 14.8, 0.04, 34, 0.22, 12.0), fid);
+    /* 3-tier warm amber-illuminated stepped travertine water fountain + glowing cyan vertical central water jets! */
+    LMK.put(matScbdDark,    box(fSouth, -5.0, 15.2, 0.26, 9.6, 0.42, 6.2), fid);
+    LMK.put(matFountainAmb, box(fSouth, -5.0, 15.2, 0.62, 9.2, 0.14, 5.8), fid);
+    LMK.put(matAshtaTrav,   box(fSouth, -5.0, 15.2, 0.72, 7.6, 0.36, 4.4), fid);
+    LMK.put(matFountainAmb, box(fSouth, -5.0, 15.2, 1.04, 7.2, 0.12, 4.0), fid);
+    LMK.put(matAshtaTrav,   box(fSouth, -5.0, 15.2, 1.14, 5.4, 0.32, 2.8), fid);
+    LMK.put(matWaterRef,    box(fSouth, -5.0, 15.2, 1.44, 4.8, 0.10, 2.2), fid);
+    for (let j = -1.6; j <= 1.61; j += 0.64) {
+      LMK.put(matFountainJet, cyl(fSouth.P(-5.0 + j, 15.2)[0], fSouth.P(-5.0 + j, 15.2)[1], 1.50, 2.2 + (1.6 - Math.abs(j)) * 0.55, 0.11, 0.05, 6), fid);
+    }
+    /* Sleek cantilevered dark-steel louvered entrance canopy + floating backlit white cutout "ASHTA" & "SCBD LOBBY" (ZERO billboard boxes!) */
+    LMK.put(matScbdDark, box(fSouth, +5.5, 13.8, 5.6, 18.0, 0.42, 7.5), fid);
+    for (let du = -2.5; du <= 13.5; du += 1.6) LMK.put(matScbdDark, box(fSouth, du, 13.8, 5.8, 0.14, 0.24, 7.2), fid);
+    for (const du of [-2.0, 5.5, 13.0]) LMK.put(matScbdDark, box(fSouth, du, 16.8, 0.24, 0.38, 5.4, 0.38), fid);
+    mountLogoOnFrame(ctx, fSouth, +5.5, 17.65, 7.2, 13.5, 3.0, 0, cutAshta, { label: 'ASHTA Canopy Cutout' });
+    mountLogoOnFrame(ctx, fSouth, +5.5, 12.15, 4.4, 8.2, 1.5, 0, cutAshtaLobby, { label: 'ASHTA SCBD Lobby Cutout' });
+    /* Floating white cutout "ASHTA" on East SCBD Rotunda entrance (ZERO dark billboard plaque!) */
+    mountLogoOnFrame(ctx, fNorth, 29.8, 0, 15.6, 14.0, 3.4, Math.PI * 0.5, cutAshta, { label: 'ASHTA SCBD East Cutout' });
 
-    /* D) Monumental Official ASHTA & ASHTA DISTRICT 8 Signage — 100% centered & ZERO tower clipping! */
-    mountLogoOnFrame(ctx, fSouth, 0, 13.5, 15.8, 25, 5.4, 0, logoAshta, { mat: matScbdDark, depth: 0.48, fid, label: 'ASHTA Senopati Main' });
-    mountLogoOnFrame(ctx, fNorth, 29.8, 0, 16.0, 22, 5.6, Math.PI * 0.5, logoAshtaFull, { mat: matScbdDark, depth: 0.48, fid, label: 'ASHTA SCBD East' });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.005), cx, cz, -1, 0, 16.0, 22, 5.4, logoAshtaFull, {
-      off: 0.42, backing: { mat: matScbdDark, depth: 0.46, fid }, label: 'ASHTA Atrium West',
-    });
-
-    /* Register synthesized ASHTA North & South wings into REC.p + LMSKIP so trees never poke inside! */
+    /* Register synthesized ASHTA North & South wings into REC.p + LMSKIP */
     if (REC.p && ctx.LMSKIP) {
       for (const [aid, pts] of [
         ['syn_ashta_north', [[-2314, 4972], [-2248, 4972], [-2248, 5012], [-2314, 5012]]],
@@ -279,18 +291,12 @@ export function initScbdDistrictEnv(ctx, H) {
         REC.p.push({ id: aid, h: 24, mh: 0, lm: true, r: [flat] });
       }
     }
-    /* Rooftop ornamental shrubs & courtyard trees framing ASHTA */
-    for (const [tx, tz, sp] of [
-      [-2308, 4985, 3], [-2310, 5015, 11], [-2218, 4990, 3], [-2218, 5008, 3],
-      [-2305, 5128, 3], [-2262, 5134, 3], [-2242, 5146, 11],
-    ]) { if (!hitsScbdRoad(tx, tz, 1.2)) pushTree(tx, tz, sp); }
   });
 
-  /* BLACK OWL SCBD & INDONESIA EXIMBANK ANNEX (w1560949446) */
-  addDet('w1560949446', ({ fid, cx, cz, ring }) => {
+  /* BLACK OWL SCBD & INDONESIA EXIMBANK ANNEX (w1560949446 — clean contemporary facade, ZERO billboard boxes!) */
+  addDet('w1560949446', ({ fid, ring }) => {
     const rf = rectFrameOf(ring);
     const H = 18.0;
-    /* Contemporary bright white & obsidian pavilion matching Satellite Image 2's bright roof hall */
     LMK.put(matScbdDark,  ext([scaleR(ring, 0.99)], -0.15, 5.2), fid);
     LMK.put(matCafeGlass, ext([scaleR(ring, 0.996)], 1.2, 4.8), fid);
     LMK.put(matScbdWhite, ext([scaleR(ring, 0.98)], 5.2, H - 1.2), fid);
@@ -298,17 +304,10 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matAshtaGlass, ext([scaleR(ring, 0.99)], 9.4, 13.1), fid);
     LMK.put(matScbdWhite, hollowParapet(ring, H - 1.4, H + 1.2, 0.0, 1.3), fid);
     LMK.put(matScbdSilver, ext([safeInset(ring, 1.1)], H - 1.0, H + 0.15), fid);
-    /* Ribbed bright roof skylights (visible on Satellite Image 2!) */
     for (let u = -rf.L * 0.36; u <= rf.L * 0.36; u += 8.0) {
       LMK.put(matScbdWhite, box(rf, u, 0, H + 0.15, 2.2, 0.75, rf.W * 0.84), fid);
     }
     LMK.put(matScbdRimWarm, hollowRim(ring, H + 1.0, H + 1.35, 0.99, 0.95), fid);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.99), cx, cz, 1, 0, 15.2, 22, 5.2, logoBlackOwl, {
-      backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'Black Owl SCBD East',
-    });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.99), cx, cz, 0, 1, 15.2, 20, 4.8, logoEximbank, {
-      backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'Indonesia Eximbank South',
-    });
   });
 
   /* =========================================================================
@@ -338,12 +337,6 @@ export function initScbdDistrictEnv(ctx, H) {
     }
     LMK.put(matScbdRimWarm, hollowRim(ring, H + 2.2, H + 2.65, 0.965, 0.93), fid);
     LMK.put(spireM, cyl(cx, cz, H + 18.2, 9.5, 0.22, 0.05, 8), fid);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.96), cx, cz, -0.7, -0.7, H + 0.6, 20, 4.6, logoPlazaAsia, {
-      backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'Plaza Asia NW',
-    });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.96), cx, cz, 0.7, 0.7, H + 0.6, 20, 4.6, logoPlazaAsia, {
-      backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'Plaza Asia SE',
-    });
   });
 
   addDet('w122160070', ({ fid, ring }) => {
@@ -369,9 +362,6 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matCopperDome, new THREE.SphereGeometry(R * 0.88, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(1, 0.78, 1).translate(cx, 74.2, cz), fid);
     LMK.put(matScbdRimWarm, new THREE.TorusGeometry(R * 0.96, 0.24, 6, 28).rotateX(Math.PI * 0.5).translate(cx, 74.6, cz), fid);
     LMK.put(spireM, cyl(cx, cz, 74.2 + R * 0.68, 7.5, 0.20, 0.05, 8), fid);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.98), cx, cz, -0.7, -0.7, 11.2, 18, 4.0, logoMenSudirman, {
-      backing: { mat: matScbdDark, depth: 0.38, fid }, label: 'Menara Sudirman NW',
-    });
   });
 
   addDet('w122160054', ({ fid, cx, cz, ring }) => {
@@ -391,9 +381,6 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matIceGlass,  ext([scaleR(ring, 0.94)], 10.0, H - 4.0), fid);
     for (let y = 12.5; y <= H - 4.0; y += 3.85) LMK.put(matScbdWhite, ext([scaleR(ring, 0.965)], y, y + 1.45), fid);
     addCleanCrown(ring, cx, cz, H - 4.0, matScbdWhite, matScbdRimCool, fid, { crownH: 4.2, oSc: 0.965, iSc: 0.88 });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.965), cx, cz, -0.7, -0.7, H - 1.5, 20, 4.4, logoSummitmas, {
-      backing: { mat: matScbdDark, depth: 0.40, fid }, label: 'Summitmas I NW',
-    });
   });
 
   addDet('w656621437', ({ fid, cx, cz, ring }) => {
@@ -421,12 +408,9 @@ export function initScbdDistrictEnv(ctx, H) {
       LMK.put(matScbdWhite, box(rf, u, 0, 10.35, 1.4, 0.55, rf.W * 0.82), fid);
     }
     for (const du of [-18, 0, 18]) LMK.put(matRoofMech, box(rf, du, -6, 10.35, 4.8, 1.5, 4.2), fid);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.008), cx, cz, 0.7, -0.7, 8.5, 24, 5.4, logoGrandLucky, {
-      backing: { mat: matGlGreen, depth: 0.42, fid }, label: 'GrandLucky NE',
-    });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.008), cx, cz, 0.7, 0.7, 8.5, 24, 5.4, logoGrandLucky, {
-      backing: { mat: matGlGreen, depth: 0.42, fid }, label: 'GrandLucky SE',
-    });
+    /* Cutout GrandLucky wordmark flush directly on its own emerald-green architectural fascia (ZERO boxy plaque!) */
+    mountLogoFlushOnRing(ctx, scaleR(ring, 1.012), cx, cz, 0.7, -0.7, 8.4, 22, 4.2, cutGrandLucky, { off: 0.20, label: 'GrandLucky NE Cutout' });
+    mountLogoFlushOnRing(ctx, scaleR(ring, 1.012), cx, cz, 0.7, 0.7, 8.4, 22, 4.2, cutGrandLucky, { off: 0.20, label: 'GrandLucky SE Cutout' });
   });
 
   addDet('w123422055', ({ fid, cx, cz, ring }) => {
@@ -449,102 +433,109 @@ export function initScbdDistrictEnv(ctx, H) {
      3) HABITAT PARK, SCBD PARK (LOT 6-8), BENGKEL SPACE & 18 PARC PLACE SCBD
         ZERO red-brick factories, ZERO suburban pitched-roof houses in SCBD Park!
      ========================================================================= */
-  addDet('w1244186471', ({ fid, cx, cz, ring }) => {
-    /* HABITAT PARK SCBD: Botanical Conservatory Glasshouse, Curved Organic Pavilions, Aviary & Koi Pond! */
+  addDet('w1244186471', ({ fid, ring }) => {
+    /* HABITAT PARK SCBD (Lot 6 North, x:-2032..-1890, z:4674..4746 — REBUILT 1:1 TO SATELLITE PHOTO #4!):
+       - w1244186471 (-2024..-1993.5, 4685..4700): sleek dark-slate timber & glass gallery pavilion strictly INSIDE its OSM ring!
+       - Center-North Ribbed White Tensile Wave Canopy (-1982..-1936, 4681..4699): 7-bay translucent arched hall parallel to Jl. Tulodong Atas 2!
+       - East Dark-Timber Courtyard Cafe (-1914..-1898, 4684..4702)
+       - SW Oval Botanical Pavilion (-1994, 4722) & SE Sculpted Curved Organic Shell Pavilion (-1938, 4724)
+       - Naturalistic emerald koi pond (-1968, 4722), curved boardwalk paths & recessed entrance portal (ZERO road/corner overhang!) */
     const rf = rectFrameOf(ring);
-    LMK.put(matWarmDeck,  ext([scaleR(ring, 1.06)], 0.02, 0.38), fid);
-    LMK.put(matScbdWhite, ext([scaleR(ring, 0.96)], 0.35, 4.6), fid);
-    LMK.put(matCafeGlass, ext([scaleR(ring, 0.97)], 0.8, 4.2), fid);
-    /* Sculptural curved white shell roof over Habitat Park main cafe pavilion */
-    const gArch = new THREE.CylinderGeometry(rf.W * 0.58, rf.W * 0.58, rf.L + 2.5, 16, 1, false, 0, Math.PI)
-      .rotateZ(Math.PI * 0.5).rotateY(rf.ry).scale(1, 0.38, 1).translate(cx, 4.5, cz);
-    LMK.put(matScbdWhite, gArch.toNonIndexed(), fid);
-    LMK.put(matWarmBulb,  box(rf, 0, 0, 4.35, rf.L - 2, 0.16, rf.W - 2), fid);
+    /* A) w1244186471 West Botanical Cafe & Gallery — stays 100% inside OSM footprint! */
+    LMK.put(matWarmDeck,  ext([scaleR(ring, 1.00)], 0.02, 0.34), fid);
+    LMK.put(matCafeGlass, ext([safeInset(ring, 0.70)], 0.34, 4.6), fid);
+    LMK.put(matWarmDeck,  ext([scaleR(ring, 1.00)], 4.55, 4.95), fid);
+    LMK.put(matScbdDark,  hollowParapet(ring, 4.90, 5.55, 0.0, 0.75), fid);
+    LMK.put(matRoofMech,  ext([safeInset(ring, 0.70)], 4.90, 5.28), fid);
+    LMK.put(matCyanGlass, box(rf, 0, 0, 5.28, rf.L * 0.44, 0.28, rf.W * 0.36), fid);
+    LMK.put(matWarmBulb,  hollowRim(ring, 4.42, 4.54, 0.99, 0.96), fid);
 
-    /* Habitat Park Botanical Landscape across Lot 6 North (x=-2030..-1895, z=4675..4752 — right south of Pacific Place!) */
-    /* 1) Iconic curved white botanical aviary dome + koi reflection pond in center of Habitat Park */
-    const hx = -1955, hz = 4712;
-    LMK.put(stoneLM,     cyl(hx, hz, 0.04, 0.18, 22.0, 22.0, 28), fid);
-    LMK.put(matWaterRef, cyl(hx - 14, hz + 8, 0.12, 0.16, 9.5, 9.5, 20), fid);
-    LMK.put(matWarmDeck, box(frame(hx - 14, hz + 8, 0.35), 0, 0, 0.34, 21.0, 0.18, 2.8), fid);
-    const gBio = new THREE.SphereGeometry(11.5, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.48)
-      .scale(1.35, 0.62, 0.95).rotateY(0.28).translate(hx + 12, 0.25, hz - 2);
-    LMK.put(matCyanGlass, gBio, fid);
-    for (let k = 0; k < 6; k++) {
-      const gRib = new THREE.TorusGeometry(11.6, 0.24, 6, 20, Math.PI).rotateY((k / 6) * Math.PI + 0.28).scale(1.35, 0.62, 0.95).translate(hx + 12, 0.25, hz - 2);
+    /* B) Center-North 7-Bay Ribbed Translucent White Tensile Wave Canopy (-1959, 4690, 44m x 16m, E-W!) */
+    const fTens = frame(-1959.0, 4690.0, 0.0);
+    const tL = 44.0, tW = 16.0, nBays = 7, bayL = tL / nBays;
+    LMK.put(stoneLM,      box(fTens, 0, 0, 0.04, tL + 3.0, 0.24, tW + 3.0), fid);
+    LMK.put(matWarmDeck,  box(fTens, 0, 0, 0.24, tL + 0.8, 0.14, tW + 0.8), fid);
+    LMK.put(matCafeGlass, box(fTens, 0, 0, 0.38, tL - 4.0, 3.85, tW - 3.6), fid);
+    for (let k = 0; k < nBays; k++) {
+      const u = -tL * 0.5 + (k + 0.5) * bayL;
+      const [bx, bz] = fTens.P(u, 0);
+      const gWave = new THREE.CylinderGeometry(tW * 0.52, tW * 0.52, bayL * 0.95, 14, 1, false, 0, Math.PI)
+        .rotateZ(Math.PI * 0.5).scale(1, 0.38 + (k % 2) * 0.06, 1).translate(bx, 4.25, bz);
+      LMK.put(matTensileWht, gWave.toNonIndexed(), fid);
+      const gRib = new THREE.TorusGeometry(tW * 0.53, 0.15, 6, 18, Math.PI)
+        .rotateY(Math.PI * 0.5).scale(1, 0.40, 1).translate(bx, 4.23, bz);
       LMK.put(matScbdWhite, gRib.toNonIndexed(), fid);
     }
-    /* Curved organic white canopy pavilion on East Habitat Park (matches Satellite Image 4!) */
-    const fEastH = frame(-1916, 4718, -0.25);
-    LMK.put(matWarmDeck,  box(fEastH, 0, 0, 0.06, 22, 0.30, 14), fid);
-    LMK.put(matCafeGlass, box(fEastH, 0, 0, 0.36, 16, 4.0, 9), fid);
-    LMK.put(matScbdWhite, box(fEastH, 0, 0, 4.35, 24, 0.48, 15), fid);
-    LMK.put(matWarmBulb,  box(fEastH, 0, 0, 4.18, 20, 0.14, 11), fid);
-    /* Winding stone promenade pathways connecting Habitat Park to Pacific Place crosswalks */
-    LMK.put(stoneLM, box(frame(-1958, 4684, 0), 0, 0, 0.06, 98, 0.12, 4.2), fid);
-    LMK.put(stoneLM, box(frame(-1966, 4724, 0), 0, 0, 0.06, 5.2, 0.12, 74), fid);
-    /* Grand Habitat Park Entrance Gateway Portal facing Jl. Tulodong Atas 2 (North) with official Habitat logo! */
-    const fGateH = frame(-1964, 4675, 0);
-    LMK.put(matScbdDark,  box(fGateH, -8.5, 0, -0.10, 1.2, 6.4, 1.4), fid);
-    LMK.put(matScbdDark,  box(fGateH, +8.5, 0, -0.10, 1.2, 6.4, 1.4), fid);
-    LMK.put(matWarmDeck,  box(fGateH, 0, 0, 5.8, 19.6, 0.75, 2.2), fid);
-    LMK.put(matWarmBulb,  box(fGateH, 0, 0, 5.65, 16.2, 0.14, 0.4), fid);
-    mountLogoOnFrame(ctx, fGateH, 0, -1.25, 6.2, 13.5, 3.2, Math.PI, logoHabitat, { mat: matScbdDark, depth: 0.38, fid, label: 'Habitat Park North Gate' });
-    mountLogoOnFrame(ctx, fGateH, 0, +1.25, 6.2, 13.5, 3.2, 0, logoHabitat, { mat: matScbdDark, depth: 0.38, fid, label: 'Habitat Park South Gate' });
-    /* Lush tropical botanical trees & shrubs inside Habitat Park */
-    for (const [tx, tz, sp] of [
-      [-2022, 4718, 11], [-2012, 4736, 4], [-1992, 4732, 3], [-1984, 4695, 11],
-      [-1940, 4690, 3],  [-1926, 4692, 13], [-1902, 4696, 11], [-1900, 4736, 4],
-      [-1942, 4742, 11], [-1986, 4744, 3],
-    ]) {
-      pushTree(tx, tz, sp);
-      window.__EXTRA_SHRUBS.push([tx + 1.8, 0.22, tz - 1.5, tx * 0.1, 1.5, 0.95, 1.4, 0.18, 0.56, 0.22]);
+    for (const sd of [-1, 1]) {
+      LMK.put(matWarmBulb, box(fTens, 0, sd * (tW * 0.46), 3.92, tL - 1.0, 0.18, 0.26), fid);
     }
+
+    /* C) East Courtyard Cafe Pavilion (-1906, 4693, 15m x 17m, clean dark slate & timber!) */
+    const fEast = frame(-1906.0, 4693.0, 0.0);
+    LMK.put(matWarmDeck,  box(fEast, 0, 0, 0.04, 15.6, 0.30, 17.6), fid);
+    LMK.put(matCafeGlass, box(fEast, 0, 0, 0.34, 12.8, 3.85, 14.4), fid);
+    LMK.put(matScbdDark,  box(fEast, 0, 0, 4.20, 15.8, 0.55, 17.8), fid);
+    LMK.put(matWarmBulb,  box(fEast, 0, 0, 4.10, 13.6, 0.14, 15.2), fid);
+
+    /* D) South-West Oval Botanical Pavilion (-1994, 4722, 16m x 10.5m) & South-East Curved Organic Shell (-1938, 4724, 20m x 11.5m) */
+    const fSwPav = frame(-1994.0, 4722.0, 0.14);
+    LMK.put(matWarmDeck, cyl(-1994.0, 4722.0, 0.06, 0.24, 8.6, 8.6, 22), fid);
+    const gSwShell = new THREE.SphereGeometry(7.8, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.44)
+      .scale(1.18, 0.42, 0.78).rotateY(0.14).translate(-1994.0, 2.2, 4722.0);
+    LMK.put(matTensileWht, gSwShell, fid);
+    LMK.put(matCafeGlass, cyl(-1994.0, 4722.0, 0.30, 2.5, 6.2, 6.2, 18), fid);
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI + 0.14;
+      const gR = new THREE.TorusGeometry(7.85, 0.14, 6, 18, Math.PI).rotateY(a).scale(1.18, 0.42, 0.78).translate(-1994.0, 2.2, 4722.0);
+      LMK.put(matScbdWhite, gR.toNonIndexed(), fid);
+    }
+
+    const fSePav = frame(-1938.0, 4724.0, -0.26);
+    LMK.put(matWarmDeck,  box(fSePav, 0, 0, 0.06, 20.5, 0.26, 12.2), fid);
+    LMK.put(matCafeGlass, box(fSePav, 0, 0, 0.32, 16.0, 3.2, 8.4), fid);
+    const gSeWave = new THREE.CylinderGeometry(6.4, 6.4, 21.0, 16, 1, false, 0, Math.PI)
+      .rotateZ(Math.PI * 0.5).rotateY(fSePav.ry).scale(1, 0.44, 1).translate(-1938.0, 3.45, 4724.0);
+    LMK.put(matTensileWht, gSeWave.toNonIndexed(), fid);
+    LMK.put(matWarmBulb,  box(fSePav, 0, 0, 3.30, 17.5, 0.14, 9.2), fid);
+
+    /* E) Naturalistic Botanical Koi Pond (-1968, 4722) + Curved Park Pathways (100% inside Lot 6 North!) */
+    LMK.put(matGreenTer, box(frame(-1961.0, 4711.0, 0.0), 0, 0, 0.02, 130.0, 0.08, 66.0), fid);
+    LMK.put(stoneLM,     cyl(-1968.0, 4722.0, 0.08, 0.14, 9.4, 9.4, 20), fid);
+    LMK.put(matWaterRef, cyl(-1968.0, 4722.0, 0.14, 0.12, 7.6, 7.6, 20), fid);
+    LMK.put(matWarmDeck, box(frame(-1968.0, 4722.0, 0.22), 0, 0, 0.28, 17.0, 0.14, 2.2), fid);
+    /* Crisp paved pedestrian garden spine & courtyard links (ZERO road protrusion!) */
+    LMK.put(stoneLM, box(frame(-1960.0, 4706.5, 0.0), 0, 0, 0.08, 102.0, 0.10, 3.6), fid);
+    LMK.put(stoneLM, box(frame(-1988.0, 4703.0, 0.0), 0, 0, 0.08, 4.2, 0.10, 44.0), fid);
+    LMK.put(stoneLM, box(frame(-1932.0, 4706.0, 0.0), 0, 0, 0.08, 3.6, 0.10, 40.0), fid);
+
+    /* F) Recessed Habitat Park Timber-Steel Entrance Portal at (-1960, 4679.2) — 8m inside curb, ZERO road collision! */
+    const fGateH = frame(-1960.0, 4679.2, 0.0);
+    LMK.put(matScbdDark, box(fGateH, -5.8, 0, -0.05, 0.48, 4.4, 0.65), fid);
+    LMK.put(matScbdDark, box(fGateH, +5.8, 0, -0.05, 0.48, 4.4, 0.65), fid);
+    LMK.put(matWarmDeck, box(fGateH, 0, 0, 4.2, 13.0, 0.45, 1.25), fid);
+    LMK.put(matWarmBulb, box(fGateH, 0, 0, 4.08, 11.2, 0.10, 0.24), fid);
+    mountLogoOnFrame(ctx, fGateH, 0, -0.68, 5.05, 8.6, 2.1, Math.PI, cutHabitat, { label: 'Habitat Park North Cutout' });
+    mountLogoOnFrame(ctx, fGateH, 0, +0.68, 5.05, 8.6, 2.1, 0, cutHabitat, { label: 'Habitat Park South Cutout' });
+    void fSwPav;
   });
 
-  /* SCBD PARK LARGE MODERN LIFESTYLE PAVILIONS (w228375703, w228375704, w1047093428)
-     Sleek charcoal-steel standing-seam architectural roofs + glass skylight lanterns + teak eaves! */
-  for (const [id, H, hasLogo] of [['w228375703', 9.2, 'west'], ['w228375704', 10.2, 'east'], ['w1047093428', 8.2, 'south']]) {
-    addDet(id, ({ fid, cx, cz, ring }) => {
+  /* SCBD PARK LARGE MODERN LIFESTYLE PAVILIONS (w228375703, w228375704, w1047093428 — ZERO roof billboards!) */
+  for (const [id, H] of [['w228375703', 9.2], ['w228375704', 10.2], ['w1047093428', 8.2]]) {
+    addDet(id, ({ fid, ring }) => {
       const rf = rectFrameOf(ring);
-      /* Warm timber outdoor terrace skirting */
       LMK.put(matWarmDeck,  ext([scaleR(ring, 1.06)], 0.02, 0.36), fid);
-      /* Full-height warm-lit dining glass recessed inside matte-black architectural steel frame */
       LMK.put(matCafeGlass, ext([safeInset(ring, 0.65)], 0.36, H - 0.8), fid);
       LMK.put(matScbdDark,  ext([scaleR(ring, 1.00)], 4.5, 5.15), fid);
-      /* Cantilevered teak-wood soffit overhang & realistic slate-grey architectural standing-seam roof! */
       LMK.put(matWarmDeck,  ext([scaleR(ring, 1.045)], H - 1.0, H - 0.35), fid);
       LMK.put(matScbdDark,  hollowParapet(ring, H - 0.4, H + 0.95, 0.25, 1.15), fid);
       LMK.put(matRoofMech,  ext([safeInset(ring, 1.05)], H - 0.35, H + 0.22), fid);
-      /* Architectural standing-seam roof ribs + recessed rooftop HVAC/planter details matching Satellite 4! */
       for (let u = -rf.L * 0.40; u <= rf.L * 0.40; u += 6.0) {
         LMK.put(matScbdSilver, box(rf, u, 0, H + 0.22, 0.32, 0.22, rf.W * 0.84), fid);
       }
-      /* Perimeter steel columns & delicate warm under-eave cove lighting */
       addVerticalFins(rf, rf.L * 0.98, rf.W * 0.98, 0.35, H - 0.5, 6, 5, matScbdDark, fid, 0.32, 0.48);
       LMK.put(matSoftEave,  hollowRim(ring, H - 1.02, H - 0.90, 1.025, 1.01), fid);
-      /* Raised architectural glass skylight lantern + perimeter louver frame */
       LMK.put(matScbdDark,  box(rf, 0, 0, H + 0.22, rf.L * 0.46, 0.45, rf.W * 0.38), fid);
       LMK.put(matCyanGlass, box(rf, 0, 0, H + 0.65, rf.L * 0.42, 0.72, rf.W * 0.34), fid);
-      if (hasLogo === 'west') {
-        mountLogoFlushOnRing(ctx, scaleR(ring, 1.015), cx, cz, -1, 0, H + 0.35, 19, 4.4, logoScbdPark, {
-          off: 0.40, backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'SCBD Park West',
-        });
-        mountLogoFlushOnRing(ctx, scaleR(ring, 1.015), cx, cz, 0, 1, H + 0.35, 18, 4.2, logoScbdPark, {
-          off: 0.40, backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'SCBD Park West S',
-        });
-      } else if (hasLogo === 'east') {
-        mountLogoFlushOnRing(ctx, scaleR(ring, 1.015), cx, cz, 1, 0, H + 0.35, 19, 4.4, logoScbdPark, {
-          off: 0.40, backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'SCBD Park East',
-        });
-        mountLogoFlushOnRing(ctx, scaleR(ring, 1.015), cx, cz, 0, 1, H + 0.35, 18, 4.2, logoScbdPark, {
-          off: 0.40, backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'SCBD Park East S',
-        });
-      } else if (hasLogo === 'south') {
-        mountLogoFlushOnRing(ctx, scaleR(ring, 1.015), cx, cz, 0, 1, H + 0.35, 18, 4.2, logoScbdPark, {
-          off: 0.40, backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'SCBD Park South',
-        });
-      }
     });
   }
 
@@ -603,10 +594,10 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matScbdDark,  box(rf, 0, 0, H + vaultPeak - 0.15, rf.L * 0.82, 1.45, 7.6), fid);
     LMK.put(matCyanGlass, box(rf, 0, 0, H + vaultPeak + 1.25, rf.L * 0.80, 0.45, 6.6), fid);
     LMK.put(matWarmBulb,  box(rf, 0, 0, H + vaultPeak + 0.55, rf.L * 0.80, 0.24, 7.85), fid);
-    /* Prominent BENGKEL SPACE industrial signage on ALL 4 sides (East, South, West, North!) */
-    for (const [dx, dz, tag] of [[1, 0, 'East'], [0, 1, 'South'], [-1, 0, 'West'], [0, -1, 'North']]) {
-      mountLogoFlushOnRing(ctx, scaleR(ring, 1.008), cx, cz, dx, dz, 7.2, 26, 5.8, logoBengkel, {
-        off: 0.42, backing: { mat: matScbdDark, depth: 0.46, fid }, label: `Bengkel Space ${tag}`,
+    /* Crisp industrial cutout "BENGKEL SPACE" flush on dark steel wall (NO rectangular billboard plaque!) */
+    for (const [dx, dz, tag] of [[1, 0, 'East'], [0, 1, 'South']]) {
+      mountLogoFlushOnRing(ctx, scaleR(ring, 1.008), cx, cz, dx, dz, 7.2, 22, 3.8, cutBengkel, {
+        off: 0.22, label: `Bengkel Space Cutout ${tag}`,
       });
     }
   });
@@ -634,11 +625,6 @@ export function initScbdDistrictEnv(ctx, H) {
       LMK.put(matScbdDark, hollowRim(ring, H - 4.2, H + 0.8, 0.95, 0.86), fid);
       LMK.put(matGreenTer, ext([scaleR(ring, 0.86)], H - 3.6, H - 2.9), fid);
       LMK.put(matWarmBulb, hollowRim(ring, H + 0.6, H + 0.9, 0.955, 0.93), fid);
-      if (isMain) {
-        mountLogoFlushOnRing(ctx, scaleR(ring, 0.955), cx, cz, 0, -1, H - 1.5, 18, 4.0, logo18Parc, {
-          backing: { mat: matScbdDark, depth: 0.40, fid }, label: '18 Parc Place North',
-        });
-      }
     });
   }
   addDet('w528667349', ({ fid, ring }) => {
@@ -650,8 +636,8 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matScbdSilver, ext([scaleR(ring, 0.99)], -0.15, 11.0), fid);
     LMK.put(matIceGlass,   ext([scaleR(ring, 0.996)], 0.6, 8.8), fid);
     LMK.put(matScbdWhite,  hollowParapet(ring, 9.2, 11.4, 0.0, 1.0), fid);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.002), cx, cz, 1, 0, 10.2, 16, 3.6, logoHyundai, {
-      backing: { mat: matScbdWhite, depth: 0.36, fid }, label: 'Hyundai SCBD',
+    mountLogoFlushOnRing(ctx, scaleR(ring, 1.004), cx, cz, 1, 0, 10.2, 13.5, 3.0, cutHyundai, {
+      off: 0.20, label: 'Hyundai SCBD Cutout',
     });
   });
   addDet('w528667326', ({ fid, ring }) => {
@@ -671,119 +657,149 @@ export function initScbdDistrictEnv(ctx, H) {
         - MASJID AL-KAUTSAR SCBD (w521807766)
      ========================================================================= */
   addDet('w228320888', ({ fid, cx, cz, ring }) => {
-    const H = 16.5;
-    LMK.put(matScbdCream,   ext([scaleR(ring, 0.99)], -0.15, H), fid);
-    LMK.put(matBronzeGlass, ext([scaleR(ring, 0.995)], 3.0, 12.5), fid);
-    LMK.put(matScbdCream,   hollowParapet(ring, H - 0.8, H + 1.2, 0.0, 1.4), fid);
-    LMK.put(matWarmDeck,    ext([safeInset(ring, 1.3)], H - 0.5, H + 0.15), fid);
-    /* Resort swimming pool & tropical deck on Capital Residence podium! */
-    LMK.put(w1Pool,      box(frame(cx - 8, cz - 14, 0.06), 0, 0, H + 0.16, 24.0, 0.22, 11.5), fid);
-    LMK.put(matGreenTer, box(frame(cx + 14, cz - 14, 0.06), 0, 0, H + 0.16, 14.0, 0.35, 12.0), fid);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.998), cx, cz, -1, 0, 13.5, 20, 4.6, logoCapitalRes, {
-      backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'Capital Residence West',
-    });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.998), cx, cz, 0, 1, 13.5, 20, 4.6, logoCapitalRes, {
-      backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'Capital Residence South',
-    });
+    /* THE CAPITAL RESIDENCE PODIUM (REBUILT 1:1 to ref 16_capital_res_ext_conv.jpg & Satellite Image 2!):
+       - Monumental light-grey granite vertical colonnade base + glossy obsidian clubhouse crowned by cantilevered silver pergola!
+       - Authentic BLACK-AND-WHITE DIAMOND CHECKERBOARD STONE COURTYARD (visible right in Satellite Image 2!)
+       - Blue-glazed west covered pedestrian walkway + south terraced retaining wall overlooking Jl. Arah Gatot Subroto!
+       - ZERO dark podium billboard plaques! */
+    const rf = rectFrameOf(ring), H = 16.5;
+    LMK.put(matScbdDark,  ext([scaleR(ring, 0.985)], -0.15, H), fid);
+    LMK.put(matPewterGlass, ext([scaleR(ring, 0.992)], 1.2, H - 1.2), fid);
+    /* Monumental light-grey granite vertical colonnade piers along perimeter (ref 16_capital_res_ext_conv.jpg!) */
+    addEdgeFins(scaleR(ring, 0.998), 0.0, H + 1.4, 6.2, matScbdSilver, fid, 1.35, 1.25);
+    LMK.put(matScbdSilver, hollowParapet(ring, H - 0.8, H + 1.2, 0.0, 1.4), fid);
+    LMK.put(matRoofMech,   ext([safeInset(ring, 1.3)], H - 0.5, H + 0.15), fid);
+    /* Iconic BLACK-AND-WHITE DIAMOND CHECKERBOARD STONE COURTYARD strictly inside podium parapet (exact Satellite Image 2!) */
+    const fChk = frame(cx - 5.5, cz + 2.5, Math.PI * 0.25);
+    const tile = 2.7;
+    for (let iu = -2; iu <= 2; iu++) {
+      for (let iv = -2; iv <= 2; iv++) {
+        LMK.put((iu + iv) & 1 ? matScbdDark : matScbdWhite, box(fChk, iu * tile, iv * tile, H + 0.16, tile - 0.05, 0.14, tile - 0.05), fid);
+      }
+    }
+    /* Resort swimming pool + obsidian clubhouse box crowned by cantilevered silver steel pergola (ref 16!) */
+    LMK.put(w1Pool,        box(rf, +12.0, -14.0, H + 0.18, 22.0, 0.22, 10.5), fid);
+    LMK.put(matPewterGlass, box(rf, -14.0, -14.0, H + 0.18, 18.0, 8.5, 14.0), fid);
+    LMK.put(matScbdSilver, box(rf, -14.0, -14.0, H + 8.70, 21.5, 0.45, 16.5), fid);
+    for (let u = -23.0; u <= -5.0; u += 2.2) LMK.put(matScbdSilver, box(rf, u, -14.0, H + 8.75, 0.24, 0.55, 16.0), fid);
+    /* Blue-glazed west covered pedestrian walkway (Satellite Image 2 left of Capital Residence) */
+    const fWalk = frame(-1842.0, 4602.0, 0.02);
+    LMK.put(matScbdSilver, box(fWalk, 0, 0, 0.0, 3.8, 0.25, 34.0), fid);
+    LMK.put(matCyanGlass,  box(fWalk, 0, 0, 4.2, 4.4, 0.28, 34.0), fid);
+    for (let dv = -15; dv <= 15; dv += 5.0) LMK.put(matScbdSilver, box(fWalk, 0, dv, 0.25, 0.22, 4.0, 0.22), fid);
+    /* Stepped granite south retaining wall overlooking Jl. Arah Gatot Subroto (where Site Kit plants royal palms!) */
+    const fRet = frame(-1798.0, 4645.5, 0.02);
+    LMK.put(matAndesite,  box(fRet, 0, 0, 0.0, 96.0, 2.8, 7.5), fid);
+    LMK.put(matGreenTer,  box(fRet, 0, 0, 2.8, 94.0, 0.45, 6.2), fid);
   });
 
-  const buildPrambananCrown = (tx, tz, yBase, rad, fid) => {
-    /* Signature 3-tiered stepped Prambanan glowing crown of The Capital Residence (verified Satellite Image 3 & 4!) */
-    LMK.put(matScbdCream,   cyl(tx, tz, yBase, 5.5, rad * 0.86, rad * 0.78, 8), fid);
-    LMK.put(matBronzeGlass, cyl(tx, tz, yBase + 1.0, 3.8, rad * 0.87, rad * 0.81, 8), fid);
-    LMK.put(matScbdRimWarm, new THREE.TorusGeometry(rad * 0.84, 0.22, 6, 8).rotateX(Math.PI * 0.5).translate(tx, yBase + 5.5, tz), fid);
-    LMK.put(matScbdCream,   cyl(tx, tz, yBase + 5.5, 5.0, rad * 0.64, rad * 0.54, 8), fid);
-    LMK.put(matScbdRimWarm, new THREE.TorusGeometry(rad * 0.60, 0.20, 6, 8).rotateX(Math.PI * 0.5).translate(tx, yBase + 10.5, tz), fid);
-    LMK.put(w1Champ,        new THREE.ConeGeometry(rad * 0.44, 7.5, 8).translate(tx, yBase + 14.2, tz), fid);
-    LMK.put(spireM,         cyl(tx, tz, yBase + 17.8, 8.5, 0.20, 0.05, 8), fid);
+  const buildCapitalZigguratCrown = (tx, tz, ang, yBase, wBase, fid) => {
+    /* EXACT 3-STEPPED SQUARE FLAT ZIGGURAT CROWN (verified Satellite Image 2 & 01_scbd_skyline_wiki.jpg!):
+       3 receding stepped square stone-framed tiers with recessed dark glazing + warm champagne night-wash glow.
+       ZERO pointed octagonal cones, ZERO needles! */
+    const tf = frame(tx, tz, ang);
+    const tiers = [
+      [0.0,  5.6, wBase * 0.92, wBase * 0.80],
+      [5.6,  5.2, wBase * 0.72, wBase * 0.60],
+      [10.8, 4.4, wBase * 0.52, wBase * 0.40],
+    ];
+    for (const [dy, th, ow, iw] of tiers) {
+      LMK.put(matBronzeGlass, box(tf, 0, 0, yBase + dy, ow - 0.6, th - 0.4, ow - 0.6), fid);
+      /* Warm-lit champagne corner piers & overhanging stepped cornice slab */
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        LMK.put(matCapWarmWash, box(tf, sx * (ow * 0.46), sz * (ow * 0.46), yBase + dy, ow * 0.14, th, ow * 0.14), fid);
+      }
+      LMK.put(matCapWarmWash, box(tf, 0, 0, yBase + dy + th - 0.85, ow + 0.55, 0.95, ow + 0.55), fid);
+      LMK.put(matRoofMech,    box(tf, 0, 0, yBase + dy + th - 0.45, iw, 0.45, iw), fid);
+    }
+    /* Crisp square rooftop penthouse cap + subtle warm crown wash */
+    LMK.put(matCapWarmWash, box(tf, 0, 0, yBase + 15.2, wBase * 0.30, 1.8, wBase * 0.30), fid);
   };
 
-  addDet('w1244589755', ({ fid, cx, cz, ring }) => {
-    /* Capital Residence Towers 1 & 2 (elongated 27x53 m footprint -> twin paired Prambanan crowns!) */
+  addDet('w1244589755', ({ fid, ring }) => {
+    /* Capital Residence Towers 1 & 2 (elongated 27x53 m footprint -> twin paired 3-stepped square ziggurat crowns!) */
     const rf = rectFrameOf(ring), H = 144.0;
     LMK.put(matBronzeGlass, ext([scaleR(ring, 0.94)], 15.5, H), fid);
-    for (let y = 22.0; y <= H - 4.0; y += 7.2) LMK.put(matScbdCream, ext([scaleR(ring, 0.96)], y, y + 0.95), fid);
-    addVerticalFins(rf, rf.L * 0.94, rf.W * 0.94, 15.5, H, 8, 5, matScbdCream, fid, 0.78, 0.90);
-    LMK.put(matScbdCream, hollowRim(ring, H - 1.0, H + 2.4, 0.97, 0.88), fid);
+    for (let y = 20.0; y <= H - 3.0; y += 5.4) LMK.put(matScbdWhite, ext([scaleR(ring, 0.958)], y, y + 0.62), fid);
+    addVerticalFins(rf, rf.L * 0.94, rf.W * 0.94, 15.5, H, 10, 6, matScbdWhite, fid, 0.72, 0.88);
+    LMK.put(matScbdWhite, hollowRim(ring, H - 1.0, H + 2.2, 0.97, 0.88), fid);
     for (const sd of [-1, 1]) {
-      const [px, pz] = rf.P(sd * (rf.L * 0.24), 0);
-      buildPrambananCrown(px, pz, H + 2.0, Math.min(rf.W * 0.44, 11.5), fid);
+      const [px, pz] = rf.P(sd * (rf.L * 0.25), 0);
+      buildCapitalZigguratCrown(px, pz, rf.a, H + 1.8, Math.min(rf.W * 0.96, 25.0), fid);
     }
   });
 
   for (const [id, H] of [['w1244589756', 132.0], ['w189016559', 98.0]]) {
     addDet(id, ({ fid, cx, cz, ring }) => {
       const rf = rectFrameOf(ring);
-      LMK.put(matScbdCream,   ext([scaleR(ring, 0.98)], -0.15, 14.0), fid);
+      LMK.put(matScbdSilver,  ext([scaleR(ring, 0.98)], -0.15, 14.0), fid);
       LMK.put(matBronzeGlass, ext([scaleR(ring, 0.93)], 14.0, H), fid);
-      for (let y = 20.0; y <= H - 4.0; y += 7.2) LMK.put(matScbdCream, ext([scaleR(ring, 0.955)], y, y + 0.92), fid);
-      addVerticalFins(rf, rf.L * 0.92, rf.W * 0.92, 14.0, H, 5, 5, matScbdCream, fid, 0.78, 0.90);
-      LMK.put(matScbdCream, hollowRim(ring, H - 1.0, H + 2.2, 0.96, 0.86), fid);
-      buildPrambananCrown(cx, cz, H + 1.8, Math.min(rf.L, rf.W) * 0.44, fid);
+      for (let y = 18.0; y <= H - 3.0; y += 5.4) LMK.put(matScbdWhite, ext([scaleR(ring, 0.952)], y, y + 0.62), fid);
+      addVerticalFins(rf, rf.L * 0.92, rf.W * 0.92, 14.0, H, 6, 6, matScbdWhite, fid, 0.72, 0.88);
+      LMK.put(matScbdWhite, hollowRim(ring, H - 1.0, H + 2.0, 0.96, 0.86), fid);
+      buildCapitalZigguratCrown(cx, cz, rf.a, H + 1.6, Math.min(rf.L, rf.W) * 0.94, fid);
     });
   }
 
   addDet('w121870254', ({ fid, cx, cz, ring }) => {
-    /* ELECTRONIC CITY SCBD (Lot 22): replaces ugly generic L-shaped apartment box!
-       Sleek bright-white composite panels, royal-blue corporate fascia band, double-height
-       corner glass atrium, silver-white ribbed warehouse roof with skylight monitors & official logos! */
+    /* ELECTRONIC CITY SCBD (Lot 22 — REBUILT 1:1 to ref 02_scbd_view_wiki.jpg & Satellite Image 2!):
+       - Glossy deep royal-blue reflective curtain-wall glazing + white composite structural bands!
+       - Sculptural cantilevered bright-white slotted/louvered porte-cochere canopy along West/North arrival!
+       - Automated parking entry gatehouse (royal-blue portal + white curved canopy + security kiosk + yellow boom arm)!
+       - Clean crisp white cutout "electronic city" lettering ONLY on North (Underpass exit) & West entrances! */
     const rf = rectFrameOf(ring);
     const H = 13.8;
-    LMK.put(matScbdWhite,  ext([scaleR(ring, 0.995)], -0.15, H - 2.6), fid);
-    LMK.put(matIceGlass,   ext([scaleR(ring, 1.002)], 1.2, 7.6), fid);
-    /* Crisp white structural mullions conforming strictly to L-shape edges (ZERO floating poles!) */
-    addEdgeFins(scaleR(ring, 1.002), 0.4, H - 2.6, 8.5, matScbdWhite, fid, 0.65, 0.55);
-    /* Signature Electronic City royal-blue upper fascia band */
-    LMK.put(matEcBlue,     ext([scaleR(ring, 1.008)], H - 2.8, H + 0.5), fid);
-    LMK.put(matScbdWhite,  hollowParapet(ring, H + 0.2, H + 1.35, 0.10, 1.5), fid);
+    LMK.put(matScbdWhite, ext([scaleR(ring, 0.992)], -0.15, 2.8), fid);
+    LMK.put(matEcGlass,   ext([scaleR(ring, 1.002)], 2.6, H - 0.8), fid);
+    addEdgeFins(scaleR(ring, 1.004), 2.4, H - 0.6, 7.2, matScbdSilver, fid, 0.24, 0.36);
+    LMK.put(matScbdWhite, ext([scaleR(ring, 1.012)], H - 1.1, H + 0.45), fid);
+    LMK.put(matScbdWhite, hollowParapet(ring, H + 0.2, H + 1.35, 0.10, 1.5), fid);
     LMK.put(matScbdSilver, ext([safeInset(ring, 1.2)], H - 0.3, H + 0.55), fid);
-    /* Authentic ribbed metal retail roof & HVAC units matching Satellite Image 4! */
-    for (let u = -rf.L * 0.40; u <= rf.L * 0.40; u += 9.0) {
-      LMK.put(matScbdWhite, box(rf, u, 0, H + 0.55, 1.35, 0.45, rf.W * 0.78), fid);
+    /* Ribbed roof skylight monitors strictly clipped inside main north retail bay (ZERO overhang past L-shape SE notch!) */
+    for (let u = -rf.L * 0.36; u <= rf.L * 0.36; u += 9.5) {
+      LMK.put(matScbdWhite, box(rf, u, -rf.W * 0.16, H + 0.55, 1.35, 0.45, rf.W * 0.46), fid);
     }
-    for (const [du, dv] of [[-14, -12], [10, -12], [-8, 14], [14, 14]]) {
+    for (const [du, dv] of [[-14, -14], [10, -14], [-18, 12], [-4, 12]]) {
       LMK.put(matRoofMech, box(rf, du, dv, H + 0.55, 5.2, 1.6, 4.4), fid);
     }
-    LMK.put(matScbdRimCool, hollowRim(ring, H + 1.15, H + 1.48, 1.01, 0.98), fid);
-    /* Bold official electronic city flagship signage strictly OUTSIDE the scaled blue fascia (+1.15m clearance on all 5 walls!) */
-    const ecFaces = [
-      [-1811.8, 4774.6, 0.03,  0,             24, 5.8, 'Electronic City SW Front'],
-      [-1773.3, 4756.5, 0.03,  0,             30, 6.2, 'Electronic City SE Main'],
-      [-1840.2, 4720.5, 0.03, -Math.PI * 0.5, 32, 6.4, 'Electronic City West'],
-      [-1746.6, 4721.8, 0.03, +Math.PI * 0.5, 32, 6.4, 'Electronic City East'],
-      [-1784.5, 4684.4, 0.03,  Math.PI,       34, 6.4, 'Electronic City North'],
-    ];
-    for (const [ex, ez, ea, rotY, ew, eh, lbl] of ecFaces) {
-      mountLogoOnFrame(ctx, frame(ex, ez, ea), 0, 0, H - 1.1, ew, eh, rotY, logoElecCity, {
-        mat: matScbdWhite, depth: 0.72, fid, label: lbl,
-      });
+    /* Sculptural cantilevered bright-white slotted porte-cochere canopy (exact ref 02_scbd_view_wiki.jpg!) */
+    const fCan = frame(-1842.0, 4712.0, Math.PI * 0.5);
+    LMK.put(matScbdWhite, box(fCan, 0, 0, 5.2, 18.0, 0.95, 6.2), fid);
+    for (let du = -6.0; du <= 6.0; du += 3.0) {
+      LMK.put(matScbdDark, box(fCan, du, 0.2, 5.15, 1.6, 0.14, 4.4), fid);
     }
+    /* Automated Parking Entry Gatehouse (royal-blue concrete portal + white curved canopy + security kiosk + yellow boom arm!) */
+    const fGate = frame(-1843.5, 4694.0, 0.02);
+    LMK.put(matEcBlue,    box(fGate, -3.2, 0, 0.0, 1.4, 3.8, 3.2), fid);
+    LMK.put(matEcBlue,    box(fGate, +3.2, 0, 0.0, 1.4, 3.8, 3.2), fid);
+    LMK.put(matScbdWhite, box(fGate, 0, 0, 3.65, 8.8, 0.55, 3.8), fid);
+    LMK.put(matScbdDark,  box(fGate, -2.1, 0, 0.2, 1.3, 2.4, 1.6), fid); // security kiosk
+    LMK.put(matGateYel,   box(fGate, +0.4, 0, 1.05, 4.2, 0.14, 0.12), fid); // yellow boom barrier arm
+    /* Clean transparent cutout "electronic city" directly on blue curtain wall (ZERO heavy white billboard slabs!) */
+    mountLogoOnFrame(ctx, frame(-1786.0, 4684.6, 0.02), 0, 0, H - 3.6, 26, 4.8, Math.PI, cutElecCity, { label: 'Electronic City North Cutout' });
+    mountLogoOnFrame(ctx, frame(-1839.8, 4724.0, 0.02), 0, 0, H - 3.6, 26, 4.8, -Math.PI * 0.5, cutElecCity, { label: 'Electronic City West Cutout' });
+    void cx; void cz;
   });
 
   addDet('w492281468', ({ fid, cx, cz, ring }) => {
-    /* THE H CLUB SCBD (HW Group): sleek curved boomerang obsidian arena + golden vertical LED fins
-       + crisp ring-conforming sculptural bright-white cantilevered wing canopy (1:1 match to Satellite 4 & 5!) */
+    /* THE H CLUB SCBD (HW Group): obsidian arena + golden vertical LED fins + sculptural white wing roof + gold cutout H CLUB! */
     const rf = rectFrameOf(ring);
     const H = 12.6;
     LMK.put(matHClubObs,   ext([scaleR(ring, 0.99)], -0.15, H), fid);
     LMK.put(matAshtaBrass, ext([scaleR(ring, 0.998)], 0.8, 1.4), fid);
     LMK.put(matAshtaBrass, ext([scaleR(ring, 0.998)], H - 1.2, H - 0.5), fid);
-    /* Vertical golden LED ribs conforming strictly to boomerang edges (ZERO floating courtyard poles!) */
     addEdgeFins(scaleR(ring, 0.996), 1.4, H - 1.2, 6.2, matSoftEave, fid, 0.24, 0.42);
-    /* Sculpted multi-stepped bright-white cantilevered wing roof conforming cleanly to the boomerang ring! */
     LMK.put(matHClubWhite, ext([scaleR(ring, 1.04)], H - 0.35, H + 0.85), fid);
     LMK.put(matHClubWhite, hollowParapet(ring, H + 0.70, H + 1.95, 0.35, 3.2), fid);
     LMK.put(matScbdSilver, ext([safeInset(ring, 2.8)], H + 0.75, H + 1.25), fid);
-    /* Sculptural acoustic rooftop ribs & mechanical lantern adding realistic roof depth */
     for (let u = -rf.L * 0.32; u <= rf.L * 0.32; u += 10.5) {
       LMK.put(matHClubWhite, box(rf, u, 0, H + 1.25, 0.65, 0.48, rf.W * 0.42), fid);
     }
     LMK.put(matRoofMech,   box(rf, 0, 0, H + 1.25, 11.5, 1.35, 7.5), fid);
     LMK.put(matScbdRimWarm, hollowRim(ring, H + 1.85, H + 2.15, 1.042, 1.022), fid);
-    /* Iconic H CLUB gold-on-obsidian signage on ALL 4 sides (E, S, N, W!) */
-    for (const [dx, dz, tag] of [[1, 0, 'East'], [0, 1, 'South'], [0, -1, 'North'], [-1, 0, 'West']]) {
-      mountLogoFlushOnRing(ctx, scaleR(ring, 1.01), cx, cz, dx, dz, 8.4, 24, 5.8, logoHClub, {
-        off: 0.42, backing: { mat: matHClubObs, depth: 0.48, fid }, label: `The H Club ${tag}`,
+    for (const [dx, dz, tag] of [[1, 0, 'East'], [0, 1, 'South'], [-1, 0, 'West']]) {
+      mountLogoFlushOnRing(ctx, scaleR(ring, 1.01), cx, cz, dx, dz, 8.2, 18, 4.4, cutHClub, {
+        off: 0.24, label: `The H Club Cutout ${tag}`,
       });
     }
   });
@@ -828,12 +844,8 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matAshtaTrav,  hollowParapet(ring, H - 1.4, H + 1.2, 0.05, 1.3), fid);
     LMK.put(matWarmDeck,   ext([safeInset(ring, 1.2)], H - 1.0, H - 0.15), fid);
     LMK.put(matScbdRimWarm, hollowRim(ring, H + 1.05, H + 1.38, 1.01, 0.98), fid);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.012), cx, cz, -1, 0, H - 0.2, 20, 4.8, logoElysee, {
-      backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'Elysee SCBD West',
-    });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.012), cx, cz, 1, 0, H - 0.2, 20, 4.8, logoElysee, {
-      backing: { mat: matScbdDark, depth: 0.42, fid }, label: 'Elysee SCBD East',
-    });
+    mountLogoFlushOnRing(ctx, scaleR(ring, 1.012), cx, cz, -1, 0, H - 0.2, 14, 3.2, cutElysee, { off: 0.22, label: 'Elysee West Cutout' });
+    mountLogoFlushOnRing(ctx, scaleR(ring, 1.012), cx, cz, 1, 0, H - 0.2, 14, 3.2, cutElysee, { off: 0.22, label: 'Elysee East Cutout' });
   });
 
   /* MASJID AL-KAUTSAR SCBD (w521807766) */
@@ -852,73 +864,35 @@ export function initScbdDistrictEnv(ctx, H) {
   });
 
   /* =========================================================================
-     5) SCBD PUBLIC REALM, ROADS, GRAND ROUNDABOUT MONUMENT, CROSSWALKS,
-        EV CHARGING STATIONS, SHUTTLE SHELTERS, PARKING PLAZAS & BOULEVARD PALMS!
+     5) BUNDARAN SCBD GRAND ROUNDABOUT MONUMENT & SHUTTLE / EV HUBS
+        (All crosswalks, Yellow Box Junctions, 5-Pillar Site Support Kit,
+        4-Stratum GPU-Instanced Foliage & beveled parked cars live in
+        scbd-underpass.js and scbd-site-kit.js!)
      ========================================================================= */
   {
-    const fidEnv = addFeat('m', { id: 'scbd_district_realm', n: 'Kawasan & Lanskap Publik SCBD (Bundaran, Promenade, SPKLU & Parkir)', t: 'streetscape', h: 16 }, [-2120, 4740], 18);
+    const fidEnv = addFeat('m', { id: 'scbd_district_realm', n: 'Bundaran SCBD & Fasilitas EV Hub', t: 'streetscape', h: 16 }, [-2334.6, 4753.9], 18);
 
-    /* 5A) BUNDARAN SCBD GRAND ROUNDABOUT MONUMENT (a w943460508: (-2334.6, 4753.9), R≈10.5 m)
-           Located right at the Energy / GrandLucky / Fairgrounds / District 8 roundabout! */
+    /* 5A) BUNDARAN SCBD GRAND ROUNDABOUT MONUMENT (w943460508: (-2334.6, 4753.9), R≈10.5 m) */
     {
       const rx = -2334.6, rz = 4753.9;
       LMK.put(matAndesite,   cyl(rx, rz, 0.04, 0.42, 10.6, 10.2, 28), fidEnv);
       LMK.put(matGreenTer,   cyl(rx, rz, 0.42, 0.22, 9.4, 9.0, 28), fidEnv);
       LMK.put(matWaterRef,   cyl(rx, rz, 0.56, 0.24, 6.4, 6.4, 24), fidEnv);
       LMK.put(matScbdDark,   cyl(rx, rz, 0.65, 2.2, 2.8, 2.2, 12), fidEnv);
-      /* Sculptural brushed-steel SCBD obelisk spire with 3 glowing champagne rings */
       LMK.put(matScbdSilver, cyl(rx, rz, 2.8, 12.5, 1.15, 0.28, 8), fidEnv);
       for (const [ry, rr] of [[5.2, 2.3], [8.8, 1.8], [12.2, 1.3]]) {
         LMK.put(matWarmBulb, new THREE.TorusGeometry(rr, 0.16, 6, 20).rotateX(Math.PI * 0.5).translate(rx, ry, rz), fidEnv);
       }
-      /* Official SCBD batik-diamond emblem mounted on the roundabout plinth! */
       const fRnd = frame(rx, rz, 0.4);
-      mountLogoOnFrame(ctx, fRnd, 0, 2.95, 2.0, 2.4, 2.4, 0, logoScbdBadge, { mat: matScbdDark, depth: 0.26, fid: fidEnv, label: 'SCBD Roundabout N' });
-      mountLogoOnFrame(ctx, fRnd, 0, -2.95, 2.0, 2.4, 2.4, Math.PI, logoScbdBadge, { mat: matScbdDark, depth: 0.26, fid: fidEnv, label: 'SCBD Roundabout S' });
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
-        window.__EXTRA_SHRUBS.push([rx + Math.cos(a) * 8.0, 0.64, rz + Math.sin(a) * 8.0, a, 1.25, 0.72, 1.25, 0.20, 0.58, 0.24]);
+      mountLogoOnFrame(ctx, fRnd, 0, 2.82, 2.0, 2.0, 2.0, 0, cutScbdBadge, { label: 'SCBD Roundabout Cutout N' });
+      mountLogoOnFrame(ctx, fRnd, 0, -2.82, 2.0, 2.0, 2.0, Math.PI, cutScbdBadge, { label: 'SCBD Roundabout Cutout S' });
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2;
+        window.__EXTRA_SHRUBS.push([rx + Math.cos(a) * 8.1, 0.64, rz + Math.sin(a) * 8.1, a, 1.35, 0.78, 1.35, 0.20, 0.56, 0.24]);
       }
     }
 
-    /* 5B) SCBD CRISP THERMOPLASTIC ZEBRA CROSSWALKS AT KEY INTERSECTIONS */
-    const crosswalks = [
-      [-1962, 4658, 0.0,  16.0], // Pacific Place <-> Habitat Park (Jl. Tulodong Atas 2)
-      [-2049, 4712, 1.57, 13.5], // Equity Tower <-> Habitat Park (SCBD Northway)
-      [-2052, 4802, 1.57, 13.5], // Equity/PCP <-> SCBD Park
-      [-2054, 4882, 1.57, 13.5], // Pacific Century Place <-> SCBD Park South
-      [-1872, 4718, 1.57, 13.5], // Habitat Park <-> Electronic City
-      [-1875, 4848, 1.57, 13.5], // SCBD Park <-> The H Club
-      [-2155, 4668, 0.0,  14.0], // Alila / Sequis <-> Fairgrounds
-      [-2286, 4796, 0.22, 14.0], // District 8 North <-> Fairgrounds
-      [-2315, 5138, 0.30, 14.5], // ASHTA District 8 <-> Jl. Senopati
-    ];
-    for (const [cxW, czW, angW, spanW] of crosswalks) {
-      const fCw = frame(cxW, czW, angW);
-      for (let u = -spanW * 0.44; u <= spanW * 0.44; u += 1.45) {
-        LMK.put(matWhiteClean, box(fCw, u, 0, 0.165, 0.72, 0.03, 3.8), fidEnv);
-      }
-    }
-
-    /* 5C) SCBD SIGNATURE WAYFINDING TOTEMS, SHUTTLE SHELTERS & EV CHARGING HUBS (Voltron / SPKLU / Charge+ / Starvo!) */
-    const wayfindingTotems = [
-      [-2038, 4666, 0.0],  // Habitat Park NW corner
-      [-2038, 4806, 0.0],  // SCBD Park main west promenade entry
-      [-1884, 4666, 0.0],  // Pacific Place SE / Electronic City corner
-      [-2298, 4804, 0.2],  // District 8 / Langham entrance
-      [-2178, 4666, 0.0],  // Sequis / Alila promenade corner
-    ];
-    for (const [tx, tz, tang] of wayfindingTotems) {
-      if (hitsScbdRoad(tx, tz, 0.9)) continue;
-      const fT = frame(tx, tz, tang);
-      LMK.put(matAndesite,   box(fT, 0, 0, 0.0, 1.8, 0.35, 0.95), fidEnv);
-      LMK.put(matScbdDark,   box(fT, 0, 0, 0.35, 1.35, 4.4, 0.42), fidEnv);
-      LMK.put(matWarmBulb,   box(fT, 0, 0, 4.55, 1.42, 0.18, 0.46), fidEnv);
-      mountLogoOnFrame(ctx, fT, 0,  0.26, 3.55, 1.25, 1.25, 0, logoScbdBadge, { mat: matScbdDark, depth: 0.10, fid: fidEnv, label: 'SCBD Totem' });
-      mountLogoOnFrame(ctx, fT, 0, -0.26, 3.55, 1.25, 1.25, Math.PI, logoScbdBadge, { mat: matScbdDark, depth: 0.10, fid: fidEnv, label: 'SCBD Totem B' });
-    }
-
-    /* SCBD Shuttle Bus Shelters (matching bus icons on Satellite Image 1 & 4!) */
+    /* 5B) SCBD SHUTTLE BUS SHELTERS & EV CHARGING HUBS (Voltron / SPKLU Dayagreen / Charge+ / Starvo) */
     const busStops = [
       [-1980, 4755, 0.0],  // SCBD Park central shuttle stop
       [-2040, 4748, 1.57], // Equity Tower / SCBD Northway stop
@@ -935,7 +909,6 @@ export function initScbdDistrictEnv(ctx, H) {
       putBench(fB, 0, -0.45, 0.24, 5.2, 1);
     }
 
-    /* EV Charging Hubs (Voltron / SPKLU Dayagreen / Charge+ / Starvo — matching ALL green bolt pins on Satellite Images 1-5!) */
     const evHubs = [
       [-2438, 4818, 0.25], // GrandLucky EV Hub
       [-2142, 4760, 1.57], // Equity Tower SPKLU Dayagreen
@@ -951,99 +924,24 @@ export function initScbdDistrictEnv(ctx, H) {
       LMK.put(matEvGreen,  box(fEv, 0, 2.68, 3.26, 11.6, 0.24, 0.14), fidEnv);
       LMK.put(matEvGreen,  box(fEv, 0, -2.68, 3.26, 11.6, 0.24, 0.14), fidEnv);
       for (const du of [-4.5, 0, 4.5]) {
-        LMK.put(matScbdDark, box(fEv, du, -2.1, 0.20, 0.26, 3.05, 0.26), fidEnv);
+        LMK.put(matScbdDark,  box(fEv, du, -2.1, 0.20, 0.26, 3.05, 0.26), fidEnv);
         LMK.put(matScbdWhite, box(fEv, du, -1.6, 0.20, 0.65, 1.65, 0.42), fidEnv);
         LMK.put(matEvGreen,   box(fEv, du, -1.36, 1.35, 0.48, 0.28, 0.08), fidEnv);
+        /* Wheel stops in front of each EV charging bay */
+        LMK.put(matScbdDark,  box(fEv, du, +0.9, 0.20, 1.75, 0.14, 0.22), fidEnv);
       }
     }
 
-    /* 5D) STRUCTURED SCBD PARKING PLAZAS: GRANDLUCKY LOT (w457851944) & LOT 17 SOUTH OF PCP (w28191771/w975651132)! */
-    const scbdLots = [
-      { cx: -2456, cz: 4834, ang: 0.46, rows: 3, cols: 5, spU: 11.5, spV: 14.5 }, // GrandLucky Parking Plaza
-      { cx: -2098, cz: 4992, ang: 0.02, rows: 3, cols: 5, spU: 12.0, spV: 15.0 }, // Lot 17 North (south of PCP!)
-      { cx: -2102, cz: 5066, ang: 0.02, rows: 3, cols: 7, spU: 13.0, spV: 15.0 }, // Lot 17 South (Satellite Image 2!)
-    ];
-    for (const lot of scbdLots) {
-      const fLot = frame(lot.cx, lot.cz, lot.ang);
-      for (let r = 0; r < lot.rows; r++) {
-        const dv = (r - (lot.rows - 1) * 0.5) * lot.spV;
-        for (let c = 0; c < lot.cols; c++) {
-          const du = (c - (lot.cols - 1) * 0.5) * lot.spU;
-          const [px, pz] = fLot.P(du, dv);
-          if (hitsScbdRoad(px, pz, 1.4)) continue;
-          if (c % 2 === 0 && r === 1) {
-            LMK.put(matScbdDark, cyl(px, pz, 0.05, 9.2, 0.14, 0.09, 6), fidEnv);
-            LMK.put(matWarmBulb, box(frame(px, pz, lot.ang), 0, 0, 9.1, 1.3, 0.22, 0.45), fidEnv);
-          }
-          for (let k = -1; k <= 1; k++) {
-            if ((r * 5 + c * 7 + k) % 4 === 0) continue;
-            const [cxP, czP] = fLot.P(du + k * 2.9, dv + 3.4);
-            if (hitsScbdRoad(cxP, czP, 1.0)) continue;
-            const cm = (r + c + k) % 3 === 0 ? matParkCarA : (r + c + k) % 3 === 1 ? matParkCarB : matParkCarC;
-            LMK.put(cm, box(fLot, du + k * 2.9, dv + 3.4, 0.12, 1.85, 1.42, 4.3), fidEnv);
-          }
-        }
-      }
-    }
-
-    /* 5E) SCBD PARK CENTRAL PEDESTRIAN BOULEVARD (Pergolas, String Lights, Benches & Royal Palm Avenues!) */
+    /* 5C) SCBD PARK CENTRAL PEDESTRIAN BOULEVARD PERGOLAS */
     for (let z = 4755; z <= 4895; z += 18) {
       const px = -1968.5;
       if (hitsScbdRoad(px, z, 1.2)) continue;
       const fP = frame(px, z, 0);
       LMK.put(stoneLM, box(fP, 0, 0, 0.04, 7.6, 0.12, 16.5), fidEnv);
-      /* Overhead dark-steel & warm string-light café pergola arch */
       for (const sd of [-3.4, 3.4]) LMK.put(matScbdDark, box(fP, sd, 0, 0.12, 0.22, 3.6, 0.22), fidEnv);
       LMK.put(matScbdDark, box(fP, 0, 0, 3.65, 7.2, 0.18, 0.22), fidEnv);
       LMK.put(matWarmBulb, box(fP, 0, 0, 3.50, 6.6, 0.12, 0.12), fidEnv);
       if (Math.round(z) % 36 === 0) putBench(fP, -2.2, 4.0, 0.16, 2.2, 1);
-      pushTree(px - 6.2, z + 6, 3);
-      pushTree(px + 6.2, z + 6, 11);
-    }
-
-    /* Lush boulevard trees along Jl. Tulodong Atas 2, SCBD Northway/Southway & District 8 perimeter */
-    const scbdTrees = [
-      /* Jl. Tulodong Atas 2 (Pacific Place <-> Habitat Park / Equity / Energy) */
-      [-2025, 4668, 3], [-1995, 4668, 3], [-1945, 4668, 3], [-1912, 4668, 3],
-      [-2150, 4684, 11], [-2175, 4684, 3], [-2215, 4688, 11], [-2265, 4694, 3],
-      /* SCBD Northway (Equity / PCP <-> Habitat / SCBD Park) */
-      [-2038, 4712, 3], [-2038, 4740, 3], [-2038, 4778, 11], [-2038, 4828, 3],
-      [-2038, 4862, 3], [-2038, 4902, 11], [-2066, 4755, 3], [-2066, 4812, 3],
-      [-2066, 4895, 3], [-2066, 4935, 11],
-      /* SCBD Southway (SCBD Park <-> Electronic City / H Club) */
-      [-1888, 4695, 3], [-1888, 4735, 11], [-1888, 4778, 3], [-1888, 4822, 3],
-      [-1888, 4865, 11], [-1888, 4905, 3], [-1862, 4798, 3], [-1862, 4828, 11],
-      /* District 8, GrandLucky & Senopati Boulevard */
-      [-2368, 4768, 11], [-2395, 4740, 3], [-2448, 4765, 11], [-2378, 4825, 3],
-      [-2305, 4795, 3],  [-2230, 4815, 11], [-2185, 4858, 3], [-2176, 4988, 11],
-      [-2142, 4958, 3],  [-2048, 4995, 11], [-2028, 5042, 4], [-2145, 5025, 6],
-    ];
-    for (const [tx, tz, sp] of scbdTrees) {
-      if (hitsScbdRoad(tx, tz, 1.4)) continue;
-      pushTree(tx, tz, sp);
-      window.__EXTRA_SHRUBS.push([tx + 1.4, 0.20, tz - 1.2, tx * 0.11, 1.35, 0.78, 1.30, 0.18, 0.54, 0.22]);
     }
   }
-
-  /* =========================================================================
-     6) SCBD NO-STRAY-TREE EXCLUSION GATE (chain onto SENAYAN_NO_TREE_FN!)
-        Prevents stray OSM trees from poking through ASHTA District 8, Pacific
-        Place dome, Electronic City, H Club, Bengkel Space, or Bundaran water!
-     ========================================================================= */
-  const prevNoTree = ctx.state.SENAYAN_NO_TREE_FN;
-  ctx.state.SENAYAN_NO_TREE_FN = (x, z) => {
-    if (prevNoTree && prevNoTree(x, z)) return true;
-    if (x < -2460 || x > -1740 || z < 4420 || z > 5160) return false;
-    /* ASHTA District 8 mall complex & Senopati plaza */
-    if (x > -2315 && x < -2220 && z > 4964 && z < 5134) return true;
-    /* Pacific Place central dome & helipad deck */
-    if (x > -2015 && x < -1895 && z > 4475 && z < 4628) return true;
-    /* Electronic City, The H Club, Bengkel Space Lot 8 */
-    if (x > -1840 && x < -1748 && z > 4684 && z < 4774) return true;
-    if (x > -1856 && x < -1784 && z > 4834 && z < 4906) return true;
-    if (x > -2022 && x < -1903 && z > 4904 && z < 4974) return true;
-    /* Bundaran SCBD water fountain core */
-    if (Math.hypot(x + 2334.6, z - 4753.9) < 8.5) return true;
-    return false;
-  };
 }

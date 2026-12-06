@@ -40,22 +40,44 @@ export const SEMANGGI_QUADRANT_CURATION = {
   w754964547:  { n: 'Plaza Parkir Timur (Paviliun Solar Utara)', h: 14, st: 2, t: 'parking', own: true, note: 'Paviliun parkir & pameran beratap panel surya biru di utara Plaza Parkir Timur Senayan.' },
   w754964548:  { n: 'Plaza Parkir Timur (Paviliun Solar Selatan)', h: 14, st: 2, t: 'parking', own: true, note: 'Paviliun parkir & pameran beratap panel surya biru di selatan Plaza Parkir Timur Senayan.' },
 
-  /* SW: Polda Metro Jaya + Ditreskrimsus + Samsat */
-  w122159976:  { n: 'Gedung Promoter Polda Metro Jaya', h: 72, st: 1, t: 'government', own: true, note: 'Markas Promoter 23 lantai Polda Metro Jaya: podium granit hitam bertingkat 2 berkanopi kaca & huruf merah-kuning GEDUNG PROMOTER, menara batu travertin berjendela persegi gelap & helipad.' },
-  r9119538:    { n: 'Markas Komando & Ditreskrimsus Polda Metro Jaya', h: 18, st: 1, t: 'government', own: true, note: 'Kompleks kuadrangel halaman tengah terbuka (courtyard) Ditreskrimsus & Ditreskrimum Polda Metro Jaya.' },
+  /* SW: Polda Metro Jaya + Ditreskrimsus + Ditreskrimum + Ditlantas + Samsat */
+  w122159976:  { n: 'Gedung Promoter Polda Metro Jaya', h: 72, st: 1, t: 'government', own: true, note: 'Markas Promoter 23 lantai Polda Metro Jaya: podium granit hitam bertingkat 2 berkanopi kaca, monumen rumput GEDUNG PROMOTER putih-merah, menara batu travertin berjendela persegi gelap & helipad.' },
+  r9119538:    { n: 'Markas Komando & Kompleks Utama Polda Metro Jaya', h: 18, st: 1, t: 'government', own: true, note: 'Kompleks kuadrangel halaman tengah terbuka (courtyard) Mapolda Metro Jaya.' },
+  w517849046:  { n: 'Gedung Ditreskrimsus & SPKT Polda Metro Jaya', h: 12.5, st: 1, t: 'government', own: true, note: 'Gedung Ditreskrimsus & SPKT Polda Metro Jaya (1:1 foto polda_ditreskrimsus.jpg): portiko kisi hitam, vertical garden hijau rimbun, fasad ACP perak, papan DIREKTORAT RESERSE KRIMINAL KHUSUS & air mancur batu andesit 5 tingkat.' },
+  w481969931:  { n: 'Gedung Ditreskrimum Polda Metro Jaya', h: 12, st: 1, t: 'government', own: true, note: 'Sayap Direktorat Reserse Kriminal Umum Polda Metro Jaya beratap limasan gelap.' },
+  w481932418:  { n: 'Pos Polisi & Gerbang Timur Semanggi', h: 5.5, st: 1, t: 'government', own: true, note: 'Pos penjagaan dan gerbang akses timur Polda Metro Jaya menghadap Simpang Semanggi.' },
+  w520234589:  { n: 'Gedung Ditlantas Polda Metro Jaya', h: 19, st: 1, t: 'government', own: true, note: 'Gedung Direktorat Lalu Lintas Polda Metro Jaya bertingkat di sisi selatan kompleks.' },
+  w520234591:  { n: 'Gedung Subdit & Pelayanan Polda Metro Jaya', h: 8.5, st: 1, t: 'government', own: true, note: 'Gedung pelayanan administrasi dan Subdit Polda Metro Jaya.' },
   w28715334:   { n: 'Gedung Utama Polda Metro Jaya', h: 22, st: 1, t: 'government', own: true, note: 'Gedung Utama granit gelap bertuliskan KEPOLISIAN DAERAH METROPOLITAN JAKARTA RAYA lengkap gerbang kembar Candi Bentar.' },
   w28715336:   { n: 'Gedung Ditresnarkoba Polda Metro Jaya', h: 16, st: 1, t: 'government', own: true, note: 'Sayap operasional Polda Metro Jaya beratap limasan genteng terakota.' },
   w28715337:   { n: 'Gedung Samsat & Pelayanan Polda Metro Jaya', h: 16, st: 1, t: 'government', own: true, note: 'Gedung pelayanan publik & Samsat Jakarta Selatan beratap terang di kompleks Polda Metro Jaya.' },
   w481969930:  { n: 'Gedung Logistik & Auditorium Polda Metro Jaya', h: 14, st: 1, t: 'government', own: true, note: 'Gedung penunjang di selatan Lapangan Presisi Polda Metro Jaya.' },
 
-  /* NE: Unika Atma Jaya Semanggi + RS Jakarta + MRCCC Siloam + Plaza Central */
-  w491265995:  { n: 'Gedung Karol Wojtyla (Unika Atma Jaya)', h: 65, st: 1, t: 'university', own: true, note: 'Menara utama Kampus Semanggi Unika Atma Jaya berfasad krem-oranye modernis.' },
-  w491265993:  { n: 'Gedung I.J. Kasimo (Unika Atma Jaya)', h: 53, st: 1, t: 'university', own: true, note: 'Menara akademik Unika Atma Jaya Semanggi bersirip peneduh vertikal.' },
-  w484635873:  { n: 'Gedung Y (Unika Atma Jaya)', h: 52.5, st: 1, t: 'university', own: true, note: 'Gedung kuliah & auditorium Unika Atma Jaya berfasad krem-terakota.' },
-  w484635852:  { n: 'Gedung Utama Unika Atma Jaya', h: 45.5, st: 1, t: 'university', own: true, note: 'Gedung rektorat & kampus pusat Unika Atma Jaya Jl. Jenderal Sudirman.' },
-  w484635870:  { n: 'Gedung K2 (Unika Atma Jaya)', h: 18, st: 1, t: 'university', own: true, note: 'Sayap fakultas K2 Kampus Semanggi Unika Atma Jaya.' },
+  /* NE: Unika Atma Jaya Semanggi (12 Gedung Lengkap!) + RS Jakarta + MRCCC Siloam + Plaza Central */
+  w491265995:  { n: 'Gedung Karol Wojtyla (Unika Atma Jaya)', h: 65, st: 1, t: 'university', own: true, note: 'Menara utama Kampus Semanggi Unika Atma Jaya (1:1 foto atma_karol.jpg): beton pracetak putih dengan balkon berjenjang piramidal, jendela persegi, aksen sudut terakota-oranye, papan biru tua & atap limasan coklat-terakota.' },
+  w491265993:  { n: 'Gedung I.J. Kasimo (Unika Atma Jaya)', h: 53, st: 1, t: 'university', own: true, note: 'Menara akademik Unika Atma Jaya (1:1 foto atma_campus.jpg): pita beton krem, kaca biru-navy gelap, topi-topi peneduh miring & atap limasan genteng merah-terakota.' },
+  w484635873:  { n: 'Gedung Y (Unika Atma Jaya)', h: 52.5, st: 1, t: 'university', own: true, note: 'Gedung kuliah & auditorium Unika Atma Jaya berkanopi peneduh miring & atap limasan genteng merah-terakota.' },
+  w484635852:  { n: 'Gedung Utama Unika Atma Jaya', h: 45.5, st: 1, t: 'university', own: true, note: 'Gedung rektorat & kampus pusat Unika Atma Jaya Jl. Jenderal Sudirman beratap limasan terakota.' },
+  w484635870:  { n: 'Gedung K2 (Unika Atma Jaya)', h: 18, st: 1, t: 'university', own: true, note: 'Sayap fakultas K2 Kampus Semanggi Unika Atma Jaya beratap genteng terakota.' },
+  w491265994:  { n: 'Gedung K1 (Unika Atma Jaya)', h: 12, st: 1, t: 'university', own: true, note: 'Gedung K1 Kampus Semanggi Unika Atma Jaya.' },
+  w1393438357: { n: 'Gedung Leo Sukoto (Unika Atma Jaya)', h: 12, st: 1, t: 'university', own: true, note: 'Gedung Leo Sukoto Kampus Semanggi Unika Atma Jaya.' },
+  w484635872:  { n: 'Gedung Paul Cho (Unika Atma Jaya)', h: 12, st: 1, t: 'university', own: true, note: 'Gedung Paul Cho Kampus Semanggi Unika Atma Jaya.' },
   w484635874:  { n: 'Gedung G (Unika Atma Jaya)', h: 16, st: 1, t: 'university', own: true, note: 'Gedung G Kampus Semanggi Unika Atma Jaya berkoridor teduh.' },
   w484635877:  { n: 'Gedung Djajaseputra (Unika Atma Jaya)', h: 14, st: 1, t: 'university', own: true, note: 'Sayap akademik & kapel kampus Unika Atma Jaya Semanggi.' },
+  w484635865:  { n: 'Gedung J (Unika Atma Jaya)', h: 10, st: 1, t: 'university', own: true, note: 'Gedung J Kampus Semanggi Unika Atma Jaya.' },
+  w1393438359: { n: 'Balai Olahraga UKI Atma Jaya', h: 12.5, st: 1, t: 'sports_hall', own: true, note: 'Balai Olahraga beratap lengkung kampus Unika Atma Jaya Semanggi.' },
+
+  /* 5 Halte TransJakarta Revitalisasi Koridor Semanggi – Benhil – Polda (1:1 foto halte_semanggi.jpg!) */
+  w1302415718: { n: 'Halte TransJakarta Semanggi (Arah Barat)', h: 6.5, st: 2, t: 'public', own: true, note: 'Halte BRT TransJakarta Semanggi arah Barat hasil revitalisasi: peron beton gelap, pintu PSD putih, kolom baja ramping, kanopi kantilever gelap berplafon putih & papan panah biru TransJakarta.' },
+  w1302415719: { n: 'Halte TransJakarta Semanggi (Arah Timur)', h: 6.5, st: 2, t: 'public', own: true, note: 'Halte BRT TransJakarta Semanggi arah Timur hasil revitalisasi.' },
+  w1302415715: { n: 'Gerbang Tiket Halte Semanggi', h: 6.5, st: 2, t: 'public', own: true, note: 'Paviliun gerbang tap-in & akses jembatan penyeberangan Halte TransJakarta Semanggi.' },
+  w1214084113: { n: 'Halte TransJakarta Bendungan Hilir', h: 6.5, st: 2, t: 'public', own: true, note: 'Halte BRT TransJakarta Bendungan Hilir (Koridor 1 Jl. Sudirman) hasil revitalisasi.' },
+  w1214084114: { n: 'Halte TransJakarta Polda Metro Jaya', h: 6.5, st: 2, t: 'public', own: true, note: 'Halte BRT TransJakarta Polda Metro Jaya terhubung langsung JPO Cincin Baja Sudirman.' },
+
+  /* Koridor Jl. Garnisun Dalam (SE Semanggi) */
+  w122152185:  { n: 'Yamaha Musik Indonesia', h: 18, st: 1, t: 'commercial', own: true, note: 'Gedung showroom & pusat Yamaha Musik Indonesia di Jl. Gatot Subroto / Garnisun Dalam.' },
+  w120840844:  { n: 'Gedung Otorita Asahan', h: 15, st: 1, t: 'government', own: true, note: 'Gedung perkantoran lembaga Otorita Asahan di koridor Jl. Garnisun Dalam.' },
+  w120840862:  { n: 'Kedutaan Besar Republik Uzbekistan', h: 11, st: 1, t: 'government', own: true, note: 'Kompleks Kedutaan Besar Uzbekistan bergaya vila diplomatik putih-toska di koridor Jl. Garnisun.' },
   w124163125:  { n: 'Rumah Sakit Jakarta (Jakarta Hospital)', h: 24, st: 1, t: 'hospital', own: true, note: 'Rumah Sakit Jakarta berfasad putih klinis, pita kaca biru medis & helipad darurat.' },
   w485074669:  { n: 'MRCCC Siloam Hospitals Semanggi', h: 120, st: 2, t: 'hospital', own: true, note: 'Menara rumah sakit kanker & spesialis 29 lantai berfasad kaca biru-putih lengkung di Semanggi.' },
   w120834545:  { n: 'Plaza Central Sudirman', h: 80, st: 1, t: 'office', own: true, note: 'Menara perkantoran granit krem-perunggu di koridor Jl. Jend. Sudirman.' },
@@ -819,6 +841,11 @@ export function initSemanggiQuadrant(ctx) {
     const matArtotelStone  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xebe4d6, roughness: 0.42, metalness: 0.05 }), 'artStn', { scale: 0.28, wetK: 0.18, floodK: 0.92 });
     const matPoldaRedSign  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc22222, roughness: 0.36, metalness: 0.16 }), 'pldRdS', { scale: 0.36, wetK: 0.14 });
     const matPoldaLgtRoof  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbac0c6, roughness: 0.62, metalness: 0.18 }), 'pldLgR', { scale: 0.38, wetK: 0.20 });
+    const matAtmaWhiteGrid = mkPunchedStoneMat(0xf2f0ea, 'atmWhtG', 2.85, 3.25, 10.5, 58.5);
+    const matAtmaRoofRed   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb84028, roughness: 0.54, metalness: 0.04 }), 'atmRfR', { scale: 0.34, wetK: 0.22 });
+    const matTjBlue        = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x0c59a8, roughness: 0.28, metalness: 0.32 }), 'tjBlu',  { scale: 0.32, wetK: 0.14 });
+    const matPatrolBlue    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x163d78, roughness: 0.26, metalness: 0.42 }), 'polBlu', { scale: 0.34, wetK: 0.12 });
+    const matYamahaPurp    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x482274, roughness: 0.34, metalness: 0.24 }), 'ymhPrp', { scale: 0.34, wetK: 0.16 });
 
     const signPromoterPar = mkOfficialLogoMat(ctx, null, {
       bg: '#1e2228', wPx: 512, hPx: 112, dayGlow: 0.10, nightGain: 1.65,
@@ -828,6 +855,72 @@ export function initSemanggiQuadrant(ctx) {
         c.fillText('GEDUNG PROMOTER', W * 0.5, H * 0.54);
       },
     });
+    const signPromoterLawn = mkOfficialLogoMat(ctx, null, {
+      bg: '#1a1e24', wPx: 512, hPx: 112, dayGlow: 0.12, nightGain: 1.70,
+      extraDraw: (c, W, H) => {
+        c.textAlign = 'right'; c.textBaseline = 'middle';
+        c.font = '800 44px "Helvetica Neue", Arial, sans-serif';
+        c.fillStyle = '#f6f8fa'; c.fillText('GEDUNG ', W * 0.46, H * 0.54);
+        c.textAlign = 'left';
+        c.fillStyle = '#e02424'; c.fillText('PROMOTER', W * 0.46, H * 0.54);
+      },
+    });
+    const signDitreskrimsus = mkOfficialLogoMat(ctx, null, {
+      bg: '#1e2126', wPx: 640, hPx: 140, dayGlow: 0.12, nightGain: 1.75,
+      extraDraw: (c, W, H) => {
+        /* Gold-and-Red Reserse Shield Emblem + Bold Red 3D Header (1:1 polda_ditreskrimsus.jpg!) */
+        c.fillStyle = '#b81d24';
+        c.beginPath(); c.arc(54, H * 0.5, 34, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#e4bc38'; c.lineWidth = 6; c.stroke();
+        c.fillStyle = '#e62429'; c.textAlign = 'left'; c.textBaseline = 'middle';
+        c.font = '800 32px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('DIREKTORAT RESERSE', 106, H * 0.36);
+        c.font = '900 36px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('KRIMINAL KHUSUS', 106, H * 0.72);
+      },
+    });
+    const signAtmaKarol = mkOfficialLogoMat(ctx, null, {
+      bg: '#f2f0ea', wPx: 768, hPx: 144, dayGlow: 0.08, nightGain: 1.55,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#14386e'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '700 32px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('UNIVERSITAS KATOLIK INDONESIA', W * 0.5, H * 0.34);
+        c.font = '900 54px "Helvetica Neue", Arial, sans-serif';
+        c.fillStyle = '#c65422';
+        c.fillText('ATMA JAYA', W * 0.5, H * 0.74);
+      },
+    });
+    const signYamaha = mkOfficialLogoMat(ctx, null, {
+      bg: '#482274', wPx: 512, hPx: 128, dayGlow: 0.12, nightGain: 1.70,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 58px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('YAMAHA MUSIC', W * 0.5, H * 0.52);
+      },
+    });
+    const mkTjHalteSign = (label) => mkOfficialLogoMat(ctx, null, {
+      bg: '#0c59a8', wPx: 512, hPx: 112, dayGlow: 0.14, nightGain: 1.85,
+      extraDraw: (c, W, H) => {
+        /* TransJakarta chevron arrow badge + clean cutout white station name (halte_semanggi.jpg!) */
+        c.fillStyle = '#ffffff';
+        c.beginPath(); c.moveTo(22, H * 0.24); c.lineTo(54, H * 0.5); c.lineTo(22, H * 0.76); c.lineTo(40, H * 0.76); c.lineTo(72, H * 0.5); c.lineTo(40, H * 0.24); c.closePath(); c.fill();
+        c.textAlign = 'left'; c.textBaseline = 'middle';
+        c.font = '800 42px "Helvetica Neue", Arial, sans-serif';
+        c.fillText(label, 92, H * 0.54);
+      },
+    });
+    const signTjSemanggi = mkTjHalteSign('SEMANGGI');
+    const signTjBenhil   = mkTjHalteSign('BENDUNGAN HILIR');
+    const signTjPolda    = mkTjHalteSign('POLDA METRO JAYA');
+
+    /* Helper: neatly parked Polri Patrol SUV inside Polda Metro Jaya compound yards (NEVER on roads!) */
+    const putPolriSuv = (fr, du, dv, fid) => {
+      LMK.put(matDark,       box(fr, du, dv, 0.05, 4.3, 0.52, 1.85), fid);
+      LMK.put(matPoldaWht,   box(fr, du, dv, 0.52, 4.4, 0.72, 1.88), fid);
+      LMK.put(matPatrolBlue, box(fr, du, dv, 0.74, 4.44, 0.22, 1.92), fid);
+      LMK.put(matPoldaBlueG, box(fr, du - 0.18, dv, 1.24, 2.35, 0.58, 1.66), fid);
+      LMK.put(matPatrolBlue, box(fr, du - 0.15, dv, 1.82, 0.42, 0.16, 1.15), fid); // blue police lightbar!
+    };
     const signPoldaUtama = mkOfficialLogoMat(ctx, null, {
       bg: '#242830', wPx: 640, hPx: 140, dayGlow: 0.10, nightGain: 1.75,
       extraDraw: (c, W, H) => {
@@ -868,18 +961,83 @@ export function initSemanggiQuadrant(ctx) {
       LMK.put(matRoofDk,   ext([safeInset(ring, 2.2)], H - 1.5, H + 0.5), fid);
       LMK.put(matDark, cyl(cx, cz, H + 0.52, 0.24, 10.8, 10.8, 24), fid);
       LMK.put(w1Champ, new THREE.TorusGeometry(8.2, 0.26, 6, 28).rotateX(Math.PI * 0.5).translate(cx, H + 0.82, cz), fid);
-      /* Cantilevered Glass & Steel Cable-Stayed Front Porte-Cochère Canopy + Red/White Monument Sign facing NW Jl. Sudirman! */
+      /* Cantilevered Glass & Steel Cable-Stayed Front Porte-Cochère Canopy + White/Red GEDUNG PROMOTER Lawn Monument! */
       const fCan = frame(-1723.9, 4214.4, -0.614);
       LMK.put(matSilver,       box(fCan, 0, 0, 5.4, 15.5, 0.42, 7.8), fid);
       LMK.put(matCyanGlass,    box(fCan, 0, 0, 5.6, 14.5, 0.20, 7.0), fid);
       LMK.put(matPoldaBlackGr, box(fCan, 0, -6.4, -0.10, 14.2, 1.45, 1.8), fid);
-      LMK.put(matPoldaRedSign, box(fCan, 0, -6.4, 1.35, 10.8, 1.15, 0.35), fid);
+      mountLogoOnFrame(ctx, fCan, 0, -7.35, 1.85, 11.4, 2.2, Math.PI, signPromoterLawn, { mat: matPoldaBlackGr, depth: 0.26, fid });
+      /* Ceremonial Flagpole + Parked Polri Patrol Fleet in Promoter Forecourt (polda_promoter.jpg!) */
+      const [fxP, fzP] = fCan.P(-9.5, -5.8);
+      LMK.put(matSilver,       cyl(fxP, fzP, -0.10, 11.5, 0.10, 0.06, 6), fid);
+      LMK.put(matPoldaRedSign, box(frame(fxP, fzP, -0.614), 1.05, 0, 10.6, 2.1, 0.68, 0.08), fid);
+      LMK.put(matPoldaWht,     box(frame(fxP, fzP, -0.614), 1.05, 0, 9.92, 2.1, 0.68, 0.08), fid);
+      putPolriSuv(fCan, 9.8, -4.5, fid);
+      putPolriSuv(fCan, 12.6, -4.5, fid);
       mountLogoFlushOnRing(ctx, safeInset(ring, 0.10), cx, cz, 0, -1, 9.2, 16, 3.2, signPromoterPar, {
         backing: { mat: matPoldaBlackGr, depth: 0.35, fid }, label: 'Gedung Promoter Podium',
       });
       mountLogoFlushOnRing(ctx, safeInset(ring, 1.40), cx, cz, 0, -1, H - 1.0, 22, 5.2, logoPolda, {
         backing: { mat: matDark, depth: 0.42, fid }, label: 'Polda Metro Jaya Promoter',
       });
+    });
+
+    /* A2) GEDUNG DITRESKRIMSUS & SPKT POLDA METRO JAYA (w517849046 — 1:1 polda_ditreskrimsus.jpg!)
+           Black horizontal-slat metallic portico canopy, lush vertical green living walls, silver-grey ACP parapet,
+           protruding charcoal monument fascia with gold-red Reserse shield & red DIREKTORAT RESERSE KRIMINAL KHUSUS
+           lettering, fronted by a 5-tier black volcanic-stone circular water fountain, black-white curbs & patrol SUVs! */
+    addDet('w517849046', ({ fid, ring }) => {
+      const H = 12.5;
+      const rf = rectFrameOf(ring, [1, -1]); // +u along Sudirman NE, -v faces NW toward Jl. Sudirman entrance!
+      const L = Math.max(28, rf.L - 0.8), W = Math.max(25, rf.W - 0.8);
+      LMK.put(matPoldaBlackGr, ext([safeInset(ring, 0.15)], -0.15, 2.8), fid);
+      LMK.put(matPoldaBlueG,   ext([safeInset(ring, 0.72)], 2.8, H - 2.0), fid);
+      for (let y = 3.8; y <= H - 2.4; y += 3.6) LMK.put(matSilver, ext([safeInset(ring, 0.25)], y, y + 0.88), fid);
+      LMK.put(matSilver,       ext([safeInset(ring, 0.10)], H - 2.0, H + 0.55), fid);
+      LMK.put(matRoofDk,       ext([safeInset(ring, 1.45)], H - 1.0, H + 0.10), fid);
+      /* Protruding Charcoal-Black Monument Portico + Black Horizontal-Slat Canopy + Lush Vertical Living Walls! */
+      LMK.put(matPoldaBlackGr, box(rf, 0, -(W * 0.5 + 1.4), -0.15, 16.5, 9.6, 3.8), fid);
+      LMK.put(matDark,         box(rf, 0, -(W * 0.5 + 4.4), 4.4, 15.8, 0.52, 5.2), fid); // horizontal-slat portico canopy
+      for (const sd of [-1, 1]) {
+        LMK.put(matTurfGrn,    box(rf, sd * 10.6, -(W * 0.5 + 0.35), 1.8, 4.6, 7.2, 0.75), fid); // lush vertical green living wall!
+        LMK.put(matPoldaWht,   box(rf, sd * 11.2, -(W * 0.5 + 7.2), -0.10, 2.4, 2.8, 0.28), fid); // Commander Wish info board!
+        LMK.put(matPoldaRedSign, box(rf, sd * 11.2, -(W * 0.5 + 7.2), 2.55, 2.4, 0.45, 0.30), fid);
+      }
+      mountLogoOnFrame(ctx, rf, 0, -(W * 0.5 + 3.35), 7.6, 14.5, 2.8, Math.PI, signDitreskrimsus, { mat: matPoldaBlackGr, depth: 0.24, fid });
+      /* Iconic 5-Tier Black Volcanic-Stone Circular Water Fountain right in the Ditreskrimsus arrival roundabout! */
+      const [ftX, ftZ] = rf.P(0, -(W * 0.5 + 9.2));
+      LMK.put(stoneLM,         box(rf, 0, -(W * 0.5 + 8.5), -0.10, 29.0, 0.20, 17.5), fid); // paved granite arrival court!
+      LMK.put(matPoldaBlackGr, cyl(ftX, ftZ, -0.02, 0.58, 4.3, 4.5, 20), fid);
+      LMK.put(matPoolLag,      cyl(ftX, ftZ, 0.54, 0.14, 3.8, 3.8, 20), fid);
+      for (let t = 0; t < 5; t++) {
+        const rT = 2.6 - t * 0.42;
+        LMK.put(matPoldaBlackGr, cyl(ftX, ftZ, 0.60 + t * 0.52, 0.48, rT, rT + 0.12, 16), fid);
+      }
+      putPolriSuv(rf, -9.2, -(W * 0.5 + 6.5), fid);
+      putPolriSuv(rf, +9.2, -(W * 0.5 + 6.5), fid);
+    });
+
+    /* A3) REMAINING POLDA COMPOUND WINGS (Ditreskrimum w481969931, East Gate w481932418, Ditlantas w520234589 & Subdit w520234591) */
+    for (const [id, H, roofMat] of [
+      ['w481969931', 12.0, matRoofDk],
+      ['w520234589', 19.0, matPoldaRoof],
+      ['w520234591',  8.5, matPoldaLgtRoof],
+    ]) {
+      addDet(id, ({ fid, ring, o }) => {
+        LMK.put(matPoldaWht,   ext([safeInset(ring, 0.14)], -0.15, 2.8), fid);
+        LMK.put(matPoldaBlueG, ext([safeInset(ring, 0.70)], 2.8, H - 1.4), fid);
+        for (let y = 3.8; y <= H - 1.8; y += 3.6) LMK.put(matPoldaWht, ext([safeInset(ring, 0.24)], y, y + 0.90), fid);
+        LMK.put(matPoldaWht,   ext([safeInset(ring, 0.10)], H - 1.4, H + 0.35), fid);
+        LMK.put(roofMat,       polyLimasan(ring, H + 0.30, Math.min(3.4, H * 0.24), 0.35, Math.min(5.5, Math.min(o.L, o.W) * 0.22), 4), fid);
+      });
+    }
+    addDet('w481932418', ({ fid, ring }) => {
+      /* Pos Polisi & Gerbang Timur Semanggi (5.5 m modern steel-canopy police checkpoint) */
+      const rf = rectFrameOf(ring, [1, -1]);
+      LMK.put(matPoldaBlackGr, ext([safeInset(ring, 0.12)], -0.15, 1.3), fid);
+      LMK.put(matCyanGlass,    ext([safeInset(ring, 0.35)], 1.3, 4.1), fid);
+      LMK.put(matPatrolBlue,   ext([safeInset(ring, 0.08)], 4.0, 4.85), fid);
+      LMK.put(matSilver,       box(rf, 0, 0, 4.85, rf.L + 2.4, 0.45, rf.W + 2.2), fid);
     });
 
     /* B) MARKAS KOMANDO & DITRESKRIMSUS POLDA METRO JAYA (r9119538 — PRESERVES TRUE 138x101m INNER COURTYARD HOLE!) */
@@ -927,6 +1085,25 @@ export function initSemanggiQuadrant(ctx) {
         LMK.put(matPoldaBlackGr, box(fGate, sd * 6.2, 0, 5.25,  1.6, 2.0, 1.4), fid);
         LMK.put(matWarmLed,      box(fGate, sd * 6.5, 0, 2.95,  2.55, 0.22, 1.92), fid);
         LMK.put(matWarmLed,      box(fGate, sd * 6.2, 0, 5.35,  1.75, 0.22, 1.52), fid);
+      }
+      /* Continuous High-Security Spear-Picket Perimeter Fence along Polda's Jl. Sudirman setback edge (strictly inside lot!) */
+      const fFence = frame(-1760.0, 4196.0, -0.625);
+      for (let du = -88; du <= 76; du += 6.0) {
+        if (Math.abs(du - (-8)) < 14 || Math.abs(du + 108) < 12) continue; // clear gate driveways!
+        LMK.put(matPoldaBlackGr, box(fFence, du, 0, -0.10, 5.8, 0.85, 0.36), fid);
+        LMK.put(matDark,         box(fFence, du, 0, 0.75,  5.6, 1.75, 0.10), fid);
+        LMK.put(matPoldaBlackGr, box(fFence, du + 2.9, 0, -0.10, 0.42, 2.75, 0.42), fid);
+      }
+      /* VERIFIED OSM n12942503588: Pura Jagattrayi Balinese Hindu Shrine inside Southern Polda Metro Jaya Grounds (-1724, 4398) */
+      const fPura = frame(-1724.0, 4398.2, -0.60);
+      LMK.put(matSulClayRed, box(fPura, 0, 0, -0.08, 12.0, 0.35, 11.0), fid);
+      LMK.put(matSulCream,   box(fPura, 0, 0, 0.25, 4.4, 2.4, 4.4), fid);
+      for (let t = 0; t < 3; t++) {
+        const s = 5.4 - t * 1.35;
+        LMK.put(matRoofDk, box(fPura, 0, 0, 2.6 + t * 1.25, s, 0.95, s), fid);
+      }
+      for (const sd of [-1, 1]) {
+        LMK.put(matSulClayRed, box(fPura, sd * 2.1, -5.0, 0.20, 1.3, 3.6, 1.1), fid); // Candi Bentar split gate!
       }
     });
 
@@ -984,7 +1161,6 @@ export function initSemanggiQuadrant(ctx) {
       LMK.put(matArtotelStone, ext([safeInset(ring, 0.10)], H - 2.4, H + 0.4), fid);
       putCleanRoof(ring, H, matArtotelStone, matRoofDk, fid, 0.95, 1.25, 0.0);
     });
-  }
 
   /* STADION / ATHLETIC FIELD POLDA METRO JAYA (w119742067, (-1754.9, 4321.0) — 1:1 GMap satellite!) */
   {
@@ -1040,26 +1216,156 @@ export function initSemanggiQuadrant(ctx) {
   }
 
   /* =========================================================================
-     3) NE QUADRANT: UNIKA ATMA JAYA + RS JAKARTA + MRCCC SILOAM + PLAZA CENTRAL
+     3) NE QUADRANT: UNIKA ATMA JAYA (12 BUILDINGS, 1:1 atma_karol.jpg & atma_campus.jpg!)
+        + 5 REVITALIZED TRANSJAKARTA BRT SHELTERS (1:1 halte_semanggi.jpg!)
+        + JL. GARNISUN DALAM STRIP + RS JAKARTA + MRCCC SILOAM + PLAZA CENTRAL
      ========================================================================= */
-  for (const [id, H, hasLogo] of [
-    ['w491265995', 65, true], ['w491265993', 53, false], ['w484635873', 52.5, false],
-    ['w484635852', 45.5, false], ['w484635870', 18, false], ['w484635874', 16, false], ['w484635877', 14, false],
-  ]) {
-    addDet(id, ({ fid, cx, cz, ring }) => {
-      LMK.put(matSulCream,   ext([scaleR(ring, 0.98)], -0.15, Math.min(8.5, H * 0.35)), fid);
-      LMK.put(matSulBronzeG, ext([scaleR(ring, 0.92)], Math.min(8.5, H * 0.35), H - 2.6), fid);
-      for (let y = 9.0; y <= H - 3.0; y += 3.8) {
-        LMK.put(y % 7.6 < 3.8 ? matSulCream : matAtmaOrg, ext([scaleR(ring, 0.958)], y, y + 0.85), fid);
+  /* A) GEDUNG KAROL WOJTYLA (w491265995 — 65 m, 1:1 atma_karol.jpg!):
+        Pure white precast concrete tower with stepped pyramidal recessed balcony tiers,
+        punched square windows, terracotta-orange corner vertical accent blocks & slender tie-rods,
+        navy UNIVERSITAS KATOLIK INDONESIA ATMA JAYA fascia, dark neck & terracotta-brown hip roof,
+        plus concrete-block plinth + dark spear-picket perimeter fence along Jl. Sudirman! */
+  addDet('w491265995', ({ fid, ring, o }) => {
+    const H = 65.0;
+    const rf = rectFrameOf(ring, [1, -1]); // +u NE along Sudirman, -v faces NW directly onto Jl. Sudirman!
+    const L = Math.max(26, rf.L - 0.8), W = Math.max(28, rf.W - 0.8);
+    /* Ground Colonnaded Academic Lobby (y=-0.15..10.2 m) */
+    LMK.put(matSulWhite,   ext([safeInset(ring, 0.14)], -0.15, 10.2), fid);
+    LMK.put(matPoldaBlueG, ext([safeInset(ring, 0.80)], 1.2, 8.6), fid);
+    /* Stepped Pyramidal Recessed Balcony Tiers across Mid-Floors (y=10.2..33.5 m, atma_karol.jpg!) */
+    for (let k = 0; k < 5; k++) {
+      const yb = 10.2 + k * 4.6;
+      const inStep = k * 0.42;
+      LMK.put(matSulWhite,   box(rf, 0, 0, yb, L - inStep * 2, 1.35, W - inStep * 2), fid);
+      LMK.put(matPoldaBlueG, box(rf, 0, 0, yb + 1.35, L - inStep * 2 - 1.6, 3.25, W - inStep * 2 - 1.6), fid);
+    }
+    /* Upper Pure-White Precast Concrete Shaft with Modular Punched Square Windows (y=33.2..59.5 m) */
+    LMK.put(matAtmaWhiteGrid, box(rf, 0, 0, 33.2, L - 2.2, 26.3, W - 2.2), fid);
+    /* Signature Terracotta-Orange Corner Vertical Accent Blocks & Slender Vertical Tie-Rods! */
+    for (const su of [-1, 1]) for (const sv of [-1, 1]) {
+      LMK.put(matAtmaOrg, box(rf, su * (L * 0.5 - 1.3), sv * (W * 0.5 - 1.3), 10.2, 2.4, 49.5, 2.4), fid);
+      LMK.put(matAtmaOrg, box(rf, su * (L * 0.30), sv * (W * 0.5 - 0.85), 14.0, 0.38, 45.0, 0.42), fid);
+    }
+    /* Crisp White Upper Fascia + Dark Recessed Mechanical Neck + Terracotta-Brown Pyramidal Hip Roof! */
+    LMK.put(matSulWhite,  box(rf, 0, 0, 59.0, L - 1.6, 3.2, W - 1.6), fid);
+    LMK.put(matDark,      box(rf, 0, 0, 62.2, L - 4.4, 2.4, W - 4.4), fid);
+    LMK.put(matPoldaRoof, polyLimasan(safeInset(ring, 0.6), H - 0.5, 5.2, 0.45, Math.min(5.2, Math.min(o.L, o.W) * 0.22), 4), fid);
+    mountLogoOnFrame(ctx, rf, 0, -(W * 0.5 - 0.72), 60.6, 22.0, 3.2, Math.PI, signAtmaKarol, { mat: matSulWhite, depth: 0.22, fid });
+    /* Authentic Street-Edge Grey Concrete-Block Plinth + Dark Spear-Picket Campus Fence along Jl. Sudirman (atma_karol.jpg!) */
+    for (let du = -18; du <= 24; du += 5.2) {
+      if (Math.abs(du - 10) < 4.5) continue; // campus main entrance gate gap!
+      LMK.put(matSilver, box(rf, du, -(W * 0.5 + 3.4), -0.10, 5.0, 0.82, 0.34), fid);
+      LMK.put(matDark,   box(rf, du, -(W * 0.5 + 3.4), 0.72,  4.8, 1.55, 0.08), fid);
+      LMK.put(matSilver, box(rf, du + 2.5, -(W * 0.5 + 3.4), -0.10, 0.38, 2.45, 0.38), fid);
+    }
+  });
+
+  /* B) GEDUNG I.J. KASIMO (w491265993 — 53 m) & GEDUNG Y (w484635873 — 52.5 m, 1:1 atma_campus.jpg!):
+        Cream floor bands + deep navy-blue ribbon glass + projecting slanted peach/beige sunshade canopies
+        ('topi-topi miring') + bright crimson-terracotta overhanging hipped roofs! */
+  for (const [id, H] of [['w491265993', 53.0], ['w484635873', 52.5], ['w484635852', 45.5]]) {
+    addDet(id, ({ fid, ring, o }) => {
+      LMK.put(matSulCream,   ext([safeInset(ring, 0.14)], -0.15, 6.2), fid);
+      LMK.put(matPoldaBlueG, ext([safeInset(ring, 0.95)], 6.2, H - 2.0), fid);
+      for (let y = 7.4; y <= H - 2.6; y += 3.6) {
+        LMK.put(matSulCream, ext([safeInset(ring, 0.28)], y, y + 1.05), fid);
+        /* Projecting slanted peach-beige sunshade canopy ('topi-topi miring', atma_campus.jpg!) */
+        LMK.put(matSulLagCream, ext([safeInset(ring, 0.02)], y + 0.82, y + 1.18), fid);
       }
-      LMK.put(matSulCream, hollowRim(ring, H - 2.6, H + 1.4, 0.96, 0.87), fid);
-      LMK.put(matRoofDk,   ext([scaleR(ring, 0.87)], H - 1.2, H + 0.5), fid);
-      if (hasLogo) {
-        mountLogoFlushOnRing(ctx, scaleR(ring, 0.96), cx, cz, -1, 0, H - 0.8, 18, 4.4, logoAtma, {
-          backing: { mat: matDark, depth: 0.42, fid }, label: 'Unika Atma Jaya',
-        });
-      }
+      LMK.put(matSulCream,    ext([safeInset(ring, 0.10)], H - 2.2, H + 0.25), fid);
+      LMK.put(matAtmaRoofRed, polyLimasan(ring, H + 0.20, 4.6, 0.55, Math.min(6.4, Math.min(o.L, o.W) * 0.22), 4), fid);
     });
+  }
+
+  /* C) REMAINING 8 UNIKA ATMA JAYA CAMPUS WINGS (100% of Campus Curated!) */
+  for (const [id, H, isSport] of [
+    ['w484635870', 18.0, false], ['w491265994', 12.0, false], ['w1393438357', 12.0, false],
+    ['w484635872', 12.0, false], ['w484635874', 16.0, false], ['w484635877', 14.0, false],
+    ['w484635865', 10.0, false], ['w1393438359', 12.5, true],
+  ]) {
+    addDet(id, ({ fid, ring, o }) => {
+      LMK.put(matSulCream,   ext([safeInset(ring, 0.14)], -0.15, 3.2), fid);
+      LMK.put(matPoldaBlueG, ext([safeInset(ring, 0.72)], 3.2, H - 1.5), fid);
+      for (let y = 4.2; y <= H - 1.8; y += 3.4) LMK.put(matSulCream, ext([safeInset(ring, 0.24)], y, y + 0.92), fid);
+      LMK.put(matSulCream,   ext([safeInset(ring, 0.10)], H - 1.5, H + 0.25), fid);
+      LMK.put(isSport ? matPoldaLgtRoof : matAtmaRoofRed,
+        polyLimasan(ring, H + 0.20, isSport ? 2.6 : 3.4, 0.45, Math.min(5.2, Math.min(o.L, o.W) * 0.22), 4), fid);
+    });
+  }
+
+  /* D) 5 REVITALIZED TRANSJAKARTA BRT SHELTERS (1:1 halte_semanggi.jpg!):
+        Dark charcoal plinth + white half-height PSD doors + slender dark steel columns +
+        wide cantilevered corrugated dark-charcoal roof with white soffit + cobalt-blue chevron signage! */
+  for (const [id, signMat] of [
+    ['w1302415718', signTjSemanggi],
+    ['w1302415719', signTjSemanggi],
+    ['w1302415715', signTjSemanggi],
+    ['w1214084113', signTjBenhil],
+    ['w1214084114', signTjPolda],
+  ]) {
+    addDet(id, ({ fid, ring }) => {
+      const rfRaw = rectFrameOf(ring);
+      // Ensure +u is ALWAYS the long axis along the BRT lane!
+      const swap = rfRaw.W > rfRaw.L;
+      const rf = swap ? frame(rfRaw.cx, rfRaw.cz, rfRaw.ry + Math.PI * 0.5) : rfRaw;
+      const L = Math.max(10.0, swap ? rfRaw.W : rfRaw.L);
+      const W = Math.max(3.4,  swap ? rfRaw.L : rfRaw.W);
+      /* 1) Dark charcoal elevated bus-level concrete platform plinth (y=-0.10..1.15 m) + safety edge */
+      LMK.put(matPoldaBlackGr, box(rf, 0, 0, -0.10, L, 1.25, W), fid);
+      LMK.put(matSulWhite,     box(rf, 0, 0, 1.08, L + 0.14, 0.12, W + 0.14), fid);
+      /* 2) White Half-Height Platform Screen Doors (PSD) + Tinted Glass Viewing Panels (y=1.18..2.65 m) */
+      LMK.put(matSulWhite,  box(rf, 0, +(W * 0.5 - 0.18), 1.18, L - 1.2, 1.42, 0.20), fid);
+      LMK.put(matSulWhite,  box(rf, 0, -(W * 0.5 - 0.18), 1.18, L - 1.2, 1.42, 0.20), fid);
+      LMK.put(matCyanGlass, box(rf, 0, +(W * 0.5 - 0.18), 2.55, L - 2.4, 0.85, 0.12), fid);
+      LMK.put(matCyanGlass, box(rf, 0, -(W * 0.5 - 0.18), 2.55, L - 2.4, 0.85, 0.12), fid);
+      /* 3) Sleek Dark-Charcoal Cylindrical Steel Columns every ~6.5 m */
+      const nCol = Math.max(2, Math.round(L / 6.5));
+      for (let i = 0; i <= nCol; i++) {
+        const u = (i / nCol - 0.5) * (L - 1.8);
+        for (const sv of [-1, 1]) {
+          const [cxC, czC] = rf.P(u, sv * (W * 0.5 - 0.35));
+          LMK.put(matDark, cyl(cxC, czC, 1.15, 4.45, 0.14, 0.14, 8), fid);
+        }
+      }
+      /* 4) Wide Cantilevered Dark-Charcoal Corrugated Roof Deck + Crisp White Soffit + Warm Linear LED! */
+      LMK.put(matSulWhite, box(rf, 0, 0, 5.45, L + 2.4, 0.16, W + 2.2), fid);
+      LMK.put(matDark,     box(rf, 0, 0, 5.60, L + 3.0, 0.56, W + 2.6), fid);
+      LMK.put(matWarmLed,  box(rf, 0, 0, 5.38, L * 0.84, 0.08, 0.32), fid);
+      /* 5) Iconic TransJakarta Cobalt-Blue Chevron End Signage Blade & Side Fascia */
+      LMK.put(matTjBlue,   box(rf, L * 0.5 + 1.2, 0, 4.75, 0.35, 1.35, W + 1.4), fid);
+      const signW = Math.min(11.5, Math.max(5.5, L * 0.34));
+      mountLogoOnFrame(ctx, rf, 0, +(W * 0.5 + 1.34), 5.88, signW, 1.25, 0,       signMat, { mat: matTjBlue, depth: 0.14, fid });
+      mountLogoOnFrame(ctx, rf, 0, -(W * 0.5 + 1.34), 5.88, signW, 1.25, Math.PI, signMat, { mat: matTjBlue, depth: 0.14, fid });
+    });
+  }
+
+  /* E) JL. GARNISUN DALAM STRIP (Yamaha Musik Indonesia w122152185, Otorita Asahan w120840844, Kedubes Uzbekistan w120840862) */
+  addDet('w122152185', ({ fid, ring }) => {
+    const H = 18.0;
+    const rf = rectFrameOf(ring, [1, -1]);
+    LMK.put(matYamahaPurp, ext([safeInset(ring, 0.14)], -0.15, 4.6), fid);
+    LMK.put(matCyanGlass,  ext([safeInset(ring, 0.38)], 0.6, 4.2), fid);
+    LMK.put(matPoldaBlueG, ext([safeInset(ring, 0.65)], 4.6, H - 2.0), fid);
+    for (let y = 5.4; y <= H - 2.4; y += 3.6) LMK.put(matSilver, ext([safeInset(ring, 0.18)], y, y + 0.82), fid);
+    LMK.put(matYamahaPurp, ext([safeInset(ring, 0.10)], H - 2.4, H + 0.55), fid);
+    LMK.put(matRoofDk,     ext([safeInset(ring, 1.3)],  H - 1.0, H + 0.15), fid);
+    mountLogoOnFrame(ctx, rf, 0, -(rf.hW + 0.18), H - 0.9, Math.min(16, rf.L * 0.72), 2.8, Math.PI, signYamaha, { mat: matYamahaPurp, depth: 0.20, fid });
+  });
+  addDet('w120840844', ({ fid, ring, o }) => {
+    const H = 15.0;
+    LMK.put(matSulWhite,   ext([safeInset(ring, 0.14)], -0.15, 3.0), fid);
+    LMK.put(matPoldaBlueG, ext([safeInset(ring, 0.70)], 3.0, H - 1.4), fid);
+    for (let y = 4.0; y <= H - 1.8; y += 3.5) LMK.put(matSulWhite, ext([safeInset(ring, 0.22)], y, y + 0.95), fid);
+    LMK.put(matSulSlateRf, polyLimasan(ring, H + 0.10, 3.2, 0.35, Math.min(5.2, Math.min(o.L, o.W) * 0.22), 4), fid);
+  });
+  addDet('w120840862', ({ fid, ring, o }) => {
+    /* Kedutaan Besar Uzbekistan: crisp white diplomatic villa + turquoise accent band + hipped terracotta roof */
+    const H = 11.0;
+    LMK.put(matSulWhite,    ext([safeInset(ring, 0.14)], -0.15, H - 0.6), fid);
+    LMK.put(matPoldaBlueG,  ext([safeInset(ring, 0.55)], 2.2, H - 2.2), fid);
+    LMK.put(matSulTealRoof, ext([safeInset(ring, 0.08)], H - 1.4, H - 0.65), fid);
+    LMK.put(matSulRoof,     polyLimasan(ring, H - 0.2, 3.0, 0.40, Math.min(4.8, Math.min(o.L, o.W) * 0.24), 4), fid);
+  });
   }
 
   /* RUMAH SAKIT JAKARTA (w124163125 — 24 m) & MRCCC SILOAM HOSPITALS SEMANGGI (w485074669 — 120 m) */

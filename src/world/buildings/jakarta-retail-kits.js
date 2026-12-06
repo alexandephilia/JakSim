@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import {
+  pickKyaiTapaBrandId, pickKyaiTapaRukoKit,
+} from './regional-grammars/kyai-tapa-grammar.js';
+import {
+  pickSudirmanGatsuBrandId, pickSudirmanGatsuRukoKit,
+} from './regional-grammars/sudirman-gatsu-grammar.js';
 
 /**
  * Photo-verified Jakarta Retail, Cafe, Kuliner, Standalone QSR (McD / KFC),
@@ -20,7 +26,7 @@ import * as THREE from 'three';
  */
 
 export const BRAND_COLS = 4;
-export const BRAND_ROWS = 5;
+export const BRAND_ROWS = 10;
 
 export const JKT_BRANDS = [
   { id: 0,  re: /indomaret(?!.*point)/i, kit: 'indomaret_std', c1: [0.06, 0.34, 0.72], c2: [0.95, 0.78, 0.10], c3: [0.85, 0.14, 0.14] },
@@ -30,7 +36,7 @@ export const JKT_BRANDS = [
   { id: 4,  re: /kenangan/i,             kit: 'kopi_kenangan', c1: [0.43, 0.30, 0.25], c2: [0.91, 0.88, 0.81], c3: [0.86, 0.18, 0.20] },
   { id: 5,  re: /janji jiwa|jiwa toast/i,kit: 'janji_jiwa',    c1: [0.13, 0.14, 0.16], c2: [0.92, 0.92, 0.90], c3: [0.48, 0.34, 0.22] },
   { id: 6,  re: /\bfore\b|fore coffee/i, kit: 'fore_coffee',   c1: [0.95, 0.95, 0.92], c2: [0.10, 0.42, 0.25], c3: [0.42, 0.26, 0.16] },
-  { id: 7,  re: /tuku|kopi/i,            kit: 'kopi_tuku',     c1: [0.94, 0.93, 0.90], c2: [0.74, 0.38, 0.22], c3: [0.22, 0.24, 0.26] },
+  { id: 7,  re: /tuku|kopi|starbucks/i,  kit: 'kopi_tuku',     c1: [0.94, 0.93, 0.90], c2: [0.74, 0.38, 0.22], c3: [0.22, 0.24, 0.26] },
   { id: 8,  re: /mcdonald|mcd|mccafe/i,  kit: 'mcdonalds',     c1: [0.98, 0.78, 0.12], c2: [0.84, 0.14, 0.14], c3: [0.14, 0.20, 0.18] },
   { id: 9,  re: /\bkfc\b|kentucky/i,     kit: 'kfc',           c1: [0.80, 0.08, 0.14], c2: [0.94, 0.94, 0.92], c3: [0.22, 0.23, 0.26] },
   { id: 10, re: /mixue/i,                kit: 'mixue',         c1: [0.88, 0.12, 0.14], c2: [0.96, 0.96, 0.96], c3: [0.96, 0.76, 0.76] },
@@ -38,42 +44,84 @@ export const JKT_BRANDS = [
   { id: 12, re: /familymart|family mart/i,kit:'modern_mini',   c1: [0.08, 0.56, 0.30], c2: [0.96, 0.96, 0.96], c3: [0.08, 0.48, 0.80] },
   { id: 13, re: /warteg|bahari/i,        kit: 'warteg_bahari', c1: [0.22, 0.78, 0.12], c2: [0.92, 0.84, 0.26], c3: [0.84, 0.14, 0.14] },
   { id: 14, re: /padang|sederhana|pagi sore|warung|bakmi/i, kit: 'sabang_padang', c1: [0.76, 0.12, 0.14], c2: [0.94, 0.78, 0.18], c3: [0.46, 0.30, 0.20] },
-  { id: 15, re: /apotek|kimia farma|guardian|century/i, kit: 'modern_mini', c1: [0.10, 0.56, 0.26], c2: [0.96, 0.96, 0.94], c3: [0.92, 0.52, 0.10] },
+  { id: 15, re: /apotek.*k-?24|\bk-?24\b|guardian|century/i, kit: 'apotek_k24', c1: [0.10, 0.56, 0.26], c2: [0.96, 0.96, 0.94], c3: [0.96, 0.80, 0.12] },
   { id: 16, re: /holland|bakery/i,       kit: 'bakery_shop',   c1: [0.10, 0.26, 0.58], c2: [0.90, 0.72, 0.22], c3: [0.94, 0.90, 0.82] },
   { id: 17, re: /jne|tiki|j&t|pos/i,     kit: 'courier_shop',  c1: [0.08, 0.28, 0.64], c2: [0.84, 0.14, 0.16], c3: [0.95, 0.95, 0.96] },
-  { id: 18, re: /bengkel|ban|otomotif|motor|astra/i, kit: 'bengkel', c1: [0.08, 0.24, 0.48], c2: [0.94, 0.76, 0.12], c3: [0.46, 0.48, 0.50] },
+  { id: 18, re: /bengkel|ban|otomotif|motor/i, kit: 'bengkel', c1: [0.08, 0.24, 0.48], c2: [0.94, 0.76, 0.12], c3: [0.46, 0.48, 0.50] },
   { id: 19, re: /gym|fitness|celebrity/i,kit: 'podium_tenant', c1: [0.18, 0.20, 0.22], c2: [0.86, 0.70, 0.24], c3: [0.92, 0.90, 0.86] },
+  { id: 20, re: /\bbca\b|bank central asia/i, kit: 'bank_branch', c1: [0.00, 0.32, 0.61], c2: [0.94, 0.95, 0.97], c3: [0.06, 0.46, 0.82] },
+  { id: 21, re: /mandiri/i,              kit: 'bank_branch',   c1: [0.00, 0.24, 0.48], c2: [0.93, 0.94, 0.96], c3: [0.95, 0.72, 0.04] },
+  { id: 22, re: /\bbri\b|bank rakyat/i,  kit: 'bank_branch',   c1: [0.00, 0.32, 0.61], c2: [0.94, 0.95, 0.96], c3: [0.95, 0.44, 0.12] },
+  { id: 23, re: /\bbni\b|bank negara/i,  kit: 'bank_branch',   c1: [0.00, 0.40, 0.47], c2: [0.94, 0.95, 0.95], c3: [0.94, 0.35, 0.14] },
+  { id: 24, re: /kimia farma|apotek/i,   kit: 'apotek_k24',    c1: [0.08, 0.34, 0.66], c2: [0.96, 0.96, 0.95], c3: [0.94, 0.46, 0.10] },
+  { id: 25, re: /laundry|binatu|cuci/i,  kit: 'laundry_shop',  c1: [0.10, 0.56, 0.84], c2: [0.95, 0.97, 0.99], c3: [0.96, 0.80, 0.16] },
+  { id: 26, re: /ahass|honda|yamaha|astra/i, kit: 'bengkel',   c1: [0.82, 0.10, 0.14], c2: [0.96, 0.96, 0.95], c3: [0.16, 0.17, 0.20] },
+  { id: 27, re: /madura|kelontong|sembako|agen/i, kit: 'warung_madura', c1: [0.94, 0.76, 0.10], c2: [0.12, 0.54, 0.24], c3: [0.84, 0.14, 0.14] },
+  { id: 28, re: /\batm\b/i,              kit: 'bank_branch',   c1: [0.08, 0.28, 0.58], c2: [0.92, 0.94, 0.96], c3: [0.94, 0.74, 0.14] },
+  { id: 29, re: /klinik|clinic|puskesmas|dokter|gigi/i, kit: 'apotek_k24', c1: [0.12, 0.54, 0.44], c2: [0.96, 0.96, 0.94], c3: [0.16, 0.42, 0.72] },
+  { id: 30, re: /fotocopy|foto copy|print|atk|digital dimensi|surya|fotoku/i, kit: 'courier_shop', c1: [0.14, 0.36, 0.68], c2: [0.96, 0.82, 0.14], c3: [0.94, 0.94, 0.92] },
+  { id: 31, re: /bangunan|material|besi|cat|tb bahagia/i, kit: 'bengkel', c1: [0.76, 0.28, 0.12], c2: [0.92, 0.88, 0.78], c3: [0.24, 0.26, 0.30] },
+  // 32..39: Jl. Kyai Tapa, Jakarta Barat Verified Regional Brand Slots (4x10 atlas, 1 draw call!)
+  { id: 32, re: /domino/i, kit: 'dominos', c1: [0.02, 0.36, 0.64], c2: [0.84, 0.12, 0.18], c3: [0.96, 0.96, 0.96] },
+  { id: 33, re: /shell.*select|deli2go/i, kit: 'shell_select_store', c1: [0.98, 0.80, 0.08], c2: [0.86, 0.11, 0.13], c3: [0.96, 0.96, 0.94] },
+  { id: 34, re: /plaza toyota|toyota/i, kit: 'automotive_showroom', c1: [0.82, 0.08, 0.12], c2: [0.94, 0.95, 0.96], c3: [0.20, 0.22, 0.25] },
+  { id: 35, re: /gadai|pegadaian/i, kit: 'gadai_shop', c1: [0.00, 0.48, 0.24], c2: [0.96, 0.78, 0.10], c3: [0.95, 0.96, 0.94] },
+  { id: 36, re: /upnormal|o good coffee|kopi_mahasiswa/i, kit: 'upnormal_cafe', c1: [0.16, 0.17, 0.19], c2: [0.90, 0.46, 0.12], c3: [0.94, 0.92, 0.86] },
+  { id: 37, re: /pos indonesia|pos_indonesia|\btiki\b/i, kit: 'courier_shop', c1: [0.92, 0.38, 0.10], c2: [0.12, 0.19, 0.34], c3: [0.96, 0.96, 0.94] },
+  { id: 38, re: /apotek.*medika|usakti.*farma|sehat sejahtera|apotek_medika/i, kit: 'apotek_k24', c1: [0.06, 0.48, 0.36], c2: [0.96, 0.97, 0.96], c3: [0.94, 0.78, 0.14] },
+  { id: 39, re: /leumart/i, kit: 'modern_mini', c1: [0.08, 0.34, 0.62], c2: [0.16, 0.66, 0.44], c3: [0.96, 0.96, 0.95] },
 ];
 
-// Realistic Jakarta Pusat street distribution (excludes McD/KFC & Gym which target standalone/podium plots)
+// Realistic Jakarta street retail distribution weighted across 30 ruko/neighborhood tenant types
 const RUKO_POOL = [
-  [0, 0.14],  // Indomaret Standar
-  [1, 0.05],  // Indomaret Point
-  [2, 0.13],  // Alfamart
-  [3, 0.04],  // Alfamidi
-  [4, 0.08],  // Kopi Kenangan
-  [5, 0.07],  // Janji Jiwa
-  [6, 0.05],  // Fore Coffee
-  [7, 0.04],  // Kopi Tuku
-  [10, 0.05], // Mixue
-  [11, 0.04], // Lawson
-  [12, 0.04], // FamilyMart
-  [13, 0.07], // Warteg Kharisma Bahari
-  [14, 0.06], // RM Padang / Warung Sabang
+  [0, 0.11],  // Indomaret Standar
+  [1, 0.04],  // Indomaret Point
+  [2, 0.10],  // Alfamart
+  [3, 0.03],  // Alfamidi
+  [4, 0.06],  // Kopi Kenangan
+  [5, 0.05],  // Janji Jiwa
+  [6, 0.04],  // Fore Coffee
+  [7, 0.03],  // Kopi Tuku
+  [10, 0.04], // Mixue
+  [11, 0.03], // Lawson
+  [12, 0.03], // FamilyMart
+  [13, 0.06], // Warteg Kharisma Bahari
+  [14, 0.05], // RM Padang / Warung Sabang
   [15, 0.04], // Apotek K-24
-  [16, 0.03], // Holland Bakery
-  [17, 0.03], // JNE Express
-  [18, 0.04], // Bengkel & Ban
+  [16, 0.025],// Holland Bakery
+  [17, 0.025],// JNE Express
+  [18, 0.03], // Bengkel & Ban
+  [20, 0.02], // Bank BCA
+  [21, 0.02], // Bank Mandiri
+  [22, 0.02], // Bank BRI
+  [24, 0.02], // Kimia Farma
+  [25, 0.04], // Laundry Kiloan
+  [26, 0.025],// AHASS Honda Service
+  [27, 0.045],// Warung Madura 24 Jam
+  [30, 0.02], // Foto Copy & Print
 ];
 
-export function pickRukoBrand(rName, hVal) {
+export function pickRukoBrand(rName, hVal, zone = 'mixed', regionMeta = null) {
+  const hint = regionMeta?.brandHint || '';
+  if (hint) {
+    const hitH = JKT_BRANDS.find(b => b.re.test(hint));
+    if (hitH && hitH.kit !== 'mcdonalds' && hitH.kit !== 'kfc' && hitH.kit !== 'podium_tenant') return hitH;
+  }
   if (rName) {
     const hit = JKT_BRANDS.find(b => b.re.test(rName));
     if (hit && hit.kit !== 'mcdonalds' && hit.kit !== 'kfc' && hit.kit !== 'podium_tenant') return hit;
   }
-  // ~44% branded Jakarta storefronts, ~56% authentic non-chain Jakarta ruko architectures
-  if (hVal > 0.44) return null;
-  const p = hVal / 0.44;
+  if (regionMeta?.region === 'kyai_tapa' && regionMeta.subzone) {
+    const bid = pickKyaiTapaBrandId(regionMeta.subzone, hVal);
+    return bid >= 0 ? JKT_BRANDS[bid] : null;
+  }
+  if (regionMeta?.region === 'sudirman_gatsu' && regionMeta.subzone) {
+    const bid = pickSudirmanGatsuBrandId(regionMeta.subzone, hVal);
+    return bid >= 0 ? JKT_BRANDS[bid] : null;
+  }
+  const brandRate = zone === 'cbd' || zone === 'hub' ? 0.56 : zone === 'kampung' ? 0.36 : 0.48;
+  if (hVal > brandRate) return null;
+  const p = hVal / brandRate;
   let acc = 0;
   for (let i = 0; i < RUKO_POOL.length; i++) {
     acc += RUKO_POOL[i][1];
@@ -82,17 +130,35 @@ export function pickRukoBrand(rName, hVal) {
   return JKT_BRANDS[0];
 }
 
-export function pickStandaloneQSR(rName, hVal, l, H, A, mh = 0) {
-  if (mh > 0.5 || H > 14.5 || H < 3.6 || l < 7.0 || l > 38 || A < 70 || A > 1800) return null;
-  if (rName) {
-    if (/mcdonald|mcd|mccafe/i.test(rName)) return JKT_BRANDS[8];
-    if (/\bkfc\b|kentucky/i.test(rName)) return JKT_BRANDS[9];
+export function pickCommercialBrand(rName, hVal, l, H, A, mh = 0, t = '', regionMeta = null) {
+  if (mh > 0.5 || H > 18 || H < 3.4 || l < 4.5 || A > 2200) return null;
+  if (regionMeta?.brandHint) {
+    const hitH = JKT_BRANDS.find(b => b.re.test(regionMeta.brandHint));
+    if (hitH) return hitH;
   }
-  if (hVal < 0.18) return JKT_BRANDS[8]; // McDonald's standalone glass + Drive-Thru
-  if (hVal < 0.36) return JKT_BRANDS[9]; // KFC standalone corner tower + umbrellas
-  if (hVal < 0.44) return JKT_BRANDS[4]; // Standalone Kopi Kenangan flagship
-  if (hVal < 0.52) return JKT_BRANDS[6]; // Standalone Fore Coffee glass pavilion
+  if (rName) {
+    const hit = JKT_BRANDS.find(b => b.re.test(rName));
+    if (hit) return hit;
+  }
+  if (/bank/i.test(t)) return JKT_BRANDS[20 + Math.floor(hVal * 4) % 4];
+  if (/clinic|pharmacy/i.test(t)) return hVal < 0.45 ? JKT_BRANDS[15] : hVal < 0.72 ? JKT_BRANDS[24] : JKT_BRANDS[29];
+  if (H <= 14.5 && l >= 7.0 && l <= 38 && A >= 70 && A <= 1800) {
+    if (hVal < 0.11) return JKT_BRANDS[8];  // McDonald's
+    if (hVal < 0.21) return JKT_BRANDS[9];  // KFC
+    if (hVal < 0.34) return JKT_BRANDS[0];  // Standalone Indomaret
+    if (hVal < 0.44) return JKT_BRANDS[2];  // Standalone Alfamart
+    if (hVal < 0.52) return JKT_BRANDS[15]; // Standalone Apotek K-24
+    if (hVal < 0.60) return JKT_BRANDS[20 + Math.floor((hVal - 0.52) * 50) % 4]; // Standalone Bank Branch
+    if (hVal < 0.67) return JKT_BRANDS[26]; // Standalone AHASS / Bengkel
+    if (hVal < 0.72) return JKT_BRANDS[4];  // Kopi Kenangan flagship
+    if (hVal < 0.77) return JKT_BRANDS[6];  // Fore Coffee pavilion
+  }
   return null;
+}
+
+export function pickStandaloneQSR(rName, hVal, l, H, A, mh = 0) {
+  const b = pickCommercialBrand(rName, hVal, l, H, A, mh, '');
+  return (b && (b.kit === 'mcdonalds' || b.kit === 'kfc' || b.kit === 'kopi_kenangan' || b.kit === 'fore_coffee')) ? b : null;
 }
 
 /**
@@ -124,12 +190,19 @@ export function emitRukoUnit(p) {
     }
   };
 
+  const regionMeta = p.regionMeta || null;
+  const isKyaiTapa = regionMeta?.region === 'kyai_tapa';
+  const isSudGatsu = regionMeta?.region === 'sudirman_gatsu';
   const kit = brand
     ? brand.kit
-    : (q(77) < 0.24 ? 'ruko_modern_2026'
-      : q(77) < 0.48 ? 'ruko_pasar_baru'
-      : q(77) < 0.70 ? 'ruko_peranakan'
-      : 'ruko_90s');
+    : isKyaiTapa
+      ? pickKyaiTapaRukoKit(regionMeta.subzone, q(77), regionMeta.ktKit)
+      : isSudGatsu
+        ? pickSudirmanGatsuRukoKit(regionMeta.subzone, q(77), regionMeta.sgKit)
+        : (q(77) < 0.24 ? 'ruko_modern_2026'
+          : q(77) < 0.48 ? 'ruko_pasar_baru'
+          : q(77) < 0.70 ? 'ruko_peranakan'
+          : 'ruko_90s');
 
   /* ======================================================================
      1) INDOMARET STANDAR (tri-stripe, gooseneck lamps, yellow hanging banners,
@@ -437,6 +510,98 @@ export function emitRukoUnit(p) {
         at('win', um, 0.23, yb + 0.55, w * 0.74, fl * 0.54, 1, WOOD);
       }
     }
+  } else if (kit === 'apotek_k24') {
+    /* Dedicated inline Apotek K-24 / Kimia Farma / Klinik bay: clinical white + emerald/blue trim + 3D glowing cross! */
+    const cd = Math.min(1.55, maxCan), cy = mh + GF - 0.16;
+    at('box', um, 0.03, mh, w - 0.02, GF, 0.16, WHITE);
+    at('winShop', um, 0.20, mh + 0.12, w * 0.88, GF - 0.36, 1, [0.94, 0.98, 1.00]);
+    at('box', um, 0.04, cy, w - 0.02, 0.16, cd, WHITE);
+    at('box', um, 0.04, cy + 0.14, w - 0.02, 0.14, cd + 0.04, brand.c1);
+    putBrandAt(um, 0.32, cy + 0.24, signW * 0.92, signH * 0.94, WHITE);
+    at('pharmCross', um + w * 0.43, 0.18, cy - 0.15, 0.92, 0.92, 0.92, brand.c1);
+    if (rClrR > 1.85) {
+      const [px, pz] = P(um - w * 0.38, Math.min(1.55, rClrR - 0.65));
+      add('pylon', px, mh, pz, ang, 0.54, 3.4, 0.54, brand.c1);
+      const [mx, mz] = P(um + w * 0.10, Math.min(1.85, rClrR - 0.85));
+      add('motoPark', mx, mh, mz, ang + 0.20, 0.94, 0.94, 0.94, [1, 1, 1]);
+    }
+    if (nF) {
+      at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, WHITE);
+      for (let f = 0; f < nF; f++) {
+        const yb = mh + GF + f * fl;
+        at('win', um, 0.23, yb + 0.55, w * 0.76, fl * 0.54, 1, DARK);
+        if (q(34 + f) < 0.6) at('ac', um - w * 0.34, 0.22, yb + 0.45, 1, 1, 1, WHITE);
+      }
+    }
+  } else if (kit === 'bank_branch') {
+    /* Inline Bank BCA / Mandiri / BRI / BNI ruko branch: corporate ACP + blue glass + embedded ATM booth + bollards! */
+    const cd = Math.min(1.55, maxCan), cy = mh + GF - 0.14;
+    at('box', um, 0.03, mh, w - 0.02, GF, 0.16, brand.c2);
+    at('winShop', um, 0.20, mh + 0.10, w * 0.86, GF - 0.32, 1, [0.68, 0.82, 0.96]);
+    at('box', um, 0.04, cy, w - 0.02, 0.18, cd, brand.c1);
+    at('box', um, 0.06, cy - 0.10, w - 0.02, 0.12, cd + 0.04, brand.c3);
+    putBrandAt(um, 0.34, cy + 0.20, signW * 0.94, signH * 0.98, brand.c1);
+    if (rClrR > 2.25 && w >= 3.8) {
+      const [ax, az] = P(um + w * 0.32, 0.08);
+      add('atmBooth', ax, mh, az, ang, 0.84, 0.92, 0.84, brand.c1);
+      const [bx, bz] = P(um - w * 0.36, Math.min(1.35, rClrR - 0.65));
+      add('bollard', bx, mh, bz, ang, 1, 1, 1, [0.76, 0.78, 0.82]);
+    }
+    if (nF) {
+      at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, brand.c2);
+      at('box', um - w * 0.40, 0.18, mh + GF, w * 0.16, y1 - mh - GF, 0.22, brand.c1);
+      for (let f = 0; f < nF; f++) {
+        const yb = mh + GF + f * fl;
+        at('win', um + w * 0.06, 0.23, yb + 0.50, w * 0.72, fl * 0.56, 1, DARK);
+      }
+    }
+  } else if (kit === 'laundry_shop') {
+    /* Dedicated Laundry Kiloan / Coin Laundry bay: cyan-white facade + visible washer-dryer drums + tariff banner! */
+    const cd = Math.min(1.45, maxCan), cy = mh + GF - 0.16;
+    at('box', um, 0.03, mh, w - 0.02, GF, 0.16, [0.95, 0.97, 0.99]);
+    at('winShop', um, 0.20, mh + 0.14, w * 0.84, GF - 0.42, 1, COOL_WIN);
+    at('awn', um, 0.04, cy + 0.06, w - 0.02, 1.0, cd, brand.c1);
+    putBrandAt(um, 0.28, cy + 0.18, signW * 0.92, signH * 0.92, brand.c1);
+    if (rClrR > 1.55) {
+      const [lx, lz] = P(um - w * 0.16, 0.24);
+      add('laundryRack', lx, mh, lz, ang, 0.88, 0.92, 0.88, [0.16, 0.62, 0.88]);
+      at('banner', um + w * 0.38, Math.min(1.15, rClrR - 0.55), mh + 0.45, 0.48, 1.85, 1, brand.c3);
+      if (rClrR > 2.2) {
+        const [mx, mz] = P(um + w * 0.20, Math.min(1.65, rClrR - 0.75));
+        add('motoSingle', mx, mh, mz, ang + 0.35, 0.95, 0.95, 0.95, [0.16, 0.17, 0.19]);
+      }
+    }
+    if (nF) {
+      at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, paint);
+      for (let f = 0; f < nF; f++) {
+        const yb = mh + GF + f * fl;
+        at('win', um, 0.23, yb + 0.55, w * 0.72, fl * 0.52, 1, WHITE);
+        at('ac', um + w * 0.34, 0.22, yb + 0.42, 1, 1, 1, WHITE);
+      }
+    }
+  } else if (kit === 'warung_madura') {
+    /* Warung Madura 24 Jam / Toko Kelontong: bright yellow-green-red fascia + stacked Aqua gallons & green 3kg LPG! */
+    const cd = Math.min(1.45, maxCan), cy = mh + GF - 0.16;
+    at('box', um, 0.03, mh, w - 0.02, GF, 0.16, [0.94, 0.92, 0.84]);
+    at('box', um, 0.06, mh, w * 0.88, GF * 0.42, 0.28, [0.12, 0.50, 0.24]);
+    at('winShop', um, 0.22, mh + GF * 0.40, w * 0.84, GF * 0.46, 1, NEON_WIN);
+    at('awn', um, 0.04, cy + 0.08, w - 0.02, 1.0, cd, [0.84, 0.16, 0.16]);
+    putBrandAt(um, 0.28, cy + 0.16, signW * 0.94, signH * 0.92, brand.c1);
+    if (rClrR > 1.55) {
+      const [ax, az] = P(um - w * 0.32, Math.min(0.85, rClrR - 0.65));
+      add('aquaLpgStack', ax, mh, az, ang, 0.92, 0.92, 0.92, [1, 1, 1]);
+      if (rClrR > 2.2) {
+        const [mx, mz] = P(um + w * 0.22, Math.min(1.65, rClrR - 0.75));
+        add('motoSingle', mx, mh, mz, ang - 0.28, 0.95, 0.95, 0.95, [0.82, 0.16, 0.16]);
+      }
+    }
+    if (nF) {
+      at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, paint);
+      for (let f = 0; f < nF; f++) {
+        const yb = mh + GF + f * fl;
+        at('win', um, 0.23, yb + 0.55, w * 0.72, fl * 0.52, 1, WOOD);
+      }
+    }
   } else if (kit === 'mixue' || kit === 'modern_mini' || kit === 'bakery_shop' || kit === 'courier_shop' || kit === 'bengkel') {
     /* ======================================================================
        10) MIXUE / LAWSON / FAMILYMART / APOTEK / BAKERY / JNE / BENGKEL
@@ -446,15 +611,17 @@ export function emitRukoUnit(p) {
     const isMixue = kit === 'mixue';
     const cd = Math.min(1.65, maxCan), cy = mh + GF - 0.16;
     if (isBengkel) {
-      // Wide open rolling-door workshop bay + deep zinc spandek canopy + tires/compressor + A-frame!
+      // Wide open rolling-door workshop bay + deep zinc spandek canopy + tireRack/oil drum/compressor + A-frame!
       at('roll', um, 0.04, mh + GF * 0.52, w - 0.04, GF * 0.42, 1, [0.32, 0.44, 0.58]); // half-open rolling door!
       at('box', um, 0.03, mh, w - 0.04, GF * 0.54, 0.08, [0.10, 0.11, 0.12]); // dark garage interior
-      at('awn', um, 0.03, cy + 0.14, w - 0.02, 1, Math.min(1.75, cd + 0.2), [0.50, 0.54, 0.58]);
+      at('awn', um, 0.03, cy + 0.14, w - 0.02, 1, Math.min(1.85, cd + 0.25), [0.50, 0.54, 0.58]);
       putBrandAt(um, 0.26, cy + 0.22, signW * 0.96, signH * 0.94, brand.c1);
       if (rClrR > 1.75) {
-        const [mx, mz] = P(um - w * 0.14, Math.min(1.55, rClrR - 0.75));
-        add('motoPark', mx, mh, mz, ang - 0.4, 1, 1, 1, [1, 1, 1]);
-        const [ax, az] = P(um + w * 0.36, Math.min(1.45, rClrR - 0.65));
+        const [tx, tz] = P(um - w * 0.28, Math.min(0.95, rClrR - 0.72));
+        add('tireRack', tx, mh, tz, ang, 0.88, 0.88, 0.88, brand.c1);
+        const [mx, mz] = P(um + w * 0.14, Math.min(1.65, rClrR - 0.75));
+        add('motoPark', mx, mh, mz, ang - 0.4, 0.96, 0.96, 0.96, [1, 1, 1]);
+        const [ax, az] = P(um + w * 0.38, Math.min(1.45, rClrR - 0.65));
         add('aframe', ax, mh, az, ang, 1, 1, 1, brand.c2);
       }
     } else if (isMixue) {
@@ -593,6 +760,219 @@ export function emitRukoUnit(p) {
       at('gable', um, 0.03, y1, uw - 0.04, Math.min(1.95, uw * 0.35), 0.32, paint);
       at('box', um, 0.03, y1 + Math.min(1.95, uw * 0.35) - 0.15, uw * 0.34, 0.42, 0.36, WHITE);
       at('corn', um, 0.03, y1 + 0.02, uw + 0.04, 0.85, 0.85, WHITE);
+    }
+  } else if (kit === 'kyai_tapa_90s_ruko' || kit === 'gadai_shop' || kit === 'upnormal_cafe' || kit === 'dominos') {
+    /* ======================================================================
+       14) JL. KYAI TAPA 1988-2005 ARTERIAL BOULEVARD RUKO + REGIONAL CHAINS:
+           Deep galvanized steel-pipe spandek awning, folded harmonika iron
+           gate flanking bright storefront glass, patchy per-bay ACP renovation
+           vs weathered plaster upper floors, concrete eyebrow sunshades,
+           security grilles, clustered outdoor AC units, & split-tenant signage!
+       ====================================================================== */
+    const cd = Math.min(3.05, Math.max(1.25, maxCan + 0.35));
+    const cy = mh + GF - 0.14;
+    const isCafe = kit === 'upnormal_cafe';
+    const isGadai = kit === 'gadai_shop';
+    const isDom = kit === 'dominos';
+    const hasAcpRenov = isCafe || isGadai || isDom || q(61) < (regionMeta?.subzone === 'KT-5' ? 0.42 : 0.28);
+
+    // Ground floor: bright interior glass + folded steel harmonika gate bunched at party wall
+    at('box', um, 0.02, mh, w - 0.02, 0.16, 0.45, [0.76, 0.74, 0.70]);
+    at('winShop', um, 0.05, mh + 0.16, w * 0.86, GF - 0.44, 1, isCafe ? WARM_WIN : COOL_WIN);
+    at('roll', um + w * 0.43, 0.08, mh + 0.16, Math.min(0.45, w * 0.12), GF - 0.42, 1, ROLLC[Math.floor(q(11) * ROLLC.length)]);
+
+    // Deep galvanized pipe-truss spandek canopy projecting over scooter forecourt
+    const canCol = isCafe ? [0.20, 0.21, 0.23] : isGadai ? [0.06, 0.42, 0.24] : isDom ? [0.04, 0.34, 0.62] : [0.58, 0.61, 0.64];
+    at('spandekCanopy', um, 0.03, cy, w - 0.02, 1, cd, canCol);
+    if (cd > 1.85) {
+      for (const sd of [-1, 1]) at('col', um + sd * (w * 0.45), cd - 0.14, mh, 0.09, cy - mh - 0.08, 0.09, [0.56, 0.58, 0.60]);
+    }
+
+    // Tenant fascia board mounted cleanly above canopy lip
+    if (brand) {
+      putBrandAt(um, 0.30, cy + 0.12, signW, signH * 1.02, brand.c1);
+      if (isGadai || isCafe) {
+        at('floodArm', um, 0.32, cy + 0.18 + signH, Math.min(w * 0.76, 3.6), 1, 1, [0.95, 0.95, 0.92]);
+      }
+    } else if (q(8) < 0.82) {
+      at('box', um, 0.18, cy + 0.14, w * 0.86, 0.78, 0.16, SIGN[Math.floor(q(6) * SIGN.length)]);
+    }
+
+    // Street-edge contextual forecourt micro-props (respecting 2.4m Door-Corridor Invariant!)
+    if (rClrR > 1.75) {
+      if (isCafe && rClrR > 2.2) {
+        const [bx0, bz0] = P(um - w * 0.30, Math.min(1.55, rClrR - 0.75));
+        add('bistro', bx0, mh, bz0, ang, 0.92, 0.92, 0.92, [0.22, 0.23, 0.25]);
+      } else if (rClrR > 1.95 && q(43) < 0.52) {
+        const [ax, az] = P(um + w * 0.36, Math.min(1.35, rClrR - 0.68));
+        add('aframe', ax, mh, az, ang + (q(44) - 0.5) * 0.25, 0.96, 0.96, 0.96, brand ? brand.c2 : SIGN[Math.floor(q(14) * SIGN.length)]);
+      }
+      if (rClrR > 2.45 && q(49) < 0.70) {
+        const [mx, mz] = P(um + (isCafe ? w * 0.24 : -w * 0.14), Math.min(2.15, rClrR - 0.85));
+        add('motoPark', mx, mh, mz, ang + 0.20 + (q(45) - 0.5) * 0.24, 0.95, 0.95, 0.95, [1, 1, 1]);
+      }
+    }
+
+    // Upper floors: patchy ACP renovation vs weathered 90s West-Jakarta plaster + concrete eyebrows + clustered ACs
+    if (nF) {
+      const upperWall = isCafe ? [0.22, 0.23, 0.26]
+        : hasAcpRenov ? [0.76, 0.78, 0.80]
+        : paint.map(v => v * (0.86 + 0.10 * q(63)));
+      at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, upperWall);
+      for (let f = 0; f < nF; f++) {
+        const yb = mh + GF + f * fl;
+        const winH = fl * 0.52;
+        at('win', um, 0.22, yb + 0.52, w * 0.78, winH, 1, isCafe ? DARK : frameC);
+        // Thin concrete eyebrow sunshade above each window bay
+        at('box', um, 0.20, yb + 0.52 + winH + 0.04, w * 0.86, 0.11, 0.44, conc);
+        // Narrow utility balcony + security iron grille on alternate bays
+        if (!hasAcpRenov && q(28 + f) < 0.68) {
+          at('balc', um, 0.20, yb, w * 0.88, 0.92, 0.58, conc);
+          at('grille', um, 0.80, yb + 0.10, w * 0.86, fl * 0.42, 1, GRC[Math.floor(q(30 + f) * GRC.length)]);
+        }
+        // Dense West-Jakarta split AC outdoor units (staggered left/right!)
+        if (q(34 + f) < 0.78) {
+          const acSide = ((f + Math.floor(q(39) * 2)) % 2 === 0) ? 0.34 : -0.34;
+          at('ac', um + w * acSide, 0.22, yb + 0.40, 1, 1, 1, WHITE);
+        }
+      }
+    }
+    if (q(10) < 0.42 && nF) {
+      at('blade', um - w * 0.44, 0.34, mh + GF + 0.75, 0.85, 0.95, 0.92, brand ? brand.c1 : SIGN[Math.floor(q(16) * SIGN.length)]);
+    }
+  } else if (kit === 'student_kos_shophouse') {
+    /* ======================================================================
+       15) DR. SUSILO / TAWAKAL STUDENT SHOPHOUSE & KOS-KOSAN HYBRID:
+           Ground-floor open print/laundry/warung/kopi bay with low spandek
+           canopy, A-frame tariff sign, laundry rack / scooter bays; upper 2F-3F
+           continuous steel-railing kos corridor, compact room windows,
+           clustered split ACs, & student drying laundry!
+       ====================================================================== */
+    const cd = Math.min(2.35, Math.max(1.15, maxCan + 0.20));
+    const cy = mh + Math.min(3.35, GF - 0.10);
+    at('box', um, 0.02, mh, w - 0.02, 0.14, 0.40, [0.78, 0.76, 0.72]);
+    at('winShop', um, 0.04, mh + 0.14, w * 0.84, Math.max(2.3, cy - mh - 0.30), 1, q(19) < 0.5 ? NEON_WIN : COOL_WIN);
+    at('spandekCanopy', um, 0.02, cy, w - 0.02, 1, cd, AWNC[Math.floor(q(13) * AWNC.length)]);
+    if (brand) {
+      putBrandAt(um, 0.28, cy + 0.08, signW, signH * 0.92, brand.c1);
+    } else {
+      // Wide student vinyl banner (`PRINT · JILID · KOST · LAUNDRY`)
+      at('banner', um, cd - 0.04, cy - 0.52, Math.min(w * 0.86, 3.6), 0.56, 1, SIGN[Math.floor(q(6) * SIGN.length)]);
+    }
+    if (rClrR > 1.65) {
+      const [ax, az] = P(um - w * 0.34, Math.min(1.25, rClrR - 0.65));
+      add('aframe', ax, mh, az, ang + 0.12, 0.92, 0.92, 0.92, brand ? brand.c2 : [0.95, 0.80, 0.14]);
+      if (rClrR > 2.25 && q(46) < 0.78) {
+        const [mx, mz] = P(um + w * 0.16, Math.min(1.95, rClrR - 0.80));
+        add('motoPark', mx, mh, mz, ang + 0.26, 0.94, 0.94, 0.94, [1, 1, 1]);
+      }
+    }
+    if (nF) {
+      at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, paint);
+      for (let f = 0; f < nF; f++) {
+        const yb = mh + GF + f * fl;
+        // Exterior student kos corridor balcony + hollow-steel railing
+        at('balc', um, 0.18, yb, w * 0.94, 0.92, 0.92, [0.74, 0.72, 0.68]);
+        at('grille', um, 1.08, yb + 0.12, w * 0.92, 0.88, 1, DARK);
+        // Twin compact kos room windows side-by-side
+        const nWin = w > 4.2 ? 2 : 1;
+        for (let wi = 0; wi < nWin; wi++) {
+          const wu = um + (nWin === 2 ? (wi === 0 ? -w * 0.22 : w * 0.22) : 0);
+          at('win', wu, 0.22, yb + 0.58, nWin === 2 ? w * 0.34 : w * 0.62, fl * 0.46, 1, WOOD);
+        }
+        // Dense student AC units + hanging kos laundry!
+        if (q(34 + f) < 0.84) at('ac', um + w * 0.36, 0.22, yb + 0.42, 1, 1, 1, WHITE);
+        if (q(55 + f) < 0.56) at('cloth', um - w * 0.12, 0.72, yb + 0.14, Math.min(w * 0.58, 2.2), 1, 1, [1, 1, 1]);
+      }
+    }
+  } else if (kit === 'senopati_boutique') {
+    /* ======================================================================
+       16) SENOPATI / KEBAYORAN BARU BOUTIQUE F&B VILLA (SG-5 Sudirman South):
+           Converted upscale residential-to-dining frontage: matte oat or
+           charcoal plaster shell, warm 3000K recessed black-steel glazing,
+           slim matte-black architectural awning, vertical teak louver screen,
+           minimalist brass/dark plaque (ZERO cluttered banners/rolling doors!),
+           & curated sidewalk bistro/planter terrace!
+       ====================================================================== */
+    const darkShell = q(15) < 0.38;
+    const shellCol = darkShell ? [0.22, 0.23, 0.25] : [0.89, 0.86, 0.80];
+    const cd = Math.min(1.55, Math.max(0.85, maxCan));
+    const cy = mh + Math.min(3.55, GF - 0.18);
+    // Raised travertine/andesite entry plinth + recessed warm hospitality glazing
+    at('box', um, 0.02, mh, w - 0.02, 0.24, 0.52, darkShell ? ANDESITE : TRAV);
+    at('winShop', um, 0.04, mh + 0.24, w * 0.90, Math.max(2.4, cy - mh - 0.36), 1, WARM_WIN);
+    // Matte-black steel framing pilasters & slim cantilevered steel blade canopy
+    for (const sd of [-1, 1]) at('box', um + sd * (w * 0.46), 0.08, mh + 0.24, 0.14, cy - mh - 0.24, 0.18, DARK);
+    at('box', um, 0.02, cy, w - 0.02, 0.11, cd, DARK);
+    at('box', um, 0.02, cy - 0.04, w - 0.08, 0.05, Math.max(0.45, cd - 0.12), TEAK);
+    // Minimalist architectural fascia plaque or brand emblem
+    if (brand) {
+      putBrandAt(um, 0.24, cy + 0.14, Math.min(w * 0.62, 2.8), Math.min(0.76, signH * 0.84), DARK);
+    } else {
+      at('box', um, 0.16, cy + 0.16, Math.min(w * 0.48, 2.1), 0.48, 0.12, darkShell ? TRAV : DARK);
+    }
+    // Sidewalk bistro seating + lush planter pot (strictly respecting door clearance)
+    if (rClrR > 1.85) {
+      const [bx0, bz0] = P(um - w * 0.26, Math.min(1.45, rClrR - 0.72));
+      add('bistro', bx0, mh, bz0, ang, 0.96, 0.96, 0.96, darkShell ? TEAK : DARK);
+      if (w > 3.6 && rClrR > 2.0) {
+        const [px0, pz0] = P(um + w * 0.34, Math.min(1.15, rClrR - 0.65));
+        add('palmPot', px0, mh, pz0, ang, 0.75, 0.78, 0.75, LEAF);
+      }
+    }
+    if (nF) {
+      at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, shellCol);
+      for (let f = 0; f < nF; f++) {
+        const yb = mh + GF + f * fl;
+        at('win', um, 0.20, yb + 0.42, w * 0.78, fl * 0.56, 1, DARK);
+        // Signature Senopati vertical teak-slat architectural louver screen over half bay
+        if (q(25 + f) < 0.72) {
+          const side = q(29 + f) < 0.5 ? -0.22 : 0.22;
+          at('box', um + w * side, 0.28, yb + 0.22, w * 0.44, fl * 0.74, 0.14, TEAK);
+        }
+        at('box', um, 0.16, yb + fl - 0.14, w * 0.92, 0.12, 0.34, darkShell ? SLATE : CREAM);
+      }
+    }
+  } else if (kit === 'sudirman_office_arcade') {
+    /* ======================================================================
+       17) SUDIRMAN / BENHIL / KARET / MAMPANG CORPORATE-BELT SHOPHOUSE (SG-1/3/7):
+           Modernized CBD backing-pocket ruko serving white-collar employees:
+           dark granite base plinth, bright cool-white glass storefront, sleek
+           charcoal cantilevered canopy, clean backlit corporate fascia, modern
+           cream/cool-grey plastered upper bays with dark ribbon windows & neat
+           commuter scooter forecourt.
+       ====================================================================== */
+    const cd = Math.min(1.85, Math.max(1.05, maxCan));
+    const cy = mh + Math.min(3.65, GF - 0.12);
+    const bodyCol = q(17) < 0.52 ? [0.90, 0.90, 0.88] : [0.78, 0.81, 0.84];
+    at('box', um, 0.02, mh, w - 0.02, 0.22, 0.46, ANDESITE);
+    at('winShop', um, 0.04, mh + 0.22, w * 0.92, Math.max(2.4, cy - mh - 0.34), 1, q(19) < 0.65 ? COOL_WIN : WARM_WIN);
+    // Clean charcoal-steel flat cantilevered canopy (no rusted corrugated awnings)
+    at('box', um, 0.02, cy, w - 0.02, 0.16, cd, SLATE);
+    at('box', um, 0.02, cy - 0.05, w - 0.06, 0.06, Math.max(0.55, cd - 0.10), CREAM);
+    if (brand) {
+      putBrandAt(um, 0.26, cy + 0.18, signW, signH * 0.96, brand.c1);
+    } else if (q(8) < 0.78) {
+      at('box', um, 0.20, cy + 0.18, w * 0.82, 0.72, 0.16, SIGN[Math.floor(q(6) * SIGN.length)]);
+    }
+    if (rClrR > 1.85) {
+      if (q(41) < 0.46) {
+        const [ax, az] = P(um + w * 0.32, Math.min(1.30, rClrR - 0.68));
+        add('aframe', ax, mh, az, ang + (q(44) - 0.5) * 0.20, 0.94, 0.94, 0.94, brand ? brand.c2 : SLATE);
+      }
+      if (rClrR > 2.40 && q(49) < 0.62) {
+        const [mx, mz] = P(um - w * 0.12, Math.min(2.05, rClrR - 0.85));
+        add('motoPark', mx, mh, mz, ang + 0.18 + (q(45) - 0.5) * 0.20, 0.95, 0.95, 0.95, [1, 1, 1]);
+      }
+    }
+    if (nF) {
+      at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, bodyCol);
+      for (let f = 0; f < nF; f++) {
+        const yb = mh + GF + f * fl;
+        at('win', um, 0.22, yb + 0.46, w * 0.82, fl * 0.56, 1, DARK);
+        at('box', um, 0.18, yb + fl - 0.16, w * 0.94, 0.14, 0.38, conc);
+        if (q(34 + f) < 0.52) at('ac', um + w * 0.36, 0.22, yb + 0.36, 1, 1, 1, WHITE);
+      }
     }
   } else {
     /* ======================================================================
@@ -764,30 +1144,34 @@ export function emitStandaloneQSR(p) {
 }
 
 /**
- * Build the 1-draw-call 2048x2560 (4 cols x 5 rows = 20 exact 512x512 cells + 16px gutter pad)
- * photo-accurate Jakarta Brand & Tenant Signage Atlas Texture.
+ * Build the 1-draw-call 32-brand (4 cols x 8 rows) photo-accurate Jakarta Brand & Tenant Signage Atlas.
+ * Uses 256x256 crisp cells (1024x2048 total = 8 MB VRAM vs 20 MB before -> 2.5x lighter & 60% more brands!).
  */
 export function buildJakartaBrandAtlas(renderer) {
   const cv = document.createElement('canvas');
-  cv.width = 2048;
-  cv.height = 2560;
+  const cellSz = 256;
+  cv.width = BRAND_COLS * cellSz;   // 1024
+  cv.height = BRAND_ROWS * cellSz;  // 2048
   const c = cv.getContext('2d');
   const cw0 = 512, ch0 = 512, padB = 16;
+  const sc = cellSz / 512;
 
   const drawCell = (idx, fn) => {
     const col = idx % BRAND_COLS, row = Math.floor(idx / BRAND_COLS);
-    const x0 = col * cw0, y0 = row * ch0;
+    const x0 = col * cellSz, y0 = row * cellSz;
+    const pB = Math.round(padB * sc);
     c.save();
-    c.beginPath(); c.rect(x0, y0, cw0, ch0); c.clip();
+    c.beginPath(); c.rect(x0, y0, cellSz, cellSz); c.clip();
     c.translate(x0, y0);
+    c.scale(sc, sc);
     fn(cw0, ch0);
     c.restore();
-    // Edge bleed into 16px outer gutter so mipmaps stay locked inside each brand palette
+    // Edge bleed into outer gutter so mipmaps stay locked inside each brand palette
     c.save();
-    c.drawImage(cv, x0 + padB, y0 + padB, cw0 - padB * 2, 2, x0, y0, cw0, padB);
-    c.drawImage(cv, x0 + padB, y0 + ch0 - padB - 2, cw0 - padB * 2, 2, x0, y0 + ch0 - padB, cw0, padB);
-    c.drawImage(cv, x0 + padB, y0 + padB, 2, ch0 - padB * 2, x0, y0, padB, ch0);
-    c.drawImage(cv, x0 + cw0 - padB - 2, y0 + padB, 2, ch0 - padB * 2, x0 + cw0 - padB, y0, padB, ch0);
+    c.drawImage(cv, x0 + pB, y0 + pB, cellSz - pB * 2, 2, x0, y0, cellSz, pB);
+    c.drawImage(cv, x0 + pB, y0 + cellSz - pB - 2, cellSz - pB * 2, 2, x0, y0 + cellSz - pB, cellSz, pB);
+    c.drawImage(cv, x0 + pB, y0 + pB, 2, cellSz - pB * 2, x0, y0, pB, cellSz);
+    c.drawImage(cv, x0 + cellSz - pB - 2, y0 + pB, 2, cellSz - pB * 2, x0 + cellSz - pB, y0, pB, cellSz);
     c.restore();
   };
 
@@ -999,6 +1383,180 @@ export function buildJakartaBrandAtlas(renderer) {
     c.fillStyle = '#d9b23a'; c.fillRect(0, h * 0.82, w, h * 0.18);
     txt("GOLD'S GYM", w * 0.5, h * 0.44, '900 68px sans-serif', '#f0c846');
     txt('FITNESS & WELLNESS', w * 0.5, h * 0.91, '800 28px sans-serif', '#1e2024');
+  });
+
+  // 20: Bank BCA (crisp corporate navy-blue + clean white BCA wordmark + KCP/ATM badge)
+  drawCell(20, (w, h) => {
+    c.fillStyle = '#00529b'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#ffffff'; c.fillRect(0, h * 0.82, w, h * 0.18);
+    txt('BCA', w * 0.52, h * 0.46, 'italic 900 132px sans-serif', '#ffffff');
+    txt('KCP · GALERI ATM 24 JAM', w * 0.5, h * 0.91, '800 28px sans-serif', '#00529b');
+  });
+
+  // 21: Bank Mandiri (deep midnight navy + golden ribbon wave + lowercase mandiri)
+  drawCell(21, (w, h) => {
+    c.fillStyle = '#003d79'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f5b800'; c.fillRect(0, h * 0.74, w, h * 0.14);
+    c.fillStyle = '#002c58'; c.fillRect(0, h * 0.88, w, h * 0.12);
+    txt('mandiri', w * 0.5, h * 0.44, '800 108px sans-serif', '#ffffff');
+    txt('CABANG · ATM CENTER', w * 0.5, h * 0.81, '900 28px sans-serif', '#003d79');
+  });
+
+  // 22: Bank BRI (cobalt blue + bright orange accent stripe + bold BRI)
+  drawCell(22, (w, h) => {
+    c.fillStyle = '#00529c'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f37021'; c.fillRect(0, h * 0.76, w, h * 0.24);
+    txt('BRI', w * 0.5, h * 0.42, '900 138px sans-serif', '#ffffff');
+    txt('BANK RAKYAT INDONESIA', w * 0.5, h * 0.88, '800 30px sans-serif', '#ffffff');
+  });
+
+  // 23: Bank BNI (deep teal + vibrant orange bar + bold BNI)
+  drawCell(23, (w, h) => {
+    c.fillStyle = '#006677'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f15a23'; c.fillRect(0, h * 0.76, w, h * 0.24);
+    txt('BNI', w * 0.5, h * 0.42, '900 138px sans-serif', '#ffffff');
+    txt('MELAYANI NEGERI · ATM', w * 0.5, h * 0.88, '800 30px sans-serif', '#ffffff');
+  });
+
+  // 24: Kimia Farma (clinical white + cobalt blue + bright orange pharmacy wave)
+  drawCell(24, (w, h) => {
+    c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#1256a8'; c.fillRect(0, 0, w, h * 0.18);
+    c.fillStyle = '#f07418'; c.fillRect(0, h * 0.82, w, h * 0.18);
+    txt('kimia farma', w * 0.5, h * 0.48, '800 72px sans-serif', '#1256a8');
+    txt('APOTEK & KLINIK', w * 0.5, h * 0.70, '800 30px sans-serif', '#f07418');
+  });
+
+  // 25: Laundry Kiloan / Coin Laundry (fresh sky-blue + white bubble icon + yellow tariff strip)
+  drawCell(25, (w, h) => {
+    c.fillStyle = '#1490d8'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f7cf22'; c.fillRect(0, h * 0.74, w, h * 0.26);
+    txt('LAUNDRY', w * 0.5, h * 0.34, '900 84px sans-serif', '#ffffff');
+    txt('KILOAN · EXPRESS', w * 0.5, h * 0.58, '800 38px sans-serif', '#d8f2ff');
+    txt('CUCI SETRIKA · COIN', w * 0.5, h * 0.87, '900 34px sans-serif', '#0e4a78');
+  });
+
+  // 26: AHASS Honda Service (bold crimson red + white stripe + black sub-bar)
+  drawCell(26, (w, h) => {
+    c.fillStyle = '#cc141b'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#ffffff'; c.fillRect(0, h * 0.68, w, h * 0.14);
+    c.fillStyle = '#1a1c20'; c.fillRect(0, h * 0.82, w, h * 0.18);
+    txt('AHASS', w * 0.5, h * 0.38, 'italic 900 118px sans-serif', '#ffffff');
+    txt('BENGKEL RESMI HONDA', w * 0.5, h * 0.75, '900 30px sans-serif', '#cc141b');
+    txt('SERVIS · SUKU CADANG ASLI', w * 0.5, h * 0.91, '800 26px sans-serif', '#f2f2f0');
+  });
+
+  // 27: Warung Madura 24 Jam (iconic bright yellow + green header + bold red lettering)
+  drawCell(27, (w, h) => {
+    c.fillStyle = '#f5ca18'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#148436'; c.fillRect(0, 0, w, h * 0.24);
+    c.fillStyle = '#d61c1c'; c.fillRect(0, h * 0.78, w, h * 0.22);
+    txt('TOKO KELONTONG', w * 0.5, h * 0.13, '900 36px sans-serif', '#ffffff');
+    txt('WARUNG', w * 0.5, h * 0.44, '900 76px sans-serif', '#d61c1c');
+    txt('MADURA', w * 0.5, h * 0.66, '900 72px sans-serif', '#148436');
+    txt('BUKA 24 JAM · SEMBAKO', w * 0.5, h * 0.89, '900 32px sans-serif', '#ffe842');
+  });
+
+  // 28: Galeri ATM Center
+  drawCell(28, (w, h) => {
+    c.fillStyle = '#123d7a'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f4c41c'; c.fillRect(0, h * 0.76, w, h * 0.24);
+    txt('ATM CENTER', w * 0.5, h * 0.42, '900 68px sans-serif', '#ffffff');
+    txt('BCA · MANDIRI · BRI · BNI', w * 0.5, h * 0.88, '900 30px sans-serif', '#123d7a');
+  });
+
+  // 29: Klinik Pratama & Dokter
+  drawCell(29, (w, h) => {
+    c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#18886e'; c.fillRect(0, 0, w, h * 0.20); c.fillRect(0, h * 0.80, w, h * 0.20);
+    txt('KLINIK PRATAMA', w * 0.5, h * 0.46, '900 52px sans-serif', '#18886e');
+    txt('DOKTER UMUM & GIGI', w * 0.5, h * 0.68, '800 30px sans-serif', '#2a5a96');
+  });
+
+  // 30: Foto Copy & Digital Print
+  drawCell(30, (w, h) => {
+    c.fillStyle = '#18509a'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f5cb20'; c.fillRect(14, 14, w - 28, h * 0.20);
+    txt('FOTOCOPY', w * 0.5, h * 0.50, '900 78px sans-serif', '#ffffff');
+    txt('PRINT · JILID · ATK', w * 0.5, h * 0.78, '900 38px sans-serif', '#f5cb20');
+  });
+
+  // 31: Toko Bangunan / Material
+  drawCell(31, (w, h) => {
+    c.fillStyle = '#c4441a'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#24262a'; c.fillRect(0, h * 0.74, w, h * 0.26);
+    txt('TB · MATERIAL', w * 0.5, h * 0.42, '900 62px sans-serif', '#ffffff');
+    txt('SEMEN · CAT · BESI · ALAT', w * 0.5, h * 0.87, '800 30px sans-serif', '#f5cb20');
+  });
+
+  // 32: Domino's Pizza (Apartemen Gloria Jl. Kyai Tapa verified!)
+  drawCell(32, (w, h) => {
+    c.fillStyle = '#006491'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#e31837'; c.fillRect(0, h * 0.76, w, h * 0.24);
+    c.fillStyle = '#ffffff'; c.fillRect(34, 62, 74, 74); c.fillStyle = '#e31837'; c.fillRect(34, 140, 74, 74);
+    txt("Domino's", w * 0.60, h * 0.40, '900 76px sans-serif', '#ffffff');
+    txt('PIZZA · DELIVERY 30 MIN', w * 0.5, h * 0.88, '900 30px sans-serif', '#ffffff');
+  });
+
+  // 33: Shell Select / deli2go (Jl. Kyai Tapa No. 261 verified!)
+  drawCell(33, (w, h) => {
+    c.fillStyle = '#fbce07'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#dd1d21'; c.fillRect(0, h * 0.74, w, h * 0.26);
+    c.fillStyle = '#dd1d21'; c.beginPath(); c.arc(w * 0.16, h * 0.38, 52, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fbce07'; c.beginPath(); c.arc(w * 0.16, h * 0.40, 34, 0, Math.PI * 2); c.fill();
+    txt('Shell Select', w * 0.60, h * 0.40, '900 66px sans-serif', '#dd1d21');
+    txt('deli2go · COFFEE & SNACKS', w * 0.5, h * 0.87, '800 30px sans-serif', '#ffffff');
+  });
+
+  // 34: Plaza Toyota Kyai Tapa (No. 263 verified!)
+  drawCell(34, (w, h) => {
+    c.fillStyle = '#f4f5f7'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#cc0014'; c.fillRect(0, 0, w, h * 0.16); c.fillRect(0, h * 0.78, w, h * 0.22);
+    txt('PLAZA TOYOTA', w * 0.5, h * 0.46, '900 56px sans-serif', '#cc0014');
+    txt('KYAI TAPA · SALES · SERVICE · PARTS', w * 0.5, h * 0.89, '800 24px sans-serif', '#ffffff');
+  });
+
+  // 35: Pegadaian / Pusat Gadai (KT-5 Roxy north strip verified!)
+  drawCell(35, (w, h) => {
+    c.fillStyle = '#007a3d'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f2c419'; c.fillRect(0, h * 0.74, w, h * 0.26);
+    txt('PUSAT GADAI', w * 0.5, h * 0.36, '900 62px sans-serif', '#ffffff');
+    txt('PEGADAIAN · ELEKTRONIK', w * 0.5, h * 0.60, '800 30px sans-serif', '#d9f99d');
+    txt('CAIR CEPAT · RESMI OJK', w * 0.5, h * 0.87, '900 30px sans-serif', '#005a2b');
+  });
+
+  // 36: Warunk UPNormal / Kopi Mahasiswa (Dr. Susilo KT-3 verified!)
+  drawCell(36, (w, h) => {
+    c.fillStyle = '#1f2226'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#e87a1e'; c.fillRect(0, h * 0.76, w, h * 0.24);
+    txt('WARUNK', w * 0.5, h * 0.28, '900 48px sans-serif', '#e87a1e');
+    txt('UPNORMAL', w * 0.5, h * 0.56, '900 76px sans-serif', '#ffffff');
+    txt('KOPI · ROTI · INDOMIE · WIFI', w * 0.5, h * 0.88, '900 28px sans-serif', '#1f2226');
+  });
+
+  // 37: Pos Indonesia / TIKI (KT-4 Rawa Bahagia verified!)
+  drawCell(37, (w, h) => {
+    c.fillStyle = '#f26522'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#1a2b4c'; c.fillRect(0, h * 0.74, w, h * 0.26);
+    txt('POS IND', w * 0.5, h * 0.40, '900 84px sans-serif', '#ffffff');
+    txt('KANTOR POS · PAKET KILAT', w * 0.5, h * 0.87, '800 28px sans-serif', '#facc15');
+  });
+
+  // 38: Apotek Medika / Usakti Farma (KT-4/KT-5 medical cluster verified!)
+  drawCell(38, (w, h) => {
+    c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#0c7c59'; c.fillRect(0, 0, w, h * 0.20); c.fillRect(0, h * 0.80, w, h * 0.20);
+    c.fillRect(w * 0.08, h * 0.44, 62, 20); c.fillRect(w * 0.08 + 21, h * 0.44 - 21, 20, 62);
+    txt('APOTEK MEDIKA', w * 0.58, h * 0.46, '900 48px sans-serif', '#0c7c59');
+    txt('OBAT RESEP · ALKES · 24 JAM', w * 0.55, h * 0.68, '800 26px sans-serif', '#1f4e5f');
+  });
+
+  // 39: LEUmart / Minimarket Kampus (FK Trisakti KT-4 verified!)
+  drawCell(39, (w, h) => {
+    c.fillStyle = '#145096'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#22a86e'; c.fillRect(0, h * 0.74, w, h * 0.26);
+    txt('LEUmart', w * 0.5, h * 0.42, '900 84px sans-serif', '#ffffff');
+    txt('MINIMARKET · KOPI · SNACK', w * 0.5, h * 0.87, '800 28px sans-serif', '#ffffff');
   });
 
   const tex = new THREE.CanvasTexture(cv);

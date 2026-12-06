@@ -21,7 +21,7 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
         g.rotateY(Math.atan2(nx, nz));
         g.translate(mx + nx * off, yCenter, mz + nz * off);
         const mesh = new THREE.Mesh(g, mat);
-        mesh.receiveShadow = true; mesh.renderOrder = 2; scene.add(mesh); return mesh;
+        mesh.receiveShadow = true; mesh.renderOrder = 2; mesh.userData.staticFreeze = true; scene.add(mesh); return mesh;
       };
       const matMandiriGold = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2a366, roughness: 0.30, metalness: 0.68 }), 'mandiriGold', { scale: 0.35, wetK: 0.18 });
       const matMandiriGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x16445e, roughness: 0.06, metalness: 0.14, ...w1PO }), 'mandiriGlass', { floorH: 4.2, bayW: 2.1, envBoost: 1.75, nightLit: 1.15 });
@@ -365,7 +365,7 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
               let nx = e.n[0], nz = e.n[1];
               if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
               const fE = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
-              const sOut = ((e.a[0] + fE.v[0] - cx) * nx + (e.a[1] + fE.v[1] - cz) * nz) >= 0 ? 1 : -1;
+              const sOut = (fE.v[0] * nx + fE.v[1] * nz) >= 0 ? 1 : -1;
               const nP = Math.max(2, Math.floor(e.l / 7.2));
               for (let k = 0; k <= nP; k++) {
                 LMK.put(matRoyalIvory, box(fE, (k / nP) * e.l, sOut * 0.16, 10.5, 0.78, H - 10.0, 0.72), fid);
@@ -431,7 +431,7 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
               let nx = e.n[0], nz = e.n[1];
               if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
               const fE = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
-              const sOut = ((e.a[0] + fE.v[0] - cx) * nx + (e.a[1] + fE.v[1] - cz) * nz) >= 0 ? 1 : -1;
+              const sOut = (fE.v[0] * nx + fE.v[1] * nz) >= 0 ? 1 : -1;
               const nP = Math.max(2, Math.floor(e.l / 7.5));
               for (let k = 0; k <= nP; k++) {
                 LMK.put(k === 0 || k === nP ? matMgr1Red : matMgr1Cream, box(fE, (k / nP) * e.l, sOut * 0.16, 8.8, 0.74, H - 8.8, 0.65), fid);
@@ -502,7 +502,7 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
               let nx = e.n[0], nz = e.n[1];
               if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
               const fE = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
-              const sOut = ((e.a[0] + fE.v[0] - cx) * nx + (e.a[1] + fE.v[1] - cz) * nz) >= 0 ? 1 : -1;
+              const sOut = (fE.v[0] * nx + fE.v[1] * nz) >= 0 ? 1 : -1;
               const nP = Math.max(2, Math.floor(e.l / 7.8));
               for (let k = 0; k <= nP; k++) {
                 LMK.put(matMgr2Cream, box(fE, (k / nP) * e.l, sOut * 0.16, 9.4, 0.72, H - 9.4, 0.62), fid);
@@ -563,7 +563,7 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
           const mx0 = (e.a[0] + e.b[0]) * 0.5, mz0 = (e.a[1] + e.b[1]) * 0.5;
           if ((mx0 - cx) * nx + (mz0 - cz) * nz < 0) { nx = -nx; nz = -nz; }
           const fOut = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
-          const sOut = ((e.a[0] + fOut.v[0] - cx) * nx + (e.a[1] + fOut.v[1] - cz) * nz) >= 0 ? 1 : -1;
+          const sOut = (fOut.v[0] * nx + fOut.v[1] * nz) >= 0 ? 1 : -1;
           for (let k = 0; k <= nF; k++) {
             const u = (k / nF) * e.l;
             LMK.put(matMandiriGold, box(fOut, u, sOut * 0.34, 69.0, 0.24, H - 69.0, 0.55), fid);
@@ -813,7 +813,7 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
           let nx = e.n[0], nz = e.n[1];
           if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
           const fE = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
-          const sOut = ((e.a[0] + fE.v[0] - cx) * nx + (e.a[1] + fE.v[1] - cz) * nz) >= 0 ? 1 : -1;
+          const sOut = (fE.v[0] * nx + fE.v[1] * nz) >= 0 ? 1 : -1;
           const nFin = Math.max(2, Math.floor(e.l / 3.8));
           for (let k = 0; k <= nFin; k++) {
             LMK.put(matPullPewter, box(fE, (k / nFin) * e.l, sOut * 0.14, y0 + 7.0, 0.28, H - y0 - 9.0, 0.42), fid);
@@ -841,25 +841,27 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
           }
         }
 
-        /* 4) PAPAN FASCIA ARSITEKTURAL "pullman" TERTANAM RAPAT PADA DINDING PARAPET (y = 95.1 m — NOL FLOATING DI ATAS ATAP!) */
-        const matPullFascia = mkGlowSignMat(512, 112, 'pullmanFasciaSign', (c, w, h) => {
-          c.fillStyle = '#25292f'; c.fillRect(0, 0, w, h);
-          c.strokeStyle = '#9a8260'; c.lineWidth = 4; c.strokeRect(3, 3, w - 6, h - 6);
-          c.font = '700 66px "Helvetica Neue", Arial, sans-serif';
+        /* 4) HURUF TERBUKA PUTIH "pullman / HOTELS" DI ATAS REL KACA-BAJA PARAPET ATAP (1:1 foto pullman_ext.jpg & pullman_drop.jpg — NOL kotak billboard gelap & NOL melayang!) */
+        const matPullFascia = mkGlowSignMat(512, 128, 'pullmanOpenWordSign', (c, w, h) => {
+          c.clearRect(0, 0, w, h);
+          c.font = '700 76px "Helvetica Neue", Arial, sans-serif';
           c.textAlign = 'center'; c.textBaseline = 'middle';
-          c.fillStyle = '#f5f8fa'; c.fillText('pullman', w * 0.5, h * 0.45);
-          c.font = '600 18px "Helvetica Neue", Arial, sans-serif';
-          c.fillStyle = '#c8d6dc'; c.fillText('JAKARTA CENTRAL PARK', w * 0.5, h * 0.82);
-        }, 0.65, false);
+          c.fillStyle = 'rgba(18,26,32,0.42)'; c.fillText('pullman', w * 0.5 + 3, h * 0.44 + 3);
+          c.fillStyle = '#ffffff'; c.fillText('pullman', w * 0.5, h * 0.44);
+          c.font = '600 22px "Helvetica Neue", Arial, sans-serif';
+          c.fillStyle = '#dce6ec'; c.fillText('H O T E L S', w * 0.5, h * 0.84);
+        }, 0.72, false);
         const mountPullSign = (px, pz, nx, nz) => {
           const angF = Math.atan2(-nx, nz);
-          const fS = frame(px + nx * 0.28, pz + nz * 0.28, angF);
-          /* Kotak backing baja gelap menempel rapat pada dinding parapet padat (y = H - 2.0 -> H + 2.2 m!) */
-          LMK.put(matDarkCharc, box(fS, 0, 0, H - 2.0, 15.6, 4.0, 0.46), fid);
-          const gP = new THREE.PlaneGeometry(15.2, 3.7);
+          const fS = frame(px + nx * 0.22, pz + nz * 0.22, angF);
+          /* Rel baja ramping & 4 tiang penopang menancap padat tepat di puncak parapet perunggu (y = H + 2.95 m -> nol melayang!) */
+          LMK.put(matPullPewter, box(fS, 0, 0, H + 2.95, 14.8, 0.24, 0.26), fid);
+          for (const du of [-5.8, -1.9, 1.9, 5.8]) LMK.put(matPullPewter, box(fS, du, 0, H + 2.95, 0.16, 2.05, 0.20), fid);
+          const gP = new THREE.PlaneGeometry(15.2, 3.2);
           gP.rotateY(Math.atan2(nx, nz));
-          gP.translate(px + nx * 0.56, H, pz + nz * 0.56);
-          const mP = new THREE.Mesh(gP, matPullFascia); mP.receiveShadow = true; mP.renderOrder = 2; scene.add(mP);
+          gP.translate(px + nx * 0.44, H + 4.65, pz + nz * 0.44);
+          const mP = new THREE.Mesh(gP, matPullFascia);
+          mP.receiveShadow = true; mP.renderOrder = 2; mP.userData.staticFreeze = true; scene.add(mP);
         };
         /* Sisi Utara (-Z, menghadap Tribeca Park & GSA!) menempel persis di segmen rata [-4149.5,-605] -> [-4133,-605.5]! */
         mountPullSign(-4141.2, -605.35, -0.030, -0.9995);
@@ -869,12 +871,18 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
         const matCpResWhite = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6ece9, roughness: 0.52, metalness: 0.04 }), 'cpResW', { scale: 0.36, wetK: 0.20 });
         for (const [rx, rz, rAng] of [[-4216.4, -561.2, 0.45], [-4155.6, -540.3, 0.14], [-4087.3, -548.6, -0.32]]) {
           const fR = frame(rx, rz, rAng), hR = 176;
-          LMK.put(w1SkyGlass,    box(fR, 0, 0, 35, 34.0, hR - 35, 16.5), fid);
+          /* Grid jendela & balkon putih-mint rapat 1:1 (kaca menara terlihat penuh, nol dinding putih polos menutupi fasad!) */
+          LMK.put(w1SkyGlass,    box(fR, 0, 0, 35, 34.4, hR - 35, 16.8), fid);
           LMK.put(matCpResWhite, box(fR, 0, 0, 35, 35.6, 3.4, 18.0), fid);
-          /* Grid jendela & balkon putih-mint rapat persis foto #1 */
           for (let y = 39; y < hR; y += 3.6) LMK.put(matCpResWhite, box(fR, 0, 0, y, 35.4, 0.78, 17.8), fid);
-          for (const du of [-17.0, -11.4, -5.7, 0, 5.7, 11.4, 17.0]) LMK.put(matCpResWhite, box(fR, du, 0, 35, 1.05, hR - 35, 18.2), fid);
-          for (const dv of [-8.4, 0, 8.4]) LMK.put(matCpResWhite, box(fR, 0, dv, 35, 35.8, hR - 35, 0.95), fid);
+          for (const du of [-17.0, -11.4, -5.7, 0, 5.7, 11.4, 17.0]) {
+            LMK.put(matCpResWhite, box(fR, du,  8.6, 35, 1.05, hR - 35, 0.95), fid);
+            LMK.put(matCpResWhite, box(fR, du, -8.6, 35, 1.05, hR - 35, 0.95), fid);
+          }
+          for (const dv of [-5.2, 0, 5.2]) {
+            LMK.put(matCpResWhite, box(fR, -17.3, dv, 35, 0.95, hR - 35, 1.05), fid);
+            LMK.put(matCpResWhite, box(fR,  17.3, dv, 35, 0.95, hR - 35, 1.05), fid);
+          }
           /* Mahkota Bingkai Portal Terbuka Ikonik (2 pilar ujung tebal + 2 tiang ramping dalam + balok jembatan atas — tembus langit!) */
           LMK.put(matCpResWhite, box(fR, 0, 0, hR, 35.8, 2.2, 18.2), fid);
           LMK.put(matCpResWhite, box(fR, -15.8, 0, hR + 2.2, 4.2, 12.8, 17.8), fid);
@@ -1004,9 +1012,10 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
             REC.p.push({ id: pid, h: rH, mh: 0, lm: true, r: [[c0[0]*2, c0[1]*2, c1[0]*2, c1[1]*2, c2[0]*2, c2[1]*2, c3[0]*2, c3[1]*2]] });
           }
         }
-        /* Penghijauan 95+ Pohon Fisik Berangin Multi-Spesies (`ctx.state.TREEDATA`) + Semak di Kedua Lingkaran Taman Anggrek / Westmark / Jl. Arjuna Utara! */
+        /* Penghijauan 95+ Pohon Fisik Berangin Multi-Spesies (Stage 1 EXTRA_TREES -> flushStage1Trees!) + Semak di Kedua Lingkaran Taman Anggrek / Westmark / Jl. Arjuna Utara! */
+        ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
         const pushTaTree = (x, z, sp) => {
-          if (ctx.state && Array.isArray(ctx.state.TREEDATA)) ctx.state.TREEDATA.push(Math.round(x * 2), Math.round(z * 2), sp, 0);
+          ctx.state.EXTRA_TREES.push([x, z, sp, 0.94, 1.10, 2]);
         };
         const pushTaBush = (x, z, yaw = 0, col = [0.19, 0.53, 0.21]) => {
           if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
@@ -1052,7 +1061,7 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
           const mx0 = (e.a[0] + e.b[0]) * 0.5, mz0 = (e.a[1] + e.b[1]) * 0.5;
           let nx = e.n[0], nz = e.n[1]; if ((mx0 - cx) * nx + (mz0 - cz) * nz < 0) { nx = -nx; nz = -nz; }
           const fOut = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
-          const sOut = ((e.a[0] + fOut.v[0] - cx) * nx + (e.a[1] + fOut.v[1] - cz) * nz) >= 0 ? 1 : -1;
+          const sOut = (fOut.v[0] * nx + fOut.v[1] * nz) >= 0 ? 1 : -1;
           for (let k = 0; k <= nC; k++) LMK.put(matWhiteClean, box(fOut, (k / nC) * e.l, sOut * 0.25, 12.5, 0.46, H - 14.5, 0.65), fid);
           /* Kanopi drop-off lobi Magnolia & Mahogany + pintu masuk kaca + lampu soffit di muka panjang! */
           if (e.l >= 30) {
@@ -1100,10 +1109,9 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
         if (mEs[0]) placeSignOnEdge(mEs[0], cx, cz, H - 0.1, 20.0, 4.2, matMadLogo, 1.15);
         if (mEs[1]) placeSignOnEdge(mEs[1], cx, cz, H - 0.1, 20.0, 4.2, matMadLogo, 1.15);
 
-        /* GRAND MADISON APARTMENT (41F, 138 m — tapak OSM resmi w1072937932 (-4444.5, -728.7) — 1:1 grand_madison.jpg!):
-           Podium louver perunggu 4 lantai -> volume bawah-kiri perunggu gelap berbingkai -> volume atas-kanan bingkai putih melengkung kantilever + 2 sky-garden + infinity sky-deck atap! */
+        /* GRAND MADISON APARTMENT (41F, 138 m — digeser aman ke x=-4423.5 agar 100% di dalam batas meja diorama SX0=-4450, nol overhang melayang!) */
         {
-          const fGm = frame(-4444.5, -728.7, 0.08), Hgm = 138;
+          const fGm = frame(-4423.5, -728.7, 0.08), Hgm = 138;
           /* 1) Podium louver perunggu-krem 4 lantai menapak solid ke terrain (y = -0.5 -> 14.5 m) + kanopi lobi + pohon palem */
           LMK.put(w1Bronze,      box(fGm, 0, 0, -0.5, 48.0, 15.0, 26.0), fid);
           LMK.put(matAplGlass,   box(fGm, 0, 13.1, 0.0, 38.0, 4.8, 0.5), fid);

@@ -1,5 +1,7 @@
+import { emitApartmentParcel } from './parcel-composer.js';
+
 /**
- * Photo-verified Jakarta Pusat Apartment & Mixed-Use Tower Kits.
+ * Photo-verified Jakarta Pusat Apartment, Mixed-Use Tower & Rusunami Kits.
  * Grounded directly in 5 real Jakarta Pusat apartment photographs:
  *  - casa_glass    : Casa Domaine Sudirman/Karet (full reflective curtain wall, silver corner edge blades, dark vertical reveal slot, beveled slanted crown)
  *  - menteng_slab  : Menteng Park Cikini (striped 5F concrete parking podium, turquoise podium-edge pool, crisp white slab tower, open box-frame sky-lounge crown)
@@ -12,24 +14,27 @@
 
 export function resolveAptFamily(r, H, hs) {
   const n = r.n || '';
+  if (/rusun|rumah susun|flat\b/i.test(n)) return 'rusunami';
   if (/mediterania|podomoro/i.test(n)) return 'medit';
   const base = r.aptArch || '';
   const h = hs(191);
   if (H >= 28) {
     if (h < 0.26) return 'casa_glass';
-    if (h < 0.52) return 'menteng_slab';
-    if (h < 0.74) return 'cosmo_mixed';
-    if (h < 0.88) return 'thamrin_court';
+    if (h < 0.50) return 'menteng_slab';
+    if (h < 0.72) return 'cosmo_mixed';
+    if (h < 0.86) return 'thamrin_court';
     return base === 'trop_bio' ? 'trop_bio' : 'medit';
   }
   if (H >= 18) {
-    if (h < 0.28) return 'menteng_slab';
-    if (h < 0.54) return 'cosmo_mixed';
-    if (h < 0.74) return 'thamrin_court';
-    if (h < 0.88) return 'trop_bio';
+    if (r.zone === 'kampung' || r.zone === 'ruko') return h < 0.55 ? 'rusunami' : 'urban_mid';
+    if (h < 0.24) return 'menteng_slab';
+    if (h < 0.46) return 'cosmo_mixed';
+    if (h < 0.64) return 'thamrin_court';
+    if (h < 0.78) return 'trop_bio';
+    if (h < 0.90) return 'rusunami';
     return 'urban_mid';
   }
-  return h < 0.34 ? 'cosmo_mixed' : h < 0.66 ? 'thamrin_court' : h < 0.84 ? 'trop_bio' : 'urban_mid';
+  return h < 0.36 ? 'rusunami' : h < 0.62 ? 'cosmo_mixed' : h < 0.84 ? 'thamrin_court' : 'urban_mid';
 }
 
 /**
@@ -181,7 +186,32 @@ export function emitApartmentFacade(p) {
         // Recessed balcony bay with dark rail + occasional potted greenery
         at('balc', u, 0.04, yc - wh / 2 - 0.28, cw * 0.92, 0.96, 1.05, [0.76, 0.78, 0.76]);
         if (hs(ci * 7.3 + j * 1.9) < 0.18) at('box', u - cw * 0.25, 0.72, yc - wh / 2 - 0.04, cw * 0.36, 0.34, 0.28, LEAF);
-      } else {
+      } else if (fam === 'rusunami') {
+    /* JAKARTA RUSUNAMI / RUSUNAWA (Petamburan / Benhil / Tanah Abang):
+       Open horizontal concrete gallery corridors + bold color-blocked vertical stair/service spine +
+       drying balcony niches with hanging laundry + dense wall AC units + simple utilitarian parapet! */
+    const RUSUN_SPINE = [[0.78, 0.36, 0.22], [0.16, 0.46, 0.62], [0.22, 0.54, 0.36], [0.84, 0.60, 0.16]];
+    const spineC = RUSUN_SPINE[Math.floor(hs(92) * RUSUN_SPINE.length)];
+    const hSpan = Math.max(1.0, y1 - y0);
+    // Bold painted vertical stair core spine
+    if (l >= 9) {
+      const spU = l * (hs(93) < 0.5 ? 0.16 : 0.84);
+      at('box', spU, 0.05, y0, Math.min(3.2, l * 0.20), hSpan + 0.8, 0.54, spineC);
+      at('grille', spU, 0.60, y0 + 1.2, Math.min(2.2, l * 0.14), Math.max(1.0, hSpan - 2.2), 1, WHITE);
+    }
+    // Continuous concrete gallery slabs & utilitarian parapets every floor
+    for (const y of floorsY()) {
+      if (y > y1 - 1.1) continue;
+      at('box', l / 2, 0.04, y - 0.10, l + 0.24, 0.22, 0.76, conc);
+      at('box', l / 2, 0.72, y + 0.12, l + 0.20, 0.84, 0.10, spineC);
+    }
+    for (const [u, ci] of cells) for (const [yc, j] of rows) {
+      const q = hs(ci * 5.1 + j * 2.7);
+      if (q < 0.36) at('cloth', u, 0.52, yc - wh * 0.45, Math.min(cw * 0.72, 2.2), 0.9, 1, [1, 1, 1]);
+      if (q > 0.62) at('ac', u + cw * 0.28, 0.04, yc - wh * 0.42, 1, 1, 1, WHITE);
+    }
+    at('box', l / 2, 0.04, y1 - 0.95, l + 0.36, 0.95, 0.56, spineC);
+  } else {
         // Narrow utility/stair bay with green-tinted window frame & AC louver pocket
         at('grille', u, 0.16, yc - wh / 2 - 0.10, cw * 0.48, wh * 0.68, 1, [0.28, 0.44, 0.38]);
         if (hs(ci * 3.7 + j) < 0.32) at('ac', u + cw * 0.24, 0.04, yc - wh / 2 - 0.14, 1, 1, 1, WHITE);
@@ -213,7 +243,32 @@ export function emitApartmentFacade(p) {
     for (const [u, ci] of cells) for (const [yc, j] of rows) {
       if (ci % 2 === 0) {
         at('balc', u, 0.04, yc - wh / 2 - 0.28, cw * 0.90, 0.94, 0.98, CHARC);
-      } else {
+      } else if (fam === 'rusunami') {
+    /* JAKARTA RUSUNAMI / RUSUNAWA (Petamburan / Benhil / Tanah Abang):
+       Open horizontal concrete gallery corridors + bold color-blocked vertical stair/service spine +
+       drying balcony niches with hanging laundry + dense wall AC units + simple utilitarian parapet! */
+    const RUSUN_SPINE = [[0.78, 0.36, 0.22], [0.16, 0.46, 0.62], [0.22, 0.54, 0.36], [0.84, 0.60, 0.16]];
+    const spineC = RUSUN_SPINE[Math.floor(hs(92) * RUSUN_SPINE.length)];
+    const hSpan = Math.max(1.0, y1 - y0);
+    // Bold painted vertical stair core spine
+    if (l >= 9) {
+      const spU = l * (hs(93) < 0.5 ? 0.16 : 0.84);
+      at('box', spU, 0.05, y0, Math.min(3.2, l * 0.20), hSpan + 0.8, 0.54, spineC);
+      at('grille', spU, 0.60, y0 + 1.2, Math.min(2.2, l * 0.14), Math.max(1.0, hSpan - 2.2), 1, WHITE);
+    }
+    // Continuous concrete gallery slabs & utilitarian parapets every floor
+    for (const y of floorsY()) {
+      if (y > y1 - 1.1) continue;
+      at('box', l / 2, 0.04, y - 0.10, l + 0.24, 0.22, 0.76, conc);
+      at('box', l / 2, 0.72, y + 0.12, l + 0.20, 0.84, 0.10, spineC);
+    }
+    for (const [u, ci] of cells) for (const [yc, j] of rows) {
+      const q = hs(ci * 5.1 + j * 2.7);
+      if (q < 0.36) at('cloth', u, 0.52, yc - wh * 0.45, Math.min(cw * 0.72, 2.2), 0.9, 1, [1, 1, 1]);
+      if (q > 0.62) at('ac', u + cw * 0.28, 0.04, yc - wh * 0.42, 1, 1, 1, WHITE);
+    }
+    at('box', l / 2, 0.04, y1 - 0.95, l + 0.36, 0.95, 0.56, spineC);
+  } else {
         at('grille', u, 0.16, yc - wh / 2 - 0.10, cw * 0.52, wh * 0.65, 1, coreCol);
         if (hs(ci * 5 + j) < 0.26) at('ac', u + cw * 0.26, 0.04, yc - wh / 2 - 0.14, 1, 1, 1, WHITE);
       }
@@ -233,7 +288,32 @@ export function emitApartmentFacade(p) {
       if (flIdx > 0 && flIdx % 3 === 0) {
         at('box', l / 2, 0.04, y - 0.18, l + 0.48, 0.36, 1.18, TRAV);
         at('box', l / 2, 0.74, y + 0.19, l * 0.92, 0.42, 0.42, LEAF);
-      } else {
+      } else if (fam === 'rusunami') {
+    /* JAKARTA RUSUNAMI / RUSUNAWA (Petamburan / Benhil / Tanah Abang):
+       Open horizontal concrete gallery corridors + bold color-blocked vertical stair/service spine +
+       drying balcony niches with hanging laundry + dense wall AC units + simple utilitarian parapet! */
+    const RUSUN_SPINE = [[0.78, 0.36, 0.22], [0.16, 0.46, 0.62], [0.22, 0.54, 0.36], [0.84, 0.60, 0.16]];
+    const spineC = RUSUN_SPINE[Math.floor(hs(92) * RUSUN_SPINE.length)];
+    const hSpan = Math.max(1.0, y1 - y0);
+    // Bold painted vertical stair core spine
+    if (l >= 9) {
+      const spU = l * (hs(93) < 0.5 ? 0.16 : 0.84);
+      at('box', spU, 0.05, y0, Math.min(3.2, l * 0.20), hSpan + 0.8, 0.54, spineC);
+      at('grille', spU, 0.60, y0 + 1.2, Math.min(2.2, l * 0.14), Math.max(1.0, hSpan - 2.2), 1, WHITE);
+    }
+    // Continuous concrete gallery slabs & utilitarian parapets every floor
+    for (const y of floorsY()) {
+      if (y > y1 - 1.1) continue;
+      at('box', l / 2, 0.04, y - 0.10, l + 0.24, 0.22, 0.76, conc);
+      at('box', l / 2, 0.72, y + 0.12, l + 0.20, 0.84, 0.10, spineC);
+    }
+    for (const [u, ci] of cells) for (const [yc, j] of rows) {
+      const q = hs(ci * 5.1 + j * 2.7);
+      if (q < 0.36) at('cloth', u, 0.52, yc - wh * 0.45, Math.min(cw * 0.72, 2.2), 0.9, 1, [1, 1, 1]);
+      if (q > 0.62) at('ac', u + cw * 0.28, 0.04, yc - wh * 0.42, 1, 1, 1, WHITE);
+    }
+    at('box', l / 2, 0.04, y1 - 0.95, l + 0.36, 0.95, 0.56, spineC);
+  } else {
         at('box', l / 2, 0.04, y - 0.10, l + 0.18, 0.20, 0.36, conc);
       }
     }
@@ -241,7 +321,32 @@ export function emitApartmentFacade(p) {
       if ((ci + Math.floor(j / 2)) % 2 === 0) {
         at('balc', u, 0.04, yc - wh / 2 - 0.3, cw * 0.96, 1, 1.16, WHITE);
         at('box', u, 0.04, yc + wh / 2 + 0.18, cw * 0.98, 0.22, 1.18, TRAV);
-      } else {
+      } else if (fam === 'rusunami') {
+    /* JAKARTA RUSUNAMI / RUSUNAWA (Petamburan / Benhil / Tanah Abang):
+       Open horizontal concrete gallery corridors + bold color-blocked vertical stair/service spine +
+       drying balcony niches with hanging laundry + dense wall AC units + simple utilitarian parapet! */
+    const RUSUN_SPINE = [[0.78, 0.36, 0.22], [0.16, 0.46, 0.62], [0.22, 0.54, 0.36], [0.84, 0.60, 0.16]];
+    const spineC = RUSUN_SPINE[Math.floor(hs(92) * RUSUN_SPINE.length)];
+    const hSpan = Math.max(1.0, y1 - y0);
+    // Bold painted vertical stair core spine
+    if (l >= 9) {
+      const spU = l * (hs(93) < 0.5 ? 0.16 : 0.84);
+      at('box', spU, 0.05, y0, Math.min(3.2, l * 0.20), hSpan + 0.8, 0.54, spineC);
+      at('grille', spU, 0.60, y0 + 1.2, Math.min(2.2, l * 0.14), Math.max(1.0, hSpan - 2.2), 1, WHITE);
+    }
+    // Continuous concrete gallery slabs & utilitarian parapets every floor
+    for (const y of floorsY()) {
+      if (y > y1 - 1.1) continue;
+      at('box', l / 2, 0.04, y - 0.10, l + 0.24, 0.22, 0.76, conc);
+      at('box', l / 2, 0.72, y + 0.12, l + 0.20, 0.84, 0.10, spineC);
+    }
+    for (const [u, ci] of cells) for (const [yc, j] of rows) {
+      const q = hs(ci * 5.1 + j * 2.7);
+      if (q < 0.36) at('cloth', u, 0.52, yc - wh * 0.45, Math.min(cw * 0.72, 2.2), 0.9, 1, [1, 1, 1]);
+      if (q > 0.62) at('ac', u + cw * 0.28, 0.04, yc - wh * 0.42, 1, 1, 1, WHITE);
+    }
+    at('box', l / 2, 0.04, y1 - 0.95, l + 0.36, 0.95, 0.56, spineC);
+  } else {
         at('box', u + cw * 0.36, 0.06, yc - wh / 2 - 0.25, 0.18, fl * 0.92, 0.38, TEAK);
         if (hs(ci * 4 + j) < 0.14) at('ac', u - cw * 0.24, 0.04, yc - wh / 2 - 0.15, 1, 1, 1, WHITE);
       }
@@ -265,6 +370,31 @@ export function emitApartmentFacade(p) {
     frames();
     at('box', l / 2, 0.04, y1 - 1.15, l + 0.48, 1.15, 0.64, IVORY);
     at('corn', l / 2, 0.32, y1 - 0.02, l + 0.58, 0.88, 0.88, IVORY);
+  } else if (fam === 'rusunami') {
+    /* JAKARTA RUSUNAMI / RUSUNAWA (Petamburan / Benhil / Tanah Abang):
+       Open horizontal concrete gallery corridors + bold color-blocked vertical stair/service spine +
+       drying balcony niches with hanging laundry + dense wall AC units + simple utilitarian parapet! */
+    const RUSUN_SPINE = [[0.78, 0.36, 0.22], [0.16, 0.46, 0.62], [0.22, 0.54, 0.36], [0.84, 0.60, 0.16]];
+    const spineC = RUSUN_SPINE[Math.floor(hs(92) * RUSUN_SPINE.length)];
+    const hSpan = Math.max(1.0, y1 - y0);
+    // Bold painted vertical stair core spine
+    if (l >= 9) {
+      const spU = l * (hs(93) < 0.5 ? 0.16 : 0.84);
+      at('box', spU, 0.05, y0, Math.min(3.2, l * 0.20), hSpan + 0.8, 0.54, spineC);
+      at('grille', spU, 0.60, y0 + 1.2, Math.min(2.2, l * 0.14), Math.max(1.0, hSpan - 2.2), 1, WHITE);
+    }
+    // Continuous concrete gallery slabs & utilitarian parapets every floor
+    for (const y of floorsY()) {
+      if (y > y1 - 1.1) continue;
+      at('box', l / 2, 0.04, y - 0.10, l + 0.24, 0.22, 0.76, conc);
+      at('box', l / 2, 0.72, y + 0.12, l + 0.20, 0.84, 0.10, spineC);
+    }
+    for (const [u, ci] of cells) for (const [yc, j] of rows) {
+      const q = hs(ci * 5.1 + j * 2.7);
+      if (q < 0.36) at('cloth', u, 0.52, yc - wh * 0.45, Math.min(cw * 0.72, 2.2), 0.9, 1, [1, 1, 1]);
+      if (q > 0.62) at('ac', u + cw * 0.28, 0.04, yc - wh * 0.42, 1, 1, 1, WHITE);
+    }
+    at('box', l / 2, 0.04, y1 - 0.95, l + 0.36, 0.95, 0.56, spineC);
   } else {
     /* URBAN MID-RISE / RUSUNAMI & CO-LIVING: color-blocked accent columns + drying louvers + AC clusters */
     const URB_ACC = [[0.32, 0.50, 0.41], [0.76, 0.40, 0.28], [0.22, 0.42, 0.56], [0.80, 0.62, 0.24]];
@@ -294,16 +424,21 @@ export function emitApartmentFacade(p) {
  * backlit residential totem + square tropical fan-palm planters + Merah-Putih flagpole!
  */
 export function emitApartmentEntrance(p) {
-  const { r, H, mh, longest, hs, roadNear, add, DARK, WHITE } = p;
+  const { r, H, mh, longest, hs, roadNear, add, DARK, WHITE, frame = null, bld = null } = p;
   /* STRICT GROUND-LEVEL INVARIANT: towers sitting atop a separate OSM podium (mh > 0.5) NEVER spawn floating street porte-cocheres or boom gates! */
   if (!longest || longest.l <= 9 || mh > 0.5) return;
   const { l, at, P, ang } = longest;
   const m = l * 0.5;
   const fam = resolveAptFamily(r, H, hs);
   const [mX, mZ] = P(m, 0.5);
-  const rClr = roadNear(mX, mZ, 16);
+  const rClr = frame ? frame.frontClearM : roadNear(mX, mZ, 16);
   const canD = Math.min(4.6, Math.max(2.2, rClr - 1.2));
   const TEAK = [0.46, 0.30, 0.18], CHAMP = [0.78, 0.70, 0.54], STONE = [0.24, 0.25, 0.27];
+
+  // Emit Layer 4 + 5 + 6 stamped granite drop-off / Rusunami moto court parcel composition!
+  if (frame && bld) {
+    emitApartmentParcel(frame, { fam, hs, l, canD }, bld);
+  }
 
   // Architectural double-layer porte-cochere with warm wood soffit & sculptural piers
   const cw = Math.min(13.5, l * 0.48);

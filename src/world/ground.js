@@ -443,7 +443,10 @@ const slabDepth = 26;
   const slabOuter = [[SX0, SZ0], [SX0, SZ1], [SX1, SZ1], [SX1, SZ0]];
   const upHoleEast = mkTrenchHole(-3394.5, -498.6, -0.8935, 0.4492, 46.2, 3.12);
   const upHoleWest = mkTrenchHole(-3568.4, -404.8, -0.8470, 0.5315, 29.8, 2.92);
-  const top = new THREE.Mesh(flatPoly([slabOuter, upHoleEast, upHoleWest], 0, -1), groundMat(0));
+  /* Potongan lubang fisik nyata di mulut barat (depan Discovery SCBD / Equity) & timur (depan Capital Res / Electronic City) Underpass SCBD! */
+  const scbdUpHoleWest = mkTrenchHole(-2109.0, 4664.8, 1.0, 0.0, 38.0, 3.65);
+  const scbdUpHoleEast = mkTrenchHole(-1803.5, 4664.7, 0.99987, 0.01596, 42.0, 3.55);
+  const top = new THREE.Mesh(flatPoly([slabOuter, upHoleEast, upHoleWest, scbdUpHoleWest, scbdUpHoleEast], 0, -1), groundMat(0));
   top.receiveShadow = true; scene.add(top);
   const cv = document.createElement('canvas'); cv.width = cv.height = 128; const cx = cv.getContext('2d');
   const gr = cx.createRadialGradient(64, 64, 20, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 128, 128);

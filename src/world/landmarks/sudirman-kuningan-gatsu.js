@@ -35,8 +35,11 @@ export const SUDIRMAN_KUNINGAN_CURATION = {
   w456738046:  { n: 'World Trade Center 3 Jakarta', h: 209, st: 2, t: 'office', own: true, note: 'Menara flagship 44 lantai (209 m) WTC Jakarta berkaca jernih & mahkota rangka diagrid.' },
   w120827472:  { n: 'World Trade Center 5 Jakarta', h: 67, st: 1, t: 'office', own: true, note: 'Gedung perkantoran putih-gelap modernis bagian kompleks WTC Sudirman.' },
   w116712471:  { n: 'World Trade Center 6 Jakarta', h: 67, st: 1, t: 'office', own: true, note: 'Gedung perkantoran putih-gelap kembar di gerbang barat WTC Sudirman.' },
-  w120834549:  { n: 'Gedung BRI II', h: 143, st: 1, t: 'office', own: true, note: 'Kantor pusat Bank BRI berbingkai granit putih tegak, kaca biru gelap & mahkota puncak merah-putih ikonik.' },
-  w120837226:  { n: 'Gedung BRI I', h: 95, st: 1, t: 'office', own: true, note: 'Gedung BRI I modernis berfasad granit krem-putih & pita kaca gelap di Bendungan Hilir.' },
+  w120834549:  { n: 'Gedung BRI II', h: 143, st: 2, t: 'office', own: true, note: 'Menara kantor pusat BRI (143 m, 1:1 foto bri2_pin.jpg): podium granit coklat-mahoni 3 lantai berderet 11 jendela persegi, shaft kaca cermin biru-langit dengan 11 jendela loteng putih, & mahkota layar kisi-kisi merah lengkung.' },
+  w120837226:  { n: 'Gedung BRI I', h: 95, st: 2, t: 'office', own: true, note: 'Menara BRI I hasil renovasi modern (95 m, 1:1 foto bri_tower_2025.jpg): bidang pracetak putih membelah diagonal di atas dinding tirai kaca biru-kobalt & emblem BRI biru bercahaya di puncak runcing.' },
+  w120834557:  { n: 'Gedung Parkir BRI Sudirman', h: 27, st: 1, t: 'parking', own: true, note: 'Gedung parkir bertingkat 7 lapis kompleks BRI Sudirman dengan sirip spandrel beton putih horizontal & rongga parkir terbuka.' },
+  w484874670:  { n: 'Gedung Olahraga BRI Sudirman', h: 15, st: 1, t: 'sports_hall', own: true, note: 'Gedung Olahraga BRI beratap lengkung membran putih di sisi utara kompleks BRI Sudirman.' },
+  w120827529:  { n: 'Wisma Intiland (Wisma Dharmala Sakti)', h: 110, st: 1, t: 'office', own: true, note: 'Mahakarya brutalisme tropis Paul Rudolph (1986, 1:1 foto intiland_ext.jpg): kolom silinder putih eksternal, tumpukan kanopi peneduh miring diagonal berteras hijau, inti belakang putih beratap miring & logo intiland.' },
   w119773303:  { n: 'Wisma GKBI', h: 136, st: 2, t: 'office', own: true, note: 'Menara perkantoran 37 lantai (136 m, HOK) berkaca reflektif hijau-toska berjenjang sudut dengan drum kaca silinder perak-biru & logo GKBI di puncak.' },
   w491265975:  { n: 'AIA Central', h: 163, st: 2, t: 'office', own: true, note: 'Menara perkantoran kaca biru-baja 39 lantai bermahkota aksen merah AIA.' },
   w1188471209: { n: 'Mangkuluhur City Apartment Tower A (Regent Residences)', h: 224, st: 2, t: 'apartments', own: true, note: 'Menara residensial & hotel mewah 224 m berkaca biru-slate gelap berbingkai logam charcoal menjulang di belakang Mangkuluhur City.' },
@@ -72,6 +75,10 @@ export const SUDIRMAN_KUNINGAN_CURATION = {
   w120840856:  { n: 'Menara Jamsostek (North Tower)', h: 92, st: 2, t: 'office', own: true, note: 'Menara utara BPJS Ketenagakerjaan berkaca toska gelap & bingkai perak di Gatot Subroto.' },
   w156834772:  { n: 'Menara Jamsostek (South Tower)', h: 104, st: 2, t: 'office', own: true, note: 'Menara selatan Jamsostek berkaca toska gelap & puncak piramida perak.' },
   w120840850:  { n: 'Menara Bank Mega (Transmedia)', h: 80.5, st: 2, t: 'office', own: true, note: 'Menara kantor pusat Bank Mega & Transmedia berkaca perunggu-emas melengkung di Jl. Kapten Tendean.' },
+  w483611797:  { n: 'Gedung Kementerian Perindustrian RI', h: 94, st: 1, t: 'government', own: true, note: 'Menara Kementerian Perindustrian RI di Jl. Gatot Subroto (94 m, 1:1 foto kemenperin.jpg): deret sirip beton pracetak putih vertikal membingkai celah kaca perunggu gelap, inti samping putih beremblem roda gigi hijau-marun & parapet 3D KEMENTERIAN PERINDUSTRIAN.' },
+  w120840864:  { n: 'Balai Kartini', h: 18, st: 1, t: 'commercial', own: true, note: 'Paviliun konvensi neoklasik-modernis putih Balai Kartini di Jl. Gatot Subroto (1:1 foto balai_kartini.jpg): pilaster beralur, kornis dentil, pedimen segitiga depan, lentera atap piramida runcing & halaman palem kipas.' },
+  w484855155:  { n: 'SMESCO Indonesia (SME Tower)', h: 56, st: 2, t: 'commercial', own: true, note: 'Pusat UKM Nasional SMESCO Indonesia di Jl. Gatot Subroto (56 m, 1:1 foto smesco_tower.jpg): podium pameran berpintu pedimen kaca UKM GALLERY & menara sayap-V kupu-kupu putih memeluk atrium kaca biru-safir bermahkota SME TOWER.' },
+  w122152070:  { n: 'Kantor Pusat BPJS Ketenagakerjaan', h: 52.5, st: 1, t: 'office', own: true, note: 'Gedung Kantor Pusat BPJS Ketenagakerjaan di Jl. Gatot Subroto: fasad pita abu-putih horizontal terbelah poros kaca gelap vertikal & mahkota layar lengkung bertingkat.' },
 };
 
 export function initSudirmanKuninganGatsu(ctx) {
@@ -290,6 +297,15 @@ export function initSudirmanKuninganGatsu(ctx) {
         c.fillText('DECATHLON', W * 0.5, H * 0.52);
       },
     });
+    const signPermataAtm = mkOfficialLogoMat(ctx, null, {
+      bg: '#00573d', wPx: 384, hPx: 112, dayGlow: 0.14, nightGain: 1.85,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#8cc63f'; c.fillRect(0, H - 14, W, 14);
+        c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 40px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('PermataBank ATM', W * 0.5, H * 0.44);
+      },
+    });
 
     addDet('w119742886', ({ fid, ring }) => {
       /* 1A) Ground Plaza & Lower Concourse Apron following exact OSM footprint (leaves Balai Sarbini plaza open!) */
@@ -395,6 +411,15 @@ export function initSudirmanKuninganGatsu(ctx) {
       /* Bold Red NOBU BANK Fascia Sign on NW (-u, facing Simpang Semanggi!) & SE (+u) upper aqua-glass faces! */
       mountLogoOnFrame(ctx, vf, -15.35, 0.0, 61.5, 17.2, 4.4, -Math.PI * 0.5, signNobuBank, { mat: matSkDark, depth: 0.32, fid });
       mountLogoOnFrame(ctx, vf, +15.35, 0.0, 61.5, 17.2, 4.4, +Math.PI * 0.5, signNobuBank, { mat: matSkDark, depth: 0.32, fid });
+
+      /* 1F) PERMATA BANK ATM PAVILION & LIPPO MALL NUSANTARA NW FORECOURT PLAZA (1:1 satellite media_1796514995773_e2b0df5e.jpg!) */
+      const fAtm = frame(-1474.5, 3964.0, -0.66);
+      LMK.put(matSkSilver,  box(fAtm, 0, 0, -0.10, 8.6, 0.32, 5.4), fid);
+      LMK.put(matCyanGlass, box(fAtm, 0, 0, 0.22, 7.2, 3.05, 3.8), fid);
+      LMK.put(matSkDark,    box(fAtm, 0, 0, 3.25, 8.2, 0.85, 4.8), fid);
+      for (const sd of [-1, 1]) LMK.put(matSkSilver, box(fAtm, sd * 3.7, 0, 0.22, 0.26, 3.1, 3.9), fid);
+      mountLogoOnFrame(ctx, fAtm, 0, -2.46, 3.68, 7.2, 0.92, Math.PI, signPermataAtm, { mat: matSkDark, depth: 0.16, fid });
+      mountLogoOnFrame(ctx, fAtm, 0, +2.46, 3.68, 7.2, 0.92, 0,       signPermataAtm, { mat: matSkDark, depth: 0.16, fid });
     });
   }
 
@@ -574,28 +599,234 @@ export function initSudirmanKuninganGatsu(ctx) {
     addCleanCrown(ring, H - 6.0, matSkSilver, matRimCool, fid, 7.0, 0.94, 0.86);
   });
 
-  /* GEDUNG BRI II (143 m) & BRI I (95 m) — verified jakarta_mori.jpg background: white granite frames + blue BRI + red-white finial! */
-  addDet('w120834549', ({ fid, cx, cz, ring }) => {
-    const H = 143;
-    LMK.put(matSkWhite,    ext([scaleR(ring, 0.99)], -0.15, 14.0), fid);
-    LMK.put(matSlateGlass, ext([scaleR(ring, 0.93)], 14.0, H - 6.0), fid);
-    for (let y = 18.0; y <= H - 8.0; y += 6.2) LMK.put(matSkWhite, ext([scaleR(ring, 0.96)], y, y + 1.35), fid);
-    LMK.put(matSkWhite, hollowParapet(ring, H - 6.5, H + 1.35, 0.0, 1.75), fid);
-    LMK.put(matSkRoof,  ext([safeInset(ring, 1.60)], H - 1.6, H - 0.35), fid);
-    /* Mahkota drum merah-putih khas BRI II (terlihat jelas di latar jakarta_mori.jpg!) */
-    LMK.put(matSkCrimson, cyl(cx, cz, H - 0.35, 8.2, 12.5, 12.5, 24), fid);
-    LMK.put(matSkWhite,   cyl(cx, cz, H + 7.85, 2.2, 12.8, 12.8, 24), fid);
-    mountLogoFlushOnRing(ctx, safeInset(ring, 0.15), cx, cz, 1, 0, H - 3.0, 20, 4.8, logoBri, {
-      backing: { mat: matSkWhite, depth: 0.42, fid }, label: 'Gedung BRI II',
+  /* =========================================================================
+     GEDUNG BRI II (w120834549, 143 m), GEDUNG BRI I (w120837226, 95 m),
+     GEDUNG PARKIR BRI (w120834557, 27 m) & GEDUNG OLAHRAGA BRI (w484874670, 15 m)
+     1:1 Photo Verified: bri2_pin.jpg, bri_gkbi_sh.jpg & bri_tower_2025.jpg!
+     ========================================================================= */
+  {
+    const matBriMahog    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b322d, roughness: 0.28, metalness: 0.18 }), 'briMhg', { scale: 0.28, wetK: 0.16, floodK: 0.78 });
+    const matBriSkyGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x3b76b0, roughness: 0.04, metalness: 0.28, ...w1PO }), 'briSkyG', { floorH: 3.9, bayW: 1.9, envBoost: 2.38, nightLit: 1.38 });
+    const logoBriSq = mkOfficialLogoMat(ctx, null, {
+      bg: '#00529c', wPx: 256, hPx: 256, dayGlow: 0.16, nightGain: 1.95,
+      extraDraw: (c, W, H) => {
+        c.strokeStyle = '#ffffff'; c.lineWidth = 10; c.strokeRect(12, 12, W - 24, H - 24);
+        c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '900 104px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('BRI', W * 0.5, H * 0.54);
+      },
     });
-  });
-  addDet('w120837226', ({ fid, ring }) => {
-    const H = 95;
-    LMK.put(matSkCream,    ext([scaleR(ring, 0.98)], -0.15, 10.0), fid);
-    LMK.put(matSlateGlass, ext([scaleR(ring, 0.93)], 10.0, H - 4.0), fid);
-    for (let y = 14.0; y <= H - 6.0; y += 5.4) LMK.put(matSkCream, ext([scaleR(ring, 0.955)], y, y + 1.15), fid);
-    addCleanCrown(ring, H - 4.0, matSkCream, matRimWarm, fid, 4.4, 0.96, 0.87);
-  });
+
+    /* A) GEDUNG BRI II (w120834549 — 143 m, exact 47.3 x 47.3 m square!) */
+    addDet('w120834549', ({ fid, cx, cz, ring }) => {
+      const H = 143;
+      const rf = rectFrameOf(ring, [1, -1]); // +u = NE along Sudirman, +v = SE facing Jl. Sudirman!
+      const L = Math.max(44, rf.L - 0.6), W = Math.max(44, rf.W - 0.6);
+      /* 1) Dark Mahogany-Brown Polished Granite 3-Story Podium (y=-0.15..14.4 m, bri2_pin.jpg!) */
+      LMK.put(matMoriGlass, box(rf, 0, 0, -0.15, L - 2.6, 8.2, W - 2.6), fid); // recessed pale-glass double-height colonnade
+      LMK.put(matBriMahog,  box(rf, 0, 0, 7.6, L + 0.3, 6.8, W + 0.3), fid);   // upper mahogany granite podium entablature
+      LMK.put(matSkSilver,  box(rf, 0, 0, 14.3, L + 0.6, 0.55, W + 0.6), fid); // crisp silver-granite water table
+      // Colonnade piers around all 4 podium facades + signature 11 recessed dark square podium windows!
+      for (let i = 0; i < 11; i++) {
+        const u = ((i + 0.5) / 11 - 0.5) * (L - 5.2);
+        const v = ((i + 0.5) / 11 - 0.5) * (W - 5.2);
+        for (const sd of [-1, 1]) {
+          LMK.put(matAstraGlass, box(rf, u, sd * (W * 0.5 + 0.14), 9.4, 2.15, 2.55, 0.36), fid);
+          LMK.put(matAstraGlass, box(rf, sd * (L * 0.5 + 0.14), v, 9.4, 0.36, 2.55, 2.15), fid);
+        }
+      }
+      for (let i = 0; i <= 7; i++) {
+        const u = (i / 7 - 0.5) * (L - 1.6), v = (i / 7 - 0.5) * (W - 1.6);
+        for (const sd of [-1, 1]) {
+          LMK.put(matBriMahog, box(rf, u, sd * (W * 0.5 - 0.4), -0.15, 1.35, 8.2, 1.35), fid);
+          LMK.put(matBriMahog, box(rf, sd * (L * 0.5 - 0.4), v, -0.15, 1.35, 8.2, 1.35), fid);
+        }
+      }
+      /* 2) Soaring Seamless Reflective Sky/Cobalt-Blue Curtain-Wall Shaft (y=14.8..126.5 m) */
+      LMK.put(matBriSkyGlass, box(rf, 0, 0, 14.8, L - 2.0, 111.7, W - 2.0), fid);
+      // Slender silver-grey granite corner piers + subtle horizontal silver spandrel accent lines every 4 floors
+      for (const su of [-1, 1]) for (const sv of [-1, 1]) {
+        LMK.put(matSkSilver, box(rf, su * (L * 0.5 - 1.15), sv * (W * 0.5 - 1.15), 14.8, 2.35, 113.4, 2.35), fid);
+      }
+      for (let y = 26.0; y <= 118.0; y += 15.6) {
+        LMK.put(matSkSilver, box(rf, 0, 0, y, L - 1.75, 0.36, W - 1.75), fid);
+      }
+      /* 3) Signature Top-Floor Band of 11 White-Mullioned Square Attic Windows (y=121.8..126.8 m, bri2_pin.jpg!) */
+      LMK.put(matSkWhite, box(rf, 0, 0, 121.8, L - 1.4, 5.2, W - 1.4), fid);
+      for (let i = 0; i < 11; i++) {
+        const u = ((i + 0.5) / 11 - 0.5) * (L - 6.0);
+        const v = ((i + 0.5) / 11 - 0.5) * (W - 6.0);
+        for (const sd of [-1, 1]) {
+          LMK.put(matAstraGlass, box(rf, u, sd * (W * 0.5 - 0.62), 122.7, 2.2, 3.1, 0.36), fid);
+          LMK.put(matAstraGlass, box(rf, sd * (L * 0.5 - 0.62), v, 122.7, 0.36, 3.1, 2.2), fid);
+        }
+      }
+      LMK.put(matSkSilver, box(rf, 0, 0, 126.8, L - 0.9, 1.45, W - 0.9), fid);
+      /* 4) Stepped Silver-Blue Glass Mechanical Attic (y=128.0..135.5 m) + Clean Rooftop Deck */
+      LMK.put(matSkRoof,    box(rf, 0, 0, 127.6, L - 4.0, 0.9, W - 4.0), fid);
+      LMK.put(matMoriGlass, box(rf, 0, 0, 128.2, L * 0.80, 7.2, W * 0.80), fid);
+      LMK.put(matSkSilver,  box(rf, 0, 0, 134.8, L * 0.82, 1.15, W * 0.82), fid);
+      /* 5) Iconic Curved Red-Louvered Rooftop Sail / Crest (y=135.8..144.8 m, 1:1 bri2_pin.jpg — NO solid drum!) */
+      for (let k = -5; k <= 5; k++) {
+        const t = k / 5;
+        const sailH = 2.6 + (1.0 - t * t) * 6.4;
+        LMK.put(matSkCrimson, box(rf, k * 2.55, 0, 135.8, 1.15, sailH, W * 0.54 * (1.0 - 0.28 * Math.abs(t))), fid);
+      }
+      LMK.put(matSkSilver, box(rf, 0, 0, 135.8, 28.5, 0.85, 3.6), fid);
+      /* Crisp BRI Logo mounted cleanly on SE (Jl. Sudirman) & NW mechanical attic faces */
+      mountLogoOnFrame(ctx, rf, 0, +(W * 0.41 + 0.16), 131.8, 18.0, 4.4, 0,       logoBri, { mat: matSkWhite, depth: 0.32, fid });
+      mountLogoOnFrame(ctx, rf, 0, -(W * 0.41 + 0.16), 131.8, 18.0, 4.4, Math.PI, logoBri, { mat: matSkWhite, depth: 0.32, fid });
+    });
+
+    /* B) GEDUNG BRI I (w120837226 — 95 m, 1:1 bri_tower_2025.jpg: Diagonal White Architectural Slice + Sky-Cobalt Glass!) */
+    addDet('w120837226', ({ fid, ring }) => {
+      const H = 95;
+      const rf = rectFrameOf(ring, [1, -1]); // +u = NE along Sudirman, +v = SE facing Jl. Sudirman
+      const L = Math.max(54, rf.L * 0.82), W = Math.max(36, rf.W * 0.78);
+      /* Ground Granite Podium + Porte-Cochère */
+      LMK.put(matBriMahog,    ext([scaleR(ring, 0.98)], -0.15, 10.5), fid);
+      LMK.put(matBriSkyGlass, ext([scaleR(ring, 0.99)], 1.6, 8.6), fid);
+      LMK.put(matSkSilver,    box(rf, 0, W * 0.5 + 3.2, 5.2, 22.0, 0.55, 7.6), fid);
+      /* Main Vibrant Sky-Cobalt Reflective Curtain-Wall Tower (y=10.5..93.5 m) */
+      LMK.put(matBriSkyGlass, box(rf, 0, 0, 10.5, L, H - 12.0, W), fid);
+      for (let y = 18.0; y <= H - 6.0; y += 7.8) {
+        LMK.put(matSkSilver, box(rf, 0, 0, y, L + 0.35, 0.32, W + 0.35), fid);
+      }
+      LMK.put(matSkSilver, box(rf, 0, 0, H - 2.0, L + 0.8, 2.2, W + 0.8), fid);
+      LMK.put(matSkRoof,   box(rf, 0, 0, H - 0.6, L - 2.8, 0.8, W - 2.8), fid);
+      /* Signature Renovated Sweeping Diagonal Pure-White Precast Triangular Facade Plane (1:1 bri_tower_2025.jpg!) */
+      const mkDiagSlab = (sv) => {
+        const sh = new THREE.Shape();
+        sh.moveTo(-L * 0.505, 10.4);
+        sh.lineTo(+L * 0.505, 10.4);
+        sh.lineTo(+L * 0.505, H + 1.4);
+        sh.lineTo(-L * 0.14,  H + 1.4);
+        sh.lineTo(-L * 0.505, 10.4);
+        const g = new THREE.ExtrudeGeometry(sh, { depth: 1.05, bevelEnabled: false });
+        g.translate(0, 0, sv > 0 ? W * 0.5 - 0.15 : -(W * 0.5 + 0.90));
+        g.rotateY(rf.ry);
+        g.translate(rf.cx, 0, rf.cz);
+        return g.index ? g.toNonIndexed() : g;
+      };
+      LMK.put(matSkWhite, mkDiagSlab(+1), fid);
+      LMK.put(matSkWhite, mkDiagSlab(-1), fid);
+      /* Subtle horizontal architectural reveal grooves across the diagonal white precast face */
+      for (let y = 20.0; y <= H - 4.0; y += 11.5) {
+        const frac = (y - 10.4) / (H + 1.4 - 10.4);
+        const uLeft = -L * 0.505 + frac * (L * 0.365);
+        const segW = L * 0.505 - uLeft;
+        const uMid = (uLeft + L * 0.505) * 0.5;
+        for (const sv of [-1, 1]) {
+          LMK.put(matSkSilver, box(rf, uMid, sv * (W * 0.5 + 0.92), y, segW, 0.24, 0.16), fid);
+        }
+      }
+      /* Glowing Blue Square BRI Emblem right at the sharp white peak (bri_tower_2025.jpg top-left!) */
+      mountLogoOnFrame(ctx, rf, +L * 0.33, +(W * 0.5 + 1.02), H - 7.5, 8.2, 8.2, 0,       logoBriSq, { mat: matSkWhite, depth: 0.28, fid });
+      mountLogoOnFrame(ctx, rf, +L * 0.33, -(W * 0.5 + 1.02), H - 7.5, 8.2, 8.2, Math.PI, logoBriSq, { mat: matSkWhite, depth: 0.28, fid });
+    });
+
+    /* C) GEDUNG PARKIR BRI SUDIRMAN (w120834557 — 27 m, 7-Level White Precast Multi-Story Parking Deck!) */
+    addDet('w120834557', ({ fid, ring }) => {
+      const H = 27.0;
+      const rf = rectFrameOf(ring, [1, -1]);
+      LMK.put(matSkDark,  ext([safeInset(ring, 0.95)], -0.15, H - 0.6), fid); // deep shadow parking bay recesses
+      LMK.put(matSkWhite, ext([safeInset(ring, 0.15)], -0.15, 2.2), fid);
+      for (let y = 3.2; y <= H - 1.0; y += 3.5) {
+        LMK.put(matSkWhite, ext([safeInset(ring, 0.12)], y, y + 1.48), fid); // crisp bright precast safety spandrels
+      }
+      // Corner elevator/stair vertical concrete shafts + open rooftop car deck parapet
+      for (const su of [-1, 1]) {
+        LMK.put(matSkWhite, box(rf, su * (rf.hL - 4.8), rf.hW - 3.6, -0.15, 7.6, H + 3.2, 6.2), fid);
+      }
+      LMK.put(matSkRoof, ext([safeInset(ring, 1.3)], H - 1.2, H - 0.25), fid);
+    });
+
+    /* D) GEDUNG OLAHRAGA BRI SUDIRMAN (w484874670 — 15 m, White Breathable Tensile-Membrane Sports Hall!) */
+    addDet('w484874670', ({ fid, ring }) => {
+      const rf = rectFrameOf(ring, [1, -1]);
+      const L = Math.max(20, rf.L - 0.4), W = Math.max(10, rf.W - 0.4);
+      LMK.put(matSkSilver, ext([safeInset(ring, 0.12)], -0.15, 4.6), fid);
+      LMK.put(matSkWhite,  box(rf, 0, 0, 4.6, L - 0.4, 5.2, W - 0.4), fid);
+      // Barrel-vault arched white tensile membrane roof spanning sports hall
+      const gArch = new THREE.CylinderGeometry(W * 0.52, W * 0.52, L, 18, 1, false, 0, Math.PI);
+      gArch.rotateZ(Math.PI * 0.5);
+      gArch.scale(1, 0.68, 1);
+      gArch.rotateY(rf.ry);
+      gArch.translate(rf.cx, 9.6, rf.cz);
+      LMK.put(matSkWhite, gArch.index ? gArch.toNonIndexed() : gArch, fid);
+      for (let du = -L * 0.42; du <= L * 0.42 + 0.1; du += L * 0.21) {
+        LMK.put(matSkSilver, box(rf, du, 0, 0.0, 0.48, 10.0, W + 0.5), fid);
+      }
+    });
+  }
+
+  /* =========================================================================
+     WISMA INTILAND / WISMA DHARMALA SAKTI (w120827529 — 110 m, Paul Rudolph 1986)
+     1:1 Photo Verified intiland_ext.jpg:
+     Pure-white stacked cantilevered diagonal-pitched tropical sun-visor roofs on
+     bold cylindrical white columns, deep recessed dark-bronze glass, trailing green
+     terrace planters, tall solid white rear service core with diagonal gable peak,
+     folded white sloped atrium podium, & crisp 'intiland' wordmark!
+     ========================================================================= */
+  {
+    const signIntiland = mkOfficialLogoMat(ctx, null, {
+      bg: '#efede6', wPx: 512, hPx: 140, dayGlow: 0.06, nightGain: 1.50,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#0e4c8a'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 84px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('intiland', W * 0.5, H * 0.52);
+      },
+    });
+    addDet('w120827529', ({ fid, ring }) => {
+      const rf = rectFrameOf(ring, [1, 0]);
+      const L = Math.max(46, rf.L - 1.0), W = Math.max(44, rf.W - 1.0);
+      /* 1) Folded White Sloped Tropical Atrium Podium + Lush Garden Deck (y=-0.15..14.0 m) */
+      LMK.put(matSkWhite,    ext([safeInset(ring, 0.15)], -0.15, 4.8), fid);
+      LMK.put(matAstraGlass, ext([safeInset(ring, 1.8)],  4.8, 12.8), fid);
+      LMK.put(matSkWhite,    ext([safeInset(ring, 0.45)], 11.8, 14.2), fid);
+      LMK.put(matSkGreen,    ext([safeInset(ring, 2.2)],  13.8, 15.2), fid);
+      /* 2) Deep Recessed Dark-Bronze Glass Core (y=14.0..93.6 m, capped cleanly inside top visor!) */
+      LMK.put(matAstraGlass, box(rf, 0, 0, 14.0, L * 0.68, 79.6, W * 0.68), fid);
+      LMK.put(matSkWhite,    box(rf, 0, 0, 93.4, L * 0.66, 0.95, W * 0.66), fid);
+      /* 3) 8 Bold Cylindrical White Exterior Structural Columns (intiland_ext.jpg!) */
+      for (const [cu, cv] of [
+        [-L * 0.36, -W * 0.36], [0, -W * 0.40], [L * 0.36, -W * 0.36],
+        [-L * 0.40, 0],                         [L * 0.40, 0],
+        [-L * 0.36, +W * 0.36], [0, +W * 0.40], [L * 0.36, +W * 0.36],
+      ]) {
+        const [px, pz] = rf.P(cu, cv);
+        LMK.put(matSkWhite, cyl(px, pz, -0.15, 92.5, 1.55, 1.55, 12), fid);
+      }
+      /* 4) Stacked Cantilevered Diagonal-Pitched White Tropical Sun-Visor Roofs + Trailing Green Terraces! */
+      const visorLevels = [18, 30, 42, 54, 66, 78, 90];
+      for (let i = 0; i < visorLevels.length; i++) {
+        const yv = visorLevels[i];
+        const shrink = i >= 5 ? (i - 4) * 3.8 : 0;
+        const vL = L * 0.90 - shrink, vW = W * 0.90 - shrink;
+        // Bold horizontal white floor slab + projecting stepped pitched tropical eaves!
+        LMK.put(matSkWhite, box(rf, 0, 0, yv, vL, 1.45, vW), fid);
+        LMK.put(matSkWhite, box(rf, 0, 0, yv + 1.4, vL - 3.0, 1.45, vW - 3.0), fid);
+        LMK.put(matSkWhite, box(rf, 0, 0, yv + 2.8, vL - 6.0, 1.35, vW - 6.0), fid);
+        // Lush tropical green planter rims tucked on alternating cantilevered terraces
+        if (i % 2 === 0) {
+          LMK.put(matSkGreen, box(rf, 0, +(vW * 0.5 - 1.1), yv + 1.45, vL - 5.0, 1.15, 1.4), fid);
+          LMK.put(matSkGreen, box(rf, -(vL * 0.5 - 1.1), 0, yv + 1.45, 1.4, 1.15, vW - 5.0), fid);
+        }
+      }
+      /* 5) Tall Solid White Rear Service Core Tower with Paul Rudolph's Diagonal Gable Peak (y=0..112 m!) */
+      const coreU = -L * 0.16, coreV = -W * 0.16;
+      LMK.put(matSkWhite, box(rf, coreU, coreV, 14.0, 18.5, 86.0, 16.5), fid);
+      // Iconic diagonal gable peak crowning the rear white core
+      const shPk = new THREE.Shape();
+      shPk.moveTo(-9.25, 0); shPk.lineTo(9.25, 0); shPk.lineTo(9.25, 12.2); shPk.lineTo(-9.25, 2.2); shPk.closePath();
+      const gPk = new THREE.ExtrudeGeometry(shPk, { depth: 16.5, bevelEnabled: false });
+      gPk.translate(coreU, 99.8, coreV - 8.25);
+      gPk.rotateY(rf.ry);
+      gPk.translate(rf.cx, 0, rf.cz);
+      LMK.put(matSkWhite, gPk.index ? gPk.toNonIndexed() : gPk, fid);
+      mountLogoOnFrame(ctx, rf, coreU, coreV + 8.42, 95.0, 14.8, 3.8, 0, signIntiland, { mat: matSkWhite, depth: 0.22, fid });
+    });
+  }
 
   /* INDOFOOD TOWER (158 m), WISMA GKBI (131 m), AIA CENTRAL (163 m), MANGKULUHUR CITY */
   addDet('w120827477', ({ fid, ring }) => {
@@ -1139,4 +1370,179 @@ export function initSudirmanKuninganGatsu(ctx) {
       backing: { mat: matSkDark, depth: 0.42, fid }, label: 'Menara Bank Mega',
     });
   });
+
+  /* =========================================================================
+     GATOT SUBROTO EAST PHOTO-VERIFIED CIVIC & INSTITUTIONAL CORRIDOR:
+     1) KEMENTERIAN PERINDUSTRIAN RI (w483611797 — 94 m, 1:1 kemenperin.jpg)
+     2) BALAI KARTINI (w120840864 — 18 m, 1:1 balai_kartini.jpg)
+     3) SMESCO INDONESIA / SME TOWER (w484855155 — 56 m, 1:1 smesco_tower.jpg)
+     4) KANTOR PUSAT BPJS KETENAGAKERJAAN (w122152070 — 52.5 m, halte_semanggi.jpg bg)
+     ========================================================================= */
+  {
+    const matSmescoBlue = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x16559a, roughness: 0.30, metalness: 0.32 }), 'smsBlu', { scale: 0.32, wetK: 0.14 });
+    const signKemenperin = mkOfficialLogoMat(ctx, null, {
+      bg: '#efede6', wPx: 768, hPx: 144, dayGlow: 0.08, nightGain: 1.55,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#1d2430'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 44px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('KEMENTERIAN PERINDUSTRIAN', W * 0.5, H * 0.52);
+      },
+    });
+    const signKemenGear = mkOfficialLogoMat(ctx, null, {
+      bg: '#efede6', wPx: 256, hPx: 256, dayGlow: 0.08, nightGain: 1.55,
+      extraDraw: (c, W, H) => {
+        c.strokeStyle = '#186e3c'; c.lineWidth = 22;
+        c.beginPath(); c.arc(W * 0.5, H * 0.5, 76, 0, Math.PI * 2); c.stroke();
+        c.fillStyle = '#9a1d28';
+        c.beginPath(); c.arc(W * 0.5, H * 0.5, 42, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#f2c430';
+        c.beginPath(); c.arc(W * 0.5, H * 0.5, 18, 0, Math.PI * 2); c.fill();
+      },
+    });
+    const signBalaiKartini = mkOfficialLogoMat(ctx, null, {
+      bg: '#1c2b44', wPx: 512, hPx: 120, dayGlow: 0.10, nightGain: 1.65,
+      extraDraw: (c, W, H) => {
+        c.strokeStyle = '#d4b468'; c.lineWidth = 5; c.strokeRect(8, 8, W - 16, H - 16);
+        c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 54px Georgia, serif';
+        c.fillText('BALAI KARTINI', W * 0.5, H * 0.54);
+      },
+    });
+    const signSmesco = mkOfficialLogoMat(ctx, null, {
+      bg: '#16559a', wPx: 512, hPx: 136, dayGlow: 0.12, nightGain: 1.75,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#f2b824'; c.fillRect(0, H - 14, W, 14);
+        c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '900 66px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('SME TOWER', W * 0.5, H * 0.45);
+      },
+    });
+    const signUkmGallery = mkOfficialLogoMat(ctx, null, {
+      bg: '#1c2430', wPx: 512, hPx: 120, dayGlow: 0.12, nightGain: 1.65,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#f2c438'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 52px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('SMESCO · UKM GALLERY', W * 0.5, H * 0.52);
+      },
+    });
+    const signBpjsTk = mkOfficialLogoMat(ctx, null, {
+      bg: '#0c5288', wPx: 640, hPx: 128, dayGlow: 0.12, nightGain: 1.65,
+      extraDraw: (c, W, H) => {
+        c.fillStyle = '#38a448'; c.fillRect(0, 0, W, 16);
+        c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 44px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('BPJS KETENAGAKERJAAN', W * 0.5, H * 0.58);
+      },
+    });
+
+    /* 1) GEDUNG KEMENTERIAN PERINDUSTRIAN RI (w483611797 — 94 m, 1:1 kemenperin.jpg!) */
+    addDet('w483611797', ({ fid, ring }) => {
+      const H = 94.0;
+      const rf = rectFrameOf(ring, [1, 1]); // +u along Gatot Subroto SE, -v faces NE onto Jl. Gatot Subroto!
+      const L = Math.max(48, rf.L - 0.8), W = Math.max(40, rf.W - 0.8);
+      /* Dark granite & recessed glass ceremonial ministry lobby base (y=-0.15..10.0 m) */
+      LMK.put(matSkDark,     box(rf, 0, 0, -0.15, L - 0.6, 10.0, W - 0.6), fid);
+      LMK.put(matAstraGlass, box(rf, 0, 0, 1.4, L - 1.2, 7.2, W - 1.2), fid);
+      LMK.put(matSkWhite,    box(rf, 0, -(W * 0.5 + 3.0), 4.8, 22.0, 0.55, 7.2), fid); // entrance portico canopy
+      /* Deep recessed dark-bronze glass tower core (y=10.0..88.5 m) */
+      LMK.put(matAstraGlass, box(rf, 0, 0, 10.0, L - 2.4, H - 15.5, W - 2.4), fid);
+      /* Bold Pure-White Square-Tiled Precast Vertical Fins & Horizontal Spandrels (1:1 kemenperin.jpg!) */
+      addVerticalFins(rf, L - 0.4, W - 0.4, 10.0, H - 5.5, 13, 10, matSkWhite, fid, 0.85, 1.45);
+      for (let y = 14.0; y <= H - 7.0; y += 3.9) {
+        LMK.put(matSkWhite, box(rf, 0, 0, y, L - 1.5, 0.92, W - 1.5), fid);
+      }
+      /* Tall Solid White Side Service Core bearing the Green-Maroon Industrial Gear Emblem */
+      LMK.put(matSkWhite, box(rf, -L * 0.44, 0, 10.0, 8.8, H - 9.0, W * 0.72), fid);
+      /* Crisp 3D KEMENTERIAN PERINDUSTRIAN Parapet Header Crown (y=88.5..94.5 m) */
+      LMK.put(matSkWhite, box(rf, 0, 0, H - 5.8, L + 0.4, 6.2, W + 0.4), fid);
+      LMK.put(matSkRoof,  box(rf, 0, 0, H - 0.6, L - 3.6, 0.8, W - 3.6), fid);
+      mountLogoOnFrame(ctx, rf, 0, -(W * 0.5 + 0.35), H - 2.6, 36.0, 4.6, Math.PI, signKemenperin, { mat: matSkWhite, depth: 0.24, fid });
+      mountLogoOnFrame(ctx, rf, 0, +(W * 0.5 + 0.35), H - 2.6, 36.0, 4.6, 0,       signKemenperin, { mat: matSkWhite, depth: 0.24, fid });
+      mountLogoOnFrame(ctx, rf, -L * 0.5 - 0.35, 0, H - 16.0, 9.6, 9.6, -Math.PI * 0.5, signKemenGear, { mat: matSkWhite, depth: 0.22, fid });
+    });
+
+    /* 2) BALAI KARTINI (w120840864 — 18 m, 1:1 balai_kartini.jpg: Classical-Modernist White Convention Pavilion!) */
+    addDet('w120840864', ({ fid, ring }) => {
+      const H = 15.6;
+      const rf = rectFrameOf(ring, [1, 1]);
+      const L = Math.max(70, rf.L - 1.2), W = Math.max(66, rf.W - 1.2);
+      /* Crisp White Classical Base Plinth + Recessed Fluted-Louver Window Bays */
+      LMK.put(matSkWhite,    ext([safeInset(ring, 0.15)], -0.15, 3.2), fid);
+      LMK.put(matAstraGlass, ext([safeInset(ring, 1.35)], 3.2, H - 2.0), fid);
+      /* White Classical Fluted Pilasters + Dentil Cornice Frieze (balai_kartini.jpg!) */
+      addVerticalFins(rf, L - 0.8, W - 0.8, 3.0, H - 1.8, 15, 13, matSkWhite, fid, 1.15, 1.35);
+      LMK.put(matSkWhite,    ext([safeInset(ring, 0.05)], H - 2.0, H + 0.45), fid);
+      LMK.put(matRimWarm,    ext([safeInset(ring, 0.02)], H - 2.25, H - 2.0), fid); // subtle classical warm uplighting band
+      LMK.put(matSkRoof,     ext([safeInset(ring, 1.8)],  H - 0.8, H + 0.15), fid);
+      /* Pointed Pyramid Glass/White Roof Lantern over Main Ballroom + Classical Front Triangular Pediment! */
+      const gPyr = new THREE.ConeGeometry(Math.min(L, W) * 0.34, 6.8, 4);
+      gPyr.rotateY(rf.ry + Math.PI * 0.25);
+      gPyr.translate(rf.cx, H + 3.6, rf.cz);
+      LMK.put(matSkWhite, gPyr.index ? gPyr.toNonIndexed() : gPyr, fid);
+      // Central front triangular pediment & porte-cochère facing NE onto Jl. Gatot Subroto (-v)
+      const shPed = new THREE.Shape();
+      shPed.moveTo(-16.0, 0); shPed.lineTo(16.0, 0); shPed.lineTo(0, 5.4); shPed.closePath();
+      const gPed = new THREE.ExtrudeGeometry(shPed, { depth: 3.4, bevelEnabled: false });
+      gPed.translate(0, H - 0.4, -(W * 0.5 + 1.2));
+      gPed.rotateY(rf.ry);
+      gPed.translate(rf.cx, 0, rf.cz);
+      LMK.put(matSkWhite, gPed.index ? gPed.toNonIndexed() : gPed, fid);
+      LMK.put(matSkSilver, box(rf, 0, -(W * 0.5 + 4.4), 5.2, 24.0, 0.55, 8.8), fid);
+      mountLogoOnFrame(ctx, rf, 0, -(W * 0.5 + 1.35), H - 1.2, 18.0, 3.2, Math.PI, signBalaiKartini, { mat: matSkDark, depth: 0.24, fid });
+    });
+
+    /* 3) SMESCO INDONESIA / SME TOWER (w484855155 — 56 m, 1:1 smesco_tower.jpg: V-Wing Butterfly Tower + UKM Gallery Podium!) */
+    addDet('w484855155', ({ fid, ring }) => {
+      const H = 56.0;
+      const rf = rectFrameOf(ring, [1, 0]);
+      /* Broad 3-Story White & Sapphire Exhibition Podium following exact 61-vertex OSM polygon */
+      LMK.put(matSkWhite,    ext([safeInset(ring, 0.20)], -0.15, 4.0), fid);
+      LMK.put(matGamaGlass,  ext([safeInset(ring, 1.0)],  4.0, 12.0), fid);
+      LMK.put(matSkWhite,    ext([safeInset(ring, 0.15)], 11.6, 14.2), fid);
+      LMK.put(matSmescoBlue, ext([safeInset(ring, 0.12)], 13.6, 14.5), fid);
+      LMK.put(matSkRoof,     ext([safeInset(ring, 1.8)],  13.2, 14.0), fid);
+      /* Gold-Trimmed Pitched Glass Pediment 'UKM GALLERY' Entrance Podium facing North toward Jl. Gatot Subroto */
+      LMK.put(matMoriGlass, box(rf, -14.0, -(rf.hW * 0.62), 0.0, 32.0, 12.6, 14.0), fid);
+      LMK.put(w1Champ,      box(rf, -14.0, -(rf.hW * 0.62), 12.4, 34.0, 0.85, 15.2), fid);
+      mountLogoOnFrame(ctx, rf, -14.0, -(rf.hW * 0.62 + 7.7), 10.6, 22.0, 3.4, Math.PI, signUkmGallery, { mat: matSkDark, depth: 0.26, fid });
+      /* Iconic V-Wing / Butterfly SME Tower (y=14..56 m) opening onto Jl. Gatot Subroto around Sapphire Glass Atrium! */
+      const fCent = frame(rf.cx - 12.0, rf.cz + 6.0, rf.ry);
+      LMK.put(matGamaGlass, box(fCent, 0, 0, 14.0, 26.0, H - 15.5, 22.0), fid); // recessed sapphire central atrium
+      for (const sd of [-1, 1]) {
+        // Sweeping angled V-wings with crisp white horizontal tiled facade + sapphire-blue vertical corner fins!
+        const [wx, wz] = fCent.P(sd * 19.5, -2.5);
+        const fWing = frame(wx, wz, rf.ry + sd * 0.34);
+        LMK.put(matSkWhite,    box(fWing, 0, 0, 14.0, 22.0, H - 14.0, 14.5), fid);
+        LMK.put(matGamaGlass,  box(fWing, 0, 0, 17.5, 20.6, H - 21.0, 15.0), fid);
+        for (let y = 20.5; y <= H - 4.5; y += 3.8) {
+          LMK.put(matSkWhite, box(fWing, 0, 0, y, 22.4, 1.35, 15.2), fid);
+        }
+        LMK.put(matSmescoBlue, box(fWing, sd * 10.8, -7.2, 14.0, 1.4, H - 12.0, 1.6), fid);
+      }
+      /* Overhanging Horizontal-Slat White SME TOWER Crown Frame (smesco_tower.jpg top!) */
+      LMK.put(matSkWhite,    box(fCent, 0, -4.5, H - 3.6, 62.0, 3.8, 22.0), fid);
+      LMK.put(matSmescoBlue, box(fCent, 0, -4.5, H + 0.1, 63.0, 0.9, 23.0), fid);
+      mountLogoOnFrame(ctx, fCent, 0, -15.7, H - 1.8, 24.0, 4.4, Math.PI, signSmesco, { mat: matSkDark, depth: 0.30, fid });
+    });
+
+    /* 4) KANTOR PUSAT BPJS KETENAGAKERJAAN (w122152070 — 52.5 m, halte_semanggi.jpg background!) */
+    addDet('w122152070', ({ fid, ring }) => {
+      const H = 52.5;
+      const rf = rectFrameOf(ring, [1, 1]);
+      const L = Math.max(30, rf.L - 0.8), W = Math.max(30, rf.W - 0.8);
+      /* Light-Grey / White Horizontal Striped Ministry-Corporate Shaft split by Recessed Dark Central Glass Spine */
+      LMK.put(matSkDark,     ext([safeInset(ring, 0.15)], -0.15, 6.2), fid);
+      LMK.put(matSlateGlass, box(rf, 0, 0, 6.2, L - 1.2, H - 10.2, W - 1.2), fid);
+      for (let y = 7.4; y <= H - 4.5; y += 3.8) {
+        LMK.put(matSkSilver, box(rf, 0, 0, y, L, 1.45, W), fid);
+      }
+      // Deep recessed dark vertical center glass shaft splitting the facade (visible right behind Halte Semanggi!)
+      LMK.put(matAstraGlass, box(rf, 0, 0, 6.2, 7.2, H - 8.0, W + 0.55), fid);
+      LMK.put(matSkWhite,    box(rf, 0, 0, H - 4.0, L + 0.5, 4.2, W + 0.5), fid);
+      /* Stepped Curved Silver-White Sail Crown (y=52.5..56.5 m) */
+      LMK.put(matSkSilver,   box(rf, 0, 0, H + 0.2, L * 0.72, 2.2, W * 0.58), fid);
+      LMK.put(matSkWhite,    box(rf, 0, 0, H + 2.4, L * 0.44, 2.0, W * 0.40), fid);
+      mountLogoOnFrame(ctx, rf, 0, -(W * 0.5 + 0.38), H - 1.9, 22.0, 3.6, Math.PI, signBpjsTk, { mat: matSkDark, depth: 0.22, fid });
+    });
+  }
 }

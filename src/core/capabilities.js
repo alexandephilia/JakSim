@@ -244,12 +244,12 @@ export function createConfig(gpu) {
   const T3 = (a, b, c) => (gpu.tier <= 0 ? a : gpu.tier === 1 ? b : c);
   const T4 = (a, b, c, d) => [a, b, c, d][gpu.tier];
 
-  // Crisp Retina DPR on iPhone 15/16+ (1.25-1.35) instead of blurry 1.0, while capping ProMotion Mac fillrate at 1.50
+  // Balanced Retina DPR cap: crisp with TAA + CAS sharpen while slashing 25-35% fillrate & thermal load on Apple Silicon / laptops
   const dprCap = gpu.isIPhone
-    ? (gpu.tier >= 1 ? 1.30 : 1.00)
+    ? (gpu.tier >= 1 ? 1.25 : 1.00)
     : gpu.isAndroid
-      ? (gpu.tier >= 1 ? 1.25 : 1.00)
-      : T4(1.00, 1.25, 1.50, 1.50);
+      ? (gpu.tier >= 1 ? 1.20 : 1.00)
+      : T4(1.00, 1.15, 1.30, 1.40);
 
   const qDpr = parseFloat(_qs.get('dpr') || '0');
   const dprMax = qDpr > 0 ? Math.min(2, qDpr) : dprCap;
@@ -267,46 +267,46 @@ export function createConfig(gpu) {
     start: [106.82714, -6.17539],
     yaw: Math.PI / 4,
     hour: 7 + 41 / 60,
-    shadow: T4(1536, 2048, 3072, 4096),
-    dynShadow: T4(512, 768, 1024, 1536),
-    cityShadow: T4(1280, 1536, 2048, 3072),
-    dynEvery: T4(4, 3, 2, 2),
+    shadow: T4(1536, 2048, 2048, 3072),
+    dynShadow: T4(512, 512, 768, 1024),
+    cityShadow: T4(1024, 1536, 2048, 2048),
+    dynEvery: T4(4, 3, 3, 3),
     taa: !fastMobile && !_qs.has('notaa'),
     msaa: fastMobile ? 2 : (_qs.has('notaa') ? T4(0, 2, 2, 2) : 0),
-    bloomMips: T4(3, 3, 4, 5),
-    gtaoSamples: T4(0, 4, 6, 8),
+    bloomMips: T4(3, 3, 4, 4),
+    gtaoSamples: T4(0, 4, 5, 6),
     dprMax,
     dpr: Math.min(window.devicePixelRatio || 1, dprMax),
     ao: fastMobile ? false : (gpu.tier >= 1 && !gpu.isSoftware),
     vol: fastMobile ? false : !gpu.isSoftware,
-    volN: T4(8, 10, 12, 14),
-    volScale: T4(0.28, 0.34, 0.38, 0.44),
-    cloudScale: T4(0.36, 0.42, 0.48, 0.54),
-    cloudSteps: T4(28, 34, 40, 48),
-    cloudMaxPerPx: T4(2, 2, 2, 3),
-    cloudShadowSteps: T4(1, 1, 2, 2),
-    cirrusLayers: T4(1, 1, 2, 2),
+    volN: T4(6, 8, 10, 12),
+    volScale: T4(0.25, 0.30, 0.34, 0.38),
+    cloudScale: T4(0.32, 0.36, 0.40, 0.44),
+    cloudSteps: T4(22, 26, 30, 34),
+    cloudMaxPerPx: T4(2, 2, 2, 2),
+    cloudShadowSteps: T4(1, 1, 1, 2),
+    cirrusLayers: T4(1, 1, 1, 2),
     surfCell: (isLowRamMobile && gpu.tier <= 1) ? 4 : 2,
     bakeMaxRes: isLowRamMobile ? 1024 : T4(1024, 1536, 2048, 2048),
     lodK: T4(0.62, 0.82, 0.94, 1.0),
     atlas: T4(384, 512, 640, 768),
     wind: [0.86, 0.5, 1.0],
-    leaves: T4(24, 38, 46, 52),
-    falling: T4(100, 220, 340, 460),
-    grass: T4(4500, 9500, 15000, 22000),
-    birds: T4(28, 48, 72, 84),
+    leaves: T4(24, 34, 42, 48),
+    falling: T4(80, 180, 260, 340),
+    grass: T4(3500, 7500, 11000, 15000),
+    birds: T4(24, 42, 60, 72),
     traffic: {
-      car: T4(1900, 3100, 4200, 5200),
-      taxi: T4(300, 500, 700, 880),
-      boxvan: T4(180, 300, 420, 520),
-      truck: T4(145, 240, 330, 420),
-      container: T4(85, 145, 200, 250),
-      moto: T4(2350, 3850, 5200, 6400),
-      bus: T4(220, 280, 340, 390),
-      bajaj: T4(125, 210, 285, 345),
-      mikro: T4(135, 230, 315, 385),
+      car: T4(1500, 2300, 3100, 3800),
+      taxi: T4(240, 380, 500, 620),
+      boxvan: T4(140, 220, 300, 360),
+      truck: T4(110, 180, 240, 300),
+      container: T4(70, 115, 155, 195),
+      moto: T4(1850, 2900, 3800, 4600),
+      bus: T4(190, 240, 290, 330),
+      bajaj: T4(100, 160, 210, 260),
+      mikro: T4(110, 175, 235, 285),
     },
-    peds: T4(850, 1750, 2650, 3450),
+    peds: T4(700, 1400, 2100, 2700),
     cam: { smooth: 7.5 },
     tilt: { band: 0.145, maxPx: 17 },
     fpsCap: gpu.isSoftware ? 30 : 60,

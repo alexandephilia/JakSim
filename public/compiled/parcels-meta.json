@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "sha256": "e3d20af90d8bed4af32a2c7ac1f75b10ff0cd4b77e465a77d279df03446cfae0",
+  "ts": "2026-12-05T04:52:30.000Z",
+  "parcels": {
+    "count": 96043,
+    "stride": 16,
+    "collisions": 1,
+    "bytesGz": 1169553
+  },
+  "siteTrim": {
+    "size": 512,
+    "tiles": 4,
+    "bytesGz": 675091
+  }
+}

@@ -214,6 +214,111 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
 }
 
 /**
+ * Architectural Cutout Channel-Letter Signage Generator (ZERO rectangular billboard boxes!).
+ * Renders crisp transparent-alpha individual letters (optionally paired with a custom emblem
+ * callback `drawEmblem(c, w, h)` or subtle second line `sub`) onto an alpha-tested PBR material
+ * with time-of-day `uNight` backlit luminance. Matches real SCBD facade & ground-monument typography.
+ */
+export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
+  const { patch, renderer, rep } = ctx;
+  const cacheKey = opts.cacheKey || JSON.stringify([
+    'cutoutWM', text, opts.sub || '', opts.color || '#f4f6fa', opts.stroke || '',
+    opts.font || '', opts.weight || '700', opts.tracking ?? 0.08, opts.wPx || 1024, opts.hPx || 256,
+    opts.dayGlow ?? 0.14, opts.nightGain ?? 1.45, opts.double ? 1 : 0, opts.glowCol || '', opts.emblemKey || ''
+  ]);
+  if (_matCache.has(cacheKey)) return _matCache.get(cacheKey);
+
+  const w = opts.wPx || 1024;
+  const h = opts.hPx || 256;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const c = cv.getContext('2d');
+  c.clearRect(0, 0, w, h);
+
+  if (opts.drawEmblem) {
+    opts.drawEmblem(c, w, h);
+  }
+  if (text) {
+    const family = opts.font || '"Helvetica Neue", Arial, sans-serif';
+    const weight = opts.weight || '700';
+    const fSize = opts.fontSize || Math.round(h * (opts.sub ? 0.44 : 0.62));
+    c.font = `${weight} ${fSize}px ${family}`;
+    c.textBaseline = 'middle';
+    const chars = [...text];
+    const trackPx = fSize * (opts.tracking ?? 0.08);
+    let totalW = 0;
+    const widths = chars.map(ch => { const m = c.measureText(ch).width; totalW += m; return m; });
+    totalW += trackPx * Math.max(0, chars.length - 1);
+    const maxW = w * (opts.maxFrac ?? 0.90);
+    const sx = totalW > maxW ? (maxW / totalW) : 1.0;
+    const yMain = opts.yMain ?? (opts.sub ? h * 0.38 : h * 0.52);
+    const xStart = opts.xStart !== undefined ? opts.xStart : (w - totalW * sx) * 0.5;
+    c.save();
+    c.translate(xStart, yMain);
+    c.scale(sx, 1);
+    c.textAlign = 'left';
+    let cur = 0;
+    for (let i = 0; i < chars.length; i++) {
+      if (opts.stroke) {
+        c.strokeStyle = opts.stroke;
+        c.lineWidth = opts.strokeWidth ?? Math.max(4, Math.round(fSize * 0.06));
+        c.lineJoin = 'round';
+        c.strokeText(chars[i], cur, 0);
+      }
+      c.fillStyle = opts.color || '#f4f6fa';
+      c.fillText(chars[i], cur, 0);
+      cur += widths[i] + trackPx;
+    }
+    c.restore();
+  }
+  if (opts.sub) {
+    const family = opts.subFont || opts.font || '"Helvetica Neue", Arial, sans-serif';
+    const sSize = opts.subSize || Math.round(h * 0.20);
+    c.font = `600 ${sSize}px ${family}`;
+    c.fillStyle = opts.subColor || opts.color || '#e2e6ee';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(opts.sub, w * 0.5, opts.ySub ?? h * 0.74, w * 0.88);
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+
+  const glowCol = opts.glowCol || 'vec3(1.0, 0.98, 0.94)';
+  const dayGlow = opts.dayGlow ?? 0.14;
+  const nightGain = opts.nightGain ?? 1.45;
+  const _pv3 = s => {
+    const m = /vec3\s*\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/.exec(s || '');
+    return m ? new THREE.Vector3(+m[1] || 1, +m[2] || 1, +m[3] || 1) : new THREE.Vector3(1.0, 0.98, 0.94);
+  };
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    transparent: false,
+    alphaTest: 0.14,
+    roughness: opts.roughness ?? 0.26,
+    metalness: opts.metalness ?? 0.28,
+    side: opts.double ? THREE.DoubleSide : THREE.FrontSide,
+    polygonOffset: true,
+    polygonOffsetFactor: 0,
+    polygonOffsetUnits: -6,
+  });
+  mat.userData.uni = {
+    uLogoGlowCol: { value: _pv3(glowCol) },
+    uLogoGlow: { value: new THREE.Vector2(dayGlow, nightGain) },
+  };
+  const patched = patch(mat, 'offLogo_shared', sh => {
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uLogoGlowCol;\nuniform vec2 uLogoGlow;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y, smoothstep(0.06, 0.68, uNight));`);
+  });
+  _matCache.set(cacheKey, patched);
+  return patched;
+}
+
+/**
  * Mounts an official logo plane cleanly on a polygon edge facing strictly outward
  * (FrontSide anti-mirror guaranteed). Enforces strict geometric attachment:
  *   - Clamps logo width `w <= e.l * 0.90` so logos NEVER overhang past wall corners.

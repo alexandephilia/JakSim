@@ -406,10 +406,22 @@ function buildingMat() {
         float topShade = 1.0 - mix(0.28, 0.34, uCel) * (1.0 - smoothstep(0.0, _tsH + fwYb * 1.8, vInfo.w - vUvW.y)) * _tsAA;
         bCol *= mix(1.0, topShade, wallM0);
         if (zDet > 0.005) {
+          float _ybW = max(0.0, vUvW.y - vMeta.w);
+          float _ageW = hash11(seed * 73.1 + 0.41) * mix(1.0, 0.42, smoothstep(26.0, 58.0, vInfo.w));
+          /* Layer 6 Jakarta Tropical Weathering: parapet runoff, window-sill AC drips, basal capillary dampness, & sun-faded plaster */
           float streak = smoothstep(0.46, 0.86, vnoise(vec2(vUvW.x * 0.62, seed * 3.7))) * (1.0 - smoothstep(0.0, 5.5 + 3.5 * hash11(seed), vInfo.w - vUvW.y));
-          float grime = smoothstep(0.56, 0.92, fbm(vec2(vUvW.x * 0.14, vUvW.y * 0.07) + seed)) * 0.32;
-          float splash = 1.0 - smoothstep(0.18, 1.65, vUvW.y - vMeta.w);
-          bCol *= 1.0 - (0.11 * max(streak, grime) * wallM0 + 0.09 * splash) * (1.0 - uCel * 0.88) * zDet;
+          float _sillCol = 1.0 - smoothstep(0.04, 0.22, abs(fract(vUvW.x / max(bWin.x, 1.8) + 0.22) - 0.5));
+          float _sillDrop = (1.0 - smoothstep(0.0, 0.42, fract(_ybW / max(vFloor, 2.8)))) * _sillCol * smoothstep(0.32, 0.88, _ageW);
+          float grime = smoothstep(0.54, 0.90, fbm(vec2(vUvW.x * 0.14, vUvW.y * 0.07) + seed)) * (0.24 + 0.20 * _ageW);
+          float splash = (1.0 - smoothstep(0.14, 1.55 + 0.55 * _ageW, _ybW)) * (0.65 + 0.35 * vnoise(vec2(vUvW.x * 0.55, seed * 2.1)));
+          float _dampAlgae = splash * smoothstep(0.35, 0.85, _ageW) * 0.14;
+          /* Sun-bleached paint fading & patchy repaint on older mid/low-rise plaster walls */
+          float _fadeK = smoothstep(0.52, 0.94, _ageW) * smoothstep(2.2, 8.5, _ybW) * wallM0 * (1.0 - glass) * 0.16;
+          float _lumaW = dot(bCol, vec3(0.2126, 0.7152, 0.0722));
+          bCol = mix(bCol, vec3(_lumaW * 1.06), _fadeK * zDet * (1.0 - uCel));
+          bCol = mix(bCol, bCol * vec3(0.84, 0.90, 0.80), _dampAlgae * wallM0 * zDet * (1.0 - uCel));
+          bCol *= 1.0 - (0.12 * max(max(streak, grime), _sillDrop * 0.55) * wallM0 + 0.11 * splash) * (1.0 - uCel * 0.88) * zDet;
+          pbrR = clamp(pbrR + (0.06 * _fadeK + 0.08 * grime) * zDet, 0.12, 0.98);
         }
         float _bBev = archBevelMask(vWN, uZoom) * wallM0 * (1.0 - uCel);
         bCol *= (1.0 + 0.065 * _bBev);

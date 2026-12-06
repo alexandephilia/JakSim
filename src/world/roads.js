@@ -17,6 +17,8 @@ const TOMANG_UP_IDS = new Set(['w762108343', 'w164123508', 'w560008525', 'w16412
 const TOMANG_UP_GORE_ID = 'w164123499';
 const TOMANG_UP_BUSWAY_ID = 'w722458805';
 const TOMANG_UP_DATA = {};
+const SCBD_UP_DATA = {};
+const SCBD_UP_SLIP_IDS = new Set(['w22094392', 'w28197433', 'w28197304', 'w458015977']);
 const TOMANG_BRANDED_PIER_IDS = new Set(['w320149214', 'w320149211', 'w560008527']);
 /* 3D elevation-aware parallel-flyover detector (spatial-hashed 48m grid + |ySelf - yOther| < 2.2m!) */
 const FLY_GRID = new Map(), FG_CELL = 48;
@@ -496,7 +498,23 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     'w674361318', 'w674361319', 'w674361320', 'w674361321', 'w674361325', 'w674361326', 'w760195731', 'w760195732', 'w916235621', 'w1057795851']);
   const Bs = new Buckets(), Bw = new Buckets(), Bp = new GB(); var JPOSEG = [];
   const GT_TOMANG_STUB_IDS = new Set(['w1319676915', 'w1319676917', 'w1492418282', 'w514166633']); // potongan tangga/footway OSM putus di atas bahu Tol Simpang Susun (bukan JPO w557274373)
-  /* Pass 1: Bangun PL, kurva halus, profil elevasi yfn(s) (termasuk Tomang Underpass!), dan daftar FLY_DECKS 3D */
+  /* Inject synthetic subterranean SCBD Underpass tunnel box linking w1109088785 (Discovery/Equity West Portal) -> w28197468 (Capital Res/Electronic City East Portal)! */
+  if (!REC.r.some(rr => rr.id === 'syn_scbd_up_tunnel')) {
+    REC.r.push({
+      id: 'syn_scbd_up_tunnel',
+      c: 'secondary',
+      n: 'Jl. Underpass SCBD',
+      w: 6.8,
+      ln: 2,
+      o: 1,
+      p: [
+        Math.round(-2068.0 / Qd), Math.round(4664.8 / Qd),
+        Math.round(-1956.0 / Qd), Math.round(4664.4 / Qd),
+        Math.round(-1845.5 / Qd), Math.round(4664.0 / Qd),
+      ],
+    });
+  }
+  /* Pass 1: Bangun PL, kurva halus, profil elevasi yfn(s) (termasuk Tomang & SCBD Underpass!), dan daftar FLY_DECKS 3D */
   const ROAD_PREP = [];
   let _rt0 = performance.now(), _ri0 = 0;
   for (const r of REC.r) {
@@ -517,6 +535,16 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       const plTmp = new PL(pts);
       pts = pts.map((p, i) => { const f = Math.max(0, 1 - plTmp.c[i] / 68); return [p[0] + UP_DX * f, p[1] + UP_DZ * f]; });
       r.w = 5.6; isUnderpass = true;
+    } else if (r.id === 'w1109088785') {
+      /* SCBD Underpass West Portal Ramp (Discovery SCBD / Equity Tower -> dive underground to y = -4.6 m at (-2068, 4664.8)) */
+      pts = [[-2229.0, 4684.5], [-2179.0, 4671.0], [-2152.0, 4665.8], [-2134.0, 4664.8], [-2068.0, 4664.8]];
+      r.w = 6.8; r.ln = 2; r.o = 1; r.n = 'Jl. Underpass SCBD'; isUnderpass = true;
+    } else if (r.id === 'syn_scbd_up_tunnel') {
+      /* SCBD Underpass Subterranean Tunnel Box beneath Pacific Place SW/SE junctions & Habitat Park north */
+      r.w = 6.8; r.ln = 2; r.o = 1; r.n = 'Jl. Underpass SCBD'; isUnderpass = true;
+    } else if (r.id === 'w28197468') {
+      /* SCBD Underpass East Portal Exit Ramp (emerge at y = -4.6 m in front of Capital Residence & Electronic City -> back to grade at s = 84 m) */
+      r.w = 6.7; r.ln = 2; r.o = 1; r.n = 'Jl. Underpass SCBD'; isUnderpass = true;
     } else if (r.id === TOMANG_UP_BUSWAY_ID) {
       const n = pts.length;
       pts = pts.map((p, i) => { const f = Math.sin(Math.PI * (i / Math.max(1, n - 1))); return [p[0] - 0.16 * f, p[1] - 0.32 * f]; });
@@ -574,6 +602,12 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         yfn = () => -4.2;
       } else if (r.id === 'w164123498') {
         yfn = s => { const t = THREE.MathUtils.smoothstep(s, 4, 68); return THREE.MathUtils.lerp(-4.2, y0, t); };
+      } else if (r.id === 'w1109088785') {
+        yfn = s => { const t = THREE.MathUtils.smoothstep(s, 82, Math.max(110, L - 6)); return THREE.MathUtils.lerp(y0, -4.6, t); };
+      } else if (r.id === 'syn_scbd_up_tunnel') {
+        yfn = () => -4.6;
+      } else if (r.id === 'w28197468') {
+        yfn = s => { const t = THREE.MathUtils.smoothstep(s, 4, 84); return THREE.MathUtils.lerp(-4.6, y0, t); };
       }
     } else if (yb) {
       if (r.bk === 'jpo') {
@@ -626,6 +660,9 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     else if (r.id === 'w164123498') TOMANG_UP_DATA.west = entry;
     else if (r.id === TOMANG_UP_GORE_ID) TOMANG_UP_DATA.gore = entry;
     else if (r.id === TOMANG_UP_BUSWAY_ID) TOMANG_UP_DATA.busway = entry;
+    else if (r.id === 'w1109088785') SCBD_UP_DATA.west = entry;
+    else if (r.id === 'syn_scbd_up_tunnel') SCBD_UP_DATA.tunnel = entry;
+    else if (r.id === 'w28197468') SCBD_UP_DATA.east = entry;
   }
   /* Global spatial index of ALL elevated 'fly' & 'arch' bridge decks (for zero-piercing lamp/pole/wire clearance map-wide!) */
   const ELEV_GRID = new Map(), EG_CELL = 32;
@@ -757,7 +794,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const noZeb = (r.bk === 'fly' || r.bk === 'underpass' || r.bk === 'arch' || inTomangX || /^motorway/.test(r.c || '')) ? 8 : 0;
     const flags = (r.o ? 0 : 1) + (paintBus ? 2 : 0) + (foot ? 4 : 0) + noZeb;
     Bs.add(chunkKey(...pl.p[0]), ribbon(pl, isPalDrive ? Math.min(r.w, 4.0) : r.w, y0, [r.w, r.ln, flags], [pl.L, cls], id, yfn, wfn, nOvr));
-    if (SIDEWALK.has(r.c) && !yb && !r.underpass && !inTomangX) Bw.add(chunkKey(...pl.p[0]), ribbon(pl, r.w + 4.2, 0.222 + ((rSeed % 37) / 37) * 0.024, [r.w + 4.2, 1, 4], [pl.L, 0], -1));
+    if (SIDEWALK.has(r.c) && !yb && !r.underpass && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id)) Bw.add(chunkKey(...pl.p[0]), ribbon(pl, r.w + 4.2, 0.222 + ((rSeed % 37) / 37) * 0.024, [r.w + 4.2, 1, 4], [pl.L, 0], -1));
     /* Simpan kandidat zebra-cross prosedural yang benar-benar dicat shader ground.js (cls > 3.5, L > 40, bukan busway/flyover/tol) */
     if (!yb && !r.underpass && !noZeb && r.c !== 'busway' && cls > 3.5 && pl.L > 40 && ctx.WORLD_ANCHORS) {
       for (const zs of [4.5, pl.L - 4.5]) {
@@ -1770,12 +1807,13 @@ const RAILPL = [];
   for (let i = LAMPS.length - 1; i >= 0; i--) {
     const lx = LAMPS[i][0], lz = LAMPS[i][1];
     const inMrtPortalCorridor = lx >= -3223.4 && lx <= -3209.6 && lz >= 5485 && lz <= 5730;
-    if (inMrtPortalCorridor || nearAnyRail(lx, lz)) { LAMPS.splice(i, 1); lDrop++; }
+    const inScbdUpTrench = (lz >= 4659.0 && lz <= 4670.5) && ((lx >= -2154 && lx <= -2065) || (lx >= -1850 && lx <= -1758));
+    if (inMrtPortalCorridor || inScbdUpTrench || nearAnyRail(lx, lz)) { LAMPS.splice(i, 1); lDrop++; }
   }
   window.__lampsRailDropped = lDrop;
 }
 
   Object.assign(ctx, {
-    DRIVE_ANY, FLY_DECKS, JPO_CLEAR, KALI_PARAPETS, LAMPS, PIERS, RAILPL, ROADCLS, ROADS, SIDEWALK, TOMANG_PARAPETS, TOMANG_UP_BUSWAY_ID, TOMANG_UP_DATA, TOMANG_UP_GORE_ID, nearParallelFly3D
+    DRIVE_ANY, FLY_DECKS, JPO_CLEAR, KALI_PARAPETS, LAMPS, PIERS, RAILPL, ROADCLS, ROADS, SCBD_UP_DATA, SIDEWALK, TOMANG_PARAPETS, TOMANG_UP_BUSWAY_ID, TOMANG_UP_DATA, TOMANG_UP_GORE_ID, nearParallelFly3D
   });
 }

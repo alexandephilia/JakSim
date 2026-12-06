@@ -10,6 +10,8 @@ import { BLOKM_CSW_MBLOC_CURATION } from '../landmarks/blokm-csw-mbloc.js';
 import { SUDIRMAN_KUNINGAN_CURATION } from '../landmarks/sudirman-kuningan-gatsu.js';
 import { SEMANGGI_QUADRANT_CURATION } from '../landmarks/semanggi-quadrant.js';
 import { JAKSEL_LRT_STATIONS_CURATION } from '../streetscape/jaksel-env-details.js';
+import { hydrateKyaiTapaCorridor } from './regional-grammars/kyai-tapa-grammar.js';
+import { hydrateSudirmanGatsuCorridor } from './regional-grammars/sudirman-gatsu-grammar.js';
 
 const NOTABLE_LANDMARK_CURATION = {
   ...MONAS_RING_CURATION,
@@ -567,7 +569,7 @@ const PETOJO_CURATION = {
    ================================================================ */
 {
   const qInv = 1 / Qd;
-  const BX0 = -4040, BX1 = -1170, BZ0 = -390, BZ1 = 1965;
+  const BX0 = -4450, BX1 = -1170, BZ0 = -1990, BZ1 = 1965;
   const CS = 50;
   const gKey = (ix, iz) => ix + ',' + iz;
   const bGrid = new Map(), rGrid = new Map(), railGrid = new Map();
@@ -721,6 +723,30 @@ const PETOJO_CURATION = {
       }
     }
   }
+  /* Regional Asset Intelligence: Jl. Kyai Tapa, Jakarta Barat (KT-1..KT-5)
+     Suntik poligon infill terverifikasi satelit + pin POI Overpass + tag subzona! */
+  const placeKyaiTapaLot = (cx, cz, w, d, ang, h, st, t, cHex, rf, name = null) => {
+    const ca = Math.cos(ang), sa = Math.sin(ang), hw = w * 0.5, hd = d * 0.5;
+    const pts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([lx, lz]) => [cx + lx * ca - lz * sa, cz + lx * sa + lz * ca]);
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const [px, pz] of pts) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
+    if (x0 < SX0 + 4 || x1 > SX1 - 4 || z0 < SZ0 + 1.0 || z1 > SZ1 - 4) return false;
+    if (hitBox(x0 + 0.4, x1 - 0.4, z0 + 0.4, z1 - 0.4)) return false;
+    const checks = [
+      [cx, cz], pts[0], pts[1], pts[2], pts[3],
+      [(pts[0][0] + pts[1][0]) * 0.5, (pts[0][1] + pts[1][1]) * 0.5],
+      [(pts[2][0] + pts[3][0]) * 0.5, (pts[2][1] + pts[3][1]) * 0.5],
+    ];
+    for (const [px, pz] of checks) {
+      if (segHit(rGrid, px, pz) || segHit(railGrid, px, pz) || polyHit(px, pz)) return false;
+    }
+    const ring = []; for (const [px, pz] of pts) ring.push(Math.round(px * qInv), Math.round(pz * qInv));
+    REC.b.push({ k: 'b', id: 'syn_kt_' + (taSyn++), r: [ring], h, st, rf, fl: st === 7 ? 3.4 : 3.2, t, c: cHex, n: name });
+    addToGrid(bGrid, x0 - 0.8, x1 + 0.8, z0 - 0.8, z1 + 0.8, [x0 - 0.8, x1 + 0.8, z0 - 0.8, z1 + 0.8]);
+    return true;
+  };
+  window.__kyaiTapaHydrate = hydrateKyaiTapaCorridor(REC, { placeInfill: placeKyaiTapaLot, pts2, centroid, Qd });
+  window.__sudirmanGatsuHydrate = hydrateSudirmanGatsuCorridor(REC, { pts2, centroid, Qd });
 }
 for (const r of REC.b) { if (r.n === 'Menara BCA' || r.n === 'Kempinski Private Apartment') r.st = 2; if (r.n === 'Wisma Nusantara' || r.n === 'Sarinah') r.st = 3;
   if (MONAS_PARK_CLEANUP_IDS.has(r.id)) { r._skipOverlap = true; continue; }
@@ -766,8 +792,10 @@ const ARCH = {
     if (r.lm) return 'landmark';
     if (t === 'train_station') return 'stasiun';
     if (t === 'hotel' || (/\bhotel\b|\binn\b/i.test(n) && h >= 7)) return 'hotel';
-    if (/apartments|dormitory/.test(t) || /apartemen|apartment|residence|suites/i.test(n)) return h >= 12 ? 'apartemen' : 'rumah';
-    if (/school|kindergarten|university|college|hospital|clinic|government|townhall|embassy|governor|village_office|community|military|church|mosque|public|civic/.test(t)) return h >= 30 ? 'kantor' : 'institusi';
+    if (/apartments|dormitory/.test(t) || /apartemen|apartment|residence|suites|rusun|rumah susun/i.test(n)) return h >= 12 ? 'apartemen' : 'rumah';
+    if ((/clinic|pharmacy/.test(t) || /\bapotek\b|\bkimia farma\b|\bk-?24\b|\bklinik\b/i.test(n)) && h < 18) return 'komersial';
+    if (/school|kindergarten|university|college|hospital|government|townhall|embassy|governor|village_office|community|military|church|mosque|public|civic/.test(t)) return h >= 30 ? 'kantor' : 'institusi';
+    if ((t === 'bank' || /\bbank\b|\bbca\b|\bmandiri\b|\bbri\b|\bbni\b/i.test(n)) && h < 24) return 'komersial';
     if (/office|bank/.test(t)) return 'kantor';
     if (/retail|commercial|parking|supermarket/.test(t)) return r.st === 7 ? 'ruko' : h >= 40 ? 'kantor' : 'komersial';
     if (r.st === 7) return 'ruko';

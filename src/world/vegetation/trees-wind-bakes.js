@@ -1465,8 +1465,8 @@ compactTrees(t => {
       if (boxHit(-1518, -1454, 3954, 4096)) return true;
       /* Lapangan atletik & lintasan Stadion Polda Metro Jaya */
       if (Math.hypot(x + 1754.9, z - 4321.0) < 51.0 + pad) return true;
-      /* Pelataran depan Gedung Promoter & gerbang Candi Bentar Polda Metro Jaya */
-      if (boxHit(-1742, -1706, 4198, 4226)) return true;
+      /* Pelataran depan Gedung Promoter, Ditreskrimsus (air mancur 5 tingkat), & gerbang Candi Bentar Polda Metro Jaya */
+      if (boxHit(-1774, -1706, 4178, 4226)) return true;
       if (boxHit(-1880, -1856, 4204, 4224)) return true;
       /* Halaman upacara dalam (inner courtyard hole) Mako/Ditreskrimsus Polda Metro Jaya (r9119538) */
       if (boxHit(-1752, -1615, 4345, 4445)) return true;
