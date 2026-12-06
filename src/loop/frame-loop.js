@@ -474,23 +474,27 @@ function tickBody(rafNow) {
   else { stepWind(bgStepDt, t); ctx.updateSignals?.(); }
   U.uHazeT.value = t * 0.02; stepSnake(dt, t);
   if (BEACON.m) { const n = U.uNight.value, on = (t % 1.2) < 0.18; BEACON.m.visible = n > 0.3 || ENV.rainT > 0.5; BEACON.m.material.color.setRGB(on ? 1 : 0.25, on ? 0.16 : 0.03, on ? 0.1 : 0.02).multiplyScalar(on ? 3 : 1); }
-  /* [STYLE 02 GOLDEN DECK + CUMULONIMBUS STORM + METEOROLOGICAL EVAPORATION]:
-     - Angin pada awan TETAP TENANG & MONUMENTAL di semua cuaca (Cerah/Hujan/Badai identik, NOL percepatan badai!)
+  /* [STYLE 02 GOLDEN DECK + CUMULONIMBUS STORM + WIND-COUPLED DRIFT/SHEAR + METEOROLOGICAL EVAPORATION]:
+     - Laju & shear awan terhubung ke angin diurnal Jakarta (U.uWind.z) × CLOUD_P.windSpeed lewat kurva kompresi non-linear
+       (tenang ~0.7 m/s di subuh -> angin laut ~1.8 m/s siang -> mantap ~3.0 m/s saat hujan/badai; noise internal tetap terkendali!)
      - Siklus hidup penuh: condensing -> mature -> dissipating (density menipis + erosi tepi) -> respawn upwind tanpa pop! */
   { const P = CLOUD_P, W = U.uWind.value;
     const baseAn = P.windDir == null ? (Math.atan2(W.y, W.x) + 0.12) : THREE.MathUtils.degToRad(P.windDir);
     const wCos = Math.cos(baseAn), wSin = Math.sin(baseAn);
-    /* Kunci kecepatan angin awan tenang & konstan (0.12..0.28 maks, DECOUPLED total dari W.z / badai -> NOL ngebut saat transisi!) */
     const rawSpd = Number.isFinite(P.windSpeed) ? P.windSpeed : 0.24;
-    const effWindSpd = rawSpd <= 0.001 ? 0 : THREE.MathUtils.clamp(rawSpd, 0.12, 0.28);
+    const userWindMul = rawSpd <= 0.001 ? 0 : THREE.MathUtils.clamp(rawSpd / 0.24, 0, 4.0);
+    const envWind = Math.pow(Math.max(0.08, W.z || 0.24) / 0.24, 0.56);
+    const effWindSpd = userWindMul <= 0 ? 0 : THREE.MathUtils.clamp(0.24 * envWind * userWindMul, 0.10, 1.55);
     const windMul = effWindSpd;
+    const advMul = effWindSpd <= 0 ? 0 : Math.min(0.46, 0.12 + Math.pow(windMul, 0.65) * 0.26);
+    const shearForce = effWindSpd <= 0 ? 0 : Math.min(1.45, windMul * 1.15);
     const nightExp = THREE.MathUtils.clamp(Number.isFinite(P.nightExposure) ? P.nightExposure : 0.40, 0.30, 0.50);
-    cloudU.uClWOff.value.x += wCos * windMul * 0.34 * dt;
-    cloudU.uClWOff.value.z += wSin * windMul * 0.34 * dt;
-    cloudU.uClWindV.value.set(wCos, wSin, windMul);
+    cloudU.uClWOff.value.x += wCos * advMul * 0.36 * dt;
+    cloudU.uClWOff.value.z += wSin * advMul * 0.36 * dt;
+    cloudU.uClWindV.value.set(wCos, wSin, shearForce);
     const pmInt = P.pointerMode === 'off' ? -1 : (P.pointerMode === 'pull' ? 0 : 1);
     cloudU.uClShapeP.value.set(P.density, P.edgeSoftness, Math.min(P.detailFolds, 1.45), P.turbulence);
-    cloudU.uClDynP.value.set(P.sway * (0.68 + windMul * 0.30), P.pointerSize, pmInt, windMul);
+    cloudU.uClDynP.value.set(P.sway * (0.68 + Math.min(0.65, windMul * 0.45)), P.pointerSize, pmInt, shearForce);
     cloudU.uClLightP.value.set(P.sunIntensity, P.haze, nightExp, cloudU.uStormK.value);
 
     const resetCloudSpawn = (c, isHero) => {
@@ -526,10 +530,10 @@ function tickBody(rafNow) {
       if (hero.anchorX == null) { hero.anchorX = hero.x; hero.anchorZ = hero.z; hero.mergeX = 0; hero.mergeZ = 0; hero.mergeTarget = -1; }
       const fAn = baseAn + Math.sin(t * 0.014 + hero.mPh) * hero.mAmp;
       const vxDir = Math.cos(fAn), vzDir = Math.sin(fAn);
-      /* Kecepatan awan murka/badai = IDENTIK dengan awan biasa (NOL percepatan rcF.str / rcF.stK!) */
-      const gustMod = 1.0 + 0.04 * Math.sin(t * 0.12 + hero.ph);
-      const heroSpd = effWindSpd <= 0 ? 0 : THREE.MathUtils.clamp(windMul * (hero.windVar || 1.0) * gustMod, 0.12, 0.28);
-      const driftV = heroSpd * 3.0;
+      /* Laju gerak awan mengikuti kurva angin diurnal Jakarta + variasi individu awan (halus, bertenaga saat badai!) */
+      const gustMod = 1.0 + 0.06 * Math.sin(t * 0.14 + hero.ph);
+      const heroSpd = effWindSpd <= 0 ? 0 : THREE.MathUtils.clamp(windMul * (hero.windVar || 1.0) * gustMod, 0.10, 1.65);
+      const driftV = heroSpd * 3.4;
       hero.anchorX += vxDir * driftV * dt;
       hero.anchorZ += vzDir * driftV * dt;
       hero.age = (hero.age || 0) + dt;
@@ -689,19 +693,20 @@ function tickBody(rafNow) {
       const c = CLOUDS[i], rcF = RAIN_CELLS[c.fam];
       const tgtR = Math.min(1, rcF ? rcF.str : 0);
       const tgtS = Math.min(1, rcF ? (rcF.stK || 0) : 0);
-      /* Transisi cuaca tenang & bertahap per awan (~5-7 dtk tumbuh menjadi Cumulonimbus megah, NOL lonjakan!) */
-      const stagger = 1.0 / (1.0 + (c.wxDelay || 0) * 1.45);
-      const wxSpd = (ENV.wxMode === 1 ? 0.38 : (ENV.wxMode !== 0 ? 0.24 : 0.16)) * stagger;
-      c.rainW += (tgtR - c.rainW) * Math.min(1, dt * wxSpd);
-      c.stormW += (tgtS - c.stormW) * Math.min(1, dt * (wxSpd * 0.82));
+      /* Transisi cuaca: awan hujan menggelap lebih cepat/sinkron dengan onset tirai hujan (nol awan putih cerah bawa hujan!), badai tumbuh megah bertahap */
+      const stagger = 1.0 / (1.0 + (c.wxDelay || 0) * 1.15);
+      const wxSpd = (ENV.wxMode === 1 ? 0.42 : (ENV.wxMode !== 0 ? 0.28 : 0.18)) * stagger;
+      const rainSpd = tgtR > c.rainW ? (wxSpd * 2.35) : (wxSpd * 1.15);
+      c.rainW += (tgtR - c.rainW) * Math.min(1, dt * rainSpd);
+      c.stormW += (tgtS - c.stormW) * Math.min(1, dt * (wxSpd * 0.90));
 
-      /* Adveksi internal & sway KONSTAN TENANG di semua cuaca (NOL 4.6x updraft surge atau angin ngebut di badai!) */
-      const cSpd = effWindSpd <= 0 ? 0 : THREE.MathUtils.clamp(windMul * (c.windVar || 1.0), 0.12, 0.28);
-      const advRate = cSpd * 0.34;
+      /* Adveksi noise internal terkompresi halus (terasa ditiup angin tanpa nge-blender!) */
+      const cAdv = effWindSpd <= 0 ? 0 : THREE.MathUtils.clamp(advMul * (c.windVar || 1.0), 0.10, 0.50);
+      const advRate = cAdv * 0.36;
       c.wOffX = ((c.wOffX || 0) + wCos * advRate * dt) % 4000;
       c.wOffZ = ((c.wOffZ || 0) + wSin * advRate * dt) % 4000;
-      c.upY   = ((c.upY || 0) + 0.0085 * (0.75 + cSpd) * dt) % 4000;
-      c.swayPh = ((c.swayPh || 0) + (0.075 + 0.045 * cSpd) * (c.swaySpd || 1.0) * dt) % 6283.185;
+      c.upY   = ((c.upY || 0) + 0.0085 * (0.75 + cAdv * 1.25 + c.stormW * 0.35) * dt) % 4000;
+      c.swayPh = ((c.swayPh || 0) + (0.075 + 0.055 * cAdv) * (c.swaySpd || 1.0) * dt) % 6283.185;
 
       const breathe = 0.96 + 0.06 * Math.sin(t / c.per * 6.283 + c.ph);
       const clearScale = THREE.MathUtils.clamp((scaleOver ?? (c.scaleBase || 0.32)) * todScale * breathe, 0.25, 0.40);
@@ -718,7 +723,7 @@ function tickBody(rafNow) {
 
       c.rad = (scaleOver ?? c.scaleBase) * 560;
       c.effR = c.curScale * 560;
-      c.baseY = U.uClY.value + c.yOff - c.rainW * 18.0 - c.stormW * 16.0;
+      c.baseY = U.uClY.value + c.yOff - c.rainW * 20.0 - c.stormW * 16.0;
 
       /* Siklus Hidup Meteorologis: Kondensasi (muncul menebal) -> Matang -> Evaporasi (density menipis + tepi larut menjadi kabut -> alpha 0) */
       c.spawnT = Math.min(c.spawnDur || 7.5, (c.spawnT || 0) + dt);
@@ -778,8 +783,9 @@ function tickBody(rafNow) {
   cloudU.uOpacity.value = 1 - THREE.MathUtils.smoothstep(z, 1.65, 2.75);
   { const A = cloudVeilU.uVeilAdv.value, dtV = Math.min(0.1, dt || 0), P = CLOUD_P;
     const cSpd = Math.max(0.05, P.cirrusSpeed ?? 1.0);
-    /* Cirrus juga tetap kalem konsisten saat hujan/badai (tidak ikut ngebut oleh W.z atau stormT!) */
-    const vSpd = 1.65 * cSpd;
+    /* Cirrus ikut akselerasi halus dari angin diurnal (0.78x subuh tenang -> 1.65x siang/badai!) */
+    const cirWindK = 0.72 + Math.min(1.05, (cloudU.uClWindV.value.z || 0.24) * 0.82);
+    const vSpd = 1.65 * cSpd * cirWindK;
     A.x = (A.x - 0.92 * vSpd * dtV) % 80000; A.y = (A.y + 0.39 * vSpd * dtV) % 80000;
     const hV = ENV.hour;
     const goldRise = THREE.MathUtils.smoothstep(hV, 15.5, 17.0) * (1 - THREE.MathUtils.smoothstep(hV, 18.8, 20.0));

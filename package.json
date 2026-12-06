@@ -1,6 +1,12 @@
 {
   "name": "jaksim-diorama",
   "version": "2.0.0",
+  "author": "0xNihilist",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alexandephilia/JakSim.git"
+  },
   "private": true,
   "type": "module",
   "scripts": {

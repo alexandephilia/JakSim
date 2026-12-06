@@ -1,7 +1,9 @@
 <!doctype html>
-<html lang="id">
+<!-- JakSim | Jakarta 3D Diorama | Created by 0xNihilist -->
+<html lang="id" data-creator="0xNihilist">
 <head>
 <meta charset="utf-8">
+<meta name="author" content="0xNihilist">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#10120f">
@@ -25,7 +27,7 @@ html:not(.css-ok) #loader *{transition:none!important;animation:none!important}
 <noscript><link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,200..800&display=swap" rel="stylesheet"></noscript>
 </head>
 <body>
-<canvas id="gl" tabindex="0" aria-label="JakSim — simulasi kota isometrik Jakarta Pusat. Seret untuk geser, scroll untuk zoom, Q dan E untuk memutar."></canvas>
+<canvas id="gl" tabindex="0" data-creator="0xNihilist" aria-label="JakSim — simulasi kota isometrik Jakarta Pusat. Seret untuk geser, scroll untuk zoom, Q dan E untuk memutar."></canvas>
 <div id="labels"></div>
 
 <header id="top" class="ui">
@@ -111,7 +113,7 @@ html:not(.css-ok) #loader *{transition:none!important;animation:none!important}
 <path class="tree" d="M258 150v-4a5 5 0 1 1 7-6a5 5 0 1 1 6 7a4 4 0 0 1-4 3M300 150v-6a8 8 0 1 1 9-10a7 7 0 1 1 9 10a5 5 0 0 1-6 6M342 150v-5a7 7 0 1 1 8-9a6 6 0 1 1 8 8a4 4 0 0 1-5 6M372 150v-4a5 5 0 1 1 6-6a5 5 0 1 1 5 8"/>
 <path class="mon" d="M146 150L158 138H242L254 150M164 138L172 128H228L236 138M193.5 128L196.6 42H203.4L206.5 128M191 42L194 37H206L209 42"/>
 </svg><svg class="lflame" viewBox="0 0 400 170" aria-hidden="true"><path d="M200 13C195.5 20 193.6 26.5 196.4 33.5H203.6C206.4 26.5 204.5 20 200 13Z"/></svg></div><div class="lt" role="img" aria-label="JakSim">JakSim</div></div><div class="ls">Jakarta<span class="sep">⁕</span>Diorama</div><div class="lpw"><span id="lpct">0%</span></div><div class="bar"><div id="lbar"></div></div><div class="lmeta"><span id="lquip" aria-hidden="true">Membuka peta Jakarta…</span></div><div id="ltxt" class="sr" role="status" aria-live="polite">Memuat data OSM…</div></div></div>
-<a id="osmcr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+<a id="creator" href="https://github.com/alexandephilia/JakSim" target="_blank" rel="noopener">0xNihilist · Creator</a>
 <div id="err"></div>
 
 <script type="module" src="/src/main.js"></script>

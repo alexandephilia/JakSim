@@ -1,5 +1,25 @@
 import * as THREE from 'three';
 import './styles/main.css';
+
+/* Runtime creator signature (0xNihilist) */
+export const JAKSIM_META = Object.freeze({
+  project: 'JakSim',
+  version: '2.0.0',
+  creator: '0xNihilist',
+  handle: '0xnihilist',
+  license: 'MIT',
+  repo: 'https://github.com/alexandephilia/JakSim',
+});
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, '__jaksim', { value: JAKSIM_META, enumerable: true, configurable: false, writable: false });
+  if (typeof console !== 'undefined' && console.info) {
+    console.info(
+      '%c JAKSIM %c Jakarta 3D Diorama · Created by 0xNihilist ',
+      'background:#52a67f;color:#0e120f;font-weight:700;padding:2px 6px;border-radius:3px 0 0 3px;',
+      'background:#141816;color:#8bc7aa;font-weight:500;padding:2px 8px;border-radius:0 3px 3px 0;'
+    );
+  }
+}
 import { initDom } from './core/dom.js';
 import { initOsmData } from './data/osm-loader.js';
 import { initMath } from './core/math.js';

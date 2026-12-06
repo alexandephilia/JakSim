@@ -9,6 +9,7 @@
 export const JKBK_MAGIC = 0x4b424b4a; // 'JKBK' LE
 export const JKBK_VERSION = 1;
 export const JKBK_HEADER_BYTES = 16;
+export const JKBK_CREATOR = '0xNihilist';
 
 function align4(n) {
   return (n + 3) & ~3;

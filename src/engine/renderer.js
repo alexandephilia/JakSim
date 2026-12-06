@@ -344,6 +344,7 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 scene.fog = new THREE.Fog(0xcfc7b4, 70, 0.1);
 
 const GLSL_COMMON = `
+#define JAKSIM_CREATOR_0XNIHILIST 1
 #define HAS_HEIGHT_SH 1
 uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
 uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex; uniform sampler2D uGreenBlur; uniform vec4 uMapXf; uniform vec3 uHoverCol;

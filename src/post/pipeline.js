@@ -1110,15 +1110,17 @@ class CloudOverlayPass extends Pass {
         }
 
         void cloudBounds(float ws, vec4 mg, out vec3 bMin, out vec3 bMax){
-          /* AABB longgar cukup untuk sweeping anvil downwind & awan tinggi, sementara sudut kosong disaring tes elipsoid! */
-          bMin = vec3(-42.0, 0.6, -30.0);
-          bMax = vec3( 42.0, mix(34.0, 45.0, ws), 30.0);
+          /* AABB dinamis: rapat di Cerah/Hujan, cukup lebar untuk monster sweeping supercell anvil saat Badai tanpa clipping! */
+          float hx = mix(42.0, 50.0, ws);
+          float hz = mix(30.0, 34.0, ws);
+          bMin = vec3(-hx, 0.6, -hz);
+          bMax = vec3( hx, mix(34.0, 46.0, ws), hz);
           float mgK = smoothstep(0.04, 0.72, mg.w) * smoothstep(0.08, 0.72, ws);
           if (mgK > 0.01) {
-            vec3 mExt = clamp(mg.xyz, vec3(-38.0, -8.0, -30.0), vec3(38.0, 12.0, 30.0)) * (0.72 * mgK);
+            vec3 mExt = clamp(mg.xyz, vec3(-40.0, -8.0, -32.0), vec3(40.0, 12.0, 32.0)) * (0.72 * mgK);
             float mPad = mix(5.0, 14.0, mgK);
-            bMin = min(bMin, max(vec3(-52.0, 0.6, -38.0), mExt - vec3(mPad, 6.0, mPad)));
-            bMax = max(bMax, min(vec3( 52.0, 46.0, 38.0), mExt + vec3(mPad, 18.0, mPad)));
+            bMin = min(bMin, max(vec3(-56.0, 0.6, -40.0), mExt - vec3(mPad, 6.0, mPad)));
+            bMax = max(bMax, min(vec3( 56.0, 48.0, 40.0), mExt + vec3(mPad, 18.0, mPad)));
           }
         }
 
@@ -1214,10 +1216,10 @@ class CloudOverlayPass extends Pass {
 
         float shapeD(vec3 p){
           vec3 s = p;
-          /* Sway & shear prosedural TENANG & KONSTAN di semua cuaca (NOL percepatan angin pada awan saat badai!) */
-          float hFrac = clamp((p.y - 4.2) / 14.0, 0.0, 1.45);
-          float wForce = clamp(uClWindV.z, 0.0, 0.30);
-          s.xz -= _gWDirL.xz * (hFrac * hFrac * wForce * 1.45 * _gSwayC.z);
+          /* Wind shear progresif berbasis ketinggian: subuh tenang tegak, angin laut siang condong lembut, badai menyapu puncak & anvil jauh ke downwind! */
+          float hFrac = clamp((p.y - 4.2) / 14.0, 0.0, 1.65);
+          float wForce = clamp(uClWindV.z, 0.0, 1.45);
+          s.xz -= _gWDirL.xz * (hFrac * hFrac * wForce * 1.75 * _gSwayC.z);
           float swayK = uClDynP.x * _gSwAmp * smoothstep(0.0, 0.38, hFrac);
           float sy = s.y * (0.24 * _gSwFreq);
           float swA = sin(sy + _gSwPh * 0.65 + _gSd * 2.3) * swayK;
@@ -1347,29 +1349,30 @@ class CloudOverlayPass extends Pass {
           }
 
           /* Kerapatan & Palet Fisik:
-             - Awan Hujan (_gWR / uOvercastK): SLATE-GRAY netral sejati (bukan putih-lavender!), perut gelap pekat
+             - Awan Hujan (_gWR / uOvercastK): onset cepat (smoothstep 0.04..0.62) -> puncak abu-perak dingin mendung & perut slate basah gelap kontras lawan Cerah!
              - Awan Badai (_gWS): Cumulonimbus padat tinggi (effDens 2.0x+), perut charcoal-gunmetal berat & puncak perak kontras! */
-          float ovCloud  = clamp(max(_gWR, uOvercastK * 0.72), 0.0, 1.0);
-          float rainOnly = clamp(ovCloud * (1.0 - _gWS * 0.80), 0.0, 1.0);
-          float heavyWx  = clamp(max(ovCloud * 0.85, _gWS), 0.0, 1.0);
-          float effDens  = _gDens * (1.0 + 0.34 * ovCloud + 0.88 * _gWS);
+          float ovCloud  = clamp(max(_gWR, uOvercastK * 0.78), 0.0, 1.0);
+          float rainDark = smoothstep(0.04, 0.62, ovCloud);
+          float rainOnly = clamp(rainDark * (1.0 - _gWS * 0.78), 0.0, 1.0);
+          float heavyWx  = clamp(max(rainDark * 0.90, _gWS), 0.0, 1.0);
+          float effDens  = _gDens * (1.0 + 0.48 * rainDark + 0.88 * _gWS);
 
           vec3 greyL  = vec3(dot(uClLCol, vec3(0.299, 0.587, 0.114)));
           vec3 greyAT = vec3(dot(uClAmbT, vec3(0.299, 0.587, 0.114)));
           vec3 greyAB = vec3(dot(uClAmbB, vec3(0.299, 0.587, 0.114)));
-          /* Awan Hujan -> abu-abu slate netral tanpa bias lavender biru */
-          vec3 rainLCol = mix(uClLCol, greyL  * vec3(0.56, 0.57, 0.59), rainOnly * (1.0 - uNight * 0.55) * 0.92);
-          vec3 rainAT   = mix(uClAmbT, greyAT * vec3(0.52, 0.54, 0.57), rainOnly * (1.0 - uNight * 0.55) * 0.92);
-          vec3 rainAB   = mix(uClAmbB, greyAB * vec3(0.32, 0.34, 0.37), rainOnly * (1.0 - uNight * 0.55) * 0.94);
+          /* Awan Hujan Deras Jakarta -> puncak abu-perak dingin mendung (0.37..0.43), perut slate gelap sarat air (0.16..0.21)! */
+          vec3 rainLCol = mix(uClLCol, greyL  * vec3(0.37, 0.39, 0.43), rainOnly * (1.0 - uNight * 0.55) * 0.96);
+          vec3 rainAT   = mix(uClAmbT, greyAT * vec3(0.35, 0.38, 0.43), rainOnly * (1.0 - uNight * 0.55) * 0.96);
+          vec3 rainAB   = mix(uClAmbB, greyAB * vec3(0.16, 0.18, 0.22), rainOnly * (1.0 - uNight * 0.55) * 0.98);
           /* Awan Badai -> puncak perak-abu terang kena matahari kontras tajam lawan perut charcoal-gunmetal gelap! */
-          vec3 stLMul  = mix(vec3(0.76, 0.78, 0.82), vec3(0.92, 1.04, 1.30), uNight);
-          vec3 stATMul = mix(vec3(0.50, 0.53, 0.59), vec3(0.88, 1.00, 1.24), uNight);
-          vec3 stABMul = mix(vec3(0.18, 0.20, 0.24), vec3(0.88, 0.82, 0.78), uNight);
+          vec3 stLMul  = mix(vec3(0.74, 0.77, 0.82), vec3(0.92, 1.04, 1.30), uNight);
+          vec3 stATMul = mix(vec3(0.46, 0.50, 0.56), vec3(0.88, 1.00, 1.24), uNight);
+          vec3 stABMul = mix(vec3(0.15, 0.17, 0.21), vec3(0.88, 0.82, 0.78), uNight);
           vec3 lCol  = mix(rainLCol, greyL  * stLMul,  _gWS * (1.0 - uNight * 0.65)) * mix(vec3(1.0), stLMul,  _gWS * uNight * 0.65);
           vec3 ambT  = mix(rainAT,   greyAT * stATMul, _gWS * (1.0 - uNight * 0.65)) * mix(vec3(1.0), stATMul, _gWS * uNight * 0.65);
           vec3 ambB  = mix(rainAB,   greyAB * stABMul, _gWS * (1.0 - uNight * 0.65)) * mix(vec3(1.0), stABMul, _gWS * uNight * 0.65);
           vec3 greyHz = vec3(dot(uClHazeCol, vec3(0.299, 0.587, 0.114)));
-          vec3 hazeC = mix(uClHazeCol, greyHz * vec3(0.52, 0.54, 0.58), heavyWx * (1.0 - uNight * 0.55));
+          vec3 hazeC = mix(uClHazeCol, greyHz * vec3(0.40, 0.43, 0.48), heavyWx * (1.0 - uNight * 0.55));
 
           float cosA = dot(rdL, lL);
           float ph = mix(hgN(cosA, -0.2), hgN(cosA, 0.62), mix(0.40, 0.48, uNight));
@@ -1386,8 +1389,8 @@ class CloudOverlayPass extends Pass {
             cityGlow = texture2D(uLampTex, suvC).r;
           }
 
-          /* Exposure awan konsisten: Cerah siang 0.92, Hujan slate-gray ~0.58, Badai siang ~0.64 (puncak terang, perut tetap gelap!), Malam 0.30..0.50 */
-          float wxExpMul = mix(1.0, mix(0.58, 0.64, _gWS), heavyWx * (1.0 - uNight * 0.62));
+          /* Exposure awan konsisten: Cerah siang 0.92, Hujan deras mendung ~0.52, Badai siang ~0.62 (puncak terang, perut tetap gelap!), Malam 0.30..0.50 */
+          float wxExpMul = mix(1.0, mix(0.52, 0.62, _gWS), heavyWx * (1.0 - uNight * 0.62));
           float clExp = mix(0.92, clamp(uClLightP.z, 0.30, 0.50), uNight) * wxExpMul;
 
           /* 2-Phase Adaptive Surface March: fast empty-air skip + 1-step surface bisection + fine interior crust step
@@ -1442,14 +1445,14 @@ class CloudOverlayPass extends Pass {
                 L = dNearL * 0.75 + dDeep1 * 3.05;
               }
               /* Self-shadow & absorption fisik kuat pada awan hujan & badai -> perut hujan gelap dramatis, puncak anvil tetap bercahaya perak! */
-              float shadow = exp(-L * mix(0.55, 0.96, heavyWx) * min(effDens, 3.0));
-              float multiScat = (0.36 * exp(-L * 0.22) + 0.14 * exp(-L * 0.08)) * mix(1.0, 0.50, heavyWx);
+              float shadow = exp(-L * mix(0.55, 1.02, heavyWx) * min(effDens, 3.0));
+              float multiScat = (0.36 * exp(-L * 0.22) + 0.14 * exp(-L * 0.08)) * mix(1.0, 0.34, heavyWx);
               float pw = 1.0 - exp(-dens * 2.5);
               float h01 = smoothstep(4.0, mix(15.0, 22.5, _gWS), p.y);
               /* Analytic smooth C1 noise untuk crease (zero 8-bit voxel artifacts!) */
               float nCr = _vn3((p - _gWOff) * 0.26);
               float crease = smoothstep(0.06, 0.62, abs(2.0 * nCr - 1.0));
-              float baseAO = mix(0.62, mix(0.38, 0.24, _gWS), heavyWx);
+              float baseAO = mix(0.62, mix(0.28, 0.20, _gWS), heavyWx);
               float ao = (1.0 - mix(0.30, 0.52, heavyWx) * clamp(-d / 5.5, 0.0, 1.0)) * mix(baseAO, 1.0, smoothstep(4.0, 14.5, p.y)) * mix(0.74, 1.0, crease);
               float pRad = length(p.xz);
               float azDot = dot(p.xz / max(pRad, 2.5), lHor) * smoothstep(1.2, 10.5, pRad);
@@ -2187,16 +2190,18 @@ class CloudOverlayPass extends Pass {
         );
         const hasFlash = U.uFlash.value > 0.01 || (cloudU.uFlash2?.value || 0) > 0.01;
         const hasPtr = U.uClPtr.value.w >= 0.02;
-        const clMinDt = camMoved ? 0 : (hasFlash ? 16 : ((hasPtr || wxMorphing) ? 33 : 150));
+        const idleWindDt = Math.max(68, Math.min(150, Math.round(150 / Math.max(1, (cloudU.uClWindV.value.z || 0.24) * 1.9))));
+        const clMinDt = camMoved ? 0 : (hasFlash ? 16 : ((hasPtr || wxMorphing) ? 33 : idleWindDt));
         const curF = ctx.state?.frame || 0;
-        const idleFrameOk = camMoved || wxMorphing || hasFlash || hasPtr || (curF - (this._lastClF ?? -99)) >= 3;
+        const idleFrameGap = idleWindDt <= 90 ? 2 : 3;
+        const idleFrameOk = camMoved || wxMorphing || hasFlash || hasPtr || (curF - (this._lastClF ?? -99)) >= idleFrameGap;
         if (idleFrameOk && nowCl - this._lastClT >= clMinDt) {
           this._lastClT = nowCl;
           this._lastClF = curF;
           lc[0] = cc.x; lc[1] = cc.z; lc[2] = cc.zoom; lc[3] = cc.yaw; lc[4] = cc.proj; lc[5] = nightV; lc[6] = stormV; lc[7] = ovV; lc[8] = sumSt;
           /* CPU-precompute nearest coalescence neighbor (temporal low-pass + hysteresis) + 41x12 lobe table once/frame! */
         const clArr = U.uCl.value, metaArr = cloudU.uClMeta.value, stArr = cloudU.uClState.value, animArr = cloudU.uClAnim.value, exArr = cloudU.uClExtra.value, mgArr = this.clMerge;
-        const ld = this.lobeData, wvx = cloudU.uClWindV.value.x, wvz = cloudU.uClWindV.value.y;
+        const ld = this.lobeData, wvx = cloudU.uClWindV.value.x, wvz = cloudU.uClWindV.value.y, wForceNow = Math.max(0, Math.min(1.45, cloudU.uClWindV.value.z || 0.24));
         const nowM = performance.now();
         /* Allow full real-time coalescence speed (up to 0.25s step) even during 150ms idle ticks so merging never slows 3x! */
         const dtM = this._lastMT ? Math.min(0.25, Math.max(0.001, (nowM - this._lastMT) * 0.001)) : 0.016;
@@ -2261,7 +2266,11 @@ class CloudOverlayPass extends Pass {
           const wsMorph = sstep(0, 0.94, ws);
           if (wsMorph < 0.99) {
             const ph = sd * 0.37, mType = fract(sd * 0.6180339);
-            const deckW = 1.0 + 0.10 * ws, deckH = 1.0 + 0.18 * ws;
+            const wDirLx0 = wvx * ca + wvz * sa, wDirLz0 = -wvx * sa + wvz * ca;
+            const wdQx0 = wDirLx0 * mir, wdQz0 = wDirLz0, wdLen0 = Math.max(Math.hypot(wdQx0, wdQz0), 0.001);
+            const wdNx0 = wdQx0 / wdLen0, wdNz0 = wdQz0 / wdLen0;
+            const leanK = Math.max(0, wForceNow - 0.22) * 1.9;
+            const deckW = 1.0 + 0.10 * ws + Math.min(0.14, leanK * 0.07), deckH = 1.0 + 0.18 * ws;
             for (let k = 0; k < 7; k++) {
               const driftL = Math.sin(bt + k * 1.73 + sd) * 0.22 * swLobe;
               const liftL  = Math.cos(bt * 0.80 + k * 2.11 - sd) * 0.10 * swLobe;
@@ -2280,51 +2289,63 @@ class CloudOverlayPass extends Pass {
             const domL = 0.88 + 0.32 * mS, domR = 1.18 - 0.34 * mS;
             const jx = Math.sin(sd * 1.9) * 1.8, jz = Math.cos(sd * 1.3) * 1.15;
             const headSw = Math.sin(bt * 0.85 + sd * 2.1) * 0.22 * swLobe;
-            putL(14, -6.0 + jx + headSw,       9.6 + 1.1 * hVar1,  1.0 + jz,       4.1 * domL * (0.86 + 0.22 * hVar1));
-            putL(15,  5.0 - jx * 0.6 + headSw, 10.5 + 1.1 * hVar2, -2.0 - jz * 0.5, 4.7 * domR * (0.86 + 0.22 * hVar2));
-            putL(16,  5.5 - jx * 0.5 + headSw * 1.2, 13.5 + 1.2 * hVar2, -2.0 - jz * 0.5, 3.2 * domR * hVar2);
-            putL(17, -6.5 + jx * 0.8 + headSw * 1.2, 12.1 + 1.0 * hVar1,  1.5 + jz * 0.7, 2.7 * domL * hVar1);
+            /* Upper cumulus turrets lean gently downwind as wind speed rises! */
+            putL(14, -6.0 + jx + headSw + wdNx0 * leanK * 0.8,       9.6 + 1.1 * hVar1,  1.0 + jz + wdNz0 * leanK * 0.8,       4.1 * domL * (0.86 + 0.22 * hVar1));
+            putL(15,  5.0 - jx * 0.6 + headSw + wdNx0 * leanK * 1.0, 10.5 + 1.1 * hVar2, -2.0 - jz * 0.5 + wdNz0 * leanK * 1.0, 4.7 * domR * (0.86 + 0.22 * hVar2));
+            putL(16,  5.5 - jx * 0.5 + headSw * 1.2 + wdNx0 * leanK * 1.65, 13.5 + 1.2 * hVar2, -2.0 - jz * 0.5 + wdNz0 * leanK * 1.65, 3.2 * domR * hVar2);
+            putL(17, -6.5 + jx * 0.8 + headSw * 1.2 + wdNx0 * leanK * 1.45, 12.1 + 1.0 * hVar1,  1.5 + jz * 0.7 + wdNz0 * leanK * 1.45, 2.7 * domL * hVar1);
           }
           if (wsMorph > 0.01) {
-            /* Cumulonimbus Monsun Tropis Asimetris:
-               - Dasar hujan lebar gelap (rx=18..20, ry=3.3) + bahu shelf rendah
-               - Menara konvektif asimetris bertingkat di sisi upwind (bukan bola brokoli bulat!)
-               - Kanopi Anvil panjang ramping tersapu angin downwind (1.85:1) + mammatus lembut + kubah overshooting! */
-            const s1 = fract(stSd * 0.6180339), s2 = fract(stSd * 0.3819660 + 0.17), s3 = fract(stSd * 0.7548777 + 0.43), s4 = fract(stSd * 0.5698403 + 0.71);
+            /* 3-Tier Varied Cumulonimbus Storm Anvils + Wind-Swept Plume Elongation:
+               - Young Towering Cell (~25% / satellites): compact nascent anvil (anvRx ~11.5..15.5) + muscular tower
+               - Classic Tropical Anvil (~45%): asymmetric medium-wide anvil (anvRx ~18..24)
+               - Monster Sweeping Supercell (~30% heroes): massive downwind-swept anvil (anvRx ~26..33.5) + heavy mammatus! */
+            const s1 = fract(stSd * 0.6180339), s2 = fract(stSd * 0.3819660 + 0.17), s3 = fract(stSd * 0.7548777 + 0.43), s4 = fract(stSd * 0.5698403 + 0.71), s5 = fract(stSd * 0.2918341 + 0.53);
+            const isHeroCl = i < 8;
+            const tierR = isHeroCl ? s5 : (s5 * 0.58);
+            const anvSizeK = tierR < 0.26
+              ? (0.56 + (tierR / 0.26) * 0.18)
+              : tierR < 0.70
+              ? (0.86 + ((tierR - 0.26) / 0.44) * 0.28)
+              : (1.22 + ((tierR - 0.70) / 0.30) * 0.36);
+            const wAnvStretch = 1.0 + Math.max(0, wForceNow - 0.35) * 0.24;
+            const baseScaleK = 0.84 + anvSizeK * 0.22;
             const wDirLx = wvx * ca + wvz * sa, wDirLz = -wvx * sa + wvz * ca;
             const wdQx = wDirLx * mir, wdQz = wDirLz, wdLen = Math.max(Math.hypot(wdQx, wdQz), 0.001);
             const wdNx = wdQx / wdLen, wdNz = wdQz / wdLen;
             const tSwX = Math.sin(bt * 0.42 + stSd) * 0.08 * swLobe, tSwZ = Math.cos(bt * 0.36 + stSd * 1.3) * 0.05 * swLobe;
             const jX = (s1 - 0.5) * 1.8, jZ = (s2 - 0.5) * 1.1;
-            const anvY = 20.6 + (s3 - 0.5) * 1.4;
+            const anvY = (15.6 + anvSizeK * 5.2) + (s3 - 0.5) * 1.8;
+            const towerMidY = 8.0 + (anvY - 12.0) * 0.46;
             /* 3 menara konvektif kembang kol asimetris mengarah ke sisi upwind (-wdNx) */
-            putL(23, -wdNx * 2.4 + jX * 0.25 + tSwX * 0.25, 8.0 + (s2 - 0.5) * 0.4, -wdNz * 1.6 + jZ * 0.25 + tSwZ * 0.25, 6.4 + s4 * 0.65);
-            putL(24, -wdNx * 1.4 + jX * 0.48 + tSwX * 0.48, 12.8 + (s3 - 0.5) * 0.5, -wdNz * 0.9 + jZ * 0.45 + tSwZ * 0.48, 5.4 + s1 * 0.60);
-            putL(25,  wdNx * 0.8 + jX * 0.65 + tSwX * 0.70, anvY - 3.6, wdNz * 0.5 + jZ * 0.60 + tSwZ * 0.70, 4.9 + s2 * 0.55);
-            /* Kanopi Anvil melebar ke downwind (+wdNx * 3.2) -> siluet landasan petir dramatis dari sudut 35°! */
-            const anvCx = wdNx * 3.2 + jX * 0.7 + tSwX, anvCz = wdNz * 2.0 + jZ * 0.6 + tSwZ;
+            putL(23, -wdNx * (2.0 + anvSizeK * 0.5) + jX * 0.25 + tSwX * 0.25, 7.8 + (s2 - 0.5) * 0.5, -wdNz * (1.4 + anvSizeK * 0.3) + jZ * 0.25 + tSwZ * 0.25, (5.8 + s4 * 0.7) * baseScaleK);
+            putL(24, -wdNx * 1.2 + jX * 0.48 + tSwX * 0.48, towerMidY + (s3 - 0.5) * 0.5, -wdNz * 0.8 + jZ * 0.45 + tSwZ * 0.48, (5.0 + s1 * 0.65) * baseScaleK);
+            putL(25,  wdNx * (0.6 + wForceNow * 0.7) + jX * 0.65 + tSwX * 0.70, anvY - 3.4, wdNz * (0.4 + wForceNow * 0.5) + jZ * 0.60 + tSwZ * 0.70, (4.5 + s2 * 0.60) * baseScaleK);
+            /* Kanopi Anvil variatif & tersapu jauh searah angin downwind! */
+            const anvShift = (1.8 + anvSizeK * 3.4) * wAnvStretch;
+            const anvCx = wdNx * anvShift + jX * 0.8 + tSwX, anvCz = wdNz * (anvShift * 0.65) + jZ * 0.6 + tSwZ;
             putL(26, anvCx, anvY, anvCz, 0);
-            const anvRx = 20.5 + s4 * 2.4;
-            const anvRy = 3.25 + s2 * 0.40;
-            const anvRz = 10.6 + s1 * 1.4;
+            const anvRx = Math.min(34.0, (19.5 * anvSizeK + s4 * 2.6) * wAnvStretch);
+            const anvRy = 2.45 + anvSizeK * 1.15 + s2 * 0.35;
+            const anvRz = Math.min(17.5, 9.8 * (0.72 + anvSizeK * 0.36) + s1 * 1.4);
             putL(27, 1 / anvRx, 1 / anvRy, 1 / anvRz, 0);
-            /* 6 kantong Mammatus bervolume menyatu organik di perut anvil downwind */
+            /* 6 kantong Mammatus proporsional terhadap ukuran anvil */
             for (let m = 0; m < 6; m++) {
               const ma = m * 1.05 + stSd * 2.13 + Math.sin(bt * 0.24 + m) * 0.04;
               const mS1 = fract(stSd * 1.17 + m * 0.37), mS2 = fract(stSd * 1.73 + m * 0.41), mS3 = fract(stSd * 2.41 + m * 0.29);
-              const mxR = 6.6 + 3.4 * mS1;
-              const mzR = 3.8 + 1.8 * mS2;
-              const mRad = 2.35 + 0.52 * mS3;
-              const mY = (anvY - 2.65) + Math.sin(m * 2.0 + stSd * 1.3 + bt * 0.26) * 0.34;
+              const mxR = (5.4 + 3.4 * mS1) * (0.70 + anvSizeK * 0.38);
+              const mzR = (3.2 + 1.8 * mS2) * (0.70 + anvSizeK * 0.34);
+              const mRad = (2.0 + 0.55 * mS3) * (0.78 + anvSizeK * 0.26);
+              const mY = (anvY - (2.15 + anvSizeK * 0.55)) + Math.sin(m * 2.0 + stSd * 1.3 + bt * 0.26) * 0.34;
               putL(28 + m, anvCx + Math.cos(ma) * mxR, mY, anvCz + Math.sin(ma) * mzR, mRad);
             }
-            /* Dasar awan hujan bawah lebar rata & sayap shelf gelap */
-            putL(34, -12.6 + (s1 - 0.5) * 1.5, 6.4 + (s2 - 0.5) * 0.45,  2.6 + (s3 - 0.5) * 0.9, 4.9 + s4 * 0.65);
-            putL(35,  13.0 + (s2 - 0.5) * 1.5, 6.2 + (s1 - 0.5) * 0.45, -2.2 + (s4 - 0.5) * 0.9, 5.1 + s3 * 0.65);
+            /* Dasar awan hujan bawah lebar rata & sayap shelf gelap proporsional terhadap tipologi badai */
+            putL(34, (-12.2 + (s1 - 0.5) * 1.6) * baseScaleK, 6.4 + (s2 - 0.5) * 0.45,  2.6 + (s3 - 0.5) * 0.9, (4.7 + s4 * 0.65) * baseScaleK);
+            putL(35, ( 12.6 + (s2 - 0.5) * 1.6) * baseScaleK, 6.2 + (s1 - 0.5) * 0.45, -2.2 + (s4 - 0.5) * 0.9, (4.9 + s3 * 0.65) * baseScaleK);
             putL(36, -wdNx * 0.5, 5.4, -wdNz * 0.3, 0);
-            putL(37, 1 / (17.8 + s1 * 1.8), 1 / (3.30 + s2 * 0.35), 1 / (10.6 + s2 * 1.3), 0);
-            /* Kubah Overshooting puncak konvektif asimetris di atas kolom updraft */
-            if (s4 > 0.20) putL(38, -wdNx * 1.8 + (s2 - 0.5) * 2.0, anvY + 2.3, -wdNz * 1.2 + (s1 - 0.5) * 1.2, 4.2 + s3 * 0.95);
+            putL(37, 1 / ((16.8 + s1 * 2.0) * baseScaleK), 1 / (3.25 + s2 * 0.40), 1 / ((10.2 + s2 * 1.4) * baseScaleK), 0);
+            /* Kubah Overshooting puncak konvektif asimetris (lebih dominan di sel muda & supercell kuat!) */
+            if (s4 > 0.16 || anvSizeK < 0.78) putL(38, -wdNx * 1.6 + (s2 - 0.5) * 2.0, anvY + 1.9 + anvSizeK * 0.55, -wdNz * 1.1 + (s1 - 0.5) * 1.2, (3.8 + s3 * 1.0) * (0.85 + anvSizeK * 0.20));
             else putL(38, 0, 0, 0, -1);
           }
           const swTilt = sd * 1.618;

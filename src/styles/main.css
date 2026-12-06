@@ -252,5 +252,5 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
 #loader .lpw{width:min(260px,60vw);text-align:right;margin-top:-12px;margin-bottom:-8px}
 #loader #lpct{font:700 30px/1 var(--mono);letter-spacing:0;color:var(--ink)}
 @media (prefers-reduced-motion:reduce){#loader #lsweep{display:none}}
-#osmcr{position:fixed;right:8px;bottom:4px;z-index:2;font:500 9px/1 var(--mono);color:var(--ink);opacity:.45;text-decoration:none;text-shadow:var(--shadow)} #osmcr:hover{opacity:.9}
+#creator{position:fixed;right:12px;bottom:5px;z-index:2;font:500 9px/1 var(--mono);letter-spacing:.04em;color:var(--ink);opacity:.62;text-decoration:none;text-shadow:var(--shadow);transition:opacity .18s ease} #creator:hover{opacity:.96}
 #top{transform-origin:0 0}#dock{transform-origin:0 100%}#mini{transform-origin:100% 100%}

@@ -1,8 +1,23 @@
 import { defineConfig } from 'vite';
 
+const JAKSIM_BANNER = '/*! JakSim 2.0 | Created by 0xNihilist (https://github.com/alexandephilia/JakSim) | MIT License */\n';
+
+const jaksimBannerPlugin = {
+  name: 'jaksim-creator-banner',
+  apply: 'build',
+  generateBundle(_, bundle) {
+    for (const chunk of Object.values(bundle)) {
+      if (chunk.type === 'chunk' && chunk.fileName.endsWith('.js')) {
+        chunk.code = JAKSIM_BANNER + chunk.code;
+      }
+    }
+  },
+};
+
 export default defineConfig({
   base: '/',
   publicDir: 'public',
+  plugins: [jaksimBannerPlugin],
   server: {
     host: '127.0.0.1',
     port: 8098,
