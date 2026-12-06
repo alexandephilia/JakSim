@@ -78,12 +78,12 @@ const RAIL_STATIONS = [];
     return best;
   };
   const CORR_SPECS = [
-    { name: 'Bogor-A',    a: [1185, 1201],  b: [310, -1985],  yg: 1, kaiMix: true,  nTrains: 3 },
-    { name: 'Bogor-B',    a: [306, -1985],  b: [1185, 1207],  yg: 1, kaiMix: true,  nTrains: 3 },
-    { name: 'Cikarang-A', a: [-2831,-1984], b: [1185, 2409],  yg: 0, kaiMix: true,  nTrains: 4 },
-    { name: 'Cikarang-B', a: [1185, 2415],  b: [-2834,-1984], yg: 0, kaiMix: true,  nTrains: 4 },
-    { name: 'Rangkas-A',  a: [-2831,-1984], b: [-4450, 4947], yg: 0, kaiMix: false, nTrains: 4 },
-    { name: 'Rangkas-B',  a: [-4450, 4937], b: [-2834,-1984], yg: 0, kaiMix: false, nTrains: 4 },
+    { name: 'Bogor-A',    a: [1185, 1201],  b: [310, -1985],  yg: 1, kaiMix: true,  nTrains: 2 },
+    { name: 'Bogor-B',    a: [306, -1985],  b: [1185, 1207],  yg: 1, kaiMix: true,  nTrains: 2 },
+    { name: 'Cikarang-A', a: [-2831,-1984], b: [1185, 2409],  yg: 0, kaiMix: true,  nTrains: 2 },
+    { name: 'Cikarang-B', a: [1185, 2415],  b: [-2834,-1984], yg: 0, kaiMix: true,  nTrains: 2 },
+    { name: 'Rangkas-A',  a: [-2831,-1984], b: [-4450, 4947], yg: 0, kaiMix: false, nTrains: 2 },
+    { name: 'Rangkas-B',  a: [-4450, 4937], b: [-2834,-1984], yg: 0, kaiMix: false, nTrains: 2 },
   ];
   const MAIN = [];
   for (const sp of CORR_SPECS) {
@@ -198,34 +198,48 @@ const RAIL_STATIONS = [];
       MAIN.push(lrtNB, lrtSB);
     }
   }
-  /* Daftar stasiun pemberhentian akurat per layanan (KAI Eksekutif HANYA Gambir, KA Bandara ARS HANYA BNI City, KRL skip Gambir, MRT & LRT khusus jalurnya!) */
-  const gambirXZ = toXZ(106.83060, -6.17665);
+  /* Hubungkan koridor yang berbagi rel fisik sama di ruas Duri <-> Tanah Abang agar dispatch & pacing anti-tabrakan bekerja lintas koridor! */
+  {
+    const byN = Object.fromEntries(MAIN.map(c => [c.corrName, c]));
+    if (byN['Cikarang-A'] && byN['Rangkas-A']) {
+      byN['Cikarang-A'].sharedTrunkCorr = byN['Rangkas-A']; byN['Cikarang-A'].sharedTrunkMode = 'start';
+      byN['Rangkas-A'].sharedTrunkCorr  = byN['Cikarang-A']; byN['Rangkas-A'].sharedTrunkMode  = 'start';
+    }
+    if (byN['Cikarang-B'] && byN['Rangkas-B']) {
+      byN['Cikarang-B'].sharedTrunkCorr = byN['Rangkas-B']; byN['Cikarang-B'].sharedTrunkMode = 'end';
+      byN['Rangkas-B'].sharedTrunkCorr  = byN['Cikarang-B']; byN['Rangkas-B'].sharedTrunkMode  = 'end';
+    }
+  }
+  /* Daftar stasiun pemberhentian presisi 1:1 dengan geometri gedung/kanopi stasiun 3D aktual!
+     (KAI Eksekutif HANYA Gambir, KA Bandara ARS HANYA Tanah Abang & BNI City, KRL skip Gambir, MRT & LRT khusus jalurnya!) */
+  const gambirXZ = ctx.state.GAMBIR?.c || [341.9, -778.3];
+  const juandaXZ = ctx.state.JUANDA?.c || [325.3, -1842.0];
   const STN = [];
   const addStn = (name, pt, services, kind, y) => {
     if (STN.some(s => Math.hypot(s[1][0] - pt[0], s[1][1] - pt[1]) < 95 && s[2].some(sv => services.includes(sv)))) return;
     STN.push([name, pt, services]);
     RAIL_STATIONS.push({ name: name || 'Stasiun', x: pt[0], y, z: pt[1], kind, services });
   };
-  /* Stasiun resmi dengan koordinat OSM terverifikasi + aturan berhenti lengkap di SEMUA stasiun aktif! */
-  addStn('Stasiun Juanda', [317, -1715], ['krl'], 'krl', 10.2);
+  /* Stasiun resmi dengan koordinat pusat peron/kanopi 3D terverifikasi! */
+  addStn('Stasiun Juanda', juandaXZ, ['krl'], 'krl', 10.2);
   addStn('Stasiun Gambir', gambirXZ, ['kai'], 'kai', 10.2);
-  addStn('Stasiun Gondangdia', [570, 271], ['krl'], 'krl', 10.2);
-  addStn('Stasiun Tanah Abang Baru', [-1851, 24], ['krl', 'ars'], 'krl', 1.5);
-  addStn('Stasiun Karet', [-1266, 1916], ['krl'], 'krl', 1.5);
-  addStn('Stasiun BNI City (Sudirman Baru)', [-794, 2002], ['krl', 'ars'], 'ars', 1.5);
-  addStn('Stasiun Sudirman', [-400, 2087], ['krl'], 'krl', 1.5);
-  addStn('Stasiun Palmerah', [-3338, 2634], ['krl'], 'krl', 1.5);
-  addStn('Stasiun MRT ASEAN', [-3218, 6079], ['mrt'], 'mrt', 11.5);
-  addStn('Stasiun MRT Blok M BCA', [-3257, 6720], ['mrt'], 'mrt', 11.5);
-  addStn('Stasiun LRT Dukuh Atas BSI', [-209, 2348], ['lrt'], 'lrt', 10.5);
-  addStn('Stasiun LRT Setiabudi', [297, 2838], ['lrt'], 'lrt', 10.5);
-  addStn('Stasiun LRT Rasuna Said', [525, 4208], ['lrt'], 'lrt', 10.5);
-  addStn('Stasiun LRT Kuningan', [630, 5002], ['lrt'], 'lrt', 10.5);
-  /* Tambahkan stasiun KRL OSM lain (Cikini/Sawah Besar bila masuk slab) tanpa menimpa daftar utama */
+  addStn('Stasiun Gondangdia', [570.5, 271.4], ['krl'], 'krl', 10.2);
+  addStn('Stasiun Tanah Abang Baru', [-1861.5, -30.0], ['krl', 'ars'], 'krl', 1.5); /* tepat di tengah Hall Utama Baru 188 m (u=-192..-8) samping Rotunda! */
+  addStn('Stasiun Karet', [-1265.8, 1909.5], ['krl'], 'krl', 1.5);
+  addStn('Stasiun BNI City (Sudirman Baru)', [-794.3, 2001.6], ['krl', 'ars'], 'ars', 1.5);
+  addStn('Stasiun Sudirman', [-400.1, 2086.7], ['krl'], 'krl', 1.5);
+  addStn('Stasiun Palmerah', [-3338.2, 2634.4], ['krl'], 'krl', 1.5);
+  addStn('Stasiun MRT ASEAN', [-3217.8, 6079.1], ['mrt'], 'mrt', 11.5);
+  addStn('Stasiun MRT Blok M BCA', [-3256.9, 6719.5], ['mrt'], 'mrt', 11.5);
+  addStn('Stasiun LRT Dukuh Atas BSI', [-209.1, 2347.8], ['lrt'], 'lrt', 10.5);
+  addStn('Stasiun LRT Setiabudi', [296.6, 2838.0], ['lrt'], 'lrt', 10.5);
+  addStn('Stasiun LRT Rasuna Said', [525.2, 4207.6], ['lrt'], 'lrt', 10.5);
+  addStn('Stasiun LRT Kuningan', [630.1, 5001.5], ['lrt'], 'lrt', 10.5);
+  /* Tambahkan HANYA stasiun KRL OSM bernama lain (Cikini/Sawah Besar bila masuk slab); abaikan poligon tanpa nama agar nol stop hantu di tengah rel! */
   for (const r of REC.b) {
-    if (r.t !== 'train_station' || /Gambir|MRT|LRT|BNI|Sudirman|Karet|Tanah Abang|Palmerah|Juanda|Gondangdia/i.test(r.n || '')) continue;
+    if (r.t !== 'train_station' || !r.n || /Gambir|MRT|LRT|BNI|Sudirman|Karet|Tanah Abang|Palmerah|Juanda|Gondangdia/i.test(r.n)) continue;
     const pt = centroid(orient(r.r.map(pts2))[0]);
-    const isElevStn = /Gondangdia|Juanda|Sawah Besar|Cikini/i.test(r.n || '');
+    const isElevStn = /Gondangdia|Juanda|Sawah Besar|Cikini/i.test(r.n);
     addStn(r.n, pt, ['krl'], 'krl', isElevStn ? 10.2 : 1.5);
   }
   for (const c of MAIN) {
@@ -575,12 +589,13 @@ const RAIL_STATIONS = [];
   let nKRL = 0, nKAI = 0, nMRT = 0, nLRT = 0, nARS = 0;
   for (const c of MAIN) {
     const nTr = c.nTrains || 2;
+    let anchorHs = null;
     for (let k = 0; k < nTr; k++) {
       /* 5 Layanan Rail Nyata Jakarta:
          - LRT-Jabodebek-NB/SB: PT INKA 6-gerbong (pitch 18.5 m)
          - MRT-NS-South/North: Ratangga 6-gerbong (pitch 20.5 m)
-         - Cikarang-A/B (k=1): KA Bandara Soekarno-Hatta ARS EA203 6-gerbong (berhenti EKSKLUSIF di Stasiun BNI City!)
-         - Bogor-A/B & Rangkas-A/B (k=1): KAI Jarak Jauh CC206 8-gerbong (berhenti EKSKLUSIF di Stasiun Gambir!)
+         - Cikarang-A/B (k=1): KA Bandara Soekarno-Hatta ARS EA203 6-gerbong (berhenti di Tanah Abang & BNI City!)
+         - Bogor-A/B (k=1): KAI Jarak Jauh CC206 8-gerbong (berhenti EKSKLUSIF di Stasiun Gambir!)
          - Lainnya: KRL Commuter Line 8-gerbong */
       const isLRT = Boolean(c.isLRT);
       const isMRT = Boolean(c.isMRT);
@@ -604,30 +619,39 @@ const RAIL_STATIONS = [];
         const f = (0.18 + k * 0.46) % 0.92;
         hs = tLen + 40 + (sMax - tLen - 60) * f;
       } else {
-        const baseF = isMRT ? 0.36 : /Cikarang-A|Rangkas-A/.test(c.corrName) ? 0.44 : /Cikarang-B|Rangkas-B/.test(c.corrName) ? 0.56 : 0.24;
-        const f = (baseF + k / nTr + (R() - 0.5) * 0.05 + 1) % 1;
-        hs = Math.max(tLen + 25, Math.min(L - 30, c.dir > 0 ? L * f : L * (1 - f)));
-        /* Pastikan kereta perdana di tiap koridor utama tiba lembut & membuka pintu di Tanah Abang Baru, Sudirman, Gondangdia & MRT ASEAN dalam ~4-6 detik! */
-        if (k === 0 && c.corrName === 'Rangkas-A') {
-          const m = (c.stopMetaBySvc?.[service] || []).find(st => /Tanah Abang/i.test(st.name));
-          if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 16 * c.dir); T.v = 3.6; }
-        } else if (k === 0 && c.corrName === 'Cikarang-A') {
-          const m = (c.stopMetaBySvc?.[service] || []).find(st => /Tanah Abang/i.test(st.name));
-          if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 36 * c.dir); T.v = 5.4; }
-        } else if (k === 0 && c.corrName === 'Cikarang-B') {
-          const m = (c.stopMetaBySvc?.[service] || []).find(st => /Sudirman|BNI City/i.test(st.name));
-          if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 18 * c.dir); T.v = 3.8; }
-        } else if (k === 0 && c.corrName === 'Bogor-A') {
-          const m = (c.stopMetaBySvc?.[service] || []).find(st => /Gondangdia|Juanda/i.test(st.name));
-          if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 18 * c.dir); T.v = 3.8; }
-        } else if (k === 0 && c.corrName === 'MRT-NS-South') {
-          const m = (c.stopMetaBySvc?.[service] || []).find(st => /ASEAN/i.test(st.name));
-          if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 16 * c.dir); T.v = 3.6; }
+        if (k === 0) {
+          const baseF = isMRT ? 0.36 : c.corrName === 'Rangkas-B' ? 0.32 : /Cikarang-A|Rangkas-A/.test(c.corrName) ? 0.44 : /Cikarang-B/.test(c.corrName) ? 0.56 : 0.24;
+          hs = Math.max(tLen + 25, Math.min(L - 40, L * baseF));
+          /* Kereta perdana tiba lembut di stasiun hero (Cikarang-A dipisah ke BNI City agar tidak bentrok dengan Rangkas-A di Tanah Abang!) */
+          if (c.corrName === 'Rangkas-A') {
+            const m = (c.stopMetaBySvc?.[service] || []).find(st => /Tanah Abang/i.test(st.name));
+            if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 22 * c.dir); T.v = 4.2; }
+          } else if (c.corrName === 'Cikarang-A') {
+            const m = (c.stopMetaBySvc?.[service] || []).find(st => /BNI City/i.test(st.name));
+            if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 28 * c.dir); T.v = 4.8; }
+          } else if (c.corrName === 'Cikarang-B') {
+            const m = (c.stopMetaBySvc?.[service] || []).find(st => /Sudirman/i.test(st.name));
+            if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 22 * c.dir); T.v = 4.2; }
+          } else if (c.corrName === 'Bogor-A') {
+            const m = (c.stopMetaBySvc?.[service] || []).find(st => /Gondangdia/i.test(st.name));
+            if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 22 * c.dir); T.v = 4.2; }
+          } else if (c.corrName === 'Bogor-B') {
+            const m = (c.stopMetaBySvc?.[service] || []).find(st => /Juanda/i.test(st.name));
+            if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 22 * c.dir); T.v = 4.2; }
+          } else if (c.corrName === 'MRT-NS-South') {
+            const m = (c.stopMetaBySvc?.[service] || []).find(st => /ASEAN/i.test(st.name));
+            if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 20 * c.dir); T.v = 4.0; }
+          }
+          anchorHs = hs;
+        } else {
+          /* Turunkan posisi kereta k>=1 berjarak seragam L/nTr dari k=0 -> DIJAMIN zero spawn bunching! */
+          const span = Math.max(200, L - tLen - 70);
+          hs = tLen + 30 + (((anchorHs - tLen - 30) + k * (span / nTr)) % span + span) % span;
         }
       }
       T.h = hs; if (!T.v) T.v = isLRT ? 14.5 : VMAX;
       const svcStops = c.stopsBySvc?.[service] || c.stops || [];
-      for (const s of svcStops) if ((s + c.dir * tLen / 2 - hs) * c.dir < 0) T.done.add(s);
+      for (const s of svcStops) if ((s + c.dir * tLen / 2 - hs) * c.dir < -4.0) T.done.add(s);
       TRAINS.push(T);
     }
   }
@@ -941,9 +965,17 @@ function stepTrain(dt) {
       T.stopInfo = null;
       if (T.idle > 0) continue;
       /* LRT yang baru keluar slab timur masuk kembali dari timur lewat jalur LRT-NB (lingkar penuh Dukuh Atas <-> Timur)! */
-      if (T.isLRT && c.isLrtSB && c.pairCorr) {
-        T.c = c = c.pairCorr; pl = c.pl; L = pl.L;
-      }
+      const nextC = (T.isLRT && c.isLrtSB && c.pairCorr) ? c.pairCorr : c;
+      /* Portal Dispatch Headway Gate: tahan lepas kereta di luar slab sampai jalur depan & ruas bersama bersih -> NOL berhenti macet di tengah rel! */
+      const minHeadway = T.isMRT ? 760 : T.isLRT ? 1600 : /Bogor/.test(nextC.corrName || '') ? 1550 : 1850;
+      const portalBlocked = TRAINS.some(o => {
+        if (o === T || o.idle > 0) return false;
+        if (o.c === nextC) return o.h < minHeadway;
+        if (nextC.sharedTrunkMode === 'start' && o.c === nextC.sharedTrunkCorr) return o.h < Math.min(minHeadway, 2450);
+        return false;
+      });
+      if (portalBlocked) { T.idle = 2.0; continue; }
+      T.c = c = nextC; pl = c.pl; L = pl.L;
       T.h = dir > 0 ? -24 : L + 24;
       T.v = (T.isLRT ? 14.5 : VMAX) * 0.88;
       T.done.clear();
@@ -962,8 +994,13 @@ function stepTrain(dt) {
       }
     } else if (T.dwell > 0) {
       T.dwell -= dt; T.v = 0;
+      /* Tahan LRT-NB DI PERON Stasiun Dukuh Atas BSI (bukan di tengah viaduk!) jika wesel gunting/badug masih dipakai LRT-SB */
+      if (c.isLrtNB && c.pairCorr && T.stopInfo && /Dukuh Atas/i.test(T.stopInfo.name) && T.dwell <= 0.45) {
+        const sbBusy = TRAINS.some(o => o !== T && o.c === c.pairCorr && o.idle <= 0 && o.h < (c.pairCorr.dukuhS || 305) + 125);
+        if (sbBusy) T.dwell = 0.55;
+      }
       /* Buka pintu geser mulus 0.85s setelah berhenti penuh, tahan terbuka selama penumpang turun-naik, tutup mulus 0.85s sebelum jalan! */
-      const elapsed = Math.max(0, (T.dwellTotal || 18) - T.dwell);
+      const elapsed = Math.max(0, (T.dwellTotal || 14) - T.dwell);
       const openK = Math.min(1, Math.max(0, (elapsed - 0.35) / 0.85));
       const closeK = Math.min(1, Math.max(0, (T.dwell - 0.35) / 0.85));
       const rawK = Math.min(openK, closeK);
@@ -972,21 +1009,16 @@ function stepTrain(dt) {
     } else {
       T.doorOpen = 0;
       T.stopInfo = null;
-      const svcVmax = T.isLRT ? 15.2 : T.isARS ? 17.8 : T.isKAI ? 17.5 : VMAX;
+      const svcVmax = T.isLRT ? 15.2 : (T.isARS || T.isKAI) ? 16.8 : VMAX;
       let vt = svcVmax;
       /* Perlambat halus saat LRT-NB memasuki wesel gunting & sepur pembalik Dukuh Atas BSI! */
       if (c.isLrtNB && T.h > (c.dukuhS || L) + 12) {
         vt = Math.min(vt, 7.2);
         const dEnd = L - T.h;
-        vt = Math.min(vt, Math.sqrt(2 * DEC * Math.max(0, dEnd - 0.2)));
-        if (dEnd < 0.6 && T.v < 0.5) {
-          T.h = L; T.v = 0; T.turnPause = 5.2;
+        vt = Math.min(vt, Math.sqrt(2 * DEC * Math.max(0, dEnd)));
+        if (dEnd < 0.45 && T.v < 1.2) {
+          T.h = L; T.v = 0; T.turnPause = 1.8;
         }
-      }
-      /* Tahan LRT-NB tepat setelah berhenti di Dukuh Atas BSI jika sepur pembalik / wesel gunting sedang dipakai LRT-SB */
-      if (c.isLrtNB && c.pairCorr && T.h > (c.dukuhS || L) + 52 && T.h < (c.dukuhS || L) + 74) {
-        const sbBusy = TRAINS.some(o => o !== T && o.c === c.pairCorr && o.idle <= 0 && o.h < (c.pairCorr.dukuhS || 305) + 125);
-        if (sbBusy) vt = Math.min(vt, 0.0);
       }
       const svcStops = c.stopsBySvc?.[T.service] || c.stops || [];
       const svcMeta = c.stopMetaBySvc?.[T.service] || [];
@@ -994,24 +1026,38 @@ function stepTrain(dt) {
         const s = svcStops[si];
         if (T.done.has(s)) continue;
         const ds = (s + dir * tLen / 2 - T.h) * dir;
-        if (ds < -6.0) { T.done.add(s); continue; }
-        vt = Math.min(vt, Math.sqrt(2 * DEC * Math.max(0, ds - 0.25)));
-        if (ds < 1.35 && ds > -5.5 && T.v < 2.2) {
+        if (ds < -4.5) { T.done.add(s); continue; }
+        const vBrake = ds > 0 ? Math.sqrt(2 * DEC * ds) : 0;
+        vt = Math.min(vt, ds > 0.25 ? Math.max(0.55, vBrake) : vBrake);
+        if (ds <= 0.32 && ds > -4.0 && T.v < 1.6) {
           T.h = s + dir * tLen / 2;
           T.v = 0;
-          T.dwellTotal = (T.isLRT || T.isMRT ? 16 : 22) + Math.random() * 6;
+          T.dwellTotal = (T.isLRT || T.isMRT ? 12 : 14) + Math.random() * 4;
           T.dwell = T.dwellTotal;
           T.stopInfo = svcMeta[si] || { name: 'Stasiun', s, x: 0, z: 0 };
           T.done.add(s);
         }
         break;
       }
+      /* Green-wave moving-block pacing (lintas koridor tunggal + ruas bersama Duri-Tanah Abang -> melambat halus tanpa pernah berhenti di tengah rel!) */
       for (let oi = 0; oi < TRAINS.length; oi++) {
         const o = TRAINS[oi];
-        if (o !== T && o.c === c && o.idle <= 0) {
-          const oLen = (o.nCars || NCAR) * (o.carPitch || PITCH);
-          const gap = (o.h - T.h) * dir - oLen;
-          if (gap > -oLen) vt = Math.min(vt, Math.sqrt(2 * DEC * Math.max(0, gap - 85)));
+        if (o === T || o.idle > 0) continue;
+        const oLen = (o.nCars || NCAR) * (o.carPitch || PITCH);
+        let gap = 1e9;
+        if (o.c === c) {
+          gap = (o.h - T.h) * dir - oLen;
+        } else if (c.sharedTrunkCorr && o.c === c.sharedTrunkCorr) {
+          if (c.sharedTrunkMode === 'start' && T.h < 2520 && o.h < 2520) {
+            gap = (o.h - T.h) - oLen;
+          } else if (c.sharedTrunkMode === 'end') {
+            const rT = L - T.h, rO = o.c.pl.L - o.h;
+            if (rT < 3400 && rO < 3400) gap = (rT - rO) - oLen;
+          }
+        }
+        if (gap > -oLen && gap < 850) {
+          if (gap > 165) vt = Math.min(vt, Math.max(4.5, (gap - 60) / 42));
+          else vt = Math.min(vt, Math.sqrt(2 * DEC * Math.max(0, gap - 65)));
         }
       }
       T.v = T.v < vt ? Math.min(vt, T.v + ACC * dt) : Math.max(vt, T.v - DEC * 1.4 * dt);

@@ -130,7 +130,7 @@ export function initStationCommuterSim(ctx) {
       skin: pick(SKINS),
       bag: rnd() < 0.72 ? pick(BAGS) : 0,
       scale: 0.94 + rnd() * 0.14,
-      x: -1854, z: -10, yaw: 0, yBase: 1.15,
+      x: -1861.5, z: -30, yaw: 0, yBase: 1.15,
     });
   }
 
@@ -139,19 +139,19 @@ export function initStationCommuterSim(ctx) {
         (Karet, BNI City, Sudirman, Palmerah, Juanda, Gondangdia, Gambir, MRT, LRT)
      -------------------------------------------------------------------------- */
   const OTHER_STATIONS = [
-    { x: 317,   z: -1715, y: 11.35, dx: 0.08, dz: 0.996, n: 3 },  // Stasiun Juanda
-    { x: 474,   z: -485,  y: 11.35, dx: 0.12, dz: 0.992, n: 4 },  // Stasiun Gambir
-    { x: 570,   z: 271,   y: 11.35, dx: 0.10, dz: 0.995, n: 3 },  // Stasiun Gondangdia
-    { x: -1266, z: 1916,  y: 1.35,  dx: 0.97, dz: 0.22,  n: 3 },  // Stasiun Karet
-    { x: -794,  z: 2002,  y: 1.35,  dx: 0.97, dz: 0.22,  n: 4 },  // Stasiun BNI City
-    { x: -400,  z: 2087,  y: 1.35,  dx: 0.97, dz: 0.22,  n: 4 },  // Stasiun Sudirman
-    { x: -3338, z: 2634,  y: 1.35,  dx: -0.68, dz: 0.73, n: 3 },  // Stasiun Palmerah
-    { x: -3218, z: 6079,  y: 12.65, dx: -0.06, dz: 0.998, n: 3 }, // Stasiun MRT ASEAN
-    { x: -3257, z: 6720,  y: 12.65, dx: -0.06, dz: 0.998, n: 3 }, // Stasiun MRT Blok M BCA
-    { x: -209,  z: 2348,  y: 11.65, dx: 0.85, dz: 0.52,  n: 3 },  // Stasiun LRT Dukuh Atas BSI
-    { x: 297,   z: 2838,  y: 11.65, dx: 0.24, dz: 0.97,  n: 1 },  // Stasiun LRT Setiabudi
-    { x: 525,   z: 4208,  y: 11.65, dx: 0.13, dz: 0.99,  n: 1 },  // Stasiun LRT Rasuna Said
-    { x: 630,   z: 5002,  y: 11.65, dx: 0.14, dz: 0.99,  n: 1 },  // Stasiun LRT Kuningan
+    { x: 325.3, z: -1842, y: 10.15, dx: -0.04, dz: -0.999, n: 3 }, // Stasiun Juanda (viaduk +9 m, peron +10.15 m)
+    { x: 341.9, z: -778,  y: 10.15, dx: 0.12,  dz: 0.992,  n: 4 }, // Stasiun Gambir (exact w201183532!)
+    { x: 570.5, z: 271,   y: 10.15, dx: 0.10,  dz: 0.995,  n: 3 }, // Stasiun Gondangdia
+    { x: -1266, z: 1909,  y: 1.35,  dx: 0.97,  dz: 0.22,   n: 3 }, // Stasiun Karet
+    { x: -794,  z: 2002,  y: 1.35,  dx: 0.97,  dz: 0.22,   n: 4 }, // Stasiun BNI City
+    { x: -400,  z: 2087,  y: 1.35,  dx: 0.97,  dz: 0.22,   n: 4 }, // Stasiun Sudirman
+    { x: -3338, z: 2634,  y: 1.35,  dx: -0.68, dz: 0.73,   n: 3 }, // Stasiun Palmerah
+    { x: -3218, z: 6079,  y: 12.65, dx: -0.06, dz: 0.998,  n: 3 }, // Stasiun MRT ASEAN
+    { x: -3257, z: 6720,  y: 12.65, dx: -0.06, dz: 0.998,  n: 3 }, // Stasiun MRT Blok M BCA
+    { x: -209,  z: 2348,  y: 11.65, dx: 0.85,  dz: 0.52,   n: 3 }, // Stasiun LRT Dukuh Atas BSI
+    { x: 297,   z: 2838,  y: 11.65, dx: 0.24,  dz: 0.97,   n: 1 }, // Stasiun LRT Setiabudi
+    { x: 525,   z: 4208,  y: 11.65, dx: 0.13,  dz: 0.99,   n: 1 }, // Stasiun LRT Rasuna Said
+    { x: 630,   z: 5002,  y: 11.65, dx: 0.14,  dz: 0.99,   n: 1 }, // Stasiun LRT Kuningan
   ];
   for (const st of OTHER_STATIONS) {
     const nx = -st.dz, nz = st.dx;

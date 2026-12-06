@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export function initTransitDecor(ctx) {
   const {
-    ARCH, BID, FT, GB, GLSL_COMMON, HSTAND, ISTANA_BOUND, LK, MA_BOUND, MODB, OCC, PICK, R, RAILPL, REC, ROADS, U, areaR, bronze, buildingMat, centroid, colorize, flatPoly, goldM, hj, hoverable, inBld, inRing, insetRing, lampLM, monasMarble, orient, patch, pts2, rep, roadNear, rr, scene, setMeta, spireM, stoneLM, tileM, toXZ, waterMat
+    ARCH, BID, FT, GB, GLSL_COMMON, HSTAND, ISTANA_BOUND, LK, MA_BOUND, MODB, OCC, PICK, R, RAILPL, REC, ROADS, U, addFeat, areaR, bronze, buildingMat, centroid, colorize, flatPoly, goldM, hj, hoverable, inBld, inRing, insetRing, lampLM, monasMarble, orient, patch, pts2, rep, roadNear, rr, scene, setMeta, spireM, stoneLM, tileM, toXZ, waterMat
   } = ctx;
 {
   const V2 = (a, b) => new THREE.Vector2(a, b), V3 = (a, b, c) => new THREE.Vector3(a, b, c), clean = g => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); return g; };
@@ -531,10 +531,25 @@ export function initTransitDecor(ctx) {
   for (const [k, mat] of [['fin', finM], ['batik', batikM], ['stone', stoneLM], ['water', waterMat], ['bronze', bronze], ['roof', spireM], ['tile', slateM]]) if (out[k].length) { const g = mergeGeometries(out[k]); const m = new THREE.Mesh(g, mat); m.castShadow = k !== 'water'; m.receiveShadow = true; scene.add(m); if (k !== 'water') PICK.push(m); }
 }
 
-/* ---------- Stasiun Gambir: stasiun layang. Footprint OSM w201183532 (145 x 42 m), 4 sepur OSM di viaduk 9 m menembusnya.
-   Lantai dasar = concourse (fasad gedung biasa, 2 lantai), lantai peron sejajar viaduk dengan peron di CELAH ANTAR SEPUR yang dihitung
-   dari posisi sepur OSM, atap kanopi melengkung, sisi terbuka: kereta lewat di lorong peron. KRL melintas tanpa berhenti
-   (status Agustus 2026; KRL baru direncanakan berhenti setelah revitalisasi 2028). Bentuk atap, kolom & lebar peron = interpretasi. */
+/* ---------- Stasiun Layang Viaduk Bogor (Gambir, Gondangdia, & Juanda):
+   Footprint OSM Gambir w201183532 + Gondangdia w487370395 + Stasiun KRL Juanda (146 x 20 m di atas viaduk +9 m utara Jl. Ir. H. Juanda).
+   Lantai dasar = concourse (2 lantai), lantai peron sejajar viaduk dengan peron di CELAH ANTAR SEPUR dari posisi sepur OSM, atap kanopi melengkung cutaway. */
+if (!ctx.state.ELEVST.some(s => /Juanda/i.test(s?.r?.n || ''))) {
+  const jA = [328.0, -1769.0], jB = [322.6, -1915.0];
+  const jc = [(jA[0] + jB[0]) * 0.5, (jA[1] + jB[1]) * 0.5];
+  const jdx = jB[0] - jA[0], jdz = jB[1] - jA[1], jL = Math.hypot(jdx, jdz) || 1;
+  const jax = [jdx / jL, jdz / jL], jnv = [-jax[1], jax[0]], jHL = jL * 0.5, jHW = 10.0;
+  const jRing = [
+    [jc[0] - jax[0] * jHL - jnv[0] * jHW, jc[1] - jax[1] * jHL - jnv[1] * jHW],
+    [jc[0] + jax[0] * jHL - jnv[0] * jHW, jc[1] + jax[1] * jHL - jnv[1] * jHW],
+    [jc[0] + jax[0] * jHL + jnv[0] * jHW, jc[1] + jax[1] * jHL + jnv[1] * jHW],
+    [jc[0] - jax[0] * jHL + jnv[0] * jHW, jc[1] - jax[1] * jHL + jnv[1] * jHW],
+  ];
+  const jRec = { id: 'juanda_krl_stn', n: 'Stasiun Juanda', t: 'train_station', h: 19, note: 'Stasiun layang KRL Commuter Line Lintas Bogor (utara Jl. Ir. H. Juanda & Masjid Istiqlal): concourse bawah, 2 peron sisi viaduk +9 m, & kanopi lengkung ber-skylight.' };
+  const jId = addFeat('b', jRec, jc, 22);
+  ctx.state.JUANDA = { r: jRec, rings: orient([jRing]), c: jc, id: jId };
+  ctx.state.ELEVST.push(ctx.state.JUANDA);
+}
 for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = rings[0];
   let best = 0, ax = [1, 0]; for (let k = 0; k < ring.length; k++) { const p0 = ring[k], p1 = ring[(k + 1) % ring.length], l = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (l > best) { best = l; ax = [(p1[0] - p0[0]) / l, (p1[1] - p0[1]) / l]; } }
   const nv = [-ax[1], ax[0]], UV = (x, z) => [(x - c[0]) * ax[0] + (z - c[1]) * ax[1], (x - c[0]) * nv[0] + (z - c[1]) * nv[1]], W2 = (u, v) => [c[0] + ax[0] * u + nv[0] * v, c[1] + ax[1] * u + nv[1] * v];

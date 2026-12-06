@@ -283,6 +283,25 @@ checkTryFinally('src/post/pipeline.js', 'CLOUD_OVL_U.tDepth.value = sceneDepthTe
   }
 }
 
+// 17. Railway Station Alignment & Zero Mid-Track Stop Invariants
+{
+  const tp = fs.readFileSync('src/sim/trains-peds-life.js', 'utf8');
+  const td = fs.readFileSync('src/world/streetscape/transit-decor.js', 'utf8');
+  const sc = fs.readFileSync('src/sim/station-commuter-sim.js', 'utf8');
+  if (!td.includes("id: 'juanda_krl_stn'") || !tp.includes('ctx.state.JUANDA?.c')) {
+    findings.push(`[RAIL-JUANDA] Stasiun Juanda must have elevated 3D structure in transit-decor.js and exact stop binding in trains-peds-life.js`);
+  }
+  if (!tp.includes('portalBlocked') || !tp.includes('sharedTrunkCorr')) {
+    findings.push(`[RAIL-DISPATCH] src/sim/trains-peds-life.js missing portal headway gate or shared-trunk conflict pacing`);
+  }
+  if (tp.includes('T.h > (c.dukuhS || L) + 52')) {
+    findings.push(`[RAIL-LRT-HOLD] Open-viaduct LRT-NB stop at dukuhS+52..74 must remain removed (hold at Dukuh Atas platform instead)`);
+  }
+  if (sc.includes('x: 474,   z: -485') || tp.includes('[-1851, 24]')) {
+    findings.push(`[RAIL-COORDS] Misaligned Gambir [474,-485] or Tanah Abang [-1851,24] station coordinates detected`);
+  }
+}
+
 console.log('=== JakSim Performance & Lifecycle Invariant Audit ===');
 for (const w of warnings) console.log(w);
 for (const f of findings) console.log(f);
