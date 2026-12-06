@@ -1699,3 +1699,231 @@ Build the spatial relationships first. Build the architecture second. Build the 
 No generic primitive bullshit. No random placement. No floating objects. No ignored inner parks. No blank rooftops when the evidence shows a designed roofscape. No disconnected floors. No bridges without landings. No facade stickers pretending to be architecture.
 
 Make every part belong to the same place.
+
+---
+
+# 20. IMAGE-DRIVEN MULTI-LEVEL MALL RECONSTRUCTION — NO COLLAPSING COMPLEX SPACES INTO A BOX
+
+This section is a mandatory cross-cutting rule for malls, shopping centres, mixed-use podiums, lifestyle complexes, hotels, campuses, and any building whose architecture contains internal open space or elevated circulation.
+
+A mall must never be simplified into:
+- One extruded footprint.
+- One generic facade shell.
+- One flat roof slab.
+- One green plane called an inner park.
+- A few detached balcony strips.
+- Random bridges placed between floors.
+- Repeated primitive boxes pretending to be terraces, galleries, or pavilions.
+
+That representation destroys the architecture.
+
+## 20.1 Read the whole spatial section, not only the exterior silhouette
+
+When a reference image reveals an internal courtyard or open-air atrium, identify the complete three-dimensional arrangement:
+
+- Outer building envelope.
+- Inner courtyard boundary.
+- Central void and its vertical extent.
+- Every visible occupied floor level.
+- Every slab edge facing the courtyard.
+- Terraced or stepped gallery profiles.
+- Recessed and projecting retail wings.
+- Bridge spans and landing points.
+- Balcony and balustrade lines.
+- Columns, transfer structures, cantilevers, and visible supports.
+- Stairs, escalators, elevators, ramps, and vertical cores.
+- Landscape zones at the courtyard floor and elevated terraces.
+- Roofs, canopies, skylights, and shaded structures.
+- Access from surrounding building wings.
+- Sightlines between levels.
+
+Do not infer a complete floor plan from one oblique photograph. Record what is visible, what can be inferred from repeated evidence, and what remains unknown.
+
+## 20.2 Preserve the void as designed space
+
+An atrium or inner park is not leftover empty space.
+
+Its void is a primary architectural element. Model its boundary and vertical continuity deliberately.
+
+Represent:
+- The actual opening through the podium or building mass.
+- The visible walls and inner facades surrounding it.
+- The different floor edges around the void.
+- The relationship between the void and the landscape below.
+- The changing width and shape of the courtyard at different elevations.
+- The visual connections from upper galleries to lower levels.
+
+Never cap an open-air courtyard with a roof slab merely because the outer footprint is closed.
+
+Never fill the void with a solid building extrusion.
+
+Never flatten a multi-level atrium into a single ground plane.
+
+The void, the surrounding occupied floors, and the courtyard landscape must be constructed as one coordinated spatial composition while remaining separate geometric entities where appropriate.
+
+## 20.3 Floor-by-floor construction is mandatory
+
+For each supported level, construct and validate its own spatial layer.
+
+A level definition should identify, as available:
+
+- Stable level ID and elevation.
+- Floor slab boundary and thickness.
+- Atrium opening boundary.
+- Inner and outer facade lines.
+- Gallery depth and circulation width.
+- Retail frontage and shopfront zones.
+- Balcony projections and recesses.
+- Railing and balustrade alignment.
+- Structural support locations.
+- Bridge connections and landings.
+- Stair/escalator/elevator connections.
+- Landscape or terrace zones.
+- Vertical clearance to the next level.
+
+Do not create one generic vertical stack of boxes and call it a multi-storey mall.
+
+Floor edges should follow the actual architectural composition: curves, arcs, angled wings, setbacks, voids, cantilevers, and changing offsets where supported by evidence.
+
+The geometry of one level must be aware of adjacent levels. A balcony cannot float independently of its slab. A bridge cannot terminate in a facade. A stair cannot stop before reaching its landing. A retail gallery cannot exist without a traversable circulation zone.
+
+## 20.4 Terraced gallery and inner-facade fidelity
+
+Courtyard-facing architecture is not the same as the external street facade.
+
+Treat each inner-facing level as an architectural elevation with its own:
+- Slab fascia and soffit.
+- Shopfront depth.
+- Glazing and mullion rhythm.
+- Recessed entrances.
+- Canopies and shading.
+- Balcony edges.
+- Guardrails.
+- Columns and structural frames.
+- Signage zones where evidenced.
+- Lighting and ceiling zones where visible.
+- Connections to bridges and vertical circulation.
+
+Avoid flat facade planes with dark rectangles pasted onto them.
+
+Build depth relationships into geometry: wall plane, opening reveal, frame, glazing setback, slab edge, soffit, railing, and support.
+
+Use custom profiles and curves for curved galleries. Do not approximate a long organic terrace with a row of disconnected rectangular slabs unless the reference actually shows segmented construction.
+
+## 20.5 Bridge and gallery topology
+
+Every elevated pedestrian connection must be topologically valid.
+
+For every bridge or skywalk, define:
+- Start node and end node.
+- Host building/wing at each end.
+- Host floor level at each end.
+- Landing polygon.
+- Deck path and width.
+- Elevation profile.
+- Structural depth and support strategy.
+- Guardrail/enclosure.
+- Approach circulation.
+- Opening or portal through the receiving facade.
+
+Validate that a pedestrian can conceptually travel from the gallery to the bridge and from the bridge into the receiving building without crossing a wall, gap, inaccessible height change, or unrelated floor.
+
+A bridge is not valid merely because its mesh visually spans two buildings.
+
+For curved or angled bridges, use path-based geometry with a controlled cross-section, not a single stretched box.
+
+## 20.6 Inner park as landscape architecture, not a green placeholder
+
+An inner park must be designed as a coordinated landscape system.
+
+Where supported by reference, include:
+- Terrain and planted ground zones.
+- Curvilinear and branching paths.
+- Paving transitions.
+- Garden beds and planting boundaries.
+- Layered canopy trees.
+- Palms and ornamental trees.
+- Shrubs, hedges, groundcover, and flowering plants.
+- Water features and pools with real basin boundaries.
+- Bridges and garden crossings.
+- Seating and gathering nodes.
+- Pavilions, shade structures, and pergolas.
+- Retaining edges and planter walls.
+- Lighting, drainage, and maintenance access.
+
+Do not scatter generic trees on a flat green rectangle.
+
+Respect sightlines from every surrounding gallery. Preserve the intended balance between open lawn, canopy, paths, water, built structures, and visible circulation.
+
+Planting must have appropriate scale, root/planter volume, crown clearance, and relationship to the courtyard's vertical walls and bridges.
+
+## 20.7 Anti-primitive geometry standard for signature architecture
+
+For signature or reference-driven complexes, primitive-only construction is unacceptable when it visibly degrades the defining form.
+
+This does not ban Three.js primitives. It bans using an unrefined primitive as a substitute for a form that requires authored geometry.
+
+Use geometry that matches the actual form:
+- Curved slab edges: sampled profiles, polygon triangulation, and controlled thickness.
+- Organic paths: spline-based centerlines with a swept width/profile.
+- Curved facade bands: segmented or continuous custom surfaces with consistent normals and UVs.
+- Recessed galleries: explicit slab, soffit, fascia, wall, and guardrail layers.
+- Skylights: custom framed openings and glazing geometry.
+- Bridges: path-based decks, side structures, supports, and landing geometry.
+- Pools: basin perimeter, coping, inner walls, floor, and water surface.
+- Pergolas: repeated structural members with coherent spacing, support, and attachment.
+- Roof gardens: layered roof build-up, planter boundaries, substrate, planting, drainage, and paths.
+
+Do not use shader tricks to fake missing silhouette, depth, thickness, or structural connections.
+
+Do not add arbitrary bevels to every edge. Preserve crisp edges where the architecture requires them.
+
+Geometry must have correct winding, normals, topology, thickness, and material boundaries. Curved surfaces must not show obvious faceting at the camera distances used by JakSim. Use adaptive tessellation or controlled segment counts based on curvature and projected size.
+
+## 20.8 Rooftop, podium terrace, and courtyard must remain distinct
+
+Do not confuse:
+- A roof above an enclosed building.
+- An occupied podium roof.
+- A landscaped roof garden.
+- An open-air courtyard at grade.
+- An elevated terrace around an atrium.
+- A mechanical roof.
+- A public pedestrian deck.
+
+They may look similar from one camera angle but have different spatial and structural meanings.
+
+Identify which surfaces are occupiable, which are service-only, which are planted, which are circulation, and which are void boundaries.
+
+A podium roof may be the floor of an upper-level public garden. Its underside may simultaneously be the ceiling of retail or parking space below. Model both sides and their thickness/structural relationship when visible and relevant.
+
+## 20.9 Multi-view reconstruction and visual acceptance
+
+For a multi-level mall, a single aerial screenshot is insufficient for complete verification.
+
+Inspect at least:
+1. Top-down view to validate courtyard footprint, roof openings, bridge paths, and landscape distribution.
+2. Oblique aerial view to validate floor stacking, terraces, bridges, and massing.
+3. Courtyard-level view to validate inner facades, gallery depth, and vertical scale.
+4. Gallery-level view to validate circulation, railing, shopfront, and bridge landings.
+5. Exterior street view to validate the outer envelope and entrance sequence.
+6. Section or cutaway view to validate floor elevations, void continuity, and vertical circulation.
+
+If the available reference does not support one of these views, mark the corresponding detail as inferred or unverified.
+
+## 20.10 Acceptance test: can the architecture be read without labels?
+
+Hide logos, brand names, signage, and decorative colors.
+
+The model must still communicate:
+- Where the courtyard is.
+- Which levels surround it.
+- How the galleries step and curve.
+- Where bridges connect.
+- How people move vertically.
+- How the inner park relates to the buildings.
+- Which volumes are podium, tower, annex, and roof structures.
+
+If those relationships disappear when labels are hidden, the reconstruction is not architecturally complete.
+
+**Do not produce a mall-shaped extrusion with decorative attachments. Reconstruct the multi-level spatial system.**
