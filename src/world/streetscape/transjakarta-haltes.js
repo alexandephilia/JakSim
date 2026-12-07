@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { attachCpuDropOnUpload, quantizeMobileGeometry } from '../tile-stream-manager.js';
 
 /**
  * Photo-Accurate TransJakarta BRT Halts, Terminals, Logos, Interior & Environmental Streetscape
@@ -1703,9 +1704,21 @@ export function buildTransJakartaHaltes(ctx, deps) {
       #endif`);
   });
 
-  if (HG.length) { const m = new THREE.Mesh(mergeGeometries(HG), hm); m.castShadow = m.receiveShadow = true; scene.add(m); }
-  if (GG.length) { const m = new THREE.Mesh(mergeGeometries(GG), gm); m.receiveShadow = true; m.renderOrder = 1; scene.add(m); }
-  if (SG.length) { const m = new THREE.Mesh(mergeGeometries(SG), sm); m.castShadow = false; m.receiveShadow = true; m.renderOrder = 1; scene.add(m); }
+  const _finHalte = (arr, mat, cast, ro = 0) => {
+    if (!arr.length) return;
+    const g = mergeGeometries(arr);
+    if (ctx.CFG?.mobileLite) quantizeMobileGeometry(g, { dropMeta: true });
+    attachCpuDropOnUpload(g, false);
+    const m = new THREE.Mesh(g, mat);
+    m.castShadow = cast; m.receiveShadow = true;
+    if (ro) m.renderOrder = ro;
+    scene.add(m);
+    for (let i = 0; i < arr.length; i++) arr[i].dispose();
+    arr.length = 0;
+  };
+  _finHalte(HG, hm, true, 0);
+  _finHalte(GG, gm, false, 1);
+  _finHalte(SG, sm, false, 1);
 
   ctx.state.TJ_STATS = {
     osmHaltes: HALTE_OSM.length,

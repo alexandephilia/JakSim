@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload } from './tile-stream-manager.js';
+import { createRoadCorridorIndex } from './road-corridor-intel.js';
 
 export async function initRoads(ctx) {
   const {
@@ -674,21 +675,28 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       pts = pts.map((p, i) => { const f = Math.sin(Math.PI * (i / Math.max(1, n - 1))); return [p[0] - 0.16 * f, p[1] - 0.32 * f]; });
       r.w = 3.6;
     } else if (r.id === 'w30177600') {
-      /* Jalan Arjuna Utara (jalur samping utara Tol Jakarta–Merak): geser halus -3.2 m ke utara agar bebas dari tol DAN bebas dari bangunan & gang eksisting! */
+      /* Jalan Arjuna Utara (jalur samping utara Tol Jakarta–Merak, DUA ARAH!): geser halus -3.4 m ke utara
+         sambil mengunci simpul simpang Y [-3926.5, -27.5] 0.000 m persis ke mulut Underpass w406822994! */
       const plTmp = new PL(pts), ns = plTmp.normals();
       pts = pts.map((p, i) => {
-        const tMask = 1 - THREE.MathUtils.smoothstep(p[0], -3985, -3930);
+        const tMask = 1 - THREE.MathUtils.smoothstep(p[0], -3968, -3927.2);
         if (tMask <= 0.001) return p;
         const ny = ns[i][1] < 0 ? ns[i][1] : -ns[i][1], nx = ns[i][1] < 0 ? ns[i][0] : -ns[i][0];
-        return [p[0] + nx * 3.2 * tMask, p[1] + ny * 3.2 * tMask];
+        return [p[0] + nx * 3.4 * tMask, p[1] + ny * 3.4 * tMask];
       });
       r.w = 5.6; r.ln = 2; r.o = 0;
+    } else if (r.id === TOL_MERAK_UNDERPASS_ID) {
+      /* Terowongan Twin-Barrel Tanjung Duren Selatan (w406822994): 2 lajur DUA ARAH sejajar kedua lubang portal 2.8m! */
+      r.w = 9.6; r.ln = 2; r.o = 0;
     } else if (r.id === 'w509530226') {
-      /* Jalan Arjuna Selatan (jalur samping selatan Tol Jakarta–Merak): geser halus +3.2 m ke selatan agar bebas dari tol DAN bebas dari Jl. Arjuna I A! */
+      /* Jalan Arjuna Selatan (jalur samping selatan Tol Jakarta–Merak, DUA ARAH!): taper halus menuju 0 di [-3913, 22.5]
+         agar tersambung 0.000 m ke portal selatan Underpass w406822994 & Jl. Taman Anggrek! */
       const plTmp = new PL(pts), ns = plTmp.normals();
       pts = pts.map((p, i) => {
+        const tMask = 1 - THREE.MathUtils.smoothstep(p[0], -3978, -3922);
+        if (tMask <= 0.001) return p;
         const ny = ns[i][1] > 0 ? ns[i][1] : -ns[i][1], nx = ns[i][1] > 0 ? ns[i][0] : -ns[i][0];
-        return [p[0] + nx * 3.2, p[1] + ny * 3.2];
+        return [p[0] + nx * 3.2 * tMask, p[1] + ny * 3.2 * tMask];
       });
       r.w = 5.6; r.ln = 2; r.o = 0;
     } else if (r.id === 'w453631215' || r.id === 'w1225902168') {
@@ -979,20 +987,19 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     return false;
   };
   /* Pass 2: Bangun aspal kontinu, oprit/fondasi beton sebelum simpang + kepala jembatan (abutment), box-girder trapesium 3D, parapet + pagar pipa baja miring, & pilar */
+  const mLiteRoad = !!ctx.CFG?.mobileLite;
   const SKIRT_CHUNKS = new Map();
   const getSkirt = ck => { let b = SKIRT_CHUNKS.get(ck); if (!b) { b = { P: [], N: [], C: [] }; SKIRT_CHUNKS.set(ck, b); } return b; };
-  const pushSkirtQ = (b, a0, a1, b1, b0, nx, ny, nz, cTop, cBot) => {
-    for (const [q, col] of [[a0, cTop], [a1, cTop], [b1, cBot], [a0, cTop], [b1, cBot], [b0, cBot]]) {
-      b.P.push(q[0], q[1], q[2]); b.N.push(nx, ny, nz); b.C.push(col[0], col[1], col[2]);
-    }
+  const pushSkirtQ = (b, a0x, a0y, a0z, a1x, a1y, a1z, b1x, b1y, b1z, b0x, b0y, b0z, nx, ny, nz, cTop, cBot) => {
+    const tr = cTop[0], tg = cTop[1], tb = cTop[2], br = cBot[0], bg = cBot[1], bb = cBot[2];
+    b.P.push(a0x, a0y, a0z, a1x, a1y, a1z, b1x, b1y, b1z, a0x, a0y, a0z, b1x, b1y, b1z, b0x, b0y, b0z);
+    b.N.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    b.C.push(tr, tg, tb, tr, tg, tb, br, bg, bb, tr, tg, tb, br, bg, bb, br, bg, bb);
   };
   const emitSkirtPair = (pl, hwTop, hwBot, yTop, yBot, colTop, colBot, ck, nOvr) => {
     if (pl.p.length < 2) return;
     const b = getSkirt(ck);
-    const N = (nOvr || pl.normals()).map(([nx, nz]) => {
-      const ml = Math.hypot(nx, nz) || 1;
-      return ml > 1.25 ? [nx * (1.25 / ml), nz * (1.25 / ml)] : [nx, nz];
-    });
+    const rawN = nOvr || pl.normals();
     const dy = yTop - yBot, dx = hwBot - hwTop, invL = 1 / (Math.hypot(dx, dy) || 1);
     const ny = dx * invL, nOut = dy * invL;
     for (let i = 0; i < pl.p.length - 1; i++) {
@@ -1000,16 +1007,21 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       const sdx = p1[0] - p0[0], sdz = p1[1] - p0[1], segL = Math.hypot(sdx, sdz);
       if (segL < 0.8) continue;
       const tx = sdx / segL, tz = sdz / segL;
-      for (const sd of [1, -1]) {
-        const aTop = [p0[0] + N[i][0] * sd * hwTop, yTop, p0[1] + N[i][1] * sd * hwTop];
-        const bTop = [p1[0] + N[i + 1][0] * sd * hwTop, yTop, p1[1] + N[i + 1][1] * sd * hwTop];
-        const eDx = bTop[0] - aTop[0], eDz = bTop[2] - aTop[2], eLen = Math.hypot(eDx, eDz);
+      const r0 = rawN[i], r1 = rawN[i + 1];
+      const ml0 = Math.hypot(r0[0], r0[1]) || 1, sc0 = ml0 > 1.25 ? 1.25 / ml0 : 1;
+      const ml1 = Math.hypot(r1[0], r1[1]) || 1, sc1 = ml1 > 1.25 ? 1.25 / ml1 : 1;
+      const n0x = r0[0] * sc0, n0z = r0[1] * sc0, n1x = r1[0] * sc1, n1z = r1[1] * sc1;
+      for (let sdi = 0; sdi < 2; sdi++) {
+        const sd = sdi === 0 ? 1 : -1;
+        const aTopX = p0[0] + n0x * sd * hwTop, aTopZ = p0[1] + n0z * sd * hwTop;
+        const bTopX = p1[0] + n1x * sd * hwTop, bTopZ = p1[1] + n1z * sd * hwTop;
+        const eDx = bTopX - aTopX, eDz = bTopZ - aTopZ, eLen = Math.hypot(eDx, eDz);
         if (eLen < 0.6 || eDx * tx + eDz * tz <= 0.35 * eLen) continue;
-        const aBot = [p0[0] + N[i][0] * sd * hwBot, yBot, p0[1] + N[i][1] * sd * hwBot];
-        const bBot = [p1[0] + N[i + 1][0] * sd * hwBot, yBot, p1[1] + N[i + 1][1] * sd * hwBot];
+        const aBotX = p0[0] + n0x * sd * hwBot, aBotZ = p0[1] + n0z * sd * hwBot;
+        const bBotX = p1[0] + n1x * sd * hwBot, bBotZ = p1[1] + n1z * sd * hwBot;
         const ox = tz * sd * nOut, oz = -tx * sd * nOut;
-        if (sd > 0) pushSkirtQ(b, aTop, bTop, bBot, aBot, ox, ny, oz, colTop, colBot);
-        else pushSkirtQ(b, bTop, aTop, aBot, bBot, ox, ny, oz, colTop, colBot);
+        if (sd > 0) pushSkirtQ(b, aTopX, yTop, aTopZ, bTopX, yTop, bTopZ, bBotX, yBot, bBotZ, aBotX, yBot, aBotZ, ox, ny, oz, colTop, colBot);
+        else pushSkirtQ(b, bTopX, yTop, bTopZ, aTopX, yTop, aTopZ, aBotX, yBot, aBotZ, bBotX, yBot, bBotZ, ox, ny, oz, colTop, colBot);
       }
     }
   };
@@ -1032,8 +1044,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     if (SIDEWALK.has(r.c) && !yb && !r.underpass && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
       const ySw = 0.222 + ((rSeed % 37) / 37) * 0.024;
       Bw.add(ckRoad, ribbon(pl, r.w + 4.2, ySw, [r.w + 4.2, 1, 4], [pl.L, 0], -1));
-      emitSkirtPair(pl, r.w * 0.5 + 2.08, r.w * 0.5 + 2.28, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr);
-    } else if (!yb && !r.underpass && !foot && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && cls >= 2) {
+      if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + 2.08, r.w * 0.5 + 2.28, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr);
+    } else if (!yb && !r.underpass && !foot && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && cls >= (mLiteRoad ? 4 : 2)) {
       const hwR = (isPalDrive ? Math.min(r.w, 4.0) : r.w) * 0.5;
       emitSkirtPair(pl, hwR, hwR + 0.45, y0, -0.04, SHLD_TOP, SHLD_BOT, ckRoad, nOvr);
     }
@@ -1336,27 +1348,34 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     if (cls >= 4 && !yb && !r.underpass && r.id !== TOL_MERAK_UNDERPASS_ID) { const tier = cls >= 6 ? 0.0 : 0.5, radL = cls >= 6 ? 11.2 : 9.0; for (let s = 10; s < pl.L - 4; s += 34) for (const sd of [1, -1]) { const [x, z, tx, tz] = pl.at(s), lx = x + tz * sd * (r.w / 2 + 1.4), lz = z - tx * sd * (r.w / 2 + 1.4); if (!window.__elevDeckAt(lx, lz, 3.0)) LAMPS.push([lx, lz, radL, Math.atan2(-tx * sd, -tz * sd), tier]); } }
     ROADS.push({ r, pl, id, y0, yfn });
   }
+  ROAD_PREP.length = 0;
+  for (const r of REC.r) { delete r._pts; delete r._brPts; }
   if (fgP.length) {
     const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.Float32BufferAttribute(fgP, 3));
     fg.setAttribute('normal', new THREE.Float32BufferAttribute(fgN, 3));
     fg.setAttribute('color', new THREE.Float32BufferAttribute(fgC, 3));
+    attachCpuDropOnUpload(fg, false);
     const fm = new THREE.Mesh(fg, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'flyGirder'));
     fm.castShadow = fm.receiveShadow = true; scene.add(fm);
+    fgP.length = fgN.length = fgC.length = 0;
   }
   if (stP.length) {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute(stP, 3));
     sg.setAttribute('normal', new THREE.Float32BufferAttribute(stN, 3));
+    attachCpuDropOnUpload(sg, false);
     const sm = new THREE.Mesh(sg, patch(new THREE.MeshStandardMaterial({ color: 0xbcc4cc, roughness: 0.36, metalness: 0.72, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), 'flySteel'));
     sm.castShadow = sm.receiveShadow = true; scene.add(sm);
+    stP.length = stN.length = 0;
   }
   Bs.flush(groundMat(2), { keepForPicking: true }).forEach(m => PICK.push(m)); Bw.flush(groundMat(3));
   // simpang: isi celah miter antar ribbon dengan cakram aspal setinggi ruas tertinggi di simpang minus 8 mm (kecualikan ruas underpass!)
   const JN = ROAD_JN, Bj = new Buckets(), Bjs = new Buckets();
   for (const rd of ROADS) { const r = rd.r; if ((ROADCLS[r.c] || [0, 0])[1] < 2 || r.y || r.underpass || r.id === TOMANG_UP_GORE_ID) continue; for (const e of [0, 1]) { const p = e ? rd.pl.p[rd.pl.p.length - 1] : rd.pl.p[0], k = Math.round(p[0]) + ',' + Math.round(p[1]);
     const j = JN.get(k) || { p, n: 0, w: 0, maxY: 0.28, side: false }; j.n++; j.w = Math.max(j.w, r.w); j.maxY = Math.max(j.maxY, rd.y0); j.side ||= SIDEWALK.has(r.c); JN.set(k, j); } }
-  const disk = (x, z, rad, y) => { const g = new THREE.CircleGeometry(rad, 20).rotateX(-Math.PI / 2); g.translate(x, y, z); g.deleteAttribute('uv'); groundAttrs(g); const a = g.attributes.aRoad; for (let i = 0; i < a.count; i++) a.setXYZ(i, rad * 2, 1, 4 * 0); return g; };
+  const segJ = mLiteRoad ? 8 : 20;
+  const disk = (x, z, rad, y) => { const g = new THREE.CircleGeometry(rad, segJ).rotateX(-Math.PI / 2); g.translate(x, y, z); g.deleteAttribute('uv'); groundAttrs(g); const a = g.attributes.aRoad; for (let i = 0; i < a.count; i++) a.setXYZ(i, rad * 2, 1, 4 * 0); return g; };
   let jIdx = 0;
   for (const j of JN.values()) if (j.n >= 2) { jIdx++;
     const jStag = ((jIdx % 23) / 23) * 0.012;
@@ -1364,18 +1383,20 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     if (j.side) {
       const ckJ = roadChunkKey(...j.p), rIn = j.w * 0.52 + 2.08, rOut = rIn + 0.20, yTopJ = 0.202 + jStag;
       Bjs.add(ckJ, disk(j.p[0], j.p[1], j.w * 0.52 + 2.1, yTopJ));
-      const bSk = getSkirt(ckJ), segJ = 20;
-      for (let s = 0; s < segJ; s++) {
-        const a0 = (s / segJ) * Math.PI * 2, a1 = ((s + 1) / segJ) * Math.PI * 2;
-        const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-        const mx = Math.cos((a0 + a1) * 0.5), mz = Math.sin((a0 + a1) * 0.5);
-        pushSkirtQ(bSk,
-          [j.p[0] + c0 * rIn, yTopJ, j.p[1] + s0 * rIn],
-          [j.p[0] + c1 * rIn, yTopJ, j.p[1] + s1 * rIn],
-          [j.p[0] + c1 * rOut, -0.05, j.p[1] + s1 * rOut],
-          [j.p[0] + c0 * rOut, -0.05, j.p[1] + s0 * rOut],
-          mx * 0.78, 0.62, mz * 0.78, CURB_TOP, CURB_BOT
-        );
+      if (!mLiteRoad) {
+        const bSk = getSkirt(ckJ);
+        for (let s = 0; s < segJ; s++) {
+          const a0 = (s / segJ) * Math.PI * 2, a1 = ((s + 1) / segJ) * Math.PI * 2;
+          const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+          const mx = Math.cos((a0 + a1) * 0.5), mz = Math.sin((a0 + a1) * 0.5);
+          pushSkirtQ(bSk,
+            j.p[0] + c0 * rIn, yTopJ, j.p[1] + s0 * rIn,
+            j.p[0] + c1 * rIn, yTopJ, j.p[1] + s1 * rIn,
+            j.p[0] + c1 * rOut, -0.05, j.p[1] + s1 * rOut,
+            j.p[0] + c0 * rOut, -0.05, j.p[1] + s0 * rOut,
+            mx * 0.78, 0.62, mz * 0.78, CURB_TOP, CURB_BOT
+          );
+        }
       }
     }
   }
@@ -1396,7 +1417,9 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       sm.castShadow = false; sm.receiveShadow = true; sm.frustumCulled = true;
       sm.matrixAutoUpdate = false; sm.updateMatrix();
       scene.add(sm);
+      b.P.length = b.N.length = b.C.length = 0;
     }
+    SKIRT_CHUNKS.clear();
   }
   // zebra cross dari way OSM footway=crossing (dedup spatial hash 16m anti tumpang-tindih + bebas ujung tepi peta!)
   const Bz = new Buckets(), xwGrid = new Map(), XWC = 16;
@@ -1437,7 +1460,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     delete ctx.WORLD_ANCHORS._procXw;
   }
   Bz.flush(groundMat(10));
-  if (Bp.p.length) { const m = new THREE.Mesh(Bp.build(), buildingMat()); m.castShadow = m.receiveShadow = true; scene.add(m); }
+  if (Bp.p.length) { const gBp = Bp.build(); attachCpuDropOnUpload(gBp, false); const m = new THREE.Mesh(gBp, buildingMat()); m.castShadow = m.receiveShadow = true; scene.add(m); }
   /* JPO JAKARTA 3 TIPOLOGI ARSITEKTUR NYATA (bukan 1 kotak kaca biru generik!):
      1) 'tol' (JPO Tol Jasa Marga, e.g. JPO GT Tomang): kisi-kisi louver aluminium putih horizontal rapat + kasa anti-lempar gelap + atap datar baja modern;
      2) 'dki' (JPO Revitalisasi DKI Thamrin/Sudirman/Merdeka/Senen/S.Parman): dek kayu conwood hangat + rusuk portal parametrik putih-perunggu + skylight + LED emas malam;
@@ -1539,7 +1562,9 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       }
     }
     const jpoMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.38 }), 'jpo');
-    const m = new THREE.Mesh(mergeGeometries(G), jpoMat); m.castShadow = m.receiveShadow = true; scene.add(m);
+    const gJpo = mergeGeometries(G); attachCpuDropOnUpload(gJpo, false);
+    const m = new THREE.Mesh(gJpo, jpoMat); m.castShadow = m.receiveShadow = true; scene.add(m);
+    G.forEach(x => x.dispose()); G.length = 0;
     if (GCAN.length) {
       const canMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.14, transparent: true, opacity: 0.56, depthWrite: false, side: THREE.DoubleSide }), 'jpoCan', sh => {
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -1551,12 +1576,16 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
             totalEmissiveRadiance += _jSky * _jFr * 0.36;
           }`);
       });
-      const mc = new THREE.Mesh(mergeGeometries(GCAN), canMat); mc.castShadow = true; mc.receiveShadow = true; scene.add(mc);
+      const gCan = mergeGeometries(GCAN); attachCpuDropOnUpload(gCan, false);
+      const mc = new THREE.Mesh(gCan, canMat); mc.castShadow = true; mc.receiveShadow = true; scene.add(mc);
+      GCAN.forEach(x => x.dispose()); GCAN.length = 0;
     }
     if (GLED.length) {
       const ledMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.02 }), 'jpoLed', sh => {
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * (0.04 + 2.35 * smoothstep(0.05, 0.65, uNight));'); });
-      scene.add(new THREE.Mesh(mergeGeometries(GLED), ledMat));
+      const gLed = mergeGeometries(GLED); attachCpuDropOnUpload(gLed, false);
+      scene.add(new THREE.Mesh(gLed, ledMat));
+      GLED.forEach(x => x.dispose()); GLED.length = 0;
     }
   }
 }
@@ -1771,12 +1800,14 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     /* Kepala gorong-gorong sisi barat (mulut Kali Sekretaris di x≈-4402) */
     addCulvBox(-4401.2, -1810.5, 0.65, 0.76 - culvFootY, 22.0, culvFootY, -0.22, cWall);
     addCulvBox(-4401.2, -1810.5, 0.80, 0.10, 22.2, 0.74, -0.22, cTrim);
-    const cm = new THREE.Mesh(mergeGeometries(culvGeos), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.03, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'grogolCulvert'));
+    const gCulv = mergeGeometries(culvGeos); attachCpuDropOnUpload(gCulv, false);
+    const cm = new THREE.Mesh(gCulv, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.03, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'grogolCulvert'));
     cm.castShadow = false; cm.receiveShadow = true; scene.add(cm);
     culvGeos.forEach(g => g.dispose());
   }
   if (boomGeos.length) {
-    const bm = new THREE.Mesh(mergeGeometries(boomGeos), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.04 }), 'trashBoom'));
+    const gBoom = mergeGeometries(boomGeos); attachCpuDropOnUpload(gBoom, false);
+    const bm = new THREE.Mesh(gBoom, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.04 }), 'trashBoom'));
     bm.castShadow = true; bm.receiveShadow = true; scene.add(bm);
     boomGeos.forEach(g => g.dispose());
   }
@@ -1785,6 +1816,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     tg.setAttribute('position', new THREE.Float32BufferAttribute(twP, 3));
     tg.setAttribute('normal', new THREE.Float32BufferAttribute(twN, 3));
     tg.setAttribute('color', new THREE.Float32BufferAttribute(twC, 3));
+    attachCpuDropOnUpload(tg, false);
     const wlLo = (_carved ? -1.08 : 0.17).toFixed(2);
     const wlHi = (_carved ? -0.45 : 0.44).toFixed(2);
     const turapMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.02 }), 'turap', sh => {
@@ -1798,13 +1830,16 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     });
     const tm = new THREE.Mesh(tg, turapMat);
     tm.castShadow = true; tm.receiveShadow = true; scene.add(tm);
+    twP.length = twN.length = twC.length = 0;
   }
   if (trP.length) {
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.Float32BufferAttribute(trP, 3));
     rg.setAttribute('normal', new THREE.Float32BufferAttribute(trN, 3));
+    attachCpuDropOnUpload(rg, false);
     const rm = new THREE.Mesh(rg, patch(new THREE.MeshStandardMaterial({ color: 0x3b4249, roughness: 0.46, metalness: 0.58 }), 'turapRail'));
     rm.castShadow = false; rm.receiveShadow = true; scene.add(rm);
+    trP.length = trN.length = 0;
   }
 }
 
@@ -2121,13 +2156,14 @@ const RAILPL = [];
     rcg.setAttribute('position', new THREE.Float32BufferAttribute(rcP, 3));
     rcg.setAttribute('normal', new THREE.Float32BufferAttribute(rcN, 3));
     rcg.setAttribute('color', new THREE.Float32BufferAttribute(rcC, 3));
+    attachCpuDropOnUpload(rcg, false);
     const rcm = new THREE.Mesh(rcg, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'railUGirder'));
     rcm.castShadow = rcm.receiveShadow = true; scene.add(rcm);
   }
-  if (gb.p.length) { const m = new THREE.Mesh(gb.build(), buildingMat()); m.castShadow = m.receiveShadow = true; scene.add(m); }
-  if (steelParts.length) { const m = new THREE.Mesh(mergeGeometries(steelParts), STEEL_BR); m.castShadow = m.receiveShadow = true; scene.add(m); }
-  if (bufRedP.length) { const m = new THREE.Mesh(mergeGeometries(bufRedP), BUF_RED); m.castShadow = true; scene.add(m); }
-  if (bufWhtP.length) { const m = new THREE.Mesh(mergeGeometries(bufWhtP), BUF_WHT); scene.add(m); }
+  if (gb.p.length) { const gGb = gb.build(); attachCpuDropOnUpload(gGb, false); const m = new THREE.Mesh(gGb, buildingMat()); m.castShadow = m.receiveShadow = true; scene.add(m); }
+  if (steelParts.length) { const gSt = mergeGeometries(steelParts); attachCpuDropOnUpload(gSt, false); const m = new THREE.Mesh(gSt, STEEL_BR); m.castShadow = m.receiveShadow = true; scene.add(m); steelParts.forEach(x => x.dispose()); steelParts.length = 0; }
+  if (bufRedP.length) { const gBr = mergeGeometries(bufRedP); attachCpuDropOnUpload(gBr, false); const m = new THREE.Mesh(gBr, BUF_RED); m.castShadow = true; scene.add(m); bufRedP.forEach(x => x.dispose()); bufRedP.length = 0; }
+  if (bufWhtP.length) { const gBw = mergeGeometries(bufWhtP); attachCpuDropOnUpload(gBw, false); const m = new THREE.Mesh(gBw, BUF_WHT); scene.add(m); bufWhtP.forEach(x => x.dispose()); bufWhtP.length = 0; }
   window.__flyoverAudit = {
     mrtUGirderVerts: rcP.length / 3,
     semanggiTurbineWays: ROADS.filter(d => ['w28196854','w551564889','w506871878','w456934777','w525856264','w551564894','w506871877'].includes(d.r.id)).map(d => ({ id: d.r.id, y: d.r.y, peak: +(d.yfn ? d.yfn(d.pl.L * 0.5) : 0).toFixed(2) })),
@@ -2219,7 +2255,8 @@ const RAILPL = [];
   window.__lampsRailDropped = lDrop;
 }
 
+  const roadIntel = createRoadCorridorIndex(ROADS);
   Object.assign(ctx, {
-    DRIVE_ANY, FLY_DECKS, JPO_CLEAR, JPOSEG, KALI_PARAPETS, LAMPS, PIERS, RAILPL, ROADCLS, ROADS, SCBD_UP_DATA, SIDEWALK, TOMANG_PARAPETS, TOMANG_UP_BUSWAY_ID, TOMANG_UP_DATA, TOMANG_UP_GORE_ID, nearParallelFly3D
+    DRIVE_ANY, FLY_DECKS, JPO_CLEAR, JPOSEG, KALI_PARAPETS, LAMPS, PIERS, RAILPL, ROADCLS, ROADS, SCBD_UP_DATA, SIDEWALK, TOMANG_PARAPETS, TOMANG_UP_BUSWAY_ID, TOMANG_UP_DATA, TOMANG_UP_GORE_ID, nearParallelFly3D, roadIntel
   });
 }

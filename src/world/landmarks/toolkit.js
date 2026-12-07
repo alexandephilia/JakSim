@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attachCpuDropOnUpload } from '../tile-stream-manager.js';
+import { attachCpuDropOnUpload, quantizeMobileGeometry } from '../tile-stream-manager.js';
 import { createTectonicGrammar } from './tectonic-grammar.js';
 import {
   offR as kernelOffR,
@@ -39,7 +39,11 @@ const latticeD = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADep
 const tileM = patch(new THREE.MeshStandardMaterial({ color: 0x914c34, roughness: 0.76, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'tileLM', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
     vec2 tUv = vWPos.xz * 0.62 + vec2(0.0, vWPos.y * 0.75);
+    #ifdef MOBILE_SHADER
+    vec4 tp = texture2D(uWallPBR, tUv);
+    #else
     vec4 tp = texture2D(uTilePBR, tUv);
+    #endif
     float tClose = smoothstep(1.6, 7.0, uZoom);
     diffuseColor.rgb *= (0.86 + 0.22 * tp.b) * (0.94 + 0.1 * vnoise(vWPos.xz * 0.3)) * (1.0 - 0.28 * wetAt(vWPos.xz));`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -68,7 +72,11 @@ const stoneLM = patch(new THREE.MeshStandardMaterial({ color: 0xcbc7be, roughnes
 const roofLM = patch(new THREE.MeshStandardMaterial({ color: 0x52565c, roughness: 0.64, metalness: 0.14, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'roofLM', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
     vec2 rUv = vWPos.xz * 0.55 + vec2(0.0, vWPos.y * 0.6);
+    #ifdef MOBILE_SHADER
+    vec4 rp = texture2D(uWallPBR, rUv);
+    #else
     vec4 rp = texture2D(uTilePBR, rUv);
+    #endif
     float rClose = smoothstep(1.6, 7.0, uZoom);
     { float r = vWPos.y / 0.45; float w = fwidth(r) + 1e-4;
       diffuseColor.rgb *= (1.0 - 0.12 * smoothstep(0.5 - w, 0.5, abs(fract(r) - 0.5)) * (1.0 - smoothstep(0.14, 0.38, w))) * (0.9 + 0.16 * rp.b) * (1.0 - 0.26 * wetAt(vWPos.xz)); }`);
@@ -355,7 +363,9 @@ const LMK = { bins: new Map(), lat: [],
     for (let _i = 0; _i < _pArr.length; _i++) if (!Number.isFinite(_pArr[_i])) { g.dispose(); return; }
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(mat.vertexColors && k === 'color')) g.deleteAttribute(k);
     if (mat.vertexColors && !g.attributes.color) { const n = g.attributes.position.count, c = new Float32Array(n * 3).fill(1); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
-    if (!g.attributes.normal) g.computeVertexNormals(); setMeta(g, fid);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (ctx.CFG?.mobileLite) { g.userData.fid = fid; if (g.attributes.aMeta) g.deleteAttribute('aMeta'); } else { setMeta(g, fid); }
+    if (auditMeta?.keepMacro) g.userData.keepMacro = true;
     if (ctx._geoAudit?.enabled) ctx._geoAudit.record(g, { fid, matKey: mat?.userData?.patchKey || mat?.name || '', ...(auditMeta || {}) });
     if (mat === latticeM) { LATTICE.push(g); return; } if (!this.bins.has(mat)) this.bins.set(mat, []); this.bins.get(mat).push(g); },
   putC(mat, g, fid, hex) { g = g.index ? g.toNonIndexed() : g; const col = new THREE.Color(hex), n = g.attributes.position.count, arr = new Float32Array(n * 3);
@@ -424,7 +434,7 @@ const LMK = { bins: new Map(), lat: [],
         const bb = g.boundingBox;
         const cx = (bb.min.x + bb.max.x) * 0.5, cz = (bb.min.z + bb.max.z) * 0.5;
         const dx = bb.max.x - bb.min.x, dy = bb.max.y - bb.min.y, dz = bb.max.z - bb.min.z;
-        const fid = g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1;
+        const fid = g.userData?.fid ?? (g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1);
         if (fid >= 0 && dy >= 3.2 && dx >= 2.8 && dz >= 2.8) {
           let list = fidTrunks.get(fid);
           if (!list) { list = []; fidTrunks.set(fid, list); }
@@ -621,42 +631,70 @@ const LMK = { bins: new Map(), lat: [],
         const bb = g.boundingBox, cx = (bb.min.x + bb.max.x) * 0.5, cz = (bb.min.z + bb.max.z) * 0.5;
         const dx = bb.max.x - bb.min.x, dy = bb.max.y - bb.min.y, dz = bb.max.z - bb.min.z;
         const s0 = Math.min(dx, dy, dz), s2 = Math.max(dx, dy, dz), s1 = dx + dy + dz - s0 - s2;
-        const isMicro = (s2 < 1.25 && dy < 1.25) || (s1 < 0.24 && s2 < 4.5 && dy < 3.5);
+        const keepMacro = !!g.userData?.keepMacro;
+        const isMicro = !keepMacro && ((s2 < 1.25 && dy < 1.25) || (s1 < 0.24 && s2 < 4.5 && dy < 3.5));
         let target = macroCells;
         if (isMicro && canRangka) {
-          const fid = g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1;
+          const fid = g.userData?.fid ?? (g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1);
           _stampRkFade(g, bb, cx, cz, dx, dy, dz, fid, { w: s1, isRingBand: false, isMicro: true, isWaffle: false });
           target = detailCells;
         } else if (isMicro) {
           target = detailCells;
-        } else if (canRangka) {
+        } else if (!keepMacro && canRangka) {
           const skInfo = stackStats.get(Math.round(cx / 3) + ',' + Math.round(cz / 3));
           const info = _measureThin(g, bb, dx, dy, dz, skInfo, isEmissiveMat);
           if (info !== null) {
-            const fid = g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1;
-            const fadePpm = _stampRkFade(g, bb, cx, cz, dx, dy, dz, fid, info);
-            target = fadePpm >= 1.0 ? fineCells : medCells;
+            const fid = g.userData?.fid ?? (g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1);
+            /* Standalone grounded vertical poles/flagpoles/lamp-masts must NEVER be culled into fineCells (dropped on mobileLite!) */
+            let isStandaloneMast = false;
+            if (!isEmissiveMat && !info.isRingBand && !info.isWaffle && bb.min.y <= 1.25 && dy >= 2.6 && dx < 1.2 && dz < 1.2) {
+              isStandaloneMast = true;
+              if (fid >= 0) {
+                const tList = fidTrunks.get(fid);
+                if (tList) {
+                  for (const T of tList) {
+                    const ddx = Math.max(T.minX - cx, 0, cx - T.maxX);
+                    const ddz = Math.max(T.minZ - cz, 0, cz - T.maxZ);
+                    if (Math.hypot(ddx, ddz) < 1.35 && bb.max.y <= T.maxY + 1.2) { isStandaloneMast = false; break; }
+                  }
+                }
+              }
+            }
+            if (!isStandaloneMast) {
+              const fadePpm = _stampRkFade(g, bb, cx, cz, dx, dy, dz, fid, info);
+              target = fadePpm >= 1.0 ? fineCells : medCells;
+            }
           }
         }
         const k = Math.floor(cx / bucketCellM) + ',' + Math.floor(cz / bucketCellM);
         if (!target.has(k)) target.set(k, []);
         target.get(k).push(g);
       }
-      if (mergeSet) continue;
+      if (mergeSet) { arr.length = 0; continue; }
+      const mLite = !!ctx.CFG?.mobileLite;
+      const keepPick = !mLite;
+      const skipFine = mLite;
+      const skipDet = !!ctx.CFG?.mobileUltra;
       for (const part of macroCells.values()) {
         const g = mergeGeometries(part); if (!g) continue;
-        ctx.sanitizeGeometry(g); g.computeBoundingSphere();
-        attachCpuDropOnUpload(g, true);
+        ctx.sanitizeGeometry(g);
+        if (mLite) quantizeMobileGeometry(g, { dropMeta: true });
+        g.computeBoundingSphere();
+        attachCpuDropOnUpload(g, keepPick);
         const m = new THREE.Mesh(g, mat);
         m.castShadow = m.receiveShadow = true;
         m.matrixAutoUpdate = false; m.updateMatrix();
         scene.add(m); PICK.push(m);
         for (const sg of part) sg.dispose();
+        part.length = 0;
       }
-      const flushDetail = (cells, cfg) => {
+      const flushDetail = (cells, cfg, dropOnly = false) => {
         for (const [k, part] of cells) {
+          if (dropOnly) { for (const sg of part) sg.dispose(); part.length = 0; continue; }
           const g = mergeGeometries(part); if (!g) continue;
-          ctx.sanitizeGeometry(g); g.computeBoundingSphere();
+          ctx.sanitizeGeometry(g);
+          if (mLite) quantizeMobileGeometry(g, { dropMeta: true });
+          g.computeBoundingSphere();
           attachCpuDropOnUpload(g, false);
           const hasRkAttr = !!g.attributes.aRkFade;
           const useMat = hasRkAttr ? _cloneRangkaMat(mat) : mat;
@@ -669,28 +707,42 @@ const LMK = { bins: new Map(), lat: [],
           scene.add(m);
           LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 640, cz: (iz + 0.5) * 640, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
           for (const sg of part) sg.dispose();
+          part.length = 0;
         }
+        cells.clear();
       };
-      flushDetail(detailCells, { minZ: 0.72, castZ: 0.85, rangka: false });
-      flushDetail(fineCells,   { minZ: 0.95, castZ: 1.05, rangka: true });
+      flushDetail(detailCells, { minZ: 0.72, castZ: 0.85, rangka: false }, skipDet);
+      flushDetail(fineCells,   { minZ: 0.95, castZ: 1.05, rangka: true }, skipFine);
       flushDetail(medCells,    { minZ: 0.38, castZ: 0.68, rangka: true });
+      arr.length = 0;
     }
     /* Flush collapsed bucket sets (solid PBR, glass PBR, plain matte, plain metal -> 1024m macro / 640m detail!) */
     const flushCollapsedSet = (bSet, baseMat, rkMat) => {
+      const mLite = !!ctx.CFG?.mobileLite;
+      const keepPick = !mLite;
+      const skipFine = mLite;
+      const skipDet = !!ctx.CFG?.mobileUltra;
       for (const part of bSet.macro.values()) {
         const g = mergeGeometries(part); if (!g) continue;
-        ctx.sanitizeGeometry(g); g.computeBoundingSphere();
-        attachCpuDropOnUpload(g, true);
+        ctx.sanitizeGeometry(g);
+        if (mLite) quantizeMobileGeometry(g, { dropMeta: true });
+        g.computeBoundingSphere();
+        attachCpuDropOnUpload(g, keepPick);
         const m = new THREE.Mesh(g, baseMat);
         m.castShadow = m.receiveShadow = true;
         m.matrixAutoUpdate = false; m.updateMatrix();
         scene.add(m); PICK.push(m);
         for (const sg of part) sg.dispose();
+        part.length = 0;
       }
-      const flushDet = (cells, cfg) => {
+      bSet.macro.clear();
+      const flushDet = (cells, cfg, dropOnly = false) => {
         for (const [k, part] of cells) {
+          if (dropOnly) { for (const sg of part) sg.dispose(); part.length = 0; continue; }
           const g = mergeGeometries(part); if (!g) continue;
-          ctx.sanitizeGeometry(g); g.computeBoundingSphere();
+          ctx.sanitizeGeometry(g);
+          if (mLite) quantizeMobileGeometry(g, { dropMeta: true });
+          g.computeBoundingSphere();
           attachCpuDropOnUpload(g, false);
           const hasRkAttr = !!g.attributes.aRkFade;
           const useMat = hasRkAttr ? rkMat : baseMat;
@@ -703,10 +755,12 @@ const LMK = { bins: new Map(), lat: [],
           scene.add(m);
           LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 1024, cz: (iz + 0.5) * 1024, cellR: 780, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
           for (const sg of part) sg.dispose();
+          part.length = 0;
         }
+        cells.clear();
       };
-      flushDet(bSet.detail, { minZ: 0.72, castZ: 0.85, rangka: false });
-      flushDet(bSet.fine,   { minZ: 0.95, castZ: 1.05, rangka: true });
+      flushDet(bSet.detail, { minZ: 0.72, castZ: 0.85, rangka: false }, skipDet);
+      flushDet(bSet.fine,   { minZ: 0.95, castZ: 1.05, rangka: true }, skipFine);
       flushDet(bSet.med,    { minZ: 0.38, castZ: 0.68, rangka: true });
     };
     flushCollapsedSet(bSolid, _archSolidMergedBase, _archSolidMergedRk);

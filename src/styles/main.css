@@ -104,7 +104,7 @@ button:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
 #dock.collapsed #dockMore{grid-template-rows:0fr;margin-top:0;opacity:0;transform:translateY(3px);pointer-events:none}
 #dock.collapsed #dockMore>div{padding-top:0;border-top-color:transparent}
 #dockTog svg{transform:rotate(0deg);transition:transform .32s cubic-bezier(.22,.9,.24,1)}#dock.collapsed #dockTog svg{transform:rotate(180deg)}
-@media (max-width:640px){#dock{width:min(344px,calc(100vw - 2*var(--gap) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)))!important;max-width:calc(100vw - 2*var(--gap) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))}}
+@media (max-width:640px){#dock{width:min(420px,calc(100vw - 2*var(--gap) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)))!important;max-width:calc(100vw - 2*var(--gap) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))}}
 @media (prefers-reduced-motion:reduce){#dockMore,#dock,#dockTog svg{transition:none}}
 html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}img,svg,canvas,a{-webkit-user-drag:none;user-drag:none} /* teks & ikon tidak bisa terseleksi/ter-drag tak sengaja */
 #legend{display:none;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--dim);padding:2px 4px}
@@ -129,12 +129,16 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
 @media (prefers-reduced-motion:reduce){.macro{transition:none}}
 
 #tipwrap{position:fixed;left:0;top:0;z-index:4;pointer-events:none;will-change:transform}
-#tip{width:280px;padding:var(--pad);border-radius:var(--r-out);opacity:0;transform-origin:0 0;
+#tip{width:min(280px,calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));padding:var(--pad);border-radius:var(--r-out);opacity:0;transform-origin:0 0;
   background:rgba(18,21,17,.46);border:1px solid rgba(255,255,255,.16);
   -webkit-backdrop-filter:blur(22px) saturate(1.5) brightness(1.05);backdrop-filter:blur(22px) saturate(1.5) brightness(1.05);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(0,0,0,.2),0 8px 28px rgba(0,0,0,.28)}
 #tip.pinned{pointer-events:auto}
 #tip .hd{display:flex;gap:10px;align-items:center;padding:6px 8px 10px}
+#tip .hd>div:nth-child(2){flex:1;min-width:0}
+#tip .tip-close{display:none;flex:none;width:28px;height:28px;border:1px solid var(--line);border-radius:7px;background:rgba(255,255,255,.06);color:var(--dim);font:500 18px/1 var(--sans);cursor:pointer;padding:0;align-items:center;justify-content:center}
+#tip.pinned .tip-close{display:inline-flex}
+#tip .tip-close:hover{background:rgba(255,255,255,.14);color:var(--ink)}
 #tip .ico{display:grid;place-items:center;flex:none;color:#64c494}
 #tip .nm{font-weight:600;font-size:14.5px;line-height:1.15}
 #tip .cl{font-size:11.5px;color:var(--dim)}
@@ -211,7 +215,12 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
 }
 @media (max-width:640px){
   #mini,#coords,#scale{display:none}
-  #brand .t2{font-size:11.5px}
+  #top{gap:10px}
+  #brand{gap:8px;margin-top:-4px}
+  #brand svg{height:42px}
+  #brand .t2{font-size:11px;margin-top:2px}
+  #here{margin-top:3px}
+  #here b{max-width:48vw;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
   #dock{bottom:calc(var(--gap) + env(safe-area-inset-bottom,0px) + 18px)}
   #attr{font-size:10px;bottom:calc(6px + env(safe-area-inset-bottom,0px))}
   #dock{--pad:9px}
@@ -223,7 +232,13 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
   #stats{font-size:10.5px}
   #stats span:nth-child(2){display:none}
 }
+@media (max-height:500px){
+  #brand svg{height:34px}
+  #brand .t2,#coords{display:none}
+  #dock{max-height:calc(100dvh - 76px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;-webkit-overflow-scrolling:touch}
+}
 @media (pointer:coarse){
+  #tip.pinned .tip-close{width:36px;height:36px;font-size:20px}
   #dock #dockTog{width:44px;height:44px;min-width:44px;min-height:44px}
   #dock #timecard{padding:0 50px 0 0!important;height:44px;min-height:44px}
   #dock #time{height:44px;min-height:44px}
@@ -252,5 +267,5 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
 #loader .lpw{width:min(260px,60vw);text-align:right;margin-top:-12px;margin-bottom:-8px}
 #loader #lpct{font:700 30px/1 var(--mono);letter-spacing:0;color:var(--ink)}
 @media (prefers-reduced-motion:reduce){#loader #lsweep{display:none}}
-#creator{position:fixed;right:12px;bottom:5px;z-index:2;font:500 9px/1 var(--mono);letter-spacing:.04em;color:var(--ink);opacity:.62;text-decoration:none;text-shadow:var(--shadow);transition:opacity .18s ease} #creator:hover{opacity:.96}
+#creator{position:fixed;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(5px + env(safe-area-inset-bottom,0px));z-index:2;font:500 9px/1 var(--mono);letter-spacing:.04em;color:var(--ink);opacity:.62;text-decoration:none;text-shadow:var(--shadow);transition:opacity .18s ease} #creator:hover{opacity:.96}
 #top{transform-origin:0 0}#dock{transform-origin:0 100%}#mini{transform-origin:100% 100%}

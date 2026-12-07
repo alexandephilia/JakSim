@@ -290,7 +290,9 @@ export function initAudio(ctx) {
         };
 
         const buses = { dryBus, reverbSend, earlySend: null, catGains };
-        sampleBank = createSampleBank(localAc, { memoryBudgetMB: 48, concurrency: 3 });
+        const _audioMemMB = ctx.CFG?.mobileUltra ? 12 : (ctx.CFG?.mobileLite ? 20 : 48);
+        const _audioConc = ctx.CFG?.mobileLite ? 2 : 3;
+        sampleBank = createSampleBank(localAc, { memoryBudgetMB: _audioMemMB, concurrency: _audioConc });
         ambience = await createAmbienceLayers(localAc, buses, director, sampleBank);
 
         if (myBoot !== bootGen) {
@@ -367,6 +369,7 @@ export function initAudio(ctx) {
       window.removeEventListener('click', onUserGesture, true);
       window.removeEventListener('keydown', onUserGesture, true);
       window.removeEventListener('touchstart', onUserGesture, true);
+      window.removeEventListener('touchend', onUserGesture, true);
       window.removeEventListener('wheel', onUserGesture, true);
     }
   };
@@ -374,11 +377,18 @@ export function initAudio(ctx) {
   window.addEventListener('click', onUserGesture, { capture: true, passive: true });
   window.addEventListener('keydown', onUserGesture, { capture: true, passive: true });
   window.addEventListener('touchstart', onUserGesture, { capture: true, passive: true });
+  window.addEventListener('touchend', onUserGesture, { capture: true, passive: true });
   window.addEventListener('wheel', onUserGesture, { capture: true, passive: true });
-  // Pre-warm audio DSP graph + AudioWorklet + core samples immediately on Stage-0 boot (0 ms unlock wait!)
-  if (!muted && !document.hidden) ensureStarted();
+  // On desktop, pre-warm audio DSP graph + worklet on Stage-0 boot; on mobileLite, defer until first user gesture to save ~30-48 MB boot RAM & avoid iOS/Android autoplay blocks!
+  if (!muted && !document.hidden && !ctx.CFG?.mobileLite) ensureStarted();
 
   document.addEventListener('visibilitychange', () => {
+    reconcileAudioState();
+  });
+  window.addEventListener('pagehide', () => {
+    if (ac && ac.state === 'running') ac.suspend().catch(() => {});
+  });
+  window.addEventListener('pageshow', () => {
     reconcileAudioState();
   });
 

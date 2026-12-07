@@ -1529,6 +1529,8 @@ const makeUmbCol = () => new THREE.Color(pick(UMB_PAL, UMB_PAL.map(() => 1)));
 const makePedCol = () => (R() < 0.65 ? new THREE.Color(pick(COMMUTER_PAL, COMMUTER_PAL.map(() => 1))) : new THREE.Color().setHSL(R(), rr(0.18, 0.62), rr(0.32, 0.78)));
 
 /* 1) Pejalan kaki trotoar + penyeberang zebra cross + pelari (seimbang antar wilayah: 28% Jakpus, 27% Jakbar, 45% Jaksel!) */
+const _pedScale = CFG.mobileUltra ? 0.18 : (CFG.mobileLite ? 0.32 : 1.0);
+const _sPed = n => Math.max(1, Math.round(n * _pedScale));
 const NP = SW_ONLY.length ? CFG.peds : 0;
 const PED_REG_QUOTA = [['jakpus', 0.28], ['jakbar', 0.27], ['jaksel', 0.45]];
 for (const [rg, frac] of PED_REG_QUOTA) {
@@ -1561,7 +1563,8 @@ const GBK_C = toXZ(106.80250, -6.21860);
 {
   const GBK_SW = SW_ONLY.filter(seg => Math.hypot(seg.midX - GBK_C[0], seg.midZ - GBK_C[1]) < 360);
   if (GBK_SW.length) {
-    for (let i = 0; i < 155; i++) {
+    const _nGbk = _sPed(155);
+    for (let i = 0; i < _nGbk; i++) {
       const seg = GBK_SW[Math.floor(R() * GBK_SW.length)];
       const s0 = R() * seg.pl.L, d0 = R() < 0.65 ? 1 : -1, lat = rr(-0.32, 0.32);
       seg.pl.atInto(s0, _pedAt);
@@ -1583,7 +1586,8 @@ const GBK_C = toXZ(106.80250, -6.21860);
 {
   const TRIB_SW = SW_ONLY.filter(seg => seg.midX > -4330 && seg.midX < -4025 && seg.midZ > -890 && seg.midZ < -605);
   if (TRIB_SW.length) {
-    for (let i = 0; i < 68; i++) {
+    const _nTrib = _sPed(68);
+    for (let i = 0; i < _nTrib; i++) {
       const seg = TRIB_SW[Math.floor(R() * TRIB_SW.length)];
       const s0 = R() * seg.pl.L, d0 = R() < 0.5 ? 1 : -1, lat = rr(-0.28, 0.28);
       seg.pl.atInto(s0, _pedAt);
@@ -1617,7 +1621,8 @@ const GBK_C = toXZ(106.80250, -6.21860);
   const RUSH_SW = SW_ONLY.filter(seg => RUSH_ZONES.some(z => Math.hypot(seg.midX - z[0], seg.midZ - z[1]) < 240));
   const OFFICE_PAL = ['#f8fafc', '#e2e8f0', '#dbeafe', '#1e3a5f', '#1e293b', '#334155', '#0f766e', '#7c2d12', '#f1f5f9'];
   if (RUSH_SW.length) {
-    for (let i = 0; i < 240; i++) {
+    const _nRush = _sPed(240);
+    for (let i = 0; i < _nRush; i++) {
       const seg = RUSH_SW[Math.floor(R() * RUSH_SW.length)];
       const s0 = R() * seg.pl.L, d0 = R() < 0.5 ? 1 : -1, lat = rr(-0.34, 0.34);
       seg.pl.atInto(s0, _pedAt);
@@ -1639,7 +1644,8 @@ const GBK_C = toXZ(106.80250, -6.21860);
 const IST_POS = toXZ(106.83135, -6.17020);
 const IST_WALK = SW_ONLY.filter(seg => Math.hypot(seg.midX - IST_POS[0], seg.midZ - IST_POS[1]) < 480);
 if (IST_WALK.length) {
-  for (let i = 0; i < 180; i++) {
+  const _nIst = _sPed(180);
+  for (let i = 0; i < _nIst; i++) {
     const seg = IST_WALK[Math.floor(R() * IST_WALK.length)];
     const s0 = R() * seg.pl.L, d0 = R() < 0.5 ? 1 : -1, lat = rr(-0.30, 0.30);
     seg.pl.atInto(s0, _pedAt);
@@ -1657,7 +1663,8 @@ if (IST_WALK.length) {
 
 /* 3) Minggu Pagi CFD Thamrin-Sudirman: 220 pelari & pejalan kaki di koridor CFD tertutup kendaraan */
 if (CFD_EDGES.length) {
-  for (let i = 0; i < 220; i++) {
+  const _nCfd = _sPed(220);
+  for (let i = 0; i < _nCfd; i++) {
     const e = CFD_EDGES[Math.floor(R() * CFD_EDGES.length)];
     const s0 = R() * e.pl.L, d0 = R() < 0.5 ? 1 : -1;
     const lat = rr(-0.42, 0.42) * Math.max(2.0, e.r.w);
@@ -1704,13 +1711,13 @@ const PKL_DATA = window.__PKL_SPOTS || [];
       i++;
     }
   };
-  spawnSeated(seatBuckets.monas, 36);
-  spawnSeated(seatBuckets.amphi, 82);
-  spawnSeated(seatBuckets.skydeck, 10);
-  spawnSeated(seatBuckets.shelter, 78);
-  spawnSeated(seatBuckets.ojol, 22);
-  spawnSeated(seatBuckets.warung, 54, 'warung');
-  spawnSeated(seatBuckets.pkl, 68, 'pkl');
+  spawnSeated(seatBuckets.monas, _sPed(36));
+  spawnSeated(seatBuckets.amphi, _sPed(82));
+  spawnSeated(seatBuckets.skydeck, _sPed(10));
+  spawnSeated(seatBuckets.shelter, _sPed(78));
+  spawnSeated(seatBuckets.ojol, _sPed(22));
+  spawnSeated(seatBuckets.warung, _sPed(54), 'warung');
+  spawnSeated(seatBuckets.pkl, _sPed(68), 'pkl');
   /* Bangku trotoar utama yang dekat simpul Jakarta Pusat, Tribeca Park & halte */
   const hotBenches = seatBuckets.bench.filter(idx => {
     const s = SEATS[idx];
@@ -1718,16 +1725,17 @@ const PKL_DATA = window.__PKL_SPOTS || [];
     for (const h of JAK_HUBS) if (Math.hypot(s.x - h.p[0], s.z - h.p[1]) < h.r * 1.15) return true;
     return R() < 0.08;
   });
-  spawnSeated(hotBenches, 190);
+  spawnSeated(hotBenches, _sPed(190));
 }
 
 /* 5) Kerumunan plaza & trotoar simpul Jakarta Pusat (berkelompok berpasangan ngobrol/foto + bebas aspal/podium/kolam!) */
 const EXTRA_STAND = [];
 for (const h of JAK_HUBS) {
   const [hx, hz] = h.p;
+  const hStand = _sPed(h.stand);
   if (h.plazaR) {
-    for (let k = 0, tries = 0; k < h.stand && tries < 650; tries++) {
-      const grp = Math.min(h.stand - k, 2 + Math.floor(R() * 2));
+    for (let k = 0, tries = 0; k < hStand && tries < 650; tries++) {
+      const grp = Math.min(hStand - k, 2 + Math.floor(R() * 2));
       const a = R() * 6.283, rad = rr(h.plazaR[0], h.plazaR[1]);
       const cx = hx + Math.cos(a) * rad, cz = hz + Math.sin(a) * rad;
       if (pointBlockedGround(cx, cz, 1.0)) continue;
@@ -1738,7 +1746,7 @@ for (const h of JAK_HUBS) {
       }
     }
   } else if (h.ringR) {
-    for (let k = 0, tries = 0; k < h.stand && tries < 650; tries++) {
+    for (let k = 0, tries = 0; k < hStand && tries < 650; tries++) {
       const a = R() * 6.283, rad = rr(h.ringR[0], h.ringR[1]);
       const px = hx + Math.cos(a) * rad, pz = hz + Math.sin(a) * rad;
       if (pointBlockedGround(px, pz, 0.75)) continue;
@@ -1749,13 +1757,13 @@ for (const h of JAK_HUBS) {
   } else {
     const nearSw = SW_ONLY.filter(seg => Math.hypot(seg.midX - hx, seg.midZ - hz) < h.r);
     if (nearSw.length) {
-      for (let k = 0, tries = 0; k < h.stand && tries < 650; tries++) {
+      for (let k = 0, tries = 0; k < hStand && tries < 650; tries++) {
         const seg = nearSw[Math.floor(R() * nearSw.length)];
         const s0 = R() * seg.pl.L;
         seg.pl.atInto(s0, _pedAt);
         const cx = _pedAt[0], cz = _pedAt[1];
         if (pointBlockedGround(cx, cz, 0.55)) continue;
-        const grp = Math.min(h.stand - k, 2 + Math.floor(R() * 2));
+        const grp = Math.min(hStand - k, 2 + Math.floor(R() * 2));
         for (let g = 0; g < grp; g++) {
           const ga = (g / grp) * 6.283 + R() * 0.4, gr = rr(0.32, 0.60);
           const px = cx + Math.cos(ga) * gr, pz = cz + Math.sin(ga) * gr;
@@ -1822,7 +1830,8 @@ const WEST_HANGOUTS = [
   [106.79970, -6.24420, 32, 24], // Plaza Blok M, Blok M Square & MRT Blok M BCA
   [106.80170, -6.24440, 30, 22], // Little Tokyo Melawai & Jl. Melawai Raya
 ];
-for (const [lon, lat, cnt, rad] of WEST_HANGOUTS) {
+for (const [lon, lat, rawCnt, rad] of WEST_HANGOUTS) {
+  const cnt = _sPed(rawCnt);
   const [hx, hz] = toXZ(lon, lat);
   for (let k = 0, tries = 0; k < cnt && tries < cnt * 8; tries++) {
     const a = R() * 6.283, r = Math.sqrt(R()) * rad;
@@ -1847,7 +1856,8 @@ const NIGHT_HANGOUT_ZONES = [
   [106.82530, -6.18580, 20, 22], // Kuliner Malam Jl. Sabang (H. Agus Salim)
   [106.81240, -6.20820, 18, 20], // Kuliner Malam Bendungan Hilir
 ];
-for (const [lon, lat, cnt, rad] of NIGHT_HANGOUT_ZONES) {
+for (const [lon, lat, rawCnt, rad] of NIGHT_HANGOUT_ZONES) {
+  const cnt = _sPed(rawCnt);
   const [hx, hz] = toXZ(lon, lat);
   for (let k = 0, tries = 0; k < cnt && tries < cnt * 8; tries++) {
     const a = R() * 6.283, r = Math.sqrt(R()) * rad;
@@ -1865,7 +1875,10 @@ for (const [lon, lat, cnt, rad] of NIGHT_HANGOUT_ZONES) {
 }
 
 /* Gabungkan HSTAND (peron halte + shelter) & EXTRA_STAND (plaza/hub) — NOL duduk di udara! */
-const ALL_STAND = [...HSTAND, ...EXTRA_STAND];
+const _hStandStep = CFG.mobileUltra ? 5 : (CFG.mobileLite ? 3 : 1);
+const ALL_STAND = _hStandStep > 1
+  ? [...HSTAND.filter((_, idx) => idx % _hStandStep === 0), ...EXTRA_STAND]
+  : [...HSTAND, ...EXTRA_STAND];
 for (const entry of ALL_STAND) {
   const x = entry[0], y = entry[1], z = entry[2], yaw = entry[3];
   const deckId = entry.length >= 5 && typeof entry[4] === 'number' ? entry[4] : -1;
@@ -1890,6 +1903,22 @@ for (const entry of ALL_STAND) {
 /* Controller Event Real-Time Halte TransJakarta (Boarding/Alighting, Tap Turnstile, Skydeck, Petugas Halte) */
 const tjNpcCtrl = createTransJakartaNpcController(ctx, { inHalteDeck, reserveNearestSeat, releaseSeat, SEATS });
 tjNpcCtrl.spawnAttendants(PEDS);
+
+if (CFG.mobileLite) {
+  const maxMobilePeds = CFG.mobileUltra ? 650 : 1400;
+  if (PEDS.length > maxMobilePeds) {
+    const kept = [];
+    const stride = PEDS.length / maxMobilePeds;
+    for (let i = 0; i < maxMobilePeds; i++) {
+      const p = PEDS[Math.min(PEDS.length - 1, Math.floor(i * stride))];
+      p.id = i;
+      if (p.seatIdx >= 0 && SEATS[p.seatIdx]) SEATS[p.seatIdx].occ = i;
+      kept.push(p);
+    }
+    PEDS.length = 0;
+    for (let i = 0; i < kept.length; i++) PEDS.push(kept[i]);
+  }
+}
 
 /* O(k_visible) 256m Spatial Pedestrian Grid (eliminates 11,200-ped full-city scan every frame!) */
 const PED_TILE_SZ = 256;

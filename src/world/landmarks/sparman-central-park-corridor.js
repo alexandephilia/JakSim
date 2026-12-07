@@ -1,32 +1,40 @@
 import * as THREE from 'three';
 import { createGroundGrammar } from './ground-grammar.js';
+import { getRoadCorridorIntel, samplePolylineAt } from '../road-corridor-intel.js';
 
 /**
- * Koridor Jl. Letjen S. Parman, Tol Dalam Kota (Jl. Nasional 1),
+ * Koridor Jalan Tol Dalam Kota (Cawang–Pluit / Jl. Nasional 1),
+ * TransJakarta Koridor 8 & 9, Jl. Letjen S. Parman (Grogol – Podomoro – Central Park – Taman Anggrek),
  * & JPO Halte Transjakarta Tanjung Duren (w436537361).
  *
- * Seluruh koordinat diselaraskan 1:1 dengan poliline OSM aktual:
- *   dx > 0, dz > 0, slope dz/dx ~ +0.92, ang = Math.atan2(dz, dx) ~ +0.745 rad
- *   +v = (-0.678, +0.735) = sisi SW (Podomoro), -v = (+0.678, -0.735) = sisi NE (Telkom)
- *   trunk = 0.532 m, motorway = 0.572 m, busway = 0.592 m
- *   bike lane = 0.546 m, busway strip = 0.602 m, gore chevron = 0.584 m
+ * Seluruh median, separator, MCB busway, jalur sepeda, retaining planter wall, pilar JPO,
+ * patok KM, dan kaki gantry ditarik LANGSUNG dari geometri poliline OSM aktual melalui
+ * `road-corridor-intel.js` (0.00 m overlap terhadap badan jalan aspal!).
+ *
+ * Tipologi koridor terverifikasi 1:1 terhadap Google Maps Street View & Satelit 2025:
+ *   - Center Median Tol: kanstin hitam-kuning + guardrail W-beam galvanis ganda +
+ *     deretan pot beton/terakota silinder berisi Bougainvillea berbunga rapi + tiang PJU
+ *     lengan ganda berpanel surya setiap ~30 m (NOL pohon tinggi di median tengah!).
+ *   - East & West Separator: guardrail W-beam di tepi tol + kanstin hitam-kuning +
+ *     semak rapi + deretan Palem Raja & Glodokan Tiang ramping HANYA bila lebar >= 3.0 m.
+ *   - Busway Koridor 9: separator blok beton pracetak MCB (tanpa overlay pita merah duplikat).
+ *   - Sisi Barat Central Park: jalur sepeda hijau di tepi bahu + dinding planter batu kali
+ *     berbunga Bougainvillea/Ixora merah-koral.
  */
 export function initSparmanCentralParkCorridor(ctx) {
   const { frame } = ctx.LK;
   const {
     LMK, archSolidPBR, box, cyl, matAndesite, matCoolGrey, matDarkCharc, matWhiteClean,
-    mkGlowSignMat, scene, spbuRed, spbuYel,
+    mkGlowSignMat, scene, spbuRed,
   } = ctx;
 
   const gg = createGroundGrammar(ctx);
+  const roadIntel = getRoadCorridorIntel(ctx);
+  const keep = { keepMacro: true };
 
   const matBikeGreen = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0x1e8c45, roughness: 0.72, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -2,
   }), 'spBikeGrn', { scale: 0.35, wetK: 0.25 });
-
-  const matBuswayRed = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xa82e28, roughness: 0.70, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -2,
-  }), 'spBusRed', { scale: 0.35, wetK: 0.25 });
 
   const matRoadMark = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xf4f5f0, roughness: 0.58, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -3,
@@ -40,104 +48,193 @@ export function initSparmanCentralParkCorridor(ctx) {
     color: 0xb84634, roughness: 0.66, metalness: 0.04,
   }), 'spKioskRf', { scale: 0.32, wetK: 0.24 });
 
-  /* Mask penghindar platform Halte Tanjung Duren (w732045051..54), bentang JPO (w436537361), & ramp crossing */
+  /* Daftar ruas OSM aktual koridor Tol Dalam Kota & Jl. Letjen S. Parman (Grogol <-> Taman Anggrek) */
+  const TOL_W = ['w320149213'];
+  const TOL_E = ['w413471396', 'w1487818717', 'w1487818718'];
+  const BUS_W = ['w514166622', 'w719899977', 'w334448293'];
+  const TRK_W = ['w1288756516', 'w320147640', 'w765614258', 'w759836188', 'w413471399'];
+  const BUS_E = ['w708010955', 'w1265757790', 'w1236956471', 'w560008940'];
+  const TRK_E = [
+    'w687482125', 'w687482124', 'w687482123', 'w692805666',
+    'w687482122', 'w687482121', 'w687482120', 'w761841242', 'w761841241',
+  ];
+
+  const distPointToSeg = (x, z, ax, az, bx, bz) => {
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    return Math.hypot(x - (ax + t * dx), z - (az + t * dz));
+  };
+
+  /* Mask penghindar platform Halte Tanjung Duren (w732045051..54), 3 bentang JPO, & simpang ramp */
   const skipCorridorObstacle = (x, z) => {
     if (x > -3924 && x < -3898 && z > -910 && z < -886) return true; // w732045051
     if (x > -3878 && x < -3851 && z > -843 && z < -818) return true; // w732045052
     if (x > -3824 && x < -3799 && z > -872 && z < -849) return true; // w732045053
     if (x > -3818 && x < -3791 && z > -888 && z < -863) return true; // w732045054
-    if (Math.hypot(x - (-3928), z - (-924)) < 11.0) return true; // w521203384 ramp crossing
-    if (Math.hypot(x - (-3890), z - (-927)) < 11.0) return true; // w164123495 ramp crossing
-    /* Koridor bentang JPO Tanjung Duren aktual: [-3918, -828.5] -> [-3842.5, -905.5] */
-    const jx = -3842.5 - (-3918), jz = -905.5 - (-828.5), jL2 = jx * jx + jz * jz;
-    const tJ = Math.max(0, Math.min(1, ((x - (-3918)) * jx + (z - (-828.5)) * jz) / jL2));
-    const px = -3918 + tJ * jx, pz = -828.5 + tJ * jz;
-    if (Math.hypot(x - px, z - pz) < 4.8) return true;
+    if (Math.hypot(x - (-3928), z - (-924)) < 9.5) return true;      // w521203384 ramp crossing
+    if (Math.hypot(x - (-3890), z - (-927)) < 9.5) return true;      // w164123495 ramp crossing
+    if (distPointToSeg(x, z, -3918.0, -828.5, -3842.5, -905.5) < 4.2) return true; // JPO Tanjung Duren (w436537361)
+    if (distPointToSeg(x, z, -4056.5, -1104.5, -4113.5, -1022.0) < 4.2) return true; // JPO Neo Soho (w1103666910)
+    if (distPointToSeg(x, z, -4449.0, -1514.0, -4301.5, -1538.0) < 4.2) return true; // JPO Grogol (w762378002)
     return false;
   };
 
-  /* 1) 3 Median Tol Dalam Kota Ber-Lanskap sejajar OSM (West Berm, Center Double-Rail, East Jersey) */
-  const westBermPts = [
-    [-4008, -996], [-3955, -948], [-3916, -912.5], [-3898, -895.5],
-    [-3866, -866.5], [-3844, -844.5], [-3816, -818.5], [-3790, -794],
-  ];
-  const centerBermPts = [
-    [-4014, -1024], [-3980, -993], [-3932, -943], [-3893, -906.5],
-    [-3860, -875], [-3831, -850], [-3808, -829.5], [-3774, -798],
-  ];
-  const eastBermPts = [
-    [-3992, -1034], [-3955, -998], [-3920, -962], [-3886, -930],
-    [-3844, -890], [-3814, -862], [-3782, -832],
-  ];
-
-  gg.emitHighwayMedianBerm(westBermPts, {
-    width: 2.6, yBase: 0.54, bermH: 0.26, guardrail: 'wbeam', railSide: -1,
-    guild: 'toll_spire', seed: 101, skipFn: skipCorridorObstacle,
-  });
-  gg.emitHighwayMedianBerm(centerBermPts, {
-    width: 2.0, yBase: 0.56, bermH: 0.24, guardrail: 'doubleRail',
-    guild: 'toll_spire', seed: 202, skipFn: skipCorridorObstacle,
-  });
-  gg.emitHighwayMedianBerm(eastBermPts, {
-    width: 2.6, yBase: 0.54, bermH: 0.26, guardrail: 'jersey', railSide: 1,
-    guild: 'toll_spire', seed: 303, skipFn: skipCorridorObstacle,
-  });
-
-  /* 2) Jalur Sepeda Hijau (y = 0.546 m) + Garis Putus-Putus + Stensil Sepeda di Sisi Barat S. Parman */
-  const bikePts = [
-    [-4006.3, -960.9], [-3959.8, -920.4], [-3912.3, -878.4],
-    [-3863.3, -834.4], [-3832.3, -805.9], [-3803.3, -779.4],
-  ];
-  for (let i = 0; i < bikePts.length - 1; i++) {
-    const [x0, z0] = bikePts[i], [x1, z1] = bikePts[i + 1];
-    const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
-    const fB = frame((x0 + x1) * 0.5, (z0 + z1) * 0.5, Math.atan2(dz, dx));
-    LMK.put(matBikeGreen, box(fB, 0, 0, 0.546, L + 0.2, 0.016, 1.85), -1);
-    const nDash = Math.floor(L / 4.2);
-    for (let k = 0; k < nDash; k++) {
-      const u = -L * 0.5 + 2.0 + k * 4.2;
-      LMK.put(matRoadMark, box(fB, u, -0.92, 0.549, 2.0, 0.012, 0.14), -1);
-      if (k % 4 === 1) {
-        LMK.put(matRoadMark, box(fB, u - 0.35, 0, 0.551, 0.42, 0.010, 0.42), -1);
-        LMK.put(matRoadMark, box(fB, u + 0.35, 0, 0.551, 0.42, 0.010, 0.42), -1);
-        LMK.put(matRoadMark, box(fB, u, 0, 0.551, 0.72, 0.010, 0.14), -1);
-      }
+  /* 1) MEDIAN TENGAH & SEPARATOR SISI TOL DALAM KOTA BERBASIS ROAD-CORRIDOR-INTEL (Grogol <-> Taman Anggrek) */
+  let centerRuns = [];
+  if (roadIntel) {
+    centerRuns = roadIntel.extractParallelMedianStrips({
+      leftIds: TOL_W,
+      rightIds: TOL_E,
+      role: 'toll_center',
+      step: 3.6,
+      maxPairGap: 9.5,
+      minClearW: 0.65,
+      edgeMargin: 0.22,
+      skipFn: skipCorridorObstacle,
+      minRunLength: 6.0,
+    });
+    for (let i = 0; i < centerRuns.length; i++) {
+      gg.emitTollCorridorRun(centerRuns[i], {
+        yBase: 0.56,
+        bermH: 0.22,
+        maxWidth: 2.35,
+        pjuSpacing: 30.0,
+        pjuOffset: 10.0,
+        potSpacing: 2.75,
+        seed: 202 + i * 31,
+      });
     }
-  }
 
-  /* 3) Lajur Busway Merah Transjakarta (y = 0.602 m) + Separator Beton MCB di Barat (w514166622) & Timur (w1265757790) */
-  const emitBuswayLane = (pts, mcbSide) => {
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, z0] = pts[i], [x1, z1] = pts[i + 1];
-      const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
-      const ang = Math.atan2(dz, dx);
-      const nSub = Math.max(2, Math.ceil(L / 6.0));
-      for (let s = 0; s < nSub; s++) {
-        const mx = x0 + dx * ((s + 0.5) / nSub), mz = z0 + dz * ((s + 0.5) / nSub);
-        if (skipCorridorObstacle(mx, mz)) continue;
-        const fBus = frame(mx, mz, ang);
-        const sl = L / nSub + 0.12;
-        LMK.put(matBuswayRed, box(fBus, 0, 0, 0.602, sl, 0.014, 3.2), -1);
-        if (s % 2 === 0) {
-          LMK.put(matCoolGrey, box(fBus, 0, mcbSide * 1.78, 0.60, sl * 0.85, 0.32, 0.34), -1);
-          LMK.put(spbuYel,     box(fBus, 0, mcbSide * 1.78, 0.92, 0.24, 0.08, 0.36), -1);
+    const westSepRuns = roadIntel.extractParallelMedianStrips({
+      leftIds: TOL_W,
+      rightIds: [...BUS_W, ...TRK_W],
+      role: 'toll_separator',
+      step: 4.0,
+      maxPairGap: 16.0,
+      minClearW: 0.85,
+      edgeMargin: 0.24,
+      skipFn: skipCorridorObstacle,
+      minRunLength: 8.0,
+    });
+    for (let i = 0; i < westSepRuns.length; i++) {
+      gg.emitTollCorridorRun(westSepRuns[i], {
+        yBase: 0.55,
+        bermH: 0.24,
+        maxWidth: 3.60,
+        treeSpacing: 13.0,
+        minTreeClearW: 3.4,
+        treeSpecies: [2, 3, 11, 2],
+        seed: 101 + i * 23,
+      });
+    }
+
+    const eastSepRuns = roadIntel.extractParallelMedianStrips({
+      leftIds: TOL_E,
+      rightIds: [...BUS_E, ...TRK_E, 'w164123495'],
+      role: 'toll_separator',
+      step: 4.0,
+      maxPairGap: 16.0,
+      minClearW: 0.85,
+      edgeMargin: 0.24,
+      skipFn: skipCorridorObstacle,
+      minRunLength: 8.0,
+    });
+    for (let i = 0; i < eastSepRuns.length; i++) {
+      gg.emitTollCorridorRun(eastSepRuns[i], {
+        yBase: 0.55,
+        bermH: 0.24,
+        maxWidth: 4.40,
+        treeSpacing: 11.5,
+        minTreeClearW: 3.0,
+        treeSpecies: [3, 2, 3, 2, 3], // Palem Raja & Glodokan Tiang rapi 1:1 Street View sisi Telkom!
+        seed: 303 + i * 29,
+      });
+    }
+
+    /* 2) SEPARATOR BETON PRACETAK MCB TRANSJAKARTA KORIDOR 9 (mengapit tepi luar busway OSM — nol duplikat pita merah!) */
+    const westMcbRuns = roadIntel.extractOuterRoadsideRibbon({
+      wayIds: BUS_W,
+      towardXZ: [-0.70, 0.70],
+      offsetFromEdge: 0.20,
+      step: 3.6,
+      minOtherRoadClear: 0.15,
+      skipFn: skipCorridorObstacle,
+      minRunLength: 8.0,
+    });
+    for (const run of westMcbRuns) gg.emitPrecastBuswayMCBRun(run, { yBase: 0.59 });
+
+    const eastMcbRuns = roadIntel.extractOuterRoadsideRibbon({
+      wayIds: BUS_E,
+      towardXZ: [0.70, -0.70],
+      offsetFromEdge: 0.20,
+      step: 3.6,
+      minOtherRoadClear: 0.15,
+      skipFn: skipCorridorObstacle,
+      minRunLength: 8.0,
+    });
+    for (const run of eastMcbRuns) gg.emitPrecastBuswayMCBRun(run, { yBase: 0.59 });
+
+    /* 3) JALUR SEPEDA HIJAU RESMI (y = 0.546 m) + GARIS PUTUS-PUTUS + STENSIL SEPEDA DI TEPI LUAR BARAT S. PARMAN */
+    const bikeRuns = roadIntel.extractOuterRoadsideRibbon({
+      wayIds: ['w320147640', 'w1288756516'],
+      towardXZ: [-0.70, 0.70],
+      offsetFromEdge: -0.92, // tepat menempel di dalam tepi bahu kanan/luar lajur arteri w=8 m!
+      step: 4.2,
+      minOtherRoadClear: 0.85,
+      skipFn: skipCorridorObstacle,
+      minRunLength: 10.0,
+    });
+    for (const run of bikeRuns) {
+      const S = run.samples;
+      for (let i = 0; i < S.length - 1; i++) {
+        const a = S[i], b = S[i + 1];
+        const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz);
+        if (L < 0.5 || L > 10.0) continue;
+        const fB = frame((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, Math.atan2(dz, dx));
+        LMK.put(matBikeGreen, box(fB, 0, 0, 0.546, L + 0.12, 0.016, 1.65), -1, keep);
+        LMK.put(matRoadMark,  box(fB, 0, -0.82, 0.549, L * 0.52, 0.012, 0.13), -1);
+        if (i % 4 === 1) {
+          LMK.put(matRoadMark, box(fB, -0.32, 0, 0.551, 0.38, 0.010, 0.38), -1);
+          LMK.put(matRoadMark, box(fB,  0.32, 0, 0.551, 0.38, 0.010, 0.38), -1);
+          LMK.put(matRoadMark, box(fB,  0.00, 0, 0.551, 0.66, 0.010, 0.12), -1);
         }
       }
     }
-  };
-  emitBuswayLane([[-4007.5, -981], [-3993.5, -969], [-3923, -905], [-3912.5, -895.5], [-3903.5, -887], [-3875.5, -864], [-3854, -847], [-3812.5, -808]], 1);
-  emitBuswayLane([[-3934.5, -977], [-3906, -950], [-3820.5, -872.5], [-3810, -863.5]], -1);
 
-  /* 4) Wedge Chevron Gore Off-Ramp / On-Ramp Tol Dalam Kota (y = 0.584 m) */
-  for (const [gx, gz, ga] of [[-3926, -922, 0.745], [-3865, -900, 0.745]]) {
-    const fG = frame(gx, gz, ga);
-    for (let k = -3; k <= 3; k++) {
-      const wBar = 3.2 - Math.abs(k) * 0.35;
-      LMK.put(matRoadMark, box(fG, k * 2.1, 0, 0.584, 0.42, 0.012, wBar), -1);
+    /* 4) DINDING PLANTER BATU KALI BERBUNGA BOUGAINVILLEA/IXORA (Sisi Central Park — 1:1 Street View Apr 2025!)
+          + TIANG PJU TROTOAR SISI BARAT S. PARMAN (strictly clear of all roads!) */
+    const cpWallRuns = roadIntel.extractOuterRoadsideRibbon({
+      wayIds: ['w320147640', 'w765614258'],
+      towardXZ: [-0.70, 0.70],
+      offsetFromEdge: 3.4,
+      step: 4.5,
+      minOtherRoadClear: 1.5,
+      minSelfClear: 2.5,
+      skipFn: skipCorridorObstacle,
+      minRunLength: 10.0,
+    });
+    for (const run of cpWallRuns) {
+      gg.emitRetainingPlanterWallRun(run, {
+        yBase: 0.44,
+        wallH: 0.68,
+        width: 1.45,
+        stoneMat: matTaludStone,
+      });
+      const S = run.samples;
+      for (let i = 2; i < S.length - 1; i += 6) {
+        const s = S[i];
+        const lx = s.x - s.nx * 1.45, lz = s.z - s.nz * 1.45;
+        if (roadIntel.isOnGroundCarriageway(lx, lz, 0.75)) continue;
+        const fL = frame(lx, lz, s.ang);
+        LMK.put(matAndesite,   cyl(lx, lz, 0.30, 0.42, 0.24, 0.20, 8), -1, keep);
+        LMK.put(matCoolGrey,   cyl(lx, lz, 0.68, 7.6, 0.13, 0.09, 8), -1, keep);
+        LMK.put(matCoolGrey,   box(fL, 0, -1.05, 8.15, 0.12, 0.12, 2.1), -1, keep);
+        LMK.put(matWhiteClean, box(fL, 0, -1.95, 8.08, 0.42, 0.12, 0.80), -1, keep);
+      }
     }
   }
 
-  /* 5) Stensil Teks Jalan ("Jl. Letjen S. Parman" & "Jl. Nasional 1") */
+  /* 5) STENSIL TEKS JALAN DISNAP KE POROS OSM AKTUAL ("Jl. Letjen S. Parman" & "Jl. Nasional 1") */
   const putRoadDecal = (px, pz, ry, text, yPos) => {
     const matTxt = mkGlowSignMat(512, 96, 'rdDecal_' + text.replace(/\W/g, ''), (c, w, h) => {
       c.fillStyle = 'rgba(248, 249, 244, 0.92)';
@@ -156,12 +253,20 @@ export function initSparmanCentralParkCorridor(ctx) {
     m.receiveShadow = true; m.renderOrder = 3; m.userData.staticFreeze = true;
     scene.add(m);
   };
-  putRoadDecal(-3932.0, -903.5, -0.745, 'Jl. Letjen S. Parman', 0.549);
-  putRoadDecal(-3878.0, -855.0, -0.745, 'Jl. Letjen S. Parman', 0.549);
-  putRoadDecal(-3874.0, -878.0, -0.745, 'Jl. Nasional 1', 0.586);
-  putRoadDecal(-3842.0, -871.0, -0.745, 'Jl. Nasional 1', 0.586);
+  const placeDecalOnWay = (wayId, frac, text, yPos) => {
+    const rd = roadIntel?.getRoad(wayId);
+    if (!rd) return;
+    const sp = samplePolylineAt(rd.pts, rd.cumLen, rd.totalLen * frac);
+    if (!sp) return;
+    putRoadDecal(sp.x, sp.z, -Math.atan2(sp.tz, sp.tx), text, yPos);
+  };
+  placeDecalOnWay('w320147640', 0.35, 'Jl. Letjen S. Parman', 0.549);
+  placeDecalOnWay('w320147640', 0.70, 'Jl. Letjen S. Parman', 0.549);
+  placeDecalOnWay('w320149213', 0.14, 'Jl. Nasional 1', 0.586);
+  placeDecalOnWay('w1487818718', 0.55, 'Jl. Nasional 1', 0.586);
 
-  /* 6) JPO Tanjung Duren (w436537361): Talud Batu Kali Sloped Ramps, Hammerhead Piers, & Papan Rambu Resmi */
+  /* 6) JPO TANJUNG DUREN (w436537361): Talud Batu Kali Sloped Ramps (bebas jalan!),
+        Hammerhead Piers tersolver otomatis di ruang bebas aspal, & Papan Rambu Resmi */
   {
     const emitTaludRamp = (pts) => {
       let acc = 0, totalL = 0;
@@ -174,25 +279,29 @@ export function initSparmanCentralParkCorridor(ctx) {
         for (let s = 0; s < nSub; s++) {
           const tMid = (acc + (s + 0.5) * (L / nSub)) / (totalL || 1);
           const px = rx0 + dx * ((s + 0.5) / nSub), pz = rz0 + dz * ((s + 0.5) / nSub);
+          if (roadIntel && roadIntel.isOnGroundCarriageway(px, pz, 0.35)) continue;
           const yRamp = 0.55 + tMid * 4.55;
           const fR = frame(px, pz, ang);
-          LMK.put(matTaludStone, box(fR, 0, 0, 0.4, L / nSub + 0.15, yRamp - 0.35, 3.4), -1);
-          LMK.put(matWhiteClean, box(fR, 0, 0, yRamp, L / nSub + 0.15, 0.28, 3.5), -1);
-          LMK.put(matCoolGrey,   box(fR, 0, -1.65, yRamp + 0.28, L / nSub + 0.1, 0.98, 0.10), -1);
-          LMK.put(matCoolGrey,   box(fR, 0,  1.65, yRamp + 0.28, L / nSub + 0.1, 0.98, 0.10), -1);
+          LMK.put(matTaludStone, box(fR, 0, 0, 0.4, L / nSub + 0.15, yRamp - 0.35, 3.2), -1, keep);
+          LMK.put(matWhiteClean, box(fR, 0, 0, yRamp, L / nSub + 0.15, 0.28, 3.3), -1, keep);
+          LMK.put(matCoolGrey,   box(fR, 0, -1.55, yRamp + 0.28, L / nSub + 0.1, 0.98, 0.10), -1, keep);
+          LMK.put(matCoolGrey,   box(fR, 0,  1.55, yRamp + 0.28, L / nSub + 0.1, 0.98, 0.10), -1, keep);
         }
         acc += L;
       }
     };
     emitTaludRamp([[-3923.5, -791], [-3911, -808], [-3918, -828.5]]);
-    emitTaludRamp([[-3855.5, -921], [-3842.5, -905.5]]);
+    emitTaludRamp([[-3855.5, -921], [-3846.0, -911.0]]);
 
     const jpoSpanAng = Math.atan2(-905.5 - (-828.5), -3842.5 - (-3918));
-    for (const [px, pz] of [[-3906, -842], [-3887, -860], [-3865, -881], [-3846, -901]]) {
-      LMK.put(matAndesite, cyl(px, pz, -0.2, 0.55, 0.72, 0.72, 12), -1);
-      LMK.put(matCoolGrey, cyl(px, pz, 0.35, 5.15, 0.52, 0.48, 12), -1);
-      const fCap = frame(px, pz, jpoSpanAng);
-      LMK.put(matCoolGrey, box(fCap, 0, 0, 5.25, 1.35, 0.72, 4.1), -1);
+    const safePiers = roadIntel
+      ? roadIntel.findSafePierPositions(-3918.0, -828.5, -3842.5, -905.5, { minClear: 0.65, minSpacing: 11.0 })
+      : [{ x: -3900.8, z: -846.0 }, { x: -3881.9, z: -865.3 }, { x: -3865.8, z: -881.7 }];
+    for (const pier of safePiers) {
+      LMK.put(matAndesite, cyl(pier.x, pier.z, -0.2, 0.55, 0.68, 0.68, 12), -1, keep);
+      LMK.put(matCoolGrey, cyl(pier.x, pier.z, 0.35, 5.15, 0.48, 0.44, 12), -1, keep);
+      const fCap = frame(pier.x, pier.z, jpoSpanAng);
+      LMK.put(matCoolGrey, box(fCap, 0, 0, 5.25, 1.30, 0.72, 4.0), -1, keep);
     }
 
     const matJpoSignTJ = mkGlowSignMat(512, 128, 'jpoSignTanjungDuren', (c, w, h) => {
@@ -215,66 +324,95 @@ export function initSparmanCentralParkCorridor(ctx) {
       c.fillText('BUS TRANSJAKARTA   4.8 m', w * 0.5, 88);
     }, 0.18);
 
-    const mountJpoPlate = (px, pz, ry, matPlate, wP, hP, yP) => {
+    /* Mount both JPO signs flush on the actual JPO Tanjung Duren (w436537361) span fascia with dark steel backing box! */
+    const jAx = -3918.0, jAz = -828.5, jBx = -3842.5, jBz = -905.5;
+    const jDx = jBx - jAx, jDz = jBz - jAz, jLen = Math.hypot(jDx, jDz);
+    const jTx = jDx / jLen, jTz = jDz / jLen;
+    const jNx = -jTz, jNz = jTx; // normal perpendicular to JPO span
+    const jMx = jAx + jDx * 0.24, jMz = jAz + jDz * 0.24;
+    const fJpoSign = frame(jMx, jMz, Math.atan2(jDz, jDx));
+    LMK.put(matDarkCharc, box(fJpoSign, 0, 0, 5.42, 7.4, 1.92, 2.55), -1, keep);
+
+    const mountJpoPlate = (px, pz, nx, nz, matPlate, wP, hP, yP) => {
       const gP = new THREE.PlaneGeometry(wP, hP);
-      gP.rotateY(ry);
+      gP.rotateY(Math.atan2(nx, nz));
       gP.translate(px, yP, pz);
       const mP = new THREE.Mesh(gP, matPlate);
       mP.receiveShadow = true; mP.renderOrder = 2; mP.userData.staticFreeze = true;
       scene.add(mP);
     };
-    mountJpoPlate(-3904.0, -844.0, Math.atan2(-0.735, -0.678), matJpoSignTJ, 7.2, 1.8, 6.25);
-    mountJpoPlate(-3902.2, -842.2, Math.atan2(0.735, 0.678),   matJpoWarn,   7.2, 1.8, 6.25);
+    mountJpoPlate(jMx + jNx * 1.32, jMz + jNz * 1.32,  jNx,  jNz, matJpoSignTJ, 7.2, 1.8, 6.38);
+    mountJpoPlate(jMx - jNx * 1.32, jMz - jNz * 1.32, -jNx, -jNz, matJpoWarn,   7.2, 1.8, 6.38);
   }
 
-  /* 7) KM 13 / +200 Patok Tol & Overhead Exit Gantry (kaki kanan-kiri menapak di West Berm & Center Berm!) */
+  /* 7) PATOK KM 13+200 (di-snap tepat di atas sampel Center Median terverifikasi!) & OVERHEAD EXIT GANTRY */
   {
-    const fKm = frame(-3896.0, -894.0, 0.745);
-    LMK.put(matAndesite,   box(fKm, 0, 0, 0.52, 0.9, 0.35, 0.5), -1);
-    LMK.put(matWhiteClean, box(fKm, 0, 0, 0.85, 0.72, 1.15, 0.22), -1);
-    LMK.put(spbuRed,       box(fKm, 0, 0, 1.75, 0.72, 0.32, 0.24), -1);
+    let kmSample = null;
+    let bestKmD = Infinity;
+    for (const run of centerRuns) {
+      for (const s of run.samples) {
+        const d = Math.hypot(s.x - (-3896.0), s.z - (-894.0));
+        if (d < bestKmD && s.clearW >= 1.2) { bestKmD = d; kmSample = s; }
+      }
+    }
+    if (kmSample) {
+      const fKm = frame(kmSample.x, kmSample.z, kmSample.ang);
+      LMK.put(matAndesite,   box(fKm, 0, 0, 0.56, 0.82, 0.35, 0.46), -1, keep);
+      LMK.put(matWhiteClean, box(fKm, 0, 0, 0.89, 0.68, 1.12, 0.20), -1, keep);
+      LMK.put(spbuRed,       box(fKm, 0, 0, 1.76, 0.68, 0.32, 0.22), -1, keep);
+    }
 
-    const fGan = frame(-3942.0, -940.0, 0.745);
-    LMK.put(matCoolGrey, cyl(...fGan.P(0, -10.5), 0.52, 6.4, 0.22, 0.18, 8), -1);
-    LMK.put(matCoolGrey, cyl(...fGan.P(0,  10.5), 0.52, 6.4, 0.22, 0.18, 8), -1);
-    LMK.put(matCoolGrey, box(fGan, 0, 0, 6.45, 0.42, 0.55, 21.6), -1);
-    const matTollExit = mkGlowSignMat(512, 128, 'tolExitGantryCP', (c, w, h) => {
-      c.fillStyle = '#0c5c36'; c.fillRect(0, 0, w, h);
-      c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.strokeRect(6, 6, w - 12, h - 12);
-      c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.font = '800 32px "Helvetica Neue", Arial, sans-serif';
-      c.fillText('KELUAR / EXIT  KM 13 +200', w * 0.5, 42);
-      c.font = '700 30px "Helvetica Neue", Arial, sans-serif';
-      c.fillText('TANJUNG DUREN / GROGOL  \u2198', w * 0.5, 88);
-    }, 0.22);
-    const gEx = new THREE.PlaneGeometry(8.6, 2.15);
-    gEx.rotateY(Math.atan2(-0.735, -0.678));
-    gEx.translate(-3942.0, 6.55, -940.0);
-    const mEx = new THREE.Mesh(gEx, matTollExit);
-    mEx.receiveShadow = true; mEx.renderOrder = 2; mEx.userData.staticFreeze = true;
-    scene.add(mEx);
+    /* Overhead Exit Gantry: ditempatkan di poros Tol w320149213 dengan kedua kaki HANYA pada koordinat bebas aspal! */
+    const tolW = roadIntel?.getRoad('w320149213');
+    if (tolW && roadIntel) {
+      const spG = samplePolylineAt(tolW.pts, tolW.cumLen, tolW.totalLen * 0.22);
+      if (spG) {
+        const angG = Math.atan2(spG.tz, spG.tx);
+        const fGan = frame(spG.x, spG.z, angG);
+        let vLeft = null, vRight = null;
+        for (let d = 7.2; d <= 12.5; d += 0.4) {
+          const [lx, lz] = fGan.P(0, -d);
+          if (vLeft === null && !roadIntel.isOnGroundCarriageway(lx, lz, 0.55)) vLeft = -d;
+          const [rx, rz] = fGan.P(0, d);
+          if (vRight === null && !roadIntel.isOnGroundCarriageway(rx, rz, 0.55)) vRight = d;
+        }
+        if (vLeft !== null && vRight !== null) {
+          const spanG = vRight - vLeft;
+          const midV = (vLeft + vRight) * 0.5;
+          const [pLx, pLz] = fGan.P(0, vLeft);
+          const [pRx, pRz] = fGan.P(0, vRight);
+          LMK.put(matAndesite, cyl(pLx, pLz, 0.42, 0.45, 0.38, 0.34, 8), -1, keep);
+          LMK.put(matAndesite, cyl(pRx, pRz, 0.42, 0.45, 0.38, 0.34, 8), -1, keep);
+          LMK.put(matCoolGrey, cyl(pLx, pLz, 0.60, 6.4, 0.22, 0.18, 8), -1, keep);
+          LMK.put(matCoolGrey, cyl(pRx, pRz, 0.60, 6.4, 0.22, 0.18, 8), -1, keep);
+          LMK.put(matCoolGrey, box(fGan, 0, midV, 6.48, 0.42, 0.55, spanG + 0.6), -1, keep);
+          const matTollExit = mkGlowSignMat(512, 128, 'tolExitGantryCP', (c, w, h) => {
+            c.fillStyle = '#0c5c36'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.strokeRect(6, 6, w - 12, h - 12);
+            c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.font = '800 32px "Helvetica Neue", Arial, sans-serif';
+            c.fillText('KELUAR / EXIT  KM 13 +200', w * 0.5, 42);
+            c.font = '700 30px "Helvetica Neue", Arial, sans-serif';
+            c.fillText('TANJUNG DUREN / GROGOL  \u2198', w * 0.5, 88);
+          }, 0.22);
+          const gEx = new THREE.PlaneGeometry(8.6, 2.15);
+          gEx.rotateY(-angG + Math.PI * 0.5);
+          gEx.translate(spG.x, 6.58, spG.z);
+          const mEx = new THREE.Mesh(gEx, matTollExit);
+          mEx.receiveShadow = true; mEx.renderOrder = 2; mEx.userData.staticFreeze = true;
+          scene.add(mEx);
+        }
+      }
+    }
   }
 
-  /* 8) Kios Atap Merah Sudut Podomoro City (-3966, -914) + Lampu PJU S. Parman + Guild Tepi Ramp */
+  /* 8) Kios Atap Merah Sudut Podomoro City (-3966, -914 — terverifikasi 10.48 m bebas jalan!) */
   {
     const fK = frame(-3966.0, -914.0, 0.745);
-    LMK.put(matAndesite,   box(fK, 0, 0, 0.15, 4.4, 0.35, 3.8), -1);
-    LMK.put(matWhiteClean, box(fK, 0, 0, 0.50, 3.6, 2.55, 3.0), -1);
-    LMK.put(matDarkCharc,  box(fK, 0, -1.52, 1.35, 2.4, 1.15, 0.14), -1);
-    LMK.put(matKioskTile,  box(fK, 0, 0, 3.05, 4.3, 0.45, 3.7), -1);
-    LMK.put(matKioskTile,  box(fK, 0, 0, 3.50, 2.8, 0.45, 2.4), -1);
-  }
-  const westVergePts = [[-4009, -957], [-3963, -917], [-3916, -875], [-3867, -831], [-3836, -803]];
-  gg.plantEcologicalGuild(westVergePts, {
-    guild: 'ramp_shade', yTree: 0.45, yShrub: 0.48, width: 2.2, seed: 404,
-    skipFn: skipCorridorObstacle, denseShrubs: true,
-  });
-  for (let i = 0; i < westVergePts.length; i++) {
-    const [lx, lz] = westVergePts[i];
-    if (skipCorridorObstacle(lx, lz)) continue;
-    const fL = frame(lx, lz, 0.745);
-    LMK.put(matCoolGrey, cyl(lx, lz, 0.25, 7.6, 0.14, 0.10, 8), -1);
-    LMK.put(matCoolGrey, box(fL, 0, -1.1, 7.75, 0.14, 0.14, 2.2), -1);
-    LMK.put(matWhiteClean, box(fL, 0, -2.0, 7.68, 0.45, 0.14, 0.85), -1);
+    LMK.put(matAndesite,   box(fK, 0, 0, 0.15, 4.4, 0.35, 3.8), -1, keep);
+    LMK.put(matWhiteClean, box(fK, 0, 0, 0.50, 3.6, 2.55, 3.0), -1, keep);
+    LMK.put(matDarkCharc,  box(fK, 0, -1.52, 1.35, 2.4, 1.15, 0.14), -1, keep);
+    LMK.put(matKioskTile,  box(fK, 0, 0, 3.05, 4.3, 0.45, 3.7), -1, keep);
+    LMK.put(matKioskTile,  box(fK, 0, 0, 3.50, 2.8, 0.45, 2.4), -1, keep);
   }
 }

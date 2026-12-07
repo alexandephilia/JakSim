@@ -34,6 +34,7 @@ function probeWebGL2() {
   let colorBufferFloat = false;
   let colorBufferHalfFloat = false;
   let floatLinear = false;
+  let halfFloatLinear = false;
   let hasTimerQuery = false;
 
   try {
@@ -52,6 +53,7 @@ function probeWebGL2() {
         colorBufferFloat = !!g.getExtension('EXT_color_buffer_float');
         colorBufferHalfFloat = !!g.getExtension('EXT_color_buffer_half_float') || colorBufferFloat;
         floatLinear = !!g.getExtension('OES_texture_float_linear');
+        halfFloatLinear = !!g.getExtension('OES_texture_half_float_linear') || true;
         // Safe EXT_disjoint_timer_query_webgl2 probe (isolated so Safari/Firefox/SwiftShader never throw or abort probe)
         try {
           const tq = g.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -78,7 +80,7 @@ function probeWebGL2() {
     // Fallback to conservative probe defaults
   }
 
-  return { raw, mts, maxUnits, max3D, maxSamples, colorBufferFloat, colorBufferHalfFloat, floatLinear, hasTimerQuery };
+  return { raw, mts, maxUnits, max3D, maxSamples, colorBufferFloat, colorBufferHalfFloat, floatLinear, halfFloatLinear, hasTimerQuery };
 }
 
 export function detectHardware() {
@@ -165,12 +167,23 @@ export function detectHardware() {
     tier = Math.max(minTier, Math.min(capTier, baseTier + saved.adj));
   }
 
+  const qMobile = (_qs.get('mobile') || '').toLowerCase();
+  const isMobileSim = qMobile === '1' || qMobile === 'true' || qMobile === 'iphone' || qMobile === 'lite' || qMobile === 'ultra';
+  const isMobileSimUltra = qMobile === 'lite' || qMobile === 'ultra';
+
+  if (isMobileSim) {
+    tier = isMobileSimUltra ? 0 : 1;
+    profile = isMobileSimUltra ? 'mobile-sim-ultra' : 'mobile-sim';
+  }
+
   const qTier = _qs.get('tier');
   if (qTier !== null && /^[0-3]$/.test(qTier)) {
     tier = Number(qTier);
   }
 
-  const timerQuery = !isSoftware && gl.hasTimerQuery;
+  const timerQuery = !isSoftware && !isMobileSim && gl.hasTimerQuery;
+  const mobileLite = Boolean(IS_IOS || IS_ANDROID || IS_PHONE || isMobileSim);
+  const mobileUltra = Boolean(isMobileSimUltra || (mobileLite && (tier === 0 || (memGB > 0 && memGB <= 4) || isLowMobileGPU || gl.mts < 8192)));
 
   const gpu = {
     raw: gl.raw || 'unknown',
@@ -181,6 +194,7 @@ export function detectHardware() {
     colorBufferFloat: gl.colorBufferFloat,
     colorBufferHalfFloat: gl.colorBufferHalfFloat,
     floatLinear: gl.floatLinear,
+    halfFloatLinear: gl.halfFloatLinear,
     hasTimerQuery: timerQuery,
     timerQuery,
     cores,
@@ -190,6 +204,9 @@ export function detectHardware() {
     isIPhone: IS_IPHONE,
     isIPad: IS_IPAD,
     isAndroid: IS_ANDROID,
+    isMobileSim,
+    mobileLite,
+    mobileUltra,
     isApple: isAppleSilicon || IS_IOS,
     isAppleProMax,
     isSoftware,
@@ -244,58 +261,80 @@ export function createConfig(gpu) {
   const T3 = (a, b, c) => (gpu.tier <= 0 ? a : gpu.tier === 1 ? b : c);
   const T4 = (a, b, c, d) => [a, b, c, d][gpu.tier];
 
-  // Balanced Retina DPR cap: crisp with TAA + CAS sharpen while slashing 25-35% fillrate & thermal load on Apple Silicon / laptops
-  const dprCap = gpu.isIPhone
-    ? (gpu.tier >= 1 ? 1.25 : 1.00)
-    : gpu.isAndroid
-      ? (gpu.tier >= 1 ? 1.20 : 1.00)
+  const mobileLite = Boolean(gpu.mobileLite);
+  const mobileUltra = Boolean(gpu.mobileUltra);
+  const mobileShader = Boolean(mobileLite || gpu.maxUnits < 16);
+  const fastMobile = Boolean(mobileLite || (MOBILE && gpu.tier === 0));
+
+  // Balanced Retina DPR cap: crisp desktop TAA + lean mobile fillrate (saves ~40-60% VRAM/BW on iPhone 3x & Android!)
+  const dprCap = mobileUltra
+    ? 1.00
+    : mobileLite
+      ? (gpu.isIPad ? 1.20 : (gpu.isIPhone || gpu.isMobileSim ? 1.15 : 1.05))
       : T4(1.00, 1.15, 1.30, 1.40);
 
   const qDpr = parseFloat(_qs.get('dpr') || '0');
   const dprMax = qDpr > 0 ? Math.min(2, qDpr) : dprCap;
 
-  const isLowRamMobile = gpu.isIOS || gpu.isAndroid;
-  const fastMobile = Boolean(MOBILE && gpu.tier === 0);
+  const isLowRamMobile = mobileLite || gpu.isIOS || gpu.isAndroid;
 
   return {
     T3,
     T4,
     fastMobile,
+    mobileLite,
+    mobileUltra,
+    mobileShader,
     pitch: Math.atan(1 / Math.SQRT2),
     frustumH: 900,
     zoom: { min: 0.18, max: 36, start: 1.5 },
     start: [106.82714, -6.17539],
     yaw: Math.PI / 4,
     hour: 7 + 41 / 60,
-    shadow: T4(1536, 2048, 2048, 3072),
-    dynShadow: T4(512, 512, 768, 1024),
-    cityShadow: T4(1024, 1536, 2048, 2048),
-    dynEvery: T4(4, 3, 3, 3),
+    shadow: mobileLite ? (mobileUltra ? 1024 : (gpu.isIPad ? 1536 : 1024)) : T4(1536, 2048, 2048, 3072),
+    dynShadow: mobileLite ? 0 : T4(512, 512, 768, 1024),
+    cityShadow: mobileLite ? 0 : T4(1024, 1536, 2048, 2048),
+    dynEvery: mobileLite ? 6 : T4(4, 3, 3, 3),
     taa: !fastMobile && !_qs.has('notaa'),
-    msaa: fastMobile ? 2 : (_qs.has('notaa') ? T4(0, 2, 2, 2) : 0),
-    bloomMips: T4(3, 3, 4, 4),
-    gtaoSamples: T4(0, 4, 5, 6),
+    msaa: mobileLite ? 0 : (fastMobile ? 2 : (_qs.has('notaa') ? T4(0, 2, 2, 2) : 0)),
+    bloomMips: mobileUltra ? 0 : (mobileLite ? 2 : T4(3, 3, 4, 4)),
+    bokeh: !mobileLite,
+    gtaoSamples: mobileLite ? 0 : T4(0, 4, 5, 6),
     dprMax,
     dpr: Math.min(window.devicePixelRatio || 1, dprMax),
     ao: fastMobile ? false : (gpu.tier >= 1 && !gpu.isSoftware),
     vol: fastMobile ? false : !gpu.isSoftware,
-    volN: T4(6, 8, 10, 12),
-    volScale: T4(0.25, 0.30, 0.34, 0.38),
-    cloudScale: T4(0.32, 0.40, 0.42, 0.46),
-    cloudSteps: T4(24, 28, 32, 36),
+    volN: mobileLite ? 0 : T4(6, 8, 10, 12),
+    volScale: mobileLite ? 0.22 : T4(0.25, 0.30, 0.34, 0.38),
+    cloudScale: mobileUltra ? 0.22 : (mobileLite ? 0.28 : T4(0.32, 0.40, 0.42, 0.46)),
+    cirrusScale: mobileUltra ? 0.20 : (mobileLite ? 0.25 : 0.33),
+    cloudSteps: mobileUltra ? 18 : (mobileLite ? 22 : T4(24, 28, 32, 36)),
     cloudMaxPerPx: T4(2, 2, 2, 2),
-    cloudShadowSteps: T4(1, 1, 1, 2),
-    cirrusLayers: T4(1, 1, 1, 2),
-    surfCell: (isLowRamMobile && gpu.tier <= 1) ? 4 : 2,
-    bakeMaxRes: isLowRamMobile ? 1024 : T4(1024, 1536, 2048, 2048),
-    lodK: T4(0.62, 0.82, 0.94, 1.0),
-    atlas: T4(384, 512, 640, 768),
+    cloudShadowSteps: mobileLite ? 1 : T4(1, 1, 1, 2),
+    cirrusLayers: mobileLite ? 1 : T4(1, 1, 1, 2),
+    surfCell: mobileUltra ? 8 : (mobileLite ? 6 : ((isLowRamMobile && gpu.tier <= 1) ? 4 : 2)),
+    bakeMaxRes: mobileUltra ? 512 : (mobileLite ? 768 : (isLowRamMobile ? 1024 : T4(1024, 1536, 2048, 2048))),
+    bakeDownsample: mobileUltra ? 4 : (mobileLite ? 2 : 1),
+    maxLogoDim: mobileUltra ? 96 : (mobileLite ? 128 : 512),
+    lodK: mobileUltra ? 0.55 : (mobileLite ? 0.72 : T4(0.62, 0.82, 0.94, 1.0)),
+    atlas: mobileUltra ? 128 : (mobileLite ? 192 : T4(384, 512, 640, 768)),
     wind: [0.86, 0.5, 1.0],
-    leaves: T4(24, 34, 42, 48),
-    falling: T4(80, 180, 260, 340),
-    grass: T4(3500, 7500, 11000, 15000),
-    birds: T4(24, 42, 60, 72),
-    traffic: {
+    leaves: mobileUltra ? 12 : (mobileLite ? 18 : T4(24, 34, 42, 48)),
+    falling: mobileUltra ? 24 : (mobileLite ? 48 : T4(80, 180, 260, 340)),
+    grass: mobileUltra ? 900 : (mobileLite ? 1800 : T4(3500, 7500, 11000, 15000)),
+    birds: mobileUltra ? 8 : (mobileLite ? 16 : T4(24, 42, 60, 72)),
+    traffic: mobileLite ? {
+      car: mobileUltra ? 360 : 680,
+      taxi: mobileUltra ? 60 : 120,
+      boxvan: mobileUltra ? 36 : 70,
+      truck: mobileUltra ? 28 : 56,
+      container: mobileUltra ? 18 : 36,
+      moto: mobileUltra ? 450 : 880,
+      bus: mobileUltra ? 60 : 110,
+      coach: mobileUltra ? 20 : 40,
+      bajaj: mobileUltra ? 30 : 56,
+      mikro: mobileUltra ? 30 : 60,
+    } : {
       car: T4(1500, 2300, 3100, 3800),
       taxi: T4(240, 380, 500, 620),
       boxvan: T4(140, 220, 300, 360),
@@ -307,9 +346,9 @@ export function createConfig(gpu) {
       bajaj: T4(100, 160, 210, 260),
       mikro: T4(110, 175, 235, 285),
     },
-    peds: T4(700, 1400, 2100, 2700),
+    peds: mobileUltra ? 200 : (mobileLite ? 400 : T4(700, 1400, 2100, 2700)),
     cam: { smooth: 7.5 },
     tilt: { band: 0.145, maxPx: 17 },
-    fpsCap: gpu.isSoftware ? 30 : 60,
+    fpsCap: (gpu.isSoftware || mobileUltra) ? 30 : 60,
   };
 }

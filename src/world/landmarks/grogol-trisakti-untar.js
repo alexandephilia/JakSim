@@ -110,7 +110,7 @@ export function initGrogolTrisaktiUntar(ctx) {
   });
 
   /* ---- Core Tectonic & Anti-Z-Fighting Geometry Helpers ---- */
-  const mergePutLmk = (mat, parts, fid) => {
+  const mergePutLmk = (mat, parts, fid, auditMeta = null) => {
     if (!parts || !parts.length) return;
     const norm = [];
     for (let g0 of parts) {
@@ -124,7 +124,7 @@ export function initGrogolTrisaktiUntar(ctx) {
     }
     const mg = mergeGeometries(norm, false);
     for (const g of norm) g.dispose();
-    if (mg) LMK.put(mat, mg, fid);
+    if (mg) LMK.put(mat, mg, fid, auditMeta);
   };
 
   const outInfo = (e, cx, cz) => {
@@ -209,52 +209,132 @@ export function initGrogolTrisaktiUntar(ctx) {
     }
   };
 
-  /* Grounded flagpole helper */
-  const putFlagpole = (wx, wz, y0, H, flagMat, fid = -1, dualBand = true) => {
-    LMK.put(matAndesite, cyl(wx, wz, y0 - 0.15, 0.45, 0.44, 0.36, 10), fid);
-    LMK.put(spireM,      cyl(wx, wz, y0 + 0.30, H, 0.08, 0.13, 8), fid);
-    LMK.put(goldM,       new THREE.SphereGeometry(0.18, 8, 6).translate(wx, y0 + 0.30 + H + 0.14, wz), fid);
-    const fF = frame(wx, wz, 0.22);
-    if (dualBand) {
-      LMK.put(spbuRed,       box(fF, 1.35, 0, y0 + H - 0.95, 2.5, 0.78, 0.07), fid);
-      LMK.put(matWhiteClean, box(fF, 1.35, 0, y0 + H - 1.73, 2.5, 0.78, 0.07), fid);
+  /* Grounded Architectural Ceremonial Flagpole (2-tier stepped plinth + tapered stainless mast + collar + halyard + gold finial + 3-segment wave flag, keepMacro: true so ZERO poles vanish on mobile!) */
+  const putFlagpole = (wx, wz, y0, H, flagMat, fid = -1, dualBand = true, yawFlag = 0.28) => {
+    const keep = { keepMacro: true };
+    const fF = frame(wx, wz, yawFlag);
+    /* Stepped grounded andesite + granite pedestal plinth + dusk uplight collar */
+    LMK.put(matAndesite,   cyl(wx, wz, y0 - 0.15, 0.38, 0.48, 0.42, 10), fid, keep);
+    LMK.put(matPedGranite, cyl(wx, wz, y0 + 0.23, 0.26, 0.36, 0.30, 10), fid, keep);
+    LMK.put(lbGlow,        cyl(wx, wz, y0 + 0.49, 0.04, 0.27, 0.25, 10), fid, keep);
+    /* Properly tapered brushed stainless steel mast (rBot=0.145 -> rTop=0.085) + flange base + mid-collar + halyard cleat + pulley truck */
+    const metalParts = [
+      cyl(wx, wz, y0 + 0.49, 0.26, 0.22, 0.16, 10),
+      cyl(wx, wz, y0 + 0.72, H - 0.42, 0.145, 0.085, 10),
+      cyl(wx, wz, y0 + 2.15, 0.14, 0.165, 0.165, 10),
+      cyl(wx, wz, y0 + H + 0.24, 0.14, 0.135, 0.11, 10),
+      box(fF, 0.15, 0, y0 + 1.45, 0.12, 0.26, 0.10),
+      box(fF, 0.12, 0, y0 + 1.60, 0.045, H - 1.45, 0.045),
+    ];
+    mergePutLmk(spireM, metalParts, fid, keep);
+    LMK.put(goldM, new THREE.SphereGeometry(0.21, 10, 8).translate(wx, y0 + H + 0.56, wz), fid, keep);
+    /* 3-segment gently billowing 3D flag attached flush to the mast top (ZERO floating gap!) */
+    const segs = [
+      { u: 0.52, v: 0.00, len: 0.90 },
+      { u: 1.38, v: 0.07, len: 0.88 },
+      { u: 2.22, v: -0.05, len: 0.84 },
+    ];
+    if (dualBand === true || dualBand === 'id') {
+      const rParts = [], wParts = [];
+      for (const s of segs) {
+        rParts.push(box(fF, s.u, s.v, y0 + H - 0.78, s.len, 0.76, 0.075));
+        wParts.push(box(fF, s.u, s.v, y0 + H - 1.54, s.len, 0.76, 0.075));
+      }
+      mergePutLmk(spbuRed, rParts, fid, keep);
+      mergePutLmk(matWhiteClean, wParts, fid, keep);
+    } else if (dualBand === 'banner') {
+      const mParts = [], trimParts = [];
+      for (const s of segs) {
+        mParts.push(box(fF, s.u, s.v, y0 + H - 1.34, s.len, 1.12, 0.075));
+        trimParts.push(box(fF, s.u, s.v, y0 + H - 0.22, s.len, 0.16, 0.08));
+        trimParts.push(box(fF, s.u, s.v, y0 + H - 1.50, s.len, 0.16, 0.08));
+      }
+      mergePutLmk(matWhiteClean, mParts, fid, keep);
+      mergePutLmk(flagMat || matUsaNavy, trimParts, fid, keep);
     } else {
-      LMK.put(flagMat,       box(fF, 1.35, 0, y0 + H - 1.50, 2.4, 1.40, 0.07), fid);
+      const mParts = [], gParts = [];
+      for (const s of segs) {
+        mParts.push(box(fF, s.u, s.v, y0 + H - 1.46, s.len, 1.36, 0.075));
+        gParts.push(box(fF, s.u, s.v, y0 + H - 0.10, s.len, 0.09, 0.08));
+        gParts.push(box(fF, s.u, s.v, y0 + H - 1.55, s.len, 0.09, 0.08));
+      }
+      mergePutLmk(flagMat, mParts, fid, keep);
+      mergePutLmk(goldM, gParts, fid, keep);
     }
   };
 
-  /* Parked sedan & motorcycle helpers (zero dynamic draw calls!) */
-  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.16) => {
+  /* Detailed Parked Jakarta Vehicle Helper (sedan / MPV / SUV with tinted cabin glass, wheels, bumpers & lamps!) */
+  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.34, kind = 'sedan') => {
     const fc = frame(wx, wz, yaw);
-    LMK.put(bodyMat,     box(fc, 0, 0, yBase + 0.26, 4.35, 0.62, 1.82), -1);
-    LMK.put(matCarBlk,   box(fc, -0.15, 0, yBase + 0.88, 2.35, 0.52, 1.56), -1);
-    LMK.put(bodyMat,     box(fc, -0.15, 0, yBase + 1.38, 2.08, 0.08, 1.48), -1);
-    for (const du of [-1.35, 1.35]) for (const dv of [-0.84, 0.84]) {
-      LMK.put(matAndesite, box(fc, du, dv, yBase + 0.02, 0.56, 0.42, 0.24), -1);
+    const isSuv = kind === 'suv', isMpv = kind === 'mpv';
+    const len = isSuv ? 4.55 : (isMpv ? 4.45 : 4.35);
+    const bodyH = isSuv ? 0.68 : (isMpv ? 0.64 : 0.56);
+    const cabL = isSuv ? 2.85 : (isMpv ? 2.75 : 2.25);
+    const cabH = isSuv ? 0.60 : (isMpv ? 0.58 : 0.48);
+    const cabOff = isSuv ? -0.32 : (isMpv ? -0.25 : -0.18);
+    /* Tires & lower dark chassis skirt grounded cleanly at yBase */
+    const darkParts = [box(fc, 0, 0, yBase + 0.16, len - 0.12, 0.14, 1.72)];
+    const hubParts = [];
+    for (const du of [-len * 0.31, len * 0.31]) for (const dv of [-0.84, 0.84]) {
+      darkParts.push(box(fc, du, dv, yBase + 0.01, 0.62, 0.46, 0.24));
+      hubParts.push(box(fc, du, dv + Math.sign(dv) * 0.06, yBase + 0.13, 0.32, 0.22, 0.14));
     }
-    LMK.put(lbGlow,  box(fc,  2.18, 0, yBase + 0.50, 0.06, 0.14, 1.30), -1);
-    LMK.put(spbuRed, box(fc, -2.18, 0, yBase + 0.50, 0.06, 0.14, 1.30), -1);
+    mergePutLmk(matDarkCharc, darkParts, -1);
+    mergePutLmk(matCarSilv, hubParts, -1);
+    /* Main sculpted body + roof panel */
+    LMK.put(bodyMat, box(fc, 0, 0, yBase + 0.28, len, bodyH, 1.84), -1);
+    LMK.put(matUsaDarkG, box(fc, cabOff, 0, yBase + 0.28 + bodyH, cabL, cabH, 1.58), -1);
+    LMK.put(bodyMat, box(fc, cabOff, 0, yBase + 0.28 + bodyH + cabH, cabL - 0.26, 0.09, 1.50), -1);
+    /* Headlights & taillights */
+    LMK.put(lbGlow,  box(fc,  len * 0.5 + 0.01, 0, yBase + 0.52, 0.05, 0.14, 1.44), -1);
+    LMK.put(spbuRed, box(fc, -len * 0.5 - 0.01, 0, yBase + 0.54, 0.05, 0.14, 1.44), -1);
   };
 
-  const putMotoRow = (fr, u0, u1, vPos, yBase, step = 1.15) => {
-    const partsBody = [], partsSeat = [];
-    for (let u = u0; u <= u1; u += step) {
-      partsBody.push(box(fr, u, vPos, yBase + 0.02, 0.48, 0.76, 1.55));
-      partsSeat.push(box(fr, u, vPos - 0.15, yBase + 0.78, 0.36, 0.16, 0.78));
+  /* Realistic Multi-Colored Indonesian Campus Motorcycle Row (scooter fairing, tires, saddle, handlebars & cowl — ZERO black brick caterpillars!) */
+  const putMotoRow = (fr, u0, u1, vPos, yBase, step = 1.05, faceDir = 1) => {
+    const motoPal = [matCarBlk, matCarRed, matWhiteClean, matUsaNavy, matCarSilv, matDarkCharc];
+    const bins = motoPal.map(() => []);
+    const darkParts = [], seatParts = [], lampParts = [];
+    let idx = 0;
+    for (let u = u0; u <= u1 + 0.01; u += step) {
+      const mIdx = Math.abs(idx * 5 + Math.round(u * 3 + vPos * 7)) % motoPal.length;
+      const fd = faceDir >= 0 ? 1 : -1;
+      /* Front & rear tires + rear fender */
+      darkParts.push(box(fr, u, vPos + fd * 0.54, yBase + 0.01, 0.16, 0.44, 0.44));
+      darkParts.push(box(fr, u, vPos - fd * 0.54, yBase + 0.01, 0.18, 0.44, 0.44));
+      /* Handlebar crossbar + stem */
+      darkParts.push(box(fr, u, vPos + fd * 0.38, yBase + 0.94, 0.62, 0.06, 0.08));
+      /* Colored scooter body fairing + front leg-shield cowl */
+      bins[mIdx].push(box(fr, u, vPos - fd * 0.10, yBase + 0.34, 0.44, 0.40, 1.02));
+      bins[mIdx].push(box(fr, u, vPos + fd * 0.44, yBase + 0.38, 0.42, 0.58, 0.30));
+      /* Stepped black saddle seat */
+      seatParts.push(box(fr, u, vPos - fd * 0.16, yBase + 0.74, 0.36, 0.14, 0.76));
+      /* Front headlamp & rear taillight */
+      lampParts.push(box(fr, u, vPos + fd * 0.60, yBase + 0.78, 0.22, 0.12, 0.06));
+      idx++;
     }
-    mergePutLmk(matCarBlk, partsBody, -1);
-    mergePutLmk(matDarkCharc, partsSeat, -1);
+    for (let i = 0; i < motoPal.length; i++) if (bins[i].length) mergePutLmk(motoPal[i], bins[i], -1);
+    mergePutLmk(matDarkCharc, darkParts, -1);
+    mergePutLmk(matCarBlk, seatParts, -1);
+    mergePutLmk(lbGlow, lampParts, -1);
   };
 
+  /* Grounded Campus Lamp Post (keepMacro: true + proper upward taper so ZERO poles vanish on mobile!) */
   const putLampPost = (wx, wz, y0 = 0.15, hPole = 5.6, twin = false) => {
-    LMK.put(matAndesite,  cyl(wx, wz, y0 - 0.15, 0.45, 0.22, 0.18, 8), -1);
-    LMK.put(matDarkCharc, cyl(wx, wz, y0 + 0.30, hPole, 0.08, 0.13, 8), -1);
+    const keep = { keepMacro: true };
+    LMK.put(matAndesite,  cyl(wx, wz, y0 - 0.15, 0.48, 0.24, 0.19, 8), -1, keep);
+    const poleParts = [cyl(wx, wz, y0 + 0.30, hPole, 0.13, 0.08, 8)];
     if (twin) {
-      LMK.put(matDarkCharc, new THREE.BoxGeometry(1.5, 0.10, 0.12).translate(wx, y0 + hPole + 0.22, wz), -1);
-      LMK.put(lbGlow, new THREE.SphereGeometry(0.24, 8, 6).translate(wx - 0.68, y0 + hPole + 0.46, wz), -1);
-      LMK.put(lbGlow, new THREE.SphereGeometry(0.24, 8, 6).translate(wx + 0.68, y0 + hPole + 0.46, wz), -1);
+      poleParts.push(new THREE.BoxGeometry(1.55, 0.11, 0.12).translate(wx, y0 + hPole + 0.22, wz));
+      poleParts.push(cyl(wx - 0.68, wz, y0 + hPole + 0.60, 0.10, 0.28, 0.18, 8));
+      poleParts.push(cyl(wx + 0.68, wz, y0 + hPole + 0.60, 0.10, 0.28, 0.18, 8));
+      mergePutLmk(matDarkCharc, poleParts, -1, keep);
+      LMK.put(lbGlow, new THREE.SphereGeometry(0.24, 8, 6).translate(wx - 0.68, y0 + hPole + 0.44, wz), -1, keep);
+      LMK.put(lbGlow, new THREE.SphereGeometry(0.24, 8, 6).translate(wx + 0.68, y0 + hPole + 0.44, wz), -1, keep);
     } else {
-      LMK.put(lbGlow, new THREE.SphereGeometry(0.25, 8, 6).translate(wx, y0 + hPole + 0.42, wz), -1);
+      poleParts.push(cyl(wx, wz, y0 + hPole + 0.56, 0.10, 0.30, 0.18, 8));
+      mergePutLmk(matDarkCharc, poleParts, -1, keep);
+      LMK.put(lbGlow, new THREE.SphereGeometry(0.25, 8, 6).translate(wx, y0 + hPole + 0.40, wz), -1, keep);
     }
   };
 
@@ -793,41 +873,165 @@ export function initGrogolTrisaktiUntar(ctx) {
     putCoveredWalkway([-4048.0, -1783.0], [-4048.0, -1737.0], 3.4, 3.10, matUsaCanG, matUsaWhite);
     putCoveredWalkway([-4139.0, -1768.0], [-4113.0, -1768.0], 3.2, 3.10, matUsaCanG, matUsaWhite);
 
-    /* Monumen Tragedi 12 Mei 1998 (Tugu Reformasi, -4228, -1760) */
-    const fMon12 = frame(-4228.0, -1760.0, -0.04);
-    LMK.put(matAndesite, cyl(-4228.0, -1760.0, -0.15, 0.82, 7.8, 8.4, 20), gmFid);
-    LMK.put(matUsaWhite, cyl(-4228.0, -1760.0,  0.67, 0.45, 5.5, 6.0, 20), gmFid);
-    for (const [pu, pv, ph] of [[-1.95, -1.1, 9.0], [-0.65, -1.55, 10.2], [0.65, -1.55, 10.2], [1.95, -1.1, 9.0]]) {
-      LMK.put(matUsaWhite, box(fMon12, pu, pv, 1.12, 0.74, ph, 0.74), gmFid);
-      LMK.put(matBrassPBR, box(fMon12, pu, pv, 1.12 + ph, 0.84, 0.36, 0.84), gmFid);
+    /* Monumen Tragedi 12 Mei 1998 (Tugu Reformasi) + Ceremonial Flagpole Plaza — 100% road-free inside fMonPlz (-4235.5, -1771.5)!
+       Strict Zero-Z-Fight Elevation Ladder: terrain 0.00 < OSM service roads 0.302 < granite plaza 0.340 < monument stepped drum 0.880 < marble plinth 1.240! */
+    const fMonPlzRef = frame(-4235.5, -1771.5, -0.04);
+    const [m12x, m12z] = fMonPlzRef.P(1.5, 2.5);
+    const fMon12 = frame(m12x, m12z, -0.04);
+    LMK.put(matAndesite, cyl(m12x, m12z, 0.34, 0.54, 6.2, 5.6, 24), gmFid);
+    LMK.put(matUsaWhite, cyl(m12x, m12z, 0.88, 0.36, 4.6, 4.3, 24), gmFid);
+    LMK.put(matBrassPBR, cyl(m12x, m12z, 1.24, 0.05, 4.38, 4.35, 24), gmFid);
+    /* 4 Soaring Commemorative Pillars (4 Pahlawan Reformasi) with recessed shadow flutes, brass capitals & dusk uplight collars */
+    for (const [pu, pv, ph] of [[-1.95, -0.95, 9.4], [-0.65, -1.45, 10.8], [0.65, -1.45, 10.8], [1.95, -0.95, 9.4]]) {
+      LMK.put(matAndesite, box(fMon12, pu, pv, 1.24, 0.96, 0.42, 0.96), gmFid);
+      LMK.put(lbGlow,      box(fMon12, pu, pv, 1.66, 0.84, 0.06, 0.84), gmFid);
+      LMK.put(matUsaWhite, box(fMon12, pu, pv, 1.72, 0.76, ph, 0.76), gmFid);
+      LMK.put(matDarkCharc, box(fMon12, pu, pv + 0.36, 3.8, 0.16, ph * 0.42, 0.08), gmFid);
+      LMK.put(matBrassPBR, box(fMon12, pu, pv, 1.72 + ph, 0.88, 0.38, 0.88), gmFid);
     }
-    LMK.put(matAndesite, box(fMon12, 0, 1.5, 1.12, 4.8, 1.65, 0.68), gmFid);
-    LMK.put(matBrassPBR, box(fMon12, 0, 1.12, 1.45, 4.0, 0.92, 0.10), gmFid);
-    putFlagpole(...fMon12.P(-5.2, -6.2), 0.15, 11.8, spbuRed, gmFid, true);
-    putFlagpole(...fMon12.P( 0.0, -6.8), 0.15, 13.0, spbuRed, gmFid, true);
-    putFlagpole(...fMon12.P( 5.2, -6.2), 0.15, 11.8, matUsaNavy, gmFid, false);
+    /* Front Commemorative Prasasti 12 Mei 1998 Wall + Engraved Brass Relief Tablet */
+    LMK.put(matAndesite, box(fMon12, 0, 1.65, 1.24, 5.0, 1.75, 0.72), gmFid);
+    LMK.put(matBrassPBR, box(fMon12, 0, 2.02, 1.56, 4.1, 0.96, 0.09), gmFid);
+    LMK.put(matBrassPBR, box(fMon12, 0, 1.28, 1.56, 4.1, 0.96, 0.09), gmFid);
+    /* 2-Tier Stepped Ceremonial Flagpole Dais (directly north behind Tugu 12 Mei on Gedung M ceremonial axis, zero road overlap!) */
+    LMK.put(matAndesite,   box(fMonPlzRef, 1.5, -8.2, 0.34, 12.4, 0.22, 4.2), gmFid);
+    LMK.put(matPedGranite, box(fMonPlzRef, 1.5, -8.2, 0.56, 11.0, 0.18, 3.0), gmFid);
+    LMK.put(matAndesite,   box(fMonPlzRef, 1.5, -5.85, 0.34, 4.6, 0.14, 0.55), gmFid);
+    /* 3 Hero Ceremonial Flagpoles: Trisakti Royal Navy (West) + Sang Saka Merah Putih Centerpiece (14.0m) + Reformasi/Faculty Banner (East) */
+    putFlagpole(...fMonPlzRef.P(-2.3, -8.2), 0.74, 12.0, matUsaNavy, gmFid, false, 0.26);
+    putFlagpole(...fMonPlzRef.P( 1.5, -8.5), 0.74, 14.0, spbuRed,    gmFid, true,  0.28);
+    putFlagpole(...fMonPlzRef.P( 5.3, -8.2), 0.74, 12.0, matUsaNavy, gmFid, 'banner', 0.26);
 
-    /* Lapangan Basket Outdoor NW Trisakti (-4210, -1798 — VERIFIED satellite photo!) */
-    const fBsk = frame(-4210.0, -1798.0, -0.04);
-    LMK.put(matAndesite,  box(fBsk, 0, 0, 0.04, 20.6, 0.12, 31.4), -1);
-    LMK.put(matCourtBlue, box(fBsk, 0, 0, 0.12, 17.6, 0.07, 28.4), -1);
-    LMK.put(matCourtRed,  box(fBsk, 0, -10.8, 0.155, 5.2, 0.05, 5.8), -1);
-    LMK.put(matCourtRed,  box(fBsk, 0,  10.8, 0.155, 5.2, 0.05, 5.8), -1);
-    LMK.put(matCourtRed,  cyl(-4210.0, -1798.0, 0.155, 0.05, 2.0, 2.0, 18), -1);
-    LMK.put(matWhiteClean, box(fBsk, 0, 0, 0.175, 17.4, 0.02, 0.14), -1);
+    /* Lapangan Basket Outdoor NW Trisakti — Relocated into exact road-free Pocket A (-4203.0, -1790.2, ang=+0.25, roadClear=+0.73m!)
+       Zero OSM road slicing through the court! Strict stepped zero-z-fight deck: apron 0.340 < blue acrylic 0.376 < terracotta paint 0.400 < FIBA white lines 0.424! */
+    const fBsk = frame(-4203.0, -1790.2, 0.25);
+    const bskKeep = { keepMacro: true };
+    LMK.put(matAndesite,  box(fBsk, 0, 0, -0.15, 16.0, 0.490, 28.6), -1); // Grounded raised apron + perimeter curb (top 0.340m)
+    LMK.put(matCourtBlue, box(fBsk, 0, 0,  0.340, 15.0, 0.036, 27.6), -1); // Royal-blue acrylic sports surface (top 0.376m)
+    /* Terracotta-red painted keys (paint) & center jump circle (top 0.400m -> +2.4cm proud over blue!) */
+    LMK.put(matCourtRed,  box(fBsk, 0, -9.3, 0.376, 4.0, 0.024, 5.0), -1);
+    LMK.put(matCourtRed,  box(fBsk, 0,  9.3, 0.376, 4.0, 0.024, 5.0), -1);
+    LMK.put(matCourtRed,  cyl(-4203.0, -1790.2, 0.376, 0.024, 1.75, 1.75, 22), -1);
+    /* Complete FIBA Crisp White Court Markings (y=0.400..0.424m -> +2.4cm ABOVE red paint & +4.8cm ABOVE blue -> ZERO z-fight on mobile!) */
+    const courtLines = [
+      box(fBsk, 0, 0, 0.400, 13.20, 0.024, 0.14), // Half-court line
+    ];
+    /* Center circle ring (20 segments, r=1.75m) */
+    for (let k = 0; k < 20; k++) {
+      const a0 = (k / 20) * Math.PI * 2, a1 = ((k + 1) / 20) * Math.PI * 2;
+      const am = (a0 + a1) * 0.5, segL = 2 * 1.75 * Math.sin(Math.PI / 20) + 0.04;
+      const [sx, sz] = fBsk.P(Math.cos(am) * 1.75, Math.sin(am) * 1.75);
+      const fs = frame(sx, sz, 0.25 + am + Math.PI * 0.5);
+      courtLines.push(box(fs, 0, 0, 0.400, segL, 0.024, 0.13));
+    }
     for (const sd of [-1, 1]) {
-      LMK.put(matWhiteClean, box(fBsk, sd * 8.6, 0, 0.175, 0.14, 0.02, 28.0), -1);
-      LMK.put(matWhiteClean, box(fBsk, 0, sd * 14.0, 0.175, 17.4, 0.02, 0.14), -1);
-      /* Grounded basketball stanchions + glass backboards + orange rims */
-      LMK.put(matDarkCharc,  box(fBsk, 0, sd * 14.7, 0.06, 0.34, 3.65, 0.34), -1);
-      LMK.put(matDarkCharc,  box(fBsk, 0, sd * 14.0, 3.45, 0.24, 0.22, 1.55), -1);
-      LMK.put(matWhiteClean, box(fBsk, 0, sd * 13.3, 2.95, 1.85, 1.12, 0.10), -1);
-      LMK.put(spbuRed,       box(fBsk, 0, sd * 12.9, 3.05, 0.52, 0.08, 0.52), -1);
-      /* Perimeter fence posts + corner floodlights */
-      for (const du of [-9.9, 9.9]) {
-        const [lx, lz] = fBsk.P(du, sd * 15.2);
-        putLampPost(lx, lz, 0.12, 7.2, false);
+      /* Sidelines & baselines */
+      courtLines.push(box(fBsk, sd * 6.60, 0, 0.400, 0.14, 0.024, 23.74));
+      courtLines.push(box(fBsk, 0, sd * 11.80, 0.400, 13.34, 0.024, 0.14));
+      /* Free-throw key outlines + free-throw line */
+      courtLines.push(box(fBsk, -2.0, sd * 9.30, 0.400, 0.13, 0.024, 5.06));
+      courtLines.push(box(fBsk,  2.0, sd * 9.30, 0.400, 0.13, 0.024, 5.06));
+      courtLines.push(box(fBsk,  0.0, sd * 6.80, 0.400, 4.14, 0.024, 0.13));
+      /* Free-throw semicircle (10 segments, r=1.65m facing half-court) */
+      for (let k = 0; k < 10; k++) {
+        const a0 = (k / 10) * Math.PI, a1 = ((k + 1) / 10) * Math.PI;
+        const am = (a0 + a1) * 0.5, segL = 2 * 1.65 * Math.sin(Math.PI / 20) + 0.04;
+        const [sx, sz] = fBsk.P(Math.cos(am) * 1.65, sd * (6.80 - Math.sin(am) * 1.65));
+        const fs = frame(sx, sz, 0.25 + (sd > 0 ? -am : am) + Math.PI * 0.5);
+        courtLines.push(box(fs, 0, 0, 0.400, segL, 0.024, 0.12));
       }
+      /* Curved FIBA 3-Point Arc (14 segments, r=5.45m centered at hoop v=sd*10.55) + straight corner-3 wings to baseline */
+      courtLines.push(box(fBsk, -5.45, sd * 11.18, 0.400, 0.13, 0.024, 1.32));
+      courtLines.push(box(fBsk,  5.45, sd * 11.18, 0.400, 0.13, 0.024, 1.32));
+      for (let k = 0; k < 14; k++) {
+        const a0 = (k / 14) * Math.PI, a1 = ((k + 1) / 14) * Math.PI;
+        const am = (a0 + a1) * 0.5, segL = 2 * 5.45 * Math.sin(Math.PI / 28) + 0.06;
+        const [sx, sz] = fBsk.P(Math.cos(am) * 5.45, sd * (10.55 - Math.sin(am) * 5.45));
+        const fs = frame(sx, sz, 0.25 + (sd > 0 ? -am : am) + Math.PI * 0.5);
+        courtLines.push(box(fs, 0, 0, 0.400, segL, 0.024, 0.13));
+      }
+    }
+    mergePutLmk(matWhiteClean, courtLines, -1, bskKeep);
+
+    /* Pro-Grade 3D Basketball Hoops at BOTH Baselines (padded base, gooseneck mast, boom, tempered glass backboard + aluminum frame, orange torus rim + cord net!) */
+    const hoopSteel = [], hoopPad = [], hoopFrame = [], hoopGlass = [], hoopRim = [], hoopNet = [];
+    for (const sd of [-1, 1]) {
+      /* Heavy padded dark-navy stanchion base bolted outside baseline */
+      hoopPad.push(box(fBsk, 0, sd * 12.85, 0.34, 0.76, 1.22, 0.82));
+      /* Upright gooseneck steel post + cantilevered overhead boom + angled brace */
+      hoopSteel.push(box(fBsk, 0, sd * 12.85, 0.34, 0.28, 3.65, 0.28));
+      hoopSteel.push(box(fBsk, 0, sd * 11.98, 3.62, 0.24, 0.24, 1.88));
+      hoopSteel.push(box(fBsk, 0, sd * 12.22, 2.75, 0.14, 0.88, 0.14));
+      /* Tempered glass backboard + 4-bar crisp white aluminum perimeter frame (zero coplanar overlap!) */
+      hoopGlass.push(box(fBsk, 0, sd * 11.06, 2.96, 1.72, 1.00, 0.07));
+      hoopFrame.push(box(fBsk, 0, sd * 11.06, 3.96, 1.88, 0.08, 0.10)); // top bar
+      hoopFrame.push(box(fBsk, 0, sd * 11.06, 2.88, 1.88, 0.08, 0.10)); // bottom pad bar
+      hoopFrame.push(box(fBsk, -0.90, sd * 11.06, 2.96, 0.08, 1.00, 0.10)); // left bar
+      hoopFrame.push(box(fBsk,  0.90, sd * 11.06, 2.96, 0.08, 1.00, 0.10)); // right bar
+      /* Orange shooter's square target on front face + 3D Torus breakaway rim + tapered white cord net */
+      hoopRim.push(box(fBsk, 0, sd * 11.00, 3.08, 0.56, 0.06, 0.05));
+      hoopRim.push(box(fBsk, 0, sd * 11.00, 3.48, 0.56, 0.06, 0.05));
+      const [rx, rz] = fBsk.P(0, sd * 10.68);
+      hoopRim.push(new THREE.TorusGeometry(0.25, 0.036, 6, 14).rotateX(Math.PI * 0.5).translate(rx, 3.06, rz));
+      hoopNet.push(cyl(rx, rz, 2.62, 0.44, 0.13, 0.24, 10));
+    }
+    mergePutLmk(matDarkCharc,  hoopSteel, -1, bskKeep);
+    mergePutLmk(matUsaNavy,    hoopPad,   -1, bskKeep);
+    mergePutLmk(matWhiteClean, hoopFrame, -1, bskKeep);
+    mergePutLmk(w1SkyGlass,    hoopGlass, -1, bskKeep);
+    mergePutLmk(spbuRed,       hoopRim,   -1, bskKeep);
+    mergePutLmk(matWhiteClean, hoopNet,   -1, bskKeep);
+
+    /* Full Perimeter Steel-Framed Ball-Stop Fencing (h=3.45m, 2 open player gates facing Monument Plaza & Gedung R) + 4 Twin-Head Corner Floodlight Towers */
+    const fencePosts = [], floodPoles = [], floodGlow = [];
+    for (const sdU of [-1, 1]) {
+      /* Sideline posts along u = ±7.75m, leaving 2.8m open entry gate at v in [-1.4..+1.4] */
+      for (const vP of [-14.0, -10.5, -7.0, -3.5, -1.5, 1.5, 3.5, 7.0, 10.5, 14.0]) {
+        const [px, pz] = fBsk.P(sdU * 7.75, vP);
+        fencePosts.push(cyl(px, pz, 0.34, 3.42, 0.075, 0.065, 6));
+      }
+      /* Top, mid & lower rails flanking gate opening */
+      for (const yR of [0.62, 2.02, 3.68]) {
+        fencePosts.push(box(fBsk, sdU * 7.75, -7.75, yR, 0.08, 0.08, 12.55));
+        fencePosts.push(box(fBsk, sdU * 7.75,  7.75, yR, 0.08, 0.08, 12.55));
+      }
+      /* Gate header portal beam at y=3.10m */
+      fencePosts.push(box(fBsk, sdU * 7.75, 0, 3.05, 0.10, 0.12, 3.08));
+    }
+    for (const sdV of [-1, 1]) {
+      /* Endline ball-stop grille behind hoops (posts + top/mid/bottom rails + protective vertical pickets) */
+      for (let uP = -6.4; uP <= 6.41; uP += 1.6) {
+        const [px, pz] = fBsk.P(uP, sdV * 14.0);
+        fencePosts.push(cyl(px, pz, 0.34, 3.42, 0.055, 0.05, 6));
+      }
+      for (const yR of [0.62, 1.55, 2.55, 3.68]) {
+        fencePosts.push(box(fBsk, 0, sdV * 14.0, yR, 15.56, 0.08, 0.08));
+      }
+      /* 4 Corner Twin-Head Galvanized LED Court Floodlight Towers (h=8.4m, keepMacro: true!) */
+      for (const sdU of [-1, 1]) {
+        const [fx, fz] = fBsk.P(sdU * 7.65, sdV * 13.85);
+        floodPoles.push(cyl(fx, fz, 0.34, 8.4, 0.145, 0.085, 8));
+        floodPoles.push(box(fBsk, sdU * 7.65, sdV * 13.85, 8.62, 1.65, 0.14, 0.16));
+        for (const df of [-0.52, 0.52]) {
+          floodPoles.push(box(fBsk, sdU * 7.65 + df, sdV * 13.55, 8.50, 0.44, 0.28, 0.34));
+          floodGlow.push(box(fBsk,  sdU * 7.65 + df, sdV * 13.36, 8.52, 0.38, 0.20, 0.07));
+        }
+      }
+    }
+    mergePutLmk(matDarkCharc,  fencePosts, -1, bskKeep);
+    mergePutLmk(spireM,        floodPoles, -1, bskKeep);
+    mergePutLmk(lbGlow,        floodGlow,  -1, bskKeep);
+    /* Player Team Benches (West sideline) & 2-Tier Timber/Concrete Spectator Step Bleachers (East sideline) */
+    for (const vBn of [-4.8, 4.8]) {
+      /* West player bench inside sideline apron */
+      LMK.put(matAndesite, box(fBsk, -7.25, vBn - 1.2, 0.34, 0.44, 0.42, 0.24), -1);
+      LMK.put(matAndesite, box(fBsk, -7.25, vBn + 1.2, 0.34, 0.44, 0.42, 0.24), -1);
+      LMK.put(matUsaNavy,  box(fBsk, -7.25, vBn,       0.76, 0.48, 0.09, 3.0),  -1);
+      /* East 2-tier spectator bleachers */
+      LMK.put(matAndesite, box(fBsk, 7.12, vBn, 0.34, 0.46, 0.44, 3.6), -1);
+      LMK.put(matAstWood,  box(fBsk, 7.12, vBn, 0.78, 0.44, 0.07, 3.6), -1);
+      LMK.put(matAndesite, box(fBsk, 7.46, vBn, 0.34, 0.36, 0.84, 3.6), -1);
+      LMK.put(matAstWood,  box(fBsk, 7.46, vBn, 1.18, 0.36, 0.07, 3.6), -1);
     }
 
     /* New Gate S. Parman (-4292, -1738) + Sculpted Curved White Crescent Pedestrian Shelter (-4302, -1670 — VERIFIED satellite!) */
@@ -1340,19 +1544,195 @@ export function initGrogolTrisaktiUntar(ctx) {
       if (Math.abs(u) % 36 < 18) putCampusBench(fKtProm, u + 5.5, -4.6, 0.15, waSeats, -Math.PI * 0.5);
     }
 
-    /* 2) TRISAKTI CENTRAL STUDENT PLAZAS, INTERNAL LOOP DRIVEWAYS & WEST PARKING LOT (P) */
-    /* Monument 12 Mei Plaza & Gedung M Arrival Court */
-    const fMonPlz = frame(-4224.0, -1754.0, -0.04);
-    LMK.put(matPedGranite,   box(fMonPlz, 0, 0, 0.04, 62.0, 0.12, 68.0), -1);
-    LMK.put(matConcreteSlab, box(fMonPlz, -4.0, -6.0, 0.11, 34.0, 0.05, 34.0), -1);
-    gg.emitFramedPlanter(fMonPlz, -16.0, -24.0, 0.15, 14.0, 3.0, { fill: 'lawn', flowers: true, fid: -1 });
-    gg.emitFramedPlanter(fMonPlz,  14.0, -24.0, 0.15, 14.0, 3.0, { fill: 'lawn', flowers: true, fid: -1 });
-    putCampusBench(fMonPlz, -14.0, -6.0, 0.15, waSeats, 0);
-    putCampusBench(fMonPlz,  12.0, -6.0, 0.15, waSeats, Math.PI);
+    /* 2) TRISAKTI MONUMEN 12 MEI PLAZA, GEDUNG M ARRIVAL COURT & ROAD-ALIGNED CAMPUS PARKING COMPLEX
+          Strict Zero-Z-Fight Elevation Ladder (100% road-free islands, ZERO overlapping/coplanar slabs!):
+            base terrain 0.000 m < OSM campus service aisles 0.302 m < raised plazas / parking islands 0.340 m (embed -0.15 m)
+            < painted white stall markings & zebra stripes 0.378 m < curbs / planters / wheel stops 0.44..0.52 m! */
+
+    /* 2A) MONUMENT 12 MEI CEREMONIAL PLAZA (-4235.5, -1771.5, 27.0 x 26.0 m — roadClear=+1.99 m!) */
+    const fMonPlz = frame(-4235.5, -1771.5, -0.04);
+    LMK.put(matPedGranite, box(fMonPlz, 0, 0, -0.15, 27.0, 0.490, 26.0), -1); // Grounded pale granite plaza (top 0.340 m)
+    /* Crisp perimeter granite border curbs (segmented cleanly around North, South, East & West pedestrian portals!) */
+    for (const [cu, cv, cw, cd] of [
+      [-8.5, -12.88, 9.8, 0.24], [ 8.5, -12.88, 9.8, 0.24],
+      [-8.5,  12.88, 9.8, 0.24], [ 8.5,  12.88, 9.8, 0.24],
+      [-13.38, -8.5, 0.24, 8.8], [-13.38,  8.5, 0.24, 8.8],
+      [ 13.38, -8.5, 0.24, 8.8], [ 13.38,  8.5, 0.24, 8.8],
+    ]) {
+      LMK.put(matGraniteCurb, box(fMonPlz, cu, cv, 0.340, cw, 0.12, cd), -1);
+    }
+    /* Symmetrical framed ornamental planters, campus benches & warm plaza corner lamps */
+    gg.emitFramedPlanter(fMonPlz, -9.2, -9.6, 0.34, 6.2, 2.4, { fill: 'lawn', flowers: true, fid: -1 });
+    gg.emitFramedPlanter(fMonPlz,  9.2, -9.6, 0.34, 6.2, 2.4, { fill: 'lawn', flowers: true, fid: -1 });
+    gg.emitFramedPlanter(fMonPlz, -9.2,  9.6, 0.34, 6.2, 2.4, { fill: 'lawn', flowers: true, fid: -1 });
+    gg.emitFramedPlanter(fMonPlz,  9.2,  9.6, 0.34, 6.2, 2.4, { fill: 'lawn', flowers: true, fid: -1 });
+    putCampusBench(fMonPlz, -9.6,  0.8, 0.34, waSeats, 0);
+    putCampusBench(fMonPlz,  9.8,  0.8, 0.34, waSeats, Math.PI);
+    putCampusBench(fMonPlz, -9.6, -4.2, 0.34, waSeats, 0);
+    for (const [lu, lv] of [[-12.0, -11.6], [12.0, -11.6], [-12.0, 11.6], [12.0, 11.6]]) {
+      putLampPost(...fMonPlz.P(lu, lv), 0.34, 5.4, false);
+    }
+    for (const [bu, bv] of [[-2.6, 12.6], [2.6, 12.6], [13.1, -2.6], [13.1, 2.6]]) {
+      gg.emitBollard(...fMonPlz.P(bu, bv), 0.34, -1, false);
+    }
+
+    /* 2B) GEDUNG M NORTH ARRIVAL FORECOURT (-4236.5, -1730.8, 24.6 x 11.4 m — strictly clear of Gedung M steps & w593634209!) */
+    const fGmFore = frame(-4236.5, -1730.8, -0.03);
+    LMK.put(matPedGranite, box(fGmFore, 0, 0, -0.15, 24.6, 0.490, 11.4), -1); // Top 0.340 m
+    gg.emitFramedPlanter(fGmFore, -8.6, -3.5, 0.34, 6.2, 2.2, { fill: 'lawn', flowers: true, fid: -1 });
+    gg.emitFramedPlanter(fGmFore,  8.6, -3.5, 0.34, 6.2, 2.2, { fill: 'lawn', flowers: true, fid: -1 });
+    for (const uBl of [-4.2, -2.1, 2.1, 4.2]) gg.emitBollard(...fGmFore.P(uBl, -5.2), 0.34, -1, false);
+    putLampPost(...fGmFore.P(-11.2, -4.6), 0.34, 5.4, false);
+    putLampPost(...fGmFore.P( 11.2, -4.6), 0.34, 5.4, false);
+    /* Architectural Campus Wayfinding Totem beside Gedung M approach */
+    LMK.put(matAndesite, box(fGmFore, -6.2, -0.6, 0.34, 1.35, 0.36, 0.54), -1);
+    LMK.put(matUsaNavy,  box(fGmFore, -6.2, -0.6, 0.70, 1.15, 2.15, 0.28), -1, { keepMacro: true });
+    LMK.put(matBrassPBR, box(fGmFore, -6.2, -0.6, 2.85, 1.22, 0.10, 0.34), -1, { keepMacro: true });
+
+    /* 2C) CENTRAL REKTORAT / VIP PARKING BAY (between w593634208 & w593634209, -4234.5, -1746.5, 25.4 x 6.8 m — roadClear=+0.60 m!) */
+    const emitTrisaktiCarIsland = (cx, cz, ang, W, D, doubleRow, seedIdx) => {
+      const fP = frame(cx, cz, ang);
+      const keep = { keepMacro: true };
+      const yTop = 0.340;
+      LMK.put(matPavingBlock, box(fP, 0, 0, -0.15, W, yTop + 0.15, D), -1);
+      /* Raised granite endcap planter islands framing East & West ends of parking island */
+      for (const sdU of [-1, 1]) {
+        const uEnd = sdU * (W * 0.5 - 0.85);
+        LMK.put(matGraniteCurb, box(fP, uEnd, 0, yTop, 1.55, 0.20, D - 0.30), -1);
+        LMK.put(matSoilMulch,   box(fP, uEnd, 0, yTop + 0.20, 1.15, 0.06, D - 0.70), -1);
+        const [sx, sz] = fP.P(uEnd, 0);
+        window.__EXTRA_SHRUBS.push([sx, yTop + 0.26, sz, ang, 0.95, 0.68, Math.min(2.4, D * 0.35), 0.19, 0.52, 0.20, 'shrub']);
+      }
+      const lineParts = [], stopParts = [];
+      const usableW = W - 3.6;
+      const bayW = 2.75;
+      const nBays = Math.max(4, Math.floor(usableW / bayW));
+      const uStart = -((nBays - 1) * bayW) * 0.5;
+      if (doubleRow) {
+        /* Central raised concrete median divider + parking pole lamps */
+        LMK.put(matGraniteCurb, box(fP, 0, 0, yTop, W - 3.2, 0.18, 0.58), -1);
+        for (const uL of [-W * 0.26, W * 0.26]) {
+          putLampPost(...fP.P(uL, 0), yTop + 0.14, 5.2, true);
+        }
+        for (const rowS of [-1, 1]) {
+          const vCar = rowS * 2.62;
+          const vStop = rowS * 0.92;
+          for (let i = 0; i <= nBays; i++) {
+            const uLine = uStart - bayW * 0.5 + i * bayW;
+            lineParts.push(box(fP, uLine, vCar, yTop, 0.12, 0.036, 4.2));
+          }
+          for (let i = 0; i < nBays; i++) {
+            const uBay = uStart + i * bayW;
+            stopParts.push(box(fP, uBay, vStop, yTop, 1.75, 0.13, 0.20));
+            const hVal = (i * 7 + seedIdx * 13 + (rowS > 0 ? 3 : 0)) % 11;
+            if (hVal !== 2 && hVal !== 7 && hVal !== 10) {
+              const kind = hVal % 4 === 0 ? 'suv' : (hVal % 3 === 0 ? 'mpv' : 'sedan');
+              const carYaw = ang + (rowS > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+              putParkedCar(...fP.P(uBay, vCar), carYaw, matCarPal[(i + seedIdx + (rowS > 0 ? 2 : 0)) % matCarPal.length], yTop, kind);
+            }
+          }
+        }
+      } else {
+        /* Single-row perpendicular parking island with back curb + wheel stops */
+        LMK.put(matGraniteCurb, box(fP, 0, D * 0.5 - 0.18, yTop, W - 3.2, 0.16, 0.30), -1);
+        putLampPost(...fP.P(0, D * 0.5 - 0.20), yTop + 0.12, 5.2, false);
+        const vCar = D * 0.5 - 2.68;
+        for (let i = 0; i <= nBays; i++) {
+          const uLine = uStart - bayW * 0.5 + i * bayW;
+          lineParts.push(box(fP, uLine, vCar, yTop, 0.12, 0.036, Math.min(4.4, D - 1.1)));
+        }
+        for (let i = 0; i < nBays; i++) {
+          const uBay = uStart + i * bayW;
+          stopParts.push(box(fP, uBay, D * 0.5 - 0.96, yTop, 1.75, 0.13, 0.20));
+          const hVal = (i * 5 + seedIdx * 11) % 9;
+          if (hVal !== 2 && hVal !== 6) {
+            const kind = hVal % 4 === 0 ? 'suv' : (hVal % 3 === 0 ? 'mpv' : 'sedan');
+            putParkedCar(...fP.P(uBay, vCar), ang + Math.PI * 0.5, matCarPal[(i + seedIdx) % matCarPal.length], yTop, kind);
+          }
+        }
+      }
+      mergePutLmk(matWhiteClean,  lineParts, -1, keep);
+      mergePutLmk(matGraniteCurb, stopParts, -1);
+    };
+    emitTrisaktiCarIsland(-4234.5, -1746.5, 0.02, 25.4, 6.8, false, 1); // Central VIP / Rectorate parking facing Gedung M
+    emitTrisaktiCarIsland(-4265.5, -1747.8, 0.09, 24.4, 6.0, false, 2); // West Parking Island 1 (between 208 & 209)
+    emitTrisaktiCarIsland(-4270.0, -1734.5, 0.16, 24.0, 9.6, true,  3); // West Parking Island 2 (double-loaded, between 209 & 604)
+    emitTrisaktiCarIsland(-4275.0, -1719.0, 0.20, 24.0, 9.8, true,  4); // West Parking Island 3 (double-loaded, between 604 & 206)
+    emitTrisaktiCarIsland(-4280.5, -1703.8, 0.22, 23.4, 6.2, false, 5); // West Parking Island 4 (south bay near New Gate S. Parman)
+
+    /* 2D) COVERED STUDENT MOTORCYCLE PARKING HUB (`Parkir Motor Mahasiswa`, -4260.0, -1765.0, 17.2 x 13.2 m — roadClear=+2.04 m!) */
+    const fMotoHub = frame(-4260.0, -1765.0, 0.04);
+    const motoKeep = { keepMacro: true };
+    LMK.put(matPavingBlock, box(fMotoHub, 0, 0, -0.15, 17.2, 0.490, 13.2), -1); // Top 0.340 m
+    /* Disjoint granite walkway connecting Motorcycle Hub directly east into Monument 12 Mei Plaza's open West portal (ZERO coplanar overlap!) */
+    const fLinkWalk = frame(-4250.10, -1768.2, 0.0);
+    LMK.put(matPedGranite, box(fLinkWalk, 0, 0, -0.15, 2.25, 0.490, 5.6), -1);
+    /* Perimeter granite curbs around MotoHub */
+    for (const [cu, cv, cw, cd] of [
+      [0, -6.48, 17.2, 0.24], [0, 6.48, 17.2, 0.24], [-8.48, 0, 0.24, 12.8],
+    ]) LMK.put(matGraniteCurb, box(fMotoHub, cu, cv, 0.340, cw, 0.14, cd), -1);
+    /* 2 Parallel Steel-Truss Sloped Motorcycle Shelter Canopies + Ordered Multi-Color Scooters */
+    const shPosts = [], shRoofs = [], shPurlins = [], shGlow = [], shLines = [];
+    for (const vRow of [-3.3, 3.3]) {
+      const shLen = 14.8, shDep = 3.8;
+      /* Corrugated campus-green steel canopy roof + fascia + silver underside purlins */
+      shRoofs.push(box(fMotoHub, 0, vRow, 2.76, shLen, 0.18, shDep));
+      shPurlins.push(box(fMotoHub, 0, vRow, 2.66, shLen - 0.3, 0.10, shDep - 0.3));
+      shGlow.push(box(fMotoHub, 0, vRow, 2.60, shLen - 1.6, 0.06, 0.22));
+      /* Grounded structural steel columns + rafters */
+      for (const uCol of [-6.8, -2.25, 2.25, 6.8]) {
+        for (const dvC of [-1.45, 1.45]) {
+          const [px, pz] = fMotoHub.P(uCol, vRow + dvC);
+          shPosts.push(cyl(px, pz, -0.15, 2.85, 0.095, 0.085, 8));
+        }
+        shPosts.push(box(fMotoHub, uCol, vRow, 2.58, 0.12, 0.14, 3.05));
+      }
+      /* White painted motorcycle parking aisle borders */
+      shLines.push(box(fMotoHub, 0, vRow - 1.55, 0.340, shLen - 0.6, 0.036, 0.12));
+      shLines.push(box(fMotoHub, 0, vRow + 1.55, 0.340, shLen - 0.6, 0.036, 0.12));
+      putMotoRow(fMotoHub, -6.2, 6.2, vRow, 0.340, 1.12, vRow < 0 ? 1 : -1);
+    }
+    mergePutLmk(matDarkCharc,  shPosts,   -1, motoKeep);
+    mergePutLmk(matUsaCanG,    shRoofs,   -1, motoKeep);
+    mergePutLmk(matUsaSilverR, shPurlins, -1, motoKeep);
+    mergePutLmk(lbGlow,        shGlow,    -1, motoKeep);
+    mergePutLmk(matWhiteClean, shLines,   -1, motoKeep);
+
+    /* 2E) CAMPUS PARKING CONTROL BOOTH (`Pos Parkir`) + AUTOMATED BOOM BARRIER (`Palang Parkir`) */
+    const fParkGate = frame(-4273.0, -1759.5, 0.04);
+    LMK.put(matConcreteSlab, box(fParkGate, 0, 0, -0.15, 3.0, 0.51, 3.6), -1); // Concrete booth island (top 0.36m)
+    LMK.put(matAndesite,     box(fParkGate, 0, -0.25, 0.36, 2.1, 1.05, 2.3), -1);
+    LMK.put(matUsaDarkG,     box(fParkGate, 0, -0.25, 1.41, 1.94, 1.15, 2.14), -1);
+    LMK.put(matUsaNavy,      box(fParkGate, 0, -0.25, 2.56, 2.45, 0.26, 2.65), -1, motoKeep);
+    LMK.put(matUsaWhite,     box(fParkGate, 0,  0.15, 2.82, 2.85, 0.18, 3.60), -1, motoKeep);
+    LMK.put(lbGlow,          box(fParkGate, 0,  1.20, 2.75, 1.10, 0.06, 0.36), -1, motoKeep);
+    /* Yellow automated barrier pedestal + red-white striped boom arm spanning cleanly south across w593634208! */
+    LMK.put(spbuYel, box(fParkGate, 0.1, 1.45, 0.36, 0.40, 1.05, 0.40), -1, motoKeep);
+    for (let seg = 0; seg < 6; seg++) {
+      LMK.put(
+        (seg & 1) === 0 ? spbuRed : matWhiteClean,
+        box(fParkGate, 0.1, 1.95 + seg * 0.56, 1.05, 0.08, 0.09, 0.54),
+        -1,
+        motoKeep
+      );
+    }
+
+    /* 2F) PEDESTRIAN ZEBRA CROSSWALKS STITCHING MONUMENT PLAZA <-> VIP PARKING <-> GEDUNG M <-> BASKETBALL COURT */
+    const emitCrosswalk = (wx, wz, ang, width = 3.2) => {
+      const fZ = frame(wx, wz, ang);
+      const stripes = [];
+      for (let s = -2; s <= 2; s++) {
+        stripes.push(box(fZ, s * 0.72, 0, 0.312, 0.36, 0.028, width));
+      }
+      mergePutLmk(matWhiteClean, stripes, -1, motoKeep);
+    };
+    emitCrosswalk(-4234.5, -1752.6,  0.067, 3.2); // Monument Plaza <-> VIP Parking across w593634208
+    emitCrosswalk(-4234.5, -1740.3, -0.015, 3.2); // VIP Parking <-> Gedung M Forecourt across w593634209
+    emitCrosswalk(-4216.2, -1781.5,  1.78,  3.0); // Monument Plaza <-> Basketball Court West Gate across w594094605
 
     /* Central Mosque & FEB Student Courtyard (around Masjid Asy-Syuhada, GEMA, Gedung F, N/O/P) */
     const fCentPlz = frame(-4115.0, -1732.0, -0.04);
-    LMK.put(matPavingBlock, box(fCentPlz, 0, 0, 0.04, 132.0, 0.11, 76.0), -1);
+    LMK.put(matPavingBlock, box(fCentPlz, 0, 0, -0.10, 132.0, 0.25, 76.0), -1);
     gg.emitFramedPlanter(fCentPlz, -24.0,  16.0, 0.15, 12.0, 3.2, { fill: 'lawn', flowers: true, fid: -1 });
     gg.emitFramedPlanter(fCentPlz,  14.0,  18.0, 0.15, 12.0, 3.2, { fill: 'lawn', flowers: true, fid: -1 });
     putCampusBench(fCentPlz, -16.0, 8.0, 0.15, waSeats, 0);
@@ -1360,16 +1740,6 @@ export function initGrogolTrisaktiUntar(ctx) {
     putLampPost(-4130, -1730, 0.14, 5.4, false);
     putLampPost(-4084, -1736, 0.14, 5.4, false);
     putLampPost(-4112, -1706, 0.14, 5.4, false);
-
-    /* Trisakti West Parking Lot (P, x=-4275..-4248, z=-1788..-1724 — VERIFIED satellite P!) */
-    const fParkW = frame(-4262.0, -1756.0, -0.04);
-    LMK.put(matDriveAsphalt, box(fParkW, 0, 0, 0.06, 24.0, 0.10, 62.0), -1);
-    for (let i = 0; i < 8; i++) {
-      const dv = -24.0 + i * 6.4;
-      LMK.put(matWhiteClean, box(fParkW, -5.5, dv - 2.9, 0.168, 5.2, 0.018, 0.12), -1);
-      if (i !== 3 && i !== 6) putParkedCar(...fParkW.P(-5.5, dv), -0.04, matCarPal[i % matCarPal.length], 0.16);
-    }
-    putMotoRow(fParkW, -16.0, 16.0, 7.5, 0.15, 1.3);
 
     /* 3) SHARED BOULEVARD PERBATASAN TRISAKTI <-> UNTAR (z = -1648, x = -4295..-3955 — Interconnects BOTH campuses to S. Parman & East Loop!) */
     const fBlvd = frame(-4125.0, -1648.0, -0.025);
@@ -1395,9 +1765,9 @@ export function initGrogolTrisaktiUntar(ctx) {
 
     /* 4) UNTAR KAMPUS 1 STUDENT COURTYARD (T-SPACE), S. PARMAN FORECOURT & JL. TAMAN S. PARMAN PROMENADE */
     const fUntarPlz = frame(-4155.0, -1601.0, -0.025);
-    LMK.put(matPedGranite,   box(fUntarPlz, 0, 0, 0.05, 162.0, 0.12, 22.0), -1);
-    LMK.put(matConcreteSlab, box(fUntarPlz, 0, 0, 0.12, 46.0, 0.05, 14.0), -1);
-    putFlagpole(-4155.0, -1602.0, 0.16, 14.0, spbuRed, -1, true);
+    LMK.put(matPedGranite,   box(fUntarPlz, 0, 0, -0.10, 162.0, 0.27, 22.0), -1); // Top 0.17 m
+    LMK.put(matConcreteSlab, box(fUntarPlz, 0, 0,  0.17,  46.0, 0.06, 14.0), -1); // Stepped +6 cm (top 0.23 m — ZERO coplanar z-fight!)
+    putFlagpole(-4155.0, -1602.0, 0.23, 14.0, spbuRed, -1, true);
     gg.emitFramedPlanter(fUntarPlz, -30.0,  5.6, 0.16, 12.0, 2.4, { flowers: true, fid: -1 });
     gg.emitFramedPlanter(fUntarPlz,  30.0,  5.6, 0.16, 12.0, 2.4, { flowers: true, fid: -1 });
     for (const du of [-14, -6, 6, 14]) putCampusBench(fUntarPlz, du, -5.8, 0.16, waSeats, 0);
@@ -1701,10 +2071,10 @@ export function initGrogolTrisaktiUntar(ctx) {
     /* 6) CURATED MULTI-SPECIES WIND-ANIMATED BOTANICAL ECOSYSTEM (ZERO STATIC CONES/LOLLIPOPS!)
           Species: 0=Angsana, 1=Trembesi, 3=Palem Raja, 4=Tabebuya Pink, 11=Ketapang Kencana, 13=Tabebuya Kuning */
     const superblockTrees = [
-      /* Trisakti West Parkir & New Gate S. Parman lush tropical edge (matching satellite green canopy!) */
-      [-4282, -1788,  1, 1.05, 1.15], [-4284, -1762,  0, 0.98, 1.08], [-4282, -1712,  3, 0.96, 1.10],
-      [-4282, -1690,  3, 0.96, 1.10], [-4288, -1652, 11, 0.92, 1.02], [-4254, -1798,  1, 1.02, 1.12],
-      [-4244, -1816, 11, 0.94, 1.04], [-4224, -1820, 13, 0.90, 1.02], [-4190, -1816,  3, 0.98, 1.12],
+      /* Trisakti West Parkir & New Gate S. Parman lush tropical edge (compact species clear of Monument 12 Mei & Flagpole sightline!) */
+      [-4282, -1788, 11, 0.94, 1.02], [-4284, -1762,  0, 0.94, 1.02], [-4282, -1712,  3, 0.96, 1.08],
+      [-4282, -1690,  3, 0.96, 1.08], [-4288, -1652, 11, 0.92, 1.02], [-4264, -1804, 13, 0.86, 0.96],
+      [-4244, -1816, 11, 0.90, 1.00], [-4224, -1820, 13, 0.88, 0.98], [-4190, -1816,  3, 0.98, 1.10],
       /* Trisakti Central Campus Courtyard (Masjid Asy-Syuhada, GEMA, FEB wings, Gedung C/F/H) */
       [-4148, -1816, 11, 0.92, 1.02], [-4118, -1824,  0, 0.95, 1.05], [-4032, -1828, 11, 0.92, 1.02],
       [-4006, -1824,  1, 1.02, 1.12], [-4144, -1742, 11, 0.92, 1.04], [-4122, -1730,  1, 1.00, 1.10],

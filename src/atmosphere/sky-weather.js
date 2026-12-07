@@ -822,11 +822,11 @@ function updateSky(dt) {
   bloom.strength = THREE.MathUtils.lerp(bStrReal, 0.18 + warm * 0.08 * (1 - night) + night * 0.34, celF) + U.uFlash.value * 0.22;
   bloom.threshold = THREE.MathUtils.lerp(bThrReal, 0.90 - night * 0.26, celF);
   bloom.radius = THREE.MathUtils.lerp(bRadReal, 0.85, celF);
-  bloom.enabled = bloom.strength > 0.012;
+  bloom.enabled = CFG.bloomMips > 0 && bloom.strength > 0.012;
   GRADE.uniforms.uBloomStr.value = bloom.enabled ? bloom.strength : 0.0;
   monasFlameM.emissiveIntensity = 0.05 + night * 2.8; GRADE.uniforms.uWarm.value = warmPM * day * (1 - night) * (1 - rn);
   U.uWet.value += ((ENV.camRain > 0.25 ? 1 : 0) - U.uWet.value) * Math.min(1, dt * (ENV.camRain > 0.25 ? 0.38 : 0.055));
-  U.uHeat.value = midday * (1 - rn) * Math.max(0, 1 - U.uWet.value * 1.25) * (1 - night);
+  U.uHeat.value = CFG.mobileShader ? 0 : midday * (1 - rn) * Math.max(0, 1 - U.uWet.value * 1.25) * (1 - night);
   /* [ATMOS v3] SMOG BERLAPIS & BERINTERELASI:
      - waktu: pagi = inversi (lapisan rendah & tebal, mutiara dingin), siang = lapisan sedikit naik (gading terang), sore = paling pekat (amber),
        malam = tipis & rendah tapi disinari lampu kota dari bawah

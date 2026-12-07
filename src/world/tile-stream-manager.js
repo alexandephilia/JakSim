@@ -33,12 +33,54 @@ export function attachCpuDropOnUpload(geometry, keepForPicking = false) {
 }
 
 /**
+ * Compact static vertex attributes for mobile unified-memory GPUs (iOS Metal / Android Adreno & Mali):
+ * - Float32 normal (12B/v) -> normalized Int8Array (3B/v, -75%)
+ * - Float32 [0..1] color (12B/v) -> normalized Uint8Array (3B/v, -75%, skipped if HDR > 1.01)
+ * - Optionally strips dead aMeta (16B/v) on non-building landmark meshes where shader never reads vMeta.
+ */
+export function quantizeMobileGeometry(geometry, opts = {}) {
+  if (!geometry || !geometry.attributes) return geometry;
+  const attrs = geometry.attributes;
+  const nAttr = attrs.normal;
+  if (nAttr && nAttr.itemSize === 3 && nAttr.array instanceof Float32Array) {
+    const src = nAttr.array, len = src.length;
+    const dst = new Int8Array(len);
+    for (let i = 0; i < len; i++) {
+      const v = src[i];
+      dst[i] = v >= 1 ? 127 : v <= -1 ? -127 : (v * 127 + (v >= 0 ? 0.5 : -0.5)) | 0;
+    }
+    geometry.setAttribute('normal', new THREE.BufferAttribute(dst, 3, true));
+  }
+  const cAttr = attrs.color;
+  if (cAttr && cAttr.itemSize === 3 && cAttr.array instanceof Float32Array) {
+    const src = cAttr.array, len = src.length;
+    let isHdr = false;
+    for (let i = 0; i < len; i++) { if (src[i] > 1.01 || src[i] < -0.01) { isHdr = true; break; } }
+    if (!isHdr) {
+      const dst = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        const v = src[i];
+        dst[i] = v <= 0 ? 0 : v >= 1 ? 255 : (v * 255 + 0.5) | 0;
+      }
+      geometry.setAttribute('color', new THREE.BufferAttribute(dst, 3, true));
+    }
+  }
+  if (opts.dropMeta && attrs.aMeta) {
+    geometry.deleteAttribute('aMeta');
+  }
+  return geometry;
+}
+
+/**
  * Spatial Tile Streaming & Frame-Budgeted Upload Residency Manager.
  * Guarantees O(k_visible) GPU/RAM residency via priority scheduling + LRU eviction,
  * and caps main-thread GPU buffer uploads to `budgetMs` per frame so pan/zoom never stutters.
  */
 export function createTileStreamManager(ctx, opts = {}) {
-  const maxResident = opts.maxResident ?? (ctx.GPU?.tier >= 2 ? 96 : ctx.GPU?.tier === 1 ? 64 : 36);
+  const mLite = !!ctx.CFG?.mobileLite;
+  const mUltra = !!ctx.CFG?.mobileUltra;
+  const maxResident = opts.maxResident ?? (mUltra ? 12 : (mLite ? 20 : (ctx.GPU?.tier >= 2 ? 96 : ctx.GPU?.tier === 1 ? 64 : 36)));
+  const keepPadM = mLite ? 520 : 900;
   const uploadQueue = []; // { id, cx, cz, radius, fn, done }
   const resident = new Map(); // id -> { scopeName, cx, cz, radius, lastFrame, bytes, meshes }
   const inFlight = new Set();
@@ -77,7 +119,7 @@ export function createTileStreamManager(ctx, opts = {}) {
     for (const [id, entry] of resident) {
       const d2 = (entry.cx - camX) ** 2 + (entry.cz - camZ) ** 2;
       // Never evict tiles close to the active viewport
-      if (d2 < (entry.radius + 900) ** 2) continue;
+      if (d2 < (entry.radius + keepPadM) ** 2) continue;
       candidates.push({ id, entry, score: (curFrame - entry.lastFrame) * 1e6 + d2 });
     }
     candidates.sort((a, b) => b.score - a.score);

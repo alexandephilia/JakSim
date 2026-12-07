@@ -147,11 +147,23 @@ async function boot() {
   };
 
   await step('dom', () => initDom(ctx));
-  ctx.tileDecodePool = createTileDecodePool(2);
+  const mLite = !!ctx.CFG?.mobileLite;
+  ctx.tileDecodePool = createTileDecodePool(mLite ? 1 : 2);
   ctx.resources.createScope('core').trackCleanup(() => ctx.tileDecodePool?.dispose?.());
-  const prebakedPromise = loadPrebakedAssets(import.meta.env?.BASE_URL || './', ctx.tileDecodePool);
-  await step('osmData', () => initOsmData(ctx));
-  ctx.PREBAKED = await prebakedPromise;
+  const prebakedOpts = {
+    mobileLite: mLite,
+    mobileShader: !!ctx.CFG?.mobileShader,
+    bakeDownsample: ctx.CFG?.bakeDownsample || 1,
+  };
+  if (mLite) {
+    // Sequential mobile boot: never overlap 16MB jakpus.json decode with 37MB core-bakes gunzip!
+    await step('osmData', () => initOsmData(ctx));
+    ctx.PREBAKED = await step('prebaked', () => loadPrebakedAssets(import.meta.env?.BASE_URL || './', ctx.tileDecodePool, prebakedOpts));
+  } else {
+    const prebakedPromise = loadPrebakedAssets(import.meta.env?.BASE_URL || './', ctx.tileDecodePool, prebakedOpts);
+    await step('osmData', () => initOsmData(ctx));
+    ctx.PREBAKED = await prebakedPromise;
+  }
   await step('math', () => initMath(ctx));
   await step('renderer', () => initRenderer(ctx));
   ctx.tileStream = createTileStreamManager(ctx);
@@ -191,9 +203,67 @@ async function boot() {
     vegProf: window.__vegProf,
     flProf: window.__flProf,
   };
+  const _publishBootDataset = (withTriAudit = false) => {
+    try {
+      const mem = performance.memory;
+      const topTime = _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 10);
+      const topHeap = _heapDeltas.slice().sort((a, b) => b[1] - a[1]).slice(0, 12);
+      let triTop = null, cpuGeoTop = null;
+      if (withTriAudit && ctx.scene) {
+        const byKey = new Map();
+        const byCpu = new Map();
+        const seenGeo = new Set();
+        let cpuGeoBytes = 0;
+        ctx.scene.traverse(o => {
+          if (!o.isMesh || !o.geometry) return;
+          const g = o.geometry;
+          const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+          const key = (o.userData?.unit || o.userData?.kind || mat?.userData?.patchKey || mat?.customProgramCacheKey?.() || o.name || mat?.type || 'mesh');
+          if (!seenGeo.has(g.uuid)) {
+            seenGeo.add(g.uuid);
+            let gb = 0;
+            for (const k in g.attributes) { const a = g.attributes[k]; if (a?.array?.byteLength) gb += a.array.byteLength; }
+            if (g.index?.array?.byteLength) gb += g.index.array.byteLength;
+            if (gb > 0) { cpuGeoBytes += gb; byCpu.set(key, (byCpu.get(key) || 0) + gb); }
+          }
+          if (!o.visible) return;
+          const baseTris = g.index ? (g.index.count / 3) : ((g.attributes.position?.count || 0) / 3);
+          const mult = o.isInstancedMesh ? (o.count || 0) : 1;
+          const t = Math.round(baseTris * mult);
+          if (t < 1000) return;
+          byKey.set(key, (byKey.get(key) || 0) + t);
+        });
+        triTop = [...byKey.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+        cpuGeoTop = [...byCpu.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => [k, +(v / 1048576).toFixed(1)]);
+        cpuGeoTop.push(['_uniqueCpuGeoMB', +(cpuGeoBytes / 1048576).toFixed(1)]);
+      }
+      document.documentElement.dataset.boot = JSON.stringify({
+        totalMs,
+        hydratedMs: window.__bootProfile.hydratedMs,
+        heapStartMB: _heapDeltas[0] ? +(_heapDeltas[0][2] - _heapDeltas[0][1]).toFixed(1) : null,
+        heapUsedMB: mem ? +(mem.usedJSHeapSize / 1048576).toFixed(1) : null,
+        heapTotalMB: mem ? +(mem.totalJSHeapSize / 1048576).toFixed(1) : null,
+        heapLimitMB: mem ? +(mem.jsHeapSizeLimit / 1048576).toFixed(1) : null,
+        topTime,
+        topHeap,
+        triTop,
+        cpuGeoTop,
+      });
+    } catch (_) {}
+  };
+  _publishBootDataset(false);
 
   // Stage 1: Budgeted post-reveal hydration (yields between modules so user can pan/zoom immediately)
   const yieldFrame = () => new Promise(r => requestAnimationFrame(r));
+  const flushChunk = (withShadows = false) => () => {
+    if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+    ctx.rebuildPickIndex?.();
+    window.__modKey = '';
+    if (withShadows) {
+      ctx.shadowRegistry?.markDirty?.();
+      if (ctx.SH) ctx.SH.needStatic = true;
+    }
+  };
   const stage1Tasks = [
     ['tomangCideng', () => initTomangCideng(ctx)],
     ['podomoroCity', () => initPodomoroCity(ctx)],
@@ -204,13 +274,7 @@ async function boot() {
     ['thamrinCorridor', () => initThamrinCorridor(ctx)],
     ['thamrinCfdShowcase', () => initThamrinCfdShowcase(ctx)],
     ['kebonSirihHotels', () => initKebonSirihHotels(ctx)],
-    ['lmkFlushCentral', () => {
-      if (ctx.LMK?.bins?.size) ctx.LMK.flush();
-      ctx.rebuildPickIndex?.();
-      ctx.shadowRegistry?.markDirty?.();
-      window.__modKey = '';
-      if (ctx.SH) ctx.SH.needStatic = true;
-    }],
+    ['lmkFlushCentral', flushChunk(true)],
     ['centralPark', () => initCentralPark(ctx)],
     ['heritageNW', () => initHeritageNorthWest(ctx)],
     ['tamanAnggrek', () => initTamanAnggrekTrisakti(ctx)],
@@ -219,6 +283,7 @@ async function boot() {
     ['grogolTrisaktiUntar', () => initGrogolTrisaktiUntar(ctx)],
     ['tanahAbangSlipi', () => initTanahAbangSlipi(ctx)],
     ['roxyGrogol', () => initRoxyGrogol(ctx)],
+    ...(mLite ? [['lmkFlushWest', flushChunk(false)]] : []),
     ['senayanGbkDpr', () => initSenayanGbkDpr(ctx)],
     ['scbdSemanggi', () => initScbdSemanggi(ctx)],
     ['blokmCswMbloc', () => initBlokmCswMbloc(ctx)],
@@ -232,6 +297,10 @@ async function boot() {
       ctx.flushStage1Trees?.();
       ctx.rebuildPickIndex?.();
       window.__modKey = '';
+      if (mLite && ctx.PREBAKED) {
+        ctx.PREBAKED.pbr = null;
+        ctx.PREBAKED.surfHeightPromise = null;
+      }
     }],
     ['streetFurniture', async () => {
       await initStreetFurniture(ctx);
@@ -244,6 +313,7 @@ async function boot() {
   (async () => {
     for (const [name, fn] of stage1Tasks) {
       await yieldFrame();
+      if (mLite && name.startsWith('lmkFlush')) await yieldFrame();
       try {
         await step(name, fn);
       } catch (e) {
@@ -261,6 +331,7 @@ async function boot() {
     if (ctx.DYN) ctx.DYN.scanF = -999;
     window.__bootProfile.hydratedMs = Math.round(performance.now() - _tBoot0);
     window.__bootProfile.top = _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12);
+    _publishBootDataset(true);
   })();
 }
 

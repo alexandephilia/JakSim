@@ -47,7 +47,7 @@ function processImageToCanvas(img, crop, opts) {
   const cwRaw = crop ? Math.max(1, Math.round(crop[2] * sw)) : sw;
   const chRaw = crop ? Math.max(1, Math.round(crop[3] * sh)) : sh;
   /* Downscale oversized source PNGs before CPU getImageData pixel loop -> 10-15x faster post-boot logo hydration! */
-  const maxDim = 512;
+  const maxDim = opts.maxDim || 512;
   const sc = Math.min(1, maxDim / Math.max(cwRaw, chRaw, 1));
   const cw = Math.max(1, Math.round(cwRaw * sc));
   const ch = Math.max(1, Math.round(chRaw * sc));
@@ -99,11 +99,13 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
   ]);
   if (_matCache.has(cacheKey)) return _matCache.get(cacheKey);
 
+  const mLite = !!ctx.CFG?.mobileLite;
+  const maxDim = ctx.CFG?.maxLogoDim || 512;
   const reqW = opts.wPx || 384;
   const reqH = opts.hPx || 192;
-  const capSc = Math.min(1, 512 / Math.max(reqW, reqH, 1));
-  const w = Math.max(64, Math.round(reqW * capSc));
-  const h = Math.max(32, Math.round(reqH * capSc));
+  const capSc = Math.min(1, maxDim / Math.max(reqW, reqH, 1));
+  const w = Math.max(32, Math.round(reqW * capSc));
+  const h = Math.max(16, Math.round(reqH * capSc));
   const mode = opts.mode || 'cutout';
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
@@ -145,13 +147,15 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
   drawBase();
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = mLite ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  tex.generateMipmaps = !mLite;
+  tex.minFilter = mLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
 
   const paintLogo = (img) => {
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     drawBase();
-    const src = processImageToCanvas(img, opts.crop || null, opts);
+    const src = processImageToCanvas(img, opts.crop || null, { ...opts, maxDim });
     const padX = Math.round(w * (opts.padX ?? (mode === 'cutout' ? 0.03 : 0.08)));
     const padY = Math.round(h * (opts.padY ?? (mode === 'cutout' ? 0.04 : 0.12)));
     const accentH = opts.accent ? Math.round(h * 0.08) : 0;
@@ -173,7 +177,12 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
       const dy = padY + (boxH - dh) * 0.5;
       c.drawImage(src, dx, dy, dw, dh);
     }
+    // Release temporary processed Canvas2D backing store immediately (critical for iOS WebKit IOSurface cap!)
+    src.width = src.height = 0;
     if (opts.extraDraw) opts.extraDraw(c, w, h);
+    if (mLite) {
+      tex.onUpdate = () => { cv.width = cv.height = 0; tex.onUpdate = null; };
+    }
     tex.needsUpdate = true;
   };
 
@@ -183,7 +192,12 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
     else if (!entry.failed) entry.cbs.push(paintLogo);
   } else if (opts.extraDraw) {
     opts.extraDraw(c, w, h);
+    if (mLite) {
+      tex.onUpdate = () => { cv.width = cv.height = 0; tex.onUpdate = null; };
+    }
     tex.needsUpdate = true;
+  } else if (mLite) {
+    tex.onUpdate = () => { cv.width = cv.height = 0; tex.onUpdate = null; };
   }
 
   const isTransparent = mode === 'cutout' && !opts.bg;
@@ -239,11 +253,13 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
   ]);
   if (_matCache.has(cacheKey)) return _matCache.get(cacheKey);
 
+  const mLite = !!ctx.CFG?.mobileLite;
+  const maxDim = ctx.CFG?.maxLogoDim || 512;
   const reqW = opts.wPx || 512;
   const reqH = opts.hPx || 160;
-  const capSc = Math.min(1, 512 / Math.max(reqW, reqH, 1));
-  const w = Math.max(64, Math.round(reqW * capSc));
-  const h = Math.max(32, Math.round(reqH * capSc));
+  const capSc = Math.min(1, maxDim / Math.max(reqW, reqH, 1));
+  const w = Math.max(32, Math.round(reqW * capSc));
+  const h = Math.max(16, Math.round(reqH * capSc));
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const c = cv.getContext('2d');
@@ -297,9 +313,13 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = mLite ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  tex.generateMipmaps = !mLite;
+  tex.minFilter = mLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  if (mLite) {
+    tex.onUpdate = () => { cv.width = cv.height = 0; tex.onUpdate = null; };
+  }
 
   const glowCol = opts.glowCol || 'vec3(1.0, 0.98, 0.94)';
   const dayGlow = opts.dayGlow ?? 0.14;

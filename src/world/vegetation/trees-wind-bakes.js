@@ -8,6 +8,7 @@ import {
   signedDistToPolygonWithHoles,
   resolveTreeBuildingClearance,
 } from './tree-clearance.js';
+import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 
 export async function initVegetationAndBakes(ctx) {
   const {
@@ -86,12 +87,14 @@ const leafAtlas = (() => {
   /* Per-cell RGB alpha-dilation + DataTexture upload: prevents browser premultiplied-alpha canvas from zeroing dilated RGB -> zero dark fringe & zero inter-species mip bleed! */
   const W = cv.width, H = cv.height;
   const src = new Uint8Array(g.getImageData(0, 0, W, H).data.buffer);
+  cv.width = cv.height = 0; // Release Canvas2D IOSurface backing store immediately!
   const rgb = new Uint8Array(src);
   const filled = new Uint8Array(W * H);
   for (let i = 0, p = 0; i < W * H; i++, p += 4) if (src[p + 3] > 8) filled[i] = 1;
   const nextRgb = new Uint8Array(rgb);
   const nextFill = new Uint8Array(filled);
-  for (let pass = 0; pass < 8; pass++) {
+  const dilPasses = CFG.mobileLite ? 4 : 8;
+  for (let pass = 0; pass < dilPasses; pass++) {
     for (let c = 0; c < ATLAS_N; c++) {
       const x0 = c * CELL, x1 = x0 + CELL;
       for (let y = 0; y < H; y++) {
@@ -131,8 +134,11 @@ const leafAtlas = (() => {
   }
   const t = new THREE.DataTexture(rgb, W, H, THREE.RGBAFormat);
   t.flipY = true; t.generateMipmaps = true;
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = CFG.mobileLite ? 1 : 8;
   t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+  if (CFG.mobileLite) {
+    t.onUpdate = () => { if (t.image?.data) t.image.data = null; t.onUpdate = null; };
+  }
   t.needsUpdate = true;
   return t;
 })();
@@ -1129,7 +1135,8 @@ if (ctx.PARCEL_STORE && ctx.MODB && ctx.MODB.length) {
     if (b.sd > cr * 0.55) { keep.push(t); continue; }
     if (b.sd > 0 && b.h < trunkTop) { keep.push(t); continue; } // gedung rendah di bawah tajuk: boleh dinaungi
     const want = b.sd < 0.3 ? cr * 0.55 + 0.4 : cr * 0.55, nx = b.cp[0] + b.en[0] * want, nz = b.cp[1] + b.en[1] * want, b2 = probe(nx, nz, cr + 2, 2.5);
-    if (!b2 || b2.sd > cr * 0.45 || (b2.sd > 0 && b2.h < trunkTop)) { t[0] = nx; t[1] = nz; moved++; keep.push(t); continue; }
+    const _riPush = getRoadCorridorIntel(ctx);
+    if ((!b2 || b2.sd > cr * 0.45 || (b2.sd > 0 && b2.h < trunkTop)) && !(_riPush && _riPush.isOnGroundCarriageway(nx, nz, 0.55))) { t[0] = nx; t[1] = nz; moved++; keep.push(t); continue; }
     if (src === 3 || b.sd < 0.3) { dropped++; continue; } // inferensi / batang terjepit: buang
     const f = Math.max(0.5, b.sd / (cr * 0.55)); if (f < 0.55) { dropped++; continue; } t[4] = f; shrunk++; keep.push(t); }
   TREES.length = 0; TREES.push(...keep);
@@ -1147,8 +1154,10 @@ if (ctx.PARCEL_STORE && ctx.MODB && ctx.MODB.length) {
     for (const [px, pz] of [[-412, -1436], [-412, -1402], [-314, -1436], [-314, -1402], [-398, -1564], [-354, -1564], [-398, -1608], [-354, -1608]]) TREES.push([px, pz, 2, 0, 1.0]);
   }
   window.__treeClear = { moved, shrunk, dropped, kept: TREES.length }; }
-/* POHON vs REL & BADAN JALAN (pakai ulang ROAD_H yang sudah dibangun 1x!) */
+/* POHON vs REL & BADAN JALAN (pakai ulang ROAD_H + exact RoadCorridorIntel guard untuk tol/busway!) */
 let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
+const _roadIntel = getRoadCorridorIntel(ctx);
+const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
 { const CR = SPEC_CR;
   const hit = (x, z, cr) => {
     let worst = null;
@@ -1157,7 +1166,7 @@ let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
       const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
       for (let i = 0; i < arr.length; i++) {
         const q = arr[i]; if (q[3] > 2) continue;
-        const lim = q[3] === 0 ? q[2] - 0.2 : q[3] === 1 ? q[2] : q[2] + cr * 0.45;
+        const lim = q[3] === 0 ? q[2] + 0.35 : q[3] === 1 ? q[2] : q[2] + cr * 0.45;
         const dx = q[0] - x, dz = q[1] - z, d2 = dx * dx + dz * dz;
         if (d2 < lim * lim) {
           const d = Math.sqrt(d2);
@@ -1168,11 +1177,31 @@ let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
     return worst;
   };
   _hitRoad = hit;
-  let railDrop = 0, roadMove = 0; const keep = [];
-  for (const t of TREES) { const sc = (t[3] === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hj(t[0], t[1])) * (t[4] || 1), cr = CR[t[2]] * sc, h = hit(t[0], t[1], cr); if (!h) { keep.push(t); continue; }
-    const q = h[1]; if (q[3] !== 0 || t[3] === 3 || h[2] < 0.3) { railDrop++; continue; }
-    const k = (q[2] + 0.9) / h[2], nx = q[0] + (t[0] - q[0]) * k, nz = q[1] + (t[1] - q[1]) * k; if (hit(nx, nz, cr)) { railDrop++; continue; } t[0] = nx; t[1] = nz; roadMove++; keep.push(t); }
-  TREES.length = 0; TREES.push(...keep); Object.assign(window.__treeClear, { railDrop, roadMove, kept: keep.length });
+  let railDrop = 0, roadMove = 0, hwClamped = 0; const keep = [];
+  for (const t of TREES) {
+    const sc = (t[3] === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hj(t[0], t[1])) * (t[4] || 1), cr = CR[t[2]] * sc, h = hit(t[0], t[1], cr);
+    if (h) {
+      const q = h[1]; if (q[3] !== 0 || t[3] === 3 || h[2] < 0.3) { railDrop++; continue; }
+      const k = (q[2] + 0.95) / h[2], nx = q[0] + (t[0] - q[0]) * k, nz = q[1] + (t[1] - q[1]) * k;
+      if (hit(nx, nz, cr) || (_roadIntel && _roadIntel.isOnGroundCarriageway(nx, nz, 0.55))) { railDrop++; continue; }
+      t[0] = nx; t[1] = nz; roadMove++;
+    }
+    if (_roadIntel && !isMonasZone(t[0], t[1])) {
+      const alw = _roadIntel.classifyHighwayTreeAllowance(t[0], t[1], cr, { minTrunkPad: 0.45, minHwTrunkPad: 0.85, crownMargin: 0.35 });
+      if (!alw.allowed) { railDrop++; continue; }
+      if (alw.forceColumnar && WIDE_HIGHWAY_BAN_SP.has(t[2])) {
+        t[2] = hj(t[0] * 0.71, t[1] * 0.37) < 0.58 ? 2 : 3;
+        t[4] = Math.min(t[4] || 1, 0.84);
+        hwClamped++;
+      } else if (alw.forceCompactArterial && WIDE_HIGHWAY_BAN_SP.has(t[2])) {
+        t[2] = hj(t[0] * 0.53, t[1] * 0.67) < 0.50 ? 11 : 3;
+        t[4] = Math.min(t[4] || 1, 0.82);
+        hwClamped++;
+      }
+    }
+    keep.push(t);
+  }
+  TREES.length = 0; TREES.push(...keep); Object.assign(window.__treeClear, { railDrop, roadMove, hwClamped, kept: keep.length });
   /* Audit sensus vegetasi & indeks keragaman Shannon (16 spesies) untuk verifikasi anti-gundul & anti-monokultur Jaksel */
   {
     const jsSp = new Array(16).fill(0);
@@ -1468,12 +1497,11 @@ let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
     ]) {
       plantProtected(px, pz, sp, sc, 1.8);
     }
-    /* Halaman depan Kampus Trisakti & setback timur Simpang Grogol (-4288..-4190, z:-1795..-1680) + segitiga GT Tanjung Duren (-4135..-4065, z:-1245..-1140) */
+    /* Setback hijau luar Kampus Trisakti (strictly outside Monument 12 Mei plaza, basketball court Pocket A, moto shelter & car parking bays!) + segitiga GT Tanjung Duren */
     for (const [px, pz, sp, sc] of [
-      [-4274, -1764, 11, 0.96], [-4262, -1754, 3, 1.04], [-4248, -1748, 13, 0.94], [-4232, -1742, 11, 0.98],
-      [-4218, -1736, 0, 0.96], [-4266, -1728, 1, 0.94], [-4250, -1720, 3, 1.02], [-4234, -1712, 11, 0.94],
-      [-4220, -1704, 13, 0.92], [-4258, -1700, 15, 0.96], [-4242, -1692, 0, 0.95], [-4278, -1738, 13, 0.92],
-      [-4268, -1782, 3, 1.00], [-4252, -1774, 11, 0.94], [-4236, -1768, 4, 0.90],
+      [-4286, -1774, 11, 0.94], [-4278, -1784, 3, 1.00], [-4266, -1795, 13, 0.92], [-4248, -1802, 11, 0.94],
+      [-4230, -1808, 3, 0.98], [-4295, -1744, 11, 0.94], [-4298, -1722, 3, 1.00], [-4302, -1696, 13, 0.92],
+      [-4260, -1688, 11, 0.92], [-4246, -1686, 3, 0.98],
       /* Segitiga hijau samping GT Tanjung Duren */
       [-4128, -1222, 11, 0.95], [-4118, -1208, 3, 1.02], [-4108, -1196, 13, 0.92], [-4124, -1172, 11, 0.94],
       [-4114, -1156, 0, 0.94], [-4132, -1148, 15, 0.92], [-4098, -1218, 1, 0.92],
@@ -1658,8 +1686,10 @@ let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
       if (x > -4310 && x < -3874 && z > -1842 && z < -1554) {
         const dropGrogolCampus =
           (x > -3938 && x < -3878 && z > -1828 && z < -1742) || // Aston Kartika / Kartika Towers 3-story podium, Idachi Fitness & rooftop pool deck
-          (x > -4226 && x < -4194 && z > -1816 && z < -1780) || // Trisakti NW outdoor basketball court
-          (x > -4242 && x < -4158 && z > -1836 && z < -1746) || // Monumen 12 Mei plaza & Gerbang Utama Trisakti walkway corridor
+          (x > -4215 && x < -4190 && z > -1809 && z < -1772) || // Trisakti NW outdoor basketball court (Pocket A)
+          (x > -4270 && x < -4214 && z > -1794 && z < -1755) || // Monumen 12 Mei plaza, Flagpole ceremonial terrace, NW lawn sightline & motorcycle shelter
+          (x > -4219 && x < -4158 && z > -1836 && z < -1772) || // Gerbang Utama Trisakti walkway corridor
+          (prot !== 2 && x > -4294 && x < -4220 && z > -1756 && z < -1696) || // Trisakti West parking bays, VIP parking & Gedung M arrival forecourt (keeps curated prot=2 median trees!)
           (x > -4292 && x < -4226 && z > -1606 && z < -1556) || // UNTAR Gedung Utama drop-off & podium
           (x > -4188 && x < -4168 && z > -1614 && z < -1590);   // UNTAR M <-> P central double-deck skybridge clear span
         if (dropGrogolCampus) { finalDrop++; continue; }
@@ -1964,8 +1994,10 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
       if (px > -4310 && px < -3874 && pz > -1842 && pz < -1554) {
         if (
           (px > -3938 && px < -3878 && pz > -1828 && pz < -1742) ||
-          (px > -4226 && px < -4194 && pz > -1816 && pz < -1780) ||
-          (px > -4242 && px < -4158 && pz > -1836 && pz < -1746) ||
+          (px > -4215 && px < -4190 && pz > -1809 && pz < -1772) ||
+          (px > -4270 && px < -4214 && pz > -1794 && pz < -1755) ||
+          (px > -4219 && px < -4158 && pz > -1836 && pz < -1772) ||
+          (protMode !== 2 && px > -4294 && px < -4220 && pz > -1756 && pz < -1696) ||
           (px > -4292 && px < -4226 && pz > -1606 && pz < -1556) ||
           (px > -4188 && px < -4168 && pz > -1614 && pz < -1590)
         ) continue;
@@ -1984,15 +2016,35 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
         ) continue;
       }
       /* Global Road & Building Canopy Clearance Gate:
-         1. Never place a ground tree inside any road carriageway (`rPad > 0`).
-         2. Never allow ANY Stage-1 ground tree trunk or 3D leaf crown (`effCrownR + 0.42 m`)
+         1. NEVER allow ANY Stage-1 ground tree (even if caller passed rPad=0!) inside any ground road carriageway.
+         2. Along ground motorway / motorway_link / busway corridors, clamp/downshift wide crowns to slim columnar
+            Jakarta highway species (Glodokan Tiang sp=2 / Palem Raja sp=3) so zero canopies swallow toll lanes.
+         3. Never allow ANY Stage-1 ground tree trunk or 3D leaf crown (`effCrownR + 0.42 m`)
             to penetrate or overlap any solid building wall, parapet, or roof! */
-      if (rPad > 0 && _hitRoad && _hitRoad(px, pz, Math.max(0.85, rPad))) continue;
+      const effRoadPad = Math.max(0.62, rPad > 0 ? rPad : 0.68);
+      if (_hitRoad && _hitRoad(px, pz, effRoadPad)) continue;
       let finalSp = sp0;
       let finalShr = sc || 1.0;
+      const inM = isMonasZone(px, pz);
+      const hAge = hj(px, pz);
+      if (_roadIntel && !inM) {
+        const scGpuPre = computeTreeInstanceScale(0, hAge, finalShr, inM);
+        const effPre = effectiveCrownRadius(finalSp, scGpuPre);
+        const alw = _roadIntel.classifyHighwayTreeAllowance(px, pz, effPre, {
+          minTrunkPad: effRoadPad,
+          minHwTrunkPad: Math.max(0.82, effRoadPad),
+          crownMargin: 0.35,
+        });
+        if (!alw.allowed) continue;
+        if (alw.forceColumnar && WIDE_HIGHWAY_BAN_SP.has(finalSp)) {
+          finalSp = hj(px * 0.67, pz * 0.43) < 0.55 ? 2 : 3;
+          finalShr = Math.min(finalShr, 0.84);
+        } else if (alw.forceCompactArterial && WIDE_HIGHWAY_BAN_SP.has(finalSp)) {
+          finalSp = hj(px * 0.53, pz * 0.67) < 0.50 ? 11 : 3;
+          finalShr = Math.min(finalShr, 0.82);
+        }
+      }
       if (_minBldSignedDist) {
-        const inM = isMonasZone(px, pz);
-        const hAge = hj(px, pz);
         const scGpu0 = computeTreeInstanceScale(0, hAge, finalShr, inM);
         const eff0 = effectiveCrownRadius(finalSp, scGpu0);
         const nb = _minBldSignedDist(px, pz, eff0 + 1.5);
@@ -2012,7 +2064,7 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
           finalShr = fit.shr;
         }
       }
-      fresh.push([px, pz, finalSp, 0, finalShr, protMode, 0.08]);
+      fresh.push([px, pz, finalSp, 0, finalShr, protMode, Math.max(0.08, yBase)]);
     }
     ctx.state._extraTreesConsumed = extraAll.length;
     if (fresh.length) {
@@ -2185,10 +2237,15 @@ function clampBakeDims(reqW) {
   return [W, H];
 }
 function makeR8Tex(rBytes, W, H) {
+  const mLite = !!CFG.mobileLite;
   const t = new THREE.DataTexture(rBytes, W, H, THREE.RedFormat, THREE.UnsignedByteType);
   t.flipY = false; t.unpackAlignment = 1; t.colorSpace = THREE.NoColorSpace;
-  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.needsUpdate = true;
+  t.generateMipmaps = !mLite; t.minFilter = mLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = mLite ? 1 : 4;
+  if (mLite) {
+    t.onUpdate = () => { if (t.image?.data) t.image.data = null; t.onUpdate = null; };
+  }
+  t.needsUpdate = true;
   return t;
 }
 /* Pure-JS O(pixels) scanline polygon rasterizer — eliminates Skia 21.3s stall on 96,043-polygon Path2D (~2,000x faster!) */
@@ -2289,6 +2346,7 @@ const _preBakes = !/[?&]procedural=1/.test(location.search) ? ctx.PREBAKED?.city
   const preAo = _preBakes?.ao;
   if (preAo && preAo.data && preAo.w > 0 && preAo.h > 0) {
     U.uAOTex.value = makeR8Tex(preAo.data, preAo.w, preAo.h);
+    if (CFG.mobileLite && _preBakes) _preBakes.ao = null;
   } else {
     const [W, H] = clampBakeDims(MOBILE ? 768 : 1280), N = W * H;
     const sx = W / SW, sz = H / SD, s = (sx + sz) * 0.5;
@@ -2389,7 +2447,7 @@ await tick0();
   ]) LAMPS.push(lp); }
 /* [DIRECT TYPED-ARRAY LAMP BAKE] Zero Canvas 2D, zero drawImage GPU->CPU stalls! ~15 ms total for 35,000+ lamps! */
 {
-  const [W, H] = clampBakeDims(MOBILE ? 768 : 1280), N = W * H;
+  const [W, H] = clampBakeDims(CFG.mobileLite ? CFG.bakeMaxRes : (MOBILE ? 768 : 1280)), N = W * H;
   const sx = W / SW, sz = H / SD, s = (sx + sz) * 0.5;
   const acc = new Float32Array(N);
   const dotL = (x, z, lr, a) => {
@@ -2419,7 +2477,7 @@ await tick0();
 }
 _vpM('lampBake', _vpt); _vpt = performance.now();
 await tick0();
-{
+if (!CFG.mobileShader) {
   const preGb = _preBakes?.greenBlur;
   if (preGb && preGb.data && preGb.w > 0 && preGb.h > 0) {
     U.uGreenBlur.value = makeR8Tex(preGb.data, preGb.w, preGb.h);
@@ -2444,8 +2502,10 @@ await tick0();
 }
 _vpM('greenBlur', _vpt); _vpt = performance.now();
 await tick0();
-/* [SMOG v2] PETA EMISI SMOG N(x,z) — prebaked R8 fast-path or bucketed fallback */
-{
+/* [SMOG v2] PETA EMISI SMOG N(x,z) — prebaked R8 fast-path or bucketed fallback (analytic on MOBILE_SHADER!) */
+if (CFG.mobileShader) {
+  U.uSmogP.value.w = 1;
+} else {
   const preSm = _preBakes?.smog;
   if (preSm && preSm.data && preSm.w > 0 && preSm.h > 0) {
     U.uSmogTex.value = makeR8Tex(preSm.data, preSm.w, preSm.h);
@@ -2487,7 +2547,7 @@ await tick0();
 _vpM('smogBake', _vpt); _vpt = performance.now();
 /* [GROUND v2] muat atlas tekstur tanah SETELAH frame pertama (tidak menahan loading). Strip vertikal 4×512² -> DataArrayTexture + mipmap.
    Tier 0 / ?nogtex: tetap prosedural. Gagal muat -> diam, jalur prosedural tetap. */
-if (GPU.tier >= 1 && !/[?&]nogtex/.test(location.search)) setTimeout(async () => { try {
+if (!CFG.mobileLite && GPU.tier >= 1 && !/[?&]nogtex/.test(location.search)) setTimeout(async () => { try {
   const ld = async (u, srgb) => { const res = await fetch(u); if (!res.ok) throw new Error(`HTTP ${res.status} loading ${u}`); const b = await res.blob(), im = await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
     const S = im.width, n = Math.round(im.height / S), cv = new OffscreenCanvas(S, S * n), cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(im, 0, 0);
     const px = cx.getImageData(0, 0, S, S * n).data, t = new THREE.DataArrayTexture(new Uint8Array(px.buffer), S, S, n);
@@ -2528,7 +2588,7 @@ if (!U.uEnvSdfTex.value || U.uEnvSdfTex.value._isPlaceholder) {
   if (oldE && oldE._isPlaceholder) oldE.dispose();
 }
 {
-  const [W, H] = clampBakeDims(T3(1024, 1280, 1536)), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const [W, H] = clampBakeDims(CFG.mobileLite ? CFG.bakeMaxRes : T3(1024, 1280, 1536)), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const cx = cv.getContext('2d', { willReadFrequently: true }), sx = W / SW, sz = H / SD, s = (sx + sz) * 0.5;
   const P = (x, z) => [(x - SX0) * sx, (z - SZ0) * sz];
   cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
@@ -2617,10 +2677,16 @@ await tick0();
 U.uLUTex.value = (() => {
   const preLu = _preBakes?.lu;
   if (preLu && preLu.data && preLu.w > 0 && preLu.h > 0) {
+    const mLite = !!CFG.mobileLite;
     const t = new THREE.DataTexture(preLu.data, preLu.w, preLu.h, THREE.RGBAFormat, THREE.UnsignedByteType);
     t.flipY = false; t.colorSpace = THREE.NoColorSpace;
-    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.needsUpdate = true;
+    t.generateMipmaps = !mLite; t.minFilter = mLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = mLite ? 1 : 4;
+    if (mLite) {
+      t.onUpdate = () => { if (t.image?.data) t.image.data = null; t.onUpdate = null; };
+      if (_preBakes) _preBakes.lu = null;
+    }
+    t.needsUpdate = true;
     return t;
   }
   const COL = { 1: '#b2987d', 2: '#bab5ab', 3: '#c4c1b6', 4: '#889476', 5: '#c0b29c', 6: '#a58a6d', 7: '#7d9470', 8: '#8d8984', 9: '#c6c1b5' };

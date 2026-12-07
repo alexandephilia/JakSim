@@ -1213,7 +1213,20 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       }
     },
   };
+  const isMobileLazy = !!ctx.CFG?.mobileLite;
+  class LazyGB {
+    constructor() { this._isLazy = true; this.ops = []; }
+    set meta(v) { this.ops.push([0, v[0], v[1], v[2], v[3]]); }
+    prism(rings, y0, y1, style, seed, fl) { this.ops.push([1, rings, y0, y1, style, seed, fl]); }
+    walls(ring, y0, y1, info, fl) { this.ops.push([2, ring, y0, y1, info, fl]); }
+    cap(rings, y, info, fl) { this.ops.push([3, rings, y, info, fl]); }
+    capDown(rings, y, info, fl) { this.ops.push([4, rings, y, info, fl]); }
+    hipRoof(o, u0, u1, v0, v1, y, yTop, seed, style, fl, gable, wallSt) {
+      this.ops.push([5, o, u0, u1, v0, v1, y, yTop, seed, style, fl, gable, wallSt]);
+    }
+  }
   const emitKernelParapet = (gb, topRings, yRoof, parapetH, wallThick, seed, st, fl, fid, hs, col, mh) => {
+    if (gb._isLazy) { gb.ops.push([6, topRings, yRoof, parapetH, wallThick, seed, st, fl, fid, hs, col, mh]); return true; }
     _kParapetGb.gb = gb;
     _kParapetGb.yRoof = yRoof;
     _kParapetGb.wallCall = 0;
@@ -1221,11 +1234,29 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     return emitCappedHollowParapetToGB(_kParapetGb, topRings, yRoof, parapetH, wallThick, seed, st, yRoof + parapetH, fl, fid, hs, col, mh);
   };
   const emitKernelHipRoof = (gb, roofRings, yEave, roofH, eaveOut, seed, rStyle, fl, fid, hs, mh, fasciaCol = -1) => {
+    if (gb._isLazy) { gb.ops.push([7, roofRings, yEave, roofH, eaveOut, seed, rStyle, fl, fid, hs, mh, fasciaCol]); return; }
     _kHipGb.gb = gb;
     _kHipGb.yEave = yEave;
     _kHipGb.fasciaSt = 4;
     _kHipGb.fasciaCol = fasciaCol;
     emitClosedHipRoofToGB(_kHipGb, roofRings, yEave, roofH, eaveOut, seed, rStyle, yEave + roofH, fl, fid, hs, -1, mh);
+  };
+  const replayLazyOps = (ops) => {
+    const gb = new GB();
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
+      switch (op[0]) {
+        case 0: gb.meta = [op[1], op[2], op[3], op[4]]; break;
+        case 1: gb.prism(op[1], op[2], op[3], op[4], op[5], op[6]); break;
+        case 2: gb.walls(op[1], op[2], op[3], op[4], op[5]); break;
+        case 3: gb.cap(op[1], op[2], op[3], op[4]); break;
+        case 4: gb.capDown(op[1], op[2], op[3], op[4]); break;
+        case 5: gb.hipRoof(op[1], op[2], op[3], op[4], op[5], op[6], op[7], op[8], op[9], op[10], op[11], op[12]); break;
+        case 6: emitKernelParapet(gb, op[1], op[2], op[3], op[4], op[5], op[6], op[7], op[8], op[9], op[10], op[11]); break;
+        case 7: emitKernelHipRoof(gb, op[1], op[2], op[3], op[4], op[5], op[6], op[7], op[8], op[9], op[10], op[11]); break;
+      }
+    }
+    return gb._cnt > 0 ? gb.build() : null;
   };
   let _bi = 0, _bt0 = performance.now();
   for (const r of REC.b) {
@@ -1243,7 +1274,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     if (r.lm?.kind === 'own') continue; // landmark dengan aset sendiri (LANDMARK v2)
     if (r.t === 'train_station' && /^Stasiun (Gambir|Gondangdia)$/.test(r.n || '')) { const S = { r, rings, c, id }; ctx.state.ELEVST.push(S); if (/Gambir/.test(r.n)) ctx.state.GAMBIR = S; FT[id].top = 22; continue; } /* Gondangdia ikut: dulu balok 10,5 m yang ditembus viaduk 9 m, KRL berhenti setengah terbenam di atapnya */ /* stasiun layang: dibangun sebagai aset sendiri (concourse + peron + kanopi), bukan balok yang ditembus viaduk 9 m */
     if (r.t === 'transportation' && /halte|damri|shelter|balai kota|pecenongan|pasar baru|taman anggrek|podomoro/i.test(r.n || '')) { HALTE_OSM.push({ r, rings, c }); continue; } /* seluruh 30 halte TJ di OSM dialihkan ke transjakarta-haltes.js (tidak lagi jadi gedung generik) */
-    const k = chunkKey(...c); if (!Bk.has(k)) Bk.set(k, new GB()); const gb = Bk.get(k);
+    const k = chunkKey(...c); if (!Bk.has(k)) Bk.set(k, isMobileLazy ? new LazyGB() : new GB()); const gb = Bk.get(k);
     const mh = r.mh || 0;
     const yBase = mh === 0 ? PLINTH_EMBED_Y : mh; // embed ground shells -0.15 m to eliminate floating seams while keeping skybridges/overhangs at mh
     /* tipologi (8 472 dari 9 184 gedung tanpa tag tipe di OSM → inferensi). r.st = 7 tetap memberi shader etalase ruko */
@@ -1476,7 +1507,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       const topRings = top === rings[0] ? rings : [top];
       const topHoles = top === rings[0] && rings.length > 1 ? rings.slice(1) : null;
       const At = Math.abs(areaR(top));
-      emitKernelParapet(gb, topRings, r.h, 0.9, 0.36, seed, r.st, r.fl, id, r.hs, parseHex(r.c), mh);
+      if (!ctx.CFG?.mobileUltra || r.h > 18 || r.lm) emitKernelParapet(gb, topRings, r.h, 0.9, 0.36, seed, r.st, r.fl, id, r.hs, parseHex(r.c), mh);
       if (r.h > 35 && At > 300) { // ruang mesin mekanikal sejajar dinding dominan & ketat di dalam atap (nol overhang/courtyard!)
         const sb = safeRoofBox(top, { maxW: 16.0, maxD: 11.0, minW: 4.0, minD: 3.0, margin: 1.8, holes: topHoles });
         if (sb) {
@@ -1539,7 +1570,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         } else {
           emitKernelHipRoof(gb, [rings[0]], r.h, rise, ov, seed, rStyle, r.fl, id, r.hs, mh, -1);
         }
-        if (kp && A > 22 && hs > 0.42 && r.h <= 5.5) { const cut = L >= W ? [o.u0, o.u0 + L * (0.44 + hs * 0.22), o.v0, o.v1] : [o.u0, o.u1, o.v0, o.v0 + W * (0.44 + hs * 0.22)];
+        if (!ctx.CFG?.mobileLite && kp && A > 22 && hs > 0.42 && r.h <= 5.5) { const cut = L >= W ? [o.u0, o.u0 + L * (0.44 + hs * 0.22), o.v0, o.v1] : [o.u0, o.u1, o.v0, o.v0 + W * (0.44 + hs * 0.22)];
           const sub = [o.P(cut[0], cut[2]), o.P(cut[1], cut[2]), o.P(cut[1], cut[3]), o.P(cut[0], cut[3])];
           if (areaR(sub) < 0) sub.reverse(); gb.meta = [id, r.hs, parseHex(r.c), mh]; gb.prism([sub], r.h - 0.2, r.h + 2.75, 6.4, seed + 1, 2.75); fac.push([sub, r.h - 0.2, r.h + 2.75]);
           emitKernelHipRoof(gb, [sub], r.h + 2.75, 0.95, 0.28, seed + 1, 6.4, 2.75, id, r.hs, mh, -1); top = sub; } }
@@ -1560,35 +1591,155 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     }
   }
   { const bm = buildingMat(); if (ctx.state.ISTIQLAL) U.uIsqC.value.set(ctx.state.ISTIQLAL.c[0], ctx.state.ISTIQLAL.c[1]);
-    // Camera-first upload: attach chunks near initial Monas viewport immediately, stream distant chunks at <= 2ms/frame via TileStreamManager!
-    const initCenter = ctx.toXZ ? ctx.toXZ(...ctx.CFG.start) : [0, -900];
-    const cx0 = initCenter[0], cz0 = initCenter[1];
-    // Match exact `chunkKey` grid (`CH = 420`, shifted by `SX0, SZ0` in `src/world/ground.js`) for accurate camera-first prioritization!
-    const CH = 420;
-    const attachChunk = (gb) => {
-      const g = gb.build();
-      attachCpuDropOnUpload(g, true);
-      const m = new THREE.Mesh(g, bm);
-      m.castShadow = m.receiveShadow = true;
-      m.updateMatrixWorld(true);
-      m.matrixAutoUpdate = false;
-      scene.add(m); PICK.push(m); REAL_BLDG.push(m);
-      ctx.state._staticVisDirty = true;
-      ctx.state._rescanShadows = true;
-    };
-    for (const [ck, gb] of Bk) {
-      const [ix, iz] = ck.split(',').map(Number);
-      const tx = SX0 + (ix + 0.5) * CH, tz = SZ0 + (iz + 0.5) * CH;
-      if (!ctx.tileStream || Math.hypot(tx - cx0, tz - cz0) <= 1800) {
-        attachChunk(gb);
-      } else {
-        ctx.tileStream.enqueueTask(`bldg:${ck}`, tx, tz, CH * 0.72, () => attachChunk(gb));
+    // Resolve initial camera center (honoring ?cam= or ?ll= deep links as well as CFG.start)
+    let cx0 = 0, cz0 = -900;
+    if (ctx.toXZ) { const st = ctx.toXZ(...ctx.CFG.start); cx0 = st[0]; cz0 = st[1]; }
+    try {
+      const sp = new URLSearchParams(location.search);
+      const camQ = sp.get('cam'), llQ = sp.get('ll');
+      if (camQ) {
+        const ps = camQ.split(',').map(Number);
+        if (Number.isFinite(ps[0]) && Number.isFinite(ps[1])) { cx0 = ps[0]; cz0 = ps[1]; }
+      } else if (llQ && ctx.toXZ) {
+        const ps = llQ.split(',').map(Number);
+        if (Number.isFinite(ps[0]) && Number.isFinite(ps[1])) { const xz = ctx.toXZ(ps[0], ps[1]); cx0 = xz[0]; cz0 = xz[1]; }
       }
+    } catch (_) {}
+    const CH = 420;
+    if (isMobileLazy) {
+      // O(viewport) Lazy Building Chunk Streamer + LRU Eviction for Mobile Unified Memory (cuts bld RAM ~500+ MB!)
+      const mUltra = !!ctx.CFG?.mobileUltra;
+      const baseLoadR = mUltra ? 1050 : 1450;
+      const maxLoadR = mUltra ? 1750 : 2400;
+      const maxResident = mUltra ? 15 : 26;
+      const chunks = [];
+      let mountedCount = 0, evictedCount = 0, totalOps = 0;
+      for (const [ck, lazy] of Bk) {
+        if (!lazy.ops.length) continue;
+        const [ix, iz] = ck.split(',').map(Number);
+        const tx = SX0 + (ix + 0.5) * CH, tz = SZ0 + (iz + 0.5) * CH;
+        chunks.push({ ck, tx, tz, ops: lazy.ops, mesh: null, lastFrame: 0 });
+        totalOps += lazy.ops.length;
+      }
+      Bk.clear();
+      const mountChunk = (ch, curFrame) => {
+        if (ch.mesh) return false;
+        const g = replayLazyOps(ch.ops);
+        if (!g) { ch.ops = []; return false; }
+        attachCpuDropOnUpload(g, false);
+        const m = new THREE.Mesh(g, bm);
+        m.castShadow = m.receiveShadow = true;
+        m.visible = (ctx.CEL?.cur || 0) <= 0.35;
+        m.updateMatrixWorld(true);
+        m.matrixAutoUpdate = false;
+        scene.add(m);
+        REAL_BLDG.push(m);
+        ch.mesh = m;
+        ch.lastFrame = curFrame;
+        mountedCount++;
+        ctx.state._staticVisDirty = true;
+        ctx.state._rescanShadows = true;
+        if (ctx.SH) ctx.SH.needStatic = true;
+        return true;
+      };
+      const unmountChunk = (ch) => {
+        const m = ch.mesh;
+        if (!m) return;
+        scene.remove(m);
+        const idx = REAL_BLDG.indexOf(m);
+        if (idx >= 0) { REAL_BLDG[idx] = REAL_BLDG[REAL_BLDG.length - 1]; REAL_BLDG.pop(); }
+        m.geometry?.dispose?.();
+        ch.mesh = null;
+        mountedCount--;
+        evictedCount++;
+        ctx.state._staticVisDirty = true;
+        ctx.state._rescanShadows = true;
+        if (ctx.SH) ctx.SH.needStatic = true;
+      };
+      // Mount immediate chunks surrounding starting camera (sorted closest-first, capped to maxResident)
+      const initCands = [];
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i], d2 = (ch.tx - cx0) ** 2 + (ch.tz - cz0) ** 2;
+        if (d2 <= baseLoadR * baseLoadR) initCands.push([d2, ch]);
+      }
+      initCands.sort((a, b) => a[0] - b[0]);
+      for (let i = 0; i < Math.min(initCands.length, maxResident); i++) mountChunk(initCands[i][1], 0);
+      const bldgScope = ctx.resources?.createScope?.('mobile-bldg-stream');
+      bldgScope?.trackCleanup?.(() => {
+        for (let i = 0; i < chunks.length; i++) if (chunks[i].mesh) unmountChunk(chunks[i]);
+      });
+      const _evictScratch = [];
+      ctx.mobileBldgStreamer = {
+        update(camX, camZ, camZoom, curFrame) {
+          const vh = (ctx.CFG?.frustumH || 900) / Math.max(0.18, camZoom || 1.5);
+          const loadR = Math.min(maxLoadR, Math.max(baseLoadR, vh * 1.35 + 480));
+          const loadR2 = loadR * loadR;
+          const keepR2 = (loadR + 500) * (loadR + 500);
+          const t0 = performance.now();
+          let built = 0;
+          // Touch resident nearby chunks & pick up to 2 closest unmounted chunks inside loadR within 3.2ms budget
+          for (let pass = 0; pass < 2; pass++) {
+            let bestCh = null, bestD2 = loadR2;
+            for (let i = 0; i < chunks.length; i++) {
+              const ch = chunks[i];
+              const d2 = (ch.tx - camX) ** 2 + (ch.tz - camZ) ** 2;
+              if (ch.mesh) {
+                if (pass === 0 && d2 <= keepR2) ch.lastFrame = curFrame;
+              } else if (d2 < bestD2 && ch.ops.length) {
+                bestD2 = d2; bestCh = ch;
+              }
+            }
+            if (!bestCh) break;
+            if (mountChunk(bestCh, curFrame)) built++;
+            if (performance.now() - t0 >= 3.2) break;
+          }
+          // LRU eviction strictly outside keepR2 when mounted > maxResident
+          if (mountedCount > maxResident && (curFrame & 15) === 0) {
+            _evictScratch.length = 0;
+            for (let i = 0; i < chunks.length; i++) {
+              const ch = chunks[i];
+              if (!ch.mesh) continue;
+              const d2 = (ch.tx - camX) ** 2 + (ch.tz - camZ) ** 2;
+              if (d2 <= keepR2) continue;
+              _evictScratch.push(ch);
+            }
+            _evictScratch.sort((a, b) => (a.lastFrame - b.lastFrame) || (((b.tx - camX) ** 2 + (b.tz - camZ) ** 2) - ((a.tx - camX) ** 2 + (a.tz - camZ) ** 2)));
+            const toDrop = Math.min(_evictScratch.length, mountedCount - maxResident);
+            for (let i = 0; i < toDrop; i++) unmountChunk(_evictScratch[i]);
+            _evictScratch.length = 0;
+          }
+          return built;
+        },
+        getStats() { return { total: chunks.length, mounted: mountedCount, evicted: evictedCount, ops: totalOps }; },
+      };
+    } else {
+      // Desktop path: camera-first upload with full city residency (100% untouched)
+      const keepCpuPick = true;
+      const initAttachR = 1800;
+      const attachGeo = (g) => {
+        attachCpuDropOnUpload(g, keepCpuPick);
+        const m = new THREE.Mesh(g, bm);
+        m.castShadow = m.receiveShadow = true;
+        m.updateMatrixWorld(true);
+        m.matrixAutoUpdate = false;
+        scene.add(m); PICK.push(m); REAL_BLDG.push(m);
+        ctx.state._staticVisDirty = true;
+        ctx.state._rescanShadows = true;
+      };
+      for (const [ck, gb] of Bk) {
+        const [ix, iz] = ck.split(',').map(Number);
+        const tx = SX0 + (ix + 0.5) * CH, tz = SZ0 + (iz + 0.5) * CH;
+        if (!ctx.tileStream || Math.hypot(tx - cx0, tz - cz0) <= initAttachR) {
+          attachGeo(gb.build());
+        } else {
+          ctx.tileStream.enqueueTask(`bldg:${ck}`, tx, tz, CH * 0.72, () => attachGeo(gb.build()));
+        }
+      }
+      Bk.clear();
     }
-    Bk.clear();
   }
   const mkDomes = (arr, mat) => { if (!arr.length) return; const gs = arr.map(([x, y, z, rad, id]) => { const g = new THREE.SphereGeometry(rad, rad > 15 ? 48 : 16, rad > 15 ? 20 : 8, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, rad > 15 ? 0.82 : 1, 1); g.translate(x, y, z); g.deleteAttribute('uv'); return setMeta(g, id); });
-    const dg = mergeGeometries(gs); attachCpuDropOnUpload(dg, true); const m = new THREE.Mesh(dg, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); PICK.push(m); gs.forEach(x => x.dispose()); };
+    const dg = mergeGeometries(gs); attachCpuDropOnUpload(dg, !ctx.CFG?.mobileLite); const m = new THREE.Mesh(dg, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); PICK.push(m); gs.forEach(x => x.dispose()); };
   mkDomes(domes, domeG); mkDomes(domesBig, domeW);
   ctx.ARCH = ARCH; ctx.MODB = MODB;
   /* buildModules(MODB) kini dipanggil SEKALI setelah building:part (MODB_P) digabung di initMonasHIPlazas -> nol rebuild RG/UG/material ganda!

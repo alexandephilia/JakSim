@@ -91,8 +91,13 @@ function buildingMat() {
           : rtI < 0.88
             ? mix(vec3(0.32, 0.22, 0.17), vec3(0.42, 0.28, 0.20), hash11(seed * 4.7))
             : mix(vec3(0.22, 0.24, 0.27), vec3(0.34, 0.35, 0.37), hash11(seed * 5.1));
+        #ifdef MOBILE_SHADER
+        vec4 tp = texture2D(uWallPBR, vWPos.xz * 0.26 + vec2(seed * 0.13, 0.0));
+        vec4 tp2 = tp;
+        #else
         vec4 tp = texture2D(uTilePBR, vWPos.xz * 0.24 + vec2(seed * 0.13, 0.0));
         vec4 tp2 = texture2D(uTilePBR, vWPos.xz * 0.68 + vec2(0.0, seed * 0.09));
+        #endif
         if (vInfo.y > 6.56 && vInfo.y < 6.72) {
           /* kanopi terbuka (gaya 6.6): atap spandek/baja bergelombang rapi (Nyquist AA) */
           isZincR = 1.0;

@@ -92,17 +92,20 @@ function scheduleNext() {
   if (ctx.state.__warming || ctx.state.contextLost || window.__pause || document.hidden) return;
   _rafId = requestAnimationFrame(tick);
 }
+const _pauseLoop = () => { if (_rafId) { cancelAnimationFrame(_rafId); _rafId = 0; } };
+const _resumeLoop = () => {
+  if (document.hidden || ctx.state.__warming || ctx.state.contextLost || window.__pause) return;
+  clock.getDelta();
+  AQ.last = performance.now();
+  _lastRenderT = 0;
+  _lastRafT = 0;
+  if (!_rafId) _rafId = requestAnimationFrame(tick);
+};
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    if (_rafId) { cancelAnimationFrame(_rafId); _rafId = 0; }
-  } else if (!ctx.state.__warming && !ctx.state.contextLost && !window.__pause) {
-    clock.getDelta();
-    AQ.last = performance.now();
-    _lastRenderT = 0;
-    _lastRafT = 0;
-    if (!_rafId) _rafId = requestAnimationFrame(tick);
-  }
+  if (document.hidden) _pauseLoop(); else _resumeLoop();
 });
+window.addEventListener('pagehide', _pauseLoop);
+window.addEventListener('pageshow', _resumeLoop);
 let _lastInCelVis = null, _lastSchedH = -999, _lastSchedDay = -1, _lastSkyT = -1e9, _lastSkyH = -999, _lastSkyR = -1, _lastSkyL = null, _lastMiniX = 1e9, _lastMiniZ = 1e9;
 function applyWorldModeVisibility(inCel, force = false) {
   if (!force && inCel === _lastInCelVis) return;
@@ -886,6 +889,9 @@ function tickBody(rafNow) {
     }
   }
   /* Fit shadow cascade + whole-city bake + static/dynamic cache AFTER all LOD/visibility/sim updates and BEFORE TAA Halton jitter! */
+  if (!ctx.state.__warming && ctx.mobileBldgStreamer) {
+    ctx.mobileBldgStreamer.update(CAM.cur.x, CAM.cur.z, CAM.cur.zoom, ctx.state.frame);
+  }
   if (!ctx.state.__warming && ctx.tileStream?.pendingCount) {
     const _pumpBudget = AQ.cpuLvl >= 2 ? 0.8 : AQ.cpuLvl >= 1 ? 1.4 : 2.0;
     const _pumped = ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, _pumpBudget);
@@ -952,8 +958,17 @@ function tickBody(rafNow) {
     if (p.uniforms.uScrim) p.uniforms.uScrim.value = scrimVal;
     if (p.uniforms.uBand) p.uniforms.uBand.value = bandCur;
   });
-  if (ctx.state.tipF >= 0) { let tx, ty; if (ctx.state.tipF === ctx.state.pinnedF) { const F = FT[ctx.state.tipF], [ax, ay] = project(F.c[0], F.top, F.c[1]); tx = ax + 18; ty = ay - 20; } else { tx = MOUSE.x + 18; ty = MOUSE.y + 16; }
-    tx = Math.max(12, Math.min(tx, vpW - 300)); ty = Math.max(110, Math.min(ty, vpH - (ctx.state.tipH || 180) - 12));
+  if (ctx.state.tipF >= 0) {
+    const tipW = tip.offsetWidth || 280, tipH = ctx.state.tipH || 180;
+    let tx, ty;
+    if (vpW <= 640) {
+      /* On narrow mobile portrait screens, anchor tooltip cleanly centered near top below header so it never overlaps fingers or bottom dock! */
+      tx = Math.max(12, (vpW - tipW) * 0.5);
+      ty = Math.max(76, Math.min(92, vpH - tipH - 84));
+    } else {
+      if (ctx.state.tipF === ctx.state.pinnedF) { const F = FT[ctx.state.tipF], [ax, ay] = project(F.c[0], F.top, F.c[1]); tx = ax + 18; ty = ay - 20; } else { tx = MOUSE.x + 18; ty = MOUSE.y + 16; }
+      tx = Math.max(12, Math.min(tx, vpW - tipW - 12)); ty = Math.max(110, Math.min(ty, vpH - tipH - 12));
+    }
     ctx.state.tipPos[0] += (tx - ctx.state.tipPos[0]) * (REDUCED ? 1 : 0.35); ctx.state.tipPos[1] += (ty - ctx.state.tipPos[1]) * (REDUCED ? 1 : 0.35); tipwrap.style.transform = `translate(${ctx.state.tipPos[0].toFixed(1)}px,${ctx.state.tipPos[1].toFixed(1)}px)`; }
   pm('hover/outline/focus'); if (ctx.state.frame % 2 === 0) updateLabels(); if (ctx.state.frame % 4 === 0) updateHUD();
   if (ctx.state.frame % 12 === 0 || Math.hypot(CAM.cur.x - _lastMiniX, CAM.cur.z - _lastMiniZ) > 15) {
@@ -1033,7 +1048,7 @@ function tickBody(rafNow) {
   if (BENCH.cap) BENCH.cap(); pm('composer');
   const _workMs = performance.now() - _tWork0;
   if (_workSamples.length < 32) _workSamples.push(_workMs);
-  stepAQ(_workMs); ctx.state.fpsAcc += dt; ctx.state.fpsN++; if (ctx.state.fpsAcc > 0.5) { const _curFps = Math.round(1000 / (AQ.real || 16.7)); if ($('#fps')) $('#fps').textContent = _curFps; /* fps nyata dari performance.now; dt simulasi di-clamp */ if ($('#sv')) $('#sv').textContent = nv.toLocaleString('id-ID'); document.documentElement.dataset.perf = JSON.stringify({ fps: _curFps, frameMs: +(AQ.real || 16.7).toFixed(1), cpuMs: +AQ.cpuMs.toFixed(1), gpuMs: +AQ.gpuMs.toFixed(1), shadowMs: +AQ.shadowGpuMs.toFixed(1), postMs: +AQ.postGpuMs.toFixed(1), aqLvl: AQ.lvl, cpuLvl: AQ.cpuLvl, dpr: CFG.dpr, calls: ctx.renderPass?.lastCalls ?? renderer.info.render.calls, tris: ctx.renderPass?.lastTris ?? renderer.info.render.triangles, tex: renderer.info.memory.textures, veh: nv, stage1Trees: window.__stage1TreesFlushed || null, hydratedMs: window.__bootProfile?.hydratedMs || null, totalMs: window.__bootProfile?.totalMs || null }); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; }
+  stepAQ(_workMs); ctx.state.fpsAcc += dt; ctx.state.fpsN++; if (ctx.state.fpsAcc > 0.5) { const _curFps = Math.round(1000 / (AQ.real || 16.7)); if ($('#fps')) $('#fps').textContent = _curFps; /* fps nyata dari performance.now; dt simulasi di-clamp */ if ($('#sv')) $('#sv').textContent = nv.toLocaleString('id-ID'); const _rtS = ctx.getRtSummary ? ctx.getRtSummary() : null; const _bS = ctx.mobileBldgStreamer?.getStats?.() || null; const _heapMB = performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null; document.documentElement.dataset.perf = JSON.stringify({ fps: _curFps, frameMs: +(AQ.real || 16.7).toFixed(1), cpuMs: +AQ.cpuMs.toFixed(1), gpuMs: +AQ.gpuMs.toFixed(1), shadowMs: +AQ.shadowGpuMs.toFixed(1), postMs: +AQ.postGpuMs.toFixed(1), aqLvl: AQ.lvl, cpuLvl: AQ.cpuLvl, dpr: CFG.dpr, mobileLite: !!CFG.mobileLite, mobileUltra: !!CFG.mobileUltra, mobileShader: !!CFG.mobileShader, revZ: !!REV_Z, rtCount: _rtS?.rtCount ?? null, rtMB: _rtS?.totalRtMB ?? null, bldgStream: _bS, heapMB: _heapMB, calls: ctx.renderPass?.lastCalls ?? renderer.info.render.calls, tris: ctx.renderPass?.lastTris ?? renderer.info.render.triangles, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries, progs: renderer.info.programs?.length || 0, veh: nv, stage1Trees: window.__stage1TreesFlushed || null, hydratedMs: window.__bootProfile?.hydratedMs || null, totalMs: window.__bootProfile?.totalMs || null }); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; }
 }
 
 const __fl0 = performance.now();
@@ -1311,10 +1326,13 @@ const __prepMs = Math.round(performance.now() - __fl0);
    lalu beri 1 frame compositor breath agar ANGLE/Metal tidak pernah memblokir main thread! */
 const __wt0 = performance.now();
 try {
-  if (renderer.compileAsync) {
-    await Promise.race([renderer.compileAsync(scene, ortho), new Promise(r => setTimeout(r, 200))]);
-  } else {
-    renderer.compile(scene, ortho);
+  // On mobileLite, skip upfront compileAsync burst to prevent iOS WebKit / ANGLE Metal shader compiler RAM spike (+180-250 MB)!
+  if (!CFG.mobileLite) {
+    if (renderer.compileAsync) {
+      await Promise.race([renderer.compileAsync(scene, ortho), new Promise(r => setTimeout(r, 200))]);
+    } else {
+      renderer.compile(scene, ortho);
+    }
   }
   loaderSet('Menyiapkan frame pertama…', 0.97);
   await new Promise(r => requestAnimationFrame(r));

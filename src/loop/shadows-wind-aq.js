@@ -248,7 +248,7 @@ function renderSunShadow() {
 }
 function renderDynShadow(force = false) {
   const dynFade = THREE.MathUtils.smoothstep(U.uPpm.value, 0.72, 1.35);
-  if (!DYN.n || CEL.cur > 0.98 || dynFade <= 0.005) {
+  if (CFG.dynShadow <= 0 || !DYN.n || CEL.cur > 0.98 || dynFade <= 0.005) {
     U.uDynOn.value = 0;
     if (AQ.passGpuMs.dynShadow) AQ.passGpuMs.dynShadow = +(AQ.passGpuMs.dynShadow * 0.85).toFixed(2);
     return false;
@@ -398,7 +398,7 @@ function fitShadow(L) {
    Garis arus udara gossamer halus yang mengalir mengikuti koridor menara CBD, menangkap cahaya matahari/hujan secara subtil,
    & memudar elegan di overview maupun malam hari. ---------- */
 const _windPref = (() => { try { return localStorage.getItem('dio.wind') !== '0'; } catch (_) { return true; } })();
-const NRB = T3(24, 44, 68), MP = 34, WIND = { on: _windPref, a: _windPref ? 1 : 0, L: [] };
+const NRB = CFG.mobileLite ? (CFG.mobileUltra ? 10 : 16) : T3(24, 44, 68), MP = 34, WIND = { on: _windPref, a: _windPref ? 1 : 0, L: [] };
 const ribGeo = new THREE.BufferGeometry(); { const pos = new Float32Array(NRB * MP * 2 * 3), at = new Float32Array(NRB * MP * 2 * 3), idx = [];
   for (let l = 0; l < NRB; l++) for (let m = 0; m < MP; m++) { const b0 = (l * MP + m) * 2; at.set([m / (MP - 1), -1, 0, m / (MP - 1), 1, 0], b0 * 3); if (m < MP - 1) idx.push(b0, b0 + 1, b0 + 2, b0 + 1, b0 + 3, b0 + 2); }
   ribGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); ribGeo.setAttribute('aR', new THREE.BufferAttribute(at, 3).setUsage(THREE.DynamicDrawUsage)); ribGeo.setIndex(idx); }
@@ -669,15 +669,20 @@ function syncResizeUniforms(vpW, vpH) {
   placeScrim();
 }
 function resize() {
-  const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
+  const vv = window.visualViewport;
+  const vpW = Math.max(1, Math.round(innerWidth || vv?.width || 1));
+  const vpH = Math.max(1, Math.round(innerHeight || vv?.height || 1));
   renderer.setSize(vpW, vpH); composer.setSize(vpW, vpH);
   syncResizeUniforms(vpW, vpH);
 }
 let _resizeTimer = 0;
-addEventListener('resize', () => {
+const scheduleResize = (delayMs = 100) => {
   if (_resizeTimer) clearTimeout(_resizeTimer);
-  _resizeTimer = setTimeout(() => { _resizeTimer = 0; resize(); }, 100);
-});
+  _resizeTimer = setTimeout(() => { _resizeTimer = 0; resize(); }, delayMs);
+};
+addEventListener('resize', () => scheduleResize(100));
+addEventListener('orientationchange', () => scheduleResize(160));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', () => scheduleResize(120));
 
 const clock = new THREE.Clock(); ctx.state.fpsAcc = 0; ctx.state.fpsN = 0; ctx.state.frame = 0; let lastG = null;
 /* ---------- AQ 3.0: DUAL CPU/GPU ANTI-PANIC GOVERNOR + EXT_disjoint_timer_query_webgl2 24-QUERY RING ---------- */
@@ -828,8 +833,15 @@ function applyQ(l) {
     : l >= 1 ? Math.min(AQ.base.volN, Math.max(8, AQ.base.volN - 2))
     : AQ.base.volN;
   CFG.dynEvery = AQ.base.dynEvery + Math.max(l >= 2 ? 2 : l >= 1 ? 1 : 0, AQ.cpuLvl || 0);
-  /* Keep cloud march steps >= 24 & scale >= 0.90 even at AQ L3 so 2-phase surface march stays silky & pancake-free! */
-  CFG.cloudSteps = l >= 3 ? Math.max(24, Math.round(AQ.base.cloudSteps * 0.84)) : l >= 2 ? Math.max(26, Math.round(AQ.base.cloudSteps * 0.90)) : l >= 1 ? Math.max(28, Math.round(AQ.base.cloudSteps * 0.95)) : AQ.base.cloudSteps;
+  /* Keep cloud march steps >= 24 on desktop (or >= 14 on mobileLite) and NEVER clamp above AQ.base.cloudSteps! */
+  const clFloor = CFG.mobileLite ? 14 : 24;
+  CFG.cloudSteps = Math.min(
+    AQ.base.cloudSteps,
+    l >= 3 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.84))
+      : l >= 2 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.90))
+      : l >= 1 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.95))
+      : AQ.base.cloudSteps
+  );
   CFG.cloudMaxPerPx = l >= 3 ? 2 : AQ.base.cloudMaxPerPx;
   CFG.cirrusLayers = l >= 2 ? 1 : AQ.base.cirrusLayers;
   if (ctx.BOKEH_PASS) ctx.BOKEH_PASS.fastMode = l >= 2;
@@ -947,6 +959,30 @@ const pm = k => {
   else { st.samples[st.idx] = d; st.idx = (st.idx + 1) % 120; }
   if (d > st.max) st.max = d;
 };
+function getRtSummary() {
+  let rtCount = 0, totalRtMB = 0;
+  const add = (rt) => {
+    if (!rt || !rt.width || !rt.height) return;
+    const isHalf = rt.texture?.type === THREE.HalfFloatType;
+    const isFloat = rt.texture?.type === THREE.FloatType;
+    const bpp = isFloat ? 16 : isHalf ? 8 : 4;
+    const samp = Math.max(1, rt.samples || 1);
+    const depthBpp = (rt.depthBuffer || rt.depthTexture) ? 4 : 0;
+    totalRtMB += (rt.width * rt.height * (bpp * samp + depthBpp * samp)) / 1048576;
+    rtCount++;
+  };
+  add(composer?.renderTarget1); add(composer?.renderTarget2); add(ctx.renderPass?.rt);
+  add(ctx.depthCopy?.rt); add(ctx.weatherLutPass?.rt);
+  add(gtao?.gtaoRenderTarget); add(gtao?.pdRenderTarget);
+  add(volPass?.rt); add(volPass?.rtF); add(volPass?.rtM); add(volPass?.hV?.[0]); add(volPass?.hV?.[1]);
+  add(ctx.taa?.hist?.[0]); add(ctx.taa?.hist?.[1]);
+  add(ctx.smaa?.edgesRT); add(ctx.smaa?.weightsRT);
+  add(cloudOvlPass?.rtCloud); add(cloudOvlPass?.rtCirrus);
+  if (ctx.bloom?.mips) for (let i = 0; i < ctx.bloom.mips.length; i++) add(ctx.bloom.mips[i]);
+  add(ctx.BOKEH_PASS?.rtA); add(ctx.BOKEH_PASS?.rt);
+  add(CITYSH.rt); add(DYN.rt); add(sun?.shadow?.map); add(SH.B?.shadow?.map);
+  return { rtCount, totalRtMB: +totalRtMB.toFixed(2) };
+}
 function getResourceInventory() {
   const rts = [];
   let totalRtMB = 0;
@@ -1047,6 +1083,6 @@ function getResourceInventory() {
 }
 
   Object.assign(ctx, {
-    AQ, DYN, PROF, SH, WIND, applyQ, fitShadow, getResourceInventory, gpuTimerBegin, gpuTimerEnd, gpuTimerReset, placeScrim, pm, renderCityShadow, renderDynShadow, renderSunShadow, resize, ribMesh, shadowFrame, shadowFrameEnd, shadowRegistry, stepAQ, stepFX, stepSnake, stepSweep, stepWind, clock
+    AQ, DYN, PROF, SH, WIND, applyQ, fitShadow, getResourceInventory, getRtSummary, gpuTimerBegin, gpuTimerEnd, gpuTimerReset, placeScrim, pm, renderCityShadow, renderDynShadow, renderSunShadow, resize, ribMesh, shadowFrame, shadowFrameEnd, shadowRegistry, stepAQ, stepFX, stepSnake, stepSweep, stepWind, clock
   });
 }

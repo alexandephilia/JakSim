@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { attachCpuDropOnUpload, quantizeMobileGeometry } from '../tile-stream-manager.js';
+import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 
 export function initTransitDecor(ctx) {
   const {
@@ -285,15 +287,22 @@ export function initTransitDecor(ctx) {
        (a) Titik-titik utama di tepi jalan sekitar Bundaran HI, Grand Indonesia, Plaza Indonesia, Jl. Teluk Betung, Jl. H.M. Saleh Ishak, Thamrin, Sudirman, Imam Bonjol, Kebon Sirih!
        Setiap titik melakukan snap cerdas mencari titik trotoar terdekat yang 100% bebas aspal & bebas gedung */
     const placed = [];
+    const roadIntelVT = getRoadCorridorIntel(ctx);
     const tryPlaceRoadVT = (ax, az, fx, fz, w, h, colH, sd, minDist = 65) => {
       if (placed.some(p => Math.hypot(p[0] - ax, p[1] - az) < minDist)) return false;
       const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
       const utx = -fz, utz = fx;
-      /* cari offset kecil (0..12 m) jika titik anchor persis menyentuh badan jalan/gedung */
-      const offsets = [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2], [4, 0], [-4, 0], [0, 4], [0, -4], [4, 4], [-4, 4], [4, -4], [-4, -4], [7, 0], [-7, 0], [0, 7], [0, -7], [10, 0], [-10, 0], [0, 10], [0, -10]];
+      /* cari offset kecil (0..14 m) jika titik anchor persis menyentuh badan jalan/gedung/median tol */
+      const offsets = [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2], [4, 0], [-4, 0], [0, 4], [0, -4], [4, 4], [-4, 4], [4, -4], [-4, -4], [7, 0], [-7, 0], [0, 7], [0, -7], [10, 0], [-10, 0], [0, 10], [0, -10], [-12, 12], [12, -12]];
       for (const [ox, oz] of offsets) {
         const cx = ax + ox, cz = az + oz;
         if (isSterileVT(cx, cz) || inRingAny(cx, cz, 1.4) || roadNear(cx, cz, -1, 1.35)) continue;
+        /* NEVER mount a giant roadside videotron pole on a narrow motorway / motorway_link / busway median! */
+        if (roadIntelVT && (
+          roadIntelVT.isOnGroundCarriageway(cx, cz, 5.2, { highwayOnly: true }) ||
+          roadIntelVT.isOnGroundCarriageway(cx + utx * (w * 0.45), cz + utz * (w * 0.45), 1.8, { highwayOnly: true }) ||
+          roadIntelVT.isOnGroundCarriageway(cx - utx * (w * 0.45), cz - utz * (w * 0.45), 1.8, { highwayOnly: true })
+        )) continue;
         /* pastikan bentang layar tidak menyentuh gedung di kiri/kanan tiang */
         if (inRingAny(cx + utx * (w * 0.45), cz + utz * (w * 0.45), 0.3) || inRingAny(cx - utx * (w * 0.45), cz - utz * (w * 0.45), 0.3)) continue;
         addRoadVideotron(cx, cz, fx, fz, w, h, colH, sd, true);
@@ -310,8 +319,8 @@ export function initTransitDecor(ctx) {
       [-722, 1338, -0.68, 0.73, 7.6, 4.4, 5.4, 5.5],   // Tepi Jl. Teluk Betung selatan menghadap arus menuju Skybridge GI
       [-514, 940, 0.1, -0.99, 8.6, 4.8, 5.6, 1.9],     // Tepi Jl. M.H. Thamrin koridor Sarinah – Wahid Hasyim
       [-472, 760, -0.1, 0.99, 8.6, 4.8, 5.6, 4.9],     // Tepi Jl. M.H. Thamrin utara Sarinah / Kebon Sirih
-      /* koridor Ekspansi Barat: Central Park, Simpang Tomang, Slipi Jaya, Roxy, Cideng / Tarakan, & Tanah Abang II (muka Mall Taman Anggrek dibebaskan agar fasad LED 354m bersih total!) */
-      [...toXZ(106.7924, -6.1754), 0.35, 0.93, 10.8, 5.8, 6.2, 15.1],   // Tepi S. Parman depan Central Park / Central Park 2
+      /* koridor Ekspansi Barat: Central Park (outer SW forecourt off Tol!), Simpang Tomang, Slipi Jaya, Roxy, Cideng / Tarakan, & Tanah Abang II */
+      [-3932, -856, 0.72, -0.69, 9.6, 5.2, 6.0, 15.1],   // Tepi luar trotoar Barat Central Park (100% bebas Tol Dalam Kota & busway!)
       [...toXZ(106.7966, -6.1786), -0.82, 0.57, 10.5, 5.8, 6.2, 17.8],  // Simpang Tomang (Jl. Tomang Raya × S. Parman / akses Tol Dalam Kota)
       [...toXZ(106.7988, -6.1766), -0.92, -0.38, 9.6, 5.2, 5.8, 20.3],  // Koridor Jl. Tomang Raya menghadap arus dari Grogol/Tomang
       [...toXZ(106.7972, -6.1886), 0.18, -0.98, 10.2, 5.6, 6.0, 22.7],  // Simpang Slipi Jaya / Jl. S. Parman
@@ -598,11 +607,19 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
     for (const [a, b] of PLAT) { const vm = (a + b) / 2; for (let u = u0 + 6; u < u1 - 4; u += 12) bx(0.5, 0.6, b - a + 4, u, hy(vm - vc) - 0.45, vm, WHT); } /* balok melintang di kepala kolom */ }
   const gm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }), 'gambir', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 2.2 : 0.15) * vec3(1.0, 0.95, 0.86); }'); });
-  const m = new THREE.Mesh(mergeGeometries(G), gm); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m);
+  const _gGmb = mergeGeometries(G);
+  if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gGmb, { dropMeta: true });
+  attachCpuDropOnUpload(_gGmb, !ctx.CFG?.mobileLite);
+  const m = new THREE.Mesh(_gGmb, gm); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m);
+  for (let i = 0; i < G.length; i++) G[i].dispose(); G.length = 0;
   /* atap = mesh sendiri: cutaway diorama. Saat zoom dekat atap memudar (tetap memberi bayangan), jadi lorong peron & kereta yang melintas terbaca */
   const rm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25, transparent: false, side: THREE.FrontSide }), 'gambirR', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 2.2 : 0.1) * vec3(1.0, 0.95, 0.86); }'); });
-  ST.roof = new THREE.Mesh(mergeGeometries(RG), rm); ST.roof.castShadow = true; ST.roof.receiveShadow = true; ST.roof.renderOrder = 2; scene.add(ST.roof);
+  const _gGmbR = mergeGeometries(RG);
+  if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gGmbR, { dropMeta: true });
+  attachCpuDropOnUpload(_gGmbR, false);
+  ST.roof = new THREE.Mesh(_gGmbR, rm); ST.roof.castShadow = true; ST.roof.receiveShadow = true; ST.roof.renderOrder = 2; scene.add(ST.roof);
+  for (let i = 0; i < RG.length; i++) RG[i].dispose(); RG.length = 0;
   /* penumpang kereta jarak jauh menunggu di peron */
   for (const [a, b] of PLAT) for (let k = 0; k < 9; k++) { const [x, z] = W2(rr(u0 + 8, u1 - 8), rr(a + 0.9, b - 0.9)); HSTAND.push([x, TOP, z, rr(0, 6.28)]); }
 }
@@ -1010,13 +1027,22 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   const taMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.44, metalness: 0.24 }), 'taHub', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 1.95 : 0.14) * vec3(1.0, 0.96, 0.88); }');
   });
-  const taMain = new THREE.Mesh(setMeta(mergeGeometries(G), taId >= 0 ? taId : sbId), taMat);
+  const _gTaMain = mergeGeometries(G);
+  if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gTaMain, { dropMeta: true });
+  else setMeta(_gTaMain, taId >= 0 ? taId : sbId);
+  attachCpuDropOnUpload(_gTaMain, !ctx.CFG?.mobileLite);
+  const taMain = new THREE.Mesh(_gTaMain, taMat);
   taMain.castShadow = true; taMain.receiveShadow = true; scene.add(taMain); PICK.push(taMain);
+  for (let i = 0; i < G.length; i++) G[i].dispose(); G.length = 0;
   const taRoofMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.40, metalness: 0.30, transparent: false, side: THREE.FrontSide }), 'taHubR', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 1.9 : 0.08) * vec3(1.0, 0.96, 0.88); }');
   });
-  const taRoof = new THREE.Mesh(mergeGeometries(RG), taRoofMat);
+  const _gTaRoof = mergeGeometries(RG);
+  if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gTaRoof, { dropMeta: true });
+  attachCpuDropOnUpload(_gTaRoof, false);
+  const taRoof = new THREE.Mesh(_gTaRoof, taRoofMat);
   taRoof.castShadow = true; taRoof.receiveShadow = true; taRoof.renderOrder = 2; scene.add(taRoof);
+  for (let i = 0; i < RG.length; i++) RG[i].dispose(); RG.length = 0;
   ctx.state.ELEVST.push({ roof: taRoof });
 }
 }

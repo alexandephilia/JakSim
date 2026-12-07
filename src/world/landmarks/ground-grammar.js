@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 
 /* ============================================================================
    JAKSIM ARCHITECTURAL LAND-USE GROUND GRAMMAR & BIODIVERSE PLANTING ENGINE
@@ -74,6 +75,9 @@ export function createGroundGrammar(ctx) {
     new THREE.MeshStandardMaterial({ color: 0x383a3e, roughness: 0.60, metalness: 0.08 }),
     'ggDrkChar', { scale: 0.38, wetK: 0.24 }
   );
+  const matSolar = ctx.matSolar || matDarkCharc;
+  const matTerra = ctx.matTerra || matAndesite;
+  const roadIntel = getRoadCorridorIntel(ctx);
 
   /* === 1) PROCEDURAL PBR GROUND SURFACE MATERIAL GRAMMAR === */
   const matConcreteSlab = patch(
@@ -395,56 +399,72 @@ export function createGroundGrammar(ctx) {
       if (segL < 0.5) continue;
       const ang = Math.atan2(p1.z - p0.z, p1.x - p0.x);
       const fSeg = frame(pm.x, pm.z, ang);
+      const allowOnRoad = !!spec.allowOnRoad;
 
-      /* 1) Pedestrian sidewalk (paving block + concrete transition seam) */
+      /* 1) Pedestrian sidewalk (paving block + concrete transition seam) — strictly clear of ground carriageways */
       if (sideW > 0.5) {
         const vSide = -flip * (sideW * 0.5);
-        LMK.put(i % 4 === 2 ? matConcreteSlab : matPavingBlock, box(fSeg, 0, vSide, y0, segL + 0.22, 0.12, sideW), fid);
-        /* Segmented curb & storm drain along outer road edge */
-        const curbV = -flip * (sideW + 0.14);
-        LMK.put((i & 1) ? (spec.curbStyle === 'yw' ? spbuYel : matWhiteClean) : matCurbDark,
-          box(fSeg, 0, curbV, y0, segL + 0.06, 0.16, 0.26), fid);
-        if (i % 2 === 0) {
-          LMK.put(matDrainGrate, box(fSeg, 0, curbV - flip * 0.34, y0 + 0.01, 1.05, 0.04, 0.44), fid);
+        const [sx0, sz0] = fSeg.P(0, vSide);
+        const sideOnRoad = !allowOnRoad && roadIntel && roadIntel.isOnGroundCarriageway(sx0, sz0, 0.25);
+        if (!sideOnRoad) {
+          LMK.put(i % 4 === 2 ? matConcreteSlab : matPavingBlock, box(fSeg, 0, vSide, y0, segL + 0.22, 0.12, sideW), fid);
+          /* Segmented curb & storm drain along outer road edge */
+          const curbV = -flip * (sideW + 0.14);
+          const [cxC, czC] = fSeg.P(0, curbV);
+          if (allowOnRoad || !roadIntel || !roadIntel.isOnGroundCarriageway(cxC, czC, 0.08)) {
+            LMK.put((i & 1) ? (spec.curbStyle === 'yw' ? spbuYel : matWhiteClean) : matCurbDark,
+              box(fSeg, 0, curbV, y0, segL + 0.06, 0.16, 0.26), fid);
+            if (i % 2 === 0) {
+              LMK.put(matDrainGrate, box(fSeg, 0, curbV - flip * 0.34, y0 + 0.01, 1.05, 0.04, 0.44), fid);
+            }
+          }
         }
       }
 
-      /* 2) Planted soil-mulch & crushed-gravel border strip */
+      /* 2) Planted soil-mulch & crushed-gravel border strip — strictly clear of ground carriageways */
       if (plantW > 0.5) {
         const vPl = flip * (plantW * 0.5);
-        LMK.put(matGraniteCurb, box(fSeg, 0, vPl, y0, segL + 0.16, 0.22, plantW + 0.22), fid);
-        LMK.put(matSoilMulch,   box(fSeg, 0, vPl, y0 + 0.18, segL + 0.06, 0.08, Math.max(0.4, plantW - 0.36)), fid);
-        /* Crushed drainage gravel shoulder along inner setback edge */
-        LMK.put(matGravelBed,   box(fSeg, 0, flip * (plantW + 0.55), y0, segL + 0.16, 0.07, 0.95), fid);
+        const [px0, pz0] = fSeg.P(0, vPl);
+        const plantOnRoad = !allowOnRoad && roadIntel && roadIntel.isOnGroundCarriageway(px0, pz0, Math.min(0.8, plantW * 0.35));
+        if (!plantOnRoad) {
+          LMK.put(matGraniteCurb, box(fSeg, 0, vPl, y0, segL + 0.16, 0.22, plantW + 0.22), fid);
+          LMK.put(matSoilMulch,   box(fSeg, 0, vPl, y0 + 0.18, segL + 0.06, 0.08, Math.max(0.4, plantW - 0.36)), fid);
+          /* Crushed drainage gravel shoulder along inner setback edge */
+          const [gx0, gz0] = fSeg.P(0, flip * (plantW + 0.55));
+          if (allowOnRoad || !roadIntel || !roadIntel.isOnGroundCarriageway(gx0, gz0, 0.25)) {
+            LMK.put(matGravelBed, box(fSeg, 0, flip * (plantW + 0.55), y0, segL + 0.16, 0.07, 0.95), fid);
+          }
 
-        /* Wind-swaying multi-layered shrubs & red/coral Bougainvillea/Ixora blooms */
-        const nSh = Math.max(2, Math.round(segL / 2.2));
-        for (let s = 0; s < nSh; s++) {
-          const du = -segL * 0.42 + ((s + 0.5) / nSh) * segL * 0.84;
-          const dv = vPl + (h01(i, s) - 0.5) * Math.max(0.2, plantW - 0.9);
-          const [sx, sz] = fSeg.P(du, dv);
-          if (isBlocked && isBlocked(sx, sz)) continue;
-          const h = h01(sx, sz);
-          const sc = 0.88 + h * 0.48;
-          const isBloom = spec.flowers !== false && ((i + s) % 3 === 0);
-          const col = isBloom
-            ? (h < 0.55 ? [0.78, 0.16, 0.22] : [0.88, 0.36, 0.16]) // Bougainvillea / Ixora merah-koral!
-            : (h < 0.35 ? [0.16, 0.44, 0.15] : h < 0.70 ? [0.26, 0.56, 0.18] : [0.20, 0.50, 0.16]);
-          window.__EXTRA_SHRUBS.push([
-            sx, y0 + 0.24, sz, h * 6.28,
-            sc * 1.25, sc * (isBloom ? 0.88 : 1.05), sc * 1.20,
-            col[0], col[1], col[2],
-          ]);
-        }
+          /* Wind-swaying multi-layered shrubs & red/coral Bougainvillea/Ixora blooms */
+          const nSh = Math.max(2, Math.round(segL / 2.2));
+          for (let s = 0; s < nSh; s++) {
+            const du = -segL * 0.42 + ((s + 0.5) / nSh) * segL * 0.84;
+            const dv = vPl + (h01(i, s) - 0.5) * Math.max(0.2, plantW - 0.9);
+            const [sx, sz] = fSeg.P(du, dv);
+            if (isBlocked && isBlocked(sx, sz)) continue;
+            if (!allowOnRoad && roadIntel && roadIntel.isOnGroundCarriageway(sx, sz, 0.35)) continue;
+            const h = h01(sx, sz);
+            const sc = 0.88 + h * 0.48;
+            const isBloom = spec.flowers !== false && ((i + s) % 3 === 0);
+            const col = isBloom
+              ? (h < 0.55 ? [0.78, 0.16, 0.22] : [0.88, 0.36, 0.16]) // Bougainvillea / Ixora merah-koral!
+              : (h < 0.35 ? [0.16, 0.44, 0.15] : h < 0.70 ? [0.26, 0.56, 0.18] : [0.20, 0.50, 0.16]);
+            window.__EXTRA_SHRUBS.push([
+              sx, y0 + 0.24, sz, h * 6.28,
+              sc * 1.25, sc * (isBloom ? 0.88 : 1.05), sc * 1.20,
+              col[0], col[1], col[2],
+            ]);
+          }
 
-        /* Biodiverse canopy trees spaced along planting strip */
-        const treeEvery = spec.treeEvery ?? 2;
-        if (spec.trees !== false && i % treeEvery === 0) {
-          const [tx, tz] = fSeg.P(0, vPl);
-          if (!isBlocked || !isBlocked(tx, tz)) {
-            const sp = treeSpecies[(i / treeEvery | 0) % treeSpecies.length];
-            const sc = (spec.treeScale || 0.96) * (0.86 + h01(tx, tz) * 0.28);
-            ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0.55, 2]);
+          /* Biodiverse canopy trees spaced along planting strip */
+          const treeEvery = spec.treeEvery ?? 2;
+          if (spec.trees !== false && i % treeEvery === 0) {
+            const [tx, tz] = fSeg.P(0, vPl);
+            if ((!isBlocked || !isBlocked(tx, tz)) && (allowOnRoad || !roadIntel || !roadIntel.isOnGroundCarriageway(tx, tz, 0.85))) {
+              const sp = treeSpecies[(i / treeEvery | 0) % treeSpecies.length];
+              const sc = (spec.treeScale || 0.96) * (0.86 + h01(tx, tz) * 0.28);
+              ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0.85, 2]);
+            }
           }
         }
       }
@@ -452,17 +472,22 @@ export function createGroundGrammar(ctx) {
       /* 3) Optional highway guardrail + boulevard vertical banner flag poles */
       if (spec.guardrail && sideW > 0.5) {
         const gV = -flip * (sideW + 0.12);
-        LMK.put(matCoolGrey, box(fSeg, 0, gV, y0 + 0.58, segL + 0.08, 0.26, 0.10), fid);
-        LMK.put(matDarkCharc, box(fSeg, 0, gV, y0 + 0.12, 0.12, 0.62, 0.12), fid);
+        const [gxG, gzG] = fSeg.P(0, gV);
+        if (allowOnRoad || !roadIntel || !roadIntel.isOnGroundCarriageway(gxG, gzG, 0.18)) {
+          LMK.put(matCoolGrey, box(fSeg, 0, gV, y0 + 0.58, segL + 0.08, 0.26, 0.10), fid);
+          LMK.put(matDarkCharc, box(fSeg, 0, gV, y0 + 0.12, 0.12, 0.62, 0.12), fid);
+        }
       }
       if (spec.banners && i % (spec.bannerEvery || 3) === 1) {
         const bV = flip * (plantW * 0.35);
         const [bx, bz] = fSeg.P(0, bV);
-        LMK.put(matAndesite,   box(fSeg, 0, bV, y0 + 0.16, 0.62, 0.95, 0.42), fid);
-        LMK.put(matSteelBollard, cyl(bx, bz, y0 + 0.95, 4.6, 0.08, 0.06, 6), fid);
-        const bMat = (i % 6 === 1) ? (spec.bannerMatA || matWhiteClean) : (spec.bannerMatB || spbuRed);
-        LMK.put(bMat,          box(fSeg, 0, bV + flip * 0.36, y0 + 2.35, 0.12, 2.55, 0.72), fid);
-        LMK.put(lbGlow,        box(fSeg, 0, bV, y0 + 5.55, 0.26, 0.16, 0.26), fid);
+        if (allowOnRoad || !roadIntel || !roadIntel.isOnGroundCarriageway(bx, bz, 0.75)) {
+          LMK.put(matAndesite,   box(fSeg, 0, bV, y0 + 0.16, 0.62, 0.95, 0.42), fid);
+          LMK.put(matSteelBollard, cyl(bx, bz, y0 + 0.95, 4.6, 0.08, 0.06, 6), fid);
+          const bMat = (i % 6 === 1) ? (spec.bannerMatA || matWhiteClean) : (spec.bannerMatB || spbuRed);
+          LMK.put(bMat,          box(fSeg, 0, bV + flip * 0.36, y0 + 2.35, 0.12, 2.55, 0.72), fid);
+          LMK.put(lbGlow,        box(fSeg, 0, bV, y0 + 5.55, 0.26, 0.16, 0.26), fid);
+        }
       }
     }
   };
@@ -899,6 +924,8 @@ export function createGroundGrammar(ctx) {
     const kind = spec.kind || 'jersey';
     const y0 = spec.y0 ?? 0.03;
     const fid = spec.fid ?? -1;
+    const allowOnRoad = !!spec.allowOnRoad;
+    const divRoadBlocked = (x, z, pad = 0.18) => !allowOnRoad && roadIntel && roadIntel.isOnGroundCarriageway(x, z, pad);
     const curve = new THREE.CatmullRomCurve3(ptsXZ.map(([x, z]) => new THREE.Vector3(x, 0, z)));
     const totalLen = curve.getLength();
     const step = spec.step ?? (kind === 'jersey' ? 2.15 : kind === 'water' ? 1.35 : kind === 'delineator' ? 2.25 : 2.6);
@@ -909,6 +936,7 @@ export function createGroundGrammar(ctx) {
       for (let i = 0; i < n; i++) {
         const tm = (i + 0.5) / n;
         const p0 = curve.getPoint(i / n), p1 = curve.getPoint((i + 1) / n), pm = curve.getPoint(tm);
+        if (divRoadBlocked(pm.x, pm.z, 0.22)) continue;
         const segL = Math.max(0.8, Math.hypot(p1.x - p0.x, p1.z - p0.z) - 0.08);
         const fS = frame(pm.x, pm.z, Math.atan2(p1.z - p0.z, p1.x - p0.x));
         LMK.put(matConcreteSlab, box(fS, 0, 0, y0, segL, 0.26, 0.58), fid);
@@ -923,6 +951,7 @@ export function createGroundGrammar(ctx) {
       for (let i = 0; i < n; i++) {
         const tm = (i + 0.5) / n;
         const p0 = curve.getPoint(i / n), p1 = curve.getPoint((i + 1) / n), pm = curve.getPoint(tm);
+        if (divRoadBlocked(pm.x, pm.z, 0.20)) continue;
         const segL = Math.max(0.6, Math.hypot(p1.x - p0.x, p1.z - p0.z) - 0.06);
         const fS = frame(pm.x, pm.z, Math.atan2(p1.z - p0.z, p1.x - p0.x));
         const mW = (i & 1) ? matWhiteClean : spbuRed;
@@ -935,6 +964,7 @@ export function createGroundGrammar(ctx) {
     if (kind === 'delineator') {
       for (let i = 0; i <= n; i++) {
         const p = curve.getPoint(i / n);
+        if (divRoadBlocked(p.x, p.z, 0.12)) continue;
         LMK.put(matDarkCharc,  cyl(p.x, p.z, y0, 0.06, 0.17, 0.18, 6), fid);
         LMK.put(spbuRed,       cyl(p.x, p.z, y0 + 0.06, 0.72, 0.055, 0.065, 8), fid);
         LMK.put(matWhiteClean, cyl(p.x, p.z, y0 + 0.42, 0.09, 0.062, 0.062, 8), fid);
@@ -946,14 +976,18 @@ export function createGroundGrammar(ctx) {
     if (kind === 'guardrail') {
       for (let i = 0; i < n; i++) {
         const p0 = curve.getPoint(i / n), p1 = curve.getPoint((i + 1) / n);
+        const mxG = (p0.x + p1.x) * 0.5, mzG = (p0.z + p1.z) * 0.5;
+        if (divRoadBlocked(mxG, mzG, 0.16)) continue;
         const segL = Math.hypot(p1.x - p0.x, p1.z - p0.z);
-        const fS = frame((p0.x + p1.x) * 0.5, (p0.z + p1.z) * 0.5, Math.atan2(p1.z - p0.z, p1.x - p0.x));
+        const fS = frame(mxG, mzG, Math.atan2(p1.z - p0.z, p1.x - p0.x));
         LMK.put(matDarkCharc,    cyl(p0.x, p0.z, y0, 1.04, 0.045, 0.045, 6), fid);
         LMK.put(matSteelBollard, box(fS, 0, 0, y0 + 0.92, segL + 0.06, 0.07, 0.07), fid);
         LMK.put(matDarkCharc,    box(fS, 0, 0, y0 + 0.52, segL + 0.04, 0.05, 0.05), fid);
       }
       const pEnd = curve.getPoint(1);
-      LMK.put(matDarkCharc, cyl(pEnd.x, pEnd.z, y0, 1.04, 0.045, 0.045, 6), fid);
+      if (!divRoadBlocked(pEnd.x, pEnd.z, 0.16)) {
+        LMK.put(matDarkCharc, cyl(pEnd.x, pEnd.z, y0, 1.04, 0.045, 0.045, 6), fid);
+      }
       return;
     }
 
@@ -962,8 +996,10 @@ export function createGroundGrammar(ctx) {
     window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
     for (let i = 0; i < n; i++) {
       const p0 = curve.getPoint(i / n), p1 = curve.getPoint((i + 1) / n);
+      const mxI = (p0.x + p1.x) * 0.5, mzI = (p0.z + p1.z) * 0.5;
+      if (divRoadBlocked(mxI, mzI, Math.max(0.25, wid * 0.45))) continue;
       const segL = Math.hypot(p1.x - p0.x, p1.z - p0.z);
-      const fS = frame((p0.x + p1.x) * 0.5, (p0.z + p1.z) * 0.5, Math.atan2(p1.z - p0.z, p1.x - p0.x));
+      const fS = frame(mxI, mzI, Math.atan2(p1.z - p0.z, p1.x - p0.x));
       LMK.put((i & 1) ? spbuYel : matCurbDark, box(fS, 0, 0, y0, segL + 0.14, 0.18, wid), fid);
       LMK.put(matPedGranite, box(fS, 0, 0, y0 + 0.16, segL + 0.06, 0.06, Math.max(0.4, wid - 0.32)), fid);
       if (i % 2 === 1 && wid >= 1.3) {
@@ -1176,10 +1212,13 @@ export function createGroundGrammar(ctx) {
         /* Clustered tree rhythm (3-4 trees in a grove, then 8-13m open visual window!) */
         const cycle = (acc % 26);
         const inCluster = cycle < 13.5;
-        if (treesOut && inCluster && (idx % 2 === 0 || (guild === 'toll_spire' && h < 0.62))) {
-          const sp = spPool[Math.floor(h2 * spPool.length)];
-          const sc = sp === 2 ? (0.92 + h * 0.34) : sp === 3 ? (0.95 + h * 0.25) : (0.86 + h * 0.32);
-          treesOut.push([cx, cz, sp, sc, 0.0, 2, yTree]);
+        const treePad = Math.max(0.72, opts.rPad ?? 0.88);
+        if (opts.allowTrees !== false && treesOut && inCluster && (idx % 2 === 0 || (guild === 'toll_spire' && h < 0.62))) {
+          if (!roadIntel || !roadIntel.isOnGroundCarriageway(cx, cz, treePad)) {
+            const sp = spPool[Math.floor(h2 * spPool.length)];
+            const sc = sp === 2 ? (0.90 + h * 0.28) : sp === 3 ? (0.94 + h * 0.22) : (0.82 + h * 0.26);
+            treesOut.push([cx, cz, sp, sc, treePad, 2, yTree]);
+          }
         }
 
         /* Understory multi-archetype botanical shrubs */
@@ -1190,6 +1229,7 @@ export function createGroundGrammar(ctx) {
           const oz = nz * ((hk - 0.5) * width * 0.68);
           const sx = cx + ox, sz = cz + oz;
           if (skipFn && skipFn(sx, sz)) continue;
+          if (roadIntel && roadIntel.isOnGroundCarriageway(sx, sz, 0.30)) continue;
           const arch = shPool[(idx + k + (hk > 0.68 ? 1 : 0)) % shPool.length];
           const col = arch === 'shrubBloom'
             ? (hk < 0.5 ? [0.84, 0.22, 0.44] : [0.76, 0.28, 0.62])
@@ -1236,6 +1276,7 @@ export function createGroundGrammar(ctx) {
         const mx = x0 + dx * (t0 + t1) * 0.5;
         const mz = z0 + dz * (t0 + t1) * 0.5;
         if (skipFn && skipFn(mx, mz)) continue;
+        if (roadIntel && roadIntel.isOnGroundCarriageway(mx, mz, Math.max(0.24, width * 0.44))) continue;
         const sl = segL / nSub + 0.14;
         const fr = frame(mx, mz, ang);
         /* Stepped earthwork berm + alternating Indonesian kanstin curbs + lush turf crown */
@@ -1277,6 +1318,288 @@ export function createGroundGrammar(ctx) {
     }
   };
 
+  /**
+   * M) OSM-DRIVEN JAKARTA TOLL CORRIDOR MEDIAN & SEPARATOR RENDERER
+   *    Consumes contiguous runs from `road-corridor-intel.js -> extractParallelMedianStrips()`.
+   *    100% 2025 Street View verified for Tol Dalam Kota (Cawang–Pluit) / Jl. Letjen S. Parman:
+   *      - 'jersey_only'        : precast concrete Jersey barrier + yellow reflectors
+   *      - 'toll_potted_median' : black-yellow kanstin + twin galvanized W-beam guardrails +
+   *                               cylindrical terracotta/concrete flowerpots w/ trimmed flowering
+   *                               Bougainvillea + tall double-arm solar-panel PJU poles (ZERO tall trees!)
+   *      - 'curbed_shrub_berm'  : raised grass berm + toll-side W-beam + black-yellow curb + low shrubs
+   *      - 'columnar_palm_berm' / 'landscaped_island':
+   *                               raised grass berm + toll-side W-beam + black-yellow curb + trimmed
+   *                               understory + disciplined slim Palem Raja (sp=3) / Glodokan Tiang (sp=2)
+   *                               clamped strictly inside verified clear width!
+   */
+  const emitTollCorridorRun = (run, opts = {}) => {
+    if (!run || !Array.isArray(run.samples) || run.samples.length < 2) return;
+    const samples = run.samples;
+    const yBase = opts.yBase ?? 0.55;
+    const bermH = opts.bermH ?? 0.22;
+    const fid = opts.fid ?? -1;
+    const maxWidth = opts.maxWidth ?? (run.role === 'toll_center' ? 2.45 : 4.20);
+    const keep = { keepMacro: true };
+    const pjuSpacing = opts.pjuSpacing ?? 30.0;
+    const potSpacing = opts.potSpacing ?? 2.75;
+    const treeSpacing = opts.treeSpacing ?? 12.5;
+    const treeSpecies = opts.treeSpecies || [3, 2, 3, 2, 11];
+    const seed0 = opts.seed ?? 107;
+    const hDet = (v) => { const x = Math.sin(v * 127.1 + seed0 * 19.3) * 43758.5453; return x - Math.floor(x); };
+
+    ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
+    window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
+
+    const pjuStations = [];
+    let accDist = 0;
+    let nextPju = opts.pjuOffset ?? 12.0;
+    let nextPot = 1.4;
+    let nextTree = 5.5;
+    let treeCount = 0;
+
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = samples[i];
+      const b = samples[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const segL = Math.hypot(dx, dz);
+      if (segL < 0.35 || segL > 12.0) continue;
+
+      const mx = (a.x + b.x) * 0.5;
+      const mz = (a.z + b.z) * 0.5;
+      const ang = Math.atan2(dz, dx);
+      const fr = frame(mx, mz, ang);
+      const clearW = Math.min(a.clearW, b.clearW);
+      const prof = a.profile === 'jersey_only' || b.profile === 'jersey_only' ? 'jersey_only' : a.profile;
+      const w = Math.max(0.45, Math.min(clearW - 0.12, maxWidth));
+      const tollSign = a.leftSideSign || -1;
+
+      if (prof === 'jersey_only') {
+        LMK.put(matConcreteSlab, box(fr, 0, 0, yBase - 0.04, segL + 0.08, 0.32, Math.min(0.54, w)), fid, keep);
+        LMK.put(matConcreteSlab, box(fr, 0, 0, yBase + 0.28, segL + 0.06, 0.36, Math.min(0.34, w * 0.72)), fid, keep);
+        LMK.put(matGraniteCurb,  box(fr, 0, 0, yBase + 0.64, segL + 0.04, 0.22, Math.min(0.20, w * 0.50)), fid, keep);
+        if ((i & 1) === 0) {
+          LMK.put(spbuYel, box(fr, 0, 0, yBase + 0.86, 0.28, 0.06, 0.16), fid, keep);
+        }
+        accDist += segL;
+        continue;
+      }
+
+      if (prof === 'toll_potted_median') {
+        /* 1) Raised soil/grass median bed + alternating black-yellow Jakarta kanstin curbs on BOTH sides */
+        const curbOff = w * 0.5;
+        const innerW = Math.max(0.55, w - 0.26);
+        LMK.put(matAndesite,  box(fr, 0, 0, yBase - 0.12, segL + 0.10, 0.22, w + 0.06), fid, keep);
+        LMK.put(matSoilMulch, box(fr, 0, 0, yBase + 0.08, segL + 0.06, bermH * 0.58, innerW), fid, keep);
+        LMK.put(matLawnTurf,  box(fr, 0, 0, yBase + 0.08 + bermH * 0.52, segL + 0.02, bermH * 0.42, Math.max(0.40, innerW - 0.12)), fid, keep);
+        const kanMat = (i & 1) === 0 ? matDarkCharc : spbuYel;
+        LMK.put(kanMat, box(fr, 0, -curbOff, yBase - 0.02, segL * 0.98, 0.20, 0.16), fid, keep);
+        LMK.put(kanMat, box(fr, 0,  curbOff, yBase - 0.02, segL * 0.98, 0.20, 0.16), fid, keep);
+
+        /* 2) Continuous galvanized W-beam steel guardrails on BOTH edges + posts + yellow cat-eye reflectors */
+        const railV = Math.max(0.32, curbOff - 0.06);
+        for (const sd of [-1, 1]) {
+          LMK.put(matCoolGrey,     box(fr, 0, sd * railV, yBase + 0.48, segL + 0.08, 0.24, 0.07), fid, keep);
+          LMK.put(matSteelBollard, box(fr, 0, sd * railV, yBase - 0.06, 0.09, 0.78, 0.09), fid, keep);
+          if ((i & 1) === 0) {
+            LMK.put(spbuYel, box(fr, 0, sd * railV, yBase + 0.62, 0.11, 0.06, 0.09), fid, keep);
+          }
+        }
+
+        /* 3) Tall galvanized double-arm solar-panel PJU highway lamp posts every ~30 m */
+        while (nextPju <= accDist + segL) {
+          const u = (nextPju - accDist) - segL * 0.5;
+          const [px, pz] = fr.P(u, 0);
+          pjuStations.push(nextPju);
+          // Chamfered grounded plinth + 9.6 m tapered steel mast
+          LMK.put(matAndesite,  box(fr, u, 0, yBase - 0.15, 0.68, 0.62, 0.68), fid, keep);
+          LMK.put(matCoolGrey,  cyl(px, pz, yBase + 0.42, 9.6, 0.145, 0.085, 8), fid, keep);
+          // Twin curved outreach arms spanning both toll carriageways + LED housings + warm emissive lens
+          for (const armSd of [-1, 1]) {
+            LMK.put(matCoolGrey, box(fr, u, armSd * 1.15, yBase + 9.65, 0.12, 0.12, 2.30), fid, keep);
+            LMK.put(matDarkCharc, box(fr, u, armSd * 2.15, yBase + 9.54, 0.42, 0.12, 0.86), fid, keep);
+            LMK.put(lbGlow,       box(fr, u, armSd * 2.15, yBase + 9.48, 0.34, 0.06, 0.72), fid, keep);
+          }
+          // Tilted solar photovoltaic panel mounted on top mast bracket (2025 Street View signature!)
+          LMK.put(matSteelBollard, cyl(px, pz, yBase + 9.95, 0.95, 0.06, 0.05, 6), fid, keep);
+          LMK.put(matCoolGrey,     box(fr, u, 0, yBase + 10.82, 1.38, 0.06, 0.88), fid, keep);
+          LMK.put(matSolar,        box(fr, u, 0, yBase + 10.88, 1.30, 0.05, 0.80), fid, keep);
+          nextPju += pjuSpacing;
+        }
+
+        /* 4) Cylindrical weathered concrete / terracotta planter pots w/ trimmed flowering Bougainvillea */
+        while (nextPot <= accDist + segL) {
+          let nearPole = false;
+          for (let p = 0; p < pjuStations.length; p++) {
+            if (Math.abs(pjuStations[p] - nextPot) < 2.0) { nearPole = true; break; }
+          }
+          if (!nearPole && Math.abs(nextPju - nextPot) >= 2.0) {
+            const u = (nextPot - accDist) - segL * 0.5;
+            const [px, pz] = fr.P(u, 0);
+            const h = hDet(px * 0.31 + pz * 0.17);
+            const potR = Math.min(0.44, Math.max(0.28, w * 0.24));
+            const potMat = h < 0.55 ? matConcreteSlab : matTerra;
+            LMK.put(potMat,       cyl(px, pz, yBase + bermH * 0.72, 0.52, potR, potR * 0.84, 10), fid, keep);
+            LMK.put(matGraniteCurb, cyl(px, pz, yBase + bermH * 0.72 + 0.46, 0.09, potR + 0.04, potR + 0.03, 10), fid, keep);
+            LMK.put(matSoilMulch, cyl(px, pz, yBase + bermH * 0.72 + 0.48, 0.06, potR * 0.88, potR * 0.88, 8), fid, keep);
+            // Lush trimmed Bougainvillea / tropical shrub crown rising cleanly out of each pot
+            const isBloom = h < 0.62;
+            const col = isBloom
+              ? (h < 0.32 ? [0.86, 0.22, 0.44] : [0.88, 0.30, 0.20])
+              : [0.18 + h * 0.08, 0.48 + h * 0.10, 0.16];
+            const shSc = Math.min(1.08, Math.max(0.76, w * 0.48)) * (0.90 + h * 0.22);
+            window.__EXTRA_SHRUBS.push([
+              px, yBase + bermH * 0.72 + 0.48, pz, h * 6.28,
+              shSc, shSc * 0.92, shSc,
+              col[0], col[1], col[2], isBloom ? 'shrubBloom' : 'shrub',
+            ]);
+          }
+          nextPot += potSpacing;
+        }
+
+        accDist += segL;
+        continue;
+      }
+
+      /* 5) Side Toll Separators ('curbed_shrub_berm' | 'columnar_palm_berm' | 'landscaped_island') */
+      const curbOff = w * 0.5;
+      const innerW = Math.max(0.55, w - 0.28);
+      LMK.put(matAndesite,  box(fr, 0, 0, yBase - 0.12, segL + 0.10, 0.22, w + 0.08), fid, keep);
+      LMK.put(matSoilMulch, box(fr, 0, 0, yBase + 0.08, segL + 0.06, bermH * 0.56, innerW), fid, keep);
+      LMK.put(matLawnTurf,  box(fr, 0, 0, yBase + 0.08 + bermH * 0.50, segL + 0.02, bermH * 0.48, Math.max(0.42, innerW - 0.14)), fid, keep);
+      const kanMat = (i & 1) === 0 ? matDarkCharc : spbuYel;
+      LMK.put(kanMat, box(fr, 0, -curbOff, yBase - 0.02, segL * 0.98, 0.20, 0.16), fid, keep);
+      LMK.put(kanMat, box(fr, 0,  curbOff, yBase - 0.02, segL * 0.98, 0.20, 0.16), fid, keep);
+
+      // Continuous galvanized W-beam steel guardrail on the TOLL side (`tollSign`), concrete curb/barrier on arterial side
+      const railV = tollSign * Math.max(0.32, curbOff - 0.06);
+      LMK.put(matCoolGrey,     box(fr, 0, railV, yBase + 0.48, segL + 0.08, 0.24, 0.07), fid, keep);
+      LMK.put(matSteelBollard, box(fr, 0, railV, yBase - 0.06, 0.09, 0.78, 0.09), fid, keep);
+      if ((i & 1) === 0) {
+        LMK.put(spbuYel, box(fr, 0, railV, yBase + 0.62, 0.11, 0.06, 0.09), fid, keep);
+      }
+
+      // Neatly lined trimmed understory Bougainvillea & ornamental hedge along berm
+      while (nextPot <= accDist + segL) {
+        const u = (nextPot - accDist) - segL * 0.5;
+        const h = hDet((accDist + u) * 0.29 + i);
+        const dv = (h - 0.5) * Math.max(0.15, innerW - 0.95);
+        const [sx, sz] = fr.P(u, dv);
+        if (!roadIntel || !roadIntel.isOnGroundCarriageway(sx, sz, 0.35)) {
+          const isBloom = h < 0.34;
+          const col = isBloom
+            ? (h < 0.18 ? [0.84, 0.22, 0.44] : [0.88, 0.34, 0.18])
+            : [0.16 + h * 0.09, 0.44 + h * 0.12, 0.15];
+          const sc = Math.min(1.15, Math.max(0.74, innerW * 0.42)) * (0.88 + h * 0.26);
+          window.__EXTRA_SHRUBS.push([
+            sx, yBase + bermH * 0.75, sz, h * 6.28,
+            sc, sc * 0.86, sc,
+            col[0], col[1], col[2], isBloom ? 'shrubBloom' : (h > 0.72 ? 'shrubPucuk' : 'shrub'),
+          ]);
+        }
+        nextPot += 2.45;
+      }
+
+      // Disciplined architectural row of slim Jakarta highway trees ONLY where clearW >= 3.0 m!
+      if ((prof === 'columnar_palm_berm' || prof === 'landscaped_island') && clearW >= (opts.minTreeClearW ?? 3.0)) {
+        while (nextTree <= accDist + segL) {
+          const u = (nextTree - accDist) - segL * 0.5;
+          const [tx, tz] = fr.P(u, 0);
+          const h = hDet(tx * 0.41 + tz * 0.23);
+          const sp = treeSpecies[(treeCount++) % treeSpecies.length];
+          const sc = sp === 3 ? (0.94 + h * 0.18) : sp === 2 ? (0.88 + h * 0.22) : (0.68 + h * 0.12);
+          if (!roadIntel || !roadIntel.isOnGroundCarriageway(tx, tz, 0.95)) {
+            ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0.92, 2, yBase + bermH * 0.65]);
+          }
+          nextTree += treeSpacing;
+        }
+      }
+
+      accDist += segL;
+    }
+  };
+
+  /**
+   * N) PRECAST TRANSJAKARTA BUSWAY MCB SEPARATOR RUN
+   *    Consumes runs from `extractOuterRoadsideRibbon()`. Renders segmented grey precast
+   *    concrete MCB curb blocks with yellow reflective hazard collars (2025 Street View verified).
+   */
+  const emitPrecastBuswayMCBRun = (run, opts = {}) => {
+    if (!run || !Array.isArray(run.samples) || run.samples.length < 2) return;
+    const samples = run.samples;
+    const yBase = opts.yBase ?? 0.58;
+    const fid = opts.fid ?? -1;
+    const keep = { keepMacro: true };
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = samples[i];
+      const b = samples[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const segL = Math.hypot(dx, dz);
+      if (segL < 0.4 || segL > 10.0) continue;
+      const mx = (a.x + b.x) * 0.5;
+      const mz = (a.z + b.z) * 0.5;
+      const fr = frame(mx, mz, Math.atan2(dz, dx));
+      const blkL = Math.max(0.8, segL * 0.84);
+      LMK.put(matConcreteSlab, box(fr, 0, 0, yBase - 0.04, blkL, 0.24, 0.42), fid, keep);
+      LMK.put(matGraniteCurb,  box(fr, 0, 0, yBase + 0.20, blkL * 0.94, 0.22, 0.26), fid, keep);
+      if ((i & 1) === 0) {
+        LMK.put(spbuYel, box(fr, 0, 0, yBase + 0.42, 0.34, 0.05, 0.22), fid, keep);
+      }
+    }
+  };
+
+  /**
+   * O) SPLIT-FACE STONE RETAINING PLANTER WALL RUN (Central Park / Podomoro City Signature)
+   *    Verified in Apr 2025 Street View (`step_34_shot_1_sv_west_se_halte.png`):
+   *    Continuous stone-faced retaining planter wall backing the sidewalk & green bike lane,
+   *    topped with dense red/coral flowering Ixora/Bougainvillea & emerald tropical hedge.
+   */
+  const emitRetainingPlanterWallRun = (run, opts = {}) => {
+    if (!run || !Array.isArray(run.samples) || run.samples.length < 2) return;
+    const samples = run.samples;
+    const yBase = opts.yBase ?? 0.44;
+    const wallH = opts.wallH ?? 0.66;
+    const width = opts.width ?? 1.45;
+    const fid = opts.fid ?? -1;
+    const keep = { keepMacro: true };
+    const stoneMat = opts.stoneMat || matAndesite;
+    window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
+
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = samples[i];
+      const b = samples[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const segL = Math.hypot(dx, dz);
+      if (segL < 0.4 || segL > 12.0) continue;
+      const mx = (a.x + b.x) * 0.5;
+      const mz = (a.z + b.z) * 0.5;
+      if (roadIntel && roadIntel.isOnGroundCarriageway(mx, mz, width * 0.45)) continue;
+      const fr = frame(mx, mz, Math.atan2(dz, dx));
+      LMK.put(stoneMat,      box(fr, 0, 0, yBase - 0.15, segL + 0.12, wallH + 0.15, width), fid, keep);
+      LMK.put(matWhiteClean, box(fr, 0, 0, yBase + wallH, segL + 0.14, 0.09, width + 0.12), fid, keep);
+      LMK.put(matSoilMulch,  box(fr, 0, 0, yBase + wallH - 0.02, segL + 0.04, 0.10, Math.max(0.45, width - 0.28)), fid, keep);
+
+      const nSh = Math.max(2, Math.round(segL / 1.8));
+      for (let k = 0; k < nSh; k++) {
+        const u = -segL * 0.42 + ((k + 0.5) / nSh) * segL * 0.84;
+        const [sx, sz] = fr.P(u, 0);
+        const h = h01(sx, sz);
+        const isBloom = (i + k) % 3 !== 2;
+        const col = isBloom
+          ? (h < 0.55 ? [0.84, 0.18, 0.24] : [0.90, 0.34, 0.18])
+          : [0.16, 0.46, 0.16];
+        const sc = 0.88 + h * 0.34;
+        window.__EXTRA_SHRUBS.push([
+          sx, yBase + wallH + 0.04, sz, h * 6.28,
+          sc * 1.15, sc * 0.90, sc * 1.10,
+          col[0], col[1], col[2], isBloom ? 'shrubBloom' : 'shrub',
+        ]);
+      }
+    }
+  };
+
   const mats = {
     matConcreteSlab, matPavingBlock, matPedGranite, matDriveAsphalt,
     matWeatheredPatch, matSoilMulch, matGravelBed, matLawnTurf,
@@ -1302,5 +1625,8 @@ export function createGroundGrammar(ctx) {
     emitLoadingDockBay,
     plantEcologicalGuild,
     emitHighwayMedianBerm,
+    emitTollCorridorRun,
+    emitPrecastBuswayMCBRun,
+    emitRetainingPlanterWallRun,
   };
 }

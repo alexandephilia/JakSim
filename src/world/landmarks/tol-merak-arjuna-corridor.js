@@ -12,7 +12,7 @@ import { createGroundGrammar } from './ground-grammar.js';
 export function initTolMerakArjunaCorridor(ctx) {
   const { frame, ext } = ctx.LK;
   const {
-    LMK, ROADS, U, archSolidPBR, box, cyl, lbGlow, matAndesite, matCoolGrey, matDarkCharc,
+    LMK, ROADS, U, archSolidPBR, box, cyl, flatPoly, groundMat, lbGlow, matAndesite, matCoolGrey, matDarkCharc,
     matWhiteClean, mkGlowSignMat, patch, rep, scene, spbuRed, spbuYel,
   } = ctx;
 
@@ -400,6 +400,10 @@ export function initTolMerakArjunaCorridor(ctx) {
     mHalo.renderOrder = 5; mHalo.userData.staticFreeze = true; scene.add(mHalo);
   }
 
+  /* Bidang eksak dinding penahan portal Utara & Selatan (shared spatial frame untuk struktur portal, apron simpang Y, & kanstin luar) */
+  const fPorN = frame(-3921.54, -8.76, Math.atan2(-16.5, 19.0));   // Portal Utara: coplanar TolN w406822996
+  const fPorS = frame(-3913.94, 17.23, Math.atan2(10.5, -14.0));   // Portal Selatan: coplanar TolS w406822998
+
   /* 4) TWIN-BARREL CONCRETE BOX UNDERPASS TANJUNG DUREN SELATAN (w406822994):
         - Seluruh dinding samping, pilar pemisah tengah hijau, & plafon beton di-MITER SKEW PERSIS
           mengikuti bidang tembok penahan Utara (w406822996) & Selatan (w406822998) + inset 0.30 m ke dalam!
@@ -411,9 +415,7 @@ export function initTolMerakArjunaCorridor(ctx) {
     const utx = udx / uL, utz = udz / uL;   // S -> N
     const unx = -utz, unz = utx;            // tegak lurus poros ke arah Timur (+off)
 
-    /* Bidang eksak dinding penahan Utara & Selatan (inset +0.32 m ke arah dalam terowongan agar 0.000 m nongol!) */
-    const fPorN = frame(-3921.54, -8.76, Math.atan2(-16.5, 19.0));   // Portal Utara: coplanar TolN w406822996
-    const fPorS = frame(-3913.94, 17.23, Math.atan2(10.5, -14.0));   // Portal Selatan: coplanar TolS w406822998
+    /* Inset +0.34 m ke arah dalam terowongan agar 0.000 m nongol di depan portal hijau! */
     const nInA = fPorN.P(-10, 0.34), nInB = fPorN.P(10, 0.34);
     const sInA = fPorS.P(-10, 0.34), sInB = fPorS.P(10, 0.34);
 
@@ -583,15 +585,156 @@ export function initTolMerakArjunaCorridor(ctx) {
       mountWallMural(rdSWest, 280, 312, matMuralWest, 3.80);
     }
 
-    /* Planter sudut bertingkat & kotak utilitas PPSU hijau di bibir kiri portal underpass (1:1 media_1796542855177!) */
-    for (const [px, pz, ang] of [[-3932.5, -18.5, -0.58], [-3925.5, 22.0, 2.52]]) {
+    /* 5B) APRON ASPAL SIMPANG Y TERBUKA (UTARA & SELATAN PORTAL UNDERPASS w406822994):
+           - Memakai shader aspal jalan asli `groundMat(2)` (cls=0 -> 100% menyatu warna, retak, & genangan hujan; NOL kanstin silang internal!)
+           - Poligon diikat langsung ke shared frame `fPorN`/`fPorS` (masuk +2.2 m ke mulut kolong) & tepi eksak w30177600/w509530226/w756608838
+           - Kanstin hitam-putih 3D HANYA di tepi luar jalan sejati, inset 0.13 m ke dalam agar segaris 0.00 m dengan kanstin jalan eksisting
+           - Marka garis pemisah 2-arah bersih tanpa panah */
+    {
+      const rdArjN = rdById.get('w30177600');
+      const rdArjS = rdById.get('w509530226');
+      const rdTmnS = rdById.get('w756608838');
+      const rdUp   = rdById.get('w406822994');
+      const yApronN = Math.max(rdArjN?.y0 ?? 0.490, rdUp?.y0 ?? 0.488) + 0.005;
+      const yApronS = Math.max(rdArjS?.y0 ?? 0.500, rdUp?.y0 ?? 0.488, rdTmnS?.y0 ?? 0.480) + 0.005;
+
+      /* Reuse exact road asphalt shader (`gnd2`, 0 extra programs!) with pure-units polygonOffset (-9 > road -6, < mark -12) */
+      const matApronAsph = groundMat(2, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -9 });
+      const addApronMesh = (ring, yPos) => {
+        const g = flatPoly([ring], yPos, -1);
+        const a = g.attributes.aRoad;
+        for (let i = 0; i < a.count; i++) a.setXYZ(i, 20, 1, 0);
+        const m = new THREE.Mesh(g, matApronAsph);
+        m.receiveShadow = true; m.castShadow = false; m.userData.staticFreeze = true;
+        scene.add(m);
+      };
+
+      const matRoadMark = archSolidPBR(new THREE.MeshStandardMaterial({
+        color: 0xd6d4ca, roughness: 0.72, metalness: 0.0,
+      }), 'tmUpMark', { scale: 0.12, wetK: 0.14 });
+
+      /* Poligon eksak Simpang Y Utara (tepi tepat di tepi jalan w30177600 & masuk +2.2 m ke mulut portal hijau fPorN) */
+      const nPorE = fPorN.P(4.85, 0.0),  nPorEIn = fPorN.P(4.85, 2.2);
+      const nPorW = fPorN.P(-4.85, 0.0), nPorWIn = fPorN.P(-4.85, 2.2);
+      const northApronRing = [
+        [-3923.48, -33.91], // Tepi Timur eksak w30177600 (z=-34)
+        [-3921.55, -28.40], // Menutup sudut Timur w406822994 (-3921.84, -28.66) tanpa menyisakan tonjolan
+        [-3918.70, -16.50], // Sejajar tepi Timur mulut kolong
+        nPorE,              // Tepi dalam pilar portal hijau Timur
+        nPorEIn,            // +2.2 m masuk ke bayangan terowongan Timur (nol celah pintu!)
+        nPorWIn,            // +2.2 m masuk ke bayangan terowongan Barat
+        nPorW,              // Tepi dalam pilar portal hijau Barat
+        [-3929.40,  -9.20], // Sudut V-apex tepi selatan Jl. Arjuna Utara Barat (bebas lajur!)
+        [-3933.98,  -5.59], // Tepi Selatan eksak w30177600 seg 2
+        [-3938.27,  -9.19], // Tepi Utara-Barat eksak w30177600 seg 2
+        [-3935.25, -13.05], // Lengkungan luar Barat Laut
+        [-3932.95, -18.20], // Lengkungan luar Barat Laut
+        [-3931.35, -26.35], // Menutup penuh sudut Barat w406822994 (-3931.16, -26.34)
+        [-3929.50, -30.20], // Transisi mulus ke tepi Barat w30177600
+        [-3929.08, -34.09], // Tepi Barat eksak w30177600 (z=-34)
+      ];
+      addApronMesh(northApronRing, yApronN);
+
+      /* Poligon eksak Simpang Selatan Portal Underpass (tepi tepat di w406822994 <-> w509530226 <-> w756608838, 100% bebas bangunan!) */
+      const sPorE = fPorS.P(-4.85, 0.0), sPorEIn = fPorS.P(-4.85, 2.2);
+      const sPorW = fPorS.P(4.85, 0.0),  sPorWIn = fPorS.P(4.85, 2.2);
+      const southApronRing = [
+        sPorWIn,            // +2.2 m masuk ke bayangan portal Selatan Barat
+        sPorEIn,            // +2.2 m masuk ke bayangan portal Selatan Timur
+        sPorE,              // Tepi dalam pilar portal Selatan Timur
+        [-3908.05,  21.75], // Menutup penuh sudut Timur w406822994 (-3908.28, 21.64), 2.0 m bebas rumah Timur
+        [-3909.66,  28.04], // Tepi Timur eksak w756608838 (z=28.5)
+        [-3913.34,  28.96], // Tepi Barat eksak w756608838 (z=28.5)
+        [-3917.34,  29.00], // Tepi Selatan eksak w509530226 (100% utara rumah sudut SW!)
+        [-3920.66,  24.00], // Tepi Utara eksak w509530226
+        [-3918.60,  21.00], // Kurva transisi ke pilar portal Selatan Barat
+        sPorW,              // Tepi dalam pilar portal Selatan Barat
+      ];
+      addApronMesh(southApronRing, yApronS);
+
+      /* Helper: Kanstin 3D hitam-putih presisi (pitch 1.3 m, tinggi 9 cm halus), inset 0.13 m KE DALAM tepi apron agar segaris 0.00 m dengan kanstin shader jalan! */
+      const emitCurbStrip = (pts, yBase, inSign = 1) => {
+        let acc = 0;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+          const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+          if (len < 0.4) continue;
+          const nSeg = Math.max(1, Math.round(len / 1.30));
+          const step = len / nSeg, ang = Math.atan2(dz, dx);
+          for (let k = 0; k < nSeg; k++) {
+            const t0 = (k + 0.5) / nSeg;
+            const mx = ax + dx * t0, mz = az + dz * t0;
+            const fK = frame(mx, mz, ang);
+            const matK = (Math.floor(acc / 1.30) & 1) === 0 ? matDarkCharc : matWhiteClean;
+            LMK.put(matK, box(fK, 0, inSign * 0.13, yBase - 0.03, step + 0.02, 0.10, 0.26), -1);
+            acc += step;
+          }
+        }
+      };
+      /* 3 Tepi Luar Simpang Y Utara (NOL kanstin memotong tengah mulut kolong!) */
+      emitCurbStrip([[-3923.48, -33.91], [-3921.55, -28.40], [-3918.70, -16.50], nPorE], yApronN, +1);
+      emitCurbStrip([[-3929.08, -34.09], [-3929.50, -30.20], [-3931.35, -26.35], [-3932.95, -18.20], [-3935.25, -13.05], [-3938.27, -9.19]], yApronN, -1);
+      emitCurbStrip([nPorW, [-3929.40, -9.20], [-3933.98, -5.59]], yApronN, +1);
+      /* 3 Tepi Luar Simpang Selatan Portal */
+      emitCurbStrip([sPorE, [-3908.05, 21.75], [-3909.66, 28.04]], yApronS, +1);
+      emitCurbStrip([[-3913.34, 28.96], [-3917.34, 29.00]], yApronS, +1);
+      emitCurbStrip([[-3920.66, 24.00], [-3918.60, 21.00], sPorW], yApronS, +1);
+
+      /* Helper: Marka garis pemisah 2-arah bersih di atas apron aspal (tanpa panah!) */
+      const emitLineStrip = (pts, yBase, wLine = 0.16, dashed = false) => {
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+          const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+          if (len < 0.3) continue;
+          const ang = Math.atan2(dz, dx);
+          if (!dashed) {
+            const fL = frame((ax + bx) * 0.5, (az + bz) * 0.5, ang);
+            LMK.put(matRoadMark, box(fL, 0, 0, yBase, len + 0.05, 0.014, wLine), -1);
+          } else {
+            const nD = Math.max(1, Math.floor(len / 3.4));
+            for (let k = 0; k < nD; k++) {
+              const tM = (k + 0.5) / nD;
+              const fL = frame(ax + dx * tM, az + dz * tM, ang);
+              LMK.put(matRoadMark, box(fL, 0, 0, yBase, Math.min(1.8, (len / nD) * 0.54), 0.014, wLine), -1);
+            }
+          }
+        }
+      };
+
+      const yMarkN = yApronN + 0.008;
+      /* Kurva halus garis pemisah 2-arah Utara (menerus tepat ke pilar tengah hijau portal 2.8m) */
+      emitLineStrip([
+        [-3926.28, -34.00], [-3926.05, -29.80], [-3925.45, -25.00],
+        [-3924.45, -19.80], [-3923.10, -14.20], fPorN.P(0, 0.0), fPorN.P(0, 1.0),
+      ], yMarkN, 0.16, false);
+      /* Garis pemisah 2-arah cabang Jl. Arjuna Utara Barat (mulus tanpa patah) */
+      emitLineStrip([
+        [-3926.20, -27.20], [-3928.20, -21.80], [-3930.01, -17.04], [-3932.55, -11.65], [-3936.13, -7.39],
+      ], yMarkN, 0.15, true);
+
+      const yMarkS = yApronS + 0.008;
+      /* Garis pemisah 2-arah Selatan (pilar tengah portal Selatan -> w756608838 + cabang w509530226) */
+      emitLineStrip([
+        fPorS.P(0, 1.0), fPorS.P(0, 0.0), [-3913.30, 21.40], [-3912.40, 25.00], [-3911.50, 28.50],
+      ], yMarkS, 0.15, false);
+      emitLineStrip([
+        [-3913.20, 22.40], [-3916.10, 24.45], [-3919.00, 26.50],
+      ], yMarkS, 0.15, true);
+    }
+
+    /* Planter sudut rapi & kotak utilitas PPSU hijau — DIPINDAHKAN 100% BEBAS ASPAL & TROTOAR (>= 10 m dari seluruh lajur!) */
+    for (const [px, pz, ang, withBox] of [
+      [-3941.5, -24.5, -0.78, true],   // Verge rumput luar Barat Laut (13.3 m bebas Jl. Arjuna Utara!)
+      [-3909.5, -23.5, -0.58, false],  // Verge rumput depan mural biru Timur (14+ m bebas mulut kolong!)
+      [-3902.5,  24.5,  2.52, true],   // Verge rumput sisi Timur portal Selatan (10.6 m bebas aspal & tembok tol!)
+    ]) {
       const fPl = frame(px, pz, ang);
-      LMK.put(matAndesite, box(fPl, 0, 0, 0.35, 8.5, 0.42, 2.2), -1);
-      LMK.put(gg.mats.matSoilMulch, box(fPl, 0, 0, 0.72, 7.9, 0.14, 1.7), -1);
-      LMK.put(matPortalGreen, box(fPl, 3.2, 0.1, 0.76, 0.95, 1.35, 0.75), -1);
-      for (const du of [-3.0, -1.2, 0.6, 2.0]) {
+      LMK.put(matAndesite, box(fPl, 0, 0, 0.28, 7.2, 0.38, 2.0), -1);
+      LMK.put(gg.mats.matSoilMulch, box(fPl, 0, 0, 0.62, 6.6, 0.14, 1.5), -1);
+      if (withBox) LMK.put(matPortalGreen, box(fPl, 2.6, 0.08, 0.66, 0.90, 1.30, 0.72), -1);
+      for (const du of [-2.4, -0.8, 0.8]) {
         const [sx, sz] = fPl.P(du, 0);
-        window.__EXTRA_SHRUBS.push([sx, 0.85, sz, ang + du, 0.95, 0.78, 0.95, 0.82, 0.24, 0.42, du < 0 ? 'shrubBloom' : 'shrubGrass']);
+        window.__EXTRA_SHRUBS.push([sx, 0.76, sz, ang + du, 0.92, 0.76, 0.92, 0.82, 0.24, 0.42, du < 0 ? 'shrubBloom' : 'shrubGrass']);
       }
     }
   }

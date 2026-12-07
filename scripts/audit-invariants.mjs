@@ -464,8 +464,11 @@ findings.push(...checkWorldDeterminism(fileMap));
     if (!cp.includes('promCurve') || !cp.includes('NITORI') || cp.includes('ORI JAPAN') || !cp.includes('initSparmanCentralParkCorridor') || cp.includes('Math.atan2(-dz, dx)')) {
       findings.push(`[CP-PULLMAN-SPARMAN-TECTONIC] central-park.js must use S-curved promCurve, Math.atan2(+dz, dx), NITORI signage, and initSparmanCentralParkCorridor`);
     }
-    if (!sp.includes('emitHighwayMedianBerm') || !sp.includes('w732045051') || !sp.includes('TANJUNG DUREN') || sp.includes('Math.atan2(-dz, dx)')) {
-      findings.push(`[CP-PULLMAN-SPARMAN-TECTONIC] sparman-central-park-corridor.js must build Tol medians, Halte TJ skip mask, JPO Tanjung Duren signage, and Math.atan2(+dz, dx)`);
+    if (!sp.includes('emitTollCorridorRun') || !sp.includes('extractParallelMedianStrips') || !sp.includes('w732045051') || !sp.includes('TANJUNG DUREN') || sp.includes('Math.atan2(-dz, dx)')) {
+      findings.push(`[CP-PULLMAN-SPARMAN-TECTONIC] sparman-central-park-corridor.js must build OSM-derived Tol medians (extractParallelMedianStrips + emitTollCorridorRun), Halte TJ skip mask, JPO Tanjung Duren signage, and Math.atan2(+dz, dx)`);
+    }
+    if (!fs.existsSync('src/world/road-corridor-intel.js') || !gg.includes('emitTollCorridorRun') || !sf.includes('isOnGroundCarriageway')) {
+      findings.push(`[ROAD-CORRIDOR-INTEL] Missing shared road-corridor-intel.js, emitTollCorridorRun in ground-grammar.js, or carriageway guard in street-furniture.js`);
     }
   }
 

@@ -243,13 +243,24 @@ function zoomAt(k, sx, sy) { const g = CAM.goal, vpW = Math.max(1, innerWidth), 
   if (Math.abs(kk - 1) > 1e-4) ctx.audio?.notifyZoom?.(Math.log2(kk) * 2.8);
   g.zoom = nz; clampT(); }
 const MOUSE = { x: -1, y: -1, dirty: false, in: false, gx: 0, gz: 0, push: 0 };
-const ptrs = new Map(); ctx.state.dragMoved = 0; let pinch0 = 0, pinchAng0 = 0, lastPinchMid = null;
+const ptrs = new Map(); ctx.state.dragMoved = 0; let pinch0 = 0, pinchAng0 = 0, lastPinchMid = null, wasMultiTouch = false, pinchLiftUntil = 0;
 const clearFocusLock = () => { focus.lockF = -1; focus.lockWorld = null; focus.lockY = null; focus.lockTimer = 0; };
 canvas.addEventListener('pointerdown', e => {
   MOUSE.x = e.clientX; MOUSE.y = e.clientY; MOUSE.in = true; MOUSE.dirty = true; MOUSE.type = e.pointerType;
-  canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); ctx.state.dragMoved = 0;
-  if (ptrs.size === 1) ctx.onCloudPointerDown?.(e.clientX, e.clientY);
-  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); pinchAng0 = Math.atan2(b[1] - a[1], b[0] - a[0]); lastPinchMid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 1) {
+    ctx.state.dragMoved = 0;
+    wasMultiTouch = false;
+    ctx.onCloudPointerDown?.(e.clientX, e.clientY);
+  } else if (ptrs.size === 2) {
+    wasMultiTouch = true;
+    ctx.state.dragMoved = 99;
+    const [a, b] = [...ptrs.values()];
+    pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    pinchAng0 = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    lastPinchMid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  }
 });
 canvas.addEventListener('pointermove', e => {
   MOUSE.x = e.clientX; MOUSE.y = e.clientY; MOUSE.dirty = true; MOUSE.in = true; MOUSE.type = e.pointerType;
@@ -258,18 +269,38 @@ canvas.addEventListener('pointermove', e => {
     if (Math.hypot(e.clientX - focus.lockMouseX, e.clientY - focus.lockMouseY) > 26) clearFocusLock();
   }
   if (!ptrs.has(e.pointerId)) return; const p = ptrs.get(e.pointerId), dx = e.clientX - p[0], dy = e.clientY - p[1]; ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-  if (ptrs.size === 1) { ctx.state.dragMoved += Math.abs(dx) + Math.abs(dy); if (ctx.state.dragMoved > 4) { if (ctx.state.pinnedF < 0) clearFocusLock(); canvas.classList.add('drag'); panBy(dx, dy); } }
-  else if (ptrs.size === 2) { if (ctx.state.pinnedF < 0) clearFocusLock(); const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    if (pinch0) zoomAt(d / pinch0, mid[0], mid[1]);
+  if (ptrs.size === 1) {
+    if (performance.now() < pinchLiftUntil) return;
+    const slop = e.pointerType === 'touch' ? 12 : 4;
+    ctx.state.dragMoved += Math.abs(dx) + Math.abs(dy);
+    if (ctx.state.dragMoved > slop) { if (ctx.state.pinnedF < 0) clearFocusLock(); canvas.classList.add('drag'); panBy(dx, dy); }
+  } else if (ptrs.size === 2) {
+    if (ctx.state.pinnedF < 0) clearFocusLock();
+    const [a, b] = [...ptrs.values()];
+    const d = Math.hypot(a[0] - b[0], a[1] - b[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (pinch0 >= 20 && d >= 16) zoomAt(Math.max(0.75, Math.min(1.35, d / pinch0)), mid[0], mid[1]);
     if (lastPinchMid) {
       panBy(mid[0] - lastPinchMid[0], mid[1] - lastPinchMid[1]);
       let dAng = ang - pinchAng0;
       if (dAng > Math.PI) dAng -= Math.PI * 2;
       if (dAng < -Math.PI) dAng += Math.PI * 2;
-      if (Math.abs(dAng) > 0.002 && Math.abs(dAng) < 0.6) CAM.goal.yaw -= dAng;
+      if (Math.abs(dAng) > 0.004 && Math.abs(dAng) < 0.55) CAM.goal.yaw -= dAng;
     }
-    pinch0 = d; pinchAng0 = ang; lastPinchMid = mid; ctx.state.dragMoved = 99; } });
-const endPtr = e => { ptrs.delete(e.pointerId); canvas.classList.remove('drag'); if (ptrs.size < 2) { pinch0 = 0; pinchAng0 = 0; lastPinchMid = null; } if (e.type === 'pointerup' && ctx.state.dragMoved <= 4 && ptrs.size === 0) onClick(e.clientX, e.clientY); };
+    pinch0 = d; pinchAng0 = ang; lastPinchMid = mid; ctx.state.dragMoved = 99;
+  }
+});
+const endPtr = e => {
+  const was2 = ptrs.size >= 2;
+  ptrs.delete(e.pointerId);
+  canvas.classList.remove('drag');
+  if (ptrs.size < 2) {
+    pinch0 = 0; pinchAng0 = 0; lastPinchMid = null;
+    if (was2 && ptrs.size === 1) pinchLiftUntil = performance.now() + 140;
+  }
+  const tapSlop = e.pointerType === 'touch' ? 12 : 4;
+  if (e.type === 'pointerup' && !wasMultiTouch && ctx.state.dragMoved <= tapSlop && ptrs.size === 0) onClick(e.clientX, e.clientY);
+  if (ptrs.size === 0) wasMultiTouch = false;
+};
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
 canvas.addEventListener('pointerleave', () => { MOUSE.in = false; MOUSE.dirty = true; });
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016)), e.clientX, e.clientY); }, { passive: false });
@@ -370,6 +401,21 @@ function pickAll(sx, sy) {
   }
   _pickCands.length = 0;
   _pickHits.length = 0;
+  /* Mobile CPU-dropped geometry fallback: when position arrays were freed after GPU upload, resolve tap by nearest named feature! */
+  if (!out.length && CFG.mobileLite && FT && FT.length) {
+    const gHit = groundAt(sx, sy);
+    if (gHit) {
+      let bestId = -1, bestD2 = 625; // <= 25 m radius
+      for (let i = 0; i < FT.length; i++) {
+        const f = FT[i];
+        if (!f || !f.c || (f.kind !== 'b' && f.kind !== 'm' && f.kind !== 'hi' && f.kind !== 'l')) continue;
+        const dx = f.c[0] - gHit.x, dz = f.c[1] - gHit.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) { bestD2 = d2; bestId = i; }
+      }
+      if (bestId >= 0) out.push({ id: bestId, d: Math.sqrt(bestD2) });
+    }
+  }
   return out;
 }
 const pickAt = (sx, sy) => (pickAll(sx, sy)[0] || { id: -1 }).id;
@@ -450,7 +496,13 @@ function renderTipDOM(container, fi) {
   const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = name || (cls + ' tanpa nama');
   const cl = document.createElement('div'); cl.className = 'cl'; cl.textContent = cls;
   titleWrap.append(nm, cl);
-  hd.append(icoEl, titleWrap);
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'tip-close';
+  closeBtn.setAttribute('aria-label', 'Tutup info');
+  closeBtn.textContent = '×';
+  closeBtn.addEventListener('click', ev => { ev.stopPropagation(); unpin(); });
+  hd.append(icoEl, titleWrap, closeBtn);
   container.appendChild(hd);
 
   const dl = document.createElement('dl');
@@ -581,10 +633,14 @@ function onClick(sx, sy) {
   ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); focusOn(fi);
 }
 /* dock lipat: animasi CSS (grid-rows 1fr→0fr + fade), status disimpan. Tombol Mode Pilih: jika nonaktif, hover & klik gedung sama-sama diblokir */
-{ const dock = $('#dock'), tg = $('#dockTog'), hb = $('#hovb'); const setDock = c => { dock.classList.toggle('collapsed', c); tg.setAttribute('aria-expanded', !c); tg.setAttribute('aria-label', c ? 'Buka panel' : 'Lipat panel'); safeSet('dio.dock', c ? '1' : '0'); };
-  setDock(safeGet('dio.dock') === '1'); tg.addEventListener('click', () => setDock(!dock.classList.contains('collapsed')));
+{ const dock = $('#dock'), tg = $('#dockTog'), hb = $('#hovb');
+  const setDock = (c, persist = true) => { dock.classList.toggle('collapsed', c); tg.setAttribute('aria-expanded', !c); tg.setAttribute('aria-label', c ? 'Buka panel' : 'Lipat panel'); if (persist) safeSet('dio.dock', c ? '1' : '0'); };
+  const savedDock = safeGet('dio.dock');
+  const isCompactPhone = innerWidth <= 640 || (CFG.mobileLite && innerWidth <= 768);
+  setDock(savedDock !== null ? savedDock === '1' : isCompactPhone, false);
+  tg.addEventListener('click', () => setDock(!dock.classList.contains('collapsed'), true));
   const setHov = on => { HOVER_ON = on; hb.setAttribute('aria-pressed', on); safeSet('dio.hover', on ? '1' : '0'); if (!on) { setHover(-1); unpin(); setOutline(-1); } }; setHov(HOVER_ON); hb.addEventListener('click', () => setHov(!HOVER_ON));
-  addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; if (e.key === 'm' || e.key === 'M') setDock(!dock.classList.contains('collapsed')); if (e.key === 'h' || e.key === 'H') setHov(!HOVER_ON); }); }
+  addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; if (e.key === 'm' || e.key === 'M') setDock(!dock.classList.contains('collapsed'), true); if (e.key === 'h' || e.key === 'H') setHov(!HOVER_ON); }); }
 function unpin(keepTiltLock = false) {
   if (!keepTiltLock) clearFocusLock();
   if (ctx.state.pinnedF < 0) return;

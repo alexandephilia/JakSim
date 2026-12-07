@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mk3DChannelMat, put3DText, put3DTextOnRing, put3DStackedText } from './text-3d.js';
 import { createGroundGrammar } from './ground-grammar.js';
+import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 
 /**
  * Regional Architectural & Environmental Refinement:
@@ -1353,23 +1354,36 @@ export function initSparmanTomangZone(ctx) {
   }
 
   /* =========================================================================
-     8) CONTINUOUS JL. S. PARMAN EAST VERGE, ROAD DIVIDERS & VARIED FLORA
+     8) CONTINUOUS JL. S. PARMAN EAST VERGE (OSM-DERIVED OUTER CURB!), ROAD DIVIDERS & VARIED FLORA
      ========================================================================= */
-  const vergePts = [
-    [-4192, -1242], [-4141, -1187], [-4101, -1147], [-4064, -1103],
-    [-4000, -1041], [-3953,  -995], [-3930,  -973], [-3896,  -949],
-    [-3854,  -913], [-3803,  -866], [-3754,  -818], [-3701,  -765], [-3649, -717],
-  ];
-  gg.composeRoadsideVerge(vergePts, {
-    y0: 0.24, sidewalkW: 3.0, plantW: 2.6, curbStyle: 'bw', flowers: true,
-    treeEvery: 2, species: [11, 3, 6, 1, 7, 2, 13, 4], isBlocked: (x, z) => isBlocked(x, z, 2.2, 0.8),
-  });
-  for (let k = 0; k < vergePts.length; k += 2) {
-    putCourtyardLamp(vergePts[k][0] + 1.5, vergePts[k][1] - 1.5, 0.24, 6.2);
+  const roadIntel = getRoadCorridorIntel(ctx);
+  if (roadIntel) {
+    const eastVergeRuns = roadIntel.extractOuterRoadsideRibbon({
+      wayIds: ['w687482122', 'w687482121', 'w687482120', 'w761841242'],
+      towardXZ: [0.70, -0.70], // strictly NE onto the actual sidewalk behind the East S. Parman curb!
+      offsetFromEdge: 3.1,
+      step: 6.5,
+      minOtherRoadClear: 1.4,
+      minSelfClear: 2.2,
+      minRunLength: 10.0,
+    });
+    for (const run of eastVergeRuns) {
+      const pts = run.samples.map(s => [s.x, s.z]);
+      gg.composeRoadsideVerge(pts, {
+        y0: 0.24, sidewalkW: 2.6, plantW: 2.2, curbStyle: 'bw', flowers: true,
+        treeEvery: 2, species: [11, 3, 2, 11, 3, 2, 13, 4], isBlocked: (x, z) => isBlocked(x, z, 2.2, 0.9),
+      });
+      for (let k = 1; k < run.samples.length; k += 4) {
+        const s = run.samples[k];
+        const lx = s.x + s.nx * 0.4, lz = s.z + s.nz * 0.4;
+        if (!roadIntel.isOnGroundCarriageway(lx, lz, 0.95) && !isBlocked(lx, lz, 1.6, 0.95)) {
+          putCourtyardLamp(lx, lz, 0.24, 6.2);
+        }
+      }
+    }
   }
 
-  // Road Dividers & Channelization Barriers along S. Parman East Frontage
-  gg.emitRoadDividerStrip([[-4180, -1232], [-4148, -1198]], { y0: 0.24, kind: 'jersey' });
+  // Road Dividers & Channelization Barriers along S. Parman East Frontage (automatically guarded against carriageways!)
   gg.emitRoadDividerStrip([[-4038, -1096], [-4008, -1066], [-3976, -1034]], { y0: 0.24, kind: 'water' });
   gg.emitRoadDividerStrip([[-3958, -1012], [-3925,  -980]], { y0: 0.24, kind: 'guardrail' });
   gg.emitRoadDividerStrip([[-3848,  -922], [-3815,  -889]], { y0: 0.24, kind: 'delineator' });

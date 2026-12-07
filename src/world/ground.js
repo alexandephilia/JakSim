@@ -11,14 +11,15 @@ export async function initGround(ctx) {
 const preEnv = !/[?&]procedural=1/.test(location.search) ? ctx.PREBAKED?.cityBakes?.envSdf : null;
 const preTerrainDem = !/[?&]procedural=1/.test(location.search) ? ctx.PREBAKED?.cityBakes?.terrainDem : null;
 if (preEnv?.data && preEnv.w > 0 && preEnv.h > 0 && ctx.U?.uEnvSdfTex) {
+  const _mLite = !!ctx.CFG?.mobileLite;
   const envTex = new THREE.DataTexture(preEnv.data, preEnv.w, preEnv.h, THREE.RGBAFormat, THREE.UnsignedByteType);
   envTex.flipY = false;
   envTex.colorSpace = THREE.NoColorSpace;
-  envTex.generateMipmaps = true;
-  envTex.minFilter = THREE.LinearMipmapLinearFilter;
+  envTex.generateMipmaps = !_mLite;
+  envTex.minFilter = _mLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   envTex.magFilter = THREE.LinearFilter;
   envTex.wrapS = envTex.wrapT = THREE.ClampToEdgeWrapping;
-  envTex.anisotropy = 4;
+  envTex.anisotropy = _mLite ? 1 : 4;
   envTex.needsUpdate = true;
   const oldEnv = ctx.U.uEnvSdfTex.value;
   ctx.U.uEnvSdfTex.value = envTex;
@@ -26,14 +27,15 @@ if (preEnv?.data && preEnv.w > 0 && preEnv.h > 0 && ctx.U?.uEnvSdfTex) {
   if (oldEnv && oldEnv._isPlaceholder) oldEnv.dispose();
 }
 if (preTerrainDem?.data && preTerrainDem.w > 0 && preTerrainDem.h > 0 && ctx.U?.uTerrainDemTex) {
+  const _mLite = !!ctx.CFG?.mobileLite;
   const demTex = new THREE.DataTexture(preTerrainDem.data, preTerrainDem.w, preTerrainDem.h, THREE.RGBAFormat, THREE.UnsignedByteType);
   demTex.flipY = false;
   demTex.colorSpace = THREE.NoColorSpace;
-  demTex.generateMipmaps = true;
-  demTex.minFilter = THREE.LinearMipmapLinearFilter;
+  demTex.generateMipmaps = !_mLite;
+  demTex.minFilter = _mLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   demTex.magFilter = THREE.LinearFilter;
   demTex.wrapS = demTex.wrapT = THREE.ClampToEdgeWrapping;
-  demTex.anisotropy = 4;
+  demTex.anisotropy = _mLite ? 1 : 4;
   demTex.needsUpdate = true;
   const oldDem = ctx.U.uTerrainDemTex.value;
   ctx.U.uTerrainDemTex.value = demTex;
@@ -82,6 +84,7 @@ const terrain = (() => {
     [-500, -1795, -50, -1375], // Istana & MA
     [650, -1650, 940, -1320], // Lapangan Banteng full complex
     [-4260, -860, -3950, -560], // Central Park & Tribeca Park
+    [-4325, -1870, -3860, -1540], // Grogol Campus Superblock (Universitas Trisakti Kampus A, UNTAR Kampus 1, Aston Kartika)
     [-3220, 3520, -2280, 4020], // GBK main stadiums
     [-3620, -560, -3330, -350], // Tomang underpass
     [-2180, 4620, -1720, 4710], // SCBD underpass
@@ -289,7 +292,11 @@ const GROUND_FRAG = {
       /* Rumput taman tropis seimbang secara fisik (kanal biru 0.21..0.26 -> segar alami di AgX, nol hijau pekat beracun!) */
       vec3 c = srgb(mix(vec3(0.33,0.50,0.24), vec3(0.48,0.61,0.28), clump)) * st * (0.90 + 0.20*tuft);
       c = mix(c, srgb(vec3(0.56,0.54,0.28)), smoothstep(0.68,0.84, fbm(vWPos.xz*0.07+7.0))*0.35);
+      #ifdef MOBILE_SHADER
+      float edgeG = 0.0;
+      #else
       float edgeG = 1.0 - smoothstep(0.45, 0.85, texture2D(uGreenBlur, mapUV(vWPos)).r);
+      #endif
       float underT = 1.0 - smoothstep(0.52, 0.86, texture2D(uAOTex, mapUV(vWPos)).r);
       float soil = clamp(max(edgeG * 0.24, underT * 0.30) * smoothstep(0.46, 0.86, vnoise(vWPos.xz*0.5) + 0.22*tuft), 0.0, 1.0);
       vec2 wEdgeP = (vec2(fbm(vWPos.xz * 0.22 + 5.1), fbm(vWPos.xz * 0.22 + 23.7)) - 0.5) * 1.6;
@@ -411,7 +418,9 @@ const GND_POFF = { 6: [0, 16], 0: [0, 12], 1: [0, 6], 7: [0, 4], 8: [0, 4], 9: [
    dari jauh (mip) otomatis IDENTIK dengan sebelumnya (nol lompatan saat zoom), dari dekat struktur material nyata.
    Anti-tiling: 2 lookup dengan offset acak per varian noise frekuensi rendah (teknik "texture repetition" IQ), turunan UV eksplisit (textureGrad).
    Sebelum aset termuat (uGndOn = 0) jalur prosedural lama berjalan apa adanya. */
-const GND_TEX_GLSL = `
+const GND_TEX_GLSL = ctx.CFG?.mobileShader ? `
+float wLawnWeight(float w, float h){ return w > 0.002 ? (w + h * 0.42) : 0.0; }
+` : `
 uniform highp sampler2DArray uGndA; uniform highp sampler2DArray uGndD; uniform float uGndOn;
 float wLawnWeight(float w, float h){ return w > 0.002 ? (w + h * 0.42) : 0.0; }
 void gndS(float L, vec2 uv, out vec3 A, out vec3 D){
@@ -425,7 +434,7 @@ void gndS(float L, vec2 uv, out vec3 A, out vec3 D){
 }
 vec3 gndRatio(vec3 A, float L){ return clamp(A / max(textureLod(uGndA, vec3(0.5, 0.5, L), 9.0).rgb, vec3(1e-3)), vec3(0.35), vec3(2.4)); }
 `;
-const GROUND_TEX = {
+const GROUND_TEX = ctx.CFG?.mobileShader ? {} : {
   /* rumput taman: 2 varietas berpetak ±50 m + petak aus/injakan (fbm) memakai warna tekstur belang asli; tepi & bawah tajuk (soil) ikut */
   1: `if (uGndOn > 0.001) { vec3 _c0 = c, _a0, _d0, _a1, _d1, _a2, _d2; float _bh0 = bh, _rv0 = rv; vec2 _tu = vWPos.xz / 2.4;
         gndS(0.0, _tu, _a0, _d0); gndS(1.0, _tu * 0.93 + 0.41, _a1, _d1); gndS(2.0, _tu * 0.8 + 0.17, _a2, _d2);
@@ -484,7 +493,7 @@ function groundMat(kind, extra = {}) {
   m.userData.uni = { uPlazaC: { value: new THREE.Vector2() } };
   return patch(m, 'gnd' + kind, sh => {
     hoverable(sh);
-    if (GROUND_TEX[kind]) sh.fragmentShader = rep(sh.fragmentShader, 'varying vec3 vWPos;\n', 'varying vec3 vWPos;\n' + GND_TEX_GLSL);
+    if (GROUND_TEX[kind] || kind === 0) sh.fragmentShader = rep(sh.fragmentShader, 'varying vec3 vWPos;\n', 'varying vec3 vWPos;\n' + GND_TEX_GLSL);
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
       attribute vec2 aUvW; attribute vec3 aRoad; attribute vec2 aRoad2; varying vec2 vUvW; varying vec3 vRoad; varying vec2 vRoad2;`);
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
@@ -673,29 +682,51 @@ function subdividedFlatPoly(rings, yOff, id, wType = 0, wExtra = 0) {
 }
 // pita jalan: y bisa naik (jembatan) dengan ramp mulus, lebar kontinu wfn(s), & normal miter nOvr di simpul sambungan!
 function ribbon(pl, w, y, road, road2, id, yfn, wfn, nOvr) {
-  const N = nOvr || pl.normals(), P = [], UV = [], RD = [], R2 = [], M = [], idx = [];
-  pl.p.forEach((p, i) => {
-    const n = N[i], wi = wfn ? wfn(pl.c[i]) : w, yy = yfn ? yfn(pl.c[i]) : y;
-    P.push(p[0] + n[0] * wi / 2, yy, p[1] + n[1] * wi / 2, p[0] - n[0] * wi / 2, yy, p[1] - n[1] * wi / 2);
-    UV.push(pl.c[i], 1, pl.c[i], 0);
-    RD.push(wi, road[1], road[2], wi, road[1], road[2]);
-    R2.push(...road2, ...road2); M.push(id, 0, -1, 0, id, 0, -1, 0);
-    if (i) { const a = (i - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-  });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('aUvW', new THREE.Float32BufferAttribute(UV, 2)); g.setAttribute('aRoad', new THREE.Float32BufferAttribute(RD, 3)); g.setAttribute('aRoad2', new THREE.Float32BufferAttribute(R2, 2));
-  g.setAttribute('aMeta', new THREE.Float32BufferAttribute(M, 4));
-  const pa = g.attributes.position;
-  if (idx.length) { const a = new THREE.Vector3().fromBufferAttribute(pa, idx[0]), b = new THREE.Vector3().fromBufferAttribute(pa, idx[1]), c = new THREE.Vector3().fromBufferAttribute(pa, idx[2]);
-    if (b.sub(a).cross(c.sub(a)).y < 0) for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; }
-  g.setIndex(idx); const nn = new Float32Array(P.length); for (let i = 1; i < nn.length; i += 3) nn[i] = 1; g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
+  const N = nOvr || pl.normals(), pts = pl.p, cs = pl.c, np = pts.length, nv = np * 2, nSeg = Math.max(0, np - 1);
+  const P = new Float32Array(nv * 3), UV = new Float32Array(nv * 2), RD = new Float32Array(nv * 3), R2 = new Float32Array(nv * 2), M = new Float32Array(nv * 4);
+  const idx = nv > 65535 ? new Uint32Array(nSeg * 6) : new Uint16Array(nSeg * 6);
+  const r1 = road[1], r2 = road[2], r20 = road2[0], r21 = road2[1];
+  for (let i = 0; i < np; i++) {
+    const p = pts[i], n = N[i], ci = cs[i], wi = wfn ? wfn(ci) : w, hw = wi * 0.5, yy = yfn ? yfn(ci) : y;
+    const ox = n[0] * hw, oz = n[1] * hw;
+    const p6 = i * 6, u4 = i * 4, m8 = i * 8;
+    P[p6] = p[0] + ox; P[p6 + 1] = yy; P[p6 + 2] = p[1] + oz;
+    P[p6 + 3] = p[0] - ox; P[p6 + 4] = yy; P[p6 + 5] = p[1] - oz;
+    UV[u4] = ci; UV[u4 + 1] = 1; UV[u4 + 2] = ci; UV[u4 + 3] = 0;
+    RD[p6] = wi; RD[p6 + 1] = r1; RD[p6 + 2] = r2;
+    RD[p6 + 3] = wi; RD[p6 + 4] = r1; RD[p6 + 5] = r2;
+    R2[u4] = r20; R2[u4 + 1] = r21; R2[u4 + 2] = r20; R2[u4 + 3] = r21;
+    M[m8] = id; M[m8 + 1] = 0; M[m8 + 2] = -1; M[m8 + 3] = 0;
+    M[m8 + 4] = id; M[m8 + 5] = 0; M[m8 + 6] = -1; M[m8 + 7] = 0;
+    if (i) {
+      const a = (i - 1) * 2, io = (i - 1) * 6;
+      idx[io] = a; idx[io + 1] = a + 2; idx[io + 2] = a + 1;
+      idx[io + 3] = a + 1; idx[io + 4] = a + 2; idx[io + 5] = a + 3;
+    }
+  }
+  if (idx.length) {
+    const i0 = idx[0] * 3, i1 = idx[1] * 3, i2 = idx[2] * 3;
+    const ux = P[i1] - P[i0], uz = P[i1 + 2] - P[i0 + 2], vx = P[i2] - P[i0], vz = P[i2 + 2] - P[i0 + 2];
+    if (uz * vx - ux * vz < 0) {
+      for (let i = 0; i < idx.length; i += 3) { const tmp = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = tmp; }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('aUvW', new THREE.BufferAttribute(UV, 2));
+  g.setAttribute('aRoad', new THREE.BufferAttribute(RD, 3));
+  g.setAttribute('aRoad2', new THREE.BufferAttribute(R2, 2));
+  g.setAttribute('aMeta', new THREE.BufferAttribute(M, 4));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const nn = new Float32Array(P.length); for (let i = 1; i < nn.length; i += 3) nn[i] = 1;
+  g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
   return g;
 }
 /* pengelompokan per chunk spasial: culling frustum + raycast lebih murah */
 const CH = 420, chunkKey = (x, z) => Math.floor((x - SX0) / CH) + ',' + Math.floor((z - SZ0) / CH);
 class Buckets { constructor() { this.m = new Map(); } add(k, g) { if (!this.m.has(k)) this.m.set(k, []); this.m.get(k).push(g); }
-  flush(mat, opts = {}) { const out = []; for (const [k, gs] of this.m) { const g = mergeGeometries(gs); if (!g) continue; ctx.sanitizeGeometry(g); g.computeBoundingSphere(); attachCpuDropOnUpload(g, !!opts.keepForPicking); const m = new THREE.Mesh(g, mat);
-    m.receiveShadow = opts.receive !== false; m.castShadow = !!opts.cast; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); out.push(m); gs.forEach(x => x.dispose()); } return out; } }
+  flush(mat, opts = {}) { const out = []; const keepPick = !!opts.keepForPicking && !ctx.CFG?.mobileLite; for (const [k, gs] of this.m) { const g = mergeGeometries(gs); if (!g) continue; ctx.sanitizeGeometry(g); g.computeBoundingSphere(); attachCpuDropOnUpload(g, keepPick); const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = opts.receive !== false; m.castShadow = !!opts.cast; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); out.push(m); for (let i = 0; i < gs.length; i++) gs[i].dispose(); gs.length = 0; } this.m.clear(); return out; } }
 
 /* ================================================================
    MEMBANGUN DUNIA DARI DATA
@@ -747,7 +778,8 @@ const slabDepth = 26;
   const EPS_N = 2.0;
   /* Adaptif per chunk 420m: N_SUB=64 (6.56m) untuk chunk berkanal/waduk terukir, N_SUB=32 (13.1m) untuk taman berkontur, N_SUB=16 (26.25m) untuk blok padat datar! */
   const pickChunkSub = (x0, x1, z0, z1) => {
-    if (terrain.mode === 'flat') return 16;
+    const mLite = !!ctx.CFG?.mobileLite;
+    if (terrain.mode === 'flat') return mLite ? 8 : 16;
     let hasCarve = false, hasRelief = false;
     const S = 10, pad = 16;
     const px0 = x0 - pad, px1 = x1 + pad, pz0 = z0 - pad, pz1 = z1 + pad;
@@ -761,7 +793,9 @@ const slabDepth = 26;
       }
       if (hasCarve) break;
     }
-    return hasCarve ? 64 : (hasRelief ? 32 : 16);
+    return mLite
+      ? (hasCarve ? 32 : (hasRelief ? 16 : 8))
+      : (hasCarve ? 64 : (hasRelief ? 32 : 16));
   };
   for (let x0 = SX0; x0 < SX1; x0 += CH) {
     const x1 = Math.min(SX1, x0 + CH);
@@ -774,7 +808,9 @@ const slabDepth = 26;
       }
       if (hitHoles.length) {
         const chunkOuter = [[x0, z0], [x0, z1], [x1, z1], [x1, z0]];
-        const m = new THREE.Mesh(flatPoly([chunkOuter, ...hitHoles], 0, -1), baseGroundMat);
+        const gHole = flatPoly([chunkOuter, ...hitHoles], 0, -1);
+        attachCpuDropOnUpload(gHole, false);
+        const m = new THREE.Mesh(gHole, baseGroundMat);
         m.receiveShadow = true; m.castShadow = false; m.frustumCulled = true;
         scene.add(m);
         continue;
@@ -812,6 +848,7 @@ const slabDepth = 26;
       g.setIndex(idx);
       groundAttrs(g, -1);
       g.computeBoundingSphere();
+      attachCpuDropOnUpload(g, false);
       const m = new THREE.Mesh(g, baseGroundMat);
       m.receiveShadow = true; m.castShadow = false; m.frustumCulled = true;
       scene.add(m);
@@ -987,7 +1024,11 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
       vec4 _hNear = textureLod(uHeightTex, mapUV(vWPos + vec3(_rDir.x * 16.0, 0.0, _rDir.y * 16.0)), 0.0);
       vec4 _hMid  = textureLod(uHeightTex, mapUV(vWPos + vec3(_rDir.x * 40.0, 0.0, _rDir.y * 40.0)), 0.0);
       float _bldgRefl = clamp((1.0 - min(_hNear.b, _hMid.b * 1.04)) * 1.35, 0.0, 0.85) * (1.0 - uCel);
+      #ifdef MOBILE_SHADER
+      float _greenRefl = 0.22 * (1.0 - _bldgRefl * 0.65);
+      #else
       float _greenRefl = textureLod(uGreenBlur, mapUV(vWPos + vec3(_rDir.x * 12.0, 0.0, _rDir.y * 12.0)), 1.0).r * (1.0 - _bldgRefl * 0.65);
+      #endif
       /* Bayangan gedung/jembatan di atas air (_stylSh) juga meredupkan pantulan langit lokal & memberi kontras tegas! */
       float _shReflDamp = mix(0.58, 1.0, _wSunVis);
       vec3 _canopyCol = mix(vec3(0.015, 0.042, 0.020), vec3(0.004, 0.012, 0.010), uNight) * (0.55 + 0.45 * _wSunVis);

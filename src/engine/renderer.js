@@ -3,10 +3,17 @@ import { CEL_LIGHTING_GLSL } from '../shaders/cel-shaders.js';
 
 export function initRenderer(ctx) {
   const {
-    $, CFG, SD, SW, SX0, SZ0
+    $, CFG, GPU, SD, SW, SX0, SZ0
   } = ctx;
 const canvas = $('#gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, reversedDepthBuffer: true });
+const _useRevZ = !CFG.mobileLite;
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: false,
+  powerPreference: CFG.mobileLite ? 'default' : 'high-performance',
+  stencil: false,
+  reversedDepthBuffer: _useRevZ,
+});
 const REV_Z = !!renderer.capabilities.reversedDepthBuffer;
 if (REV_Z) {
   /* Three.js r180 WebGLState.setPolygonOffset passes raw factor/units without flipping sign for Reverse-Z (gl.GEQUAL):
@@ -30,8 +37,91 @@ if (REV_Z) {
 renderer.setPixelRatio(CFG.dpr); renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.AgXToneMapping;
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ctx.state.contextLost = true; }, false);
-canvas.addEventListener('webglcontextrestored', () => { ctx.state.contextLost = false; window.location.reload(); }, false);
+const showGlRecoveryBanner = (reason) => {
+  let box = document.getElementById('jaksim-gl-recover');
+  if (box) return;
+  box = document.createElement('div');
+  box.id = 'jaksim-gl-recover';
+  box.setAttribute('role', 'alert');
+  Object.assign(box.style, {
+    position: 'fixed', left: '50%', bottom: '24px', transform: 'translateX(-50%)',
+    zIndex: '99999', maxWidth: 'min(92vw, 380px)', padding: '14px 16px',
+    background: 'rgba(14,18,16,0.94)', color: '#eef4f0',
+    border: '1px solid rgba(139,199,170,0.38)', borderRadius: '12px',
+    fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '13px', lineHeight: '1.45',
+    boxShadow: '0 10px 32px rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)',
+  });
+  const title = document.createElement('div');
+  title.style.fontWeight = '700';
+  title.style.marginBottom = '6px';
+  title.textContent = 'Konteks WebGL terhenti sementara';
+  const desc = document.createElement('div');
+  desc.style.opacity = '0.86';
+  desc.style.marginBottom = '12px';
+  desc.textContent = reason || 'Memori grafis perangkat penuh. Muat ulang dalam Mode Ringan agar lancar.';
+  const row = document.createElement('div');
+  row.style.display = 'flex';
+  row.style.gap = '8px';
+  const mkBtn = (label, primary, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    Object.assign(b.style, {
+      flex: '1', padding: '8px 12px', borderRadius: '8px', cursor: 'pointer',
+      fontWeight: '700', fontSize: '12px',
+      border: primary ? 'none' : '1px solid rgba(255,255,255,0.22)',
+      background: primary ? '#52a67f' : 'transparent',
+      color: primary ? '#0e120f' : '#eef4f0',
+    });
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  row.append(
+    mkBtn('Muat Mode Ringan', true, () => {
+      try { sessionStorage.setItem('jaksim_gl_recover', '1'); } catch (_) {}
+      const u = new URL(window.location.href);
+      u.searchParams.set('mobile', 'lite');
+      window.location.replace(u.toString());
+    }),
+    mkBtn('Coba Lagi', false, () => {
+      try { sessionStorage.setItem('jaksim_gl_recover', '1'); } catch (_) {}
+      window.location.reload();
+    })
+  );
+  box.append(title, desc, row);
+  document.body.appendChild(box);
+};
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  ctx.state.contextLost = true;
+  let alreadyTried = false;
+  try { alreadyTried = sessionStorage.getItem('jaksim_gl_recover') === '1'; } catch (_) {}
+  if (!alreadyTried && !CFG.mobileUltra && !ctx.state.hydrationDone) {
+    try { sessionStorage.setItem('jaksim_gl_recover', '1'); } catch (_) {}
+    const u = new URL(window.location.href);
+    u.searchParams.set('mobile', 'lite');
+    window.location.replace(u.toString());
+    return;
+  }
+  showGlRecoveryBanner();
+}, false);
+canvas.addEventListener('webglcontextrestored', () => {
+  ctx.state.contextLost = false;
+  let alreadyTried = false;
+  try { alreadyTried = sessionStorage.getItem('jaksim_gl_recover') === '1'; } catch (_) {}
+  if (!alreadyTried) {
+    try { sessionStorage.setItem('jaksim_gl_recover', '1'); } catch (_) {}
+    if (CFG.mobileLite && !CFG.mobileUltra) {
+      const u = new URL(window.location.href);
+      u.searchParams.set('mobile', 'lite');
+      window.location.replace(u.toString());
+    } else {
+      window.location.reload();
+    }
+    return;
+  }
+  showGlRecoveryBanner('Grafis pulih namun tetap dijeda untuk mencegah reload berulang.');
+}, false);
 const scene = new THREE.Scene();
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1200, 10400);
 const persp = new THREE.PerspectiveCamera(30, 1, 1, 20000);
@@ -213,7 +303,7 @@ THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
 uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
 varying float vFogDepth; varying vec3 vFogWorld;
 uniform vec4 uCl[12]; uniform float uClY; uniform vec3 uClSun; uniform vec4 uClPtr; uniform float uClPtrRad;
-uniform float uVolOn; uniform sampler2D uShadowTex; uniform mat4 uShadowMat; uniform vec3 uVolCol; uniform vec3 uVolDir;
+uniform float uVolOn; ${CFG.mobileShader ? '' : 'uniform sampler2D uShadowTex; uniform mat4 uShadowMat;'} uniform vec3 uVolCol; uniform vec3 uVolDir;
 uniform vec3 uFogRef;
 #ifndef HAS_HEIGHT_SH
 uniform float uFrameJ; uniform float uSmog; uniform float uFlash; uniform vec3 uFlashPos; uniform float uZoom; uniform float uRainOn; uniform float uNight;
@@ -260,7 +350,7 @@ float rainAtFog(vec2 xz){
    puncak menara menembus lapisan; di perspektif rendah jalur sinar memanjang -> pita cokelat cakrawala muncul sendiri secara fisik.
    Warna: abu-cokelat ambient mengikuti terang horizon (otomatis gelap malam) + hamburan Mie Henyey-Greenstein (g 0,62) dari warna Matahari fisik
    (uFogMie, sudah dibobot golden hour) -> menghadap Matahari sore = oranye menyala, membelakangi = abu-cokelat. */
-uniform sampler2D uSmogTex; uniform vec4 uSmogP; uniform vec4 uSmogXf; uniform vec4 uSmogAdv; uniform vec4 uSmogCol;
+${CFG.mobileShader ? '' : 'uniform sampler2D uSmogTex;'} uniform vec4 uSmogP; uniform vec4 uSmogXf; uniform vec4 uSmogAdv; uniform vec4 uSmogCol;
 vec4 smogMedium(vec3 wp){
   if (uSmogP.w < 0.5 || uSmog < 0.002) return vec4(0.0);
   vec3 sd = isOrthographic ? -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(wp - cameraPosition);
@@ -276,8 +366,7 @@ vec4 smogMedium(vec3 wp){
   float I = abs(k) > 1e-3 ? H / k * (e0 - exp(-(y0 + k * L) / H)) : L * e0;
   vec3 pm = wp - sd * (L * 0.33);
   /* [ATMOS v3] emisi dibaca dari HULU angin (plume bergeser ke hilir), petak polusi skala 1–2 km terbawa angin (drift dunia, bukan layar) */
-  vec2 u0 = clamp((wp.xz - uSmogAdv.zw - uSmogXf.xy) / uSmogXf.zw, 0.0, 1.0), u1 = clamp((pm.xz - uSmogAdv.zw - uSmogXf.xy) / uSmogXf.zw, 0.0, 1.0);
-  float n = texture2D(uSmogTex, u0).r + texture2D(uSmogTex, u1).r; /* peta menyimpan N/2 -> rata-rata 2 tap = jumlahnya */
+  ${CFG.mobileShader ? 'float n = 0.85;' : 'vec2 u0 = clamp((wp.xz - uSmogAdv.zw - uSmogXf.xy) / uSmogXf.zw, 0.0, 1.0), u1 = clamp((pm.xz - uSmogAdv.zw - uSmogXf.xy) / uSmogXf.zw, 0.0, 1.0);\n  float n = texture2D(uSmogTex, u0).r + texture2D(uSmogTex, u1).r; /* peta menyimpan N/2 -> rata-rata 2 tap = jumlahnya */'}
   vec2 q = pm.xz - uSmogAdv.xy;
   float pat = 0.5 + 0.5 * sin(q.x * 0.0042 + sin(q.y * 0.0031) * 1.9) * sin(q.y * 0.0037 + sin(q.x * 0.0026) * 1.6);
   float pat2 = 0.5 + 0.5 * sin(q.x * 0.011 + q.y * 0.007 + sin(q.y * 0.009) * 1.3);
@@ -346,10 +435,20 @@ scene.fog = new THREE.Fog(0xcfc7b4, 70, 0.1);
 const GLSL_COMMON = `
 #define JAKSIM_CREATOR_0XNIHILIST 1
 #define HAS_HEIGHT_SH 1
+${CFG.mobileShader ? '#define MOBILE_SHADER 1' : ''}
+${!CFG.taa ? '#define SHADOW_NO_TAA 1' : ''}
 uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
-uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex; uniform sampler2D uGreenBlur; uniform vec4 uMapXf; uniform vec3 uHoverCol;
+uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex;
+#ifndef MOBILE_SHADER
+uniform sampler2D uGreenBlur;
+#endif
+uniform vec4 uMapXf; uniform vec3 uHoverCol;
 uniform float uHour; uniform float uFrameJ; uniform float uHoverId; uniform float uHoverAmt; uniform float uHoverId2; uniform float uHoverAmt2; uniform sampler2D uLUTex; uniform sampler2D uSurfTex; uniform sampler2D uEnvSdfTex; uniform sampler2D uTerrainDemTex; uniform vec2 uIsqC; uniform float uSrcMode; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmbCol; uniform vec3 uSkyZenCol; uniform vec3 uSkyHorCol; uniform float uMoonK; uniform float uOvercast; uniform float uWindOn; uniform highp sampler2DArray uWindArr; uniform float uWindIdx0; uniform float uWindIdx1; uniform float uWindMix; uniform vec4 uWindAdv; uniform vec4 uWindPh; uniform vec4 uWindMeta;
-uniform sampler2D uWallPBR; uniform sampler2D uTilePBR; uniform sampler2D uInteriorAtlas; uniform sampler2D uWaterNormTex; uniform sampler2D uWaterReflTex; uniform mat4 uWaterReflMat; uniform float uWaterReflOn; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
+uniform sampler2D uWallPBR;
+#ifndef MOBILE_SHADER
+uniform sampler2D uTilePBR; uniform sampler2D uInteriorAtlas; uniform sampler2D uWaterReflTex;
+#endif
+uniform sampler2D uWaterNormTex; uniform mat4 uWaterReflMat; uniform float uWaterReflOn; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
 uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn;
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
 uniform vec4 uRainCell[8];
@@ -421,7 +520,10 @@ float sunTransAt(vec3 wp){
 vec3 srgb(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 /* Whole-City Heightfield Shadow (Cascade 1): 8 langkah eksponensial melintasi seluruh slab 2.37x3.97 km Jakarta Pusat! */
 /* [Z2] visibilitas Matahari dari peta bayangan SELURUH KOTA (geometri asli: gedung, rumah, pohon, kendaraan). PCF 4 tap. -1 = di luar peta */
-uniform sampler2D uCityShTex; uniform mat4 uCityShMat; uniform float uCityOn, uCityBias, uCityTexel, uCityTexW;
+#ifndef MOBILE_SHADER
+uniform sampler2D uCityShTex;
+#endif
+uniform mat4 uCityShMat; uniform float uCityOn, uCityBias, uCityTexel, uCityTexW;
 uniform float uStyl; float _stylSh = 1.0; float _sunTrans = 1.0; /* [SR] */
 uniform float uShDensity;
 float cityUnpack(vec4 v){ return dot(v, vec4(0.99609375, 0.003890991, 1.5199184e-5, 5.9604645e-8)); }
@@ -446,6 +548,9 @@ float shBilin(sampler2D smap, vec2 uv, vec2 mapSize, float zr){
   return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
 }
 float cityVis(vec3 wp){
+#ifdef MOBILE_SHADER
+  return -1.0;
+#else
   if (uCityOn < 0.5) return -1.0;
   vec4 sc = uCityShMat * vec4(wp, 1.0);
   if (sc.x < 0.002 || sc.x > 0.998 || sc.y < 0.002 || sc.y > 0.998 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return -1.0;
@@ -454,10 +559,17 @@ float cityVis(vec3 wp){
   vec2 mSz = vec2(1.0 / max(uCityTexel, 1e-5));
   float zr = uRevZ > 0.5 ? (sc.z + uCityBias) : (sc.z - uCityBias);
   return shBilin(uCityShTex, sc.xy, mSz, zr);
+#endif
 }
 /* [R1] Dynamic shadows: 1-tap bilinear PCF matched to tight DYN frustum (4 fetches vs 16, vertex+fragment safe) */
-uniform sampler2D uDynShTex; uniform mat4 uDynShMat; uniform float uDynOn, uDynTexel, uDynTexW, uDynBias, uDynRad;
+#ifndef MOBILE_SHADER
+uniform sampler2D uDynShTex;
+#endif
+uniform mat4 uDynShMat; uniform float uDynOn, uDynTexel, uDynTexW, uDynBias, uDynRad;
 float dynVisV(vec3 wp, vec3 sd){
+#ifdef MOBILE_SHADER
+  return 1.0;
+#else
   if (uDynOn < 0.005) return 1.0;
   vec4 sc = uDynShMat * vec4(wp + sd * uDynTexW * 0.22, 1.0);
   if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
@@ -466,6 +578,7 @@ float dynVisV(vec3 wp, vec3 sd){
   vec2 mSz = vec2(1.0 / max(uDynTexel, 1e-5));
   float zr = uRevZ > 0.5 ? (sc.z + uDynBias) : (sc.z - uDynBias);
   return mix(1.0, shBilin(uDynShTex, sc.xy, mSz, zr), uDynOn * edge);
+#endif
 }
 /* [L1] AO LORONG KOTA (sky visibility) 4-tap cepat berotasi (lantai 0.56 agar gang tetap bervolume tanpa gelap pekat!) */
 float canyonAO(vec3 wp, vec3 nW){
@@ -620,6 +733,11 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
   float zr = sc.z + bias;
   #ifdef PROP_TIER
     return mix(1.0, shBilin(smap, sc.xy, mapSize, zr), shInt);
+  #endif
+  #ifdef SHADOW_NO_TAA
+    /* Without TAA (mobileLite / mobile / no-TAA), temporally-jittered 2-tap IGN Vogel PCSS creates harsh 60Hz checkerboard floor/roof flicker!
+       Exact 9-tap deterministic 3x3 fractional-bilinear tent PCF eliminates 100% of speckle & shimmer AND cuts fetches (9 vs 11)! */
+    return mix(1.0, shTent9(smap, sc.xy, mapSize, zr), shInt);
   #endif
   vec2 tx = vec2(1.0) / mapSize;
   #ifdef WATER_STABLE_SH
@@ -784,7 +902,13 @@ vec3 evalInteriorV2(vec3 rayT, vec2 cellUv, vec2 cellSz, vec2 roomId, float seed
       faceShade = ry > 0.0 ? 1.24 : 0.44; /* lit ceiling fixture bright, floor darker */
     }
     vec2 atlUv = (vec2(colIdx, 3.0 - rowIdx) + clamp(subUv, vec2(0.03), vec2(0.97))) * 0.25;
-    roomRgb = texture2D(uInteriorAtlas, atlUv).rgb * faceShade * exp(-tm * 0.075);
+    #ifdef MOBILE_SHADER
+      float _wallG = mix(0.68, 0.94, clamp(subUv.y, 0.0, 1.0));
+      vec3 _baseRoom = kind < 0.5 ? vec3(0.78, 0.84, 0.90) : (kind < 2.5 ? vec3(0.86, 0.80, 0.71) : vec3(0.82, 0.76, 0.68));
+      roomRgb = _baseRoom * _wallG * faceShade * exp(-tm * 0.075);
+    #else
+      roomRgb = texture2D(uInteriorAtlas, atlUv).rgb * faceShade * exp(-tm * 0.075);
+    #endif
     /* Sheer venetian blinds / upper curtain partial cover */
     float curH = 0.14 + 0.58 * hash12(roomId * 5.7 + seed);
     float curtain = kind > 1.5 && kind < 2.5 ? 0.0 : smoothstep(1.0 - curH - 0.04, 1.0 - curH + 0.04, cellUv.y) * step(0.42, hash12(roomId * 9.1 + seed));
@@ -1112,10 +1236,13 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
     const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.NoColorSpace;
-    t.generateMipmaps = true;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = !CFG.mobileLite;
+    t.minFilter = CFG.mobileLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
     t.magFilter = THREE.LinearFilter;
-    t.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    t.anisotropy = CFG.mobileLite ? 1 : Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    if (CFG.mobileLite) {
+      t.onUpdate = () => { if (t.image?.data) t.image.data = null; t.onUpdate = null; };
+    }
     t.needsUpdate = true;
     return t;
   };
@@ -1150,22 +1277,24 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
     const rough = Math.min(0.98, 0.56 + 0.34 * (1 - macro) + 0.22 * (grit - 0.5) + seam * 0.14 + (1 - streak) * 0.08);
     return [meso, micro, ao, rough];
   });
-  U.uTilePBR.value = prePbr ? mkPBRFromBytes(prePbr.tile, 256) : mkPBR(256, (u, v) => {
-    const col = Math.floor(u * 10), row = Math.floor(v * 8);
-    const fu = (u * 10) % 1, fv = (v * 8) % 1;
-    const wave = 0.5 + 0.5 * Math.sin((fu - 0.15) * Math.PI * 2);
-    const lip = Math.pow(fv, 0.65);
-    const gapV = fv < 0.09 ? 1 - fv / 0.09 : 0;
-    const gapU = (fu < 0.07 || fu > 0.93) ? 1 : 0;
-    const n = pvn(u, v, 32), jitter = ph(col, row, 10) * 0.16;
-    const meso = Math.max(0, (wave * 0.48 + lip * 0.52) * (1 - gapV * 0.55) * (1 - gapU * 0.25));
-    const micro = pvn(u, v, 64) * 0.6 + n * 0.4;
-    const ao = (0.72 + 0.28 * lip) * (1 - gapV * 0.38) * (0.88 + 0.12 * wave) * (0.9 + jitter);
-    const rough = 0.52 + 0.34 * (1 - wave * 0.5) + (n - 0.5) * 0.2 + gapV * 0.2;
-    return [meso, micro, ao, rough];
-  });
-  /* 512x512 4x4 Procedural Architectural Interior Room Atlas (16 real room silhouettes: CBD Offices, Hotels, Apartments/Kampung, Retail!) */
-  {
+  if (!CFG.mobileShader) {
+    U.uTilePBR.value = prePbr ? mkPBRFromBytes(prePbr.tile, 256) : mkPBR(256, (u, v) => {
+      const col = Math.floor(u * 10), row = Math.floor(v * 8);
+      const fu = (u * 10) % 1, fv = (v * 8) % 1;
+      const wave = 0.5 + 0.5 * Math.sin((fu - 0.15) * Math.PI * 2);
+      const lip = Math.pow(fv, 0.65);
+      const gapV = fv < 0.09 ? 1 - fv / 0.09 : 0;
+      const gapU = (fu < 0.07 || fu > 0.93) ? 1 : 0;
+      const n = pvn(u, v, 32), jitter = ph(col, row, 10) * 0.16;
+      const meso = Math.max(0, (wave * 0.48 + lip * 0.52) * (1 - gapV * 0.55) * (1 - gapU * 0.25));
+      const micro = pvn(u, v, 64) * 0.6 + n * 0.4;
+      const ao = (0.72 + 0.28 * lip) * (1 - gapV * 0.38) * (0.88 + 0.12 * wave) * (0.9 + jitter);
+      const rough = 0.52 + 0.34 * (1 - wave * 0.5) + (n - 0.5) * 0.2 + gapV * 0.2;
+      return [meso, micro, ao, rough];
+    });
+  }
+  /* 512x512 4x4 Procedural Architectural Interior Room Atlas (skipped on MOBILE_SHADER -> analytic 3D parallax!) */
+  if (!CFG.mobileShader) {
     const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
     const c = cv.getContext('2d');
     const S = 128;

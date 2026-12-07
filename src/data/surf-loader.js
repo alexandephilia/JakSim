@@ -161,12 +161,16 @@ function saveSurfCache(metaTs, cacheTag, res, tier) {
 }
 
 function applySurfTextures(ctx, res, g2, sourceTag) {
-  const { U, renderer } = ctx;
+  const { CFG, U, renderer } = ctx;
+  const mLite = !!CFG?.mobileLite;
   const tex = new THREE.DataTexture(res.data, res.NX, res.NZ, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
+  tex.minFilter = mLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = !mLite;
+  tex.anisotropy = mLite ? 1 : Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
+  if (mLite) {
+    tex.onUpdate = () => { if (tex.image?.data) tex.image.data = null; tex.onUpdate = null; };
+  }
   tex.needsUpdate = true;
   const oldSurf = U.uSurfTex.value;
   U.uSurfTex.value = tex;
@@ -179,6 +183,9 @@ function applySurfTextures(ctx, res, g2, sourceTag) {
   hTex.minFilter = THREE.LinearFilter;
   hTex.wrapS = hTex.wrapT = THREE.ClampToEdgeWrapping;
   hTex.generateMipmaps = false;
+  if (mLite) {
+    hTex.onUpdate = () => { if (hTex.image?.data) hTex.image.data = null; hTex.onUpdate = null; };
+  }
   hTex.needsUpdate = true;
   const oldH = U.uHeightTex.value;
   U.uHeightTex.value = hTex;
@@ -187,14 +194,15 @@ function applySurfTextures(ctx, res, g2, sourceTag) {
 }
 
 export async function initSurfaceMaps(ctx) {
-  const { GPU, META, U } = ctx;
+  const { CFG, GPU, META, U } = ctx;
   const g2 = resolveSurfCell(ctx);
   const tier = GPU?.tier;
   const cacheTag = `surf-height-g${g2}`;
   const forceProc = /[?&]procedural=1/.test(location.search);
 
-  // Fast Path 1: Pre-compiled offline surf-height.bin.gz decoded in parallel Web Worker (0 ms critical path!)
-  if (!forceProc && ctx.PREBAKED?.surfHeightPromise) {
+  // Fast Path 1: Pre-compiled offline surf-height.bin.gz decoded in parallel Web Worker (lazy on mobile to cut boot peak RAM!)
+  const surfPromise = !forceProc ? (ctx.PREBAKED?.surfHeightPromise || ctx.PREBAKED?.loadSurfHeight?.()) : null;
+  if (surfPromise) {
     // Seed 1x1 neutral placeholders so Frame 1 never blocks on network/gunzip if still in flight
     if (!U.uSurfTex.value) {
       const pSurf = new THREE.DataTexture(new Uint8Array([128, 128, 255, 128]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -207,7 +215,7 @@ export async function initSurfaceMaps(ctx) {
       U.uHeightTex.value = pH;
     }
     const attachPrebaked = async () => {
-      const maps = await ctx.PREBAKED.surfHeightPromise;
+      const maps = await surfPromise;
       if (maps?.surf?.data && maps?.height?.data) {
         applySurfTextures(ctx, {
           NX: maps.surf.w,
@@ -217,6 +225,10 @@ export async function initSurfaceMaps(ctx) {
           data: maps.surf.data,
           hData: maps.height.data,
         }, maps.surf.extra?.g2 || g2, 'prebaked');
+        if (CFG.mobileLite) {
+          maps.surf = null;
+          maps.height = null;
+        }
         return true;
       }
       return false;
@@ -253,8 +265,8 @@ export async function initSurfaceMaps(ctx) {
 
   if (!res) {
     res = await runSurfWorker(ctx, g2);
-    // Defer packing, gzip compression & OPFS/IDB write to browser idle time after shader compile & first frames
-    saveSurfCache(META?.ts, cacheTag, res, tier);
+    // Defer packing, gzip compression & OPFS/IDB write to browser idle time (skip on mobileLite to avoid 2x RAM spike)
+    if (!CFG.mobileLite) saveSurfCache(META?.ts, cacheTag, res, tier);
   }
 
   applySurfTextures(ctx, res, g2, res.fromCache ? 'idb-cache' : 'worker');

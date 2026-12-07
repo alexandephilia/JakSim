@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-async function fetchOsmOffThread(url) {
-  if (typeof Worker !== 'undefined') {
+async function fetchOsmOffThread(url, skipWorkerClone = false) {
+  if (!skipWorkerClone && typeof Worker !== 'undefined') {
     try {
       const worker = new Worker(new URL('../workers/osm.worker.js', import.meta.url), { type: 'module' });
       return await new Promise((resolve, reject) => {
@@ -26,11 +26,16 @@ async function fetchOsmOffThread(url) {
   }
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} loading OSM dataset`);
-  const buf = await res.arrayBuffer();
+  let buf = await res.arrayBuffer();
   const u8 = new Uint8Array(buf);
   const isGz = u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b;
-  if (!isGz) return JSON.parse(new TextDecoder().decode(u8));
+  if (!isGz) {
+    const parsed = JSON.parse(new TextDecoder().decode(u8));
+    buf = null;
+    return parsed;
+  }
   const text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  buf = null;
   return JSON.parse(text);
 }
 
@@ -40,7 +45,8 @@ export async function initOsmData(ctx) {
   await tick0();
 
   const dataUrl = new URL('/data/jakpus.json.gz', window.location.href).href;
-  let RAW = await fetchOsmOffThread(dataUrl);
+  // On mobileLite, decode directly on main thread to avoid 2x structured-clone RAM spike (~380 MB -> ~190 MB)!
+  let RAW = await fetchOsmOffThread(dataUrl, !!CFG.mobileLite);
   const META = RAW[0];
   const [LON0, LAT0, KX, KZ] = META.o, Qd = META.q;
   const toLL = (x, z) => [x / KX + LON0, -z / KZ + LAT0];
@@ -154,7 +160,7 @@ function loop(){if(!on)return;const t=performance.now()/1000;
  (self.requestAnimationFrame||(f=>setTimeout(f,16)))(loop);}
 `;
       let sw = null, wk = null, swDone = 0, swKey = '', swAt = 0;
-      if (!matchMedia('(prefers-reduced-motion:reduce)').matches && HTMLCanvasElement.prototype.transferControlToOffscreen) {
+      if (!CFG.mobileLite && !matchMedia('(prefers-reduced-motion:reduce)').matches && HTMLCanvasElement.prototype.transferControlToOffscreen) {
         try {
           sw = document.createElement('canvas'); sw.id = 'lsweep'; sw.setAttribute('aria-hidden', 'true'); cv.after(sw);
           const blobUrl = URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' }));

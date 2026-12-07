@@ -10,12 +10,13 @@ export function initPostPipeline(ctx) {
   const {
     ATLAS_N, CDBG, CELESTIAL, CELL, CFG, CLOUDS, CLOUD_OVL_U, GLSL_COMMON, GPU, GREEN, JET_SPEC, LAMPS, MOBILE, MODB, PEDS, REV_Z, SX0, SX1, SZ0, SZ1, TMAT, TRAINS, TREES, U, VEH, aoCam, boltMesh, cloudMesh, cloudU, cloudVeilMesh, cloudVeilU, contrailMesh, flashBeam, grassU, hj, inView, leafAtlas, patch, rain, renderer, scene, trainAt
   } = ctx;
-const RT_TYPE = GPU.colorBufferHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+const RT_TYPE = (!CFG.mobileUltra && GPU.colorBufferHalfFloat) ? THREE.HalfFloatType : THREE.UnsignedByteType;
+const _depthTexType = REV_Z ? THREE.FloatType : THREE.UnsignedIntType;
 const sceneRT = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
   type: RT_TYPE,
   samples: CFG.msaa,
-  /* Three.js r180 getInternalDepthFormat memakai DEPTH_COMPONENT32F untuk renderbuffer MSAA & DepthTexture -> presisi Reverse-Z 32-bit penuh! */
-  depthTexture: new THREE.DepthTexture(innerWidth, innerHeight, THREE.FloatType)
+  /* Three.js r180 getInternalDepthFormat: DEPTH_COMPONENT32F for Reverse-Z desktop, universal WebGL2 DEPTH_COMPONENT24 on mobile! */
+  depthTexture: new THREE.DepthTexture(innerWidth, innerHeight, _depthTexType)
 });
 sceneRT.depthTexture.minFilter = THREE.NearestFilter;
 sceneRT.depthTexture.magFilter = THREE.NearestFilter;
@@ -197,8 +198,25 @@ if (CFG.ao && !CFG.fastMobile) {
   gtao.blendIntensity = 0.42; gtao.enabled = CFG.ao; gtao.output = GTAOPass.OUTPUT.Off; gtao.needsSwap = false; composer.addPass(gtao); gtao.setGBuffer(sceneDepthTex);
 }
 /* FUSED PRE-TAA GTAO BILATERAL MULTIPLY + 3D VIEW-SPACE CONTACT SHADOWS + ARCHITECTURAL CAVITY
-   (Eliminates 3 full-res HDR passes when GTAO is on & removes hard-cutoff focusK light-band flash on pointer move!) */
-const sscsPass = new ShaderPass({
+   (Zero ShaderPass / zero program compilation on fastMobile!) */
+const sscsPass = CFG.fastMobile ? {
+  enabled: false,
+  uniforms: {
+    uInvProj: { value: new THREE.Matrix4() },
+    uSunView: { value: new THREE.Vector3(0.4, 0.7, 0.5) },
+    uProj: { value: new THREE.Matrix4() },
+    uCamWorld: { value: new THREE.Matrix4() },
+    uAmt: { value: 1 },
+    uFocus: { value: 0.5 },
+    uBand: { value: CFG.tilt.band },
+    uZoomG: U.uZoom,
+    uMoonK: U.uMoonK,
+    uSscsOn: { value: 0 },
+    uGtaoInt: { value: 0 },
+    uRes: { value: new THREE.Vector2(1, 1) },
+  },
+  setSize() {},
+} : new ShaderPass({
   uniforms: {
     tDiffuse: { value: null }, tDepth: { value: null }, tGtao: { value: null },
     uRes: { value: new THREE.Vector2(innerWidth * CFG.dpr, innerHeight * CFG.dpr) },
@@ -337,11 +355,13 @@ const sscsPass = new ShaderPass({
     }
   `
 });
-sscsPass.material.depthTest = sscsPass.material.depthWrite = false;
-sscsPass.uniforms.tDepth.value = sceneDepthTex;
-Object.assign(sscsPass.uniforms, { uNight: U.uNight, uMoonK: U.uMoonK, uWet: U.uWet, uOvercast: U.uOvercast, uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn, uMapXf: U.uMapXf, uCel: U.uCel, uFrameJ: U.uFrameJ, uRevZ: U.uRevZ, uZoomG: U.uZoom });
-sscsPass.enabled = !CFG.fastMobile;
-if (!CFG.fastMobile) composer.addPass(sscsPass);
+if (!CFG.fastMobile) {
+  sscsPass.material.depthTest = sscsPass.material.depthWrite = false;
+  sscsPass.uniforms.tDepth.value = sceneDepthTex;
+  Object.assign(sscsPass.uniforms, { uNight: U.uNight, uMoonK: U.uMoonK, uWet: U.uWet, uOvercast: U.uOvercast, uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn, uMapXf: U.uMapXf, uCel: U.uCel, uFrameJ: U.uFrameJ, uRevZ: U.uRevZ, uZoomG: U.uZoom });
+  sscsPass.enabled = true;
+  composer.addPass(sscsPass);
+}
 /* WHOLE-CITY HEIGHTFIELD CREPUSCULAR SHAFTS (Realism Engine 3.0 — Nol Kotak Frustum, Nol Clip Abu-abu, 0.00 ms di Siang Hari!):
    - Raymarch 12-tap IGN eksponensial melawan uHeightTex (seluruh slab 2.37x3.97 km: menara, kampung, Monas, viaduk, & tajuk pohon!)
    - Beer-Lambert single scattering sejati + normalized Mie phase + luminance-preserving soft tone compression (hue emas murni, nol abu-abu!).
@@ -1021,8 +1041,8 @@ class CloudOverlayPass extends Pass {
     this.lobeTex.generateMipmaps = false;
     this.lobeTex.flipY = false;
     this.lobeTex.needsUpdate = true;
-    /* [WAVE 2 #2B] GPU-baked seamless 64^3 RGBA8 3D Cloud Noise (<0.5ms GPU, 0ms CPU boot, 8 texels/cell C2 quintic!) */
-    this.noise3DRT = bakeCloudNoise3D(renderer, 64);
+    /* [WAVE 2 #2B] GPU-baked seamless 64^3 (32^3 on mobile) RGBA8 3D Cloud Noise (<0.5ms GPU, 0ms CPU boot, 8x smaller on mobile!) */
+    this.noise3DRT = bakeCloudNoise3D(renderer, CFG.mobileLite ? 32 : 64);
     const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
     this.volCloudMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
@@ -1404,7 +1424,7 @@ class CloudOverlayPass extends Pass {
           float t = tStart + jC * fineStep;
           bool inCloud = false;
           float prevStep = coarseStep;
-          int maxSteps = int(clamp(uClSteps + _gWS * 10.0, 24.0, 48.0));
+          int maxSteps = int(clamp(uClSteps + _gWS * 10.0, ${CFG.mobileLite ? '16.0' : '24.0'}, 48.0));
           for (int i = 0; i < 48; i++) {
             if (i >= maxSteps || t > tEnd || T < 0.04) break;
             vec3 p = roL + rdL * t;
@@ -2135,8 +2155,9 @@ class CloudOverlayPass extends Pass {
     this._lastClT = -1e9;
     this._lastClF = -99;
     this._clCam[0] = NaN;
-    /* High-altitude cirrus wisps are soft atmospheric streaks -> 0.33x res (-56% fillrate, 0% visible aliasing!) */
-    this.rtCirrus.setSize(Math.max(4, Math.round(rw * 0.33)), Math.max(4, Math.round(rh * 0.33)));
+    /* High-altitude cirrus wisps are soft atmospheric streaks -> adaptive scale (0.33x desktop, 0.25x mobile, 0.20x mobileUltra) */
+    const cirSc = CFG.cirrusScale || 0.33;
+    this.rtCirrus.setSize(Math.max(4, Math.round(rw * cirSc)), Math.max(4, Math.round(rh * cirSc)));
     this._lastCirT = -1e9;
     this._lastCirF = -99;
     this._cirCam[0] = NaN;
@@ -2523,13 +2544,16 @@ if (gtao) {
   if (sscsPass?.uniforms?.tGtao) sscsPass.uniforms.tGtao.value = gtao.pdRenderTarget.texture;
   gtao.setSize(innerWidth * CFG.dpr, innerHeight * CFG.dpr);
 }
-// sanitasi HDR sebelum bloom: satu piksel NaN/Inf dari shader mana pun akan disebar blur bloom ke seluruh layar
-const SANE = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+// sanitasi HDR sebelum bloom (skip ShaderPass allocation on fastMobile where GRADE already sanitizes IEEE NaN/Inf!)
+const SANE = CFG.fastMobile ? { enabled: false, setSize() {} } : new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   /* cek NaN/Inf lewat pola bit IEEE (eksponen semua 1). "x == x" bisa dioptimasi compiler jadi selalu benar (terbukti di
      SwiftShader/ANGLE): NaN di kanal G/B lolos, layar menampilkannya 0 → bintik MERAH di batang Monas saat transisi perspektif */
   fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; bool bad(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u || abs(x) > 6e4; } void main(){ vec4 c = texture2D(tDiffuse, vUv); if (bad(c.r) || bad(c.g) || bad(c.b)) c.rgb = vec3(0.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 48.0), bad(c.a) ? 1.0 : c.a); }' });
-SANE.material.depthTest = SANE.material.depthWrite = false; SANE.enabled = !CFG.taa && !CFG.fastMobile; /* quad layar penuh tidak boleh menulis depth; saat TAA aktif sanitasi IEEE NaN/Inf sudah menyatu di TAAPass.res */
-if (!CFG.fastMobile) composer.addPass(SANE);
+if (!CFG.fastMobile) {
+  SANE.material.depthTest = SANE.material.depthWrite = false;
+  SANE.enabled = !CFG.taa; /* quad layar penuh tidak boleh menulis depth; saat TAA aktif sanitasi IEEE NaN/Inf sudah menyatu di TAAPass.res */
+  composer.addPass(SANE);
+}
 /* ---------- TAA: kamera ortho digeser sub-piksel tiap frame (Halton 2,3), history direproyeksi lalu dijepit ke varians tetangga.
    Pada ortho dengan arah pandang yang sama, geser & zoom = transformasi afin layar yang tak bergantung kedalaman, jadi
    reproyeksi eksak tanpa velocity buffer. Saat rotasi (Q/E) bobot history diturunkan. History disimpan dalam ruang
@@ -2621,7 +2645,7 @@ class KawaseBloomPass extends Pass {
     super();
     this.needsSwap = false;
     this.strength = 0.25; this.threshold = 1.24; this.radius = 0.85; this.exp = 1.06;
-    this.mipCount = Math.max(3, Math.min(5, mipCount));
+    this.mipCount = Math.max(2, Math.min(5, mipCount));
     const opts = { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.mips = [];
     for (let i = 0; i < this.mipCount; i++) this.mips.push(new THREE.WebGLRenderTarget(4, 4, opts));
@@ -2741,8 +2765,16 @@ class KawaseBloomPass extends Pass {
     renderer.autoClear = oldAC;
   }
 }
-const bloom = new KawaseBloomPass(Math.round(innerWidth * CFG.dpr), Math.round(innerHeight * CFG.dpr), CFG.bloomMips);
-composer.addPass(bloom);
+const bloom = (CFG.bloomMips > 0)
+  ? (() => {
+      const b = new KawaseBloomPass(Math.round(innerWidth * CFG.dpr), Math.round(innerHeight * CFG.dpr), CFG.bloomMips);
+      composer.addPass(b);
+      return b;
+    })()
+  : {
+      enabled: false, supported: false, strength: 0, threshold: 1.24, radius: 0.85, exp: 1.06,
+      mips: [], outputTexture: null, midTexture: null, setSize() {},
+    };
 /* ---------- DYNAMIC-IMPORT WORLD B (Ilustrasi / Ligne Claire): 0 byte JS & 0 VRAM di mode Realism sampai tombol Ilustrasi diklik! ---------- */
 let _wb = null;
 async function ensureWorldB() {
@@ -2961,8 +2993,22 @@ class BokehPass extends Pass {
     renderer.autoClear = oldAC;
   }
 }
-const bokehPass = new BokehPass(Math.round(innerWidth * CFG.dpr), Math.round(innerHeight * CFG.dpr));
-composer.addPass(bokehPass);
+const bokehPass = (CFG.bokeh !== false)
+  ? (() => {
+      const bp = new BokehPass(Math.round(innerWidth * CFG.dpr), Math.round(innerHeight * CFG.dpr));
+      composer.addPass(bp);
+      return bp;
+    })()
+  : {
+      enabled: false, fastMode: true, rtA: null, rt: null,
+      uBokehOn: { value: 0 }, outputTexture: null,
+      uniforms: {
+        uRes: { value: new THREE.Vector2(1, 1) },
+        uFocus: { value: 0.5 }, uBand: { value: CFG.tilt.band }, uStr: { value: 0 },
+        uScrim: { value: 1 }, uTopH: { value: 0.16 }, uMaxPx: { value: 0 },
+      },
+      setSize() {},
+    };
 /* REALISM ENGINE 3.0 UBER PASS:
    - Fused Half-Res Linear HDR Circular Golden-Angle Vogel Disc Bokeh (pre-AgX -> true glowing HDR bokeh orbs!)
    - Fused Jimenez Kawase Bloom + Free Mip-Derived Kodak Warm Halation
@@ -2987,7 +3033,7 @@ const GRADE = new ShaderPass({
     uniform float uFocus, uBand, uStr, uScrim, uTopH, uMaxPx, uPersp, uBloomStr, uBokehOn;
     uniform float uNight, uWet, uAmt, uWarm, uCel, uExp, uAsp, uHeat, uFlash, uRevZ; uniform float uStyl; uniform vec3 uWB;
     uniform vec4 uSunScr, uMoonScr;
-    uniform mat4 uInvProj, uCamWorldG; uniform sampler2D uSmogTexG; uniform vec4 uSmogXfG; uniform vec3 uWindG;
+    uniform mat4 uInvProj, uCamWorldG; ${CFG.mobileShader ? '' : 'uniform sampler2D uSmogTexG;'} uniform vec4 uSmogXfG; uniform vec3 uWindG;
     uniform vec3 uSunView, uSunCol, uAmbCol;
     uniform float uTime;
     uniform float uZoomG;
@@ -3053,9 +3099,9 @@ const GRADE = new ShaderPass({
       vec2 sUv0 = vUv;
       /* [ATMOS v3] HEAT HAZE BERJANGKAR DUNIA */
       float isSkyC = uRevZ > 0.5 ? step(zC, 0.00005) : step(0.9985, zC);
-      float heatK = uHeat * rW * (1.0 - isSkyC) * clamp(smoothstep(0.9, 2.2, uZoomG) + uPersp * 0.65, 0.0, 1.0);
+      float heatK = ${CFG.mobileShader ? '0.0' : 'uHeat * rW * (1.0 - isSkyC) * clamp(smoothstep(0.9, 2.2, uZoomG) + uPersp * 0.65, 0.0, 1.0)'};
       float hotM = 0.0;
-      if (heatK > 0.02) {
+      ${CFG.mobileShader ? '' : `if (heatK > 0.02) {
         float nzC = mix(zC * 2.0 - 1.0, zC, uRevZ);
         vec4 hv = uInvProj * vec4(vUv * 2.0 - 1.0, nzC, 1.0); hv /= hv.w; vec3 hw = (uCamWorldG * hv).xyz;
         vec2 hu = clamp((hw.xz - uSmogXfG.xy) / uSmogXfG.zw, 0.0, 1.0);
@@ -3066,7 +3112,7 @@ const GRADE = new ShaderPass({
           float wY = sin(hq.y * 1.9 - tH * 1.25 + sin(hq.x * 1.1 + tH * 0.6) * 1.2) * 0.7 + 0.3;
           sUv0 = clamp(vUv + vec2(wX * 0.55, -abs(wY)) * px * heatK * hotM * 1.6, px, vec2(1.0) - px);
         }
-      }
+      }`}
       vec3 hdr0 = texture2D(tDiffuse, sUv0).rgb;
       if (_badF(hdr0.r) || _badF(hdr0.g) || _badF(hdr0.b)) hdr0 = vec3(0.0);
       hdr0 = clamp(hdr0, 0.0, 48.0);

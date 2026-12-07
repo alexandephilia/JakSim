@@ -634,7 +634,7 @@ export function initFacadeModules(ctx) {
     const detailEnv = { ctx, areaR, centroid, inRing, parcelStore, roadNear };
     const streamer = new PlaceStreamer(ctx, {
       cellSize: 210,
-      maxCells: T3(10, 14, 18),
+      maxCells: ctx.CFG?.mobileUltra ? 4 : (ctx.CFG?.mobileLite ? 7 : T3(10, 14, 18)),
       pre: PRE,
       mats,
       brandCfg,
@@ -665,28 +665,32 @@ function chunkInstanced(im, cell = 840) { const g = new Map(), m = new THREE.Mat
 const _gbV1 = new THREE.Vector3(), _gbV2 = new THREE.Vector3(), _gbN = new THREE.Vector3();
 class GB {
   constructor(initCap = 1024) {
+    const mPack = !!ctx.CFG?.mobileLite;
+    this._mPack = mPack;
     this._cap = initCap;
     this._cnt = 0;
     this.p = new Float32Array(initCap * 3);
-    this.n = new Float32Array(initCap * 3);
+    this.n = mPack ? new Int8Array(initCap * 3) : new Float32Array(initCap * 3);
     this.uv = new Float32Array(initCap * 2);
-    this.t = new Float32Array(initCap * 3);
+    this.t = mPack ? new Int8Array(initCap * 3) : new Float32Array(initCap * 3);
     this.i = new Float32Array(initCap * 4);
     this.f = new Float32Array(initCap);
     this.m = new Float32Array(initCap * 4);
     this.meta = [0, 0, -1, 0];
   }
   _grow(need) {
-    let nc = this._cap * 2;
-    while (nc < need) nc *= 2;
-    const cp = (old, stride) => { const a = new Float32Array(nc * stride); a.set(old); return a; };
-    this.p = cp(this.p, 3);
-    this.n = cp(this.n, 3);
-    this.uv = cp(this.uv, 2);
-    this.t = cp(this.t, 3);
-    this.i = cp(this.i, 4);
-    this.f = cp(this.f, 1);
-    this.m = cp(this.m, 4);
+    const mul = this._mPack ? 1.5 : 2;
+    let nc = Math.max(this._cap + 512, Math.ceil(this._cap * mul));
+    while (nc < need) nc = Math.max(nc + 512, Math.ceil(nc * mul));
+    const cpF = (old, stride) => { const a = new Float32Array(nc * stride); a.set(old); return a; };
+    const cpI8 = (old, stride) => { const a = new Int8Array(nc * stride); a.set(old); return a; };
+    this.p = cpF(this.p, 3);
+    this.n = this._mPack ? cpI8(this.n, 3) : cpF(this.n, 3);
+    this.uv = cpF(this.uv, 2);
+    this.t = this._mPack ? cpI8(this.t, 3) : cpF(this.t, 3);
+    this.i = cpF(this.i, 4);
+    this.f = cpF(this.f, 1);
+    this.m = cpF(this.m, 4);
     this._cap = nc;
   }
   v(x, y, z, n, u, w, t, info, fl) {
@@ -694,9 +698,19 @@ class GB {
     if (idx >= this._cap) this._grow(idx + 1);
     const k3 = idx * 3, k2 = idx * 2, k4 = idx * 4, m = this.meta;
     this.p[k3] = x; this.p[k3 + 1] = y; this.p[k3 + 2] = z;
-    this.n[k3] = n[0]; this.n[k3 + 1] = n[1]; this.n[k3 + 2] = n[2];
+    if (this._mPack) {
+      const n0 = n[0], n1 = n[1], n2 = n[2], t0 = t[0], t1 = t[1], t2 = t[2];
+      this.n[k3] = n0 >= 1 ? 127 : n0 <= -1 ? -127 : (n0 * 127 + (n0 >= 0 ? 0.5 : -0.5)) | 0;
+      this.n[k3 + 1] = n1 >= 1 ? 127 : n1 <= -1 ? -127 : (n1 * 127 + (n1 >= 0 ? 0.5 : -0.5)) | 0;
+      this.n[k3 + 2] = n2 >= 1 ? 127 : n2 <= -1 ? -127 : (n2 * 127 + (n2 >= 0 ? 0.5 : -0.5)) | 0;
+      this.t[k3] = t0 >= 1 ? 127 : t0 <= -1 ? -127 : (t0 * 127 + (t0 >= 0 ? 0.5 : -0.5)) | 0;
+      this.t[k3 + 1] = t1 >= 1 ? 127 : t1 <= -1 ? -127 : (t1 * 127 + (t1 >= 0 ? 0.5 : -0.5)) | 0;
+      this.t[k3 + 2] = t2 >= 1 ? 127 : t2 <= -1 ? -127 : (t2 * 127 + (t2 >= 0 ? 0.5 : -0.5)) | 0;
+    } else {
+      this.n[k3] = n[0]; this.n[k3 + 1] = n[1]; this.n[k3 + 2] = n[2];
+      this.t[k3] = t[0]; this.t[k3 + 1] = t[1]; this.t[k3 + 2] = t[2];
+    }
     this.uv[k2] = u; this.uv[k2 + 1] = w;
-    this.t[k3] = t[0]; this.t[k3 + 1] = t[1]; this.t[k3 + 2] = t[2];
     this.i[k4] = info[0]; this.i[k4 + 1] = info[1]; this.i[k4 + 2] = info[2]; this.i[k4 + 3] = info[3];
     this.f[idx] = fl;
     this.m[k4] = m[0]; this.m[k4 + 1] = m[1]; this.m[k4 + 2] = m[2]; this.m[k4 + 3] = m[3];
@@ -800,11 +814,13 @@ class GB {
   build(dropNonPickCpu = true) {
     const n = this._cnt;
     const g = new THREE.BufferGeometry();
-    const trim = (arr, stride) => (n === this._cap ? arr : (n >= this._cap * 0.72 ? arr.subarray(0, n * stride) : arr.slice(0, n * stride)));
+    const trim = this._mPack
+      ? (arr, stride) => (n === this._cap ? arr : arr.slice(0, n * stride))
+      : (arr, stride) => (n === this._cap ? arr : (n >= this._cap * 0.72 ? arr.subarray(0, n * stride) : arr.slice(0, n * stride)));
     const pA = new THREE.BufferAttribute(trim(this.p, 3), 3);
-    const nA = new THREE.BufferAttribute(trim(this.n, 3), 3);
+    const nA = new THREE.BufferAttribute(trim(this.n, 3), 3, this._mPack);
     const uA = new THREE.BufferAttribute(trim(this.uv, 2), 2);
-    const tA = new THREE.BufferAttribute(trim(this.t, 3), 3);
+    const tA = new THREE.BufferAttribute(trim(this.t, 3), 3, this._mPack);
     const iA = new THREE.BufferAttribute(trim(this.i, 4), 4);
     const fA = new THREE.BufferAttribute(trim(this.f, 1), 1);
     const mA = new THREE.BufferAttribute(trim(this.m, 4), 4);
