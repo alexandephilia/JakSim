@@ -570,7 +570,7 @@ if (!ctx.state.ELEVST.some(s => /Juanda/i.test(s?.r?.n || ''))) {
   ];
   const jRec = { id: 'juanda_krl_stn', n: 'Stasiun Juanda', t: 'train_station', h: 19, note: 'Stasiun layang KRL Commuter Line Lintas Bogor (utara Jl. Ir. H. Juanda & Masjid Istiqlal): concourse bawah, 2 peron sisi viaduk +9 m, & kanopi lengkung ber-skylight.' };
   const jId = addFeat('b', jRec, jc, 22);
-  ctx.state.JUANDA = { r: jRec, rings: orient([jRing]), c: jc, id: jId };
+  ctx.state.JUANDA = { r: jRec, rings: orient([jRing]), c: jc, id: jId, bespokeBuilt: true };
   ctx.state.ELEVST.push(ctx.state.JUANDA);
 }
 for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = rings[0];
@@ -583,6 +583,11 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
     for (let i = 0; i < P.length - 1; i++) { const [ua, va] = P[i], [ub, vb] = P[i + 1]; if ((ua <= 0) !== (ub <= 0)) { const v = va + (vb - va) * (0 - ua) / (ub - ua); if (v > v0 - 6 && v < v1 + 6) TV.push(v); } } }
   TV.sort((a, b) => a - b); const CLR = 1.43 + 0.3; /* setengah lebar KRL + ruang bebas */
   const PLAT = []; { let a = v0 + 0.6; for (const t of TV) { if (t - CLR - a > 2.6) PLAT.push([a, t - CLR]); a = Math.max(a, t + CLR); } if (v1 - 0.6 - a > 2.6) PLAT.push([a, v1 - 0.6]); }
+  if (ST.bespokeBuilt) {
+    /* Bespoke KAI Commuter Stasiun Juanda is already built in heritage-north-west.js; populate platform commuters only (zero duplicate concourse/roof!). */
+    for (const [a, b] of PLAT) for (let k = 0; k < 9; k++) { const [x, z] = W2(rr(u0 + 8, u1 - 8), rr(a + 0.9, b - 0.9)); HSTAND.push([x, TOP, z, rr(0, 6.28)]); }
+    continue;
+  }
   if (ST === ctx.state.GAMBIR) window.__gambir = { L: u1 - u0, W: v1 - v0, tracks: TV.map(v => +v.toFixed(1)), platforms: PLAT.map(([a, b]) => +(b - a).toFixed(1)) };
   /* concourse: fasad gedung biasa, 2 lantai x 3,7 m */
   { const gb = new GB(); gb.meta = [id, 0, -1, 0]; gb.prism(rings, 0, CON, 0, 17, 3.7); const m = new THREE.Mesh(gb.build(), buildingMat()); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m); }

@@ -678,11 +678,13 @@ export function initHeritageNorthWest(ctx) {
           putColonialWindows(ring, EH, fid, false);
         });
 
-        /* 6) STASIUN LAYANG KRL JUANDA (326.6, -1870.0, tepat di atas rel layang y = 9 m, tangent -1.628 rad -> 100% bebas kereta & jalan!):
+        /* 6) STASIUN LAYANG KRL JUANDA (325.3, -1842.0 — aligned 1:1 with ctx.state.JUANDA stop & commuters, tangent -1.608 rad -> 100% clear of KRL trains & roads!):
               Concourse bawah (0..7.4 m) + peron kembar samping (v = ±4.0..±8.4 m, y = 10.1 m) bergaris kuning taktil +
-              kanopi lengkung putih-oranye KAI Commuter (16.5..19.5 m) + skybridge menuju Halte TransJakarta Juanda + papan "STASIUN JUANDA"! */
+              kanopi lengkung putih-oranye KAI Commuter (16.5..19.5 m) + papan "STASIUN JUANDA"! */
         {
-          const fJ = frame(326.6, -1870.0, -1.628), jL = 106;
+          const jA = [328.0, -1769.0], jB = [322.6, -1915.0];
+          const jAng = Math.atan2(jB[1] - jA[1], jB[0] - jA[0]);
+          const fJ = frame((jA[0] + jB[0]) * 0.5, (jA[1] + jB[1]) * 0.5, jAng), jL = 136;
           /* Concourse bawah di antara tiang viaduk (y = -0.5..7.4 m) + lobi kaca penumpang */
           LMK.put(matColWhite,  box(fJ, 0, 0, -0.5, jL * 0.52, 7.8, 16.5), -1);
           LMK.put(matBoroGlass, box(fJ, 0, 0, 0.8, jL * 0.46, 5.4, 17.0), -1);
@@ -775,9 +777,39 @@ export function initHeritageNorthWest(ctx) {
             for (const dz of [-1461.5, -1478.5]) window.__EXTRA_SHRUBS.push([dx, 0.06, dz, dx * 0.37, 1.35, 1.1, 1.35, 0.23, 0.51, 0.16]);
           }
           /* Papan Monumen Resmi: MASJID ISTIQLAL (Plaza Timur), GEREJA KATEDRAL JAKARTA, & GEDUNG A.A. MARAMIS */
-          /* Masjid Istiqlal plaque di tepi Plaza Al-Fattah Timur (522, -1507) */
-          LMK.put(matColWhite, box(frame(522, -1507, -0.4), 0, 0, -0.2, 9.6, 2.8, 0.8), -1);
-          placeFreeSign(522.4, 1.65, -1506.4, 9.2, 2.1, 0.4, mkCivicPlaque('isqPlaque', 'MASJID ISTIQLAL', 'JAKARTA · INDONESIA', '#1f3a2e', '#f4e2a8'));
+          /* Masjid Istiqlal plaque SEJAJAR kanopi timur (+1.115 rad di 542.5, -1506.0 -> +9.6 m dari bundaran, +5.1 m bebas pohon, +3.1 m bebas jalur, menghadap WNW ke Plaza!) */
+          const fIsqP = frame(542.5, -1506.0, +1.115);
+          LMK.put(matColWhite, box(fIsqP, 0, 0, -0.15, 7.0, 2.55, 0.72), -1);
+          const [iqX, iqZ] = fIsqP.P(0, +0.40);
+          placeFreeSign(iqX, 1.48, iqZ, 6.6, 1.82, Math.atan2(fIsqP.v[0], fIsqP.v[1]), mkCivicPlaque('isqPlaque', 'MASJID ISTIQLAL', 'JAKARTA · INDONESIA', '#1f3a2e', '#f4e2a8'));
+          const matAlFattah = mkGlowSignMat(512, 256, 'plazaAlFattahSign', (c, w, h) => {
+            c.fillStyle = '#383d44'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#c8ced6'; c.lineWidth = 6; c.strokeRect(10, 10, w - 20, h - 20);
+            c.fillStyle = '#f2f5f8'; c.font = 'bold 40px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.fillText('PLAZA AL FATTAH', w / 2, h * 0.28);
+            c.fillStyle = '#cbd2da'; c.font = '600 24px sans-serif';
+            c.fillText('MASJID ISTIQLAL · TEROWONGAN SILATURAHMI', w / 2, h * 0.60);
+            c.fillStyle = '#e8c872'; c.font = '600 20px sans-serif';
+            c.fillText('PINTU AL FATTAH · PINTU AL QUDDUS', w / 2, h * 0.82);
+          }, 0.40);
+          /* Monolith PLAZA AL FATTAH dua sisi di (534.5, -1486.5 -> +4.2 m bebas tanggul, +5.9 m bebas bundaran, +5.3 m bebas pohon!) */
+          const fAF = frame(534.5, -1486.5, -0.55);
+          LMK.put(matAndesite, box(fAF, 0, 0, -0.1, 1.4, 3.6, 0.55), -1);
+          for (const sd of [-1, 1]) {
+            const [afX, afZ] = fAF.P(0, sd * 0.32);
+            placeFreeSign(afX, 1.85, afZ, 1.32, 2.4, Math.atan2(sd * fAF.v[0], sd * fAF.v[1]), matAlFattah);
+          }
+          /* Papan Terowongan Silaturahmi resmi di atap depan kedua paviliun menghadap Jl. Katedral */
+          const matSilat = mkGlowSignMat(640, 112, 'terowonganSilaturahmiSign', (c, w, h) => {
+            c.fillStyle = '#20242a'; c.fillRect(0, 0, w, h);
+            c.fillStyle = '#e8ecf2'; c.font = 'bold 38px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.fillText('TEROWONGAN SILATURAHMI', w / 2, h * 0.48);
+          }, 0.48);
+          const tAng = Math.atan2(19, 9.5);
+          const ftIsq = frame(532.5, -1609.0, tAng), ftKat = frame(568.2, -1604.5, tAng);
+          const [sIx, sIz] = ftIsq.P(0, -3.10), [sKx, sKz] = ftKat.P(0, +3.10);
+          placeFreeSign(sIx, 4.34, sIz, 9.6, 0.68, Math.atan2(-ftIsq.v[0], -ftIsq.v[1]), matSilat);
+          placeFreeSign(sKx, 4.34, sKz, 9.6, 0.68, Math.atan2(+ftKat.v[0], +ftKat.v[1]), matSilat);
           /* Gereja Katedral Jakarta plaque di gerbang barat Plaza Katedral (586.5, -1580) */
           LMK.put(matAndesite, box(frame(586.5, -1580, 1.1), 0, 0, -0.2, 8.8, 2.6, 0.75), -1);
           placeFreeSign(585.8, 1.55, -1579.7, 8.4, 1.9, -1.1, mkCivicPlaque('katPlaque', 'GEREJA KATEDRAL', 'ST. MARIA DIANGKAT KE SURGA · 1901', '#2c2824', '#f2e8d2'));

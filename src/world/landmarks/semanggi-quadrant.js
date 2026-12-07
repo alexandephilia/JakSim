@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
+import { mkCutoutWordmarkMat, mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
+import { registerParcelExclusion } from '../arch/parcel-ledger.js';
 
 /**
  * Semanggi 360° Quadrant Architectural & Environmental Overhaul (`own: true` — 1:1 Google Maps Satellite!):
@@ -78,7 +79,7 @@ export const SEMANGGI_QUADRANT_CURATION = {
   w122152185:  { n: 'Yamaha Musik Indonesia', h: 18, st: 1, t: 'commercial', own: true, note: 'Gedung showroom & pusat Yamaha Musik Indonesia di Jl. Gatot Subroto / Garnisun Dalam.' },
   w120840844:  { n: 'Gedung Otorita Asahan', h: 15, st: 1, t: 'government', own: true, note: 'Gedung perkantoran lembaga Otorita Asahan di koridor Jl. Garnisun Dalam.' },
   w120840862:  { n: 'Kedutaan Besar Republik Uzbekistan', h: 11, st: 1, t: 'government', own: true, note: 'Kompleks Kedutaan Besar Uzbekistan bergaya vila diplomatik putih-toska di koridor Jl. Garnisun.' },
-  w124163125:  { n: 'Rumah Sakit Jakarta (Jakarta Hospital)', h: 24, st: 1, t: 'hospital', own: true, note: 'Rumah Sakit Jakarta berfasad putih klinis, pita kaca biru medis & helipad darurat.' },
+  w124163125:  { n: 'Rumah Sakit Jakarta (Jakarta Hospital)', h: 16, st: 1, t: 'hospital', own: true, note: 'Rumah Sakit Jakarta 4 lantai Jl. Jend. Sudirman Kav. 49 / Jl. Garnisun: fasad putih klinis, pita spandrel abu-abu, sirip kaca teal cekung, aksen kuning-amber vertikal, rotunda lengkung bertajuk kata timbul, kanopi porte-cochere & taman pulau oval depan.' },
   w485074669:  { n: 'MRCCC Siloam Hospitals Semanggi', h: 120, st: 2, t: 'hospital', own: true, note: 'Menara rumah sakit kanker & spesialis 29 lantai berfasad kaca biru-putih lengkung di Semanggi.' },
   w120834545:  { n: 'Plaza Central Sudirman', h: 80, st: 1, t: 'office', own: true, note: 'Menara perkantoran granit krem-perunggu di koridor Jl. Jend. Sudirman.' },
   w120834555:  { n: 'Asia Tower Sudirman', h: 28, st: 1, t: 'office', own: true, note: 'Gedung perkantoran modern di samping RS Jakarta & Sudirman.' },
@@ -98,11 +99,11 @@ export const SEMANGGI_QUADRANT_CURATION = {
 };
 
 export function initSemanggiQuadrant(ctx) {
-  const { frame, safeInset, hollowParapet, polyLimasan, hip, edges, tris } = ctx.LK;
+  const { frame, safeInset, hollowParapet, polyLimasan, hip, edges, tris, safeRoofBox } = ctx.LK;
   const {
-    LMK, addDet, addFeat, archGlassPBR, archSolidPBR, areaR, box, cyl, ext,
+    LMK, LMK_DETAIL, addDet, addFeat, archGlassPBR, archSolidPBR, areaR, box, cyl, ext,
     hoverable, matAndesite, matCyanGlass, matTerra, matWhiteClean, orient,
-    patch, pts2, rep, spireM, stoneLM, w1Bronze, w1Champ, w1PO, woodLM,
+    patch, pts2, rep, scene, spireM, stoneLM, w1Bronze, w1Champ, w1PO, woodLM,
   } = ctx;
 
   /* Exact edge-aligned orthogonal frame (length²-weighted mod-90° angle — ZERO PCA skew on squares or L-shapes!) */
@@ -235,6 +236,11 @@ export function initSemanggiQuadrant(ctx) {
   const matPoldaBlueG = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1c3d5c, roughness: 0.06, metalness: 0.20, ...w1PO }), 'pldBlG', { floorH: 3.8, bayW: 2.0, envBoost: 1.95, nightLit: 1.28 });
   const matAtmaOrg    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc6622e, roughness: 0.50, metalness: 0.08 }), 'atmOrg', { scale: 0.34, wetK: 0.18 });
   const matHospWht    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.38, metalness: 0.08 }), 'hspWht', { scale: 0.28, wetK: 0.16, floodK: 0.92 });
+  const matHospGrey   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb4bcc5, roughness: 0.44, metalness: 0.08 }), 'hspGry', { scale: 0.30, wetK: 0.18, floodK: 0.88 });
+  const matHospAmber  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xefa61d, roughness: 0.32, metalness: 0.12 }), 'hspAmb', { scale: 0.30, wetK: 0.14 });
+  const matHospStone  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd8cdb8, roughness: 0.64, metalness: 0.02 }), 'hspStn', { scale: 0.36, wetK: 0.18, floodK: 0.86 });
+  const matHospKerb   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd9dfe5, roughness: 0.66, metalness: 0.04 }), 'hspKrb', { scale: 0.38, wetK: 0.20 });
+  const matHospTurf   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x316d3a, roughness: 0.86, metalness: 0.01 }), 'hspTrf', { scale: 0.46, wetK: 0.14 });
   const matHospBluG   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x266c8c, roughness: 0.06, metalness: 0.18, ...w1PO }), 'hspBlG', { floorH: 3.8, bayW: 2.0, envBoost: 2.00, nightLit: 1.36 });
   const matHospRed    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd2262a, roughness: 0.36, metalness: 0.18 }), 'hspRed', { scale: 0.38, wetK: 0.14 });
   const matSolarPv    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x193152, roughness: 0.24, metalness: 0.54 }), 'ptPv',   { scale: 0.42, wetK: 0.16 });
@@ -262,6 +268,28 @@ export function initSemanggiQuadrant(ctx) {
   const logoPolda    = mkOfficialLogoMat(ctx, 'polda-metro',  { mode: 'badge-text', bg: '#141920', fg: '#f8f3dc', title: 'POLDA METRO JAYA', sub: 'GEDUNG PROMOTER · PRESISI', accent: '#e4bc40', badgeFrac: 0.24, wPx: 512, hPx: 150 });
   const logoAtma     = mkOfficialLogoMat(ctx, 'atma-jaya',    { mode: 'fascia', bg: '#1e1612', accent: '#ee9848', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
   const logoRsj      = mkOfficialLogoMat(ctx, 'rs-jakarta',   { mode: 'fascia', bg: '#f6f8fa', accent: '#d2262a', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
+  const logoRsjCrown = mkCutoutWordmarkMat(ctx, '     RUMAH SAKIT JAKARTA', {
+    color: '#1b222a', stroke: '#eef2f6', strokeWidth: 3, weight: '800', tracking: 0.07,
+    wPx: 1024, hPx: 128, maxFrac: 0.92, dayGlow: 0.04, nightGain: 0.90, emblemKey: 'rsjCross26',
+    drawEmblem: (c, w, h) => {
+      const cx = w * 0.085, cy = h * 0.50, r = h * 0.32;
+      c.save();
+      c.fillStyle = '#0e7490';
+      c.beginPath(); c.roundRect(cx - r * 0.96, cy - r * 0.30, r * 1.92, r * 0.60, r * 0.24); c.fill();
+      c.beginPath(); c.roundRect(cx - r * 0.30, cy - r * 0.96, r * 0.60, r * 1.92, r * 0.24); c.fill();
+      c.fillStyle = '#38bdf8';
+      c.beginPath(); c.arc(cx, cy, r * 0.28, 0, Math.PI * 2); c.fill();
+      c.restore();
+    },
+  });
+  const logoRsjDental = mkCutoutWordmarkMat(ctx, 'JAKARTA DENTAL CLINIC', {
+    color: '#1e252d', stroke: '#eef2f6', strokeWidth: 2, weight: '700', tracking: 0.08,
+    wPx: 768, hPx: 96, maxFrac: 0.90, dayGlow: 0.03, nightGain: 0.72,
+  });
+  const logoRsjGate = mkCutoutWordmarkMat(ctx, 'RS JAKARTA', {
+    color: '#262b30', stroke: '#dfd5c3', strokeWidth: 3, weight: '800', tracking: 0.10,
+    wPx: 512, hPx: 112, maxFrac: 0.88, dayGlow: 0.04, nightGain: 0.88,
+  });
   const logoSiloam   = mkOfficialLogoMat(ctx, 'siloam',       { mode: 'fascia', bg: '#f4f8fc', accent: '#1876bc', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
   const logoAryaduta = mkOfficialLogoMat(ctx, 'aryaduta',     { mode: 'fascia', bg: '#1a1612', accent: '#d6b268', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
   const logoMandiri  = mkOfficialLogoMat(ctx, 'mandiri',      { mode: 'fascia', bg: '#0c2c58', accent: '#f2b824', invertDarkToWhite: true, wPx: 512, hPx: 150, padX: 0.08, padY: 0.12 });
@@ -1368,21 +1396,248 @@ export function initSemanggiQuadrant(ctx) {
   });
   }
 
-  /* RUMAH SAKIT JAKARTA (w124163125 — 24 m) & MRCCC SILOAM HOSPITALS SEMANGGI (w485074669 — 120 m) */
-  addDet('w124163125', ({ fid, cx, cz, ring, f, o }) => {
-    const H = 24;
-    LMK.put(matHospWht,  ext([safeInset(ring, 0.15)], -0.15, 3.8), fid);
-    LMK.put(matHospBluG, ext([safeInset(ring, 0.95)], 3.8, H - 2.0), fid);
-    for (let y = 4.4; y <= H - 2.6; y += 3.8) LMK.put(matHospWht, ext([safeInset(ring, 0.30)], y, y + 1.05), fid);
-    LMK.put(matHospRed,  ext([safeInset(ring, 0.08)], H - 2.0, H - 1.25), fid);
-    const ry = putCleanRoof(ring, H, matHospWht, matRoofDk, fid, 0.95, 1.35, 0.0);
-    const [hx, hz] = f.P((o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5);
-    LMK.put(matHospWht, cyl(hx, hz, ry, 0.18, 7.6, 7.6, 20), fid);
-    LMK.put(matHospRed, box(f, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, ry + 0.18, 6.2, 0.08, 2.0), fid);
-    LMK.put(matHospRed, box(f, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, ry + 0.18, 2.0, 0.08, 6.2), fid);
-    mountLogoFlushOnRing(ctx, safeInset(ring, 0.15), cx, cz, 0, -1, H - 2.2, 18, 4.4, logoRsj, {
-      backing: { mat: matHospWht, depth: 0.42, fid }, label: 'Rumah Sakit Jakarta',
-    });
+  /* RUMAH SAKIT JAKARTA (w124163125 — 4 stories, ~16 m main wing + 18.2 m curved east rotunda, NO helipad!) */
+  addDet('w124163125', ({ fid, ring }) => {
+    const H_MAIN = 15.8;
+    const H_ROT = 18.2;
+
+    /* Helper: 2D point-in-polygon to verify true outward edge normals on concave/complex footprints */
+    const pip = (poly, x, z) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, zi] = poly[i], [xj, zj] = poly[j];
+        if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / ((zj - zi) || 1e-9) + xi)) inside = !inside;
+      }
+      return inside;
+    };
+    const mountCurvedSign = (cx, cz, yC, R, h, th0, thLen, mat, label) => {
+      const g = new THREE.CylinderGeometry(R, R, h, 32, 1, true, th0, thLen);
+      g.translate(cx, yC, cz);
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.receiveShadow = true;
+      mesh.renderOrder = 3;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mesh.userData.staticFreeze = true;
+      const midA = th0 + thLen * 0.5;
+      mesh.userData.__logoAudit = {
+        kind: 'curved', label,
+        pos: [cx + Math.sin(midA) * R, yC, cz + Math.cos(midA) * R],
+        normal: [Math.sin(midA), 0, Math.cos(midA)],
+        w: R * thLen, h, hasBacking: true, hasPosts: false,
+      };
+      scene.add(mesh);
+      if (LMK_DETAIL) {
+        mesh.visible = false;
+        LMK_DETAIL.push({ m: mesh, mat, cx, cz, minZ: 0.55, castZ: 99, rangka: false });
+      }
+      return mesh;
+    };
+
+    /* Derive curved east rotunda center & radius strictly from OSM ring vertices 1..10 (NEVER hardcoded coords!) */
+    const hasRot = ring.length >= 16;
+    const vW = hasRot ? ring[1]  : ring[0];
+    const vN = hasRot ? ring[4]  : ring[0];
+    const vE = hasRot ? ring[7]  : ring[1 % ring.length];
+    const vS = hasRot ? ring[10] : ring[2 % ring.length];
+    const rotCx = hasRot ? (vW[0] + vE[0]) * 0.5 : (ring[0][0] + 15);
+    const rotCz = hasRot ? (vN[1] + vS[1]) * 0.5 : (ring[0][1] + 5);
+    const rotR  = hasRot ? Math.max(8.0, (Math.hypot(vE[0] - rotCx, vE[1] - rotCz) + Math.hypot(vN[0] - rotCx, vN[1] - rotCz)) * 0.5 + 0.15) : 15.2;
+
+    /* 1) Clean interlocking main wing polygon built solely from ring vertices (joint edge tucked strictly inside rotunda) */
+    const midJoint = hasRot
+      ? [(vW[0] + vS[0]) * 0.5 - 5.5, (vW[1] + vS[1]) * 0.5]
+      : null;
+    const mainRing = hasRot
+      ? [ring[0], ring[1], midJoint, ...ring.slice(10)]
+      : ring;
+
+    /* Contour-hugging low plinth skirt (-0.15..0.12 m, NO ugly square slab boxes sticking over driveways!) */
+    LMK.put(matHospGrey, ext([safeInset(mainRing, -0.35) || mainRing], -0.15, 0.12), fid);
+    /* Deeply recessed glazing (>= 0.80 m behind outer spandrels), & continuous horizontal white/grey floor bands */
+    LMK.put(matHospGrey, ext([safeInset(mainRing, 0.08) || mainRing], 0.10, 0.55), fid);
+    LMK.put(matHospBluG, ext([safeInset(mainRing, 0.92) || mainRing], 0.45, H_MAIN - 0.85), fid);
+    LMK.put(matHospWht,  ext([safeInset(mainRing, 0.14) || mainRing], 0.48, 1.08), fid);
+    for (const ySlab of [3.65, 7.35, 11.05]) {
+      LMK.put(matHospWht,  ext([safeInset(mainRing, 0.12) || mainRing], ySlab, ySlab + 1.08), fid);
+      LMK.put(matHospGrey, ext([safeInset(mainRing, 0.06) || mainRing], ySlab + 0.82, ySlab + 1.08), fid);
+    }
+    /* Watertight hollow perimeter parapet + sunken dark weathered concrete roof deck (coping uses hollowParapet, NEVER solid ext cap!) */
+    LMK.put(matHospWht,  hollowParapet(mainRing, H_MAIN - 1.15, H_MAIN + 0.36, 0.0, 1.35), fid);
+    LMK.put(matHospGrey, hollowParapet(mainRing, H_MAIN + 0.24, H_MAIN + 0.44, -0.04, 1.26), fid);
+    LMK.put(matRoofDk,   ext([safeInset(mainRing, 1.30) || mainRing], H_MAIN - 1.10, H_MAIN - 0.52), fid);
+
+    /* Tectonic piers between slabs + signature warm yellow-amber vertical accent mullions along exposed walls */
+    const nMain = mainRing.length;
+    for (let i = 0; i < nMain; i++) {
+      const a = mainRing[i], b = mainRing[(i + 1) % nMain];
+      const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+      if (len < 6.0) continue;
+      const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
+      if (hasRot && Math.hypot(mx - rotCx, mz - rotCz) < rotR - 1.2) continue;
+      const tx = dx / len, tz = dz / len;
+      let nx = -tz, nz = tx;
+      if (pip(mainRing, mx + nx * 0.45, mz + nz * 0.45)) { nx = -nx; nz = -nz; }
+      const ef = frame(mx, mz, Math.atan2(tz, tx));
+      const [pu, pv] = ef.P(0, 1);
+      const vOut = ((pu - mx) * nx + (pv - mz) * nz) >= 0 ? 1 : -1;
+      const nBays = Math.max(3, Math.floor(len / 4.8));
+      for (let k = 0; k <= nBays; k++) {
+        const u = (k / nBays - 0.5) * (len - 2.2);
+        const [px, pz] = ef.P(u, vOut * (-0.36));
+        if (hasRot && Math.hypot(px - rotCx, pz - rotCz) < rotR - 0.4) continue;
+        LMK.put(matHospWht, box(ef, u, vOut * (-0.36), 0.48, 0.78, H_MAIN - 0.55, 0.68), fid);
+        const isNorth = i === 0;
+        const isAmber = (k > 0 && k < nBays) && (isNorth ? (k % 2 === 1) : (k % 3 === 1));
+        if (isAmber) {
+          for (const yL of [4.73, 8.43, 12.13]) {
+            LMK.put(matHospAmber, box(ef, u + 0.72, vOut * (-0.42), yL, 0.64, 2.62, 0.56), fid);
+          }
+        }
+      }
+      /* North Main Entrance Porte-Cochere Canopy along Edge 0 (chamfered/rounded entrance island curb, strictly well clear of w1044645508!) */
+      if (i === 0) {
+        const cLen = Math.min(20.0, len * 0.52), cOut = 6.2;
+        const cuOff = -2.0; // centered on main flat wing away from rotunda tangent
+        // Projecting flat canopy: crisp white soffit + cantilevered charcoal roof top + grey fascia trim
+        LMK.put(matHospWht,  box(ef, cuOff, vOut * (cOut * 0.5), 3.75, cLen, 0.38, cOut), fid);
+        LMK.put(matRoofDk,   box(ef, cuOff, vOut * (cOut * 0.5), 4.10, cLen - 0.36, 0.16, cOut - 0.36), fid);
+        LMK.put(matHospGrey, box(ef, cuOff, vOut * (cOut - 0.18), 3.70, cLen + 0.24, 0.46, 0.36), fid);
+        // Compact lobby threshold strip tucked flush against the door bay (ONLY 2.0 m out, NOT a giant slab crossing the driveway)
+        LMK.put(matHospWht,  box(ef, cuOff, vOut * 0.95, -0.15, cLen * 0.72, 0.30, 1.90), fid);
+        // Twin pairs of grounded square columns on small chamfered/cylindrical stone pads (-0.15 m grounded)
+        for (const cu of [cuOff - 7.8, cuOff - 2.6, cuOff + 2.6, cuOff + 7.8]) {
+          const [cxCol, czCol] = ef.P(cu, vOut * 4.6);
+          LMK.put(matHospGrey, cyl(cxCol, czCol, -0.15, 0.30, 0.46, 0.48, 8), fid);
+          LMK.put(matHospWht,  box(ef, cu, vOut * 4.6, -0.15, 0.58, 3.96, 0.58), fid);
+        }
+      }
+    }
+
+    /* 2) Stepped Curved East Rotunda Wing (radius derived from OSM, stepped crown 18.2 m, ZERO sign-pier overlap!) */
+    if (hasRot) {
+      const mkRingArc = (r, seg = 32) => {
+        const pts = [];
+        for (let i = 0; i < seg; i++) {
+          const a = (i / seg) * Math.PI * 2;
+          pts.push([rotCx + Math.cos(a) * r, rotCz + Math.sin(a) * r]);
+        }
+        return pts;
+      };
+      const rotOut = mkRingArc(rotR, 32);
+      const rotTrim = mkRingArc(rotR + 0.08, 32);
+      // Contour-hugging curved base skirt + grounded plinth
+      LMK.put(matHospGrey, cyl(rotCx, rotCz, -0.15, 0.28, rotR + 0.35, rotR + 0.35, 32), fid);
+      LMK.put(matHospGrey, cyl(rotCx, rotCz, -0.15, 0.65, rotR + 0.08, rotR + 0.08, 32), fid);
+      // Recessed teal-blue glazing core (recessed 0.95 m inside outer ring, zero z-fighting)
+      LMK.put(matHospBluG, cyl(rotCx, rotCz, 0.35, H_MAIN - 0.85, rotR - 0.95, rotR - 0.95, 32), fid);
+      // Uninterrupted horizontal curved floor spandrels (recessed vertical mullions stop cleanly at slab faces!)
+      LMK.put(matHospWht,  ext([rotOut], 0.45, 1.08), fid);
+      for (const ySlab of [3.65, 7.35, 11.05]) {
+        LMK.put(matHospWht,  ext([rotOut], ySlab, ySlab + 1.08), fid);
+        LMK.put(matHospGrey, ext([rotTrim], ySlab + 0.82, ySlab + 1.08), fid);
+      }
+      // Tall white stepped upper curved parapet crown (y = 14.65..18.20 m) + sunken dark concrete roof deck
+      LMK.put(matHospWht,  hollowParapet(rotOut, H_MAIN - 1.15, H_ROT, 0.0, 1.35), fid);
+      LMK.put(matHospGrey, hollowParapet(rotOut, H_ROT - 0.24, H_ROT + 0.08, 0.06, 0.42), fid);
+      LMK.put(matRoofDk,   cyl(rotCx, rotCz, H_MAIN - 0.20, 1.10, rotR - 1.30, rotR - 1.30, 28), fid);
+
+      // Vertical mullions stay strictly BELOW crown (y: 0.45..14.65) and RECESSED inside spandrel radius (rotR - 0.16)
+      // so signage on L2 spandrel and Upper Crown NEVER collides with pilasters!
+      // Single bold East architectural grey pier sits cleanly at aDeg = -2° (theta = 1.60 rad), OUTSIDE sign span [1.90..2.98 rad]!
+      for (let aDeg = -162; aDeg <= 82; aDeg += 20) {
+        const a = (aDeg * Math.PI) / 180;
+        const isEastPier = Math.abs(aDeg - (-2)) <= 10;
+        if (isEastPier) {
+          const rPier = rotR - 0.28;
+          const pf = frame(rotCx + Math.cos(a) * rPier, rotCz + Math.sin(a) * rPier, a);
+          LMK.put(matHospGrey, box(pf, 0, 0, -0.15, 0.96, H_ROT + 0.20, 1.45), fid);
+        } else {
+          const rMul = rotR - 0.42; // outer face = rotR - 0.08 (strictly behind spandrels & signage!)
+          const pf = frame(rotCx + Math.cos(a) * rMul, rotCz + Math.sin(a) * rMul, a);
+          for (const [y0, yH] of [[1.08, 2.57], [4.73, 2.62], [8.43, 2.62], [12.13, 2.52]]) {
+            LMK.put(matHospWht, box(pf, 0, 0, y0, 0.62, yH, 0.68), fid);
+          }
+          if (aDeg === -122 || aDeg === -82 || aDeg === -42 || aDeg === 38) {
+            for (const [y0, yH] of [[4.73, 2.62], [8.43, 2.62], [12.13, 2.52]]) {
+              LMK.put(matHospAmber, box(pf, -0.02, 0.48, y0, 0.50, yH, 0.54), fid);
+            }
+          }
+        }
+      }
+      // Curved flush wordmarks strictly between piers (theta = 1.90..2.98 rad = aDeg -81°..-19°, cleanly clear of East pier at -2°!)
+      mountCurvedSign(rotCx, rotCz, 16.55, rotR + 0.14, 1.85, 1.90, 1.08, logoRsjCrown, 'RUMAH SAKIT JAKARTA');
+      mountCurvedSign(rotCx, rotCz, 4.18,  rotR + 0.14, 0.72, 1.98, 0.82, logoRsjDental, 'JAKARTA DENTAL CLINIC');
+    }
+
+    /* 3) Authentic Fifth Facade (Rooftop Mechanical Penthouse + Chillers + Telecom Masts — STRICT safeRoofBox, ZERO helipad!) */
+    const sb = safeRoofBox(mainRing, { margin: 2.5 });
+    const ryRoof = H_MAIN - 0.52;
+    if (sb && sb.pw > 2 && sb.pd > 2) {
+      const mFr = frame(sb.cx, sb.cz, sb.ang);
+      const pL = Math.min(13.5, Math.max(5.5, sb.pw * 0.48));
+      const pW = Math.min(8.2,  Math.max(4.2, sb.pd * 0.46));
+      const pu = Math.max(-(sb.pw * 0.5 - pL * 0.5), Math.min(sb.pw * 0.5 - pL * 0.5, -1.5));
+      const pv = Math.max(-(sb.pd * 0.5 - pW * 0.5), Math.min(sb.pd * 0.5 - pW * 0.5, +1.2));
+      LMK.put(matHospWht,  box(mFr, pu, pv, ryRoof - 0.20, pL, 2.65, pW), fid);
+      LMK.put(matDark,     box(mFr, pu, pv, ryRoof + 0.75, pL + 0.10, 1.30, pW * 0.72), fid);
+      LMK.put(matHospGrey, box(mFr, pu, pv, ryRoof + 2.45, pL + 0.50, 0.34, pW + 0.50), fid);
+      for (const cv of [-1.8, +1.8]) {
+        const cu = Math.min(sb.pw * 0.5 - 2.0, pu + pL * 0.5 + 3.2);
+        const [hx, hz] = mFr.P(cu, cv);
+        if (Math.hypot(hx - rotCx, hz - rotCz) > rotR + 1.2) {
+          LMK.put(matSilver, box(mFr, cu, cv, ryRoof - 0.05, 2.4, 1.25, 1.8), fid);
+          LMK.put(matDark,   cyl(hx, hz, ryRoof + 1.18, 0.26, 0.58, 0.58, 12), fid);
+        }
+      }
+      for (const mu of [-pL * 0.34, +pL * 0.34]) {
+        const [mx, mz] = mFr.P(pu + mu, pv + pW * 0.32);
+        LMK.put(matDark,   cyl(mx, mz, ryRoof + 2.75, 0.55, 0.22, 0.26, 8), fid);
+        LMK.put(matSilver, cyl(mx, mz, ryRoof + 3.30, 5.40, 0.06, 0.12, 8), fid);
+      }
+    }
+    for (const [vx, vz] of [[rotCx + 3.4, rotCz - 2.8], [rotCx - 2.6, rotCz + 3.2]]) {
+      LMK.put(matHospWht, cyl(vx, vz, H_MAIN + 0.84, 1.05, 1.15, 1.15, 16), fid);
+      LMK.put(matSilver,  cyl(vx, vz, H_MAIN + 1.89, 0.26, 0.86, 1.08, 16), fid);
+    }
+
+    /* 4) Oval Landscaped Forecourt Island strictly inside OSM driveway loop w456939880 (~16 m N of North facade) */
+    {
+      const ix = rotCx - 16.05, iz = rotCz - 24.0; // -1228.8, 3826.0 -> centered strictly inside w456939880 loop!
+      const kerbG = new THREE.CylinderGeometry(3.75, 3.92, 0.26, 24).scale(1.12, 1, 0.90).translate(ix, 0.05, iz);
+      const turfG = new THREE.CylinderGeometry(3.25, 3.58, 0.24, 24).scale(1.12, 1, 0.90).translate(ix, 0.20, iz);
+      LMK.put(matHospKerb, kerbG, fid);
+      LMK.put(matHospTurf, turfG, fid);
+      registerParcelExclusion(ctx, ix, iz, 4.4, 3.6, 0, 'rsj_forecourt_island');
+      const shrubs = (window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || []);
+      for (const [sx, sz, sSc] of [[-2.0, -0.4, 1.1], [2.0, 0.4, 1.1], [-0.4, -1.7, 1.0], [0.4, 1.7, 1.0], [-1.3, 1.3, 0.95], [1.3, -1.3, 0.95]]) {
+        shrubs.push([ix + sx, 0.30, iz + sz, (sx + sz) * 0.9, 0.86 * sSc, 0.65 * sSc, 0.86 * sSc, 0.18, 0.52, 0.20, 'shrub']);
+      }
+      const exTrees = (ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || []);
+      exTrees.push([ix - 0.8, iz + 0.3, 'palem', 0.68, 0.45, 2, 0.24]);
+      exTrees.push([ix + 1.0, iz - 0.4, 'palem', 0.58, 0.45, 2, 0.24]);
+    }
+
+    /* 5) Jl. Garnisun Corner Entrance Monument Wall (RS JAKARTA), Pylon Totem & Guardhouse
+          Placed strictly inside triangular corner lawn (~10.1 m west of Jl. Garnisun centerline, zero road overlap!) */
+    {
+      const gx = rotCx - 2.75, gz = rotCz - 34.5; // -1215.5, 3815.5
+      const gFr = frame(gx, gz, Math.PI + 0.65); // +u along curb, +v strictly NE toward Jl. Garnisun approach
+      registerParcelExclusion(ctx, gx, gz, 4.8, 3.2, Math.PI + 0.65, 'rsj_gate_monument');
+      // Beige stone monument wall + dark coping + crisp 'RS JAKARTA' wordmark
+      LMK.put(matHospGrey,  box(gFr, -0.5, 0, -0.15, 5.2, 0.32, 0.82), fid);
+      LMK.put(matHospStone, box(gFr, -0.5, 0,  0.17, 4.9, 1.85, 0.62), fid);
+      LMK.put(matDark,      box(gFr, -0.5, 0,  2.02, 5.05, 0.14, 0.68), fid);
+      mountLogoOnFrame(ctx, gFr, -0.5, +0.34, 1.20, 3.85, 0.82, 0, logoRsjGate, { mat: matHospStone, depth: 0.14, fid });
+      // Signature warm-amber + IGD-red vertical hospital totem beside monument wall
+      LMK.put(matDark,      box(gFr, 2.85, 0.18, -0.15, 1.15, 0.38, 0.52), fid);
+      LMK.put(matHospAmber, box(gFr, 2.85, 0.18,  0.23, 1.05, 3.65, 0.42), fid);
+      LMK.put(matHospRed,   box(gFr, 2.85, 0.18,  2.95, 1.08, 0.88, 0.44), fid);
+      LMK.put(matHospWht,   box(gFr, 2.85, 0.18,  3.83, 1.05, 0.62, 0.42), fid);
+      // Compact security pos satpam tucked cleanly behind monument
+      LMK.put(matHospWht,   box(gFr, -1.0, -1.75, -0.12, 2.4, 2.65, 2.0), fid);
+      LMK.put(matDark,      box(gFr, -1.0, -1.75,  2.53, 2.8, 0.24, 2.4), fid);
+    }
   });
 
   addDet('w485074669', ({ fid, cx, cz, ring }) => {

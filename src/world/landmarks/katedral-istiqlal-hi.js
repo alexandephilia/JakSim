@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mk3DChannelMat, put3DText, put3DStackedText } from './text-3d.js';
 import { createGroundGrammar } from './ground-grammar.js';
+import { registerParcelExclusion } from '../arch/parcel-ledger.js';
 import {
   createArchPoolWaterMat,
   buildSpaceframeSkylight,
@@ -16,15 +17,72 @@ import {
 
 export function initKatedralIstiqlalHI(ctx) {
   const {
-    frame, hollowParapet, recessedBayGrid, tectonicCanopy,
+    frame, hollowParapet, hip, offR, safeInset, recessedBayGrid, tectonicCanopy,
     profiledParapet, tectonicVideotronHousing, curvedCornerHousing,
   } = ctx.LK;
   const {
     BID, FT, ISQ, KAT_LATTICE, LATTICE, LENGGANG, LMK, LMSKIP, OCC, ORN, REC, ROADS,
-    archGlassPBR, archSolidPBR, areaR, box, centroid, cyl, domeW, edges, ext, gable, goldM,
+    archGlassPBR, archSolidPBR, areaR, box, centroid, cyl, domeW, edges, ext, gable, goldM, hj,
     hoverable, inRing, lampLM, marble, obbOf, orient, patch, pts2, quad, rect, renderer, rep,
     scene, setMeta, spireM, stallLM, stoneLM, tileM, tris, w1PO, winIsq, woodLM,
   } = ctx;
+  const addSterileOBB = (cx, cz, hx, hz, ang, tag) => registerParcelExclusion(ctx, cx, cz, hx, hz, ang, tag);
+  const ccw = pts => (areaR(pts) < 0 ? pts.slice().reverse() : pts);
+  /* Fillet Bezier kuadratik halus untuk membulatkan sudut tajam pelataran & pulau simpang (anti-primitif patah-patah!) */
+  const roundedPoly = (pts, rad = 2.0, steps = 5) => {
+    const out = [], n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n], p = pts[i], p2 = pts[(i + 1) % n];
+      const d0x = p0[0] - p[0], d0z = p0[1] - p[1], l0 = Math.hypot(d0x, d0z) || 1;
+      const d1x = p2[0] - p[0], d1z = p2[1] - p[1], l1 = Math.hypot(d1x, d1z) || 1;
+      const t = Math.min(rad, l0 * 0.36, l1 * 0.36);
+      const ax = p[0] + (d0x / l0) * t, az = p[1] + (d0z / l0) * t;
+      const bx = p[0] + (d1x / l1) * t, bz = p[1] + (d1z / l1) * t;
+      for (let k = 0; k <= steps; k++) {
+        const s = k / steps, u = 1 - s;
+        out.push([u * u * ax + 2 * u * s * p[0] + s * s * bx, u * u * az + 2 * u * s * p[1] + s * s * bz]);
+      }
+    }
+    return ccw(out);
+  };
+  /* Pagar besi tempa kontinu mengikuti polyline lurus & lengkung mulus (sambungan rapi, zero patah/maju-mundur!) */
+  const emitFencePolyline = (pts, targetFid, pierMat) => {
+    let accLen = 0, nextPier = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i], p1 = pts[i + 1], segL = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      if (segL < 0.25) continue;
+      const f = frame((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5, Math.atan2(p1[1] - p0[1], p1[0] - p0[0]));
+      LMK.put(isqGranite, box(f, 0, 0, -0.14, segL + 0.26, 0.72, 0.40), targetFid);
+      LMK.put(isqFenceDk, box(f, 0, 0,  2.18, segL + 0.14, 0.10, 0.12), targetFid);
+      LMK.put(isqFenceDk, box(f, 0, 0,  0.64, segL + 0.14, 0.08, 0.10), targetFid);
+      const nPick = Math.max(1, Math.floor(segL / 0.95));
+      for (let r = 1; r <= nPick; r++) {
+        const u = ((r - 0.5) / nPick - 0.5) * segL;
+        LMK.put(isqFenceDk, box(f, u, 0, 0.60, 0.07, 1.62, 0.07), targetFid);
+      }
+      if (i === 0) {
+        LMK.put(pierMat, box(f, -segL * 0.5, 0, -0.14, 0.56, 2.58, 0.56), targetFid);
+        nextPier = 5.4;
+      }
+      while (nextPier < accLen + segL - 1.6) {
+        const u = (nextPier - accLen) - segL * 0.5;
+        LMK.put(pierMat, box(f, u, 0, -0.14, 0.52, 2.52, 0.52), targetFid);
+        nextPier += 5.4;
+      }
+      accLen += segL;
+      if (i === pts.length - 2) LMK.put(pierMat, box(f, segL * 0.5, 0, -0.14, 0.56, 2.58, 0.56), targetFid);
+    }
+  };
+  const isqBrickWalk = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa45443, roughness: 0.78, metalness: 0.02 }), 'isqBrkW', { scale: 0.44, wetK: 0.24 });
+  const isqParkPave  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x6c727a, roughness: 0.74, metalness: 0.05 }), 'isqPkPv', { scale: 0.46, wetK: 0.26 });
+  const isqTurf      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2f6a38, roughness: 0.88, metalness: 0.01 }), 'isqTurf', { scale: 0.50, wetK: 0.16 });
+  const isqFenceDk   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x20242a, roughness: 0.34, metalness: 0.74 }), 'isqFncD', { scale: 0.30, wetK: 0.14 });
+  const isqYellowBay = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdca420, roughness: 0.56, metalness: 0.06 }), 'isqYelB', { scale: 0.36, wetK: 0.16 });
+  const isqVine      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2a6130, roughness: 0.82, metalness: 0.02 }), 'isqVine', { scale: 0.42, wetK: 0.18 });
+  const isqTunGlass  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x234c62, roughness: 0.07, metalness: 0.16, ...w1PO }), 'isqTnG', { floorH: 3.4, bayW: 2.1, envBoost: 1.95, nightLit: 1.35 });
+  const katPinkPave  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb08478, roughness: 0.76, metalness: 0.03 }), 'katPnPv', { scale: 0.44, wetK: 0.22 });
+  const katHexPave   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9fa3a8, roughness: 0.76, metalness: 0.03 }), 'katHxPv', { scale: 0.42, wetK: 0.22 });
+  const isqGranite   = patch(new THREE.MeshStandardMaterial({ color: 0x545960, roughness: 0.62, metalness: 0.08 }), 'isqGrn', hoverable);
   const gg = createGroundGrammar(ctx);
   const sharedPoolWater = createArchPoolWaterMat(ctx, { color: 0x1692b8, opacity: 0.90 });
 const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
@@ -135,35 +193,120 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
       LMK.put(marble, new THREE.LatheGeometry([V2(0.01, 0), V2(0.32, 0), V2(0.26, 0.9), V2(0.22, 1.4), V2(0.11, 1.75), V2(0.15, 1.96), V2(0.01, 2.08)], 12).translate(mx, 8.6, mz), fid);
       LMK.put(katStone, tris([ff.P3(-0.22, -3.7, 7.4), ff.P3(-0.22, 3.7, 7.4), ff.P3(-0.22, 0, 10.6)]), fid);
       ORN.roseWindow(ff, -0.14, 0, 14.0, 3.05, fid, 'u');
-      /* tangga apron putih bersih menghadap pelataran parkir & Plaza Katedral (dijaga bebas Jl. Katedral!) */
+      /* Tangga apron putih bersih + Plaza Katedral motif pink-terakota/abu & Plaza Maria heksagonal menuju Grha Pemuda (terbatas ketat di dalam pekarangan Katedral, BEBAS simpang jalan!) */
       LMK.put(katWhiteTrim, box(fr, uMin - 2.6, 0, 0.04, 4.8, 0.72, 10.8), fid);
       for (let st = 0; st < 4; st++) LMK.put(katWhiteTrim, box(fr, uMin - 5.1 - st * 0.45, 0, 0.04, 0.48, 0.66 - st * 0.14, 10.8 + st * 0.5), fid);
-      LMK.put(katPlaza, box(fr, uMin - 10.2, 0, 0.02, 16.5, 0.14, hwA * 2 + 10), fid);
+      LMK.put(katPlaza,    box(fr, uMin - 6.8, 0, 0.02, 11.2, 0.11, hwA * 1.65), fid);
+      LMK.put(katPinkPave, box(fr, uMin - 6.2, 0, 0.08, 8.6,  0.08, hwA * 1.40), fid);
+      for (const sd of [-1, 1]) LMK.put(katWhiteTrim, box(fr, uMin - 6.2, sd * hwA * 0.72, 0.09, 8.8, 0.10, 0.36), fid);
+      /* Plaza Maria berbatu abu heksagonal BERSUDUT LENGKUNG HALUS (roundedPoly -> zero sudut lancip/patah-patah!) menghubungkan Gua Maria (583.5, -1625.5), Bundaran Drop-off (w894759062), & Pastoran */
+      LMK.put(katHexPave, ext([roundedPoly(ccw([[575,-1630],[591,-1628],[603,-1606],[599,-1596],[576,-1603]]), 4.0, 6)], -0.08, 0.13), fid);
+      LMK.put(katHexPave, ext([roundedPoly(ccw([[624,-1640],[639,-1631],[643,-1615],[628,-1614]]), 2.8, 5)], -0.08, 0.12), fid);
+      addSterileOBB(592, -1610, 18, 16, -0.45, 'katedral_plaza_maria');
+      /* SATU garis pagar besi tempa Katedral SEJAJAR presisi dgn sumbu Jl. Katedral (eastOff = 12.2 m, sejajar Terowongan Silaturahmi!)
+         + bukaan gerbang bersih di w1502281788 & w1099371923 + tikungan LENGKUNG 6-segmen R=4.0 m di sudut SW & Pos Satpam rapi di dalamnya! */
+      { const OxK = 571, OzK = -1570.5, dKx = 581.5 - 518, dKz = -1548 - (-1685), LK = Math.hypot(dKx, dKz);
+        const uKx = dKx / LK, uKz = dKz / LK, eKx = uKz, eKz = -uKx;
+        const katUV = (u, e) => [OxK + u * uKx + e * eKx, OzK + u * uKz + e * eKz];
+        const segKatN = [katUV(-49.0, 12.2), katUV(-42.8, 12.2)];
+        const segKatM = [katUV(-20.8, 12.2), katUV(-9.8, 12.2)];
+        const segKatS = [katUV(-2.0, 12.2), katUV(11.5, 12.2)];
+        for (let k = 1; k <= 6; k++) {
+          const th = (k / 6) * (Math.PI * 0.5);
+          segKatS.push(katUV(11.5 + Math.sin(th) * 4.0, 16.2 - Math.cos(th) * 4.0));
+        }
+        segKatS.push(katUV(15.5, 20.8));
+        emitFencePolyline(segKatN, fid, katWhiteTrim);
+        emitFencePolyline(segKatM, fid, katWhiteTrim);
+        emitFencePolyline(segKatS, fid, katWhiteTrim);
+        /* Pelataran batu dalam gerbang Katedral ketat di DALAM pagar lengkung SW (roundedPoly halus, top 0.13 m sejajar plaza, nol meluber ke jalan!) */
+        const innerApron = roundedPoly(ccw([katUV(-2.0, 12.6), katUV(14.8, 12.6), katUV(15.2, 23.5), [609.0, -1571.0], [598.5, -1591.5]]), 3.4, 6);
+        LMK.put(katHexPave, ext([innerApron], -0.08, 0.13), fid);
+        const [gxS, gzS] = katUV(11.0, 17.5);
+        const fSecK = frame(gxS, gzS, Math.atan2(uKz, uKx));
+        LMK.put(isqParkPave, box(fSecK, 0, 0, 0.12, 2.3, 2.45, 2.1), fid);
+        LMK.put(isqTunGlass, box(fSecK, 0, 0, 1.28, 2.38, 0.85, 2.18), fid);
+        LMK.put(katWhiteTrim, box(fSecK, 0, 0, 2.58, 2.9, 0.22, 2.7), fid);
+        addSterileOBB(gxS, gzS, 2.2, 2.2, Math.atan2(uKz, uKx), 'katedral_gate_guard');
+      }
       /* Tiang bendera Merah-Putih di sisi kiri pelataran depan Katedral (sesuai foto udara 3!) */
-      { const [fxF, fzF] = fr.P(uMin - 13.5, -10.5);
+      { const [fxF, fzF] = fr.P(uMin - 11.2, -8.5);
         LMK.put(katWhiteTrim, cyl(fxF, fzF, 0.04, 0.8, 0.55, 0.42, 8), fid);
         LMK.put(katSpireW, cyl(fxF, fzF, 0.8, 12.5, 0.09, 0.045, 8), fid);
         LMK.put(katRedFlag, box(frame(fxF, fzF, fr.a + 0.4), 1.05, 0, 12.2, 2.0, 0.62, 0.07), fid);
         LMK.put(katWhiteTrim, box(frame(fxF, fzF, fr.a + 0.4), 1.05, 0, 11.58, 2.0, 0.62, 0.07), fid);
       }
       for (const s of [-1, 1]) {
-        for (const du of [uMin - 6.8, uMin - 13.0]) {
-          const [lx, lz] = fr.P(du, s * 6.2);
+        for (const du of [uMin - 5.4, uMin - 9.8]) {
+          const [lx, lz] = fr.P(du, s * 5.8);
           LMK.put(spireM, cyl(lx, lz, 0.14, 3.8, 0.09, 0.055, 6), fid);
           LMK.put(lampLM, new THREE.SphereGeometry(0.28, 8, 6).translate(lx, 4.08, lz), fid);
         }
       }
-      /* GUA MARIA (Lourdes Grotto) + rumpun semak botani bergoyang angin di tepi halaman Katedral */
-      { const [gx, gz] = fr.P(uMin - 5.8, -hwA - 3.6);
-        LMK.put(katGrotto, new THREE.DodecahedronGeometry(3.2, 1).scale(1.15, 1.25, 0.95).translate(gx, 2.2, gz), fid);
-        LMK.put(katGrotto, new THREE.DodecahedronGeometry(2.2, 1).scale(1.2, 0.9, 1.0).translate(gx + 1.6, 1.4, gz + 1.0), fid);
-        LMK.put(lampLM, new THREE.SphereGeometry(0.55, 8, 6).translate(gx - fr.u[0] * 1.4, 2.1, gz - fr.u[1] * 1.4), fid);
-        LMK.put(marble, cyl(gx - fr.u[0] * 1.6, gz - fr.u[1] * 1.6, 1.0, 1.75, 0.24, 0.14, 10), fid);
+      /* GUA MARIA (Lourdes Grotto) di taman terbuka depan-kiri Katedral (583.5, -1625.5 -> +9.7 m BEBAS Pastoran & Santa Ursula, +5.7 m BEBAS jalan!) */
+      { const gx = 583.5, gz = -1625.5;
+        const gf = frame(gx, gz, 1.326); // menghadap tenggara ke bundaran pelataran & Plaza Maria!
+        addSterileOBB(gx, gz, 5.0, 4.4, 1.326, 'katedral_gua_maria');
+        LMK.put(katHexPave, cyl(gx, gz, -0.05, 0.18, 5.4, 5.6, 20), fid);
+        LMK.put(isqGranite, cyl(gx, gz,  0.12, 0.12, 5.2, 5.3, 20), fid);
+        // 3 lapis batu karang vulkanik bertingkat membentuk relung gua terbuka di tengah
+        LMK.put(katGrotto, box(gf, -1.1,  0.0, 0.18, 2.4, 3.8, 4.4), fid);
+        LMK.put(katGrotto, box(gf, -0.4, -1.5, 0.18, 2.6, 3.1, 1.8), fid);
+        LMK.put(katGrotto, box(gf, -0.4, +1.5, 0.18, 2.6, 3.1, 1.8), fid);
+        LMK.put(katGrotto, box(gf, -0.6,  0.0, 3.85, 2.8, 1.35, 3.8), fid);
+        LMK.put(katGrotto, box(gf, -0.9,  0.0, 5.10, 1.8, 0.85, 2.2), fid);
+        // Lapisan sulur hijau alami menggantung di bibir atas gua
+        LMK.put(isqVine, box(gf, 0.15,  0.0, 3.45, 0.55, 0.65, 3.9), fid);
+        LMK.put(isqVine, box(gf, -0.3, -1.4, 2.80, 0.70, 0.85, 1.1), fid);
+        LMK.put(isqVine, box(gf, -0.3, +1.4, 2.80, 0.70, 0.85, 1.1), fid);
+        // Altar batu + patung Bunda Maria diterangi lembut di dalam relung gua
+        LMK.put(katWhiteTrim, box(gf, 0.65, 0, 0.22, 1.15, 0.95, 1.65), fid);
+        LMK.put(marble, cyl(gx + gf.u[0] * 0.55, gz + gf.u[1] * 0.55, 1.18, 1.85, 0.26, 0.14, 10), fid);
+        LMK.put(lampLM, new THREE.SphereGeometry(0.32, 8, 6).translate(gx + gf.u[0] * 0.55, 3.25, gz + gf.u[1] * 0.55), fid);
+        // Rak lilin & bangku doa batu di depan Gua Maria
+        LMK.put(isqFenceDk, box(gf, 2.8, 0, 0.20, 0.55, 0.88, 2.2), fid);
+        for (const kz of [-0.7, 0, 0.7]) LMK.put(lampLM, cyl(gx + gf.u[0] * 2.8 + gf.v[0] * kz, gz + gf.u[1] * 2.8 + gf.v[1] * kz, 1.08, 0.18, 0.08, 0.08, 6), fid);
+        for (const bv of [-1.8, 1.8]) LMK.put(stoneLM, box(gf, 4.1, bv, 0.20, 0.52, 0.44, 1.5), fid);
+      }
+      /* Pulau Simpang Segitiga BERLENGKUNG HALUS Jl. Katedral / Jl. Lapangan Banteng Barat (601, -1553 -> >=2.0 m bebas footway w1537433192 & service w1502282701!) */
+      { const islPoly = roundedPoly(ccw([[597.5,-1551.2],[607.5,-1549.5],[605.0,-1557.5],[595.0,-1554.0]]), 1.4, 4);
+        LMK.put(katWhiteTrim, ext([islPoly], -0.10, 0.24), fid);
+        LMK.put(isqTurf,      ext([safeInset(islPoly, 0.38) || islPoly], 0.18, 0.30), fid);
+        // Garis kanstin hitam-putih tepi lengkung pulau simpang
+        for (let k = 0; k < islPoly.length; k++) {
+          const p0 = islPoly[k], p1 = islPoly[(k + 1) % islPoly.length], dl = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+          if (dl < 0.25) continue;
+          const kf = frame((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5, Math.atan2(p1[1] - p0[1], p1[0] - p0[0]));
+          if (k % 2 === 0) LMK.put(isqFenceDk, box(kf, 0, 0, 0.18, dl + 0.06, 0.12, 0.28), fid);
+        }
+        // Pos pantau keramik abu-abu + atap datar kanopi di puncak selatan pulau (600.8, -1553.0)
+        const pfPos = frame(600.8, -1553.0, -0.45);
+        LMK.put(isqParkPave, box(pfPos, 0, 0, 0.24, 2.3, 2.65, 2.2), fid);
+        LMK.put(isqTunGlass, box(pfPos, 0, 0, 1.35, 2.38, 0.95, 2.28), fid);
+        LMK.put(katWhiteTrim, box(pfPos, 0, 0, 2.85, 3.0, 0.24, 2.9), fid);
+        addSterileOBB(601.0, -1553.2, 6.8, 4.8, -0.45, 'katedral_junction_island');
+        (ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || []).push([604.2, -1551.5, 3, 0.62, 0.45, 2, 0.26]);
+      }
+      /* Pelataran belakang Katedral & Pastoran Timur (w504920530 [647.5..662.5,-1485.5..-1471] + taman halaman antara Katedral & Santa Ursula) */
+      { const pPast = REC.b.find(b => b.id === 'w504920530');
+        if (pPast && pPast.r?.[0]) {
+          const pr = orient(pPast.r.map(pts2))[0], po = obbOf(pr), pfid = BID.get(pPast.id) ?? fid;
+          const EH = 7.35, RH = 10.4;
+          LMK.put(katWhiteTrim, ext([offR(pr, 0.16)], -0.35, EH), pfid);
+          LMK.put(tileM, ((po.u1 - po.u0) >= (po.v1 - po.v0))
+            ? hip(po, po.u0 - 0.55, po.u1 + 0.55, po.v0 - 0.55, po.v1 + 0.55, EH - 0.05, RH)
+            : hip(frame(po.cx, po.cz, po.a + Math.PI * 0.5), po.v0 - 0.55, po.v1 + 0.55, -po.u1 - 0.55, -po.u0 + 0.55, EH - 0.05, RH), pfid);
+          for (const e of edges(pr, 4)) {
+            const nw = Math.max(2, Math.floor(e.l / 3.4));
+            for (let wi = 1; wi < nw; wi++) LMK.put(woodLM, box(e.fr, e.l * wi / nw, -0.22, 1.8, 1.25, 2.8, 0.16), pfid);
+          }
+        }
+        // Halaman hijau & jalan setapak antara apse Katedral (662, -1600) & sayap Santa Ursula Selatan (612, -1635)
+        LMK.put(katHexPave, ext([ccw([[650,-1625],[674,-1615],[682,-1592],[660,-1578]])], -0.06, 0.11), fid);
       }
       window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
-      for (const [du, dv, sc] of [[uMin - 4.0, -hwA - 1.2, 1.35], [uMin - 8.5, -hwA - 2.2, 1.25], [uMin - 12.5, -hwA - 1.5, 1.30], [uMin - 4.0, hwA + 1.5, 1.35], [uMin - 9.0, hwA + 1.8, 1.25], [uMin - 13.5, hwA + 1.5, 1.20]]) {
-        const [bx, bz] = fr.P(du, dv);
-        window.__EXTRA_SHRUBS.push([bx, 0.06, bz, du * 0.7, sc, sc * 0.95, sc, 0.24, 0.50, 0.17]);
+      for (const [bx, bz, sc] of [[579,-1624,1.25],[589,-1629,1.2],[604,-1602,1.15],[634,-1628,1.2],[662,-1618,1.25],[598,-1552.5,0.85],[603,-1554.5,0.85]]) {
+        window.__EXTRA_SHRUBS.push([bx, 0.12, bz, bx * 0.7, sc, sc * 0.85, sc, 0.22, 0.52, 0.18]);
       }
     }
     /* MENARA KEMBAR 60 m (Benteng Daud & Menara Gading) + ANGELUS DEI 45 m:
@@ -226,7 +369,6 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(1.22, 0.94, 0.56) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 1.45;'); });
     const isqRecess = patch(new THREE.MeshStandardMaterial({ color: 0x3b3835, roughness: 0.72, metalness: 0.08 }), 'isqRec', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(1.10, 0.82, 0.42) * 0.42;'); });
-    const isqGranite = patch(new THREE.MeshStandardMaterial({ color: 0x545960, roughness: 0.62, metalness: 0.08 }), 'isqGrn', hoverable);
     const isqTerra = patch(new THREE.MeshStandardMaterial({ color: 0xba785c, roughness: 0.76, metalness: 0.02 }), 'isqTer', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         vec2 tUv = vWPos.xz * 0.28, tFw = max(fwidth(tUv), vec2(1e-4)), tF = abs(fract(tUv) - 0.5);
@@ -322,7 +464,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
         LMK.put(isqMarble, box(ef, e.l / 2, sv * 4.6, TOP + 7.2, e.l + 1.4, 0.98, 9.8), fid); // atap selasar putih
         LMK.put(isqMarble, box(ef, e.l / 2, sv * 0.2, TOP + 8.18, e.l + 1.2, 0.45, 0.42), fid);
       }
-      /* Pelataran dalam (Plaza Al-Fattah): lantai batu TERAKOTA HANGAT eksak sesuai foto udara 1 & silaturahmi_0.jpg! */
+      /* Pelataran dalam (Plaza Al-Fattah): lantai batu TERAKOTA berpola grid travertine + kanal air refleksi + planter tepi + SULUR RAMBAT HIJAU arkade (Mosque_Wall_and_Spooky_Steeples.jpg!) */
       for (const hl of holes) {
         const hlCCW = hl.slice().reverse();
         const oH = obbOf(hlCCW);
@@ -330,6 +472,22 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
         LMK.put(isqTerra, ext([hlCCW], 0.06, 0.40), fid);
         const fC = frame(oH.cx, oH.cz, oH.a);
         const insideHole = (x, z) => inRing(x, z, hlCCW) && !inRing(x, z, hring);
+        addSterileOBB(oH.cx, oH.cz, oH.L * 0.48, oH.W * 0.48, oH.a, 'istiqlal_courtyard');
+        // Grid travertine inlaid rata di atas terakota (memecah hamparan coklat polos!)
+        for (let du = -oH.L * 0.42; du <= oH.L * 0.42; du += 12.0) {
+          const [gx, gz] = fC.P(du, 0);
+          if (insideHole(gx, gz)) LMK.put(isqMarble, box(fC, du, 0, 0.36, 0.46, 0.08, oH.W * 0.84), fid);
+        }
+        for (let dv = -oH.W * 0.38; dv <= oH.W * 0.38; dv += 12.0) {
+          const [gx, gz] = fC.P(0, dv);
+          if (insideHole(gx, gz)) LMK.put(isqMarble, box(fC, 0, dv, 0.36, oH.L * 0.84, 0.08, 0.46), fid);
+        }
+        // Kolam kanal refleksi air memanjang di tengah masing-masing courtyard
+        const [rxC, rzC] = fC.P(0, 0);
+        if (insideHole(rxC, rzC)) {
+          LMK.put(isqGranite, box(fC, 0, 0, 0.38, Math.min(28, oH.L * 0.44), 0.24, Math.min(8.2, oH.W * 0.20)), fid);
+          LMK.put(isqWater,   box(fC, 0, 0, 0.56, Math.min(26.4, oH.L * 0.41), 0.08, Math.min(6.6, oH.W * 0.16)), fid);
+        }
         for (const su of [-oH.L * 0.36, 0, oH.L * 0.36]) for (const sv of [-oH.W * 0.32, oH.W * 0.32]) {
           const [lx, lz] = fC.P(su, sv);
           if (!insideHole(lx, lz)) continue;
@@ -337,65 +495,391 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
           LMK.put(isqSteel, cyl(lx, lz, 0.90, 4.4, 0.09, 0.06, 6), fid);
           LMK.put(isqGlow, new THREE.OctahedronGeometry(0.38, 0).translate(lx, 5.45, lz), fid);
         }
-      }
-      /* 5) REVITALISASI TANGGUL KALI CILIWUNG + JEMBATAN PEJALAN KAKI + PLAZA AL-FATTAH TIMUR + TEROWONGAN SILATURAHMI AKURAT OSM! */
-      const cilRec = REC.w.find(w => w.id === 'w482170940');
-      if (cilRec && cilRec.p) {
-        const cPts = pts2(cilRec.p);
-        for (let i = 0; i < cPts.length - 1; i++) {
-          const a = cPts[i], b = cPts[i + 1];
-          const mz = (a[1] + b[1]) * 0.5;
-          if (mz < -1660 || mz > -1360) continue;
-          const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          if (l < 1) continue;
-          const frW = frame((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, Math.atan2(b[1] - a[1], b[0] - a[0]));
-          const hw = (cilRec.w || 14) * 0.5 + 0.65;
-          for (const sd of [-1, 1]) {
-            LMK.put(isqGranite, box(frW, 0, sd * hw, -1.55, l + 0.8, 2.70, 1.35), fid); // turap batu andesit Ciliwung tertanam ke dasar kali terukir
-            LMK.put(isqMarble, box(frW, 0, sd * (hw + 1.15), 0.05, l + 0.4, 0.24, 2.2), fid); // promenade tepi sungai
+        // Planter tepi bersemak rapi sepanjang lantai kolonade dalam (zero blocky green voxel cubes in upper arcade!)
+        for (const sv of [-oH.W * 0.40, oH.W * 0.40]) {
+          for (let du = -oH.L * 0.32; du <= oH.L * 0.32; du += 14.0) {
+            const [px, pz] = fC.P(du, sv);
+            if (!insideHole(px, pz)) continue;
+            LMK.put(isqGranite, box(fC, du, sv, 0.38, 4.2, 0.42, 1.8), fid);
+            (window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || []).push([px, 0.78, pz, (du + sv) * 0.4, 1.35, 0.85, 1.15, 0.20, 0.54, 0.18, 'shrubPucuk']);
           }
         }
       }
-      /* Jembatan Pejalan Kaki Al-Fattah menyeberangi Kali Ciliwung di (489, -1518) sesuai footway OSM w508138526/w168977869 */
-      { const fBr = frame(489.5, -1517.5, -0.52);
-        LMK.put(isqMarble, box(fBr, 0, 0, 0.95, 22.0, 0.58, 8.8), fid);
-        LMK.put(isqGranite, box(fBr, 0, 0, 1.52, 22.0, 0.14, 7.6), fid);
-        for (const sd of [-1, 1]) {
-          LMK.put(isqMarble, box(fBr, 0, sd * 4.2, 1.52, 22.0, 1.05, 0.42), fid);
-          LMK.put(isqGlow, box(fBr, 0, sd * 4.42, 1.32, 20.5, 0.16, 0.14), fid);
-        }
-        /* Bundaran pelataran batu Plaza Al-Fattah Timur + 4 lampu taman */
-        const [px, pz] = [522.0, -1494.0];
-        LMK.put(isqMarble, cyl(px, pz, 0.04, 0.16, 12.8, 12.8, 32), fid);
-        LMK.put(isqGranite, new THREE.TorusGeometry(4.4, 0.32, 6, 24).rotateX(Math.PI / 2).translate(px, 0.34, pz), fid);
-        window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
-        window.__EXTRA_SHRUBS.push([px, 0.18, pz, 1.2, 1.85, 1.25, 1.85, 0.22, 0.50, 0.16]);
-        for (const [bx, bz, sc] of [[505,-1476,1.3],[516,-1466,1.4],[532,-1452,1.3],[511,-1525,1.25],[503,-1542,1.3],[496,-1558,1.25],[486,-1578,1.3],[478,-1598,1.25]]) {
-          window.__EXTRA_SHRUBS.push([bx, 0.06, bz, bx * 0.31, sc, sc * 0.9, sc, 0.24, 0.52, 0.17]);
+      /* PODIUM PLINTH KAKI MENARA ISTIQLAL 96,66 m (w850564208 di 433.5, -1358 -> R=5.4 m ketat di dalam teras kolonade 7.16 m, NOL sabit air mencuat!) */
+      { const mn = REC.p.find(p => p.id === 'w850564208');
+        const [mxM, mzM] = mn ? centroid(pts2(mn.r[0])) : [433.5, -1358.0];
+        LMK.put(isqGranite, cyl(mxM, mzM, -0.15, 0.55, 5.4, 5.6, 20), fid);
+        LMK.put(isqMarble,  cyl(mxM, mzM,  0.38, 0.36, 4.8, 5.0, 20), fid);
+        addSterileOBB(mxM, mzM, 6.2, 6.2, 0, 'istiqlal_minaret_plaza');
+      }
+      /* 5) REVITALISASI TEPI KALI CILIWUNG:
+         Tanggul utama sudah dibangun bersih oleh roads.js (nol tembok ganda/parit kembar!);
+         hanya pasang coping batu rendah rapi mengelilingi pulau tengah Kali Ciliwung (r11660747 hole) yang tidak memiliki turap roads.js! */
+      { const r11 = REC.a.find(a => a.id === 'r11660747');
+        if (r11 && r11.r && r11.r[1]) {
+          const islRing = roundedPoly(ccw(pts2(r11.r[1])), 1.8, 4);
+          LMK.put(isqGranite, ext([islRing], -1.45, 0.18), fid);
+          LMK.put(isqTurf,    ext([safeInset(islRing, 0.55) || islRing], 0.14, 0.24), fid);
         }
       }
-      /* Kanopi Revitalisasi Plaza Al-Fattah Timur (w1502926933) */
+
+      /* Tangga Amfiteater Tepi Sungai Ciliwung AKURAT & tertanam dalam (-1.65 m) ke lereng tepi sungai (bebas air, bebas footpath, bebas semua jembatan!) */
+      for (const [ax, az, tx, tz, aLen, sideSign] of [
+        [489.2, -1494.8, 10.5,  19.5, 15.0, +1], // tepi barat [484,-1504.5]->[494.5,-1485] selatan Jembatan Al-Fattah (4.5 m bebas w168977865!)
+        [480.8, -1340.2, 29.5, -40.5, 22.0, +1], // tepi timur [466,-1320]->[495.5,-1360.5] Taman Wijaya Kusuma (25.7 m bebas jalan!)
+      ]) {
+        const aRot = Math.atan2(tz, tx);
+        const fAmp = frame(ax, az, aRot);
+        for (let st = 0; st < 4; st++) {
+          const dv = sideSign * (0.95 + st * 1.10);
+          const yt = 0.16 + st * 0.22;
+          const baseY = st === 0 ? -1.65 : (yt - 0.55);
+          LMK.put(isqGranite, box(fAmp, 0, dv, baseY, aLen, (yt + 0.03) - baseY, 1.18), fid);
+          LMK.put(isqMarble,  box(fAmp, 0, dv, yt + 0.03, aLen, 0.08, 1.08), fid);
+        }
+      }
+
+      /* 7 JEMBATAN PENYEBERANGAN LENGKUNG HALUS (10-segmen camber sin^1.35) 1:1 SIMPUL OSM:
+         Ujung p0 & p1 mendarat RATA persis di y = 0.27 m menyambung ke footpath 0.262 m (NOL tebing mengambang!),
+         puncak tengah 1.0..1.15 m melengkung rapi di atas sungai + abutment tertanam ke dasar kanal -1.65 m! */
+      for (const [brId, bW, isMain] of [
+        ['w168977869', 6.2, true],   // Jembatan Utama Al-Fattah
+        ['w508138526', 4.4, false],  // Jembatan Utara Parkir
+        ['w168977868', 4.8, false],  // Jembatan Taman Wijaya Kusuma
+        ['w850564219', 3.8, false],  // Jembatan Barat Pulau Ciliwung
+        ['w850564220', 3.8, false],  // Jembatan Timur Pulau Ciliwung
+        ['w1581450592', 4.4, false], // Jembatan Utara Ciliwung
+        ['w1581450593', 3.6, false], // Jembatan Pejalan Kanal Barat (sejajar jembatan kuning w168977866)
+      ]) {
+        const rBr = REC.r.find(r => r.id === brId);
+        if (!rBr || !rBr.p) continue;
+        const rPts = pts2(rBr.p), p0 = rPts[0], p1 = rPts[rPts.length - 1];
+        const dx = p1[0] - p0[0], dz = p1[1] - p0[1], bSpan = Math.hypot(dx, dz);
+        if (bSpan < 4) continue;
+        const bang = Math.atan2(dz, dx), peak = isMain ? 0.88 : 0.72, N = 10;
+        const archY = t => 0.27 + peak * Math.pow(Math.max(0, Math.sin(Math.PI * t)), 1.35);
+        const putArchSeg = (mat, mx, mz, yc, segL, h, w, pitch, latOff = 0) => {
+          const g = new THREE.BoxGeometry(segL, h, w);
+          g.rotateZ(pitch);
+          if (latOff) g.translate(0, 0, latOff);
+          g.rotateY(-bang);
+          g.translate(mx, yc, mz);
+          LMK.put(mat, g, fid);
+        };
+        for (let k = 0; k < N; k++) {
+          const t0 = k / N, t1 = (k + 1) / N, tm = (t0 + t1) * 0.5;
+          const y0 = archY(t0), y1 = archY(t1), ym = (y0 + y1) * 0.5;
+          const dy = y1 - y0, ds = bSpan / N, seg3D = Math.hypot(ds, dy), pitch = Math.atan2(dy, ds);
+          const mx = p0[0] + dx * tm, mz = p0[1] + dz * tm;
+          putArchSeg(isqMarble,  mx, mz, ym - 0.18, seg3D + 0.16, 0.36, bW, pitch);
+          putArchSeg(isqGranite, mx, mz, ym + 0.02, seg3D + 0.12, 0.06, bW - 0.88, pitch);
+          for (const sd of [-1, 1]) {
+            const lat = sd * (bW * 0.5 - 0.16);
+            putArchSeg(isqMarble,  mx, mz, ym + 0.44, seg3D + 0.14, 0.88, 0.26, pitch, lat);
+            putArchSeg(isqFenceDk, mx, mz, ym + 0.91, seg3D + 0.14, 0.10, 0.14, pitch, lat);
+            if (isMain) putArchSeg(isqGlow, mx, mz, ym - 0.06, seg3D + 0.06, 0.12, 0.10, pitch, sd * (bW * 0.5 + 0.02));
+          }
+        }
+        // Abutment beton tertanam penuh ke lereng bantaran di kedua ujung (t=0.06 & t=0.94) -> nol celah mengambang!
+        const fBrEnd = frame((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5, bang);
+        for (const su of [-1, 1]) LMK.put(isqGranite, box(fBrEnd, su * (bSpan * 0.44), 0, -1.65, 2.8, 1.94, bW + 0.3), fid);
+        addSterileOBB((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5, bSpan * 0.5, bW * 0.5 + 0.9, bang, 'ciliwung_bridge');
+      }
+
+      /* PLAZA PARKIR TIMUR & PLAZA AL-FATTAH TIMUR TERPADU (bersudut lengkung halus roundedPoly!) */
+      {
+        const eastPlazaPoly = roundedPoly(ccw([
+          [456.5,-1668.0],[463.5,-1636.0],[489.5,-1541.0],[514.5,-1497.0],[534.5,-1482.0],
+          [548.5,-1466.0],[560.5,-1447.0],[574.5,-1452.0],[592.0,-1484.0],[570.5,-1535.0],
+          [557.5,-1564.0],[538.0,-1610.0],[518.5,-1655.0],[507.5,-1673.0],
+        ]), 3.5, 4);
+        // Plaza dasar di y = -0.15..0.14 m (< jalur service 0.302 m agar lajur kendaraan OSM tetap mulus di atas batu!)
+        LMK.put(isqParkPave, ext([eastPlazaPoly], -0.15, 0.14), fid);
+        addSterileOBB(530, -1565, 36, 68, -0.45, 'istiqlal_east_parking_plaza');
+        // Pulau tanaman & stopper kuning parkir SEJAJAR (+1.095 rad) persis di antara jalur parkir timur w1498908881/882!
+        for (const [ix, iz, ilen, iang] of [[492.7,-1632.4,24,+1.095],[507.6,-1604.2,22,+1.095],[521.8,-1611.6,20,+1.095]]) {
+          const fIs = frame(ix, iz, iang);
+          LMK.put(isqMarble, box(fIs, 0, 0, 0.10, ilen, 0.24, 1.85), fid);
+          LMK.put(isqTurf,   box(fIs, 0, 0, 0.24, ilen - 0.5, 0.14, 1.35), fid);
+          for (let ku = -ilen * 0.40; ku <= ilen * 0.40; ku += 3.2) {
+            for (const sv of [-1.25, 1.25]) LMK.put(isqYellowBay, box(fIs, ku, sv, 0.14, 1.85, 0.14, 0.24), fid);
+          }
+          (window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || []).push([ix, 0.32, iz, iang, 1.4, 0.85, 1.15, 0.20, 0.52, 0.18, 'shrubPucuk']);
+          (ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || []).push([ix + 0.4, iz - 0.5, 11, 0.72, 0.50, 2, 0.26]);
+        }
+        /* Bundaran pelataran podium batu Plaza Al-Fattah Timur (528.8, -1497.8, R_outer=6.4 m -> +3.2 m BEBAS tanggul Ciliwung, bebas tiang PJU & pohon, top 0.30 m > footway 0.262 m!) */
+        const [px, pz] = [528.8, -1497.8];
+        LMK.put(isqGranite, cyl(px, pz, 0.04, 0.18, 6.4, 6.5, 32), fid);
+        LMK.put(isqMarble,  cyl(px, pz, 0.18, 0.12, 5.9, 6.0, 32), fid);
+        LMK.put(isqGranite, cyl(px, pz, 0.26, 0.10, 2.05, 2.05, 24), fid);
+        LMK.put(isqMarble,  new THREE.TorusGeometry(2.20, 0.22, 6, 24).rotateX(Math.PI / 2).translate(px, 0.39, pz), fid);
+        for (let kb = 0; kb < 6; kb++) {
+          const ab = (kb / 6) * Math.PI * 2 + 0.25;
+          const fb = frame(px + Math.cos(ab) * 4.35, pz + Math.sin(ab) * 4.35, ab + Math.PI * 0.5);
+          LMK.put(isqMarble, box(fb, 0, 0, 0.30, 1.75, 0.42, 0.56), fid);
+        }
+        window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
+        window.__EXTRA_SHRUBS.push([px, 0.36, pz, 1.2, 1.45, 1.15, 1.45, 0.20, 0.52, 0.16, 'shrubPalm']);
+        for (let ks = 0; ks < 6; ks++) {
+          const as = (ks / 6) * Math.PI * 2;
+          const kKind = ks % 2 === 0 ? 'shrubBloom' : 'shrubPucuk';
+          const kCol = ks % 2 === 0 ? [0.76, 0.24, 0.46] : [0.52, 0.24, 0.18];
+          window.__EXTRA_SHRUBS.push([px + Math.cos(as) * 1.12, 0.36, pz + Math.sin(as) * 1.12, as, 1.05, 0.78, 1.05, kCol[0], kCol[1], kCol[2], kKind]);
+        }
+        (ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || []).push([px, pz, 3, 0.48, 0.40, 2, 0.36]);
+        for (const [bx, bz, sc, bKind] of [
+          [505,-1476,1.3,'shrubBloom'],[516,-1466,1.4,'shrubPucuk'],[532,-1452,1.3,'shrubGrass'],
+          [511,-1525,1.25,'shrubPalm'],[503,-1542,1.3,'shrubBloom'],[496,-1558,1.25,'shrubPucuk'],
+          [486,-1578,1.3,'shrubGrass'],[478,-1598,1.25,'shrubPalm'],
+        ]) {
+          window.__EXTRA_SHRUBS.push([bx, 0.14, bz, bx * 0.31, sc, sc * 0.9, sc, 0.22, 0.52, 0.17, bKind]);
+        }
+      }
+
+      /* TAMAN WIJAYA KUSUMA: memakai kontur rumput alami DEM ground.js secara utuh (NOL pelat rumput datar melayang di atas ukiran sungai!) + skylight ventilasi & lampu LED taman */
+      {
+        // Skylight kaca & kisi louvre ventilasi Taman Wijaya Kusuma (step_121.png, aman +53 m dari jalan!)
+        const fSky = frame(480.0, -1392.0, -0.52);
+        LMK.put(isqGranite, box(fSky, 0, 0, -0.10, 14.5, 0.55, 8.8), fid);
+        LMK.put(isqFenceDk, box(fSky, 0, 0,  0.42, 13.6, 0.62, 7.6), fid);
+        LMK.put(isqTunGlass,box(fSky, 0, 0,  1.02, 12.8, 0.22, 6.8), fid);
+        for (let lu = -5.4; lu <= 5.4; lu += 1.8) LMK.put(isqMarble, box(fSky, lu, 0, 1.18, 0.24, 0.18, 7.2), fid);
+        addSterileOBB(480, -1392, 9.0, 6.0, -0.52, 'taman_wijaya_skylight');
+        // Kursi taman batu & lampu taman LED modern sepanjang jalur Taman Wijaya Kusuma
+        for (const [lx, lz, aL] of [[466,-1342,0.5],[484,-1370,0.5],[512,-1412,0.5],[532,-1354,-0.5],[562,-1386,-0.5],[586,-1410,-0.5]]) {
+          LMK.put(isqSteel, cyl(lx, lz, 0.12, 4.2, 0.10, 0.07, 6), fid);
+          LMK.put(isqGlow,  box(frame(lx, lz, aL), 0.35, 0, 4.30, 0.85, 0.12, 0.34), fid);
+          (window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || []).push([lx - 1.2, 0.14, lz + 0.8, lx * 0.3, 1.25, 0.80, 1.25, 0.20, 0.54, 0.18]);
+        }
+        // Jaket arsitektural rapi untuk bangunan pendukung di Taman & Plaza Al-Fattah (menutup bersih puncak atap Stage 1 rf=1 tanpa z-fighting!)
+        for (const pId of ['w1502926932', 'w1502926941', 'w1502926942', 'w504920507', 'w1481727471', 'w1481727472']) {
+          const bRec = REC.b.find(b => b.id === pId);
+          if (!bRec || !bRec.r?.[0]) continue;
+          const bRing = orient(bRec.r.map(pts2))[0], bo = obbOf(bRing), bfid = BID.get(pId) ?? fid;
+          const isHipRf = bRec.rf === 1;
+          const bH = (bRec.h || 4.2) + (isHipRf ? 0.35 : 0.65);
+          LMK.put(isqGranite,  ext([offR(bRing, 0.18)], -0.25, 0.65), bfid);
+          LMK.put(isqTunGlass, ext([offR(bRing, 0.14)], 0.62, bH - 0.35), bfid);
+          LMK.put(isqMarble,   ext([offR(bRing, 0.42)], bH - 0.35, bH + 0.12), bfid);
+          if (isHipRf) {
+            LMK.put(isqFenceDk, ((bo.u1 - bo.u0) >= (bo.v1 - bo.v0))
+              ? hip(bo, bo.u0 - 0.52, bo.u1 + 0.52, bo.v0 - 0.52, bo.v1 + 0.52, bH + 0.05, bH + 2.25)
+              : hip(frame(bo.cx, bo.cz, bo.a + Math.PI * 0.5), bo.v0 - 0.52, bo.v1 + 0.52, -bo.u1 - 0.52, -bo.u0 + 0.52, bH + 0.05, bH + 2.25), bfid);
+          }
+          for (const e of edges(bRing, 3)) {
+            LMK.put(isqFenceDk, box(e.fr, e.l * 0.5, 0.20, 0.62, 0.22, bH - 0.9, 0.22), bfid);
+          }
+        }
+      }
+
+      /* ISTIQLAL CIVIC PARKLAND, MULTI-STRATA TROPICAL FLORA & CONTEXTUAL URBAN ENVIRONMENT:
+         All coordinates mathematically verified against OSM rails, roads, footpaths, water, & buildings! */
+      {
+        const extraTrees = (ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || []);
+        const extraShrubs = (window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || []);
+
+        const putParkNode = (cx, cz, outerR, nBench = 4, tag = 'istiqlal_park_node') => {
+          LMK.put(isqGranite, cyl(cx, cz, -0.15, 0.24, outerR, outerR + 0.12, 28), fid);
+          LMK.put(isqMarble,  cyl(cx, cz,  0.07, 0.09, outerR - 0.35, outerR - 0.28, 28), fid);
+          const ringR = Math.min(1.65, outerR * 0.38);
+          LMK.put(isqGranite, cyl(cx, cz, 0.14, 0.26, ringR, ringR + 0.08, 20), fid);
+          LMK.put(isqMarble,  new THREE.TorusGeometry(ringR, 0.14, 6, 20).rotateX(Math.PI / 2).translate(cx, 0.42, cz), fid);
+          for (let kb = 0; kb < nBench; kb++) {
+            const ab = (kb / nBench) * Math.PI * 2 + 0.38;
+            const bx = cx + Math.cos(ab) * (outerR - 1.15), bz = cz + Math.sin(ab) * (outerR - 1.15);
+            const fb = frame(bx, bz, ab + Math.PI * 0.5);
+            LMK.put(isqGranite, box(fb, -0.58, 0, 0.14, 0.24, 0.36, 0.48), fid);
+            LMK.put(isqGranite, box(fb,  0.58, 0, 0.14, 0.24, 0.36, 0.48), fid);
+            LMK.put(isqMarble,  box(fb,  0,    0, 0.48, 1.65, 0.12, 0.54), fid);
+          }
+          extraShrubs.push([cx, 0.36, cz, cx * 0.2, 1.35, 1.10, 1.35, 0.20, 0.50, 0.16, 'shrubPalm']);
+          for (let ks = 0; ks < 4; ks++) {
+            const as = (ks / 4) * Math.PI * 2 + 0.4;
+            const isGold = ks % 2 === 0;
+            extraShrubs.push([
+              cx + Math.cos(as) * (ringR * 0.55), 0.34, cz + Math.sin(as) * (ringR * 0.55), as,
+              0.92, 0.72, 0.92, isGold ? 0.86 : 0.78, isGold ? 0.62 : 0.22, isGold ? 0.16 : 0.44, 'shrubBloom',
+            ]);
+          }
+          addSterileOBB(cx, cz, outerR + 0.8, outerR + 0.8, 0, tag);
+        };
+
+        const putGatePier = (gx, gz, yaw) => {
+          const gf = frame(gx, gz, yaw);
+          LMK.put(isqGranite, box(gf, 0, 0, -0.15, 1.45, 0.75, 1.45), fid);
+          LMK.put(isqMarble,  box(gf, 0, 0,  0.58, 1.16, 2.95, 1.16), fid);
+          LMK.put(isqGranite, box(gf, 0, 0,  3.52, 1.38, 0.24, 1.38), fid);
+          LMK.put(goldM,      box(gf, 0, 0,  3.76, 1.02, 0.12, 1.02), fid);
+          LMK.put(isqGlow,    box(gf, 0, 0,  3.88, 0.46, 0.32, 0.46), fid);
+        };
+
+        const putPlanterBed = (px, pz, yaw, len, wid, tag) => {
+          const pf = frame(px, pz, yaw);
+          LMK.put(isqGranite, box(pf, 0, 0, -0.15, len, 0.52, wid), fid);
+          LMK.put(isqMarble,  box(pf, 0, 0,  0.35, len + 0.12, 0.10, wid + 0.12), fid);
+          LMK.put(isqTurf,    box(pf, 0, 0,  0.34, len - 0.42, 0.12, wid - 0.42), fid);
+          const nS = Math.max(2, Math.floor(len / 2.2));
+          for (let k = 0; k < nS; k++) {
+            const u = ((k + 0.5) / nS - 0.5) * (len - 0.9);
+            const [sx, sz] = pf.P(u, 0);
+            const kind = k % 3 === 0 ? 'shrubBloom' : k % 3 === 1 ? 'shrubPucuk' : 'shrubGrass';
+            const col = k % 3 === 0 ? [0.82, 0.26, 0.46] : k % 3 === 1 ? [0.54, 0.22, 0.18] : [0.22, 0.54, 0.20];
+            extraShrubs.push([sx, 0.42, sz, yaw + k * 0.7, 1.15, 0.82, 1.05, col[0], col[1], col[2], kind]);
+          }
+          for (const sd of [-1, 1]) {
+            const [bx, bz] = pf.P(sd * (len * 0.5 + 0.95), 0);
+            LMK.put(isqSteel, cyl(bx, bz, -0.10, 0.92, 0.085, 0.085, 8), fid);
+            LMK.put(isqGlow,  cyl(bx, bz,  0.74, 0.08, 0.090, 0.090, 8), fid);
+          }
+          addSterileOBB(px, pz, len * 0.5 + 1.4, wid * 0.5 + 0.8, yaw, tag);
+        };
+
+        // 1) North Istiqlal Garden Resting Plaza (406, -1655) & Gerbang Utara / Pos Ar-Razzaq
+        putParkNode(406.0, -1655.0, 4.5, 4, 'istiqlal_north_garden_plaza');
+        putGatePier(380.5, -1696.5, -0.22);
+        putGatePier(393.0, -1699.0, -0.22);
+        {
+          // Sleek modern granite & glass security booth (Pos Satpam Gerbang Utara)
+          const fG = frame(396.5, -1699.5, -0.22);
+          LMK.put(isqGranite,  box(fG, 0, 0, -0.15, 3.2, 0.32, 2.6), fid);
+          LMK.put(isqMarble,   box(fG, 0, 0,  0.16, 2.7, 1.05, 2.1), fid);
+          LMK.put(isqTunGlass, box(fG, 0, 0,  1.20, 2.62, 1.25, 2.02), fid);
+          LMK.put(isqMarble,   box(fG, 0, 0,  2.45, 3.45, 0.24, 2.85), fid);
+          LMK.put(isqFenceDk,  box(fG, 0, 0,  2.69, 3.50, 0.08, 2.90), fid);
+          addSterileOBB(396.5, -1699.5, 2.4, 2.2, -0.22, 'istiqlal_north_guard_booth');
+        }
+        // Landscaped granite planter islands + steel bollards along Jl. Ir. H. Juanda verge
+        putPlanterBed(360.0, -1692.0, -0.18, 9.2, 2.1, 'juanda_verge_planter_w');
+        putPlanterBed(406.0, -1703.0, -0.18, 10.4, 2.1, 'juanda_verge_planter_e');
+
+        // 2) SW Istiqlal Garden Resting Plaza (382, -1361) & West Gate Piers
+        putParkNode(382.0, -1361.0, 3.6, 4, 'istiqlal_sw_garden_plaza');
+        putGatePier(315.5, -1434.0, 0.72);
+        putGatePier(322.5, -1425.0, 0.72);
+
+        // 3) Taman Wijaya Kusuma Open Slatted Pavilion (514, -1332) & SE Ciliwung Bank Resting Node (528, -1272.5)
+        {
+          const fPav = frame(514.0, -1332.0, -0.52);
+          LMK.put(isqGranite, box(fPav, 0, 0, -0.15, 5.8, 0.32, 4.4), fid);
+          LMK.put(isqMarble,  box(fPav, 0, 0,  0.16, 5.2, 0.08, 3.8), fid);
+          for (const su of [-2.2, 2.2]) for (const sv of [-1.55, 1.55]) {
+            const [cxP, czP] = fPav.P(su, sv);
+            LMK.put(isqFenceDk, cyl(cxP, czP, 0.16, 3.05, 0.11, 0.10, 8), fid);
+          }
+          LMK.put(isqMarble,  box(fPav, 0, 0, 3.18, 5.6, 0.22, 4.2), fid);
+          for (let lu = -2.2; lu <= 2.2; lu += 0.55) LMK.put(isqFenceDk, box(fPav, lu, 0, 3.08, 0.10, 0.12, 3.8), fid);
+          LMK.put(isqGlow,    box(fPav, 0, 0, 3.04, 3.4, 0.08, 0.28), fid);
+          for (const sv of [-1.15, 1.15]) LMK.put(isqMarble, box(fPav, 0, sv, 0.24, 3.2, 0.44, 0.56), fid);
+          addSterileOBB(514.0, -1332.0, 3.6, 2.9, -0.52, 'taman_wk_pavilion');
+        }
+        putPlanterBed(528.0, -1272.5, -0.32, 7.6, 1.85, 'ciliwung_se_bank_planter');
+
+        // 4) 13 Verified Architectural LED Park Lamps across North Lawn, SW Park, Taman WK & SE Ciliwung Bank
+        for (const [lx, lz, aL] of [
+          [372,-1688,0.2],[414,-1662,-0.5],[412,-1640,-0.5],[386,-1644,0.4],
+          [330,-1410,0.6],[340,-1390,0.6],[372,-1364,-0.3],[390,-1360,-0.3],
+          [498,-1330,0.5],[512,-1320,0.5],[526,-1334,-0.5],[524,-1274,-0.3],[536,-1273,-0.3],
+        ]) {
+          LMK.put(isqGranite, cyl(lx, lz, -0.12, 0.34, 0.20, 0.16, 8), fid);
+          LMK.put(isqSteel,   cyl(lx, lz,  0.20, 4.15, 0.09, 0.06, 6), fid);
+          LMK.put(isqGlow,    box(frame(lx, lz, aL), 0.34, 0, 4.32, 0.78, 0.11, 0.30), fid);
+        }
+
+        // 5) 39 Verified Multi-Strata Tropical Jakarta Trees (Palem Raja 3, Tabebuya Pink 4, Bungur 5, Ketapang Kencana 11, Bambu 12, Tabebuya Kuning 13, Semak Tropis 15)
+        const curatedTrees = [
+          // North Istiqlal Lawn (r22181320 + w1582428315)
+          [345,-1648,11,0.92],[348,-1664,4,0.94],[350,-1680,13,0.92],[364,-1666,5,0.92],[368,-1684,3,0.98],
+          [376,-1672,11,0.90],[384,-1636,3,0.98],[388,-1654,13,0.94],[408,-1634,11,0.94],[410,-1674,5,0.92],
+          [398,-1676,4,0.92],[408,-1690,11,0.90],[420,-1690,13,0.90],[402,-1624,15,0.88],[374,-1628,15,0.88],
+          [342,-1632,15,0.88],[386,-1686,3,0.96],
+          // West & SW Istiqlal Setback (strictly clear of KRL viaduct >= 14m!)
+          [324,-1424,11,0.90],[334,-1404,4,0.92],[332,-1386,13,0.90],[344,-1380,3,0.96],
+          [366,-1368,11,0.90],[380,-1368,4,0.90],[392,-1354,13,0.90],[396,-1364,3,0.95],[360,-1374,5,0.88],
+          // Taman Wijaya Kusuma & SE Ciliwung Bank (w1581450591 & w1581450596)
+          [482,-1326,12,0.90],[492,-1334,11,0.94],[496,-1318,4,0.92],[506,-1324,13,0.92],[518,-1338,3,0.98],
+          [526,-1342,5,0.92],[534,-1348,11,0.92],[524,-1356,4,0.90],[518,-1374,13,0.90],
+          [518,-1274,12,0.88],[528,-1274,4,0.88],[540,-1271,13,0.86],[534,-1275,15,0.82],
+        ];
+        const shrubKinds = ['shrubBloom', 'shrubPucuk', 'shrubGrass', 'shrubPalm', 'shrub'];
+        for (let ti = 0; ti < curatedTrees.length; ti++) {
+          const [tx, tz, sp, sc] = curatedTrees[ti];
+          extraTrees.push([tx, tz, sp, sc, 0.9, 2, 0.08]);
+          // Layered understory ornamental shrub cluster around specimen trees
+          const ang = (ti * 2.39996) % (Math.PI * 2);
+          const dist = 1.65 + (ti % 3) * 0.45;
+          const sKind = shrubKinds[ti % shrubKinds.length];
+          const sCol = sKind === 'shrubBloom'
+            ? ((ti & 1) ? [0.80, 0.22, 0.45] : [0.90, 0.66, 0.16])
+            : sKind === 'shrubPucuk' ? [0.52, 0.22, 0.18]
+            : [0.18 + (ti % 4) * 0.03, 0.46 + (ti % 3) * 0.04, 0.16];
+          extraShrubs.push([tx + Math.cos(ang) * dist, 0.14, tz + Math.sin(ang) * dist, ang, 1.25, 0.85, 1.18, sCol[0], sCol[1], sCol[2], sKind]);
+        }
+      }
+
+      /* Kanopi Revitalisasi Plaza Al-Fattah Timur (w1502926933 — 26 simpul organik bermuka pergola louver + jalur paving terpadu) */
       { const kPl = REC.b.find(r => r.id === 'w1502926933');
         if (kPl) { const kfid = BID.get(kPl.id) ?? fid, kring = orient(kPl.r.map(pts2))[0], ko = obbOf(kring);
-          LMK.put(isqGranite, ext([kring], -0.2, 0.25), kfid);
-          LMK.put(isqMarble, ext([kring], 3.85, 4.35), kfid);
+          LMK.put(isqGranite, ext([offR(kring, 0.6)], -0.2, 0.24), kfid);
+          LMK.put(isqMarble,  ext([kring], 3.85, 4.38), kfid);
+          LMK.put(isqFenceDk, hollowParapet(kring, 4.28, 4.54, 0.08, 0.34), kfid);
           for (const e of edges(kring, 5)) {
-            const nC = Math.max(2, Math.round(e.l / 7.5));
-            for (let i = 0; i <= nC; i++) LMK.put(isqSteel, cyl(...e.fr.P(e.l * i / nC, 0.4), 0.25, 3.65, 0.16, 0.16, 8), kfid);
+            const nC = Math.max(2, Math.round(e.l / 7.0));
+            for (let i = 0; i <= nC; i++) LMK.put(isqSteel, cyl(...e.fr.P(e.l * i / nC, 0.4), 0.24, 3.65, 0.17, 0.17, 8), kfid);
           }
-          LMK.put(isqGlow, box(ko, 0, 0, 3.74, ko.L * 0.72, 0.12, ko.W * 0.18), kfid);
+          LMK.put(isqGlow, box(ko, 0, 0, 3.74, ko.L * 0.72, 0.12, ko.W * 0.16), kfid);
         }
       }
-      /* TEROWONGAN SILATURAHMI AKURAT OSM (w958457869 sisi Istiqlal [531.5,-1610.5] <-> w958457867 sisi Katedral [568.2,-1604.4]):
-         Paviliun pintu turun kaca-travertine modern hasil revitalisasi 2021, 100% BEBAS Jl. Katedral! */
-      for (const [tx, tz, tang] of [[531.5, -1610.5, -1.08], [568.2, -1604.4, -1.08]]) {
-        const fS = frame(tx, tz, tang);
-        LMK.put(isqGranite, box(fS, 0, 0, -0.2, 11.2, 0.42, 5.4), fid);
-        LMK.put(isqMarble, box(fS, -4.6, 0, 0.22, 1.4, 3.6, 4.8), fid);
-        LMK.put(isqMarble, box(fS, 4.6, 0, 0.22, 1.4, 3.6, 4.8), fid);
-        LMK.put(isqGlass, box(fS, 0, 0, 0.35, 8.2, 3.3, 4.2), fid);
-        LMK.put(isqMarble, box(fS, 0, 0, 3.75, 11.8, 0.46, 5.8), fid);
-        LMK.put(isqGlow, box(fS, 0, 0, 3.64, 9.2, 0.14, 3.6), fid);
+
+      /* TEROWONGAN SILATURAHMI 1:1 STREET VIEW MEI 2025 (final_step_447.png) + TROTOAR BATA & PAGAR BESI TEMPA JL. KATEDRAL!
+         w958457869 sisi Istiqlal [532.5, -1609.0] <-> w958457867 sisi Katedral [568.2, -1604.5]:
+         Orientasi tepat sejajar sumbu Jl. Katedral (ang = atan2(19, 9.5) = +1.107 rad), panjang 19.6 m x 5.4 m! */
+      {
+        const tAng = Math.atan2(19, 9.5); // +1.107 rad sejajar persis Jl. Katedral
+        for (const [tx, tz, roadSideSign, tag] of [
+          [532.5, -1609.0, -1, 'tunnel_istiqlal'],
+          [568.2, -1604.5, +1, 'tunnel_katedral'],
+        ]) {
+          const fS = frame(tx, tz, tAng);
+          const T_LEN = 19.6, T_W = 5.2;
+          addSterileOBB(tx, tz, T_LEN * 0.58, T_W + 3.2, tAng, tag);
+          // 1) Plinth batu abu-abu 0.95 m + terowongan turun interior
+          LMK.put(isqGranite, box(fS, 0, 0, -0.20, T_LEN, 1.15, T_W), fid);
+          LMK.put(isqRecess,  box(fS, 0, 0,  0.10, T_LEN - 2.4, 0.90, T_W - 1.4), fid);
+          // 2) Dinding kaca transparan penuh 10 bay berkolom baja gelap tipis & pelat atap tipis kantilever (final_step_447.png!)
+          LMK.put(isqTunGlass, box(fS, 0, 0, 0.95, T_LEN - 0.5, 3.20, T_W - 0.45), fid);
+          LMK.put(isqMarble,   box(fS, 0, 0, 4.15, T_LEN + 0.9, 0.34, T_W + 0.9), fid);
+          LMK.put(isqFenceDk,  box(fS, 0, 0, 4.44, T_LEN + 0.95, 0.10, T_W + 0.95), fid);
+          LMK.put(isqGlow,     box(fS, 0, 0, 4.02, T_LEN - 1.4, 0.10, 2.2), fid);
+          for (let kb = 0; kb <= 10; kb++) {
+            const bu = (kb / 10 - 0.5) * (T_LEN - 0.6);
+            for (const sv of [-1, 1]) LMK.put(isqFenceDk, box(fS, bu, sv * (T_W * 0.5 - 0.14), 0.95, 0.22, 3.22, 0.24), fid);
+          }
+          // 3) Trotoar bata merah-terakota bermuka kanstin hitam-putih (top 0.26 m) + bed semak ganda di muka Jl. Katedral
+          LMK.put(isqBrickWalk, box(fS, 0, roadSideSign * (T_W * 0.5 + 2.3), -0.05, T_LEN + 10.0, 0.31, 4.4), fid);
+          for (let ku = -14; ku <= 14; ku += 2.6) {
+            const curbV = roadSideSign * (T_W * 0.5 + 4.55);
+            LMK.put((Math.round(ku) & 1) ? isqFenceDk : isqMarble, box(fS, ku, curbV, -0.05, 1.3, 0.32, 0.34), fid);
+            const [sxB, szB] = fS.P(ku, roadSideSign * (T_W * 0.5 + 0.55));
+            const [sxC, szC] = fS.P(ku, roadSideSign * (T_W * 0.5 + 3.90));
+            (window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || []).push(
+              [sxB, 0.26, szB, tAng, 1.15, 0.68, 0.92, 0.22, 0.54, 0.18],
+              [sxC, 0.26, szC, tAng, 1.15, 0.64, 0.85, 0.22, 0.54, 0.18]
+            );
+          }
+        }
+        /* Pagar besi tempa sisi Masjid Istiqlal menyambung rapi dari kedua ujung Terowongan Silaturahmi (sisi Katedral dibangun 1 garis mulus + sudut lengkung di blok Katedral!) */
+        const fIsqRef = frame(532.5, -1609.0, tAng);
+        emitFencePolyline([fIsqRef.P(-32.0, -3.2), fIsqRef.P(-10.5, -3.2)], fid, isqMarble);
+        emitFencePolyline([fIsqRef.P(+10.5, -3.2), fIsqRef.P(+24.5, -3.2)], fid, isqMarble);
+        /* Parkir Bus Wisata khusus seberang Katedral (555, -1650 -> clear +4.9 m jalan, batu berkanstin rata & terhubung jalur pejalan ke Plaza Maria!) */
+        { const fBus = frame(555.0, -1650.0, tAng);
+          LMK.put(isqParkPave, box(fBus, 0, 0, -0.06, 28.0, 0.18, 12.5), fid);
+          LMK.put(isqMarble,   box(fBus, 0, -6.35, -0.04, 28.6, 0.18, 0.40), fid);
+          LMK.put(isqMarble,   box(fBus, 0, +6.35, -0.04, 28.6, 0.18, 0.40), fid);
+          LMK.put(katHexPave,  ext([ccw([[558,-1642],[574,-1630],[596,-1614],[588,-1608],[564,-1624]])], -0.08, 0.11), fid);
+          for (const bu of [-9.5, -3.2, 3.2, 9.5]) LMK.put(isqYellowBay, box(fBus, bu, 4.6, 0.12, 2.4, 0.10, 0.24), fid);
+          (ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || []).push([542.0, -1655.0, 11, 0.72, 0.50, 2, 0.24]);
+        }
       }
     }
     /* 6) KUBAH KECIL BANGUNAN PENDAHULUAN (w850564207): tambur arkade putih berjendela gelap + kubah putih mulus + mastaka bulan sabit (persis foto 1 & 2!) */

@@ -1277,7 +1277,7 @@ export function initPejambonRspadKkp(ctx) {
       for (let i = 0; i < rg.length; i++) {
         const a = rg[i], b = rg[(i + 1) % rg.length];
         const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
-        if (mx < 430 || mx > 1176 || mz < -1280 || mz > -410) continue;
+        if (mx < 430 || mx > 1176 || mz < -1195 || mz > -410) continue;
         const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
         if (len < 1.8) continue;
         const tx = dx / len, tz = dz / len;
@@ -1307,7 +1307,7 @@ export function initPejambonRspadKkp(ctx) {
           const [txP, tzP] = eFr.P(u, outS * 3.2);
           if (treeSpotClear(txP, tzP, 2.4, 2.2, 1.4)) {
             ctx.state.EXTRA_TREES.push([txP, tzP, ((i + s) % 3 === 0 ? 11 : 3), 0.85 + ((i * 7 + s * 3) % 5) * 0.07, 1.0, 2]);
-            window.__EXTRA_SHRUBS.push([txP + nx * 0.8, tzP + nz * 0.8, 0.95]);
+            window.__EXTRA_SHRUBS.push([txP + nx * 0.8, 0.14, tzP + nz * 0.8, (i + s) * 0.7, 1.15, 0.82, 1.05, 0.18, 0.46, 0.16, 'shrub']);
           }
         }
       }
@@ -1464,11 +1464,11 @@ export function initPejambonRspadKkp(ctx) {
       putGardenLantern(lx1, lz1);
       putGardenLantern(lx2, lz2);
       // Resort palms & lush tropical canopy clusters strictly clear of Borobudur Olympic pool & courts!
-      for (const [du, dv, sp] of [[-ow * 0.34, 0.5, 9], [ow * 0.32, -0.5, 9], [0, -od * 0.30, 11]]) {
+      for (const [du, dv, sp] of [[-ow * 0.34, 0.5, 3], [ow * 0.32, -0.5, 3], [0, -od * 0.30, 11]]) {
         const [tx, tz] = ofr.P(du, dv);
         if (treeSpotClear(tx, tz, 2.6, 2.2, 1.8)) {
           ctx.state.EXTRA_TREES.push([tx, tz, sp, 0.96, 1.0, 2]);
-          window.__EXTRA_SHRUBS.push([tx + 1.1, tz - 0.9, 0.95]);
+          window.__EXTRA_SHRUBS.push([tx + 1.1, 0.14, tz - 0.9, oyaw + du * 0.2, 1.15, 0.85, 1.10, 0.20, 0.48, 0.17, 'shrubBloom']);
         }
       }
     }
@@ -1568,11 +1568,11 @@ export function initPejambonRspadKkp(ctx) {
         if (!treeSpotClear(jx, jz, 3.0, 2.6, 2.2)) continue;
         // Royal palms along formal Jl. Medan Merdeka Timur & Gedung Pancasila / Graha Pertamina frontages; rich Angsana/Mahoni elsewhere
         const isFormal = (jx < 525) || (jx > 600 && jx < 710 && jz < -950 && jz > -1080);
-        const kind = isFormal ? 9 : (((Math.abs(x + z) / 18) | 0) % 3 === 0 ? 11 : 3);
+        const kind = isFormal ? 3 : (((Math.abs(x + z) / 18) | 0) % 3 === 0 ? 11 : 7);
         const sc = isFormal ? (0.95 + ((x + z) & 3) * 0.06) : (0.88 + ((x * 3 + z) & 3) * 0.08);
         ctx.state.EXTRA_TREES.push([jx, jz, kind, sc, 1.0, 2]);
         if (((x * 7 + z * 3) & 3) === 0) {
-          window.__EXTRA_SHRUBS.push([jx + 1.4, jz - 1.1, 0.92]);
+          window.__EXTRA_SHRUBS.push([jx + 1.4, 0.14, jz - 1.1, (jx + jz) * 0.31, 1.15, 0.80, 1.08, 0.18, 0.45, 0.16, ((x + z) & 1) ? 'shrub' : 'shrubGrass']);
         }
       }
     }
