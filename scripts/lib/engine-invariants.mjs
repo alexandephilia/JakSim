@@ -123,3 +123,27 @@ export function checkPatchKeyBudget(fileMap, maxUniqueKeys = 40) {
   }
   return { count: patchKeys.size, keys: patchKeys, findings };
 }
+
+const TEMP_SCREENSHOT_DIRS = /^(?:\.dev|tmp|scratch|\.playwright-mcp|playwright-report|test-results)\//i;
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
+
+/**
+ * Rule 8: Zero stray verification/test screenshots left behind in the workspace after testing.
+ * Flags any image files at repo root (`foo.png`) or inside temp capture dirs (`.dev/`, `tmp/`,
+ * `scratch/`, `.playwright-mcp/`, `playwright-report/`, `test-results/`). Curated assets in
+ * `docs/screenshots/` and `public/` are never flagged.
+ */
+export function checkNoStrayTestScreenshots(relPaths) {
+  const stray = [];
+  for (const raw of (relPaths || [])) {
+    const norm = String(raw).replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!IMAGE_EXT_RE.test(norm)) continue;
+    const isRootImage = !norm.includes('/');
+    if (isRootImage || TEMP_SCREENSHOT_DIRS.test(norm)) {
+      stray.push(norm);
+    }
+  }
+  if (!stray.length) return [];
+  const preview = stray.slice(0, 8).join(', ') + (stray.length > 8 ? ` (+${stray.length - 8} more)` : '');
+  return [`[CLEAN-TEST-SCREENSHOTS] Found ${stray.length} leftover test screenshot(s) in workspace; delete after testing: ${preview}`];
+}

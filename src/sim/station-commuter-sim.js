@@ -19,7 +19,7 @@ import * as THREE from 'three';
  *     - Banjir Kanal Barat promenade walkers + orange-uniform UPK Badan Air river crew
  */
 export function initStationCommuterSim(ctx) {
-  const { scene, patch, CAM, SLAB_CLIP } = ctx;
+  const { CAM } = ctx;
 
   let _s = 3917241;
   const rnd = () => { _s = (_s * 1664525 + 1013904223) >>> 0; return _s / 4294967296; };
@@ -334,53 +334,15 @@ export function initStationCommuterSim(ctx) {
 
   const N = AGENTS.length;
 
-  /* ---- 5 Articulated Zero-GC InstancedMeshes (Slab-Clipped & Crisp at Zoom 1.4..6.0) ---- */
-  const gTorso = new THREE.BoxGeometry(0.42, 0.62, 0.24);
-  const gHead  = new THREE.SphereGeometry(0.16, 8, 6);
-  const gLeg   = new THREE.BoxGeometry(0.14, 0.64, 0.16);
-  const gBag   = new THREE.BoxGeometry(0.14, 0.36, 0.26);
-
-  const npcMat = patch(new THREE.MeshStandardMaterial({
-    color: 0xffffff, roughness: 0.68, metalness: 0.04, clippingPlanes: SLAB_CLIP,
-  }), 'senNpcMat');
-  const imTorso = new THREE.InstancedMesh(gTorso, npcMat, N);
-  const imHead  = new THREE.InstancedMesh(gHead,  npcMat, N);
-  const imLegL  = new THREE.InstancedMesh(gLeg,   npcMat, N);
-  const imLegR  = new THREE.InstancedMesh(gLeg,   npcMat, N);
-  const imBag   = new THREE.InstancedMesh(gBag,   npcMat, N);
-
-  const group = new THREE.Group();
-  group.name = 'StationCommuterLifeNPCs';
-  for (const im of [imTorso, imHead, imLegL, imLegR, imBag]) {
-    im.frustumCulled = false;
-    im.castShadow = false;
-    im.receiveShadow = true;
-    group.add(im);
-  }
-  scene.add(group);
-
-  const col = new THREE.Color();
+  /* Pre-convert hex shirt colors to linear sRGB floats ONCE at init (ZERO per-frame Color allocations, ZERO extra InstancedMesh draw calls!) */
+  const _tmpCol = new THREE.Color();
   for (let i = 0; i < N; i++) {
     const a = AGENTS[i];
-    imTorso.setColorAt(i, col.setHex(a.shirt));
-    imHead.setColorAt(i,  col.setHex(a.skin));
-    imLegL.setColorAt(i,  col.setHex(a.pants));
-    imLegR.setColorAt(i,  col.setHex(a.pants));
-    imBag.setColorAt(i,   col.setHex(a.bag || 0x1e232c));
-  }
-  for (const im of [imTorso, imHead, imLegL, imLegR, imBag]) {
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    _tmpCol.setHex(a.shirt);
+    a.r = _tmpCol.r; a.g = _tmpCol.g; a.b = _tmpCol.b;
   }
 
-  /* Zero-GC Pre-Allocated Scratch Math */
-  const _m = new THREE.Matrix4();
-  const _q = new THREE.Quaternion();
-  const _p = new THREE.Vector3();
-  const _sc = new THREE.Vector3();
-  const _e = new THREE.Euler(0, 0, 0, 'YXZ');
-  const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const _openTrains = [];
-
   let ticks = 0;
   let _acc = 0;
 
@@ -395,61 +357,22 @@ export function initStationCommuterSim(ctx) {
   };
   window.__stationCommuterAudit = audit;
 
-  function poseHuman(idx, x, y0, z, yaw, stride, lean, sc, hasBag) {
-    const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
-    /* Torso */
-    _e.set(lean, yaw, 0); _q.setFromEuler(_e);
-    _p.set(x, y0 + 0.94 * sc, z); _sc.set(sc, sc, sc);
-    _m.compose(_p, _q, _sc);
-    imTorso.setMatrixAt(idx, _m);
-    /* Head */
-    _e.set(0, yaw, 0); _q.setFromEuler(_e);
-    _p.set(x + sinY * lean * 0.25, y0 + 1.44 * sc, z + cosY * lean * 0.25);
-    _m.compose(_p, _q, _sc);
-    imHead.setMatrixAt(idx, _m);
-    /* Legs */
-    const hipOff = 0.12 * sc;
-    _e.set(stride, yaw, 0); _q.setFromEuler(_e);
-    _p.set(x + cosY * hipOff, y0 + 0.34 * sc, z - sinY * hipOff);
-    _m.compose(_p, _q, _sc);
-    imLegL.setMatrixAt(idx, _m);
-
-    _e.set(-stride, yaw, 0); _q.setFromEuler(_e);
-    _p.set(x - cosY * hipOff, y0 + 0.34 * sc, z + sinY * hipOff);
-    _m.compose(_p, _q, _sc);
-    imLegR.setMatrixAt(idx, _m);
-
-    /* Commuter backpack / sling bag */
-    if (hasBag) {
-      const bagOff = -0.18 * sc;
-      _e.set(lean, yaw, 0); _q.setFromEuler(_e);
-      _p.set(x + sinY * bagOff, y0 + 0.96 * sc, z + cosY * bagOff);
-      _m.compose(_p, _q, _sc);
-      imBag.setMatrixAt(idx, _m);
-    } else {
-      imBag.setMatrixAt(idx, _zero);
-    }
-  }
-
-  function hideHuman(idx) {
-    imTorso.setMatrixAt(idx, _zero);
-    imHead.setMatrixAt(idx,  _zero);
-    imLegL.setMatrixAt(idx,  _zero);
-    imLegR.setMatrixAt(idx,  _zero);
-    imBag.setMatrixAt(idx,   _zero);
-  }
-
   function stepStationCommuters(dt, hour, t) {
+    const extraPeds = ctx.extraPeds;
+    if (!extraPeds) return;
     const zoom = CAM && CAM.cur ? (CAM.cur.zZoom ?? CAM.cur.zoom ?? 2.0) : 2.0;
-    const visible = zoom > 0.34;
-    group.visible = visible;
-    if (!visible) return;
+    if (zoom <= 0.85) {
+      extraPeds.begin('station', N + 8);
+      return;
+    }
 
     _acc += dt;
     if (_acc < 0.028 && ticks > 2) return;
     const stepDt = Math.min(0.12, _acc || dt);
     _acc = 0;
     ticks++;
+
+    const slotBuf = extraPeds.begin('station', N + 8);
 
     /* Gather all currently door-open trains across EVERY station on the map! */
     const TRAINS = ctx.TRAINS || [];
@@ -466,10 +389,8 @@ export function initStationCommuterSim(ctx) {
     let nBoard = 0, nAlight = 0;
     const isLateNight = hour >= 23.4 || hour < 4.5;
 
-    /* 1) Update dynamic all-station boarding / alighting pool */
-    if (_openTrains.length === 0) {
-      for (let i = 0; i < N_DOOR_PAX; i++) hideHuman(doorStartIdx + i);
-    } else {
+    /* 1) Update dynamic all-station boarding / alighting pool -> rendered inside the ONE real detailed 12-joint pedMesh! */
+    if (_openTrains.length > 0) {
       for (let i = 0; i < N_DOOR_PAX; i++) {
         const idx = doorStartIdx + i;
         const a = AGENTS[idx];
@@ -482,13 +403,9 @@ export function initStationCommuterSim(ctx) {
         const dwellFrac = Math.min(1, Math.max(0, (dwellTot - T.dwell) / dwellTot));
 
         if (a.role === 'alight') {
-          /* Alighting wave (dwellFrac 0.05..0.58): step physically OUT of open doorway onto platform & stroll away */
           const t0 = 0.05 + a.rank * 0.075;
           const u = (dwellFrac - t0) / 0.36;
-          if (u <= 0 || u >= 1.15) {
-            hideHuman(idx);
-            continue;
-          }
+          if (u <= 0 || u >= 1.15) continue;
           nAlight++;
           const uStep = Math.min(1, u / 0.42);
           const uWalk = Math.max(0, (u - 0.38) / 0.77);
@@ -498,57 +415,38 @@ export function initStationCommuterSim(ctx) {
           const pz = dz + nz * dOut + tz * dTang;
           const vx = u < 0.40 ? nx : tx * a.sideSign;
           const vz = u < 0.40 ? nz : tz * a.sideSign;
-          const yaw = Math.atan2(vx, vz);
-          const ph = t * 7.8 + a.phase;
-          const stride = Math.sin(ph) * 0.45;
-          const bob = Math.abs(Math.sin(ph)) * 0.045;
-          const scFade = u < 0.12 ? (u / 0.12) : u > 0.98 ? Math.max(0, (1.15 - u) / 0.17) : 1.0;
-          poseHuman(idx, px, dy + bob, pz, yaw, stride, 0.05, a.scale * scFade, !!a.bag);
+          extraPeds.push(slotBuf, px, dy, pz, Math.atan2(-vz, vx), 1, 0, a.phase, a.r, a.g, a.b, a.scale);
         } else {
-          /* Boarding wave: wait politely beside door while alighting finishes, then step INTO open cabin (dwellFrac 0.42..0.90) */
           const tGo = 0.42 + a.rank * 0.085;
           const u = (dwellFrac - tGo) / 0.30;
-          if (u >= 1.0) {
-            /* Already boarded inside the train cabin! */
-            hideHuman(idx);
-            continue;
-          }
+          if (u >= 1.0) continue;
           nBoard++;
-          let dOut, dTang, vx, vz, stride = 0, bob = 0, scFade = 1.0;
+          let dOut, dTang, vx, vz, mv = 0, actM = 4;
           if (u <= 0) {
-            /* Waiting neatly in side queue beside open door ("Dahulukan penumpang turun") */
             dOut = 1.62 + a.rank * 0.24;
             dTang = a.sideSign * (1.05 + a.rank * 0.42) + a.tangJitter * 0.25;
             vx = -nx; vz = -nz;
-            stride = Math.sin(t * 2.2 + a.phase) * 0.05;
           } else {
-            /* Walking briskly into the open doorway & vanishing inside cabin */
             const sm = u * u * (3 - 2 * u);
             dOut = (1.62 + a.rank * 0.24) * (1 - sm) + (-0.42) * sm;
             dTang = (a.sideSign * (1.05 + a.rank * 0.42)) * Math.max(0, 1 - u * 1.65);
             vx = -nx * 0.85 - tx * a.sideSign * Math.max(0, 0.55 - u);
             vz = -nz * 0.85 - tz * a.sideSign * Math.max(0, 0.55 - u);
-            const ph = t * 8.2 + a.phase;
-            stride = Math.sin(ph) * 0.46;
-            bob = Math.abs(Math.sin(ph)) * 0.045;
-            scFade = u > 0.82 ? Math.max(0, (1.0 - u) / 0.18) : 1.0;
+            mv = 1; actM = 0;
           }
           const px = dx + nx * dOut + tx * dTang;
           const pz = dz + nz * dOut + tz * dTang;
-          poseHuman(idx, px, dy + bob, pz, Math.atan2(vx, vz), stride, u > 0 ? 0.06 : 0, a.scale * scFade, !!a.bag);
+          extraPeds.push(slotBuf, px, dy, pz, Math.atan2(-vz, vx), mv, actM, a.phase, a.r, a.g, a.b, a.scale);
         }
       }
     }
 
-    /* 2) Update all static-route walkers & stationed commuters (Tanah Abang + Other Stations + BKB) */
+    /* 2) Update all static-route walkers & stationed commuters (Tanah Abang + Other Stations + BKB) -> single real pedMesh! */
     for (let i = doorStartIdx + N_DOOR_PAX; i < N; i++) {
       const a = AGENTS[i];
-      if (isLateNight && a.kind !== 'ta_staff' && (i % 3 !== 0)) {
-        hideHuman(i);
-        continue;
-      }
+      if (isLateNight && a.kind !== 'ta_staff' && (i % 3 !== 0)) continue;
 
-      let stride = 0, bob = 0, lean = 0, scMul = 1.0;
+      let mv = 0, actM = 0, pedYaw = Math.atan2(-Math.cos(a.yaw), Math.sin(a.yaw));
       if (a.segs) {
         a.dist += a.dir * a.speed * stepDt;
         if (a.dist >= a.totalLen) { a.dist = a.totalLen; a.dir = -1; }
@@ -560,36 +458,24 @@ export function initStationCommuterSim(ctx) {
         const f = (a.dist - seg.s0) / seg.len;
         a.x = seg.x0 + seg.dx * f;
         a.z = seg.z0 + seg.dz * f;
-        a.yaw = Math.atan2(seg.dx * a.dir, seg.dz * a.dir);
-        const ph = t * (a.kind === 'ta_platform' ? 5.6 : 7.2) + a.phase;
-        stride = Math.sin(ph) * 0.42;
-        bob = Math.abs(Math.sin(ph)) * 0.045;
-        lean = 0.04;
-        /* Smooth fade when physically entering inside the Rotunda glass lobby doors! */
-        if (a.rotundaY) {
-          const rRot = Math.hypot(a.x - ROT_X, a.z - ROT_Z);
-          if (rRot < ROT_R - 0.2) scMul = Math.max(0.05, (rRot - (ROT_R - 2.6)) / 2.4);
-        }
+        if (a.rotundaY && Math.hypot(a.x - ROT_X, a.z - ROT_Z) < ROT_R - 0.6) continue;
+        pedYaw = Math.atan2(-seg.dz * a.dir, seg.dx * a.dir);
+        mv = 1;
       } else {
         const ph = t * a.speed + a.phase;
         a.x = a.x0 + Math.cos(ph) * a.radius;
         a.z = a.z0 + Math.sin(ph * 0.84) * a.radius;
         if (a.radius > 0.42) {
-          a.yaw = Math.atan2(-Math.sin(ph), Math.cos(ph * 0.84) * 0.84);
-          stride = Math.sin(t * 3.6 + a.phase) * 0.16;
-          bob = Math.abs(Math.sin(t * 3.6 + a.phase)) * 0.018;
+          pedYaw = Math.atan2(-Math.cos(ph * 0.84) * 0.84, -Math.sin(ph));
+          mv = 1;
+        } else {
+          actM = (i % 3 === 0) ? 2 : (i % 3 === 1) ? 1 : 4;
         }
       }
 
-      const y0 = (a.rotundaY ? rotundaFloorY(a.x, a.z) : a.yBase) + bob;
-      poseHuman(i, a.x, y0, a.z, a.yaw, stride, lean, a.scale * scMul, !!a.bag);
+      const y0 = a.rotundaY ? rotundaFloorY(a.x, a.z) : a.yBase;
+      extraPeds.push(slotBuf, a.x, y0, a.z, pedYaw, mv, actM, a.phase, a.r, a.g, a.b, a.scale);
     }
-
-    imTorso.instanceMatrix.needsUpdate = true;
-    imHead.instanceMatrix.needsUpdate = true;
-    imLegL.instanceMatrix.needsUpdate = true;
-    imLegR.instanceMatrix.needsUpdate = true;
-    imBag.instanceMatrix.needsUpdate = true;
 
     audit.openDoorTrains = _openTrains.length;
     audit.activeBoarding = nBoard;

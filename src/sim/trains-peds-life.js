@@ -1454,6 +1454,14 @@ const JAK_HUBS = [
   { name: 'Halte Grogol Reformasi',   p: toXZ(106.78820, -6.16727), r: 180, w: 7.6, stand: 56 },
   { name: 'Grand Tropic & Dukcapil',  p: toXZ(106.78817, -6.17146), r: 190, w: 5.2, stand: 34 },
   { name: 'Tribeca Park & Central Park Mall', p: [-4102, -702], r: 175, w: 9.6, stand: 92 },
+  { name: 'Laguna Drop-Off & APL Tower Plaza', p: [-4006, -834], r: 135, w: 9.2, stand: 72 },
+  { name: 'Eco Skywalk & Podomoro Avenue Link', p: [-4074, -882], r: 125, w: 8.8, stand: 62 },
+  { name: 'Central Park 2 & Neo Soho Lobby', p: [-4120, -962], r: 155, w: 9.4, stand: 78 },
+  { name: 'Halte Tanjung Duren & JPO Central Park', p: [-3952, -918], r: 145, w: 8.4, stand: 64 },
+  { name: 'Hublife & Mall Taman Anggrek Connector', p: [-3935, -445], r: 155, w: 8.6, stand: 64 },
+  { name: 'Komplek RRI & Masjid An Nur', p: [-4155, -448], r: 135, w: 7.4, stand: 46 },
+  { name: 'Masjid Al Munawaroh & Jl. Tanjung Duren Timur I', p: [-4140, -275], r: 165, w: 8.0, stand: 58 },
+  { name: 'Kantor Lurah Tanjung Duren Selatan', p: [-4395, -265], r: 135, w: 6.8, stand: 42 },
   { name: 'Garden Shopping Arcade & Royal Mediterania', p: [-4192, -756], r: 195, w: 8.2, stand: 74 },
   { name: 'Mediterania Garden 1 & 2 Promenade', p: [-4326, -880], r: 190, w: 6.4, stand: 52 },
   { name: 'Gondangdia',     p: toXZ(106.83260, -6.18600),  r: 120, w: 4.2, stand: 22 },
@@ -1975,10 +1983,37 @@ for (let i = 0; i < PEDS.length; i++) {
 let _pedStepId = 0;
 
 const NPT = PEDS.length;
-const pedMesh = new THREE.InstancedMesh(pedGeo, pedMat, Math.max(1, NPT)); pedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-const pedAttr = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, NPT) * 4), 4); pedAttr.setUsage(THREE.DynamicDrawUsage); pedMesh.geometry.setAttribute('aPed', pedAttr);
+const EXTRA_PED_CAP = 512;
+const MAX_PEDS = Math.max(1, NPT + EXTRA_PED_CAP);
+const pedMesh = new THREE.InstancedMesh(pedGeo, pedMat, MAX_PEDS); pedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const pedAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PEDS * 4), 4); pedAttr.setUsage(THREE.DynamicDrawUsage); pedMesh.geometry.setAttribute('aPed', pedAttr);
 PEDS.forEach((p, i) => pedMesh.setColorAt(i, p.col)); if (pedMesh.instanceColor) pedMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
 pedMesh.castShadow = true; pedMesh.userData.dyn = true; pedMesh.receiveShadow = true; pedMesh.frustumCulled = false; pedMesh.layers.set(1); scene.add(pedMesh);
+
+/* Zero-GC shared channel so station commuters & SPBU staff render inside the EXACT SAME single detailed 12-joint pedMesh (0 extra draw calls, 0 low-poly fake humans!) */
+const _extraPedGroups = new Map();
+const _extraPedCol = new THREE.Color();
+const extraPeds = {
+  begin(tag, cap = 256) {
+    let g = _extraPedGroups.get(tag);
+    if (!g) {
+      g = { cap, count: 0, data: new Float32Array(cap * 11), scale: new Float32Array(cap) };
+      _extraPedGroups.set(tag, g);
+    }
+    g.count = 0;
+    return g;
+  },
+  push(g, x, y, z, yaw, mv, actMode, phase, r, gr, b, scale = 1.0) {
+    if (!g || g.count >= g.cap) return;
+    const idx = g.count++;
+    const o = idx * 11;
+    const d = g.data;
+    d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = yaw;
+    d[o + 4] = mv; d[o + 5] = 0; d[o + 6] = actMode; d[o + 7] = phase;
+    d[o + 8] = r; d[o + 9] = gr; d[o + 10] = b;
+    g.scale[idx] = scale;
+  },
+};
 
 /* Payung pejalan kaki saat hujan lokal */
 const umbGeo = (() => {
@@ -2439,6 +2474,28 @@ function stepPeds(dt) {
     }
   }
   if (writeReal) {
+    /* Pack frustum-visible station commuters & SPBU attendants into the exact same single detailed 12-joint pedMesh draw call */
+    for (const g of _extraPedGroups.values()) {
+      const d = g.data;
+      const scArr = g.scale;
+      for (let i = 0; i < g.count && vis < MAX_PEDS; i++) {
+        const o = i * 11;
+        const ex = d[o], ey = d[o + 1], ez = d[o + 2];
+        if (!inView(ex, ez, 36)) continue;
+        Q.setFromAxisAngle(Y, d[o + 3]);
+        const k = vis++;
+        P.set(ex, ey, ez);
+        S.setScalar(1.05 * scArr[i]);
+        M.compose(P, Q, S);
+        pedMesh.setMatrixAt(k, M);
+        _extraPedCol.setRGB(d[o + 8], d[o + 9], d[o + 10]);
+        pedMesh.setColorAt(k, _extraPedCol);
+        pedAttr.array[k * 4] = d[o + 7];
+        pedAttr.array[k * 4 + 1] = d[o + 4];
+        pedAttr.array[k * 4 + 2] = d[o + 5];
+        pedAttr.array[k * 4 + 3] = d[o + 6];
+      }
+    }
     pedMesh.count = vis;
     if (vis > 0) { _uploadRange(pedMesh.instanceMatrix, vis); _uploadRange(pedAttr, vis); if (pedMesh.instanceColor) _uploadRange(pedMesh.instanceColor, vis); }
     umbMesh.visible = nUmb > 0 && CAM.cur.zoom > 0.88; umbMesh.count = nUmb;
@@ -2731,7 +2788,7 @@ function stepBirds(dt, t) { const { M, Q, Qr, F, A, C, S, t: tmp, Z, sc, pv } = 
   };
 
   Object.assign(ctx, {
-    BIRDS, CFD_BIKES, PEDS, RAIL_STATIONS, TRAINS, TRAIN_MESHES, _pedY, cfdBikeMesh, ojolQueueMesh, pedMesh, pklGlowMesh, railCrossings, stepBirds, stepLivingCity, stepPeds, stepTrain, trainAt, trainAtInto, umbMesh
+    BIRDS, CFD_BIKES, PEDS, RAIL_STATIONS, TRAINS, TRAIN_MESHES, _pedY, cfdBikeMesh, extraPeds, ojolQueueMesh, pedMesh, pklGlowMesh, railCrossings, stepBirds, stepLivingCity, stepPeds, stepTrain, trainAt, trainAtInto, umbMesh
   });
   initStationCommuterSim(ctx);
 }

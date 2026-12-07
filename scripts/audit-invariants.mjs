@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   checkCompiledManifest,
   checkHotLoopAllocations,
+  checkNoStrayTestScreenshots,
   checkObjectUrlLeaks,
   checkPatchKeyBudget,
   checkTickMaterialUpdates,
@@ -551,6 +552,26 @@ findings.push(...checkWorldDeterminism(fileMap));
       findings.push(`[ARCH-LOGO-STRETCH] Stale stretched sign ratio (sw * 0.30) detected in commercial-kits.js or jakarta-retail-kits.js`);
     }
   }
+}
+
+// 9. Check zero stray test/verification screenshots left in repo root or temp capture folders
+{
+  const tempDirs = ['.dev', 'tmp', 'scratch', '.playwright-mcp', 'playwright-report', 'test-results'];
+  const relCandidates = [];
+  for (const name of fs.readdirSync('.')) {
+    if (!fs.statSync(name).isDirectory()) relCandidates.push(name);
+  }
+  const walkAll = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isSymbolicLink()) continue;
+      if (ent.isDirectory()) walkAll(p);
+      else relCandidates.push(p);
+    }
+  };
+  for (const td of tempDirs) walkAll(td);
+  findings.push(...checkNoStrayTestScreenshots(relCandidates));
 }
 
 console.log('=== JakSim Performance & Lifecycle Invariant Audit ===');

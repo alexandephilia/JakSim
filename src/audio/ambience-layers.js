@@ -900,7 +900,8 @@ export async function createAmbienceLayers(ac, buses, director, sampleBank) {
 
     // G2: Markets & Transit Hubs (Pasar Tanah Abang, Roxy, Dukuh Atas, Gambir, CFD) -> Real Indonesian Malioboro crowd/market
     if (regMarketDeck) {
-      const mktK = clamp(Math.max(regionMarketK || 0, cfdK * 0.78, jumatK * 0.72, (crowdInView || 0) * 0.65), 0, 1.15);
+      // Market chatter needs a market or an event crowd; passers-by on a pavement are not one.
+      const mktK = clamp(Math.max(regionMarketK || 0, cfdK * 0.78, jumatK * 0.72), 0, 1.15);
       const mktTod = clamp(0.82 * pagiK + 1.0 * siangK + 1.05 * soreK + 0.42 * malamK + 0.04 * diniHariK, 0.04, 1.1);
       const mktLvl = mktK * mktTod * dryFade * regZoom * 0.185 * bedDuck;
       regMarketDeck.setGain(regMarketDeck.isReady() ? mktLvl : 0, now, 0.15);

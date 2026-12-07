@@ -20,6 +20,12 @@ import { clamp, smoothstep, lerp } from './event-director.js';
  *       edge-clamp distortion and behind-camera flips when rotating or switching projections.
  */
 
+/**
+ * Weight of a source that is outside the picture. The viewport adds emphasis to what is being
+ * looked at; it never decides whether a source can be heard. Distance does that.
+ */
+export const OFFSCREEN_HEAR = 0.6;
+
 const ZOOM_MIN = 0.18;
 const ZOOM_MAX = 36.0;
 const LOG_Z_MIN = Math.log2(ZOOM_MIN);
@@ -102,7 +108,7 @@ export function createSpatialFrustum(ctx, occlusionSolver = null) {
 
   const _projOut = {
     ndcX: 0, ndcY: 0, inFront: true,
-    outsideNdc: 0, frustumVis: 0, focusW: 0,
+    outsideNdc: 0, frustumVis: 0, focusW: 0, hear: OFFSCREEN_HEAR,
     rx: 0, rz: 0, horizDist: 0,
     rayRx: 0, rayRz: 0, rayDist: 0,
     dist3D: 0,
@@ -312,6 +318,7 @@ export function createSpatialFrustum(ctx, occlusionSolver = null) {
     out.outsideNdc = outsideNdc;
     out.frustumVis = frustumVis;
     out.focusW = focusW;
+    out.hear = lerp(OFFSCREEN_HEAR, 1.0, frustumVis * focusW);
     out.rx = rx;
     out.rz = rz;
     out.horizDist = horizDist;
@@ -344,7 +351,6 @@ export function createSpatialFrustum(ctx, occlusionSolver = null) {
 
     const nSamples = clamp(Math.ceil(span / 16) + 1, 5, 13);
     let bestS = sHead;
-    let bestRayDist = 1e9;
     let bestVisScore = -1;
 
     for (let k = 0; k < nSamples; k++) {
@@ -352,10 +358,9 @@ export function createSpatialFrustum(ctx, occlusionSolver = null) {
       pl.atInto(s, _trTmpA);
       const ty = T.c.yAt ? (T.c.yAt(s) + 1.8) : defaultY;
       const pr = projectEntity(_trTmpA[0], ty, _trTmpA[1], camFrame, 18, 1.15);
-      const sc = pr.frustumVis * pr.focusW / (1 + pr.rayDist * 0.008);
-      if (sc > bestVisScore || (bestVisScore <= 0 && pr.rayDist < bestRayDist)) {
+      const sc = pr.hear / (1 + pr.rayDist * 0.008);
+      if (sc > bestVisScore) {
         bestVisScore = sc;
-        bestRayDist = pr.rayDist;
         bestS = s;
       }
     }
@@ -367,7 +372,7 @@ export function createSpatialFrustum(ctx, occlusionSolver = null) {
       pl.atInto(s, _trTmpA);
       const ty = T.c.yAt ? (T.c.yAt(s) + 1.8) : defaultY;
       const pr = projectEntity(_trTmpA[0], ty, _trTmpA[1], camFrame, 18, 1.15);
-      const sc = pr.frustumVis * pr.focusW / (1 + pr.rayDist * 0.008);
+      const sc = pr.hear / (1 + pr.rayDist * 0.008);
       if (sc > bestVisScore) {
         bestVisScore = sc;
         bestS = s;

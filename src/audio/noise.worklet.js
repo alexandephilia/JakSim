@@ -39,6 +39,7 @@ class JakSimNoiseProcessor extends AudioWorkletProcessor {
         { name: `vehSpd${i}`,  defaultValue: 0, minValue: 0, maxValue: 25,   automationRate: 'k-rate' },
         { name: `vehLoad${i}`, defaultValue: 0, minValue: 0, maxValue: 1,    automationRate: 'k-rate' },
         { name: `vehDop${i}`,  defaultValue: 1, minValue: 0.7, maxValue: 1.35, automationRate: 'k-rate' },
+        { name: `vehTone${i}`, defaultValue: 0, minValue: -1, maxValue: 1,    automationRate: 'k-rate' }, // this vehicle's engine: -1 large & dull .. +1 small & bright
       );
     }
     return p;
@@ -474,6 +475,14 @@ class JakSimNoiseProcessor extends AudioWorkletProcessor {
           fFire = (23 + rpmSm * 58) * dop;
         }
 
+        // Per-vehicle character: engine size shifts the firing pitch, the silencer its brightness,
+        // and a duller engine idles less evenly.
+        const tone = parameters[`vehTone${ch}`][0];
+        fFire *= 1 + tone * 0.16;
+        fAux *= 1 + tone * 0.1;
+        const muffler = 1 + tone * 0.35;
+        const rough = 1 - tone * 0.45;
+
         const dPh   = fFire * invSr;
         const dSub  = (fFire * 0.5) * invSr;
         const dAux  = fAux * invSr;
@@ -498,7 +507,7 @@ class JakSimNoiseProcessor extends AudioWorkletProcessor {
           if (ph >= 1) {
             ph -= 1;
             const jSpan = curType === 2 ? 0.36 : (curType === 3 ? 0.20 : 0.12);
-            jit = 1.0 + (this._rand(slot) * 2 - 1) * jSpan;
+            jit = 1.0 + (this._rand(slot) * 2 - 1) * jSpan * rough;
           }
           subPh += dSub; if (subPh >= 1) subPh -= 1;
           tirePh += dTire; if (tirePh >= 1) tirePh -= 1;
@@ -526,24 +535,24 @@ class JakSimNoiseProcessor extends AudioWorkletProcessor {
           if (curType === 1) {
             auxPh += dAux; if (auxPh >= 1) auxPh -= 1;
             const exhaust = (firePulse * (0.72 + loadSm * 0.78) - 0.12) + wn2 * (0.15 + firePulse * 0.44) * (0.55 + loadSm * 0.7);
-            lp1 += (0.052 + rpmSm * 0.058) * (exhaust - lp1);
+            lp1 += (0.052 + rpmSm * 0.058) * muffler * (exhaust - lp1);
             const cvt = Math.sin(auxPh * twoPi) * 0.072 * (0.25 + loadSm * 0.85) * Math.min(1, rpmSm * 1.45);
             engSig = Math.tanh(lp1 * (1.28 + loadSm * 0.7)) * 0.78 + cvt;
           } else if (curType === 2) {
             const exhaust = firePulse * 1.02 + wn2 * firePulse * 0.54 - 0.14;
-            lp1 += 0.098 * (exhaust - lp1);
+            lp1 += 0.098 * muffler * (exhaust - lp1);
             engSig = Math.tanh(lp1 * 1.38) * 0.82;
           } else if (curType === 3) {
             auxPh += dAux; if (auxPh >= 1) auxPh -= 1;
             const lowChug = Math.sin(subPh * twoPi) * 0.34 + firePulse * 0.92 - 0.14;
             const knock = p4 * p4 * (0.48 + wn2 * 0.55) * jit;
-            lp1 += 0.030 * (lowChug - lp1);
-            lp2 += 0.165 * (knock - lp2);
+            lp1 += 0.030 * muffler * (lowChug - lp1);
+            lp2 += 0.165 * muffler * (knock - lp2);
             const turbo = Math.sin(auxPh * twoPi) * 0.062 * Math.max(0, loadSm - 0.22) * rpmSm;
             engSig = Math.tanh((lp1 * 2.05 + lp2 * (0.42 + loadSm * 0.48) + turbo) * 0.95) * 0.90;
           } else {
             const exhaust = (firePulse * (0.52 + loadSm * 0.68) - 0.08) + wn2 * (0.14 + loadSm * 0.26);
-            lp1 += (0.036 + rpmSm * 0.034) * (exhaust - lp1);
+            lp1 += (0.036 + rpmSm * 0.034) * muffler * (exhaust - lp1);
             engSig = Math.tanh(lp1 * (1.18 + loadSm * 0.6)) * (0.46 + loadSm * 0.36);
           }
 

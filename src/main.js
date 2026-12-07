@@ -283,7 +283,7 @@ async function boot() {
     ['grogolTrisaktiUntar', () => initGrogolTrisaktiUntar(ctx)],
     ['tanahAbangSlipi', () => initTanahAbangSlipi(ctx)],
     ['roxyGrogol', () => initRoxyGrogol(ctx)],
-    ...(mLite ? [['lmkFlushWest', flushChunk(false)]] : []),
+    ['lmkFlushWest', flushChunk(false)],
     ['senayanGbkDpr', () => initSenayanGbkDpr(ctx)],
     ['scbdSemanggi', () => initScbdSemanggi(ctx)],
     ['blokmCswMbloc', () => initBlokmCswMbloc(ctx)],

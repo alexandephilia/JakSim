@@ -337,13 +337,15 @@ export async function initTraffic(ctx) {
         const reg = midP[1] > 2600 ? 'jaksel' : midP[0] < -1300 ? 'jakbar' : 'jakpus';
         const a = vkey3(pl.p[0], yA);
         const b = vkey3(pl.p[pl.p.length - 1], yB);
+        const isPodomoroDrive = /Podomoro Avenue|Tanjung Palapa|Tanjung Duren Timur I\b/i.test(r.n || '') || !!r._precinctSw || r.id === 'w453251099';
+        const precinctFlowBoost = isPodomoroDrive ? (r.c === 'service' ? 5.8 : r.c === 'living_street' ? 2.4 : 4.0) : 1.0;
         const e = {
           i: EDGES.length, r, rd, pl, lanes, laneOffs, lw, rev, sStart, sEnd, yA, yB, a, b,
           midX: midP[0], midZ: midP[1], reg, choke, chokePM, isPmCorridor,
           veh: lanes.map(() => []),
           bus: r.c === 'busway', isArtery, isToll, isAlley, isNarrow, isTinyAlley,
           cfdClosed, hotM, zone,
-          w: (CLSW[r.c] || 0.30) * pl.L * (1 + (hotM - 1) * 0.45) * (1 + (lanesPerDir - 1) * 0.42),
+          w: (CLSW[r.c] || 0.30) * precinctFlowBoost * pl.L * (1 + (hotM - 1) * 0.45) * (1 + (lanesPerDir - 1) * 0.42),
           light: null, out: [], uTurn: null, xws: null, jpls: null, spbuDocks: null
         };
         if (cfdClosed && pl.L > 14) CFD_EDGES.push(e);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   checkCompiledManifest,
   checkHotLoopAllocations,
+  checkNoStrayTestScreenshots,
   checkObjectUrlLeaks,
   checkPatchKeyBudget,
   checkTickMaterialUpdates,
@@ -52,4 +53,9 @@ test('Mutation proof: checkPatchKeyBudget fails when unique shader program varia
   assert.equal(checkPatchKeyBudget(exploded, 3).findings.length, 0);
   // Ensure determinism checker ignores non-world audio files
   assert.equal(checkWorldDeterminism({ 'src/audio/foley.js': 'Math.random()' }).length, 0);
+});
+
+test('Mutation proof: checkNoStrayTestScreenshots catches leftover test captures and ignores curated repo assets', () => {
+  assert.equal(checkNoStrayTestScreenshots(['.dev/views/shot1.png', 'tmp/check.jpg', 'debug.webp']).length, 1);
+  assert.equal(checkNoStrayTestScreenshots(['docs/screenshots/scbd.jpg', 'public/logos/bca.png', '.dev/bench.js']).length, 0);
 });

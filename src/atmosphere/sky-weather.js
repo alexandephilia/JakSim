@@ -433,12 +433,15 @@ function lightningPalette() {
 function triggerSheet2() {
   const { CAM } = ctx;
   let pick = -1, bestD = 1e9;
+  /* Four in ten cloud flashes go to any storm cell instead of the one nearest the camera, so a
+     storm across the city flickers on the horizon and its thunder arrives seconds later. */
+  const roam = R() < 0.4;
   for (let i = 0; i < 8; i++) {
     if (i === STORM.ci) continue;
     const rc = RAIN_CELLS[i];
     if (rc.str > 0.25 && (rc.storm || ENV.wxMode === 3)) {
       const cl = CLOUDS[i];
-      const d = Math.hypot(cl.x - CAM.cur.x, cl.z - CAM.cur.z) * (0.60 + R() * 0.8);
+      const d = roam ? R() : Math.hypot(cl.x - CAM.cur.x, cl.z - CAM.cur.z) * (0.60 + R() * 0.8);
       if (d < bestD) { bestD = d; pick = i; }
     }
   }

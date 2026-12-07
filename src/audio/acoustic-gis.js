@@ -1,4 +1,5 @@
 import { clamp, smoothstep } from './event-director.js';
+import { isMarketBuilding, isNightlifeBuilding } from './source-rules.js';
 
 /**
  * JakSim Data-Driven Acoustic GIS & Regional Sound Zone System.
@@ -494,8 +495,6 @@ export function createAcousticGIS(ctx) {
   //    Residential, Industrial, Stations, Courtyards, HVAC & Construction Emitters)
   // =========================================================================
   const osmZoneSeeds = [];
-  const marketRe = /\b(pasar|market|itc|tanah abang|glodok|senen|roxy|mayestik)\b/i;
-  const nightRe = /\b(bar|pub|club|lounge|cafe|kopi|bistro|resto|restaurant|m bloc|sabang|kemang|senopati)\b/i;
 
   if (REC?.b) {
     for (let i = 0; i < REC.b.length; i++) {
@@ -535,7 +534,7 @@ export function createAcousticGIS(ctx) {
           });
           osmZoneSeeds.push({ id: `osm_stn_${r.id}`, name: nm, x: bx, z: bz, r: 210, cat: 'station_platform', density: 0.90, evidence: 'osm-derived', confidence: 0.92 });
         }
-      } else if (t === 'marketplace' || marketRe.test(nm)) {
+      } else if (isMarketBuilding(t, nm)) {
         stampMax(ch.market, bx, bz, 0.92, 1);
         if (!dedupNear('market', bx, bz, 110)) {
           addStaticEmitter({
@@ -570,7 +569,7 @@ export function createAcousticGIS(ctx) {
             reverbProfile: 'wide_arterial',
           });
         }
-      } else if (t === 'bar' || t === 'biergarten' || t === 'cafe' || t === 'restaurant' || t === 'food_court' || nightRe.test(nm)) {
+      } else if (isNightlifeBuilding(t, nm)) {
         stampAdd(ch.nightlife, bx, bz, t === 'bar' ? 0.55 : 0.24);
         stampAdd(ch.commercial, bx, bz, 0.20);
         if ((t === 'bar' || t === 'food_court' || t === 'restaurant') && !dedupNear('shopfront', bx, bz, 95)) {

@@ -12,6 +12,7 @@ import { createAmbienceLayers } from './ambience-layers.js';
 import { createSpatialEntities } from './spatial-entities.js';
 import { createFoleySynth } from './foley-synth.js';
 import { createSampleBank } from './sample-bank.js';
+import { isHeavyVehicle, localEventK } from './source-rules.js';
 
 /**
  * JakSim Living Acoustic World Engine v7.
@@ -104,6 +105,8 @@ export function initAudio(ctx) {
   let _cachedGreenK = 0;
   let _cachedCanyonH = 14;
   let _cachedCrowd = 0;
+  let _cachedCfdPeds = 0;
+  let _cachedJumatPeds = 0;
   let _cachedCfdBikes = 0;
   let _zoomDirVel = 0;
   let _suspendTimer = 0;
@@ -443,15 +446,17 @@ export function initAudio(ctx) {
    * RED -> GREEN releases near camera, and assigns deterministic vehicle IDs (`v._aid`)!
    */
   const _vehPosBuf = [0, 0, 0, 0];
+  const _scanPr = {}; // scratch projection; copied only for the few candidates that are kept
   function scanTrafficSpatial(camFrame, rad, scanDt = SCAN_DT) {
     const { EDGE_TILES, VEH, sigState } = ctx;
-    const { camX, camZ, rightX, rightZ, fwdX, fwdZ, vh, vw } = camFrame;
+    const { camX, camZ, rightX, rightZ, fwdX, fwdZ, vh } = camFrame;
     const r2 = rad * rad;
     const rHalf2 = Math.max(900, (rad * 0.46) * (rad * 0.46));
-    const maxHalfW = Math.max(36, vw * 0.68);
-    const maxHalfH = Math.max(32, vh * 0.74);
-    const closeR2 = Math.pow(clamp(vh * 0.72, 42, 220), 2);
-    const eventR2 = Math.pow(clamp(vh * 0.85, 55, 270), 2);
+    // Hearing radii in metres. Their floors do not shrink with the picture, so a motorbike one
+    // block outside a street-level view is still a candidate for a voice or a horn.
+    const closeR2 = Math.pow(clamp(vh * 0.72, 120, 220), 2);
+    const eventR2 = Math.pow(clamp(vh * 0.85, 130, 270), 2);
+    const voiceNow = ac ? ac.currentTime : 0;
 
     const qW = [0, 0, 0, 0];
     let spdSum = 0, wAll = 0;
@@ -490,14 +495,13 @@ export function initAudio(ctx) {
       const dz = vz - camZ;
       const rx = dx * rightX + dz * rightZ;
       const fwd = dx * fwdX + dz * fwdZ;
-      if (Math.abs(rx) > maxHalfW || Math.abs(fwd) > maxHalfH) return;
 
       const d2 = dx * dx + dz * dz;
       const w = 1 / (1 + d2 / rHalf2);
       const spd = v.v || 0;
       const acc = v.acc || 0;
       const typ = v.type || 'car';
-      const isHeavy = typ === 'bus' || typ === 'truck' || typ === 'container';
+      const isHeavy = isHeavyVehicle(typ);
 
       if (isHeavy) dieselW += w;
 
@@ -526,23 +530,28 @@ export function initAudio(ctx) {
       }
 
       if (d2 < closeR2 && (spd > 0.35 || d2 < 9000)) {
-        const pr = frustum.projectEntity(vx, 1.2, vz, camFrame, 6, 0.95, {});
-        if (pr.frustumVis > 0.04) {
-          if (!v._aid) v._aid = _nextVehUid++;
-          const moveBias = spd > 0.4 ? 1.0 : 0.72;
-          const score = (pr.frustumVis * pr.focusW * moveBias * (isHeavy ? 1.28 : typ === 'bajaj' ? 1.12 : 1.0)) / (1 + pr.rayDist * 0.024);
-          const item = {
-            id: v._aid, ref: v, x: vx, z: vz,
-            vx: dirX * spd, vz: dirZ * spd,
-            spd, acc, type: typ, isToll: !!e.isToll,
-            braking: acc < -1.0 || (v.brake || 0) > 0.65, pr, score,
-          };
-          if (topVehs.length < 4) {
-            topVehs.push(item);
-          } else {
-            let minI = 0;
-            for (let k = 1; k < 4; k++) if (topVehs[k].score < topVehs[minI].score) minI = k;
-            if (score > topVehs[minI].score) topVehs[minI] = item;
+        // Loudest at the ear wins a voice; a vehicle that already has one keeps it unless clearly beaten.
+        const weight = (spd > 0.4 ? 1.0 : 0.72) * (isHeavy ? 1.28 : typ === 'bajaj' ? 1.12 : 1.0)
+          * (voiceNow - (v._aVoiceT ?? -9) < 0.6 ? 1.3 : 1.0);
+        let minI = -1;
+        if (topVehs.length === 4) {
+          minI = 0;
+          for (let k = 1; k < 4; k++) if (topVehs[k].score < topVehs[minI].score) minI = k;
+        }
+        // Upper bound (on-screen emphasis at its maximum) before paying for the projection.
+        if (minI < 0 || weight / (1 + Math.sqrt(d2) * 0.024) > topVehs[minI].score) {
+          const pr = frustum.projectEntity(vx, 1.2, vz, camFrame, 6, 0.95, _scanPr);
+          const score = (pr.hear * weight) / (1 + pr.rayDist * 0.024);
+          if (minI < 0 || score > topVehs[minI].score) {
+            if (!v._aid) v._aid = _nextVehUid++;
+            const item = {
+              id: v._aid, uid: v.uid ?? v._aid, ref: v, x: vx, z: vz,
+              vx: dirX * spd, vz: dirZ * spd,
+              spd, acc, type: typ, isToll: !!e.isToll,
+              braking: acc < -1.0 || (v.brake || 0) > 0.65, pr: { ...pr }, score,
+            };
+            if (minI < 0) topVehs.push(item);
+            else topVehs[minI] = item;
           }
         }
       }
@@ -552,24 +561,23 @@ export function initAudio(ctx) {
         const isJammed = spd < 2.2;
         const isNgetem = (v.pauseT || 0) > 0.15;
         if (isHardBrake || isJammed || isNgetem) {
-          const pr = frustum.projectEntity(vx, 1.2, vz, camFrame, 6, 0.85, {});
-          if (pr.frustumVis > 0.35) {
-            if (isHardBrake) {
-              const bs = Math.max(-acc, (v.brake || 0) * 2.2) * pr.frustumVis / (1 + pr.rayDist * 0.02);
-              if (bs > brakeScore) { brakeScore = bs; brakingVeh = { x: vx, z: vz, type: typ, pr }; }
-            }
-            if (isNgetem) {
-              const ns = pr.frustumVis * pr.focusW / (1 + pr.rayDist * 0.02);
-              if (ns > ngetemScore) { ngetemScore = ns; ngetemCand = { x: vx, z: vz, type: typ, pr, reason: 'ngetem' }; }
-            }
-            if (isHardBrake || isJammed) {
-              const hSc = (isHardBrake ? 1.85 : 0.75 + Math.random() * 0.6) * pr.frustumVis * pr.focusW / (1 + pr.rayDist * 0.015);
-              if (hSc > hScore1) {
-                hScore2 = hScore1; honkCand2 = honkCand;
-                hScore1 = hSc; honkCand = { x: vx, z: vz, type: typ, pr, reason: isHardBrake ? 'hardbrake' : 'macet' };
-              } else if (hSc > hScore2) {
-                hScore2 = hSc; honkCand2 = { x: vx, z: vz, type: typ, pr, reason: 'macet' };
-              }
+          const pr = frustum.projectEntity(vx, 1.2, vz, camFrame, 6, 0.85, _scanPr);
+          const uid = v.uid;
+          if (isHardBrake) {
+            const bs = Math.max(-acc, (v.brake || 0) * 2.2) * pr.hear / (1 + pr.rayDist * 0.02);
+            if (bs > brakeScore) { brakeScore = bs; brakingVeh = { x: vx, z: vz, type: typ, uid, pr: { ...pr } }; }
+          }
+          if (isNgetem) {
+            const ns = pr.hear / (1 + pr.rayDist * 0.02);
+            if (ns > ngetemScore) { ngetemScore = ns; ngetemCand = { x: vx, z: vz, type: typ, uid, pr: { ...pr }, reason: 'ngetem' }; }
+          }
+          if (isHardBrake || isJammed) {
+            const hSc = (isHardBrake ? 1.85 : 0.75 + Math.random() * 0.6) * pr.hear / (1 + pr.rayDist * 0.015);
+            if (hSc > hScore1) {
+              hScore2 = hScore1; honkCand2 = honkCand;
+              hScore1 = hSc; honkCand = { x: vx, z: vz, type: typ, uid, pr: { ...pr }, reason: isHardBrake ? 'hardbrake' : 'macet' };
+            } else if (hSc > hScore2) {
+              hScore2 = hSc; honkCand2 = { x: vx, z: vz, type: typ, uid, pr: { ...pr }, reason: 'macet' };
             }
           }
         }
@@ -595,7 +603,7 @@ export function initAudio(ctx) {
             const stNow = sigState(e.light.sig, e.light.grp);
             const prevSt = _prevSigState.get(e);
             _prevSigState.set(e, stNow);
-            if (prevSt === 0 && stNow === 2) greenReleases++;
+            if (prevSt === 'r' && stNow === 'g') greenReleases++;
           }
 
           const lanes = e.veh;
@@ -657,6 +665,8 @@ export function initAudio(ctx) {
   /** Schedule-accurate & viewport-tight live NPC crowd sampler over ctx.PEDS. */
   function sampleCrowdInView(camFrame, sched) {
     const PEDS = ctx.PEDS;
+    _cachedCfdPeds = 0;
+    _cachedJumatPeds = 0;
     if (!PEDS || !PEDS.length || camFrame.corridorK < 0.14) return 0;
     const { camX, camZ, rightX, rightZ, fwdX, fwdZ, vh, vw } = camFrame;
     const maxW = Math.max(30, vw * 0.62);
@@ -666,7 +676,7 @@ export function initAudio(ctx) {
     const pklOn = (sched?.nightPKL || 0) >= 0.08;
     const warungOn = Math.max(sched?.midday || 0, (sched?.nightPKL || 0) * 0.55) >= 0.08;
 
-    let cnt = 0;
+    let cnt = 0, cfdCnt = 0, jumatCnt = 0;
     const stride = PEDS.length > 900 ? 2 : 1;
     for (let i = 0; i < PEDS.length; i += stride) {
       const p = PEDS[i];
@@ -684,8 +694,13 @@ export function initAudio(ctx) {
       const fwd = dx * fwdX + dz * fwdZ;
       if (Math.abs(fwd) > maxH) continue;
       cnt += stride;
+      if (role === 'cfd') cfdCnt += stride;
+      else if (role === 'jumat') jumatCnt += stride;
     }
     const normCap = clamp(vh * 0.28, 18, 56);
+    // Share of the CFD walkers and Friday congregation that is actually around the listener.
+    _cachedCfdPeds = clamp(cfdCnt / (normCap * 0.4), 0, 1);
+    _cachedJumatPeds = clamp(jumatCnt / (normCap * 0.4), 0, 1);
     return clamp(cnt / normCap, 0, 1.0);
   }
 
@@ -839,7 +854,7 @@ export function initAudio(ctx) {
       _cachedCrowd = sampleCrowdInView(camFrame, CITY_SCHED);
       _cachedCfdBikes = sampleCfdBikesInView(camFrame, cfdK);
 
-      const scanRad = clamp(vh * 0.72, 42, 480);
+      const scanRad = clamp(vh * 0.72, 150, 480);
       _cachedScan = scanTrafficSpatial(camFrame, scanRad, scanDt);
 
       // Zone- & Stratum-Driven Sample Residency Update (lazy decode only what's relevant!)
@@ -848,7 +863,7 @@ export function initAudio(ctx) {
         highway: _cachedGis.fields.highway,
         tolDens: _cachedScan.tolDens,
         market: _cachedGis.fields.market,
-        crowd: _cachedCrowd,
+        crowd: Math.max(_cachedCfdPeds, _cachedJumatPeds),
         nightlife: _cachedGis.fields.nightlife,
         rail: _cachedGis.fields.rail,
         station: _cachedGis.fields.station,
@@ -912,9 +927,10 @@ export function initAudio(ctx) {
       trafficSpeed: scan.avgSpd,
       rushK: CITY_SCHED?.rush || 0,
       jamK: CITY_SCHED?.jamK || 0,
-      cfdK,
+      // The schedule is city-wide; its sound belongs only where its people and bicycles are.
+      cfdK: localEventK(cfdK, Math.max(_cachedCfdPeds, _cachedCfdBikes / 6)),
       cfdBikeCount: _cachedCfdBikes,
-      jumatK: CITY_SCHED?.jumat || 0,
+      jumatK: localEventK(CITY_SCHED?.jumat, _cachedJumatPeds),
       pklK: CITY_SCHED?.nightPKL || 0,
       lateNightK: tod.diniHariK,
       windMag, windDirX, windDirZ, gustK, canyonH,

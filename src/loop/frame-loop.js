@@ -463,17 +463,16 @@ function tickBody(rafNow) {
     _airHiddenInCel = false;
   } else if (!_airHiddenInCel) { stepAirAndWater(0, t); _airHiddenInCel = true; }
   pm('train+peds');
-  /* Round-robin staggered 10 Hz background tasks (1 lightweight slot per frame -> ZERO periodic 6-frame spikes!) */
-  for (let s = 0; s < 6; s++) _sim.bgDt[s] = Math.min(0.25, _sim.bgDt[s] + dt);
+  /* Round-robin staggered 12 Hz background tasks (1 lightweight slot per frame -> ZERO periodic spikes!) */
+  for (let s = 0; s < 5; s++) _sim.bgDt[s] = Math.min(0.25, _sim.bgDt[s] + dt);
   const bgS = _sim.bgSlot;
-  _sim.bgSlot = (bgS + 1) % 6;
+  _sim.bgSlot = (bgS + 1) % 5;
   const bgStepDt = _sim.bgDt[bgS];
   _sim.bgDt[bgS] = 0;
   if (bgS === 0) { if (!fullCel) ctx.stepSpbuSim?.(bgStepDt, ENV.hour, t); }
-  else if (bgS === 1) { if (!fullCel) ctx.stepSenayanLife?.(bgStepDt, ENV.hour, t); }
-  else if (bgS === 2) { if (!fullCel) ctx.stepStationCommuters?.(bgStepDt, ENV.hour, t); }
-  else if (bgS === 3) { ctx.stepBirds?.(bgStepDt, t); }
-  else if (bgS === 4) { ctx.stepFlags?.(t, bgStepDt); }
+  else if (bgS === 1) { if (!fullCel) ctx.stepStationCommuters?.(bgStepDt, ENV.hour, t); }
+  else if (bgS === 2) { ctx.stepBirds?.(bgStepDt, t); }
+  else if (bgS === 3) { ctx.stepFlags?.(t, bgStepDt); }
   else { stepWind(bgStepDt, t); ctx.updateSignals?.(); }
   U.uHazeT.value = t * 0.02; stepSnake(dt, t);
   if (BEACON.m) { const n = U.uNight.value, on = (t % 1.2) < 0.18; BEACON.m.visible = n > 0.3 || ENV.rainT > 0.5; BEACON.m.material.color.setRGB(on ? 1 : 0.25, on ? 0.16 : 0.03, on ? 0.1 : 0.02).multiplyScalar(on ? 3 : 1); }
