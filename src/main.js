@@ -39,6 +39,7 @@ import { initCentralPark } from './world/landmarks/central-park.js';
 import { initHeritageNorthWest } from './world/landmarks/heritage-north-west.js';
 import { initTamanAnggrekTrisakti } from './world/landmarks/taman-anggrek-trisakti.js';
 import { initTomangRayaCorridor } from './world/landmarks/tomang-raya-corridor.js';
+import { initTomangBridgeCorridor } from './world/landmarks/tomang-bridge-corridor.js';
 import { initGrogolTrisaktiUntar } from './world/landmarks/grogol-trisakti-untar.js';
 import { initTanahAbangSlipi } from './world/landmarks/tanah-abang-slipi.js';
 import { initRoxyGrogol } from './world/landmarks/roxy-grogol.js';
@@ -214,6 +215,7 @@ async function boot() {
     ['heritageNW', () => initHeritageNorthWest(ctx)],
     ['tamanAnggrek', () => initTamanAnggrekTrisakti(ctx)],
     ['tomangRayaCorridor', () => initTomangRayaCorridor(ctx)],
+    ['tomangBridgeCorridor', () => initTomangBridgeCorridor(ctx)],
     ['grogolTrisaktiUntar', () => initGrogolTrisaktiUntar(ctx)],
     ['tanahAbangSlipi', () => initTanahAbangSlipi(ctx)],
     ['roxyGrogol', () => initRoxyGrogol(ctx)],

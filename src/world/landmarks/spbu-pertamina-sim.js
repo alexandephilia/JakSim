@@ -727,14 +727,17 @@ export function initSpbuPertaminaSim(ctx) {
   });
 
   {
-    const [tx, tz] = toXZ(106.80325, -6.17426);
+    /* SPBU Pertamina COCO 31.114.05 (Jl. Tomang Raya No. 59):
+       Fixed orientation (+Math.PI so -v driveway/totem opens cleanly SE onto Jl. Tomang Raya frontage
+       and +v 2-story rear Bright/Office/Musholla hugs the NW boundary, 100% clear of CTP Line & Panorama!) */
+    const [tx, tz] = toXZ(106.80326, -6.17421);
     buildSpbuStation({
       name: 'SPBU Pertamina 31.114.05 Tomang Raya',
-      brand: 'pertamina', storeType: 'alfamart',
+      brand: 'pertamina', storeType: 'bright',
       hasMusholla: true, mushollaDome: false, hasRestroom: true, hasNitrogen: true, hasAtm: true, hasEvCharger: false,
-      cx: tx, cz: tz, yaw: -0.58,
-      canL: 22.0, canW: 12.0, nIslands: 2,
-      hasBackBuilding: true, roadDist: 16.0, busyBias: 1.35, isHero: true,
+      cx: tx, cz: tz, yaw: Math.atan2(-0.520, 0.854) + Math.PI,
+      canL: 19.5, canW: 11.2, nIslands: 2,
+      hasBackBuilding: true, roadDist: 16.5, busyBias: 1.35, isHero: true,
     });
   }
 

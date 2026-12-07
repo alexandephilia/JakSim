@@ -1081,27 +1081,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     }
   }
 
-  /* ---- 5B) HAMPARAN SEMAK RENDAH RIMBUN TAMAN RAWA KEPA (w28931539) MENGAPIT JL. TOMANG RAYA (1.3–2.3 m, 100% bebas badan jalan & EZ Padel!) ---- */
-  {
-    const rkAr = REC.a.find(a => a.id === 'w28931539');
-    if (rkAr) {
-      const rg = orient(rkAr.r.map(pts2))[0];
-      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-      for (const [x, z] of rg) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-      for (let gx = x0 + 2; gx < x1 - 2; gx += 2.6) {
-        for (let gz = z0 + 2; gz < z1 - 2; gz += 2.6) {
-          const px = gx + (h1(gx * 0.37 + gz * 0.19) - 0.5) * 1.8;
-          const pz = gz + (h1(gz * 0.43 + gx * 0.23) - 0.5) * 1.8;
-          if (!inRing(px, pz, rg) || onWater(px, pz) || roadNear(px, pz, -1, 2.0)) continue;
-          if (Math.hypot(px + 2608.7, pz + 966.4) < 17 || Math.hypot(px + 2686.2, pz + 1034.9) < 17) continue;
-          const q = h1(px * 0.71 + pz * 0.53);
-          const sw = 2.55 + q * 1.45, sh = 1.65 + h1(px * 1.1 - pz * 0.3) * 0.95;
-          const colS = [0.14 + 0.11 * h1(q * 7), 0.28 + 0.15 * h1(q * 11), 0.10 + 0.06 * h1(q * 13)];
-          add('shrub', px, 0, pz, q * 6.28, sw, sh, sw * (0.85 + 0.28 * h1(q * 5)), colS);
-        }
-      }
-    }
-  }
+  /* ---- 5B) TAMAN RAWA KEPA (w28931539): semak bintik acak dihapus & diganti border hedge rapi sejajar tepi jalan,
+     pagar taman besi hijau DKI, kanstin hitam-putih, & hutan pohon peneduh rimbun di `tomang-bridge-corridor.js` + `trees-wind-bakes.js`! ---- */
 
   /* ---- 5C) POPULATOR SISTEMIK 196 LAHAN PARKIR OSM (t==='pa') + KLASTER PARKIR SERVICE (JCC/GBK/SENAYAN/DPR/MAL!):
      Mengisi lahan parkir kosong dengan barisan mobil 90°, marka stall putih, pagar semak tepi, bollard, & pos parkir! ---- */

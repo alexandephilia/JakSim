@@ -820,61 +820,11 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
       });
 
       /* 7) KORIDOR JL. TOMANG RAYA (SESUAI FOTO GOOGLE MAPS ALEX!), GROGOL, & SLIPI:
-         J Trust Bank, Panorama JTB, SPBU Pertamina 31.114.05, EZ Padel Tomang, Trinity International School, BCA Tomang (panel surya!),
-         KDK / Tarakusuma Indah, Wisma Lumbini, Danamon, bp Ultimate & TUKU, Stasiun Pompa Cideng, SPBU, Minimarket, & Gerbang Tol! */
-      /* J Trust Bank KCP Tomang (w506372644): sudut utara ramp Jembatan Tomang Raya */
-      addDet('w506372644', ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        LMK.put(matAndesite, ext([scaleR(ring, 1.028)], 0, 3.8), fid);
-        LMK.put(matCyanGlass, ext([scaleR(ring, 1.015)], 3.8, H - 1.2), fid);
-        for (let y = 3.8; y < H - 1.0; y += 3.5) LMK.put(matWhiteClean, ext([scaleR(ring, 1.028)], y, y + 0.48), fid);
-        LMK.put(spbuBlu, ext([scaleR(ring, 1.045)], H - 1.2, H + 1.1), fid);
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.05)], H + 1.1, H + 1.45), fid);
-      });
-      /* Panorama JTB Head Office / PT Gawih Jaya Jakarta 2 (w506372662, 5.465 m² Jl. Tomang Raya): gedung kantor modern 6 lantai putih-kaca + sirip vertikal + deck mekanikal atap */
-      addDet('w506372662', ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        LMK.put(matAndesite, ext([scaleR(ring, 1.02)], 0, 4.2), fid);
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.012)], 4.2, H - 0.8), fid);
-        for (let y = 4.2; y < H; y += 3.8) LMK.put(matWhiteClean, ext([scaleR(ring, 1.028)], y, y + 0.62), fid);
-        for (const e of edges(ring, 7)) {
-          const nF = Math.max(4, Math.floor(e.l / 5.2));
-          for (let k = 0; k <= nF; k++) LMK.put(w1Champ, box(e.fr, (k / nF) * e.l, -0.32, 4.2, 0.34, H - 4.2, 0.44), fid);
-        }
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.04)], H - 0.5, H + 1.1), fid);
-        LMK.put(matAndesite, ext([scaleR(ring, 0.52)], H + 1.1, H + 3.2), fid);
-      });
-      /* Trinity International School / SD & SMP Trinity (w497108813, Jl. Tomang Raya): sekolah 5 lantai putih cerah + koridor teduh & core tangga kaca */
-      addDet('w497108813', ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.01)], 3.2, H - 0.6), fid);
-        for (let y = 3.4; y < H; y += 3.6) LMK.put(matWhiteClean, ext([scaleR(ring, 1.032)], y, y + 0.95), fid);
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.042)], H - 0.4, H + 1.2), fid);
-        LMK.put(spbuBlu, ext([scaleR(ring, 1.046)], H + 1.2, H + 1.55), fid);
-      });
-      /* BCA KCP Tomang Raya (w497108756, sebelah Trinity International School): fasad biru BCA + PANEL SURYA DI ATAP persis foto satelit Google Maps! */
-      addDet('w497108756', ({ r, fid, ring, scaleR, cx, cz }) => {
-        const H = r.h;
-        LMK.put(matAndesite, ext([scaleR(ring, 1.024)], 0, 3.6), fid);
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.012)], 3.6, H - 0.8), fid);
-        LMK.put(spbuBlu, ext([scaleR(ring, 1.045)], H - 1.1, H + 0.95), fid);
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.05)], H + 0.95, H + 1.25), fid);
-        /* Barisan panel surya di atap datar BCA KCP Tomang Raya (terlihat sangat jelas di foto satelit!) */
-        const fSol = frame(cx, cz, -0.58);
-        for (let row = -1; row <= 1; row++) {
-          for (let col = -1; col <= 1; col++) {
-            LMK.put(matSolar, box(fSol, col * 5.2, row * 4.4, H + 1.32, 4.4, 0.25, 3.2), fid);
-          }
-        }
-      });
-      /* KDK Indonesia / PT Tarakusuma Indah / Cosa Building (w121716547, Jl. Tomang Raya – Jl. Rasamala): gedung showroom & kantor 4 lantai putih-kaca + kanopi */
-      addDet('w121716547', ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.012)], 3.6, H - 0.5), fid);
-        for (let y = 3.6; y < H; y += 3.6) LMK.put(stoneLM, ext([scaleR(ring, 1.028)], y, y + 0.78), fid);
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.038)], H - 0.4, H + 0.9), fid);
-        LMK.put(spbuBlu, ext([scaleR(ring, 1.042)], H + 0.9, H + 1.3), fid);
-      });
+         J Trust Bank (w506372644), Panorama JTB (w506372662), CTP Line (w521437828), Otopia (w506372656),
+         Trinity (w497108813), BCA Tomang (w497108756), KDK/Cosa (w121716547), SPX Express (w498182054),
+         EZ Padel Tomang, Polsubsektor Jati Pulo (w156915162), & Rumah Pompa Flyover Tomang (w518301889)
+         kini dibangun bespoke non-generic 1:1 foto Street View di `tomang-bridge-corridor.js`!
+         Wisma Lumbini, Danamon, BRI, Batik Semar, Darmawan, STMIK Indonesia tetap ditangani di bawah: */
       /* Wisma Lumbini (w521437829), Bank Danamon Tomang (w521437836), BRI Tomang (w497108693), Gedung Batik Semar (w121716556), Gedung Darmawan (w121716541), STMIK Indonesia (w492512049) */
       addDet('w521437829', ({ r, fid, ring, scaleR }) => {
         const H = r.h;
@@ -932,17 +882,8 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
           LMK.put(matWood, box(fB, du - 1.05, 6.0, 0.60, 0.80, 0.10, 0.72), -1);
         }
       }
-      /* SPBU bp Ultimate & Toko Kopi TUKU Tomang (w521437857) kini dikelola lengkap di `spbu-pertamina-sim.js`! */
-      /* EZ Padel Tomang (tepat di sisi selatan Jl. Tomang Raya depan Trinity & BCA, sesuai foto satelit Alex!):
-         Kanopi baja hitam modern + 2 lapangan padel karpet biru pirus + dinding kaca transparan */
-      { const [ex, ez] = toXZ(106.80395, -6.17488), fE = frame(ex, ez, -0.58);
-        LMK.put(matPadel, box(fE, 0, 0, 0.16, 24, 0.18, 16), -1);
-        LMK.put(matAndesite, box(fE, 0, 0, 6.2, 25.5, 0.55, 17.5), -1);
-        LMK.put(matWhiteClean, box(fE, 0, 0, 6.75, 25.2, 0.25, 17.2), -1);
-        for (const sx of [-11.5, 0, 11.5]) for (const sz of [-7.8, 7.8]) LMK.put(matAndesite, box(fE, sx, sz, 0, 0.45, 6.2, 0.45), -1);
-        LMK.put(w1SkyGlass, box(fE, -11.4, 0, 0.3, 0.16, 3.2, 15.2), -1);
-        LMK.put(w1SkyGlass, box(fE, 11.4, 0, 0.3, 0.16, 3.2, 15.2), -1);
-      }
+      /* SPBU bp Ultimate & Toko Kopi TUKU Tomang (w521437857) kini dikelola lengkap di `spbu-pertamina-sim.js`!
+         EZ Padel Tomang kini dibangun dengan rangka portal baja, atap barrel-vault, 2 lapangan padel garis lengkap, & clubhouse di `tomang-bridge-corridor.js`! */
       /* Semua SPBU (Pertamina, Shell, BP-AKR, VIVO) kini dikelola lengkap dengan detailing bervariasi + real NPC traffic di `spbu-pertamina-sim.js`!
          Minimarket (Alfamart, Indomaret, Indomaret Point) kini dirender penuh 360° + pylon L/T double-sided oleh `commercial-kits.js` + `parcel-composer.js`! */
       /* =========================================================================

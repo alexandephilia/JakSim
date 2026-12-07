@@ -1215,33 +1215,37 @@ let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
     if (!hit(px, pz, 1.5)) TREES.push([px, pz, 2, 0, 1.08]);
   }
   /* HUTAN KOTA & TERRAIN HIJAU PINGGIRAN TOMANG RAYA – SIMPANG SUSUN TOMANG – TAMAN RAWA KEPA – TAMAN CATTLEYA:
-     Taman Rawa Kepa (w28931539) dibuat 100% lega & terbuka di atas 4 lajur Jl. Tomang Raya (persis foto satelit Google Maps!):
-     HANYA 2 pohon raksasa hero SPEC[10] saling berhadapan (utara & selatan taman, jarak >= 12 m dari aspal jalan) + beberapa pohon kecil-sedang di tepi luar;
-     sisa strip taman diisi hamparan semak rendah rimbun 1.2–2.2 m di blok prop jalan! */
+     Taman Rawa Kepa (w28931539) diisi kanopi pohon peneduh tropis matang rapat di strip hijau utara & selatan
+     mengapit Jl. Tomang Raya (1:1 foto satelit & Street View Apr 2025!), 100% bebas badan jalan, dek jembatan layang,
+     Polsubsektor Jati Pulo (w156915162), Rumah Pompa (w518301889), EZ Padel, SPBU 31.114.05, & area parkir kolong! */
   const TOMANG_GREEN_IDS = new Set(['w28931539', 'w156917687', 'w734377315', 'w734371082', 'w35275861', 'w507215223', 'w734371083', 'w734371085', 'w28926393', 'w494047097']);
   for (const ar of REC.a) {
     if (!TOMANG_GREEN_IDS.has(ar.id)) continue;
     const rg = orient(ar.r.map(pts2))[0];
     if (ar.id === 'w28931539') {
-      /* Bersihkan seluruh pohon liar/OSM lama di dalam Taman Rawa Kepa agar Jl. Tomang Raya 100% bebas tajuk! */
       compactTrees(t => inRing(t[0], t[1], rg));
-      /* Tepat 2 pohon raksasa hero SPEC[10] (trembesi_agung) saling berhadapan tegak lurus Jl. Tomang Raya di rumput terbuka utara & selatan Taman Rawa Kepa (bebas gedung >= 25m, bebas EZ Padel >= 80m, bebas aspal >= 12m!) */
-      const HERO_RK = [[-2568, -1060, 0.94], [-2541, -1017, 0.90]];
-      const nearTomangPadel = (x, z) => Math.hypot(x + 2608.7, z + 966.4) < 20 || Math.hypot(x + 2686.2, z + 1034.9) < 20;
-      for (const [hx, hz, hsc] of HERO_RK) TREES.push([hx, hz, 10, 0, hsc]);
-      /* Pohon peneduh organik tambahan di tepi luar Taman Rawa Kepa (tetap 100% bebas 4 lajur Jl. Tomang Raya >= 11.5 m, bebas EZ Padel & SPBU!) */
+      const blockedRk = (x, z) => (
+        Math.hypot(x + 2608.7, z + 966.4) < 18.5 ||  // EZ Padel Tomang
+        Math.hypot(x + 2685.1, z + 1039.3) < 20.0 || // SPBU Pertamina 31.114.05
+        Math.hypot(x + 2512.1, z + 1038.5) < 10.5 || // Polsubsektor Jati Pulo (w156915162)
+        Math.hypot(x + 2461.3, z + 1104.0) < 12.5 || // Rumah Pompa Flyover Tomang (w518301889)
+        (x > -2518 && x < -2498 && z > -1093 && z < -1077) || // Parkir kolong utara kompak (step_95_shot_3)
+        (window.__elevDeckAt && window.__elevDeckAt(x, z, 3.8))
+      );
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
       for (const [x, z] of rg) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-      for (let gx = x0 + 6; gx < x1 - 6; gx += 17) {
-        for (let gz = z0 + 6; gz < z1 - 6; gz += 17) {
-          const px = gx + (hj(gx * 0.41, gz * 0.67) - 0.5) * 9;
-          const pz = gz + (hj(gz * 0.59, gx * 0.31) - 0.5) * 9;
-          if (!inRing(px, pz, rg) || hit(px, pz, 11.5) || nearTomangPadel(px, pz)) continue;
-          if (HERO_RK.some(([hx, hz]) => Math.hypot(px - hx, pz - hz) < 15)) continue;
+      /* Strip hutan kota Taman Rawa Kepa: grid organik rapat 9.5 m dengan mix Trembesi (1), Angsana (0), Mahoni (7),
+         Ketapang Kencana (11), & Tabebuya (4/13) sehingga membentuk kanopi hijau tebal di kedua sisi ramp Jl. Tomang Raya! */
+      const rkSpPool = [0, 1, 7, 11, 0, 1, 8, 4, 7, 11, 13, 0];
+      for (let gx = x0 + 3.5; gx < x1 - 3.5; gx += 9.5) {
+        for (let gz = z0 + 3.5; gz < z1 - 3.5; gz += 9.5) {
+          const px = gx + (hj(gx * 0.41, gz * 0.67) - 0.5) * 4.8;
+          const pz = gz + (hj(gz * 0.59, gx * 0.31) - 0.5) * 4.8;
+          if (!inRing(px, pz, rg) || hit(px, pz, 2.35) || blockedRk(px, pz)) continue;
           const rH = hj(px * 1.13, pz * 0.87);
-          if (rH > 0.68) continue;
-          const sp = rH < 0.18 ? 0 : rH < 0.36 ? 7 : rH < 0.52 ? 8 : rH < 0.61 ? 9 : 4;
-          TREES.push([px, pz, sp, 0, 0.78 + hj(px, pz) * 0.26]);
+          const sp = rkSpPool[Math.floor(rH * rkSpPool.length) % rkSpPool.length];
+          const sc = (sp === 1 ? 0.84 : 0.90) + hj(pz * 0.7, px * 0.9) * 0.32;
+          TREES.push([px, pz, sp, 0, sc, 1]);
         }
       }
       continue;
@@ -1295,6 +1299,55 @@ let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
     [-3448, -527, 0, 1.22], [-3437, -524, 10, 1.05],
   ]) {
     if (!hit(px, pz, 1.8)) TREES.push([px, pz, sp, 0, sc]);
+  }
+  /* KORIDOR POHON RIPARIAN BANTARAN BANJIR KANAL BARAT & KALI DURI (KOTAK ORANYE PANJANG FOTO 2 + SATELIT FOTO 3 & 4!):
+     Menanam deretan rapat pohon peneduh tropis matang (Angsana, Trembesi, Mahoni, Ketapang Kencana, Beringin, Tabebuya, Palem)
+     di KEDUA tanggul bantaran kering Banjir Kanal Barat (Jl. Tomang Banjir Kanal barat & Jl. Bakti / Jl. Tanjung Selor timur)
+     utara maupun selatan Jembatan Jl. Tomang Raya, 100% bebas air, rel KRL, jalan raya, dek jembatan, & terverifikasi tree-clearance! */
+  {
+    const BKB_WIDS = new Set([
+      'w493606860', 'w493606859', 'w494047083', // Kanal Banjir Barat utama (Selatan -> Jembatan Tomang -> Utara)
+      'w493599490', 'w493607875', 'w493607874', 'w496040946', // Cabang Kali Duri / Jl. Tanjung Selor
+    ]);
+    const inAnyWaterPoly = (px, pz) => {
+      for (let i = 0; i < WATERP.length; i++) {
+        const rg = WATERP[i][0];
+        if (rg && inRing(px, pz, rg)) return true;
+      }
+      return false;
+    };
+    const bkbSpPool = [0, 1, 7, 11, 6, 0, 1, 13, 3, 7, 4, 11];
+    for (const wr of REC.w) {
+      if (!BKB_WIDS.has(wr.id)) continue;
+      const plB = new PL(pts2(wr.p));
+      const hwB = (wr.w || 18) * 0.5;
+      for (const sd of [-1, 1]) {
+        for (let s = 6; s < plB.L - 6; s += 8.6 + hj(s * 0.73, sd * 23) * 3.8) {
+          const [wx, wz, tx, tz] = plB.at(s);
+          if (wz < -1900 || wz > -480) continue;
+          /* Coba 3 jarak tanggul (baris sempit dekat turap Jl. Inspeksi + baris tengah + baris luar bantaran) agar KEDUA tepi barat & timur rimbun tanpa nabrak jalan/rel! */
+          const latBase = hwB + 1.65 + hj(wx * 0.53, wz * 0.41) * 1.15;
+          const candidates = [latBase, latBase + 3.2, latBase + 6.8, latBase + 10.5];
+          let placed = 0;
+          for (let ci = 0; ci < candidates.length && placed < 2; ci++) {
+            const lat = candidates[ci];
+            const px = wx + tz * sd * lat + tx * (hj(wz + ci * 7, wx) - 0.5) * 1.9;
+            const pz = wz - tx * sd * lat + tz * (hj(wx + ci * 11, wz) - 0.5) * 1.9;
+            if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) continue;
+            if (inAnyWaterPoly(px, pz) || hit(px, pz, ci === 0 ? 1.55 : 2.15)) continue;
+            if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.0)) continue;
+            if (Math.hypot(px + 2461.3, pz + 1104.0) < 11.5) continue; // bebas Rumah Pompa Flyover Tomang
+            const rH = hj(px * 1.17 + ci * 3.1, pz * 0.89);
+            const sp = ci === 0
+              ? (rH < 0.25 ? 11 : rH < 0.48 ? 7 : rH < 0.68 ? 0 : rH < 0.84 ? 3 : 4)
+              : bkbSpPool[Math.floor(rH * bkbSpPool.length) % bkbSpPool.length];
+            const sc = (sp === 6 || sp === 1 ? 0.82 : 0.88) + hj(pz * 1.1, px * 0.7) * 0.34;
+            TREES.push([px, pz, sp, 0, sc, 1]);
+            placed++;
+          }
+        }
+      }
+    }
   }
   /* Bantaran Banjir Kanal Barat sebelah rel kereta (sejajar lurus rel KRL ang=0.965 rad, 100% di tanah kering antara bedeng & turap kanal, bebas kolong Jembatan Tomang >= 15m!):
      Barisan rapi 4 pohon kelapa (SPEC[3]) + 6 rumpun pisang (SPEC[9]) di tepi timur bantaran kali! */
