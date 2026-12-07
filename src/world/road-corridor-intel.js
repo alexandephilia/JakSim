@@ -319,6 +319,30 @@ export function createRoadCorridorIndex(roads, opts = {}) {
     return true;
   }
 
+  // Static lot placement, including footways and service access. Unlike point probes,
+  // test each whole segment against the lot expanded by its half-width. The square
+  // clearance corners are conservative. tx,tz is the lot's unit tangent.
+  function findGroundRoadAtFootprint(x, z, tx, tz, halfLen, halfWid, pad = 0) {
+    const rx = Math.abs(tx) * halfLen + Math.abs(tz) * halfWid + pad;
+    const rz = Math.abs(tz) * halfLen + Math.abs(tx) * halfWid + pad;
+    const seen = new Set();
+    for (let gx = Math.floor((x - rx) / CELL_SZ); gx <= Math.floor((x + rx) / CELL_SZ); gx++) {
+      for (let gz = Math.floor((z - rz) / CELL_SZ); gz <= Math.floor((z + rz) / CELL_SZ); gz++) {
+        for (const s of grid.get(packCell(gx, gz)) || []) {
+          if (seen.has(s)) continue;
+          seen.add(s);
+          const ax = (s.ax - x) * tx + (s.az - z) * tz, az = -(s.ax - x) * tz + (s.az - z) * tx;
+          const bx = (s.bx - x) * tx + (s.bz - z) * tz, bz = -(s.bx - x) * tz + (s.bz - z) * tx;
+          const w = halfLen + s.hw + pad, d = halfWid + s.hw + pad;
+          if (Math.min(ax, bx) > w || Math.max(ax, bx) < -w || Math.min(az, bz) > d || Math.max(az, bz) < -d) continue;
+          // The third separating axis is the normal of the segment in lot space.
+          if (Math.abs(ax * bz - az * bx) <= w * Math.abs(bz - az) + d * Math.abs(bx - ax)) return s.id;
+        }
+      }
+    }
+    return null;
+  }
+
   /**
    * Determine if a tree at `(x, z)` with canopy radius `crownRadius` is legal along ground
    * carriageways and high-speed toll/busway corridors (`motorway`, `motorway_link`, `busway`).
@@ -724,6 +748,7 @@ export function createRoadCorridorIndex(roads, opts = {}) {
     isOnGroundCarriageway,
     isNearJpo,
     checkSegmentSpanClear,
+    findGroundRoadAtFootprint,
     classifyHighwayTreeAllowance,
     extractParallelMedianStrips,
     extractOuterRoadsideRibbon,
@@ -740,4 +765,243 @@ export function getRoadCorridorIntel(ctx) {
     ctx.roadIntel = createRoadCorridorIndex(ctx.ROADS);
   }
   return ctx.roadIntel || null;
+}
+
+/**
+ * Endpoint-preserving G1 circular-tangent arc-fillet smoother for OSM road & busway polylines.
+ *
+ * Guarantees:
+ *   1. `out[0]` and `out[last]` match `pts[0]` and `pts[last]` identically (`0.000 m` drift)
+ *      so traffic graph nodes and intersection endpoints stay 100% locked.
+ *   2. Straight segments (`theta < minAngle`) incur zero extra vertices or lateral drift.
+ *   3. Every interior bend between `minAngle` and `maxAngle` is replaced with a G1 tangent-continuous
+ *      quadratic Bezier arc trimmed strictly `<= 0.42 * min(prevLen, nextLen)` so adjacent corners
+ *      never collide or fold back.
+ */
+export function filletRoadPolyline(pts, opts = {}) {
+  if (!Array.isArray(pts) || pts.length < 3) return pts;
+  const roadW = Number.isFinite(opts.roadW) && opts.roadW > 0 ? opts.roadW : 6.0;
+  const minAngle = opts.minAngle ?? 0.12;     // ~6.9 deg
+  const maxAngle = opts.maxAngle ?? 2.62;     // ~150 deg (preserve true hairpins)
+  const radiusMul = opts.radiusMul ?? 1.25;
+  const minR = opts.minR ?? 2.4;
+  const maxR = opts.maxR ?? 18.0;
+  const maxTrimCap = opts.maxTrimCap ?? 14.0;
+  const maxStepAngle = opts.maxStepAngle ?? 0.17; // ~9.7 deg max chord bend
+  const maxSteps = opts.maxSteps ?? 6;
+
+  // Deduplicate micro-jitter interior points while locking endpoints verbatim.
+  const clean = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = clean[clean.length - 1];
+    const cur = pts[i];
+    if (Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) >= 0.20) clean.push(cur);
+  }
+  const last = pts[pts.length - 1];
+  while (clean.length > 1 && Math.hypot(last[0] - clean[clean.length - 1][0], last[1] - clean[clean.length - 1][1]) < 0.20) {
+    clean.pop();
+  }
+  clean.push(last);
+  if (clean.length < 3) return pts;
+
+  const n = clean.length;
+  const segLen = new Float64Array(n - 1);
+  const segUx = new Float64Array(n - 1);
+  const segUz = new Float64Array(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    const dx = clean[i + 1][0] - clean[i][0];
+    const dz = clean[i + 1][1] - clean[i][1];
+    const L = Math.hypot(dx, dz);
+    segLen[i] = L;
+    segUx[i] = L > 1e-9 ? dx / L : 1;
+    segUz[i] = L > 1e-9 ? dz / L : 0;
+  }
+
+  const targetR = Math.max(minR, Math.min(maxR, roadW * radiusMul));
+  const out = [[clean[0][0], clean[0][1]]];
+
+  for (let i = 1; i < n - 1; i++) {
+    const p = clean[i];
+    const lPrev = segLen[i - 1];
+    const lNext = segLen[i];
+    if (lPrev < 0.35 || lNext < 0.35) {
+      out.push([p[0], p[1]]);
+      continue;
+    }
+    const u0x = segUx[i - 1], u0z = segUz[i - 1];
+    const u1x = segUx[i], u1z = segUz[i];
+    const dot = Math.max(-1, Math.min(1, u0x * u1x + u0z * u1z));
+    const theta = Math.acos(dot);
+
+    if (theta < minAngle || theta > maxAngle) {
+      out.push([p[0], p[1]]);
+      continue;
+    }
+
+    const idealTrim = targetR * Math.tan(theta * 0.5);
+    const dTrim = Math.min(maxTrimCap, idealTrim, lPrev * 0.42, lNext * 0.42);
+    if (dTrim < 0.28) {
+      out.push([p[0], p[1]]);
+      continue;
+    }
+
+    const ax = p[0] - u0x * dTrim;
+    const az = p[1] - u0z * dTrim;
+    const bx = p[0] + u1x * dTrim;
+    const bz = p[1] + u1z * dTrim;
+    const steps = Math.max(2, Math.min(maxSteps, Math.ceil(theta / maxStepAngle)));
+
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      const omt = 1 - t;
+      const qx = omt * omt * ax + 2 * omt * t * p[0] + t * t * bx;
+      const qz = omt * omt * az + 2 * omt * t * p[1] + t * t * bz;
+      const prev = out[out.length - 1];
+      if (Math.hypot(qx - prev[0], qz - prev[1]) >= 0.14) {
+        out.push([qx, qz]);
+      }
+    }
+  }
+
+  const endPrev = out[out.length - 1];
+  if (Math.hypot(last[0] - endPrev[0], last[1] - endPrev[1]) < 0.10 && out.length > 1) {
+    out[out.length - 1] = [last[0], last[1]];
+  } else {
+    out.push([last[0], last[1]]);
+  }
+  return out;
+}
+
+/**
+ * Build a multi-arm tangent-filleted junction apron polygon around `center = [cx, cz]`
+ * (replacing primitive circular disks with sculpted curb-return intersection aprons).
+ *
+ * `arms`: Array of `{ dx, dz, hw }` where `(dx, dz)` is outgoing unit direction from `center`
+ * and `hw` is half-width (`w * 0.5` for asphalt, or `w * 0.5 + swExtra` for outer sidewalk apron).
+ * Returns `{ points: [[x, z], ...], armCount }` or `null` when fewer than 3 distinct arms meet.
+ */
+export function buildJunctionApronPolygon(center, arms, opts = {}) {
+  if (!center || !Array.isArray(arms) || arms.length < 3) return null;
+  const cx = center[0], cz = center[1];
+  const arcSteps = Math.max(2, Math.min(6, opts.arcSteps ?? 4));
+  const filletScale = opts.filletScale ?? 0.85;
+  const minFillet = opts.minFillet ?? 1.6;
+  const maxFillet = opts.maxFillet ?? 6.2;
+  const maxReachMul = opts.maxReachMul ?? 2.35;
+  const maxReachCap = opts.maxReachCap ?? 16.5;
+
+  // Normalize & sort arms by angle atan2(dz, dx), merging near-collinear duplicate stubs (< 8 deg).
+  const norm = [];
+  for (let i = 0; i < arms.length; i++) {
+    const a = arms[i];
+    const len = Math.hypot(a.dx, a.dz);
+    if (len < 1e-6) continue;
+    const dx = a.dx / len, dz = a.dz / len;
+    const hw = Math.max(1.2, a.hw || 3.0);
+    norm.push({ dx, dz, hw, ang: Math.atan2(dz, dx) });
+  }
+  norm.sort((a, b) => a.ang - b.ang);
+
+  const merged = [];
+  for (let i = 0; i < norm.length; i++) {
+    const cur = norm[i];
+    if (!merged.length) {
+      merged.push(cur);
+      continue;
+    }
+    const prev = merged[merged.length - 1];
+    if (cur.ang - prev.ang < 0.14) {
+      if (cur.hw > prev.hw) merged[merged.length - 1] = cur;
+    } else {
+      merged.push(cur);
+    }
+  }
+  if (merged.length >= 2 && (merged[0].ang + Math.PI * 2 - merged[merged.length - 1].ang) < 0.14) {
+    if (merged[merged.length - 1].hw > merged[0].hw) merged[0] = merged[merged.length - 1];
+    merged.pop();
+  }
+  if (merged.length < 3) return null;
+
+  const m = merged.length;
+  const points = [];
+  const pushPt = (x, z) => {
+    const prev = points[points.length - 1];
+    if (!prev || Math.hypot(x - prev[0], z - prev[1]) >= 0.18) {
+      points.push([x, z]);
+    }
+  };
+
+  for (let i = 0; i < m; i++) {
+    const A = merged[i];
+    const B = merged[(i + 1) % m];
+    let delta = B.ang - A.ang;
+    if (delta <= 0) delta += Math.PI * 2;
+
+    // In XZ coordinates (ang = atan2(dz, dx)):
+    // +perp(A) = (-A.dz, A.dx) faces increasing angle (toward B)
+    // -perp(B) = ( B.dz,-B.dx) faces decreasing angle (toward A)
+    const nAx = -A.dz, nAz = A.dx;
+    const nBx = B.dz, nBz = -B.dx;
+
+    const eAx = cx + nAx * A.hw, eAz = cz + nAz * A.hw;
+    const eBx = cx + nBx * B.hw, eBz = cz + nBz * B.hw;
+    const maxHw = Math.max(A.hw, B.hw);
+    const minHw = Math.min(A.hw, B.hw);
+
+    if (delta >= Math.PI - 0.14) {
+      // Flat or reflex side (e.g. straight back of a T-junction): trace clean tangent arc across shoulder.
+      const baseExt = Math.min(1.6, minHw * 0.28);
+      const sx = eAx + A.dx * baseExt, sz = eAz + A.dz * baseExt;
+      const ex = eBx + B.dx * baseExt, ez = eBz + B.dz * baseExt;
+      const a0 = Math.atan2(sz - cz, sx - cx);
+      let a1 = Math.atan2(ez - cz, ex - cx);
+      let sweep = a1 - a0;
+      if (sweep <= 0) sweep += Math.PI * 2;
+      const r0 = Math.hypot(sx - cx, sz - cz);
+      const r1 = Math.hypot(ex - cx, ez - cz);
+      const nBack = Math.max(2, Math.min(5, Math.ceil(sweep / 0.55)));
+      for (let k = 0; k <= nBack; k++) {
+        const t = k / nBack;
+        const ang = a0 + sweep * t;
+        const rad = r0 + (r1 - r0) * t;
+        pushPt(cx + Math.cos(ang) * rad, cz + Math.sin(ang) * rad);
+      }
+      continue;
+    }
+
+    // Solve ray-ray intersection: eA + tA * A = eB + tB * B
+    // det = A.dx * B.dz - A.dz * B.dx = sin(delta) > 0
+    const sinD = A.dx * B.dz - A.dz * B.dx;
+    const reachLim = Math.min(maxReachCap, maxHw * maxReachMul);
+    const rdx = eBx - eAx, rdz = eBz - eAz;
+    let tA = (rdx * B.dz - rdz * B.dx) / Math.max(0.08, sinD);
+    let tB = (rdx * A.dz - rdz * A.dx) / Math.max(0.08, sinD);
+    // Clamp negative or extreme acute intersections into safe structural envelope
+    tA = Math.max(0.15, Math.min(reachLim, tA));
+    tB = Math.max(0.15, Math.min(reachLim, tB));
+    const qx = 0.5 * ((eAx + A.dx * tA) + (eBx + B.dx * tB));
+    const qz = 0.5 * ((eAz + A.dz * tA) + (eBz + B.dz * tB));
+
+    // Curved curb-return quadratic Bezier pulling back `fLen` from corner Q along A and B
+    const fLen = Math.max(minFillet, Math.min(maxFillet, minHw * filletScale));
+    const pAx = eAx + A.dx * Math.min(reachLim + fLen, tA + fLen);
+    const pAz = eAz + A.dz * Math.min(reachLim + fLen, tA + fLen);
+    const pBx = eBx + B.dx * Math.min(reachLim + fLen, tB + fLen);
+    const pBz = eBz + B.dz * Math.min(reachLim + fLen, tB + fLen);
+
+    for (let k = 0; k <= arcSteps; k++) {
+      const t = k / arcSteps;
+      const omt = 1 - t;
+      const px = omt * omt * pAx + 2 * omt * t * qx + t * t * pBx;
+      const pz = omt * omt * pAz + 2 * omt * t * qz + t * t * pBz;
+      pushPt(px, pz);
+    }
+  }
+
+  if (points.length >= 2 && Math.hypot(points[0][0] - points[points.length - 1][0], points[0][1] - points[points.length - 1][1]) < 0.18) {
+    points.pop();
+  }
+  if (points.length < 3) return null;
+
+  return { points, armCount: m };
 }

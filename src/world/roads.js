@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload } from './tile-stream-manager.js';
-import { createRoadCorridorIndex } from './road-corridor-intel.js';
+import { createRoadCorridorIndex, filletRoadPolyline, buildJunctionApronPolygon } from './road-corridor-intel.js';
 
 export async function initRoads(ctx) {
   const {
@@ -15,6 +15,10 @@ const ROADCLS = { motorway: [0.572, 6, 'Jalan Tol'], motorway_link: [0.552, 5, '
   residential: [0.360, 3, 'Jalan permukiman'], unclassified: [0.340, 3, 'Jalan lingkungan'], living_street: [0.320, 2, 'Gang / jalan lingkungan'], service: [0.302, 2, 'Jalan akses'], busway: [0.592, 5, 'Jalur TransJakarta'],
   pedestrian: [0.286, 0, 'Area pejalan kaki'], cycleway: [0.278, 0, 'Jalur sepeda'], steps: [0.270, 0, 'Tangga'], footway: [0.262, 0, 'Jalur pejalan kaki'], path: [0.252, 0, 'Jalan setapak'] };
 const SIDEWALK = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'primary_link', 'secondary_link']);
+const mLiteRoad = !!ctx.CFG?.mobileLite;
+const PODOMORO_WIDE_SERVICE_IDS = new Set(['w453251089', 'w453465626', 'w1510396954', 'w1510396953', 'w1502558094', 'w1502558095', 'w800662227', 'w1042877697']);
+const CP_MTA_CONNECTOR_IDS = new Set(['w453251099', 'w453254620', 'w277748729']);
+const MTA_HUBLIFE_DUAL_IDS = new Set(['w1091398748', 'w785810161', 'w785810160', 'w842908050']);
 const ROAD_JN = new Map(); /* simpul simpang (diisi di blok aspal simpang, dibaca lagi oleh filter lampu PJU di blok terpisah) */
 const ROADS = [], LAMPS = [], PIERS = [], JPO_CLEAR = [], KALI_PARAPETS = [], TOMANG_PARAPETS = [], BUSWAY_MCB = [], FLY_DECKS = [], RAMP = 45;
 const TOMANG_UP_IDS = new Set(['w762108343', 'w164123508', 'w560008525', 'w164123498']);
@@ -96,7 +100,8 @@ for (const r of REC.r) {
   /* Harmonisasi 10 ruas Gerbang Tol Dalam Kota (2-bay: 8.0m/2ln -> lajur ±2.0m; 3-bay: 11.4m/3ln -> lajur -3.8/0/+3.8m) agar kendaraan meluncur tepat tengah gardu tanpa menyerempet pulau beton! */
   else if (r.id === 'w480613378' || r.id === 'w685779893' || r.id === 'w28208457' || r.id === 'w685784080' || r.id === 'w28197273') { r.w = 8.0; r.ln = 2; }
   else if (r.id === 'w685779280' || r.id === 'w685776277' || r.id === 'w685774244' || r.id === 'w688616771' || r.id === 'w756763154') { r.w = 11.4; r.ln = 3; }
-  else if (r.id === 'w30177600' || r.id === 'w509530226') { r.w = 5.6; r.ln = 2; r.o = 0; }
+  else if (r.id === 'w30177600') { r.w = 5.8; r.ln = 2; r.o = 0; }
+  else if (r.id === 'w509530226') { r.w = 6.2; r.ln = 2; r.o = 0; }
   else if (KOR13_MAIN_TWOWAY.has(r.id)) {
     /* Badan utama jalan layang Koridor 13: 2 arah penuh (o=0, 8.2m / 2 lajur) agar bus mengalir lancar dua arah tanpa putar balik liar di CSW! */
     r.w = 8.2; r.ln = 2; r.o = 0;
@@ -109,6 +114,24 @@ for (const r of REC.r) {
   } else if (r.id === 'w761348384') {
     /* Perpanjangan jembatan Jl. Madiun (Menteng) menyambung w168972805 melewati rel KRL Tanah Abang-Manggarai secara bersih! */
     r.y = 6.5; r.ly = 1;
+  } else if (r.id === 'w1262773421' || r.id === 'w1236767641' || r.id === 'w459357692' || r.id === 'w1262773420') {
+    /* Harmonisasi Jl. Tanjung Duren Raya (verifikasi Street View Apr 2025): bulevar 2+2 lajur terpisah (bukan gang 3 m!) dengan median tengah ~3.8 m */
+    r.w = 6.2; r.ln = 2;
+  } else if (r.id === 'w540317195') {
+    /* Ramp gabung Jl. Tanjung Duren Raya -> Jl. Letjen S. Parman: 2 lajur mulus bebas tabrakan */
+    r.w = 5.6; r.ln = 2;
+  } else if (/Podomoro Avenue/i.test(r.n || '') && (r.w || 4) < 5.6) {
+    /* Harmonisasi bulevar 2-lajur Jl. Podomoro Avenue (verifikasi Street View Apr 2025 step_141 & step_159!) */
+    r.w = 5.8; r.ln = Math.max(2, r.ln || 2);
+  } else if (PODOMORO_WIDE_SERVICE_IDS.has(r.id) && (r.w || 3) < 4.6) {
+    /* Driveway utama Laguna / Eco Skywalk / Neo Soho West (verifikasi Street View Apr 2025 step_147 & step_162!) */
+    r.w = 4.6; r.ln = Math.max(1, r.ln || 1);
+  } else if (CP_MTA_CONNECTOR_IDS.has(r.id)) {
+    /* Koridor penghubung 2-lajur Central Park <-> Mall Taman Anggrek (verifikasi Street View Apr 2025 step_12!) */
+    r.w = 5.4; r.ln = 2;
+  } else if (MTA_HUBLIFE_DUAL_IDS.has(r.id)) {
+    /* Koridor 2 jalur terpisah Mall Taman Anggrek <-> Hublife / TAR (w=3.5m -> celah bersih 1.0–4.6m untuk median hitam-kuning & PJU ganda, step_20!) */
+    r.w = 3.5; r.ln = 1;
   }
 }
 /* Jahit celah 12.6-17.9 m Koridor 13 Tendean (w562434844 <-> w562434847) agar nol dek beton terpotong di udara */
@@ -675,30 +698,33 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       pts = pts.map((p, i) => { const f = Math.sin(Math.PI * (i / Math.max(1, n - 1))); return [p[0] - 0.16 * f, p[1] - 0.32 * f]; });
       r.w = 3.6;
     } else if (r.id === 'w30177600') {
-      /* Jalan Arjuna Utara (jalur samping utara Tol Jakarta–Merak, DUA ARAH!): geser halus -3.4 m ke utara
-         sambil mengunci simpul simpang Y [-3926.5, -27.5] 0.000 m persis ke mulut Underpass w406822994! */
-      const plTmp = new PL(pts), ns = plTmp.normals();
-      pts = pts.map((p, i) => {
-        const tMask = 1 - THREE.MathUtils.smoothstep(p[0], -3968, -3927.2);
-        if (tMask <= 0.001) return p;
-        const ny = ns[i][1] < 0 ? ns[i][1] : -ns[i][1], nx = ns[i][1] < 0 ? ns[i][0] : -ns[i][0];
-        return [p[0] + nx * 3.4 * tMask, p[1] + ny * 3.4 * tMask];
-      });
-      r.w = 5.6; r.ln = 2; r.o = 0;
+      /* Jalan Arjuna Utara (verifikasi Google Maps z19 & Street View Apr 2025): mepet langsung ke dinding penahan utara Tol Jakarta–Tangerang (0.000 m geser palsu -> nol celah rumput & nol tabrak gedung w521154251!) */
+      r.w = 5.8; r.ln = 2; r.o = 0;
     } else if (r.id === TOL_MERAK_UNDERPASS_ID) {
       /* Terowongan Twin-Barrel Tanjung Duren Selatan (w406822994): 2 lajur DUA ARAH sejajar kedua lubang portal 2.8m! */
       r.w = 9.6; r.ln = 2; r.o = 0;
     } else if (r.id === 'w509530226') {
-      /* Jalan Arjuna Selatan (jalur samping selatan Tol Jakarta–Merak, DUA ARAH!): taper halus menuju 0 di [-3913, 22.5]
-         agar tersambung 0.000 m ke portal selatan Underpass w406822994 & Jl. Taman Anggrek! */
-      const plTmp = new PL(pts), ns = plTmp.normals();
-      pts = pts.map((p, i) => {
-        const tMask = 1 - THREE.MathUtils.smoothstep(p[0], -3978, -3922);
-        if (tMask <= 0.001) return p;
-        const ny = ns[i][1] > 0 ? ns[i][1] : -ns[i][1], nx = ns[i][1] > 0 ? ns[i][0] : -ns[i][0];
-        return [p[0] + nx * 3.2 * tMask, p[1] + ny * 3.2 * tMask];
+      /* Jalan Arjuna Selatan (verifikasi Google Maps z19 & Street View Mei 2025): mepet ke bahu selatan Tol Jakarta–Tangerang;
+         jaga jarak minimum center-to-center >= 8.45 m (dinding tol 5.05 m + hw 3.10 m + got 0.30 m) hanya di 4 simpul paling rapat (maks 0.73 m, nol celah rumput & 0 tabrak gedung!) */
+      const tolSRaw = REC.r.filter(x => x.id === 'w509530221' || x.id === 'w406822998' || x.id === 'w406822997').map(x => pts2(x.p));
+      const MIN_C2C = 8.45;
+      pts = pts.map(p => {
+        let bestD = 1e9, qx = 0, qz = 0;
+        for (const tp of tolSRaw) {
+          for (let j = 0; j < tp.length - 1; j++) {
+            const ax = tp[j][0], az = tp[j][1], dx = tp[j + 1][0] - ax, dz = tp[j + 1][1] - az, l2 = dx * dx + dz * dz || 1;
+            const t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / l2));
+            const cx = ax + dx * t, cz = az + dz * t, d = Math.hypot(p[0] - cx, p[1] - cz);
+            if (d < bestD) { bestD = d; qx = cx; qz = cz; }
+          }
+        }
+        if (bestD < MIN_C2C && bestD > 0.1) {
+          const k = (MIN_C2C - bestD) / bestD;
+          return [p[0] + (p[0] - qx) * k, p[1] + (p[1] - qz) * k];
+        }
+        return p;
       });
-      r.w = 5.6; r.ln = 2; r.o = 0;
+      r.w = 6.2; r.ln = 2; r.o = 0;
     } else if (r.id === 'w453631215' || r.id === 'w1225902168') {
       /* Koridor 1 TransJakarta pengapit Portal Transisi MRT Sisingamangaraja (z=5478..5712):
          OSM salah menandai w=7.4m / 2 lajur sehingga aspal merah & bus masuk menerobos dinding terowongan MRT!
@@ -716,7 +742,16 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       });
       r.w = 3.4; r.ln = 1;
     }
-    if (r.bk === 'fly' && pts.length >= 4) pts = smoothCurvePts(pts, 0.20);
+    if (r.bk === 'fly' && pts.length >= 4) {
+      pts = smoothCurvePts(pts, 0.20);
+    } else if (!r.y && !isUnderpass && DRIVE_ANY(r.c) && pts.length >= 3) {
+      /* Endpoint-preserving G1 circular-tangent arc-fillet smoothing on ALL ground roads, avenues, ramps, service loops, & Busways! */
+      pts = filletRoadPolyline(pts, {
+        roadW: r.w || 6.0,
+        maxSteps: mLiteRoad ? 3 : 5,
+        maxStepAngle: mLiteRoad ? 0.26 : 0.17,
+      });
+    }
     let pl = new PL(pts); if (pl.L < 1.5) continue;
     const isPalDrive = ISTANA_DRIVE_IDS.has(r.id);
     const [yBase, cls] = isPalDrive ? [0.136, 0] : (ROADCLS[r.c] || [0.30, 1]), foot = cls === 0, yb = r.y || 0;
@@ -745,7 +780,15 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       if (r.bk === 'jpo') {
         yfn = () => y0 + yb;
       } else if (r.bk === 'tol_merak') {
-        if (TOL_MERAK_HIGH_IDS.has(r.id)) {
+        if (r.id === 'w509530222' || r.id === 'w509530221') {
+          /* Profil elevasi nyata Tol Jakarta–Tangerang (verifikasi Street View Apr–Mei 2025: 1 Jl. Arjuna Utara, 44 Jl. Arjuna Utara, 4 Jl. Arjuna Sel.):
+             barat (x <= -4160, depan Komplek BI & Mega Anggrek) landai dekat grade (y0 + 0.58 m), lalu menanjak halus ke +4.65 m menuju Terowongan Tanjung Duren Selatan! */
+          yfn = s => {
+            const px = pl.at(Math.max(0, Math.min(pl.L, s)))[0];
+            const ramp = THREE.MathUtils.smoothstep(px, -4165, -3980);
+            return y0 + THREE.MathUtils.lerp(0.58, yb, ramp);
+          };
+        } else if (TOL_MERAK_HIGH_IDS.has(r.id)) {
           yfn = () => y0 + yb;
         } else if (r.id === 'w406822995') {
           yfn = s => y0 + yb * (1 - THREE.MathUtils.smoothstep(s, 6, Math.max(12, pl.L - 4)));
@@ -805,6 +848,72 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     else if (r.id === 'w1109088785') SCBD_UP_DATA.west = entry;
     else if (r.id === 'syn_scbd_up_tunnel') SCBD_UP_DATA.tunnel = entry;
     else if (r.id === 'w28197468') SCBD_UP_DATA.east = entry;
+  }
+  /* Ground 2-Way Continuation Welder: shared endpoint miter normals (nOvr) & smooth 14m width tapers (wfn)
+     across connected ground streets & Busways -> eliminates miter cracks and width stair-steps! */
+  {
+    const gndNodeMap = new Map();
+    const gndKey = p => Math.round(p[0] * 2) + ',' + Math.round(p[1] * 2);
+    for (let i = 0; i < ROAD_PREP.length; i++) {
+      const e = ROAD_PREP[i];
+      if (e.yb || e.r.underpass || e.cls < 2 || e.r.id === TOMANG_UP_GORE_ID || e.pl.p.length < 2) continue;
+      for (const end of [0, 1]) {
+        const pt = end === 0 ? e.pl.p[0] : e.pl.p[e.pl.p.length - 1];
+        const k = gndKey(pt);
+        let arr = gndNodeMap.get(k);
+        if (!arr) { arr = []; gndNodeMap.set(k, arr); }
+        arr.push({ idx: i, end });
+      }
+    }
+    const ensureNOvr = e => {
+      if (!e.nOvr) e.nOvr = e.pl.normals().map(n => [n[0], n[1]]);
+      return e.nOvr;
+    };
+    const outTan = (pl, end) => {
+      const p = pl.p;
+      const a = end === 0 ? p[0] : p[p.length - 1];
+      const b = end === 0 ? p[1] : p[p.length - 2];
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+      return [dx / l, dz / l];
+    };
+    for (const inc of gndNodeMap.values()) {
+      if (inc.length !== 2) continue;
+      const a = inc[0], b = inc[1];
+      if (a.idx === b.idx) continue;
+      const eA = ROAD_PREP[a.idx], eB = ROAD_PREP[b.idx];
+      if (Math.abs(eA.cls - eB.cls) > 1 && eA.r.c !== eB.r.c) continue;
+      const u0 = outTan(eA.pl, a.end), u1 = outTan(eB.pl, b.end);
+      const tIn = [-u0[0], -u0[1]], tOut = [u1[0], u1[1]];
+      if (tIn[0] * tOut[0] + tIn[1] * tOut[1] > 0.30) {
+        let tx = tIn[0] + tOut[0], tz = tIn[1] + tOut[1];
+        const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+        const nx = tz, nz = -tx;
+        const dot = nx * tIn[1] - nz * tIn[0];
+        const m = 1 / Math.max(0.76, Math.abs(dot));
+        const nm = [nx * m, nz * m], nmNeg = [-nx * m, -nz * m];
+        const nA = ensureNOvr(eA), nB = ensureNOvr(eB);
+        if (a.end === 1) nA[nA.length - 1] = nm; else nA[0] = nmNeg;
+        if (b.end === 0) nB[0] = nm; else nB[nB.length - 1] = nmNeg;
+        const wDiff = Math.abs((eA.r.w || 6) - (eB.r.w || 6));
+        if (wDiff > 0.15 && wDiff <= 3.6) {
+          const avgW = ((eA.r.w || 6) + (eB.r.w || 6)) * 0.5;
+          if (a.end === 0) eA._wStart = avgW; else eA._wEnd = avgW;
+          if (b.end === 0) eB._wStart = avgW; else eB._wEnd = avgW;
+        }
+      }
+    }
+    for (const e of ROAD_PREP) {
+      if ((e._wStart || e._wEnd) && !e.wfn && e.pl.L >= 4) {
+        const w0 = e.r.w || 6, wA = e._wStart || w0, wB = e._wEnd || w0, L = e.pl.L;
+        const tLen = Math.min(14.0, L * 0.45);
+        e.wfn = s => {
+          let w = w0;
+          if (s < tLen && wA !== w0) w = THREE.MathUtils.lerp(wA, w0, THREE.MathUtils.smoothstep(s, 0, tLen));
+          if (L - s < tLen && wB !== w0) w = THREE.MathUtils.lerp(wB, w, THREE.MathUtils.smoothstep(L - s, 0, tLen));
+          return w;
+        };
+      }
+    }
   }
   /* Global spatial index of ALL elevated 'fly' & 'arch' bridge decks (for zero-piercing lamp/pole/wire clearance map-wide!) */
   const ELEV_GRID = new Map(), EG_CELL = 32;
@@ -987,7 +1096,6 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     return false;
   };
   /* Pass 2: Bangun aspal kontinu, oprit/fondasi beton sebelum simpang + kepala jembatan (abutment), box-girder trapesium 3D, parapet + pagar pipa baja miring, & pilar */
-  const mLiteRoad = !!ctx.CFG?.mobileLite;
   const SKIRT_CHUNKS = new Map();
   const getSkirt = ck => { let b = SKIRT_CHUNKS.get(ck); if (!b) { b = { P: [], N: [], C: [] }; SKIRT_CHUNKS.set(ck, b); } return b; };
   const pushSkirtQ = (b, a0x, a0y, a0z, a1x, a1y, a1z, b1x, b1y, b1z, b0x, b0y, b0z, nx, ny, nz, cTop, cBot) => {
@@ -1035,16 +1143,21 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const inTomangX = !yb && midP[0] > -3538 && midP[0] < -3435 && midP[1] > -502 && midP[1] < -418;
     const nearNorthEdge = midP[1] < -1945 && midP[0] > -820 && midP[0] < -680;
     /* Hanya jalur BRT permukaan (at-grade) yang dicat merah bata; jalan layang Koridor 13 pakai aspal abu-abu gelap realistis di atas box-girder precast! */
-    const paintBus = r.c === 'busway' && !yb && r.bk !== 'fly' && !inHarmoniX && !inTomangX && !nearNorthEdge && pl.L >= 24;
+    const paintBus = r.c === 'busway' && !yb && r.bk !== 'fly' && !inHarmoniX && !inTomangX && !nearNorthEdge && pl.L >= 10;
     const isKor13Fly = r.c === 'busway' && r.bk === 'fly' && midP[1] > 5500;
     const noZeb = (r.bk === 'fly' || r.bk === 'underpass' || r.bk === 'arch' || r.bk === 'tol_merak' || r.id === TOL_MERAK_UNDERPASS_ID || inTomangX || /^motorway/.test(r.c || '')) ? 8 : 0;
     const flags = (r.o ? 0 : 1) + (paintBus ? 2 : 0) + (foot ? 4 : 0) + noZeb;
     const ckRoad = roadChunkKey(...pl.p[0]);
+    const inPodomoroPrecinct = (midP[0] > -4295 && midP[0] < -3910 && midP[1] > -1088 && midP[1] < -505)
+      || (midP[0] > -4095 && midP[0] < -3810 && midP[1] > -510 && midP[1] < -365);
+    const precinctSw = !yb && !r.underpass && r.c === 'service' && inPodomoroPrecinct && !MTA_HUBLIFE_DUAL_IDS.has(r.id) && (r.w || 3) >= 4.0 && pl.L >= 12;
+    if (precinctSw) r._precinctSw = true;
     Bs.add(ckRoad, ribbon(pl, isPalDrive ? Math.min(r.w, 4.0) : r.w, y0, [r.w, r.ln, flags], [pl.L, cls], id, yfn, wfn, nOvr));
-    if (SIDEWALK.has(r.c) && !yb && !r.underpass && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
+    if ((SIDEWALK.has(r.c) || precinctSw) && !yb && !r.underpass && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
+      const swExtra = precinctSw ? 3.0 : 4.2;
       const ySw = 0.222 + ((rSeed % 37) / 37) * 0.024;
-      Bw.add(ckRoad, ribbon(pl, r.w + 4.2, ySw, [r.w + 4.2, 1, 4], [pl.L, 0], -1));
-      if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + 2.08, r.w * 0.5 + 2.28, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr);
+      Bw.add(ckRoad, ribbon(pl, r.w + swExtra, ySw, [r.w + swExtra, 1, 4], [pl.L, 0], -1, null, wfn ? (s => wfn(s) + swExtra) : null, nOvr));
+      if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + swExtra * 0.5 - 0.02, r.w * 0.5 + swExtra * 0.5 + 0.18, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr);
     } else if (!yb && !r.underpass && !foot && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && cls >= (mLiteRoad ? 4 : 2)) {
       const hwR = (isPalDrive ? Math.min(r.w, 4.0) : r.w) * 0.5;
       emitSkirtPair(pl, hwR, hwR + 0.45, y0, -0.04, SHLD_TOP, SHLD_BOT, ckRoad, nOvr);
@@ -1370,32 +1483,121 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     stP.length = stN.length = 0;
   }
   Bs.flush(groundMat(2), { keepForPicking: true }).forEach(m => PICK.push(m)); Bw.flush(groundMat(3));
-  // simpang: isi celah miter antar ribbon dengan cakram aspal setinggi ruas tertinggi di simpang minus 8 mm (kecualikan ruas underpass!)
+  // simpang: bangun apron poligon multi-lengan ber-fillet kurva tangen (curb-return arcs) di setiap persimpangan >= 3 lengan;
+  // pada sambungan 2 ruas yang sudah di-miter normal bersama, hindari koin bulat berlebihan!
   const JN = ROAD_JN, Bj = new Buckets(), Bjs = new Buckets();
-  for (const rd of ROADS) { const r = rd.r; if ((ROADCLS[r.c] || [0, 0])[1] < 2 || r.y || r.underpass || r.id === TOMANG_UP_GORE_ID) continue; for (const e of [0, 1]) { const p = e ? rd.pl.p[rd.pl.p.length - 1] : rd.pl.p[0], k = Math.round(p[0]) + ',' + Math.round(p[1]);
-    const j = JN.get(k) || { p, n: 0, w: 0, maxY: 0.28, side: false }; j.n++; j.w = Math.max(j.w, r.w); j.maxY = Math.max(j.maxY, rd.y0); j.side ||= SIDEWALK.has(r.c); JN.set(k, j); } }
+  for (const rd of ROADS) {
+    const r = rd.r;
+    if ((ROADCLS[r.c] || [0, 0])[1] < 2 || r.y || r.underpass || r.id === TOMANG_UP_GORE_ID || rd.pl.p.length < 2) continue;
+    const pArr = rd.pl.p;
+    for (const e of [0, 1]) {
+      const p = e ? pArr[pArr.length - 1] : pArr[0];
+      const q = e ? pArr[pArr.length - 2] : pArr[1];
+      const dx = q[0] - p[0], dz = q[1] - p[1], dL = Math.hypot(dx, dz) || 1;
+      const k = Math.round(p[0]) + ',' + Math.round(p[1]);
+      const j = JN.get(k) || { p, n: 0, w: 0, maxY: 0.28, side: false, arms: [] };
+      j.n++;
+      j.w = Math.max(j.w, r.w);
+      j.maxY = Math.max(j.maxY, rd.y0);
+      const hasSide = SIDEWALK.has(r.c) || !!r._precinctSw;
+      j.side ||= hasSide;
+      j.arms.push({ dx: dx / dL, dz: dz / dL, hw: r.w * 0.5, swExtra: r._precinctSw ? 1.5 : 2.1, side: hasSide });
+      JN.set(k, j);
+    }
+  }
   const segJ = mLiteRoad ? 8 : 20;
-  const disk = (x, z, rad, y) => { const g = new THREE.CircleGeometry(rad, segJ).rotateX(-Math.PI / 2); g.translate(x, y, z); g.deleteAttribute('uv'); groundAttrs(g); const a = g.attributes.aRoad; for (let i = 0; i < a.count; i++) a.setXYZ(i, rad * 2, 1, 4 * 0); return g; };
+  const disk = (x, z, rad, y) => { const g = new THREE.CircleGeometry(rad, segJ).rotateX(-Math.PI / 2); g.translate(x, y, z); g.deleteAttribute('uv'); groundAttrs(g); const a = g.attributes.aRoad; for (let i = 0; i < a.count; i++) a.setXYZ(i, rad * 2, 1, 0); return g; };
+  const polyApron = (cx, cz, pts, y, radW) => {
+    const m = pts.length;
+    const P = new Float32Array((m + 1) * 3);
+    const N = new Float32Array((m + 1) * 3);
+    const idx = new Uint16Array(m * 3);
+    P[0] = cx; P[1] = y; P[2] = cz;
+    N[0] = 0; N[1] = 1; N[2] = 0;
+    for (let i = 0; i < m; i++) {
+      const o = (i + 1) * 3;
+      P[o] = pts[i][0]; P[o + 1] = y; P[o + 2] = pts[i][1];
+      N[o] = 0; N[o + 1] = 1; N[o + 2] = 0;
+    }
+    for (let i = 0; i < m; i++) {
+      const i1 = i + 1, i2 = ((i + 1) % m) + 1;
+      const ux = P[i1 * 3] - cx, uz = P[i1 * 3 + 2] - cz;
+      const vx = P[i2 * 3] - cx, vz = P[i2 * 3 + 2] - cz;
+      const io = i * 3;
+      if (uz * vx - ux * vz >= 0) { idx[io] = 0; idx[io + 1] = i1; idx[io + 2] = i2; }
+      else { idx[io] = 0; idx[io + 1] = i2; idx[io + 2] = i1; }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    groundAttrs(g);
+    const a = g.attributes.aRoad;
+    for (let i = 0; i < a.count; i++) a.setXYZ(i, radW, 1, 0);
+    return g;
+  };
   let jIdx = 0;
   for (const j of JN.values()) if (j.n >= 2) { jIdx++;
     const jStag = ((jIdx % 23) / 23) * 0.012;
-    Bj.add(roadChunkKey(...j.p), disk(j.p[0], j.p[1], j.w * 0.52, j.maxY - 0.016 - jStag * 0.4));
-    if (j.side) {
-      const ckJ = roadChunkKey(...j.p), rIn = j.w * 0.52 + 2.08, rOut = rIn + 0.20, yTopJ = 0.202 + jStag;
-      Bjs.add(ckJ, disk(j.p[0], j.p[1], j.w * 0.52 + 2.1, yTopJ));
-      if (!mLiteRoad) {
-        const bSk = getSkirt(ckJ);
-        for (let s = 0; s < segJ; s++) {
-          const a0 = (s / segJ) * Math.PI * 2, a1 = ((s + 1) / segJ) * Math.PI * 2;
-          const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-          const mx = Math.cos((a0 + a1) * 0.5), mz = Math.sin((a0 + a1) * 0.5);
-          pushSkirtQ(bSk,
-            j.p[0] + c0 * rIn, yTopJ, j.p[1] + s0 * rIn,
-            j.p[0] + c1 * rIn, yTopJ, j.p[1] + s1 * rIn,
-            j.p[0] + c1 * rOut, -0.05, j.p[1] + s1 * rOut,
-            j.p[0] + c0 * rOut, -0.05, j.p[1] + s0 * rOut,
-            mx * 0.78, 0.62, mz * 0.78, CURB_TOP, CURB_BOT
-          );
+    const ckJ = roadChunkKey(...j.p);
+    const yRoadJ = j.maxY - 0.016 - jStag * 0.4;
+    const yTopJ = 0.202 + jStag;
+    const apronPoly = j.arms.length >= 3
+      ? buildJunctionApronPolygon(j.p, j.arms, { arcSteps: mLiteRoad ? 2 : 4 })
+      : null;
+    if (apronPoly) {
+      Bj.add(ckJ, polyApron(j.p[0], j.p[1], apronPoly.points, yRoadJ, j.w * 1.04));
+      if (j.side) {
+        const swArms = j.arms.map(a => ({ dx: a.dx, dz: a.dz, hw: a.hw + a.swExtra }));
+        const swPoly = buildJunctionApronPolygon(j.p, swArms, { arcSteps: mLiteRoad ? 2 : 4, maxFillet: 7.2 });
+        if (swPoly) {
+          Bjs.add(ckJ, polyApron(j.p[0], j.p[1], swPoly.points, yTopJ, j.w * 1.04 + 4.2));
+          if (!mLiteRoad) {
+            const bSk = getSkirt(ckJ);
+            const sp = swPoly.points, sm = sp.length;
+            for (let s = 0; s < sm; s++) {
+              const p0 = sp[s], p1 = sp[(s + 1) % sm];
+              const edx = p1[0] - p0[0], edz = p1[1] - p0[1], eL = Math.hypot(edx, edz);
+              if (eL < 0.25) continue;
+              const ox = edz / eL, oz = -edx / eL;
+              pushSkirtQ(bSk,
+                p0[0], yTopJ, p0[1],
+                p1[0], yTopJ, p1[1],
+                p1[0] + ox * 0.20, -0.05, p1[1] + oz * 0.20,
+                p0[0] + ox * 0.20, -0.05, p0[1] + oz * 0.20,
+                ox * 0.78, 0.62, oz * 0.78, CURB_TOP, CURB_BOT
+              );
+            }
+          }
+        }
+      }
+    } else {
+      // 2-arm bend or near-collinear continuation: skip redundant disk on welded straight joins (< 12 deg)
+      let skipStraight = false;
+      if (j.arms.length === 2) {
+        const dot2 = -(j.arms[0].dx * j.arms[1].dx + j.arms[0].dz * j.arms[1].dz);
+        if (dot2 > 0.978 && Math.abs(j.arms[0].hw - j.arms[1].hw) <= 0.35) skipStraight = true;
+      }
+      if (!skipStraight) {
+        Bj.add(ckJ, disk(j.p[0], j.p[1], j.w * 0.51, yRoadJ));
+        if (j.side) {
+          const rIn = j.w * 0.51 + 2.08, rOut = rIn + 0.20;
+          Bjs.add(ckJ, disk(j.p[0], j.p[1], j.w * 0.51 + 2.1, yTopJ));
+          if (!mLiteRoad) {
+            const bSk = getSkirt(ckJ);
+            for (let s = 0; s < segJ; s++) {
+              const a0 = (s / segJ) * Math.PI * 2, a1 = ((s + 1) / segJ) * Math.PI * 2;
+              const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+              const mx = Math.cos((a0 + a1) * 0.5), mz = Math.sin((a0 + a1) * 0.5);
+              pushSkirtQ(bSk,
+                j.p[0] + c0 * rIn, yTopJ, j.p[1] + s0 * rIn,
+                j.p[0] + c1 * rIn, yTopJ, j.p[1] + s1 * rIn,
+                j.p[0] + c1 * rOut, -0.05, j.p[1] + s1 * rOut,
+                j.p[0] + c0 * rOut, -0.05, j.p[1] + s0 * rOut,
+                mx * 0.78, 0.62, mz * 0.78, CURB_TOP, CURB_BOT
+              );
+            }
+          }
         }
       }
     }
@@ -1593,8 +1795,13 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
 /* ---------- sungai & kanal (Ciliwung, Cideng, Krukut) + dinding turap beton 3D tepi kali ---------- */
 {
   const Bwat = new Buckets(), Bbank = new Buckets(), Bturap = [];
-  /* indeks jalan & rel kereta perlintasan kali + indeks perairan lain agar turap beton berhenti rapi di jembatan jalan, jembatan rel, & pertigaan sungai (NOL turap memotong jalan/rel/air!) */
-  const RDG = new Map(); for (const rd of ROADS) { const p = rd.pl.p, hw = (rd.r.w || 5) / 2 + 2.6;
+  /* indeks jalan & rel kereta perlintasan kali + indeks perairan lain agar turap beton berhenti rapi di jembatan jalan, jembatan rel, & pertigaan sungai (NOL turap memotong jalan/rel/air!)
+     Kecualikan JPO pejalan kaki layang (y > 0 & kelas 0) agar jembatan penyeberangan 5.5 m di udara TIDAK melubangi dinding turap kanal di tanah! */
+  const RDG = new Map(); for (const rd of ROADS) {
+    const clsInfo = ROADCLS[rd.r.c] || [0, 0];
+    if (rd.r.y && clsInfo[1] === 0) continue;
+    const padR = (rd.r.c === 'service' || rd.r.c === 'unclassified' || rd.r.c === 'residential') ? 0.85 : 2.05;
+    const p = rd.pl.p, hw = (rd.r.w || 5) / 2 + padR;
     for (let i = 0; i < p.length - 1; i++) { const [ax, az] = p[i], [bx, bz] = p[i + 1];
       for (let gx = Math.floor((Math.min(ax, bx) - hw) / 24); gx <= Math.floor((Math.max(ax, bx) + hw) / 24); gx++)
         for (let gz = Math.floor((Math.min(az, bz) - hw) / 24); gz <= Math.floor((Math.max(az, bz) + hw) / 24); gz++) {
@@ -1618,6 +1825,45 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     if (wid === selfId) continue;
     const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
     if (Math.hypot(ax + dx * u - x, az + dz * u - z) < hw) return true; } return false; };
+  /* Indeks spasial poligon badan air 2D (WATERP dari ground.js) agar turap 1D centerline TIDAK pernah menggandakan dinding di dalam sungai/percabangan lebar (r11660747, w692557987, dst.)! */
+  const _wpPip = (x, z, poly) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, zi] = poly[i], [xj, zj] = poly[j];
+      if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) c = !c;
+    }
+    return c;
+  };
+  const _wpList = [];
+  for (const rings of (ctx.WATERP || [])) {
+    if (!rings || !rings[0] || rings.idSkip) continue;
+    const r0 = rings[0];
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, a2 = 0;
+    for (let i = 0; i < r0.length; i++) {
+      const [px, pz] = r0[i], [nx, nz] = r0[(i + 1) % r0.length];
+      if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz;
+      a2 += px * nz - nx * pz;
+    }
+    const A = Math.abs(a2) * 0.5;
+    if (A < 30) continue;
+    _wpList.push({ r0, hasCoping: A <= 60000, x0: x0 - 2.6, x1: x1 + 2.6, z0: z0 - 2.6, z1: z1 + 2.6 });
+  }
+  const hitWaterPoly = (x, z) => {
+    for (let i = 0; i < _wpList.length; i++) {
+      const wp = _wpList[i];
+      if (x < wp.x0 || x > wp.x1 || z < wp.z0 || z > wp.z1) continue;
+      if (_wpPip(x, z, wp.r0)) return true;
+      if (wp.hasCoping) {
+        const p = wp.r0;
+        for (let k = 0; k < p.length; k++) {
+          const [ax, az] = p[k], [bx, bz] = p[(k + 1) % p.length], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+          if (Math.hypot(ax + dx * t - x, az + dz * t - z) < 2.4) return true;
+        }
+      }
+    }
+    return false;
+  };
   const twP = [], twN = [], twC = [], trP = [], trN = [];
   const addRailBox = (a, b, y0, y1, hw) => {
     const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); if (l < 0.15) return;
@@ -1684,20 +1930,32 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   const _turapBaseY = _carved ? _ter.constants.TURAP_BASE_Y : 0.10;
   const _turapTopY  = _carved ? _ter.constants.TURAP_TOP_Y  : 0.62;
   const _boomY      = _carved ? _ter.constants.TRASH_BOOM_Y : 0.22;
+  /* Profil lebar eksak Kali Grogol (w28931504) terverifikasi Street View & Satelit 2025:
+     - Koridor beton Central Park 1 & 2 (Neo Soho) / Soho Capital (z = -1075..-720): ~12.4 m pas diapit S. Parman & Jl. Arah Jl. Tj. Duren!
+     - Utara jembatan S. Parman (Blue Box #3, z < -1095) & selatan Central Park (z > -690): melebar mulus C1 ke 18.0 m! */
+  const s01W = (e0, e1, v) => { const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  const kaliGrogolWidthAtZ = (z) => {
+    const inCP = s01W(-1105, -1068, z) * (1 - s01W(-728, -688, z));
+    return 18.0 - 5.6 * inCP;
+  };
+  ctx.kaliGrogolWidthAtZ = kaliGrogolWidthAtZ;
   for (const { r, pl, layer } of _rwItems) { const id = addFeat('w', r, pl.at(pl.L / 2), 2);
     const yRib = _ter ? _ter.getWaterY(0, layer, true) : (0.158 + layer * 0.0028);
     const yDisk = _carved ? (_ter.constants.RIVER_DISK_Y + layer * 0.002) : (0.146 + layer * 0.0018);
+    const isKG = r.id === 'w28931504';
+    const wfnW = isKG ? (s => kaliGrogolWidthAtZ(pl.at(s)[1])) : null;
     /* aRoad.z = 0 (bioma Sungai/Kanal), aRoad2.y = 1 (ribbon UV aliran hilir) */
-    Bwat.add(roadChunkKey(...pl.p[0]), ribbon(pl, r.w, yRib, [r.w, 1, 0], [pl.L, 1], id));
+    Bwat.add(roadChunkKey(...pl.p[0]), ribbon(pl, r.w, yRib, [r.w, 1, 0], [pl.L, 1], id, null, wfnW));
     if (!_carved) Bbank.add(roadChunkKey(...pl.p[0]), ribbon(pl, r.w + 3.2, 0.136, [r.w + 3.2, 1, 4], [pl.L, 0], -1));
     if (r.w >= 4.5) {
       const ck = roadChunkKey(...pl.p[0]), inSlabW = ([px, pz]) => px > SX0 + 6 && px < SX1 - 6 && pz > SZ0 + 6 && pz < SZ1 - 6;
-      if (inSlabW(pl.p[0])) Bwat.add(ck, waterDisk(pl.p[0][0], pl.p[0][1], r.w * 0.5, yDisk, id));
-      if (inSlabW(pl.p[pl.p.length - 1])) Bwat.add(ck, waterDisk(pl.p[pl.p.length - 1][0], pl.p[pl.p.length - 1][1], r.w * 0.5, yDisk, id));
-      for (let i = 1; i < pl.p.length - 1; i++) if (inSlabW(pl.p[i])) Bwat.add(ck, waterDisk(pl.p[i][0], pl.p[i][1], r.w * 0.5, yDisk, id, 12));
+      const radAt = (pt) => (isKG ? kaliGrogolWidthAtZ(pt[1]) : r.w) * 0.5;
+      if (inSlabW(pl.p[0])) Bwat.add(ck, waterDisk(pl.p[0][0], pl.p[0][1], radAt(pl.p[0]), yDisk, id));
+      if (inSlabW(pl.p[pl.p.length - 1])) Bwat.add(ck, waterDisk(pl.p[pl.p.length - 1][0], pl.p[pl.p.length - 1][1], radAt(pl.p[pl.p.length - 1]), yDisk, id));
+      for (let i = 1; i < pl.p.length - 1; i++) if (inSlabW(pl.p[i])) Bwat.add(ck, waterDisk(pl.p[i][0], pl.p[i][1], radAt(pl.p[i]), yDisk, id, 12));
     }
     if (r.w >= 4.5 && pl.L >= 8) {
-      const hw = r.w / 2 + 0.18, th = 0.42;
+      const th = 0.42;
       /* Bangun turap beton PER SEGMEN dengan normal miter ter-clamp (maks 1.25x) -> NOL segitiga putih tajam melompati tikungan kanal! */
       const N = pl.normals().map(([nx, nz]) => {
         const ml = Math.hypot(nx, nz) || 1;
@@ -1707,9 +1965,11 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         const p0 = pl.p[i], p1 = pl.p[i + 1], dx = p1[0] - p0[0], dz = p1[1] - p0[1], segL = Math.hypot(dx, dz);
         if (segL < 1.0) continue;
         const tx = dx / segL, tz = dz / segL;
+        const hw0 = (isKG ? kaliGrogolWidthAtZ(p0[1]) : r.w) * 0.5 + 0.18;
+        const hw1 = (isKG ? kaliGrogolWidthAtZ(p1[1]) : r.w) * 0.5 + 0.18;
         for (const sd of [-1, 1]) {
-          const aIn0 = [p0[0] + N[i][0] * sd * hw, p0[1] + N[i][1] * sd * hw];
-          const bIn0 = [p1[0] + N[i + 1][0] * sd * hw, p1[1] + N[i + 1][1] * sd * hw];
+          const aIn0 = [p0[0] + N[i][0] * sd * hw0, p0[1] + N[i][1] * sd * hw0];
+          const bIn0 = [p1[0] + N[i + 1][0] * sd * hw1, p1[1] + N[i + 1][1] * sd * hw1];
           /* Buang segmen lipatan dalam (inner miter fold-back) yang bikin paku segitiga tajam! */
           const eDx = bIn0[0] - aIn0[0], eDz = bIn0[1] - aIn0[1], eLen = Math.hypot(eDx, eDz);
           if (eLen < 0.8 || eDx * tx + eDz * tz <= 0.4 * eLen) continue;
@@ -1718,11 +1978,11 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
             const f0 = k / nSub, f1 = (k + 1) / nSub;
             const aIn = [aIn0[0] + eDx * f0, aIn0[1] + eDz * f0], bIn = [aIn0[0] + eDx * f1, aIn0[1] + eDz * f1];
             const mx = (aIn[0] + bIn[0]) * 0.5, mz = (aIn[1] + bIn[1]) * 0.5;
-            if (hitRoadW(mx, mz) || hitOtherWater(mx, mz, r.id) || hitOtherWater(aIn[0], aIn[1], r.id) || hitOtherWater(bIn[0], bIn[1], r.id)) continue;
+            if (hitRoadW(mx, mz) || hitOtherWater(mx, mz, r.id) || hitOtherWater(aIn[0], aIn[1], r.id) || hitOtherWater(bIn[0], bIn[1], r.id) || hitWaterPoly(mx, mz) || hitWaterPoly(aIn[0], aIn[1]) || hitWaterPoly(bIn[0], bIn[1])) continue;
             const aOut = [aIn[0] + tz * sd * th, aIn[1] - tx * sd * th], bOut = [bIn[0] + tz * sd * th, bIn[1] - tx * sd * th];
             const aApr = [aIn[0] - tz * sd * 0.78, aIn[1] + tx * sd * 0.78], bApr = [bIn[0] - tz * sd * 0.78, bIn[1] + tx * sd * 0.78];
             const aBank = [aOut[0] + tz * sd * 1.65, aOut[1] - tx * sd * 1.65], bBank = [bOut[0] + tz * sd * 1.65, bOut[1] - tx * sd * 1.65];
-            const bankOk = !hitRoadW((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5) && !hitOtherWater((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5, r.id);
+            const bankOk = !hitRoadW((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5) && !hitOtherWater((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5, r.id) && !hitWaterPoly((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5);
             const yOutBot = _carved ? -0.35 : 0.10;
             const yAprTop = _carved ? -0.92 : 0.24;
             const yAprBot = _carved ? -1.68 : -0.05;

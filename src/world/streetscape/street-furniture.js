@@ -114,7 +114,7 @@ loaderSet('Kerb & halte…', 0.74); await tick0();
     if ((ri & 511) === 0 && performance.now() - _kt0 > 24) { await tick0(); _kt0 = performance.now(); }
     const rd = ROADS[ri], r = rd.r, cls = (ROADCLS[r.c] || [0, 0])[1];
     const wantKerb = !ctx.CFG?.mobileLite && DRIVE.has(r.c) && !r.y && !r.underpass && cls >= 2;
-    const wantSw = swOut && SW_ROADS.has(r.c) && !r.y && !r.underpass && !/^motorway/.test(r.c || '') && rd.pl.L >= 10;
+    const wantSw = swOut && (SW_ROADS.has(r.c) || r._precinctSw) && !r.y && !r.underpass && !/^motorway/.test(r.c || '') && rd.pl.L >= 10;
     if (!wantKerb && !wantSw) continue;
     for (const sd of [1, -1]) {
       const pts = [], swPts = [];
@@ -836,9 +836,10 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     }
     return false;
   };
-  /* Koridor protokol modern (Senayan–GBK–DPR–Semanggi–Sudirman–SCBD–Gatsu) steril dari gapura RW, pos kamling, & tiang kabel kampung! */
+  /* Koridor protokol modern (Senayan–Asia Afrika–GBK–DPR–Semanggi–Sudirman–SCBD–Gatsu) steril dari gapura RW, pos kamling, & tiang kabel kampung! */
   const isModernCivicCorridor = (x, z) =>
     (x >= -2680 && x <= -1180 && z >= 2920 && z <= 5120) ||
+    (x >= -3470 && x <= -2680 && z >= 4380 && z <= 4985) ||
     (x >= -1550 && x <= -420 && z >= 1200 && z <= 3950);
 
   /* Unified O(1) spatial exclusion index honoring BOTH legacy `[x0, x1, z0, z1]` tuples AND
@@ -1039,16 +1040,12 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         const artCls = rsArt ? (ROADS[rsArt[5]]?.r?.c || '') : '';
         if (rsArt && /^(motorway|trunk|primary)/.test(artCls)) {
           const patchN = Math.sin(x * 0.055) * Math.cos(z * 0.055) + 0.55 * Math.sin((x + z) * 0.038);
-          /* Hamparan rumput hijau taman kota (turf 5.15x5.15 m, half-diagonal 3.64 m -> cek 3.85 m agar nol sudut rumput tembus aspal tol/busway!) */
-          if (!roadNear(x, z, -1, 3.85) && !(roadIntel && roadIntel.isOnGroundCarriageway(x, z, 3.85)) && !inBld(x, z, 1.3)) {
-            const gShade = 0.88 + 0.22 * q2;
-            add('turf', x, 0.02, z, 0, 5.15, 0.14, 5.15, [0.16 * gShade, 0.38 * gShade, 0.13 * gShade]);
-          }
+          /* Ground grass/verge rendering is owned seamlessly by ground.js height-lerp splatting (zero 5.15m square turf boxes!). */
           if (patchN > -0.10 && q < 0.78) {
             const nCl = q < 0.42 ? 2 : 1;
             for (let k = 0; k < nCl; k++) {
               const sx = x + (h1(q + k * 2.1) - 0.5) * 3.2, sz = z + (h1(q2 + k * 3.3) - 0.5) * 3.2;
-              if (roadNear(sx, sz, -1, 1.8) || (roadIntel && roadIntel.isOnGroundCarriageway(sx, sz, 1.6)) || inBld(sx, sz, 1.0) || onWater(sx, sz)) continue;
+              if (roadNear(sx, sz, -1, 1.8) || (roadIntel && roadIntel.isOnGroundCarriageway(sx, sz, 1.6)) || inBld(sx, sz, 1.0) || onWater(sx, sz) || (ctx.terrain && ctx.terrain.getHydroCarve(sx, sz) < -0.12)) continue;
               const isFlw = h1(sx * 0.31 + sz * 0.73) < 0.18;
               const colS = isFlw
                 ? (q2 < 0.5 ? [0.78, 0.20, 0.44] : [0.90, 0.66, 0.14])
@@ -1066,13 +1063,11 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       const park = d < 30 && d > 6 && /kantor|hotel|komersial|apartemen/.test(typ);
       const isRumah = typ === 'rumah';
       if (!park && !isRumah) {
-        /* Sepadan institusi / kampus / RS / landmark yang masih terbuka -> hamparan rumput taman (turf) + semak rapi bebas jalan! */
-        if (d >= 2.6 && !onWater(x, z) && !roadNear(x, z, -1, 2.2) && !inBld(x, z, 1.2)) {
-          const gShade = 0.88 + 0.22 * q2;
-          if (!roadNear(x, z, -1, 3.85) && !(roadIntel && roadIntel.isOnGroundCarriageway(x, z, 3.85))) add('turf', x, 0.02, z, 0, 5.15, 0.14, 5.15, [0.16 * gShade, 0.38 * gShade, 0.13 * gShade]);
+        /* Sepadan institusi / kampus / RS / landmark yang masih terbuka -> semak tropis organik di atas rumput terrain ground.js (zero flat turf boxes!) */
+        if (d >= 2.6 && !onWater(x, z) && !inCustomSterile(x, z, 2.0) && !roadNear(x, z, -1, 2.2) && !inBld(x, z, 1.2)) {
           if (q < 0.62) {
             const sx = x + (q2 - 0.5) * 2.6, sz = z + (q - 0.5) * 2.6;
-            if (!roadNear(sx, sz, -1, 1.5) && !(roadIntel && roadIntel.isOnGroundCarriageway(sx, sz, 1.4))) {
+            if (!roadNear(sx, sz, -1, 1.5) && !(roadIntel && roadIntel.isOnGroundCarriageway(sx, sz, 1.4)) && !(ctx.terrain && ctx.terrain.getHydroCarve(sx, sz) < -0.12)) {
               const isFlw = h1(x * 0.37 + z * 0.61) < 0.16;
               const colS = isFlw ? (q2 < 0.5 ? [0.78, 0.20, 0.44] : [0.90, 0.66, 0.14]) : [0.15 + q * 0.09, 0.38 + q2 * 0.14, 0.13];
               add('shrub', sx, 0.12, sz, q * 6.28, 1.48, 0.84, 1.38, colS);
@@ -1409,19 +1404,41 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     U.trafo = M([col(bx(1.35, 0.09, 0.75, 0, 5.2, 0.35), [0.45, 0.47, 0.5]), ...[-0.32, 0.32].map(x => col(cy(0.26, 0.26, 0.82, 6, x, 5.28, 0.38), [0.60, 0.62, 0.64])), col(bx(0.54, 0.68, 0.32, 0, 1.25, 0.22), [0.58, 0.60, 0.62])]);
     U.cabinet = col(bx(0.9, 1.25, 0.45, 0, 0.625, 0), W1);
     U.manhole = col(cy(0.36, 0.36, 0.03, 6), W1);
+    /* Warung / Warteg sudut gang & perumahan: dinding + etalase kaca makanan + rentengan sachet + galon Aqua & LPG 3kg + atap seng + bangku panjang! */
     U.warung = M([
-      col(bx(2.65, 1.0, 1.5, 0, 0.5, 0), W1), col(bx(2.65, 2.35, 0.08, 0, 1.18, -0.72), W1),
-      ...[-1.26, 1.26].map(x => col(bx(0.08, 2.42, 0.08, x, 1.21, 0.74), [0.28, 0.28, 0.3])),
-      (() => { const g = new THREE.BoxGeometry(3.3, 0.06, 2.75).rotateX(0.14).translate(0, 2.48, 0.12); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => ZC); })(),
-      col(bx(2.55, 0.48, 0.05, 0, 2.16, 1.02), [0.96, 0.86, 0.18]),
-      ...[-0.9, -0.45, 0, 0.45, 0.9].map((x, k) => col(bx(0.22, 0.44, 0.08, x, 1.56, 0.76), [[0.88,0.2,0.16],[0.18,0.48,0.82],[0.94,0.78,0.12],[0.2,0.62,0.34],[0.9,0.46,0.12]][k])),
-      ...[-0.82, 0, 0.82].map(x => col(cy(0.17, 0.17, 0.44, 6, x, 0, 1.32), [0.18, 0.44, 0.76])),
+      col(bx(2.75, 0.96, 1.48, 0, 0.48, 0), W1),
+      col(bx(2.80, 0.06, 1.54, 0, 0.98, 0.02), [0.88, 0.87, 0.84]),
+      col(bx(2.75, 2.38, 0.09, 0, 1.19, -0.72), W1),
+      ...[-1.30, 1.30].map(x => col(bx(0.08, 2.42, 0.08, x, 1.21, 0.74), [0.26, 0.27, 0.30])),
+      (() => { const g = new THREE.BoxGeometry(3.40, 0.06, 2.85).rotateX(0.14).translate(0, 2.50, 0.14); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => ZC); })(),
+      // Spanduk atas kuning-merah khas warung/warteg
+      col(bx(2.68, 0.50, 0.06, 0, 2.18, 1.04), [0.96, 0.84, 0.14]),
+      col(bx(2.60, 0.14, 0.07, 0, 1.98, 1.05), [0.84, 0.16, 0.14]),
+      // Etalase kaca lauk/snack di atas meja kiri
+      col(bx(1.26, 0.62, 0.56, -0.58, 1.32, 0.34), [0.82, 0.92, 0.95]),
+      col(bx(1.30, 0.05, 0.60, -0.58, 1.64, 0.34), [0.62, 0.64, 0.68]),
+      // Rentengan sachet warna-warni menggantung di sisi kanan
+      ...[0.24, 0.58, 0.92].flatMap((x, k) => [
+        col(bx(0.20, 0.24, 0.05, x, 1.72, 0.76), [[0.88,0.18,0.16],[0.16,0.48,0.84],[0.94,0.78,0.12]][k]),
+        col(bx(0.20, 0.24, 0.05, x, 1.44, 0.76), [[0.20,0.64,0.32],[0.90,0.44,0.12],[0.88,0.18,0.16]][k]),
+      ]),
+      // Galon Aqua biru + tabung LPG 3kg hijau di sisi samping
+      col(cy(0.14, 0.15, 0.44, 6, 1.56, 0.22, 0.32), [0.16, 0.56, 0.88]),
+      col(cy(0.14, 0.15, 0.36, 6, 1.56, 0.18, -0.14), [0.22, 0.68, 0.28]),
+      // Bangku panjang kayu depan warung
+      col(bx(2.25, 0.06, 0.34, -0.08, 0.44, 1.30), [0.56, 0.38, 0.22]),
+      ...[-0.95, 0.78].map(x => col(bx(0.07, 0.44, 0.30, x, 0.22, 1.30), [0.24, 0.25, 0.28])),
+    ]);
+    /* Polisi tidur / tanggul pengurang kecepatan bergaris hitam-kuning khas jalan perumahan & gang Jakarta */
+    U.speedBump = M([
+      col(bx(0.98, 0.065, 0.52, 0, 0.032, 0), [0.14, 0.15, 0.17]),
+      ...[-0.32, 0.0, 0.32].map(x => col(bx(0.16, 0.072, 0.54, x, 0.036, 0), [0.94, 0.78, 0.10])),
     ]);
     U.tent = M([...[[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(([x, z]) => col(cy(0.03, 0.03, 2.2, 5, x, 0, z), [0.3, 0.3, 0.3])),
       (() => { const g = new THREE.ConeGeometry(2.1, 0.8, 4, 1, false).rotateY(Math.PI / 4).translate(0, 2.6, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => [1, 1, 1]); })()]);
     U.dirsign = M([col(cy(0.12, 0.12, 6.4, 6), [0.6, 0.62, 0.64]), col(bx(0.1, 0.1, 3.6, 0, 6.1, 1.7), [0.6, 0.62, 0.64]), col(bx(0.08, 1.4, 3.0, 0.08, 5.2, 2.0), [0.05, 0.42, 0.24]), col(bx(0.09, 1.2, 2.8, 0.1, 5.2, 2.0), [0.08, 0.5, 0.3])]);
-    for (const k of ['pole', 'trafo', 'cabinet', 'manhole', 'warung', 'tent', 'dirsign']) I[k] = [];
-    Object.assign(LOD, { pole: [1.6, 420, false], trafo: [1.6, 420, false], cabinet: [1.8, 420, false], manhole: [2.6, 420, false], warung: [1.0, 420, true], tent: [1.1, 420, true], dirsign: [1.5, 420, true] });
+    for (const k of ['pole', 'trafo', 'cabinet', 'manhole', 'warung', 'speedBump', 'tent', 'dirsign']) I[k] = [];
+    Object.assign(LOD, { pole: [1.6, 420, false], trafo: [1.6, 420, false], cabinet: [1.8, 420, false], manhole: [2.6, 420, false], warung: [1.0, 420, true], speedBump: [2.4, 420, false], tent: [1.1, 420, true], dirsign: [1.5, 420, true] });
     const onB = (x, z) => { const i = ix(x), j = iz(z); return i >= 0 && j >= 0 && i < NX && j < NZ && OC[j * NX + i] === 2; };
     const POLEZ = new Set(['kampung', 'ruko', 'mixed', 'inst', 'hub']) /* civic & Menteng utama: kabel bawah tanah → tanpa tiang */, LOCAL = /^(residential|tertiary|unclassified|living_street|service)/;
     const CAB = [], DROP = []; let nPole = 0, nGap = 0, nPos = 0;
@@ -1439,7 +1456,16 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         if (++k % 5 === 2) add('trafo', px, 0, pz, a + (sd > 0 ? 0 : Math.PI), 1, 1, 1, [1, 1, 1]);
         if (zn === 'kampung' || zn === 'ruko' || zn === 'mixed') for (const d2 of [-1, 1]) { if (h1(s * 3 + d2) > 0.72) continue; const bx2 = px + tz * sd * 4.5 + tx * d2 * 3, bz2 = pz - tx * sd * 4.5 + tz * d2 * 3; if (onB(bx2, bz2) && !window.__segHitsElevDeck?.(top[0], top[2], bx2, bz2, 2.0)) DROP.push([top[0], 7.4, top[2], bx2 - tz * sd * 0.8, 3.6 + h1(s + d2) * 1.6, bz2 + tx * sd * 0.8, 0.35]); }
         prev = [top, arm]; }
-      for (let s = 20; s < L - 10; s += 45) { const [x, z, tx, tz] = pl.at(s); add('manhole', x + tz * r.w * 0.18, rd.y0 + 0.005, z - tx * r.w * 0.18, 0, 1, 1, 1, [0.22, 0.22, 0.23]); } }
+      for (let s = 20; s < L - 10; s += 45) { const [x, z, tx, tz] = pl.at(s); add('manhole', x + tz * r.w * 0.18, rd.y0 + 0.005, z - tx * r.w * 0.18, 0, 1, 1, 1, [0.22, 0.22, 0.23]); }
+      /* Polisi tidur bergaris hitam-kuning di jalan lingkungan perumahan & gang (strictly residential/living_street, bebas simpang & tol!) */
+      if ((r.c === 'residential' || r.c === 'living_street') && L >= 36 && (r.w || 3) >= 2.2 && (r.w || 3) <= 6.5) {
+        const sbStep = r.c === 'living_street' ? 38 : 52;
+        for (let s = 16 + h1(rN * 3.7) * 10; s < L - 15; s += sbStep) {
+          const [sx, sz, stx, stz] = pl.at(s);
+          if (isModernCivicCorridor(sx, sz) || inCustomSterile(sx, sz, 0.45) || onWater(sx, sz)) continue;
+          add('speedBump', sx, rd.y0 + 0.006, sz, Math.atan2(stx, stz), Math.max(1.8, (r.w || 3.4) * 0.82), 1, 1, [1, 1, 1]);
+        }
+      } }
     /* simpang: titik ujung ruas yang dipakai ≥ 3 ruas → warung/gerobak, POS KAMLING, & GAPURA GANG KAMPUNG! */
     const NODE = new Map(), nk = (x, z) => Math.round(x / 3) + ',' + Math.round(z / 3);
     for (const rd of ROADS) { if (rd.r.y) continue; for (const e of [0, 1]) { const [x, z, tx, tz] = rd.pl.at(e ? rd.pl.L : 0), k = nk(x, z); if (!NODE.has(k)) NODE.set(k, { x, z, ro: [] }); NODE.get(k).ro.push({ rd, e, tx: e ? -tx : tx, tz: e ? -tz : tz }); } }
@@ -1557,16 +1583,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       }`);
   }, { tier: 'prop' }), Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
   const streetDepthMat = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), 'streetD', streetFadeV);
-  { /* permukaan lahan: quad atas saja (2 segitiga), digabung per petak 840 m, bukan kotak 12 segitiga per sel (terukur 1 jt segitiga → ±170 rb) */
-    const byC = new Map(); for (const q of I.turf) { const k = Math.floor(q[0] / 840) + ',' + Math.floor(q[2] / 840); if (!byC.has(k)) byC.set(k, []); byC.get(k).push(q); }
-    for (const part of byC.values()) { const pos = new Float32Array(part.length * 18), col = new Float32Array(part.length * 18), nor = new Float32Array(part.length * 18);
-      part.forEach((q, i) => { const h = q[4] / 2, y = q[5], C2 = C.setRGB(q[7], q[8], q[9], THREE.SRGBColorSpace);
-        [[-h, -h], [-h, h], [h, h], [-h, -h], [h, h], [h, -h]].forEach(([dx, dz], j) => { pos.set([q[0] + dx, y, q[2] + dz], i * 18 + j * 3); col.set([C2.r, C2.g, C2.b], i * 18 + j * 3); nor.set([0, 1, 0], i * 18 + j * 3); }); });
-      const anc = new Float32Array(part.length * 6 * 4);
-      for (let ai = 0; ai < part.length * 6; ai++) anc[ai * 4 + 1] = 10;
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aStrAnchor', new THREE.BufferAttribute(anc, 4)); g.computeBoundingSphere();
-      attachCpuDropOnUpload(g, false);
-      const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); } I.turf.length = 0; }
+  I.turf.length = 0;
   /* Shared shrub radial fade + true physical diurnal wind shader (used by BOTH shrubMat & shrubDepthMat so shadows match 1:1!) */
   const shrubWindV = sh => {
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aStrMinZ;');
@@ -1619,10 +1636,11 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   if (window.__EXTRA_SHRUBS && window.__EXTRA_SHRUBS.length) {
     for (const q of window.__EXTRA_SHRUBS) {
       if (!q || q.length < 7 || !Number.isFinite(q[0]) || !Number.isFinite(q[2])) continue;
-      /* Zero Ground-Shrub Building & Road Penetration: reject any non-elevated shrub clipping inside a solid building or ground carriageway */
+      /* Zero Ground-Shrub Building, Road & Open-Water Penetration: reject any non-elevated shrub clipping inside a solid building, ground carriageway, or river/canal */
       if (q[1] < 1.2) {
         if (inBld(q[0], q[2], Math.max(0.75, (q[4] || 1) * 0.60))) continue;
         if (roadIntel ? roadIntel.isOnGroundCarriageway(q[0], q[2], 0.22) : roadNear(q[0], q[2], -1, 0.25)) continue;
+        if (ctx.isInOpenWater && ctx.isInOpenWater(q[0], q[2], 0.35)) continue;
       }
       const k = (q[10] && I[q[10]]) ? q[10] : (q[7] > q[8] + 0.14 ? 'shrubBloom' : 'shrub');
       I[k].push(q);

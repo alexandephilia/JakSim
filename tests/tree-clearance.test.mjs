@@ -2,10 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SPEC_CR,
+  SPEC_H,
   WALL_CLEARANCE_M,
   MIN_TRUNK_WALL_CLEARANCE_M,
   computeTreeInstanceScale,
   effectiveCrownRadius,
+  effectiveTreeHeight,
+  resolveTreeSpeciesIndex,
+  computeRailClearanceRadius,
   signedDistToPolygonWithHoles,
   resolveTreeBuildingClearance,
 } from '../src/world/vegetation/tree-clearance.js';
@@ -90,5 +94,35 @@ test('tree-clearance: solver is 100% deterministic across repeated calls', () =>
   const b = resolveTreeBuildingClearance({ sp: 6, src: 0, shr: 1.05, hAge: 0.44, signedDist: 2.75, seed: 42 });
   assert.deepEqual(a, b);
   assert.ok(SPEC_CR.length === 16);
+  assert.ok(SPEC_H.length === 16);
   assert.ok(MIN_TRUNK_WALL_CLEARANCE_M >= 1.25);
+});
+
+test('tree-clearance: resolves canonical string species names instead of coercing to angsana (0)', () => {
+  assert.equal(resolveTreeSpeciesIndex('palem'), 3);
+  assert.equal(resolveTreeSpeciesIndex('ketapang_tier'), 11);
+  assert.equal(resolveTreeSpeciesIndex('tabebuya'), 4);
+  assert.equal(resolveTreeSpeciesIndex('tabebuya_yel'), 13);
+  assert.equal(resolveTreeSpeciesIndex('bungur'), 5);
+  assert.equal(resolveTreeSpeciesIndex('bambu'), 12);
+  assert.equal(resolveTreeSpeciesIndex('semak_tropis'), 15);
+  assert.equal(resolveTreeSpeciesIndex(7), 7);
+  assert.equal(resolveTreeSpeciesIndex(-3), 0);
+  assert.equal(resolveTreeSpeciesIndex(99), 15);
+});
+
+test('tree-clearance: enforces full 3D crown clearance on ground rails and elevated KRL/MRT viaducts', () => {
+  // Ground rail (kind=1): wide trembesi canopy (effCr=8.1m) must clear track envelope + full crown + margin
+  const groundLim = computeRailClearanceRadius(1, 4.5, 8.1, 14.0);
+  assert.ok(groundLim >= 3.35 + 8.1 + 0.75 - 1e-6, `ground rail clearance ${groundLim} too small`);
+
+  // Elevated KRL viaduct (kind=5, baseHalfW=3.2m): tall tree (H=13m > 5.8m) must clear full U-girder + full 3D crown
+  const elevTallLim = computeRailClearanceRadius(5, 3.2, 7.5, 13.0);
+  assert.ok(elevTallLim >= 3.2 + 7.5 + 0.90 - 1e-6, `elevated rail tall-tree clearance ${elevTallLim} too small`);
+
+  // Elevated KRL viaduct (kind=5): low compact understory (semak_tropis H=3.5m, effH<=4.0m) stays under viaduct girder
+  const compactH = effectiveTreeHeight(15, 0.85);
+  assert.ok(compactH <= 5.8, `expected semak_tropis effective height <= 5.8m, got ${compactH}`);
+  const elevLowLim = computeRailClearanceRadius(5, 3.2, 2.2, compactH);
+  assert.ok(elevLowLim >= 3.2 + 0.85 - 1e-6 && elevLowLim < elevTallLim);
 });

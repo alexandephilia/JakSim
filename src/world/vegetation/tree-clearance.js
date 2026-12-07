@@ -41,6 +41,65 @@ export const SPEC_TH = Object.freeze([
   0.10, 0.50, 0.28, 0.36, 0.15, 0.40, 0.34, 0.12,
 ]);
 
+export const SPEC_H = Object.freeze([
+  11.0, 12.5, 13.0, 10.0, 9.0, 9.5, 13.5, 14.0,
+  10.0, 3.6, 17.5, 10.8, 7.4, 9.4, 11.4, 3.5,
+]);
+
+export const SPEC_NAMES = Object.freeze([
+  'angsana', 'trembesi', 'glodokan', 'palem', 'tabebuya', 'bungur',
+  'beringin', 'mahoni', 'ketapang', 'pisang', 'trembesi_agung',
+  'ketapang_tier', 'bambu', 'tabebuya_yel', 'flamboyan', 'semak_tropis',
+]);
+
+export const RAIL_GROUND_HALF_W = 3.35;
+export const RAIL_CROWN_MARGIN_M = 0.75;
+export const RAIL_ELEV_UNDER_CLEAR_H = 5.8;
+export const RAIL_ELEV_CROWN_MARGIN_M = 0.90;
+
+/**
+ * Resolves either a numeric species index or canonical species name string
+ * (e.g. `'palem'`, `'ketapang_tier'`, `'tabebuya'`) into a valid `SPEC` index `0..15`.
+ */
+export function resolveTreeSpeciesIndex(sp, specNames = SPEC_NAMES) {
+  if (typeof sp === 'string') {
+    const idx = specNames.indexOf(sp);
+    if (idx >= 0) return idx;
+    const parsed = Number(sp);
+    if (Number.isFinite(parsed)) return Math.max(0, Math.min(specNames.length - 1, parsed | 0));
+    return 0;
+  }
+  const n = Number.isFinite(sp) ? (sp | 0) : 0;
+  return Math.max(0, Math.min(specNames.length - 1, n));
+}
+
+export function effectiveTreeHeight(sp, scGpu, specH = SPEC_H) {
+  const idx = resolveTreeSpeciesIndex(sp);
+  return (specH[idx] || 11.0) * 1.15 * Math.max(0, scGpu);
+}
+
+/**
+ * Computes required horizontal trunk clearance radius from a rail centerline sample:
+ * - `kind === 1` (ground rail): full 3D crown + catenary envelope clearance (`>= 3.35 + effCrownR + 0.75`).
+ * - `kind === 5` (elevated KRL/MRT/LRT viaduct, deck y=8..11.5m):
+ *   - Tall canopies (`treeHeightM > 5.8m`) must clear the full viaduct outer girder + 3D crown (`baseHalfW + effCrownR + 0.90`).
+ *   - Compact low understory (`treeHeightM <= 5.8m`) stays strictly below the girder and clears the pier/deck footprint (`baseHalfW + 0.85`).
+ */
+export function computeRailClearanceRadius(kind, baseHalfW, effCrownR, treeHeightM = 12.0) {
+  const cr = Math.max(0, Number.isFinite(effCrownR) ? effCrownR : 0);
+  const bw = Math.max(2.6, Number.isFinite(baseHalfW) ? baseHalfW : 3.2);
+  if (kind === 1) {
+    return Math.max(bw, RAIL_GROUND_HALF_W + cr + RAIL_CROWN_MARGIN_M);
+  }
+  if (kind === 5) {
+    if (treeHeightM > RAIL_ELEV_UNDER_CLEAR_H) {
+      return Math.max(bw + 0.85, bw + cr + RAIL_ELEV_CROWN_MARGIN_M);
+    }
+    return bw + 0.85;
+  }
+  return bw + cr * 0.45;
+}
+
 /* Accounts for genTree's up-to-1.15x height/branch variation + leaf-card half-width + wind sway */
 export const CROWN_REACH_SAFETY = 1.16;
 export const WALL_CLEARANCE_M = 0.42;

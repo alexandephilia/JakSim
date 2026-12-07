@@ -5,6 +5,9 @@ import {
   WALL_CLEARANCE_M,
   computeTreeInstanceScale,
   effectiveCrownRadius,
+  effectiveTreeHeight,
+  resolveTreeSpeciesIndex,
+  computeRailClearanceRadius,
   signedDistToPolygonWithHoles,
   resolveTreeBuildingClearance,
 } from './tree-clearance.js';
@@ -586,6 +589,32 @@ const BH_G = 24, BH_ALL = new Map();
   };
   for (let i = 0; i < REC.b.length; i++) addRecB(REC.b[i]);
   for (let i = 0; i < REC.p.length; i++) addRecB(REC.p[i]);
+  /* Register elevated KRL station footprints (Gambir, Gondangdia, & synthetic Stasiun Juanda incl. 3 m canopy overhang)
+     into BH_ALL so zero Stage-0 or Stage-1 trees ever clip station canopies or concourses! */
+  const addFootprintB = (ring, h = 22) => {
+    if (!ring || ring.length < 3) return;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const [x, z] of ring) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const e = { ring, holes: null, h, mh: 0, rf: 0, lm: true, mon: false, lg: false, x0, x1, z0, z1 };
+    const gx0 = Math.floor(x0 / BH_G), gx1 = Math.floor(x1 / BH_G), gz0 = Math.floor(z0 / BH_G), gz1 = Math.floor(z1 / BH_G);
+    for (let a = gx0; a <= gx1; a++) for (let b = gz0; b <= gz1; b++) {
+      const k = _k2(a, b); let arr = BH_ALL.get(k); if (!arr) { arr = []; BH_ALL.set(k, arr); } arr.push(e);
+    }
+  };
+  for (const st of (ctx.state.ELEVST || [])) if (st?.rings?.[0]) addFootprintB(st.rings[0], 22);
+  {
+    /* Stasiun Juanda elevated concourse + 3 m cantilevered canopy envelope (328,-1769 -> 322.6,-1915, half-width 15.5 m) */
+    const jA = [328.0, -1769.0], jB = [322.6, -1915.0];
+    const jc = [(jA[0] + jB[0]) * 0.5, (jA[1] + jB[1]) * 0.5];
+    const jdx = jB[0] - jA[0], jdz = jB[1] - jA[1], jL = Math.hypot(jdx, jdz) || 1;
+    const jax = [jdx / jL, jdz / jL], jnv = [-jax[1], jax[0]], jHL = jL * 0.5 + 4.0, jHW = 15.5;
+    addFootprintB([
+      [jc[0] - jax[0] * jHL - jnv[0] * jHW, jc[1] - jax[1] * jHL - jnv[1] * jHW],
+      [jc[0] + jax[0] * jHL - jnv[0] * jHW, jc[1] + jax[1] * jHL - jnv[1] * jHW],
+      [jc[0] + jax[0] * jHL + jnv[0] * jHW, jc[1] + jax[1] * jHL + jnv[1] * jHW],
+      [jc[0] - jax[0] * jHL + jnv[0] * jHW, jc[1] - jax[1] * jHL + jnv[1] * jHW],
+    ], 22);
+  }
 }
 const ROAD_G = 14, ROAD_H = new Map();
 {
@@ -596,7 +625,9 @@ const ROAD_G = 14, ROAD_H = new Map();
   };
   for (let i = 0; i < RAILPL.length; i++) {
     const R2 = RAILPL[i], pl = R2.pl, up = !!R2.y;
-    for (let t = 0; t <= pl.L; t += 3) { const [x, z] = pl.at(t); putR(x, z, up ? 3.6 : 4.5, up ? 2 : 1, up ? 0 : 0.5); }
+    const baseRad = up ? (R2.mrt ? 5.2 : 3.2) : 4.5;
+    /* kind: 1=ground rail, 5=elevated rail viaduct (KRL/MRT/LRT) */
+    for (let t = 0; t <= pl.L; t += 3) { const [x, z] = pl.at(t); putR(x, z, baseRad, up ? 5 : 1, up ? 0 : 0.5); }
   }
   for (let i = 0; i < ROADS.length; i++) {
     const rd = ROADS[i], rc = rd.r.c || '', drv = DRIVE_ANY(rc), swP = SIDEWALK.has(rc) ? 2.4 : 0.8;
@@ -608,10 +639,60 @@ const ROAD_G = 14, ROAD_H = new Map();
     }
   }
   for (let i = 0; i < REC.w.length; i++) {
-    const r = REC.w[i], pl = new PL(pts2(r.p)), hw = (r.w || 6) * 0.5 + 3;
-    for (let t = 0; t <= pl.L; t += 3) { const [x, z] = pl.at(t); putR(x, z, hw, 4, 0); }
+    const r = REC.w[i];
+    if (r.id === 'w330572240') continue;
+    const pl = new PL(pts2(r.p));
+    for (let t = 0; t <= pl.L; t += 3) {
+      const [x, z] = pl.at(t);
+      const localW = (r.id === 'w28931504' && ctx.kaliGrogolWidthAtZ) ? ctx.kaliGrogolWidthAtZ(z) : (r.w || 6);
+      putR(x, z, localW * 0.5 + 3, 4, 0);
+    }
   }
 }
+/* Exact segment-based open-water channel guard (ZERO trees/shrubs/furniture inside ANY open river/canal city-wide!) */
+const WATER_CELL = 24, WATER_SEG_H = new Map();
+{
+  const CULV_WATER = new Set(['w330572240']);
+  for (let i = 0; i < REC.w.length; i++) {
+    const wr = REC.w[i];
+    if (!wr || !wr.p || CULV_WATER.has(wr.id) || (wr.w || 0) < 3.0) continue;
+    const wp = pts2(wr.p);
+    for (let j = 0; j < wp.length - 1; j++) {
+      const a = wp[j], b = wp[j + 1];
+      const mz = (a[1] + b[1]) * 0.5;
+      const localW = (wr.id === 'w28931504' && ctx.kaliGrogolWidthAtZ) ? ctx.kaliGrogolWidthAtZ(mz) : (wr.w || 6);
+      const hw = localW * 0.5;
+      const pad = hw + 3.0;
+      const seg = [a[0], a[1], b[0], b[1], hw, wr.id];
+      for (let gx = Math.floor((Math.min(a[0], b[0]) - pad) / WATER_CELL); gx <= Math.floor((Math.max(a[0], b[0]) + pad) / WATER_CELL); gx++) {
+        for (let gz = Math.floor((Math.min(a[1], b[1]) - pad) / WATER_CELL); gz <= Math.floor((Math.max(a[1], b[1]) + pad) / WATER_CELL); gz++) {
+          const k = _k2(gx, gz);
+          let arr = WATER_SEG_H.get(k); if (!arr) { arr = []; WATER_SEG_H.set(k, arr); }
+          arr.push(seg);
+        }
+      }
+    }
+  }
+}
+const isInOpenWater = (x, z, pad = 0.85) => {
+  const gx = Math.floor(x / WATER_CELL), gz = Math.floor(z / WATER_CELL);
+  for (let ox = -1; ox <= 1; ox++) {
+    for (let oz = -1; oz <= 1; oz++) {
+      const arr = WATER_SEG_H.get(_k2(gx + ox, gz + oz));
+      if (!arr) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const s = arr[i];
+        const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
+        const u = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[1]) * dz) / l2));
+        const lim = s[4] + pad;
+        const rx = s[0] + dx * u - x, rz = s[1] + dz * u - z;
+        if (rx * rx + rz * rz < lim * lim) return true;
+      }
+    }
+  }
+  return false;
+};
+ctx.isInOpenWater = isInOpenWater;
 _vpM('spatialHashes', _vpt); _vpt = performance.now();
 /* pohon pekarangan (inferensi, bukan data OSM): rumah & kampung OSM tanpa pohon di sekitarnya mendapat pisang / ketapang / angsana kecil
    di luar footprint 2–4 m, tidak di dalam gedung lain atau badan jalan, dan tidak dekat pohon yang sudah ada */
@@ -727,34 +808,29 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
     if (nearT(px, pz)) continue;
     TREES.push([px, pz, sp, 3]); setTH(px, pz); nL++;
   }
-  /* Pepohonan rimbun koridor Tol Jakarta-Merak (berm pemisah Arjuna Utara/Selatan + bantaran barat Kali Grogol + grove Tanjung Duren!) */
+  /* Pepohonan terverifikasi satelit z19 di koridor Tanjung Duren Selatan (HANYA di grove SW 5-bay & tepi barat Kali Grogol;
+     NOL pohon di celah mepet Tol–Jl. Arjuna Utara/Selatan dan NOL hutan palsu di atas yard beton PT Adimix RMC!) */
   {
     const plantCor = (x, z, sp) => {
       if (x < SX0 + 8 || x > SX1 - 8 || z < SZ0 + 8 || z > SZ1 - 8) return;
       if (inB(x, z) || onR(x, z)) return;
       TREES.push([x, z, sp, 1]); setTH(x, z);
     };
-    const rdTolN = ROADS.find(x => x.r.id === 'w509530222'), rdTolS = ROADS.find(x => x.r.id === 'w509530221');
-    if (rdTolN) for (let s = 12; s < rdTolN.pl.L - 10; s += 14) {
-      const [px, pz, tx, tz] = rdTolN.pl.at(s), sg = (-tx) < 0 ? 1 : -1, nx = tz * sg, nz = -tx * sg, nl = Math.hypot(nx, nz) || 1;
-      const m = Math.floor(s) % 5;
-      plantCor(px + (nx / nl) * 9.5, pz + (nz / nl) * 9.5, m === 0 ? 11 : m === 1 ? 7 : m === 2 ? 15 : m === 3 ? 2 : 13);
-    }
-    if (rdTolS) for (let s = 12; s < rdTolS.pl.L - 10; s += 14) {
-      const [px, pz, tx, tz] = rdTolS.pl.at(s), sg = (-tx) > 0 ? 1 : -1, nx = tz * sg, nz = -tx * sg, nl = Math.hypot(nx, nz) || 1;
-      const m = Math.floor(s) % 5;
-      plantCor(px + (nx / nl) * 9.5, pz + (nz / nl) * 9.5, m === 0 ? 11 : m === 1 ? 0 : m === 2 ? 15 : m === 3 ? 7 : 12);
-    }
-    /* Bantaran hijau sisi barat Kali Grogol (3 strata alami: bambu, trembesi, ketapang, understory!) */
-    for (let x = -3990; x <= -3890; x += 13) for (let z = -168; z <= 8; z += 13) {
-      const px = x + (hj(x, z) - 0.5) * 6, pz = z + (hj(z, x) - 0.5) * 6, q = hj(px, pz);
-      if (hj(px * 0.7, pz * 0.9) > 0.22) plantCor(px, pz, q < 0.24 ? 12 : q < 0.44 ? 15 : q < 0.64 ? 11 : q < 0.82 ? 1 : 6);
-    }
-    /* Grove pepohonan rimbun sudut barat-daya komplek 5-bay Tanjung Duren Selatan */
-    for (let x = -4195; x <= -4035; x += 12) for (let z = -14; z <= 62; z += 12) {
+    /* 1) Tepi barat Kali Grogol (strictly di luar yard Adimix & bebas mulut Underpass: x=-3918..-3876, z=-138..-34) */
+    for (let x = -3916; x <= -3878; x += 14) for (let z = -136; z <= -38; z += 14) {
       const px = x + (hj(x, z) - 0.5) * 5, pz = z + (hj(z, x) - 0.5) * 5, q = hj(px, pz);
-      if (hj(px * 0.5, pz * 0.8) > 0.18) plantCor(px, pz, q < 0.24 ? 15 : q < 0.48 ? 11 : q < 0.72 ? 1 : q < 0.92 ? 7 : 13);
+      if (hj(px * 0.7, pz * 0.9) > 0.36) plantCor(px, pz, q < 0.35 ? 11 : q < 0.68 ? 15 : 1);
     }
+    /* 2) Grove rimbun asli di sudut barat-daya kompleks 5-bay (x=-4166..-4102, z=-26..+20, persis citra Google Maps z19!) */
+    for (let x = -4164; x <= -4104; x += 11) for (let z = -24; z <= 18; z += 11) {
+      const px = x + (hj(x, z) - 0.5) * 4, pz = z + (hj(z, x) - 0.5) * 4, q = hj(px, pz);
+      if (hj(px * 0.5, pz * 0.8) > 0.20) plantCor(px, pz, q < 0.28 ? 15 : q < 0.56 ? 11 : q < 0.82 ? 1 : 7);
+    }
+    /* 3) Barisan pohon tepi timur & selatan lapangan parkir PT Pupuk Indonesia (verified 02_mid_arjuna_z19.jpg!) */
+    for (const [tx, tz, sp] of [
+      [-3968, 92, 11], [-3966, 108, 1], [-3964, 124, 11],
+      [-4074, 152, 1], [-4056, 166, 11], [-4036, 174, 1], [-4016, 162, 11],
+    ]) plantCor(tx, tz, sp);
 
     /* =========================================================================
        JAKARTA SELATAN VARIATIVE TROPICAL URBAN FORESTRY ENGINE (z >= 2400)
@@ -1169,14 +1245,37 @@ if (ctx.PARCEL_STORE && ctx.MODB && ctx.MODB.length) {
 let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
 const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
 { const CR = SPEC_CR;
-  const hit = (x, z, cr) => {
+  const hit = (x, z, cr, treeH = 12.0) => {
     let worst = null;
     const gx = Math.floor(x / ROAD_G), gz = Math.floor(z / ROAD_G);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
       for (let i = 0; i < arr.length; i++) {
-        const q = arr[i]; if (q[3] > 2) continue;
-        const lim = q[3] === 0 ? q[2] + 0.35 : q[3] === 1 ? q[2] : q[2] + cr * 0.45;
+        const q = arr[i];
+        if (q[3] === 3 || q[3] === 4) continue;
+        const lim = q[3] === 0
+          ? q[2] + 0.35
+          : (q[3] === 1 || q[3] === 5)
+            ? computeRailClearanceRadius(q[3], q[2], cr, treeH)
+            : q[2] + cr * 0.45;
+        const dx = q[0] - x, dz = q[1] - z, d2 = dx * dx + dz * dz;
+        if (d2 < lim * lim) {
+          const d = Math.sqrt(d2);
+          if (!worst || lim - d > worst[0]) worst = [lim - d, q, d];
+        }
+      }
+    }
+    return worst;
+  };
+  const hitRailOnly = (x, z, effCr, treeH = 12.0) => {
+    let worst = null;
+    const gx = Math.floor(x / ROAD_G), gz = Math.floor(z / ROAD_G);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const q = arr[i];
+        if (q[3] !== 1 && q[3] !== 5) continue;
+        const lim = computeRailClearanceRadius(q[3], q[2], effCr, treeH);
         const dx = q[0] - x, dz = q[1] - z, d2 = dx * dx + dz * dz;
         if (d2 < lim * lim) {
           const d = Math.sqrt(d2);
@@ -1189,12 +1288,32 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
   _hitRoad = hit;
   let railDrop = 0, roadMove = 0, hwClamped = 0; const keep = [];
   for (const t of TREES) {
-    const sc = (t[3] === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hj(t[0], t[1])) * (t[4] || 1), cr = CR[t[2]] * sc, h = hit(t[0], t[1], cr);
+    if (isInOpenWater(t[0], t[1], 0.90)) { railDrop++; continue; }
+    const sp0 = resolveTreeSpeciesIndex(t[2]);
+    t[2] = sp0;
+    const scGpu = computeTreeInstanceScale(t[3], hj(t[0], t[1]), t[4] || 1, isMonasZone(t[0], t[1]));
+    const effCr = effectiveCrownRadius(sp0, scGpu);
+    const treeH = effectiveTreeHeight(sp0, scGpu);
+    const cr = CR[sp0] * scGpu;
+    const h = hit(t[0], t[1], effCr, treeH);
     if (h) {
-      const q = h[1]; if (q[3] !== 0 || t[3] === 3 || h[2] < 0.3) { railDrop++; continue; }
-      const k = (q[2] + 0.95) / h[2], nx = q[0] + (t[0] - q[0]) * k, nz = q[1] + (t[1] - q[1]) * k;
-      if (hit(nx, nz, cr) || (_roadIntel && _roadIntel.isOnGroundCarriageway(nx, nz, 0.55))) { railDrop++; continue; }
-      t[0] = nx; t[1] = nz; roadMove++;
+      const q = h[1];
+      if (q[3] === 5 && h[2] >= q[2] + 1.25 && sp0 !== 15) {
+        /* Safe elevated-viaduct side verge: downshift tall tree to compact understory semak_tropis (H<=4.0m) strictly below viaduct girder! */
+        const subShr = Math.min(t[4] || 1, 0.84);
+        const subGpu = computeTreeInstanceScale(t[3], hj(t[0], t[1]), subShr, isMonasZone(t[0], t[1]));
+        const subEff = effectiveCrownRadius(15, subGpu);
+        const subH = effectiveTreeHeight(15, subGpu);
+        if (!hit(t[0], t[1], subEff, subH)) {
+          t[2] = 15; t[4] = subShr; hwClamped++;
+        } else { railDrop++; continue; }
+      } else if (q[3] !== 0 || t[3] === 3 || h[2] < 0.3) {
+        railDrop++; continue;
+      } else {
+        const k = (q[2] + 0.95) / h[2], nx = q[0] + (t[0] - q[0]) * k, nz = q[1] + (t[1] - q[1]) * k;
+        if (hit(nx, nz, effCr, treeH) || isInOpenWater(nx, nz, 0.90) || (_roadIntel && _roadIntel.isOnGroundCarriageway(nx, nz, 0.55))) { railDrop++; continue; }
+        t[0] = nx; t[1] = nz; roadMove++;
+      }
     }
     if (_roadIntel && !isMonasZone(t[0], t[1])) {
       const alw = _roadIntel.classifyHighwayTreeAllowance(t[0], t[1], cr, { minTrunkPad: 0.45, minHwTrunkPad: 0.85, crownMargin: 0.35 });
@@ -1472,14 +1591,17 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
     );
     for (const wr of REC.w) {
       if (wr.id !== 'w28931504' && wr.id !== 'w29308293') continue;
-      const plW = new PL(pts2(wr.p)), hwW = (wr.w || 18) * 0.5;
+      const plW = new PL(pts2(wr.p));
       for (const sd of [-1, 1]) {
         for (let s = 10; s < plW.L - 10; s += 11.5 + hj(s, sd * 17) * 4.5) {
           const [wx, wz, tx, tz] = plW.at(s);
           if (wz < -1940 || wz > -120) continue;
-          const lat = hwW + 2.4 + hj(wx * 0.5, wz * 0.5) * 1.8;
+          /* Biarkan koridor tepi kanal Central Park 2 / Neo Soho & Box #3 west bank dikurasi presisi oleh modul kanal */
+          if (wr.id === 'w28931504' && wz >= -1245 && wz <= -880 && sd > 0) continue;
+          const localW = (wr.id === 'w28931504' && ctx.kaliGrogolWidthAtZ) ? ctx.kaliGrogolWidthAtZ(wz) : (wr.w || 18);
+          const lat = localW * 0.5 + 2.4 + hj(wx * 0.5, wz * 0.5) * 1.8;
           const px = wx + tz * sd * lat, pz = wz - tx * sd * lat;
-          if (inBox1Bldg(px, pz)) continue;
+          if (inBox1Bldg(px, pz) || isInOpenWater(px, pz, 1.10)) continue;
           const q = hj(px * 1.1, pz * 0.9);
           const sp = q < 0.24 ? 11 : q < 0.44 ? 1 : q < 0.62 ? 3 : q < 0.78 ? 13 : q < 0.90 ? 6 : 15;
           plantProtected(px, pz, sp, 0.84 + hj(pz, px) * 0.34, 1.7);
@@ -1524,20 +1646,20 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
     for (const item of _stage0Extra) {
       const [px, pz, sp, sc, rPad = 1.35, protMode = 1, yBase = 0.08] = item;
       if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) continue;
+      const spC0 = resolveTreeSpeciesIndex(sp);
       if (yBase > 1.0) {
-        TREES.push([px, pz, sp, 0, sc, 3, yBase]);
+        TREES.push([px, pz, spC0, 0, sc, 3, yBase]);
         continue;
       }
-      if (rPad > 0 && hit(px, pz, rPad)) continue;
+      const scGpu0 = computeTreeInstanceScale(0, hj(px, pz), sc || 1.0, isMonasZone(px, pz));
+      const effCr0 = effectiveCrownRadius(spC0, scGpu0);
+      const treeH0 = effectiveTreeHeight(spC0, scGpu0);
+      if (hitRailOnly(px, pz, effCr0, treeH0)) continue;
+      if (rPad > 0 && hit(px, pz, Math.max(rPad, effCr0), treeH0)) continue;
       if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) continue;
       /* Zero JPO Deck & Stair Penetration for Stage-0 EXTRA_TREES */
-      {
-        const spC0 = Math.max(0, Math.min(SPEC.length - 1, sp | 0));
-        const scGpuJpo = computeTreeInstanceScale(0, hj(px, pz), sc || 1.0, isMonasZone(px, pz));
-        const crJpo = effectiveCrownRadius(spC0, scGpuJpo);
-        if (isNearJpoDeck(px, pz, Math.max(4.4, crJpo * 1.25 + 1.8), 4.5)) continue;
-      }
-      TREES.push([px, pz, sp, 0, sc, protMode, 0.08]);
+      if (isNearJpoDeck(px, pz, Math.max(4.4, effCr0 * 1.25 + 1.8), 4.5)) continue;
+      TREES.push([px, pz, spC0, 0, sc, protMode, 0.08]);
     }
     ctx.state._extraTreesConsumed = _stage0Extra.length;
   }
@@ -1726,19 +1848,37 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
         if (dropMerdekaCivic) { finalDrop++; continue; }
       }
       if (t[5] === 3 || (Number.isFinite(t[6]) && t[6] > 1.0)) { clean.push(t); continue; }
-      const curSp = t[2];
-      const curEffCr = effectiveCrownRadius(curSp, sc);
-      const curCr = CR[curSp] * sc;
+      t[2] = resolveTreeSpeciesIndex(t[2]);
+      let curSp = t[2];
+      let curSc = computeTreeInstanceScale(src, hAge, t[4] || 1, inM);
+      let curEffCr = effectiveCrownRadius(curSp, curSc);
+      let curTreeH = effectiveTreeHeight(curSp, curSc);
+      /* Hard Global Rail Clearance Invariant (ground rail + elevated KRL/MRT/LRT viaducts) for ALL Stage-0 trees */
+      const rHit = hitRailOnly(x, z, curEffCr, curTreeH);
+      if (rHit) {
+        const rq = rHit[1];
+        if (rq[3] === 5 && rHit[2] >= rq[2] + 1.25 && curSp !== 15) {
+          const subShr = Math.min(t[4] || 1, 0.84);
+          const subGpu = computeTreeInstanceScale(src, hAge, subShr, inM);
+          if (!hitRailOnly(x, z, effectiveCrownRadius(15, subGpu), effectiveTreeHeight(15, subGpu))) {
+            t[2] = 15; t[4] = subShr; curSp = 15; curSc = subGpu;
+            curEffCr = effectiveCrownRadius(15, curSc); curTreeH = effectiveTreeHeight(15, curSc);
+            finalDownshift++;
+          } else { finalDrop++; continue; }
+        } else { finalDrop++; continue; }
+      }
+      const curCr = CR[curSp] * curSc;
       const w = worstBld(x, z, curCr, curEffCr);
       if (!w) { clean.push(t); continue; }
       /* Wild / inferred trees (`!prot`): try nudging outward into open yard/verge first */
       if (prot !== 1 && prot !== 2 && w.sd >= -1.0) {
         const nx = w.cp[0] + w.en[0] * (w.req + 0.7), nz = w.cp[1] + w.en[1] * (w.req + 0.7);
         const hAgeN = hj(nx, nz);
-        const scN = computeTreeInstanceScale(src, hAgeN, shr, isMonasZone(nx, nz));
+        const scN = computeTreeInstanceScale(src, hAgeN, t[4] || 1, isMonasZone(nx, nz));
         const crN = CR[curSp] * scN;
         const effN = effectiveCrownRadius(curSp, scN);
-        if (!worstBld(nx, nz, crN, effN) && !hit(nx, nz, crN) && !inSultanClear(nx, nz, crN * 0.72 + 0.8) && !inSemanggiOrMrtClear(nx, nz, crN * 0.62 + 0.6)) {
+        const treeHN = effectiveTreeHeight(curSp, scN);
+        if (!worstBld(nx, nz, crN, effN) && !hit(nx, nz, effN, treeHN) && !inSultanClear(nx, nz, crN * 0.72 + 0.8) && !inSemanggiOrMrtClear(nx, nz, crN * 0.62 + 0.6)) {
           t[0] = nx; t[1] = nz; finalPush++; clean.push(t); continue;
         }
       }
@@ -1972,6 +2112,7 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
       return false;
     };
     if (stage1NoRects.length) noFns.push(inStage1NoRect);
+    noFns.push((x, z) => isInOpenWater(x, z, 0.90));
     noFns.push((x, z, t) => {
       const spT = t ? (t[2] | 0) : 0;
       const scT = t ? ((t[3] === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hj(x, z)) * (t[4] || 1)) : 1.0;
@@ -2016,20 +2157,19 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
       const [px, pz, sp, sc = 1.0, rPad = 1.1, protMode = 2, yBase = 0.08] = item;
       if (!Number.isFinite(px) || !Number.isFinite(pz)) continue;
       if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) continue;
-      const sp0 = Math.max(0, Math.min(SPEC.length - 1, sp | 0));
+      const sp0 = resolveTreeSpeciesIndex(sp);
       if (yBase > 1.0) {
         fresh.push([px, pz, sp0, 0, sc || 1.0, 3, yBase]);
         continue;
       }
       if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) continue;
       if (inStage1NoRect(px, pz)) continue;
-      /* Zero JPO Deck & Stair Penetration: NEVER allow ANY Stage-1 ground tree trunk or canopy
-         to pierce an elevated JPO bridge deck (including Z-shaped jogs like Neo Soho / Tanjung Duren!) */
-      {
-        const scGpuJpo = computeTreeInstanceScale(0, hj(px, pz), sc || 1.0, isMonasZone(px, pz));
-        const crJpo = effectiveCrownRadius(sp0, scGpuJpo);
-        if (isNearJpoDeck(px, pz, Math.max(4.4, crJpo * 1.25 + 1.8), 4.5)) continue;
-      }
+      if (isInOpenWater(px, pz, 0.90)) continue;
+      /* Zero JPO Deck & Rail Viaduct Penetration for Stage-1 ground trees */
+      const scGpuSt1 = computeTreeInstanceScale(0, hj(px, pz), sc || 1.0, isMonasZone(px, pz));
+      const effCrSt1 = effectiveCrownRadius(sp0, scGpuSt1);
+      const treeHSt1 = effectiveTreeHeight(sp0, scGpuSt1);
+      if (isNearJpoDeck(px, pz, Math.max(4.4, effCrSt1 * 1.25 + 1.8), 4.5)) continue;
       const inTaZone = (px >= -4180 && px <= -3450 && pz >= -760 && pz <= -120)
         || (px >= -340 && px <= 430 && pz >= -345 && pz <= 10);
       if (px > -4310 && px < -3874 && pz > -1842 && pz < -1554) {
@@ -2063,7 +2203,7 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
          3. Never allow ANY Stage-1 ground tree trunk or 3D leaf crown (`effCrownR + 0.42 m`)
             to penetrate or overlap any solid building wall, parapet, or roof! */
       const effRoadPad = Math.max(0.62, rPad > 0 ? rPad : 0.68);
-      if (_hitRoad && _hitRoad(px, pz, effRoadPad)) continue;
+      if (_hitRoad && _hitRoad(px, pz, Math.max(effRoadPad, effCrSt1), treeHSt1)) continue;
       let finalSp = sp0;
       let finalShr = sc || 1.0;
       const inM = isMonasZone(px, pz);
@@ -2968,9 +3108,38 @@ if (ctx.state.JAKSEL_FOUNTAINS) for (const jf of ctx.state.JAKSEL_FOUNTAINS) JET
   for (const [x2, z2] of F.n) { const x = x2 * Qd, z = z2 * Qd; if (ctx.state.HI && Math.hypot(x - ctx.state.HI.c[0], z - ctx.state.HI.c[1]) < 60) continue; const ring = Array.from({ length: 16 }, (_, i) => [x + Math.cos(i / 16 * 6.283) * 2.6, z + Math.sin(i / 16 * 6.283) * 2.6]);
     LMK.put(stoneLM, LK.ext([ring, ring.map(([px, pz]) => [x + (px - x) * 0.82, z + (pz - z) * 0.82]).reverse()], 0, 0.62), -1); LMK.put(stoneLM, LK.cyl(x, z, 0, 0.9, 0.35, 0.28, 10), -1);
     Bw.add('f', flatPoly([ring.map(([px, pz]) => [x + (px - x) * 0.82, z + (pz - z) * 0.82])], 0.4, -1)); JET_SPEC.push([x, z, 1.2, 60, 0.4]); }
-  /* waduk/situ/kolam (natural=water): tanggul beton 0,6 m di tepi, air di bawah bibir */
+  /* waduk/situ/kolam/sungai 2D (natural=water): tanggul batu miter mulus di tepi daratan, OTOMATIS melompati tepi jahitan air-ke-air di percabangan sungai (NOL bendungan batu memotong kali!) */
   const _pondWallBot = (ctx.terrain && ctx.terrain.mode !== 'flat') ? -1.35 : 0;
-  for (const rings of WATERP) { const r = rings[0], A = Math.abs(areaR(r)); if (A > 60000 || A < 30 || rings.idSkip) continue; const inn = insetRing(r, A > 4000 ? 1.2 : 0.5); if (inn) LMK.put(stoneLM, LK.ext([r, inn.slice().reverse()], _pondWallBot, 0.42), -1); }
+  const _wpMeta = WATERP.map(rings => {
+    const r = rings[0];
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const [px, pz] of r) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
+    return { rings, r, A: Math.abs(areaR(r)), x0, x1, z0, z1 };
+  });
+  for (let wi = 0; wi < _wpMeta.length; wi++) {
+    const me = _wpMeta[wi];
+    if (me.A > 60000 || me.A < 30 || me.rings.idSkip) continue;
+    const inn = insetRing(me.r, me.A > 4000 ? 1.2 : 0.5);
+    if (!inn) continue;
+    const nbrs = _wpMeta.filter((o, oi) => oi !== wi && !(o.x1 < me.x0 - 3 || me.x1 < o.x0 - 3 || o.z1 < me.z0 - 3 || me.z1 < o.z0 - 3));
+    if (!nbrs.length) {
+      LMK.put(stoneLM, LK.ext([me.r, inn.slice().reverse()], _pondWallBot, 0.42), -1);
+      continue;
+    }
+    const r = me.r, n = r.length;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, a = r[i], b = r[j], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+      const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
+      let nx = dz / l, nz = -dx / l;
+      if (inRing(mx + nx * 0.5, mz + nz * 0.5, r)) { nx = -nx; nz = -nz; }
+      const ox = mx + nx * 1.4, oz = mz + nz * 1.4;
+      if (nbrs.some(o => inRing(ox, oz, o.r))) continue; // tepi sambungan air-ke-air antar poligon sungai -> lewati!
+      const q = [a, b, inn[j], inn[i]];
+      if (Math.abs(areaR(q)) < 0.05) continue;
+      if (areaR(q) < 0) q.reverse();
+      LMK.put(stoneLM, LK.ext([q], _pondWallBot, 0.42), -1);
+    }
+  }
   LMK.flush(); Bw.flush(waterMat, { keepForPicking: true }).forEach(m => PICK.push(m));
 }
 

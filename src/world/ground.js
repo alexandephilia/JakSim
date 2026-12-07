@@ -82,11 +82,13 @@ const terrain = (() => {
   const FLAT_BOXES = [
     [-510, -1355, 405, -360], // Full Taman Monas (central plaza, cross-axes, Plaza Selatan, South Pool, IRTI, Galeri MRT, Taman Rusa)
     [-500, -1795, -50, -1375], // Istana & MA
+    [245, -1745, 620, -1260],  // Masjid Istiqlal, Taman Wijaya Kusuma, Ciliwung & Katedral civic corridor (hydro carve preserved!)
     [650, -1650, 940, -1320], // Lapangan Banteng full complex
     [-4260, -860, -3950, -560], // Central Park & Tribeca Park
     [-4325, -1870, -3860, -1540], // Grogol Campus Superblock (Universitas Trisakti Kampus A, UNTAR Kampus 1, Aston Kartika)
     [-3220, 3520, -2280, 4020], // GBK main stadiums
     [-3620, -560, -3330, -350], // Tomang underpass
+    [-4098, -165, -3920, -6],   // Kompleks 5-Bay & yard beton PT Adimix RMC Tomang (0% rumput DEM menyembul!)
     [-2180, 4620, -1720, 4710], // SCBD underpass
   ];
   const qsTerrain = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('terrain') : null;
@@ -287,7 +289,7 @@ const GROUND_FRAG = {
   11: `vec3 c = srgb(vec3(0.9,0.89,0.84)); wetMask = 1.0;`,
   1: `float stCoord = dot(vWPos.xz, vec2(0.7071,0.7071)) / 7.0; float stFw = fwidth(stCoord);
       float stRaw = smoothstep(0.5 - stFw, 0.5 + stFw, fract(stCoord)) * (1.0 - smoothstep(1.0 - stFw, 1.0, fract(stCoord)));
-      float st = 0.96 + 0.04 * mix(0.5, stRaw, 1.0 - smoothstep(0.15, 0.36, stFw));
+      float st = 0.98 + 0.02 * mix(0.5, stRaw, 1.0 - smoothstep(0.15, 0.36, stFw));
       float tuft = fbm(vWPos.xz*1.7), clump = fbm(vWPos.xz*0.22 + 3.0);
       /* Rumput taman tropis seimbang secara fisik (kanal biru 0.21..0.26 -> segar alami di AgX, nol hijau pekat beracun!) */
       vec3 c = srgb(mix(vec3(0.33,0.50,0.24), vec3(0.48,0.61,0.28), clump)) * st * (0.90 + 0.20*tuft);
@@ -390,7 +392,7 @@ const GROUND_FRAG = {
   7: `float pFwS = fwidth(vWPos.x / 6.0);
       float pStrip = mix(0.5, smoothstep(0.5 - pFwS, 0.5 + pFwS, fract(vWPos.x / 6.0)), 1.0 - smoothstep(0.15, 0.36, pFwS));
       float pClump = fbm(vWPos.xz * 0.14 + 2.3);
-      vec3 c = srgb(mix(vec3(0.28,0.49,0.20), vec3(0.37,0.56,0.23), pStrip * 0.65 + pClump * 0.35)); wetMask = 0.40; isOrg = 1.0;`,
+      vec3 c = srgb(mix(vec3(0.31,0.50,0.23), vec3(0.41,0.57,0.26), pStrip * 0.24 + pClump * 0.76)); wetMask = 0.40; isOrg = 1.0;`,
   8: `float pkFw = fwidth(vWPos.x / 2.6), pkFade = 1.0 - smoothstep(0.16, 0.52, pkFw);
       float pkAgg = vnoise(vWPos.xz * 7.5);
       vec3 c = srgb(mix(vec3(0.31,0.32,0.33), vec3(0.38,0.38,0.39), fbm(vWPos.xz*0.1))) * mix(1.0, 0.90 + 0.18 * pkAgg, pkFade);
@@ -633,9 +635,33 @@ function subdividedFlatPoly(rings, yOff, id, wType = 0, wExtra = 0) {
   const pa0 = g.attributes.position.array;
   const idx0 = g.index ? Array.from(g.index.array) : Array.from({ length: pa0.length / 3 }, (_, i) => i);
   const verts = [];
-  for (let i = 0; i < pa0.length; i += 3) verts.push([pa0[i], pa0[i + 1], pa0[i + 2]]);
+  let px0 = 1e9, px1 = -1e9, pz0 = 1e9, pz1 = -1e9;
+  for (let i = 0; i < pa0.length; i += 3) {
+    const vx = pa0[i], vy = pa0[i + 1], vz = pa0[i + 2];
+    verts.push([vx, vy, vz]);
+    if (vx < px0) px0 = vx; if (vx > px1) px1 = vx;
+    if (vz < pz0) pz0 = vz; if (vz > pz1) pz1 = vz;
+  }
+  let touchesCarve = false;
+  if (terrain.mode !== 'flat') {
+    for (let i = 0; i < verts.length; i++) {
+      if (terrain.getHydroCarve(verts[i][0], verts[i][2]) < -0.02) { touchesCarve = true; break; }
+    }
+    if (!touchesCarve) {
+      for (let gx = 0; gx <= 4 && !touchesCarve; gx++) {
+        const sx = px0 + (px1 - px0) * (gx / 4);
+        for (let gz = 0; gz <= 4; gz++) {
+          const sz = pz0 + (pz1 - pz0) * (gz / 4);
+          if (terrain.getHydroCarve(sx, sz) < -0.02) { touchesCarve = true; break; }
+        }
+      }
+    }
+  }
+  const targetEdge = touchesCarve ? 7.0 : 26.0;
+  const maxPasses = touchesCarve ? 5 : 4;
+  const maxTris = touchesCarve ? 6500 : 5500;
   let tris = idx0;
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < maxPasses; pass++) {
     let maxEdge2 = 0;
     for (let t = 0; t < tris.length; t += 3) {
       const a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
@@ -646,7 +672,7 @@ function subdividedFlatPoly(rings, yOff, id, wType = 0, wExtra = 0) {
       if (d1 > maxEdge2) maxEdge2 = d1;
       if (d2 > maxEdge2) maxEdge2 = d2;
     }
-    if (maxEdge2 <= 26 * 26 || (tris.length / 3) * 4 > 5500) break;
+    if (maxEdge2 <= targetEdge * targetEdge || (tris.length / 3) * 4 > maxTris) break;
     const midCache = new Map();
     const getMid = (ia, ib) => {
       const k = ia < ib ? (ia + '_' + ib) : (ib + '_' + ia);
@@ -669,8 +695,15 @@ function subdividedFlatPoly(rings, yOff, id, wType = 0, wExtra = 0) {
   const posArr = new Float32Array(verts.length * 3);
   for (let i = 0; i < verts.length; i++) {
     const vx = verts[i][0], vz = verts[i][2];
+    const wy = terrainH(vx, vz);
+    let yAdj = yOff;
+    if (touchesCarve) {
+      const cv = terrain.getHydroCarve(vx, vz);
+      if (cv < -0.55) yAdj = -0.06;
+      else if (cv < -0.15) yAdj = yOff * Math.max(0, 1 + (cv + 0.15) / 0.40);
+    }
     posArr[i * 3] = vx;
-    posArr[i * 3 + 1] = yOff + terrainH(vx, vz);
+    posArr[i * 3 + 1] = wy + yAdj;
     posArr[i * 3 + 2] = vz;
   }
   g.dispose();
@@ -794,7 +827,7 @@ const slabDepth = 26;
       if (hasCarve) break;
     }
     return mLite
-      ? (hasCarve ? 32 : (hasRelief ? 16 : 8))
+      ? (hasCarve ? 48 : (hasRelief ? 16 : 8))
       : (hasCarve ? 64 : (hasRelief ? 32 : 16));
   };
   for (let x0 = SX0; x0 < SX1; x0 += CH) {
@@ -918,7 +951,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     float _macroVar = vnoise(vWPos.xz * 0.018 + vec2(uTime * 0.014, -uTime * 0.011)) * 0.65 + vnoise(vWPos.xz * 0.045) * 0.35;
     /* Albedo linear fisik terkalibrasi untuk sun.intensity = 6.85..8.10 (NOL air neon/overexposed!):
        directDiffuse di siang hari ~ 2.0x albedo linear -> rentang 0.006..0.085 linear duduk manis di AgX! */
-    vec3 _cRiv   = mix(vec3(0.028, 0.044, 0.031) * (0.86 + 0.28 * _flowPat), vec3(0.008, 0.025, 0.026) * (0.90 + 0.20 * _macroVar), _depthK);
+    vec3 _cRiv   = mix(vec3(0.036, 0.062, 0.052) * (0.86 + 0.28 * _flowPat), vec3(0.014, 0.044, 0.046) * (0.90 + 0.20 * _macroVar), _depthK);
     vec3 _cLake  = mix(vec3(0.018, 0.046, 0.048), vec3(0.005, 0.020, 0.036), 0.32 + 0.52 * _depthK * (0.72 + 0.28 * _macroVar));
     vec3 _cPond  = mix(vec3(0.014, 0.042, 0.028), vec3(0.005, 0.024, 0.021), 0.35 + 0.45 * _macroVar);
     vec3 _cFount = mix(vec3(0.022, 0.088, 0.118), vec3(0.009, 0.048, 0.082), 0.28 + 0.44 * _macroVar);
@@ -1065,8 +1098,8 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
           _nightWaterGlow += vec3(0.04, 0.15, 0.20) * (0.55 + 0.45 * _crestK) * uNight;
         }
       }
-      /* Skala refleksi per bioma: sungai kalem (0.55x), danau & kolam taman jernih (1.0x), air mancur (0.90x) */
-      float _bioReflK = 0.58 * _isRiver + 1.00 * _isLake + 1.05 * _isPond + 0.88 * _isFount;
+      /* Skala refleksi per bioma: sungai/kanal terkalibrasi (0.72x agar air tetap terbaca jelas di bayangan menara), danau & kolam taman jernih (1.0x), air mancur (0.90x) */
+      float _bioReflK = 0.72 * _isRiver + 1.00 * _isLake + 1.05 * _isPond + 0.88 * _isFount;
       float _reflStrength = clamp((0.12 + 0.78 * _fresW) * _bioReflK, 0.06, 0.86) * (1.0 - uCel);
       /* Kunci bayangan gedung/awan pada directDiffuse & directSpecular air agar bayangan jatuh tegas dan gelap alami! */
       reflectedLight.directDiffuse *= mix(0.84, 1.14, _crestK) * (1.0 - _clShW * 0.74) * (1.0 - _reflStrength * 0.32);
@@ -1144,7 +1177,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
        kaki → dulu jadi pelat beige 0,9 m dengan bayangan tajam di tengah taman. Di luar rel: paving rata tanah (seperti 'pv') */
     if (r.t === 'pf') { const c0 = centroid(rings[0]); let nearRail = false; for (const l of REC.l) { const P = l.p; for (let i = 0; i + 1 < P.length && !nearRail; i += 2) if (Math.hypot(P[i] * Qd - c0[0], P[i + 1] * Qd - c0[1]) < 25 + Math.sqrt(Math.abs(areaR(rings[0]))) / 2) nearRail = true; if (nearRail) break; } if (!nearRail) { k = 3; r.t = 'pv'; } else y = 0.9; }
     if (r.t === 'pf') { const gb = new GB(); gb.meta = [id, 0, -1, 0]; gb.prism(rings, 0.2, y, 3, 1, 3); (B.pfw ||= new Buckets()).add('x', gb.build()); }
-    const areaGeo = ((k === 1 || k === 9) && Math.abs(areaR(rings[0])) > 900)
+    const areaGeo = (terrain.mode !== 'flat' && (k === 1 || k === 9 || k === 7))
       ? subdividedFlatPoly(rings, y, id)
       : flatPoly(rings, y, id);
     (B[k + '|' + (ADLV.get(r) || 0)] ||= new Buckets()).add(chunkKey(...rings[0][0]), areaGeo); /* satu material per lapisan sarang */
@@ -1153,28 +1186,57 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
   /* hamparan rumput hijau terawat Kompleks Istana Kepresidenan (6,8 ha) + Kompleks Mahkamah Agung RI di timurnya */
   { const ir = orient([ISTANA_BOUND]); (B[1] ||= new Buckets()).add(chunkKey(-367, -1550), subdividedFlatPoly(ir, 0.040, -1)); GREEN.push(ir); }
   { const mr = orient([MA_BOUND]); (B[1] ||= new Buckets()).add(chunkKey(-116, -1490), subdividedFlatPoly(mr, 0.040, -1)); GREEN.push(mr); }
-  /* Koridor Hijau Tol Jakarta–Merak (verifikasi satelit Bing 2026):
-     1) Berm median hijau pemisah Tol dengan Jl. Arjuna Utara & Jl. Arjuna Selatan
-     2) Rimbunan hijau tepi barat Kali Grogol (seberang Taman Cattleya) & grove selatan komplek 5-bay Tanjung Duren */
+  /* Ruang Hijau Terverifikasi Google Maps Satellite z19 (Koridor Tanjung Duren Selatan / Kali Grogol):
+     HANYA 3 kantong hijau asli (NOL berm rumput palsu antara Tol & Jl. Arjuna, NOL lapangan rumput palsu di atas rumah/yard Adimix/parkir Pupuk Indonesia!):
+     1) Rimbunan pohon sudut SW kompleks 5-bay Tanjung Duren Selatan (barat Jl. Tanjung Duren Timur III)
+     2) Petak semak hijau tepat di selatan sayap selatan kompleks 5-bay (w1210306352)
+     3) Segitiga bantaran rumput kasar di tepi barat Kali Grogol (sebelah timur Jl. Arjuna Utara, utara jembatan Tol Merak) */
   {
-    const putGreen = (poly, y = 0.056) => {
+    const putGreen = (poly, y = 0.052) => {
       const rg = orient([poly]);
       const g = Math.abs(areaR(rg[0])) > 900 ? subdividedFlatPoly(rg, y, -1) : flatPoly(rg, y, -1);
       (B[1] ||= new Buckets()).add(chunkKey(poly[0][0], poly[0][1]), g);
       GREEN.push(rg);
     };
-    /* Berm hijau utara (antara Tol Jakarta–Merak & Jl. Arjuna Utara) */
-    putGreen([[-4449, 139], [-4350, 137], [-4260, 123], [-4140, 79], [-4005, 27], [-3972, 16], [-3972, 36], [-4012, 49], [-4220, 128], [-4326, 153], [-4449, 157]]);
-    /* Berm hijau selatan (antara Tol Jakarta–Merak & Jl. Arjuna Selatan) */
-    putGreen([[-4449, 169], [-4353, 167], [-4250, 149], [-4120, 104], [-3972, 47], [-3925, 26], [-3915, 38], [-3998, 72], [-4120, 118], [-4232, 160], [-4348, 184], [-4449, 187]]);
-    /* Hutan kota & bantaran hijau sisi barat Kali Grogol (menutup total bidang abu-abu kosong hingga tepi jembatan!) */
-    putGreen([[-3995, -172], [-3878, -182], [-3862, -75], [-3892, 24], [-3965, 36], [-4010, -25]]);
-    /* Bantaran hijau selatan jembatan Kali Grogol (sisi barat kali di depan ruko selatan) */
-    putGreen([[-3995, 42], [-3902, 26], [-3932, 84], [-4015, 92]]);
-    /* Grove pepohonan rimbun sudut barat-daya komplek 5-bay (Tanjung Duren Selatan) */
-    putGreen([[-4195, -22], [-4048, -12], [-4015, 26], [-4165, 84], [-4215, 32]]);
-    /* Hamparan halaman hijau bersih di sekitar komplek 5-bay agar menghapus total bidang aspal abu-abu kosong */
-    putGreen([[-4165, -162], [-3978, -168], [-3962, -10], [-4155, -8]], 0.044);
+    /* 1) Grove pohon padat sudut barat-daya kompleks 5-bay (x=-4168..-4098, z=-30..+24) */
+    putGreen([[-4168, -28], [-4105, -24], [-4098, 22], [-4152, 24], [-4172, 4]]);
+    /* 2) Petak semak hijau di selatan kompleks 5-bay (x=-4102..-4012, z=-18..+22, persis citra satelit z19!) */
+    putGreen([[-4100, -16], [-4020, -12], [-4012, 22], [-4098, 24]]);
+    /* 3) Segitiga bantaran rumput tepi barat Kali Grogol (strictly timur Jl. Arjuna Utara & utara Tol!) */
+    putGreen([[-3916, -138], [-3886, -142], [-3874, -84], [-3894, -36], [-3918, -32], [-3922, -88]]);
+    /* 4) Ruang hijau terverifikasi satelit z19/z20 di Zona B: taman teduh Kompleks DPP Partai Golkar (barat Kali Grogol) & taman GOR Sasana Krida / Masjid Al-Amin */
+    putGreen([[-3854, 212], [-3778, 224], [-3758, 520], [-3848, 530]], 0.048);
+    putGreen([[-4162, 355], [-4090, 355], [-4090, 498], [-4162, 498]], 0.048);
+
+    /* Perkerasan aspal/beton urban gelap alami terverifikasi Google Street View Apr 2025 (sv_02/sv_03/sv_10) di bawah blok pemukiman padat
+       Tanjung Duren Selatan (Zona A) & Kemanggisan (Zona B): memakai groundMat(2) polos (cls=1 -> NOL garis jalan, NOL ubin kamar mandi putih,
+       NOL shader key baru!) dalam 1 Buckets batch (1 draw call!) dan berhenti >= 20 m di sisi barat & timur Kali Grogol (w28931504)! */
+    const matUrbanLot = groundMat(2, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 10.6 });
+    const urbanLotB = new Buckets();
+    const putUrbanPad = (poly, y = 0.032) => {
+      const rg = orient([poly]);
+      const g = Math.abs(areaR(rg[0])) > 900 ? subdividedFlatPoly(rg, y, -1) : flatPoly(rg, y, -1);
+      const aRd = g.attributes.aRoad, aRd2 = g.attributes.aRoad2;
+      if (aRd) for (let i = 0; i < aRd.count; i++) aRd.setXYZ(i, 24, 1, 0);
+      if (aRd2) for (let i = 0; i < aRd2.count; i++) aRd2.setXY(i, 100, 1);
+      urbanLotB.add(chunkKey(poly[0][0], poly[0][1]), g);
+      NON_GREEN.push(rg);
+    };
+    // Zona A — Tanjung Duren Selatan (barat Jl. Way Besay & kampung padat timur Gg. H. Sanip / Gg. Bacang, bebas grove & Pengairan Tennis Courts!)
+    putUrbanPad([[-4448, -355], [-4368, -355], [-4368, 96], [-4448, 128]]);
+    putUrbanPad([[-4368, -355], [-4245, -355], [-4245, -245], [-4368, -245]]);
+    putUrbanPad([[-4368, -110], [-4176, -110], [-4176, 40], [-4368, 96]]);
+    putUrbanPad([[-4245, -355], [-4072, -355], [-4072, -172], [-4176, -32], [-4245, -32]]);
+    // Zona B — Kemanggisan / Komplek BI / Kemanggisan Jaya / Jl. Kemanggisan Utama (bebas Kompleks Setneg park, GOR Sasana Krida park, & lahan hijau barat Shell!)
+    putUrbanPad([[-4448, 195], [-4166, 195], [-4166, 916], [-4448, 916]]);
+    putUrbanPad([[-4166, 165], [-3896, 165], [-3896, 348], [-4166, 348]]);
+    putUrbanPad([[-4086, 348], [-3896, 348], [-3896, 636], [-4086, 636]]);
+    putUrbanPad([[-4166, 504], [-3896, 504], [-3896, 916], [-4166, 916]]);
+    // Zona B Selatan-Tengah & Timur — dipisah tegas oleh tanggul Kali Grogol (w28931504) dengan jarak bebas >= 20 m di kedua tepi!
+    putUrbanPad([[-3896, 618], [-3724, 618], [-3746, 702], [-3826, 765], [-3896, 860]]);
+    putUrbanPad([[-3682, 618], [-3610, 618], [-3610, 916], [-3868, 916], [-3846, 858], [-3782, 765], [-3704, 702]]);
+    putUrbanPad([[-3768, 165], [-3585, 165], [-3585, 618], [-3682, 618], [-3672, 548], [-3630, 489], [-3722, 343], [-3774, 240]]);
+    urbanLotB.flush(matUrbanLot, { keepForPicking: false });
   }
   /* lapisan sarang dipisah tegas dalam pita polygonOffset [+10.5 .. +3.0]:
      base0 (+12) > park1 (+10..+6) > forest9 (+7.5..+4.5) > pitch/parking7/8 (+5.5..+3.5) > plaza/pv3 (+4.0..+2.8) > water (+2) > sidewalk (-2) > kerb (-4) > road (-6)! */
@@ -1186,6 +1248,6 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
 }
 
   Object.assign(ctx, {
-    AREA_LBL, Buckets, GREEN, ISTANA_BOUND, ISTANA_PLAZAS, MA_BOUND, MA_PLAZAS, NON_GREEN, PICK, REFL_HIDE, WATERP, WATER_MESHES, chunkKey, fillAttr, flatPoly, getGroundY: terrainH, groundAttrs, groundMat, ribbon, terrain, terrainH, waterMat
+    AREA_LBL, Buckets, GREEN, ISTANA_BOUND, ISTANA_PLAZAS, MA_BOUND, MA_PLAZAS, NON_GREEN, PICK, REFL_HIDE, WATERP, WATER_MESHES, chunkKey, fillAttr, flatPoly, getGroundY: terrainH, groundAttrs, groundMat, ribbon, subdividedFlatPoly, terrain, terrainH, waterMat
   });
 }
