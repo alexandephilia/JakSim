@@ -641,6 +641,85 @@ export function createExtraArchGeometries() {
     strutBetween([ 0.42, -0.42, 0.00], [ 0.42, 0.02, 0.78], 0.032, 0.032, DARK),     // right structural diagonal strut
   ]);
 
+  /* 51) wartegEtalase: Authentic Jakarta Warteg / Warung Nasi sloped aluminum-glass food showcase (`etalase lauk`)
+         on ceramic-tiled plinth (-0.15..0.82 m), 2 tiers of stainless lauk trays + warm interior neon bar! */
+  const wartegEtalase = mgRaw([
+    // Grounded ceramic-tiled lower counter base embedded -0.15 m
+    white(bx(1.86, 0.82 - EMB, 0.64, 0, (0.82 + EMB) * 0.5, 0.34)),
+    paint(bx(1.90, 0.06, 0.70, 0, 0.84, 0.36), [0.84, 0.85, 0.86]),                  // stainless serving ledge
+    // Anodized aluminum vitrine frame (posts, rails, sloped top hood)
+    ...[[-0.90, 0.06], [0.90, 0.06], [-0.90, 0.62], [0.90, 0.62], [-0.30, 0.62], [0.30, 0.62]].map(([px, pz]) =>
+      paint(bx(0.045, 0.76, 0.045, px, 1.24, pz), METAL)
+    ),
+    paint(bx(1.88, 0.055, 0.62, 0, 1.62, 0.34), METAL),                              // top aluminum hood
+    paint(bx(1.74, 0.045, 0.05, 0, 1.56, 0.50), [1.00, 0.96, 0.80]),                 // warm fluorescent display tube
+    // Bright glazed vitrine panes (front & sides)
+    paint(bx(1.76, 0.68, 0.025, 0, 1.22, 0.61), [0.84, 0.93, 0.96]),
+    // Two interior stainless shelves + colorful braised/fried lauk trays (`nampan warteg`)
+    paint(bx(1.76, 0.03, 0.48, 0, 1.18, 0.33), [0.76, 0.78, 0.80]),
+    ...[-0.64, -0.32, 0.0, 0.32, 0.64].flatMap((tx, ti) => {
+      const dishCols = [[0.76, 0.24, 0.14], [0.86, 0.64, 0.16], [0.22, 0.54, 0.22], [0.58, 0.34, 0.18], [0.90, 0.44, 0.14]];
+      return [
+        paint(bx(0.26, 0.07, 0.34, tx, 0.91, 0.34), dishCols[ti]),
+        paint(bx(0.26, 0.07, 0.30, tx, 1.24, 0.33), dishCols[(ti + 2) % 5]),
+      ];
+    }),
+  ]);
+
+  /* 52) warungSachetRack: Authentic Jakarta Warung Sembako / Warung Madura / Warkop storefront counter,
+         toples snack jars, side glass beverage chiller, & hanging colorful sachet strips (`rentengan`)! */
+  const warungSachetRack = mgRaw([
+    // Grounded painted counter cabinet embedded -0.15 m
+    white(bx(1.72, 0.88 - EMB, 0.58, -0.26, (0.88 + EMB) * 0.5, 0.32)),
+    paint(bx(1.78, 0.055, 0.64, -0.26, 0.90, 0.34), [0.92, 0.90, 0.84]),
+    // Three glass snack/kerupuk jars (`toples`) seated flush on counter top
+    ...[-0.78, -0.36, 0.06].flatMap((jx, ji) => [
+      paint(cyl(0.11, 0.11, 0.30, 6, jx, 1.08, 0.42), [0.92, 0.90, 0.78]),
+      paint(cyl(0.115, 0.115, 0.05, 6, jx, 1.24, 0.42), ji === 1 ? [0.16, 0.48, 0.82] : [0.86, 0.18, 0.16]),
+    ]),
+    // Side vertical glass-door beverage showcase chiller (`kulkas minuman`)
+    paint(bx(0.58, 1.66 - EMB, 0.58, 0.94, (1.66 + EMB) * 0.5, 0.34), [0.88, 0.16, 0.16]),
+    paint(bx(0.48, 1.18, 0.04, 0.94, 1.00, 0.63), [0.78, 0.92, 0.98]),
+    paint(bx(0.44, 0.18, 0.04, 0.94, 0.58, 0.64), [0.18, 0.54, 0.86]),
+    paint(bx(0.44, 0.18, 0.04, 0.94, 0.90, 0.64), [0.94, 0.76, 0.14]),
+    paint(bx(0.44, 0.18, 0.04, 0.94, 1.22, 0.64), [0.22, 0.64, 0.28]),
+    // Overhead steel hanging bar + 5 colorful vertical sachet strips (`rentengan kopi / sampo / snack`)
+    paint(bx(2.04, 0.04, 0.04, -0.14, 2.08, 0.58), DARK),
+    ...[-0.92, -0.52, -0.12, 0.28, 0.64].flatMap((sx, si) => {
+      const sCols = [[0.90, 0.18, 0.16], [0.96, 0.80, 0.12], [0.14, 0.48, 0.86], [0.18, 0.66, 0.32], [0.92, 0.46, 0.12]];
+      return [
+        paint(bx(0.18, 0.22, 0.045, sx, 1.90, 0.58), sCols[si]),
+        paint(bx(0.18, 0.22, 0.045, sx, 1.64, 0.58), sCols[(si + 1) % 5]),
+        paint(bx(0.18, 0.20, 0.045, sx, 1.40, 0.58), sCols[(si + 2) % 5]),
+      ];
+    }),
+  ]);
+
+  /* 53) wartegBenchTable: Classic Jakarta Warteg / Warkop long wooden eating bench + narrow table + condiment caddy */
+  const wartegBenchTable = mgRaw([
+    // Table top + grounded legs (-0.15 m)
+    paint(bx(1.76, 0.055, 0.56, 0, 0.74, 0), [0.62, 0.44, 0.26]),
+    ...[[-0.78, -0.22], [0.78, -0.22], [-0.78, 0.22], [0.78, 0.22]].map(([lx, lz]) =>
+      paint(bx(0.06, 0.74 - EMB, 0.06, lx, (0.74 + EMB) * 0.5, lz), DARK)
+    ),
+    // Long wooden eating bench (`bangku panjang`) + legs (-0.15 m)
+    white(bx(1.66, 0.055, 0.34, 0, 0.44, 0.54)),
+    ...[-0.72, 0.72].map(lx => paint(bx(0.06, 0.44 - EMB, 0.30, lx, (0.44 + EMB) * 0.5, 0.54), DARK)),
+    // Condiment caddy + kerupuk tin on table top
+    paint(bx(0.22, 0.24, 0.22, -0.45, 0.89, -0.04), [0.16, 0.54, 0.82]),
+    paint(bx(0.18, 0.14, 0.14, 0.36, 0.84, -0.04), [0.86, 0.20, 0.16]),
+  ]);
+
+  /* 54) gangPortalSign: Compact Jakarta municipal green/white street & RT/RW gang nameplate on grounded pole (-0.15 m) */
+  const gangPortalSign = mgRaw([
+    paint(cyl(0.045, 0.052, 2.75 - EMB, 6, 0, (2.75 + EMB) * 0.5, 0), DARK),
+    paint(bx(0.26, 0.10 - EMB, 0.26, 0, (0.10 + EMB) * 0.5, 0), [0.46, 0.47, 0.48]),
+    white(bx(1.18, 0.34, 0.05, 0.54, 2.48, 0)),
+    paint(bx(1.10, 0.05, 0.06, 0.54, 2.62, 0), WHITE),
+    paint(bx(1.10, 0.05, 0.06, 0.54, 2.34, 0), WHITE),
+    paint(bx(0.76, 0.20, 0.05, 0.38, 2.16, 0), [0.94, 0.80, 0.16]),
+  ]);
+
   return {
     winShop, floodArm, banner, lollipop, cubeSign, pylon, driveThru, boomGate,
     cart, bin, motoPark, umbrella, bistro, aframe, cone, trellis, wedge, gable,
@@ -650,6 +729,7 @@ export function createExtraArchGeometries() {
     guardBooth, spandekCanopy, fuelPumpIsland, priceTotem, busShelterBay, overheadCablePole,
     archM3d, sirenDisc, miniSideProps, alfaPylonRig, indoPylonRig, rearService, cantileverVisor,
     carportCanopy, patioDeck, gonjongCap, floodStep, villaGatePost, kampungLoteng,
+    wartegEtalase, warungSachetRack, wartegBenchTable, gangPortalSign,
   };
 }
 
@@ -705,6 +785,10 @@ export const EXTRA_LODC = (GPU) => ({
   floodStep:    [1.10, 420, false, 1],
   villaGatePost:[0.76, 420, false, 1],
   kampungLoteng:[0.82, 420, false, 1],
+  wartegEtalase:[0.86, 420, false, 1],
+  warungSachetRack:[0.86, 420, false, 1],
+  wartegBenchTable:[0.98, 420, false, 1],
+  gangPortalSign:[0.96, 420, false, 1],
 });
 
 export const EXTRA_ROOF_UNITS = [
@@ -712,7 +796,7 @@ export const EXTRA_ROOF_UNITS = [
   'motoPark', 'umbrella', 'bistro', 'aframe', 'cone', 'wedge', 'palmPot', 'flagPole',
   'parkedCar', 'motoSingle', 'aquaLpgStack', 'crateRack', 'tireRack', 'wheelStop', 'bollard',
   'guardBooth', 'fuelPumpIsland', 'priceTotem', 'busShelterBay', 'overheadCablePole',
-  'alfaPylonRig', 'indoPylonRig', 'villaGatePost',
+  'alfaPylonRig', 'indoPylonRig', 'villaGatePost', 'wartegBenchTable', 'gangPortalSign',
 ];
 
 export const EXTRA_MAT_KIND = {
@@ -767,4 +851,8 @@ export const EXTRA_MAT_KIND = {
   floodStep:    'conc',
   villaGatePost:'conc',
   kampungLoteng:'conc',
+  wartegEtalase:'prop',
+  warungSachetRack:'prop',
+  wartegBenchTable:'prop',
+  gangPortalSign:'metal',
 };

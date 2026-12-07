@@ -231,26 +231,33 @@ export function initSpbuPertaminaSim(ctx) {
     blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
   });
 
-  /* Helper: snap driveway orientation (-v) strictly toward the nearest driveable street */
+  /* Helper: snap driveway orientation (-v) strictly toward the nearest public arterial/street (NEVER internal service loops!) */
   const findNearestRoadAxis = (cx, cz, fallbackYaw = 0) => {
-    let bestD2 = 1e9, bestTx = Math.cos(fallbackYaw), bestTz = Math.sin(fallbackYaw), bestRx = cx, bestRz = cz;
-    for (const rd of (ROADS || [])) {
-      const r = rd.r, p = rd.pl && rd.pl.p;
-      if (!p || p.length < 2 || !r || r.y || r.underpass || r.c === 'motorway' || r.c === 'footway' || r.c === 'busway') continue;
-      for (let i = 0; i < p.length - 1; i++) {
-        const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
-        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-        if (l2 < 4) continue;
-        const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / l2));
-        const px = ax + t * dx, pz = az + t * dz;
-        const d2 = (cx - px) * (cx - px) + (cz - pz) * (cz - pz);
-        if (d2 < bestD2) {
-          bestD2 = d2;
-          const invL = 1 / Math.sqrt(l2);
-          bestTx = dx * invL; bestTz = dz * invL;
-          bestRx = px; bestRz = pz;
+    const MAIN_CLS = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'unclassified']);
+    let bestScore = 1e9, bestD2 = 1e9, bestTx = Math.cos(fallbackYaw), bestTz = Math.sin(fallbackYaw), bestRx = cx, bestRz = cz;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const rd of (ROADS || [])) {
+        const r = rd.r, p = rd.pl && rd.pl.p;
+        if (!p || p.length < 2 || !r || r.y || r.underpass || r.c === 'motorway' || r.c === 'footway' || r.c === 'busway') continue;
+        if (pass === 0 && (r.c === 'service' || r.c === 'living_street')) continue;
+        const clsMul = MAIN_CLS.has(r.c) ? 0.42 : 1.0;
+        for (let i = 0; i < p.length - 1; i++) {
+          const ax = p[i][0], az = p[i][1], bx = p[i + 1][0], bz = p[i + 1][1];
+          const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+          if (l2 < 4) continue;
+          const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / l2));
+          const px = ax + t * dx, pz = az + t * dz;
+          const d2 = (cx - px) * (cx - px) + (cz - pz) * (cz - pz);
+          const sc = Math.sqrt(d2) * clsMul;
+          if (sc < bestScore) {
+            bestScore = sc; bestD2 = d2;
+            const invL = 1 / Math.sqrt(l2);
+            bestTx = dx * invL; bestTz = dz * invL;
+            bestRx = px; bestRz = pz;
+          }
         }
       }
+      if (bestD2 < 5625) break; // found public street within 75 m on pass 0
     }
     let a = Math.atan2(bestTz, bestTx);
     const toRx = bestRx - cx, toRz = bestRz - cz;
@@ -765,7 +772,7 @@ export function initSpbuPertaminaSim(ctx) {
     /* Shell (10 Real OSM Sites — Yellow-Red Pectin Canopy + Shell Select / Deli2Go / KFC!) */
     { id: 'w1319706058', name: 'SPBU Shell Kyai Tapa-1',          brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: false, busy: 1.30 },
     { id: 'w1319706064', name: 'SPBU Shell S. Parman-1',          brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: true,  busy: 1.25 },
-    { id: 'w1319706062', name: 'SPBU Shell Kemanggisan-1',        brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: false, busy: 1.15 },
+    { id: 'w1319706062', name: 'SPBU Shell Kemanggisan-1',        brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: false, busy: 1.15, yawOverride: 3.105, roadDistOverride: 29.0 },
     { id: 'w1318966800', name: 'SPBU Shell RP Soeroso Menteng',   brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: true,  busy: 1.20 },
     { id: 'w1318966798', name: 'SPBU Shell Menteng-1',            brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: false, busy: 1.20 },
     { id: 'w1318966802', name: 'SPBU Shell Prof. Dr. Satrio',     brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: true,  busy: 1.30 },
@@ -787,7 +794,9 @@ export function initSpbuPertaminaSim(ctx) {
     if (!rec || !rec.r || !rec.r[0]) continue;
     const rg = orient([pts2(rec.r[0])])[0];
     const ob = obbOf(rg);
-    const { yaw, roadDist } = findNearestRoadAxis(ob.cx, ob.cz, ob.a);
+    const autoAxis = findNearestRoadAxis(ob.cx, ob.cz, ob.a);
+    const yaw = cfg.yawOverride !== undefined ? cfg.yawOverride : autoAxis.yaw;
+    const roadDist = cfg.roadDistOverride !== undefined ? cfg.roadDistOverride : autoAxis.roadDist;
     const canL = Math.max(16.5, Math.min(27.0, Math.max(ob.L, ob.W) * 0.90));
     const canW = Math.max(10.5, Math.min(15.0, Math.min(ob.L, ob.W) * 0.88));
     const nIslands = canW >= 12.8 ? 3 : 2;
@@ -815,56 +824,21 @@ export function initSpbuPertaminaSim(ctx) {
   }
 
   /* ============================================================================
-     C) ANIMATED BRAND-UNIFORMED PETUGAS SPBU & FORECOURT CUSTOMERS ONLY!
-        (ZERO fake BoxGeometry cars/motos — ALL vehicles are REAL traffic.js NPCs!)
+     C) REAL 12-JOINT HUMAN PETUGAS SPBU & CUSTOMERS ROUTED THROUGH SINGLE `ctx.extraPeds`!
+        (ZERO low-poly BoxGeometry/SphereGeometry fake human InstancedMeshes, ZERO extra draw calls!)
      ============================================================================ */
   let maxAtts = 0, maxCusts = 0;
   for (const st of STATIONS) {
     maxAtts += st.attendants.length;
     maxCusts += st.lanes.length + st.walkers.length;
   }
-  maxAtts = Math.max(1, maxAtts);
-  maxCusts = Math.max(1, maxCusts);
-
-  const mkInst = (geo, mat, count, cast = true) => {
-    const m = new THREE.InstancedMesh(geo, mat, count);
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    m.castShadow = cast;
-    m.receiveShadow = true;
-    m.frustumCulled = false;
-    scene.add(m);
-    return m;
-  };
-
-  const attShirtMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.56, metalness: 0.04 }), 'spAttSh');
-  const attCapMat   = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.54, metalness: 0.04 }), 'spAttCp');
-  const attPantsMat = patch(new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.78, metalness: 0.02 }), 'spAttPt');
-  const attSkinMat  = patch(new THREE.MeshStandardMaterial({ color: 0xd9a882, roughness: 0.72, metalness: 0.0 }),  'spAttSk');
-  const attHoseMat  = patch(new THREE.MeshStandardMaterial({ color: 0x15181e, roughness: 0.60, metalness: 0.22 }), 'spAttHs');
-  const personMat   = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.02 }), 'spPersn');
-
-  const attLegsMesh  = mkInst(new THREE.BoxGeometry(0.38, 0.86, 0.32), attPantsMat, maxAtts, true);
-  const attTorsoMesh = mkInst(new THREE.BoxGeometry(0.46, 0.62, 0.34), attShirtMat, maxAtts, true);
-  const attHeadMesh  = mkInst(new THREE.SphereGeometry(0.18, 8, 6),    attSkinMat,  maxAtts, true);
-  const attCapMesh   = mkInst(new THREE.CylinderGeometry(0.19, 0.21, 0.12, 8), attCapMat, maxAtts, false);
-  const attArmMesh   = mkInst(new THREE.BoxGeometry(0.12, 0.12, 0.82), attHoseMat,  maxAtts, false);
-
-  const custTorsoMesh = mkInst(new THREE.BoxGeometry(0.44, 0.78, 0.34), personMat,   maxCusts, true);
-  const custLegsMesh  = mkInst(new THREE.BoxGeometry(0.36, 0.76, 0.30), attPantsMat, maxCusts, true);
-  const custHeadMesh  = mkInst(new THREE.SphereGeometry(0.17, 8, 6),    attSkinMat,  maxCusts, false);
-
-  const _m = new THREE.Matrix4();
-  const _p = new THREE.Vector3();
-  const _q = new THREE.Quaternion();
-  const _s = new THREE.Vector3();
-  const _eu = new THREE.Euler(0, 0, 0, 'YXZ');
-  const _zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+  const maxSpbuPeds = Math.max(1, maxAtts + maxCusts);
   const _drvFallbackCol = new THREE.Color(0x2c4466);
 
   /* ============================================================================
      D) PER-FRAME TICK (`ctx.stepSpbuSim(dt, hour, t)`)
-        Animates night canopy light pools, brand-uniformed attendants pumping real
-        traffic.js NPC vehicles (`ln.fuelingVeh`), drivers & minimarket/musholla walkers!
+        Animates night canopy light pools & feeds brand-uniformed attendants, drivers
+        & minimarket/musholla walkers directly into JakSim's real detailed 12-joint pedMesh!
      ============================================================================ */
   let _auditTicks = 0;
   ctx.stepSpbuSim = (rawDt, hour = 9.0, t = 0) => {
@@ -872,7 +846,10 @@ export function initSpbuPertaminaSim(ctx) {
     const nightK = Math.max(0, Math.min(1, (hour >= 17.4 ? (hour - 17.4) / 1.4 : (hour <= 6.2 ? (6.2 - hour) / 1.4 : 0))));
     matCanopyPool.opacity = nightK * 0.92;
 
-    let ai = 0, pi = 0, liveFueling = 0, liveQueued = 0, dockedCount = 0;
+    const extraPeds = ctx.extraPeds;
+    const slotBuf = extraPeds ? extraPeds.begin('spbu', maxSpbuPeds + 8) : null;
+
+    let liveFueling = 0, liveQueued = 0, dockedCount = 0;
     const brandCounts = { pertamina: 0, shell: 0, bp: 0, vivo: 0 };
     const storeCounts = {};
 
@@ -890,88 +867,51 @@ export function initSpbuPertaminaSim(ctx) {
         if (fv) liveFueling++;
         liveQueued += ln.queue ? ln.queue.length : 0;
 
-        /* Brand-uniformed Petugas SPBU */
-        if (ai < maxAtts) {
+        /* Brand-uniformed Petugas SPBU -> real 12-joint pedMesh (actMode=1 gesture when fueling, idle when standby) */
+        if (slotBuf) {
           const stepOut = att.active ? 0.56 : 0.0;
           const sway = Math.sin(t * (att.active ? 3.4 : 1.3) + att.phase) * 0.04;
           const au = att.uHome + (att.active ? 0.32 : 0.0) + sway;
           const av = att.vHome + att.faceSign * stepOut;
           const [ax, az] = st.f.P(au, av);
-          const faceYaw = st.f.ry + (att.faceSign < 0 ? Math.PI : 0) + (att.active ? Math.sin(t * 2.2 + att.phase) * 0.14 : 0);
+          const faceYaw = st.f.ry + (att.faceSign < 0 ? Math.PI : 0) - Math.PI * 0.5;
+          extraPeds.push(
+            slotBuf, ax, 0.24, az, faceYaw,
+            0, att.active ? 1 : 0, att.phase,
+            att.shirtCol.r, att.shirtCol.g, att.shirtCol.b, 1.0
+          );
 
-          _eu.set(0, faceYaw, 0); _q.setFromEuler(_eu); _s.set(1, 1, 1);
-          _p.set(ax, 0.68, az); _m.compose(_p, _q, _s); attLegsMesh.setMatrixAt(ai, _m);
-          _p.set(ax, 1.34 + Math.abs(sway) * 0.4, az); _m.compose(_p, _q, _s); attTorsoMesh.setMatrixAt(ai, _m);
-          attTorsoMesh.setColorAt(ai, att.shirtCol);
-          _p.set(ax, 1.82 + Math.abs(sway) * 0.4, az); _m.compose(_p, _q, _s); attHeadMesh.setMatrixAt(ai, _m);
-          _p.set(ax, 1.98 + Math.abs(sway) * 0.4, az); _m.compose(_p, _q, _s); attCapMesh.setMatrixAt(ai, _m);
-          attCapMesh.setColorAt(ai, att.capCol);
-
-          if (att.active) {
-            const pitch = -0.18 + Math.sin(t * 4.0 + att.phase) * 0.09;
-            _eu.set(pitch, faceYaw, 0); _q.setFromEuler(_eu);
-            const nx = Math.sin(faceYaw), nz = Math.cos(faceYaw);
-            _p.set(ax + nx * 0.50, 1.28, az + nz * 0.50);
-            _m.compose(_p, _q, _s);
-            attArmMesh.setMatrixAt(ai, _m);
-          } else {
-            attArmMesh.setMatrixAt(ai, _zeroMat);
-          }
-          ai++;
-        }
-
-        /* Driver standing beside real NPC car while fueling */
-        if (pi < maxCusts) {
+          /* Driver standing beside real NPC car while fueling */
           if (fv && fv.type !== 'moto') {
             const [dx, dz] = st.f.P(-0.55, ln.laneV - att.faceSign * 1.48);
-            const cYaw = st.f.ry + (att.faceSign < 0 ? 0 : Math.PI);
-            const bob = Math.sin(t * 2.0 + li) * 0.025;
-            _eu.set(0, cYaw, 0); _q.setFromEuler(_eu); _s.set(1, 1, 1);
-            _p.set(dx, 0.62, dz); _m.compose(_p, _q, _s); custLegsMesh.setMatrixAt(pi, _m);
-            _p.set(dx, 1.32 + bob, dz); _m.compose(_p, _q, _s); custTorsoMesh.setMatrixAt(pi, _m);
-            custTorsoMesh.setColorAt(pi, _drvFallbackCol);
-            _p.set(dx, 1.82 + bob, dz); _m.compose(_p, _q, _s); custHeadMesh.setMatrixAt(pi, _m);
-            pi++;
-          } else {
-            custLegsMesh.setMatrixAt(pi, _zeroMat);
-            custTorsoMesh.setMatrixAt(pi, _zeroMat);
-            custHeadMesh.setMatrixAt(pi, _zeroMat);
-            pi++;
+            const cYaw = st.f.ry + (att.faceSign < 0 ? 0 : Math.PI) - Math.PI * 0.5;
+            extraPeds.push(
+              slotBuf, dx, 0.24, dz, cYaw,
+              0, 2, att.phase + 1.7,
+              _drvFallbackCol.r, _drvFallbackCol.g, _drvFallbackCol.b, 1.0
+            );
           }
         }
       }
 
-      /* Pedestrians visiting Alfamart / FamilyMart / Shell Select / Musholla */
+      /* Pedestrians visiting Alfamart / FamilyMart / Shell Select / Musholla -> real 12-joint pedMesh */
       for (const wk of st.walkers) {
-        if (pi >= maxCusts) break;
         wk.t += dt * wk.speed;
+        if (!slotBuf) continue;
         const p = 0.5 - 0.5 * Math.cos(wk.t);
         const wu = wk.u0 + (wk.u1 - wk.u0) * p;
         const wv = wk.v0 + (wk.v1 - wk.v0) * p;
         const [wx, wz] = st.f.P(wu, wv);
         const dirSign = Math.sin(wk.t) >= 0 ? 1 : -1;
-        const wYaw = st.f.ry + Math.atan2((wk.u1 - wk.u0) * dirSign, (wk.v1 - wk.v0) * dirSign);
-        const stepBob = Math.abs(Math.sin(wk.t * 14.0)) * 0.05;
-        _eu.set(0, wYaw, 0); _q.setFromEuler(_eu); _s.set(1, 1, 1);
-        _p.set(wx, 0.62, wz); _m.compose(_p, _q, _s); custLegsMesh.setMatrixAt(pi, _m);
-        _p.set(wx, 1.32 + stepBob, wz); _m.compose(_p, _q, _s); custTorsoMesh.setMatrixAt(pi, _m);
-        custTorsoMesh.setColorAt(pi, wk.color);
-        _p.set(wx, 1.82 + stepBob, wz); _m.compose(_p, _q, _s); custHeadMesh.setMatrixAt(pi, _m);
-        pi++;
+        const [wx2, wz2] = st.f.P(wu + (wk.u1 - wk.u0) * dirSign * 0.05, wv + (wk.v1 - wk.v0) * dirSign * 0.05);
+        const wYaw = Math.atan2(-(wz2 - wz), wx2 - wx);
+        extraPeds.push(
+          slotBuf, wx, 0.24, wz, wYaw,
+          1, 0, wk.t,
+          wk.color.r, wk.color.g, wk.color.b, 0.98
+        );
       }
     }
-
-    attLegsMesh.instanceMatrix.needsUpdate = true;
-    attTorsoMesh.instanceMatrix.needsUpdate = true;
-    if (attTorsoMesh.instanceColor) attTorsoMesh.instanceColor.needsUpdate = true;
-    attHeadMesh.instanceMatrix.needsUpdate = true;
-    attCapMesh.instanceMatrix.needsUpdate = true;
-    if (attCapMesh.instanceColor) attCapMesh.instanceColor.needsUpdate = true;
-    attArmMesh.instanceMatrix.needsUpdate = true;
-    custLegsMesh.instanceMatrix.needsUpdate = true;
-    custTorsoMesh.instanceMatrix.needsUpdate = true;
-    if (custTorsoMesh.instanceColor) custTorsoMesh.instanceColor.needsUpdate = true;
-    custHeadMesh.instanceMatrix.needsUpdate = true;
 
     _auditTicks++;
     if (_auditTicks <= 5 || _auditTicks % 30 === 0) {

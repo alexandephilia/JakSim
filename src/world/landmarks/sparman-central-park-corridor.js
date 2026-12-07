@@ -68,6 +68,7 @@ export function initSparmanCentralParkCorridor(ctx) {
     if (Math.hypot(x - (-3928), z - (-924)) < 9.5) return true;      // w521203384 ramp crossing
     if (Math.hypot(x - (-3890), z - (-927)) < 9.5) return true;      // w164123495 ramp crossing
     if (roadIntel && roadIntel.isNearJpo(x, z, 3.6, 2.5)) return true; // vertex-accurate ALL JPO spans & Z-jogs (Tanjung Duren, Neo Soho, Grogol!)
+    if (ctx.isInOpenWater && ctx.isInOpenWater(x, z, 1.85)) return true; // NOL median/separator/pohon Tol di atas Kali Grogol!
     return false;
   };
 
@@ -194,15 +195,15 @@ export function initSparmanCentralParkCorridor(ctx) {
     }
 
     /* 4) DINDING PLANTER BATU KALI BERBUNGA BOUGAINVILLEA/IXORA (Sisi Central Park — 1:1 Street View Apr 2025!)
-          + TIANG PJU TROTOAR SISI BARAT S. PARMAN (strictly clear of all roads!) */
+          + TIANG PJU TROTOAR SISI BARAT S. PARMAN (strictly clear of all roads & Kali Grogol canal!) */
     const cpWallRuns = roadIntel.extractOuterRoadsideRibbon({
-      wayIds: ['w320147640', 'w765614258'],
+      wayIds: ['w320147640'],
       towardXZ: [-0.70, 0.70],
       offsetFromEdge: 3.4,
       step: 4.5,
       minOtherRoadClear: 1.5,
       minSelfClear: 2.5,
-      skipFn: skipCorridorObstacle,
+      skipFn: (x, z) => skipCorridorObstacle(x, z) || z < -920 || !!(ctx.isInOpenWater && ctx.isInOpenWater(x, z, 2.6)),
       minRunLength: 10.0,
     });
     for (const run of cpWallRuns) {
@@ -354,19 +355,19 @@ export function initSparmanCentralParkCorridor(ctx) {
       LMK.put(spbuRed,       box(fKm, 0, 0, 1.76, 0.68, 0.32, 0.22), -1, keep);
     }
 
-    /* Overhead Exit Gantry: ditempatkan di poros Tol w320149213 dengan kedua kaki HANYA pada koordinat bebas aspal! */
+    /* Overhead Exit Gantry: ditempatkan di poros Tol w320149213 (frac=0.30, bebas ramp & Kali Grogol!) */
     const tolW = roadIntel?.getRoad('w320149213');
     if (tolW && roadIntel) {
-      const spG = samplePolylineAt(tolW.pts, tolW.cumLen, tolW.totalLen * 0.22);
+      const spG = samplePolylineAt(tolW.pts, tolW.cumLen, tolW.totalLen * 0.30);
       if (spG) {
         const angG = Math.atan2(spG.tz, spG.tx);
         const fGan = frame(spG.x, spG.z, angG);
         let vLeft = null, vRight = null;
         for (let d = 7.2; d <= 12.5; d += 0.4) {
           const [lx, lz] = fGan.P(0, -d);
-          if (vLeft === null && !roadIntel.isOnGroundCarriageway(lx, lz, 0.55)) vLeft = -d;
+          if (vLeft === null && !roadIntel.isOnGroundCarriageway(lx, lz, 0.55) && !(ctx.isInOpenWater && ctx.isInOpenWater(lx, lz, 1.8))) vLeft = -d;
           const [rx, rz] = fGan.P(0, d);
-          if (vRight === null && !roadIntel.isOnGroundCarriageway(rx, rz, 0.55)) vRight = d;
+          if (vRight === null && !roadIntel.isOnGroundCarriageway(rx, rz, 0.55) && !(ctx.isInOpenWater && ctx.isInOpenWater(rx, rz, 1.8))) vRight = d;
         }
         if (vLeft !== null && vRight !== null) {
           const spanG = vRight - vLeft;

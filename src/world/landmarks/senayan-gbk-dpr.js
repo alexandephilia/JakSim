@@ -1,5 +1,18 @@
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
+import {
+  mk3DChannelMat,
+  put3DText,
+  put3DTextOnRing,
+  put3DTextOnVerticalArc,
+  put3DSogoMark,
+  put3DMetroMark,
+  put3DSenayanCityMark,
+  put3DSctvMark,
+  put3DPaninMark,
+} from './text-3d.js';
+import { tubeBetween, strutBetween } from '../arch/tectonic-kernel.js';
+import { initSenayanAsiaAfrikaCorridor } from './senayan-asia-afrika-corridor.js';
 
 /**
  * Jakarta Selatan Landmark Module A (Photo-Verified Architectural Overhaul):
@@ -228,45 +241,26 @@ export function initSenayanGbkDpr(ctx) {
   const matPsDrumGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x8aa8a6, roughness: 0.08, metalness: 0.16, ...w1PO }), 'psDrmG', { floorH: 4.2, bayW: 1.6, envBoost: 1.65, nightLit: 1.55 });
   const matPsSlateBlue = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b879b, roughness: 0.34, metalness: 0.46, side: THREE.DoubleSide }), 'psSltB', { scale: 0.26, wetK: 0.18, floodK: 0.95 });
   const matGucciGold = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc7a35a, roughness: 0.28, metalness: 0.72 }), 'scGucG', { scale: 0.32, wetK: 0.14 });
-  /* Sirip vertikal LED prismatik sudut tenggara Senayan City (persis gradasi merah-magenta -> kuning -> hijau-cyan Photo #2!) */
-  const matSencyRainbowLed = patch(new THREE.MeshStandardMaterial({ color: 0x222630, roughness: 0.20, metalness: 0.25 }), 'scRnbw', sh => {
-    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nvarying float vScY;');
-    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvScY = position.y;');
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vScY;');
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      {
-        float _t = clamp((vScY - 1.5) / 26.5, 0.0, 1.0);
-        vec3 _cBot = vec3(0.10, 0.92, 0.56);
-        vec3 _cMid = vec3(0.95, 0.78, 0.16);
-        vec3 _cTop = vec3(0.96, 0.14, 0.36);
-        vec3 _spec = _t < 0.48 ? mix(_cBot, _cMid, _t / 0.48) : mix(_cMid, _cTop, (_t - 0.48) / 0.52);
-        float _rib = 0.78 + 0.22 * sin(vScY * 3.8);
-        totalEmissiveRadiance += _spec * _rib * mix(0.28, 2.25, smoothstep(0.04, 0.58, uNight));
-      }`);
-  });
-  /* Layar digital media sudut Senayan City (terintegrasi flush di dinding sudut — biru-indigo elegan malam hari persis Photo #2!) */
-  const matSencyBillboard = (() => {
-    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 384;
-    const c = cv.getContext('2d');
-    const g = c.createLinearGradient(0, 0, 512, 384);
-    g.addColorStop(0, '#3e53b8'); g.addColorStop(0.5, '#5974e0'); g.addColorStop(1, '#2d3f96');
-    c.fillStyle = g; c.fillRect(0, 0, 512, 384);
-    c.fillStyle = 'rgba(255,255,255,0.12)';
-    for (let i = 0; i < 6; i++) {
-      c.beginPath(); c.arc(70 + i * 78, 210 + (i % 2) * 35, 58, 0, Math.PI * 2); c.fill();
-    }
-    c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '800 44px Georgia, serif'; c.fillText('SENAYAN CITY', 256, 148);
-    c.font = '600 24px "Helvetica Neue", Arial, sans-serif';
-    c.fillStyle = '#dbe8ff'; c.fillText('WORLD CLASS SHOPPING DESTINATION', 256, 206);
-    c.fillStyle = '#d4e852'; c.fillRect(156, 244, 200, 5);
-    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
-    const m = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.22, metalness: 0.10, side: THREE.FrontSide });
-    return patch(m, 'scBillb', sh => {
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * mix(0.24, 1.48, smoothstep(0.04, 0.58, uNight));`);
-    });
-  })();
+  /* Material 3D channel-letter & arsitektur khas Senayan (Plaza Senayan, Senayan City, SCTV, Panin, STC) */
+  const mat3dSenSilver  = mk3DChannelMat(patch, rep, 'ch3dSenSlv', 0xf0f4f7, 'vec3(1.18, 1.20, 1.22)', { roughness: 0.18, metalness: 0.56, dayGlow: 0.14, nightGlow: 1.48 });
+  const mat3dSenGold    = mk3DChannelMat(patch, rep, 'ch3dSenGld', 0xe2c372, 'vec3(1.32, 1.10, 0.58)', { roughness: 0.22, metalness: 0.62, dayGlow: 0.16, nightGlow: 1.62 });
+  const mat3dSenRed     = mk3DChannelMat(patch, rep, 'ch3dSenRed', 0xd6242c, 'vec3(1.55, 0.24, 0.22)', { roughness: 0.24, metalness: 0.22, dayGlow: 0.16, nightGlow: 1.72 });
+  const mat3dSenBlue    = mk3DChannelMat(patch, rep, 'ch3dSenBlu', 0x1556a8, 'vec3(0.28, 0.62, 1.48)', { roughness: 0.24, metalness: 0.30, dayGlow: 0.14, nightGlow: 1.55 });
+  const mat3dSenOrange  = mk3DChannelMat(patch, rep, 'ch3dSenOrg', 0xf3781e, 'vec3(1.58, 0.78, 0.20)', { roughness: 0.24, metalness: 0.22, dayGlow: 0.16, nightGlow: 1.70 });
+  const mat3dScSlate    = mk3DChannelMat(patch, rep, 'ch3dScSlt',  0x34314f, 'vec3(0.58, 0.60, 0.94)', { roughness: 0.20, metalness: 0.58, dayGlow: 0.08, nightGlow: 1.50 });
+  const mat3dScLimeGold = mk3DChannelMat(patch, rep, 'ch3dScLim',  0xc8cf58, 'vec3(1.22, 1.28, 0.48)', { roughness: 0.20, metalness: 0.56, dayGlow: 0.18, nightGlow: 1.70 });
+  const matPaninGreenG  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2a7662, roughness: 0.06, metalness: 0.16, ...w1PO }), 'panGrnG', { floorH: 3.8, bayW: 1.8, envBoost: 1.95, nightLit: 1.25 });
+  const matSencyCanopyGl = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbacbd1, roughness: 0.16, metalness: 0.28, transparent: true, opacity: 0.60, side: THREE.DoubleSide }), 'sncCanG', { scale: 0.24, wetK: 0.14 });
+  const matSencyDarkGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2f3339, roughness: 0.62, metalness: 0.10 }), 'sncDkGr', { scale: 0.34, wetK: 0.22 });
+  const matSencyStairGr = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x90959c, roughness: 0.64, metalness: 0.06 }), 'sncStGr', { scale: 0.32, wetK: 0.22 });
+  const matMirrorSilver = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdbe0e6, roughness: 0.14, metalness: 0.86 }), 'sncMirS', { scale: 0.28, wetK: 0.12 });
+  const matChartreuseL  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9ec03e, roughness: 0.82, metalness: 0.00 }), 'sncChrt', { scale: 0.55, wetK: 0.14 });
+  const matKanstinBlkS  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.74, metalness: 0.04 }), 'sncKstB', { scale: 0.42, wetK: 0.22 });
+  const mat3dSenRail    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2c323b, roughness: 0.42, metalness: 0.68 }), 'sen3dRl', { scale: 0.42, wetK: 0.14 });
+  const matStcGranite   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x5c372e, roughness: 0.34, metalness: 0.16 }), 'stcGrn',  { scale: 0.32, wetK: 0.18, floodK: 0.88 });
+  const matSencyStone   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd6c7b0, roughness: 0.54, metalness: 0.05 }), 'sncStn',  { scale: 0.28, wetK: 0.22, floodK: 0.90 });
+  const matSencyArcade  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.38, metalness: 0.58 }), 'sncArc',  { scale: 0.34, wetK: 0.16 });
+  const matSencyLedDark = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x141820, roughness: 0.22, metalness: 0.44 }), 'sncLedD', { scale: 0.36, wetK: 0.14 });
   const matPsSlateRim  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x385066, roughness: 0.34, metalness: 0.58, side: THREE.DoubleSide }), 'psSltR', { scale: 0.34, wetK: 0.16 });
   const matPsSolar     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1e2838, roughness: 0.22, metalness: 0.64, side: THREE.DoubleSide }), 'psSlr',  { scale: 0.24, wetK: 0.14 });
   const matPsRoofSand  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd0c4ae, roughness: 0.68, metalness: 0.04 }), 'psRfSd', { scale: 0.32, wetK: 0.22 });
@@ -365,78 +359,11 @@ export function initSenayanGbkDpr(ctx) {
   const matCarLuxDark   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.20, metalness: 0.65 }), 'carLuxD', { scale: 0.42, wetK: 0.14 });
   const matCarSilver    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2c8d0, roughness: 0.22, metalness: 0.62 }), 'carSilv', { scale: 0.42, wetK: 0.14 });
   const matCarTaxiBlu   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1f68b8, roughness: 0.24, metalness: 0.48 }), 'carTxiB', { scale: 0.42, wetK: 0.16 });
-  /* LOGO ARSITEKTURAL OPEN-CUTOUT TANPA KOTAK (100% 1:1 FOTO ALEX #1-#5 — NOL BILLBOARD KOTAK PUTIH/GADING!):
-     - Plaza Senayan: huruf serif brushed-silver terbuka "PLAZA SENAYAN" melengkung langsung di fascia toska Rotunda & balok Porte-Cochère!
-     - Senayan City: emblem perisai SC biru-merah + garis perak "|" + huruf serif SENAYAN CITY & pita emas-limau TRANSPARAN langsung di fasad kaca!
-     - SCTV & Panin: cutout transparan murni langsung di fasad kaca gelap puncak menara (NOL kotak putih!). */
-  const mkOpenCutoutTextMat = (_key, drawFn, wPx = 1024, hPx = 160, nightGain = 1.65) => {
-    const cv = document.createElement('canvas'); cv.width = wPx; cv.height = hPx;
-    const c = cv.getContext('2d'); c.clearRect(0, 0, wPx, hPx);
-    drawFn(c, wPx, hPx);
-    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
-    const m = new THREE.MeshStandardMaterial({
-      map: tx, transparent: false, alphaTest: 0.18, roughness: 0.22, metalness: 0.48,
-      side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6,
-    });
-    m.userData.uni = { uCutGain: { value: nightGain } };
-    return patch(m, 'openCutout_shared', sh => {
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform float uCutGain;');
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.98, 0.92) * mix(0.14, uCutGain, smoothstep(0.05, 0.62, uNight));`);
-    });
-  };
-  const logoPlazaSenayanMonolith = mkOfficialLogoMat(ctx, 'plaza-senayan', { mode: 'cutout', wPx: 512, hPx: 320, padX: 0.08, padY: 0.08, nightGain: 1.55 });
-  const logoPsSerifOpen = mkOpenCutoutTextMat('psSerifOpen', (c, w, h) => {
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '700 84px Georgia, "Times New Roman", serif';
-    c.fillStyle = 'rgba(8,36,42,0.52)'; c.fillText('PLAZA SENAYAN', w * 0.5 + 3, h * 0.54 + 3);
-    c.fillStyle = '#f2f6f7'; c.fillText('PLAZA SENAYAN', w * 0.5, h * 0.52);
-    c.strokeStyle = '#ffffff'; c.lineWidth = 1.6; c.strokeText('PLAZA SENAYAN', w * 0.5, h * 0.52);
-  }, 1024, 148, 1.75);
-  const logoSencyOpen = mkOfficialLogoMat(ctx, 'senayan-city', {
-    mode: 'cutout', wPx: 1024, hPx: 220, padX: 0.16, padY: 0.10, nightGain: 1.95, dayGlow: 0.12,
-    extraDraw: (c, w, h) => {
-      /* Emblem perisai biru-merah-perak Senayan City + garis vertikal perak "|" tepat di kiri teks (1:1 Photo #1!) */
-      const ex = w * 0.075, ey = h * 0.50;
-      c.save();
-      c.fillStyle = '#1b4798'; c.beginPath(); c.roundRect(ex - 26, ey - 32, 52, 64, 10); c.fill();
-      c.strokeStyle = '#e8edf2'; c.lineWidth = 4; c.stroke();
-      c.fillStyle = '#d12936'; c.beginPath(); c.arc(ex, ey, 16, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#ffffff'; c.font = '900 22px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText('S', ex, ey + 1);
-      c.fillStyle = '#dce2e8'; c.fillRect(ex + 40, ey - 40, 4, 80);
-      c.restore();
-    },
-  });
-  const logoSctvOpen = mkOfficialLogoMat(ctx, 'sctv', { mode: 'cutout', wPx: 640, hPx: 220, padX: 0.06, padY: 0.08, nightGain: 2.10, dayGlow: 0.18 });
-  const logoPaninOpen = mkOfficialLogoMat(ctx, 'panin', { mode: 'cutout', invertDarkToWhite: true, invertNavyToWhite: true, wPx: 640, hPx: 164, padX: 0.05, padY: 0.10, nightGain: 1.95, dayGlow: 0.14 });
-  const logoPanin = logoPaninOpen;
+  /* Logo resmi non-Senayan-corridor (Panin Bank Center, SPARK, fX, Arcadia, BINUS); Plaza Senayan, Senayan City, SCTV, Panin Tower & STC memakai 3D channel lettermarks & emblem pahatan asli dari text-3d.js! */
+  const logoPanin = mkOfficialLogoMat(ctx, 'panin', { mode: 'cutout', invertDarkToWhite: true, invertNavyToWhite: true, wPx: 640, hPx: 164, padX: 0.05, padY: 0.10, nightGain: 1.95, dayGlow: 0.14 });
   const logoSpark = mkOfficialLogoMat(ctx, 'spark', { mode: 'cutout', wPx: 512, hPx: 160, padX: 0.08, padY: 0.10 });
   const logoFx = mkOfficialLogoMat(ctx, 'fx-sudirman', { mode: 'cutout', wPx: 512, hPx: 160, padX: 0.08, padY: 0.10 });
-  const signSogo = mkOpenCutoutTextMat('psSogoOpen', (c, w, h) => {
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '900 108px Georgia, serif';
-    c.fillStyle = 'rgba(24,20,16,0.35)'; c.fillText('SOGO', w * 0.5 + 3, h * 0.54 + 3);
-    c.fillStyle = '#146e52'; c.fillText('SOGO', w * 0.5, h * 0.52);
-  }, 512, 160, 1.55);
-  const signMetro = mkOpenCutoutTextMat('psMetroOpen', (c, w, h) => {
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '800 96px "Helvetica Neue", Arial, sans-serif';
-    c.fillStyle = 'rgba(20,18,16,0.35)'; c.fillText('METRO', w * 0.5 + 3, h * 0.54 + 3);
-    c.fillStyle = '#242220'; c.fillText('METRO', w * 0.5, h * 0.52);
-  }, 512, 160, 1.45);
-  const signDebenhamsOpen = mkOpenCutoutTextMat('scDebOpen', (c, w, h) => {
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '700 58px "Helvetica Neue", Arial, sans-serif';
-    c.fillStyle = '#252930'; c.fillText('SENAYAN CITY  ·  MAIN LOBBY', w * 0.5, h * 0.52);
-  }, 1024, 112, 1.65);
-  const signGucciOpen = mkOpenCutoutTextMat('scGucciOpen', (c, w, h) => {
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '700 72px Georgia, serif';
-    c.fillStyle = '#f6e7c1'; c.fillText('G U C C I', w * 0.5, h * 0.52);
-  }, 512, 112, 1.80);
   const signArcadia = mkSenSign('psArcadiaSign', 'ARCADIA', 'PLAZA SENAYAN · DINING COURTYARD', '#6b2f23', '#f8efe2', '#d4a656', 768, 176);
-  const signStc = mkSenSign('stcSenayanSign', 'STC SENAYAN', 'SENAYAN TRADE CENTER', '#182b48', '#ffffff', '#d63228', 768, 176);
   const signBinus = mkSenSign('binusSenayanSign', 'BINUS INTERNATIONAL', 'SENAYAN · JWC CAMPUS', '#005596', '#ffffff', '#f39200', 768, 176);
 
   /* Helper: perimeter hollow cornice ring (ZERO solid-neon rooftop slabs!) */
@@ -2659,51 +2586,216 @@ export function initSenayanGbkDpr(ctx) {
   });
 
   /* =========================================================================
-     PLAZA SENAYAN (w119772912 — FULL 1:1 PHOTOS #3, #4, #5 + SATELLITE MASTERWORK!)
-     - Full-height West-protruding cylindrical Rotunda Glass Drum (x=-3170.5, z=4638)
-       with 3 signature Turquoise-Teal ring fascias, CURVED OPEN-CUTOUT BRUSHED-SILVER
-       "PLAZA SENAYAN" lettering directly on the center turquoise ring (ZERO BOXES!),
-       conical ribbed turquoise dome + white glass cupola lantern & spire!
-     - Twin flanking Golden-Ochre Sandstone & Turquoise-Pyramid Corner Turrets (z=4614, 4662)
-     - Grand 4-sided Turquoise Pyramid-Skylight Porte-Cochère + 170m Cable-Stayed
-       Translucent Turquoise-Glass Canopy with 10 turquoise V-cable steel masts!
-     - Plus full satellite roof: Twin curved crescent wings, teardrop atrium skylight,
-       Terra Charge solar deck, ASICS Sports Hub running track, XXI solar arrays & cinema halls!
+     SHARED NON-PRIMITIVE SENAYAN ARCHITECTURAL GEOMETRY BUILDERS
+     - Swept continuous curved promenade canopy (`CatmullRomCurve3` ribbon)
+     - True carved circular-oculus valet canopy (`THREE.Shape` + hole)
+     - Smooth curved quarter-arc sail parapet crown (`quadraticCurveTo` extrude)
+     - Sculpted `LatheGeometry` parabolic satellite dish + tripod feed horn
+     ========================================================================= */
+  const putSweptCanopyStrip = (ctrlPts, width, yBase, thick, matSoffit, matGlass, matGlow, fid) => {
+    const curve = new THREE.CatmullRomCurve3(ctrlPts.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+    const segs = 28;
+    const pts = curve.getPoints(segs);
+    const norms = [];
+    for (let i = 0; i <= segs; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[Math.min(segs, i + 1)];
+      const dx = p1.x - p0.x, dz = p1.z - p0.z;
+      const L = Math.hypot(dx, dz) || 1;
+      // Outward East normal (+X) for curve running North->South (+Z)
+      norms.push([dz / L, -dx / L]);
+    }
+    const buildRibbon = (w0, w1, y0, y1, mat) => {
+      const pos = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const px = pts[i].x, pz = pts[i].z;
+        const [nx, nz] = norms[i];
+        const ix = px + nx * w0, iz = pz + nz * w0;
+        const ox = px + nx * w1, oz = pz + nz * w1;
+        pos.push(ix, y1, iz, ox, y1, oz, ix, y0, iz, ox, y0, oz);
+      }
+      for (let i = 0; i < segs; i++) {
+        const a = i * 4, b = (i + 1) * 4;
+        // Top, bottom, outer lip, inner edge
+        idx.push(a, b, b + 1, a, b + 1, a + 1);
+        idx.push(a + 2, b + 3, b + 2, a + 2, a + 3, b + 3);
+        idx.push(a + 1, b + 1, b + 3, a + 1, b + 3, a + 3);
+        idx.push(a, a + 2, b + 2, a, b + 2, b);
+      }
+      // Cap both ends cleanly
+      const e0 = 0, e1 = segs * 4;
+      idx.push(e0, e0 + 1, e0 + 3, e0, e0 + 3, e0 + 2);
+      idx.push(e1, e1 + 3, e1 + 1, e1, e1 + 2, e1 + 3);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      LMK.put(mat, g.toNonIndexed(), fid);
+    };
+    buildRibbon(-0.35, width, yBase, yBase + thick, matSoffit);
+    buildRibbon(0.25, width - 0.35, yBase + thick, yBase + thick + 0.14, matGlass);
+    buildRibbon(0.95, width - 1.35, yBase - 0.10, yBase + 0.02, matGlow);
+    return { pts, norms };
+  };
+
+  const putOculusCanopy = (ring, ySlab, slabThick, oCx, oCz, oR, matWhite, matGlass, matGlow, matCol, fid) => {
+    const pts2d = ring.map(([x, z]) => new THREE.Vector2(x, -z));
+    if (THREE.ShapeUtils.isClockWise(pts2d)) pts2d.reverse();
+    const sh = new THREE.Shape(pts2d);
+    const hole = new THREE.Path();
+    hole.absarc(oCx, -oCz, oR, 0, Math.PI * 2, true);
+    sh.holes.push(hole);
+    const gSlab = new THREE.ExtrudeGeometry(sh, { depth: slabThick, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 1, curveSegments: 18 });
+    gSlab.rotateX(-Math.PI * 0.5);
+    gSlab.translate(0, ySlab, 0);
+    gSlab.computeVertexNormals();
+    LMK.put(matWhite, gSlab, fid);
+
+    // Sculpted circular oculus collar + recessed skylight glass dome + radial glazing ribs + warm cove light!
+    LMK.put(matWhite, new THREE.TorusGeometry(oR + 0.16, 0.24, 8, 28).rotateX(Math.PI * 0.5).translate(oCx, ySlab + slabThick * 0.65, oCz), fid);
+    LMK.put(matGlow,  new THREE.TorusGeometry(oR + 0.04, 0.11, 6, 24).rotateX(Math.PI * 0.5).translate(oCx, ySlab + 0.04, oCz), fid);
+    const gDome = new THREE.SphereGeometry(oR - 0.08, 22, 8, 0, Math.PI * 2, 0, Math.PI * 0.42);
+    gDome.scale(1, 0.32, 1);
+    gDome.translate(oCx, ySlab + slabThick * 0.45, oCz);
+    LMK.put(matGlass, gDome.toNonIndexed(), fid);
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      LMK.put(matCol, strutBetween(
+        new THREE.Vector3(oCx + Math.cos(a) * (oR - 0.12), ySlab + slabThick * 0.60, oCz + Math.sin(a) * (oR - 0.12)),
+        new THREE.Vector3(oCx, ySlab + slabThick * 0.45 + (oR - 0.08) * 0.31, oCz),
+        0.09, 0.09
+      ), fid);
+    }
+  };
+
+  const putQuarterArcSailCrown = (ring, H, sailH, matWall, matGlass, matGlow, fid, overrideBnd = null, openWestFrac = 0) => {
+    let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+    if (overrideBnd) {
+      ({ minX, maxX, minZ, maxZ } = overrideBnd);
+    } else {
+      for (const [x, z] of ring) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      }
+    }
+    const lenX = Math.max(12, maxX - minX - 1.2);
+    const widZ = Math.max(10, maxZ - minZ - 1.2);
+    const x0 = minX + 0.6, x1 = maxX - 0.6;
+    const zMid = (minZ + maxZ) * 0.5;
+    // Smooth curved quarter-arc sail silhouette (ZERO stepped staircase boxes!)
+    const mkSail = (thickZ, yBot, topH, insetW = 0, insetE = 0) => {
+      const L = Math.max(6, lenX - insetW - insetE);
+      const s = new THREE.Shape();
+      s.moveTo(0, 0);
+      s.lineTo(L, 0);
+      s.lineTo(L, topH);
+      s.quadraticCurveTo(L * 0.42, topH * 0.96, 0, topH * 0.14);
+      s.closePath();
+      const g = new THREE.ExtrudeGeometry(s, { depth: thickZ, bevelEnabled: false, curveSegments: 16 });
+      g.translate(x0 + insetW, yBot, -thickZ * 0.5);
+      g.computeVertexNormals();
+      return g;
+    };
+    // North & South sculpted curved sail parapet walls flush with tower footprint
+    for (const sz of [minZ + 1.05, maxZ - 1.05]) {
+      const gW = mkSail(1.15, H - 1.2, sailH + 1.2, 0.15, 0.15);
+      gW.translate(0, 0, sz);
+      LMK.put(matWall, gW, fid);
+    }
+    // Recessed glazed mechanical crown penthouse: when openWestFrac > 0 (SCTV broadcast deck!),
+    // confine penthouse to the East crown prow so West roof terrace stays open-air for parabolic satellite dishes!
+    const glInsetW = openWestFrac > 0 ? lenX * openWestFrac : 1.4;
+    const gGl = mkSail(Math.max(4, widZ - 2.6), H - 1.2, sailH * 0.86 + 1.2, glInsetW, 1.4);
+    gGl.translate(0, 0, zMid);
+    LMK.put(matGlass, gGl, fid);
+    // Tall East prow vertical spine & thin night rim accent
+    LMK.put(matWall, box(frame(x1 - 0.55, zMid, 0), 0, 0, H - 1.0, 1.15, sailH + 1.1, widZ), fid);
+    LMK.put(matGlow, box(frame(x1 - 0.25, zMid, 0), 0, 0, H + sailH - 0.35, 0.48, 0.34, widZ + 0.15), fid);
+    return { minX, maxX, minZ, maxZ, zMid };
+  };
+
+  const putParabolicDish = (dx, dy, dz, radius, yaw, pitch, matDish, matDark, fid) => {
+    // Grounded mounting pedestal
+    LMK.put(matDark, cyl(dx, dz, dy, radius * 0.72, 0.22, 0.28, 8), fid);
+    const pivotY = dy + radius * 0.76;
+    // True concave parabolic profile via LatheGeometry
+    const prof = [];
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      const r = 0.06 + t * radius;
+      const y = 0.26 * radius * t * t;
+      prof.push(new THREE.Vector2(r, y));
+    }
+    const gDish = new THREE.LatheGeometry(prof, 14);
+    gDish.rotateX(pitch);
+    gDish.rotateY(yaw);
+    gDish.translate(dx, pivotY, dz);
+    LMK.put(matDish, gDish.toNonIndexed(), fid);
+    // Focal point + 3 tripod feed-horn struts (`tubeBetween`)
+    const focusLocal = new THREE.Vector3(0, radius * 0.68, 0)
+      .applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+      .add(new THREE.Vector3(dx, pivotY, dz));
+    LMK.put(matDark, new THREE.SphereGeometry(radius * 0.09, 6, 5).translate(focusLocal.x, focusLocal.y, focusLocal.z), fid);
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2;
+      const rimLocal = new THREE.Vector3(Math.cos(a) * radius * 0.88, 0.21 * radius, Math.sin(a) * radius * 0.88)
+        .applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+        .add(new THREE.Vector3(dx, pivotY, dz));
+      LMK.put(matDark, tubeBetween(rimLocal, focusLocal, Math.max(0.035, radius * 0.022), 5), fid);
+    }
+  };
+
+  /* =========================================================================
+     PLAZA SENAYAN (w119772912 — VERIFIED SAT-01 + MAY 2025 SV-02/03/09!)
+     - Cylindrical Rotunda Glass Drum with TRUE CURVED 3D CHANNEL LETTERS
+       "PLAZA SENAYAN" embedded directly onto the middle turquoise ring (`put3DTextOnVerticalArc`),
+       strutBetween conical dome ribs + cupola lantern + twin flanking pyramid turrets!
+     - SW Cylindrical Teal Glass Stairwell Tower (`SV-03`), NW SOGO Elevated Attic
+       with sculpted 3D `SOGO` Emblem & Wordmark (`put3DSogoMark`) + curved corner LED screen (`SV-09`),
+       South METRO sculpted 3D `M METRO` (`put3DMetroMark`) + white drop-off canopy (`SV-03`)!
+     - 170 m Cable-Stayed Teal Glass Canopy with exact `tubeBetween` V-stays + Grand
+       Porte-Cochere with 3D `PLAZA SENAYAN` + collision-free arrival planter!
+     - Satellite-accurate roof (`SAT-01`): 6 flush recessed crescent skylight wells,
+       sloped pitched glass teardrop skylight, linear east-parapet HVAC chiller spine (ZERO random boxes!),
+       Sports Hub running track, XXI solar deck, and real `EXTRA_TREES` in NW courtyard (ZERO lollipop spheres!).
      ========================================================================= */
   addDet('w119772912', ({ fid, cx, cz, ring }) => {
     const H = 24.2;
-    /* 1) Badan utama Plaza Senayan: lantai dasar batu pasir emas-ochre hangat + upper ivory cream Kajima + vitrin butik */
+    /* 1) Badan utama Plaza Senayan: batu pasir emas-ochre Kajima + upper ivory cream + vitrin butik dalam */
     LMK.put(matPsCream,     ext([safeInset(ring, 0.12)], -0.15, H - 1.2), fid);
     LMK.put(matPsSandstone, ext([ring], -0.05, 10.6), fid);
-    LMK.put(matLuxShop,     ext([safeInset(ring, 0.06)], 1.4, 8.6), fid);
+    LMK.put(matLuxShop,     ext([safeInset(ring, 0.48)], 1.4, 8.6), fid);
     LMK.put(matPsSandstone, ext([ring], 8.7, 10.2), fid);
-    LMK.put(matGbkGlass,    ext([safeInset(ring, 0.08)], 10.2, 16.4), fid);
+    LMK.put(matGbkGlass,    ext([safeInset(ring, 0.48)], 10.2, 16.4), fid);
     LMK.put(matPsTeal,      ext([ring], 16.4, 17.3), fid);
     for (const e of edges(ring, 18)) {
       const nPil = Math.max(2, Math.floor(e.l / 11.5));
       for (let k = 1; k < nPil; k++) {
-        LMK.put(matPsCream, box(e.fr, (k / nPil) * e.l, -0.28, 10.2, 1.15, H - 11.4, 0.72), fid);
-        LMK.put(matPsSandstone, box(e.fr, (k / nPil) * e.l, -0.32, 0.2, 1.35, 10.0, 0.85), fid);
+        LMK.put(matPsCream,     box(e.fr, (k / nPil) * e.l, -0.28, 10.2, 1.15, H - 11.4, 0.76), fid);
+        LMK.put(matPsSandstone, box(e.fr, (k / nPil) * e.l, -0.32, 0.2,  1.35, 10.0, 0.88), fid);
       }
     }
-    /* Fasad depan tengah batu pasir emas-ochre (z = 4576..4700, persis dinding coklat-emas kanan-kiri Rotunda Photo #3/#4/#5!) */
+    /* Fasad depan tengah batu pasir emas-ochre + jendela 9-kotak berjamb & kusen dalam (`SV-02` & `SV-03`) */
     for (const [fz, fd] of [[4596.0, 38.0], [4680.0, 38.0]]) {
       const fSw = frame(-3183.8, fz, 0);
-      LMK.put(matPsSandstone, box(fSw, 0, 0, 0.0, 5.2, 15.6, fd), fid);
-      /* Jendela kotak berkisi putih-toska khas Plaza Senayan di lantai 1 & 2 */
+      LMK.put(matPsSandstone, box(fSw, 0, 0, -0.15, 5.2, 15.8, fd), fid);
       for (let dz = -fd * 0.40; dz <= fd * 0.40 + 0.1; dz += 7.4) {
-        LMK.put(matPsTeal,  box(fSw, -2.55, dz, 3.2, 0.45, 5.2, 5.4), fid);
-        LMK.put(matLuxShop, box(fSw, -2.72, dz, 3.5, 0.25, 4.6, 4.8), fid);
-        LMK.put(matPsCream, box(fSw, -2.84, dz, 5.7, 0.16, 0.20, 4.8), fid);
-        LMK.put(matPsCream, box(fSw, -2.84, dz, 3.5, 0.16, 4.6, 0.20), fid);
-        LMK.put(matPsTeal,  box(fSw, -2.55, dz, 10.4, 0.45, 4.2, 5.4), fid);
-        LMK.put(matPsDrumGlass, box(fSw, -2.72, dz, 10.7, 0.25, 3.6, 4.8), fid);
+        // Recessed deep teal reveal frame + 3x3 cream mullion grid
+        LMK.put(matPsTeal,  box(fSw, -2.52, dz, 3.2, 0.55, 5.2, 5.4), fid);
+        LMK.put(matLuxShop, box(fSw, -2.62, dz, 3.5, 0.22, 4.6, 4.8), fid);
+        for (const sub of [-1.45, 1.45]) {
+          LMK.put(matPsCream, box(fSw, -2.76, dz + sub, 3.5, 0.18, 4.6, 0.18), fid);
+          LMK.put(matPsCream, box(fSw, -2.76, dz, 5.8 + sub * 0.9, 0.18, 0.18, 4.8), fid);
+        }
+        LMK.put(matPsTeal,      box(fSw, -2.52, dz, 10.4, 0.55, 4.2, 5.4), fid);
+        LMK.put(matPsDrumGlass, box(fSw, -2.62, dz, 10.7, 0.22, 3.6, 4.8), fid);
+        LMK.put(matPsCream,     box(fSw, -2.76, dz, 10.7, 0.18, 3.6, 0.18), fid);
       }
     }
-    /* Atap tengah weathered warm-grey concrete + parapet berongga concave-safe */
     const ryPs = putCleanRoof(ring, H, matPsCream, matPsRoofMid, fid, 1.05, 1.65, 0.08);
 
-    /* Helper: panel surya fotovoltaik miring dalam deretan E-W rapi berbingkai perak */
     const putSolarBank = (cxB, czB, yB, lenX, widZ, rows = 4) => {
       const fS = frame(cxB, czB, 0);
       const stepZ = widZ / rows;
@@ -2720,23 +2812,62 @@ export function initSenayanGbkDpr(ctx) {
       }
     };
 
-    /* 2) SAYAP BARAT-UTARA (SOGO: x:-3183..-3125, z:4508..4574) & BARAT-SELATAN (METRO: x:-3184..-3125, z:4700..4768) */
+    /* 2) SAYAP BARAT-UTARA (SOGO) & BARAT-SELATAN (METRO) — ATAP BERSIH SAT-01 + LINEAR EAST-PARAPET CHILLER SPINE! */
     for (const [ax, az, aw, ad, isMetro] of [[-3154.0, 4541.0, 56.5, 64.0, false], [-3154.5, 4734.0, 56.5, 65.0, true]]) {
       const fA = frame(ax, az, 0);
       LMK.put(matPsCream,    box(fA, 0, 0, ryPs, aw + 1.6, 1.35, ad + 1.6), fid);
       LMK.put(matPsRoofSand, box(fA, 0, 0, ryPs + 1.10, aw - 1.8, 0.45, ad - 1.8), fid);
       if (isMetro) {
-        LMK.put(matPsCream,    box(fA, -2.0, 3.0, ryPs + 1.5, 11.5, 2.2, 10.5), fid);
-        LMK.put(matPsRoofMid,  box(fA, -2.0, 3.0, ryPs + 3.65, 9.2, 0.25, 8.2), fid);
+        // Single recessed central stair/mechanical core on METRO roof (`SAT-01`)
+        LMK.put(matPsCream,   box(fA, -2.0, 3.0, ryPs + 1.5, 11.5, 2.2, 10.5), fid);
+        LMK.put(matPsRoofMid, box(fA, -2.0, 3.0, ryPs + 3.65, 9.2, 0.25, 8.2), fid);
       } else {
-        for (const [dx, dz] of [[16, -22], [16, -12], [20, -2], [-18, 22]]) {
-          LMK.put(matSencyAcp, box(fA, dx, dz, ryPs + 1.5, 5.2, 1.5, 3.6), fid);
+        // Clean linear east-parapet HVAC chiller yard spine along x = -3130 (`SAT-01`, ZERO random boxes!)
+        LMK.put(matPsCream,  box(fA, 23.0, 0, ryPs + 1.50, 6.2, 1.85, 44.0), fid);
+        LMK.put(matRoofDark, box(fA, 23.0, 0, ryPs + 3.32, 5.2, 0.16, 42.5), fid);
+        for (let hz = -18; hz <= 18; hz += 6.0) {
+          LMK.put(matSencyAcp, cyl(ax + 23.0, az + hz, ryPs + 3.40, 0.55, 1.85, 1.85, 10), fid);
         }
       }
-      /* Kanopi pintu masuk samping SOGO & METRO toska-kaca */
-      const ez = isMetro ? 4724.0 : 4549.0;
-      LMK.put(matPsTeal,        box(frame(-3191.5, ez, 0), 0, 0, 6.8, 13.5, 0.55, 11.5), fid);
-      LMK.put(matPsCanopyGlass, box(frame(-3191.5, ez, 0), 0, 0, 7.35, 12.6, 0.18, 10.6), fid);
+    }
+    /* NW SOGO Elevated Parapet Attic + Curved Corner LED Screen + Sculpted 3D `SOGO` Emblem & Wordmark (`SV-09`!) */
+    {
+      LMK.put(matPsCream,   box(frame(-3173.2, 4525.5, 0), 0, 0, H - 1.0, 22.8, 4.4, 36.2), fid);
+      LMK.put(matPsRoofSand, box(frame(-3173.2, 4525.5, 0), 0, 0, H + 3.2, 20.6, 0.28, 34.0), fid);
+      // Curved dark architectural corner LED screen wrapping NW corner (`SV-09` step_49.png!)
+      const gLedNw = new THREE.CylinderGeometry(4.1, 4.1, 7.6, 16, 1, true, Math.PI * 0.95, Math.PI * 0.58);
+      gLedNw.translate(-3180.6, 14.4, 4511.4);
+      LMK.put(matSencyLedDark, gLedNw.toNonIndexed(), fid);
+      LMK.put(matPsTeal, new THREE.TorusGeometry(4.18, 0.16, 6, 16, Math.PI * 0.60).rotateX(Math.PI * 0.5).rotateY(-Math.PI * 0.45).translate(-3180.6, 18.25, 4511.4), fid);
+      // TRUE 3D SOGO Ring+Hourglass Emblem + Channel Letters on West & North elevated attic!
+      put3DSogoMark(LMK, mat3dSenRed, mat3dSenRail, -3184.62, 23.85, 4526.0, -1, 0, 2.35, 0.34, fid);
+      put3DSogoMark(LMK, mat3dSenRed, mat3dSenRail, -3172.0,  23.85, 4507.42, 0, -1, 2.15, 0.32, fid);
+      // SOGO side entrance teal-glass canopy (`z = 4549`)
+      LMK.put(matPsTeal,        box(frame(-3191.5, 4549.0, 0), 0, 0, 6.8, 13.5, 0.55, 11.5), fid);
+      LMK.put(matPsCanopyGlass, box(frame(-3191.5, 4549.0, 0), 0, 0, 7.35, 12.6, 0.18, 10.6), fid);
+    }
+    /* SW METRO Wing: Cylindrical Teal Glass Stairwell Tower + Sculpted 3D `M METRO` + White Porte-Cochere (`SV-03`!) */
+    {
+      // SW Cylindrical Teal-Glass Stairwell Tower (`-3184.6, 4764.8`, verified `SV-03` step_20.png!)
+      const [sxS, szS] = [-3184.6, 4764.8];
+      LMK.put(matPsSandstone, cyl(sxS, szS, -0.15, 4.2, 4.75, 4.75, 20), fid);
+      LMK.put(matPsDrumGlass, cyl(sxS, szS, 4.05, 18.8, 4.45, 4.45, 20), fid);
+      for (const yBand of [4.0, 9.2, 14.4, 19.6, 22.8]) {
+        LMK.put(matPsTeal, cyl(sxS, szS, yBand, 0.65, 4.82, 4.82, 20), fid);
+      }
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        LMK.put(matPsCream, cyl(sxS + Math.cos(a) * 4.55, szS + Math.sin(a) * 4.55, 4.0, 19.0, 0.11, 0.11, 6), fid);
+      }
+      LMK.put(matPsTeal, cyl(sxS, szS, 23.4, 2.2, 4.85, 0.65, 20), fid);
+      // TRUE 3D `M METRO` Mark on upper South-West cream facade + White METRO Drop-Off Canopy with 3D `METRO`!
+      put3DMetroMark(LMK, mat3dSenRed, mat3dSenRail, -3185.56, 19.6, 4732.0, -1, 0, 2.15, 0.32, fid);
+      const fMetC = frame(-3192.0, 4724.0, 0);
+      LMK.put(matPsCream,       box(fMetC, 0, 0, 6.25, 13.2, 1.05, 14.5), fid);
+      LMK.put(matPsCanopyGlass, box(fMetC, 0, 0, 7.30, 12.2, 0.16, 13.4), fid);
+      LMK.put(matWarmAmber,     box(fMetC, 0, 0, 6.12, 11.4, 0.14, 12.4), fid);
+      for (const dz of [-5.8, 5.8]) LMK.put(matPsCream, cyl(-3197.8, 4724.0 + dz, -0.15, 6.45, 0.36, 0.34, 10), fid);
+      put3DText(LMK, mat3dSenRed, 'METRO', -3198.62, 6.42, 4724.0, -1, 0, 0.86, 0.18, fid, 0.15, 0.18);
     }
 
     /* 3) SAYAP PARKIR SURYA UTARA — TERRA CHARGE (x:-3103..-3029, z:4508..4553) */
@@ -2748,45 +2879,33 @@ export function initSenayanGbkDpr(ctx) {
       putSolarBank(nx, nz + 11.8, ryPs + 0.35, 68.0, 14.2, 3);
     }
 
-    /* 4) IKON ROTUNDA KUBAH TOSKA-TURQUOISE PLAZA SENAYAN + MENARA PIRAMIDA KEMBAR (1:1 PHOTO #3, #4, #5!)
-          - Drum kaca silinder penuh dari lantai dasar menjorok ke barat (-3170.5, 4638, R = 16.5 m -> menonjol sampai x=-3187!)
-          - 3 Cincin fascia toska-turquoise + HURUF TERBUKA PERAK MELENGKUNG "PLAZA SENAYAN" MENEMPEL LANGSUNG DI CINCIN TENGAH!
-          - Kubah kerucut toska berrusuk 20 + kupola lentera kaca putih + finial perak!
-          - 2 Menara turret kotak berkaca & atap piramida toska mengapit di z=4614 & z=4662! */
+    /* 4) IKON ROTUNDA KUBAH TOSKA PLAZA SENAYAN + CURVED 3D `PLAZA SENAYAN` CHANNEL LETTERS + MENARA PIRAMIDA KEMBAR */
     const rxC = -3170.5, rzC = 4638.0;
-    /* A) Full-Height Cylindrical Rotunda Glass Drum (y = 0 -> 25.4 m) */
-    LMK.put(matLuxShop,     cyl(rxC, rzC, 0.0,  8.8, 15.8, 15.8, 32), fid);
-    LMK.put(matPsTeal,      cyl(rxC, rzC, 8.8,  1.6, 16.9, 16.9, 32), fid); // cincin toska bawah
-    LMK.put(matPsDrumGlass, cyl(rxC, rzC, 10.4, 5.0, 16.4, 16.4, 32), fid); // drum kaca tingkat 1
-    LMK.put(matPsTeal,      cyl(rxC, rzC, 15.4, 2.8, 17.0, 17.0, 32), fid); // cincin fascia toska TENGAH (tempat huruf PLAZA SENAYAN!)
-    LMK.put(matPsDrumGlass, cyl(rxC, rzC, 18.2, 5.4, 16.4, 16.4, 32), fid); // drum kaca tingkat 2
-    LMK.put(matPsTeal,      cyl(rxC, rzC, 23.6, 1.8, 17.1, 17.1, 32), fid); // cincin kornis toska atas
-    /* 28 Mullion vertikal krem rapat di sekeliling drum kaca Rotunda (1:1 garis vertikal krem Photo #4!) */
+    LMK.put(matLuxShop,     cyl(rxC, rzC, -0.15, 8.95, 15.8, 15.8, 32), fid);
+    LMK.put(matPsTeal,      cyl(rxC, rzC, 8.8,  1.6, 16.9, 16.9, 32), fid);
+    LMK.put(matPsDrumGlass, cyl(rxC, rzC, 10.4, 5.0, 16.4, 16.4, 32), fid);
+    LMK.put(matPsTeal,      cyl(rxC, rzC, 15.4, 2.8, 17.0, 17.0, 32), fid);
+    LMK.put(matPsDrumGlass, cyl(rxC, rzC, 18.2, 5.4, 16.4, 16.4, 32), fid);
+    LMK.put(matPsTeal,      cyl(rxC, rzC, 23.6, 1.8, 17.1, 17.1, 32), fid);
     for (let k = 0; k < 28; k++) {
       const a = (k / 28) * Math.PI * 2;
       const mx = rxC + Math.cos(a) * 16.58, mz = rzC + Math.sin(a) * 16.58;
       LMK.put(matPsCream, cyl(mx, mz, 10.3, 13.4, 0.18, 0.18, 6), fid);
-      if (k % 4 === 0) LMK.put(matPsCream, cyl(rxC + Math.cos(a) * 16.1, rzC + Math.sin(a) * 16.1, 0.0, 8.8, 0.42, 0.38, 8), fid);
+      if (k % 4 === 0) LMK.put(matPsCream, cyl(rxC + Math.cos(a) * 16.1, rzC + Math.sin(a) * 16.1, -0.15, 8.95, 0.42, 0.38, 8), fid);
     }
-    /* HURUF SERIF PERAK TERBUKA "PLAZA SENAYAN" MELENGKUNG FLUSH DI CINCIN TOSKA ROTUNDA (1:1 PHOTO #4 & #5 — NOL KOTAK, NOL FLOATING!) */
-    {
-      const gCurvedLogo = new THREE.CylinderGeometry(17.18, 17.18, 2.25, 24, 1, true, Math.PI * 1.18, Math.PI * 0.64);
-      gCurvedLogo.translate(rxC, 16.8, rzC);
-      const mCurvedLogo = new THREE.Mesh(gCurvedLogo, logoPsSerifOpen);
-      mCurvedLogo.receiveShadow = true; mCurvedLogo.renderOrder = 3;
-      scene.add(mCurvedLogo);
-    }
-    /* Kubah Kerucut Toska-Turquoise Berrusuk 20 + Kupola Lentera Kaca Putih + Puncak Spire Finial */
-    LMK.put(matPsTeal,         cyl(rxC, rzC, 25.4, 5.2, 17.1, 6.8, 32), fid);
-    LMK.put(matPsSlateRim,     new THREE.TorusGeometry(17.0, 0.32, 6, 32).rotateX(Math.PI * 0.5).translate(rxC, 25.5, rzC), fid);
+    /* TRUE 3D CURVED EXTRUDED `PLAZA SENAYAN` CHANNEL LETTERS EMBEDDED ON TURQUOISE ROTUNDA RING (ZERO FLAT DECAL!) */
+    put3DTextOnVerticalArc(LMK, mat3dSenSilver, 'PLAZA SENAYAN', rxC, 15.92, rzC, 17.02, Math.PI, 1.62, 0.24, fid, { track: 0.16, embed: 0.26 });
+
+    /* Kubah Kerucut Toska Berrusuk 20 (`strutBetween` titik-ke-titik) + Kupola Lentera + Finial */
+    LMK.put(matPsTeal,     cyl(rxC, rzC, 25.4, 5.2, 17.1, 6.8, 32), fid);
+    LMK.put(matPsSlateRim, new THREE.TorusGeometry(17.0, 0.32, 6, 32).rotateX(Math.PI * 0.5).translate(rxC, 25.5, rzC), fid);
     for (let k = 0; k < 20; k++) {
       const a = (k / 20) * Math.PI * 2;
-      const frR = frame(rxC + Math.cos(a) * 11.9, rzC + Math.sin(a) * 11.9, a);
-      const gRib = new THREE.BoxGeometry(11.4, 0.28, 0.28);
-      gRib.rotateZ(-0.47); gRib.rotateY(frR.ry);
-      const [px, pz] = frR.P(0, 0);
-      gRib.translate(px, 28.0, pz);
-      LMK.put(matPsSlateRim, gRib, fid);
+      LMK.put(matPsSlateRim, strutBetween(
+        new THREE.Vector3(rxC + Math.cos(a) * 16.85, 25.45, rzC + Math.sin(a) * 16.85),
+        new THREE.Vector3(rxC + Math.cos(a) * 6.85,  30.62, rzC + Math.sin(a) * 6.85),
+        0.26, 0.24
+      ), fid);
     }
     LMK.put(matPsSkylightGlow, cyl(rxC, rzC, 30.6, 2.4, 5.8, 5.4, 24), fid);
     LMK.put(matPsCream,        new THREE.TorusGeometry(5.9, 0.36, 6, 24).rotateX(Math.PI * 0.5).translate(rxC, 30.8, rzC), fid);
@@ -2794,30 +2913,29 @@ export function initSenayanGbkDpr(ctx) {
     LMK.put(matPsCream,        cyl(rxC, rzC, 35.2, 2.4, 0.38, 0.08, 10), fid);
     LMK.put(matWarmAmber,      new THREE.TorusGeometry(16.95, 0.18, 6, 32).rotateX(Math.PI * 0.5).translate(rxC, 23.65, rzC), fid);
 
-    /* A2) TWIN FLANKING SQUARE TURQUOISE PYRAMID-ROOF CORNER TURRETS (z = 4614 & z = 4662, 1:1 PHOTO #3, #4, #5!) */
+    /* A2) TWIN FLANKING SQUARE TURQUOISE PYRAMID-ROOF CORNER TURRETS */
     for (const tz of [4614.0, 4662.0]) {
       const txT = -3180.0;
       const fT = frame(txT, tz, 0);
-      LMK.put(matPsSandstone, box(fT, 0, 0, 0.0, 13.0, 14.8, 13.0), fid);
+      LMK.put(matPsSandstone, box(fT, 0, 0, -0.15, 13.0, 14.95, 13.0), fid);
       LMK.put(matPsTeal,      box(fT, 0, 0, 14.8, 13.4, 1.1, 13.4), fid);
       LMK.put(matPsDrumGlass, box(fT, 0, 0, 15.9, 12.2, 5.8, 12.2), fid);
       for (let d = -4.5; d <= 4.5; d += 3.0) {
         LMK.put(matPsCream, box(fT, -6.22, d, 15.9, 0.24, 5.8, 0.26), fid);
       }
-      LMK.put(matPsTeal,      box(fT, 0, 0, 21.7, 13.6, 1.3, 13.6), fid);
-      /* Atap Piramida Limasan 4-Sisi Toska-Turquoise sejajar sumbu kotak! */
+      LMK.put(matPsTeal, box(fT, 0, 0, 21.7, 13.6, 1.3, 13.6), fid);
       const gPyr = new THREE.ConeGeometry(9.6, 4.2, 4);
       gPyr.rotateY(Math.PI * 0.25);
       gPyr.translate(txT, 25.1, tz);
       LMK.put(matPsTeal, gPyr.toNonIndexed(), fid);
     }
 
-    /* B) TWIN SWEEPING CURVED CRESCENT WINGS (Utara & Selatan dari Rotunda — persis bulan sabit satelit!) */
+    /* B) TWIN SWEEPING CURVED CRESCENT WINGS WITH 6 FLUSH RECESSED SKYLIGHT WELLS (`SAT-01`) */
     const buildCrescentWing = (dirZ) => {
       const arcCx = -3056.0, arcCz = rzC, arcR = 112.0;
       const a0 = Math.PI - dirZ * 0.145;
       const a1 = Math.PI - dirZ * 0.595;
-      const segs = 16, halfW = 7.4;
+      const segs = 18, halfW = 7.4;
       const pos = [], idx = [];
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
@@ -2827,13 +2945,14 @@ export function initSenayanGbkDpr(ctx) {
         const ox = arcCx + ca * (arcR + w), oz = arcCz + sa * (arcR + w);
         const mx = arcCx + ca * arcR,       mz = arcCz + sa * arcR;
         const ix = arcCx + ca * (arcR - w), iz = arcCz + sa * (arcR - w);
-        const yBase = ryPs + 0.9, yRidge = ryPs + 4.05 - t * 0.35;
+        const yBase = ryPs + 0.9, yRidge = ryPs + 3.95 - t * 0.30;
         pos.push(ox, yBase, oz, mx, yRidge, mz, ix, yBase, iz);
-        if (i >= 2 && i <= segs - 2 && i % 2 === 0) {
+        // 6 flush recessed skylight glazing strips cleanly following the crescent pitch
+        if (i >= 2 && i <= segs - 2 && i % 3 === 0) {
           const frBay = frame(mx, mz, a + Math.PI * 0.5);
-          LMK.put(matPsSkylightGlow, box(frBay, 0, 0, yRidge - 0.45, 3.2, 0.96, w * 0.96), fid);
-          LMK.put(matPsSlateRim,     box(frBay, -1.8, 0, yRidge - 0.44, 0.42, 1.02, w * 1.05), fid);
-          LMK.put(matPsSlateRim,     box(frBay,  1.8, 0, yRidge - 0.44, 0.42, 1.02, w * 1.05), fid);
+          LMK.put(matPsSkylightGlow, box(frBay, 0, 0, yRidge - 0.14, 2.8, 0.24, w * 0.86), fid);
+          LMK.put(matPsSlateRim,     box(frBay, -1.5, 0, yRidge - 0.10, 0.26, 0.30, w * 0.92), fid);
+          LMK.put(matPsSlateRim,     box(frBay,  1.5, 0, yRidge - 0.10, 0.26, 0.30, w * 0.92), fid);
         }
       }
       for (let i = 0; i < segs; i++) {
@@ -2854,27 +2973,37 @@ export function initSenayanGbkDpr(ctx) {
     buildCrescentWing(-1);
     buildCrescentWing(1);
 
-    /* C) TAPERED TEARDROP / BOAT-SHAPED CENTRAL ATRIUM SKYLIGHT (memanjang ke timur x:-3146..-3089, z=4638!) */
+    /* C) SCULPTED SLOPED PITCHED-GLASS TEARDROP CENTRAL ATRIUM SKYLIGHT (`SAT-01`) */
     {
       const tPts = [
         [-3146.0, 4632.0], [-3104.0, 4626.0], [-3089.0, 4633.0],
         [-3089.0, 4643.0], [-3104.0, 4650.0], [-3146.0, 4644.0],
       ];
       LMK.put(matPsCream,     ext([tPts], ryPs, ryPs + 1.1), fid);
-      LMK.put(matPsSlateBlue, ext([tPts], ryPs + 1.1, ryPs + 2.8), fid);
-      const tInner = [
-        [-3142.5, 4634.5], [-3105.0, 4629.5], [-3092.5, 4635.0],
-        [-3092.5, 4641.0], [-3105.0, 4646.5], [-3142.5, 4641.5],
-      ];
-      LMK.put(matPsSlateRim,  ext([tInner], ryPs + 2.75, ryPs + 3.65), fid);
-      const tGlass = [
-        [-3139.5, 4636.0], [-3105.5, 4632.6], [-3095.5, 4636.6],
-        [-3095.5, 4639.4], [-3105.5, 4643.4], [-3139.5, 4640.0],
-      ];
-      LMK.put(matPsSkylightGlow, ext([tGlass], ryPs + 3.55, ryPs + 4.42), fid);
-      for (let gx = -3136; gx <= -3098; gx += 4.5) {
-        const wSpan = 5.5 + ((gx + 3140) / 42) * 4.5;
-        LMK.put(matPsSlateRim, box(frame(gx, rzC, 0), 0, 0, ryPs + 4.42, 0.35, 0.24, Math.min(9.5, wSpan)), fid);
+      LMK.put(matPsSlateBlue, ext([tPts], ryPs + 1.1, ryPs + 2.4), fid);
+      // True pitched hipped glass skylight roof converging along spine y = ryPs + 4.95!
+      const posT = [], idxT = [];
+      const yEave = ryPs + 2.4, yPeak = ryPs + 5.05;
+      const spineW = [-3138.0, rzC], spineE = [-3096.0, rzC];
+      // Vertices 0..5 = outer eave ring, 6 = west ridge apex, 7 = east ridge apex
+      for (const [tx, tz] of tPts) posT.push(tx, yEave, tz);
+      posT.push(spineW[0], yPeak, spineW[1], spineE[0], yPeak, spineE[1]);
+      idxT.push(
+        0, 1, 7, 0, 7, 6, // North slope
+        1, 2, 7, 2, 3, 7, // East prow hip
+        3, 4, 7, 4, 6, 7, 4, 5, 6, // South slope
+        5, 0, 6 // West tail hip
+      );
+      const gTear = new THREE.BufferGeometry();
+      gTear.setAttribute('position', new THREE.Float32BufferAttribute(posT, 3));
+      gTear.setIndex(idxT); gTear.computeVertexNormals();
+      LMK.put(matPsSkylightGlow, gTear.toNonIndexed(), fid);
+      // Crisp slate structural ribs along pitched glass roof
+      LMK.put(matPsSlateRim, strutBetween(new THREE.Vector3(spineW[0], yPeak + 0.06, rzC), new THREE.Vector3(spineE[0], yPeak + 0.06, rzC), 0.30, 0.24), fid);
+      for (let gx = -3136; gx <= -3098; gx += 4.8) {
+        const halfZ = 5.4 + ((gx + 3140) / 42) * 3.8;
+        LMK.put(matPsSlateRim, strutBetween(new THREE.Vector3(gx, yPeak + 0.04, rzC), new THREE.Vector3(gx, yEave + 0.06, rzC - halfZ), 0.18, 0.18), fid);
+        LMK.put(matPsSlateRim, strutBetween(new THREE.Vector3(gx, yPeak + 0.04, rzC), new THREE.Vector3(gx, yEave + 0.06, rzC + halfZ), 0.18, 0.18), fid);
       }
     }
 
@@ -2893,11 +3022,8 @@ export function initSenayanGbkDpr(ctx) {
       LMK.put(matPsSkylightGlow, box(fQ, 0, 0, ryPs + 1.0 + qh * 0.55, qw * 0.60, qh * 0.52, qd * 0.60), fid);
       LMK.put(matPsSlateRim,     box(fQ, 0, 0, ryPs + 1.0 + qh + 0.06, qw * 0.66, 0.24, qd * 0.66), fid);
     }
-    for (const [hx, hz] of [[-3104, 4582], [-3092, 4582], [-3098, 4568]]) {
-      LMK.put(matSencyAcp, box(frame(hx, hz, 0), 0, 0, ryPs, 6.2, 1.8, 4.4), fid);
-    }
 
-    /* 5) SAYAP TIMUR: PLAZA SENAYAN SPORTS HUB (ASICS) + PLAZA SENAYAN XXI SOLAR DECK + AUDITORIUM BIOSKOP! */
+    /* 5) SAYAP TIMUR: PLAZA SENAYAN SPORTS HUB (ASICS) + XXI SOLAR DECK + AUDITORIUM BIOSKOP (`SAT-01`) */
     {
       const sxH = -3038.0, szH = 4581.0;
       const fSp = frame(sxH, szH, 0);
@@ -2921,16 +3047,14 @@ export function initSenayanGbkDpr(ctx) {
       LMK.put(matPsXxiCream, box(frame(-3032.0, 4704.0, 0), 0, 0, ryPs + 4.4, 54.5, 0.55, 30.8), fid);
     }
 
-    /* 6) KANOPI KACA TOSKA CABLE-STAYED 170 m + PORTE-COCHÈRE PIRAMIDA KACA + FLORAL ARRIVAL PLAZA (1:1 PHOTO #3, #4, #5!) */
-    LMK.put(stoneLM, box(frame(-3197.0, 4638.0, 0), 0, 0, 0.08, 22.0, 0.14, 256.0), fid);
-    /* A) 2 Sayap Kanopi Kaca Biru-Toska Miring Cable-Stayed (Utara z:4544..4628 & Selatan z:4648..4732) dengan 10 tiang baja toska V-cable! */
+    /* 6) KANOPI KACA TOSKA CABLE-STAYED 170 m (`tubeBetween` V-STAYS!) + PORTE-COCHERE 3D SIGN + COLLISION-FREE PLANTER */
+    LMK.put(stoneLM, box(frame(-3197.0, 4638.0, 0), 0, 0, -0.05, 22.0, 0.22, 256.0), fid);
     for (const [z0C, z1C] of [[4544.0, 4628.5], [4647.5, 4732.0]]) {
       const zMid = (z0C + z1C) * 0.5, zLen = z1C - z0C;
       const gGlass = new THREE.BoxGeometry(10.0, 0.16, zLen);
-      gGlass.rotateZ(0.11); // miring turun elegan ke arah driveway Jl. Asia Afrika!
+      gGlass.rotateZ(0.11);
       gGlass.translate(-3191.2, 6.05, zMid);
       LMK.put(matPsCanopyGlass, gGlass.toNonIndexed(), fid);
-      /* Rangka baja toska tepi + rusuk melintang rapat + cahaya soffit hangat */
       LMK.put(matPsTeal,    box(frame(-3196.0, zMid, 0), 0, 0, 5.38, 0.42, 0.48, zLen), fid);
       LMK.put(matPsTeal,    box(frame(-3186.4, zMid, 0), 0, 0, 6.45, 0.42, 0.42, zLen), fid);
       LMK.put(matWarmAmber, box(frame(-3191.2, zMid, 0), 0, 0, 5.75, 0.35, 0.12, zLen - 2.0), fid);
@@ -2939,91 +3063,83 @@ export function initSenayanGbkDpr(ctx) {
         gPur.rotateZ(0.11); gPur.translate(-3191.2, 5.95, zR);
         LMK.put(matPsTeal, gPur.toNonIndexed(), fid);
       }
-      /* Tiang baja toska tinggi + kabel sling V-stay miring persis Photo #3 & #4! */
+      // Exact point-to-point `tubeBetween` V-stay & back-stay tension rods anchored cleanly to mast & wall!
       for (let zM = z0C + 8.0; zM <= z1C - 6.0; zM += 17.5) {
-        LMK.put(matPsTeal, cyl(-3196.0, zM, 0.18, 11.4, 0.24, 0.18, 8), fid);
+        LMK.put(matPsTeal, cyl(-3196.0, zM, -0.15, 11.75, 0.24, 0.18, 8), fid);
+        const mastTop = new THREE.Vector3(-3196.0, 11.35, zM);
         for (const dzStay of [-5.2, 5.2]) {
-          const gCab = new THREE.CylinderGeometry(0.06, 0.06, 7.6, 5);
-          gCab.rotateX(dzStay > 0 ? 0.72 : -0.72);
-          gCab.translate(-3196.0, 8.6, zM + dzStay * 0.5);
-          LMK.put(matPsTeal, gCab.toNonIndexed(), fid);
+          LMK.put(matPsTeal, tubeBetween(mastTop, new THREE.Vector3(-3196.0, 5.75, zM + dzStay), 0.055, 6), fid);
         }
-        const gBack = new THREE.CylinderGeometry(0.06, 0.06, 10.6, 5);
-        gBack.rotateZ(-1.05);
-        gBack.translate(-3191.4, 9.0, zM);
-        LMK.put(matPsTeal, gBack.toNonIndexed(), fid);
+        LMK.put(matPsTeal, tubeBetween(mastTop, new THREE.Vector3(-3184.6, 10.65, zM), 0.06, 6), fid);
       }
     }
-    /* B) GRAND PYRAMID-SKYLIGHT PORTE-COCHÈRE DEPAN ROTUNDA (x=-3197.0, z=4638.0 — 1:1 PHOTO #3, #4, #5!) */
+    /* Grand Pyramid-Skylight Porte-Cochere + TRUE 3D `PLAZA SENAYAN` + Collision-Free Arrival Planter */
     {
       const pxP = -3197.0, pzP = 4638.0;
       const fPort = frame(pxP, pzP, 0);
-      /* 4 Pilar pasangan baja toska di sudut porte-cochère */
       for (const dx of [-7.6, 7.6]) for (const dz of [-8.0, 8.0]) {
-        LMK.put(matPsSandstone, box(fPort, dx, dz, 0.15, 1.35, 1.6, 1.35), fid);
+        LMK.put(matPsSandstone, box(fPort, dx, dz, -0.15, 1.35, 1.75, 1.35), fid);
         LMK.put(matPsTeal,      cyl(pxP + dx, pzP + dz, 1.6, 5.4, 0.40, 0.36, 10), fid);
       }
-      /* Balok fascia toska tebal + soffit kaca hangat + ATAP PIRAMIDA TOSKA & SKYLIGHT PIRAMIDA KACA! */
-      LMK.put(matPsTeal,        box(fPort, 0, 0, 6.6, 16.8, 1.35, 17.6), fid);
-      LMK.put(matWarmAmber,     box(fPort, 0, 0, 6.45, 14.5, 0.16, 15.0), fid);
+      LMK.put(matPsTeal,    box(fPort, 0, 0, 6.6, 16.8, 1.35, 17.6), fid);
+      LMK.put(matWarmAmber, box(fPort, 0, 0, 6.45, 14.5, 0.16, 15.0), fid);
       const gPortRoof = new THREE.ConeGeometry(12.2, 2.75, 4);
       gPortRoof.rotateY(Math.PI * 0.25); gPortRoof.translate(pxP, 9.3, pzP);
       LMK.put(matPsTeal, gPortRoof.toNonIndexed(), fid);
       const gPortSky = new THREE.ConeGeometry(5.6, 1.85, 4);
       gPortSky.rotateY(Math.PI * 0.25); gPortSky.translate(pxP, 11.1, pzP);
       LMK.put(matPsCanopyGlass, gPortSky.toNonIndexed(), fid);
-      /* HURUF TERBUKA PERAK "PLAZA SENAYAN" MENEMPEL FLUSH DI BALOK FASCIA TOSKA DEPAN PORTE-COCHÈRE (1:1 PHOTO #4 & #5 — NOL KOTAK!) */
-      mountLogoOnFrame(ctx, fPort, -8.52, 0, 7.28, 12.2, 1.75, -Math.PI * 0.5, logoPsSerifOpen, { label: 'Plaza Senayan Porte-Cochere Open Serif' });
-      /* Pulau Fitur Floral / Patung Depan Porte-Cochère + 2 Lampu Klasik 4-Bola (persis Photo #4 & #5!) */
-      LMK.put(matPsSandstone, cyl(-3211.2, 4638.0, 0.14, 0.55, 4.6, 4.2, 20), fid);
-      LMK.put(matPsCream,     cyl(-3211.2, 4638.0, 0.68, 1.65, 2.6, 1.4, 16), fid);
-      LMK.put(matWarmAmber,   cyl(-3211.2, 4638.0, 2.30, 0.85, 1.2, 0.4, 12), fid);
-      for (const dzL of [-9.5, 9.5]) {
-        LMK.put(matDprIron,   cyl(-3206.8, 4638.0 + dzL, 0.15, 5.2, 0.14, 0.10, 8), fid);
-        LMK.put(matWarmAmber, new THREE.SphereGeometry(0.36, 8, 6).translate(-3206.8, 5.5, 4638.0 + dzL), fid);
+      // TRUE 3D `PLAZA SENAYAN` channel letters bolted flush into West turquoise fascia!
+      put3DText(LMK, mat3dSenSilver, 'PLAZA SENAYAN', pxP - 8.42, 6.76, pzP, -1, 0, 1.02, 0.22, fid, 0.15, 0.24);
+      // Twin road-clear sculpted sandstone arrival planters flanking driveway crossover z=4640 (`clearance = 3.9 m`!)
+      for (const [ix, iz] of [[-3209.5, 4630.0], [-3209.0, 4650.0]]) {
+        LMK.put(matPsSandstone, cyl(ix, iz, -0.15, 0.72, 2.35, 2.15, 20), fid);
+        LMK.put(matPsCream,     cyl(ix, iz, 0.56, 1.15, 1.35, 0.85, 16), fid);
+        LMK.put(matWarmAmber,   cyl(ix, iz, 1.70, 0.55, 0.68, 0.25, 12), fid);
       }
     }
-    /* Monumen batu rendah Plaza Senayan (palem toska transparan di atas pilar travertin, NOL kotak melayang!) */
-    const fMonP = frame(-3213.2, 4602.0, 0);
-    LMK.put(matPsCream, box(fMonP, 0, 0, 0.15, 1.4, 5.6, 4.8), fid);
-    LMK.put(matPsTeal,  box(fMonP, 0, 0, 5.75, 1.6, 0.36, 5.1), fid);
-    mountLogoOnFrame(ctx, fMonP, -0.76, 0, 3.3, 3.8, 2.4, -Math.PI * 0.5, logoPlazaSenayanMonolith, { label: 'Plaza Senayan Monolith' });
+    /* Travertine Arrival Monolith with TRUE 3D `PLAZA SENAYAN` lettering (ZERO flat decal!) */
+    {
+      const fMonP = frame(-3211.6, 4602.0, 0);
+      LMK.put(matPsCream, box(fMonP, 0, 0, -0.15, 1.4, 5.75, 5.6), fid);
+      LMK.put(matPsTeal,  box(fMonP, 0, 0, 5.60, 1.6, 0.42, 5.9), fid);
+      put3DText(LMK, matPsTeal, 'PLAZA',   -3212.32, 3.65, 4602.0, -1, 0, 0.74, 0.14, fid, 0.14, 0.16);
+      put3DText(LMK, matPsTeal, 'SENAYAN', -3212.32, 2.55, 4602.0, -1, 0, 0.66, 0.14, fid, 0.12, 0.16);
+    }
 
-    /* TAMAN COURTYARD SILANG-X FORMAL & AIR MANCUR TERAKOTA BARAT LAUT (antara SOGO & Sentral Senayan I/II) */
+    /* TAMAN COURTYARD SILANG-X FORMAL & AIR MANCUR TERAKOTA BARAT LAUT — ZERO LOLLIPOP SPHERE TREES! */
     {
       const fPlz = frame(-3152.0, 4484.0, 0);
-      LMK.put(stoneLM,     box(fPlz, 0, 0, 0.08, 48.0, 0.14, 36.0), fid);
+      LMK.put(stoneLM,     box(fPlz, 0, 0, -0.05, 48.0, 0.22, 36.0), fid);
       LMK.put(matGbkTurf,  box(fPlz, 0, 0, 0.18, 22.0, 0.12, 22.0), fid);
       for (const tilt of [0.785, -0.785]) {
         const gX = new THREE.BoxGeometry(29.0, 0.10, 2.8);
         gX.rotateY(tilt); gX.translate(-3152.0, 0.28, 4484.0);
         LMK.put(matPsRoofSand, gX, fid);
       }
-      LMK.put(matLeafD,     new THREE.SphereGeometry(5.6, 10, 8).scale(1, 0.72, 1).translate(-3167.0, 3.8, 4496.0), fid);
-      LMK.put(matLeafD,     new THREE.SphereGeometry(5.2, 10, 8).scale(1, 0.72, 1).translate(-3140.0, 3.6, 4469.0), fid);
-      LMK.put(matPsCream,   cyl(-3175.0, 4478.0, 0.18, 0.45, 7.6, 7.2, 24), fid);
+      // Route real Stage-1 tropical Ficus/Ketapang trees instead of primitive green spheres!
+      (ctx.state.EXTRA_TREES ||= []).push(
+        [-3166.5, 4494.5, 6, 1.05, 0.45, 2, 0.14],
+        [-3140.5, 4470.5, 6, 1.00, 0.45, 2, 0.14]
+      );
+      LMK.put(matPsCream,   cyl(-3175.0, 4478.0, -0.15, 0.78, 7.6, 7.2, 24), fid);
       LMK.put(matPsTerra,   cyl(-3175.0, 4478.0, 0.62, 0.48, 5.8, 5.4, 24), fid);
       LMK.put(matPoolBlu,   cyl(-3175.0, 4478.0, 0.96, 0.18, 4.9, 4.9, 24), fid);
       LMK.put(matPsTerra,   cyl(-3175.0, 4478.0, 1.10, 1.85, 1.4, 0.65, 14), fid);
       LMK.put(matWarmAmber, new THREE.TorusGeometry(4.2, 0.16, 6, 20).rotateX(Math.PI * 0.5).translate(-3175.0, 1.14, 4478.0), fid);
       (ctx.state.JAKSEL_FOUNTAINS ||= []).push([-3175.0, 4478.0, 4.2, 180, 0.30]);
     }
-
-    /* SOGO & METRO OPEN CUTOUT FLUSH DI DINDING SAYAP BARAT (NOL KOTAK BILLBOARD DI ATAP PLAZA SENAYAN!) */
-    mountLogoOnFrame(ctx, frame(-3184.7, 4549.0, 0), 0, 0, 20.6, 12.0, 3.8, -Math.PI * 0.5, signSogo, { label: 'Plaza Senayan SOGO Open' });
-    mountLogoOnFrame(ctx, frame(-3185.7, 4724.0, 0), 0, 0, 20.6, 12.0, 3.8, -Math.PI * 0.5, signMetro, { label: 'Plaza Senayan METRO Open' });
+    void cx; void cz;
   });
 
-  /* GEDUNG PARKIR SELATAN PLAZA SENAYAN — SOLAR CANOPY DECK (w162174047, x:-3106..-3032.5, z:4736.5..4776.5, persis bottom-right Image #1!) */
+  /* GEDUNG PARKIR SELATAN PLAZA SENAYAN — SOLAR CANOPY DECK (w162174047) */
   addDet('w162174047', ({ fid, ring }) => {
     const H = 16.0;
-    /* Struktur parkir bertingkat batu krem & kisi ventilasi gelap berirama 4 lantai */
     LMK.put(matRoofDark, ext([safeInset(ring, 0.35)], -0.15, H - 0.5), fid);
     for (let y = 0.0; y <= H - 2.0; y += 3.6) {
       LMK.put(matPsCream, ext([ring], y, y + 1.35), fid);
     }
     const ryPk = putCleanRoof(ring, H, matPsCream, matPsRoofMid, fid, 0.95, 1.25, 0.0);
-    /* Jalur sirkulasi mobil tengah + 2 bank penuh panel surya fotovoltaik miring utara & selatan! */
     const cxP = -3069.25, czP = 4756.5;
     LMK.put(matPsRoofSand, box(frame(cxP, czP, 0), 0, 0, ryPk + 0.08, 66.0, 0.08, 7.2), fid);
     for (const sideZ of [-10.6, 10.6]) {
@@ -3041,7 +3157,7 @@ export function initSenayanGbkDpr(ctx) {
     }
   });
 
-  /* PLAZA SENAYAN ARCADIA (w119773145 — European terracotta-brick colonnade + al-fresco dining terrace & fairy lights!) */
+  /* PLAZA SENAYAN ARCADIA (w119773145) */
   addDet('w119773145', ({ fid, cx, cz, ring }) => {
     const H = 18.0;
     LMK.put(matPsTerra,  ext([scaleR(ring, 0.99)], -0.15, H - 2.0), fid);
@@ -3050,14 +3166,12 @@ export function initSenayanGbkDpr(ctx) {
     LMK.put(matGbkGlass, ext([scaleR(ring, 0.995)], 8.4, 13.8), fid);
     LMK.put(matPsCream,  ext([safeInset(ring, 0.1)], H - 2.2, H + 0.3), fid);
     LMK.put(matTerra,    polyLimasan(ring, H + 0.25, 3.2, 0.35, 4.5, 4), fid);
-    /* Kolonade batu krem lantai dasar bergaya Eropa klasik keliling */
     for (const e of edges(ring, 14)) {
       const nCol = Math.max(3, Math.floor(e.l / 7.5));
       for (let k = 0; k <= nCol; k++) {
-        LMK.put(matPsCream, box(e.fr, (k / nCol) * e.l, -0.35, 0.0, 0.85, 6.6, 0.85), fid);
+        LMK.put(matPsCream, box(e.fr, (k / nCol) * e.l, -0.35, -0.15, 0.85, 6.75, 0.85), fid);
       }
     }
-    /* Teras kuliner kayu outdoor sisi barat Arcadia (menghadap Plaza Senayan) + parasol + lampu senja! */
     const fTer = frame(-2947.5, 4547.0, 0);
     LMK.put(woodLM, box(fTer, 0, 0, 0.14, 11.5, 0.26, 60.0), fid);
     for (let dz = -24; dz <= 24; dz += 9.6) {
@@ -3070,24 +3184,21 @@ export function initSenayanGbkDpr(ctx) {
     });
   });
 
-  /* SENTRAL SENAYAN 1, 2 & 3 (Kajima chamfered cream granite piers, sky-lobby band, & Sentral Senayan III lime-yellow helipad H persis Image #1!) */
-  for (const [id, H, hasHeli, titleTxt] of [
-    ['w162174048', 79, false, 'SENTRAL SENAYAN I'],
-    ['w121870613', 116.5, false, 'SENTRAL SENAYAN II'],
-    ['w162174050', 98, true, 'SENTRAL SENAYAN III'],
+  /* SENTRAL SENAYAN 1, 2 & 3 — VERIFIED SAT-03: BOTH II & III HAVE LIME-YELLOW H HELIPADS + TRUE 3D CHANNEL SIGNAGE! */
+  for (const [id, H, heliSpec, titleTxt] of [
+    ['w162174048', 79,    null,                                     'SENTRAL SENAYAN I'],
+    ['w121870613', 116.5, { hx: -3157.2, hz: 4420.8, pw: 20, pd: 18 }, 'SENTRAL SENAYAN II'],
+    ['w162174050', 98,    { hx: -3156.0, hz: 4800.5, pw: 22, pd: 20 }, 'SENTRAL SENAYAN III'],
   ]) {
     addDet(id, ({ fid, cx, cz, ring, f, o }) => {
       const podH = 14.0, midY = Math.round(H * 0.56);
       LMK.put(matPsCream,   ext([scaleR(ring, 0.99)], -0.15, podH), fid);
       LMK.put(matLuxShop,   ext([scaleR(ring, 0.996)], 1.0, 7.2), fid);
-      /* Kanopi drop-off granit + kaca lobi utama */
       LMK.put(matPsCream,   ext([scaleR(ring, 1.038)], 6.6, 7.5), fid);
       LMK.put(matWarmAmber, ext([scaleR(ring, 1.040)], 6.42, 6.62), fid);
-      /* Shaft utama tirai kaca biru-slate + sabuk mekanikal sky-lobby gelap di tengah menara */
       LMK.put(matFairGlass, ext([scaleR(ring, 0.92)], podH, midY - 1.6), fid);
       LMK.put(matRoofDark,  ext([scaleR(ring, 0.89)], midY - 1.6, midY + 2.2), fid);
       LMK.put(matFairGlass, ext([scaleR(ring, 0.92)], midY + 2.2, H - 7.0), fid);
-      /* Pita spandrel granit horizontal + pilaster batu vertikal per sisi */
       for (let y = 18.0; y <= H - 8.0; y += 7.2) {
         if (Math.abs(y - midY) < 2.5) continue;
         LMK.put(matPsCream, ext([scaleR(ring, 0.945)], y, y + 1.08), fid);
@@ -3098,290 +3209,649 @@ export function initSenayanGbkDpr(ctx) {
           LMK.put(matPsCream, box(e.fr, t * e.l, -0.18, podH, 1.45, H - podH - 5.0, 0.92), fid);
         }
       }
-      /* Mahkota granit berongga + pita cahaya amber hangat tipis di bibir atap */
       LMK.put(matPsCream,   ext([scaleR(ring, 0.955)], H - 7.0, H), fid);
       LMK.put(matRoofDark,  ext([scaleR(ring, 0.86)], H - 1.0, H + 2.2), fid);
       LMK.put(matPsCream,   hollowRim(ring, H - 0.4, H + 4.2, 0.95, 0.87), fid);
       LMK.put(matWarmAmber, hollowRim(ring, H + 3.85, H + 4.25, 0.952, 0.932), fid);
-      if (hasHeli) {
-        /* Helipad kotak kuning-limau ikonik Sentral Senayan III (persis bagian bawah Image #1 + lampu hijau/kuning malam!) */
-        const hx = cx + 6.0, hz = cz - 2.0;
+      if (heliSpec) {
+        const { hx, hz, pw, pd } = heliSpec;
         const fH = frame(hx, hz, 0);
-        LMK.put(matHeliLime,    box(fH, 0, 0, H + 2.18, 22.0, 0.36, 20.0), fid);
-        LMK.put(matHeliMarkLit, new THREE.TorusGeometry(7.4, 0.38, 6, 24).rotateX(Math.PI * 0.5).translate(hx, H + 2.60, hz), fid);
-        LMK.put(matHeliMarkLit, box(fH, -2.5, 0, H + 2.56, 0.86, 0.16, 6.6), fid);
-        LMK.put(matHeliMarkLit, box(fH,  2.5, 0, H + 2.56, 0.86, 0.16, 6.6), fid);
-        LMK.put(matHeliMarkLit, box(fH,  0.0, 0, H + 2.56, 5.2,  0.16, 0.86), fid);
-        for (const sx of [-10.4, 0.0, 10.4]) {
-          for (const sz of [-9.4, 9.4]) {
-            LMK.put(matHeliBeaconG, new THREE.SphereGeometry(0.42, 8, 6).translate(hx + sx, H + 2.74, hz + sz), fid);
+        LMK.put(matHeliLime,    box(fH, 0, 0, H + 2.18, pw, 0.36, pd), fid);
+        LMK.put(matHeliMarkLit, new THREE.TorusGeometry(Math.min(pw, pd) * 0.36, 0.36, 6, 24).rotateX(Math.PI * 0.5).translate(hx, H + 2.60, hz), fid);
+        LMK.put(matHeliMarkLit, box(fH, -2.3, 0, H + 2.56, 0.82, 0.16, 6.2), fid);
+        LMK.put(matHeliMarkLit, box(fH,  2.3, 0, H + 2.56, 0.82, 0.16, 6.2), fid);
+        LMK.put(matHeliMarkLit, box(fH,  0.0, 0, H + 2.56, 4.8,  0.16, 0.82), fid);
+        for (const sx of [-pw * 0.46, 0, pw * 0.46]) {
+          for (const sz of [-pd * 0.46, pd * 0.46]) {
+            LMK.put(matHeliBeaconG, new THREE.SphereGeometry(0.40, 8, 6).translate(hx + sx, H + 2.74, hz + sz), fid);
           }
         }
-        for (const sx of [-10.4, 10.4]) {
-          LMK.put(matHeliBeaconG, new THREE.SphereGeometry(0.42, 8, 6).translate(hx + sx, H + 2.74, hz), fid);
-        }
       }
-      const sSign = mkSenSign('ssSign_' + id, titleTxt, 'KAJIMA · SENAYAN', '#232730', '#f6efe0', '#c8a252', 640, 148);
-      mountLogoFlushOnRing(ctx, scaleR(ring, 0.956), cx, cz, -1, 0, H - 3.5, 16.5, 3.8, sSign, {
-        backing: { mat: matPsCream, depth: 0.40, fid }, label: titleTxt,
-      });
+      // TRUE 3D gold channel letters embedded on west parapet frieze (ZERO flat mkSenSign box!)
+      put3DTextOnRing(LMK, edges, mat3dSenGold, titleTxt, scaleR(ring, 0.955), cx, cz, -1, 0, H - 3.8, 1.55, 0.28, fid, { maxFrac: 0.78, embed: 0.26 });
       void f; void o;
     });
   }
 
   /* =========================================================================
-     SENAYAN CITY MALL (w48036723 — FULL 1:1 PHOTO #1 & PHOTO #2 ARCHITECTURAL OVERHAUL!)
-     - Concave curved glass curtain wall hugging real OSM curve (-3284..-3298.5..-3290)
-     - OPEN-CUTOUT TRANSPARENT "SENAYAN CITY" logo (shield emblem + "|" + gold-lime ribbon)
-       mounted FLUSH on the actual concave glass curtain wall (ZERO floating boxes / ZERO stilts!)
-     - 3-Story Front Cylindrical Spider-Glass Rotunda Drum (-3279, 4798.5 — 1:1 Photo #1!)
-     - Sweeping Curved Glass Entrance Canopy + GUCCI Gold Fluted Flagship + Cream Lobby Columns
-     - Iconic SE Corner Vertical Prismatic Rainbow LED Fin + Flush Corner Digital Media Screen
-       + Forecourt Glass Pavilion + Circular Illuminated Fountain (1:1 Photo #2!)
+     SENAYAN CITY MALL (w48036723 — VERIFIED SAT-02/05 + MAY 2025 SV-04/05/10!)
+     - Continuous swept curved glass/soffit east promenade canopy (`putSweptCanopyStrip`)
+       + `tubeBetween` diagonal tension rods + rhythmic 3D white chevron upper frieze!
+     - Sculpted 3D `SENAYAN CITY` shield emblem + `|` + brushed-gold channel letters
+       (`put3DSenayanCityMark`) on East, South & North facades + 3D gold `GUCCI`!
+     - Horizontally grooved warm-beige curved SE stone wing + folded-plate dark steel
+       SE arcade portal (`SV-05`, ZERO fake rainbow prism fin, ZERO fake blue billboard!).
+     - Sunken underground parking ramp median island (`SAT-05`, ZERO fake forecourt pavilion!).
+     - REAL SATELLITE ROOFTOP (`SAT-02`): Cream elliptical oval tensile atrium dome
+       + 16 radial tension ribs, East & West Cinema XXI cream halls, North blue-teal
+       multi-sport court (`w1408408525`), West resort pool garden, & 30-fan SE chiller yard!
      ========================================================================= */
   addDet('w48036723', ({ fid, cx, cz, ring }) => {
     const H = 28.0;
-    const inCore = safeInset(ring, 0.35) || ring;
-    /* 1) Podium utama ACP perak-putih + kaca curtain-wall penuh bergaris mullion perak rapat (1:1 Photo #1!) */
+    const inCore = safeInset(ring, 0.48) || ring;
+    /* 1) Podium utama ACP perak-putih + kaca curtain-wall reses nyata 0.48 m + mullion kaca ramping pada fasad timur (1:1 Photos 2 & 3!) */
     LMK.put(matSencyAcp,   ext([ring], -0.15, 1.4), fid);
     LMK.put(matLuxShop,    ext([inCore], 1.4, 9.6), fid);
     LMK.put(matSencyTealG, ext([inCore], 9.6, H - 1.4), fid);
+    const inBand = safeInset(ring, 0.26) || ring;
     for (const yB of [9.6, 13.8, 18.0, 22.2, 26.2]) {
-      LMK.put(matSencyAcp, ext([ring], yB, yB + 0.55), fid);
+      LMK.put(matSencyAcp, ext([inBand], yB, yB + 0.26), fid);
     }
-    /* Sirip mullion aluminium vertikal rapat di seluruh fasad kaca Senayan City */
     for (const e of edges(ring, 10)) {
-      const nFin = Math.max(3, Math.floor(e.l / 4.2));
+      // Skip interior party-wall edges shared with SCTV, Panin & Residence cutouts so 0 mullions poke into tower shafts!
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const onSctvParty = mx >= -3385.0 && mx <= -3332.0 && mz >= 4879.0 && mz <= 4906.0;
+      const onPaninParty = mx >= -3326.0 && mx <= -3283.0 && mz >= 4760.0 && mz <= 4781.5;
+      const onResParty = mx >= -3434.0 && mx <= -3387.0 && mz >= 4768.0 && mz <= 4791.5;
+      if (onSctvParty || onPaninParty || onResParty) continue;
+      // Sleek flush spider-glazing mullions on the East Asia Afrika glass wall (Photos 2 & 3) vs deeper ACP fins on side/rear wings!
+      const isEastGlass = mx > -3302.0 && mz >= 4780.0 && mz <= 4888.0;
+      const nFin = Math.max(3, Math.floor(e.l / (isEastGlass ? 3.2 : 4.2)));
       for (let k = 1; k < nFin; k++) {
         const u = (k / nFin) * e.l;
-        LMK.put(w1Bronze,    box(e.fr, u, -0.22, 1.4, 0.28, 8.2, 0.45), fid);
-        LMK.put(matSencyAcp, box(e.fr, u, -0.24, 9.6, 0.26, H - 10.6, 0.52), fid);
+        LMK.put(w1Bronze,    box(e.fr, u, -0.26, 1.4, isEastGlass ? 0.16 : 0.28, 8.2, isEastGlass ? 0.24 : 0.48), fid);
+        LMK.put(matSencyAcp, box(e.fr, u, isEastGlass ? -0.34 : -0.24, 9.6, isEastGlass ? 0.14 : 0.26, H - 10.6, isEastGlass ? 0.20 : 0.56), fid);
       }
     }
-    const rySc = putCleanRoof(ring, H, matSencyAcp, matRoofDark, fid, 1.15, 1.75, 0.0);
+    const rySc = putCleanRoof(ring, H, matSencyAcp, matPsRoofSand, fid, 1.15, 1.75, 0.0);
 
-    /* 2) KANOPI KACA LENGKUNG MENYAPU MENGIKUTI KURVA CEKUNG ASLI FASAD TIMUR (1:1 PHOTO #1 & #2 — NOL KOTAK MELAYANG!) */
-    LMK.put(stoneLM, box(frame(-3275.0, 4844.0, 0), 0, 0, 0.08, 36.0, 0.14, 108.0), fid);
+    /* 2) CONTINUOUS SWEPT CURVED EAST PROMENADE CANOPY + TENSION RODS + TOP-FLOOR LANCET FRIEZE (1:1 Photos 1 & 2!) */
+    LMK.put(stoneLM, box(frame(-3276.0, 4844.0, 0), 0, 0, -0.05, 34.0, 0.22, 118.0), fid);
     const eastCurvePts = [
-      [-3284.5, 4796.0], [-3286.5, 4812.0], [-3290.5, 4828.0], [-3296.5, 4844.0],
-      [-3295.0, 4858.0], [-3291.5, 4872.0], [-3290.0, 4888.0],
+      [-3283.6, 4778.0], [-3284.4, 4793.0], [-3285.0, 4804.5], [-3287.2, 4816.0],
+      [-3290.2, 4827.5], [-3294.2, 4838.5], [-3298.0, 4848.5], [-3295.0, 4860.0],
+      [-3292.0, 4872.5], [-3290.2, 4885.5],
     ];
-    for (let i = 0; i < eastCurvePts.length - 1; i++) {
-      const [ax, az] = eastCurvePts[i], [bx, bz] = eastCurvePts[i + 1];
-      const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
-      const nx = dz / L, nz = -dx / L; // normal menghadap Timur (+X) ke Jl. Asia Afrika!
-      const mx = (ax + bx) * 0.5 + nx * 4.4, mz = (az + bz) * 0.5 + nz * 4.4;
-      const fSeg = frame(mx, mz, Math.atan2(dz, dx));
-      LMK.put(matSencyAcp,      box(fSeg, 0, 0, 7.65, L + 1.2, 0.48, 8.6), fid);
-      LMK.put(matPsCanopyGlass, box(fSeg, 0, -0.4, 8.12, L + 0.8, 0.14, 7.6), fid);
-      LMK.put(matWarmAmber,     box(fSeg, 0, 0, 7.48, L + 0.4, 0.14, 6.8), fid);
-      /* Kolom bundar marmer krem lobi utama di bibir luar kanopi (1:1 kolom krem Photo #1!) */
-      const [cxC, czC] = fSeg.P(0, -3.2);
-      LMK.put(matPsCream, cyl(cxC, czC, 0.16, 7.5, 0.48, 0.44, 12), fid);
+    const swept = putSweptCanopyStrip(eastCurvePts, 7.6, 7.65, 0.44, matDprWhite, matSencyCanopyGl, matWarmAmber, fid);
+    // Evenly spaced tall cream cylindrical promenade columns inset 4.6 m behind leading canopy edge (100% driveway-clear!)
+    // + slim white diagonal tension tie-rods anchoring leading canopy lip back to upper glass facade (Photos 1 & 2!)
+    for (let i = 2; i <= swept.pts.length - 2; i += 3) {
+      const p = swept.pts[i], [nx, nz] = swept.norms[i];
+      const colX = p.x + nx * 4.55, colZ = p.z + nz * 4.55;
+      const colY0 = p.z <= 4803.0 ? 1.40 : -0.15;
+      LMK.put(matPsCream, cyl(colX, colZ, colY0, 7.72 - colY0, 0.42, 0.39, 12), fid);
+      LMK.put(matDprWhite, tubeBetween(
+        new THREE.Vector3(p.x + nx * 0.20, 12.15, p.z + nz * 0.20),
+        new THREE.Vector3(p.x + nx * 6.95, 8.02,  p.z + nz * 6.95),
+        0.048, 6
+      ), fid);
     }
-    /* Butik Flagship GUCCI emas bergaris vertikal di lantai dasar bawah kanopi menghadap Timur (+v = Timur, 1:1 Photo #1!) */
-    {
-      const fGuc = frame(-3293.0, 4841.0, Math.atan2(-16, 6));
-      LMK.put(matGucciGold, box(fGuc, 0, 0.4, 0.2, 13.5, 7.1, 1.4), fid);
-      for (let du = -6.0; du <= 6.0; du += 0.95) LMK.put(w1Bronze, box(fGuc, du, 1.15, 0.2, 0.18, 7.1, 0.28), fid);
-      mountLogoOnFrame(ctx, fGuc, 0, 1.32, 5.5, 7.2, 1.45, 0, signGucciOpen, { label: 'Senayan City GUCCI Storefront' });
+    // Rhythmic 3D extruded white pointed lancet-arch gallery screen STRICTLY left (South) of APL | SENAYAN CITY (`z = 4806..4846`, Photo 2!)
+    for (let i = 1; i <= swept.pts.length - 2; i += 1) {
+      const p = swept.pts[i], [nx, nz] = swept.norms[i];
+      if (p.z < 4806.0 || p.z > 4846.5) continue;
+      const ang = Math.atan2(nx, nz);
+      const lancet = new THREE.Shape();
+      lancet.moveTo(-1.15, 0.0); lancet.lineTo(1.15, 0.0); lancet.lineTo(1.15, 3.15); lancet.lineTo(-1.15, 3.15); lancet.closePath();
+      const archH = new THREE.Path();
+      archH.moveTo(-0.76, 0.05); archH.lineTo(-0.76, 1.85); archH.quadraticCurveTo(-0.76, 2.55, 0.0, 2.90);
+      archH.quadraticCurveTo(0.76, 2.55, 0.76, 1.85); archH.lineTo(0.76, 0.05); archH.closePath();
+      lancet.holes.push(archH);
+      const gLa = new THREE.ExtrudeGeometry(lancet, { depth: 0.32, bevelEnabled: false, curveSegments: 6 });
+      gLa.rotateY(ang);
+      gLa.translate(p.x - nx * 0.35, 22.85, p.z - nz * 0.35);
+      LMK.put(matDprWhite, gLa, fid);
     }
 
-    /* 3) DRUM ROTUNDA KACA SILINDER 3 LANTAI DEPAN KANAN ([-3279.0, 4798.5], R=6.0 m — 1:1 PHOTO #1 BOTTOM-RIGHT!) */
+    /* Flagship GUCCI pale-cream vertically fluted limestone bay + dark bronze 3D `GUCCI` + twin conical cypress topiaries (1:1 Photo 2!) */
     {
-      const [drX, drZ] = [-3279.0, 4798.5];
-      LMK.put(matAndesite,  cyl(drX, drZ, 0.08, 0.55, 6.3, 6.4, 24), fid);
-      LMK.put(matCyanGlass, cyl(drX, drZ, 0.62, 13.8, 5.9, 5.9, 24), fid);
-      LMK.put(matSencyAcp,  cyl(drX, drZ, 14.4, 0.48, 6.2, 5.6, 24), fid);
-      for (let yR = 3.2; yR <= 13.2; yR += 2.6) {
-        LMK.put(matSencyAcp, new THREE.TorusGeometry(6.02, 0.14, 6, 24).rotateX(Math.PI * 0.5).translate(drX, yR, drZ), fid);
+      // Mounted flush on OSM edge [13]: [-3294,4838] -> [-3298.5,4848.5], midpoint (-3296.25, 4843.25), outward normal (+0.919, +0.394)!
+      const fGuc = frame(-3296.25, 4843.25, Math.atan2(10.5, -4.5));
+      LMK.put(matPsCream, box(fGuc, 0, -0.60, -0.15, 12.0, 7.65, 1.38), fid);
+      // Vertical pale limestone fluting ribs across the full Gucci bay
+      for (let du = -5.7; du <= 5.7; du += 0.60) {
+        LMK.put(matSencyStone, box(fGuc, du, -1.28, 0.0, 0.16, 7.45, 0.16), fid);
       }
+      // Deep recessed dark-glazed luxury display vitrines + dark bronze frames
+      for (const duV of [-3.35, 3.35]) {
+        LMK.put(w1Bronze,   box(fGuc, duV, -1.30, 0.15, 3.65, 4.15, 0.24), fid);
+        LMK.put(matLuxShop, box(fGuc, duV, -1.22, 0.28, 3.30, 3.85, 0.26), fid);
+      }
+      // Central entrance portal
+      LMK.put(w1Bronze,   box(fGuc, 0.0, -1.30, 0.0, 2.45, 4.35, 0.24), fid);
+      LMK.put(matLuxShop, box(fGuc, 0.0, -1.20, 0.0, 2.10, 4.10, 0.26), fid);
+      // Dark bronze 3D `GUCCI` channel letters mounted proud on upper pale fluted limestone band (Photo 2!)
+      const [gx, gz] = fGuc.P(0, -1.36);
+      put3DText(LMK, w1Bronze, 'GUCCI', gx, 5.40, gz, 0.919, 0.394, 0.94, 0.20, fid, 0.36, 0.20);
+      // Twin conical trimmed dark-green cypress topiaries flanking the GUCCI boutique on the promenade (Photo 2!)
+      for (const duC of [-5.55, 5.55]) {
+        const [cxT, czT] = fGuc.P(duC, -2.35);
+        LMK.put(matSencyDarkGrn, box(frame(cxT, czT, 0), 0, 0, -0.05, 1.05, 0.72, 1.05), fid);
+        LMK.put(matHedgeDark,    cyl(cxT, czT, 0.65, 3.65, 0.80, 0.12, 12), fid);
+      }
+    }
+
+    /* 3) REAL DOUBLE-HEIGHT SQUARE GLAZED `MONSIEUR SPOON` CORNER CAFE PAVILION UNDER PANIN TOWER (1:1 Photo 1 — ZERO fake cylinder!) */
+    {
+      // Raised light-grey granite terrace deck serving Monsieur Spoon & Panin corner (`x = -3284.5..-3269.5, z = 4774..4803.5, y = 1.45 m`)
+      LMK.put(matSencyStairGr, box(frame(-3277.0, 4788.8, 0), 0, 0, -0.15, 15.2, 1.60, 29.8), fid);
+      LMK.put(matSencyDarkGrn, box(frame(-3269.3, 4788.8, 0), 0, 0, -0.15, 0.42, 1.66, 30.0), fid);
+
+      // Double-height square glazed corner pavilion (`x = -3283.8..-3276.6, z = 4781.2..4796.2, y = 1.45..7.55 m`, Photo 1!)
+      const fMs = frame(-3280.2, 4788.7, 0);
+      LMK.put(matLuxShop,     box(fMs, -0.25, 0, 1.45, 6.6, 6.05, 14.2), fid);
+      LMK.put(matPaninGreenG, box(fMs,  0.00, 0, 1.45, 7.1, 6.10, 14.8), fid);
+      LMK.put(matWarmAmber,   box(fMs,  0.00, 0, 7.18, 6.2, 0.22, 13.4), fid);
+      // Slim dark-bronze double-height vertical mullions & horizontal transom bars on East & North pavilion glass walls
+      for (let dz = -7.2; dz <= 7.25; dz += 2.4) {
+        LMK.put(w1Bronze, box(fMs, 3.56, dz, 1.45, 0.14, 6.10, 0.14), fid);
+      }
+      for (const yTr of [4.25, 6.15, 7.45]) {
+        LMK.put(w1Bronze, box(fMs, 3.56, 0, yTr, 0.16, 0.14, 14.9), fid);
+        LMK.put(w1Bronze, box(fMs, 0, -7.42, yTr, 7.2, 0.14, 0.16), fid);
+      }
+      // Subtle low cantilevered glass cafe awning over Monsieur Spoon outdoor patio (`y = 4.25 m`, Photo 1!)
+      LMK.put(matPsCream,       box(fMs, 4.95, 0, 4.25, 2.75, 0.22, 13.8), fid);
+      LMK.put(matSencyCanopyGl, box(fMs, 4.95, 0, 4.46, 2.55, 0.08, 13.4), fid);
+      for (const dzP of [-6.4, -2.1, 2.1, 6.4]) {
+        LMK.put(w1Bronze, cyl(-3274.2, 4788.7 + dzP, 1.42, 2.86, 0.08, 0.08, 8), fid);
+      }
+      // Subtle brushed-gold 3D `MONSIEUR SPOON` letters on glass transom (Photo 1!)
+      put3DText(LMK, mat3dSenGold, 'MONSIEUR SPOON', -3276.55, 5.25, 4788.7, 1, 0, 0.34, 0.07, fid, 0.14, 0.10);
+
+      // REAL EAST FORECOURT ENVIRONMENTAL CONTEXT (1:1 PHOTOS 1 & 2 — ALL ANCHORS VERIFIED ROAD-CLEAR >= +1.66..+15.7 m!)
+      // A) Grand 7-step grey granite pedestrian staircase ascending West from sidewalk to terrace (`x = -3269.5..-3261.2, z = 4782.0..4794.0`)
+      const nSteps = 7;
+      for (let s = 0; s < nSteps; s++) {
+        const sx = -3261.6 - s * 1.15;
+        const sh = 0.24 + s * 0.195;
+        LMK.put(matSencyStairGr, box(frame(sx, 4788.0, 0), 0, 0, -0.15, 1.24, sh + 0.15, 12.0), fid);
+        LMK.put(matSencyDarkGrn, box(frame(sx + 0.60, 4788.0, 0), 0, 0, sh - 0.05, 0.06, 0.05, 12.0), fid);
+      }
+      // Lower granite sidewalk apron landing meeting Jl. Asia Afrika smoothly
+      LMK.put(matSencyStairGr, box(frame(-3260.4, 4788.0, 0), 0, 0, -0.15, 2.2, 0.32, 13.0), fid);
+      // 3 brushed-stainless-steel tubular double handrails (north, center, south) + vertical stanchions (Photo 1!)
+      for (const hz of [4782.35, 4788.0, 4793.65]) {
+        LMK.put(matMirrorSilver, tubeBetween(new THREE.Vector3(-3261.1, 1.18, hz), new THREE.Vector3(-3269.3, 2.48, hz), 0.042, 8), fid);
+        LMK.put(matMirrorSilver, tubeBetween(new THREE.Vector3(-3261.1, 0.88, hz), new THREE.Vector3(-3269.3, 2.18, hz), 0.028, 6), fid);
+        for (const [px, py] of [[-3261.2, 0.24], [-3265.2, 0.88], [-3269.2, 1.45]]) {
+          LMK.put(matMirrorSilver, cyl(px, hz, py - 0.05, 1.04, 0.036, 0.036, 8), fid);
+        }
+      }
+
+      // B) 2-Tiered Dark-Grey Granite Retaining Planter Terraces flanking staircase (North z=4768..4781.6 & South z=4794.4..4803.2, Photo 1!)
+      // Sculpted 3D tropical broad-leaf Heliconia foliage clump (6 radiating arched leaf blades, zero lollipop spheres, real shadows!)
+      const putHeliconiaClump = (hx, hy, hz, seed, sc = 1.0) => {
+        for (let b = 0; b < 6; b++) {
+          const ang = (b / 6) * Math.PI * 2 + (seed % 7) * 0.41;
+          const len = (0.85 + ((b * 3 + seed) % 4) * 0.14) * sc;
+          const pitch = 0.52 + ((b + seed) % 3) * 0.16;
+          const gLeaf = new THREE.BoxGeometry(0.24 * sc, 0.045, len);
+          gLeaf.translate(0, 0, len * 0.5);
+          gLeaf.rotateX(-pitch);
+          gLeaf.rotateY(ang);
+          gLeaf.translate(hx, hy, hz);
+          LMK.put((b + seed) % 2 === 0 ? matLeafL : matLeafD, gLeaf.toNonIndexed(), fid);
+        }
+      };
+      for (const [z0, z1] of [[4768.2, 4781.6], [4794.4, 4803.2]]) {
+        const zMid = (z0 + z1) * 0.5, zLen = z1 - z0;
+        // Lower dark-granite planter wall (`x = -3267.5..-3262.0, y = 0.82 m`) + bright chartreuse border + sculpted Heliconia leaves (Photo 1!)
+        LMK.put(matSencyDarkGrn, box(frame(-3264.8, zMid, 0), 0, 0, -0.15, 5.4, 0.98, zLen), fid);
+        LMK.put(matSencyStairGr, box(frame(-3262.1, zMid, 0), 0, 0, 0.80, 0.26, 0.08, zLen + 0.1), fid);
+        LMK.put(matChartreuseL,  box(frame(-3262.5, zMid, 0), 0, 0, 0.84, 0.72, 0.20, zLen - 0.3), fid);
+        // Upper dark-granite planter tier (`x = -3274.2..-3268.2, y = 1.48 m`) + crisp geometric clipped boxwood hedge blocks (Photo 1!)
+        LMK.put(matSencyDarkGrn, box(frame(-3271.2, zMid, 0), 0, 0, 0.45, 5.8, 1.06, zLen), fid);
+        LMK.put(matHedgeGrn,     box(frame(-3269.6, zMid, 0), 0, 0, 1.50, 1.35, 0.78, zLen - 0.8), fid);
+        LMK.put(matHedgeDark,    box(frame(-3272.4, zMid, 0), 0, 0, 1.50, 1.55, 1.22, zLen - 1.2), fid);
+        let hIdx = 0;
+        for (let zs = z0 + 0.9; zs <= z1 - 0.8; zs += 1.45) {
+          // Skip right behind Panin pylon footprints so leaves frame cleanly around them!
+          if (Math.abs(zs - 4774.5) > 1.35 && Math.abs(zs - 4798.5) > 1.35) {
+            putHeliconiaClump(-3263.8, 0.86, zs, hIdx++, 1.08);
+          }
+          putHeliconiaClump(-3266.2, 0.88, zs + 0.4, hIdx++, 1.18);
+        }
+      }
+
+      // C) Pedestrian Pelican Traffic Signal Gantry + Circular Red/White `No Stopping` Sign (`-3259.4, 4782.5`, roadClr = +2.65 m, Photo 1 right!)
+      {
+        const [gx, gz] = [-3259.4, 4782.5];
+        LMK.put(matSencyDarkGrn, cyl(gx, gz, -0.15, 0.45, 0.24, 0.20, 8), fid);
+        LMK.put(matGbkMetal,     cyl(gx, gz,  0.28, 6.25, 0.12, 0.09, 8), fid);
+        // Cantilevered traffic mast arm extending East over Jl. Asia Afrika crossing + upper diagonal stay cable
+        LMK.put(matGbkMetal, tubeBetween(new THREE.Vector3(gx, 5.25, gz), new THREE.Vector3(gx + 3.85, 6.05, gz), 0.068, 8), fid);
+        LMK.put(matGbkMetal, tubeBetween(new THREE.Vector3(gx, 6.45, gz), new THREE.Vector3(gx + 3.65, 6.02, gz), 0.022, 6), fid);
+        // Overhead horizontal 3-aspect vehicle signal housing + glowing green lens (`Photo 1`!)
+        LMK.put(matRoofDark,    box(frame(gx + 2.45, gz, 0), 0, 0, 5.55, 1.35, 0.42, 0.36), fid);
+        LMK.put(matHeliBeaconG, new THREE.SphereGeometry(0.14, 8, 6).translate(gx + 2.15, 5.76, gz - 0.18), fid);
+        // Pole-mounted pedestrian walk signal cluster (`y = 2.65 m`, Photo 1!)
+        LMK.put(matRoofDark,    box(frame(gx, gz, 0), 0, 0, 2.55, 0.56, 0.92, 0.36), fid);
+        LMK.put(matHeliBeaconG, new THREE.SphereGeometry(0.12, 8, 6).translate(gx - 0.14, 2.75, gz + 0.20), fid);
+        // Circular red/white `No Stopping (S)` traffic sign just North of staircase (`-3259.2, 4777.8`, Photo 1 far right!)
+        LMK.put(matGbkMetal,   cyl(-3259.2, 4777.8, -0.15, 2.85, 0.045, 0.045, 6), fid);
+        LMK.put(mat3dSenRed,   new THREE.CylinderGeometry(0.38, 0.38, 0.06, 16).rotateX(Math.PI * 0.5).translate(-3259.2, 2.72, 4777.8), fid);
+        LMK.put(matWhiteClean, new THREE.CylinderGeometry(0.28, 0.28, 0.075, 16).rotateX(Math.PI * 0.5).translate(-3259.2, 2.72, 4777.8), fid);
+      }
+
+      // D) Twin Tall Royal-Blue `PANIN BANK` Pylons with Signature Orange Swoosh Wave (Photo 2 right, roadClr = +6.75 m & +4.91 m!)
+      for (const [px, pz] of [[-3263.5, 4774.5], [-3263.5, 4798.5]]) {
+        const fPanP = frame(px, pz, 0);
+        LMK.put(matSencyDarkGrn, box(fPanP, 0, 0, -0.15, 0.85, 1.35, 2.25), fid);
+        LMK.put(mat3dSenBlue,    box(fPanP, 0, 0,  1.20, 0.54, 7.60, 2.02), fid);
+        LMK.put(matMirrorSilver, box(fPanP, 0, -1.04, 1.15, 0.60, 7.70, 0.12), fid);
+        LMK.put(matMirrorSilver, box(fPanP, 0,  1.04, 1.15, 0.60, 7.70, 0.12), fid);
+        LMK.put(matMirrorSilver, box(fPanP, 0,  0.00, 8.80, 0.62, 0.16, 2.20), fid);
+        // Sculpted orange swoosh wave accent across upper third of Panin pylon (Photo 2!)
+        LMK.put(mat3dSenOrange,  box(fPanP, 0.29, -0.25, 6.25, 0.08, 0.52, 1.45), fid);
+        LMK.put(mat3dSenOrange,  box(fPanP, -0.29, -0.25, 6.25, 0.08, 0.52, 1.45), fid);
+      }
+
+      // E) 3 Tall Sculpted Mirror-Silver & Champagne-Gold-Band Architectural Display Pylons (`STAR DRIVE` style, Photos 1 & 2!)
+      for (const [mx, mz, yaw] of [[-3261.2, 4778.0, 0.12], [-3260.5, 4834.0, 0.18], [-3260.5, 4856.0, 0.08]]) {
+        const fMir = frame(mx, mz, yaw);
+        LMK.put(matSencyDarkGrn, box(fMir, 0, 0, -0.15, 0.86, 1.45, 2.05), fid);
+        LMK.put(matMirrorSilver, box(fMir, 0, 0,  1.30, 0.56, 7.25, 1.88), fid);
+        LMK.put(matSencyLedDark, box(fMir, 0.26, 0, 2.15, 0.10, 5.55, 1.42), fid);
+        LMK.put(matSencyLedDark, box(fMir, -0.26, 0, 2.15, 0.10, 5.55, 1.42), fid);
+        // Signature vertical champagne-gold architectural accent spine slicing through the mirror frame (Photos 1 & 2!)
+        LMK.put(mat3dSenGold,    box(fMir, 0.0, 0.0, 1.25, 0.64, 7.38, 0.26), fid);
+      }
+
+      // F) Sloped White-Steel & Tempered-Glass Escalator/Ramp Canopy (`-3276.0, 4808.0`, roadClr = +7.46 m, Photo 2 right of lobby!)
+      {
+        const ex = -3276.0;
+        for (const ez of [4805.0, 4807.5, 4810.0, 4812.5]) {
+          const t = (ez - 4805.0) / 7.5;
+          const yTop = 3.55 - t * 1.45;
+          LMK.put(matDprWhite, strutBetween(new THREE.Vector3(ex - 1.55, -0.15, ez), new THREE.Vector3(ex - 1.55, yTop, ez), 0.12, 0.12), fid);
+          LMK.put(matDprWhite, strutBetween(new THREE.Vector3(ex + 1.55, -0.15, ez), new THREE.Vector3(ex + 1.55, yTop, ez), 0.12, 0.12), fid);
+          LMK.put(matDprWhite, strutBetween(new THREE.Vector3(ex - 1.65, yTop, ez), new THREE.Vector3(ex + 1.65, yTop, ez), 0.12, 0.14), fid);
+        }
+        LMK.put(matDprWhite, strutBetween(new THREE.Vector3(ex - 1.65, 3.58, 4804.6), new THREE.Vector3(ex - 1.65, 2.02, 4812.9), 0.12, 0.14), fid);
+        LMK.put(matDprWhite, strutBetween(new THREE.Vector3(ex + 1.65, 3.58, 4804.6), new THREE.Vector3(ex + 1.65, 2.02, 4812.9), 0.12, 0.14), fid);
+        const gEsc = new THREE.BoxGeometry(3.35, 0.08, 8.6);
+        gEsc.rotateX(0.19);
+        gEsc.translate(ex, 2.86, 4808.75);
+        LMK.put(matSencyCanopyGl, gEsc.toNonIndexed(), fid);
+      }
+
+      // G) Curved Dark-Charcoal & Brushed-Silver `SENAYAN CITY` Main-Lobby Entry Totem + Continuous Lush Curved Forecourt Islands (1:1 Photo 2!)
+      {
+        const fLob = frame(-3276.5, 4836.0, 0.14);
+        LMK.put(matSencyDarkGrn, box(fLob, 0, 0, -0.15, 0.92, 0.65, 2.35), fid);
+        LMK.put(matSencyArcade,  box(fLob, -0.05, 0, 0.45, 0.62, 6.85, 1.98), fid);
+        // Sculpted curved brushed-silver metallic front & rear shields wrapping up to y = 5.3 m (Photo 2!)
+        LMK.put(matMirrorSilver, box(fLob,  0.26, 0, 0.45, 0.16, 4.85, 1.86), fid);
+        LMK.put(matMirrorSilver, box(fLob, -0.34, 0, 0.45, 0.16, 4.85, 1.86), fid);
+        LMK.put(mat3dSenGold,    box(fLob,  0.00, 0, 5.28, 0.72, 0.10, 2.02), fid);
+        LMK.put(mat3dSenSilver,  box(fLob,  0.28, 0, 6.05, 0.08, 0.62, 1.15), fid);
+
+        // Continuous curved lush Heliconia + clipped boxwood forecourt island (`x = -3275.5, z = 4832..4862`, roadClr = +2.61..+7.18 m!)
+        const fIslPts = [];
+        for (let i = 0; i <= 12; i++) {
+          const t = i / 12;
+          const iz = 4832.5 + t * 29.5;
+          const ix = -3276.0 + Math.sin(t * Math.PI) * 1.15;
+          fIslPts.push([ix, iz]);
+        }
+        const mkStripRing = (pts, halfW) => {
+          const L = [], R = [];
+          for (let i = 0; i < pts.length; i++) {
+            const p = pts[i], p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(pts.length - 1, i + 1)];
+            const dx = p1[0] - p0[0], dz = p1[1] - p0[1], len = Math.hypot(dx, dz) || 1;
+            const nx = dz / len, nz = -dx / len;
+            L.push([p[0] - nx * halfW, p[1] - nz * halfW]);
+            R.push([p[0] + nx * halfW, p[1] + nz * halfW]);
+          }
+          const ring = [...L, ...R.reverse()];
+          let area2 = 0;
+          for (let i = 0; i < ring.length; i++) {
+            const a = ring[i], b = ring[(i + 1) % ring.length];
+            area2 += a[0] * (-b[1]) - b[0] * (-a[1]);
+          }
+          return area2 < 0 ? ring.reverse() : ring;
+        };
+        LMK.put(matSencyDarkGrn, ext([mkStripRing(fIslPts, 1.85)], -0.15, 0.28), fid);
+        LMK.put(matChartreuseL,  ext([mkStripRing(fIslPts, 1.55)],  0.26, 0.44), fid);
+        LMK.put(matHedgeGrn,     ext([mkStripRing(fIslPts, 1.15)],  0.42, 1.05), fid);
+        LMK.put(matHedgeDark,    ext([mkStripRing(fIslPts, 0.62)],  0.98, 1.48), fid);
+        for (let i = 0; i < fIslPts.length - 1; i++) {
+          const [ax, az] = fIslPts[i], [bx, bz] = fIslPts[i + 1];
+          const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
+          const ang = Math.atan2(bz - az, bx - ax), segL = Math.hypot(bx - ax, bz - az);
+          const fSeg = frame(mx, mz, ang);
+          const isBlk = (i % 2) === 0;
+          LMK.put(isBlk ? matKanstinBlkS : matWhiteClean, box(fSeg, 0, -1.92, -0.15, segL + 0.05, 0.36, 0.22), fid);
+          LMK.put(isBlk ? matKanstinBlkS : matWhiteClean, box(fSeg, 0,  1.92, -0.15, segL + 0.05, 0.36, 0.22), fid);
+          if (i >= 2) {
+            putHeliconiaClump(mx + 0.55, 0.44, mz, i * 3 + 1, 1.05);
+            putHeliconiaClump(mx - 0.50, 0.48, mz, i * 3 + 2, 0.96);
+          }
+        }
+        // Continuous outer sidewalk lush Heliconia & boxwood planter island (`x = -3261.2, z = 4829..4846`, roadClr = +5.02..+5.85 m, Photo 2 left-front!)
+        const outPts = [];
+        for (let i = 0; i <= 6; i++) outPts.push([-3261.2, 4829.2 + i * 2.75]);
+        LMK.put(matSencyDarkGrn, ext([mkStripRing(outPts, 1.55)], -0.15, 0.28), fid);
+        LMK.put(matChartreuseL,  ext([mkStripRing(outPts, 1.30)],  0.26, 0.44), fid);
+        LMK.put(matHedgeGrn,     ext([mkStripRing(outPts, 0.92)],  0.42, 1.02), fid);
+        for (let i = 0; i < outPts.length - 1; i++) {
+          const iz = (outPts[i][1] + outPts[i + 1][1]) * 0.5;
+          const isBlk = (i % 2) === 0;
+          LMK.put(isBlk ? matKanstinBlkS : matWhiteClean, box(frame(-3262.8, iz, 0), 0, 0, -0.15, 0.22, 0.36, 2.76), fid);
+          LMK.put(isBlk ? matKanstinBlkS : matWhiteClean, box(frame(-3259.6, iz, 0), 0, 0, -0.15, 0.22, 0.36, 2.76), fid);
+          if (Math.abs(iz - 4834.0) > 1.4) putHeliconiaClump(-3261.1, 0.48, iz, i * 5 + 3, 1.12);
+        }
+      }
+    }
+
+    /* 4) SE CURVED HORIZONTALLY GROOVED STONE WING + FOLDED-PLATE SE ARCADE PORTAL + SUNKEN PARKING RAMP (`SV-05` & `SAT-05`!) */
+    {
+      // Curved beige grooved stone SE wing (`-3291.5, 4888..4903`) with narrow vertical slot windows (ZERO fake rainbow LED or billboard!)
+      const fSe = frame(-3291.8, 4894.5, 0.22);
+      LMK.put(matSencyStone, box(fSe, 0, 0, -0.15, 4.4, 28.4, 18.5), fid);
+      for (let yG = 2.0; yG <= 27.0; yG += 1.65) {
+        LMK.put(matAndesite, box(fSe, 2.22, 0, yG, 0.14, 0.10, 18.4), fid);
+      }
+      for (let dz = -6.2; dz <= 6.2; dz += 3.1) {
+        LMK.put(matSencyTealG, box(fSe, 2.18, dz, 10.2, 0.24, 13.6, 0.95), fid);
+      }
+      // Sculpted folded-plate dark-steel & glass SE arcade entrance portal (`-3288.2, 4896.5`, grounded columns road-clear `+1.59..3.28 m`!)
+      const fArc = frame(-3288.2, 4896.5, 0.22);
+      LMK.put(matSencyArcade,   box(fArc, 0.6, 0, 7.2, 8.6, 0.58, 11.4), fid);
+      LMK.put(matPsCanopyGlass, box(fArc, 0.6, 0, 7.78, 7.6, 0.14, 10.4), fid);
+      LMK.put(matWarmAmber,     box(fArc, 0.6, 0, 7.05, 7.2, 0.12, 9.8), fid);
+      for (const czCol of [4892.0, 4901.0]) {
+        LMK.put(matSencyArcade, strutBetween(
+          new THREE.Vector3(-3289.5, -0.15, czCol),
+          new THREE.Vector3(-3289.5, 7.45, czCol),
+          0.42, 0.36
+        ), fid);
+      }
+      // Sunken underground parking ramp median island centered DEAD-ON at x=-3270.0 (`roadClr >= +0.55 m` both walls!)
+      const fRamp = frame(-3270.0, 4884.0, 0);
+      LMK.put(matAndesite,    box(fRamp, -2.2, 0, -0.15, 0.48, 1.35, 32.0), fid);
+      LMK.put(matAndesite,    box(fRamp,  2.2, 0, -0.15, 0.48, 1.35, 32.0), fid);
+      LMK.put(matRoofDark,    box(fRamp,  0.0, 0, -0.18, 4.1,  0.18, 31.2), fid);
+      LMK.put(matSencyArcade, box(fRamp,  0.0, -15.5, 0.10, 5.0, 3.6, 1.1), fid); // basement ramp portal lintel
+    }
+
+    /* 5) REAL SATELLITE-VERIFIED ROOFTOP (`SAT-02` & `SAT-05` — ZERO FAKE 64m CYAN CYLINDER, ZERO FAKE WOOD POOL!) */
+    {
+      // A) Elliptical Cream Tensile Atrium Dome (`-3360.0, 4838.0`, rx=19m, rz=12.2m) + 16 radial tension ribs!
+      const [dCx, dCz] = [-3360.0, 4838.0];
+      LMK.put(matPsXxiCream, box(frame(dCx, dCz, 0), 0, 0, rySc, 48.0, 0.95, 34.0), fid);
+      const gOval = new THREE.SphereGeometry(1.0, 32, 12, 0, Math.PI * 2, 0, Math.PI * 0.48);
+      gOval.scale(19.0, 5.8, 12.4);
+      gOval.translate(dCx, rySc + 0.95, dCz);
+      LMK.put(matDprWhite, gOval.toNonIndexed(), fid);
+      // Central translucent oval skylight oculus ring atop tensile dome
+      const gCap = new THREE.CylinderGeometry(5.6, 6.4, 0.72, 24);
+      gCap.scale(1.35, 1.0, 0.88);
+      gCap.translate(dCx, rySc + 6.65, dCz);
+      LMK.put(matPsSkylightGlow, gCap.toNonIndexed(), fid);
       for (let k = 0; k < 16; k++) {
         const a = (k / 16) * Math.PI * 2;
-        LMK.put(matSencyAcp, cyl(drX + Math.cos(a) * 6.02, drZ + Math.sin(a) * 6.02, 0.6, 13.9, 0.10, 0.10, 6), fid);
+        LMK.put(matSencyArcade, strutBetween(
+          new THREE.Vector3(dCx + Math.cos(a) * 19.1, rySc + 1.10, dCz + Math.sin(a) * 12.5),
+          new THREE.Vector3(dCx + Math.cos(a) * 7.2,  rySc + 6.55, dCz + Math.sin(a) * 4.8),
+          0.20, 0.24
+        ), fid);
       }
-      /* Semak boxwood hijau rapi membingkai dasar drum kaca */
-      if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
-      for (let k = -3; k <= 3; k++) {
-        const a = k * 0.36;
-        window.__EXTRA_SHRUBS.push([drX + Math.cos(a) * 6.8, 0.35, drZ + Math.sin(a) * 6.8, a, 1.15, 0.85, 1.15, 0.18, 0.50, 0.18]);
+
+      // B) East Flat Cream Atrium Hall & West Cinema XXI Elevated Cream Roof Hall (`SAT-02`)
+      LMK.put(matPsXxiCream, box(frame(-3324.0, 4836.0, 0), 0, 0, rySc, 28.0, 1.85, 34.0), fid);
+      LMK.put(matPsXxiCream, box(frame(-3412.0, 4875.0, 0), 0, 0, rySc, 42.0, 3.85, 34.0), fid);
+      LMK.put(matPsRoofSand, box(frame(-3412.0, 4875.0, 0), 0, 0, rySc + 3.85, 39.2, 0.28, 31.2), fid);
+
+      // C) North Blue-Teal Multi-Sport Tennis/Basketball Court (`w1408408525`, exact OSM [-3362..-3326.5, 4791..4807]!)
+      const [ctX, ctZ] = [-3344.25, 4799.0];
+      const fCt = frame(ctX, ctZ, 0);
+      LMK.put(matPsRoofSand, box(fCt, 0, 0, rySc, 36.2, 0.28, 16.8), fid);
+      LMK.put(matGbkCourt,   box(fCt, 0, 0, rySc + 0.28, 33.4, 0.08, 14.4), fid);
+      // White court perimeter lines, service boxes, center net & dark chainlink posts
+      LMK.put(matWhiteClean, box(fCt, 0, -6.4, rySc + 0.37, 29.0, 0.03, 0.16), fid);
+      LMK.put(matWhiteClean, box(fCt, 0,  6.4, rySc + 0.37, 29.0, 0.03, 0.16), fid);
+      LMK.put(matWhiteClean, box(fCt, -14.5, 0, rySc + 0.37, 0.16, 0.03, 12.8), fid);
+      LMK.put(matWhiteClean, box(fCt,  14.5, 0, rySc + 0.37, 0.16, 0.03, 12.8), fid);
+      LMK.put(matWhiteClean, box(fCt, 0, 0, rySc + 0.37, 0.14, 1.05, 13.6), fid); // net
+      for (const sz of [-7.6, 7.6]) {
+        for (let dx = -16.8; dx <= 16.9; dx += 5.6) {
+          LMK.put(matDprIron, cyl(ctX + dx, ctZ + sz, rySc + 0.25, 3.2, 0.07, 0.07, 6), fid);
+        }
+        LMK.put(matDprIron, box(fCt, 0, sz, rySc + 3.40, 34.0, 0.08, 0.08), fid);
+      }
+
+      // D) West-North Residence Resort Pool & Tropical Garden Deck (`-3394, 4800`, `SAT-02`!)
+      const fResP = frame(-3394.0, 4800.0, 0);
+      LMK.put(matPsCream,  box(fResP, 0, 0, rySc, 30.0, 0.32, 16.5), fid);
+      LMK.put(matPoolBlu,  box(fResP, 0, 0, rySc + 0.24, 19.5, 0.20, 7.6), fid);
+      LMK.put(matPsCream,  hollowRim([[-3404.2, 4795.8], [-3383.8, 4795.8], [-3383.8, 4804.2], [-3404.2, 4804.2]], rySc + 0.24, rySc + 0.48, 1.04, 0.96), fid);
+      LMK.put(matGbkTurf,  box(fResP, -12.0, 0, rySc + 0.32, 4.5, 0.42, 14.0), fid);
+      LMK.put(matGbkTurf,  box(fResP,  12.0, 0, rySc + 0.32, 4.5, 0.42, 14.0), fid);
+
+      // E) SE 30-Fan Chiller & Cooling-Tower Yard (`-3318, 4868`, verified `SAT-02`!)
+      const fChl = frame(-3318.0, 4868.0, 0);
+      LMK.put(matRoofDark, box(fChl, 0, 0, rySc, 32.0, 1.65, 19.0), fid);
+      LMK.put(matSencyAcp, hollowRim([[-3334.5, 4858.0], [-3301.5, 4858.0], [-3301.5, 4878.0], [-3334.5, 4878.0]], rySc, rySc + 2.45, 1.0, 0.94), fid);
+      for (let ix = 0; ix < 6; ix++) {
+        for (let iz = 0; iz < 5; iz++) {
+          const fx = -3331.0 + ix * 5.2, fz = 4860.8 + iz * 3.6;
+          LMK.put(matSencyAcp, cyl(fx, fz, rySc + 1.62, 0.58, 1.25, 1.35, 10), fid);
+          LMK.put(matRoofDark, cyl(fx, fz, rySc + 2.18, 0.12, 0.98, 0.98, 10), fid);
+        }
       }
     }
 
-    /* 4) SUDUT TENGGARA IKONIK PHOTO #2: SIRIP LED PRISMATIK PELANGI VERTIKAL + LAYAR DIGITAL SUDUT FLUSH + PAVILIUN KACA DEPAN + AIR MANCUR! */
+    /* 6) 1:1 REAL 3D `APL | S E N A Y A N ∞ C I T Y` CLASSICAL SERIF MARK + LIME-GOLD INFINITY RIBBON + TWIN SILVER RAILS (Photos 2 & 3!) */
     {
-      /* Sirip Vertikal LED Prismatik sudut tenggara (-3289.0, 4891.5, y=0.2..29.6 m, merah->kuning->hijau persis Photo #2!) */
-      const fFin = frame(-3288.8, 4891.5, 0.32);
-      LMK.put(matSencyAcp,        box(fFin, 0, 0, 0.1, 3.2, 29.6, 3.8), fid);
-      LMK.put(matSencyRainbowLed, box(fFin, 0.55, 0.45, 0.6, 2.75, 28.6, 3.35), fid);
-      for (let yS = 3.0; yS <= 28.0; yS += 2.2) LMK.put(matSencyAcp, box(fFin, 0.55, 0.45, yS, 2.95, 0.14, 3.55), fid);
-
-      /* Layar Digital Media Besar terintegrasi FLUSH di fasad timur tepat di utara sirip LED (-3290.2, 4877.5, persis Photo #2 tengah!) */
-      const fScr = frame(-3290.2, 4877.5, 0);
-      LMK.put(matSencyAcp, box(fScr, 0.35, 0, 11.4, 0.72, 13.8, 19.2), fid);
-      const gScr = new THREE.PlaneGeometry(18.0, 12.6);
-      gScr.rotateY(Math.PI * 0.5);
-      gScr.translate(-3289.42, 18.3, 4877.5);
-      const mScr = new THREE.Mesh(gScr, matSencyBillboard);
-      mScr.receiveShadow = true; mScr.renderOrder = 2; scene.add(mScr);
-
-      /* Paviliun Kaca Forecourt Bercahaya di Pulau Depan Jl. Asia Afrika (-3267.5, 4876.0, persis bawah-tengah Photo #2!) */
-      const fPav = frame(-3267.5, 4876.0, 0);
-      LMK.put(matAndesite,  box(fPav, 0, 0, 0.12, 8.2, 0.35, 17.5), fid);
-      LMK.put(matLuxShop,   box(fPav, 0, 0, 0.45, 7.2, 4.1, 16.0), fid);
-      LMK.put(matSencyAcp,  box(fPav, 0, 0, 4.55, 8.4, 0.48, 17.6), fid);
-      for (let dz = -7.2; dz <= 7.2; dz += 2.4) LMK.put(matSencyAcp, box(fPav, 3.65, dz, 0.45, 0.18, 4.1, 0.18), fid);
-      LMK.put(matWarmAmber, box(fPav, 0, 0, 4.40, 6.8, 0.14, 15.2), fid);
+      // East upper glass wall right next to Panin Tower (`[-3284,4781] -> [-3285,4804.5]`, proudly mounted in front of flush glass mullions!)
+      put3DSenayanCityMark(
+        LMK, mat3dScSlate, mat3dSenBlue, mat3dSenSilver, mat3dSenSilver,
+        -3283.55, 22.65, 4793.5, 0.999, 0.043, 1.92, 0.40, fid, { embed: 0.72, ribbonMat: mat3dScLimeGold }
+      );
+      // South & North upper walls anchored strictly to verified OSM edges 37-39 (z=4904.5) & edge 5 (z=4760.2)!
+      put3DSenayanCityMark(
+        LMK, mat3dScSlate, mat3dSenBlue, mat3dSenSilver, mat3dSenSilver,
+        -3402.0, 21.4, 4904.55, 0, 1, 1.92, 0.36, fid, { embed: 0.44, ribbonMat: mat3dScLimeGold }
+      );
+      put3DSenayanCityMark(
+        LMK, mat3dScSlate, mat3dSenBlue, mat3dSenSilver, mat3dSenSilver,
+        -3346.5, 21.4, 4760.20, 0, -1, 1.92, 0.36, fid, { embed: 0.44, ribbonMat: mat3dScLimeGold }
+      );
     }
 
-    /* 5) ATAP CRYSTAL LAGOON CURVED GLASS SKYLIGHT DOME + DEK KOLAM RENANG RESIDENCE + CHILLER */
-    const clX = -3350.0, clZ = 4836.0, clLen = 64.0, clR = 12.2;
-    const gCl = new THREE.CylinderGeometry(clR, clR, clLen, 20, 1, false, 0, Math.PI);
-    gCl.rotateZ(Math.PI * 0.5); gCl.scale(1, 0.46, 1); gCl.translate(clX, rySc + 0.05, clZ);
-    LMK.put(matCyanGlass, gCl.toNonIndexed(), fid);
-    LMK.put(matWarmAmber, box(frame(clX, clZ, 0), 0, 0, rySc + 0.12, clLen - 2.0, 0.45, clR * 1.38), fid);
-    for (let u = -clLen * 0.46; u <= clLen * 0.46 + 0.1; u += clLen / 9) {
-      const gRib = new THREE.TorusGeometry(clR + 0.18, 0.28, 6, 18, Math.PI);
-      gRib.rotateY(Math.PI * 0.5); gRib.scale(1, 0.47, 1); gRib.translate(clX + u, rySc + 0.05, clZ);
-      LMK.put(matSencyAcp, gRib.toNonIndexed(), fid);
-    }
-    const fPool = frame(-3356.0, 4792.0, 0);
-    LMK.put(woodLM,     box(fPool, 0, 0, rySc + 0.05, 42.0, 0.34, 22.0), fid);
-    LMK.put(matPoolBlu, box(fPool, 0, 0, rySc + 0.24, 26.0, 0.22, 11.5), fid);
-    for (const dx of [-16.5, 16.5]) LMK.put(matLeafL, box(fPool, dx, 0, rySc + 0.36, 5.2, 0.85, 18.0), fid);
-    for (const dx of [-9, -3, 3, 9]) {
-      LMK.put(matDprWhite, box(fPool, dx, -8.2, rySc + 0.38, 1.8, 0.45, 2.4), fid);
-      LMK.put(matDprWhite, cyl(-3356.0 + dx, 4792.0 - 8.2, rySc + 2.3, 0.42, 1.4, 0.18, 8), fid);
-    }
-    LMK.put(matSencyAcp, box(frame(-3414.0, 4862.0, 0), 0, 0, rySc, 32.0, 3.2, 26.0), fid);
-    LMK.put(matRoofDark, box(frame(-3414.0, 4862.0, 0), 0, 0, rySc + 3.2, 29.0, 0.38, 23.0), fid);
-
-    /* 6) LOGO RESMI OPEN-CUTOUT "SENAYAN CITY" MENEMPEL FLUSH DI FASAD KACA CEKUNG (1:1 PHOTO #1 — NOL KOTAK, NOL FLOATING!) */
-    {
-      /* Segmen kurva timur atas [-3287, 4816] -> [-3294, 4838] -> center [-3290.5, 4827.0], normal (+0.953, -0.303)! */
-      const yawEast = Math.atan2(0.953, -0.303);
-      const fLogoE = frame(-3290.2, 4827.0, 0);
-      mountLogoOnFrame(ctx, fLogoE, 0.42, -0.14, 22.8, 22.5, 4.8, yawEast, logoSencyOpen, { label: 'Senayan City East Glass Open Logo' });
-      /* Huruf tipis terbuka di bibir kanopi lengkung bawah */
-      mountLogoOnFrame(ctx, frame(-3285.8, 4829.0, 0), 0, 0, 8.6, 14.0, 1.55, yawEast, signDebenhamsOpen, { label: 'Senayan City Canopy Open Text' });
-      /* Sisi Selatan & Utara: cutout transparan flush tepat di fasad kaca (ZERO box!) */
-      mountLogoFlushOnRing(ctx, ring, cx, cz, 0, 1, 22.8, 20.5, 4.4, logoSencyOpen, { off: 0.22, label: 'Senayan City South Glass Open Logo' });
-      mountLogoFlushOnRing(ctx, ring, cx, cz, 0, -1, 22.8, 19.5, 4.2, logoSencyOpen, { off: 0.22, label: 'Senayan City North Glass Open Logo' });
-    }
-    /* Air Mancur Plaza Bundar Bercahaya Senayan City (w606530134 di sudut tenggara [-3273.8, 4917.8], persis Photo #2 bawah!) */
-    LMK.put(stoneLM,      cyl(-3273.8, 4917.8, 0.10, 0.36, 7.6, 7.4, 24), fid);
+    /* Circular Illuminated SE Plaza Fountain (`w606530134` at `-3273.8, 4917.8`) */
+    LMK.put(stoneLM,      cyl(-3273.8, 4917.8, -0.15, 0.60, 7.6, 7.4, 24), fid);
     LMK.put(matAndesite,  cyl(-3273.8, 4917.8, 0.44, 0.42, 6.0, 5.8, 24), fid);
     LMK.put(matPoolBlu,   cyl(-3273.8, 4917.8, 0.68, 0.20, 5.2, 5.2, 24), fid);
     LMK.put(matWarmAmber, new THREE.TorusGeometry(4.4, 0.16, 6, 20).rotateX(Math.PI * 0.5).translate(-3273.8, 0.88, 4917.8), fid);
     (ctx.state.JAKSEL_FOUNTAINS ||= []).push([-3273.8, 4917.8, 5.6, 260, 0.36]);
+    void cx; void cz;
   });
 
-  /* Kanopi Valet Selatan & Tenggara Senayan City (w1503119106 & w1503119108) */
-  for (const [vid, vh] of [['w1503119106', 5.4], ['w1503119108', 5.2]]) {
-    addDet(vid, ({ fid, ring }) => {
-      LMK.put(matSencyAcp,      ext([ring], vh - 0.65, vh + 0.15), fid);
-      LMK.put(matPsCanopyGlass, ext([safeInset(ring, 1.2)], vh + 0.12, vh + 0.38), fid);
-      LMK.put(matWarmAmber,     ext([safeInset(ring, 1.6)], vh - 0.78, vh - 0.62), fid);
-      for (const e of edges(ring, 10)) {
-        LMK.put(w1Bronze, box(e.fr, e.l * 0.5, 0.6, 0.1, 0.45, vh - 0.6, 0.45), fid);
-      }
-    });
-  }
+  /* KANOPI VALET OCULUS SELATAN & TENGGARA SENAYAN CITY (`w1503119106` & `w1503119108`, VERIFIED `SV-10` step_51.png!) */
+  addDet('w1503119106', ({ fid, ring }) => {
+    // True white extruded circular-oculus porte-cochere (`-3397.7, 4915.3`, R = 4.6 m) on road-clear splayed V-columns (`roadClr >= +1.75 m`!)
+    putOculusCanopy(ring, 5.35, 0.72, -3397.8, 4914.5, 4.6, matDprWhite, matPsCanopyGlass, matWarmAmber, matDprWhite, fid);
+    for (const [bx, bz, dx] of [[-3414.5, 4917.8, -1.3], [-3380.5, 4917.8, 1.3], [-3406.0, 4919.0, -0.9], [-3389.5, 4919.0, 0.9]]) {
+      LMK.put(matDprWhite, strutBetween(new THREE.Vector3(bx, -0.15, bz), new THREE.Vector3(bx + dx, 5.45, bz - 0.85), 0.28, 0.28), fid);
+      LMK.put(matDprWhite, strutBetween(new THREE.Vector3(bx, -0.15, bz), new THREE.Vector3(bx - dx * 0.6, 5.45, bz - 0.85), 0.28, 0.28), fid);
+      LMK.put(matAndesite, cyl(bx, bz, -0.15, 0.45, 0.52, 0.45, 10), fid);
+    }
+  });
+  addDet('w1503119108', ({ fid, ring }) => {
+    putOculusCanopy(ring, 5.15, 0.65, -3340.9, 4912.2, 3.2, matDprWhite, matPsCanopyGlass, matWarmAmber, matDprWhite, fid);
+    for (const bx of [-3347.8, -3334.0]) {
+      LMK.put(matDprWhite, strutBetween(new THREE.Vector3(bx, -0.15, 4917.5), new THREE.Vector3(bx, 5.25, 4916.2), 0.26, 0.26), fid);
+      LMK.put(matAndesite, cyl(bx, 4917.5, -0.15, 0.42, 0.46, 0.40, 10), fid);
+    }
+  });
 
-  /* SCTV TOWER (w1408408526 — 102 m, 1:1 PHOTO #2 KIRI ATAS!):
-     Menara kaca hijau-biru gelap bergaris lantai hangat + MAHKOTA MIRING WEDGE / SAIL TAJAM (+12 m!) + LOGO SCTV CUTOUT TRANSPARAN (NOL KOTAK PUTIH!) */
-  addDet('w1408408526', ({ fid, cx, cz, ring, f, o }) => {
+  /* SCTV TOWER (`w1408408526` — 102 m, VERIFIED `SAT-02` & `SV-10`!):
+     - Smooth curved quarter-arc sail crown (ZERO staircase boxes!)
+     - 10 Sculpted `LatheGeometry` Parabolic Satellite Uplink Broadcast Dishes in 2 neat rows!
+     - TRUE 3D `SCTV` Orbital Emblem + Channel Letters (`put3DSctvMark`) on South, North & East! */
+  addDet('w1408408526', ({ fid, cx, cz, ring }) => {
     const H = 102;
-    const L = Math.max(28, o.L * 0.94), W = Math.max(18, o.W * 0.94);
     const inCore = safeInset(ring, 0.55) || ring;
-    LMK.put(matSencyTealG, ext([inCore], -0.15, H - 1.5), fid);
+    LMK.put(matSencyTealG, ext([inCore], -0.15, H - 1.2), fid);
     for (let y = 30.0; y <= H - 3.0; y += 3.8) {
-      LMK.put(matSencyAcp, ext([ring], y, y + 0.32), fid);
-    }
-    /* Bingkai tepi ramping batu terang di sudut-sudut menara (persis garis vertikal terang Photo #2 kiri!) */
-    for (const sd of [-1, 1]) {
-      for (const uFrac of [-0.48, 0.48]) {
-        LMK.put(matDprWhite, box(f, uFrac * L, sd * (W * 0.49), 26.5, 1.45, H - 25.5, 1.15), fid);
-      }
-    }
-    /* MAHKOTA MIRING WEDGE / SAIL LENGKUNG TAJAM DI PUNCAK SCTV TOWER (1:1 SILUET SEGITIGA KIRI ATAS PHOTO #2!) */
-    {
-      const nStepped = 10;
-      for (let k = 0; k < nStepped; k++) {
-        const frac = (k + 1) / nStepped;
-        const wStep = L * (1.0 - frac * 0.84);
-        const uOff = (L - wStep) * 0.5; // condong meruncing ke ujung Timur (+X) persis Photo #2!
-        const yStep = H - 1.5 + k * 1.25;
-        LMK.put(matSencyTealG, box(f, uOff, 0, yStep, wStep, 1.30, W * 0.94), fid);
-        LMK.put(matDprWhite,   box(f, uOff + wStep * 0.5, 0, yStep, 0.85, 1.35, W * 0.98), fid);
-      }
-      LMK.put(matWarmAmber, box(f, L * 0.46, 0, H + 10.8, 1.2, 0.35, W * 0.96), fid);
-    }
-    /* LOGO RESMI SCTV TRANSPARAN OPEN-CUTOUT FLUSH DI KACA GELAP ATAS (ZERO KOTAK PUTIH — 1:1 PHOTO #2!) */
-    mountLogoFlushOnRing(ctx, ring, cx, cz, 0, 1, H - 4.5, 17.5, 5.6, logoSctvOpen, { off: 0.24, label: 'SCTV Tower South Open' });
-    mountLogoFlushOnRing(ctx, ring, cx, cz, 0, -1, H - 4.5, 17.5, 5.6, logoSctvOpen, { off: 0.24, label: 'SCTV Tower North Open' });
-    mountLogoFlushOnRing(ctx, ring, cx, cz, 1, 0, H - 4.5, 13.5, 4.4, logoSctvOpen, { off: 0.24, label: 'SCTV Tower East Open' });
-  });
-
-  /* PANIN TOWER SENAYAN CITY (w1408408527 — 108 m, 1:1 PHOTO #2 KANAN ATAS!):
-     Menara kaca hijau-biru gelap + sirip sudut sampanye + mahkota lengkung tipis + LOGO PANIN OPEN-CUTOUT (NOL KOTAK PUTIH!) */
-  addDet('w1408408527', ({ fid, cx, cz, ring, f, o }) => {
-    const H = 108;
-    const L = Math.max(24, o.L * 0.94), W = Math.max(15, o.W * 0.94);
-    const inCore = safeInset(ring, 0.55) || ring;
-    LMK.put(matSencyTealG, ext([inCore], -0.15, H - 2.0), fid);
-    for (let y = 30.0; y <= H - 3.0; y += 4.0) {
       LMK.put(matSencyAcp, ext([ring], y, y + 0.34), fid);
     }
-    for (const sd of [-1, 1]) {
-      for (const uFrac of [-0.48, 0.48]) {
-        LMK.put(w1Champ, box(f, uFrac * L, sd * (W * 0.49), 26.5, 1.55, H - 24.5, 1.15), fid);
+    // Crisp white edge piers strictly flush inside OSM tower footprint (ZERO overlap with Senayan City!)
+    for (const e of edges(ring, 12)) {
+      for (const t of [0.04, 0.96]) {
+        LMK.put(matDprWhite, box(e.fr, t * e.l, 0.42, 26.5, 1.35, H - 25.5, 0.92), fid);
       }
     }
-    /* Mahkota lengkung ramping sampanye + parapet aman-cekung persis Photo #2 kanan atas */
-    LMK.put(w1Champ,       hollowParapet(ring, H - 2.2, H + 3.4, 0.0, 1.25), fid);
-    LMK.put(matWarmAmber,  hollowParapet(ring, H + 3.25, H + 3.55, 0.04, 0.28), fid);
-    LMK.put(matRoofDark,   ext([safeInset(ring, 1.2) || inCore], H - 1.4, H + 0.6), fid);
-    /* Logo resmi Panin Bank OPEN-CUTOUT putih cerah FLUSH di kaca atas (ZERO KOTAK PUTIH!) */
-    mountLogoFlushOnRing(ctx, ring, cx, cz, 0, -1, H + 0.5, 18.0, 4.6, logoPaninOpen, { off: 0.24, label: 'Panin Tower North Open' });
-    mountLogoFlushOnRing(ctx, ring, cx, cz, 0, 1, H + 0.5, 18.0, 4.6, logoPaninOpen, { off: 0.24, label: 'Panin Tower South Open' });
-    mountLogoFlushOnRing(ctx, ring, cx, cz, 1, 0, H + 0.5, 13.5, 3.6, logoPaninOpen, { off: 0.24, label: 'Panin Tower East Open' });
+    // Smooth curved quarter-arc sail parapet crown (`+11.5 m`) with OPEN-AIR West 64% broadcast terrace!
+    const bnd = putQuarterArcSailCrown(ring, H, 11.5, matDprWhite, matSencyTealG, matWarmAmber, fid, {
+      minX: -3384.0, maxX: -3332.8, minZ: 4880.2, maxZ: 4905.0,
+    }, 0.64);
+    LMK.put(matRoofDark, ext([safeInset(ring, 1.35) || inCore], H - 1.5, H + 0.25), fid);
+
+    // 10 Sculpted Parabolic Satellite Uplink Broadcast Dishes (`SAT-02`, 100% open & sunlit on West 64% terrace!)
+    for (let row = 0; row < 2; row++) {
+      const dz = bnd.minZ + 6.6 + row * 11.2;
+      for (let col = 0; col < 5; col++) {
+        const dx = bnd.minX + 4.8 + col * 6.2;
+        putParabolicDish(dx, H + 0.26, dz, 1.95 + (col % 2) * 0.26, 0.42, 0.56, matDprWhite, matDprIron, fid);
+      }
+    }
+    // Cantilevered white glass base canopy facing South valet (`SV-10`)
+    LMK.put(matDprWhite,      box(frame(-3358.0, 4907.2, 0), 0, 0, 5.4, 24.0, 0.48, 4.6), fid);
+    LMK.put(matPsCanopyGlass, box(frame(-3358.0, 4907.2, 0), 0, 0, 5.88, 22.8, 0.12, 4.0), fid);
+
+    // TRUE 3D `SCTV` Mark mounted flush on South West-bay (x=-3370.5, 100% clear of central z=4909 bump!), North & East!
+    put3DSctvMark(LMK, mat3dSenSilver, mat3dSenBlue, mat3dSenOrange, mat3dSenRail, -3370.5, H - 5.2, 4905.22,  0,  1, 3.25, 0.50, fid, { embed: 0.48 });
+    put3DSctvMark(LMK, mat3dSenSilver, mat3dSenBlue, mat3dSenOrange, mat3dSenRail, -3358.0, H - 5.2, 4880.02,  0, -1, 3.85, 0.52, fid, { embed: 0.48 });
+    put3DSctvMark(LMK, mat3dSenSilver, mat3dSenBlue, mat3dSenOrange, mat3dSenRail, -3332.68, H - 5.2, 4891.5,  1,  0, 3.05, 0.46, fid, { embed: 0.48 });
+    void cx; void cz;
   });
 
-  /* SENAYAN CITY RESIDENCE (w1335039740 — 87.5 m): Menara apartemen mewah batu krem-perunggu, ritme balkon kaca & penthouse setback! */
+  /* PANIN TOWER SENAYAN CITY (`w1408408527` — 108 m, VERIFIED `SAT-02` + PHOTOS 1, 2, 3!):
+     - Distinctive luminous emerald-jade reflective green glass (`matPaninGreenG`) with broad uninterrupted curtain wall
+     - Thick crisp off-white precast structural piers ONLY at outer corner edges (Photos 1 & 2!) + slim dark mullions
+     - Matching curved quarter-arc sail parapet crown (`+9.5 m`) + TRUE 3D `PANIN` Peak Emblem & Channel Letters! */
+  addDet('w1408408527', ({ fid, cx, cz, ring }) => {
+    const H = 108;
+    const inCore = safeInset(ring, 0.46) || ring;
+    LMK.put(matPaninGreenG, ext([inCore], -0.15, H - 1.4), fid);
+    for (let y = 12.0; y <= H - 3.0; y += 3.8) {
+      LMK.put(matSencyArcade, ext([ring], y, y + 0.18), fid);
+    }
+    // Thick crisp off-white precast structural outer corner piers ONLY + slim dark mullions across broad green glass face (1:1 Photos 1 & 2!)
+    for (const e of edges(ring, 12)) {
+      for (const u of [0.95, e.l - 0.95]) {
+        LMK.put(matDprWhite, box(e.fr, u, 0.38, 7.6, 1.85, H - 6.2, 1.05), fid);
+      }
+      const nMul = Math.max(4, Math.floor((e.l - 4.0) / 2.6));
+      for (let k = 1; k < nMul; k++) {
+        const u = 2.0 + (k / nMul) * (e.l - 4.0);
+        LMK.put(matSencyArcade, box(e.fr, u, 0.32, 7.6, 0.12, H - 9.0, 0.24), fid);
+      }
+    }
+    const bnd = putQuarterArcSailCrown(ring, H, 9.5, matDprWhite, matPaninGreenG, matWarmAmber, fid);
+    LMK.put(matRoofDark, ext([safeInset(ring, 1.25) || inCore], H - 1.4, H + 0.4), fid);
+    // TRUE 3D `PANIN` Peak Shield + Channel Letters on North, South & East upper facades!
+    put3DPaninMark(LMK, mat3dSenSilver, mat3dSenBlue, mat3dSenRail, -3304.4, H - 5.2, bnd.minZ - 0.08,  0, -1, 3.55, 0.48, fid, { embed: 0.46 });
+    put3DPaninMark(LMK, mat3dSenSilver, mat3dSenBlue, mat3dSenRail, -3304.4, H - 5.2, bnd.maxZ + 0.08,  0,  1, 3.55, 0.48, fid, { embed: 0.46 });
+    put3DPaninMark(LMK, mat3dSenSilver, mat3dSenBlue, mat3dSenRail, bnd.maxX + 0.08, H - 5.2, bnd.zMid,  1,  0, 2.65, 0.42, fid, { embed: 0.44 });
+    void cx; void cz;
+  });
+
+  /* SENAYAN CITY RESIDENCE (`w1335039740` — 87.5 m): Warm travertine balconies + matching curved quarter-arc sail crown! */
   addDet('w1335039740', ({ fid, ring }) => {
     const H = 87.5, penY = 77.5;
-    LMK.put(matFairGlass, ext([scaleR(ring, 0.94)], -0.15, penY), fid);
-    /* Balkon residensial batu krem & kisi perunggu berirama setiap lantai 3.4 m */
+    LMK.put(matFairGlass, ext([safeInset(ring, 0.55) || ring], -0.15, penY), fid);
     for (let y = 28.0; y <= penY - 1.5; y += 3.45) {
-      LMK.put(matPsCream, ext([scaleR(ring, 0.982)], y, y + 0.62), fid);
+      LMK.put(matPsCream, ext([ring], y, y + 0.62), fid);
     }
-    const shR = scaleR(ring, 0.975);
-    for (const e of edges(shR, 12)) {
-      for (const t of [0.05, 0.35, 0.65, 0.95]) {
-        LMK.put(matPsCream, box(e.fr, t * e.l, -0.16, 26.5, 1.35, penY - 26.5, 0.85), fid);
+    for (const e of edges(ring, 8)) {
+      for (const t of [0.06, 0.50, 0.94]) {
+        LMK.put(matPsCream, box(e.fr, t * e.l, 0.38, 26.5, 1.25, penY - 26.5, 0.85), fid);
       }
     }
-    /* Setback penthouse atas + parapet sky-terrace sampanye + atap gelap rapi */
-    LMK.put(matFairGlass, ext([scaleR(ring, 0.86)], penY, H - 1.2), fid);
+    LMK.put(matFairGlass, ext([scaleR(ring, 0.88)], penY, H - 1.0), fid);
     LMK.put(w1Champ,      hollowRim(ring, penY - 0.3, penY + 1.4, 0.98, 0.91), fid);
-    LMK.put(matPsCream,   hollowRim(ring, H - 1.6, H + 2.2, 0.89, 0.81), fid);
-    LMK.put(matWarmAmber, hollowRim(ring, H + 1.9, H + 2.25, 0.892, 0.874), fid);
-    LMK.put(matRoofDark,  ext([scaleR(ring, 0.81)], H - 1.2, H + 0.4), fid);
+    putQuarterArcSailCrown(scaleR(ring, 0.90), H, 6.5, matPsCream, matFairGlass, matWarmAmber, fid);
+    LMK.put(matRoofDark,  ext([scaleR(ring, 0.82)], H - 1.2, H + 0.4), fid);
   });
 
-  /* STC SENAYAN (w119772927 — 26.6 m), PANIN BANK SENAYAN (w119772925 — 28 m) & BINUS INTERNATIONAL (w228066447/448 — 18 m) */
+  /* STC SENAYAN (`w119772927` — 26.6 m, VERIFIED `SAT-03` & `SV-08` step_47.png!):
+     - Dark reddish-brown granite 2F podium + elevated entry steps + cantilevered glass-steel porte-cochere
+     - Cream/tan horizontally banded upper walls + recessed tall vertical bronze-glass central atrium bay
+     - TERRACOTTA-RED PITCHED HIP ROOF (`SAT-03`) + central skylight court + NE corner dome!
+     - TRUE 3D `STC SENAYAN` channel letters + 5 dark metallic Prisma LED totems + flagpole! */
   addDet('w119772927', ({ fid, cx, cz, ring }) => {
     const H = 26.6;
-    LMK.put(matDprWhite,   ext([scaleR(ring, 0.99)], -0.15, H - 1.2), fid);
-    LMK.put(matLuxShop,    ext([scaleR(ring, 0.996)], 1.0, 6.2), fid);
-    LMK.put(matGbkGlass,   ext([scaleR(ring, 0.995)], 7.0, 21.5), fid);
-    for (const yB of [6.2, 11.2, 16.2, 21.5]) LMK.put(matSencyAcp, ext([scaleR(ring, 1.003)], yB, yB + 0.95), fid);
-    LMK.put(matSencyAcp,   ext([scaleR(ring, 1.028)], 5.6, 6.4), fid);
-    putCleanRoof(ring, H, matDprWhite, matRoofDark, fid, 1.05, 1.5, 0.0);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.004), cx, cz, -1, 0, 23.6, 18.0, 4.2, signStc, {
-      backing: { mat: matDprWhite, depth: 0.40, fid }, label: 'STC Senayan West',
-    });
+    const inCore = safeInset(ring, 0.55) || ring;
+    // 1) Dark reddish-brown granite 2F podium + deeply recessed retail vitrines
+    LMK.put(matStcGranite, ext([ring], -0.15, 7.6), fid);
+    LMK.put(matLuxShop,    ext([inCore], 1.2, 6.4), fid);
+    // 2) Cream/tan horizontally banded upper walls + recessed bronze-glass strips
+    LMK.put(matPsCream,    ext([ring], 7.6, H - 1.4), fid);
+    LMK.put(matDprBronze,  ext([inCore], 8.6, 23.6), fid);
+    for (const yB of [7.6, 11.4, 15.2, 19.0, 22.8, 25.0]) {
+      LMK.put(matSencyStone, ext([ring], yB, yB + 1.05), fid);
+    }
+    for (const e of edges(ring, 12)) {
+      const nPil = Math.max(3, Math.floor(e.l / 8.5));
+      for (let k = 1; k < nPil; k++) {
+        LMK.put(matSencyStone, box(e.fr, (k / nPil) * e.l, -0.18, 7.6, 0.95, H - 9.0, 0.65), fid);
+      }
+    }
+    // 3) Tall vertical recessed bronze-glass central atrium bay + SE curved dark LED corner screen (`SV-08`)
+    LMK.put(matDprBronze,    box(frame(-3219.8, 4888.0, 0), 0, 0, 7.0, 1.4, 18.0, 19.5), fid);
+    LMK.put(matSencyAcp,     box(frame(-3220.4, 4888.0, 0), 0, 0, 24.8, 0.65, 0.65, 20.5), fid);
+    LMK.put(matSencyLedDark, box(frame(-3218.2, 4910.0, 0), 0, 0, 9.5, 0.45, 9.8, 12.2), fid);
+    // 4) Cantilevered glass-and-dark-steel West entrance porte-cochere (columns road-clear at x=-3221.4, overhead canopy overhangs drop-off!)
+    const fStcP = frame(-3223.2, 4888.0, 0);
+    LMK.put(matAndesite,      box(fStcP, 2.2, 0, -0.15, 3.6, 0.65, 18.0), fid);
+    LMK.put(matSencyArcade,   box(fStcP, 0,   0, 6.45,  7.4, 0.52, 18.0), fid);
+    LMK.put(matPsCanopyGlass, box(fStcP, 0,   0, 6.96,  6.6, 0.14, 17.0), fid);
+    LMK.put(matWarmAmber,     box(fStcP, 0,   0, 6.32,  6.2, 0.12, 16.0), fid);
+    for (const czCol of [4880.6, 4895.4]) {
+      LMK.put(matSencyArcade, cyl(-3221.4, czCol, -0.15, 6.65, 0.28, 0.26, 8), fid);
+    }
+    // 5) BRIGHT TERRACOTTA-RED PITCHED HIP PERIMETER ROOF + PROUD WHITE CENTRAL SKYLIGHT ATRIUM COURT + NE CORNER DOME (`SAT-03`!)
+    const ryStc = putCleanRoof(ring, H, matSencyStone, matPsRoofSand, fid, 0.85, 1.35, 0.0);
+    // Warm bright terracotta (`matTerra`) pitched hip collar around perimeter leaving central skylight court proud!
+    LMK.put(matTerra, polyLimasan(ring, ryStc + 0.45, 3.6, 0.25, 14.0, 14.0), fid);
+    // Prominent bright white-framed glass central atrium skylight court (`SAT-03`!)
+    LMK.put(matDprWhite,       box(frame(-3181.5, 4889.0, 0), 0, 0, ryStc + 3.4, 28.0, 1.55, 24.0), fid);
+    LMK.put(matPsSkylightGlow, box(frame(-3181.5, 4889.0, 0), 0, 0, ryStc + 4.92, 24.5, 0.55, 20.5), fid);
+    for (let dx = -9; dx <= 9; dx += 4.5) LMK.put(matDprWhite, box(frame(-3181.5 + dx, 4889.0, 0), 0, 0, ryStc + 5.45, 0.28, 0.16, 21.0), fid);
+    for (let dz = -8; dz <= 8; dz += 4.0) LMK.put(matDprWhite, box(frame(-3181.5, 4889.0 + dz, 0), 0, 0, ryStc + 5.45, 25.0, 0.16, 0.28), fid);
+    // Proud white drum + sculpted silver-white NE corner rotunda dome (`-3154.0, 4869.0`, verified `SAT-03`!)
+    LMK.put(matDprWhite, cyl(-3154.0, 4869.0, ryStc + 2.4, 1.65, 7.1, 7.1, 20), fid);
+    const gStcDome = new THREE.SphereGeometry(7.0, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    gStcDome.scale(1, 0.65, 1);
+    gStcDome.translate(-3154.0, ryStc + 4.0, 4869.0);
+    LMK.put(matSencyAcp, gStcDome.toNonIndexed(), fid);
+    // 6) TRUE 3D `STC SENAYAN` channel letters mounted proudly on dark granite upper West cornice header (ZERO flat sticker box!)
+    LMK.put(matStcGranite, box(frame(-3220.2, 4888.0, 0), 0, 0, 23.6, 0.95, 3.1, 24.0), fid);
+    put3DText(LMK, mat3dSenSilver, 'STC SENAYAN', -3220.68, 24.25, 4888.0, -1, 0, 1.85, 0.36, fid, 0.14, 0.40);
+    void cx; void cz;
+    // 7) 5 Dark Metallic Prisma LED Totem Pylons + Flagpole on STC raised curb (`roadClr >= +1.85 m`, ZERO Jl. Asia Afrika overlap!)
+    for (const [tx, tz] of [[-3221.6, 4868.0], [-3221.6, 4878.0], [-3220.4, 4896.0], [-3220.4, 4904.0], [-3220.4, 4910.0]]) {
+      const fPr = frame(tx, tz, 0);
+      LMK.put(matAndesite,    box(fPr, 0, 0, -0.15, 0.72, 0.45, 1.25), fid);
+      LMK.put(matSencyArcade, box(fPr, 0, 0, 0.30,  0.34, 4.2,  1.05), fid);
+      LMK.put(matWarmAmber,   box(fPr, -0.18, 0, 1.2, 0.06, 2.8, 0.86), fid);
+    }
+    LMK.put(spireM, cyl(-3221.5, 4865.0, -0.15, 12.0, 0.08, 0.04, 6), fid);
   });
   addDet('w119772925', ({ fid, cx, cz, ring }) => {
     const H = 28.0;
@@ -4431,4 +4901,7 @@ export function initSenayanGbkDpr(ctx) {
       }
     }
   }
+
+  /* Contextual Urban Environment Grammar — Jl. Asia Afrika Corridor (Plaza Senayan <-> Senayan City <-> Driving Range <-> STC) */
+  initSenayanAsiaAfrikaCorridor(ctx, { matDprIron, matGbkSteel, matGbkTurf, matWarmAmber });
 }

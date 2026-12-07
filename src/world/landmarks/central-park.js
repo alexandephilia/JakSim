@@ -2,13 +2,65 @@ import * as THREE from 'three';
 import { put3DText, put3DStandingSign, put3DTextOnArc, mk3DChannelMat } from './text-3d.js';
 import { createGroundGrammar } from './ground-grammar.js';
 import { buildRoundedRibbonFrame, buildOrganicSkylightPod } from './tectonic-grammar.js';
+import { computeWallAlignedOBB, tubeBetween } from '../arch/tectonic-kernel.js';
+import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { initSparmanCentralParkCorridor } from './sparman-central-park-corridor.js';
+import { initTanjungDurenCanalCorridor } from './tanjung-duren-canal-corridor.js';
+import { initTanjungDurenSelatanPrecinct } from './tanjung-duren-selatan-precinct.js';
 
 export function initCentralPark(ctx) {
   const { frame, hollowParapet, offR, safeInset } = ctx.LK;
   const {
     LMK, WORLD_ANCHORS, addDet, archGlassPBR, archSolidPBR, areaR, box, centroid, cyl, edges, ext, getB, lbGlow, matAndesite, matAplGlass, matCoolGrey, matCyanGlass, matDarkCharc, matLeafD, matLeafL, matPullmanTeal, matSohoBladeGlass, matSohoVioletLed, matTerra, matWhiteClean, mkCanvasPBR, mkGlowSignMat, orient, patch, rep, scene, spbuBlu, spbuRed, spbuYel, stoneLM, toXZ, w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, woodLM
   } = ctx;
+  const roadIntel = getRoadCorridorIntel(ctx);
+  const isCpWater = (x, z, pad = 0.5) => !!(ctx.isInOpenWater && ctx.isInOpenWater(x, z, pad));
+  const isCpRoad = (x, z, pad = 0.45) => !!(roadIntel && roadIntel.isOnGroundCarriageway(x, z, pad));
+  /* Snap any roadside gate, drop-off, or divider directly to the nearest smoothed ground road tangent! */
+  const snapRoadFrame = (x, z, fallbackAng = 0, maxDist = 14.0) => {
+    if (roadIntel) {
+      const hit = roadIntel.queryGroundRoad(x, z, { maxDist, driveOnly: true });
+      if (hit && hit.hit) {
+        const ang = Math.atan2(hit.hit.tz, hit.hit.tx);
+        return { fr: frame(hit.hit.qx, hit.hit.qz, ang), ang, x: hit.hit.qx, z: hit.hit.qz, hw: hit.hit.hw };
+      }
+    }
+    return { fr: frame(x, z, fallbackAng), ang: fallbackAng, x, z, hw: 3.0 };
+  };
+  /* Closed-soffit pitched hip roof helper (wall-aligned, outward normals, vertical fascia eaves!) */
+  const mkCpHipRoof = (cx, cz, ang, len, wid, yEave, rise) => {
+    const f = frame(cx, cz, ang);
+    const swap = wid > len;
+    const L = swap ? wid : len, W = swap ? len : wid;
+    const hl = L * 0.5, hw = W * 0.5;
+    const ridgeH = Math.max(0.25, hl - hw * 0.80);
+    const fasciaH = Math.min(0.26, Math.max(0.16, rise * 0.09));
+    const ySof = yEave - fasciaH;
+    const pt = (a, b, y) => { const [px, pz] = swap ? f.P(b, a) : f.P(a, b); return [px, y, pz]; };
+    const b0 = pt(-hl, -hw, yEave), b1 = pt(hl, -hw, yEave), b2 = pt(hl, hw, yEave), b3 = pt(-hl, hw, yEave);
+    const s0 = pt(-hl, -hw, ySof),  s1 = pt(hl, -hw, ySof),  s2 = pt(hl, hw, ySof),  s3 = pt(-hl, hw, ySof);
+    const r0 = pt(-ridgeH, 0, yEave + rise), r1 = pt(ridgeH, 0, yEave + rise);
+    const pos = [];
+    const tri = (a, b, c, refY = yEave) => {
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const mx = (a[0] + b[0] + c[0]) / 3 - cx, my = (a[1] + b[1] + c[1]) / 3 - refY, mz = (a[2] + b[2] + c[2]) / 3 - cz;
+      if (nx * mx + ny * my + nz * mz >= 0) pos.push(...a, ...b, ...c);
+      else pos.push(...a, ...c, ...b);
+    };
+    const quad = (a, b, c, d, refY = yEave) => { tri(a, b, c, refY); tri(a, c, d, refY); };
+    quad(b0, b1, r1, r0); quad(b2, b3, r0, r1); tri(b1, b2, r1); tri(b3, b0, r0);
+    const midY = (yEave + ySof) * 0.5;
+    quad(s0, s1, b1, b0, midY); quad(s1, s2, b2, b1, midY); quad(s2, s3, b3, b2, midY); quad(s3, s0, b0, b3, midY);
+    const sAx = s1[0] - s0[0], sAz = s1[2] - s0[2], sBx = s2[0] - s0[0], sBz = s2[2] - s0[2];
+    if (sAz * sBx - sAx * sBz < 0) pos.push(...s0, ...s1, ...s2, ...s0, ...s2, ...s3);
+    else pos.push(...s0, ...s3, ...s2, ...s0, ...s2, ...s1);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  };
   ctx.CUSTOM_STERILE_RECTS = ctx.CUSTOM_STERILE_RECTS || [];
   ctx.CUSTOM_STERILE_RECTS.push(
     [-4260, -3910, -910, -520],  // Central Park 1 + Tribeca + Laguna + Pullman forecourt
@@ -18,9 +70,13 @@ export function initCentralPark(ctx) {
   const matCp3DEmerald = mk3DChannelMat(patch, rep, 'cp3dEmer', 0x168a48, 'vec3(0.20, 1.15, 0.56)', { roughness: 0.22, metalness: 0.24, dayGlow: 0.14, nightGlow: 1.45 });
   const matCp2White3D  = mk3DChannelMat(patch, rep, 'cp2Wht3d', 0xf6faf7, 'vec3(1.15, 1.24, 1.18)', { roughness: 0.20, metalness: 0.18, dayGlow: 0.18, nightGlow: 1.75 });
   const matTrans3DWhite = mk3DChannelMat(patch, rep, 'trans3dWht', 0xfaf8f4, 'vec3(1.15, 1.12, 1.08)', { roughness: 0.20, metalness: 0.16, dayGlow: 0.16, nightGlow: 1.55 });
-  const matCpRoofMembr = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb4bbc0, roughness: 0.78, metalness: 0.05 }), 'cpRoofMem', { scale: 0.42, wetK: 0.24 });
+  /* Light-tan stepped concrete/metal mall roof (VERIFIED: 2026 Google Maps Satellite step_73!) */
+  const matCpRoofMembr = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd0c8b8, roughness: 0.74, metalness: 0.05 }), 'cpRoofMem', { scale: 0.42, wetK: 0.24 });
   const matCpAnchorStn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdcd4c6, roughness: 0.62, metalness: 0.04 }), 'cpAnchStn', { scale: 0.34, wetK: 0.20 });
   const matTransRed    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc9252c, roughness: 0.36, metalness: 0.10 }), 'cpTransRd', { scale: 0.30, wetK: 0.16 });
+  const matGraniteRed  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8b6754, roughness: 0.78, metalness: 0.03 }), 'cpGranRed', { scale: 0.36, wetK: 0.22 });
+  const matStackedStn  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4d4e50, roughness: 0.88, metalness: 0.03 }), 'cpStkStn', { scale: 0.44, wetK: 0.28 });
+  const matVineHedge   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x35692c, roughness: 0.84, metalness: 0.01 }), 'cpVineHd', { scale: 0.44, wetK: 0.24 });
   const matNeoRoofLawn = gg.mats.matLawnTurf;
 { const cp = getB('w277664694'), ns = getB('w463407970');
         /* Material khas Central Park & Central Park 2 (terkupling penuh Matahari/Bulan/Malam!) */
@@ -164,43 +220,188 @@ export function initCentralPark(ctx) {
             }
           }
 
-          /* SAYAP BELAKANG CENTRAL PARK SEBELAH MADISON PARK: PODOMORO UNIVERSITY CAMPUS WING + DROP-OFF + RUKO SELATAN (1:1 PIN MERAH GOOGLE MAPS ALEX!):
-             - Fasad kampus batu krem & kaca tirai + kanopi masuk melengkung + pintu kaca + logo resmi "P PODOMORO UNIVERSITY" menghadap Selatan (+Z) tepat di pin merah!
-             - Deretan Ruko / Annex Modern 4 lantai beratap gelap di seberang jalan akses selatan (-4204, -502, persis bangunan memanjang tepat di bawah pin merah satelit!) */
+          /* SAYAP SELATAN CENTRAL PARK RESIDENCES (PODOMORO UNIVERSITY · GC) & GEDUNG TEKNIK PODOMORO UNIVERSITY
+             VERIFIED 1:1 Google Maps Satellite 2026 (step_71) & Apr 2025 Street View Person Mode (step_79, step_83, step_85):
+             - NORTH SIDE (flush to w277664694 south podium wall v34..v38 along w277748915 drop-off):
+               dark stone-clad lobby piers + recessed retail/campus glazing + wide cantilevered white paneled drop-off canopy
+               carried by 6 pairs of diagonal steel tie-rods (tubeBetween, ZERO road columns!) + diagonal white architectural
+               lattice parking screen + flush 3D channel lettering "PODOMORO UNIVERSITY" + stone-curbed pucuk merah median!
+             - SOUTH SIDE (strictly parallel to Jl. Podomoro Avenue w277748233, ang=0.3288, (-4171.0, -508.7), 86m x 17m):
+               Gedung Teknik Podomoro University (4-story warm off-white concrete mass, 2 recessed dark horizontal louver bands,
+               cantilevered concrete upper slab & structural soffit ribs, continuous stacked-stone planter bed + young palms
+               along Jl. Podomoro Avenue, light-grey modular 10-bay skylight roof with closed parapet — ZERO black box / ZERO overlap!). */
           {
-            const fPuRear = frame(-4192.0, -531.0, 0.06);
-            /* Fasad sayap akademik Podomoro University menghadap Selatan (+Z, ry = 0) tepat di belakang Adaline/Amandine & sebelah Madison Park! */
-            LMK.put(matAndesite,   box(fPuRear, 0,  1.2, -0.5, 58.0, 5.4, 6.2), fid);
-            LMK.put(matAplGlass,   box(fPuRear, 0,  4.4,  0.2, 46.0, 4.6, 0.6), fid); // lobi kaca kampus + pintu masuk!
-            LMK.put(w1Champ,       box(fPuRear, 0,  1.2,  4.8, 56.0, 22.0, 5.8), fid);
-            LMK.put(matWhiteClean, box(fPuRear, 0,  1.2, 26.8, 57.0, 1.1, 6.4), fid);
-            for (let k = -10; k <= 10; k++) LMK.put(matDarkCharc, box(fPuRear, k * 2.5, 4.3, 17.5, 0.34, 9.2, 0.55), fid);
-            /* Kanopi drop-off masuk Podomoro University + GC Outlet Mall */
-            LMK.put(matWhiteClean, box(fPuRear, 0, 7.2, 5.0, 26.0, 0.62, 6.4), fid);
-            LMK.put(lbGlow,        box(fPuRear, 0, 7.0, 4.9, 20.0, 0.10, 0.4), fid);
-            for (const du of [-11, 0, 11]) LMK.put(matWhiteClean, cyl(...fPuRear.P(du, 9.6), -0.3, 5.3, 0.32, 0.28, 8), fid);
-            const matPuRearLogo = mkGlowSignMat(512, 160, 'podomoroUnivRear', (c, w, h) => {
-              c.clearRect(0, 0, w, h);
-              c.fillStyle = '#25324a'; c.beginPath(); c.roundRect(14, 24, 78, 104, 12); c.fill();
-              c.fillStyle = '#e8e2d2'; c.font = '700 72px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-              c.fillText('P', 53, 78);
-              c.fillStyle = '#1f2d47'; c.font = '800 50px Georgia, serif'; c.textAlign = 'left';
-              c.fillText('PODOMORO', 108, 62);
-              c.font = '600 34px Georgia, serif'; c.fillText('U N I V E R S I T Y', 110, 110);
-            }, 0.52);
-            const gPuR = new THREE.PlaneGeometry(26.0, 8.0);
-            gPuR.rotateY(-0.06); const [prx, prz] = fPuRear.P(0, 4.7);
-            gPuR.translate(prx, 12.2, prz); scene.add(new THREE.Mesh(gPuR, matPuRearLogo));
-            /* Bangunan Ruko / Annex Komersial Memanjang beratap gelap tepat di bawah pin merah Podomoro University (-4204, -502, 80m x 14m, bebas dari rumah z > -484!) */
-            const fRukoS = frame(-4204.0, -502.5, 0.24);
-            LMK.put(matAndesite,   box(fRukoS, 0, 0, -0.4, 78.0, 4.6, 13.5), -1);
-            LMK.put(matAplGlass,   box(fRukoS, 0, -6.9, 0.1, 72.0, 3.8, 0.5), -1); // etalase kaca menghadap utara ke jalan Podomoro!
-            LMK.put(matWhiteClean, box(fRukoS, 0, -7.8, 4.1, 76.0, 0.45, 2.4), -1); // kanopi trotoar menerus
-            LMK.put(w1Champ,       box(fRukoS, 0, 0,  4.2, 77.6, 9.6, 13.2), -1);
-            for (let y = 7.2; y <= 10.6; y += 3.2) LMK.put(w1SkyGlass, box(fRukoS, 0, 0, y, 78.2, 1.5, 13.6), -1);
-            for (let k = -8; k <= 8; k++) LMK.put(matWhiteClean, box(fRukoS, k * 4.5, 0, 4.2, 0.42, 9.6, 13.8), -1);
-            LMK.put(matDarkCharc,  box(fRukoS, 0, 0, 13.8, 78.6, 1.2, 14.0), -1); // atap mansard gelap persis foto satelit!
-            for (let k = -6; k <= 6; k++) LMK.put(matCp2Silver, box(fRukoS, k * 5.6, 0, 15.0, 3.2, 0.9, 5.2), -1); // 13 bay skylight/AC atap rapi!
+            const keepPod = { keepMacro: true };
+            ctx.CUSTOM_STERILE_RECTS = ctx.CUSTOM_STERILE_RECTS || [];
+            ctx.CUSTOM_NO_TREE_RECTS = ctx.CUSTOM_NO_TREE_RECTS || [];
+            ctx.CUSTOM_STERILE_RECTS.push([-4222, -4124, -552, -488]);
+            ctx.CUSTOM_NO_TREE_RECTS.push([-4222, -4124, -552, -488]);
+
+            /* 1) NORTH PODIUM ENTRANCE: Central Park Residences · GC · Podomoro University (flush to w277664694 v34->v38, 1:1 step_79!) */
+            const puAngN = Math.atan2(-531.5 - (-543.0), -4151.0 - (-4199.0)); // +0.2351 rad, +v points SSW toward drop-off w277748915
+            const fPuN = frame(-4175.0, -537.25, puAngN);
+            /* Dark warm-stone lobby piers & deeply recessed full-height retail/campus glazing flush to podium wall */
+            LMK.put(matAndesite, box(fPuN, 0, -0.35, -0.15, 44.0, 5.25, 1.35), fid, keepPod);
+            LMK.put(matAplGlass, box(fPuN, 0,  0.18,  0.35, 38.0, 4.55, 0.45), fid, keepPod);
+            LMK.put(lbGlow,      box(fPuN, 0,  0.05,  4.45, 36.0, 0.16, 0.35), fid, keepPod);
+            for (let k = -4; k <= 4; k++) {
+              LMK.put(matGraniteRed, box(fPuN, k * 4.8, 0.55, -0.15, 1.15, 5.25, 0.92), fid, keepPod);
+            }
+            /* Cantilevered white paneled drop-off canopy projecting +6.4 m cleanly OVER w277748915 at y=5.05m (ZERO columns in street!) */
+            LMK.put(matWhiteClean, box(fPuN, 0, 3.05, 5.08, 36.0, 0.54, 7.10), fid, keepPod);
+            LMK.put(matCp2Silver,  box(fPuN, 0, 6.56, 5.04, 36.4, 0.62, 0.22), fid, keepPod);
+            LMK.put(lbGlow,        box(fPuN, 0, 3.45, 5.00, 32.0, 0.08, 0.42), fid, keepPod);
+            /* Curved-chamfer panel joints on underside & top edge + 6 pairs of diagonal steel tie-rods (tubeBetween, 1:1 step_79!) */
+            for (const duR of [-14.0, -8.4, -2.8, 2.8, 8.4, 14.0]) {
+              LMK.put(matDarkCharc, box(fPuN, duR, 0.48, 9.35, 0.38, 0.46, 0.32), fid, keepPod);
+              LMK.put(matCp2Silver, tubeBetween(fPuN.P3(duR, 0.52, 9.52), fPuN.P3(duR, 5.75, 5.60), 0.055, 6), fid, keepPod);
+            }
+            /* Upper podium flush diagonal white lattice screen shielding louvered parking decks (y=5.65..22.5m, 1:1 step_79!) */
+            LMK.put(matDarkCharc,  box(fPuN, 0, -0.10, 5.65, 24.4, 16.8, 0.72), fid, keepPod);
+            LMK.put(matWhiteClean, box(fPuN, -12.1, 0.25, 5.65, 0.65, 17.0, 0.95), fid, keepPod);
+            LMK.put(matWhiteClean, box(fPuN,  12.1, 0.25, 5.65, 0.65, 17.0, 0.95), fid, keepPod);
+            for (let yL = 8.4; yL <= 20.6; yL += 3.0) {
+              LMK.put(matCp2Silver, box(fPuN, 0, 0.15, yL, 23.8, 0.36, 0.48), fid, keepPod);
+            }
+            for (let li = -4; li <= 4; li++) {
+              const uBot = li * 2.55;
+              const uTop = uBot + ((li % 2 === 0) ? 1.45 : -1.45);
+              LMK.put(matWhiteClean, tubeBetween(fPuN.P3(uBot, 0.52, 5.75), fPuN.P3(uTop, 0.52, 22.35), 0.16, 6), fid, keepPod);
+            }
+            /* Flush dark-navy architectural sign fascia + TRUE 3D channel lettering "PODOMORO UNIVERSITY" (ZERO floating sticker!) */
+            const matPuNavy3D = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b2c48, roughness: 0.42, metalness: 0.18 }), 'cpPuNvy', { scale: 0.30, wetK: 0.16 });
+            LMK.put(matPuNavy3D,  box(fPuN, 0, 6.55, 5.68, 22.6, 1.55, 0.36), fid, keepPod);
+            LMK.put(matWhiteClean, box(fPuN, 0, 6.72, 5.68, 22.8, 0.10, 0.10), fid, keepPod);
+            LMK.put(matWhiteClean, box(fPuN, 0, 6.72, 7.16, 22.8, 0.10, 0.10), fid, keepPod);
+            const [puTx, puTz] = fPuN.P(0, 6.76);
+            put3DText(LMK, matWhiteClean, 'PODOMORO UNIVERSITY', puTx, 6.02, puTz, fPuN.v[0], fPuN.v[1], 0.88, 0.18, fid, 0.12, 0.08);
+
+            /* 2) STONE-CURBED PUCUK MERAH LANDSCAPED MEDIAN between drop-off (w277748915/w1121999417) & Jl. Podomoro Ave (w277748233) (1:1 step_79 & step_85!) */
+            if (roadIntel) {
+              const dropMedRuns = roadIntel.extractParallelMedianStrips({
+                leftIds: ['w277748915', 'w1121999417'],
+                rightIds: ['w277748233'],
+                role: 'arterial_divider',
+                step: 3.4,
+                maxPairGap: 18.0,
+                minClearW: 0.85,
+                edgeMargin: 0.22,
+                minRunLength: 5.0,
+              });
+              window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
+              for (const run of dropMedRuns) {
+                let accM = 0;
+                for (let i = 0; i < run.samples.length - 1; i++) {
+                  const a = run.samples[i], b = run.samples[i + 1];
+                  const segL = Math.hypot(b.x - a.x, b.z - a.z);
+                  if (segL < 0.6) continue;
+                  const mx = (a.x + b.x) * 0.5, mz = (a.z + b.z) * 0.5;
+                  const mAng = Math.atan2(b.z - a.z, b.x - a.x);
+                  const mW = Math.min(4.2, Math.max(1.1, (a.clearW + b.clearW) * 0.42));
+                  const fDm = frame(mx, mz, mAng);
+                  LMK.put(matStackedStn, box(fDm, 0, 0, 0.16, segL + 0.16, 0.34, mW), -1, keepPod);
+                  LMK.put(gg.mats.matSoilMulch, box(fDm, 0, 0, 0.48, segL, 0.06, Math.max(0.55, mW - 0.38)), -1, keepPod);
+                  /* Alternating black-and-white striped curbing along drop-off & avenue edges (1:1 step_79!) */
+                  const nBlk = Math.max(2, Math.round(segL / 1.2));
+                  const bw = segL / nBlk;
+                  for (let k = 0; k < nBlk; k++) {
+                    const du = -segL * 0.5 + (k + 0.5) * bw;
+                    const cm = (i + k) % 2 === 0 ? matDarkCharc : matWhiteClean;
+                    LMK.put(cm, box(fDm, du,  mW * 0.5 - 0.08, 0.32, bw - 0.03, 0.22, 0.16), -1, keepPod);
+                    LMK.put(cm, box(fDm, du, -mW * 0.5 + 0.08, 0.32, bw - 0.03, 0.22, 0.16), -1, keepPod);
+                  }
+                  /* Lush low red-tipped Pucuk Merah hedges (strictly <= 1.8m tall, ZERO tall canopy blocking logo/canopy!) */
+                  const isRed = (i % 3 === 0);
+                  window.__EXTRA_SHRUBS.push([
+                    mx, 0.52, mz, mAng, Math.min(2.0, segL * 0.62), 1.35, Math.min(1.85, mW * 0.72),
+                    isRed ? 0.52 : 0.20, isRed ? 0.26 : 0.49, isRed ? 0.15 : 0.17, isRed ? 'shrubPucuk' : 'shrub',
+                  ]);
+                  if (Math.floor(accM / 18.0) !== Math.floor((accM + segL) / 18.0)) {
+                    LMK.put(matDarkCharc,  cyl(mx, mz, 0.45, 6.8, 0.10, 0.07, 7), -1, keepPod);
+                    LMK.put(matDarkCharc,  box(fDm, 0, 0, 7.20, 0.10, 0.10, 2.2), -1, keepPod);
+                    LMK.put(lbGlow,        box(fDm, 0, -1.0, 7.12, 0.28, 0.08, 0.52), -1, keepPod);
+                    LMK.put(lbGlow,        box(fDm, 0,  1.0, 7.12, 0.28, 0.08, 0.52), -1, keepPod);
+                  }
+                  accM += segL;
+                }
+              }
+            }
+
+            /* 3) SOUTH SIDE: GEDUNG TEKNIK PODOMORO UNIVERSITY (VERIFIED Satellite step_71 & Street View Apr 2025 step_83!)
+                  Strictly parallel to Jl. Podomoro Avenue (w277748233, ang=0.3288 rad, cx=-4171.0, cz=-508.7, 86.0m x 17.0m):
+                  Verified 2.12 m road clearance & 14.81 m clearance from ALL OSM kampung houses! */
+            const gtAng = Math.atan2(-510.5 - (-539.5), -4133.5 - (-4218.5)); // +0.3288 rad
+            const fGt = frame(-4171.0, -508.7, gtAng);
+            const gtL = 86.0, gtW = 17.0, gtH = 13.6;
+            /* Grounded plinth + clean 4-story warm light-beige concrete podium mass (1:1 step_83!) */
+            LMK.put(matAndesite,    box(fGt, 0, 0, -0.15, gtL + 0.30, 0.65, gtW + 0.30), -1, keepPod);
+            LMK.put(matCpAnchorStn, box(fGt, 0, 0,  0.48, gtL,        gtH - 2.45, gtW), -1, keepPod);
+            /* Cantilevered upper concrete crown slab (+1.35 m north overhang toward Jl. Podomoro Ave, 1:1 step_83 top-left!) */
+            LMK.put(matCpAnchorStn, box(fGt, 0, -0.68, gtH - 2.00, gtL + 0.20, 2.05, gtW + 1.38), -1, keepPod);
+            LMK.put(matWhiteClean,  box(fGt, 0, -0.68, gtH - 0.05, gtL + 0.40, 0.38, gtW + 1.56), -1, keepPod);
+            /* Rhythmic cantilevered concrete structural soffit ribs/brackets along the north overhang (21 ribs every 4.1m, 1:1 step_83!) */
+            for (let k = -10; k <= 10; k++) {
+              LMK.put(matCpAnchorStn, box(fGt, k * 4.1, -gtW * 0.5 - 0.68, gtH - 2.65, 0.38, 0.72, 1.36), -1, keepPod);
+            }
+            /* Two recessed horizontal dark-metal ventilation louver bands along north avenue wall (y=2.55..4.15m & 8.45..9.75m, 1:1 step_83!) */
+            const nGtBays = 10;
+            const gtBayL = (gtL - 2.0) / nGtBays;
+            for (let bi = 0; bi < nGtBays; bi++) {
+              const du = -gtL * 0.5 + 1.0 + (bi + 0.5) * gtBayL;
+              /* Lower recessed louver panel behind palms */
+              LMK.put(matDarkCharc, box(fGt, du, -gtW * 0.5 - 0.04, 2.55, gtBayL - 0.95, 1.55, 0.22), -1, keepPod);
+              for (let sl = 0; sl < 4; sl++) {
+                LMK.put(matCp2Silver, box(fGt, du, -gtW * 0.5 - 0.14, 2.75 + sl * 0.34, gtBayL - 1.05, 0.07, 0.12), -1, keepPod);
+              }
+              /* Upper clerestory recessed louver panel below concrete overhang */
+              LMK.put(matDarkCharc, box(fGt, du, -gtW * 0.5 - 0.04, 8.55, gtBayL - 0.95, 1.25, 0.22), -1, keepPod);
+              for (let sl = 0; sl < 3; sl++) {
+                LMK.put(matCp2Silver, box(fGt, du, -gtW * 0.5 - 0.14, 8.75 + sl * 0.36, gtBayL - 1.05, 0.07, 0.12), -1, keepPod);
+              }
+              /* Structural bay pilaster on north & south walls */
+              LMK.put(matWhiteClean, box(fGt, du - gtBayL * 0.5, -gtW * 0.5 - 0.08, 0.48, 0.44, gtH - 2.45, 0.28), -1, keepPod);
+              /* South elevation facing Komplek RRI / Jl. Tj. Palapa: recessed campus studio windows + ground walkway awning */
+              LMK.put(matDarkCharc,  box(fGt, du, gtW * 0.5 - 0.05, 1.45, gtBayL - 1.4, 2.15, 0.24), -1, keepPod);
+              LMK.put(w1SkyGlass,    box(fGt, du, gtW * 0.5 - 0.12, 1.55, gtBayL - 1.7, 1.95, 0.14), -1, keepPod);
+              LMK.put(matDarkCharc,  box(fGt, du, gtW * 0.5 - 0.05, 5.20, gtBayL - 1.4, 2.10, 0.24), -1, keepPod);
+              LMK.put(w1SkyGlass,    box(fGt, du, gtW * 0.5 - 0.12, 5.30, gtBayL - 1.7, 1.90, 0.14), -1, keepPod);
+              LMK.put(matDarkCharc,  box(fGt, du, gtW * 0.5 - 0.05, 8.85, gtBayL - 1.4, 2.05, 0.24), -1, keepPod);
+              LMK.put(w1SkyGlass,    box(fGt, du, gtW * 0.5 - 0.12, 8.95, gtBayL - 1.7, 1.85, 0.14), -1, keepPod);
+              LMK.put(matWhiteClean, box(fGt, du - gtBayL * 0.5, gtW * 0.5 + 0.08, 0.48, 0.42, gtH - 2.45, 0.34), -1, keepPod);
+            }
+            LMK.put(matCp2Silver, box(fGt, 0, gtW * 0.5 + 0.92, 3.85, gtL - 1.2, 0.22, 1.85), -1, keepPod); // South ground rain canopy
+            /* Continuous raised stacked-stone planter bed + young palms right against Jl. Podomoro Avenue (1:1 step_83!) */
+            LMK.put(matStackedStn,        box(fGt, 0, -gtW * 0.5 - 0.85, -0.10, gtL - 0.8, 0.82, 1.38), -1, keepPod);
+            LMK.put(matCpAnchorStn,       box(fGt, 0, -gtW * 0.5 - 0.85,  0.71, gtL - 0.6, 0.08, 1.48), -1, keepPod);
+            LMK.put(gg.mats.matSoilMulch, box(fGt, 0, -gtW * 0.5 - 0.85,  0.68, gtL - 1.6, 0.08, 1.05), -1, keepPod);
+            for (let pi = 0; pi < 16; pi++) {
+              const duP = -gtL * 0.46 + (pi / 15) * (gtL * 0.92);
+              const [px, pz] = fGt.P(duP, -gtW * 0.5 - 0.85);
+              gg.emitRooftopPalm(px, pz, 0.72, 3.1 + (pi % 3) * 0.45, -1);
+              window.__EXTRA_SHRUBS.push([px, 0.74, pz, gtAng, 1.9, 0.55, 0.95, 0.19, 0.46, 0.16, 'shrubGrass']);
+            }
+            /* Authentic Fifth Facade Roof: dark-slate ribbed modular roof deck + closed off-white hollow parapet + 10 recessed skylight/lightwell bays + white west gable facing Madison Park gate (1:1 satellite step_105 & Street View step_117!) */
+            const gtRoofRing = [
+              fGt.P(-gtL * 0.5, -gtW * 0.5 - 1.35),
+              fGt.P( gtL * 0.5, -gtW * 0.5 - 1.35),
+              fGt.P( gtL * 0.5,  gtW * 0.5),
+              fGt.P(-gtL * 0.5,  gtW * 0.5),
+            ];
+            LMK.put(matCp2Slate,    box(fGt, 0, -0.68, gtH + 0.15, gtL - 0.6, 0.26, gtW + 0.65), -1, keepPod);
+            LMK.put(matWhiteClean,  hollowParapet(gtRoofRing, gtH + 0.15, gtH + 1.15, 0.0, 0.48), -1, keepPod);
+            LMK.put(matCp2Silver,   hollowParapet(gtRoofRing, gtH + 1.15, gtH + 1.30, 0.04, 0.56), -1, keepPod);
+            /* White plastered west gable end wall facing Madison Park gate (1:1 step_117 far-left!) */
+            LMK.put(matWhiteClean,  box(fGt, -gtL * 0.5 - 0.12, -0.45, 0.48, 0.42, gtH + 0.85, gtW + 0.8), -1, keepPod);
+            LMK.put(matCp2Slate,    box(fGt, -gtL * 0.5 - 0.16, -0.45, gtH + 1.32, 0.65, 0.28, gtW + 1.2), -1, keepPod);
+            for (let bi = 0; bi < nGtBays; bi++) {
+              const du = -gtL * 0.5 + 1.0 + (bi + 0.5) * gtBayL;
+              /* Transverse cream-white concrete roof rib separating each modular bay (1:1 satellite step_105!) */
+              LMK.put(matCpAnchorStn, box(fGt, du - gtBayL * 0.5, -0.68, gtH + 0.35, 0.58, 0.76, gtW + 0.45), -1, keepPod);
+              /* Recessed architectural skylight / courtyard bay frame over dark-slate deck + low screened condenser pad */
+              LMK.put(matCpAnchorStn, box(fGt, du, -0.65, gtH + 0.38, gtBayL - 1.8, 0.48, 8.6), -1, keepPod);
+              LMK.put(w1SkyGlass,     box(fGt, du, -0.65, gtH + 0.84, gtBayL - 2.5, 0.16, 7.4), -1, keepPod);
+              LMK.put(matCp2Silver,   box(fGt, du,  5.65, gtH + 0.38, 3.2, 0.65, 2.2), -1, keepPod);
+            }
           }
 
           /* Sayap Lengkung Dalam Menghadap Tribeca Park (1:1 foto udara media_1796543925164 & malam 3e26f6da — NOL kotak kaku!):
@@ -534,10 +735,20 @@ export function initCentralPark(ctx) {
             const mkRingArc = (rIn, rOut, y0, y1, a0, aSpan, segs = 32) =>
               mkFinShell(rOut, rOut, rIn, rIn, y0, a0, aSpan, () => y1, segs);
 
-            /* 1) Drum kaca atrium miring KE DALAM KE ATAS (rBot=22.8 -> rTop=17.5!) + mangkuk atap gelap cekung (26.2 m) + parapet putih melengkung belakang! */
-            LMK.put(matAplGlass,   cyl(rx, rz, -0.3, 26.7, 22.8, 17.5, 36), fid);
-            LMK.put(matDarkCharc,  cyl(rx, rz, 25.9, 0.55, 17.3, 17.1, 36), fid); // mangkuk atap gelap bundar 100% TERBUKA!
-            LMK.put(matWhiteClean, mkRingArc(17.1, 18.2, 26.2, 27.3, 0, Math.PI * 2, 36), fid);
+            /* 1) Drum kaca atrium miring KE DALAM KE ATAS (rBot=22.8 -> rTop=17.5!) + skylight atrium bertingkat krem-kaca (tutup lubang hitam belakang APL!) */
+            LMK.put(matAplGlass,    cyl(rx, rz, -0.3, 26.7, 22.8, 17.5, 36), fid);
+            LMK.put(matCpRoofMembr, cyl(rx, rz, 25.9, 0.58, 17.4, 17.2, 36), fid); // pelat atap terang krem-tan menyatu (NOL lubang hitam!)
+            LMK.put(matWhiteClean,  mkRingArc(17.1, 18.2, 26.2, 27.3, 0, Math.PI * 2, 36), fid);
+            /* Skylight kubah bundar kaca bertingkat + sirip aluminium konsentris di puncak rotunda Laguna (1:1 Satelit step_73!) */
+            LMK.put(matCp2Silver,   cyl(rx, rz, 26.45, 0.72, 13.8, 12.6, 32), fid);
+            LMK.put(w1SkyGlass,     cyl(rx, rz, 27.15, 0.95, 12.4,  8.6, 32), fid);
+            LMK.put(matWhiteClean,  cyl(rx, rz, 28.05, 0.38,  8.6,  8.2, 28), fid);
+            LMK.put(lbGlow,         mkRingArc(12.2, 12.7, 27.08, 27.26, 0, Math.PI * 2, 32), fid);
+            /* Konektor dek jembatan atap terang menghubungkan Laguna Rotunda -> mainRing belakang APL Tower (menutup celah chord!) */
+            const fLagNeck = frame(-4004.5, -798.5, -0.58);
+            LMK.put(matWhiteClean,  box(fLagNeck, 0, 0, 26.0, 26.0, 9.2, 16.0), fid);
+            LMK.put(matCpRoofMembr, box(fLagNeck, 0, 0, 35.1, 24.4, 0.30, 14.4), fid);
+            LMK.put(matWhiteClean,  box(fLagNeck, 0, -7.4, 35.2, 25.8, 1.15, 0.85), fid);
             /* Parapet lengkung putih tinggi di tepi barat-utara mangkuk atap (menyapu naik ke punggung sirip batu, persis foto udara Alex!) */
             LMK.put(matWhiteClean, mkFinShell(19.0, 17.8, 17.2, 16.4, 25.8, -2.72, 1.38, t => 27.4 + 8.8 * Math.pow(t, 1.25), 20), fid);
             /* Cincin mullion horizontal putih rapat di drum kaca miring */
@@ -703,25 +914,45 @@ export function initCentralPark(ctx) {
           LMK.put(matCp2Silver,  hollowParapet(ring, H - 0.8, H + 0.65, 0.0, 1.15), fid);
           LMK.put(w1SkyGlass,    hollowParapet(ring, H + 0.65, H + 1.65, 0.04, 0.20), fid);
 
-          /* LEVEL 5 TERRACED SKY-PARK (1:1 FOTO AERIAL SKY-PARK ALEX!):
-             Contoured 3-tier green mounds + twin curvilinear organic kidney skylight pods + resort lap pool & white cabana! */
-          LMK.put(gg.mats.matPedGranite, ext([safeInset(ring, 1.05) || scaleR(ring, 0.95)], H - 0.6, H + 0.24), fid);
-          LMK.put(matNeoRoofLawn,        ext([safeInset(ring, 2.8)  || scaleR(ring, 0.88)], H + 0.24, H + 0.52), fid);
-          LMK.put(gg.mats.matPedGranite, ext([safeInset(ring, 5.2)  || scaleR(ring, 0.78)], H + 0.50, H + 0.64), fid);
-          LMK.put(matNeoRoofLawn,        ext([safeInset(ring, 7.0)  || scaleR(ring, 0.70)], H + 0.62, H + 0.82), fid);
+          /* LEVEL 5 ROOFTOP ARCHITECTURE (VERIFIED 2026 Satellite media_1796621778428_98df25da & step_73!):
+             - Main podium roof: architectural light-tan/travertine deck with 6 parallel dark linear skylight clerestory bays
+               aligned to `computeWallAlignedOBB(ring).a` (replaces fake blank neon-green lawn!)
+             - Sculpted Eco-Terrace garden & resort lap pool tucked cleanly on the east/SE perimeter deck! */
+          const obbNs = computeWallAlignedOBB(ring);
+          const fNsRoof = frame(obbNs.boxCx, obbNs.boxCz, obbNs.a);
+          LMK.put(matCpRoofMembr,        ext([safeInset(ring, 1.05) || scaleR(ring, 0.95)], H - 0.6, H + 0.28), fid);
+          LMK.put(gg.mats.matPedGranite, ext([safeInset(ring, 3.2)  || scaleR(ring, 0.88)], H + 0.24, H + 0.44), fid);
+          /* 6 parallel linear dark-glass sawtooth/clerestory skylight bays across Central Park 2 atrium roof (1:1 Satellite!) */
+          for (let b = -2; b <= 3; b++) {
+            const dvSky = -18.0 + b * 7.8;
+            const spanU = Math.min(obbNs.len - 22.0, 48.0);
+            if (spanU < 12) continue;
+            LMK.put(matCp2Silver, box(fNsRoof, -4.0, dvSky, H + 0.44, spanU + 0.6, 0.65, 3.4), fid);
+            LMK.put(matDarkCharc, box(fNsRoof, -4.0, dvSky, H + 1.08, spanU,       0.72, 2.8), fid);
+            LMK.put(w1SkyGlass,   box(fNsRoof, -4.0, dvSky, H + 1.76, spanU - 0.4, 0.26, 2.5), fid);
+            for (let du = -spanU * 0.44; du <= spanU * 0.44; du += 5.5) {
+              LMK.put(matCp2Silver, box(fNsRoof, -4.0 + du, dvSky, H + 1.15, 0.26, 0.92, 3.1), fid);
+            }
+          }
+          /* Screened rooftop MEP cooling yard tucked on north service spine */
+          LMK.put(matCp2Slate,   box(fNsRoof, -18.0, -24.0, H + 0.44, 18.0, 2.8, 8.2), fid);
+          LMK.put(matCp2Silver,  box(fNsRoof, -18.0, -24.0, H + 3.24, 18.4, 0.24, 8.6), fid);
+          /* Contoured Eco-Terrace garden strip strictly along SE perimeter deck overlooking Eco Skywalk */
+          LMK.put(matNeoRoofLawn, box(fNsRoof, 18.5, 4.0, H + 0.42, 16.0, 0.26, 34.0), fid);
+          LMK.put(matWhiteClean,  box(fNsRoof, 10.6, 4.0, H + 0.44, 0.45, 0.46, 34.2), fid);
 
-          /* TWIN SCULPTURAL ORGANIC KIDNEY/PETAL SKYLIGHT PAVILIONS (menggantikan silinder bulat generik!) */
+          /* TWIN SCULPTURAL ORGANIC KIDNEY/PETAL SKYLIGHT PAVILIONS on East Eco-Terrace */
           buildOrganicSkylightPod(LMK, frame(-4117.5, -962.0, -0.58), {
-            len: 19.5, wid: 12.2, y0: H + 0.60, drumH: 2.25, archRise: 1.75, lobeSkew: 0.26, nRibs: 7,
+            len: 17.5, wid: 10.8, y0: H + 0.48, drumH: 2.15, archRise: 1.65, lobeSkew: 0.26, nRibs: 7,
           }, { collar: matWhiteClean, glass: matAplGlass, rib: matCp2Silver, glow: lbGlow }, fid);
           buildOrganicSkylightPod(LMK, frame(-4134.5, -982.5, -0.95), {
-            len: 18.0, wid: 11.4, y0: H + 0.60, drumH: 2.25, archRise: 1.70, lobeSkew: -0.24, nRibs: 7,
+            len: 16.0, wid: 10.2, y0: H + 0.48, drumH: 2.15, archRise: 1.60, lobeSkew: -0.24, nRibs: 7,
           }, { collar: matWhiteClean, glass: matAplGlass, rib: matCp2Silver, glow: lbGlow }, fid);
 
           /* Jalur promenad batu travertine melengkung & pergola taman NE */
           {
             const fPath1 = frame(-4125.0, -972.0, -0.76);
-            LMK.put(gg.mats.matPedGranite, box(fPath1, 0, 0, H + 0.80, 32.0, 0.08, 2.8), fid);
+            LMK.put(gg.mats.matPedGranite, box(fPath1, 0, 0, H + 0.68, 30.0, 0.08, 2.8), fid);
             const fPerg = frame(-4108.5, -956.0, 0.78);
             LMK.put(woodLM, box(fPerg, 0, 0, H + 0.64, 9.6, 0.16, 4.4), fid);
             for (const du of [-4.2, 0, 4.2]) for (const dv of [-1.8, 1.8]) {
@@ -732,14 +963,14 @@ export function initCentralPark(ctx) {
 
           /* Stepped Resort Lap Pool + Cantilevered White Poolside Cabana Pavilion (1:1 foto udara Level 5!) */
           {
-            const fNsPool = frame(-4136.5, -944.0, 0.755);
-            LMK.put(woodLM,        box(fNsPool, 0, 0, H + 0.62, 29.0, 0.24, 12.6), fid);
-            LMK.put(w1Pool,        box(fNsPool, 0, 0, H + 0.82, 23.0, 0.14,  7.0), fid);
-            LMK.put(lbGlow,        box(fNsPool, 0, 0, H + 0.80, 23.4, 0.08,  7.4), fid);
+            const fNsPool = frame(-4136.5, -944.0, obbNs.a);
+            LMK.put(woodLM,        box(fNsPool, 0, 0, H + 0.48, 28.0, 0.24, 12.2), fid);
+            LMK.put(w1Pool,        box(fNsPool, 0, 0, H + 0.68, 22.0, 0.14,  6.8), fid);
+            LMK.put(lbGlow,        box(fNsPool, 0, 0, H + 0.66, 22.4, 0.08,  7.2), fid);
             /* Cabana pavilion kantilever putih di tepi kolam renang */
-            LMK.put(matDarkCharc,  box(fNsPool, -11.5, -3.2, H + 0.86, 4.2, 2.8, 4.8), fid);
-            LMK.put(matWhiteClean, box(fNsPool, -11.5, -3.2, H + 3.66, 5.8, 0.34, 6.2), fid);
-            for (const dv of [-5.8, -0.6]) LMK.put(matWhiteClean, cyl(...fNsPool.P(-13.8, dv), H + 0.86, 2.8, 0.12, 0.12, 8), fid);
+            LMK.put(matDarkCharc,  box(fNsPool, -11.0, -3.0, H + 0.72, 4.2, 2.8, 4.8), fid);
+            LMK.put(matWhiteClean, box(fNsPool, -11.0, -3.0, H + 3.52, 5.8, 0.34, 6.2), fid);
+            for (const dv of [-5.6, -0.4]) LMK.put(matWhiteClean, cyl(...fNsPool.P(-13.2, dv), H + 0.72, 2.8, 0.12, 0.12, 8), fid);
 
             const roofPalms = [
               [-4105, -962], [-4112, -984], [-4124, -1000], [-4136, -1004],
@@ -747,10 +978,10 @@ export function initCentralPark(ctx) {
               [-4120, -950], [-4146, -984], [-4106, -974], [-4126, -948],
             ];
             for (const [px, pz] of roofPalms) {
-              gg.emitRooftopPalm(px, pz, H + 0.78, 4.3, fid);
+              gg.emitRooftopPalm(px, pz, H + 0.66, 4.3, fid);
               window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
-              window.__EXTRA_SHRUBS.push([px + 1.4, H + 0.84, pz - 1.1, px * 0.3, 1.32, 0.86, 1.32, 0.20, 0.52, 0.18]);
-              window.__EXTRA_SHRUBS.push([px - 1.3, H + 0.84, pz + 1.2, pz * 0.3, 1.18, 0.74, 1.18, 0.26, 0.56, 0.20]);
+              window.__EXTRA_SHRUBS.push([px + 1.4, H + 0.72, pz - 1.1, px * 0.3, 1.32, 0.86, 1.32, 0.20, 0.52, 0.18]);
+              window.__EXTRA_SHRUBS.push([px - 1.3, H + 0.72, pz + 1.2, pz * 0.3, 1.18, 0.74, 1.18, 0.26, 0.56, 0.20]);
             }
           }
 
@@ -2281,8 +2512,8 @@ export function initCentralPark(ctx) {
             [-4222, -924, 3, 0.98], [-4434, -876, 11, 0.88], [-4416, -874, 0, 0.90], [-4362, -888, 11, 0.90],
             [-4226, -942, 11, 0.92], [-4224, -962, 1, 0.95], [-4226, -982, 3, 0.98], [-4228, -1004, 11, 0.92],
             [-4232, -1026, 0, 0.94], [-4238, -1048, 11, 0.92], [-4244, -1068, 3, 0.96],
-            [-4394, -1080, 11, 0.92], [-4372, -1080, 1, 0.95], [-4348, -1082, 11, 0.92], [-4310, -1082, 3, 0.96],
-            [-4286, -1082, 11, 0.92], [-4266, -1080, 0, 0.94],
+            [-4394, -1080, 3, 0.92], [-4372, -1080, 3, 0.90], [-4348, -1082, 3, 0.90], [-4310, -1082, 3, 0.96],
+            [-4286, -1082, 3, 0.92], [-4266, -1080, 3, 0.94],
             [-4286, -866, 11, 0.90], [-4284, -844, 3, 0.96], [-4282, -822, 11, 0.90], [-4278, -796, 1, 0.94],
             [-4274, -772, 11, 0.90], [-4270, -748, 3, 0.96], [-4266, -724, 11, 0.90],
             [-4368, -654, 11, 0.92], [-4346, -650, 1, 0.95], [-4324, -654, 3, 0.96], [-4296, -636, 11, 0.90],
@@ -2507,24 +2738,7 @@ export function initCentralPark(ctx) {
             species: [6, 11, 3, 7, 1, 2],
           });
 
-          /* D) Neo Soho East S. Parman Articulated Promenade + Soho Capital NW & W Setback Parcels (verified open +++ — ZERO road overlap!) */
-          gg.composeRoadsideVerge([
-            [-4066, -956], [-4064, -972], [-4072, -988],
-          ], {
-            sidewalkW: 2.6,
-            plantW: 2.8,
-            curbStyle: 'yw',
-            flip: false,
-            guardrail: true,
-            flowers: true,
-            trees: true,
-            treeEvery: 1,
-            species: [6, 11, 4, 3, 7, 1],
-            banners: true,
-            bannerEvery: 2,
-            bannerMatA: matWhiteClean,
-            bannerMatB: spbuRed,
-          });
+          /* D) Neo Soho West Service Setback & Soho Capital NW/W Setbacks (STRICTLY clear of Kali Grogol canal — canal corridor handled by tanjung-duren-canal-corridor.js!) */
           /* Mengganti bidang polos di sudut Barat-Utara Soho Capital (x:-4228..-4190, z:-1064..-1046) & Barat Neo Soho (x:-4248..-4234, z:-974..-954)! */
           gg.composeVacantSetbackParcel(frame(-4208.0, -1054.0, 0.04), {
             len: 32.0,
@@ -2538,79 +2752,114 @@ export function initCentralPark(ctx) {
             treeCount: 3,
             species: [6, 11, 1, 2],
           });
-          /* Biodiverse tropical canopy framing Neo Soho S. Parman foreground (verified open +++!) */
+          /* Tropical canopy strictly on dry Neo Soho west plaza (ZERO trees in Kali Grogol canal!) */
           gg.plantBiodiverseGrove([
-            [-4058, -968, 6, 1.02], [-4052, -978, 11, 0.96], [-4056, -986, 4, 0.94],
             [-4086, -984, 3, 0.98], [-4082, -966, 11, 0.94], [-4084, -954, 1, 0.96],
           ], { flowers: true, understoryCount: 2, yShrub: 0.10, rPad: 0.50 });
 
-          /* E) Central Park Residences & Podomoro University South Residential Frontage (strictly inside verified open strip z:-516..-504!) */
-          gg.composeResidentialFrontage(frame(-4186.0, -514.0, 0.02), {
-            len: 54.0,
-            depth: 8.5,
-            gateU: -4.0,
-            gateW: 7.0,
-          });
+          /* E) Central Park Residences & Podomoro University South Corridor:
+                Removed legacy composeResidentialFrontage(-4186, -514) that planted random fences & trees directly
+                through the Podomoro University drop-off canopy & Gedung Teknik; corridor is now modeled 1:1 above! */
         }
 
         /* 7) 6 SUB-BUILDINGS OSM TER-CURATE + GERBANG TIKET MOBIL/MOTOR + PEMBATAS JALAN + DROP-OFF VALET/OJOL + LOADING DOCK + PLAZA SKYWALK! */
         {
-          /* 7A) w1502558096: Gerbang Masuk Utama S. Parman -> Central Park & Podomoro City (tinggi atap 5.13 m -> clearance >= 2.67 m di bawah Eco Skywalk!) */
-          addDet('w1502558096', ({ fid }) => {
-            const fGate1 = frame(-4048.33, -862.08, -0.8478);
-            gg.emitMallEntryGateComplex(fGate1, {
-              mode: 'entry', carLanes: 2, motoLane: true,
-              canopyLen: 21.0, canopyWid: 12.2, clearH: 4.35, fasciaH: 0.78,
-              accentMat: matCpEmerald, withHeightGantry: true, fid,
-            });
+          /* 7A) w1502558096: Gerbang Masuk Utama S. Parman -> Central Park & Podomoro City
+                 VERIFIED Apr 2025 Street View step_162: curved barrel-vault polycarbonate Security Check canopy +
+                 brick-paver driveway + reddish-brown speckled granite planter retaining wall along S. Parman! */
+          addDet('w1502558096', ({ fid, ring }) => {
+            const obbG1 = computeWallAlignedOBB(ring);
+            const g1Ang = obbG1.len > obbG1.wid ? obbG1.a : (obbG1.a - Math.PI * 0.5);
+            const fGate1 = frame(obbG1.boxCx, obbG1.boxCz, g1Ang);
+            const cSpan = Math.max(obbG1.len, obbG1.wid);
+            const cDep  = Math.min(obbG1.len, obbG1.wid);
+            /* Interlocking terracotta-tan brick-paver driveway apron underneath security canopy (step_162!) */
+            LMK.put(matGraniteRed, box(fGate1, 0, 0, 0.02, cSpan + 3.0, 0.08, cDep + 5.0), -1);
+            /* Curved polycarbonate barrel-vault roof + dark steel portal arches spanning the driveway cleanly! */
+            const nVault = 7;
+            for (let k = -nVault; k <= nVault; k++) {
+              const frac = k / nVault;
+              const uPos = frac * (cSpan * 0.48);
+              const yArch = 5.05 - frac * frac * 0.72;
+              LMK.put(w1SkyGlass,    box(fGate1, uPos, 0, yArch, (cSpan / (nVault * 2)) + 0.15, 0.12, cDep + 0.4), fid);
+            }
+            for (const dvArch of [-cDep * 0.46, 0, cDep * 0.46]) {
+              LMK.put(matCp2Silver,  box(fGate1, 0, dvArch, 4.35, cSpan + 0.5, 0.24, 0.28), fid);
+              for (const duCol of [-cSpan * 0.47, 0, cSpan * 0.47]) {
+                LMK.put(matWhiteClean, cyl(...fGate1.P(duCol, dvArch), -0.15, 4.55, 0.18, 0.16, 8), fid);
+              }
+            }
+            /* Security check booth & orange-base boom barrier tucked neatly between entry lanes */
+            LMK.put(matDarkCharc, box(fGate1, 0, 0, -0.15, 1.5, 2.55, 3.6), fid);
+            LMK.put(w1SkyGlass,   box(fGate1, 0, 0, 1.15, 1.56, 1.05, 2.6), fid);
+            LMK.put(spbuRed,      box(fGate1, 3.8, -0.6, 0.92, 4.2, 0.09, 0.09), fid);
+            LMK.put(spbuRed,      box(fGate1, -3.8, -0.6, 0.92, 4.2, 0.09, 0.09), fid);
             const matGate1Sign = mkGlowSignMat(512, 96, 'cpMainEntryGateSign', (c, w, h) => {
               c.fillStyle = '#132a46'; c.fillRect(0, 0, w, h);
               c.fillStyle = '#168a48'; c.fillRect(0, 0, w, 14);
               c.fillStyle = '#ffffff'; c.font = '800 26px "Helvetica Neue", Arial, sans-serif';
               c.textAlign = 'center'; c.textBaseline = 'middle';
-              c.fillText('CENTRAL PARK · PODOMORO CITY', w * 0.5, 42);
+              c.fillText('CENTRAL PARK · SECURITY CHECK', w * 0.5, 42);
               c.fillStyle = '#9ce6ba'; c.font = '700 18px "Helvetica Neue", Arial, sans-serif';
               c.fillText('MASUK MOBIL & MOTOR · CASHLESS', w * 0.5, 74);
             }, 0.65);
-            const gS1 = new THREE.PlaneGeometry(11.4, 0.96);
-            gS1.rotateY(-0.8478 - Math.PI * 0.5);
-            const [sx1, sz1] = fGate1.P(-10.56, 0);
+            const gS1 = new THREE.PlaneGeometry(Math.min(11.4, cSpan - 1.2), 0.96);
+            gS1.rotateY(Math.atan2(-Math.sin(g1Ang), Math.cos(g1Ang)));
+            const [sx1, sz1] = fGate1.P(0, -cDep * 0.52);
             gS1.translate(sx1, 4.78, sz1);
             const mS1 = new THREE.Mesh(gS1, matGate1Sign);
             mS1.userData.staticFreeze = true; scene.add(mS1);
 
-            /* Gantry rambu arah overhead upstream dari Jl. Letjen S. Parman */
-            const fGnt = frame(-4034.5, -877.5, -0.8478);
-            for (const sd of [-6.8, 6.8]) {
-              const [px, pz] = fGnt.P(0, sd);
-              LMK.put(matAndesite,  box(fGnt, 0, sd, -0.2, 0.55, 0.55, 0.55), -1);
-              LMK.put(matDarkCharc, cyl(px, pz, 0.35, 5.25, 0.16, 0.16, 8), -1);
+            /* Reddish-brown speckled granite retaining planter wall with flowering shrubs beside S. Parman entry (step_162!) */
+            const fPltW = frame(-4022.0, -885.0, -0.78);
+            LMK.put(matGraniteRed, box(fPltW, 0, 0, -0.15, 22.0, 1.18, 4.6), -1);
+            LMK.put(matCpAnchorStn, box(fPltW, 0, 0, 1.02, 22.3, 0.14, 4.85), -1);
+            for (let du = -9.5; du <= 9.5; du += 2.3) {
+              const [shx, shz] = fPltW.P(du, 0);
+              if (!isCpRoad(shx, shz, 0.4)) {
+                window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
+                window.__EXTRA_SHRUBS.push([shx, 1.14, shz, du * 0.4, 1.45, 0.95, 1.35,
+                  Math.abs(Math.round(du)) % 3 === 0 ? 0.84 : 0.22,
+                  Math.abs(Math.round(du)) % 3 === 0 ? 0.30 : 0.54,
+                  Math.abs(Math.round(du)) % 3 === 0 ? 0.24 : 0.18,
+                  Math.abs(Math.round(du)) % 3 === 0 ? 'shrubBloom' : 'shrub']);
+              }
             }
-            LMK.put(matPodomoroNavy, box(fGnt, 0, 0, 4.65, 0.38, 1.15, 13.8), -1);
-            const matDirSign = mkGlowSignMat(512, 96, 'cpEntryDirGantry', (c, w, h) => {
-              c.fillStyle = '#143c72'; c.fillRect(0, 0, w, h);
-              c.fillStyle = '#168a48'; c.fillRect(10, 10, 150, h - 20);
-              c.fillStyle = '#ffffff'; c.font = '800 18px "Helvetica Neue", Arial, sans-serif';
-              c.textAlign = 'center'; c.textBaseline = 'middle';
-              c.fillText('DROP-OFF LAGUNA', 85, h * 0.5);
-              c.fillText('PARKIR P1-P8  |  KHUSUS MOTOR  |  CP 2', 336, h * 0.5);
-            }, 0.68);
-            const gDr = new THREE.PlaneGeometry(13.2, 1.02);
-            gDr.rotateY(-0.8478 - Math.PI * 0.5);
-            const [dxG, dzG] = fGnt.P(-0.24, 0);
-            gDr.translate(dxG, 5.22, dzG);
-            const mDr = new THREE.Mesh(gDr, matDirSign);
-            mDr.userData.staticFreeze = true; scene.add(mDr);
           });
 
-          /* 7B) w1510396955: Kanopi Gerbang Masuk & Ticketing Parkir Barat Central Park 2 */
-          addDet('w1510396955', ({ fid }) => {
-            const fGate2 = frame(-4160.5, -916.92, 0.7454);
-            gg.emitMallEntryGateComplex(fGate2, {
-              mode: 'entry', carLanes: 2, motoLane: true,
-              canopyLen: 32.5, canopyWid: 11.4, clearH: 4.65, fasciaH: 0.82,
-              accentMat: matCpEmerald, withHeightGantry: true, fid,
-            });
+          /* 7B) w1510396955: Covered Parking Entry Porte-Cochere Gallery along West Central Park 2 Driveway (w1510396954)
+                 FIXED: Aligned 100% lengthwise along OSM ring (`L = 35.6 m` along road `w1510396954`, `W = 12.0 m` spanning lanes!)
+                 so vehicles drive smoothly UNDER the canopy instead of slicing perpendicular through ticket booths! */
+          addDet('w1510396955', ({ fid, ring }) => {
+            const obbG2 = computeWallAlignedOBB(ring);
+            const alongAng = obbG2.len >= obbG2.wid ? obbG2.a : (obbG2.a + Math.PI * 0.5);
+            const galLen = Math.max(obbG2.len, obbG2.wid);
+            const galWid = Math.min(obbG2.len, obbG2.wid);
+            const fGate2 = frame(obbG2.boxCx, obbG2.boxCz, alongAng);
+            /* Paved concrete entry apron underneath covered parking gallery */
+            LMK.put(gg.mats.matPavingBlock, box(fGate2, 0, 0, 0.02, galLen + 2.4, 0.08, galWid + 1.8), -1);
+            /* Sleek white/silver ribbed steel-and-glass porte-cochere roof spanning lengthwise over driveway */
+            LMK.put(matWhiteClean, box(fGate2, 0, 0, 4.65, galLen, 0.56, galWid), fid);
+            LMK.put(matCpEmerald,  box(fGate2, 0,  galWid * 0.5 + 0.06, 4.92, galLen + 0.1, 0.24, 0.14), fid);
+            LMK.put(matCpEmerald,  box(fGate2, 0, -galWid * 0.5 - 0.06, 4.92, galLen + 0.1, 0.24, 0.14), fid);
+            LMK.put(w1SkyGlass,    box(fGate2, 0, 0, 5.22, galLen - 3.0, 0.14, galWid * 0.56), fid);
+            /* Paired structural columns strictly along outer curbs (leaving center driveway 100% unobstructed!) */
+            const nCol = 5;
+            for (let k = 0; k <= nCol; k++) {
+              const du = -galLen * 0.45 + (k / nCol) * (galLen * 0.90);
+              for (const sd of [-1, 1]) {
+                const [cxCol, czCol] = fGate2.P(du, sd * (galWid * 0.44));
+                LMK.put(matAndesite,   cyl(cxCol, czCol, -0.15, 0.65, 0.34, 0.34, 8), fid);
+                LMK.put(matDarkCharc,  cyl(cxCol, czCol,  0.48, 4.22, 0.22, 0.20, 8), fid);
+              }
+            }
+            /* Center island cashless ticket kiosk oriented cleanly parallel to lane flow + raised boom arms */
+            LMK.put(matAndesite,  box(fGate2, 0, 0, 0.04, 8.2, 0.28, 1.45), fid);
+            LMK.put(matDarkCharc, box(fGate2, 0, 0, 0.32, 3.6, 2.55, 1.15), fid);
+            LMK.put(w1SkyGlass,   box(fGate2, 0, 0, 1.45, 2.8, 1.10, 1.20), fid);
+            LMK.put(spbuYel,      box(fGate2, 3.2, 0, 0.32, 0.48, 1.05, 0.45), fid);
+            LMK.put(spbuRed,      box(fGate2, 3.2, 2.2, 0.98, 0.09, 0.09, 3.8), fid);
+            LMK.put(spbuRed,      box(fGate2, 3.2, -2.2, 0.98, 0.09, 0.09, 3.8), fid);
             const matGate2Sign = mkGlowSignMat(512, 96, 'cp2WestGateSign', (c, w, h) => {
               c.fillStyle = '#132a46'; c.fillRect(0, 0, w, h);
               c.fillStyle = '#168a48'; c.fillRect(0, 0, w, 14);
@@ -2620,10 +2869,11 @@ export function initCentralPark(ctx) {
               c.fillStyle = '#9ce6ba'; c.font = '700 18px "Helvetica Neue", Arial, sans-serif';
               c.fillText('CASHLESS E-MONEY · MOBIL & MOTOR', w * 0.5, 74);
             }, 0.65);
-            const gS2 = new THREE.PlaneGeometry(10.6, 0.96);
-            gS2.rotateY(0.7454 - Math.PI * 0.5);
-            const [sx2, sz2] = fGate2.P(-16.32, 0);
-            gS2.translate(sx2, 5.10, sz2);
+            const gS2 = new THREE.PlaneGeometry(Math.min(10.6, galWid - 0.8), 0.96);
+            const [nx2, nz2] = [-Math.cos(alongAng), -Math.sin(alongAng)];
+            gS2.rotateY(Math.atan2(nx2, nz2));
+            const [sx2, sz2] = fGate2.P(-galLen * 0.5 - 0.14, 0);
+            gS2.translate(sx2, 4.95, sz2);
             const mS2 = new THREE.Mesh(gS2, matGate2Sign);
             mS2.userData.staticFreeze = true; scene.add(mS2);
           });
@@ -2664,26 +2914,87 @@ export function initCentralPark(ctx) {
             }
           });
 
-          /* 7E) w515415643: Polsek Metro Tanjung Duren (Civic 3-Story Station) */
-          addDet('w515415643', ({ fid, ring, cx, cz }) => {
+          /* 7E) w515415643: Polsek Metro Tanjung Duren
+                 FIXED: 100% wall-aligned pitched terracotta hip roof + flush north-wall entrance canopy & signage
+                 derived directly from OSM `edges(ring)` & `computeWallAlignedOBB(ring)` (ZERO floating off-axis sign!) */
+          addDet('w515415643', ({ fid, ring }) => {
             const H = 11.0;
-            const inCore = safeInset(ring, 0.42) || ring;
+            const inCore = safeInset(ring, 0.55) || ring;
+            const obbPol = computeWallAlignedOBB(ring);
             LMK.put(matAndesite,   ext([ring], -0.4, 0.65), fid);
             LMK.put(matWhiteClean, ext([ring], 0.65, H - 0.4), fid);
             LMK.put(w1SkyGlass,    ext([inCore], 1.4, H - 1.4), fid);
             for (const yB of [0.65, 4.1, 7.5, H - 0.65]) {
               LMK.put(matWhiteClean, ext([ring], yB, yB + 0.65), fid);
             }
-            LMK.put(matDarkCharc, ext([safeInset(ring, 0.8) || inCore], H, H + 1.4), fid);
-            LMK.put(matTerra,     ext([safeInset(ring, 3.2) || inCore], H + 1.4, H + 2.6), fid);
-            const fPol = frame(cx, cz, 1.2588);
-            LMK.put(matWhiteClean, box(fPol, 0, -10.8, 3.8, 7.6, 0.48, 3.8), fid);
-            for (const du of [-3.0, 3.0]) LMK.put(matWhiteClean, cyl(...fPol.P(du, -12.1), 0.1, 3.7, 0.24, 0.24, 8), fid);
-            LMK.put(matPodomoroNavy, box(fPol, 0, -10.0, 4.4, 7.2, 1.05, 0.28), fid);
-            const [flX, flZ] = fPol.P(-10.5, -13.2);
-            LMK.put(gg.mats.matSteelBollard, cyl(flX, flZ, 0.1, 8.2, 0.08, 0.05, 6), -1);
-            LMK.put(spbuRed,         box(frame(flX + 0.6, flZ, 0), 0, 0, 7.3, 1.2, 0.42, 0.06), -1);
-            LMK.put(matWhiteClean,   box(frame(flX + 0.6, flZ, 0), 0, 0, 6.88, 1.2, 0.42, 0.06), -1);
+            const ringEdges = edges(ring, 4);
+            for (const e of ringEdges) {
+              const nB = Math.max(2, Math.floor(e.l / 4.8));
+              for (let k = 0; k <= nB; k++) {
+                LMK.put(matWhiteClean, box(e.fr, (k / nB) * e.l, -0.15, 0.65, 0.44, H - 0.8, 0.46), fid);
+              }
+            }
+            /* True wall-aligned 2-tier terracotta pitched hip roof (exact dominantWallAngle & exact OBB dimensions!) */
+            const fPolRoof = frame(obbPol.boxCx, obbPol.boxCz, obbPol.a);
+            LMK.put(matWhiteClean, box(fPolRoof, 0, 0, H - 0.12, obbPol.len + 1.4, 0.24, obbPol.wid + 1.4), fid);
+            LMK.put(matTerra,      mkCpHipRoof(obbPol.boxCx, obbPol.boxCz, obbPol.a, obbPol.len + 1.75, obbPol.wid + 1.75, H + 0.12, 2.75), fid);
+            LMK.put(matTerra,      mkCpHipRoof(obbPol.boxCx, obbPol.boxCz, obbPol.a, obbPol.len * 0.58, obbPol.wid * 0.56, H + 2.35, 1.85), fid);
+
+            /* Locate the exact northmost wall edge facing Jl. Tanjung Duren Raya (smallest midpoint Z) */
+            let eNorth = ringEdges[0];
+            for (const e of ringEdges) {
+              const mzE = (e.a[1] + e.b[1]) * 0.5, mzBest = (eNorth.a[1] + eNorth.b[1]) * 0.5;
+              if (mzE < mzBest) eNorth = e;
+            }
+            const canW = Math.min(9.6, eNorth.l * 0.72);
+            /* Compute outward normal of eNorth pointing away from building center */
+            const emx = (eNorth.a[0] + eNorth.b[0]) * 0.5, emz = (eNorth.a[1] + eNorth.b[1]) * 0.5;
+            const eAng = Math.atan2(eNorth.b[1] - eNorth.a[1], eNorth.b[0] - eNorth.a[0]);
+            let onx = -Math.sin(eAng), onz = Math.cos(eAng);
+            if (onx * (emx - obbPol.boxCx) + onz * (emz - obbPol.boxCz) < 0) { onx = -onx; onz = -onz; }
+            const fCanP = frame(emx + onx * 2.2, emz + onz * 2.2, Math.atan2(onz, onx) - Math.PI * 0.5);
+            LMK.put(matWhiteClean,   box(fCanP, 0, 0, 3.85, canW, 0.48, 4.4), fid);
+            LMK.put(matPodomoroNavy, box(fCanP, 0, 2.05, 4.32, canW - 0.3, 1.12, 0.30), fid);
+            for (const du of [-canW * 0.38, canW * 0.38]) {
+              LMK.put(matWhiteClean, cyl(...fCanP.P(du, 1.85), -0.15, 4.02, 0.24, 0.24, 8), fid);
+            }
+            /* Official POLSEK TANJUNG DUREN fascia sign mounted FLUSH on the canopy fascia (ZERO floating sign!) */
+            const matPolSign = mkGlowSignMat(512, 96, 'polsekTdSign', (c, w, h) => {
+              c.fillStyle = '#12294a'; c.fillRect(0, 0, w, h);
+              c.fillStyle = '#d4af37'; c.fillRect(0, h - 10, w, 10);
+              c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+              c.font = '900 32px "Helvetica Neue", Arial, sans-serif';
+              c.fillText('POLSEK TANJUNG DUREN', w * 0.5, 40);
+              c.fillStyle = '#ffd54f'; c.font = '700 18px "Helvetica Neue", Arial, sans-serif';
+              c.fillText('POLRES METRO JAKARTA BARAT', w * 0.5, 72);
+            }, 0.24);
+            const gPS = new THREE.PlaneGeometry(canW - 0.6, 1.05);
+            gPS.rotateY(Math.atan2(onx, onz));
+            const [psX, psZ] = fCanP.P(0, 2.25);
+            gPS.translate(psX, 4.88, psZ);
+            const mPS = new THREE.Mesh(gPS, matPolSign);
+            mPS.userData.staticFreeze = true; scene.add(mPS);
+
+            /* Aligned police forecourt apron + patrol cars + flagpole + iron perimeter fence facing Jl. Tanjung Duren Raya */
+            const foreCx = emx + onx * 6.5, foreCz = Math.max(-1086.5, emz + onz * 6.5);
+            const fForeP = frame(foreCx, foreCz, 0);
+            LMK.put(gg.mats.matPavingBlock, box(fForeP, 0, 0, 0.02, 32.0, 0.10, 14.5), -1, { keepMacro: true });
+            for (let k = 0; k < 4; k++) {
+              const pxC = foreCx - 10.5 + k * 4.2, pzC = foreCz - 3.6;
+              if (!isCpRoad(pxC, pzC, 0.8)) addParkedCar(pxC, pzC, Math.PI * 0.5, k, 0.08);
+            }
+            for (let m = 0; m < 6; m++) {
+              const mxC = foreCx + 5.8 + m * 1.1, mzC = foreCz - 3.4;
+              if (!isCpRoad(mxC, mzC, 0.6)) addParkedMoto(mxC, mzC, Math.PI * 0.5, m, 0.08);
+            }
+            LMK.put(matAndesite,  box(frame(foreCx, -1090.2, 0), 0, 0, -0.15, 28.0, 0.85, 0.34), -1, { keepMacro: true });
+            LMK.put(matDarkCharc, box(frame(foreCx, -1090.2, 0), 0, 0,  1.55, 28.0, 0.08, 0.08), -1, { keepMacro: true });
+            const [flX, flZ] = fCanP.P(-canW * 0.65, 5.2);
+            if (!isCpRoad(flX, flZ, 0.8)) {
+              LMK.put(gg.mats.matSteelBollard, cyl(flX, flZ, 0.1, 8.6, 0.08, 0.05, 6), -1, { keepMacro: true });
+              LMK.put(spbuRed,       box(frame(flX + 0.6, flZ, 0), 0, 0, 7.6, 1.25, 0.42, 0.06), -1, { keepMacro: true });
+              LMK.put(matWhiteClean, box(frame(flX + 0.6, flZ, 0), 0, 0, 7.18, 1.25, 0.42, 0.06), -1, { keepMacro: true });
+            }
           });
 
           /* 7F) w521136340: Ruko Komersial Utara Central Park 2 (4 Lantai Modern Arkade) */
@@ -2708,21 +3019,21 @@ export function initCentralPark(ctx) {
             }
           });
 
-          /* 7G) Pos Pemeriksaan Sekuriti & Gerbang Keluar Tambahan (CP1 SE S. Parman, CP2 East Drop-Off, & CP2 North Cashless Exit) */
-          gg.emitMallEntryGateComplex(frame(-3946.0, -824.0, -2.42), {
-            mode: 'checkpoint', carLanes: 1, motoLane: true,
-            canopyLen: 9.5, clearH: 4.35, accentMat: matCpEmerald, withHeightGantry: true,
-          });
-          gg.emitMallEntryGateComplex(frame(-4074.0, -936.5, -2.98), {
-            mode: 'checkpoint', carLanes: 1, motoLane: false,
-            canopyLen: 8.5, clearH: 4.35, accentMat: matCpEmerald, withHeightGantry: false,
-          });
-          gg.emitMallEntryGateComplex(frame(-4116.0, -1034.5, -2.35), {
-            mode: 'exit', carLanes: 2, motoLane: true,
-            canopyLen: 11.5, clearH: 4.35, accentMat: matPodomoroNavy, withHeightGantry: false,
-          });
+          /* 7G) Road-Snapped Security Checkpoints & Cashless Exit (snapped strictly to smoothed ROADS tangents!) */
+          {
+            const s1 = snapRoadFrame(-3946.0, -824.0, -2.42);
+            gg.emitMallEntryGateComplex(frame(s1.x, s1.z, s1.ang + Math.PI * 0.5), {
+              mode: 'checkpoint', carLanes: 1, motoLane: true,
+              canopyLen: Math.max(7.6, s1.hw * 2 + 2.2), clearH: 4.35, accentMat: matCpEmerald, withHeightGantry: true,
+            });
+            const s2 = snapRoadFrame(-4116.0, -1034.5, -2.35);
+            gg.emitMallEntryGateComplex(frame(s2.x, s2.z, s2.ang + Math.PI * 0.5), {
+              mode: 'exit', carLanes: 2, motoLane: true,
+              canopyLen: Math.max(9.6, s2.hw * 2 + 2.6), clearH: 4.35, accentMat: matPodomoroNavy, withHeightGantry: false,
+            });
+          }
 
-          /* 7H) Pembatas Jalan, Pulau Kanalisasi, Water Barrier, Delineator Oranye, & Guardrail Pejalan Kaki S. Parman */
+          /* 7H) Road-Snapped Channelization Islands, Laguna Delineators & S. Parman Guardrails */
           gg.emitRoadDividerStrip([[-3976, -856], [-3992, -867], [-4010, -872], [-4026, -868]], { kind: 'island', wid: 1.8 });
           const lagunaDelin = [];
           for (let k = 0; k <= 12; k++) {
@@ -2734,58 +3045,161 @@ export function initCentralPark(ctx) {
           gg.emitRoadDividerStrip([
             [-3944, -851], [-3972, -878], [-4004, -894], [-4036, -886], [-4057, -862],
           ], { kind: 'guardrail', step: 2.5 });
-          gg.emitRoadDividerStrip([[-4066, -956], [-4064, -972], [-4072, -988]], { kind: 'guardrail', step: 2.5 });
-          gg.emitRoadDividerStrip([[-4042, -948], [-4064, -976], [-4092, -1008], [-4124, -1042]], { kind: 'jersey', step: 2.2 });
-          gg.emitRoadDividerStrip([[-4090, -958], [-4096, -978], [-4108, -998], [-4124, -1016]], { kind: 'delineator', step: 2.3 });
 
-          /* 7I) Lobby Drop-Off Kits (Valet, Metal Detector Security, Wayfinding, 3-Bin Waste, Smoking & Ojol Shelters + Antrean Mobil & Motor) */
-          gg.emitLobbyDropOffKit(frame(-3985.0, -844.0, -0.78), {
-            withSmokingShelter: true, accentMat: matCpEmerald,
-          });
-          for (const aCar of [-0.52, -0.74, -0.96, -1.18]) {
-            const cxC = -4006.0 + Math.cos(aCar) * 33.0;
-            const czC = -823.0 + Math.sin(aCar) * 33.0;
-            addParkedCar(cxC, czC, aCar + Math.PI * 0.5, Math.round(Math.abs(aCar) * 10), 0.05);
+          /* 7I) Unified Arrival Plazas & Lobby Drop-Off Kits (Laguna CP1 + Central Park 2 East Drop-Off + Ojol Bay) */
+          /* Laguna Drop-Off Granite Apron & Valet Kit */
+          {
+            const fLagAp = frame(-3992.0, -848.0, -0.78);
+            LMK.put(gg.mats.matPedGranite, box(fLagAp, 0, 0, 0.02, 34.0, 0.08, 16.0), -1);
+            gg.emitLobbyDropOffKit(frame(-3985.0, -844.0, -0.78), {
+              withSmokingShelter: true, accentMat: matCpEmerald,
+            });
+            for (const aCar of [-0.52, -0.74, -0.96, -1.18]) {
+              const cxC = -4006.0 + Math.cos(aCar) * 33.0;
+              const czC = -823.0 + Math.sin(aCar) * 33.0;
+              addParkedCar(cxC, czC, aCar + Math.PI * 0.5, Math.round(Math.abs(aCar) * 10), 0.05);
+            }
           }
-
-          gg.emitLobbyDropOffKit(frame(-4110.5, -985.5, -0.96), {
-            withSmokingShelter: true, accentMat: matCpEmerald,
-          });
-          for (const [cxC, czC, ca, ci] of [
-            [-4099.5, -974.5, -1.12, 0],
-            [-4105.0, -983.5, -0.98, 1],
-            [-4112.0, -993.5, -0.86, 2],
-          ]) addParkedCar(cxC, czC, ca, ci, 0.05);
-
-          gg.emitLobbyDropOffKit(frame(-4084.5, -956.0, -0.78), {
-            withSecurity: false, withOjolShelter: true, accentMat: matCpEmerald,
-          });
-          for (let m = 0; m < 6; m++) {
-            addParkedMoto(-4081.0 - m * 1.15, -951.8 - m * 1.12, -0.78, m, 0.05);
+          /* Central Park 2 / Neo Soho Continuous Travertine East Arrival Plaza (eliminates raw grass along east arc!) */
+          {
+            const fCp2Plz = frame(-4097.0, -970.0, -0.92);
+            LMK.put(gg.mats.matPedGranite, box(fCp2Plz, 0, 0, 0.02, 56.0, 0.08, 22.0), -1);
+            gg.emitLobbyDropOffKit(frame(-4110.5, -985.5, -0.96), {
+              withSmokingShelter: true, accentMat: matCpEmerald,
+            });
+            for (const [cxC, czC, ca, ci] of [
+              [-4099.5, -974.5, -1.12, 0],
+              [-4105.0, -983.5, -0.98, 1],
+              [-4112.0, -993.5, -0.86, 2],
+            ]) {
+              if (!isCpWater(cxC, czC, 1.0)) addParkedCar(cxC, czC, ca, ci, 0.05);
+            }
+            gg.emitLobbyDropOffKit(frame(-4084.5, -956.0, -0.78), {
+              withSecurity: false, withOjolShelter: true, accentMat: matCpEmerald,
+            });
+            for (let m = 0; m < 6; m++) {
+              const mx = -4081.0 - m * 1.15, mz = -951.8 - m * 1.12;
+              if (!isCpWater(mx, mz, 0.8)) addParkedMoto(mx, mz, -0.78, m, 0.05);
+            }
           }
 
           /* 7J) Back-of-House Mall Loading Docks (CP1 SE Service Yard & CP2 NW Back Loop) */
           gg.emitLoadingDockBay(frame(-3946.0, -648.0, -0.92), { nBays: 3, trucks: 2 });
           gg.emitLoadingDockBay(frame(-4186.0, -1034.0, 0.04), { nBays: 2, trucks: 1 });
 
-          /* 7K) Under-Eco-Skywalk Interstitial Landscaped Pocket Plaza */
+          /* 7K) UNIFIED UNDER-ECO-SKYWALK LANDSCAPED CORRIDOR & ARRIVAL MEDIAN (VERIFIED Apr 2025 Street View step_141!)
+                 Replaces tiny 18x9 m box with continuous curbed medians, V-pier groundcover beds, palms, SOGO/Neo Soho pylons, & walkway! */
           {
-            const fSkyPlz = frame(-4074.0, -880.0, -0.82);
-            LMK.put(gg.mats.matPavingBlock, box(fSkyPlz, 0, 0, 0.02, 18.0, 0.12, 9.0), -1);
-            gg.emitCurbAndDrains(fSkyPlz, -8.8, 8.8,  4.5, 0.04, { style: 'granite', drainOut: 0.35 });
-            gg.emitCurbAndDrains(fSkyPlz, -8.8, 8.8, -4.5, 0.04, { style: 'granite', drainOut: -0.35 });
-            gg.emitFramedPlanter(fSkyPlz, -4.6, 0, 0.12, 6.2, 2.4, { wallH: 0.32, flowers: true });
-            gg.emitFramedPlanter(fSkyPlz,  4.6, 0, 0.12, 6.2, 2.4, { wallH: 0.32, flowers: true });
-            for (const [du, dv] of [[-7.6, 3.2], [7.6, 3.2], [-7.6, -3.2], [7.6, -3.2]]) {
-              addGardenBollard(...fSkyPlz.P(du, dv), 0.14);
+            const fSkyPlz = frame(-4076.0, -882.0, -0.82);
+            /* Full sculpted granite plaza apron spanning the wedge between CP1 North, Eco Skywalk, & CP2 SE terrace */
+            LMK.put(gg.mats.matPedGranite, box(fSkyPlz, 0, 0, 0.02, 42.0, 0.10, 16.5), -1);
+            gg.emitCurbAndDrains(fSkyPlz, -20.5, 20.5,  8.2, 0.04, { style: 'granite', drainOut: 0.35 });
+            gg.emitCurbAndDrains(fSkyPlz, -20.5, 20.5, -8.2, 0.04, { style: 'granite', drainOut: -0.35 });
+            /* 3 continuous curbed tropical median planters hugging Eco Skywalk V-pier columns (step_141!) */
+            for (const [duP, lenP] of [[-12.5, 11.0], [0.0, 11.5], [12.5, 11.0]]) {
+              gg.emitFramedPlanter(fSkyPlz, duP, 0, 0.10, lenP, 4.2, { wallH: 0.38, flowers: true, shrubScale: 1.15 });
+            }
+            for (const duB of [-18.5, -9.0, 0.0, 9.0, 18.5]) {
+              for (const dvB of [-6.8, 6.8]) addGardenBollard(...fSkyPlz.P(duB, dvB), 0.12);
             }
             gg.plantBiodiverseGrove([
-              [...fSkyPlz.P(-4.6, 0), 11, 0.92],
-              [...fSkyPlz.P( 0.0, 0),  3, 0.96],
-              [...fSkyPlz.P( 4.6, 0),  6, 0.90],
-            ], { flowers: true, understoryCount: 2, yShrub: 0.14, rPad: 0.45 });
+              [...fSkyPlz.P(-14.0, 0), 3, 1.02],
+              [...fSkyPlz.P( -8.5, 0), 11, 0.94],
+              [...fSkyPlz.P( -2.0, 0), 3, 1.04],
+              [...fSkyPlz.P(  4.5, 0), 3, 1.00],
+              [...fSkyPlz.P( 11.0, 0), 11, 0.94],
+              [...fSkyPlz.P( 16.0, 0), 3, 0.98],
+            ], { flowers: true, understoryCount: 3, yShrub: 0.18, rPad: 0.45 });
+
+            /* Iconic Tall Green Directory Pylon (SOGO / CGV / Gramedia) & Red Neo SOHO PARKING Directional Sign (VERIFIED step_141!) */
+            const [pyX, pyZ] = fSkyPlz.P(14.5, -6.2);
+            if (!isCpRoad(pyX, pyZ, 0.6)) {
+              const fDirPyl = frame(pyX, pyZ, -0.82);
+              LMK.put(matAndesite,  box(fDirPyl, 0, 0, -0.15, 1.9, 0.65, 0.85), -1);
+              LMK.put(matCpEmerald, box(fDirPyl, 0, 0,  0.50, 1.65, 9.2, 0.46), -1);
+              LMK.put(matWhiteClean,box(fDirPyl, 0, 0,  6.20, 1.68, 3.2, 0.48), -1);
+            }
+            const [rdX, rdZ] = fSkyPlz.P(-16.5, 5.8);
+            if (!isCpRoad(rdX, rdZ, 0.6)) {
+              const fRedPyl = frame(rdX, rdZ, -0.82);
+              LMK.put(matAndesite, box(fRedPyl, 0, 0, -0.15, 1.4, 0.55, 0.65), -1);
+              LMK.put(matTransRed, box(fRedPyl, 0, 0,  0.40, 1.25, 4.6, 0.32), -1);
+            }
+          }
+
+          /* 7L) NEO SOHO / CENTRAL PARK 2 WEST DRIVEWAY: CURVED DARK STACKED-STONE RETAINING WALL,
+                 PODIUM STAIRCASE, WIDE CHECKERBOARD GRANITE SIDEWALK & MEDITERANIA RUKO ANGLED PARKING (VERIFIED step_147!) */
+          {
+            const westWallPts = [
+              [-4178.0, -934.0], [-4192.0, -949.0], [-4204.0, -964.0],
+              [-4214.0, -982.0], [-4220.5, -1001.0], [-4222.5, -1018.0],
+            ];
+            for (let i = 0; i < westWallPts.length - 1; i++) {
+              const a = westWallPts[i], b = westWallPts[i + 1];
+              const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+              if (L < 1) continue;
+              const ang = Math.atan2(dz, dx);
+              const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
+              const fW = frame(mx, mz, ang);
+              /* Wide alternating grey/charcoal tiled granite sidewalk along Neo Soho west flank (+V = east toward mall!) */
+              if (!isCpRoad(mx, mz, 0.25)) {
+                LMK.put(gg.mats.matPedGranite, box(fW, 0,  1.85, 0.06, L + 0.4, 0.16, 3.2), -1);
+                LMK.put(matAndesite,           box(fW, 0,  0.22, 0.12, L + 0.4, 0.18, 0.28), -1);
+                /* Dramatic 2.9 m dark split-face stacked-stone retaining wall supporting Neo Soho elevated terrace (step_147!) */
+                LMK.put(matStackedStn,         box(fW, 0,  3.75, -0.15, L + 0.5, 3.05, 0.92), -1);
+                LMK.put(matAndesite,           box(fW, 0,  3.75,  2.88, L + 0.55, 0.18, 1.04), -1);
+                /* Green cascading hedge strip along top coping of retaining wall */
+                LMK.put(matVineHedge,          box(fW, 0,  4.35,  2.95, L + 0.3, 0.62, 0.72), -1);
+              }
+              /* Opposite west ruko side (-V): paved parking apron + angled front-in car bays (VERIFIED step_147!) */
+              const [pkX, pkZ] = fW.P(0, -6.4);
+              if (!isCpRoad(pkX, pkZ, 0.45)) {
+                LMK.put(gg.mats.matPavingBlock, box(fW, 0, -6.2, 0.02, L + 0.4, 0.08, 6.4), -1);
+                const nBay = Math.max(2, Math.floor(L / 3.4));
+                for (let k = 0; k < nBay; k++) {
+                  const du = -L * 0.40 + (k / Math.max(1, nBay - 1)) * (L * 0.80);
+                  const [cX, cZ] = fW.P(du, -6.6);
+                  if (!isCpRoad(cX, cZ, 0.5) && (i + k) % 4 !== 2) {
+                    addParkedCar(cX, cZ, ang + Math.PI * 0.36, i * 3 + k, 0.06);
+                  }
+                }
+              }
+            }
+            /* Inset concrete staircase climbing from west sidewalk into Neo Soho podium terrace (step_147!) */
+            const fSt = frame(-4204.0, -966.0, Math.atan2(-18, -10));
+            for (let st = 0; st < 8; st++) {
+              LMK.put(matAndesite, box(fSt, -3.2 + st * 0.52, 3.35, 0.18 + st * 0.34, 0.54, 0.34, 2.2), -1);
+            }
+            LMK.put(matDarkCharc, box(fSt, -1.2, 2.28, 1.85, 4.6, 0.08, 0.08), -1);
+          }
+
+          /* 7M) S. PARMAN FRONTAGE LEE KWAN YEW GREEN VINE WALL & CANAL-EDGE PALM STRIP (VERIFIED step_117!)
+                 Eliminates bare grass edge between CP1/CP2 west frontage road and Kali Grogol approaching JPO Central Park! */
+          {
+            const frontPts = [
+              [-3964.0, -860.0], [-3990.0, -888.0], [-4016.0, -914.0], [-4046.0, -942.0],
+            ];
+            for (let i = 0; i < frontPts.length - 1; i++) {
+              const a = frontPts[i], b = frontPts[i + 1];
+              const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+              const ang = Math.atan2(dz, dx);
+              const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
+              const fFr = frame(mx, mz, ang);
+              const [vwX, vwZ] = fFr.P(0, -4.6);
+              if (!isCpRoad(vwX, vwZ, 0.5) && !isCpWater(vwX, vwZ, 0.8)) {
+                /* Lush Lee Kwan Yew cascading vine retaining wall on mall frontage side (step_117!) */
+                LMK.put(matAndesite,  box(fFr, 0, -4.6, -0.15, L, 0.45, 0.65), -1);
+                LMK.put(matVineHedge, box(fFr, 0, -4.6,  0.30, L, 2.25, 0.72), -1);
+              }
+              const [cpX, cpZ] = fFr.P(0, 4.6);
+              if (!isCpRoad(cpX, cpZ, 0.6) && !isCpWater(cpX, cpZ, 1.0)) {
+                gg.plantBiodiverseGrove([[cpX, cpZ, 3, 1.02]], { flowers: true, understoryCount: 2, yShrub: 0.10, rPad: 0.45 });
+              }
+            }
           }
         }
         initSparmanCentralParkCorridor(ctx);
+        initTanjungDurenCanalCorridor(ctx, { addParkedCar, addParkedMoto });
+        initTanjungDurenSelatanPrecinct(ctx, { addParkedCar, addParkedMoto });
       }
 }

@@ -866,7 +866,7 @@ export function initJakselIconicVenues(ctx) {
           (z >= 4532 && z <= 4566) ||
           (z >= 4668 && z <= 4690) ||
           (z >= 4734 && z <= 4755) ||
-          (z >= 4808 && z <= 4851);
+          (z >= 4756 && z <= 4932); // Senayan City east forecourt owned by senayan-gbk-dpr.js + senayan-asia-afrika-corridor.js
         if (skipEntrance) { bwIdx++; continue; }
 
         const bxEdge = asiaAfrikaWestX(z);
@@ -955,13 +955,12 @@ export function initJakselIconicVenues(ctx) {
         putBush(ex, z, 2.3 + (k % 3) * 0.45, 1.35 + (k % 2) * 0.45, 2.6 + (k % 3) * 0.4, k, 0.22, k % 12 === 0);
       }
 
-      /* B4) 3 MODERN JAKARTA GLASS-AND-STEEL BUS STOP SHELTERS + PUBLIC WAYFINDING TOTEMS + CORNER PLAZA! */
-      putBusShelter(-3257.4, 4878.0,  Math.PI * 0.5, 'busSency',   'SENAYAN CITY · JL. ASIA AFRIKA');
+      /* B4) 2 MODERN JAKARTA GLASS-AND-STEEL BUS STOP SHELTERS (Senayan City shelter owned by senayan-asia-afrika-corridor.js!) */
       putBusShelter(-3219.8, 4688.0, -Math.PI * 0.5, 'busPlazaS',  'PLAZA SENAYAN · SENTRAL SENAYAN');
       putBusShelter(-3260.2, 4385.0,  Math.PI * 0.5, 'busSenGolf', 'SENAYAN GOLF · FAIRMONT');
       /* Illuminated Jakarta City Wayfinding Totems + Dual Sorting Bins at Key Pedestrian Crossings */
       for (const [tx, tz, yaw] of [
-        [-3257.2, 4838.0, Math.PI * 0.5], [-3256.8, 4663.0, Math.PI * 0.5],
+        [-3256.8, 4663.0, Math.PI * 0.5],
         [-3256.5, 4526.0, Math.PI * 0.5], [-3264.5, 4240.0, Math.PI * 0.5],
         [-3267.5, 3896.0, Math.PI * 0.25], [-3220.4, 4784.0, -Math.PI * 0.5],
       ]) {
@@ -1001,7 +1000,7 @@ export function initJakselIconicVenues(ctx) {
       let bi = 0;
       for (let z = 4508; z <= 4952; z += 15) {
         const sp = blvdSpecies[bi % blvdSpecies.length];
-        const skipW = (z > 4808 && z < 4852) || (z > 4668 && z < 4694) || (z > 4736 && z < 4760);
+        const skipW = (z >= 4762 && z <= 4932) || (z > 4668 && z < 4694) || (z > 4736 && z < 4760);
         if (!skipW) {
           const wx = z > 4820 ? -3259.5 : -3256.5;
           pushProtTree(wx, z, sp, sp === 3 ? 1.12 : 1.02, 0.85);

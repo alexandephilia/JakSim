@@ -556,3 +556,533 @@ export function put3DStackedText(LMK, lines, wx, yCenter, wz, nx, nz, fid = -1, 
     yCursor -= lineGap;
   }
 }
+
+/**
+ * Curved 3D Extruded Channel Lettering Mounted FLUSH onto a Vertical Cylindrical Fascia
+ * (e.g., Plaza Senayan's curved turquoise rotunda ring at R = 17.0 m).
+ * Each glyph is oriented along its exact radial outward normal and embedded `-embed` m
+ * INTO the curved drum surface so zero floating gaps or tangent-plane overhangs occur.
+ */
+export function put3DTextOnVerticalArc(LMK, mat, text, cx, yBase, cz, radius, centerAngle, charH, depth, fid = -1, opts = {}) {
+  const track = opts.track ?? 0.14;
+  const embed = opts.embed ?? 0.22;
+  const items = [];
+  let totalU = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const fn = _GLYPHS[ch] || _GLYPHS[ch.toUpperCase()];
+    const g = fn ? fn() : { adv: 0.44, shapes: [] };
+    items.push({ u0: totalU, adv: g.adv, shapes: g.shapes });
+    totalU += g.adv + (i < text.length - 1 ? track : 0);
+  }
+  const halfU = totalU * 0.5;
+  const bev = Math.min(depth * 0.09, charH * 0.016);
+  for (const it of items) {
+    const uMid = it.u0 + it.adv * 0.5;
+    const ang = centerAngle - ((uMid - halfU) * charH) / Math.max(2.0, radius);
+    const ux = Math.cos(ang), uz = Math.sin(ang);
+    const gx = cx + ux * radius, gz = cz + uz * radius;
+    const basis = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(uz, 0, -ux),
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(ux, 0, uz)
+    );
+    for (const sh of it.shapes) {
+      const g = new THREE.ExtrudeGeometry(sh, {
+        depth: depth + embed,
+        bevelEnabled: bev > 0.008,
+        bevelThickness: bev,
+        bevelSize: bev,
+        bevelSegments: 1,
+        curveSegments: 3,
+      });
+      g.scale(charH, charH, 1.0);
+      g.translate(-it.adv * 0.5 * charH, 0, -embed);
+      g.applyMatrix4(basis);
+      g.translate(gx, yBase, gz);
+      LMK.put(mat, g, fid);
+    }
+  }
+  return totalU * charH;
+}
+
+function _mkSignBasis(nx, nz) {
+  const nLen = Math.hypot(nx, nz) || 1;
+  const ux = nx / nLen, uz = nz / nLen;
+  return {
+    ux,
+    uz,
+    basis: new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(uz, 0, -ux),
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(ux, 0, uz)
+    ),
+  };
+}
+
+function _extrudePlace(LMK, mat, shape, depth, charH, lx, ly, lz, basis, wx, yBase, wz, fid, curveSeg = 8) {
+  const bev = Math.min(depth * 0.08, charH * 0.015);
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: bev > 0.006,
+    bevelThickness: bev,
+    bevelSize: bev,
+    bevelSegments: 1,
+    curveSegments: curveSeg,
+  });
+  g.scale(charH, charH, 1.0);
+  g.translate(lx * charH, ly * charH, lz);
+  g.applyMatrix4(basis);
+  g.translate(wx, yBase, wz);
+  g.computeVertexNormals();
+  LMK.put(mat, g, fid);
+}
+
+/**
+ * Sculpted 3D SOGO Emblem (Circular Ring + Interior Hourglass Ribbon) + 3D Channel Letters `SOGO`.
+ * Verified against May 2025 Street View at Plaza Senayan North Parapet (`step_49.png`).
+ */
+export function put3DSogoMark(LMK, redMat, railMat, wx, yBase, wz, nx, nz, charH, depth, fid = -1, opts = {}) {
+  const embed = opts.embed ?? 0.24;
+  const track = opts.track ?? 0.14;
+  const { ux, uz, basis } = _mkSignBasis(nx, nz);
+  const embW = 1.08, gap = 0.26;
+  const wordW = measure3DText('SOGO', charH, track) / charH;
+  const totalU = embW + gap + wordW;
+  const xStart = -totalU * 0.5;
+  const embCx = xStart + embW * 0.5;
+
+  // Outer crimson ring with open center counter
+  const ring = new THREE.Shape();
+  ring.absarc(0, 0, 0.52, 0, Math.PI * 2, false);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, 0.37, 0, Math.PI * 2, true);
+  ring.holes.push(hole);
+  _extrudePlace(LMK, redMat, ring, depth + embed, charH, embCx, 0.50, -embed, basis, wx, yBase, wz, fid, 16);
+
+  // Sculpted interior hourglass / ribbon mark (two opposing curved wedges meeting at waist)
+  for (const sgn of [-1, 1]) {
+    const wedge = new THREE.Shape();
+    wedge.moveTo(-0.24, sgn * 0.31);
+    wedge.quadraticCurveTo(0.0, sgn * 0.36, 0.24, sgn * 0.31);
+    wedge.lineTo(0.07, sgn * 0.02);
+    wedge.lineTo(-0.07, sgn * 0.02);
+    wedge.closePath();
+    _extrudePlace(LMK, redMat, wedge, depth + embed * 0.85, charH, embCx, 0.50, -embed * 0.85, basis, wx, yBase, wz, fid, 8);
+  }
+
+  // 3D `SOGO` channel letters shifted right of emblem
+  const wordCenterU = xStart + embW + gap + wordW * 0.5;
+  const tx = wx + uz * (wordCenterU * charH);
+  const tz = wz - ux * (wordCenterU * charH);
+  put3DText(LMK, redMat, 'SOGO', tx, yBase, tz, ux, uz, charH, depth, fid, track, embed, { carrierMat: railMat });
+  return totalU * charH;
+}
+
+/**
+ * Sculpted 3D METRO Emblem (Framed Box + Stylized M) + 3D Channel Letters `METRO`.
+ * Verified against Street View at Plaza Senayan South Wing (`step_16.png`, `step_20.png`).
+ */
+export function put3DMetroMark(LMK, redMat, railMat, wx, yBase, wz, nx, nz, charH, depth, fid = -1, opts = {}) {
+  const embed = opts.embed ?? 0.24;
+  const track = opts.track ?? 0.14;
+  const { ux, uz, basis } = _mkSignBasis(nx, nz);
+  const embW = 1.06, gap = 0.28;
+  const wordW = measure3DText('METRO', charH, track) / charH;
+  const totalU = embW + gap + wordW;
+  const xStart = -totalU * 0.5;
+  const embCx = xStart + embW * 0.5;
+
+  // Hollow square emblem frame with real open interior counter
+  const sq = new THREE.Shape();
+  sq.moveTo(-0.50, -0.50); sq.lineTo(0.50, -0.50); sq.lineTo(0.50, 0.50); sq.lineTo(-0.50, 0.50); sq.closePath();
+  const sqH = new THREE.Path();
+  sqH.moveTo(-0.37, -0.37); sqH.lineTo(-0.37, 0.37); sqH.lineTo(0.37, 0.37); sqH.lineTo(0.37, -0.37); sqH.closePath();
+  sq.holes.push(sqH);
+  _extrudePlace(LMK, redMat, sq, depth + embed, charH, embCx, 0.50, -embed, basis, wx, yBase, wz, fid, 4);
+
+  // Stylized bold 3D `M` centered inside the square frame
+  const ex = wx + uz * (embCx * charH);
+  const ez = wz - ux * (embCx * charH);
+  put3DText(LMK, redMat, 'M', ex, yBase + charH * 0.19, ez, ux, uz, charH * 0.62, depth, fid, 0.08, embed * 0.9);
+
+  // 3D `METRO` channel letters shifted right of emblem
+  const wordCenterU = xStart + embW + gap + wordW * 0.5;
+  const tx = wx + uz * (wordCenterU * charH);
+  const tz = wz - ux * (wordCenterU * charH);
+  put3DText(LMK, redMat, 'METRO', tx, yBase, tz, ux, uz, charH, depth, fid, track, embed, { carrierMat: railMat });
+  return totalU * charH;
+}
+
+/**
+ * Helper: Build a smooth classical calligraphic serif curve shape (e.g. Trajan/Times `S`, `C`)
+ * by sampling a 2D spine curve with modulated calligraphic stroke half-width `hwFn(t)`
+ * so the resulting polygon is guaranteed CCW, non-self-intersecting, and 100% genuine serif!
+ */
+function _ribbonShape(spinePts, hwFn, flareStart = 0, flareEnd = 0) {
+  const n = spinePts.length;
+  const left = [], right = [];
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const p = spinePts[i];
+    const pPrev = spinePts[Math.max(0, i - 1)];
+    const pNext = spinePts[Math.min(n - 1, i + 1)];
+    const dx = pNext[0] - pPrev[0], dy = pNext[1] - pPrev[1];
+    const L = Math.hypot(dx, dy) || 1;
+    const nx = -dy / L, ny = dx / L;
+    let hw = hwFn(t);
+    if (i === 0 && flareStart) hw += flareStart;
+    if (i === n - 1 && flareEnd) hw += flareEnd;
+    left.push(new THREE.Vector2(p[0] + nx * hw, p[1] + ny * hw));
+    right.push(new THREE.Vector2(p[0] - nx * hw, p[1] - ny * hw));
+  }
+  const poly = [...left, ...right.reverse()];
+  if (THREE.ShapeUtils.isClockWise(poly)) poly.reverse();
+  return new THREE.Shape(poly);
+}
+
+/**
+ * Hand-crafted Classical Flared Serif Glyphs for the real Senayan City architectural wordmark
+ * (`S` giant drop-cap, small-caps `ENAYAN`, tall `C`, small-caps `ITY` — 1:1 Photo verified!).
+ */
+function _scSerifGlyph(ch) {
+  const mkS = (pts, holes = []) => {
+    const v = pts.map(([x, y]) => new THREE.Vector2(x, y));
+    if (THREE.ShapeUtils.isClockWise(v)) v.reverse();
+    const s = new THREE.Shape(v);
+    for (const h of holes) {
+      const hv = h.map(([x, y]) => new THREE.Vector2(x, y));
+      if (!THREE.ShapeUtils.isClockWise(hv)) hv.reverse();
+      s.holes.push(new THREE.Path(hv));
+    }
+    return s;
+  };
+  if (ch === 'S') {
+    // Dramatic giant classical serif `S` (y = -0.14..1.34) with sweeping S-spine & flared terminals
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.84, 1.12, 0),
+      new THREE.Vector3(0.72, 1.28, 0),
+      new THREE.Vector3(0.42, 1.32, 0),
+      new THREE.Vector3(0.16, 1.18, 0),
+      new THREE.Vector3(0.14, 0.92, 0),
+      new THREE.Vector3(0.38, 0.68, 0),
+      new THREE.Vector3(0.70, 0.44, 0),
+      new THREE.Vector3(0.86, 0.18, 0),
+      new THREE.Vector3(0.74, -0.06, 0),
+      new THREE.Vector3(0.42, -0.12, 0),
+      new THREE.Vector3(0.10, -0.02, 0),
+    ]);
+    const pts = curve.getPoints(26).map((p) => [p.x, p.y]);
+    const body = _ribbonShape(pts, (t) => {
+      // Calligraphic weight: thick central diagonal spine, graceful thinner top/bottom bends
+      const mid = Math.exp(-Math.pow((t - 0.50) / 0.24, 2));
+      return 0.056 + 0.052 * mid;
+    }, 0.028, 0.032);
+    // Classical upper-right & lower-left triangular serif ears
+    const topEar = mkS([[0.76, 1.00], [0.92, 1.00], [0.90, 1.33], [0.76, 1.24]]);
+    const botEar = mkS([[0.04, -0.12], [0.18, -0.04], [0.18, 0.20], [0.04, 0.16]]);
+    return { adv: 0.96, shapes: [body, topEar, botEar] };
+  }
+  if (ch === 'C') {
+    // Tall classical flared serif `C` (y = -0.06..1.10)
+    const pts = [];
+    for (let i = 0; i <= 22; i++) {
+      const t = i / 22;
+      const a = 0.58 + t * (Math.PI * 2 - 1.20); // top-right -> top -> left -> bottom -> bottom-right
+      pts.push([0.52 + Math.cos(a) * 0.41, 0.52 + Math.sin(a) * 0.52]);
+    }
+    const body = _ribbonShape(pts, (t) => {
+      const back = Math.exp(-Math.pow((t - 0.50) / 0.26, 2));
+      return 0.048 + 0.056 * back;
+    }, 0.022, 0.016);
+    const topEar = mkS([[0.78, 0.78], [0.92, 0.80], [0.89, 1.08], [0.77, 1.00]]);
+    return { adv: 0.90, shapes: [body, topEar] };
+  }
+  if (ch === 'E') {
+    return {
+      adv: 0.68,
+      shapes: [mkS([
+        [0.00, 0.00], [0.64, 0.00], [0.66, 0.18], [0.58, 0.18], [0.54, 0.09], [0.22, 0.09],
+        [0.22, 0.38], [0.50, 0.38], [0.53, 0.32], [0.58, 0.32], [0.58, 0.52], [0.53, 0.52],
+        [0.50, 0.46], [0.22, 0.46], [0.22, 0.75], [0.54, 0.75], [0.58, 0.66], [0.65, 0.66],
+        [0.63, 0.84], [0.00, 0.84], [0.00, 0.77], [0.08, 0.74], [0.08, 0.10], [0.00, 0.07],
+      ])],
+    };
+  }
+  if (ch === 'N') {
+    return {
+      adv: 0.80,
+      shapes: [mkS([
+        [0.00, 0.00], [0.26, 0.00], [0.26, 0.06], [0.18, 0.09], [0.18, 0.62], [0.64, 0.00],
+        [0.74, 0.00], [0.74, 0.75], [0.80, 0.78], [0.80, 0.84], [0.56, 0.84], [0.56, 0.78],
+        [0.64, 0.75], [0.64, 0.24], [0.20, 0.84], [0.00, 0.84], [0.00, 0.78], [0.08, 0.75],
+        [0.08, 0.09], [0.00, 0.06],
+      ])],
+    };
+  }
+  if (ch === 'A') {
+    return {
+      adv: 0.80,
+      shapes: [mkS([
+        [0.00, 0.00], [0.26, 0.00], [0.26, 0.06], [0.19, 0.09], [0.27, 0.27], [0.52, 0.27],
+        [0.59, 0.09], [0.52, 0.06], [0.52, 0.00], [0.80, 0.00], [0.80, 0.06], [0.72, 0.09],
+        [0.44, 0.85], [0.37, 0.85], [0.08, 0.09], [0.00, 0.06],
+      ], [[[0.30, 0.35], [0.49, 0.35], [0.395, 0.64]]])],
+    };
+  }
+  if (ch === 'Y') {
+    return {
+      adv: 0.76,
+      shapes: [mkS([
+        [0.24, 0.00], [0.52, 0.00], [0.52, 0.06], [0.45, 0.09], [0.45, 0.38], [0.69, 0.75],
+        [0.76, 0.78], [0.76, 0.84], [0.52, 0.84], [0.52, 0.78], [0.59, 0.75], [0.40, 0.46],
+        [0.21, 0.75], [0.28, 0.78], [0.28, 0.84], [0.00, 0.84], [0.00, 0.78], [0.07, 0.75],
+        [0.31, 0.38], [0.31, 0.09], [0.24, 0.06],
+      ])],
+    };
+  }
+  if (ch === 'I') {
+    return {
+      adv: 0.36,
+      shapes: [mkS([
+        [0.04, 0.00], [0.32, 0.00], [0.32, 0.06], [0.24, 0.09], [0.24, 0.71],
+        [0.32, 0.74], [0.32, 0.80], [0.04, 0.80], [0.04, 0.74], [0.12, 0.71],
+        [0.12, 0.09], [0.04, 0.06],
+      ])],
+    };
+  }
+  if (ch === 'T') {
+    return {
+      adv: 0.70,
+      shapes: [mkS([
+        [0.21, 0.00], [0.49, 0.00], [0.49, 0.06], [0.42, 0.09], [0.42, 0.71], [0.59, 0.71],
+        [0.64, 0.62], [0.70, 0.62], [0.68, 0.80], [0.02, 0.80], [0.00, 0.62], [0.06, 0.62],
+        [0.11, 0.71], [0.28, 0.71], [0.28, 0.09], [0.21, 0.06],
+      ])],
+    };
+  }
+  return { adv: 0.34, shapes: [] };
+}
+
+/**
+ * 1:1 Real Sculpted 3D SENAYAN CITY Architectural Mark (verified against close-up photos!):
+ * - Far Left: Agung Podomoro Land (`APL`) rounded-square royal-blue bezel + recessed white plate +
+ *   sculpted 3D brushed-silver diagonal S-ribbon + two royal-blue dots + 3D blue `A P L` letters underneath
+ * - Brushed-silver vertical divider bar `|`
+ * - Classical flared-serif 3D `S E N A Y A N   C I T Y` wordmark in deep metallic charcoal-indigo
+ *   (giant flared drop-cap `S`, small-caps `ENAYAN`, tall `C`, small-caps `ITY`)
+ * - Iconic sculpted 3D lime-gold calligraphic infinity / figure-8 ribbon loop (`TubeGeometry`)
+ *   weaving above `AN`, crossing `N`, and sweeping gracefully around `C`
+ * - Twin bright brushed-silver horizontal structural carrier rails bolted into host curtain-wall mullions!
+ */
+export function put3DSenayanCityMark(LMK, letterMat, blueMat, silverMat, railMat, wx, yBase, wz, nx, nz, charH, depth, fid = -1, opts = {}) {
+  const embed = opts.embed ?? 0.38;
+  const track = opts.track ?? 0.10;
+  const ribbonMat = opts.ribbonMat || letterMat;
+  const { ux, uz, basis } = _mkSignBasis(nx, nz);
+
+  // Measure exact serif wordmark advance & locate `N` (end of SENAYAN) and `C` (start of CITY) for infinity loop
+  const chars = [...'SENAYAN CITY'];
+  const laid = [];
+  let wordU = 0;
+  let uN = 0, uC = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const g = ch === ' ' ? { adv: 0.42, shapes: [] } : _scSerifGlyph(ch);
+    if (i === 6) uN = wordU + g.adv * 0.5; // second `N` of SENAYAN
+    if (i === 8) uC = wordU + g.adv * 0.5; // `C` of CITY
+    laid.push({ ch, u0: wordU, adv: g.adv, shapes: g.shapes });
+    wordU += g.adv + (i < chars.length - 1 ? track : 0);
+  }
+
+  const embW = 1.06, barGap = 0.52;
+  const totalU = embW + barGap + wordU;
+  const xStart = -totalU * 0.5;
+  const embCx = xStart + embW * 0.5;
+  const wordX0 = xStart + embW + barGap;
+
+  // 1) AGUNG PODOMORO LAND (`APL`) ROUNDED-SQUARE ROYAL-BLUE BEZEL + WHITE PLATE + SILVER DIAGONAL RIBBON + 2 BLUE DOTS + `APL`
+  const mkRoundRect = (hs, r) => {
+    const s = new THREE.Shape();
+    s.moveTo(-hs + r, -hs);
+    s.lineTo(hs - r, -hs); s.quadraticCurveTo(hs, -hs, hs, -hs + r);
+    s.lineTo(hs, hs - r);  s.quadraticCurveTo(hs, hs, hs - r, hs);
+    s.lineTo(-hs + r, hs); s.quadraticCurveTo(-hs, hs, -hs, hs - r);
+    s.lineTo(-hs, -hs + r); s.quadraticCurveTo(-hs, -hs, -hs + r, -hs);
+    return s;
+  };
+  const aplCy = 0.62;
+  // White recessed backing plate inside APL square
+  _extrudePlace(LMK, silverMat, mkRoundRect(0.41, 0.12), depth * 0.62 + embed, charH, embCx, aplCy, -embed, basis, wx, yBase, wz, fid, 6);
+  // Thick rounded-square royal-blue outer frame with open interior counter
+  const aplFrame = mkRoundRect(0.47, 0.16);
+  const aplHole = new THREE.Path();
+  const hi = 0.34, ri = 0.08;
+  aplHole.moveTo(-hi + ri, -hi);
+  aplHole.lineTo(-hi, -hi + ri); aplHole.lineTo(-hi, hi - ri); aplHole.lineTo(-hi + ri, hi);
+  aplHole.lineTo(hi - ri, hi);   aplHole.lineTo(hi, hi - ri);  aplHole.lineTo(hi, -hi + ri);
+  aplHole.lineTo(hi - ri, -hi);  aplHole.closePath();
+  aplFrame.holes.push(aplHole);
+  _extrudePlace(LMK, blueMat, aplFrame, depth * 1.02 + embed, charH, embCx, aplCy, -embed, basis, wx, yBase, wz, fid, 8);
+
+  // Sculpted 3D brushed-silver diagonal S-wave ribbon inside APL emblem (`top-left -> bottom-right`)
+  const aplWavePts = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.26,  0.22, 0),
+    new THREE.Vector3(-0.10,  0.18, 0),
+    new THREE.Vector3( 0.00,  0.00, 0),
+    new THREE.Vector3( 0.10, -0.18, 0),
+    new THREE.Vector3( 0.26, -0.22, 0),
+  ]).getPoints(14).map((p) => [p.x, p.y]);
+  _extrudePlace(LMK, silverMat, _ribbonShape(aplWavePts, () => 0.068), depth * 0.96 + embed * 0.6, charH, embCx, aplCy, -embed * 0.6, basis, wx, yBase, wz, fid, 4);
+
+  // Two royal-blue 3D discs tucked into upper-right & lower-left pockets of APL emblem
+  for (const [dx, dy] of [[0.18, 0.17], [-0.18, -0.17]]) {
+    const dot = new THREE.Shape();
+    dot.absarc(dx, dy, 0.095, 0, Math.PI * 2, false);
+    _extrudePlace(LMK, blueMat, dot, depth * 1.04 + embed * 0.5, charH, embCx, aplCy, -embed * 0.5, basis, wx, yBase, wz, fid, 10);
+  }
+  // Crisp 3D royal-blue `A P L` letters centered directly under the APL square (`y = -0.12`)
+  const aplLx = wx + uz * (embCx * charH);
+  const aplLz = wz - ux * (embCx * charH);
+  put3DText(LMK, blueMat, 'APL', aplLx, yBase - charH * 0.14, aplLz, ux, uz, charH * 0.25, depth * 0.85, fid, 0.34, embed * 0.75);
+
+  // 2) Thin brushed-silver vertical divider bar `|`
+  const barU = xStart + embW + barGap * 0.45;
+  const barG = new THREE.BoxGeometry(charH * 0.068, charH * 1.48, depth * 0.95 + embed);
+  barG.translate(barU * charH, 0.56 * charH, (depth * 0.95 - embed) * 0.5);
+  barG.applyMatrix4(basis);
+  barG.translate(wx, yBase, wz);
+  LMK.put(silverMat, barG, fid);
+
+  // 3) Classical Flared-Serif 3D `SENAYAN CITY` letters in deep metallic charcoal-indigo!
+  for (const it of laid) {
+    for (const sh of it.shapes) {
+      _extrudePlace(LMK, letterMat, sh, depth + embed, charH, wordX0 + it.u0, 0.0, -embed, basis, wx, yBase, wz, fid, 5);
+    }
+  }
+
+  // 4) ICONIC SCULPTED 3D LIME-GOLD CALLIGRAPHIC INFINITY / FIGURE-8 RIBBON (`∞`) WEAVING `AN` & `C` (1:1 Photo 3!)
+  // True X-crossing figure-8: upper-left teardrop tilted above `A/N`, pinching through crossing at upper-right of `N`,
+  // swooping down-right under bottom of `C`, climbing up along right opening of `C`, arching over top of `C`, and re-entering crossing!
+  {
+    const nxU = wordX0 + uN;
+    const cxU = wordX0 + uC;
+    const loopPts = [
+      [nxU + 0.14,  0.78, 0.14], // X-crossing (front pass heading up-left)
+      [nxU - 0.30,  0.98, 0.10], // lower-left flank of upper teardrop
+      [nxU - 0.54,  1.32, 0.08], // left bulge of upper teardrop above `A`
+      [nxU - 0.24,  1.48, 0.08], // crown of upper teardrop
+      [nxU + 0.08,  1.24, 0.09], // right flank descending toward crossing
+      [nxU + 0.14,  0.74, 0.06], // X-crossing (rear pass diving down-right across `N`)
+      [nxU + 0.44,  0.22, 0.10], // swooping down-right toward bottom-left of `C`
+      [cxU - 0.04, -0.14, 0.12], // sweeping low underneath `C`
+      [cxU + 0.38, -0.02, 0.13], // curving up around bottom-right of `C`
+      [cxU + 0.50,  0.48, 0.13], // rising along right opening of `C`
+      [cxU + 0.26,  0.94, 0.12], // arching over top-right of `C`
+      [cxU - 0.26,  0.96, 0.12], // gliding left across top of `C` back into X-crossing
+    ].map(([u, v, zOff]) => new THREE.Vector3(u * charH, v * charH, depth + zOff * charH * 0.24));
+    const infCurve = new THREE.CatmullRomCurve3(loopPts, true, 'centripetal', 0.5);
+    const gInf = new THREE.TubeGeometry(infCurve, 64, Math.max(0.062, charH * 0.052), 8, true);
+    // Flatten slightly along normal Z for crisp metallic calligraphic ribbon silhouette, then orient into world wall basis
+    gInf.scale(1.0, 1.0, 0.56);
+    gInf.applyMatrix4(basis);
+    gInf.translate(wx, yBase, wz);
+    gInf.computeVertexNormals();
+    LMK.put(ribbonMat, gInf, fid);
+  }
+
+  // 5) Twin bright brushed-silver horizontal structural carrier rails + mullion anchor standoffs cleanly behind letters (1:1 Photo 3!)
+  if (railMat) {
+    const railW = (totalU + 0.48) * charH;
+    const railH = Math.max(0.16, charH * 0.088);
+    const railDepth = Math.max(0.18, embed * 0.62);
+    for (const yf of [0.24, 0.74]) {
+      const rG = new THREE.BoxGeometry(railW, railH, railDepth);
+      rG.translate(0, yf * charH, -railDepth * 0.5 - 0.02);
+      rG.applyMatrix4(basis);
+      rG.translate(wx, yBase, wz);
+      LMK.put(railMat, rG, fid);
+    }
+    const nSt = Math.max(6, Math.round(railW / 2.6));
+    for (let k = 0; k < nSt; k++) {
+      const sx = -railW * 0.47 + (k / (nSt - 1)) * railW * 0.94;
+      const stDepth = embed + 0.28;
+      const stG = new THREE.BoxGeometry(Math.max(0.12, charH * 0.042), charH * 0.58, stDepth);
+      stG.translate(sx, 0.49 * charH, -stDepth * 0.5 - 0.04);
+      stG.applyMatrix4(basis);
+      stG.translate(wx, yBase, wz);
+      LMK.put(railMat, stG, fid);
+    }
+  }
+  return totalU * charH;
+}
+
+/**
+ * Sculpted 3D SCTV Mark (Orbital Blue + Orange Broadcast Arc Emblem + Bold 3D `SCTV` Channel Letters).
+ * Verified against Street View (`step_51.png`) on SCTV Tower Senayan City.
+ */
+export function put3DSctvMark(LMK, whiteMat, blueMat, orangeMat, railMat, wx, yBase, wz, nx, nz, charH, depth, fid = -1, opts = {}) {
+  const embed = opts.embed ?? 0.34;
+  const track = opts.track ?? 0.14;
+  const { ux, uz, basis } = _mkSignBasis(nx, nz);
+  const embW = 1.15, gap = 0.26;
+  const wordW = measure3DText('SCTV', charH, track) / charH;
+  const totalU = embW + gap + wordW;
+  const xStart = -totalU * 0.5;
+  const embCx = xStart + embW * 0.5;
+
+  // Blue outer orbital ring (left-top crescent)
+  const blueArc = new THREE.Shape();
+  blueArc.absarc(0, 0, 0.54, 0, Math.PI * 2, false);
+  const bHole = new THREE.Path();
+  bHole.absarc(0.08, -0.05, 0.36, 0, Math.PI * 2, true);
+  blueArc.holes.push(bHole);
+  _extrudePlace(LMK, blueMat, blueArc, depth + embed, charH, embCx, 0.50, -embed, basis, wx, yBase, wz, fid, 16);
+
+  // Orange inner broadcast sphere/swoosh core
+  const orgCore = new THREE.Shape();
+  orgCore.absarc(0.08, -0.04, 0.25, 0, Math.PI * 2, false);
+  _extrudePlace(LMK, orangeMat, orgCore, depth * 1.12 + embed * 0.7, charH, embCx, 0.50, -embed * 0.7, basis, wx, yBase, wz, fid, 14);
+
+  // Bold 3D `SCTV` channel letters
+  const wordCenterU = xStart + embW + gap + wordW * 0.5;
+  const tx = wx + uz * (wordCenterU * charH);
+  const tz = wz - ux * (wordCenterU * charH);
+  put3DText(LMK, whiteMat, 'SCTV', tx, yBase, tz, ux, uz, charH, depth, fid, track, embed, { carrierMat: railMat });
+  return totalU * charH;
+}
+
+/**
+ * Sculpted 3D Panin Bank Mark (Stylized Peak/Triangle Emblem + Crisp 3D `PANIN` Channel Letters).
+ * Verified against Street View (`step_32.png` top-right on Panin Tower Senayan City).
+ */
+export function put3DPaninMark(LMK, whiteMat, blueMat, railMat, wx, yBase, wz, nx, nz, charH, depth, fid = -1, opts = {}) {
+  const embed = opts.embed ?? 0.34;
+  const track = opts.track ?? 0.14;
+  const { ux, uz, basis } = _mkSignBasis(nx, nz);
+  const embW = 1.10, gap = 0.28;
+  const wordW = measure3DText('PANIN', charH, track) / charH;
+  const totalU = embW + gap + wordW;
+  const xStart = -totalU * 0.5;
+  const embCx = xStart + embW * 0.5;
+
+  // Blue geometric peak/triangle shield with open triangular interior counter
+  const tri = new THREE.Shape();
+  tri.moveTo(-0.52, -0.44); tri.lineTo(0.52, -0.44); tri.lineTo(0.0, 0.52); tri.closePath();
+  const triH = new THREE.Path();
+  triH.moveTo(-0.24, -0.26); triH.lineTo(0.0, 0.22); triH.lineTo(0.24, -0.26); triH.closePath();
+  tri.holes.push(triH);
+  _extrudePlace(LMK, blueMat, tri, depth + embed, charH, embCx, 0.48, -embed, basis, wx, yBase, wz, fid, 4);
+
+  // White inner chevron peak bar
+  const chev = new THREE.Shape();
+  chev.moveTo(-0.18, -0.24); chev.lineTo(0.18, -0.24); chev.lineTo(0.0, 0.08); chev.closePath();
+  _extrudePlace(LMK, whiteMat, chev, depth * 0.95 + embed * 0.7, charH, embCx, 0.48, -embed * 0.7, basis, wx, yBase, wz, fid, 4);
+
+  // Crisp 3D `PANIN` channel letters
+  const wordCenterU = xStart + embW + gap + wordW * 0.5;
+  const tx = wx + uz * (wordCenterU * charH);
+  const tz = wz - ux * (wordCenterU * charH);
+  put3DText(LMK, whiteMat, 'PANIN', tx, yBase, tz, ux, uz, charH, depth, fid, track, embed, { carrierMat: railMat });
+  return totalU * charH;
+}

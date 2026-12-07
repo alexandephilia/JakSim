@@ -315,6 +315,7 @@ export function initKolongTolAndGates(ctx, shared) {
     const fd = FLY_DECKS[fi];
     if (!fd || !fd.pl || fd.pl.L < 22) continue;
     const rdObj = ROADS.find(x => x.r.id === fd.id);
+    if (rdObj && rdObj.r.bk === 'tol_merak') continue; // Tol Jakarta–Merak adalah tanggul beton solid, bukan flyover berkolong!
     const cls = rdObj ? (rdObj.r.c || '') : '';
     const isTolOrMajor = /^(motorway|trunk|primary|busway)/.test(cls);
     if (!isTolOrMajor) continue;

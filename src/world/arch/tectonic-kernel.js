@@ -333,6 +333,37 @@ export function dominantWallAngle(ring) {
   return Math.hypot(sx, sz) > 1e-4 ? Math.atan2(sz, sx) * 0.25 : 0;
 }
 
+/**
+ * Compute the exact wall-aligned OBB of a polygon ring using `dominantWallAngle`
+ * (zero PCA diagonal drift on L/T/trapezoidal footprints!).
+ */
+export function computeWallAlignedOBB(ring) {
+  const [cx, cz] = ringCentroid(ring);
+  const a = dominantWallAngle(ring);
+  const ux = Math.cos(a), uz = Math.sin(a);
+  const vx = -uz, vz = ux;
+  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  for (let i = 0; i < ring.length; i++) {
+    const rx = ring[i][0] - cx, rz = ring[i][1] - cz;
+    const du = rx * ux + rz * uz, dv = rx * vx + rz * vz;
+    if (du < u0) u0 = du;
+    if (du > u1) u1 = du;
+    if (dv < v0) v0 = dv;
+    if (dv > v1) v1 = dv;
+  }
+  const um = (u0 + u1) * 0.5, vm = (v0 + v1) * 0.5;
+  const boxCx = cx + ux * um + vx * vm;
+  const boxCz = cz + uz * um + vz * vm;
+  return {
+    cx, cz, boxCx, boxCz, a,
+    u: [ux, uz], v: [vx, vz],
+    u0, u1, v0, v1,
+    len: Math.max(0.1, u1 - u0),
+    wid: Math.max(0.1, v1 - v0),
+    P: (du, dv) => [cx + ux * du + vx * dv, cz + uz * du + vz * dv],
+  };
+}
+
 export function distToRingBoundary(x, z, ring, holes = null) {
   let minD = 1e9;
   const scan = (rg) => {
@@ -349,6 +380,54 @@ export function distToRingBoundary(x, z, ring, holes = null) {
     for (let h = 0; h < holes.length; h++) scan(holes[h]);
   }
   return minD;
+}
+
+/** Project a polygon ring into local `(u, v)` coordinates around `(cx, cz)`. */
+function projectRingUV(ring, cx, cz, ux, uz, vx, vz) {
+  const out = new Array(ring.length);
+  for (let i = 0; i < ring.length; i++) {
+    const rx = ring[i][0] - cx;
+    const rz = ring[i][1] - cz;
+    out[i] = [rx * ux + rz * uz, rx * vx + rz * vz];
+  }
+  return out;
+}
+
+/** Exact Liang-Barsky check: does segment `(ax, az)->(bx, bz)` enter the open box `(minU, maxU) x (minV, maxV)`? */
+function segEntersOpenRectUV(au, av, bu, bv, minU, maxU, minV, maxV) {
+  const du = bu - au;
+  const dv = bv - av;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p, q) => {
+    if (Math.abs(p) < 1e-12) return q > 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r >= t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r <= t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  if (!clip(-du, au - minU)) return false;
+  if (!clip(du, maxU - au)) return false;
+  if (!clip(-dv, av - minV)) return false;
+  if (!clip(dv, maxV - av)) return false;
+  return t0 < t1 - 1e-6;
+}
+
+/** True iff none of the UV ring edges penetrate the interior of `[minU, maxU] x [minV, maxV]`. */
+function ringEdgesClearRectUV(uvRing, minU, maxU, minV, maxV) {
+  const eps = 1e-4;
+  const u0 = minU + eps, u1 = maxU - eps, v0 = minV + eps, v1 = maxV - eps;
+  if (u0 >= u1 || v0 >= v1) return true;
+  for (let i = 0, n = uvRing.length; i < n; i++) {
+    const a = uvRing[i], b = uvRing[(i + 1) % n];
+    if (segEntersOpenRectUV(a[0], a[1], b[0], b[1], u0, u1, v0, v1)) return false;
+  }
+  return true;
 }
 
 /**
@@ -373,11 +452,12 @@ export function safeRoofBox(ring, opts = {}) {
   const ux = ca, uz = sa, vx = -sa, vz = ca;
   const P = (du, dv) => [cx + ux * du + vx * dv, cz + uz * du + vz * dv];
 
+  const uvOuter = projectRingUV(ring, cx, cz, ux, uz, vx, vz);
+  const uvHoles = holes && holes.length ? holes.map(h => projectRingUV(h, cx, cz, ux, uz, vx, vz)) : [];
+
   let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-  for (let i = 0; i < ring.length; i++) {
-    const rx = ring[i][0] - cx, rz = ring[i][1] - cz;
-    const du = rx * ux + rz * uz;
-    const dv = rx * vx + rz * vz;
+  for (let i = 0; i < uvOuter.length; i++) {
+    const du = uvOuter[i][0], dv = uvOuter[i][1];
     if (du < u0) u0 = du; if (du > u1) u1 = du;
     if (dv < v0) v0 = dv; if (dv > v1) v1 = dv;
   }
@@ -411,15 +491,12 @@ export function safeRoofBox(ring, opts = {}) {
 
   const boxFits = (cu, cv, hw, hd) => {
     const chkW = hw + margin, chkD = hd + margin;
-    const pts = [
-      [cu - chkW, cv - chkD], [cu + chkW, cv - chkD],
-      [cu + chkW, cv + chkD], [cu - chkW, cv + chkD],
-      [cu, cv - chkD], [cu, cv + chkD],
-      [cu - chkW, cv], [cu + chkW, cv],
-    ];
-    for (let i = 0; i < pts.length; i++) {
-      const [wx, wz] = P(pts[i][0], pts[i][1]);
-      if (!isInside(wx, wz)) return false;
+    const [cxW, czW] = P(cu, cv);
+    if (!isInside(cxW, czW)) return false;
+    const minU = cu - chkW, maxU = cu + chkW, minV = cv - chkD, maxV = cv + chkD;
+    if (!ringEdgesClearRectUV(uvOuter, minU, maxU, minV, maxV)) return false;
+    for (let h = 0; h < uvHoles.length; h++) {
+      if (!ringEdgesClearRectUV(uvHoles[h], minU, maxU, minV, maxV)) return false;
     }
     return true;
   };
@@ -439,6 +516,149 @@ export function safeRoofBox(ring, opts = {}) {
   if (!boxFits(bestU, bestV, hw, hd) || hw * 2 < minW || hd * 2 < minD) return null;
   const [wx, wz] = P(bestU, bestV);
   return { cx: wx, cz: wz, cu: bestU, cv: bestV, pw: hw * 2, pd: hd * 2, ang, ux, uz, vx, vz, fr: { u: [ux, uz], v: [vx, vz], P, ry: -ang } };
+}
+
+/**
+ * Wall-aligned rooftop placement solver using `dominantWallAngle`, exact Liang-Barsky polygon
+ * containment (zero concave notch / courtyard bleed), exact `(u, v)` OBB collision checks, and
+ * structured perimeter-inset service/terrace slots instead of blind random bounding-box scatter.
+ */
+export function createRoofPlacer(top, holes = null, machRing = null, inRingFn = null, hs = null, minMargin = 1.8) {
+  const inRing = inRingFn || pointInRing;
+  const holeList = holes && holes.length ? holes : [];
+  const hashFn = hs || (k => { const x = Math.sin(k * 127.1) * 43758.5453; return x - Math.floor(x); });
+  const ang = dominantWallAngle(top);
+  const oa = -ang;
+  const ca = Math.cos(oa), sa = Math.sin(oa);
+  const ux = Math.cos(ang), uz = Math.sin(ang);
+  const vx = -Math.sin(ang), vz = Math.cos(ang);
+  const [rcx, rcz] = ringCentroid(top);
+  const P = (du, dv) => [rcx + ux * du + vx * dv, rcz + uz * du + vz * dv];
+  const toUV = (wx, wz) => {
+    const rx = wx - rcx, rz = wz - rcz;
+    return [rx * ux + rz * uz, rx * vx + rz * vz];
+  };
+
+  const uvOuter = projectRingUV(top, rcx, rcz, ux, uz, vx, vz);
+  const uvHoles = holeList.map(h => projectRingUV(h, rcx, rcz, ux, uz, vx, vz));
+  const uvMach = machRing && machRing.length >= 3 ? projectRingUV(machRing, rcx, rcz, ux, uz, vx, vz) : null;
+
+  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  for (let i = 0; i < uvOuter.length; i++) {
+    const du = uvOuter[i][0], dv = uvOuter[i][1];
+    if (du < u0) u0 = du; if (du > u1) u1 = du;
+    if (dv < v0) v0 = dv; if (dv > v1) v1 = dv;
+  }
+  const uLen = u1 - u0;
+  const vLen = v1 - v0;
+  const usedBoxes = [];
+  const inMach = (x, z) => machRing && inRing(x, z, machRing);
+
+  const fitRect = (x, z, hw, hd, avoidMach = true, margin = minMargin) => {
+    if (!inRing(x, z, top)) return false;
+    for (let h = 0; h < holeList.length; h++) if (inRing(x, z, holeList[h])) return false;
+    if (avoidMach && inMach(x, z)) return false;
+
+    const [du, dv] = toUV(x, z);
+    for (let i = 0; i < usedBoxes.length; i++) {
+      const b = usedBoxes[i];
+      if (Math.abs(du - b.du) < hw + b.hw + 0.35 && Math.abs(dv - b.dv) < hd + b.hd + 0.35) {
+        return false;
+      }
+    }
+
+    const cw = hw + margin, cd = hd + margin;
+    const minU = du - cw, maxU = du + cw, minV = dv - cd, maxV = dv + cd;
+    if (!ringEdgesClearRectUV(uvOuter, minU, maxU, minV, maxV)) return false;
+    for (let h = 0; h < uvHoles.length; h++) {
+      if (!ringEdgesClearRectUV(uvHoles[h], minU, maxU, minV, maxV)) return false;
+    }
+    if (avoidMach && uvMach && !ringEdgesClearRectUV(uvMach, minU, maxU, minV, maxV)) return false;
+    return true;
+  };
+
+  const claimRect = (x, z, hw, hd) => {
+    const [du, dv] = toUV(x, z);
+    usedBoxes.push({ du, dv, hw, hd });
+  };
+
+  const pickSafeBox = (maxW, maxD, minW, minD, avoidMach = true, margin = minMargin) => {
+    const box = safeRoofBox(top, { maxW, maxD, minW, minD, margin, holes: holeList });
+    if (!box) return null;
+    if (!fitRect(box.cx, box.cz, box.pw * 0.5, box.pd * 0.5, avoidMach, margin)) return null;
+    claimRect(box.cx, box.cz, box.pw * 0.5, box.pd * 0.5);
+    return box;
+  };
+
+  const pick = (k, hw, hd, avoidMach = true, margin = minMargin) => {
+    if (usedBoxes.length === 0) {
+      const box = safeRoofBox(top, { maxW: hw * 2 + 0.4, maxD: hd * 2 + 0.4, minW: hw * 2, minD: hd * 2, margin, holes: holeList });
+      if (box && fitRect(box.cx, box.cz, hw, hd, avoidMach, margin)) {
+        claimRect(box.cx, box.cz, hw, hd);
+        return [box.cx, box.cz];
+      }
+    }
+    const minU = u0 + margin + hw;
+    const maxU = u1 - margin - hw;
+    const minV = v0 + margin + hd;
+    const maxV = v1 - margin - hd;
+    if (minU > maxU + 0.05 || minV > maxV + 0.05) return null;
+
+    const uMid = (minU + maxU) * 0.5;
+    const vMid = (minV + maxV) * 0.5;
+    const uSpan = Math.max(0, maxU - minU);
+    const vSpan = Math.max(0, maxV - minV);
+    const lanePad = 0.25;
+    const uEdgeL = Math.min(uMid, minU + lanePad);
+    const uEdgeR = Math.max(uMid, maxU - lanePad);
+    const vEdgeB = Math.min(vMid, minV + lanePad);
+    const vEdgeT = Math.max(vMid, maxV - lanePad);
+
+    // Structured perimeter-aligned architectural lanes (service corners/edges first, then ordered interior grid)
+    const perimAnchors = [
+      [uEdgeL, vEdgeB],
+      [uEdgeR, vEdgeB],
+      [uEdgeR, vEdgeT],
+      [uEdgeL, vEdgeT],
+      [uMid, vEdgeB],
+      [uEdgeR, vMid],
+      [uMid, vEdgeT],
+      [uEdgeL, vMid],
+      [uEdgeL + uSpan * 0.25, vEdgeB],
+      [uEdgeL + uSpan * 0.75, vEdgeB],
+      [uEdgeL + uSpan * 0.25, vEdgeT],
+      [uEdgeL + uSpan * 0.75, vEdgeT],
+    ];
+    const startIdx = Math.floor(hashFn(k) * perimAnchors.length) % perimAnchors.length;
+    for (let i = 0; i < perimAnchors.length; i++) {
+      const [du, dv] = perimAnchors[(startIdx + i) % perimAnchors.length];
+      const [x, z] = P(du, dv);
+      if (fitRect(x, z, hw, hd, avoidMach, margin)) {
+        claimRect(x, z, hw, hd);
+        return [x, z];
+      }
+    }
+
+    // Deterministic 5x5 wall-aligned interior grid fallback for concave L/U wings
+    const gN = 5;
+    const gStart = Math.floor(hashFn(k + 31) * (gN * gN));
+    for (let idx = 0; idx < gN * gN; idx++) {
+      const cell = (gStart + idx) % (gN * gN);
+      const iu = cell % gN;
+      const iv = Math.floor(cell / gN);
+      const du = minU + (uSpan * (iu + 0.5)) / gN;
+      const dv = minV + (vSpan * (iv + 0.5)) / gN;
+      const [x, z] = P(du, dv);
+      if (fitRect(x, z, hw, hd, avoidMach, margin)) {
+        claimRect(x, z, hw, hd);
+        return [x, z];
+      }
+    }
+    return null;
+  };
+
+  const coreBox = safeRoofBox(top, { maxW: 24, maxD: 20, minW: 2.6, minD: 2.4, margin: minMargin, holes: holeList });
+  return { ang, oa, ca, sa, uLen, vLen, coreBox, fitRect, claimRect, pick, pickSafeBox };
 }
 
 /**
@@ -488,11 +708,34 @@ export function emitClosedHipRoofToGB(gb, rings, yEave, roofH, eaveOut, seed, st
   gb.walls(eaveRing, ySoffit, yEave, seed, st, topH, fl, fid, hs, col, mh);
   gb.cap([eaveRing, outer], ySoffit, seed, st, topH, fl, fid, hs, col, mh);
 
-  // 2) Concave-safe inset hip slopes (never collapses into centroid pyramid outside L/U footprints!)
-  const ridgeIns = safeInset(eaveRing, Math.min(2.8, Math.max(1.2, roofH * 1.15)));
+  // 2) Width-proportional, concave-safe inset hip slopes (descending inset ladder avoids flat wide slabs & L-notch radial pinch!)
+  const obb = computeWallAlignedOBB(eaveRing);
+  const minSpan = Math.min(obb.len, obb.wid);
+  const targetIns = Math.min(minSpan * 0.36, Math.max(1.2, roofH * 1.45));
+  let ridgeIns = null;
+  let usedIns = 0;
+  for (const frac of [1.0, 0.74, 0.52, 0.34]) {
+    const dTry = Math.max(0.85, targetIns * frac);
+    const cand = safeInset(eaveRing, dTry);
+    if (cand) {
+      ridgeIns = cand;
+      usedIns = dTry;
+      break;
+    }
+  }
   if (ridgeIns) {
-    gb.insetRoof(eaveRing, ridgeIns, yEave, yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
-    gb.cap([ridgeIns], yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
+    // Wide civic / limasan footprint: 2-tier pitched hip slope so wide roofs rise cleanly to a true ridge instead of a giant flat box
+    const innerSpan = Math.max(0, minSpan - usedIns * 2);
+    const upperIns = innerSpan >= 4.2 ? safeInset(ridgeIns, Math.min(innerSpan * 0.36, Math.max(1.2, roofH * 0.75))) : null;
+    if (upperIns) {
+      const yMid = yEave + roofH * 0.68;
+      gb.insetRoof(eaveRing, ridgeIns, yEave, yMid, seed, st, topH, fl, fid, hs, col, mh);
+      gb.insetRoof(ridgeIns, upperIns, yMid, yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
+      gb.cap([upperIns], yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
+    } else {
+      gb.insetRoof(eaveRing, ridgeIns, yEave, yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
+      gb.cap([ridgeIns], yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
+    }
   } else {
     // Compact footprint: safe tapered frustum toward interior point
     const box = safeRoofBox(outer, { minW: 0.6, minD: 0.6, maxW: 3.0, maxD: 2.0, margin: 0.35 });

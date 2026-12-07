@@ -110,6 +110,13 @@ export const JKT_BRANDS = [
   { id: 55, re: /solaria/i,                     kit: 'solaria_cafe',    c1: [0.46, 0.14, 0.36], c2: [0.94, 0.91, 0.86], c3: [0.64, 0.48, 0.24] },
   { id: 56, re: /richeese/i,                    kit: 'richeese',        c1: [0.84, 0.10, 0.12], c2: [0.96, 0.54, 0.10], c3: [0.14, 0.15, 0.17] },
   { id: 57, re: /kenangan.*rumah|kenangan.*heritage/i, kit: 'kopi_kenangan', c1: [0.46, 0.31, 0.24], c2: [0.92, 0.88, 0.80], c3: [0.86, 0.18, 0.20] },
+  // 58..63: Jakarta Neighborhood Warung, Warteg Bahari Classic, Warkop 24 Jam, Bakso/Mie Ayam, Konter Pulsa, Cuci Steam (fills 8x8 atlas cleanly!)
+  { id: 58, re: /warteg.*tegal|warteg.*dki|warung.*nasi/i, kit: 'warteg_bahari', c1: [0.08, 0.42, 0.78], c2: [0.96, 0.72, 0.12], c3: [0.86, 0.18, 0.14] },
+  { id: 59, re: /warkop|burjo|warmindo|indomie/i,          kit: 'warkop_warung', c1: [0.92, 0.64, 0.12], c2: [0.48, 0.28, 0.16], c3: [0.84, 0.18, 0.14] },
+  { id: 60, re: /warung.*sembako|toko.*beras|agen.*galon/i,kit: 'warung_madura', c1: [0.10, 0.40, 0.78], c2: [0.95, 0.95, 0.93], c3: [0.86, 0.16, 0.16] },
+  { id: 61, re: /bakso|mie.*ayam|soto.*betawi|pecel/i,     kit: 'warkop_warung', c1: [0.88, 0.34, 0.10], c2: [0.96, 0.84, 0.20], c3: [0.68, 0.12, 0.12] },
+  { id: 62, re: /pulsa|konter|brilink|cell|aksesoris.*hp/i,kit: 'warung_madura', c1: [0.06, 0.56, 0.82], c2: [0.96, 0.82, 0.14], c3: [0.10, 0.30, 0.66] },
+  { id: 63, re: /cuci.*steam|steam.*motor|tambal.*ban/i,   kit: 'bengkel',       c1: [0.08, 0.28, 0.62], c2: [0.96, 0.80, 0.12], c3: [0.94, 0.95, 0.96] },
 ];
 
 // Realistic Jakarta street retail distribution weighted across 31 ruko/neighborhood tenant types
@@ -759,24 +766,49 @@ export function emitRukoUnit(p) {
     if (roof) at('gable', um, 0.03, y1, w - 0.04, Math.min(1.85, w * 0.32), 0.32, [0.94, 0.93, 0.90]);
   } else if (kit === 'warteg_bahari') {
     /* ======================================================================
-       8) WARTEG KHARISMA BAHARI (acid lime-green + butter-yellow tiles +
-          dual red-on-yellow banners + neon lit vitrine + parked scooters!)
+       8) WARTEG KHARISMA BAHARI / WARTEG TEGAL (Tiled counter base + projecting
+          sloped aluminum-glass `wartegEtalase` lauk vitrine + grounded spandek
+          veranda canopy + flush 2:1 banner sign + long wooden eating bench!)
        ====================================================================== */
-    const cd = Math.min(1.25, maxCan), cy = mh + GF - 0.16;
-    // Butter-yellow ceramic tiled lower facade + acid lime-green door/window trims!
-    at('box', um, 0.03, mh, w - 0.02, GF, 0.18, BUTTER);
-    at('box', um - w * 0.35, 0.20, mh, w * 0.22, GF - 0.45, 0.08, LIME_W); // green entry door
-    at('winShop', um + w * 0.12, 0.22, mh + 0.72, w * 0.64, GF - 1.25, 1, NEON_WIN); // glowing lauk vitrine
-    at('box', um + w * 0.12, 0.21, mh + 0.64, w * 0.68, 0.08, 0.12, LIME_W);
-    at('box', um + w * 0.12, 0.21, mh + GF - 0.52, w * 0.68, 0.08, 0.12, LIME_W);
-    // Bold acid lime-green overhanging fascia box + red-yellow vinyl banner!
-    at('box', um, 0.03, cy, w - 0.02, 1.05, Math.min(0.85, cd), LIME_W);
-    putBrandAt(um, Math.min(0.85, cd) + 0.04, cy + 0.10, Math.min(w - 0.18, 4.2), signH * 0.96, LIME_W);
-    // Lower window promo strip
-    at('banner', um + w * 0.12, 0.30, mh + 0.76, w * 0.60, 0.38, 1, [0.84, 0.14, 0.14]);
-    if (rClrR > 1.8) {
-      const [mx, mz] = P(um - w * 0.06, Math.min(1.45, rClrR - 0.75));
-      add('motoPark', mx, mh, mz, ang + 0.35, 0.95, 0.95, 0.95, [1, 1, 1]);
+    const cd = Math.min(1.55, Math.max(0.95, maxCan)), cy = mh + GF - 0.16;
+    const isClassicBlue = brand && brand.id === 58;
+    const trimC = isClassicBlue ? brand.c1 : LIME_W;
+    const baseWallC = isClassicBlue ? [0.92, 0.91, 0.86] : BUTTER;
+    const tileC = isClassicBlue ? [0.84, 0.88, 0.92] : [0.90, 0.88, 0.72];
+    at('box', um, 0.03, mh, w - 0.02, GF, 0.18, baseWallC);
+    // Ceramic threshold plinth + sliding aluminum/wood entry door on left
+    at('box', um, 0.02, mh, w - 0.04, 0.14, Math.min(cd, 0.95), tileC);
+    at('box', um - w * 0.34, 0.18, mh + 0.14, Math.min(1.05, w * 0.25), GF - 0.52, 0.08, trimC);
+    // Projecting glazed Warteg lauk display vitrine (`wartegEtalase`) + glowing interior window behind
+    const etW = Math.min(1.15, Math.max(0.74, (w * 0.56) / 1.86));
+    at('wartegEtalase', um + w * 0.12, 0.12, mh + 0.14, etW, 1.0, 1.0, tileC);
+    at('winShop', um + w * 0.12, 0.20, mh + 1.15, w * 0.58, Math.max(0.95, GF - 1.52), 1, NEON_WIN);
+    // Anchored steel-post canopy + crisp flush 2:1 Warteg lightbox sign
+    if (sink && bayEf) {
+      const canAnchor = buildAnchoredCanopy(sink, bayEf, {
+        uCenter: 0, width: w + 0.04, ySoffit: GF - 0.20, fasciaH: 0.98, depth: cd,
+        support: 'columns', fasciaCol: trimC, stripeCol1: isClassicBlue ? brand.c2 : BUTTER, stripeCol2: brand.c3,
+        soffitCol: [0.88, 0.88, 0.85], steelCol: DARK, plinthCol: [0.46, 0.48, 0.50],
+      });
+      pushFlushCanopySign(BRAND_SIGNS, canAnchor, Math.min(w - 0.16, 4.2), 0.80, brand.id, sink, bayEf, { frameCol: trimC, trimCol: brand.c3 });
+    } else {
+      at('box', um, 0.03, cy, w - 0.02, 1.02, Math.min(0.95, cd), trimC);
+      putBrandAt(um, Math.min(0.95, cd) + 0.04, cy + 0.10, Math.min(w - 0.18, 4.2), signH * 0.96, trimC);
+    }
+    // Classic Warteg wooden eating bench & narrow counter tucked under canopy overhang + customer scooter
+    if (rClrR > 1.85 && w >= 3.6) {
+      const bu = um + w * 0.10, bo = Math.min(1.22, rClrR - 0.72);
+      if (!ledger || ledger.tryReserve(bu - 0.92, bu + 0.92, bo - 0.45, bo + 0.45, 'warteg_bench', 0.08)) {
+        const [bx0, bz0] = P(bu, bo);
+        add('wartegBenchTable', bx0, mh, bz0, ang, Math.min(1.0, w * 0.22), 1, 1, isClassicBlue ? [0.16, 0.46, 0.80] : [0.20, 0.64, 0.24]);
+      }
+      if (rClrR > 2.45) {
+        const mu = um - w * 0.24, mo = Math.min(1.85, rClrR - 0.82);
+        if (!ledger || ledger.tryReserve(mu - 0.90, mu + 0.90, mo - 0.72, mo + 0.72, 'ruko_moto', 0.08)) {
+          const [mx, mz] = P(mu, mo);
+          add('motoPark', mx, mh, mz, ang + 0.30, 0.92, 0.92, 0.92, [1, 1, 1]);
+        }
+      }
     }
     if (nF) {
       at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, paint);
@@ -920,19 +952,42 @@ export function emitRukoUnit(p) {
       }
     }
   } else if (kit === 'warung_madura') {
-    /* Warung Madura 24 Jam / Toko Kelontong: bright yellow-green-red fascia + stacked Aqua gallons & green 3kg LPG! */
-    const cd = Math.min(1.45, maxCan), cy = mh + GF - 0.16;
+    /* Warung Madura 24 Jam / Warung Sembako / Konter Pulsa:
+       grounded `warungSachetRack` (hanging colorful `rentengan` sachets + toples + cold drink chiller)
+       + stacked Aqua 19L gallons & 3kg green LPG canisters + spandek canopy on grounded steel posts! */
+    const cd = Math.min(1.55, Math.max(0.95, maxCan)), cy = mh + GF - 0.16;
+    const isKonter = brand && brand.id === 62;
+    const isSembako = brand && brand.id === 60;
+    const awnCol = isKonter ? [0.06, 0.52, 0.80] : isSembako ? [0.12, 0.38, 0.74] : [0.84, 0.16, 0.16];
+    const ctrCol = isKonter ? [0.94, 0.82, 0.18] : isSembako ? [0.14, 0.44, 0.76] : [0.12, 0.52, 0.24];
     at('box', um, 0.03, mh, w - 0.02, GF, 0.16, [0.94, 0.92, 0.84]);
-    at('box', um, 0.06, mh, w * 0.88, GF * 0.42, 0.28, [0.12, 0.50, 0.24]);
-    at('winShop', um, 0.22, mh + GF * 0.40, w * 0.84, GF * 0.46, 1, NEON_WIN);
-    at('awn', um, 0.04, cy + 0.08, w - 0.02, 1.0, cd, [0.84, 0.16, 0.16]);
-    putBrandAt(um, 0.28, cy + 0.16, signW * 0.94, signH * 0.92, brand.c1);
+    at('winShop', um, 0.20, mh + GF * 0.38, w * 0.84, GF * 0.48, 1, NEON_WIN);
+    // Signature hanging sachet rack + snack counter + drink fridge!
+    const srSc = Math.min(1.08, Math.max(0.72, (w * 0.68) / 2.2));
+    at('warungSachetRack', um, 0.12, mh, srSc, 1.0, 1.0, ctrCol);
+    if (sink && bayEf) {
+      const canAnchor = buildAnchoredCanopy(sink, bayEf, {
+        uCenter: 0, width: w + 0.02, ySoffit: GF - 0.18, fasciaH: 0.94, depth: cd,
+        support: 'columns', fasciaCol: brand.c1, stripeCol1: brand.c2, stripeCol2: awnCol,
+        soffitCol: [0.86, 0.86, 0.84], steelCol: DARK, plinthCol: [0.44, 0.46, 0.48],
+      });
+      pushFlushCanopySign(BRAND_SIGNS, canAnchor, Math.min(w - 0.16, 4.1), 0.78, brand.id, sink, bayEf, { frameCol: brand.c1, trimCol: brand.c3 });
+    } else {
+      at('awn', um, 0.04, cy + 0.08, w - 0.02, 1.0, cd, awnCol);
+      putBrandAt(um, 0.28, cy + 0.16, signW * 0.94, signH * 0.92, brand.c1);
+    }
     if (rClrR > 1.55) {
-      const [ax, az] = P(um - w * 0.32, Math.min(0.85, rClrR - 0.65));
-      add('aquaLpgStack', ax, mh, az, ang, 0.92, 0.92, 0.92, [1, 1, 1]);
+      const au = um - w * 0.30, ao = Math.min(0.95, rClrR - 0.65);
+      if (!ledger || ledger.tryReserve(au - 0.65, au + 0.65, ao - 0.45, ao + 0.45, 'warung_lpg', 0.06)) {
+        const [ax, az] = P(au, ao);
+        add(isKonter ? 'aframe' : 'aquaLpgStack', ax, mh, az, ang, 0.92, 0.92, 0.92, isKonter ? brand.c1 : [1, 1, 1]);
+      }
       if (rClrR > 2.2) {
-        const [mx, mz] = P(um + w * 0.22, Math.min(1.65, rClrR - 0.75));
-        add('motoSingle', mx, mh, mz, ang - 0.28, 0.95, 0.95, 0.95, [0.82, 0.16, 0.16]);
+        const mu = um + w * 0.24, mo = Math.min(1.65, rClrR - 0.75);
+        if (!ledger || ledger.tryReserve(mu - 0.65, mu + 0.65, mo - 0.75, mo + 0.75, 'ruko_moto', 0.08)) {
+          const [mx, mz] = P(mu, mo);
+          add('motoSingle', mx, mh, mz, ang - 0.28, 0.95, 0.95, 0.95, [0.82, 0.16, 0.16]);
+        }
       }
     }
     if (nF) {
@@ -940,6 +995,53 @@ export function emitRukoUnit(p) {
       for (let f = 0; f < nF; f++) {
         const yb = mh + GF + f * fl;
         at('win', um, 0.23, yb + 0.55, w * 0.72, fl * 0.52, 1, WOOD);
+      }
+    }
+  } else if (kit === 'warkop_warung') {
+    /* ======================================================================
+       9B) WARKOP 24 JAM / WARUNG BAKSO & MIE AYAM (Grounded veranda canopy +
+           sachet rack or food vitrine + long wooden eating bench + banner!)
+       ====================================================================== */
+    const cd = Math.min(1.65, Math.max(1.05, maxCan)), cy = mh + GF - 0.16;
+    const isBakso = brand && brand.id === 61;
+    at('box', um, 0.03, mh, w - 0.02, GF, 0.16, [0.93, 0.90, 0.82]);
+    at('winShop', um, 0.20, mh + 0.95, w * 0.80, Math.max(1.1, GF - 1.32), 1, WARM_WIN);
+    if (isBakso) {
+      at('wartegEtalase', um - w * 0.08, 0.12, mh, Math.min(1.05, (w * 0.58) / 1.86), 1.0, 1.0, [0.88, 0.84, 0.76]);
+    } else {
+      at('warungSachetRack', um, 0.12, mh, Math.min(1.04, (w * 0.66) / 2.2), 1.0, 1.0, brand.c2);
+    }
+    if (sink && bayEf) {
+      const canAnchor = buildAnchoredCanopy(sink, bayEf, {
+        uCenter: 0, width: w + 0.04, ySoffit: GF - 0.18, fasciaH: 0.96, depth: cd,
+        support: 'columns', fasciaCol: brand.c1, stripeCol1: brand.c2, stripeCol2: brand.c3,
+        soffitCol: [0.85, 0.83, 0.78], steelCol: DARK, plinthCol: [0.46, 0.45, 0.43],
+      });
+      pushFlushCanopySign(BRAND_SIGNS, canAnchor, Math.min(w - 0.16, 4.2), 0.78, brand.id, sink, bayEf, { frameCol: brand.c1, trimCol: brand.c3 });
+    } else {
+      at('spandekCanopy', um, 0.02, cy, w - 0.02, 1.0, cd, brand.c1);
+      putBrandAt(um, Math.min(0.95, cd) + 0.04, cy + 0.12, signW * 0.94, signH * 0.92, brand.c1);
+    }
+    if (rClrR > 1.85 && w >= 3.4) {
+      const bu = um + w * 0.06, bo = Math.min(1.24, rClrR - 0.72);
+      if (!ledger || ledger.tryReserve(bu - 0.90, bu + 0.90, bo - 0.45, bo + 0.45, 'warteg_bench', 0.08)) {
+        const [bx0, bz0] = P(bu, bo);
+        add('wartegBenchTable', bx0, mh, bz0, ang, Math.min(1.0, w * 0.22), 1, 1, isBakso ? [0.82, 0.22, 0.16] : [0.52, 0.34, 0.20]);
+      }
+      if (rClrR > 2.35) {
+        const mu = um - w * 0.28, mo = Math.min(1.78, rClrR - 0.75);
+        if (!ledger || ledger.tryReserve(mu - 0.65, mu + 0.65, mo - 0.72, mo + 0.72, 'ruko_moto', 0.08)) {
+          const [mx, mz] = P(mu, mo);
+          add('motoSingle', mx, mh, mz, ang + 0.34, 0.95, 0.95, 0.95, [0.16, 0.17, 0.19]);
+        }
+      }
+    }
+    if (nF) {
+      at('box', um, 0.03, mh + GF, w - 0.02, y1 - mh - GF, 0.16, paint);
+      for (let f = 0; f < nF; f++) {
+        const yb = mh + GF + f * fl;
+        at('win', um, 0.23, yb + 0.55, w * 0.72, fl * 0.52, 1, WOOD);
+        if (q(34 + f) < 0.45) at('ac', um + w * 0.34, 0.22, yb + 0.45, 1, 1, 1, WHITE);
       }
     }
   } else if (kit === 'mixue' || kit === 'modern_mini' || kit === 'bakery_shop' || kit === 'courier_shop' || kit === 'bengkel') {
@@ -3190,6 +3292,66 @@ export function buildJakartaBrandAtlas(renderer) {
     txt('KENANGAN', 240, 68, '900 54px Georgia, serif', '#ffffff', 'center', 432);
     txt('HERITAGE', 240, 132, '800 34px sans-serif', '#e6b89c', 'center', 432);
     txt('COFFEE HOUSE · BAKERY', 240, 210, '900 22px sans-serif', '#523426', 'center', 432);
+  });
+
+  // 58: Warteg Bahari Classic (blue-yellow-orange Jakarta neighborhood warteg fascia!)
+  drawCell(58, (w, h) => {
+    c.fillStyle = '#1264b8'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f6bc18'; c.fillRect(14, 14, w - 28, h - 78);
+    c.fillStyle = '#d9261c'; c.fillRect(0, 182, w, 58);
+    txtStroke('WARTEG', 240, 66, '900 50px sans-serif', '#0e4c94', '#ffffff', 6, 'center', 416);
+    txtStroke('BAHARI', 240, 130, '900 56px sans-serif', '#d9261c', '#ffffff', 6, 'center', 416);
+    txt('NASI RAMEZ · ANEKA LAUK · ES TEH', 240, 212, '900 21px sans-serif', '#fff5cc', 'center', 436);
+  });
+
+  // 59: Warkop 24 Jam / Warmindo (ochre yellow-chocolate-red Jakarta street warkop!)
+  drawCell(59, (w, h) => {
+    c.fillStyle = '#f2b81c'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#5c2f18'; c.fillRect(0, 0, w, 54);
+    c.fillStyle = '#d4221a'; c.fillRect(0, 184, w, 56);
+    txt('WARUNG KOPI · 24 JAM', 240, 28, '900 24px sans-serif', '#ffe57a', 'center', 432);
+    txtStroke('WARKOP', 240, 102, '900 66px sans-serif', '#d4221a', '#ffffff', 6, 'center', 420);
+    txt('MIE INSTAN · KOPI · GORENGAN', 240, 160, '900 22px sans-serif', '#4e2410', 'center', 432);
+    txt('ROTI BAKAR · ES NUTRISARI', 240, 213, '800 22px sans-serif', '#ffffff', 'center', 432);
+  });
+
+  // 60: Warung Sembako / Agen Galon & LPG (classic blue-white-red neighborhood kelontong!)
+  drawCell(60, (w, h) => {
+    c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#1256a8'; c.fillRect(0, 0, w, 62);
+    c.fillStyle = '#d82222'; c.fillRect(0, 180, w, 60);
+    txt('WARUNG', 240, 34, '900 34px sans-serif', '#ffffff', 'center', 432);
+    txt('SEMBAKO', 240, 122, '900 64px sans-serif', '#1256a8', 'center', 432);
+    txt('BERAS · AQUA GALON · GAS LPG 3KG', 240, 211, '900 21px sans-serif', '#ffe844', 'center', 436);
+  });
+
+  // 61: Bakso · Mie Ayam · Soto Betawi (warm orange-crimson culinary warung!)
+  drawCell(61, (w, h) => {
+    c.fillStyle = '#e85a14'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#fff3d4'; c.fillRect(14, 16, w - 28, 152);
+    c.fillStyle = '#a81414'; c.fillRect(0, 180, w, 60);
+    txt('BAKSO & MIE AYAM', 240, 66, '900 40px sans-serif', '#b81814', 'center', 416);
+    txt('SOTO BETAWI', 240, 128, '900 44px Georgia, serif', '#1e4a22', 'center', 416);
+    txt('MENERIMA PESANAN · BUNGKUS', 240, 211, '800 22px sans-serif', '#ffe57a', 'center', 432);
+  });
+
+  // 62: Konter Pulsa & BRILink Corner Kiosk
+  drawCell(62, (w, h) => {
+    c.fillStyle = '#0e7cc4'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f8cc18'; c.fillRect(0, 0, w, 54);
+    c.fillStyle = '#103b7a'; c.fillRect(0, 182, w, 58);
+    txt('KONTER PULSA & DATA', 240, 29, '900 25px sans-serif', '#103b7a', 'center', 432);
+    txt('CELL · BRILINK', 240, 118, '900 54px sans-serif', '#ffffff', 'center', 432);
+    txt('TOKEN PLN · TOP UP · TRANSFER', 240, 212, '800 21px sans-serif', '#f8cc18', 'center', 436);
+  });
+
+  // 63: Cuci Steam Motor & Tambal Ban
+  drawCell(63, (w, h) => {
+    c.fillStyle = '#14448e'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f6c818'; c.fillRect(0, 174, w, 66);
+    txt('CUCI STEAM', 240, 70, '900 58px sans-serif', '#ffffff', 'center', 432);
+    txt('MOTOR & MOBIL', 240, 134, '800 32px sans-serif', '#9ed8ff', 'center', 432);
+    txt('TAMBAL BAN · NITROGEN · OLI', 240, 208, '900 23px sans-serif', '#14448e', 'center', 432);
   });
 
   const tex = new THREE.CanvasTexture(cv);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   safeInset,
   safeRoofBox,
+  createRoofPlacer,
   dominantWallAngle,
   distToRingBoundary,
   pointInRing,
@@ -12,6 +13,12 @@ import {
   ParcelOccupancyLedger,
   registerParcelExclusion,
 } from '../src/world/arch/parcel-ledger.js';
+import {
+  solveParcelFrame,
+  emitApronQuad,
+  emitRoadsideDrainAndCurb,
+  emitBuildingPerimeterDressing,
+} from '../src/world/buildings/parcel-composer.js';
 
 // Concave L-shaped building footprint (aligned to 0 / 90 deg walls)
 const L_RING = [
@@ -101,4 +108,68 @@ test('ParcelOccupancyLedger prevents overlapping forecourt reservations & regist
   assert.equal(ctx.CUSTOM_STERILE_RECTS.length, 1);
   assert.equal(ctx.CUSTOM_STERILE_RECTS[0].x0, 94);
   assert.equal(ctx.CUSTOM_STERILE_RECTS[0].x1, 106);
+});
+
+test('createRoofPlacer rejects concave L-notch intrusion and packs multiple rooftop items with zero OBB overlap', () => {
+  const rp = createRoofPlacer(L_RING, null, null, pointInRing, null, 1.8);
+  // Box centered at (14, 14) with hw=6, hd=6 has corners at (8,8),(20,8),(20,20),(8,20) — corner (20,20) is outside L_RING,
+  // and even a box centered at (10, 10) with hw=5, hd=5 has corners inside L_RING except (15,15) if stretched:
+  // Test box centered at (9.5, 9.5) with hw=5.5, hd=5.5 -> edge reaches x=15,z=15 while L-notch is at (14,14)!
+  assert.equal(rp.fitRect(9.5, 9.5, 5.5, 5.5, false, 1.8), false, 'Reflex notch (14,14) intrusion must be rejected');
+
+  // Pack 4 rooftop items inside L_RING and verify strict containment + non-overlapping OBBs
+  const placed = [];
+  for (let i = 0; i < 4; i++) {
+    const pt = rp.pick(50 + i * 7, 1.2, 0.9, true, 1.8);
+    if (pt) placed.push(pt);
+  }
+  assert.ok(placed.length >= 2, 'Expected multiple valid rooftop slots on L-ring');
+  for (const [x, z] of placed) {
+    assert.equal(pointInRing(x, z, L_RING), true, 'Placed rooftop item must stay inside L_RING');
+    assert.ok(distToRingBoundary(x, z, L_RING) >= 1.8 + 0.85, 'Placed item must preserve >= 1.8m parapet margin');
+  }
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const dx = Math.abs(placed[i][0] - placed[j][0]);
+      const dz = Math.abs(placed[i][1] - placed[j][1]);
+      assert.ok(dx >= 2.0 || dz >= 1.8, `Rooftop items (${i},${j}) overlapped or violated clearance`);
+    }
+  }
+});
+
+test('solveParcelFrame + emitApronQuad tapers forecourt cleanly along oblique road without asphalt encroachment', () => {
+  // Building frontage along z=0 from x=0 to x=20 facing +Z (CCW ring so edge 0 is [0,0]->[20,0] with outward normal (0,+1)?)
+  // Note: for edge a->b, nx = dz/l, nz = -dx/l. To get +Z outward normal (0, +1), dx must be < 0: [20,0] -> [0,0].
+  const ring = [[20, 0], [0, 0], [0, -12], [20, -12]];
+  // Oblique road edge z = 6.0 - 0.22 * x (x=0 -> z=6.0m, x=20 -> z=1.6m)
+  const roadEdgeAtX = x => 6.0 - 0.22 * x;
+  const roadNear = (x, z) => roadEdgeAtX(x) - z;
+  const B = { r: { id: 'test_oblique' }, ring, mh: 0, typ: 'komersial', A: 240 };
+
+  const frame = solveParcelFrame(B, null, roadNear, null);
+  assert.ok(frame, 'Expected valid ParcelFrame');
+  assert.ok(frame.frontClearL < frame.frontClearR - 1.5, 'Oblique road must yield tapered left/right clearance');
+
+  const quads = [];
+  const prims = [];
+  const mockBld = {
+    addSiteQuad: (ax, az, bx, bz, cx, cz, dx, dz) => quads.push([[ax, az], [bx, bz], [cx, cz], [dx, dz]]),
+    addPrim: (u, x, y, z) => prims.push({ u, x, z }),
+  };
+
+  emitApronQuad(frame, mockBld, 0.04, frame.l - 0.04, 0.02, 5.5, 0.024, [1, 1, 1], 0, 0, 4.0);
+  emitRoadsideDrainAndCurb(frame, mockBld, 0.04, frame.l - 0.04, 5.5, 4, 8, 'bw');
+  assert.ok(quads.length >= 2, 'Expected tapered apron and drain/curb quads');
+
+  for (const q of quads) {
+    for (const [qx, qz] of q) {
+      assert.ok(qz <= roadEdgeAtX(qx) - 0.30, `Apron/curb vertex (${qx.toFixed(2)}, ${qz.toFixed(2)}) encroached oblique road (${roadEdgeAtX(qx).toFixed(2)})`);
+    }
+  }
+
+  // Ledger & roadNear coordination in emitBuildingPerimeterDressing
+  frame.ledger.reserveForce(0, frame.l, 0, 4.0, 'parking_gate');
+  emitBuildingPerimeterDressing(B, frame, () => 0.4, mockBld, roadNear);
+  const frontBollards = prims.filter(p => p.u === 'bollard' && p.z > 0);
+  assert.equal(frontBollards.length, 0, 'Bollards must be blocked when parking_gate owns the front ledger');
 });

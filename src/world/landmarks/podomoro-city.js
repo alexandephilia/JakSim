@@ -4,6 +4,27 @@ import { createGroundGrammar } from './ground-grammar.js';
 import { buildBelvedereCupolaTurret, buildArticulatedFacadeBays, putTectonicGazebo } from './tectonic-grammar.js';
 import { initSparmanTomangZone } from './sparman-tomang-zone.js';
 import { initTolMerakArjunaCorridor } from './tol-merak-arjuna-corridor.js';
+import { PLINTH_EMBED_Y } from '../arch/tectonic-kernel.js';
+
+export function emitArjunaShopfronts(ctx, paving, walls, awnings) {
+  const { BID, LK, LMK, box, ext, getGroundY, matAndesite, w1SkyGlass } = ctx;
+  for (const { id, x, z, w, d, h, palette, angle, apron } of ctx.arjunaShopfronts) {
+    const fid = BID.get(id);
+    if (fid === undefined) continue;
+    const f = LK.frame(x, z, angle);
+    // A synthetic lot has no pre-flattened terrain. Seat the paving in the
+    // existing grade; a sheet at a fixed world Y can disappear under the lawn.
+    const grades = apron.map(([px, pz]) => getGroundY(px, pz));
+    const floor = Math.max(...grades, getGroundY(...f.P(0, d / 2))) + 0.12;
+    const base = Math.min(...grades, getGroundY(x, z)) + PLINTH_EMBED_Y;
+    LMK.put(walls[palette], box(f, 0, 0, base, w, floor + h - base, d), fid);
+    LMK.put(matAndesite, box(f, 0, 0, floor + h, w + 0.3, 0.32, d + 0.3), fid);
+    LMK.put(w1SkyGlass, box(f, 0, d / 2 + 0.06, floor + 0.6, w * 0.86, 3.0, 0.22), fid);
+    LMK.put(awnings[palette], box(f, 0, d / 2 + 0.98, floor + 3.6, w * 0.92, 0.50, 2.0), fid);
+    LMK.put(w1SkyGlass, box(f, 0, d / 2 + 0.06, floor + 6.2, w * 0.82, 2.2, 0.20), fid);
+    LMK.put(paving, ext([apron], base, floor), fid, { keepMacro: true, role: 'apron' });
+  }
+}
 
 export function initPodomoroCity(ctx) {
   const { frame, hollowParapet, safeInset, polyLimasan } = ctx.LK;
@@ -1056,33 +1077,9 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
           }
         });
       }
-      /* 6 Blok Ruko & Kantor Rendah Jl. Arjuna Utara (di kavling kosong lingkaran kiri, terverifikasi bebas jalan & tol!) */
+      /* Arjuna: dress only the lots admitted alongside the procedural shells. */
       {
-        const arjSlots = [
-          [-4134, -124, 21, 11.5, 11.5, 0],
-          [-4108, -124, 21, 11.5, 13.0, 1],
-          [-4056, -124, 21, 11.5, 12.0, 2],
-          [-4056,  -80, 21, 11.5, 10.5, 0],
-          [-4030, -146, 20, 11.0, 11.8, 1],
-          [-4030, -168, 20, 11.0, 12.5, 2],
-        ];
-        const rCols = [w1Champ, matWhiteClean, stoneLM];
-        const aCols = [w1Bronze, spbuBlu, matTerra];
-        for (let i = 0; i < arjSlots.length; i++) {
-          const [rx, rz, rL, rW, rH, ci] = arjSlots[i];
-          const frA = frame(rx, rz, 0.05);
-          LMK.put(rCols[ci],    box(frA, 0, 0, 0.14, rL, rH, rW), -1);
-          LMK.put(matAndesite,  box(frA, 0, 0, rH + 0.14, rL + 0.3, 0.32, rW + 0.3), -1);
-          LMK.put(w1SkyGlass,   box(frA, 0,  rW * 0.5 + 0.06, 0.6, rL * 0.86, 3.0, 0.22), -1);
-          LMK.put(aCols[i % 3], box(frA, 0,  rW * 0.5 + 1.10, 3.6, rL * 0.92, 0.50, 2.0), -1);
-          LMK.put(w1SkyGlass,   box(frA, 0,  rW * 0.5 + 0.06, 6.2, rL * 0.82, 2.2, 0.20), -1);
-          if (REC.p && ctx.LMSKIP) {
-            const pid = '__arjuna_infill_' + i;
-            ctx.LMSKIP.add(pid);
-            const c0 = frA.P(-rL * 0.52, -rW * 0.52), c1 = frA.P(rL * 0.52, -rW * 0.52), c2 = frA.P(rL * 0.52, rW * 0.52), c3 = frA.P(-rL * 0.52, rW * 0.52);
-            REC.p.push({ id: pid, h: rH, mh: 0, lm: true, r: [[c0[0]*2, c0[1]*2, c1[0]*2, c1[1]*2, c2[0]*2, c2[1]*2, c3[0]*2, c3[1]*2]] });
-          }
-        }
+        emitArjunaShopfronts(ctx, gg.matPavingBlock, [w1Champ, matWhiteClean, stoneLM], [w1Bronze, spbuBlu, matTerra]);
         /* Penghijauan 95+ Pohon Fisik Berangin Multi-Spesies (Stage 1 EXTRA_TREES -> flushStage1Trees!) + Semak di Kedua Lingkaran Taman Anggrek / Westmark / Jl. Arjuna Utara! */
         ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
         const pushTaTree = (x, z, sp) => {
@@ -1153,9 +1150,9 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
             pushTaBush(tx + 2.8, tz + 2.2, xi * 0.5, sp === 13 ? [0.76, 0.60, 0.18] : [0.19, 0.53, 0.21]);
           }
         }
-        /* 2) Perimeter Westmark, Orange Box #3, & Sabuk Hijau Utara Tol Jakarta-Tangerang / Jl. Arjuna Utara (terfilter bebas gedung!) */
-        for (let i = 0, x = -4155; x <= -3765; x += 20, i++) {
-          for (const zOff of [-218, -172, -102, -56]) {
+        /* 2) Perimeter Westmark & Orange Box #3 (strictly z <= -172; JANGAN semprot pohon ke selatan ke kompleks 5-bay & yard PT Adimix!) */
+        for (let i = 0, x = -4025; x <= -3765; x += 20, i++) {
+          for (const zOff of [-218, -172]) {
             const tx = x + (zOff % 7), tz = zOff;
             if (isInsideBlockedFootprint(tx, tz)) continue;
             const sp = taSp[(i * 7 + Math.abs(zOff)) % taSp.length];

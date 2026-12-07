@@ -36,6 +36,7 @@ import {
   buildMotoShelterBay,
 } from '../src/world/arch/component-builders.js';
 import { auditGeometryTopology, createGeoAuditSession } from '../src/world/arch/geo-audit.js';
+import { put3DTextOnRing } from '../src/world/landmarks/text-3d.js';
 
 function makeRecordingSink() {
   const emitted = [];
@@ -118,6 +119,31 @@ test('fitBrandSign locks aspect ratio strictly inside bounds and rejects stretch
   // Negative proof: legacy `sh = sw * 0.30` stretches ratio to 3.33:1 (> 66% error)
   const legacyRatio = 4.0 / (4.0 * 0.30);
   assert.ok(Math.abs(legacyRatio - BRAND_ATLAS_ASPECT) / BRAND_ATLAS_ASPECT > 0.5);
+});
+
+test('A flush-mounted P on an oblique bay has wall contact, exposed sides and an open counter', () => {
+  const ring = [[21, 37], [29, 31], [23, 23], [15, 29]];
+  const edge = { a: ring[0], b: ring[1], l: 10, n: [-0.6, -0.8] };
+  const frame = new THREE.Matrix4().makeRotationY(Math.atan2(3, 4)).setPosition(25, 12, 34);
+  const mat = new THREE.MeshBasicMaterial();
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(10, 4, 1).translate(0, 1, -0.5).applyMatrix4(frame), mat);
+  const letters = [];
+  const sink = { put(m, geometry) { letters.push(new THREE.Mesh(geometry, m)); } };
+  put3DTextOnRing(sink, () => [edge], mat, 'P', ring, 22, 30, 0.6, 0.8, 12, 2, 0.30);
+
+  // Probe the emitted triangles, not the builder's reported width, normal or anchor.
+  const firstHit = (origin, direction, meshes) => new THREE.Raycaster(
+    new THREE.Vector3(...origin).applyMatrix4(frame),
+    new THREE.Vector3(...direction).transformDirection(frame),
+  ).intersectObjects(meshes, false)[0];
+  const assembly = [wall, ...letters];
+  const front = firstHit([-0.6, 0.5, 2], [0, 0, -1], assembly);
+  assert.ok(letters.includes(front?.object) && front.distance <= 1.701, 'Left stem must stand at least 0.30m proud of the wall');
+  const back = firstHit([-0.6, 0.5, -1], [0, 0, 1], letters);
+  assert.ok(back && back.distance <= 1.001, 'Back of the flush-mounted stem must reach the wall');
+  assert.ok(firstHit([2, 0.5, 0.15], [-1, 0, 0], letters), 'A side ray must hit a solid letter return, not a decal');
+  assert.equal(firstHit([0, 1.38, 2], [0, 0, -1], assembly)?.object, wall, 'The hole in P must reveal the facade, not a solid signboard');
+  assert.equal(firstHit([0.5, 0.5, 2], [0, 0, -1], assembly)?.object, wall, 'The lower right of P must remain open, not mirrored or filled');
 });
 
 test('material-roles: sRGB->linear exactness, MAT_ROLE byte encoding, and nightGain anti-blowout monotonicity', () => {

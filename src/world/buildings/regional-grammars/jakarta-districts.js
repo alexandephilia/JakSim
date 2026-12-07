@@ -145,21 +145,24 @@ const DISTRICT_RUKO_POOLS = {
     [24, 0.05], // Kimia Farma
     [13, 0.04], // Warteg Bahari
   ],
-  // Tanah Abang / Petamburan / Dense Kampung: minimarkets, Warung Madura, Warteg, Mixue, Kopi, Laundry, Bengkel
+  // Tanah Abang / Petamburan / Dense Kampung: minimarkets, Warung Madura, Warteg, Warkop, Sembako, Bakso, Laundry, Bengkel
   tanah_abang_kampung: [
-    [0,  0.14], // Indomaret
-    [2,  0.14], // Alfamart
-    [27, 0.11], // Warung Madura 24 Jam
-    [13, 0.10], // Warteg Kharisma Bahari
-    [53, 0.07], // RM Padang Sederhana
-    [10, 0.07], // Mixue
-    [54, 0.06], // Chatime / Haus!
+    [0,  0.11], // Indomaret
+    [2,  0.11], // Alfamart
+    [27, 0.09], // Warung Madura 24 Jam
+    [13, 0.08], // Warteg Kharisma Bahari
+    [58, 0.07], // Warteg Bahari Classic
+    [59, 0.07], // Warkop 24 Jam
+    [60, 0.07], // Warung Sembako Galon & LPG
+    [61, 0.06], // Bakso & Mie Ayam
+    [62, 0.05], // Konter Pulsa & BRILink
+    [53, 0.05], // RM Padang Sederhana
+    [10, 0.05], // Mixue
     [25, 0.06], // Laundry Kiloan
-    [18, 0.05], // Bengkel & Ban
-    [26, 0.05], // AHASS Honda
-    [17, 0.05], // JNE Express
-    [30, 0.05], // Foto Copy & Print
-    [4,  0.05], // Kopi Kenangan
+    [18, 0.04], // Bengkel & Ban
+    [63, 0.03], // Cuci Steam Motor
+    [17, 0.03], // JNE Express
+    [30, 0.03], // Foto Copy & Print
   ],
   // Benhil / Setiabudi / Kuningan CBD-edge: commuter coffee, modern minimarkets, F&B chains, banks, apotek
   benhil_setiabudi: [
@@ -180,23 +183,24 @@ const DISTRICT_RUKO_POOLS = {
     [21, 0.04], // Bank Mandiri
     [40, 0.04], // Starbucks
   ],
-  // Tomang / Slipi / Kemanggisan: student & family culinary hub, Kopi Nako, Mie Gacoan, Mixue, Minimarkets
+  // Tomang / Slipi / Kemanggisan / Tanjung Duren: authentic West Jakarta neighborhood kuliner, Warteg, Warung Madura, Warkop, Bakso, Laundry, Minimarkets & student coffee
   tomang_kemanggisan: [
-    [0,  0.10], // Indomaret
-    [2,  0.10], // Alfamart
-    [44, 0.10], // Kopi Nako
-    [51, 0.09], // Mie Gacoan
-    [49, 0.05], // HokBen
-    [36, 0.06], // Warunk Upnormal
-    [4,  0.07], // Kopi Kenangan
-    [5,  0.07], // Janji Jiwa
-    [10, 0.07], // Mixue
-    [54, 0.06], // Chatime / Haus!
-    [53, 0.04], // RM Padang Sederhana
-    [13, 0.06], // Warteg Bahari
-    [25, 0.05], // Laundry Kiloan
+    [0,  0.09], // Indomaret
+    [2,  0.09], // Alfamart
+    [13, 0.08], // Warteg Kharisma Bahari
+    [58, 0.08], // Warteg Bahari Classic
+    [27, 0.08], // Warung Madura 24 Jam
+    [59, 0.08], // Warkop 24 Jam / Indomie
+    [60, 0.07], // Warung Sembako / Galon & LPG
+    [61, 0.07], // Bakso / Mie Ayam / Soto Betawi
+    [62, 0.05], // Konter Pulsa & BRILink
+    [25, 0.06], // Laundry Kiloan
+    [53, 0.05], // RM Padang Sederhana
+    [4,  0.05], // Kopi Kenangan
+    [10, 0.05], // Mixue
     [15, 0.04], // Apotek K-24
-    [26, 0.04], // AHASS Honda
+    [63, 0.03], // Cuci Steam Motor
+    [26, 0.03], // AHASS Honda
   ],
   // Pasar Baru & Senen: heritage kuliner, Holland Bakery, Bakmi, Padang, Apotek, Banks, Minimarkets
   pasar_baru_senen: [

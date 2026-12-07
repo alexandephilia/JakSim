@@ -23,6 +23,7 @@ import {
   fromParcelEdge,
   dominantWallAngle,
   safeRoofBox,
+  createRoofPlacer,
   ringCentroid,
 } from '../arch/tectonic-kernel.js';
 import {
@@ -93,88 +94,6 @@ function uEdgeFromEf(ef, uEf) {
   return ef.edgeLen * 0.5 + ef.signX * uEf;
 }
 
-/**
- * Wall-aligned rooftop placement solver using `dominantWallAngle` + `safeRoofBox`
- * (replaces PCA `ARCH.obb(top)` completely so L/T/U/courtyard rooftops NEVER overhang parapets!).
- */
-function createRoofPlacer(top, holes, machRing, inRing, hs, minMargin = 1.8) {
-  const ang = dominantWallAngle(top);
-  const oa = -ang;
-  const ca = Math.cos(oa), sa = Math.sin(oa);
-  const ux = Math.cos(ang), uz = Math.sin(ang);
-  const vx = -Math.sin(ang), vz = Math.cos(ang);
-  const [rcx, rcz] = ringCentroid(top);
-  const P = (du, dv) => [rcx + ux * du + vx * dv, rcz + uz * du + vz * dv];
-
-  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-  for (let i = 0; i < top.length; i++) {
-    const rx = top[i][0] - rcx, rz = top[i][1] - rcz;
-    const du = rx * ux + rz * uz;
-    const dv = rx * vx + rz * vz;
-    if (du < u0) u0 = du; if (du > u1) u1 = du;
-    if (dv < v0) v0 = dv; if (dv > v1) v1 = dv;
-  }
-  const uLen = u1 - u0;
-  const vLen = v1 - v0;
-  const usedR = [];
-  const inMach = (x, z) => machRing && inRing(x, z, machRing);
-
-  const fitRect = (x, z, hw, hd, avoidMach = true, margin = minMargin) => {
-    const cw = hw + margin, cd = hd + margin;
-    const pts = [
-      [0, 0],
-      [cw, cd], [-cw, cd], [cw, -cd], [-cw, -cd],
-      [0, cd], [0, -cd], [cw, 0], [-cw, 0],
-    ];
-    for (let i = 0; i < pts.length; i++) {
-      const lx = pts[i][0], lz = pts[i][1];
-      const qx = x + ca * lx + sa * lz;
-      const qz = z - sa * lx + ca * lz;
-      if (!inRing(qx, qz, top) || holes.some(hl => inRing(qx, qz, hl))) return false;
-      if (avoidMach && inMach(qx, qz)) return false;
-    }
-    const rad = Math.hypot(hw, hd);
-    return !usedR.some(([ux0, uz0, ur]) => Math.hypot(ux0 - x, uz0 - z) < ur + rad * 0.80);
-  };
-
-  const claimRect = (x, z, hw, hd) => {
-    usedR.push([x, z, Math.hypot(hw, hd) + 0.45]);
-  };
-
-  const pickSafeBox = (maxW, maxD, minW, minD, avoidMach = true, margin = minMargin) => {
-    const box = safeRoofBox(top, { maxW, maxD, minW, minD, margin, holes });
-    if (!box) return null;
-    if (!fitRect(box.cx, box.cz, box.pw * 0.5, box.pd * 0.5, avoidMach, margin)) return null;
-    claimRect(box.cx, box.cz, box.pw * 0.5, box.pd * 0.5);
-    return box;
-  };
-
-  const pick = (k, hw, hd, avoidMach = true, margin = minMargin) => {
-    if (usedR.length === 0) {
-      const box = safeRoofBox(top, { maxW: hw * 2 + 0.4, maxD: hd * 2 + 0.4, minW: hw * 2, minD: hd * 2, margin, holes });
-      if (box && fitRect(box.cx, box.cz, hw, hd, avoidMach, margin)) {
-        claimRect(box.cx, box.cz, hw, hd);
-        return [box.cx, box.cz];
-      }
-    }
-    const spanU = Math.max(0.4, uLen - (hw + margin) * 2.0);
-    const spanV = Math.max(0.4, vLen - (hd + margin) * 2.0);
-    const uMid = (u0 + u1) * 0.5, vMid = (v0 + v1) * 0.5;
-    for (let i = 0; i < 12; i++) {
-      const du = (hs(k + i * 2) - 0.5) * spanU;
-      const dv = (hs(k + i * 2 + 1) - 0.5) * spanV;
-      const [x, z] = P(uMid + du, vMid + dv);
-      if (fitRect(x, z, hw, hd, avoidMach, margin)) {
-        claimRect(x, z, hw, hd);
-        return [x, z];
-      }
-    }
-    return null;
-  };
-
-  const coreBox = safeRoofBox(top, { maxW: 24, maxD: 20, minW: 2.6, minD: 2.4, margin: minMargin, holes });
-  return { ang, oa, ca, sa, uLen, vLen, coreBox, fitRect, claimRect, pick, pickSafeBox };
-}
 
 /** Find a strictly in-bounds, collision-free slot in `[0.35 .. l - 0.35]` for `buildParkingGateAssembly`. */
 function findFreeParkingGateSlot(ledger, ef, l, gateO, laneWidth, hasMotoLane, preferLeft = true) {
@@ -873,12 +792,50 @@ export function emitBuildingDetail(B, bld, env) {
               at('grille', hm + pw * 0.2, 0.10, mh + 0.9, Math.min(1.48, pw * 0.35), 1.35, 1, DARK);
             }
             let cdUsed = 0;
+            // Authentic Jakarta Perumahan / Collector-Street Ground-Floor Warung / Warteg / Warkop / Laundry Conversion!
+            // On non-villa middle_class houses (especially corner lots or Tomang/Kemanggisan/Tanah Abang neighborhood blocks),
+            // convert the side carport bay into a grounded neighborhood Warung Sembako, Warteg Bahari, Warkop, or Laundry Rumahan!
+            const isMicroDistrict = r.district === 'tomang_kemanggisan' || r.district === 'tanah_abang_kampung' || r.district === 'benhil_setiabudi' || r.region === 'kemanggisan_td';
+            const houseWarungRate = (r.region === 'kemanggisan_td' && frame?.isCorner) ? 0.36
+              : (isMicroDistrict && frame?.isCorner) ? 0.28
+              : (r.region === 'kemanggisan_td' && r.subzone === 'KM-KAMPUNG-JAYA') ? 0.20
+              : (isMicroDistrict ? 0.10 : 0.04);
+            const hasHouseWarung = !isVilla && hasCar && carW >= 2.75 && rClr >= 2.25 && hs(248) < houseWarungRate;
             if (hasCar) {
               const cm = houseW + carW * 0.5;
-              const cd = Math.min(maxD, Math.min(isVilla ? 3.85 : 3.25, Math.max(2.15, carW * 0.72)));
+              const cd = Math.min(maxD, Math.min(isVilla ? 3.85 : (hasHouseWarung ? 2.55 : 3.25), Math.max(2.15, carW * 0.72)));
               const cy = mh + Math.min(isVilla ? 3.45 : 3.00, H - 0.4);
               cdUsed = cd;
-              if (isVilla) {
+              if (hasHouseWarung) {
+                // Ground-floor converted neighborhood Warteg / Warung Sembako / Warkop / Laundry bay under carport canopy!
+                const wPick = hs(249);
+                const wBrandId = wPick < 0.22 ? 13 : wPick < 0.42 ? 58 : wPick < 0.60 ? 27 : wPick < 0.76 ? 60 : wPick < 0.90 ? 59 : 61;
+                const isWartegH = wBrandId === 13 || wBrandId === 58;
+                const isBaksoH = wBrandId === 61;
+                const wCanCol = wBrandId === 13 ? [0.22, 0.72, 0.16] : wBrandId === 58 ? [0.10, 0.44, 0.78] : wBrandId === 27 ? [0.84, 0.16, 0.16] : wBrandId === 59 ? [0.88, 0.58, 0.12] : [0.14, 0.42, 0.76];
+                at('carportCanopy', cm, 0, mh, carW - 0.12, cy - mh, cd, wCanCol);
+                // Mount aspect-locked 2:1 Warung/Warteg fascia sign flush onto the carport front beam!
+                const { sw, sh } = fitBrandSign(Math.min(carW - 0.36, 3.0), 0.84, 2.0);
+                at('box', cm, cd - 0.08, cy - 0.30, sw + 0.12, sh + 0.08, 0.16, wCanCol);
+                if (BRAND_SIGNS.length < 24000) {
+                  const [bx, bz] = P(cm, cd + 0.095);
+                  BRAND_SIGNS.push([bx, cy - 0.30 + (sh + 0.08) * 0.5, bz, ang, sw, sh, wBrandId]);
+                }
+                if (isWartegH || isBaksoH) {
+                  at('wartegEtalase', cm, 0.12, mh, Math.min(1.02, (carW * 0.76) / 1.86), 1.0, 1.0, [0.90, 0.89, 0.82]);
+                  if (cd >= 2.0 && (!ledger || ledger.tryReserve(cm - 0.88, cm + 0.88, cd * 0.62 - 0.42, cd * 0.62 + 0.42, 'warteg_bench', 0.08))) {
+                    const [tbX, tbZ] = P(cm, Math.min(cd - 0.42, 1.48));
+                    add('wartegBenchTable', tbX, mh, tbZ, ang, Math.min(0.95, carW * 0.25), 1, 1, wCanCol);
+                  }
+                } else {
+                  at('warungSachetRack', cm, 0.12, mh, Math.min(1.0, (carW * 0.78) / 2.2), 1.0, 1.0, wCanCol);
+                  if (cd >= 1.8 && (!ledger || ledger.tryReserve(cm - 0.65, cm + 0.65, cd * 0.60 - 0.40, cd * 0.60 + 0.40, 'warung_lpg', 0.06))) {
+                    const [ax, az] = P(cm - carW * 0.24, Math.min(cd - 0.42, 1.38));
+                    add('aquaLpgStack', ax, mh, az, ang, 0.88, 0.88, 0.88, [1, 1, 1]);
+                  }
+                }
+                if (ledger) ledger.reserveForce(houseW + 0.05, l - 0.05, 0, cd + 0.15, 'house_warung');
+              } else if (isVilla) {
                 const beamC = (arch === 'neoklasik' || arch === 'american') ? WHITE : MIN_GRY;
                 at('box', cm, -0.04, cy, carW - 0.08, 0.32, cd + 0.04, beamC);
                 at('box', cm, -0.02, cy - 0.08, carW - 0.24, 0.08, Math.max(1.2, cd - 0.12), TEAK);
@@ -921,7 +878,7 @@ export function emitBuildingDetail(B, bld, env) {
               }
             }
             if (isCanonFront && !emittedHouseParcel && frame) {
-              emitHouseParcel(frame, { isKampung: false, resTier, arch, hasCar, houseW, carW, pdUsed, cdUsed, hs, DARK, WHITE }, bld);
+              emitHouseParcel(frame, { isKampung: false, resTier, arch, hasCar: hasCar && !hasHouseWarung, houseW, carW, pdUsed, cdUsed, hs, DARK, WHITE }, bld);
               emittedHouseParcel = true;
             }
             // 2nd Floor iconic residential articulation (embedded `-0.04 m` + cheek frame returns!)
@@ -981,10 +938,11 @@ export function emitBuildingDetail(B, bld, env) {
             }
             const rClrK = edgeClr;
             const nD = Math.max(1, Math.round(l / 4.4)), dw = l / nD;
-            const isKtKos = r.region === 'kyai_tapa' && (r.ktResidential === 'tawakal_kos' || r.subzone === 'KT-2' || r.subzone === 'KT-3');
-            const warungChance = (isKtKos && frame?.isCorner) ? 0.38 : (r.slum ? 0.34 : 0.24);
-            const isWarung = hs(204) < warungChance && rClrK > 1.35;
-            const kAwnC = isWarung ? (hs(205) < 0.5 ? TARP_B : hs(205) < 0.82 ? TARP_O : AWNC[2])
+            const isKtKos = (r.region === 'kyai_tapa' && (r.ktResidential === 'tawakal_kos' || r.subzone === 'KT-2' || r.subzone === 'KT-3'))
+              || (r.region === 'kemanggisan_td' && (r.subzone === 'TD-KAMPUNG' || r.subzone === 'KM-KAMPUNG-JAYA'));
+            const warungChance = (isKtKos && frame?.isCorner) ? 0.46 : (r.region === 'kemanggisan_td' ? 0.34 : (r.slum ? 0.34 : 0.24));
+            const isWarung = hs(204) < warungChance && rClrK > 1.28;
+            const kAwnC = isWarung ? (hs(205) < 0.36 ? TARP_B : hs(205) < 0.68 ? TARP_O : hs(205) < 0.86 ? [0.18, 0.64, 0.22] : [0.80, 0.16, 0.16])
               : (hs(205) < 0.52 ? ZINC : hs(205) < 0.72 ? RUST_Z : hs(205) < 0.88 ? TARP_B : AWNC[Math.floor(hs(206) * AWNC.length)]);
             const kPostC = hs(207) < 0.55 ? DARK : ZINC;
             const hasTeras = isWarung || hs(208) < 0.84, td = Math.min(Math.max(0.85, rClrK - 0.35), isWarung ? 1.85 : (1.25 + hs(209) * 0.55));
@@ -1000,21 +958,39 @@ export function emitBuildingDetail(B, bld, env) {
               }
             }
             if (isWarung) {
+              // Authentic multi-archetype Jakarta kampung Warteg / Warung Sembako / Warung Madura / Warkop / Bakso / Konter Pulsa!
               const wm = l * 0.5, ww0 = Math.min(l * 0.86, 4.2);
-              // Fascia banner mounted cleanly across the front steel pipe posts
-              at('box', wm, td * 0.88, mh + 1.98, ww0, 0.44, 0.06, SIGN[Math.floor(hs(211) * SIGN.length)]);
-              // Wooden warung counter table + top slab (o = 0.42..1.10, top y = mh + 0.99)
-              at('box', wm, 0.42, mh, ww0 * 0.76, 0.92, 0.56, WOOD);
-              at('box', wm, 0.40, mh + 0.92, ww0 * 0.78, 0.07, 0.64, WHITE);
-              // Display shelf + warung goods seated FLUSH on top of the counter at y = mh + 0.99 (ZERO floating goods!)
-              at('box', wm, 0.44, mh + 0.99, ww0 * 0.70, 0.05, 0.46, [0.56, 0.40, 0.24]);
-              for (let g0 = 0; g0 < 3; g0++) {
-                at('box', wm + (g0 - 1) * (ww0 * 0.22), 0.52, mh + 1.04, 0.34, 0.38, 0.22, GOODS[(g0 + Math.floor(seed)) % GOODS.length]);
+              const kpRoll = hs(211);
+              const kpBrandId = kpRoll < 0.18 ? 13 : kpRoll < 0.34 ? 58 : kpRoll < 0.52 ? 27 : kpRoll < 0.70 ? 60 : kpRoll < 0.84 ? 59 : kpRoll < 0.93 ? 61 : 62;
+              const isKpWarteg = kpBrandId === 13 || kpBrandId === 58 || kpBrandId === 61;
+              const kpFacC = kpBrandId === 13 ? [0.22, 0.72, 0.14] : kpBrandId === 58 ? [0.10, 0.44, 0.78] : kpBrandId === 27 ? [0.92, 0.74, 0.10] : kpBrandId === 59 ? [0.90, 0.62, 0.12] : kpBrandId === 61 ? [0.88, 0.34, 0.10] : [0.12, 0.46, 0.78];
+              // Flush aspect-locked 2:1 signboard mounted cleanly on front canopy steel rail!
+              const { sw: kSw, sh: kSh } = fitBrandSign(Math.min(ww0 * 0.88, 2.6), 0.76, 2.0);
+              at('box', wm, td * 0.88 - 0.05, mh + 1.88, kSw + 0.10, kSh + 0.06, 0.12, kpFacC);
+              if (BRAND_SIGNS.length < 24000) {
+                const [kbx, kbz] = P(wm, td * 0.88 + 0.085);
+                BRAND_SIGNS.push([kbx, mh + 1.88 + (kSh + 0.06) * 0.5, kbz, ang, kSw, kSh, kpBrandId]);
               }
-              if (td > 1.25) at('box', wm, td * 0.92, mh, Math.min(2.1, ww0 * 0.65), 0.42, 0.34, [0.46, 0.31, 0.19]);
+              if (isKpWarteg) {
+                // Projecting Warteg/Bakso glazed lauk etalase + wooden bench under canopy
+                const etSc = Math.min(1.0, Math.max(0.66, (ww0 * 0.62) / 1.86));
+                at('wartegEtalase', wm, 0.08, mh, etSc, 1.0, 1.0, kpBrandId === 13 ? [0.92, 0.88, 0.64] : [0.88, 0.90, 0.92]);
+                if (td > 1.38 && rClrK > 1.75) {
+                  const [tbX, tbZ] = P(wm, Math.min(td * 0.86, rClrK - 0.52));
+                  add('wartegBenchTable', tbX, mh, tbZ, ang, Math.min(0.88, ww0 * 0.24), 1, 1, kpFacC);
+                }
+              } else {
+                // Warung Sembako / Madura / Warkop / Konter: hanging colorful `rentengan` sachets + snack counter + drink fridge
+                const srSc = Math.min(0.98, Math.max(0.66, (ww0 * 0.68) / 2.2));
+                at('warungSachetRack', wm, 0.08, mh, srSc, 1.0, 1.0, kpFacC);
+                if (td > 1.38 && kpBrandId === 59 && rClrK > 1.72) {
+                  const [tbX, tbZ] = P(wm, Math.min(td * 0.86, rClrK - 0.52));
+                  add('wartegBenchTable', tbX, mh, tbZ, ang, Math.min(0.86, ww0 * 0.22), 1, 1, [0.54, 0.34, 0.18]);
+                }
+              }
               if (rClrK > 1.55 && l >= 3.4) {
                 const [wx0, wz0] = P(Math.min(l - 0.48, wm + ww0 * 0.44), Math.min(0.75, rClrK - 0.65));
-                add(hs(212) < 0.60 ? 'aquaLpgStack' : 'crateRack', wx0, mh, wz0, ang, 0.88, 0.88, 0.88, [0.18, 0.46, 0.78]);
+                add(hs(212) < 0.68 ? 'aquaLpgStack' : 'crateRack', wx0, mh, wz0, ang, 0.88, 0.88, 0.88, [0.18, 0.46, 0.78]);
               }
             }
             for (let i = 0; i < nD; i++) {
@@ -1390,7 +1366,7 @@ export function emitBuildingDetail(B, bld, env) {
 
   // Ground-level 360-degree complimentary perimeter dressing (side terraces, planters, benches, bins, utility flanks)
   if (frame && mh < 0.5) {
-    emitBuildingPerimeterDressing(B, frame, hs, bld);
+    emitBuildingPerimeterDressing(B, frame, hs, bld, roadNear);
   }
 
   // Street-level rooftop details (water tanks, kampung drying laundry, residential rooftop pergolas)

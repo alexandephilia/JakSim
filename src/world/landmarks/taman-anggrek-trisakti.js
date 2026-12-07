@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { initKolongTolAndGates } from './kolong-tol-gates.js';
 import { initJakselIconicVenues } from './jaksel-iconic-venues.js';
 import { initSpbuPertaminaSim } from './spbu-pertamina-sim.js';
-import { initSenayanLifeSim } from './senayan-life-sim.js';
 import { initTanahAbangHubWaterfront } from './tanah-abang-hub-waterfront.js';
 import { mkOfficialLogoMat, mountLogoFlushOnRing } from './official-logos.js';
 import { put3DText, mk3DChannelMat } from './text-3d.js';
@@ -1266,7 +1265,6 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         /* 4b) VENUES, GOLF, SPORTS FIELDS, & CIVIC LANDSCAPES JAKARTA SELATAN (100% zero-overlap complementary module!) */
         initJakselIconicVenues(ctx);
         initSpbuPertaminaSim(ctx);
-        initSenayanLifeSim(ctx);
         initTanahAbangHubWaterfront(ctx);
 
         /* 5) 6 PORTAL GANTRY RPPJ HIJAU TOL & PAPAN VMS LED JAKARTA (mengunci 100% akurat pada sumbu ruas jalan tol OSM!) */
