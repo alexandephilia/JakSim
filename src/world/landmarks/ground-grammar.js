@@ -805,6 +805,16 @@ export function createGroundGrammar(ctx) {
       for (const s of [...carSlots, ...(motoSlot ? [motoSlot] : [])]) {
         LMK.put(lbGlow, box(fr, 0, s.v, clearH - 0.04, canopyLen * 0.72, 0.06, 0.22), fid);
       }
+      /* Register canopy footprint in CUSTOM_NO_TREE_RECTS so neither Stage-0 nor Stage-1 trees grow through gate roofs! */
+      const hwU = canopyLen * 0.5 + 2.6, hwV = canopyWid * 0.5 + 2.6;
+      const gCorners = [fr.P(-hwU, -hwV), fr.P(hwU, -hwV), fr.P(hwU, hwV), fr.P(-hwU, hwV)];
+      let gx0 = Infinity, gx1 = -Infinity, gz0 = Infinity, gz1 = -Infinity;
+      for (const [cxG, czG] of gCorners) {
+        if (cxG < gx0) gx0 = cxG; if (cxG > gx1) gx1 = cxG;
+        if (czG < gz0) gz0 = czG; if (czG > gz1) gz1 = czG;
+      }
+      ctx.CUSTOM_NO_TREE_RECTS = ctx.CUSTOM_NO_TREE_RECTS || [];
+      ctx.CUSTOM_NO_TREE_RECTS.push([gx0, gx1, gz0, gz1]);
     }
 
     /* 3) Central Glass Guardhouse / Pos Penjagaan seated on main island */
@@ -1406,24 +1416,26 @@ export function createGroundGrammar(ctx) {
           }
         }
 
-        /* 3) Tall galvanized double-arm solar-panel PJU highway lamp posts every ~30 m */
+        /* 3) Tall galvanized double-arm solar-panel PJU highway lamp posts every ~30 m (never piercing JPO decks!) */
         while (nextPju <= accDist + segL) {
           const u = (nextPju - accDist) - segL * 0.5;
           const [px, pz] = fr.P(u, 0);
-          pjuStations.push(nextPju);
-          // Chamfered grounded plinth + 9.6 m tapered steel mast
-          LMK.put(matAndesite,  box(fr, u, 0, yBase - 0.15, 0.68, 0.62, 0.68), fid, keep);
-          LMK.put(matCoolGrey,  cyl(px, pz, yBase + 0.42, 9.6, 0.145, 0.085, 8), fid, keep);
-          // Twin curved outreach arms spanning both toll carriageways + LED housings + warm emissive lens
-          for (const armSd of [-1, 1]) {
-            LMK.put(matCoolGrey, box(fr, u, armSd * 1.15, yBase + 9.65, 0.12, 0.12, 2.30), fid, keep);
-            LMK.put(matDarkCharc, box(fr, u, armSd * 2.15, yBase + 9.54, 0.42, 0.12, 0.86), fid, keep);
-            LMK.put(lbGlow,       box(fr, u, armSd * 2.15, yBase + 9.48, 0.34, 0.06, 0.72), fid, keep);
+          if (!roadIntel || !roadIntel.isNearJpo(px, pz, 4.0, 2.5)) {
+            pjuStations.push(nextPju);
+            // Chamfered grounded plinth + 9.6 m tapered steel mast
+            LMK.put(matAndesite,  box(fr, u, 0, yBase - 0.15, 0.68, 0.62, 0.68), fid, keep);
+            LMK.put(matCoolGrey,  cyl(px, pz, yBase + 0.42, 9.6, 0.145, 0.085, 8), fid, keep);
+            // Twin curved outreach arms spanning both toll carriageways + LED housings + warm emissive lens
+            for (const armSd of [-1, 1]) {
+              LMK.put(matCoolGrey, box(fr, u, armSd * 1.15, yBase + 9.65, 0.12, 0.12, 2.30), fid, keep);
+              LMK.put(matDarkCharc, box(fr, u, armSd * 2.15, yBase + 9.54, 0.42, 0.12, 0.86), fid, keep);
+              LMK.put(lbGlow,       box(fr, u, armSd * 2.15, yBase + 9.48, 0.34, 0.06, 0.72), fid, keep);
+            }
+            // Tilted solar photovoltaic panel mounted on top mast bracket (2025 Street View signature!)
+            LMK.put(matSteelBollard, cyl(px, pz, yBase + 9.95, 0.95, 0.06, 0.05, 6), fid, keep);
+            LMK.put(matCoolGrey,     box(fr, u, 0, yBase + 10.82, 1.38, 0.06, 0.88), fid, keep);
+            LMK.put(matSolar,        box(fr, u, 0, yBase + 10.88, 1.30, 0.05, 0.80), fid, keep);
           }
-          // Tilted solar photovoltaic panel mounted on top mast bracket (2025 Street View signature!)
-          LMK.put(matSteelBollard, cyl(px, pz, yBase + 9.95, 0.95, 0.06, 0.05, 6), fid, keep);
-          LMK.put(matCoolGrey,     box(fr, u, 0, yBase + 10.82, 1.38, 0.06, 0.88), fid, keep);
-          LMK.put(matSolar,        box(fr, u, 0, yBase + 10.88, 1.30, 0.05, 0.80), fid, keep);
           nextPju += pjuSpacing;
         }
 
@@ -1508,7 +1520,7 @@ export function createGroundGrammar(ctx) {
           const h = hDet(tx * 0.41 + tz * 0.23);
           const sp = treeSpecies[(treeCount++) % treeSpecies.length];
           const sc = sp === 3 ? (0.94 + h * 0.18) : sp === 2 ? (0.88 + h * 0.22) : (0.68 + h * 0.12);
-          if (!roadIntel || !roadIntel.isOnGroundCarriageway(tx, tz, 0.95)) {
+          if (!roadIntel || (!roadIntel.isOnGroundCarriageway(tx, tz, 0.95) && !roadIntel.isNearJpo(tx, tz, 4.8, 3.0))) {
             ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0.92, 2, yBase + bermH * 0.65]);
           }
           nextTree += treeSpacing;

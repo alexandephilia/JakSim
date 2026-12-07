@@ -1404,6 +1404,8 @@ export function initSparmanTomangZone(ctx) {
     for (let z = -1285; z <= -745; z += 19) {
       const h1 = hDet(x, z), h2 = hDet(z, x);
       const px = x + (h1 - 0.5) * 10, pz = z + (h2 - 0.5) * 10;
+      /* Strictly keep East S. Parman zone trees on the NE/East side of Tol Dalam Kota (never spill onto Tol/Central Park/Neo Soho!) */
+      if (px - pz <= -2965) continue;
       if (isBlocked(px, pz, 3.0, 1.5)) continue;
       if (!treeHash.tryInsert(px, pz, 7.5)) continue;
       const sp = spList[(spIdx++) % spList.length];

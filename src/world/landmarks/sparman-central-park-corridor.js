@@ -59,13 +59,7 @@ export function initSparmanCentralParkCorridor(ctx) {
     'w687482122', 'w687482121', 'w687482120', 'w761841242', 'w761841241',
   ];
 
-  const distPointToSeg = (x, z, ax, az, bx, bz) => {
-    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-    return Math.hypot(x - (ax + t * dx), z - (az + t * dz));
-  };
-
-  /* Mask penghindar platform Halte Tanjung Duren (w732045051..54), 3 bentang JPO, & simpang ramp */
+  /* Mask penghindar platform Halte Tanjung Duren (w732045051..54), seluruh bentang & tikungan JPO, & simpang ramp */
   const skipCorridorObstacle = (x, z) => {
     if (x > -3924 && x < -3898 && z > -910 && z < -886) return true; // w732045051
     if (x > -3878 && x < -3851 && z > -843 && z < -818) return true; // w732045052
@@ -73,9 +67,7 @@ export function initSparmanCentralParkCorridor(ctx) {
     if (x > -3818 && x < -3791 && z > -888 && z < -863) return true; // w732045054
     if (Math.hypot(x - (-3928), z - (-924)) < 9.5) return true;      // w521203384 ramp crossing
     if (Math.hypot(x - (-3890), z - (-927)) < 9.5) return true;      // w164123495 ramp crossing
-    if (distPointToSeg(x, z, -3918.0, -828.5, -3842.5, -905.5) < 4.2) return true; // JPO Tanjung Duren (w436537361)
-    if (distPointToSeg(x, z, -4056.5, -1104.5, -4113.5, -1022.0) < 4.2) return true; // JPO Neo Soho (w1103666910)
-    if (distPointToSeg(x, z, -4449.0, -1514.0, -4301.5, -1538.0) < 4.2) return true; // JPO Grogol (w762378002)
+    if (roadIntel && roadIntel.isNearJpo(x, z, 3.6, 2.5)) return true; // vertex-accurate ALL JPO spans & Z-jogs (Tanjung Duren, Neo Soho, Grogol!)
     return false;
   };
 

@@ -1000,18 +1000,29 @@ if (ctx.state.MONAS) { const [mx, mz] = ctx.state.MONAS.c;
     [-1996, 3866],   [-1994, 3888],   [-1962, 3864], [-1958, 3890],
   ]) TREES.push([px, pz, 3, 0, 0.95, 2]);
 }
+/* Helper: vertex-accurate JPO deck & stair-landing clearance (shared across BOTH Stage-0 & Stage-1 EXTRA_TREES!) */
+const _roadIntel = getRoadCorridorIntel(ctx);
+const isNearJpoDeck = (tx, tz, pad = 4.2, endExt = 2.8) => {
+  if (_roadIntel && _roadIntel.isNearJpo(tx, tz, pad, endExt)) return true;
+  if (!JPO_CLEAR.length) return false;
+  const lim = 1.6 + pad;
+  const lim2 = lim * lim;
+  for (let j = 0; j < JPO_CLEAR.length; j++) {
+    const a = JPO_CLEAR[j][0], b = JPO_CLEAR[j][1];
+    const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+    const extU = endExt / Math.sqrt(l2);
+    const u = Math.max(-extU, Math.min(1 + extU, ((tx - a[0]) * dx + (tz - a[1]) * dz) / l2));
+    const ex = a[0] + dx * u - tx, ez = a[1] + dz * u - tz;
+    if (ex * ex + ez * ez < lim2) return true;
+  }
+  return false;
+};
 /* bebas pohon di koridor JPO & pendaratan tangganya agar kanopi & tangga JPO tidak tertelan tajuk pohon tepi jalan */
 if (JPO_CLEAR.length) {
   compactTrees(t => {
-    const tx = t[0], tz = t[1];
-    for (let j = 0; j < JPO_CLEAR.length; j++) {
-      const a = JPO_CLEAR[j][0], b = JPO_CLEAR[j][1];
-      const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
-      const u = Math.max(-0.45, Math.min(1.45, ((tx - a[0]) * dx + (tz - a[1]) * dz) / l2));
-      const ex = a[0] + dx * u - tx, ez = a[1] + dz * u - tz;
-      if (ex * ex + ez * ez < 72.25) return true;
-    }
-    return false;
+    const sc = (t[3] === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hj(t[0], t[1])) * (t[4] || 1);
+    const cr = (SPEC_CR[t[2]] || 4.0) * sc;
+    return isNearJpoDeck(t[0], t[1], Math.max(4.2, cr + 1.1), 3.2);
   });
 }
 /* tapak tribun Air Mancur Menari (ujung kolam Pesona yang jauh dari Monas) bebas pohon */
@@ -1156,7 +1167,6 @@ if (ctx.PARCEL_STORE && ctx.MODB && ctx.MODB.length) {
   window.__treeClear = { moved, shrunk, dropped, kept: TREES.length }; }
 /* POHON vs REL & BADAN JALAN (pakai ulang ROAD_H + exact RoadCorridorIntel guard untuk tol/busway!) */
 let _hitRoad = null, _worstBld = null, _minBldSignedDist = null;
-const _roadIntel = getRoadCorridorIntel(ctx);
 const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
 { const CR = SPEC_CR;
   const hit = (x, z, cr) => {
@@ -1395,6 +1405,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
       if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) return false;
       if (hit(px, pz, roadPad)) return false;
       if (!allowUnderDeck && window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) return false;
+      if (!allowUnderDeck && isNearJpoDeck(px, pz, Math.max(4.4, (SPEC_CR[sp] || 4.0) * (sc || 1.0) * 1.25 + 1.8), 4.5)) return false;
       TREES.push([px, pz, sp, 0, sc, 1]);
       return true;
     };
@@ -1519,6 +1530,13 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
       }
       if (rPad > 0 && hit(px, pz, rPad)) continue;
       if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) continue;
+      /* Zero JPO Deck & Stair Penetration for Stage-0 EXTRA_TREES */
+      {
+        const spC0 = Math.max(0, Math.min(SPEC.length - 1, sp | 0));
+        const scGpuJpo = computeTreeInstanceScale(0, hj(px, pz), sc || 1.0, isMonasZone(px, pz));
+        const crJpo = effectiveCrownRadius(spC0, scGpuJpo);
+        if (isNearJpoDeck(px, pz, Math.max(4.4, crJpo * 1.25 + 1.8), 4.5)) continue;
+      }
       TREES.push([px, pz, sp, 0, sc, protMode, 0.08]);
     }
     ctx.state._extraTreesConsumed = _stage0Extra.length;
@@ -1945,6 +1963,21 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
      AND apply Stage-1 NO_TREE exclusion gates (PODOMORO_NO_TREE_FN, SENAYAN_NO_TREE_FN) onto Stage-0 instanced meshes! */
   ctx.flushStage1Trees = () => {
     const noFns = [ctx.state.SENAYAN_NO_TREE_FN, ctx.state.PODOMORO_NO_TREE_FN, ctx.state.TOMANG_NO_WILD_TREE_FN].filter(Boolean);
+    const stage1NoRects = ctx.CUSTOM_NO_TREE_RECTS || [];
+    const inStage1NoRect = (x, z) => {
+      for (let r = 0; r < stage1NoRects.length; r++) {
+        const b = stage1NoRects[r];
+        if (x >= b[0] && x <= b[1] && z >= b[2] && z <= b[3]) return true;
+      }
+      return false;
+    };
+    if (stage1NoRects.length) noFns.push(inStage1NoRect);
+    noFns.push((x, z, t) => {
+      const spT = t ? (t[2] | 0) : 0;
+      const scT = t ? ((t[3] === 0 ? 1.05 : 0.95) * (0.75 + 0.5 * hj(x, z)) * (t[4] || 1)) : 1.0;
+      const crT = (SPEC_CR[spT] || 4.0) * scT;
+      return isNearJpoDeck(x, z, Math.max(4.4, crT * 1.25 + 1.8), 4.5);
+    });
     let culled = 0;
     if (noFns.length) {
       const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -1957,7 +1990,7 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
           if (!t || t[5] === 2) continue;
           const x = t[0], z = t[1];
           for (let f = 0; f < noFns.length; f++) {
-            if (noFns[f](x, z)) {
+            if (noFns[f](x, z, t)) {
               im.setMatrixAt(i, zeroM);
               dirty = true;
               culled++;
@@ -1989,6 +2022,14 @@ const NVAR = 3, TGROUPS = [], TREE_TILES = [], TREE_FAR_CITY = [], TREE_TILE_SZ 
         continue;
       }
       if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) continue;
+      if (inStage1NoRect(px, pz)) continue;
+      /* Zero JPO Deck & Stair Penetration: NEVER allow ANY Stage-1 ground tree trunk or canopy
+         to pierce an elevated JPO bridge deck (including Z-shaped jogs like Neo Soho / Tanjung Duren!) */
+      {
+        const scGpuJpo = computeTreeInstanceScale(0, hj(px, pz), sc || 1.0, isMonasZone(px, pz));
+        const crJpo = effectiveCrownRadius(sp0, scGpuJpo);
+        if (isNearJpoDeck(px, pz, Math.max(4.4, crJpo * 1.25 + 1.8), 4.5)) continue;
+      }
       const inTaZone = (px >= -4180 && px <= -3450 && pz >= -760 && pz <= -120)
         || (px >= -340 && px <= 430 && pz >= -345 && pz <= 10);
       if (px > -4310 && px < -3874 && pz > -1842 && pz < -1554) {

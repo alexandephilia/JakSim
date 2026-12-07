@@ -137,4 +137,10 @@ test('real OSM Tol Dalam Kota & S. Parman corridor extraction guarantees zero ca
   assert.equal(idx.isOnGroundCarriageway(-3955, -948, 0.20), true, 'Old westBermPts [-3955,-948] must fail road guard');
   assert.equal(idx.isOnGroundCarriageway(-4192, -1242, 0.20), true, 'Old tomang vergePts [-4192,-1242] must fail road guard');
   assert.equal(idx.isOnGroundCarriageway(-3896, -894, 0.20), true, 'Old KM post [-3896,-894] must fail road guard');
+
+  // JPO Z-jog clearance proof: JPO Neo Soho (w1103666910 + w1316970112) jog [-4099,-1062]->[-4083.5,-1047.5] MUST reject trees!
+  assert.ok(idx.jpoSegmentCount > 0, 'Expected elevated JPO segments indexed from real OSM data');
+  assert.equal(idx.isNearJpo(-4091.2, -1054.8, 3.6), true, 'Tree piercing Z-shaped JPO Neo Soho jog must be rejected');
+  assert.equal(idx.isNearJpo(-4083.5, -1047.5, 3.6), true, 'Tree at JPO Neo Soho corner landing must be rejected');
+  assert.equal(idx.isNearJpo(-4040.0, -1000.0, 3.6), false, 'Clear point away from JPO must remain allowed');
 });

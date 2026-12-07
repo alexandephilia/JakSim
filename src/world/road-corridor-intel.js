@@ -156,10 +156,22 @@ export function createRoadCorridorIndex(roads, opts = {}) {
   const byId = new Map();
   const grid = new Map();
   const groundSegments = [];
+  const jpoSegments = [];
 
   for (let ri = 0; ri < normalized.length; ri++) {
     const rd = normalized[ri];
     if (rd.id) byId.set(rd.id, rd);
+
+    const isJpoWay = rd.bk === 'jpo' || (rd.y > 0.6 && /^(footway|steps|pedestrian)$/.test(rd.c));
+    if (isJpoWay) {
+      const ptsJ = rd.pts;
+      for (let j = 0; j < ptsJ.length - 1; j++) {
+        const a = ptsJ[j], b = ptsJ[j + 1];
+        const segL = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (segL < 0.2) continue;
+        jpoSegments.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], len: segL, hw: Math.max(1.4, rd.hw), id: rd.id });
+      }
+    }
 
     const staticElevated = (rd.y > 0.6 && !rd.yfn) || rd.bk === 'fly' || rd.bk === 'tol_merak';
     if (staticElevated) continue;
@@ -329,8 +341,8 @@ export function createRoadCorridorIndex(roads, opts = {}) {
       };
     }
 
-    const hwHit = queryGroundRoad(x, z, { driveOnly: true, highwayOnly: true, maxDist: 9.0 });
-    const artHit = !hwHit ? queryGroundRoad(x, z, { driveOnly: true, arterialOnly: true, maxDist: 4.0 }) : null;
+    const hwHit = queryGroundRoad(x, z, { driveOnly: true, highwayOnly: true, maxDist: 11.0 });
+    const artHit = !hwHit ? queryGroundRoad(x, z, { driveOnly: true, arterialOnly: true, maxDist: 4.5 }) : null;
     if (!hwHit && !artHit) {
       return {
         allowed: true,
@@ -359,9 +371,9 @@ export function createRoadCorridorIndex(roads, opts = {}) {
         };
       }
 
-      // Never allow wide park crowns to swallow toll/busway travel lanes:
+      // Never allow wide park crowns to swallow toll/busway travel lanes or nearby JPO corners:
       const maxCrownR = Math.max(0.85, hwClear - crownMargin + 0.40);
-      const forceColumnar = hwClear < 5.5 || crownRadius > maxCrownR;
+      const forceColumnar = hwClear < 8.2 || crownRadius > maxCrownR;
       return {
         allowed: true,
         reason: forceColumnar ? 'clamp_for_highway' : 'clear',
@@ -680,13 +692,37 @@ export function createRoadCorridorIndex(roads, opts = {}) {
     return piers;
   }
 
+  /**
+   * Check whether `(x, z)` lies within `pad` meters of ANY elevated JPO bridge deck
+   * or stair landing (vertex-accurate, handles Z-shaped & multi-segment JPOs!).
+   */
+  function isNearJpo(x, z, pad = 4.2, endExt = 2.8) {
+    for (let i = 0; i < jpoSegments.length; i++) {
+      const s = jpoSegments[i];
+      const dx = s.bx - s.ax;
+      const dz = s.bz - s.az;
+      const l2 = dx * dx + dz * dz || 1;
+      const extU = endExt / (s.len || 1);
+      let u = ((x - s.ax) * dx + (z - s.az) * dz) / l2;
+      if (u < -extU) u = -extU;
+      else if (u > 1 + extU) u = 1 + extU;
+      const rx = s.ax + dx * u - x;
+      const rz = s.az + dz * u - z;
+      const lim = s.hw + pad;
+      if (rx * rx + rz * rz < lim * lim) return true;
+    }
+    return false;
+  }
+
   return {
     roadCount: normalized.length,
     groundSegmentCount: groundSegments.length,
+    jpoSegmentCount: jpoSegments.length,
     getRoad: (id) => byId.get(id) || null,
     queryGroundRoad,
     minGroundEdgeClearance,
     isOnGroundCarriageway,
+    isNearJpo,
     checkSegmentSpanClear,
     classifyHighwayTreeAllowance,
     extractParallelMedianStrips,
