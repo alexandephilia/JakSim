@@ -3632,13 +3632,81 @@ export function initSenayanGbkDpr(ctx) {
         LMK.put(matDprIron, box(fCt, 0, sz, rySc + 3.40, 34.0, 0.08, 0.08), fid);
       }
 
-      // D) West-North Residence Resort Pool & Tropical Garden Deck (`-3394, 4800`, `SAT-02`!)
-      const fResP = frame(-3394.0, 4800.0, 0);
-      LMK.put(matPsCream,  box(fResP, 0, 0, rySc, 30.0, 0.32, 16.5), fid);
-      LMK.put(matPoolBlu,  box(fResP, 0, 0, rySc + 0.24, 19.5, 0.20, 7.6), fid);
-      LMK.put(matPsCream,  hollowRim([[-3404.2, 4795.8], [-3383.8, 4795.8], [-3383.8, 4804.2], [-3404.2, 4804.2]], rySc + 0.24, rySc + 0.48, 1.04, 0.96), fid);
-      LMK.put(matGbkTurf,  box(fResP, -12.0, 0, rySc + 0.32, 4.5, 0.42, 14.0), fid);
-      LMK.put(matGbkTurf,  box(fResP,  12.0, 0, rySc + 0.32, 4.5, 0.42, 14.0), fid);
+      // D) Residence Resort Pool Terrace (`-3384.5, 4802.5`, 30.0 x 15.0 m -> >= +5.0 m strictly inside w48036723 podium on ALL 4 sides, +8.5 m clear of Residence Tower, +7.15 m clear of tennis court; ZERO overhanging slab, ZERO primitive green Lego blocks!)
+      {
+        const [pCx, pCz] = [-3384.5, 4802.5];
+        const fResP = frame(pCx, pCz, 0);
+        // 1) Grounded dark-andesite terrace plinth + warm teak-sandstone resort timber deck
+        LMK.put(matAndesite,    box(fResP, 0, 0, rySc - 0.05, 30.0, 0.34, 15.0), fid);
+        LMK.put(matPsSandstone, box(fResP, 0, 0, rySc + 0.27, 29.0, 0.12, 14.0), fid);
+        for (let du = -13.0; du <= 13.0; du += 2.6) {
+          LMK.put(matAndesite, box(fResP, du, 0, rySc + 0.385, 0.06, 0.02, 13.8), fid);
+        }
+        // 2) Recessed lap pool (`18.4 x 6.8 m`, water recessed 16 cm below travertine coping + submerged west entry sun-shelf)
+        const [lapX, lapZ] = [pCx - 2.4, pCz + 0.8];
+        const fLap = frame(lapX, lapZ, 0);
+        LMK.put(matAndesite, box(fLap, 0, 0, rySc + 0.34, 18.6, 0.10, 7.0), fid);
+        LMK.put(matPoolBlu,  box(fLap, 0, 0, rySc + 0.42, 18.0, 0.10, 6.4), fid);
+        LMK.put(matPsCream,  box(fLap, -7.6, 0, rySc + 0.39, 2.6, 0.10, 6.0), fid); // shallow submerged sun-shelf step
+        LMK.put(matPsCream,  hollowRim([
+          [lapX - 9.6, lapZ - 3.8], [lapX + 9.6, lapZ - 3.8],
+          [lapX + 9.6, lapZ + 3.8], [lapX - 9.6, lapZ + 3.8],
+        ], rySc + 0.34, rySc + 0.66, 1.0, 0.92), fid);
+        // 3) Circular kids splash pool on east deck (`pCx + 10.6, pCz + 0.8`, R = 2.4 m) with stone coping torus
+        const [kidX, kidZ] = [pCx + 10.6, pCz + 0.8];
+        LMK.put(matAndesite, cyl(kidX, kidZ, rySc + 0.34, 0.14, 2.55, 2.65, 20), fid);
+        LMK.put(matPoolBlu,  cyl(kidX, kidZ, rySc + 0.42, 0.10, 2.20, 2.20, 20), fid);
+        LMK.put(matPsCream,  new THREE.TorusGeometry(2.38, 0.24, 8, 24).rotateX(Math.PI * 0.5).translate(kidX, rySc + 0.54, kidZ), fid);
+        // 4) North sun-lounger deck (5 timber-and-white resort loungers) + slatted steel-and-timber poolside cabana pergola
+        for (let li = 0; li < 5; li++) {
+          const lu = -10.0 + li * 3.1;
+          LMK.put(matPsTerra,  box(fResP, lu, -4.75, rySc + 0.39, 0.86, 0.24, 2.15), fid);
+          LMK.put(matDprWhite, box(fResP, lu, -4.65, rySc + 0.63, 0.78, 0.12, 1.92), fid);
+          LMK.put(matDprWhite, box(fResP, lu, -5.32, rySc + 0.75, 0.78, 0.28, 0.55), fid);
+        }
+        // Poolside slatted pergola cabana on NE corner (`u = +9.4, v = -4.6`)
+        {
+          const fCab = frame(pCx + 9.4, pCz - 4.6, 0);
+          for (const su of [-2.8, 2.8]) for (const sv of [-1.4, 1.4]) {
+            LMK.put(matSencyArcade, cyl(pCx + 9.4 + su, pCz - 4.6 + sv, rySc + 0.38, 2.85, 0.09, 0.09, 8), fid);
+          }
+          LMK.put(matSencyArcade, box(fCab, 0, 0, rySc + 3.18, 6.2, 0.18, 3.4), fid);
+          for (let lu = -2.6; lu <= 2.6; lu += 0.52) {
+            LMK.put(matPsSandstone, box(fCab, lu, 0, rySc + 3.12, 0.14, 0.14, 3.05), fid);
+          }
+          LMK.put(matWarmAmber, box(fCab, 0, 0, rySc + 3.06, 4.4, 0.07, 0.24), fid);
+          LMK.put(matDprWhite,  box(fCab, 0, -0.5, rySc + 0.42, 4.2, 0.44, 1.25), fid);
+        }
+        // 5) Corner architectural planter boxes with REAL 3D rooftop palms & flowering shrubs (zero green boxes!)
+        const resTrees = (ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || []);
+        const resShrubs = (window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || []);
+        const planterSpecs = [
+          [-13.0, -5.0, 2.6, 2.6, 'shrubBloom'],
+          [-13.0,  5.2, 2.6, 2.6, 'shrubPucuk'],
+          [ 13.0,  5.2, 2.6, 2.6, 'shrubBloom'],
+          [  4.8,  5.6, 4.6, 1.8, 'shrubGrass'],
+          [ -5.5,  5.6, 5.2, 1.8, 'shrubPalm'],
+        ];
+        for (let pi = 0; pi < planterSpecs.length; pi++) {
+          const [pu, pv, pw, pd, sKind] = planterSpecs[pi];
+          const [wx, wz] = fResP.P(pu, pv);
+          LMK.put(matAndesite, box(fResP, pu, pv, rySc + 0.36, pw, 0.54, pd), fid);
+          LMK.put(matPsCream,  box(fResP, pu, pv, rySc + 0.86, pw + 0.14, 0.08, pd + 0.14), fid);
+          const sCol = sKind === 'shrubBloom' ? [0.84, 0.28, 0.48] : sKind === 'shrubPucuk' ? [0.54, 0.22, 0.18] : [0.20, 0.52, 0.18];
+          resShrubs.push([wx, rySc + 0.88, wz, pi * 1.1, 1.12, 0.78, 1.05, sCol[0], sCol[1], sCol[2], sKind]);
+          if (pi < 3) {
+            resTrees.push([wx, wz, 3, 0.42, 0, 3, rySc + 0.88]);
+          } else {
+            resShrubs.push([wx - 1.3, rySc + 0.88, wz, pi * 1.7 + 0.5, 0.96, 0.70, 0.94, 0.88, 0.64, 0.18, 'shrubBloom']);
+            resShrubs.push([wx + 1.3, rySc + 0.88, wz, pi * 2.1 + 1.0, 0.96, 0.72, 0.94, 0.20, 0.50, 0.18, 'shrubPucuk']);
+          }
+        }
+        // 6) Frameless glass safety balustrade + subtle steel stanchions along west & south terrace edges
+        LMK.put(matSencyCanopyGl, box(fResP, -14.7, 0, rySc + 0.38, 0.08, 1.15, 14.4), fid);
+        LMK.put(matSencyCanopyGl, box(fResP, 0, 7.2, rySc + 0.38, 29.4, 1.15, 0.08), fid);
+        LMK.put(matSencyArcade,   box(fResP, -14.7, 0, rySc + 1.52, 0.12, 0.06, 14.5), fid);
+        LMK.put(matSencyArcade,   box(fResP, 0, 7.2, rySc + 1.52, 29.5, 0.06, 0.12), fid);
+      }
 
       // E) SE 30-Fan Chiller & Cooling-Tower Yard (`-3318, 4868`, verified `SAT-02`!)
       const fChl = frame(-3318.0, 4868.0, 0);
