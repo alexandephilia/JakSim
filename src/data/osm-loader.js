@@ -410,6 +410,10 @@ function loop(){if(!on)return;const t=performance.now()/1000;
     REC.p = REC.p.filter(r => !DROP_B.has(r.id));
   }
   {
+    /* Waterways tagged tunnel=yes in OSM run underground; the compiler kept them as open river. Kali Krukut
+       w1483987031 (tunnel=yes, layer=-1) passes under the Majapahit / Abdul Muis junction, paved over on satellite. */
+    const TUNNEL_W = new Set(['w1483987031']);
+    REC.w = REC.w.filter(w => !TUNNEL_W.has(w.id));
     const DROP_R = new Set(['w31297173']);
     REC.r = REC.r.filter(r => !DROP_R.has(r.id));
     /* Suppress OSM 2nd-floor over-track parking polygons tagged as ground 'pa' at Stasiun BNI City so neither ground.js nor street-furniture.js paints slabs/stripes across KRL tracks or grass! */

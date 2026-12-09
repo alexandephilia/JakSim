@@ -902,6 +902,8 @@ function setDayMode(v) {
   CITY_SCHED.update(ENV.hour);
 }
 if ($('#daym')) segInit('#daym', v => setDayMode(v));
+/* Default rutinitas = Jumat (index.html pre-presses that button). Set directly: setDayMode(1) would jump the clock to 11:51. */
+CITY_SCHED.dayMode = 1; CITY_SCHED.update(ENV.hour);
 function setProj(v) {
   v = v ? 1 : 0; CAM.goal.proj = v;
   const b = $('#pjb'); if (b) b.setAttribute('aria-pressed', String(!!v));

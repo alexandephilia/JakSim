@@ -1,6 +1,7 @@
 import { initMonasParkAndBI } from './monas-park-bi.js';
 import { initMonasMerdekaCorridors } from './monas-merdeka-corridors.js';
 import { initMonasRingOuterBlocks } from './monas-ring-outer-blocks.js';
+import { initMajapahitIslandPark } from './majapahit-island-park.js';
 import { initMonasSouthAndRing } from './monas-south-ring.js';
 import { initPejambonRspadKkp } from './pejambon-rspad-kkp.js';
 import { initThamrinNineHI } from './thamrin-nine-hi.js';
@@ -18,6 +19,7 @@ export function getCentralLandmarkTasks(ctx) {
     ['monasParkBI', () => initMonasParkAndBI(ctx)],
     ['monasMerdekaCorridors', () => initMonasMerdekaCorridors(ctx)],
     ['monasRingOuterBlocks', () => initMonasRingOuterBlocks(ctx)],
+    ['majapahitIslandPark', () => initMajapahitIslandPark(ctx)],
     ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
     ['pejambonRspadKkp', () => initPejambonRspadKkp(ctx)],
     ['thamrinNineHI', () => initThamrinNineHI(ctx)],

@@ -227,7 +227,7 @@ export function initSparmanCentralParkCorridor(ctx) {
     }
   }
 
-  /* 5) STENSIL TEKS JALAN DISNAP KE POROS OSM AKTUAL ("Jl. Letjen S. Parman" & "Jl. Nasional 1") */
+  /* 5) STENSIL TEKS JALAN DISNAP KE POROS OSM AKTUAL ("Jl. Letjen S. Parman"; jalur tol bebas stensil "Jl. Nasional 1"!) */
   const putRoadDecal = (px, pz, ry, text, yPos) => {
     const matTxt = mkGlowSignMat(512, 96, 'rdDecal_' + text.replace(/\W/g, ''), (c, w, h) => {
       c.fillStyle = 'rgba(248, 249, 244, 0.92)';
@@ -255,8 +255,6 @@ export function initSparmanCentralParkCorridor(ctx) {
   };
   placeDecalOnWay('w320147640', 0.35, 'Jl. Letjen S. Parman', 0.549);
   placeDecalOnWay('w320147640', 0.70, 'Jl. Letjen S. Parman', 0.549);
-  placeDecalOnWay('w320149213', 0.14, 'Jl. Nasional 1', 0.586);
-  placeDecalOnWay('w1487818718', 0.55, 'Jl. Nasional 1', 0.586);
 
   /* 6) JPO TANJUNG DUREN (w436537361): Talud Batu Kali Sloped Ramps (bebas jalan!),
         Hammerhead Piers tersolver otomatis di ruang bebas aspal, & Papan Rambu Resmi */

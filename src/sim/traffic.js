@@ -7,6 +7,7 @@ import { createTransJakartaLiverySystem, TJ_FLEET_PALETTE } from './transjakarta
 import { createContainerLiverySystem, CONTAINER_PALETTE, TRACTOR_CAB_PALETTE } from './container-livery.js';
 import { createFleetLiverySystem, FLEET_BODY_COL } from './fleet-livery.js';
 import { attachCpuDropOnUpload, wrapSharedGeometry } from '../world/tile-stream-manager.js';
+import { stepDampedYaw, evaluateMotoSublaneFilter, TrafficInterpPool } from './unified-agent-kernel.js';
 
 export async function initTraffic(ctx) {
   const {
@@ -772,16 +773,24 @@ export async function initTraffic(ctx) {
      front = jarak pusat v.s ke bumper depan, rear = jarak pusat v.s ke bumper belakang (termasuk gandengan bus/kontainer 40ft!)
      -> Gap bumper-ke-bumper PASTI = (ld.s - VT[ld.type].rear) - (me.s + VT[me.type].front) -> NOL CLIPPING! */
   const VT = {
-    car:       { front: 2.38, rear: 2.38, len: 4.76, v0: 15.6, a: 1.95, b: 3.0,  s0: 1.85, T: 1.02 },
-    taxi:      { front: 2.30, rear: 2.30, len: 4.60, v0: 16.0, a: 2.05, b: 3.1,  s0: 1.80, T: 0.98 },
-    boxvan:    { front: 2.55, rear: 2.55, len: 5.10, v0: 13.4, a: 1.45, b: 2.6,  s0: 2.25, T: 1.22 },
-    truck:     { front: 4.10, rear: 4.20, len: 8.30, v0: 11.8, a: 1.05, b: 2.2,  s0: 2.80, T: 1.42 },
-    container: { front: 3.05, rear: 14.60,len: 17.65,v0: 11.2, a: 0.85, b: 2.0,  s0: 3.40, T: 1.62 },
-    moto:      { front: 1.05, rear: 1.05, len: 2.10, v0: 15.4, a: 2.85, b: 3.6,  s0: 1.05, T: 0.78 },
-    bus:       { front: 4.95, rear: 14.65,len: 19.60,v0: 12.4, a: 1.05, b: 2.15, s0: 2.95, T: 1.48 },
-    coach:     { front: 5.80, rear: 5.80, len: 11.60,v0: 13.4, a: 1.15, b: 2.35, s0: 2.75, T: 1.38 },
-    bajaj:     { front: 1.45, rear: 1.45, len: 2.90, v0: 10.6, a: 1.60, b: 2.8,  s0: 1.35, T: 0.95 },
-    mikro:     { front: 2.38, rear: 2.38, len: 4.76, v0: 13.2, a: 1.65, b: 2.7,  s0: 1.85, T: 1.12 },
+    car:       { front: 2.38, rear: 2.38, len: 4.76, hw: 0.95, v0: 15.6, a: 1.95, b: 3.0,  s0: 1.85, T: 1.02 },
+    taxi:      { front: 2.30, rear: 2.30, len: 4.60, hw: 0.94, v0: 16.0, a: 2.05, b: 3.1,  s0: 1.80, T: 0.98 },
+    boxvan:    { front: 2.55, rear: 2.55, len: 5.10, hw: 1.06, v0: 13.4, a: 1.45, b: 2.6,  s0: 2.25, T: 1.22 },
+    truck:     { front: 4.10, rear: 4.20, len: 8.30, hw: 1.25, v0: 11.8, a: 1.05, b: 2.2,  s0: 2.80, T: 1.42 },
+    container: { front: 3.05, rear: 14.60,len: 17.65,hw: 1.30, v0: 11.2, a: 0.85, b: 2.0,  s0: 3.40, T: 1.62 },
+    moto:      { front: 1.05, rear: 1.05, len: 2.10, hw: 0.42, v0: 15.4, a: 2.85, b: 3.6,  s0: 1.05, T: 0.78 },
+    bus:       { front: 4.95, rear: 14.65,len: 19.60,hw: 1.30, v0: 12.4, a: 1.05, b: 2.15, s0: 2.95, T: 1.48 },
+    coach:     { front: 5.80, rear: 5.80, len: 11.60,hw: 1.28, v0: 13.4, a: 1.15, b: 2.35, s0: 2.75, T: 1.38 },
+    bajaj:     { front: 1.45, rear: 1.45, len: 2.90, hw: 0.72, v0: 10.6, a: 1.60, b: 2.8,  s0: 1.35, T: 0.95 },
+    mikro:     { front: 2.38, rear: 2.38, len: 4.76, hw: 0.96, v0: 13.2, a: 1.65, b: 2.7,  s0: 1.85, T: 1.12 },
+  };
+  /* Exact physical lateral conflict check between two vehicles sharing a lane:
+     NEVER trust boolean `split` intent alone! Two vehicles can pass laterally ONLY when their
+     actual current lateral coordinates clear both half-widths + 0.22 m mirror safety margin. */
+  const _sameLaneBlocks = (a, b) => {
+    const latA = (a.lat || 0) + (a.laneSlide || 0);
+    const latB = (b.lat || 0) + (b.laneSlide || 0);
+    return Math.abs(latA - latB) < (VT[a.type].hw + VT[b.type].hw + 0.22);
   };
 
   /* Geometri 3D kendaraan + 40ft Container Semi-Trailer + Alphard MPV + Executive Sedan + Armada Lengkap Jakarta */
@@ -808,7 +817,20 @@ export async function initTraffic(ctx) {
     'moto', 'motoOjol', 'motoPillion', 'motoMaxi', 'motoSport', 'motoCargo',
     'bajaj', 'bajajOrg', 'mikro', 'angkot'
   ];
-  const VEH_CAP = 20500;
+  const VEH_CAP = CFG.mobileLite ? 3600 : 15500;
+  const VMESH_IDX = new Map(VMESH_KEYS.map((k, idx) => [k, idx]));
+  const _trPool = new TrafficInterpPool(CFG.mobileLite ? 1600 : 3400);
+  const _motoFiltOut = { split: false, side: 1, lat: 0, latVel: 0 };
+  const _trFront = { x: 0, y: 0, z: 0, yaw: 0, pit: 0, rol: 0, brk: 0 };
+  const _trRear = { x: 0, y: 0, z: 0, yaw: 0 };
+  const _trDrawCol = new THREE.Color();
+  const _trTrailCol = new THREE.Color();
+  let _trRenderMeta = {
+    writeReal: true, beamsOn: false, trailsOn: false, sprayOn: false,
+    showBusDecals: false, showContDecals: false, showFleetDecals: false,
+    shDay: 0, shOffUX: 0, shOffUZ: 0,
+  };
+  let _trAlphaLast = 1.0;
 
   const _uploadRange = (attr, count) => {
     if (!attr || count <= 0) return;
@@ -1994,9 +2016,10 @@ export async function initTraffic(ctx) {
         prevE2: null, prevLane2: 0, prevL2: 0
       };
       if (type === 'moto') {
-        v.split = R() < 0.62;
-        v.latK = v.split ? (R() < 0.5 ? -1 : 1) : rr(-0.35, 0.35);
-        v.lat = motoLat(v);
+        v.split = false;
+        v.latK = R() < 0.5 ? -1 : 1;
+        v._baseLat = rr(-0.28, 0.28);
+        v.lat = v._baseLat;
       }
       v.nx = chooseNext(v);
       _edgeAttach(e, lane, v); _vehAdd(v);
@@ -2026,9 +2049,12 @@ export async function initTraffic(ctx) {
       if (tier > bestTier) { bestTier = tier; _cands.length = 0; _candW.length = 0; }
       o.pl.atInto(Math.min(0.5, o.pl.L), _trAt2);
       const dot = tx * _trAt2[2] + tz * _trAt2[3];
+      /* Strong road-continuity bias + suppress wild >115 deg hairpin turns whenever smoother paths exist */
+      const sameRoad = v.e.r.n && o.r.n && v.e.r.n === o.r.n;
       let w = (v.e.isAlley && !o.isAlley)
-        ? (dot > -0.45 ? 2.6 : 0.55)
-        : (dot > 0.65 ? 2.60 : dot > -0.25 ? 1.15 : 0.24);
+        ? (dot > -0.35 ? 3.2 : 0.25)
+        : (dot > 0.78 ? 6.8 : dot > 0.35 ? 2.4 : dot > -0.22 ? 0.95 : 0.02);
+      if (sameRoad && dot > 0.45) w *= 1.85;
       if (isBus && o.bus) w *= 4.8;
       else if (v.type === 'coach' && (o.isArtery || o.isToll)) w *= 2.2;
       else if (v.type === 'container' && o.isToll) w *= 3.8;
@@ -2051,8 +2077,10 @@ export async function initTraffic(ctx) {
     return _cands[_cands.length - 1];
   }
 
-  const idm = (v, gap, dv, P, v0) => {
-    const ss = P.s0 + Math.max(0, v * P.T + v * dv / (2 * Math.sqrt(P.a * P.b)));
+  const idm = (v, gap, dv, P, v0, wetK = 0) => {
+    const tEff = P.T * (1 + wetK * 0.45);
+    const bEff = Math.max(0.8, P.b * (1 - wetK * 0.22));
+    const ss = P.s0 + Math.max(0, v * tEff + v * dv / (2 * Math.sqrt(P.a * bEff)));
     return P.a * (1 - Math.pow(v / v0, 4) - (ss / Math.max(gap, 0.18)) ** 2);
   };
 
@@ -2186,31 +2214,26 @@ export async function initTraffic(ctx) {
     SG_HEAD[h] = id;
   }
 
-  /* Scan ALL vehicles on target edge lane (guaranteed sorted!) for lowest-s blocking leader */
+  /* Scan ALL vehicles on target edge lane (guaranteed sorted!) for lowest-s physically blocking leader */
   function findNextEdgeLeader(me, nextE, targetLane) {
     const nl = nextE.veh[targetLane];
     if (!nl || !nl.length) return null;
-    const splitOk = me.split && canMotoSplit(nextE);
     for (let i = 0; i < nl.length; i++) {
       const o = nl[i];
-      if (splitOk) {
-        if (o.split && o.latK * me.latK > 0) return o;
-      } else {
-        if (!o.split || !canMotoSplit(nextE)) return o;
-      }
+      if (_sameLaneBlocks(me, o)) return o;
     }
     return null;
   }
 
-  /* MOBIL Multi-Lane Change Check: returns target lane index or -1 */
+  /* MOBIL Multi-Lane Change Check: strict physical clearance, zero near-intersection or mid-slide weaving! */
   function tryLaneChange(me, e, li, curGap, capV) {
     const nL = e.lanes.length;
-    if (nL < 2 || me.type === 'bus' || me.s < 8 || me.s > e.pl.L - 12) return -1;
+    if (nL < 2 || me.type === 'bus' || me.s < 14 || me.s > e.pl.L - 18 || Math.abs(me.laneSlide || 0) > 0.15) return -1;
     const P = VT[me.type];
     const isHeavy = me.type === 'container' || me.type === 'truck';
     const maxLane = isHeavy ? Math.min(1, nL - 1) : (nL - 1);
-    const wantOvertake = me.v < capV * 0.74 && curGap < Math.max(15, me.v * 1.45);
-    const heavyReturnLeft = isHeavy && li > 0 && curGap > 18;
+    const wantOvertake = me.v < capV * 0.68 && curGap < Math.max(13, me.v * 1.25);
+    const heavyReturnLeft = isHeavy && li > 0 && curGap > 20;
     if (!wantOvertake && !heavyReturnLeft) return -1;
 
     /* LHT Indonesia: mendahului ke kanan (li + 1), kembali/balancing ke kiri (li - 1) */
@@ -2236,10 +2259,10 @@ export async function initTraffic(ctx) {
           if (g < rearGap) { rearGap = g; rearV = o.v; }
         }
       }
-      const minFwd = Math.max(3.6, me.v * 0.72);
-      const minRear = Math.max(3.4, rearV * 0.72);
+      const minFwd = Math.max(5.5, me.v * 1.05);
+      const minRear = Math.max(5.5, rearV * 1.15);
       if (fwdGap < minFwd || rearGap < minRear) blocked = true;
-      if (!blocked && (heavyReturnLeft || fwdGap > curGap + 7.0 || fwdGap > 28)) {
+      if (!blocked && (heavyReturnLeft || fwdGap > curGap + 12.0 || fwdGap > 34)) {
         return cand;
       }
     }
@@ -2362,7 +2385,7 @@ export async function initTraffic(ctx) {
             servedE: -1, servedS: -1, fueledCd: 0,
             prevE: null, prevLane: 0, prevL: 0, prevE2: null, prevLane2: 0, prevL2: 0
           };
-          if (pType === 'moto') { v.split = R() < 0.62; v.latK = v.split ? (R() < 0.5 ? -1 : 1) : rr(-0.35, 0.35); v.lat = motoLat(v); }
+          if (pType === 'moto') { v.split = false; v.latK = R() < 0.5 ? -1 : 1; v._baseLat = rr(-0.28, 0.28); v.lat = v._baseLat; }
           v.nx = chooseNext(v);
           _edgeAttach(pe, lane, v); _vehAdd(v);
         }
@@ -2553,15 +2576,16 @@ export async function initTraffic(ctx) {
             capV *= 0.64;
           }
 
-          /* 2A. Exact Bumper-to-Bumper Leader Detection in Current Lane */
-          for (let j = i + 1; j < L.length && j < i + 10; j++) {
+          /* 2A. Exact Physical Bumper-to-Bumper Leader Detection in Current Lane (ZERO moto/car pass-through!) */
+          for (let j = i + 1; j < L.length && j < i + 12; j++) {
             const o = L[j];
-            const oSplit = o.split && splitAllowed;
-            if (meSplit) {
-              if (oSplit && o.latK * me.latK > 0) { ld = o; break; }
-              if (!oSplit && o.s - me.s < 16) capV = Math.min(capV, o.v + 4.2);
-            } else if (!oSplit) {
-              ld = o; break;
+            if (_sameLaneBlocks(me, o)) {
+              ld = o;
+              break;
+            }
+            /* Cautious speed differential when a motorbike filters past a wider vehicle beside it */
+            if (me.type === 'moto' && o.type !== 'moto' && o.s - me.s < 14) {
+              capV = Math.min(capV, o.v + 3.8);
             }
           }
           if (ld) {
@@ -2730,11 +2754,22 @@ export async function initTraffic(ctx) {
             }
           }
 
-          /* 2E. Real Cornering / Alley Exit Slowdown */
-          if (me.nx && e.pl.L - me.s < 16) {
-            if (e.uTurn && me.nx === e.uTurn) capV = Math.min(capV, 3.8);
-            else if (e.isAlley && !me.nx.isAlley) capV = Math.min(capV, 4.8);
-            else if (me.type === 'container' || me.type === 'bus') capV = Math.min(capV, 8.5);
+          /* 2E. True Cornering Speed Envelope (ALL vehicles brake smoothly before turns instead of drifting at 55 km/h!) */
+          if (me.nx && e.pl.L - me.s < 20) {
+            if (e.uTurn && me.nx === e.uTurn) capV = Math.min(capV, 3.6);
+            else if (e.isAlley && !me.nx.isAlley) capV = Math.min(capV, 4.4);
+            else {
+              e.pl.atInto(Math.max(0, e.pl.L - 0.5), _trAt);
+              me.nx.pl.atInto(Math.min(0.5, me.nx.pl.L), _trAt2);
+              const turnCos = _trAt[2] * _trAt2[2] + _trAt[3] * _trAt2[3];
+              if (turnCos < 0.78) {
+                const isHeavyTurn = me.type === 'container' || me.type === 'bus' || me.type === 'truck' || me.type === 'coach';
+                const maxTurnV = turnCos < 0.15 ? (isHeavyTurn ? 4.2 : 5.4) : (isHeavyTurn ? 6.2 : 7.8);
+                capV = Math.min(capV, maxTurnV);
+              } else if (me.type === 'container' || me.type === 'bus') {
+                capV = Math.min(capV, 8.8);
+              }
+            }
           }
 
           /* 2F. TransJakarta Bus Halte Dwell */
@@ -2793,45 +2828,48 @@ export async function initTraffic(ctx) {
             }
           }
 
-          /* 2I. Unsignalized Intersection / Roundabout / Merge Cross-Traffic Conflict Avoidance (ZERO CROSS-CLIPPING!) */
-          if (eVis && !atGreenLight && (!e.isToll || /link/.test(e.r.c || '')) && (e.pl.L - me.s < 22 || me.s < 12)) {
+          /* 2I. Universal Intersection / Roundabout / Merge Cross-Traffic Conflict Avoidance + HARD STOP CLAMP (ZERO CROSS-CLIPPING!) */
+          let hardCrossBlock = false;
+          if (eVis && (!e.isToll || /link/.test(e.r.c || '')) && (e.pl.L - me.s < 26 || me.s < 18)) {
             plAtExtInto(e.lanes[li], me.s, _trAt);
             const mx = _trAt[0] + _trAt[3] * (me.lat + (me.laneSlide || 0));
             const mz = _trAt[1] - _trAt[2] * (me.lat + (me.laneSlide || 0));
             const mtx = _trAt[2], mtz = _trAt[3];
             const my = e.yat(Math.max(0, Math.min(e.pl.L, me.s)));
-            const look = Math.min(12.5, P.front + 2.6 + me.v * 0.48);
-            const prX = mx + mtx * (look * 0.55), prZ = mz + mtz * (look * 0.55);
+            const look = Math.min(15.0, P.front + 3.2 + me.v * 0.58);
+            const prX = mx + mtx * (look * 0.50), prZ = mz + mtz * (look * 0.50);
             const cx0 = Math.floor(prX / SG_CELL), cz0 = Math.floor(prZ / SG_CELL);
-            const myPri = e.isToll ? 3 : e.isArtery ? 2 : 1;
+            const myPri = (atGreenLight ? 4 : 0) + (e.isToll ? 3 : e.isArtery ? 2 : 1);
             let hitConflict = false;
-            if ((me.yieldT || 0) < 3.0) {
-              for (let dx = -1; dx <= 1; dx++) {
-                for (let dz = -1; dz <= 1; dz++) {
-                  let id = SG_HEAD[_sgHash(cx0 + dx, cz0 + dz)];
-                  while (id >= 0) {
-                    if (SG_EID[id] !== e.i && SG_UID[id] !== me.uid && Math.abs(SG_Y[id] - my) < 2.2) {
-                      const rx = SG_X[id] - mx, rz = SG_Z[id] - mz;
-                      const fwd = rx * mtx + rz * mtz;
-                      const rad = SG_R[id];
-                      if (fwd > -0.4 && fwd < look + rad) {
-                        const latD = Math.abs(rx * mtz - rz * mtx);
-                        const dot = mtx * SG_TX[id] + mtz * SG_TZ[id];
-                        /* Hindari konflik dengan arus melintang/menyatu (abaikan arus berlawanan yang terpisah lajur > 2.3 m) */
-                        const minLat = dot < -0.75 ? 2.15 : (1.75 + rad * 0.45);
-                        if (latD < minLat) {
-                          const oPri = SG_PRI[id];
-                          const mustYield = (fwd > 0.8) && (oPri > myPri || (oPri === myPri && (fwd > 2.4 || SG_UID[id] < me.uid)));
-                          if (mustYield) {
-                            const cg = Math.max(0.12, fwd - P.front - rad * 0.72 - 0.65);
-                            if (cg < gap) { gap = cg; dv = Math.max(dv, me.v); }
-                            hitConflict = true;
-                          }
+            for (let dx = -1; dx <= 1; dx++) {
+              for (let dz = -1; dz <= 1; dz++) {
+                let id = SG_HEAD[_sgHash(cx0 + dx, cz0 + dz)];
+                while (id >= 0) {
+                  if (SG_EID[id] !== e.i && SG_UID[id] !== me.uid && Math.abs(SG_Y[id] - my) < 2.2) {
+                    const rx = SG_X[id] - mx, rz = SG_Z[id] - mz;
+                    const fwd = rx * mtx + rz * mtz;
+                    const rad = SG_R[id];
+                    if (fwd > -0.2 && fwd < look + rad) {
+                      const latD = Math.abs(rx * mtz - rz * mtx);
+                      const dot = mtx * SG_TX[id] + mtz * SG_TZ[id];
+                      const minLat = dot < -0.78 ? 1.85 : (P.hw + rad * 0.55 + 0.55);
+                      if (latD < minLat) {
+                        const oPri = SG_PRI[id];
+                        const physicalImminent = fwd > 0.15 && fwd < P.front + rad + 0.55;
+                        /* Deterministic yield: NEVER allow plowing through a vehicle physically occupying the box in front! */
+                        const mustYield = physicalImminent || (
+                          (me.yieldT || 0) < 3.5 && fwd > 0.6 && (oPri > myPri || (oPri === myPri && (fwd > 2.0 || SG_UID[id] < me.uid)))
+                        );
+                        if (mustYield) {
+                          const cg = Math.max(0.06, fwd - P.front - rad * 0.78 - 0.55);
+                          if (cg < gap) { gap = cg; dv = Math.max(dv, me.v); }
+                          if (physicalImminent && (fwd > 1.0 || SG_UID[id] < me.uid)) hardCrossBlock = true;
+                          hitConflict = true;
                         }
                       }
                     }
-                    id = SG_NEXT[id];
                   }
+                  id = SG_NEXT[id];
                 }
               }
             }
@@ -2850,15 +2888,21 @@ export async function initTraffic(ctx) {
           if (wetSlow > 0.18) capV *= (1 - 0.24 * Math.min(1, wetSlow));
           if (isCfdBlock && me.type !== 'bus') capV = 16.0;
 
-          /* 2L. IDM Acceleration + HARD NON-PENETRATION INVARIANT */
+          /* 2L. Rain-Coupled IDM Acceleration + HARD NON-PENETRATION INVARIANT */
           const oldS = me.s;
-          const a = Math.max(-3.2 * P.b, idm(me.v, Math.max(0.08, gap), dv, P, Math.max(0.55, capV)));
+          const wetK = wetSlow > 0.15 ? Math.min(1, wetSlow) : 0;
+          const a = Math.max(-3.2 * P.b * (1 - wetK * 0.18), idm(me.v, Math.max(0.08, gap), dv, P, Math.max(0.55, capV), wetK));
           me.brake += ((a < -0.42 || (me.v < 1.8 && gap < 6.0) ? 1 : 0) - me.brake) * Math.min(1, eDt * 8.5);
           me.acc = me.v <= 0 && a < 0 ? 0 : a;
           me.v = Math.max(0, me.v + a * eDt);
           me.s += me.v * eDt;
 
-          /* HARD CLAMP: Secara matematis mustahil me melewati bumper belakang leader ld atau ld2! */
+          /* HARD CLAMP: Secara matematis mustahil me melewati bumper belakang leader ld/ld2 ATAU menabrak kendaraan melintang di simpang! */
+          if (hardCrossBlock) {
+            me.s = oldS;
+            me.v = Math.min(me.v, 0.25);
+            me.brake = 1.0;
+          }
           if (ld) {
             const hardMaxS = ld.s - VT[ld.type].rear - P.front - 0.55;
             if (me.s > hardMaxS) {
@@ -2876,10 +2920,68 @@ export async function initTraffic(ctx) {
           }
           me.sc = 1;
 
-          /* 2M. MOBIL Multi-Lane Changing / Overtaking (sebarkan arus merata & salip kendaraan lambat/berhenti!) */
-          me.lcCd = (me.lcCd || 1.2) - eDt;
+          /* 2L2. Contextual Motorcycle Sublane Filtering & Overtaking (physical lateral gap evaluation!) */
+          if (me.type === 'moto' && !me.hailReq && !me.spbu && !isCfdBlock) {
+            let leftClear = li > 0 || splitAllowed;
+            let rightClear = li < e.lanes.length - 1 || splitAllowed;
+            /* Check physical clearance against current-lane & adjacent-lane bodies so motos never slide sideways INTO a car */
+            const checkLaneSide = (arr, checkLat) => {
+              for (let ai = 0; ai < arr.length; ai++) {
+                const o = arr[ai];
+                if (o === me) continue;
+                if (o.s + VT[o.type].front > me.s - 2.2 && o.s - VT[o.type].rear < me.s + 4.4) {
+                  if (Math.abs(checkLat - ((o.lat || 0) + (o.laneSlide || 0))) < VT.moto.hw + VT[o.type].hw + 0.28) return false;
+                }
+              }
+              return true;
+            };
+            if (leftClear) leftClear = checkLaneSide(L, -1.48);
+            if (rightClear) rightClear = checkLaneSide(L, 1.48);
+            if (li > 0 && leftClear) {
+              const adjL = e.veh[li - 1];
+              for (let ai = 0; ai < adjL.length; ai++) {
+                const o = adjL[ai];
+                if (o.type !== 'moto' && o.s + VT[o.type].front > me.s - 2.6 && o.s - VT[o.type].rear < me.s + 4.8) {
+                  if (o.type === 'bus' || o.type === 'container' || o.type === 'truck' || o.type === 'coach') { leftClear = false; break; }
+                }
+              }
+            }
+            if (li + 1 < e.lanes.length && rightClear) {
+              const adjR = e.veh[li + 1];
+              for (let ai = 0; ai < adjR.length; ai++) {
+                const o = adjR[ai];
+                if (o.type !== 'moto' && o.s + VT[o.type].front > me.s - 2.6 && o.s - VT[o.type].rear < me.s + 4.8) {
+                  if (o.type === 'bus' || o.type === 'container' || o.type === 'truck' || o.type === 'coach') { rightClear = false; break; }
+                }
+              }
+            }
+            const filt = evaluateMotoSublaneFilter({
+              curLat: me.lat || 0,
+              curSplit: !!me.split,
+              curSide: (me.latK || 1) >= 0 ? 1 : -1,
+              speed: me.v,
+              leadGap: gap,
+              leadV: ld ? ld.v : capV,
+              leadIsMoto: !!(ld && ld.type === 'moto'),
+              canSplitRoad: splitAllowed,
+              laneIdx: li,
+              numLanes: e.lanes.length,
+              leftClear,
+              rightClear,
+              baseLaneLat: me._baseLat ?? (me.split ? 0 : (me.lat || 0)),
+              dt: eDt,
+              out: _motoFiltOut,
+            });
+            me.split = filt.split;
+            me.latK = filt.side;
+            me.lat = filt.lat;
+            me._latVel = filt.latVel;
+          }
+
+          /* 2M. MOBIL Multi-Lane Changing / Overtaking (controlled cadence -> zero twitchy lane hopping!) */
+          me.lcCd = (me.lcCd || 2.8) - eDt;
           if (me.lcCd <= 0 && e.lanes.length >= 2) {
-            me.lcCd = rr(0.7, 1.8);
+            me.lcCd = rr(2.8, 5.5);
             const newLi = tryLaneChange(me, e, li, gap, capV);
             if (newLi >= 0) {
               const oldOff = e.laneOffs ? e.laneOffs[li] : 0;
@@ -3078,15 +3180,13 @@ export async function initTraffic(ctx) {
         const nx = v.nx;
         let chosenLane = mapLane(v, nx);
 
-        /* Pastikan lajur tujuan di nx benar-benar kosong di pintu masuk; jika penuh, cari lajur sebelah yang kosong! */
+        /* Pastikan lajur tujuan di nx benar-benar kosong secara fisik (pakai lebar bodi nyata, bukan boolean split!) */
         const laneFree = (lIdx) => {
           const arr = nx.veh[lIdx];
-          const spOk = v.split && canMotoSplit(nx);
           for (let k = 0; k < arr.length; k++) {
             const o = arr[k];
-            if (spOk && !(o.split && o.latK * v.latK > 0)) continue;
-            if (!spOk && o.split && canMotoSplit(nx)) continue;
-            if (o.s - VT[o.type].rear < P.front + 0.55) return false;
+            if (!_sameLaneBlocks(v, o)) continue;
+            if (o.s - VT[o.type].rear < P.front + 0.65) return false;
           }
           return true;
         };
@@ -3125,19 +3225,16 @@ export async function initTraffic(ctx) {
       }
     }
 
-    /* 4) INSTANCE BUFFER UPLOAD + ARTICULATED BUS & 40ft CONTAINER TRAILER RENDER */
+    /* 4) SNAPSHOT VISIBLE VEHICLES INTO 60/120Hz RENDER INTERPOLATION POOL (prev -> curr SoA TypedArrays!) */
     const writeReal = U.uCel.value <= 0.35;
     const duskCascadeOn = ENV.hour >= 17.25 || ENV.hour <= 6.10;
     const beamsOn = duskCascadeOn || U.uNight.value > 0.02 || (ENV.anyRain || 0) > 0.20 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25);
     const trailsOn = U.uCel.value > 0.02;
     const sprayOn = writeReal && (wetGlobal > 0.22 || U.uRainOn.value > 0.08);
-    let nb = 0, nt = 0, nsp = 0, nsh = 0;
     const sDirV = U.uSunDir.value, shDay = (1 - U.uNight.value) * (1 - U.uOvercast.value * 0.55) * THREE.MathUtils.smoothstep(sDirV.y, 0.02, 0.18);
     const shShiftK = shDay * Math.min(1.65, 0.42 / Math.max(0.24, sDirV.y));
     const shOffUX = -sDirV.x * shShiftK, shOffUZ = -sDirV.z * shShiftK;
 
-    for (let i = 0; i < VMESH_KEYS.length; i++) _trCounts[VMESH_KEYS[i]] = 0;
-    const counts = _trCounts, M = _trM, Q = _trQ, Y = _trY, Pv = _trP, S = _trS;
     const busDwells = ctx.state.BUS_DWELLS;
     busDwells.length = 0;
     const showBusDecals = writeReal && CAM.cur.zoom >= 0.85;
@@ -3146,8 +3243,18 @@ export async function initTraffic(ctx) {
     const near = CAM.cur.zoom > 1.2 && dt > 0;
     const slideDecay = Math.exp(-3.4 * dt);
 
+    _trRenderMeta.writeReal = writeReal;
+    _trRenderMeta.beamsOn = beamsOn;
+    _trRenderMeta.trailsOn = trailsOn;
+    _trRenderMeta.sprayOn = sprayOn;
+    _trRenderMeta.showBusDecals = showBusDecals;
+    _trRenderMeta.showContDecals = showContDecals;
+    _trRenderMeta.showFleetDecals = showFleetDecals;
+    _trRenderMeta.shDay = shDay;
+    _trRenderMeta.shOffUX = shOffUX;
+    _trRenderMeta.shOffUZ = shOffUZ;
+
     if (writeReal) {
-      fleetLivery.reset();
       const vehHiZoom = CFG.mobileLite ? 3.8 : 3.0;
       for (let i = 0; i < VMESH_KEYS.length; i++) {
         const m = VMESH[VMESH_KEYS[i]], ud = m.userData;
@@ -3165,13 +3272,14 @@ export async function initTraffic(ctx) {
     }
     for (let si = 0; si < SPBU_VEH.length; si++) _visVehs.push(SPBU_VEH[si]);
 
+    _trPool.reset();
     for (let vi = 0; vi < _visVehs.length; vi++) {
       const v = _visVehs[vi];
       if (v._renF === simTick) continue;
       const wasVisPrev = v._renF === simTick - 1;
       v._renF = simTick;
       if (!wasVisPrev) {
-        v.yaw = null; v.hasRp = false; v.ry = null; v.ox = v.oz = 0; v.jump = 0;
+        v.yaw = null; v.hasRp = false; v.ry = null; v.ox = v.oz = 0; v.jump = 0; v._hasSnap = false;
       }
       if (v.laneSlide) {
         v.laneSlide *= slideDecay;
@@ -3192,27 +3300,39 @@ export async function initTraffic(ctx) {
           busDwells.push({ x, y: v.e.yat(Math.max(0, Math.min(v.e.pl.L, v.s))), z, tx, tz, dwell: v.dwell, route: v.busRow || 0, id: v.uid });
         }
       }
-      if (!inView(x, z, 70)) { v._renF = -1; v.yaw = null; v.hasRp = false; v.ry = null; v.ox = v.oz = 0; v.jump = 0; continue; }
+      if (!inView(x, z, 70)) { v._renF = -1; v.yaw = null; v.hasRp = false; v.ry = null; v.ox = v.oz = 0; v.jump = 0; v._hasSnap = false; continue; }
 
       const yaw = Math.atan2(-tz, tx);
       const latTot = v.spbu ? 0 : (v.lat + (v.laneSlide || 0));
       let px = x + tz * latTot, pz = z - tx * latTot;
-      /* Clamp visual spring <= 6.5 m agar tidak melayang menembus lajur sebelah saat perpindahan edge */
       if (v.jump && v.hasRp) {
         v.ox = (v.ox || 0) + v.rpx - (px + (v.ox || 0));
         v.oz = (v.oz || 0) + v.rpz - (pz + (v.oz || 0));
-        if (Math.hypot(v.ox, v.oz) > 6.5) v.ox = v.oz = 0;
+        if (Math.hypot(v.ox, v.oz) > 2.2) v.ox = v.oz = 0;
       }
       v.jump = 0;
       if (v.ox || v.oz) {
-        const kd = Math.exp(-(v.v * 0.45 + 1.8) * dt);
+        const kd = Math.exp(-(v.v * 0.95 + 4.8) * dt);
         v.ox *= kd; v.oz *= kd;
         if (Math.abs(v.ox) + Math.abs(v.oz) < 0.01) v.ox = v.oz = 0;
         px += v.ox; pz += v.oz;
       }
+      /* Kinematic nose-to-path steering alignment: align chassis with actual travel vector
+         (blended cleanly with road tangent & capped to +-22 deg slip angle) -> ZERO sideways crab-drifting! */
+      let targetSteerYaw = yaw;
+      if (v.hasRp && v.v > 0.6) {
+        const mvDx = px - v.rpx, mvDz = pz - v.rpz, mvD = Math.hypot(mvDx, mvDz);
+        if (mvD > 0.08 && mvD < 6.0) {
+          const pathYaw = Math.atan2(-mvDz, mvDx);
+          let slip = pathYaw - yaw;
+          slip -= Math.round(slip / 6.2832) * 6.2832;
+          targetSteerYaw = yaw + THREE.MathUtils.clamp(slip, -0.38, 0.38);
+        }
+      }
       v.rpx = px; v.rpz = pz; v.hasRp = true;
-      if (v.ry == null) v.ry = yaw;
-      else { let dy = yaw - v.ry; dy -= Math.round(dy / 6.2832) * 6.2832; v.ry += dy * Math.min(1, dt * (2.6 + v.v * 0.60)); }
+      const isHeavyV = v.type === 'bus' || v.type === 'coach' || v.type === 'container' || v.type === 'truck';
+      const maxYawR = isHeavyV ? 4.8 : v.type === 'moto' ? 7.8 : 6.4;
+      v.ry = v.ry == null ? targetSteerYaw : stepDampedYaw(v.ry, targetSteerYaw, dt, 8.5 + v.v * 0.85, maxYawR);
 
       if (near) {
         let yr = 0;
@@ -3221,188 +3341,288 @@ export async function initTraffic(ctx) {
         if (Math.abs(yr) > 0.22) {
           v._turnSig = yr > 0 ? -1 : 1;
           v._turnT = 1.25;
-        } else if (Math.abs(v.laneSlide || 0) > 0.24) {
-          v._turnSig = v.laneSlide > 0 ? -1 : 1;
+        } else if (Math.abs(v.laneSlide || 0) > 0.24 || Math.abs(v._latVel || 0) > 0.45) {
+          v._turnSig = (v.laneSlide || v._latVel || 0) > 0 ? -1 : 1;
           v._turnT = 1.05;
         } else if ((v._turnT || 0) > 0) {
           v._turnT -= dt;
           if (v._turnT <= 0) { v._turnT = 0; v._turnSig = 0; }
         }
         const moto = v.type === 'moto';
-        const isHeavy = v.type === 'bus' || v.type === 'coach' || v.type === 'container' || v.type === 'truck';
-        const pT = THREE.MathUtils.clamp(-v.acc * (moto ? 0.006 : isHeavy ? 0.007 : 0.014), -0.045, 0.045);
-        const rT = THREE.MathUtils.clamp(yr * v.v * (moto ? -0.09 : 0.011), moto ? -0.48 : -0.055, moto ? 0.48 : 0.055);
+        const pT = THREE.MathUtils.clamp(-v.acc * (moto ? 0.006 : isHeavyV ? 0.007 : 0.014), -0.045, 0.045);
+        const weaveLean = moto ? THREE.MathUtils.clamp((v._latVel || 0) * 0.14, -0.24, 0.24) : 0;
+        const rT = THREE.MathUtils.clamp(yr * v.v * (moto ? -0.09 : 0.011) + weaveLean, moto ? -0.48 : -0.055, moto ? 0.48 : 0.055);
         const kS = moto ? 40 : 22, kD = moto ? 11 : 6.5;
         v.pv += (kS * (pT - v.pit) - kD * v.pv) * dt; v.pit += v.pv * dt;
         v.rv += (kS * (rT - v.rol) - kD * v.rv) * dt; v.rol += v.rv * dt;
       }
 
-      const needTrail = trailsOn && v.v > 2.0 && nt < BEAM_MAX;
-      const needBeam = beamsOn && nb < BEAM_MAX;
-      if (!writeReal && !needBeam && !needTrail) continue;
+      const slot = _trPool.count;
+      if (slot >= _trPool.cap) continue;
 
       const meshKey = v.type === 'container' ? 'semiCab' : ((v.carryingPax && v.sub === 'motoOjol') ? 'motoPillion' : (v.sub || v.type));
-      const im = VMESH[meshKey];
-      let k = -1;
-      if (writeReal) {
-        if (counts[meshKey] >= im.instanceMatrix.count) continue;
-        k = counts[meshKey]++;
-      }
+      const mIdx = VMESH_IDX.get(meshKey);
+      if (mIdx === undefined) continue;
 
       const sClamp = v.spbu ? 0 : Math.max(0, Math.min(v.e.pl.L, v.s));
       const roadSlope = (!v.spbu && v.e.rd.yfn) ? THREE.MathUtils.clamp(Math.atan2(v.e.yat(Math.min(v.e.pl.L, sClamp + 1.5)) - v.e.yat(Math.max(0, sClamp - 1.5)), 3.0), -0.22, 0.22) : 0;
-      _qa.setFromAxisAngle(Y, v.ry); _qb.setFromAxisAngle(_zA, v.pit + roadSlope); _qc.setFromAxisAngle(_xA, v.rol);
-      Q.copy(_qa).multiply(_qb).multiply(_qc);
       const fy = v.spbu ? fySpbu : v.e.yat(sClamp);
-      const vLocR = (hasAnyRain && (writeReal || needBeam)) ? rainAtSafe(px, pz) : 0;
+      const vLocR = hasAnyRain ? rainAtSafe(px, pz) : 0;
+      const drawCol = (v.type === 'moto' && vLocR > 0.16 && v.rainCol) ? v.rainCol : v.col;
 
-      if (writeReal) {
-        Pv.set(px, fy, pz); S.setScalar(1);
-        const drawCol = (v.type === 'moto' && vLocR > 0.16 && v.rainCol) ? v.rainCol : v.col;
-        M.compose(Pv, Q, S); im.setMatrixAt(k, M); im.setColorAt(k, drawCol); im.geometry.attributes.aBrake.array[k] = v.brake;
-        if (v.type === 'bus' && showBusDecals) tjLivery.updateBusFront(k, M, v.busRow || 0, v.dwellGlow || 0);
-        if (showFleetDecals && v.fleetRow >= 0) fleetLivery.push(meshKey, M, v.fleetRow);
+      const isMoto = v.type === 'moto';
+      const isBajaj = meshKey === 'bajajOrg' || meshKey === 'bajaj';
+      const typeCode = isMoto ? 1 : v.type === 'bus' ? 2 : v.type === 'container' ? 3 : (v.type === 'coach' || v.type === 'truck') ? 4 : v.type === 'boxvan' ? 5 : isBajaj ? 6 : 0;
+      const pitTot = v.pit + roadSlope;
+
+      const jumped = !v._hasSnap || Math.hypot(px - v._sX, pz - v._sZ) > 12.0;
+      _trPool.pX[slot] = jumped ? px : v._sX;
+      _trPool.pY[slot] = jumped ? fy : v._sY;
+      _trPool.pZ[slot] = jumped ? pz : v._sZ;
+      _trPool.pYaw[slot] = jumped ? v.ry : v._sYaw;
+      _trPool.pPit[slot] = jumped ? pitTot : v._sPit;
+      _trPool.pRol[slot] = jumped ? v.rol : v._sRol;
+      _trPool.pBrk[slot] = jumped ? v.brake : v._sBrk;
+
+      _trPool.cX[slot] = px; _trPool.cY[slot] = fy; _trPool.cZ[slot] = pz;
+      _trPool.cYaw[slot] = v.ry; _trPool.cPit[slot] = pitTot; _trPool.cRol[slot] = v.rol; _trPool.cBrk[slot] = v.brake;
+
+      v._sX = px; v._sY = fy; v._sZ = pz; v._sYaw = v.ry; v._sPit = pitTot; v._sRol = v.rol; v._sBrk = v.brake;
+
+      let rearKind = 0, rx = px, ry2 = fy, rz = pz, rYaw = v.ry;
+      if (v.type === 'bus') {
+        rearKind = 1;
+        ry2 = sampleArticulated(v, 9.8, _trAt2);
+        rx = _trAt2[0]; rz = _trAt2[1]; rYaw = Math.atan2(-_trAt2[3], _trAt2[2]);
+      } else if (v.type === 'container') {
+        rearKind = 2;
+        ry2 = sampleArticulated(v, 8.35, _trAt2);
+        rx = _trAt2[0] + _trAt2[3] * (v.laneSlide || 0) * 0.65;
+        rz = _trAt2[1] - _trAt2[2] * (v.laneSlide || 0) * 0.65;
+        rYaw = Math.atan2(-_trAt2[3], _trAt2[2]);
+      }
+      _trPool.hasRear[slot] = rearKind;
+      if (rearKind > 0) {
+        const rJump = jumped || !v._hasRearSnap || Math.hypot(rx - v._sRX, rz - v._sRZ) > 12.0;
+        _trPool.pRX[slot] = rJump ? rx : v._sRX;
+        _trPool.pRY[slot] = rJump ? ry2 : v._sRY;
+        _trPool.pRZ[slot] = rJump ? rz : v._sRZ;
+        _trPool.pRYaw[slot] = rJump ? rYaw : v._sRYaw;
+        _trPool.cRX[slot] = rx; _trPool.cRY[slot] = ry2; _trPool.cRZ[slot] = rz; _trPool.cRYaw[slot] = rYaw;
+        v._sRX = rx; v._sRY = ry2; v._sRZ = rz; v._sRYaw = rYaw;
+        v._hasRearSnap = true;
+      }
+      v._hasSnap = true;
+
+      _trPool.meshIdx[slot] = mIdx;
+      _trPool.vehTypeCode[slot] = typeCode;
+      _trPool.colR[slot] = drawCol.r; _trPool.colG[slot] = drawCol.g; _trPool.colB[slot] = drawCol.b;
+      const trC = v.trailerCol || CONTAINER_PALETTE[0];
+      _trPool.trColR[slot] = trC.r; _trPool.trColG[slot] = trC.g; _trPool.trColB[slot] = trC.b;
+      _trPool.speed[slot] = v.v;
+      _trPool.roadSlope[slot] = roadSlope;
+      _trPool.dwellGlow[slot] = v.dwellGlow || 0;
+      _trPool.busRow[slot] = v.busRow || 0;
+      _trPool.contRow[slot] = v.contRow || 0;
+      _trPool.fleetRow[slot] = v.fleetRow >= 0 ? v.fleetRow : -1;
+
+      const wantBeam = beamsOn && (duskCascadeOn || U.uNight.value > 0.02 || vLocR > 0.16 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25));
+      const wantSpray = sprayOn && !isMoto && v.v > 3.0 && (vLocR > 0.14 || wetGlobal > 0.30);
+      const wantTrail = trailsOn && v.v > 2.0;
+      _trPool.flags[slot] = (wantBeam ? 1 : 0) | (wantSpray ? 2 : 0) | (wantTrail ? 4 : 0);
+
+      if (wantBeam) {
+        const bLen = isHeavyV ? 20.5 : isMoto ? 10.8 : isBajaj ? 12.0 : 17.5;
+        let headSlope = roadSlope, tailSlope = roadSlope;
+        if (!v.spbu && v.e.rd.yfn) {
+          const sAhead = Math.min(v.e.pl.L, sClamp + bLen * 0.55), dsA = sAhead - sClamp;
+          if (dsA > 1.5) headSlope = THREE.MathUtils.clamp(Math.atan2(v.e.yat(sAhead) - fy, dsA), -0.22, 0.22);
+          const sBehind = Math.max(0, sClamp - 3.0), dsB = sClamp - sBehind;
+          if (dsB > 1.0) tailSlope = THREE.MathUtils.clamp(Math.atan2(ry2 - v.e.yat(sBehind), dsB), -0.22, 0.22);
+        }
+        _trPool.headSlope[slot] = headSlope;
+        _trPool.tailSlope[slot] = tailSlope;
+        const hId = (((v.uid * 2654435761) >>> 0) % 10000) * 0.0001;
+        const hK = (((v.uid * 2246822519) >>> 0) % 10000) * 0.0001;
+        const kelvin = (meshKey === 'evMicro' || meshKey === 'patwal' || meshKey === 'ambulance' || meshKey === 'suv' || meshKey === 'mpv' || meshKey === 'motoSport')
+          ? (0.62 + hK * 0.38)
+          : (isHeavyV || meshKey === 'boxvan' || meshKey === 'angkot' || meshKey === 'mikro' || isBajaj || meshKey === 'motoCargo')
+            ? (0.04 + hK * 0.44)
+            : (0.24 + hK * 0.72);
+        const turnSig = v._turnSig || 0;
+        _trPool.hId[slot] = hId;
+        _trPool.hMode[slot] = (isMoto || isBajaj) ? 0.0 : isHeavyV ? 1.0 : 0.5;
+        _trPool.tMode[slot] = isMoto ? 0.0 : isBajaj ? 0.25 : isHeavyV ? 1.0 : 0.5;
+        _trPool.kelvin[slot] = kelvin;
+        _trPool.turnSig[slot] = turnSig;
+        _trPool.emFlag[slot] = meshKey === 'patwal' ? 1.0 : meshKey === 'ambulance' ? 2.0 : turnSig * 0.4;
+      }
+      _trPool.count = slot + 1;
+    }
+
+    if (dt === 0) interpolateTraffic(1.0);
+    return VEH.length;
+  }
+
+  /**
+   * 60/120 Hz Zero-Allocation Render Interpolation for ALL visible vehicles, articulated buses,
+   * 40ft container trailers, headlights/taillights, tire spray, ground shadows, & parked vehicles.
+   */
+  function interpolateTraffic(alpha = 1.0) {
+    const { CAM, ENV } = ctx;
+    _trAlphaLast = alpha;
+    const {
+      writeReal, beamsOn, trailsOn, sprayOn,
+      showBusDecals, showContDecals, showFleetDecals,
+      shDay, shOffUX, shOffUZ,
+    } = _trRenderMeta;
+
+    for (let i = 0; i < VMESH_KEYS.length; i++) _trCounts[VMESH_KEYS[i]] = 0;
+    const counts = _trCounts, M = _trM, Q = _trQ, Y = _trY, Pv = _trP, S = _trS;
+    if (writeReal) fleetLivery.reset();
+
+    let nb = 0, nt = 0, nsp = 0, nsh = 0;
+    const n = _trPool.count;
+    const fS = _trFront, rS = _trRear;
+
+    for (let i = 0; i < n; i++) {
+      _trPool.sampleFrontInto(i, alpha, fS);
+      const flags = _trPool.flags[i];
+      const needBeam = beamsOn && (flags & 1) !== 0 && nb < BEAM_MAX;
+      const needSpray = sprayOn && (flags & 2) !== 0 && nsp < SPRAY_MAX;
+      const needTrail = trailsOn && (flags & 4) !== 0 && nt < BEAM_MAX;
+      if (!writeReal && !needBeam && !needTrail) continue;
+
+      const meshKey = VMESH_KEYS[_trPool.meshIdx[i]];
+      const im = VMESH[meshKey];
+      const typeCode = _trPool.vehTypeCode[i];
+      const isMoto = typeCode === 1;
+      const isBus = typeCode === 2;
+      const isCont = typeCode === 3;
+      const isHeavy = isBus || isCont || typeCode === 4;
+      const isBajaj = typeCode === 6;
+
+      _qa.setFromAxisAngle(Y, fS.yaw);
+      _qb.setFromAxisAngle(_zA, fS.pit);
+      _qc.setFromAxisAngle(_xA, fS.rol);
+      Q.copy(_qa).multiply(_qb).multiply(_qc);
+
+      if (writeReal && im && counts[meshKey] < im.instanceMatrix.count) {
+        const k = counts[meshKey]++;
+        Pv.set(fS.x, fS.y, fS.z); S.setScalar(1);
+        M.compose(Pv, Q, S);
+        im.setMatrixAt(k, M);
+        _trDrawCol.setRGB(_trPool.colR[i], _trPool.colG[i], _trPool.colB[i]);
+        im.setColorAt(k, _trDrawCol);
+        im.geometry.attributes.aBrake.array[k] = fS.brk;
+        if (isBus && showBusDecals) tjLivery.updateBusFront(k, M, _trPool.busRow[i], _trPool.dwellGlow[i]);
+        if (showFleetDecals && _trPool.fleetRow[i] >= 0) fleetLivery.push(meshKey, M, _trPool.fleetRow[i]);
         if (nsh < VEH_SH_MAX) {
           const sd = VEH_SH_DIM[meshKey] || VEH_SH_DIM.car;
-          _qa.setFromAxisAngle(Y, v.ry); _qa.multiply(_qb);
-          BP.set(px + shOffUX * sd[2] * 0.45, fy + 0.032, pz + shOffUZ * sd[2] * 0.45);
+          _qa.setFromAxisAngle(Y, fS.yaw); _qa.multiply(_qb);
+          BP.set(fS.x + shOffUX * sd[2] * 0.45, fS.y + 0.032, fS.z + shOffUZ * sd[2] * 0.45);
           BS.set(sd[0] * (1 + shDay * 0.10), 1, sd[1] * (1 + shDay * 0.10));
           BM.compose(BP, _qa, BS); vehShadowMesh.setMatrixAt(nsh++, BM);
         }
       }
 
-      let tailX = px, tailY = fy, tailZ = pz, tailTx = tx, tailTz = tz;
-      if (v.type === 'bus') {
-        const ry2 = sampleArticulated(v, 9.8, _trAt2);
-        const rx = _trAt2[0], rz = _trAt2[1], rtx = _trAt2[2], rtz = _trAt2[3];
-        if (writeReal && counts.busR < VMESH.busR.instanceMatrix.count) {
-          const kr = counts.busR++, imR = VMESH.busR;
-          _qa.setFromAxisAngle(Y, Math.atan2(-rtz, rtx)); _qa.multiply(_qb);
-          Pv.set(rx, ry2, rz); S.setScalar(1); M.compose(Pv, _qa, S);
-          imR.setMatrixAt(kr, M); imR.setColorAt(kr, v.col); imR.geometry.attributes.aBrake.array[kr] = v.brake;
-          if (showBusDecals) tjLivery.updateBusRear(kr, M, v.busRow || 0, v.dwellGlow || 0);
-          if (nsh < VEH_SH_MAX) {
-            const sd = VEH_SH_DIM.busR;
-            BP.set(rx + shOffUX * sd[2] * 0.45, ry2 + 0.032, rz + shOffUZ * sd[2] * 0.45);
-            BS.set(sd[0] * (1 + shDay * 0.10), 1, sd[1] * (1 + shDay * 0.10));
-            BM.compose(BP, _qa, BS); vehShadowMesh.setMatrixAt(nsh++, BM);
-          }
-          /* Dynamic midpoint 7-pleat accordion articulation bellows bridging bus rear (-4.62) to busR front (+4.48) — ZERO gap even on sharp turns! */
-          if (counts.busJoint < VMESH.busJoint.instanceMatrix.count) {
-            const kj = counts.busJoint++, imJ = VMESH.busJoint;
-            const fTx = Math.cos(v.ry), fTz = -Math.sin(v.ry);
-            const fRearX = px - fTx * 4.62, fRearZ = pz - fTz * 4.62;
-            const rFrontX = rx + rtx * 4.48, rFrontZ = rz + rtz * 4.48;
-            const jdx = fRearX - rFrontX, jdz = fRearZ - rFrontZ;
-            const jLen = Math.hypot(jdx, jdz);
-            _qa.setFromAxisAngle(Y, jLen > 0.05 ? Math.atan2(-jdz, jdx) : v.ry);
-            _qa.multiply(_qb);
-            Pv.set((fRearX + rFrontX) * 0.5, (fy + ry2) * 0.5, (fRearZ + rFrontZ) * 0.5);
-            S.set(Math.max(0.36, Math.min(2.2, jLen + 0.30)), 1, 1);
-            M.compose(Pv, _qa, S);
-            imJ.setMatrixAt(kj, M); imJ.setColorAt(kj, v.col); imJ.geometry.attributes.aBrake.array[kj] = 0;
-          }
-        }
-        tailX = rx; tailY = ry2; tailZ = rz; tailTx = rtx; tailTz = rtz;
-      } else if (v.type === 'container') {
-        /* 40ft ISO Container Semi-Trailer trailing smoothly along v.e / v.prevE / v.prevE2! */
-        const ry2 = sampleArticulated(v, 8.35, _trAt2);
-        const rx = _trAt2[0] + _trAt2[3] * (v.laneSlide || 0) * 0.65;
-        const rz = _trAt2[1] - _trAt2[2] * (v.laneSlide || 0) * 0.65;
-        const rtx = _trAt2[2], rtz = _trAt2[3];
-        if (writeReal && counts.semiTrailer < VMESH.semiTrailer.instanceMatrix.count) {
-          const kr = counts.semiTrailer++, imR = VMESH.semiTrailer;
-          _qa.setFromAxisAngle(Y, Math.atan2(-rtz, rtx)); _qa.multiply(_qb);
-          Pv.set(rx, ry2, rz); S.setScalar(1); M.compose(Pv, _qa, S);
-          imR.setMatrixAt(kr, M); imR.setColorAt(kr, v.trailerCol || CONTAINER_PALETTE[0]); imR.geometry.attributes.aBrake.array[kr] = v.brake;
-          if (showContDecals) contLivery.updateTrailer(kr, M, v.contRow || 0);
-          if (nsh < VEH_SH_MAX) {
-            const sd = VEH_SH_DIM.semiTrailer;
-            BP.set(rx + shOffUX * sd[2] * 0.45, ry2 + 0.032, rz + shOffUZ * sd[2] * 0.45);
-            BS.set(sd[0] * (1 + shDay * 0.10), 1, sd[1] * (1 + shDay * 0.10));
-            BM.compose(BP, _qa, BS); vehShadowMesh.setMatrixAt(nsh++, BM);
+      const fTx = Math.cos(fS.yaw), fTz = -Math.sin(fS.yaw);
+      let tailX = fS.x, tailY = fS.y, tailZ = fS.z, tailYaw = fS.yaw, tailTx = fTx, tailTz = fTz;
+      const rearKind = _trPool.hasRear[i];
+      if (rearKind > 0) {
+        _trPool.sampleRearInto(i, alpha, rS);
+        tailX = rS.x; tailY = rS.y; tailZ = rS.z; tailYaw = rS.yaw;
+        tailTx = Math.cos(rS.yaw); tailTz = -Math.sin(rS.yaw);
+        if (writeReal) {
+          if (rearKind === 1 && counts.busR < VMESH.busR.instanceMatrix.count) {
+            const kr = counts.busR++, imR = VMESH.busR;
+            _qa.setFromAxisAngle(Y, rS.yaw); _qa.multiply(_qb);
+            Pv.set(rS.x, rS.y, rS.z); S.setScalar(1); M.compose(Pv, _qa, S);
+            _trDrawCol.setRGB(_trPool.colR[i], _trPool.colG[i], _trPool.colB[i]);
+            imR.setMatrixAt(kr, M); imR.setColorAt(kr, _trDrawCol); imR.geometry.attributes.aBrake.array[kr] = fS.brk;
+            if (showBusDecals) tjLivery.updateBusRear(kr, M, _trPool.busRow[i], _trPool.dwellGlow[i]);
+            if (nsh < VEH_SH_MAX) {
+              const sd = VEH_SH_DIM.busR;
+              BP.set(rS.x + shOffUX * sd[2] * 0.45, rS.y + 0.032, rS.z + shOffUZ * sd[2] * 0.45);
+              BS.set(sd[0] * (1 + shDay * 0.10), 1, sd[1] * (1 + shDay * 0.10));
+              BM.compose(BP, _qa, BS); vehShadowMesh.setMatrixAt(nsh++, BM);
+            }
+            if (counts.busJoint < VMESH.busJoint.instanceMatrix.count) {
+              const kj = counts.busJoint++, imJ = VMESH.busJoint;
+              const fRearX = fS.x - fTx * 4.62, fRearZ = fS.z - fTz * 4.62;
+              const rFrontX = rS.x + tailTx * 4.48, rFrontZ = rS.z + tailTz * 4.48;
+              const jdx = fRearX - rFrontX, jdz = fRearZ - rFrontZ;
+              const jLen = Math.hypot(jdx, jdz);
+              _qa.setFromAxisAngle(Y, jLen > 0.05 ? Math.atan2(-jdz, jdx) : fS.yaw); _qa.multiply(_qb);
+              Pv.set((fRearX + rFrontX) * 0.5, (fS.y + rS.y) * 0.5, (fRearZ + rFrontZ) * 0.5);
+              S.set(Math.max(0.36, Math.min(2.2, jLen + 0.30)), 1, 1);
+              M.compose(Pv, _qa, S);
+              imJ.setMatrixAt(kj, M); imJ.setColorAt(kj, _trDrawCol); imJ.geometry.attributes.aBrake.array[kj] = 0;
+            }
+          } else if (rearKind === 2 && counts.semiTrailer < VMESH.semiTrailer.instanceMatrix.count) {
+            const kr = counts.semiTrailer++, imR = VMESH.semiTrailer;
+            _qa.setFromAxisAngle(Y, rS.yaw); _qa.multiply(_qb);
+            Pv.set(rS.x, rS.y, rS.z); S.setScalar(1); M.compose(Pv, _qa, S);
+            _trTrailCol.setRGB(_trPool.trColR[i], _trPool.trColG[i], _trPool.trColB[i]);
+            imR.setMatrixAt(kr, M); imR.setColorAt(kr, _trTrailCol); imR.geometry.attributes.aBrake.array[kr] = fS.brk;
+            if (showContDecals) contLivery.updateTrailer(kr, M, _trPool.contRow[i]);
+            if (nsh < VEH_SH_MAX) {
+              const sd = VEH_SH_DIM.semiTrailer;
+              BP.set(rS.x + shOffUX * sd[2] * 0.45, rS.y + 0.032, rS.z + shOffUZ * sd[2] * 0.45);
+              BS.set(sd[0] * (1 + shDay * 0.10), 1, sd[1] * (1 + shDay * 0.10));
+              BM.compose(BP, _qa, BS); vehShadowMesh.setMatrixAt(nsh++, BM);
+            }
           }
         }
-        tailX = rx; tailY = ry2; tailZ = rz; tailTx = rtx; tailTz = rtz;
       }
 
-      if (sprayOn && nsp < SPRAY_MAX && v.type !== 'moto' && v.v > 3.0 && (vLocR > 0.14 || wetGlobal > 0.30)) {
-        const spLen = THREE.MathUtils.clamp(v.v * 0.62, 2.2, 7.2);
-        const spWid = (v.type === 'bus' || v.type === 'coach' || v.type === 'truck' || v.type === 'container') ? 2.9 : v.type === 'boxvan' ? 2.3 : 2.1;
-        const spOff = v.type === 'container' ? 6.1 : v.type === 'coach' ? 5.6 : v.type === 'bus' ? 4.4 : v.type === 'truck' ? 4.0 : v.type === 'boxvan' ? 2.5 : 2.0;
-        _qa.setFromAxisAngle(Y, Math.atan2(-tailTz, tailTx));
+      if (needSpray) {
+        const spLen = THREE.MathUtils.clamp(_trPool.speed[i] * 0.62, 2.2, 7.2);
+        const spWid = isHeavy ? 2.9 : typeCode === 5 ? 2.3 : 2.1;
+        const spOff = isCont ? 6.1 : meshKey === 'busCoach' || meshKey === 'busDouble' ? 5.6 : isBus ? 4.4 : typeCode === 4 ? 4.0 : typeCode === 5 ? 2.5 : 2.0;
+        _qa.setFromAxisAngle(Y, tailYaw);
         BP.set(tailX - tailTx * (spOff + spLen * 0.45), tailY + 0.34, tailZ - tailTz * (spOff + spLen * 0.45));
         BS.set(spLen, 1, spWid); BM.compose(BP, _qa, BS); sprayMesh.setMatrixAt(nsp++, BM);
       }
 
-      if (needBeam && (duskCascadeOn || U.uNight.value > 0.02 || vLocR > 0.16 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25))) {
-        const fTx = Math.cos(v.ry), fTz = -Math.sin(v.ry);
-        const isMoto = v.type === 'moto';
-        const isBajaj = meshKey === 'bajajOrg' || meshKey === 'bajaj';
-        const isHeavy = v.type === 'bus' || v.type === 'coach' || v.type === 'truck' || v.type === 'container';
+      if (needBeam && nb < BEAM_MAX) {
         const bLen = isHeavy ? 20.5 : isMoto ? 10.8 : isBajaj ? 12.0 : 17.5;
         const bWid = isHeavy ? 8.8 : isMoto ? 4.0 : isBajaj ? 4.8 : 8.0;
-        const hOff = v.type === 'coach' ? 5.55 : v.type === 'bus' ? 4.76 : v.type === 'container' ? 2.88 : v.type === 'truck' ? 3.96 : v.type === 'boxvan' ? 2.44 : isMoto ? 0.84 : isBajaj ? 1.36 : (meshKey === 'hatch' || meshKey === 'evMicro') ? 1.86 : 2.18;
-        let headSlope = 0;
-        if (!v.spbu && v.e.rd.yfn) {
-          const sAhead = Math.min(v.e.pl.L, sClamp + bLen * 0.55);
-          const dsA = sAhead - sClamp;
-          headSlope = dsA > 1.5 ? THREE.MathUtils.clamp(Math.atan2(v.e.yat(sAhead) - fy, dsA), -0.22, 0.22) : roadSlope;
-        }
-        /* Strictly road-tangent orientation (ZERO suspension pitch v.pit or moto lean v.rol) so beams NEVER slice underground! */
-        _qa.setFromAxisAngle(Y, v.ry);
+        const hOff = meshKey === 'busCoach' || meshKey === 'busDouble' ? 5.55 : isBus ? 4.76 : isCont ? 2.88 : typeCode === 4 ? 3.96 : typeCode === 5 ? 2.44 : isMoto ? 0.84 : isBajaj ? 1.36 : (meshKey === 'hatch' || meshKey === 'evMicro') ? 1.86 : 2.18;
+        const headSlope = _trPool.headSlope[i];
+        _qa.setFromAxisAngle(Y, fS.yaw);
         if (headSlope !== 0) { _qb.setFromAxisAngle(_zA, headSlope); _qa.multiply(_qb); }
         const hDist = hOff + bLen * 0.5;
-        BP.set(px + fTx * hDist, fy + 0.07 + (headSlope !== 0 ? Math.sin(headSlope) * hDist : 0), pz + fTz * hDist);
-        BS.set(bLen, 1, bWid);
-        BM.compose(BP, _qa, BS);
-        headBeams.setMatrixAt(nb, BM);
+        BP.set(fS.x + fTx * hDist, fS.y + 0.07 + (headSlope !== 0 ? Math.sin(headSlope) * hDist : 0), fS.z + fTz * hDist);
+        BS.set(bLen, 1, bWid); BM.compose(BP, _qa, BS); headBeams.setMatrixAt(nb, BM);
 
-        const tOff = v.type === 'container' ? 6.10 : v.type === 'coach' ? 5.55 : v.type === 'bus' ? 4.60 : v.type === 'truck' ? 4.08 : v.type === 'boxvan' ? 2.48 : isMoto ? 0.92 : isBajaj ? 1.30 : (meshKey === 'hatch' || meshKey === 'evMicro') ? 1.86 : 2.20;
-        const tLen = (isHeavy ? 4.6 : isMoto ? 2.7 : 3.8) * (1 + v.brake * 0.52 + U.uWet.value * 0.52);
-        const tWid = (isHeavy ? 4.8 : isMoto ? 2.4 : 4.2) * (1 + v.brake * 0.16);
-        let tailSlope = 0;
-        if (!v.spbu && v.e.rd.yfn) {
-          const sBehind = Math.max(0, sClamp - tLen * 0.65);
-          const dsB = sClamp - sBehind;
-          tailSlope = dsB > 1.0 ? THREE.MathUtils.clamp(Math.atan2(tailY - v.e.yat(sBehind), dsB), -0.22, 0.22) : roadSlope;
-        }
-        _qa.setFromAxisAngle(Y, Math.atan2(-tailTz, tailTx));
+        const tOff = isCont ? 6.10 : meshKey === 'busCoach' || meshKey === 'busDouble' ? 5.55 : isBus ? 4.60 : typeCode === 4 ? 4.08 : typeCode === 5 ? 2.48 : isMoto ? 0.92 : isBajaj ? 1.30 : (meshKey === 'hatch' || meshKey === 'evMicro') ? 1.86 : 2.20;
+        const tLen = (isHeavy ? 4.6 : isMoto ? 2.7 : 3.8) * (1 + fS.brk * 0.52 + U.uWet.value * 0.52);
+        const tWid = (isHeavy ? 4.8 : isMoto ? 2.4 : 4.2) * (1 + fS.brk * 0.16);
+        const tailSlope = _trPool.tailSlope[i];
+        _qa.setFromAxisAngle(Y, tailYaw);
         if (tailSlope !== 0) { _qb.setFromAxisAngle(_zA, tailSlope); _qa.multiply(_qb); }
         const tDist = tOff + tLen * 0.5;
         BP.set(tailX - tailTx * tDist, tailY + 0.07 - (tailSlope !== 0 ? Math.sin(tailSlope) * tDist : 0), tailZ - tailTz * tDist);
-        BS.set(tLen, 1, tWid);
-        BM.compose(BP, _qa, BS);
-        tailBeams.setMatrixAt(nb, BM);
+        BS.set(tLen, 1, tWid); BM.compose(BP, _qa, BS); tailBeams.setMatrixAt(nb, BM);
 
-        const hId = (((v.uid * 2654435761) >>> 0) % 10000) * 0.0001;
-        const hK = (((v.uid * 2246822519) >>> 0) % 10000) * 0.0001;
-        const hMode = (isMoto || isBajaj) ? 0.0 : isHeavy ? 1.0 : 0.5;
-        const tMode = isMoto ? 0.0 : isBajaj ? 0.25 : isHeavy ? 1.0 : 0.5;
-        const kelvin = (meshKey === 'evMicro' || meshKey === 'patwal' || meshKey === 'ambulance' || meshKey === 'suv' || meshKey === 'mpv' || meshKey === 'motoSport')
-          ? (0.62 + hK * 0.38)
-          : (isHeavy || meshKey === 'boxvan' || meshKey === 'angkot' || meshKey === 'mikro' || isBajaj || meshKey === 'motoCargo')
-            ? (0.04 + hK * 0.44)
-            : (0.24 + hK * 0.72);
-        const turnSig = v._turnSig || 0;
-        const emFlag = meshKey === 'patwal' ? 1.0 : meshKey === 'ambulance' ? 2.0 : turnSig * 0.4;
         const m4 = nb * 4;
-        headMetaAttr.array[m4] = hId;
-        headMetaAttr.array[m4 + 1] = hMode;
-        headMetaAttr.array[m4 + 2] = kelvin;
-        headMetaAttr.array[m4 + 3] = emFlag;
-        tailMetaAttr.array[m4] = hId;
-        tailMetaAttr.array[m4 + 1] = tMode;
-        tailMetaAttr.array[m4 + 2] = turnSig;
-        tailMetaAttr.array[m4 + 3] = v.brake;
+        headMetaAttr.array[m4] = _trPool.hId[i];
+        headMetaAttr.array[m4 + 1] = _trPool.hMode[i];
+        headMetaAttr.array[m4 + 2] = _trPool.kelvin[i];
+        headMetaAttr.array[m4 + 3] = _trPool.emFlag[i];
+        tailMetaAttr.array[m4] = _trPool.hId[i];
+        tailMetaAttr.array[m4 + 1] = _trPool.tMode[i];
+        tailMetaAttr.array[m4 + 2] = _trPool.turnSig[i];
+        tailMetaAttr.array[m4 + 3] = fS.brk;
         nb++;
       }
 
       if (needTrail) {
-        const tLen = Math.min(18, Math.max(3.0, v.v * (U.uNight.value > 0.35 ? 1.45 : 1.05)));
-        const tWid = ((v.type === 'bus' || v.type === 'coach' || v.type === 'truck' || v.type === 'container') ? 2.4 : v.type === 'moto' ? 0.85 : 1.65);
-        const hOff = (v.type === 'container' ? 6.2 : v.type === 'coach' ? 5.6 : v.type === 'bus' ? 5.2 : v.type === 'truck' ? 4.0 : v.type === 'boxvan' ? 2.5 : v.type === 'moto' ? 1.0 : 2.2);
-        BP.set(tailX - tailTx * (hOff + tLen * 0.5), tailY + (v.type === 'moto' ? 0.55 : 0.72), tailZ - tailTz * (hOff + tLen * 0.5));
+        const tLen = Math.min(18, Math.max(3.0, _trPool.speed[i] * (U.uNight.value > 0.35 ? 1.45 : 1.05)));
+        const tWid = isHeavy ? 2.4 : isMoto ? 0.85 : 1.65;
+        const hOff = isCont ? 6.2 : meshKey === 'busCoach' || meshKey === 'busDouble' ? 5.6 : isBus ? 5.2 : typeCode === 4 ? 4.0 : typeCode === 5 ? 2.5 : isMoto ? 1.0 : 2.2;
+        BP.set(tailX - tailTx * (hOff + tLen * 0.5), tailY + (isMoto ? 0.55 : 0.72), tailZ - tailTz * (hOff + tLen * 0.5));
         BS.set(tLen, 1, tWid); BM.compose(BP, Q, BS); animeTrails.setMatrixAt(nt++, BM);
       }
     }
@@ -3415,9 +3635,6 @@ export async function initTraffic(ctx) {
     vehShadowMesh.visible = writeReal && nsh > 0; vehShadowMesh.count = writeReal ? nsh : 0; if (vehShadowMesh.visible) _uploadRange(vehShadowMesh.instanceMatrix, nsh);
     animeTrails.visible = trailsOn && nt > 0; animeTrails.count = trailsOn ? nt : 0; if (animeTrails.visible) _uploadRange(animeTrails.instanceMatrix, nt);
     if (writeReal) {
-      /* Unified High-Quality Parked Vehicle Pool: zero extra draw calls & zero duplicate BoxGeometry!
-         Auto-indexes ctx.WORLD_ANCHORS.parkedVehicles into a 240m spatial grid and appends viewport-visible
-         parked cars, SUVs, motos & Gojek ojol stands straight into existing VMESH[kind] with geoHi/geoLo LOD! */
       const pvList = ctx.WORLD_ANCHORS?.parkedVehicles;
       if (pvList && pvList.length !== _parkIndexedLen) {
         _parkGrid.clear();
@@ -3475,7 +3692,6 @@ export async function initTraffic(ctx) {
     tjLivery.finalize(counts.bus, counts.busR, showBusDecals);
     contLivery.finalize(counts.semiTrailer, showContDecals);
     fleetLivery.finalize(showFleetDecals);
-    return VEH.length;
   }
 
   // Garis henti di depan lampu merah (chunk 840 m agar tidak memecah ratusan draw call mikro!)
@@ -3519,7 +3735,7 @@ export async function initTraffic(ctx) {
         const L = e.veh[li];
         for (let i = 0; i < L.length - 1; i++) {
           const a = L[i], b = L[i + 1];
-          if ((a.split || b.split) && canMotoSplit(e)) continue;
+          if (!_sameLaneBlocks(a, b)) continue;
           const gap = (b.s - VT[b.type].rear) - (a.s + VT[a.type].front);
           if (gap < -0.15) overlapCount++;
         }
@@ -3530,7 +3746,9 @@ export async function initTraffic(ctx) {
     for (let ei = 0; ei < EDGES.length; ei++) { const pl = EDGES[ei].pl; if (pl && pl.at) { const m = pl.at(pl.L * 0.5); if (inDprPrecinct(m[0], m[1])) dprPrecinctEdges++; } }
     return {
       dprPrecinctVeh, dprPrecinctEdges,
-      totalVeh: VEH.length, tollEntries: TOLL_ENTRY_E.length, boundGateEdges: TOLL_GATE_EDGE_SET.size,
+      totalVeh: VEH.length, vehCap: VEH_CAP, interpEnabled: true, interpPoolCount: _trPool.count,
+      lastInterpAlpha: +_trAlphaLast.toFixed(3), motoDynamicFiltering: true,
+      tollEntries: TOLL_ENTRY_E.length, boundGateEdges: TOLL_GATE_EDGE_SET.size,
       merak, gtTomang, allGates, containers: byType.container || 0,
       byRegion, byType, bySub, overlapCount, brakingN,
       avgMovingKmh: freeN ? +(avgFreeV / freeN * 3.6).toFixed(1) : 0,
@@ -3630,6 +3848,6 @@ export async function initTraffic(ctx) {
   }
 
   Object.assign(ctx, {
-    BUS_E, CFD_EDGES, CITY_SCHED, DRIVE, DRIVE_E, EDGES, EDGE_TILES, EDGE_TILE_SZ, OJOL, SIGNALS, SIGP, SLAB_CLIP, VEH, VGEO, VIEW, VMESH, _isThamrinSudirman, _xA, beamGeo, canUseEdge, inView, nkey, rainAtSafe, sigState, sprayMesh, stepTraffic, updView, vehMat
+    BUS_E, CFD_EDGES, CITY_SCHED, DRIVE, DRIVE_E, EDGES, EDGE_TILES, EDGE_TILE_SZ, OJOL, SIGNALS, SIGP, SLAB_CLIP, VEH, VGEO, VIEW, VMESH, _isThamrinSudirman, _xA, beamGeo, canUseEdge, inView, interpolateTraffic, nkey, rainAtSafe, sigState, sprayMesh, stepTraffic, updView, vehMat
   });
 }

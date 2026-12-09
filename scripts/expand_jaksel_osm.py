@@ -816,6 +816,9 @@ def compile_jaksel(nodes, ways, rels):
         # 2e) Waterways (Kali Krukut, Kali Grogol selatan, streams/canals)
         ww = tags.get("waterway")
         if ww in ("river", "canal", "stream", "drain"):
+            # Underground stretches (tunnel=yes/culvert) are paved over at the surface; never emit them as open water.
+            if tags.get("tunnel") in ("yes", "culvert", "true"):
+                continue
             w_m = parse_float(tags.get("width")) or (14.0 if ww == "river" else 9.0 if ww == "canal" else 4.5 if ww == "stream" else 3.0)
             segs = clip_polyline_box(pts, SX0, SZ0, SX1, SZ1_NEW)
             for si, seg in enumerate(segs):

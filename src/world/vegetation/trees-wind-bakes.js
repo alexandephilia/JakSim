@@ -569,6 +569,10 @@ _vpM('atlas+mats', _vpt); _vpt = performance.now();
 /* Proteksi penuh kawasan Taman Monas & Silang Monas (permintaan Alex: vegetasi Monas 100% dibiarkan utuh!) */
 const _MONAS_C = ctx.state.MONAS ? ctx.state.MONAS.c : [-39.25, -908.0];
 const isMonasZone = (x, z) => Math.abs(x - _MONAS_C[0]) < 430 && Math.abs(z - _MONAS_C[1]) < 430;
+/* Jl. Medan Merdeka Barat central median between the two Koridor 1 busways (OSM w449670336 x~-524..-512,
+   w1239781921 / w1239787817 / w449670348 x~-504..-490): planted with the Monas park stock, not the arterial palm swap. */
+const inMerdekaBaratMedian = (x, z) => x > -515 && x < -493 && z > -1310 && z < -380;
+const isMonasStock = (x, z) => isMonasZone(x, z) || inMerdekaBaratMedian(x, z);
 /* Indeks cepat bantaran sungai & koridor arteri untuk Biome Ecological Grammar di LUAR Monas! */
 const _WBG = new Map(), _ABG = new Map();
 for (const wr of REC.w) {
@@ -604,9 +608,11 @@ const TREES = []; for (let i = 0; i < ctx.state.TREEDATA.length; i += 4) { const
   if (Math.hypot(x + 3221, z - 6222) < 42 || (x > -3292 && x < -3133 && z > 6208 && z < 6236)) continue;
   /* Bersihkan plaza depan & kanopi gelombang Menara Danareksa + bentang Skybridge BSI–Danareksa agar pohon tertata akurat di tepi plaza (bukan menembus kanopi/jembatan)! */
   if ((x > -326 && x < -266 && z > -314 && z < -288) || (x > -367 && x < -306 && z > -272 && z < -250)) continue;
+  /* Bersihkan inti simpang terbuka Simpang Harmoni & haluan Tugu Harmoni (verifikasi Google Maps Satelit: aspal & haluan Tugu terbuka, pohon hanya di pulau median NW, bantaran kanal timur x > -682, & taman Setneg SE!) */
+  if (x > -792 && x < -686 && z > -1804 && z < -1724) continue;
   const h = hj(x * 0.37, z * 0.53);
-  if (isMonasZone(x, z)) {
-    if (src === 2) {
+  if (isMonasStock(x, z)) {
+    if (src === 2 || inMerdekaBaratMedian(x, z)) {
       /* Synthetic forest fill used to take its species from (x*3+y*5)%4 in the compiler. Re-pick from the park's
          recorded stock (mahoni, trembesi/munggur, tabebuya: 2014 replanting reports; ~35 species per IPB survey),
          weighted toward the broad shade canopy visible on z18 imagery. Mix is INFERRED, not a per-tree record. */
@@ -1577,7 +1583,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
         t[0] = nx; t[1] = nz; roadMove++;
       }
     }
-    if (_roadIntel && !isMonasZone(t[0], t[1])) {
+    if (_roadIntel && !isMonasStock(t[0], t[1])) {
       const alw = _roadIntel.classifyHighwayTreeAllowance(t[0], t[1], cr, { minTrunkPad: 0.45, minHwTrunkPad: 0.85, crownMargin: 0.35 });
       if (!alw.allowed) { railDrop++; continue; }
       if (alw.forceColumnar && WIDE_HIGHWAY_BAN_SP.has(t[2])) {
@@ -1686,32 +1692,58 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
       }
     }
   }
-  /* PEPOHONAN RINDANG SEKITARAN SIMPANG HARMONI & BANTARAN KANAL CILIWUNG (persis foto aerial harmoni_top.jpg!):
-     Barisan pohon peneduh besar di kedua tepi Kanal Ciliwung (utara & selatan Jembatan Harmoni) + sudut plaza Harmoni & Menara BTN! */
-  const HARMONI_WIDS = new Set(['w499233144', 'w1243620241', 'w458897486']);
+  /* PEPOHONAN SIMPANG HARMONI & BANTARAN KANAL CILIWUNG (verifikasi 1:1 Google Maps Satelit & Street View Apr 2025!):
+     1) Bantaran utara & selatan Kanal Ciliwung (Jl. Ir. H. Juanda) disnap PERSIS di luar tepi poligon air w28706633 (z utara ~ -1797..-1792, z selatan ~ -1776..-1774) setiap ~11-13 m!
+     2) Pulau taman median NW (Jl. Gajah Mada <-> Jl. Hayam Wuruk / Contra Flow, di belakang Pos Polisi Harmoni): 2 pohon peneduh besar matang di bak beton + deret utara!
+     3) Sudut SE Societeit de Harmonie / Setneg: deret Glodokan Tiang kerucut tinggi (sp=7) di sudut + kanopi rindang besar sepanjang Jl. Ir. H. Juanda!
+     4) Tepi barat Harmoni Plaza / Menara BTN (palem raja) & sudut SW Nitour Indo (pohon peneduh tepi Jl. Suryopranoto)! */
+  const HARMONI_WIDS = new Set(['w499233144']);
   for (const wr of REC.w) {
     if (!HARMONI_WIDS.has(wr.id)) continue;
     const pl = new PL(pts2(wr.p)), hw = (wr.w || 12) * 0.5;
     for (const sd of [-1, 1]) {
-      for (let s = 8; s < pl.L - 8; s += 10.5 + hj(s, sd * 19) * 4.5) {
+      for (let s = 10; s < pl.L - 10; s += 11.5 + hj(s, sd * 19) * 3.5) {
         const [x, z, tx, tz] = pl.at(s);
-        if (x > -520 || z < -1965) continue; // fokus koridor Harmoni – Gajah Mada – Juanda
-        const px = x + tz * sd * (hw + 1.85), pz = z - tx * sd * (hw + 1.85);
-        if (hit(px, pz, 2.8)) continue;
+        if (x > -520 || z < -1965) continue;
+        const px = x + tz * sd * (hw + 2.1), pz = z - tx * sd * (hw + 2.1);
+        if (hit(px, pz, 2.2) || isInOpenWater(px, pz, 1.1)) continue;
         const rH = hj(px * 1.1, pz * 1.3);
-        const sp = rH < 0.25 ? 10 : rH < 0.55 ? 0 : rH < 0.80 ? 6 : 7;
-        TREES.push([px, pz, sp, 0, 0.85 + hj(pz, px) * 0.35]);
+        const sp = rH < 0.45 ? 6 : rH < 0.78 ? 7 : 11;
+        TREES.push([px, pz, sp, 0, 0.74 + hj(pz, px) * 0.20]);
       }
     }
   }
-  /* Pohon peneduh & Palem di sudut plaza Simpang Harmoni (sekitar Pos Polisi Harmoni, Wisma Sarinah, & trotoar BTN) */
-  for (const [px, pz, sp, sc] of [
-    [-778, -1768, 10, 0.92], [-774, -1786, 0, 0.95], [-786, -1778, 6, 0.90],
-    [-762, -1722, 0, 0.96], [-746, -1716, 7, 0.95], [-724, -1742, 0, 0.92],
-    [-702, -1760, 10, 0.88], [-694, -1774, 0, 0.95], [-795, -1812, 2, 1.05],
-    [-804, -1800, 2, 1.05], [-812, -1788, 0, 0.95], [-722, -1824, 6, 0.90],
+  /* Deretan pohon peneduh bantaran UTARA & SELATAN Kanal Ciliwung Jl. Ir. H. Juanda (tepat di luar poligon air w28706633, interval ~11-12 m sesuai Google Maps Satelit & Street View Apr 2025!) */
+  for (const [px, pz, sp, sc, rdPad] of [
+    /* Bantaran SELATAN w28706633 (z_air ~ -1779.5..-1777.5 -> bantaran kering z = -1775.6..-1774.2, ruang bebas jalan > 3.5 m!) */
+    [-695, -1777.2, 6, 0.78, 1.2], [-683, -1776.2, 0, 0.86, 1.4], [-671, -1775.4, 6, 0.88, 1.4],
+    [-658, -1775.0, 11, 0.84, 1.4], [-645, -1774.8, 0, 0.90, 1.4], [-632, -1774.8, 6, 0.86, 1.4],
+    [-618, -1774.8, 7, 0.88, 1.4], [-604, -1774.8, 0, 0.88, 1.4], [-590, -1775.0, 6, 0.86, 1.4],
+    [-574, -1776.2, 0, 0.90, 1.4], [-558, -1777.8, 6, 0.88, 1.4], [-542, -1779.4, 11, 0.86, 1.4],
+    /* Bantaran UTARA w28706633 (z_air ~ -1795.5..-1790.5 -> bantaran kering z = -1797.1..-1792.2, jenis kompak rapi bebas Jl. Ir. H. Juanda!) */
+    [-692, -1797.0, 6, 0.68, 0.6], [-679, -1796.2, 7, 0.72, 0.6], [-666, -1795.2, 6, 0.74, 0.6],
+    [-652, -1794.2, 11, 0.72, 0.6], [-638, -1793.2, 6, 0.74, 0.6], [-624, -1792.2, 7, 0.74, 0.6],
+    [-610, -1792.4, 6, 0.72, 0.6], [-596, -1793.6, 11, 0.70, 0.6], [-578, -1794.8, 6, 0.76, 0.8],
+    [-560, -1796.4, 0, 0.80, 0.8], [-542, -1798.0, 6, 0.78, 0.8],
+    /* Pulau Taman Median NW (Jl. Gajah Mada <-> Jl. Hayam Wuruk / Contra Flow, belakang Pos Polisi Harmoni) */
+    [-763, -1846, 6, 0.82, 1.0], [-743, -1846, 6, 0.80, 1.0],
+    [-767, -1858, 7, 0.84, 1.0], [-746, -1858, 11, 0.82, 1.0],
+    [-771, -1870, 6, 0.84, 1.0], [-750, -1870, 0, 0.86, 1.0],
+    /* Sudut SE Societeit de Harmonie / Setneg: barisan Glodokan Tiang kerucut (sp=7) di tikungan + pohon rindang besar timur! */
+    [-686, -1742, 7, 0.96, 1.2], [-679, -1745, 7, 0.98, 1.2], [-672, -1748, 7, 0.96, 1.2],
+    [-680, -1732, 0, 1.02, 1.4], [-666, -1734, 0, 1.06, 1.4], [-652, -1738, 6, 1.02, 1.4],
+    [-670, -1720, 6, 0.98, 1.4], [-656, -1716, 0, 1.04, 1.4], [-640, -1722, 0, 1.02, 1.4],
+    /* Sudut SW Nitour Indo (Jl. Suryopranoto) + Palem Raja Harmoni Plaza / Menara BTN + pohon kecil pulau teardrop NW */
+    [-774, -1771, 11, 0.56, 1.2],
+    [-768, -1726, 6, 0.84, 1.2], [-780, -1718, 6, 0.86, 1.2], [-792, -1710, 0, 0.88, 1.2],
+    [-798, -1814, 2, 1.02, 1.4], [-808, -1802, 2, 1.02, 1.4], [-816, -1792, 2, 0.98, 1.4],
+    [-812, -1750, 2, 0.96, 1.2], [-824, -1750, 2, 0.96, 1.2],
   ]) {
-    if (!hit(px, pz, 2.4)) TREES.push([px, pz, sp, 0, sc]);
+    if (!hit(px, pz, rdPad) && !isInOpenWater(px, pz, 0.55)) TREES.push([px, pz, sp, 0, sc]);
+  }
+  /* 2 pohon peneduh besar matang di dalam 2 bak beton krem taman median NW Harmoni (terverifikasi bebas jalan/gedung/air di Street View Apr 2025 & render langsung!) */
+  for (const [px, pz, sp, sc] of [[-750.0, -1826.0, 0, 0.98], [-753.0, -1836.0, 6, 0.94]]) {
+    if (!hit(px, pz, 0.6) && !isInOpenWater(px, pz, 0.4)) TREES.push([px, pz, sp, 0, sc]);
   }
   /* 5 pohon peneduh tropis organik di taman sudut NE Simpang Susun Tomang (100% tajuk & angin asli JakSim!) */
   for (const [px, pz, sp, sc] of [
@@ -2564,12 +2596,15 @@ let _stage1TreesDone = false;
          3. Never allow ANY Stage-1 ground tree trunk or 3D leaf crown (`effCrownR + 0.42 m`)
             to penetrate or overlap any solid building wall, parapet, or roof! */
       const effRoadPad = Math.max(0.62, rPad > 0 ? rPad : 0.68);
-      if (_hitRoad && _hitRoad(px, pz, Math.max(effRoadPad, effCrSt1), treeHSt1)) continue;
+      /* protMode 4: curated median / traffic-island trees (majapahit-island-park.js) whose trunks were already placed
+         clear of every carriageway; their crowns close over the lanes on site, as Monas park trees are left alone. */
+      const curated = protMode === 4;
+      if (_hitRoad && _hitRoad(px, pz, curated ? effRoadPad : Math.max(effRoadPad, effCrSt1), treeHSt1)) continue;
       let finalSp = sp0;
       let finalShr = sc || 1.0;
       const inM = isMonasZone(px, pz);
       const hAge = hj(px, pz);
-      if (_roadIntel && !inM) {
+      if (_roadIntel && !inM && !curated) {
         const scGpuPre = computeTreeInstanceScale(0, hAge, finalShr, inM);
         const effPre = effectiveCrownRadius(finalSp, scGpuPre);
         const alw = _roadIntel.classifyHighwayTreeAllowance(px, pz, effPre, {

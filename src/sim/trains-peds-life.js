@@ -6,6 +6,12 @@ import { initStationCommuterSim } from './station-commuter-sim.js';
 import { buildIndonesianTrainAssets } from './train-models.js';
 import { attachCpuDropOnUpload } from '../world/tile-stream-manager.js';
 import { JAKARTA_RAIL_SERVICES } from '../world/arch/rail-station-frame.js';
+import {
+  LOD_NEAR, LOD_MID, LOD_FAR,
+  evaluateWorldContext, assignAgentArchetype, isAgentScheduledIndoors,
+  chooseContextualPedAction, classifySimLod,
+  PedSeparationGrid, stepDampedYaw, stepHumanKinematics, HumanInterpPool,
+} from './unified-agent-kernel.js';
 
 export async function initTrainsPedsLife(ctx) {
   const {
@@ -1392,25 +1398,30 @@ const pedGeo = (() => {
 
 const pedMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, clippingPlanes: SLAB_CLIP, clipShadows: true }), 'ped3', sh => {
   sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
-    attribute vec4 aPed; attribute float aPart; attribute float aPaint; varying float vPedY;
+    attribute vec4 aPed; attribute vec4 aPed2; attribute float aPart; attribute float aPaint; varying float vPedY;
     vec2 rotP(vec2 p, vec2 c, float a){ p -= c; float s = sin(a), co = cos(a); return vec2(co * p.x - s * p.y, s * p.x + co * p.y) + c; }`);
   sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
     vPedY = position.y;
     float _pedZoomK = smoothstep(0.88, 1.36, uZoom);
-    /* aPed = (phase, mv, sitK, actMode: 0=jalan/diam, 1=ngobrol, 2=HP/foto, 3=jogging, 4=tunggu zebra/halte, 5=lambai Gojek/Grab, 6=naik/masuk kendaraan) */
-    float mv = aPed.y, sitK = aPed.z, actM = aPed.w;
-    float isJog = step(2.5, actM) * step(actM, 3.5) * mv;
-    float isChat = step(0.5, actM) * step(actM, 1.5) * (1.0 - mv);
-    float isPhone = step(1.5, actM) * step(actM, 2.5) * (1.0 - mv);
-    float isWaitXw = step(3.5, actM) * step(actM, 4.5) * (1.0 - mv);
-    float isHail = step(4.5, actM) * step(actM, 5.5) * (1.0 - mv);
+    /* aPed  = (constSeed, speedNorm [0..1.35], sitK, actMode: 0=jalan/diam, 1=ngobrol, 2=HP/foto, 3=jogging, 4=tunggu zebra/halte, 5=lambai Gojek/Grab, 6=naik/masuk kendaraan)
+       aPed2 = (stridePhaseLocked, turnLean, rainGear, unused) — 100% stride-locked to real displacement (ZERO foot sliding!) */
+    float mvRaw = max(0.0, aPed.y);
+    float mv = clamp(mvRaw, 0.0, 1.0);
+    float sitK = aPed.z, actM = aPed.w;
+    float runK = clamp(max(step(2.5, actM) * step(actM, 3.5), smoothstep(0.92, 1.28, mvRaw)) * smoothstep(0.15, 0.55, mvRaw), 0.0, 1.0);
+    float idleMask = (1.0 - smoothstep(0.04, 0.28, mvRaw));
+    float isChat = step(0.5, actM) * step(actM, 1.5) * idleMask;
+    float isPhone = step(1.5, actM) * step(actM, 2.5) * idleMask;
+    float isWaitXw = step(3.5, actM) * step(actM, 4.5) * idleMask;
+    float isHail = step(4.5, actM) * step(actM, 5.5) * idleMask;
     float isBoard = step(5.5, actM);
-    float freq = mix(mix(5.8, 8.8, isJog), 7.6, isBoard);
-    float ph = uTime * freq + aPed.x, idle = (1.0 - mv) * (1.0 - sitK);
+    float ph = aPed2.x;
+    float idle = idleMask * (1.0 - sitK);
     float sd = (aPart == 3.0 || aPart == 5.0 || aPart == 7.0 || aPart == 10.0) ? 1.0 : -1.0;
     float legPh = ph + (sd > 0.0 ? 0.0 : 3.14159);
-    float thWalk = mix(0.44, 0.72, isJog) * sin(legPh) * mv + isBoard * 0.42 * max(0.0, sin(legPh));
-    float knWalk = mix(0.76, 1.22, isJog) * max(0.0, cos(legPh)) * mv + isBoard * 0.58;
+    float strideAmp = smoothstep(0.02, 0.85, mvRaw);
+    float thWalk = mix(0.46, 0.74, runK) * sin(legPh) * strideAmp + isBoard * 0.42 * max(0.0, sin(legPh));
+    float knWalk = mix(0.76, 1.24, runK) * max(0.0, cos(legPh)) * strideAmp + isBoard * 0.58;
     /* Duduk mulus pada bangku/kursi nyata (paha +1.42 rad, betis -1.38 rad) */
     float th = mix(thWalk, 1.42, sitK);
     float knee = mix(knWalk, 1.38, sitK);
@@ -1425,7 +1436,7 @@ const pedMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughn
     } else if (aPart == 3.0 || aPart == 4.0) {
       transformed.xy = rotP(transformed.xy, vec2(0.0, 0.92), th);
     } else if (aPart == 7.0 || aPart == 8.0 || aPart == 10.0 || aPart == 11.0) {
-      float armW = -mix(0.36, 0.72, isJog) * sin(legPh) * mv + idle * 0.05 * sin(uTime * 1.1 + aPed.x * 3.0 + sd);
+      float armW = -mix(0.38, 0.74, runK) * sin(legPh) * strideAmp + idle * 0.05 * sin(uTime * 1.1 + aPed.x * 3.0 + sd);
       float armChat = (0.30 + 0.24 * sin(uTime * 3.6 + aPed.x * 2.0 + sd * 1.5)) * isChat;
       float armPhone = (sd > 0.0 ? 0.42 : 0.24) * isPhone;
       float armHail = (sd > 0.0 ? (2.42 + 0.26 * sin(uTime * 7.8 + aPed.x)) : 0.36) * isHail;
@@ -1433,8 +1444,8 @@ const pedMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughn
       float armSit = (0.28 + 0.08 * sin(uTime * 1.6 + aPed.x + sd)) * sitK * (1.0 - max(isChat, isPhone) * 0.5);
       float arm = armW + armChat + armPhone + armHail + armBoard + armSit;
       if (aPart == 10.0 || aPart == 11.0) {
-        float elbW = (0.18 + 0.22 * max(0.0, -sin(legPh))) * mv;
-        float elbJog = 1.28 * isJog;
+        float elbW = (0.18 + 0.24 * max(0.0, -sin(legPh))) * strideAmp;
+        float elbJog = 1.28 * runK;
         float elbChat = (0.88 + 0.36 * sin(uTime * 3.8 + aPed.x * 2.3 - sd)) * isChat;
         float elbPhone = (sd > 0.0 ? 1.48 : 1.08) * isPhone;
         float elbHail = (sd > 0.0 ? (0.32 + 0.18 * sin(uTime * 7.8 + aPed.x)) : 1.32) * isHail;
@@ -1453,9 +1464,10 @@ const pedMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughn
       transformed.xy = rotP(transformed.xy, vec2(0.0, 1.50), nod);
     }
     if (aPart != 3.0 && aPart != 4.0 && aPart != 5.0 && aPart != 6.0) {
-      transformed.y += abs(cos(ph)) * mix(0.045, 0.085, isJog) * mv;
-      transformed.z += (idle + isChat * 0.6) * 0.032 * sin(uTime * 0.65 + aPed.x * 2.0) * (transformed.y / 1.6);
-      transformed.x += (mv * mix(0.04, 0.12, isJog) - sitK * 0.04) * (transformed.y - 0.9);
+      /* Continuous stride-locked vertical hip bob + subtle breathing + turning weight-shift lean */
+      transformed.y += abs(cos(ph)) * mix(0.042, 0.088, runK) * strideAmp + idle * 0.007 * sin(uTime * 1.85 + aPed.x * 2.0);
+      transformed.z += (idle + isChat * 0.6) * 0.028 * sin(uTime * 0.65 + aPed.x * 2.0) * (transformed.y / 1.6) + aPed2.y * max(0.0, transformed.y - 0.85);
+      transformed.x += (strideAmp * mix(0.04, 0.13, runK) - sitK * 0.04) * (transformed.y - 0.9);
     }
     transformed.y -= sitK * 0.38;
     transformed *= _pedZoomK;`);
@@ -1470,7 +1482,9 @@ const pedMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughn
     float hasHijab = isHairCap * step(h2, 0.38);
     float isShirt = step(0.5, aPaint) * step(aPaint, 1.5);
     float batikPat = step(0.78, h3) * (0.86 + 0.28 * sin(position.y * 36.0 + position.z * 28.0 + aPed.x));
-    vec3 shirtCol = instanceColor.xyz * (isShirt * step(0.78, h3) > 0.5 ? mix(vec3(1.0), vec3(0.86, 0.68, 0.48) * batikPat, 0.55) : vec3(1.0));
+    vec3 baseShirt = instanceColor.xyz * (isShirt * step(0.78, h3) > 0.5 ? mix(vec3(1.0), vec3(0.86, 0.68, 0.48) * batikPat, 0.55) : vec3(1.0));
+    vec3 ponchoCol = hp < 0.34 ? vec3(0.16, 0.52, 0.86) : hp < 0.68 ? vec3(0.92, 0.78, 0.18) : vec3(0.14, 0.64, 0.38);
+    vec3 shirtCol = mix(baseShirt, ponchoCol, clamp(aPed2.z, 0.0, 1.0) * 0.82);
     vColor = aPaint > 1.5 ? vColor * pants : (hasHijab > 0.5 ? hijabCol : vColor * mix(mix(vec3(1.0), skinTone, isSkin), shirtCol, aPaint));
     #endif`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vPedY;');
@@ -2039,6 +2053,15 @@ for (let i = 0; i < PEDS.length; i++) {
   p._tk = tk;
   p._ti = tl.list.length;
   p._stepF = -1;
+  p.arch = assignAgentArchetype(p.role, p.id);
+  p.actHash = Math.abs(Math.sin((p.id + 1) * 12.9898 + (p.ph || 0) * 78.233)) % 1;
+  p.stridePh = p.ph || 0;
+  p.speed = 0;
+  p.mvSmooth = 0;
+  p.lean = 0;
+  p.rainGear = 0;
+  p.hasPoncho = (!p.hasUmb && ((p.id * 2654435761) >>> 0) % 100 < 34);
+  p._visSnap = false;
   tl.list.push(p);
 }
 let _pedStepId = 0;
@@ -2048,19 +2071,40 @@ const EXTRA_PED_CAP = 512;
 const MAX_PEDS = Math.max(1, NPT + EXTRA_PED_CAP);
 const pedMesh = new THREE.InstancedMesh(pedGeo, pedMat, MAX_PEDS); pedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 const pedAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PEDS * 4), 4); pedAttr.setUsage(THREE.DynamicDrawUsage); pedMesh.geometry.setAttribute('aPed', pedAttr);
+const pedAttr2 = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PEDS * 4), 4); pedAttr2.setUsage(THREE.DynamicDrawUsage); pedMesh.geometry.setAttribute('aPed2', pedAttr2);
 PEDS.forEach((p, i) => pedMesh.setColorAt(i, p.col)); if (pedMesh.instanceColor) pedMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
 pedMesh.castShadow = true; pedMesh.userData.dyn = true; pedMesh.receiveShadow = true; pedMesh.frustumCulled = false; pedMesh.layers.set(1); scene.add(pedMesh);
 
-/* Zero-GC shared channel so station commuters & SPBU staff render inside the EXACT SAME single detailed 12-joint pedMesh (0 extra draw calls, 0 low-poly fake humans!) */
+const _humanPool = new HumanInterpPool(MAX_PEDS);
+const _pedSep = new PedSeparationGrid(2048, 4096, 2.5);
+const _pedSepOut = [0, 0];
+const _wCtx = {};
+const _pedSample = { x: 0, y: 0, z: 0, yaw: 0, mv: 0, ph: 0, sit: 0, umb: 0, lean: 0, scale: 1, seed: 0, actM: 0, rainGear: 0 };
+const _pedLodCounts = { near: 0, mid: 0, far: 0, indoor: 0 };
+let _pedAlphaLast = 1.0;
+
+/* Zero-GC shared channel with prev->curr render interpolation so station commuters & SPBU staff
+   render smoothly at 60/120Hz inside the EXACT SAME single detailed 12-joint pedMesh! */
 const _extraPedGroups = new Map();
 const _extraPedCol = new THREE.Color();
+const _extraUmbCol = new THREE.Color();
 const extraPeds = {
   begin(tag, cap = 256) {
     let g = _extraPedGroups.get(tag);
     if (!g) {
-      g = { cap, count: 0, data: new Float32Array(cap * 11), scale: new Float32Array(cap) };
+      g = {
+        cap, count: 0, prevCount: 0,
+        data: new Float32Array(cap * 11),
+        prev: new Float32Array(cap * 11),
+        stride: new Float32Array(cap),
+        prevStride: new Float32Array(cap),
+        scale: new Float32Array(cap),
+      };
       _extraPedGroups.set(tag, g);
     }
+    const tmpD = g.prev; g.prev = g.data; g.data = tmpD;
+    const tmpS = g.prevStride; g.prevStride = g.stride; g.stride = tmpS;
+    g.prevCount = g.count;
     g.count = 0;
     return g;
   },
@@ -2073,6 +2117,23 @@ const extraPeds = {
     d[o + 4] = mv; d[o + 5] = 0; d[o + 6] = actMode; d[o + 7] = phase;
     d[o + 8] = r; d[o + 9] = gr; d[o + 10] = b;
     g.scale[idx] = scale;
+    if (idx < g.prevCount) {
+      const px = g.prev[o], pz = g.prev[o + 2];
+      const ds = Math.hypot(x - px, z - pz);
+      if (ds > 4.0) {
+        g.prev[o] = x; g.prev[o + 1] = y; g.prev[o + 2] = z; g.prev[o + 3] = yaw;
+        g.prev[o + 4] = mv;
+        g.stride[idx] = phase;
+        g.prevStride[idx] = phase;
+      } else {
+        g.stride[idx] = g.prevStride[idx] + (ds / 0.68) * Math.PI;
+      }
+    } else {
+      g.prev[o] = x; g.prev[o + 1] = y; g.prev[o + 2] = z; g.prev[o + 3] = yaw;
+      g.prev[o + 4] = mv;
+      g.stride[idx] = phase;
+      g.prevStride[idx] = phase;
+    }
   },
 };
 
@@ -2229,29 +2290,153 @@ const tryClaimHailSlot = (p) => {
   return null;
 };
 
+function interpolatePeds(alpha = 1.0) {
+  const { CAM } = ctx;
+  const n = _humanPool.count;
+  _pedAlphaLast = alpha;
+  if (!n || (CAM && CAM.cur && CAM.cur.zoom <= 0.85)) {
+    pedMesh.count = 0;
+    umbMesh.count = 0;
+    umbMesh.visible = false;
+    return 0;
+  }
+  const M = _pedM, Q = _pedQ, Y = _pedY, S = _pedS, P = _pedP, US = _umbS;
+  const s = _pedSample;
+  const a1 = pedAttr.array, a2 = pedAttr2.array;
+  let vis = 0, nUmb = 0;
+  for (let i = 0; i < n && vis < MAX_PEDS; i++) {
+    _humanPool.sampleInto(i, alpha, s);
+    if (s.scale <= 0.03) continue;
+    const k = vis++;
+    Q.setFromAxisAngle(Y, s.yaw);
+    P.set(s.x, s.y, s.z);
+    S.setScalar(s.scale);
+    M.compose(P, Q, S);
+    pedMesh.setMatrixAt(k, M);
+    _extraPedCol.setRGB(_humanPool.colR[i], _humanPool.colG[i], _humanPool.colB[i]);
+    pedMesh.setColorAt(k, _extraPedCol);
+    const o = k * 4;
+    a1[o] = s.seed;
+    a1[o + 1] = s.mv;
+    a1[o + 2] = s.sit;
+    a1[o + 3] = s.actM;
+    a2[o] = s.ph;
+    a2[o + 1] = s.lean;
+    a2[o + 2] = s.rainGear;
+    a2[o + 3] = 0;
+    if (s.umb > 0.04 && nUmb < NPT) {
+      const bob = s.mv > 0.05 ? Math.abs(Math.cos(s.ph)) * 0.044 * Math.min(1, s.mv) : 0;
+      const uScale = s.scale / 1.05;
+      P.set(s.x, s.y + (1.84 - s.sit * 0.38 + bob) * uScale, s.z);
+      US.setScalar(s.umb * uScale);
+      M.compose(P, Q, US);
+      umbMesh.setMatrixAt(nUmb, M);
+      _extraUmbCol.setRGB(_humanPool.umbR[i], _humanPool.umbG[i], _humanPool.umbB[i]);
+      umbMesh.setColorAt(nUmb++, _extraUmbCol);
+    }
+  }
+  pedMesh.count = vis;
+  if (vis > 0) {
+    _uploadRange(pedMesh.instanceMatrix, vis);
+    _uploadRange(pedAttr, vis);
+    _uploadRange(pedAttr2, vis);
+    if (pedMesh.instanceColor) _uploadRange(pedMesh.instanceColor, vis);
+  }
+  umbMesh.visible = nUmb > 0 && (!CAM || !CAM.cur || CAM.cur.zoom > 0.88);
+  umbMesh.count = nUmb;
+  if (umbMesh.visible) {
+    _uploadRange(umbMesh.instanceMatrix, nUmb);
+    if (umbMesh.instanceColor) _uploadRange(umbMesh.instanceColor, nUmb);
+  }
+  pedMesh.castShadow = U.uPpm.value > 0.95;
+  return vis;
+}
+
+function _pushPedSnapshot(p, targetMv, actM, scaleVal, dt, isJog) {
+  const prevX = p._visSnap ? p._prevX : p.x;
+  const prevY = p._visSnap ? p._prevY : p.y;
+  const prevZ = p._visSnap ? p._prevZ : p.z;
+  const prevYaw = p._visSnap ? p._prevYaw : p.yaw;
+  const prevMv = p._visSnap ? p._prevMv : p.mvSmooth;
+  const prevPh = p._visSnap ? p._prevPh : p.stridePh;
+  const prevSit = p._visSnap ? p._prevSit : (p.sitK || 0);
+  const prevUmb = p._visSnap ? p._prevUmb : (p.umbK || 0);
+  const prevLean = p._visSnap ? p._prevLean : (p.lean || 0);
+  const prevScale = p._visSnap ? p._prevScale : scaleVal;
+
+  const rawDs = Math.hypot(p.x - prevX, p.z - prevZ);
+  /* Guard against teleport streaks when an agent emerges from a vehicle/portal or crosses map */
+  const snapped = !p._visSnap || rawDs > 4.5;
+  const ds = snapped ? 0 : rawDs;
+  if (dt > 0) {
+    stepHumanKinematics(p, ds, targetMv * (p.v || 1.2), p.yaw, dt, isJog);
+  }
+  const px = snapped ? p.x : prevX;
+  const py = snapped ? p.y : prevY;
+  const pz = snapped ? p.z : prevZ;
+  const pyaw = snapped ? p.yaw : prevYaw;
+  const pph = snapped ? p.stridePh : prevPh;
+  const pmv = snapped ? p.mvSmooth : prevMv;
+  const psit = snapped ? (p.sitK || 0) : prevSit;
+  const pumb = snapped ? (p.umbK || 0) : prevUmb;
+  const plean = snapped ? (p.lean || 0) : prevLean;
+  const psc = snapped ? scaleVal : prevScale;
+
+  const uc = p.umbCol;
+  _humanPool.push(
+    px, py, pz, pyaw, pmv, pph, psit, pumb, plean, psc,
+    p.x, p.y, p.z, p.yaw, p.mvSmooth, p.stridePh, p.sitK || 0, p.umbK || 0, p.lean || 0, scaleVal,
+    p.ph || 0, actM, p.rainGear || 0,
+    p.col ? p.col.r : 0.7, p.col ? p.col.g : 0.7, p.col ? p.col.b : 0.7,
+    uc ? uc.r : 0.2, uc ? uc.g : 0.4, uc ? uc.b : 0.7
+  );
+
+  p._prevX = p.x; p._prevY = p.y; p._prevZ = p.z; p._prevYaw = p.yaw;
+  p._prevMv = p.mvSmooth; p._prevPh = p.stridePh; p._prevSit = p.sitK || 0;
+  p._prevUmb = p.umbK || 0; p._prevLean = p.lean || 0; p._prevScale = scaleVal;
+  p._visSnap = true;
+}
+
 function stepPeds(dt) {
   const { CAM, ENV } = ctx;
-  /* Unified high-quality 12-joint human NPCs render in BOTH World A and World B (zero duplicate chibi meshes!) */
+  /* Unified high-quality 12-joint human NPCs via 4-layer ECS + 60/120Hz Render Interpolation (zero roleScale shrinking!) */
   const writeReal = true;
-  const M = _pedM, Q = _pedQ, Y = _pedY, S = _pedS, P = _pedP, US = _umbS;
-  let vis = 0, nUmb = 0;
-  const jumatOn = CITY_SCHED.jumat, cfdOn = CITY_SCHED.cfd, midOn = CITY_SCHED.midday, pklOn = CITY_SCHED.nightPKL;
   const hNow = ENV.hour;
-  const ss = THREE.MathUtils.smoothstep;
-  /* Event schedules: GBK daily joggers (pagi 05:30-09:15 & sore 16:15-19:45), Rush/Lunch office surge, & Jaksel evening hangout (16:45-23:45)! */
-  const gbkJogK = Math.max(ss(hNow, 5.2, 6.0) * (1 - ss(hNow, 8.7, 9.5)), ss(hNow, 15.9, 16.6) * (1 - ss(hNow, 19.2, 20.1)), cfdOn);
-  const rushCommK = Math.max(CITY_SCHED.rush, midOn * 0.85, 0.22 * (1 - CITY_SCHED.lateNight));
-  const nightHangK = Math.max(ss(hNow, 16.5, 17.8) * (1 - ss(hNow, 23.0, 23.95)), 1 - ss(hNow, 0.0, 1.2)) * 0.95 + 0.16 * (1 - CITY_SCHED.lateNight);
+  const dayMode = CITY_SCHED.dayMode || (CITY_SCHED.cfd > 0.5 ? 'cfd' : CITY_SCHED.jumat > 0.5 ? 'friday' : 'work');
+  evaluateWorldContext(hNow, dayMode, ENV.anyRain || 0, CITY_SCHED.jamK || 0, _wCtx);
+  const cfdOn = CITY_SCHED.cfd;
   const jumatOut = ENV.hour > 12.85;
   const hasAnyRain = (ENV.anyRain || 0) > 0.02;
+  const camX = CAM && CAM.cur ? CAM.cur.x : 0;
+  const camZ = CAM && CAM.cur ? CAM.cur.z : 0;
 
   /* Reset counter activePeds setiap frame -> INVARIAN ANTI-LEAK (tidak mungkin ada mobil macet selamanya!) */
   for (let i = 0; i < CROSSWALKS.length; i++) CROSSWALKS[i].activePeds = 0;
   tjNpcCtrl.beginFrame();
+  _humanPool.reset();
+  _pedSep.clear();
+  _pedLodCounts.near = 0; _pedLodCounts.mid = 0; _pedLodCounts.far = 0; _pedLodCounts.indoor = 0;
 
   const stepId = ++_pedStepId;
   const offSlice = stepId & 15;
   const offDt = Math.min(0.45, dt * 16);
+
+  /* Pass 0: populate O(1) personal-space separation grid for Tier-0 visible walkers (< 180 m from camera) */
+  for (let ti = 0; ti < PED_TILES.length; ti++) {
+    const tl = PED_TILES[ti];
+    if (!tl.list.length) continue;
+    const dxT = tl.cx - camX, dzT = tl.cz - camZ;
+    if (dxT * dxT + dzT * dzT > 340 * 340) continue;
+    if (!inView(tl.cx, tl.cz, tl.half + 50)) continue;
+    const list = tl.list;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p.stand && p.st !== 'inside_portal' && p.st !== 'in_vehicle') {
+        const dx = p.x - camX, dz = p.z - camZ;
+        if (dx * dx + dz * dz < 180 * 180) _pedSep.insert(p.id, p.x, p.z);
+      }
+    }
+  }
 
   for (let ti = 0; ti < PED_TILES.length; ti++) {
     const tl = PED_TILES[ti];
@@ -2316,18 +2501,29 @@ function stepPeds(dt) {
       const p = list[i];
       if (p._stepF === stepId) continue;
       p._stepF = stepId;
-      let mv = 0, roleScale = 1.0, actM = 0;
-    if (p.role === 'jumat') { if (jumatOn < 0.04) { p.mv = 0; continue; } roleScale = jumatOn; }
-    else if (p.role === 'cfd') { if (cfdOn < 0.04) { p.mv = 0; continue; } roleScale = cfdOn; }
-    else if (p.role === 'gbk_jog') { if (gbkJogK < 0.05) { p.mv = 0; continue; } roleScale = gbkJogK; }
-    else if (p.role === 'rush_commuter') { if (rushCommK < 0.08) { p.mv = 0; continue; } roleScale = rushCommK; }
-    else if (p.role === 'night_hangout') { if (nightHangK < 0.08) { p.mv = 0; continue; } roleScale = Math.min(1.0, nightHangK); }
-    else if (p.role === 'warung') { const wk = Math.max(midOn, pklOn * 0.55); if (wk < 0.08) { p.mv = 0; continue; } roleScale = wk; }
-    else if (p.role === 'pkl') { if (pklOn < 0.08) { p.mv = 0; continue; } roleScale = pklOn; }
+      let mv = 0, actM = 0;
+
+      /* Persistent Schedule-Driven Indoor/Outdoor State (ZERO dwarf roleScale shrinking!):
+         When an agent's schedule moves indoors, they either walk into a nearby portal or wait indoors cleanly. */
+      const schedIndoor = isAgentScheduledIndoors(p.arch, p.role, _wCtx, p.actHash);
+      if (schedIndoor) {
+        if (!p.stand && p.st === 'walk' && p.seg && !CITY_SCHED.scrubBurst) {
+          const nearPt = findNearPortal(p.x, p.z, 26);
+          if (nearPt) { p.portal = nearPt; p.portalFade = 1; p.st = 'to_portal'; p.stT = 18.0; }
+          else { p.mv = 0; p._visSnap = false; _pedLodCounts.indoor++; continue; }
+        } else if (p.st !== 'to_portal' && p.st !== 'cross_xw' && p.st !== 'hail_board' && p.st !== 'in_vehicle') {
+          p.mv = 0; p._visSnap = false; _pedLodCounts.indoor++; continue;
+        }
+      }
+      const dxCam = p.x - camX, dzCam = p.z - camZ;
+      const pedLod = classifySimLod(dxCam * dxCam + dzCam * dzCam, true);
+      if (pedLod === LOD_NEAR) _pedLodCounts.near++;
+      else if (pedLod === LOD_MID) _pedLodCounts.mid++;
+      else _pedLodCounts.far++;
 
     /* ======================== MODE A: PLAZA / HALTE / BANGKU / WARUNG ======================== */
     if (p.stand) {
-      if (!inView(p.x, p.z, 36)) continue;
+      if (!inView(p.x, p.z, 36)) { p._visSnap = false; continue; }
       const locR = hasAnyRain ? rainAtSafe(p.x, p.z) : 0;
       const isWarung = p.role === 'warung' || p.role === 'pkl';
       p.stT = (p.stT ?? rr(4, 12)) - dt;
@@ -2337,10 +2533,11 @@ function stepPeds(dt) {
       if (tjRes && tjRes.handled) {
         p.sitK = Math.max(0, (p.sitK || 0) - dt * 4.0);
         p.mv = tjRes.mv;
+        p.rainGear = 0;
         if (writeReal && tjRes.scaleMul > 0.03) {
-          const k = vis++; Q.setFromAxisAngle(Y, p.yaw); P.set(p.x, p.y, p.z); S.setScalar(1.05 * roleScale * tjRes.scaleMul);
-          M.compose(P, Q, S); pedMesh.setMatrixAt(k, M); pedMesh.setColorAt(k, p.col);
-          pedAttr.array[k * 4] = p.ph; pedAttr.array[k * 4 + 1] = tjRes.mv; pedAttr.array[k * 4 + 2] = p.sitK; pedAttr.array[k * 4 + 3] = tjRes.actM;
+          _pushPedSnapshot(p, tjRes.mv, tjRes.actM, 1.05 * tjRes.scaleMul, dt, false);
+        } else {
+          p._visSnap = false;
         }
         continue;
       }
@@ -2433,15 +2630,10 @@ function stepPeds(dt) {
       actM = mv ? 0 : (p.st === 'sit' ? (p.sitAct || 0) : p.st === 'chat' ? 1 : p.st === 'phone' ? 2 : p.st === 'wait_halte' ? 4 : 0);
       const wantUmb = (p.hasUmb && locR > 0.20) ? 1 : 0;
       p.umbK = (p.umbK || 0) + (wantUmb - (p.umbK || 0)) * Math.min(1, dt * 3.5);
+      const wantPoncho = (!p.hasUmb && p.hasPoncho && !p.onDeck && locR > 0.22) ? 1 : 0;
+      p.rainGear = (p.rainGear || 0) + (wantPoncho - (p.rainGear || 0)) * Math.min(1, dt * 2.5);
       if (writeReal) {
-        const k = vis++; Q.setFromAxisAngle(Y, p.yaw); P.set(p.x, p.y, p.z); S.setScalar(1.05 * roleScale);
-        M.compose(P, Q, S); pedMesh.setMatrixAt(k, M); pedMesh.setColorAt(k, p.col);
-        pedAttr.array[k * 4] = p.ph; pedAttr.array[k * 4 + 1] = mv; pedAttr.array[k * 4 + 2] = p.sitK; pedAttr.array[k * 4 + 3] = actM;
-        if (p.umbK > 0.04) {
-          const bob = mv ? Math.abs(Math.cos(U.uTime.value * 5.8 + p.ph)) * 0.045 : 0;
-          P.set(p.x, p.y + (1.84 - p.sitK * 0.38 + bob) * roleScale, p.z); US.setScalar(p.umbK * roleScale);
-          M.compose(P, Q, US); umbMesh.setMatrixAt(nUmb, M); umbMesh.setColorAt(nUmb++, p.umbCol);
-        }
+        _pushPedSnapshot(p, mv, actM, 1.05, dt, false);
       }
       continue;
     }
@@ -2457,13 +2649,11 @@ function stepPeds(dt) {
       p.cfdE.pl.atInto(p.s, _pedAt);
       const px = _pedAt[0] + _pedAt[3] * p.lat, pz = _pedAt[1] - _pedAt[2] * p.lat, py = p.cfdE.rd.y0 + 0.02;
       const ya = Math.atan2(-_pedAt[3] * p.d, _pedAt[2] * p.d);
-      let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 6);
-      p.x = px; p.y = py; p.z = pz; p.mv = 1;
+      p.yaw = stepDampedYaw(p.yaw, ya, dt, 6.8, 5.2);
+      p.x = px; p.y = py; p.z = pz; p.mv = 1; p.rainGear = 0;
       _pedRebucket(p);
-      if (!writeReal || !inView(px, pz, 36)) continue;
-      const k = vis++; Q.setFromAxisAngle(Y, p.yaw); P.set(px, py, pz); S.setScalar(1.05 * roleScale);
-      M.compose(P, Q, S); pedMesh.setMatrixAt(k, M); pedMesh.setColorAt(k, p.col);
-      pedAttr.array[k * 4] = p.ph; pedAttr.array[k * 4 + 1] = 1; pedAttr.array[k * 4 + 2] = 0; pedAttr.array[k * 4 + 3] = 3;
+      if (!writeReal || !inView(px, pz, 36)) { p._visSnap = false; continue; }
+      _pushPedSnapshot(p, 1.25, 3, 1.05, dt, true);
       continue;
     }
 
@@ -2720,28 +2910,33 @@ function stepPeds(dt) {
           }
         }
 
-        /* Pejalan kaki trotoar adaptif: pesan Gojek/Grab, masuk mall/stasiun/gedung, atau duduk di bangku nyata! */
+        /* LAYER 1 UTILITY AI: Contextual Jakarta sidewalk decisions (time-of-day, weather, portals, ojol, benches) */
         if (mv && !isCrossing && !p.isJogger && p.role !== 'jumat') {
           p.stT -= dt;
           if (p.stT <= 0) {
-            const actRoll = R();
-            const hailChance = locR > 0.18 ? 0.34 : 0.20;
+            const nearPt = findNearPortal(p.x, p.z, 36);
+            const action = chooseContextualPedAction({
+              archetype: p.arch,
+              wCtx: _wCtx,
+              localRain: locR,
+              hasUmb: !!p.hasUmb,
+              nearShelter: _nearShelter(p.x, p.z),
+              nearPortalKind: nearPt ? nearPt.kind : null,
+              hasSeat: locR < 0.18,
+              canHail: true,
+              roll01: R(),
+            });
             let pickedAct = false;
-            /* A) Pesan & panggil Gojek / GoCar di pinggir jalan */
-            if (actRoll < hailChance) {
+            if (action === 'hail') {
               const req = tryClaimHailSlot(p);
               if (req) { p.hailReq = req; p.st = 'hail_book'; p.stT = rr(1.2, 2.4); mv = 0; actM = 2; pickedAct = true; }
-            }
-            /* B) Masuk ke pintu mall / kantor / stasiun / halte terdekat */
-            if (!pickedAct && actRoll < hailChance + 0.36) {
-              const nearPt = findNearPortal(p.x, p.z, 36);
-              if (nearPt) { p.portal = nearPt; p.portalFade = 1; p.st = 'to_portal'; p.stT = 18.0; mv = 1; pickedAct = true; }
-            }
-            /* C) Duduk di bangku trotoar/halte atau berhenti cek HP */
-            if (!pickedAct && locR < 0.18 && actRoll < hailChance + 0.52) {
+            } else if (action === 'portal' && nearPt) {
+              p.portal = nearPt; p.portalFade = 1; p.st = 'to_portal'; p.stT = 18.0; mv = 1; pickedAct = true;
+            } else if (action === 'seat') {
               const sIdx = reserveNearestSeat(p.id, p.x, p.z, 6.2, BENCH_KINDS, false);
               if (sIdx >= 0) { p.seatIdx = sIdx; p.st = 'to_seat'; mv = 1; pickedAct = true; }
-              else { p.st = 'pause'; p.stT = rr(2.5, 6.0); pickedAct = true; }
+            } else if (action === 'pause') {
+              p.st = 'pause'; p.stT = rr(2.5, 6.0); mv = 0; pickedAct = true;
             }
             if (!pickedAct) p.stT = rr(10, 24);
           }
@@ -2800,12 +2995,19 @@ function stepPeds(dt) {
 
       if (p.st !== 'to_seat' && p.st !== 'sit_bench' && p.st !== 'hail_book' && p.st !== 'hail_wave' && p.st !== 'hail_board' && p.st !== 'to_portal' && p.st !== 'from_portal') {
         p.seg.pl.atInto(p.s, _pedAt);
+        /* Tier-0 local personal-space avoidance: smoothly sidestep oncoming/crowded pedestrians within sidewalk bounds */
+        if (mv && pedLod === LOD_NEAR && !isCrossing && dt > 0) {
+          if (_pedSep.computePush(p.id, p.x, p.z, _pedSepOut, 0.74) > 0) {
+            const latPush = _pedSepOut[0] * _pedAt[3] - _pedSepOut[1] * _pedAt[2];
+            p.lat = Math.max(-0.46, Math.min(0.46, p.lat + latPush * 0.55 * dt));
+          }
+        }
         p.x = _pedAt[0] + _pedAt[3] * p.lat;
         p.z = _pedAt[1] - _pedAt[2] * p.lat;
         p.y = p.seg.y;
         if (mv) {
           const ya = Math.atan2(-_pedAt[3] * p.d, _pedAt[2] * p.d);
-          let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 7);
+          p.yaw = stepDampedYaw(p.yaw, ya, dt, 7.2, 5.5);
         }
       }
     }
@@ -2814,52 +3016,38 @@ function stepPeds(dt) {
     p.sitK = (p.sitK || 0) + (wantSitW - (p.sitK || 0)) * Math.min(1, dt * 3.0);
     p.mv = mv;
     if (mv) _pedRebucket(p);
-    if (!writeReal || !inView(p.x, p.z, 36)) continue;
+    if (!writeReal || !inView(p.x, p.z, 36)) { p._visSnap = false; continue; }
 
     const portalMul = (p.st === 'to_portal' || p.st === 'from_portal') ? (p.portalFade ?? 1) : 1;
-    Q.setFromAxisAngle(Y, p.yaw);
-    const k = vis++; P.set(p.x, p.y, p.z); S.setScalar(1.05 * roleScale * portalMul);
-    M.compose(P, Q, S); pedMesh.setMatrixAt(k, M); pedMesh.setColorAt(k, p.col);
-    const finalAct = mv ? (actM === 6 ? 6 : (p.isJogger && p.st !== 'cross_xw' ? 3 : 0)) : (p.st === 'sit_bench' ? (p.sitAct || 0) : actM);
-    pedAttr.array[k * 4] = p.ph; pedAttr.array[k * 4 + 1] = mv; pedAttr.array[k * 4 + 2] = p.sitK; pedAttr.array[k * 4 + 3] = finalAct;
+    const isRainRun = mv > 0 && !p.hasUmb && locR > 0.22 && p.st !== 'cross_xw';
+    const isJogNow = (p.isJogger && p.st !== 'cross_xw') || isRainRun;
+    const finalAct = mv ? (actM === 6 ? 6 : (isJogNow ? 3 : 0)) : (p.st === 'sit_bench' ? (p.sitAct || 0) : actM);
     const wantUmb = (p.hasUmb && locR > 0.20) ? 1 : 0;
     p.umbK = (p.umbK || 0) + (wantUmb - (p.umbK || 0)) * Math.min(1, dt * 3.5);
-    if (p.umbK > 0.04) {
-      const bob = mv ? Math.abs(Math.cos(U.uTime.value * 5.8 + p.ph)) * 0.045 : 0;
-      P.set(p.x, p.y + (1.84 - p.sitK * 0.38 + bob) * roleScale, p.z); US.setScalar(p.umbK * roleScale);
-      M.compose(P, Q, US); umbMesh.setMatrixAt(nUmb, M); umbMesh.setColorAt(nUmb++, p.umbCol);
-    }
+    const wantPoncho = (!p.hasUmb && p.hasPoncho && locR > 0.22) ? 1 : 0;
+    p.rainGear = (p.rainGear || 0) + (wantPoncho - (p.rainGear || 0)) * Math.min(1, dt * 2.5);
+    _pushPedSnapshot(p, mv * (isRainRun ? 1.32 : isJogNow ? 1.25 : 1.0), finalAct, 1.05 * portalMul, dt, isJogNow);
     }
   }
   if (writeReal) {
-    /* Pack frustum-visible station commuters & SPBU attendants into the exact same single detailed 12-joint pedMesh draw call */
+    /* Pack frustum-visible station commuters & SPBU attendants into the EXACT SAME 60/120Hz HumanInterpPool! */
     for (const g of _extraPedGroups.values()) {
-      const d = g.data;
-      const scArr = g.scale;
-      for (let i = 0; i < g.count && vis < MAX_PEDS; i++) {
+      const d = g.data, pv = g.prev, scArr = g.scale, st = g.stride, pst = g.prevStride;
+      for (let i = 0; i < g.count && _humanPool.count < MAX_PEDS; i++) {
         const o = i * 11;
         const ex = d[o], ey = d[o + 1], ez = d[o + 2];
         if (!inView(ex, ez, 36)) continue;
-        Q.setFromAxisAngle(Y, d[o + 3]);
-        const k = vis++;
-        P.set(ex, ey, ez);
-        S.setScalar(1.05 * scArr[i]);
-        M.compose(P, Q, S);
-        pedMesh.setMatrixAt(k, M);
-        _extraPedCol.setRGB(d[o + 8], d[o + 9], d[o + 10]);
-        pedMesh.setColorAt(k, _extraPedCol);
-        pedAttr.array[k * 4] = d[o + 7];
-        pedAttr.array[k * 4 + 1] = d[o + 4];
-        pedAttr.array[k * 4 + 2] = d[o + 5];
-        pedAttr.array[k * 4 + 3] = d[o + 6];
+        const sc = 1.05 * scArr[i];
+        _humanPool.push(
+          pv[o], pv[o + 1], pv[o + 2], pv[o + 3], pv[o + 4], pst[i], pv[o + 5], 0, 0, sc,
+          ex, ey, ez, d[o + 3], d[o + 4], st[i], d[o + 5], 0, 0, sc,
+          d[o + 7], d[o + 6], 0,
+          d[o + 8], d[o + 9], d[o + 10], 0, 0, 0
+        );
       }
     }
-    pedMesh.count = vis;
-    if (vis > 0) { _uploadRange(pedMesh.instanceMatrix, vis); _uploadRange(pedAttr, vis); if (pedMesh.instanceColor) _uploadRange(pedMesh.instanceColor, vis); }
-    umbMesh.visible = nUmb > 0 && CAM.cur.zoom > 0.88; umbMesh.count = nUmb;
-    if (umbMesh.visible) { _uploadRange(umbMesh.instanceMatrix, nUmb); if (umbMesh.instanceColor) _uploadRange(umbMesh.instanceColor, nUmb); }
+    if (dt === 0) interpolatePeds(1.0);
   }
-  pedMesh.castShadow = U.uPpm.value > 0.95;
 }
 
 /* ---------- MINGGU PAGI CFD: 150 PESEPEDA GOWES DI THAMRIN-SUDIRMAN + LAMPU PKL MALAM + OJOL NGETEM STASIUN ---------- */
@@ -3119,6 +3307,12 @@ function stepBirds(dt, t) { const { M, Q, Qr, F, A, C, S, t: tmp, Z, sc, pv } = 
     return {
       totalPeds: PEDS.length,
       pedMeshCount: pedMesh.count,
+      unifiedKernel: true,
+      strideLocked: true,
+      roleScaleShrinking: false,
+      interpPoolCount: _humanPool.count,
+      lastInterpAlpha: +_pedAlphaLast.toFixed(3),
+      lodCounts: { ..._pedLodCounts },
       duplicateHumanMeshes: 0,
       parkedVehiclesUnified: ctx.WORLD_ANCHORS?.parkedVehicles?.length || 0,
       byReg, byRole, byState,
@@ -3156,7 +3350,7 @@ function stepBirds(dt, t) { const { M, Q, Qr, F, A, C, S, t: tmp, Z, sc, pv } = 
   };
 
   Object.assign(ctx, {
-    BIRDS, CFD_BIKES, PEDS, RAIL_STATIONS, TRAINS, TRAIN_MESHES, _pedY, cfdBikeMesh, extraPeds, ojolQueueMesh, pedMesh, pklGlowMesh, railCrossings, stepBirds, stepLivingCity, stepPeds, stepTrain, trainAt, trainAtInto, umbMesh
+    BIRDS, CFD_BIKES, PEDS, RAIL_STATIONS, TRAINS, TRAIN_MESHES, _pedY, cfdBikeMesh, extraPeds, interpolatePeds, ojolQueueMesh, pedMesh, pklGlowMesh, railCrossings, stepBirds, stepLivingCity, stepPeds, stepTrain, trainAt, trainAtInto, umbMesh
   });
   initStationCommuterSim(ctx);
 }

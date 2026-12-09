@@ -1625,6 +1625,151 @@ export function createGroundGrammar(ctx) {
     }
   };
 
+  /**
+   * P) RAISED TRAFFIC-ISLAND LAWN behind painted black/white kanstin.
+   *    Consumes `roadIntel.traceRoadIsland()`: every grid cell is clipped against the clearance field, so the
+   *    lawn edge follows the carriageway curve instead of stair-stepping, and the curb face only exists where
+   *    the lawn actually meets a road. Returns `fieldAt(x, z)` (meters inside the curb) for planting.
+   */
+  const emitTrafficIslandLawn = (island, opts = {}) => {
+    if (!island) return null;
+    const { x0, z0, cell, n, f, mask } = island;
+    const yTop = opts.yTop ?? 0.76;
+    const yBot = opts.yBot ?? 0.38;
+    const band = opts.curbBand ?? 0.18;
+    const fid = opts.fid ?? -1;
+    const keep = { keepMacro: true };
+    const fv = (i, j) => { const k = j * n + i; return mask[k] === 1 ? f[k] : Math.min(f[k], -0.02); };
+    const turf = [], curbW = [], curbB = [];
+    const tri = (arr, a, b, c) => arr.push(a[0], yTop, a[1], b[0], yTop, b[1], c[0], yTop, c[1]);
+    const fan = (arr, poly) => { for (let k = 1; k < poly.length - 1; k++) tri(arr, poly[0], poly[k], poly[k + 1]); };
+    const clip = (poly, t, keepAbove) => {
+      const out = [];
+      for (let k = 0; k < poly.length; k++) {
+        const a = poly[k], b = poly[(k + 1) % poly.length];
+        const da = keepAbove ? a[2] - t : t - a[2], db = keepAbove ? b[2] - t : t - b[2];
+        if (da >= 0) out.push(a);
+        if ((da >= 0) !== (db >= 0)) {
+          const u = da / (da - db);
+          out.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, t]);
+        }
+      }
+      return out;
+    };
+    for (let j = island.j0; j < island.j1; j++) {
+      for (let i = island.i0; i < island.i1; i++) {
+        const k00 = j * n + i;
+        if (mask[k00] !== 1 && mask[k00 + 1] !== 1 && mask[k00 + n] !== 1 && mask[k00 + n + 1] !== 1) continue;
+        const xa = x0 + i * cell, za = z0 + j * cell;
+        const sq = [[xa, za, fv(i, j)], [xa + cell, za, fv(i + 1, j)], [xa + cell, za + cell, fv(i + 1, j + 1)], [xa, za + cell, fv(i, j + 1)]];
+        const inside = clip(sq, 0, true);
+        if (inside.length < 3) continue;
+        const dark = ((i + j) & 1) === 0;
+        fan(turf, clip(inside, band, true));
+        fan(dark ? curbB : curbW, clip(inside, band, false));
+        for (let q = 0; q < inside.length; q++) {
+          const a = inside[q], b = inside[(q + 1) % inside.length];
+          if (Math.abs(a[2]) > 1e-4 || Math.abs(b[2]) > 1e-4) continue;
+          if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3) continue;
+          const wall = dark ? curbB : curbW;
+          wall.push(a[0], yTop, a[1], b[0], yBot, b[1], a[0], yBot, a[1]);
+          wall.push(a[0], yTop, a[1], b[0], yTop, b[1], b[0], yBot, b[1]);
+        }
+      }
+    }
+    const put = (mat, arr) => {
+      if (arr.length < 9) return;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      // Clipped polygons keep the square's winding but walls do not; force every face to look outward/up.
+      const p = g.attributes.position.array;
+      for (let t = 0; t < p.length; t += 9) {
+        const ux = p[t + 3] - p[t], uy = p[t + 4] - p[t + 1], uz = p[t + 5] - p[t + 2];
+        const vx = p[t + 6] - p[t], vy = p[t + 7] - p[t + 1], vz = p[t + 8] - p[t + 2];
+        const ny = uz * vx - ux * vz;
+        const flat = Math.abs(uy) < 1e-6 && Math.abs(vy) < 1e-6;
+        let flip = flat ? ny < 0 : false;
+        if (!flat) {
+          const nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
+          const cx = (p[t] + p[t + 3] + p[t + 6]) / 3, cz = (p[t + 2] + p[t + 5] + p[t + 8]) / 3;
+          flip = fieldAt(cx + nx * 0.05, cz + nz * 0.05) > fieldAt(cx - nx * 0.05, cz - nz * 0.05);
+        }
+        if (flip) for (let c = 0; c < 3; c++) { const s = p[t + 3 + c]; p[t + 3 + c] = p[t + 6 + c]; p[t + 6 + c] = s; }
+      }
+      g.computeVertexNormals();
+      LMK.put(mat, g, fid, keep);
+    };
+    const fieldAt = (x, z) => {
+      const gi = (x - x0) / cell, gj = (z - z0) / cell;
+      const i = Math.floor(gi), j = Math.floor(gj);
+      if (i < island.i0 || j < island.j0 || i >= island.i1 || j >= island.j1) return -1;
+      const u = gi - i, v = gj - j;
+      return (fv(i, j) * (1 - u) + fv(i + 1, j) * u) * (1 - v) + (fv(i, j + 1) * (1 - u) + fv(i + 1, j + 1) * u) * v;
+    };
+    put(matLawnTurf, turf);
+    put(matWhiteClean, curbW);
+    put(matCurbDark, curbB);
+    return { fieldAt, yTop, area: island.area };
+  };
+
+  /**
+   * Q) RAISED PLANTED MEDIAN between a busway and a car carriageway (Jl. Majapahit, Street View Apr 2025):
+   *    lawn strip behind a white-faced kanstin with a yellow painted top band on both edges.
+   *    `run.mids` / `run.widths` come from `solveBuswayCarriagewayGaps()`; geometry follows the gap exactly.
+   */
+  const emitRaisedMedianStrip = (run, opts = {}) => {
+    if (!run || run.mids.length < 2) return;
+    const yTop = opts.yTop ?? 0.74, yBot = opts.yBot ?? 0.38, band = opts.band ?? 0.2, inset = opts.inset ?? 0.05;
+    const fid = opts.fid ?? -1;
+    const keep = { keepMacro: true };
+    const turf = [], yel = [], face = [];
+    const M = run.mids, W = run.widths, n = M.length;
+    const nrm = k => {
+      const a = M[Math.max(0, k - 1)], b = M[Math.min(n - 1, k + 1)];
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+      return [-dz / l, dx / l];
+    };
+    const at = (k, off) => { const [nx, nz] = nrm(k); return [M[k][0] + nx * off, M[k][1] + nz * off]; };
+    const quadTop = (arr, a, b, c, d) => arr.push(a[0], yTop, a[1], b[0], yTop, b[1], c[0], yTop, c[1], a[0], yTop, a[1], c[0], yTop, c[1], d[0], yTop, d[1]);
+    const wall = (a, b) => face.push(a[0], yTop, a[1], b[0], yBot, b[1], a[0], yBot, a[1], a[0], yTop, a[1], b[0], yTop, b[1], b[0], yBot, b[1]);
+    for (let k = 0; k < n - 1; k++) {
+      const h0 = W[k] * 0.5 - inset, h1 = W[k + 1] * 0.5 - inset;
+      if (h0 < band + 0.2 || h1 < band + 0.2) continue;
+      for (const sd of [1, -1]) {
+        const o0 = at(k, sd * h0), o1 = at(k + 1, sd * h1), i0 = at(k, sd * (h0 - band)), i1 = at(k + 1, sd * (h1 - band));
+        quadTop(yel, o0, o1, i1, i0);
+        wall(o0, o1);
+      }
+      quadTop(turf, at(k, h0 - band), at(k + 1, h1 - band), at(k + 1, -(h1 - band)), at(k, -(h0 - band)));
+    }
+    const put = (mat, arr) => {
+      if (arr.length < 9) return;
+      const p = arr;
+      for (let t = 0; t < p.length; t += 9) {
+        const ux = p[t + 3] - p[t], uy = p[t + 4] - p[t + 1], uz = p[t + 5] - p[t + 2];
+        const vx = p[t + 6] - p[t], vy = p[t + 7] - p[t + 1], vz = p[t + 8] - p[t + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        let flip;
+        if (Math.abs(uy) < 1e-6 && Math.abs(vy) < 1e-6) flip = ny < 0;
+        else {
+          // Walls face away from the median centerline.
+          const cx = (p[t] + p[t + 3] + p[t + 6]) / 3, cz = (p[t + 2] + p[t + 5] + p[t + 8]) / 3;
+          let best = Infinity, mx = 0, mz = 0;
+          for (const q of M) { const d = (q[0] - cx) ** 2 + (q[1] - cz) ** 2; if (d < best) { best = d; mx = q[0]; mz = q[1]; } }
+          flip = nx * (cx - mx) + nz * (cz - mz) < 0;
+        }
+        if (flip) for (let c = 0; c < 3; c++) { const s = p[t + 3 + c]; p[t + 3 + c] = p[t + 6 + c]; p[t + 6 + c] = s; }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+      g.computeVertexNormals();
+      LMK.put(mat, g, fid, keep);
+    };
+    put(matLawnTurf, turf);
+    put(spbuYel, yel);
+    put(matWhiteClean, face);
+  };
+
   const mats = {
     matConcreteSlab, matPavingBlock, matPedGranite, matDriveAsphalt,
     matWeatheredPatch, matSoilMulch, matGravelBed, matLawnTurf,
@@ -1653,5 +1798,7 @@ export function createGroundGrammar(ctx) {
     emitTollCorridorRun,
     emitPrecastBuswayMCBRun,
     emitRetainingPlanterWallRun,
+    emitTrafficIslandLawn,
+    emitRaisedMedianStrip,
   };
 }

@@ -748,7 +748,48 @@ export function createRoadCorridorIndex(roads, opts = {}) {
     return false;
   }
 
+  /**
+   * Flood the open ground around `(seedX, seedZ)` until ground carriageways (edge + `pad`) wall it in.
+   * Returns a vertex-sampled clearance field (`f >= 0` inside) or `null` when the flood escapes `maxR`,
+   * i.e. the seed is not a closed traffic island.
+   */
+  function traceRoadIsland(seedX, seedZ, opts = {}) {
+    const cell = opts.cell ?? 1.0;
+    const pad = opts.pad ?? 0.3;
+    const maxR = opts.maxR ?? 140;
+    const n = Math.round((maxR * 2) / cell) + 1;
+    const half = (n - 1) >> 1;
+    const x0 = seedX - half * cell, z0 = seedZ - half * cell;
+    const fAt = (x, z) => _bestGroundClear(x, z, 24.0, true, false, false, false, null, null) - pad;
+    const f = new Float32Array(n * n).fill(NaN);
+    const field = (i, j) => { const k = j * n + i; if (Number.isNaN(f[k])) f[k] = fAt(x0 + i * cell, z0 + j * cell); return f[k]; };
+    if (field(half, half) <= 0) return null;
+    const mask = new Uint8Array(n * n);
+    const stack = [half * n + half];
+    mask[half * n + half] = 1;
+    let count = 0, i0 = half, i1 = half, j0 = half, j1 = half;
+    while (stack.length) {
+      const k = stack.pop();
+      const i = k % n, j = (k / n) | 0;
+      count++;
+      if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j;
+      const nb = [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]];
+      for (let q = 0; q < 4; q++) {
+        const a = nb[q][0], b = nb[q][1];
+        if (a <= 0 || b <= 0 || a >= n - 1 || b >= n - 1) return null;
+        const kk = b * n + a;
+        if (mask[kk]) continue;
+        if (field(a, b) <= 0) { mask[kk] = 2; continue; }
+        mask[kk] = 1;
+        stack.push(kk);
+      }
+    }
+    for (let j = j0 - 1; j <= j1 + 1; j++) for (let i = i0 - 1; i <= i1 + 1; i++) field(i, j);
+    return { x0, z0, cell, n, f, mask, i0: i0 - 1, i1: i1 + 1, j0: j0 - 1, j1: j1 + 1, area: count * cell * cell };
+  }
+
   return {
+    traceRoadIsland,
     roadCount: normalized.length,
     groundSegmentCount: groundSegments.length,
     jpoSegmentCount: jpoSegments.length,
@@ -764,6 +805,102 @@ export function createRoadCorridorIndex(roads, opts = {}) {
     extractOuterRoadsideRibbon,
     findSafePierPositions,
   };
+}
+
+/**
+ * Find the strips of open ground left between a surface busway and the general carriageway
+ * running alongside it. Jakarta BRT lanes sit directly against the car lanes behind a low
+ * separator, but OSM draws them as separate centerlines whose nominal widths rarely touch,
+ * so the renderer used to show a sliver of grass and sidewalk between them.
+ *
+ * `busways`: `[{ id, pts: [[x,z],...] }]`. `carIdx`: a `createRoadCorridorIndex` built from
+ * ground drive roads only (no busways, no elevated decks). Returns runs that stay strictly
+ * inside the gap: `{ busId, roadId, side, mids, widths, sepPts }` (`side` -1 = left of travel, +1 = right) where `mids` is the gap
+ * centerline, `widths` the edge-to-edge gap and `sepPts` the busway edge on that side.
+ */
+function distToPolyline(pts, x, z) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0], az = pts[i][1], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az;
+    const l2 = dx * dx + dz * dz;
+    const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+    const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+export function solveBuswayCarriagewayGaps(busways, carIdx, opts = {}) {
+  const step = opts.step ?? 2.0;
+  const gapMin = opts.gapMin ?? 0.12;
+  const gapMax = opts.gapMax ?? 4.0;
+  // Indonesia drives on the left: the road on a busway's left is its own carriageway, so that side may be paved wider.
+  const gapMaxLeft = opts.gapMaxLeft ?? gapMax;
+  const sides = opts.sides || null;
+  const minCos = opts.minHeadingCos ?? 0.9;
+  const minRun = opts.minRunLength ?? 6.0;
+  const busHw = opts.busHalfWidth ?? 1.8;
+  const runs = [];
+  if (!carIdx || !Array.isArray(busways)) return runs;
+  for (const bw of busways) {
+    const pts = bw && bw.pts;
+    if (!pts || pts.length < 2) continue;
+    const hwB = Number.isFinite(bw.hw) ? bw.hw : busHw;
+    const cum = buildCumLen(pts);
+    const L = cum[pts.length - 1];
+    if (L < minRun) continue;
+    const open = new Map();
+    const lastS = new Map();
+    const flush = key => {
+      const r = open.get(key);
+      open.delete(key);
+      lastS.delete(key);
+      if (!r || r.mids.length < 2) return;
+      let len = 0;
+      for (let k = 1; k < r.mids.length; k++) len += Math.hypot(r.mids[k][0] - r.mids[k - 1][0], r.mids[k][1] - r.mids[k - 1][1]);
+      if (len >= minRun) runs.push(r);
+    };
+    for (let s = Math.min(step * 0.5, L * 0.5); s <= L; s += step) {
+      const sp = samplePolylineAt(pts, cum, Math.min(s, L));
+      if (!sp) continue;
+      const seen = new Set();
+      const excl = new Set();
+      // A split carriageway can put two ways on one side; keep looking until both sides have answered.
+      for (let pass = 0; pass < 4 && seen.size < 2; pass++) {
+        const h = carIdx.queryGroundRoad(sp.x, sp.z, { driveOnly: true, maxDist: hwB + Math.max(gapMax, gapMaxLeft), excludeIds: excl });
+        if (!h) break;
+        excl.add(h.roadId);
+        const side = ((h.projX - sp.x) * -sp.tz + (h.projZ - sp.z) * sp.tx) >= 0 ? 1 : -1;
+        const key = h.roadId + (side > 0 ? '+' : '-');
+        const gap = h.edgeClearance - hwB;
+        const aligned = Math.abs(sp.tx * h.tx + sp.tz * h.tz) >= minCos;
+        if (!aligned || gap < gapMin || gap > (side < 0 ? gapMaxLeft : gapMax) || seen.has(side)) continue;
+        if (sides && !sides.includes(side)) continue;
+        seen.add(side);
+        const ux = (h.projX - sp.x) / (h.dist || 1), uz = (h.projZ - sp.z) / (h.dist || 1);
+        const ex = sp.x + ux * hwB, ez = sp.z + uz * hwB;
+        const mx = ex + ux * gap * 0.5, mz = ez + uz * gap * 0.5;
+        // The gap midpoint must not sit on some third carriageway (slip road, crossing arm).
+        const other = carIdx.queryGroundRoad(mx, mz, { driveOnly: true, maxDist: gapMax, excludeIds: new Set([h.roadId]) });
+        if (other && other.edgeClearance < gap * 0.5) continue;
+        // At busway ends and sharp bends the car-lane normal no longer meets the busway square-on.
+        if (Math.abs(distToPolyline(pts, mx, mz) - hwB - gap * 0.5) > 0.3) continue;
+        let r = open.get(key);
+        if (r) {
+          const pm = r.mids[r.mids.length - 1];
+          if (Math.hypot(mx - pm[0], mz - pm[1]) > step * 2.2) { flush(key); r = null; }
+        }
+        if (!r) { r = { busId: bw.id, roadId: h.roadId, side, mids: [], widths: [], sepPts: [] }; open.set(key, r); }
+        r.mids.push([mx, mz]);
+        r.widths.push(gap);
+        r.sepPts.push([ex, ez]);
+        lastS.set(key, s);
+      }
+      for (const key of [...open.keys()]) if (lastS.get(key) !== s) flush(key);
+    }
+    for (const key of [...open.keys()]) flush(key);
+  }
+  return runs;
 }
 
 /**
@@ -1014,4 +1151,86 @@ export function buildJunctionApronPolygon(center, arms, opts = {}) {
   if (points.length < 3) return null;
 
   return { points, armCount: m };
+}
+
+function projectOnPolyline(pts, x, z) {
+  let best = null, acc = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0], az = pts[i][1], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az;
+    const l2 = dx * dx + dz * dz, L = Math.sqrt(l2);
+    const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+    const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz);
+    if (!best || d < best.d) best = { d, x: px, z: pz, s: acc + L * t, tx: L > 1e-9 ? dx / L : 1, tz: L > 1e-9 ? dz / L : 0 };
+    acc += L;
+  }
+  return best;
+}
+
+/**
+ * Painted diverge/merge gores ("chevron" or hatched areas): where a carriageway splits off another, OSM leaves the
+ * wedge between their inner edges as bare ground. Walk the branch away from the split node while the edge-to-edge gap
+ * grows from 0 to `gapMax`, and return the wedge as `{ aId, bId, left, right }`: two edge polylines (left = branch
+ * edge, right = parent edge) sampled in step, both starting at the gore nose.
+ * `roads`: [{ id, c, w, pts }] ground carriageways; `idx` should also hold busways so a busway inside the wedge ends it.
+ */
+export function solveDivergeGores(roads, idx, opts = {}) {
+  const step = opts.step ?? 1.5, gapMax = opts.gapMax ?? 9.0, maxLen = opts.maxLen ?? 90, minLen = opts.minLen ?? 10;
+  const CLS = opts.classes || /^(motorway|trunk|primary|secondary|tertiary)/;
+  const main = roads.filter(r => CLS.test(r.c || '') && r.pts && r.pts.length > 1);
+  const byId = new Map(main.map(r => [r.id, r]));
+  const out = [];
+  const seen = new Set();
+  for (const A of main) {
+    const hwA = (A.w || 6) * 0.5;
+    for (const end of [0, 1]) {
+      const pts = end ? A.pts.slice().reverse() : A.pts;
+      const E = pts[0];
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      if (cum[cum.length - 1] < minLen) continue;
+      const cands = idx.queryGroundRoad(E[0], E[1], { driveOnly: true, maxDist: 1.0, excludeIds: new Set([A.id]) });
+      if (!cands) continue;
+      const B = byId.get(cands.roadId);
+      if (!B) continue;
+      const key = [A.id, B.id, Math.round(E[0]), Math.round(E[1])].join('|');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const hwB = (B.w || 6) * 0.5;
+      let lenB = 0;
+      for (let i = 1; i < B.pts.length; i++) lenB += Math.hypot(B.pts[i][0] - B.pts[i - 1][0], B.pts[i][1] - B.pts[i - 1][1]);
+      const left = [], right = [], gaps = [];
+      let started = false;
+      for (let s = step; s <= Math.min(maxLen, cum[cum.length - 1]); s += step) {
+        const p = samplePolylineAt(pts, cum, s);
+        const q = projectOnPolyline(B.pts, p.x, p.z);
+        if (!q) break;
+        // Projection pinned to B's end means B simply ends here (a continuation, not a split).
+        if (q.s < 0.5 || q.s > lenB - 0.5) break;
+        if (Math.abs(p.tx * q.tx + p.tz * q.tz) < 0.82) break;
+        const gap = q.d - hwA - hwB;
+        if (gap > gapMax) break;
+        if (gap <= 0.15) { if (started) break; continue; }
+        const ux = (q.x - p.x) / q.d, uz = (q.z - p.z) / q.d;
+        const lx = p.x + ux * hwA, lz = p.z + uz * hwA, rx = q.x - ux * hwB, rz = q.z - uz * hwB;
+        const mx = (lx + rx) * 0.5, mz = (lz + rz) * 0.5;
+        const third = idx.queryGroundRoad(mx, mz, { driveOnly: true, maxDist: gap * 0.5, excludeIds: new Set([A.id, B.id]) });
+        if (third && third.edgeClearance < gap * 0.5 - 0.2) break;
+        if (!started) {
+          started = true;
+          // Nose: where the two inner edges meet, one step back toward the split.
+          const p0 = samplePolylineAt(pts, cum, Math.max(0, s - step));
+          const q0 = projectOnPolyline(B.pts, p0.x, p0.z);
+          const nx = p0.x + (q0.x - p0.x) * (hwA / Math.max(q0.d, hwA + hwB)), nz = p0.z + (q0.z - p0.z) * (hwA / Math.max(q0.d, hwA + hwB));
+          left.push([nx, nz]); right.push([nx, nz]); gaps.push(0);
+        }
+        left.push([lx, lz]); right.push([rx, rz]); gaps.push(gap);
+      }
+      if (left.length * step < minLen) continue;
+      // The same wedge is found from either road of a split; keep the first.
+      const n0 = left[0];
+      if (out.some(o => ((o.aId === B.id && o.bId === A.id) || (o.aId === A.id && o.bId === B.id)) && Math.hypot(o.left[0][0] - n0[0], o.left[0][1] - n0[1]) < 6)) continue;
+      out.push({ aId: A.id, bId: B.id, left, right, gaps });
+    }
+  }
+  return out;
 }

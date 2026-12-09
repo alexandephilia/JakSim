@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stepDampedYaw } from './unified-agent-kernel.js';
 
 /**
  * ALL-STATION TRAIN BOARDING / ALIGHTING + STASIUN TANAH ABANG BARU COMMUTER LIFE SIM
@@ -446,7 +447,8 @@ export function initStationCommuterSim(ctx) {
       const a = AGENTS[i];
       if (isLateNight && a.kind !== 'ta_staff' && (i % 3 !== 0)) continue;
 
-      let mv = 0, actM = 0, pedYaw = Math.atan2(-Math.cos(a.yaw), Math.sin(a.yaw));
+      let mv = 0, actM = 0;
+      let targetYaw = Math.atan2(-Math.cos(a.yaw), Math.sin(a.yaw));
       if (a.segs) {
         a.dist += a.dir * a.speed * stepDt;
         if (a.dist >= a.totalLen) { a.dist = a.totalLen; a.dir = -1; }
@@ -459,22 +461,22 @@ export function initStationCommuterSim(ctx) {
         a.x = seg.x0 + seg.dx * f;
         a.z = seg.z0 + seg.dz * f;
         if (a.rotundaY && Math.hypot(a.x - ROT_X, a.z - ROT_Z) < ROT_R - 0.6) continue;
-        pedYaw = Math.atan2(-seg.dz * a.dir, seg.dx * a.dir);
-        mv = 1;
+        targetYaw = Math.atan2(-seg.dz * a.dir, seg.dx * a.dir);
+        mv = Math.min(1.15, a.speed / 1.25);
       } else {
         const ph = t * a.speed + a.phase;
         a.x = a.x0 + Math.cos(ph) * a.radius;
         a.z = a.z0 + Math.sin(ph * 0.84) * a.radius;
         if (a.radius > 0.42) {
-          pedYaw = Math.atan2(-Math.cos(ph * 0.84) * 0.84, -Math.sin(ph));
-          mv = 1;
+          targetYaw = Math.atan2(-Math.cos(ph * 0.84) * 0.84, -Math.sin(ph));
+          mv = 0.52;
         } else {
           actM = (i % 3 === 0) ? 2 : (i % 3 === 1) ? 1 : 4;
         }
       }
-
+      a._smoothYaw = a._smoothYaw == null ? targetYaw : stepDampedYaw(a._smoothYaw, targetYaw, stepDt, 6.8, 5.2);
       const y0 = a.rotundaY ? rotundaFloorY(a.x, a.z) : a.yBase;
-      extraPeds.push(slotBuf, a.x, y0, a.z, pedYaw, mv, actM, a.phase, a.r, a.g, a.b, a.scale);
+      extraPeds.push(slotBuf, a.x, y0, a.z, a._smoothYaw, mv, actM, a.phase, a.r, a.g, a.b, a.scale);
     }
 
     audit.openDoorTrains = _openTrains.length;

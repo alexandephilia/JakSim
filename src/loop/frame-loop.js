@@ -520,17 +520,22 @@ function tickBody(rafNow) {
       grassU.uGL.value.set(c0 * (2 ** Lf), Lv - Lf, Lv, c0); grassU.uGO.value.set(Math.floor((CAM.cur.x - hx) / cL) - 1, Math.floor((CAM.cur.z - hz) / cL) - 1, nx, nz);
       grassGeo.instanceCount = gCnt;
     } }
-  // Decoupled staggered fixed-timestep simulation scheduler (eliminates frame%6 pile-ups & ties cost to O(k_visible)!)
+  // Decoupled fixed-timestep simulation + 60/120Hz render interpolation (cuts CPU sim cost 2x while delivering native refresh smoothness!)
   pm('mods/lod');
   let nv = _sim.trLastN;
   if (ctx.stepTraffic) {
-    const trStep = (z >= 1.5 && AQ.lvl < 2 && !(AQ.cpuLvl > 0)) ? (1 / 60) : (AQ.cpuLvl >= 2 ? (1 / 20) : (1 / 30));
+    const trStep = (AQ.cpuLvl >= 2 || MOBILE) ? (1 / 20) : (1 / 30);
     _sim.trAcc = Math.min(_sim.trAcc + dt, trStep * 2);
-    if (!_sim.trInit || dt === 0 || _sim.trAcc >= trStep - 0.002) {
-      const stepDt = dt === 0 ? 0 : Math.min(0.08, _sim.trAcc > 0 ? _sim.trAcc : dt);
-      _sim.trAcc = Math.max(0, _sim.trAcc - stepDt);
+    if (!_sim.trInit || dt === 0 || _sim.trAcc >= trStep - 0.001) {
+      const stepDt = dt === 0 ? 0 : trStep;
+      if (dt > 0) _sim.trAcc = Math.max(0, _sim.trAcc - trStep);
+      else _sim.trAcc = 0;
       _sim.trInit = true;
       nv = _sim.trLastN = ctx.stepTraffic(stepDt);
+    }
+    if (ctx.interpolateTraffic) {
+      const trAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.trAcc / trStep));
+      ctx.interpolateTraffic(trAlpha);
     }
   }
   pm('traffic');
@@ -545,12 +550,23 @@ function tickBody(rafNow) {
   }
   if (ctx.pedMesh) ctx.pedMesh.visible = z > 0.88;
   if (z > 0.85 && ctx.stepPeds) {
-    const pedStep = AQ.cpuLvl >= 1 ? (1 / 18) : (1 / 25);
+    const pedStep = (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20);
     _sim.pedAcc = Math.min(_sim.pedAcc + dt, pedStep * 2);
-    if (dt === 0 || _sim.pedAcc >= pedStep - 0.002) {
-      const sDt = dt === 0 ? 0 : Math.min(0.10, _sim.pedAcc);
-      _sim.pedAcc = Math.max(0, _sim.pedAcc - sDt);
+    if (!_sim.pedInit || dt === 0 || _sim.pedAcc >= pedStep - 0.001) {
+      const sDt = dt === 0 ? 0 : pedStep;
+      if (dt > 0) _sim.pedAcc = Math.max(0, _sim.pedAcc - pedStep);
+      else _sim.pedAcc = 0;
+      _sim.pedInit = true;
+      /* Lockstep unified human tick: station commuters + SPBU attendants feed into the SAME HumanInterpPool! */
+      if (!fullCel) {
+        ctx.stepStationCommuters?.(sDt, ENV.hour, t);
+        ctx.stepSpbuSim?.(sDt, ENV.hour, t);
+      }
       ctx.stepPeds(sDt);
+    }
+    if (ctx.interpolatePeds) {
+      const pedAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.pedAcc / pedStep));
+      ctx.interpolatePeds(pedAlpha);
     }
   }
   if (!fullCel) {
@@ -570,16 +586,14 @@ function tickBody(rafNow) {
     _airHiddenInCel = false;
   } else if (!_airHiddenInCel) { stepAirAndWater(0, t); _airHiddenInCel = true; }
   pm('train+peds');
-  /* Round-robin staggered 12 Hz background tasks (1 lightweight slot per frame -> ZERO periodic spikes!) */
-  for (let s = 0; s < 5; s++) _sim.bgDt[s] = Math.min(0.25, _sim.bgDt[s] + dt);
+  /* Round-robin staggered background tasks (1 lightweight slot per frame -> ZERO periodic spikes!) */
+  for (let s = 0; s < 3; s++) _sim.bgDt[s] = Math.min(0.25, _sim.bgDt[s] + dt);
   const bgS = _sim.bgSlot;
-  _sim.bgSlot = (bgS + 1) % 5;
+  _sim.bgSlot = (bgS + 1) % 3;
   const bgStepDt = _sim.bgDt[bgS];
   _sim.bgDt[bgS] = 0;
-  if (bgS === 0) { if (!fullCel) ctx.stepSpbuSim?.(bgStepDt, ENV.hour, t); }
-  else if (bgS === 1) { if (!fullCel) ctx.stepStationCommuters?.(bgStepDt, ENV.hour, t); }
-  else if (bgS === 2) { ctx.stepBirds?.(bgStepDt, t); }
-  else if (bgS === 3) { ctx.stepFlags?.(t, bgStepDt); }
+  if (bgS === 0) { ctx.stepBirds?.(bgStepDt, t); }
+  else if (bgS === 1) { ctx.stepFlags?.(t, bgStepDt); }
   else { stepWind(bgStepDt, t); ctx.updateSignals?.(); }
   U.uHazeT.value = t * 0.02; stepSnake(dt, t);
   if (BEACON.m) { const n = U.uNight.value, on = (t % 1.2) < 0.18; BEACON.m.visible = n > 0.3 || ENV.rainT > 0.5; BEACON.m.material.color.setRGB(on ? 1 : 0.25, on ? 0.16 : 0.03, on ? 0.1 : 0.02).multiplyScalar(on ? 3 : 1); }

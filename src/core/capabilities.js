@@ -315,7 +315,7 @@ export function createConfig(gpu) {
     zoom: { min: 0.18, max: 36, start: 1.5 },
     start: [106.82714, -6.17539],
     yaw: Math.PI / 4,
-    hour: 7 + 41 / 60,
+    hour: 8,
     shadow: mobileLite ? (mobileUltra ? 1024 : (gpu.isIPad ? 1536 : 1024)) : T4(1536, 2048, 2048, 3072),
     dynShadow: mobileLite ? 0 : T4(512, 512, 768, 1024),
     cityShadow: mobileLite ? 0 : T4(1024, 1536, 2048, 2048),

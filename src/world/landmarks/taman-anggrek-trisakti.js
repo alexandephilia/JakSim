@@ -1813,7 +1813,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         const GANTRY_SPECS = [
           { id: 'w509530222', frac: 0.62, hdr: 'TOL JAKARTA - MERAK', l1: 'GERBANG TOL TOMANG', l2: 'Slipi  ·  Semanggi  ·  Pluit', sub: 'SIAPKAN KARTU E-TOLL  ·  500 M', arrows: '↓    ↓    ↓', vms: '' },
           { id: 'w406822995', frac: 0.45, hdr: 'SIMPANG SUSUN TOMANG', l1: '←  PLUIT / BANDARA SOETTA', l2: 'SEMANGGI / CAWANG  →', sub: 'IKUTI LAJUR TUJUAN ANDA', arrows: '↙    ↓    ↘', vms: '' },
-          { id: 'w1487818718', frac: 0.50, hdr: 'TOL DALAM KOTA', l1: 'Tomang  /  Kebon Jeruk ↘', l2: 'Slipi  ·  Semanggi  ·  Cawang', sub: 'KELUAR 400 M', arrows: '↓    ↓    ↘', vms: '' },
+          { id: 'w1487818718', frac: 0.50, cantileverSide: -1, hdr: 'TOL DALAM KOTA', l1: 'Tomang  /  Kebon Jeruk ↘', l2: 'Slipi  ·  Semanggi  ·  Cawang', sub: 'KELUAR 400 M', arrows: '↓    ↓    ↘', vms: '' },
           { id: 'w320149213', frac: 0.55, hdr: 'TOL CAWANG - PLUIT', l1: 'Grogol  /  Tanjung Duren ↘', l2: 'Pluit  ·  Bandara Soekarno-Hatta', sub: '', arrows: '↓    ↓    ↘', vms: 'LANCAR  ·  HATI-HATI DI JALAN' },
           { id: 'w514485760', frac: 0.42, hdr: 'TOL DALAM KOTA', l1: 'Slipi  /  Palmerah ↘', l2: 'Semanggi  ·  Kuningan  ·  Cawang', sub: 'BATAS KECEPATAN MAKS 80 KM/J', arrows: '↓    ↓    ↘', vms: '' },
           { id: 'w761833544', frac: 0.48, hdr: 'TOL DALAM KOTA', l1: 'Tomang  /  Tangerang ↘', l2: 'Grogol  ·  Pluit  ·  Bandara', sub: '', arrows: '↓    ↓    ↘', vms: 'PATUHI RAMBU & JAGA JARAK' },
@@ -1831,22 +1831,39 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
           const fullSpan = halfSpan * 2;
           const gAng = Math.atan2(nz, nx); // sumbu +u = [cos(a), sin(a)] = [nx, nz] (100% melintang ruas jalan!)
           const fGan = frame(gx, gz, gAng);
-          /* 2 Menara kolom portal baja galvanis di luar tepi aspal + pondasi beton + balok truss ganda (clearance >= 5.85 m!) */
-          for (const sd of [-1, 1]) {
+          const signW = Math.min(fullSpan - 2.4, 12.2), signH = sp.vms ? 3.25 : 2.85;
+          const isCantilever = sp.cantileverSide === -1 || sp.cantileverSide === 1;
+          const colSides = isCantilever ? [sp.cantileverSide] : [-1, 1];
+          /* Kolom portal baja galvanis (2 tiang standar atau 1 tiang kantilever median kanan untuk w1487818718!) + pondasi beton (clearance >= 5.85 m!) */
+          for (const sd of colSides) {
             const [px, pz] = fGan.P(sd * halfSpan, 0);
-            LMK.put(matGtCurb,   box(fGan, sd * halfSpan, 0, yBase, 1.05, 1.10, 1.05), -1);
-            LMK.put(matGtHazard, box(fGan, sd * halfSpan, 0, yBase + 0.15, 1.12, 0.72, 1.12), -1);
-            LMK.put(matGtSilver, cyl(px, pz, yBase + 1.0, 6.75, 0.28, 0.24, 12), -1);
-            LMK.put(matGtSteel,  box(fGan, sd * halfSpan, 0, yBase + 7.55, 0.78, 0.24, 0.78), -1);
+            const pedW = isCantilever ? 1.18 : 1.05;
+            LMK.put(matGtCurb,   box(fGan, sd * halfSpan, 0, yBase - 0.15, pedW, 1.25, pedW), -1);
+            LMK.put(matGtHazard, box(fGan, sd * halfSpan, 0, yBase + 0.15, pedW + 0.07, 0.72, pedW + 0.07), -1);
+            LMK.put(matGtSilver, cyl(px, pz, yBase + 1.0, 6.75, isCantilever ? 0.34 : 0.28, isCantilever ? 0.28 : 0.24, 12), -1);
+            LMK.put(matGtSteel,  box(fGan, sd * halfSpan, 0, yBase + 7.55, isCantilever ? 0.88 : 0.78, 0.26, isCantilever ? 0.88 : 0.78), -1);
+            if (isCantilever) {
+              /* Gusset siku kantilever baja menopang bentang tunggal dari kolom median */
+              const [bx0, bz0] = fGan.P(sd * (halfSpan - 0.12), 0);
+              const [bx1, bz1] = fGan.P(sd * (halfSpan - 2.45), 0);
+              LMK.put(matGtSteel, tubeBetween([bx0, yBase + 4.45, bz0], [bx1, yBase + 6.08, bz1], 0.12, 8), -1);
+              LMK.put(matGtSteel, box(fGan, sd * (halfSpan - 0.55), 0, yBase + 6.08, 1.15, 1.56, 0.42), -1);
+            }
           }
-          /* Balok portal truss ganda atas & bawah + batang vertikal tiap 2.0 m */
-          LMK.put(matGtSilver, box(fGan, 0, 0, yBase + 6.08, fullSpan + 0.5, 0.24, 0.34), -1);
-          LMK.put(matGtSilver, box(fGan, 0, 0, yBase + 7.42, fullSpan + 0.5, 0.24, 0.34), -1);
-          for (let ut = -halfSpan + 1.2; ut <= halfSpan - 1.2; ut += 2.2) {
+          /* Balok portal truss ganda atas & bawah + batang vertikal (terpotong rapi di tepi luar papan jika kantilever 1 tiang!) */
+          const uMin = (isCantilever && sp.cantileverSide === 1) ? -(signW * 0.5 + 0.45) : -(halfSpan + 0.25);
+          const uMax = (isCantilever && sp.cantileverSide === -1) ?  (signW * 0.5 + 0.45) :  (halfSpan + 0.25);
+          const trussLen = uMax - uMin, trussCtr = (uMin + uMax) * 0.5;
+          LMK.put(matGtSilver, box(fGan, trussCtr, 0, yBase + 6.08, trussLen, 0.24, 0.34), -1);
+          LMK.put(matGtSilver, box(fGan, trussCtr, 0, yBase + 7.42, trussLen, 0.24, 0.34), -1);
+          for (let ut = uMin + 0.8; ut <= uMax - 0.6; ut += 2.2) {
             LMK.put(matGtSilver, box(fGan, ut, 0, yBase + 6.32, 0.12, 1.10, 0.26), -1);
           }
+          if (isCantilever) {
+            const freeEnd = sp.cantileverSide === -1 ? uMax - 0.08 : uMin + 0.08;
+            LMK.put(matGtSteel, box(fGan, freeEnd, 0, yBase + 6.08, 0.16, 1.58, 0.38), -1);
+          }
           /* Papan RPPJ Hijau Tol FrontSide-only menghadap tepat ke arus lalu lintas (-tx, -tz)! */
-          const signW = Math.min(fullSpan - 2.4, 12.2), signH = sp.vms ? 3.25 : 2.85;
           const matRppj = mkGtSignMat(1024, sp.vms ? 320 : 272, 'rppjGan_' + gi, (c, w, h) => {
             c.fillStyle = '#0d6b3b'; c.fillRect(0, 0, w, h);
             c.strokeStyle = '#f5f7f5'; c.lineWidth = 9; c.strokeRect(12, 12, w - 24, h - 24);

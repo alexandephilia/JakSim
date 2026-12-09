@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export function initTomangCideng(ctx) {
-  const { frame } = ctx.LK;
+  const { frame, polyLimasan } = ctx.LK;
   const {
     FLY_DECKS, KALI_PARAPETS, LMK, PL, REC, ROADS, TOMANG_PARAPETS, TOMANG_UP_DATA,
     addDet, addTexturedPanel, archGlassPBR, archSolidPBR, box, cyl, edges, ext, fillAttr, getB, groundMat, hoverable, lbGlow,
@@ -1044,7 +1044,51 @@ export function initTomangCideng(ctx) {
           LMK.put(lbGlow, box(fP, 0, 2.75, 3.55, 4.2, 0.38, 0.18), -1);
           for (const bx of [-3.6, -1.6, 1.6, 3.6]) LMK.put(bx < 0 ? matOrangeBar : matWhiteClean, box(fP, bx, 3.4, 0.2, 1.5, 0.85, 0.52), -1);
         };
-        putPosPol(-772, -1774, 0.35);  // Pos Polisi Simpang Harmoni — 100% di atas daratan trotoar sudut barat Harmoni (38,5 m dari air, 8,9 m dari jalan!)
+        /* Pos Polisi Simpang Harmoni (verifikasi Google Street View Apr 2025): berdiri di ujung selatan pulau median antara Jl. Gajah Mada & Jl. Contra Flow (-746.5, -1814), BUKAN di trotoar sudut barat Harmoni Plaza! */
+        {
+          const fPolH = frame(-746.5, -1814.0, -0.22);
+          /* Plinth beton + bangunan utama royal-blue + aneks gelap sisi barat laut (persis Street View Apr 2025!) */
+          LMK.put(matAndesite,   box(fPolH,  0.0,  0.0, -0.15, 7.4, 0.50, 5.2), -1);
+          LMK.put(matPoliceBlu,  box(fPolH,  0.8,  0.0,  0.35, 4.4, 3.35, 3.8), -1);
+          LMK.put(w1SkyGlass,    box(fPolH,  0.8,  1.88, 1.45, 3.2, 1.35, 0.16), -1);
+          LMK.put(matWhiteClean, box(fPolH,  0.8,  0.0,  3.70, 4.8, 0.28, 4.2), -1);
+          LMK.put(matDarkMil,    box(fPolH, -2.1, -0.2,  0.35, 3.1, 3.05, 3.4), -1);
+          LMK.put(stoneLM,       box(fPolH, -2.1, -0.2,  3.40, 3.2, 0.20, 3.5), -1);
+          const matPolHarmSign = mkArchSign(512, 128, 'polHarmoniSign', (c, w, h) => {
+            c.fillStyle = '#0d3b7d'; c.fillRect(0, 0, w, h);
+            c.fillStyle = '#f5c724'; c.font = '900 58px "Helvetica Neue", Arial, sans-serif';
+            c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.fillText('POLISI', w * 0.5, h * 0.44);
+            c.fillStyle = '#ffffff'; c.font = '700 22px "Helvetica Neue", Arial, sans-serif';
+            c.fillText('POS LALU LINTAS HARMONI', w * 0.5, h * 0.80);
+          }, { emissiveIntensity: 0.45 });
+          putArchSign(matPolHarmSign, 3.8, 0.72, fPolH, 0.8, 1.98, 3.25, 0);
+          /* Menara rangka baja billboard besar di atas/belakang Pos Polisi Harmoni + tiang lampu sorot tinggi (high-mast) */
+          for (const uLeg of [-3.4, 0.0, 3.4]) {
+            const [lx, lz] = fPolH.P(uLeg, -2.1);
+            LMK.put(matDarkMil, cyl(lx, lz, -0.15, 11.4, 0.14, 0.18, 8), -1);
+          }
+          LMK.put(matDarkMil, box(fPolH, 0.0, -2.1, 5.4, 7.6, 0.18, 0.36), -1);
+          LMK.put(matDarkMil, box(fPolH, 0.0, -2.1, 10.6, 7.6, 0.18, 0.36), -1);
+          LMK.put(matDarkMil, box(fPolH, 0.0, -1.85, 5.6, 7.8, 5.0, 0.32), -1);
+          const matHarmBb = mkArchSign(768, 384, 'harmoniMedBb', (c, w, h) => {
+            const g = c.createLinearGradient(0, 0, w, h);
+            g.addColorStop(0, '#0c5ca8'); g.addColorStop(1, '#12a3d9');
+            c.fillStyle = g; c.fillRect(0, 0, w, h);
+            c.fillStyle = '#ffffff'; c.font = '900 66px "Helvetica Neue", Arial, sans-serif';
+            c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.fillText('JAKARTA PUSAT', w * 0.5, h * 0.40);
+            c.fillStyle = '#ffe052'; c.font = '800 32px "Helvetica Neue", Arial, sans-serif';
+            c.fillText('SIMPANG HARMONI · TOD MRT FASE 2', w * 0.5, h * 0.68);
+          }, { emissiveIntensity: 0.42 });
+          putArchSign(matHarmBb, 7.4, 4.4, fPolH, 0.0, -1.65, 8.1, 0);
+          /* Tiang lampu sorot high-mast galvanis 15 m di tepi taman median NW */
+          const [hmx, hmz] = fPolH.P(3.8, -5.8);
+          LMK.put(matAndesite, cyl(hmx, hmz, -0.15, 0.75, 0.48, 0.55, 8), -1);
+          LMK.put(stoneLM,     cyl(hmx, hmz,  0.60, 14.5, 0.14, 0.28, 10), -1);
+          LMK.put(matDarkMil,  box(frame(hmx, hmz, -0.22), 0, 0, 14.9, 1.85, 0.38, 1.85), -1);
+          LMK.put(lbGlow,      box(frame(hmx, hmz, -0.22), 0, 0, 14.72, 1.55, 0.14, 1.55), -1);
+        }
         /* Pos Polisi Lalu Lintas Simpang Susun Tomang (pulau aman di sisi barat-utara kolong antara pilar w320149214 & w320149211, Foto #1 & #2!) */
         {
           const fPolT = frame(-3498.5, -509.5, -0.46);
@@ -1118,20 +1162,316 @@ export function initTomangCideng(ctx) {
         LMK.put(stoneLM, ext([scaleR(ring, 0.46)], H + 8.6, H + 10.6), fid);
         LMK.put(matWhiteClean, cyl(cx, cz, H + 10.6, 12, 0.12, 0.28, 6), fid);
       });
-      /* Plaza Harmoni / Duta Merlin (w121986330), Wisma Sarinah (w121986306), Ruko Gajah Mada (w121986299), & Gedung Postspaarbank Heritage (w751814035) */
+      /* Plaza Harmoni / Duta Merlin (w121986330), Wisma Sarinah (w121986306), & Ruko Gajah Mada (w121986299) */
       for (const hid of ['w121986330', 'w121986306', 'w121986299']) addDet(hid, ({ r, fid, ring, scaleR }) => {
         const H = r.h;
-        LMK.put(matAndesite, ext([scaleR(ring, 1.02)], 0, 3.8), fid);
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.01)], 3.8, H - 0.6), fid);
-        for (let y = 4.0; y < H; y += 3.8) LMK.put(stoneLM, ext([scaleR(ring, 1.026)], y, y + 0.68), fid);
-        LMK.put(w1Champ, ext([scaleR(ring, 1.036)], H - 0.4, H + 1.1), fid);
+        LMK.put(matAndesite, ext([scaleR(ring, 1.02)], -0.15, 3.8), fid);
+        LMK.put(w1SkyGlass, ext([scaleR(ring, 0.972)], 3.8, H - 0.6), fid);
+        for (let y = 4.0; y < H; y += 3.8) LMK.put(stoneLM, ext([scaleR(ring, 1.018)], y, y + 0.72), fid);
+        LMK.put(w1Champ, ext([scaleR(ring, 1.028)], H - 0.4, H + 1.1), fid);
       });
-      addDet('w751814035', ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.025)], 0, H), fid);
-        LMK.put(matTerra, ext([scaleR(ring, 1.05)], H, H + 1.8), fid);
-        LMK.put(matTerra, ext([scaleR(ring, 0.72)], H + 1.8, H + 3.4), fid);
+      /* Harmoni Plaza · Jl. Suryopranoto (w121986318, verifikasi 1:1 Google Street View Apr 2025 & Satelit!):
+         Fasad menara lengkung berkaca tirai biru-hijau reflektif, bingkai kolom & trim HIJAU CERAH, kanopi masuk berkolom silinder abu-abu,
+         papan LED vertikal melingkari sudut, pagar rendah pier putih-besi hitam tepi Jl. Suryopranoto, & 3 drum menara pendingin atap! */
+      addDet('w121986318', ({ r, fid, ring, scaleR, cx, cz }) => {
+        const H = r.h || 25.5;
+        LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 3.8), fid);
+        LMK.put(matCyanGlass,  ext([scaleR(ring, 0.962)], 3.8, H - 0.5), fid);
+        for (let y = 3.8; y < H - 0.8; y += 3.6) {
+          LMK.put(matMint, ext([scaleR(ring, 1.005)], y, y + 0.96), fid);
+        }
+        for (const e of edges(ring, 4.5)) {
+          const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+          const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+          const nC = Math.max(2, Math.floor(e.l / 5.4));
+          for (let k = 0; k <= nC; k++) {
+            LMK.put(matMint, box(e.fr, (k / nC) * e.l, -0.26 * outS, 3.8, 0.58, H - 3.8, 0.50), fid);
+          }
+        }
+        /* Parapet mahkota atap hijau-putih + dek atap gelap + rumah mesin tangga & 3 menara pendingin silinder khas satelit */
+        LMK.put(matMint,       ext([scaleR(ring, 1.018)], H - 0.5, H + 1.15), fid);
+        LMK.put(matDarkMil,    ext([scaleR(ring, 0.945)], H - 0.1, H + 0.35), fid);
+        LMK.put(stoneLM,       ext([scaleR(ring, 0.42)],  H + 0.35, H + 3.4), fid);
+        LMK.put(matMint,       ext([scaleR(ring, 0.44)],  H + 3.4, H + 3.75), fid);
+        for (const ox of [-10.5, -3.5, 3.5]) {
+          LMK.put(matWhiteClean, cyl(cx + ox, cz - 2.2, H + 0.35, 2.6, 2.35, 2.35, 14), fid);
+          LMK.put(matDarkMil,    cyl(cx + ox, cz - 2.2, H + 2.95, 0.38, 1.85, 1.85, 14), fid);
+        }
+        /* Kanopi kantilever berlis hijau di atas kolom silinder abu-abu + papan LED sudut & HARMONI PLAZA */
+        const fHp = frame(cx + 27.4, cz + 0.5, Math.PI * 0.5);
+        LMK.put(matAndesite,   box(fHp, 0, -1.6, -0.15, 13.6, 0.42, 3.8), fid);
+        LMK.put(matMint,       box(fHp, 0, -2.0,  4.15, 13.4, 0.58, 3.8), fid);
+        LMK.put(matWhiteClean, box(fHp, 0, -2.0,  4.73, 13.5, 0.16, 3.9), fid);
+        LMK.put(lbGlow,        box(fHp, 0, -2.0,  4.02, 11.4, 0.08, 2.8), fid);
+        for (const uCol of [-5.2, -1.8, 1.8, 5.2]) {
+          const [cxC, czC] = fHp.P(uCol, -3.2);
+          LMK.put(stoneLM, cyl(cxC, czC, -0.15, 4.35, 0.24, 0.24, 10), fid);
+        }
+        /* Pos Satpam mungil keramik putih bersih di pelataran sudut Harmoni Plaza (sesuai Street View Apr 2025!) */
+        LMK.put(matWhiteClean, box(fHp, -9.2, -2.6, -0.15, 2.6, 2.75, 2.2), fid);
+        LMK.put(w1SkyGlass,    box(fHp, -9.2, -3.72, 1.05, 1.8, 1.15, 0.12), fid);
+        LMK.put(matMint,       box(fHp, -9.2, -2.6,  2.60, 3.1, 0.28, 2.7), fid);
+        const matHpSign = mkArchSign(768, 144, 'harmoniPlazaSign', (c, w, h) => {
+          c.fillStyle = '#0e5a3d'; c.fillRect(0, 0, w, h);
+          c.strokeStyle = '#d8f2e6'; c.lineWidth = 5; c.strokeRect(8, 8, w - 16, h - 16);
+          c.fillStyle = '#ffffff'; c.font = '900 54px "Helvetica Neue", Arial, sans-serif';
+          c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText('HARMONI PLAZA', w * 0.5, h * 0.52);
+        }, { emissiveIntensity: 0.45 });
+        putArchSign(matHpSign, 9.8, 1.70, fHp, 0, -0.45, H - 1.2, Math.PI);
+        /* Billboard LED vertikal bertumpuk di sudut selatan-timur Harmoni Plaza (verifikasi Street View!) */
+        LMK.put(matDarkMil, box(fHp, 7.6, -0.85, 6.4, 3.8, 10.6, 0.42), fid);
+        const matHpLed = mkArchSign(256, 640, 'harmoniPlazaLed', (c, w, h) => {
+          const g = c.createLinearGradient(0, 0, 0, h);
+          g.addColorStop(0, '#0a4d68'); g.addColorStop(0.5, '#088395'); g.addColorStop(1, '#05bfdb');
+          c.fillStyle = g; c.fillRect(0, 0, w, h);
+          c.fillStyle = '#ffffff'; c.font = '900 34px "Helvetica Neue", Arial, sans-serif';
+          c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText('HARMONI', w * 0.5, h * 0.30);
+          c.fillText('PLAZA', w * 0.5, h * 0.40);
+          c.fillStyle = '#ffe569'; c.font = '800 22px "Helvetica Neue", Arial, sans-serif';
+          c.fillText('JAKARTA PUSAT', w * 0.5, h * 0.58);
+        }, { emissiveIntensity: 0.55 });
+        putArchSign(matHpLed, 3.4, 9.8, fHp, 7.6, -1.08, 11.7, Math.PI);
+        /* Pagar rendah pier putih-abu & jeruji besi hitam + semak rimbun tepi Jl. Suryopranoto */
+        for (let fx = cx - 22; fx <= cx + 16; fx += 4.5) {
+          LMK.put(matWhiteClean, box(frame(fx, cz + 17.5, 0), 0, 0, -0.15, 0.42, 1.35, 0.42), fid);
+          LMK.put(matDarkMil,    box(frame(fx + 2.25, cz + 17.5, 0), 0, 0, 0.35, 4.1, 0.82, 0.08), fid);
+          LMK.put(matLeafD,      box(frame(fx + 2.25, cz + 16.4, 0), 0, 0, 0.0, 4.0, 0.92, 0.95), fid);
+        }
       });
+      /* Gedung Postspaarbank Heritage (w751814035) + Sudut SW Nitour Indo (w493626345) & Ruko Suryopranoto (w493626393):
+         Verifikasi Street View Apr 2025: Nitour Indo berplaster putih 3 lantai, fasia lantai dasar pink-koral, jendela porthole bulat,
+         huruf vertikal biru NITOUR, billboard atap berbingkai hitam, & atap limasan terakota mulus (polyLimasan)! */
+      for (const [hid, hDef, wallMat] of [['w751814035', 9.5, matWhiteClean], ['w493626345', 11.2, matWhiteClean], ['w493626393', 11.2, stoneLM]]) {
+        addDet(hid, ({ r, fid, ring, scaleR, cx, cz }) => {
+          const H = r.h || hDef;
+          LMK.put(matAndesite, ext([scaleR(ring, 1.008)], -0.15, 1.25), fid);
+          LMK.put(w1SkyGlass,  ext([scaleR(ring, 0.964)], 1.25, H - 0.8), fid);
+          for (let y = 1.25; y < H - 0.6; y += 3.3) {
+            LMK.put(y < 3.6 && hid === 'w493626345' ? matOrangeBar : wallMat, ext([scaleR(ring, 1.004)], y, y + 1.05), fid);
+          }
+          for (const e of edges(ring, 4.0)) {
+            const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+            const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+            const nC = Math.max(2, Math.floor(e.l / 4.2));
+            for (let k = 0; k <= nC; k++) {
+              LMK.put(matWhiteClean, box(e.fr, (k / nC) * e.l, -0.24 * outS, 1.25, 0.48, H - 1.5, 0.42), fid);
+            }
+          }
+          LMK.put(matWhiteClean, ext([scaleR(ring, 1.022)], H - 0.7, H + 0.15), fid);
+          LMK.put(matTerra, polyLimasan(ring, H + 0.15, 3.3, 0.48, 9.5, 5), fid);
+          if (hid === 'w493626345') {
+            /* Papan vertikal biru NITOUR + billboard LED atap berbingkai hitam menghadap Simpang Harmoni! */
+            const fNit = frame(cx + 5.5, cz - 12.2, -0.45);
+            LMK.put(matDarkMil, box(fNit, 0, 0, H + 2.2, 10.6, 4.8, 0.42), fid);
+            const matNitBb = mkArchSign(512, 256, 'nitourRoofBb', (c, w, h) => {
+              c.fillStyle = '#0e2d5c'; c.fillRect(0, 0, w, h);
+              c.fillStyle = '#ffffff'; c.font = '900 68px "Helvetica Neue", Arial, sans-serif';
+              c.textAlign = 'center'; c.textBaseline = 'middle';
+              c.fillText('NITOUR INDO', w * 0.5, h * 0.44);
+              c.fillStyle = '#6ec6ff'; c.font = '700 28px "Helvetica Neue", Arial, sans-serif';
+              c.fillText('HARMONI · JL. MAJAPAHIT', w * 0.5, h * 0.76);
+            }, { emissiveIntensity: 0.48 });
+            putArchSign(matNitBb, 10.0, 4.2, fNit, 0, -0.24, H + 4.6, Math.PI);
+          }
+        });
+      }
+      /* =========================================================================
+         SIMPANG HARMONI — REKONSTRUKSI 1:1 STREET VIEW APR 2025 & SATELIT:
+         1) Haluan Tugu Harmoni (dek beton membulat menutup celah air, balustrad beton KUNING EMAS
+            berlubang pil vertikal + coping krem, 2 pilar oktagonal kuning-putih bermahkota perunggu, semak Ixora merah!)
+         2) Bantaran Utara & Selatan Kanal Ciliwung (tepat di luar tepi poligon air w28706633, NOL kotak melayang di air!):
+            lereng semak hijau-merah menerus + curb beton gelap bertopi kuning tepi Jl. Ir. H. Juanda!
+         3) Taman Median NW + 2 Bak Beton Pohon + Hoarding MRT Jakarta CP202 + Gantry Truss RPPJ Jl. Contra Flow!
+         4) Pulau Teardrop Sudut NW Harmoni Plaza (bollard silinder strip merah-hitam + semak) & Sudut SE Setneg
+            (trotoar terakota, pos jaga biru-putih, pagar pilar putih berkanopi & jeruji besi hitam berujung emas)!
+         ========================================================================= */
+      {
+        const hitDriveHarm = (x, z, pad = 0.5) => {
+          const cell = _ROAD_GRID.get(Math.floor(x / _ROAD_CS) + ',' + Math.floor(z / _ROAD_CS));
+          if (!cell) return false;
+          for (let i = 0; i < cell.length; i++) {
+            const s = cell[i]; if (s[8]) continue;
+            const lim = s[6] + pad;
+            const u = Math.max(0, Math.min(1, ((x - s[0]) * s[2] + (z - s[1]) * s[3]) / s[4]));
+            const ex = s[0] + s[2] * u - x, ez = s[1] + s[3] * u - z;
+            if (ex * ex + ez * ez < lim * lim) return true;
+          }
+          return false;
+        };
+        /* 1) HALUAN TUGU HARMONI: dek beton membulat, balustrad kuning-emas berlubang pil, 2 pilar oktagonal bermahkota perunggu, & bunga Soka/Ixora merah! */
+        const prowCx = -707.5, prowCz = -1786.5;
+        LMK.put(matAndesite,   cyl(prowCx, prowCz, -0.15, 0.56, 8.6, 9.0, 20), -1);
+        LMK.put(stoneLM,       cyl(prowCx, prowCz,  0.41, 0.10, 8.3, 8.5, 20), -1);
+        LMK.put(matLeafD,      cyl(prowCx + 1.8, prowCz, 0.51, 0.42, 4.6, 5.2, 16), -1);
+        /* Bunga Soka/Ixora merah meriah di ujung lengkung haluan Tugu Harmoni */
+        for (let ai = 0; ai < 7; ai++) {
+          const ang = Math.PI * 0.65 + (ai / 6) * Math.PI * 0.70;
+          const fx = prowCx + Math.cos(ang) * 5.6, fz = prowCz + Math.sin(ang) * 5.6;
+          LMK.put(matLeafD, cyl(fx, fz, 0.48, 0.48, 0.95, 1.15, 8), -1);
+          LMK.put(spbuRed,  cyl(fx, fz, 0.92, 0.24, 0.72, 0.92, 8), -1);
+        }
+        /* Balustrad beton kuning-emas khas Harmoni + coping krem & bukaan pil vertikal mengelilingi busur haluan barat */
+        const prowN = 14;
+        for (let k = 0; k < prowN; k++) {
+          const a0 = Math.PI * 0.55 + (k / prowN) * Math.PI * 0.90;
+          const a1 = Math.PI * 0.55 + ((k + 1) / prowN) * Math.PI * 0.90;
+          const aM = (a0 + a1) * 0.5, rad = 8.15;
+          const x0 = prowCx + Math.cos(a0) * rad, z0 = prowCz + Math.sin(a0) * rad;
+          const x1 = prowCx + Math.cos(a1) * rad, z1 = prowCz + Math.sin(a1) * rad;
+          const segL = Math.hypot(x1 - x0, z1 - z0);
+          const fBal = frame((x0 + x1) * 0.5, (z0 + z1) * 0.5, Math.atan2(z1 - z0, x1 - x0));
+          /* Curb dasar belang hitam-putih + plinth krem + tiang balustrad kuning-emas + topi coping krem */
+          LMK.put(k % 2 === 0 ? matDarkMil : matWhiteClean, box(fBal, 0, -0.35, 0.18, segL + 0.08, 0.30, 0.24), -1);
+          LMK.put(stoneLM,   box(fBal, 0, 0, 0.48, segL + 0.06, 0.22, 0.34), -1);
+          LMK.put(matYelDKI, box(fBal, -segL * 0.26, 0, 0.70, segL * 0.34, 0.62, 0.24), -1);
+          LMK.put(matYelDKI, box(fBal,  segL * 0.26, 0, 0.70, segL * 0.34, 0.62, 0.24), -1);
+          LMK.put(stoneLM,   box(fBal, 0, 0, 1.32, segL + 0.08, 0.16, 0.38), -1);
+        }
+        /* 2 Pilar Oktagonal Heritage Kuning-Putih + Mahkota Sunburst Perunggu di pangkal utara & selatan haluan Tugu Harmoni (tampak jelas di Street View!) */
+        for (const [px, pz] of [[-701.8, -1795.4], [-702.2, -1778.6]]) {
+          LMK.put(stoneLM,       cyl(px, pz, -0.15, 0.85, 0.78, 0.92, 8), -1);
+          LMK.put(matYelDKI,     cyl(px, pz,  0.70, 2.55, 0.50, 0.68, 8), -1);
+          LMK.put(matWhiteClean, cyl(px, pz,  3.25, 0.36, 0.66, 0.56, 8), -1);
+          LMK.put(matBrassPBR,   cyl(px, pz,  3.61, 0.82, 0.14, 0.42, 8), -1);
+          LMK.put(matBrassPBR,   cyl(px, pz,  4.43, 0.34, 0.36, 0.12, 8), -1);
+        }
+
+        /* 2) BANTARAN UTARA & SELATAN KANAL CILIWUNG (tepat di tepi luar poligon air w28706633, x = -700..-560):
+              Lereng semak hijau-merah menerus + curb beton gelap bertopi kuning tepi Jl. Ir. H. Juanda! */
+        const southBankPts = [[-702, -1778.4], [-675, -1776.6], [-653, -1775.8], [-618, -1775.6], [-581, -1775.8], [-540, -1779.8]];
+        const northBankPts = [[-698, -1796.8], [-675, -1795.4], [-648, -1793.5], [-615, -1791.4], [-580, -1794.0], [-540, -1797.8]];
+        const emitBankStrip = (pts, roadDirZ, bankW) => {
+          for (let i = 0; i < pts.length - 1; i++) {
+            const a = pts[i], b = pts[i + 1];
+            const aShr = [a[0], a[1] + roadDirZ * 0.45], bShr = [b[0], b[1] + roadDirZ * 0.45];
+            const aCurb = [a[0], a[1] + roadDirZ * bankW], bCurb = [b[0], b[1] + roadDirZ * bankW];
+            /* Bantaran semak tropis hijau & aksen merah-ungu menerus (slopedPrism -> NOL celah & NOL tangga zigzag!) */
+            const gLeaf = slopedPrism(aShr, bShr, 0.24, 0.92, 0.24, 0.92, bankW * 0.95);
+            const gTop  = slopedPrism(aShr, bShr, 0.92, 1.12, 0.92, 1.12, bankW * 0.72);
+            if (gLeaf) LMK.put(matLeafD, gLeaf, -1);
+            if (gTop)  LMK.put(i % 2 === 0 ? matLeafL : matMaroon, gTop, -1);
+            /* Curb beton gelap bertopi kuning khas Jl. Ir. H. Juanda di tepi badan jalan */
+            const gCurb = slopedPrism(aCurb, bCurb, 0.16, 0.62, 0.16, 0.62, 0.36);
+            const gYel  = slopedPrism(aCurb, bCurb, 0.62, 0.74, 0.62, 0.74, 0.38);
+            if (gCurb) LMK.put(matDarkMil, gCurb, -1);
+            if (gYel)  LMK.put(matYelDKI,  gYel,  -1);
+          }
+        };
+        emitBankStrip(southBankPts, +1, 2.35);
+        emitBankStrip(northBankPts, -1, 1.35);
+
+        /* 3) TAMAN MEDIAN NW (belakang Pos Polisi Harmoni, -764..-740, -1865..-1820):
+              Dek rumput hijau + curb hitam-putih + 2 bak beton krem pohon besar + 2 pilar oktagonal + hoarding MRT CP202! */
+        const fMedN = frame(-752.0, -1832.0, -1.36);
+        LMK.put(matAndesite, box(fMedN, 0, 0, -0.15, 22.0, 0.48, 12.5), -1);
+        LMK.put(matLeafD,    box(fMedN, 0, 0,  0.33, 20.6, 0.14, 11.2), -1);
+        /* 2 Bak tanaman beton krem persegi membingkai 2 pohon peneduh raksasa (persis kanan Street View final_step_102.png!) */
+        for (const [px, pz] of [[-750.0, -1826.0], [-753.0, -1836.0]]) {
+          LMK.put(stoneLM,       box(frame(px, pz, -0.22), 0, 0, 0.35, 3.4, 0.78, 3.4), -1);
+          LMK.put(matWhiteClean, box(frame(px, pz, -0.22), 0, 0, 1.13, 3.6, 0.12, 3.6), -1);
+          LMK.put(matLeafL,      box(frame(px, pz, -0.22), 0, 0, 1.02, 2.8, 0.24, 2.8), -1);
+        }
+        /* Hoarding MRT Jakarta Fase 2A (CP202) putih dengan strip biru di sisi utara-barat median (persis Street View Apr 2025!) */
+        for (let k = 0; k < 6; k++) {
+          const hx = -760.5 - k * 1.4, hz = -1840.0 - k * 5.2;
+          if (hitDriveHarm(hx, hz, 0.6)) continue;
+          const fHr = frame(hx, hz, -1.32);
+          LMK.put(matWhiteClean, box(fHr, 0, 0, -0.15, 5.2, 2.55, 0.22), -1);
+          LMK.put(matTJBlu,      box(fHr, 0, 0,  2.12, 5.22, 0.28, 0.26), -1);
+        }
+
+        /* 4) GANTRY TRUSS BAJA GALVANIS RPPJ DI ATAS JL. CONTRA FLOW / JL. HAYAM WURUK (persis kiri atas Street View Apr 2025, bebas dari billboard Pos Polisi!) */
+        {
+          const fGanH = frame(-729.5, -1811.5, 0.22);
+          const halfG = 7.4;
+          for (const sd of [-1, 1]) {
+            const [px, pz] = fGanH.P(sd * halfG, 0);
+            LMK.put(matAndesite, box(fGanH, sd * halfG, 0, -0.15, 0.85, 0.90, 0.85), -1);
+            LMK.put(stoneLM,     cyl(px, pz, 0.75, 6.2, 0.20, 0.22, 10), -1);
+          }
+          LMK.put(stoneLM, box(fGanH, 0, 0, 5.65, halfG * 2 + 0.4, 0.18, 0.26), -1);
+          LMK.put(stoneLM, box(fGanH, 0, 0, 6.82, halfG * 2 + 0.4, 0.18, 0.26), -1);
+          for (let u = -halfG + 1.0; u <= halfG - 1.0; u += 2.0) {
+            LMK.put(stoneLM, box(fGanH, u, 0, 5.82, 0.10, 1.00, 0.20), -1);
+          }
+          const matGanGrn = mkArchSign(512, 224, 'harmoniGanGrn', (c, w, h) => {
+            c.fillStyle = '#116843'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
+            c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.font = '800 36px "Helvetica Neue", Arial, sans-serif'; c.fillText('Arah Kota', w * 0.5, h * 0.28);
+            c.font = '700 28px "Helvetica Neue", Arial, sans-serif'; c.fillText('Putar Balik Di U-Turn Juanda', w * 0.5, h * 0.56);
+            c.font = '900 44px "Helvetica Neue", Arial, sans-serif'; c.fillText('←', w * 0.5, h * 0.82);
+          }, { emissiveIntensity: 0.42 });
+          const matGanBlu = mkArchSign(512, 224, 'harmoniGanBlu', (c, w, h) => {
+            c.fillStyle = '#1246a6'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
+            c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.font = '800 44px "Helvetica Neue", Arial, sans-serif'; c.fillText('Bundaran HI', w * 0.5, h * 0.30);
+            c.font = '700 38px "Helvetica Neue", Arial, sans-serif'; c.fillText('Semanggi', w * 0.5, h * 0.58);
+            c.font = '900 44px "Helvetica Neue", Arial, sans-serif'; c.fillText('↓', w * 0.5, h * 0.84);
+          }, { emissiveIntensity: 0.45 });
+          putArchSign(matGanGrn, 4.2, 2.05, fGanH, -3.8, -0.22, 6.22, Math.PI);
+          putArchSign(matGanBlu, 5.0, 2.05, fGanH,  1.4, -0.22, 6.22, Math.PI);
+        }
+
+        /* 5) PEMBATAS JERSEY CHEVRON KUNING-HITAM JL. CONTRA FLOW & SUDUT SW (persis kiri bawah Street View Apr 2025!) */
+        for (const [ax, az, bx, bz] of [
+          [-739.5, -1810.0, -745.5, -1842.0],
+          [-752.5, -1733.5, -764.5, -1724.5],
+        ]) {
+          const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz), nB = Math.max(2, Math.floor(L / 1.8));
+          const ang = Math.atan2(dz, dx);
+          for (let i = 0; i < nB; i++) {
+            const t = (i + 0.5) / nB, px = ax + dx * t, pz = az + dz * t;
+            if (hitDriveHarm(px, pz, 0.25)) continue;
+            const fJ = frame(px, pz, ang);
+            LMK.put(i % 2 === 0 ? matYelDKI : matDarkMil, box(fJ, 0, 0, 0.20, 1.65, 0.78, 0.44), -1);
+          }
+        }
+
+        /* 6) PULAU TEARDROP SUDUT NW HARMONI PLAZA (-774, -1772): trotoar paving rapi + bollard silinder strip merah-hitam + semak! */
+        {
+          const fTd = frame(-774.0, -1771.5, 0.35);
+          LMK.put(matAndesite, box(fTd, 0, 0, -0.15, 7.2, 0.46, 5.6), -1);
+          LMK.put(stoneLM,     box(fTd, 0, 0,  0.31, 6.8, 0.08, 5.2), -1);
+          LMK.put(matLeafD,    box(fTd, -0.4, 0, 0.38, 3.8, 0.56, 2.8), -1);
+          LMK.put(matLeafL,    box(fTd, -0.4, 0, 0.94, 3.4, 0.18, 2.4), -1);
+          /* Bollard silinder abu-perak berstrip merah-hitam reflektif melingkari tepi pulau sudut NW */
+          for (let bi = 0; bi < 8; bi++) {
+            const ang = (bi / 8) * Math.PI * 2;
+            const [bx, bz] = fTd.P(Math.cos(ang) * 3.1, Math.sin(ang) * 2.35);
+            LMK.put(matDarkMil, cyl(bx, bz, 0.35, 0.78, 0.09, 0.09, 8), -1);
+            LMK.put(spbuRed,    cyl(bx, bz, 0.88, 0.14, 0.096, 0.096, 8), -1);
+          }
+        }
+
+        /* 7) SUDUT SE SOCIETEIT DE HARMONIE / SETNEG (-688..-650, -1754..-1716):
+              Trotoar lengkung terakota + Pos Jaga belang biru-putih berkanopi biru + pagar pilar putih monumental & jeruji hitam berujung emas! */
+        {
+          const fSe = frame(-685.5, -1747.5, -0.58);
+          /* Apron trotoar sudut beraksen terakota */
+          LMK.put(matTerra, box(fSe, 0, 0, -0.15, 11.5, 0.44, 6.5), -1);
+          /* Pos jaga sudut belang biru-putih + kanopi biru royal + water barrier oranye */
+          LMK.put(matWhiteClean, box(fSe, -1.2, 0.4, 0.29, 3.2, 2.65, 2.6), -1);
+          LMK.put(matPoliceBlu,  box(fSe, -1.2, 0.4, 0.29, 3.28, 0.95, 2.68), -1);
+          LMK.put(w1SkyGlass,    box(fSe, -1.2, -0.92, 1.38, 2.2, 1.05, 0.12), -1);
+          LMK.put(matPoliceBlu,  box(fSe, -1.2, 0.4, 2.94, 4.0, 0.36, 3.4), -1);
+          for (const ub of [-4.2, -2.5, 1.8]) LMK.put(matOrangeBar, box(fSe, ub, -2.4, 0.24, 1.35, 0.76, 0.44), -1);
+          /* Pagar monumental pilar putih beralur + jeruji besi hitam vertikal berujung emas di sepanjang sisi SE */
+          const seFence = [[-690, -1742], [-683, -1748], [-674, -1751], [-662, -1752], [-648, -1752]];
+          for (let i = 0; i < seFence.length - 1; i++) {
+            const a = seFence[i], b = seFence[i + 1], segL = Math.hypot(b[0] - a[0], b[1] - a[1]);
+            const fF = frame((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, Math.atan2(b[1] - a[1], b[0] - a[0]));
+            LMK.put(matWhiteClean, box(fF, 0, 0, -0.15, segL, 0.85, 0.42), -1);
+            LMK.put(matDarkMil,    box(fF, 0, 0,  0.70, segL - 0.6, 1.75, 0.10), -1);
+            LMK.put(matBrassPBR,   box(fF, 0, 0,  2.42, segL - 0.6, 0.12, 0.14), -1);
+            LMK.put(matWhiteClean, box(frame(a[0], a[1], 0), 0, 0, -0.15, 0.68, 2.85, 0.68), -1);
+            LMK.put(stoneLM,       box(frame(a[0], a[1], 0), 0, 0,  2.70, 0.86, 0.22, 0.86), -1);
+          }
+        }
+      }
       /* Kantor Wali Kota Jakarta Pusat (Jl. Tanah Abang I No. 1): fasad beton putih-andesit bertingkat, kolom struktur, portiko seremonial, & atap berundak (NOL goldM!) */
       addDet('w28934614', ({ r, fid, ring, scaleR }) => {
         const H = r.h;

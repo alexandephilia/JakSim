@@ -450,7 +450,7 @@ const GROUND_FRAG = {
       ${CEL_GROUND_PARK_GLSL}
       bh = tuft * 0.8 + vnoise(vWPos.xz*6.0)*0.35; bk = 0.85 * (1.0 - soil*0.5); rv = 0.05; wetMask = 0.35 + soil*0.5; isOrg = 1.0 - soil * 0.65; lampK = 0.45;`,
   2: `float wR = vRoad.x, nL = max(vRoad.y, 1.0), ac = vUvW.y * wR, al = vUvW.x, lw = wR / nL, fl = vRoad.z, Lr = vRoad2.x;
-      float isBus = mod(floor(fl/2.0), 2.0), isFoot = mod(floor(fl/4.0), 2.0), noZeb = mod(floor(fl/8.0), 2.0), noZebS = mod(floor(fl/16.0), 2.0), noZebE = mod(floor(fl/32.0), 2.0), two = mod(fl, 2.0), cls = vRoad2.y;
+      float isBus = mod(floor(fl/2.0), 2.0), isFoot = mod(floor(fl/4.0), 2.0), noZeb = mod(floor(fl/8.0), 2.0), noZebS = mod(floor(fl/16.0), 2.0), noZebE = mod(floor(fl/32.0), 2.0), noMark = mod(floor(fl/64.0), 2.0), colS = mod(floor(fl/128.0), 2.0), colE = mod(floor(fl/256.0), 2.0), two = mod(fl, 2.0), cls = vRoad2.y;
       float _rdN = vnoise(vWPos.xz * 0.08);
       vec3 c = srgb(mix(vec3(0.27,0.28,0.29), vec3(0.34,0.34,0.35), _rdN));
       float fwR = fwidth(vWPos.x) + fwidth(vWPos.z);
@@ -477,25 +477,39 @@ const GROUND_FRAG = {
         /* O(1) analytical wheel tracks & lane dividers (replaces two 8-iteration loops per road pixel!) */
         float _lanePos = (fract(clamp(ac / lw, 0.0, nL - 1e-4)) - 0.5) * lw;
         c *= 1.0 - 0.09 * mix(0.30, 1.0 - smoothstep(0.4, 0.9, abs(abs(_lanePos) - 0.75)), detW);
-        float endF = smoothstep(4.0, 9.0, al) * smoothstep(4.0, 9.0, Lr - al);
-        float dashFade = 1.0 - smoothstep(0.14, 0.36, dashFw);
-        float dashPat = mix(0.42, 1.0 - smoothstep(0.42 - dashFw, 0.42 + dashFw, fract(al / 9.0)), dashFade);
-        float mk = (1.0 - smoothstep(0.08, 0.15, abs(ac - 0.3))) + (1.0 - smoothstep(0.08, 0.15, abs(ac - (wR - 0.3))));
+        float endF = mix(smoothstep(4.0, 9.0, al), 1.0, colS) * mix(smoothstep(4.0, 9.0, Lr - al), 1.0, colE);
+        /* Screen-space coverage AA for road lane stripes: keeps dashed/solid road markings crisp
+           on zoom-out WITHOUT ever shifting or washing out the dark asphalt surface color! */
+        float aaAc = max(0.06, acFw * 0.62);
+        float stripeW = 0.08 + min(0.28, acFw * 0.24);
+        float dashFade = 1.0 - smoothstep(0.26, 0.72, dashFw);
+        float dashPat = mix(0.46, 1.0 - smoothstep(0.42 - dashFw, 0.42 + dashFw, fract(al / 9.0)), dashFade);
+        float mk = (1.0 - smoothstep(stripeW, stripeW + aaAc, abs(ac - 0.3))) + (1.0 - smoothstep(stripeW, stripeW + aaAc, abs(ac - (wR - 0.3))));
         if (nL > 1.5) {
           float _li = clamp(floor(ac / lw + 0.5), 1.0, nL - 1.0);
           float _xL = _li * lw;
-          float _ln = 1.0 - smoothstep(0.06, 0.12, abs(ac - _xL));
+          float _ln = 1.0 - smoothstep(stripeW * 0.85, stripeW * 0.85 + aaAc, abs(ac - _xL));
           float _ctr = two > 0.5 && abs(_xL - wR * 0.5) < 0.05 ? 1.0 : dashPat;
           mk = max(mk, _ln * _ctr);
         }
-        mk *= endF * step(1.5, cls);
-        float zeb = 0.0; if (cls > 3.5 && isBus < 0.5 && noZeb < 0.5 && Lr > 40.0) { float zz = (noZebS < 0.5 ? step(2.5, al) * step(al, 6.5) : 0.0) + (noZebE < 0.5 ? step(Lr - 6.5, al) * step(al, Lr - 2.5) : 0.0); zeb = zz * smoothstep(0.42, 0.58, fract(ac/1.1)) * step(0.6, ac) * step(ac, wR - 0.6) * (1.0 - smoothstep(0.10, 0.28, acFw)); }
+        mk *= endF * step(1.5, cls) * (1.0 - noMark);
+        float zeb = 0.0;
+        if (cls > 3.5 && isBus < 0.5 && noZeb < 0.5 && noMark < 0.5 && Lr > 40.0) {
+          float zz = (noZebS < 0.5 ? step(2.5, al) * step(al, 6.5) : 0.0) + (noZebE < 0.5 ? step(Lr - 6.5, al) * step(al, Lr - 2.5) : 0.0);
+          float zFw = acFw / 1.1;
+          float zPat = mix(0.50, smoothstep(0.42 - zFw * 0.5, 0.58 + zFw * 0.5, fract(ac / 1.1)), 1.0 - smoothstep(0.22, 0.58, zFw));
+          zeb = zz * zPat * step(0.6, ac) * step(ac, wR - 0.6) * (1.0 - smoothstep(0.65, 1.55, acFw));
+        }
         mk = max(mk, zeb);
-        mk *= 1.0 - smoothstep(0.06, 0.18, acFw); c = mix(c, srgb(vec3(0.88,0.87,0.82)), mk*0.85);
-        /* kanstin hitam-putih Jakarta: box-filter mulus ke abu rata sebelum menembus batas Nyquist -> NOL kedip zoom out! */
-        if (cls > 2.5 && isBus < 0.5) {
-          float kEdge = max(1.0 - smoothstep(0.18, 0.28, ac), 1.0 - smoothstep(0.18, 0.28, wR - ac));
-          float kGut = max(1.0 - smoothstep(0.24, 0.62, ac), 1.0 - smoothstep(0.24, 0.62, wR - ac)) * (1.0 - kEdge);
+        /* Energy-conserving sub-pixel coverage attenuation: visible far out, gently tapers only at extreme city macro (acFw > 1.8m/px) */
+        float mkCov = clamp(0.30 / max(0.30, acFw), 0.26, 1.0) * (1.0 - smoothstep(1.65, 3.20, acFw));
+        c = mix(c, srgb(vec3(0.88,0.87,0.82)), clamp(mk, 0.0, 1.0) * mkCov * 0.85);
+        /* kanstin hitam-putih Jakarta: box-filter mulus ke abu rata sebelum menembus batas Nyquist -> NOL kedip zoom out!
+           Putus rapi di sudut simpang (kEnd) & nol potong tengah persimpangan (noMark), tetap nyambung mulus di split jalan lurus (colS/colE). */
+        if (cls > 2.5 && isBus < 0.5 && noMark < 0.5) {
+          float kEnd = mix(smoothstep(2.8, 7.2, al), 1.0, colS) * mix(smoothstep(2.8, 7.2, Lr - al), 1.0, colE);
+          float kEdge = max(1.0 - smoothstep(0.18, 0.28, ac), 1.0 - smoothstep(0.18, 0.28, wR - ac)) * kEnd;
+          float kGut = max(1.0 - smoothstep(0.24, 0.62, ac), 1.0 - smoothstep(0.24, 0.62, wR - ac)) * (1.0 - kEdge) * kEnd;
           float kFw = dashFw * (9.0 / 1.3);
           float kFade = 1.0 - smoothstep(0.12, 0.42, kFw);
           float kBlk = mix(0.5, smoothstep(0.46 - kFw, 0.54 + kFw, fract(al / 1.3)), kFade);
