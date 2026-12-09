@@ -895,6 +895,7 @@ const PETOJO_CURATION = {
   w504724988: { n: 'Gereja Katolik Kristus Salvator Slipi', h: 14, st: 3, t: 'church', own: true, note: 'Gereja Katolik Paroki Slipi — Kristus Salvator (Jl. KS Tubun No. 128): atap pelana tinggi terakota, menara salib putih, & fasad kaca patri.' },
   w315571713: { n: 'Kantor Sudin Pertamanan & Pemakaman TPU Petamburan', h: 18, st: 3, t: 'government_office', note: 'Kantor Suku Dinas Pertamanan dan Hutan Kota di tepi utara TPU Petamburan (Jl. KS Tubun / Petamburan V).' },
   w492962114: { n: 'PAM Jaya · Kantor Pusat Logistik Pejompongan', h: 15, st: 3, t: 'industrial', own: true, note: 'Kantor & fasilitas operasional PAM Jaya di koridor Jl. Penjernihan 1, Pejompongan.' },
+  w496544405: { n: 'Gedung Operasional Jl. Penjernihan 1', h: 11, st: 3, t: 'office', note: 'Gedung perkantoran & ruko operasional di sebelah Instalasi Penjernihan PAM Jaya Pejompongan.' },
   w495395052: { n: 'Pusat Jantung Nasional Harapan Kita (RSJPD) & RS Kanker Dharmais', h: 32, st: 3, t: 'hospital', own: true, note: 'Rumah Sakit Jantung dan Pembuluh Darah Harapan Kita & Kompleks RS Kanker Dharmais (Jl. Letjen S. Parman Kav. 87, Slipi): prisma kaca hijau-zamrud miring dramatis di atas panel granit putih berlogo jantung merah-biru.' },
   w1331301711: { n: 'RS Kanker Dharmais · Menara Layanan Kanker Baru', h: 60, st: 3, t: 'hospital', own: true, note: 'Gedung Layanan Kanker Ibu dan Anak (Tower C baru 16 lantai, 60 m) RS Kanker Dharmais Slipi: fasad sirip putih-biru vertikal modern & helipad/mahkota medis.' },
   w1050185304: { n: 'Hotel Menara Peninsula Slipi', h: 84, st: 3, t: 'hotel', own: true, note: 'Hotel Menara Peninsula (24 lantai, 84 m, Jl. Letjen S. Parman Kav. 78, Slipi — koreksi dari OSM 14 m!): menara sayap-Y krem-persik hangat, tulang kaca reflektif biru-toska tengah, mahkota kaca panorama 4 lantai melebar, & podium granit terakota.' },
@@ -1312,7 +1313,7 @@ const PETOJO_CURATION = {
   const EXCL = [
     [-2645, -2465, 1592, 1885], // TPU Petamburan & Mausoleum O.G. Khouw
     [-2645, -2460, 1885, 1985], // PAM Jaya Pejompongan IPA I (west basins)
-    [-1625, -1535, 1850, 1938], // PAM Jaya Pejompongan Penjernihan (east basins)
+    [-1620, -1550, 1878, 1934], // PAM Jaya Pejompongan Penjernihan (east basins, clear of BKB canal turap)
     [-1915, -1745, -195,  565], // Stasiun Tanah Abang Baru, 6 rel, & Skybridge JPM
     [-2648, -2568, 1252, 1310], // Lapangan Apel Sat Brimob & Kompleks Bhayangkara Petamburan (100% bebas jalan & bangunan!)
     [-2010, -1952,  450,  545], // Halaman & Taman Pewarna Alam Museum Tekstil
@@ -2723,7 +2724,9 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         sm.visible = false;
         sm.matrixAutoUpdate = false;
         sm.updateMatrix();
-        sm.userData.noCold = true;
+        /* Hidden until zoom < 0.60, so it is never uploaded and attachCpuDropOnUpload never fires: on mobile let the
+           cold store park the ~50 MB CPU copy and warm it on the first overview; desktop keeps it instant. */
+        sm.userData.noCold = !ctx.CFG?.mobileLite;
         sm.userData.unit = 'bldLod2';
         scene.add(sm);
         OVERVIEW_SKYLINE.push(sm);

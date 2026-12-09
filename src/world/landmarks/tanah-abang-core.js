@@ -46,6 +46,12 @@ export function initTanahAbangCore(ctx, shared) {
     frame, gable, hip, offR, safeInset, hollowParapet, polyLimasan,
     dominantWallAngle, safeRoofBox, curvedCornerHousing,
   } = ctx.LK;
+  /* These precincts were written for the retired safeRoofBox(ring, angle, inset) -> {L, W, a} API.
+     Map onto the kernel box (largest inscribed rect, dominant-wall frame) so L/W/a are real numbers. */
+  const roofRectLW = (rg, inset) => {
+    const sb = safeRoofBox(rg, { margin: inset, maxW: 1e4, maxD: 1e4 });
+    return sb ? { ...sb, L: sb.pw, W: sb.pd, a: sb.ang } : null;
+  };
   const {
     LMK, OCC, addDet, archSolidPBR, box, cyl, edges, ext, goldM,
     lampLM, matAndesite, matBpGrn, matBrassPBR, matCoolGrey, matCyanGlass,
@@ -1671,7 +1677,7 @@ export function initTanahAbangCore(ctx, shared) {
     addDet(id, ({ r, fid, ring, cx, cz }) => {
       const H = r.h || 14;
       const a = dominantWallAngle(ring);
-      const rb = safeRoofBox(ring, a, 1.2);
+      const rb = roofRectLW(ring, 1.2);
       LMK.put(matAndesite, ext([offR(ring, 0.05)], -0.15, 0.65), fid);
       if (isOpenFrame) {
         LMK.put(matDarkCharc, ext([safeInset(ring, 0.75)], 0.65, H - 0.4), fid);

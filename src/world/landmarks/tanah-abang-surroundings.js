@@ -27,6 +27,12 @@ export function initTanahAbangSurroundings(ctx, shared) {
     frame, gable, hip, offR, safeInset, hollowParapet, polyLimasan,
     dominantWallAngle, safeRoofBox,
   } = ctx.LK;
+  /* These precincts were written for the retired safeRoofBox(ring, angle, inset) -> {L, W, a} API.
+     Map onto the kernel box (largest inscribed rect, dominant-wall frame) so L/W/a are real numbers. */
+  const roofRectLW = (rg, inset) => {
+    const sb = safeRoofBox(rg, { margin: inset, maxW: 1e4, maxD: 1e4 });
+    return sb ? { ...sb, L: sb.pw, W: sb.pd, a: sb.ang } : null;
+  };
   const {
     LMK, addDet, archSolidPBR, box, cyl, ext, goldM,
     matAndesite, matCoolGrey, matDarkCharc,
@@ -109,7 +115,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
     addDet(id, ({ r, fid, ring, cx, cz }) => {
       const H = Math.max(minH, r.h || minH);
       const a = dominantWallAngle(ring);
-      const rb = safeRoofBox(ring, a, 0.6);
+      const rb = roofRectLW(ring, 0.6);
       LMK.put(stoneLM, ext([offR(ring, 0.06)], -0.15, 0.58), fid);
       LMK.put(wallMat, ext([safeInset(ring, 0.25)], 0.58, H), fid);
       const nFl = Math.max(2, Math.round(H / 3.6));
@@ -165,7 +171,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
     addDet(id, ({ r, fid, ring, cx, cz }) => {
       const H = Math.max(minH, r.h || minH);
       const a = dominantWallAngle(ring);
-      const rb = safeRoofBox(ring, a, 0.8) || safeRoofBox(ring, a, 0.35);
+      const rb = roofRectLW(ring, 0.8) || roofRectLW(ring, 0.35);
       LMK.put(matAndesite, ext([offR(ring, 0.06)], -0.15, 0.85), fid);
       LMK.put(glassMat,    ext([safeInset(ring, 0.50)], 0.78, 4.2), fid);
       LMK.put(wallMat,     ext([safeInset(ring, 0.36)], 4.2, H - 0.5), fid);
@@ -216,7 +222,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
     addDet(id, ({ fid, ring, cx, cz }) => {
       const H = 7.4;
       const a = dominantWallAngle(ring);
-      const rb = safeRoofBox(ring, a, 0.5);
+      const rb = roofRectLW(ring, 0.5);
       const minDim = rb ? Math.min(rb.L, rb.W) : 11.0;
       const domeR = Math.min(4.4, Math.max(2.4, minDim * 0.30));
       LMK.put(stoneLM,     ext([offR(ring, 0.08)], -0.15, 0.62), fid);
@@ -261,7 +267,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w28934538', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(52.0, r.h || 52.0);
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 1.2) || safeRoofBox(ring, a, 0.5);
+    const rb = roofRectLW(ring, 1.2) || roofRectLW(ring, 0.5);
     /* Travertine & granite civic podium + recessed dark bronze/green curtain-wall glazing */
     LMK.put(matAndesite,  ext([offR(ring, 0.10)], -0.15, 1.15), fid);
     LMK.put(matSurTrav,   ext([safeInset(ring, 0.18)], 1.15, 5.4), fid);
@@ -327,7 +333,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w153748595', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(22.0, r.h || 22.0);
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 0.9) || safeRoofBox(ring, a, 0.35);
+    const rb = roofRectLW(ring, 0.9) || roofRectLW(ring, 0.35);
     LMK.put(matAndesite,  ext([offR(ring, 0.08)], -0.15, 0.95), fid);
     LMK.put(w1SkyGlass,   ext([safeInset(ring, 0.46)], 0.90, H - 0.5), fid);
     LMK.put(matSurDeck,   ext([safeInset(ring, 0.30)], H - 0.5, H), fid);
@@ -360,7 +366,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w496834882', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(20.0, r.h || 20.0);
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 0.8) || safeRoofBox(ring, a, 0.35);
+    const rb = roofRectLW(ring, 0.8) || roofRectLW(ring, 0.35);
     LMK.put(matBlackMarble, ext([offR(ring, 0.08)], -0.15, 0.90), fid);
     LMK.put(matSurSand,     ext([safeInset(ring, 0.32)], 0.90, H - 0.5), fid);
     LMK.put(matSurDeck,     ext([safeInset(ring, 0.28)], H - 0.5, H), fid);
@@ -404,7 +410,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w153748598', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(16.5, r.h || 16.5);
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 0.8) || safeRoofBox(ring, a, 0.35);
+    const rb = roofRectLW(ring, 0.8) || roofRectLW(ring, 0.35);
     LMK.put(matSurGranRed, ext([offR(ring, 0.10)], -0.15, 1.05), fid);
     LMK.put(matWhiteClean, ext([safeInset(ring, 0.30)], 1.05, H - 0.4), fid);
     LMK.put(matSurDeck,    ext([safeInset(ring, 0.26)], H - 0.4, H), fid);
@@ -503,7 +509,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w497054895', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(34.0, r.h || 34.0);
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 0.7) || safeRoofBox(ring, a, 0.30);
+    const rb = roofRectLW(ring, 0.7) || roofRectLW(ring, 0.30);
     /* 2-story charcoal & dark-glass podium */
     LMK.put(matBlackMarble, ext([offR(ring, 0.08)], -0.15, 0.95), fid);
     LMK.put(w1SkyGlass,     ext([safeInset(ring, 0.44)], 0.90, 7.2), fid);
@@ -550,7 +556,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w492944996', ({ fid, ring, cx, cz }) => {
     const H = 6.2;
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 0.6);
+    const rb = roofRectLW(ring, 0.6);
     LMK.put(stoneLM,       ext([offR(ring, 0.08)], -0.15, 0.45), fid);
     LMK.put(matSurSand,    ext([safeInset(ring, 0.30)], 0.45, H), fid);
     LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.22)], 1.2, 3.8), fid);
@@ -624,7 +630,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w1443046217', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(56.0, r.h || 56.0);
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 1.0) || safeRoofBox(ring, a, 0.45);
+    const rb = roofRectLW(ring, 1.0) || roofRectLW(ring, 0.45);
     LMK.put(matAndesite,  ext([offR(ring, 0.10)], -0.15, 1.15), fid);
     LMK.put(matSurTealGl, ext([safeInset(ring, 0.46)], 1.05, H - 0.8), fid);
     LMK.put(matSurDeck,   ext([safeInset(ring, 0.30)], H - 0.8, H), fid);
@@ -675,7 +681,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w492512042', ({ fid, ring, cx, cz }) => {
     const H = 10.6;
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 0.45);
+    const rb = roofRectLW(ring, 0.45);
     LMK.put(stoneLM,       ext([offR(ring, 0.08)], -0.15, 0.78), fid);
     LMK.put(matSurIvory,   ext([safeInset(ring, 0.26)], 0.78, H), fid);
     LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.18)], 2.4, 8.2), fid);
@@ -723,7 +729,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w494110686', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(16.5, r.h || 16.5);
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 0.8) || safeRoofBox(ring, a, 0.35);
+    const rb = roofRectLW(ring, 0.8) || roofRectLW(ring, 0.35);
     /* Verified brown stone-clad ground podium + piers */
     LMK.put(matSurBronze,  ext([offR(ring, 0.08)], -0.15, 0.90), fid);
     LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.45)], 0.85, 4.4), fid);
@@ -763,7 +769,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   addDet('w497065021', ({ r, fid, ring, cx, cz }) => {
     const H = Math.max(18.5, r.h || 18.5);
     const a = dominantWallAngle(ring);
-    const rb = safeRoofBox(ring, a, 0.8) || safeRoofBox(ring, a, 0.35);
+    const rb = roofRectLW(ring, 0.8) || roofRectLW(ring, 0.35);
     LMK.put(stoneLM,      ext([offR(ring, 0.08)], -0.15, 4.2), fid);
     LMK.put(matSurTealGl, ext([safeInset(ring, 0.34)], 4.2, H - 0.5), fid);
     LMK.put(matSurDeck,   ext([safeInset(ring, 0.28)], H - 0.5, H), fid);

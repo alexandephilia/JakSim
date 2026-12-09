@@ -44,6 +44,7 @@ const TA_DEMOTE_GROUND_IDS = new Set([
   'w497048618', 'w497048620', // Covered drain culvert on Jl. Kebon Jati (no open river underneath)
   'w1376019442', 'w1457110620', // 1.5m kampung alley drain culverts
   'w492944982', 'w492945069', 'w498494944', 'w498494946', 'w491571693', 'w558766551', 'w558767433', // Tanah Abang / Kebon Melati drain culverts
+  'w1101674519', // Sudirman Park internal service loop (was falsely elevated to 6.5m)
 ]);
 const TA_UP_DATA = {};
 const TOMANG_BRANDED_PIER_IDS = new Set(['w320149214', 'w320149211', 'w560008527']);
@@ -131,6 +132,12 @@ const CSW_SUPPRESS_FOOT_IDS = new Set([
   'w1239624794', 'w1239624795', 'w1298825245',
   'w1240891732', 'w1240891734', 'w1298799783', 'w1298799790', 'w1507495869',
   'w1507441296', 'w1552194947',
+  /* Stasiun BNI City (w625878921) broken OSM over-track 2nd-floor parking ramps & rail-overlapping service aisles:
+     w1554283712/14/15 floated at y=6.5m with 0 piers & a mid-air dead-end cliff above KRL tracks;
+     w565689904 became a false yellow-barrier 'kali' bridge beside the tracks;
+     w1554283711/16/17 cut directly across/along both active KRL tracks (w752834767 & w752834769)! */
+  'w1554283711', 'w1554283712', 'w1554283714', 'w1554283715', 'w1554283716', 'w1554283717',
+  'w565689904', 'w1487793427',
 ]);
 /* Unified 1961 Jembatan Semanggi (Jl. Gatot Subroto + Tol Dalam Kota) & 4 Cloverleaf Loops (Daun Semanggi):
    C1-continuous analytical elevation field across Jl. Sudirman (|sg| <= 46m -> +6.95m flat crest clearing BOTH Jl. Sudirman & outer bypasses w760021879/w760021882 by >5.1m!),
@@ -169,6 +176,10 @@ for (const r of REC.r) {
       r.p[r.p.length - 2] = Math.round(-1398 / Qd);
       r.p[r.p.length - 1] = Math.round(512 / Qd);
     }
+  }
+  if (r.id === 'w565689905' && r.p?.length >= 12) {
+    /* Trim west U-hook stub pointing toward suppressed over-track ramp w565689904; connect cleanly to w803339987 [-1040, 1922.5] */
+    r.p = [Math.round(-1040 / Qd), Math.round(1922.5 / Qd), ...r.p.slice(8)];
   }
   if (TOL_MERAK_IDS.has(r.id)) { r.w = 9.6; r.ln = 3; r.y = 4.08; r.bk = 'tol_merak'; }
   /* Simpang Semanggi Koridor 1 Busway (w449670342 NB & w1214084111 SB): OSM tagged bogus w=7.4m/ln=2 on 1-way bus lanes,
@@ -759,7 +770,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
           for (const ni of [r._nA, r._nB]) for (const adj of vnodes[ni].inc) if (!seen[adj.idx]) { seen[adj.idx] = 1; q.push(adj.idx); }
         }
         const totL = comp.reduce((s, r) => s + r._brL, 0);
-        const isFly = comp.some(r => r._brCross || (r.ly || 1) >= 2) && !(comp.length === 1 && totL < 55 && (comp[0].ly || 1) <= 1);
+        const allNarrowService = comp.every(r => r.c === 'service' && (r.w || 3.5) <= 4.0);
+        const isFly = !allNarrowService && comp.some(r => r._brCross || (r.ly || 1) >= 2) && !(comp.length === 1 && totL < 55 && (comp[0].ly || 1) <= 1);
         if (!isFly) {
           for (const r of comp) { r.bk = 'kali'; r.y = 0.55; r.rl = 10; }
         } else {
@@ -2062,7 +2074,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   }
   ROAD_PREP.length = 0;
   GND_ROAD_SEGS.clear(); GND_RAIL_SEGS.clear(); GND_UP_SEGS.clear(); GND_WATER_SEGS.clear(); BLDG_GRID.clear();
-  for (const r of REC.r) { delete r._pts; delete r._brPts; }
+  for (const r of REC.r) r._pts = r._brPts = undefined; // not `delete`: keeps records out of V8 dictionary mode
   if (fgP.length) {
     const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.Float32BufferAttribute(fgP, 3));
@@ -2652,22 +2664,23 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
             const aApr = [aApr0[0] + apDx * f0, aApr0[1] + apDz * f0], bApr = [aApr0[0] + apDx * f1, aApr0[1] + apDz * f1];
             const aBank = [aBnk0[0] + bkDx * f0, aBnk0[1] + bkDz * f0], bBank = [aBnk0[0] + bkDx * f1, aBnk0[1] + bkDz * f1];
             const bankOk = !hitRoadW((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5) && !hitOtherWater((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5, r.id) && !hitWaterPoly((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5);
-            const yOutBot = _carved ? -0.35 : 0.10;
+            const yOutBot = _carved ? -1.15 : 0.10;
             const yAprTop = _carved ? -0.92 : 0.24;
-            const yAprBot = _carved ? -1.68 : -0.05;
+            const yAprBot = _carved ? -1.72 : -0.05;
             const yBankTop = _carved ? (_turapTopY - 0.08) : 0.54;
+            const yBankBot = _carved ? -0.85 : -0.05;
             if (sd > 0) {
               addQuadW(bIn, aIn, _turapBaseY, _turapTopY, -tz, tx, cWet, cDry);
               addQuadW(aOut, bOut, yOutBot, _turapTopY, tz, -tx, cDry, cCap);
               addTopW(aIn, bIn, aOut, bOut, _turapTopY, cCap);
               addSlopeW(bIn, aIn, bApr, aApr, yAprTop, yAprBot, -tz * 0.35, 0.93, tx * 0.35, cWet, cApron);
-              if (bankOk) addSlopeW(aOut, bOut, aBank, bBank, yBankTop, -0.05, tz * 0.33, 0.94, -tx * 0.33, [0.44, 0.46, 0.38], [0.30, 0.40, 0.24]);
+              if (bankOk) addSlopeW(aOut, bOut, aBank, bBank, yBankTop, yBankBot, tz * 0.33, 0.94, -tx * 0.33, [0.44, 0.46, 0.38], [0.30, 0.40, 0.24]);
             } else {
               addQuadW(aIn, bIn, _turapBaseY, _turapTopY, tz, -tx, cWet, cDry);
               addQuadW(bOut, aOut, yOutBot, _turapTopY, -tz, tx, cDry, cCap);
               addTopW(bIn, aIn, bOut, aOut, _turapTopY, cCap);
               addSlopeW(aIn, bIn, aApr, bApr, yAprTop, yAprBot, tz * 0.35, 0.93, -tx * 0.35, cWet, cApron);
-              if (bankOk) addSlopeW(bOut, aOut, bBank, aBank, yBankTop, -0.05, -tz * 0.33, 0.94, tx * 0.33, [0.44, 0.46, 0.38], [0.30, 0.40, 0.24]);
+              if (bankOk) addSlopeW(bOut, aOut, bBank, aBank, yBankTop, yBankBot, -tz * 0.33, 0.94, tx * 0.33, [0.44, 0.46, 0.38], [0.30, 0.40, 0.24]);
             }
             /* Pagar pengaman besi galvanis tepi kanal lebar (BKB, Ciliwung, Kali Grogol >= 8m) di atas mahkota turap! */
             if (r.w >= 8.0) {

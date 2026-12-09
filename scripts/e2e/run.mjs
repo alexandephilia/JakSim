@@ -65,20 +65,25 @@ const INIT = `(() => {
 })();`;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// page.evaluate has no timeout of its own: a stalled or crashed tab would otherwise hang the whole run.
+const withTimeout = (p, ms, label) => {
+  let t;
+  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${label} timed out after ${ms} ms`)), ms); })]).finally(() => clearTimeout(t));
+};
 const pct = (sorted, f) => +sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * f))].toFixed(1);
 
 async function measureScene(page, frames) {
-  return page.evaluate(async n => {
+  return withTimeout(page.evaluate(async n => {
     const d = window.__dio, R = d.renderer, raf = () => new Promise(r => requestAnimationFrame(r));
-    const dts = []; let p = performance.now();
-    for (let i = 0; i < n; i++) { await raf(); const t = performance.now(); dts.push(t - p); p = t; }
+    const dts = []; let p = performance.now(); const tEnd = p + 30000;
+    for (let i = 0; i < n && performance.now() < tEnd; i++) { await raf(); const t = performance.now(); dts.push(t - p); p = t; }
     await raf(); R.info.autoReset = false; R.info.reset(); await raf();
     const calls = R.info.render.calls, tris = R.info.render.triangles; R.info.autoReset = true;
     const m = performance.memory;
     return { dts, calls, tris, aqLvl: d.AQ.lvl, cpuLvl: d.AQ.cpuLvl, cpuMs: +(+d.AQ.cpuMs || 0).toFixed(1), gpuMs: +(+d.AQ.gpuMs || 0).toFixed(1),
       geometries: R.info.memory.geometries, textures: R.info.memory.textures, programs: R.info.programs.length, heapMB: m ? Math.round(m.usedJSHeapSize / 1048576) : null,
-      zoom: +d.CAM.cur.zoom.toFixed(2) };
-  }, frames).then(r => {
+      zoom: +d.CAM.cur.zoom.toFixed(2), frames: dts.length };
+  }, frames), 60000, 'measureScene').then(r => {
     const s = r.dts.slice().sort((a, b) => a - b); delete r.dts;
     return { p50: pct(s, 0.5), p95: pct(s, 0.95), p99: pct(s, 0.99), max: +s[s.length - 1].toFixed(1), fps: +(1000 / pct(s, 0.5)).toFixed(1), ...r };
   });
@@ -187,7 +192,7 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
       res.scenes[name] = await measureScene(page, 120);
       if (opt('shots', false)) res.scenes[name].shot = await shot(page, path.join(outDir, `${label}-${engineName}-${profileName}-${name}.png`));
     }
-    if (!opt('no-interact', false)) res.interact = await interactions(page, engineName);
+    if (!opt('no-interact', false)) res.interact = await withTimeout(interactions(page, engineName), 120000, 'interactions');
     if (opt('ctxloss', false)) {
       const url0 = page.url();
       await page.evaluate(() => window.__dio.renderer.getContext().getExtension('WEBGL_lose_context')?.loseContext());

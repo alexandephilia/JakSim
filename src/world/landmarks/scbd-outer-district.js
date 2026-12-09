@@ -814,7 +814,7 @@ export function initScbdOuterDistrict(ctx) {
         LMK.put(matTrav,  hollowParapet(ring, H - 0.85, H + 0.62, 0, 0.48), fid);
         const rb = safeRoofBox(safeInset(ring, 1.3) || ring, { margin: 1.0, maxW: 9.0, maxD: 7.0 });
         if (rb && rb.pw >= 4.0 && rb.pd >= 3.5) {
-          buildLouveredMepYard(LMK, ctx.LK, frame(rb.cx, rb.cz, rb.a || 0), { u: 0, v: 0, yRoof: H - 0.58, w: rb.pw * 0.72, d: rb.pd * 0.72, h: 1.65, nFans: 1, withDucts: false },
+          buildLouveredMepYard(LMK, ctx.LK, frame(rb.cx, rb.cz, rb.ang), { u: 0, v: 0, yRoof: H - 0.58, w: rb.pw * 0.72, d: rb.pd * 0.72, h: 1.65, nFans: 1, withDucts: false },
             { pad: matSlate, screen: matSilver, dark: matCharcoal, pipe: matCream }, fid);
         }
       }
@@ -1027,13 +1027,13 @@ export function initScbdOuterDistrict(ctx) {
         const rb = safeRoofBox(safeInset(ring, 1.4) || ring, { margin: 1.0, maxW: 12.0, maxD: 9.0 });
         if (rb && rb.pw >= 4.5 && rb.pd >= 4.0) {
           if (style === 'terrace') {
-            const fTop = frame(rb.cx, rb.cz, rb.a || 0);
+            const fTop = frame(rb.cx, rb.cz, rb.ang);
             LMK.put(matTeak, box(fTop, 0, 0, H - 0.50, rb.pw * 0.86, 0.14, rb.pd * 0.82), fid);
             putSculptedPlanter(fTop, 0, -rb.pd * 0.34, H - 0.36, rb.pw * 0.72, 0.78, { curbMat: matTrav, flowering: true, fid });
             putCafeUmbrella(fTop, -rb.pw * 0.20, rb.pd * 0.10, H - 0.36, { fid });
             if (rb.pw >= 7.5) putCafeUmbrella(fTop, +rb.pw * 0.20, rb.pd * 0.10, H - 0.36, { fid });
           } else {
-            buildLouveredMepYard(LMK, ctx.LK, frame(rb.cx, rb.cz, rb.a || 0), { u: 0, v: 0, yRoof: H - 0.52, w: rb.pw * 0.70, d: rb.pd * 0.70, h: 1.9, nFans: 2, withDucts: false },
+            buildLouveredMepYard(LMK, ctx.LK, frame(rb.cx, rb.cz, rb.ang), { u: 0, v: 0, yRoof: H - 0.52, w: rb.pw * 0.70, d: rb.pd * 0.70, h: 1.9, nFans: 2, withDucts: false },
               { pad: matSlate, screen: matSilver, dark: matCharcoal, pipe: matCream }, fid);
           }
         }

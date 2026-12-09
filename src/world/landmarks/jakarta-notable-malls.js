@@ -198,17 +198,17 @@ export function initJakartaNotableMalls(ctx) {
     if (m) {
       const H = 14.5;
       dressMallPerimeter(m, H, { wallMat: mWhite, glassMat: mGlassWarm, accentMat: mBlueRoof, signText: 'PLAZA FESTIVAL', signMat: m3dWhite, preferDir: [-1, 0], floors: 2 });
-      const sb = safeRoofBox(m.ring, { margin: 2.2 });
+      const sb = safeRoofBox(m.ring, { margin: 2.2, maxW: 1e4, maxD: 1e4 });
       if (sb) {
         const fR = frame(sb.cx, sb.cz, sb.ang);
         // Primary signature blue-grey pyramidal pavilion roof (verified z18 satellite!)
-        const pW = Math.min(64, sb.w * 0.52), pD = Math.min(64, sb.d * 0.62);
+        const pW = Math.min(64, sb.pw * 0.52), pD = Math.min(64, sb.pd * 0.62);
         putProfiledHipRoof(LMK, ctx.LK, { roof: mBlueRoof, fascia: mWhite, ridge: mSilver }, fR, -pW * 0.5, pW * 0.5, -pD * 0.5, pD * 0.5, H + 0.5, 11.5, m.fid, { overhang: 1.6, fasciaH: 0.45 });
         // Apex translucent skylight lantern crown atop main pyramid
         buildSpaceframeSkylight(LMK, ctx.LK, { kind: 'octagonal', cx: sb.cx, cz: sb.cz, yRoof: H + 10.6, ang: sb.ang, radius: 5.5, rise: 2.4, curbH: 0.6 }, { curb: mWhite, frame: mSilver, glass: mSkylight }, m.fid);
         // Secondary pyramid pavilion & louvered chiller yard along opposite wing
-        if (sb.w > 56) {
-          putProfiledHipRoof(LMK, ctx.LK, { roof: mBlueRoof, fascia: mWhite, ridge: mSilver }, fR, pW * 0.5 + 3, Math.min(sb.w * 0.48, pW * 0.5 + 24), -12, 12, H + 0.4, 5.8, m.fid, { overhang: 0.8, fasciaH: 0.3 });
+        if (sb.pw > 56) {
+          putProfiledHipRoof(LMK, ctx.LK, { roof: mBlueRoof, fascia: mWhite, ridge: mSilver }, fR, pW * 0.5 + 3, Math.min(sb.pw * 0.48, pW * 0.5 + 24), -12, 12, H + 0.4, 5.8, m.fid, { overhang: 0.8, fasciaH: 0.3 });
           buildLouveredMepYard(LMK, ctx.LK, fR, { u: -pW * 0.5 - 10, v: 0, yRoof: H, w: 14, d: 12, h: 3.4, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mSilver, dark: mSlate, pipe: mWhite }, m.fid);
         }
       }
@@ -811,11 +811,11 @@ export function initJakartaNotableMalls(ctx) {
     if (m) {
       const H = 19.5;
       dressMallPerimeter(m, H, { wallMat: mTan, glassMat: mGlassWarm, accentMat: mTerra, signText: 'SETIABUDI ONE', signMat: m3dRed, preferDir: [1, 0], floors: 3 });
-      const sb = safeRoofBox(m.ring, { margin: 2.0 });
+      const sb = safeRoofBox(m.ring, { margin: 2.0, maxW: 1e4, maxD: 1e4 });
       if (sb) {
         const fS = frame(sb.cx, sb.cz, sb.ang);
-        const longAlongU = sb.w >= sb.d;
-        const L = longAlongU ? sb.w : sb.d, W = longAlongU ? sb.d : sb.w;
+        const longAlongU = sb.pw >= sb.pd;
+        const L = longAlongU ? sb.pw : sb.pd, W = longAlongU ? sb.pd : sb.pw;
         const fL = longAlongU ? fS : frame(sb.cx, sb.cz, sb.ang + Math.PI * 0.5);
         // Signature full-length terracotta architectural roof truss spine (1:1 w121129218_Setiabudi_One.jpg!)
         LMK.put(mTerra, box(fL, 0, -W * 0.10, H + 0.2, L - 4, 2.2, 2.4), m.fid);
@@ -938,15 +938,15 @@ export function initJakartaNotableMalls(ctx) {
     if (m) {
       const H = 28.0;
       dressMallPerimeter(m, H, { wallMat: mWhite, glassMat: mGlassBlue, accentMat: mSilver, signText: 'JAKARTA DESIGN CENTER', signMat: m3dWhite, preferDir: [0, -1], floors: 6 });
-      const sb = safeRoofBox(m.ring, { margin: 2.2 });
+      const sb = safeRoofBox(m.ring, { margin: 2.2, maxW: 1e4, maxD: 1e4 });
       if (sb) {
         const fJ = frame(sb.cx, sb.cz, sb.ang);
-        const [s1x, s1z] = fJ.P(-sb.w * 0.16, -sb.d * 0.34);
-        const [s2x, s2z] = fJ.P( sb.w * 0.14, -sb.d * 0.34);
+        const [s1x, s1z] = fJ.P(-sb.pw * 0.16, -sb.pd * 0.34);
+        const [s2x, s2z] = fJ.P( sb.pw * 0.14, -sb.pd * 0.34);
         buildSpaceframeSkylight(LMK, ctx.LK, { kind: 'pitched', cx: s1x, cz: s1z, yRoof: H, ang: sb.ang, len: 18, span: 8.5, rise: 2.2, curbH: 0.65, nRibs: 6 }, { curb: mWhite, frame: mWhite, glass: mSkylight }, m.fid);
         buildSpaceframeSkylight(LMK, ctx.LK, { kind: 'pitched', cx: s2x, cz: s2z, yRoof: H, ang: sb.ang, len: 14, span: 8.5, rise: 2.2, curbH: 0.65, nRibs: 5 }, { curb: mWhite, frame: mWhite, glass: mSkylight }, m.fid);
         LMK.put(mSlate, box(fJ, 0, 0, H + 0.1, 12, 3.2, 10), m.fid);
-        buildLouveredMepYard(LMK, ctx.LK, fJ, { u: 0, v: sb.d * 0.28, yRoof: H, w: 18, d: 11, h: 3.4, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mWhite, dark: mSlate, pipe: mSilver }, m.fid);
+        buildLouveredMepYard(LMK, ctx.LK, fJ, { u: 0, v: sb.pd * 0.28, yRoof: H, w: 18, d: 11, h: 3.4, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mWhite, dark: mSlate, pipe: mSilver }, m.fid);
       }
       if (m.fid >= 0) Object.assign(FT[m.fid], { top: H + 7, hTxt: '28 m (6 lantai)', hSrc: 'Jakarta Design Center (terverifikasi satelit z18): fasad modernis krem-putih, skylight utara kembar, & monitor atrium.' });
     }
@@ -958,11 +958,11 @@ export function initJakartaNotableMalls(ctx) {
     if (m) {
       const H = 42.0;
       dressMallPerimeter(m, H, { wallMat: mTan, glassMat: mGlassBlue, accentMat: mChamp, signText: 'CITY PLAZA', signMat: m3dGold, preferDir: [1, -1], floors: 9 });
-      const sb = safeRoofBox(m.ring, { margin: 2.4 });
+      const sb = safeRoofBox(m.ring, { margin: 2.4, maxW: 1e4, maxD: 1e4 });
       if (sb) {
         const fP = frame(sb.cx, sb.cz, sb.ang);
-        buildLouveredMepYard(LMK, ctx.LK, fP, { u: -sb.w * 0.18, v: -sb.d * 0.16, yRoof: H, w: 20, d: 14, h: 4.4, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mTan, dark: mSlate, pipe: mSilver }, m.fid);
-        buildLouveredMepYard(LMK, ctx.LK, fP, { u:  sb.w * 0.18, v:  sb.d * 0.18, yRoof: H, w: 18, d: 12, h: 3.8, nFans: 2 }, { pad: gg.matConcreteSlab, screen: mTan, dark: mSlate, pipe: mSilver }, m.fid);
+        buildLouveredMepYard(LMK, ctx.LK, fP, { u: -sb.pw * 0.18, v: -sb.pd * 0.16, yRoof: H, w: 20, d: 14, h: 4.4, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mTan, dark: mSlate, pipe: mSilver }, m.fid);
+        buildLouveredMepYard(LMK, ctx.LK, fP, { u:  sb.pw * 0.18, v:  sb.pd * 0.18, yRoof: H, w: 18, d: 12, h: 3.8, nFans: 2 }, { pad: gg.matConcreteSlab, screen: mTan, dark: mSlate, pipe: mSilver }, m.fid);
         buildBmuAndRoofSafety(LMK, ctx.LK, m.ring, H + 0.15, { inset: 2.2, withCrane: true, withBeacons: true, beaconH: 3.2 }, { steel: mSilver, dark: mSlate }, m.fid);
       }
       if (m.fid >= 0) Object.assign(FT[m.fid], { top: H + 9, hTxt: '42 m (10 lantai)', hSrc: 'City Plaza Gatot Subroto (terverifikasi satelit z18): fasad batu sampanye berlekuk, penthouse chiller kembar, & rel BMU.' });
@@ -975,11 +975,11 @@ export function initJakartaNotableMalls(ctx) {
     if (m) {
       const H = 14.0;
       dressMallPerimeter(m, H, { wallMat: mSlate, glassMat: mGlassWarm, accentMat: mWhite, signText: 'MENTENG HUIS', signMat: m3dWhite, preferDir: [1, 0], floors: 3, deckMat: mSlate });
-      const sb = safeRoofBox(m.ring, { margin: 2.0 });
+      const sb = safeRoofBox(m.ring, { margin: 2.0, maxW: 1e4, maxD: 1e4 });
       if (sb) {
         const fM = frame(sb.cx, sb.cz, sb.ang);
-        buildSpaceframeSkylight(LMK, ctx.LK, { kind: 'pitched', cx: sb.cx, cz: sb.cz, yRoof: H, ang: sb.ang, len: Math.min(34, sb.w * 0.72), span: 7.5, rise: 1.8, curbH: 0.60, nRibs: 8 }, { curb: mWhite, frame: mSilver, glass: mSkylight }, m.fid);
-        buildLouveredMepYard(LMK, ctx.LK, fM, { u: 0, v: sb.d * 0.28, yRoof: H, w: 12, d: 8, h: 2.6, nFans: 2, withDucts: false }, { pad: gg.matConcreteSlab, screen: mWhite, dark: mSlate, pipe: mSilver }, m.fid);
+        buildSpaceframeSkylight(LMK, ctx.LK, { kind: 'pitched', cx: sb.cx, cz: sb.cz, yRoof: H, ang: sb.ang, len: Math.min(34, sb.pw * 0.72), span: 7.5, rise: 1.8, curbH: 0.60, nRibs: 8 }, { curb: mWhite, frame: mSilver, glass: mSkylight }, m.fid);
+        buildLouveredMepYard(LMK, ctx.LK, fM, { u: 0, v: sb.pd * 0.28, yRoof: H, w: 12, d: 8, h: 2.6, nFans: 2, withDucts: false }, { pad: gg.matConcreteSlab, screen: mWhite, dark: mSlate, pipe: mSilver }, m.fid);
       }
       if (m.fid >= 0) Object.assign(FT[m.fid], { top: H + 5, hTxt: '14 m (3 lantai)', hSrc: 'Menteng Huis Cikini (terverifikasi satelit z18): mal modernis arang berbingkai putih dengan pita skylight atrium tengah.' });
     }
@@ -991,11 +991,11 @@ export function initJakartaNotableMalls(ctx) {
     if (m) {
       const H = 14.5;
       dressMallPerimeter(m, H, { wallMat: mTrav, glassMat: mGlassWarm, accentMat: mChamp, signText: 'MENTENG CENTRAL', signMat: m3dGold, preferDir: [-1, 0], floors: 3 });
-      const sb = safeRoofBox(m.ring, { margin: 1.8 });
+      const sb = safeRoofBox(m.ring, { margin: 1.8, maxW: 1e4, maxD: 1e4 });
       if (sb) {
         const fM = frame(sb.cx, sb.cz, sb.ang);
-        putProfiledHipRoof(LMK, ctx.LK, { roof: mSilver, fascia: mWhite, ridge: mSlate }, fM, -sb.w * 0.36, sb.w * 0.36, -sb.d * 0.22, sb.d * 0.22, H + 0.3, 3.2, m.fid, { overhang: 0.7, fasciaH: 0.25 });
-        buildLouveredMepYard(LMK, ctx.LK, fM, { u: 0, v: sb.d * 0.28, yRoof: H, w: 11, d: 7, h: 2.5, nFans: 2, withDucts: false }, { pad: gg.matConcreteSlab, screen: mSilver, dark: mSlate, pipe: mWhite }, m.fid);
+        putProfiledHipRoof(LMK, ctx.LK, { roof: mSilver, fascia: mWhite, ridge: mSlate }, fM, -sb.pw * 0.36, sb.pw * 0.36, -sb.pd * 0.22, sb.pd * 0.22, H + 0.3, 3.2, m.fid, { overhang: 0.7, fasciaH: 0.25 });
+        buildLouveredMepYard(LMK, ctx.LK, fM, { u: 0, v: sb.pd * 0.28, yRoof: H, w: 11, d: 7, h: 2.5, nFans: 2, withDucts: false }, { pad: gg.matConcreteSlab, screen: mSilver, dark: mSlate, pipe: mWhite }, m.fid);
       }
       if (m.fid >= 0) Object.assign(FT[m.fid], { top: H + 5, hTxt: '14.5 m (3 lantai)', hSrc: 'Menteng Central (terverifikasi satelit z18): mal butik Menteng berarkade kaca, atap pelana metal, & dek chiller ber-kisi.' });
     }
@@ -1007,13 +1007,13 @@ export function initJakartaNotableMalls(ctx) {
     if (m) {
       const H = 15.5;
       dressMallPerimeter(m, H, { wallMat: mTrav, glassMat: mGlassWarm, accentMat: mChamp, signText: 'MELAWAI PLAZA', signMat: m3dGold, preferDir: [0, 1], floors: 3 });
-      const sb = safeRoofBox(m.ring, { margin: 2.0 });
+      const sb = safeRoofBox(m.ring, { margin: 2.0, maxW: 1e4, maxD: 1e4 });
       if (sb) {
         const fM = frame(sb.cx, sb.cz, sb.ang);
-        putProfiledHipRoof(LMK, ctx.LK, { roof: mSilver, fascia: mWhite, ridge: mSlate }, fM, -sb.w * 0.44, sb.w * 0.44, -sb.d * 0.32, sb.d * 0.32, H + 0.3, 5.2, m.fid, { overhang: 0.9, fasciaH: 0.3 });
+        putProfiledHipRoof(LMK, ctx.LK, { roof: mSilver, fascia: mWhite, ridge: mSlate }, fM, -sb.pw * 0.44, sb.pw * 0.44, -sb.pd * 0.32, sb.pd * 0.32, H + 0.3, 5.2, m.fid, { overhang: 0.9, fasciaH: 0.3 });
         // Twin white cylindrical cooling towers verified right along the north roof edge (`w516775412_Melawai_Plaza.jpg`!)
         for (const du of [-4.2, 4.2]) {
-          const [cxC, czC] = fM.P(du, -sb.d * 0.38);
+          const [cxC, czC] = fM.P(du, -sb.pd * 0.38);
           LMK.put(mWhite, cyl(cxC, czC, H, 3.2, 2.3, 2.1, 14), m.fid);
           LMK.put(mSlate, cyl(cxC, czC, H + 3.05, 0.25, 1.8, 1.8, 14), m.fid);
         }

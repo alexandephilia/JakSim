@@ -21,6 +21,7 @@ if (typeof window !== 'undefined') {
   }
 }
 import { initDom } from './core/dom.js';
+import { beginBoot, releaseBoot, resetBootGuard } from './core/boot-guard.js';
 import { initOsmData } from './data/osm-loader.js';
 import { initMath } from './core/math.js';
 import { initRenderer } from './engine/renderer.js';
@@ -100,7 +101,48 @@ document.documentElement.classList.add('css-ok');
   else g.addEventListener('load', () => { g.media = 'all'; gate(); }, { once: true });
 }
 
+function _bootGuardGate() {
+  const qs = new URLSearchParams(location.search);
+  let store = null;
+  try { store = window.localStorage; } catch (_) {}
+  if (!store) return true;
+  if (qs.has('bootguard')) {
+    resetBootGuard(store);
+    const u = new URL(location.href); u.searchParams.delete('bootguard');
+    history.replaceState(null, '', u);
+  }
+  const g = beginBoot(store, Date.now(), { alreadyLite: (qs.get('mobile') || '').toLowerCase() === 'lite' });
+  if (g.action === 'lite') {
+    const u = new URL(location.href); u.searchParams.set('mobile', 'lite');
+    location.replace(u.toString());
+    return false;
+  }
+  if (g.action === 'stop') {
+    document.getElementById('loader')?.remove();
+    const el = document.getElementById('err');
+    if (el) {
+      el.style.display = 'block';
+      el.textContent = 'JakSim berhenti otomatis: tab ini kehabisan memori dan ditutup browser ' + g.crashes + 'x berturut-turut, jadi kami tidak memuat ulang terus. ';
+      const a = document.createElement('a');
+      const u = new URL(location.href); u.searchParams.set('bootguard', 'reset'); u.searchParams.set('mobile', 'lite');
+      a.href = u.toString(); a.textContent = 'Coba lagi (mode ringan)'; a.style.color = 'inherit';
+      el.appendChild(a);
+    }
+    return false;
+  }
+  const onHide = () => releaseBoot(store, Date.now());
+  addEventListener('pagehide', onHide);
+  window.__bootGuardDone = () => {
+    removeEventListener('pagehide', onHide);
+    /* Crashes shortly after hydration (lazy regions, first frames) still count; only a stable session clears them. */
+    setTimeout(() => resetBootGuard(store), 60000);
+  };
+  window.__bootGuardFail = () => { removeEventListener('pagehide', onHide); releaseBoot(store, Date.now()); };
+  return true;
+}
+
 async function boot() {
+  if (!_bootGuardGate()) return;
   const _tBoot0 = performance.now();
   const _prof = [];
   const _heapDeltas = [];
@@ -117,6 +159,8 @@ async function boot() {
     state: { hydrationDone: false, _loopFaultCount: 0 },
     resources: createResourceRegistry(),
     _bootCleanups: [],
+    /* Boot scratch no deferred (west/south) region reads: mobile frees it at hydration instead of waiting for both regions. */
+    _bootCleanupsEarly: [],
     worldB: null,
     worldBPromise: null,
     // volCloudMat uses analytic C1 _vn3() and never samples uNoise3D — skip wasted 1M-hash CPU 3D texture build at boot
@@ -326,9 +370,18 @@ async function boot() {
 
   const _districtState = { west: 'idle', south: 'idle' };
   let _fullBootCleaned = false;
+  const _runEarlyBootCleanup = () => {
+    const list = ctx._bootCleanupsEarly;
+    if (!list?.length) return;
+    for (const cleanup of list) {
+      try { cleanup(); } catch (_) {}
+    }
+    list.length = 0;
+  };
   const _runFullBootCleanup = () => {
     if (_fullBootCleaned) return;
     _fullBootCleaned = true;
+    _runEarlyBootCleanup();
     if (ctx._bootCleanups?.length) {
       for (const cleanup of ctx._bootCleanups) {
         try { cleanup(); } catch (_) {}
@@ -343,9 +396,10 @@ async function boot() {
     ctx.nearParallelFly3D = null;
     if (Array.isArray(ctx.HSTAND)) ctx.HSTAND.length = 0;
     if (Array.isArray(ctx.FT)) {
+      /* Assign undefined, never `delete`: one delete drops a ~40-field OSM record into V8 dictionary mode (~2 KB each, ~100 MB city-wide). */
       for (let i = 0; i < ctx.FT.length; i++) {
         const r = ctx.FT[i]?.rec;
-        if (r) { delete r._rings; delete r._ring; delete r._c; }
+        if (r) r._rings = r._ring = r._c = undefined;
       }
     }
     if (ctx.REC) {
@@ -488,6 +542,7 @@ async function boot() {
     if (!mLite || (_districtState.west === 'done' && _districtState.south === 'done')) {
       _runFullBootCleanup();
     } else {
+      _runEarlyBootCleanup();
       // Mobile: immediately purge Central/North/East polygon rings & non-building raw arrays,
       // retaining only West/South building records needed if user pans there later.
       if (Array.isArray(ctx.FT)) {
@@ -495,7 +550,7 @@ async function boot() {
           const f = ctx.FT[i], r = f?.rec;
           if (!r) continue;
           const keepForDeferred = (f.cx < -800) || (f.cz > 1300);
-          if (!keepForDeferred) { delete r._rings; delete r._ring; delete r._c; }
+          if (!keepForDeferred) r._rings = r._ring = r._c = undefined;
         }
       }
       if (ctx.REC) {
@@ -515,6 +570,7 @@ async function boot() {
     if (ctx.SH) ctx.SH.needStatic = true;
     if (ctx.DYN) ctx.DYN.scanF = -999;
     window.__bootProfile.hydratedMs = Math.round(performance.now() - _tBoot0);
+    window.__bootGuardDone?.();
     window.__bootProfile.top = _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12);
     _publishBootDataset(true);
   })();
@@ -522,6 +578,7 @@ async function boot() {
 
 boot().catch(err => {
   console.error('[JakSim boot failed]', err);
+  window.__bootGuardFail?.();
   const el = document.getElementById('err');
   if (el) {
     el.style.display = 'block';

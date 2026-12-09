@@ -370,9 +370,8 @@ const inBld = (x, z, pad = 0.8) => {
   }
   return false;
 };
-if (ctx._bootCleanups) {
-  ctx._bootCleanups.push(() => { RSH_ARR = null; RAIL_ARR = null; OCC_ARR = null; });
-}
+/* Stage-1 west/south modules never query these grids, so they can go at hydration (inBld/roadNear then answer false). */
+(ctx._bootCleanupsEarly || ctx._bootCleanups)?.push(() => { RSH_ARR = null; RAIL_ARR = null; OCC_ARR = null; });
 /* kepala lampu lalu lintas (diposisikan SETELAH roadNear -> geser otomatis keluar dari aspal ke sudut trotoar terdekat & bebas Bundaran Kolong Simpang Susun Tomang!) */
 const sigMesh = new THREE.InstancedMesh(mergeGeometries([new THREE.CylinderGeometry(0.1, 0.1, 5.4, 5).translate(0, 2.7, 0), new THREE.BoxGeometry(0.5, 1.2, 0.5).translate(0, 5.6, 0)].map(g => { g.deleteAttribute('uv'); return g.toNonIndexed(); })),
   patch(new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.5 }), 'sig', sh => { sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
