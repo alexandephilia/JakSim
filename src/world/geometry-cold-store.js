@@ -311,7 +311,13 @@ export function createGeometryColdStore(ctx, opts = {}) {
         else _packCands.push(e); // queue background pack after visible warms get priority
         continue;
       }
-      if (e.gpu) continue;
+      if (e.gpu) {
+        /* The upload frame is its only other chance to queue a pack, and packs are skipped whenever a warm is pending
+           (always, while panning). Without this retry the CPU copy stayed forever and, having no blob, the mesh could
+           never be evicted: mobile sat at ~180 MB GPU against a 96 MB budget. */
+        if (e.arrays && !e.blob && !e.pinned) _packCands.push(e);
+        continue;
+      }
       if (e.arrays) {
         if (!needed && !e.pinned && frame - e.last > 2) _packCands.push(e);
       } else if (needed && e.blob) {

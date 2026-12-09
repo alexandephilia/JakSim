@@ -2809,7 +2809,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   streetStreamRoot.matrixAutoUpdate = false;
   streetStreamRoot.updateMatrix();
   scene.add(streetStreamRoot);
-  const maxResidentCells = ctx.CFG?.mobileUltra ? 10 : (mLiteStr ? 18 : 42);
+  const maxResidentCells = ctx.CFG?.memLean ? 10 : (mLiteStr ? 18 : 42);
   const streetStreamer = _createStreetStreamer({
     ctx, scene, streetStreamRoot, lazyCells, unitList, mat, streetDepthMat, SHRUB_CFG, CELL_S, maxResidentCells,
   });

@@ -21,7 +21,7 @@ if (typeof window !== 'undefined') {
   }
 }
 import { initDom } from './core/dom.js';
-import { beginBoot, releaseBoot, resetBootGuard } from './core/boot-guard.js';
+import { beginBoot, releaseBoot, resetBootGuard, createBootLog, readBootLog, BOOT_LOG_KEY } from './core/boot-guard.js';
 import { initOsmData } from './data/osm-loader.js';
 import { initMath } from './core/math.js';
 import { initRenderer } from './engine/renderer.js';
@@ -106,6 +106,21 @@ function _bootGuardGate() {
   let store = null;
   try { store = window.localStorage; } catch (_) {}
   if (!store) return true;
+  if (qs.has('diag')) {
+    document.getElementById('loader')?.remove();
+    const el = document.getElementById('err');
+    if (el) {
+      el.style.display = 'block';
+      el.style.whiteSpace = 'pre-wrap';
+      el.style.top = 'calc(16px + env(safe-area-inset-top,0px))';
+      el.style.overflow = 'auto';
+      const now = Date.now();
+      const rows = readBootLog(store).map(e => `${Math.round((now - e.t) / 60000)} min lalu  ${e.q || '/'}  ${e.action}\n  profil ${e.prof}  step terakhir: ${e.step} @${Math.round((e.ms || 0) / 1000)}s\n  ${(e.ev || []).join(' ') || '(tanpa event: tab mati tanpa pagehide)'}`);
+      el.textContent = 'JakSim diag (screenshot ini)\n' + navigator.userAgent + '\nguard: ' + (store.getItem('jaksim_boot_guard') || '-') + '\n\n' + (rows.join('\n\n') || 'belum ada log boot');
+    }
+    if (qs.get('diag') === 'clear') { try { store.removeItem(BOOT_LOG_KEY); resetBootGuard(store); } catch (_) {} }
+    return false;
+  }
   if (qs.has('bootguard')) {
     resetBootGuard(store);
     const u = new URL(location.href); u.searchParams.delete('bootguard');
@@ -130,9 +145,15 @@ function _bootGuardGate() {
     }
     return false;
   }
-  const onHide = () => releaseBoot(store, Date.now());
+  const t0 = performance.now();
+  const log = createBootLog(store, { t: Date.now(), q: location.search, action: g.action + (g.crashes ? ` (crash sebelumnya ${g.crashes})` : ''), prof: '' });
+  window.__bootLog = log;
+  const onHide = () => { log.event('pagehide', performance.now() - t0); releaseBoot(store, Date.now()); };
   addEventListener('pagehide', onHide);
+  document.addEventListener('webglcontextlost', () => log.event('ctxlost', performance.now() - t0), true);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) log.event('hidden', performance.now() - t0); }, true);
   window.__bootGuardDone = () => {
+    log.event('hydrated', performance.now() - t0);
     removeEventListener('pagehide', onHide);
     /* Crashes shortly after hydration (lazy regions, first frames) still count; only a stable session clears them. */
     setTimeout(() => resetBootGuard(store), 60000);
@@ -152,6 +173,7 @@ async function boot() {
     const res = await fn();
     const h1 = performance.memory?.usedJSHeapSize || 0;
     _prof.push([name, Math.round(performance.now() - t0)]);
+    window.__bootLog?.step(name, performance.now() - _tBoot0);
     if (h0 && h1) _heapDeltas.push([name, +((h1 - h0) / 1048576).toFixed(1), +(h1 / 1048576).toFixed(1)]);
     return res;
   };
@@ -173,6 +195,7 @@ async function boot() {
 
   await step('dom', () => initDom(ctx));
   const mLite = !!ctx.CFG?.mobileLite;
+  { const C = ctx.CFG || {}; window.__bootLog?.event(`cfg:${C.profile || '?'} ${C.memLean ? 'lean' : 'std'} dpr${(C.dpr || 0).toFixed(2)} msaa${C.msaa}`, performance.now() - _tBoot0); }
   ctx.tileDecodePool = createTileDecodePool(mLite ? 1 : 2);
   ctx.resources.createScope('core').trackCleanup(() => ctx.tileDecodePool?.dispose?.());
   const prebakedOpts = {
@@ -198,7 +221,7 @@ async function boot() {
   {
     // Bounded residency for static merged geometry (`?cold=0` keeps everything resident, for comparison).
     if (new URLSearchParams(location.search).get('cold') !== '0') {
-      ctx.coldStore = createGeometryColdStore(ctx, { gpuBudgetBytes: (ctx.CFG.mobileUltra ? 96 : ctx.CFG.mobileLite ? 140 : 896) * 1048576 });
+      ctx.coldStore = createGeometryColdStore(ctx, { gpuBudgetBytes: (ctx.CFG.memLean ? 96 : ctx.CFG.mobileLite ? 140 : 896) * 1048576 });
       if (ctx.coldStore) { ctx.resources.createScope('cold-store').trackCleanup(() => ctx.coldStore.dispose()); window.__coldStore = ctx.coldStore; }
     }
   }

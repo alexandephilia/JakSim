@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beginBoot, releaseBoot, resetBootGuard, BOOT_GUARD_KEY, BOOT_GUARD_WINDOW_MS } from '../src/core/boot-guard.js';
+import { beginBoot, releaseBoot, resetBootGuard, BOOT_GUARD_KEY, BOOT_GUARD_WINDOW_MS, createBootLog, readBootLog } from '../src/core/boot-guard.js';
 
 const mem = () => {
   const m = new Map();
@@ -56,4 +56,20 @@ test('corrupt or unavailable storage never blocks boot', () => {
   const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); } };
   assert.equal(beginBoot(broken, 0).action, 'boot');
   assert.doesNotThrow(() => { releaseBoot(broken, 0); resetBootGuard(broken); });
+});
+
+test('boot log persists the last step of a killed boot and keeps only 8 boots', () => {
+  const s = mem();
+  for (let i = 0; i < 11; i++) {
+    const log = createBootLog(s, { t: i, q: '?mobile=1', action: 'boot', prof: '' });
+    log.step('roads', 1000 + i);
+    if (i === 10) log.event('ctxlost', 5000);
+  }
+  const all = readBootLog(s);
+  assert.equal(all.length, 8);
+  assert.equal(all[7].step, 'roads');
+  assert.deepEqual(all[7].ev, ['ctxlost@5s']);
+  assert.equal(all[0].t, 3);
+  s.setItem('jaksim_boot_log', '{oops');
+  assert.deepEqual(readBootLog(s), []);
 });

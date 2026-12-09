@@ -40,3 +40,30 @@ export function releaseBoot(storage, now) {
 export function resetBootGuard(storage) {
   try { storage.removeItem(BOOT_GUARD_KEY); } catch (_) {}
 }
+
+/* On-device boot log: survives the tab being killed, so ?diag=1 can show where the previous boots died. */
+export const BOOT_LOG_KEY = 'jaksim_boot_log';
+const LOG_MAX = 8;
+
+export function readBootLog(storage) {
+  try {
+    const v = JSON.parse(storage.getItem(BOOT_LOG_KEY) || '[]');
+    return Array.isArray(v) ? v.filter(e => e && typeof e === 'object') : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+export function createBootLog(storage, entry) {
+  const log = readBootLog(storage);
+  log.push({ ...entry, step: 'start', ev: [] });
+  while (log.length > LOG_MAX) log.shift();
+  const idx = log.length - 1;
+  const save = () => { try { storage.setItem(BOOT_LOG_KEY, JSON.stringify(log)); } catch (_) {} };
+  save();
+  const cur = log[idx];
+  return {
+    step(name, ms) { cur.step = name; cur.ms = Math.round(ms); save(); },
+    event(name, ms) { if (cur.ev.length < 12) cur.ev.push(`${name}@${Math.round(ms / 1000)}s`); save(); },
+  };
+}

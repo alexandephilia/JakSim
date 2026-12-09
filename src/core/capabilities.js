@@ -283,12 +283,14 @@ export function createConfig(gpu) {
      keeps 1.0 with 2x MSAA. pxBudget caps total device pixels so tablets, 5K/4K monitors and zoomed-out pages
      cannot multiply fill-rate past what the tier sustains. */
   const deskDprCap = T4(1.00, 1.05, 1.12, 1.15);
-  const dprCap = mobileUltra ? 0.95 : mobileLite ? 1.05 : MOBILE ? Math.min(1.05, deskDprCap) : deskDprCap;
+  /* Phones (2026-12): fewer pixels plus SMAA edges instead of 2x MSAA on an RGBA16F target. Edges stay smooth at the
+     lower resolution, and the multisample buffers and their resolve go away. */
+  const dprCap = mobileUltra ? 0.9 : mobileLite ? 0.9 : MOBILE ? Math.min(1.05, deskDprCap) : deskDprCap;
   const pxBudgetTier = mobileUltra ? 0.38e6 : (mobileLite || MOBILE) ? 0.46e6 : IS_TABLET ? 1.4e6 : T4(1.5e6, 2.0e6, 2.4e6, 2.8e6);
   // MSAA the scene target can actually take: mobileLite caps at 2x MSAA (halves tile-memory & RGBA16F resolve spill vs 4x!).
   const rtHalfFloat = !mobileUltra && gpu.colorBufferHalfFloat;
   const msaaMax = Math.max(0, Math.min(rtHalfFloat ? gpu.msaaHalfFloat : gpu.msaaRgba8, gpu.msaaDepth));
-  const msaaWant = mobileLite ? (mobileUltra ? 0 : 2) : (fastMobile ? 2 : (_qs.has('notaa') ? T4(0, 2, 2, 2) : 0));
+  const msaaWant = mobileLite ? 0 : (fastMobile ? 2 : (_qs.has('notaa') ? T4(0, 2, 2, 2) : 0));
 
   const qDpr = parseFloat(_qs.get('dpr') || '0');
   const dprMax = qDpr > 0 ? Math.min(4, qDpr) : dprCap; // up to 4 so tests can render a supersampled reference
@@ -304,6 +306,9 @@ export function createConfig(gpu) {
     fastMobile,
     mobileLite,
     mobileUltra,
+    /* Memory knobs only (streamer residency, cold-store GPU budget). iOS hides deviceMemory, so iPhones never reached
+       mobileUltra and kept the larger caps until WebKit killed the tab while panning; visuals still follow mobileUltra. */
+    memLean: Boolean(mobileUltra || (mobileLite && gpu.isIOS)),
     mobileShader,
     pitch: Math.atan(1 / Math.SQRT2),
     frustumH: 900,

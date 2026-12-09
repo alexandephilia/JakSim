@@ -2737,7 +2737,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const CH = CH_INIT;
     if (isMobileLazy) {
       // O(viewport) Lazy Building Chunk Streamer + LRU Eviction for Mobile Unified Memory (cuts bld RAM ~500+ MB!)
-      const mUltra = !!ctx.CFG?.mobileUltra;
+      const mUltra = !!ctx.CFG?.memLean;
       const baseLoadR = mUltra ? 1050 : 1450;
       const maxLoadR = mUltra ? 1750 : 2400;
       const maxResident = mUltra ? 15 : 26;

@@ -106,7 +106,7 @@ export function quantizeMobileGeometry(geometry, opts = {}) {
  */
 export function createTileStreamManager(ctx, opts = {}) {
   const mLite = !!ctx.CFG?.mobileLite;
-  const mUltra = !!ctx.CFG?.mobileUltra;
+  const mUltra = !!ctx.CFG?.memLean;
   const maxResident = opts.maxResident ?? (mUltra ? 12 : (mLite ? 20 : (ctx.GPU?.tier >= 2 ? 96 : ctx.GPU?.tier === 1 ? 64 : 36)));
   const keepPadM = mLite ? 520 : 900;
   const uploadQueue = []; // { id, cx, cz, radius, fn, done }
