@@ -494,7 +494,8 @@ const domeW = patch(new THREE.MeshStandardMaterial({ color: 0xe0ddd4, roughness:
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float dl = pow(1.0 - clamp(Nw.y, 0.0, 1.0), 2.2), crw = smoothstep(0.93, 1.0, Nw.y); totalEmissiveRadiance += diffuseColor.rgb * vec3(0.86, 0.93, 1.0) * uNight * (0.025 + 0.85 * dl + 0.22 * crw); }'); /* kubah: wash cool-white dari cincin lampu di tambur, meredup ke puncak, aksen tipis di puncak */ });
 ctx.state.MONAS = null; ctx.state.ISTIQLAL = null; const OCC = [];
 const BID = new Map();
-const parseHex = c => { if (!c) return -1; const k = { white: '#ffffff', grey: '#9a9a9a', gray: '#9a9a9a', red: '#b5462f', brown: '#7a5a40', yellow: '#e2c46a', beige: '#d8cba8', blue: '#5a7fa8', green: '#5a8a5a', orange: '#d9823b' }[c.toLowerCase()] || c; const m = /^#?([0-9a-f]{6})$/i.exec(k); return m ? parseInt(m[1], 16) : -1; };
+/* OSM building:colour may be a ';' list ("green;white"): the first value is the dominant one. */
+const parseHex = c => { if (!c) return -1; const c0 = String(c).split(';')[0].trim().toLowerCase(); const k = { white: '#ffffff', grey: '#9a9a9a', gray: '#9a9a9a', red: '#b5462f', brown: '#7a5a40', yellow: '#e2c46a', beige: '#d8cba8', blue: '#5a7fa8', green: '#5a8a5a', orange: '#d9823b' }[c0] || c0; const m = /^#?([0-9a-f]{6})$/i.exec(k); return m ? parseInt(m[1], 16) : -1; };
 /* ---------- koreksi landmark: tinggi OSM untuk beberapa landmark jelas salah (Katedral 3,5 m, Immanuel 3,5 m, GI 10,5 m).
    Angka dengan sumber publik ditandai hs=3; sisanya tetap berlabel asumsi di tooltip. ---------- */
 const LANDMARKS = [
@@ -2362,8 +2363,10 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       let isGlassPalette = st === 2;
       // 1) Exact 1:1 sRGB wall color matching building-mat.js (zero pop on LOD switch!)
       let sr, sg, sb;
-      if (r.c) {
-        _skyColTmp.set(r.c);
+      /* Same parser as the near mesh (gb.meta) so an unparseable tag falls back identically instead of reusing the previous building's colour. */
+      const skyHex = parseHex(r.c);
+      if (skyHex >= 0) {
+        _skyColTmp.setHex(skyHex);
         const lumC = 0.2126 * _skyColTmp.r + 0.7152 * _skyColTmp.g + 0.0722 * _skyColTmp.b;
         if (r.h >= 28 && (_skyColTmp.b > _skyColTmp.r * 1.15 || lumC < 0.22)) isGlassPalette = true;
       } else {

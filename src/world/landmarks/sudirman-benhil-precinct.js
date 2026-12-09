@@ -746,8 +746,8 @@ export function initSudirmanBenhilPrecinct(ctx) {
         }
       }
       if (uProps) {
-        uProps.putStreetLamp(...fPark.P(14.0, -10.0), fPark.a, { height: 7.5, fid: fidEnv });
-        uProps.putStreetLamp(...fPark.P(-14.0, +10.0), fPark.a, { height: 7.5, fid: fidEnv });
+        uProps.putScbdDoublePostLamp(...fPark.P(14.0, -10.0), fPark.a, { height: 7.5, fid: fidEnv });
+        uProps.putScbdDoublePostLamp(...fPark.P(-14.0, +10.0), fPark.a, { height: 7.5, fid: fidEnv });
       }
     }
 
