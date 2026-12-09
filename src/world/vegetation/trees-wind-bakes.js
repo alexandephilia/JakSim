@@ -2293,12 +2293,15 @@ let _stage1TreesDone = false;
     });
     if (!allowDropNow) _allTreeInstAttrs.push(attr);
   };
+  /* Trees zeroed by flushStage1Trees. A tile's near and far meshes can share one instance buffer but hold separate
+     source arrays, so the cull pass sees only one of them: a later rebuild filters on the tuple itself. */
+  const _culledTrees = new WeakSet();
   const buildTreeBuffers = (arr, allowDropNow = _stage1TreesDone) => {
     let liveCount = 0;
-    for (let i = 0; i < arr.length; i++) if (arr[i]) liveCount++;
+    for (let i = 0; i < arr.length; i++) if (arr[i] && !_culledTrees.has(arr[i])) liveCount++;
     if (liveCount !== arr.length) {
       let w = 0;
-      for (let i = 0; i < arr.length; i++) if (arr[i]) arr[w++] = arr[i];
+      for (let i = 0; i < arr.length; i++) if (arr[i] && !_culledTrees.has(arr[i])) arr[w++] = arr[i];
       arr.length = w;
     }
     const n = arr.length;
@@ -2471,6 +2474,10 @@ let _stage1TreesDone = false;
           const isRoofT = Number.isFinite(t[6]) && t[6] > 1.0;
           if (!isRoofT && isInOpenWater(x, z, 0.90)) {
             im.setMatrixAt(i, zeroM);
+            /* Null the source entry too: a later partial flush rebuilds touched species/tiles from these arrays,
+               and a culled tree left in them would come back (in water, inside a no-tree rect, under a JPO). */
+            arr[i] = null;
+            _culledTrees.add(t);
             dirty = true;
             culled++;
             continue;
@@ -2479,6 +2486,8 @@ let _stage1TreesDone = false;
           for (let f = 0; f < noFns.length; f++) {
             if (noFns[f](x, z, t)) {
               im.setMatrixAt(i, zeroM);
+              arr[i] = null;
+              _culledTrees.add(t);
               dirty = true;
               culled++;
               break;
@@ -2685,6 +2694,10 @@ let _stage1TreesDone = false;
           parts.push(im);
         }
         farSpMeshes.set(sp, parts);
+        /* Point the species' TGROUPS entry at the rebuilt meshes so it stops holding the disposed ones. */
+        const tg = TGROUPS.find(e => e.arr === arr);
+        if (tg) tg.lods[2] = parts;
+        else TGROUPS.push({ arr, lods: [[], [], parts], palm: !!S.palm });
       }
       // Rebuild ONLY touched species inside existing 2400m tiles (ZERO duplicate Stage-1 tiles!)
       for (const { tile, nearSp, farSp } of touchedTiles.values()) {
