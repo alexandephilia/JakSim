@@ -2835,6 +2835,7 @@ export function buildJakartaBrandAtlas(renderer, opts = {}) {
   const inH = cellH - pY * 2;
 
   const paintBleed = (x0, y0) => {
+    if (_bleedPending) { _bleedPending.add(x0 + ',' + y0); return; }
     c.save();
     c.drawImage(cv, x0 + pX, y0 + pY, 1, inH, x0, y0 + pY, pX, inH);
     c.drawImage(cv, x0 + pX + inW - 1, y0 + pY, 1, inH, x0 + pX + inW, y0 + pY, pX, inH);
@@ -2842,10 +2843,39 @@ export function buildJakartaBrandAtlas(renderer, opts = {}) {
     c.drawImage(cv, x0, y0 + pY + inH - 1, cellW, 1, x0, y0 + pY + inH, cellW, pY);
     c.restore();
   };
+  /* A canvas drawn onto itself is snapshotted whole on every call: 4 calls per cell made the initial build copy the
+     full atlas ~1000 times. Bleed the initial cells in two passes instead, each reading one snapshot: columns first,
+     then rows (which read the side gutters the column pass filled, as the per-cell order did). Gutters are disjoint
+     between cells and a cell's art is clipped to its own inner rect. A cell drawn again while its bleed is pending
+     flushes first, because the old order composited the second bleed over the first. Same pixels, verified byte-exact. */
+  let _bleedPending = new Set();
+  const flushPendingBleeds = (final = true) => {
+    const cells = [..._bleedPending].map(k => k.split(',').map(Number));
+    _bleedPending = final ? null : new Set();
+    if (!cells.length) return;
+    const snap = document.createElement('canvas');
+    snap.width = cv.width; snap.height = cv.height;
+    const sc2 = snap.getContext('2d');
+    sc2.drawImage(cv, 0, 0);
+    c.save();
+    for (const [x0, y0] of cells) {
+      c.drawImage(snap, x0 + pX, y0 + pY, 1, inH, x0, y0 + pY, pX, inH);
+      c.drawImage(snap, x0 + pX + inW - 1, y0 + pY, 1, inH, x0 + pX + inW, y0 + pY, pX, inH);
+    }
+    sc2.clearRect(0, 0, snap.width, snap.height);
+    sc2.drawImage(cv, 0, 0);
+    for (const [x0, y0] of cells) {
+      c.drawImage(snap, x0, y0 + pY, cellW, 1, x0, y0, cellW, pY);
+      c.drawImage(snap, x0, y0 + pY + inH - 1, cellW, 1, x0, y0 + pY + inH, cellW, pY);
+    }
+    c.restore();
+    snap.width = snap.height = 0;
+  };
 
   const drawCell = (idx, fn) => {
     const col = idx % BRAND_COLS, row = Math.floor(idx / BRAND_COLS);
     const x0 = col * cellW, y0 = row * cellH;
+    if (_bleedPending && _bleedPending.has(x0 + ',' + y0)) flushPendingBleeds(false);
     // 1) Draw strictly inside the safe inner art rect [x0+pX .. x0+pX+inW) x [y0+pY .. y0+pY+inH)
     c.save();
     c.beginPath();
@@ -3575,6 +3605,7 @@ export function buildJakartaBrandAtlas(renderer, opts = {}) {
     });
   }
 
+  flushPendingBleeds();
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = mobileLite ? 1 : Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
@@ -3600,6 +3631,7 @@ export function buildJakartaBrandAtlas(renderer, opts = {}) {
       if (uploadTimer !== null) return;
       uploadTimer = setTimeout(() => {
         uploadTimer = null;
+        if (_bleedPending) flushPendingBleeds(true);
         tex.needsUpdate = true;
       }, 90);
     };
@@ -3640,6 +3672,8 @@ export function buildJakartaBrandAtlas(renderer, opts = {}) {
         const nh = img.naturalHeight || img.height;
         if (!nw || !nh) return;
         let invCanvas = null;
+        /* Batch this logo's bleeds with any other logo that lands before the debounced upload flushes them. */
+        if (!_bleedPending) _bleedPending = new Set();
         for (let ti = 0; ti < targets.length; ti++) {
           const { idx, spec } = targets[ti];
           const srcImg = spec.invertDarkToWhite ? (invCanvas || (invCanvas = prepareInvertedLogo(img))) : img;

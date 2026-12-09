@@ -697,11 +697,22 @@ const BH_G = 24, BH_ALL = new Map();
   }
 }
 const ROAD_G = 14, ROAD_H = new Map();
+/* Road/rail/water clearance samples every 3 m city-wide (~10^5-10^6 of them). Kept as flat Float64 columns in CSR
+   order instead of one [x, z, rad, kind, swPad] array per sample: same values, same per-cell order, a fraction of the
+   heap. ROAD_H maps a packed cell key to a cell index c; that cell's samples are [RH_CS[c], RH_CS[c] + RH_CN[c]). */
+let RH_X = null, RH_Z = null, RH_R = null, RH_S = null, RH_K = null, RH_CS = null, RH_CN = null;
 {
+  let n = 0, cap = 1 << 16;
+  let bx = new Float64Array(cap), bz = new Float64Array(cap), br = new Float64Array(cap), bs = new Float64Array(cap), bk = new Uint8Array(cap), bc = new Int32Array(cap);
   const putR = (x, z, rad, kind, swPad) => {
-    const k = _k2(Math.floor(x / ROAD_G), Math.floor(z / ROAD_G));
-    let arr = ROAD_H.get(k); if (!arr) { arr = []; ROAD_H.set(k, arr); }
-    arr.push([x, z, rad, kind, swPad]);
+    if (n === cap) {
+      cap *= 2;
+      const g = (a, C) => { const b = new C(cap); b.set(a); return b; };
+      bx = g(bx, Float64Array); bz = g(bz, Float64Array); br = g(br, Float64Array); bs = g(bs, Float64Array); bk = g(bk, Uint8Array); bc = g(bc, Int32Array);
+    }
+    bx[n] = x; bz[n] = z; br[n] = rad; bs[n] = swPad; bk[n] = kind;
+    bc[n] = _k2(Math.floor(x / ROAD_G), Math.floor(z / ROAD_G));
+    n++;
   };
   for (let i = 0; i < RAILPL.length; i++) {
     const R2 = RAILPL[i], pl = R2.pl, up = !!R2.y;
@@ -728,7 +739,20 @@ const ROAD_G = 14, ROAD_H = new Map();
       putR(x, z, localW * 0.5 + 3, 4, 0);
     }
   }
+  /* Counting sort by cell, stable, so each cell lists its samples in insertion order exactly as before. */
+  const counts = new Map();
+  for (let i = 0; i < n; i++) counts.set(bc[i], (counts.get(bc[i]) || 0) + 1);
+  let off = 0, ci = 0;
+  const cursor = new Map();
+  RH_CS = new Int32Array(counts.size); RH_CN = new Int32Array(counts.size);
+  for (const [k, c] of counts) { ROAD_H.set(k, ci); RH_CS[ci] = off; RH_CN[ci] = c; ci++; cursor.set(k, off); off += c; }
+  RH_X = new Float64Array(n); RH_Z = new Float64Array(n); RH_R = new Float64Array(n); RH_S = new Float64Array(n); RH_K = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = cursor.get(bc[i]); cursor.set(bc[i], j + 1);
+    RH_X[j] = bx[i]; RH_Z[j] = bz[i]; RH_R[j] = br[i]; RH_S[j] = bs[i]; RH_K[j] = bk[i];
+  }
 }
+
 /* Exact segment-based open-water channel guard (ZERO trees/shrubs/furniture inside ANY open river/canal city-wide!) */
 const WATER_CELL = 24, WATER_SEG_H = new Map();
 {
@@ -796,11 +820,11 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
   const onR = (x, z) => {
     const gx = Math.floor(x / ROAD_G), gz = Math.floor(z / ROAD_G);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
-      for (let i = 0; i < arr.length; i++) {
-        const q = arr[i]; if (q[3] === 2) continue;
-        const lim = q[2] + (q[3] === 0 || q[3] === 3 ? q[4] + 1.2 : 1.2);
-        const dx = q[0] - x, dz = q[1] - z;
+      const c = ROAD_H.get(_k2(gx + a, gz + b)); if (c === undefined) continue;
+      for (let i = RH_CS[c], e = i + RH_CN[c]; i < e; i++) {
+        const qk = RH_K[i]; if (qk === 2) continue;
+        const lim = RH_R[i] + (qk === 0 || qk === 3 ? RH_S[i] + 1.2 : 1.2);
+        const dx = RH_X[i] - x, dz = RH_Z[i] - z;
         if (dx * dx + dz * dz < lim * lim) return true;
       }
     }
@@ -1511,19 +1535,20 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
     let worst = null;
     const gx = Math.floor(x / ROAD_G), gz = Math.floor(z / ROAD_G);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
-      for (let i = 0; i < arr.length; i++) {
-        const q = arr[i];
-        if (q[3] === 3 || q[3] === 4) continue;
-        const lim = q[3] === 0
-          ? q[2] + 0.35
-          : (q[3] === 1 || q[3] === 5)
-            ? computeRailClearanceRadius(q[3], q[2], cr, treeH)
-            : q[2] + cr * 0.45;
-        const dx = q[0] - x, dz = q[1] - z, d2 = dx * dx + dz * dz;
+      const c = ROAD_H.get(_k2(gx + a, gz + b)); if (c === undefined) continue;
+      for (let i = RH_CS[c], e = i + RH_CN[c]; i < e; i++) {
+        const qk = RH_K[i];
+        if (qk === 3 || qk === 4) continue;
+        const qr = RH_R[i];
+        const lim = qk === 0
+          ? qr + 0.35
+          : (qk === 1 || qk === 5)
+            ? computeRailClearanceRadius(qk, qr, cr, treeH)
+            : qr + cr * 0.45;
+        const dx = RH_X[i] - x, dz = RH_Z[i] - z, d2 = dx * dx + dz * dz;
         if (d2 < lim * lim) {
           const d = Math.sqrt(d2);
-          if (!worst || lim - d > worst[0]) worst = [lim - d, q, d];
+          if (!worst || lim - d > worst[0]) worst = [lim - d, [RH_X[i], RH_Z[i], qr, qk, RH_S[i]], d];
         }
       }
     }
@@ -1533,15 +1558,16 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
     let worst = null;
     const gx = Math.floor(x / ROAD_G), gz = Math.floor(z / ROAD_G);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
-      for (let i = 0; i < arr.length; i++) {
-        const q = arr[i];
-        if (q[3] !== 1 && q[3] !== 5) continue;
-        const lim = computeRailClearanceRadius(q[3], q[2], effCr, treeH);
-        const dx = q[0] - x, dz = q[1] - z, d2 = dx * dx + dz * dz;
+      const c = ROAD_H.get(_k2(gx + a, gz + b)); if (c === undefined) continue;
+      for (let i = RH_CS[c], e = i + RH_CN[c]; i < e; i++) {
+        const qk = RH_K[i];
+        if (qk !== 1 && qk !== 5) continue;
+        const qr = RH_R[i];
+        const lim = computeRailClearanceRadius(qk, qr, effCr, treeH);
+        const dx = RH_X[i] - x, dz = RH_Z[i] - z, d2 = dx * dx + dz * dz;
         if (d2 < lim * lim) {
           const d = Math.sqrt(d2);
-          if (!worst || lim - d > worst[0]) worst = [lim - d, q, d];
+          if (!worst || lim - d > worst[0]) worst = [lim - d, [RH_X[i], RH_Z[i], qr, qk, RH_S[i]], d];
         }
       }
     }
@@ -2990,11 +3016,11 @@ await tick0();
   const onRoad = (x, z) => {
     const gx = Math.floor(x / ROAD_G), gz = Math.floor(z / ROAD_G);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const arr = ROAD_H.get(_k2(gx + a, gz + b)); if (!arr) continue;
-      for (let i = 0; i < arr.length; i++) {
-        const q = arr[i]; if (q[3] !== 0) continue;
-        const lim = q[2] - 0.3; if (lim <= 0) continue;
-        const dx = q[0] - x, dz = q[1] - z;
+      const c = ROAD_H.get(_k2(gx + a, gz + b)); if (c === undefined) continue;
+      for (let i = RH_CS[c], e = i + RH_CN[c]; i < e; i++) {
+        if (RH_K[i] !== 0) continue;
+        const lim = RH_R[i] - 0.3; if (lim <= 0) continue;
+        const dx = RH_X[i] - x, dz = RH_Z[i] - z;
         if (dx * dx + dz * dz < lim * lim) return true;
       }
     }
@@ -4032,6 +4058,7 @@ window.__vegProf = _vp;
   ctx._bootCleanups?.push(() => {
     BH_ALL.clear();
     ROAD_H.clear();
+    RH_X = RH_Z = RH_R = RH_S = RH_K = RH_CS = RH_CN = null;
     WATER_SEG_H.clear();
     _jpoGrid.clear();
   });

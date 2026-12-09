@@ -408,11 +408,30 @@ const _uniEmiMergedDSRk = _clonePlainDS(_uniEmiMergedRk);
 const _geoAuditOn = typeof location !== 'undefined' && /[?&]geoAudit=1\b/i.test(location.search);
 if (!ctx._geoAudit) ctx._geoAudit = createGeoAuditSession({ enabled: _geoAuditOn, exclusions: ctx.CUSTOM_STERILE_RECTS || [] });
 const LMK_DETAIL = [];
+/* De-index only the attributes LMK keeps (position, normal, and color for vertex-coloured materials). toNonIndexed()
+   expanded every attribute, uv included, and put() deleted the rest straight away. Same copy loop as three's
+   convertBufferAttribute, so the kept arrays are identical. */
+const _deindexKeep = (g, keepColor) => {
+  for (const _m in g.morphAttributes) return g.toNonIndexed();
+  const idx = g.index.array, n = idx.length, out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) {
+    if (name === 'color' && !keepColor) continue;
+    const a = g.attributes[name];
+    if (!a) continue;
+    const isz = a.itemSize, src = a.isInterleavedBufferAttribute ? a.data.array : a.array;
+    const stride = a.isInterleavedBufferAttribute ? a.data.stride : isz, off = a.isInterleavedBufferAttribute ? a.offset : 0;
+    const dst = new src.constructor(n * isz);
+    for (let i = 0, o = 0; i < n; i++) { let j = idx[i] * stride + off; for (let k = 0; k < isz; k++) dst[o++] = src[j++]; }
+    out.setAttribute(name, new THREE.BufferAttribute(dst, isz, a.normalized));
+  }
+  for (const gr of g.groups) out.addGroup(gr.start, gr.count, gr.materialIndex);
+  return out;
+};
 const LMK = { bins: new Map(), lat: [],
   put(mat, g, fid, auditMeta) {
     if (mat?.userData?._signMeta && ctx.signAtlas?.tryEnqueueLMK?.(mat, g)) return;
     if (mat?.userData?._ensureStandaloneTex) mat.userData._ensureStandaloneTex();
-    g = g.index ? g.toNonIndexed() : g;
+    g = g.index ? _deindexKeep(g, !!mat.vertexColors) : g;
     const _pArr = g.attributes?.position?.array;
     if (!_pArr || !_pArr.length) return;
     for (let _i = 0; _i < _pArr.length; _i++) if (!Number.isFinite(_pArr[_i])) { g.dispose(); return; }
@@ -424,7 +443,7 @@ const LMK = { bins: new Map(), lat: [],
     if (auditMeta?.keepMacro) g.userData.keepMacro = true;
     if (ctx._geoAudit?.enabled) ctx._geoAudit.record(g, { fid, matKey: mat?.userData?.patchKey || mat?.name || '', ...(auditMeta || {}) });
     if (mat === latticeM) { LATTICE.push(g); return; } if (!this.bins.has(mat)) this.bins.set(mat, []); this.bins.get(mat).push(g); },
-  putC(mat, g, fid, hex) { g = g.index ? g.toNonIndexed() : g; const col = new THREE.Color(hex), n = g.attributes.position.count, arr = new Uint8Array(n * 3);
+  putC(mat, g, fid, hex) { g = g.index ? _deindexKeep(g, false) : g; const col = new THREE.Color(hex), n = g.attributes.position.count, arr = new Uint8Array(n * 3);
     const r8 = Math.min(255, Math.max(0, Math.round(col.r * 255))), g8 = Math.min(255, Math.max(0, Math.round(col.g * 255))), b8 = Math.min(255, Math.max(0, Math.round(col.b * 255)));
     for (let i = 0; i < n; i++) { arr[i * 3] = r8; arr[i * 3 + 1] = g8; arr[i * 3 + 2] = b8; } g.setAttribute('color', new THREE.BufferAttribute(arr, 3, true)); this.put(mat, g, fid); },
   /* [ZERO-PISTON ANTI-FLICKER RANGKA HANDOFF (LMK_RANGKA)]:
