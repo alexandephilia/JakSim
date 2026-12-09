@@ -130,8 +130,42 @@ function stripUv(g) {
  * Box rotated around its local pivot FIRST, then translated to (x, y, z).
  * `color` (optional sRGB [r,g,b]) is converted to exact linear vertex color.
  */
+/* BoxGeometry/CylinderGeometry rebuild their vertices through temporary JS arrays on every call. Place streaming
+   makes tens of thousands of fence/wall parts per pan, which measured ~700 MB of garbage per region on mobile and
+   pushed iOS past its tab memory limit. Copy a cached template instead: same vertex order, index and groups, and
+   bit-identical values (template coordinates are +-0.5, and 0.5 * w is exact). */
+const _tplOf = g => ({ p: g.attributes.position.array, n: g.attributes.normal.array, uv: g.attributes.uv.array, i: g.index.array, groups: g.groups });
+const _boxTpl = _tplOf(new THREE.BoxGeometry(1, 1, 1));
+function _fromTemplate(t, p, n, withUv) {
+  const g = new THREE.BufferGeometry();
+  g.setIndex(new THREE.BufferAttribute(t.i.slice(), 1));
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+  if (withUv) g.setAttribute('uv', new THREE.BufferAttribute(t.uv.slice(), 2));
+  for (const gr of t.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+  return g;
+}
+/** Same buffers as `new THREE.BoxGeometry(w, h, d)` (uv kept unless `withUv` is false), without its per-call temp arrays. */
+export function cachedBoxGeometry(w, h, d, withUv = true) {
+  const t = _boxTpl, p = new Float32Array(t.p.length);
+  for (let i = 0; i < p.length; i += 3) { p[i] = t.p[i] * w; p[i + 1] = t.p[i + 1] * h; p[i + 2] = t.p[i + 2] * d; }
+  return _fromTemplate(t, p, t.n.slice(), withUv);
+}
+const _cylTpl = new Map();
+/** Same buffers as `new THREE.CylinderGeometry(rTop, rBot, h, segs)`; templates cached per argument set. */
+export function cachedCylinderGeometry(rTop, rBot, h, segs = 8, withUv = true) {
+  const key = `${rTop}|${rBot}|${h}|${segs}`;
+  let t = _cylTpl.get(key);
+  if (!t) {
+    if (_cylTpl.size > 512) _cylTpl.clear();
+    t = _tplOf(new THREE.CylinderGeometry(rTop, rBot, h, segs));
+    _cylTpl.set(key, t);
+  }
+  return _fromTemplate(t, t.p.slice(), t.n.slice(), withUv);
+}
+
 export function localBox(w, h, d, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, srgb = null) {
-  const g = stripUv(new THREE.BoxGeometry(w, h, d));
+  const g = cachedBoxGeometry(w, h, d, false);
   if (rx) g.rotateX(rx);
   if (ry) g.rotateY(ry);
   if (rz) g.rotateZ(rz);
@@ -142,7 +176,7 @@ export function localBox(w, h, d, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s
 
 /** Cylinder rotated around its local pivot FIRST, then translated to (x, y, z). */
 export function localCyl(rTop, rBot, h, segs = 8, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, srgb = null) {
-  const g = stripUv(new THREE.CylinderGeometry(rTop, rBot, h, segs));
+  const g = cachedCylinderGeometry(rTop, rBot, h, segs, false);
   if (rx) g.rotateX(rx);
   if (ry) g.rotateY(ry);
   if (rz) g.rotateZ(rz);

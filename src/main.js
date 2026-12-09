@@ -467,8 +467,16 @@ async function boot() {
   };
 
   if (mLite) {
+    /* memLean: a region mount is the largest allocation burst after boot. Start it only once the camera has rested
+       for ~1.2 s, so it never stacks on top of the building/place/street streaming a pan triggers. */
+    let _restX = NaN, _restZ = NaN, _restT = 0;
     ctx.ensureDistrictLandmarks = (camX, camZ) => {
       if (!ctx.state.hydrationDone) return;
+      if (ctx.CFG?.memLean) {
+        const now = performance.now();
+        if (!(Math.abs(camX - _restX) < 2 && Math.abs(camZ - _restZ) < 2)) { _restX = camX; _restZ = camZ; _restT = now; return; }
+        if (now - _restT < 1200) return;
+      }
       if (camX < -950 && _districtState.west === 'idle') _mountDistrictRegion('west');
       if (camZ > 1550 && _districtState.south === 'idle') _mountDistrictRegion('south');
     };

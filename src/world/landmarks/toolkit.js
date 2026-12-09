@@ -9,6 +9,8 @@ import {
   dominantWallAngle as kernelDominantWallAngle,
   safeRoofBox as kernelSafeRoofBox,
   tubeBetween,
+  cachedBoxGeometry,
+  cachedCylinderGeometry,
 } from '../arch/tectonic-kernel.js';
 import { createGeoAuditSession } from '../arch/geo-audit.js';
 
@@ -926,8 +928,8 @@ const LK = (() => {
     let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
     for (const [x, z] of ring) { const du = (x - cx) * fr.u[0] + (z - cz) * fr.u[1], dv = (x - cx) * fr.v[0] + (z - cz) * fr.v[1]; u0 = Math.min(u0, du); u1 = Math.max(u1, du); v0 = Math.min(v0, dv); v1 = Math.max(v1, dv); }
     return Object.assign(fr, { u0, u1, v0, v1, L: u1 - u0, W: v1 - v0 }); };
-  const box = (fr, du, dv, y0, lu, h, lv) => { const [x, z] = fr.P(du, dv); return new THREE.BoxGeometry(lu, h, lv).rotateY(fr.ry).translate(x, y0 + h / 2, z); };
-  const cyl = (x, z, y0, h, r0, r1, seg = 12) => new THREE.CylinderGeometry(r1, r0, h, seg).translate(x, y0 + h / 2, z);
+  const box = (fr, du, dv, y0, lu, h, lv) => { const [x, z] = fr.P(du, dv); return cachedBoxGeometry(lu, h, lv).rotateY(fr.ry).translate(x, y0 + h / 2, z); };
+  const cyl = (x, z, y0, h, r0, r1, seg = 12) => cachedCylinderGeometry(r1, r0, h, seg).translate(x, y0 + h / 2, z);
   const ext = (rings, y0, y1) => { const sh = new THREE.Shape(rings[0].map(p => new THREE.Vector2(p[0], -p[1]))); rings.slice(1).forEach(h => sh.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], -p[1])))));
     return new THREE.ExtrudeGeometry(sh, { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2).translate(0, y0, 0); };
   /* Orientasikan semua segitiga miring (atap/lereng, |ny| > 0.05) menghadap +Y tanpa duplikasi backface 2x; hanya gandakan backface bila doubleSided = true */
