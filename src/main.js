@@ -21,7 +21,7 @@ if (typeof window !== 'undefined') {
   }
 }
 import { initDom } from './core/dom.js';
-import { beginBoot, releaseBoot, resetBootGuard, createBootLog, readBootLog, BOOT_LOG_KEY } from './core/boot-guard.js';
+import { beginBoot, releaseBoot, resetBootGuard, createBootLog, readBootLog, BOOT_LOG_KEY, crashGuardApplies } from './core/boot-guard.js';
 import { initOsmData } from './data/osm-loader.js';
 import { initMath } from './core/math.js';
 import { initRenderer } from './engine/renderer.js';
@@ -126,7 +126,9 @@ function _bootGuardGate() {
     const u = new URL(location.href); u.searchParams.delete('bootguard');
     history.replaceState(null, '', u);
   }
-  const g = beginBoot(store, Date.now(), { alreadyLite: (qs.get('mobile') || '').toLowerCase() === 'lite' });
+  const guarded = crashGuardApplies({ ua: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints });
+  if (!guarded) resetBootGuard(store);
+  const g = guarded ? beginBoot(store, Date.now(), { alreadyLite: (qs.get('mobile') || '').toLowerCase() === 'lite' }) : { action: 'boot', crashes: 0 };
   if (g.action === 'lite') {
     const u = new URL(location.href); u.searchParams.set('mobile', 'lite');
     location.replace(u.toString());
@@ -148,17 +150,18 @@ function _bootGuardGate() {
   const t0 = performance.now();
   const log = createBootLog(store, { t: Date.now(), q: location.search, action: g.action + (g.crashes ? ` (crash sebelumnya ${g.crashes})` : ''), prof: '' });
   window.__bootLog = log;
-  const onHide = () => { log.event('pagehide', performance.now() - t0); releaseBoot(store, Date.now()); };
+  /* Leaving the page (reload, navigation, closing) is never a crash, before or after hydration. A jetsam/OOM kill
+     fires no pagehide, so this listener stays for the whole session without hiding real crashes. */
+  const onHide = () => { log.event('pagehide', performance.now() - t0); if (guarded) releaseBoot(store, Date.now()); };
   addEventListener('pagehide', onHide);
   document.addEventListener('webglcontextlost', () => log.event('ctxlost', performance.now() - t0), true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) log.event('hidden', performance.now() - t0); }, true);
   window.__bootGuardDone = () => {
     log.event('hydrated', performance.now() - t0);
-    removeEventListener('pagehide', onHide);
     /* Crashes shortly after hydration (lazy regions, first frames) still count; only a stable session clears them. */
-    setTimeout(() => resetBootGuard(store), 60000);
+    if (guarded) setTimeout(() => resetBootGuard(store), 60000);
   };
-  window.__bootGuardFail = () => { removeEventListener('pagehide', onHide); releaseBoot(store, Date.now()); };
+  window.__bootGuardFail = () => { removeEventListener('pagehide', onHide); if (guarded) releaseBoot(store, Date.now()); };
   return true;
 }
 

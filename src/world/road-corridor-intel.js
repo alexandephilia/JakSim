@@ -20,31 +20,7 @@ const ARTERIAL_CORRIDOR_RE = /^(motorway|motorway_link|trunk|trunk_link|busway)$
 
 const CELL_SZ = 32;
 const packCell = (gx, gz) => ((gx + 8192) << 15) | (gz + 8192);
-
-function pointToSeg(px, pz, ax, az, bx, bz) {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const l2 = dx * dx + dz * dz;
-  let t = 0;
-  if (l2 > 1e-9) {
-    t = ((px - ax) * dx + (pz - az) * dz) / l2;
-    if (t < 0) t = 0;
-    else if (t > 1) t = 1;
-  }
-  const qx = ax + dx * t;
-  const qz = az + dz * t;
-  const rx = px - qx;
-  const rz = pz - qz;
-  const len = Math.sqrt(l2) || 1;
-  return {
-    d2: rx * rx + rz * rz,
-    t,
-    qx,
-    qz,
-    tx: dx / len,
-    tz: dz / len,
-  };
-}
+const _NO_OPTS = Object.freeze({});
 
 function buildCumLen(pts) {
   const cum = new Float64Array(pts.length);
@@ -223,22 +199,16 @@ export function createRoadCorridorIndex(roads, opts = {}) {
     }
   }
 
-  function queryGroundRoad(x, z, qOpts = {}) {
-    const maxDist = qOpts.maxDist ?? 24.0;
-    const driveOnly = qOpts.driveOnly !== false;
-    const highwayOnly = !!qOpts.highwayOnly;
-    const arterialOnly = !!qOpts.arterialOnly;
-    const excludeService = !!qOpts.excludeService;
-    const includeIds = qOpts.includeIds || null;
-    const excludeIds = qOpts.excludeIds || null;
-
+  /* Hot path (millions of calls during street-furniture boot): no per-segment or per-candidate objects. Scratch
+     fields below hold the best hit; the public object is built once. JavaScriptCore on iPhone reclaimed the old
+     per-call garbage too slowly and the tab hit its 2 GB jetsam limit mid-boot. */
+  let _hSeg = null, _hDist = 0, _hQx = 0, _hQz = 0, _hTx = 0, _hTz = 0;
+  function _bestGroundClear(x, z, maxDist, driveOnly, highwayOnly, arterialOnly, excludeService, includeIds, excludeIds) {
     const range = Math.max(1, Math.ceil((maxDist + 10) / CELL_SZ));
     const gx0 = Math.floor(x / CELL_SZ);
     const gz0 = Math.floor(z / CELL_SZ);
-
     let bestClear = Infinity;
-    let bestHit = null;
-
+    _hSeg = null;
     for (let ox = -range; ox <= range; ox++) {
       for (let oz = -range; oz <= range; oz++) {
         const arr = grid.get(packCell(gx0 + ox, gz0 + oz));
@@ -251,48 +221,64 @@ export function createRoadCorridorIndex(roads, opts = {}) {
           if (excludeService && s.cls === 'service') continue;
           if (includeIds && !includeIds.has(s.id)) continue;
           if (excludeIds && excludeIds.has(s.id)) continue;
-
-          const res = pointToSeg(x, z, s.ax, s.az, s.bx, s.bz);
-          const dist = Math.sqrt(res.d2);
+          const ax = s.ax, az = s.az, dx = s.bx - ax, dz = s.bz - az;
+          const l2 = dx * dx + dz * dz;
+          let t = 0;
+          if (l2 > 1e-9) {
+            t = ((x - ax) * dx + (z - az) * dz) / l2;
+            if (t < 0) t = 0;
+            else if (t > 1) t = 1;
+          }
+          const qx = ax + dx * t, qz = az + dz * t, rx = x - qx, rz = z - qz;
+          const dist = Math.sqrt(rx * rx + rz * rz);
           const edgeClearance = dist - s.hw;
           if (edgeClearance < bestClear && edgeClearance <= maxDist) {
             bestClear = edgeClearance;
-            const nx = dist > 1e-6 ? (x - res.qx) / dist : -res.tz;
-            const nz = dist > 1e-6 ? (z - res.qz) / dist : res.tx;
-            bestHit = {
-              dist,
-              edgeClearance,
-              roadId: s.id,
-              cls: s.cls,
-              hw: s.hw,
-              isDrive: s.isDrive,
-              isHighway: s.isHighway,
-              isArterial: s.isArterial,
-              projX: res.qx,
-              projZ: res.qz,
-              tx: res.tx,
-              tz: res.tz,
-              nx,
-              nz,
-            };
+            const len = Math.sqrt(l2) || 1;
+            _hSeg = s; _hDist = dist; _hQx = qx; _hQz = qz; _hTx = dx / len; _hTz = dz / len;
           }
         }
       }
     }
-    return bestHit;
+    return bestClear;
   }
 
-  function minGroundEdgeClearance(x, z, qOpts = {}) {
-    const hit = queryGroundRoad(x, z, qOpts);
-    return hit ? hit.edgeClearance : Infinity;
+  function queryGroundRoad(x, z, qOpts) {
+    const o = qOpts || _NO_OPTS;
+    const maxDist = o.maxDist ?? 24.0;
+    const bestClear = _bestGroundClear(x, z, maxDist, o.driveOnly !== false, !!o.highwayOnly, !!o.arterialOnly,
+      !!o.excludeService, o.includeIds || null, o.excludeIds || null);
+    const s = _hSeg;
+    if (!s) return null;
+    const dist = _hDist;
+    return {
+      dist,
+      edgeClearance: bestClear,
+      roadId: s.id,
+      cls: s.cls,
+      hw: s.hw,
+      isDrive: s.isDrive,
+      isHighway: s.isHighway,
+      isArterial: s.isArterial,
+      projX: _hQx,
+      projZ: _hQz,
+      tx: _hTx,
+      tz: _hTz,
+      nx: dist > 1e-6 ? (x - _hQx) / dist : -_hTz,
+      nz: dist > 1e-6 ? (z - _hQz) / dist : _hTx,
+    };
   }
 
-  function isOnGroundCarriageway(x, z, pad = 0.0, qOpts = {}) {
-    const hit = queryGroundRoad(x, z, {
-      ...qOpts,
-      maxDist: Math.max(pad + 2.0, qOpts.maxDist ?? 16.0),
-    });
-    return hit !== null && hit.edgeClearance < pad;
+  function minGroundEdgeClearance(x, z, qOpts) {
+    const o = qOpts || _NO_OPTS;
+    return _bestGroundClear(x, z, o.maxDist ?? 24.0, o.driveOnly !== false, !!o.highwayOnly, !!o.arterialOnly,
+      !!o.excludeService, o.includeIds || null, o.excludeIds || null);
+  }
+
+  function isOnGroundCarriageway(x, z, pad = 0.0, qOpts) {
+    const o = qOpts || _NO_OPTS;
+    return _bestGroundClear(x, z, Math.max(pad + 2.0, o.maxDist ?? 16.0), o.driveOnly !== false, !!o.highwayOnly,
+      !!o.arterialOnly, !!o.excludeService, o.includeIds || null, o.excludeIds || null) < pad;
   }
 
   /**

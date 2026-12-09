@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beginBoot, releaseBoot, resetBootGuard, BOOT_GUARD_KEY, BOOT_GUARD_WINDOW_MS, createBootLog, readBootLog } from '../src/core/boot-guard.js';
+import { beginBoot, releaseBoot, resetBootGuard, BOOT_GUARD_KEY, BOOT_GUARD_WINDOW_MS, createBootLog, readBootLog, crashGuardApplies } from '../src/core/boot-guard.js';
 
 const mem = () => {
   const m = new Map();
@@ -72,4 +72,29 @@ test('boot log persists the last step of a killed boot and keeps only 8 boots', 
   assert.equal(all[0].t, 3);
   s.setItem('jaksim_boot_log', '{oops');
   assert.deepEqual(readBootLog(s), []);
+});
+
+test('crash guard runs only on phones and tablets, never on desktop', () => {
+  const desk = [
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15', 'MacIntel', 0],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'MacIntel', 0],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Win32', 10],
+    ['Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0', 'Linux x86_64', 0],
+  ];
+  for (const [ua, platform, maxTouchPoints] of desk) assert.equal(crashGuardApplies({ ua, platform, maxTouchPoints }), false, ua);
+  const mob = [
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', 'iPhone', 5],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15', 'MacIntel', 5],
+    ['Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36', 'Linux armv8l', 5],
+  ];
+  for (const [ua, platform, maxTouchPoints] of mob) assert.equal(crashGuardApplies({ ua, platform, maxTouchPoints }), true, ua);
+});
+
+test('a reload right after hydration is a pagehide release, not a crash', () => {
+  const s = mem();
+  assert.equal(beginBoot(s, 0).action, 'boot');
+  releaseBoot(s, 5000);
+  assert.equal(beginBoot(s, 6000).action, 'boot');
+  releaseBoot(s, 7000);
+  assert.equal(beginBoot(s, 8000).action, 'boot');
 });

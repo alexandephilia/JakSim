@@ -3,6 +3,12 @@
    hydration, and also clears it on pagehide so manual reloads and navigations are not counted as crashes. */
 
 export const BOOT_GUARD_KEY = 'jaksim_boot_guard';
+
+/** Only phones and tablets get killed silently and reloaded into the same boot. Desktop browsers show their own
+    crash page and never auto-reload, so on desktop the guard must not count, redirect or stop anything. */
+export function crashGuardApplies({ ua = '', platform = '', maxTouchPoints = 0 } = {}) {
+  return /iPhone|iPad|iPod|Android/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+}
 export const BOOT_GUARD_WINDOW_MS = 10 * 60 * 1000;
 
 const read = (storage, now) => {
