@@ -97,14 +97,15 @@ export const SUDIRMAN_BENHIL_PRECINCT_CURATION = Object.freeze({
   },
 });
 
-/* Tight no-tree rectangles protecting plazas, fountains, tensile pavilions & parking lanes */
+/* Tight no-tree rectangles protecting plazas, fountains, tensile pavilions & parking lanes.
+   Order is [x0, x1, z0, z1] like every CUSTOM_NO_TREE_RECTS consumer (tests/no-tree-rects.test.mjs). */
 export const SUDIRMAN_BENHIL_NO_TREE_RECTS = Object.freeze([
-  [-1052, 3622, -1012, 3654], // Sampoerna circular arrival fountain roundabout
-  [-1042, 3578, -1006, 3606], // Kopi SSS white tensile garden pavilion
-  [-1108, 3440, -1066, 3476], // Intiland front flagpole arrival plaza
-  [-1364, 3648, -1312, 3682], // Jakarta Mori Sudirman porte-cochere & granite monument
-  [-1204, 3758, -1148, 3798], // Plaza Sentral / AIA SPKLU parking courtyard lanes
-  [-1530, 3668, -1488, 3700], // BRI Park central ceremonial walkway
+  [-1052, -1012, 3622, 3654], // Sampoerna circular arrival fountain roundabout
+  [-1042, -1006, 3578, 3606], // Kopi SSS white tensile garden pavilion
+  [-1108, -1066, 3440, 3476], // Intiland front flagpole arrival plaza
+  [-1364, -1312, 3648, 3682], // Jakarta Mori Sudirman porte-cochere & granite monument
+  [-1204, -1148, 3758, 3798], // Plaza Sentral / AIA SPKLU parking courtyard lanes
+  [-1530, -1488, 3668, 3700], // BRI Park central ceremonial walkway
 ]);
 
 /* Curated 3-layer tropical vegetation (filtered at runtime against ROADS & tree-clearance.js!)
