@@ -32,6 +32,35 @@ const downsampleRgbaCpu = (src, maxDim = 512) => {
 };
 const cpuEnvCopy = downsampleRgbaCpu(preEnv, ctx.CFG?.mobileLite ? 256 : 512);
 const cpuDemCopy = downsampleRgbaCpu(preTerrainDem, ctx.CFG?.mobileLite ? 256 : 512);
+const extractCarveChannel = (src, maxDim = 2560) => {
+  if (!src?.data || !(src.w > 0) || !(src.h > 0)) return null;
+  const sw = src.w, sh = src.h, s = src.data;
+  if (sw <= maxDim && sh <= maxDim) {
+    const out = new Uint8Array(sw * sh);
+    for (let i = 0, o = 2; i < out.length; i++, o += 4) out[i] = s[o];
+    return { w: sw, h: sh, data: out };
+  }
+  const scale = maxDim / Math.max(sw, sh);
+  const nw = Math.max(16, Math.round(sw * scale));
+  const nh = Math.max(16, Math.round(sh * scale));
+  const out = new Uint8Array(nw * nh);
+  for (let y = 0; y < nh; y++) {
+    const sy0 = Math.floor((y * sh) / nh), sy1 = Math.max(sy0 + 1, Math.ceil(((y + 1) * sh) / nh));
+    for (let x = 0; x < nw; x++) {
+      const sx0 = Math.floor((x * sw) / nw), sx1 = Math.max(sx0 + 1, Math.ceil(((x + 1) * sw) / nw));
+      let mx = 0;
+      for (let sy = sy0; sy < sy1 && sy < sh; sy++) {
+        for (let sx = sx0; sx < sx1 && sx < sw; sx++) {
+          const v = s[(sy * sw + sx) * 4 + 2];
+          if (v > mx) mx = v;
+        }
+      }
+      out[y * nw + x] = mx;
+    }
+  }
+  return { w: nw, h: nh, data: out };
+};
+const cpuCarveMap = extractCarveChannel(preTerrainDem, ctx.CFG?.mobileLite ? 1024 : 2560);
 if (preEnv?.data && preEnv.w > 0 && preEnv.h > 0 && ctx.U?.uEnvSdfTex) {
   const _mLite = !!ctx.CFG?.mobileLite;
   const envTex = new THREE.DataTexture(preEnv.data, preEnv.w, preEnv.h, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -124,6 +153,31 @@ const terrain = (() => {
     [-1415, 1110, -1055, 1360], // Thamrin City superblock & Jl. H.M. Saleh Ishak / Office Park arrival aprons (strictly west of Waduk Melati & Saluran Cideng!)
     [-1220, 2000, -255, 3190], // Sudirman Mid-Corridor (Kota BNI South, Menara Astra, MidPlaza, CityWalk, Sahid, Indofood, The Peak & Sudirman Park; hydro carve preserved!)
   ];
+  const R_CELL = 48, riverGrid = new Map();
+  const s01KG = (e0, e1, v) => { const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  const kgWidthAtZ = (z) => 18.0 - 5.6 * s01KG(-1105, -1068, z) * (1 - s01KG(-728, -688, z));
+  for (let i = 0; i < (REC.w?.length || 0); i++) {
+    const wr = REC.w[i];
+    if (!wr || !wr.p || wr.p.length < 4 || wr.id === 'w330572240' || (wr.w || 0) < 4.5) continue;
+    const isKG = wr.id === 'w28931504';
+    const wp = pts2(wr.p);
+    for (let k = 0; k < wp.length - 1; k++) {
+      const a = wp[k], b = wp[k + 1];
+      const hw = (isKG ? kgWidthAtZ((a[1] + b[1]) * 0.5) : wr.w) * 0.5;
+      const pad = hw + 4.2;
+      const gx0 = Math.floor((Math.min(a[0], b[0]) - pad) / R_CELL);
+      const gx1 = Math.floor((Math.max(a[0], b[0]) + pad) / R_CELL);
+      const gz0 = Math.floor((Math.min(a[1], b[1]) - pad) / R_CELL);
+      const gz1 = Math.floor((Math.max(a[1], b[1]) + pad) / R_CELL);
+      const seg = [a[0], a[1], b[0], b[1], hw];
+      for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+        const key = gx + ',' + gz;
+        let arr = riverGrid.get(key);
+        if (!arr) { arr = []; riverGrid.set(key, arr); }
+        arr.push(seg);
+      }
+    }
+  }
   const qsTerrain = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('terrain') : null;
   const mode = (qsTerrain === 'flat' || qsTerrain === 'dem' || qsTerrain === 'diorama') ? qsTerrain : 'diorama';
   return createTerrainEngine({
@@ -134,6 +188,9 @@ const terrain = (() => {
       monasASL: preTerrainDem.extra.monasASL,
     } : null,
     terrainTex: cpuDemCopy || null,
+    carveMap: cpuCarveMap || null,
+    riverGrid,
+    riverCell: R_CELL,
     envSdf: cpuEnvCopy || null,
     bGrid,
     bCell: B_CELL,
@@ -773,7 +830,8 @@ function subdividedFlatPoly(rings, yOff, id, wType = 0, wExtra = 0) {
   }
   let touchesCarve = false;
   if (terrain.mode !== 'flat') {
-    for (let i = 0; i < verts.length; i++) {
+    if (terrain.hasRiverInBox?.(px0 - 6, pz0 - 6, px1 + 6, pz1 + 6)) touchesCarve = true;
+    for (let i = 0; i < verts.length && !touchesCarve; i++) {
       if (terrain.getHydroCarve(verts[i][0], verts[i][2]) < -0.02) { touchesCarve = true; break; }
     }
     if (!touchesCarve) {
@@ -786,9 +844,9 @@ function subdividedFlatPoly(rings, yOff, id, wType = 0, wExtra = 0) {
       }
     }
   }
-  const targetEdge = touchesCarve ? 7.0 : 26.0;
-  const maxPasses = touchesCarve ? 5 : 4;
-  const maxTris = touchesCarve ? 6500 : 5500;
+  const targetEdge = touchesCarve ? 4.8 : 26.0;
+  const maxPasses = touchesCarve ? 6 : 4;
+  const maxTris = touchesCarve ? 8500 : 5500;
   let tris = idx0;
   for (let pass = 0; pass < maxPasses; pass++) {
     let maxEdge2 = 0;
@@ -949,26 +1007,30 @@ const slabDepth = 26;
   });
   const baseGroundMat = groundMat(0);
   const EPS_N = 2.0;
-  /* Adaptif per chunk 420m: N_SUB=64 (6.56m) untuk chunk berkanal/waduk terukir, N_SUB=32 (13.1m) untuk taman berkontur, N_SUB=16 (26.25m) untuk blok padat datar! */
+  /* Adaptif per chunk 420m: N_SUB=96 (4.38m) untuk chunk berkanal/waduk terukir, N_SUB=32 (13.1m) untuk taman berkontur, N_SUB=16 (26.25m) untuk blok padat datar! */
   const pickChunkSub = (x0, x1, z0, z1) => {
     const mLite = !!ctx.CFG?.mobileLite;
     if (terrain.mode === 'flat') return mLite ? 8 : 16;
-    let hasCarve = false, hasRelief = false;
-    const S = 10, pad = 16;
+    const pad = 16;
     const px0 = x0 - pad, px1 = x1 + pad, pz0 = z0 - pad, pz1 = z1 + pad;
-    for (let j = 0; j <= S; j++) {
-      const wz = pz0 + (pz1 - pz0) * (j / S);
-      for (let i = 0; i <= S; i++) {
-        const wx = px0 + (px1 - px0) * (i / S);
-        const cv = terrain.getHydroCarve(wx, wz);
-        if (cv < -0.05) { hasCarve = true; break; }
-        if (!hasRelief && Math.abs(terrainH(wx, wz)) > 0.04) hasRelief = true;
+    let hasCarve = !!terrain.hasRiverInBox?.(px0, pz0, px1, pz1);
+    let hasRelief = false;
+    if (!hasCarve) {
+      const S = 14;
+      for (let j = 0; j <= S; j++) {
+        const wz = pz0 + (pz1 - pz0) * (j / S);
+        for (let i = 0; i <= S; i++) {
+          const wx = px0 + (px1 - px0) * (i / S);
+          const cv = terrain.getHydroCarve(wx, wz);
+          if (cv < -0.05) { hasCarve = true; break; }
+          if (!hasRelief && Math.abs(terrainH(wx, wz)) > 0.04) hasRelief = true;
+        }
+        if (hasCarve) break;
       }
-      if (hasCarve) break;
     }
     return mLite
-      ? (hasCarve ? 56 : (hasRelief ? 20 : 10))
-      : (hasCarve ? 72 : (hasRelief ? 32 : 16));
+      ? (hasCarve ? 64 : (hasRelief ? 20 : 10))
+      : (hasCarve ? 96 : (hasRelief ? 32 : 16));
   };
   for (let x0 = SX0; x0 < SX1; x0 += GND_CH) {
     const x1 = Math.min(SX1, x0 + GND_CH);
@@ -981,7 +1043,8 @@ const slabDepth = 26;
       }
       if (hitHoles.length) {
         const chunkOuter = [[x0, z0], [x0, z1], [x1, z1], [x1, z0]];
-        const gHole = flatPoly([chunkOuter, ...hitHoles], 0, -1);
+        const hasRivInHoleChunk = terrain.mode !== 'flat' && !!terrain.hasRiverInBox?.(x0 - 12, z0 - 12, x1 + 12, z1 + 12);
+        const gHole = hasRivInHoleChunk ? subdividedFlatPoly([chunkOuter, ...hitHoles], 0, -1) : flatPoly([chunkOuter, ...hitHoles], 0, -1);
         quantizeMobileGeometry(gHole, { dropMeta: true });
         attachCpuDropOnUpload(gHole, false);
         const m = new THREE.Mesh(gHole, baseGroundMat);
@@ -1317,15 +1380,23 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     if (a.r.id === 'w692558957') a.rings.customCoping = 1;
     WATERP.push(a.rings); NON_GREEN.push(a.rings);
   }
+  /* Suppress OSM 2nd-floor over-track parking slabs tagged as ground-level 'pa' at Stasiun BNI City (clipped directly across KRL tracks!). */
+  const RAIL_OVERLAP_PA_IDS = new Set(['w1554283719', 'w1554283720']);
   for (const r of REC.a) {
-    if (r.t === 'wa') continue;
+    if (r.t === 'wa' || RAIL_OVERLAP_PA_IDS.has(r.id)) continue;
     const rings = orient(r.r.map(pts2)), id = addFeat('a', r, centroid(rings[0]), 4);
     let [k] = AREA_KIND[r.t] || [1, 0.08], y = ADEPTH.get(r) ?? 0.08;
     /* 'pf' (platform) hanya peron bila dekat rel (≤ 25 m dari garis rel OSM). Di Taman Monas & plaza, tag yang sama dipakai untuk pelataran pejalan
        kaki → dulu jadi pelat beige 0,9 m dengan bayangan tajam di tengah taman. Di luar rel: paving rata tanah (seperti 'pv') */
     if (r.t === 'pf') { const c0 = centroid(rings[0]); let nearRail = false; for (const l of REC.l) { const P = l.p; for (let i = 0; i + 1 < P.length && !nearRail; i += 2) if (Math.hypot(P[i] * Qd - c0[0], P[i + 1] * Qd - c0[1]) < 25 + Math.sqrt(Math.abs(areaR(rings[0]))) / 2) nearRail = true; if (nearRail) break; } if (!nearRail) { k = 3; r.t = 'pv'; } else y = 0.9; }
     if (r.t === 'pf') { const gb = new GB(); gb.meta = [id, 0, -1, 0]; gb.prism(rings, 0.2, y, 3, 1, 3); (B.pfw ||= new Buckets()).add('x', gb.build()); }
-    const areaGeo = (terrain.mode !== 'flat' && (k === 1 || k === 9 || k === 7))
+    let touchesRiver = false;
+    if (terrain.mode !== 'flat' && k !== 1 && k !== 9 && k !== 7) {
+      let ax0 = 1e9, ax1 = -1e9, az0 = 1e9, az1 = -1e9;
+      for (const [px, pz] of rings[0]) { if (px < ax0) ax0 = px; if (px > ax1) ax1 = px; if (pz < az0) az0 = pz; if (pz > az1) az1 = pz; }
+      touchesRiver = !!terrain.hasRiverInBox?.(ax0, az0, ax1, az1);
+    }
+    const areaGeo = (terrain.mode !== 'flat' && (k === 1 || k === 9 || k === 7 || touchesRiver))
       ? subdividedFlatPoly(rings, y, id)
       : flatPoly(rings, y, id);
     const isDedicatedGnd = k === 0 || k === 1 || k === 2 || k === 9;

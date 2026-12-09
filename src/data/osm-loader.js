@@ -40,6 +40,188 @@ async function fetchOsmOffThread(url, skipWorkerClone = false) {
   return JSON.parse(text);
 }
 
+function ptSegDist(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+  if (l2 < 1e-9) return Math.hypot(px - ax, pz - az);
+  let t = ((px - ax) * dx + (pz - az) * dz) / l2;
+  if (t < 0) t = 0; else if (t > 1) t = 1;
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+}
+
+function ptInRingSimple(px, pz, ring, Qd) {
+  let inside = false;
+  const n = ring.length >> 1;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = ring[i * 2] * Qd, zi = ring[i * 2 + 1] * Qd;
+    const xj = ring[j * 2] * Qd, zj = ring[j * 2 + 1] * Qd;
+    if (((zi > pz) !== (zj > pz)) && (px < ((xj - xi) * (pz - zi)) / (zj - zi || 1e-9) + xi)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * Filter ML-extracted Overture gap-fill buildings against real OSM rails, roads, open rivers,
+ * existing OSM buildings, and razor-thin wall/platform sliver artifacts (e.g. ov_5ab667eafb).
+ */
+export function filterOvertureGapfill(buildings, REC, Qd) {
+  const CELL = 48;
+  const addSeg = (grid, ax, az, bx, bz, pad, rec) => {
+    const x0 = Math.floor((Math.min(ax, bx) - pad) / CELL), x1 = Math.floor((Math.max(ax, bx) + pad) / CELL);
+    const z0 = Math.floor((Math.min(az, bz) - pad) / CELL), z1 = Math.floor((Math.max(az, bz) + pad) / CELL);
+    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+      const k = gx + ',' + gz;
+      let arr = grid.get(k); if (!arr) { arr = []; grid.set(k, arr); }
+      arr.push(rec);
+    }
+  };
+  const railGrid = new Map(), roadGrid = new Map(), waterGrid = new Map(), osmBGrid = new Map();
+  for (const rl of (REC.l || [])) {
+    if (!rl.p || rl.p.length < 4 || (rl.y || 0) > 3.5) continue;
+    for (let i = 0; i < rl.p.length - 2; i += 2) {
+      const ax = rl.p[i] * Qd, az = rl.p[i + 1] * Qd, bx = rl.p[i + 2] * Qd, bz = rl.p[i + 3] * Qd;
+      addSeg(railGrid, ax, az, bx, bz, 6.0, [ax, az, bx, bz]);
+    }
+  }
+  const CARRIAGEWAY_RE = /^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|busway)/;
+  for (const rd of (REC.r || [])) {
+    if (!rd.p || rd.p.length < 4 || rd.y || !CARRIAGEWAY_RE.test(rd.c || '')) continue;
+    const hw = Math.max(2.0, (rd.w || 5) * 0.5);
+    for (let i = 0; i < rd.p.length - 2; i += 2) {
+      const ax = rd.p[i] * Qd, az = rd.p[i + 1] * Qd, bx = rd.p[i + 2] * Qd, bz = rd.p[i + 3] * Qd;
+      addSeg(roadGrid, ax, az, bx, bz, hw + 1.5, [ax, az, bx, bz, hw]);
+    }
+  }
+  for (const w of (REC.w || [])) {
+    if (!w.p || w.p.length < 4 || (w.w || 0) < 4.5) continue;
+    const hw = w.w * 0.5 + 1.5;
+    for (let i = 0; i < w.p.length - 2; i += 2) {
+      const ax = w.p[i] * Qd, az = w.p[i + 1] * Qd, bx = w.p[i + 2] * Qd, bz = w.p[i + 3] * Qd;
+      addSeg(waterGrid, ax, az, bx, bz, hw + 1.0, [ax, az, bx, bz, hw]);
+    }
+  }
+  for (const b of (REC.b || [])) {
+    const rg = b.r?.[0];
+    if (!rg || rg.length < 6) continue;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < rg.length; i += 2) {
+      const x = rg[i] * Qd, z = rg[i + 1] * Qd;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
+    }
+    const rec = [x0, z0, x1, z1, rg];
+    const gx0 = Math.floor(x0 / CELL), gx1 = Math.floor(x1 / CELL);
+    const gz0 = Math.floor(z0 / CELL), gz1 = Math.floor(z1 / CELL);
+    for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+      const k = gx + ',' + gz;
+      let arr = osmBGrid.get(k); if (!arr) { arr = []; osmBGrid.set(k, arr); }
+      arr.push(rec);
+    }
+  }
+  const waterPolys = [];
+  for (const a of (REC.a || [])) {
+    if (a.t !== 'wa' || !a.r?.[0] || a.r[0].length < 6) continue;
+    const rg = a.r[0];
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < rg.length; i += 2) {
+      const x = rg[i] * Qd, z = rg[i + 1] * Qd;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
+    }
+    waterPolys.push([x0, z0, x1, z1, rg]);
+  }
+
+  const kept = [];
+  const dropped = { sliver: 0, rail: 0, road: 0, water: 0, osmOverlap: 0, bespokeCompound: 0 };
+  const BESPOKE_COMPOUND_EXCL = [
+    [-1620, -1550, 1878, 1934], // PAM Jaya Pejompongan East clarifiers & settling basin
+    [-2642, -2464, 1888, 1982], // PAM Jaya Pejompongan IPA I basins & clarifiers
+  ];
+  for (let i = 0; i < buildings.length; i++) {
+    const gb = buildings[i];
+    const rg = gb?.r?.[0];
+    if (!gb || !gb.id || !rg || rg.length < 6) continue;
+    const n = rg.length >> 1;
+    let cx = 0, cz = 0, area = 0, perim = 0;
+    for (let j = 0; j < n; j++) {
+      const px = rg[j * 2] * Qd, pz = rg[j * 2 + 1] * Qd;
+      const nx = rg[((j + 1) % n) * 2] * Qd, nz = rg[((j + 1) % n) * 2 + 1] * Qd;
+      cx += px; cz += pz;
+      area += px * nz - nx * pz;
+      perim += Math.hypot(nx - px, nz - pz);
+    }
+    cx /= n; cz /= n; area = Math.abs(area) * 0.5;
+    let inCompound = false;
+    for (let c = 0; c < BESPOKE_COMPOUND_EXCL.length; c++) {
+      const e = BESPOKE_COMPOUND_EXCL[c];
+      if (cx >= e[0] && cx <= e[1] && cz >= e[2] && cz <= e[3]) { inCompound = true; break; }
+    }
+    if (inCompound) { dropped.bespokeCompound++; continue; }
+    const effW = perim > 0 ? (2 * area) / perim : 0;
+    const effL = Math.max(0, perim * 0.5 - effW);
+    if ((effW < 2.5 && effL / Math.max(0.2, effW) > 4.5) || (effW < 1.9 && perim > 28)) {
+      dropped.sliver++; continue;
+    }
+
+    const ck = Math.floor(cx / CELL) + ',' + Math.floor(cz / CELL);
+    // 1. Ground rail clearance (centroid < 4.8m or any vertex < 3.4m)
+    let bad = false;
+    const rArr = railGrid.get(ck);
+    if (rArr) {
+      for (let k = 0; k < rArr.length && !bad; k++) {
+        const s = rArr[k];
+        if (ptSegDist(cx, cz, s[0], s[1], s[2], s[3]) < 4.8) { bad = true; break; }
+        for (let j = 0; j < n; j++) {
+          if (ptSegDist(rg[j * 2] * Qd, rg[j * 2 + 1] * Qd, s[0], s[1], s[2], s[3]) < 3.4) { bad = true; break; }
+        }
+      }
+    }
+    if (bad) { dropped.rail++; continue; }
+
+    // 2. Ground road carriageway overlap
+    const rdArr = roadGrid.get(ck);
+    if (rdArr) {
+      for (let k = 0; k < rdArr.length && !bad; k++) {
+        const s = rdArr[k];
+        if (ptSegDist(cx, cz, s[0], s[1], s[2], s[3]) < s[4] + 0.5) { bad = true; break; }
+      }
+    }
+    if (bad) { dropped.road++; continue; }
+
+    // 3. Open river/canal or water polygon overlap
+    const wArr = waterGrid.get(ck);
+    if (wArr) {
+      for (let k = 0; k < wArr.length && !bad; k++) {
+        const s = wArr[k];
+        if (ptSegDist(cx, cz, s[0], s[1], s[2], s[3]) < s[4]) { bad = true; break; }
+      }
+    }
+    if (!bad) {
+      for (let k = 0; k < waterPolys.length; k++) {
+        const wp = waterPolys[k];
+        if (cx >= wp[0] && cx <= wp[2] && cz >= wp[1] && cz <= wp[3] && ptInRingSimple(cx, cz, wp[4], Qd)) {
+          bad = true; break;
+        }
+      }
+    }
+    if (bad) { dropped.water++; continue; }
+
+    // 4. Existing OSM building overlap (centroid inside an existing OSM footprint)
+    const obArr = osmBGrid.get(ck);
+    if (obArr) {
+      for (let k = 0; k < obArr.length; k++) {
+        const ob = obArr[k];
+        if (cx >= ob[0] && cx <= ob[2] && cz >= ob[1] && cz <= ob[3] && ptInRingSimple(cx, cz, ob[4], Qd)) {
+          bad = true; break;
+        }
+      }
+    }
+    if (bad) { dropped.osmOverlap++; continue; }
+
+    kept.push(gb);
+  }
+  return { kept, dropped };
+}
+
 export async function initOsmData(ctx) {
   const { $, CFG, LMAP, loaderSet, tick0 } = ctx;
   loaderSet('Memuat data OSM…', 0.05);
@@ -230,21 +412,25 @@ function loop(){if(!on)return;const t=performance.now()/1000;
   {
     const DROP_R = new Set(['w31297173']);
     REC.r = REC.r.filter(r => !DROP_R.has(r.id));
+    /* Suppress OSM 2nd-floor over-track parking polygons tagged as ground 'pa' at Stasiun BNI City so neither ground.js nor street-furniture.js paints slabs/stripes across KRL tracks or grass! */
+    const DROP_A = new Set(['w1554283719', 'w1554283720']);
+    REC.a = REC.a.filter(a => !DROP_A.has(a.id));
   }
 
   // Merge non-overlapping Overture Maps real-world building gap-fill sidecar (Google Open Buildings + Microsoft ML + newer OSM)
   if (Array.isArray(gapfillData?.buildings) && gapfillData.buildings.length) {
     const existingIds = new Set();
     for (let i = 0; i < REC.b.length; i++) existingIds.add(REC.b[i].id);
+    const { kept, dropped } = filterOvertureGapfill(gapfillData.buildings, REC, Qd);
     let added = 0;
-    for (let i = 0; i < gapfillData.buildings.length; i++) {
-      const gb = gapfillData.buildings[i];
-      if (!gb || !gb.id || existingIds.has(gb.id)) continue;
+    for (let i = 0; i < kept.length; i++) {
+      const gb = kept[i];
+      if (existingIds.has(gb.id)) continue;
       existingIds.add(gb.id);
       REC.b.push(gb);
       added++;
     }
-    window.__overtureGapfill = { count: added, meta: gapfillData.meta || null };
+    window.__overtureGapfill = { count: added, dropped, meta: gapfillData.meta || null };
   }
 
   applyMonasParkPlan(REC, Qd);

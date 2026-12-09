@@ -11,6 +11,7 @@ import {
   computeRailClearanceRadius,
   signedDistToPolygonWithHoles,
   resolveTreeBuildingClearance,
+  createWaterPolyGuard,
 } from './tree-clearance.js';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { parcelApronStrips, privateClearOf } from '../arch/parcel-apron.js';
@@ -753,7 +754,9 @@ const WATER_CELL = 24, WATER_SEG_H = new Map();
     }
   }
 }
+const isInWaterPoly = createWaterPolyGuard(WATERP, 64, 6.0, inRing);
 const isInOpenWater = (x, z, pad = 0.85) => {
+  if (isInWaterPoly(x, z, pad)) return true;
   const gx = Math.floor(x / WATER_CELL), gz = Math.floor(z / WATER_CELL);
   for (let ox = -1; ox <= 1; ox++) {
     for (let oz = -1; oz <= 1; oz++) {
@@ -861,7 +864,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
       const u = isFrontYard ? l * uPref : l * (0.25 + 0.5 * hj(a[0], b[1]));
       const o = isFrontYard ? Math.min(3.2, 2.0 + hj(b[0], a[1]) * 1.2) : (2.2 + hj(b[0], a[1]) * 2.0);
       const x = a[0] + t[0] * u + n[0] * o, z = a[1] + t[1] * u + n[1] * o;
-      if (nearT(x, z) || inB(x, z) || onR(x, z)) continue;
+      if (nearT(x, z) || inB(x, z) || onR(x, z) || isInOpenWater(x, z, 1.10)) continue;
       const q = hj(x * 0.9, z * 1.1);
       // Compact species for tight kampung lots; rich ornamental/shade mix for elite villas!
       const sp = B.typ === 'kampung'
@@ -988,7 +991,7 @@ _vpM('spatialHashes', _vpt); _vpt = performance.now();
       if (nJs >= CAP_JS) return false;
       if (x < SX0 + 10 || x > SX1 - 10 || z < 2380 || z > SZ1 - 10) return false;
       if (!skipNear && nearT(x, z)) return false;
-      if (inB(x, z, 1.4) || onR(x, z)) return false;
+      if (inB(x, z, 1.4) || onR(x, z) || isInOpenWater(x, z, 1.10)) return false;
       const ed = window.__elevDeckAt?.(x, z, 2.8);
       if (ed && ed.deckY < minDeckY) return false;
       TREES.push([x, z, sp, src]);
@@ -1726,13 +1729,6 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
       'w493606860', 'w493606859', 'w494047083', // Kanal Banjir Barat utama (Selatan -> Jembatan Tomang -> Utara)
       'w493599490', 'w493607875', 'w493607874', 'w496040946', // Cabang Kali Duri / Jl. Tanjung Selor
     ]);
-    const inAnyWaterPoly = (px, pz) => {
-      for (let i = 0; i < WATERP.length; i++) {
-        const rg = WATERP[i][0];
-        if (rg && inRing(px, pz, rg)) return true;
-      }
-      return false;
-    };
     const bkbSpPool = [0, 1, 7, 11, 6, 0, 1, 13, 3, 7, 4, 11];
     for (const wr of REC.w) {
       if (!BKB_WIDS.has(wr.id)) continue;
@@ -1751,7 +1747,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
             const px = wx + tz * sd * lat + tx * (hj(wz + ci * 7, wx) - 0.5) * 1.9;
             const pz = wz - tx * sd * lat + tz * (hj(wx + ci * 11, wz) - 0.5) * 1.9;
             if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) continue;
-            if (inAnyWaterPoly(px, pz) || hit(px, pz, ci === 0 ? 1.55 : 2.15)) continue;
+            if (isInOpenWater(px, pz, 1.10) || hit(px, pz, ci === 0 ? 1.55 : 2.15)) continue;
             if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.0)) continue;
             if (Math.hypot(px + 2461.3, pz + 1104.0) < 11.5) continue; // bebas Rumah Pompa Flyover Tomang
             const rH = hj(px * 1.17 + ci * 3.1, pz * 0.89);
@@ -1913,6 +1909,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
       const scGpu0 = computeTreeInstanceScale(0, hj(px, pz), sc || 1.0, isMonasZone(px, pz));
       const effCr0 = effectiveCrownRadius(spC0, scGpu0);
       const treeH0 = effectiveTreeHeight(spC0, scGpu0);
+      if (isInOpenWater(px, pz, 0.90)) continue;
       if (hitRailOnly(px, pz, effCr0, treeH0)) continue;
       if (rPad > 0 && hit(px, pz, Math.max(rPad, effCr0), treeH0)) continue;
       if (window.__elevDeckAt && window.__elevDeckAt(px, pz, 4.2)) continue;
@@ -2049,6 +2046,8 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
     const clean = [];
     for (const t of TREES) {
       const [x, z, sp, src, shr, prot] = t;
+      const isRoofTree = Number.isFinite(t[6]) && t[6] > 1.0;
+      if (!isRoofTree && isInOpenWater(x, z, 0.90)) { finalDrop++; continue; }
       const inM = isMonasZone(x, z);
       const hAge = hj(x, z);
       const sc = computeTreeInstanceScale(src, hAge, shr, inM);
@@ -2099,6 +2098,9 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
           (x > -4188 && x < -4168 && z > -1614 && z < -1590);   // UNTAR M <-> P central double-deck skybridge clear span
         if (dropGrogolCampus) { finalDrop++; continue; }
       }
+      if ((x > -1620 && x < -1550 && z > 1878 && z < 1934) || (x > -2642 && x < -2464 && z > 1888 && z < 1982)) {
+        finalDrop++; continue; // PAM Jaya Pejompongan IPA I & East water clarifiers / settling basins (ZERO trees inside water tanks!)
+      }
       if (x > -372 && x < 285 && z > -330 && z < -90) {
         const dropMerdekaCivic =
           (x > -328 && x < -266 && z > -315 && z < -286) || // Menara Danareksa NW/North arrival court, sweeping copper wave canopy & fountain
@@ -2143,7 +2145,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
         const crN = CR[curSp] * scN;
         const effN = effectiveCrownRadius(curSp, scN);
         const treeHN = effectiveTreeHeight(curSp, scN);
-        if (!worstBld(nx, nz, crN, effN) && !hit(nx, nz, effN, treeHN) && !inSultanClear(nx, nz, crN * 0.72 + 0.8) && !inSemanggiOrMrtClear(nx, nz, crN * 0.62 + 0.6)) {
+        if (!worstBld(nx, nz, crN, effN) && !hit(nx, nz, effN, treeHN) && !isInOpenWater(nx, nz, 0.90) && !inSultanClear(nx, nz, crN * 0.72 + 0.8) && !inSemanggiOrMrtClear(nx, nz, crN * 0.62 + 0.6)) {
           t[0] = nx; t[1] = nz; finalPush++; clean.push(t); continue;
         }
       }
@@ -2463,9 +2465,17 @@ let _stage1TreesDone = false;
         let dirty = false;
         for (let i = 0; i < arr.length; i++) {
           const t = arr[i];
-          if (!t || t[5] === 2) continue;
+          if (!t) continue;
           if (ma.array[i * 16] === 0 && ma.array[i * 16 + 5] === 0) continue;
           const x = t[0], z = t[1];
+          const isRoofT = Number.isFinite(t[6]) && t[6] > 1.0;
+          if (!isRoofT && isInOpenWater(x, z, 0.90)) {
+            im.setMatrixAt(i, zeroM);
+            dirty = true;
+            culled++;
+            continue;
+          }
+          if (t[5] === 2) continue;
           for (let f = 0; f < noFns.length; f++) {
             if (noFns[f](x, z, t)) {
               im.setMatrixAt(i, zeroM);

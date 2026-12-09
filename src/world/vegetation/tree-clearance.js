@@ -298,3 +298,86 @@ export function resolveTreeBuildingClearance({
     effCrownR: effectiveCrownRadius(chosenSp, finalGpu, specCr),
   };
 }
+
+function minDistSqToRingEdges(x, z, ring) {
+  let minD2 = Infinity;
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i], b = ring[(i + 1) % n];
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const l2 = dx * dx + dz * dz || 1;
+    const u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+    const ex = a[0] + dx * u - x, ez = a[1] + dz * u - z;
+    const d2 = ex * ex + ez * ez;
+    if (d2 < minD2) minD2 = d2;
+  }
+  return minD2;
+}
+
+/**
+ * Spatial-grid O(1) 2D water-polygon guard over all `WATERP` rings (`[outer, ...islandHoles]`).
+ * Rejects points inside open water (outside dry island holes) or within `pad` meters of
+ * the water shoreline coping, preventing trees and ground shrubs from spawning in waduks,
+ * ponds, lakes, or 2D river channels city-wide.
+ */
+export function createWaterPolyGuard(waterPolys, cellSize = 64, maxPad = 6.0, inRingFn = pointInRing2D) {
+  const grid = new Map();
+  const entries = [];
+  const list = Array.isArray(waterPolys) ? waterPolys : [];
+  for (let i = 0; i < list.length; i++) {
+    const rings = list[i];
+    if (!rings || !rings[0] || rings[0].length < 3) continue;
+    const outer = rings[0];
+    const holes = rings.length > 1 ? rings.slice(1).filter(h => h && h.length >= 3) : null;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let k = 0; k < outer.length; k++) {
+      const px = outer[k][0], pz = outer[k][1];
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (pz < z0) z0 = pz;
+      if (pz > z1) z1 = pz;
+    }
+    const entry = { outer, holes, x0, x1, z0, z1 };
+    entries.push(entry);
+    const gx0 = Math.floor((x0 - maxPad) / cellSize);
+    const gx1 = Math.floor((x1 + maxPad) / cellSize);
+    const gz0 = Math.floor((z0 - maxPad) / cellSize);
+    const gz1 = Math.floor((z1 + maxPad) / cellSize);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const key = gx * 8192 + gz;
+        let bucket = grid.get(key);
+        if (!bucket) { bucket = []; grid.set(key, bucket); }
+        bucket.push(entry);
+      }
+    }
+  }
+  return function isInWaterPoly(x, z, pad = 0.85) {
+    if (!entries.length) return false;
+    const p = Math.max(0, Number.isFinite(pad) ? pad : 0);
+    const cand = p <= maxPad
+      ? grid.get(Math.floor(x / cellSize) * 8192 + Math.floor(z / cellSize))
+      : entries;
+    if (!cand) return false;
+    const p2 = p * p;
+    for (let i = 0; i < cand.length; i++) {
+      const e = cand[i];
+      if (x < e.x0 - p || x > e.x1 + p || z < e.z0 - p || z > e.z1 + p) continue;
+      if (inRingFn(x, z, e.outer)) {
+        if (e.holes) {
+          let islandHole = null;
+          for (let h = 0; h < e.holes.length; h++) {
+            if (inRingFn(x, z, e.holes[h])) { islandHole = e.holes[h]; break; }
+          }
+          if (islandHole) {
+            if (p > 0 && minDistSqToRingEdges(x, z, islandHole) < p2) return true;
+            continue;
+          }
+        }
+        return true;
+      }
+      if (p > 0 && minDistSqToRingEdges(x, z, e.outer) < p2) return true;
+    }
+    return false;
+  };
+}

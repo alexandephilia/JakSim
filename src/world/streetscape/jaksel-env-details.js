@@ -223,6 +223,32 @@ export function initJakselEnvDetails(ctx) {
     for (const sd of [-1, 1]) {
       for (const u of [-22, 0, 22]) LMK.put(matAndesite, box(sf, u, sd * (hallW * 0.44), -0.15, 1.4, 7.0, 1.4), fid);
     }
+    /* North arrival drop-off plaza, cantilevered steel-glass canopy & rail-flanking dark-green security fencing (100% clear of tracks!) */
+    const northSd = sf.v[1] < 0 ? 1 : -1;
+    const dropV = platV + platW * 0.5 + 4.8;
+    LMK.put(matAndesite, box(sf, 0, northSd * dropV, -0.15, 76, 0.34, 6.2), fid);
+    LMK.put(matLrtWhite, box(sf, 0, northSd * (dropV - 0.6), 4.65, 42, 0.30, 5.4), fid);
+    LMK.put(matLrtGlass, box(sf, 0, northSd * (dropV - 0.6), 4.85, 40, 0.14, 4.4), fid);
+    for (const u of [-18, -6, 6, 18]) {
+      LMK.put(matLrtDark, box(sf, u, northSd * (dropV - 2.4), -0.15, 0.38, 4.90, 0.38), fid);
+    }
+    for (let u = -34; u <= 34; u += 8.5) {
+      LMK.put(matLrtDark, box(sf, u, northSd * (dropV + 2.6), -0.15, 0.24, 1.05, 0.24), fid);
+      LMK.put(matWarmLed, box(sf, u, northSd * (dropV + 2.6), 0.88, 0.28, 0.16, 0.28), fid);
+    }
+    /* Continuous dark-green protective rail right-of-way fencing flanking BNI City east & west throats (strictly outside trackClearHalf + 1.8 m!) */
+    const fenceV = trackClearHalf + platW + 1.4;
+    for (const sd of [-1, 1]) {
+      for (const [u0, u1] of [[-L * 0.5 - 70, -L * 0.5 - 2], [L * 0.5 + 2, L * 0.5 + 95]]) {
+        const fL = u1 - u0, fMid = (u0 + u1) * 0.5;
+        LMK.put(matAndesite, box(sf, fMid, sd * fenceV, -0.15, fL, 0.52, 0.36), fid);
+        LMK.put(matFenceGrn, box(sf, fMid, sd * fenceV, 1.45, fL, 0.08, 0.08), fid);
+        LMK.put(matFenceGrn, box(sf, fMid, sd * fenceV, 0.85, fL, 0.07, 0.07), fid);
+        for (let u = u0; u <= u1; u += 4.5) {
+          LMK.put(matFenceGrn, box(sf, u, sd * fenceV, 0.30, 0.10, 1.35, 0.10), fid);
+        }
+      }
+    }
     mountLogoOnFrame(ctx, sf, 0, +(hallW * 0.5 + 0.35), 9.4, 22, 4.2, 0, logoBniCity, { mat: matMrtBlue, depth: 0.4, fid, label: 'BNI City South' });
     mountLogoOnFrame(ctx, sf, 0, -(hallW * 0.5 + 0.35), 9.4, 22, 4.2, Math.PI, logoBniCity, { mat: matMrtBlue, depth: 0.4, fid, label: 'BNI City North' });
   });

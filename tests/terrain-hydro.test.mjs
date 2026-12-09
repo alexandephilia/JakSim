@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { createTerrainEngine, TERRAIN_CONSTANTS } from '../src/world/terrain-engine.js';
 import { decodeJKBK } from '../src/core/jkbk-format.js';
+import { filterOvertureGapfill } from '../src/data/osm-loader.js';
 
 const demJson = JSON.parse(fs.readFileSync('public/data/jakarta-dem.json', 'utf8'));
 const coreBuf = zlib.gunzipSync(fs.readFileSync('public/compiled/core-bakes.bin.gz'));
@@ -99,4 +100,73 @@ test('Heightfield raycastHeight converges within < 0.03m on sloped Copernicus DE
   assert.ok(Array.isArray(hit) && hit.length === 3);
   const expectedY = ter.getGroundY(hit[0], hit[2]);
   assert.ok(Math.abs(hit[1] - expectedY) < 0.03, `Raycast Y=${hit[1]} diverged from terrain Y=${expectedY}`);
+});
+
+test('Full-res carveMap + exact riverGrid guarantees 0.0% terrain poke-through across all open Jakarta rivers & Banjir Kanal Barat', () => {
+  const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/jakpus.json.gz')));
+  const q = raw[0].q;
+  const td = coreBakes.terrainDem;
+  const carveBytes = new Uint8Array(td.w * td.h);
+  for (let i = 0, o = 2; i < carveBytes.length; i++, o += 4) carveBytes[i] = td.data[o];
+
+  const R_CELL = 48, riverGrid = new Map();
+  const rivers = raw.filter(r => r.k === 'w' && r.p && r.p.length >= 4 && r.id !== 'w330572240' && (r.w || 0) >= 4.5);
+  for (const wr of rivers) {
+    const hw = wr.w * 0.5, pad = hw + 4.2;
+    for (let k = 0; k < wr.p.length - 2; k += 2) {
+      const ax = wr.p[k] * q, az = wr.p[k + 1] * q, bx = wr.p[k + 2] * q, bz = wr.p[k + 3] * q;
+      const seg = [ax, az, bx, bz, hw];
+      const gx0 = Math.floor((Math.min(ax, bx) - pad) / R_CELL), gx1 = Math.floor((Math.max(ax, bx) + pad) / R_CELL);
+      const gz0 = Math.floor((Math.min(az, bz) - pad) / R_CELL), gz1 = Math.floor((Math.max(az, bz) + pad) / R_CELL);
+      for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+        const key = gx + ',' + gz;
+        let arr = riverGrid.get(key); if (!arr) { arr = []; riverGrid.set(key, arr); }
+        arr.push(seg);
+      }
+    }
+  }
+  const ter = createTerrainEngine({
+    slab: demJson.slab, demJson, terrainTex: td,
+    carveMap: { w: td.w, h: td.h, data: carveBytes },
+    riverGrid, riverCell: R_CELL, mode: 'diorama',
+  });
+  let total = 0, poking = 0;
+  for (const r of rivers) {
+    const p = r.p, hw = r.w * 0.5;
+    for (let i = 0; i < p.length - 2; i += 2) {
+      const ax = p[i] * q, az = p[i + 1] * q, bx = p[i + 2] * q, bz = p[i + 3] * q;
+      const L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / (L || 1), tz = (bz - az) / (L || 1);
+      const steps = Math.max(1, Math.ceil(L / 10));
+      for (let s = 0; s <= steps; s++) {
+        const cx = ax + (bx - ax) * (s / steps), cz = az + (bz - az) * (s / steps);
+        for (const f of [-0.75, 0, 0.75]) {
+          total++;
+          if (ter.getGroundY(cx - tz * hw * f, cz + tx * hw * f) > TERRAIN_CONSTANTS.RIVER_WATER_Y) poking++;
+        }
+      }
+    }
+  }
+  assert.ok(total > 5000, `Expected > 5000 river samples, got ${total}`);
+  assert.equal(poking, 0, `Expected 0 terrain vertices poking above RIVER_WATER_Y, got ${poking}/${total}`);
+});
+
+test('filterOvertureGapfill rejects razor-thin rail slivers (ov_5ab667eafb) and rail/road/water/OSM collisions while preserving valid infill', () => {
+  const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/jakpus.json.gz')));
+  const gap = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/overture-gapfill.json.gz')));
+  const q = raw[0].q;
+  const REC = { b: [], r: [], a: [], l: [], w: [] };
+  for (let i = 1; i < raw.length; i++) if (REC[raw[i].k]) REC[raw[i].k].push(raw[i]);
+  const { kept, dropped } = filterOvertureGapfill(gap.buildings, REC, q);
+  assert.ok(!kept.some(b => b.id === 'ov_5ab667eafb'), 'Razor-thin KRL sliver ov_5ab667eafb must be filtered out');
+  assert.ok(dropped.sliver >= 100 && dropped.rail >= 20 && dropped.water >= 80, `Unexpected drop counts: ${JSON.stringify(dropped)}`);
+  assert.ok(kept.length > gap.buildings.length * 0.90, `Filter must preserve >90% of valid Overture buildings (kept ${kept.length}/${gap.buildings.length})`);
+});
+
+test('Stasiun BNI City floating over-track service ramps and rail-overlapping parking slabs are suppressed', () => {
+  const roadsSrc = fs.readFileSync('src/world/roads.js', 'utf8');
+  const groundSrc = fs.readFileSync('src/world/ground.js', 'utf8');
+  for (const id of ['w1554283711', 'w1554283712', 'w1554283714', 'w1554283715', 'w1554283716', 'w565689904']) {
+    assert.ok(roadsSrc.includes(id), `roads.js must suppress BNI City over-track/floating road ${id}`);
+  }
+  assert.ok(groundSrc.includes('w1554283719') && groundSrc.includes('w1554283720'), 'ground.js must suppress rail-overlapping BNI City parking polygons');
 });

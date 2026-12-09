@@ -53,6 +53,18 @@ function sampleRgbaChan(data, w, h, u, v, ch) {
   return (a * (1 - fz) + b * fz) / 255;
 }
 
+/** Bilinear sampler on a single-channel Uint8 buffer (returns 0..1). */
+function sampleR8(data, w, h, u, v) {
+  const cu = Math.max(0, Math.min(w - 1, u));
+  const cv = Math.max(0, Math.min(h - 1, v));
+  const i0 = Math.floor(cu), j0 = Math.floor(cv);
+  const fx = cu - i0, fz = cv - j0;
+  const i1 = Math.min(w - 1, i0 + 1), j1 = Math.min(h - 1, j0 + 1);
+  const a = data[j0 * w + i0] * (1 - fx) + data[j0 * w + i1] * fx;
+  const b = data[j1 * w + i0] * (1 - fx) + data[j1 * w + i1] * fx;
+  return (a * (1 - fz) + b * fz) / 255;
+}
+
 /**
  * Create a unified terrain & hydrology evaluator.
  * @param {object} opts
@@ -74,6 +86,9 @@ export function createTerrainEngine(opts = {}) {
   const demScale = Number.isFinite(opts.demScale) ? opts.demScale : 0.35;
   const demJson = opts.demJson || null;
   const terrainTex = opts.terrainTex || null;
+  const carveMap = opts.carveMap || null;
+  const riverGrid = opts.riverGrid || null;
+  const riverCell = opts.riverCell || 48;
   const envSdf = opts.envSdf || null;
   const bGrid = opts.bGrid || null;
   const bCell = opts.bCell || 32;
@@ -139,17 +154,62 @@ export function createTerrainEngine(opts = {}) {
     return Math.hypot(gx, gz);
   }
 
+  /** Exact open-river segment carve (`[-RIVER_CARVE_MAX_M .. 0]`) so diagonal canals never poke terrain through water. */
+  function getExactRiverCarve(x, z) {
+    if (!riverGrid) return 0;
+    const gx = Math.floor(x / riverCell), gz = Math.floor(z / riverCell);
+    const arr = riverGrid.get(gx + ',' + gz);
+    if (!arr) return 0;
+    let bestC = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i]; // [ax, az, bx, bz, hw]
+      const ax = s[0], az = s[1], bx = s[2], bz = s[3], hw = s[4];
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      let t = ((x - ax) * dx + (z - az) * dz) / l2;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+      const innerR = hw + 0.90;
+      if (d <= innerR) return -TERRAIN_CONSTANTS.RIVER_CARVE_MAX_M;
+      const outerR = hw + 3.60;
+      if (d < outerR) {
+        const k = 1 - s01(innerR, outerR, d);
+        const cv = -k * TERRAIN_CONSTANTS.RIVER_CARVE_MAX_M;
+        if (cv < bestC) bestC = cv;
+      }
+    }
+    return bestC;
+  }
+
+  /** Fast spatial check whether an AABB overlaps any open river segment. */
+  function hasRiverInBox(x0, z0, x1, z1) {
+    if (!riverGrid) return false;
+    const gx0 = Math.floor(x0 / riverCell), gx1 = Math.floor(x1 / riverCell);
+    const gz0 = Math.floor(z0 / riverCell), gz1 = Math.floor(z1 / riverCell);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        if (riverGrid.has(gx + ',' + gz)) return true;
+      }
+    }
+    return false;
+  }
+
   /** Carved hydro-channel depression in meters (`[-RIVER_CARVE_MAX_M .. 0]`). */
   function getHydroCarve(x, z) {
     if (mode === 'flat') return 0;
-    if (terrainTex?.data && terrainTex.w > 0 && terrainTex.h > 0) {
+    let texCarve = 0;
+    if (carveMap?.data && carveMap.w > 0 && carveMap.h > 0) {
+      const u = ((x - SX0) / SW) * (carveMap.w - 1);
+      const v = ((z - SZ0) / SD) * (carveMap.h - 1);
+      const cNorm = sampleR8(carveMap.data, carveMap.w, carveMap.h, u, v);
+      if (cNorm > 0.002) texCarve = -cNorm * TERRAIN_CONSTANTS.RIVER_CARVE_MAX_M;
+    } else if (terrainTex?.data && terrainTex.w > 0 && terrainTex.h > 0) {
       const u = ((x - SX0) / SW) * (terrainTex.w - 1);
       const v = ((z - SZ0) / SD) * (terrainTex.h - 1);
       const cNorm = sampleRgbaChan(terrainTex.data, terrainTex.w, terrainTex.h, u, v, 2);
-      if (cNorm <= 0.002) return 0;
-      return -cNorm * TERRAIN_CONSTANTS.RIVER_CARVE_MAX_M;
+      if (cNorm > 0.002) texCarve = -cNorm * TERRAIN_CONSTANTS.RIVER_CARVE_MAX_M;
     }
-    return 0;
+    const segCarve = getExactRiverCarve(x, z);
+    return segCarve < texCarve ? segCarve : texCarve;
   }
 
   /** Local park / embankment contoured relief grounded in real DEM local variation (zero inside buildings/roads). */
@@ -259,6 +319,7 @@ export function createTerrainEngine(opts = {}) {
     getDemASL,
     getDemSlope,
     getHydroCarve,
+    hasRiverInBox,
     getParkRelief,
     getGroundY,
     getWaterY,

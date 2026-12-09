@@ -901,9 +901,9 @@ export function initCentralPark(ctx) {
                 bannerMatB: spbuBlu,
               });
 
-              /* d) Pulau Sabit Planter Depan Drop-Off Laguna (-3995,-870 -> -4018,-866) ber-kerb granit, tanah mulsa, & rumpun bunga tropis */
-              const fIsl = frame(-4006.5, -871.5, -0.14);
-              gg.emitFramedPlanter(fIsl, 0, 0, 0.04, 21.0, 4.2, { wallH: 0.34, flowers: true, shrubScale: 1.12 });
+              /* d) Pulau Sabit Planter Depan Drop-Off Laguna (-4000.5,-872.3, trimmed strictly east of w1510396972/w800662227 carriageways!) */
+              const fIsl = frame(-4000.5, -872.3, -0.14);
+              gg.emitFramedPlanter(fIsl, 0, 0, 0.04, 11.5, 4.0, { wallH: 0.34, flowers: true, shrubScale: 1.12 });
             }
           }
         }
@@ -2990,21 +2990,9 @@ export function initCentralPark(ctx) {
             const mS1 = new THREE.Mesh(gS1, matGate1Sign);
             mS1.userData.staticFreeze = true; scene.add(mS1);
 
-            /* Reddish-brown speckled granite retaining planter wall with flowering shrubs beside S. Parman entry (step_162!) */
-            const fPltW = frame(-4022.0, -885.0, -0.78);
-            LMK.put(matGraniteRed, box(fPltW, 0, 0, -0.15, 22.0, 1.18, 4.6), -1);
-            LMK.put(matCpAnchorStn, box(fPltW, 0, 0, 1.02, 22.3, 0.14, 4.85), -1);
-            for (let du = -9.5; du <= 9.5; du += 2.3) {
-              const [shx, shz] = fPltW.P(du, 0);
-              if (!isCpRoad(shx, shz, 0.4)) {
-                window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || [];
-                window.__EXTRA_SHRUBS.push([shx, 1.14, shz, du * 0.4, 1.45, 0.95, 1.35,
-                  Math.abs(Math.round(du)) % 3 === 0 ? 0.84 : 0.22,
-                  Math.abs(Math.round(du)) % 3 === 0 ? 0.30 : 0.54,
-                  Math.abs(Math.round(du)) % 3 === 0 ? 0.24 : 0.18,
-                  Math.abs(Math.round(du)) % 3 === 0 ? 'shrubBloom' : 'shrub']);
-              }
-            }
+            /* Legacy 22.3x4.85 m granite planter box (fPltW at -4022,-885) removed:
+               it cut directly across curved roads w453251089/w800662227 and the Laguna guardrail;
+               roadside planting on this curve is owned cleanly by southPalmPark (Section 7K) & composeRoadsideVerge. */
           });
 
           /* 7B) w1510396955: Covered Parking Entry Porte-Cochere Gallery along West Central Park 2 Driveway (w1510396954)

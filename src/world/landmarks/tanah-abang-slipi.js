@@ -479,10 +479,10 @@ export function initTanahAbangSlipi(ctx) {
     }
   });
 
-  /* Helper clarifier bundar & bak pengendap air bersih PAM Jaya (air toska terang JELAS di atas lantai beton, dikelilingi bibir beton tipis!) */
+  /* Helper clarifier bundar & bak pengendap air bersih PAM Jaya (air toska terang JELAS di atas lantai beton, tertanam -0.15 m!) */
   const buildClarifier = (cx, cz, rad) => {
-    /* Dasar beton bawah (y=0..1.75) + permukaan air toska cerah PROUD di atas (y=1.75..2.18!) + 16 segmen dinding bibir luar (y=1.75..2.42) + kolom tengah + jembatan scraper */
-    LMK.put(stoneLM,       cyl(cx, cz, 0.04, 1.72, rad + 0.85, rad + 0.95, 28), -1);
+    /* Dasar beton bawah tertanam (-0.15..1.72) + permukaan air toska cerah PROUD di atas (y=1.76..2.18!) + 20 segmen dinding bibir luar (y=1.72..2.44) + kolom tengah + jembatan scraper */
+    LMK.put(stoneLM,       cyl(cx, cz, -0.15, 1.87, rad + 0.85, rad + 0.95, 28), -1);
     LMK.put(w1Pool,        cyl(cx, cz, 1.76, 0.42, rad - 0.15, rad - 0.15, 28), -1);
     const nSeg = 20;
     for (let k = 0; k < nSeg; k++) {
@@ -498,8 +498,8 @@ export function initTanahAbangSlipi(ctx) {
     pushOccRect(cx, cz, rad + 1.6, rad + 1.6);
   };
   const buildBasin = (cx, cz, w, d) => {
-    /* Dasar beton bawah (y=0..1.20) + permukaan air toska cerah PROUD di atas (y=1.20..1.72!) + 4 dinding bibir luar (y=1.20..2.02) + 3 baffle beton melintang */
-    LMK.put(stoneLM, box(frame(cx, cz, 0), 0, 0, 0.04, w + 1.4, 1.18, d + 1.4), -1);
+    /* Dasar beton bawah tertanam (-0.15..1.22) + permukaan air toska cerah PROUD di atas (y=1.22..1.72!) + 4 dinding bibir luar (y=1.18..2.02) + 3 baffle beton melintang */
+    LMK.put(stoneLM, box(frame(cx, cz, 0), 0, 0, -0.15, w + 1.4, 1.37, d + 1.4), -1);
     LMK.put(w1Pool,  box(frame(cx, cz, 0), 0, 0, 1.22, w - 0.1, 0.50, d - 0.1), -1);
     for (const sd of [-1, 1]) {
       LMK.put(matWhiteClean, box(frame(cx, cz + sd * (d * 0.5 + 0.32), 0), 0, 0, 1.18, w + 1.4, 0.84, 0.72), -1);
@@ -518,15 +518,21 @@ export function initTanahAbangSlipi(ctx) {
   buildClarifier(-2498, 1916, 13.5);
   buildClarifier(-2498, 1950, 13.5);
   /* Menara air beton putih PAM Jaya (-2524, 1933) */
-  LMK.put(matWhiteClean, cyl(-2524, 1933, 0.05, 16.5, 2.6, 3.2, 16), -1);
+  LMK.put(matWhiteClean, cyl(-2524, 1933, -0.15, 16.7, 2.6, 3.2, 16), -1);
   LMK.put(matWhiteClean, cyl(-2524, 1933, 16.5, 6.2, 5.4, 4.8, 16), -1);
   LMK.put(spbuBlu,       cyl(-2524, 1933, 21.6, 1.1, 5.5, 5.5, 16), -1);
   pushOccRect(-2524, 1933, 5.6, 5.6);
 
-  /* PAM Jaya Penjernihan East (x=-1612..-1548, z=1864..1924, sebelah Kantor Pusat Logistik PAM Jaya!) */
-  buildClarifier(-1594, 1882, 11.5);
-  buildClarifier(-1564, 1882, 11.5);
-  buildBasin(-1579, 1911, 50, 18);
+  /* PAM Jaya Penjernihan East (strictly inside south compound: >= 10 m clear of BKB canal turap w762066649 & >= 7 m clear of Jl. Penjernihan 1!) */
+  LMK.put(stoneLM, box(frame(-1586, 1906, 0), 0, 0, -0.15, 58, 0.22, 52), -1);
+  buildClarifier(-1601, 1889, 9.0);
+  buildClarifier(-1576, 1894, 9.0);
+  buildBasin(-1580, 1921, 46, 14);
+  /* Manifold pipa baja biru & rumah pompa kontrol antar clarifier dan bak pengendap */
+  LMK.put(spbuBlu,       tubeBetween([-1601, 1.35, 1898.5], [-1596, 1.35, 1913.5], 0.34, 8), -1);
+  LMK.put(spbuBlu,       tubeBetween([-1576, 1.35, 1903.5], [-1576, 1.35, 1913.5], 0.34, 8), -1);
+  LMK.put(matWhiteClean, box(frame(-1560, 1907, 0), 0, 0, -0.15, 7.6, 3.8, 5.2), -1);
+  LMK.put(spbuBlu,       box(frame(-1560, 1907, 0), 0, 0, 3.55, 8.2, 0.34, 5.8), -1);
 
   /* ============================================================================
      8. THREE DIAMOND HOSPITALS SLIPI (RSAB HARAPAN KITA, RSJPD HARAPAN KITA, RS KANKER DHARMAIS)
@@ -1242,7 +1248,7 @@ export function initTanahAbangSlipi(ctx) {
   ctx.CUSTOM_STERILE_RECTS = (ctx.CUSTOM_STERILE_RECTS || []).concat([
     [-2642, -2468, 1595, 1890], // TPU Petamburan & Mausoleum O.G. Khouw
     [-2642, -2464, 1888, 1982], // PAM Jaya Pejompongan IPA I (bak pengendap & clarifier barat)
-    [-1624, -1536, 1852, 1936], // PAM Jaya Pejompongan (bak & clarifier timur)
+    [-1620, -1550, 1878, 1934], // PAM Jaya Pejompongan (bak & clarifier timur, bebas turap BKB)
     [-2648, -2568, 1252, 1310], // Lapangan Apel Sat Brimob & Kompleks Bhayangkara
     [-2006, -1956,  505,  560], // Halaman Taman Pewarna Alam Museum Tekstil
     [-2172, -2136, 1620, 1656], // Lapangan Olahraga Rusun Petamburan
@@ -1251,7 +1257,7 @@ export function initTanahAbangSlipi(ctx) {
   ctx.CUSTOM_NO_TREE_RECTS = (ctx.CUSTOM_NO_TREE_RECTS || []).concat([
     [-2648, -2568, 1252, 1310], // Lapangan Apel Sat Brimob & Kompleks Bhayangkara (0 pohon di tengah lapangan upacara!)
     [-2642, -2464, 1888, 1982], // PAM Jaya Pejompongan IPA I (0 pohon menembus bak air & clarifier!)
-    [-1624, -1536, 1852, 1936], // PAM Jaya Pejompongan Timur
+    [-1620, -1550, 1878, 1934], // PAM Jaya Pejompongan Timur
     [-2538, -2504, 1675, 1709], // Mausoleum O.G. Khouw
     [-1895, -1815, -145,   70], // Kanopi peron Stasiun Tanah Abang Baru
     [-2172, -2136, 1620, 1656], // Lapangan Olahraga Rusun Petamburan
