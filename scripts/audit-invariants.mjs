@@ -56,9 +56,9 @@ findings.push(...checkWorldDeterminism(fileMap));
   for (const f of files) {
     logoCalls += (fileMap[f].match(/\bmkOfficialLogoMat\(/g) || []).length;
   }
-  const tc = fileMap['src/world/landmarks/tomang-cideng.js'];
-  if (!tc.includes("patch(mat, 'archSign_shared'")) {
-    findings.push(`[SHADER-VARIANTS] mkArchSign in tomang-cideng.js is not using shared key 'archSign_shared'`);
+  const sp = fileMap['src/world/landmarks/sign-atlas-batcher.js'] || fileMap['src/world/landmarks/shared-palette.js'] || '';
+  if (!sp.includes('archSignAtlas_shared') && !sp.includes("patch(mat, 'archSign_shared'")) {
+    findings.push(`[SHADER-VARIANTS] mkArchSign in sign-atlas-batcher/shared-palette is not using shared shader key`);
   }
   warnings.push(`[INFO] Unique literal patch() keys: ${patchAudit.count}, mkOfficialLogoMat() calls: ${logoCalls}`);
 }
@@ -397,8 +397,8 @@ findings.push(...checkWorldDeterminism(fileMap));
         findings.push(`[MGR-CP2-2026-TECTONIC] tectonic-grammar.js missing exported articulated builder ${fn}`);
       }
     }
-    if (!cp.includes('Central Park 2') || !cp.includes('AZ·KO') || !cp.includes('buildRoundedRibbonFrame') || !cp.includes('buildOrganicSkylightPod')) {
-      findings.push(`[MGR-CP2-2026-TECTONIC] central-park.js must render 2026 Central Park 2 identity (Central Park 2, AZ·KO) with buildRoundedRibbonFrame and Level 5 buildOrganicSkylightPod`);
+    if (!cp.includes('Central Park 2') || !cp.includes('AZ·KO') || !cp.includes('buildRoundedRibbonFrame') || !cp.includes('cp2LawnPoly') || !cp.includes('emitCurvedWalkway')) {
+      findings.push(`[MGR-CP2-2026-TECTONIC] central-park.js must render 2026 Central Park 2 identity (Central Park 2, AZ·KO) with buildRoundedRibbonFrame and verified Level 5 Sky Terrace (cp2LawnPoly + emitCurvedWalkway)`);
     }
     if (!pc.includes('buildBelvedereCupolaTurret') || !pc.includes('buildArticulatedFacadeBays') || pc.includes('addCornerTurret') || pc.includes('addDeckPalm')) {
       findings.push(`[MGR-CP2-2026-TECTONIC] podomoro-city.js must use buildBelvedereCupolaTurret + buildArticulatedFacadeBays and remove legacy addCornerTurret/addDeckPalm`);
@@ -554,7 +554,49 @@ findings.push(...checkWorldDeterminism(fileMap));
   }
 }
 
-// 9. Check zero stray test/verification screenshots left in repo root or temp capture folders
+// 9. Check Stage-1 regional lazy loading & landmark detailing render-budget guardrails (prevents draw-call / VRAM regressions from new district modules)
+{
+  const mn = fileMap['src/main.js'] || '';
+  const staticStage1 = mn.match(/^\s*import\s+[\s\S]*?from\s+['"]\.\/world\/landmarks\/(?:central-park|podomoro-city|senayan-gbk-dpr|scbd-semanggi|karet-hotels|skye-rooftop|tanah-abang-district|tomang-mid-corridor)[^'"]*['"]/gm) || [];
+  if (staticStage1.length > 0) {
+    findings.push(`[BOOT-BUNDLE] src/main.js statically imports Stage-1 district module(s): route regional landmarks through stage1-central/west/south.js`);
+  }
+  const lmkCanvasAllowed = new Set(['src/world/landmarks/sign-atlas-batcher.js', 'src/world/landmarks/official-logos.js']);
+  let rawCanvasTexCount = 0;
+  let rawSceneAddMeshCount = 0;
+  for (const f of files) {
+    if (!f.startsWith('src/world/landmarks/')) continue;
+    const src = fileMap[f];
+    if (!lmkCanvasAllowed.has(f)) {
+      rawCanvasTexCount += (src.match(/\bnew\s+THREE\.CanvasTexture\s*\(/g) || []).length;
+    }
+    rawSceneAddMeshCount += (src.match(/\bscene\.add\s*\(\s*new\s+THREE\.Mesh\s*\(/g) || []).length;
+  }
+  if (rawCanvasTexCount > 6) {
+    findings.push(`[LANDMARK-VRAM] ${rawCanvasTexCount} raw THREE.CanvasTexture() calls in src/world/landmarks/ (cap <= 6; use registerArchSign/registerCanvasPBR/mkOfficialLogoMat)`);
+  }
+  if (rawSceneAddMeshCount > 3) {
+    findings.push(`[LANDMARK-DC] ${rawSceneAddMeshCount} unbatched scene.add(new THREE.Mesh(...)) calls in src/world/landmarks/ (cap <= 3; batch via LMK or InstancedMesh)`);
+  }
+}
+
+// 9b. Verify every official logoId referenced in realworld-registry.js exists as a valid PNG on disk in public/logos/
+{
+  const rwPath = 'src/world/arch/realworld-registry.js';
+  if (fs.existsSync(rwPath)) {
+    const rwSrc = fs.readFileSync(rwPath, 'utf8');
+    const logoIds = new Set();
+    for (const m of rwSrc.matchAll(/logoId\s*:\s*['"]([a-z0-9-]+)['"]/g)) logoIds.add(m[1]);
+    for (const lid of logoIds) {
+      const p = `public/logos/${lid}.png`;
+      if (!fs.existsSync(p) || fs.statSync(p).size < 200) {
+        findings.push(`[REALWORLD-LOGOS] Missing or empty official logo PNG referenced by realworld-registry.js: ${p}`);
+      }
+    }
+  }
+}
+
+// 10. Check zero stray test/verification screenshots left in repo root or temp capture folders
 {
   const tempDirs = ['.dev', 'tmp', 'scratch', '.playwright-mcp', 'playwright-report', 'test-results'];
   const relCandidates = [];

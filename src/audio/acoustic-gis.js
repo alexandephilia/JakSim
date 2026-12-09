@@ -29,23 +29,6 @@ const GW = 128;
 const GH = 192;
 const STATIC_CELL = 256;
 
-export const ACOUSTIC_CATEGORIES = [
-  'highway_corridor',
-  'urban_arterial',
-  'railway_corridor',
-  'station_platform',
-  'traditional_market',
-  'commercial_street',
-  'nightlife_district',
-  'residential_neighbourhood',
-  'urban_park',
-  'river_canal',
-  'industrial_area',
-  'public_plaza',
-  'underpass',
-  'enclosed_courtyard',
-];
-
 const CATEGORY_PROFILES = {
   highway_corridor: {
     ambientLayers: ['highway_flow', 'tire_wash', 'heavy_diesel'],

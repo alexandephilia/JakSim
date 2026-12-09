@@ -14,7 +14,10 @@ import {
 import {
   emitBuildingMacro, emitBuildingDetail,
 } from './place-emitter.js';
+import { isInstitutionalCivic } from './civic-taxonomy.js';
+import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { localBox, tubeBetween } from '../arch/tectonic-kernel.js';
+import { attachCpuDropOnUpload, wrapSharedGeometry } from '../tile-stream-manager.js';
 
 export function initFacadeModules(ctx) {
   const {
@@ -22,8 +25,8 @@ export function initFacadeModules(ctx) {
   } = ctx;
   const MODS = [], BEACON = { m: null };
 
-  // Start loading precompiled parcel metadata & site trim sheet immediately in parallel with boot!
-  const parcelAssetsPromise = loadParcelAssets(import.meta.env?.BASE_URL || './');
+  // Reuse preloaded parcel assets promise from main.js (zero duplicate fetch!)
+  const parcelAssetsPromise = ctx.PARCEL_ASSETS_PROMISE || loadParcelAssets(import.meta.env?.BASE_URL || './');
   ctx.PARCEL_ASSETS_PROMISE = parcelAssetsPromise;
   parcelAssetsPromise.then(pa => { if (pa?.store && !ctx.PARCEL_STORE) ctx.PARCEL_STORE = pa.store; }).catch(() => {});
 
@@ -54,37 +57,63 @@ export function initFacadeModules(ctx) {
     ctx.sanitizeGeometry = _wrappedSanitize;
   }
 
-  let _fallbackRG = null;
+  /* Compact ~1 MB packed Float32Array road-distance index for lazy syn_* parcel streaming (replaces 17 MB string-keyed Map!) */
+  let _fbSegs = null, _fbGrid = null;
   function makeFallbackRoadNear() {
-    if (!_fallbackRG) {
-      _fallbackRG = new Map();
-      const RC = 16;
-      for (const rd of REC.r) {
-        if (!rd.p || rd.p.length < 4 || rd.y || rd.underpass) continue;
-        const w = (rd.w || 4) * 0.5;
-        for (let i = 0; i + 3 < rd.p.length; i += 2) {
-          const ax = rd.p[i] * Qd, az = rd.p[i + 1] * Qd, bx2 = rd.p[i + 2] * Qd, bz = rd.p[i + 3] * Qd;
-          const sg = [ax, az, bx2, bz, w];
-          for (let x = Math.floor((Math.min(ax, bx2) - w) / RC); x <= Math.floor((Math.max(ax, bx2) + w) / RC); x++) {
-            for (let z = Math.floor((Math.min(az, bz) - w) / RC); z <= Math.floor((Math.max(az, bz) + w) / RC); z++) {
-              const k = x + ',' + z;
-              let arr = _fallbackRG.get(k);
-              if (!arr) { arr = []; _fallbackRG.set(k, arr); }
-              arr.push(sg);
-            }
+    const RC = 48;
+    const ik = (gx, gz) => ((gx + 2048) << 12) | (gz + 2048);
+    if (!_fbGrid) {
+      _fbGrid = new Map();
+      const raw = [];
+      const srcRoads = Array.isArray(REC.r) && REC.r.length ? REC.r : null;
+      if (srcRoads) {
+        for (let ri = 0; ri < srcRoads.length; ri++) {
+          const rd = srcRoads[ri];
+          if (!rd.p || rd.p.length < 4 || rd.y || rd.underpass) continue;
+          const w = (rd.w || 4) * 0.5;
+          for (let i = 0; i + 3 < rd.p.length; i += 2) {
+            raw.push(rd.p[i] * Qd, rd.p[i + 1] * Qd, rd.p[i + 2] * Qd, rd.p[i + 3] * Qd, w);
+          }
+        }
+      } else if (Array.isArray(ctx.EDGES)) {
+        for (let ei = 0; ei < ctx.EDGES.length; ei++) {
+          const e = ctx.EDGES[ei];
+          if (!e || e.rd?.yfn || e.r?.y || e.r?.underpass || !e.pl?.p) continue;
+          const p = e.pl.p, w = (e.r?.w || 5) * 0.5;
+          for (let i = 0; i < p.length - 1; i++) {
+            raw.push(p[i][0], p[i][1], p[i + 1][0], p[i + 1][1], w);
+          }
+        }
+      }
+      _fbSegs = new Float32Array(raw);
+      const nSeg = (_fbSegs.length / 5) | 0;
+      for (let si = 0; si < nSeg; si++) {
+        const o = si * 5;
+        const ax = _fbSegs[o], az = _fbSegs[o + 1], bx2 = _fbSegs[o + 2], bz = _fbSegs[o + 3], w = _fbSegs[o + 4];
+        const x0 = Math.floor((Math.min(ax, bx2) - w) / RC), x1 = Math.floor((Math.max(ax, bx2) + w) / RC);
+        const z0 = Math.floor((Math.min(az, bz) - w) / RC), z1 = Math.floor((Math.max(az, bz) + w) / RC);
+        for (let gx = x0; gx <= x1; gx++) {
+          for (let gz = z0; gz <= z1; gz++) {
+            const k = ik(gx, gz);
+            let arr = _fbGrid.get(k);
+            if (!arr) { arr = []; _fbGrid.set(k, arr); }
+            arr.push(si);
           }
         }
       }
     }
-    const RC = 16;
     return (x, z, m) => {
+      if (!_fbGrid || !_fbSegs) return 1e9;
       let best = 1e9;
-      for (let gx = Math.floor((x - m) / RC); gx <= Math.floor((x + m) / RC); gx++) {
-        for (let gz = Math.floor((z - m) / RC); gz <= Math.floor((z + m) / RC); gz++) {
-          const arr = _fallbackRG.get(gx + ',' + gz);
+      const gx0 = Math.floor((x - m) / RC), gx1 = Math.floor((x + m) / RC);
+      const gz0 = Math.floor((z - m) / RC), gz1 = Math.floor((z + m) / RC);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const arr = _fbGrid.get(ik(gx, gz));
           if (!arr) continue;
           for (let i = 0; i < arr.length; i++) {
-            const [ax, az, bx2, bz, w] = arr[i];
+            const o = arr[i] * 5;
+            const ax = _fbSegs[o], az = _fbSegs[o + 1], bx2 = _fbSegs[o + 2], bz = _fbSegs[o + 3], w = _fbSegs[o + 4];
             const dx = bx2 - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
             const tt = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
             const d = Math.hypot(x - ax - dx * tt, z - az - dz * tt) - w;
@@ -103,9 +132,14 @@ export function initFacadeModules(ctx) {
     const parcelStore = parcelAssets?.store || null;
     ctx.PARCEL_STORE = parcelStore;
 
-    // Keep lightweight lazy road spatial lookup for synthetic infill buildings (`syn_*`) absent from parcels.bin.gz
+    // Use unified RoadCorridorIntel (single source of truth, zero duplicate road grids!) with slim fallback
+    const roadIntel = getRoadCorridorIntel(ctx);
     let _roadNearFn = null;
     const roadNear = (x, z, m = 20) => {
+      if (roadIntel) {
+        const d = roadIntel.minGroundEdgeClearance(x, z, { maxDist: m, driveOnly: false });
+        return Number.isFinite(d) ? d : 1e9;
+      }
       if (!_roadNearFn) _roadNearFn = makeFallbackRoadNear();
       return _roadNearFn(x, z, m);
     };
@@ -313,11 +347,15 @@ export function initFacadeModules(ctx) {
         float _wFw = max(fwidth(wuvM.x), fwidth(wuvM.y));
         float closeM = smoothstep(1.6, 6.5, uZoom);
         float detM = smoothstep(0.55, 1.55, uPpm);
-        float _wetM = wetAt(vWPos.xz);
-        vec4 mp1 = texture2D(uWallPBR, wuvM * 0.24);
-        vec4 mp2 = texture2D(uWallPBR, wuvM * 1.35);
-        float mBev = archBevelMask(_wnR, uZoom);
+        float _wetM = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? wetAt(vWPos.xz) : 0.0;
         int _role = int(floor(clamp(vMatRole, 0.0, 1.0) * 7.0 + 0.5));
+        vec4 mp1 = vec4(0.5, 0.5, 0.85, 0.5);
+        vec4 mp2 = mp1;
+        if (detM > 0.01 && (_role == 0 || _role == 1 || _role == 4 || _role == 6)) {
+          mp1 = texture2D(uWallPBR, wuvM * 0.24);
+          if (closeM > 0.01 || _role == 1 || _role == 6) mp2 = texture2D(uWallPBR, wuvM * 1.35);
+        }
+        float mBev = (uZoom > 0.55 && (_role == 0 || _role == 1)) ? archBevelMask(_wnR, uZoom) : 0.0;
         float _rBump = 0.0;
         float _rBumpK = 0.0;
         float _rRough = 0.84;
@@ -326,7 +364,7 @@ export function initFacadeModules(ctx) {
         if (_role == 0) {
           /* 0 = CONCRETE: rough micro-grain, contact AO, tropical grime, wet darkening */
           float mAO = mix(0.76, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.2)) * mix(1.0, mp1.b * 0.65 + mp2.b * 0.35, (0.38 + 0.48 * closeM) * detM);
-          float mGrime = smoothstep(0.50, 0.88, fbm(wuvM * 0.14)) * 0.18 * detM;
+          float mGrime = detM > 0.01 ? smoothstep(0.50, 0.88, vnoise(wuvM * 0.14)) * 0.18 * detM : 0.0;
           float mR = mix(mp1.a, mp2.a, 0.45 * closeM);
           diffuseColor.rgb *= 0.94 * mAO * (1.0 - mGrime) * (1.0 - 0.24 * _wetM) * (1.0 + 0.06 * mBev * (1.0 - uCel));
           _rBump = mp1.r * 0.50 + mp2.g * (0.25 + 0.45 * closeM);
@@ -336,7 +374,7 @@ export function initFacadeModules(ctx) {
         } else if (_role == 1) {
           /* 1 = PLASTER: smooth painted stucco, soft trowel relief, gentler grime */
           float pAO = mix(0.84, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.2)) * mix(1.0, 0.92 + 0.08 * mp2.b, detM);
-          float pGrime = smoothstep(0.56, 0.90, fbm(wuvM * 0.16)) * 0.11 * detM;
+          float pGrime = detM > 0.01 ? smoothstep(0.56, 0.90, vnoise(wuvM * 0.16)) * 0.11 * detM : 0.0;
           diffuseColor.rgb *= 0.97 * pAO * (1.0 - pGrime) * (1.0 - 0.18 * _wetM) * (1.0 + 0.04 * mBev * (1.0 - uCel));
           _rBump = mp2.g * (0.22 + 0.30 * closeM);
           _rBumpK = 0.020;
@@ -345,7 +383,7 @@ export function initFacadeModules(ctx) {
         } else if (_role == 2) {
           /* 2 = WOOD: warm anisotropic teak/cedar grain modulation + satin roughness */
           vec2 wGrainUv = mix(vec2(_wallU * 0.55, vWPos.y * 4.8), vec2(vWPos.x * 0.55, vWPos.z * 4.8), _isHoriz);
-          float wFiber = fbm(wGrainUv) * 0.65 + vnoise(wGrainUv * vec2(1.8, 3.6)) * 0.35;
+          float wFiber = vnoise(wGrainUv) * 0.65 + vnoise(wGrainUv * vec2(1.8, 3.6)) * 0.35;
           float wRing = 0.5 + 0.5 * sin(wGrainUv.y * 2.4 + wFiber * 5.2);
           float wMod = mix(0.84, 1.08, wFiber * 0.60 + wRing * 0.40);
           diffuseColor.rgb *= mix(1.0, wMod, (0.55 + 0.45 * closeM) * detM) * vec3(1.02, 0.99, 0.95) * (1.0 - 0.22 * _wetM);
@@ -355,7 +393,7 @@ export function initFacadeModules(ctx) {
           _rMetal = 0.02;
         } else if (_role == 3) {
           /* 3 = BRUSHED_METAL: high metalness & crisp directional brushed specular */
-          float bStreak = vnoise(vec2(wuvM.x * 2.2, wuvM.y * 14.0));
+          float bStreak = detM > 0.01 ? vnoise(vec2(wuvM.x * 2.2, wuvM.y * 14.0)) : 0.5;
           diffuseColor.rgb *= mix(1.0, 0.93 + 0.12 * bStreak, detM) * (1.0 - 0.10 * _wetM);
           _rBump = bStreak * 0.38;
           _rBumpK = 0.018;
@@ -363,7 +401,7 @@ export function initFacadeModules(ctx) {
           _rMetal = 0.82;
         } else if (_role == 4) {
           /* 4 = PAINTED_STEEL: semi-gloss automotive/industrial finish + subtle weathering */
-          float sWeath = smoothstep(0.58, 0.88, fbm(vWPos.xz * 0.35 + vWPos.y * 0.2)) * detM;
+          float sWeath = detM > 0.01 ? smoothstep(0.58, 0.88, vnoise(vWPos.xz * 0.35 + vWPos.y * 0.2)) * detM : 0.0;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.80, 0.64, 0.52), sWeath * 0.20) * mix(1.0, 0.94 + 0.08 * mp1.b, detM) * (1.0 - 0.14 * _wetM);
           _rBump = mp1.g * (0.20 + 0.32 * closeM);
           _rBumpK = 0.024;
@@ -400,9 +438,11 @@ export function initFacadeModules(ctx) {
           _rGlassSpec = 1.0 + _wetM * 0.25;
         }`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        { float bkM = _rBumpK * (0.35 + 0.65 * closeM) * smoothstep(0.65, 1.65, uZoom) * (1.0 - smoothstep(0.04, 0.22, _wFw));
-          vec2 dBM = clamp(vec2(dFdx(_rBump), dFdy(_rBump)), vec2(-0.16), vec2(0.16));
-          if (bkM > 0.0005) normal = bumpN(-vViewPosition, normal, dBM * bkM * 14.0, faceDirection); }`);
+        { float bkM = _rBumpK * (0.35 + 0.65 * closeM) * smoothstep(1.45, 2.65, uZoom) * (1.0 - smoothstep(0.04, 0.22, _wFw));
+          if (bkM > 0.002) {
+            vec2 dBM = clamp(vec2(dFdx(_rBump), dFdy(_rBump)), vec2(-0.16), vec2(0.16));
+            normal = bumpN(-vViewPosition, normal, dBM * bkM * 14.0, faceDirection);
+          } }`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float _farR = 1.0 - smoothstep(0.45, 1.45, uPpm);
         float _farFloor = _role == 5 ? 0.88 : (_role == 3 || _role == 4 ? 0.54 : (_role == 7 ? 0.38 : 0.82));
@@ -413,7 +453,7 @@ export function initFacadeModules(ctx) {
         #if defined( RE_IndirectSpecular )
         if (_rGlassSpec > 0.01) {
           float _ndvR = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
-          float _frR = 0.10 + 0.90 * pow(1.0 - _ndvR, 3.0);
+          float _1vR = 1.0 - _ndvR, _frR = 0.10 + 0.90 * (_1vR * _1vR * _1vR);
           float _zR = smoothstep(0.45, 1.15, uZoom);
           radiance *= clamp(1.0 + _rGlassSpec * (0.28 + 0.82 * _frR) * (0.30 + 0.70 * _zR) * skyOccAt(vWPos.xz), 1.0, 1.82);
         }
@@ -530,7 +570,7 @@ export function initFacadeModules(ctx) {
 
     const matSiteSurf = createSiteSurfaceMaterial(ctx, parcelAssets?.siteTrim || null);
 
-    const bTex = buildJakartaBrandAtlas(renderer);
+    const bTex = buildJakartaBrandAtlas(renderer, { mobileLite: !!ctx.CFG?.mobileLite });
     ctx.resources?.markShared?.(bTex);
     const uStep = (1 / BRAND_COLS).toFixed(8), vStep = (1 / BRAND_ROWS).toFixed(8);
     const bMat = mkArchMat({ map: bTex, roughness: 0.30, metalness: 0.06, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5.4 }, 'jktBrandSign', sh => {
@@ -570,16 +610,19 @@ export function initFacadeModules(ctx) {
        ======================================================================== */
     const MAST = [];
     const macroCells = new Map();
-    const macroEnv = { ctx, areaR, centroid, inRing, MAST };
+    const macroEnv = { ctx, areaR, centroid, inRing, MAST, parcelStore };
     const MACRO_CELL = 840;
+    const _tmpMacroRec = { civicKind: 0 };
     let macroCount = 0;
 
     let _mt0 = performance.now();
     for (let i = 0; i < LIST.length; i++) {
-      if ((i & 4095) === 0 && performance.now() - _mt0 > 20) { await tick0(); _mt0 = performance.now(); }
+      if ((i & 511) === 0 && performance.now() - _mt0 > 10) { await tick0(); _mt0 = performance.now(); }
       const B = LIST[i];
       const H = B.r.h;
-      const isMacroCand = B.typ === 'stasiun' || B.typ === 'kanopi' || B.major || H >= 11;
+      const prM = parcelStore ? parcelStore.readInto(B.r?.id, _tmpMacroRec) : null;
+      const isCivicMacro = !!(prM && isInstitutionalCivic(prM.civicKind) && B.typ !== 'landmark');
+      const isMacroCand = B.typ === 'stasiun' || B.typ === 'kanopi' || B.major || H >= 11 || isCivicMacro;
       if (!isMacroCand) continue;
       const gx = Math.floor(B.c[0] / MACRO_CELL), gz = Math.floor(B.c[1] / MACRO_CELL);
       const k = gx + ',' + gz;
@@ -643,6 +686,46 @@ export function initFacadeModules(ctx) {
     streamer.indexBuildings(LIST);
     ctx.placeStreamer = streamer;
     window.__placeStreamer = streamer;
+    /* Expose tiny 1-tri placeholder meshes for lazy placeStreamer materials (`archSW`, `jktBrandSign`, `siteSurf`, `archC/M/W/P`) so Stage 0 compileAsync precompiles them in parallel -> ZERO 350ms mid-drag shader freezes when panning into retail cells! */
+    ctx._placeStreamerPrecompileFactory = () => {
+      const mkTri = (attrs) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+        g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array([0, 127, 0, 0, 127, 0, 0, 127, 0]), 3, true));
+        for (const [k, a] of Object.entries(attrs)) g.setAttribute(k, a);
+        return g;
+      };
+      const archG = mkTri({
+        color: new THREE.BufferAttribute(new Uint8Array(9).fill(255), 3, true),
+        aOrigin: new THREE.BufferAttribute(new Int16Array(9), 3, false),
+        aModFade: new THREE.BufferAttribute(new Uint8Array([0, 0, 0, 0, 0, 0]), 2, true),
+        aMatRole: new THREE.BufferAttribute(new Uint8Array(3), 1, true),
+      });
+      const siteG = mkTri({
+        uv: new THREE.BufferAttribute(new Float32Array(6), 2),
+        color: new THREE.BufferAttribute(new Uint8Array(9).fill(255), 3, true),
+        aTile: new THREE.BufferAttribute(new Float32Array(6), 2),
+        aEdge: new THREE.BufferAttribute(new Float32Array(6), 2),
+        aMatRole: new THREE.BufferAttribute(new Uint8Array(3), 1, true),
+      });
+      const brandG = mkTri({
+        uv: new THREE.BufferAttribute(new Float32Array(6), 2),
+        aBrandCell: new THREE.InstancedBufferAttribute(new Float32Array(2), 2),
+      });
+      const brandIm = new THREE.InstancedMesh(brandG, bMat, 1);
+      brandIm.receiveShadow = true;
+      const list = [
+        new THREE.Mesh(archG, matConc),
+        new THREE.Mesh(archG, matMetal),
+        new THREE.Mesh(archG, matWin),
+        new THREE.Mesh(archG, matShopWin),
+        new THREE.Mesh(archG, matProp),
+        new THREE.Mesh(siteG, matSiteSurf),
+        brandIm,
+      ];
+      for (const m of list) m.receiveShadow = true;
+      return { list, dispose: () => { archG.dispose(); siteG.dispose(); brandG.dispose(); } };
+    };
 
     MODS.counts = {
       macroBuildings: macroCount,
@@ -655,17 +738,42 @@ export function initFacadeModules(ctx) {
   }
 
 /* pecah InstancedMesh statis se-kota menjadi per petak, supaya frustum culling bekerja. Mengembalikan daftar mesh pengganti */
-function chunkInstanced(im, cell = 840) { const g = new Map(), m = new THREE.Matrix4(), p = new THREE.Vector3(), c = new THREE.Color();
-  for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); p.setFromMatrixPosition(m); const k = Math.floor(p.x / cell) + ',' + Math.floor(p.z / cell); if (!g.has(k)) g.set(k, []); g.get(k).push(i); }
-  const out = []; for (const ids of g.values()) { const n = new THREE.InstancedMesh(im.geometry, im.material, ids.length);
-    ids.forEach((i, j) => { im.getMatrixAt(i, m); n.setMatrixAt(j, m); if (im.instanceColor) { im.getColorAt(i, c); n.setColorAt(j, c); } });
-    n.castShadow = im.castShadow; n.receiveShadow = im.receiveShadow; n.layers.mask = im.layers.mask; n.customDepthMaterial = im.customDepthMaterial; n.computeBoundingSphere(); scene.add(n); out.push(n); }
-  scene.remove(im); return out; }
+function chunkInstanced(im, cell = 840, parent = scene) {
+  const g = new Map(), m = new THREE.Matrix4(), p = new THREE.Vector3(), c = new THREE.Color();
+  for (let i = 0; i < im.count; i++) {
+    im.getMatrixAt(i, m); p.setFromMatrixPosition(m);
+    const k = ((Math.floor(p.x / cell) + 32768) * 65536) + (Math.floor(p.z / cell) + 32768);
+    let arr = g.get(k); if (!arr) { arr = []; g.set(k, arr); }
+    arr.push(i);
+  }
+  attachCpuDropOnUpload(im.geometry, false);
+  const dropStatic = function dropInstAfterUpload() { this.array = null; };
+  const out = [];
+  for (const ids of g.values()) {
+    const n = new THREE.InstancedMesh(wrapSharedGeometry(im.geometry), im.material, ids.length);
+    for (let j = 0; j < ids.length; j++) {
+      const i = ids[j];
+      im.getMatrixAt(i, m); n.setMatrixAt(j, m);
+      if (im.instanceColor) { im.getColorAt(i, c); n.setColorAt(j, c); }
+    }
+    n.castShadow = im.castShadow; n.receiveShadow = im.receiveShadow; n.renderOrder = im.renderOrder;
+    n.layers.mask = im.layers.mask; n.customDepthMaterial = im.customDepthMaterial;
+    n.matrixAutoUpdate = false; n.updateMatrix();
+    n.computeBoundingSphere();
+    if (n.instanceMatrix) { n.instanceMatrix.needsUpdate = true; n.instanceMatrix.onUpload(dropStatic); }
+    if (n.instanceColor) { n.instanceColor.needsUpdate = true; n.instanceColor.onUpload(dropStatic); }
+    parent.add(n);
+    out.push(n);
+  }
+  if (im.parent) im.parent.remove(im);
+  return out;
+}
 /* Zero-GC growable TypedArray geometry builder (replaces 7 boxed JS arrays -> cuts peak osmBuildings heap by >1.5 GB!) */
 const _gbV1 = new THREE.Vector3(), _gbV2 = new THREE.Vector3(), _gbN = new THREE.Vector3();
 class GB {
   constructor(initCap = 1024) {
-    const mPack = !!ctx.CFG?.mobileLite;
+    // Always pack unit normals & tangents into normalized Int8Array (-75% normal/tangent VRAM & RAM on Desktop + Mobile!)
+    const mPack = true;
     this._mPack = mPack;
     this._cap = initCap;
     this._cnt = 0;
@@ -715,7 +823,7 @@ class GB {
     this.f[idx] = fl;
     this.m[k4] = m[0]; this.m[k4 + 1] = m[1]; this.m[k4 + 2] = m[2]; this.m[k4 + 3] = m[3];
   }
-  walls(ring, y0, y1, info, fl) {
+  walls(ring, y0, y1, info, fl, partyMask = 0) {
     let per = (info[0] * 37) % 11;
     const nv = ring.length * 6;
     if (this._cnt + nv > this._cap) this._grow(this._cnt + nv);
@@ -723,12 +831,13 @@ class GB {
       const a = ring[k], b = ring[(k + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); if (l < 0.05) continue;
       const tx = dx / l, tz = dz / l, n = [tz, 0, -tx], t = [tx, 0, tz];
       const ax = a[0], az = a[1], bx = b[0], bz = b[1], p1 = per + l;
-      this.v(ax, y0, az, n, per, y0, t, info, fl);
-      this.v(ax, y1, az, n, per, y1, t, info, fl);
-      this.v(bx, y1, bz, n, p1, y1, t, info, fl);
-      this.v(ax, y0, az, n, per, y0, t, info, fl);
-      this.v(bx, y1, bz, n, p1, y1, t, info, fl);
-      this.v(bx, y0, bz, n, p1, y0, t, info, fl);
+      const eFl = (partyMask && k < 16 && ((partyMask >>> k) & 1)) ? (fl + 100.0) : fl;
+      this.v(ax, y0, az, n, per, y0, t, info, eFl);
+      this.v(ax, y1, az, n, per, y1, t, info, eFl);
+      this.v(bx, y1, bz, n, p1, y1, t, info, eFl);
+      this.v(ax, y0, az, n, per, y0, t, info, eFl);
+      this.v(bx, y1, bz, n, p1, y1, t, info, eFl);
+      this.v(bx, y0, bz, n, p1, y0, t, info, eFl);
       per = p1;
     }
   }
@@ -796,7 +905,7 @@ class GB {
     this.v(p1.x, p1.y, p1.z, nArr, p1.x, p1.z, tU, info, fl);
     this.v(p2.x, p2.y, p2.z, nArr, p2.x, p2.z, tU, info, fl);
   }
-  prism(rings, y0, y1, style, seed, fl) { const info = [seed, style, 0, y1]; rings.forEach(r => this.walls(r, y0, y1, info, fl)); this.cap(rings, y1, [seed, style, 1, y1], fl); }
+  prism(rings, y0, y1, style, seed, fl, partyMask = 0) { const info = [seed, style, 0, y1]; rings.forEach((r, idx) => this.walls(r, y0, y1, info, fl, idx === 0 ? partyMask : 0)); this.cap(rings, y1, [seed, style, 1, y1], fl); }
   pyramid(ring, y, rh, seed, style, fl) { const [cx, cz] = centroid(ring), ap = new THREE.Vector3(cx, y + rh, cz), info = [seed, style, 2, y + rh];
     for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length]; this.tri([new THREE.Vector3(a[0], y, a[1]), new THREE.Vector3(b[0], y, b[1]), ap], info, fl); } }
   insetRoof(ring, y, rise, ov, seed, style, fl) { const off = (rg, d) => { const n = rg.length; return rg.map((p, i) => { const a = rg[(i - 1 + n) % n], b = rg[(i + 1) % n], l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1;
@@ -814,9 +923,8 @@ class GB {
   build(dropNonPickCpu = true) {
     const n = this._cnt;
     const g = new THREE.BufferGeometry();
-    const trim = this._mPack
-      ? (arr, stride) => (n === this._cap ? arr : arr.slice(0, n * stride))
-      : (arr, stride) => (n === this._cap ? arr : (n >= this._cap * 0.72 ? arr.subarray(0, n * stride) : arr.slice(0, n * stride)));
+    // Exact-size slice guarantees byteLength === buffer.byteLength so GeometryColdStore adopts every chunk cleanly
+    const trim = (arr, stride) => (n === this._cap ? arr : arr.slice(0, n * stride));
     const pA = new THREE.BufferAttribute(trim(this.p, 3), 3);
     const nA = new THREE.BufferAttribute(trim(this.n, 3), 3, this._mPack);
     const uA = new THREE.BufferAttribute(trim(this.uv, 2), 2);
@@ -824,17 +932,15 @@ class GB {
     const iA = new THREE.BufferAttribute(trim(this.i, 4), 4);
     const fA = new THREE.BufferAttribute(trim(this.f, 1), 1);
     const mA = new THREE.BufferAttribute(trim(this.m, 4), 4);
-    if (dropNonPickCpu) {
-      const drop = function () { this.array = null; };
-      nA.onUpload(drop); uA.onUpload(drop); tA.onUpload(drop); iA.onUpload(drop); fA.onUpload(drop);
-    }
     g.setAttribute('position', pA); g.setAttribute('normal', nA);
     g.setAttribute('aUvW', uA); g.setAttribute('aTan', tA);
     g.setAttribute('aInfo', iA); g.setAttribute('aFloor', fA);
     g.setAttribute('aMeta', mA);
     // Release builder scratch buffers immediately
     this.p = this.n = this.uv = this.t = this.i = this.f = this.m = null;
-    ctx.sanitizeGeometry(g); g.computeBoundingSphere(); return g;
+    ctx.sanitizeGeometry(g); g.computeBoundingSphere();
+    if (dropNonPickCpu) attachCpuDropOnUpload(g, false);
+    return g;
   }
 }
 

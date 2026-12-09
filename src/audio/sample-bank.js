@@ -29,6 +29,46 @@ import {
 
 export const SAMPLE_METADATA = {
   // === RAIL & STATIONS ===
+  train_krl_roll_synth_a: {
+    category: 'rail_rolling', sourceType: 'physical_synthesis',
+    recordingLocation: 'Jakarta KRL Commuter Line (numpy/scipy physical synthesis, L-ch passby body)',
+    authenticity: 'jakarta-krl-physics-synth',
+    environment: 'ground_ballast_track', distance: 'trackside_9m', channels: 1, duration: 18.00,
+    loopSuitability: 'sliced_xfade', license: 'Project-owned synthesis', attribution: 'KRL_lewat_trackside_speaker.wav (t=21.15..26.85s L-ch)',
+    variants: ['train_krl_roll_synth_a', 'train_krl_roll_synth_b'], tier: 'rail',
+  },
+  train_krl_roll_synth_b: {
+    category: 'rail_rolling', sourceType: 'physical_synthesis',
+    recordingLocation: 'Jakarta KRL Commuter Line (numpy/scipy physical synthesis, R-ch passby body)',
+    authenticity: 'jakarta-krl-physics-synth',
+    environment: 'ground_ballast_track', distance: 'trackside_9m', channels: 1, duration: 17.80,
+    loopSuitability: 'sliced_xfade', license: 'Project-owned synthesis', attribution: 'KRL_lewat_trackside_speaker.wav (t=21.15..26.85s R-ch)',
+    variants: ['train_krl_roll_synth_a', 'train_krl_roll_synth_b'], tier: 'rail',
+  },
+  rail_joint_krl_0: {
+    category: 'rail_joint', sourceType: 'physical_synthesis',
+    recordingLocation: 'Jakarta KRL Commuter Line (numpy/scipy axle clack synthesis)',
+    authenticity: 'jakarta-krl-physics-synth',
+    environment: 'steel_rail_joint', distance: 'trackside_9m', channels: 1, duration: 0.52,
+    loopSuitability: 'one_shot', license: 'Project-owned synthesis', attribution: 'KRL_lewat_trackside_speaker.wav (axle peak 24.348s)',
+    variants: ['rail_joint_krl_0', 'rail_joint_krl_1', 'rail_joint_krl_2'], tier: 'rail',
+  },
+  rail_joint_krl_1: {
+    category: 'rail_joint', sourceType: 'physical_synthesis',
+    recordingLocation: 'Jakarta KRL Commuter Line (numpy/scipy axle clack synthesis)',
+    authenticity: 'jakarta-krl-physics-synth',
+    environment: 'steel_rail_joint', distance: 'trackside_9m', channels: 1, duration: 0.52,
+    loopSuitability: 'one_shot', license: 'Project-owned synthesis', attribution: 'KRL_lewat_trackside_speaker.wav (axle peak 25.941s)',
+    variants: ['rail_joint_krl_0', 'rail_joint_krl_1', 'rail_joint_krl_2'], tier: 'rail',
+  },
+  rail_joint_krl_2: {
+    category: 'rail_joint', sourceType: 'physical_synthesis',
+    recordingLocation: 'Jakarta KRL Commuter Line (numpy/scipy axle clack synthesis)',
+    authenticity: 'jakarta-krl-physics-synth',
+    environment: 'steel_rail_joint', distance: 'trackside_9m', channels: 1, duration: 0.52,
+    loopSuitability: 'one_shot', license: 'Project-owned synthesis', attribution: 'KRL_lewat_trackside_speaker.wav (axle peak 21.445s)',
+    variants: ['rail_joint_krl_0', 'rail_joint_krl_1', 'rail_joint_krl_2'], tier: 'rail',
+  },
   train_krl_roll_a: {
     category: 'rail_rolling', sourceType: 'field_recording',
     recordingLocation: 'Rudolstadt, Germany', authenticity: 'global-physical-proxy',
@@ -292,42 +332,59 @@ export function createSampleBank(ac, opts = {}) {
   const failed = new Set();        // key -> permanently failed fetch/decode
   const inFlight = new Set();      // key -> currently fetching/decoding
   const pendingQueue = [];         // prioritized lazy-load queue
+  const activeContextKeys = new Set();
+  const evictedAt = new Map();
   const decks = new Set();
   const baseUrl = getAudioBaseUrl();
   const memoryBudgetBytes = Math.round((opts.memoryBudgetMB ?? 48) * 1024 * 1024);
   const maxConcurrency = opts.concurrency ?? 3;
+  const EVICT_COOLDOWN_SEC = 4.0;
 
   let disposed = false;
   let activeWorkers = 0;
   let decodedBytes = 0;
   let evictedCount = 0;
 
+  const getNowSec = () => (ac && Number.isFinite(ac.currentTime) ? ac.currentTime : performance.now() * 0.001);
+
   function touchKey(key) {
-    lastUsed.set(key, ac ? ac.currentTime : performance.now() * 0.001);
+    lastUsed.set(key, getNowSec());
   }
 
   function isKeyActivelyUsed(key) {
     for (const dk of decks) {
-      if (dk.isPlaying() && dk.usesKey(key)) return true;
+      if (dk.usesKey(key) && (dk.isPlaying() || dk.getTargetGain() >= 0.0018)) return true;
     }
     return false;
   }
 
   function enforceMemoryBudget() {
     if (decodedBytes <= memoryBudgetBytes) return;
-    const candidates = [];
-    for (const [k, buf] of buffers) {
-      const meta = SAMPLE_METADATA[k];
-      if (meta?.tier === 'core' || isKeyActivelyUsed(k)) continue;
-      candidates.push({ k, bytes: estimateBufferBytes(buf), t: lastUsed.get(k) || 0 });
-    }
-    candidates.sort((a, b) => a.t - b.t);
-    for (let i = 0; i < candidates.length && decodedBytes > memoryBudgetBytes * 0.85; i++) {
-      const c = candidates[i];
-      buffers.delete(c.k);
-      lastUsed.delete(c.k);
-      decodedBytes = Math.max(0, decodedBytes - c.bytes);
-      evictedCount++;
+    const nowSec = getNowSec();
+    const evictPass = (allowActiveContext) => {
+      const candidates = [];
+      for (const [k, buf] of buffers) {
+        const meta = SAMPLE_METADATA[k];
+        if (meta?.tier === 'core' || isKeyActivelyUsed(k)) continue;
+        if (!allowActiveContext && activeContextKeys.has(k)) continue;
+        const t = lastUsed.get(k) || 0;
+        if (allowActiveContext && (nowSec - t) <= 2.0) continue;
+        candidates.push({ k, bytes: estimateBufferBytes(buf), t });
+      }
+      candidates.sort((a, b) => a.t - b.t);
+      const targetBytes = allowActiveContext ? memoryBudgetBytes : memoryBudgetBytes * 0.85;
+      for (let i = 0; i < candidates.length && decodedBytes > targetBytes; i++) {
+        const c = candidates[i];
+        buffers.delete(c.k);
+        lastUsed.delete(c.k);
+        evictedAt.set(c.k, nowSec);
+        decodedBytes = Math.max(0, decodedBytes - c.bytes);
+        evictedCount++;
+      }
+    };
+    evictPass(false);
+    if (decodedBytes > memoryBudgetBytes * 1.15) {
+      evictPass(true);
     }
   }
 
@@ -343,9 +400,22 @@ export function createSampleBank(ac, opts = {}) {
       }
       const arr = await resp.arrayBuffer();
       if (disposed) return;
-      const decoded = await ac.decodeAudioData(arr);
+      let decoded = await ac.decodeAudioData(arr);
       if (disposed) return;
+      // Thunder and rail clips play through mono HRTF panners (channelCount = 1), so downmix stereo once on decode to halve PCM RAM.
+      const cat = SAMPLE_METADATA[key]?.category || '';
+      const isMonoPanned = cat === 'weather_thunder' || cat.startsWith('rail_');
+      if (isMonoPanned && decoded.numberOfChannels > 1 && typeof ac.createBuffer === 'function') {
+        const len = decoded.length;
+        const mono = ac.createBuffer(1, len, decoded.sampleRate);
+        const dst = mono.getChannelData(0);
+        const ch0 = decoded.getChannelData(0);
+        const ch1 = decoded.getChannelData(1);
+        for (let i = 0; i < len; i++) dst[i] = (ch0[i] + ch1[i]) * 0.5;
+        decoded = mono;
+      }
       buffers.set(key, decoded);
+      evictedAt.delete(key);
       touchKey(key);
       decodedBytes += estimateBufferBytes(decoded);
       enforceMemoryBudget();
@@ -368,13 +438,19 @@ export function createSampleBank(ac, opts = {}) {
     }
   }
 
-  /** Schedule one or more keys for lazy zone-resident fetch & decode (deduplicated). */
+  /** Schedule one or more keys for lazy zone-resident fetch & decode (deduplicated, preserving priority order). */
   function requestKeys(keys, highPriority = false) {
     if (disposed || !keys) return;
     const arr = Array.isArray(keys) ? keys : [keys];
-    for (let i = 0; i < arr.length; i++) {
+    const nowSec = getNowSec();
+    const start = highPriority ? arr.length - 1 : 0;
+    const end = highPriority ? -1 : arr.length;
+    const step = highPriority ? -1 : 1;
+    for (let i = start; i !== end; i += step) {
       const k = arr[i];
       if (!SAMPLE_METADATA[k] || buffers.has(k) || failed.has(k) || inFlight.has(k)) continue;
+      const evT = evictedAt.get(k);
+      if (evT !== undefined && (nowSec - evT) < EVICT_COOLDOWN_SEC) continue;
       if (pendingQueue.includes(k)) continue;
       if (highPriority) pendingQueue.unshift(k);
       else pendingQueue.push(k);
@@ -389,39 +465,45 @@ export function createSampleBank(ac, opts = {}) {
    */
   function ensureForContext(ctxHints = {}) {
     if (disposed) return;
+    activeContextKeys.clear();
+    const want = (keys, highPriority = false) => {
+      for (let i = 0; i < keys.length; i++) activeContextKeys.add(keys[i]);
+      requestKeys(keys, highPriority);
+    };
     // Always keep lightweight urban core ready
-    requestKeys(['reg_city_traffic', 'reg_park_birds'], true);
+    want(['reg_city_traffic', 'reg_park_birds'], true);
 
     if (ctxHints.highway > 0.14 || ctxHints.tolDens > 0.12) {
-      requestKeys(['reg_highway']);
+      want(['reg_highway']);
     }
     if (ctxHints.market > 0.14 || ctxHints.crowd > 0.25) {
-      requestKeys(['reg_market', 'reg_street_indo']);
+      want(['reg_market', 'reg_street_indo']);
     }
     if (ctxHints.nightlife > 0.14) {
-      requestKeys(['reg_night_cafe_indo', 'reg_night_cafe']);
+      want(['reg_night_cafe_indo', 'reg_night_cafe']);
     }
     if (ctxHints.rain > 0.04 || ctxHints.wxMode >= 2) {
-      requestKeys(['rain_light'], true);
+      want(['rain_light'], true);
     }
     if (ctxHints.storm > 0.06 || ctxHints.wxMode >= 3) {
-      requestKeys(['rain_storm', 'thunder_0', 'thunder_1', 'thunder_2', 'thunder_3', 'thunder_4'], true);
+      want(['rain_storm', 'thunder_0', 'thunder_1', 'thunder_2', 'thunder_3', 'thunder_4'], true);
     }
     if (ctxHints.nearRail || ctxHints.rail > 0.12 || ctxHints.station > 0.12) {
-      requestKeys([
-        'train_krl_roll_a', 'train_krl_roll_b', 'train_krl_roll_c',
-        'train_rail_indo', 'train_elev_pass', 'train_mrt_roll',
-        'rail_joint_0', 'rail_joint_1', 'rail_joint_2',
+      want([
+        'train_krl_roll_synth_a', 'train_krl_roll_synth_b',
+        'rail_joint_krl_0', 'rail_joint_krl_1', 'rail_joint_krl_2',
+        'train_elev_pass', 'train_mrt_roll',
+        'train_rail_indo', 'train_krl_roll_a',
       ], true);
       if (ctxHints.hasKai || ctxHints.station > 0.15) {
-        requestKeys(['train_diesel_kai', 'train_station_amb', 'station_pa_indo']);
+        want(['train_diesel_kai', 'train_station_amb', 'station_pa_indo']);
       }
     }
     if (ctxHints.nearJet || ctxHints.skyK > 0.22) {
-      requestKeys(['jet_flyby_a', 'jet_flyby_b']);
+      want(['jet_flyby_a', 'jet_flyby_b']);
     }
     if (ctxHints.nearHeli || ctxHints.heliGate > 0.25) {
-      requestKeys(['heli_light', 'heli_heavy']);
+      want(['heli_light', 'heli_heavy']);
     }
   }
 
@@ -806,6 +888,8 @@ export function createSampleBank(ac, opts = {}) {
     decks.clear();
     buffers.clear();
     lastUsed.clear();
+    activeContextKeys.clear();
+    evictedAt.clear();
     decodedBytes = 0;
   }
 

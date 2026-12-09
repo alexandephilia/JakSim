@@ -74,7 +74,7 @@ function emitTrellisBrackets(sink, ef, uStartEdge, uEndEdge, yTop, depth, steelC
   sink.emit('metal', ef.toWorldGeo(mergeParts(parts)), [ax, ef.yBase + yTop, az], { minZ, matRole: MAT_ROLE.PAINTED_STEEL });
 }
 
-export function resolveAptFamily(r, H, hs) {
+function resolveAptFamily(r, H, hs) {
   const n = r.n || '';
   if (/rusun|rumah susun|flat\b/i.test(n)) return 'rusunami';
   if (/mediterania|podomoro/i.test(n)) return 'medit';

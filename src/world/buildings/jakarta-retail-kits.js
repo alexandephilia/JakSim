@@ -25,6 +25,14 @@ import {
 import {
   pickDistrictRukoBrandId, pickDistrictStandaloneBrandId,
 } from './regional-grammars/jakarta-districts.js';
+import {
+  REALWORLD_ATLAS_COLS,
+  REALWORLD_ATLAS_ROWS,
+  EXTRA_BRAND_DEFS,
+  BRAND_ATLAS_LOGO_MAP,
+} from '../arch/realworld-registry.js';
+import { build3DChannelTextGeo } from '../landmarks/text-3d.js';
+import { MAT_ROLE } from '../arch/material-roles.js';
 
 /**
  * Photo-verified Jakarta Retail, Cafe, Kuliner, Standalone QSR (McD / KFC),
@@ -45,8 +53,8 @@ import {
  *  - Heritage Pasar Baru & Senen (ribbed white metal fascia + dark blue soffit + blade lightbox; Peranakan stepped gable + clay eaves + turquoise iron 2F loggia)
  */
 
-export const BRAND_COLS = 8;
-export const BRAND_ROWS = 8;
+export const BRAND_COLS = REALWORLD_ATLAS_COLS;
+export const BRAND_ROWS = REALWORLD_ATLAS_ROWS;
 
 export const JKT_BRANDS = [
   { id: 0,  re: /indomaret(?!.*point)/i, kit: 'indomaret_std', c1: [0.06, 0.34, 0.72], c2: [0.95, 0.78, 0.10], c3: [0.85, 0.14, 0.14] },
@@ -66,8 +74,8 @@ export const JKT_BRANDS = [
   { id: 14, re: /padang|sederhana|pagi sore|warung|bakmi/i, kit: 'sabang_padang', c1: [0.76, 0.12, 0.14], c2: [0.94, 0.78, 0.18], c3: [0.46, 0.30, 0.20] },
   { id: 15, re: /apotek.*k-?24|\bk-?24\b|guardian|century/i, kit: 'apotek_k24', c1: [0.10, 0.56, 0.26], c2: [0.96, 0.96, 0.94], c3: [0.96, 0.80, 0.12] },
   { id: 16, re: /holland|bakery/i,       kit: 'bakery_shop',   c1: [0.10, 0.26, 0.58], c2: [0.90, 0.72, 0.22], c3: [0.94, 0.90, 0.82] },
-  { id: 17, re: /jne|tiki|j&t|pos/i,     kit: 'courier_shop',  c1: [0.08, 0.28, 0.64], c2: [0.84, 0.14, 0.16], c3: [0.95, 0.95, 0.96] },
-  { id: 18, re: /bengkel|ban|otomotif|motor/i, kit: 'bengkel', c1: [0.08, 0.24, 0.48], c2: [0.94, 0.76, 0.12], c3: [0.46, 0.48, 0.50] },
+  { id: 17, re: /\bjne\b|\btiki\b|\bj&t\b|\bpos\s*indonesia\b|\bkantor\s*pos\b/i, kit: 'courier_shop', c1: [0.08, 0.28, 0.64], c2: [0.84, 0.14, 0.16], c3: [0.95, 0.95, 0.96] },
+  { id: 18, re: /bengkel|\btoko\s*ban\b|\bganti\s*ban\b|otomotif|\bservis\s*motor\b/i, kit: 'bengkel', c1: [0.08, 0.24, 0.48], c2: [0.94, 0.76, 0.12], c3: [0.46, 0.48, 0.50] },
   { id: 19, re: /gym|fitness|celebrity/i,kit: 'podium_tenant', c1: [0.18, 0.20, 0.22], c2: [0.86, 0.70, 0.24], c3: [0.92, 0.90, 0.86] },
   { id: 20, re: /\bbca\b|bank central asia/i, kit: 'bank_branch', c1: [0.00, 0.32, 0.61], c2: [0.94, 0.95, 0.97], c3: [0.06, 0.46, 0.82] },
   { id: 21, re: /mandiri/i,              kit: 'bank_branch',   c1: [0.00, 0.24, 0.48], c2: [0.93, 0.94, 0.96], c3: [0.95, 0.72, 0.04] },
@@ -80,7 +88,7 @@ export const JKT_BRANDS = [
   { id: 28, re: /\batm\b/i,              kit: 'bank_branch',   c1: [0.08, 0.28, 0.58], c2: [0.92, 0.94, 0.96], c3: [0.94, 0.74, 0.14] },
   { id: 29, re: /klinik|clinic|puskesmas|dokter|gigi/i, kit: 'apotek_k24', c1: [0.12, 0.54, 0.44], c2: [0.96, 0.96, 0.94], c3: [0.16, 0.42, 0.72] },
   { id: 30, re: /fotocopy|foto copy|print|atk|digital dimensi|surya|fotoku/i, kit: 'courier_shop', c1: [0.14, 0.36, 0.68], c2: [0.96, 0.82, 0.14], c3: [0.94, 0.94, 0.92] },
-  { id: 31, re: /bangunan|material|besi|cat|tb bahagia/i, kit: 'bengkel', c1: [0.76, 0.28, 0.12], c2: [0.92, 0.88, 0.78], c3: [0.24, 0.26, 0.30] },
+  { id: 31, re: /toko\s*bangunan|bahan\s*bangunan|\bmaterial\b|\btoko\s*besi\b|\btoko\s*cat\b|tb bahagia/i, kit: 'bengkel', c1: [0.76, 0.28, 0.12], c2: [0.92, 0.88, 0.78], c3: [0.24, 0.26, 0.30] },
   // 32..39: Jl. Kyai Tapa, Jakarta Barat Verified Regional Brand Slots (4x10 atlas, 1 draw call!)
   { id: 32, re: /domino/i, kit: 'dominos', c1: [0.02, 0.36, 0.64], c2: [0.84, 0.12, 0.18], c3: [0.96, 0.96, 0.96] },
   { id: 33, re: /shell.*select|deli2go/i, kit: 'shell_select_store', c1: [0.98, 0.80, 0.08], c2: [0.86, 0.11, 0.13], c3: [0.96, 0.96, 0.94] },
@@ -115,8 +123,10 @@ export const JKT_BRANDS = [
   { id: 59, re: /warkop|burjo|warmindo|indomie/i,          kit: 'warkop_warung', c1: [0.92, 0.64, 0.12], c2: [0.48, 0.28, 0.16], c3: [0.84, 0.18, 0.14] },
   { id: 60, re: /warung.*sembako|toko.*beras|agen.*galon/i,kit: 'warung_madura', c1: [0.10, 0.40, 0.78], c2: [0.95, 0.95, 0.93], c3: [0.86, 0.16, 0.16] },
   { id: 61, re: /bakso|mie.*ayam|soto.*betawi|pecel/i,     kit: 'warkop_warung', c1: [0.88, 0.34, 0.10], c2: [0.96, 0.84, 0.20], c3: [0.68, 0.12, 0.12] },
-  { id: 62, re: /pulsa|konter|brilink|cell|aksesoris.*hp/i,kit: 'warung_madura', c1: [0.06, 0.56, 0.82], c2: [0.96, 0.82, 0.14], c3: [0.10, 0.30, 0.66] },
+  { id: 62, re: /pulsa|konter|brilink|\bcell\b|aksesoris.*hp/i,kit: 'warung_madura', c1: [0.06, 0.56, 0.82], c2: [0.96, 0.82, 0.14], c3: [0.10, 0.30, 0.66] },
   { id: 63, re: /cuci.*steam|steam.*motor|tambal.*ban/i,   kit: 'bengkel',       c1: [0.08, 0.28, 0.62], c2: [0.96, 0.80, 0.12], c3: [0.94, 0.95, 0.96] },
+  // 64..114: Unified Real-World Cinemas (XXI/CGV/Cinepolis), Mall Flagships, Banks, SPBU & Civic Institutional Crests
+  ...EXTRA_BRAND_DEFS,
 ];
 
 // Realistic Jakarta street retail distribution weighted across 31 ruko/neighborhood tenant types
@@ -149,15 +159,17 @@ const RUKO_POOL = [
   [30, 0.02], // Foto Copy & Print
 ];
 
+const NON_RUKO_KITS = new Set(['mcdonalds', 'kfc', 'podium_tenant', 'cinema_marquee', 'civic_crest', 'spbu_brand']);
+
 export function pickRukoBrand(rName, hVal, zone = 'mixed', regionMeta = null) {
   const hint = regionMeta?.brandHint || '';
   if (hint) {
     const hitH = JKT_BRANDS.find(b => b.re.test(hint));
-    if (hitH && hitH.kit !== 'mcdonalds' && hitH.kit !== 'kfc' && hitH.kit !== 'podium_tenant') return hitH;
+    if (hitH && !NON_RUKO_KITS.has(hitH.kit)) return hitH;
   }
   if (rName) {
     const hit = JKT_BRANDS.find(b => b.re.test(rName));
-    if (hit && hit.kit !== 'mcdonalds' && hit.kit !== 'kfc' && hit.kit !== 'podium_tenant') return hit;
+    if (hit && !NON_RUKO_KITS.has(hit.kit)) return hit;
   }
   if (regionMeta?.region === 'kyai_tapa' && regionMeta.subzone) {
     const bid = pickKyaiTapaBrandId(regionMeta.subzone, hVal);
@@ -167,7 +179,13 @@ export function pickRukoBrand(rName, hVal, zone = 'mixed', regionMeta = null) {
     const bid = pickSudirmanGatsuBrandId(regionMeta.subzone, hVal);
     return bid >= 0 ? JKT_BRANDS[bid] : null;
   }
-  const brandRate = zone === 'cbd' || zone === 'hub' ? 0.58 : zone === 'kampung' ? 0.38 : 0.52;
+  if (regionMeta?.trustedStreetFront === false) return null;
+  let brandRate = zone === 'cbd' || zone === 'hub' ? 0.56 : zone === 'kampung' ? 0.30 : 0.46;
+  if (regionMeta?.isResidentialBlock && !regionMeta?.isCommercialStreet && (regionMeta.roadClass || 0) <= 2) {
+    brandRate = 0.14;
+  } else if (regionMeta?.vehicleAccess === false) {
+    brandRate = Math.min(brandRate, 0.20);
+  }
   if (hVal > brandRate) return null;
   const p = hVal / brandRate;
   if (regionMeta?.district) {
@@ -186,43 +204,45 @@ export function pickCommercialBrand(rName, hVal, l, H, A, mh = 0, t = '', region
   if (mh > 0.5 || H > 18 || H < 3.4 || l < 4.5 || A > 2200) return null;
   if (regionMeta?.brandHint) {
     const hitH = JKT_BRANDS.find(b => b.re.test(regionMeta.brandHint));
-    if (hitH) return hitH;
+    if (hitH && hitH.kit !== 'civic_crest' && hitH.kit !== 'spbu_brand' && hitH.kit !== 'cinema_marquee') return hitH;
   }
   if (rName) {
     const hit = JKT_BRANDS.find(b => b.re.test(rName));
-    if (hit) return hit;
+    if (hit && hit.kit !== 'civic_crest' && hit.kit !== 'spbu_brand' && hit.kit !== 'cinema_marquee') return hit;
   }
   if (/bank/i.test(t)) return JKT_BRANDS[20 + Math.floor(hVal * 4) % 4];
   if (/clinic|pharmacy/i.test(t)) return hVal < 0.45 ? JKT_BRANDS[15] : hVal < 0.72 ? JKT_BRANDS[24] : JKT_BRANDS[29];
   if (H <= 14.5 && l >= 7.0 && l <= 38 && A >= 70 && A <= 1800) {
-    if (regionMeta?.district && hVal < 0.86) {
-      const db = pickDistrictStandaloneBrandId(regionMeta.district, hVal / 0.86);
+    // Hard context gate: NEVER randomly stamp standalone national franchises onto obstructed fronts,
+    // pedestrian-only gangs, or interior residential blocks!
+    if (regionMeta) {
+      if (regionMeta.trustedStreetFront === false || regionMeta.vehicleAccess === false) return null;
+      const rc = regionMeta.roadClass || 0;
+      if (regionMeta.isResidentialBlock && !regionMeta.isCommercialStreet && rc < 3) return null;
+      if (rc > 0 && rc < 2 && !regionMeta.isCommercialStreet) return null;
+    }
+    const rc = regionMeta?.roadClass || 3;
+    const standaloneCap = rc >= 4 ? 0.68 : rc === 3 ? 0.50 : 0.34;
+    if (hVal >= standaloneCap) return null;
+    const normH = hVal / standaloneCap;
+    if (regionMeta?.district) {
+      const db = pickDistrictStandaloneBrandId(regionMeta.district, normH);
       if (db >= 0 && JKT_BRANDS[db]) return JKT_BRANDS[db];
     }
-    if (hVal < 0.10) return JKT_BRANDS[8];  // McDonald's
-    if (hVal < 0.18) return JKT_BRANDS[9];  // KFC
-    if (hVal < 0.25) return JKT_BRANDS[49]; // HokBen
-    if (hVal < 0.32) return JKT_BRANDS[50]; // Burger King
-    if (hVal < 0.39) return JKT_BRANDS[51]; // Mie Gacoan
-    if (hVal < 0.46) return JKT_BRANDS[44]; // Kopi Nako glasshouse
-    if (hVal < 0.53) return JKT_BRANDS[40]; // Starbucks Pavilion
-    if (hVal < 0.62) return JKT_BRANDS[0];  // Standalone Indomaret
-    if (hVal < 0.71) return JKT_BRANDS[2];  // Standalone Alfamart
-    if (hVal < 0.77) return JKT_BRANDS[53]; // RM Padang Sederhana (Gonjong)
-    if (hVal < 0.82) return JKT_BRANDS[15]; // Standalone Apotek K-24
-    if (hVal < 0.87) return JKT_BRANDS[20 + Math.floor((hVal - 0.82) * 80) % 4]; // Standalone Bank Branch
+    if (normH < 0.11) return JKT_BRANDS[8];  // McDonald's
+    if (normH < 0.20) return JKT_BRANDS[9];  // KFC
+    if (normH < 0.28) return JKT_BRANDS[49]; // HokBen
+    if (normH < 0.36) return JKT_BRANDS[50]; // Burger King
+    if (normH < 0.44) return JKT_BRANDS[51]; // Mie Gacoan
+    if (normH < 0.52) return JKT_BRANDS[44]; // Kopi Nako glasshouse
+    if (normH < 0.60) return JKT_BRANDS[40]; // Starbucks Pavilion
+    if (normH < 0.70) return JKT_BRANDS[0];  // Standalone Indomaret
+    if (normH < 0.80) return JKT_BRANDS[2];  // Standalone Alfamart
+    if (normH < 0.87) return JKT_BRANDS[53]; // RM Padang Sederhana (Gonjong)
+    if (normH < 0.93) return JKT_BRANDS[15]; // Standalone Apotek K-24
+    return JKT_BRANDS[20 + Math.floor((normH - 0.93) * 57) % 4]; // Standalone Bank Branch
   }
   return null;
-}
-
-export function pickStandaloneQSR(rName, hVal, l, H, A, mh = 0, regionMeta = null) {
-  const b = pickCommercialBrand(rName, hVal, l, H, A, mh, '', regionMeta);
-  const qsrKits = new Set([
-    'mcdonalds', 'kfc', 'starbucks', 'kopi_kenangan', 'fore_coffee',
-    'kopi_nako', 'anomali_coffee', 'tanamera_coffee', 'heritage_cafe', 'artisan_bakery',
-    'hokben', 'burger_king', 'mie_gacoan', 'bakmi_gm', 'padang_gonjong', 'solaria_cafe', 'richeese',
-  ]);
-  return (b && qsrKits.has(b.kit)) ? b : null;
 }
 
 function makeLocalEdgeFrameFromP(P, uCenter, mh, spanLen) {
@@ -1978,16 +1998,20 @@ export function emitStandaloneQSR(p) {
       const [smX, smZ] = s.P(sMid, 0.40);
       bld.addPrim('archM3d', smX, y1 + 0.10, smZ, s.ang, 1.90, 1.75, 1.15, [1, 1, 1]);
     }
-    // Red overhead Drive-Thru clearance gantry on left side + outdoor patio umbrella!
+    // Red overhead Drive-Thru clearance gantry + illuminated Drive-Thru menu board + outdoor patio cluster!
     if (rClrR > 2.2) {
       const dtU = l * 0.10, dtO = Math.min(2.2, rClrR - 0.9);
       if (reservePatio(dtU - 1.2, dtU + 1.4, dtO - 0.8, dtO + 0.8, 'drive_thru')) {
         const [gx, gz] = P(dtU, dtO);
         add('driveThru', gx, mh, gz, ang, 3.6, 3.6, 1, [0.86, 0.14, 0.14]);
       }
-      if (reservePatio(glassMid - 0.8, glassMid + 0.8, 1.1, Math.min(2.2, rClrR - 0.6), 'qsr_umbrella')) {
-        const [bx0, bz0] = P(glassMid, Math.min(1.65, rClrR - 0.85));
-        add('umbrella', bx0, mh, bz0, ang, 1.0, 1.0, 1.0, [0.22, 0.23, 0.25]);
+      if (rClrR > 3.6 && reservePatio(dtU - 1.1, dtU + 1.1, dtO + 1.1, dtO + 2.2, 'drive_thru_board')) {
+        const [mx, mz] = P(dtU, Math.min(dtO + 1.55, rClrR - 0.85));
+        add('driveThruBoard', mx, mh, mz, ang, 0.95, 0.95, 0.95, [0.98, 0.84, 0.24]);
+      }
+      if (reservePatio(glassMid - 1.1, glassMid + 1.1, 1.0, Math.min(2.8, rClrR - 0.6), 'qsr_umbrella')) {
+        const [bx0, bz0] = P(glassMid, Math.min(1.85, rClrR - 0.95));
+        add('cafePatioCluster', bx0, mh, bz0, ang, 0.96, 0.96, 0.96, [0.86, 0.14, 0.14]);
       }
     }
     return true;
@@ -2634,29 +2658,190 @@ export function emitStandaloneQSR(p) {
 }
 
 /**
- * Build the 1-draw-call 58-brand (8 cols x 8 rows) high-DPI Jakarta Brand & Street Pylon Atlas.
- * True 2.00:1 cells: 512x256 px per cell (4096x2048 total, automatic 256x128 fallback if maxTextureSize < 4096).
- * Safe inner art canvas is 480x240 px (padX=16, padY=8) with non-destructive outward 1px edge bleed
- * matching facade-modules.js UV crop ([17..495]/512 x [9..247]/256) — zero stretch, zero bleed, zero clipping!
+ * Emit a real-world Multi-Tenant Mall / Plaza Podium Storefront Strip + Upper Cinema XXI / CGV / Cinepolis Marquee!
+ * Splits wide commercial frontages (`l >= 16 m`) into tectonic recessed retail/F&B tenant bays with
+ * anchored canopies, official brand fascia lightboxes, outdoor cafe patio clusters, and flowering planters,
+ * PLUS a crown cinema marquee box when the hub hosts a real multiplex. Zero new draw calls!
  */
-export function buildJakartaBrandAtlas(renderer) {
+export function emitMallMultiTenantStrip({
+  hub, at, add, P, ang, l, mh, y0, y1, H, rClrR, DARK, WHITE, BRAND_SIGNS, frame, bld, hs,
+}) {
+  if (!hub || !Array.isArray(hub.tenants) || !hub.tenants.length || l < 14 || H < 6.5) return false;
+  const sink = bld ? makeProceduralSink(bld) : null;
+  const ef = frame?.frame || (frame ? fromParcelEdge({
+    a: frame.a, b: frame.b || frame.P(l, 0), tx: frame.t[0], tz: frame.t[1], nx: frame.n[0], nz: frame.n[1], l,
+  }, mh) : null);
+  if (!sink || !ef) return false;
+
+  const ledger = frame?.ledger || null;
+  const tenants = hub.tenants;
+  const nBays = Math.min(tenants.length, Math.max(2, Math.min(6, Math.floor((l - 2.4) / 6.2))));
+  const usableW = Math.min(l - 1.6, nBays * 7.8);
+  const startU = (l - usableW) * 0.5;
+  const bayW = usableW / nBays;
+  const gfH = Math.min(4.45, Math.max(3.45, H * 0.34));
+  const canD = Math.min(2.45, Math.max(1.10, rClrR - 0.75));
+  const midU = l * 0.5;
+
+  // Ground-floor tenant bay arcade: recessed shop glazing + individual brand canopy + official logo fascia
+  for (let i = 0; i < nBays; i++) {
+    const bSlot = tenants[i % tenants.length];
+    const br = JKT_BRANDS[bSlot] || JKT_BRANDS[40];
+    const uC = startU + (i + 0.5) * bayW;
+    const isCafe = br.kit === 'starbucks' || br.kit === 'kopi_kenangan' || br.kit === 'mall_fnb' || br.kit === 'boba_shop' || br.kit === 'solaria_cafe';
+    const isCenterEntry = Math.abs(uC - midU) < bayW * 0.55;
+    const wBay = Math.max(3.6, bayW - 0.55);
+
+    buildRecessedStorefrontBay(sink, ef, {
+      uCenter: ef.uOf(uC),
+      width: wBay,
+      yBot: 0.12,
+      height: Math.min(3.55, gfH - 0.32),
+      bayPitch: 1.55,
+      pierW: 0.36,
+      pierDepth: 0.52,
+      frameCol: DARK,
+      pierCol: [0.84, 0.82, 0.78],
+      glassCol: isCafe ? [0.98, 0.86, 0.62] : [0.86, 0.92, 0.98],
+      hasSlidingDoor: isCenterEntry || i === 0,
+      minZ: 0.52,
+    });
+
+    if (canD >= 1.05 && (!ledger || ledger.tryReserve(uC - wBay * 0.48, uC + wBay * 0.48, 0.0, canD + 0.25, 'mall_canopy', 0.06))) {
+      const host = buildAnchoredCanopy(sink, ef, {
+        uCenter: ef.uOf(uC),
+        width: wBay + 0.16,
+        ySoffit: gfH - 0.18,
+        fasciaH: 0.98,
+        depth: isCenterEntry ? Math.min(3.4, canD + 0.55) : canD,
+        support: isCenterEntry ? 'columns' : 'tension_rods',
+        fasciaCol: br.c1,
+        soffitCol: isCafe ? [0.46, 0.32, 0.20] : [0.22, 0.24, 0.28],
+        steelCol: DARK,
+        plinthCol: [0.34, 0.35, 0.38],
+        minZ: 0.46,
+      });
+      // Context-dependent 3D brand signage: true 3D sculpted emblem (`archM3d` / `sirenDisc`) +
+      // extruded 3D channel letters for iconic flagships, or official framed lightbox where real-world uses a lightbox!
+      const logoSpec = BRAND_ATLAS_LOGO_MAP[br.id];
+      const hostDepth = isCenterEntry ? Math.min(3.4, canD + 0.55) : canD;
+      const yMidFascia = gfH - 0.18 + 0.49;
+      if (logoSpec?.signRenderMode === '3d_sculpted_emblem' && logoSpec.emblem3D) {
+        const [ex, ez] = P(uC, hostDepth + 0.08);
+        if (logoSpec.emblem3D === 'archM3d') {
+          add('archM3d', ex, mh + gfH + 0.72, ez, ang, 1.35, 1.15, 0.95, [1, 1, 1]);
+        } else if (logoSpec.emblem3D === 'sirenDisc') {
+          add('sirenDisc', ex, mh + yMidFascia, ez, ang, 0.92, 0.92, 0.85, [1, 1, 1]);
+        }
+        if (logoSpec.text3D) {
+          const [tx, tz] = ef.P(ef.uOf(uC), hostDepth);
+          const chRes = build3DChannelTextGeo(logoSpec.text3D, tx, mh + yMidFascia - 0.16, tz, ef.n[0], ef.n[1], {
+            maxWidth: Math.min(wBay * 0.76, 3.6), charH: 0.34, depth: 0.09, embed: 0.05, track: 0.12,
+          });
+          if (chRes?.geo) sink.emit('metal', chRes.geo, [tx, mh + yMidFascia, tz], { rgb: logoSpec.letterCol || WHITE, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.44 });
+        }
+      } else if (logoSpec?.signRenderMode === '3d_channel_letters' && logoSpec.text3D) {
+        const [tx, tz] = ef.P(ef.uOf(uC), hostDepth);
+        const chRes = build3DChannelTextGeo(logoSpec.text3D, tx, mh + yMidFascia - 0.18, tz, ef.n[0], ef.n[1], {
+          maxWidth: Math.min(wBay * 0.78, 3.8), charH: 0.36, depth: 0.10, embed: 0.05, track: 0.14,
+        });
+        if (chRes?.geo) {
+          sink.emit('metal', chRes.geo, [tx, mh + yMidFascia, tz], { rgb: logoSpec.letterCol || WHITE, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.44 });
+        } else {
+          pushFlushCanopySign(BRAND_SIGNS, host, Math.min(wBay * 0.72, 3.2), 0.78, br.id, sink, ef, { frameCol: WHITE, trimCol: br.c1 });
+        }
+      } else {
+        pushFlushCanopySign(BRAND_SIGNS, host, Math.min(wBay * 0.72, 3.2), 0.78, br.id, sink, ef, {
+          frameCol: WHITE,
+          trimCol: br.c1,
+        });
+      }
+    } else if (BRAND_SIGNS.length < 24000) {
+      const { sw, sh } = fitBrandSign(Math.min(wBay * 0.68, 3.0), 1.15, BRAND_ATLAS_ASPECT);
+      const ySign = mh + gfH - 0.10;
+      at('box', uC, -0.04, ySign, sw + 0.16, sh + 0.12, 0.26, br.c1);
+      const [bx, bz] = P(uC, 0.235);
+      BRAND_SIGNS.push([bx, ySign + (sh + 0.12) * 0.5, bz, ang, sw, sh, br.id]);
+    }
+
+    // Outdoor cafe terrace cluster or flowering architectural planter box in front of tenant bays!
+    if (rClrR >= 3.2 && ledger) {
+      const oProp = Math.min(canD + 0.85, rClrR - 1.25);
+      if (isCafe && !isCenterEntry && oProp >= 1.55 && ledger.tryReserve(uC - 1.25, uC + 1.25, oProp - 1.0, oProp + 1.0, 'mall_patio', 0.10)) {
+        const [px, pz] = P(uC, oProp);
+        add('cafePatioCluster', px, mh, pz, ang, 1.0, 1.0, 1.0, br.c1);
+      } else if (!isCenterEntry && oProp >= 1.2 && ledger.tryReserve(uC - 0.95, uC + 0.95, oProp - 0.45, oProp + 0.45, 'mall_planter', 0.08)) {
+        const [px, pz] = P(uC, oProp);
+        add('flowerPlanter', px, mh, pz, ang, 1.05, 1.0, 1.0, [0.92, 0.24, 0.48]);
+      }
+    }
+  }
+
+  // Upper-Podium Cinema XXI / CGV / Cinepolis Architectural Marquee Crown (TRUE 3D Extruded Channel Letters + Framed Box!)
+  if (hub.cinema != null && H >= 10.5 && l >= 18.0 && BRAND_SIGNS.length < 24000) {
+    const cinBr = JKT_BRANDS[hub.cinema] || JKT_BRANDS[64];
+    const cinSpec = BRAND_ATLAS_LOGO_MAP[cinBr.id];
+    const cinY = Math.min(y1 - 2.35, Math.max(mh + gfH + 2.4, mh + H * 0.62));
+    const { sw: cSw, sh: cSh } = fitBrandSign(Math.min(6.4, l * 0.28), 2.4, BRAND_ATLAS_ASPECT);
+    const cinU = midU + (hs(211) < 0.5 ? -1 : 1) * Math.min(l * 0.22, 9.5);
+    // Framed architectural backlit cinema marquee box with brass/red top & bottom light trim
+    at('box', cinU, -0.06, cinY - 0.18, cSw + 0.56, cSh + 0.48, 0.54, cinBr.c1);
+    at('box', cinU, 0.42, cinY - 0.20, cSw + 0.62, 0.10, 0.14, cinBr.c2);
+    at('box', cinU, 0.42, cinY + cSh + 0.24, cSw + 0.62, 0.10, 0.14, cinBr.c2);
+    // True 3D extruded metallic channel letters projected proud of marquee fascia (reads in clay AND lit!)
+    const cinText = cinSpec?.text3D || 'CINEMA XXI';
+    const [tx, tz] = ef.P(ef.uOf(cinU), 0.48);
+    const chGeo = build3DChannelTextGeo(cinText, tx, cinY + cSh * 0.24, tz, ef.n[0], ef.n[1], {
+      maxWidth: cSw * 0.90, charH: Math.min(1.05, cSh * 0.52), depth: 0.18, embed: 0.08, track: 0.16,
+    });
+    if (chGeo?.geo) {
+      sink.emit('metal', chGeo.geo, [tx, cinY + cSh * 0.5, tz], {
+        rgb: cinSpec?.letterCol || cinBr.c2, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.34,
+      });
+    } else {
+      const [cx, cz] = P(cinU, 0.50);
+      BRAND_SIGNS.push([cx, cinY + cSh * 0.5 + 0.06, cz, ang, cSw, cSh, cinBr.id]);
+    }
+  }
+  return true;
+}
+
+/**
+ * Build the 1-draw-call 256-slot (16 cols x 16 rows) high-DPI Jakarta Brand, Mall Tenant & Civic Crest Atlas.
+ * Exact 4096x2048 desktop / 2048x1024 mobile power-of-two texture (`256x128` desktop / `128x64` mobile per cell,
+ * exact 2.00:1 aspect, ZERO extra VRAM, ZERO extra draw calls!).
+ * Renders crisp architectural fallback art immediately on Frame 1, then asynchronously hydrates ALL mapped
+ * slots in `BRAND_ATLAS_LOGO_MAP` with authentic verified official PNGs from `public/logos/<logoId>.png`
+ * using debounced GPU uploads (`tex.needsUpdate = true`)!
+ */
+export function buildJakartaBrandAtlas(renderer, opts = {}) {
   const cv = document.createElement('canvas');
   const maxTex = renderer?.capabilities?.maxTextureSize || 4096;
-  const fullRes = maxTex >= BRAND_COLS * BRAND_ATLAS_CELL_W;
-  const cellW = fullRes ? BRAND_ATLAS_CELL_W : 256;
-  const cellH = fullRes ? BRAND_ATLAS_CELL_H : 128;
-  cv.width = BRAND_COLS * cellW;   // 4096 (or 2048 on constrained GPUs)
-  cv.height = BRAND_ROWS * cellH;  // 2048 (or 1024 on constrained GPUs)
+  const mobileLite = !!opts.mobileLite;
+  const fullRes = !mobileLite && maxTex >= 4096;
+  const cellW = fullRes ? 256 : 128;
+  const cellH = fullRes ? 128 : 64;
+  cv.width = BRAND_COLS * cellW;   // 4096 desktop / 2048 mobile
+  cv.height = BRAND_ROWS * cellH;  // 2048 desktop / 1024 mobile
   const c = cv.getContext('2d');
 
   const padX0 = 16, padY0 = 8;
-  const artW = BRAND_ATLAS_CELL_W - padX0 * 2; // 480 (exact 2.00:1)
-  const artH = BRAND_ATLAS_CELL_H - padY0 * 2; // 240 (exact 2.00:1)
-  const sc = cellW / BRAND_ATLAS_CELL_W;       // 1.0 (or 0.5)
-  const pX = Math.round(padX0 * sc);
-  const pY = Math.round(padY0 * sc);
+  const artW = BRAND_ATLAS_CELL_W - padX0 * 2; // 480 (exact 2.00:1 virtual art coords)
+  const artH = BRAND_ATLAS_CELL_H - padY0 * 2; // 240 (exact 2.00:1 virtual art coords)
+  const sc = cellW / BRAND_ATLAS_CELL_W;       // 0.5 desktop / 0.25 mobile
+  const pX = Math.round(padX0 * sc);           // 8 desktop / 4 mobile
+  const pY = Math.round(padY0 * sc);           // 4 desktop / 2 mobile
   const inW = cellW - pX * 2;
   const inH = cellH - pY * 2;
+
+  const paintBleed = (x0, y0) => {
+    c.save();
+    c.drawImage(cv, x0 + pX, y0 + pY, 1, inH, x0, y0 + pY, pX, inH);
+    c.drawImage(cv, x0 + pX + inW - 1, y0 + pY, 1, inH, x0 + pX + inW, y0 + pY, pX, inH);
+    c.drawImage(cv, x0, y0 + pY, cellW, 1, x0, y0, cellW, pY);
+    c.drawImage(cv, x0, y0 + pY + inH - 1, cellW, 1, x0, y0 + pY + inH, cellW, pY);
+    c.restore();
+  };
 
   const drawCell = (idx, fn) => {
     const col = idx % BRAND_COLS, row = Math.floor(idx / BRAND_COLS);
@@ -2671,12 +2856,7 @@ export function buildJakartaBrandAtlas(renderer) {
     fn(artW, artH);
     c.restore();
     // 2) Non-destructive outward edge bleed: copy 1px outer border of inner art rect into all 4 gutters + corners!
-    c.save();
-    c.drawImage(cv, x0 + pX, y0 + pY, 1, inH, x0, y0 + pY, pX, inH);
-    c.drawImage(cv, x0 + pX + inW - 1, y0 + pY, 1, inH, x0 + pX + inW, y0 + pY, pX, inH);
-    c.drawImage(cv, x0, y0 + pY, cellW, 1, x0, y0, cellW, pY);
-    c.drawImage(cv, x0, y0 + pY + inH - 1, cellW, 1, x0, y0 + pY + inH, cellW, pY);
-    c.restore();
+    paintBleed(x0, y0);
   };
 
   const txt = (s, x, y, font, col, align = 'center', maxW = 440) => {
@@ -3354,8 +3534,137 @@ export function buildJakartaBrandAtlas(renderer) {
     txt('TAMBAL BAN · NITROGEN · OLI', 240, 208, '900 23px sans-serif', '#14448e', 'center', 432);
   });
 
+  // 64..114: Clean architectural fallback frames for extended mall/cinema/civic slots before async PNG hydration
+  const drawBackdrop = (spec, w, h) => {
+    c.fillStyle = spec.bg || '#ffffff';
+    c.fillRect(0, 0, w, h);
+    if (Array.isArray(spec.stripes) && spec.stripes.length) {
+      const sh = Math.ceil(h / spec.stripes.length);
+      for (let si = 0; si < spec.stripes.length; si++) {
+        c.fillStyle = spec.stripes[si];
+        c.fillRect(0, si * sh, w, sh + 1);
+      }
+      pill(w * 0.08, h * 0.14, w * 0.84, h * (spec.badge ? 0.56 : 0.72), h * 0.24);
+      c.fillStyle = '#ffffff';
+      c.fill();
+    } else {
+      if (spec.accentTop) {
+        c.fillStyle = spec.accentTop;
+        c.fillRect(0, 0, w, Math.round(h * 0.11));
+      }
+      if (spec.accentBot && !spec.badge) {
+        c.fillStyle = spec.accentBot;
+        c.fillRect(0, Math.round(h * 0.89), w, Math.ceil(h * 0.11));
+      }
+    }
+    if (spec.badge) {
+      const bh = Math.round(h * 0.22);
+      c.fillStyle = spec.badgeBg || spec.accentBot || '#181a20';
+      c.fillRect(0, h - bh, w, bh);
+      txt(spec.badge, w * 0.5, h - bh * 0.48, '900 22px sans-serif', spec.badgeFg || '#ffffff', 'center', w * 0.90);
+    }
+  };
+
+  for (const [kStr, spec] of Object.entries(BRAND_ATLAS_LOGO_MAP)) {
+    const idx = Number(kStr);
+    if (!Number.isFinite(idx) || idx < 64) continue;
+    drawCell(idx, (w, h) => {
+      drawBackdrop(spec, w, h);
+      const isDarkBg = /^#[0-5]/i.test(spec.bg || '');
+      txt((spec.displayName || '').toUpperCase(), w * 0.5, spec.badge ? h * 0.42 : h * 0.50, '900 36px sans-serif', isDarkBg ? '#f4f6fa' : '#182230', 'center', w * 0.86);
+    });
+  }
+
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
+  tex.anisotropy = mobileLite ? 1 : Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
+
+  // Asynchronous Official PNG Hydration: paints verified `public/logos/<logoId>.png` assets directly onto
+  // each mapped atlas cell (with optional dark-ink inversion & debounced GPU texture upload = ZERO extra draw calls!).
+  if (typeof Image !== 'undefined' && typeof document !== 'undefined') {
+    const base = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL)
+      ? import.meta.env.BASE_URL
+      : './';
+    const prefix = `${base.replace(/\/?$/, '/')}logos/`;
+    const byLogo = new Map();
+    for (const [kStr, spec] of Object.entries(BRAND_ATLAS_LOGO_MAP)) {
+      const idx = Number(kStr);
+      if (!Number.isFinite(idx) || !spec?.logoId) continue;
+      let list = byLogo.get(spec.logoId);
+      if (!list) { list = []; byLogo.set(spec.logoId, list); }
+      list.push({ idx, spec });
+    }
+
+    let uploadTimer = null;
+    const scheduleUpload = () => {
+      if (uploadTimer !== null) return;
+      uploadTimer = setTimeout(() => {
+        uploadTimer = null;
+        tex.needsUpdate = true;
+      }, 90);
+    };
+
+    const prepareInvertedLogo = (img) => {
+      const sw = img.naturalWidth || img.width;
+      const sh = img.naturalHeight || img.height;
+      const dimSc = Math.min(1, 256 / Math.max(sw, sh, 1));
+      const tw = Math.max(1, Math.round(sw * dimSc));
+      const th = Math.max(1, Math.round(sh * dimSc));
+      const tmp = document.createElement('canvas');
+      tmp.width = tw; tmp.height = th;
+      const tc = tmp.getContext('2d', { willReadFrequently: true });
+      tc.drawImage(img, 0, 0, tw, th);
+      try {
+        const idata = tc.getImageData(0, 0, tw, th);
+        const d = idata.data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] < 18) continue;
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+          const sat = mx > 0 ? (mx - mn) / mx : 0;
+          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          if (lum < 0.52 && sat < 0.25) {
+            d[i] = 248; d[i + 1] = 250; d[i + 2] = 252;
+          }
+        }
+        tc.putImageData(idata, 0, 0);
+      } catch (_) {}
+      return tmp;
+    };
+
+    for (const [logoId, targets] of byLogo.entries()) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        const nw = img.naturalWidth || img.width;
+        const nh = img.naturalHeight || img.height;
+        if (!nw || !nh) return;
+        let invCanvas = null;
+        for (let ti = 0; ti < targets.length; ti++) {
+          const { idx, spec } = targets[ti];
+          const srcImg = spec.invertDarkToWhite ? (invCanvas || (invCanvas = prepareInvertedLogo(img))) : img;
+          const sW = srcImg.width || nw, sH = srcImg.height || nh;
+          drawCell(idx, (w, h) => {
+            drawBackdrop(spec, w, h);
+            const topOff = spec.accentTop ? h * 0.11 : (spec.stripes ? h * 0.16 : 0);
+            const botOff = spec.badge ? h * 0.23 : (spec.accentBot ? h * 0.11 : (spec.stripes ? h * 0.16 : 0));
+            const padX = w * (spec.padX ?? 0.10);
+            const padY = h * (spec.padY ?? 0.12);
+            const boxX = padX;
+            const boxY = topOff + padY * 0.55;
+            const boxW = Math.max(16, w - padX * 2);
+            const boxH = Math.max(16, h - topOff - botOff - padY * 1.10);
+            const fitSc = Math.min(boxW / sW, boxH / sH);
+            const dw = sW * fitSc, dh = sH * fitSc;
+            c.drawImage(srcImg, boxX + (boxW - dw) * 0.5, boxY + (boxH - dh) * 0.5, dw, dh);
+          });
+        }
+        if (invCanvas) invCanvas.width = invCanvas.height = 0;
+        scheduleUpload();
+      };
+      img.src = `${prefix}${logoId}.png`;
+    }
+  }
+
   return tex;
 }

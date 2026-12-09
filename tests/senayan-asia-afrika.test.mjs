@@ -12,6 +12,7 @@ import {
   put3DSenayanCityMark,
   put3DSctvMark,
   put3DPaninMark,
+  put3DStcMark,
 } from '../src/world/landmarks/text-3d.js';
 import {
   ASIA_AFRIKA_BUS_STOPS,
@@ -98,6 +99,7 @@ test('Senayan 3D channel marks & emblems produce solid beveled 3D returns, wall 
     ['SENAYAN CITY', (lmk) => put3DSenayanCityMark(lmk, matA, matB, matC, matR, -3284.15, 21.8, 4793.5, 0.999, 0.043, 1.88, 0.38, 1, { embed: 0.68, ribbonMat: matRibbon }), -3284.15, 4793.5, 0.999, 0.043],
     ['SCTV', (lmk) => put3DSctvMark(lmk, matA, matB, matC, matR, -3358.0, 95.2, 4905.1, 0, 1, 3.45, 0.46, 1), -3358.0, 4905.1, 0, 1],
     ['PANIN', (lmk) => put3DPaninMark(lmk, matA, matB, matR, -3304.4, 101.8, 4760.8, 0, -1, 3.15, 0.44, 1), -3304.4, 4760.8, 0, -1],
+    ['STC', (lmk) => put3DStcMark(lmk, matA, matB, matC, null, -3220.55, 22.45, 4872.5, -1, 0, 2.05, 0.34, 1, { embed: 0.32 }), -3220.55, 4872.5, -1, 0],
   ];
 
   for (const [name, fn, wx, wz, nx, nz] of cases) {
@@ -242,6 +244,9 @@ test('senayan-gbk-dpr.js eliminates primitive lollipop spheres & flat decals on 
     'matSencyBillboard',
     'SphereGeometry(5.6',
     'SphereGeometry(5.2',
+    'const fLim =',
+    'const fSe =',
+    'gStcDome',
   ]) {
     assert.equal(src.includes(banned), false, `Found banned legacy primitive/flat-decal token: ${banned}`);
   }
@@ -252,14 +257,21 @@ test('senayan-gbk-dpr.js eliminates primitive lollipop spheres & flat decals on 
     'put3DSenayanCityMark',
     'put3DSctvMark',
     'put3DPaninMark',
+    'put3DStcMark',
     'putSweptCanopyStrip',
     'putOculusCanopy',
     'putQuarterArcSailCrown',
     'putParabolicDish',
     'initSenayanAsiaAfrikaCorridor',
+    'outerArc',
+    'fCobalt',
+    'rCupTop',
+    'gVault',
   ]) {
     assert.equal(src.includes(required), true, `Missing required non-primitive / 3D architectural builder: ${required}`);
   }
+  const sudSrc = fs.readFileSync('src/world/landmarks/senayan-sudirman-detail.js', 'utf8');
+  assert.ok(sudSrc.includes("'WULING'") && sudSrc.includes("'FAMILYMART'"), 'w228016838 must model verified Wuling Senayan + FamilyMart/Orins corner annex');
 });
 
 test('all 12 rebuilt Senayan landmarks & Jl. Asia Afrika corridor emit >2500 parts with 0 topology defects and 0 tree-building clips', () => {
@@ -433,4 +445,38 @@ test('zero parallel low-poly box/sphere human NPC subsystems exist outside train
   }
   const pedsSrc = fs.readFileSync('src/sim/trains-peds-life.js', 'utf8');
   assert.equal(pedsSrc.includes('extraPeds'), true, 'trains-peds-life.js must expose unified extraPeds channel on single pedMesh');
+});
+
+test('Senayan City terrain-overlap fixes, ROADCLS elevation alignment & lush 1:1 East frontage vegetation stay locked', () => {
+  const gbkSrc = fs.readFileSync('src/world/landmarks/senayan-gbk-dpr.js', 'utf8');
+  const aaSrc = fs.readFileSync('src/world/landmarks/senayan-asia-afrika-corridor.js', 'utf8');
+  // 1) Coplanar 0.140===0.140 porphyry zebra bars & coplanar step nosings must stay eliminated
+  assert.equal(gbkSrc.includes('matSencyPorph : matSencyStairGr'), false, 'Coplanar 0.140m zebra inlay stripes must remain deleted');
+  assert.equal(gbkSrc.includes('sh - 0.05, 0.06, 0.05, 12.0'), false, 'Coplanar stair nosing strips must remain fixed');
+  assert.match(gbkSrc, /sh \+ 0\.002, 0\.07, 0\.016/);
+  // 2) Crystal Lagoon rotunda stays strictly clear of w458184110 driveway (x=-3291.4, NEVER -3286.8)
+  assert.match(gbkSrc, /const \[crX, crZ\] = \[-3291\.4, 4867\.0\]/);
+  // 3) Jl. Asia Afrika bus shelters, red brick sidewalk, central median & crosswalks match ROADCLS primary (0.488m) datum
+  assert.match(aaSrc, /const yPlat = 0\.60;/);
+  assert.match(aaSrc, /box\(frame\(-3257\.6, 4904\.0, 0\), 0, 0, -0\.15, 3\.4, 0\.71, 86\.0\)/);
+  assert.match(aaSrc, /box\(frame\(sx, zc, 0\), 0, 0, 0\.500/);
+  // 4) East frontage Stage-1 palms are no longer globally blocked by legacy [-3298, -3254, 4766, 4928]
+  assert.equal(aaSrc.includes('[-3298, -3254, 4766, 4928]'), false, 'Overbroad Senayan City East no-tree rect must remain split');
+});
+
+test('STC Senayan w119772927 enforces strict 3-tier non-coplanar facade rings & outward SW chamfer videotron (0 Z-fighting)', () => {
+  const gbkSrc = fs.readFileSync('src/world/landmarks/senayan-gbk-dpr.js', 'utf8');
+  const stcStart = gbkSrc.indexOf("addDet('w119772927'");
+  const stcEnd = gbkSrc.indexOf('/* =', stcStart + 40);
+  const stcBlock = gbkSrc.slice(stcStart, stcEnd > stcStart ? stcEnd : stcStart + 14000);
+  assert.ok(stcStart > 0 && stcBlock.length > 2000, 'Could not isolate STC Senayan w119772927 builder');
+  // 1) Upper ivory-cream wall (`wallRing`) & golden-ochre bands (`bandRing`) MUST NEVER extrude from identical `ring`
+  assert.equal(stcBlock.includes('LMK.put(matPsCream, ext([ring], 8.6'), false, 'Legacy coplanar matPsCream ext([ring]) must remain deleted');
+  assert.equal(stcBlock.includes('LMK.put(matStcOchre, ext([ring], y0, y1)'), false, 'Legacy coplanar matStcOchre ext([ring]) must remain deleted');
+  assert.ok(stcBlock.includes('const bandRing = safeInset(ring, 0.18)'), 'STC must separate belt courses via bandRing (0.18m inset)');
+  assert.ok(stcBlock.includes('const wallRing = safeInset(ring, 0.36)'), 'STC must separate main wall shaft via wallRing (0.36m inset)');
+  // 2) SW chamfer videotron layers must step outward along +v (never buried inward along -v or 0.02m grazing!)
+  assert.equal(stcBlock.includes('box(fSwCh, 0, -1.32'), false, 'Inward-buried SW chamfer videotron must remain fixed');
+  assert.equal(stcBlock.includes('box(fSwCh, 0, -1.42'), false, 'Near-coplanar 2cm SW videotron display face must remain fixed');
+  assert.ok(stcBlock.includes('box(fSwCh, 0, 1.28, 11.8'), 'SW chamfer videotron display face must project cleanly outward along +v');
 });

@@ -1,4 +1,3 @@
-import { decodeJKST } from '../core/jkst-format.js';
 import { decodeJKBK } from '../core/jkbk-format.js';
 
 async function fetchGunzipArrayBuffer(url) {
@@ -17,11 +16,7 @@ self.onmessage = async (ev) => {
   const { reqId, url, kind } = ev.data || {};
   try {
     const rawBuf = await fetchGunzipArrayBuffer(url);
-    if (kind === 'jkst') {
-      const decoded = decodeJKST(rawBuf);
-      const { transfer, ...payload } = decoded;
-      self.postMessage({ reqId, ok: true, kind, data: payload }, transfer);
-    } else if (kind === 'jkbk') {
+    if (kind === 'jkbk') {
       const decoded = decodeJKBK(rawBuf);
       const { transfer, entries } = decoded;
       self.postMessage({ reqId, ok: true, kind, data: entries }, transfer);

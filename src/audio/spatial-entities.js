@@ -32,7 +32,7 @@ import {
 } from './event-director.js';
 import { computeAttenuation, computeAirAbsorptionHz } from './acoustic-propagation.js';
 import {
-  VEH_TYPE_CODE, HORN_STYLES, STATION_PA_PHRASES,
+  VEH_TYPE_CODE, HORN_STYLES, STATION_PA_PHRASES, THUNDER_ONSET_SEC,
   isHeavyVehicle, vehicleTone, hornIdentity, planThunder,
   idHash01, axleOffsets, axleJointCrossings, rollingLevel,
 } from './source-rules.js';
@@ -272,8 +272,8 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
   const realThunderMidBag   = createShuffleBag(['thunder_2', 'thunder_3', 'thunder_1']);
   const realThunderFarBag   = createShuffleBag(['thunder_4', 'thunder_3', 'thunder_2']);
 
-  const KRL_RAIL_KEYS  = ['train_krl_roll_a', 'train_krl_roll_b', 'train_krl_roll_c', 'train_rail_indo'];
-  const KRL_ELEV_KEYS  = ['train_elev_pass', 'train_krl_roll_a', 'train_krl_roll_b', 'train_krl_roll_c'];
+  const KRL_RAIL_KEYS  = ['train_krl_roll_synth_a', 'train_krl_roll_synth_b'];
+  const KRL_ELEV_KEYS  = ['train_krl_roll_synth_a', 'train_krl_roll_synth_b', 'train_elev_pass'];
   const MRT_RAIL_KEYS  = ['train_mrt_roll', 'train_elev_pass'];
   const KAI_MOVE_KEYS  = ['train_rail_indo', 'train_krl_roll_a', 'train_diesel_kai'];
   const KAI_IDLE_KEYS  = ['train_diesel_kai'];
@@ -377,8 +377,8 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     };
   });
 
-  // ==================== 3. 3-VOICE KRL GTO / MRT IGBT / KAI CC206 TRAIN POOL (FULL STATION & RAIL PHYSICS!) ====================
-  const trainVoices = Array.from({ length: 3 }, (_, idx) => {
+  // ==================== 3. 4-VOICE KRL GTO / MRT IGBT / KAI CC206 TRAIN POOL (FULL STATION & RAIL PHYSICS!) ====================
+  const trainVoices = Array.from({ length: 4 }, (_, idx) => {
     const panner = mkDirectionalPanner();
     const airLP = mkFilter('lowpass', 4800, 0.7);
     const outG = mkGain(0);
@@ -423,8 +423,8 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     idleOsc.type = 'sine';
     idleOsc.frequency.value = 100.0 + idx * 0.7;
     const idleAirBP = mkFilter('bandpass', 360, 1.15);
-    const idleOscG = mkGain(0.18);
-    const idleAirG = mkGain(0.85);
+    const idleOscG = mkGain(0.28);
+    const idleAirG = mkGain(1.15);
     const idleG = mkGain(0);
     idleOsc.connect(idleOscG).connect(idleG);
     airNoise.connect(idleAirBP).connect(idleAirG).connect(idleG);
@@ -781,7 +781,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     _evCounters.tjTapsFired++;
   }
 
-  const RAIL_JOINT_KEYS = ['rail_joint_0', 'rail_joint_1', 'rail_joint_2'];
+  const RAIL_JOINT_KEYS = ['rail_joint_krl_0', 'rail_joint_krl_1', 'rail_joint_krl_2'];
   const _axleHits = [];
   const _footBuf = [0, 0, 0, 0];
 
@@ -978,13 +978,13 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
 
     // Authentic Jakarta rail horn intervals:
     // - KAI CC206 Semboyan 35: Eb4 + G4 (311.13 + 392.00 Hz)
-    // - KRL JR205/TM6000: F#4 + A#4 (369.99 + 466.16 Hz)
+    // - KRL Commuter Line (matched to synthesized KRL trackside passby horn): G4 + B4 (392.00 + 493.88 Hz)
     // - MRT Ratangga: A4 + C#5 (440.0 + 554.37 Hz)
     const freqs = isKAI
       ? [[311.13, 0.54], [392.00, 0.46]]
       : isMRT
       ? [[440.00, 0.48], [554.37, 0.44]]
-      : [[369.99, 0.52], [466.16, 0.48]];
+      : [[392.00, 0.52], [493.88, 0.48]];
 
     const nodes = [lp, shaper, g];
     let left = freqs.length;
@@ -1190,7 +1190,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     panner.connect(wxBus);
     panner.connect(revS).connect(reverbSend);
     if (earlySend) panner.connect(earlySend);
-    return { panner, revS, active: false, fx: 0, fy: 200, fz: 0, endAt: 0, priority: 0, startedAt: 0 };
+    return { panner, revS, active: false, fx: 0, fy: 200, fz: 0, dist3D: 0, endAt: 0, priority: 0, startedAt: 0 };
   });
 
   // Roll and pressure wave share one bus without a panner: below ~200 Hz there is no direction
@@ -1199,7 +1199,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
   const thunderRollRev = mkGain(0.5);
   thunderRollBus.connect(wxBus);
   thunderRollBus.connect(thunderRollRev).connect(reverbSend);
-  const thunderRollEnds = [0, 0, 0, 0, 0, 0];
+  const thunderRollEnds = [0, 0, 0, 0, 0, 0, 0, 0];
   // Asymmetric soft clip: adds 2nd and 3rd harmonics to the 26..74 Hz sweep so small speakers carry it.
   const subHarmonicCurve = (() => {
     const n = 1024, curve = new Float32Array(n);
@@ -1211,6 +1211,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
   })();
 
   function onLightning(fx, fy, fz, intensity, hasBolt, cls, camFrame, meta) {
+    if (!camFrame || !Number.isFinite(fx) || !Number.isFinite(fz) || !Number.isFinite(camFrame.camX) || !Number.isFinite(camFrame.camZ)) return;
     const now = ac.currentTime;
     const isSecondary = !!(meta && meta.isSecondary);
     const cat = isSecondary ? 'thunder_sheet' : 'thunder_primary';
@@ -1218,31 +1219,31 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     const prioMode = isSecondary ? 'normal' : 'hero';
     if (director && !director.tryAcquire(cat, now, minGap, prioMode)) return;
 
-    // 1) TRUE 3D Lightning Channel Distance (accounts for ground impact point `(gx, gz)` AND virtual ear altitude `earY`!)
-    //    - Close street zoom (`earY = 25m`) near a ground strike: `yRef = 25m` -> true 50..200m instant crack!
-    //    - Macro satellite zoom (`earY = 1950m`): `yRef = fy ≈ 430m` -> true 1500..2600m distant majestic rumble!
-    const yTop = Math.max(120, fy || 420);
-    const yRef = hasBolt ? clamp(camFrame.earY, 18, yTop) : yTop;
+    // 1) TRUE 3D Lightning Channel Distance using horizontal offset to bolt channel + capped overview vertical delta
+    const earY = Number.isFinite(camFrame.earY) ? camFrame.earY : 120;
+    const yTop = Math.max(120, Number.isFinite(fy) ? fy : 420);
+    const yRef = hasBolt ? clamp(earY, 18, yTop) : yTop;
     const frac = clamp((yRef - 8) / Math.max(100, yTop - 8), 0, 1);
     const tx = (hasBolt && meta && Number.isFinite(meta.gx)) ? lerp(meta.gx, fx, frac) : fx;
     const tz = (hasBolt && meta && Number.isFinite(meta.gz)) ? lerp(meta.gz, fz, frac) : fz;
 
     const pr = frustum.projectEntity(tx, yRef, tz, camFrame, 140, 2.5);
-    const dyEar = Math.abs(yRef - camFrame.earY);
-    const dist3D = Math.hypot(pr.rayDist, dyEar * 0.88);
-    if (dist3D > 3800) return;
+    const dyEff = Math.min(Math.abs(yRef - earY), 380) * 0.45;
+    const dist3D = Math.hypot(pr.horizDist, dyEff);
+    if (!Number.isFinite(dist3D) || dist3D > 4800) return;
 
-    // 2) Slot acquisition with priority preemption (close bolts & superbolts preempt old distant sheet slots!)
+    // 2) Slot acquisition with priority + distance preemption (close bolts preempt older/farther slots!)
     const slotPrio = isSecondary ? 0 : (cls === 2 ? 3 : (hasBolt ? 2 : 1));
     let slot = null;
     for (let i = 0; i < thunderSlots.length; i++) {
       if (!thunderSlots[i].active || thunderSlots[i].endAt <= now) { slot = thunderSlots[i]; break; }
     }
-    if (!slot && slotPrio >= 2) {
+    if (!slot && slotPrio >= 1) {
       let bestVictim = null;
       for (let i = 0; i < thunderSlots.length; i++) {
         const cand = thunderSlots[i];
-        if (cand.priority < slotPrio && (!bestVictim || cand.startedAt < bestVictim.startedAt)) {
+        const canPreempt = cand.priority < slotPrio || (cand.priority === slotPrio && cand.dist3D > dist3D + 350);
+        if (canPreempt && (!bestVictim || cand.startedAt < bestVictim.startedAt)) {
           bestVictim = cand;
         }
       }
@@ -1250,11 +1251,11 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     }
     if (!slot) return;
 
-    // 3) True Speed-of-Sound Flash-to-Bang Delay (343 m/s), uncapped across the 3.8 km hearing range
+    // 3) True Speed-of-Sound Flash-to-Bang Delay (343 m/s), uncapped across the 4.8 km hearing range
     const plan = planThunder(dist3D, isSecondary);
     const tArr = now + plan.delay;
-    const isClose = dist3D < 440;
-    const isMid   = dist3D >= 440 && dist3D < 1150;
+    const isClose = dist3D < 520;
+    const isMid   = dist3D >= 520 && dist3D < 1350;
 
     const bufIdx = (hasBolt && isClose)
       ? (thunderCloseBag.next() ?? 0)
@@ -1266,6 +1267,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
 
     slot.active = true;
     slot.fx = tx; slot.fy = yRef; slot.fz = tz;
+    slot.dist3D = dist3D;
     slot.endAt = tArr + dur + 0.30;
     slot.priority = slotPrio;
     slot.startedAt = now;
@@ -1277,26 +1279,25 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     setPannerCoords(slot.panner, pr.hrtfX, clamp(pr.hrtfY + lerp(2.2, 0.8, macroK), -2, 9.2), pr.hrtfZ, now, 0);
     safeSetValue(slot.revS.gain, revAmt, now);
 
-    // 4) Calibrated Decibel Physics by Distance, Bolt Class, & Zoom Stratum!
-    //    - Close street bolt (<300m): explosive -6..-3 dBFS crack + chest-shaking sub boom
-    //    - Mid city bolt (500..900m): dramatic -13..-8 dBFS rip + rolling skyscraper canyon thunder
-    //    - Distant / Macro (>1400m): deep rolling -22..-15 dBFS atmospheric basin rumble
-    const distAtten = 1 / (1 + Math.pow(dist3D / 560, 1.16));
+    // 4) Calibrated Decibel Physics by Distance, Bolt Class, & Zoom Stratum
+    const distAtten = 1 / (1 + Math.pow(dist3D / 820, 1.02));
     const clsBoost = isSecondary
-      ? 0.44
-      : (cls === 2 ? 1.38 : (hasBolt ? 1.14 : 0.70));
-    const intBoost = clamp(0.72 + (intensity || 1) * 0.22, 0.65, 1.32);
-    const zoomScale = lerp(0.78, 1.15, clamp(gp * 0.85, 0, 1));
-    const vol = clamp(0.78 * distAtten * clsBoost * intBoost * zoomScale, 0.06, 0.96);
-    director?.pulseHeroDuck(clamp(vol * 0.78, 0.22, 0.68));
+      ? 0.52
+      : (cls === 2 ? 1.38 : (hasBolt ? 1.18 : 0.78));
+    const intBoost = clamp(0.76 + (intensity || 1) * 0.22, 0.70, 1.35);
+    const zoomScale = lerp(0.86, 1.15, clamp(gp * 0.85, 0, 1));
+    const vol = clamp(1.12 * distAtten * clsBoost * intBoost * zoomScale, 0.14, 1.25);
+    const duckAmt = clamp(vol * 0.78, 0.24, 0.72);
+    if (plan.delay < 0.08) director?.pulseHeroDuck?.(duckAmt);
+    else director?.scheduleHeroDuck?.(tArr, duckAmt, hasBolt ? 0.85 : 0.55);
 
-    // Distance + zoom atmospheric air absorption cutoff (far & macro bolts lose all crisp highs!)
-    const distCut = lerp(2400, 210, clamp(Math.pow(dist3D / 2400, 0.85), 0, 1));
-    const bodyCut = clamp(Math.min(distCut, camFrame.airLPF * 0.90), 150, 2600);
+    // Distance + zoom atmospheric air absorption cutoff (keeps midband rip audible over monsoon rain)
+    const distCut = lerp(3600, 340, clamp(Math.pow(dist3D / 3000, 0.80), 0, 1));
+    const bodyCut = clamp(Math.min(distCut, Math.max(1200, camFrame.airLPF * 0.95)), 240, 3800);
 
-    // LAYER A: Ultra-Close Electrostatic Air-Tear Leader ("zzk-CRACK!" only on very close ground strikes < 560 m)
-    if (hasBolt && dist3D < 560 && macroK < 0.45) {
-      const tearK = (1 - dist3D / 560) * (1 - macroK);
+    // LAYER A: Ultra-Close Electrostatic Air-Tear Leader ("zzk-CRACK!" on close ground strikes < 640 m)
+    if (hasBolt && dist3D < 640 && macroK < 0.65) {
+      const tearK = (1 - dist3D / 640) * (1 - macroK * 0.65);
       const tLead = Math.max(now + 0.015, tArr - 0.028);
       for (let b = 0; b < 2; b++) {
         const tb = tLead + b * 0.018;
@@ -1310,11 +1311,11 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       }
     }
 
-    // LAYER B: Broadband Supersonic N-Wave Shockwave Crack (dist3D < 1250 m on ground bolts!)
-    if (hasBolt && dist3D < 1250 && macroK < 0.65) {
-      const closeK = Math.pow(1 - dist3D / 1250, 1.15) * (1 - macroK * 0.75);
+    // LAYER B: Broadband Supersonic N-Wave Shockwave Crack (dist3D < 1650 m on ground bolts!)
+    if (hasBolt && dist3D < 1650 && macroK < 0.85) {
+      const closeK = Math.pow(1 - dist3D / 1650, 1.15) * (1 - macroK * 0.55);
       const srcC = ac.createBufferSource(); srcC.buffer = hissBuf;
-      const crackFreq = clamp(Math.min(lerp(620, 2950, closeK), camFrame.airLPF * 0.85), 480, 3200);
+      const crackFreq = clamp(Math.min(lerp(620, 2950, closeK), Math.max(1400, camFrame.airLPF * 0.88)), 480, 3200);
       const crackBP = mkFilter('bandpass', crackFreq, 0.68);
       const crackG = mkGain(0);
       const cVol = vol * closeK * (cls === 2 ? 1.25 : 1.05);
@@ -1327,7 +1328,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       srcC.start(tArr, Math.random() * 0.4, 0.50);
     }
 
-    // LAYER C: REAL Field-Recorded Thunder Body (5 authentic recordings via Fisher-Yates anti-repeat bag; falls back to procedural if decoding)
+    // LAYER C: REAL Field-Recorded Thunder Body (5 authentic recordings via Fisher-Yates anti-repeat bag; trimmed leading silence)
     const realThunderKey = (hasBolt && isClose)
       ? realThunderCloseBag.next()
       : (isMid && (hasBolt || cls >= 1))
@@ -1339,7 +1340,8 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     const usedRealThunder = sampleBank && realThunderKey && sampleBank.playSampleOneShot(realThunderKey, realShelf, now, {
       onEnded: () => { try { realShelf.disconnect(); } catch (_) {} },
       startAt: tArr,
-      gain: vol * 1.16,
+      offset: THUNDER_ONSET_SEC[realThunderKey] ?? 0,
+      gain: vol * 1.22,
       rate: clamp(lerp(1.06, 0.78, clamp(dist3D / 2400, 0, 1)), 0.72, 1.12),
       rateJitter: 0.06,
       lpFreq: bodyCut,
@@ -1394,7 +1396,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     // LAYER E: Rolling tail. Overlapping slowed low passes of the far-rumble buffers, each entering
     // later and darker, stand in for the far end of the channel and the echoes still arriving.
     // Cloud flashes may fill half the roll voices; the rest stay free for ground strikes.
-    const rollVoices = isSecondary ? 3 : thunderRollEnds.length;
+    const rollVoices = isSecondary ? 4 : thunderRollEnds.length;
     let tRoll = tArr + 0.35;
     for (let k = 0; k < plan.rollCount; k++) {
       let free = -1;
@@ -1480,6 +1482,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
 
     const inCel = U.uCel.value > 0.65;
     const celMute = inCel ? 0 : (1 - celK * 0.35);
+    const celSoftTrain = 1 - celK * 0.25;
     const isNight = diniHariK > 0.4 || state.nightK > 0.55;
     const dryOk = (rainLocal || 0) < 0.35;
     const humidK = clamp(0.42 + (wetK || 0) * 0.48 + (rainLocal || 0) * 0.25, 0.35, 1.0);
@@ -1678,25 +1681,27 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       safeSetTarget(v.turbG.gain, 0.072 * clamp(prox * 1.2, 0.08, 1.0) * pr.hear * (0.65 + 0.45 * approachK) * lerp(0.55, 1.0, heliSynScale), now, tc);
     }
 
-    // ----- 3) 3-VOICE TRAINS (5-SERVICE REALISM: KRL / MRT / LRT JABODEBEK / ARS / KAI DIESEL + LIVE STATION & JPL) -----
+    // ----- 3) 4-VOICE TRAINS (5-SERVICE REALISM: KRL / MRT / LRT JABODEBEK / ARS / KAI DIESEL + LIVE STATION & JPL) -----
     const trCands = [];
     let nearestTrainDist = 9999;
 
-    if (!inCel && trainZoomGate > 0.005 && TRAINS && TRAINS.length) {
+    if (trainZoomGate > 0.005 && TRAINS && TRAINS.length) {
       for (let i = 0; i < TRAINS.length; i++) {
         const T = TRAINS[i];
         if (!T || T.idle > 0 || !T.c?.pl) continue;
         const proj = frustum.projectConsistClosest(T, camFrame, T.carPitch || TRAINS.PITCH || 20.5);
         const pr = proj.pr;
         if (pr.rayDist < nearestTrainDist) nearestTrainDist = pr.rayDist;
-        if (pr.rayDist < 680) {
-          trCands.push({ T, ...proj, score: proj.score * heldBoost(trainVoices, 'trainId', T.id) });
+        if (pr.rayDist < 740) {
+          const focalBoost = pr.rayDist < 95 ? 2.2 : 1.0;
+          trCands.push({ T, ...proj, score: proj.score * focalBoost * heldBoost(trainVoices, 'trainId', T.id) });
         }
       }
       trCands.sort((a, b) => b.score - a.score);
     }
 
-    const trSlots = assignStickySlotsFSM(trainVoices, trCands.slice(0, 3), c => c.T.id, 'trainId', now);
+    const trReleaseDur = camFrame.teleported ? 0.04 : 0.14;
+    const trSlots = assignStickySlotsFSM(trainVoices, trCands.slice(0, trainVoices.length), c => c.T.id, 'trainId', now, trReleaseDur);
     let activeTrains = 0;
     let anyKaiEligible = false;
 
@@ -1754,23 +1759,26 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       const vRad = clamp(-(vRight * pr.rayRx + vDepth * pr.rayRz) / Math.max(18, pr.rayDist) * spd, -28, 28);
       const doppler = 343 / (343 - vRad * 1.28);
 
-      // Cylindrical line-corridor attenuation for multi-car train consist (realistic corridor projection!)
-      const prox = computeAttenuation(pr.dist3D, 'line_corridor', 142, 680);
+      // Cylindrical line-corridor attenuation with capped virtual-ear elevation delta so mid-zoom (0.6x..1.5x) never mutes an overhead train!
+      const dyTr = Math.min(Math.abs(wy - camFrame.earY), 260) * 0.65;
+      const trDist = Math.hypot(pr.rayDist, dyTr);
+      const prox = computeAttenuation(trDist, 'line_corridor', 165, 760);
       // MRT underground portal damping (north of Senayan ramp) vs open viaduct
       const portalMuffle = (isMRT && wy < 4.2) ? smoothstep(1.2, 4.2, wy) : 1.0;
-      const distCut = computeAirAbsorptionHz(pr.dist3D, humidK, 10800);
-      const airCut = clamp(Math.min(distCut, airLPF * 1.15) * (1 - occ * 0.42) * lerp(0.32, 1.0, portalMuffle), 420, 11200);
+      const distCut = computeAirAbsorptionHz(trDist, humidK, 10800);
+      const airCut = clamp(Math.min(distCut, Math.max(1800, airLPF * 1.15)) * (1 - occ * 0.42) * lerp(0.32, 1.0, portalMuffle), 420, 11200);
 
+      // Keep baseVol focused on spatial presence so rollingLevel(spdN) alone controls speed loudness without double-attenuating slow trains.
       const baseVol = clamp(
         pr.hear * prox * trainZoomGate
-        * (moving ? (0.38 + 0.52 * spdN) : 0.24)
-        * lerp(0.42, 1.0, portalMuffle) * celMute,
+        * (moving ? (0.68 + 0.34 * spdN) : 0.44)
+        * lerp(0.42, 1.0, portalMuffle) * celSoftTrain,
         0, 0.96
       );
       if (moving && baseVol > 0.24) director?.pulseHeroDuck(clamp((baseVol - 0.18) * 0.78, 0.16, 0.46));
 
       const spaceBoost = (dwell > 0 || (isMRT && wy < 4.2)) ? 0.55 : isElev ? 0.15 : 0;
-      const revAmt = frustum.computeReverbSend(clamp(pr.dist3D / 360, 0, 1), occ, canyonH, isNight, spaceBoost);
+      const revAmt = frustum.computeReverbSend(clamp(trDist / 360, 0, 1), occ, canyonH, isNight, spaceBoost);
       safeSetTarget(v.outG.gain, baseVol, now, tc);
       safeSetTarget(v.airLP.frequency, airCut, now, tc);
       safeSetTarget(v.revS.gain, revAmt, now, 0.14);
@@ -1779,7 +1787,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         id: `train:${T.id}`, type: `train_${svc}`, label: `${svc.toUpperCase()} #${T.id}${T.stopInfo ? ' @' + T.stopInfo.name : ''}`,
         worldPos: [Math.round(wx), Math.round(wy), Math.round(wz)],
         velocity: [+(dirX * spd).toFixed(1), 0, +(dirZ * spd).toFixed(1)],
-        dist3D: Math.round(pr.dist3D),
+        dist3D: Math.round(trDist),
         hrtf: [+pr.hrtfX.toFixed(1), +pr.hrtfY.toFixed(1), +pr.hrtfZ.toFixed(1)],
         doppler: +doppler.toFixed(3), occlusion: +occ.toFixed(2), reverbSend: +revAmt.toFixed(2),
         gain: +baseVol.toFixed(3), attenuationModel: 'line_corridor', jointHits: st.jointHits,
@@ -1804,7 +1812,8 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         const realRailGain = moving
           ? (rollingLevel(spdN) * smoothScale)
           : (isKAI ? 0.54 : 0);
-        v.railDeck.setGain(v.railDeck.isReady() ? realRailGain : 0, now, tc);
+        // Always pass target gain so SampleDeck demand-loads wantKeys immediately and wakes on decode.
+        v.railDeck.setGain(realRailGain, now, tc);
         const deckLpBase = isLRT ? 6200 : isElev ? 6800 : 8200;
         safeSetTarget(v.railDeckLP.frequency, clamp(deckLpBase * (0.68 + 0.42 * spdN), 1800, 10200), now, tc);
       }
@@ -1832,8 +1841,8 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       safeSetTarget(v.squealBP.frequency, clamp(((isLRT ? 3150 : 2800) + curvature * 720) * doppler, 2200, 4200), now, 0.08);
       safeSetTarget(v.squealG.gain, squealK * 0.46, now, 0.08);
 
-      // Dwelling rooftop AC / blower hum (alive at station platforms)
-      safeSetTarget(v.idleG.gain, (!moving && !isKAI) ? 0.46 : (moving ? 0.10 : 0.12), now, 0.10);
+      // Dwelling rooftop AC / blower hum (clearly audible when stopped at station platforms)
+      safeSetTarget(v.idleG.gain, (!moving && !isKAI) ? 0.92 : (moving ? 0.14 : 0.18), now, 0.10);
 
       // Traction motor / diesel prime mover modulated by REAL simulation acceleration (`trainAcc`)!
       const accLoad = clamp(1.0 + clamp(trainAcc * 0.45, -0.35, 0.65), 0.65, 1.65);
@@ -1858,7 +1867,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         }
       } else {
         safeSetTarget(v.dslG.gain, 0, now, tc);
-        const invEnv = moving ? (smoothstep(0.22, 1.8, spd) * (1 - smoothstep(14.5, 22, spd) * 0.36) * accLoad) : 0;
+        const invEnv = moving ? (smoothstep(0.15, 1.2, spd) * (1 - smoothstep(14.5, 22, spd) * 0.34) * accLoad) : 0;
         const modernElectric = isMRT || isLRT || isARS;
         if (vi < 2 && vvvfSplit) {
           safeSetTarget(workletNode?.parameters.get(`trainSpd${vi}`), spd, now, tc);
@@ -1866,18 +1875,18 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
           safeSetValue(workletNode?.parameters.get(`trainMode${vi}`), modernElectric ? 1 : 0, now);
           const fBase = isLRT ? (960 + spdN * 1080) : isMRT ? (820 + spdN * 980) : isARS ? (640 + spdN * 920) : (380 + spdN * 820);
           safeSetTarget(v.invBP.frequency, clamp(fBase * doppler, 260, 3100), now, tc);
-          safeSetTarget(v.invG.gain, invEnv * (isLRT ? 0.46 : isMRT ? 0.50 : isARS ? 0.54 : 0.64), now, tc);
+          safeSetTarget(v.invG.gain, invEnv * (isLRT ? 0.52 : isMRT ? 0.56 : isARS ? 0.60 : 0.72), now, tc);
         } else if (v.invOsc1) {
           const fInv = (modernElectric ? (440 + spdN * 560) : (195 + spdN * 420)) * doppler;
           safeSetTarget(v.invOsc1.frequency, fInv, now, tc);
           safeSetTarget(v.invOsc2.frequency, fInv * (isLRT ? 1.33 : 1.5), now, tc);
           safeSetTarget(v.invBP.frequency, clamp(fInv * 1.25, 220, 2100), now, tc);
-          safeSetTarget(v.invG.gain, invEnv * 0.38, now, tc);
+          safeSetTarget(v.invG.gain, invEnv * 0.44, now, tc);
         }
       }
 
       // ---- PER-TRAIN STATION & DOOR LIFECYCLE FSM (BOUND TO LIVE T.dwell + T.doorOpen + T.stopInfo!) ----
-      const evBaseVol = clamp(pr.hear * prox * trainZoomGate * celMute, 0.04, 1.15);
+      const evBaseVol = clamp(pr.hear * prox * trainZoomGate * celSoftTrain, 0.04, 1.15);
       // A horn, a brake or a door chime carries as far as the train itself does.
       const heard = pr.hear * prox > 0.16;
 
@@ -1965,7 +1974,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
     // ----- 3b) LIVE RAILWAY LEVEL CROSSING BELLS (BOUND DIRECTLY TO rail-crossings.js jpl.warn / jpl.closed!) -----
     let xingActive = 0;
     const liveJpls = ctxLive.railCrossings?.jpls || ctxLive.WORLD_ANCHORS?.railCrossings || [];
-    if (!inCel && liveJpls.length && corridorK > 0.36) {
+    if (liveJpls.length && corridorK > 0.36) {
       for (let i = 0; i < liveJpls.length; i++) {
         const jpl = liveJpls[i];
         if (!jpl || (!jpl.warn && !jpl.closed)) continue;
@@ -1974,7 +1983,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         xingActive = 1;
         const prox = computeAttenuation(pr.dist3D, 'point_spherical', 65, 240);
         const occX = frustum.sampleBuildingOcclusion(jpl.x, 2.2, jpl.z, camFrame, 'street_corridor');
-        const bVol = clamp(pr.hear * prox * (1 - occX * 0.45) * corridorK * 0.24 * celMute, 0.03, 0.22);
+        const bVol = clamp(pr.hear * prox * (1 - occX * 0.45) * corridorK * 0.24 * celSoftTrain, 0.03, 0.22);
         triggerCrossingBell(pr, now, bVol, canyonH, isNight);
         recordEmitter({
           id: `jpl:${i}`, type: 'rail_crossing', label: jpl.name || `JPL #${i}`,
@@ -1992,7 +2001,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
 
     // ----- 3c) STATION PA CHIMES & DEPO LOKOMOTIF TANAH ABANG PARKED DIESEL IDLE -----
     let depotActive = 0;
-    if (!inCel && RAIL_STATIONS && RAIL_STATIONS.length && microK > 0.25) {
+    if (RAIL_STATIONS && RAIL_STATIONS.length && microK > 0.25) {
       let bestDepotPr = null;
       let bestDepotDist = 9999;
       let bestPaStn = null, bestPaPr = null, bestPaDist = 9999;
@@ -2013,7 +2022,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         setPannerCoords(depotVoice.panner, bestDepotPr.hrtfX, bestDepotPr.hrtfY, bestDepotPr.hrtfZ, now, 0.08);
         const prox = 1 / (1 + Math.pow(bestDepotDist / 55, 1.4));
         const mod = 0.88 + 0.12 * Math.sin(t * 2.1);
-        const dLvl = bestDepotPr.frustumVis * prox * microK * 0.115 * mod * celMute;
+        const dLvl = bestDepotPr.frustumVis * prox * microK * 0.115 * mod * celSoftTrain;
         safeSetTarget(depotVoice.outG.gain, dLvl, now, 0.12);
         if (depotVoice.depotDeck) {
           depotVoice.depotDeck.setGain(depotVoice.depotDeck.isReady() ? 1.15 : 0, now, 0.12);
@@ -2027,7 +2036,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
       if (bestPaStn && bestPaPr) {
         const prox = computeAttenuation(bestPaDist, 'point_spherical', 85, 220);
         setPannerCoords(stationAmbVoice.panner, bestPaPr.hrtfX, bestPaPr.hrtfY, bestPaPr.hrtfZ, now, 0.09);
-        const stnLvl = bestPaPr.frustumVis * prox * microK * (1 - diniHariK * 0.78) * (1 - (rainLocal || 0) * 0.45) * 0.145 * celMute;
+        const stnLvl = bestPaPr.frustumVis * prox * microK * (1 - diniHariK * 0.78) * (1 - (rainLocal || 0) * 0.45) * 0.145 * celSoftTrain;
         safeSetTarget(stationAmbVoice.outG.gain, stnLvl, now, 0.14);
         safeSetTarget(stationAmbVoice.lp.frequency, clamp(Math.min(computeAirAbsorptionHz(bestPaDist, humidK, 6200), airLPF), 900, 6200), now, 0.12);
         stationAmbVoice.deck?.setGain(stnLvl > 0.003 ? 1.0 : 0, now, 0.14);
@@ -2041,7 +2050,7 @@ export function createSpatialEntities(ac, ambience, buses, frustum, director, ct
         });
         if (now >= nextStationPaAt) {
           // No train, no spoken announcement: the platform only sounds its chime.
-          triggerStationPaChime(bestPaPr, now, clamp(bestPaPr.frustumVis * prox * microK * 0.11 * celMute, 0.02, 0.11), bestPaStn.kind, canyonH, isNight);
+          triggerStationPaChime(bestPaPr, now, clamp(bestPaPr.frustumVis * prox * microK * 0.11 * celSoftTrain, 0.02, 0.11), bestPaStn.kind, canyonH, isNight);
           nextStationPaAt = now + 24.0 + Math.random() * 18.0;
         }
       } else {

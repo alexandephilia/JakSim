@@ -321,41 +321,7 @@ function buildCelTreeLod1Geos() {
   };
 }
 
-/* ============================================================================
-   2) RECONSTRUCTED CHIBI / GHIBLI CHARACTERS (2.6-HEAD STYLIZED PROPORTIONS!)
-      Kepala bulat ekspresif + siluet rambut/topi + mantel meruncing + langkah
-      memantul ceria (bouncy anime stride)!
-   ============================================================================ */
-function buildCelPedGeo() {
-  const gs = [];
-  const add = (g, partId, rgb, paintFlag) => {
-    const n = paintGeo(g, rgb);
-    const cnt = n.attributes.position.count;
-    n.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(cnt).fill(partId), 1));
-    n.setAttribute('aPaint', new THREE.BufferAttribute(new Float32Array(cnt).fill(paintFlag), 1));
-    gs.push(n);
-  };
-  const SKIN = [0.96, 0.78, 0.64], HAIR = [0.14, 0.12, 0.18], SHOE = [0.16, 0.18, 0.28], WHT = [1, 1, 1];
-  // 0: badan mantel/tunik kerucut lucu (tapered A-line)
-  add(new THREE.CylinderGeometry(0.18, 0.30, 0.72, 9).translate(0, 0.92, 0), 0, WHT, 1);
-  // 1: kepala besar ekspresif (proporsi 2.6 kepala!) + rambut bob tebal + topi/aksen
-  add(new THREE.SphereGeometry(0.32, 12, 10).scale(1.0, 1.04, 0.96).translate(0, 1.62, 0), 1, SKIN, 0);
-  add(new THREE.SphereGeometry(0.35, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58).translate(-0.02, 1.66, 0), 1, HAIR, 0);
-  add(new THREE.BoxGeometry(0.24, 0.18, 0.36).translate(-0.18, 1.54, 0), 1, HAIR, 0); // rambut belakang
-  // 3/4: kaki pendek chunky + sepatu bulat
-  for (const [sd, id] of [[1, 3], [-1, 4]]) {
-    add(new THREE.CapsuleGeometry(0.095, 0.30, 3, 7).translate(0, 0.34, 0.13 * sd), id, WHT, 2);
-    add(new THREE.SphereGeometry(0.115, 8, 6).scale(1.35, 0.75, 1.0).translate(0.05, 0.10, 0.13 * sd), id, SHOE, 0);
-  }
-  // 7/8: lengan chunky membulat
-  for (const [sd, id] of [[1, 7], [-1, 8]]) {
-    add(new THREE.CapsuleGeometry(0.085, 0.32, 3, 7).translate(0, 0.98, 0.30 * sd), id, WHT, 1);
-    add(new THREE.SphereGeometry(0.085, 7, 6).translate(0, 0.74, 0.30 * sd), id, SKIN, 0);
-  }
-  const merged = mergeGeometries(gs);
-  gs.forEach(g => g.dispose());
-  return merged;
-}
+/* Unified high-quality 12-joint human NPCs (`pedMesh` in trains-peds-life.js) now render in BOTH World A and World B via `uCel` shading -> zero duplicate low-poly chibi meshes! */
 
 /* ============================================================================
    3) RECONSTRUCTED CHORO-Q / GHIBLI CHUNKY VEHICLES + OJOL + KRL TRAIN
@@ -743,43 +709,7 @@ export function createCelWorldGeo({
       pendingTreeRes = null;
     });
 
-    /* ---- B) RECONSTRUCTED CHIBI / GHIBLI PEDESTRIANS (BOUNCY ANIME STRIDE!) ---- */
-    const celPedGeo = buildCelPedGeo();
-    const nP = Math.max(1, PEDS.length);
-    celPedAttr = new THREE.InstancedBufferAttribute(new Float32Array(nP * 2), 2);
-    celPedAttr.setUsage(THREE.DynamicDrawUsage);
-    celPedGeo.setAttribute('aPed', celPedAttr);
-    const celPedMat = createToonPrintMaterial({
-      U, shadowSize: CFG.shadow, instanced: true, vertexColors: true, hasUV: false,
-      vertexCommon: `
-        attribute vec2 aPed; attribute float aPart; attribute float aPaint;
-        vec2 rotP2(vec2 p, vec2 c, float a){ p -= c; float s = sin(a), co = cos(a); return vec2(co * p.x - s * p.y, s * p.x + co * p.y) + c; }
-      `,
-      vertexMain: `
-        float mv = aPed.y, ph = uTime * 6.8 + aPed.x, idle = 1.0 - mv;
-        float sd = (aPart == 3.0 || aPart == 7.0) ? 1.0 : -1.0;
-        float legPh = ph + (sd > 0.0 ? 0.0 : 3.14159);
-        if (aPart == 3.0 || aPart == 4.0) transformed.xy = rotP2(transformed.xy, vec2(0.0, 0.56), 0.72 * sin(legPh) * mv);
-        else if (aPart == 7.0 || aPart == 8.0) transformed.xy = rotP2(transformed.xy, vec2(0.0, 1.18), -0.68 * sin(legPh) * mv + idle * 0.14 * sin(uTime * 2.2 + aPed.x));
-        if (aPart == 1.0) transformed.xy = rotP2(transformed.xy, vec2(0.0, 1.32), sin(ph * 0.5) * 0.14 * mv + idle * 0.10 * sin(uTime * 1.8 + aPed.x));
-        float hop = abs(sin(ph)) * 0.12 * mv + max(0.0, sin(uTime * 2.6 + aPed.x * 3.0) - 0.65) * 0.18 * idle;
-        transformed.y += hop;
-        vCol = color;
-        #ifdef USE_INSTANCING_COLOR
-        float hp = fract(aPed.x * 0.159);
-        vec3 pants = hp < 0.35 ? vec3(0.22, 0.31, 0.44) : hp < 0.7 ? vec3(0.24, 0.20, 0.28) : vec3(0.46, 0.36, 0.30);
-        vec3 mutedCoat = mix(vec3(dot(instanceColor.xyz, vec3(0.3, 0.55, 0.15))), instanceColor.xyz, 0.72) * 0.92 + vec3(0.14, 0.11, 0.10);
-        vCol *= aPaint > 1.5 ? pants : mix(vec3(1.0), clamp(mutedCoat, vec3(0.18), vec3(0.94)), aPaint);
-        #endif
-      `
-    });
-    celPedMesh = new THREE.InstancedMesh(celPedGeo, celPedMat, nP);
-    celPedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    celPedMesh.setColorAt(0, C3.setRGB(1, 1, 1));
-    if (celPedMesh.instanceColor) celPedMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    celPedMesh.count = 0;
-    celPedMesh.castShadow = true; celPedMesh.frustumCulled = false; celPedMesh.layers.set(0);
-    root.add(celPedMesh);
+    /* ---- B) UNIFIED HIGH-QUALITY HUMAN NPCs (rendered by single shared `pedMesh` via uCel!) ---- */
 
     /* ---- C) RECONSTRUCTED CHORO-Q / GHIBLI VEHICLES + 3D CARTOON DUST PUFFS ---- */
     const celVGeos = buildCelVehicleGeos();
@@ -1098,33 +1028,7 @@ export function createCelWorldGeo({
       }
     }
 
-    /* 1) Update Chibi Pedestrians from live unified PEDS state (sidewalks, crosswalks, benches, plazas) */
-    if (celPedMesh && z > 1.0) {
-      celPedMesh.visible = true;
-      let vis = 0;
-      const maxCelP = celPedMesh.instanceMatrix.count;
-      const S1 = _S.set(1.12, 1.12, 1.12);
-      for (let i = 0; i < PEDS.length && vis < maxCelP; i++) {
-        const p = PEDS[i];
-        if (p.x === undefined || !inView(p.x, p.z)) continue;
-        const k = vis++;
-        _Q.setFromAxisAngle(_Y, p.yaw || 0);
-        _M.compose(_P.set(p.x, p.y - (p.sitK || 0) * 0.32, p.z), _Q, S1);
-        celPedMesh.setMatrixAt(k, _M);
-        celPedMesh.setColorAt(k, p.col);
-        celPedAttr.array[k * 2] = p.ph;
-        celPedAttr.array[k * 2 + 1] = p.mv ? 1 : 0;
-      }
-      const prevVis = celPedMesh.count;
-      celPedMesh.count = vis;
-      if (vis > 0 || prevVis > 0) {
-        celPedMesh.instanceMatrix.needsUpdate = true;
-        celPedAttr.needsUpdate = true;
-        if (celPedMesh.instanceColor) celPedMesh.instanceColor.needsUpdate = true;
-      }
-    } else if (celPedMesh) {
-      celPedMesh.visible = false;
-    }
+    /* 1) Pedestrians unified onto high-quality 12-joint `pedMesh` (no duplicate low-poly chibi mesh) */
 
     /* 2) Update Chunky Choro-Q Vehicles with SQUASH & STRETCH + 3D Cartoon Dust Puffs! */
     _vCounts.car = _vCounts.taxi = _vCounts.boxvan = _vCounts.truck = _vCounts.moto = _vCounts.bus = _vCounts.bajaj = _vCounts.mikro = 0;

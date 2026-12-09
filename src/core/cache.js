@@ -144,7 +144,7 @@ async function writeIDB(key, val) {
  * Remove stale cache keys from older schema versions (e.g. v1/v2) or older dataset timestamps.
  * Runs asynchronously in the background so boot is never delayed.
  */
-export async function pruneStaleCache(activeMetaTs) {
+async function pruneStaleCache(activeMetaTs) {
   const activePrefix = activeMetaTs ? `${KEY_PREFIX}${sanitizePart(activeMetaTs, '0')}-` : null;
   const isStale = (key) => {
     if (typeof key !== 'string' || !key.startsWith('jaksim-')) return false;
@@ -270,7 +270,7 @@ export async function loadCachedBinary(metaTs, tag, tier) {
   }
 }
 
-export async function saveCachedBinary(metaTs, tag, meta, u8, tier) {
+async function saveCachedBinary(metaTs, tag, meta, u8, tier) {
   schedulePrune(metaTs);
   const key = makeKey(metaTs, tag, tier);
   try {

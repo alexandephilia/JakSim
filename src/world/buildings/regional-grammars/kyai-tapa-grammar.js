@@ -10,7 +10,7 @@
  * pipeline with ZERO system duplication and strict slab/road/building collision safety.
  */
 
-export const KYAI_TAPA_BOUNDS = {
+const KYAI_TAPA_BOUNDS = {
   x0: -4450,
   x1: -2960,
   z0: -1985,
@@ -18,7 +18,7 @@ export const KYAI_TAPA_BOUNDS = {
 };
 
 /** Exact Jl. Kyai Tapa corridor centerline Z approximation along X = -4395..-3028 (VERIFIED OSM). */
-export function kyaiTapaRoadZ(x) {
+function kyaiTapaRoadZ(x) {
   const t = Math.max(0, Math.min(1, (x + 4395) / 1367));
   return -1852 - t * 94; // -1852 at Simpang Grogol -> -1946 at Roxy Square / KBB
 }
@@ -27,7 +27,7 @@ export function kyaiTapaRoadZ(x) {
  * Resolve urban-morphology subzone along Jl. Kyai Tapa (KT-1..KT-5) or null outside corridor.
  * Segmentation follows real morphological transitions, not arbitrary distance slices.
  */
-export function getKyaiTapaSubzone(x, z) {
+function getKyaiTapaSubzone(x, z) {
   if (x < KYAI_TAPA_BOUNDS.x0 || x > KYAI_TAPA_BOUNDS.x1 || z < KYAI_TAPA_BOUNDS.z0 || z > KYAI_TAPA_BOUNDS.z1) {
     return null;
   }
@@ -41,7 +41,7 @@ export function getKyaiTapaSubzone(x, z) {
 }
 
 /** Deterministic FNV-1a 32-bit hash -> [0, 1) for reproducible subzone/bay variation. */
-export function ktHash(str) {
+function ktHash(str) {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
@@ -54,7 +54,7 @@ export function ktHash(str) {
  * VERIFIED Overpass POI & Real-World Tenant Pinning by exact OSM building ID.
  * Hydrates untagged OSM footprints so verified Kyai Tapa businesses win over random pools.
  */
-export const KT_VERIFIED_BUILDINGS = {
+const KT_VERIFIED_BUILDINGS = {
   // KT-1 / KT-2 North Dr. Susilo III & Terminal Grogol backing strip
   w521138369: { n: 'Laundry Day · Dr. Susilo', t: 'commercial', st: 7, h: 7.5, brandHint: 'laundry', ktKit: 'student_kos_shophouse' },
   w521138343: { n: 'Steak Mpok Judes · Food Court', t: 'commercial', st: 7, h: 10.5, brandHint: 'sabang_padang', ktKit: 'kyai_tapa_90s_ruko' },
@@ -118,7 +118,7 @@ export const KT_VERIFIED_BUILDINGS = {
  *
  * Format: { id, cx, cz, w, d, ang, h, st, t, c, rf, n, subzone, ktKit, brandHint }
  */
-export const KT_SATELLITE_INFILL = [
+const KT_SATELLITE_INFILL = [
   // VERIFIED Plaza Toyota Kyai Tapa No. 263 (Sales, Service, Parts) tucked cleanly between BNI 46 (-3492.5) and HKBP Petojo (-3477.5)!
   {
     id: 'syn_kt_plaza_toyota', cx: -3485.0, cz: -1847.0, w: 10.6, d: 28.0, ang: -0.068,

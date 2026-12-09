@@ -3,7 +3,7 @@ import * as THREE from 'three';
 export function initHeritageNorthWest(ctx) {
   const { frame, offR, safeInset, hollowParapet } = ctx.LK;
   const {
-    BID, FT, LMK, LMSKIP, ORN, REC, addDet, archGlassPBR, archSolidPBR, areaR, box, centroid, cyl, edges, ext, gable, goldM, hip, hoverable, insetRing, lampLM, matAndesite, matCourtBlue, matCourtGreen, matDarkCharc, mkGlowSignMat, obbOf, orient, patch, placeSignOnEdge, pts2, rep, scene, spireM, stallLM, stoneLM, w1Green, w1PO
+    BID, FT, LMK, LMSKIP, ORN, REC, addDet, archGlassPBR, archSolidPBR, areaR, box, centroid, cyl, edges, ext, gable, goldM, hip, hoverable, insetRing, lampLM, lbGlow, matAndesite, matCourtBlue, matCourtGreen, matDarkCharc, mkGlowSignMat, obbOf, orient, patch, placeSignOnEdge, pts2, rep, scene, spireM, stallLM, stoneLM, w1Green, w1PO
   } = ctx;
 {
         const matColWhite  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xefece4, roughness: 0.44, metalness: 0.03 }), 'colWht', { scale: 0.34, wetK: 0.18 });
@@ -864,9 +864,20 @@ export function initHeritageNorthWest(ctx) {
           { const kh = REC.b.find(b => b.id === 'r7237601');
             if (kh) {
               const fid = BID.get(kh.id), rings = orient(kh.r.map(pts2)), outer = rings[0], holes = rings.slice(1);
-              /* Plint hitam khas Kemhan (-0.5..1.35 m) + badan putih 2 lantai (1.35..8.8 m) + lis overstek putih kantilever */
+              /* Plint hitam khas Kemhan (-0.5..1.35 m) + badan putih 2 lantai + recessed dark-slate roof deck & hollow white Art Deco parapet! */
               LMK.put(matKhBlack, ext([outer, ...holes], -0.5, 1.35), fid);
-              LMK.put(matKhWhite, ext([outer, ...holes], 1.35, 8.85), fid);
+              LMK.put(matKhWhite, ext([outer, ...holes], 1.35, 8.55), fid);
+              LMK.put(matMnSlate, ext([outer, ...holes], 8.50, 8.88), fid);
+              const khIn = insetRing ? insetRing(outer, 1.25) : null;
+              if (khIn) {
+                LMK.put(matKhWhite, ext([outer, khIn.slice().reverse()], 8.55, 9.65), fid);
+                LMK.put(matKhBlack, ext([outer, khIn.slice().reverse()], 9.60, 9.76), fid);
+              }
+              /* Screened MEP chillers & roof skylight monitors on Kemhan lateral wings */
+              for (const [mxK, mzK] of [[-625, -752], [-625, -692], [-662, -722]]) {
+                LMK.put(matKhAsph, box(frame(mxK, mzK, 0), 0, 0, 8.88, 14.0, 2.1, 7.6), fid);
+                LMK.put(matMnGlass, box(frame(mxK, mzK, 0), 0, 0, 10.98, 12.0, 0.55, 5.6), fid);
+              }
               /* Sabuk overstek putih lantai 2 (4.35..4.85 m) & atap lebar (8.45..9.25 m) + deret jendela & 3 garis Deco horizontal! */
               for (const e of edges(outer, 6)) {
                 const ef = e.fr, nW = Math.max(2, Math.floor(e.l / 5.2));
@@ -881,10 +892,15 @@ export function initHeritageNorthWest(ctx) {
                 /* 3 garis kecepatan Art Deco horizontal di sepanjang dinding L2 (persis foto kh1_36687535.jpg!) */
                 for (const yL of [5.85, 6.55, 7.25]) LMK.put(matKhWhite, box(ef, e.l / 2, -0.34, yL, e.l + 0.3, 0.14, 0.26), fid);
               }
-              /* Mahkota Blok Tengah Bertingkat 3 Lantai (pusat timur [-588, -719], y = 8.8..15.0 m) + Papan Hitam + Garuda + Merah-Putih! */
+              /* Mahkota Blok Tengah Bertingkat 3 Lantai (pusat timur [-588, -719], y = 8.8..15.0 m) ber-atap dak gelap & parapet rongga! */
               const fCr = frame(-587.5, -719.0, 0);
-              LMK.put(matKhWhite, box(fCr, 0, 0, 8.8, 22.0, 5.6, 28.0), fid);
-              LMK.put(matKhWhite, box(fCr, 0, 0, 14.3, 23.2, 0.75, 29.2), fid);
+              LMK.put(matKhWhite, box(fCr, 0, 0, 8.8, 22.0, 5.5, 28.0), fid);
+              LMK.put(matMnSlate, box(fCr, 0, 0, 14.3, 21.4, 0.35, 27.4), fid);
+              for (const sd of [-1, 1]) {
+                LMK.put(matKhWhite, box(fCr, sd * 10.8, 0, 14.3, 1.2, 1.15, 28.6), fid);
+                LMK.put(matKhWhite, box(fCr, 0, sd * 13.8, 14.3, 22.8, 1.15, 1.2), fid);
+              }
+              LMK.put(matKhAsph, box(fCr, -2.5, 0, 14.65, 9.5, 1.8, 13.5), fid);
               for (const dz of [-4.5, -2.2, 0, 2.2, 4.5]) LMK.put(matKhWhite, box(fCr, 11.1, dz, 4.8, 0.65, 9.6, 0.75), fid); // pilaster Deco tengah
               /* Papan Hitam Monumental "KEMENTERIAN PERTAHANAN / REPUBLIK INDONESIA" menghadap Timur (+X ke Monas) */
               LMK.put(matKhBlack, box(fCr, 11.45, 0, 9.2, 0.75, 4.6, 17.6), fid);
@@ -918,10 +934,25 @@ export function initHeritageNorthWest(ctx) {
                 const [hx, hz] = centroid(hl);
                 for (const [dx, dz] of [[-8, -12], [8, -12], [-8, 12], [8, 12]]) window.__EXTRA_SHRUBS.push([hx + dx, 0.22, hz + dz, dx * 0.7, 1.3, 1.05, 1.3, 0.22, 0.50, 0.16]);
               }
-              /* LAPANGAN BELA NEGARA: Aspal gelap seremonial + Kanstin Hitam-Putih + HELIPAD H ORANYE-PUTIH (-556, -718 -> +17.5 m bebas jalan!) */
-              LMK.put(matKhAsph, box(frame(-558.5, -714.0, 0), 0, 0, 0.02, 29.0, 0.14, 62.0), fid);
-              for (let cz = -742; cz <= -686; cz += 2.2) {
-                LMK.put((Math.round(cz) & 1) ? matKhWhite : matKhBlack, box(frame(-572.5, cz, 0), 0, 0, 0.12, 0.45, 0.24, 1.1), fid);
+              /* LAPANGAN BELA NEGARA: Embedded (-0.18..0.14 m) ceremonial dark asphalt + black-white kanstin + HELIPAD + Perimeter Fence & Guardhouse (step_20_shot_2.png!) */
+              LMK.put(matKhAsph, box(frame(-558.5, -714.0, 0), 0, 0, -0.18, 29.0, 0.32, 62.0), fid);
+              for (let cz = -744; cz <= -684; cz += 2.2) {
+                LMK.put((Math.round(cz) & 1) ? matKhWhite : matKhBlack, box(frame(-572.5, cz, 0), 0, 0, -0.04, 0.45, 0.28, 1.1), fid);
+              }
+              /* Cream masonry base wall + cream square pillars + black wrought-iron spear fence along Jl. Medan Merdeka Barat (Apr 2025 Street View!) */
+              for (let fz = -752; fz <= -674; fz += 6.0) {
+                if (Math.abs(fz + 719) < 8 || Math.abs(fz + 696) < 6) continue;
+                LMK.put(matMnTrav,  box(frame(-545.6, fz, 0), 0, 0, -0.18, 0.65, 3.15, 0.65), fid);
+                LMK.put(matKhWhite, box(frame(-545.6, fz, 0), 0, 0, 2.95, 0.84, 0.20, 0.84), fid);
+                LMK.put(matMnTrav,  box(frame(-545.6, fz + 3.0, 0), 0, 0, -0.18, 0.34, 0.92, 5.4), fid);
+                LMK.put(matKhBlack, box(frame(-545.6, fz + 3.0, 0), 0, 0, 0.74, 0.10, 1.85, 5.4), fid);
+              }
+              /* Guardhouse Pos Jaga Kemhan + official dark sedans parked neatly off-road in flanking bays */
+              LMK.put(matKhWhite, box(frame(-551.5, -736.5, 0), 0, 0, -0.18, 4.4, 3.2, 3.8), fid);
+              LMK.put(matMnSlate, box(frame(-551.5, -736.5, 0), 0, 0, 3.0, 5.2, 0.36, 4.6), fid);
+              for (let czCar = -740; czCar <= -728; czCar += 3.2) {
+                LMK.put(matKhBlack, box(frame(-565.5, czCar, 0), 0, 0, 0.16, 4.4, 0.68, 1.85), fid);
+                LMK.put(matMnGlass, box(frame(-565.5, czCar, 0), -0.15, 0, 0.84, 2.4, 0.56, 1.56), fid);
               }
               const matKhHeli = mkGlowSignMat(512, 512, 'kemhanHelipad', (c, w, h) => {
                 c.clearRect(0, 0, w, h);
@@ -970,14 +1001,17 @@ export function initHeritageNorthWest(ctx) {
             LMK.put(matKhBlack, ext([ring], -0.6, 2.2), fid);
             LMK.put(matMnGlass, ext([scaleR(ring, 0.985)], 2.2, H - 2.0), fid);
             for (let y = 5.5; y <= H - 4; y += 3.9) LMK.put(matKhWhite, ext([ring], y, y + 1.05), fid);
-            LMK.put(matKhWhite, ext([ring], H - 3.6, H + 0.8), fid);
-            LMK.put(matKhMaroon, ext([scaleR(ring, 1.008)], H - 1.2, H - 0.2), fid); // pita marun Kemhan di mahkota!
+            LMK.put(matMnSlate, ext([ring], H - 3.6, H + 0.12), fid);
+            const ayIn = (insetRing && insetRing(ring, 1.4)) || scaleR(ring, 0.92);
+            LMK.put(matKhWhite, ext([ring, ayIn.slice().reverse()], H - 3.6, H + 1.05), fid);
+            LMK.put(matKhMaroon, ext([scaleR(ring, 1.008), ayIn.slice().reverse()], H - 1.2, H - 0.2), fid); // pita marun Kemhan di mahkota!
             for (const e of edges(ring, 12)) {
               const nP = Math.max(4, Math.round(e.l / 5.5));
-              for (let i = 0; i <= nP; i++) LMK.put(matKhWhite, box(e.fr, e.l * i / nP, -0.35, -0.4, 1.35, H + 0.8, 1.15), fid);
+              for (let i = 0; i <= nP; i++) LMK.put(matKhWhite, box(e.fr, e.l * i / nP, -0.35, -0.4, 1.35, H + 1.05, 1.15), fid);
             }
-            LMK.put(matKhWhite, box(o, 0, 0, H + 0.8, o.L * 0.45, 4.2, o.W * 0.45), fid);
-            LMK.put(spireM,     cyl(o.cx, o.cz, H + 5.0, 14.0, 0.16, 0.05, 8), fid);
+            LMK.put(matKhAsph,  box(o, 0, 0, H + 0.12, o.L * 0.48, 3.8, o.W * 0.46), fid);
+            LMK.put(matKhWhite, box(o, 0, 0, H + 3.92, o.L * 0.50, 0.35, o.W * 0.48), fid);
+            LMK.put(spireM,     cyl(o.cx, o.cz, H + 4.25, 14.0, 0.16, 0.05, 8), fid);
             /* Emblem resmi Kemhan RI raksasa di muka timur & utara mahkota Menara A. Yani menghadap Monas! */
             const eastE = edges(ring, 10).sort((a, b) => (b.a[0] + b.b[0]) - (a.a[0] + a.b[0]))[0];
             if (eastE) placeSignOnEdge(eastE, o.cx, o.cz, H - 6.5, 9.5, 9.5, matKemhanSeal, 1.05);
@@ -987,7 +1021,10 @@ export function initHeritageNorthWest(ctx) {
               LMK.put(matKhBlack, ext([ring], -0.5, 1.25), fid);
               LMK.put(matMnGlass, ext([scaleR(ring, 0.985)], 1.25, kH - 1.2), fid);
               for (let y = 4.2; y <= kH - 1.5; y += 3.6) LMK.put(matKhWhite, ext([ring], y, y + 0.95), fid);
-              LMK.put(matKhWhite, ext([ring], kH - 1.4, kH + 0.6), fid);
+              LMK.put(matMnSlate, ext([ring], kH - 1.4, kH + 0.10), fid);
+              const wIn = (insetRing && insetRing(ring, 1.15)) || scaleR(ring, 0.92);
+              LMK.put(matKhWhite, ext([ring, wIn.slice().reverse()], kH - 1.4, kH + 0.95), fid);
+              LMK.put(matKhAsph,  box(o, 0, 0, kH + 0.10, o.L * 0.34, 1.85, o.W * 0.36), fid);
               for (const e of edges(ring, 10)) {
                 const nP = Math.max(3, Math.round(e.l / 5.2));
                 for (let i = 0; i <= nP; i++) LMK.put(matKhWhite, box(e.fr, e.l * i / nP, -0.30, 1.2, 0.95, kH - 0.6, 0.85), fid);
@@ -1008,10 +1045,13 @@ export function initHeritageNorthWest(ctx) {
           { const mn = REC.b.find(b => b.id === 'r9123397');
             if (mn) {
               const fid = BID.get(mn.id), rings = orient(mn.r.map(pts2)), outer = rings[0], holes = rings.slice(1);
-              /* A) Fondasi & Badan Dasar Gedung A + B pada poligon OSM penuh (tertanam -0.5..7.6 m) */
+              /* A) Fondasi & Badan Dasar Gedung A + B pada poligon OSM penuh (tertanam -0.5..7.8 m + dak slate gelap & kornis rongga, nol baji putih menyilaukan!) */
               LMK.put(stoneLM,    ext([outer, ...holes], -0.5, 0.95), fid);
-              LMK.put(matKhWhite, ext([outer, ...holes], 0.90, 7.85), fid);
-              LMK.put(matKhWhite, ext([outer, ...holes], 7.80, 8.65), fid); // kornis klasik keliling
+              LMK.put(matKhWhite, ext([outer, ...holes], 0.90, 7.80), fid);
+              LMK.put(matMnSlate, ext([outer, ...holes], 7.75, 8.22), fid);
+              const mnIn = insetRing ? insetRing(outer, 1.35) : null;
+              if (mnIn) LMK.put(matKhWhite, ext([outer, mnIn.slice().reverse()], 7.80, 8.80), fid);
+              else LMK.put(matMnSlate, ext([outer, ...holes], 7.80, 8.65), fid);
               /* Daun jendela krepyak abu-arang (musnas_a_0.jpg!) di fasad timur menghadap Jl. Medan Merdeka Barat */
               for (const zW of [-771, -776, -781, -809, -814, -819, -844, -849, -873, -878]) {
                 LMK.put(matMnShut,  box(frame(-578.0, zW, 0), 0, 0, 2.0, 0.35, 4.4, 2.15), fid);
@@ -1064,20 +1104,42 @@ export function initHeritageNorthWest(ctx) {
                 }
               }
 
-              /* C) GEDUNG B (GEDUNG ARCA 2007, utara z = -888..-836 — 1:1 foto musnas_b_0.jpg & musnas_b_1.jpg!):
-                    Podium neoklasik putih + 6 kolom Doria + pediment ganda, badan utama batu TRAVERTINE KREM 3 lantai berjendela atrium lebar,
-                    & lantai atik putih berjendela tinggi 2-3-2! */
+              /* C) GEDUNG B (GEDUNG ARCA 2007, utara z = -888..-836 — 1:1 Apr 2025 Street View step_26_shot_1 & step_26_shot_2!):
+                    Warm travertine stone body + tall recessed structural colonnade + iconic DARK SLATE-CHARCOAL upper 2-story crown
+                    with recessed vertical terracotta-framed slit openings + hollow parapet + central skylight monitor + LED display! */
               const fGB = frame(-644.0, -861.5, 0);
               LMK.put(matMnTrav,  box(fGB, 0, 0, 7.8, 114.0, 11.4, 46.0), fid); // badan travertine krem monumental!
-              LMK.put(matKhWhite, box(fGB, 0, 0, 19.2, 108.0, 5.4, 42.5), fid); // lantai atik putih (y = 19.2..24.6 m)!
-              LMK.put(matKhWhite, box(fGB, 0, 0, 24.5, 110.5, 0.95, 44.5), fid); // kornis puncak
-              /* Jendela atrium panoramik gelap lebar di atas portiko Gedung B (musnas_b_1.jpg!) */
-              LMK.put(matMnGlass, box(fGB, 57.15, 0, 12.6, 0.45, 4.4, 24.5), fid);
-              for (let dz = -10.5; dz <= 10.5; dz += 3.0) LMK.put(matKhWhite, box(fGB, 57.4, dz, 12.6, 0.22, 4.4, 0.22), fid);
-              /* Jendela vertikal atik 2-3-2 putih-gelap di muka timur Gedung B (persis musnas_b_1.jpg!) */
-              for (const dz of [-15.5, -13.0, -3.2, 0, 3.2, 13.0, 15.5]) {
-                LMK.put(matMnGlass, box(fGB, 54.15, dz, 19.8, 0.35, 4.2, 1.55), fid);
+              /* Recessed glazed gallery bands + travertine pilasters on ALL 4 sides of Gedung B (zero blank walls!) */
+              for (const sdZ of [-1, 1]) {
+                LMK.put(matMnGlass, box(fGB, 0, sdZ * 23.06, 11.2, 104.0, 5.2, 0.28), fid);
+                for (let du = -48; du <= 48; du += 6.0) LMK.put(matMnTrav, box(fGB, du, sdZ * 23.22, 8.2, 1.15, 11.0, 0.52), fid);
               }
+              LMK.put(matMnGlass, box(fGB, -57.08, 0, 11.2, 0.28, 5.2, 38.0), fid);
+              /* Iconic DARK SLATE-CHARCOAL upper 2-story crown (y = 19.2..24.8 m, Apr 2025 Street View step_26_shot_2.png!) */
+              LMK.put(matKhBlack, box(fGB, 0, 0, 19.2, 109.0, 5.6, 43.2), fid);
+              /* Recessed dark-slate waterproof roof deck + hollow charcoal parapet + central glass atrium skylight + screened MEP! */
+              LMK.put(matMnSlate, box(fGB, 0, 0, 24.6, 107.0, 0.28, 41.2), fid);
+              for (const sd of [-1, 1]) {
+                LMK.put(matKhBlack, box(fGB, sd * 54.0, 0, 24.6, 1.15, 1.15, 43.2), fid);
+                LMK.put(matKhBlack, box(fGB, 0, sd * 21.1, 24.6, 109.2, 1.15, 1.15), fid);
+              }
+              LMK.put(matMnGlass, box(fGB, 4.0, 0, 24.85, 42.0, 1.35, 12.5), fid);
+              for (let du = -15; du <= 23; du += 4.2) LMK.put(matKhWhite, box(fGB, du, 0, 25.55, 0.28, 1.50, 12.9), fid);
+              LMK.put(matKhAsph,  box(fGB, -36.0, 0, 24.85, 18.0, 2.2, 14.0), fid);
+              /* Vertical slit openings with warm terracotta-red inner reveals on East & North/South crown faces (step_26_shot_2.png!) */
+              for (const dz of [-15.5, -13.0, -3.4, 0, 3.4, 13.0, 15.5]) {
+                LMK.put(matKhMaroon, box(fGB, 54.55, dz, 20.1, 0.36, 3.8, 1.85), fid);
+                LMK.put(matMnGlass,  box(fGB, 54.68, dz, 20.3, 0.20, 3.4, 1.35), fid);
+              }
+              for (const sdZ of [-1, 1]) for (let du = -42; du <= 42; du += 12) {
+                LMK.put(matKhMaroon, box(fGB, du, sdZ * 21.65, 20.1, 1.75, 3.6, 0.32), fid);
+                LMK.put(matMnGlass,  box(fGB, du, sdZ * 21.76, 20.3, 1.25, 3.2, 0.20), fid);
+              }
+              /* Tall grey structural colonnade + recessed panoramic glass atrium + LED digital banner facing Jl. Medan Merdeka Barat! */
+              LMK.put(matMnGlass, box(fGB, 57.12, 0, 12.4, 0.42, 4.8, 25.0), fid);
+              for (let dz = -10.5; dz <= 10.5; dz += 3.0) LMK.put(matMnSlate, box(fGB, 57.42, dz, 12.4, 0.24, 4.8, 0.24), fid);
+              LMK.put(matKhBlack, box(fGB, 57.45, 0, 13.2, 0.32, 3.4, 11.2), fid);
+              LMK.put(lbGlow,     box(fGB, 57.64, 0, 13.4, 0.08, 2.9, 10.4), fid);
               /* Portiko 6 Kolom Doria + Pediment Ganda Gedung B menghadap Timur */
               const fGBP = frame(-576.0, -861.5, 0);
               LMK.put(stoneLM,    box(fGBP, 3.0, 0, -0.3, 7.6, 1.15, 21.0), fid);
@@ -1106,9 +1168,33 @@ export function initHeritageNorthWest(ctx) {
                 }
               }
 
-              /* E) HALAMAN DEPAN HERO: KOLAM AIR MANCUR SALIB + UMPAK BOROBUDUR + PATUNG GAJAH PERUNGGU 1871 +
-                    2 MERIAM PERUNGGU BERODA + TIANG MERAH-PUTIH + PAPAN "MUSEUM NASIONAL INDONESIA" (1:1 musnas_a_0/1.jpg!): */
-              LMK.put(stoneLM, box(frame(-563.5, -795.5, 0), 0, 0, 0.02, 26.0, 0.14, 52.0), fid);
+              /* E) HALAMAN DEPAN HERO (deeply embedded -0.18..0.16 m stone plaza + wrought-iron fence + iconic Red-Yellow Wavy City Tour Bus Shelter step_26_shot_1.png!): */
+              LMK.put(stoneLM, box(frame(-563.5, -826.0, 0), 0, 0, -0.18, 26.0, 0.34, 116.0), fid);
+              /* Perimeter wrought-iron fence & white pillars fronting Museum Nasional */
+              for (let fz = -884; fz <= -766; fz += 6.2) {
+                if (Math.abs(fz + 795.5) < 7.5 || Math.abs(fz + 861.5) < 6.5) continue;
+                LMK.put(matKhWhite, box(frame(-546.2, fz, 0), 0, 0, -0.18, 0.58, 2.75, 0.58), fid);
+                LMK.put(matKhBlack, box(frame(-546.2, fz + 3.1, 0), 0, 0, 0.55, 0.08, 1.85, 5.6), fid);
+                LMK.put(stoneLM,    box(frame(-546.2, fz + 3.1, 0), 0, 0, -0.18, 0.32, 0.78, 5.6), fid);
+              }
+              /* Iconic Red-and-Yellow Wavy-Canopy City Tour / Metrotrans Bus Shelter at Museum Nasional curb (step_26_shot_1.png!) */
+              { const bx = -542.2, bz = -812.0;
+                const shPts = [];
+                for (let s = 0; s <= 12; s++) {
+                  const t = s / 12, zOff = -5.8 + t * 11.6;
+                  const yW = 3.15 + Math.sin(t * Math.PI * 3.0) * 0.42;
+                  shPts.push(new THREE.Vector3(bx, yW, bz + zOff));
+                }
+                for (const dxW of [-1.1, 0, 1.1]) {
+                  const curve = new THREE.CatmullRomCurve3(shPts.map(p => new THREE.Vector3(p.x + dxW, p.y, p.z)));
+                  LMK.put(matMnRedFl, new THREE.TubeGeometry(curve, 16, 0.38, 6), fid);
+                }
+                for (const zP of [-4.6, -1.6, 1.6, 4.6]) {
+                  LMK.put(goldM, cyl(bx - 0.85, bz + zP, -0.10, 3.25, 0.13, 0.11, 6), fid);
+                  LMK.put(goldM, cyl(bx + 0.85, bz + zP, -0.10, 3.25, 0.13, 0.11, 6), fid);
+                }
+                LMK.put(lbGlow, box(frame(bx, bz, 0), 0, 0, 2.86, 0.65, 0.08, 8.8), fid);
+              }
               { const ex = -563.0, ez = -795.5, V2 = (a, b) => new THREE.Vector2(a, b), V3 = (a, b, c) => new THREE.Vector3(a, b, c);
                 /* Kolam air mancur bentuk salib berundak batu andesit (tanpa kotak salib saling timpa) + air biru-hijau di atas alas batu + 8 semburan air putih! */
                 LMK.put(matKhAsph,  box(frame(ex, ez, 0), 0, 0, 0.14, 9.2, 0.32, 13.6), fid);

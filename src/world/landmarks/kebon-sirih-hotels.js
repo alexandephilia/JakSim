@@ -34,7 +34,7 @@ export const KEBON_SIRIH_HOTELS_CURATION = {
  * Millennium Hotel Sirih Redesign, and Jakarta Pusat Boutique & Business Hotel Network.
  */
 export function initKebonSirihHotels(ctx) {
-  const { frame } = ctx.LK;
+  const { frame, hollowParapet } = ctx.LK;
   const {
     FT, LMK,
     addDet, archGlassPBR, archSolidPBR, box, cyl, edges, ext,
@@ -325,33 +325,62 @@ export function initKebonSirihHotels(ctx) {
   });
 
   /* ============================================================================
-     4) MILLENNIUM HOTEL SIRIH JAKARTA (w497105904, 58 m — FULL REDESIGN replacing 7-line stub!)
-        - Stepped warm-ivory granite 1994 hotel tower + podium courtyard pool + grand Fachrudin porte-cochère
-        - REAL OFFICIAL `millennium.png` LOGO on crown & entrance!
+     4) MILLENNIUM HOTEL SIRIH JAKARTA (w497105904, 58 m — FULL ARCHITECTURAL REDESIGN!)
+        - Grounded full-perimeter granite+glass podium (-0.15m embed, zero floating gap!)
+        - Stepped warm-ivory granite 1994 hotel tower + hollow crown parapet + louvered MEP penthouse & cooling yard
+        - Landscaped podium tropical pool terrace with timber deck, cabanas & palms + REAL OFFICIAL `millennium.png` LOGO!
      ============================================================================ */
   addDet('w497105904', ({ r, fid, ring, o, cx, cz, scaleR }) => {
     const POD = 11.5, H = 58.0;
     const uS = o.u1 - o.u0, vS = o.v1 - o.v0, uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
-    LMK.put(matAndesite, ext([scaleR(ring, 1.006)], 0, 1.6), fid);
-    LMK.put(matHotWarmG, ext([scaleR(ring, 0.980)], 1.6, POD - 0.8), fid);
-    LMK.put(matIvory,    ext([scaleR(ring, 1.002)], 1.6, 3.4), fid);
-    LMK.put(matIvory,    ext([scaleR(ring, 1.002)], 6.6, 8.2), fid);
-    LMK.put(matPureWhite,ext([scaleR(ring, 1.012)], POD - 0.8, POD + 0.5), fid);
+    LMK.put(matAndesite, ext([scaleR(ring, 1.008)], -0.15, 1.8), fid);
+    LMK.put(matHotWarmG, ext([scaleR(ring, 0.980)], 1.6, POD - 0.6), fid);
+    LMK.put(matIvory,    ext([scaleR(ring, 1.002)], 1.6, 3.2), fid);
+    LMK.put(matIvory,    ext([scaleR(ring, 1.002)], 6.4, 8.0), fid);
+    LMK.put(matPureWhite,ext([scaleR(ring, 1.012)], POD - 0.8, POD + 0.55), fid);
+    LMK.put(matDarkSte,  ext([scaleR(ring, 0.985)], POD + 0.35, POD + 0.58), fid);
+    /* Grounded perimeter podium columns so the lower arcade reads structurally solid from every camera angle */
+    for (const e of edges(ring, 12)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+      for (let s = 2.0; s < e.l - 1.5; s += 5.4) {
+        LMK.put(matIvory, box(e.fr, s, -0.22 * outS, -0.15, 0.72, POD + 0.3, 0.72), fid);
+      }
+    }
     /* Recessed stepped 15-story warm-ivory granite & bronze-glass hotel tower */
-    const twU = uS * 0.80, twV = vS * 0.68;
-    LMK.put(matHotWarmG, box(o, uM, vM - vS * 0.08, POD, twU - 0.4, H - POD - 4.0, twV - 0.4), fid);
-    for (let y = POD; y < H - 3.5; y += 3.2) {
-      LMK.put(matIvory, box(o, uM, vM - vS * 0.08, y, twU + 0.5, 1.15, twV + 0.5), fid);
+    const twU = uS * 0.78, twV = vS * 0.66, twVOff = vM - vS * 0.08;
+    LMK.put(matHotWarmG, box(o, uM, twVOff, POD, twU - 0.5, H - POD - 3.0, twV - 0.5), fid);
+    for (let y = POD; y < H - 3.0; y += 3.2) {
+      LMK.put(matIvory, box(o, uM, twVOff, y, twU + 0.45, 1.05, twV + 0.45), fid);
     }
-    for (const su of [-0.48, -0.16, 0.16, 0.48]) {
-      for (const sv of [-0.5, 0.5]) LMK.put(matIvory, box(o, uM + su * twU, vM - vS * 0.08 + sv * twV, POD, 1.35, H - POD, 0.85), fid);
+    for (const su of [-0.48, -0.24, 0, 0.24, 0.48]) {
+      for (const sv of [-0.5, 0.5]) LMK.put(matIvory, box(o, uM + su * twU, twVOff + sv * twV, POD, 1.15, H - POD - 0.5, 0.85), fid);
     }
-    /* Stepped crown cornice + warm champagne rooftop lighting + podium tropical pool deck */
-    LMK.put(matIvory,   box(o, uM, vM - vS * 0.08, H - 4.0, twU + 1.0, 4.2, twV + 1.0), fid);
-    addBoxRimLed(matWarmLed, o, uM, vM - vS * 0.08, H + 0.2, twU + 0.6, 0.28, twV + 0.6, fid);
-    LMK.put(woodLM,     box(o, uM, vM + vS * 0.34, POD + 0.5, uS * 0.46, 0.35, vS * 0.24), fid);
-    LMK.put(w1Pool,     box(o, uM, vM + vS * 0.34, POD + 0.72, uS * 0.36, 0.24, vS * 0.16), fid);
-    /* Grand Porte-Cochère embedded -1.0m INTO podium (-1.0 -> +6.6m) + grounded columns + anchored MILLENNIUM logo! */
+    /* Hollow stepped crown parapet + recessed dark roof deck + louvered MEP penthouse + cooling towers (replaces blank flat slab!) */
+    LMK.put(matDarkSte, box(o, uM, twVOff, H - 3.2, twU - 0.3, 3.0, twV - 0.3), fid);
+    for (const sv of [-0.5, 0.5]) LMK.put(matIvory, box(o, uM, twVOff + sv * (twV + 0.35), H - 3.4, twU + 1.1, 4.4, 0.72), fid);
+    for (const su of [-0.5, 0.5]) LMK.put(matIvory, box(o, uM + su * (twU + 0.35), twVOff, H - 3.4, 0.72, 4.4, twV + 1.1), fid);
+    addBoxRimLed(matWarmLed, o, uM, twVOff, H + 1.05, twU + 0.7, 0.28, twV + 0.7, fid);
+    LMK.put(matIvory,    box(o, uM - twU * 0.14, twVOff, H - 0.2, twU * 0.44, 3.6, twV * 0.42), fid);
+    LMK.put(matDarkSte,  box(o, uM - twU * 0.14, twVOff, H + 0.8, twU * 0.45, 1.4, twV * 0.32), fid);
+    LMK.put(matChamp,    box(o, uM - twU * 0.14, twVOff, H + 3.4, twU * 0.48, 0.32, twV * 0.46), fid);
+    for (let ku = 0; ku < 4; ku++) {
+      const cu = uM + twU * 0.16 + ku * 3.4;
+      if (cu < uM + twU * 0.42) {
+        LMK.put(matAluSilv, box(o, cu, twVOff - 3.2, H - 0.2, 2.4, 2.0, 2.2), fid);
+        LMK.put(matDarkSte, box(o, cu, twVOff - 3.2, H + 1.8, 1.8, 0.22, 1.8), fid);
+      }
+    }
+    LMK.put(spireM, cyl(...o.P(uM - twU * 0.28, twVOff - twV * 0.14), H + 3.5, 7.5, 0.16, 0.08, 6), fid);
+    /* Landscaped podium tropical pool terrace with timber deck, framed pool, twin cabanas & lush planters */
+    LMK.put(woodLM,      box(o, uM, vM + vS * 0.34, POD + 0.5, uS * 0.56, 0.32, vS * 0.26), fid);
+    LMK.put(matPureWhite,box(o, uM, vM + vS * 0.34, POD + 0.65, uS * 0.38, 0.24, vS * 0.18), fid);
+    LMK.put(w1Pool,      box(o, uM, vM + vS * 0.34, POD + 0.78, uS * 0.34, 0.22, vS * 0.15), fid);
+    for (const sd of [-1, 1]) {
+      LMK.put(matIvory, box(o, uM + sd * uS * 0.24, vM + vS * 0.34, POD + 0.65, 3.8, 0.55, vS * 0.20), fid);
+      LMK.put(matLeafD, box(o, uM + sd * uS * 0.24, vM + vS * 0.34, POD + 1.15, 3.2, 0.65, vS * 0.17), fid);
+    }
+    /* Grand Porte-Cochère embedded -1.0m INTO podium + grounded columns + anchored MILLENNIUM logo! */
     const eW = pickEdgeFacing(edges, ring, cx, cz, -1, 0, 14);
     if (eW) {
       const fW = frame(eW.mx + eW.ox * 2.8, eW.mz + eW.oz * 2.8, Math.atan2(-eW.ox, eW.oz));
@@ -366,10 +395,9 @@ export function initKebonSirihHotels(ctx) {
         mat: matChamp, backOff: 5.85, fid, label: 'Millennium_Canopy',
         rooftop: { roofY: 5.95, postMat: matChamp, fid },
       });
-      /* Crown attic width is twU+1.0 (half = twU*0.5 + 0.50) -> flush at +0.72 with embedded backing! */
-      mountLogoOnFrame(ctx, o, uM - twU * 0.5 - 0.72, vM - vS * 0.08, H - 1.9, Math.min(18, twV * 0.68), 4.4, -Math.PI * 0.5, sMil, { mat: matIvory, depth: 0.65, fid, label: 'Millennium_Crown' });
+      mountLogoOnFrame(ctx, o, uM - twU * 0.5 - 0.72, twVOff, H - 1.2, Math.min(18, twV * 0.68), 4.4, -Math.PI * 0.5, sMil, { mat: matIvory, depth: 0.65, fid, label: 'Millennium_Crown' });
     }
-    if (fid >= 0) Object.assign(FT[fid], { top: H + 4, hTxt: '58 m (15 lantai)', hSrc: 'Millennium Hotel Sirih Jakarta: menara hotel granit krem bertingkat, kolam podium, & logo resmi Millennium.' });
+    if (fid >= 0) Object.assign(FT[fid], { top: H + 4, hTxt: '58 m (15 lantai)', hSrc: 'Millennium Hotel Sirih Jakarta: menara hotel granit krem bertingkat, penthouse MEP ber-parapet berongga, kolam podium, & logo resmi Millennium.' });
   });
 
   /* ============================================================================
@@ -396,41 +424,135 @@ export function initKebonSirihHotels(ctx) {
     });
   });
 
-  /* 5B) ibis Styles Jakarta Tanah Abang (w668630194, 63 m — colorful textile-inspired geometric facade + OFFICIAL IBIS STYLES LOGO!) */
-  addDet('w668630194', ({ r, fid, ring, o, cx, cz, scaleR }) => {
-    const POD = 10, H = 63;
-    LMK.put(matDarkSte,  ext([scaleR(ring, 1.005)], 0, POD), fid);
-    LMK.put(matHotWarmG, ext([scaleR(ring, 0.980)], POD, H - 2.8), fid);
-    LMK.put(matPureWhite,ext([scaleR(ring, 1.002)], POD, POD + 2.2), fid);
-    const accMats = [matLimeAcc, matSunYel, matCoralAcc];
-    for (const e of edges(ring, 12)) {
+  /* 5B) ibis Styles Jakarta Tanah Abang (w668630194, 63 m — FULL ARCHITECTURAL REDESIGN replacing flat neon green roof slab!) */
+  addDet('w668630194', ({ r, fid, ring, cx, cz, scaleR }) => {
+    const POD = 10.5, H = 63.0;
+    const es = edges(ring, 8);
+    const mainE = es.slice().sort((a, b) => b.l - a.l)[0];
+    const ang = mainE ? Math.atan2(mainE.b[1] - mainE.a[1], mainE.b[0] - mainE.a[0]) : 0;
+    const fTop = frame(cx, cz, ang);
+    /* Grounded granite & glazed 3-story hotel lobby podium (-0.15m embed, zero blank dark box!) */
+    LMK.put(matAndesite,  ext([scaleR(ring, 1.006)], -0.15, 1.2), fid);
+    LMK.put(matHotWarmG,  ext([scaleR(ring, 0.976)], 1.1, POD - 0.8), fid);
+    LMK.put(matDarkSte,   ext([scaleR(ring, 1.004)], 5.2, 6.2), fid);
+    LMK.put(matPureWhite, ext([scaleR(ring, 1.012)], POD - 0.8, POD + 0.8), fid);
+    /* Contemporary sleek glass-and-white hotel shaft with crisp vertical mullions & subtle Accor lime corner accents */
+    LMK.put(matHotWarmG,  ext([scaleR(ring, 0.972)], POD + 0.5, H - 0.6), fid);
+    LMK.put(matDarkSte,   ext([scaleR(ring, 0.962)], H - 0.8, H), fid);
+    for (const e of es) {
       const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
       const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      for (let fl = 0; fl < 14; fl++) {
-        const y = POD + 2.0 + fl * 3.4;
-        LMK.put(matPureWhite, box(e.fr, e.l * 0.5, -0.25 * outS, y, e.l + 0.2, 0.72, 0.45), fid);
-        if (fl % 2 === 0) {
-          const sPos = ((fl * 7) % 5 + 1) * (e.l / 6);
-          LMK.put(accMats[fl % 3], box(e.fr, sPos, -0.42 * outS, y + 0.72, 4.2, 2.65, 0.52), fid);
-        }
+      for (let fl = 0; fl < 15; fl++) {
+        const y = POD + 0.8 + fl * 3.4;
+        if (y > H - 2.0) break;
+        LMK.put(matPureWhite, box(e.fr, e.l * 0.5, -0.20 * outS, y, e.l + 0.25, 0.72, 0.46), fid);
       }
+      /* Crisp vertical structural mullions + subtle slim vertical Accor lime accent fins flanking facade ends */
+      const step = Math.max(4.4, e.l / Math.max(4, Math.round(e.l / 5.0)));
+      for (let s = 1.8; s < e.l - 1.2; s += step) {
+        LMK.put(matDarkSte, box(e.fr, s, -0.26 * outS, -0.15, 0.34, H - 1.2, 0.42), fid);
+      }
+      if (e.l > 16) {
+        LMK.put(matLimeAcc, box(e.fr, 3.4, -0.34 * outS, POD + 0.8, 0.42, H - POD - 2.4, 0.62), fid);
+        LMK.put(matLimeAcc, box(e.fr, e.l - 3.4, -0.34 * outS, POD + 0.8, 0.42, H - POD - 2.4, 0.62), fid);
+      }
+      /* Hollow stepped crown parapet (white fascia + crisp lime accent stripe, ZERO solid green flat roof slab!) */
+      LMK.put(matPureWhite, box(e.fr, e.l * 0.5, -0.15 * outS, H - 1.4, e.l + 0.4, 3.2, 0.72), fid);
+      LMK.put(matLimeAcc,   box(e.fr, e.l * 0.5, -0.45 * outS, H + 0.55, e.l + 0.5, 0.78, 0.28), fid);
     }
-    LMK.put(matLimeAcc, ext([scaleR(ring, 1.012)], H - 2.8, H + 0.5), fid);
-    addRimLed(matLimeLed, scaleR(ring, 1.014), H + 0.45, 0.32, fid);
+    addRimLed(matLimeLed, scaleR(ring, 1.008), H + 1.82, 0.24, fid);
+    /* Ground-level Fachrudin drop-off porte-cochère with grounded columns */
+    const eEntIb = pickEdgeFacing(edges, ring, cx, cz, -1, 0, 14) || mainE;
+    if (eEntIb) {
+      const fCan = frame(eEntIb.mx + eEntIb.ox * 2.4, eEntIb.mz + eEntIb.oz * 2.4, Math.atan2(-eEntIb.ox, eEntIb.oz));
+      LMK.put(matDarkSte, box(fCan, 0, 0, 4.95, 14.5, 0.52, 5.2), fid);
+      LMK.put(matLimeAcc, box(fCan, 0, 2.55, 5.15, 14.8, 0.26, 0.32), fid);
+      for (const du of [-5.8, 5.8]) LMK.put(matAluSilv, cyl(...fCan.P(du, 2.2), -0.15, 5.15, 0.24, 0.24, 8), fid);
+    }
+    /* Articulated Fifth-Facade Rooftop: louvered mechanical penthouse, timber lounge pergola, framed sky-pool & HVAC! */
+    LMK.put(matPureWhite, box(fTop, -7.5, -2.0, H, 15.0, 3.8, 12.5), fid);
+    LMK.put(matDarkSte,   box(fTop, -7.5, -2.0, H + 1.1, 15.4, 1.5, 9.2), fid);
+    LMK.put(matAluSilv,   box(fTop, -7.5, -2.0, H + 3.75, 16.0, 0.30, 13.4), fid);
+    LMK.put(woodLM,       box(fTop,  8.2,  1.5, H, 11.2, 0.26, 9.5), fid);
+    LMK.put(matPureWhite, box(fTop,  8.2,  1.5, H + 0.16, 8.6, 0.24, 5.2), fid);
+    LMK.put(w1Pool,       box(fTop,  8.2,  1.5, H + 0.28, 7.8, 0.20, 4.4), fid);
+    for (const du of [3.5, 12.5]) LMK.put(matDarkSte, cyl(...fTop.P(du, -4.5), H, 2.7, 0.12, 0.12, 6), fid);
+    LMK.put(woodLM,       box(fTop, 8.0, -4.5, H + 2.65, 10.2, 0.22, 2.6), fid);
+    for (let ku = -14; ku <= -2; ku += 3.8) {
+      LMK.put(matAluSilv, box(fTop, ku, 8.2, H, 2.4, 1.65, 2.1), fid);
+      LMK.put(matDarkSte, box(fTop, ku, 8.2, H + 1.62, 1.8, 0.18, 1.6), fid);
+    }
     const sIb = mkOfficialLogoMat(ctx, 'ibis-styles', {
       mode: 'cutout', wPx: 512, hPx: 512,
       glowCol: 'vec3(0.82, 1.18, 0.52)', nightGain: 2.15, dayGlow: 0.14,
     });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.012), cx, cz, 1, 0, H - 4.8, 8.0, 7.6, sIb, {
-      minL: 10, off: 0.42, backing: { mat: matLimeAcc, backOff: -0.95, fid }, label: 'Ibis_Styles_TA',
+    mountLogoFlushOnRing(ctx, scaleR(ring, 1.008), cx, cz, 1, 0, H - 3.8, 7.6, 7.2, sIb, {
+      minL: 10, off: 0.42, backing: { mat: matDarkSte, backOff: -0.95, fid }, label: 'Ibis_Styles_TA',
     });
   });
-  addDet('w668630195', ({ r, fid, ring, scaleR }) => {
-    const H = 84;
-    LMK.put(matDarkSte,  ext([scaleR(ring, 1.004)], 0, 12), fid);
-    LMK.put(matMncBlueG, ext([scaleR(ring, 0.990)], 12, H - 3), fid);
-    for (let y = 14; y < H - 3; y += 3.8) LMK.put(matAluSilv, ext([scaleR(ring, 1.002)], y, y + 0.42), fid);
-    LMK.put(matAluSilv,  ext([scaleR(ring, 1.008)], H - 3.2, H + 0.4), fid);
+  /* 5B2) Midpoint Place Tanah Abang (w668630195, 84 m — FULL ARCHITECTURAL REDESIGN replacing 6-line blank blue cube!) */
+  addDet('w668630195', ({ r, fid, ring, cx, cz, scaleR }) => {
+    const POD = 12.5, H = 84.0;
+    const es = edges(ring, 8);
+    const mainE = es.slice().sort((a, b) => b.l - a.l)[0];
+    const ang = mainE ? Math.atan2(mainE.b[1] - mainE.a[1], mainE.b[0] - mainE.a[0]) : 0;
+    const fTop = frame(cx, cz, ang);
+    /* Grounded double-height granite & glass retail/lobby podium */
+    LMK.put(matAndesite,  ext([scaleR(ring, 1.006)], -0.15, 1.4), fid);
+    LMK.put(matMncBlueG,  ext([scaleR(ring, 0.974)], 1.3, POD - 0.8), fid);
+    LMK.put(matDarkSte,   ext([scaleR(ring, 1.004)], 6.2, 7.2), fid);
+    LMK.put(matAluSilv,   ext([scaleR(ring, 1.014)], POD - 0.8, POD + 0.8), fid);
+    /* Sleek 22-story silver-blue office curtain wall with crisp spandrels & dense vertical aluminum fins */
+    LMK.put(matMncBlueG,  ext([scaleR(ring, 0.976)], POD + 0.6, H - 0.8), fid);
+    LMK.put(matDarkSte,   ext([scaleR(ring, 0.962)], H - 1.0, H), fid);
+    for (let y = POD + 3.8; y < H - 2.6; y += 3.8) {
+      LMK.put(matAluSilv, ext([scaleR(ring, 0.996)], y, y + 0.52), fid);
+    }
+    for (const e of es) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+      const step = Math.max(3.6, e.l / Math.max(5, Math.round(e.l / 4.2)));
+      for (let s = 1.6; s < e.l - 1.2; s += step) {
+        LMK.put(matAluSilv, box(e.fr, s, -0.28 * outS, -0.15, 0.30, H + 1.8, 0.52), fid);
+      }
+      /* Hollow stepped metallic-and-navy architectural crown parapet (replaces blank solid flat top!) */
+      LMK.put(matNavy,    box(e.fr, e.l * 0.5, -0.16 * outS, H - 2.4, e.l + 0.5, 4.8, 0.78), fid);
+      LMK.put(matAluSilv, box(e.fr, e.l * 0.5, -0.42 * outS, H + 2.0, e.l + 0.7, 0.55, 0.88), fid);
+    }
+    addRimLed(matBlueLed, scaleR(ring, 1.008), H + 2.55, 0.28, fid);
+    /* Ground-level Fachrudin entrance porte-cochère */
+    const eEntMp = pickEdgeFacing(edges, ring, cx, cz, 1, 0, 14) || mainE;
+    if (eEntMp) {
+      const fCan = frame(eEntMp.mx + eEntMp.ox * 2.6, eEntMp.mz + eEntMp.oz * 2.6, Math.atan2(-eEntMp.ox, eEntMp.oz));
+      LMK.put(matAluSilv, box(fCan, 0, 0, 5.4, 15.5, 0.56, 5.4), fid);
+      LMK.put(matBlueLed, box(fCan, 0, 2.65, 5.55, 15.6, 0.18, 0.22), fid);
+      for (const du of [-6.2, 6.2]) LMK.put(matDarkSte, cyl(...fCan.P(du, 2.3), -0.15, 5.6, 0.28, 0.28, 8), fid);
+    }
+    /* Articulated Fifth-Facade Crown: glazed & louvered MEP penthouse, sky-deck pergola, chillers & twin masts! */
+    LMK.put(matDarkSte,   box(fTop, -2.0, 0, H, 18.5, 4.4, 13.5), fid);
+    LMK.put(matMncBlueG,  box(fTop, -2.0, 0, H + 1.2, 19.0, 1.8, 9.6), fid);
+    LMK.put(matAluSilv,   box(fTop, -2.0, 0, H + 4.35, 19.8, 0.36, 14.6), fid);
+    for (let du = -8.0; du <= 8.0; du += 2.6) LMK.put(matAluSilv, box(fTop, -2.0 + du, 0, H + 4.72, 0.24, 0.24, 13.8), fid);
+    for (let ku = -9; ku <= 7; ku += 4.0) {
+      LMK.put(matAluSilv, box(fTop, ku, 10.2, H, 2.6, 1.9, 2.3), fid);
+      LMK.put(matDarkSte, box(fTop, ku, 10.2, H + 1.88, 2.0, 0.20, 1.8), fid);
+    }
+    LMK.put(spireM, cyl(...fTop.P(-10.5, -5.5), H + 4.4, 9.5, 0.18, 0.08, 6), fid);
+    LMK.put(spireM, cyl(...fTop.P(  6.5, -5.5), H + 4.4, 7.2, 0.14, 0.07, 6), fid);
+    const sMp = mkOfficialLogoMat(ctx, null, {
+      mode: 'fascia', bg: '#162d54', accent: '#62b2ff', wPx: 768, hPx: 200,
+      glowCol: 'vec3(0.76, 0.92, 1.25)', nightGain: 2.0,
+      extraDraw: (c, w, h) => {
+        c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = '800 62px "Helvetica Neue", Arial, sans-serif';
+        c.fillText('MIDPOINT PLACE', w * 0.5, h * 0.48);
+      },
+    });
+    mountLogoFlushOnRing(ctx, scaleR(ring, 1.008), cx, cz, 0, 1, H + 0.1, 16.5, 3.2, sMp, {
+      minL: 12, backing: { mat: matNavy, fid }, label: 'Midpoint_Place_S',
+    }) || mountLogoFlushOnRing(ctx, scaleR(ring, 1.008), cx, cz, 1, 0, H + 0.1, 16.5, 3.2, sMp, {
+      minL: 12, backing: { mat: matNavy, fid }, label: 'Midpoint_Place_E',
+    });
   });
 
   /* 5C) Fairfield Inn Slipi (w1533737142, 77 m — Aston Kartika w156926457 dipindah tunggal ke grogol-trisakti-untar.js!) */
@@ -504,7 +626,8 @@ export function initKebonSirihHotels(ctx) {
     LMK.put(matIhgBlue,   ext([scaleR(ring, 1.005)], 0, 4.6), fid);
     LMK.put(matHotWarmG,  ext([scaleR(ring, 0.980)], 4.6, H - 2.4), fid);
     for (let y = 4.6; y < H - 2.4; y += 3.3) LMK.put(matPureWhite, ext([scaleR(ring, 1.002)], y, y + 1.65), fid);
-    LMK.put(matIhgBlue,   ext([scaleR(ring, 1.012)], H - 2.4, H + 0.5), fid);
+    /* Hollow cobalt parapet crown (NEVER solid blue roof slab! Roof membrane & MEP built cleanly in thamrin-corridor.js) */
+    LMK.put(matIhgBlue,   hollowParapet(scaleR(ring, 1.012), H - 2.4, H + 0.5, 0.0, 0.65), fid);
     const sHie = mkOfficialLogoMat(ctx, 'holiday-inn-express', {
       mode: 'fascia', bg: '#f6f8fa', accent: '#0b4c8c',
       wPx: 512, hPx: 512, glowCol: 'vec3(0.92, 0.98, 1.0)', nightGain: 1.95,

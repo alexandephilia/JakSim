@@ -41,6 +41,7 @@ function makeDataTex(bytes, w, h, isSRGB, renderer) {
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
   tex.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
+  tex.onUpdate = () => { if (tex.image?.data) tex.image.data = null; tex.onUpdate = null; };
   tex.needsUpdate = true;
   return tex;
 }
@@ -138,14 +139,13 @@ export function createSiteSurfaceMaterial(ctx, trimData = null) {
         `#include <color_fragment>
         float _stIdx = floor(vSiteTile.x + 0.5);
         float _stMode = vSiteTile.y;
-        float _sWet = wetAt(vWPos.xz);
-        float _sRain = rainAt(vWPos.xz);
+        float _sWet = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? wetAt(vWPos.xz) : 0.0;
+        float _sRain = uRainOn >= 0.005 ? rainAt(vWPos.xz) : 0.0;
         int _sRole = int(floor(clamp(vMatRole, 0.0, 1.0) * 7.0 + 0.5));
         vec2 _dUdx = dFdx(vSiteUv) * vec2(0.238, 0.476);
         vec2 _dUdy = dFdy(vSiteUv) * vec2(0.238, 0.476);
         float _sBump = 0.5, _sRough = 0.82, _sMetal = 0.02, _sAO = 0.92;
-        float _puddleNoise = fbm(vWPos.xz * 0.24 + vec2(3.1, 7.4));
-        float _puddleMask = smoothstep(0.46, 0.78, _puddleNoise) * _sWet;
+        float _puddleMask = _sWet > 0.005 ? smoothstep(0.46, 0.78, vnoise(vWPos.xz * 0.24 + vec2(3.1, 7.4))) * _sWet : 0.0;
         bool _isOrgTile = (_stIdx >= 3.5 && _stIdx <= 6.5);
         if (_stMode < 0.5) {
           /* Seamless 4x2 (8-tile) trim-sheet sampling via explicit derivatives (zero mipmap bleeding!) */
@@ -161,13 +161,13 @@ export function createSiteSurfaceMaterial(ctx, trimData = null) {
           _sMetal = _pb.b;
           _sAO = _pb.a;
           /* Macro tropical dirt/wear variation + crisp apron edge contact darkening near curbs/walls */
-          float _macroW = fbm(vWPos.xz * 0.19);
+          float _macroW = vnoise(vWPos.xz * 0.19);
           float _wear = 0.92 + 0.16 * _macroW;
           float _wallAO = mix(0.90, 1.0, smoothstep(0.0, 0.14, vEdge.y));
           diffuseColor.rgb = _al.rgb * diffuseColor.rgb * _wear * _sAO * _wallAO;
           float _eRim = 1.0 - smoothstep(0.0, 0.12, min(min(vEdge.x, 1.0 - vEdge.x), 1.0 - vEdge.y));
           if (_eRim > 0.01 && !_isOrgTile) {
-            float _rimN = smoothstep(0.32, 0.78, fbm(vWPos.xz * 0.55));
+            float _rimN = smoothstep(0.32, 0.78, vnoise(vWPos.xz * 0.55));
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.16, 0.06), _eRim * _rimN * 0.34);
           }
           /* Optional aMatRole override if caller tags wood/ceramic/fabric deck quads */
@@ -198,9 +198,11 @@ export function createSiteSurfaceMaterial(ctx, trimData = null) {
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         {
-          float _sbK = 0.036 * smoothstep(0.85, 2.2, uPpm) * (1.0 - smoothstep(0.05, 0.24, fwidth(vSiteUv.x))) * (1.0 - step(0.5, _stMode)) * (1.0 - _puddleMask * 0.75);
-          vec2 _dSB = clamp(vec2(dFdx(_sBump), dFdy(_sBump)), vec2(-0.14), vec2(0.14));
-          normal = bumpN(-vViewPosition, normal, _dSB * _sbK * 12.0, faceDirection);
+          float _sbK = 0.036 * smoothstep(1.35, 2.6, uPpm) * (1.0 - smoothstep(0.05, 0.24, fwidth(vSiteUv.x))) * (1.0 - step(0.5, _stMode)) * (1.0 - _puddleMask * 0.75);
+          if (_sbK > 0.002) {
+            vec2 _dSB = clamp(vec2(dFdx(_sBump), dFdy(_sBump)), vec2(-0.14), vec2(0.14));
+            normal = bumpN(-vViewPosition, normal, _dSB * _sbK * 12.0, faceDirection);
+          }
         }`
       );
       sh.fragmentShader = rep(

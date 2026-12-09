@@ -46,16 +46,16 @@ export const SPEC_H = Object.freeze([
   10.0, 3.6, 17.5, 10.8, 7.4, 9.4, 11.4, 3.5,
 ]);
 
-export const SPEC_NAMES = Object.freeze([
+const SPEC_NAMES = Object.freeze([
   'angsana', 'trembesi', 'glodokan', 'palem', 'tabebuya', 'bungur',
   'beringin', 'mahoni', 'ketapang', 'pisang', 'trembesi_agung',
   'ketapang_tier', 'bambu', 'tabebuya_yel', 'flamboyan', 'semak_tropis',
 ]);
 
-export const RAIL_GROUND_HALF_W = 3.35;
-export const RAIL_CROWN_MARGIN_M = 0.75;
-export const RAIL_ELEV_UNDER_CLEAR_H = 5.8;
-export const RAIL_ELEV_CROWN_MARGIN_M = 0.90;
+const RAIL_GROUND_HALF_W = 3.35;
+const RAIL_CROWN_MARGIN_M = 0.75;
+const RAIL_ELEV_UNDER_CLEAR_H = 5.8;
+const RAIL_ELEV_CROWN_MARGIN_M = 0.90;
 
 /**
  * Resolves either a numeric species index or canonical species name string
@@ -101,7 +101,7 @@ export function computeRailClearanceRadius(kind, baseHalfW, effCrownR, treeHeigh
 }
 
 /* Accounts for genTree's up-to-1.15x height/branch variation + leaf-card half-width + wind sway */
-export const CROWN_REACH_SAFETY = 1.16;
+const CROWN_REACH_SAFETY = 1.16;
 export const WALL_CLEARANCE_M = 0.42;
 export const MIN_TRUNK_WALL_CLEARANCE_M = 1.30;
 
@@ -112,7 +112,7 @@ const COMPACT_COLUMN_SPECIES = new Set([2, 9, 15]);
 const URBAN_MED_CANDIDATES = [11, 4, 13, 3];
 const URBAN_COMPACT_CANDIDATES = [3, 15, 2];
 
-export function minNaturalGpuScale(sp) {
+function minNaturalGpuScale(sp) {
   if (WIDE_JUNGLE_SPECIES.has(sp)) return 0.64;
   if (COMPACT_COLUMN_SPECIES.has(sp)) return 0.46;
   return 0.56;

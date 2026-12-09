@@ -1,0 +1,213 @@
+/* ============================================================================
+   SCBD OUTER DISTRICT, DISTRICT 8 OUTDOOR DECKS, SENOPATI-GUNAWARMAN CAFES
+   & CIVIC FRINGE — PURE PLAN DATA
+   ============================================================================
+   Pure deterministic coordinates & curation metadata verified against:
+     - 2026 Google Maps Satellite z20 (Labels OFF, 10 m scale):
+       * District 8 Langham-to-Revenue podium pool terrace & 3-flag arrival wall
+       * District 8 Infinity/Eternity outdoor lap pool + hedge + plunge pool + parasols
+       * District 8 North multi-sport basketball/tennis court + 3 wooden shade pergolas
+       * Summitmas motorcycle parking apron + tan covered shelter + Jl. Senopati Dalam II buffer
+       * Kantor Lurah Senayan / Puskesmas / Akademi Pariwisata JIHS / Kemenperin / Widya Chandra
+     - 2022–2025 Google Street View & Web Architectural Photography:
+       * Jl. Senopati green bike lanes, yellow tactile strips, granite bollards & timber benches
+       * Anomali Coffee, Kopi KANO, KFC Senopati (Naughty by Nature), Pasar Tulodong Atas
+       * Jl. Senopati & Jl. Gunawarman outdoor cafe strip: Yellow Fin, 3 Wise Monkeys,
+         Sookdal Korean BBQ, Pantja, Dough Lab, Crumble Crew, Djournal House Gunawarman,
+         GIOI by The Farm, Otten Coffee, Sicile, YinYang Dimsum, Apotek Potenza, Bakso Aha
+       * Kantor Lurah Senayan (lime green), Puskesmas, JIHS, Masjid Daarussalaam, Masjid Al-Maahir,
+         Inspectorate General Ministry of Industry (w498514650), Sedjuk Bakmi (Tulodong 18), Gardu PLN KB 268
+   ZERO overlap with sibling scbd-semanggi.js / scbd-district-env.js / scbd-site-kit.js / jaksel-iconic-venues.js!
+   ============================================================================ */
+
+export const SCBD_OUTER_DISTRICT_CURATION = {
+  /* ---- A) SCBD SOUTH / JL. SENOPATI & TULODONG ATAS VERIFIED LANDMARKS (4 named + 12 boutique blocks) ---- */
+  w498714771: { n: 'KFC Senopati (Naughty by Nature)', h: 8.4, st: 2, t: 'commercial', own: true, note: 'Eks KFC Naughty by Nature Jl. Senopati No. 24A: bangunan ritel 2 lantai beton ekspos brutalist berkanopi plafon kayu hangat, balkon kaca lantai 2, & amfiteater tangga depan.' },
+  w124080192: { n: 'Anomali Coffee Senopati', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Anomali Coffee Jl. Senopati No. 8: kafe 2 lantai berfasad kisi kayu vertikal cokelat gelap, kaca rangka baja hitam di atas pilar batu, papan nama 3D tembaga ANOMALI, & halaman parkir batu kobel.' },
+  w498714777: { n: 'Kopi KANO Senopati', h: 10.2, st: 2, t: 'commercial', own: true, note: 'Kopi KANO Jl. Senopati No. 102: bangunan 3 lantai plester putih berbingkai portal batu travertine, atap pelana genteng terakota, & kanopi lengkung hitam.' },
+  w521807780: { n: 'Pasar Tulodong Atas', h: 6.4, st: 1, t: 'commercial', own: true, note: 'Pasar Tulodong Atas (Jl. Senopati Dalam No. 8): los pasar rakyat beratap seng monitor berventilasi silang di tepi SCBD Lot 17 lengkap kantor kontainer putih, kios PLN, & dinding panel beton.' },
+  w529358513: { n: 'Galeri & Resto Senopati Selatan', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Deret kafe & restoran butik Jl. Senopati bergaya tropis kontemporer dengan fasad batu travertine, kisi perunggu, & teras makan atap.' },
+  w318794662: { n: 'Bistro & Kafe Jl. Senopati Timur', h: 10.4, st: 2, t: 'commercial', own: true, note: 'Gedung restoran & lounge Jl. Senopati berfasad kayu jati vertikal, kaca reses tinggi, & pergola teras lantai atas.' },
+  w318794661: { n: 'Kantor Kreatif & Kafe Senopati', h: 10.8, st: 2, t: 'commercial', own: true, note: 'Bangunan komersial modernis Jl. Senopati berplaster putih-krem, kisi vertikal baja gelap, & pelataran parkir berkanstin.' },
+  w498714769: { n: 'Wisma Komersial Tulodong Atas', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Bangunan komersial & restoran di persimpangan Jl. Tulodong Atas berfasad batu alam, jendela kaca reses, & atap limasan terakota.' },
+  w529358475: { n: 'Gedung Butik Senopati Raya Barat', h: 10.2, st: 2, t: 'commercial', own: true, note: 'Gedung butik & kuliner Jl. Senopati Barat (seberang Senopati Penthouse) berfasad travertine berbingkai kaca gelap & atap teras.' },
+  w529358458: { n: 'Rumah Kuliner Senopati Barat I', h: 9.4, st: 2, t: 'commercial', own: true, note: 'Vila kuliner tropis modern Jl. Senopati Barat beratap genteng terakota, beranda kayu, & dinding batu alam.' },
+  w529358459: { n: 'Rumah Kuliner Senopati Barat II', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Bangunan kafe & galeri Jl. Senopati Barat berfasad putih-krem dengan kisi kayu jati & teras teduh.' },
+  w529358467: { n: 'Kantor Butik & Resto Senopati Barat', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Gedung kantor kreatif & restoran Jl. Senopati Barat berkaca reses tinggi, kanopi baja gelap, & parapet tertutup.' },
+  w529358484: { n: 'Klaster Komersial Pulombangkeng', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Bangunan kantor butik Jl. Pulombangkeng / Senopati berfasad krem-batu andesit & atap perisai terakota.' },
+  w528667335: { n: 'Paviliun Kuliner Tulodong Selatan', h: 7.4, st: 2, t: 'commercial', own: true, note: 'Paviliun kafe & restoran selatan 18 Parc Place beratap terakota, beranda kayu, & taman samping.' },
+  w529329332: { n: 'Wisma Komersial Senopati Timur', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Gedung kantor butik Jl. Senopati Timur berfasad krem kontemporer, kisi aluminium gelap, & unit HVAC tersaring.' },
+  w529329335: { n: 'Rumah Kafe Tulodong Bawah Selatan', h: 7.2, st: 2, t: 'commercial', own: true, note: 'Kafe tropis 2 lantai di koridor Jl. Tulodong Bawah Selatan berfasad putih-kayu & atap genteng.' },
+
+  /* ---- B) SCBD EAST / SENAYAN CIVIC & WIDYA CHANDRA VERIFIED LANDMARKS (8 named + 8 villas/blocks) ---- */
+  w157344786: { n: 'Akademi Pariwisata Jakarta International Hotels (JIHS)', h: 12.2, st: 2, t: 'commercial', own: true, note: 'Kampus JIHS / Politeknik Jakarta Internasional (Jl. Widya Chandra V): gedung kampus berbentuk U beratap metal bergaris abu muda, skylight, gerbang baja berbanner JIHS, & pos jaga SCBD Timur.' },
+  w157344787: { n: 'Kantor Lurah Senayan', h: 11.4, st: 2, t: 'government_office', own: true, note: 'Kantor Kelurahan Senayan (Jl. Tulodong Bawah X No. 4): gedung pemerintahan 2 lantai berfasad hijau limau khas dengan tulisan timbul KANTOR LURAH, jendela jalusi, atap limasan terakota, & halaman conblock lengkap kanopi motor, tenda posko, tiang bendera, & ATM Bank DKI.' },
+  w157344791: { n: 'Puskesmas Kelurahan Senayan', h: 6.4, st: 2, t: 'government_office', own: true, note: 'Gedung Puskesmas Kelurahan Senayan berdampingan dengan Kantor Lurah: dinding plester krem-putih, atap perisai genteng terakota, & kanopi masuk hijau.' },
+  w157344789: { n: 'Masjid Daarussalaam Tulodong Bawah', h: 7.2, st: 2, t: 'mosque', own: true, note: 'Masjid Daarussalaam (Jl. Tulodong Bawah VIII No. 11): fasad hijau mint di atas plint keramik hitam, jendela lengkung cokelat, pilar gerbang hijau bertingkat, kubah zamrud, & kanopi rangka baja hijau zaitun.' },
+  w521818847: { n: 'Masjid Al-Maahir (Kemenperin)', h: 8.6, st: 2, t: 'mosque', own: true, note: 'Masjid Al-Maahir kompleks Inspektorat Jenderal Kemenperin (Jl. Widya Chandra VIII): balai ibadah krem-terakota dengan gable segitiga putih & kubah perak.' },
+  w498514650: { n: 'Inspektorat Jenderal Kementerian Perindustrian RI', h: 14.2, st: 2, t: 'government_office', own: true, note: 'Kompleks Inspektorat Jenderal Kemenperin (Jl. Widya Chandra VIII): gedung perkantoran 3 lantai arang gelap bermenara tangga kisi vertikal, kaca aluminium reses, halaman parkir berpagar besi geometris, & saluran drainase berjembatan pelat beton.' },
+  w498717432: { n: 'Sedjuk Bakmi & Kopi · Tulodong 18', h: 6.8, st: 2, t: 'commercial', own: true, note: 'Bangunan kafe tropis Tulodong 18 (eks Sedjuk Bakmi & Kopi SCBD): rumah tingkat 2 beratap genteng terakota berlisplang putih, portal kayu hangat, pagar bilah kayu, & halaman conblock berumput.' },
+  w521807777: { n: 'Gardu Distribusi PLN KB 268', h: 4.8, st: 1, t: 'commercial', own: true, note: 'Gardu listrik PLN KB 268 di sudut Jl. Tulodong Bawah VIII & Jl. Widya Chandra VIII: kotak beton abu-abu beratap datar dengan ventilasi kisi di balik pagar tembok putih berteralis tombak hitam.' },
+  w498514639: { n: 'Kompleks Rumah Dinas Widya Chandra VIII', h: 12.0, st: 2, t: 'government_office', own: true, note: 'Kompleks gedung dinas & wisma Jl. Widya Chandra VIII berfasad krem-batu alam, beranda kolom, & atap limasan terakota.' },
+  w498514707: { n: 'Wisma & Kantor Widya Chandra V', h: 12.2, st: 2, t: 'government_office', own: true, note: 'Gedung perkantoran & wisma diplomatik Jl. Widya Chandra V berfasad batu kapur krem, kisi matahari, & atap tertutup ber-HVAC.' },
+  w498514699: { n: 'Rumah Dinas Menteri Widya Chandra Selatan', h: 9.2, st: 2, t: 'government_office', own: true, note: 'Rumah dinas menteri Jl. Widya Chandra berarsitektur tropis klasik Jakarta dengan atap perisai genteng terakota & taman rimbun.' },
+  w498717441: { n: 'Wisma Widya Chandra Utara I', h: 9.6, st: 2, t: 'government_office', own: true, note: 'Rumah dinas & paviliun Jl. Widya Chandra Utara beratap limasan terakota & dinding plester krem berpagar.' },
+  w498717442: { n: 'Wisma Widya Chandra Utara II', h: 9.6, st: 2, t: 'government_office', own: true, note: 'Vila dinas Jl. Widya Chandra IV beratap terakota luas dengan beranda kolom putih & halaman teduh.' },
+  w498717443: { n: 'Wisma Widya Chandra Utara III', h: 9.4, st: 2, t: 'government_office', own: true, note: 'Kompleks hunian resmi Jl. Widya Chandra berfasad krem-cokelat hangat & atap genteng perisai.' },
+  w498717452: { n: 'Paviliun Damkar & Pos Layanan SCBD Timur', h: 7.0, st: 2, t: 'government_office', own: true, note: 'Pos Pemadam Kebakaran & layanan publik SCBD Timur (utara JIHS) beratap limasan terakota & garasi terbuka.' },
+  w538636628: { n: 'Paviliun Komersial Akasta / Widya Chandra', h: 8.8, st: 2, t: 'commercial', own: true, note: 'Paviliun acara & kuliner tepi timur SCBD dekat Élysée berfasad putih-kaca modern & atap metal.' },
+
+  /* ---- C) SCBD NORTH-EAST / CAPITAL RESIDENCES EAST FLANK PAVILIONS (3 large unowned 36x46m blocks) ---- */
+  w228320889: { n: 'Paviliun Komersial Capital East I', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Gedung aneks komersial timur Capital Residences SCBD berkaca reses, kisi horizontal aluminium, & atap ber-HVAC tersaring.' },
+  w228320890: { n: 'Paviliun Komersial Capital East II', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Gedung perkantoran rendah timur Capital Residences SCBD berfasad batu krem-kaca biru & skylight atap.' },
+  w228320891: { n: 'Paviliun Komersial Capital East III', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Gedung aneks layanan & kantor timur SCBD Lot 23 berfasad modernis batu travertine & parapet tertutup.' },
+
+  /* ---- D) SCBD EAST / TULODONG BAWAH VIII & WIDYA CHANDRA INNER BLOCKS (12 curated blocks — ZERO bare grey boxes!) ---- */
+  w498514658: { n: 'Wisma Tulodong Bawah VIII Utara', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Gedung kantor butik & hunian 2 lantai Jl. Tulodong Bawah VIII berfasad batu krem, kisi jati, & atap limasan terakota.' },
+  w498514661: { n: 'Kompleks Kantor Widya Chandra Barat', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Bangunan kantor modern berbentuk L di sudut Jl. Widya Chandra Barat berkaca reses, parapet tertutup, & teras atap.' },
+  w498514697: { n: 'Rumah Kantor Tulodong Bawah IV Barat', h: 8.8, st: 2, t: 'commercial', own: true, note: 'Rumah kantor tropis modern Jl. Tulodong Bawah IV berfasad putih-krem & atap genteng terakota.' },
+  w498514712: { n: 'Rumah Kantor Tulodong Bawah IV Tengah', h: 9.0, st: 2, t: 'commercial', own: true, note: 'Bangunan kantor butik Jl. Tulodong Bawah IV berplaster travertine hangat, beranda teduh, & atap limasan.' },
+  w498514720: { n: 'Paviliun Kantor Kelurahan Senayan Selatan', h: 9.4, st: 2, t: 'commercial', own: true, note: 'Gedung perkantoran berbentuk L selatan Kantor Lurah Senayan berfasad batu krem, kisi perunggu, & atap ber-HVAC.' },
+  w528667380: { n: 'Kantor Kreatif Tulodong Bawah VIII Barat', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Gedung kantor kreatif & studio selatan The H Club berfasad travertine-kaca gelap, parapet tertutup, & dek atap.' },
+  w528667384: { n: 'Vila Dinas Tulodong Bawah VIII Tengah', h: 8.6, st: 2, t: 'commercial', own: true, note: 'Gedung kantor & rumah dinas Jl. Tulodong Bawah VIII berfasad krem hangat & atap limasan genteng.' },
+  w498514690: { n: 'Rumah Dinas Widya Chandra VIII Tengah', h: 8.8, st: 2, t: 'government_office', own: true, note: 'Rumah dinas klasik Jl. Widya Chandra VIII berkolom putih, teras teduh, & atap genteng terakota.' },
+  w498514710: { n: 'Wisma Widya Chandra VIII Selatan', h: 8.8, st: 2, t: 'government_office', own: true, note: 'Wisma & paviliun diplomatik Jl. Widya Chandra VIII Selatan beratap perisai genteng & kisi kayu.' },
+  w528667357: { n: 'Studio & Kafe Tulodong Bawah II Barat', h: 8.8, st: 2, t: 'commercial', own: true, note: 'Studio kreatif & kafe 2 lantai Jl. Tulodong Bawah II berfasad travertine, kaca hangat, & atap teras.' },
+  w528667427: { n: 'Rumah Butik Tulodong Bawah II Selatan', h: 8.6, st: 2, t: 'commercial', own: true, note: 'Bangunan restoran & kantor butik Jl. Tulodong Bawah II berplaster putih, kanopi kayu, & atap limasan.' },
+  w498514675: { n: 'Vila Widya Chandra Selatan Barat', h: 8.8, st: 2, t: 'government_office', own: true, note: 'Vila tropis 2 lantai Jl. Widya Chandra Selatan berfasad batu alam krem & taman berpagar rapi.' },
+
+  /* ---- E) JL. SENOPATI & JL. GUNAWARMAN PHOTO-VERIFIED OUTDOOR CAFE & BISTRO STRIP (13 named + 11 surrounding blocks!) ---- */
+  w124080224: { n: 'Yellow Fin Senopati', h: 7.8, st: 2, t: 'restaurant', own: true, note: 'Yellow Fin Jl. Senopati: rumah beratap genteng tanah liat yang berpadu kotak kaca rangka baja hitam menjorok, lampion Jepang hangat, planter pagar rendah, & pilon tanda tuna kuning.' },
+  w124080230: { n: '3 Wise Monkeys Senopati', h: 7.8, st: 2, t: 'restaurant', own: true, note: '3 Wise Monkeys Jl. Senopati: fasad arang bergelombang vertikal, kanopi baja hitam menjorok, logo bundar kuning berpendar, & palung planter besi hitam.' },
+  w124080236: { n: 'Sookdal Premium Korean BBQ', h: 8.2, st: 2, t: 'restaurant', own: true, note: 'Sookdal Korean BBQ Jl. Senopati: restoran steakhouse Korea berfasad arang & kayu ek hangat, portal lampion reses, & teras tunggu berplanter bambu.' },
+  w124080246: { n: 'Pantja Senopati', h: 7.6, st: 2, t: 'restaurant', own: true, note: 'Pantja Jl. Senopati: restoran & cocktail bar berfasad bata arang-biru tua & kayu minimalis, ceruk masuk berlengkung halus, lampu dinding hangat, & planter depan.' },
+  w124080190: { n: 'Dough Lab Senopati', h: 7.4, st: 2, t: 'commercial', own: true, note: 'Dough Lab Artisanal Cookies Jl. Senopati: jendela kaca penuh berbingkai hitam, fasia hitam bertuliskan DOUGH LAB putih berpendar, & teras bistro depan.' },
+  w529329241: { n: 'Crumble Crew Selong', h: 8.4, st: 2, t: 'commercial', own: true, note: 'Crumble Crew Selong-Senopati: kafe & bakery artisan berfasad krem-terakota hangat, jendela lengkung, & dek makan outdoor berpayung kanvas.' },
+  w124080175: { n: 'Djournal House Gunawarman (ISMAYA)', h: 7.8, st: 2, t: 'restaurant', own: true, note: 'Djournal House Jl. Gunawarman: kotak arang dengan fasia bilah kayu horizontal bertuliskan DJOURNAL HOUSE, teras semi-outdoor beratap dengan kolom teal, bangku kayu, & lampu gantung.' },
+  w529341202: { n: 'GIOI by The Farm Senopati', h: 7.8, st: 2, t: 'restaurant', own: true, note: 'GIOI Senopati: bangunan 2 lantai putih bersih berkisi horizontal biru tua lantai atas, kanopi kain biru, planter box bilah kayu menjorok penuh pakis gantung, & huruf 3D GIOI putih.' },
+  w529345365: { n: 'Otten Coffee Jakarta', h: 7.6, st: 2, t: 'commercial', own: true, note: 'Otten Coffee Senopati/Gunawarman: rumah gable abu tua beratap standing-seam abu bergaris, layar balkon kisi kayu vertikal menjorok bertanda Otten Coffee, & patio rumput outdoor.' },
+  w529341201: { n: 'Sicile Jakarta', h: 7.4, st: 2, t: 'restaurant', own: true, note: 'Sicile Jakarta Jl. Senopati: bistro Mediterania berbatu travertine-terakota, jendela kaca lengkung, awning garis krem-terakota, & meja kafe luar ruang.' },
+  w529341227: { n: 'YinYang Dimsum Senopati', h: 7.2, st: 2, t: 'restaurant', own: true, note: 'YinYang Dimsum Jl. Senopati: rumah dimsum modern industrial bata hitam & kayu hangat berkanopi lampion merah & bangku teras depan.' },
+  w391309467: { n: 'Apotek Potenza Senopati', h: 8.2, st: 2, t: 'commercial', own: true, note: 'Apotek & klinik sudut Jl. Senopati berfasad putih-zamrud modern dengan kanopi pelindung hujan & halaman parkir rapi.' },
+  w391309468: { n: 'Bakso Aha Senopati', h: 6.4, st: 1, t: 'restaurant', own: true, note: 'Kuliner legendaris Bakso Aha Jl. Senopati dengan teras makan teduh berkanopi genteng & lampu hangat.' },
+  r5517210:   { n: 'Grha Tirtadi Senopati', h: 12.2, st: 3, t: 'commercial', own: true, note: 'Gedung perkantoran Grha Tirtadi Jl. Senopati berfasad travertine-kaca biru reses, kanopi drop-off, & atap ber-HVAC tersaring.' },
+  w529345262: { n: 'Le Mansion Senopati', h: 11.4, st: 3, t: 'commercial', own: true, note: 'Kompleks hunian & butik Le Mansion Senopati berfasad krem neoklasik, balkon berpagar besi, & teras taman atap.' },
+  w157359586: { n: 'Yayasan Dharma Bakti Indonesia', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Gedung Yayasan Dharma Bakti Jl. Senopati/Selong beratap limasan terakota & serambi kolom krem.' },
+  w157350392: { n: 'Kompleks Komersial Selong-Senopati', h: 15.6, st: 4, t: 'commercial', own: true, note: 'Gedung komersial & perkantoran modern kawasan Selong-Senopati berkisi vertikal perunggu, kaca hangat, & taman atap.' },
+  w124080189: { n: 'Bistro Sudut Senopati Utara', h: 8.2, st: 2, t: 'restaurant', own: true, note: 'Restoran & kafe tropis sudut Jl. Senopati dekat Anomali Coffee berfasad travertine-kayu, jendela reses hangat, & teras berpayung.' },
+  w124080208: { n: 'Kafe & Roastery Senopati Tengah', h: 8.2, st: 2, t: 'commercial', own: true, note: 'Kafe & roastery 2 lantai Jl. Senopati berfasad plester krem hangat, kaca berbingkai baja hitam, & teras makan outdoor berplanter.' },
+  w124080202: { n: 'Paviliun Kopi Senopati Timur Laut', h: 7.8, st: 2, t: 'commercial', own: true, note: 'Paviliun kopi & bakery Jl. Senopati dekat Masjid Nurul Iman berfasad kayu jati & kaca hangat dengan teras luar.' },
+  w124080205: { n: 'Kafe & Gelateria Senopati Utara', h: 8.0, st: 2, t: 'restaurant', own: true, note: 'Kafe & restoran tepi Jl. Senopati sebelah Masjid Nurul Iman berfasad travertine hangat, kisi kayu, & teras outdoor.' },
+  w124080276: { n: 'Bistro & Patisserie Senopati I', h: 8.0, st: 2, t: 'restaurant', own: true, note: 'Bistro & patisserie 2 lantai Jl. Senopati berplaster krem, kanopi kain hangat, & planter depan jalan.' },
+  w124080281: { n: 'Bistro & Patisserie Senopati II', h: 8.0, st: 2, t: 'restaurant', own: true, note: 'Rumah kafe & lounge Jl. Senopati berfasad kayu jati-kaca penuh, awning baja hitam, & meja luar ruang.' },
+  w124080290: { n: 'Rumah Kopi & Galeri Senopati Timur', h: 7.8, st: 2, t: 'commercial', own: true, note: 'Kafe butik & ruang kreatif Jl. Senopati berfasad putih-perunggu & dek kopi depan.' },
+  w124080270: { n: 'Resto & Teras Senopati Dalam', h: 7.8, st: 2, t: 'restaurant', own: true, note: 'Rumah bistro & wine bar Jl. Senopati berfasad travertine-perunggu, awning kain hangat, & teras outdoor berlampu.' },
+  w498495094: { n: 'Kompleks Butik Seberang ASHTA Selatan', h: 10.2, st: 2, t: 'commercial', own: true, note: 'Gedung komersial & restoran butik persis di seberang selatan ASHTA District 8 berfasad batu travertine, kisi kayu, & teras atap.' },
+  w498495093: { n: 'Kompleks Gaya Hidup Gunawarman Utara', h: 12.2, st: 3, t: 'commercial', own: true, note: 'Kompleks kuliner, galeri, & kantor kreatif bergaya tropis kontemporer di koridor Senopati–Gunawarman lengkap taman courtyard.' },
+  w528336409: { n: 'Wisma Gaya Hidup Purnawarman-Selong', h: 11.8, st: 3, t: 'commercial', own: true, note: 'Gedung kantor kreatif & galeri desain Jl. Purnawarman–Selong berkaca reses hangat, kisi travertine, & dek atap berpergola.' },
+};
+
+export const SCBD_OUTER_CURATION_IDS = Object.freeze(Object.keys(SCBD_OUTER_DISTRICT_CURATION));
+
+/* ---- DISTRICT 8 VERIFIED Z20 OUTDOOR PODIUM DECKS & ARRIVAL MONUMENTS (B: [] R: [] verified!) ---- */
+export const D8_OUTDOOR_DECKS = Object.freeze([
+  // 1) The Langham North Split-Face Stone Monument Wall ("THE LANGHAM" 3D Gold) + 3 Flagpoles (Pink, Merah Putih, Burgundy)
+  { id: 'Langham_North_MonWall', cx: -2303.5, cz: 4810.5, L: 10.5, W: 2.8, ang: 0.20, yBase: 0.0 },
+  // 2) Langham-to-Revenue Elevated Podium Pool Courtyard Deck (y = 11.5 m, strictly north of (-2302, 4872) ground roundabout!)
+  { id: 'Langham_Rev_PoolDeck',  cx: -2296.5, cz: 4844.5, L: 18.0, W: 16.0, ang: 0.20, yBase: 11.5 },
+  // 3) District 8 Infinity-Eternity Resort Podium Deck (Long Turquoise Lap Pool + Teak Deck + Hedge + Square Plunge Pool + 3 Parasols!)
+  { id: 'D8_Inf_Eter_PoolDeck',  cx: -2252.0, cz: 5080.0, L: 30.0, W: 12.6, ang: 0.20, yBase: 14.5 },
+  // 4) District 8 North Multi-Sport Basketball/Tennis Court + 3 Wooden Shade Pergolas (step_541_shot_1.png!)
+  { id: 'D8_North_SportCourt',   cx: -2235.0, cz: 4994.0, L: 17.5, W: 25.0, ang: 0.20, yBase: 10.5 },
+]);
+
+/* ---- VERIFIED GROUND CIVIC & STREETSCAPE PADS (B: [] R: [] verified!) ---- */
+export const SCBD_GROUND_PADS = Object.freeze([
+  // 1) Summitmas South Motorcycle Parking Apron + Tan Covered Shelter + Gatehouse (step_366_shot_2 + step_514!)
+  { id: 'Summitmas_MotoPark', cx: -2548.0, cz: 4812.0, L: 28.0, W: 16.0, ang: 0.14 },
+  // 2) Kantor Lurah & Puskesmas Senayan Shared Conblock Parking Court + Green Moto Carport + Posko + Bank DKI ATM + Flagpole!
+  { id: 'KantorLurah_Court',  cx: -1635.0, cz: 4885.5, L: 16.0, W: 7.0,  ang: 0.00 },
+  // 3) JIHS / Akademi Pariwisata East Entry Portal + White SCBD East Security Guardhouse + Blue Totem + Bamboo Screen!
+  { id: 'JIHS_East_Gate',     cx: -1607.5, cz: 4810.0, L: 6.0,  W: 14.0, ang: 0.00 },
+  // 4) Jl. Tulodong Atas / District 8 East Pedestrian Granite Promenade + Striped Kanstin + Hedges + Bougainvillea Wall!
+  { id: 'TulodongAtas_Prom',  cx: -2206.0, cz: 5080.0, L: 10.0, W: 56.0, ang: 0.22 },
+]);
+
+/* ---- WIDYA CHANDRA MINISTERIAL COMPOUND GARDENS (MATHEMATICALLY PROVEN CLEAR OF ALL OSM BUILDINGS & ROADS!) ---- */
+export const WIDYA_CHANDRA_GARDENS = Object.freeze([
+  { id: 'WC_Garden_East', cx: -1700.0, cz: 5025.0, L: 26.0, W: 24.0, ang: 0.0 },
+  { id: 'WC_Garden_West', cx: -1764.0, cz: 5012.0, L: 20.0, W: 16.0, ang: 0.0 },
+]);
+
+/* ---- SCBD SIDE-STREET CORRIDOR POLYLINES (VERIFIED OSM ROADS, ZERO OVERLAP WITH ASHTA -2341..-2255!) ---- */
+export const SENOPATI_CORRIDOR_SEGS = Object.freeze([
+  // Jl. Senopati West Extension (Bundaran Senayan / Senopati Penthouse -> Office 8 / KFC Senopati!)
+  { id: 'senopati_w1', a: [-2650.0, 5059.5], b: [-2632.0, 5061.5], halfW: 4.15 },
+  { id: 'senopati_w2', a: [-2632.0, 5061.5], b: [-2471.0, 5096.5], halfW: 4.15 },
+  { id: 'senopati_w3', a: [-2457.0, 5100.5], b: [-2348.0, 5137.5], halfW: 4.15 },
+  // Jl. Senopati East Full Extension (East of ASHTA -> Anomali -> Pantja -> Dough Lab -> Suryo!)
+  { id: 'senopati_e1', a: [-2246.0, 5173.5], b: [-2150.0, 5196.0], halfW: 4.15 },
+  { id: 'senopati_e2', a: [-2150.0, 5196.0], b: [-2007.0, 5275.0], halfW: 4.15 },
+  // Jl. Gunawarman Boutique Cafe Boulevard (Yellow Fin -> Sookdal -> Djournal House!)
+  { id: 'gunawarman_n', a: [-2241.0, 5176.0], b: [-2210.0, 5243.0], halfW: 3.15 },
+  { id: 'gunawarman_s', a: [-2210.0, 5243.0], b: [-2178.0, 5385.0], halfW: 3.15 },
+]);
+
+export const TULODONG_ATAS_NIGHT_SEGS = Object.freeze([
+  // Eliminates pitch-black night dead zone across Lot 17 / Jl. Tulodong Atas / Pasar Tulodong Atas (-2200..-2040, 4950..5180)!
+  { id: 'tul_atas_ns',   a: [-2188.5, 5022.0], b: [-2189.0, 5188.0], halfW: 2.75 },
+  { id: 'tul_atas_ew',   a: [-2186.0, 5140.0], b: [-1968.0, 5222.0], halfW: 2.85 },
+  { id: 'lot17_conn_ns', a: [-2149.0, 5006.0], b: [-2150.0, 5052.0], halfW: 2.05 },
+  { id: 'lot17_conn_ew', a: [-2146.0, 5042.0], b: [-2072.0, 5042.0], halfW: 2.05 },
+]);
+
+export const TULODONG_BAWAH_WEST_SEGS = Object.freeze([
+  // Jl. Senopati Dalam II (Concrete drain slabs, mossy retaining wall + black iron fence, warm streetlamps!)
+  { id: 'sen_dalam_s', a: [-2631.0, 5054.0], b: [-2615.0, 4997.0], halfW: 1.65 },
+  { id: 'sen_dalam_m', a: [-2614.5, 4972.5], b: [-2611.0, 4889.5], halfW: 1.65 },
+  { id: 'sen_dalam_e', a: [-2611.0, 4889.5], b: [-2538.5, 4900.5], halfW: 1.65 },
+  { id: 'sen_dalam_k', a: [-2538.5, 4900.5], b: [-2429.0, 4927.5], halfW: 1.65 },
+]);
+
+export const WIDYA_CHANDRA_CIVIC_SEGS = Object.freeze([
+  // Jl. Widya Chandra V & VIII + Jl. Tulodong Bawah VIII & X (Civic kanstin, open drains + slab bridges, lamps!)
+  { id: 'wc_v_n',    a: [-1653.0, 4766.0], b: [-1620.0, 4829.0], halfW: 3.25 },
+  { id: 'wc_v_m',    a: [-1620.0, 4829.0], b: [-1608.0, 4879.0], halfW: 3.25 },
+  { id: 'wc_viii',   a: [-1617.5, 4893.0], b: [-1612.5, 4949.0], halfW: 3.25 },
+  { id: 'wc_viii_s', a: [-1608.0, 4979.5], b: [-1535.0, 5115.5], halfW: 3.25 },
+  { id: 'tb_viii',   a: [-1829.0, 4944.0], b: [-1617.0, 4949.0], halfW: 1.95 },
+  { id: 'tb_iv',     a: [-1784.0, 4998.0], b: [-1663.5, 4999.5], halfW: 2.25 },
+  { id: 'tb_ii',     a: [-1889.5, 5114.5], b: [-1659.0, 5084.5], halfW: 2.25 },
+]);
+
+/* ---- STAGE-0 BAKED NIGHT LIGHTMAP POOLS ([x, z, radius]) FOR ENTIRE SCBD OUTER ZONE,
+        ASHTA PLAZAS, LOT 17/TULODONG DEAD ZONE, SENOPATI-GUNAWARMAN CAFES & WIDYA CHANDRA GARDENS ---- */
+export const SCBD_OUTER_NIGHT_LAMPS = Object.freeze([
+  // ASHTA District 8 South Fountain Plaza, Senopati Cafe Arcade & North SCBD Plaza
+  [-2308, 5134, 34], [-2292, 5138, 34], [-2278, 5126, 28], [-2320, 5124, 28],
+  [-2286, 4972, 32], [-2266, 4980, 28], [-2306, 4980, 28], [-2294, 5077, 36],
+  // District 8 North (The Langham, Revenue, Treasury, Prosperity, Office 8, Summitmas)
+  [-2304, 4812, 30], [-2300, 4856, 30], [-2255, 4990, 28], [-2252, 5080, 28],
+  [-2548, 4812, 32], [-2480, 4910, 28], [-2420, 4925, 28],
+  // Lot 17 / Jl. Tulodong Atas / Pasar Tulodong Atas / Black Owl South (KILLS pitch-black night dead zone!)
+  [-2206, 5055, 32], [-2206, 5092, 32], [-2188, 5025, 30], [-2188, 5065, 30],
+  [-2188, 5105, 30], [-2188, 5142, 32], [-2188, 5178, 30],
+  [-2155, 5005, 32], [-2150, 5042, 32], [-2115, 5042, 34], [-2080, 5042, 34],
+  [-2120, 4990, 34], [-2080, 4990, 34], [-2140, 5085, 34], [-2095, 5095, 34],
+  [-2055, 5085, 32], [-2145, 5152, 32], [-2095, 5172, 32], [-2045, 5192, 32], [-1995, 5212, 32],
+  // SCBD Park (Lot 6–8), 18 Parc Place, Élysée & Fairgrounds Outdoor Plazas
+  [-1990, 4855, 34], [-1950, 4865, 34], [-1915, 4885, 34], [-1965, 4920, 34],
+  [-1920, 4945, 32], [-1875, 4920, 30], [-2015, 4785, 32], [-1965, 4785, 32],
+  // Full Jl. Senopati & Jl. Gunawarman Outdoor Cafe Strip (West -> ASHTA -> East -> Suryo -> Gunawarman!)
+  [-2610, 5068, 28], [-2540, 5082, 28], [-2470, 5098, 28], [-2405, 5118, 28], [-2350, 5142, 30],
+  [-2235, 5176, 30], [-2190, 5190, 32], [-2154, 5192, 32], [-2115, 5208, 30],
+  [-2075, 5224, 30], [-2035, 5240, 32], [-1990, 5268, 30], [-1940, 5282, 30],
+  [-2225, 5215, 30], [-2198, 5248, 32], [-2185, 5290, 30], [-2182, 5335, 30], [-2182, 5374, 32],
+  [-2265, 5235, 28], [-2245, 5295, 30], [-2345, 5328, 28],
+  [-1852, 5338, 30], [-1805, 5382, 30], [-1785, 5444, 32], [-1740, 5422, 32], [-1715, 5442, 30],
+  // Widya Chandra Ministerial Gardens, Civic Nodes (JIHS, Kantor Lurah, Kemenperin, Al-Maahir, Daarussalaam) & Inner Lanes
+  [-1700, 5025, 34], [-1764, 5012, 30], [-1725, 5058, 28], [-1672, 5050, 28],
+  [-1635, 4886, 30], [-1608, 4810, 28], [-1614, 4950, 32], [-1628, 5042, 32],
+  [-1830, 4932, 28], [-1785, 4948, 28], [-1735, 4950, 28], [-1675, 4948, 28],
+  [-1820, 4998, 28], [-1755, 5075, 28], [-1700, 5110, 28], [-1575, 5045, 28], [-1545, 5105, 28],
+]);

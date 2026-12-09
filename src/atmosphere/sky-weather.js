@@ -120,10 +120,12 @@ const SKY_FRAG = `uniform vec3 uZen, uHor, uGnd, uSun, uSunTrue, uMoon, uSunC, u
       c = mix(c, mix(clColR, clColC, uCel), mix(clR * 0.56, clC * 0.68, uCel));
     }
 
-    float az = atan(d.z, d.x) * 38.0, bi = floor(az), bh = 0.02 + 0.07 * pow(h1(bi * 1.7), 2.2) + 0.03 * h1(floor(az * 0.27) * 3.1);
-    if (d.y < bh && d.y > -0.25) { vec3 b = uSkyl * (0.75 + 0.25 * h1(bi));
-      vec2 w = vec2(fract(az) * 6.0, d.y * 260.0); float win = step(0.45, fract(w.x)) * step(0.4, fract(w.y)) * step(0.55, h2(floor(w) + bi));
-      b += uCityC * win * uNightS * 0.95; c = mix(c, b, smoothstep(-0.25, -0.1, d.y)); }
+    if (uForPMREM > 0.5 || d.y > -0.02) {
+      float az = atan(d.z, d.x) * 38.0, bi = floor(az), bh = 0.02 + 0.07 * pow(h1(bi * 1.7), 2.2) + 0.03 * h1(floor(az * 0.27) * 3.1);
+      if (d.y < bh && d.y > -0.25) { vec3 b = uSkyl * (0.75 + 0.25 * h1(bi));
+        vec2 w = vec2(fract(az) * 6.0, d.y * 260.0); float win = step(0.45, fract(w.x)) * step(0.4, fract(w.y)) * step(0.55, h2(floor(w) + bi));
+        b += uCityC * win * uNightS * 0.95; c = mix(c, b, smoothstep(-0.25, -0.1, d.y)); }
+    }
     c += uCityC * uNightS * 0.38 * exp(-abs(d.y) * 14.0); /* pendaran kota di cakrawala malam */
     gl_FragColor = vec4(c, 1.0); }`;
 const skyPmremMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, uniforms: SKY_UNI,
@@ -347,6 +349,10 @@ function setWxMode(v) {
         rc.goal = k < 2 ? 1.32 : k < 4 ? 1.15 : 0.98;
         rc.storm = true;
         rc.targetRainR = sPool[k] + (R() - 0.5) * 26;
+        if (k < 3) {
+          rc.str = Math.max(rc.str, k < 2 ? 0.54 : 0.38);
+          rc.stK = Math.max(rc.stK || 0, k < 2 ? 0.48 : 0.30);
+        }
       }
       STORM.t = STORM.dur; STORM.cd = 0.25; STORM2.t = STORM2.dur; STORM2.cd = 0.45;
     }
@@ -430,6 +436,16 @@ function lightningPalette() {
     intMul:    1.16 * kM + 1.46 * kD + 1.34 * kE + 1.12 * kN
   };
 }
+const nearestCloudIdx = (exclude = -1) => {
+  const { CAM } = ctx;
+  let bestI = exclude === 0 ? 1 : 0, bestD = 1e9;
+  for (let i = 0; i < 8; i++) {
+    if (i === exclude) continue;
+    const d = Math.hypot(CLOUDS[i].x - CAM.cur.x, CLOUDS[i].z - CAM.cur.z);
+    if (d < bestD) { bestD = d; bestI = i; }
+  }
+  return bestI;
+};
 function triggerSheet2() {
   const { CAM } = ctx;
   let pick = -1, bestD = 1e9;
@@ -445,7 +461,7 @@ function triggerSheet2() {
       if (d < bestD) { bestD = d; pick = i; }
     }
   }
-  if (pick < 0) pick = (STORM.ci + 3) % 8;
+  if (pick < 0) pick = nearestCloudIdx(STORM.ci);
   const cl = CLOUDS[pick];
   const liveR = cl.effR || cl.rad;
   const bellyY = (cl.baseY || (U.uClY.value - 20));
@@ -475,12 +491,13 @@ function triggerStrike(forceIdx = -1, forceWorldPos = null) {
       const rc = RAIN_CELLS[i];
       if (rc.str > 0.30 && (rc.storm || ENV.wxMode === 3)) {
         const cl = CLOUDS[i];
-        const d = Math.hypot(cl.x - CAM.cur.x, cl.z - CAM.cur.z) * (0.65 + R() * 0.7);
+        const jitter = ENV.wxMode === 3 ? (0.82 + R() * 0.32) : (0.65 + R() * 0.7);
+        const d = Math.hypot(cl.x - CAM.cur.x, cl.z - CAM.cur.z) * jitter;
         if (d < bestD) { bestD = d; pick = i; }
       }
     }
   }
-  const idx = pick >= 0 ? pick : 0;
+  const idx = pick >= 0 ? pick : nearestCloudIdx();
   const rc = RAIN_CELLS[idx];
   const cl = CLOUDS[idx];
   const liveR = cl.effR || cl.rad;
@@ -536,10 +553,20 @@ function triggerStrike(forceIdx = -1, forceWorldPos = null) {
   cloudU.uFlashP.value.set(flashR, lInt, worldSpread, STORM.cls);
   const cb = U.uCamBack.value, cbH = Math.hypot(cb.x, cb.z) || 1;
   const fwdBias = liveR * 0.44;
+  const localAnvil = !forceWorldPos && ENV.wxMode === 3 && Math.hypot(cl.x - CAM.cur.x, cl.z - CAM.cur.z) > 650 && R() < 0.65;
+  let anchorX = cl.x, anchorZ = cl.z;
+  if (localAnvil) {
+    const ang = R() * 6.283;
+    const rad = 140 + R() * 440;
+    anchorX = Math.max(SX0 + 180, Math.min(SX1 - 180, CAM.cur.x + Math.cos(ang) * rad));
+    anchorZ = Math.max(SZ0 + 180, Math.min(SZ1 - 180, CAM.cur.z + Math.sin(ang) * rad));
+  }
   const fx = forceWorldPos ? Math.max(SX0 + 180, Math.min(SX1 - 180, forceWorldPos.x + (cb.x / cbH) * fwdBias * 0.90))
-    : Math.max(SX0 + 180, Math.min(SX1 - 180, cl.x + (cb.x / cbH) * fwdBias + (R() - 0.5) * liveR * 0.44));
+    : localAnvil ? Math.max(SX0 + 180, Math.min(SX1 - 180, anchorX + (R() - 0.5) * 90))
+    : Math.max(SX0 + 180, Math.min(SX1 - 180, anchorX + (cb.x / cbH) * fwdBias + (R() - 0.5) * liveR * 0.44));
   const fz = forceWorldPos ? Math.max(SZ0 + 180, Math.min(SZ1 - 180, forceWorldPos.z + (cb.z / cbH) * fwdBias * 0.90))
-    : Math.max(SZ0 + 180, Math.min(SZ1 - 180, cl.z + (cb.z / cbH) * fwdBias + (R() - 0.5) * liveR * 0.44));
+    : localAnvil ? Math.max(SZ0 + 180, Math.min(SZ1 - 180, anchorZ + (R() - 0.5) * 90))
+    : Math.max(SZ0 + 180, Math.min(SZ1 - 180, anchorZ + (cb.z / cbH) * fwdBias + (R() - 0.5) * liveR * 0.44));
   /* Kanal petir volumetrik 3D di DALAM awan:
      - Sambaran tanah (hasBolt): mahkota anvil (uFlashPos) turun ke portal keluar bibir bawah-depan perut awan (uFlashEnd)
        -> pangkal atas petir teroklusi halus oleh perut awan, sementara batang fraktal utamanya menyambar penuh hingga ke atap kota!
@@ -549,12 +576,12 @@ function triggerStrike(forceIdx = -1, forceWorldPos = null) {
   const topOz = (R() - 0.5) * Math.min(95, liveR * 0.42);
   const exitY = bellyY - 6;
   if (STORM.hasBolt) {
-    U.uFlashPos.value.set(cl.x + topOx, bellyY + yOffFlash, cl.z + topOz);
+    U.uFlashPos.value.set(anchorX + topOx, bellyY + yOffFlash, anchorZ + topOz);
     cloudU.uFlashEnd.value.set(fx, exitY, fz);
   } else {
     const crAng = R() * 6.283, crLen = Math.min(130, liveR * 0.55);
-    U.uFlashPos.value.set(cl.x - Math.cos(crAng) * crLen * 0.5, bellyY + yOffFlash, cl.z - Math.sin(crAng) * crLen * 0.5);
-    cloudU.uFlashEnd.value.set(cl.x + Math.cos(crAng) * crLen * 0.5, bellyY + yOffFlash * 0.72, cl.z + Math.sin(crAng) * crLen * 0.5);
+    U.uFlashPos.value.set(anchorX - Math.cos(crAng) * crLen * 0.5, bellyY + yOffFlash, anchorZ - Math.sin(crAng) * crLen * 0.5);
+    cloudU.uFlashEnd.value.set(anchorX + Math.cos(crAng) * crLen * 0.5, bellyY + yOffFlash * 0.72, anchorZ + Math.sin(crAng) * crLen * 0.5);
   }
   cloudU.uBoltAge.value = 0;
   let gx = fx, gz = fz;
@@ -791,8 +818,8 @@ function updateSky(dt) {
   const horUnif = _sC[4].copy(dayHor).lerp(physSunC, (0.20 * warmPM + 0.10 * warmAM) * day).lerp(_cNightHaze, night).lerp(_cTwHaze, tw * 0.54);
   const farUnif = _sC[5].copy(horUnif).lerp(dayZen, 0.28 * (1 - night)).lerp(_cNightFar, night * 0.45).lerp(_cTwFar, tw * 0.35);
   scene.fog.color.copy(horUnif); scene.fog.near = 110 + rn * 55;
-  /* Jaga uFogFar tetap tipis terkendali saat Hujan/Badai agar overview 500m tidak ketutup kabut abu rata; kedalaman hujan dipegang 3D VolumetricPass + localized rain veil! */
-  U.uFogFar.value.set(0.0004 + 0.0014 * warm * day + 0.014 * rn, (0.042 + 0.012 * warm * day) * (1 - night * 0.35) + 0.082 * rn, celF);
+  /* Jaga uFogFar tetap tipis terkendali saat Hujan/Badai agar overview 500m tidak ketutup kabut abu rata; kedalaman aerial perspective jauh dibuat terasa berlapis di Ortho & Persp! */
+  U.uFogFar.value.set(0.0004 + 0.0016 * warm * day + 0.014 * rn, (0.072 + 0.024 * warm * day) * (1 - night * 0.35) + 0.095 * rn, celF);
   U.uFogFarCol.value.copy(farUnif);
   U.uFogMie.value.copy(physSunC).multiplyScalar((0.09 + 0.11 * warm) * day * (1 - rn * 0.8)); /* haze Mie bersih tanpa kabut cokelat rata */
   renderer.setClearColor(_cTmp.copy(farUnif).lerp(dayZen, 0.28 * day * (1 - rn)).multiplyScalar(0.88));
@@ -1001,29 +1028,32 @@ function stepWindClock(dt, simT, snap = false) {
   const h = ENV.hour;
   const rn = Math.max(ENV.camRain || 0, (ENV.anyRain || 0) * 0.55);
   const st = ENV.stormT || 0;
-  /* Sea breeze onshore window (09:30 -> 19:30) with realistic Gaussian-like convective afternoon peak at ~14:30 WIB */
-  const seaOn = THREE.MathUtils.smoothstep(h, 9.2, 12.2) * (1 - THREE.MathUtils.smoothstep(h, 17.6, 20.4));
-  const peakPM = Math.exp(-Math.pow((h - 14.5) / 2.6, 2));
-  const dawnCalm = THREE.MathUtils.smoothstep(h, 5.2, 6.8) * (1 - THREE.MathUtils.smoothstep(h, 8.4, 10.2));
+  /* Jakarta diurnal wind regime: calm nocturnal land-breeze (22:00-06:30) -> morning pickup (07:00-11:00) -> convective sea-breeze peak (13:00-16:30) -> rain squall / tropical storm microburst */
+  const seaOn = THREE.MathUtils.smoothstep(h, 8.8, 12.0) * (1 - THREE.MathUtils.smoothstep(h, 17.4, 20.6));
+  const peakPM = Math.exp(-Math.pow((h - 14.5) / 2.5, 2));
+  const dawnCalm = THREE.MathUtils.smoothstep(h, 4.8, 6.4) * (1 - THREE.MathUtils.smoothstep(h, 8.2, 10.0));
   const nightQuiet = 1 - THREE.MathUtils.smoothstep(h, 5.5, 8.5) * (1 - THREE.MathUtils.smoothstep(h, 19.5, 22.0));
-  const targetAng = _WIND_A_LAND + _WIND_D_ANG * seaOn + 0.16 * Math.sin(simT * 0.011) + 0.06 * Math.sin(simT * 0.037 + 1.0);
-  /* Base wind strength: ~0.19 nocturnal inversion, ~0.24 calm morning (07:00), ~0.95 afternoon sea-breeze peak, up to 2.5 in storm */
-  const baseSpd = 0.24 - 0.05 * nightQuiet - 0.02 * dawnCalm + 0.42 * seaOn + 0.34 * peakPM;
-  const targetSpd = Math.min(2.55, baseSpd * (1 + rn * 1.15 + st * 0.95));
-  const targetGust = THREE.MathUtils.clamp(0.18 + 0.26 * seaOn + 0.24 * peakPM - 0.03 * nightQuiet + rn * 0.36 + st * 0.48, 0.16, 1.25);
+  const targetAng = _WIND_A_LAND + _WIND_D_ANG * seaOn + 0.18 * Math.sin(simT * 0.013) + 0.08 * Math.sin(simT * 0.041 + 1.0);
+  /* Base wind strength: ~0.18 calm night/dawn, ~0.48 morning, ~1.12 afternoon sea-breeze peak, ~1.9 rain squall, up to 3.1 in tropical storm */
+  const baseSpd = 0.24 - 0.06 * nightQuiet - 0.03 * dawnCalm + 0.48 * seaOn + 0.42 * peakPM;
+  const targetSpd = Math.min(3.10, baseSpd * (1 + rn * 1.25 + st * 1.15) + rn * 0.35 + st * 0.65);
+  const targetGust = THREE.MathUtils.clamp(0.16 + 0.30 * seaOn + 0.30 * peakPM - 0.04 * nightQuiet + rn * 0.42 + st * 0.58, 0.14, 1.48);
+  const targetRainLoad = THREE.MathUtils.clamp(rn * 0.85 + st * 0.55, 0, 1.25);
 
   if (snap || !_windState.init) {
     _windState.init = true;
     _windState.ang = targetAng;
     _windState.spd = targetSpd;
     _windState.gust = targetGust;
+    _windState.rainLoad = targetRainLoad;
   } else if (dt > 0) {
-    const k = 1 - Math.exp(-dt * 2.2);
+    const k = 1 - Math.exp(-dt * 2.4);
     let da = targetAng - _windState.ang;
     da = Math.atan2(Math.sin(da), Math.cos(da));
     _windState.ang += da * k;
     _windState.spd += (targetSpd - _windState.spd) * k;
     _windState.gust += (targetGust - _windState.gust) * k;
+    _windState.rainLoad = (_windState.rainLoad || 0) + (targetRainLoad - (_windState.rainLoad || 0)) * (1 - Math.exp(-dt * 1.6));
   }
 
   const wx = Math.cos(_windState.ang), wy = Math.sin(_windState.ang), wEff = _windState.spd;
@@ -1033,19 +1063,20 @@ function stepWindClock(dt, simT, snap = false) {
     WF.blend(_windState.ang);
   }
 
-  const advSpd = 2.6 + 5.6 * Math.min(wEff, 2.2);
-  U.uWindMeta.value.set(advSpd, _windState.gust, wEff, 0);
+  const advSpd = 2.8 + 6.4 * Math.min(wEff, 2.8);
+  /* uWindMeta: x = advection speed, y = gustiness, z = effective wind speed, w = rain/storm canopy load */
+  U.uWindMeta.value.set(advSpd, _windState.gust, wEff, _windState.rainLoad || 0);
   if (dt > 0) {
     const adv = U.uWindAdv.value;
     adv.x += wx * advSpd * dt;
     adv.y += wy * advSpd * dt;
-    adv.z += wx * advSpd * 1.35 * dt;
-    adv.w += wy * advSpd * 1.35 * dt;
-    const ph = U.uWindPh.value, wC = Math.min(wEff, 1.9), P2 = 6283.1853;
-    ph.x = (ph.x + dt * (0.72 + 0.62 * Math.min(wEff, 1.8))) % P2;
-    ph.y = (ph.y + dt * (1.22 + 1.05 * wC)) % P2;
-    ph.z = (ph.z + dt * (2.10 + 2.25 * wC)) % P2;
-    ph.w = (ph.w + dt * (2.55 + 3.05 * wC)) % P2;
+    adv.z += wx * advSpd * 1.38 * dt;
+    adv.w += wy * advSpd * 1.38 * dt;
+    const ph = U.uWindPh.value, wC = Math.min(wEff, 2.5), P2 = 6283.1853;
+    ph.x = (ph.x + dt * (0.68 + 0.72 * Math.min(wEff, 2.2))) % P2;
+    ph.y = (ph.y + dt * (1.18 + 1.18 * wC)) % P2;
+    ph.z = (ph.z + dt * (2.05 + 2.45 * wC)) % P2;
+    ph.w = (ph.w + dt * (2.55 + 3.25 * wC)) % P2;
   }
 }
 

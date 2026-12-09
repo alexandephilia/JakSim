@@ -1,13 +1,20 @@
+import {
+  INFERRED_TYP_NAME,
+  INFERRED_LU_NAME,
+  RES_TIER_NAME,
+} from './civic-taxonomy.js';
+
 /**
- * Async loader & O(1) typed lookup for precompiled Jakarta parcel metadata (public/compiled/parcels.bin.gz)
- * and 512x512 site surface trim sheet (public/compiled/site-trim.bin.gz, 2x2 tiles of 256x256).
+ * Async loader & O(1) typed lookup for precompiled Jakarta urban graph & parcel metadata
+ * (public/compiled/parcels.bin.gz, JKP5 format, 40-byte records + UTF-8 street-name table)
+ * and 1024x512 site surface trim sheet (public/compiled/site-trim.bin.gz, 4x2 tiles of 256x256).
  * Isolated from src/core/compiled-loader.js so both systems compose cleanly without collisions.
  */
 
-const PARCEL_MAGIC = 0x32504b4a; // 'JKP2' little-endian
-const PARCEL_VERSION = 2;
-const PARCEL_HEADER_BYTES = 8;
-const PARCEL_STRIDE = 20;
+const PARCEL_MAGIC = 0x37504b4a; // 'JKP7' little-endian
+const PARCEL_VERSION = 7;
+const PARCEL_HEADER_BYTES = 16;
+const PARCEL_STRIDE = 48;
 
 export function fnv1a32(str) {
   let h = 2166136261 >>> 0;
@@ -53,23 +60,46 @@ async function fetchGunzip(url) {
 
 /**
  * Compact O(1) open-addressing hash table mapping collision-free 64-bit OSM building ID hashes
- * (lo32 = FNV-1a, hi32 = Murmur3-32) to their 20-byte record offset inside JKP2 parcels.bin.
- * Zero per-building JS objects!
+ * (lo32 = FNV-1a, hi32 = Murmur3-32) to their 36-byte record offset inside JKP4 parcels.bin,
+ * paired with the decoded UTF-8 street-name string table. Zero per-building JS objects!
  */
 export class ParcelStore {
-  constructor(arrayBuffer, count, stride = PARCEL_STRIDE) {
+  constructor(arrayBuffer, countArg = 0, stride = PARCEL_STRIDE) {
     this.dv = new DataView(arrayBuffer);
-    if (arrayBuffer.byteLength < PARCEL_HEADER_BYTES + count * stride) {
-      throw new Error(`Truncated parcels.bin: ${arrayBuffer.byteLength}`);
+    if (arrayBuffer.byteLength < PARCEL_HEADER_BYTES) {
+      throw new Error(`Truncated parcels.bin header: ${arrayBuffer.byteLength}`);
     }
     const magic = this.dv.getUint32(0, true);
     const ver = this.dv.getUint16(4, true);
     const hdrStride = this.dv.getUint16(6, true);
-    if (magic !== PARCEL_MAGIC || ver !== PARCEL_VERSION || hdrStride !== stride) {
-      throw new Error(`Invalid parcels.bin header (magic=0x${magic.toString(16)}, ver=${ver}, stride=${hdrStride})`);
+    const hdrCount = this.dv.getUint32(8, true);
+    const roadTableOffset = this.dv.getUint32(12, true);
+    const count = countArg > 0 ? countArg : hdrCount;
+    if (magic !== PARCEL_MAGIC || ver !== PARCEL_VERSION || hdrStride !== stride || hdrCount !== count) {
+      throw new Error(`Invalid parcels.bin header (magic=0x${magic.toString(16)}, ver=${ver}, stride=${hdrStride}, count=${hdrCount}/${count})`);
+    }
+    if (arrayBuffer.byteLength < PARCEL_HEADER_BYTES + count * stride) {
+      throw new Error(`Truncated parcels.bin records: ${arrayBuffer.byteLength}`);
     }
     this.count = count;
     this.stride = stride;
+    this.roadNames = [''];
+    if (roadTableOffset >= PARCEL_HEADER_BYTES + count * stride && roadTableOffset + 2 <= arrayBuffer.byteLength) {
+      const dec = new TextDecoder('utf-8');
+      const u8 = new Uint8Array(arrayBuffer);
+      const nNames = this.dv.getUint16(roadTableOffset, true);
+      const names = new Array(nNames);
+      let cur = roadTableOffset + 2;
+      for (let i = 0; i < nNames && cur + 2 <= arrayBuffer.byteLength; i++) {
+        const len = this.dv.getUint16(cur, true);
+        cur += 2;
+        if (cur + len > arrayBuffer.byteLength) break;
+        names[i] = len > 0 ? dec.decode(u8.subarray(cur, cur + len)) : '';
+        cur += len;
+      }
+      this.roadNames = names;
+    }
+
     // Next power of 2 >= count * 2 for fast open addressing (<50% load factor)
     let cap = 1024;
     while (cap < count * 2) cap <<= 1;
@@ -88,6 +118,14 @@ export class ParcelStore {
       this.keysHi[slot] = hi;
       this.vals[slot] = off;
     }
+  }
+
+  getString(idx) {
+    return (idx > 0 && idx < this.roadNames.length) ? (this.roadNames[idx] || '') : '';
+  }
+
+  getRoadName(idx) {
+    return this.getString(idx);
   }
 
   getOffset(id, partIdx = 0) {
@@ -121,9 +159,65 @@ export class ParcelStore {
     out.nearArterial = (flags & 4) !== 0;
     out.hasForecourt = (flags & 8) !== 0;
     out.isStandalone = (flags & 16) !== 0;
+    out.isJunctionCorner = (flags & 32) !== 0;
+    out.hasCompoundYard = (flags & 64) !== 0;
+    out.ownsFullApron = (flags & 128) !== 0;
     out.age = dv.getUint8(off + 16) / 255;
     out.frontEdgeLen = dv.getUint8(off + 17) * 0.1;
     out.secondClearM = dv.getUint16(off + 18, true) * 0.01;
+    const roadNameIdx = dv.getUint16(off + 20, true);
+    out.roadNameIdx = roadNameIdx;
+    out.roadName = this.getRoadName(roadNameIdx);
+    out.groupId = dv.getUint16(off + 22, true);
+    out.groupKind = dv.getUint8(off + 24);
+    out.groupSize = dv.getUint8(off + 25);
+    out.groupSlot = dv.getUint8(off + 26);
+    out.civicKind = dv.getUint8(off + 27);
+    out.districtId = dv.getUint8(off + 28);
+    out.junctionDistM = dv.getUint8(off + 29);
+    out.rearClearM = dv.getUint8(off + 30) * 0.1;
+    out.compoundRole = dv.getUint8(off + 31);
+    const run = dv.getUint8(off + 32);
+    out.frontRunPrev = run >> 4;
+    out.frontRunNext = run & 15;
+    out.publicStripM = dv.getUint8(off + 33) * 0.1;
+    out.frontAccess = dv.getUint8(off + 34);
+    out.frontConfidence = dv.getUint8(off + 35) / 255;
+    const infTyp = dv.getUint8(off + 36);
+    const infLu = dv.getUint8(off + 37);
+    out.inferredTyp = infTyp;
+    out.inferredTypName = INFERRED_TYP_NAME[infTyp] || '';
+    out.inferredLu = infLu;
+    out.inferredLuName = INFERRED_LU_NAME[infLu] || 'unknown';
+    out.clusterStyle = dv.getUint8(off + 38);
+    const inferMeta = dv.getUint8(off + 39);
+    out.typSource = inferMeta & 3;
+    out.luSource = (inferMeta >> 2) & 3;
+    const resTierCode = (inferMeta >> 4) & 3;
+    out.resTierCode = resTierCode;
+    out.resTier = RES_TIER_NAME[resTierCode] || '';
+    out.isCommercialStreet = (inferMeta & 64) !== 0;
+    out.isResidentialBlock = (inferMeta & 128) !== 0;
+    out.partyWallMask = dv.getUint16(off + 40, true);
+    const cm = dv.getUint8(off + 42);
+    out.fenceStyle = cm & 3;
+    out.isUniformCluster = (cm & 4) !== 0;
+    out.hasBackyardPool = (cm & 8) !== 0;
+    out.isDeadEndStreet = (cm & 16) !== 0;
+    out.isNamedKomplek = (cm & 32) !== 0;
+    out.clusterTemplate = dv.getUint8(off + 43);
+    const placeNameIdx = dv.getUint16(off + 44, true);
+    out.placeNameIdx = placeNameIdx;
+    out.placeName = this.getString(placeNameIdx);
+    const ehHalfM = dv.getUint8(off + 46);
+    out.enrichedHeightM = ehHalfM > 0 ? ehHalfM * 0.5 : 0;
+    const ef = dv.getUint8(off + 47);
+    out.isBespokeOwned = (ef & 1) !== 0;
+    out.isCuratedIdentity = (ef & 2) !== 0;
+    out.hasOverturePlace = (ef & 4) !== 0;
+    out.hasOvertureHeight = (ef & 8) !== 0;
+    out.hasOvertureLu = (ef & 16) !== 0;
+    out.placeDensityTier = (ef >> 5) & 7;
     return out;
   }
 }

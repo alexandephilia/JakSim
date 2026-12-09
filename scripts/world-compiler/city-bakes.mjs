@@ -3,6 +3,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { encodeJKBK } from '../../src/core/jkbk-format.js';
 import { buildSurfAndHeight } from '../../src/workers/surf-core.js';
+import { ParcelStore } from '../../src/world/buildings/parcel-loader.js';
+import { INFERRED_TYP, INFERRED_LU } from '../../src/world/buildings/civic-taxonomy.js';
 
 const GREEN_AREA_TYPES = new Set(['pk', 'gd', 'gr', 'rg', 'fo', 'sc']);
 const ISTANA_BOUND = [[-466.5, -1382.5], [-208.5, -1381.0], [-238.5, -1786.5], [-496.5, -1765.0]];
@@ -624,7 +626,17 @@ export function compileCityBakes(RAW, outDir) {
     for (let k = 0; k < EN; k++) distWater[k] = (waterMask[k] > 0.5 || waterLineMask[k]) ? 0 : 1e6;
     chamfer2D(distWater);
 
-    // A: urbanBiome (0..1, smoothly blurred)
+    // A: urbanBiome (0..1, smoothly blurred — powered by JKP5 inferred typology/landuse when compiled!)
+    let parcelStore = null;
+    try {
+      const pBinPath = path.join(outDir, 'parcels.bin.gz');
+      if (fs.existsSync(pBinPath)) {
+        const rawP = zlib.gunzipSync(fs.readFileSync(pBinPath));
+        const ab = rawP.buffer.slice(rawP.byteOffset, rawP.byteOffset + rawP.byteLength);
+        parcelStore = new ParcelStore(ab);
+      }
+    } catch (_) {}
+    const _tmpPB = {};
     const biomeSrc = new Float32Array(EN).fill(0.48);
     const kampungRings = [], resRings = [], rukoRings = [], cbdRings = [];
     for (let i = 0; i < bldgSurf.length; i++) {
@@ -632,10 +644,18 @@ export function compileCityBakes(RAW, outDir) {
       const h = +r.h || 7;
       const A = Math.abs(areaR(ring));
       const t = r.t || '';
-      if (/office|hotel|commercial|retail|apartments/.test(t) || h >= 22) cbdRings.push(ring);
-      else if (r.st === 7 || (r.rf === 0 && h >= 6 && h < 18 && A < 500)) rukoRings.push(ring);
-      else if (A < 72 && h < 9.5) kampungRings.push(ring);
-      else if (h <= 12.5) resRings.push(ring);
+      const pr = parcelStore ? parcelStore.readInto(r.id, _tmpPB) : null;
+      if (pr && pr.inferredLu > 0) {
+        if (pr.inferredLu === INFERRED_LU.COM_CBD || pr.inferredTyp === INFERRED_TYP.KANTOR || pr.inferredTyp === INFERRED_TYP.HOTEL) cbdRings.push(ring);
+        else if (pr.inferredLu === INFERRED_LU.COM_STRIP || pr.inferredTyp === INFERRED_TYP.RUKO || pr.inferredTyp === INFERRED_TYP.KOMERSIAL) rukoRings.push(ring);
+        else if (pr.inferredLu === INFERRED_LU.RES_KAMPUNG || pr.inferredTyp === INFERRED_TYP.KAMPUNG) kampungRings.push(ring);
+        else if (pr.inferredLu === INFERRED_LU.RES_SUBURBAN || pr.inferredLu === INFERRED_LU.RES_ELITE || pr.inferredTyp === INFERRED_TYP.RUMAH || pr.inferredTyp === INFERRED_TYP.VILLA) resRings.push(ring);
+      } else {
+        if (/office|hotel|commercial|retail|apartments/.test(t) || h >= 22) cbdRings.push(ring);
+        else if (r.st === 7 || (r.rf === 0 && h >= 6 && h < 18 && A < 500)) rukoRings.push(ring);
+        else if (A < 72 && h < 9.5) kampungRings.push(ring);
+        else if (h <= 12.5) resRings.push(ring);
+      }
     }
     rasterPolysScalar(kampungRings, biomeSrc, EW, EH, SX0, SZ0, sx, sz, 0.14);
     rasterPolysScalar(resRings, biomeSrc, EW, EH, SX0, SZ0, sx, sz, 0.34);
@@ -811,6 +831,19 @@ export function compileCityBakes(RAW, outDir) {
     const bCX = new Float32Array(bCount);
     const bCZ = new Float32Array(bCount);
     const bH = new Float32Array(bCount);
+    const bFrontNX = new Float32Array(bCount);
+    const bFrontNZ = new Float32Array(bCount);
+    const bLu = new Uint8Array(bCount);
+    let pStoreSurf = null;
+    try {
+      const pBinPath = path.join(outDir, 'parcels.bin.gz');
+      if (fs.existsSync(pBinPath)) {
+        const rawP = zlib.gunzipSync(fs.readFileSync(pBinPath));
+        const ab = rawP.buffer.slice(rawP.byteOffset, rawP.byteOffset + rawP.byteLength);
+        pStoreSurf = new ParcelStore(ab);
+      }
+    } catch (_) {}
+    const _tmpPS = {};
     let p = 0;
     for (let i = 0; i < bCount; i++) {
       const { r, ring } = bldgSurf[i];
@@ -829,12 +862,29 @@ export function compileCityBakes(RAW, outDir) {
       bH[i] = h;
       const A = Math.abs(areaR(ring));
       const t = r.t || '';
-      if (/office|hotel|commercial|retail|apartments/.test(t) || h >= 22) bTyp[i] = 4;
-      else if (r.st === 7 || (r.rf === 0 && h >= 6 && h < 18 && A < 500)) bTyp[i] = 3;
-      else if (A < 72 && h < 9.5) bTyp[i] = 1;
-      else if (h <= 12.5) bTyp[i] = 2;
-      else bTyp[i] = 0;
-      bIsVilla[i] = (bTyp[i] === 2 && A >= 170) ? 1 : 0;
+      const pr = pStoreSurf ? pStoreSurf.readInto(r.id, _tmpPS) : null;
+      if (pr && pr.inferredTyp > 0) {
+        const it = pr.inferredTyp;
+        if (it === INFERRED_TYP.KANTOR || it === INFERRED_TYP.HOTEL || it === INFERRED_TYP.KOMERSIAL || it === INFERRED_TYP.APARTEMEN) bTyp[i] = 4;
+        else if (it === INFERRED_TYP.RUKO) bTyp[i] = 3;
+        else if (it === INFERRED_TYP.KAMPUNG) bTyp[i] = 1;
+        else if (it === INFERRED_TYP.RUMAH || it === INFERRED_TYP.VILLA) bTyp[i] = 2;
+        else bTyp[i] = 0;
+        bIsVilla[i] = (it === INFERRED_TYP.VILLA || pr.resTier === 'elite_villa' || (bTyp[i] === 2 && A >= 170)) ? 1 : 0;
+        bLu[i] = pr.inferredLu || 0;
+        if (pr.roadClass > 0 && pr.frontConfidence >= 0.45 && pr.frontEdge < ring.length) {
+          const a = ring[pr.frontEdge], b = ring[(pr.frontEdge + 1) % ring.length];
+          const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+          if (l > 0.5) { bFrontNX[i] = dz / l; bFrontNZ[i] = -dx / l; }
+        }
+      } else {
+        if (/office|hotel|commercial|retail|apartments/.test(t) || h >= 22) bTyp[i] = 4;
+        else if (r.st === 7 || (r.rf === 0 && h >= 6 && h < 18 && A < 500)) bTyp[i] = 3;
+        else if (A < 72 && h < 9.5) bTyp[i] = 1;
+        else if (h <= 12.5) bTyp[i] = 2;
+        else bTyp[i] = 0;
+        bIsVilla[i] = (bTyp[i] === 2 && A >= 170) ? 1 : 0;
+      }
     }
 
     let totalLPts = 0;
@@ -868,7 +918,7 @@ export function compileCityBakes(RAW, outDir) {
 
     const surfRes = buildSurfAndHeight({
       SX0, SZ0, SW, SD, G2,
-      bPts, bOff, bLen, bTyp, bIsVilla, bCX, bCZ, bH, bCount,
+      bPts, bOff, bLen, bTyp, bIsVilla, bCX, bCZ, bH, bFrontNX, bFrontNZ, bLu, bCount,
       lmPts: new Float32Array(0), lmOff: new Uint32Array(0), lmLen: new Uint16Array(0), lmH: new Float32Array(0), lmCount: 0,
       monas: monasCenter,
       linePts, lineOff, lineLen, lineHW, lineH, lineCount: elevLines.length,

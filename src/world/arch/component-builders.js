@@ -743,6 +743,33 @@ export function buildPerimeterWallAndDivider(sink, frame, spec = {}) {
         localBox(step - 0.08, 0.42, 0.22, cu, 0.52, o, 0, 0, 0, (i & 1) ? [0.92, 0.74, 0.12] : [0.22, 0.23, 0.25]),
       );
     }
+  } else if (kind === 'lot_wall') {
+    // Clean 1.85m plastered residential lot boundary wall (embedded -0.15m damp-course plinth + stucco body + stone coping + pilasters)
+    const lwH = Math.max(1.55, Math.min(2.15, spec.wallH ?? 1.85));
+    const plinthH = 0.26;
+    concParts.push(
+      localBox(span, plinthH - PLINTH_EMBED_Y, 0.20, uMid, (plinthH + PLINTH_EMBED_Y) * 0.5, o, 0, 0, 0, [0.46, 0.46, 0.45]),
+      localBox(span, lwH - plinthH, 0.16, uMid, plinthH + (lwH - plinthH) * 0.5, o, 0, 0, 0, wallCol),
+      localBox(span + 0.08, 0.08, 0.22, uMid, lwH + 0.04, o, 0, 0, 0, [0.58, 0.57, 0.55]),
+    );
+    const nPil = Math.max(2, Math.round(span / 3.2) + 1);
+    const pilStep = span / (nPil - 1);
+    for (let i = 0; i < nPil; i++) {
+      const pu = u0 + i * pilStep;
+      concParts.push(
+        localBox(0.24, lwH - PLINTH_EMBED_Y, 0.24, pu, (lwH + PLINTH_EMBED_Y) * 0.5, o, 0, 0, 0, wallCol),
+        localBox(0.28, 0.08, 0.28, pu, lwH + 0.04, o, 0, 0, 0, [0.56, 0.55, 0.53]),
+      );
+    }
+  } else if (kind === 'open_cluster_curb') {
+    // Modern Jakarta open-concept cluster front garden curb (0.28m dark stone border + minimalist 0.95m house-number pillar)
+    concParts.push(
+      localBox(span, 0.28 - PLINTH_EMBED_Y, 0.18, uMid, (0.28 + PLINTH_EMBED_Y) * 0.5, o, 0, 0, 0, [0.34, 0.35, 0.37]),
+      localBox(0.26, 0.95 - PLINTH_EMBED_Y, 0.26, u0 + 0.18, (0.95 + PLINTH_EMBED_Y) * 0.5, o, 0, 0, 0, [0.24, 0.25, 0.28]),
+    );
+    steelParts.push(
+      localBox(0.28, 0.06, 0.28, u0 + 0.18, 0.96, o, 0, 0, 0, [0.84, 0.78, 0.62]),
+    );
   } else if (kind === 'bollard_run') {
     const n = Math.max(2, Math.round(span / 1.35) + 1);
     const step = span / (n - 1);

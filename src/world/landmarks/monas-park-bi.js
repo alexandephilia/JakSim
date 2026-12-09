@@ -158,7 +158,7 @@ export const MONAS_RING_CURATION = {
 };
 
 export function initMonasParkAndBI(ctx) {
-  const { frame } = ctx.LK;
+  const { frame, hollowParapet } = ctx.LK;
   const {
     BID, LMK, LMSKIP, OCC, ORN, REC, WORLD_ANCHORS,
     addDet, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext, flatPoly,
@@ -270,7 +270,8 @@ export function initMonasParkAndBI(ctx) {
     /* Keep trees strictly off the revitalized South Plaza & Reflecting Pool */
     pushOccRect(poolCx, poolCz, poolHW + 4.5, poolHD + 3.5);
     pushOccRect(plzCx, plzCz, plzHW + 3.0, plzHD + 2.0);
-    /* Crisp granite coping rim around the South Reflecting Pool (w28830076) */
+    /* Crisp granite coping rim & raised clean water plane around the South Reflecting Pool (w28830076) — zero ground Z-fighting! */
+    LMK.put(waterMat, new THREE.BoxGeometry(poolHW * 2 - 0.4, 0.14, poolHD * 2 - 0.4).translate(poolCx, yG + 0.12, poolCz), monasId);
     for (const sd of [-1, 1]) {
       LMK.put(monasMarble, new THREE.BoxGeometry(1.15, 0.42, poolHD * 2 + 1.8).translate(poolCx + sd * (poolHW + 0.45), yG + 0.18, poolCz), monasId);
       LMK.put(monasMarble, new THREE.BoxGeometry(poolHW * 2 + 2.2, 0.42, 1.15).translate(poolCx, yG + 0.18, poolCz + sd * (poolHD + 0.45)), monasId);
@@ -283,8 +284,21 @@ export function initMonasParkAndBI(ctx) {
       LMK.put(stoneLM, cyl(poolCx, z, 0.16, 0.36, 0.48, 0.34, 8), monasId);
       LMK.put(matJetGlow, cyl(poolCx, z, 0.48, 3.4, 0.18, 0.42, 7), monasId);
     }
-    /* Revitalized Plaza Selatan Monas ceremonial granite apron + twin colonnade lamp rows + benches */
-    LMK.put(monasPlazaMat, new THREE.BoxGeometry(plzHW * 2 - 2, 0.14, plzHD * 2 - 6).translate(plzCx, yG + 0.04, plzCz), monasId);
+    /* Revitalized Plaza Selatan Monas ceremonial granite apron + geometric dark andesite paving bands + flag colonnade + illuminated bollards */
+    LMK.put(monasPlazaMat, new THREE.BoxGeometry(plzHW * 2 - 2, 0.42, plzHD * 2 - 6).translate(plzCx, yG - 0.10, plzCz), monasId);
+    for (let gz = plzCz - 44; gz <= plzCz + 44; gz += 17.6) {
+      LMK.put(matAndesite, new THREE.BoxGeometry(plzHW * 2 - 8, 0.04, 1.35).translate(plzCx, yG + 0.12, gz), monasId);
+    }
+    for (let gx = plzCx - 24; gx <= plzCx + 24; gx += 16.0) {
+      LMK.put(matAndesite, new THREE.BoxGeometry(1.25, 0.04, plzHD * 2 - 14).translate(gx, yG + 0.12, plzCz), monasId);
+    }
+    /* Central ceremonial stone medallion & perimeter stepped granite planter benches */
+    LMK.put(monasMarble, new THREE.CylinderGeometry(8.6, 8.8, 0.14, 24).translate(plzCx, yG + 0.14, plzCz), monasId);
+    LMK.put(matAndesite, new THREE.CylinderGeometry(6.8, 6.8, 0.16, 24).translate(plzCx, yG + 0.15, plzCz), monasId);
+    for (let fx = plzCx - 28; fx <= plzCx + 28; fx += 8.0) {
+      if (Math.abs(fx - plzCx) < 6) continue;
+      addFlagpole(fx, plzCz + plzHD - 5.5, yG + 0.08, 11.2, monasId, Math.PI * 0.5);
+    }
     for (const sd of [-1, 1]) {
       /* Raised granite edge planter & ceremonial steps along East/West edges of Plaza Selatan */
       LMK.put(stoneLM, new THREE.BoxGeometry(2.8, 0.54, plzHD * 1.88).translate(plzCx + sd * (plzHW - 1.2), yG + 0.25, plzCz), monasId);
@@ -295,6 +309,9 @@ export function initMonasParkAndBI(ctx) {
         LMK.put(spireM, cyl(lx, z, yG + 0.55, 4.1, 0.09, 0.06, 6), monasId);
         LMK.put(lampLM, new THREE.SphereGeometry(0.28, 7, 6).translate(lx, yG + 4.82, z), monasId);
         LMK.put(goldM, new THREE.ConeGeometry(0.30, 0.18, 7).translate(lx, yG + 5.12, z), monasId);
+        /* Low architectural illuminated bollard along inner ceremonial edge */
+        LMK.put(spireM, cyl(lx - sd * 2.8, z + 7.5, yG, 0.92, 0.11, 0.10, 6), monasId);
+        LMK.put(lampLM, cyl(lx - sd * 2.8, z + 7.5, yG + 0.80, 0.18, 0.115, 0.115, 6), monasId);
         /* Granite park benches along the ceremonial avenue */
         LMK.put(woodLM, new THREE.BoxGeometry(0.65, 0.46, 2.3).translate(lx - sd * 1.5, yG + 0.26, z + 5.0), monasId);
         if (waSeats) waSeats.push({ x: lx - sd * 1.5, y: yG + 0.05, z: z + 5.0, yaw: sd > 0 ? Math.PI : 0, kind: 'monas', occ: -1 });
@@ -326,9 +343,18 @@ export function initMonasParkAndBI(ctx) {
     }
     /* Patung Pangeran Diponegoro (z = -1096, heroic bronze equestrian monument facing North to Istana!) */
     const dx = nx, dz = -1096;
-    pushOccRect(dx, dz, 9.5, 9.5);
-    LMK.put(monasMarble, new THREE.BoxGeometry(12.5, 0.45, 12.5).translate(dx, yG + 0.22, dz), monasId);
-    LMK.put(monasMarble, new THREE.BoxGeometry(9.2, 0.65, 9.2).translate(dx, yG + 0.72, dz), monasId);
+    pushOccRect(dx, dz, 11.5, 11.5);
+    LMK.put(monasPlazaMat, new THREE.BoxGeometry(18.5, 0.24, 18.5).translate(dx, yG + 0.08, dz), monasId);
+    LMK.put(monasMarble, new THREE.BoxGeometry(12.5, 0.45, 12.5).translate(dx, yG + 0.28, dz), monasId);
+    LMK.put(monasMarble, new THREE.BoxGeometry(9.2, 0.65, 9.2).translate(dx, yG + 0.76, dz), monasId);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const lx = dx + sx * 7.8, lz = dz + sz * 7.8;
+      LMK.put(spireM, cyl(lx, lz, yG + 0.16, 3.8, 0.12, 0.08, 6), monasId);
+      LMK.put(lampLM, new THREE.SphereGeometry(0.26, 7, 6).translate(lx, yG + 4.12, lz), monasId);
+      LMK.put(goldM,  new THREE.ConeGeometry(0.28, 0.16, 7).translate(lx, yG + 4.38, lz), monasId);
+      LMK.put(stoneLM,  new THREE.BoxGeometry(3.4, 0.42, 1.4).translate(dx + sx * 7.2, yG + 0.34, dz + sz * 3.8), monasId);
+      LMK.put(matLeafD, new THREE.BoxGeometry(2.8, 0.36, 0.9).translate(dx + sx * 7.2, yG + 0.64, dz + sz * 3.8), monasId);
+    }
     LMK.put(stoneLM,     new THREE.BoxGeometry(4.2, 3.6, 6.2).translate(dx, yG + 2.85, dz), monasId);
     LMK.put(goldM,       new THREE.BoxGeometry(4.45, 0.24, 6.45).translate(dx, yG + 4.72, dz), monasId);
     /* Rearing bronze horse + Diponegoro silhouette (pointing north toward -Z) */
@@ -361,7 +387,11 @@ export function initMonasParkAndBI(ctx) {
     LMK.put(stoneLM,       box(fr, 0, 0, yG, 26.0, 0.42, 13.5), monasId);
     LMK.put(w1SkyGlass,    box(fr, 0, 0, yG + 0.42, 22.0, 4.4, 9.6), monasId);
     LMK.put(woodLM,        box(fr, 0, 0, yG + 4.82, 27.6, 0.36, 14.4), monasId);
-    LMK.put(matWhiteClean, box(fr, 0, 0, yG + 5.18, 28.2, 0.42, 14.8), monasId);
+    LMK.put(matBiRoof,     box(fr, 0, 0, yG + 5.18, 27.4, 0.28, 14.0), monasId);
+    for (const sd of [-1, 1]) {
+      LMK.put(matWhiteClean, box(fr, 0, sd * 7.15, yG + 5.10, 28.2, 0.36, 0.44), monasId);
+      LMK.put(matWhiteClean, box(fr, sd * 13.9, 0, yG + 5.10, 0.44, 0.36, 14.7), monasId);
+    }
     for (let u = -11; u <= 11; u += 5.5) {
       for (const v of [-5.8, 5.8]) LMK.put(matDarkCharc, cyl(...fr.P(u, v), yG + 0.42, 4.4, 0.16, 0.16, 6), monasId);
     }
@@ -482,12 +512,16 @@ export function initMonasParkAndBI(ctx) {
          The unmistakable Ø42m ribbed geodesic circular dome right between the twin towers! */
   addDet('r9117609', ({ r, fid, ring, cx, cz, scaleR }) => {
     const H = 15.5;
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.004)], 0, 2.0), fid);
-    LMK.put(matBiBlueGls, ext([scaleR(ring, 0.980)], 2.0, H - 0.8), fid);
+    LMK.put(matAndesite,  ext([scaleR(ring, 1.004)], -0.18, 2.0), fid);
+    LMK.put(matBiBlueGls, ext([scaleR(ring, 0.982)], 2.0, H - 0.6), fid);
     LMK.put(matBiGranite, ext([scaleR(ring, 1.002)], 2.0, 5.4), fid);
     LMK.put(matBiGranite, ext([scaleR(ring, 1.002)], 7.8, 10.4), fid);
-    LMK.put(matBiGranite, ext([scaleR(ring, 1.002)], 12.8, H - 0.8), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.008)], H - 0.8, H + 0.65), fid);
+    LMK.put(matBiGranite, ext([scaleR(ring, 1.002)], 12.8, H - 0.4), fid);
+    /* Recessed waterproof dark-slate podium deck + true hollow perimeter parapet (zero blinding white slab!) */
+    LMK.put(matBiRoof, ext([scaleR(ring, 0.996)], H - 0.6, H + 0.08), fid);
+    const biPodIn = (insetRing && insetRing(ring, 1.35)) || scaleR(ring, 0.94);
+    LMK.put(matBiGranite, ext([scaleR(ring, 1.008), biPodIn.slice().reverse()], H - 0.4, H + 0.95), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.010), biPodIn.slice().reverse()], H + 0.90, H + 1.15), fid);
 
     /* ICONIC Ø42m RIBBED GEODESIC CIRCULAR GLASS-AND-WHITE OJK DOME at (-663.5, -205.5)! */
     const dCx = -663.5, dCz = -205.5, dR = 20.8, yBase = H + 0.4;
@@ -714,11 +748,20 @@ export function initMonasParkAndBI(ctx) {
          tower framed by 4 bold crisp WHITE corner ribs flaring into cantilevered octagonal flying-saucer crown! */
   addDet('w121716527', ({ r, fid, ring, o, cx, cz, scaleR }) => {
     const H = 104;
-    /* Lower podium footprint (146 x 38m) rendered as beveled white & dark-glass modernist base */
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.004)], 0, 2.2), fid);
-    LMK.put(matIndDarkGls, ext([scaleR(ring, 0.985)], 2.2, 13.5), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.006)], 11.2, 14.2), fid);
+    /* Lower podium footprint (146 x 38m) rendered as beveled white & dark-glass modernist base with recessed dark roof deck + hollow parapet */
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.004)], -0.18, 2.2), fid);
+    LMK.put(matIndDarkGls, ext([scaleR(ring, 0.984)], 2.2, 13.6), fid);
     LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 2.2, 4.4), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 7.6, 8.8), fid);
+    LMK.put(matBiRoof,     ext([scaleR(ring, 0.996)], 13.0, 13.65), fid);
+    const indIn = (insetRing && insetRing(ring, 1.3)) || scaleR(ring, 0.94);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.006), indIn.slice().reverse()], 11.4, 14.55), fid);
+    /* Screened rooftop MEP chillers & cooling towers on west wing of Indosat podium */
+    for (const du of [-24, -12]) {
+      const fMep = frame(cx + du, cz, 0);
+      LMK.put(matDarkCharc, box(fMep, 0, 0, 13.65, 8.4, 2.6, 12.0), fid);
+      LMK.put(matAluLight,  box(fMep, 0, 0, 16.25, 8.8, 0.25, 12.4), fid);
+    }
     /* Signature octagonal beveled front podium hub facing Patung Kuda (+X) */
     const tCx = cx + 18, tCz = cz, tR = 16.5;
     LMK.put(matWhiteClean, cyl(tCx, tCz, 0, 4.8, 22.8, 21.8, 8), fid);
@@ -737,7 +780,8 @@ export function initMonasParkAndBI(ctx) {
     /* CANTILEVERED OCTAGONAL FLYING-SAUCER CROWN (y = 86..96 m) */
     LMK.put(matWhiteClean, cyl(tCx, tCz, 86.0, 2.2, tR * 0.98, tR * 1.24, 8), fid);
     LMK.put(matIndDarkGls, cyl(tCx, tCz, 88.2, 6.2, tR * 1.25, tR * 1.25, 8), fid);
-    LMK.put(matWhiteClean, cyl(tCx, tCz, 94.4, 2.4, tR * 1.26, tR * 1.12, 8), fid);
+    LMK.put(matBiRoof,     cyl(tCx, tCz, 95.8, 0.9, tR * 1.06, tR * 1.04, 8), fid);
+    LMK.put(matWhiteClean, cyl(tCx, tCz, 94.4, 2.2, tR * 1.26, tR * 1.12, 8), fid);
     /* Open white steel telecom spaceframe truss + tall central microwave mast (y = 96..118 m) */
     LMK.put(matAluLight,   cyl(tCx, tCz, 96.8, 5.8, tR * 0.72, tR * 0.68, 8), fid);
     LMK.put(matDarkCharc,  cyl(tCx, tCz, 97.6, 4.4, tR * 0.66, tR * 0.64, 8), fid);
@@ -771,12 +815,31 @@ export function initMonasParkAndBI(ctx) {
          pixelated corner quoins + chunky white stepped helmet crown + diagonal glass pyramid skylight atrium! */
   addDet('w497570489', ({ r, fid, ring, o, cx, cz, scaleR }) => {
     const H = 96;
-    /* Podium & south diagonal glass pyramid skylight atrium (clearly visible in Image 3!) */
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 0, 14.5), fid);
-    LMK.put(matSaptaGls,   ext([scaleR(ring, 0.992)], 3.2, 12.2), fid);
+    /* Podium with true recessed dark-teal ribbon glazing, crisp white spandrels, hollow parapet & recessed slate waterproof deck (zero solid white slab!) */
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.004)], -0.18, 2.4), fid);
+    LMK.put(matSaptaGls,   ext([scaleR(ring, 0.984)], 2.4, 14.1), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 2.4, 3.6), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 6.4, 7.6), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 10.4, 11.8), fid);
+    LMK.put(matBiRoof,     ext([scaleR(ring, 0.996)], 13.8, 14.42), fid);
+    const sapIn = (insetRing && insetRing(ring, 1.4)) || scaleR(ring, 0.93);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.006), sapIn.slice().reverse()], 13.8, 15.35), fid);
+    /* Rooftop garden planters & screened mechanical penthouse on west/east podium terrace */
+    for (const [dxP, dzP] of [[-18, -6], [-18, 8], [16, 16]]) {
+      LMK.put(matBiGranite, box(frame(cx + dxP, cz + dzP, 0), 0, 0, 14.42, 7.2, 0.72, 4.8), fid);
+      LMK.put(matLeafD,     box(frame(cx + dxP, cz + dzP, 0), 0, 0, 15.10, 6.2, 0.55, 3.8), fid);
+    }
+    LMK.put(matDarkCharc, box(frame(cx - 22, cz - 18, 0), 0, 0, 14.42, 10.5, 2.8, 8.2), fid);
+    LMK.put(matAluLight,  box(frame(cx - 22, cz - 18, 0), 0, 0, 17.22, 10.9, 0.25, 8.6), fid);
+    /* South diagonal glass pyramid skylight atrium with crisp aluminum structural ribs */
     const pyX = cx - 8.5, pyZ = cz + 25.0;
-    LMK.put(matWhiteClean, new THREE.BoxGeometry(26, 2.2, 26).rotateY(Math.PI * 0.25).translate(pyX, 15.6, pyZ), fid);
-    LMK.put(matBiDomeGls,  new THREE.ConeGeometry(16.8, 10.5, 4).translate(pyX, 21.8, pyZ), fid);
+    LMK.put(matBiGranite,  new THREE.BoxGeometry(26, 2.2, 26).rotateY(Math.PI * 0.25).translate(pyX, 15.4, pyZ), fid);
+    LMK.put(matBiDomeGls,  new THREE.ConeGeometry(16.8, 10.5, 4).translate(pyX, 21.6, pyZ), fid);
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI * 0.5;
+      const pts = [new THREE.Vector3(pyX + Math.cos(a) * 16.9, 16.4, pyZ + Math.sin(a) * 16.9), new THREE.Vector3(pyX, 27.0, pyZ)];
+      LMK.put(matAluLight, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 4, 0.28, 5), fid);
+    }
     /* Chamfered octagonal dark-teal curtain-wall tower on north half of footprint */
     const tCx = cx + 4.5, tCz = cz - 14.5, tR = 19.5;
     LMK.put(matSaptaGls, cyl(tCx, tCz, 14.5, H - 30.5, tR, tR, 8), fid);
@@ -791,7 +854,8 @@ export function initMonasParkAndBI(ctx) {
     /* Chunky futuristic white stepped mechanical helmet crown (y = H-16..H) */
     LMK.put(matWhiteClean, cyl(tCx, tCz, H - 16.5, 9.5, tR * 1.04, tR * 0.98, 8), fid);
     LMK.put(matSaptaGls,   cyl(tCx, tCz, H - 13.2, 2.4, tR * 1.03, tR * 1.02, 8), fid);
-    LMK.put(matWhiteClean, cyl(tCx, tCz, H - 7.0, 7.0, tR * 0.96, tR * 0.72, 8), fid);
+    LMK.put(matWhiteClean, cyl(tCx, tCz, H - 7.0, 6.2, tR * 0.96, tR * 0.74, 8), fid);
+    LMK.put(matBiRoof,     cyl(tCx, tCz, H - 0.8, 0.9, tR * 0.72, tR * 0.68, 8), fid);
     /* Tall white lattice telecom mast on roof */
     LMK.put(matAluLight, cyl(tCx - 4, tCz - 2, H, 18.0, 0.95, 0.22, 6), fid);
     /* REAL OFFICIAL Kemenparekraf Wonderful Indonesia + GD. SAPTA PESONA branding on East & South crown faces */

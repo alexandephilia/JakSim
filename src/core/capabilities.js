@@ -8,6 +8,8 @@
  * - Async non-blocking WebGPU (navigator.gpu) adapter probe (shader-f16, vendor, architecture, limits)
  */
 
+import { resolveDpr } from './dpr.js';
+
 const UA = navigator.userAgent || '';
 const PLAT = navigator.platform || '';
 const IS_IOS = /iPhone|iPad|iPod/i.test(UA) || (PLAT === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -17,10 +19,9 @@ const IS_ANDROID = /Android/i.test(UA);
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;
 const SMALL_SCREEN = Math.min(window.screen?.width || innerWidth, window.screen?.height || innerHeight) < 600;
 
-export const IS_PHONE = IS_IPHONE || (IS_ANDROID && SMALL_SCREEN) || (COARSE && SMALL_SCREEN);
-export const IS_TABLET = IS_IPAD || (IS_ANDROID && !SMALL_SCREEN);
+const IS_PHONE = IS_IPHONE || (IS_ANDROID && SMALL_SCREEN) || (COARSE && SMALL_SCREEN);
+const IS_TABLET = IS_IPAD || (IS_ANDROID && !SMALL_SCREEN);
 export const MOBILE = IS_PHONE; // Touch phone form factor (iPad Pro M-series is NOT treated as weak mobile)
-export const TOUCH_DEVICE = COARSE || IS_IOS || IS_ANDROID;
 export const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 const _qs = new URLSearchParams(location.search);
@@ -36,6 +37,7 @@ function probeWebGL2() {
   let floatLinear = false;
   let halfFloatLinear = false;
   let hasTimerQuery = false;
+  let msaaRgba8 = 0, msaaHalfFloat = 0, msaaDepth = 0;
 
   try {
     const c = document.createElement('canvas');
@@ -54,6 +56,11 @@ function probeWebGL2() {
         colorBufferHalfFloat = !!g.getExtension('EXT_color_buffer_half_float') || colorBufferFloat;
         floatLinear = !!g.getExtension('OES_texture_float_linear');
         halfFloatLinear = !!g.getExtension('OES_texture_half_float_linear') || true;
+        // Multisample support is per format: a driver may render to RGBA16F yet refuse to multisample it.
+        const samplesFor = fmt => { try { const sm = g.getInternalformatParameter(g.RENDERBUFFER, fmt, g.SAMPLES); return sm && sm.length ? Math.max(...sm) : 0; } catch (_) { return 0; } };
+        msaaRgba8 = samplesFor(g.RGBA8);
+        msaaHalfFloat = colorBufferHalfFloat ? samplesFor(g.RGBA16F) : 0;
+        msaaDepth = Math.min(samplesFor(g.DEPTH_COMPONENT24), samplesFor(g.DEPTH_COMPONENT32F));
         // Safe EXT_disjoint_timer_query_webgl2 probe (isolated so Safari/Firefox/SwiftShader never throw or abort probe)
         try {
           const tq = g.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -80,7 +87,7 @@ function probeWebGL2() {
     // Fallback to conservative probe defaults
   }
 
-  return { raw, mts, maxUnits, max3D, maxSamples, colorBufferFloat, colorBufferHalfFloat, floatLinear, halfFloatLinear, hasTimerQuery };
+  return { raw, mts, maxUnits, max3D, maxSamples, colorBufferFloat, colorBufferHalfFloat, floatLinear, halfFloatLinear, hasTimerQuery, msaaRgba8, msaaHalfFloat, msaaDepth };
 }
 
 export function detectHardware() {
@@ -191,6 +198,9 @@ export function detectHardware() {
     maxUnits: gl.maxUnits,
     max3D: gl.max3D,
     maxSamples: gl.maxSamples,
+    msaaRgba8: gl.msaaRgba8,
+    msaaHalfFloat: gl.msaaHalfFloat,
+    msaaDepth: gl.msaaDepth,
     colorBufferFloat: gl.colorBufferFloat,
     colorBufferHalfFloat: gl.colorBufferHalfFloat,
     floatLinear: gl.floatLinear,
@@ -267,14 +277,24 @@ export function createConfig(gpu) {
   const fastMobile = Boolean(mobileLite || (MOBILE && gpu.tier === 0));
 
   // Balanced Retina DPR cap: crisp desktop TAA + lean mobile fillrate (saves ~40-60% VRAM/BW on iPhone 3x & Android!)
-  const dprCap = mobileUltra
-    ? 1.00
-    : mobileLite
-      ? (gpu.isIPad ? 1.20 : (gpu.isIPhone || gpu.isMobileSim ? 1.15 : 1.05))
-      : T4(1.00, 1.15, 1.30, 1.40);
+  /* Mobile used to render 0.92 CSS px with no anti-aliasing (9% of an iPhone's pixels). Measured against a
+     native-resolution reference, resolution was the larger error and MSAA the smaller one, so capable phones now
+     render 1.1 CSS px with 4x MSAA (1.5 cost 86% more fill for a gain TAA/MSAA mostly recover) and the weakest tier
+     keeps 1.0 with 2x MSAA. pxBudget caps total device pixels so tablets, 5K/4K monitors and zoomed-out pages
+     cannot multiply fill-rate past what the tier sustains. */
+  const deskDprCap = T4(1.00, 1.05, 1.12, 1.15);
+  const dprCap = mobileUltra ? 0.95 : mobileLite ? 1.05 : MOBILE ? Math.min(1.05, deskDprCap) : deskDprCap;
+  const pxBudgetTier = mobileUltra ? 0.38e6 : (mobileLite || MOBILE) ? 0.46e6 : IS_TABLET ? 1.4e6 : T4(1.5e6, 2.0e6, 2.4e6, 2.8e6);
+  // MSAA the scene target can actually take: mobileLite caps at 2x MSAA (halves tile-memory & RGBA16F resolve spill vs 4x!).
+  const rtHalfFloat = !mobileUltra && gpu.colorBufferHalfFloat;
+  const msaaMax = Math.max(0, Math.min(rtHalfFloat ? gpu.msaaHalfFloat : gpu.msaaRgba8, gpu.msaaDepth));
+  const msaaWant = mobileLite ? (mobileUltra ? 0 : 2) : (fastMobile ? 2 : (_qs.has('notaa') ? T4(0, 2, 2, 2) : 0));
 
   const qDpr = parseFloat(_qs.get('dpr') || '0');
-  const dprMax = qDpr > 0 ? Math.min(2, qDpr) : dprCap;
+  const dprMax = qDpr > 0 ? Math.min(4, qDpr) : dprCap; // up to 4 so tests can render a supersampled reference
+  const pxBudget = qDpr > 0 ? Infinity : pxBudgetTier;
+  const dprFloor = (mobileLite || MOBILE || IS_TABLET) ? 1.0 : 0.5;
+  const qMsaa = _qs.has('msaa') ? Math.max(0, Math.min(4, parseInt(_qs.get('msaa'), 10) || 0)) : -1;
 
   const isLowRamMobile = mobileLite || gpu.isIOS || gpu.isAndroid;
 
@@ -296,12 +316,14 @@ export function createConfig(gpu) {
     cityShadow: mobileLite ? 0 : T4(1024, 1536, 2048, 2048),
     dynEvery: mobileLite ? 6 : T4(4, 3, 3, 3),
     taa: !fastMobile && !_qs.has('notaa'),
-    msaa: mobileLite ? 0 : (fastMobile ? 2 : (_qs.has('notaa') ? T4(0, 2, 2, 2) : 0)),
+    msaa: qMsaa >= 0 ? qMsaa : Math.min(msaaWant, msaaMax),
     bloomMips: mobileUltra ? 0 : (mobileLite ? 2 : T4(3, 3, 4, 4)),
     bokeh: !mobileLite,
     gtaoSamples: mobileLite ? 0 : T4(0, 4, 5, 6),
     dprMax,
-    dpr: Math.min(window.devicePixelRatio || 1, dprMax),
+    dprFloor,
+    pxBudget,
+    dpr: resolveDpr({ native: window.devicePixelRatio || 1, cssW: innerWidth, cssH: innerHeight, dprMax, dprFloor, pxBudget }),
     ao: fastMobile ? false : (gpu.tier >= 1 && !gpu.isSoftware),
     vol: fastMobile ? false : !gpu.isSoftware,
     volN: mobileLite ? 0 : T4(6, 8, 10, 12),

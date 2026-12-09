@@ -2,6 +2,11 @@
 
 All audio assets in `public/audio/` are processed excerpts of open-licensed real-world field recordings. Provenance is documented honestly: genuine Indonesian field recordings are labeled **Indonesia Verified**, East/Southeast Asian urban equivalents are labeled **Asian Regional Proxy**, and physical transport/weather equivalents recorded outside Indonesia are explicitly labeled **Global Physical Proxy** (never misrepresented as Jakarta recordings).
 
+## Jakarta KRL Physical Synthesis (Project-Owned numpy/scipy DSP)
+
+- `train_krl_roll_synth_a.mp3` & `train_krl_roll_synth_b.mp3` — **Jakarta KRL Physics Synth** — Seamless mono rolling beds (`18.0 s` & `17.8 s`, decorrelated L/R channels so Web Audio live 3D HRTF never double-processes binaural cues) extracted from the pure 8-car KRL body passby (`t = 21.15..26.85 s`) of `KRL_lewat_trackside_speaker.wav` (bogie rolling noise, traction motor hum, pantograph hiss, and ground-reflection acoustics; zero crickets/crossing bell bleed).
+- `rail_joint_krl_0..2.mp3` — **Jakarta KRL Physics Synth** — Individual synthesized steel rail-joint axle clack transients (`0.52 s` each, peak aligned at `t = 0.068 s` for `playAxleHit()`).
+
 ## Indonesia Verified Recordings
 
 - `station_pa_indo.mp3` — **Indonesia Verified** — Wikimedia Commons: *Train Announcement in Indonesia - Kereta Api Argo Muria.ogg* by Germartin1 (CC BY-SA 4.0) — https://commons.wikimedia.org/wiki/File:Train_Announcement_in_Indonesia_-_Kereta_Api_Argo_Muria.ogg

@@ -1,6 +1,9 @@
 import {
-  pickRukoBrand, pickCommercialBrand, emitRukoUnit, emitStandaloneQSR,
+  pickRukoBrand, pickCommercialBrand, emitRukoUnit, emitStandaloneQSR, emitMallMultiTenantStrip,
 } from './jakarta-retail-kits.js';
+import {
+  resolveMultiTenantHub,
+} from '../arch/realworld-registry.js';
 import {
   emitApartmentFacade, emitApartmentEntrance, emitApartmentRooftop,
 } from './jakarta-apartment-kits.js';
@@ -12,11 +15,24 @@ import {
   emitSpbuCanopyExtras, emitAutomotiveShowroom, emitShellSelectStore,
 } from './commercial-kits.js';
 import {
+  emitCivicMacro, emitCivicFacadeEdge, emitCivicEntranceAndCompound,
+} from './jakarta-civic-kits.js';
+import {
+  build3DChannelTextGeo,
+} from '../landmarks/text-3d.js';
+import { MAT_ROLE } from '../arch/material-roles.js';
+import {
   KT_SUBZONE_PROFILES,
 } from './regional-grammars/kyai-tapa-grammar.js';
 import {
   SG_SUBZONE_PROFILES,
 } from './regional-grammars/sudirman-gatsu-grammar.js';
+import {
+  getDistrictArchitectureProfile,
+} from './regional-grammars/jakarta-districts.js';
+import {
+  CIVIC_KIND, GROUP_KIND, FENCE_STYLE, FRONT_ACCESS, COMPOUND_ROLE, DISTRICT_ID_LIST, isInstitutionalCivic,
+} from './civic-taxonomy.js';
 import {
   PLINTH_EMBED_Y,
   fitBrandSign,
@@ -76,6 +92,28 @@ function resolveConcColor(r, st, hs) {
   else if (st === 2) bRgb = [0.36, 0.44, 0.52];
   else if (st === 5) bRgb = [0.58, 0.61, 0.65];
   return [Math.min(0.76, bRgb[0] * tint), Math.min(0.76, bRgb[1] * tint), Math.min(0.76, bRgb[2] * tint)];
+}
+
+function formatBuildingSignName(rawName = '') {
+  let s = String(rawName || '').trim().replace(/\s+/g, ' ').replace(/[^A-Za-z0-9 &'.-]/g, '').toUpperCase();
+  if (s.length < 3) return '';
+  if (s.length > 16) {
+    const words = s.split(' ');
+    s = words.slice(0, 2).join(' ').slice(0, 16).trim();
+  }
+  return s;
+}
+
+function emitNamedCanopy3DText(sink, ef, uCenter, yCenter, oFace, maxW, charH, rawName, rgb = [0.96, 0.96, 0.94]) {
+  const lbl = formatBuildingSignName(rawName);
+  if (!lbl || maxW < 2.2) return;
+  const [wx, wz] = ef.P(uCenter, oFace);
+  const res = build3DChannelTextGeo(lbl, wx, (ef.yBase || 0) + yCenter - charH * 0.46, wz, ef.n[0], ef.n[1], {
+    maxWidth: maxW, charH, depth: 0.085, embed: 0.055, track: 0.13,
+  });
+  if (res && res.geo) {
+    sink.emit('metal', res.geo, [wx, (ef.yBase || 0) + yCenter, wz], { rgb, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.44 });
+  }
 }
 
 /** Adapt any edge/ParcelFrame/longest object cleanly into a right-handed `EdgeFrame`. */
@@ -250,13 +288,25 @@ function emitOfficeCompoundInfrastructure({ typ, H, l, m, cw, frame, ledger, sin
  * Covers tower crowns, helipads, mall skylights, apartment wedge crowns & sky-pools, tall bulkheads,
  * major stasiun/kanopi columns, and >110m aviation masts — ALL strictly wall-aligned via `safeRoofBox`!
  */
+const _tmpMacroParcel = { civicKind: 0 };
+
 export function emitBuildingMacro(B, bld, env) {
-  const { areaR, centroid, inRing, MAST } = env;
+  const { areaR, centroid, inRing, MAST, parcelStore } = env;
   const { r, seed, mh, fac, top, typ, A, holes = [], machRing = null, machH = 0 } = B;
   const H = r.h, st = r.st, glass = st === 2;
   const hs = k => h1(seed * 13.7 + k * 3.3);
   const conc = resolveConcColor(r, st, hs);
   const add = (u, x, y, z, ang, sx, sy, sz, col) => bld.addPrim(u, x, y, z, ang, sx, sy, sz, col);
+
+  // 0) Indonesian Civic Overview Rooftop Silhouettes (Masjid domes/minarets/tajug, Gereja bell tower + cross,
+  //    Vihara crimson-gold roofs, Damkar hose towers, RSUD helipads, Pasar monitor roofs, Polri/Sekolah crowns!)
+  if (parcelStore && typ !== 'stasiun' && typ !== 'kanopi' && typ !== 'landmark' && !r.civRoof && !r.hasMeditCrown) {
+    const recM = parcelStore.readInto(r.id, _tmpMacroParcel);
+    const ckM = recM?.civicKind || 0;
+    if (isInstitutionalCivic(ckM)) {
+      emitCivicMacro({ B, bld, env, civicKind: ckM, hs, sink: makeProceduralSink(bld, 0.25) });
+    }
+  }
 
   const inSafeRoof = (x, z, pad = 0.8) => {
     if (!top) return false;
@@ -321,8 +371,9 @@ export function emitBuildingMacro(B, bld, env) {
       }
     }
 
-    // Office / hotel sculptural mechanical penthouses & twin skyline fins
-    if ((typ === 'kantor' || typ === 'hotel') && H >= 40 && At >= 180) {
+    // Context-Aware Architectural Roofscape Zoning (ZERO random grey-box scatter!):
+    // Zone A: Sculptural Tower Crown / Screened Mechanical Core + Stair Access Bulkhead
+    if ((typ === 'kantor' || typ === 'hotel' || typ === 'institusi') && H >= 40 && At >= 180) {
       const maxCW = Math.min(uLen * 0.46, 18.0), maxCD = Math.min(vLen * 0.46, 14.0);
       const pBox = pickSafeBox(maxCW, maxCD, 3.8, 3.2, true, 1.8);
       if (pBox) {
@@ -330,9 +381,17 @@ export function emitBuildingMacro(B, bld, env) {
         const pOa = -pBox.ang, pCa = Math.cos(pOa), pSa = Math.sin(pOa);
         const crCol = glass ? [0.24, 0.28, 0.34] : [0.74, 0.72, 0.67];
         const trCol = hs(164) < 0.5 ? [0.78, 0.72, 0.60] : [0.58, 0.64, 0.70];
+        // Main elevator/MEP crown + recessed acoustic louver band + roof coping cap
         add('rbox', pBox.cx, H, pBox.cz, pOa, cw, ch, cd, crCol);
-        add('rbox', pBox.cx, H + ch * 0.55, pBox.cz, pOa, cw + 0.35, ch * 0.28, cd + 0.35, DARK);
-        add('rbox', pBox.cx, H + ch, pBox.cz, pOa, cw + 0.6, 0.36, cd + 0.6, trCol);
+        add('rbox', pBox.cx, H + ch * 0.52, pBox.cz, pOa, cw + 0.32, ch * 0.30, cd + 0.32, DARK);
+        add('rbox', pBox.cx, H + ch, pBox.cz, pOa, cw + 0.55, 0.34, cd + 0.55, trCol);
+        // Paired cooling drums / packaged fan housings neatly aligned atop mechanical core
+        if (cw >= 6.5) {
+          for (const sd of [-0.26, 0.26]) {
+            const dx = pBox.cx + pCa * (sd * cw), dz = pBox.cz - pSa * (sd * cw);
+            add('tank', dx, H + ch + 0.34, dz, pOa, 1.75, 1.35, 1.75, [0.68, 0.71, 0.74]);
+          }
+        }
         if (H >= 64) {
           const finH = ch + 2.2 + hs(166) * 2.4;
           for (const sd of [-1, 1]) {
@@ -341,22 +400,46 @@ export function emitBuildingMacro(B, bld, env) {
           }
         }
       }
-      if (typ === 'hotel' && At >= 320) {
-        const pw = Math.min(10.5, uLen * 0.32), pd = Math.min(5.8, vLen * 0.26);
-        const pp = pick(168, (pw + 1.4) * 0.5, (pd + 1.4) * 0.5, true, 1.8);
+      // Zone B (Hotel Amenity): Rooftop Resort Pool Deck OR Timber Sky-Bar Pergola + Planter Strip
+      if (typ === 'hotel' && At >= 220) {
+        const pw = Math.min(11.0, uLen * 0.34), pd = Math.min(6.4, vLen * 0.28);
+        const pp = pickSafeBox(pw + 1.6, pd + 1.6, 5.2, 3.8, true, 1.8);
         if (pp) {
-          add('rbox', pp[0], H, pp[1], oa, pw + 1.4, 0.24, pd + 1.4, [0.68, 0.56, 0.42]);
-          add('rbox', pp[0], H + 0.24, pp[1], oa, pw, 0.14, pd, [0.14, 0.56, 0.74]);
+          const hOa = -pp.ang, hCa = Math.cos(hOa), hSa = Math.sin(hOa);
+          add('rbox', pp.cx, H, pp.cz, hOa, pp.pw, 0.22, pp.pd, [0.60, 0.46, 0.32]);
+          if (At >= 320 && hs(168) < 0.65) {
+            // Sky-deck swimming pool + coping border + twin deck planters
+            add('rbox', pp.cx, H + 0.22, pp.cz, hOa, pp.pw - 1.1, 0.14, pp.pd - 1.1, WHITE);
+            add('rbox', pp.cx, H + 0.26, pp.cz, hOa, pp.pw - 1.8, 0.12, pp.pd - 1.8, [0.14, 0.58, 0.76]);
+          } else {
+            // Boutique hotel rooftop pergola lounge + green planter flanks
+            add('rbox', pp.cx, H + 2.65, pp.cz, hOa, pp.pw - 0.6, 0.18, pp.pd - 0.6, [0.42, 0.28, 0.18]);
+            for (const [lu, lv] of [[-0.42, -0.38], [0.42, -0.38], [-0.42, 0.38], [0.42, 0.38]]) {
+              const lx = pp.cx + hCa * (lu * pp.pw) + hSa * (lv * pp.pd);
+              const lz = pp.cz - hSa * (lu * pp.pw) + hCa * (lv * pp.pd);
+              add('col', lx, H + 0.22, lz, 0, 0.18, 2.45, 0.18, DARK);
+            }
+          }
+          for (const sd of [-0.45, 0.45]) {
+            const gx = pp.cx + hCa * (sd * pp.pw), gz = pp.cz - hSa * (sd * pp.pw);
+            add('rbox', gx, H + 0.22, gz, hOa, 0.85, 0.55, pp.pd * 0.72, [0.22, 0.48, 0.22]);
+          }
         }
       }
-    } else if (typ === 'komersial' && H >= 12 && At >= 420) {
-      const sBox = pickSafeBox(Math.min(uLen * 0.42, 16.0), Math.min(vLen * 0.28, 8.5), 4.2, 3.0, true, 1.8);
+    } else if (typ === 'komersial' && H >= 11 && At >= 260) {
+      // Zone B (Commercial / Mall / Plaza): Multi-bay glass skylight clerestory + transverse mullion ribs
+      const sBox = pickSafeBox(Math.min(uLen * 0.46, 18.0), Math.min(vLen * 0.30, 9.5), 4.2, 3.0, true, 1.8);
       if (sBox) {
         const sw = Math.max(3.2, sBox.pw - 0.8), sd2 = Math.max(2.2, sBox.pd - 0.8);
-        const sOa = -sBox.ang;
+        const sOa = -sBox.ang, sCa = Math.cos(sOa), sSa = Math.sin(sOa);
         add('rbox', sBox.cx, H, sBox.cz, sOa, sw + 0.8, 0.55, sd2 + 0.8, WHITE);
-        add('rbox', sBox.cx, H + 0.55, sBox.cz, sOa, sw, 0.95, sd2, [0.22, 0.42, 0.58]);
-        add('rbox', sBox.cx, H + 1.50, sBox.cz, sOa, sw + 0.3, 0.18, sd2 + 0.3, [0.76, 0.78, 0.82]);
+        add('rbox', sBox.cx, H + 0.55, sBox.cz, sOa, sw, 0.92, sd2, [0.22, 0.44, 0.62]);
+        add('rbox', sBox.cx, H + 1.47, sBox.cz, sOa, sw + 0.28, 0.16, sd2 + 0.28, [0.78, 0.80, 0.84]);
+        const ribs = Math.max(2, Math.min(5, Math.floor(sw / 3.2)));
+        for (let ri = 1; ri < ribs; ri++) {
+          const du = -sw * 0.5 + (ri / ribs) * sw;
+          add('rbox', sBox.cx + sCa * du, H + 0.55, sBox.cz - sSa * du, sOa, 0.22, 0.96, sd2 + 0.12, WHITE);
+        }
       }
     }
 
@@ -364,15 +447,56 @@ export function emitBuildingMacro(B, bld, env) {
       emitApartmentRooftop({ r, H, At, top, holes, coreBox, ang, oa, ca, sa, uLen, vLen, placedHeli, pick, fitRect, claimRect, add, hs, DARK });
     }
 
-    // Major rooftop HVAC chillers on mid/high-rise buildings >= 18m (strict >= 1.8m margin!)
-    if (H >= 18 && typ !== 'kampung' && typ !== 'rumah') {
-      const nM = Math.min(3, 1 + Math.floor(At / 480));
-      for (let i = 0; i < nM; i++) {
-        const w = 2.1 + hs(30 + i) * 2.2, d = 1.6 + hs(31 + i) * 1.6, h = 1.2 + hs(32 + i) * 1.2;
-        const p = pick(20 + i * 13, w * 0.5 + 0.1, d * 0.5 + 0.1, true, 1.8);
-        if (!p) continue;
-        add('rbox', p[0], H, p[1], oa, w, h, d, [0.70, 0.72, 0.74]);
-        add('rbox', p[0], H + h * 0.55, p[1], oa, w + 0.06, h * 0.32, d * 0.86, [0.42, 0.45, 0.49]);
+    // Zone C (Mid-Rise / High-Rise Context-Aware Screened MEP Yard + Program Zone — replaces scattered random boxes!)
+    if (H >= 12 && At >= 130 && typ !== 'kampung' && typ !== 'rumah') {
+      // 1) Coherent Screened Mechanical Equipment Yard (louvered enclosure + stair bulkhead + paired chillers!)
+      const mW = Math.min(uLen * 0.36, 11.5), mD = Math.min(vLen * 0.30, 7.2);
+      const mBox = pickSafeBox(mW, mD, 3.6, 2.8, true, 1.8);
+      if (mBox) {
+        const mOa = -mBox.ang, mCa = Math.cos(mOa), mSa = Math.sin(mOa);
+        const bw = mBox.pw, bd = mBox.pd;
+        // Concrete equipment plinth pad + dark louvered perimeter screen frame
+        add('rbox', mBox.cx, H, mBox.cz, mOa, bw, 0.18, bd, [0.32, 0.34, 0.37]);
+        add('rbox', mBox.cx, H + 0.18, mBox.cz, mOa, bw - 0.25, 1.65, bd - 0.25, [0.42, 0.45, 0.49]);
+        add('rbox', mBox.cx, H + 1.83, mBox.cz, mOa, bw, 0.16, bd, [0.70, 0.72, 0.75]);
+        // Stair/elevator service access bulkhead anchored cleanly on one end of the MEP yard
+        const sx = mBox.cx - mCa * (bw * 0.30), sz = mBox.cz + mSa * (bw * 0.30);
+        add('rbox', sx, H + 0.18, sz, mOa, Math.max(2.2, bw * 0.34), 2.55, Math.max(2.0, bd * 0.72), [0.76, 0.76, 0.74]);
+        // Paired rooftop cooling fans / chillers on opposite end of the MEP yard
+        if (bw >= 5.2) {
+          const cx0 = mBox.cx + mCa * (bw * 0.26), cz0 = mBox.cz - mSa * (bw * 0.26);
+          add('tank', cx0, H + 1.85, cz0, mOa, 1.45, 1.05, 1.45, [0.64, 0.67, 0.70]);
+        }
+      }
+      // 2) Typology-Specific Secondary Program Zone (PV Solar Bank for offices/institutions, Timber Deck/Garden for mid-rise hotels!)
+      if ((typ === 'kantor' || typ === 'institusi') && At >= 220 && !placedHeli) {
+        const sW = Math.min(uLen * 0.36, 12.0), sD = Math.min(vLen * 0.24, 6.2);
+        const pvBox = pickSafeBox(sW, sD, 4.4, 2.8, true, 1.8);
+        if (pvBox) {
+          const pOa = -pvBox.ang, pCa = Math.cos(pOa), pSa = Math.sin(pOa);
+          const nRows = pvBox.pd >= 4.4 ? 2 : 1;
+          for (let ri = 0; ri < nRows; ri++) {
+            const dv = nRows === 1 ? 0 : (ri === 0 ? -pvBox.pd * 0.24 : pvBox.pd * 0.24);
+            const rx = pvBox.cx + pSa * dv, rz = pvBox.cz + pCa * dv;
+            // Silver rack rail + deep navy photovoltaic solar collector panel bank
+            add('rbox', rx, H, rz, pOa, pvBox.pw - 0.6, 0.42, 1.55, [0.66, 0.69, 0.72]);
+            add('rbox', rx, H + 0.42, rz, pOa, pvBox.pw - 0.3, 0.14, 1.85, [0.10, 0.20, 0.38]);
+          }
+        }
+      } else if (typ === 'hotel' && H < 40 && At >= 170) {
+        // Mid-rise boutique hotel rooftop timber lounge pergola + planter border (matching Wahid Hasyim / Sabang hotels!)
+        const lBox = pickSafeBox(Math.min(uLen * 0.34, 9.5), Math.min(vLen * 0.28, 5.8), 3.8, 2.8, true, 1.8);
+        if (lBox) {
+          const lOa = -lBox.ang, lCa = Math.cos(lOa), lSa = Math.sin(lOa);
+          add('rbox', lBox.cx, H, lBox.cz, lOa, lBox.pw, 0.18, lBox.pd, [0.58, 0.42, 0.28]);
+          add('rbox', lBox.cx, H + 2.45, lBox.cz, lOa, lBox.pw - 0.4, 0.14, lBox.pd - 0.4, [0.40, 0.26, 0.16]);
+          for (const [lu, lv] of [[-0.42, -0.38], [0.42, -0.38], [-0.42, 0.38], [0.42, 0.38]]) {
+            const lx = lBox.cx + lCa * (lu * lBox.pw) + lSa * (lv * lBox.pd);
+            const lz = lBox.cz - lSa * (lu * lBox.pw) + lCa * (lv * lBox.pd);
+            add('col', lx, H + 0.18, lz, 0, 0.15, 2.28, 0.15, DARK);
+          }
+          add('rbox', lBox.cx + lCa * (lBox.pw * 0.42), H + 0.18, lBox.cz - lSa * (lBox.pw * 0.42), lOa, 0.75, 0.52, lBox.pd * 0.75, [0.22, 0.48, 0.22]);
+        }
       }
     }
   }
@@ -423,7 +547,13 @@ export function emitBuildingDetail(B, bld, env) {
     : null;
   const frontEdgeIdx = frame ? frame.edgeIdx : -1;
   const secEdgeIdx = frame && frame.isCorner ? frame.sec.edgeIdx : -1;
+  const hasStreetFront = !frame || frame.trustedStreetFront !== false;
   const rClrFront = frame ? frame.frontClearM : 3.5;
+  const civicKind = frame ? (frame.civicKind || 0) : 0;
+  const effectiveName = String(r.n || r._parcelPlaceName || frame?.placeName || '').trim();
+  const isCivicKit = typ !== 'landmark' && typ !== 'stasiun' && typ !== 'kanopi' && (isInstitutionalCivic(civicKind) || civicKind === CIVIC_KIND.SPBU);
+  const resolvedDistrict = r.district || (frame && DISTRICT_ID_LIST[frame.districtId]) || 'general_urban';
+  const districtDna = getDistrictArchitectureProfile(resolvedDistrict, frame ? frame.roadClass : 1);
 
   let longest = null;
   let handledCommercialBrand = false;
@@ -450,10 +580,15 @@ export function emitBuildingDetail(B, bld, env) {
 
       const isCanonFront = isBaseRing && k === frontEdgeIdx;
       const isCornerSec = isBaseRing && k === secEdgeIdx;
-      const edgeClr = isCanonFront ? rClrFront : (isCornerSec && frame?.sec ? frame.sec.clearM : 1.8);
-      const front = typ === 'rumah'
-        ? (ground && isCanonFront)
-        : (ground && (isCanonFront || (isCornerSec && (typ === 'ruko' || typ === 'komersial'))));
+      // OSM often splits one street wall into collinear edges: the whole run gets the street-facing facade,
+      // while one-per-building pieces (entrance, canopy, sign, parcel) stay keyed to `isCanonFront`.
+      const isFrontRun = isBaseRing && !!frame && k !== frontEdgeIdx && frame.inFrontRun(k);
+      const edgeClr = (isCanonFront || isFrontRun) ? rClrFront : (isCornerSec && frame?.sec ? frame.sec.clearM : 1.8);
+      const front = !hasStreetFront
+        ? false
+        : typ === 'rumah'
+          ? (ground && isCanonFront)
+          : (ground && (isCanonFront || isFrontRun || (isCornerSec && (typ === 'ruko' || typ === 'komersial'))));
 
       if (ground && (!longest || (isCanonFront && !longest.isCanon) || (isCanonFront === longest.isCanon && l > longest.l))) {
         longest = { a, b, tx, tz, nx, nz, t: [tx, tz], n: [nx, nz], l, ang, P, at, front, isCanon: isCanonFront };
@@ -548,13 +683,21 @@ export function emitBuildingDetail(B, bld, env) {
         }
       }
 
+      if (isCivicKit) {
+        const efCivic = edgeToFrame(edgeObj, mh);
+        if (emitCivicFacadeEdge({ civicKind, at, ef: efCivic, sink, l, y0, y1, mh, H, fl, cells, rows, ww, wh, frames, conc, hs, isCanonFront })) {
+          per += l;
+          continue;
+        }
+      }
+
       switch (typ) {
         case 'ruko': {
           const regProf = r.region === 'kyai_tapa'
             ? KT_SUBZONE_PROFILES[r.subzone]
             : r.region === 'sudirman_gatsu'
               ? SG_SUBZONE_PROFILES[r.subzone]
-              : null;
+              : districtDna;
           const regionMeta = {
             region: r.region || null,
             subzone: r.subzone || null,
@@ -562,11 +705,16 @@ export function emitBuildingDetail(B, bld, env) {
             sgKit: r.sgKit || null,
             brandHint: r.brandHint || '',
             ktSide: r.ktSide || null,
-            district: r.district || 'general_urban',
+            district: resolvedDistrict,
+            roadClass: frame ? frame.roadClass : 1,
+            trustedStreetFront: hasStreetFront,
+            vehicleAccess: frame ? frame.vehicleAccess : true,
+            isCommercialStreet: frame ? frame.isCommercialStreet : false,
+            isResidentialBlock: frame ? frame.isResidentialBlock : false,
           };
           if (ground && front && l > 3.2 && y1 - y0 > 3.6) {
             if (isCanonFront && !emittedRukoParcel && frame) {
-              const rukoParcelOpts = regProf ? { ...regProf.parcel, district: r.district } : { district: r.district };
+              const rukoParcelOpts = regProf ? { ...regProf.parcel, district: resolvedDistrict } : { district: resolvedDistrict };
               emitRukoStripParcel(frame, hs, bld, rukoParcelOpts);
               emittedRukoParcel = true;
             }
@@ -574,13 +722,23 @@ export function emitBuildingDetail(B, bld, env) {
             const GF = r.grp ? r.grp.gf : Math.min(4.2, Math.max(3.4, fl + 0.4));
             const roof = Math.abs(y1 - H) < 0.01;
             const nF = Math.max(0, Math.floor((y1 - (mh + GF) - 0.3) / fl)), deep = A / l;
+            // Multi-unit RUKO_STRIP harmonic palette coherence: contiguous developer ruko blocks share one district-tuned palette!
+            const isRukoStrip = !!(frame && frame.groupKind === GROUP_KIND.RUKO_STRIP && frame.groupId > 0);
+            const distPal = districtDna.rukoPaletteIdx || [0, 1, 2, 5];
+            const stripBaseIdx = isRukoStrip ? distPal[frame.groupId % distPal.length] : -1;
             for (let i = 0; i <= nU; i++) at('box', i * uw, -0.04, mh, 0.36, y1 - mh + (roof ? 0.5 : 0), 0.34, conc);
             for (let i = 0; i < nU; i++) {
               const um = (i + 0.5) * uw, q = kk => hs(100 + i * 17 + kk), w = uw - 0.38;
-              const paint = PAINT[r.grp ? r.grp.pal[Math.floor(q(0) * 3)] : Math.floor(q(0) * PAINT.length)].map(v => v * (0.94 + 0.08 * q(60)));
+              const palIdx = r.grp
+                ? r.grp.pal[Math.floor(q(0) * 3)]
+                : isRukoStrip
+                  ? (q(0) < 0.72 ? stripBaseIdx : distPal[(frame.groupId + 1) % distPal.length])
+                  : distPal[Math.floor(q(0) * distPal.length)];
+              const paint = PAINT[palIdx % PAINT.length].map(v => v * (0.94 + 0.08 * q(60)));
               const bayMeta = regionMeta ? { ...regionMeta, brandHint: i === 0 && isCanonFront ? regionMeta.brandHint : '' } : null;
-              const brand = pickRukoBrand(i === 0 && isCanonFront ? r.n : '', q(88), r.zone, bayMeta);
-              const maxCan = Math.max(0.85, Math.min(r.region === 'kyai_tapa' ? 2.85 : 1.85, edgeClr - 0.50));
+              const brand = pickRukoBrand(i === 0 && isCanonFront ? effectiveName : '', q(88), r.zone, bayMeta);
+              const maxCanCap = r.region === 'kyai_tapa' ? 2.85 : (regProf?.canopyMaxD || 1.95);
+              const maxCan = Math.max(0.85, Math.min(maxCanCap, edgeClr - 0.50));
               emitRukoUnit({
                 at, add, P, ang, um, w, uw, mh, GF, fl, y1, nF, roof, deep,
                 rClrR: edgeClr, maxCan, brand, q, paint, conc, frameC, DARK, WHITE, WOOD,
@@ -643,9 +801,20 @@ export function emitBuildingDetail(B, bld, env) {
           }
           if (ground && front && l >= 4.0) {
             const rClr = edgeClr;
-            const maxD = Math.max(0.95, Math.min(isVilla ? 4.1 : 3.4, rClr - 0.75));
-            const hasCar = l >= (isVilla ? 8.2 : 7.0) && maxD >= 1.65;
-            const houseW = hasCar ? l * (isVilla ? 0.60 : 0.62) : l, carW = hasCar ? l - houseW : 0;
+            const availD = frame?.clearAtU
+              ? Math.min(rClr, frame.clearAtU(l * 0.12), frame.clearAtU(l * 0.5), frame.clearAtU(l * 0.88))
+              : rClr;
+            const effFenceStyle = (frame && Number.isFinite(frame.fenceStyle) && frame.fenceStyle >= 0)
+              ? frame.fenceStyle
+              : (isVilla ? FENCE_STYLE.ELITE_WALLED : FENCE_STYLE.FENCED_KOMPLEK);
+            const isOpenCluster = effFenceStyle === FENCE_STYLE.OPEN_CLUSTER;
+            const allowCar = hasStreetFront && frame?.vehicleAccess !== false && frame?.frontAccess !== FRONT_ACCESS.PED_ONLY;
+            const wantFrontFence = hasStreetFront && effFenceStyle !== FENCE_STYLE.NONE && !isOpenCluster && availD >= 1.55 && l >= 4.2 && rClr < 24;
+            const targetFenceO = wantFrontFence ? Math.min(availD - 0.32, isVilla ? 6.2 : 4.8) : 0;
+            const maxD = Math.max(0.85, Math.min(isVilla ? 4.1 : 3.4, wantFrontFence ? Math.max(0.90, targetFenceO - 0.28) : Math.max(0.95, availD - 0.38)));
+            const hasCar = allowCar && (isOpenCluster ? (l >= 5.2 && availD >= 2.2) : (l >= (isVilla ? 8.2 : 7.0) && maxD >= 1.35));
+            const carW = hasCar ? (isOpenCluster ? Math.min(5.2, Math.max(3.2, l * 0.54)) : l * (isVilla ? 0.40 : 0.38)) : 0;
+            const houseW = hasCar ? Math.max(2.0, l - carW) : l;
             const hm = houseW * 0.5;
             let pdUsed = 1.6;
             if (arch === 'kontemp') {
@@ -797,88 +966,113 @@ export function emitBuildingDetail(B, bld, env) {
             // convert the side carport bay into a grounded neighborhood Warung Sembako, Warteg Bahari, Warkop, or Laundry Rumahan!
             const isMicroDistrict = r.district === 'tomang_kemanggisan' || r.district === 'tanah_abang_kampung' || r.district === 'benhil_setiabudi' || r.region === 'kemanggisan_td';
             const houseWarungRate = (r.region === 'kemanggisan_td' && frame?.isCorner) ? 0.36
-              : (isMicroDistrict && frame?.isCorner) ? 0.28
-              : (r.region === 'kemanggisan_td' && r.subzone === 'KM-KAMPUNG-JAYA') ? 0.20
-              : (isMicroDistrict ? 0.10 : 0.04);
-            const hasHouseWarung = !isVilla && hasCar && carW >= 2.75 && rClr >= 2.25 && hs(248) < houseWarungRate;
+              : (isMicroDistrict && frame?.isCorner) ? 0.24
+              : (r.region === 'kemanggisan_td' && r.subzone === 'KM-KAMPUNG-JAYA') ? 0.18
+              : (isMicroDistrict && (frame?.roadClass || 0) >= 2 ? 0.08 : 0.0);
+            const hasHouseWarung = hasStreetFront && !isVilla && hasCar && carW >= 2.75 && rClr >= 2.25 && hs(248) < houseWarungRate;
             if (hasCar) {
               const cm = houseW + carW * 0.5;
-              const cd = Math.min(maxD, Math.min(isVilla ? 3.85 : (hasHouseWarung ? 2.55 : 3.25), Math.max(2.15, carW * 0.72)));
+              const rawCd = isOpenCluster
+                ? Math.min(4.6, availD - 0.28)
+                : Math.min(maxD, Math.min(isVilla ? 3.85 : (hasHouseWarung ? 2.55 : 3.25), Math.max(1.35, carW * 0.72)));
+              const cd = Math.max(1.30, rawCd);
               const cy = mh + Math.min(isVilla ? 3.45 : 3.00, H - 0.4);
-              cdUsed = cd;
-              if (hasHouseWarung) {
-                // Ground-floor converted neighborhood Warteg / Warung Sembako / Warkop / Laundry bay under carport canopy!
-                const wPick = hs(249);
-                const wBrandId = wPick < 0.22 ? 13 : wPick < 0.42 ? 58 : wPick < 0.60 ? 27 : wPick < 0.76 ? 60 : wPick < 0.90 ? 59 : 61;
-                const isWartegH = wBrandId === 13 || wBrandId === 58;
-                const isBaksoH = wBrandId === 61;
-                const wCanCol = wBrandId === 13 ? [0.22, 0.72, 0.16] : wBrandId === 58 ? [0.10, 0.44, 0.78] : wBrandId === 27 ? [0.84, 0.16, 0.16] : wBrandId === 59 ? [0.88, 0.58, 0.12] : [0.14, 0.42, 0.76];
-                at('carportCanopy', cm, 0, mh, carW - 0.12, cy - mh, cd, wCanCol);
-                // Mount aspect-locked 2:1 Warung/Warteg fascia sign flush onto the carport front beam!
-                const { sw, sh } = fitBrandSign(Math.min(carW - 0.36, 3.0), 0.84, 2.0);
-                at('box', cm, cd - 0.08, cy - 0.30, sw + 0.12, sh + 0.08, 0.16, wCanCol);
-                if (BRAND_SIGNS.length < 24000) {
-                  const [bx, bz] = P(cm, cd + 0.095);
-                  BRAND_SIGNS.push([bx, cy - 0.30 + (sh + 0.08) * 0.5, bz, ang, sw, sh, wBrandId]);
-                }
-                if (isWartegH || isBaksoH) {
-                  at('wartegEtalase', cm, 0.12, mh, Math.min(1.02, (carW * 0.76) / 1.86), 1.0, 1.0, [0.90, 0.89, 0.82]);
-                  if (cd >= 2.0 && (!ledger || ledger.tryReserve(cm - 0.88, cm + 0.88, cd * 0.62 - 0.42, cd * 0.62 + 0.42, 'warteg_bench', 0.08))) {
-                    const [tbX, tbZ] = P(cm, Math.min(cd - 0.42, 1.48));
-                    add('wartegBenchTable', tbX, mh, tbZ, ang, Math.min(0.95, carW * 0.25), 1, 1, wCanCol);
+              const [cpX, cpZ] = P(cm, cd * 0.5);
+              const cpRoadOk = !frame?.isSpanRoadClear || frame.isSpanRoadClear(cpX, cpZ, carW * 0.5, cd * 0.5, 0.25);
+              if (cpRoadOk) {
+                cdUsed = cd;
+                if (hasHouseWarung) {
+                  // Ground-floor converted neighborhood Warteg / Warung Sembako / Warkop / Laundry bay under carport canopy!
+                  const wPick = hs(249);
+                  const wBrandId = wPick < 0.22 ? 13 : wPick < 0.42 ? 58 : wPick < 0.60 ? 27 : wPick < 0.76 ? 60 : wPick < 0.90 ? 59 : 61;
+                  const isWartegH = wBrandId === 13 || wBrandId === 58;
+                  const isBaksoH = wBrandId === 61;
+                  const wCanCol = wBrandId === 13 ? [0.22, 0.72, 0.16] : wBrandId === 58 ? [0.10, 0.44, 0.78] : wBrandId === 27 ? [0.84, 0.16, 0.16] : wBrandId === 59 ? [0.88, 0.58, 0.12] : [0.14, 0.42, 0.76];
+                  at('carportCanopy', cm, 0, mh, carW - 0.12, cy - mh, cd, wCanCol);
+                  // Mount aspect-locked 2:1 Warung/Warteg fascia sign flush onto the carport front beam!
+                  const { sw, sh } = fitBrandSign(Math.min(carW - 0.36, 3.0), 0.84, 2.0);
+                  at('box', cm, cd - 0.08, cy - 0.30, sw + 0.12, sh + 0.08, 0.16, wCanCol);
+                  if (BRAND_SIGNS.length < 24000) {
+                    const [bx, bz] = P(cm, cd + 0.095);
+                    BRAND_SIGNS.push([bx, cy - 0.30 + (sh + 0.08) * 0.5, bz, ang, sw, sh, wBrandId]);
+                  }
+                  if (isWartegH || isBaksoH) {
+                    at('wartegEtalase', cm, 0.12, mh, Math.min(1.02, (carW * 0.76) / 1.86), 1.0, 1.0, [0.90, 0.89, 0.82]);
+                    if (cd >= 2.0 && (!ledger || ledger.tryReserve(cm - 0.88, cm + 0.88, cd * 0.62 - 0.42, cd * 0.62 + 0.42, 'warteg_bench', 0.08))) {
+                      const [tbX, tbZ] = P(cm, Math.min(cd - 0.42, 1.48));
+                      add('wartegBenchTable', tbX, mh, tbZ, ang, Math.min(0.95, carW * 0.25), 1, 1, wCanCol);
+                    }
+                  } else {
+                    at('warungSachetRack', cm, 0.12, mh, Math.min(1.0, (carW * 0.78) / 2.2), 1.0, 1.0, wCanCol);
+                    if (cd >= 1.8 && (!ledger || ledger.tryReserve(cm - 0.65, cm + 0.65, cd * 0.60 - 0.40, cd * 0.60 + 0.40, 'warung_lpg', 0.06))) {
+                      const [ax, az] = P(cm - carW * 0.24, Math.min(cd - 0.42, 1.38));
+                      add('aquaLpgStack', ax, mh, az, ang, 0.88, 0.88, 0.88, [1, 1, 1]);
+                    }
+                  }
+                  if (ledger) ledger.reserveForce(houseW + 0.05, l - 0.05, 0, cd + 0.15, 'house_warung');
+                } else if (isVilla) {
+                  const beamC = (arch === 'neoklasik' || arch === 'american') ? WHITE : MIN_GRY;
+                  at('box', cm, -0.04, cy, carW - 0.08, 0.32, cd + 0.04, beamC);
+                  at('box', cm, -0.02, cy - 0.08, carW - 0.24, 0.08, Math.max(1.2, cd - 0.12), TEAK);
+                  for (const sd of [-1, 1]) {
+                    at('box', cm + sd * (carW * 0.44), cd - 0.28, mh + PLINTH_EMBED_Y, 0.46, 0.44 - PLINTH_EMBED_Y, 0.46, STONE_D);
+                    at('box', cm + sd * (carW * 0.44), cd - 0.26, mh + 0.42, 0.34, cy - mh - 0.40, 0.34, (arch === 'neoklasik' || arch === 'american') ? WHITE : TRAV);
                   }
                 } else {
-                  at('warungSachetRack', cm, 0.12, mh, Math.min(1.0, (carW * 0.78) / 2.2), 1.0, 1.0, wCanCol);
-                  if (cd >= 1.8 && (!ledger || ledger.tryReserve(cm - 0.65, cm + 0.65, cd * 0.60 - 0.40, cd * 0.60 + 0.40, 'warung_lpg', 0.06))) {
-                    const [ax, az] = P(cm - carW * 0.24, Math.min(cd - 0.42, 1.38));
-                    add('aquaLpgStack', ax, mh, az, ang, 0.88, 0.88, 0.88, [1, 1, 1]);
-                  }
+                  const carRoofC = (arch === 'industrial' || arch === 'trop_ind' || arch === 'scandi') ? [0.36, 0.39, 0.44]
+                    : (arch === 'japandi' || arch === 'biofilik') ? [0.68, 0.54, 0.38]
+                    : arch === 'warm_min' ? [0.76, 0.70, 0.60] : [0.34, 0.40, 0.46];
+                  at('carportCanopy', cm, 0, mh, carW - 0.16, cy - mh, cd, carRoofC);
                 }
-                if (ledger) ledger.reserveForce(houseW + 0.05, l - 0.05, 0, cd + 0.15, 'house_warung');
-              } else if (isVilla) {
-                const beamC = (arch === 'neoklasik' || arch === 'american') ? WHITE : MIN_GRY;
-                at('box', cm, -0.04, cy, carW - 0.08, 0.32, cd + 0.04, beamC);
-                at('box', cm, -0.02, cy - 0.08, carW - 0.24, 0.08, Math.max(1.2, cd - 0.12), TEAK);
-                for (const sd of [-1, 1]) {
-                  at('box', cm + sd * (carW * 0.44), cd - 0.28, mh + PLINTH_EMBED_Y, 0.46, 0.44 - PLINTH_EMBED_Y, 0.46, STONE_D);
-                  at('box', cm + sd * (carW * 0.44), cd - 0.26, mh + 0.42, 0.34, cy - mh - 0.40, 0.34, (arch === 'neoklasik' || arch === 'american') ? WHITE : TRAV);
-                }
-              } else {
-                const carRoofC = (arch === 'industrial' || arch === 'trop_ind' || arch === 'scandi') ? [0.36, 0.39, 0.44]
-                  : (arch === 'japandi' || arch === 'biofilik') ? [0.68, 0.54, 0.38]
-                  : arch === 'warm_min' ? [0.76, 0.70, 0.60] : [0.34, 0.40, 0.46];
-                at('carportCanopy', cm, 0, mh, carW - 0.16, cy - mh, cd, carRoofC);
               }
             }
-            // Perimeter front boundary wall + piers
-            if (rClr < 24 && rClr > Math.max(pdUsed, cdUsed) + 2.0 && l >= 5.8) {
-              const fgO = Math.min(rClr - 1.0, Math.max(pdUsed, cdUsed) + 1.85);
-              const wWall = hasCar ? houseW - 0.35 : l * 0.62, wMid = wWall * 0.5;
-              const wallCol = (arch === 'kontemp' || arch === 'warm_min' || isVilla) ? TRAV : (arch === 'industrial' || arch === 'trop_ind') ? CONC_D : arch === 'japandi' ? OAT : WHITE;
-              const gateGrilleC = (arch === 'japandi' || arch === 'biofilik') ? CEDAR : (arch === 'american' || arch === 'neoklasik') ? WHITE : DARK;
-              if (isVilla) {
-                const wallH = 1.92;
-                at('box', wMid, fgO, mh + PLINTH_EMBED_Y, wWall, 0.38 - PLINTH_EMBED_Y, 0.28, STONE_D);
-                at('box', wMid, fgO, mh + 0.38, wWall, wallH - 0.38, 0.22, wallCol);
-                at('box', wMid, fgO, mh + wallH, wWall + 0.10, 0.11, 0.30, STONE_D);
-                at('grille', wMid, fgO + 0.10, mh + wallH + 0.10, wWall - 0.24, 0.30, 1, DARK);
-                for (const gx of [0.34, wWall + 0.16, l - 0.34]) {
-                  at('villaGatePost', gx, fgO, mh, 1.0, 1.0, 1.0, (arch === 'neoklasik' || arch === 'american') ? WHITE : TRAV);
-                }
-              } else {
-                const wallH = arch === 'kontemp' ? 1.18 : 0.92;
-                at('box', wMid, fgO, mh + PLINTH_EMBED_Y, wWall, wallH - PLINTH_EMBED_Y, 0.18, wallCol);
-                at('box', wMid, fgO, mh + wallH, wWall + 0.08, 0.09, 0.24, STONE_D);
-                at('grille', wMid, fgO + 0.09, mh + wallH + 0.08, wWall - 0.2, 0.56, 1, gateGrilleC);
-                for (const gx of [0.22, wWall + 0.12, l - 0.22]) {
-                  const pierC = (arch === 'neoklasik' || arch === 'american') ? WHITE : (arch === 'kontemp' || arch === 'warm_min') ? TRAV : STONE_D;
-                  at('box', gx, fgO - 0.05, mh + PLINTH_EMBED_Y, 0.42, wallH + 0.72 - PLINTH_EMBED_Y, 0.42, pierC);
-                  at('box', gx, fgO - 0.09, mh + wallH + 0.72, 0.5, 0.1, 0.5, STONE_D);
+            // Road-aware Front Boundary Treatment: Open-Concept Cluster Curb vs Adaptive Komplek/Elite Fence
+            let emittedFenceO = 0;
+            if (isOpenCluster && hasStreetFront && availD >= 1.4 && houseW >= 2.4) {
+              const curbO = Math.min(availD - 0.22, 4.4);
+              const [c0x, c0z] = P(0.18, curbO);
+              const [c1x, c1z] = P(houseW - 0.24, curbO);
+              if ((!frame?.isRoadClear || (frame.isRoadClear(c0x, c0z, 0.30) && frame.isRoadClear(c1x, c1z, 0.30)))) {
+                const efFront = edgeToFrame(edgeObj, mh);
+                const fu0 = efFront.uOf(0.18), fu1 = efFront.uOf(houseW - 0.24);
+                buildPerimeterWallAndDivider(sink, efFront, { u0: Math.min(fu0, fu1), u1: Math.max(fu0, fu1), o: curbO, kind: 'open_cluster_curb' });
+              }
+            } else if (wantFrontFence && targetFenceO >= 1.22) {
+              const fgO = targetFenceO;
+              const [fLx, fLz] = P(0.25, fgO);
+              const [fMx, fMz] = P(l * 0.5, fgO);
+              const [fRx, fRz] = P(l - 0.25, fgO);
+              const fenceRoadOk = !frame?.isRoadClear || (frame.isRoadClear(fLx, fLz, 0.30) && frame.isRoadClear(fMx, fMz, 0.30) && frame.isRoadClear(fRx, fRz, 0.30));
+              if (fenceRoadOk) {
+                emittedFenceO = fgO;
+                const wWall = hasCar ? Math.max(1.2, houseW - 0.35) : (!allowCar ? Math.max(1.2, l - 1.35) : l * 0.62);
+                const wMid = wWall * 0.5;
+                const wallCol = (arch === 'kontemp' || arch === 'warm_min' || isVilla) ? TRAV : (arch === 'industrial' || arch === 'trop_ind') ? CONC_D : arch === 'japandi' ? OAT : WHITE;
+                const gateGrilleC = (arch === 'japandi' || arch === 'biofilik') ? CEDAR : (arch === 'american' || arch === 'neoklasik') ? WHITE : DARK;
+                if (isVilla || effFenceStyle === FENCE_STYLE.ELITE_WALLED) {
+                  const wallH = 1.92;
+                  at('box', wMid, fgO, mh + PLINTH_EMBED_Y, wWall, 0.38 - PLINTH_EMBED_Y, 0.28, STONE_D);
+                  at('box', wMid, fgO, mh + 0.38, wWall, wallH - 0.38, 0.22, wallCol);
+                  at('box', wMid, fgO, mh + wallH, wWall + 0.10, 0.11, 0.30, STONE_D);
+                  at('grille', wMid, fgO + 0.10, mh + wallH + 0.10, Math.max(0.6, wWall - 0.24), 0.30, 1, DARK);
+                  for (const gx of [0.34, wWall + 0.16, l - 0.34]) {
+                    at('villaGatePost', gx, fgO, mh, 1.0, 1.0, 1.0, (arch === 'neoklasik' || arch === 'american') ? WHITE : TRAV);
+                  }
+                } else {
+                  const wallH = arch === 'kontemp' ? 1.18 : 0.92;
+                  at('box', wMid, fgO, mh + PLINTH_EMBED_Y, wWall, wallH - PLINTH_EMBED_Y, 0.18, wallCol);
+                  at('box', wMid, fgO, mh + wallH, wWall + 0.08, 0.09, 0.24, STONE_D);
+                  at('grille', wMid, fgO + 0.09, mh + wallH + 0.08, Math.max(0.6, wWall - 0.2), 0.56, 1, gateGrilleC);
+                  for (const gx of [0.22, wWall + 0.12, l - 0.22]) {
+                    const pierC = (arch === 'neoklasik' || arch === 'american') ? WHITE : (arch === 'kontemp' || arch === 'warm_min') ? TRAV : STONE_D;
+                    at('box', gx, fgO - 0.05, mh + PLINTH_EMBED_Y, 0.42, wallH + 0.72 - PLINTH_EMBED_Y, 0.42, pierC);
+                    at('box', gx, fgO - 0.09, mh + wallH + 0.72, 0.5, 0.1, 0.5, STONE_D);
+                  }
                 }
               }
             }
             if (isCanonFront && !emittedHouseParcel && frame) {
-              emitHouseParcel(frame, { isKampung: false, resTier, arch, hasCar: hasCar && !hasHouseWarung, houseW, carW, pdUsed, cdUsed, hs, DARK, WHITE }, bld);
+              emitHouseParcel(frame, { isKampung: false, resTier, arch, hasCar: hasCar && !hasHouseWarung, houseW, carW, pdUsed, cdUsed, hs, DARK, WHITE, fenceO: emittedFenceO }, bld);
               emittedHouseParcel = true;
             }
             // 2nd Floor iconic residential articulation (embedded `-0.04 m` + cheek frame returns!)
@@ -918,20 +1112,46 @@ export function emitBuildingDetail(B, bld, env) {
               }
             }
           } else {
+            const isPartyEdge = !!(isBaseRing && frame?.partyWallMask && k < 16 && ((frame.partyWallMask >>> k) & 1));
+            if (isPartyEdge) break;
             const sideCol = /tropis_mod|industrial|trop_ind|scandi/.test(arch) ? MIN_GRY : arch === 'warm_min' ? SAND : WHITE;
             for (const [u, ci] of cells) for (const [yc, j] of rows) {
-              if ((ci + j) % 2 === 0) at('box', u, -0.04, yc + wh / 2 + 0.14, ww + 0.35, 0.1, 0.40, sideCol);
+              if ((ci + j) % 2 === 0 || isCornerSec) at('box', u, -0.04, yc + wh / 2 + 0.14, ww + 0.35, 0.1, 0.40, sideCol);
             }
-            if (rows.length && hs(19) < 0.45) at('ac', l * 0.25, -0.02, rows[0][0] - wh / 2 - 0.12, 1, 1, 1, WHITE);
+            /* Dual-frontage corner house articulation on secondary street face (plinth return, corner door/gate, balcony!) */
+            if (isCornerSec && ground && l >= 4.0) {
+              at('box', l * 0.5, -0.04, mh + 2.48, l * 0.92, 0.14, 0.44, sideCol);
+              if (edgeClr >= 1.35) {
+                at('box', l * 0.30, -0.02, mh + 0.20, 0.92, 2.04, 0.10, dCol);
+                at('win', l * 0.68, -0.01, mh + 1.02, Math.min(1.4, l * 0.24), 1.15, 1, fCol);
+              }
+              if (H >= 5.2 && l >= 5.4 && edgeClr >= 1.55) {
+                at('balc', l * 0.5, -0.04, mh + 3.2, Math.min(3.2, l * 0.48), 0.95, 0.72, isDarkFrame ? DARK : WHITE);
+              }
+            }
+            if (rows.length && hs(19) < 0.45 && (!isCornerSec || frame?.rear?.edgeIdx === k)) {
+              at('ac', l * 0.25, -0.02, rows[0][0] - wh / 2 - 0.12, 1, 1, 1, WHITE);
+            }
           }
           break;
         }
         case 'kampung': {
-          const DAMP = [0.38, 0.39, 0.40], RUST_Z = [0.54, 0.48, 0.44], TARP_B = [0.10, 0.36, 0.74], TARP_O = [0.88, 0.44, 0.12];
-          if (!ground || (!isCanonFront && !isCornerSec)) break;
+          const DAMP = [0.38, 0.39, 0.40], RUST_Z = [0.54, 0.48, 0.44], SLATE_A = [0.26, 0.30, 0.35], TARP_N = [0.16, 0.32, 0.50], TARP_T = [0.64, 0.34, 0.22], TARP_F = [0.18, 0.36, 0.25];
+          const isRearKamp = isBaseRing && frame?.rear && k === frame.rear.edgeIdx && frame.rear.clearM >= 1.15;
+          if (!ground || (!isCanonFront && !isCornerSec && !isRearKamp)) break;
+          /* Rear service alley elevation: utilitarian service door, high vent window & wall-mounted AC (not blank, not fake front awning!) */
+          if (isRearKamp && !isCanonFront && !isCornerSec) {
+            at('box', l / 2, -0.04, mh, l + 0.06, 0.36, 0.10, DAMP);
+            if (l >= 3.2) {
+              at('box', l * 0.32, -0.02, mh + 0.16, 0.78, 1.88, 0.08, DARK);
+              at('win', l * 0.72, -0.01, mh + 1.55, Math.min(0.95, l * 0.22), 0.62, 1, DARK);
+              if (hs(219) < 0.52) at('ac', l * 0.72, -0.02, mh + 2.32, 1, 1, 1, WHITE);
+            }
+            break;
+          }
           at('box', l / 2, -0.04, mh, l + 0.08, 0.46, 0.14, DAMP);
           if (Math.abs(y1 - H) < 0.01) at('corn', l / 2, -0.02, y1 - 0.14, l + 0.14, 0.48, 0.48, r.slum ? RUST_Z : WHITE);
-          if (isCanonFront && l > 2.4) {
+          if (isCanonFront && hasStreetFront && l > 2.4) {
             if (!emittedHouseParcel && frame) {
               emitHouseParcel(frame, { isKampung: true, resTier: 'kampung_gang', hs, DARK, WHITE }, bld);
               emittedHouseParcel = true;
@@ -940,22 +1160,32 @@ export function emitBuildingDetail(B, bld, env) {
             const nD = Math.max(1, Math.round(l / 4.4)), dw = l / nD;
             const isKtKos = (r.region === 'kyai_tapa' && (r.ktResidential === 'tawakal_kos' || r.subzone === 'KT-2' || r.subzone === 'KT-3'))
               || (r.region === 'kemanggisan_td' && (r.subzone === 'TD-KAMPUNG' || r.subzone === 'KM-KAMPUNG-JAYA'));
-            const warungChance = (isKtKos && frame?.isCorner) ? 0.46 : (r.region === 'kemanggisan_td' ? 0.34 : (r.slum ? 0.34 : 0.24));
-            const isWarung = hs(204) < warungChance && rClrK > 1.28;
-            const kAwnC = isWarung ? (hs(205) < 0.36 ? TARP_B : hs(205) < 0.68 ? TARP_O : hs(205) < 0.86 ? [0.18, 0.64, 0.22] : [0.80, 0.16, 0.16])
-              : (hs(205) < 0.52 ? ZINC : hs(205) < 0.72 ? RUST_Z : hs(205) < 0.88 ? TARP_B : AWNC[Math.floor(hs(206) * AWNC.length)]);
+            /* Legal/actual frontage hierarchy: warung storefronts belong primarily on corner sites or collector/residential streets,
+               NOT stamped onto quiet dead-end / rail-edge residential walls! */
+            const baseWarung = frame?.isCorner ? 0.34 : ((frame?.roadClass || 1) >= 2 ? 0.22 : 0.11);
+            const warungChance = (isKtKos && frame?.isCorner) ? 0.44 : baseWarung;
+            const isWarung = hs(204) < warungChance && rClrK > 1.45;
+            /* Authentic muted Jakarta zinc / weathered rust / slate-steel / muted canvas palette (ZERO cartoon neon-green awnings!) */
+            const kAwnC = isWarung
+              ? (hs(205) < 0.36 ? TARP_N : hs(205) < 0.68 ? TARP_T : hs(205) < 0.88 ? TARP_F : [0.58, 0.22, 0.20])
+              : (hs(205) < 0.48 ? ZINC : hs(205) < 0.72 ? RUST_Z : hs(205) < 0.88 ? SLATE_A : TARP_N);
             const kPostC = hs(207) < 0.55 ? DARK : ZINC;
-            const hasTeras = isWarung || hs(208) < 0.84, td = Math.min(Math.max(0.85, rClrK - 0.35), isWarung ? 1.85 : (1.25 + hs(209) * 0.55));
+            /* Varied architectural frontages: ~42% get projecting teras/spandek canopy, ~58% get crisp overhanging concrete rain hoods! */
+            const hasTeras = isWarung || (rClrK >= 1.45 && hs(208) < 0.42);
+            const td = Math.min(Math.max(0.85, rClrK - 0.38), isWarung ? 1.75 : (1.12 + hs(209) * 0.48));
             if (hasTeras && td >= 0.85) {
-              if (!isWarung && hs(210) < 0.52) {
-                at('spandekCanopy', l / 2, 0.0, mh + 2.48, l * 0.96, 1.0, td, kAwnC);
+              if (!isWarung || hs(210) < 0.62) {
+                at('spandekCanopy', l / 2, 0.0, mh + 2.48, l * 0.94, 1.0, td, kAwnC);
               } else {
-                at('awn', l / 2, -0.02, mh + 2.48, l * 0.96, 1, td, kAwnC);
+                at('awn', l / 2, -0.02, mh + 2.48, l * 0.94, 1, td, kAwnC);
               }
               // Grounded steel pipe posts embedded `-0.15 m` into ground and meeting canopy underside at `mh + 2.42`!
               for (let i = 0; i <= nD; i++) {
                 at('col', Math.max(0.16, Math.min(l - 0.16, i * dw)), td * 0.88, mh + PLINTH_EMBED_Y, 0.09, 2.42 - PLINTH_EMBED_Y, 0.09, kPostC);
               }
+            } else {
+              /* Crisp concrete architectural sun-hood (`topi-topi beton`) instead of repetitive protruding tarps */
+              at('box', l / 2, -0.04, mh + 2.38, l * 0.92, 0.14, 0.48, hs(210) < 0.5 ? WHITE : conc);
             }
             if (isWarung) {
               // Authentic multi-archetype Jakarta kampung Warteg / Warung Sembako / Warung Madura / Warkop / Bakso / Konter Pulsa!
@@ -1023,11 +1253,25 @@ export function emitBuildingDetail(B, bld, env) {
             }
             break;
           }
-          if (isCornerSec && l > 3.2) {
-            const nS = Math.min(2, Math.max(1, Math.floor(l / 4.8)));
+          if (isCornerSec && l > 3.0) {
+            /* Proven Dual-Frontage Corner Articulation: secondary street elevation gets real concrete sun-hoods,
+               side threshold door/windows with steel security grilles, optional wrapped corner spandek return, & 2F window! */
+            const nS = Math.min(3, Math.max(1, Math.floor(l / 3.8)));
+            const secW = l / nS;
+            at('box', l * 0.5, -0.04, mh + 2.34, l * 0.94, 0.14, 0.44, WHITE);
             for (let i = 0; i < nS; i++) {
-              const ux = (i + 0.5) * (l / nS);
-              at('win', ux, -0.01, mh + 1.0, Math.min(1.08, l * 0.26), 0.95, 1, WOOD);
+              const ux = (i + 0.5) * secW;
+              if (i === 0 && l >= 4.8 && edgeClr >= 1.25) {
+                at('floodStep', ux, 0.0, mh, 1.02, 0.72, 0.72, [1, 1, 1]);
+                at('box', ux, -0.02, mh + 0.18, 0.82, 1.94, 0.10, DOORC[Math.floor(hs(221 + i) * DOORC.length)]);
+              } else {
+                at('win', ux, -0.01, mh + 1.0, Math.min(1.16, secW * 0.34), 0.98, 1, WOOD);
+                at('grille', ux, 0.08, mh + 1.0, Math.min(1.20, secW * 0.36), 0.98, 1, DARK);
+              }
+            }
+            if (H >= 5.2 && l >= 4.2) {
+              at('win', l * 0.5, -0.01, mh + 3.85, Math.min(1.35, l * 0.28), 1.05, 1, WOOD);
+              at('box', l * 0.5, -0.04, mh + 4.98, Math.min(1.65, l * 0.34), 0.12, 0.38, WHITE);
             }
           }
           break;
@@ -1061,10 +1305,13 @@ export function emitBuildingDetail(B, bld, env) {
         }
         case 'kantor': {
           const officeIdiom = hs(12);
-          const sgOfficeStyle = r.region === 'sudirman_gatsu' ? SG_SUBZONE_PROFILES[r.subzone]?.officeStyle : null;
-          const isMinistryFins = sgOfficeStyle === 'ministry_fins';
-          const isSudCurtain = sgOfficeStyle === 'sudirman_curtain';
-          const metalTrim = isMinistryFins ? [0.84, 0.82, 0.78]
+          const sgOfficeStyle = r.region === 'sudirman_gatsu'
+            ? SG_SUBZONE_PROFILES[r.subzone]?.officeStyle
+            : districtDna.officeStyle;
+          const isMinistryFins = sgOfficeStyle === 'ministry_fins' || sgOfficeStyle === 'heritage_stone';
+          const isSudCurtain = sgOfficeStyle === 'sudirman_curtain' || sgOfficeStyle === 'modern_minimal';
+          const metalTrim = sgOfficeStyle === 'art_deco_trim' ? [0.80, 0.72, 0.56]
+            : isMinistryFins ? [0.84, 0.82, 0.78]
             : isSudCurtain ? (officeIdiom < 0.5 ? [0.72, 0.76, 0.82] : [0.76, 0.72, 0.64])
             : (officeIdiom < 0.34 ? [0.68, 0.71, 0.76] : officeIdiom < 0.68 ? [0.74, 0.68, 0.58] : DARK);
           if (glass && !isMinistryFins) {
@@ -1099,7 +1346,7 @@ export function emitBuildingDetail(B, bld, env) {
             ? KT_SUBZONE_PROFILES[r.subzone]
             : r.region === 'sudirman_gatsu'
               ? SG_SUBZONE_PROFILES[r.subzone]
-              : null;
+              : districtDna;
           const regionMetaC = {
             region: r.region || null,
             subzone: r.subzone || null,
@@ -1107,10 +1354,39 @@ export function emitBuildingDetail(B, bld, env) {
             sgKit: r.sgKit || null,
             brandHint: r.brandHint || '',
             ktSide: r.ktSide || null,
-            district: r.district || 'general_urban',
+            district: resolvedDistrict,
+            roadClass: frame ? frame.roadClass : 1,
+            trustedStreetFront: hasStreetFront,
+            vehicleAccess: frame ? frame.vehicleAccess : true,
+            isCommercialStreet: frame ? frame.isCommercialStreet : false,
+            isResidentialBlock: frame ? frame.isResidentialBlock : false,
           };
-          if (ground && mh < 0.5 && isCanonFront && !handledCommercialBrand && frame) {
-            const brand = pickCommercialBrand(r.n, hs(188), l, H, A, mh, r.t, regionMetaC);
+          if (ground && mh < 0.5 && isCanonFront && hasStreetFront && !handledCommercialBrand && frame) {
+            // 1) Multi-Tenant Mall / Plaza Podium Storefront Strip + Cinema XXI / CGV / Cinepolis Marquee
+            const mallHub = (l >= 14.0 && H >= 6.5 && !r.lm)
+              ? resolveMultiTenantHub(effectiveName, {
+                  isLargeMallHint: (A >= 1400 || (r._parcelPlaceDensity || 0) >= 2) && H >= 8.0 && l >= 18.0,
+                  district: resolvedDistrict,
+                  hash01: hs(213),
+                })
+              : null;
+            if (mallHub && emitMallMultiTenantStrip({
+              hub: mallHub, at, add, P, ang, l, mh, y0, y1, H, rClrR: edgeClr,
+              DARK, WHITE, BRAND_SIGNS, frame, bld, hs,
+            })) {
+              emitCommercialParcel(frame, {
+                hs, brand: null, brandCol: [0.16, 0.20, 0.26], accentCol: WHITE,
+                surfaceTile: 3, doorU: l * 0.5,
+                wantPylon: false, wantBollards: true, wantCones: false,
+                wantParkingGate: l >= 16.0 && frame.frontClearM >= 5.0 && (!ledger || !ledger.hasKind('parking_gate')),
+                curbStyle: regProfC?.parcel?.curbStyle || 'bw',
+                maxDepth: 10.5,
+              }, bld);
+              handledCommercialBrand = true;
+              emittedCommercialCanopy = true;
+              break;
+            }
+            const brand = pickCommercialBrand(effectiveName, hs(188), l, H, A, mh, r.t, regionMetaC);
             if (brand) {
               if (brand.kit === 'automotive_showroom' || r.ktKit === 'automotive_showroom') {
                 emitAutomotiveShowroom({ frame, at, P, ang, l, mh, y1, brand, hs, bld });
@@ -1175,7 +1451,7 @@ export function emitBuildingDetail(B, bld, env) {
             }
           }
           // Non-chain / larger commercial mall or showroom facade: mount 2.00:1 lightbox FLUSH onto anchored canopy fascia or wall (ZERO floating, ZERO stretching!)
-          const cBr = (ground && mh < 0.5 && isCanonFront && !handledCommercialBrand && l >= 4.5 && H <= 18) ? pickRukoBrand(r.n, hs(88) * 1.2, r.zone, regionMetaC) : null;
+          const cBr = (ground && mh < 0.5 && isCanonFront && hasStreetFront && !handledCommercialBrand && l >= 4.5 && H <= 18) ? pickRukoBrand(effectiveName, hs(88) * 1.2, r.zone, regionMetaC) : null;
           if (cBr) {
             if (edgeClr >= 1.35 && (!ledger || !ledger.hasKind('canopy'))) {
               const canD = Math.min(2.6, Math.max(1.05, edgeClr - 0.65));
@@ -1212,7 +1488,7 @@ export function emitBuildingDetail(B, bld, env) {
               BRAND_SIGNS.push([bx, cyC + (sh + 0.12) * 0.5, bz, ang, sw, sh, cBr.id]);
             }
           }
-          if (ground && mh < 0.5 && isCanonFront && !handledCommercialBrand && frame && frame.frontClearM >= 2.2) {
+          if (ground && mh < 0.5 && isCanonFront && hasStreetFront && !handledCommercialBrand && frame && frame.frontClearM >= 2.2) {
             emitCommercialParcel(frame, {
               hs, brand: cBr, brandCol: cBr ? cBr.c1 : signC, accentCol: WHITE, surfaceTile: regProfC?.parcel?.surfaceTile ?? (H >= 12 ? 1 : 0),
               doorU: l * 0.5,
@@ -1252,12 +1528,15 @@ export function emitBuildingDetail(B, bld, env) {
 
   // Ground-level canonical entrance canopies, porte-cocheres & living compound security/parking infrastructure
   // (Executed BEFORE emitBuildingPerimeterDressing so priority structures reserve `frame.ledger` slots first!)
-  if (longest && mh < 0.5) {
+  const isSecondaryWing = frame && frame.compoundRole === COMPOUND_ROLE.SECONDARY_WING;
+  if (longest && mh < 0.5 && hasStreetFront) {
     const { l, at, P, ang } = longest, m = l / 2;
     const efFront = edgeToFrame(frame || longest, mh);
     const activeLedger = ledger || new ParcelOccupancyLedger(l, rClrFront);
 
-    if (typ === 'hotel' && l > 14) {
+    if (isCivicKit && frame) {
+      emitCivicEntranceAndCompound({ B, civicKind, effectiveName, frame, efFront, ledger: activeLedger, sink, bld, ctx, hs, BRAND_SIGNS });
+    } else if (typ === 'hotel' && l > 14 && !isSecondaryWing) {
       const hW = Math.min(16, l * 0.5), hD = Math.min(6.4, Math.max(2.6, rClrFront - 1.0));
       activeLedger.reserveForce(m - hW * 0.52, m + hW * 0.52, 0, hD + 0.5, 'canopy');
       activeLedger.reserveForce(m - Math.max(3.2, hW * 0.35), m + Math.max(3.2, hW * 0.35), 0, Math.max(hD + 0.8, rClrFront - 0.5), 'entry_corridor');
@@ -1274,12 +1553,13 @@ export function emitBuildingDetail(B, bld, env) {
         plinthCol: [0.34, 0.35, 0.38],
         minZ: 0.45,
       });
-      if (frame && frame.frontClearM >= 5.5) {
+      if (effectiveName) emitNamedCanopy3DText(sink, efFront, efFront.uOf(m), 4.42 + 0.27, hD, hW - 1.2, 0.34, effectiveName, [0.92, 0.80, 0.42]);
+      if (frame && frame.frontClearM >= 5.5 && frame.vehicleAccess !== false) {
         emitOfficeCompoundInfrastructure({ typ, H, l, m, cw: hW, frame, ledger: activeLedger, sink, ef: efFront, ctx, hs });
       }
     } else if (typ === 'apartemen' && l > 9) {
       emitApartmentEntrance({ r, H, mh, longest, hs, roadNear, add, DARK, WHITE, frame, bld, ctx });
-    } else if (typ === 'kantor' && l > 10) {
+    } else if (typ === 'kantor' && l > 10 && !isSecondaryWing) {
       const kW = Math.min(14, l * 0.5), cD = Math.min(4.2, Math.max(1.8, rClrFront - 1.0));
       activeLedger.reserveForce(m - kW * 0.52, m + kW * 0.52, 0, cD + 0.5, 'canopy');
       activeLedger.reserveForce(m - Math.max(3.0, kW * 0.34), m + Math.max(3.0, kW * 0.34), 0, Math.max(cD + 0.8, rClrFront - 0.5), 'entry_corridor');
@@ -1296,6 +1576,7 @@ export function emitBuildingDetail(B, bld, env) {
         plinthCol: [0.32, 0.34, 0.37],
         minZ: 0.45,
       });
+      if (effectiveName) emitNamedCanopy3DText(sink, efFront, efFront.uOf(m), 4.18 + 0.23, cD, kW - 1.0, 0.30, effectiveName, glass ? [0.96, 0.96, 0.95] : [0.22, 0.24, 0.28]);
       if (rClrFront > 3.2) {
         const potO = Math.min(2.6, rClrFront - 1.0);
         for (const s of [-1, 1]) {
@@ -1334,7 +1615,18 @@ export function emitBuildingDetail(B, bld, env) {
           minZ: 0.50,
         });
       }
-      if (H > 18) at('box', m, -0.04, Math.min(H - 3.5, mh + 7), Math.min(l * 0.55, 18), 2.6, 0.42, signC);
+      if (H > 18) {
+        // Framed architectural podium fascia band + REAL 3D channel letters when OSM building is named!
+        const fW = Math.min(l * 0.52, 16.5);
+        const fY = Math.min(H - 3.6, mh + 6.8);
+        at('box', m, -0.02, fY, fW, 2.20, 0.22, [0.16, 0.18, 0.21]);
+        at('box', m,  0.10, fY, fW - 0.50, 1.72, 0.10, signC);
+        at('box', m,  0.14, fY + 1.06, fW + 0.16, 0.14, 0.28, conc);
+        at('box', m,  0.14, fY - 1.06, fW + 0.16, 0.14, 0.28, conc);
+        at('box', m - fW * 0.5, 0.12, fY, 0.18, 2.26, 0.28, conc);
+        at('box', m + fW * 0.5, 0.12, fY, 0.18, 2.26, 0.28, conc);
+        if (r.n) emitNamedCanopy3DText(sink, efFront, efFront.uOf(m), fY + 1.10, 0.22, fW - 1.4, 0.82, r.n, [0.98, 0.98, 0.96]);
+      }
       if (frame && frame.frontClearM >= 5.5 && l >= 16) {
         activeLedger.reserveForce(m - Math.max(3.0, comW * 0.34), m + Math.max(3.0, comW * 0.34), 0, Math.max(comD + 0.8, rClrFront - 0.5), 'entry_corridor');
         emitOfficeCompoundInfrastructure({ typ, H, l, m, cw: comW, frame, ledger: activeLedger, sink, ef: efFront, ctx, hs });

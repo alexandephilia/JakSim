@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyMonasParkPlan } from '../world/landmarks/monas-park-plan.js';
 
 async function fetchOsmOffThread(url, skipWorkerClone = false) {
   if (!skipWorkerClone && typeof Worker !== 'undefined') {
@@ -45,8 +46,13 @@ export async function initOsmData(ctx) {
   await tick0();
 
   const dataUrl = new URL('/data/jakpus.json.gz', window.location.href).href;
+  const gapfillUrl = new URL('/data/overture-gapfill.json.gz', window.location.href).href;
   // On mobileLite, decode directly on main thread to avoid 2x structured-clone RAM spike (~380 MB -> ~190 MB)!
-  let RAW = await fetchOsmOffThread(dataUrl, !!CFG.mobileLite);
+  const [rawMain, gapfillData] = await Promise.all([
+    fetchOsmOffThread(dataUrl, !!CFG.mobileLite),
+    fetchOsmOffThread(gapfillUrl, !!CFG.mobileLite).catch(() => null),
+  ]);
+  let RAW = rawMain;
   const META = RAW[0];
   const [LON0, LAT0, KX, KZ] = META.o, Qd = META.q;
   const toLL = (x, z) => [x / KX + LON0, -z / KZ + LAT0];
@@ -225,6 +231,23 @@ function loop(){if(!on)return;const t=performance.now()/1000;
     const DROP_R = new Set(['w31297173']);
     REC.r = REC.r.filter(r => !DROP_R.has(r.id));
   }
+
+  // Merge non-overlapping Overture Maps real-world building gap-fill sidecar (Google Open Buildings + Microsoft ML + newer OSM)
+  if (Array.isArray(gapfillData?.buildings) && gapfillData.buildings.length) {
+    const existingIds = new Set();
+    for (let i = 0; i < REC.b.length; i++) existingIds.add(REC.b[i].id);
+    let added = 0;
+    for (let i = 0; i < gapfillData.buildings.length; i++) {
+      const gb = gapfillData.buildings[i];
+      if (!gb || !gb.id || existingIds.has(gb.id)) continue;
+      existingIds.add(gb.id);
+      REC.b.push(gb);
+      added++;
+    }
+    window.__overtureGapfill = { count: added, meta: gapfillData.meta || null };
+  }
+
+  applyMonasParkPlan(REC, Qd);
 
   $('#sub').textContent = 'Jakarta ⁕ Diorama 3D';
   if ($('#osmts')) {

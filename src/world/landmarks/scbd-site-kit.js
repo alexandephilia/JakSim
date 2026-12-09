@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLINTH_EMBED_Y } from '../arch/tectonic-kernel.js';
 import { mkCutoutWordmarkMat, mountLogoOnFrame } from './official-logos.js';
+import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 
 /**
  * SCBD 5-Pillar Regional Site & Environment Support Kit + 5-Stratum GPU-Instanced Tropical Softscape:
@@ -21,15 +22,39 @@ import { mkCutoutWordmarkMat, mountLogoOnFrame } from './official-logos.js';
  *   Sequis, The Energy, Fairgrounds / ZORA, Bundaran SCBD, GrandLucky, District 8, ASHTA & Office 8!
  */
 export function initScbdSiteKit(ctx, H) {
-  const { frame } = ctx.LK;
+  const { frame, hollowParapet, edges } = ctx.LK;
   const {
-    ATLAS_N = 10, CELL = 256, LMK, OCC = [], ROADS = [], addFeat, archSolidPBR,
-    box, colorize, cyl, inRing, leafAtlas, patch, rep, renderer, scene,
+    LMK, OCC = [], ROADS = [], REC = {}, addFeat, archSolidPBR,
+    box, colorize, cyl, ext, inRing, patch, pts2, rep, scene,
   } = ctx;
   const {
-    matScbdDark, matScbdWhite, matScbdCream, matScbdSilver, matBlackGranite,
-    putFrame3DText, mat3DWhite,
+    insetRing, matScbdDark, matScbdWhite, matScbdCream, matScbdSilver, matBlackGranite, matGreenTer,
+    putFrame3DText, mat3DWhite, mat3DGold,
   } = H;
+  const scbdSiteProps = createJakartaUrbanProps(ctx);
+
+  /* SUPPRESS ALL RANDOM STAGE-0 WILD TREE CONFETTI ACROSS SCBD CORE & ROGUE GENERIC PROPS IN CURATED PLAZAS! */
+  ctx.CUSTOM_NO_TREE_RECTS = (ctx.CUSTOM_NO_TREE_RECTS || []).concat([
+    [-2535, -1555, 4415, 5195], // Entire SCBD core + East SCBD Lot 23, Elysee & Taman Widya Chandra (zero stray Stage-0 trees inside parking lots!)
+  ]);
+  ctx.CUSTOM_STERILE_RECTS = (ctx.CUSTOM_STERILE_RECTS || []).concat([
+    [-2166, -2002, 4958, 5106], // Lot 17 North & South Mobility & Parking Hub
+    [-1986, -1950, 5090, 5134], // 18 Parc Place Teardrop Roundabout
+    [-2326, -2278, 4848, 4896], // District 8 Treasury/Langham Central Roundabout Plaza
+    [-1700, -1626, 4584, 4708], // Lot 23 Surface Parking
+  ]);
+  ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
+  const pushStage1Tree = (x, z, species = 'ketapang_tier', sc = 0.96, minDist = 7.2, { roadPad = 2.2, bldPad = 2.5, skipGuard = false, yBase = 0.08 } = {}) => {
+    if (!skipGuard) {
+      if (hitsDrive(x, z, roadPad) || inBld(x, z, bldPad) || inParkingPoly(x, z, 1.8)) return false;
+      if (!treeHash.tryInsert(x, z, minDist)) return false;
+    }
+    const r = h01(x, z, 77);
+    const entry = [x, z, species, sc * (0.90 + r * 0.18), r * 6.28, 3];
+    if (yBase > 1.0) entry.push(yBase);
+    ctx.state.EXTRA_TREES.push(entry);
+    return true;
+  };
 
   const fidKit = addFeat('m', {
     id: 'scbd_site_support_kit',
@@ -92,8 +117,8 @@ export function initScbdSiteKit(ctx, H) {
     [-1934.0, -1930.0, 4686.0, 4726.0],
     // ASHTA District 8 synthesized wings & fountain plaza
     [-2316.0, -2246.0, 4970.0, 5012.0],
-    [-2306.0, -2276.0, 5010.0, 5054.0],
-    [-2322.0, -2280.0, 5098.0, 5133.0],
+    [-2306.0, -2276.0, 5010.0, 5051.0],
+    [-2322.5, -2297.5, 5114.0, 5121.5], // Senopati drive island water wall
     // SCBD Underpass West & East open trenches (NEVER drop trees/bushes inside trenches!)
     [-2162.0, -2058.0, 4657.8, 4672.2],
     [-1852.0, -1748.0, 4657.5, 4672.5],
@@ -106,6 +131,9 @@ export function initScbdSiteKit(ctx, H) {
     [-1847.5, -1838.0, 4690.0, 4724.0],
     // One Pacific Place / Ritz-Carlton North Curved Canopy & Black Granite Monument Wall arrival forecourt
     [-1986.0, -1930.0, 4402.0, 4424.0],
+    // 18 Parc Place Roundabout + District 8 Central Plaza (Lot 17 N & S are protected from stray trees/bushes by inParkingPoly — NEVER add them to synBoxes or inBld blocks their own painted stalls!)
+    [-1978.0, -1958.0, 5098.0, 5124.0],
+    [-2316.0, -2288.0, 4858.0, 4886.0],
   ];
 
   const distSeg2 = (px, pz, ax, az, bx, bz) => {
@@ -131,6 +159,40 @@ export function initScbdSiteKit(ctx, H) {
         for (let k = 0; k < rg.length; k++) {
           const p1 = rg[k], p2 = rg[(k + 1) % rg.length];
           if (distSeg2(x, z, p1[0], p1[1], p2[0], p2[1]) < pad2) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  /* Exact OSM parking polygons (REC.a) so zero stray bushes, trees, or lamps ever scatter onto paved parking bays! */
+  const _osmAreaMap = new Map();
+  for (const a of (REC.a || [])) {
+    if (a?.id && a.r?.[0] && a.r[0].length >= 6) _osmAreaMap.set(a.id, a);
+  }
+  const getOsmAreaRing = (id) => {
+    const a = _osmAreaMap.get(id);
+    return a && pts2 ? pts2(a.r[0]) : null;
+  };
+  const scbdParkingPolys = [];
+  for (const pid of ['w28191771', 'w975651132', 'w481956368', 'w457851944', 'w498977781', 'w1047090210', 'w711024345', 'w457858649']) {
+    const rg = getOsmAreaRing(pid);
+    if (!rg || rg.length < 3) continue;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const [px, pz] of rg) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
+    scbdParkingPolys.push([rg, x0, x1, z0, z1]);
+  }
+  const inParkingPoly = (x, z, pad = 0.0) => {
+    const pad2 = pad * pad;
+    for (let i = 0; i < scbdParkingPolys.length; i++) {
+      const p = scbdParkingPolys[i];
+      if (x < p[1] - pad || x > p[2] + pad || z < p[3] - pad || z > p[4] + pad) continue;
+      const rg = p[0];
+      if (inRing(x, z, rg)) return true;
+      if (pad > 0.2) {
+        for (let k = 0; k < rg.length; k++) {
+          const a = rg[k], b = rg[(k + 1) % rg.length];
+          if (distSeg2(x, z, a[0], a[1], b[0], b[1]) < pad2) return true;
         }
       }
     }
@@ -203,8 +265,10 @@ export function initScbdSiteKit(ctx, H) {
   const matVCol = archSolidPBR(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.50, metalness: 0.18 }), 'scbdVC1', { scale: 0.38, wetK: 0.18 });
   const matVColCar = archSolidPBR(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.48 }), 'scbdVCC', { scale: 0.34, wetK: 0.12 });
 
-  const spawnInstanced = (geom, mat, items, { castShadow = false, receiveShadow = true } = {}) => {
+  const _dropScbdInst = function dropScbdInst() { this.array = null; };
+  const spawnInstanced = (geom, mat, items, { castShadow = false, receiveShadow = true, minZ = 0, unit = 'scbdSite' } = {}) => {
     if (!items.length) return null;
+    if (!geom.boundingSphere) geom.computeBoundingSphere();
     const im = new THREE.InstancedMesh(geom, mat, items.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
     const yAxis = new THREE.Vector3(0, 1, 0), c3 = new THREE.Color();
@@ -223,42 +287,29 @@ export function initScbdSiteKit(ctx, H) {
       }
     }
     im.instanceMatrix.needsUpdate = true;
-    if (hasCol && im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.instanceMatrix.onUpload(_dropScbdInst);
+    if (hasCol && im.instanceColor) { im.instanceColor.needsUpdate = true; im.instanceColor.onUpload(_dropScbdInst); }
     im.castShadow = castShadow;
     im.receiveShadow = receiveShadow;
+    im.matrixAutoUpdate = false;
+    im.updateMatrix();
     im.computeBoundingSphere();
+    if (minZ > 0 && ctx.MODS) {
+      const bs = im.boundingSphere;
+      im.visible = false;
+      im.userData = { minZ, c: [bs ? bs.center.x : -2050, bs ? bs.center.z : 4820], cell: Math.max(840, (bs?.radius || 420) * 1.8), unit, cast: castShadow, castZ: minZ + 0.35 };
+      ctx.MODS.push(im);
+    }
     scene.add(im);
     return im;
   };
 
-  const mkGantryMat = (wPx, hPx, drawFn, { glow = 0.08, nightGlow = 0.65, double = false } = {}) => {
-    const cv = document.createElement('canvas'); cv.width = wPx; cv.height = hPx;
-    drawFn(cv.getContext('2d'), wPx, hPx);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const mat = new THREE.MeshStandardMaterial({
-      map: tex, roughness: 0.32, metalness: 0.10,
-      side: double ? THREE.DoubleSide : THREE.FrontSide,
-      polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4,
-    });
-    return patch(mat, 'scbdGnt_' + wPx + '_' + hPx + '_' + Math.round(nightGlow * 100), sh => {
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * mix(${glow.toFixed(3)}, ${nightGlow.toFixed(3)}, smoothstep(0.08, 0.65, uNight));`);
-    });
-  };
-  const addFlatPanel = (mat, w, h, fr, du, dv, yCenter, rotYExtra = 0) => {
-    const [px, pz] = fr.P(du, dv);
-    const g = new THREE.PlaneGeometry(w, h);
-    if (rotYExtra) g.rotateY(rotYExtra);
-    g.rotateY(fr.ry);
-    g.translate(px, yCenter, pz);
-    const m = new THREE.Mesh(g, mat);
-    m.receiveShadow = true; m.renderOrder = 3;
-    scene.add(m);
-    return m;
-  };
+  const mkGantryMat = (wPx, hPx, drawFn, { nightGlow = 0.65 } = {}) =>
+    ctx.mkArchSign(wPx, hPx, 'scbdGnt', drawFn, 'vec3(1.0, 0.99, 0.96)', nightGlow, 0);
+  const addFlatPanel = (mat, w, h, fr, du, dv, yCenter, rotYExtra = 0) =>
+    ctx.putArchSign(mat, w, h, fr, du, dv, yCenter, rotYExtra);
 
+  const osmParkedCars = [];
   /* =========================================================================
      2) PILLAR 3 & 4 SITE ASSETS FIRST (SO THEIR EXACT BOXES ENTER synBoxes!)
         - 145 m Curved Covered Pedestrian Arcade + Halte BEJ / IDX
@@ -477,153 +528,559 @@ export function initScbdSiteKit(ctx, H) {
     LMK.put(matGranitePave, box(fPcpDeck, 0, 0, 0.08, 56.0, 0.14, 10.0), fidKit);
     LMK.put(matTimberDeck,  box(fPcpDeck, -17.0, 0, 0.14, 15.0, 0.10, 4.4), fidKit);
     LMK.put(matTimberDeck,  box(fPcpDeck, +17.0, 0, 0.14, 15.0, 0.10, 4.4), fidKit);
+
+    /* 7) POLYGON-EXACT OSM SURFACE PARKING COMPLEXES (Lot 17 N/S, Lot 23, GrandLucky, SCBD Park W/E, Electronic City W)
+          + SCBD SPORTS / PADEL & TENNIS COURT COMPLEX (w457858649, OSM t='pi'!).
+          Covers 100% of every OSM parking polygon edge-to-edge in clean weathered asphalt (zero procedural zebra triangles!),
+          with every stall, wheel stop, grass tree-island & moto shelter strictly clipped against live OSM road lanes! */
+    const matAsphLot = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.78, metalness: 0.04 }), 'scbdPkA', { scale: 0.36, wetK: 0.24 });
+    const matCourtBlu = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x266c8e, roughness: 0.62, metalness: 0.04 }), 'scbdCtB', { scale: 0.34, wetK: 0.16 });
+    const matLotBlue = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x0d5ca8, roughness: 0.36, metalness: 0.14 }), 'scbdLtB', { scale: 0.36, wetK: 0.16 });
+    const hitsParkingRoad = (x, z, padMajor = 2.0, padService = 0.45) => {
+      for (let ri = 0; ri < scbdDrives.length; ri++) {
+        const rd = scbdDrives[ri], pts = rd.pl.p;
+        const isSvc = /^(service|unclassified)$/.test(rd.r.c || '');
+        const hw = (rd.r.w || 6) * 0.5 + (isSvc ? padService : padMajor);
+        const hw2 = hw * hw;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+          const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+          let u = ((x - ax) * dx + (z - az) * dz) / l2;
+          if (u < 0) u = 0; else if (u > 1) u = 1;
+          const ex = ax + dx * u - x, ez = az + dz * u - z;
+          if (ex * ex + ez * ez < hw2) return true;
+        }
+      }
+      return false;
+    };
+    const buildOsmExactParkingLot = (osmId, ang, { withMotoShelter = false, withIslands = true, withSlattedFence = false, rowStep = 12.6, stallStep = 2.85, autoOrient = true } = {}) => {
+      const ring = getOsmAreaRing(osmId);
+      if (!ring || ring.length < 3) return;
+      /* 1) Exact polygon-conforming dark asphalt surface raised cleanly ABOVE ground.js `pa` max (0.124 m)
+            while staying 12 cm BELOW OSM service roads (y0 = 0.26..0.30 m) -> ZERO buried stall lines! */
+      LMK.put(matAsphLot,     ext([ring], PLINTH_EMBED_Y, 0.138), fidKit);
+      LMK.put(matGranitePave, hollowParapet(ring, 0.04, 0.22, 0.0, 0.48), fidKit);
+      const inner = insetRing(ring, 1.25);
+      const clipPoly = (inner && inner.length >= 3) ? inner : ring;
+      let cx0 = 0, cz0 = 0;
+      for (const [px, pz] of ring) { cx0 += px; cz0 += pz; }
+      cx0 /= ring.length; cz0 /= ring.length;
+
+      /* Auto-Orient + Auto-Phase Pocket Packer: solves exact stall orientation & phase against internal OSM aisles! */
+      const tryAngles = autoOrient ? [ang, ang + Math.PI * 0.5] : [ang];
+      let bestCfg = null;
+      for (const candAng of tryAngles) {
+        const fTry = frame(cx0, cz0, candAng);
+        let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+        for (const [px, pz] of ring) {
+          const dx = px - cx0, dz = pz - cz0;
+          const lu = dx * fTry.u[0] + dz * fTry.u[1];
+          const lv = dx * fTry.v[0] + dz * fTry.v[1];
+          if (lu < u0) u0 = lu; if (lu > u1) u1 = lu;
+          if (lv < v0) v0 = lv; if (lv > v1) v1 = lv;
+        }
+        const okTry = (u, v) => {
+          const [wx, wz] = fTry.P(u, v);
+          return inRing(wx, wz, clipPoly) && !hitsParkingRoad(wx, wz, 1.65, 0.36) && !inBld(wx, wz, 1.05);
+        };
+        for (let ph = 0; ph < 8; ph++) {
+          const vOff = (ph / 8) * rowStep;
+          let count = 0;
+          for (let dv = v0 + 3.0 + vOff; dv <= v1 - 3.0; dv += rowStep) {
+            for (let du = u0 + 2.2; du <= u1 - 2.2; du += stallStep) {
+              if (okTry(du, dv + 0.2) && okTry(du, dv + 2.2) && okTry(du, dv + 4.3)) count++;
+              if (okTry(du, dv - 0.2) && okTry(du, dv - 2.2) && okTry(du, dv - 4.3)) count++;
+            }
+          }
+          if (!bestCfg || count > bestCfg.count) {
+            bestCfg = { count, ang: candAng, fp: fTry, uMin: u0, uMax: u1, vMin: v0, vMax: v1, vOff };
+          }
+        }
+      }
+      if (!bestCfg) return;
+      const { fp, uMin, uMax, vMin, vMax, vOff } = bestCfg;
+      const bestAng = bestCfg.ang;
+      const clearCell = (u, v, rPadSvc = 0.36) => {
+        const [wx, wz] = fp.P(u, v);
+        return inRing(wx, wz, clipPoly) && !hitsParkingRoad(wx, wz, 1.65, rPadSvc) && !inBld(wx, wz, 1.05);
+      };
+      /* 2) Strict road-clipped painted double-loaded parking stall rows + wheel stops + grass divider islands (proud at y=0.156 m!) */
+      let rowIdx = 0;
+      for (let dv = vMin + 3.0 + vOff; dv <= vMax - 3.0; dv += rowStep) {
+        rowIdx++;
+        let colIdx = 0;
+        for (let du = uMin + 2.2; du <= uMax - 2.2; du += stallStep) {
+          colIdx++;
+          const okN = clearCell(du, dv + 2.2, 0.36) && clearCell(du, dv + 4.3, 0.32) && clearCell(du, dv + 0.2, 0.36);
+          const okS = clearCell(du, dv - 2.2, 0.36) && clearCell(du, dv - 4.3, 0.32) && clearCell(du, dv - 0.2, 0.36);
+          if (!okN && !okS) continue;
+          /* Curbed grass-and-tree divider island every 8th stall (1:1 Satellite step_417.png!) */
+          if (withIslands && colIdx % 8 === 0 && okN && okS && clearCell(du, dv, 1.35)) {
+            LMK.put(matGranitePave, box(fp, du, dv, 0.136, 2.45, 0.18, 9.0), fidKit);
+            LMK.put(matGreenTer,    box(fp, du, dv, 0.26,  2.05, 0.10, 8.5), fidKit);
+            const [txI, tzI] = fp.P(du, dv);
+            pushStage1Tree(txI, tzI, rowIdx % 2 === 0 ? 'ketapang_tier' : 'palem', 0.86, 6.5, { skipGuard: true });
+            continue;
+          }
+          if (okN) {
+            LMK.put(matScbdWhite,   box(fp, du - stallStep * 0.5, dv + 2.35, 0.156, 0.14, 0.024, 4.6), fidKit);
+            LMK.put(matGranitePave, box(fp, du, dv + 0.55, 0.142, 1.75, 0.13, 0.22), fidKit); // precast wheel stop!
+            if ((rowIdx * 5 + colIdx * 3) % 3 !== 0) {
+              const [cxP, czP] = fp.P(du, dv + 2.45);
+              osmParkedCars.push([cxP, 0.152, czP, fp.ry + Math.PI * 0.5]);
+            }
+          }
+          if (okS) {
+            LMK.put(matScbdWhite,   box(fp, du - stallStep * 0.5, dv - 2.35, 0.156, 0.14, 0.024, 4.6), fidKit);
+            LMK.put(matGranitePave, box(fp, du, dv - 0.55, 0.142, 1.75, 0.13, 0.22), fidKit);
+            if ((rowIdx * 7 + colIdx * 2) % 3 !== 0) {
+              const [cxP, czP] = fp.P(du, dv - 2.45);
+              osmParkedCars.push([cxP, 0.152, czP, fp.ry - Math.PI * 0.5]);
+            }
+          }
+          if (okN || okS) {
+            LMK.put(matTactileYel, box(fp, du, dv, 0.156, stallStep, 0.024, 0.18), fidKit);
+          }
+        }
+        /* Clean single-arm parking floodlight along clear divider spine */
+        for (let du = uMin + 10.0; du <= uMax - 10.0; du += 22.0) {
+          if (clearCell(du, dv, 1.4)) {
+            const [lx, lz] = fp.P(du, dv);
+            scbdSiteProps.putHeritageLamp(lx, lz, 0.15, bestAng, fidKit);
+          }
+        }
+      }
+      /* 3) Verified road-free motorcycle shelter & parking booth (searches strictly inside road-free zone!) */
+      if (withMotoShelter) {
+        let placedMoto = false;
+        for (let dv = vMax - 6.0; dv >= vMin + 6.0 && !placedMoto; dv -= 5.0) {
+          for (let du = uMax - 8.0; du >= uMin + 8.0 && !placedMoto; du -= 5.0) {
+            if (clearCell(du, dv, 1.9) && clearCell(du - 6.0, dv, 1.5) && clearCell(du + 6.0, dv, 1.5) && clearCell(du, dv + 2.5, 1.5) && clearCell(du, dv - 2.5, 1.5)) {
+              const [mx, mz] = fp.P(du, dv);
+              scbdSiteProps.putParkirGateAndMotoShelter(mx, mz, bestAng, { withMotoShelter: true, shelterLen: 13.5, fid: fidKit });
+              placedMoto = true;
+            }
+          }
+        }
+      }
+      /* 4) Photo-verified Lot 23 slatted concrete/steel perimeter fence + clipped box hedge along Jl. SCBD (step_417_shot_1!) */
+      if (withSlattedFence && edges) {
+        for (const e of edges(ring, 12.0)) {
+          const [mx, mz] = [(e.a[0] + e.b[0]) * 0.5, (e.a[1] + e.b[1]) * 0.5];
+          if (hitsDrive(mx, mz, 1.2)) continue;
+          scbdSiteProps.putCompoundFenceSegment(e.a[0], e.a[1], e.b[0], e.b[1], {
+            pierMat: matScbdSilver, railMat: matScbdDark, pierSpacing: 7.5, fenceH: 2.1, gateGapCenter: 0, gateGapW: 0, fid: fidKit,
+          });
+        }
+      }
+    };
+    buildOsmExactParkingLot('w28191771',   0.02, { withMotoShelter: false, withIslands: true });  // Lot 17 North (auto-orients N-S = 126 stalls!)
+    buildOsmExactParkingLot('w975651132',  0.24, { withMotoShelter: true,  withIslands: true });  // Lot 17 South (auto-phase = 290 stalls!)
+    buildOsmExactParkingLot('w481956368',  0.22, { withMotoShelter: true,  withIslands: true, withSlattedFence: true }); // Lot 23 East SCBD (320 stalls!)
+    buildOsmExactParkingLot('w457851944',  0.52, { withMotoShelter: false, withIslands: true });  // GrandLucky Lot 12 Forecourt (113 stalls!)
+    buildOsmExactParkingLot('w1047090210', 0.00, { withMotoShelter: false, withIslands: false }); // SCBD Park West Parking (58 stalls!)
+    buildOsmExactParkingLot('w498977781',  0.00, { withMotoShelter: false, withIslands: true });  // SCBD Park East Parking (69 stalls!)
+    buildOsmExactParkingLot('w711024345',  0.02, { withMotoShelter: false, withIslands: false, rowStep: 11.2 }); // Electronic City West Bay (31 stalls!)
+
+    /* SCBD Multi-Sport / Tennis & Padel Court Complex on EXACT rotated 25.0 x 25.5 m OSM t='pi' polygon w457858649 (-1742.5, 4822.6, ang = -0.446 rad -> 100% clear of curved secondary road w22093984!) */
+    {
+      const fCt = frame(-1742.5, 4822.6, -0.446);
+      LMK.put(matGranitePave, box(fCt, 0, 0, PLINTH_EMBED_Y, 24.8, 0.37, 24.8), fidKit); // top y = 0.22 m, 100% inside rotated OSM polygon!
+      for (const du of [-5.8, +5.8]) {
+        LMK.put(matCourtBlu,  box(fCt, du, 0, 0.225, 10.2, 0.06, 20.6), fidKit);
+        LMK.put(matScbdWhite, box(fCt, du, 0, 0.288, 9.2, 0.018, 0.12), fidKit); // center service line
+        for (const dv of [-9.4, +9.4]) LMK.put(matScbdWhite, box(fCt, du, dv, 0.288, 9.2, 0.018, 0.12), fidKit);
+        for (const sx of [-4.5, +4.5]) LMK.put(matScbdWhite, box(fCt, du + sx, 0, 0.288, 0.12, 0.018, 18.8), fidKit);
+        LMK.put(matScbdDark,  box(fCt, du, 0, 0.285, 9.4, 0.92, 0.06), fidKit); // court net
+        LMK.put(matScbdWhite, box(fCt, du, 0, 1.18,  9.4, 0.07, 0.08), fidKit);
+      }
+      /* Full perimeter black chain-link court fence posts + rails fitted strictly to ±12.1 m rotated boundary + 4 corner floodlights */
+      for (const sd of [-1, 1]) {
+        LMK.put(matScbdDark, box(fCt, 0, sd * 12.1, 3.35, 24.4, 0.09, 0.09), fidKit);
+        LMK.put(matScbdDark, box(fCt, 0, sd * 12.1, 1.75, 24.4, 0.07, 0.07), fidKit);
+        LMK.put(matScbdDark, box(fCt, sd * 12.1, 0, 3.35, 0.09, 0.09, 24.4), fidKit);
+        LMK.put(matScbdDark, box(fCt, sd * 12.1, 0, 1.75, 0.07, 0.07, 24.4), fidKit);
+        for (let k = -12.1; k <= 12.11; k += 4.03) {
+          const [p1x, p1z] = fCt.P(k, sd * 12.1);
+          const [p2x, p2z] = fCt.P(sd * 12.1, k);
+          LMK.put(matScbdDark, cyl(p1x, p1z, 0.20, 3.25, 0.07, 0.06, 6), fidKit);
+          LMK.put(matScbdDark, cyl(p2x, p2z, 0.20, 3.25, 0.07, 0.06, 6), fidKit);
+        }
+      }
+      for (const [fx, fz] of [[-12.0, -12.0], [12.0, -12.0], [12.0, 12.0], [-12.0, 12.0]]) {
+        const [wx, wz] = fCt.P(fx, fz);
+        LMK.put(matScbdDark, cyl(wx, wz, 0.20, 7.2, 0.14, 0.10, 6), fidKit);
+        LMK.put(matHaloLed,  box(frame(wx, wz, -0.446), 0, 0, 7.35, 0.86, 0.32, 0.42), fidKit);
+      }
+    }
+
+    /* Photo-verified Angled Blue-on-White SCBD Lot Wayfinding Monoliths ("17 PARK", "LOT 6-8", "LOT 21", "LOT 23", "LOT 12") */
+    for (const [lx, lz, lang, lotTitle, lotSub] of [
+      [-2146.5, 4960.0,  0.02, '17 PARK',    'LOT 17 · IN ←'],
+      [-2038.0, 4844.0,  1.57, 'SCBD PARK',  'LOT 6 – 8'],
+      [-1642.0, 4695.0,  0.32, 'LOT 21',     'ELYSEE · AKASTA'],
+      [-1700.0, 4656.0,  1.57, 'LOT 23',     'PARKING · SCBD'],
+      [-2408.0, 4852.0, -0.52, 'LOT 12',     'GRANDLUCKY · IN'],
+    ]) {
+      if (hitsDrive(lx, lz, 0.85) || inBld(lx, lz, 0.85)) continue;
+      const fLotM = frame(lx, lz, lang);
+      LMK.put(matGranitePave, box(fLotM, 0, 0, PLINTH_EMBED_Y, 2.25, 0.42, 0.85), fidKit);
+      LMK.put(matScbdWhite,   box(fLotM, 0, 0, 0.26, 1.85, 3.25, 0.34), fidKit);
+      LMK.put(matLotBlue,     box(fLotM, 0, 0, 2.55, 1.88, 0.95, 0.36), fidKit);
+      const cutL = mkCutoutWordmarkMat(ctx, lotTitle, {
+        sub: lotSub, color: '#0c4f96', subColor: '#3a4658', weight: '800', tracking: 0.06, wPx: 512, hPx: 256, dayGlow: 0.14, nightGain: 1.35,
+      });
+      mountLogoOnFrame(ctx, fLotM, 0, +0.20, 1.48, 1.72, 1.10, 0, cutL, { label: `LotSign ${lotTitle} F` });
+      mountLogoOnFrame(ctx, fLotM, 0, -0.20, 1.48, 1.72, 1.10, Math.PI, cutL, { label: `LotSign ${lotTitle} B` });
+    }
+
+    /* Photo-verified Street View Precast Concrete Street-Edge Canna Planter Boxes along Jl. Tulodong Atas 2 (step_550_shot_1!)
+       + White Diagonal On-Street Curb Parking Bays along SCBD Park East & Widya Chandra V (step_653_shot_1 & step_628_shot_2!) */
+    for (let z = 4778; z <= 4844; z += 4.2) {
+      if (!hitsDrive(-2062.5, z, 0.7) && !inBld(-2062.5, z, 0.7)) {
+        const fPb = frame(-2062.5, z, Math.PI * 0.5);
+        LMK.put(matTravPlanter, box(fPb, 0, 0, 0.14, 3.6, 0.56, 0.95), fidKit);
+        LMK.put(matGreenTer,    box(fPb, 0, 0, 0.68, 3.3, 0.24, 0.74), fidKit);
+      }
+    }
+    for (const [ox, oz, oang, nBays] of [
+      [-1880.5, 4844.0, Math.PI * 0.5, 10], // SCBD Park East Apr 2025 white diagonal parking bays (step_653_shot_1!)
+      [-1654.0, 4786.0, 1.38,           8], // Jl. Widya Chandra V Kusuma Candra curb bays (step_628_shot_2!)
+    ]) {
+      const fOb = frame(ox, oz, oang);
+      for (let k = 0; k < nBays; k++) {
+        const u = (k - nBays * 0.5) * 3.1;
+        const [bx0, bz0] = fOb.P(u, 0);
+        if (!inBld(bx0, bz0, 0.8)) {
+          LMK.put(matScbdWhite, box(frame(bx0, bz0, oang + 0.55), 0, 0, 0.265, 0.14, 0.022, 4.4), fidKit);
+        }
+      }
+    }
+
+    /* South residential boundary curb & pastel floral hedge along Lot 17 South outer edge (zero road crossings!) */
+    scbdSiteProps.putCompoundFenceSegment(-2152.0, 5082.5, -2079.5, 5094.5, { pierMat: matScbdWhite, railMat: matScbdDark, pierSpacing: 8.5, fenceH: 1.65, fid: fidKit });
+    /* Landscaped green pedestrian divider boulevard between Lot 17 North & Lot 17 South (z = 5024..5036) */
+    scbdSiteProps.putBoulevardSidewalkSuite(-2148.0, 5025.0, -2050.0, 5025.0, { side: 1, walkW: 3.6, withPits: true, withBenches: true, fid: fidKit });
+    scbdSiteProps.putFloralParterreBed(-2126.0, 5029.5, 0.02, 22.0, 2.8, { fid: fidKit });
+    scbdSiteProps.putFloralParterreBed(-2080.0, 5029.5, 0.02, 22.0, 2.8, { fid: fidKit });
+
+    /* Photo-verified Pacific Place NW Forecourt Angled Black LED Videotron + Rounded Turf Median Island (step_414_shot_1_pp_sudirman_front_close.png!) */
+    {
+      const fVid = frame(-2028.0, 4444.0, -0.45);
+      if (!hitsDrive(fVid.cx, fVid.cz, 1.0)) {
+        LMK.put(matBlackGranite, box(fVid, 0, 0, PLINTH_EMBED_Y, 1.8, 3.6, 1.6), fidKit);
+        LMK.put(matBlackGranite, box(fVid, 0, 0, 3.4, 13.6, 6.8, 0.72), fidKit);
+        LMK.put(matScbdSilver,   box(fVid, 0, 0, 10.2, 13.8, 0.18, 0.78), fidKit);
+      }
+      /* Rounded manicured turf island with lime groundcover & black-white kanstin along Pacific Place NW entry */
+      const ixP = -2022.0, izP = 4428.0;
+      if (!hitsDrive(ixP, izP, 1.0)) {
+        LMK.put(matGreenTer, cyl(ixP, izP, PLINTH_EMBED_Y, 0.36, 7.6, 7.4, 22), fidKit);
+        for (let k = 0; k < 24; k++) {
+          const a = (k / 24) * Math.PI * 2;
+          LMK.put(k % 2 === 0 ? matKerbBlk : matKerbWht, box(frame(ixP + Math.cos(a) * 7.8, izP + Math.sin(a) * 7.8, a + Math.PI * 0.5), 0, 0, PLINTH_EMBED_Y, 1.85, 0.42, 0.36), fidKit);
+        }
+      }
+    }
+
+    /* East SCBD / Widya Chandra Roundabout Landscaping (-1612.0, 4949.0 & -1618.0, 4893.0) + Senopati-Eternity Curbed Apron Planter (-2215, 5112) */
+    for (const [rwx, rwz, radW] of [[-1612.0, 4949.0, 5.0], [-1618.0, 4893.0, 3.8]]) {
+      const nK = Math.round(radW * 4);
+      for (let k = 0; k < nK; k++) {
+        const a = (k / nK) * Math.PI * 2;
+        LMK.put(k % 2 === 0 ? matKerbBlk : matKerbWht, box(frame(rwx + Math.cos(a) * (radW + 0.2), rwz + Math.sin(a) * (radW + 0.2), a + Math.PI * 0.5), 0, 0, PLINTH_EMBED_Y, 1.50, 0.44, 0.38), fidKit);
+      }
+      LMK.put(matGreenTer,  cyl(rwx, rwz, PLINTH_EMBED_Y, 0.44, radW, radW - 0.2, 20), fidKit);
+      LMK.put(matHedgeDark, cyl(rwx, rwz, 0.42, 0.52, radW * 0.72, radW * 0.65, 18), fidKit);
+      scbdSiteProps.putFloralParterreBed(rwx, rwz, 0.0, radW * 0.84, radW * 0.42, { fid: fidKit });
+    }
+    if (!hitsDrive(-2212.0, 5112.0, 1.2)) {
+      scbdSiteProps.putFloralParterreBed(-2212.0, 5112.0, 0.22, 18.0, 2.6, { fid: fidKit });
+      scbdSiteProps.putBenchAndBins(-2200.0, 5115.0, 0.22, 0.16, fidKit);
+    }
+
+    /* 8) 18 PARC PLACE LANDSCAPED TEARDROP ROUNDABOUT & FREESTANDING 3D "18 PARC PLACE" ARRIVAL MONUMENT (-1968.0, 5111.5)!
+          Mathematically verified 100% inside OSM roundabout ring w28191691 + w711024344 (0 road hits!) */
+    {
+      const rx18 = -1968.0, rz18 = 5111.5;
+      const nK18 = 28;
+      for (let k = 0; k < nK18; k++) {
+        const a = (k / nK18) * Math.PI * 2;
+        const fK = frame(rx18 + Math.cos(a) * 7.6, rz18 + Math.sin(a) * 7.6, a + Math.PI * 0.5);
+        LMK.put(k % 2 === 0 ? matKerbBlk : matKerbWht, box(fK, 0, 0, PLINTH_EMBED_Y, 1.65, 0.48, 0.42), fidKit);
+      }
+      LMK.put(matGranitePave,  cyl(rx18, rz18, PLINTH_EMBED_Y, 0.48, 7.4, 7.2, 24), fidKit);
+      LMK.put(matHedgeDark,    cyl(rx18, rz18, 0.34, 0.24, 6.4, 6.2, 24), fidKit);
+      scbdSiteProps.putFloralParterreBed(rx18, rz18 - 3.6, 0.0, 7.2, 1.8, { fid: fidKit });
+      scbdSiteProps.putFloralParterreBed(rx18, rz18 + 3.6, 0.0, 7.2, 1.8, { fid: fidKit });
+      const f18M = frame(rx18, rz18, 0.35);
+      LMK.put(matGranitePave,  box(f18M, 0, 0, 0.34, 8.6, 0.42, 1.35), fidKit);
+      LMK.put(matBlackGranite, box(f18M, 0, 0, 0.74, 8.0, 2.25, 0.68), fidKit);
+      LMK.put(matScbdSilver,   box(f18M, 0, 0, 2.98, 8.2, 0.16, 0.78), fidKit);
+      putFrame3DText(f18M, 0, +0.38, 1.48, +1, '18 PARC PLACE', 0.62, 0.14, mat3DWhite, fidKit, { track: 0.12 });
+      putFrame3DText(f18M, 0, -0.38, 1.48, -1, '18 PARC PLACE', 0.62, 0.14, mat3DWhite, fidKit, { track: 0.12 });
+      for (const a of [0.8, 2.35, 3.9, 5.5]) {
+        pushStage1Tree(rx18 + Math.cos(a) * 5.2, rz18 + Math.sin(a) * 5.2, 'palem', 0.88, 3.5, { skipGuard: true });
+      }
+    }
+
+    /* 9) DISTRICT 8 TREASURY / LANGHAM INTERNAL CIRCULAR LANDSCAPED ROUNDABOUT PLAZA (-2302.0, 4872.0 — 1:1 Satellite step_186_shot_1!) */
+    {
+      const dx8 = -2302.0, dz8 = 4872.0;
+      LMK.put(matGranitePave, cyl(dx8, dz8, PLINTH_EMBED_Y, 0.36, 13.8, 13.5, 28), fidKit);
+      LMK.put(matTravPlanter, cyl(dx8, dz8, 0.22, 0.34, 11.2, 11.0, 28), fidKit);
+      LMK.put(matHedgeDark,   cyl(dx8, dz8, 0.42, 0.22, 10.2, 10.0, 28), fidKit);
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI + 0.20;
+        LMK.put(matGranitePave, box(frame(dx8, dz8, a), 0, 0, 0.46, 22.8, 0.14, 2.4), fidKit);
+      }
+      LMK.put(matScbdCream, cyl(dx8, dz8, 0.56, 0.62, 3.8, 3.6, 20), fidKit);
+      LMK.put(matScbdSilver, cyl(dx8, dz8, 1.18, 2.4, 0.42, 0.18, 10), fidKit);
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + 0.58;
+        scbdSiteProps.putFloralParterreBed(dx8 + Math.cos(a) * 7.6, dz8 + Math.sin(a) * 7.6, a + Math.PI * 0.5, 5.2, 2.0, { fid: fidKit });
+        scbdSiteProps.putHeritageLamp(dx8 + Math.cos(a) * 12.2, dz8 + Math.sin(a) * 12.2, 0.24, a, fidKit);
+      }
+    }
+
+    /* 10) JL. SENOPATI ASHTA GREEN PAINTED BIKE LANE & GRANITE SIDEWALK PROMENADE (verified Street View Jun 2025 step_102_shot_1!) */
+    {
+      const fSeno = frame(-2298.0, 5138.0, 0.16);
+      LMK.put(matGranitePave, box(fSeno, 0, 0, 0.08, 86.0, 0.14, 5.4), fidKit);
+      LMK.put(matTactileYel,  box(fSeno, 0, -0.6, 0.22, 84.0, 0.02, 0.34), fidKit);
+      LMK.put(matHedgeDark,   box(fSeno, 0, +3.6, 0.20, 84.0, 0.03, 1.85), fidKit); // signature Jakarta green painted bike lane!
+      scbdSiteProps.putFloralParterreBed(-2326.0, 5130.5, 0.16, 18.0, 2.2, { fid: fidKit });
+      scbdSiteProps.putFloralParterreBed(-2270.0, 5139.5, 0.16, 18.0, 2.2, { fid: fidKit });
+    }
+
+    /* 11) PHOTO-VERIFIED SCBD SUDIRMAN MAIN ENTRY TWIN CURVED SPACE-FRAME ARCH GATEHOUSE (-2448.0, 4603.0, step_60_shot_1_sudirman_scbd_arch.png!) */
+    {
+      const fGateS = frame(-2448.0, 4603.0, -0.67); // +u spans cleanly across w936169144 Sudirman entry carriageway!
+      const gSpan = 20.5, clearH = 5.65;
+      /* Brick-paved speed-table crosswalk strip under the twin arched space-frame gate canopies */
+      LMK.put(matTravPlanter, box(fGateS, 0, 0, 0.03, gSpan, 0.05, 5.2), fidKit);
+      for (const sd of [-1, 0, 1]) {
+        const pu = sd * (gSpan * 0.46);
+        const [px, pz] = fGateS.P(pu, 0);
+        LMK.put(matBlackGranite, box(fGateS, pu, 0, PLINTH_EMBED_Y, 1.15, 0.72, 3.6), fidKit);
+        for (const dv of [-1.45, +1.45]) {
+          const [cxP, czP] = fGateS.P(pu, dv);
+          LMK.put(matScbdSilver, cyl(cxP, czP, 0.55, clearH, 0.18, 0.16, 8), fidKit);
+        }
+      }
+      /* Twin curved silver tubular space-frame arched canopies + clear translucent skylight barrel over left & right carriageways */
+      for (const bayU of [-gSpan * 0.23, +gSpan * 0.23]) {
+        const bayW = gSpan * 0.45;
+        const [bx, bz] = fGateS.P(bayU, 0);
+        const gArch = new THREE.CylinderGeometry(bayW * 0.54, bayW * 0.54, 4.4, 14, 1, false, 0, Math.PI)
+          .rotateZ(Math.PI * 0.5).rotateY(fGateS.ry + Math.PI * 0.5).scale(1, 0.24, 1).translate(bx, clearH + 0.12, bz);
+        LMK.put(matScbdSilver, gArch.toNonIndexed(), fidKit);
+        LMK.put(matScbdDark, box(fGateS, bayU, 0, clearH - 0.06, bayW, 0.24, 4.6), fidKit);
+      }
+      /* Central security pos satpam booth & stainless pedestrian bollards flanking the SCBD Sudirman entry */
+      LMK.put(matScbdDark,   box(fGateS, 0, 0, 0.55, 1.45, 2.55, 2.85), fidKit);
+      LMK.put(matScbdSilver, box(fGateS, 0, 0, 3.10, 1.65, 0.16, 3.15), fidKit);
+      putFrame3DText(fGateS, 0, -2.35, clearH + 0.25, -1, 'SCBD', 1.35, 0.24, mat3DWhite, fidKit, { track: 0.22, carrierMat: matBlackGranite });
+      putFrame3DText(fGateS, 0, +2.35, clearH + 0.25, +1, 'SCBD', 1.35, 0.24, mat3DWhite, fidKit, { track: 0.22, carrierMat: matBlackGranite });
+    }
+
+    /* 12) 4 PHOTO-VERIFIED BLACK GRANITE SCBD BATIK-DIAMOND CORNER MONUMENTS (step_114_shot_1.png!) */
+    for (const [mx, mz, mang] of [
+      [-2063.5, 4648.5,  0.42], // Pacific Place SW / Discovery / Equity corner (exact photo spot step_114_shot_1!)
+      [-2436.0, 4614.0, -0.67], // Jl. Jend. Sudirman SCBD main gateway
+      [-2156.0, 5016.0,  0.18], // Jl. Senopati / District 8 / Lot 17 gateway
+      [-1662.0, 4722.0,  0.45], // East SCBD / Jl. Widya Chandra gateway
+    ]) {
+      if (hitsDrive(mx, mz, 1.2) || inBld(mx, mz, 1.0)) continue;
+      scbdSiteProps.putScbdCornerMonolith(mx, mz, mang, { width: 5.8, height: 3.85, fid: fidKit });
+      const fMon3 = frame(mx, mz, mang);
+      putFrame3DText(fMon3, 0, +0.42, 1.55, +1, 'SCBD', 0.88, 0.16, mat3DWhite, fidKit, { track: 0.20 });
+      putFrame3DText(fMon3, 0, -0.42, 1.55, -1, 'SCBD', 0.88, 0.16, mat3DWhite, fidKit, { track: 0.20 });
+    }
+
+    /* 13) JAKARTA APILL TRAFFIC SIGNALS, OVERHEAD RPPJ WAYFINDING GANTRIES, SCBD SHUTTLE HALTES & DRAINAGE/UTILITY SUITES! */
+    const apillSpots = [
+      [-2060.0, 4668.0,  0.02], [-2037.0, 4644.0,  3.16], // Pacific Place SW / Equity / Discovery 4-way
+      [-1885.0, 4666.0,  0.02], [-1861.5, 4641.0,  3.16], // Pacific Place SE / Electronic City / Capital Res
+      [-2135.5, 4818.0,  0.02], [-2113.0, 4800.0,  3.16], // District 8 / Revenue / PCP Junction
+      [-2240.0, 4695.0,  0.02], [-2218.0, 4674.0,  3.16], // Sequis / Energy / Equity West
+      [-1688.0, 4748.0,  0.42], [-1665.0, 4725.0,  3.56], // East SCBD / Widya Chandra 4-way
+      [-2023.0, 5070.0,  0.15], [-1916.0, 5054.0,  3.26], // Lot 17 South / 18 Parc Place Northway
+      [-2252.0, 5168.0,  0.22], [-2230.0, 5182.0,  3.36], // Jl. Senopati / Gunawarman / ASHTA
+      [-2458.0, 4594.0, -0.67],                           // Jl. Jend. Sudirman SCBD Entry
+    ];
+    for (const [ax, az, aang] of apillSpots) {
+      if (hitsDrive(ax, az, 0.8) || inBld(ax, az, 0.8)) continue;
+      scbdSiteProps.putJakartaApillSignal(ax, az, aang, { armLen: 5.0, poleH: 6.2, fid: fidKit });
+    }
+    /* Overhead Indonesian RPPJ Wayfinding Gantries at 5 Major SCBD Boulevard Approaches */
+    const gantrySpots = [
+      [-2052.0, 4790.0,  0.02, 13.0], // SCBD Northway approaching Equity / Pacific Place
+      [-1872.0, 4796.0,  0.02, 12.8], // SCBD Eastway between SCBD Park & Electronic City
+      [-2280.0, 4710.0,  0.22, 13.5], // Bundaran SCBD approaching Energy / Sequis
+      [-1720.0, 4762.0,  0.42, 12.5], // East SCBD approaching Kusuma Candra / Widya Chandra
+      [-2320.0, 5142.0,  0.20, 14.0], // Jl. Senopati approaching ASHTA District 8
+    ];
+    for (const [gx, gz, gang, gspan] of gantrySpots) {
+      scbdSiteProps.putWayfindingGantryRPPJ(gx, gz, gang, gspan, { clearH: 5.5, withClearanceBar: false, boardCount: 2, fid: fidKit });
+    }
+    /* Curated SCBD Shuttle / TransJakarta Feeder Bus Haltes + Stormwater Drain Grates & PLN Utility Cabinets */
+    for (const [hx, hz, hang] of [
+      [-1962.0, 4642.0,  0.00], // Pacific Place South / PAUL SCBD Shuttle Halte
+      [-2066.0, 4872.0,  1.57], // Pacific Century Place East SCBD Shuttle Halte
+      [-2242.0, 4672.0, -0.24], // Sequis Tower / Energy SCBD Shuttle Halte
+      [-1862.0, 4730.0,  1.57], // Electronic City West SCBD Shuttle Halte
+      [-2344.0, 5126.0,  0.18], // ASHTA District 8 Jl. Senopati Halte
+    ]) {
+      if (!hitsDrive(hx, hz, 1.0) && !inBld(hx, hz, 1.0)) {
+        scbdSiteProps.putHalteFeeder(hx, hz, hang, { fid: fidKit });
+      }
+    }
+    for (const [ux, uz, uang, hasCctv] of [
+      [-2040.0, 4680.0, 0.02, true],  [-1882.0, 4680.0, 0.02, true],
+      [-2062.0, 4824.0, 1.57, false], [-2220.0, 4664.0, -0.20, true],
+      [-1858.0, 4755.0, 1.57, false], [-2000.0, 5055.0, 0.15, true],
+      [-2286.0, 5132.0, 0.18, true],  [-1695.0, 4748.0, 0.40, false],
+    ]) {
+      if (!hitsDrive(ux, uz, 0.6) && !inBld(ux, uz, 0.6)) {
+        scbdSiteProps.putStreetDrainageAndUtility(ux, uz, uang, { withCabinet: true, withHydrant: true, withCctv: hasCctv, fid: fidKit });
+      }
+    }
+
+    /* 14) UNBUILT OSM PARKS & POCKET GARDENS: TAMAN WIDYA CHANDRA (w28197413), MGP SPACE STRIPED PAVER PLAZA (w943464128, step_110_shot_1!) & POCKET GARDENS! */
+    {
+      /* A) Taman Widya Chandra (w28197413: -1590, 4909 — full neighborhood urban park with walkways, gazebo plaza, lamps, floral beds & volumetric trees!) */
+      const fTwc = frame(-1590.0, 4909.0, 0.08);
+      LMK.put(matGranitePave, cyl(-1590.0, 4909.0, 0.04, 0.18, 12.5, 12.2, 24), fidKit);
+      LMK.put(matGranitePave, box(fTwc, 0, 0, 0.04, 3.2, 0.14, 96.0), fidKit);
+      LMK.put(matGranitePave, box(fTwc, 0, 0, 0.04, 34.0, 0.14, 3.2), fidKit);
+      LMK.put(matScbdCream,   cyl(-1590.0, 4909.0, 0.20, 0.24, 5.2, 5.0, 16), fidKit);
+      for (const a of [0, 1.57, 3.14, 4.71]) {
+        const [px, pz] = fTwc.P(Math.cos(a) * 3.6, Math.sin(a) * 3.6);
+        LMK.put(matScbdDark, cyl(px, pz, 0.40, 3.1, 0.14, 0.12, 6), fidKit);
+      }
+      LMK.put(matTravPlanter, cyl(-1590.0, 4909.0, 3.50, 0.26, 5.4, 1.8, 12), fidKit);
+      for (const dv of [-34, -18, +18, +34]) {
+        for (const sd of [-1, 1]) {
+          const [fx, fz] = fTwc.P(sd * 9.5, dv);
+          if (!hitsDrive(fx, fz, 1.5) && !inBld(fx, fz, 1.5)) {
+            scbdSiteProps.putFloralParterreBed(fx, fz, 0.08, 7.5, 2.4, { fid: fidKit });
+            pushStage1Tree(fx + sd * 5.2, fz, dv % 36 === 0 ? 'tabebuya_yel' : 'ketapang_tier', 0.92, 6.5);
+          }
+        }
+      }
+      for (const dv of [-26, 0, +26]) {
+        const [lx, lz] = fTwc.P(-2.8, dv);
+        scbdSiteProps.putHeritageLamp(lx, lz, 0.18, 0.08, fidKit);
+        const [bx, bz] = fTwc.P(+2.8, dv + 4.0);
+        scbdSiteProps.putBenchAndBins(bx, bz, 0.08, 0.18, fidKit);
+      }
+
+      /* B) MGP Space / Kopi Nako Patterned Grey-Beige Linear-Striped Interlocking Paver Plaza + Timber Café Pavilion (verified step_110_shot_1, road- & building-free wedge west of 18 Parc Place!) */
+      const fMgp = frame(-2016.0, 5172.0, -0.32);
+      LMK.put(matGranitePave, box(fMgp, 0, 0, PLINTH_EMBED_Y, 44.0, 0.34, 26.0), fidKit);
+      for (let u = -18.5; u <= 18.6; u += 4.2) {
+        LMK.put(matTravPlanter, box(fMgp, u, 0, 0.19, 1.15, 0.03, 23.2), fidKit);
+      }
+      /* Open-air timber-and-steel café pavilion + warm terrace deck + café tables on northern half */
+      LMK.put(matTimberDeck,   box(fMgp, -6.5, -4.5, 0.20, 15.0, 0.20, 8.6), fidKit);
+      LMK.put(matScbdDark,     box(fMgp, -6.5, -4.5, 3.65, 14.2, 0.26, 7.8), fidKit);
+      LMK.put(matTravPlanter,  box(fMgp, -6.5, -4.5, 3.90, 13.4, 0.14, 7.0), fidKit);
+      for (const pu of [-12.8, -6.5, -0.2]) {
+        for (const pv of [-7.8, -1.2]) {
+          const [cxM, czM] = fMgp.P(pu, pv);
+          LMK.put(matScbdDark, cyl(cxM, czM, 0.38, 3.30, 0.14, 0.13, 6), fidKit);
+        }
+      }
+      /* Courtyard dining pergola & circular plaza planter on eastern half (grounded posts + tie beams + louvers!) */
+      LMK.put(matTimberDeck,   box(fMgp, +10.5, +1.5, 0.20, 12.0, 0.18, 9.0), fidKit);
+      for (const pu of [5.8, 15.2]) {
+        for (const pv of [-2.6, +5.6]) {
+          const [pxP, pzP] = fMgp.P(pu, pv);
+          LMK.put(matScbdDark, cyl(pxP, pzP, 0.36, 2.86, 0.13, 0.12, 6), fidKit);
+        }
+      }
+      LMK.put(matScbdDark,     box(fMgp, +10.5, -2.6, 3.08, 9.8, 0.20, 0.24), fidKit);
+      LMK.put(matScbdDark,     box(fMgp, +10.5, +5.6, 3.08, 9.8, 0.20, 0.24), fidKit);
+      for (let du = 6.0; du <= 15.1; du += 1.8) {
+        LMK.put(matScbdSilver, box(fMgp, du, +1.5, 3.22, 0.18, 0.16, 8.6), fidKit);
+      }
+      const [fM1x, fM1z] = fMgp.P(0, -11.4);
+      const [fM2x, fM2z] = fMgp.P(0, +11.4);
+      scbdSiteProps.putFloralParterreBed(fM1x, fM1z, -0.32, 34.0, 2.2, { fid: fidKit });
+      scbdSiteProps.putFloralParterreBed(fM2x, fM2z, -0.32, 34.0, 2.2, { fid: fidKit });
+      for (const du of [-15.5, 0, +15.5]) {
+        const [lx, lz] = fMgp.P(du, +9.2);
+        scbdSiteProps.putScbdDoublePostLamp(lx, lz, -0.32, { height: 5.2, fid: fidKit });
+        const [bx, bz] = fMgp.P(du, -9.0);
+        scbdSiteProps.putBenchAndBins(bx, bz, -0.32, 0.20, fidKit);
+      }
+      for (const [pu, pv, spM] of [[-19.5, -9.0, 'ketapang_tier'], [-19.5, +8.5, 'tabebuya_yel'], [+19.5, -8.5, 'palem'], [+19.5, +8.5, 'ketapang_tier'], [+2.0, +7.2, 'tabebuya_yel']]) {
+        const [txM, tzM] = fMgp.P(pu, pv);
+        pushStage1Tree(txM, tzM, spM, 0.88, 5.5, { skipGuard: true });
+      }
+
+      /* C) SCBD Mapped Pocket Garden w943460509 (-2168.4, 4809.9) — w943460508 (-2334.6, 4753.9) is owned exclusively by Bundaran SCBD Fountain in scbd-district-env.js (zero double-build!) */
+      LMK.put(matGranitePave, box(frame(-2168.4, 4809.9, 0.02), 0, 0, 0.04, 38.0, 0.14, 9.5), fidKit);
+      scbdSiteProps.putFloralParterreBed(-2168.4, 4809.9, 0.02, 30.0, 3.6, { fid: fidKit });
+      scbdSiteProps.putScbdDoublePostLamp(-2182.0, 4809.9, 0.02, { height: 5.2, fid: fidKit });
+      scbdSiteProps.putScbdDoublePostLamp(-2154.0, 4809.9, 0.02, { height: 5.2, fid: fidKit });
+    }
   }
 
   /* =========================================================================
-     3) 5-STRATUM GPU-INSTANCED TROPICAL BOTANICAL ENGINE (ZERO OVERLAPS!)
+     3) SCULPTED 3D VOLUMETRIC TROPICAL SHRUB, HEDGE & LANDSCAPE ENGINE
+        - Eliminates 100% of pitch-black 2D leaf-atlas billboard blobs (and saves 1 shader key!)
+        - All trees & rooftop palms route to JakSim volumetric wind-baked EXTRA_TREES (TMAT.leaf SSS!)
+        - All shrubs, manicured curb hedges, Heliconia & topiaries use sunlit 3D volumetric geometry!
      ========================================================================= */
-  const matFoliage = leafAtlas ? patch(new THREE.MeshStandardMaterial({
-    map: leafAtlas,
-    alphaTest: 0.36,
-    side: THREE.DoubleSide,
-    roughness: 0.68,
-    metalness: 0.0,
-    vertexColors: true,
-  }), 'scbdBotFol', sh => {
-    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
-      { float _sw = sin(uTime * 1.45 + position.x * 0.6 + position.z * 0.6) * 0.08 * clamp((position.y - 1.2) * 0.15, 0.0, 1.0);
-        transformed.x += _sw; transformed.z += _sw * 0.65; }`);
-  }) : matHedgeDark;
+  const matFoliageSolid = archSolidPBR(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0 }), 'scbdVC1', { scale: 0.42, wetK: 0.14 });
 
-  const mkAtlasQuad = (pos, nrm, uv, colA, idx, cx, cy0, cz, yaw, pitch, w, h, cell, tint) => {
-    const u0 = cell / ATLAS_N + 2 / (CELL * ATLAS_N);
-    const u1 = (cell + 1) / ATLAS_N - 2 / (CELL * ATLAS_N);
-    const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const rx = cyw, rz = -syw;
-    const ux = syw * sp, uy = cp, uz = cyw * sp;
-    const b = pos.length / 3;
-    const corners = [[-w * 0.5, 0, u0, 0], [w * 0.5, 0, u1, 0], [w * 0.5, h, u1, 1], [-w * 0.5, h, u0, 1]];
-    for (const [lx, ly, cu, cv] of corners) {
-      const px = cx + rx * lx + ux * ly, py = cy0 + uy * ly, pz = cz + rz * lx + uz * ly;
-      pos.push(px, py, pz);
-      let nx = px - cx, ny = Math.max(0.28, py - cy0 + 0.45), nz = pz - cz;
-      const nl = Math.hypot(nx, ny, nz) || 1;
-      nrm.push(nx / nl, ny / nl, nz / nl);
-      uv.push(cu, cv);
-      const ao = 0.74 + 0.30 * cv;
-      colA.push(tint[0] * ao, tint[1] * ao, tint[2] * ao);
-    }
-    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
-  };
-
-  /* Stratum 1A: Tall Royal Palm (Roystonea regia, ~12 m, 14 arched fronds!) */
-  const gRoyalTrunk = M([
-    col(cy(0.34, 0.23, 8.8, 8, 0, 0, 0), [0.68, 0.66, 0.60]),
-    col(cy(0.25, 0.20, 2.0, 8, 0, 8.6, 0), [0.24, 0.52, 0.20]),
+  /* Stratum 3A: Sculpted 3D Multi-Tiered Cloud-Pruned Tropical Shrub Cluster (sunlit layered emerald-chartreuse crown!) */
+  const gLushBush = M([
+    col(cy(0.62, 0.56, 0.14, 9, 0, 0.00, 0), [0.22, 0.18, 0.14]),              // mulched soil collar
+    col(cy(0.64, 0.54, 0.34, 9, 0.00, 0.10, 0.00), [0.16, 0.38, 0.13]),        // deep foliage skirt
+    col(cy(0.56, 0.40, 0.32, 9, -0.26, 0.24, +0.16), [0.24, 0.52, 0.18]),      // lobe 1
+    col(cy(0.52, 0.36, 0.30, 9, +0.28, 0.22, -0.14), [0.28, 0.58, 0.20]),      // lobe 2
+    col(cy(0.46, 0.30, 0.28, 8, +0.06, 0.32, +0.24), [0.32, 0.62, 0.22]),      // lobe 3
+    col(cy(0.44, 0.26, 0.26, 8, -0.12, 0.34, -0.22), [0.30, 0.60, 0.21]),      // lobe 4
+    col(cy(0.38, 0.18, 0.24, 8, 0.02, 0.48, 0.02), [0.40, 0.70, 0.25]),        // sunlit top shoot crown
   ]);
-  const gRoyalFronds = (() => {
-    const pos = [], nrm = [], uv = [], colA = [], idx = [];
-    for (let k = 0; k < 14; k++) {
-      const a = (k / 14) * Math.PI * 2 + (k % 2) * 0.14;
-      const pitch = k % 3 === 0 ? 1.18 : (k % 3 === 1 ? 0.88 : 0.58);
-      mkAtlasQuad(pos, nrm, uv, colA, idx, 0, 10.3, 0, a, pitch, 3.05, 4.95, 3, [1.04, 1.16, 0.92]);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
-    g.setIndex(idx);
-    return g;
-  })();
 
-  /* Stratum 1B: Mature Sprawling Trembesi / Angsana Canopy Tree (~12 m lush wide umbrella, 20 foliage cards!) */
-  const gCanopyTrunk = M([
-    col(cy(0.46, 0.30, 4.8, 7, 0, 0, 0), [0.35, 0.28, 0.21]),
-    ...[[0.46, 0.36], [-0.42, 0.44], [0.18, -0.48], [-0.28, -0.32]].map(([rz, rx]) => {
-      const g = new THREE.CylinderGeometry(0.11, 0.22, 4.2, 6).translate(0, 2.1, 0);
-      g.rotateZ(rz); g.rotateX(rx); g.translate(0, 4.2, 0); g.deleteAttribute('uv');
-      return col(g.toNonIndexed(), [0.38, 0.30, 0.23]);
-    }),
+  /* Stratum 3B: Street-View-Verified Continuous Clipped Box Hedge Module (step_391_shot_1, step_417_shot_1, step_414_shot_1!) */
+  const gHedgeBlock = M([
+    col(bx(2.86, 0.10, 0.84, 0, 0.05, 0), [0.24, 0.19, 0.14]),                 // dark soil/mulch toe
+    col(bx(2.84, 0.42, 0.80, 0, 0.29, 0), [0.18, 0.44, 0.15]),                 // dense clipped box-hedge sides
+    col(bx(2.74, 0.14, 0.72, 0, 0.56, 0), [0.34, 0.64, 0.22]),                 // sunlit clipped lime-green upper flush
+    col(bx(0.86, 0.08, 0.58, -0.82, 0.65, 0.04), [0.44, 0.72, 0.24]),          // organic shoot relief 1
+    col(bx(0.92, 0.09, 0.56, +0.06, 0.66, -0.04), [0.40, 0.68, 0.23]),         // organic shoot relief 2
+    col(bx(0.84, 0.08, 0.58, +0.86, 0.65, 0.03), [0.46, 0.74, 0.25]),          // organic shoot relief 3
   ]);
-  const gCanopyCrown = (() => {
-    const pos = [], nrm = [], uv = [], colA = [], idx = [];
-    for (let k = 0; k < 20; k++) {
-      const a = (k / 20) * Math.PI * 2 + 0.17;
-      const r = k < 12 ? 3.35 : 1.45;
-      const cy0 = k < 12 ? 6.1 + (k % 2) * 0.72 : 8.35 + (k % 3) * 0.48;
-      const pitch = k < 12 ? 0.96 : 1.32;
-      mkAtlasQuad(pos, nrm, uv, colA, idx, Math.cos(a) * r, cy0, Math.sin(a) * r, a + Math.PI * 0.5, pitch, 5.7, 4.8, k % 2, [0.96, 1.06, 0.86]);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
-    g.setIndex(idx);
-    return g;
-  })();
 
-  /* Stratum 2: Mid-Height Multi-Stem Sealing-Wax / Areca Palm (~4.5 m, 9 lush fronds!) */
-  const gMidTrunk = M([
-    col(cy(0.09, 0.06, 2.9, 6, -0.22, 0, -0.14), [0.58, 0.22, 0.16]),
-    col(cy(0.08, 0.06, 3.4, 6, +0.20, 0, +0.16), [0.56, 0.20, 0.15]),
-    col(cy(0.07, 0.05, 2.5, 6, +0.02, 0, -0.22), [0.30, 0.48, 0.22]),
-  ]);
-  const gMidFronds = (() => {
-    const pos = [], nrm = [], uv = [], colA = [], idx = [];
-    for (let k = 0; k < 9; k++) {
-      const a = (k / 9) * Math.PI * 2;
-      mkAtlasQuad(pos, nrm, uv, colA, idx, 0, 2.95, 0, a, 0.92 + (k % 2) * 0.18, 1.65, 2.65, 3, [0.94, 1.04, 0.86]);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
-    g.setIndex(idx);
-    return g;
-  })();
-
-  /* Stratum 3: Lush Multi-Lobe Tropical Bush / Shrub Cluster (NEW! ~2.3 m wide x 1.35 m tall organic foliage!) */
-  const gLushBush = (() => {
-    const pos = [], nrm = [], uv = [], colA = [], idx = [];
-    for (let k = 0; k < 10; k++) {
-      const a = (k / 10) * Math.PI * 2 + (k % 2) * 0.21;
-      const r = k < 6 ? 0.62 : 0.20;
-      const cy0 = k < 6 ? 0.05 : 0.42;
-      const pitch = k < 6 ? 0.78 : 1.12;
-      mkAtlasQuad(pos, nrm, uv, colA, idx, Math.cos(a) * r, cy0, Math.sin(a) * r, a + Math.PI * 0.5, pitch, 1.95, 1.55, k % 2, [0.94, 1.02, 0.86]);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
-    g.setIndex(idx);
-    return g;
-  })();
-
-  /* Stratum 4: Broad-Leaf Heliconia Clump + Clipped Topiary + Black Steel Tree Collar */
+  /* Stratum 4A: Architectural 3D Broad-Leaf Heliconia Clump with Crimson-Orange Flower Bracts */
   const gHeliconia = (() => {
-    const pos = [], nrm = [], uv = [], colA = [], idx = [];
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2 + 0.3;
-      mkAtlasQuad(pos, nrm, uv, colA, idx, Math.cos(a) * 0.28, 0.05, Math.sin(a) * 0.28, a, 0.58, 0.98, 1.48, 2, [0.88, 1.02, 0.78]);
+    const parts = [col(cy(0.42, 0.36, 0.12, 8, 0, 0.0, 0), [0.22, 0.18, 0.14])];
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * Math.PI * 2 + 0.2;
+      const gLeaf = new THREE.BoxGeometry(0.28, 1.15, 0.06).translate(0, 0.58, 0);
+      gLeaf.rotateX(0.48 + (k % 2) * 0.14);
+      gLeaf.rotateY(a);
+      gLeaf.translate(Math.cos(a) * 0.14, 0.08, Math.sin(a) * 0.14);
+      gLeaf.deleteAttribute('uv');
+      parts.push(col(gLeaf.toNonIndexed(), k % 2 === 0 ? [0.22, 0.56, 0.18] : [0.30, 0.64, 0.22]));
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
-    g.setIndex(idx);
-    return g;
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2 + 0.5;
+      parts.push(col(cy(0.05, 0.09, 0.42, 6, Math.cos(a) * 0.16, 0.85, Math.sin(a) * 0.16), [0.88, 0.26, 0.14]));
+    }
+    return M(parts);
   })();
-  /* Multi-tiered organic clipped tropical boxwood shrub (replaces raw IcosahedronGeometry ball!) */
+
+  /* Stratum 4B: Multi-tiered organic clipped tropical boxwood topiary + Black Steel Tree Collar + Bamboo Tree-Staking Frame */
   const gTopiary = M([
-    col(cy(0.62, 0.48, 0.42, 9, 0, 0.02, 0), [0.18, 0.42, 0.15]),
-    col(cy(0.50, 0.34, 0.38, 9, 0.06, 0.38, -0.04), [0.24, 0.50, 0.19]),
-    col(cy(0.32, 0.18, 0.26, 8, -0.04, 0.70, 0.05), [0.28, 0.56, 0.21]),
+    col(cy(0.62, 0.48, 0.42, 9, 0, 0.02, 0), [0.22, 0.48, 0.17]),
+    col(cy(0.50, 0.34, 0.38, 9, 0.06, 0.38, -0.04), [0.30, 0.58, 0.21]),
+    col(cy(0.32, 0.18, 0.26, 8, -0.04, 0.70, 0.05), [0.38, 0.66, 0.24]),
   ]);
   const gTreeCollar = col(cy(0.58, 0.56, 0.72, 12, 0, 0, 0), [0.14, 0.16, 0.19]);
   /* Authentic SCBD 4-Post Dark-Timber/Steel Tree-Staking Frame (verified step_126_shot_3_scbd_totem_post.png!) */
@@ -638,83 +1095,59 @@ export function initScbdSiteKit(ctx, H) {
     ]),
   ]);
 
-  /* Natural botanical color palettes (realistic tropical Jakarta foliage, ZERO neon slop!) */
-  const CANOPY_TINTS = [
-    [0.86, 1.04, 0.78], // rich tropical emerald
-    [0.72, 0.92, 0.66], // deep shaded rain-tree green
-    [0.98, 1.08, 0.74], // sunlit Angsana olive-green
-    [0.80, 0.98, 0.74], // classic mature street canopy
-  ];
+  /* Sunlit SCBD Street-View-Verified Botanical Tints (1:1 to step_558_shot_1, step_628_shot_1/2, step_653_shot_1 — ZERO neon magenta!) */
   const BUSH_TINTS = [
-    [0.68, 0.94, 0.58], // deep Teh-tehan hedge green
-    [0.86, 1.08, 0.66], // lush Philodendron tropical green
-    [0.54, 0.80, 0.48], // shaded understorey foliage
-    [0.78, 0.98, 0.60], // fresh manicured shrub
-    [1.06, 0.64, 0.48], // Pucuk Merah (Syzygium) bronze-crimson new growth
-    [1.08, 0.56, 0.78], // Bougainvillea tropical bloom accent
+    [0.92, 1.06, 0.84], // 0: lush emerald Teh-tehan hedge
+    [1.14, 1.16, 0.70], // 1: sunlit chartreuse-lime Arachis/Duranta (step_558_shot_1!)
+    [0.84, 1.00, 0.78], // 2: rich manicured tropical shrub
+    [0.58, 0.30, 0.44], // 3: natural deep wine-burgundy Loropetalum / Tradescantia (step_558_shot_1 & step_628_shot_1!)
+    [0.92, 0.42, 0.38], // 4: muted burgundy-red Cordyline / Pucuk Merah
+    [0.94, 0.96, 0.84], // 5: cream-variegated Widya Chandra border shrub (step_628_shot_1/2!)
   ];
 
-  const royalPalms = [], canopyTrees = [], midPalms = [], lushBushes = [], heliconias = [], topiaries = [], treeCollars = [], treeStakes = [];
+  const lushBushes = [], hedgeBlocks = [], heliconias = [], topiaries = [], treeCollars = [], treeStakes = [];
 
   const pushRoyal = (x, y, z, sc = 1.0, { skipGuard = false, minDist = 4.2 } = {}) => {
-    if (!skipGuard) {
-      if (hitsDrive(x, z, 1.15) || inBld(x, z, 1.15)) return false;
-      if (!treeHash.tryInsert(x, z, minDist)) return false;
-    }
-    const r = h01(x, z, 1);
-    royalPalms.push([x, y, z, r * 6.28, sc, sc * (0.90 + r * 0.22), sc, 0.95 + r * 0.12, 1.00 + r * 0.10, 0.92 + r * 0.08]);
-    return true;
+    /* Route ALL palms (both ground AND elevated rooftops!) to volumetric wind-baked Stage-1 EXTRA_TREES! */
+    return pushStage1Tree(x, z, 'palem', sc * (y >= 2.0 ? 0.78 : 0.96), Math.max(minDist, 5.5), { skipGuard, yBase: y >= 2.0 ? y : 0.08 });
   };
-  const pushCanopy = (x, y, z, sc = 1.0, { withCollar = false, skipGuard = false, minDist = 5.4 } = {}) => {
-    if (!skipGuard) {
-      if (hitsDrive(x, z, 1.65) || inBld(x, z, 1.65)) return false;
-      if (!treeHash.tryInsert(x, z, minDist)) return false;
-    }
+  const pushCanopy = (x, y, z, sc = 1.0, { withCollar = false, skipGuard = false, minDist = 8.2, species = null } = {}) => {
     const r = h01(x, z, 2);
-    const t = CANOPY_TINTS[Math.floor(r * CANOPY_TINTS.length) % CANOPY_TINTS.length];
-    canopyTrees.push([x, y, z, r * 6.28, sc * (0.92 + r * 0.18), sc * (0.88 + r * 0.24), sc * (0.92 + r * 0.18), t[0], t[1], t[2]]);
-    if (withCollar) treeCollars.push([x, y, z, 0, 1, 1, 1]);
-    return true;
+    const sp = species || (r < 0.48 ? 'ketapang_tier' : r < 0.72 ? 'glodokan' : r < 0.88 ? 'tabebuya' : 'tabebuya_yel');
+    const ok = pushStage1Tree(x, z, sp, sc * 0.96, Math.max(minDist, 7.8), { skipGuard, roadPad: 2.3, bldPad: 2.6, yBase: y >= 2.0 ? y : 0.08 });
+    if (ok && withCollar && y > 0.12) treeCollars.push([x, y, z, 0, 1, 1, 1]);
+    return ok;
   };
   const pushMid = (x, y, z, sc = 1.0, { skipGuard = false } = {}) => {
-    if (!skipGuard) {
-      if (hitsDrive(x, z, 0.95) || inBld(x, z, 0.75)) return false;
-    }
-    const r = h01(x, z, 3);
-    midPalms.push([x, y, z, r * 6.28, sc, sc * (0.90 + r * 0.20), sc]);
-    return true;
+    /* Route mid-height rooftop & plaza palms cleanly into compact volumetric Stage-1 EXTRA_TREES! */
+    return pushStage1Tree(x, z, 'palem', sc * 0.56, 3.8, { skipGuard, roadPad: 1.8, bldPad: 1.6, yBase: y >= 2.0 ? y : 0.08 });
   };
-  const pushBush = (x, y, z, sc = 1.0, { skipGuard = false, minDist = 1.65, accent = true } = {}) => {
+  const pushBush = (x, y, z, sc = 1.0, { skipGuard = false, minDist = 2.0, accent = true } = {}) => {
     if (!skipGuard) {
-      if (hitsDrive(x, z, 0.65) || inBld(x, z, 0.55)) return false;
+      if (hitsDrive(x, z, 1.35) || inBld(x, z, 1.25) || inParkingPoly(x, z, 1.2)) return false;
       if (!bushHash.tryInsert(x, z, minDist)) return false;
     }
     const r = h01(x, z, 4), r2 = h01(x, z, 5);
-    let idx = Math.floor(r * 4);
-    if (accent && r2 > 0.86) idx = 4;      // 10% Pucuk Merah
-    else if (accent && r2 > 0.94) idx = 5; // 6% Bougainvillea
+    let idx = Math.floor(r * 3);
+    if (accent && r2 > 0.72) idx = 3;      // Purple Tradescantia / Ruellia
+    else if (accent && r2 > 0.86) idx = 4; // Burgundy Cordyline / Pucuk Merah
+    else if (accent && r2 > 0.94) idx = 5; // Pastel Bougainvillea
     const t = BUSH_TINTS[idx];
-    lushBushes.push([x, y, z, r * 6.28, sc * (0.85 + r2 * 0.42), sc * (0.72 + r * 0.46), sc * (0.85 + r2 * 0.42), t[0], t[1], t[2]]);
+    lushBushes.push([x, y, z, r * 6.28, sc * (0.88 + r2 * 0.24), sc * (0.84 + r * 0.26), sc * (0.88 + r2 * 0.24), t[0], t[1], t[2]]);
     return true;
   };
 
-  /* Helper: Fill an organic tropical park/garden belt strictly respecting ALL buildings, roads & spacing! */
-  const populateGreenBelt = (x0, x1, z0, z1, { treeStep = 8.5, bushStep = 3.2, palmRatio = 0.22, canopyScale = 0.96, bushScale = 1.05, collar = false } = {}) => {
+  /* Helper: Fill curated park/buffer groves with volumetric Stage-1 trees ONLY (ZERO random scattered bush confetti on grass/asphalt!) */
+  const populateGreenBelt = (x0, x1, z0, z1, { treeStep = 14.0, palmRatio = 0.28, canopyScale = 0.96, collar = false, withTrembesi = false } = {}) => {
     for (let x = x0; x <= x1; x += treeStep) {
       for (let z = z0; z <= z1; z += treeStep) {
-        const jx = x + (h01(x, z, 11) - 0.5) * treeStep * 0.65;
-        const jz = z + (h01(x, z, 12) - 0.5) * treeStep * 0.65;
+        const jx = x + (h01(x, z, 11) - 0.5) * treeStep * 0.36;
+        const jz = z + (h01(x, z, 12) - 0.5) * treeStep * 0.36;
+        if (inParkingPoly(jx, jz, 2.2)) continue;
         const r = h01(jx, jz, 13);
-        if (r < palmRatio) pushRoyal(jx, 0.14, jz, 0.86 + r * 0.4, { minDist: treeStep * 0.58 });
-        else if (r < 0.86) pushCanopy(jx, 0.14, jz, canopyScale * (0.82 + r * 0.34), { withCollar: collar, minDist: treeStep * 0.62 });
-        else pushMid(jx, 0.14, jz, 0.88 + r * 0.25);
-      }
-    }
-    for (let x = x0; x <= x1; x += bushStep) {
-      for (let z = z0; z <= z1; z += bushStep) {
-        const jx = x + (h01(x, z, 21) - 0.5) * bushStep * 0.72;
-        const jz = z + (h01(x, z, 22) - 0.5) * bushStep * 0.72;
-        if (h01(jx, jz, 23) < 0.78) pushBush(jx, 0.12, jz, bushScale, { minDist: bushStep * 0.55 });
+        if (r < palmRatio) pushRoyal(jx, 0.14, jz, 0.92 + r * 0.22, { minDist: treeStep * 0.72 });
+        else if (withTrembesi && r > 0.76 && !inBld(jx, jz, 7.5)) pushCanopy(jx, 0.14, jz, canopyScale, { withCollar: collar, minDist: 12.5, species: 'trembesi' });
+        else pushCanopy(jx, 0.14, jz, canopyScale * (0.90 + r * 0.16), { withCollar: collar, minDist: treeStep * 0.74 });
       }
     }
   };
@@ -791,11 +1224,9 @@ export function initScbdSiteKit(ctx, H) {
       if ((Math.round(gx + gz) % 2) === 0) pushMid(gx + 1.5, 16.05, gz + 1.2, 0.78, { skipGuard: true });
     }
   }
-  /* ASHTA Level 8 Rooftop Garden (w498714775, y=24.8m) & North Wing (y=20.4m) & South Deck (y=19.8m) */
+  /* ASHTA North Wing rooftop garden (y=20.4m); w498714775 is the 138 m hotel tower, no roof planting on it */
   for (const [ax, ay, az] of [
-    [-2306, 24.8, 5066], [-2306, 24.8, 5082], [-2282, 24.8, 5066], [-2282, 24.8, 5082],
     [-2298, 20.4, 4984], [-2298, 20.4, 4998], [-2266, 20.4, 4984], [-2266, 20.4, 4998],
-    [-2310, 19.8, 5110], [-2294, 19.8, 5110], [-2302, 19.8, 5118],
   ]) {
     pushMid(ax, ay, az, 0.76, { skipGuard: true });
     pushBush(ax + 2.2, ay, az + 1.2, 1.0, { skipGuard: true });
@@ -812,49 +1243,48 @@ export function initScbdSiteKit(ctx, H) {
   }
 
   /* =========================================================================
-     5) REGIONAL LUSH GREEN ZONES (1:1 MATCH TO SATELLITE PHOTOS #1, #2, #3, #4!)
+     5) CURATED REGIONAL GREEN ZONES (VOLUMETRIC WIND-BAKED TREES, ZERO NOISE CARPET!)
      ========================================================================= */
-  /* ZONE 1: HABITAT PARK BOTANICAL OASIS (x:-2032..-1890, z:4674..4746 — DENSE TROPICAL JUNGLE around 5 pavilions!) */
-  populateGreenBelt(-2031, -1891, 4675, 4745, { treeStep: 7.4, bushStep: 2.8, palmRatio: 0.24, canopyScale: 0.96, bushScale: 1.12, collar: true });
+  /* ZONE 1: HABITAT PARK BOTANICAL OASIS (x:-2032..-1890, z:4674..4746 — mature Trembesi & Ketapang groves around 5 pavilions!) */
+  populateGreenBelt(-2031, -1891, 4675, 4745, { treeStep: 12.5, bushStep: 5.0, palmRatio: 0.28, canopyScale: 0.98, bushScale: 1.02, collar: true, withTrembesi: true });
 
-  /* ZONE 2: SCBD PARK LOT 6-8 (Central Promenade + West/East Buffers + Bengkel South & 18 Parc Place!) */
-  for (let k = 0; k < 12; k++) {
-    const pz = 4756 + k * 12.2;
-    pushRoyal(-1974.5, 0.16, pz, 0.94, { minDist: 4.5 });
-    pushRoyal(-1963.5, 0.16, pz, 0.94, { minDist: 4.5 });
-    pushBush(-1974.5, 0.14, pz + 4.5, 1.02);
-    pushBush(-1963.5, 0.14, pz + 4.5, 1.02);
+  /* ZONE 2: SCBD PARK LOT 6-8 (Formal Royal Palm Central Promenade + Clean Perimeter Groves, keeping cobblestone leaf promenade open!) */
+  for (let k = 0; k < 10; k++) {
+    const pz = 4758 + k * 14.2;
+    pushRoyal(-1975.5, 0.16, pz, 0.94, { minDist: 7.0 });
+    pushRoyal(-1962.5, 0.16, pz, 0.94, { minDist: 7.0 });
+    pushBush(-1975.5, 0.14, pz + 4.8, 0.96);
+    pushBush(-1962.5, 0.14, pz + 4.8, 0.96);
   }
-  populateGreenBelt(-2034, -1888, 4754, 4902, { treeStep: 9.0, bushStep: 3.4, palmRatio: 0.22, canopyScale: 0.92, bushScale: 1.04 });
-  populateGreenBelt(-2032, -1892, 4974, 5046, { treeStep: 8.5, bushStep: 3.4, palmRatio: 0.18, canopyScale: 0.98, bushScale: 1.08 });
+  populateGreenBelt(-2034, -1888, 4754, 4836, { treeStep: 15.0, bushStep: 6.2, palmRatio: 0.30, canopyScale: 0.94, bushScale: 0.96 });
+  populateGreenBelt(-2032, -1892, 4974, 5046, { treeStep: 14.5, bushStep: 5.8, palmRatio: 0.26, canopyScale: 0.96, bushScale: 0.98 });
 
-  /* ZONE 3: LOT 17 & SOUTH PCP DENSE FOREST BELT (Satellite Photo #2: thick greenery framing Lot 17 & Eximbank!) */
-  populateGreenBelt(-2175, -2038, 4924, 4960, { treeStep: 7.8, bushStep: 3.0, palmRatio: 0.16, canopyScale: 1.06, bushScale: 1.15 }); // North forest belt south of PCP
-  populateGreenBelt(-2175, -2142, 4960, 5112, { treeStep: 7.8, bushStep: 3.0, palmRatio: 0.14, canopyScale: 1.05, bushScale: 1.12 }); // West belt along Jl. Tulodong Atas
-  populateGreenBelt(-2165, -2010, 5016, 5040, { treeStep: 8.0, bushStep: 3.0, palmRatio: 0.18, canopyScale: 1.02, bushScale: 1.10 }); // Mid divider belt between Lot 17 N & S
-  populateGreenBelt(-2165, -2010, 5096, 5124, { treeStep: 7.8, bushStep: 3.0, palmRatio: 0.16, canopyScale: 1.04, bushScale: 1.12 }); // South border toward Senopati
-  populateGreenBelt(-2074, -2032, 4960, 5034, { treeStep: 8.2, bushStep: 3.2, palmRatio: 0.20, canopyScale: 1.00, bushScale: 1.08 }); // East belt bordering Bengkel Space
+  /* ZONE 3: LOT 17 PERIMETER GREEN BELTS (strictly framing OUTSIDE the painted parking lots!) */
+  populateGreenBelt(-2175, -2038, 4926, 4956, { treeStep: 13.0, bushStep: 5.4, palmRatio: 0.22, canopyScale: 1.00, bushScale: 1.02, withTrembesi: true });
+  populateGreenBelt(-2176, -2152, 4960, 5112, { treeStep: 13.5, bushStep: 5.4, palmRatio: 0.24, canopyScale: 0.98, bushScale: 1.00 });
+  populateGreenBelt(-2165, -2010, 5106, 5126, { treeStep: 13.5, bushStep: 5.4, palmRatio: 0.24, canopyScale: 0.98, bushScale: 1.00 });
+  populateGreenBelt(-2068, -2032, 4960, 5018, { treeStep: 13.5, bushStep: 5.4, palmRatio: 0.26, canopyScale: 0.96, bushScale: 0.98 });
 
-  /* ZONE 4: EAST SCBD EMERALD RIBBON (Satellite Photo #3: Capital East, Elysee, Electronic City, Kusuma Candra, H Club!) */
-  populateGreenBelt(-1762, -1706, 4560, 4760, { treeStep: 7.6, bushStep: 3.0, palmRatio: 0.18, canopyScale: 1.04, bushScale: 1.12 }); // Thick green curve east of Capital & EC
-  populateGreenBelt(-1872, -1742, 4674, 4688, { treeStep: 8.0, bushStep: 3.0, palmRatio: 0.25, canopyScale: 0.94, bushScale: 1.06 }); // Electronic City north buffer
-  populateGreenBelt(-1872, -1742, 4774, 4834, { treeStep: 8.2, bushStep: 3.2, palmRatio: 0.20, canopyScale: 1.00, bushScale: 1.10 }); // Between EC, H Club & Kusuma Candra
-  populateGreenBelt(-1872, -1768, 4834, 4924, { treeStep: 8.8, bushStep: 3.4, palmRatio: 0.22, canopyScale: 0.98, bushScale: 1.06 }); // Around The H Club
+  /* ZONE 4: EAST SCBD EMERALD RIBBON (Capital East, Elysee, Electronic City, Kusuma Candra, H Club!) */
+  populateGreenBelt(-1762, -1706, 4560, 4606, { treeStep: 13.5, bushStep: 5.5, palmRatio: 0.24, canopyScale: 0.98, bushScale: 1.00 });
+  populateGreenBelt(-1762, -1706, 4674, 4760, { treeStep: 13.5, bushStep: 5.5, palmRatio: 0.24, canopyScale: 0.98, bushScale: 1.00, withTrembesi: true });
+  populateGreenBelt(-1872, -1742, 4778, 4832, { treeStep: 14.5, bushStep: 5.8, palmRatio: 0.26, canopyScale: 0.96, bushScale: 0.98 });
+  populateGreenBelt(-1872, -1768, 4836, 4924, { treeStep: 15.0, bushStep: 6.0, palmRatio: 0.26, canopyScale: 0.96, bushScale: 0.98 });
 
-  /* ZONE 5: WEST SCBD, FAIRGROUNDS / ZORA, BUNDARAN SCBD, ENERGY, SEQUIS, DISCOVERY & GRANDLUCKY (Sat Photo #1!) */
-  populateGreenBelt(-2395, -2165, 4580, 4815, { treeStep: 9.2, bushStep: 3.5, palmRatio: 0.22, canopyScale: 1.00, bushScale: 1.08 });
+  /* ZONE 5: WEST SCBD, FAIRGROUNDS, BUNDARAN SCBD, ENERGY, SEQUIS, DISCOVERY & GRANDLUCKY */
+  populateGreenBelt(-2395, -2165, 4580, 4815, { treeStep: 15.5, bushStep: 6.4, palmRatio: 0.28, canopyScale: 0.96, bushScale: 0.98 });
   /* Bundaran SCBD roundabout shrubs (palms routed cleanly to Stage-1 EXTRA_TREES inside scbd-district-env.js!) */
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2;
-    pushBush(-2335.0 + Math.cos(a + 0.5) * 9.5, 0.22, 4754.0 + Math.sin(a + 0.5) * 9.5, 1.10, { skipGuard: true, accent: true });
+    pushBush(-2335.0 + Math.cos(a + 0.5) * 9.5, 0.22, 4754.0 + Math.sin(a + 0.5) * 9.5, 1.06, { skipGuard: true, accent: true });
   }
 
-  /* ZONE 6: DISTRICT 8, ASHTA SENOPATI, REVENUE & BLACK OWL COURTYARDS (Sat Photo #2!) */
-  populateGreenBelt(-2395, -2175, 4815, 5148, { treeStep: 9.2, bushStep: 3.4, palmRatio: 0.24, canopyScale: 0.96, bushScale: 1.08 });
-  /* ASHTA Fountain Forecourt Hero Palms */
-  for (const [rxP, rzP] of [[-2316, 5126], [-2306, 5133], [-2294, 5135], [-2282, 5132], [-2274, 5122]]) {
-    pushRoyal(rxP, 0.16, rzP, 0.94, { minDist: 3.8 });
-    pushBush(rxP + 1.5, 0.14, rzP + 1.0, 1.0);
+  /* ZONE 6: DISTRICT 8, ASHTA SENOPATI, REVENUE & BLACK OWL COURTYARDS */
+  populateGreenBelt(-2395, -2175, 4815, 5148, { treeStep: 15.5, bushStep: 6.2, palmRatio: 0.30, canopyScale: 0.96, bushScale: 0.98 });
+  /* ASHTA Senopati drive: palms in the beds either side of the drive mouth (palms at the tower base come from ashta-district8.js) */
+  for (const [rxP, rzP] of [[-2322, 5130.0], [-2313, 5131.3]]) {
+    pushRoyal(rxP, 0.16, rzP, 0.94, { minDist: 5.0 });
+    pushBush(rxP + 1.5, 0.14, rzP + 1.0, 0.96);
   }
 
   /* =========================================================================
@@ -921,41 +1351,49 @@ export function initScbdSiteKit(ctx, H) {
       const roadYaw = Math.atan2(-dz, dx);
 
       for (const sd of [-1, 1]) {
-        /* 1) Continuous sidewalk tropical bush / shrub planting strip (every 3.2 m!) */
-        for (let s = 2.0; s < segL - 2.0; s += 3.2) {
-          const sx = ax + (dx / segL) * s + nx * sd * (hw + 1.55);
-          const sz = az + (dz / segL) * s + nz * sd * (hw + 1.55);
-          pushBush(sx, 0.12, sz, 0.92 + h01(sx, sz, 31) * 0.25, { minDist: 2.2 });
+        /* 1) Photo-verified Multi-Tier Alternating Linear Clipped Box-Hedge Ribbons (step_558_shot_1 & step_628_shot_1/2:
+              structured geometric alternating bands of chartreuse-lime + emerald Teh-tehan + wine-burgundy Loropetalum + cream-variegated border!) */
+        if (isMajor && segL >= 12.0) {
+          for (let s = 4.5; s < segL - 4.5; s += 3.0) {
+            const sx = ax + (dx / segL) * s + nx * sd * (hw + 2.55);
+            const sz = az + (dz / segL) * s + nz * sd * (hw + 2.55);
+            if (!hitsDrive(sx, sz, 1.55) && !inBld(sx, sz, 1.45) && !inParkingPoly(sx, sz, 1.6) && bushHash.tryInsert(sx, sz, 2.5)) {
+              const band = Math.floor(s / 6) % 4;
+              const tH = band === 0 ? BUSH_TINTS[0] : band === 1 ? BUSH_TINTS[1] : band === 2 ? BUSH_TINTS[3] : BUSH_TINTS[5];
+              hedgeBlocks.push([sx, 0.08, sz, roadYaw, 1.0, band === 1 || band === 3 ? 0.82 : 1.0, 1.0, tH[0], tH[1], tH[2]]);
+            }
+          }
         }
 
-        /* 2) Mature Angsana/Trembesi boulevard trees & Royal Palms (every 10.5 m along road curb!) */
-        for (let s = 4.0; s < segL - 3.0; s += 10.5) {
-          const tx = ax + (dx / segL) * s + nx * sd * (hw + 2.65);
-          const tz = az + (dz / segL) * s + nz * sd * (hw + 2.65);
-          const isPalmAve = (Math.abs(tx + 2050) < 35 && tz > 4450 && tz < 4920) || (tz > 4636 && tz < 4676 && tx > -2040 && tx < -1880);
+        /* 2) Formal Ketapang Kencana & Royal Palm boulevard allée (every 17.5 m along clear road verge, routed to volumetric Stage-1 EXTRA_TREES!) */
+        for (let s = 6.0; s < segL - 5.0; s += 17.5) {
+          const tx = ax + (dx / segL) * s + nx * sd * (hw + 3.25);
+          const tz = az + (dz / segL) * s + nz * sd * (hw + 3.25);
+          if (inParkingPoly(tx, tz, 2.0)) continue;
+          const isPalmAve = (Math.abs(tx + 2050) < 35 && tz > 4450 && tz < 4920) || (tz > 4636 && tz < 4676 && tx > -2040 && tx < -1880) || (tx > -1985 && tx < -1895 && tz > 5020 && tz < 5180);
           if (isPalmAve && h01(tx, tz, 32) < 0.55) {
-            pushRoyal(tx, 0.15, tz, 0.92, { minDist: 6.2 });
+            pushRoyal(tx, 0.15, tz, 0.94, { minDist: 10.0 });
           } else {
-            if (pushCanopy(tx, 0.15, tz, 0.94, { minDist: 6.8 }) && isMajor && h01(tx, tz, 39) < 0.36) {
+            if (pushCanopy(tx, 0.15, tz, 0.94, { minDist: 11.5 }) && isMajor && h01(tx, tz, 39) < 0.30) {
               treeStakes.push([tx, 0.14, tz, roadYaw, 1, 1, 1]);
             }
           }
         }
 
-        /* 3) Sleek SCBD dark LED street lamps + sidewalk benches, bins & hydrants on major avenues */
+        /* 3) Sleek SCBD LED street lamps + sidewalk benches, bins & hydrants strictly outside road lanes & parking lots */
         if (isMajor) {
-          for (let s = 6.0; s < segL - 4.0; s += 20.0) {
-            const lx = ax + (dx / segL) * s + nx * sd * (hw + 1.05);
-            const lz = az + (dz / segL) * s + nz * sd * (hw + 1.05);
-            if (!hitsDrive(lx, lz, 0.55) && !inBld(lx, lz, 0.45) && lampHash.tryInsert(lx, lz, 14.0)) {
+          for (let s = 7.0; s < segL - 5.0; s += 24.0) {
+            const lx = ax + (dx / segL) * s + nx * sd * (hw + 1.45);
+            const lz = az + (dz / segL) * s + nz * sd * (hw + 1.45);
+            if (!hitsDrive(lx, lz, 1.05) && !inBld(lx, lz, 0.75) && !inParkingPoly(lx, lz, 0.9) && lampHash.tryInsert(lx, lz, 18.0)) {
               const yawIn = roadYaw + (sd > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
-              scbdLamps.push([lx, 0.16, lz, yawIn, 1, 1, 1]);
+              scbdLamps.push([lx, 0.14, lz, yawIn, 1, 1, 1]);
               const rProp = h01(lx, lz, 33);
-              const px = lx + nx * sd * 0.95, pz = lz + nz * sd * 0.95;
-              if (!hitsDrive(px, pz, 0.5) && !inBld(px, pz, 0.45)) {
-                if (rProp < 0.42) benches.push([px, 0.16, pz, yawIn - Math.PI * 0.5, 1, 1, 1]);
-                else if (rProp < 0.76) bins.push([px, 0.18, pz, yawIn, 1, 1, 1]);
-                else hydrants.push([px, 0.18, pz, 0, 1, 1, 1]);
+              const px = lx + nx * sd * 1.15, pz = lz + nz * sd * 1.15;
+              if (!hitsDrive(px, pz, 1.1) && !inBld(px, pz, 0.85) && !inParkingPoly(px, pz, 1.0)) {
+                if (rProp < 0.42) benches.push([px, 0.14, pz, yawIn - Math.PI * 0.5, 1, 1, 1]);
+                else if (rProp < 0.76) bins.push([px, 0.14, pz, yawIn, 1, 1, 1]);
+                else hydrants.push([px, 0.14, pz, 0, 1, 1, 1]);
               }
             }
           }
@@ -1018,7 +1456,8 @@ export function initScbdSiteKit(ctx, H) {
   addPlanterStrip(-1984, 4424, -1926, 4424, 1.6, 0.40, { withHedge: true, withTopiary: true, withKerb: true, redKerb: true }); // Pacific Place / One PP North Red-White Kanstin Boulevard!
   addPlanterStrip(-2028, 4676, -1972, 4676, 1.5, 0.38, { withHedge: true, withHeliconia: true, withKerb: true }); // Habitat Park NW border planter
   addPlanterStrip(-1948, 4676, -1894, 4676, 1.5, 0.38, { withHedge: true, withHeliconia: true, withKerb: true }); // Habitat Park NE border planter
-  addPlanterStrip(-2320, 5130, -2280, 5136, 1.8, 0.44, { withHedge: true, withTopiary: true, withKerb: true });   // ASHTA Senopati frontage planter
+  addPlanterStrip(-2328, 5129.4, -2308, 5132.6, 1.8, 0.44, { withHedge: true, withTopiary: true, withKerb: true });   // ASHTA Senopati drive, west bed
+  addPlanterStrip(-2290.0, 5135.0, -2285.0, 5135.6, 1.4, 0.44, { withHedge: true, withTopiary: true, withKerb: true }); // ASHTA Senopati drive, east bed
   addPlanterStrip(-2260, 4684, -2216, 4670, 1.8, 0.44, { withHedge: true, withHeliconia: true, withKerb: true }); // Energy / Sequis frontage planter
 
   /* =========================================================================
@@ -1127,40 +1566,6 @@ export function initScbdSiteKit(ctx, H) {
     col(bx(0.05, 2.1, 0.72, 0, 2.95, 0.42), [0.84, 0.86, 0.90]),
   ]);
 
-  const gBevelCar = (() => {
-    const extP = (pts, depth, bev, c, taper = 1) => {
-      const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
-      const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelSegments: 1, curveSegments: 2 });
-      g.translate(0, 0, -depth * 0.5);
-      if (taper < 0.999) {
-        const p = g.attributes.position;
-        for (let i = 0; i < p.count; i++) {
-          const y = p.getY(i);
-          if (y > 0.95) { const t = Math.min(1, (y - 0.95) / 0.56); p.setZ(i, p.getZ(i) * (1 - (1 - taper) * t)); }
-        }
-      }
-      g.deleteAttribute('uv'); g.computeVertexNormals();
-      return col(g.toNonIndexed(), c);
-    };
-    const W = [1, 1, 1], DK = [0.14, 0.15, 0.17];
-    const parts = [
-      col(bx(3.84, 0.11, 1.66, 0, 0.28, 0), DK),
-      extP([[-2.04, 0.31], [1.98, 0.31], [2.10, 0.48], [2.06, 0.76], [1.74, 0.90], [1.06, 0.98], [-1.84, 1.01], [-2.06, 0.86], [-2.08, 0.48]], 1.58, 0.055, W),
-      extP([[-1.82, 0.96], [1.04, 0.96], [0.42, 1.44], [-1.42, 1.47], [-1.82, 1.24]], 1.44, 0.03, [0.10, 0.14, 0.20], 0.84),
-      extP([[-1.44, 1.44], [0.44, 1.42], [0.34, 1.51], [-1.36, 1.53]], 1.22, 0.025, W),
-    ];
-    for (const sd of [-1, 1]) {
-      parts.push(col(bx(0.07, 0.12, 0.34, 2.10, 0.72, sd * 0.58), [0.95, 0.93, 0.84]));
-      parts.push(col(bx(0.07, 0.15, 0.38, -2.11, 0.82, sd * 0.58), [0.76, 0.10, 0.08]));
-      for (const wx of [1.30, -1.28]) {
-        const tg = new THREE.CylinderGeometry(0.30, 0.30, 0.20, 8).rotateX(Math.PI * 0.5).translate(wx, 0.30, sd * 0.78); tg.deleteAttribute('uv');
-        const rg = new THREE.CylinderGeometry(0.16, 0.16, 0.22, 7).rotateX(Math.PI * 0.5).translate(wx, 0.30, sd * 0.78); rg.deleteAttribute('uv');
-        parts.push(col(tg.toNonIndexed(), [0.06, 0.065, 0.07]), col(rg.toNonIndexed(), [0.74, 0.76, 0.80]));
-      }
-    }
-    return M(parts);
-  })();
-
   const cafeSets = [], picnicTables = [], banners = [], parkedCars = [];
   for (const [cx0, cz0, ang] of [
     // Cork&Screw & PAUL Pacific Place terraces
@@ -1170,8 +1575,9 @@ export function initScbdSiteKit(ctx, H) {
     [-1973, 4764, 0.1], [-1965, 4764, 0.1], [-1973, 4784, 0.1], [-1965, 4784, 0.1],
     [-1973, 4804, 0.1], [-1965, 4804, 0.1], [-1973, 4828, 0.1], [-1965, 4828, 0.1],
     [-1973, 4852, 0.1], [-1965, 4852, 0.1], [-1973, 4876, 0.1], [-1965, 4876, 0.1],
-    // Habitat Park outdoor courtyard cafe seating (aligned cleanly south of white tensile hall!)
+    // Habitat Park outdoor courtyard cafe seating & shaded lawn lounges (step_658.png!)
     [-1975, 4702.5, 0.0], [-1968, 4702.5, 0.0], [-1952, 4702.5, 0.0], [-1945, 4702.5, 0.0],
+    [-1986, 4712.0, 0.2], [-1948, 4712.0, 0.2], [-1924, 4716.0, 0.1], [-1978, 4730.0, 0.0],
     // ASHTA Level 8 Rooftop Cafe & PCP East Terrace
     [-2076, 4856, 0.0], [-2076, 4862, 0.0], [-2076, 4882, 0.0], [-2076, 4888, 0.0],
   ]) {
@@ -1182,64 +1588,48 @@ export function initScbdSiteKit(ctx, H) {
     picnicTables.push([-2016 + colI * 4.2, 0.22, 4703.2, 0.0, 1, 1, 1]);
     picnicTables.push([-1974 + colI * 4.6, 0.22, 4706.5, 0.0, 1, 1, 1]);
   }
-  /* SCBD vertical boulevard banners along Jl. Tulodong Atas 2 */
+  /* SCBD vertical white boulevard banners along Jl. Tulodong Atas 2 & SCBD Park East (verified Street View Apr 2025 step_653_shot_1!) */
   for (let z = 4765; z <= 4905; z += 14) {
     if (!hitsDrive(-2046, z, 0.3)) banners.push([-2046, 0.20, z, 0, 1, 1, 1]);
+    if (!hitsDrive(-1882, z, 0.4)) banners.push([-1882, 0.20, z, 0, 1, 1, 1]);
   }
 
-  /* Beveled 4-wheel parked cars across ALL real OSM parking lots in SCBD (GrandLucky, Lot 17 N/S, SCBD Park W/E, Electronic City W, Lot 23)! */
+  /* Parked cars populated strictly from polygon-exact road-clipped parking bays above (ZERO stray cars on driveways!) */
   const CAR_PAL = [
     [0.90, 0.91, 0.92], [0.12, 0.13, 0.15], [0.64, 0.67, 0.70],
     [0.18, 0.22, 0.30], [0.46, 0.44, 0.42], [0.76, 0.72, 0.65], [0.52, 0.12, 0.12],
   ];
-  const scbdLots = [
-    { cx: -2456, cz: 4834, ang: 0.46, rows: 3, cols: 5, spU: 11.5, spV: 14.5 }, // GrandLucky Parking Plaza (w457851944)
-    { cx: -2098, cz: 4990, ang: 0.02, rows: 3, cols: 5, spU: 12.0, spV: 14.5 }, // Lot 17 North (w28191771)
-    { cx: -2098, cz: 5066, ang: 0.02, rows: 3, cols: 7, spU: 13.0, spV: 15.0 }, // Lot 17 South (w975651132)
-    { cx: -2019, cz: 4868, ang: 0.00, rows: 3, cols: 2, spU: 12.5, spV: 14.5 }, // SCBD Park West Parking (w1047090210)
-    { cx: -1915, cz: 4874, ang: 0.00, rows: 3, cols: 3, spU: 12.0, spV: 14.5 }, // SCBD Park East Parking (w498977781)
-    { cx: -1846, cz: 4736, ang: 0.00, rows: 4, cols: 1, spU: 8.0,  spV: 14.0 }, // Electronic City West Bay (w711024345)
-  ];
-  let carIdx = 0;
-  for (const lot of scbdLots) {
-    const fLot = frame(lot.cx, lot.cz, lot.ang);
-    for (let r = 0; r < lot.rows; r++) {
-      const dv = (r - (lot.rows - 1) * 0.5) * lot.spV;
-      for (let c = 0; c < lot.cols; c++) {
-        const du = (c - (lot.cols - 1) * 0.5) * lot.spU;
-        for (let k = -1; k <= 1; k++) {
-          if ((r * 5 + c * 7 + k) % 4 === 0) continue;
-          const [cxP, czP] = fLot.P(du + k * 2.85, dv + 3.0);
-          if (hitsDrive(cxP, czP, 1.0) || inBld(cxP, czP, 1.0)) continue;
-          const cc = CAR_PAL[(carIdx++) % CAR_PAL.length];
-          parkedCars.push([cxP, 0.12, czP, fLot.ry + Math.PI * 0.5 + (k % 2 ? Math.PI : 0), 1, 1, 1, cc[0], cc[1], cc[2]]);
-        }
-      }
-    }
+  for (let i = 0; i < osmParkedCars.length; i++) {
+    const [cxP, cyP, czP, yawP] = osmParkedCars[i];
+    const cc = CAR_PAL[i % CAR_PAL.length];
+    parkedCars.push([cxP, cyP, czP, yawP, 1, 1, 1, cc[0], cc[1], cc[2]]);
   }
 
   /* =========================================================================
-     10) FLUSH ALL GPU INSTANCED POOLS (lean draw-call footprint!)
+     10) FLUSH ALL GPU INSTANCED POOLS (sunlit 3D foliage + crisp streetscape LOD!)
+         All trees & palms run 100% through volumetric wind-baked Stage-1 EXTRA_TREES!
      ========================================================================= */
-  spawnInstanced(gRoyalTrunk,  matVCol,    royalPalms,   { castShadow: true });
-  spawnInstanced(gRoyalFronds, matFoliage, royalPalms,   { castShadow: true });
-  spawnInstanced(gCanopyTrunk, matVCol,    canopyTrees,  { castShadow: true });
-  spawnInstanced(gCanopyCrown, matFoliage, canopyTrees,  { castShadow: true });
-  spawnInstanced(gMidTrunk,    matVCol,    midPalms,     { castShadow: false });
-  spawnInstanced(gMidFronds,   matFoliage, midPalms,     { castShadow: false });
-  spawnInstanced(gLushBush,    matFoliage, lushBushes,   { castShadow: false });
-  spawnInstanced(gHeliconia,   matFoliage, heliconias,   { castShadow: false });
-  spawnInstanced(gTopiary,     matVCol,    topiaries,    { castShadow: false });
-  spawnInstanced(gTreeCollar,  matVCol,    treeCollars,  { castShadow: false });
-  spawnInstanced(gTreeStake,   matVCol,    treeStakes,   { castShadow: false });
-  spawnInstanced(gBollard,     matVCol,    bollards,     { castShadow: false });
-  spawnInstanced(gYelBlkBollard, matVCol,  yelBlkBollards, { castShadow: false });
-  spawnInstanced(gScbdLamp,    matVCol,    scbdLamps,    { castShadow: true });
-  spawnInstanced(gBench,       matVCol,    benches,      { castShadow: false });
-  spawnInstanced(gHydrant,     matVCol,    hydrants,     { castShadow: false });
-  spawnInstanced(gSortBin,     matVCol,    bins,         { castShadow: false });
-  spawnInstanced(gCafeSet,     matVCol,    cafeSets,     { castShadow: true });
-  spawnInstanced(gPicnicTable, matVCol,    picnicTables, { castShadow: false });
-  spawnInstanced(gBanner,      matVCol,    banners,      { castShadow: false });
-  spawnInstanced(gBevelCar,    matVColCar, parkedCars,   { castShadow: true });
+  spawnInstanced(gLushBush,      matFoliageSolid, lushBushes,     { castShadow: false, minZ: 0.95, unit: 'scbdShrub' });
+  spawnInstanced(gHedgeBlock,    matFoliageSolid, hedgeBlocks,    { castShadow: false, minZ: 0.85, unit: 'scbdShrub' });
+  spawnInstanced(gHeliconia,     matFoliageSolid, heliconias,     { castShadow: false, minZ: 1.15, unit: 'scbdShrub' });
+  spawnInstanced(gTopiary,       matFoliageSolid, topiaries,      { castShadow: false, minZ: 1.15, unit: 'scbdShrub' });
+  spawnInstanced(gTreeCollar,    matVCol,         treeCollars,    { castShadow: false, minZ: 1.45, unit: 'scbdMicro' });
+  spawnInstanced(gTreeStake,     matVCol,         treeStakes,     { castShadow: false, minZ: 1.45, unit: 'scbdMicro' });
+  spawnInstanced(gBollard,       matVCol,         bollards,       { castShadow: false, minZ: 1.25, unit: 'scbdMicro' });
+  spawnInstanced(gYelBlkBollard, matVCol,         yelBlkBollards, { castShadow: false, minZ: 1.25, unit: 'scbdMicro' });
+  spawnInstanced(gScbdLamp,      matVCol,         scbdLamps,      { castShadow: true,  minZ: 1.05, unit: 'scbdLamp' });
+  spawnInstanced(gBench,         matVCol,         benches,        { castShadow: false, minZ: 1.25, unit: 'scbdMicro' });
+  spawnInstanced(gHydrant,       matVCol,         hydrants,       { castShadow: false, minZ: 1.45, unit: 'scbdMicro' });
+  spawnInstanced(gSortBin,       matVCol,         bins,           { castShadow: false, minZ: 1.35, unit: 'scbdMicro' });
+  spawnInstanced(gCafeSet,       matVCol,         cafeSets,       { castShadow: true,  minZ: 1.20, unit: 'scbdMicro' });
+  spawnInstanced(gPicnicTable,   matVCol,         picnicTables,   { castShadow: false, minZ: 1.25, unit: 'scbdMicro' });
+  spawnInstanced(gBanner,        matVCol,         banners,        { castShadow: false, minZ: 1.15, unit: 'scbdMicro' });
+  /* Route SCBD parking-lot cars into unified high-quality VGEO parked pool (zero duplicate low-poly car geometry!) */
+  if (ctx.WORLD_ANCHORS) {
+    if (!ctx.WORLD_ANCHORS.parkedVehicles) ctx.WORLD_ANCHORS.parkedVehicles = [];
+    for (let i = 0; i < parkedCars.length; i++) {
+      const p = parkedCars[i];
+      ctx.WORLD_ANCHORS.parkedVehicles.push({ x: p[0], y: p[1], z: p[2], yaw: p[3], kind: 'car', r: p[7], g: p[8], b: p[9] });
+    }
+  }
 }

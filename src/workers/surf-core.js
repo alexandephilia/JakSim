@@ -39,6 +39,7 @@ export function buildSurfAndHeight(inp) {
   const {
     SX0, SZ0, SW, SD, G2 = 2,
     bPts, bOff, bLen, bTyp, bIsVilla, bCX, bCZ, bH, bCount,
+    bFrontNX = null, bFrontNZ = null, bLu = null,
     lmPts, lmOff, lmLen, lmH, lmCount,
     monas,
     linePts, lineOff, lineLen, lineHW, lineH, lineCount,
@@ -177,11 +178,21 @@ export function buildSurfAndHeight(inp) {
       const nMix = n * 0.72 + n2 * 0.28;
       const lh = bi >= 0 ? bLH[bi] : 0.5;
       const typ = bi >= 0 ? bTyp[bi] : 0;
-
+      const luCode = (bi >= 0 && bLu) ? bLu[bi] : 0;
+      let frontDot = 0;
+      if (bi >= 0 && bFrontNX && bFrontNZ) {
+        const fnx = bFrontNX[bi], fnz = bFrontNZ[bi];
+        if (fnx !== 0 || fnz !== 0) {
+          const rx = x - bCX[bi], rz = z - bCZ[bi];
+          const rl = Math.hypot(rx, rz);
+          if (rl > 0.5) frontDot = (rx * fnx + rz * fnz) / rl;
+        }
+      }
       const s01 = (e0, e1, v) => {
         const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
         return t * t * (3 - 2 * t);
       };
+      const frontBias = s01(-0.20, 0.45, frontDot); // 1 on street-facing front, 0 on rear yard
 
       let sVal = 0.46;
       let pVal = 0.46;
@@ -190,27 +201,44 @@ export function buildSurfAndHeight(inp) {
         sVal = 0.14 + 0.72 * kOpen;
         pVal = 0.42 - 0.18 * kOpen;
       } else if (typ === 1) {
-        // Kampung padat: gang beton hangat dekat dinding, bercampur aspal servis & sedikit rumput liar di celah terbuka
+        // Kampung padat: gang beton hangat di depan, sedikit rumput liar di celah belakang terbuka
         const farK = s01(12, 26, d);
-        sVal = 0.34 + 0.24 * (1 - farK) * lh + 0.36 * farK * s01(0.32, 0.72, nMix) - 0.14 * s01(0.75, 0.95, 1 - nMix) * (1 - farK);
+        const rearGreen = (1 - frontBias) * s01(3.0, 9.0, d) * 0.12;
+        sVal = 0.34 + 0.24 * (1 - farK) * lh + 0.36 * farK * s01(0.32, 0.72, nMix) - 0.14 * s01(0.75, 0.95, 1 - nMix) * (1 - farK) - rearGreen;
         pVal = 0.16 + 0.28 * (1 - lh) * (1 - farK);
       } else if (typ === 2) {
-        // Perumahan & villa: halaman rumput/taman dominan di luar teras rumah, perkerasan dekat dinding
+        // Perumahan & villa: driveway/carport keras di sisi DEPAN (frontEdge), taman rumput hijau di sisi BELAKANG & SAMPING!
         const isV = bIsVilla[bi];
-        const yardK = s01(isV ? 2.4 : 3.8, isV ? 8.5 : 11.5, d);
-        const paveBias = isV ? 0.58 : 0.48;
-        sVal = 0.48 * (1 - yardK * (1 - lh * 0.35)) + 0.08 * yardK + 0.16 * s01(0.55, 0.88, nMix) * (1 - yardK);
-        pVal = paveBias * (1 - yardK * 0.5) + 0.32 * yardK;
+        const hardD0 = isV ? (2.0 + 3.2 * frontBias) : (2.6 + 2.8 * frontBias);
+        const hardD1 = isV ? (6.8 + 4.4 * frontBias) : (8.5 + 4.2 * frontBias);
+        const yardK = s01(hardD0, hardD1, d);
+        const paveBias = (isV ? 0.60 : 0.48) + 0.08 * frontBias;
+        sVal = 0.50 * (1 - yardK * (1 - lh * 0.28)) + (isV ? 0.06 : 0.09) * yardK + 0.14 * s01(0.55, 0.88, nMix) * (1 - yardK);
+        pVal = paveBias * (1 - yardK * 0.5) + 0.30 * yardK;
       } else if (typ === 3) {
-        // Ruko: pelataran conblock/beton di depan, transisi mulus ke aspal parkir
-        const parkK = s01(6.0, 18.0, d);
-        sVal = 0.46 * (1 - parkK) + 0.88 * parkK;
-        pVal = 0.58 * (1 - parkK) + 0.38 * parkK;
+        // Ruko: pelataran conblock/parkir depan mengarah jalan, sisi belakang servis beton tenang
+        const parkK = s01(5.0, 16.0, d) * (0.45 + 0.55 * frontBias);
+        sVal = 0.46 * (1 - parkK) + 0.86 * parkK;
+        pVal = (0.60 * frontBias + 0.42 * (1 - frontBias)) * (1 - parkK) + 0.38 * parkK;
       } else if (typ === 4) {
-        // CBD / Kantor / Hotel / Apartemen: plaza granit mulus di dekat podium -> aspal akses di luar
-        const plazaK = 1 - s01(7.5, 19.0, d);
-        sVal = 0.50 * plazaK + 0.88 * (1 - plazaK);
+        // CBD / Kantor / Hotel / Apartemen: plaza granit di sisi depan podium -> aspal akses -> taman belakang/samping
+        const plazaK = (1 - s01(6.5, 18.0, d)) * (0.55 + 0.45 * frontBias);
+        const rearLawn = (1 - frontBias) * s01(5.5, 14.0, d) * 0.38;
+        sVal = (0.50 * plazaK + 0.86 * (1 - plazaK)) * (1 - rearLawn) + 0.16 * rearLawn;
         pVal = 0.92 * plazaK + 0.42 * (1 - plazaK);
+      } else if (luCode === 6 || luCode === 9) {
+        // Institusi / kampus / RTH (bukan lagi noise acak!): pelataran paving bersih dekat gedung + halaman hijau terawat
+        const greenK = s01(5.5, 16.0, d) * (1 - 0.45 * frontBias);
+        sVal = 0.46 * (1 - greenK) + 0.12 * greenK;
+        pVal = 0.62 * (1 - greenK) + 0.36 * greenK;
+      } else if (luCode === 3) {
+        const yardK = s01(3.0, 9.5, d);
+        sVal = 0.48 * (1 - yardK) + 0.08 * yardK;
+        pVal = 0.56 * (1 - yardK * 0.45) + 0.30 * yardK;
+      } else if (luCode === 4 || luCode === 5) {
+        const parkK = s01(6.0, 18.0, d);
+        sVal = 0.48 * (1 - parkK) + 0.86 * parkK;
+        pVal = 0.68 * (1 - parkK) + 0.40 * parkK;
       } else {
         const outerK = s01(8.0, 26.0, d);
         sVal = 0.44 * (1 - outerK) + (0.18 + 0.68 * s01(0.30, 0.72, nMix)) * outerK;

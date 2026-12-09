@@ -125,19 +125,21 @@ export function checkPatchKeyBudget(fileMap, maxUniqueKeys = 40) {
 }
 
 const TEMP_SCREENSHOT_DIRS = /^(?:\.dev|tmp|scratch|\.playwright-mcp|playwright-report|test-results)\//i;
+const BUILD_DIST_ASSETS_RE = /^\.dev\/(?:[^/]*dist[^/]*\/(?:logos\/|assets\/|favicon\.png$)|[^/]+\/(?:public\/|docs\/screenshots\/))/i;
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
 
 /**
  * Rule 8: Zero stray verification/test screenshots left behind in the workspace after testing.
  * Flags any image files at repo root (`foo.png`) or inside temp capture dirs (`.dev/`, `tmp/`,
  * `scratch/`, `.playwright-mcp/`, `playwright-report/`, `test-results/`). Curated assets in
- * `docs/screenshots/` and `public/` are never flagged.
+ * `docs/screenshots/`, `public/`, copied dist bundles (`.dev/e2e-dist/`), and baseline repo
+ * snapshots (`.dev/<snap>/public/` & `.dev/<snap>/docs/screenshots/`) are ignored.
  */
 export function checkNoStrayTestScreenshots(relPaths) {
   const stray = [];
   for (const raw of (relPaths || [])) {
     const norm = String(raw).replace(/\\/g, '/').replace(/^\.\//, '');
-    if (!IMAGE_EXT_RE.test(norm)) continue;
+    if (!IMAGE_EXT_RE.test(norm) || BUILD_DIST_ASSETS_RE.test(norm)) continue;
     const isRootImage = !norm.includes('/');
     if (isRootImage || TEMP_SCREENSHOT_DIRS.test(norm)) {
       stray.push(norm);

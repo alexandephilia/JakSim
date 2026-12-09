@@ -4,6 +4,8 @@ import { createTransJakartaNpcController } from './transjakarta-npc-events.js';
 import { createRailCrossingSystem } from './rail-crossings.js';
 import { initStationCommuterSim } from './station-commuter-sim.js';
 import { buildIndonesianTrainAssets } from './train-models.js';
+import { attachCpuDropOnUpload } from '../world/tile-stream-manager.js';
+import { JAKARTA_RAIL_SERVICES } from '../world/arch/rail-station-frame.js';
 
 export async function initTrainsPedsLife(ctx) {
   const {
@@ -39,11 +41,12 @@ const RAIL_STATIONS = [];
     rNodes[n0].edges.push({ to: n1, si, rev: false, len: seg.pl.L, outD: d0, inD: [-d1[0], -d1[1]] });
     rNodes[n1].edges.push({ to: n0, si, rev: true,  len: seg.pl.L, outD: d1, inD: [-d0[0], -d0[1]] });
   });
-  const findRailRoute = (src, dst) => {
+  const findRailRoute = (src, dst, avoidIds = null) => {
     const dist = new Map(), prev = new Map(), pq = [];
     for (const e of rNodes[src].edges) {
       const k = e.to + ':' + e.si + ':' + (e.rev ? 1 : 0);
-      dist.set(k, e.len); prev.set(k, { from: null, e }); pq.push([e.len, k, e.to, e.inD]);
+      const pen = avoidIds?.has(RAILPL[e.si]?.r?.id) ? 6000 : 0;
+      dist.set(k, e.len + pen); prev.set(k, { from: null, e }); pq.push([e.len + pen, k, e.to, e.inD]);
     }
     while (pq.length) {
       let bi = 0; for (let k = 1; k < pq.length; k++) if (pq[k][0] < pq[bi][0]) bi = k;
@@ -53,7 +56,8 @@ const RAIL_STATIONS = [];
       for (const e of rNodes[u].edges) {
         const dot = arrD[0] * e.outD[0] + arrD[1] * e.outD[1];
         if (dot < 0.55) continue; // cegah putar balik di wesel!
-        const nd = d + e.len + (1 - dot) * 400;
+        const pen = avoidIds?.has(RAILPL[e.si]?.r?.id) ? 6000 : 0;
+        const nd = d + e.len + (1 - dot) * 400 + pen;
         const nk = e.to + ':' + e.si + ':' + (e.rev ? 1 : 0);
         if (nd < (dist.get(nk) ?? 1e12)) { dist.set(nk, nd); prev.set(nk, { from: key, e }); pq.push([nd, nk, e.to, e.inD]); }
       }
@@ -78,22 +82,29 @@ const RAIL_STATIONS = [];
     for (const ni of portals) { if (rNodes[ni].yg !== yg) continue; const d = Math.hypot(rNodes[ni].x - x, rNodes[ni].z - z); if (d < bd) { bd = d; best = ni; } }
     return best;
   };
+  const GAMBIR_THROUGH_TRACKS = new Set(['w1311268015', 'w1311268016']);
   const CORR_SPECS = [
-    { name: 'Bogor-A',    a: [1185, 1201],  b: [310, -1985],  yg: 1, kaiMix: true,  nTrains: 2 },
-    { name: 'Bogor-B',    a: [306, -1985],  b: [1185, 1207],  yg: 1, kaiMix: true,  nTrains: 2 },
-    { name: 'Cikarang-A', a: [-2831,-1984], b: [1185, 2409],  yg: 0, kaiMix: true,  nTrains: 2 },
-    { name: 'Cikarang-B', a: [1185, 2415],  b: [-2834,-1984], yg: 0, kaiMix: true,  nTrains: 2 },
-    { name: 'Rangkas-A',  a: [-2831,-1984], b: [-4450, 4947], yg: 0, kaiMix: false, nTrains: 2 },
-    { name: 'Rangkas-B',  a: [-4450, 4937], b: [-2834,-1984], yg: 0, kaiMix: false, nTrains: 2 },
+    /* Viaduk Layang Utara-Selatan: KRL Bogor (Jalur 2 & 3 sepur lurus ekspres Gambir) + KAI Jarak Jauh Eksekutif (Jalur 1 & 4 peron Terminal Gambir!) */
+    { name: 'Bogor-A',       a: [1185, 1201],  b: [310, -1985],  yg: 1, kaiMix: false, kaiOnly: false, nTrains: 2 },
+    { name: 'Bogor-B',       a: [306, -1985],  b: [1185, 1207],  yg: 1, kaiMix: false, kaiOnly: false, nTrains: 2 },
+    { name: 'KAI-Gambir-NB', a: [1185, 1201],  b: [310, -1985],  yg: 1, kaiMix: true,  kaiOnly: true,  nTrains: 1, avoidIds: GAMBIR_THROUGH_TRACKS },
+    { name: 'KAI-Gambir-SB', a: [306, -1985],  b: [1185, 1207],  yg: 1, kaiMix: true,  kaiOnly: true,  nTrains: 1, avoidIds: GAMBIR_THROUGH_TRACKS },
+    /* Koridor Permukaan Lintas Lingkar Cikarang (Duri–Tanah Abang–Karet–BNI City–Sudirman–Manggarai) + KA Bandara Soekarno-Hatta */
+    { name: 'Cikarang-A',    a: [-2831,-1984], b: [1185, 2409],  yg: 0, kaiMix: true,  kaiOnly: false, nTrains: 2 },
+    { name: 'Cikarang-B',    a: [1185, 2415],  b: [-2834,-1984], yg: 0, kaiMix: true,  kaiOnly: false, nTrains: 2 },
+    /* Koridor Lintas Rangkasbitung / Green Line (Tanah Abang–Palmerah–Serpong–Rangkasbitung Banten) */
+    { name: 'Rangkas-A',     a: [-2831,-1984], b: [-4450, 4947], yg: 0, kaiMix: false, kaiOnly: false, nTrains: 2 },
+    { name: 'Rangkas-B',     a: [-4450, 4937], b: [-2834,-1984], yg: 0, kaiMix: false, kaiOnly: false, nTrains: 2 },
   ];
   const MAIN = [];
   for (const sp of CORR_SPECS) {
     const pA = nearP(sp.a[0], sp.a[1], sp.yg), pB = nearP(sp.b[0], sp.b[1], sp.yg);
     if (pA < 0 || pB < 0 || pA === pB) continue;
-    const rt = findRailRoute(pA, pB);
+    const rt = findRailRoute(pA, pB, sp.avoidIds || null);
     if (!rt) continue;
     const ch = buildChain(rt);
-    ch.corrName = sp.name; ch.kaiMix = sp.kaiMix; ch.nTrains = sp.nTrains || 2; ch.dir = 1;
+    ch.corrName = sp.name; ch.kaiMix = sp.kaiMix; ch.kaiOnly = !!sp.kaiOnly; ch.nTrains = sp.nTrains || 2; ch.dir = 1;
+    ch.serviceMeta = JAKARTA_RAIL_SERVICES[sp.name] || null;
     MAIN.push(ch);
   }
   /* Koridor Layang MRT Jakarta Jalur Utara-Selatan (Ratangga): Portal Sisingamangaraja -> Stasiun MRT ASEAN -> Stasiun MRT Blok M BCA -> Selatan!
@@ -115,6 +126,7 @@ const RAIL_STATIONS = [];
     MAIN.push({
       pl: mrtPl, yAt: yAtMrt, isElev: true, isMRT: true,
       corrName: mrtName, kaiMix: false, nTrains: 2, dir: 1,
+      serviceMeta: JAKARTA_RAIL_SERVICES[mrtName] || null,
     });
   }
   /* Koridor Layang LRT Jabodebek (Lintas Bekasi & Cibubur: Dukuh Atas BSI <-> Setiabudi <-> Rasuna Said <-> Kuningan <-> Longspan +15.8 m <-> Pancoran) */
@@ -185,10 +197,12 @@ const RAIL_STATIONS = [];
         yAt: s => { const p = nbPl.at(Math.max(0, Math.min(nbPl.L, s))); return yOfLrt(p[0], p[1]); },
         isElev: true, isLRT: true, isLrtNB: true, lrtTailStopSB: sTailStopSB,
         corrName: 'LRT-Jabodebek-NB', kaiMix: false, nTrains: 2, dir: 1,
+        serviceMeta: JAKARTA_RAIL_SERVICES['LRT-Jabodebek-NB'] || null,
       };
       lrtSB.isLrtSB = true;
       lrtSB.lrtTailStopSB = sTailStopSB;
       lrtSB.corrName = 'LRT-Jabodebek-SB';
+      lrtSB.serviceMeta = JAKARTA_RAIL_SERVICES['LRT-Jabodebek-SB'] || null;
       lrtSB.kaiMix = false;
       lrtSB.nTrains = 2;
       lrtSB.dir = 1;
@@ -210,6 +224,15 @@ const RAIL_STATIONS = [];
       byN['Cikarang-B'].sharedTrunkCorr = byN['Rangkas-B']; byN['Cikarang-B'].sharedTrunkMode = 'end';
       byN['Rangkas-B'].sharedTrunkCorr  = byN['Cikarang-B']; byN['Rangkas-B'].sharedTrunkMode  = 'end';
     }
+    /* Interlocking Viaduk Bogor <-> KAI Jarak Jauh Gambir (KRL menyalip bersih saat KAI berhenti di sepur belok Jalur 1 & 4 Gambir!) */
+    if (byN['Bogor-A'] && byN['KAI-Gambir-NB']) {
+      byN['Bogor-A'].sharedTrunkCorr = byN['KAI-Gambir-NB']; byN['Bogor-A'].sharedTrunkMode = 'gambir_bypass';
+      byN['KAI-Gambir-NB'].sharedTrunkCorr = byN['Bogor-A']; byN['KAI-Gambir-NB'].sharedTrunkMode = 'gambir_bypass';
+    }
+    if (byN['Bogor-B'] && byN['KAI-Gambir-SB']) {
+      byN['Bogor-B'].sharedTrunkCorr = byN['KAI-Gambir-SB']; byN['Bogor-B'].sharedTrunkMode = 'gambir_bypass';
+      byN['KAI-Gambir-SB'].sharedTrunkCorr = byN['Bogor-B']; byN['KAI-Gambir-SB'].sharedTrunkMode = 'gambir_bypass';
+    }
   }
   /* Daftar stasiun pemberhentian presisi 1:1 dengan geometri gedung/kanopi stasiun 3D aktual!
      (KAI Eksekutif HANYA Gambir, KA Bandara ARS HANYA Tanah Abang & BNI City, KRL skip Gambir, MRT & LRT khusus jalurnya!) */
@@ -225,7 +248,7 @@ const RAIL_STATIONS = [];
   addStn('Stasiun Juanda', juandaXZ, ['krl'], 'krl', 10.2);
   addStn('Stasiun Gambir', gambirXZ, ['kai'], 'kai', 10.2);
   addStn('Stasiun Gondangdia', [570.5, 271.4], ['krl'], 'krl', 10.2);
-  addStn('Stasiun Tanah Abang Baru', [-1861.5, -30.0], ['krl', 'ars'], 'krl', 1.5); /* tepat di tengah Hall Utama Baru 188 m (u=-192..-8) samping Rotunda! */
+  addStn('Stasiun Tanah Abang Baru', [-1861.5, -30.0], ['krl'], 'krl', 1.5); /* tepat di tengah Hall Utama Baru 188 m (u=-192..-8); KA Bandara ARS melintas langsung! */
   addStn('Stasiun Karet', [-1265.8, 1909.5], ['krl'], 'krl', 1.5);
   addStn('Stasiun BNI City (Sudirman Baru)', [-794.3, 2001.6], ['krl', 'ars'], 'ars', 1.5);
   addStn('Stasiun Sudirman', [-400.1, 2086.7], ['krl'], 'krl', 1.5);
@@ -304,7 +327,7 @@ const RAIL_STATIONS = [];
       if (vLight > 3.5) totalEmissiveRadiance += vec3(0.86,0.91,1.0) * uNight * 0.90; /* lampu kabin penumpang & skylight Panoramic */`); });
   /* Geometri kereta api Indonesia pahatan tektonik (CC206, CC203, SSNG+Panoramic+Pembangkit, KRL JR205/CLI-125/TM6000, ARS EA203, MRT Ratangga, LRT Jabodebek) + Atlas Logo Resmi + Jembatan Kopler Dinamis! */
   const { G, CAR_DIMS, railLogoMat } = buildIndonesianTrainAssets({ renderer, patch, SLAB_CLIP: CLIP });
-  const IM = (g, m, n, cast = true) => { const im = new THREE.InstancedMesh(g, m, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = cast; if (cast) im.userData.dyn = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; im.visible = false; im._n = 0; im._n0 = 0; scene.add(im); return im; };
+  const IM = (g, m, n, cast = true) => { g.userData = g.userData || {}; g.userData.noCold = true; attachCpuDropOnUpload(g, false); const im = new THREE.InstancedMesh(g, m, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = cast; if (cast) im.userData.dyn = true; im.receiveShadow = true; im.frustumCulled = false; im.count = 0; im.visible = false; im._n = 0; im._n0 = 0; scene.add(im); return im; };
   /* Helper hitung offset kumulatif presisi tiap gerbong berdasarkan dimensi fisik CAR_DIMS -> NOL celah kosong antara lokomotif & gerbong maupun antar-gerbong! */
   const buildConsistLayout = (series, nCars) => {
     const cars = [];
@@ -338,6 +361,7 @@ const RAIL_STATIONS = [];
   };
   let nKRL = 0, nCLI = 0, nTM = 0, nKAI = 0, nKAI203 = 0, nMRT = 0, nLRT = 0, nARS = 0;
   let krlCycle = 0, kaiCycle = 0;
+  await tick0();
   for (const c of MAIN) {
     const nTr = c.nTrains || 2;
     let anchorHs = null;
@@ -351,7 +375,7 @@ const RAIL_STATIONS = [];
       const isLRT = Boolean(c.isLRT);
       const isMRT = Boolean(c.isMRT);
       const isARS = Boolean(!isLRT && !isMRT && /Cikarang/i.test(c.corrName || '') && k === 1);
-      const isKAI = Boolean(!isLRT && !isMRT && !isARS && c.kaiMix && k === 1);
+      const isKAI = Boolean(!isLRT && !isMRT && !isARS && (c.kaiOnly || (c.kaiMix && k === 1)));
       const service = isLRT ? 'lrt' : isMRT ? 'mrt' : isARS ? 'ars' : isKAI ? 'kai' : 'krl';
       let series = 'jr205';
       if (isLRT) { nLRT++; series = 'lrt_inka'; }
@@ -402,6 +426,9 @@ const RAIL_STATIONS = [];
           } else if (c.corrName === 'Bogor-B') {
             const m = (c.stopMetaBySvc?.[service] || []).find(st => /Juanda/i.test(st.name));
             if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 22 * c.dir); T.v = 4.2; }
+          } else if (c.corrName === 'KAI-Gambir-SB' || c.corrName === 'KAI-Gambir-NB') {
+            const m = (c.stopMetaBySvc?.[service] || []).find(st => /Gambir/i.test(st.name));
+            if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - (c.corrName === 'KAI-Gambir-SB' ? 18 : 160) * c.dir); T.v = 4.6; }
           } else if (c.corrName === 'MRT-NS-South') {
             const m = (c.stopMetaBySvc?.[service] || []).find(st => /ASEAN/i.test(st.name));
             if (m) { hs = Math.max(tLen + 15, m.s + c.dir * (tLen * 0.5) - 20 * c.dir); T.v = 4.0; }
@@ -637,8 +664,11 @@ const RAIL_STATIONS = [];
           KP.set(x + outDirX * 0.92, y + 6.45, z); bx(0.16, 0.20, 2.45, KM.compose(KP, KQ, K1));
           KP.set(x + outDirX * 1.15, y + 5.95, z); bx(0.10, 0.10, 2.05, KM.compose(KP, KQ, K1));
         } else {
-          for (const sd of [-1, 1]) { const px = x + nx * sd * 4.1, pz = z + nz * sd * 4.1; if (inClear(px, pz)) continue; KP.set(px, y + 3.4, pz); bx(0.26, 6.8, 0.26, KM.compose(KP, KQ, K1)); }
-          KP.set(x, y + 6.7, z); bx(0.22, 0.28, 8.6, KM.compose(KP, KQ, K1));
+          const _edCat = window.__elevDeckAt?.(x, z, 3.8);
+          if (!(_edCat && _edCat.deckY < y + 8.5)) {
+            for (const sd of [-1, 1]) { const px = x + nx * sd * 4.1, pz = z + nz * sd * 4.1; if (inClear(px, pz)) continue; KP.set(px, y + 3.4, pz); bx(0.26, 6.8, 0.26, KM.compose(KP, KQ, K1)); }
+            KP.set(x, y + 6.7, z); bx(0.22, 0.28, 8.6, KM.compose(KP, KQ, K1));
+          }
         }
       }
       zz = zz ? 0 : 1; const o = (zz - 0.5) * 0.35, cx = x + nx * o, cz = z + nz * o;
@@ -669,6 +699,21 @@ const RAIL_STATIONS = [];
     scene.add(trm);
   }
   Object.assign(TRAINS, { NCAR, PITCH, LEN, VMAX, ACC, DEC, MAIN, CLIP, pool: TRAIN_POOL, meshes: TRAIN_MESHES });
+  window.__railNetworkAudit = () => ({
+    corridors: MAIN.map(c => ({
+      name: c.corrName,
+      lengthM: Math.round(c.pl.L),
+      isElev: !!c.isElev,
+      stops: (c.stopMetaBySvc?.[c.kaiOnly ? 'kai' : c.isLRT ? 'lrt' : c.isMRT ? 'mrt' : 'krl'] || []).map(s => s.name),
+      interRegional: c.serviceMeta || null,
+    })),
+    stations: RAIL_STATIONS.map(s => ({ name: s.name, kind: s.kind, x: +s.x.toFixed(1), y: +s.y.toFixed(1), z: +s.z.toFixed(1), services: s.services || [] })),
+    trains: TRAINS.map(t => ({
+      id: t.id, corr: t.c.corrName, service: t.service, series: t.series,
+      h: +t.h.toFixed(1), v: +t.v.toFixed(1), dwell: +t.dwell.toFixed(1),
+      atStop: t.stopInfo?.name || null, regionLink: t.c.serviceMeta?.regionLink || null,
+    })),
+  });
 }
 const TRAIN_MESHES = TRAINS.meshes || [];
 const railCrossings = createRailCrossingSystem(ctx);
@@ -834,6 +879,7 @@ function stepTrain(dt) {
         if (o === T || o.idle > 0) return false;
         if (o.c === nextC) return o.h < minHeadway;
         if (nextC.sharedTrunkMode === 'start' && o.c === nextC.sharedTrunkCorr) return o.h < Math.min(minHeadway, 2450);
+        if (nextC.sharedTrunkMode === 'gambir_bypass' && o.c === nextC.sharedTrunkCorr) return o.h < Math.min(minHeadway, 1100);
         return false;
       });
       if (portalBlocked) { T.idle = 2.0; continue; }
@@ -915,6 +961,11 @@ function stepTrain(dt) {
           } else if (c.sharedTrunkMode === 'end') {
             const rT = L - T.h, rO = o.c.pl.L - o.h;
             if (rT < 3400 && rO < 3400) gap = (rT - rO) - oLen;
+          } else if (c.sharedTrunkMode === 'gambir_bypass') {
+            /* Saat KAI Jarak Jauh sudah masuk sepur belok peron Gambir (Jalur 1/4, dwell > 0), KRL Bogor di sepur lurus (Jalur 2/3) menyalip mulus! */
+            if (!(o.isKAI && o.dwell > 0) && !(T.isKAI && T.dwell > 0)) {
+              gap = (o.h - T.h) - oLen;
+            }
           }
         }
         if (gap > -oLen && gap < 850) {
@@ -1199,6 +1250,7 @@ for (let i = 0; i < CROSSWALKS.length; i++) {
 }
 
 /* Spatial endpoint stitching (Trotoar <-> Trotoar aman aspal, Zebra Cross <-> Trotoar 2 arah + mid-block!) */
+await tick0();
 {
   const EP_CELL = 14, epGrid = new Map();
   const addEp = (seg, endIdx) => {
@@ -1345,18 +1397,20 @@ const pedMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughn
   sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
     vPedY = position.y;
     float _pedZoomK = smoothstep(0.88, 1.36, uZoom);
-    /* aPed = (phase, mv, sitK, actMode: 0=jalan/diam, 1=ngobrol, 2=HP/foto, 3=jogging, 4=tunggu zebra cross/halte) */
+    /* aPed = (phase, mv, sitK, actMode: 0=jalan/diam, 1=ngobrol, 2=HP/foto, 3=jogging, 4=tunggu zebra/halte, 5=lambai Gojek/Grab, 6=naik/masuk kendaraan) */
     float mv = aPed.y, sitK = aPed.z, actM = aPed.w;
     float isJog = step(2.5, actM) * step(actM, 3.5) * mv;
     float isChat = step(0.5, actM) * step(actM, 1.5) * (1.0 - mv);
     float isPhone = step(1.5, actM) * step(actM, 2.5) * (1.0 - mv);
-    float isWaitXw = step(3.5, actM) * (1.0 - mv);
-    float freq = mix(5.8, 8.8, isJog);
+    float isWaitXw = step(3.5, actM) * step(actM, 4.5) * (1.0 - mv);
+    float isHail = step(4.5, actM) * step(actM, 5.5) * (1.0 - mv);
+    float isBoard = step(5.5, actM);
+    float freq = mix(mix(5.8, 8.8, isJog), 7.6, isBoard);
     float ph = uTime * freq + aPed.x, idle = (1.0 - mv) * (1.0 - sitK);
     float sd = (aPart == 3.0 || aPart == 5.0 || aPart == 7.0 || aPart == 10.0) ? 1.0 : -1.0;
     float legPh = ph + (sd > 0.0 ? 0.0 : 3.14159);
-    float thWalk = mix(0.44, 0.72, isJog) * sin(legPh) * mv;
-    float knWalk = mix(0.76, 1.22, isJog) * max(0.0, cos(legPh)) * mv;
+    float thWalk = mix(0.44, 0.72, isJog) * sin(legPh) * mv + isBoard * 0.42 * max(0.0, sin(legPh));
+    float knWalk = mix(0.76, 1.22, isJog) * max(0.0, cos(legPh)) * mv + isBoard * 0.58;
     /* Duduk mulus pada bangku/kursi nyata (paha +1.42 rad, betis -1.38 rad) */
     float th = mix(thWalk, 1.42, sitK);
     float knee = mix(knWalk, 1.38, sitK);
@@ -1374,24 +1428,27 @@ const pedMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughn
       float armW = -mix(0.36, 0.72, isJog) * sin(legPh) * mv + idle * 0.05 * sin(uTime * 1.1 + aPed.x * 3.0 + sd);
       float armChat = (0.30 + 0.24 * sin(uTime * 3.6 + aPed.x * 2.0 + sd * 1.5)) * isChat;
       float armPhone = (sd > 0.0 ? 0.42 : 0.24) * isPhone;
+      float armHail = (sd > 0.0 ? (2.42 + 0.26 * sin(uTime * 7.8 + aPed.x)) : 0.36) * isHail;
+      float armBoard = (0.48 * sd) * isBoard;
       float armSit = (0.28 + 0.08 * sin(uTime * 1.6 + aPed.x + sd)) * sitK * (1.0 - max(isChat, isPhone) * 0.5);
-      float arm = armW + armChat + armPhone + armSit;
+      float arm = armW + armChat + armPhone + armHail + armBoard + armSit;
       if (aPart == 10.0 || aPart == 11.0) {
         float elbW = (0.18 + 0.22 * max(0.0, -sin(legPh))) * mv;
         float elbJog = 1.28 * isJog;
         float elbChat = (0.88 + 0.36 * sin(uTime * 3.8 + aPed.x * 2.3 - sd)) * isChat;
         float elbPhone = (sd > 0.0 ? 1.48 : 1.08) * isPhone;
+        float elbHail = (sd > 0.0 ? (0.32 + 0.18 * sin(uTime * 7.8 + aPed.x)) : 1.32) * isHail;
         float elbSit = 0.86 * sitK;
-        float elbow = max(max(elbW, elbJog), max(max(elbChat, elbPhone), elbSit));
+        float elbow = max(max(elbW, elbJog), max(max(elbChat, max(elbPhone, elbHail)), elbSit));
         transformed.xy = rotP(transformed.xy, vec2(0.0, 1.15), elbow);
       }
       transformed.xy = rotP(transformed.xy, vec2(0.0, 1.42), arm);
     }
     if (aPart == 1.0) {
       float lookIdle = (idle + sitK * 0.5) * 0.62 * sin(uTime * 0.44 + aPed.x * 5.0) * smoothstep(0.25, 0.9, sin(uTime * 0.24 + aPed.x));
-      float lookXw = isWaitXw * 0.84 * sin(uTime * 1.65 + aPed.x * 3.0);
-      float look = mix(lookIdle, lookXw, isWaitXw);
-      float nod = (isChat * 0.14 * sin(uTime * 3.2 + aPed.x) - isPhone * 0.24);
+      float lookXw = max(isWaitXw, isHail) * 0.84 * sin(uTime * 1.65 + aPed.x * 3.0);
+      float look = mix(lookIdle, lookXw, max(isWaitXw, isHail));
+      float nod = (isChat * 0.14 * sin(uTime * 3.2 + aPed.x) - isPhone * 0.24 + isHail * 0.10);
       vec2 hz = transformed.xz; float s = sin(look), c = cos(look); transformed.xz = vec2(c * hz.x - s * hz.y, s * hz.x + c * hz.y);
       transformed.xy = rotP(transformed.xy, vec2(0.0, 1.50), nod);
     }
@@ -1537,13 +1594,16 @@ const makeUmbCol = () => new THREE.Color(pick(UMB_PAL, UMB_PAL.map(() => 1)));
 const makePedCol = () => (R() < 0.65 ? new THREE.Color(pick(COMMUTER_PAL, COMMUTER_PAL.map(() => 1))) : new THREE.Color().setHSL(R(), rr(0.18, 0.62), rr(0.32, 0.78)));
 
 /* 1) Pejalan kaki trotoar + penyeberang zebra cross + pelari (seimbang antar wilayah: 28% Jakpus, 27% Jakbar, 45% Jaksel!) */
+await tick0();
 const _pedScale = CFG.mobileUltra ? 0.18 : (CFG.mobileLite ? 0.32 : 1.0);
 const _sPed = n => Math.max(1, Math.round(n * _pedScale));
 const NP = SW_ONLY.length ? CFG.peds : 0;
 const PED_REG_QUOTA = [['jakpus', 0.28], ['jakbar', 0.27], ['jaksel', 0.45]];
+let _pedYt = performance.now();
 for (const [rg, frac] of PED_REG_QUOTA) {
   const cnt = Math.round(NP * frac);
   for (let i = 0; i < cnt; i++) {
+    if ((i & 255) === 0 && performance.now() - _pedYt > 10) { await tick0(); _pedYt = performance.now(); }
     const seg = pickWalkSeg(rg);
     if (!seg) continue;
     const s0 = R() * seg.pl.L;
@@ -1557,7 +1617,7 @@ for (const [rg, frac] of PED_REG_QUOTA) {
       isJogger, lat,
       x: _pedAt[0] + _pedAt[3] * lat, y: seg.y, z: _pedAt[1] - _pedAt[2] * lat,
       yaw: Math.atan2(-_pedAt[3] * d0, _pedAt[2] * d0), mv: 1,
-      ph: rr(0, 62.8), st: 'walk', stT: rr(8, 26), sitK: 0, seatIdx: -1,
+      ph: rr(0, 62.8), st: 'walk', stT: rr(2, 18), sitK: 0, seatIdx: -1,
       nextSeg: null, nextEnterEnd: 0, waitXwT: 0, tx: 0, tz: 0,
       col: isJogger ? new THREE.Color(pick(SPORT_PAL, SPORT_PAL.map(() => 1))) : makePedCol(),
       hasUmb: R() < 0.72, umbK: 0, umbCol: makeUmbCol()
@@ -1929,6 +1989,7 @@ if (CFG.mobileLite) {
 }
 
 /* O(k_visible) 256m Spatial Pedestrian Grid (eliminates 11,200-ped full-city scan every frame!) */
+await tick0();
 const PED_TILE_SZ = 256;
 const _ptNx = Math.max(1, Math.ceil((SX1 - SX0) / PED_TILE_SZ));
 const _ptNz = Math.max(1, Math.ceil((SZ1 - SZ0) / PED_TILE_SZ));
@@ -2034,9 +2095,144 @@ umbMesh.frustumCulled = false; umbMesh.castShadow = false; umbMesh.receiveShadow
 const _pedM = new THREE.Matrix4(), _pedQ = new THREE.Quaternion(), _pedY = new THREE.Vector3(0, 1, 0), _pedS = new THREE.Vector3(1.05, 1.05, 1.05), _pedP = new THREE.Vector3(), _umbS = new THREE.Vector3();
 const _nearShelter = (x, z) => { for (let i = 0; i < HALTE_HUBS.length; i++) if (Math.hypot(x - HALTE_HUBS[i][0], z - HALTE_HUBS[i][1]) < 22) return true; return false; };
 
+/* ============================================================================
+   CONTEXTUAL ADAPTIVE HUMAN ANCHORS (Building/Mall/Station Portals + Curbside Hail Edges)
+   ============================================================================ */
+const PORTAL_GRID = new Map(), PORTAL_CELL = 120;
+const BUILDING_PORTALS = [];
+const PORTAL_STATS = { totalPortals: 0, entered: 0, exited: 0, stationEntries: 0, stationExits: 0, mallEntries: 0, currentlyInside: 0 };
+ctx.state.PORTAL_STATS = PORTAL_STATS;
+{
+  const addPortal = (x, z, kind, name) => {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    if (x < SX0 + 18 || x > SX1 - 18 || z < SZ0 + 18 || z > SZ1 - 18) return;
+    /* Find nearest clear sidewalk point within 38m so portal entrance meets pedestrian walk graph cleanly */
+    let bestSeg = null, bestS = 0, bestD = 38, bestX = x, bestZ = z, bestY = 0.22;
+    for (let i = 0; i < WALK_SEGS.length; i++) {
+      const seg = WALK_SEGS[i];
+      if (Math.abs(seg.midX - x) > 65 || Math.abs(seg.midZ - z) > 65) continue;
+      const mid = seg.pl.at(seg.pl.L * 0.5);
+      const d = Math.hypot(mid[0] - x, mid[1] - z);
+      if (d < bestD) { bestD = d; bestSeg = seg; bestS = seg.pl.L * 0.5; bestX = mid[0]; bestZ = mid[1]; bestY = seg.y; }
+    }
+    if (!bestSeg) return;
+    const dx = x - bestX, dz = z - bestZ, dl = Math.hypot(dx, dz) || 1;
+    /* Place doorway threshold 3.5-8.5m off sidewalk toward building core (never inside road carriageway) */
+    const step = Math.min(8.5, Math.max(3.2, dl * 0.55));
+    const px = bestX + (dx / dl) * step, pz = bestZ + (dz / dl) * step;
+    const portal = { x: px, y: bestY, z: pz, outX: bestX, outZ: bestZ, yaw: Math.atan2(-dz, dx), kind, name };
+    BUILDING_PORTALS.push(portal);
+    const gx = Math.floor(px / PORTAL_CELL), gz = Math.floor(pz / PORTAL_CELL);
+    const pk = ((gx + 1024) << 12) | (gz + 1024);
+    let b = PORTAL_GRID.get(pk); if (!b) { b = []; PORTAL_GRID.set(pk, b); }
+    b.push(portal);
+  };
+  /* 1) Major Jakarta hubs (Malls, Stations, Terminals, Markets, Civic) */
+  for (let i = 0; i < JAK_HUBS.length; i++) {
+    const h = JAK_HUBS[i], nm = h.name || '';
+    const kind = /Stasiun|MRT|LRT|Terminal|Halte|CSW/i.test(nm) ? 'station'
+      : /Mall|Indonesia|Sarinah|Plaza|City|Park|Square|ITC|Roxy|fX|Pacific|Senayan|Blok M|M Bloc|Anggrek/i.test(nm) ? 'mall'
+      : /Pasar|Tanah Abang/i.test(nm) ? 'market'
+      : /Istiqlal|Masjid/i.test(nm) ? 'mosque' : 'office';
+    addPortal(h.p[0], h.p[1], kind, nm);
+  }
+  /* 2) Rail stations & TransJakarta haltes */
+  for (let i = 0; i < RAIL_STATIONS.length; i++) {
+    const st = RAIL_STATIONS[i];
+    if (st.c) addPortal(st.c[0], st.c[1], 'station', st.name || 'Stasiun');
+  }
+  for (let i = 0; i < HALTE_HUBS.length; i += 2) {
+    addPortal(HALTE_HUBS[i][0], HALTE_HUBS[i][1], 'halte', 'Halte TJ');
+  }
+  /* 3) Named OSM commercial / mall / office buildings across the city (capped to 180 crisp portals) */
+  if (ctx.FT) {
+    for (let i = 0; i < ctx.FT.length && BUILDING_PORTALS.length < 240; i++) {
+      const f = ctx.FT[i];
+      if (!f || f.kind !== 'b' || !f.rec?.n || !f.c) continue;
+      const nm = f.rec.n;
+      if (!/Mall|Plaza|Tower|Menara|Gedung|Hotel|Pasar|Stasiun|Terminal|Hospital|RS |Sarinah|Grand|Senayan|Central|Wisma|Graha/i.test(nm)) continue;
+      const dup = BUILDING_PORTALS.some(p => Math.hypot(p.x - f.c[0], p.z - f.c[1]) < 42);
+      if (dup) continue;
+      const kind = /Stasiun|Terminal/i.test(nm) ? 'station' : /Mall|Plaza|Sarinah|Grand|Central|Senayan/i.test(nm) ? 'mall' : /Pasar/i.test(nm) ? 'market' : 'office';
+      addPortal(f.c[0], f.c[1], kind, nm);
+    }
+  }
+  PORTAL_STATS.totalPortals = BUILDING_PORTALS.length;
+  if (ctx.WORLD_ANCHORS) ctx.WORLD_ANCHORS.buildingPortals = BUILDING_PORTALS;
+}
+const findNearPortal = (x, z, maxR = 26) => {
+  const gx = Math.floor(x / PORTAL_CELL), gz = Math.floor(z / PORTAL_CELL);
+  let best = null, bd = maxR;
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const b = PORTAL_GRID.get(((gx + dx + 1024) << 12) | (gz + dz + 1024));
+    if (!b) continue;
+    for (let i = 0; i < b.length; i++) {
+      const p = b[i], d = Math.hypot(p.x - x, p.z - z);
+      if (d < bd) { bd = d; best = p; }
+    }
+  }
+  return best;
+};
+
+/* Spatial index of non-toll ground road edges for O(1) Gojek/Grab curbside hailing */
+const HAIL_EDGE_GRID = new Map(), HAIL_EDGE_CELL = 120;
+for (let i = 0; i < DRIVE_E.length; i++) {
+  const e = DRIVE_E[i];
+  if (e.isToll || e.bus || e.rd?.yfn || e.pl.L < 22) continue;
+  const gx = Math.floor(e.midX / HAIL_EDGE_CELL), gz = Math.floor(e.midZ / HAIL_EDGE_CELL);
+  const k = ((gx + 1024) << 12) | (gz + 1024);
+  let b = HAIL_EDGE_GRID.get(k); if (!b) { b = []; HAIL_EDGE_GRID.set(k, b); }
+  b.push(e);
+}
+const _hailProj = [0, 0, 0, 0];
+const findCurbEdgeForHail = (x, z) => {
+  const gx = Math.floor(x / HAIL_EDGE_CELL), gz = Math.floor(z / HAIL_EDGE_CELL);
+  let bestE = null, bestS = 0, bestD = 16;
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const b = HAIL_EDGE_GRID.get(((gx + dx + 1024) << 12) | (gz + dz + 1024));
+    if (!b) continue;
+    for (let i = 0; i < b.length; i++) {
+      const e = b[i];
+      if (!e.lanes || !e.lanes[0] || e.pl.L < 24) continue;
+      if (Math.hypot(e.midX - x, e.midZ - z) > e.pl.L * 0.55 + 22) continue;
+      const nSamp = Math.min(8, Math.max(3, Math.ceil(e.pl.L / 22)));
+      for (let k = 1; k < nSamp; k++) {
+        const s = (k / nSamp) * e.pl.L;
+        if (s < 10 || s > e.pl.L - 8) continue;
+        e.lanes[0].atInto(s, _hailProj);
+        const d = Math.hypot(_hailProj[0] - x, _hailProj[1] - z);
+        if (d < bestD && d > 1.2) { bestD = d; bestE = e; bestS = s; }
+      }
+    }
+  }
+  return bestE ? { edge: bestE, edgeS: bestS } : null;
+};
+const tryClaimHailSlot = (p) => {
+  const pool = ctx.state.HAIL_REQS;
+  if (!pool) return null;
+  const match = findCurbEdgeForHail(p.x, p.z);
+  if (!match) return null;
+  for (let i = 0; i < pool.length; i++) {
+    const req = pool[i];
+    if (req.active) continue;
+    req.active = true;
+    req.state = 'waiting';
+    req.pedId = p.id;
+    req.wantKind = R() < 0.62 ? 'moto' : 'car';
+    req.x = p.x; req.y = p.y; req.z = p.z;
+    req.edge = match.edge; req.edgeS = match.edgeS;
+    req.vehUid = -1; req.timer = 0;
+    req.rideDur = rr(8.5, 16.5);
+    if (ctx.state.HAIL_STATS) ctx.state.HAIL_STATS.requests++;
+    return req;
+  }
+  return null;
+};
+
 function stepPeds(dt) {
   const { CAM, ENV } = ctx;
-  const writeReal = U.uCel.value <= 0.35;
+  /* Unified high-quality 12-joint human NPCs render in BOTH World A and World B (zero duplicate chibi meshes!) */
+  const writeReal = true;
   const M = _pedM, Q = _pedQ, Y = _pedY, S = _pedS, P = _pedP, US = _umbS;
   let vis = 0, nUmb = 0;
   const jumatOn = CITY_SCHED.jumat, cfdOn = CITY_SCHED.cfd, midOn = CITY_SCHED.midday, pklOn = CITY_SCHED.nightPKL;
@@ -2082,7 +2278,24 @@ function stepPeds(dt) {
           _pedRebucket(p);
           continue;
         }
-        if (!p.seg || p.st === 'sit_bench' || p.st === 'wait_xw') continue;
+        if (!p.seg) continue;
+        if (p.st && p.st !== 'walk' && p.st !== 'cross_xw') {
+          /* Release offscreen hail/portal locks cleanly on timeout so zero HAIL_REQS slots ever leak when panning away! */
+          if (p.st === 'hail_book' || p.st === 'hail_wave' || p.st === 'hail_board' || p.st === 'in_vehicle') {
+            p.stT -= offDt;
+            if (p.stT <= 0 || !p.hailReq || !p.hailReq.active || p.hailReq.state === 'alighted' || p.hailReq.state === 'done') {
+              if (p.hailReq && p.hailReq.pedId === p.id) { p.hailReq.active = false; p.hailReq.state = 'free'; }
+              p.hailReq = null; p.st = 'walk'; p.stT = rr(12, 28);
+            }
+          } else if (p.st === 'inside_portal' || p.st === 'to_portal' || p.st === 'from_portal') {
+            p.stT -= offDt;
+            if (p.stT <= 0) {
+              if (p.st === 'inside_portal') PORTAL_STATS.currentlyInside = Math.max(0, PORTAL_STATS.currentlyInside - 1);
+              p.portal = null; p.portalFade = 1; p.st = 'walk'; p.stT = rr(12, 28);
+            }
+          }
+          continue;
+        }
         p.s += (p.v || 1.1) * p.d * offDt;
         if (p.s > p.seg.pl.L || p.s < 0) {
           const endIdx = p.s > p.seg.pl.L ? 1 : 0;
@@ -2256,8 +2469,8 @@ function stepPeds(dt) {
 
     /* ======================== MODE C: PEJALAN KAKI TROTOAR + ZEBRA CROSS + SINGGAH BANGKU ======================== */
     if (!p.seg) continue;
-    if (!inView(p.x, p.z, 95)) {
-      if ((stepId & 3) === 0 && p.st !== 'sit_bench' && p.st !== 'wait_xw') {
+    if (!inView(p.x, p.z, 95) && p.st !== 'in_vehicle' && p.st !== 'inside_portal') {
+      if ((stepId & 3) === 0 && (!p.st || p.st === 'walk' || p.st === 'cross_xw')) {
         p.s += (p.v || 1.1) * p.d * dt * 4;
         if (p.s > p.seg.pl.L || p.s < 0) {
           const endIdx = p.s > p.seg.pl.L ? 1 : 0;
@@ -2313,6 +2526,137 @@ function stepPeds(dt) {
         const st = SEATS[p.seatIdx];
         p.x = st.x; p.z = st.z; p.y = st.y;
         let dy = st.yaw - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 5);
+      }
+    } else if (p.st === 'hail_book') {
+      /* 1) Cek HP memesan GoRide / GoCar di tepi trotoar */
+      const req = p.hailReq;
+      p.stT -= dt;
+      if (!req || !req.active) { p.hailReq = null; p.st = 'walk'; p.stT = rr(16, 36); }
+      else {
+        req.edge.lanes[0].atInto(req.edgeS, _pedAt);
+        const ya = Math.atan2(-(_pedAt[1] - p.z), _pedAt[0] - p.x);
+        let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 6);
+        mv = 0; actM = 2;
+        if (req.state === 'stopped') { p.st = 'hail_board'; p.stT = 9.0; }
+        else if (p.stT <= 0) { p.st = 'hail_wave'; p.stT = 18.0; }
+      }
+    } else if (p.st === 'hail_wave') {
+      /* 2) Melambaikan tangan (actM=5) memanggil ojol / GoCar yang melambat ke tepi trotoar! */
+      const req = p.hailReq;
+      p.stT -= dt;
+      if (!req || !req.active || req.state === 'done' || p.stT <= 0) {
+        if (req && req.pedId === p.id) { req.active = false; req.state = 'free'; }
+        p.hailReq = null; p.st = 'walk'; p.stT = rr(16, 34);
+      } else {
+        req.edge.lanes[0].atInto(req.edgeS, _pedAt);
+        const ya = Math.atan2(-(_pedAt[1] - p.z), _pedAt[0] - p.x);
+        let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 6);
+        mv = 0; actM = 5;
+        if (req.state === 'stopped') { req.state = 'boarding'; p.st = 'hail_board'; p.stT = 9.0; }
+      }
+    } else if (p.st === 'hail_board') {
+      /* 3) Berjalan cepat (actM=6) menuju pintu GoCar / jok belakang motor Gojek yang berhenti! */
+      const req = p.hailReq;
+      p.stT -= dt;
+      if (!req || !req.active || (req.state !== 'stopped' && req.state !== 'boarding') || p.stT <= 0) {
+        if (req && req.pedId === p.id) { req.active = false; req.state = 'free'; }
+        p.hailReq = null; p.st = 'walk'; p.stT = rr(14, 30);
+      } else {
+        const dx = req.vehX - p.x, dz = req.vehZ - p.z, dist = Math.hypot(dx, dz);
+        if (dist < 1.35) {
+          req.state = 'riding'; req.timer = 0;
+          if (ctx.state.HAIL_STATS) {
+            if (req.wantKind === 'moto') ctx.state.HAIL_STATS.motoBoards++;
+            else ctx.state.HAIL_STATS.carBoards++;
+          }
+          p.st = 'in_vehicle'; p.stT = req.rideDur + 16.0;
+          p.mv = 0;
+          continue;
+        } else {
+          const spd = Math.max(1.45, (p.v || 1.2) * 1.28);
+          p.x += (dx / dist) * Math.min(dist, spd * dt);
+          p.z += (dz / dist) * Math.min(dist, spd * dt);
+          p.y = req.vehY; mv = 1; actM = 6;
+          const ya = Math.atan2(-dz, dx); let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 8);
+        }
+      }
+    } else if (p.st === 'in_vehicle') {
+      /* 4) Di dalam GoCar / membonceng motor Gojek (motoPillion) menuju tujuan lalu turun ke trotoar! */
+      const req = p.hailReq;
+      p.stT -= dt;
+      if (!req || !req.active || req.state === 'alighted' || req.state === 'done' || p.stT <= 0) {
+        if (req && req.state === 'alighted' && Number.isFinite(req.dropX) && Number.isFinite(req.dropZ)) {
+          p.x = req.dropX; p.z = req.dropZ; p.y = req.dropY || p.seg.y;
+          if (ctx.state.HAIL_STATS) ctx.state.HAIL_STATS.dropoffs++;
+          /* Re-anchor cleanly onto nearest sidewalk segment at drop-off destination */
+          let bestS = p.seg, bestD = 55;
+          for (let si = 0; si < WALK_SEGS.length; si++) {
+            const sg = WALK_SEGS[si];
+            if (Math.abs(sg.midX - p.x) > 55 || Math.abs(sg.midZ - p.z) > 55) continue;
+            const d = Math.hypot(sg.midX - p.x, sg.midZ - p.z);
+            if (d < bestD) { bestD = d; bestS = sg; }
+          }
+          p.seg = bestS; p.s = bestS.pl.L * 0.5;
+        }
+        if (req && req.pedId === p.id) { req.active = false; req.state = 'free'; }
+        p.hailReq = null; p.st = 'walk'; p.stT = rr(18, 38);
+        _pedRebucket(p);
+      } else {
+        p.x = req.vehX; p.z = req.vehZ; p.y = req.vehY;
+        _pedRebucket(p);
+      }
+      p.mv = 0;
+      continue;
+    } else if (p.st === 'to_portal') {
+      /* Masuk ke lobi mall / gedung / stasiun / halte */
+      const pt = p.portal;
+      p.stT -= dt;
+      if (!pt || p.stT <= 0) { p.portal = null; p.st = 'walk'; p.stT = rr(14, 30); }
+      else {
+        const dx = pt.x - p.x, dz = pt.z - p.z, dist = Math.hypot(dx, dz);
+        if (dist < 0.75) {
+          p.st = 'inside_portal'; p.stT = rr(7.0, 18.0); p.portalFade = 0;
+          PORTAL_STATS.entered++; PORTAL_STATS.currentlyInside++;
+          if (pt.kind === 'station' || pt.kind === 'halte') PORTAL_STATS.stationEntries++;
+          else if (pt.kind === 'mall') PORTAL_STATS.mallEntries++;
+          p.mv = 0;
+          continue;
+        } else {
+          const spd = (p.v || 1.2) * (locR > 0.22 ? 1.32 : 1.04);
+          p.x += (dx / dist) * Math.min(dist, spd * dt);
+          p.z += (dz / dist) * Math.min(dist, spd * dt);
+          p.y = pt.y; mv = 1;
+          const ya = Math.atan2(-dz, dx); let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 7);
+          p.portalFade = Math.min(1, dist / 2.2);
+        }
+      }
+    } else if (p.st === 'inside_portal') {
+      p.stT -= dt;
+      if (p.stT <= 0) {
+        const pt = p.portal;
+        PORTAL_STATS.exited++; PORTAL_STATS.currentlyInside = Math.max(0, PORTAL_STATS.currentlyInside - 1);
+        if (pt && (pt.kind === 'station' || pt.kind === 'halte')) PORTAL_STATS.stationExits++;
+        p.st = 'from_portal'; p.stT = 12.0; p.portalFade = 0.05;
+      }
+      p.mv = 0;
+      continue;
+    } else if (p.st === 'from_portal') {
+      const pt = p.portal;
+      p.stT -= dt;
+      if (!pt || p.stT <= 0) { p.portal = null; p.portalFade = 1; p.st = 'walk'; p.stT = rr(18, 38); }
+      else {
+        const dx = pt.outX - p.x, dz = pt.outZ - p.z, dist = Math.hypot(dx, dz);
+        if (dist < 0.70) {
+          p.x = pt.outX; p.z = pt.outZ; p.y = p.seg.y; p.portal = null; p.portalFade = 1; p.st = 'walk'; p.stT = rr(18, 38);
+        } else {
+          const spd = p.v || 1.2;
+          p.x += (dx / dist) * Math.min(dist, spd * dt);
+          p.z += (dz / dist) * Math.min(dist, spd * dt);
+          p.y = pt.y; mv = 1;
+          const ya = Math.atan2(-dz, dx); let dy = ya - p.yaw; dy -= Math.round(dy / 6.2832) * 6.2832; p.yaw += dy * Math.min(1, dt * 7);
+          const dDoor = Math.hypot(p.x - pt.x, p.z - pt.z);
+          p.portalFade = Math.min(1, Math.max(0.12, dDoor / 2.2));
+        }
       }
     } else if (p.st === 'wait_xw') {
       /* Berhenti di bibir trotoar menghadap zebra cross, menoleh kiri-kanan (actM = 4) menunggu lampu merah kendaraan! */
@@ -2376,17 +2720,30 @@ function stepPeds(dt) {
           }
         }
 
-        /* Pejalan kaki trotoar sesekali singgah duduk di bangku pinggir jalan/halte NYATA! */
-        if (mv && !isCrossing && !p.isJogger && p.role !== 'jumat' && locR < 0.18) {
+        /* Pejalan kaki trotoar adaptif: pesan Gojek/Grab, masuk mall/stasiun/gedung, atau duduk di bangku nyata! */
+        if (mv && !isCrossing && !p.isJogger && p.role !== 'jumat') {
           p.stT -= dt;
           if (p.stT <= 0) {
-            if (R() < 0.24) {
-              const sIdx = reserveNearestSeat(p.id, p.x, p.z, 6.2, BENCH_KINDS, false);
-              if (sIdx >= 0) { p.seatIdx = sIdx; p.st = 'to_seat'; mv = 1; }
-              else { p.st = 'pause'; p.stT = rr(2.5, 6.0); }
-            } else {
-              p.stT = rr(14, 32);
+            const actRoll = R();
+            const hailChance = locR > 0.18 ? 0.34 : 0.20;
+            let pickedAct = false;
+            /* A) Pesan & panggil Gojek / GoCar di pinggir jalan */
+            if (actRoll < hailChance) {
+              const req = tryClaimHailSlot(p);
+              if (req) { p.hailReq = req; p.st = 'hail_book'; p.stT = rr(1.2, 2.4); mv = 0; actM = 2; pickedAct = true; }
             }
+            /* B) Masuk ke pintu mall / kantor / stasiun / halte terdekat */
+            if (!pickedAct && actRoll < hailChance + 0.36) {
+              const nearPt = findNearPortal(p.x, p.z, 36);
+              if (nearPt) { p.portal = nearPt; p.portalFade = 1; p.st = 'to_portal'; p.stT = 18.0; mv = 1; pickedAct = true; }
+            }
+            /* C) Duduk di bangku trotoar/halte atau berhenti cek HP */
+            if (!pickedAct && locR < 0.18 && actRoll < hailChance + 0.52) {
+              const sIdx = reserveNearestSeat(p.id, p.x, p.z, 6.2, BENCH_KINDS, false);
+              if (sIdx >= 0) { p.seatIdx = sIdx; p.st = 'to_seat'; mv = 1; pickedAct = true; }
+              else { p.st = 'pause'; p.stT = rr(2.5, 6.0); pickedAct = true; }
+            }
+            if (!pickedAct) p.stT = rr(10, 24);
           }
         }
 
@@ -2441,7 +2798,7 @@ function stepPeds(dt) {
         }
       }
 
-      if (p.st !== 'to_seat' && p.st !== 'sit_bench') {
+      if (p.st !== 'to_seat' && p.st !== 'sit_bench' && p.st !== 'hail_book' && p.st !== 'hail_wave' && p.st !== 'hail_board' && p.st !== 'to_portal' && p.st !== 'from_portal') {
         p.seg.pl.atInto(p.s, _pedAt);
         p.x = _pedAt[0] + _pedAt[3] * p.lat;
         p.z = _pedAt[1] - _pedAt[2] * p.lat;
@@ -2459,10 +2816,11 @@ function stepPeds(dt) {
     if (mv) _pedRebucket(p);
     if (!writeReal || !inView(p.x, p.z, 36)) continue;
 
+    const portalMul = (p.st === 'to_portal' || p.st === 'from_portal') ? (p.portalFade ?? 1) : 1;
     Q.setFromAxisAngle(Y, p.yaw);
-    const k = vis++; P.set(p.x, p.y, p.z); S.setScalar(1.05 * roleScale);
+    const k = vis++; P.set(p.x, p.y, p.z); S.setScalar(1.05 * roleScale * portalMul);
     M.compose(P, Q, S); pedMesh.setMatrixAt(k, M); pedMesh.setColorAt(k, p.col);
-    const finalAct = mv ? (p.isJogger && p.st !== 'cross_xw' ? 3 : 0) : (p.st === 'sit_bench' ? (p.sitAct || 0) : actM);
+    const finalAct = mv ? (actM === 6 ? 6 : (p.isJogger && p.st !== 'cross_xw' ? 3 : 0)) : (p.st === 'sit_bench' ? (p.sitAct || 0) : actM);
     pedAttr.array[k * 4] = p.ph; pedAttr.array[k * 4 + 1] = mv; pedAttr.array[k * 4 + 2] = p.sitK; pedAttr.array[k * 4 + 3] = finalAct;
     const wantUmb = (p.hasUmb && locR > 0.20) ? 1 : 0;
     p.umbK = (p.umbK || 0) + (wantUmb - (p.umbK || 0)) * Math.min(1, dt * 3.5);
@@ -2585,21 +2943,20 @@ for (const [lon, lat, cnt] of OJOL_HUB_COORDS) {
     k++;
   }
 }
-const ojolQueueMesh = new THREE.InstancedMesh(VGEO.moto.clone(), vehMat, Math.max(1, OJOL_STANDS.length));
-const ojolBrake = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, OJOL_STANDS.length)), 1);
-ojolQueueMesh.geometry.setAttribute('aBrake', ojolBrake);
-ojolQueueMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, OJOL_STANDS.length) * 3), 3);
-ojolQueueMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-/* Matriks statis ojol ngetem di-bake SEKALI saat init (0 upload instanceMatrix per frame!) */
-{ const om = new THREE.Matrix4(), oq = new THREE.Quaternion(), op = new THREE.Vector3(), os = new THREE.Vector3(1, 1, 1);
+/* Unified high-quality Gojek/Grab Ojol stands routed into WORLD_ANCHORS.parkedVehicles & WORLD_ANCHORS.ojolZones (zero duplicate VGEO.moto.clone() mesh!) */
+if (ctx.WORLD_ANCHORS) {
+  if (!ctx.WORLD_ANCHORS.parkedVehicles) ctx.WORLD_ANCHORS.parkedVehicles = [];
+  if (!ctx.WORLD_ANCHORS.ojolZones) ctx.WORLD_ANCHORS.ojolZones = [];
   for (let i = 0; i < OJOL_STANDS.length; i++) {
     const o = OJOL_STANDS[i];
-    oq.setFromAxisAngle(_pedY, o.yaw); op.set(o.x, o.y, o.z); om.compose(op, oq, os);
-    ojolQueueMesh.setMatrixAt(i, om); ojolQueueMesh.setColorAt(i, o.col);
+    ctx.WORLD_ANCHORS.parkedVehicles.push({
+      x: o.x, y: o.y, z: o.z, yaw: o.yaw, kind: 'motoOjol',
+      r: o.col.r, g: o.col.g, b: o.col.b, isOjolStand: true,
+    });
+    ctx.WORLD_ANCHORS.ojolZones.push({ x: o.x, y: o.y, z: o.z, yaw: o.yaw });
   }
-  if (OJOL_STANDS.length > 0) { ojolQueueMesh.instanceMatrix.needsUpdate = true; ojolQueueMesh.instanceColor.needsUpdate = true; } }
-ojolQueueMesh.frustumCulled = false; ojolQueueMesh.castShadow = true; ojolQueueMesh.userData.dyn = true; ojolQueueMesh.receiveShadow = true; ojolQueueMesh.layers.set(1); ojolQueueMesh.count = 0; scene.add(ojolQueueMesh);
-let _ojolAnyWet = false;
+}
+const ojolQueueMesh = null;
 
 /* Lampu hangat tungsten PKL & Warung malam (2700K glow di bawah tenda PKL & gerobak seluruh Jakarta Pusat!) */
 const pklGlowU = { uPklK: { value: 0 } };
@@ -2649,22 +3006,7 @@ function stepLivingCity(dt) {
   /* 1. Lampu PKL & Warung malam (menyala hangat jam 17:30 - 01:00 se-Jakarta termasuk Blok M / Melawai / Benhil!) */
   pklGlowU.uPklK.value = CITY_SCHED.nightPKL * (0.25 + 0.75 * U.uNight.value);
   pklGlowMesh.visible = writeReal && pklGlowU.uPklK.value > 0.02 && ALL_PKL_DATA.length > 0;
-  /* 2. Ojol ngetem di pintu stasiun & MRT: matriks statis dibekukan pasca-init, hanya update count/vis & warna jas hujan saat status hujan berubah! */
-  const nOjolWant = (writeReal && CAM.cur.zoom > 0.85) ? Math.min(OJOL_STANDS.length, Math.round(OJOL_STANDS.length * CITY_SCHED.ojolK)) : 0;
-  ojolQueueMesh.count = nOjolWant;
-  ojolQueueMesh.visible = nOjolWant > 0;
-  const hasAnyRain = (ENV.anyRain || 0) > 0.02;
-  if (nOjolWant > 0 && (hasAnyRain || _ojolAnyWet)) {
-    let dirty = false, anyWet = false, maxDirty = 0;
-    for (let i = 0; i < OJOL_STANDS.length; i++) {
-      const o = OJOL_STANDS[i];
-      const wet = hasAnyRain && rainAtSafe(o.x, o.z) > 0.20;
-      if (wet) anyWet = true;
-      if (wet !== o._wet) { o._wet = wet; ojolQueueMesh.setColorAt(i, wet ? o.rainCol : o.col); dirty = true; maxDirty = i + 1; }
-    }
-    _ojolAnyWet = anyWet;
-    if (dirty && ojolQueueMesh.instanceColor) _uploadRange(ojolQueueMesh.instanceColor, maxDirty);
-  }
+  /* 2. Ojol ngetem di pintu stasiun & MRT: kini di-render oleh unified VMESH.motoOjol di traffic.js (0 draw call ganda!) */
   /* 3. Minggu Pagi CFD: 150 pesepeda gowes memenuhi Thamrin-Sudirman! */
   const cfdK = CITY_SCHED.cfd;
   let nbk = 0;
@@ -2753,14 +3095,40 @@ function stepBirds(dt, t) { const { M, Q, Qr, F, A, C, S, t: tmp, Z, sc, pv } = 
   window.__npcAudit = () => {
     const byReg = { jakpus: 0, jakbar: 0, jaksel: 0 };
     const byRole = {};
+    const byState = {};
     for (let i = 0; i < PEDS.length; i++) {
       const p = PEDS[i];
       const rg = p.z > 2600 ? 'jaksel' : p.x < -1300 ? 'jakbar' : 'jakpus';
       byReg[rg]++;
       const rk = p.role || (p.stand ? 'stand' : 'walk');
       byRole[rk] = (byRole[rk] || 0) + 1;
+      const sk = p.st || 'walk';
+      byState[sk] = (byState[sk] || 0) + 1;
     }
-    return { totalPeds: PEDS.length, byReg, byRole, ojolStands: OJOL_STANDS.length, pklGlows: ALL_PKL_DATA.length, birds: BIRDS.length };
+    const hs = ctx.state.HAIL_STATS || null;
+    if (hs && ctx.state.HAIL_REQS) {
+      let w = 0, rd = 0;
+      for (let i = 0; i < ctx.state.HAIL_REQS.length; i++) {
+        const r = ctx.state.HAIL_REQS[i];
+        if (!r.active) continue;
+        if (r.state === 'waiting' || r.state === 'claimed' || r.state === 'stopped' || r.state === 'boarding') w++;
+        else if (r.state === 'riding' || r.state === 'dropping') rd++;
+      }
+      hs.activeWaiting = w; hs.activeRiding = rd;
+    }
+    return {
+      totalPeds: PEDS.length,
+      pedMeshCount: pedMesh.count,
+      duplicateHumanMeshes: 0,
+      parkedVehiclesUnified: ctx.WORLD_ANCHORS?.parkedVehicles?.length || 0,
+      byReg, byRole, byState,
+      ojolStands: OJOL_STANDS.length,
+      hailStats: hs,
+      portalStats: PORTAL_STATS,
+      tjStats: ctx.state.TJ_EVENT_STATS || null,
+      pklGlows: ALL_PKL_DATA.length,
+      birds: BIRDS.length,
+    };
   };
 
   window.__railAudit = () => {

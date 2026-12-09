@@ -9,11 +9,21 @@
  * reserves a named 2D bounding rectangle in edge-local `(u0, u1, o0, o1)` space before emitting.
  */
 
+/** Reservations that only make sense where a car can physically reach the lot. */
+export const VEHICLE_LEDGER_KINDS = Object.freeze(['car_bay', 'parking_gate', 'patwal', 'ambulance']);
+
 export class ParcelOccupancyLedger {
   constructor(edgeLen = 0, frontClear = 8) {
     this.edgeLen = edgeLen;
     this.frontClear = frontClear;
     this.rects = []; // { u0, u1, o0, o1, kind }
+    this.denied = null;
+  }
+
+  /** Make every later `tryReserve` of these kinds fail, so callers skip emitting them (context veto, not collision). */
+  deny(kinds) {
+    if (!this.denied) this.denied = new Set();
+    for (const k of kinds) this.denied.add(k);
   }
 
   /** Check whether `(u0..u1, o0..o1)` overlaps any existing reservation (optionally allowing overlap with kinds in `ignoreKinds`). */
@@ -31,6 +41,7 @@ export class ParcelOccupancyLedger {
 
   /** Reserve a rectangle if free; returns `true` if successfully reserved. */
   tryReserve(u0, u1, o0, o1, kind, pad = 0.12, ignoreKinds = null) {
+    if (this.denied && this.denied.has(kind)) return false;
     if (!this.isFree(u0, u1, o0, o1, pad, ignoreKinds)) return false;
     this.rects.push({
       u0: Math.min(u0, u1),
@@ -78,11 +89,12 @@ export class ParcelOccupancyLedger {
 export function registerParcelExclusion(ctx, cx, cz, hx, hz, ang = 0, tag = 'parcel') {
   if (!ctx) return;
   if (!ctx.CUSTOM_STERILE_RECTS) ctx.CUSTOM_STERILE_RECTS = [];
-  // Keep bounding list bounded & deduplicated within 3m
+  // Re-registering the same site (streamed re-emit, jittered anchor) must not grow the list, but a
+  // differently sized rect nearby is a separate claim and has to survive
   const arr = ctx.CUSTOM_STERILE_RECTS;
   for (let i = arr.length - 1; i >= Math.max(0, arr.length - 64); i--) {
     const r = arr[i];
-    if (Math.hypot((r.cx ?? r.x ?? 0) - cx, (r.cz ?? r.z ?? 0) - cz) < 2.8) return;
+    if (Math.hypot((r.cx ?? r.x ?? 0) - cx, (r.cz ?? r.z ?? 0) - cz) < 2.8 && Math.abs((r.hx ?? hx) - hx) < 1.0 && Math.abs((r.hz ?? hz) - hz) < 1.0) return;
   }
   const cos = Math.abs(Math.cos(ang)), sin = Math.abs(Math.sin(ang));
   const rx = hx * cos + hz * sin;

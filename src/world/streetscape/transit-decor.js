@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from '../tile-stream-manager.js';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
+import { FENCE as MONAS_FENCE, monasFenceSet } from '../landmarks/monas-park-plan.js';
+import { solveStationTrackEnvelope } from '../arch/rail-station-frame.js';
 
-export function initTransitDecor(ctx) {
+export async function initTransitDecor(ctx) {
   const {
     ARCH, BID, FT, GB, GLSL_COMMON, HSTAND, ISTANA_BOUND, LK, MA_BOUND, MODB, OCC, PICK, R, RAILPL, REC, ROADS, U, addFeat, areaR, bronze, buildingMat, centroid, colorize, flatPoly, goldM, hj, hoverable, inBld, inRing, insetRing, lampLM, monasMarble, orient, patch, pts2, rep, roadNear, rr, scene, setMeta, spireM, stoneLM, tileM, toXZ, waterMat
   } = ctx;
@@ -64,6 +66,7 @@ export function initTransitDecor(ctx) {
       for (const dz of [-28, -14, 0, 14, 28]) for (const dx of [5.5, 14.5]) put('fin', new THREE.CylinderGeometry(0.18, 0.22, 3.6, 8).translate(x0 + dx, pod + 1.8, czS + dz), id);
       const gmS = new THREE.Mesh(mergeGeometries(sG.map(g => clean(g))), sarGlowM); scene.add(gmS); }
     FT[id].note = 'Pencakar langit pertama Jakarta, 74 m, 15 lantai (Wikipedia). Pilaster tegak warna tanah, second skin motif batik di podium, Skydeck, kolam pantul & amfiteater (Kompas 2022).'; }
+  await ctx.tick0?.();
   /* ---------- STASIUN MRT BUNDARAN HI & THAMRIN: 6 PAVILIUN PINTU MASUK KACA + ESKALATOR TURUN + TOTEM BIRU-HIJAU MRT JAKARTA ---------- */
   {
     const mrtDark = patch(new THREE.MeshStandardMaterial({ color: 0x1d2229, roughness: 0.36, metalness: 0.56 }), 'mrtDark', hoverable);
@@ -165,6 +168,7 @@ export function initTransitDecor(ctx) {
         if (dmin / 2 > 9.5) { try { const capG = flatPoly([off(outer, half), ...holes.map(h => off(h, -half).slice().reverse())], y1, fid); for (const k of Object.keys(capG.attributes)) if (k !== 'position' && k !== 'normal') capG.deleteAttribute(k); out.tile.push(setMeta(capG.index ? capG.toNonIndexed() : capG, fid)); } catch (e) {} } /* sayap lebar > 19 m: dak datar di ketinggian bubungan menutup sisa, bukan lubang ke atap beton */
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); out.tile.push(setMeta(g, fid)); }
       if (fid !== undefined) FT[fid].note = (FT[fid].note || '') + ' Atap perisai sayap: interpretasi (warna & kemiringan).' + ' Patung gajah perunggu hadiah Raja Chulalongkorn 1871 di halaman depan ("Museum Gajah"); bentuk: interpretasi.'; } }
+  await ctx.tick0?.();
   /* ---------- VIDEOTRON / LED EKSTERIOR & VIDEOTRON TEPI JALAN BERFONDASI HITAM:
      1) Videotron fasad gedung DIJAMIN menempel di LUAR dinding eksterior yang menghadap jalan terbuka (verifikasi line-of-sight bebas gedung lain di depan,
         TIDAK PERNAH masuk ke dalam halaman/courtyard gedung seperti bug lama di belakang Hotel Indonesia!).
@@ -172,7 +176,17 @@ export function initTransitDecor(ctx) {
         kabinet bezel hitam + layar LED animasi terang (di sekitar Bundaran HI, Grand Indonesia, Jl. Teluk Betung, Thamrin, Sudirman, Kebon Sirih, dsb.) ---------- */
   { const P = [], UV = [], SZ = [], SD = [], FR = [];
     const inRingAny = (x, z, pad = 0.0) => inBld(x, z, pad);
-    const isSterileVT = (x, z) => inRing(x, z, ISTANA_BOUND) || inRing(x, z, MA_BOUND) || (ctx.state.MONAS && Math.abs(x - ctx.state.MONAS.c[0]) < 270 && Math.abs(z - ctx.state.MONAS.c[1]) < 270) || (ctx.state.HIREC && Math.hypot(x - ctx.state.HI.c[0], z - ctx.state.HI.c[1]) < 165);
+    const isSterileVT = (x, z) => {
+      if (inRing(x, z, ISTANA_BOUND) || inRing(x, z, MA_BOUND) || (ctx.state.MONAS && Math.abs(x - ctx.state.MONAS.c[0]) < 270 && Math.abs(z - ctx.state.MONAS.c[1]) < 270) || (ctx.state.HIREC && Math.hypot(x - ctx.state.HI.c[0], z - ctx.state.HI.c[1]) < 165)) return true;
+      const sr = ctx.CUSTOM_STERILE_RECTS;
+      if (sr) {
+        for (let i = 0; i < sr.length; i++) {
+          const r = sr[i];
+          if (x >= r[0] - 4 && x <= r[1] + 4 && z >= r[2] - 4 && z <= r[3] + 4) return true;
+        }
+      }
+      return false;
+    };
     /* kabinet videotron menempel di LUAR dinding (standoff +1,35 m ke arah normal luar nx,nz, bingkai baja hitam) */
     const panel = (cx, y0, cz, tx, tz, w, h, seed, id, off = 1.35, doubleSide = false, noFrame = false) => {
       const nx = tz, nz = -tx;
@@ -288,6 +302,33 @@ export function initTransitDecor(ctx) {
        Setiap titik melakukan snap cerdas mencari titik trotoar terdekat yang 100% bebas aspal & bebas gedung */
     const placed = [];
     const roadIntelVT = getRoadCorridorIntel(ctx);
+    const elevRailSegsVT = [];
+    for (const rl of (RAILPL || [])) {
+      if ((rl.y || 0) < 4 && !rl.isLrt && !rl.isMrt) continue;
+      const lp = rl.pl?.p; if (!lp) continue;
+      for (let i = 0; i < lp.length - 1; i++) elevRailSegsVT.push([lp[i][0], lp[i][1], lp[i + 1][0], lp[i + 1][1]]);
+    }
+    const jpoClearVT = ctx.JPO_CLEAR || [];
+    const nearSegVT = (segs, x, z, rad) => {
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        const ax = s[0], az = s[1], bx = s[2], bz = s[3];
+        if (x < Math.min(ax, bx) - rad || x > Math.max(ax, bx) + rad || z < Math.min(az, bz) - rad || z > Math.max(az, bz) + rad) continue;
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        if (Math.hypot(ax + dx * u - x, az + dz * u - z) < rad) return true;
+      }
+      return false;
+    };
+    const nearJpoVT = (x, z, rad) => {
+      for (let i = 0; i < jpoClearVT.length; i++) {
+        const a = jpoClearVT[i][0], b = jpoClearVT[i][1];
+        const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+        const u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+        if (Math.hypot(a[0] + dx * u - x, a[1] + dz * u - z) < rad) return true;
+      }
+      return false;
+    };
     const tryPlaceRoadVT = (ax, az, fx, fz, w, h, colH, sd, minDist = 65) => {
       if (placed.some(p => Math.hypot(p[0] - ax, p[1] - az) < minDist)) return false;
       const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
@@ -297,6 +338,9 @@ export function initTransitDecor(ctx) {
       for (const [ox, oz] of offsets) {
         const cx = ax + ox, cz = az + oz;
         if (isSterileVT(cx, cz) || inRingAny(cx, cz, 1.4) || roadNear(cx, cz, -1, 1.35)) continue;
+        /* NEVER mount a tall LED videotron inside/beside an elevated LRT/MRT/KRL viaduct, buffer stop, flyover deck, or JPO! */
+        if (nearSegVT(elevRailSegsVT, cx, cz, 26.0) || nearJpoVT(cx, cz, 10.5) || window.__elevDeckAt?.(cx, cz, 5.5)) continue;
+        if (nearSegVT(elevRailSegsVT, cx + utx * (w * 0.5), cz + utz * (w * 0.5), 18.0) || nearSegVT(elevRailSegsVT, cx - utx * (w * 0.5), cz - utz * (w * 0.5), 18.0)) continue;
         /* NEVER mount a giant roadside videotron pole on a narrow motorway / motorway_link / busway median! */
         if (roadIntelVT && (
           roadIntelVT.isOnGroundCarriageway(cx, cz, 5.2, { highwayOnly: true }) ||
@@ -319,10 +363,9 @@ export function initTransitDecor(ctx) {
       [-722, 1338, -0.68, 0.73, 7.6, 4.4, 5.4, 5.5],   // Tepi Jl. Teluk Betung selatan menghadap arus menuju Skybridge GI
       [-514, 940, 0.1, -0.99, 8.6, 4.8, 5.6, 1.9],     // Tepi Jl. M.H. Thamrin koridor Sarinah – Wahid Hasyim
       [-472, 760, -0.1, 0.99, 8.6, 4.8, 5.6, 4.9],     // Tepi Jl. M.H. Thamrin utara Sarinah / Kebon Sirih
-      /* koridor Ekspansi Barat: Central Park (outer SW forecourt off Tol!), Simpang Tomang, Slipi Jaya, Roxy, Cideng / Tarakan, & Tanah Abang II */
+      /* koridor Ekspansi Barat: Central Park (outer SW forecourt off Tol!), Slipi Jaya, Roxy, Cideng / Tarakan, & Tanah Abang II
+         (Simpang Tomang & Jl. Tomang Raya rogue floating videotrons removed: verified non-existent on Apr 2025 Street View!) */
       [-3932, -856, 0.72, -0.69, 9.6, 5.2, 6.0, 15.1],   // Tepi luar trotoar Barat Central Park (100% bebas Tol Dalam Kota & busway!)
-      [...toXZ(106.7966, -6.1786), -0.82, 0.57, 10.5, 5.8, 6.2, 17.8],  // Simpang Tomang (Jl. Tomang Raya × S. Parman / akses Tol Dalam Kota)
-      [...toXZ(106.7988, -6.1766), -0.92, -0.38, 9.6, 5.2, 5.8, 20.3],  // Koridor Jl. Tomang Raya menghadap arus dari Grogol/Tomang
       [...toXZ(106.7972, -6.1886), 0.18, -0.98, 10.2, 5.6, 6.0, 22.7],  // Simpang Slipi Jaya / Jl. S. Parman
       [...toXZ(106.7998, -6.1668), -0.42, 0.91, 9.4, 5.2, 5.8, 25.1],   // Simpang Roxy / Jl. Kyai Tapa
       [...toXZ(106.8105, -6.1716), -0.85, 0.52, 8.8, 4.8, 5.6, 27.6],   // Simpang Cideng / RSUD Tarakan (Jl. Kyai Caringin)
@@ -443,12 +486,15 @@ export function initTransitDecor(ctx) {
        yang menimpa jalur & rumput OSM, puncak boksnya sebidang dengan rumput y 0,12 → berkedip, dan ujungnya menabrak gedung) */
     const PATHC = new Set(['footway', 'path', 'pedestrian']), inPlaza = (x, z) => Math.abs(x - mx) < 66 && Math.abs(z - mz) < 66;
     for (const rd of ROADS) { if (!PATHC.has(rd.r.c) || rd.r.y || !TR) continue; const pl = rd.pl, o = (rd.r.w || 2) / 2 + 0.7; if (pl.L < 12) continue;
-      for (let u = 6, k = 0; u < pl.L - 3; u += 22, k++) { const [x, z, tx, tz] = pl.at(u), sd = k % 2 ? 1 : -1, px = x + tz * o * sd, pz = z - tx * o * sd;
+      for (let u = 5, k = 0; u < pl.L - 3; u += 15, k++) { const [x, z, tx, tz] = pl.at(u), sd = k % 2 ? 1 : -1, px = x + tz * o * sd, pz = z - tx * o * sd;
         if (!inRing(px, pz, TR) || inPlaza(px, pz) || roadNear(px, pz, -1, 0.4) || inBld(px, pz, 0)) continue;
-        G2.pole.push(new THREE.CylinderGeometry(0.07, 0.1, 4.2, 5).translate(px, 2.1, pz)); G2.lamp.push(new THREE.IcosahedronGeometry(0.28, 0).translate(px, 4.35, pz));
+        G2.pole.push(new THREE.CylinderGeometry(0.08, 0.14, 4.4, 6).translate(px, 2.2, pz));
+        G2.pole.push(new THREE.BoxGeometry(0.92, 0.08, 0.08).rotateY(Math.atan2(-tz, tx)).translate(px, 4.25, pz));
+        G2.lamp.push(new THREE.SphereGeometry(0.24, 8, 6).translate(px + tx * 0.42, 4.48, pz + tz * 0.42));
+        G2.lamp.push(new THREE.SphereGeometry(0.24, 8, 6).translate(px - tx * 0.42, 4.48, pz - tz * 0.42));
         if (k % 2) { const bo = o - 0.15, bx = x - tz * bo * sd + tx * 3, bz = z + tx * bo * sd + tz * 3; if (!roadNear(bx, bz, -1, 0.4) && !inPlaza(bx, bz)) G2.bench.push(new THREE.BoxGeometry(1.8, 0.45, 0.5).rotateY(Math.atan2(-tz, tx)).translate(bx, 0.23, bz)); } } }
     const mk = (a, m, sh = true) => { if (!a.length) return; const g = mergeGeometries(a.map(g => clean(g))); g.computeBoundingSphere(); const me = new THREE.Mesh(g, m); me.castShadow = sh; me.receiveShadow = true; scene.add(me); };
-    const lampM = patch(new THREE.MeshStandardMaterial({ color: 0xf3ead6, roughness: 0.3 }), 'parkLamp', sh => { sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.82, 0.55) * uNight * 3.0;'); });
+    const lampM = patch(new THREE.MeshStandardMaterial({ color: 0xf8eed6, roughness: 0.26 }), 'parkLamp', sh => { sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.12, 0.86, 0.48) * uNight * 4.4;'); });
     const paveParkM = patch(new THREE.MeshStandardMaterial({ color: 0x8d8b85, roughness: 0.84 }), 'parkPave');
     const hedgeParkM = patch(new THREE.MeshStandardMaterial({ color: 0x3b662e, roughness: 0.88 }), 'parkHedge');
     const benchParkM = patch(new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 0.68 }), 'parkBench');
@@ -524,13 +570,64 @@ export function initTransitDecor(ctx) {
         F.gold.push(new THREE.SphereGeometry(0.16, 8, 6).translate(sx, 4.35, sz));
       }
     };
-    const tm = REC.a.find(a => a.id === 'w628537709'); if (tm) { const ring = orient(tm.r.map(pts2))[0]; for (let k = 0; k < ring.length; k++) seg(ring[k], ring[(k + 1) % ring.length], 2.4, 0.55, 12, 0); }
+    /* Taman Monas fence hardware on the OSM fence ways (panels are drawn by the barrier pass in trees-wind-bakes.js):
+       continuous concrete kerb, green tube post per 2.25 m panel, slim white round post with ball cap every third panel,
+       white square gate piers with stepped pyramid caps at both sides of every OSM fence break (Street View Apr 2025). */
+    {
+      const MF = monasFenceSet(ctx), K = MONAS_FENCE, M = { kerb: [], green: [], white: [], pier: [] };
+      const run = (p, panelH, posts) => {
+        let acc = 0, n = 0;
+        for (let i = 0; i + 1 < p.length; i++) {
+          const [ax, az] = p[i], [bx, bz] = p[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+          const tx = (bx - ax) / L, tz = (bz - az) / L, ang = Math.atan2(-tz, tx);
+          M.kerb.push(new THREE.BoxGeometry(L + K.kerbW, K.kerbH + 0.12, K.kerbW).rotateY(ang).translate((ax + bx) / 2, (K.kerbH - 0.12) / 2, (az + bz) / 2));
+          if (!posts) continue;
+          for (let u = (K.greenPostEvery - acc) % K.greenPostEvery; u <= L; u += K.greenPostEvery) {
+            const x = ax + tx * u, z = az + tz * u, white = n++ % 3 === 0, top = K.kerbH + panelH;
+            if (white) {
+              M.white.push(new THREE.CylinderGeometry(0.1, 0.12, panelH + 0.22, 10).translate(x, K.kerbH + (panelH + 0.22) / 2, z));
+              M.white.push(new THREE.SphereGeometry(0.15, 10, 8).translate(x, top + 0.32, z));
+            } else {
+              M.green.push(new THREE.CylinderGeometry(0.045, 0.045, panelH + 0.06, 8).translate(x, K.kerbH + (panelH + 0.06) / 2, z));
+              M.green.push(new THREE.SphereGeometry(0.075, 8, 6).translate(x, top + 0.1, z));
+            }
+          }
+          acc = (acc + L) % K.greenPostEvery;
+        }
+      };
+      for (const f of MF.perimeter) run(f.p, K.panelH, true);
+      /* the inner tugu line reads on street level as a low dark stone wall with hedge behind it (Mar 2020), not a bar fence */
+      const tuguWall = [];
+      for (const f of MF.tugu) for (let i = 0; i + 1 < f.p.length; i++) {
+        const [ax, az] = f.p[i], [bx, bz] = f.p[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+        const ang = Math.atan2(-(bz - az), bx - ax);
+        tuguWall.push(new THREE.BoxGeometry(L + 0.5, 0.82, 0.5).rotateY(ang).translate((ax + bx) / 2, 0.29, (az + bz) / 2));
+        tuguWall.push(new THREE.BoxGeometry(L + 0.62, 0.08, 0.62).rotateY(ang).translate((ax + bx) / 2, 0.74, (az + bz) / 2));
+      }
+      const pier = (x, z, ang) => {
+        M.pier.push(new THREE.BoxGeometry(K.pierW, K.pierH, K.pierW).rotateY(ang).translate(x, K.pierH / 2, z));
+        M.pier.push(new THREE.BoxGeometry(K.pierW + 0.18, 0.16, K.pierW + 0.18).rotateY(ang).translate(x, K.pierH + 0.08, z));
+        M.pier.push(new THREE.BoxGeometry(K.pierW - 0.12, 0.14, K.pierW - 0.12).rotateY(ang).translate(x, K.pierH + 0.23, z));
+        M.pier.push(new THREE.ConeGeometry((K.pierW - 0.12) * 0.62, 0.55, 4).rotateY(ang + Math.PI / 4).translate(x, K.pierH + 0.575, z));
+      };
+      for (const g of MF.gaps) { const ang = Math.atan2(-(g.b[1] - g.a[1]), g.b[0] - g.a[0]); pier(g.a[0], g.a[1], ang); pier(g.b[0], g.b[1], ang); }
+      const greenM = patch(new THREE.MeshStandardMaterial({ color: 0x173a26, roughness: 0.42, metalness: 0.55 }), 'fenceBar');
+      const put = (arr, mat, cast) => {
+        if (!arr.length) return;
+        const g = mergeGeometries(arr.map(x => clean(x))); for (const x of arr) x.dispose();
+        quantizeMobileGeometry(g, { dropMeta: true }); g.computeBoundingSphere(); attachCpuDropOnUpload(g, false);
+        const m = new THREE.Mesh(g, mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m);
+      };
+      put(tuguWall, patch(new THREE.MeshStandardMaterial({ color: 0x4d4c48, roughness: 0.86, metalness: 0.0 }), 'fenceBar'), true);
+      put(M.kerb, stoneLM, false); put(M.green, greenM, false); put(M.white, monasMarble, true); put(M.pier, monasMarble, true);
+      window.__monasFence = { perimeter: MF.perimeter.length, tugu: MF.tugu.length, gates: MF.gaps.map(g => ({ n: g.n, w: +g.w.toFixed(1), at: g.mid.map(v => +v.toFixed(1)) })) };
+    }
     const im = REC.b.find(b => b.n === 'Istana Merdeka');
     if (im) {
       const mx = LK.obbOf(orient(im.r.map(pts2))[0]).cx;
       const sGates = [[mx, -1382.0, 10.5], [-396.5, -1382.1, 8.0], [-322.0, -1381.7, 8.0], [-286.0, -1381.5, 7.2]];
       const nGates = [[-386.5, -1775.5, 9.5]];
-      for (let k = 0; k < 4; k++) seg(ISTANA_BOUND[k], ISTANA_BOUND[(k + 1) % 4], 2.65, 0.34, 6, 1, k === 0 ? sGates : k === 2 ? nGates : []);
+      for (let k = 0; k < 4; k++) seg(ISTANA_BOUND[k], ISTANA_BOUND[(k + 1) % 4], 2.65, 0.56, 6, 1, k === 0 ? sGates : k === 2 ? nGates : []);
       addGate(mx, -1382.0, 0, 10.2, true, true);       // Gerbang Utama Istana Merdeka (sumbu Monas & Tiang Bendera)
       addGate(-396.5, -1382.1, 0, 7.6, false, true);   // Gerbang Protokol Barat (masuk)
       addGate(-322.0, -1381.7, 0, 7.6, false, false);  // Gerbang Protokol Timur (keluar)
@@ -539,21 +636,38 @@ export function initTransitDecor(ctx) {
     /* pagar marmer & gerbang agung Mahkamah Agung RI sepanjang Jl. Medan Merdeka Utara (menyambung rapi di timur Istana Merdeka) */
     if (REC.b.some(b => b.n === 'Mahkamah Agung')) {
       const maGates = [[-156.5, -1380.0, 8.2], [-114.0, -1379.8, 10.2], [-67.0, -1379.6, 8.2]];
-      seg(MA_BOUND[0], MA_BOUND[1], 2.55, 0.34, 6, 1, maGates);
-      seg(MA_BOUND[3], MA_BOUND[0], 2.55, 0.38, 8, 1, []);
-      seg(MA_BOUND[1], MA_BOUND[2], 2.55, 0.38, 8, 1, []);
+      seg(MA_BOUND[0], MA_BOUND[1], 2.55, 0.56, 6, 1, maGates);
+      seg(MA_BOUND[3], MA_BOUND[0], 2.55, 0.62, 8, 1, []);
+      seg(MA_BOUND[1], MA_BOUND[2], 2.55, 0.62, 8, 1, []);
       addGate(-114.0, -1379.8, 0, 9.8, true, true);   // Gerbang Utama Mahkamah Agung RI (sumbu portico & air mancur)
       addGate(-156.5, -1380.0, 0, 7.6, false, false); // Gerbang Masuk Barat MA
       addGate(-67.0, -1379.6, 0, 7.6, false, false);  // Gerbang Keluar Timur MA
     }
-    const mk = (arr, mat, sh = true) => { if (!arr.length) return; const g = mergeGeometries(arr.map(g => clean(g))); const m = new THREE.Mesh(g, mat); m.castShadow = sh; m.receiveShadow = true; scene.add(m); };
-    mk(F.bar, patch(new THREE.MeshStandardMaterial({ color: 0x1b2220, roughness: 0.45, metalness: 0.65 }), 'fenceBar'), false);
+    const mk = (arr, mat, sh = true, minZ = 0) => {
+      if (!arr.length) return;
+      const g = mergeGeometries(arr.map(g => clean(g)));
+      quantizeMobileGeometry(g, { dropMeta: true });
+      g.computeBoundingSphere();
+      attachCpuDropOnUpload(g, false);
+      const m = new THREE.Mesh(g, mat);
+      m.castShadow = sh; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
+      if (minZ > 0 && ctx.MODS) {
+        const bs = g.boundingSphere;
+        m.visible = false;
+        m.userData = { minZ, c: [bs ? bs.center.x : 0, bs ? bs.center.z : -1100], cell: Math.max(960, (bs?.radius || 600) * 1.6), unit: 'fenceBar', cast: sh, castZ: minZ + 0.35 };
+        ctx.MODS.push(m);
+      }
+      scene.add(m);
+      for (let i = 0; i < arr.length; i++) arr[i].dispose();
+    };
+    mk(F.bar, patch(new THREE.MeshStandardMaterial({ color: 0x1b2220, roughness: 0.45, metalness: 0.65 }), 'fenceBar'), false, 1.65);
     mk(F.pil, monasMarble); mk(F.cap, stoneLM); mk(F.gold, goldM, false); mk(F.lamp, lampLM, false); mk(F.roof, tileM);
     window.__fence = { bars: F.bar.length, pillars: F.pil.length }; }
   const slateM = patch(new THREE.MeshStandardMaterial({ color: 0x6e625a, roughness: 0.75, side: THREE.DoubleSide }), 'slateLM', hoverable);
-  for (const [k, mat] of [['fin', finM], ['batik', batikM], ['stone', stoneLM], ['water', waterMat], ['bronze', bronze], ['roof', spireM], ['tile', slateM]]) if (out[k].length) { const g = mergeGeometries(out[k]); const m = new THREE.Mesh(g, mat); m.castShadow = k !== 'water'; m.receiveShadow = true; scene.add(m); if (k !== 'water') PICK.push(m); }
+  for (const [k, mat] of [['fin', finM], ['batik', batikM], ['stone', stoneLM], ['water', waterMat], ['bronze', bronze], ['roof', spireM], ['tile', slateM]]) if (out[k].length) { const g = mergeGeometries(out[k]); quantizeMobileGeometry(g, { dropMeta: true }); g.computeBoundingSphere(); attachCpuDropOnUpload(g, false); const m = new THREE.Mesh(g, mat); m.castShadow = k !== 'water'; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); if (k !== 'water') PICK.push(m); out[k].forEach(x => x.dispose()); }
 }
 
+await ctx.tick0?.();
 /* ---------- Stasiun Layang Viaduk Bogor (Gambir, Gondangdia, & Juanda):
    Footprint OSM Gambir w201183532 + Gondangdia w487370395 + Stasiun KRL Juanda (146 x 20 m di atas viaduk +9 m utara Jl. Ir. H. Juanda).
    Lantai dasar = concourse (2 lantai), lantai peron sejajar viaduk dengan peron di CELAH ANTAR SEPUR dari posisi sepur OSM, atap kanopi melengkung cutaway. */
@@ -574,15 +688,35 @@ if (!ctx.state.ELEVST.some(s => /Juanda/i.test(s?.r?.n || ''))) {
   ctx.state.ELEVST.push(ctx.state.JUANDA);
 }
 for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = rings[0];
-  let best = 0, ax = [1, 0]; for (let k = 0; k < ring.length; k++) { const p0 = ring[k], p1 = ring[(k + 1) % ring.length], l = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (l > best) { best = l; ax = [(p1[0] - p0[0]) / l, (p1[1] - p0[1]) / l]; } }
-  const nv = [-ax[1], ax[0]], UV = (x, z) => [(x - c[0]) * ax[0] + (z - c[1]) * ax[1], (x - c[0]) * nv[0] + (z - c[1]) * nv[1]], W2 = (u, v) => [c[0] + ax[0] * u + nv[0] * v, c[1] + ax[1] * u + nv[1] * v];
+  let best = 0, axRaw = [1, 0]; for (let k = 0; k < ring.length; k++) { const p0 = ring[k], p1 = ring[(k + 1) % ring.length], l = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (l > best) { best = l; axRaw = [(p1[0] - p0[0]) / l, (p1[1] - p0[1]) / l]; } }
+  let u0r = 1e9, u1r = -1e9, v0r = 1e9, v1r = -1e9;
+  const nvRaw = [-axRaw[1], axRaw[0]];
+  ring.forEach(([x, z]) => { const u = (x - c[0]) * axRaw[0] + (z - c[1]) * axRaw[1], v = (x - c[0]) * nvRaw[0] + (z - c[1]) * nvRaw[1]; u0r = Math.min(u0r, u); u1r = Math.max(u1r, u); v0r = Math.min(v0r, v); v1r = Math.max(v1r, v); });
+  const env = solveStationTrackEnvelope(RAILPL, { cx: c[0], cz: c[1], L: u1r - u0r, W: Math.max(v1r - v0r, 34), yMin: 6, yMax: 14, trackClearHalf: 1.78, preferAxis: axRaw });
+  const cRef = env ? [env.cx, env.cz] : c;
+  const ax = env ? [env.tx, env.tz] : axRaw;
+  const nv = env ? [env.nx, env.nz] : nvRaw;
+  const UV = (x, z) => [(x - cRef[0]) * ax[0] + (z - cRef[1]) * ax[1], (x - cRef[0]) * nv[0] + (z - cRef[1]) * nv[1]];
+  const W2 = (u, v) => [cRef[0] + ax[0] * u + nv[0] * v, cRef[1] + ax[1] * u + nv[1] * v];
   let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; ring.forEach(([x, z]) => { const [u, v] = UV(x, z); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); });
   const RY = 9, TOP = RY + 1.15, CON = 7.4; /* rel di 9 m (OSM layer), peron tinggi ±1,15 m di atas kepala rel, plat lantai peron dari 7,4 m */
-  /* posisi lateral tiap sepur di tengah stasiun */
-  const TV = []; for (const { pl, y } of RAILPL) { if (!y) continue; const P = pl.p.map(q => UV(q[0], q[1]));
-    for (let i = 0; i < P.length - 1; i++) { const [ua, va] = P[i], [ub, vb] = P[i + 1]; if ((ua <= 0) !== (ub <= 0)) { const v = va + (vb - va) * (0 - ua) / (ub - ua); if (v > v0 - 6 && v < v1 + 6) TV.push(v); } } }
-  TV.sort((a, b) => a - b); const CLR = 1.43 + 0.3; /* setengah lebar KRL + ruang bebas */
-  const PLAT = []; { let a = v0 + 0.6; for (const t of TV) { if (t - CLR - a > 2.6) PLAT.push([a, t - CLR]); a = Math.max(a, t + CLR); } if (v1 - 0.6 - a > 2.6) PLAT.push([a, v1 - 0.6]); }
+  const CLR = 1.78;
+  const TV = env ? env.trackBands.map(tb => tb.vMid).sort((a, b) => a - b) : [];
+  const PLAT = [];
+  if (env) {
+    /* Full-length safe platforms strictly outside merged per-track envelopes [u0..u1] -> ZERO Gondangdia/Gambir rail slicing! */
+    const vPad0 = Math.min(v0, env.outerClearMin - 4.4);
+    const vPad1 = Math.max(v1, env.outerClearMax + 4.4);
+    if (env.outerClearMin - (vPad0 + 0.5) >= 2.2) PLAT.push([vPad0 + 0.5, env.outerClearMin]);
+    for (const [ia, ib] of env.islandPlatforms) PLAT.push([ia, ib]);
+    if ((vPad1 - 0.5) - env.outerClearMax >= 2.2) PLAT.push([env.outerClearMax, vPad1 - 0.5]);
+    v0 = Math.min(v0, vPad0); v1 = Math.max(v1, vPad1);
+  } else {
+    for (const { pl, y } of RAILPL) { if (!y) continue; const P = pl.p.map(q => UV(q[0], q[1]));
+      for (let i = 0; i < P.length - 1; i++) { const [ua, va] = P[i], [ub, vb] = P[i + 1]; if ((ua <= 0) !== (ub <= 0)) { const v = va + (vb - va) * (0 - ua) / (ub - ua); if (v > v0 - 6 && v < v1 + 6) TV.push(v); } } }
+    TV.sort((a, b) => a - b);
+    let a = v0 + 0.6; for (const t of TV) { if (t - CLR - a > 2.6) PLAT.push([a, t - CLR]); a = Math.max(a, t + CLR); } if (v1 - 0.6 - a > 2.6) PLAT.push([a, v1 - 0.6]);
+  }
   if (ST.bespokeBuilt) {
     /* Bespoke KAI Commuter Stasiun Juanda is already built in heritage-north-west.js; populate platform commuters only (zero duplicate concourse/roof!). */
     for (const [a, b] of PLAT) for (let k = 0; k < 9; k++) { const [x, z] = W2(rr(u0 + 8, u1 - 8), rr(a + 0.9, b - 0.9)); HSTAND.push([x, TOP, z, rr(0, 6.28)]); }
@@ -593,7 +727,8 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   { const gb = new GB(); gb.meta = [id, 0, -1, 0]; gb.prism(rings, 0, CON, 0, 17, 3.7); const m = new THREE.Mesh(gb.build(), buildingMat()); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m); }
   const G = [], Q = new THREE.Quaternion(), M = new THREE.Matrix4(), Yv = new THREE.Vector3(0, 1, 0), yaw = Math.atan2(-ax[1], ax[0]);
   const bx = (lu, h, lv, u, y, v, col) => { const g = new THREE.BoxGeometry(lu, h, lv); const [x, z] = W2(u, v); Q.setFromAxisAngle(Yv, yaw); g.applyMatrix4(M.compose(new THREE.Vector3(x, y, z), Q, new THREE.Vector3(1, 1, 1))); G.push(colorize(g.toNonIndexed(), () => col)); };
-  const CONC = [0.66, 0.64, 0.6], YEL = [0.92, 0.74, 0.12], WHT = [0.9, 0.9, 0.88], ROOF = [0.8, 0.82, 0.83], DK = [0.32, 0.33, 0.35], GLS = [0.55, 0.68, 0.74];
+  const isGambir = ST === ctx.state.GAMBIR;
+  const CONC = [0.66, 0.64, 0.6], YEL = [0.92, 0.74, 0.12], WHT = [0.9, 0.9, 0.88], ROOF = isGambir ? [0.24, 0.43, 0.36] : [0.56, 0.60, 0.63], DK = [0.32, 0.33, 0.35], GLS = [0.58, 0.76, 0.84];
   const Lp = u1 - u0 - 4, um = (u0 + u1) / 2, RG = [];
   bx(u1 - u0, 0.5, v1 - v0, um, CON + 0.25, (v0 + v1) / 2, CONC); /* plat lantai peron */
   for (const [a, b] of PLAT) { const w = b - a, vm = (a + b) / 2;
@@ -619,7 +754,7 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   for (let i = 0; i < G.length; i++) G[i].dispose(); G.length = 0;
   /* atap = mesh sendiri: cutaway diorama. Saat zoom dekat atap memudar (tetap memberi bayangan), jadi lorong peron & kereta yang melintas terbaca */
   const rm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25, transparent: false, side: THREE.FrontSide }), 'gambirR', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 2.2 : 0.1) * vec3(1.0, 0.95, 0.86); }'); });
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float isGlass = step(0.68, diffuseColor.b); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 2.4 : (isGlass > 0.5 ? 0.95 : 0.14)) * vec3(1.0, 0.92, 0.76); }'); });
   const _gGmbR = mergeGeometries(RG);
   if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gGmbR, { dropMeta: true });
   attachCpuDropOnUpload(_gGmbR, false);
@@ -629,6 +764,7 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   for (const [a, b] of PLAT) for (let k = 0; k < 9; k++) { const [x, z] = W2(rr(u0 + 8, u1 - 8), rr(a + 0.9, b - 0.9)); HSTAND.push([x, TOP, z, rr(0, 6.28)]); }
 }
 
+await ctx.tick0?.();
 /* ---------- HUB TRANSIT TANAH ABANG 2025/2026 (1:1 FOTO REFERENSI KOMPAS / ANTARA / CNBC / SARANA JAYA):
    1) Stasiun Tanah Abang Baru (diresmikan Nov 2025, DJKA/PT KAI):
       - Rotunda melingkar ikonik 2-tingkat kisi aluminium perak + mahkota kisi arang tinggi menonjol di atas atap
@@ -782,8 +918,25 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
     putCyl(G, rx + 0.2, rx + 0.2, 0.55, 32, ox, 5.4, oz, C_CHAR);   // lantai 2 overhang gelap
     putCyl(G, rx + 0.4, rx + 0.4, 0.65, 32, ox, 10.6, oz, C_CHAR);  // pemisah tingkat kisi perak -> arang
     putCyl(G, rx + 0.4, rx + 0.4, 0.65, 32, ox, Hh, oz, C_SILV);    // atap drum terang perak-beton (bukan hitam pekat!)
-    putCyl(G, rx * 0.62, rx * 0.68, 0.55, 28, ox, Hh + 0.55, oz, C_WHT); // ring skylight atap tengah rotunda
-    putCyl(G, rx * 0.48, rx * 0.54, 0.48, 28, ox, Hh + 0.92, oz, C_SKY); // kaca skylight bundar puncak rotunda
+    /* Architectural Rotunda Roof Articulation: bronze coping collar, 24 radial standing-seam ribs,
+       framed clerestory drum, 16 radial skylight glazing mullions, & stepped central lantern cupola */
+    putCyl(G, rx + 0.56, rx + 0.56, 0.52, 32, ox, Hh + 0.52, oz, C_CHAR);
+    putCyl(G, rx - 0.35, rx - 0.35, 0.54, 32, ox, Hh + 0.54, oz, C_SILV);
+    for (let rk = 0; rk < 24; rk++) {
+      const ra = (rk / 24) * Math.PI * 2;
+      const rrMid = rx * 0.82;
+      putBox(G, rx * 0.32, 0.16, 0.14, ox + Math.cos(ra) * rrMid, Hh + 0.42, oz + Math.sin(ra) * rrMid, -ra, C_MET);
+    }
+    putCyl(G, rx * 0.64, rx * 0.68, 0.68, 28, ox, Hh + 0.66, oz, C_WHT);  // ring skylight drum
+    putCyl(G, rx * 0.66, rx * 0.66, 0.22, 28, ox, Hh + 1.06, oz, C_CHAR); // dark aluminum curb
+    putCyl(G, rx * 0.56, rx * 0.60, 0.42, 28, ox, Hh + 1.12, oz, C_SKY);  // kaca skylight bundar
+    for (let mk = 0; mk < 16; mk++) {
+      const ma = (mk / 16) * Math.PI * 2;
+      const mRad = rx * 0.34;
+      putBox(G, rx * 0.42, 0.16, 0.12, ox + Math.cos(ma) * mRad, Hh + 1.38, oz + Math.sin(ma) * mRad, -ma, C_CHAR);
+    }
+    putCyl(G, 4.4, 4.8, 0.55, 20, ox, Hh + 1.56, oz, C_CHAR); // central oculus lantern ring
+    putCyl(G, 3.8, 4.2, 0.24, 20, ox, Hh + 1.92, oz, C_SILV); // central lantern cap
     for (let k = 0; k < 10; k++) {
       const a = -0.95 + (k / 9) * 1.90; // kolom lobi depan menghadap timur (+X)
       const cx0 = ox + Math.cos(a) * (rx - 0.3), cz0 = oz + Math.sin(a) * (rx - 0.3);
@@ -798,10 +951,24 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
       const fx2 = ox + Math.cos(a) * (rx + 0.35), fz2 = oz + Math.sin(a) * (rx + 0.35);
       putBox(G, 0.16, 7.1, 0.92, fx2, 14.15, fz2, -a + Math.PI * 0.5, C_CHAR);
     }
-    /* Sayap utara-selatan berbilah kayu hangat (warm timber louvers) + atap perak kantilever */
+    /* Sayap utara-selatan berbilah kayu hangat (warm timber louvers) + atap berparapet, rusuk standing-seam, skylight, & MEP tersaring */
     bxTA(G, 118, 14.2, 14.5, -102, 7.1, -27.5, C_CHAR);
     bxTA(G, 118.4, 4.4, 14.8, -102, 7.4, -27.5, C_GLS);
     bxTA(G, 119.2, 0.68, 15.8, -102, 14.5, -27.5, C_SILV);
+    /* Perimeter parapet coping walls around wing roof */
+    for (const vSide of [-35.2, -19.8]) bxTA(G, 119.4, 0.72, 0.42, -102, 15.16, vSide, C_CHAR);
+    for (const uEnd of [-161.4, -42.6]) bxTA(G, 0.42, 0.72, 15.8, uEnd, 15.16, -27.5, C_CHAR);
+    /* Transverse standing-seam metallic roof ribs every 4.5 m + central clerestory skylight monitor */
+    for (let u = -158; u <= -46; u += 4.5) bxTA(G, 0.18, 0.24, 14.6, u, 14.96, -27.5, C_MET);
+    bxTA(G, 52.0, 0.62, 4.4, -102, 15.15, -27.5, C_CHAR);
+    bxTA(G, 50.6, 0.52, 3.6, -102, 15.65, -27.5, C_SKY);
+    for (let u = -126; u <= -78; u += 4.0) bxTA(G, 0.16, 0.68, 4.2, u, 15.65, -27.5, C_CHAR);
+    /* Twin screened rooftop MEP chiller yards (North & South ends of wing roof) */
+    for (const uMep of [-148, -56]) {
+      bxTA(G, 13.5, 1.45, 7.8, uMep, 15.55, -27.5, C_MET);
+      bxTA(G, 12.6, 1.55, 6.8, uMep, 15.65, -27.5, C_CHAR);
+      for (const du of [-3.6, 0, 3.6]) bxTA(G, 2.4, 1.25, 4.6, uMep + du, 15.72, -27.5, C_SILV);
+    }
     for (let u = -158; u <= -46; u += 2.6) bxTA(G, 0.16, 12.6, 0.72, u, 7.2, -35.0, C_WOOD);
 
     /* KANOPI SELASAR DROP-OFF LENGKUNG PERUNGGU (DARK BRONZE BARREL VAULT, persis foto Kompas & CNBC 2025!) */
@@ -880,9 +1047,9 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
       putBox(G, sbL + 0.4, 0.28, 0.24, fx, yDeck + 1.15, fz, sbYaw, C_WHT);
       putBox(G, sbL + 0.4, 0.42, 0.28, fx, yDeck + 3.68, fz, sbYaw, C_JPM_M);
     }
-    /* Atap pelana putih terang + skylight tengah + rusuk rangka baja melintang */
-    putBox(G, sbL + 1.2, 0.34, sbW + 1.6, smx, yDeck + 4.02, smz, sbYaw, C_WHT);
-    putBox(G, sbL + 0.6, 0.38, 4.0, smx, yDeck + 4.38, smz, sbYaw, C_SKY);
+    /* Atap pelana putih terang + skylight tengah terhenti bersih di belakang portal biru (ZERO skylight menembus papan nama!) */
+    putBox(G, sbL - 5.2, 0.34, sbW + 1.6, smx, yDeck + 4.02, smz, sbYaw, C_WHT);
+    putBox(G, sbL - 7.6, 0.38, 4.0, smx, yDeck + 4.38, smz, sbYaw, C_SKY);
 
     /* Deretan kios PKL warna-warni di atas dek JPM (biru, oranye, merah, krem) di sisi kiri-kanan koridor tengah */
     const KIOSK_COLS = [[0.18, 0.48, 0.80], [0.92, 0.46, 0.16], [0.82, 0.22, 0.20], [0.94, 0.88, 0.74], [0.22, 0.66, 0.46]];
@@ -910,15 +1077,84 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
       }
     }
 
-    /* Ramp pejalan kaki beratap putih miring turun ke trotoar di Portal Utara & Selatan (persis foto Sarana Jaya!) */
-    for (const [sp, dirS] of [[3.0, -1], [sbL - 3.0, 1]]) {
+    /* Grounded JPM Access Stair Towers at North (s=16 -> 36) & South (s=sbL-16 -> sbL-36) tucked cleanly ALONGSIDE
+       the JPM sidewalk flank — ZERO floating mid-air slabs, ZERO overhang into Jl. Kebon Jati intersection! */
+    const putSlopedJpm = (pA, pB, hThick, wWidth, col) => {
+      const dx = pB[0] - pA[0], dy = pB[1] - pA[1], dz = pB[2] - pA[2];
+      const L = Math.hypot(dx, dy, dz);
+      if (L < 0.2) return;
+      const Xv = new THREE.Vector3(dx / L, dy / L, dz / L);
+      const Zv = new THREE.Vector3(snv[0], 0, snv[1]).normalize();
+      const Uv = new THREE.Vector3().crossVectors(Zv, Xv).normalize();
+      if (Uv.y < 0) Uv.negate();
+      const Zc = new THREE.Vector3().crossVectors(Xv, Uv).normalize();
+      const g = new THREE.BoxGeometry(L, hThick, wWidth);
+      g.applyMatrix4(new THREE.Matrix4().makeBasis(Xv, Uv, Zc).setPosition((pA[0] + pB[0]) * 0.5, (pA[1] + pB[1]) * 0.5, (pA[2] + pB[2]) * 0.5));
+      pushG(G, g, col);
+    };
+    for (const [sTop, dirIn] of [[16.0, 1], [sbL - 16.0, -1]]) {
       for (const sd of [-1, 1]) {
-        const rampL = 18.0;
-        const [rx, rz] = sbP(sp + dirS * (rampL * 0.46), sd * (sbW * 0.5 + 2.6));
-        const tilt = dirS * 0.30;
-        putBox(G, rampL, 0.32, 2.4, rx, yDeck * 0.54, rz, sbYaw, C_CONC, 0, tilt);
-        putBox(G, rampL, 1.05, 0.14, rx + snv[0] * sd * 1.15, yDeck * 0.54 + 0.65, rz + snv[1] * sd * 1.15, sbYaw, C_WHT, 0, tilt);
-        putBox(G, rampL + 0.6, 0.18, 2.8, rx, yDeck * 0.54 + 2.65, rz, sbYaw, C_WHT, 0, tilt);
+        const oLat = sd * (sbW * 0.5 + 2.05);
+        const sMid = sTop + dirIn * 11.5;
+        const sBot = sTop + dirIn * 22.5;
+        const yTop = yDeck + 0.30, yMid = 3.25, yBot = 0.24;
+        const [tx, tz] = sbP(sTop, oLat);
+        const [mx, mz] = sbP(sMid, oLat);
+        const [bx, bz] = sbP(sBot, oLat);
+        /* Skip if lower stair landing would sit directly on a cross-street carriageway */
+        if (roadNear(bx, bz, -1, 0.35)) continue;
+        /* Upper landing collar tied seamlessly into JPM deck + grounded vertical columns (y = -0.15..yTop) */
+        const [cxC, czC] = sbP(sTop, sd * (sbW * 0.5 + 0.95));
+        putBox(G, 3.6, 0.52, 2.2, cxC, yTop - 0.16, czC, sbYaw, C_CONC);
+        putBox(G, 3.8, 0.46, 2.8, tx, yTop - 0.16, tz, sbYaw, C_CONC);
+        putBox(G, 3.8, 0.20, 3.0, tx, yTop + 3.05, tz, sbYaw, C_WHT);
+        for (const ds of [-1.5, 1.5]) {
+          const [px, pz] = sbP(sTop + ds, oLat + sd * 1.15);
+          putBox(G, 0.38, yTop + 0.15, 0.38, px, (yTop - 0.15) * 0.5, pz, sbYaw, C_MET);
+          putBox(G, 0.20, 3.10, 0.20, px, yTop + 1.55, pz, sbYaw, C_WHT);
+        }
+        /* Mid-landing platform + twin grounded steel support columns */
+        putBox(G, 3.0, 0.42, 2.8, mx, yMid - 0.16, mz, sbYaw, C_CONC);
+        putBox(G, 3.2, 0.20, 3.0, mx, yMid + 2.95, mz, sbYaw, C_WHT);
+        for (const ds of [-1.1, 1.1]) {
+          const [px, pz] = sbP(sMid + ds, oLat + sd * 1.15);
+          putBox(G, 0.34, yMid + 0.15, 0.34, px, (yMid - 0.15) * 0.5, pz, sbYaw, C_MET);
+          putBox(G, 0.18, 3.0, 0.18, px, yMid + 1.45, pz, sbYaw, C_WHT);
+        }
+        /* Grounded sidewalk entry pad embedded to -0.15 m + entry portal frame */
+        putBox(G, 3.6, 0.38, 3.0, bx, 0.04, bz, sbYaw, C_GRAN);
+        for (const sdP of [-1, 1]) {
+          const [epx, epz] = sbP(sBot + dirIn * 1.2, oLat + sdP * 1.18);
+          putBox(G, 0.22, 3.05, 0.22, epx, 1.52, epz, sbYaw, C_JPM_B);
+        }
+        const [hpx, hpz] = sbP(sBot + dirIn * 1.2, oLat);
+        putBox(G, 0.34, 0.42, 2.75, hpx, 3.05, hpz, sbYaw, C_JPM_B);
+        putBox(G, 0.36, 0.16, 2.80, hpx, 2.76, hpz, sbYaw, C_JPM_M);
+        /* Two genuine stepped flights + continuous structural stringer soffit + handrails + white canopy roof! */
+        const flights = [
+          [sTop + dirIn * 1.8, yTop, sMid - dirIn * 1.4, yMid],
+          [sMid + dirIn * 1.4, yMid, sBot - dirIn * 1.4, yBot],
+        ];
+        for (const [s0, y0, s1, y1] of flights) {
+          const [ax0, az0] = sbP(s0, oLat), [ax1, az1] = sbP(s1, oLat);
+          const N = 13;
+          const runStep = Math.abs(s1 - s0) / N;
+          for (let stp = 0; stp < N; stp++) {
+            const f = (stp + 0.5) / N;
+            const [stx, stz] = sbP(s0 + (s1 - s0) * f, oLat);
+            const sy = y0 + (y1 - y0) * f;
+            putBox(G, runStep + 0.06, 0.26, 2.35, stx, sy - 0.13, stz, sbYaw, C_PLAT);
+          }
+          /* Continuous inclined structural waist slab, twin side guardrails, and white canopy roof */
+          putSlopedJpm([ax0, y0 - 0.28, az0], [ax1, y1 - 0.28, az1], 0.24, 2.50, C_CONC);
+          putSlopedJpm([ax0, y0 + 2.95, az0], [ax1, y1 + 2.95, az1], 0.18, 2.95, C_WHT);
+          for (const rSd of [-1, 1]) {
+            const rOff = oLat + rSd * 1.22;
+            const [rx0, rz0] = sbP(s0, rOff), [rx1, rz1] = sbP(s1, rOff);
+            putSlopedJpm([rx0, y0 + 0.58, rz0], [rx1, y1 + 0.58, rz1], 0.88, 0.12, C_JPM_B);
+            putSlopedJpm([rx0, y0 + 1.08, rz0], [rx1, y1 + 1.08, rz1], 0.10, 0.14, C_WHT);
+          }
+        }
       }
     }
 
@@ -1011,23 +1247,38 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
     const m = new THREE.Mesh(cylSign, rotSignMat); m.renderOrder = 2; scene.add(m);
   }
   const jpmSignMat = mkSignTex(1536, 256, (cx, w, h) => {
-    cx.fillStyle = '#338ed6'; cx.fillRect(0, 0, w, h);
-    cx.fillStyle = '#40c2b0'; cx.fillRect(0, h - 34, w, 34);
-    cx.fillStyle = '#e5b832'; cx.fillRect(36, 46, 86, 114);
+    cx.fillStyle = '#2c84cc'; cx.fillRect(0, 0, w, h);
+    cx.fillStyle = '#38baa8'; cx.fillRect(0, h - 32, w, 32);
+    cx.fillStyle = '#e5b832'; cx.fillRect(34, 42, 86, 118);
     cx.fillStyle = '#193b7a'; cx.font = 'bold 28px sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-    cx.fillText('DKI', 79, 104);
-    cx.fillStyle = '#ffffff'; cx.font = 'bold 58px sans-serif'; cx.textAlign = 'left';
-    cx.fillText('JEMBATAN PENYEBERANGAN MULTIGUNA TANAH ABANG', 148, 108);
-    cx.fillStyle = '#dff7f4'; cx.font = 'bold 26px sans-serif';
-    cx.fillText('SARANA JAYA · INTEGRASI STASIUN TANAH ABANG — PASAR BLOK F & G', 150, 174);
+    cx.fillText('DKI', 77, 102);
+    cx.fillStyle = '#ffffff'; cx.font = 'bold 48px sans-serif'; cx.textAlign = 'left';
+    cx.fillText('JEMBATAN PENYEBERANGAN MULTIGUNA', 148, 92, w - 180);
+    cx.fillStyle = '#e4f8f5'; cx.font = 'bold 30px sans-serif';
+    cx.fillText('TANAH ABANG  ·  SARANA JAYA  ·  STASIUN — PASAR BLOK F & G', 148, 166, w - 180);
   }, 'jpmSign');
   const addSign = (mat, w, h, x, y, z, ry) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true; scene.add(m);
   };
-  addSign(jpmSignMat, 15.6, 2.45, -1821.5, 10.75, 151.1, Math.PI);
-  addSign(jpmSignMat, 15.6, 2.45, -1779.5, 10.75, 535.9, 0);
-  addSign(jpmSignMat, 15.6, 2.45, -1844.5, 10.6, 254.2, 0);
+  /* Lock all 3 JPM portal signs strictly to the portal arch beam axis (`sbYaw ± PI/2`) and strictly inside beam width (14.4 m < 16.0 m)! */
+  {
+    const sbA2 = [-1821.5, 152], sbB2 = [-1779.5, 535];
+    const sdx2 = sbB2[0] - sbA2[0], sdz2 = sbB2[1] - sbA2[1], sbL2 = Math.hypot(sdx2, sdz2);
+    const sax2 = [sdx2 / sbL2, sdz2 / sbL2];
+    const sbYaw2 = Math.atan2(-sax2[1], sax2[0]);
+    const pAt = s => [sbA2[0] + sax2[0] * s, sbA2[1] + sax2[1] * s];
+    const [nxS, nzS] = pAt(3.0 - 0.86);
+    const [mxS, mzS] = pAt(76.0 + 0.86);
+    const [sxS, szS] = pAt(sbL2 - 3.0 + 0.86);
+    /* PlaneGeometry front normal is +Z (rotated by ry -> [sin(ry), cos(ry)]):
+       +sax = [+0.109, +0.994] -> ry = atan2(sax[0], sax[1]) so South face reads left-to-right (never mirrored!). */
+    const rySouth = Math.atan2(sax2[0], sax2[1]);
+    const ryNorth = rySouth + Math.PI;
+    addSign(jpmSignMat, 14.4, 2.15, nxS, 10.75, nzS, ryNorth);
+    addSign(jpmSignMat, 14.4, 2.15, mxS, 10.75, mzS, rySouth);
+    addSign(jpmSignMat, 14.4, 2.15, sxS, 10.75, szS, rySouth);
+  }
 
   const taMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.44, metalness: 0.24 }), 'taHub', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 1.95 : 0.14) * vec3(1.0, 0.96, 0.88); }');

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
+import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
 import { createGroundGrammar } from './ground-grammar.js';
 import {
   createArchPoolWaterMat,
@@ -84,6 +85,25 @@ export function initJakartaNotableMalls(ctx) {
   const m3dBlue   = mk3DChannelMat(patch, rep, 'tc3dBca',  0x1458c4, 'vec3(0.45, 0.92, 1.75)', { dayGlow: 0.26, nightGlow: 2.15 });
   const m3dOrange = mk3DChannelMat(patch, rep, 'sp3DOrg',  0xf28c18, 'vec3(1.25, 0.72, 0.14)', { dayGlow: 0.22, nightGlow: 1.65 });
   const m3dTeal   = mk3DChannelMat(patch, rep, 'ms3dTeal', 0x169aa6, 'vec3(0.24, 1.05, 1.18)', { dayGlow: 0.18, nightGlow: 1.65 });
+
+  /* CityWalk Sudirman & Setiabudi One verified architectural materials + official tenant logos */
+  const mCwTealG   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2d6e76, roughness: 0.05, metalness: 0.24, ...w1PO }), 'jnmCwTG', { floorH: 4.0, bayW: 2.0, envBoost: 2.15, nightLit: 1.55 });
+  const mCwMarble  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4e3b31, roughness: 0.34, metalness: 0.08 }), 'jnmCwMb', { scale: 0.38, wetK: 0.18 });
+  const mCwNavy    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b3664, roughness: 0.42, metalness: 0.16 }), 'jnmCwNv', { scale: 0.34, wetK: 0.18 });
+  const mCwBlue    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1d4e9e, roughness: 0.38, metalness: 0.18 }), 'jnmCwBl', { scale: 0.34, wetK: 0.18 });
+  const mCwMuralBl = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2682c8, roughness: 0.56, metalness: 0.06 }), 'jnmCwMr', { scale: 0.40, wetK: 0.20 });
+  const logoXxiM   = mkOfficialLogoMat(ctx, 'xxi',           { mode: 'fascia', bg: '#13161e', accent: '#d4af37', wPx: 512, hPx: 160, padX: 0.10, padY: 0.12 });
+  const logoSbxM   = mkOfficialLogoMat(ctx, 'starbucks',     { mode: 'fascia', bg: '#16382c', accent: '#00704a', wPx: 384, hPx: 160, padX: 0.12, padY: 0.10 });
+  const logoJcoM   = mkOfficialLogoMat(ctx, 'jco',           { mode: 'fascia', bg: '#3a2218', accent: '#ea6c20', wPx: 384, hPx: 160, padX: 0.14, padY: 0.10 });
+  const logoIdmM   = mkOfficialLogoMat(ctx, 'indomaret',     { mode: 'fascia', bg: '#ffffff', accent: '#0f56b8', wPx: 384, hPx: 144, padX: 0.08, padY: 0.14 });
+  const logoLawM   = mkOfficialLogoMat(ctx, 'lawson',        { mode: 'fascia', bg: '#ffffff', accent: '#006bb6', wPx: 384, hPx: 144, padX: 0.08, padY: 0.14 });
+  const logoKopiM  = mkOfficialLogoMat(ctx, 'kopi-kenangan', { mode: 'fascia', bg: '#f7f2e8', accent: '#5c3b2c', wPx: 384, hPx: 144, padX: 0.10, padY: 0.12 });
+  const logoBcaM   = mkOfficialLogoMat(ctx, 'bca',           { mode: 'fascia', bg: '#ffffff', accent: '#00529c', wPx: 384, hPx: 144, padX: 0.10, padY: 0.14 });
+  const logoBkM    = mkOfficialLogoMat(ctx, 'burger-king',   { mode: 'fascia', bg: '#f5ebdc', accent: '#502314', wPx: 384, hPx: 160, padX: 0.14, padY: 0.10 });
+  const logoPhM    = mkOfficialLogoMat(ctx, 'pizza-hut',     { mode: 'fascia', bg: '#1e1f24', accent: '#d61c22', wPx: 384, hPx: 160, padX: 0.14, padY: 0.10 });
+  const logoHokM   = mkOfficialLogoMat(ctx, 'hokben',        { mode: 'fascia', bg: '#ffde17', accent: '#d91e26', wPx: 384, hPx: 160, padX: 0.14, padY: 0.10 });
+  const logoSolM   = mkOfficialLogoMat(ctx, 'solaria',       { mode: 'fascia', bg: '#6e1e54', accent: '#e8c474', invertDarkToWhite: true, wPx: 384, hPx: 160, padX: 0.10, padY: 0.12 });
+  const logoSubM   = mkOfficialLogoMat(ctx, 'subway',        { mode: 'fascia', bg: '#ffffff', accent: '#008c15', wPx: 384, hPx: 144, padX: 0.08, padY: 0.14 });
 
   ctx.CUSTOM_STERILE_RECTS = ctx.CUSTOM_STERILE_RECTS || [];
   if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
@@ -806,33 +826,109 @@ export function initJakartaNotableMalls(ctx) {
           LMK.put(mWhite, box(fL, du, -W * 0.28, H + 2.55, L * 0.185, 0.28, W * 0.35), m.fid);
         }
         buildLouveredMepYard(LMK, ctx.LK, fL, { u: 0, v: W * 0.22, yRoof: H, w: 22, d: 10, h: 3.2, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mSilver, dark: mSlate, pipe: mWhite }, m.fid);
+        /* Authentic Cinema XXI marquee & verified Setiabudi One real-world tenant storefronts + alfresco parasols! */
+        mountLogoOnFrame(ctx, fL, 0, W * 0.5 + 0.35, H - 3.6, 11.5, 3.4, 0, logoXxiM, { mat: mSlate, depth: 0.30, fid: m.fid, label: 'Setiabudi XXI' });
+        const [xx, xz] = fL.P(0, W * 0.5 + 0.55);
+        put3DText(LMK, m3dGold, 'CINEMA XXI', xx, H - 0.8, xz, fL.v[0], fL.v[1], 1.25, 0.22, m.fid, 0.12, 0.08);
+        const s1Tenants = [
+          [-L * 0.34, logoSbxM, 'Starbucks Setiabudi One'],
+          [-L * 0.20, logoBkM,  'Burger King Setiabudi One'],
+          [-L * 0.06, logoPhM,  'Pizza Hut Setiabudi One'],
+          [ L * 0.08, logoHokM, 'HokBen Setiabudi One'],
+          [ L * 0.22, logoSolM, 'Solaria Setiabudi One'],
+          [ L * 0.36, logoSubM, 'Subway Setiabudi One'],
+        ];
+        for (const [tu, tLogo, tLbl] of s1Tenants) {
+          mountLogoOnFrame(ctx, fL, tu, W * 0.5 + 0.28, 4.4, 5.4, 1.65, 0, tLogo, { mat: mSlate, depth: 0.22, fid: m.fid, label: tLbl });
+          /* Outdoor alfresco cafe patio umbrella + teak table along promenade */
+          const [px, pz] = fL.P(tu, W * 0.5 + 3.4);
+          LMK.put(mTeak,    cyl(px, pz, 0.05, 0.78, 0.55, 0.55, 8), m.fid);
+          LMK.put(mSlate,   cyl(px, pz, 0.05, 2.55, 0.06, 0.05, 6), m.fid);
+          LMK.put(mCushion, cyl(px, pz, 2.50, 0.38, 1.65, 0.14, 10), m.fid);
+        }
       }
-      if (m.fid >= 0) Object.assign(FT[m.fid], { top: H + 6, hTxt: '19.5 m (4 lantai)', hSrc: 'Setiabudi One Rasuna Said (terverifikasi satelit z18): rangka punggung baja terakota, 4 modul atap bioskop, & kanopi lobi.' });
+      if (m.fid >= 0) Object.assign(FT[m.fid], { top: H + 6, hTxt: '19.5 m (4 lantai)', hSrc: 'Setiabudi One Rasuna Said (terverifikasi satelit z18 + direktori): rangka baja terakota, 4 modul atap, Cinema XXI, Starbucks, Burger King, Pizza Hut, HokBen, Solaria & Subway.' });
     }
   }
 
-  /* 5) CITYWALK SUDIRMAN (w120827484 — Modern glass-travertine mall w/ green square H-helipad crown & louvered parapet!) */
+  /* 5) CITYWALK SUDIRMAN (w120827484 — 1:1 Verified SV May 2025 & Mar 2026:
+        Crisp white/beige concrete grid + blue-green/teal glass curtain wall (#2D6E76),
+        West Lobby frosted-glass & tilted white structural-fin canopy + navy WEST LOBBY sign,
+        dark-brown veined marble planter walls + tiered stone fountain + 3D CITYWALK/SUDIRMAN monument,
+        real tenant logos (Starbucks, J.CO, Indomaret, Lawson, Kopi Kenangan, BCA),
+        north-flank HALO/CIAO mural panels, & north-shifted helipad clear of CityLofts w155097883!) */
   {
     const m = getRec('w120827484');
     if (m) {
       const H = 30.5;
-      dressMallPerimeter(m, H, { wallMat: mTrav, glassMat: mGlassWarm, accentMat: mChamp, signText: 'CITYWALK SUDIRMAN', signMat: m3dWhite, preferDir: [-1, 0], floors: 6 });
-      const sb = safeRoofBox(m.ring, { margin: 2.2 });
-      if (sb) {
-        const fC = frame(sb.cx, sb.cz, sb.ang);
-        // Verified `w120827484_CityWalk_Sudirman.jpg`: elevated green square helipad deck with yellow H & circle ring!
-        const hpS = Math.min(24, Math.min(sb.w, sb.d) * 0.62);
-        LMK.put(mSlate,   box(fC, 0, 0, H + 0.1, hpS + 2.4, 2.4, hpS + 2.4), m.fid);
-        LMK.put(mHeliGrn, box(fC, 0, 0, H + 2.45, hpS, 0.24, hpS), m.fid);
-        LMK.put(mWhite,   cyl(sb.cx, sb.cz, H + 2.68, 0.06, hpS * 0.34, hpS * 0.34, 24), m.fid);
-        LMK.put(mHeliGrn, cyl(sb.cx, sb.cz, H + 2.71, 0.06, hpS * 0.29, hpS * 0.29, 24), m.fid);
-        LMK.put(mWhite,   box(fC, -hpS * 0.11, 0, H + 2.74, 0.85, 0.06, hpS * 0.32), m.fid);
-        LMK.put(mWhite,   box(fC,  hpS * 0.11, 0, H + 2.74, 0.85, 0.06, hpS * 0.32), m.fid);
-        LMK.put(mWhite,   box(fC, 0, 0, H + 2.74, hpS * 0.22, 0.06, 0.85), m.fid);
-        buildLouveredMepYard(LMK, ctx.LK, fC, { u: sb.w * 0.28, v: 0, yRoof: H, w: 16, d: 12, h: 3.6, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mSilver, dark: mSlate, pipe: mWhite }, m.fid);
-        buildBmuAndRoofSafety(LMK, ctx.LK, m.ring, H + 0.2, { inset: 2.0, withCrane: false, withBeacons: true, beaconH: 3.0 }, { steel: mSilver, dark: mSlate }, m.fid);
+      dressMallPerimeter(m, H, { wallMat: mWhite, glassMat: mCwTealG, accentMat: mCwBlue, signText: 'CITYWALK SUDIRMAN', signMat: m3dWhite, preferDir: [-1, 0], floors: 6 });
+      const fW = frame(m.cx, m.cz, m.ang);
+      const cwW = m.x1 - m.x0, cwD = m.z1 - m.z0;
+
+      /* Keep north roof helipad & MEP strictly north of CityLofts (w155097883 starts at z=2806!) -> ZERO roof overlap! */
+      const fNorth = frame(m.cx - 8.0, 2786.5, m.ang);
+      const hpS = 16.5;
+      LMK.put(mSlate,   box(fNorth, 0, 0, H + 0.1, hpS + 1.8, 1.8, hpS + 1.8), m.fid);
+      LMK.put(mHeliGrn, box(fNorth, 0, 0, H + 1.88, hpS, 0.22, hpS), m.fid);
+      LMK.put(mWhite,   cyl(m.cx - 8.0, 2786.5, H + 2.10, 0.06, hpS * 0.34, hpS * 0.34, 24), m.fid);
+      LMK.put(mHeliGrn, cyl(m.cx - 8.0, 2786.5, H + 2.13, 0.06, hpS * 0.28, hpS * 0.28, 24), m.fid);
+      LMK.put(mWhite,   box(fNorth, -hpS * 0.11, 0, H + 2.16, 0.72, 0.06, hpS * 0.30), m.fid);
+      LMK.put(mWhite,   box(fNorth,  hpS * 0.11, 0, H + 2.16, 0.72, 0.06, hpS * 0.30), m.fid);
+      LMK.put(mWhite,   box(fNorth, 0, 0, H + 2.16, hpS * 0.22, 0.06, 0.72), m.fid);
+      buildLouveredMepYard(LMK, ctx.LK, frame(m.cx + 26.0, 2787.0, m.ang), { u: 0, v: 0, yRoof: H, w: 18, d: 11, h: 3.4, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mSilver, dark: mSlate, pipe: mWhite }, m.fid);
+
+      /* Verified West Lobby Entrance (Jl. KH Mas Mansyur, x = m.x0): cantilevered frosted-glass & tilted white structural-fin canopy + navy WEST LOBBY fascia! */
+      const fWest = frame(m.x0 - 3.6, m.cz - 3.0, 0);
+      LMK.put(gg.matGraniteCurb, box(fWest, 0.4, 0, -0.15, 9.6, 0.32, 34.0), m.fid);
+      LMK.put(mWhite,  box(fWest, 0, 0, 5.4, 8.2, 0.36, 22.0), m.fid);
+      LMK.put(mSkylight, box(fWest, 0, 0, 5.76, 7.6, 0.12, 20.6), m.fid);
+      LMK.put(mCwNavy, box(fWest, -4.05, 0, 5.2, 0.34, 1.05, 14.5), m.fid);
+      put3DText(LMK, m3dWhite, 'WEST LOBBY', m.x0 - 7.82, 5.48, m.cz - 3.0, -1, 0, 0.56, 0.10, m.fid, 0.14, 0.06);
+      for (let dz = -9.0; dz <= 9.0; dz += 4.5) {
+        const gFin = new THREE.BoxGeometry(0.42, 6.2, 0.42);
+        gFin.rotateZ(-0.22); gFin.translate(m.x0 - 6.8, 2.7, m.cz - 3.0 + dz);
+        LMK.put(mWhite, gFin, m.fid);
       }
-      if (m.fid >= 0) Object.assign(FT[m.fid], { top: H + 7, hTxt: '30.5 m (6 lantai + helipad)', hSrc: 'CityWalk Sudirman (terverifikasi satelit z18): fasad travertine-kaca, helipad hijau ber-marka H, & chiller louver.' });
+      /* Dark brown veined marble planter walls (#4E3B31) + tiered grey stone fountain + 3D CITYWALK / SUDIRMAN monument sign! */
+      LMK.put(mCwMarble, box(fWest, -5.8, -11.5, -0.15, 2.8, 1.05, 10.5), m.fid);
+      LMK.put(mLawnRoof, box(fWest, -5.8, -11.5,  0.88, 2.2, 0.45, 9.8),  m.fid);
+      LMK.put(mCwMarble, box(fWest, -5.8,  11.5, -0.15, 2.8, 1.05, 10.5), m.fid);
+      LMK.put(mLawnRoof, box(fWest, -5.8,  11.5,  0.88, 2.2, 0.45, 9.8),  m.fid);
+      /* Tiered grey stone water fountain at West Lobby forecourt */
+      LMK.put(mCwMarble, cyl(m.x0 - 7.4, m.cz + 11.2, -0.15, 0.68, 2.85, 2.75, 18), m.fid);
+      LMK.put(poolWater, cyl(m.x0 - 7.4, m.cz + 11.2,  0.42, 0.18, 2.45, 2.45, 18), m.fid);
+      LMK.put(mSilver,   cyl(m.x0 - 7.4, m.cz + 11.2,  0.45, 1.35, 1.05, 0.55, 14), m.fid);
+      /* Iconic Street Monument: White 3D CITYWALK letters over royal-blue SUDIRMAN bar */
+      const fMon = frame(m.x0 - 7.6, m.cz - 13.8, 0);
+      LMK.put(mCwMarble, box(fMon, 0, 0, -0.15, 1.15, 0.65, 7.6), m.fid);
+      LMK.put(mCwBlue,   box(fMon, 0, 0,  0.50, 0.72, 1.05, 6.8), m.fid);
+      put3DText(LMK, m3dWhite, 'CITYWALK', m.x0 - 8.02, 1.72, m.cz - 13.8, -1, 0, 0.82, 0.18, m.fid, 0.14, 0.08);
+      put3DText(LMK, m3dWhite, 'SUDIRMAN', m.x0 - 8.02, 0.82, m.cz - 13.8, -1, 0, 0.42, 0.10, m.fid, 0.18, 0.06);
+
+      /* Verified Real-World CityWalk Sudirman Ground-Floor Retail Logos + Outdoor Dining Patios! */
+      mountLogoOnFrame(ctx, frame(m.x0 - 0.15, m.cz - 3.0, 0), 0,  -9.5, 4.3, 5.4, 1.75, -Math.PI * 0.5, logoSbxM,  { mat: mSlate, depth: 0.22, fid: m.fid, label: 'Starbucks CityWalk Sudirman' });
+      mountLogoOnFrame(ctx, frame(m.x0 - 0.15, m.cz - 3.0, 0), 0,   9.5, 4.3, 4.8, 1.60, -Math.PI * 0.5, logoJcoM,  { mat: mSlate, depth: 0.22, fid: m.fid, label: 'J.CO CityWalk Sudirman' });
+      mountLogoOnFrame(ctx, frame(m.x0 - 0.15, m.cz - 3.0, 0), 0,  18.5, 4.3, 4.8, 1.50, -Math.PI * 0.5, logoBcaM,  { mat: mWhite, depth: 0.20, fid: m.fid, label: 'BCA CityWalk Sudirman' });
+      /* Warm wood-slat Japanese dining facade (Gion Sushi / Sushi Tei) & outdoor dining parasols */
+      LMK.put(mTeak, box(fWest, 2.8, 9.5, 0.2, 0.42, 3.8, 10.5), m.fid);
+      for (const dz of [-15.5, -10.5, 4.5, 9.5, 15.5]) {
+        const px = m.x0 - 5.2, pz = m.cz - 3.0 + dz;
+        LMK.put(mTeak,    cyl(px, pz, 0.12, 0.76, 0.52, 0.52, 8), m.fid);
+        LMK.put(mSlate,   cyl(px, pz, 0.12, 2.45, 0.05, 0.04, 6), m.fid);
+        LMK.put(mCushion, cyl(px, pz, 2.42, 0.34, 1.45, 0.12, 10), m.fid);
+      }
+      /* North Flank (Jl. Karet Pasar Baru Timur 5, z = m.z0): Verified bright-blue HALO / CIAO murals + Lawson & Kopi Kenangan! */
+      const fNorthWall = frame(m.cx, m.z0 - 0.18, 0);
+      LMK.put(mCwMuralBl, box(fNorthWall, -24.0, 0, 1.2, 14.0, 5.4, 0.34), m.fid);
+      put3DText(LMK, m3dWhite, 'HALO', m.cx - 24.0, 3.2, m.z0 - 0.42, 0, -1, 1.65, 0.16, m.fid, 0.16, 0.08);
+      LMK.put(mCwMuralBl, box(fNorthWall,  18.0, 0, 1.2, 14.0, 5.4, 0.34), m.fid);
+      put3DText(LMK, m3dWhite, 'CIAO', m.cx + 18.0, 3.2, m.z0 - 0.42, 0, -1, 1.65, 0.16, m.fid, 0.16, 0.08);
+      mountLogoOnFrame(ctx, fNorthWall, -4.0,  -0.18, 4.3, 5.2, 1.60, Math.PI, logoLawM,  { mat: mWhite, depth: 0.22, fid: m.fid, label: 'Lawson CityWalk Sudirman' });
+      mountLogoOnFrame(ctx, fNorthWall,  34.0, -0.18, 4.3, 5.2, 1.60, Math.PI, logoKopiM, { mat: mSlate, depth: 0.22, fid: m.fid, label: 'Kopi Kenangan CityWalk' });
+      /* South Flank (CityLofts side): Verified ground-level Indomaret */
+      mountLogoOnFrame(ctx, frame(m.cx - 26.0, m.z1 + 0.18, 0), 0, 0.18, 4.2, 5.4, 1.55, 0, logoIdmM, { mat: mWhite, depth: 0.22, fid: m.fid, label: 'Indomaret CityLofts Sudirman' });
+
+      if (m.fid >= 0) Object.assign(FT[m.fid], { top: H + 7, hTxt: '30.5 m (6 lantai + helipad)', hSrc: 'CityWalk Sudirman (1:1 SV May 2025/Mar 2026): fasad grid putih & kaca toska, kanopi West Lobby bersirip miring, air mancur marmer gelap, Starbucks, J.CO, Indomaret, Lawson, BCA, mural HALO/CIAO & helipad utara.' });
     }
   }
 

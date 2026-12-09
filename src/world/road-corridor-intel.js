@@ -14,9 +14,9 @@
  * real OpenStreetMap geometry (`public/data/jakpus.json.gz`).
  */
 
-export const DRIVE_ROAD_RE = /^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|unclassified|living_street|service|busway)$/;
-export const HIGHWAY_CORRIDOR_RE = /^(motorway|motorway_link|busway)$/;
-export const ARTERIAL_CORRIDOR_RE = /^(motorway|motorway_link|trunk|trunk_link|busway)$/;
+const DRIVE_ROAD_RE = /^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|unclassified|living_street|service|busway)$/;
+const HIGHWAY_CORRIDOR_RE = /^(motorway|motorway_link|busway)$/;
+const ARTERIAL_CORRIDOR_RE = /^(motorway|motorway_link|trunk|trunk_link|busway)$/;
 
 const CELL_SZ = 32;
 const packCell = (gx, gz) => ((gx + 8192) << 15) | (gz + 8192);
@@ -88,7 +88,7 @@ export function samplePolylineAt(pts, cumLen, s) {
  * Normalize either runtime `ctx.ROADS` entries (`{ r, pl, yfn }`) or raw decoded OSM
  * road records (`{ id, c, w, y, o, n, pts }`).
  */
-export function normalizeRoadInput(roads) {
+function normalizeRoadInput(roads) {
   const out = [];
   if (!Array.isArray(roads)) return out;
   for (let i = 0; i < roads.length; i++) {
@@ -228,6 +228,7 @@ export function createRoadCorridorIndex(roads, opts = {}) {
     const driveOnly = qOpts.driveOnly !== false;
     const highwayOnly = !!qOpts.highwayOnly;
     const arterialOnly = !!qOpts.arterialOnly;
+    const excludeService = !!qOpts.excludeService;
     const includeIds = qOpts.includeIds || null;
     const excludeIds = qOpts.excludeIds || null;
 
@@ -247,6 +248,7 @@ export function createRoadCorridorIndex(roads, opts = {}) {
           if (driveOnly && !s.isDrive) continue;
           if (highwayOnly && !s.isHighway) continue;
           if (arterialOnly && !s.isArterial) continue;
+          if (excludeService && s.cls === 'service') continue;
           if (includeIds && !includeIds.has(s.id)) continue;
           if (excludeIds && excludeIds.has(s.id)) continue;
 
@@ -720,9 +722,31 @@ export function createRoadCorridorIndex(roads, opts = {}) {
    * Check whether `(x, z)` lies within `pad` meters of ANY elevated JPO bridge deck
    * or stair landing (vertex-accurate, handles Z-shaped & multi-segment JPOs!).
    */
+  /* 48 m grid over JPO segments, each inflated by its half-width plus the largest (pad + endExt) the grid serves.
+     Callers probe tens of thousands of tree and furniture candidates; a wider probe than the grid covers scans all. */
+  const JPO_CELL = 48, JPO_REACH = 16;
+  let jpoGrid = null;
+  function jpoCandidates(x, z) {
+    if (!jpoGrid) {
+      jpoGrid = new Map();
+      for (let i = 0; i < jpoSegments.length; i++) {
+        const s = jpoSegments[i], r = (s.hw || 0) + JPO_REACH;
+        const gx1 = Math.floor((Math.max(s.ax, s.bx) + r) / JPO_CELL), gz1 = Math.floor((Math.max(s.az, s.bz) + r) / JPO_CELL);
+        for (let gx = Math.floor((Math.min(s.ax, s.bx) - r) / JPO_CELL); gx <= gx1; gx++) for (let gz = Math.floor((Math.min(s.az, s.bz) - r) / JPO_CELL); gz <= gz1; gz++) {
+          const k = gx * 8192 + gz; let arr = jpoGrid.get(k);
+          if (!arr) jpoGrid.set(k, arr = []);
+          arr.push(s);
+        }
+      }
+    }
+    return jpoGrid.get(Math.floor(x / JPO_CELL) * 8192 + Math.floor(z / JPO_CELL)) || null;
+  }
+
   function isNearJpo(x, z, pad = 4.2, endExt = 2.8) {
-    for (let i = 0; i < jpoSegments.length; i++) {
-      const s = jpoSegments[i];
+    const list = pad + endExt <= JPO_REACH ? jpoCandidates(x, z) : jpoSegments;
+    if (!list) return false;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
       const dx = s.bx - s.ax;
       const dz = s.bz - s.az;
       const l2 = dx * dx + dz * dz || 1;

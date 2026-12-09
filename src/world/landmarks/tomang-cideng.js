@@ -3,75 +3,19 @@ import * as THREE from 'three';
 export function initTomangCideng(ctx) {
   const { frame } = ctx.LK;
   const {
-    FLY_DECKS, KALI_PARAPETS, LMK, PL, REC, ROADS, TOMANG_PARAPETS, TOMANG_UP_DATA, archGlassPBR, archSolidPBR, box, cyl, edges, ext, fillAttr, getB, groundMat, hoverable, lbGlow, patch, pts2, renderer, rep, scene, setMeta, stoneLM, toXZ, w1Champ, w1Green, w1PO, w1SkyGlass
+    FLY_DECKS, KALI_PARAPETS, LMK, PL, REC, ROADS, TOMANG_PARAPETS, TOMANG_UP_DATA,
+    addDet, addTexturedPanel, archGlassPBR, archSolidPBR, box, cyl, edges, ext, fillAttr, getB, groundMat, hoverable, lbGlow,
+    matAndesite, matBpGrn, matBrassPBR, matCyanGlass, matLeafD, matLeafL, matMaroon, matPadel, matSolar, matTerra, matWhiteClean,
+    mkArchSign, mkCanvasPBR, patch, pts2, putArchSign, renderer, rep, scene, setMeta, slopedPrism, spbuBlu, spbuRed, spbuYel,
+    stoneLM, toXZ, w1Champ, w1Green, w1PO, w1SkyGlass
   } = ctx;
-const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
-      const spbuRed = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.36, metalness: 0.14 }), 'spbuRed', { scale: 0.48, wetK: 0.18 });
-      const spbuYel = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf4c425, roughness: 0.36, metalness: 0.14 }), 'spbuYel', { scale: 0.48, wetK: 0.18 });
-      const spbuBlu = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a56b8, roughness: 0.34, metalness: 0.16 }), 'spbuBlu', { scale: 0.48, wetK: 0.18 });
-      const matWhiteClean = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe0ded6, roughness: 0.56, metalness: 0.04 }), 'matWhiteClean', { scale: 0.36, wetK: 0.22 });
       const matMint = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7cb5a3, roughness: 0.58, metalness: 0.04 }), 'matMint', { scale: 0.36, wetK: 0.22 });
-      const matMaroon = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8e2c32, roughness: 0.60, metalness: 0.05 }), 'matMaroon', { scale: 0.36, wetK: 0.24 });
-      const matAndesite = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x484c52, roughness: 0.78, metalness: 0.06 }), 'matAndesite', { scale: 0.42, wetK: 0.28, floodK: 0.65 });
-      const matTerra = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa84b36, roughness: 0.70, metalness: 0.04 }), 'matTerra', { scale: 0.44, wetK: 0.26 });
-      const matCyanGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x246b82, roughness: 0.07, metalness: 0.10, ...w1PO }), 'matCyanGlass', { floorH: 3.8, bayW: 2.3, envBoost: 1.65, nightLit: 1.05 });
       const matYelDKI = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdcb432, roughness: 0.56, metalness: 0.05 }), 'matYelDKI', { scale: 0.42, wetK: 0.24, floodK: 0.55 });
-      const matBpGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1f8a3b, roughness: 0.36, metalness: 0.12 }), 'matBpGrn', { scale: 0.48, wetK: 0.18 });
-      const matSolar = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x14223a, roughness: 0.12, metalness: 0.14 }), 'matSolar', { floorH: 1.8, bayW: 1.4, envBoost: 1.35, nightLit: 0.0 });
-      const matLeafD = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2a5a21, roughness: 0.82, metalness: 0.02 }), 'leafD', { scale: 0.65, wetK: 0.20, floodK: 0.40 });
-      const matLeafL = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x457d2b, roughness: 0.80, metalness: 0.02 }), 'leafL', { scale: 0.65, wetK: 0.20, floodK: 0.45 });
-      /* Helper kanvas tekstur PBR global untuk seluruh landmark (Underpass Tomang, Hublife, rambu, logo, kolam, dsb.) */
-      const mkCanvasPBR = (w, h, key, drawFn, opts = {}) => {
-        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-        drawFn(cv.getContext('2d'), w, h);
-        const tex = new THREE.CanvasTexture(cv);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-        if (opts.repeat) { tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(opts.repeat[0], opts.repeat[1]); }
-        const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: opts.roughness ?? 0.46, metalness: opts.metalness ?? 0.08, alphaTest: opts.alphaTest ?? 0, side: opts.double ? THREE.DoubleSide : THREE.FrontSide, ...(opts.emissive ? { emissive: opts.emissive, emissiveMap: tex, emissiveIntensity: opts.emissiveIntensity ?? 0.5 } : {}), ...(opts.polygonOffset ? { polygonOffset: true, polygonOffsetFactor: opts.polygonOffsetFactor ?? 0, polygonOffsetUnits: opts.polygonOffsetUnits ?? 0 } : {}) });
-        if (opts.emissive && opts.alwaysLit !== true) {
-          /* Interelasi Time-of-Day: papan nama merespons matahari/bayangan fisik siang hari, lalu menyala bertahap saat senja & malam! */
-          return patch(mat, 'canvasSignTod', sh => {
-            sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-              totalEmissiveRadiance *= mix(0.06, 1.55, smoothstep(0.04, 0.65, uNight));`);
-          });
-        }
-        return patch(mat, 'canvasPBR_shared');
-      };
-      const addTexturedPanel = (mat, w, h, d, fr, du, dv, y0, rotYExtra = 0) => {
-        const g = mat.alphaTest > 0
-          ? new THREE.PlaneGeometry(d, h).rotateY(Math.PI * 0.5)
-          : new THREE.BoxGeometry(w, h, d);
-        if (rotYExtra) g.rotateY(rotYExtra);
-        g.rotateY(fr.ry);
-        const [px, pz] = fr.P(du, dv);
-        g.translate(px, y0 + h * 0.5, pz);
-        const m = new THREE.Mesh(g, mat);
-        m.castShadow = true; m.receiveShadow = true;
-        scene.add(m);
-      };
-      const matPadel = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b7ea8, roughness: 0.76, metalness: 0.02 }), 'matPadel', { scale: 0.55, wetK: 0.26, floodK: 0.65 });
       const matOliveTNI = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b4a2b, roughness: 0.68, metalness: 0.12 }), 'matOliveTNI', { scale: 0.50, wetK: 0.24, floodK: 0.55 });
       const matDarkMil = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1f2226, roughness: 0.34, metalness: 0.36 }), 'matDarkMil', { scale: 0.52, wetK: 0.18, floodK: 0.50 });
       const matTJBlu = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1f85d8, roughness: 0.32, metalness: 0.28 }), 'matTJBlu', { scale: 0.48, wetK: 0.18, floodK: 0.85 });
       const matPoliceBlu = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x123e7a, roughness: 0.38, metalness: 0.16 }), 'matPoliceBlu', { scale: 0.45, wetK: 0.20, floodK: 0.85 });
       const matOrangeBar = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe66a1c, roughness: 0.44, metalness: 0.06 }), 'matOrangeBar', { scale: 0.52, wetK: 0.22, floodK: 0.75 });
-      const matBrassPBR = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc9a24b, roughness: 0.30, metalness: 0.72 }), 'matBrassPBR', { scale: 0.46, wetK: 0.14, floodK: 0.90 });
-      /* Helper prisma parapet miring halus (mengikuti elevasi jalan jembatan tanpa efek kotak tangga!) */
-      const slopedPrism = (a, b, ya0, ya1, yb0, yb1, thick) => {
-        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); if (l < 0.05) return null;
-        const nx = (dz / l) * (thick * 0.5), nz = (-dx / l) * (thick * 0.5);
-        const ax1 = a[0] + nx, az1 = a[1] + nz, ax2 = a[0] - nx, az2 = a[1] - nz;
-        const bx1 = b[0] + nx, bz1 = b[1] + nz, bx2 = b[0] - nx, bz2 = b[1] - nz;
-        const p = [];
-        const q4 = (A, B, C, D) => { p.push(...A, ...B, ...C, ...A, ...C, ...D); };
-        q4([ax1, ya0, az1], [ax1, ya1, az1], [bx1, yb1, bz1], [bx1, yb0, bz1]);
-        q4([bx2, yb0, bz2], [bx2, yb1, bz2], [ax2, ya1, az2], [ax2, ya0, az2]);
-        q4([ax1, ya1, az1], [ax2, ya1, az2], [bx2, yb1, bz2], [bx1, yb1, bz1]);
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-        return g;
-      };
 
       /* Grid spasial 2D segmen jalan (O(1) lookup, menggantikan scan O(N*M) ~1.3s pada KALI_PARAPETS & pagar Kali Cideng) */
       const _ROAD_CS = 32, _ROAD_GRID = new Map();
@@ -1216,36 +1160,6 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
         LMK.put(matWhiteClean, ext([scaleR(ring, 1.035)], H - 0.5, H + 0.6), fid);
       });
 
-      /* Helper papan nama & logo terkupling time-of-day (uNight) untuk RSUD Tarakan & Universitas Trisakti! */
-      const _pv3Sign = s => {
-        const m = /vec3\s*\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/.exec(s || '');
-        return m ? new THREE.Vector3(+m[1] || 1, +m[2] || 1, +m[3] || 1) : new THREE.Vector3(1.0, 0.98, 0.92);
-      };
-      const mkArchSign = (w, h, _key, drawFn, emitCol = 'vec3(1.0, 0.98, 0.92)', nightGain = 1.65, alphaTest = 0) => {
-        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-        drawFn(cv.getContext('2d'), w, h);
-        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-        const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest, side: THREE.DoubleSide, roughness: 0.32, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5 });
-        mat.userData.uni = {
-          uSignGlowCol: { value: _pv3Sign(emitCol) },
-          uSignGlow: { value: new THREE.Vector2(0.10, nightGain) },
-        };
-        return patch(mat, 'archSign_shared', sh => {
-          sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uSignGlowCol;\nuniform vec2 uSignGlow;');
-          sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-            totalEmissiveRadiance += diffuseColor.rgb * uSignGlowCol * mix(uSignGlow.x, uSignGlow.y, smoothstep(0.06, 0.72, uNight));`);
-        });
-      };
-      const putArchSign = (mat, w, h, fr, du, dv, yMid, rotYExtra = 0) => {
-        const g = new THREE.PlaneGeometry(w, h);
-        if (rotYExtra) g.rotateY(rotYExtra);
-        g.rotateY(fr.ry);
-        const [px, pz] = fr.P(du, dv);
-        g.translate(px, yMid, pz);
-        const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m);
-      };
-
       /* 6) EKSPANSI BARAT (BESPOKE 2026 ARCHITECTURAL REDESIGN): RSUD TARAKAN SKY HOSPITAL + GEDUNG B + SKYBRIDGE + HELIPAD!
             Sesuai foto nyata RSUD Tarakan Jakarta Pusat (Jl. Kyai Caringin No. 7, Cideng):
             - Podium depan 3-4 lantai kaca curtain-wall biru-langit + mahkota ACP hijau mint-sage + drum kaca lengkung sudut barat
@@ -1475,7 +1389,5 @@ const addDet = (id, fn) => { const b = getB(id); if (b) fn(b); };
         }
       });
 
-  Object.assign(ctx, {
-    addDet, matAndesite, matBpGrn, matBrassPBR, matCyanGlass, matLeafD, matLeafL, matMaroon, matPadel, matSolar, matTerra, matWhiteClean, mkArchSign, mkCanvasPBR, putArchSign, slopedPrism, spbuBlu, spbuRed, spbuYel
-  });
+      _ROAD_GRID.clear();
 }

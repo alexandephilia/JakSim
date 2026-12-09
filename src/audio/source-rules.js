@@ -79,7 +79,7 @@ export const isNightlifeBuilding = (type, name) =>
  * the channel's far end arrives seconds after its near end.
  */
 export function planThunder(dist3D, isSecondary = false) {
-  const d = Math.max(0, dist3D);
+  const d = Number.isFinite(dist3D) ? Math.max(0, dist3D) : 0;
   const far = clamp(d / 2400, 0, 1);
   return {
     delay: clamp(d / 343, 0.03, 12),
@@ -91,6 +91,15 @@ export function planThunder(dist3D, isSecondary = false) {
     shelfDb: lerp(4, 6, far),
   };
 }
+
+/** Leading near-silence trimmed from thunder_0..4.mp3 (ffmpeg 20 ms RMS > -20 dB minus 40 ms pre-ramp). */
+export const THUNDER_ONSET_SEC = {
+  thunder_0: 0.46,
+  thunder_1: 0.54,
+  thunder_2: 0.48,
+  thunder_3: 0.20,
+  thunder_4: 0.46,
+};
 
 /**
  * Sentence boundaries of `station_pa_indo.mp3` as [start s, length s], measured from its pauses

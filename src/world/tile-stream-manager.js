@@ -1,6 +1,34 @@
 import * as THREE from 'three';
 
 /**
+ * Shallow BufferGeometry wrapper giving each InstancedMesh a unique `geometry.id` (and thus its own
+ * WebGL2 VAO in Three.js WebGLBindingStates) while sharing the exact same underlying VBO BufferAttributes
+ * & index buffer (ZERO duplicate VRAM or CPU bytes). Prevents catastrophic per-draw VAO thrashing when
+ * dozens/hundreds of InstancedMeshes share one base geometry.
+ */
+export function wrapSharedGeometry(baseGeo) {
+  if (!baseGeo || !baseGeo.isBufferGeometry) return baseGeo;
+  if (!baseGeo.boundingBox && baseGeo.attributes?.position?.array) baseGeo.computeBoundingBox();
+  if (!baseGeo.boundingSphere && baseGeo.attributes?.position?.array) baseGeo.computeBoundingSphere();
+  const g = new THREE.BufferGeometry();
+  g.index = baseGeo.index;
+  g.attributes = Object.assign({}, baseGeo.attributes);
+  g.morphAttributes = baseGeo.morphAttributes;
+  g.morphTargetsRelative = baseGeo.morphTargetsRelative;
+  g.groups = baseGeo.groups;
+  if (baseGeo.boundingBox) g.boundingBox = baseGeo.boundingBox.clone();
+  if (baseGeo.boundingSphere) g.boundingSphere = baseGeo.boundingSphere.clone();
+  g.userData = { _sharedBase: baseGeo };
+  // On dispose, detach shared attribute refs first so Three.js releases ONLY this wrapper's VAO without freeing sibling VBOs.
+  g.dispose = function disposeSharedWrapper() {
+    this.attributes = {};
+    this.index = null;
+    THREE.BufferGeometry.prototype.dispose.call(this);
+  };
+  return g;
+}
+
+/**
  * Release non-picking CPU TypedArray backing stores immediately after WebGL bufferData upload.
  * Keeps `position` & `aMeta` intact when `keepForPicking` is true so THREE.Raycaster keeps working.
  */
@@ -144,37 +172,6 @@ export function createTileStreamManager(ctx, opts = {}) {
   }
 
   /**
-   * Build a BufferGeometry directly from a decoded JKST v1 mesh payload.
-   */
-  function buildGeometryFromJKST(meshDesc, keepForPicking = false) {
-    const g = new THREE.BufferGeometry();
-    const attrs = meshDesc.attrs;
-    if (attrs.position) g.setAttribute('position', new THREE.BufferAttribute(attrs.position, 3));
-    if (attrs.normal) g.setAttribute('normal', new THREE.BufferAttribute(attrs.normal, 3));
-    if (attrs.color) g.setAttribute('color', new THREE.BufferAttribute(attrs.color, 4, true));
-    if (attrs.aUvW) g.setAttribute('aUvW', new THREE.BufferAttribute(attrs.aUvW, 2));
-    if (attrs.aTan) g.setAttribute('aTan', new THREE.BufferAttribute(attrs.aTan, 3));
-    if (attrs.aInfo) g.setAttribute('aInfo', new THREE.BufferAttribute(attrs.aInfo, 4));
-    if (attrs.aFloor) g.setAttribute('aFloor', new THREE.BufferAttribute(attrs.aFloor, 1));
-    if (attrs.aMeta) g.setAttribute('aMeta', new THREE.BufferAttribute(attrs.aMeta, 4));
-    if (attrs.aStrMinZ) g.setAttribute('aStrMinZ', new THREE.BufferAttribute(attrs.aStrMinZ, 1));
-    if (attrs.uv) g.setAttribute('uv', new THREE.BufferAttribute(attrs.uv, 2));
-    if (meshDesc.index) g.setIndex(new THREE.BufferAttribute(meshDesc.index, 1));
-    const bb = meshDesc.aabb;
-    if (bb && bb.length === 6) {
-      g.boundingBox = new THREE.Box3(
-        new THREE.Vector3(bb[0], bb[1], bb[2]),
-        new THREE.Vector3(bb[3], bb[4], bb[5])
-      );
-      g.boundingSphere = new THREE.Sphere();
-      g.boundingBox.getBoundingSphere(g.boundingSphere);
-    } else {
-      g.computeBoundingSphere();
-    }
-    return attachCpuDropOnUpload(g, keepForPicking);
-  }
-
-  /**
    * Execute up to `budgetMs` of camera-prioritized queued tile builds/uploads per frame.
    */
   function pump(camX, camZ, budgetMs = 2.0) {
@@ -245,7 +242,6 @@ export function createTileStreamManager(ctx, opts = {}) {
   return {
     enqueueTask,
     registerResidentTile,
-    buildGeometryFromJKST,
     pump,
     flushAll,
     getStats,

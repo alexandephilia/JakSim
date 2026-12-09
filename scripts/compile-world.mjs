@@ -3,7 +3,6 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { compileCityBakes } from './world-compiler/city-bakes.mjs';
-import { compileOsmBuildingTiles } from './world-compiler/bldg-tiles.mjs';
 
 const DATA_PATH = 'public/data/jakpus.json.gz';
 const OUT_DIR = 'public/compiled';
@@ -14,10 +13,10 @@ const jakpusGz = fs.readFileSync(DATA_PATH);
 const hash = crypto.createHash('sha256').update(jakpusGz);
 for (const srcFile of [
   'public/data/jakarta-dem.json',
+  'public/data/overture-gapfill.json.gz',
+  'public/compiled/parcels-meta.json',
   'scripts/compile-world.mjs',
   'scripts/world-compiler/city-bakes.mjs',
-  'scripts/world-compiler/bldg-tiles.mjs',
-  'src/core/jkst-format.js',
   'src/core/jkbk-format.js',
   'src/workers/surf-core.js',
 ]) {
@@ -34,8 +33,7 @@ if (process.argv.includes('--if-stale') && fs.existsSync(MANIFEST_PATH)) {
       fs.existsSync(path.join(OUT_DIR, 'pbr-bakes.bin.gz')) &&
       fs.existsSync(path.join(OUT_DIR, 'wind-8dir.bin.gz')) &&
       fs.existsSync(path.join(OUT_DIR, 'core-bakes.bin.gz')) &&
-      fs.existsSync(path.join(OUT_DIR, 'surf-height.bin.gz')) &&
-      fs.existsSync(path.join(OUT_DIR, 'lod2-skyline.jkst.gz'))
+      fs.existsSync(path.join(OUT_DIR, 'surf-height.bin.gz'))
     ) {
       console.log('[compile-world] Up-to-date, skipping.');
       process.exit(0);
@@ -297,9 +295,14 @@ function bakeWind8Dir(RAW) {
 
 bakePbrTextures();
 const RAW = JSON.parse(zlib.gunzipSync(jakpusGz).toString());
+if (fs.existsSync('public/data/overture-gapfill.json.gz')) {
+  const gf = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/overture-gapfill.json.gz')).toString('utf8'));
+  if (Array.isArray(gf?.buildings) && gf.buildings.length) {
+    for (let i = 0; i < gf.buildings.length; i++) RAW.push(gf.buildings[i]);
+  }
+}
 const windMeta = bakeWind8Dir(RAW);
 const cityBakesMeta = compileCityBakes(RAW, OUT_DIR);
-const bldgTilesMeta = compileOsmBuildingTiles(RAW, OUT_DIR);
 fs.writeFileSync(MANIFEST_PATH, JSON.stringify({
   version: VERSION,
   sha256,
@@ -308,6 +311,5 @@ fs.writeFileSync(MANIFEST_PATH, JSON.stringify({
   wind: { gw: windMeta.gw, gh: windMeta.gh, nd: windMeta.nd, scale: 1.75 },
   pbr: { wall: 512, tile: 256, water: 256 },
   cityBakes: cityBakesMeta,
-  bldgTiles: bldgTilesMeta,
 }, null, 2));
 console.log(`[compile-world] Done in ${Math.round(performance.now() - tStart)} ms.`);

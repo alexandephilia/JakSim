@@ -785,6 +785,11 @@ export class PlaceStreamer {
       if (vis) rec.lastUsed = this.frameStamp;
     }
 
+    // Defer heavy cell bakes during rapid active pointer-drag sweeps or high-speed pan glide so panning stays silky-smooth
+    const _ptrsBusy = !!(this.ctx.ptrs && this.ctx.ptrs.size > 0);
+    const _camSpd = this.ctx.CAM ? Math.hypot(this.ctx.CAM.vel.x, this.ctx.CAM.vel.z) : 0;
+    if ((_ptrsBusy && _camSpd > 18) || _camSpd > 45) return;
+
     // 2) Continue an in-progress incremental cell build first
     if (this._inProgress) {
       const c = this._inProgress.cell;

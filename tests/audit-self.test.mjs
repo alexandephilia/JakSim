@@ -56,6 +56,10 @@ test('Mutation proof: checkPatchKeyBudget fails when unique shader program varia
 });
 
 test('Mutation proof: checkNoStrayTestScreenshots catches leftover test captures and ignores curated repo assets', () => {
-  assert.equal(checkNoStrayTestScreenshots(['.dev/views/shot1.png', 'tmp/check.jpg', 'debug.webp']).length, 1);
-  assert.equal(checkNoStrayTestScreenshots(['docs/screenshots/scbd.jpg', 'public/logos/bca.png', '.dev/bench.js']).length, 0);
+  assert.equal(checkNoStrayTestScreenshots(['.dev/views/shot1.png', '.dev/e2e/visual/a1.png', 'tmp/check.jpg', 'debug.webp']).length, 1);
+  assert.equal(checkNoStrayTestScreenshots([
+    'docs/screenshots/scbd.jpg', 'public/logos/bca.png', '.dev/bench.js',
+    '.dev/e2e-dist/logos/bca.png', '.dev/e2e-dist/favicon.png',
+    '.dev/base/public/logos/bca.png', '.dev/base/docs/screenshots/scbd.jpg',
+  ]).length, 0);
 });

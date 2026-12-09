@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoOnFrame } from '../landmarks/official-logos.js';
+import { put3DText, mk3DChannelMat } from '../landmarks/text-3d.js';
+import { solveStationTrackEnvelope } from '../arch/rail-station-frame.js';
 
 /**
  * Jakarta Selatan Complimentary Transit, Streetscape & Active Open-Zone Detailing (Wave F):
@@ -26,6 +28,7 @@ export const JAKSEL_LRT_STATIONS_CURATION = {
   w1240891731: { n: 'Stasiun LRT Kuningan', h: 20, st: 5, t: 'train_station', own: true, note: 'Stasiun layang LRT Jabodebek terintegrasi Halte Kuningan & Mega Kuningan.' },
   w625878921:  { n: 'Stasiun BNI City (Sudirman Baru)', h: 12, st: 5, t: 'train_station', own: true, note: 'Stasiun modern KA Bandara Soekarno-Hatta (ARS) & KRL Commuter Line dengan atap lengkung putih dan jembatan concourse kaca.' },
   w605550229:  { n: 'Stasiun KRL Sudirman', h: 10, st: 5, t: 'train_station', own: true, note: 'Stasiun KRL Commuter Line TOD Dukuh Atas terhubung langsung ke Terowongan Kendal, MRT Dukuh Atas BNI & LRT Jabodebek.' },
+  w605535396:  { n: 'Stasiun KRL Karet', h: 9.5, st: 5, t: 'train_station', own: true, note: 'Stasiun KRL Commuter Line Lingkar Cikarang (Tanah Abang – Karet – BNI City – Sudirman): bangunan tiket utara, 2 peron sisi terbuka bebas rel, kanopi merah-putih KAI Commuter, & jembatan penyeberangan atas.' },
 };
 
 export function initJakselEnvDetails(ctx) {
@@ -44,6 +47,9 @@ export function initJakselEnvDetails(ctx) {
 
   /* ---------- Materials for Jaksel Transit, JPO Phinisi, Sports Courts & Streetscape ---------- */
   const matLrtWhite   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeef0f3, roughness: 0.36, metalness: 0.24, side: THREE.DoubleSide }), 'lrtWht', { scale: 0.30, wetK: 0.16 });
+  const matLrtBronze  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb6936e, roughness: 0.34, metalness: 0.42, side: THREE.DoubleSide }), 'lrtBrz', { scale: 0.30, wetK: 0.16 });
+  const matFenceGrn   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1e4d34, roughness: 0.48, metalness: 0.34 }), 'krlFnc', { scale: 0.38, wetK: 0.18 });
+  const mat3dSudRed   = mk3DChannelMat(patch, rep, 'krl3dR', 0xd64828, 'vec3(1.45, 0.42, 0.22)', { dayGlow: 0.16, nightGlow: 1.75 });
   const matLrtDark    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.44, metalness: 0.56 }), 'lrtDk',  { scale: 0.36, wetK: 0.18 });
   const matLrtRed     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd0262a, roughness: 0.36, metalness: 0.22 }), 'lrtRd',  { scale: 0.36, wetK: 0.16 });
   const matLrtGlass   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x265268, roughness: 0.06, metalness: 0.18, ...w1PO }), 'lrtGls', { floorH: 3.6, bayW: 2.2, envBoost: 1.90, nightLit: 1.45 });
@@ -102,53 +108,70 @@ export function initJakselEnvDetails(ctx) {
   ]) {
     addDet(id, ({ fid, cx, cz, ring, f, o }) => {
       const L = Math.min(132, Math.max(96, o.L * 0.92));
-      const W = Math.min(26, Math.max(21, o.W * 0.72));
-      const trackClearHalf = 5.4; /* ruang bebas 10.8 m di tengah untuk 2 jalur LRT Jabodebek (nol tabrakan dinding/lantai!) */
-      const platW = Math.max(3.6, (W - trackClearHalf * 2) * 0.5);
+      const env = solveStationTrackEnvelope(ctx.RAILPL, { cx, cz, L, W: 32, yMin: 8.5, yMax: 15.0, trackClearHalf: 1.70 });
+      const sf = env ? frame(env.cx, env.cz, env.ang) : f;
+      const scx = env ? env.cx : cx, scz = env ? env.cz : cz;
+      const trackClearHalf = env ? Math.max(4.4, env.outerClearHalf + 0.20) : 5.4;
+      const platW = 3.8;
+      const W = Math.max(22, (trackClearHalf + platW + 0.8) * 2);
       const platV = trackClearHalf + platW * 0.5;
-      /* Pilar portal beton luar menapak penuh ke tanah (y=-0.15..16.2 m, bebas total dari lajur tengah!) */
+      /* Pilar portal beton luar menapak penuh ke tanah (y=-0.15..16.2 m, bebas total dari lajur tengah & jalan arteri!) */
       for (let u = -L * 0.44; u <= L * 0.44; u += 18) {
         for (const sd of [-1, 1]) {
-          LMK.put(matAndesite, box(f, u, sd * (W * 0.47), -0.15, 1.5, 16.4, 1.5), fid);
+          const [px, pz] = sf.P(u, sd * (W * 0.47));
+          if (!hitsDriveRoad(px, pz, 0.65)) {
+            LMK.put(matAndesite, box(sf, u, sd * (W * 0.47), -0.15, 1.5, 16.4, 1.5), fid);
+          }
         }
-        /* Balok melintang bawah concourse (y=5.6 m) & balok dukungan dek peron (y=9.2 m) */
-        LMK.put(matLrtDark, box(f, u, 0, 5.5, 1.2, 0.85, W + 0.6), fid);
-        LMK.put(matLrtDark, box(f, u, 0, 9.15, 1.4, 0.95, W + 0.8), fid);
+        /* Balok melintang bawah concourse (y=5.6 m) & balok dukungan dek peron (y=9.2 m, DI BAWAH soffit viaduk!) */
+        LMK.put(matLrtDark, box(sf, u, 0, 5.5, 1.2, 0.85, W + 0.6), fid);
+        LMK.put(matLrtDark, box(sf, u, 0, 8.95, 1.4, 0.85, W + 0.8), fid);
       }
-      /* Ruang concourse / tiket menggantung DI BAWAH rel (y=6.2..9.1 m -> 100% di bawah U-girder LRT!) */
-      LMK.put(matLrtDark,  box(f, 0, 0, 6.2, L * 0.58, 0.45, W * 0.86), fid);
-      LMK.put(matLrtGlass, box(f, 0, 0, 6.65, L * 0.56, 2.45, W * 0.82), fid);
+      /* Ruang concourse / tiket menggantung DI BAWAH rel (y=6.2..9.0 m -> 100% di bawah U-girder LRT!) */
+      LMK.put(matLrtDark,  box(sf, 0, 0, 6.2, L * 0.58, 0.45, W * 0.86), fid);
+      LMK.put(matLrtGlass, box(sf, 0, 0, 6.65, L * 0.56, 2.30, W * 0.82), fid);
       /* Peron sisi kiri & kanan + pintu pengaman PSD kaca + dinding fasad samping (y=10.5..16.2 m, TERBUKA PENUH di jalur rel tengah!) */
       for (const sd of [-1, 1]) {
-        LMK.put(matLrtDark,  box(f, 0, sd * platV, 10.25, L, 0.95, platW), fid);
-        LMK.put(matLrtWhite, box(f, 0, sd * platV, 11.20, L - 2, 0.22, platW - 0.3), fid);
-        /* Pagar PSD kaca bening tepi rel & dinding kisi fasad luar */
-        LMK.put(matLrtGlass, box(f, 0, sd * (trackClearHalf + 0.22), 11.42, L - 6, 1.65, 0.14), fid);
-        LMK.put(matLrtGlass, box(f, 0, sd * (W * 0.48), 11.42, L - 4, 4.75, 0.36), fid);
-        LMK.put(matLrtRed,   box(f, 0, sd * (W * 0.50 + 0.15), 11.15, L + 0.2, 0.48, 0.34), fid);
-        LMK.put(matWarmLed,  box(f, 0, sd * platV, 15.95, L - 8, 0.18, 0.95), fid);
+        LMK.put(matLrtDark,  box(sf, 0, sd * platV, 10.25, L, 0.95, platW), fid);
+        LMK.put(matLrtWhite, box(sf, 0, sd * platV, 11.20, L - 2, 0.22, platW - 0.3), fid);
+        /* Pagar PSD kaca bening tepi rel & dinding kisi fasad luar (ketat di luar trackClearHalf!) */
+        LMK.put(matLrtGlass, box(sf, 0, sd * (trackClearHalf + 0.22), 11.42, L - 6, 1.65, 0.14), fid);
+        LMK.put(matLrtGlass, box(sf, 0, sd * (W * 0.48), 11.42, L - 4, 4.75, 0.36), fid);
+        LMK.put(matLrtRed,   box(sf, 0, sd * (W * 0.50 + 0.15), 11.15, L + 0.2, 0.48, 0.34), fid);
+        LMK.put(matWarmLed,  box(sf, 0, sd * platV, 15.95, L - 8, 0.18, 0.95), fid);
       }
-      /* Atap cangkang baja lengkung putih-perak tinggi di y=16.5 m (ruang bebas > 5.7 m di atas rel!) */
+      /* Atap cangkang baja lengkung: Dukuh Atas BNI berbalut metal perunggu-champagne berusuk (VERIFIED SAT z18.0!), lainnya perak-putih! */
+      const isDukuhAtas = id === 'w1068919545';
       const gShell = new THREE.CylinderGeometry(W * 0.62, W * 0.62, L + 4, 18, 1, false, 0, Math.PI);
       gShell.rotateZ(Math.PI * 0.5);
-      gShell.rotateY(f.ry);
+      gShell.rotateY(sf.ry);
       gShell.scale(1, 0.34, 1);
-      gShell.translate(cx, 16.5, cz);
-      LMK.put(matLrtWhite, gShell.toNonIndexed(), fid);
+      gShell.translate(scx, 16.5, scz);
+      LMK.put(isDukuhAtas ? matLrtBronze : matLrtWhite, gShell.toNonIndexed(), fid);
+      if (isDukuhAtas) {
+        /* 100% OPEN-BAY PORTAL FRAMES di ujung barat & timur Stasiun LRT Dukuh Atas BNI (lintel >= 16.1 m, tiang di luar trackClearHalf -> NOL kereta tabrak dinding!) */
+        for (const [uEnd, dP] of [[-L * 0.49, 5.2], [+L * 0.49, 4.2]]) {
+          LMK.put(matLrtWhite, box(sf, uEnd, 0, 16.15, dP, 1.45, W + 2.4), fid);
+          LMK.put(matLrtWhite, box(sf, uEnd, 0, 8.60, dP, 0.85, W + 2.2), fid);
+          for (const sd of [-1, 1]) {
+            LMK.put(matLrtWhite, box(sf, uEnd, sd * platV, 9.45, dP, 6.80, platW + 0.9), fid);
+          }
+        }
+      }
       for (let u = -L * 0.45; u <= L * 0.45; u += 11) {
-        LMK.put(matLrtDark, box(f, u, 0, 16.35, 0.50, 0.44, W + 2.2), fid);
+        LMK.put(matLrtDark, box(sf, u, 0, 16.35, 0.50, 0.44, W + 2.2), fid);
       }
       /* Menara eskalator & lift akses kaca di kedua sisi stasiun (menapak tanah y=-0.15!) */
       for (const sd of [-1, 1]) {
-        const [ex, ez] = f.P(sd * (L * 0.26), W * 0.5 + 3.4);
+        const [ex, ez] = sf.P(sd * (L * 0.26), W * 0.5 + 3.4);
         if (!hitsDriveRoad(ex, ez, 0.8)) {
-          LMK.put(matLrtGlass, box(f, sd * (L * 0.26), W * 0.5 + 3.4, -0.15, 6.2, 13.8, 5.2), fid);
-          LMK.put(matLrtWhite, box(f, sd * (L * 0.26), W * 0.5 + 3.4, 13.6, 6.8, 0.75, 5.8), fid);
+          LMK.put(matLrtGlass, box(sf, sd * (L * 0.26), W * 0.5 + 3.4, -0.15, 6.2, 13.8, 5.2), fid);
+          LMK.put(matLrtWhite, box(sf, sd * (L * 0.26), W * 0.5 + 3.4, 13.6, 6.8, 0.75, 5.8), fid);
         }
       }
       /* Papan logo resmi LRT JABODEBEK menempel rapat pada fascia sisi luar */
-      mountLogoOnFrame(ctx, f, 0, +(W * 0.5 + 0.42), 14.3, 18, 3.8, 0, logoLrt, { mat: matLrtDark, depth: 0.45, fid, label: `${lbl} Front` });
-      mountLogoOnFrame(ctx, f, 0, -(W * 0.5 + 0.42), 14.3, 18, 3.8, Math.PI, logoLrt, { mat: matLrtDark, depth: 0.45, fid, label: `${lbl} Back` });
+      mountLogoOnFrame(ctx, sf, 0, +(W * 0.5 + 0.42), 14.3, 18, 3.8, 0, logoLrt, { mat: matLrtDark, depth: 0.45, fid, label: `${lbl} Front` });
+      mountLogoOnFrame(ctx, sf, 0, -(W * 0.5 + 0.42), 14.3, 18, 3.8, Math.PI, logoLrt, { mat: matLrtDark, depth: 0.45, fid, label: `${lbl} Back` });
     });
   }
 
@@ -175,55 +198,105 @@ export function initJakselEnvDetails(ctx) {
   const logoSudirman = mkOfficialLogoMat(ctx, null, { mode: 'badge-text', bg: '#c81d25', fg: '#ffffff', title: 'STASIUN SUDIRMAN', sub: 'KAI COMMUTER · TOD DUKUH ATAS', accent: '#ed6b23', badgeFrac: 0.22, wPx: 512, hPx: 140, extraDraw: (c, w, h) => drawKaiEmblem(c, w, h, true) });
 
   addDet('w625878921', ({ fid, cx, cz, f, o }) => {
-    /* Stasiun BNI City: kanopi peron baja-kaca putih modern sepanjang 220 m + jembatan concourse hall di atas rel (y=6.8..11.2 m)! */
+    /* Stasiun BNI City: rail-aligned 220 m platform canopies + concourse hall DI ATAS rel (y=6.8..11.6 m, ZERO track clipping!) */
     const L = Math.min(230, Math.max(150, o.L * 0.46));
-    const trackClearHalf = 5.6;
+    const env = solveStationTrackEnvelope(ctx.RAILPL, { cx, cz, L, W: 28, yMin: -1, yMax: 4, trackClearHalf: 1.72 });
+    const sf = env ? frame(env.cx, env.cz, env.ang) : f;
+    const trackClearHalf = env ? Math.max(4.0, env.outerClearHalf + 0.15) : 5.6;
     const platW = 4.4, platV = trackClearHalf + platW * 0.5;
-    /* Peron sisi kiri & kanan + kanopi putih tinggi 6.4 m (terbuka penuh untuk 2 jalur KRL & KA Bandara!) */
+    /* Peron sisi kiri & kanan + kanopi putih tinggi 6.45 m (terbuka penuh untuk 2 jalur KRL & KA Bandara!) */
     for (const sd of [-1, 1]) {
-      LMK.put(matAndesite, box(f, 0, sd * platV, -0.10, L, 1.05, platW), fid);
-      LMK.put(matLrtWhite, box(f, 0, sd * (platV + 0.6), 6.45, L + 4, 0.36, platW + 2.6), fid);
-      LMK.put(matWarmLed,  box(f, 0, sd * platV, 6.22, L - 10, 0.16, 0.85), fid);
+      LMK.put(matAndesite, box(sf, 0, sd * platV, -0.10, L, 1.05, platW), fid);
+      LMK.put(matLrtWhite, box(sf, 0, sd * (platV + 0.6), 6.45, L + 4, 0.36, platW + 2.6), fid);
+      LMK.put(matWarmLed,  box(sf, 0, sd * platV, 6.22, L - 10, 0.16, 0.85), fid);
       for (let u = -L * 0.45; u <= L * 0.45; u += 16) {
-        LMK.put(matLrtDark, box(f, u, sd * (platV + 0.8), 0.90, 0.42, 5.55, 0.42), fid);
+        LMK.put(matLrtDark, box(sf, u, sd * (platV + 0.8), 0.90, 0.42, 5.55, 0.42), fid);
       }
     }
     /* Bangunan Hall Utama & Concourse melintang DI ATAS rel (y=6.8..11.6 m, ruang bebas > 6.5 m untuk KRL + pantograf!) */
     const hallL = 54, hallW = (trackClearHalf + platW + 4.5) * 2;
-    LMK.put(matLrtDark,  box(f, 0, 0, 6.65, hallL, 0.65, hallW), fid);
-    LMK.put(matLrtGlass, box(f, 0, 0, 7.30, hallL - 2, 3.85, hallW - 1.2), fid);
-    LMK.put(matLrtWhite, box(f, 0, 0, 11.15, hallL + 5, 0.72, hallW + 3.0), fid);
-    LMK.put(matMrtBlue,  box(f, 0, 0, 10.72, hallL + 1, 0.42, hallW + 0.6), fid);
+    LMK.put(matLrtDark,  box(sf, 0, 0, 6.65, hallL, 0.65, hallW), fid);
+    LMK.put(matLrtGlass, box(sf, 0, 0, 7.30, hallL - 2, 3.85, hallW - 1.2), fid);
+    LMK.put(matLrtWhite, box(sf, 0, 0, 11.15, hallL + 5, 0.72, hallW + 3.0), fid);
+    LMK.put(matMrtBlue,  box(sf, 0, 0, 10.72, hallL + 1, 0.42, hallW + 0.6), fid);
     /* Pilar penyangga hall utama di sisi luar peron */
     for (const sd of [-1, 1]) {
-      for (const u of [-22, 0, 22]) LMK.put(matAndesite, box(f, u, sd * (hallW * 0.44), -0.15, 1.4, 7.0, 1.4), fid);
+      for (const u of [-22, 0, 22]) LMK.put(matAndesite, box(sf, u, sd * (hallW * 0.44), -0.15, 1.4, 7.0, 1.4), fid);
     }
-    mountLogoOnFrame(ctx, f, 0, +(hallW * 0.5 + 0.35), 9.4, 22, 4.2, 0, logoBniCity, { mat: matMrtBlue, depth: 0.4, fid, label: 'BNI City South' });
-    mountLogoOnFrame(ctx, f, 0, -(hallW * 0.5 + 0.35), 9.4, 22, 4.2, Math.PI, logoBniCity, { mat: matMrtBlue, depth: 0.4, fid, label: 'BNI City North' });
+    mountLogoOnFrame(ctx, sf, 0, +(hallW * 0.5 + 0.35), 9.4, 22, 4.2, 0, logoBniCity, { mat: matMrtBlue, depth: 0.4, fid, label: 'BNI City South' });
+    mountLogoOnFrame(ctx, sf, 0, -(hallW * 0.5 + 0.35), 9.4, 22, 4.2, Math.PI, logoBniCity, { mat: matMrtBlue, depth: 0.4, fid, label: 'BNI City North' });
   });
 
   addDet('w605550229', ({ fid, cx, cz, f, o }) => {
-    /* Stasiun KRL Sudirman: peron panjang + atap kanopi pelana modern merah-putih KAI Commuter, 100% open-bay di atas rel! */
+    /* Stasiun KRL Sudirman: rail-aligned side platforms (ZERO track clipping!) + KAI Commuter red-white canopy + 3D signage! */
     const L = Math.min(185, Math.max(135, o.L * 0.85));
-    const trackClearHalf = 5.4, platW = 4.2, platV = trackClearHalf + platW * 0.5;
+    const env = solveStationTrackEnvelope(ctx.RAILPL, { cx, cz, L, W: 28, yMin: -1, yMax: 4, trackClearHalf: 1.72 });
+    const sf = env ? frame(env.cx, env.cz, env.ang) : f;
+    const trackClearHalf = env ? Math.max(3.8, env.outerClearHalf + 0.15) : 5.4;
+    const platW = 4.2, platV = trackClearHalf + platW * 0.5;
+    /* Keep north-side Jl. Kendal wall strictly on -Z (north) side regardless of track tangent sign */
+    const northSd = sf.v[1] < 0 ? 1 : -1;
+    const southSd = -northSd;
     for (const sd of [-1, 1]) {
-      LMK.put(matAndesite, box(f, 0, sd * platV, -0.10, L, 1.02, platW), fid);
-      LMK.put(matLrtWhite, box(f, 0, sd * (platV + 0.4), 6.25, L + 2, 0.32, platW + 2.2), fid);
-      LMK.put(matLrtRed,   box(f, 0, sd * (platV + platW * 0.5 + 1.2), 6.08, L + 2, 0.34, 0.24), fid);
-      LMK.put(matWarmLed,  box(f, 0, sd * platV, 6.02, L - 8, 0.14, 0.72), fid);
+      LMK.put(matAndesite, box(sf, 0, sd * platV, -0.10, L, 1.02, platW), fid);
+      LMK.put(matLrtWhite, box(sf, 0, sd * (platV + 0.4), 6.35, L + 2, 0.32, platW + 2.2), fid);
+      LMK.put(matLrtRed,   box(sf, 0, sd * (platV + platW * 0.5 + 1.2), 6.18, L + 2, 0.34, 0.24), fid);
+      LMK.put(matWarmLed,  box(sf, 0, sd * platV, 6.12, L - 8, 0.14, 0.72), fid);
       for (let u = -L * 0.44; u <= L * 0.44; u += 15) {
-        LMK.put(matLrtDark, box(f, u, sd * (platV + 0.7), 0.90, 0.36, 5.35, 0.36), fid);
+        LMK.put(matLrtDark, box(sf, u, sd * (platV + 0.7), 0.90, 0.36, 5.45, 0.36), fid);
       }
     }
-    /* Gerbang masuk selatan & papan nama resmi STASIUN SUDIRMAN di sisi selatan rel */
-    LMK.put(matLrtGlass, box(f, 0, +(platV + 3.6), -0.10, 32, 5.2, 5.4), fid);
-    LMK.put(matLrtWhite, box(f, 0, +(platV + 3.6), 5.10, 35, 0.55, 6.8), fid);
-    mountLogoOnFrame(ctx, f, 0, +(platV + 6.5), 4.6, 17, 3.4, 0, logoSudirman, { mat: matLrtRed, depth: 0.36, fid, label: 'Stasiun Sudirman Sign' });
+    /* Gerbang masuk selatan & papan nama STASIUN SUDIRMAN */
+    LMK.put(matLrtGlass, box(sf, 0, southSd * (platV + 3.6), -0.10, 32, 5.2, 5.4), fid);
+    LMK.put(matLrtWhite, box(sf, 0, southSd * (platV + 3.6), 5.10, 35, 0.55, 6.8), fid);
+    mountLogoOnFrame(ctx, sf, 0, southSd * (platV + 6.5), 4.6, 17, 3.4, southSd > 0 ? 0 : Math.PI, logoSudirman, { mat: matLrtRed, depth: 0.36, fid, label: 'Stasiun Sudirman Sign' });
+    /* North Jl. Kendal silver-white entrance wall, dark-green fence & 3D red-orange STASIUN SUDIRMAN letters */
+    LMK.put(matLrtWhite, box(sf, -12, northSd * (platV + 3.4), -0.10, 34, 4.8, 3.6), fid);
+    LMK.put(matLrtWhite, box(sf, -12, northSd * (platV + 3.4), 4.70, 36, 0.72, 4.4), fid);
+    const [sx3, sz3] = sf.P(-12, northSd * (platV + 5.72));
+    put3DText(LMK, mat3dSudRed, 'STASIUN SUDIRMAN', sx3, 5.42, sz3, sf.v[0] * northSd, sf.v[1] * northSd, 1.15, 0.24, fid, 0.12, 0.08);
+    LMK.put(matFenceGrn, box(sf, 0, northSd * (platV + 5.4), 2.10, L * 0.84, 0.10, 0.08), fid);
+    LMK.put(matFenceGrn, box(sf, 0, northSd * (platV + 5.4), 0.75, L * 0.84, 0.08, 0.08), fid);
+    for (let u = -L * 0.42; u <= L * 0.42; u += 4.5) {
+      LMK.put(matFenceGrn, box(sf, u, northSd * (platV + 5.4), -0.10, 0.12, 2.35, 0.12), fid);
+    }
     /* Portal Terowongan Kendal bercahaya hangat di tepi barat Stasiun Sudirman menuju kolong Jembatan Sudirman! */
     const kFr = frame(-472, 2067, 0.18);
     LMK.put(matLrtDark, box(kFr, 0, 0, 3.6, 5.5, 0.55, 8.6), fid);
     LMK.put(matWarmLed, box(kFr, 0, 0, 3.35, 4.8, 0.18, 7.4), fid);
     for (const sd of [-1, 1]) LMK.put(matAndesite, box(kFr, 0, sd * 4.0, -0.10, 5.2, 3.8, 0.65), fid);
+  });
+
+  /* 1C) STASIUN KRL KARET (w605535396 — OPEN-BAY RAIL-ALIGNED COMMUTER STATION!)
+         Replaces generic office block with authentic north ticket hall, twin side platforms
+         hugging the real Cikarang Loop tracks, KAI Commuter canopy & overhead pedestrian bridge! */
+  addDet('w605535396', ({ fid, cx, cz, f, o }) => {
+    const L = 128;
+    const env = solveStationTrackEnvelope(ctx.RAILPL, { cx, cz, L, W: 32, yMin: -1, yMax: 4, trackClearHalf: 1.72 });
+    const sf = env ? frame(env.cx, env.cz, env.ang) : f;
+    const trackClearHalf = env ? Math.max(3.6, env.outerClearHalf + 0.15) : 4.2;
+    const platW = 3.4, platV = trackClearHalf + platW * 0.5;
+    const northSd = sf.v[1] < 0 ? 1 : -1;
+    for (const sd of [-1, 1]) {
+      LMK.put(matAndesite, box(sf, 0, sd * platV, -0.10, L, 1.02, platW), fid);
+      LMK.put(matLrtWhite, box(sf, 0, sd * (platV + 0.35), 6.30, L + 2, 0.30, platW + 1.8), fid);
+      LMK.put(matLrtRed,   box(sf, 0, sd * (platV + platW * 0.5 + 0.95), 6.14, L + 2, 0.32, 0.22), fid);
+      LMK.put(matWarmLed,  box(sf, 0, sd * platV, 6.08, L - 8, 0.12, 0.65), fid);
+      for (let u = -L * 0.44; u <= L * 0.44; u += 14) {
+        LMK.put(matLrtDark, box(sf, u, sd * (platV + 0.6), 0.90, 0.32, 5.40, 0.32), fid);
+      }
+    }
+    /* North ticket hall & gate concourse sitting strictly north of tracks (on w605535396 footprint!) */
+    LMK.put(matLrtWhite, box(sf, 0, northSd * (platV + 4.4), -0.15, 58, 5.4, 5.6), fid);
+    LMK.put(matLrtGlass, box(sf, 0, northSd * (platV + 7.1), 0.80, 44, 3.6, 0.35), fid);
+    LMK.put(matLrtRed,   box(sf, 0, northSd * (platV + 4.4), 5.25, 60, 0.55, 6.2), fid);
+    /* Elevated pedestrian footbridge crossing cleanly ABOVE both tracks (y = 6.65..9.5 m -> > 6.3 m clearance!) */
+    const brW = (trackClearHalf + platW + 1.5) * 2;
+    LMK.put(matLrtDark,  box(sf, 0, 0, 6.60, 6.4, 0.42, brW), fid);
+    LMK.put(matLrtGlass, box(sf, 0, 0, 7.02, 5.8, 2.30, brW - 0.8), fid);
+    LMK.put(matLrtWhite, box(sf, 0, 0, 9.32, 7.2, 0.36, brW + 1.0), fid);
+    const [kx3, kz3] = sf.P(0, northSd * (platV + 7.55));
+    put3DText(LMK, mat3dSudRed, 'STASIUN KARET', kx3, 5.85, kz3, sf.v[0] * northSd, sf.v[1] * northSd, 1.05, 0.22, fid, 0.12, 0.08);
   });
 
   /* =========================================================================
@@ -278,7 +351,7 @@ export function initJakselEnvDetails(ctx) {
       [-2916, 4878, 0.68, 'MRT Senayan Mastercard'],
       [-2392, 4476, 0.68, 'MRT Istora Mandiri'],
       [-1368, 3678, 0.64, 'MRT Bendungan Hilir'],
-      [-672,  2608, 0.42, 'MRT Setiabudi Astra'],
+      /* MRT Setiabudi Astra dual-side entrances are built in sudirman-mid-corridor.js */
     ];
     for (const [x0, z0, yaw, lbl] of mrtStops) {
       let px = x0, pz = z0;
@@ -359,34 +432,15 @@ export function initJakselEnvDetails(ctx) {
   {
     const fidE = addFeat('m', { id: 'jaksel_parks_sports_plazas', n: 'Taman Kota, Lapangan Olahraga GBK & Plasa Jakarta Selatan', t: 'park', h: 8 }, [-2600, 4800], 18);
 
-    /* 5A) GBK OUTDOOR SPORTS COURTS (Bebas dari lapangan sepak bola hijau OSM — terpasang rapi di apron olahraga GBK!) */
-    const gbkCourts = [
-      [-2462, 3538, 0.38, 32, 16, matCourtBlue],
-      [-2428, 3562, 0.38, 32, 16, matCourtBlue],
-      [-3265, 3271, 0.18, 32, 16, matCourtBlue], // Lapangan Tennis MPR Senayan
-      [-2552, 3762, 0.40, 28, 15, matCourtBlue],
-      [-2522, 3785, 0.40, 28, 15, matCourtGreen],
-    ];
-    for (const [cxC, czC, angC, wC, dC, cMat] of gbkCourts) {
-      const frC = frame(cxC, czC, angC);
-      LMK.put(stoneLM,       box(frC, 0, 0, 0.04, wC + 4.5, 0.14, dC + 4.5), fidE);
-      LMK.put(cMat,          box(frC, 0, 0, 0.16, wC, 0.08, dC), fidE);
-      LMK.put(matWhiteClean, box(frC, 0, 0, 0.25, wC - 1.2, 0.03, 0.22), fidE);
-      LMK.put(matWhiteClean, box(frC, 0, 0, 0.25, 0.22, 0.03, dC - 1.2), fidE);
-      /* 4 Tiang lampu sorot lapangan + bangku penonton */
-      for (const su of [-0.5, 0.5]) for (const sv of [-0.5, 0.5]) {
-        const [lx, lz] = frC.P(su * (wC + 2.4), sv * (dC + 2.4));
-        LMK.put(matLrtDark, cyl(lx, lz, -0.10, 9.5, 0.18, 0.12, 6), fidE);
-        LMK.put(matWarmLed, box(frame(lx, lz, angC), 0, 0, 9.2, 0.9, 0.35, 0.4), fidE);
-      }
-    }
+    /* 5A) GBK OUTDOOR SPORTS COURTS: Real OSM Lapangan Basket A-D, Lapangan Panahan,
+           Lapangan Sepak Bola A & Outdoor Tennis Courts are now owned accurately by
+           `gbk-precinct-detail.js` (removed 4 invented rotated courts on Kridaloka/Plaza Timur!). */
 
     /* 5B) TAMAN BENDERA PUSAKA (AYODYA/LANGSAT), TAMAN KRIDALOKA & TAMAN MATARAM:
            Kolam teratai bundar, jembatan kayu jati, lintasan joging merah bata, & gazebo taman! */
     const parks = [
       { cx: -3826, cz: 6670, rPond: 24, ang: 0.12, hasPond: true },  // Taman Bendera Pusaka Selatan (Ayodya-Langsat)
       { cx: -3895, cz: 6320, rPond: 15, ang: 0.05, hasPond: true },  // Taman Bendera Pusaka Utara
-      { cx: -2358, cz: 3569, rPond: 14, ang: 0.42, hasPond: false }, // Taman Kridaloka GBK
       { cx: -2897, cz: 5433, rPond: 11, ang: 0.08, hasPond: false }, // Taman Mataram Kebayoran Baru
       { cx: -3112, cz: 5718, rPond: 12, ang: 0.04, hasPond: false }, // Halaman Kampus Al-Azhar
     ];
@@ -440,39 +494,8 @@ export function initJakselEnvDetails(ctx) {
       for (const sd of [-1, 1]) LMK.put(matLrtDark, box(frL, sd * 8.4, 0, 0.0, 0.20, 3.7, 0.20), fidE);
     }
 
-    /* 5D) PARKIR TIMUR SENAYAN & PARKIR DPR (Structured Lighting Masts, Shade Curbs & Parked Bays!) */
-    const bigLots = [
-      { cx: -2852, cz: 2992, ang: 0.72, rows: 4, cols: 8, spU: 15.5, spV: 19.5 }, // Parkir DPR (w367725581)
-      { cx: -2410, cz: 3745, ang: 0.52, rows: 5, cols: 7, spU: 16.5, spV: 19.0 }, // Parkir Timur Senayan
-    ];
-    for (const lot of bigLots) {
-      const frLot = frame(lot.cx, lot.cz, lot.ang);
-      for (let r = 0; r < lot.rows; r++) {
-        const dv = (r - (lot.rows - 1) * 0.5) * lot.spV;
-        /* Pulau pembatas beton + tiang lampu parkir tinggi tiap baris */
-        LMK.put(stoneLM, box(frLot, 0, dv, 0.02, lot.cols * lot.spU * 0.85, 0.22, 1.8), fidE);
-        for (let c = 0; c < lot.cols; c++) {
-          const du = (c - (lot.cols - 1) * 0.5) * lot.spU;
-          const [px, pz] = frLot.P(du, dv + 4.4);
-          if (hitsDriveRoad(px, pz, 1.2)) continue;
-          if (c % 3 === 1) {
-            const [mxP, mzP] = frLot.P(du, dv);
-            LMK.put(matLrtDark, cyl(mxP, mzP, 0.15, 10.5, 0.16, 0.10, 6), fidE);
-            LMK.put(matWarmLed, box(frame(mxP, mzP, lot.ang), 0, 0, 10.4, 1.4, 0.24, 0.5), fidE);
-          }
-          /* Deretan mobil & sesekali bus pariwisata/komisi terparkir rapi sejajar garis bay */
-          if ((r + c) % 5 === 0) {
-            LMK.put(matParkBus, box(frLot, du, dv + 5.2, 0.12, 9.6, 2.95, 2.45), fidE);
-          } else {
-            for (let k = -1; k <= 1; k++) {
-              if ((r * 7 + c * 3 + k) % 4 === 0) continue;
-              const cm = (r + c + k) % 2 === 0 ? matParkCarA : matParkCarB;
-              LMK.put(cm, box(frLot, du + k * 3.1, dv + 4.2, 0.12, 1.85, 1.42, 4.25), fidE);
-            }
-          }
-        }
-      }
-    }
+    /* 5D) PARKIR TIMUR SENAYAN is now built strictly inside OSM w403720910 & w403720911 by
+           `gbk-precinct-detail.js` (removed misplaced grid at -2410, 3745 that overlapped Stadion Akuatik!). */
 
     /* 5E) TIANG BENDERA UPACARA & PLASA KAMPUS / POLDA METRO JAYA */
     const flagPlazas = [

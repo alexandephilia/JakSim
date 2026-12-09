@@ -29,14 +29,17 @@ export function emitArjunaShopfronts(ctx, paving, walls, awnings) {
 export function initPodomoroCity(ctx) {
   const { frame, hollowParapet, safeInset, polyLimasan } = ctx.LK;
   const {
-    LMK, REC, addDet, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext, lbGlow, matAndesite, matCyanGlass, matLeafD, matLeafL, matSolar, matTerra, matWhiteClean, mkCanvasPBR, orient, patch, rep, scene, slopedPrism, spbuBlu, spbuRed, spbuYel, stoneLM, w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, woodLM
+    LMK, REC, addDet, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext, lbGlow,
+    matAndesite, matAplGlass, matCoolGrey, matCourtBlue, matCourtGreen, matCyanGlass, matDarkCharc,
+    matHub3DBlue, matLeafD, matLeafL, matPullmanTeal, matSohoBladeGlass, matSohoVioletLed,
+    matSolar, matTerra, matWhiteClean, mkCanvasPBR, mkGlowSignMat, orient, patch, placeSignOnEdge,
+    rep, scene, slopedPrism, spbuBlu, spbuRed, spbuYel, stoneLM, w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, woodLM
   } = ctx;
   const matPull3DWhite = mk3DChannelMat(patch, rep, 'pull3dWht', 0xfafcff, 'vec3(1.22, 1.24, 1.28)', { roughness: 0.18, metalness: 0.22, dayGlow: 0.18, nightGlow: 1.95 });
 
   /* Material 3D Channel Lettering & Site Detailing untuk Westmark, Hublife, TAR, & Orange Boxes #2-#3 */
   const matWm3DNavy   = mk3DChannelMat(patch, rep, 'wm3dNavy',    0x0c2142, 'vec3(0.85, 0.96, 1.25)', { roughness: 0.20, metalness: 0.38, dayGlow: 0.06, nightGlow: 1.50 });
   const matHub3DWhite = mk3DChannelMat(patch, rep, 'hub3dWhite',  0xfaf8f2, 'vec3(1.18, 1.16, 1.10)', { roughness: 0.18, metalness: 0.18, dayGlow: 0.16, nightGlow: 1.85 });
-  const matHub3DBlue  = mk3DChannelMat(patch, rep, 'hub3dBlue',   0x1e74ea, 'vec3(0.32, 0.72, 1.35)', { roughness: 0.20, metalness: 0.22, dayGlow: 0.18, nightGlow: 1.65 });
   const matHubCobalt  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1c6be0, roughness: 0.34, metalness: 0.14 }), 'hubCobaltBand', { scale: 0.35, wetK: 0.20 });
   const matHubParasol = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe68496, roughness: 0.72, metalness: 0.02 }), 'hubPinkParasol', { scale: 0.35, wetK: 0.22 });
   const matPodRoofDeck = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xded5c5, roughness: 0.72, metalness: 0.02 }), 'podRoofDeck', { scale: 0.35, wetK: 0.22 });
@@ -62,38 +65,9 @@ export function initPodomoroCity(ctx) {
     LMK.put(spbuRed, box(fc, -len * 0.50, 0, yBase + 0.52, 0.06, 0.16, wid * 0.72), -1);
   };
   const podCarPal = [matWhiteClean, matPodCarSilv, matPodCarBlk, w1Bronze, matPodCarBlue, spbuRed, matPodCarSilv, matWhiteClean];
-const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
-        const m = mkCanvasPBR(w, h, key, drawFn, {
-          alphaTest: 0.18, double, roughness: 0.26, metalness: 0.08,
-          emissive: 0xffffff, emissiveIntensity: emitInt,
-          polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6
-        });
-        return m;
-      };
-      const placeSignOnEdge = (e, cx, cz, yCenter, w, h, mat, off = 0.85) => {
-        const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-        let nx = e.n[0], nz = e.n[1];
-        if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
-        const g = new THREE.PlaneGeometry(w, h);
-        g.rotateY(Math.atan2(nx, nz));
-        g.translate(mx + nx * off, yCenter, mz + nz * off);
-        const mesh = new THREE.Mesh(g, mat);
-        mesh.receiveShadow = true; mesh.renderOrder = 2; mesh.userData.staticFreeze = true; scene.add(mesh); return mesh;
-      };
       const matMandiriGold = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2a366, roughness: 0.30, metalness: 0.68 }), 'mandiriGold', { scale: 0.35, wetK: 0.18 });
       const matMandiriGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x16445e, roughness: 0.06, metalness: 0.14, ...w1PO }), 'mandiriGlass', { floorH: 4.2, bayW: 2.1, envBoost: 1.75, nightLit: 1.15 });
-      const matAplGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x136a8a, roughness: 0.06, metalness: 0.12, ...w1PO }), 'aplGlass', { floorH: 3.8, bayW: 2.4, envBoost: 1.80, nightLit: 1.05 });
-      const matSohoBladeGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x165285, roughness: 0.06, metalness: 0.14, ...w1PO }), 'sohoBladeG', { floorH: 3.5, bayW: 2.2, envBoost: 1.85, nightLit: 1.15 });
-      const matPullmanTeal = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x3ea6ae, roughness: 0.06, metalness: 0.14, ...w1PO }), 'pullmanTeal', { floorH: 3.4, bayW: 2.2, envBoost: 1.95, nightLit: 1.50 });
-      const matSohoVioletLed = patch(new THREE.MeshStandardMaterial({ color: 0x4c5eff, emissive: 0x3b4eff, emissiveIntensity: 1.35, roughness: 0.25, metalness: 0.15 }), 'sohoViolLed');
       const matSohoRedLed = patch(new THREE.MeshStandardMaterial({ color: 0xe63b42, emissive: 0xd92632, emissiveIntensity: 0.85, roughness: 0.30, metalness: 0.10 }), 'sohoRedLed');
-      const matCourtBlue = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2c6ca8, roughness: 0.72, metalness: 0.02 }), 'courtBlu', { scale: 0.45, wetK: 0.28 });
-      const matCourtGreen = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2e6d4b, roughness: 0.74, metalness: 0.02 }), 'courtGrn', { scale: 0.45, wetK: 0.28 });
-      const matCoolGrey = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8b929a, roughness: 0.56, metalness: 0.06 }), 'coolGry', { scale: 0.38, wetK: 0.22 });
-      const matDarkCharc = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x383a3e, roughness: 0.60, metalness: 0.08 }), 'darkCharc', { scale: 0.38, wetK: 0.24 });
-      ctx.matCoolGrey = matCoolGrey;
-      ctx.matDarkCharc = matDarkCharc;
-      ctx.matHub3DBlue = matHub3DBlue;
       const gg = createGroundGrammar(ctx);
 
       /* 1) APL TOWER (w277665612, 42F 188 m — REDESIGN 1:1 FOTO ALEX #2, #3, #4!):
@@ -1447,13 +1421,37 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
         LMK.put(matMtaCrownMetal, cyl(cx, cz, yCr1 + 1.0, 4.4, 0.06, 0.14, 6), fid);
       });
 
-      /* 6 Menara Taman Anggrek Residences (own:true -> 1:1 Foto Nyata media_1796649916926_529b0a05.png & Drone Siang! NOL MELAYANG, NOL TANDUK MENUSUK, NOL STIKER HITAM!):
-         - Basis transfer struktural rapi DI DALAM tapak menara (scaleR 0.992, y = -0.25 -> 14.2m) sehingga menyatu 100% mulus dengan podRingFull tanpa kolom ganda/misaligned!
-         - Badan fasad grid vertikal-horizontal putih-batu hangat rapi + balkon kaca biru-perak + aksen celah mullion kembar elegan (NOL pita hitam lakban di tengah!)
-         - Mahkota 2 BINGKAI PORTAL LANGIT 4-KOLOM TERTUTUP RAPI (terpusat pada geometric midpoint uMid/vMid -> 0% miring/overhang di Azalea & Beech!) + penthouse louver perak-abu berkornis putih bersih! */
+      /* 6 Menara Taman Anggrek Residences (own:true -> 1:1 2026 Airbus Satellite step_184 & 3D Oblique final_step_194!
+         - Menormalkan distorsi parallax-atap OSM pada Beech (w521157073: sebelumnya melar 55.4m & bergeser 10m ke barat hingga
+           hampir menabrak Daffodil di celah 3.5m), Fragrant (49.9x26.9m), & Azalea (56.0x29.2m) menjadi 6 menara kembar identik
+           45.2 x 20.6 m melingkar simetris mengelilingi kolam resor (celah antar menara 13.9..24.3 m, setback podium +1.58..+3.81 m,
+           clearance jalan +2.96..+9.21 m, 0 tabrakan pohon/kolam/clubhouse/skybridge!).
+         - Basis transfer struktural rapi DI DALAM tapak menara (scaleR 0.992, y = -0.25 -> 14.2m) menyatu 100% mulus dengan podRingFull.
+         - Mahkota 2 BINGKAI PORTAL LANGIT 4-KOLOM TERTUTUP RAPI + penthouse louver perak-abu berkornis putih bersih! */
       const matTarGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x3b678a, roughness: 0.10, metalness: 0.24, ...w1PO }), 'tarTowerGlass', { floorH: 3.3, bayW: 2.2, envBoost: 1.65, nightLit: 1.38 });
-      for (const tid of ['w521157070','w521157071','w521157072','w521157073','w521157074','w785807799']) addDet(tid, ({ r, fid, ring, scaleR, cx, cz }) => {
+      const TAR_SISTER_TOWERS = {
+        w785807799: { cx: -4031.0, cz: -395.5, L: 45.2, W: 20.6, angDeg: -13.5 }, // Tower Espiritu (NW)
+        w521157070: { cx: -3970.5, cz: -401.5, L: 45.2, W: 20.6, angDeg:  28.0 }, // Tower Fragrant (NE)
+        w521157071: { cx: -3921.5, cz: -355.0, L: 45.2, W: 20.6, angDeg:  77.5 }, // Tower Azalea   (E)
+        w521157072: { cx: -3937.5, cz: -283.0, L: 45.2, W: 20.6, angDeg: -57.5 }, // Tower Calypso  (SE)
+        w521157073: { cx: -3998.0, cz: -269.5, L: 45.2, W: 20.6, angDeg:  -7.0 }, // Tower Beech    (S)
+        w521157074: { cx: -4053.5, cz: -296.5, L: 45.2, W: 20.6, angDeg:  35.5 }, // Tower Daffodil (SW)
+      };
+      for (const tid of ['w521157070','w521157071','w521157072','w521157073','w521157074','w785807799']) addDet(tid, ({ r, fid }) => {
         const H = r.h, yPod = 14.2;
+        const spec = TAR_SISTER_TOWERS[tid];
+        const cx = spec.cx, cz = spec.cz;
+        const bestAng = spec.angDeg * (Math.PI / 180);
+        const ca = Math.cos(bestAng), sa = Math.sin(bestAng);
+        const hl = spec.L * 0.5, hw = spec.W * 0.5;
+        const ring = orient([[
+          [cx - hl * ca + hw * sa, cz - hl * sa - hw * ca],
+          [cx + hl * ca + hw * sa, cz + hl * sa - hw * ca],
+          [cx + hl * ca - hw * sa, cz + hl * sa + hw * ca],
+          [cx - hl * ca - hw * sa, cz - hl * sa + hw * ca],
+        ]])[0];
+        const scaleR = (rg, s) => rg.map(([x, z]) => [cx + (x - cx) * s, cz + (z - cz) * s]);
+
         /* 1) Inti transfer struktural bawah tertanam solid ke tanah (tetap di DALAM ring 0.992 agar 0% menembus dinding luar podRingFull!) */
         LMK.put(matAndesite,  ext([scaleR(ring, 0.994)], -0.25, 1.35), fid);
         LMK.put(matDarkCharc, ext([scaleR(ring, 0.990)],  1.35, yPod - 0.2), fid);
@@ -1478,22 +1476,10 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
           }
         }
 
-        /* 3) MAHKOTA 2 PORTAL SKY-FRAME 4-KOLOM TERTUTUP + PENTHOUSE LOUVER PERAK-ABU (1:1 Foto Nyata TAR! Terpusat di geometric midpoint uMid, vMid!) */
-        let bestL = 0, bestAng = 0;
-        for (let i = 0; i < ring.length; i++) {
-          const a = ring[i], b = ring[(i + 1) % ring.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          if (l > bestL) { bestL = l; bestAng = Math.atan2(b[1] - a[1], b[0] - a[0]); }
-        }
+        /* 3) MAHKOTA 2 PORTAL SKY-FRAME 4-KOLOM TERTUTUP + PENTHOUSE LOUVER PERAK-ABU (1:1 Foto Nyata TAR! Terpusat eksak pada spec.L x spec.W!) */
         const fTw = frame(cx, cz, bestAng);
-        const ca = Math.cos(bestAng), sa = Math.sin(bestAng);
-        let uMin = 1e9, uMax = -1e9, vMin = 1e9, vMax = -1e9;
-        for (const [x, z] of ring) {
-          const u = (x - cx) * ca + (z - cz) * sa, v = -(x - cx) * sa + (z - cz) * ca;
-          if (u < uMin) uMin = u; if (u > uMax) uMax = u;
-          if (v < vMin) vMin = v; if (v > vMax) vMax = v;
-        }
-        const tL = uMax - uMin, tW = vMax - vMin;
-        const uMid = (uMin + uMax) * 0.5, vMid = (vMin + vMax) * 0.5;
+        const tL = spec.L, tW = spec.W;
+        const uMid = 0, vMid = 0;
         /* Parapet atap berongga putih bersih + dek atap beton abu-abu */
         LMK.put(matWhiteClean, hollowParapet(scaleR(ring, 1.022), H - 1.0, H + 2.0, 0.0, 1.30), fid);
         LMK.put(matCoolGrey,   ext([safeInset(ring, 1.10)], H + 0.75, H + 1.40), fid);
@@ -2181,8 +2167,5 @@ const mkGlowSignMat = (w, h, key, drawFn, emitInt = 0.55, double = true) => {
       window.__WEST_VTRONS = [];
 
   initSparmanTomangZone(ctx);
-  Object.assign(ctx, {
-    matAplGlass, matCoolGrey, matCourtBlue, matCourtGreen, matDarkCharc, matPullmanTeal, matSohoBladeGlass, matSohoVioletLed, mkGlowSignMat, placeSignOnEdge
-  });
   initTolMerakArjunaCorridor(ctx);
 }

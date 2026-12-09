@@ -8,9 +8,11 @@ import { createAcousticGIS } from '../src/audio/acoustic-gis.js';
 import { createSpatialFrustum, OFFSCREEN_HEAR } from '../src/audio/spatial-frustum.js';
 import { computeAttenuation } from '../src/audio/acoustic-propagation.js';
 import {
-  VEH_TYPE_CODE, STATION_PA_PHRASES, isHeavyVehicle, vehicleTone, hornIdentity,
+  VEH_TYPE_CODE, STATION_PA_PHRASES, THUNDER_ONSET_SEC, isHeavyVehicle, vehicleTone, hornIdentity,
   localEventK, isMarketBuilding, planThunder, axleOffsets, axleJointCrossings, rollingLevel,
 } from '../src/audio/source-rules.js';
+import { createEventDirector } from '../src/audio/event-director.js';
+import { createSampleBank } from '../src/audio/sample-bank.js';
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
@@ -159,4 +161,184 @@ test('a slow train rolls quietly instead of sounding like a slowed-down fast one
   const voice = src('../src/audio/spatial-entities.js');
   const rate = voice.slice(voice.indexOf('const railRate = moving'), voice.indexOf('v.railDeck.setRate(railRate'));
   assert.ok(rate.includes('0.84, 1.24'), 'the recording must not be pitched far from its recorded speed');
+});
+
+test('Jakarta KRL physical-synthesis rolling beds and axle clack MP3s exist and are wired into sample-bank + spatial-entities', async () => {
+  const { existsSync } = await import('node:fs');
+  const { SAMPLE_METADATA } = await import('../src/audio/sample-bank.js');
+  const expectedKeys = [
+    'train_krl_roll_synth_a', 'train_krl_roll_synth_b',
+    'rail_joint_krl_0', 'rail_joint_krl_1', 'rail_joint_krl_2',
+  ];
+  for (const k of expectedKeys) {
+    assert.ok(SAMPLE_METADATA[k], `missing SAMPLE_METADATA.${k}`);
+    assert.equal(SAMPLE_METADATA[k].authenticity, 'jakarta-krl-physics-synth');
+    assert.ok(existsSync(new URL(`../public/audio/${k}.mp3`, import.meta.url)), `missing public/audio/${k}.mp3`);
+  }
+  const se = src('../src/audio/spatial-entities.js');
+  assert.ok(se.includes('train_krl_roll_synth_a') && se.includes('rail_joint_krl_0'));
+});
+
+test('planThunder stays strictly finite on invalid distances and THUNDER_ONSET_SEC covers all thunder clips', async () => {
+  const { existsSync } = await import('node:fs');
+  for (const bad of [NaN, Infinity, -Infinity, -50, undefined]) {
+    const p = planThunder(bad);
+    for (const [k, v] of Object.entries(p)) {
+      assert.ok(Number.isFinite(v), `planThunder(${bad}).${k} = ${v} must be finite`);
+    }
+  }
+  for (let i = 0; i < 5; i++) {
+    const key = `thunder_${i}`;
+    const off = THUNDER_ONSET_SEC[key];
+    assert.ok(typeof off === 'number' && off > 0.1 && off < 0.8, `${key} onset ${off} out of bounds`);
+    assert.ok(existsSync(new URL(`../public/audio/${key}.mp3`, import.meta.url)), `missing public/audio/${key}.mp3`);
+  }
+});
+
+test('event director scheduleHeroDuck triggers at thunder arrival time, not flash time', () => {
+  const dir = createEventDirector();
+  dir.beginTick(10.0, 0.035);
+  dir.scheduleHeroDuck(13.0, 0.62, 0.7);
+  // Before arrival (t = 10..12.9s), heroDuck remains 0
+  for (let t = 10.2; t <= 12.8; t += 0.2) {
+    dir.beginTick(t, 0.2);
+    assert.equal(dir.heroDuck, 0, `expected 0 duck before arrival at t=${t.toFixed(1)}`);
+  }
+  // At arrival window [13.0 .. 13.7], duck activates strongly
+  dir.beginTick(13.2, 0.04);
+  assert.ok(dir.heroDuck >= 0.6, `expected >= 0.6 duck at arrival, got ${dir.heroDuck}`);
+  // After hold ends, duck decays smoothly back toward 0
+  for (let t = 13.8; t <= 16.0; t += 0.2) dir.beginTick(t, 0.2);
+  assert.ok(dir.heroDuck < 0.05, `expected decayed duck after hold, got ${dir.heroDuck}`);
+});
+
+test('sampleBank keeps storm and thunder buffers resident without LRU thrashing and downmixes thunder to mono', async () => {
+  const mkBuf = (ch, len, sr = 48000) => {
+    const chs = Array.from({ length: ch }, (_, ci) => {
+      const a = new Float32Array(len);
+      a.fill(ci === 0 ? 0.6 : 0.2);
+      return a;
+    });
+    return {
+      numberOfChannels: ch,
+      length: len,
+      sampleRate: sr,
+      duration: len / sr,
+      getChannelData: (i) => chs[i],
+    };
+  };
+  let fakeTime = 1.0;
+  const mockAc = {
+    get currentTime() { return fakeTime; },
+    createBuffer: (ch, len, sr) => mkBuf(ch, len, sr),
+    decodeAudioData: async (ab) => {
+      const sec = new DataView(ab).getFloat32(0);
+      return mkBuf(2, Math.floor(sec * 48000), 48000);
+    },
+  };
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const dur = /thunder_/.test(url) ? 8.0 : 25.0;
+    const ab = new ArrayBuffer(4);
+    new DataView(ab).setFloat32(0, dur);
+    return { ok: true, arrayBuffer: async () => ab };
+  };
+  try {
+    const bank = createSampleBank(mockAc, { memoryBudgetMB: 76, concurrency: 4 });
+    const stormHints = { wxMode: 3, storm: 1.0, rain: 1.0, skyK: 0.4, nearJet: true };
+    bank.ensureForContext(stormHints);
+    for (let i = 0; i < 20; i++) {
+      fakeTime += 0.16;
+      bank.ensureForContext(stormHints);
+      await new Promise((r) => setTimeout(r, 8));
+    }
+    const st = bank.getStats();
+    assert.equal(st.evicted, 0, `expected 0 evictions in Badai storm context, got ${st.evicted}`);
+    assert.ok(bank.getBuffer('rain_storm'), 'rain_storm must remain resident');
+    for (let i = 0; i < 5; i++) {
+      const tb = bank.getBuffer(`thunder_${i}`);
+      assert.ok(tb, `thunder_${i} must remain resident`);
+      assert.equal(tb.numberOfChannels, 1, `thunder_${i} should be downmixed to mono (1 ch)`);
+      assert.ok(Math.abs(tb.getChannelData(0)[0] - 0.4) < 1e-5, 'mono downmix averages L/R');
+    }
+    bank.dispose();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('sampleBank preserves high-priority rail fetch order, skips dead legacy rail keys, downmixes rail to mono, and avoids eviction under Badai+rail', async () => {
+  const mkBuf = (ch, len, sr = 48000) => {
+    const chs = Array.from({ length: ch }, (_, ci) => {
+      const a = new Float32Array(len);
+      a.fill(ci === 0 ? 0.6 : 0.2);
+      return a;
+    });
+    return {
+      numberOfChannels: ch,
+      length: len,
+      sampleRate: sr,
+      duration: len / sr,
+      getChannelData: (i) => chs[i],
+    };
+  };
+  let fakeTime = 1.0;
+  const mockAc = {
+    get currentTime() { return fakeTime; },
+    createBuffer: (ch, len, sr) => mkBuf(ch, len, sr),
+    decodeAudioData: async (ab) => {
+      const sec = new DataView(ab).getFloat32(0);
+      return mkBuf(2, Math.floor(sec * 48000), 48000);
+    },
+  };
+  const fetched = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    const dur = /thunder_|rail_joint_|train_jpl_|train_horn_/.test(url) ? 4.0 : 18.0;
+    const ab = new ArrayBuffer(4);
+    new DataView(ab).setFloat32(0, dur);
+    return { ok: true, arrayBuffer: async () => ab };
+  };
+  try {
+    const bank = createSampleBank(mockAc, { memoryBudgetMB: 76, concurrency: 1 });
+    bank.ensureForContext({ wxMode: 0, storm: 0, rain: 0, skyK: 0.1, nearRail: true });
+    for (let i = 0; i < 30; i++) {
+      fakeTime += 0.12;
+      await new Promise((r) => setTimeout(r, 4));
+    }
+    const railFetches = fetched.filter((u) => /\/(train_|rail_)/.test(u));
+    assert.ok(railFetches.length >= 6, `expected rail keys fetched, got ${railFetches.length}`);
+    assert.ok(railFetches[0].endsWith('/train_krl_roll_synth_a.mp3'), `first rail fetch must be train_krl_roll_synth_a.mp3, got ${railFetches[0]}`);
+    assert.ok(fetched.indexOf(railFetches[0]) <= 1, `high-priority rail must preempt queued ambient beds, got index ${fetched.indexOf(railFetches[0])} in ${JSON.stringify(fetched.slice(0, 6))}`);
+    for (const dead of ['train_krl_roll_b', 'train_krl_roll_c', 'rail_joint_0', 'rail_joint_1', 'rail_joint_2']) {
+      assert.ok(!fetched.some((u) => u.includes(`/${dead}.mp3`)), `dead legacy rail key ${dead} must not be eagerly loaded`);
+    }
+    for (const monoKey of ['train_krl_roll_synth_a', 'train_mrt_roll', 'rail_joint_krl_0']) {
+      const b = bank.getBuffer(monoKey);
+      assert.ok(b, `${monoKey} must be loaded`);
+      assert.equal(b.numberOfChannels, 1, `${monoKey} must be downmixed to 1-channel mono`);
+    }
+    // Combine Badai + nearRail + nearJet under 76 MB budget: zero evictions.
+    const stormRail = { wxMode: 3, storm: 1.0, rain: 1.0, skyK: 0.4, nearRail: true, nearJet: true };
+    bank.ensureForContext(stormRail);
+    for (let i = 0; i < 45; i++) {
+      fakeTime += 0.16;
+      bank.ensureForContext(stormRail);
+      await new Promise((r) => setTimeout(r, 4));
+    }
+    assert.equal(bank.getStats().evicted, 0, `expected 0 evictions under Badai+rail, got ${bank.getStats().evicted}`);
+    bank.dispose();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('train zoom gate is audible at mid-zoom (0.6x) while staying silent at full-city macro (0.25x), and railDeck wakes on demand', () => {
+  assert.equal(listenerAt(0.25).frame.trainZoomGate, 0);
+  assert.ok(listenerAt(0.6).frame.trainZoomGate > 0.1, `expected audible trainZoomGate at 0.6x, got ${listenerAt(0.6).frame.trainZoomGate}`);
+  assert.ok(listenerAt(1.0).frame.trainZoomGate > 0.3, `expected strong trainZoomGate at 1.0x, got ${listenerAt(1.0).frame.trainZoomGate}`);
+  const se = src('../src/audio/spatial-entities.js');
+  assert.ok(se.includes('v.railDeck.setGain(realRailGain, now, tc)'), 'railDeck must pass realRailGain so CrossfadeLoopDeck requests keys on demand');
+  assert.ok(se.includes('celSoftTrain'), 'trains must soften instead of hard-muting in Ilustrasi/Cel mode');
 });

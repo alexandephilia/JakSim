@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CEL_GROUND_PARK_GLSL, CEL_GROUND_SURFACE_GLSL, CEL_WATER_GLSL } from '../shaders/cel-shaders.js';
 import { createTerrainEngine } from './terrain-engine.js';
-import { attachCpuDropOnUpload } from './tile-stream-manager.js';
+import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-manager.js';
 
 export async function initGround(ctx) {
   const {
@@ -10,6 +10,28 @@ export async function initGround(ctx) {
   } = ctx;
 const preEnv = !/[?&]procedural=1/.test(location.search) ? ctx.PREBAKED?.cityBakes?.envSdf : null;
 const preTerrainDem = !/[?&]procedural=1/.test(location.search) ? ctx.PREBAKED?.cityBakes?.terrainDem : null;
+const downsampleRgbaCpu = (src, maxDim = 512) => {
+  if (!src?.data || !(src.w > 0) || !(src.h > 0)) return null;
+  if (src.w <= maxDim && src.h <= maxDim) {
+    return { w: src.w, h: src.h, data: new Uint8Array(src.data), extra: src.extra };
+  }
+  const scale = maxDim / Math.max(src.w, src.h);
+  const nw = Math.max(16, Math.round(src.w * scale));
+  const nh = Math.max(16, Math.round(src.h * scale));
+  const out = new Uint8Array(nw * nh * 4);
+  const s = src.data, sw = src.w, sh = src.h;
+  for (let y = 0; y < nh; y++) {
+    const sy = Math.min(sh - 1, Math.floor(((y + 0.5) * sh) / nh));
+    for (let x = 0; x < nw; x++) {
+      const sx = Math.min(sw - 1, Math.floor(((x + 0.5) * sw) / nw));
+      const si = (sy * sw + sx) * 4, di = (y * nw + x) * 4;
+      out[di] = s[si]; out[di + 1] = s[si + 1]; out[di + 2] = s[si + 2]; out[di + 3] = s[si + 3];
+    }
+  }
+  return { w: nw, h: nh, data: out, extra: src.extra };
+};
+const cpuEnvCopy = downsampleRgbaCpu(preEnv, ctx.CFG?.mobileLite ? 256 : 512);
+const cpuDemCopy = downsampleRgbaCpu(preTerrainDem, ctx.CFG?.mobileLite ? 256 : 512);
 if (preEnv?.data && preEnv.w > 0 && preEnv.h > 0 && ctx.U?.uEnvSdfTex) {
   const _mLite = !!ctx.CFG?.mobileLite;
   const envTex = new THREE.DataTexture(preEnv.data, preEnv.w, preEnv.h, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -20,6 +42,7 @@ if (preEnv?.data && preEnv.w > 0 && preEnv.h > 0 && ctx.U?.uEnvSdfTex) {
   envTex.magFilter = THREE.LinearFilter;
   envTex.wrapS = envTex.wrapT = THREE.ClampToEdgeWrapping;
   envTex.anisotropy = _mLite ? 1 : 4;
+  envTex.onUpdate = () => { if (envTex.image?.data) envTex.image.data = null; envTex.onUpdate = null; };
   envTex.needsUpdate = true;
   const oldEnv = ctx.U.uEnvSdfTex.value;
   ctx.U.uEnvSdfTex.value = envTex;
@@ -36,6 +59,7 @@ if (preTerrainDem?.data && preTerrainDem.w > 0 && preTerrainDem.h > 0 && ctx.U?.
   demTex.magFilter = THREE.LinearFilter;
   demTex.wrapS = demTex.wrapT = THREE.ClampToEdgeWrapping;
   demTex.anisotropy = _mLite ? 1 : 4;
+  demTex.onUpdate = () => { if (demTex.image?.data) demTex.image.data = null; demTex.onUpdate = null; };
   demTex.needsUpdate = true;
   const oldDem = ctx.U.uTerrainDemTex.value;
   ctx.U.uTerrainDemTex.value = demTex;
@@ -81,15 +105,24 @@ const terrain = (() => {
   }
   const FLAT_BOXES = [
     [-510, -1355, 405, -360], // Full Taman Monas (central plaza, cross-axes, Plaza Selatan, South Pool, IRTI, Galeri MRT, Taman Rusa)
+    [-875, -1435, -635, -1175], // Petojo Selatan superblock (Grha PPI, Masjid Al Mubaarok, Aroem Resto, Kampung Kecil & w1434974438/439 parking lots)
     [-500, -1795, -50, -1375], // Istana & MA
-    [245, -1745, 620, -1260],  // Masjid Istiqlal, Taman Wijaya Kusuma, Ciliwung & Katedral civic corridor (hydro carve preserved!)
+    [245, -1745, 620, -1225],  // Masjid Istiqlal, Kolam Air Mancur w692558957, Taman Wijaya Kusuma, Ciliwung & Katedral civic corridor (hydro carve preserved!)
     [650, -1650, 940, -1320], // Lapangan Banteng full complex
     [-4260, -860, -3950, -560], // Central Park & Tribeca Park
     [-4325, -1870, -3860, -1540], // Grogol Campus Superblock (Universitas Trisakti Kampus A, UNTAR Kampus 1, Aston Kartika)
     [-3220, 3520, -2280, 4020], // GBK main stadiums
+    [-3240, 4010, -2080, 4440], // GBK South (Plaza Tenggara, On Your Right, Plaza Selatan, Istora, Masjid Al-Bina, Taman Kota & Hutan Kota)
+    [-2300, 3520, -2080, 4030], // GBK East (Parkir Timur Senayan & Kridaloka East)
+    [-3560, 2320, -2520, 3360], // Kompleks Parlemen DPR/MPR/DPD RI (gardens, parterres, Lapangan Bola, parking), Manggala Wanabakti, BPK RI, Palmerah, Kompas, SMAN 24, PERBAKIN, Kemenpora, TVRI & SPARK
+    [-3420, 3350, -2520, 3640], // Hotel Mulia Senayan, GBK Arena, GBK Basket Hall, Indonesia Arena, Lapangan Panahan & GBK Fields A-C
+    [-2520, 2940, -2060, 3560], // Jl. Gerbang Pemuda / Gatot Subroto interchange, GBK Hockey A/B, JCC Plenary/Hall A/B, Graha Jalapuspita & Wisma Pati TNI AL
     [-3620, -560, -3330, -350], // Tomang underpass
     [-4098, -165, -3920, -6],   // Kompleks 5-Bay & yard beton PT Adimix RMC Tomang (0% rumput DEM menyembul!)
     [-2180, 4620, -1720, 4710], // SCBD underpass
+    [-1390, 255, -1285, 650],   // Tanah Abang underpass (Jl. KH Mas Mansyur / Jl. Fachrudin)
+    [-1415, 1110, -1055, 1360], // Thamrin City superblock & Jl. H.M. Saleh Ishak / Office Park arrival aprons (strictly west of Waduk Melati & Saluran Cideng!)
+    [-1220, 2000, -255, 3190], // Sudirman Mid-Corridor (Kota BNI South, Menara Astra, MidPlaza, CityWalk, Sahid, Indofood, The Peak & Sudirman Park; hydro carve preserved!)
   ];
   const qsTerrain = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('terrain') : null;
   const mode = (qsTerrain === 'flat' || qsTerrain === 'dem' || qsTerrain === 'diorama') ? qsTerrain : 'diorama';
@@ -100,8 +133,8 @@ const terrain = (() => {
       maxASL: preTerrainDem.extra.maxASL,
       monasASL: preTerrainDem.extra.monasASL,
     } : null,
-    terrainTex: preTerrainDem || null,
-    envSdf: preEnv || null,
+    terrainTex: cpuDemCopy || null,
+    envSdf: cpuEnvCopy || null,
     bGrid,
     bCell: B_CELL,
     flatBoxes: FLAT_BOXES,
@@ -114,9 +147,9 @@ ctx.getGroundY = terrainH;
 ctx.terrainH = terrainH;
 const GROUND_FRAG = {
   /* Lantai dasar urban Jakarta terkalibrasi PBR siang hari dengan Height-Lerp Multi-Material Splatting (0 kotak-kotak!) */
-  0: `vec3 c = srgb(mix(vec3(0.36,0.37,0.38), vec3(0.45,0.45,0.44), fbm(vWPos.xz*0.02)));
+  0: `vec3 c = srgb(mix(vec3(0.36,0.37,0.38), vec3(0.45,0.45,0.44), vnoise(vWPos.xz*0.02)));
       wetMask = 0.5;
-      float wGrass = 0.0, wSoil = 0.0, wGravel = 0.0, wAsph = 0.0, wHard = 0.0, wPlaza = 0.0, wAlley = 0.0;
+      float wGrass = 0.0, wSoil = 0.0, wGravel = 0.0, wAsph = 0.0, wHard = 0.0, wPlaza = 0.0, wAlley = 0.0, _fwP0 = 0.5;
       float _tuft = 0.5, _jnc = 1.0, _jng = 1.0, _agg = 0.5, _dampT = 0.0, _grvN = 0.5;
       {
         vec2 P = vWPos.xz;
@@ -127,113 +160,157 @@ const GROUND_FRAG = {
         float dRoad = envRaw.r * 32.0, dist = sfRaw.b * 63.75;
         float demElev = demRaw.r, demSlope = demRaw.g, demCarve = demRaw.b, demMoist = demRaw.a;
 
-        /* Batas tegas vs organik: hentikan domain-warp 4.6 m di tepi jalan, trotoar, kavling & plaza CBD (0 blur artifak!),
-           pertahankan warp organik height-lerp hanya untuk batas alami taman, tanah & bantaran sungai! */
-        float hardEdgeMask = clamp(max(1.0 - smoothstep(0.6, 3.2, dRoad), 1.0 - smoothstep(0.4, 2.4, dist)) + smoothstep(0.60, 0.85, sfRaw.g) * 0.85, 0.0, 1.0);
-        float warpScale = 1.0 - hardEdgeMask * 0.86;
-        vec2 wMacro = (vec2(fbm(P * 0.052), fbm(P * 0.052 + 17.3)) - 0.5) * 3.6 * warpScale;
-        vec2 wMeso  = (vec2(fbm(P * 0.21 + 5.1), fbm(P * 0.21 + 23.7)) - 0.5) * 1.15 * warpScale;
-        vec4 lu = texture2D(uLUTex, mapUV(vWPos + vec3(wMacro.x, 0.0, wMacro.y) * 0.72));
-        c = mix(c, srgb(lu.rgb) * (0.9 + 0.2 * vnoise(P * 0.35)), lu.a * 0.80);
+        float fwP = max(length(fwidth(P)) * 0.7071, 1e-4);
+        _fwP0 = fwP;
+        float det  = 1.0 - smoothstep(0.06, 0.24, fwP);
+        float detM = 1.0 - smoothstep(0.24, 0.72, fwP);
+        float detL = 1.0 - smoothstep(0.55, 1.55, fwP);
+        float detX = 1.0 - smoothstep(1.20, 3.20, fwP);
 
-        vec4 sf    = texture2D(uSurfTex, (P + wMacro * 0.52 + wMeso - uMapXf.xy) / uMapXf.zw);
-        vec4 envW  = texture2D(uEnvSdfTex, (P + wMacro * 0.42 + wMeso - uMapXf.xy) / uMapXf.zw);
+        /* Batas tegas vs organik: hentikan domain-warp di tepi jalan/kavling & pada overview zoom jauh (sub-pixel warp -> skip 2x 2048px fetches!) */
+        float hardEdgeMask = clamp(max(1.0 - smoothstep(0.8, 4.2, dRoad), 1.0 - smoothstep(0.6, 3.2, dist)) + smoothstep(0.54, 0.82, sfRaw.g) * 0.88, 0.0, 1.0);
+        float warpScale = (1.0 - hardEdgeMask * 0.90) * detL;
+        vec2 wMacro = vec2(0.0);
+        if (warpScale > 0.12) {
+          wMacro = (vec2(vnoise(P * 0.068), vnoise(P * 0.068 + 17.3)) - 0.5) * 2.2 * warpScale;
+        }
+        vec4 lu = texture2D(uLUTex, warpScale > 0.12 ? mapUV(vWPos + vec3(wMacro.x, 0.0, wMacro.y) * 0.72) : rawUv);
+        float nP35 = vnoise(P * 0.35);
+        c = mix(c, srgb(lu.rgb) * (0.9 + 0.2 * nP35), lu.a * 0.32);
+
+        vec4 sf    = warpScale > 0.12 ? texture2D(uSurfTex, (P + wMacro * 0.55 - uMapXf.xy) / uMapXf.zw) : sfRaw;
+        vec4 envW  = warpScale > 0.12 ? texture2D(uEnvSdfTex, (P + wMacro * 0.45 - uMapXf.xy) / uMapXf.zw) : envRaw;
 
         float surf = sf.r, prest = sf.g, lot = sf.a;
         float dRoadW = envW.r * 32.0;
         float sGreenW = (envW.g - 0.5) * 48.0;
         float dWaterW = envW.b * 32.0;
         float biome = envW.a;
-
-        float fwP = max(length(fwidth(P)) * 0.7071, 1e-4);
-        float det  = 1.0 - smoothstep(0.03, 0.09, fwP);
-        float detM = 1.0 - smoothstep(0.14, 0.36, fwP);
-        float detL = 1.0 - smoothstep(0.26, 0.66, fwP);
-        float detX = 1.0 - smoothstep(0.90, 2.40, fwP);
+        float gaoRaw = sampleAO2D(rawUv);
 
         float wCBD   = smoothstep(0.66, 0.86, max(prest, biome));
         float wInfra = smoothstep(0.86, 0.96, biome);
         wPlaza = smoothstep(0.62, 0.88, prest);
         wAlley = 1.0 - smoothstep(0.12, 0.38, prest);
 
-        /* Bobot 5 zona material fisik saling terhubung secara organik */
-        float parkSpill = 1.0 - smoothstep(-0.8, 5.5, sGreenW);
-        float yardG = (1.0 - smoothstep(0.24, 0.62, surf)) * smoothstep(1.2, 4.0, dRoadW) * (1.0 - wCBD * 0.70) * (0.55 + 0.45 * smoothstep(0.25, 0.75, fbm(P * 0.06 + 4.3)));
-        float vergeG = smoothstep(0.9, 2.2, dRoadW) * (1.0 - smoothstep(3.8, 7.2, dRoadW)) * (1.0 - wCBD * 0.65) * smoothstep(0.20, 0.58, fbm(P * 0.085 + 9.2));
-        float openLotG = smoothstep(4.5, 14.0, dist) * smoothstep(2.0, 5.5, dRoadW) * (1.0 - wCBD * 0.60) * smoothstep(0.30, 0.70, fbm(P * 0.055 + 17.8));
-        float bankG = (1.0 - smoothstep(1.0, 9.0, dWaterW)) * smoothstep(0.26, 0.64, fbm(P * 0.09 + 2.1));
-        wGrass = clamp(max(max(parkSpill, max(yardG, openLotG)), max(vergeG * 0.92, bankG * 0.90)), 0.0, 1.0);
-        wGrass *= smoothstep(0.35, 1.5, dist) * smoothstep(0.45, 1.6, dRoad);
+        /* Shared 1-octave macro + nP35 meso masks + per-parcel jittered Voronoi cell ID (kills ALL world-grid repetition!) */
+        float nZoneA = vnoise(P * 0.068 + 4.3);
+        float nZoneB = vnoise(P * 0.082 + 17.8);
+        float nBroad = vnoise(P * 0.019 + 2.7);
+        float nMed   = nZoneA * 0.38 + nP35 * 0.62;
+        vec2 lotCell = floor(P / 24.0 + (vec2(nZoneA, nZoneB) - 0.5) * 0.38);
+        float lotIdA = hash12(lotCell * 1.37 + 3.1);
+        float lotIdB = hash12(lotCell * 2.91 + 9.7);
+        float lotAng = lotIdA * 1.570796;
+        float cLa = cos(lotAng), sLa = sin(lotAng);
+        vec2 Pr = mat2(cLa, -sLa, sLa, cLa) * P;
 
-        float gMargin = wGrass * (1.0 - wGrass) * 3.0;
-        float eaveSoil = (1.0 - smoothstep(0.35, 2.2, dist)) * (0.42 + 0.42 * fbm(P * 0.55));
-        float treeShade = (1.0 - smoothstep(0.46, 0.84, texture2D(uAOTex, mapUV(vWPos)).r)) * 0.48;
-        float bankSoil = (1.0 - smoothstep(0.4, 4.8, dWaterW)) * 0.68;
-        wSoil = clamp(max(max(gMargin, eaveSoil * 0.82), max(treeShade, bankSoil)) * smoothstep(0.25, 1.2, dRoad), 0.0, 1.0);
+        /* Bobot 5 zona material fisik realistis Jakarta (seimbang, kontras tinggi, nol dominasi coklat/krem tunggal!):
+           1) wGrass: taman/RTH OSM, bantaran sungai, halaman rumah/villa (typ=2 surf<0.38), jalur hijau tepi jalan non-CBD, & kantong hijau teduh.
+           2) wAsph : aspal charcoal pekat di halaman parkir/akses ruko/komersial/CBD (surf>0.48), bahu/apron jalan, & lot servis.
+           3) wHard : beton arsitektural abu-netral, conblock slate-grey, & plaza granit basalt (nol cast coklat lumpur!).
+           4) wSoil : humus lembap gelap khusus bawah tajuk pohon, tepi rumput, & bantaran air.
+           5) wGravel: batu pecah/ballast abu dingin khusus koridor rel/industri & bahu tipis. */
+        float parkSpill = 1.0 - smoothstep(-0.6, 3.8, sGreenW);
+        float yardG = (1.0 - smoothstep(0.20, 0.44, surf)) * smoothstep(1.3, 3.5, dRoadW) * (1.0 - wCBD * 0.78) * (0.72 + 0.28 * smoothstep(0.24, 0.72, nZoneA)) * 0.92;
+        float vergeG = smoothstep(1.1, 2.2, dRoadW) * (1.0 - smoothstep(3.4, 5.8, dRoadW)) * (1.0 - wCBD * 0.76) * smoothstep(0.26, 0.68, nZoneA * 0.58 + lotIdA * 0.42) * 0.84;
+        float openLotG = smoothstep(4.8, 13.5, dist) * smoothstep(2.0, 5.2, dRoadW) * (1.0 - wCBD * 0.70) * smoothstep(0.30, 0.70, nZoneB * 0.55 + lotIdA * 0.45) * 0.86;
+        float underShadeG = (1.0 - smoothstep(0.50, 0.84, gaoRaw)) * smoothstep(1.1, 2.8, dRoad) * smoothstep(0.7, 2.2, dist) * (1.0 - wCBD * 0.68) * 0.74;
+        float bankG = (1.0 - smoothstep(0.8, 7.8, dWaterW)) * (0.55 + 0.45 * smoothstep(0.24, 0.68, nZoneB)) * 0.92;
+        wGrass = clamp(max(max(parkSpill, bankG), max(max(yardG, openLotG), max(vergeG, underShadeG))), 0.0, 1.0);
+        wGrass *= smoothstep(0.35, 1.35, dist) * smoothstep(0.50, 1.55, dRoad);
 
-        float roadEdgeG = (1.0 - smoothstep(0.0, 2.8, dRoadW)) * (1.0 - wCBD * 0.80) * (0.45 + 0.35 * fbm(P * 0.14 + 6.7));
-        float openGrv = smoothstep(0.48, 0.76, fbm(P * 0.075 + 31.4)) * smoothstep(4.0, 15.0, dist) * (1.0 - wGrass * 0.85);
-        wGravel = clamp(max(wInfra * (1.0 - wGrass * 0.55), max(roadEdgeG, openGrv * 0.78)), 0.0, 1.0);
+        float gMargin = wGrass * (1.0 - wGrass) * 1.45;
+        float treeShade = (1.0 - smoothstep(0.42, 0.76, gaoRaw)) * 0.58 * (0.15 + 0.85 * wGrass);
+        float bankSoil = (1.0 - smoothstep(0.3, 3.6, dWaterW)) * 0.64;
+        wSoil = clamp(max(max(gMargin, treeShade), bankSoil) * smoothstep(0.35, 1.4, dRoad), 0.0, 1.0);
 
-        float rawAsph = smoothstep(0.62, 0.88, surf) * (1.0 - wGrass * 0.85);
-        float roadApron = (1.0 - smoothstep(0.0, 1.5, dRoad)) * 0.68;
-        wAsph = clamp(max(rawAsph, roadApron), 0.0, 1.0);
-        wHard = clamp(1.0 - max(wGrass, wAsph) * 0.88 - wSoil * 0.42 - wGravel * 0.42, 0.04, 1.0);
+        float roadEdgeG = (1.0 - smoothstep(0.0, 1.35, dRoadW)) * (1.0 - wCBD * 0.88) * (0.20 + 0.24 * nZoneA);
+        float railBallast = wInfra * (1.0 - wGrass * 0.55) * 0.90;
+        wGravel = clamp(max(railBallast, roadEdgeG), 0.0, 1.0);
 
-        /* 1) Rumput tropis terkalibrasi elevasi DEM (utara aluvial lembap -> selatan dataran tinggi lebih hangat) */
-        float clump = fbm(P * 0.22 + 3.0);
-        _tuft = det > 0.002 ? mix(0.5, fbm(P * 1.85), det) : 0.5;
-        vec3 lawnCool = vec3(0.29, 0.48, 0.23);
-        vec3 lawnWarm = vec3(0.47, 0.60, 0.27);
-        vec3 sLawn = srgb(mix(lawnCool, lawnWarm, clamp(clump * 0.72 + demElev * 0.34, 0.0, 1.0))) * (0.90 + 0.18 * _tuft);
-        sLawn = mix(sLawn, sLawn * vec3(1.18, 1.06, 0.74), smoothstep(0.58, 0.78, fbm(P * 0.045 + 5.0)) * 0.40);
+        float rawAsph = smoothstep(0.48, 0.74, surf) * (1.0 - parkSpill * 0.96) * (1.0 - wGrass * 0.72) * 0.96;
+        float roadApron = (1.0 - smoothstep(0.0, 2.4, dRoad)) * (1.0 - parkSpill * 0.92) * 0.86;
+        float lotAsph = smoothstep(0.52, 0.76, lotIdB) * smoothstep(1.5, 4.8, dist) * (1.0 - parkSpill) * (1.0 - wGrass * 0.82) * 0.84;
+        wAsph = clamp(max(max(rawAsph, roadApron), lotAsph), 0.0, 1.0);
+        wHard = clamp(1.0 - max(wGrass, wAsph) * 0.92 - wSoil * 0.48 - wGravel * 0.52, 0.06, 1.0);
 
-        /* 2) Tanah humus aluvial utara vs tanah merah laterit selatan + kerikil drainase */
-        float soilN = fbm(P * 0.42 + 4.1);
-        vec3 soilAlluvial = mix(vec3(0.29, 0.25, 0.19), vec3(0.41, 0.35, 0.26), soilN);
-        vec3 soilLaterite = mix(vec3(0.43, 0.31, 0.22), vec3(0.54, 0.40, 0.28), soilN);
-        vec3 sSoil = srgb(mix(soilAlluvial, soilLaterite, smoothstep(0.18, 0.82, demElev) * (1.0 - demMoist * 0.45)));
-        _grvN = det > 0.002 ? vnoise(P * 6.5) : 0.5;
-        vec3 sGravel = srgb(mix(vec3(0.46, 0.44, 0.40), vec3(0.60, 0.57, 0.52), fbm(P * 0.35 + 1.9))) * (0.88 + 0.22 * _grvN);
+        /* Weight-gated material evaluation with per-parcel rotated anti-tiling & authentic cool-vs-lush Jakarta contrast */
+        float clump = 0.5, soilN = nMed;
+        vec3 sLawn = vec3(0.0), sSoil = vec3(0.0), sGravel = vec3(0.0), sHard = vec3(0.0), sAsph = vec3(0.0);
+        if (wGrass > 0.005) {
+          vec2 Pg = mat2(0.80, -0.60, 0.60, 0.80) * P;
+          clump = vnoise(P * 0.16 + 3.0) * 0.45 + vnoise(Pg * 0.38 + 8.3) * 0.35 + nBroad * 0.20;
+          float mesoG = vnoise(P * 0.52 + 5.1) * 0.55 + vnoise(Pg * 0.96 + 11.4) * 0.45;
+          _tuft = detL > 0.002 ? mix(mesoG, vnoise(P * 1.85) * 0.45 + vnoise(Pg * 3.7) * 0.25 + mesoG * 0.30, max(det, detM * 0.65)) : mesoG;
+          vec3 lawnShade = vec3(0.18, 0.32, 0.16);
+          vec3 lawnSun   = vec3(0.33, 0.45, 0.21);
+          float lushK = clamp(clump * 0.66 + demElev * 0.20 + (mesoG - 0.5) * 0.28, 0.0, 1.0);
+          sLawn = srgb(mix(lawnShade, lawnSun, lushK)) * (0.80 + 0.34 * _tuft);
+          float wearSpot = smoothstep(0.64, 0.88, nBroad * 0.45 + nZoneA * 0.30 + mesoG * 0.25);
+          sLawn = mix(sLawn, srgb(vec3(0.36, 0.37, 0.22)) * (0.86 + 0.24 * mesoG), wearSpot * 0.34);
+        }
+        if (wSoil > 0.005) {
+          vec3 soilHumus = mix(vec3(0.20, 0.18, 0.14), vec3(0.30, 0.26, 0.20), soilN);
+          vec3 soilDamp  = mix(vec3(0.24, 0.21, 0.16), vec3(0.35, 0.30, 0.22), soilN);
+          sSoil = srgb(mix(soilHumus, soilDamp, smoothstep(0.20, 0.82, demElev) * (1.0 - demMoist * 0.50)));
+        }
+        if (wGravel > 0.005) {
+          _grvN = detM > 0.002 ? mix(0.5, vnoise(Pr * 5.8), max(det, detM * 0.55)) : 0.5;
+          sGravel = srgb(mix(vec3(0.37, 0.39, 0.41), vec3(0.49, 0.50, 0.52), nMed)) * (0.86 + 0.24 * _grvN);
+        }
+        if (wHard > 0.005) {
+          float lotTone = 0.91 + 0.16 * lotIdB;
+          float warmHeritage = smoothstep(0.78, 0.94, lotIdA) * (1.0 - wCBD) * 0.45;
+          vec3 concCool = mix(vec3(0.47, 0.49, 0.51), vec3(0.59, 0.60, 0.61), nP35 * 0.65 + nBroad * 0.35);
+          vec3 baseConc = srgb(mix(concCool, concCool * vec3(1.03, 1.01, 0.96), warmHeritage)) * lotTone;
+          vec3 paveCool = mix(vec3(0.43, 0.45, 0.48), vec3(0.54, 0.56, 0.58), lot);
+          vec3 basePave = srgb(mix(paveCool, paveCool * vec3(1.05, 1.01, 0.94), warmHeritage)) * lotTone * 0.92;
+          if (detL > 0.005) {
+            float slabSz = mix(2.4, 3.6, lotIdA);
+            vec2 qc = fract(Pr / slabSz); _jnc = min(min(qc.x, 1.0 - qc.x), min(qc.y, 1.0 - qc.y));
+            baseConc *= (0.93 + 0.10 * hash12(floor(Pr / slabSz))) * (1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.026 + fwP / slabSz, _jnc)) * detL);
+          }
+          if (detM > 0.005) {
+            float row = floor(Pr.y / 0.26); vec2 bp = vec2(Pr.x / 0.50 + 0.5 * mod(row, 2.0), Pr.y / 0.26), fp = fract(bp);
+            float jnp = min(min(fp.x, 1.0 - fp.x) * 0.50, min(fp.y, 1.0 - fp.y) * 0.26), bid = hash12(floor(bp));
+            float pDet = max(det, detM * 0.65);
+            basePave = srgb(mix(paveCool, paveCool * vec3(1.05, 1.01, 0.94), warmHeritage) * mix(0.97, 0.88 + 0.18 * bid, pDet)) * lotTone * mix(0.92, 0.80 + 0.20 * smoothstep(0.0, 0.024, jnp), pDet);
+          }
+          vec3 sPave = mix(baseConc, basePave, smoothstep(0.32, 0.68, lotIdB * 0.55 + nZoneB * 0.45));
+          if (wAlley > 0.01) {
+            float got = (1.0 - smoothstep(0.35, 1.6, dist)) * (0.45 + 0.45 * nMed);
+            sPave = mix(sPave, sPave * 0.86 * mix(vec3(1.0), vec3(0.60, 0.64, 0.66), got * 0.55), wAlley * 0.65);
+          }
+          vec3 sPlaza = srgb(vec3(0.51, 0.53, 0.56)) * (0.94 + 0.10 * nBroad);
+          if (wPlaza > 0.01 && detL > 0.005) {
+            vec2 fg = fract(Pr / 1.5); _jng = min(min(fg.x, 1.0 - fg.x), min(fg.y, 1.0 - fg.y));
+            sPlaza = srgb(mix(vec3(0.47, 0.49, 0.52), vec3(0.59, 0.61, 0.63), mix(0.5, hash12(floor(Pr / 1.5)), detL))) * (0.94 + 0.10 * nBroad);
+            sPlaza *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.018 + fwP / 1.5, _jng)) * detL;
+          }
+          float mineralGrain = mix(0.92 + 0.16 * vnoise(Pr * 0.55 + 3.4), 0.90 + 0.12 * vnoise(Pr * 0.55 + 3.4) + 0.08 * vnoise(Pr * 2.8), detM);
+          sHard = mix(sPave, sPlaza, wPlaza) * mineralGrain;
+        }
+        if (wAsph > 0.005) {
+          float mesoA = vnoise(Pr * 0.65 + 2.3) * 0.55 + vnoise(P * 1.35 + 7.1) * 0.45;
+          _agg = detL > 0.002 ? mix(mesoA, vnoise(Pr * 6.8) * 0.5 + vnoise(P * 2.1) * 0.3 + mesoA * 0.2, max(det, detM * 0.65)) : mesoA;
+          sAsph = srgb(mix(vec3(0.21, 0.22, 0.25), vec3(0.31, 0.32, 0.35), nZoneA * 0.50 + nBroad * 0.30 + mesoA * 0.20)) * (0.86 + 0.24 * _agg);
+          sAsph *= 1.0 - 0.18 * smoothstep(0.62, 0.86, nMed);
+        }
 
-        /* 3) Pelataran beton, paving conblock & granit CBD */
-        vec2 qc = fract(P / 2.6); _jnc = min(min(qc.x, 1.0 - qc.x), min(qc.y, 1.0 - qc.y));
-        float row = floor(P.y / 0.24); vec2 bp = vec2(P.x / 0.46 + 0.5 * mod(row, 2.0), P.y / 0.24), fp = fract(bp);
-        float jnp = min(min(fp.x, 1.0 - fp.x) * 0.46, min(fp.y, 1.0 - fp.y) * 0.24), bid = hash12(floor(bp));
-        vec3 baseConc = srgb(mix(vec3(0.54, 0.52, 0.47), vec3(0.63, 0.60, 0.54), vnoise(P * 0.25))) * (0.92 + 0.10 * hash12(floor(P / 2.6)));
-        baseConc *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.024 + fwP / 2.6, _jnc)) * detL;
-        vec3 basePave = srgb(mix(vec3(0.55, 0.48, 0.40), vec3(0.64, 0.57, 0.49), lot) * mix(0.97, 0.88 + 0.18 * bid, det)) * mix(0.90, 0.80 + 0.20 * smoothstep(0.0, 0.022, jnp), det);
-        vec3 sPave = mix(baseConc, basePave, smoothstep(0.35, 0.65, fbm(P * 0.08 + lot * 2.0)));
-        float got = (1.0 - smoothstep(0.35, 1.5, dist)) * (0.45 + 0.45 * fbm(P * 0.65));
-        sPave = mix(sPave, sPave * 0.88 * mix(vec3(1.0), vec3(0.62, 0.60, 0.56), got * 0.55), wAlley * 0.65);
-
-        vec2 fg = fract(P / 1.4); _jng = min(min(fg.x, 1.0 - fg.x), min(fg.y, 1.0 - fg.y));
-        float fwB = fwP / 8.4, bFade = 1.0 - smoothstep(0.14, 0.36, fwB);
-        float bxA = smoothstep(0.5 - fwB, 0.5 + fwB, fract(P.x / 8.4)) * (1.0 - smoothstep(1.0 - fwB, 1.0, fract(P.x / 8.4)));
-        float byA = smoothstep(0.84 - fwB, 0.84 + fwB, fract(P.y / 8.4)) * (1.0 - smoothstep(1.0 - fwB, 1.0, fract(P.y / 8.4)));
-        float band = mix(0.08, bxA * byA, bFade);
-        vec3 sPlaza = srgb(mix(vec3(0.58, 0.55, 0.49), vec3(0.66, 0.62, 0.56), mix(0.5, hash12(floor(P / 1.4)), detM)));
-        sPlaza = mix(sPlaza, srgb(vec3(0.36, 0.35, 0.34)), band * 0.55) * (1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.016 + fwP / 1.4, _jng)) * detM);
-        vec3 sHard = mix(sPave, sPlaza, wPlaza);
-
-        /* 4) Aspal servis / pelataran parkir beragregat halus */
-        _agg = det > 0.002 ? mix(0.5, vnoise(P * 8.0), det) : 0.5;
-        vec3 sAsph = srgb(mix(vec3(0.28, 0.29, 0.31), vec3(0.36, 0.37, 0.38), fbm(P * 0.12))) * (0.92 + 0.14 * _agg * det);
-        sAsph *= 1.0 - 0.14 * smoothstep(0.68, 0.86, fbm(P * 0.5 + 2.0));
-
-        /* Height-Lerp Splats (rumput & tanah merayap ke celah nat paving/kerikil!) */
-        float hLawn = 0.50 + 0.28 * _tuft + 0.14 * clump;
-        float hSoil = 0.42 + 0.30 * soilN;
-        float hGrv  = 0.45 + 0.32 * _grvN;
-        float hHard = mix(0.46, 0.54, wPlaza) - 0.24 * (1.0 - smoothstep(0.0, 0.024, mix(_jnc, _jng, wPlaza)));
-        float hAsph = 0.44 + 0.16 * _agg;
+        /* Height-Lerp Splats (pita transisi 0.22 tajam: rumput merayap di nat batu, aspal tegas berbatasan beton!) */
+        float hLawn = 0.52 + 0.28 * _tuft + 0.14 * clump;
+        float hSoil = 0.42 + 0.28 * soilN;
+        float hGrv  = 0.44 + 0.30 * _grvN;
+        float hHard = mix(0.45, 0.52, wPlaza) - 0.24 * (1.0 - smoothstep(0.0, 0.026, mix(_jnc, _jng, wPlaza)));
+        float hAsph = 0.46 + 0.18 * _agg;
 
         float k0 = max(wLawnWeight(wGrass, hLawn), 0.001);
         float k1 = max(wLawnWeight(wSoil, hSoil), 0.001);
         float k2 = max(wLawnWeight(wGravel, hGrv), 0.001);
         float k3 = max(wLawnWeight(wHard, hHard), 0.001);
         float k4 = max(wLawnWeight(wAsph, hAsph), 0.001);
-        float maxH = max(max(k0, k1), max(k2, max(k3, k4))) - 0.30;
+        float maxH = max(max(k0, k1), max(k2, max(k3, k4))) - 0.22;
         float e0 = max(k0 - maxH, 0.0), e1 = max(k1 - maxH, 0.0), e2 = max(k2 - maxH, 0.0), e3 = max(k3 - maxH, 0.0), e4 = max(k4 - maxH, 0.0);
         float eSum = max(e0 + e1 + e2 + e3 + e4, 1e-4);
         wGrass = e0 / eSum; wSoil = e1 / eSum; wGravel = e2 / eSum; wHard = e3 / eSum; wAsph = e4 / eSum;
@@ -241,32 +318,34 @@ const GROUND_FRAG = {
         vec3 s = sLawn * wGrass + sSoil * wSoil + sGravel * wGravel + sHard * wHard + sAsph * wAsph;
 
         /* Lapisan menengah 1-20 m: pelapukan kavling, jejak air dinding, tambalan aspal, noda oli, & area cekung lembap */
-        { float stainN = fbm(P * 0.11 + lot * 3.1);
-          s *= 0.93 + 0.14 * stainN;
-          float drip = (1.0 - smoothstep(0.3, 4.0, dist)) * mix(0.3, smoothstep(0.45, 0.75, fbm(P * 0.9 + 3.3)), detM);
-          s = mix(s, s * vec3(0.78, 0.82, 0.74), drip * 0.55 * (wHard + 0.4 * wAsph));
-          vec2 pcl = floor(P / 4.5), pfl = fract(P / 4.5), hp = vec2(hash12(pcl + 3.1), hash12(pcl + 9.7)); float phl = hash12(pcl + 17.0), aaP = fwP / 4.5 * 1.5 + 0.01;
-          float rx = smoothstep(0.12, 0.12 + aaP, pfl.x) * (1.0 - smoothstep(0.45 + 0.4 * hp.x, 0.45 + 0.4 * hp.x + aaP, pfl.x));
-          float ry = smoothstep(0.15, 0.15 + aaP, pfl.y) * (1.0 - smoothstep(0.50 + 0.35 * hp.y, 0.50 + 0.35 * hp.y + aaP, pfl.y));
-          s = mix(s, s * (phl > 0.86 ? 0.80 : 1.13), step(0.72, phl) * rx * ry * wAsph * 0.7 * detX);
-          vec2 ocl = floor(P / 3.5), opl = (fract(P / 3.5) - 0.5 - (vec2(hash12(ocl + 1.3), hash12(ocl + 5.9)) - 0.5) * 0.5) * 3.5;
-          s *= 1.0 - 0.32 * step(0.55, hash12(ocl + 11.0)) * (1.0 - smoothstep(0.25, 0.9 + fwP, length(opl * vec2(1.0, 1.6)))) * wAsph * (1.0 - smoothstep(0.35, 0.9, fwP));
-          float damp = smoothstep(0.62, 0.80, fbm(P * 0.07 + 13.0)) * (wHard + wAsph);
-          s *= mix(vec3(1.0), vec3(0.84, 0.86, 0.90), damp * 0.6); _dampT = damp; }
+        { float stainN = nZoneB;
+          s *= 0.94 + 0.12 * stainN;
+          float drip = (1.0 - smoothstep(0.3, 3.6, dist)) * mix(0.3, smoothstep(0.45, 0.75, nMed), detM);
+          s = mix(s, s * vec3(0.76, 0.80, 0.78), drip * 0.52 * (wHard + 0.4 * wAsph));
+          if (wAsph > 0.02 && detX > 0.01) {
+            vec2 pcl = floor(P / 4.5), pfl = fract(P / 4.5), hp = vec2(hash12(pcl + 3.1), hash12(pcl + 9.7)); float phl = hash12(pcl + 17.0), aaP = fwP / 4.5 * 1.5 + 0.01;
+            float rx = smoothstep(0.12, 0.12 + aaP, pfl.x) * (1.0 - smoothstep(0.45 + 0.4 * hp.x, 0.45 + 0.4 * hp.x + aaP, pfl.x));
+            float ry = smoothstep(0.15, 0.15 + aaP, pfl.y) * (1.0 - smoothstep(0.50 + 0.35 * hp.y, 0.50 + 0.35 * hp.y + aaP, pfl.y));
+            s = mix(s, s * (phl > 0.86 ? 0.78 : 1.15), step(0.70, phl) * rx * ry * wAsph * 0.72 * detX);
+            vec2 ocl = floor(P / 3.5), opl = (fract(P / 3.5) - 0.5 - (vec2(hash12(ocl + 1.3), hash12(ocl + 5.9)) - 0.5) * 0.5) * 3.5;
+            s *= 1.0 - 0.30 * step(0.55, hash12(ocl + 11.0)) * (1.0 - smoothstep(0.25, 0.9 + fwP, length(opl * vec2(1.0, 1.6)))) * wAsph * (1.0 - smoothstep(0.35, 1.1, fwP));
+          }
+          float damp = smoothstep(0.62, 0.80, nZoneA) * (wHard + wAsph);
+          s *= mix(vec3(1.0), vec3(0.84, 0.87, 0.92), damp * 0.55); _dampT = damp; }
 
-        bh = (_tuft * wGrass + soilN * wSoil + _grvN * 0.85 * wGravel + mix(smoothstep(0.0, 0.024, _jnc), smoothstep(0.0, 0.016, _jng), wPlaza) * wHard + _agg * 0.45 * wAsph);
-        bk = (0.72 * wGrass + 0.78 * wSoil + 0.80 * wGravel + mix(0.52, 0.34, wPlaza) * wHard + 0.52 * wAsph) * mix(0.25, 1.0, max(det, detL * 0.6));
-        rv = -0.22 * wPlaza * wHard + 0.08 * wAsph + 0.06 * wGravel;
-        isRoadF = 0.65 * wAsph;
+        bh = (_tuft * wGrass + soilN * wSoil + _grvN * 0.85 * wGravel + mix(smoothstep(0.0, 0.026, _jnc), smoothstep(0.0, 0.018, _jng), wPlaza) * wHard + _agg * 0.55 * wAsph);
+        bk = (0.82 * wGrass + 0.80 * wSoil + 0.82 * wGravel + mix(0.58, 0.40, wPlaza) * wHard + 0.62 * wAsph) * mix(0.45, 1.0, max(det, detM * 0.78));
+        rv = -0.28 * wPlaza * wHard - 0.06 * wAsph + 0.07 * wGrass + 0.06 * wSoil + 0.05 * wGravel;
+        isRoadF = 0.85 * wAsph;
         isOrg = clamp(wGrass + wSoil * 0.75, 0.0, 1.0);
-        wetMask = max(clamp(0.32 * wGrass + 0.48 * wSoil + 0.60 * wGravel + 0.85 * wHard + 0.98 * wAsph, 0.25, 1.0), _dampT);
+        wetMask = max(clamp(0.28 * wGrass + 0.45 * wSoil + 0.58 * wGravel + 0.84 * wHard + 0.98 * wAsph, 0.24, 1.0), _dampT);
         /* Lereng tanggul & dasar kanal terukir (carved hydro-channel): batu kali/tanah lembap + dasar lumpur gelap (NOL rumput tembus bawah air!) */
         if (demCarve > 0.03 || vWPos.y < -0.05) {
           float bankMask = smoothstep(0.03, 0.35, max(demCarve, -vWPos.y * 0.65));
           float bedMask = smoothstep(-0.75, -1.35, vWPos.y);
-          float bankStoneN = fbm(P * 0.65 + 2.7);
-          vec3 sBankRiprap = srgb(mix(vec3(0.34, 0.33, 0.29), vec3(0.46, 0.44, 0.38), bankStoneN)) * mix(1.0, 0.68, smoothstep(-0.20, -1.05, vWPos.y));
-          vec3 sRiverBed = srgb(vec3(0.14, 0.16, 0.13)) * (0.86 + 0.24 * bankStoneN);
+          float bankStoneN = vnoise(P * 0.65 + 2.7);
+          vec3 sBankRiprap = srgb(mix(vec3(0.34, 0.35, 0.34), vec3(0.45, 0.46, 0.44), bankStoneN)) * mix(1.0, 0.68, smoothstep(-0.20, -1.05, vWPos.y));
+          vec3 sRiverBed = srgb(vec3(0.14, 0.16, 0.14)) * (0.86 + 0.24 * bankStoneN);
           vec3 bankCol = mix(sBankRiprap, sRiverBed, bedMask);
           s = mix(s, bankCol, bankMask * 0.88);
           isOrg = mix(isOrg, 0.35, bankMask);
@@ -278,8 +357,8 @@ const GROUND_FRAG = {
           float cLine = (1.0 - smoothstep(0.0, 0.08, cStep)) * smoothstep(0.06, 0.28, vWPos.y) * (1.0 - smoothstep(0.12, 0.42, fwP));
           s *= 1.0 - 0.038 * cLine;
         }
-        float wallAO = mix(0.80, 1.0, smoothstep(0.0, 2.0, dist)) * mix(0.84, 1.0, smoothstep(0.0, 1.15, dRoad));
-        c = mix(c, s * (0.96 + 0.08 * lot), 0.94) * wallAO; }`,
+        float wallAO = mix(0.74, 1.0, smoothstep(0.0, 2.2, dist)) * mix(0.80, 1.0, smoothstep(0.0, 1.25, dRoad));
+        c = mix(c, s * (0.96 + 0.08 * lot), 0.96) * wallAO; }`,
   10: `float al = vUvW.x, ac = vUvW.y * vRoad.x, Lr = vRoad2.x;
       vec3 c = srgb(mix(vec3(0.27,0.28,0.29), vec3(0.34,0.34,0.35), fbm(vWPos.xz*0.08)));
       float zbFw = fwidth(al), zbFade = 1.0 - smoothstep(0.16, 0.52, zbFw);
@@ -290,55 +369,70 @@ const GROUND_FRAG = {
   1: `float stCoord = dot(vWPos.xz, vec2(0.7071,0.7071)) / 7.0; float stFw = fwidth(stCoord);
       float stRaw = smoothstep(0.5 - stFw, 0.5 + stFw, fract(stCoord)) * (1.0 - smoothstep(1.0 - stFw, 1.0, fract(stCoord)));
       float st = 0.98 + 0.02 * mix(0.5, stRaw, 1.0 - smoothstep(0.15, 0.36, stFw));
-      float tuft = fbm(vWPos.xz*1.7), clump = fbm(vWPos.xz*0.22 + 3.0);
-      /* Rumput taman tropis seimbang secara fisik (kanal biru 0.21..0.26 -> segar alami di AgX, nol hijau pekat beracun!) */
-      vec3 c = srgb(mix(vec3(0.33,0.50,0.24), vec3(0.48,0.61,0.28), clump)) * st * (0.90 + 0.20*tuft);
-      c = mix(c, srgb(vec3(0.56,0.54,0.28)), smoothstep(0.68,0.84, fbm(vWPos.xz*0.07+7.0))*0.35);
+      float tuft = vnoise(vWPos.xz*1.7) * 0.52 + vnoise(vWPos.xz*3.5) * 0.23 + vnoise(vWPos.xz*0.62 + 4.1) * 0.25;
+      float clump = vnoise(vWPos.xz*0.18 + 3.0) * 0.58 + vnoise(vWPos.xz*0.44 + 1.7) * 0.42;
+      /* Rumput taman tropis seimbang secara fisik (selaras tajuk pohon tropis di AgX, kaya relief meso di zoom diorama, nol hijau neon!) */
+      vec3 c = srgb(mix(vec3(0.22,0.36,0.18), vec3(0.36,0.48,0.22), clump)) * st * (0.82 + 0.32*tuft);
+      c = mix(c, srgb(vec3(0.38,0.39,0.22)), smoothstep(0.66,0.86, vnoise(vWPos.xz*0.07+7.0)*0.65 + vnoise(vWPos.xz*0.35)*0.35)*0.34);
       #ifdef MOBILE_SHADER
       float edgeG = 0.0;
       #else
       float edgeG = 1.0 - smoothstep(0.45, 0.85, texture2D(uGreenBlur, mapUV(vWPos)).r);
       #endif
-      float underT = 1.0 - smoothstep(0.52, 0.86, texture2D(uAOTex, mapUV(vWPos)).r);
+      float underT = 1.0 - smoothstep(0.52, 0.86, sampleAO2D(mapUV(vWPos)));
       float soil = clamp(max(edgeG * 0.24, underT * 0.30) * smoothstep(0.46, 0.86, vnoise(vWPos.xz*0.5) + 0.22*tuft), 0.0, 1.0);
-      vec2 wEdgeP = (vec2(fbm(vWPos.xz * 0.22 + 5.1), fbm(vWPos.xz * 0.22 + 23.7)) - 0.5) * 1.6;
+      vec2 wEdgeP = (vec2(vnoise(vWPos.xz * 0.22 + 5.1), vnoise(vWPos.xz * 0.22 + 23.7)) - 0.5) * 1.6;
       float sGreenEdge = (texture2D(uEnvSdfTex, (vWPos.xz + wEdgeP - uMapXf.xy) / uMapXf.zw).g - 0.5) * 48.0;
       float rimG = smoothstep(-2.4, 0.6, sGreenEdge);
-      soil = max(soil, rimG * 0.20 * smoothstep(0.35, 0.78, fbm(vWPos.xz * 0.45)));
+      soil = max(soil, rimG * 0.20 * smoothstep(0.35, 0.78, vnoise(vWPos.xz * 0.45)));
       c = mix(c, srgb(mix(vec3(0.36,0.32,0.23), vec3(0.46,0.42,0.28), vnoise(vWPos.xz*2.0))), soil);
       /* Variasi angin rumput halus (tanpa menyuntik uSunCol tak terbayang ke albedo -> bayangan pohon/gedung tetap akurat 100%!) */
       { vec2 wD = normalize(uWind.xy + vec2(1e-4, 0.0));
-        float gs = gustAt(vWPos.xz, uTime); float br = gs * (0.55 + 0.45 * fbm(vWPos.xz * 0.35 - wD * uTime * 2.0)) * (1.0 - soil) * (1.0 - wetAt(vWPos.xz) * 0.7);
+        float gs = gustAt(vWPos.xz, uTime); float br = gs * (0.55 + 0.45 * vnoise(vWPos.xz * 0.35 - wD * uTime * 2.0)) * (1.0 - soil) * (1.0 - wetAt(vWPos.xz) * 0.7);
         c = mix(c, c * vec3(1.14, 1.18, 1.02), clamp(br * 0.85, 0.0, 0.52)); }
       ${CEL_GROUND_PARK_GLSL}
       bh = tuft * 0.8 + vnoise(vWPos.xz*6.0)*0.35; bk = 0.85 * (1.0 - soil*0.5); rv = 0.05; wetMask = 0.35 + soil*0.5; isOrg = 1.0 - soil * 0.65; lampK = 0.45;`,
   2: `float wR = vRoad.x, nL = max(vRoad.y, 1.0), ac = vUvW.y * wR, al = vUvW.x, lw = wR / nL, fl = vRoad.z, Lr = vRoad2.x;
-      float isBus = mod(floor(fl/2.0), 2.0), isFoot = mod(floor(fl/4.0), 2.0), noZeb = mod(floor(fl/8.0), 2.0), two = mod(fl, 2.0), cls = vRoad2.y;
-      vec3 c = srgb(mix(vec3(0.27,0.28,0.29), vec3(0.34,0.34,0.35), fbm(vWPos.xz*0.08)));
-      vec2 pc6 = floor(vWPos.xz / 7.0); float ph6 = hash12(pc6); vec2 pf6 = fract(vWPos.xz / 7.0);
+      float isBus = mod(floor(fl/2.0), 2.0), isFoot = mod(floor(fl/4.0), 2.0), noZeb = mod(floor(fl/8.0), 2.0), noZebS = mod(floor(fl/16.0), 2.0), noZebE = mod(floor(fl/32.0), 2.0), two = mod(fl, 2.0), cls = vRoad2.y;
+      float _rdN = vnoise(vWPos.xz * 0.08);
+      vec3 c = srgb(mix(vec3(0.27,0.28,0.29), vec3(0.34,0.34,0.35), _rdN));
       float fwR = fwidth(vWPos.x) + fwidth(vWPos.z);
       float detR = 1.0 - smoothstep(0.18, 0.58, fwR); /* mikro (retak, agregat) */
-      float detW = 1.0 - smoothstep(0.35, 1.00, fwR), detP = 1.0 - smoothstep(1.4, 3.6, fwR); /* [T1] jalur roda/ubin ±1 m dan tambalan 7 m punya ambang sendiri (dulu ikut mikro, hilang di zoom ±3) */
-      float aa6 = fwR / 7.0 + 0.004;
-      float patchA = step(0.86, ph6) * smoothstep(0.12, 0.12 + aa6, pf6.x) * (1.0 - smoothstep(0.82, 0.82 + aa6, pf6.x)) * smoothstep(0.18, 0.18 + aa6, pf6.y) * (1.0 - smoothstep(0.9, 0.9 + aa6, pf6.y)) * detP;
-      c *= mix(1.0, 0.84 + 0.30 * hash12(pc6 + 1.7), patchA);
-      float crack = detR > 0.002 ? (1.0 - smoothstep(0.0, 0.025, abs(fbm(vWPos.xz * 0.45) - 0.5))) * step(0.55, vnoise(vWPos.xz * 0.12)) * detR : 0.0; /* [SR] retak & butir hanya dihitung bila terlihat */
-      c *= mix(0.965, 1.0 - 0.35 * crack, detR); /* [OPSI 1] mean-preserving fade: aspal tidak ikut memucat saat zoom out! */
-      float agg = detR > 0.002 ? vnoise(vWPos.xz * 9.0) : 0.5; c *= mix(1.0, 0.92 + 0.16 * agg, detR);
-      bh = (agg * 0.5 + vnoise(vWPos.xz * 3.0) * 0.4 - crack * 0.8) * detR; bk = 0.55 * detR; rv = 0.10 * (agg - 0.5) * detR;
+      float detW = 1.0 - smoothstep(0.35, 1.00, fwR), detP = 1.0 - smoothstep(1.4, 3.6, fwR);
+      if (detP > 0.01) {
+        vec2 pc6 = floor(vWPos.xz / 7.0); float ph6 = hash12(pc6); vec2 pf6 = fract(vWPos.xz / 7.0);
+        float aa6 = fwR / 7.0 + 0.004;
+        float patchA = step(0.86, ph6) * smoothstep(0.12, 0.12 + aa6, pf6.x) * (1.0 - smoothstep(0.82, 0.82 + aa6, pf6.x)) * smoothstep(0.18, 0.18 + aa6, pf6.y) * (1.0 - smoothstep(0.9, 0.9 + aa6, pf6.y)) * detP;
+        c *= mix(1.0, 0.84 + 0.30 * hash12(pc6 + 1.7), patchA);
+      }
+      if (detR > 0.002) {
+        float crack = (1.0 - smoothstep(0.0, 0.025, abs(vnoise(vWPos.xz * 0.45) - 0.5))) * step(0.55, _rdN) * detR;
+        float agg = vnoise(vWPos.xz * 9.0);
+        c *= mix(0.965, 1.0 - 0.35 * crack, detR) * mix(1.0, 0.92 + 0.16 * agg, detR);
+        bh = (agg * 0.5 + vnoise(vWPos.xz * 3.0) * 0.4 - crack * 0.8) * detR; bk = 0.55 * detR; rv = 0.10 * (agg - 0.5) * detR;
+      } else {
+        c *= 0.965;
+      }
       float dashFw = fwidth(al / 9.0), acFw = fwidth(ac);
-      if (isBus > 0.5) c = srgb(mix(vec3(0.42,0.24,0.22), vec3(0.50,0.30,0.27), fbm(vWPos.xz*0.1)));
+      if (isBus > 0.5) c = srgb(mix(vec3(0.42,0.24,0.22), vec3(0.50,0.30,0.27), _rdN));
       if (isFoot > 0.5) { vec2 tq = fract(vWPos.xz*1.1); float jt = min(min(tq.x,1.0-tq.x), min(tq.y,1.0-tq.y)); c = srgb(mix(vec3(0.64,0.60,0.54), vec3(0.72,0.68,0.60), vnoise(vWPos.xz*0.4))) * mix(0.95, 0.9 + 0.1*smoothstep(0.0,0.07,jt), detW); }
       else {
-        for (int k=0;k<8;k++){ if (float(k) >= nL) break; float cx = (float(k)+0.5)*lw; c *= 1.0 - 0.09*mix(0.30, 1.0-smoothstep(0.4,0.9,abs(abs(ac-cx)-0.75)), detW); } /* [T1] jalur roda memudar ke rata-rata, bukan hilang */
+        /* O(1) analytical wheel tracks & lane dividers (replaces two 8-iteration loops per road pixel!) */
+        float _lanePos = (fract(clamp(ac / lw, 0.0, nL - 1e-4)) - 0.5) * lw;
+        c *= 1.0 - 0.09 * mix(0.30, 1.0 - smoothstep(0.4, 0.9, abs(abs(_lanePos) - 0.75)), detW);
         float endF = smoothstep(4.0, 9.0, al) * smoothstep(4.0, 9.0, Lr - al);
         float dashFade = 1.0 - smoothstep(0.14, 0.36, dashFw);
         float dashPat = mix(0.42, 1.0 - smoothstep(0.42 - dashFw, 0.42 + dashFw, fract(al / 9.0)), dashFade);
         float mk = (1.0 - smoothstep(0.08, 0.15, abs(ac - 0.3))) + (1.0 - smoothstep(0.08, 0.15, abs(ac - (wR - 0.3))));
-        for (int k=1;k<8;k++){ if (float(k) >= nL) break; float x = float(k)*lw; float ln = 1.0 - smoothstep(0.06, 0.12, abs(ac - x));
-          float center = two > 0.5 && abs(x - wR*0.5) < 0.05 ? 1.0 : dashPat; mk = max(mk, ln*center); }
+        if (nL > 1.5) {
+          float _li = clamp(floor(ac / lw + 0.5), 1.0, nL - 1.0);
+          float _xL = _li * lw;
+          float _ln = 1.0 - smoothstep(0.06, 0.12, abs(ac - _xL));
+          float _ctr = two > 0.5 && abs(_xL - wR * 0.5) < 0.05 ? 1.0 : dashPat;
+          mk = max(mk, _ln * _ctr);
+        }
         mk *= endF * step(1.5, cls);
-        float zeb = 0.0; if (cls > 3.5 && isBus < 0.5 && noZeb < 0.5 && Lr > 40.0) { float zz = step(2.5, al) * step(al, 6.5) + step(Lr - 6.5, al) * step(al, Lr - 2.5); zeb = zz * smoothstep(0.42, 0.58, fract(ac/1.1)) * step(0.6, ac) * step(ac, wR - 0.6) * (1.0 - smoothstep(0.10, 0.28, acFw)); }
+        float zeb = 0.0; if (cls > 3.5 && isBus < 0.5 && noZeb < 0.5 && Lr > 40.0) { float zz = (noZebS < 0.5 ? step(2.5, al) * step(al, 6.5) : 0.0) + (noZebE < 0.5 ? step(Lr - 6.5, al) * step(al, Lr - 2.5) : 0.0); zeb = zz * smoothstep(0.42, 0.58, fract(ac/1.1)) * step(0.6, ac) * step(ac, wR - 0.6) * (1.0 - smoothstep(0.10, 0.28, acFw)); }
         mk = max(mk, zeb);
         mk *= 1.0 - smoothstep(0.06, 0.18, acFw); c = mix(c, srgb(vec3(0.88,0.87,0.82)), mk*0.85);
         /* kanstin hitam-putih Jakarta: box-filter mulus ke abu rata sebelum menembus batas Nyquist -> NOL kedip zoom out! */
@@ -355,9 +449,9 @@ const GROUND_FRAG = {
         isRoadF = 1.0;
       }
       wetMask = 1.0;`,
-  3: `float swFw = fwidth(vWPos.x) + fwidth(vWPos.z), swDet = 1.0 - smoothstep(0.22, 0.72, swFw);
+  3: `float swFw = fwidth(vWPos.x) + fwidth(vWPos.z), swDet = 1.0 - smoothstep(0.28, 0.92, swFw);
       vec2 tq = fract(vWPos.xz * 0.9); float jt = min(min(tq.x,1.0-tq.x), min(tq.y,1.0-tq.y)); float tid = hash12(floor(vWPos.xz * 0.9));
-      vec3 c = srgb(mix(vec3(0.55,0.53,0.49), vec3(0.64,0.62,0.57), vnoise(vWPos.xz*0.3))) * mix(0.96, 0.93 + 0.1*tid, swDet) * mix(0.92, 0.84 + 0.16*smoothstep(0.0,0.06,jt), swDet);
+      vec3 c = srgb(mix(vec3(0.53,0.54,0.55), vec3(0.63,0.64,0.64), vnoise(vWPos.xz*0.3))) * mix(0.96, 0.93 + 0.1*tid, swDet) * mix(0.92, 0.84 + 0.16*smoothstep(0.0,0.06,jt), swDet);
       float acSw = vUvW.y * vRoad.x;
       if (vRoad.x > 11.0 && vRoad.z > 3.5) {
         float dOuter = min(acSw, vRoad.x - acSw);
@@ -426,9 +520,15 @@ float wLawnWeight(float w, float h){ return w > 0.002 ? (w + h * 0.42) : 0.0; }
 uniform highp sampler2DArray uGndA; uniform highp sampler2DArray uGndD; uniform float uGndOn;
 float wLawnWeight(float w, float h){ return w > 0.002 ? (w + h * 0.42) : 0.0; }
 void gndS(float L, vec2 uv, out vec3 A, out vec3 D){
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
+  /* When mip footprints span multiple texels (default/overview zoom), 1-tap hardware mip filtering is visually identical at 50% bandwidth! */
+  if (max(abs(dx.x) + abs(dy.x), abs(dx.y) + abs(dy.y)) > 0.04) {
+    A = textureGrad(uGndA, vec3(uv, L), dx, dy).rgb;
+    D = textureGrad(uGndD, vec3(uv, L), dx, dy).rgb;
+    return;
+  }
   float k = vnoise(uv * 0.11 + L * 7.13) * 7.0, i = floor(k), f = fract(k);
   vec2 oA = fract(sin(vec2(3.1, 7.3) * (i + L * 5.0)) * 437.585), oB = fract(sin(vec2(3.1, 7.3) * (i + 1.0 + L * 5.0)) * 437.585);
-  vec2 dx = dFdx(uv), dy = dFdy(uv);
   vec3 a = textureGrad(uGndA, vec3(uv + oA, L), dx, dy).rgb, b = textureGrad(uGndA, vec3(uv + oB, L), dx, dy).rgb;
   float w = smoothstep(0.2, 0.8, f - 0.1 * dot(a - b, vec3(1.0)));
   A = mix(a, b, w);
@@ -437,15 +537,21 @@ void gndS(float L, vec2 uv, out vec3 A, out vec3 D){
 vec3 gndRatio(vec3 A, float L){ return clamp(A / max(textureLod(uGndA, vec3(0.5, 0.5, L), 9.0).rgb, vec3(1e-3)), vec3(0.35), vec3(2.4)); }
 `;
 const GROUND_TEX = ctx.CFG?.mobileShader ? {} : {
-  /* rumput taman: 2 varietas berpetak ±50 m + petak aus/injakan (fbm) memakai warna tekstur belang asli; tepi & bawah tajuk (soil) ikut */
-  1: `if (uGndOn > 0.001) { vec3 _c0 = c, _a0, _d0, _a1, _d1, _a2, _d2; float _bh0 = bh, _rv0 = rv; vec2 _tu = vWPos.xz / 2.4;
-        gndS(0.0, _tu, _a0, _d0); gndS(1.0, _tu * 0.93 + 0.41, _a1, _d1); gndS(2.0, _tu * 0.8 + 0.17, _a2, _d2);
-        float _gv = smoothstep(0.30, 0.70, fbm(vWPos.xz * 0.021 + 11.0)), _wn = clamp(smoothstep(0.60, 0.82, fbm(vWPos.xz * 0.045 + 4.0)) * 0.5 + soil * 0.35, 0.0, 0.8);
-        c *= mix(gndRatio(_a0, 0.0), gndRatio(_a1, 1.0), _gv);
-        c = mix(c, _a2 * 0.92, _wn);
-        vec3 _d = mix(mix(_d0, _d1, _gv), _d2, _wn); c *= mix(1.0, _d.b, 0.28);
+  /* rumput taman: 2 varietas berpetak ±50 m + petak aus/injakan memakai selektif branch- & distance-gated gndS (cuts 12 textureGrad -> 0 at overview, 2-4 close-up!) */
+  1: `float _gtFade1 = 1.0 - smoothstep(0.55, 1.35, max(fwidth(vWPos.x), fwidth(vWPos.z)));
+      if (uGndOn > 0.001 && _gtFade1 > 0.01) { vec3 _c0 = c; float _bh0 = bh, _rv0 = rv; vec2 _tu = vWPos.xz / 2.4;
+        float _gv = smoothstep(0.30, 0.70, vnoise(vWPos.xz * 0.021 + 11.0));
+        float _wn = clamp(smoothstep(0.60, 0.82, vnoise(vWPos.xz * 0.045 + 4.0)) * 0.5 + soil * 0.35, 0.0, 0.8);
+        vec3 _gR = vec3(1.0), _d = vec3(0.5, 0.55, 1.0);
+        if (_gv < 0.04) { vec3 _a0, _d0; gndS(0.0, _tu, _a0, _d0); _gR = gndRatio(_a0, 0.0); _d = _d0; }
+        else if (_gv > 0.96) { vec3 _a1, _d1; gndS(1.0, _tu * 0.93 + 0.41, _a1, _d1); _gR = gndRatio(_a1, 1.0); _d = _d1; }
+        else { vec3 _a0, _d0, _a1, _d1; gndS(0.0, _tu, _a0, _d0); gndS(1.0, _tu * 0.93 + 0.41, _a1, _d1); _gR = mix(gndRatio(_a0, 0.0), gndRatio(_a1, 1.0), _gv); _d = mix(_d0, _d1, _gv); }
+        c *= _gR;
+        if (_wn > 0.02) { vec3 _a2, _d2; gndS(2.0, _tu * 0.8 + 0.17, _a2, _d2); c = mix(c, _a2 * 0.92, _wn); _d = mix(_d, _d2, _wn); }
+        c *= mix(1.0, _d.b, 0.28);
         bh = mix(bh, _d.r * 1.4, 0.75); rv += (_d.g - 0.55) * 0.16;
-        c = mix(c, _c0, max(uCel, 1.0 - uGndOn)); bh = mix(_bh0, bh, uGndOn); rv = mix(_rv0, rv, uGndOn); }`,
+        float _gtK1 = uGndOn * _gtFade1;
+        c = mix(c, _c0, max(uCel, 1.0 - _gtK1)); bh = mix(_bh0, bh, _gtK1); rv = mix(_rv0, rv, _gtK1); }`,
   /* lapangan olahraga: pola pangkas & garis tetap, struktur rumput B */
   7: `if (uGndOn > 0.001) { vec3 _c0 = c, _a, _d; gndS(1.0, vWPos.xz / 2.0, _a, _d);
         c *= mix(vec3(1.0), gndRatio(_a, 1.0), 0.85); c *= mix(1.0, _d.b, 0.28); bh = mix(bh, _d.r, uGndOn); bk = mix(bk, 0.6, uGndOn); c = mix(c, _c0, max(uCel, 1.0 - uGndOn)); }`,
@@ -453,61 +559,71 @@ const GROUND_TEX = ctx.CFG?.mobileShader ? {} : {
   9: `if (uGndOn > 0.001) { vec3 _c0 = c, _a2, _d2, _a3, _d3; gndS(2.0, vWPos.xz / 2.2, _a2, _d2); gndS(3.0, vWPos.xz / 2.6 + 0.3, _a3, _d3);
         float _s = smoothstep(0.40, 0.70, fbm(vWPos.xz * 0.08 + 2.0)) * 0.6; vec3 _d = mix(_d2, _d3, _s);
         c = mix(c, mix(_a2, _a3, _s) * vec3(0.78, 0.82, 0.72), 0.65); c *= mix(1.0, _d.b, 0.28); bh = mix(bh, _d.r * 1.3, uGndOn); bk = mix(bk, 0.85, uGndOn); c = mix(c, _c0, max(uCel, 1.0 - uGndOn)); }`,
-  /* lahan dasar (landuse): ikat SEMUA 4 lapis CC0 ambientCG (Grass004, Grass001, Ground037, Ground054) secara selektif per bobot material! */
-  0: `if (uGndOn > 0.001) {
+  /* lahan dasar (landuse): selective distance- & weight-gated CC0 ambientCG splatting extended to diorama camera zoom (zero soil-tint on concrete!) */
+  0: `float _gtFade0 = 1.0 - smoothstep(0.55, 1.35, _fwP0);
+      if (uGndOn > 0.001 && _gtFade0 > 0.01) {
         vec3 _c0 = c; float _bh0 = bh, _rv0 = rv;
         vec3 _gRat = vec3(1.0), _sRat = vec3(1.0);
         float _gBh = bh, _gRv = 0.0, _sBh = bh, _sRv = 0.0;
-        if (wGrass > 0.02) {
-          vec3 _a0, _d0, _a1, _d1;
+        if (wGrass > 0.10) {
           vec2 _tu0 = vWPos.xz / 2.4;
-          gndS(0.0, _tu0, _a0, _d0); gndS(1.0, _tu0 * 0.93 + 0.41, _a1, _d1);
-          float _gv0 = smoothstep(0.30, 0.70, fbm(vWPos.xz * 0.021 + 11.0));
-          _gRat = mix(gndRatio(_a0, 0.0), gndRatio(_a1, 1.0), _gv0);
-          vec3 _dg = mix(_d0, _d1, _gv0);
-          _gRat *= mix(1.0, _dg.b, 0.28);
-          _gBh = _dg.r * 1.35; _gRv = (_dg.g - 0.55) * 0.16;
+          float _gv0 = smoothstep(0.30, 0.70, vnoise(vWPos.xz * 0.021 + 11.0));
+          vec3 _dg = vec3(0.5, 0.55, 1.0);
+          if (_gv0 < 0.06) { vec3 _a0, _d0; gndS(0.0, _tu0, _a0, _d0); _gRat = gndRatio(_a0, 0.0); _dg = _d0; }
+          else if (_gv0 > 0.94) { vec3 _a1, _d1; gndS(1.0, _tu0 * 0.93 + 0.41, _a1, _d1); _gRat = gndRatio(_a1, 1.0); _dg = _d1; }
+          else { vec3 _a0, _d0, _a1, _d1; gndS(0.0, _tu0, _a0, _d0); gndS(1.0, _tu0 * 0.93 + 0.41, _a1, _d1); _gRat = mix(gndRatio(_a0, 0.0), gndRatio(_a1, 1.0), _gv0); _dg = mix(_d0, _d1, _gv0); }
+          _gRat *= mix(1.0, _dg.b, 0.30);
+          _gBh = _dg.r * 1.40; _gRv = (_dg.g - 0.55) * 0.18;
         }
-        if (wSoil + wGravel > 0.02) {
-          vec3 _a2, _d2, _a3, _d3;
-          gndS(2.0, vWPos.xz / 2.3, _a2, _d2); gndS(3.0, vWPos.xz / 2.7 + 0.3, _a3, _d3);
+        if (wSoil + wGravel > 0.14) {
           float _sw = wGravel / max(wSoil + wGravel, 1e-4);
-          _sRat = mix(gndRatio(_a2, 2.0), gndRatio(_a3, 3.0), _sw);
-          vec3 _ds = mix(_d2, _d3, _sw);
-          _sRat *= mix(1.0, _ds.b, 0.28);
-          _sBh = _ds.r * 1.25; _sRv = (_ds.g - 0.55) * 0.14;
+          vec3 _aS, _dS;
+          float _sL = _sw > 0.5 ? 3.0 : 2.0;
+          gndS(_sL, vWPos.xz / (_sw > 0.5 ? 2.7 : 2.3), _aS, _dS);
+          vec3 _rawS = gndRatio(_aS, _sL);
+          float _lumS = dot(_rawS, vec3(0.2126, 0.7152, 0.0722));
+          _sRat = mix(_rawS, vec3(_lumS), _sw * 0.85) * mix(1.0, _dS.b, 0.28);
+          _sBh = _dS.r * 1.30; _sRv = (_dS.g - 0.55) * 0.16;
         }
         float _orgW = clamp(wGrass + wSoil + wGravel, 0.0, 1.0);
         vec3 _orgRat = mix(_sRat, _gRat, wGrass / max(_orgW, 1e-4));
         float _orgBh = mix(_sBh, _gBh, wGrass / max(_orgW, 1e-4));
         float _orgRv = mix(_sRv, _gRv, wGrass / max(_orgW, 1e-4));
-        vec3 _aH, _dH; gndS(3.0, vWPos.xz / 3.0, _aH, _dH);
-        float _hardLum = mix(1.0, dot(gndRatio(_aH, 3.0), vec3(0.2126, 0.7152, 0.0722)), 0.42);
-        c *= mix(_hardLum * vec3(1.0), _orgRat, _orgW);
-        bh = mix(bh, _orgBh, _orgW * 0.72);
+        float _gtK = uGndOn * _gtFade0;
+        c *= mix(vec3(1.0), _orgRat, _orgW);
+        bh = mix(bh, _orgBh, _orgW * 0.75);
         rv += _orgRv * _orgW;
-        c = mix(c, _c0, max(uCel, 1.0 - uGndOn)); bh = mix(_bh0, bh, uGndOn); rv = mix(_rv0, rv, uGndOn);
+        c = mix(c, _c0, max(uCel, 1.0 - _gtK)); bh = mix(_bh0, bh, _gtK); rv = mix(_rv0, rv, _gtK);
       }`,
 };
+/* Split heavy textured ground shaders (0, 1, 2, 3, 9) so Metal/ANGLE compiles fast, while unifying 8 tiny procedural kinds into 1 lightweight gndLite program! */
+const _GND_DEDICATED = new Set([0, 1, 2, 3, 9]);
+const _GND_LITE_KINDS = [4, 5, 6, 7, 8, 10, 11, 12];
+const _GND_LITE_BRANCHES = _GND_LITE_KINDS.map((k, idx) => {
+  const frag = (GROUND_FRAG[k] || '').replace(/\bvec3\s+c\s*=/, 'c =');
+  const cond = idx === 0 ? `if (uGndKind < ${k + 0.5})` : (idx === _GND_LITE_KINDS.length - 1 ? 'else' : `else if (uGndKind < ${k + 0.5})`);
+  return `${cond} {\n${frag}\n}`;
+}).join('\n');
 function groundMat(kind, extra = {}) {
   const po = GND_POFF[kind];
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0, ...(po ? { polygonOffset: true, polygonOffsetFactor: po[0], polygonOffsetUnits: po[1] } : {}), ...extra });
-  m.userData.uni = { uPlazaC: { value: new THREE.Vector2() } };
-  return patch(m, 'gnd' + kind, sh => {
+  const isDedicated = _GND_DEDICATED.has(kind);
+  const pKey = isDedicated ? ('gnd' + kind) : 'gndLite';
+  m.userData.uni = { uPlazaC: { value: new THREE.Vector2() }, uGndKind: { value: kind } };
+  return patch(m, pKey, sh => {
     hoverable(sh);
-    if (GROUND_TEX[kind] || kind === 0) sh.fragmentShader = rep(sh.fragmentShader, 'varying vec3 vWPos;\n', 'varying vec3 vWPos;\n' + GND_TEX_GLSL);
+    if (isDedicated && (GROUND_TEX[kind] || kind === 0)) sh.fragmentShader = rep(sh.fragmentShader, 'varying vec3 vWPos;\n', 'varying vec3 vWPos;\n' + GND_TEX_GLSL);
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
       attribute vec2 aUvW; attribute vec3 aRoad; attribute vec2 aRoad2; varying vec2 vUvW; varying vec3 vRoad; varying vec2 vRoad2;`);
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
       vUvW = aUvW; vRoad = aRoad; vRoad2 = aRoad2;`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
-      uniform vec2 uPlazaC; varying vec2 vUvW; varying vec3 vRoad; varying vec2 vRoad2;`);
+      uniform vec2 uPlazaC; uniform float uGndKind; varying vec2 vUvW; varying vec3 vRoad; varying vec2 vRoad2;`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
       float wetMask = 0.0; float isRoadF = 0.0; float isOrg = 0.0; float bh = 0.0, bk = 0.0, rv = 0.0; float lampK = 1.0;
-      ${GROUND_FRAG[kind]}
-      ${GROUND_TEX[kind] || ''}
+      ${isDedicated ? `${GROUND_FRAG[kind]}\n${GROUND_TEX[kind] || ''}` : `vec3 c = vec3(0.5);\n${_GND_LITE_BRANCHES}`}
       vec2 muv = mapUV(vWPos);
-      float gao = texture2D(uAOTex, muv).r;
+      float gao = sampleAO2D(muv);
       /* [TIME-OF-DAY GENANGAN / URBAN PUDDLES] Siklus kelembapan & genangan realistis Jakarta sepanjang hari (scrub-safe via uHour):
          - Subuh/Pagi (04:00-08:30): embun pagi & sisa genangan semalam memantulkan fajar
          - Siang (09:30-15:00): aspal kering hangat, hanya tepi got teduh sedikit lembap
@@ -516,16 +632,20 @@ function groundMat(kind, extra = {}) {
       float _todMorning = smoothstep(3.4, 5.4, uHour) * (1.0 - smoothstep(6.9, 9.4, uHour)) * 0.72;
       float _todSore    = smoothstep(15.2, 16.7, uHour) * (1.0 - smoothstep(18.5, 20.4, uHour)) * 0.86;
       float _todNight   = clamp(smoothstep(17.8, 20.0, uHour) + (1.0 - smoothstep(3.6, 5.8, uHour)), 0.0, 1.0) * 0.62;
-      float _todShade   = (1.0 - gao) * 0.16;
-      float _todAmt     = clamp(max(max(_todMorning, _todSore), _todNight) + _todShade, 0.0, 0.92);
-      float _pNoiseA    = fbm(vWPos.xz * 0.044 + vec2(3.1, 1.7));
-      float _pNoiseB    = vnoise(vWPos.xz * 0.19 - vec2(2.4, 5.1));
-      float _pBasin     = _pNoiseA * 0.78 + _pNoiseB * 0.22 + isRoadF * 0.10 + (1.0 - gao) * 0.08;
-      float puddle      = smoothstep(0.54, 0.65, _pBasin);
-      float _pRim       = smoothstep(0.47, 0.59, _pBasin) * _todAmt * wetMask * (1.0 - uCel);
-      float _pCore      = smoothstep(0.58, 0.66, _pBasin) * _todAmt * wetMask * (1.0 - uCel);
-      float localRain   = rainAt(vWPos.xz);
-      float _rainWet    = wetAt(vWPos.xz) * wetMask;
+      float _todBase    = max(max(_todMorning, _todSore), _todNight);
+      float _todShade   = (_todBase > 0.01 || uRainOn >= 0.005 || uWet >= 0.005) ? (1.0 - gao) * 0.16 : 0.0;
+      float _todAmt     = clamp(_todBase + _todShade, 0.0, 0.92);
+      float puddle = 0.0, _pRim = 0.0, _pCore = 0.0, localRain = 0.0, _rainWet = 0.0;
+      if (_todAmt > 0.02 || uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) {
+        float _pNoiseA    = vnoise(vWPos.xz * 0.044 + vec2(3.1, 1.7)) * 0.65 + vnoise(vWPos.xz * 0.091 + vec2(3.1, 1.7)) * 0.35;
+        float _pNoiseB    = vnoise(vWPos.xz * 0.19 - vec2(2.4, 5.1));
+        float _pBasin     = _pNoiseA * 0.78 + _pNoiseB * 0.22 + isRoadF * 0.10 + (1.0 - gao) * 0.08;
+        puddle            = smoothstep(0.54, 0.65, _pBasin);
+        _pRim             = smoothstep(0.47, 0.59, _pBasin) * _todAmt * wetMask * (1.0 - uCel);
+        _pCore            = smoothstep(0.58, 0.66, _pBasin) * _todAmt * wetMask * (1.0 - uCel);
+        localRain         = rainAt(vWPos.xz);
+        _rainWet          = wetAt(vWPos.xz) * wetMask;
+      }
       float wet         = clamp(max(_rainWet, _pRim * 0.56 + _pCore * 0.88), 0.0, 1.0);
       /* Rumput/hutan tidak membentuk cermin genangan plastik; hanya tanah gundul & perkerasan aspal/plaza yang menampung genangan! */
       float _puddleSheet = clamp(max(_pCore, _rainWet * puddle * mix(0.88, 0.56, 1.0 - isRoadF)), 0.0, 1.0) * (1.0 - isOrg * 0.88) * (1.0 - uCel);
@@ -540,39 +660,44 @@ function groundMat(kind, extra = {}) {
       roughnessFactor = mix(roughnessFactor, max(_pudR, isOrg * 0.48), _puddleSheet);`);
     /* Genangan & refleksi basah konservatif energi: bebas silau putih/perak saat hujan aktif, kilau hangat HANYA pasca-hujan cerah & riak PJU/lampu malam! */
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
-      float _ovG = max(uOvercast, overcastAt(vWPos.xz));
+      vec4 _wlG = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.02) ? sampleWeatherLUT(vWPos.xz) : vec4(0.0);
+      float _ovG = max(uOvercast, max(_wlG.a, uOvercast * 0.90));
       float _sunVisG = clamp(_sunTrans * (1.0 - clamp(localRain * 1.10, 0.0, 0.95)), 0.0, 1.0);
-      float _skyOccG = skyOccAt(vWPos.xz);
+      float _skyOccG = mix(1.0, 0.36, clamp(_ovG, 0.0, 1.0));
       float _postRainSun = wet * _sunVisG * (1.0 - uNight);
       reflectedLight.directSpecular *= mix(1.0, mix(0.18, 1.15, _postRainSun), wet) * mix(1.0, 0.52, uNight);
       reflectedLight.indirectSpecular *= mix(1.0, mix(0.76, 1.12, _postRainSun), wet * puddle) * mix(1.0, 0.88, uNight * wet);
-      vec3 _Np = normalize(normal);
-      float _svG = clamp(dot(dFdx(_Np), dFdx(_Np)) + dot(dFdy(_Np), dFdy(_Np)), 0.0, 0.5);
-      vec3 _Vp = normalize(vViewPosition);
-      float _ndVp = clamp(dot(_Np, _Vp), 0.0, 1.0);
-      float _pFres = clamp(0.025 + 0.975 * pow(1.0 - _ndVp, 4.4), 0.025, 0.90);
-      if (_puddleSheet > 0.01) {
-        #ifdef USE_FOG
-          float _pClSh = cloudShade(vWPos);
-        #else
-          float _pClSh = 0.0;
-        #endif
-        float _lowSunP = (1.0 - smoothstep(0.14, 0.55, uSunDir.y)) * smoothstep(0.01, 0.08, uSunDir.y) * (1.0 - uMoonK) * _sunVisG;
-        vec3 _pSky = mix(uSkyZenCol, uSkyHorCol, 0.45 + 0.40 * _pFres);
-        _pSky = mix(_pSky, mix(uSkyHorCol, uSunCol * 0.95, 0.48), _lowSunP * 0.65);
-        _pSky *= mix(1.0, 0.24, uNight) * _skyOccG * (1.0 - max(_pClSh * 0.55, _ovG * 0.48));
-        float _pOpen = mix(0.32, 1.0, gao);
-        reflectedLight.directDiffuse *= 1.0 - _puddleSheet * _pFres * 0.48;
-        reflectedLight.indirectSpecular += _pSky * _pFres * _puddleSheet * _pOpen * (0.20 + 0.16 * isRoadF) * (1.0 - localRain * 0.22);
-      }
-      if ((_postRainSun > 0.02 || (_puddleSheet > 0.02 && uNight < 0.85)) && _sunVisG > 0.06) {
-        vec3 _Lp = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-        vec3 _Hp = normalize(_Vp + _Lp);
-        float _effG = mix(38.0, 92.0, _puddleSheet) / (1.0 + 48.0 * _svG * 2.4), _gainG = (_effG + 2.0) / (mix(40.0, 94.0, _puddleSheet));
-        float _shGlint = pow(max(dot(_Np, _Hp), 0.0), _effG) * _gainG * (0.35 + 0.65 * max(puddle, _puddleSheet));
-        float _shSunV = _stylSh * _sunVisG;
-        float _glintAmt = max(_postRainSun * isRoadF, _puddleSheet * _sunVisG * (1.0 - uNight));
-        reflectedLight.directSpecular += uSunCol * (_shGlint * 0.64 + _pFres * 0.12 * _puddleSheet) * _glintAmt * _shSunV;
+      bool _needPudSpec = _puddleSheet > 0.01 || ((_postRainSun > 0.02 || (_puddleSheet > 0.02 && uNight < 0.85)) && _sunVisG > 0.06);
+      if (_needPudSpec) {
+        vec3 _Np = normalize(normal);
+        vec3 _Vp = normalize(vViewPosition);
+        float _ndVp = clamp(dot(_Np, _Vp), 0.0, 1.0);
+        float _1v = 1.0 - _ndVp, _1v2 = _1v * _1v;
+        float _pFres = clamp(0.025 + 0.975 * (_1v2 * _1v2 * sqrt(_1v)), 0.025, 0.90);
+        if (_puddleSheet > 0.01) {
+          #ifdef USE_FOG
+            float _pClSh = cloudShade(vWPos);
+          #else
+            float _pClSh = 0.0;
+          #endif
+          float _lowSunP = (1.0 - smoothstep(0.14, 0.55, uSunDir.y)) * smoothstep(0.01, 0.08, uSunDir.y) * (1.0 - uMoonK) * _sunVisG;
+          vec3 _pSky = mix(uSkyZenCol, uSkyHorCol, 0.45 + 0.40 * _pFres);
+          _pSky = mix(_pSky, mix(uSkyHorCol, uSunCol * 0.95, 0.48), _lowSunP * 0.65);
+          _pSky *= mix(1.0, 0.24, uNight) * _skyOccG * (1.0 - max(_pClSh * 0.55, _ovG * 0.48));
+          float _pOpen = mix(0.32, 1.0, gao);
+          reflectedLight.directDiffuse *= 1.0 - _puddleSheet * _pFres * 0.48;
+          reflectedLight.indirectSpecular += _pSky * _pFres * _puddleSheet * _pOpen * (0.20 + 0.16 * isRoadF) * (1.0 - localRain * 0.22);
+        }
+        if ((_postRainSun > 0.02 || (_puddleSheet > 0.02 && uNight < 0.85)) && _sunVisG > 0.06) {
+          float _svG = clamp(dot(dFdx(_Np), dFdx(_Np)) + dot(dFdy(_Np), dFdy(_Np)), 0.0, 0.5);
+          vec3 _Lp = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+          vec3 _Hp = normalize(_Vp + _Lp);
+          float _effG = mix(38.0, 92.0, _puddleSheet) / (1.0 + 48.0 * _svG * 2.4), _gainG = (_effG + 2.0) / (mix(40.0, 94.0, _puddleSheet));
+          float _shGlint = pow(max(dot(_Np, _Hp), 0.0), _effG) * _gainG * (0.35 + 0.65 * max(puddle, _puddleSheet));
+          float _shSunV = _stylSh * _sunVisG;
+          float _glintAmt = max(_postRainSun * isRoadF, _puddleSheet * _sunVisG * (1.0 - uNight));
+          reflectedLight.directSpecular += uSunCol * (_shGlint * 0.64 + _pFres * 0.12 * _puddleSheet) * _glintAmt * _shSunV;
+        }
       }
       float _duskLampW = max(uNight, _ovG * smoothstep(15.8, 17.8, uHour) * 0.42);
       if ((wet + _puddleSheet) * _duskLampW > 0.01) {
@@ -586,7 +711,11 @@ function groundMat(kind, extra = {}) {
         reflectedLight.indirectSpecular += (vec3(1.0, 0.74, 0.40) * rs * 0.52 + _neonC * _nStreak * 0.34 * isRoadF) * _nwK * _duskLampW;
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      float bfade = 1.0 - smoothstep(0.03, 0.22, max(fwidth(vWPos.x), fwidth(vWPos.z))); vec2 dBh = clamp(vec2(dFdx(bh), dFdy(bh)), vec2(-0.35), vec2(0.35)); vec3 _bN = bumpN(-vViewPosition, normal, dBh * bk * bfade * (1.0 - max(wet * 0.55, _puddleSheet * 0.90) * (1.0 - isOrg * 0.75)) * (1.0 - uCel * 0.90), faceDirection); if (bk > 0.0) normal = _bN;
+      float bfade = 1.0 - smoothstep(0.03, 0.22, max(fwidth(vWPos.x), fwidth(vWPos.z)));
+      if (bk > 0.001 && bfade > 0.01) {
+        vec2 dBh = clamp(vec2(dFdx(bh), dFdy(bh)), vec2(-0.35), vec2(0.35));
+        normal = bumpN(-vViewPosition, normal, dBh * bk * bfade * (1.0 - max(wet * 0.55, _puddleSheet * 0.90) * (1.0 - isOrg * 0.75)) * (1.0 - uCel * 0.90), faceDirection);
+      }
       if ((_puddleSheet > 0.02 || (localRain > 0.06 && wet > 0.15)) && isOrg < 0.5 && bfade > 0.02) {
         float _pRip = (sin(vWPos.x * 1.8 + uTime * 1.6) * cos(vWPos.z * 1.7 - uTime * 1.3)) * 0.014 * _puddleSheet;
         float _drpX = 0.0, _drpZ = 0.0;
@@ -603,7 +732,7 @@ function groundMat(kind, extra = {}) {
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       // [MALAM STAGED PJU] Genangan cahaya PJU di aspal & trotoar tersinkron sirkit feeder + pemanasan lampu sodium (scrub-safe via uHour)!
-      {
+      if (uNight > 0.005 || uHour > 17.4 || uHour < 6.5) {
         float _gTier = vRoad.x >= 10.5 ? 0.0 : (vRoad.x >= 5.5 || isRoadF > 0.5 ? 0.5 : 1.0);
         vec2 _pjuG = pjuCircuitState(vWPos.xz, uHour, _gTier);
         if (_pjuG.x > 0.005) {
@@ -620,7 +749,7 @@ function groundMat(kind, extra = {}) {
   });
 }
 const fillAttr = (g, name, size, val) => { const n = g.attributes.position.count, a = new Float32Array(n * size); for (let i = 0; i < n; i++) a.set(val, i * size); g.setAttribute(name, new THREE.BufferAttribute(a, size)); };
-const groundAttrs = (g, id = -1, wType = 0, wExtra = 0) => { fillAttr(g, 'aUvW', 2, [0, 0]); fillAttr(g, 'aRoad', 3, [1, 1, wType]); fillAttr(g, 'aRoad2', 2, [0, wExtra]); setMeta(g, id); return g; };
+const groundAttrs = (g, id = -1, wType = 0, wExtra = 0) => { fillAttr(g, 'aUvW', 2, [0, 0]); fillAttr(g, 'aRoad', 3, [1, 1, wType]); fillAttr(g, 'aRoad2', 2, [0, wExtra]); return g; };
 function flatPoly(rings, y, id, wType = 0, wExtra = 0) {
   const sh = new THREE.Shape(rings[0].map(p => new THREE.Vector2(p[0], -p[1])));
   rings.slice(1).forEach(h => sh.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], -p[1])))));
@@ -716,21 +845,19 @@ function subdividedFlatPoly(rings, yOff, id, wType = 0, wExtra = 0) {
 // pita jalan: y bisa naik (jembatan) dengan ramp mulus, lebar kontinu wfn(s), & normal miter nOvr di simpul sambungan!
 function ribbon(pl, w, y, road, road2, id, yfn, wfn, nOvr) {
   const N = nOvr || pl.normals(), pts = pl.p, cs = pl.c, np = pts.length, nv = np * 2, nSeg = Math.max(0, np - 1);
-  const P = new Float32Array(nv * 3), UV = new Float32Array(nv * 2), RD = new Float32Array(nv * 3), R2 = new Float32Array(nv * 2), M = new Float32Array(nv * 4);
+  const P = new Float32Array(nv * 3), UV = new Float32Array(nv * 2), RD = new Float32Array(nv * 3), R2 = new Float32Array(nv * 2);
   const idx = nv > 65535 ? new Uint32Array(nSeg * 6) : new Uint16Array(nSeg * 6);
   const r1 = road[1], r2 = road[2], r20 = road2[0], r21 = road2[1];
   for (let i = 0; i < np; i++) {
     const p = pts[i], n = N[i], ci = cs[i], wi = wfn ? wfn(ci) : w, hw = wi * 0.5, yy = yfn ? yfn(ci) : y;
     const ox = n[0] * hw, oz = n[1] * hw;
-    const p6 = i * 6, u4 = i * 4, m8 = i * 8;
+    const p6 = i * 6, u4 = i * 4;
     P[p6] = p[0] + ox; P[p6 + 1] = yy; P[p6 + 2] = p[1] + oz;
     P[p6 + 3] = p[0] - ox; P[p6 + 4] = yy; P[p6 + 5] = p[1] - oz;
     UV[u4] = ci; UV[u4 + 1] = 1; UV[u4 + 2] = ci; UV[u4 + 3] = 0;
     RD[p6] = wi; RD[p6 + 1] = r1; RD[p6 + 2] = r2;
     RD[p6 + 3] = wi; RD[p6 + 4] = r1; RD[p6 + 5] = r2;
     R2[u4] = r20; R2[u4 + 1] = r21; R2[u4 + 2] = r20; R2[u4 + 3] = r21;
-    M[m8] = id; M[m8 + 1] = 0; M[m8 + 2] = -1; M[m8 + 3] = 0;
-    M[m8 + 4] = id; M[m8 + 5] = 0; M[m8 + 6] = -1; M[m8 + 7] = 0;
     if (i) {
       const a = (i - 1) * 2, io = (i - 1) * 6;
       idx[io] = a; idx[io + 1] = a + 2; idx[io + 2] = a + 1;
@@ -749,17 +876,26 @@ function ribbon(pl, w, y, road, road2, id, yfn, wfn, nOvr) {
   g.setAttribute('aUvW', new THREE.BufferAttribute(UV, 2));
   g.setAttribute('aRoad', new THREE.BufferAttribute(RD, 3));
   g.setAttribute('aRoad2', new THREE.BufferAttribute(R2, 2));
-  g.setAttribute('aMeta', new THREE.BufferAttribute(M, 4));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   const nn = new Float32Array(P.length); for (let i = 1; i < nn.length; i += 3) nn[i] = 1;
   g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
   return g;
 }
-/* pengelompokan per chunk spasial: culling frustum + raycast lebih murah */
+/* pengelompokan per chunk spasial: CH=420m untuk bangunan streaming, GND_CH=840m untuk permukaan tanah/air (4x lebih sedikit draw calls!) */
 const CH = 420, chunkKey = (x, z) => Math.floor((x - SX0) / CH) + ',' + Math.floor((z - SZ0) / CH);
+const GND_CH = 840, gndChunkKey = (x, z) => Math.floor((x - SX0) / GND_CH) + ',' + Math.floor((z - SZ0) / GND_CH);
+const GND_LITE_CH = 1680, gndLiteChunkKey = (x, z) => Math.floor((x - SX0) / GND_LITE_CH) + ',' + Math.floor((z - SZ0) / GND_LITE_CH);
+/* Hardware Early-Z front-to-back opaque ordering: buildings(0) -> roads/rails/zebra(1) -> parks/areas/water(2) -> base terrain gnd0(3)! */
+const _gndRenderOrder = (mat) => {
+  const gk = mat?.userData?.uni?.uGndKind?.value;
+  if (gk === 0 || gk === 6) return 3;
+  if (gk === 2 || gk === 4 || gk === 10 || gk === 11 || gk === 12) return 1;
+  if (gk !== undefined || mat?.userData?.patchKey?.startsWith('water') || mat?.customProgramCacheKey?.()?.startsWith('water')) return 2;
+  return 0;
+};
 class Buckets { constructor() { this.m = new Map(); } add(k, g) { if (!this.m.has(k)) this.m.set(k, []); this.m.get(k).push(g); }
-  flush(mat, opts = {}) { const out = []; const keepPick = !!opts.keepForPicking && !ctx.CFG?.mobileLite; for (const [k, gs] of this.m) { const g = mergeGeometries(gs); if (!g) continue; ctx.sanitizeGeometry(g); g.computeBoundingSphere(); attachCpuDropOnUpload(g, keepPick); const m = new THREE.Mesh(g, mat);
-    m.receiveShadow = opts.receive !== false; m.castShadow = !!opts.cast; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); out.push(m); for (let i = 0; i < gs.length; i++) gs[i].dispose(); gs.length = 0; } this.m.clear(); return out; } }
+  flush(mat, opts = {}) { const out = []; const isBld = !!mat?.customProgramCacheKey?.()?.includes('bld'); const rOrd = opts.renderOrder ?? _gndRenderOrder(mat); for (const [k, gs] of this.m) { const g = mergeGeometries(gs); if (!g) continue; ctx.sanitizeGeometry(g); quantizeMobileGeometry(g, { dropMeta: !isBld }); g.computeBoundingSphere(); attachCpuDropOnUpload(g, false); const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = opts.receive !== false; m.castShadow = !!opts.cast; if (rOrd) m.renderOrder = rOrd; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); out.push(m); for (let i = 0; i < gs.length; i++) gs[i].dispose(); gs.length = 0; } this.m.clear(); return out; } }
 
 /* ================================================================
    MEMBANGUN DUNIA DARI DATA
@@ -780,7 +916,7 @@ const slabDepth = 26;
   openBoxG.setAttribute('position', new THREE.Float32BufferAttribute(fP, 3));
   openBoxG.setAttribute('normal', new THREE.Float32BufferAttribute(fN, 3));
   const box = new THREE.Mesh(groundAttrs(openBoxG), groundMat(6));
-  box.position.set((SX0 + SX1) / 2, -slabDepth / 2 - 1.2, (SZ0 + SZ1) / 2); box.receiveShadow = true; scene.add(box);
+  box.position.set((SX0 + SX1) / 2, -slabDepth / 2 - 1.2, (SZ0 + SZ1) / 2); box.receiveShadow = true; box.renderOrder = 3; box.userData.noCold = true; box.matrixAutoUpdate = false; box.updateMatrix(); scene.add(box);
   REFL_HIDE.push(box);
   /* Potongan lubang fisik nyata di bidang tanah y=0 tepat di mulut timur & barat Underpass Tomang (aman di main pass, GTAO, depthCopy, shadow & TAA!) */
   const mkTrenchHole = (cx, cz, ux, uz, hl, hw) => {
@@ -801,7 +937,11 @@ const slabDepth = 26;
   /* Potongan lubang fisik nyata di mulut barat (depan Discovery SCBD / Equity) & timur (depan Capital Res / Electronic City) Underpass SCBD! */
   const scbdUpHoleWest = mkTrenchHole(-2109.0, 4664.8, 1.0, 0.0, 38.0, 3.65);
   const scbdUpHoleEast = mkTrenchHole(-1803.5, 4664.7, 0.99987, 0.01596, 42.0, 3.55);
-  const underpassHoles = [upHoleEast, upHoleWest, scbdUpHoleWest, scbdUpHoleEast];
+  /* Potongan lubang fisik nyata di 3 bukaan Underpass Tanah Abang (Jl. KH Mas Mansyur / Jl. Fachrudin: North Ramp z=286..354, Mid Open Cut z=398..498 di bawah JMTA, South Ramp z=538..606 tepat hingga mulut keluar aspal tanpa void!) */
+  const taUpHoleNorth = mkTrenchHole(-1316.7, 320.0,  0.0290, 0.9996, 34.0, 7.35);
+  const taUpHoleMid   = mkTrenchHole(-1324.0, 448.0, -0.1025, 0.9947, 50.0, 7.35);
+  const taUpHoleSouth = mkTrenchHole(-1339.58, 572.0, -0.1533, 0.9882, 34.0, 7.38);
+  const underpassHoles = [upHoleEast, upHoleWest, scbdUpHoleWest, scbdUpHoleEast, taUpHoleNorth, taUpHoleMid, taUpHoleSouth];
   const holeBounds = underpassHoles.map(pts => {
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (const [px, pz] of pts) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
@@ -827,13 +967,13 @@ const slabDepth = 26;
       if (hasCarve) break;
     }
     return mLite
-      ? (hasCarve ? 48 : (hasRelief ? 16 : 8))
-      : (hasCarve ? 64 : (hasRelief ? 32 : 16));
+      ? (hasCarve ? 56 : (hasRelief ? 20 : 10))
+      : (hasCarve ? 72 : (hasRelief ? 32 : 16));
   };
-  for (let x0 = SX0; x0 < SX1; x0 += CH) {
-    const x1 = Math.min(SX1, x0 + CH);
-    for (let z0 = SZ0; z0 < SZ1; z0 += CH) {
-      const z1 = Math.min(SZ1, z0 + CH);
+  for (let x0 = SX0; x0 < SX1; x0 += GND_CH) {
+    const x1 = Math.min(SX1, x0 + GND_CH);
+    for (let z0 = SZ0; z0 < SZ1; z0 += GND_CH) {
+      const z1 = Math.min(SZ1, z0 + GND_CH);
       const hitHoles = [];
       for (let hi = 0; hi < holeBounds.length; hi++) {
         const hb = holeBounds[hi];
@@ -842,9 +982,10 @@ const slabDepth = 26;
       if (hitHoles.length) {
         const chunkOuter = [[x0, z0], [x0, z1], [x1, z1], [x1, z0]];
         const gHole = flatPoly([chunkOuter, ...hitHoles], 0, -1);
+        quantizeMobileGeometry(gHole, { dropMeta: true });
         attachCpuDropOnUpload(gHole, false);
         const m = new THREE.Mesh(gHole, baseGroundMat);
-        m.receiveShadow = true; m.castShadow = false; m.frustumCulled = true;
+        m.receiveShadow = true; m.castShadow = false; m.frustumCulled = true; m.renderOrder = 3; m.userData.noCold = true; m.matrixAutoUpdate = false; m.updateMatrix();
         scene.add(m);
         continue;
       }
@@ -880,10 +1021,11 @@ const slabDepth = 26;
       g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
       g.setIndex(idx);
       groundAttrs(g, -1);
+      quantizeMobileGeometry(g, { dropMeta: true });
       g.computeBoundingSphere();
       attachCpuDropOnUpload(g, false);
       const m = new THREE.Mesh(g, baseGroundMat);
-      m.receiveShadow = true; m.castShadow = false; m.frustumCulled = true;
+      m.receiveShadow = true; m.castShadow = false; m.frustumCulled = true; m.renderOrder = 3; m.userData.noCold = true; m.matrixAutoUpdate = false; m.updateMatrix();
       scene.add(m);
     }
   }
@@ -1147,7 +1289,8 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     const hitW = _wSegs.some(w => !(w[2] < x0 || x1 < w[0] || w[3] < z0 || z1 < w[1]) && w[4].some(([px, pz]) => px >= x0 && px <= x1 && pz >= z0 && pz <= z1 && inRing(px, pz, rg)));
     const inPark = _pkBoxes.some(p => p.A > A * 1.4 && c[0] > p.x0 && c[0] < p.x1 && c[1] > p.z0 && c[1] < p.z1 && inRing(c[0], c[1], p.ring));
     const isFount = /air mancur|fountain|kolam renang|pool/i.test(nm) || r.id === 'w48128485' || r.id === 'w748910299' || r.id === 'w256807121' || r.id === 'w119773144' || (comp > 0.94 && A < 5500) || (A < 850 && comp > 0.62 && !hitW);
-    const isSitu = /situ/i.test(nm);
+    const isIstiqlalPond = r.id === 'w692558957';
+    const isSitu = /situ/i.test(nm) || isIstiqlalPond;
     const isWaduk = !isSitu && !isFount && (/waduk|danau/i.test(nm) || (A >= 5500 && comp >= 0.18));
     const isRiv = !isWaduk && !isSitu && !isFount && (comp < 0.22 || (hitW && comp < 0.38));
     const wType = isRiv ? 0 : isWaduk ? 1 : isFount ? 3 : (inPark || isSitu || A >= 1400 ? 2 : 3);
@@ -1164,9 +1307,14 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     let lv = 0; while (used.has(lv)) lv++;
     a.layer = Math.min(lv, 4);
     const id = addFeat('a', a.r, a.c, 4);
-    const wy = terrain.getWaterY(a.wType, a.layer, false);
-    (B.wa ||= new Buckets()).add(chunkKey(...a.rings[0][0]), flatPoly(a.rings, wy, id, a.wType, 0));
+    /* Kolam Air Mancur Masjid Istiqlal (w692558957): permukaan air +0.06 m di atas ground 0.0 m & -0.22 m di bawah coping +0.28 m
+       -> 100% penuh dari bibir ke bibir tanpa lengkung tepi barat kering akibat lereng ukiran terrainDem! */
+    const wy = a.r.id === 'w692558957'
+      ? (terrain.mode === 'flat' ? 0.18 : 0.06)
+      : terrain.getWaterY(a.wType, a.layer, false);
+    (B.wa ||= new Buckets()).add(gndChunkKey(...a.rings[0][0]), flatPoly(a.rings, wy, id, a.wType, 0));
     if (a.r.id === 'w1155592733') a.rings.idSkip = 1;
+    if (a.r.id === 'w692558957') a.rings.customCoping = 1;
     WATERP.push(a.rings); NON_GREEN.push(a.rings);
   }
   for (const r of REC.a) {
@@ -1180,12 +1328,33 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     const areaGeo = (terrain.mode !== 'flat' && (k === 1 || k === 9 || k === 7))
       ? subdividedFlatPoly(rings, y, id)
       : flatPoly(rings, y, id);
-    (B[k + '|' + (ADLV.get(r) || 0)] ||= new Buckets()).add(chunkKey(...rings[0][0]), areaGeo); /* satu material per lapisan sarang */
+    const isDedicatedGnd = k === 0 || k === 1 || k === 2 || k === 9;
+    const areaChunkKey = isDedicatedGnd ? gndChunkKey(...rings[0][0]) : gndLiteChunkKey(...rings[0][0]);
+    const matLv = Math.min(ADLV.get(r) || 0, 1);
+    (B[k + '|' + matLv] ||= new Buckets()).add(areaChunkKey, areaGeo); /* fisik Y sudah dipisah 18mm per level -> cukup 2 pita polygonOffset */
     if (k === 1 || k === 9) GREEN.push(rings); else NON_GREEN.push(rings);
   }
   /* hamparan rumput hijau terawat Kompleks Istana Kepresidenan (6,8 ha) + Kompleks Mahkamah Agung RI di timurnya */
-  { const ir = orient([ISTANA_BOUND]); (B[1] ||= new Buckets()).add(chunkKey(-367, -1550), subdividedFlatPoly(ir, 0.040, -1)); GREEN.push(ir); }
-  { const mr = orient([MA_BOUND]); (B[1] ||= new Buckets()).add(chunkKey(-116, -1490), subdividedFlatPoly(mr, 0.040, -1)); GREEN.push(mr); }
+  { const ir = orient([ISTANA_BOUND]); (B[1] ||= new Buckets()).add(gndChunkKey(-367, -1550), subdividedFlatPoly(ir, 0.040, -1)); GREEN.push(ir); }
+  { const mr = orient([MA_BOUND]); (B[1] ||= new Buckets()).add(gndChunkKey(-116, -1490), subdividedFlatPoly(mr, 0.040, -1)); GREEN.push(mr); }
+  /* Taman Kolam Air Mancur Masjid Istiqlal (sekeliling w692558957 antara viaduk KRL, Jl. Inspeksi Kereta, Jl. Perwira, Jl. Al Ikhlas, & Kali Ciliwung):
+     poligon rumput berlubang tepat di kolam w692558957 -> mengganti pelat beton abu gelap & bercak barat laut dengan lanskap hijau alami 1:1 Satelit Google Maps! */
+  {
+    const wPond = REC.a.find(a => a.id === 'w692558957');
+    if (wPond && wPond.r?.[0]) {
+      const pondOuter = orient(wPond.r.map(pts2))[0];
+      const pondHoleCW = pondOuter.slice().reverse();
+      const parkOuter = orient([[
+        [258.0, -1245.0], [278.0, -1220.0], [306.0, -1220.0], [362.0, -1248.5],
+        [393.5, -1264.5], [402.0, -1281.0], [401.5, -1316.0], [386.5, -1331.5],
+        [347.5, -1351.0], [312.5, -1366.0], [279.0, -1374.5], [262.0, -1342.0],
+        [256.5, -1288.0],
+      ]])[0];
+      const rings = [parkOuter, pondHoleCW];
+      (B[1] ||= new Buckets()).add(gndChunkKey(337, -1298), subdividedFlatPoly(rings, 0.044, -1));
+      GREEN.push(rings);
+    }
+  }
   /* Ruang Hijau Terverifikasi Google Maps Satellite z19 (Koridor Tanjung Duren Selatan / Kali Grogol):
      HANYA 3 kantong hijau asli (NOL berm rumput palsu antara Tol & Jl. Arjuna, NOL lapangan rumput palsu di atas rumah/yard Adimix/parkir Pupuk Indonesia!):
      1) Rimbunan pohon sudut SW kompleks 5-bay Tanjung Duren Selatan (barat Jl. Tanjung Duren Timur III)
@@ -1195,7 +1364,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     const putGreen = (poly, y = 0.052) => {
       const rg = orient([poly]);
       const g = Math.abs(areaR(rg[0])) > 900 ? subdividedFlatPoly(rg, y, -1) : flatPoly(rg, y, -1);
-      (B[1] ||= new Buckets()).add(chunkKey(poly[0][0], poly[0][1]), g);
+      (B[1] ||= new Buckets()).add(gndChunkKey(poly[0][0], poly[0][1]), g);
       GREEN.push(rg);
     };
     /* 1) Grove pohon padat sudut barat-daya kompleks 5-bay (x=-4168..-4098, z=-30..+24) */
@@ -1219,7 +1388,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
       const aRd = g.attributes.aRoad, aRd2 = g.attributes.aRoad2;
       if (aRd) for (let i = 0; i < aRd.count; i++) aRd.setXYZ(i, 24, 1, 0);
       if (aRd2) for (let i = 0; i < aRd2.count; i++) aRd2.setXY(i, 100, 1);
-      urbanLotB.add(chunkKey(poly[0][0], poly[0][1]), g);
+      urbanLotB.add(gndChunkKey(poly[0][0], poly[0][1]), g);
       NON_GREEN.push(rg);
     };
     // Zona A — Tanjung Duren Selatan (barat Jl. Way Besay & kampung padat timur Gg. H. Sanip / Gg. Bacang, bebas grove & Pengairan Tennis Courts!)

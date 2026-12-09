@@ -768,6 +768,7 @@ export function initSpbuPertaminaSim(ctx) {
     { id: 'w761787462', name: 'SPBU Pertamina Permata Hijau',                 brand: 'pertamina', store: 'indomaret',    mush: true, dome: false, rest: true, ev: false, busy: 1.15 },
     { id: 'w760615924', name: 'SPBU Pertamina Kuningan Rasuna Said',          brand: 'pertamina', store: 'familymart',   mush: true, dome: true,  rest: true, ev: true,  busy: 1.35 },
     { id: 'w487578120', name: 'SPBU Pertamina Mampang Prapatan',              brand: 'pertamina', store: 'bright',       mush: true, dome: false, rest: true, ev: false, busy: 1.20 },
+    { id: 'w761841671', name: 'SPBU Pertamina COCO 31.102.02 Abdul Muis',     brand: 'pertamina', store: 'bright',       mush: true, dome: false, rest: true, ev: true,  busy: 1.35 },
 
     /* Shell (10 Real OSM Sites — Yellow-Red Pectin Canopy + Shell Select / Deli2Go / KFC!) */
     { id: 'w1319706058', name: 'SPBU Shell Kyai Tapa-1',          brand: 'shell', store: 'shell_select', mush: true, dome: false, rest: true, ev: false, busy: 1.30 },

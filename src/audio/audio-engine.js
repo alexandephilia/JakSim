@@ -293,7 +293,7 @@ export function initAudio(ctx) {
         };
 
         const buses = { dryBus, reverbSend, earlySend: null, catGains };
-        const _audioMemMB = ctx.CFG?.mobileUltra ? 12 : (ctx.CFG?.mobileLite ? 20 : 48);
+        const _audioMemMB = ctx.CFG?.mobileUltra ? 14 : (ctx.CFG?.mobileLite ? 24 : 76);
         const _audioConc = ctx.CFG?.mobileLite ? 2 : 3;
         sampleBank = createSampleBank(localAc, { memoryBudgetMB: _audioMemMB, concurrency: _audioConc });
         ambience = await createAmbienceLayers(localAc, buses, director, sampleBank);

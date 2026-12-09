@@ -17,7 +17,7 @@
  *  - PROPOSED: Collision-checked urban fabric infill strictly inside unmapped roof gaps (0 m road/building overlap).
  */
 
-export const KM_TD_BOUNDS = {
+const KM_TD_BOUNDS = {
   x0: -4450,
   x1: -3615,
   z0: -360,
@@ -25,7 +25,7 @@ export const KM_TD_BOUNDS = {
 };
 
 /** Approximate Tol Jakarta-Tangerang centerline Z across West Jakarta (VERIFIED OSM). */
-export function tolMerakCenterZ(x) {
+function tolMerakCenterZ(x) {
   if (x <= -3976) {
     return 41 + ((x + 3976) * (163 - 41)) / (-4450 + 3976);
   }
@@ -33,7 +33,7 @@ export function tolMerakCenterZ(x) {
 }
 
 /** Deterministic FNV-1a 32-bit hash -> [0, 1) (ZERO Math.random()). */
-export function kmTdHash(str) {
+function kmTdHash(str) {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);

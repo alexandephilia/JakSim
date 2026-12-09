@@ -1240,7 +1240,14 @@ export function putRecessedFacadeRing(LMK, LK, mats, ring, cx, cz, y0, y1, fid, 
   const wallMat = mats.wall, glassMat = mats.glass, slabMat = mats.slab || wallMat;
   const trimMat = mats.trim || slabMat, railMat = mats.rail || mats.dark || trimMat, frameMat = mats.winFrame || trimMat;
 
-  const rGlass = safeInset(ring, recess);
+  let rGlass = safeInset(ring, recess);
+  if (!rGlass) rGlass = safeInset(ring, Math.min(0.45, recess * 0.5));
+  if (!rGlass) {
+    let sx = 0, sz = 0;
+    for (const p of ring) { sx += p[0]; sz += p[1]; }
+    const mx = sx / ring.length, mz = sz / ring.length;
+    rGlass = ring.map(([x, z]) => [mx + (x - mx) * 0.92, mz + (z - mz) * 0.92]);
+  }
   LMK.put(glassMat, ext([rGlass], y0, y1), fid);
 
   const rEyebrow = eyebrowEvery > 0 ? offR(ring, eyebrowOut) : null;
@@ -2400,3 +2407,34 @@ export function buildOpenPergolaCrown(LMK, LK, fr, spec, mats, fid = -1) {
 }
 
 
+/**
+ * Open Javanese joglo gazebo (pendopo kecil) for resort decks and hotel gardens: stone plinth with steps,
+ * four outer teak posts on umpak bases, four taller soko guru carrying the steep upper roof (brunjung) over a
+ * shallow lower hip (penanggap). Open on all sides; no glazing. fr is the gazebo frame, yDeck the floor it stands on.
+ */
+export function buildJogloGazebo(LMK, LK, fr, yDeck, spec, mats, fid = -1) {
+  const { box, hip } = LK;
+  const { w = 4.6, d = 4.6, postH = 2.55, eave = 0.95 } = spec;
+  const yF = yDeck + 0.42;
+  LMK.put(mats.plinth, box(fr, 0, 0, yDeck - 0.15, w + 0.5, 0.57, d + 0.5), fid);
+  LMK.put(mats.plinth, box(fr, 0, d / 2 + 0.55, yDeck - 0.15, 1.6, 0.36, 0.6), fid);
+  LMK.put(mats.wood, box(fr, 0, 0, yF - 0.04, w + 0.1, 0.06, d + 0.1), fid);
+  const hu = w / 2 - 0.25, hv = d / 2 - 0.25, iu = w * 0.2, iv = d * 0.2, yTop = yF + postH, yGuru = yTop + 0.75;
+  for (const su of [-1, 1]) for (const sv of [-1, 1]) {
+    for (const [u, v, h] of [[su * hu, sv * hv, postH], [su * iu, sv * iv, postH + 0.75]]) {
+      LMK.put(mats.plinth, box(fr, u, v, yF - 0.02, 0.34, 0.22, 0.34), fid);
+      LMK.put(mats.wood, box(fr, u, v, yF + 0.2, 0.2, h - 0.2, 0.2), fid);
+    }
+  }
+  for (const s of [-1, 1]) {
+    LMK.put(mats.wood, box(fr, 0, s * hv, yTop - 0.24, 2 * hu + 0.2, 0.24, 0.16), fid);
+    LMK.put(mats.wood, box(fr, s * hu, 0, yTop - 0.24, 0.16, 0.24, 2 * hv + 0.2), fid);
+    LMK.put(mats.wood, box(fr, 0, s * iv, yGuru - 0.26, 2 * iu + 0.3, 0.26, 0.18), fid);
+    LMK.put(mats.wood, box(fr, s * iu, 0, yGuru - 0.26, 0.18, 0.26, 2 * iv + 0.3), fid);
+  }
+  const lu = w / 2 + eave, lv = d / 2 + eave;
+  LMK.put(mats.roof, hip(fr, -lu, lu, -lv, lv, yTop - 0.1, yGuru + 0.35), fid);
+  const bu = iu + 0.75, bv = iv + 0.75;
+  LMK.put(mats.roof, hip(fr, -bu - 0.3, bu + 0.3, -bv, bv, yGuru - 0.1, yGuru + 1.55), fid);
+  LMK.put(mats.ridge || mats.wood, box(fr, 0, 0, yGuru + 1.5, 0.7, 0.12, 0.14), fid);
+}

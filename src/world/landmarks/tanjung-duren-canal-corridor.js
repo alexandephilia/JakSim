@@ -228,10 +228,11 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
     const kgPts = kgRec ? pts2(kgRec.p) : [];
 
     /* 1A) Podomoro Avenue / Neo Soho Canal Bridges (w556927975 & w515415620)
-           Solid structural deck aprons & -1.65 m bank abutments + potted bougainvillea (reusing roads.js bridge parapets cleanly without double walls!) */
+           Solid structural deck aprons, -1.65 m bank abutments, dark black-granite bridge parapets + silver tubular handrails,
+           black potted oleander/bougainvillea, & southern bridge green-tinted glass screen + concrete monolith (VERIFIED Okt 2025 step_165 & final_step_169!) */
     const canalBridges = [
-      { a: [-3993.0, -942.0], b: [-4014.0, -922.5], wid: 6.4 }, // w556927975 CP1/Neo Soho entry bridge
-      { a: [-4034.0, -941.0], b: [-4019.0, -967.5], wid: 6.2 }, // w515415620 Neo Soho exit bridge
+      { a: [-3993.0, -942.0], b: [-4014.0, -922.5], wid: 6.4, southEntry: true },  // w556927975 CP1/Neo Soho entry bridge
+      { a: [-4034.0, -941.0], b: [-4019.0, -967.5], wid: 6.2, southEntry: false }, // w515415620 Neo Soho exit bridge
     ];
     for (const br of canalBridges) {
       const dx = br.b[0] - br.a[0], dz = br.b[1] - br.a[1], L = Math.hypot(dx, dz);
@@ -242,12 +243,27 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
       LMK.put(matCanalWall, box(fBr, -L * 0.5 - 0.7, 0, -1.65, 2.0, 2.02, br.wid + 1.0), -1, keep);
       LMK.put(matCanalWall, box(fBr,  L * 0.5 + 0.7, 0, -1.65, 2.0, 2.02, br.wid + 1.0), -1, keep);
       for (const sd of [-1, 1]) {
-        const edgeV = sd * (br.wid * 0.5 + 0.25);
-        for (let u = -L * 0.42; u <= L * 0.42; u += 4.0) {
-          const [px, pz] = fBr.P(u, edgeV);
-          if (isWater(px, pz, 0.2)) continue;
-          LMK.put(matDarkCharc, cyl(px, pz, 0.30, 0.40, 0.22, 0.18, 8), -1, keep);
-          pushShrubSafe(px, 0.68, pz, ang, 0.80, 0.58, 0.80, 0.72, 0.20, 0.34, 'shrubBloom');
+        const edgeV = sd * (br.wid * 0.5 + 0.28);
+        /* Dark black-granite parapet wall + top silver tubular handrail (1:1 final_step_169!) */
+        LMK.put(matDarkCharc, box(fBr, 0, edgeV, 0.28, L - 0.6, 0.78, 0.30), -1, keep);
+        LMK.put(matAndesite,  box(fBr, 0, edgeV, 1.06, L - 0.5, 0.08, 0.36), -1, keep);
+        LMK.put(matCoolGrey,  box(fBr, 0, edgeV, 1.38, L - 0.8, 0.06, 0.06), -1, keep);
+        for (let u = -L * 0.44; u <= L * 0.44; u += 3.2) {
+          LMK.put(matCoolGrey, cyl(...fBr.P(u, edgeV), 1.12, 0.28, 0.035, 0.035, 6), -1, keep);
+          const [px, pz] = fBr.P(u, edgeV + sd * 0.42);
+          if (isWater(px, pz, 0.25) || isRoad(px, pz, 0.35)) continue;
+          LMK.put(matDarkCharc, cyl(px, pz, 0.30, 0.42, 0.24, 0.19, 8), -1, keep);
+          pushShrubSafe(px, 0.70, pz, ang, 0.82, 0.60, 0.82, 0.76, 0.22, 0.34, 'shrubBloom');
+        }
+      }
+      /* South entry bridge architectural concrete monolith + green-tinted glass screen panel (VERIFIED Okt 2025 step_165!) */
+      if (br.southEntry) {
+        const [mx, mz] = fBr.P(-L * 0.36, br.wid * 0.5 + 0.95);
+        if (!isWater(mx, mz, 0.3) && !isRoad(mx, mz, 0.35)) {
+          const fMon = frame(mx, mz, ang);
+          LMK.put(matCanalCap,  box(fMon, 0, 0, 0.22, 1.45, 2.35, 0.48), -1, keep);
+          LMK.put(w1SkyGlass,   box(fMon, 2.35, 0, 0.38, 3.15, 1.85, 0.10), -1, keep);
+          LMK.put(matDarkCharc, box(fMon, 2.35, 0, 2.22, 3.25, 0.10, 0.16), -1, keep);
         }
       }
     }
@@ -289,18 +305,29 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
             const wx = cx + nx * sd * (hw + 0.12), wz = cz + nz * sd * (hw + 0.12);
             if (isRoad(wx, wz, 0.55)) continue;
             const fV = frame(wx, wz, ang);
+            /* Dark black-granite canal parapet + silver tubular railing along canal edge (1:1 Okt 2025 final_step_169!) */
+            LMK.put(matDarkCharc, box(fV, 0,  sd * 0.10, 0.36, 4.15, 0.66, 0.30), -1, keep);
+            LMK.put(matCoolGrey,  box(fV, 0,  sd * 0.10, 1.24, 4.15, 0.055, 0.055), -1, keep);
+            LMK.put(matCoolGrey,  cyl(...fV.P(0, sd * 0.10), 1.00, 0.26, 0.032, 0.032, 6), -1, keep);
             /* Cascading Lee Kwan Yew foliage curtain draping down inner canal wall (step_20 & step_24!) */
             const vineDrop = 0.78 + ((k * 37 + (sd > 0 ? 11 : 3)) % 5) * 0.11;
             LMK.put(matVineGreen, box(fV, 0, -sd * 0.22, 0.46 - vineDrop, 3.85, vineDrop, 0.26), -1, keep);
             LMK.put(matLeafL,     box(fV, 0,  sd * 0.14, 0.44, 3.85, 0.26, 0.48), -1, keep);
-            /* On Neo Soho west embankment (sd < 0), add neat trimmed flowering hedge & rhythmic royal palms strictly clear of Jl. Arah Jl. Tj. Duren! */
+            /* On Neo Soho west embankment (sd < 0), add neat trimmed flowering hedge, vertical Podomoro banners, & rhythmic palms */
             if (sd < 0) {
               const bx = cx + nx * sd * (hw + 1.45), bz = cz + nz * sd * (hw + 1.45);
               if (!isRoad(bx, bz, 0.65) && !isWater(bx, bz, 0.45)) {
                 pushShrubSafe(bx, 0.42, bz, ang, 1.35, 0.76, 0.92,
                   k % 2 === 0 ? 0.68 : 0.22, k % 2 === 0 ? 0.20 : 0.52, k % 2 === 0 ? 0.26 : 0.22,
                   k % 2 === 0 ? 'shrubBloom' : 'shrub');
-                if (k % 3 === 1) pushTreeSafe(bx, bz, 3, 0.90, 0.75); // Slender royal palms along Neo Soho canal bank (step_24 & step_28!)
+                if (k % 3 === 1) pushTreeSafe(bx, bz, 3, 0.90, 0.75);
+                if (k % 5 === 2) {
+                  /* Tall vertical Podomoro streetlamp + dual banner flags along canal promenade (1:1 final_step_169!) */
+                  const fBn = frame(bx, bz, ang);
+                  LMK.put(matDarkCharc,  cyl(bx, bz, 0.35, 6.4, 0.07, 0.05, 6), -1, keep);
+                  LMK.put(matWhiteClean, box(fBn, 0,  0.44, 3.4, 0.06, 1.95, 0.72), -1, keep);
+                  LMK.put(matWhiteClean, box(fBn, 0, -0.44, 3.4, 0.06, 1.95, 0.72), -1, keep);
+                }
               }
             }
           }
@@ -308,13 +335,7 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
       }
     }
 
-    /* 1D) Neo Soho West Lawn Tropical Hedge & Palms (clean embankment transition without orphan angled slab!) */
-    for (const [hx, hz, sp] of [
-      [-4074, -956, 3], [-4082, -968, 11], [-4090, -982, 3], [-4100, -996, 11],
-    ]) {
-      pushTreeSafe(hx, hz, sp, 0.90, 0.85);
-      pushShrubSafe(hx + 1.2, 0.12, hz - 0.8, 0.75, 1.35, 0.68, 1.05, 0.24, 0.54, 0.22, 'shrubPalm');
-    }
+    /* 1D) Legacy orphan Neo Soho west lawn trees removed -> unified inside central-park.js Section 7K contoured northHeroParkPoly! */
   }
 
   /* ========================================================================

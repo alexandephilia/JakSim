@@ -121,7 +121,7 @@ export function fromLandmarkFrame(cx, cz, a, yBase = 0, edgeLen = 0) {
 /* ============================================================================
    2) LOCAL-PIVOT GEOMETRY BUILDERS (ROTATE FIRST, TRANSLATE SECOND!)
    ============================================================================ */
-export function stripUv(g) {
+function stripUv(g) {
   if (g.attributes.uv) g.deleteAttribute('uv');
   return g;
 }

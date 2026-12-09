@@ -720,6 +720,89 @@ export function createExtraArchGeometries() {
     paint(bx(0.76, 0.20, 0.05, 0.38, 2.16, 0), [0.94, 0.80, 0.16]),
   ]);
 
+  /* 55) flowerPlanter: Grounded stone/terracotta architectural planter trough + lush tropical foliage + bougainvillea/soka flower blooms */
+  const flowerPlanter = mgRaw([
+    paint(bx(1.62, 0.44 - EMB, 0.54, 0, (0.44 + EMB) * 0.5, 0), [0.46, 0.45, 0.43]),
+    paint(bx(1.70, 0.07, 0.62, 0, 0.45, 0), [0.74, 0.72, 0.68]),
+    paint(bx(1.50, 0.06, 0.42, 0, 0.44, 0), [0.24, 0.18, 0.14]),
+    ...[-0.50, 0.0, 0.50].flatMap((ox, idx) => [
+      paint(cyl(0.24, 0.28, 0.34, 6, ox, 0.60, 0), idx === 1 ? LEAF_HI : LEAF),
+      paint(cyl(0.18, 0.24, 0.24, 6, ox + (idx === 1 ? 0.04 : -0.04), 0.78, 0.04), LEAF_HI),
+      white(bx(0.22, 0.15, 0.20, ox - 0.05, 0.88 + (idx % 2) * 0.05, 0.05)),
+      white(bx(0.16, 0.13, 0.16, ox + 0.11, 0.82, -0.06)),
+    ]),
+  ]);
+
+  /* 56) hedgeStrip: Grounded concrete curb + trimmed Jakarta Pucuk Merah / Teh-tehan tropical shrub hedge with crimson tip accents */
+  const hedgeStrip = mgRaw([
+    paint(bx(2.00, 0.16 - EMB, 0.52, 0, (0.16 + EMB) * 0.5, 0), [0.58, 0.58, 0.56]),
+    paint(bx(1.92, 0.48, 0.42, 0, 0.40, 0), LEAF),
+    paint(bx(1.88, 0.14, 0.38, 0, 0.68, 0), LEAF_HI),
+    ...[-0.65, -0.18, 0.26, 0.68].map(ox => white(bx(0.32, 0.10, 0.30, ox, 0.77, 0))),
+  ]);
+
+  /* 57) driveThruBoard: Illuminated QSR Drive-Thru menu board + angled steel weather hood + speaker post */
+  const driveThruBoard = mgRaw([
+    paint(bx(0.34, 0.14 - EMB, 0.34, 0, (0.14 + EMB) * 0.5, 0), [0.36, 0.38, 0.40]),
+    paint(bx(0.16, 1.95 - EMB, 0.16, -0.58, (1.95 + EMB) * 0.5, 0), DARK),
+    paint(bx(0.16, 1.95 - EMB, 0.16,  0.58, (1.95 + EMB) * 0.5, 0), DARK),
+    paint(bx(1.48, 1.18, 0.18, 0, 1.48, 0), DARK),
+    white(bx(1.34, 0.98, 0.05, 0, 1.48, 0.095)),
+    paint(bx(1.62, 0.10, 0.72, 0, 2.12, 0.24), [0.22, 0.24, 0.28]),
+    // Order speaker pedestal flanking menu board
+    paint(bx(0.14, 1.24 - EMB, 0.14, -1.12, (1.24 + EMB) * 0.5, 0.10), DARK),
+    paint(bx(0.28, 0.36, 0.18, -1.12, 1.18, 0.16), [0.84, 0.14, 0.14]),
+  ]);
+
+  /* 58) streetHydrantBox: Jakarta red municipal fire hydrant + adjacent steel utility box on concrete pad */
+  const streetHydrantBox = mgRaw([
+    paint(bx(1.10, 0.12 - EMB, 0.56, 0, (0.12 + EMB) * 0.5, 0), [0.62, 0.62, 0.60]),
+    white(cyl(0.11, 0.14, 0.72, 7, -0.32, 0.46, 0)),
+    white(cyl(0.15, 0.11, 0.12, 7, -0.32, 0.86, 0)),
+    paint(bx(0.32, 0.10, 0.10, -0.32, 0.62, 0), METAL),
+    paint(bx(0.46, 0.92, 0.34, 0.24, 0.58, 0), [0.70, 0.72, 0.74]),
+    paint(bx(0.38, 0.14, 0.04, 0.24, 0.84, 0.175), [0.88, 0.68, 0.12]),
+  ]);
+
+  /* 59) basketHoop: Indonesian school / kampus basketball hoop goal on grounded steel stanchion (-0.15 m) */
+  const basketHoop = mgRaw([
+    paint(bx(0.48, 0.22 - EMB, 0.48, 0, (0.22 + EMB) * 0.5, -0.52), [0.56, 0.56, 0.54]),
+    paint(cyl(0.065, 0.078, 3.35 - EMB, 6, 0, (3.35 + EMB) * 0.5, -0.52), [0.22, 0.26, 0.34]),
+    paint(bx(0.12, 0.12, 0.72, 0, 3.16, -0.18), [0.22, 0.26, 0.34]),
+    paint(bx(1.56, 0.98, 0.06, 0, 3.32, 0.18), WHITE),
+    paint(bx(0.54, 0.40, 0.075, 0, 3.16, 0.19), [0.84, 0.14, 0.14]),
+    paint(bx(0.44, 0.05, 0.44, 0, 2.94, 0.42), [0.92, 0.36, 0.10]),
+  ]);
+
+  /* 60) tacticalBarrier: Indonesian Polri / Kementerian movable red-white security barrier + reflective stripe */
+  const tacticalBarrier = mgRaw([
+    paint(bx(1.56, 0.12 - EMB, 0.42, 0, (0.12 + EMB) * 0.5, 0), [0.26, 0.27, 0.30]),
+    white(bx(1.48, 0.72, 0.24, 0, 0.48, 0)),
+    paint(bx(1.50, 0.18, 0.26, 0, 0.54, 0), WHITE),
+    paint(bx(0.32, 0.18, 0.27, -0.42, 0.54, 0), [0.16, 0.18, 0.22]),
+    paint(bx(0.32, 0.18, 0.27,  0.42, 0.54, 0), [0.16, 0.18, 0.22]),
+  ]);
+
+  /* 61) cafePatioCluster: Jakarta outdoor cafe seating cluster (teak deck + table + 2 chairs + square canvas market umbrella) */
+  const cafePatioCluster = mgRaw([
+    paint(bx(2.20, 0.08 - EMB, 1.90, 0, (0.08 + EMB) * 0.5, 0), [0.46, 0.31, 0.19]),
+    // Bistro table + center umbrella mast
+    paint(cyl(0.05, 0.06, 2.48, 6, 0, 1.30, 0), DARK),
+    paint(bx(0.86, 0.05, 0.86, 0, 0.76, 0), WOOD),
+    // Twin café chairs flanking table
+    ...[-0.72, 0.72].flatMap(cx => [
+      paint(bx(0.42, 0.05, 0.42, cx, 0.46, 0), WOOD),
+      paint(bx(0.05, 0.44, 0.38, cx, 0.24, 0), DARK),
+      paint(bx(0.05, 0.40, 0.42, cx + (cx < 0 ? -0.19 : 0.19), 0.68, 0), WOOD),
+    ]),
+    // Square canvas market umbrella canopy tinted by caller brand color!
+    white(bx(1.92, 0.08, 1.72, 0, 2.38, 0)),
+    white(bx(1.30, 0.12, 1.14, 0, 2.46, 0)),
+    // Small corner planter pot on teak deck
+    paint(cyl(0.16, 0.12, 0.28, 6, 0.86, 0.22, 0.68), [0.54, 0.30, 0.20]),
+    paint(cyl(0.22, 0.16, 0.30, 6, 0.86, 0.48, 0.68), LEAF_HI),
+  ]);
+
   return {
     winShop, floodArm, banner, lollipop, cubeSign, pylon, driveThru, boomGate,
     cart, bin, motoPark, umbrella, bistro, aframe, cone, trellis, wedge, gable,
@@ -730,6 +813,7 @@ export function createExtraArchGeometries() {
     archM3d, sirenDisc, miniSideProps, alfaPylonRig, indoPylonRig, rearService, cantileverVisor,
     carportCanopy, patioDeck, gonjongCap, floodStep, villaGatePost, kampungLoteng,
     wartegEtalase, warungSachetRack, wartegBenchTable, gangPortalSign,
+    flowerPlanter, hedgeStrip, driveThruBoard, streetHydrantBox, basketHoop, tacticalBarrier, cafePatioCluster,
   };
 }
 
@@ -789,6 +873,13 @@ export const EXTRA_LODC = (GPU) => ({
   warungSachetRack:[0.86, 420, false, 1],
   wartegBenchTable:[0.98, 420, false, 1],
   gangPortalSign:[0.96, 420, false, 1],
+  flowerPlanter:[0.82, 420, false, 1],
+  hedgeStrip:   [0.78, 420, false, 1],
+  driveThruBoard:[0.72, 420, false, 1],
+  streetHydrantBox:[0.96, 420, false, 1],
+  basketHoop:   [0.72, 420, false, 1],
+  tacticalBarrier:[0.84, 420, false, 1],
+  cafePatioCluster:[0.78, 420, false, 1],
 });
 
 export const EXTRA_ROOF_UNITS = [
@@ -797,6 +888,7 @@ export const EXTRA_ROOF_UNITS = [
   'parkedCar', 'motoSingle', 'aquaLpgStack', 'crateRack', 'tireRack', 'wheelStop', 'bollard',
   'guardBooth', 'fuelPumpIsland', 'priceTotem', 'busShelterBay', 'overheadCablePole',
   'alfaPylonRig', 'indoPylonRig', 'villaGatePost', 'wartegBenchTable', 'gangPortalSign',
+  'flowerPlanter', 'hedgeStrip', 'driveThruBoard', 'streetHydrantBox', 'basketHoop', 'tacticalBarrier', 'cafePatioCluster',
 ];
 
 export const EXTRA_MAT_KIND = {
@@ -855,4 +947,11 @@ export const EXTRA_MAT_KIND = {
   warungSachetRack:'prop',
   wartegBenchTable:'prop',
   gangPortalSign:'metal',
+  flowerPlanter:'prop',
+  hedgeStrip:   'prop',
+  driveThruBoard:'prop',
+  streetHydrantBox:'metal',
+  basketHoop:   'metal',
+  tacticalBarrier:'prop',
+  cafePatioCluster:'prop',
 };

@@ -18,10 +18,6 @@ export function srgbToLinear(c) {
   return SRGB_LUT[(c * 255 + 0.5) | 0];
 }
 
-export function srgbToLinearRGB(rgb) {
-  return [srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2])];
-}
-
 /**
  * Packed normalized Uint8 vertex attribute `aMatRole` values (0..7 mapped to 0..255 in steps of 32).
  * Fragment shaders decode `int role = int(floor(vMatRole * 7.0 + 0.5))` to modulate PBR response

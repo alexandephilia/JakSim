@@ -107,6 +107,16 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
   const w = Math.max(32, Math.round(reqW * capSc));
   const h = Math.max(16, Math.round(reqH * capSc));
   const mode = opts.mode || 'cutout';
+  if (typeof document === 'undefined') {
+    const fallbackMat = new THREE.MeshStandardMaterial({
+      color: opts.bg ? new THREE.Color(opts.bg) : 0xffffff,
+      roughness: 0.35,
+      metalness: 0.05,
+      side: opts.double ? THREE.DoubleSide : THREE.FrontSide,
+    });
+    _matCache.set(cacheKey, fallbackMat);
+    return fallbackMat;
+  }
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const c = cv.getContext('2d');
@@ -432,7 +442,7 @@ export function mountLogoOnEdge(ctx, e, cx, cz, yCenter, w, h, mat, off = 0.24, 
     hasBacking: !!(backing && backing.mat),
     hasPosts: !!(backing && backing.rooftop),
   };
-  scene.add(mesh);
+  if (scene) scene.add(mesh);
   if (ctx.LMK_DETAIL) {
     mesh.visible = false;
     const logoMinZ = fitW >= 14 ? 0.55 : (fitW >= 8 ? 0.90 : 1.35);
@@ -461,7 +471,8 @@ export function mountLogoFlushOnRing(ctx, wallRing, cx, cz, dirX, dirZ, yCenter,
  * `rotYExtra = 0` faces `+v`; `Math.PI` faces `-v`; `+Math.PI*0.5` faces `+u`; `-Math.PI*0.5` faces `-u`.
  */
 export function mountLogoOnFrame(ctx, fr, du, dv, yCenter, w, h, rotYExtra, mat, backing = null) {
-  const { LMK, box, scene } = ctx;
+  const { LMK, scene } = ctx;
+  const box = ctx.box || ctx.LK?.box;
   const [px, pz] = fr.P(du, dv);
   const totalYaw = fr.ry + rotYExtra;
   const nx = Math.sin(totalYaw), nz = Math.cos(totalYaw);
@@ -504,7 +515,7 @@ export function mountLogoOnFrame(ctx, fr, du, dv, yCenter, w, h, rotYExtra, mat,
     hasBacking: !!(backing && backing.mat),
     hasPosts: !!(backing && backing.rooftop),
   };
-  scene.add(mesh);
+  if (scene) scene.add(mesh);
   if (ctx.LMK_DETAIL) {
     mesh.visible = false;
     const logoMinZ = fitW >= 14 ? 0.55 : (fitW >= 8 ? 0.90 : 1.35);

@@ -30,17 +30,12 @@ const knownIdentities = {
   w120908549: ['src/world/buildings/regional-grammars/sudirman-gatsu-grammar.js#SG_VERIFIED_BUILDINGS', landmark('jakarta-notable-malls') + '#JAKARTA_NOTABLE_MALLS_CURATION'],
   w121706082: [hotels, cfd],
   w122152078: [monas, pejambon],
-  w156926462: [petojo, petojo],
-  w156926466: [petojo, petojo],
   w157490761: [monas, pejambon],
-  w162934217: [petojo, petojo],
-  w227442903: [landmark('scbd-district-env') + '#SCBD_ENV_CURATION', landmark('senayan-gbk-dpr') + '#SENAYAN_GBK_DPR_CURATION'],
   w29991024: [monas, pejambon],
   w317753794: [hotels, cfd],
   w380531360: [hotels, thamrin + '#THAMRIN_CORRIDOR_CURATION'],
   w490024506: [monas, pejambon],
   w497105904: [petojo, hotels],
-  w518483317: [petojo, petojo],
 };
 
 function violations(gaps) {

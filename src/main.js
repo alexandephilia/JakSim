@@ -26,6 +26,7 @@ import { initMath } from './core/math.js';
 import { initRenderer } from './engine/renderer.js';
 import { initBuildingMat } from './world/buildings/building-mat.js';
 import { initFacadeModules } from './world/buildings/facade-modules.js';
+import { loadParcelAssets } from './world/buildings/parcel-loader.js';
 import { initGround } from './world/ground.js';
 import { initRoads } from './world/roads.js';
 import { initOsmBuildings } from './world/buildings/osm-buildings.js';
@@ -33,30 +34,7 @@ import { initLandmarkToolkit } from './world/landmarks/toolkit.js';
 import { initIstanaMA } from './world/landmarks/istana-ma.js';
 import { initKatedralIstiqlalHI } from './world/landmarks/katedral-istiqlal-hi.js';
 import { initBantengWave1 } from './world/landmarks/banteng-wave1.js';
-import { initTomangCideng } from './world/landmarks/tomang-cideng.js';
-import { initPodomoroCity } from './world/landmarks/podomoro-city.js';
-import { initCentralPark } from './world/landmarks/central-park.js';
-import { initHeritageNorthWest } from './world/landmarks/heritage-north-west.js';
-import { initTamanAnggrekTrisakti } from './world/landmarks/taman-anggrek-trisakti.js';
-import { initTomangRayaCorridor } from './world/landmarks/tomang-raya-corridor.js';
-import { initTomangBridgeCorridor } from './world/landmarks/tomang-bridge-corridor.js';
-import { initGrogolTrisaktiUntar } from './world/landmarks/grogol-trisakti-untar.js';
-import { initTanahAbangSlipi } from './world/landmarks/tanah-abang-slipi.js';
-import { initRoxyGrogol } from './world/landmarks/roxy-grogol.js';
-import { initMonasParkAndBI } from './world/landmarks/monas-park-bi.js';
-import { initMonasSouthAndRing } from './world/landmarks/monas-south-ring.js';
-import { initPejambonRspadKkp } from './world/landmarks/pejambon-rspad-kkp.js';
-import { initThamrinNineHI } from './world/landmarks/thamrin-nine-hi.js';
-import { initThamrinCorridor } from './world/landmarks/thamrin-corridor.js';
-import { initThamrinCfdShowcase } from './world/landmarks/thamrin-cfd-showcase.js';
-import { initKebonSirihHotels } from './world/landmarks/kebon-sirih-hotels.js';
-import { initSenayanGbkDpr } from './world/landmarks/senayan-gbk-dpr.js';
-import { initScbdSemanggi } from './world/landmarks/scbd-semanggi.js';
-import { initBlokmCswMbloc } from './world/landmarks/blokm-csw-mbloc.js';
-import { initSudirmanKuninganGatsu } from './world/landmarks/sudirman-kuningan-gatsu.js';
-import { initSemanggiQuadrant } from './world/landmarks/semanggi-quadrant.js';
-import { initJakartaNotableMalls } from './world/landmarks/jakarta-notable-malls.js';
-import { initJakselEnvDetails } from './world/streetscape/jaksel-env-details.js';
+import { initSharedLandmarkPalette } from './world/landmarks/shared-palette.js';
 import { initMonasHeroCore, initMonasHIPlazas } from './world/landmarks/monas-hi-plazas.js';
 import { initVegetationAndBakes } from './world/vegetation/trees-wind-bakes.js';
 import { initTraffic } from './sim/traffic.js';
@@ -74,6 +52,8 @@ import { initFrameLoop } from './loop/frame-loop.js';
 import { createTileDecodePool, loadPrebakedAssets } from './core/compiled-loader.js';
 import { createResourceRegistry } from './core/resource-registry.js';
 import { createTileStreamManager } from './world/tile-stream-manager.js';
+import { createGeometryColdStore } from './world/geometry-cold-store.js';
+import { createGiantMeshSplitter } from './world/spatial-split.js';
 
 // css-ok: main.css sudah terpasang (import di atas dievaluasi lebih dulu); fonts-ok: font loader siap atau timeout 1,2 dtk
 document.documentElement.classList.add('css-ok');
@@ -136,6 +116,7 @@ async function boot() {
   const ctx = {
     state: { hydrationDone: false, _loopFaultCount: 0 },
     resources: createResourceRegistry(),
+    _bootCleanups: [],
     worldB: null,
     worldBPromise: null,
     // volCloudMat uses analytic C1 _vn3() and never samples uNoise3D — skip wasted 1M-hash CPU 3D texture build at boot
@@ -159,18 +140,33 @@ async function boot() {
     // Sequential mobile boot: never overlap 16MB jakpus.json decode with 37MB core-bakes gunzip!
     await step('osmData', () => initOsmData(ctx));
     ctx.PREBAKED = await step('prebaked', () => loadPrebakedAssets(import.meta.env?.BASE_URL || './', ctx.tileDecodePool, prebakedOpts));
+    ctx.PARCEL_ASSETS_PROMISE = loadParcelAssets(import.meta.env?.BASE_URL || './');
   } else {
-    const prebakedPromise = loadPrebakedAssets(import.meta.env?.BASE_URL || './', ctx.tileDecodePool, prebakedOpts);
+    const baseUrl = import.meta.env?.BASE_URL || './';
+    const prebakedPromise = loadPrebakedAssets(baseUrl, ctx.tileDecodePool, prebakedOpts);
+    ctx.PARCEL_ASSETS_PROMISE = loadParcelAssets(baseUrl);
     await step('osmData', () => initOsmData(ctx));
     ctx.PREBAKED = await prebakedPromise;
   }
   await step('math', () => initMath(ctx));
   await step('renderer', () => initRenderer(ctx));
   ctx.tileStream = createTileStreamManager(ctx);
+  {
+    // Bounded residency for static merged geometry (`?cold=0` keeps everything resident, for comparison).
+    if (new URLSearchParams(location.search).get('cold') !== '0') {
+      ctx.coldStore = createGeometryColdStore(ctx, { gpuBudgetBytes: (ctx.CFG.mobileUltra ? 96 : ctx.CFG.mobileLite ? 140 : 896) * 1048576 });
+      if (ctx.coldStore) { ctx.resources.createScope('cold-store').trackCleanup(() => ctx.coldStore.dispose()); window.__coldStore = ctx.coldStore; }
+    }
+  }
   await step('buildingMat', () => initBuildingMat(ctx));
   await step('facadeModules', () => initFacadeModules(ctx));
   await step('ground', () => initGround(ctx));
   await step('roads', () => initRoads(ctx));
+  await step('parcelStore', async () => {
+    const pa = await ctx.PARCEL_ASSETS_PROMISE;
+    if (pa?.store) ctx.PARCEL_STORE = pa.store;
+    ctx.PARCEL_ASSETS = pa || null;
+  });
   await step('osmBuildings', () => initOsmBuildings(ctx));
   await step('landmarkToolkit', () => initLandmarkToolkit(ctx));
   await step('coreLandmarks', () => {
@@ -178,19 +174,31 @@ async function boot() {
        so Tugu Monas 132m, Silang Monas, Reflecting Pools, Istiqlal Minaret/Dome & HI appear INSTANTLY on Frame 1! */
     initIstanaMA(ctx);
     initBantengWave1(ctx);
+    initSharedLandmarkPalette(ctx);
     initKatedralIstiqlalHI(ctx);
     initMonasHeroCore(ctx);
     if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+    ctx.flushSignAtlas?.();
   });
   await step('vegAndBakes', () => initVegetationAndBakes(ctx));
+  if (ctx.PREBAKED) {
+    ctx.PREBAKED.cityBakes = null;
+    ctx.PREBAKED.pbr = null;
+    ctx.PREBAKED.wind = null;
+  }
   await step('traffic', () => initTraffic(ctx));
   await step('surfaceMaps', () => initSurfaceMaps(ctx));
+  ctx.PREBAKED = null;
   await step('cloudsAviation', () => initCloudsAviationPrecip(ctx));
   await step('skyWeather', () => initSkyWeather(ctx));
   await step('postPipeline', () => initPostPipeline(ctx));
   await step('cameraHud', () => initCameraPickingHud(ctx));
   await step('audio', () => initAudio(ctx));
   await step('shadowsWindAQ', () => initShadowsWindAQ(ctx));
+  // Split city-spanning merged meshes into cullable cells while their vertex data is still on the CPU (`?nosplit` disables).
+  if (!/[?&]nosplit/.test(location.search)) ctx.giantSplitter = createGiantMeshSplitter(ctx);
+  ctx.giantSplitter?.run();
+  ctx.coldStore?.scan();
   await step('frameLoop', () => initFrameLoop(ctx));
 
   const totalMs = Math.round(performance.now() - _tBoot0);
@@ -253,10 +261,32 @@ async function boot() {
   };
   _publishBootDataset(false);
 
-  // Stage 1: Budgeted post-reveal hydration (yields between modules so user can pan/zoom immediately)
-  const yieldFrame = () => new Promise(r => requestAnimationFrame(r));
-  const flushChunk = (withShadows = false) => () => {
-    if (ctx.LMK?.bins?.size) ctx.LMK.flush();
+  // Stage 1: Budgeted post-reveal hydration (yields to rAF between slices so user can pan/zoom smoothly immediately)
+  const yieldFrame = () => new Promise(r => requestAnimationFrame(() => {
+    const ptrBusy = !!(ctx.ptrs && ctx.ptrs.size > 0);
+    const cam = ctx.CAM;
+    const velBusy = !!(cam && (Math.hypot(cam.vel.x, cam.vel.z) > 12 || Math.abs(cam.vel.lz) > 0.08));
+    if (ptrBusy || velBusy) requestAnimationFrame(r);
+    else r();
+  }));
+  let _sliceYieldCnt = 0;
+  const yieldSlice = () => {
+    const ptrBusy = !!(ctx.ptrs && ctx.ptrs.size > 0);
+    const cam = ctx.CAM;
+    const velBusy = !!(cam && (Math.hypot(cam.vel.x, cam.vel.z) > 12 || Math.abs(cam.vel.lz) > 0.08));
+    if (ptrBusy || velBusy || ((++_sliceYieldCnt & 3) === 0)) return yieldFrame();
+    return new Promise(r => setTimeout(r, 0));
+  };
+  const flushChunk = (withShadows = false) => async () => {
+    if (ctx.LMK?.bins?.size) {
+      if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice);
+      else ctx.LMK.flush();
+    }
+    ctx.flushSignAtlas?.();
+    await yieldSlice();
+    ctx.giantSplitter?.run();
+    ctx.coldStore?.scan();
+    ctx.freezeStaticMatrices?.();
     ctx.rebuildPickIndex?.();
     window.__modKey = '';
     if (withShadows) {
@@ -264,37 +294,121 @@ async function boot() {
       if (ctx.SH) ctx.SH.needStatic = true;
     }
   };
-  const stage1Tasks = [
-    ['tomangCideng', () => initTomangCideng(ctx)],
-    ['podomoroCity', () => initPodomoroCity(ctx)],
-    ['monasParkBI', () => initMonasParkAndBI(ctx)],
-    ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
-    ['pejambonRspadKkp', () => initPejambonRspadKkp(ctx)],
-    ['thamrinNineHI', () => initThamrinNineHI(ctx)],
-    ['thamrinCorridor', () => initThamrinCorridor(ctx)],
-    ['thamrinCfdShowcase', () => initThamrinCfdShowcase(ctx)],
-    ['kebonSirihHotels', () => initKebonSirihHotels(ctx)],
-    ['lmkFlushCentral', flushChunk(true)],
-    ['centralPark', () => initCentralPark(ctx)],
-    ['heritageNW', () => initHeritageNorthWest(ctx)],
-    ['tamanAnggrek', () => initTamanAnggrekTrisakti(ctx)],
-    ['tomangRayaCorridor', () => initTomangRayaCorridor(ctx)],
-    ['tomangBridgeCorridor', () => initTomangBridgeCorridor(ctx)],
-    ['grogolTrisaktiUntar', () => initGrogolTrisaktiUntar(ctx)],
-    ['tanahAbangSlipi', () => initTanahAbangSlipi(ctx)],
-    ['roxyGrogol', () => initRoxyGrogol(ctx)],
-    ['lmkFlushWest', flushChunk(false)],
-    ['senayanGbkDpr', () => initSenayanGbkDpr(ctx)],
-    ['scbdSemanggi', () => initScbdSemanggi(ctx)],
-    ['blokmCswMbloc', () => initBlokmCswMbloc(ctx)],
-    ['sudirmanKuninganGatsu', () => initSudirmanKuninganGatsu(ctx)],
-    ['semanggiQuadrant', () => initSemanggiQuadrant(ctx)],
-    ['jakartaNotableMalls', () => initJakartaNotableMalls(ctx)],
-    ['jakselEnvDetails', () => initJakselEnvDetails(ctx)],
+
+  /* Batch landmark flushes (3 modules on Mobile to cap unified RAM; 6 on Desktop to avoid fragmenting 1024m cells). */
+  const runLandmarkBatch = async (regionLabel, tasks, withShadows = false) => {
+    const _BUDGET_MS = mLite ? 10 : 24;
+    const flushEvery = mLite ? 3 : 6;
+    let _sliceStart = performance.now();
+    let sinceFlush = 0;
+    for (let i = 0; i < tasks.length; i++) {
+      const [name, fn] = tasks[i];
+      if ((performance.now() - _sliceStart) >= _BUDGET_MS) {
+        await yieldSlice();
+        _sliceStart = performance.now();
+      }
+      try {
+        await step(name, fn);
+      } catch (e) {
+        console.error(`[Stage1 ${name}]`, e);
+      }
+      sinceFlush++;
+      const isLast = i === tasks.length - 1;
+      if (sinceFlush >= flushEvery || isLast) {
+        await yieldSlice();
+        if (mLite) await yieldFrame();
+        await step(`lmkFlush_${regionLabel}_${Math.ceil((i + 1) / flushEvery)}`, flushChunk(isLast && withShadows));
+        sinceFlush = 0;
+        _sliceStart = performance.now();
+      }
+    }
+  };
+
+  const _districtState = { west: 'idle', south: 'idle' };
+  let _fullBootCleaned = false;
+  const _runFullBootCleanup = () => {
+    if (_fullBootCleaned) return;
+    _fullBootCleaned = true;
+    if (ctx._bootCleanups?.length) {
+      for (const cleanup of ctx._bootCleanups) {
+        try { cleanup(); } catch (_) {}
+      }
+      ctx._bootCleanups.length = 0;
+    }
+    ctx.flushStage1Trees = null;
+    ctx.isInOpenWater = null;
+    // Keep ctx.roadIntel alive for lazy PlaceStreamer cells & synthetic parcel solving!
+    ctx.roadNear = null;
+    ctx.inBld = null;
+    ctx.nearParallelFly3D = null;
+    if (Array.isArray(ctx.HSTAND)) ctx.HSTAND.length = 0;
+    if (Array.isArray(ctx.FT)) {
+      for (let i = 0; i < ctx.FT.length; i++) {
+        const r = ctx.FT[i]?.rec;
+        if (r) { delete r._rings; delete r._ring; delete r._c; }
+      }
+    }
+    if (ctx.REC) {
+      if (Array.isArray(ctx.REC.b)) ctx.REC.b.length = 0;
+      if (Array.isArray(ctx.REC.r)) ctx.REC.r.length = 0;
+      if (Array.isArray(ctx.REC.a)) ctx.REC.a.length = 0;
+      if (Array.isArray(ctx.REC.w)) ctx.REC.w.length = 0;
+      if (Array.isArray(ctx.REC.p)) ctx.REC.p.length = 0;
+      if (Array.isArray(ctx.REC.l)) ctx.REC.l.length = 0;
+    }
+    if (ctx.DX) ctx.DX = null;
+    if (Array.isArray(ctx.OCC)) ctx.OCC.length = 0;
+  };
+
+  const _mountDistrictRegion = async (region) => {
+    if (_districtState[region] !== 'idle') return;
+    _districtState[region] = 'loading';
+    try {
+      const mod = region === 'west'
+        ? await import('./world/landmarks/stage1-west.js')
+        : await import('./world/landmarks/stage1-south.js');
+      const tasks = region === 'west' ? mod.getWestLandmarkTasks(ctx) : mod.getSouthLandmarkTasks(ctx);
+      await runLandmarkBatch(region, tasks, true);
+      _districtState[region] = 'done';
+      const allMounted = _districtState.west === 'done' && _districtState.south === 'done';
+      ctx.flushStage1Trees?.(allMounted);
+      await yieldFrame();
+      ctx.giantSplitter?.run();
+      ctx.coldStore?.scan();
+      ctx.freezeStaticMatrices?.();
+      await ctx.precompileStage1Shaders?.();
+      ctx.state._rescanShadows = true;
+      ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
+      if (ctx.SH) ctx.SH.needStatic = true;
+      if (allMounted && ctx.state.hydrationDone) {
+        _runFullBootCleanup();
+      }
+    } catch (e) {
+      _districtState[region] = 'idle';
+      console.error(`[OnDemand ${region}]`, e);
+    }
+  };
+
+  if (mLite) {
+    ctx.ensureDistrictLandmarks = (camX, camZ) => {
+      if (!ctx.state.hydrationDone) return;
+      if (camX < -950 && _districtState.west === 'idle') _mountDistrictRegion('west');
+      if (camZ > 1550 && _districtState.south === 'idle') _mountDistrictRegion('south');
+    };
+    window.__ensureDistrictLandmarks = ctx.ensureDistrictLandmarks;
+  }
+
+  const tailStage1Tasks = [
     ['monasHIPlazas', () => initMonasHIPlazas(ctx)],
-    ['lmkFlushStage1', () => {
-      if (ctx.LMK?.bins?.size) ctx.LMK.flush();
-      ctx.flushStage1Trees?.();
+    ['lmkFlushStage1', async () => {
+      if (ctx.LMK?.bins?.size) {
+        if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldFrame);
+        else ctx.LMK.flush();
+      }
+      ctx.flushSignAtlas?.();
+      await yieldFrame();
+      ctx.flushStage1Trees?.(!mLite);
+      await yieldFrame();
       ctx.rebuildPickIndex?.();
       window.__modKey = '';
       if (mLite && ctx.PREBAKED) {
@@ -310,20 +424,91 @@ async function boot() {
     ['transitDecor', () => initTransitDecor(ctx)],
     ['trainsPedsLife', () => initTrainsPedsLife(ctx)],
   ];
+
   (async () => {
-    for (const [name, fn] of stage1Tasks) {
-      await yieldFrame();
-      if (mLite && name.startsWith('lmkFlush')) await yieldFrame();
+    const _MESH_TASKS = new Set(['lmkFlushStage1', 'monasHIPlazas', 'streetFurniture', 'transitDecor', 'trainsPedsLife']);
+    const _BUDGET_MS = mLite ? 10 : 12;
+    ctx.state.stage1Active = true;
+    await yieldFrame();
+
+    // 1. Central Jakarta (loaded dynamically on both Desktop and Mobile)
+    try {
+      const centralMod = await step('loadCentralChunk', () => import('./world/landmarks/stage1-central.js'));
+      await runLandmarkBatch('central', centralMod.getCentralLandmarkTasks(ctx), true);
+    } catch (e) {
+      console.error('[Stage1 central]', e);
+    }
+
+    // 2. Desktop progressively loads West + South; Mobile defers West & South on-demand until camera pans there.
+    if (!mLite) {
+      try {
+        const westMod = await step('loadWestChunk', () => import('./world/landmarks/stage1-west.js'));
+        await runLandmarkBatch('west', westMod.getWestLandmarkTasks(ctx), false);
+        _districtState.west = 'done';
+      } catch (e) {
+        console.error('[Stage1 west]', e);
+      }
+      try {
+        const southMod = await step('loadSouthChunk', () => import('./world/landmarks/stage1-south.js'));
+        await runLandmarkBatch('south', southMod.getSouthLandmarkTasks(ctx), false);
+        _districtState.south = 'done';
+      } catch (e) {
+        console.error('[Stage1 south]', e);
+      }
+    }
+
+    let _sliceStart = performance.now();
+    for (const [name, fn] of tailStage1Tasks) {
+      const isMeshEmit = _MESH_TASKS.has(name);
+      if (isMeshEmit || (performance.now() - _sliceStart) >= _BUDGET_MS) {
+        await yieldFrame();
+        if (mLite && name.startsWith('lmkFlush')) await yieldFrame();
+        _sliceStart = performance.now();
+      }
       try {
         await step(name, fn);
       } catch (e) {
         console.error(`[Stage1 ${name}]`, e);
       }
+      if (isMeshEmit) {
+        await yieldFrame();
+        ctx.giantSplitter?.run();
+        await yieldFrame();
+        ctx.coldStore?.scan();
+        ctx.freezeStaticMatrices?.();
+        _sliceStart = performance.now();
+      }
+    }
+    await yieldFrame();
+    ctx.giantSplitter?.run();
+    await yieldFrame();
+    ctx.coldStore?.scan();
+    await ctx.precompileStage1Shaders?.();
+
+    if (!mLite || (_districtState.west === 'done' && _districtState.south === 'done')) {
+      _runFullBootCleanup();
+    } else {
+      // Mobile: immediately purge Central/North/East polygon rings & non-building raw arrays,
+      // retaining only West/South building records needed if user pans there later.
+      if (Array.isArray(ctx.FT)) {
+        for (let i = 0; i < ctx.FT.length; i++) {
+          const f = ctx.FT[i], r = f?.rec;
+          if (!r) continue;
+          const keepForDeferred = (f.cx < -800) || (f.cz > 1300);
+          if (!keepForDeferred) { delete r._rings; delete r._ring; delete r._c; }
+        }
+      }
+      if (ctx.REC) {
+        if (Array.isArray(ctx.REC.a)) ctx.REC.a.length = 0;
+        if (Array.isArray(ctx.REC.p)) ctx.REC.p.length = 0;
+        if (Array.isArray(ctx.REC.l)) ctx.REC.l.length = 0;
+      }
     }
     const spEl = ctx.$?.('#sp');
     if (spEl) spEl.textContent = (ctx.PEDS?.length || 0).toLocaleString('id-ID');
-    ctx.freezeStaticMatrices?.();
+    ctx.state.stage1Active = false;
     ctx.state.hydrationDone = true;
+    ctx.freezeStaticMatrices?.();
     ctx.state._rescanShadows = true;
     window.__modKey = '';
     ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);

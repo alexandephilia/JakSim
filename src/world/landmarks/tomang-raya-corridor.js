@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
 import { createGroundGrammar } from './ground-grammar.js';
+import {
+  putMiteredBasePlinth,
+  putRecessedFacadeRing,
+  buildLouveredMepYard,
+} from './tectonic-grammar.js';
 
 /**
  * Photo-Verified Architectural & Urban Corridor Reconstruction:
@@ -50,7 +55,7 @@ export function initTomangRayaCorridor(ctx) {
     patch, rep, stoneLM, w1Bronze, w1Champ, w1Green, w1PO, w1SkyGlass, woodLM,
   } = ctx;
   const {
-    frame, safeInset, recessedBayGrid, tectonicCanopy, tris,
+    frame, safeInset, recessedBayGrid, tectonicCanopy, tris, hollowParapet,
   } = ctx.LK;
   const {
     dominantWallAngle, safeRoofBox, roofAssembly, perimeterHipRoof,
@@ -69,13 +74,12 @@ export function initTomangRayaCorridor(ctx) {
 
   ctx.CUSTOM_STERILE_RECTS = ctx.CUSTOM_STERILE_RECTS || [];
   ctx.CUSTOM_STERILE_RECTS.push(
-    [-3445, -3340, -582, -512], // Tennis court + Kredivo + Permata forecourt
+    [-3512, -3340, -624, -512], // Full Zone A: KPP Pratama + Wisma 101 / PT Pupuk + Tennis Court + RW 01 + Kredivo + Permata
     [-3338, -3208, -652, -568], // JNE Express Hub, Learning Center & Tomang 11 HQ Campus
     [-3218, -3122, -718, -630], // Optik Melawai + Gedung Mayora HQ forecourt
     [-3342, -3285, -528, -482], // PT Halim Sakti No. 4 + JNE Tomang 6 forecourt
     [-3232, -3162, -592, -532], // Kanwil DJP Jakarta Barat campus
     [-3078, -3012, -708, -646], // JAGAT Office Building (JOB) arrival court
-    [-3505, -3445, -625, -560], // KPP Pratama Grogol
     [-3405, -3348, -472, -415]  // KPP Pratama Palmerah
   );
 
@@ -523,72 +527,209 @@ export function initTomangRayaCorridor(ctx) {
      3) NORTH-WEST SIDE OF JL. TOMANG RAYA (SW -> NE, ODD NUMBERS No. 1 -> 27)
      ========================================================================= */
 
-  /* 3A & 3B) w521178709: REAL WEST-OF-KREDIVO TENNIS COURT & SPORTS PAVILION (`media_1796549001750_73e3de23.jpg` far left!)
-         OSM tagged this 27.5m x 31.9m fenced court enclosure as commercial; satellite proves it is the outdoor
-         Green & Purple/Indigo ITF Tennis Court + low rear pavilion! Also landscapes the adjacent Gelong Baru strip! */
+  /* 3A & 3B) w521178709: PT PUPUK INDONESIA LOGISTIK / WISMA 101 (West Half) + LAPANGAN TENIS TOMANG (East Half)
+         VERIFIED 1:1 via 2026 Google Maps Satellite (`zoneA_sat.png`) & Mar 2019 Jl. Gelong Baru Selatan Street View (`step_48.png`):
+         - West half: 3F white/silver modernist office building (`Wisma 101 / PT Pupuk Indonesia Logistik`) with deep recessed
+           blue-grey ribbon windows, overhanging white entry portico, closed parapet + louvered MEP penthouse, & paved SW car park!
+         - East half: Real blue-and-green ITF hardcourt tennis court enclosed by concrete perimeter wall + tall dark-green mesh
+           fence, 4 floodlight masts, & terracotta-roofed north viewing pavilion! ZERO bare dirt patches! */
   addDet('w521178709', ({ fid, ring, cx, cz }) => {
     const wAng = dominantWallAngle(ring);
-    let fTen = frame(cx, cz, wAng);
-    let uv = ring.map(([x, z]) => [(x - cx) * fTen.u[0] + (z - cz) * fTen.u[1], (x - cx) * fTen.v[0] + (z - cz) * fTen.v[1]]);
-    let spanU = Math.max(...uv.map(p => p[0])) - Math.min(...uv.map(p => p[0]));
-    let spanV = Math.max(...uv.map(p => p[1])) - Math.min(...uv.map(p => p[1]));
-    if (spanU > spanV) {
-      fTen = frame(cx, cz, wAng + Math.PI * 0.5);
+    let fBlk = frame(cx, cz, wAng);
+    let uv = ring.map(([x, z]) => [(x - cx) * fBlk.u[0] + (z - cz) * fBlk.u[1], (x - cx) * fBlk.v[0] + (z - cz) * fBlk.v[1]]);
+    // Orient local +u toward NE (along Jl. Tomang Raya, u dot (+0.85, -0.52) > 0) and +v toward SE (front road side)
+    if (fBlk.u[0] * 0.85 + fBlk.u[1] * -0.52 < 0) fBlk = frame(cx, cz, wAng + Math.PI);
+    uv = ring.map(([x, z]) => [(x - cx) * fBlk.u[0] + (z - cz) * fBlk.u[1], (x - cx) * fBlk.v[0] + (z - cz) * fBlk.v[1]]);
+    const uMin = Math.min(...uv.map(p => p[0])), uMax = Math.max(...uv.map(p => p[0]));
+    const vMin = Math.min(...uv.map(p => p[1])), vMax = Math.max(...uv.map(p => p[1]));
+    const spanU = uMax - uMin, spanV = vMax - vMin;
+
+    /* 1) Full cohesive parcel base (embedded -0.18 m into terrain, strict non-coplanar Z-tiers!) */
+    LMK.put(gg.matDriveAsphalt, ext([offsetRing(ring, 2.2)], -0.18, 0.055), fid);
+    LMK.put(gg.matPavingBlock, box(fBlk, 0, vMax - 2.6, -0.16, spanU + 3.2, 0.255, 5.2), fid);
+    LMK.put(gg.matGraniteCurb, box(fBlk, 0, vMax + 0.2, -0.16, spanU + 3.4, 0.36, 0.28), fid);
+
+    /* 2) WEST HALF (`u < -0.5`): PT PUPUK INDONESIA LOGISTIK / WISMA 101 (3F articulated modernist office, H = 11.4 m!) */
+    const offU = uMin + spanU * 0.26, offV = vMin + spanV * 0.44;
+    const offW = Math.min(13.8, spanU * 0.46), offD = Math.min(19.5, spanV * 0.62), H101 = 11.4;
+    LMK.put(matAndesite,    box(fBlk, offU, offV, -0.15, offW + 0.55, 0.65, offD + 0.55), fid);
+    /* Deeply recessed glazed core (`-0.46 m` behind structural wall plane) + horizontal floor spandrel bands */
+    LMK.put(matTomSkyGls,   box(fBlk, offU, offV,  0.50, offW - 0.88, H101 - 0.65, offD - 0.88), fid);
+    for (const fy of [0.50, 3.85, 7.20, 10.45]) {
+      const sh = fy > 9.5 ? 0.95 : 1.08;
+      LMK.put(matCreamStone, box(fBlk, offU, offV, fy, offW, sh, offD), fid);
+      LMK.put(matSilverAcp,  box(fBlk, offU, offV, fy + sh - 0.14, offW + 0.34, 0.22, offD + 0.34), fid);
     }
-    /* Grounded turf & concrete court base covering the entire parcel cleanly */
-    LMK.put(gg.matLawnTurf,  ext([ring], -0.10, 0.05), fid);
-    LMK.put(matAndesite,     box(fTen, 0, 1.2, -0.08, 19.8, 0.18, 30.8), fid);
-    LMK.put(matCourtGreen,   box(fTen, 0, 1.2,  0.10, 18.4, 0.05, 29.6), fid);
-    LMK.put(matCourtPurple,  box(fTen, 0, 1.2,  0.15, 10.97, 0.03, 23.77), fid);
-    /* Crisp white ITF court lines (baselines, singles/doubles sidelines, service boxes, center mark) */
-    for (const vz of [-11.88, -6.40, 6.40, 11.88]) {
-      LMK.put(matWhiteClean, box(fTen, 0, 1.2 + vz, 0.182, Math.abs(vz) < 7 ? 8.23 : 10.97, 0.016, 0.10), fid);
+    /* Perimeter vertical precast piers on all 4 elevations framing deep window reveals */
+    for (let ku = -2; ku <= 2; ku++) {
+      const pu = offU + ku * (offW * 0.24);
+      const pw = Math.abs(ku) === 2 ? 0.88 : 0.44;
+      LMK.put(matWhiteClean, box(fBlk, pu, offV + offD * 0.5 - 0.18, 0.50, pw, H101 - 0.50, 0.58), fid);
+      LMK.put(matWhiteClean, box(fBlk, pu, offV - offD * 0.5 + 0.18, 0.50, pw, H101 - 0.50, 0.58), fid);
     }
-    for (const ux of [-5.48, -4.11, 4.11, 5.48]) {
-      LMK.put(matWhiteClean, box(fTen, ux, 1.2, 0.182, 0.10, 0.016, 23.77), fid);
+    for (let kv = -2; kv <= 2; kv++) {
+      const pv = offV + kv * (offD * 0.23);
+      LMK.put(matWhiteClean, box(fBlk, offU + offW * 0.5 - 0.18, pv, 0.50, 0.58, H101 - 0.50, 0.48), fid);
+      LMK.put(matWhiteClean, box(fBlk, offU - offW * 0.5 + 0.18, pv, 0.50, 0.58, H101 - 0.50, 0.48), fid);
     }
-    LMK.put(matWhiteClean, box(fTen, 0, 1.2, 0.182, 0.09, 0.016, 12.80), fid);
+    /* True 4-sided HOLLOW parapet + recessed dark waterproof deck + louvered MEP yard + skylight + satellite dish (`step_48.png`!) */
+    const pT = 0.52, pH = 0.92;
+    LMK.put(matDarkMull,   box(fBlk, offU, offV, H101 - 0.22, offW - pT * 1.4, 0.26, offD - pT * 1.4), fid);
+    for (const sv of [-1, 1]) {
+      LMK.put(matWhiteClean, box(fBlk, offU, offV + sv * (offD * 0.5 - pT * 0.5), H101 - 0.05, offW + 0.12, pH, pT), fid);
+      LMK.put(matSilverAcp,  box(fBlk, offU, offV + sv * (offD * 0.5 - pT * 0.5), H101 + pH - 0.06, offW + 0.30, 0.14, pT + 0.16), fid);
+    }
+    for (const su of [-1, 1]) {
+      LMK.put(matWhiteClean, box(fBlk, offU + su * (offW * 0.5 - pT * 0.5), offV, H101 - 0.05, pT, pH, offD - pT * 1.8), fid);
+      LMK.put(matSilverAcp,  box(fBlk, offU + su * (offW * 0.5 - pT * 0.5), offV, H101 + pH - 0.06, pT + 0.16, 0.14, offD - pT * 1.6), fid);
+    }
+    buildLouveredMepYard(LMK, ctx.LK, fBlk, {
+      u: offU - offW * 0.12, v: offV - offD * 0.16, yRoof: H101 + 0.04,
+      w: Math.min(6.4, offW * 0.52), d: Math.min(5.6, offD * 0.34), h: 2.05, nFans: 2, withDucts: false,
+    }, {
+      pad: matAndesite, screen: matCoolGreyAcp, dark: matDarkMull, pipe: matGalvSteel,
+    }, fid);
+    /* Framed rooftop atrium skylight & white parabolic VSAT satellite dish (`step_48.png`) */
+    LMK.put(matDarkMull,  box(fBlk, offU + offW * 0.16, offV + offD * 0.22, H101 + 0.04, 3.2, 0.32, 3.4), fid);
+    LMK.put(matTomSkyGls, box(fBlk, offU + offW * 0.16, offV + offD * 0.22, H101 + 0.36, 2.8, 0.16, 3.0), fid);
+    const [dxSat, dzSat] = fBlk.P(offU - offW * 0.22, offV + offD * 0.26);
+    LMK.put(matGalvSteel, cyl(dxSat, dzSat, H101 + 0.04, 1.45, 0.14, 0.08, 8), fid);
+    LMK.put(matWhiteClean, cyl(dxSat, dzSat, H101 + 1.38, 0.38, 0.20, 1.05, 12), fid);
+    /* Front cantilevered entry portico canopy + stainless columns facing SW/Simpang Tomang */
+    LMK.put(matCharcAcp,    box(fBlk, offU, offV + offD * 0.5 + 1.85, 3.65, 6.8, 0.46, 3.6), fid);
+    for (const su of [-2.8, 2.8]) {
+      const [cpx, cpz] = fBlk.P(offU + su, offV + offD * 0.5 + 3.25);
+      LMK.put(matGalvSteel, cyl(cpx, cpz, 0.0, 3.68, 0.14, 0.14, 8), fid);
+    }
+    /* SW surface car park with neat painted white bays, parked cars, & corner security booth */
+    const pkV = offV + offD * 0.5 + 5.2;
+    for (let ci = 0; ci < 4; ci++) {
+      const cu = uMin + 2.0 + ci * 3.1;
+      LMK.put(matWhiteClean, box(fBlk, cu - 1.35, pkV, 0.065, 0.10, 0.014, 4.6), fid);
+      const [px, pz] = fBlk.P(cu, pkV);
+      putCar(px, pz, fBlk.a + Math.PI * 0.5, ci % 3 === 0 ? matCarWht : (ci % 2 === 0 ? matCarSilv : matCarBlk));
+    }
+    putGuardPost(...fBlk.P(uMin + 1.6, vMax - 1.6), fBlk.a, matMandiriNavy);
+
+    /* 3) EAST HALF (`u > +0.8`): REAL BLUE-AND-GREEN ITF TENNIS COURT + CONCRETE BASE WALL + CHAIN-LINK MESH + CLUBHOUSE */
+    const tcU = uMax - spanU * 0.25, tcV = vMin + spanV * 0.50;
+    const courtW = Math.min(13.6, spanU * 0.44), courtL = Math.min(25.2, spanV * 0.78);
+    LMK.put(matAndesite,    box(fBlk, tcU, tcV, -0.08, courtW + 1.4, 0.18, courtL + 1.4), fid);
+    LMK.put(matCourtGreen,  box(fBlk, tcU, tcV,  0.10, courtW, 0.05, courtL), fid);
+    LMK.put(matCourtPurple, box(fBlk, tcU, tcV,  0.15, Math.min(10.4, courtW - 2.4), 0.03, Math.min(21.6, courtL - 3.2)), fid);
+    const inW = Math.min(10.4, courtW - 2.4), inL = Math.min(21.6, courtL - 3.2);
+    for (const vz of [-inL * 0.5, -inL * 0.27, inL * 0.27, inL * 0.5]) {
+      LMK.put(matWhiteClean, box(fBlk, tcU, tcV + vz, 0.182, Math.abs(vz) < inL * 0.35 ? inW * 0.75 : inW, 0.016, 0.10), fid);
+    }
+    for (const ux of [-inW * 0.5, -inW * 0.37, inW * 0.37, inW * 0.5]) {
+      LMK.put(matWhiteClean, box(fBlk, tcU + ux, tcV, 0.182, 0.10, 0.016, inL), fid);
+    }
+    LMK.put(matWhiteClean, box(fBlk, tcU, tcV, 0.182, 0.09, 0.016, inL * 0.54), fid);
     /* Center tennis net + steel posts */
-    for (const ux of [-5.95, 5.95]) {
-      const [px, pz] = fTen.P(ux, 1.2);
+    for (const ux of [-inW * 0.52, inW * 0.52]) {
+      const [px, pz] = fBlk.P(tcU + ux, tcV);
       LMK.put(matDarkMull, cyl(px, pz, 0.15, 1.08, 0.06, 0.06, 6), fid);
     }
-    LMK.put(matDarkMull,   box(fTen, 0, 1.2, 0.20, 11.8, 0.92, 0.04), fid);
-    LMK.put(matWhiteClean, box(fTen, 0, 1.2, 1.12, 11.9, 0.08, 0.06), fid);
-    /* Perimeter fence posts + rails + 4 floodlight masts */
-    for (let k = -3; k <= 3; k++) {
-      for (const sx of [-9.4, 9.4]) {
-        const [fx, fz] = fTen.P(sx, 1.2 + k * 4.8);
-        LMK.put(matDarkMull, cyl(fx, fz, 0.08, 3.3, 0.05, 0.05, 6), fid);
+    LMK.put(matDarkMull,   box(fBlk, tcU, tcV, 0.20, inW * 1.04, 0.90, 0.04), fid);
+    LMK.put(matWhiteClean, box(fBlk, tcU, tcV, 1.10, inW * 1.05, 0.08, 0.06), fid);
+    /* Concrete perimeter dwarf wall (1.4 m) + dark-green tall mesh fence posts/rails + 4 floodlights (verified `step_48.png`!) */
+    const fHalfW = courtW * 0.5 + 0.45, fHalfL = courtL * 0.5 + 0.45;
+    for (const sx of [-fHalfW, fHalfW]) {
+      LMK.put(matCreamStone, box(fBlk, tcU + sx, tcV, -0.05, 0.22, 1.35, courtL + 0.9), fid);
+      LMK.put(matCourtGreen, box(fBlk, tcU + sx, tcV, 3.35, 0.07, 0.07, courtL + 0.9), fid);
+      LMK.put(matCourtGreen, box(fBlk, tcU + sx, tcV, 2.35, 0.05, 0.05, courtL + 0.9), fid);
+      for (let k = -3; k <= 3; k++) {
+        const [fx, fz] = fBlk.P(tcU + sx, tcV + k * (courtL / 6.4));
+        LMK.put(matCourtGreen, cyl(fx, fz, 1.25, 2.20, 0.05, 0.05, 6), fid);
       }
     }
-    for (const sx of [-9.4, 9.4]) {
-      LMK.put(matDarkMull, box(fTen, sx, 1.2, 3.32, 0.06, 0.06, 29.2), fid);
-      LMK.put(matDarkMull, box(fTen, sx, 1.2, 1.70, 0.05, 0.05, 29.2), fid);
+    for (const sy of [-fHalfL, fHalfL]) {
+      LMK.put(matCreamStone, box(fBlk, tcU, tcV + sy, -0.05, courtW + 1.0, 1.35, 0.22), fid);
+      LMK.put(matCourtGreen, box(fBlk, tcU, tcV + sy, 3.35, courtW + 1.0, 0.07, 0.07), fid);
     }
-    for (const [lu, lv] of [[-9.2, -9.5], [9.2, -9.5], [-9.2, 11.5], [9.2, 11.5]]) {
-      const [lx, lz] = fTen.P(lu, lv);
+    for (const [lu, lv] of [[-fHalfW + 0.2, -fHalfL * 0.68], [fHalfW - 0.2, -fHalfL * 0.68], [-fHalfW + 0.2, fHalfL * 0.68], [fHalfW - 0.2, fHalfL * 0.68]]) {
+      const [lx, lz] = fBlk.P(tcU + lu, tcV + lv);
       LMK.put(matGalvSteel, cyl(lx, lz, 0.08, 7.6, 0.09, 0.06, 6), fid);
-      LMK.put(lbGlow,       box(fTen, lu > 0 ? lu - 0.35 : lu + 0.35, lv, 7.55, 0.65, 0.22, 0.42), fid);
+      LMK.put(lbGlow,       box(fBlk, tcU + lu * 0.92, tcV + lv, 7.55, 0.62, 0.20, 0.40), fid);
     }
-    /* Neat 1-storey terracotta-roofed Tennis Clubhouse Pavilion on the rear north edge */
-    LMK.put(matWhiteClean, box(fTen, 0, -16.2, -0.10, 14.5, 3.4, 4.6), fid);
-    LMK.put(matTerra,      box(fTen, 0, -16.2,  3.30, 15.6, 0.55, 5.4), fid);
-    registerSightline(cx, cz, 19.5); // keep trees off the tennis court playing surface!
+    /* North edge manicured lawn & hedge planter framing court entrance */
+    LMK.put(gg.matLawnTurf, box(fBlk, tcU, vMin + 1.6, 0.05, courtW + 1.0, 0.06, 3.0), fid);
+    LMK.put(matHedgeGreen,  box(fBlk, tcU, vMin + 0.6, 0.10, courtW, 0.85, 0.85), fid);
+    registerSightline(...fBlk.P(tcU, tcV), 15.5);
   });
 
-  /* Landscape & pave the interstitial lawn/parking pocket (-3426, -544) between Tennis Court & Jl. Gelong Baru Selatan,
-     PLUS the east parking lot (-3371, -548) between Kredivo & PermataBank so ZERO bare tan dirt remains! */
+  /* 3A2) w518301900: SEKRETARIAT RW 01 TOMANG (`step_48.png`: cream-yellow 1F community hall + terracotta hip roof + vendor lane!) */
+  addDet('w518301900', ({ fid, ring, cx, cz }) => {
+    const H = 3.8;
+    LMK.put(gg.matPavingBlock, ext([offsetRing(ring, 3.2)], -0.10, 0.04), fid);
+    LMK.put(matAndesite,       ext([offsetRing(ring, 0.16)], -0.15, 0.35), fid);
+    putRecessedFacadeRing(LMK, ctx.LK, {
+      wall: matIvoryClass, glass: matTomSkyGls, slab: matIvoryClass, trim: matWhiteClean, dark: matDarkMull,
+    }, ring, cx, cz, 0.35, H - 0.38, fid, {
+      floorH: 3.1, bayW: 3.0, recess: 0.45, spandrelH: 0.92, pierW: 0.38, minEdge: 3.5, openingMode: 'framed',
+    });
+    LMK.put(matMandiriNavy,    hollowParapet(ring, H - 0.38, H + 0.04, 0.10, 0.42), fid);
+    perimeterHipRoof(ring, H, fid, {
+      matRoofTile: matTerra, matFascia: matWhiteClean, matDeck: matDarkMull, matRidge: matDarkBrownRf,
+      eaveOut: 0.72, ridgeInset: 1.6, rise: 1.95, tiered: false,
+    });
+    const fRw = frame(cx, cz, CORR_ANG);
+    /* Yellow-red-black RW 01 gated community entrance portal & landscaped planter strip */
+    LMK.put(matHedgeGreen, box(fRw, -4.5, 4.8, 0.05, 5.5, 0.75, 0.85), fid);
+    LMK.put(matHedgeGreen, box(fRw,  4.5, 4.8, 0.05, 5.5, 0.75, 0.85), fid);
+  });
+
+  /* Landscape & pave the interstitial civic/parking links in Zone A (connecting KPP Pratama, Wisma 101, Tennis Court, RW 01, & Kredivo)
+     so ZERO bare patchy dirt or awkward green wedge remains anywhere in Simpang Tomang NW corner! */
   {
-    const fGapW = frame(-3426.5, -546.0, CORR_ANG + Math.PI * 0.5);
-    LMK.put(gg.matLawnTurf,    box(fGapW, 0, 0, 0.02, 13.5, 0.06, 30.0), -1);
-    LMK.put(gg.matPavingBlock, box(fGapW, 3.6, 0, 0.05, 3.2, 0.06, 28.0), -1);
+    /* Connector asphalt parking & landscaped lawn verge between KPP Pratama (-3472,-590) and Wisma 101/Tennis Court (-3451,-543) */
+    const fKppLink = frame(-3454.5, -571.0, CORR_ANG);
+    LMK.put(gg.matDriveAsphalt, box(fKppLink, 0, 0, -0.18, 46.0, 0.235, 22.0), -1);
+    LMK.put(gg.matPavingBlock, box(fKppLink, 14.0, -3.5, -0.16, 14.0, 0.255, 12.0), -1);
+    LMK.put(gg.matLawnTurf,    box(fKppLink, -12.0, -6.5, -0.14, 16.0, 0.28, 5.5), -1);
+    LMK.put(matHedgeGreen,     box(fKppLink, -12.0, -6.5, 0.12, 14.8, 0.78, 1.2), -1);
+    /* Simpang Tomang SW Corner Pocket Garden & Curbed Entry Apron (embedded -0.18 m, strict Z-tiers!) */
+    const fSwCorner = frame(-3464.0, -534.5, CORR_ANG);
+    LMK.put(gg.matPavingBlock, box(fSwCorner, 0, 0, -0.16, 28.0, 0.255, 15.0), -1);
+    LMK.put(gg.matGraniteCurb, box(fSwCorner, 0, 7.5, -0.16, 28.2, 0.36, 0.28), -1);
+    LMK.put(matAndesite,       box(fSwCorner, -4.5, 3.2, -0.12, 14.5, 0.54, 5.2), -1);
+    LMK.put(gg.matLawnTurf,    box(fSwCorner, -4.5, 3.2, 0.40, 13.8, 0.14, 4.5), -1);
+    LMK.put(matHedgeGreen,     box(fSwCorner, -4.5, 3.2, 0.54, 12.2, 0.78, 2.2), -1);
+    LMK.put(matKredivoOrg,     box(fSwCorner, -8.0, 3.2, 1.15, 2.6, 0.28, 1.2), -1);
+    LMK.put(matKredivoOrg,     box(fSwCorner, -1.0, 3.2, 1.15, 2.6, 0.28, 1.2), -1);
+    /* Interstitial pedestrian/parking apron between Tennis Court & Jl. Gelong Baru Selatan + Kredivo east car lot */
+    const fGapW = frame(-3420.5, -552.0, CORR_ANG + Math.PI * 0.5);
+    LMK.put(gg.matPavingBlock, box(fGapW, 0, 0, -0.16, 15.0, 0.255, 28.0), -1);
+    LMK.put(gg.matLawnTurf,    box(fGapW, -5.2, 0, -0.12, 3.6, 0.28, 24.0), -1);
+    LMK.put(matHedgeGreen,     box(fGapW, -5.2, 0, 0.14, 1.4, 0.80, 22.0), -1);
     const fKredivoEastLot = frame(-3371.5, -549.5, CORR_ANG);
-    LMK.put(gg.matPavingBlock, box(fKredivoEastLot, 0, 0, 0.03, 14.5, 0.07, 22.0), -1);
-    LMK.put(gg.matGraniteCurb, box(fKredivoEastLot, 0, -10.8, 0.05, 14.5, 0.18, 0.28), -1);
+    LMK.put(gg.matPavingBlock, box(fKredivoEastLot, 0, 0, -0.16, 14.5, 0.255, 22.0), -1);
+    LMK.put(gg.matGraniteCurb, box(fKredivoEastLot, 0, -10.8, -0.16, 14.5, 0.36, 0.28), -1);
     for (const dv of [-6.5, -2.5, 1.5, 5.5]) {
       const [px, pz] = fKredivoEastLot.P(1.5, dv);
       putCar(px, pz, CORR_ANG, dv > 0 ? matCarWht : matCarSilv);
+    }
+    /* Neat commuter motorbike row parked cleanly inside Kredivo east apron (strictly off-road!) */
+    for (let mi = 0; mi < 5; mi++) {
+      const [mx, mz] = fKredivoEastLot.P(-4.2, -6.0 + mi * 2.1);
+      putMoto(mx, mz, CORR_ANG + Math.PI * 0.5, mi % 2 === 0 ? matCarBlk : matJneRed);
+    }
+    /* Mature tropical shade trees framing KPP Pratama, Simpang Tomang Pocket Garden & Tennis Court perimeter */
+    ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
+    for (const [tx, tz, sp, sc] of [
+      [-3485.0, -567.0, 11, 0.72], // KPP Pratama S. Parman garden
+      [-3472.0, -555.0,  3, 0.84], // Royal palm at KPP Pratama entrance
+      [-3470.5, -536.5,  3, 0.86], // Royal palm at Simpang Tomang SW corner pocket park
+      [-3461.5, -531.0,  3, 0.84], // Companion Royal palm framing Simpang Tomang corner
+      [-3454.5, -528.5, 11, 0.68], // Compact Ketapang Kencana at SW Wisma 101 corner
+      [-3458.0, -568.0, 11, 0.68], // Shade tree between KPP & Wisma 101
+      [-3436.0, -572.0, 11, 0.72], // Tree behind RW 01 & Tennis Court
+      [-3422.0, -561.0,  2, 0.80], // Glodokan along Jl. Gelong Baru Selatan
+      [-3417.0, -542.0, 11, 0.68], // Tree at Tennis Court SE corner
+    ]) {
+      if (distToAnyRoad(tx, tz) > 2.2 && !isInsideAnyBuilding(tx, tz, 2.8)) {
+        ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0.68, 2]);
+      }
     }
   }
 
@@ -1832,24 +1973,90 @@ export function initTomangRayaCorridor(ctx) {
   });
 
   /* =========================================================================
-     5) SIMPANG TOMANG TAX CAMPUSES (w518301830 & w156915176 KPP PRATAMA)
+     5) SIMPANG TOMANG TAX CAMPUSES (w518301830 KPP PRATAMA GROGOL PETAMBURAN — 1:1 APR 2025 GSV `zoneA_kpp_gsv.png`
+        & w156915176 KPP PRATAMA PALMERAH)
      ========================================================================= */
-  for (const [kid, dxF, dzF] of [
-    ['w518301830', -0.45,  0.88],
-    ['w156915176', -0.88, -0.45],
-  ]) {
-    addDet(kid, (b) => {
-      const { H, front, fcD } = buildCorridorCommercial(b, {
-        H: 15.5, wallM: matCreamStone, glassM: matTomSkyGls, trimM: matSilverAcp,
-        fasciaMat: matMandiriNavy, frontDx: dxF, frontDz: dzF, canopySupport: 'columns',
-      });
-      mountCleanFasciaText(front, mat3DGld, 'KPP PRATAMA', H - 1.15, 1.05, 0.28, b.fid, { carrierMat: matMandiriNavy, plaque: true });
-      if (front && fcD >= 8.0) {
-        putFlagpoles(...front.fMidOut.P(0, fcD - 2.8), front.fMidOut.a, 2);
-        putGuardPost(...front.fMidOut.P(-8.5, fcD - 2.4), front.fMidOut.a, matMandiriNavy);
-      }
+  addDet('w518301830', ({ fid, ring, cx, cz }) => {
+    const H = 15.6;
+    /* 1) Full grounded charcoal-asphalt compound apron + mitered dark granite plinth (`-0.18 m`) */
+    LMK.put(gg.matDriveAsphalt, ext([offsetRing(ring, 5.5)], -0.10, 0.03), fid);
+    putMiteredBasePlinth(LMK, ctx.LK, { plinth: matBlackGran, trim: matSilverAcp }, ring, 0, 0.68, fid, { sink: 0.18, outBot: 0.24, outTop: 0.12 });
+    /* 2) Articulated 4F light-silver/warm-grey ACP core + deeply recessed (`0.62 m`) dark ribbon glazing on ALL 4 sides */
+    putRecessedFacadeRing(LMK, ctx.LK, {
+      wall: matWhiteClean, glass: matTomSkyGls, slab: matSilverAcp, trim: matSilverAcp, dark: matDarkMull,
+    }, ring, cx, cz, 0.68, H - 1.95, fid, {
+      floorH: 3.32, bayW: 3.8, recess: 0.62, spandrelH: 0.96, pierW: 0.46, minEdge: 4.5, openingMode: 'framed',
     });
-  }
+    /* 3) Signature Kemenkeu / DJP Royal-Blue & Golden-Yellow HOLLOW Parapet Crown + dark recessed waterproof deck! */
+    LMK.put(matDarkMull,    ext([safeInset(ring, 0.45)], H - 0.60, H - 0.10), fid);
+    LMK.put(mat3DGld,       hollowParapet(ring, H - 1.95, H - 1.45, 0.24, 0.58), fid);
+    LMK.put(matMandiriNavy, hollowParapet(ring, H - 1.45, H + 0.58, 0.30, 0.64), fid);
+    LMK.put(matSilverAcp,   hollowParapet(ring, H + 0.58, H + 0.76, 0.36, 0.76), fid);
+    /* Fifth-facade roof zoning: offset louvered MEP yard + angled Solar PV array + concrete maintenance walkway */
+    const rb = safeRoofBox(ring, { margin: 2.0 });
+    if (rb) {
+      const fR = frame(rb.cx, rb.cz, rb.ang);
+      buildLouveredMepYard(LMK, ctx.LK, fR, {
+        u: -rb.pw * 0.16, v: 0, yRoof: H - 0.08,
+        w: Math.min(9.6, rb.pw * 0.46), d: Math.min(7.8, rb.pd * 0.62), h: 2.55, nFans: 3, withDucts: true,
+      }, {
+        pad: matAndesite, screen: matCoolGreyAcp, dark: matDarkMull, pipe: matGalvSteel,
+      }, fid);
+      /* Dual angled Solar PV arrays on east roof wing + raised concrete walkway */
+      LMK.put(matSilverAcp, box(fR, rb.pw * 0.14, 0, H - 0.06, 1.45, 0.14, rb.pd * 0.72), fid);
+      for (const sv of [-rb.pd * 0.24, rb.pd * 0.24]) {
+        LMK.put(matGalvSteel, box(fR, rb.pw * 0.30, sv, H + 0.02, Math.min(4.8, rb.pw * 0.26), 0.32, 2.2), fid);
+        LMK.put(matSolar,     box(fR, rb.pw * 0.30, sv, H + 0.34, Math.min(4.6, rb.pw * 0.25), 0.10, 2.1), fid);
+      }
+    }
+    /* 4) Double-height front royal-blue portico facing Jl. Letjen S. Parman (-0.75, 0.66) + 3D "KPP PRATAMA" + black granite monument + terraced garden! */
+    const front = pickBestEdge(ring, cx, cz, -0.78, 0.62, 6.0);
+    if (front) {
+      mountCleanFasciaText(front, mat3DGld, 'KPP PRATAMA', H - 0.65, 1.08, 0.28, fid, { carrierMat: matMandiriNavy, plaque: false });
+      const pW = Math.min(16.0, front.l * 0.52);
+      LMK.put(matCharcAcp,    box(front.fMidOut, 0, 2.6, 5.2, pW, 0.72, 5.2), fid);
+      LMK.put(matMandiriNavy, box(front.fMidOut, 0, 2.6, 5.92, pW + 0.24, 0.34, 5.4), fid);
+      for (const su of [-pW * 0.42, -pW * 0.16, pW * 0.16, pW * 0.42]) {
+        LMK.put(matMandiriNavy, box(front.fMidOut, su, 4.65, -0.15, 0.58, 5.40, 0.58), fid);
+      }
+      const fcD = safeForecourtDepth(front, 13.5, 2.2);
+      if (fcD >= 5.5) {
+        gg.composeCommercialForecourt(front.fMidOut, {
+          len: front.l + 4.0, depth: fcD, pedDepth: 3.0, parkingBays: false, bollards: true, planters: false, fid,
+        });
+        /* Multi-layered tropical front shrub garden + black granite Kemenkeu/DJP monument sign + black iron fence (`zoneA_kpp_gsv.png`!) */
+        const gO = Math.min(fcD - 1.9, 8.8);
+        LMK.put(gg.matLawnTurf, box(front.fMidOut, 0, gO, 0.05, front.l * 0.86, 0.14, 3.2), fid);
+        LMK.put(matHedgeGreen,  box(front.fMidOut, -7.2, gO + 0.3, 0.18, 9.5, 0.88, 1.45), fid);
+        LMK.put(matHedgeGreen,  box(front.fMidOut,  7.2, gO + 0.3, 0.18, 9.5, 0.88, 1.45), fid);
+        LMK.put(matBlackGran,   box(front.fMidOut, -1.2, gO - 0.1, -0.15, 5.6, 2.15, 0.58), fid);
+        LMK.put(mat3DGld,       box(front.fMidOut, -1.2, gO + 0.22, 1.35, 4.4, 0.18, 0.08), fid);
+        mountLogoOnFrame(ctx, front.fMidOut, -1.2, gO + 0.32, 1.05, 4.6, 1.35, 0, logoKemenkeuDjp, { fid, label: 'kppGrogolMon' });
+        /* Black iron vertical picket perimeter fence + twin flagpoles + guard post */
+        for (let u = -front.l * 0.44; u <= front.l * 0.44; u += 2.2) {
+          if (Math.abs(u - 6.5) < 3.4) continue; // driveway gate opening
+          LMK.put(matDarkMull, box(front.fMidOut, u, fcD - 0.4, 0.0, 0.10, 1.65, 0.10), fid);
+        }
+        LMK.put(matDarkMull, box(front.fMidOut, -4.2, fcD - 0.4, 1.55, front.l * 0.52, 0.08, 0.08), fid);
+        putFlagpoles(...front.fMidOut.P(4.2, gO - 2.2), front.fMidOut.a, 2);
+        putGuardPost(...front.fMidOut.P(10.8, Math.min(fcD - 1.6, 7.2)), front.fMidOut.a, matMandiriNavy);
+        /* Green-painted DKI bike lane strip along S. Parman curb */
+        LMK.put(matBikeGreen, box(front.fMidOut, 0, fcD + 1.25, 0.025, front.l + 8.0, 0.014, 1.35), fid);
+      }
+    }
+  });
+
+  addDet('w156915176', (b) => {
+    const { H, front, fcD } = buildCorridorCommercial(b, {
+      H: 15.5, wallM: matCreamStone, glassM: matTomSkyGls, trimM: matSilverAcp,
+      fasciaMat: matMandiriNavy, frontDx: -0.88, frontDz: -0.45, canopySupport: 'columns',
+    });
+    mountCleanFasciaText(front, mat3DGld, 'KPP PRATAMA', H - 1.15, 1.05, 0.28, b.fid, { carrierMat: matMandiriNavy, plaque: true });
+    if (front && fcD >= 8.0) {
+      putFlagpoles(...front.fMidOut.P(0, fcD - 2.8), front.fMidOut.a, 2);
+      putGuardPost(...front.fMidOut.P(-8.5, fcD - 2.4), front.fMidOut.a, matMandiriNavy);
+    }
+  });
 
   /* =========================================================================
      6) CONTINUOUS JL. TOMANG RAYA STREETSCAPE, SIDEWALKS, GREEN BIKE LANE,
@@ -1891,13 +2098,13 @@ export function initTomangRayaCorridor(ctx) {
       }
     }
 
-    /* Suppress stale Stage-0 wild/inferred jungle trees sitting inside Jl. Tomang Raya's median & commercial forecourts
-       so only verified compact urban corridor botany (`prot = 2`) renders along the corridor! */
+    /* Suppress stale Stage-0 wild/inferred jungle trees across the ENTIRE Jl. Tomang Raya corridor (`s = -55 .. 935 m`),
+       explicitly covering Simpang Tomang, KPP Pratama, Wisma 101, and Lapangan Tenis Tomang! */
     ctx.state.TOMANG_NO_WILD_TREE_FN = (x, z) => {
       const sProj = (x - ax) * ux + (z - az) * uz;
-      if (sProj < 38 || sProj > 555) return false;
+      if (sProj < -55 || sProj > 935) return false;
       const pProj = Math.abs((x - ax) * nx + (z - az) * nz);
-      return pProj < 44.0;
+      return pProj < 65.0;
     };
 
     const isBlockedTreeOrShrub = (x, z, isTree = false) => {
@@ -1992,7 +2199,7 @@ export function initTomangRayaCorridor(ctx) {
       [-3132, -622, 7, 0.88], [-3118, -634, 11, 0.86], [-3104, -644, 7, 0.88],
       [-3094, -650, 11, 0.84], [-3124, -640, 4, 0.84], [-3108, -628, 13, 0.84],
       [-3148, -612, 7, 0.86], [-3086, -638, 11, 0.82], [-3062, -660, 3, 0.88],
-      [-3370, -540, 11, 0.82], [-3436, -552, 7, 0.86], [-3416, -562, 11, 0.84],
+      [-3370, -540, 11, 0.72], [-3414, -562, 11, 0.68],
     ];
     for (const [gx, gz, sp, sc] of gardenSpots) {
       if (distToAnyRoad(gx, gz) > 2.6 && !isInsideAnyBuilding(gx, gz, 5.2)) {

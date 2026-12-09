@@ -1,0 +1,33 @@
+import { initMonasParkAndBI } from './monas-park-bi.js';
+import { initMonasMerdekaCorridors } from './monas-merdeka-corridors.js';
+import { initMonasRingOuterBlocks } from './monas-ring-outer-blocks.js';
+import { initMonasSouthAndRing } from './monas-south-ring.js';
+import { initPejambonRspadKkp } from './pejambon-rspad-kkp.js';
+import { initThamrinNineHI } from './thamrin-nine-hi.js';
+import { initThamrinCorridor } from './thamrin-corridor.js';
+import { initThamrinPrecinctDetail } from './thamrin-precinct-detail.js';
+import { initThamrinCfdShowcase } from './thamrin-cfd-showcase.js';
+import { initKebonSirihHotels } from './kebon-sirih-hotels.js';
+import { initKaretHotels } from './karet-hotels.js';
+import { initGrandSahid } from './grand-sahid.js';
+import { initPlazaIndonesiaSurroundings } from './plaza-indonesia-surroundings.js';
+import { initDukuhAtasKotaBni } from './dukuh-atas-kota-bni.js';
+
+export function getCentralLandmarkTasks(ctx) {
+  return [
+    ['monasParkBI', () => initMonasParkAndBI(ctx)],
+    ['monasMerdekaCorridors', () => initMonasMerdekaCorridors(ctx)],
+    ['monasRingOuterBlocks', () => initMonasRingOuterBlocks(ctx)],
+    ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
+    ['pejambonRspadKkp', () => initPejambonRspadKkp(ctx)],
+    ['thamrinNineHI', () => initThamrinNineHI(ctx)],
+    ['thamrinCorridor', () => initThamrinCorridor(ctx)],
+    ['thamrinPrecinctDetail', () => initThamrinPrecinctDetail(ctx)],
+    ['thamrinCfdShowcase', () => initThamrinCfdShowcase(ctx)],
+    ['kebonSirihHotels', () => initKebonSirihHotels(ctx)],
+    ['karetHotels', () => initKaretHotels(ctx)],
+    ['grandSahid', () => initGrandSahid(ctx)],
+    ['plazaIndonesiaSurroundings', () => initPlazaIndonesiaSurroundings(ctx)],
+    ['dukuhAtasKotaBni', () => initDukuhAtasKotaBni(ctx)],
+  ];
+}

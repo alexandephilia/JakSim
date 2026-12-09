@@ -32,7 +32,7 @@ const LOG_Z_MIN = Math.log2(ZOOM_MIN);
 const LOG_Z_SPAN = Math.log2(ZOOM_MAX / ZOOM_MIN);
 
 /** Compute continuous overlapping 4-stratum zoom weights (Macro -> Skyline -> Corridor -> Micro). */
-export function computeZoomStrata(zoom) {
+function computeZoomStrata(zoom) {
   const z = clamp(zoom || 1.5, ZOOM_MIN, ZOOM_MAX);
   const zNorm = clamp((Math.log2(z) - LOG_Z_MIN) / LOG_Z_SPAN, 0, 1);
 
@@ -59,8 +59,8 @@ export function computeZoomStrata(zoom) {
   const heliZoomGate = smoothstep(0.20, 0.34, zNorm) * lerp(1.0, 0.24, smoothstep(0.68, 0.90, zNorm));
   // - Commercial Jets: quiet distant sky trail at macro, full in skyline/corridor, soft overhead in micro
   const jetZoomGate = lerp(0.06, 1.0, smoothstep(0.14, 0.34, zNorm)) * lerp(1.0, 0.28, smoothstep(0.66, 0.92, zNorm));
-  // - Trains: whisper-quiet at macro, strong across corridor into vivid micro-zoom detail
-  const trainZoomGate = smoothstep(0.19, 0.39, zNorm) * lerp(0.68, 1.56, smoothstep(0.32, 0.80, zNorm));
+  // - Trains: whisper-quiet at macro, clear from mid-zoom (~0.6x) across corridor into vivid micro-zoom detail
+  const trainZoomGate = smoothstep(0.14, 0.34, zNorm) * lerp(0.75, 1.56, smoothstep(0.28, 0.78, zNorm));
 
   // Baseline altitude air-absorption low-pass cutoff (Hz)
   const airLPF = lerp(650, 19500, Math.pow(zNorm, 1.36));

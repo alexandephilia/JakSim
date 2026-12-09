@@ -697,6 +697,7 @@ export async function createAmbienceLayers(ac, buses, director, sampleBank) {
     const hd = clamp(heroDuck || (director ? director.heroDuck : 0), 0, 1);
     const basinDuck = 1 - hd * 0.36;
     const bedDuck   = 1 - hd * 0.28;
+    const wxDuck    = 1 - hd * 0.30;
 
     if (workletNode) {
       safeSetTarget(workletNode.parameters.get('wetMix'), wetK, now, 0.12);
@@ -817,12 +818,12 @@ export async function createAmbienceLayers(ac, buses, director, sampleBank) {
     const rq = rainQuad || [0, 0, 0, 0];
     const tS = simTime || now;
     const rainRealLive = !!((rainLightDeck && rainLightDeck.isPlaying()) || (rainStormDeck && rainStormDeck.isPlaying()));
-    const rainSynBlend = rainRealLive ? 0.62 : 1.0;
+    const rainSynBlend = rainRealLive ? 0.48 : 0.88;
     // Hujan: warm higher HP (250 Hz) & silky LP (1020..6200 Hz); Badai: heavy low body (HP 115 Hz) & fierce wide LP (1520..11200 Hz)!
     const rainHPFreq = lerp(250, 115, stK);
     const rainLPFreq = clamp(lerp(lerp(1020, 1520, stK), lerp(6200, 11200, stK), zNorm), 800, 11600);
     const rainZoom = (0.205 * macroK + 0.255 * skyK * (1 - corr * 0.58) + 0.375 * gp);
-    const rainStr = rainZoom * (1.0 + stK * 0.88) * rainSynBlend;
+    const rainStr = rainZoom * (1.0 + stK * 0.88) * rainSynBlend * wxDuck;
     const broadFloor = wxMode === 3 ? 0.68 : wxMode === 2 ? 0.62 : 0.26;
 
     for (let qi = 0; qi < 4; qi++) {
@@ -839,31 +840,31 @@ export async function createAmbienceLayers(ac, buses, director, sampleBank) {
     const rainEffDrive = Math.max(rainLocal, rainBroad * broadFloor);
     safeSetTarget(rainRealLP.frequency, clamp(lerp(lerp(1150, 1680, stK), lerp(7400, 11600, stK), zNorm), 900, 12000), now, 0.10);
     if (rainLightDeck) {
-      const lightLvl = rainEffDrive * (1 - stK * 0.82) * (0.12 * macroK + 0.20 * skyK * (1 - corr * 0.5) + 0.34 * gp) * celSoft;
+      const lightLvl = rainEffDrive * clamp(1 - stK * 1.15, 0, 1) * (0.12 * macroK + 0.20 * skyK * (1 - corr * 0.5) + 0.34 * gp) * celSoft * wxDuck;
       rainLightDeck.setGain(rainLightDeck.isReady() ? lightLvl : 0, now, 0.12);
     }
     if (rainStormDeck) {
-      const stormLvl = rainEffDrive * stK * (0.20 * macroK + 0.28 * skyK * (1 - corr * 0.45) + 0.52 * gp) * (0.86 + 0.24 * gustK) * celSoft;
+      const stormLvl = rainEffDrive * stK * (0.20 * macroK + 0.28 * skyK * (1 - corr * 0.45) + 0.52 * gp) * (0.86 + 0.24 * gustK) * celSoft * wxDuck;
       rainStormDeck.setGain(rainStormDeck.isReady() ? stormLvl : 0, now, 0.11);
     }
 
     // D2: Badai wind-whipped monsoon squall gusts (ONLY active in storms -> unmistakable contrast vs calm Hujan!)
     const squallWave = 0.65 + 0.35 * Math.sin(tS * 0.41 + 0.7) * Math.cos(tS * 0.23);
     const squallLvl = stK * Math.max(rainBroad, rainLocal, 0.35) * (0.48 + 0.78 * gustK) * squallWave
-                    * (0.18 * macroK + 0.24 * skyK + 0.22 * gp) * 0.78;
+                    * (0.18 * macroK + 0.24 * skyK + 0.22 * gp) * 0.62 * wxDuck;
     safeSetTarget(squallGain.gain, squallLvl, now, 0.11);
     safeSetTarget(squallBP.frequency, clamp(lerp(480, 1480, clamp(gustK * 0.55 + zNorm * 0.45, 0, 1)), 420, 1650), now, 0.10);
 
     // D3: Badai ominous storm-anvil barometric low-end undertone (40..105 Hz)
     const subBreath = 0.80 + 0.20 * Math.sin(tS * 0.31);
-    const stormSubLvl = stK * (0.24 * macroK + 0.16 * skyK + 0.10 * corr) * subBreath * 0.46;
+    const stormSubLvl = stK * (0.24 * macroK + 0.16 * skyK + 0.10 * corr) * subBreath * 0.46 * wxDuck;
     safeSetTarget(stormSubGain.gain, stormSubLvl, now, 0.18);
 
     // D4: Surface-Driven Dual-Surface Stochastic Rain Patter ('atap seng' kampung metal roofs vs grass absorption vs wet asphalt)
     const underShelter = clamp(1 - (regionUnderpassK || 0) * 0.62, 0.35, 1.0);
     const dropDrive = Math.max(rainLocal, stK * rainBroad * 0.55) * underShelter;
     const dropAmt = dropDrive * (0.14 * skyK * (1 - corr * 0.5) + 0.72 * corr + 0.68 * microK);
-    safeSetTarget(dropGain.gain, dropAmt * (0.30 + stK * 0.24), now, 0.09);
+    safeSetTarget(dropGain.gain, dropAmt * (0.30 + stK * 0.24) * wxDuck, now, 0.09);
     safeSetTarget(dropPan.pan, clamp(rainPanVal * 0.72, -0.78, 0.78), now, 0.10);
     if (workletNode) {
       const osmMetal = surfaceMix ? clamp((surfaceMix.metalRoof || 0) * 2.2, 0, 1) : 0;

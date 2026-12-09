@@ -300,11 +300,11 @@ export function createGroundGrammar(ctx) {
     const entryU = spec.entryU ?? 0;
     const entryW = spec.entryW ?? 8.5;
 
-    /* 1) Facade entrance threshold (pedestrian granite promenade + expansion transition strip) */
-    LMK.put(matPedGranite, box(fr, 0, pedD * 0.5, y0, len, 0.12, pedD), fid);
-    /* Accent framing bands + brushed concrete repair/expansion seam along building base */
-    LMK.put(matConcreteSlab, box(fr, 0, 0.9, y0 + 0.08, len, 0.06, 1.8), fid);
-    LMK.put(matPavingBlock,  box(fr, entryU, pedD * 0.5, y0 + 0.09, entryW + 2.4, 0.05, pedD - 0.5), fid);
+    /* 1) Facade entrance threshold (deeply embedded down to y0 - 0.18 m; strict non-coplanar Z-tiers!) */
+    LMK.put(matPedGranite,   box(fr, 0, pedD * 0.5, y0 - 0.18, len, 0.29, pedD), fid);
+    /* Accent framing bands + brushed concrete repair/expansion seam along building base (strictly separated Z-tiers) */
+    LMK.put(matConcreteSlab, box(fr, 0, 0.9, y0 - 0.12, len, 0.255, 1.8), fid);
+    LMK.put(matPavingBlock,  box(fr, entryU, pedD * 0.5, y0 - 0.12, entryW + 2.4, 0.245, pedD - 0.5), fid);
 
     /* 2) Segmented curbs & cast-iron storm-drain grates along pedestrian/driveway edge */
     const cuts = spec.curbCuts || [[entryU - entryW * 0.42, entryU + entryW * 0.42]];
@@ -321,25 +321,25 @@ export function createGroundGrammar(ctx) {
       for (let u = -len * 0.44; u <= len * 0.44; u += stepB) {
         if (Math.abs(u - entryU) < entryW * 0.46) continue;
         const [bx, bz] = fr.P(u, pedD - 0.55);
-        emitBollard(bx, bz, y0 + 0.12, fid, false);
+        emitBollard(bx, bz, y0 + 0.11, fid, false);
       }
     }
 
-    /* 4) Drop-off / arrival asphalt driveway + zebra crossing + optional parking bays */
+    /* 4) Drop-off / arrival asphalt driveway + zebra crossing + optional parking bays (embedded -0.18 m!) */
     if (driveD >= 4.2) {
-      LMK.put(matDriveAsphalt, box(fr, 0, pedD + driveD * 0.5, y0, len, 0.055, driveD), fid);
-      /* Concrete transition repair apron at outer road merge */
-      LMK.put(matWeatheredPatch, box(fr, 0, depth - 0.55, y0 + 0.032, len * 0.96, 0.035, 1.1), fid);
+      LMK.put(matDriveAsphalt, box(fr, 0, pedD + driveD * 0.5, y0 - 0.18, len, 0.235, driveD), fid);
+      /* Concrete transition repair apron at outer road merge (1.3 cm proud of asphalt -> zero Z-fight) */
+      LMK.put(matWeatheredPatch, box(fr, 0, depth - 0.55, y0 - 0.08, len * 0.96, 0.148, 1.1), fid);
       /* Pedestrian zebra crosswalk aligned straight to entrance */
       for (let s = -2; s <= 2; s++) {
-        LMK.put(matWhiteClean, box(fr, entryU + s * 0.95, pedD + Math.min(3.0, driveD * 0.45), y0 + 0.058, 0.46, 0.016, Math.min(3.6, driveD * 0.58)), fid);
+        LMK.put(matWhiteClean, box(fr, entryU + s * 0.95, pedD + Math.min(3.0, driveD * 0.45), y0 + 0.060, 0.46, 0.016, Math.min(3.6, driveD * 0.58)), fid);
       }
       /* Optional painted visitor parking bays on flanking wing */
       if (spec.parkingBays && len >= 26 && driveD >= 7.0) {
         const bayV = pedD + driveD - 2.6;
         for (let u = -len * 0.42; u <= len * 0.42; u += 3.2) {
           if (Math.abs(u - entryU) < entryW * 0.85) continue;
-          LMK.put(matWhiteClean, box(fr, u, bayV, y0 + 0.058, 0.12, 0.015, 4.4), fid);
+          LMK.put(matWhiteClean, box(fr, u, bayV, y0 + 0.060, 0.12, 0.015, 4.4), fid);
           LMK.put(matGraniteCurb, box(fr, u + 1.55, bayV + 1.8, y0 + 0.055, 1.8, 0.12, 0.20), fid);
         }
       }
@@ -401,38 +401,51 @@ export function createGroundGrammar(ctx) {
       const fSeg = frame(pm.x, pm.z, ang);
       const allowOnRoad = !!spec.allowOnRoad;
 
-      /* 1) Pedestrian sidewalk (paving block + concrete transition seam) — strictly clear of ground carriageways */
+      /* 1) Pedestrian sidewalk (embedded -0.18 m into terrain, micro-tiered to prevent seam Z-fighting, strictly clear of carriageways!) */
+      const zStep = (i & 1) * 0.004;
       if (sideW > 0.5) {
         const vSide = -flip * (sideW * 0.5);
         const [sx0, sz0] = fSeg.P(0, vSide);
-        const sideOnRoad = !allowOnRoad && roadIntel && roadIntel.isOnGroundCarriageway(sx0, sz0, 0.25);
-        if (!sideOnRoad) {
-          LMK.put(i % 4 === 2 ? matConcreteSlab : matPavingBlock, box(fSeg, 0, vSide, y0, segL + 0.22, 0.12, sideW), fid);
+        const [sL0, sL1] = fSeg.P(-segL * 0.42, vSide);
+        const [sR0, sR1] = fSeg.P( segL * 0.42, vSide);
+        const sideBlocked = (isBlocked && isBlocked(sx0, sz0)) || (!allowOnRoad && roadIntel && (
+          roadIntel.isOnGroundCarriageway(sx0, sz0, 0.35) ||
+          roadIntel.isOnGroundCarriageway(sL0, sL1, 0.25) ||
+          roadIntel.isOnGroundCarriageway(sR0, sR1, 0.25)
+        ));
+        if (!sideBlocked) {
+          LMK.put(i % 4 === 2 ? matConcreteSlab : matPavingBlock, box(fSeg, 0, vSide, y0 - 0.18, segL + 0.04, 0.29 + zStep, sideW), fid);
           /* Segmented curb & storm drain along outer road edge */
           const curbV = -flip * (sideW + 0.14);
           const [cxC, czC] = fSeg.P(0, curbV);
-          if (allowOnRoad || !roadIntel || !roadIntel.isOnGroundCarriageway(cxC, czC, 0.08)) {
+          if (allowOnRoad || !roadIntel || !roadIntel.isOnGroundCarriageway(cxC, czC, 0.14)) {
             LMK.put((i & 1) ? (spec.curbStyle === 'yw' ? spbuYel : matWhiteClean) : matCurbDark,
-              box(fSeg, 0, curbV, y0, segL + 0.06, 0.16, 0.26), fid);
+              box(fSeg, 0, curbV, y0 - 0.16, segL + 0.02, 0.32 + zStep, 0.26), fid);
             if (i % 2 === 0) {
-              LMK.put(matDrainGrate, box(fSeg, 0, curbV - flip * 0.34, y0 + 0.01, 1.05, 0.04, 0.44), fid);
+              LMK.put(matDrainGrate, box(fSeg, 0, curbV - flip * 0.34, y0 - 0.04, 1.05, 0.10, 0.44), fid);
             }
           }
         }
       }
 
-      /* 2) Planted soil-mulch & crushed-gravel border strip — strictly clear of ground carriageways */
+      /* 2) Planted soil-mulch & crushed-gravel border strip — strictly clear of ground carriageways & cross-streets */
       if (plantW > 0.5) {
         const vPl = flip * (plantW * 0.5);
         const [px0, pz0] = fSeg.P(0, vPl);
-        const plantOnRoad = !allowOnRoad && roadIntel && roadIntel.isOnGroundCarriageway(px0, pz0, Math.min(0.8, plantW * 0.35));
-        if (!plantOnRoad) {
-          LMK.put(matGraniteCurb, box(fSeg, 0, vPl, y0, segL + 0.16, 0.22, plantW + 0.22), fid);
-          LMK.put(matSoilMulch,   box(fSeg, 0, vPl, y0 + 0.18, segL + 0.06, 0.08, Math.max(0.4, plantW - 0.36)), fid);
+        const [pL0, pL1] = fSeg.P(-segL * 0.42, vPl);
+        const [pR0, pR1] = fSeg.P( segL * 0.42, vPl);
+        const plantBlocked = (isBlocked && isBlocked(px0, pz0)) || (!allowOnRoad && roadIntel && (
+          roadIntel.isOnGroundCarriageway(px0, pz0, Math.min(0.95, plantW * 0.42)) ||
+          roadIntel.isOnGroundCarriageway(pL0, pL1, 0.35) ||
+          roadIntel.isOnGroundCarriageway(pR0, pR1, 0.35)
+        ));
+        if (!plantBlocked) {
+          LMK.put(matGraniteCurb, box(fSeg, 0, vPl, y0 - 0.16, segL + 0.04, 0.36 + zStep, plantW + 0.22), fid);
+          LMK.put(matSoilMulch,   box(fSeg, 0, vPl, y0 + 0.14 + zStep, segL + 0.02, 0.09, Math.max(0.4, plantW - 0.36)), fid);
           /* Crushed drainage gravel shoulder along inner setback edge */
           const [gx0, gz0] = fSeg.P(0, flip * (plantW + 0.55));
-          if (allowOnRoad || !roadIntel || !roadIntel.isOnGroundCarriageway(gx0, gz0, 0.25)) {
-            LMK.put(matGravelBed, box(fSeg, 0, flip * (plantW + 0.55), y0, segL + 0.16, 0.07, 0.95), fid);
+          if (allowOnRoad || !roadIntel || !roadIntel.isOnGroundCarriageway(gx0, gz0, 0.35)) {
+            LMK.put(matGravelBed, box(fSeg, 0, flip * (plantW + 0.55), y0 - 0.14, segL + 0.04, 0.21 + zStep, 0.95), fid);
           }
 
           /* Wind-swaying multi-layered shrubs & red/coral Bougainvillea/Ixora blooms */

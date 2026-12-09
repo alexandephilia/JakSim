@@ -64,7 +64,7 @@ const HALTE_META_BY_ID = {
   w1214084116: { name: 'Senayan Bank DKI', corr: ['1', '3F', '9C'], col: '#D62828', arch: 'thamrin' },
   w1225579121: { name: 'Gerbang Pemuda', corr: ['9', '3F', '10H'], col: '#2E8B57', arch: 'corridor' },
   w1225579122: { name: 'Gerbang Pemuda', corr: ['9', '3F', '10H'], col: '#2E8B57', arch: 'corridor' },
-  w1214084121: { name: 'Bundaran Senayan', corr: ['1', '6B', '10H'], col: '#D62828', arch: 'thamrin' },
+  w1214084121: { name: 'Bundaran Senayan', corr: ['1', '6B', '10H'], col: '#D62828', arch: 'bundaran_senayan' },
   w1225926852: { name: 'Masjid Agung', corr: ['1', '6V'], col: '#D62828', arch: 'corridor' },
   w1225902137: { name: 'Blok M', corr: ['1', '6M', '13'], col: '#D62828', arch: 'monas' },
   w1238740856: { name: 'Setiabudi', corr: ['6', '6A', '6B'], col: '#2E8B57', arch: 'corridor' },
@@ -89,8 +89,8 @@ const HALTE_META_BY_ID = {
   w1225659809: { name: 'Rawa Barat', corr: ['13', '13B', '13E'], col: '#6A2E98', arch: 'corridor' },
   w1237048649: { name: 'Mayestik', corr: ['13', '13B', '13E'], col: '#6A2E98', arch: 'corridor' },
 };
-/* Halte layang CSW (+19.5m) & struktur CSW utama dibangun khusus pada modul blokm-csw-mbloc.js -> lewati shelter darat! */
-const SKIP_GROUND_HALTE = new Set(['w1225902150', 'r16738416', 'w1302415715']);
+/* Halte layang CSW (+19.5m), struktur CSW utama, & 4 Halte Koridor Semanggi (own:true bespoke di semanggi-quadrant.js!) -> lewati shelter duplikat! */
+const SKIP_GROUND_HALTE = new Set(['w1225902150', 'r16738416', 'w1302415715', 'w1302415718', 'w1302415719', 'w1214084113', 'w1214084114', 'w1214088254']);
 
 function resolveHalteMeta(r) {
   if (r.id && HALTE_META_BY_ID[r.id]) return HALTE_META_BY_ID[r.id];
@@ -692,7 +692,8 @@ function ringPCA(ring, c) {
 
 export function buildTransJakartaHaltes(ctx, deps) {
   const { HALTE_OSM, BUS_E, EDGES, ROADS, DRIVE, R, rr, colorize, areaR, centroid, inRing, orient, patch, rep, scene, toXZ } = ctx;
-  const { RSH, RSC, roadNear, HSTAND, STOPS } = deps;
+  const { RSH, rshGet, RSC, roadNear, HSTAND, STOPS } = deps;
+  const _getRsh = rshGet || ((cx, cz) => RSH.get(cx + ',' + cz));
 
   /* 1. BIND & SORT BUS STOPS FOR ALL 30 OSM HALTS ON BUS_E & NEARBY ARTERIAL EDGES */
   {
@@ -776,8 +777,9 @@ export function buildTransJakartaHaltes(ctx, deps) {
     const CLR = 0.25;
     const segsAt = (x, z) => {
       const o = [];
+      const cx0 = Math.floor(x / RSC), cz0 = Math.floor(z / RSC);
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-        for (const s of RSH.get((Math.floor(x / RSC) + a) + ',' + (Math.floor(z / RSC) + b)) || []) {
+        for (const s of _getRsh(cx0 + a, cz0 + b) || []) {
           if (s[6] <= 1 && DRIVE.has(ROADS[s[5]].r.c)) o.push(s);
         }
       }
@@ -838,8 +840,9 @@ export function buildTransJakartaHaltes(ctx, deps) {
       const o = e.r.w / 2 + 1.95; fx = x + nx * o; fz = z + nz * o; y0 = e.rd.y0;
     } else {
       let s = null, sbd = 14;
+      const cx0 = Math.floor(st.x / RSC), cz0 = Math.floor(st.z / RSC);
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-        for (const q of RSH.get((Math.floor(st.x / RSC) + a) + ',' + (Math.floor(st.z / RSC) + b)) || []) {
+        for (const q of _getRsh(cx0 + a, cz0 + b) || []) {
           if (q[6] > 1) continue;
           const dx = q[2] - q[0], dz = q[3] - q[1], l2 = dx * dx + dz * dz || 1;
           const u = Math.max(0, Math.min(1, ((st.x - q[0]) * dx + (st.z - q[1]) * dz) / l2));
@@ -923,6 +926,8 @@ export function buildTransJakartaHaltes(ctx, deps) {
     }
 
     if (HALTE_OSM.some(h => Math.hypot(h.c[0] - st.x, h.c[1] - st.z) < 55)) continue;
+    /* Never spawn a generic procedural blue BRT fallback shelter on top of a bespoke `own: true` Halte (e.g. Halte Galunggung w1214088254)! */
+    if (Math.hypot(st.x - (-454.0), st.z - 2297.8) < 72 || /galunggung|dukuh atas 2/i.test(st.n || '')) continue;
 
     /* Standalone non-OSM BRT halte (median island) — strictly disjoint roof/fascia + Logo Medallion + PIS + Solar! */
     const big = BIG_RE.test(st.n || ''), L = big ? 34 : 26, PH = 1.0;
@@ -1002,8 +1007,9 @@ export function buildTransJakartaHaltes(ctx, deps) {
   });
 
   const laneAt = (x, z) => {
+    const cx0 = Math.floor(x / RSC), cz0 = Math.floor(z / RSC);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      for (const s of RSH.get((Math.floor(x / RSC) + a) + ',' + (Math.floor(z / RSC) + b)) || []) {
+      for (const s of _getRsh(cx0 + a, cz0 + b) || []) {
         if (s[6] > 1 || !DRIVE.has(ROADS[s[5]].r.c)) continue;
         const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
         const u = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[1]) * dz) / l2));
@@ -1078,7 +1084,7 @@ export function buildTransJakartaHaltes(ctx, deps) {
     /* Perimeter columns, boarding PSD doors, Mind-The-Gap mats, indoor AC units, guardrails & busway stencils */
     const roofY = top + (arch === 'balaikota' ? 3.25 : arch === 'monas' ? 3.35 : 3.05);
     const colH = roofY - top - 0.16; // stops cleanly below roof soffit!
-    const colColor = arch === 'corridor' ? BLU : (arch === 'thamrin' ? WH : DKG);
+    const colColor = arch === 'corridor' ? BLU : (arch === 'thamrin' || arch === 'bundaran_senayan' ? WH : DKG);
     const busSides = [];
 
     for (let k = 0; k < ring.length; k++) {
@@ -1393,6 +1399,31 @@ export function buildTransJakartaHaltes(ctx, deps) {
       }
       roofTopLocal = roofY - top - 0.18;
       roofWorldTop = top + cRoofTop;
+    } else if (arch === 'bundaran_senayan') {
+      /* ===== HALTE REVITALISASI BUNDARAN SENAYAN (VERIFIED `step_280_shot_2` May 2025 SV!):
+         Atap kantilever arang gelap ramping + rusuk portal ACP geometris putih-sampanye miring tegas
+         + bay kaca terbuka menerus + lampu plafon hangat & panel surya atap ===== */
+      extBand(roofY - 0.10, roofY + 0.22, WH, 1.12);
+      extBand(roofY + 0.24, roofY + 0.68, DKG, 1.44);
+      extBand(roofY + 0.70, roofY + 0.80, ALUM, 1.24);
+      const bsTopLoc = roofY + 0.80 - top;
+      roofWorldTop = roofY + 0.80;
+      const nRibs = Math.max(8, Math.floor(pca.L / 5.4));
+      for (let i = 0; i < nRibs; i++) {
+        const lx = -pca.L * 0.45 + (pca.L * 0.90) * (i / Math.max(1, nRibs - 1));
+        for (const sd of [-1, 1]) {
+          // Geometric white/champagne angular trapezoidal ACP structural portal fins along both busway sides
+          box(HG, 0.42, colH * 0.94, 0.48, lx, colH * 0.48, sd * (pca.W * 0.50 + 0.24), pcaFrame, WH);
+          box(HG, 0.56, 0.42, 0.92, lx, colH - 0.14, sd * (pca.W * 0.50 + 0.46), pcaFrame, CHAMP);
+          box(HG, 0.44, 0.06, 0.44, lx, roofY - top - 0.14, sd * (pca.W * 0.5 + 0.62), pcaFrame, LEDW);
+        }
+        box(HG, 0.16, 0.08, pca.W + 2.2, lx, bsTopLoc + 0.05, 0, pcaFrame, DKG);
+      }
+      addSolarArray(HG, SG, box, pcaFrame, -pca.L * 0.36, pca.L * 0.36, bsTopLoc + 0.03, 0, atlas.UV_SOLAR);
+      addRoofHVAC(HG, box, pcaFrame, -pca.L * 0.41, bsTopLoc + 0.03, 0);
+      addLogoMedallion(HG, SG, box, 2.05, pca.L * 0.44, bsTopLoc + 1.12, 0, pcaFrame, atlas.UV_LOGO_BADGE, Math.PI * 0.5);
+      mountEdgeSigns(bsTopLoc - 0.14, 1.28, signLen, 2, 1.46);
+      roofTopLocal = roofY - top - 0.14;
     } else if (arch === 'thamrin') {
       /* ===== HALTE REVITALISASI KORIDOR 1 (M.H. Thamrin, Karet, Benhil, Polda, Senayan):
          Paviliun 1-lantai modern ramping putih-sampanye-terakota (atap puncak ~4.94 m -> >= 1.35 m BERSIH di bawah soffit JPO!)

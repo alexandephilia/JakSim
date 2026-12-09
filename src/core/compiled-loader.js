@@ -1,4 +1,3 @@
-import { decodeJKST } from './jkst-format.js';
 import { decodeJKBK } from './jkbk-format.js';
 
 async function fetchGunzipArrayBuffer(url) {
@@ -14,7 +13,7 @@ async function fetchGunzipArrayBuffer(url) {
 }
 
 /**
- * Small parallel Worker pool for zero-copy gunzip + binary decode of JKST/JKBK assets.
+ * Small parallel Worker pool for zero-copy gunzip + binary decode of JKBK assets.
  * Falls back transparently to main-thread decoding if Workers are unavailable.
  */
 export function createTileDecodePool(size = 2) {
@@ -64,7 +63,6 @@ export function createTileDecodePool(size = 2) {
       });
     }
     return fetchGunzipArrayBuffer(absUrl).then(buf => {
-      if (kind === 'jkst') return decodeJKST(buf);
       if (kind === 'jkbk') return decodeJKBK(buf).entries;
       return buf;
     });

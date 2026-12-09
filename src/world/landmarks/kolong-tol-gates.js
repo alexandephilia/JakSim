@@ -12,7 +12,7 @@ import * as THREE from 'three';
 export function initKolongTolAndGates(ctx, shared) {
   const { frame } = ctx.LK;
   const {
-    FLY_DECKS, LMK, PIERS, REC, ROADS, WORLD_ANCHORS, box, cyl, lbGlow,
+    FLY_DECKS, LMK, PIERS, RAILPL, REC, ROADS, WORLD_ANCHORS, box, cyl, lbGlow,
     matAndesite, matLeafD, matLeafL, matWhiteClean, patch, pts2, rep, scene, woodLM
   } = ctx;
   const {
@@ -38,9 +38,10 @@ export function initKolongTolAndGates(ctx, shared) {
     }
   }
 
-  /* Helper indeks spasial cepat (jalan permukaan, air, gedung) agar 0 prop/taman/kios kolong tol menabrak aspal, kali, atau bangunan! */
+  /* Helper indeks spasial cepat (jalan permukaan, rel KA/KRL, air, gedung) agar 0 prop/taman/kios kolong tol menabrak aspal, rel, kali, atau bangunan! */
   const CELL = 32;
   const gndGrid = new Map();
+  const railGrid = new Map();
   const watGrid = new Map();
   const bldGrid = new Map();
   const addSeg = (grid, a, b, hw) => {
@@ -58,6 +59,11 @@ export function initKolongTolAndGates(ctx, shared) {
     if (/^(footway|path|steps|cycleway)$/.test(cls)) continue;
     const hw = (rd.r.w || 6) * 0.5, p = rd.pl.p;
     for (let i = 0; i < p.length - 1; i++) addSeg(gndGrid, p[i], p[i + 1], hw);
+  }
+  for (const rl of (RAILPL || [])) {
+    if ((rl.y || 0) > 1.2 || !rl.pl?.p) continue;
+    const p = rl.pl.p;
+    for (let i = 0; i < p.length - 1; i++) addSeg(railGrid, p[i], p[i + 1], 4.2);
   }
   for (const wr of REC.w) {
     const p = pts2(wr.p), hw = (wr.w || 8) * 0.5;
@@ -101,8 +107,8 @@ export function initKolongTolAndGates(ctx, shared) {
     }
     return false;
   };
-  const isClearSpot = (x, z, roadPad = 2.0, watPad = 2.5, bldPad = 1.6) =>
-    !hitSegGrid(gndGrid, x, z, roadPad) && !hitSegGrid(watGrid, x, z, watPad) && !hitBldBox(x, z, bldPad);
+  const isClearSpot = (x, z, roadPad = 2.0, watPad = 2.5, bldPad = 1.6, railPad = 5.5) =>
+    !hitSegGrid(gndGrid, x, z, roadPad) && !hitSegGrid(railGrid, x, z, railPad) && !hitSegGrid(watGrid, x, z, watPad) && !hitBldBox(x, z, bldPad);
 
   /* ==========================================================================
      1. 10 GERBANG TOL DALAM KOTA JASA MARGA (100% TERKUNCI TANGEN RUAS OSM!)
@@ -130,8 +136,6 @@ export function initKolongTolAndGates(ctx, shared) {
   });
   const matKanstinW = patch(new THREE.MeshStandardMaterial({ color: 0xe6e4de, roughness: 0.72, metalness: 0.04 }), 'kolKanstW');
   const matKanstinB = patch(new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.78, metalness: 0.06 }), 'kolKanstB');
-  const matBougPink = patch(new THREE.MeshStandardMaterial({ color: 0xd93878, roughness: 0.68, metalness: 0.02 }), 'kolBougP');
-  const matBougGold = patch(new THREE.MeshStandardMaterial({ color: 0xe8a824, roughness: 0.68, metalness: 0.02 }), 'kolBougG');
 
   const builtGates = [];
   for (const sp of GATE_SPECS) {
@@ -271,8 +275,8 @@ export function initKolongTolAndGates(ctx, shared) {
   for (let i = 0; i < PIERS.length; i++) {
     const [px, pz, ang, h, hw] = PIERS[i];
     if (h < 4.2 || h > 24) continue;
-    /* Lewati pilar di atas air kali atau mepet aspal jalan (extra defense-in-depth!) */
-  if (hitSegGrid(watGrid, px, pz, 1.2) || hitSegGrid(gndGrid, px, pz, 1.45) || hitBldBox(px, pz, 1.0)) continue;
+    /* Lewati pilar di atas air kali, koridor rel KRL, atau mepet aspal jalan (extra defense-in-depth!) */
+  if (hitSegGrid(watGrid, px, pz, 1.2) || hitSegGrid(railGrid, px, pz, 1.8) || hitSegGrid(gndGrid, px, pz, 1.45) || hitBldBox(px, pz, 1.0)) continue;
     const fP = frame(px, pz, -ang);
     const pw = Math.max(1.25, Math.min(2.2, hw * 0.36));
     /* Plinth pelindung tabrakan + pita chevron kuning-hitam dasar pilar */
@@ -333,26 +337,53 @@ export function initKolongTolAndGates(ctx, shared) {
         nSoffitLamps++;
       }
 
-      /* 2) Rambu Batas Tinggi 4.2 M saat dek layang melintasi jalan raya bawah (dedup 42 m!) */
-      if (yDeck >= 5.5 && yDeck <= 12.2 && hitSegGrid(gndGrid, dx, dz, 0.5)) {
+      /* 2) Rambu Batas Tinggi 4.2 M saat dek layang melintasi jalan raya bawah (dedup 42 m, NOL di atas rel KRL & NOL terjepit celah jembatan kembar!) */
+      if (yDeck >= 5.5 && yDeck <= 12.2 && hitSegGrid(gndGrid, dx, dz, 0.5) && !hitSegGrid(railGrid, dx, dz, 3.5)) {
         const sk = Math.floor(dx / 42) + ',' + Math.floor(dz / 42);
         if (!usedSignCells.has(sk)) {
           usedSignCells.add(sk);
           const nx = tz, nz = -tx;
           const offSide = fd.hw + 0.36;
-          putWorldSign(matClearSign, 4.6, 1.12, 0.14, dx + nx * offSide, dz + nz * offSide, yDeck - 0.62,  nx,  nz, -1);
-          putWorldSign(matClearSign, 4.6, 1.12, 0.14, dx - nx * offSide, dz - nz * offSide, yDeck - 0.62, -nx, -nz, -1);
-          nClearSigns += 2;
+          const hitsSiblingDeck = (px, pz) => {
+            for (let fj = 0; fj < FLY_DECKS.length; fj++) {
+              if (fj === fi) continue;
+              const o = FLY_DECKS[fj];
+              if (!o || !o.pl?.p || o.pl.p.length < 2) continue;
+              const pad = (o.hw || 4.5) + 2.4;
+              const p = o.pl.p;
+              for (let k = 0; k < p.length - 1; k++) {
+                const ax = p[k][0], az = p[k][1], bx = p[k + 1][0], bz = p[k + 1][1];
+                if (px < Math.min(ax, bx) - pad || px > Math.max(ax, bx) + pad || pz < Math.min(az, bz) - pad || pz > Math.max(az, bz) + pad) continue;
+                const ddx = bx - ax, ddz = bz - az, l2 = ddx * ddx + ddz * ddz || 1;
+                const u = Math.max(0, Math.min(1, ((px - ax) * ddx + (pz - az) * ddz) / l2));
+                if (Math.hypot(ax + ddx * u - px, az + ddz * u - pz) < pad) {
+                  const yO = o.yfn ? o.yfn(o.pl.c[k] + (o.pl.c[k + 1] - o.pl.c[k]) * u) : 6.5;
+                  if (Math.abs(yO - yDeck) < 3.4) return true;
+                }
+              }
+            }
+            return false;
+          };
+          for (const sg of [1, -1]) {
+            const chkX = dx + sg * nx * (fd.hw + 1.4), chkZ = dz + sg * nz * (fd.hw + 1.4);
+            if (hitsSiblingDeck(chkX, chkZ)) continue;
+            putWorldSign(matClearSign, 4.6, 1.12, 0.14, dx + sg * nx * offSide, dz + sg * nz * offSide, yDeck - 0.62, sg * nx, sg * nz, -1);
+            nClearSigns++;
+          }
         }
       }
 
-      /* 3) Taman Kolong Tol / Flyover & Pulau Ramp 3D (cek sumbu tengah & pulau bahu ±6.2 / ±12.5 m agar pulau ramp Gerbang Pemuda & seluruh flyover hidup!) */
+      /* 3) Taman Kolong Tol / Flyover 3D — strictly confined to motorway/trunk viaducts and NEVER on rail tracks or narrow urban primary flyover ramps! */
+      const isHighwayViaduct = /^(motorway|trunk)/.test(cls);
+      if (!isHighwayViaduct) continue;
+      const latCandidates = [0, 6.2, -6.2];
       const nxK = tz, nzK = -tx;
-      for (const latOff of [0, 6.2, -6.2, 12.5, -12.5]) {
-        if (latOff === 0 && yDeck < 4.2) continue;
+      for (const latOff of latCandidates) {
+        if (latOff === 0 && yDeck < 5.0) continue;
+        if (latOff !== 0 && yDeck < 4.2) continue;
         const kx = dx + nxK * latOff, kz = dz + nzK * latOff;
-        if (!isClearSpot(kx, kz, 2.1, 2.8, 1.8)) continue;
-        if (!isClearSpot(kx + tx * 5.6, kz + tz * 5.6, 1.5, 2.0, 1.5) || !isClearSpot(kx - tx * 5.6, kz - tz * 5.6, 1.5, 2.0, 1.5)) continue;
+        if (!isClearSpot(kx, kz, 2.4, 3.0, 2.0, 6.5)) continue;
+        if (!isClearSpot(kx + tx * 6.0, kz + tz * 6.0, 1.8, 2.4, 1.6, 6.5) || !isClearSpot(kx - tx * 6.0, kz - tz * 6.0, 1.8, 2.4, 1.6, 6.5)) continue;
         const tk = Math.floor(kx / 20) + ',' + Math.floor(kz / 20);
         if (usedKolongCells.has(tk)) continue;
         usedKolongCells.add(tk);
@@ -366,15 +397,16 @@ export function initKolongTolAndGates(ctx, shared) {
           LMK.put(kMat, box(fT, ku,  padW * 0.5 - 0.10, 0.24, 1.52, 0.18, 0.20), -1);
           LMK.put(kMat, box(fT, ku, -padW * 0.5 + 0.10, 0.24, 1.52, 0.18, 0.20), -1);
         }
-        /* Pot planter beton bertingkat + semak botani hidup + bunga bougainvillea! */
+        /* Pot planter beton bertingkat + semak botani hidup wind-animated (ZERO primitive IcosahedronGeometry flower balls!) */
         LMK.put(matGtCurb, box(fT, 0, 0, 0.30, padL - 3.6, 0.46, padW - 0.85), -1);
         for (const uSh of [-3.2, 0, 3.2]) {
           const [sx, sz] = fT.P(uSh, 0);
-          window.__EXTRA_SHRUBS.push([sx, 0.74, sz, angT + uSh * 0.2, 1.35, 0.92, 1.20, 0.20, 0.54, 0.22]);
-          const gFl = new THREE.IcosahedronGeometry(0.42, 0);
-          gFl.scale(1.2, 0.65, 1.1);
-          gFl.translate(sx, 1.48, sz);
-          LMK.put(((nTamanKolong + Math.round(uSh)) & 1) ? matBougPink : matBougGold, gFl, -1);
+          const isBloom = ((nTamanKolong + Math.round(uSh)) & 1) === 1;
+          window.__EXTRA_SHRUBS.push([
+            sx, 0.74, sz, angT + uSh * 0.2, 1.38, 1.02, 1.24,
+            isBloom ? 0.82 : 0.18, isBloom ? 0.24 : 0.50, isBloom ? 0.46 : 0.20,
+            isBloom ? 'shrubBloom' : 'shrub'
+          ]);
         }
         /* Bollard pengaman kuning-hitam di kedua ujung pulau taman kolong */
         for (const uEnd of [-padL * 0.5 - 0.55, padL * 0.5 + 0.55]) {
@@ -382,7 +414,7 @@ export function initKolongTolAndGates(ctx, shared) {
           LMK.put(matJmYellow, cyl(bx, bz, 0.20, 0.82, 0.09, 0.09, 8), -1);
           LMK.put(matGtSteel,  cyl(bx, bz, 0.72, 0.14, 0.095, 0.095, 8), -1);
         }
-        if (yDeck >= 5.2 && isClearSpot(kx, kz, 4.8, 3.5, 2.5)) {
+        if (yDeck >= 5.2 && isClearSpot(kx, kz, 4.8, 3.5, 2.5, 6.5)) {
           const [bx1, bz1] = fT.P(-padL * 0.38, padW * 0.26);
           LMK.put(matGtSteel, box(fT, -padL * 0.38, padW * 0.26, 0.32, 1.85, 0.40, 0.48), -1);
           LMK.put(woodLM,     box(fT, -padL * 0.38, padW * 0.26, 0.72, 1.92, 0.08, 0.52), -1);

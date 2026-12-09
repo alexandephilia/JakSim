@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 
 /**
  * SCBD Underpass (Jl. Underpass SCBD / Jl. Tulodong Atas 2) & Intersection Surface Markings Module:
@@ -47,6 +48,10 @@ export function initScbdUnderpass(ctx, H) {
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
   }), 'scbdWhtM', { scale: 0.45, wetK: 0.16 });
   const matConeOrg  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe8561a, roughness: 0.40, metalness: 0.06 }), 'scbdCnO', { scale: 0.45, wetK: 0.16 });
+  const matJersGrn  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x20844a, roughness: 0.44, metalness: 0.06 }), 'scbdJrG', { scale: 0.44, wetK: 0.18 });
+  const matPucukRed = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9c3228, roughness: 0.72, metalness: 0.02 }), 'scbdPck', { scale: 0.56, wetK: 0.24 });
+  const matHedgeGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2f6e34, roughness: 0.80, metalness: 0.01 }), 'scbdHdg', { scale: 0.54, wetK: 0.26 });
+  const upProps     = createJakartaUrbanProps(ctx);
 
   /* ---------- Helper: Sloped prism following exact ramp elevation yfn(s) ---------- */
   const slopedPrism = (a, b, ya0, ya1, yb0, yb1, w) => {
@@ -73,37 +78,12 @@ export function initScbdUnderpass(ctx, H) {
     return g;
   };
 
-  /* ---------- Helper: Crisp procedural CanvasTexture sign panels (time-of-day glow ready) ---------- */
-  const mkSignMat = (wPx, hPx, drawFn, { glow = 0.08, nightGlow = 0.72 } = {}) => {
-    const cv = document.createElement('canvas');
-    cv.width = wPx; cv.height = hPx;
-    const c = cv.getContext('2d');
-    drawFn(c, wPx, hPx);
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const mat = new THREE.MeshStandardMaterial({
-      map: tex, roughness: 0.34, metalness: 0.08,
-      polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4,
-    });
-    return patch(mat, 'scbdSign_' + wPx + '_' + hPx + '_' + Math.round(nightGlow * 100), sh => {
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * mix(${glow.toFixed(3)}, ${nightGlow.toFixed(3)}, smoothstep(0.08, 0.65, uNight));`);
-    });
-  };
+  /* ---------- Helper: Crisp procedural CanvasTexture sign panels (batched through SignAtlasBatcher) ---------- */
+  const mkSignMat = (wPx, hPx, drawFn, { nightGlow = 0.72 } = {}) =>
+    ctx.mkArchSign(wPx, hPx, 'scbdSign', drawFn, 'vec3(1.0, 0.99, 0.96)', nightGlow, 0);
 
-  const addPanel = (mat, w, h, fr, du, dv, yCenter, rotYExtra = 0) => {
-    const [px, pz] = fr.P(du, dv);
-    const g = new THREE.PlaneGeometry(w, h);
-    if (rotYExtra) g.rotateY(rotYExtra);
-    g.rotateY(fr.ry);
-    g.translate(px, yCenter, pz);
-    const m = new THREE.Mesh(g, mat);
-    m.receiveShadow = true;
-    m.renderOrder = 3;
-    scene.add(m);
-    return m;
-  };
+  const addPanel = (mat, w, h, fr, du, dv, yCenter, rotYExtra = 0) =>
+    ctx.putArchSign(mat, w, h, fr, du, dv, yCenter, rotYExtra);
 
   /* 1) Red-bordered white "KECEPATAN MAX 30KM" lintel sign (exact ref 11_underpass_scbd_lot9.png!) */
   const matMax30 = mkSignMat(768, 128, (c, w, h) => {
@@ -219,12 +199,17 @@ export function initScbdUnderpass(ctx, H) {
               LMK.put(matSteelTub, box(frK, u * segL, 0, topK + 0.08, 0.08, 0.86, 0.08), fidUp);
             }
           }
-          /* Crisp black-and-white painted kanstin curb along inner ramp base (06_sequis_kpf_real.jpg!) */
+          /* Crisp black-and-white painted kanstin curb + ramp-bottom drainage grate + vertical wall expansion pilasters! */
           const nK = Math.max(1, Math.round(segL / 1.25));
           for (let k = 0; k < nK; k++) {
             const u = (k + 0.5) / nK;
             const yk = ya + (yb - ya) * u;
             LMK.put((i * 3 + k) % 2 === 0 ? matKerbWht : matKerbBlk, box(frK, u * segL, 0, yk - 0.04, segL / nK - 0.04, 0.26, 0.58), fidUp);
+          }
+          if (i % 3 === 0 && Math.max(riseA, riseB) > 0.35) {
+            const topMid = (topA + topB) * 0.5, yMid = (ya + yb) * 0.5;
+            LMK.put(matUpCoping, box(frK, segL * 0.5, 0, yMid, 0.28, Math.max(0.4, topMid - yMid + 0.05), 0.58), fidUp);
+            LMK.put(matScbdDark, box(frK, segL * 0.5, 0, yMid + 0.02, 0.95, 0.05, 0.36), fidUp);
           }
         }
       }
@@ -275,6 +260,12 @@ export function initScbdUnderpass(ctx, H) {
       addPanel(matScbdPortalHdr, 8.45, 4.45, fr, 1.81, 0, capTop + 2.52, +Math.PI * 0.5);
       /* Low landscaped planter lip right in front of the videotron base */
       LMK.put(matUpCoping, box(fr, 0.25, 0, capTop - 0.04, 0.72, 0.36, 8.85), fidUp);
+      LMK.put(matHedgeGrn, box(fr, 0.25, 0, capTop + 0.30, 0.56, 0.42, 8.40), fidUp);
+    } else {
+      /* East Portal architectural overhead directional gantry + clearance warning bar + planted Pucuk Merah median parapet (step_75_shot_1!) */
+      const [gxE, gzE] = fr.P(-1.2, 0);
+      upProps.putWayfindingGantryRPPJ(gxE, gzE, fr.a + Math.PI * 0.5, wClear + 2.6, { clearH: 5.2, withClearanceBar: true, boardCount: 2, fid: fidUp });
+      addPanel(matGreenDir, 2.4, 1.15, fr, -0.08, -2.1, -1.10, -Math.PI * 0.5);
     }
   };
 
@@ -304,6 +295,25 @@ export function initScbdUnderpass(ctx, H) {
     const [epx, epz, etx, etz] = E.pl.at(1.5);
     /* Throat extends WEST (-etx, -etz) underneath Pacific Place SE junction! */
     buildScbdPortal(epx, epz, -etx, -etz, -4.6, 6.8, false);
+    /* Photo-verified East Ramp North Planted Pucuk Merah & Kanstin Median + "BUS STOP" Road Bay (Street View step_75_shot_1!) */
+    for (let s = 12; s <= 76; s += 4.2) {
+      const [px, pz, tx, tz] = E.pl.at(s);
+      const nx = -tz, nz = tx;
+      const mx = px + nx * (E.r.w * 0.5 + 1.05), mz = pz + nz * (E.r.w * 0.5 + 1.05);
+      const fMed = frame(mx, mz, Math.atan2(tz, tx));
+      LMK.put(matHedgeGrn, box(fMed, 0, 0, E.y0 + 0.14, 3.8, 0.42, 0.85), fidUp);
+      LMK.put(matPucukRed, box(fMed, 0, 0, E.y0 + 0.54, 3.2, 0.22, 0.56), fidUp);
+    }
+    const [bsx, bsz, bstx, bstz] = E.pl.at(48);
+    const fBs = frame(bsx - bstz * 7.6, bsz + bstx * 7.6, Math.atan2(bstz, bstx));
+    for (const sd of [-1, 1]) LMK.put(matWhtMark, box(fBs, 0, sd * 1.45, E.y0 + 0.025, 11.5, 0.024, 0.22), fidUp);
+    for (const su of [-5.65, +5.65]) LMK.put(matWhtMark, box(fBs, su, 0, E.y0 + 0.025, 0.22, 0.024, 3.1), fidUp);
+    LMK.put(matWhtMark, box(fBs, 0, 0, E.y0 + 0.025, 7.2, 0.024, 0.65), fidUp);
+  }
+  /* Photo-verified Green Interlocking Plastic Jersey Traffic Barriers along Pacific Place SW / Discovery Gore (step_114_shot_1!) */
+  for (let i = 0; i < 8; i++) {
+    const jx = -2062.0 + i * 2.15, jz = 4645.2;
+    LMK.put(i % 2 === 0 ? matJersGrn : matWhtMark, box(frame(jx, jz, 0.02), 0, 0, 0.10, 1.85, 0.84, 0.52), fidUp);
   }
 
   /* =========================================================================
@@ -346,8 +356,13 @@ export function initScbdUnderpass(ctx, H) {
   addYellowBox(-1873.5, 4653.5, 0.02, 23.0, 22.0, 4.4);
   /* 3) SCBD Northway Yellow Box (Equity South / PCP North / Habitat-SCBD Park) */
   addYellowBox(-2050.0, 4753.5, 0.02, 15.0, 15.0, 4.0);
-  /* 4) East SCBD / Widya Chandra Yellow Box (Satellite Image 3!) */
-  addYellowBox(-1725.0, 4668.0, 0.35, 19.0, 17.0, 4.2);
+  /* 4) East SCBD / Widya Chandra Yellow Box (tightly contained inside asphalt junction!) */
+  addYellowBox(-1725.0, 4668.0, 0.35, 13.5, 12.5, 3.6);
+  /* 5-8) Additional SCBD Key Corridor Yellow Boxes (District 8 / PCP, East Widya Chandra 4-Way, Bundaran SCBD, 18 Parc / Lot 17) */
+  addYellowBox(-2124.5, 4809.0, 0.02, 14.0, 13.0, 3.8);
+  addYellowBox(-1676.5, 4736.5, 0.42, 13.5, 12.5, 3.6);
+  addYellowBox(-2300.0, 4722.5, 0.25, 14.0, 13.0, 3.8);
+  addYellowBox(-2012.5, 5061.5, 0.15, 11.5, 10.5, 3.4);
 
   /* Crisp White Chevron Gore Median along Pacific Place East Avenue (x=-1873.5, z=4565..4634, exact match to Satellite Image 2!) */
   {
@@ -375,13 +390,25 @@ export function initScbdUnderpass(ctx, H) {
     [-2054.0, 4820.0, 0.02, 12.5], // PCP <-> SCBD Park
     [-1875.5, 4822.0, 0.02, 12.5], // SCBD Park <-> H Club
     [-2315.0, 5138.0, 0.28, 14.5], // ASHTA District 8 <-> Jl. Senopati
+    [-2446.0, 4606.0, -0.67, 15.5], // SCBD Main Sudirman Entry Arch Crosswalk (step_60_shot_1!)
+    [-2124.5, 4796.0, 0.02, 13.5], // District 8 / Revenue / PCP North Crossing
+    [-2124.5, 4822.0, 0.02, 13.5], // District 8 / PCP South Crossing
+    [-2229.0, 4672.0, 0.02, 14.0], // Sequis / Energy / Equity West Crossing
+    [-1676.5, 4722.0, 0.42, 13.5], // East SCBD / Widya Chandra North Crossing
+    [-1676.5, 4751.0, 0.42, 13.5], // East SCBD / Widya Chandra South Crossing
+    [-2012.5, 5048.0, 0.15, 12.5], // Lot 17 South / 18 Parc Place Northway
+    [-1927.0, 5062.5, 0.12, 12.5], // 18 Parc Place / Bengkel Eastway
   ];
   for (const [zx, zz, zang, zspan] of scbdZebras) {
     const fZ = frame(zx, zz, zang);
     for (let u = -zspan * 0.44; u <= zspan * 0.44; u += 1.15) {
       LMK.put(matWhtMark, box(fZ, u, 0, yMark, 0.56, 0.024, 3.6), fidUp);
     }
-    /* Crisp stop line 1.6 m outside zebra */
+    /* Crisp stop line 1.6 m outside zebra + white painted directional lane arrows ahead of stop line! */
     LMK.put(matWhtMark, box(fZ, 0, -2.6, yMark, zspan * 0.88, 0.024, 0.38), fidUp);
+    for (const au of [-zspan * 0.22, +zspan * 0.22]) {
+      LMK.put(matWhtMark, box(fZ, au, -6.2, yMark, 0.28, 0.024, 2.8), fidUp);
+      LMK.put(matWhtMark, box(fZ, au, -4.6, yMark, 0.88, 0.024, 0.58), fidUp);
+    }
   }
 }

@@ -144,6 +144,7 @@ export function createShuffleBag(items) {
  */
 export function createEventDirector() {
   const catLastAt = new Map();
+  const schedDucks = Array.from({ length: 6 }, () => ({ active: false, tStart: 0, tEnd: 0, amount: 0 }));
   let tickFiredNormal = 0;
   let tickFiredHero = 0;
   let suppressUntil = 0;
@@ -162,6 +163,17 @@ export function createEventDirector() {
     }
     // Smooth exponential release of transient hero-event ducking
     heroDuck *= Math.exp(-Math.max(0.005, dt) * 2.4);
+    for (let i = 0; i < schedDucks.length; i++) {
+      const e = schedDucks[i];
+      if (!e.active) continue;
+      if (now >= e.tStart) {
+        if (now <= e.tEnd) {
+          if (e.amount > heroDuck) heroDuck = e.amount;
+        } else {
+          e.active = false;
+        }
+      }
+    }
     if (heroDuck < 0.003) heroDuck = 0;
   }
 
@@ -169,6 +181,7 @@ export function createEventDirector() {
     lastNow = now;
     suppressUntil = Math.max(suppressUntil, now + 0.75);
     heroDuck = 0;
+    for (let i = 0; i < schedDucks.length; i++) schedDucks[i].active = false;
   }
 
   /**
@@ -206,6 +219,28 @@ export function createEventDirector() {
     if (a > heroDuck) heroDuck = a;
   }
 
+  /** Schedule hero-event ducking at a future AudioContext timestamp (e.g., speed-of-sound thunder arrival). */
+  function scheduleHeroDuck(tStart, amount, holdSec = 0.65) {
+    const ts = Math.max(0, safeNum(tStart, 0));
+    const a = clamp(safeNum(amount, 0), 0, 1);
+    const hold = clamp(safeNum(holdSec, 0.65), 0.1, 4.0);
+    if (a <= 0.01) return;
+    let slot = null;
+    for (let i = 0; i < schedDucks.length; i++) {
+      if (!schedDucks[i].active) { slot = schedDucks[i]; break; }
+    }
+    if (!slot) {
+      slot = schedDucks[0];
+      for (let i = 1; i < schedDucks.length; i++) {
+        if (schedDucks[i].tEnd < slot.tEnd) slot = schedDucks[i];
+      }
+    }
+    slot.active = true;
+    slot.tStart = ts;
+    slot.tEnd = ts + hold;
+    slot.amount = a;
+  }
+
   function getStats() {
     return {
       suppressed: lastNow < suppressUntil,
@@ -220,6 +255,7 @@ export function createEventDirector() {
     onResume,
     tryAcquire,
     pulseHeroDuck,
+    scheduleHeroDuck,
     get heroDuck() { return heroDuck; },
     get isSuppressed() { return lastNow < suppressUntil; },
     getStats,

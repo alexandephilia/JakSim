@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { put3DText } from './text-3d.js';
 
 export function initIstanaMA(ctx) {
   const {
@@ -112,7 +113,10 @@ export function initIstanaMA(ctx) {
 
     /* ===== PELATARAN UPACARA 17 AGUSTUS, TIANG BENDERA, AIR MANCUR KOLONIAL & HALAMAN TENGAH KOMPLEKS ISTANA ===== */
     { const mx = fr.cx, flagX = mx, flagZ = -1419;
-      const plazaRect = (x0, x1, z0, z1, y = 0.145) => LMK.put(monasPlazaMat, new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2), fid);
+      const plazaRect = (x0, x1, z0, z1, y = 0.16) => {
+        const w = x1 - x0, d = z1 - z0, cxP = (x0 + x1) * 0.5, czP = (z0 + z1) * 0.5;
+        LMK.put(monasPlazaMat, new THREE.BoxGeometry(w, y + 0.18, d).translate(cxP, (y - 0.18) * 0.5, czP), fid);
+      };
       const curbBox = (x, z, w, d, h = 0.26, y = 0.14) => LMK.put(monasMarble, new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), fid);
       const palLamp = (lx, lz, y0 = 0.14) => {
         LMK.put(spireM, cyl(lx, lz, y0, 0.55, 0.24, 0.18, 8), fid);
@@ -432,6 +436,9 @@ export function initIstanaMA(ctx) {
       for (let k = 0; k < 8; k++) { const dv = -W / 2 + 1.2 + (W - 2.4) * k / 7, [qx, qz] = pf.P(Dp - 0.9, dv);
         ORN.col(qx, qz, PL0, colH, 0.5, 'corinthian', fid, monasMarble, pf.ry); }
       ORN.pediment(pf, 0, Dp + 0.25, 0, PL0 + colH, W + 0.4, fid, { entH: 1.55, pH: 4.5, garuda: true, roofMat: roofLM });
+      /* True 3D extruded channel letters "MAHKAMAH AGUNG" on the south entablature + golden circular MA crest in glazed lobby (Apr 2025 Street View step_45_shot_1!) */
+      put3DText(LMK, goldM, 'MAHKAMAH AGUNG', px, PL0 + colH + 0.36, pzBack + Dp + 0.36, 0, 1, 0.92, 0.20, fid, 0.14, 0.10);
+      LMK.put(goldM, new THREE.CylinderGeometry(1.15, 1.15, 0.16, 18).rotateX(Math.PI / 2).translate(px, PL0 + 4.2, pzBack + 0.22), fid);
       /* pintu agung Mahkamah Agung + tangga marmer 8 undakan + pipi tangga ber-urn emas & lampu klasik */
       LMK.put(woodLM, box(pf, 0.06, 0, PL0, 0.18, 5.8, 4.4), fid);
       LMK.put(winIstana, box(pf, 0.08, 0, PL0 + 5.8, 0.14, 2.0, 4.4), fid);
@@ -445,10 +452,10 @@ export function initIstanaMA(ctx) {
         LMK.put(lampLM, new THREE.SphereGeometry(0.25, 8, 6).translate(lx, PL0 + 2.45, lz), fid);
         LMK.put(goldM, new THREE.ConeGeometry(0.28, 0.2, 8).translate(lx, PL0 + 2.72, lz), fid);
       }
-      /* pelataran upacara depan Mahkamah Agung + kolam air mancur bundar + tiang bendera 16 m + parterre & lampu klasik */
-      LMK.put(monasPlazaMat, new THREE.PlaneGeometry(102, 44).rotateX(-Math.PI / 2).translate(-115, 0.145, -1402.5), fid);
-      LMK.put(monasPlazaMat, new THREE.PlaneGeometry(106, 36).rotateX(-Math.PI / 2).translate(-115, 0.145, -1532), fid);
-      LMK.put(monasPlazaMat, new THREE.PlaneGeometry(29, 28).rotateX(-Math.PI / 2).translate(-190.5, 0.145, -1528), fid);
+      /* Deeply embedded (-0.18..0.16 m) curbed stone plazas for Mahkamah Agung (zero floating PlaneGeometry or Z-fighting!) */
+      LMK.put(monasPlazaMat, new THREE.BoxGeometry(102, 0.34, 44).translate(-115, -0.01, -1402.5), fid);
+      LMK.put(monasPlazaMat, new THREE.BoxGeometry(106, 0.34, 36).translate(-115, -0.01, -1532), fid);
+      LMK.put(monasPlazaMat, new THREE.BoxGeometry(29, 0.34, 28).translate(-190.5, -0.01, -1528), fid);
       const fx = -114.0, fz = -1396.5, R = 4.4;
       LMK.put(stoneLM, new THREE.CylinderGeometry(R + 0.45, R + 0.58, 0.42, 24).translate(fx, 0.34, fz), fid);
       LMK.put(monasMarble, new THREE.TorusGeometry(R + 0.16, 0.24, 8, 28).rotateX(Math.PI / 2).translate(fx, 0.68, fz), fid);

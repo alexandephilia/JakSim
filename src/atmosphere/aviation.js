@@ -1431,6 +1431,7 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     let hi = 0;
 
     /* 1. PESAWAT KOMERSIAL (5 MASKAPAI NUSANTARA) + VOLUMETRIC NIGHT LANDING CONES & STROBES */
+    let anyContrail = false;
     for (let i = 0; i < AIR_JETS.length; i++) {
       const j = AIR_JETS[i];
       let tx = Math.cos(j.ang), tz = Math.sin(j.ang);
@@ -1548,7 +1549,9 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
       const cLen = Math.max(1, j.cl);
       _airM.compose(_airP.set(j.x - tx * (cLen * 0.5 + 14), j.y - 1.5, j.z - tz * (cLen * 0.5 + 14)), _airQ, _airS.set(cLen, 1, 24));
       contrailMesh.setMatrixAt(i, _airM);
-      contrailAttr.array[i * 2] = j.cl > 2 ? 1.0 : 0.0;
+      const hasJetTrail = j.cl > 2;
+      if (hasJetTrail) anyContrail = true;
+      contrailAttr.array[i * 2] = hasJetTrail ? 1.0 : 0.0;
       contrailAttr.array[i * 2 + 1] = 0.0;
     }
     /* Step Lingering Detached Contrails: melayang ikut arah angin, melebar & buyar lembut selama ~24 detik! */
@@ -1568,6 +1571,7 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
         contrailAttr.array[idx * 2 + 1] = 1;
         continue;
       }
+      anyContrail = true;
       lt.cx += wVec.x * 3.8 * dt;
       lt.cz += wVec.y * 3.8 * dt;
       const curW = lt.w + age01 * 42.0;
@@ -1579,13 +1583,15 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
     }
     airJetMesh.visible = airJetLights.visible = !inCel;
     jetBeamMesh.visible = !inCel && nightVis > 0.005;
-    contrailMesh.visible = !inCel;
+    contrailMesh.visible = !inCel && anyContrail;
     airJetMesh.instanceMatrix.needsUpdate = true;
     airJetLights.instanceMatrix.needsUpdate = true;
     airJetFade.needsUpdate = true;
     if (jetBeamMesh.visible) jetBeamMesh.instanceMatrix.needsUpdate = true;
-    contrailMesh.instanceMatrix.needsUpdate = true;
-    contrailAttr.needsUpdate = true;
+    if (contrailMesh.visible) {
+      contrailMesh.instanceMatrix.needsUpdate = true;
+      contrailAttr.needsUpdate = true;
+    }
     /* Emissive kabin + lampu sorot logo ekor KHUSUS MALAM (0.0 mutlak di siang/sore!) */
     jetMat.emissiveIntensity = nightVis * 2.35;
 

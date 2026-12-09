@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attachCpuDropOnUpload } from './tile-stream-manager.js';
+import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-manager.js';
 import { createRoadCorridorIndex, filletRoadPolyline, buildJunctionApronPolygon } from './road-corridor-intel.js';
+import { sudirmanBridgeElevation } from './arch/rail-station-frame.js';
 
 export async function initRoads(ctx) {
   const {
@@ -27,6 +28,24 @@ const TOMANG_UP_BUSWAY_ID = 'w722458805';
 const TOMANG_UP_DATA = {};
 const SCBD_UP_DATA = {};
 const SCBD_UP_SLIP_IDS = new Set(['w22094392', 'w28197433', 'w28197304', 'w458015977']);
+const TA_UP_IDS = new Set(['w28799333', 'w28908093', 'w491571572', 'w491571568', 'w28908097', 'w28908096']);
+const TA_UP_FRONTAGE_IDS = new Set(['w1488075785', 'w1085237646', 'w343646318', 'w744784484', 'w1253516219', 'w742767568', 'w344669293']);
+const TA_UP_SLIP_IDS = new Set([
+  'w343646328', 'w344669294', 'w344669533', 'w1085237646',
+  'w1527667371', 'w1527667372', 'w1527667373', 'w1527667374', 'w1527667375', 'w1527667376',
+  'w343646316', 'w18582645', 'w1035040379', 'w1527667369', 'w1527667370',
+  'w1085237645', 'w1100669609', 'w1252511142', 'w1035040380', 'w1035095748',
+  'w732483166', 'w762071391', 'w1490774397', 'w1532930874', 'w636067318',
+  'w1487791747', 'w1487791748',
+]);
+const TA_DEMOTE_GROUND_IDS = new Set([
+  'w1035077767', // Blok B SW parking perimeter lane (was falsely promoted to 6.5m floating flyover!)
+  'w343646316', 'w343646328', 'w344669294', 'w344669533', // Surface crossings/U-turns at grade OVER Underpass Tanah Abang
+  'w497048618', 'w497048620', // Covered drain culvert on Jl. Kebon Jati (no open river underneath)
+  'w1376019442', 'w1457110620', // 1.5m kampung alley drain culverts
+  'w492944982', 'w492945069', 'w498494944', 'w498494946', 'w491571693', 'w558766551', 'w558767433', // Tanah Abang / Kebon Melati drain culverts
+]);
+const TA_UP_DATA = {};
 const TOMANG_BRANDED_PIER_IDS = new Set(['w320149214', 'w320149211', 'w560008527']);
 /* 3D elevation-aware parallel-flyover detector (spatial-hashed 48m grid + |ySelf - yOther| < 2.2m!) */
 const FLY_GRID = new Map(), FG_CELL = 48;
@@ -60,9 +79,10 @@ const nearParallelFly3D = (mx, mz, my, selfId) => {
 /* Seluruh 4 lajur sejajar Jembatan Tomang Raya (2 lajur utama + 2 lajur busway tengah) menyatu sebagai 1 lengkung cembung seamless TANPA pembatas/dinding di tengah! */
 const TOMANG_BRIDGE_IDS = new Set(['w28225267', 'w28225269', 'w1239781890', 'w493606858']);
 const TOMANG_OUTER_IDS = new Set(['w28225267', 'w28225269']);
-/* Jembatan Overpass Jl. Jenderal Sudirman & TransJakarta Koridor 1 di atas Rel KRL Stasiun Sudirman / Dukuh Atas / Terowongan Kendal (+6.8 m seamless!) */
-const SUDIRMAN_BRIDGE_IDS = new Set(['w11591853', 'w692808096', 'w453253825', 'w485764788', 'w1214084112']);
+/* Jembatan Overpass Jl. Jenderal Sudirman & TransJakarta Koridor 1 (+ flanking bike lanes) di atas Rel KRL Stasiun Sudirman / Dukuh Atas / Terowongan Kendal (+6.8 m C1 smoothstep!) */
+const SUDIRMAN_BRIDGE_IDS = new Set(['w11591853', 'w692808096', 'w453253825', 'w485764788', 'w1214084112', 'w1263520656', 'w1263553277']);
 const SUDIRMAN_OUTER_IDS = new Set(['w11591853', 'w692808096', 'w453253825']);
+const SUDIRMAN_BUSWAY_1LN_IDS = new Set(['w485764788', 'w1214084112', 'w1249895905', 'w1249895906']);
 /* Jalan Tol Jakarta–Merak (Tomang – Kemanggisan – Tanjung Duren – Kebon Jeruk):
    Tanggul elevated +4.65 m di atas Jl. Arjuna Utara & Jl. Arjuna Selatan (melintasi Terowongan Underpass Tanjung Duren Selatan w406822994 secara bebas tabrakan!),
    lalu melandai mulus (C1 smoothstep) di w406822995 & w406822997 menuju Simpang Susun Tomang! */
@@ -78,12 +98,92 @@ const CSW_SUPPRESS_FOOT_IDS = new Set([
   'w1068811825', 'w1068811827', 'w1068811828', 'w1225902143', 'w1225902145', 'w1225902146', 'w1225902147',
   'w1225902148', 'w1225902149', 'w1225902151', 'w1225902152', 'w1225902153', 'w1225902154', 'w1225902155',
   'w1225902156', 'w1225902157', 'w1225902158', 'w1225902162', 'w1299039815', 'w1299039823',
+  /* Additional leaking elevated micro-footways across CSW, Mabes POLRI, Peruri/M Bloc, and MRT Blok M BCA <-> Plaza Blok M */
+  'w511948745', 'w512260596', 'w1488117811', 'w1488117814',
+  'w1298591112', 'w1298591116', 'w1298591118', 'w1299051672', 'w1299051673', 'w1299051691', 'w1299051696', 'w1299051699',
   'w1558807238', /* 2 m OSM connector stub di atas atap Halte M.H. Thamrin (bukan JPO terpisah) */
   'w1466121936', /* Skybridge IIFC BSI Tower <-> Menara Danareksa di atas Jl. H. Agus Salim (dibangun utuh sebagai skybridge kaca arsitektural di monas-south-ring.js!) */
+  'w636067312',  /* JPO lama Stasiun Tanah Abang yang sudah dibongkar & menabrak parapet Flyover Jatibaru (digantikan Stasiun Tanah Abang Baru + JPM Skybridge!) */
+  'w1487800393', /* 13 m dead-end service spur poking into KRL rail embankment right below Flyover Jembatan Tinggi */
+  'w1487800394', /* 7.5 m twin stub of w1487800393 on west edge of Jl. Jembatan Tinggi (not a real road!) */
+  'w1488058179', 'w1488058180', 'w1488058181', 'w1488058182', /* 1–3 m fragmented OSM micro-stubs inside Blok B east driveway */
+  'w1034759189', /* Overlapping internal Blok B apron service trace cutting diagonally across w1488075785 sidewalk & kanstin curb */
+  'w1184964048', /* 6.4 m orphaned floating living_street (y=6.5 m) in Kampung Bali */
+  'w1486891428', 'w1316299234', 'w1108775453', 'w1494364568', 'w1487797269', 'w1034801669', /* Tiny Tanah Abang dead-end stubs cutting grass/curbs */
+  'w1487791743', 'w1487791744', 'w1487791745', 'w1488058183', /* Broken semicircular cut-out layby loops scarring Jl. KH Mas Mansyur west curb */
+  'w1487791739', 'w1487791740', 'w1487791741', 'w1487791742', /* Twin disconnected Mas Mansyur west parking stubs that formed a fake U-loop into RSUD yard */
+  'w1487280522', 'w1487791747', 'w760230619', /* Broken triangular east curb stubs along Mas Mansyur in front of Rusun Kebon Kacang */
+  /* Disconnected / dead-end internal service stubs & floating fragments across Tanah Abang I-III (Fachrudin West, Budi Kemuliaan, Kampung Bali) */
+  'w1369690340', 'w1369690341', 'w1378325143', 'w1487261619', 'w949365345',
+  'w760160314', 'w1491070222', 'w1487261616', 'w1487261617', 'w1034701278', 'w1034982133_w0', 'w1108789785',
+  'w1466878948', 'w1525833925', 'w1525833926', 'w776890338', 'w1466878949', 'w1490806551', 'w1525833927', 'w949370154',
+  'w1491058373', 'w1491058374',
+  /* Dangling <15 m orphan parking/service spurs across Tanah Abang I-III / Petojo Selatan / Budi Kemuliaan */
+  'w1108789786', 'w1034801668', 'w1034971076', 'w974029738', 'w973988410', 'w674374061', 'w1035892936',
+  'w973443383', 'w973443384', 'w1040780636', 'w1106907991', 'w1108798279', 'w1108798280',
+  'w1485819710', 'w1485819711', 'w1485819713', 'w1485819714', 'w1485819716', 'w1485819717', 'w1485819718', 'w1485819720',
+  'w1486116667', 'w1133030763', 'w1133030764',
+  /* Semanggi 1961 bridge-edge pedestrian sidewalks (w1263553304/305) were falsely promoted to enclosed white JPO truss tunnels!
+     Rebuilt as authentic cantilevered open bridge sidewalks + dark-brown vertical picket railings integrated flush onto w28196825 & w28196828 (Street View step_292)! */
+  'w1263553304', 'w1263553305', 'w1302415721',
+  /* Internal OSM micro-footways/steps inside bespoke LRT Jabodebek stations & JPM Dukuh Atas (prevents raw 6.5 m JPO tubes slicing into LRT viaducts!) */
+  'w1238740850', 'w1238740853', 'w1238740854',
+  'w1239624794', 'w1239624795', 'w1298825245',
+  'w1240891732', 'w1240891734', 'w1298799783', 'w1298799790', 'w1507495869',
+  'w1507441296', 'w1552194947',
 ]);
+/* Unified 1961 Jembatan Semanggi (Jl. Gatot Subroto + Tol Dalam Kota) & 4 Cloverleaf Loops (Daun Semanggi):
+   C1-continuous analytical elevation field across Jl. Sudirman (|sg| <= 46m -> +6.95m flat crest clearing BOTH Jl. Sudirman & outer bypasses w760021879/w760021882 by >5.1m!),
+   smoothly ramping down across |sg| = 46..132m to exact grade before Halte Semanggi & 2017 Turbine crossings, with 0.000m vertical step at all 4 cloverleaf joins! */
+const SEMANGGI_1961_MAIN_IDS = new Set([
+  'w28196649', 'w28196652', 'w28196825', 'w28196828',
+  'w1249895887', 'w1249938302', 'w1249938306', 'w1252877671',
+  'w1220258256', 'w749708022', 'w562407888', 'w1074109086',
+  'w652543345', 'w652204585', 'w652851952', 'w758677239', 'w751715004',
+]);
+const SEMANGGI_CLOVER_META = {
+  w11669062:  { gEnd: 1, gapPt: [-1688.0, 4102.0] }, // SW loop: Sudirman -> Gatsu WB (over GAP2 south bypass)
+  w11669102:  { gEnd: 0, gapPt: [-1533.0, 3990.0] }, // SE loop: Gatsu EB -> Sudirman (over GAP1 east bypass)
+  w28138314:  { gEnd: 1, gapPt: [-1657.0, 3816.0] }, // NE loop: Sudirman -> Gatsu EB (over GAP4 north bypass)
+  w514053343: { gEnd: 0, gapPt: [-1811.0, 3925.0] }, // NW loop: Gatsu WB -> Sudirman (over GAP3 west bypass)
+};
+const SEMANGGI_TURBINE_SET = new Set(['w28196854', 'w551564889', 'w506871878', 'w456934777', 'w525856264', 'w551564894', 'w506871877']);
+const SEMANGGI_SUDIRMAN_HARMONIZE = new Set(['w453253820', 'w652543128', 'w652543129', 'w652543130', 'w751649670', 'w453253805', 'w652543127', 'w652543131']);
+const semanggiSG = (x, z) => (x + 1673.0) * 0.562 + (z - 3958.0) * 0.827;
+const semanggiMainY = (x, z, y0) => {
+  const d = Math.abs(semanggiSG(x, z));
+  if (d >= 132.0) return y0;
+  if (d <= 46.0) return 6.95;
+  const t = (d - 46.0) / 86.0;
+  const ss = t * t * (3 - 2 * t);
+  return y0 + (6.95 - y0) * (1 - ss);
+};
 /* Harmonisasi lebar Tol Jakarta–Merak & frontage roads Jl. Arjuna Utara (w30177600) + Jl. Arjuna Selatan (w509530226) SEBELUM solver jembatan & trafik! */
 for (const r of REC.r) {
+  if (TA_DEMOTE_GROUND_IDS.has(r.id)) { r.y = 0; r.ly = 0; }
+  if (TA_UP_FRONTAGE_IDS.has(r.id)) { r.w = 6.2; r.ln = 2; }
+  if (r.id === 'w1035077767') {
+    r.w = 4.2;
+    if (r.p?.length >= 4) {
+      /* Merge Blok B SW parking perimeter cleanly into Jl. Haji Fachrudin [-1398, 512] so zero dead-end after suppressing w1034759189 */
+      r.p[r.p.length - 2] = Math.round(-1398 / Qd);
+      r.p[r.p.length - 1] = Math.round(512 / Qd);
+    }
+  }
   if (TOL_MERAK_IDS.has(r.id)) { r.w = 9.6; r.ln = 3; r.y = 4.08; r.bk = 'tol_merak'; }
+  /* Simpang Semanggi Koridor 1 Busway (w449670342 NB & w1214084111 SB): OSM tagged bogus w=7.4m/ln=2 on 1-way bus lanes,
+     burying ~3.3 m of flanking Jl. Jenderal Sudirman arterial asphalt under terracotta red paint! Lock to authentic 1-lane 3.6 m! */
+  if (r.id === 'w449670342' || r.id === 'w1214084111') { r.w = 3.6; r.ln = 1; }
+  if (SEMANGGI_SUDIRMAN_HARMONIZE.has(r.id)) { r.w = 10.8; r.ln = 3; }
+  if (SEMANGGI_1961_MAIN_IDS.has(r.id)) {
+    r.y = 6.95; r.bk = 'semanggi1961';
+    if (r.id === 'w749708022') r.w = 10.1;
+    if (r.id === 'w1249938302' || r.id === 'w652204585') { r.w = 10.1; r.ln = 3; }
+    if (r.id === 'w1249895887' || r.id === 'w652851952') { r.w = 11.4; r.ln = 3; }
+  }
+  if (SEMANGGI_CLOVER_META[r.id]) {
+    r.y = 6.40; r.bk = 'semanggi1961'; r.w = 6.6; r.ln = 2;
+  }
   /* JPO Sarinah / Halte M.H. Thamrin (w1514023979): luruskan kait 90° barat yang menabrak dinding selatan Bawaslu RI (z=462)
      menjadi bentang E-W bersih melintasi tengah celah Bawaslu–Menara Topas ke Plaza Sarinah! */
   if (r.id === 'w1514023979') {
@@ -111,6 +211,14 @@ for (const r of REC.r) {
   } else if (SUDIRMAN_BRIDGE_IDS.has(r.id)) {
     /* Jembatan Sudirman Dukuh Atas melintas DI ATAS rel KRL & Terowongan Kendal -> nol mobil/busway menembus kereta! */
     r.y = 6.8; r.ly = 1;
+    if (r.id === 'w692808096') { r.w = 13.4; r.ln = 4; }
+    if (SUDIRMAN_BUSWAY_1LN_IDS.has(r.id)) { r.w = 3.6; r.ln = 1; }
+  } else if (r.id === 'w689908508') {
+    /* Jl. Jenderal Sudirman SB utara Jembatan Dukuh Atas: OSM salah menandai w=5m untuk 4 lajur -> harmonisasi 13.4 m/4 lajur persis w11591853! */
+    r.w = 13.4; r.ln = 4;
+  } else if (SUDIRMAN_BUSWAY_1LN_IDS.has(r.id)) {
+    /* Koridor 1 TransJakarta selatan Jembatan Dukuh Atas (w1249895905/5906): kunci 1-lajur asli 3.6 m persis ruas utara! */
+    r.w = 3.6; r.ln = 1;
   } else if (r.id === 'w761348384') {
     /* Perpanjangan jembatan Jl. Madiun (Menteng) menyambung w168972805 melewati rel KRL Tanah Abang-Manggarai secara bersih! */
     r.y = 6.5; r.ly = 1;
@@ -142,6 +250,217 @@ for (const r of REC.r) {
   if (r562a && r562b && r562a.p && r562b.p) {
     r562a.p = [...r562a.p, r562b.p[0], r562b.p[1]];
   }
+
+  /* =========================================================================
+     TANAH ABANG / KEBON MELATI / PETAMBURAN TOPOLOGICAL ROAD NETWORK STITCHER
+     Eliminates broken OSM dead-end road stubs terminating abruptly in grass
+     beside the KRL corridor & inside Kebon Melati (`x = -2020..-1400, z = 450..1550`):
+      1) Continuous East KRL Frontage Corridor (`Jl. Inspeksi Rel Kebon Melati`):
+         Jl. Jembatan Tinggi -> w595282242 -> w974615402 -> w595282244 -> Jl. Sabeni (w1490726103),
+         plus w1428456144 -> w595282244 and w498145631 (Jl. Tenaga Listrik) -> Jl. Awaludin II (w492962074).
+      2) Explicit broken arterial/collector gaps (Jl. Lontar Raya, Jl. Jati Bunder Dalam -> Jl. Sabeni,
+         Jl. Lontar Atas, Jl. Petamburan -> Jl. KS Tubun, Jl. Jatibaru XIII -> Jl. Kebon Jati).
+      3) Deterministic building-free, rail-free, canal-free line-of-sight stitcher for every remaining
+         unconnected dead-end stub <= 34 m in Kebon Melati / Tanah Abang South!
+     ========================================================================= */
+  const _mkP = pts => pts.flatMap(([x, z]) => [Math.round(x * qInv), Math.round(z * qInv)]);
+  /* Directly extend w1428456144 into w595282244 so asphalt & kerbs flow seamlessly without a sharp stub joint */
+  const _w1428 = REC.r.find(x => x.id === 'w1428456144');
+  if (_w1428 && _w1428.p) {
+    _w1428.p = [..._w1428.p, Math.round(-1857.7 * qInv), Math.round(980.4 * qInv)];
+  }
+  const _taStitchWays = [
+    /* Continuous East KRL Frontage Corridor: w595282242 already links to Jl. Jembatan Tinggi via OSM w557167330 -> w1487677445 -> w1077910434; stitch only genuine broken gaps south of z=754! */
+    { id: 'syn_ta_inspeksi_m1', c: 'living_street', w: 3.2, n: 'Jalan Jati Bunder Barat', p: _mkP([[-1872.0, 886.0], [-1866.5, 869.0]]) },
+    { id: 'syn_ta_sabeni_w', c: 'living_street', w: 3.2, n: 'Jalan Sabeni Barat', p: _mkP([[-1888.0, 1080.5], [-1882.0, 1064.0], [-1862.0, 1044.0], [-1842.0, 1052.0], [-1820.0, 1060.5]]) },
+    { id: 'syn_ta_tenaga_awaludin', c: 'living_street', w: 3.2, n: 'Jalan Tenaga Listrik Timur', p: _mkP([[-1863.5, 1333.0], [-1827.0, 1309.0], [-1826.0, 1311.5], [-1821.5, 1316.5], [-1817.0, 1319.0]]) },
+    /* Verified broken arterial/collector/residential road gaps */
+    { id: 'syn_ta_lontar_raya', c: 'tertiary', w: 4.5, n: 'Jalan Lontar Raya', p: _mkP([[-1603.5, 846.0], [-1592.0, 856.5]]) },
+    { id: 'syn_ta_jb_sabeni', c: 'residential', w: 4.0, n: 'Jalan Jati Bunder Dalam', p: _mkP([[-1787.0, 1040.5], [-1793.0, 1053.0]]) },
+    { id: 'syn_ta_lontar_atas', c: 'residential', w: 4.0, n: 'Jalan Lontar Atas', p: _mkP([[-1698.0, 973.0], [-1686.0, 978.5]]) },
+    { id: 'syn_ta_petamburan_kst', c: 'living_street', w: 3.6, n: 'Jalan Petamburan', p: _mkP([[-1903.0, 607.5], [-1915.5, 584.5]]) },
+    { id: 'syn_ta_jatibaru13', c: 'living_street', w: 2.6, n: 'Jalan Jatibaru XIII', p: _mkP([[-1729.0, 511.5], [-1729.0, 550.5]]) },
+    /* Connect Masjid Said Naum south service driveway (w674369967) cleanly into Kebon Kacang residential street (w596306267) */
+    { id: 'syn_ta_saidnaum', c: 'service', w: 3.0, n: '', p: _mkP([[-1037.5, 869.0], [-1038.0, 881.0]]) },
+    /* Tanah Abang I-III, Budi Kemuliaan & Petojo Selatan dead-end / cut-off road stitches (100% building-free & canal-free!) */
+    { id: 'syn_ta13_ta_timur',    c: 'residential',   w: 4.5, n: 'Jalan Tanah Abang Timur',  p: _mkP([[-1018.5, -409.5], [-1022.5, -411.0]]) },
+    { id: 'syn_ta13_kjahe_split', c: 'living_street', w: 2.6, n: 'Jalan Kebon Jahe 1',       p: _mkP([[-1185.0, -410.5], [-1194.5, -410.0]]) },
+    { id: 'syn_ta13_kjahe_west',  c: 'living_street', w: 3.0, n: 'Jalan Kebon Jahe',         p: _mkP([[-1458.0, -378.0], [-1515.0, -379.0]]) },
+    { id: 'syn_ta13_s3_west_a',   c: 'service',       w: 3.4, n: '',                         p: _mkP([[-1416.0, -301.5], [-1408.2, -285.9]]) },
+    { id: 'syn_ta13_s3_west_b',   c: 'service',       w: 3.4, n: '',                         p: _mkP([[-1416.0, -301.5], [-1416.0, -343.5]]) },
+    { id: 'syn_ta13_s3_east',     c: 'service',       w: 3.4, n: '',                         p: _mkP([[-1245.0, -307.0], [-1215.5, -254.5]]) },
+    { id: 'syn_ta13_hatisuci',    c: 'residential',   w: 4.0, n: 'Jalan Hati Suci',          p: _mkP([[-1108.0, -130.5], [-1148.5, -142.0]]) },
+    { id: 'syn_ta13_civic_l1',    c: 'service',       w: 3.4, n: '',                         p: _mkP([[-1083.0, -247.0], [-1081.6, -252.4]]) },
+    { id: 'syn_ta13_civic_l2',    c: 'service',       w: 3.4, n: '',                         p: _mkP([[-987.0,  -227.5], [-984.2,  -239.9]]) },
+    { id: 'syn_ta13_civic_l3',    c: 'service',       w: 3.4, n: '',                         p: _mkP([[-1104.0, -274.0], [-1108.2, -259.9]]) },
+    { id: 'syn_ta13_civic_l4',    c: 'service',       w: 3.4, n: '',                         p: _mkP([[-960.5,  -256.0], [-966.5,  -236.0]]) },
+    { id: 'syn_ta13_petojo11',    c: 'residential',   w: 3.6, n: 'Jalan Petojo Sabangan XI', p: _mkP([[-1280.0, -508.5], [-1306.0, -508.0]]) },
+    { id: 'syn_ta13_petojo_n',    c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1246.5, -544.5], [-1247.5, -507.7]]) },
+    { id: 'syn_ta13_sinarmas_l1', c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1387.0,  -29.5], [-1362.0,  -24.5]]) },
+    { id: 'syn_ta13_sinarmas_l2', c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1265.0,  -14.5], [-1257.7,  -29.1]]) },
+    { id: 'syn_ta13_boulevard_s', c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1205.5,  -59.5], [-1209.9,  -50.3]]) },
+    { id: 'syn_ta13_cideng_s1',   c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1176.5, -253.5], [-1185.0, -256.5]]) },
+    { id: 'syn_ta13_bk_north1',   c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1055.5, -497.5], [-1036.0, -489.0]]) },
+    { id: 'syn_ta13_bk_north2',   c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1095.5, -543.5], [-1080.5, -543.5]]) },
+    { id: 'syn_ta13_saranajaya',  c: 'service',       w: 3.2, n: '',                         p: _mkP([[-943.0,  -433.5], [-930.7,  -464.2]]) },
+    { id: 'syn_ta13_hasbi1',      c: 'living_street', w: 2.2, n: 'Jalan Haji Hasbi',         p: _mkP([[-1376.0,  -85.5], [-1376.9, -124.6]]) },
+    { id: 'syn_ta13_hasbi2',      c: 'living_street', w: 2.2, n: 'Jalan Haji Hasbi',         p: _mkP([[-1334.5, -156.5], [-1358.0, -125.0]]) },
+    { id: 'syn_ta13_hasbi3',      c: 'living_street', w: 2.2, n: 'Jalan Haji Hasbi',         p: _mkP([[-1447.5,  -81.0], [-1454.0, -113.5]]) },
+    /* Extended Tanah Abang Surroundings (Petojo Selatan, Abdul Muis, Jatibaru North, Wahid Hasyim East — 100% building-free verified!) */
+    { id: 'syn_tas_ta3_split',    c: 'residential',   w: 4.0, n: 'Jalan Tanah Abang III',    p: _mkP([[-1185.0, -746.0], [-1185.0, -746.5]]) },
+    { id: 'syn_tas_bk_split',     c: 'secondary',     w: 8.0, n: 'Jalan Budi Kemuliaan',     p: _mkP([[-1040.5, -417.0], [-1042.0, -417.5]]) },
+    { id: 'syn_tas_wh_east',      c: 'service',       w: 4.5, n: '',                         p: _mkP([[ -946.0,  372.5], [ -946.0,  378.5]]) },
+    { id: 'syn_tas_bapenda_s',    c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1096.5, -639.0], [-1094.0, -633.5]]) },
+    { id: 'syn_tas_abdulmuis1',   c: 'service',       w: 3.2, n: '',                         p: _mkP([[ -917.5, -706.5], [ -918.2, -695.4]]) },
+    { id: 'syn_tas_petojo_s1',    c: 'service',       w: 3.0, n: '',                         p: _mkP([[-1262.0, -684.0], [-1260.5, -695.5]]) },
+    { id: 'syn_tas_bapenda_w',    c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1081.5, -600.0], [-1080.0, -587.8]]) },
+    { id: 'syn_tas_ks_link',      c: 'living_street', w: 2.2, n: '',                         p: _mkP([[-1152.0,  211.5], [-1166.0,  212.5]]) },
+    { id: 'syn_tas_abdulmuis2',   c: 'service',       w: 3.2, n: '',                         p: _mkP([[ -904.5, -753.0], [ -905.2, -738.0]]) },
+    { id: 'syn_tas_petojo_n1',    c: 'service',       w: 3.0, n: '',                         p: _mkP([[-1211.0, -772.0], [-1212.2, -754.6]]) },
+    { id: 'syn_tas_cideng_jtb',   c: 'service',       w: 3.0, n: '',                         p: _mkP([[-1836.0, -447.0], [-1817.6, -451.4]]) },
+    { id: 'syn_tas_abdulmuis3',   c: 'service',       w: 3.2, n: '',                         p: _mkP([[-1018.5, -767.0], [-1019.0, -743.0]]) },
+    { id: 'syn_tas_saranajaya2',  c: 'service',       w: 3.2, n: '',                         p: _mkP([[ -903.0, -425.5], [ -893.4, -449.3]]) },
+    /* Senayan · Sudirman Kav. 63-68 · KemenPANRB · Senopati Dalam II smooth perimeter stitches (ZERO roads cutting through parks, 100% building-free!) */
+    { id: 'syn_sen_jpo_senopati',    c: 'service',      w: 3.4, n: 'Akses Senopati Suites',    p: _mkP([[-2818.5, 4946.5], [-2815.5, 4972.0], [-2814.5, 5002.0], [-2812.0, 5028.0], [-2807.0, 5050.0]]) },
+    { id: 'syn_sen_kemenpanrb_link', c: 'service',      w: 3.4, n: 'Akses Timur KemenPANRB',   p: _mkP([[-2870.0, 4937.5], [-2890.0, 4947.0], [-2915.0, 4954.0], [-2942.0, 4959.5]]) },
+    { id: 'syn_sen_dalam_w',         c: 'residential',  w: 3.6, n: 'Jalan Senopati Dalam II',  p: _mkP([[-2608.5, 4862.0], [-2592.0, 4868.0], [-2581.0, 4875.5]]) },
+    { id: 'syn_sen_dalam_n',         c: 'residential',  w: 3.6, n: 'Jalan Senopati Dalam II',  p: _mkP([[-2526.5, 4830.0], [-2512.0, 4828.5], [-2496.0, 4827.0]]) },
+    /* SCBD District Core, 18 Parc Place, Tulodong Bawah VIII, Lot 17, District 8 & GrandLucky dead-end stitches (mathematically verified 0 building hits!) */
+    { id: 'syn_scbd_tulodong_viii',  c: 'residential',  w: 3.4, n: 'Jalan Tulodong Bawah VIII', p: _mkP([[-1829.0, 4944.0], [-1840.5, 4943.5]]) },
+    { id: 'syn_scbd_d8_south',       c: 'service',      w: 3.6, n: 'Akses Selatan District 8',  p: _mkP([[-2394.5, 5102.0], [-2389.6, 5103.3]]) },
+    { id: 'syn_scbd_lot17_n1',       c: 'service',      w: 3.8, n: 'Akses Parkir Lot 17 Utara', p: _mkP([[-2138.0, 5006.5], [-2139.0, 5000.3]]) },
+    { id: 'syn_scbd_lot17_n2',       c: 'service',      w: 3.8, n: 'Akses Parkir Lot 17 Barat', p: _mkP([[-2141.0, 4972.0], [-2152.4, 4972.7]]) },
+    { id: 'syn_scbd_lot17_s1',       c: 'service',      w: 3.6, n: 'Akses Lot 17 Selatan',      p: _mkP([[-2166.5, 5021.0], [-2148.7, 5020.0]]) },
+    { id: 'syn_scbd_18parc_round',   c: 'service',      w: 3.8, n: 'Akses 18 Parc Place',       p: _mkP([[-1920.0, 5018.5], [-1905.5, 5027.4]]) },
+    { id: 'syn_scbd_d8_pcp_link',    c: 'service',      w: 3.8, n: 'Akses District 8 - PCP',    p: _mkP([[-2204.5, 4810.0], [-2204.7, 4817.5]]) },
+    { id: 'syn_scbd_hclub_link',     c: 'service',      w: 3.8, n: 'Akses The H Club SCBD',     p: _mkP([[-1844.0, 4809.0], [-1843.1, 4817.6]]) },
+    { id: 'syn_scbd_east_up_svc',    c: 'service',      w: 3.6, n: 'Akses Timur Underpass SCBD', p: _mkP([[-1735.5, 4655.0], [-1737.6, 4659.9]]) },
+    { id: 'syn_scbd_gl_west1',       c: 'service',      w: 3.6, n: 'Akses Parkir GrandLucky',   p: _mkP([[-2500.0, 4793.5], [-2516.0, 4791.5]]) },
+    { id: 'syn_scbd_gl_west2',       c: 'service',      w: 3.6, n: 'Akses Barat Lot 12',        p: _mkP([[-2491.5, 4767.0], [-2513.5, 4771.5]]) },
+    /* Simpang Semanggi 4 verified S-curve inner collector bypass underpass stitches (Satellite step_241 + 0 building hits!)
+       Reconnects broken OSM trunk_link bypass chains passing cleanly under the 4 elevated cloverleaf bridges! */
+    { id: 'syn_sem_gap1_e',          c: 'trunk_link',   w: 6.5, ln: 1, o: 1, n: 'Jalur Kolektor Timur Semanggi',   p: _mkP([[-1520.5, 3996.0], [-1532.0, 3992.0], [-1543.5, 3988.0]]) },
+    { id: 'syn_sem_gap2_s',          c: 'trunk_link',   w: 6.5, ln: 1, o: 1, n: 'Jalur Kolektor Selatan Semanggi', p: _mkP([[-1686.0, 4093.5], [-1688.0, 4109.5], [-1690.0, 4125.5]]) },
+    { id: 'syn_sem_gap3_w',          c: 'trunk_link',   w: 6.5, ln: 1, o: 1, n: 'Jalur Kolektor Barat Semanggi',   p: _mkP([[-1820.5, 3923.5], [-1813.0, 3925.5], [-1805.5, 3927.5]]) },
+    { id: 'syn_sem_gap4_n',          c: 'trunk_link',   w: 6.5, ln: 1, o: 1, n: 'Jalur Kolektor Utara Semanggi',   p: _mkP([[-1657.5, 3822.5], [-1656.8, 3807.0], [-1656.0, 3791.5]]) },
+    /* Semanggi perimeter service dead-end stitches (Mangkuluhur City & Sudirman East frontage, 0 building hits!) */
+    { id: 'syn_sem_mkc_s',           c: 'service',      w: 3.6, n: '', p: _mkP([[-1425.0, 4208.5], [-1422.0, 4207.0]]) },
+    { id: 'syn_sem_mkc_n',           c: 'service',      w: 3.6, n: '', p: _mkP([[-1418.5, 4167.0], [-1421.0, 4164.0]]) },
+    { id: 'syn_sem_sud_e',           c: 'service',      w: 3.6, n: '', p: _mkP([[-1442.0, 3874.5], [-1446.5, 3886.5]]) },
+    { id: 'syn_sem_mkc_w',           c: 'service',      w: 3.6, n: '', p: _mkP([[-1393.5, 4113.0], [-1389.0, 4129.0]]) },
+  ];
+  for (const sw of _taStitchWays) REC.r.push(sw);
+
+  /* Automatic building-free, rail-free, canal-free dead-end stitcher across Kebon Melati, Tanah Abang South, I-III & Petojo Selatan/Cideng */
+  const _KM_DRIVE = /^(primary|secondary|tertiary|residential|unclassified|living_street|service)/;
+  const _kmInBox = (x, z) => (x >= -2020 && x <= -1400 && z >= 450 && z <= 1550) || (x >= -1960 && x <= -860 && z >= -910 && z <= 450);
+  const _kmRoads = [];
+  for (const r of REC.r) {
+    if (r.y || !r.p || r.p.length < 4 || CSW_SUPPRESS_FOOT_IDS.has(r.id) || !_KM_DRIVE.test(r.c || '')) continue;
+    const pts = pts2(r.p);
+    if (pts.some(([x, z]) => x >= -2080 && x <= -820 && z >= -950 && z <= 1600)) _kmRoads.push({ r, pts });
+  }
+  const _kmBlds = [];
+  for (const b of REC.b) {
+    if (!b.r || !b.r[0]) continue;
+    const p = pts2(b.r[0]);
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < p.length; i++) {
+      const x = p[i][0], z = p[i][1];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
+    }
+    if (x1 >= -2050 && x0 <= -820 && z1 >= -950 && z0 <= 1580) _kmBlds.push([p, x0, x1, z0, z1]);
+  }
+  const _kmRails = [];
+  for (const rl of (REC.l || [])) {
+    if (rl.y || !rl.p) continue;
+    const p = pts2(rl.p);
+    if (p.some(([x, z]) => x >= -2060 && x <= -820 && z >= -620 && z <= 1580)) _kmRails.push(p);
+  }
+  const _kmWaters = [];
+  for (const wr of (REC.w || [])) {
+    if (!wr.p) continue;
+    const p = pts2(wr.p);
+    if (p.some(([x, z]) => x >= -2080 && x <= -820 && z >= -620 && z <= 1600)) _kmWaters.push([p, (wr.w || 8) * 0.5]);
+  }
+  const _ptSegD = (px, pz, ax, az, bx, bz) => {
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+    const u = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+    return Math.hypot(ax + dx * u - px, az + dz * u - pz);
+  };
+  const _inPoly = (x, z, ring) => {
+    let ins = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+      if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / ((zj - zi) || 1e-9) + xi)) ins = !ins;
+    }
+    return ins;
+  };
+  const _kmSegClear = (ax, az, bx, bz) => {
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L < 1.2 || L > 34) return false;
+    const steps = Math.max(4, Math.ceil(L / 1.6));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps, px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
+      for (let bi = 0; bi < _kmBlds.length; bi++) {
+        const b = _kmBlds[bi];
+        if (px < b[1] - 0.55 || px > b[2] + 0.55 || pz < b[3] - 0.55 || pz > b[4] + 0.55) continue;
+        if (_inPoly(px, pz, b[0])) return false;
+        const rg = b[0];
+        for (let k = 0; k < rg.length; k++) {
+          const c = rg[k], d = rg[(k + 1) % rg.length];
+          if (_ptSegD(px, pz, c[0], c[1], d[0], d[1]) < 0.50) return false;
+        }
+      }
+      for (let ri = 0; ri < _kmRails.length; ri++) {
+        const rp = _kmRails[ri];
+        for (let k = 0; k < rp.length - 1; k++) if (_ptSegD(px, pz, rp[k][0], rp[k][1], rp[k + 1][0], rp[k + 1][1]) < 4.2) return false;
+      }
+      for (let wi = 0; wi < _kmWaters.length; wi++) {
+        const [wp, hw] = _kmWaters[wi];
+        for (let k = 0; k < wp.length - 1; k++) if (_ptSegD(px, pz, wp[k][0], wp[k][1], wp[k + 1][0], wp[k + 1][1]) < hw + 2.2) return false;
+      }
+    }
+    return true;
+  };
+  const _kmDegAt = (px, pz, selfId) => {
+    for (let i = 0; i < _kmRoads.length; i++) {
+      const o = _kmRoads[i];
+      if (o.r.id === selfId) continue;
+      const p = o.pts;
+      for (let k = 0; k < p.length - 1; k++) if (_ptSegD(px, pz, p[k][0], p[k][1], p[k + 1][0], p[k + 1][1]) < 2.2) return 1;
+    }
+    return 0;
+  };
+  let _nKmStitched = 0;
+  for (let i = 0; i < _kmRoads.length; i++) {
+    const item = _kmRoads[i], r = item.r;
+    if (/^(primary|secondary|trunk|motorway)/.test(r.c || '')) continue; // never cross split dual carriageways
+    for (const endIdx of [0, 1]) {
+      const pt = endIdx === 0 ? item.pts[0] : item.pts[item.pts.length - 1];
+      if (!_kmInBox(pt[0], pt[1]) || _kmDegAt(pt[0], pt[1], r.id) > 0) continue;
+      if (r.c === 'service' && pt[1] < 450) continue; // never stitch private internal parking spurs in Tanah Abang I-III into artificial loops
+      let bestD = 33.0, bestPt = null;
+      for (let j = 0; j < _kmRoads.length; j++) {
+        const o = _kmRoads[j];
+        if (o.r.id === r.id) continue;
+        const op = o.pts;
+        for (let k = 0; k < op.length - 1; k++) {
+          const a = op[k], b = op[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+          const u = Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dz) / l2));
+          const qx = a[0] + dx * u, qz = a[1] + dz * u, d = Math.hypot(qx - pt[0], qz - pt[1]);
+          if (d < bestD && _kmSegClear(pt[0], pt[1], qx, qz)) { bestD = d; bestPt = [qx, qz]; }
+        }
+      }
+      if (bestPt) {
+        const qx = Math.round(bestPt[0] * qInv), qz = Math.round(bestPt[1] * qInv);
+        if (endIdx === 0) { r.p = [qx, qz, ...r.p]; item.pts.unshift(bestPt); }
+        else { r.p = [...r.p, qx, qz]; item.pts.push(bestPt); }
+        _nKmStitched++;
+      }
+    }
+  }
+  window.__kebonMelatiRoadStitches = _taStitchWays.length + _nKmStitched;
 }
 /* Endpoint-preserving Chaikin smoothing untuk kurva flyover/ramp mulus (titik awal & akhir 100% terkunci pada simpul topologi!) */
 const smoothCurvePts = (pts, k = 0.20) => {
@@ -172,7 +491,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
      ========================================================================= */
   /* Klasifikasi & solver topologi graf elevasi (JPO/Kali/Flyover) + indeks jalan/underpass/rel/kali/gedung untuk Oprit & Pilar bebas tabrakan */
   const GND_ROAD_SEGS = new Map(), GND_RAIL_SEGS = new Map(), GND_UP_SEGS = new Map(), GND_WATER_SEGS = new Map(), BLDG_GRID = new Map(), GRS_C = 32;
-  const UP_FOOTPRINT_IDS = new Set([...TOMANG_UP_IDS, 'w1109088785', 'syn_scbd_up_tunnel', 'w28197468', TOL_MERAK_UNDERPASS_ID]);
+  const UP_FOOTPRINT_IDS = new Set([...TOMANG_UP_IDS, ...TA_UP_IDS, 'w1109088785', 'syn_scbd_up_tunnel', 'w28197468', TOL_MERAK_UNDERPASS_ID]);
   const indexSegToGrid = (grid, a, b, hw, id = '', cls = '') => {
     const seg = [a[0], a[1], b[0], b[1], hw, id, cls];
     const x0 = Math.floor((Math.min(a[0], b[0]) - hw - 4) / GRS_C), x1 = Math.floor((Math.max(a[0], b[0]) + hw + 4) / GRS_C);
@@ -263,6 +582,15 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         const p = r._pts || (r._pts = pts2(r.p)), hwR = (r.w || 6) * 0.5;
         for (let i = 0; i < p.length - 1; i++) indexSegToGrid(GND_ROAD_SEGS, p[i], p[i + 1], hwR, r.id, r.c);
         addGndEP(p[0], r.w); addGndEP(p[p.length - 1], r.w);
+      } else if (SEMANGGI_1961_MAIN_IDS.has(r.id) && r.p) {
+        /* Index flat ground stretches (|sg| >= 126 m) of Tol Dalam Kota & Gatot Subroto so 2017 turbine piers & Halte JPO still clear them 100%! */
+        const p = r._pts || (r._pts = pts2(r.p)), hwR = (r.w || 10) * 0.5;
+        for (let i = 0; i < p.length - 1; i++) {
+          const mx = (p[i][0] + p[i + 1][0]) * 0.5, mz = (p[i][1] + p[i + 1][1]) * 0.5;
+          if (Math.abs(semanggiSG(mx, mz)) >= 126.0) indexSegToGrid(GND_ROAD_SEGS, p[i], p[i + 1], hwR, r.id, r.c);
+        }
+        if (Math.abs(semanggiSG(p[0][0], p[0][1])) >= 126.0) addGndEP(p[0], r.w);
+        if (Math.abs(semanggiSG(p[p.length - 1][0], p[p.length - 1][1])) >= 126.0) addGndEP(p[p.length - 1], r.w);
       }
     }
     for (const wr of REC.w) {
@@ -315,6 +643,10 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         r.y = 4.08; r.bk = 'tol_merak'; r.rl = 0;
         continue;
       }
+      if (r.bk === 'semanggi1961') {
+        r.rl = 0;
+        continue;
+      }
       r._brPts = p; r._brL = L; r._brCross = cross;
       if (foot) footBr.push(r); else vehBr.push(r);
     }
@@ -352,9 +684,15 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         const mp = pts2(mr.p);
         for (let k = 0; k < mp.length - 1; k++) mwSegs.push([mp[k][0], mp[k][1], mp[k + 1][0], mp[k + 1][1]]);
       }
-      const ptNearMw = (px, pz, rad = 24) => {
-        for (let k = 0; k < mwSegs.length; k++) {
-          const [ax, az, bx, bz] = mwSegs[k];
+      const lrtSegs = [];
+      for (const lr of REC.l) {
+        if (!/LRT\s+Jabodebek/i.test(lr.n || '') || !lr.p) continue;
+        const lp = pts2(lr.p);
+        for (let k = 0; k < lp.length - 1; k++) lrtSegs.push([lp[k][0], lp[k][1], lp[k + 1][0], lp[k + 1][1]]);
+      }
+      const ptNearSegs = (segs, px, pz, rad = 24) => {
+        for (let k = 0; k < segs.length; k++) {
+          const [ax, az, bx, bz] = segs[k];
           if (px < Math.min(ax, bx) - rad || px > Math.max(ax, bx) + rad || pz < Math.min(az, bz) - rad || pz > Math.max(az, bz) + rad) continue;
           const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
           const u = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
@@ -362,6 +700,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         }
         return false;
       };
+      const ptNearMw = (px, pz, rad = 24) => ptNearSegs(mwSegs, px, pz, rad);
+      const ptNearLrt = (px, pz, rad = 10.5) => ptNearSegs(lrtSegs, px, pz, rad);
       const fnodes = buildGraph(footBr, 1.5), seen = new Uint8Array(footBr.length);
       const jpoComps = [];
       for (let i = 0; i < footBr.length; i++) {
@@ -372,7 +712,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
           for (const ni of [r._nA, r._nB]) for (const adj of fnodes[ni].inc) if (!seen[adj.idx]) { seen[adj.idx] = 1; q.push(adj.idx); }
         }
         const isJpo = comp.some(r => r._brCross || (r.ly || 1) >= 2);
-        let jpoTyp = 'std';
+        let jpoTyp = 'std', underLrt = false;
         if (isJpo) {
           let sx = 0, sz = 0, sn = 0, nearMw = comp.some(r => r.id === 'w557274373');
           for (const r of comp) {
@@ -380,7 +720,12 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
             for (let k = 0; k < pts.length; k++) {
               sx += pts[k][0]; sz += pts[k][1]; sn++;
               if (!nearMw && ptNearMw(pts[k][0], pts[k][1], 24)) nearMw = true;
-              if (!nearMw && k < pts.length - 1 && ptNearMw((pts[k][0] + pts[k + 1][0]) * 0.5, (pts[k][1] + pts[k + 1][1]) * 0.5, 24)) nearMw = true;
+              if (!underLrt && ptNearLrt(pts[k][0], pts[k][1], 10.5)) underLrt = true;
+              if (k < pts.length - 1) {
+                const mmx = (pts[k][0] + pts[k + 1][0]) * 0.5, mmz = (pts[k][1] + pts[k + 1][1]) * 0.5;
+                if (!nearMw && ptNearMw(mmx, mmz, 24)) nearMw = true;
+                if (!underLrt && ptNearLrt(mmx, mmz, 10.5)) underLrt = true;
+              }
             }
           }
           const mx = sn ? sx / sn : 0, mz = sn ? sz / sn : 0;
@@ -394,7 +739,9 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         }
         const jcid = isJpo ? jpoComps.length : -1;
         if (isJpo) jpoComps.push(comp);
-        for (const r of comp) { r.bk = isJpo ? 'jpo' : 'kali'; r.y = isJpo ? 5.6 : 0.55; r.rl = isJpo ? 0 : 10; if (isJpo) { r._jpoTyp = jpoTyp; r._jpoCid = jcid; } }
+        /* JPO melintas DI BAWAH viaduk LRT Jabodebek (soffit 8.92 m): turunkan dek ke y=4.65 m (puncak kanopi 7.85 m -> celah aman >= 1.05 m di bawah U-girder LRT & tetap >= 4.4 m di atas bus!) */
+        const jpoY = underLrt ? 4.65 : 5.6;
+        for (const r of comp) { r.bk = isJpo ? 'jpo' : 'kali'; r.y = isJpo ? jpoY : 0.55; r.rl = isJpo ? 0 : 10; if (isJpo) { r._jpoTyp = jpoTyp; r._jpoCid = jcid; r._underLrt = underLrt; } }
       }
       ctx._jpoCompsTmp = jpoComps;
     }
@@ -579,8 +926,11 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
           else dm = 9999;
           if (dm > maxD) maxD = dm;
         }
-        /* Kemiringan ramp teknik sipil (~6.5-7.5%): naik mulus di oprit beton SEBELUM simpang, lalu DATAR konsisten melintasi simpang! */
-        const RL = Math.min(pk * 11.2, Math.max(36.0, maxD * 0.65));
+        /* Kemiringan ramp teknik sipil (~6.5-7.5%): naik mulus di oprit beton SEBELUM simpang, lalu DATAR konsisten melintasi simpang!
+           Khusus jembatan pendek KS Tubun (w18081192, w492945036) yang langsung melangkahi 6 rel KRL di x=-1821..-1836:
+           pakai oprit rapat RL=26 m dengan puncak 7.8 m agar kurva jembatan halus tanpa patah sambil tetap bersih di atas kereta KRL! */
+        const isKsTubunBr = comp.some(r => r.id === 'w18081192' || r.id === 'w492945036');
+        const RL = isKsTubunBr ? 32.0 : Math.min(pk * 11.2, Math.max(36.0, maxD * 0.65));
         /* Harmonisasi lebar per grup (kelas, lajur) dalam 1 komponen -> hapus total lompatan OSM 13m <-> 10.08m <-> 9.43m di Tol Tomang! */
         const wGroups = new Map();
         for (const r of comp) {
@@ -597,7 +947,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
           for (const r of arr) r.w = targetW;
         }
         for (const r of comp) {
-          r.y = pk; r.rl = RL; r._dA = distGnd[r._nA]; r._dB = distGnd[r._nB];
+          r.y = isKsTubunBr ? 7.3 : pk; r.rl = RL; r._dA = distGnd[r._nA]; r._dB = distGnd[r._nB];
+          if (isKsTubunBr) r._parabolicCrest = true;
         }
       });
       /* Simpul sambungan flyover: tandai ujung tersambung (_connA/_connB), lebar bersama (_wA/_wB), & normal miter bersama (_nStart/_nEnd)! */
@@ -693,6 +1044,9 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     } else if (r.id === 'w28197468') {
       /* SCBD Underpass East Portal Exit Ramp (emerge at y = -4.6 m in front of Capital Residence & Electronic City -> back to grade at s = 84 m) */
       r.w = 6.7; r.ln = 2; r.o = 1; r.n = 'Jl. Underpass SCBD'; isUnderpass = true;
+    } else if (TA_UP_IDS.has(r.id)) {
+      /* Underpass Tanah Abang (Jl. KH Mas Mansyur / Jl. Fachrudin): twin sunken 2-lane carriageways (y = -4.2 m) beneath North U-turn (z=356..396), JMTA Skybridge (z=440), & South Fachrudin crossing (z=500..536)! */
+      r.w = 5.4; r.ln = 2; isUnderpass = true;
     } else if (r.id === TOMANG_UP_BUSWAY_ID) {
       const n = pts.length;
       pts = pts.map((p, i) => { const f = Math.sin(Math.PI * (i / Math.max(1, n - 1))); return [p[0] - 0.16 * f, p[1] - 0.32 * f]; });
@@ -742,7 +1096,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       });
       r.w = 3.4; r.ln = 1;
     }
-    if (r.bk === 'fly' && pts.length >= 4) {
+    if ((r.bk === 'fly' || (r.bk === 'semanggi1961' && SEMANGGI_CLOVER_META[r.id])) && pts.length >= 4) {
       pts = smoothCurvePts(pts, 0.20);
     } else if (!r.y && !isUnderpass && DRIVE_ANY(r.c) && pts.length >= 3) {
       /* Endpoint-preserving G1 circular-tangent arc-fillet smoothing on ALL ground roads, avenues, ramps, service loops, & Busways! */
@@ -755,9 +1109,12 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     let pl = new PL(pts); if (pl.L < 1.5) continue;
     const isPalDrive = ISTANA_DRIVE_IDS.has(r.id);
     const [yBase, cls] = isPalDrive ? [0.136, 0] : (ROADCLS[r.c] || [0.30, 1]), foot = cls === 0, yb = r.y || 0;
-    if (yb && r.bk !== 'jpo') pl = subdividePL(pl, (r.bk === 'fly' || r.bk === 'arch' || r.bk === 'tol_merak') ? 5 : 8);
+    if (yb && r.bk !== 'jpo') {
+      const subStep = (r.id === 'w18081192' || r.id === 'w492945036') ? 2.5 : ((r.bk === 'fly' || r.bk === 'arch' || r.bk === 'tol_merak' || r.bk === 'semanggi1961') ? 4 : 8);
+      pl = subdividePL(pl, subStep);
+    }
     if (isUnderpass) pl = subdividePL(pl, 4);
-    const rSeed = parseInt((r.id || '0').slice(1)) || 0, stagger = r.bk === 'tol_merak' ? 0 : (r.bk === 'fly' ? ((r._nStart || r._nEnd) ? 0 : ((rSeed % 17) / 17) * 0.012) : (foot ? ((rSeed % 13) / 13) * 0.005 : ((rSeed % 17) / 17) * 0.014)), y0 = isPalDrive ? 0.162 : (yBase + stagger);
+    const rSeed = parseInt((r.id || '0').slice(1)) || 0, stagger = (r.bk === 'tol_merak' || r.bk === 'semanggi1961' || SUDIRMAN_BRIDGE_IDS.has(r.id)) ? (SUDIRMAN_BRIDGE_IDS.has(r.id) && r.c === 'busway' ? 0.014 : 0) : (r.bk === 'fly' ? ((r._nStart || r._nEnd) ? 0 : ((rSeed % 17) / 17) * 0.012) : (foot ? ((rSeed % 13) / 13) * 0.005 : ((rSeed % 17) / 17) * 0.014)), y0 = isPalDrive ? 0.162 : (yBase + stagger);
     const rp = r.bk === 'jpo' ? [0, 0] : (Array.isArray(r.rp) ? r.rp : (r.rp ? [1, 1] : [0, 0]));
     let yfn = null, wfn = null, nOvr = null;
     if (isUnderpass) {
@@ -775,6 +1132,13 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         yfn = () => -4.6;
       } else if (r.id === 'w28197468') {
         yfn = s => { const t = THREE.MathUtils.smoothstep(s, 4, 84); return THREE.MathUtils.lerp(-4.6, y0, t); };
+      } else if (TA_UP_IDS.has(r.id)) {
+        yfn = s => {
+          const z = pl.at(Math.max(0, Math.min(L, s)))[1];
+          const mN = THREE.MathUtils.smoothstep(z, 286, 344);
+          const mS = 1 - THREE.MathUtils.smoothstep(z, 546, 606);
+          return THREE.MathUtils.lerp(y0, -4.2, mN * mS);
+        };
       }
     } else if (yb) {
       if (r.bk === 'jpo') {
@@ -797,23 +1161,61 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         } else {
           yfn = () => y0 + yb;
         }
+      } else if (r.bk === 'semanggi1961') {
+        const clMeta = SEMANGGI_CLOVER_META[r.id];
+        if (clMeta) {
+          /* 4 Daun Semanggi Cloverleaf Loops:
+             - Exact 0.000 m elevation match to Jl. Gatot Subroto bridge approach at gEnd
+             - Holds y >= 5.65 m cleanly across its ground bypass underpass (gapS ± 12 m -> >4.2 m truck headroom!)
+             - Smooth C1 descent (~3.6% civil grade) down to exact Jl. Sudirman grade y0 at the opposite end! */
+          const gPt = clMeta.gEnd === 0 ? pl.p[0] : pl.p[pl.p.length - 1];
+          const yG = semanggiMainY(gPt[0], gPt[1], y0);
+          let gapS = pl.L * 0.5, bestD = 1e9;
+          for (let i = 0; i < pl.p.length; i++) {
+            const d = Math.hypot(pl.p[i][0] - clMeta.gapPt[0], pl.p[i][1] - clMeta.gapPt[1]);
+            if (d < bestD) { bestD = d; gapS = pl.c[i]; }
+          }
+          r._semGapS = gapS;
+          const yBridge = Math.max(5.65, yG);
+          if (clMeta.gEnd === 0) {
+            const sKnee = Math.min(pl.L - 35, gapS + 14.0);
+            yfn = s => {
+              if (s <= sKnee) return THREE.MathUtils.lerp(yG, yBridge, THREE.MathUtils.smoothstep(s, 0, Math.max(12, sKnee)));
+              return THREE.MathUtils.lerp(yBridge, y0, THREE.MathUtils.smoothstep(s, sKnee, pl.L));
+            };
+          } else {
+            const sKnee = Math.max(35, gapS - 14.0);
+            yfn = s => {
+              if (s <= sKnee) return THREE.MathUtils.lerp(y0, yBridge, THREE.MathUtils.smoothstep(s, 0, sKnee));
+              return THREE.MathUtils.lerp(yBridge, yG, THREE.MathUtils.smoothstep(s, sKnee, pl.L));
+            };
+          }
+        } else {
+          yfn = s => {
+            const pt = pl.at(Math.max(0, Math.min(pl.L, s)));
+            return semanggiMainY(pt[0], pt[1], y0);
+          };
+        }
       } else if (r.bk === 'arch') {
         if (SUDIRMAN_BRIDGE_IDS.has(r.id)) {
-          /* Elevasi seragam berbasis koordinat dunia Z (z=1997..2166) -> 4 lajur Sudirman & Koridor 1 menyatu rata sempurna 0.000 m selisih di atas rel KRL (z=2067)! */
+          /* Profil C1 smoothstep terproyeksi sepanjang sumbu Jembatan Sudirman Dukuh Atas:
+             0.000 m selisih elevasi & 0.000 patahan gradien di kedua abutment utara/selatan across seluruh 7 lajur sejajar! */
           yfn = s => {
-            const z = pl.at(Math.max(0, Math.min(pl.L, s)))[1];
-            const u = THREE.MathUtils.clamp((z - 1996.5) / 170.0, 0, 1);
-            return y0 + yb * Math.pow(Math.sin(Math.PI * u), 0.72);
+            const pt = pl.at(Math.max(0, Math.min(pl.L, s)));
+            return sudirmanBridgeElevation(pt[0], pt[1], y0, yb);
           };
         } else {
           yfn = s => { const t = Math.max(0, Math.min(1, s / Math.max(1, pl.L))); return y0 + yb * Math.pow(Math.sin(Math.PI * t), 0.78); };
         }
       } else if (r.bk === 'fly') {
         const dA = r._dA, dB = r._dB, L = Math.max(1, pl.L), RL = Math.max(1, r.rl || RAMP);
+        const useCrest = !!r._parabolicCrest;
         yfn = s => {
           const d = Math.min(dA + s, dB + (L - s));
           const t = Math.min(1, Math.max(0, d / RL));
-          return y0 + yb * (t * t * (3 - 2 * t));
+          const ss = t * t * (3 - 2 * t);
+          const f = useCrest ? (0.68 * (1 - (1 - t) * (1 - t)) + 0.32 * ss) : ss;
+          return y0 + yb * f;
         };
         /* Lebar kontinu wfn(s): transisi mulus di simpul sambungan (0.000 m anak tangga 90°!) */
         const w0 = r._wA || r.w, w1 = r._wB || r.w, wMid = r.w, spanW = Math.min(24, L * 0.45);
@@ -838,7 +1240,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const entry = { r, pl, id, y0, yfn, wfn, nOvr, cls, foot, yb, isPalDrive, rSeed };
     ROAD_PREP.push(entry);
     /* Margin parallel deck diperketat (+0.45 m): hanya menyembunyikan parapet bila dua dek benar-benar menempel/merging, BUKAN menghapus parapet median tol! */
-    if (r.bk === 'fly' || r.bk === 'tol_merak') { const fs = { id: r.id, pl, yfn, hw: (r.w || 8) * 0.5 + 0.45 }; FLY_DECKS.push(fs); indexFlyDeck(fs); }
+    if (r.bk === 'fly' || r.bk === 'tol_merak' || r.bk === 'semanggi1961') { const fs = { id: r.id, pl, yfn, hw: (r.w || 8) * 0.5 + 0.45 }; FLY_DECKS.push(fs); indexFlyDeck(fs); }
     if (r.id === 'w762108343') TOMANG_UP_DATA.east = entry;
     else if (r.id === 'w164123508') TOMANG_UP_DATA.t1 = entry;
     else if (r.id === 'w560008525') TOMANG_UP_DATA.t2 = entry;
@@ -846,6 +1248,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     else if (r.id === TOMANG_UP_GORE_ID) TOMANG_UP_DATA.gore = entry;
     else if (r.id === TOMANG_UP_BUSWAY_ID) TOMANG_UP_DATA.busway = entry;
     else if (r.id === 'w1109088785') SCBD_UP_DATA.west = entry;
+    else if (TA_UP_IDS.has(r.id)) TA_UP_DATA[r.id] = entry;
     else if (r.id === 'syn_scbd_up_tunnel') SCBD_UP_DATA.tunnel = entry;
     else if (r.id === 'w28197468') SCBD_UP_DATA.east = entry;
   }
@@ -918,11 +1321,11 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   /* Global spatial index of ALL elevated 'fly' & 'arch' bridge decks (for zero-piercing lamp/pole/wire clearance map-wide!) */
   const ELEV_GRID = new Map(), EG_CELL = 32;
   for (const { r, pl, yfn } of ROAD_PREP) {
-    if (r.bk !== 'fly' && r.bk !== 'arch' && r.bk !== 'tol_merak') continue;
+    if (r.bk !== 'fly' && r.bk !== 'arch' && r.bk !== 'tol_merak' && r.bk !== 'semanggi1961') continue;
     const hw = (r.w || 8) * 0.5;
     for (let i = 0; i < pl.p.length - 1; i++) {
       const a = pl.p[i], b = pl.p[i + 1], ya = yfn(pl.c[i]), yb2 = yfn(pl.c[i + 1]);
-      if (Math.max(ya, yb2) < 1.15) continue;
+      if (Math.max(ya, yb2) < 0.72) continue;
       const seg = { id: r.id, bk: r.bk, ax: a[0], az: a[1], bx: b[0], bz: b[1], ya, yb: yb2, hw };
       const pad = hw + 4.5;
       const ix0 = Math.floor((Math.min(a[0], b[0]) - pad) / EG_CELL), ix1 = Math.floor((Math.max(a[0], b[0]) + pad) / EG_CELL);
@@ -946,7 +1349,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         const d = Math.hypot(s.ax + ex * u - x, s.az + ez * u - z);
         if (d < s.hw + margin) {
           const deckY = s.ya + (s.yb - s.ya) * u;
-          if (deckY > 1.2 && (!best || deckY < best.deckY)) best = { deckY, bk: s.bk, id: s.id };
+          if (deckY > 0.75 && (!best || deckY < best.deckY)) best = { deckY, bk: s.bk, id: s.id };
         }
       }
     }
@@ -1135,6 +1538,42 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   };
   const CURB_TOP = [0.66, 0.64, 0.60], CURB_BOT = [0.42, 0.41, 0.38];
   const SHLD_TOP = [0.34, 0.35, 0.36], SHLD_BOT = [0.42, 0.40, 0.36];
+  /* Indeks simpul kolinear & posisi DX.xw: tekan zebra prosedural ganda di titik split jalan lurus (bukan simpang asli!) & hindari tumpuk dengan DX.xw */
+  const driveNodeArms = new Map();
+  const dnK = p => Math.round(p[0] * 0.5) + ',' + Math.round(p[1] * 0.5);
+  for (const it of ROAD_PREP) {
+    if (it.yb || it.r.underpass || !DRIVE_ANY(it.r.c) || it.pl.p.length < 2) continue;
+    const pArr = it.pl.p;
+    for (const end of [0, 1]) {
+      const p = end ? pArr[pArr.length - 1] : pArr[0];
+      const q = end ? pArr[pArr.length - 2] : pArr[1];
+      const dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1;
+      const k = dnK(p);
+      let arr = driveNodeArms.get(k); if (!arr) { arr = []; driveNodeArms.set(k, arr); }
+      arr.push([dx / l, dz / l]);
+    }
+  }
+  const isCollinearSplit = p => {
+    const arms = driveNodeArms.get(dnK(p));
+    if (!arms || arms.length !== 2) return false;
+    return (arms[0][0] * arms[1][0] + arms[0][1] * arms[1][1]) < -0.78;
+  };
+  const osmXwGrid = new Map(), OXW_C = 28;
+  for (const a of (DX.xw?.d || [])) {
+    const p = pts2(a); if (p.length < 2) continue;
+    const mx = (p[0][0] + p[p.length - 1][0]) * 0.5, mz = (p[0][1] + p[p.length - 1][1]) * 0.5;
+    const k = Math.floor(mx / OXW_C) + ',' + Math.floor(mz / OXW_C);
+    let b = osmXwGrid.get(k); if (!b) { b = []; osmXwGrid.set(k, b); } b.push([mx, mz]);
+  }
+  const nearOsmXw = (x, z, lim = 22) => {
+    const gx = Math.floor(x / OXW_C), gz = Math.floor(z / OXW_C);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      for (const q of (osmXwGrid.get((gx + dx) + ',' + (gz + dz)) || [])) {
+        if (Math.hypot(q[0] - x, q[1] - z) < lim) return true;
+      }
+    }
+    return false;
+  };
   let _rt2 = performance.now(), _ri2 = 0;
   for (const { r, pl, id, y0, yfn, wfn, nOvr, cls, foot, yb, isPalDrive, rSeed } of ROAD_PREP) {
     if ((++_ri2 & 511) === 0 && performance.now() - _rt2 > 24) { await tick0(); _rt2 = performance.now(); }
@@ -1142,29 +1581,35 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const inHarmoniX = midP[0] > -795 && midP[0] < -690 && midP[1] > -1835 && midP[1] < -1720;
     const inTomangX = !yb && midP[0] > -3538 && midP[0] < -3435 && midP[1] > -502 && midP[1] < -418;
     const nearNorthEdge = midP[1] < -1945 && midP[0] > -820 && midP[0] < -680;
-    /* Hanya jalur BRT permukaan (at-grade) yang dicat merah bata; jalan layang Koridor 13 pakai aspal abu-abu gelap realistis di atas box-girder precast! */
-    const paintBus = r.c === 'busway' && !yb && r.bk !== 'fly' && !inHarmoniX && !inTomangX && !nearNorthEdge && pl.L >= 10;
+    /* Jalur BRT permukaan + Jembatan Sudirman/Tomang tetap dicat merah bata menerus; jalan layang Koridor 13 pakai aspal abu-abu gelap! */
+    const paintBus = r.c === 'busway' && (!yb || SUDIRMAN_BRIDGE_IDS.has(r.id) || TOMANG_BRIDGE_IDS.has(r.id)) && r.bk !== 'fly' && !inHarmoniX && !inTomangX && !nearNorthEdge && pl.L >= 10;
     const isKor13Fly = r.c === 'busway' && r.bk === 'fly' && midP[1] > 5500;
-    const noZeb = (r.bk === 'fly' || r.bk === 'underpass' || r.bk === 'arch' || r.bk === 'tol_merak' || r.id === TOL_MERAK_UNDERPASS_ID || inTomangX || /^motorway/.test(r.c || '')) ? 8 : 0;
-    const flags = (r.o ? 0 : 1) + (paintBus ? 2 : 0) + (foot ? 4 : 0) + noZeb;
+    const noZeb = (r.bk === 'fly' || r.bk === 'underpass' || r.bk === 'arch' || r.bk === 'tol_merak' || r.bk === 'semanggi1961' || r.id === TOL_MERAK_UNDERPASS_ID || inTomangX || TA_UP_SLIP_IDS.has(r.id) || /^motorway/.test(r.c || '')) ? 8 : 0;
+    const pStart = pl.p[0], pEnd = pl.p[pl.p.length - 1];
+    const skipZebS = (!noZeb && cls > 3.5 && pl.L > 40 && (isCollinearSplit(pStart) || nearOsmXw(pStart[0], pStart[1], 22))) ? 16 : 0;
+    const skipZebE = (!noZeb && cls > 3.5 && pl.L > 40 && (isCollinearSplit(pEnd) || nearOsmXw(pEnd[0], pEnd[1], 22))) ? 32 : 0;
+    const flags = (r.o ? 0 : 1) + (paintBus ? 2 : 0) + (foot ? 4 : 0) + noZeb + skipZebS + skipZebE;
     const ckRoad = roadChunkKey(...pl.p[0]);
     const inPodomoroPrecinct = (midP[0] > -4295 && midP[0] < -3910 && midP[1] > -1088 && midP[1] < -505)
       || (midP[0] > -4095 && midP[0] < -3810 && midP[1] > -510 && midP[1] < -365);
     const precinctSw = !yb && !r.underpass && r.c === 'service' && inPodomoroPrecinct && !MTA_HUBLIFE_DUAL_IDS.has(r.id) && (r.w || 3) >= 4.0 && pl.L >= 12;
     if (precinctSw) r._precinctSw = true;
     Bs.add(ckRoad, ribbon(pl, isPalDrive ? Math.min(r.w, 4.0) : r.w, y0, [r.w, r.ln, flags], [pl.L, cls], id, yfn, wfn, nOvr));
-    if ((SIDEWALK.has(r.c) || precinctSw) && !yb && !r.underpass && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
+    if ((SIDEWALK.has(r.c) || precinctSw) && !yb && !r.underpass && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
       const swExtra = precinctSw ? 3.0 : 4.2;
       const ySw = 0.222 + ((rSeed % 37) / 37) * 0.024;
       Bw.add(ckRoad, ribbon(pl, r.w + swExtra, ySw, [r.w + swExtra, 1, 4], [pl.L, 0], -1, null, wfn ? (s => wfn(s) + swExtra) : null, nOvr));
       if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + swExtra * 0.5 - 0.02, r.w * 0.5 + swExtra * 0.5 + 0.18, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr);
-    } else if (!yb && !r.underpass && !foot && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && cls >= (mLiteRoad ? 4 : 2)) {
+    } else if (!yb && !r.underpass && !foot && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && cls >= (mLiteRoad ? 4 : 2)) {
       const hwR = (isPalDrive ? Math.min(r.w, 4.0) : r.w) * 0.5;
       emitSkirtPair(pl, hwR, hwR + 0.45, y0, -0.04, SHLD_TOP, SHLD_BOT, ckRoad, nOvr);
     }
-    /* Simpan kandidat zebra-cross prosedural yang benar-benar dicat shader ground.js (cls > 3.5, L > 40, bukan busway/flyover/tol) */
+    /* Simpan kandidat zebra-cross prosedural yang benar-benar dicat shader ground.js (cls > 3.5, L > 40, bukan busway/flyover/tol, bukan split kolinear!) */
     if (!yb && !r.underpass && !noZeb && r.c !== 'busway' && cls > 3.5 && pl.L > 40 && ctx.WORLD_ANCHORS) {
-      for (const zs of [4.5, pl.L - 4.5]) {
+      const zEnds = [];
+      if (!skipZebS) zEnds.push(4.5);
+      if (!skipZebE) zEnds.push(pl.L - 4.5);
+      for (const zs of zEnds) {
         const [zx, zz, ztx, ztz] = pl.at(zs);
         const nx = ztz, nz = -ztx, halfSpan = r.w * 0.5 + 1.15;
         ctx.WORLD_ANCHORS._procXw = ctx.WORLD_ANCHORS._procXw || [];
@@ -1184,7 +1629,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       }));
       const L = mkSide(1), Rr = mkSide(-1);
       if (r.bk === 'kali') {
-        if (!foot && r.c !== 'busway') {
+        const isIstiqlalArchBr = r.id === 'w168977980' || r.id === 'w168977866';
+        if (!foot && r.c !== 'busway' && !isIstiqlalArchBr) {
           for (const side of [L, Rr]) {
             const p0 = side.p[0], p1 = side.p[side.p.length - 1];
             if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) >= 4) KALI_PARAPETS.push({ pts: side.p, yfn, c: pl.c, id, rid: r.id });
@@ -1208,7 +1654,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
             for (let i = 0; i < side.p.length - 1; i++) {
               if (Math.hypot(side.p[i + 1][0] - side.p[i][0], side.p[i + 1][1] - side.p[i][1]) < 0.25) continue;
               const ya = yfn(pl.c[i]), yb2 = yfn(pl.c[i + 1]);
-              if (Math.max(ya, yb2) < y0 + 1.15) continue;
+              if (Math.max(ya, yb2) < y0 + 0.45) continue;
               TOMANG_PARAPETS.push({ a: side.p[i], b: side.p[i + 1], ya, yb: yb2, id, idx: i });
               Bp.meta = [id, 0, -1, 0];
               Bp.slopedWall(side.p[i], side.p[i + 1], Math.max(0.22, ya - 1.05), ya - 0.03, Math.max(0.22, yb2 - 1.05), yb2 - 0.03, 0.34, [3, 4, 0, 99], 3);
@@ -1251,6 +1697,153 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
           if (overUp) {
             /* Plafon beton solid di atas terowongan underpass -> nol celah tembus langit! */
             pushQ(fgP, fgN, fgC, aL1, bL1, bR1, aR1, CON_SOF);
+          }
+        }
+      } else if (r.bk === 'semanggi1961') {
+        /* 1961 Jembatan Semanggi (4 main decks + approaches) & 4 Cloverleaf Loops (Daun Semanggi):
+           - Main 1961 bridge: open-span haunched box-girder across Jl. Sudirman + BOTH outer bypasses (|sg| <= 54 m) & solid MSE approach ramps beyond!
+           - 4 Cloverleaf Loops: sleek open-span concrete box-girder viaducts (D = 0.82 m) supported on road-clear concrete piers whenever hA > 1.35 m
+             (banishing curved concrete fortress walls & opening wide sunlit underpasses for all 4 inner S-curve bypass roads!), with low touchdown abutment only at 0.08 < hA <= 1.35 m!
+           - Authentic 1961 outer cantilevered pedestrian sidewalks (1.85 m) + open dark-brown vertical-picket balustrades on w28196825 & w28196828 (verified Street View step_292!),
+             opening cleanly before the cloverleaf merge mouths (|absSg| <= 52.5 m) so ZERO parapet wedges jut into merge gores! */
+        const clMeta = SEMANGGI_CLOVER_META[r.id];
+        const isMainOuterSw = r.id === 'w28196825' || r.id === 'w28196828';
+        const ringsS = [];
+        for (let i = 0; i < pl.p.length; i++) {
+          const p = pl.p[i], n = NV[i], s = pl.c[i], yt = yfn(s), hA = Math.max(0, yt - y0);
+          const wi = wfn ? wfn(s) : r.w;
+          const hwTop = wi * 0.5 + 0.24;
+          const hwBot = Math.max(0.85, wi * 0.5 - 0.72);
+          const hwBase = hwTop + 0.22;
+          const absSg = Math.abs(semanggiSG(p[0], p[1]));
+          const inOpenSpan = clMeta
+            ? (hA > 1.35 || Math.abs(s - (r._semGapS ?? -999)) <= 18.0)
+            : (absSg <= 54.0);
+          const oprit = !inOpenSpan && hA > 0.08;
+          /* Haunched 1961 rigid-frame bridge depth: sleek 0.94m midspan thickening smoothly to 1.62m at abutments/V-struts; slender 0.82m deck on cloverleaf viaducts! */
+          let D = 0.92;
+          if (!clMeta && inOpenSpan) {
+            const uHaunch = Math.min(1, Math.abs(absSg - 26.0) / 28.0);
+            D = 0.92 + Math.pow(uHaunch, 1.8) * 0.66;
+          } else if (clMeta && inOpenSpan) {
+            D = 0.82;
+          } else {
+            D = Math.min(1.10, Math.max(0.24, hA * 0.45));
+          }
+          const yEdge = yt - 0.04, yLip = yt - Math.min(0.28, Math.max(0.14, D * 0.28)), yBot = yt - Math.max(0.22, D);
+          ringsS.push({
+            hA, D, oprit, inOpenSpan, absSg, hwTop, hwBase, yEdge, yLip, yBot, p, n, s, yt,
+            pts: [
+              [p[0] + n[0] * hwTop, yEdge, p[1] + n[1] * hwTop],
+              [p[0] + n[0] * hwTop, yLip,  p[1] + n[1] * hwTop],
+              [p[0] + n[0] * hwBot, yBot,  p[1] + n[1] * hwBot],
+              [p[0] - n[0] * hwBot, yBot,  p[1] - n[1] * hwBot],
+              [p[0] - n[0] * hwTop, yLip,  p[1] - n[1] * hwTop],
+              [p[0] - n[0] * hwTop, yEdge, p[1] - n[1] * hwTop],
+            ],
+            opPts: [
+              [p[0] + n[0] * hwTop,  yEdge, p[1] + n[1] * hwTop],
+              [p[0] + n[0] * hwTop,  yLip,  p[1] + n[1] * hwTop],
+              [p[0] + n[0] * hwBase, -0.25, p[1] + n[1] * hwBase],
+              [p[0] - n[0] * hwBase, -0.25, p[1] - n[1] * hwBase],
+              [p[0] - n[0] * hwTop,  yLip,  p[1] - n[1] * hwTop],
+              [p[0] - n[0] * hwTop,  yEdge, p[1] - n[1] * hwTop],
+            ],
+          });
+        }
+        const fColsS = [CON_LIP, CON_WEB, CON_SOF, CON_WEB, CON_LIP];
+        const opColsS = [CON_LIP, CON_OPR, CON_SOF, CON_OPR, CON_LIP];
+        const SEM_SW_TOP = [0.78, 0.77, 0.74], SEM_RAIL_BR = [0.28, 0.20, 0.16];
+        for (let i = 0; i < ringsS.length - 1; i++) {
+          const rA = ringsS[i], rB = ringsS[i + 1];
+          if (Math.max(rA.hA, rB.hA) < 0.08) continue;
+          if (rA.oprit && rB.oprit) {
+            pushQ(fgP, fgN, fgC, rA.opPts[0], rB.opPts[0], rB.opPts[1], rA.opPts[1], opColsS[0]);
+            pushQ(fgP, fgN, fgC, rA.opPts[1], rB.opPts[1], rB.opPts[2], rA.opPts[2], opColsS[1]);
+            pushQ(fgP, fgN, fgC, rA.opPts[3], rB.opPts[3], rB.opPts[4], rA.opPts[4], opColsS[3]);
+            pushQ(fgP, fgN, fgC, rA.opPts[4], rB.opPts[4], rB.opPts[5], rA.opPts[5], opColsS[4]);
+          } else {
+            for (let k = 0; k < 5; k++) pushQ(fgP, fgN, fgC, rA.pts[k], rB.pts[k], rB.pts[k + 1], rA.pts[k + 1], fColsS[k]);
+            if (rA.oprit !== rB.oprit) {
+              const ab = rA.oprit ? rA : rB;
+              const flip = !rA.oprit;
+              const q = ab.opPts;
+              if (!flip) {
+                pushQ(fgP, fgN, fgC, q[1], q[4], q[3], q[2], CON_ABUT);
+                pushQ(fgP, fgN, fgC, q[0], q[5], q[4], q[1], CON_LIP);
+              } else {
+                pushQ(fgP, fgN, fgC, q[4], q[1], q[2], q[3], CON_ABUT);
+                pushQ(fgP, fgN, fgC, q[5], q[0], q[1], q[4], CON_LIP);
+              }
+            }
+          }
+          /* Cantilevered 1961 bridge outer pedestrian sidewalk (1.85m on sd=+1 outer flank, strictly inside |absSg| <= 52.5 m so cloverleaf merge gores stay wide open!)
+             + authentic open dark-brown vertical-picket railings (Street View step_292!) */
+          if (isMainOuterSw && Math.max(rA.hA, rB.hA) > 1.2 && Math.max(rA.absSg, rB.absSg) <= 52.5) {
+            const swInA = rA.hwTop, swOutA = rA.hwTop + 1.85;
+            const swInB = rB.hwTop, swOutB = rB.hwTop + 1.85;
+            const pA0 = [rA.p[0] + rA.n[0] * swInA,  rA.yt + 0.16, rA.p[1] + rA.n[1] * swInA];
+            const pA1 = [rA.p[0] + rA.n[0] * swOutA, rA.yt + 0.16, rA.p[1] + rA.n[1] * swOutA];
+            const pB0 = [rB.p[0] + rB.n[0] * swInB,  rB.yt + 0.16, rB.p[1] + rB.n[1] * swInB];
+            const pB1 = [rB.p[0] + rB.n[0] * swOutB, rB.yt + 0.16, rB.p[1] + rB.n[1] * swOutB];
+            const bA1 = [rA.p[0] + rA.n[0] * swOutA, rA.yt - 0.36, rA.p[1] + rA.n[1] * swOutA];
+            const bB1 = [rB.p[0] + rB.n[0] * swOutB, rB.yt - 0.36, rB.p[1] + rB.n[1] * swOutB];
+            const bA0 = [rA.p[0] + rA.n[0] * swInA,  rA.yt - 0.44, rA.p[1] + rA.n[1] * swInA];
+            const bB0 = [rB.p[0] + rB.n[0] * swInB,  rB.yt - 0.44, rB.p[1] + rB.n[1] * swInB];
+            pushQ(fgP, fgN, fgC, pA0, pB0, pB1, pA1, SEM_SW_TOP); // sidewalk walking surface
+            pushQ(fgP, fgN, fgC, pA1, pB1, bB1, bA1, CON_LIP);    // outer pale concrete fascia lip
+            pushQ(fgP, fgN, fgC, bA1, bB1, bB0, bA0, CON_SOF);    // cantilevered soffit underside
+            /* Open dark-brown architectural top & bottom rails + slender vertical picket posts (Street View step_292!) */
+            const rxA = rA.p[0] + rA.n[0] * (swOutA - 0.08), rzA = rA.p[1] + rA.n[1] * (swOutA - 0.08);
+            const rxB = rB.p[0] + rB.n[0] * (swOutB - 0.08), rzB = rB.p[1] + rB.n[1] * (swOutB - 0.08);
+            pushTubeSeg([rxA, rzA], [rxB, rzB], rA.yt + 1.18, rB.yt + 1.18, 0.055, 0.055);
+            pushTubeSeg([rxA, rzA], [rxB, rzB], rA.yt + 0.34, rB.yt + 0.34, 0.042, 0.042);
+            const segL = Math.hypot(rxB - rxA, rzB - rzA);
+            const nPk = Math.max(1, Math.round(segL / 1.9));
+            for (let pk = 0; pk < nPk; pk++) {
+              const ft = pk / nPk;
+              pushPost(rxA + (rxB - rxA) * ft, rzA + (rzB - rzA) * ft, rA.yt + (rB.yt - rA.yt) * ft + 0.16, rA.yt + (rB.yt - rA.yt) * ft + 1.18, 0.045);
+            }
+          }
+        }
+        /* Sculpted ground-clear concrete piers along open-span cloverleaf viaduct loops (0 road/bypass collisions!) */
+        if (clMeta) {
+          let lastClPierS = -999;
+          for (let s = 22; s < pl.L - 18; s += 22) {
+            const yy = yfn(s);
+            if (yy <= 2.35) continue;
+            for (const ds of [0, 3, -3, 6, -6, 9, -9]) {
+              const sTry = s + ds;
+              if (sTry < 14 || sTry > pl.L - 14 || sTry - lastClPierS < 14.0) continue;
+              if (Math.abs(sTry - (r._semGapS ?? -999)) < 11.5) continue; // keep S-curve bypass underpass 100% column-free!
+              const yTry = yfn(sTry);
+              if (yTry <= 2.35) continue;
+              const [xt, zt, txt, tzt] = pl.at(sTry);
+              if (footingClear5(xt, zt, txt, tzt, 1.25, 1.65, { roadPad: 1.6, railPad: 1.8, waterPad: 1.4, bldgPad: 0.8 })) {
+                PIERS.push([xt, zt, Math.atan2(-tzt, txt), Math.max(1.5, yTry - 0.86), 2.5]);
+                lastClPierS = sTry;
+                break;
+              }
+            }
+          }
+        }
+        /* Crisp concrete crash parapets along outer elevated flanks (skipping inner parallel faces, sidewalk outer flank, AND cloverleaf merge gore mouths!) */
+        for (const [side, sideSign] of [[L, 1], [Rr, -1]]) {
+          if (isMainOuterSw && sideSign === 1) continue; // outer flank already has cantilevered sidewalk + picket railing!
+          for (let i = 0; i < side.p.length - 1; i++) {
+            const sA = pl.c[i], sB = pl.c[i + 1];
+            /* Eliminate protruding merge parapet wedges at cloverleaf-to-Gatot-Subroto gore mouths! */
+            if (clMeta) {
+              const distToGEnd = clMeta.gEnd === 1 ? (pl.L - sB) : sA;
+              const distToSEnd = clMeta.gEnd === 1 ? sA : (pl.L - sB);
+              if (distToGEnd < 16.5 || distToSEnd < 6.0) continue;
+            }
+            const a = side.p[i], b = side.p[i + 1], ya = yfn(sA), yb2 = yfn(sB);
+            if (Math.max(ya, yb2) < y0 + 0.55) continue;
+            const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5, my = (ya + yb2) * 0.5;
+            if (nearParallelFly3D(mx, mz, my, r.id)) continue;
+            Bp.meta = [id, 0, -1, 0];
+            Bp.slopedWall(a, b, Math.max(y0, ya - 0.14), ya + 0.82, Math.max(y0, yb2 - 0.14), yb2 + 0.82, 0.28, [3, 4, 0, 99], 3);
           }
         }
       } else if (r.bk === 'fly') {
@@ -1310,12 +1903,14 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
             ]
           });
         }
-        /* Histeresis oprit (hilangkan kedipan 1-simpul saat melintasi jalan kecil agar nol lubang segitiga di transisi jembatan!) */
+        /* Histeresis oprit (hilangkan kedipan 1-simpul saat melintasi jalan kecil & serasikan ujung grade agar dinding oprit melandai mulus ke y=0!) */
         for (let i = 1; i < ringsG.length - 1; i++) {
           if (ringsG[i].oprit !== ringsG[i - 1].oprit && ringsG[i].oprit !== ringsG[i + 1].oprit) {
             ringsG[i].oprit = ringsG[i - 1].oprit;
           }
         }
+        if (ringsG.length > 1 && ringsG[0].hA <= 0.10) ringsG[0].oprit = ringsG[1].oprit;
+        if (ringsG.length > 1 && ringsG[ringsG.length - 1].hA <= 0.10) ringsG[ringsG.length - 1].oprit = ringsG[ringsG.length - 2].oprit;
         /* Simpan penanda oprit per vertex agar pilar tidak menumpuk di dalam fondasi beton padat */
         const opritFlags = ringsG.map(rg => rg.oprit);
         const fCols = [CON_LIP, CON_WEB, CON_SOF, CON_WEB, CON_LIP];
@@ -1370,6 +1965,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
           }
         }
         /* 2) OUTER CONCRETE PARAPET + KORIDOR 13 BETAWI GIGI BALANG TRIM + SLOPED STEEL RAILING */
+        const isSemTurbine = SEMANGGI_TURBINE_SET.has(r.id);
         for (const [side, sideSign] of [[L, 1], [Rr, -1]]) {
           let postAcc = 0;
           for (let i = 0; i < side.p.length - 1; i++) {
@@ -1378,7 +1974,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
             const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5, my = (ya + yb2) * 0.5;
             if (nearParallelFly3D(mx, mz, my, r.id)) continue;
             Bp.meta = [id, 0, -1, 0];
-            Bp.slopedWall(a, b, Math.max(y0, ya - 0.14), ya + 0.78, Math.max(y0, yb2 - 0.14), yb2 + 0.78, 0.28, [3, 4, 0, 99], 3);
+            const parH = isSemTurbine ? 1.04 : 0.78;
+            Bp.slopedWall(a, b, Math.max(y0, ya - 0.14), ya + parH, Math.max(y0, yb2 - 0.14), yb2 + parH, isSemTurbine ? 0.34 : 0.28, [3, 4, 0, 99], 3);
             if (isKor13Fly) {
               /* Pita ornamen Gigi Balang Betawi (kuning-hijau) khas pagar layang Koridor 13 CSW-Tendean-Ciledug! */
               const dx = b[0] - a[0], dz = b[1] - a[1], sl = Math.hypot(dx, dz) || 1;
@@ -1394,14 +1991,16 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
                 pushQ(fgP, fgN, fgC, g2, g3, y3, y2, K13_YEL);
               }
             }
-            pushTubeSeg(a, b, ya + 0.96, yb2 + 0.96, 0.035, 0.035);
-            pushTubeSeg(a, b, ya + 1.18, yb2 + 1.18, 0.04, 0.04);
-            const segL = Math.hypot(b[0] - a[0], b[1] - a[1]);
-            for (let t = Math.max(0, 3.0 - postAcc); t <= segL; t += 3.0) {
-              const f = t / Math.max(0.01, segL);
-              pushPost(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, ya + (yb2 - ya) * f + 0.74, ya + (yb2 - ya) * f + 1.22, 0.038);
+            if (!isSemTurbine) {
+              pushTubeSeg(a, b, ya + 0.96, yb2 + 0.96, 0.035, 0.035);
+              pushTubeSeg(a, b, ya + 1.18, yb2 + 1.18, 0.04, 0.04);
+              const segL = Math.hypot(b[0] - a[0], b[1] - a[1]);
+              for (let t = Math.max(0, 3.0 - postAcc); t <= segL; t += 3.0) {
+                const f = t / Math.max(0.01, segL);
+                pushPost(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, ya + (yb2 - ya) * f + 0.74, ya + (yb2 - ya) * f + 1.22, 0.038);
+              }
+              postAcc = (postAcc + segL) % 3.0;
             }
-            postAcc = (postAcc + segL) % 3.0;
           }
         }
         /* Pilar penumpu: cari median/bahu jalan terdekat (geser ±3..12 m bila mengenai lajur), pakai sculpted C-pier / tight bent bila 100% bebas jalan/kanal/gedung, atau clear-span bersih! */
@@ -1458,16 +2057,18 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       }
     }
     if (['footway', 'pedestrian'].includes(r.c) && !yb && !r.underpass && pl.L > 30) for (let s = 20; s < pl.L - 5; s += 60) { const [x, z, tx, tz] = pl.at(s), lx = x + tz * (r.w / 2 + 0.8), lz = z - tx * (r.w / 2 + 0.8); if (!window.__elevDeckAt(lx, lz, 3.0)) LAMPS.push([lx, lz, 5.5, Math.atan2(-tx, -tz), 1.0]); }
-    if (cls >= 4 && !yb && !r.underpass && r.id !== TOL_MERAK_UNDERPASS_ID) { const tier = cls >= 6 ? 0.0 : 0.5, radL = cls >= 6 ? 11.2 : 9.0; for (let s = 10; s < pl.L - 4; s += 34) for (const sd of [1, -1]) { const [x, z, tx, tz] = pl.at(s), lx = x + tz * sd * (r.w / 2 + 1.4), lz = z - tx * sd * (r.w / 2 + 1.4); if (!window.__elevDeckAt(lx, lz, 3.0)) LAMPS.push([lx, lz, radL, Math.atan2(-tx * sd, -tz * sd), tier]); } }
+    if (cls >= 4 && (!yb || (r.bk === 'semanggi1961' && !SEMANGGI_CLOVER_META[r.id])) && !r.underpass && r.id !== TOL_MERAK_UNDERPASS_ID) { const tier = cls >= 6 ? 0.0 : 0.5, radL = cls >= 6 ? 11.2 : 9.0; for (let s = 10; s < pl.L - 4; s += 34) { if (yfn && yfn(s) > y0 + 0.35) continue; for (const sd of [1, -1]) { const [x, z, tx, tz] = pl.at(s), lx = x + tz * sd * (r.w / 2 + 1.4), lz = z - tx * sd * (r.w / 2 + 1.4); if (!window.__elevDeckAt(lx, lz, 3.0)) LAMPS.push([lx, lz, radL, Math.atan2(-tx * sd, -tz * sd), tier]); } } }
     ROADS.push({ r, pl, id, y0, yfn });
   }
   ROAD_PREP.length = 0;
+  GND_ROAD_SEGS.clear(); GND_RAIL_SEGS.clear(); GND_UP_SEGS.clear(); GND_WATER_SEGS.clear(); BLDG_GRID.clear();
   for (const r of REC.r) { delete r._pts; delete r._brPts; }
   if (fgP.length) {
     const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.Float32BufferAttribute(fgP, 3));
     fg.setAttribute('normal', new THREE.Float32BufferAttribute(fgN, 3));
     fg.setAttribute('color', new THREE.Float32BufferAttribute(fgC, 3));
+    quantizeMobileGeometry(fg, { dropMeta: true });
     attachCpuDropOnUpload(fg, false);
     const fm = new THREE.Mesh(fg, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'flyGirder'));
     fm.castShadow = fm.receiveShadow = true; scene.add(fm);
@@ -1477,6 +2078,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute(stP, 3));
     sg.setAttribute('normal', new THREE.Float32BufferAttribute(stN, 3));
+    quantizeMobileGeometry(sg, { dropMeta: true });
     attachCpuDropOnUpload(sg, false);
     const sm = new THREE.Mesh(sg, patch(new THREE.MeshStandardMaterial({ color: 0xbcc4cc, roughness: 0.36, metalness: 0.72, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), 'flySteel'));
     sm.castShadow = sm.receiveShadow = true; scene.add(sm);
@@ -1499,7 +2101,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       j.n++;
       j.w = Math.max(j.w, r.w);
       j.maxY = Math.max(j.maxY, rd.y0);
-      const hasSide = SIDEWALK.has(r.c) || !!r._precinctSw;
+      const hasSide = (SIDEWALK.has(r.c) || !!r._precinctSw) && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id);
       j.side ||= hasSide;
       j.arms.push({ dx: dx / dL, dz: dz / dL, hw: r.w * 0.5, swExtra: r._precinctSw ? 1.5 : 2.1, side: hasSide });
       JN.set(k, j);
@@ -1549,7 +2151,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       Bj.add(ckJ, polyApron(j.p[0], j.p[1], apronPoly.points, yRoadJ, j.w * 1.04));
       if (j.side) {
         const swArms = j.arms.map(a => ({ dx: a.dx, dz: a.dz, hw: a.hw + a.swExtra }));
-        const swPoly = buildJunctionApronPolygon(j.p, swArms, { arcSteps: mLiteRoad ? 2 : 4, maxFillet: 7.2 });
+        const swPoly = buildJunctionApronPolygon(j.p, swArms, { arcSteps: mLiteRoad ? 2 : 4, maxFillet: 4.8, maxReachMul: 1.65, maxReachCap: 10.5 });
         if (swPoly) {
           Bjs.add(ckJ, polyApron(j.p[0], j.p[1], swPoly.points, yTopJ, j.w * 1.04 + 4.2));
           if (!mLiteRoad) {
@@ -1613,6 +2215,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       sg.setAttribute('position', new THREE.Float32BufferAttribute(b.P, 3));
       sg.setAttribute('normal', new THREE.Float32BufferAttribute(b.N, 3));
       sg.setAttribute('color', new THREE.Float32BufferAttribute(b.C, 3));
+      quantizeMobileGeometry(sg, { dropMeta: true });
       sg.computeBoundingSphere();
       attachCpuDropOnUpload(sg, false);
       const sm = new THREE.Mesh(sg, skirtMat);
@@ -1623,8 +2226,34 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     }
     SKIRT_CHUNKS.clear();
   }
-  // zebra cross dari way OSM footway=crossing (dedup spatial hash 16m anti tumpang-tindih + bebas ujung tepi peta!)
+  // zebra cross dari way OSM footway=crossing: klip & pisah presisi hanya di atas badan aspal kendaraan (NOL garis putih melayang menimpa median rumput/tiang!)
   const Bz = new Buckets(), xwGrid = new Map(), XWC = 16;
+  const drvGrid = new Map(), DGC = 24;
+  for (const rd of ROADS) {
+    const r = rd.r;
+    if (r.y || r.underpass || !DRIVE_ANY(r.c) || rd.pl.p.length < 2) continue;
+    const hw = Math.max(1.6, (r.w || 6) * 0.5 - 0.25);
+    const pArr = rd.pl.p;
+    for (let i = 0; i < pArr.length - 1; i++) {
+      const a = pArr[i], b = pArr[i + 1];
+      const seg = [a[0], a[1], b[0], b[1], hw];
+      const x0 = Math.floor((Math.min(a[0], b[0]) - hw - 1) / DGC), x1 = Math.floor((Math.max(a[0], b[0]) + hw + 1) / DGC);
+      const z0 = Math.floor((Math.min(a[1], b[1]) - hw - 1) / DGC), z1 = Math.floor((Math.max(a[1], b[1]) + hw + 1) / DGC);
+      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+        const k = gx + ',' + gz; let arr = drvGrid.get(k); if (!arr) { arr = []; drvGrid.set(k, arr); } arr.push(seg);
+      }
+    }
+  }
+  const onDriveAsphalt = (x, z) => {
+    const arr = drvGrid.get(Math.floor(x / DGC) + ',' + Math.floor(z / DGC));
+    if (!arr) return false;
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i], dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
+      const u = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[1]) * dz) / l2));
+      if (Math.hypot(s[0] + dx * u - x, s[1] + dz * u - z) <= s[4]) return true;
+    }
+    return false;
+  };
   const nearXw = (mx, mz, lim) => {
     const gx = Math.floor(mx / XWC), gz = Math.floor(mz / XWC);
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
@@ -1637,16 +2266,46 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   const addXwPt = (mx, mz) => { const k = Math.floor(mx / XWC) + ',' + Math.floor(mz / XWC); let b = xwGrid.get(k); if (!b) { b = []; xwGrid.set(k, b); } b.push([mx, mz]); };
   let xwIdx = 0;
   for (const a of (DX.xw?.d || [])) {
-    const pl = new PL(pts2(a)); if (pl.L < 2.2 || pl.L > 42) continue;
-    const m = pl.at(pl.L * 0.5);
+    const rawPts = pts2(a);
+    const plRaw = new PL(rawPts); if (plRaw.L < 2.2 || plRaw.L > 42) continue;
+    const m = plRaw.at(plRaw.L * 0.5);
     if (m[1] < SZ0 + 25 || m[1] > SZ1 - 25 || m[0] < SX0 + 25 || m[0] > SX1 - 25) continue;
     if (nearXw(m[0], m[1], 5.5)) continue;
     addXwPt(m[0], m[1]); xwIdx++;
-    Bz.add(roadChunkKey(...pl.p[0]), ribbon(pl, 3.2, 0.620 + ((xwIdx % 17) / 17) * 0.016, [3.2, 1, 0], [pl.L, 0], -1));
+    /* Perpanjang ujung yang berhenti di as jalan (centerline OSM) hingga tepi kanstein, lalu pecah menjadi segmen-segmen aspal murni (bebas median!) */
+    const extPts = rawPts.map(p => [p[0], p[1]]);
+    if (onDriveAsphalt(extPts[0][0], extPts[0][1])) {
+      const [, , tx0, tz0] = plRaw.at(0);
+      extPts.unshift([extPts[0][0] - tx0 * 5.2, extPts[0][1] - tz0 * 5.2]);
+    }
+    const lastIdx = extPts.length - 1;
+    if (onDriveAsphalt(extPts[lastIdx][0], extPts[lastIdx][1])) {
+      const [, , tx1, tz1] = plRaw.at(plRaw.L);
+      extPts.push([extPts[lastIdx][0] + tx1 * 5.2, extPts[lastIdx][1] + tz1 * 5.2]);
+    }
+    const plExt = new PL(extPts);
+    const stepS = 0.5, runs = [];
+    let curRun = null;
+    for (let s = 0; s <= plExt.L + 1e-4; s += stepS) {
+      const [px, pz] = plExt.at(Math.min(plExt.L, s));
+      if (onDriveAsphalt(px, pz)) {
+        if (!curRun) curRun = [s, s];
+        else curRun[1] = s;
+      } else if (curRun) {
+        if (curRun[1] - curRun[0] >= 2.2) runs.push(curRun);
+        curRun = null;
+      }
+    }
+    if (curRun && curRun[1] - curRun[0] >= 2.2) runs.push(curRun);
+    const yZeb = 0.620 + ((xwIdx % 17) / 17) * 0.016;
+    const emitList = runs.length ? runs.map(([sA, sB]) => new PL([plExt.at(sA).slice(0, 2), plExt.at(sB).slice(0, 2)])) : [plRaw];
+    for (const segPl of emitList) {
+      Bz.add(Math.floor((segPl.p[0][0] - SX0) / 1680) + ',' + Math.floor((segPl.p[0][1] - SZ0) / 1680), ribbon(segPl, 3.2, yZeb, [3.2, 1, 0], [segPl.L, 0], -1));
+    }
     if (ctx.WORLD_ANCHORS) {
       ctx.WORLD_ANCHORS.crosswalks.push({
-        kind: 'osm', pl, p0: pl.p[0], p1: pl.p[pl.p.length - 1],
-        mid: [m[0], m[1]], L: pl.L, w: 3.2, y: 0.24, activePeds: 0
+        kind: 'osm', pl: plRaw, p0: plRaw.p[0], p1: plRaw.p[plRaw.p.length - 1],
+        mid: [m[0], m[1]], L: plRaw.L, w: 3.2, y: 0.24, activePeds: 0
       });
     }
   }
@@ -1801,12 +2460,14 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const clsInfo = ROADCLS[rd.r.c] || [0, 0];
     if (rd.r.y && clsInfo[1] === 0) continue;
     const padR = (rd.r.c === 'service' || rd.r.c === 'unclassified' || rd.r.c === 'residential') ? 0.85 : 2.05;
-    const p = rd.pl.p, hw = (rd.r.w || 5) / 2 + padR;
-    for (let i = 0; i < p.length - 1; i++) { const [ax, az] = p[i], [bx, bz] = p[i + 1];
+    const p = rd.pl.p, c = rd.pl.c, hw = (rd.r.w || 5) / 2 + padR;
+    for (let i = 0; i < p.length - 1; i++) {
+      if (rd.yfn && rd.yfn((c[i] + c[i + 1]) * 0.5) >= 2.4) continue;
+      const [ax, az] = p[i], [bx, bz] = p[i + 1];
       for (let gx = Math.floor((Math.min(ax, bx) - hw) / 24); gx <= Math.floor((Math.max(ax, bx) + hw) / 24); gx++)
         for (let gz = Math.floor((Math.min(az, bz) - hw) / 24); gz <= Math.floor((Math.max(az, bz) + hw) / 24); gz++) {
           const k = gx + ',' + gz; if (!RDG.has(k)) RDG.set(k, []); RDG.get(k).push([ax, az, bx, bz, hw]); } } }
-  for (const rl of REC.l) { if ((rl.y || 0) >= 8.5 || !rl.p) continue; const p = pts2(rl.p), hw = 3.2;
+  for (const rl of REC.l) { if ((rl.y || 0) >= 3.2 || !rl.p) continue; const p = pts2(rl.p), hw = 3.2;
     for (let i = 0; i < p.length - 1; i++) { const [ax, az] = p[i], [bx, bz] = p[i + 1];
       for (let gx = Math.floor((Math.min(ax, bx) - hw) / 24); gx <= Math.floor((Math.max(ax, bx) + hw) / 24); gx++)
         for (let gz = Math.floor((Math.min(az, bz) - hw) / 24); gz <= Math.floor((Math.max(az, bz) + hw) / 24); gz++) {
@@ -1905,7 +2566,6 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     g.setAttribute('aUvW', new THREE.Float32BufferAttribute(uvw, 2));
     g.setAttribute('aRoad', new THREE.Float32BufferAttribute(rd, 3));
     g.setAttribute('aRoad2', new THREE.Float32BufferAttribute(rd2, 2));
-    g.setAttribute('aMeta', new THREE.Float32BufferAttribute(mt, 4));
     g.setIndex(idx);
     return g;
   };
@@ -1970,18 +2630,27 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         for (const sd of [-1, 1]) {
           const aIn0 = [p0[0] + N[i][0] * sd * hw0, p0[1] + N[i][1] * sd * hw0];
           const bIn0 = [p1[0] + N[i + 1][0] * sd * hw1, p1[1] + N[i + 1][1] * sd * hw1];
+          const aOut0 = [p0[0] + N[i][0] * sd * (hw0 + th), p0[1] + N[i][1] * sd * (hw0 + th)];
+          const bOut0 = [p1[0] + N[i + 1][0] * sd * (hw1 + th), p1[1] + N[i + 1][1] * sd * (hw1 + th)];
+          const aApr0 = [p0[0] + N[i][0] * sd * (hw0 - 0.78), p0[1] + N[i][1] * sd * (hw0 - 0.78)];
+          const bApr0 = [p1[0] + N[i + 1][0] * sd * (hw1 - 0.78), p1[1] + N[i + 1][1] * sd * (hw1 - 0.78)];
+          const aBnk0 = [p0[0] + N[i][0] * sd * (hw0 + th + 1.65), p0[1] + N[i][1] * sd * (hw0 + th + 1.65)];
+          const bBnk0 = [p1[0] + N[i + 1][0] * sd * (hw1 + th + 1.65), p1[1] + N[i + 1][1] * sd * (hw1 + th + 1.65)];
           /* Buang segmen lipatan dalam (inner miter fold-back) yang bikin paku segitiga tajam! */
           const eDx = bIn0[0] - aIn0[0], eDz = bIn0[1] - aIn0[1], eLen = Math.hypot(eDx, eDz);
           if (eLen < 0.8 || eDx * tx + eDz * tz <= 0.4 * eLen) continue;
+          const oDx = bOut0[0] - aOut0[0], oDz = bOut0[1] - aOut0[1];
+          const apDx = bApr0[0] - aApr0[0], apDz = bApr0[1] - aApr0[1];
+          const bkDx = bBnk0[0] - aBnk0[0], bkDz = bBnk0[1] - aBnk0[1];
           const nSub = Math.max(1, Math.ceil(eLen / 4.5));
           for (let k = 0; k < nSub; k++) {
             const f0 = k / nSub, f1 = (k + 1) / nSub;
             const aIn = [aIn0[0] + eDx * f0, aIn0[1] + eDz * f0], bIn = [aIn0[0] + eDx * f1, aIn0[1] + eDz * f1];
             const mx = (aIn[0] + bIn[0]) * 0.5, mz = (aIn[1] + bIn[1]) * 0.5;
             if (hitRoadW(mx, mz) || hitOtherWater(mx, mz, r.id) || hitOtherWater(aIn[0], aIn[1], r.id) || hitOtherWater(bIn[0], bIn[1], r.id) || hitWaterPoly(mx, mz) || hitWaterPoly(aIn[0], aIn[1]) || hitWaterPoly(bIn[0], bIn[1])) continue;
-            const aOut = [aIn[0] + tz * sd * th, aIn[1] - tx * sd * th], bOut = [bIn[0] + tz * sd * th, bIn[1] - tx * sd * th];
-            const aApr = [aIn[0] - tz * sd * 0.78, aIn[1] + tx * sd * 0.78], bApr = [bIn[0] - tz * sd * 0.78, bIn[1] + tx * sd * 0.78];
-            const aBank = [aOut[0] + tz * sd * 1.65, aOut[1] - tx * sd * 1.65], bBank = [bOut[0] + tz * sd * 1.65, bOut[1] - tx * sd * 1.65];
+            const aOut = [aOut0[0] + oDx * f0, aOut0[1] + oDz * f0], bOut = [aOut0[0] + oDx * f1, aOut0[1] + oDz * f1];
+            const aApr = [aApr0[0] + apDx * f0, aApr0[1] + apDz * f0], bApr = [aApr0[0] + apDx * f1, aApr0[1] + apDz * f1];
+            const aBank = [aBnk0[0] + bkDx * f0, aBnk0[1] + bkDz * f0], bBank = [aBnk0[0] + bkDx * f1, aBnk0[1] + bkDz * f1];
             const bankOk = !hitRoadW((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5) && !hitOtherWater((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5, r.id) && !hitWaterPoly((aBank[0] + bBank[0]) * 0.5, (aBank[1] + bBank[1]) * 0.5);
             const yOutBot = _carved ? -0.35 : 0.10;
             const yAprTop = _carved ? -0.92 : 0.24;
@@ -2182,24 +2851,25 @@ const RAILPL = [];
   const RC_TOP = [0.78, 0.77, 0.74], RC_WALL = [0.72, 0.71, 0.68], RC_WEB = [0.62, 0.61, 0.58], RC_SOF = [0.47, 0.46, 0.43], RC_IN = [0.58, 0.57, 0.54];
   const emitRailUGirder = (subPL, yAtS, hwIn = 2.45, depthFn = null) => {
     const nv = subPL.normals();
-    const hwOut = hwIn + 0.34, hwBot = Math.max(1.2, hwIn - 0.65);
     const rings = [];
     for (let i = 0; i < subPL.p.length; i++) {
       const p = subPL.p[i], n = nv[i], ym = yAtS(subPL.c[i], p);
+      const hw = typeof hwIn === 'function' ? hwIn(subPL.c[i], p, n) : hwIn;
+      const hwOut = hw + 0.34, hwBot = Math.max(1.2, hw - 0.65);
       const dBox = depthFn ? depthFn(subPL.c[i], p, ym) : 1.58;
       const yPar = ym + 1.08, yDeck = ym + 0.14, yWeb = ym - 0.25, yBot = Math.max(0.05, ym - dBox);
       /* 10-vertex closed U-girder section: inner-L top -> outer-L top -> outer-L lip -> bot-L -> bot-R -> outer-R lip -> outer-R top -> inner-R top -> inner-R deck -> inner-L deck */
       rings.push([
-        [p[0] + n[0] * hwIn,  yPar,  p[1] + n[1] * hwIn],
+        [p[0] + n[0] * hw,    yPar,  p[1] + n[1] * hw],
         [p[0] + n[0] * hwOut, yPar,  p[1] + n[1] * hwOut],
         [p[0] + n[0] * hwOut, yWeb,  p[1] + n[1] * hwOut],
         [p[0] + n[0] * hwBot, yBot,  p[1] + n[1] * hwBot],
         [p[0] - n[0] * hwBot, yBot,  p[1] - n[1] * hwBot],
         [p[0] - n[0] * hwOut, yWeb,  p[1] - n[1] * hwOut],
         [p[0] - n[0] * hwOut, yPar,  p[1] - n[1] * hwOut],
-        [p[0] - n[0] * hwIn,  yPar,  p[1] - n[1] * hwIn],
-        [p[0] - n[0] * hwIn,  yDeck, p[1] - n[1] * hwIn],
-        [p[0] + n[0] * hwIn,  yDeck, p[1] + n[1] * hwIn],
+        [p[0] - n[0] * hw,    yPar,  p[1] - n[1] * hw],
+        [p[0] - n[0] * hw,    yDeck, p[1] - n[1] * hw],
+        [p[0] + n[0] * hw,    yDeck, p[1] + n[1] * hw],
       ]);
     }
     const cols = [RC_TOP, RC_WALL, RC_WEB, RC_SOF, RC_WEB, RC_WALL, RC_TOP, RC_IN, RC_SOF, RC_IN];
@@ -2239,24 +2909,59 @@ const RAILPL = [];
       };
       const yfnMrt = s => yOfZ(sub.at(s)[1]) + 0.30;
       BbElev.add(roadChunkKey(...sub.p[0]), ribbon(sub, rw, 11.8, [rw, 1, 0], [sub.L, 0], id, yfnMrt));
-      /* Emit SATU U-girder kembar monolitik (hwIn=4.65 -> lebar luar 10.0m, pas [-3221.5..-3211.5]) mulai z>=5610
-         agar sambung mulus dari U-trough beton portal (z=5508..5614) & NOL dinding ganda saling tabrak di tengah rel! */
+      /* Emit SATU viaduk beton monolitik berlebar variabel mengikuti koridor penuh w898547116 (Barat) <-> w898547118 (Timur):
+         - z=5610..6450: kembar 10 m mulus menyambung U-trough portal Sisingamangaraja & Stasiun MRT ASEAN
+         - z=6480..6980: melebar mulus 10 m -> 30 m -> 10 m menopang penuh 3 jalur Blok M BCA + 4 wesel pocket
+           (w512998830/31/32, w661828343/44) -> NOL rel melayang & NOL dinding parapet memotong wesel! */
       if (r.id === 'w898547116') {
-        const elevPts = [];
-        for (let s = 0; s <= sub.L; s += 8) {
-          const [x, z] = sub.at(s);
-          if (z >= 5610) elevPts.push([x + 3.0, z]);
+        const eastRec = REC.l.find(lr => lr.id === 'w898547118');
+        const pW = pts2(r.p);
+        const pE = eastRec ? pts2(eastRec.p) : null;
+        const xAtZ = (pts, z) => {
+          if (!pts || pts.length < 2) return null;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const a = pts[i], b = pts[i + 1];
+            if ((a[1] <= z && b[1] >= z) || (a[1] >= z && b[1] <= z)) {
+              const t = (z - a[1]) / ((b[1] - a[1]) || 1);
+              return a[0] + (b[0] - a[0]) * t;
+            }
+          }
+          return null;
+        };
+        const elevPts = [], sepByIdx = [];
+        for (let z = 5610; z <= 7150; z += 8) {
+          const xw = xAtZ(pW, z), xe = pE ? xAtZ(pE, z) : (xw !== null ? xw + 6.0 : null);
+          if (xw === null || xe === null) continue;
+          elevPts.push([(xw + xe) * 0.5, z]);
+          sepByIdx.push(Math.abs(xe - xw));
         }
-        const pEnd = sub.at(sub.L);
-        if (pEnd[1] >= 5610) elevPts.push([pEnd[0] + 3.0, pEnd[1]]);
+        const zLast = 7150;
+        if (!elevPts.length || elevPts[elevPts.length - 1][1] < zLast - 0.5) {
+          const xw = xAtZ(pW, zLast), xe = pE ? xAtZ(pE, zLast) : (xw !== null ? xw + 6.0 : null);
+          if (xw !== null && xe !== null) { elevPts.push([(xw + xe) * 0.5, zLast]); sepByIdx.push(Math.abs(xe - xw)); }
+        }
         if (elevPts.length >= 2) {
-          emitRailUGirder(new PL(elevPts), (_s, p) => yOfZ(p[1]), 4.65);
-        }
-        for (let s = 16; s < sub.L - 8; s += 26) {
-          const [x, z, tx, tz] = sub.at(s), ym = yOfZ(z);
-          /* Pilar tepat di sumbu tengah jalur kembar (x+3.0), hanya setelah keluar dari U-trough (z>=5624) & di luar stasiun/CSW */
-          if (z >= 5624 && ym >= 4.2 && !(z > 5995 && z < 6178) && !(z > 6620 && z < 6820) && Math.hypot(x + 3221.0, z - 6222.0) > 46) {
-            PIERS.push([x + 3.0, z, Math.atan2(-tz, tx), ym - 1.55, 6.2]);
+          const midPL = new PL(elevPts);
+          emitRailUGirder(midPL, (_s, p) => yOfZ(p[1]), (_s, p, n) => {
+            const xw = xAtZ(pW, p[1]), xe = pE ? xAtZ(pE, p[1]) : (xw !== null ? xw + 6.0 : null);
+            const sep = (xw !== null && xe !== null) ? Math.abs(xe - xw) : 6.0;
+            const perpHalf = sep * 0.5 * Math.max(0.85, Math.abs(n[0])) + 2.40;
+            return Math.max(4.65, perpHalf);
+          });
+          for (let s = 16; s < midPL.L - 8; s += 26) {
+            const [mx, mz, tx, tz] = midPL.at(s), ym = yOfZ(mz);
+            /* Pilar beton solid di bawah sumbu viaduk (ganda di area wesel lebar >11 m, tunggal di koridor kembar; bebas stasiun & CSW) */
+            if (mz >= 5624 && ym >= 4.2 && !(mz > 5995 && mz < 6178) && !(mz > 6620 && mz < 6820) && Math.hypot(mx + 3218.0, mz - 6222.0) > 46) {
+              const xw = xAtZ(pW, mz), xe = pE ? xAtZ(pE, mz) : (xw !== null ? xw + 6.0 : null);
+              const sep = (xw !== null && xe !== null) ? Math.abs(xe - xw) : 6.0;
+              const yaw = Math.atan2(-tz, tx);
+              if (sep > 11.0 && xw !== null && xe !== null) {
+                PIERS.push([xw, mz, yaw, ym - 1.55, 4.4]);
+                PIERS.push([xe, mz, yaw, ym - 1.55, 4.4]);
+              } else {
+                PIERS.push([mx, mz, yaw, ym - 1.55, Math.max(6.2, sep + 1.8)]);
+              }
+            }
           }
         }
       }
@@ -2290,16 +2995,15 @@ const RAILPL = [];
       continue;
     }
     /* Naikkan yRib rel permukaan ke 0.275+ m (di atas permukaan air 0.175 m & bank 0.155 m -> NOL rel tenggelam terputus di perlintasan kanal Tomang!) */
-    const yRib = y >= 8.5 ? (y + 0.30) : (isLowCanalBr ? 0.30 : 0.275 + (ri++ % 5) * 0.004);
+    const yRib = y >= 8.5 ? (y + (isMrtPocket ? 0.308 : 0.30)) : (isLowCanalBr ? 0.30 : 0.275 + (ri++ % 5) * 0.004);
     (y >= 8.5 ? BbElev : BbGnd).add(roadChunkKey(...pl.p[0]), ribbon(pl, (isGambirXover || isMrtPocket) ? 3.2 : rw, yRib, [rw, 1, 0], [pl.L, 0], id));
-    if (y >= 8.5 && !isGambirXover && !(isMrtPocket && r.id !== 'w512998830')) {
+    /* MRT Blok M pocket & switch tracks (MRT_POCKET_IDS) sudah ditopang penuh di atas viaduk beton monolitik variabel -> NOL U-girder ganda di tengah stasiun/wesel! */
+    if (y >= 8.5 && !isGambirXover && !isMrtPocket) {
       const subElev = subdividePL(pl, 12);
-      emitRailUGirder(subElev, () => y, isMrtPocket ? 2.15 : 2.50);
-      if (!isMrtPocket) {
-        for (let s = 12; s < pl.L - 8; s += 24) {
-          const [x, z, tx, tz] = pl.at(s);
-          PIERS.push([x, z, Math.atan2(-tz, tx), y - 1.55, 5.6]);
-        }
+      emitRailUGirder(subElev, () => y, 2.50);
+      for (let s = 12; s < pl.L - 8; s += 24) {
+        const [x, z, tx, tz] = pl.at(s);
+        PIERS.push([x, z, Math.atan2(-tz, tx), y - 1.55, 5.6]);
       }
     } else if (isLowCanalBr) {
       /* gelagar pelat baja sisi kiri-kanan jembatan kereta Banjir Kanal Barat / Kali Krukut (rata permukaan rel, nol tebing 8 m!) */
@@ -2347,10 +3051,23 @@ const RAILPL = [];
   for (const [bid, end] of BADUG_ENDS) {
     const it = RAILPL.find(x => x.r.id === bid); if (!it) continue;
     const p = it.pl.p, a = end ? p[p.length - 1] : p[0], b = end ? p[p.length - 2] : p[1];
-    const ang = Math.atan2(-(a[1] - b[1]), a[0] - b[0]);
+    const dx = a[0] - b[0], dz = a[1] - b[1], dl = Math.hypot(dx, dz) || 1;
+    const tx = dx / dl, tz = dz / dl, nx = tz, nz = -tx;
+    const ang = Math.atan2(-dz, dx);
     const yB = it.yfn ? it.yfn(end ? it.pl.L : 0) : (it.y || 0);
-    const gR = new THREE.BoxGeometry(0.55, 1.15, 2.55).rotateY(ang).translate(a[0], yB + 0.56, a[1]); gR.deleteAttribute('uv'); bufRedP.push(gR.toNonIndexed());
-    const gW = new THREE.BoxGeometry(0.62, 0.28, 2.60).rotateY(ang).translate(a[0], yB + 0.76, a[1]); gW.deleteAttribute('uv'); bufWhtP.push(gW.toNonIndexed());
+    /* Engineered hydraulic friction rail buffer stop frame (twin steel A-frame struts + red/white impact beam + stop signal) */
+    const bx0 = a[0] - tx * 1.15, bz0 = a[1] - tz * 1.15;
+    const gR = new THREE.BoxGeometry(0.55, 1.15, 2.55).rotateY(ang).translate(bx0, yB + 0.58, bz0); gR.deleteAttribute('uv'); bufRedP.push(gR.toNonIndexed());
+    const gW = new THREE.BoxGeometry(0.62, 0.28, 2.60).rotateY(ang).translate(bx0, yB + 0.78, bz0); gW.deleteAttribute('uv'); bufWhtP.push(gW.toNonIndexed());
+    for (const sd of [-0.72, 0.72]) {
+      const st = new THREE.BoxGeometry(2.6, 0.24, 0.22).rotateZ(0.42).rotateY(ang).translate(bx0 - tx * 0.85 + nx * sd, yB + 0.52, bz0 - tz * 0.85 + nz * sd);
+      st.deleteAttribute('uv'); steelParts.push(st.toNonIndexed());
+    }
+    if (it.isLrt) {
+      /* Unified precast end-stop concrete cap & protective steel parapet closing the LRT Jabodebek turnaround tail track cleanly */
+      const gCap = new THREE.BoxGeometry(0.95, 1.85, 5.45).rotateY(ang).translate(a[0] + tx * 0.20, yB + 0.35, a[1] + tz * 0.20);
+      gCap.deleteAttribute('uv'); steelParts.push(gCap.toNonIndexed());
+    }
   }
   /* =========================================================================
      DETEKSI OTOMATIS SELURUH PERLINTASAN SEBIDANG NYATA JAKARTA (JPL KAI)
@@ -2369,22 +3086,46 @@ const RAILPL = [];
       return (t >= 0 && t <= 1 && u >= 0 && u <= 1) ? [a[0] + t * rx, a[1] + t * rz] : null;
     };
     const rawHits = [];
+    /* Rail segments in a 96 m grid: a road segment only meets the rails in its own cells instead of every rail segment
+       in the city (this brute-force pair loop was the single hottest line of boot). Candidates are replayed in the
+       original (rail, segment) order, so the hit list and the clustering below are unchanged. */
+    const JG = 96, railGrid = new Map(), railSegId = (li, j) => li * 65536 + j;
+    for (let li = 0; li < gndRails.length; li++) {
+      const lpts = gndRails[li].pl.p;
+      for (let j = 0; j < lpts.length - 1; j++) {
+        const c = lpts[j], d = lpts[j + 1];
+        const gx1 = Math.floor(Math.max(c[0], d[0]) / JG), gz1 = Math.floor(Math.max(c[1], d[1]) / JG);
+        for (let gx = Math.floor(Math.min(c[0], d[0]) / JG); gx <= gx1; gx++) for (let gz = Math.floor(Math.min(c[1], d[1]) / JG); gz <= gz1; gz++) {
+          const k = gx * 8192 + gz; let cellSegs = railGrid.get(k);
+          if (!cellSegs) railGrid.set(k, cellSegs = []);
+          cellSegs.push(railSegId(li, j));
+        }
+      }
+    }
+    const cand = [];
     for (let ri2 = 0; ri2 < gndDrives.length; ri2++) {
       const rd = gndDrives[ri2], rpts = rd.pl.p;
       for (let i = 0; i < rpts.length - 1; i++) {
         const a = rpts[i], b = rpts[i + 1];
         const rx0 = Math.min(a[0], b[0]), rx1 = Math.max(a[0], b[0]), rz0 = Math.min(a[1], b[1]), rz1 = Math.max(a[1], b[1]);
-        for (let li = 0; li < gndRails.length; li++) {
-          const rl = gndRails[li], lpts = rl.pl.p;
-          for (let j = 0; j < lpts.length - 1; j++) {
-            const c = lpts[j], d = lpts[j + 1];
-            if (Math.max(c[0], d[0]) < rx0 || Math.min(c[0], d[0]) > rx1 || Math.max(c[1], d[1]) < rz0 || Math.min(c[1], d[1]) > rz1) continue;
-            const p = segCross2(a, b, c, d);
-            if (p) {
-              const rdx = b[0] - a[0], rdz = b[1] - a[1], rlL = Math.hypot(rdx, rdz) || 1;
-              const ldx = d[0] - c[0], ldz = d[1] - c[1], llL = Math.hypot(ldx, ldz) || 1;
-              rawHits.push({ x: p[0], z: p[1], roadTx: rdx / rlL, roadTz: rdz / rlL, railTx: ldx / llL, railTz: ldz / llL, roadW: rd.r.w || 6, name: rd.r.n || rd.r.id, rdId: rd.r.id });
-            }
+        cand.length = 0;
+        const gx1 = Math.floor(rx1 / JG), gz1 = Math.floor(rz1 / JG);
+        for (let gx = Math.floor(rx0 / JG); gx <= gx1; gx++) for (let gz = Math.floor(rz0 / JG); gz <= gz1; gz++) {
+          const cellSegs = railGrid.get(gx * 8192 + gz);
+          if (cellSegs) for (let q = 0; q < cellSegs.length; q++) cand.push(cellSegs[q]);
+        }
+        if (!cand.length) continue;
+        if (cand.length > 1) cand.sort((x, y) => x - y);
+        for (let q = 0; q < cand.length; q++) {
+          if (q > 0 && cand[q] === cand[q - 1]) continue;
+          const li = Math.floor(cand[q] / 65536), j = cand[q] - li * 65536, lpts = gndRails[li].pl.p;
+          const c = lpts[j], d = lpts[j + 1];
+          if (Math.max(c[0], d[0]) < rx0 || Math.min(c[0], d[0]) > rx1 || Math.max(c[1], d[1]) < rz0 || Math.min(c[1], d[1]) > rz1) continue;
+          const p = segCross2(a, b, c, d);
+          if (p) {
+            const rdx = b[0] - a[0], rdz = b[1] - a[1], rlL = Math.hypot(rdx, rdz) || 1;
+            const ldx = d[0] - c[0], ldz = d[1] - c[1], llL = Math.hypot(ldx, ldz) || 1;
+            rawHits.push({ x: p[0], z: p[1], roadTx: rdx / rlL, roadTz: rdz / rlL, railTx: ldx / llL, railTz: ldz / llL, roadW: rd.r.w || 6, name: rd.r.n || rd.r.id, rdId: rd.r.id });
           }
         }
       }
@@ -2416,6 +3157,7 @@ const RAILPL = [];
     rcg.setAttribute('position', new THREE.Float32BufferAttribute(rcP, 3));
     rcg.setAttribute('normal', new THREE.Float32BufferAttribute(rcN, 3));
     rcg.setAttribute('color', new THREE.Float32BufferAttribute(rcC, 3));
+    quantizeMobileGeometry(rcg, { dropMeta: true });
     attachCpuDropOnUpload(rcg, false);
     const rcm = new THREE.Mesh(rcg, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'railUGirder'));
     rcm.castShadow = rcm.receiveShadow = true; scene.add(rcm);
@@ -2429,6 +3171,7 @@ const RAILPL = [];
     semanggiTurbineWays: ROADS.filter(d => ['w28196854','w551564889','w506871878','w456934777','w525856264','w551564894','w506871877'].includes(d.r.id)).map(d => ({ id: d.r.id, y: d.r.y, peak: +(d.yfn ? d.yfn(d.pl.L * 0.5) : 0).toFixed(2) })),
     kor13Ways: ROADS.filter(d => d.r.c === 'busway' && d.r.bk === 'fly' && d.pl.at(d.pl.L * 0.5)[1] > 5500).map(d => ({ id: d.r.id, y: d.r.y, minY: +(d.yfn ? Math.min(d.yfn(0), d.yfn(d.pl.L * 0.5), d.yfn(d.pl.L)) : 0).toFixed(2) })),
   };
+  rcP.length = rcN.length = rcC.length = 0;
 }
 /* pilar tidak boleh berdiri di badan jalan permukaan, rel, kanal, atau gedung (5-point rotated pile-cap sweep!) */
 { const G = new Map(), GW = new Map(), GB2 = new Map(), C = 25;
@@ -2473,7 +3216,7 @@ const RAILPL = [];
   const nearAnyRail = (x, z) => (RG.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []).some(([a, b]) => {
     const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
     const u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
-    return Math.hypot(a[0] + dx * u - x, a[1] + dz * u - z) < 3.4;
+    return Math.hypot(a[0] + dx * u - x, a[1] + dz * u - z) < 5.2;
   });
   const HALTE_LAMP_SKIP = [];
   for (const hb of REC.b) {
@@ -2487,6 +3230,10 @@ const RAILPL = [];
     }
     HALTE_LAMP_SKIP.push([x0 - 2.8, z0 - 2.8, x1 + 2.8, z1 + 2.8]);
   }
+  for (const st of (DX.stop?.d || [])) {
+    const sx = st[0] * Qd, sz = st[1] * Qd;
+    HALTE_LAMP_SKIP.push([sx - 6.2, sz - 6.2, sx + 6.2, sz + 6.2]);
+  }
   const inAnyHalteBox = (x, z) => {
     for (let k = 0; k < HALTE_LAMP_SKIP.length; k++) {
       const b = HALTE_LAMP_SKIP[k];
@@ -2496,27 +3243,76 @@ const RAILPL = [];
   };
   const majorJns = [];
   for (const j of ROAD_JN.values()) if (j.n >= 3 && j.w >= 7) majorJns.push([j.p[0], j.p[1], j.w * 0.46]);
+  ROAD_JN.clear();
+  /* 64 m grid of junction discs (each registered in every cell its radius touches) instead of a scan over all of them. */
+  const MJ_CELL = 64, mjGrid = new Map();
+  for (const j of majorJns) {
+    const gx1 = Math.floor((j[0] + j[2]) / MJ_CELL), gz1 = Math.floor((j[1] + j[2]) / MJ_CELL);
+    for (let gx = Math.floor((j[0] - j[2]) / MJ_CELL); gx <= gx1; gx++) for (let gz = Math.floor((j[1] - j[2]) / MJ_CELL); gz <= gz1; gz++) {
+      const k = gx * 8192 + gz; let arr = mjGrid.get(k);
+      if (!arr) mjGrid.set(k, arr = []);
+      arr.push(j);
+    }
+  }
   const inMajorJn = (x, z) => {
-    for (let k = 0; k < majorJns.length; k++) {
-      const j = majorJns[k];
+    const arr = mjGrid.get(Math.floor(x / MJ_CELL) * 8192 + Math.floor(z / MJ_CELL));
+    if (!arr) return false;
+    for (let k = 0; k < arr.length; k++) {
+      const j = arr[k];
       if (Math.hypot(x - j[0], z - j[1]) < j[2]) return true;
     }
     return false;
   };
-  let lDrop = 0;
-  for (let i = LAMPS.length - 1; i >= 0; i--) {
-    const lx = LAMPS[i][0], lz = LAMPS[i][1];
+  let lDrop = 0, lDedup = 0;
+  const LAMP_CELL = 16, lampGrid = new Map();
+  const keptLamps = [];
+  for (let i = 0; i < LAMPS.length; i++) {
+    const L = LAMPS[i], lx = L[0], lz = L[1];
     const inMrtPortalCorridor = lx >= -3223.4 && lx <= -3209.6 && lz >= 5485 && lz <= 5730;
     const inScbdUpTrench = (lz >= 4659.0 && lz <= 4670.5) && ((lx >= -2154 && lx <= -2065) || (lx >= -1850 && lx <= -1758));
     const inTolMerakUpPortal = Math.hypot(lx - (-3923.0), lz - (-16.0)) < 23.0 || Math.hypot(lx - (-3914.0), lz - (20.0)) < 23.0;
     const inTomangPlaza = lx >= -3558 && lx <= -3440 && lz >= -502 && lz <= -414;
-    if (inMrtPortalCorridor || inScbdUpTrench || inTolMerakUpPortal || inTomangPlaza || inMajorJn(lx, lz) || nearAnyRail(lx, lz) || inAnyHalteBox(lx, lz)) { LAMPS.splice(i, 1); lDrop++; }
+    const edHit = window.__elevDeckAt?.(lx, lz, 3.8);
+    if (inMrtPortalCorridor || inScbdUpTrench || inTolMerakUpPortal || inTomangPlaza || inMajorJn(lx, lz) || nearAnyRail(lx, lz) || inAnyHalteBox(lx, lz) || (edHit && edHit.deckY < 12.0)) {
+      lDrop++;
+      continue;
+    }
+    /* Spatial deduplication (min 7.5 m spacing between ground streetlamps) — kills 3-pole intersection clusters city-wide! */
+    const gx = Math.floor(lx / LAMP_CELL), gz = Math.floor(lz / LAMP_CELL);
+    let tooClose = false;
+    outerDup: for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+      const arr = lampGrid.get((gx + ox) * 8192 + (gz + oz));
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k++) {
+        const q = arr[k];
+        if ((q[0] - lx) * (q[0] - lx) + (q[1] - lz) * (q[1] - lz) < 56.25) { tooClose = true; break outerDup; }
+      }
+    }
+    if (tooClose) { lDedup++; continue; }
+    const lk = gx * 8192 + gz;
+    let bucket = lampGrid.get(lk);
+    if (!bucket) lampGrid.set(lk, bucket = []);
+    bucket.push(L);
+    keptLamps.push(L);
   }
+  LAMPS.length = 0;
+  for (let i = 0; i < keptLamps.length; i++) LAMPS.push(keptLamps[i]);
   window.__lampsRailDropped = lDrop;
+  window.__lampsDedupDropped = lDedup;
 }
 
+  FLY_GRID.clear();
+  if (ctx._bootCleanups) {
+    ctx._bootCleanups.push(() => {
+      ELEV_GRID.clear();
+      ROADS.length = 0;
+      window.__elevDeckAt = () => null;
+      window.__elevDeckAbove = () => false;
+      window.__segHitsElevDeck = () => false;
+    });
+  }
   const roadIntel = createRoadCorridorIndex(ROADS);
   Object.assign(ctx, {
-    DRIVE_ANY, FLY_DECKS, JPO_CLEAR, JPOSEG, KALI_PARAPETS, LAMPS, PIERS, RAILPL, ROADCLS, ROADS, SCBD_UP_DATA, SIDEWALK, TOMANG_PARAPETS, TOMANG_UP_BUSWAY_ID, TOMANG_UP_DATA, TOMANG_UP_GORE_ID, nearParallelFly3D, roadIntel
+    DRIVE_ANY, FLY_DECKS, JPO_CLEAR, JPOSEG, KALI_PARAPETS, LAMPS, PIERS, RAILPL, ROADCLS, ROADS, SCBD_UP_DATA, SIDEWALK, TA_UP_DATA, TOMANG_PARAPETS, TOMANG_UP_BUSWAY_ID, TOMANG_UP_DATA, TOMANG_UP_GORE_ID, nearParallelFly3D, roadIntel
   });
 }

@@ -115,7 +115,16 @@ export function initDom(ctx) {
     }
   };
 
-  const tick0 = () => new Promise(r => setTimeout(r, 0));
+  const tick0 = () => {
+    if (!ctx.state.stage1Active) return new Promise(r => setTimeout(r, 0));
+    return new Promise(r => requestAnimationFrame(() => {
+      const ptrBusy = !!(ctx.ptrs && ctx.ptrs.size > 0);
+      const cam = ctx.CAM;
+      const velBusy = !!(cam && (Math.hypot(cam.vel.x, cam.vel.z) > 12 || Math.abs(cam.vel.lz) > 0.08));
+      if (ptrBusy || velBusy) requestAnimationFrame(r);
+      else r();
+    }));
+  };
 
   // Cross-platform hardware profiler (Mac M1-M4, iPhone 15/16+, iPad Pro M-series, Android flagships, WebGPU probe)
   const GPU = detectHardware();

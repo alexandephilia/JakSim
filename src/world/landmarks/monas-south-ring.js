@@ -35,7 +35,7 @@ export function initMonasSouthAndRing(ctx) {
   const mat3DWhite    = mk3DChannelMat(patch, rep, 'ms3dWhite',   0xfaf9f4, 'vec3(1.18, 1.16, 1.10)', { roughness: 0.18, metalness: 0.18, dayGlow: 0.16, nightGlow: 1.85 });
   const mat3DRed      = mk3DChannelMat(patch, rep, 'ms3dRed',     0xd92027, 'vec3(1.28, 0.24, 0.22)', { roughness: 0.22, metalness: 0.24, dayGlow: 0.16, nightGlow: 1.65 });
   const mat3DTeal     = mk3DChannelMat(patch, rep, 'ms3dTeal',    0x1499ac, 'vec3(0.24, 1.05, 1.18)', { roughness: 0.22, metalness: 0.28, dayGlow: 0.14, nightGlow: 1.55 });
-  const matCivicRoof  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xded6c6, roughness: 0.72, metalness: 0.02 }), 'civicRoofTrav', { scale: 0.35, wetK: 0.22 });
+  const matCivicRoof  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 0.80, metalness: 0.06 }), 'civicRoofTrav', { scale: 0.35, wetK: 0.22 });
   const matCivicAsph  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.84, metalness: 0.03 }), 'civicAsphLot',  { scale: 0.45, wetK: 0.28 });
   const matCivicNavy  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x132742, roughness: 0.38, metalness: 0.22 }), 'civicNavyBand', { scale: 0.35, wetK: 0.20 });
   const matCivicBurg  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x521c2d, roughness: 0.36, metalness: 0.18 }), 'civicMercBurg', { scale: 0.35, wetK: 0.20 });
@@ -235,8 +235,10 @@ export function initMonasSouthAndRing(ctx) {
   addDet('w28715623', ({ r, fid, ring, o, cx, cz, scaleR }) => {
     const H = 46;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.006)], 0, 2.5), fid);
-    LMK.put(matBalaiGls,   ext([scaleR(ring, 0.980)], 2.5, H - 4.0), fid);
-    LMK.put(matDanaWhite,  ext([scaleR(ring, 1.004)], H - 4.0, H), fid);
+    LMK.put(matBalaiGls,   ext([scaleR(ring, 0.980)], 2.5, H - 3.6), fid);
+    LMK.put(matCivicRoof,  ext([scaleR(ring, 0.992)], H - 1.0, H + 0.08), fid);
+    LMK.put(matDanaWhite,  hollowParapet(scaleR(ring, 1.006), H - 3.6, H + 1.15, 0.14, 1.05), fid);
+    LMK.put(matDarkCharc,  box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H + 0.08, Math.min(12, (o.u1 - o.u0) * 0.44), 2.1, Math.min(10, (o.v1 - o.v0) * 0.42)), fid);
     for (const e of edges(ring, 10)) {
       const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
       const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
@@ -298,15 +300,23 @@ export function initMonasSouthAndRing(ctx) {
     mergePut(matBsiChamp, finParts);
     LMK.put(matBsiGlass,  box(o, uM, vM, H - 6.5, twU * 0.92, 6.3, twV * 0.92), fid);
     LMK.put(matDarkCharc, box(o, uM, vM, H - 0.5, twU * 0.90, 0.55, twV * 0.90), fid);
-    for (const sv of [-twV * 0.48, twV * 0.48]) LMK.put(goldM, box(o, uM, vM + sv, H - 0.4, twU * 0.98, 0.72, 0.65), fid);
-    for (const su of [-twU * 0.48, twU * 0.48]) LMK.put(goldM, box(o, uM + su, vM, H - 0.4, 0.65, 0.72, twV * 0.98), fid);
+    /* BSI Tower articulated architectural rooftop crown penthouse, screened cooling drums & sky-terrace ribs (`step_125_shot_1`!) */
+    LMK.put(matBsiChamp,  box(o, uM - twU * 0.16, vM, H + 0.05, twU * 0.40, 3.6, twV * 0.54), fid);
+    LMK.put(matDarkCharc, box(o, uM - twU * 0.16, vM, H + 3.65, twU * 0.42, 0.28, twV * 0.56), fid);
+    for (const rv of [-twV * 0.18, twV * 0.18]) {
+      const [rxB, rzB] = o.P(uM + twU * 0.22, vM + rv);
+      LMK.put(matBsiChamp,  cyl(rxB, rzB, H + 0.05, 2.4, 2.1, 1.95, 12), fid);
+      LMK.put(matDarkCharc, cyl(rxB, rzB, H + 2.45, 0.30, 1.6, 1.6, 12), fid);
+    }
+    for (const sv of [-twV * 0.48, twV * 0.48]) LMK.put(goldM, box(o, uM, vM + sv, H - 0.4, twU * 0.98, 0.82, 0.65), fid);
+    for (const su of [-twU * 0.48, twU * 0.48]) LMK.put(goldM, box(o, uM + su, vM, H - 0.4, 0.65, 0.82, twV * 0.98), fid);
     const sBsi = mkOfficialLogoMat(ctx, 'bsi', {
       mode: 'fascia', bg: '#f6f8f7', accent: '#00a39d', border: '#f8ad3c',
-      wPx: 1024, hPx: 300, glowCol: 'vec3(0.92, 1.0, 0.97)', nightGain: 1.70,
+      wPx: 1024, hPx: 300, glowCol: 'vec3(0.92, 1.0, 0.97)', nightGain: 1.95,
     });
-    mountLogoOnFrame(ctx, o, uM - twU * 0.5 - 0.72, vM, H - 3.6, Math.min(18, twV * 0.72), 4.4, -Math.PI * 0.5, sBsi, { mat: matBsiChamp, depth: 2.6, fid, label: 'BSI_Crown_W' });
-    mountLogoOnFrame(ctx, o, uM, vM - twV * 0.5 - 0.72, H - 3.6, Math.min(20, twU * 0.46), 4.6, Math.PI, sBsi, { mat: matBsiChamp, depth: 2.6, fid, label: 'BSI_Crown_N' });
-    mountLogoOnFrame(ctx, o, uM, vM + twV * 0.5 + 0.72, H - 3.6, Math.min(20, twU * 0.46), 4.6, 0, sBsi, { mat: matBsiChamp, depth: 2.6, fid, label: 'BSI_Crown_S' });
+    mountLogoOnFrame(ctx, o, uM - twU * 0.5 - 0.72, vM, H - 3.6, Math.min(20, twV * 0.78), 4.8, -Math.PI * 0.5, sBsi, { mat: matBsiChamp, depth: 2.6, fid, label: 'BSI_Crown_W' });
+    mountLogoOnFrame(ctx, o, uM, vM - twV * 0.5 - 0.72, H - 3.6, Math.min(24, twU * 0.52), 5.0, Math.PI, sBsi, { mat: matBsiChamp, depth: 2.6, fid, label: 'BSI_Crown_N' });
+    mountLogoOnFrame(ctx, o, uM, vM + twV * 0.5 + 0.72, H - 3.6, Math.min(24, twU * 0.52), 5.0, 0, sBsi, { mat: matBsiChamp, depth: 2.6, fid, label: 'BSI_Crown_S' });
   });
 
   /* D3) MENARA DANAREKSA (w1244102882, 98m / 22F) + ARYANUSA BALLROOM & PARKING PODIUM (w1244102881, 28m)
@@ -569,7 +579,7 @@ export function initMonasSouthAndRing(ctx) {
     LMK.put(matCivicRoof, ext([safeInset(ring, 1.35)], H - 0.55, H + 0.08), fid);
     LMK.put(matDanaWhite, hollowParapet(safeInset(ring, 0.15), H - 0.55, H + 1.15, 0.02, 1.05), fid);
     LMK.put(matDarkCharc, box(o, uM, vM, H + 0.08, Math.min(14, uS * 0.44), 2.35, Math.min(18, vS * 0.36)), fid);
-    LMK.put(matAluSilver, box(o, uM, vM, H + 2.43, Math.min(14.6, uS * 0.46), 0.24, Math.min(18.6, vS * 0.38)), fid);
+    LMK.put(matCivicRoof, box(o, uM, vM, H + 2.43, Math.min(14.4, uS * 0.45), 0.24, Math.min(18.4, vS * 0.37)), fid);
   });
 
   /* D3B) MENARA DANAREKSA ARYANUSA BALLROOM & PARKING PODIUM (w1244102881, 28m — 1:1 05_agus_salim.jpg!)
@@ -1787,8 +1797,8 @@ export function initMonasSouthAndRing(ctx) {
     LMK.put(mat3DGold,     ext([scaleR(ring, 1.016)], H - 3.7, H - 3.42), fid);
     LMK.put(matCivicRoof,  ext([scaleR(ring, 0.994)], H - 0.4, H + 0.22), fid);
     LMK.put(matDanaWhite,  hollowParapet(scaleR(ring, 1.018), H - 0.4, H + 1.45, 0.25, 1.25), fid);
-    LMK.put(matDanaWhite,  ext([scaleR(ring, 0.56)],  H + 0.22, H + 3.8), fid);
-    LMK.put(w1SkyGlass,    ext([scaleR(ring, 0.42)],  H + 3.8,  H + 4.4), fid);
+    LMK.put(matDarkCharc,  ext([scaleR(ring, 0.56)],  H + 0.22, H + 3.4), fid);
+    LMK.put(w1SkyGlass,    ext([scaleR(ring, 0.42)],  H + 3.4,  H + 4.1), fid);
 
     const eS = pickFacingEdge(ring, cx, cz, 0,  1, 14);
     const eN = pickFacingEdge(ring, cx, cz, 0, -1, 14);
@@ -2095,7 +2105,7 @@ export function initMonasSouthAndRing(ctx) {
     /* Build hollow perimeter walls preserving the real central courtyard hole (holes: 1) OPEN TO THE SKY! */
     LMK.put(matBlackGran,  ext(rings, 0, 4.2), fid);
     LMK.put(matMercTealG,  ext(rings, 4.2, H - 1.4), fid);
-    LMK.put(matAluSilver,  ext(rings, H - 1.4, H), fid);
+    LMK.put(matCivicRoof,  ext(rings, H - 1.4, H), fid);
     LMK.put(matCivicBurg,  hollowParapet(scaleR(ring, 1.012), H - 0.6, H + 1.15, 0.25, 0.95), fid);
     const eS = pickFacingEdge(ring, cx, cz, 0, 1, 14);
     put3DOnEdge(eS, cx, cz, H - 2.65, 'MERCURE', mat3DWhite, 1.95, 0.40, fid, 0.42, matCivicBurg, 3.05, 0.68);
@@ -2226,8 +2236,11 @@ export function initMonasSouthAndRing(ctx) {
       LMSKIP.add('w659012887');
       const rg = orient(pTower.r.map(pts2))[0];
       const o = obbOf(rg), [cx, cz] = centroid(rg), H = 77;
-      LMK.put(matAndesite,  ext([rg], 0, 3.0), fid);
-      LMK.put(matDanaWhite, ext([rg], 3.0, H), fid);
+      LMK.put(matAndesite,  ext([rg], -0.18, 3.0), fid);
+      LMK.put(matDanaWhite, ext([rg], 3.0, H - 0.4), fid);
+      /* Recessed dark waterproof roof well + crisp hollow white crown parapet + dark MEP house + helipad pad (ZERO blinding white slab!) */
+      LMK.put(matCivicRoof, ext([safeInset(rg, 0.85)], H - 0.55, H + 0.08), fid);
+      LMK.put(matDanaWhite, hollowParapet(rg, H - 0.55, H + 1.55, 0.06, 1.15), fid);
       /* Iconic recessed dark vertical window slits on front/back faces, clean pure-white side shear walls (monas_selatan.jpg!) */
       for (const e of edges(rg, 16)) {
         const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
@@ -2238,7 +2251,8 @@ export function initMonasSouthAndRing(ctx) {
           }
         }
       }
-      LMK.put(matDarkCharc, box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H, (o.u1 - o.u0) * 0.88, 2.2, (o.v1 - o.v0) * 0.88), fid);
+      LMK.put(matDarkCharc, box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H + 0.08, (o.u1 - o.u0) * 0.46, 2.6, (o.v1 - o.v0) * 0.62), fid);
+      LMK.put(matCivicRoof, box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H + 2.68, (o.u1 - o.u0) * 0.48, 0.22, (o.v1 - o.v0) * 0.64), fid);
       /* REAL OFFICIAL PERTAMINA 3-arrow emblem + lettering on the iconic white wall facing Monas (-X / +Z)! */
       const sPert = mkOfficialLogoMat(ctx, 'pertamina', {
         mode: 'fascia', bg: '#f4f3ef', wPx: 1024, hPx: 320,
@@ -2247,15 +2261,23 @@ export function initMonasSouthAndRing(ctx) {
       mountLogoFlushOnRing(ctx, rg, cx, cz, -1, 0.3, H - 10.5, 18.5, 5.6, sPert, {
         minL: 14, backing: { mat: matDanaWhite, fid }, label: 'Pertamina_HQ',
       });
+      /* Pertamina HQ landscaped forecourt island, flagpoles & official cars facing Jl. Medan Merdeka Timur */
+      addFlagpole(cx - 32.0, cz - 14.0, 0.14, 14.5, fid, 0.2);
+      addFlagpole(cx - 32.0, cz - 4.0,  0.14, 13.5, fid, 0.2);
     }
     if (pPod) {
       LMSKIP.add('w1551879323');
       const rg = orient(pPod.r.map(pts2))[0];
       const [pcx, pcz] = centroid(rg);
       const rgIn = rg.map(([x, z]) => [pcx + (x - pcx) * 0.980, pcz + (z - pcz) * 0.980]);
-      LMK.put(matAndesite,  ext([rg], 0, 2.2), fid);
-      LMK.put(matBalaiGls,  ext([rgIn], 2.2, 28), fid);
-      for (let y = 2.2; y < 28; y += 4.2) LMK.put(matDanaWhite, ext([rg], y, y + 2.2), fid);
+      LMK.put(matAndesite,  ext([rg], -0.18, 2.2), fid);
+      LMK.put(matBalaiGls,  ext([rgIn], 2.2, 27.6), fid);
+      for (let y = 2.2; y < 25.0; y += 4.2) LMK.put(matDanaWhite, ext([rg], y, y + 2.0), fid);
+      /* Recessed dark waterproof roof deck + crisp white hollow hexagonal parapet + screened dark rooftop MEP (ZERO blinding white cap!) */
+      LMK.put(matCivicRoof, ext([safeInset(rg, 0.75)], 27.4, 28.05), fid);
+      LMK.put(matDanaWhite, hollowParapet(rg, 27.2, 29.15, 0.06, 1.05), fid);
+      LMK.put(matDarkCharc, ext([safeInset(rg, 5.5)], 28.05, 30.1), fid);
+      LMK.put(matCivicRoof, ext([safeInset(rg, 5.2)], 30.1, 30.32), fid);
     }
   }
 

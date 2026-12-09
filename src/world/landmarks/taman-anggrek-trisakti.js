@@ -6,6 +6,7 @@ import { initTanahAbangHubWaterfront } from './tanah-abang-hub-waterfront.js';
 import { mkOfficialLogoMat, mountLogoFlushOnRing } from './official-logos.js';
 import { put3DText, mk3DChannelMat } from './text-3d.js';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
+import { buildMtaSwRooftopGarden } from './taman-anggrek-sw-roof.js';
 
 export async function initTamanAnggrekTrisakti(ctx) {
   const { frame, hip, safeInset, hollowParapet, polyLimasan } = ctx.LK;
@@ -18,8 +19,8 @@ export async function initTamanAnggrekTrisakti(ctx) {
   const matMta3DGold  = mk3DChannelMat(patch, rep, 'mta3dGold',  0xe8c468, 'vec3(1.20, 0.96, 0.42)', { roughness: 0.22, metalness: 0.56, dayGlow: 0.14, nightGlow: 1.45 });
   const matIkeaYellow = mk3DChannelMat(patch, rep, 'ikea3dYel',  0xffda1a, 'vec3(1.25, 1.08, 0.16)', { roughness: 0.22, metalness: 0.12, dayGlow: 0.20, nightGlow: 1.65 });
   const matIkeaBlue   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x0051ba, roughness: 0.36, metalness: 0.12 }), 'ikeaSignBlu', { scale: 0.35, wetK: 0.20 });
-  /* Basis dek atap podium Mall Taman Anggrek: beton-slate lapuk gelap realistis (1:1 Foto Drone Siang Image 3 — BUKAN lantai krem pucat botak!) */
-  const matMtaRoofDeck = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x5c5b57, roughness: 0.86, metalness: 0.03 }), 'mtaRoofDeck', { scale: 0.38, wetK: 0.24 });
+  /* Basis dek atap podium Mall Taman Anggrek: beton-travertine lapuk hangat realistis agar bayangan pagi tetap terbaca jelas */
+  const matMtaRoofDeck = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7d7a72, roughness: 0.84, metalness: 0.03 }), 'mtaRoofDeck', { scale: 0.38, wetK: 0.24 });
   const matMtaTravLight = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe4dbcb, roughness: 0.66, metalness: 0.02 }), 'mtaTravLgt', { scale: 0.32, wetK: 0.20 });
   const matMtaTravDark  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xaa9c86, roughness: 0.70, metalness: 0.02 }), 'mtaTravDrk', { scale: 0.32, wetK: 0.22 });
   const matMtaSandstone = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xcfa982, roughness: 0.68, metalness: 0.02 }), 'mtaSandStn', { scale: 0.34, wetK: 0.22 });
@@ -659,77 +660,54 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
             LMK.put(lbGlow,      cyl(wx, wz, yBase + 0.76, 0.14, 0.095, 0.095, 7), fid);
           };
 
-          /* ===== ZONE A: LOBUS SW — 2 LAPANGAN TENIS CEKUNG MAROON/NAVY + PAVILIUN PANDANG SLATTED (1:1 Satelit kiri-bawah!) ===== */
+          /* ===== ZONE A: SW PODIUM RESORT GARDEN, BASKETBALL & TENNIS COURTS, WEST ROTUNDA, SSW CIRCULAR POOL & 29 VERIFIED PALMS! ===== */
           {
-            const swCourts = [
-              { cx: -3989.0, cz: -518.0, ang: -0.92, L: 22.0, W: 11.4 }, // Court A1 (SW-North, inPod=+4.0m, clrT=+11.9m)
-              { cx: -3964.0, cz: -490.0, ang:  0.60, L: 22.0, W: 11.4 }, // Court A2 (SW-South, inPod=+3.6m, clrT=+10.9m)
-            ];
-            for (const tc of swCourts) {
-              const fTc = frame(tc.cx, tc.cz, tc.ang);
-              const hl = tc.L * 0.5, hw = tc.W * 0.5;
-              const pL = 17.6, pW = 8.4; // Lapangan dalam proporsional 23.77:10.97
-              /* Bingkai batu travertine berchamfer mengelilingi lapangan cekung */
-              LMK.put(matMtaTravLight, box(fTc, 0, -hw - 0.32, yR, tc.L + 1.2, 0.42, 0.68), fid);
-              LMK.put(matMtaTravLight, box(fTc, 0,  hw + 0.32, yR, tc.L + 1.2, 0.42, 0.68), fid);
-              LMK.put(matMtaTravLight, box(fTc, -hl - 0.32, 0, yR, 0.68, 0.42, tc.W), fid);
-              LMK.put(matMtaTravLight, box(fTc,  hl + 0.32, 0, yR, 0.68, 0.42, tc.W), fid);
-              /* Apron luar dark-navy + permukaan permainan maroon-terakota (persis foto satelit!) */
-              LMK.put(matMtaCourtNavy, box(fTc, 0, 0, yR + 0.02, tc.L, 0.16, tc.W), fid);
-              LMK.put(matMtaCourtClay, box(fTc, 0, 0, yR + 0.18, pL, 0.05, pW), fid);
-              /* Garis lapangan tenis regulasi penuh: baseline, doubles sideline, singles sideline, service lines, center service line */
-              const yLn = yR + 0.23;
-              for (const sv of [-pW * 0.5, -pW * 0.37, pW * 0.37, pW * 0.5]) {
-                LMK.put(matWhiteClean, box(fTc, 0, sv, yLn, pL, 0.03, 0.11), fid);
-              }
-              for (const su of [-pL * 0.5, pL * 0.5]) {
-                LMK.put(matWhiteClean, box(fTc, su, 0, yLn, 0.11, 0.03, pW), fid);
-              }
-              for (const su of [-pL * 0.27, pL * 0.27]) {
-                LMK.put(matWhiteClean, box(fTc, su, 0, yLn, 0.10, 0.03, pW * 0.74), fid);
-              }
-              LMK.put(matWhiteClean, box(fTc, 0, 0, yLn, pL * 0.54, 0.03, 0.10), fid);
-              /* Net tenis 3D: 2 tiang besi hijau-gelap + pita net atas putih + jaring gelap tipis + strap tengah */
-              for (const sv of [-pW * 0.5 - 0.45, pW * 0.5 + 0.45]) {
-                LMK.put(matAndesite, cyl(...fTc.P(0, sv), yR + 0.18, 1.08, 0.06, 0.07, 6), fid);
-              }
-              LMK.put(matAndesite,   box(fTc, 0, 0, yR + 0.28, 0.05, 0.86, pW + 0.82), fid);
-              LMK.put(matWhiteClean, box(fTc, 0, 0, yR + 1.14, 0.09, 0.10, pW + 0.88), fid);
-              LMK.put(matWhiteClean, box(fTc, 0, 0, yR + 0.26, 0.10, 0.90, 0.08), fid);
-              /* Rangka pagar kawat keliling baja gelap 3D (tiang + rel atas & tengah pakai tubeBetween!) */
-              const fH = 3.25;
-              const corners = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]];
-              for (let ci = 0; ci < 4; ci++) {
-                const a = corners[ci], b = corners[(ci + 1) % 4];
-                const [ax, az] = fTc.P(a[0], a[1]), [bx, bz] = fTc.P(b[0], b[1]);
-                LMK.put(matAndesite, tubeBetween([ax, yR + fH, az], [bx, yR + fH, bz], 0.055, 5), fid);
-                LMK.put(matAndesite, tubeBetween([ax, yR + fH * 0.52, az], [bx, yR + fH * 0.52, bz], 0.04, 5), fid);
-                const segN = (ci % 2 === 0) ? 4 : 2;
-                for (let k = 0; k < segN; k++) {
-                  const t = k / segN;
-                  const px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
-                  LMK.put(matAndesite, cyl(px, pz, yR + 0.20, fH, 0.055, 0.06, 6), fid);
+            const mtaTowerIds = new Set([
+              'w368051202', 'w368051203', 'w368051204', 'w368051205',
+              'w368051206', 'w368051207', 'w368051210', 'w368051215',
+            ]);
+            const towerRings = [];
+            if (REC?.b) {
+              for (const b of REC.b) {
+                if (mtaTowerIds.has(b.id) && b.r?.[0]) {
+                  towerRings.push(orient(b.r.map(pts2))[0]);
                 }
               }
-              /* 4 Tiang lampu sorot lapangan tenis di sudut */
-              for (const su of [-hl * 0.58, hl * 0.58]) for (const sv of [-hw - 0.18, hw + 0.18]) {
-                const [lx, lz] = fTc.P(su, sv);
-                LMK.put(matMtaSilver, cyl(lx, lz, yR + 0.20, 5.6, 0.07, 0.09, 6), fid);
-                LMK.put(lbGlow,       box(fTc, su, sv, yR + 5.75, 0.72, 0.26, 0.30), fid);
-              }
             }
-            /* Teras pandang & pergola slatted kayu tepat di celah tengah 19.9m antara Court A1 & A2 (-3976, -502) */
-            const fSwPav = frame(-3976.0, -502.0, -0.16);
-            LMK.put(matMtaTravLight, box(fSwPav, 0, 0, yR + 0.02, 12.6, 0.22, 8.2), fid);
-            putSlattedPergola(fSwPav, 0, 0, 8.4, 4.6, 3.05, yR + 0.24);
-            for (const sv of [-1.45, 1.45]) {
-              LMK.put(matMtaTimber, box(fSwPav, 0, sv, yR + 0.24, 5.2, 0.44, 0.56), fid);
-            }
-            for (const su of [-5.2, 5.2]) {
-              LMK.put(matAndesite, box(fSwPav, su, 0, yR + 0.24, 1.8, 0.52, 6.2), fid);
-              const [sx, sz] = fSwPav.P(su, 0);
-              roofShrubs.push([sx, yR + 0.76, sz, -0.16, 1.25, 0.85, 1.45, 0.20, 0.54, 0.22, 'shrubPalm']);
-            }
+            buildMtaSwRooftopGarden({
+              LMK,
+              LK: { frame, box, cyl, ext, safeInset },
+              M: {
+                travLight: matMtaTravLight,
+                travDark: matMtaTravDark,
+                sandstone: matMtaSandstone,
+                lawn: matMtaLawn,
+                soil: matMtaSoil,
+                courtNavy: matMtaCourtNavy,
+                courtClay: matMtaCourtClay,
+                courtGrn: matTaCourtGrn,
+                courtRed: matTaCourtRed,
+                poolTile: matMtaPoolTile,
+                poolWater: w1Pool,
+                timber: matMtaTimber,
+                silver: matMtaSilver,
+                whiteClean: matWhiteClean,
+                andesite: matAndesite,
+                bronze: w1Bronze,
+                skyGlass: w1SkyGlass,
+                spbuRed,
+                lbGlow,
+              },
+              yR,
+              fid,
+              ring,
+              towerRings,
+              roofTrees,
+              roofShrubs,
+              putSlattedPergola,
+              putSunLounger,
+              putRoofBollard,
+            });
           }
 
           /* ===== ZONE B: KUBAH ROTUNDA KACA SPIDER-TRUSS MELINGKAR MID-WEST (-3949, -562, R=11.8m, 1:1 Satelit kiri-tengah!) ===== */
@@ -1114,15 +1092,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
               const [sx, sz] = fBufS.P(su, 0);
               roofShrubs.push([sx, yR + 0.54, sz, -0.16 + su * 0.1, 1.75, 1.10, 1.55, (Math.abs(su) % 9 < 4.5) ? 0.20 : 0.82, (Math.abs(su) % 9 < 4.5) ? 0.52 : 0.28, (Math.abs(su) % 9 < 4.5) ? 0.20 : 0.46, (Math.abs(su) % 9 < 4.5) ? 'shrubPalm' : 'shrubBloom']);
             }
-            /* 2) Taman teras hijau bergelombang di sekeliling Rotunda Kaca Mid-West & SW Courts */
-            const fBufW = frame(-3946.0, -478.0, 0.35);
-            LMK.put(matMtaTravLight, box(fBufW, 0, 0, yR + 0.04, 24.0, 0.42, 7.2), fid);
-            LMK.put(matMtaLawn,      box(fBufW, 0, 0, yR + 0.44, 22.8, 0.08, 6.0), fid);
-            for (const su of [-9, -3, 3, 9]) {
-              const [sx, sz] = fBufW.P(su, 0);
-              roofShrubs.push([sx, yR + 0.54, sz, 0.35, 1.65, 1.05, 1.45, 0.19, 0.52, 0.20, 'shrubPalm']);
-            }
-            /* 3) Taman hijau teras Far-NE & NW mengisi area antara jalur joging dan parapet */
+            /* 2) Taman hijau teras Far-NE & NW mengisi area antara jalur joging dan parapet */
             const fNeLawn = frame(-3798.0, -692.0, -0.78);
             LMK.put(matMtaTravLight, box(fNeLawn, 0, 0, yR + 0.02, 28.0, 0.22, 20.0), fid);
             LMK.put(matMtaLawn,      box(fNeLawn, 0, 0, yR + 0.20, 26.4, 0.06, 18.4), fid);
@@ -1144,10 +1114,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
             // NE Lap Pool dense tropical resort surround (7 full-size palms & flowering trees!)
             [-3825, -614, 3, 0.96], [-3831, -604, 3, 0.92], [-3839, -598, 11, 0.82], [-3848, -605, 3, 0.90],
             [-3853, -615, 3, 0.92], [-3850, -626, 13, 0.84], [-3842, -633, 3, 0.92],
-            // SW Viewing Terrace & perimeter around 2 sunken tennis courts
-            [-3977, -502, 3, 0.92], [-3968, -506, 3, 0.90], [-3986, -497, 3, 0.88], [-3952, -478, 3, 0.94],
-            [-3938, -474, 11, 0.88], [-3924, -472, 3, 0.90], [-3946, -488, 13, 0.82], [-3976, -532, 3, 0.88],
-            // Around Mid-West Rotunda Dome
+            // Around Mid-West Rotunda Dome (SW palms are emitted cleanly by buildMtaSwRooftopGarden!)
             [-3964, -554, 3, 0.90], [-3954, -578, 11, 0.84],
             // North-Central Lagoon perimeter palms & canopy trees
             [-3872, -682, 3, 0.92], [-3862, -692, 11, 0.88], [-3842, -666, 13, 0.86], [-3868, -668, 3, 0.90],
@@ -1215,6 +1182,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         }
       });
 
+      await ctx.tick0?.();
       /* ===== ORANGE BOX #1 (PHOTO #1 ALEX): KOMPLEKS TEPIAN KALI GROGOL TIMUR MTA + KPP PRATAMA GROGOL PETAMBURAN =====
          1) w500590663 (Kompleks Komersial & Gudang Modern Tepian Barat Kali Grogol, 16.5m)
          2) w521160138 (Gedung Slab Komersial/Kantor Tepian Timur Kali Grogol sejajar Tol Dalam Kota, 15.5m)
@@ -1406,26 +1374,17 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
          EZ Padel Tomang, Polsubsektor Jati Pulo (w156915162), & Rumah Pompa Flyover Tomang (w518301889)
          kini dibangun bespoke non-generic 1:1 foto Street View di `tomang-bridge-corridor.js`!
          Wisma Lumbini, Danamon, BRI, Batik Semar, Darmawan, STMIK Indonesia tetap ditangani di bawah: */
-      /* Wisma Lumbini (w521437829), Bank Danamon Tomang (w521437836), BRI Tomang (w497108693), Gedung Batik Semar (w121716556), Gedung Darmawan (w121716541), STMIK Indonesia (w492512049) */
-      addDet('w521437829', ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.012)], 3.4, H - 0.5), fid);
-        for (let y = 3.6; y < H; y += 3.6) LMK.put(stoneLM, ext([scaleR(ring, 1.028)], y, y + 0.72), fid);
-        LMK.put(w1Champ, ext([scaleR(ring, 1.038)], H - 0.3, H + 0.95), fid);
-      });
-      addDet('w521437836', ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.012)], 3.4, H - 0.8), fid);
-        LMK.put(spbuYel, ext([scaleR(ring, 1.044)], H - 1.2, H + 0.75), fid);
-        LMK.put(matAndesite, ext([scaleR(ring, 1.048)], H + 0.75, H + 1.05), fid);
-      });
+      /* Wisma Lumbini (w521437829), Business Hotel (w521437836), Gedung Batik Semar (w121716556), Gedung Darmawan (w121716541),
+         Gedung Mandala / The Victoria (w121716578), Cermati.com (w498169279), Wisma Lampung (w156915071), & CIMB Niaga (w497108859)
+         kini dibangun bespoke 7-grammar 1:1 Google Street View Apr 2025 di `tomang-mid-corridor.js`!
+         BRI Tomang (w497108693) & STMIK Indonesia (w492512049) tetap ditangani di bawah: */
       addDet('w497108693', ({ r, fid, ring, scaleR }) => {
         const H = r.h;
         LMK.put(w1SkyGlass, ext([scaleR(ring, 1.012)], 3.2, H - 0.7), fid);
         LMK.put(spbuBlu, ext([scaleR(ring, 1.044)], H - 1.1, H + 0.7), fid);
         LMK.put(matWhiteClean, ext([scaleR(ring, 1.048)], H + 0.7, H + 1.0), fid);
       });
-      for (const gid of ['w121716556', 'w121716541', 'w492512049']) addDet(gid, ({ r, fid, ring, scaleR }) => {
+      addDet('w492512049', ({ r, fid, ring, scaleR }) => {
         const H = r.h;
         LMK.put(w1SkyGlass, ext([scaleR(ring, 1.01)], 3.4, H - 0.6), fid);
         for (let y = 3.5; y < H; y += 3.6) LMK.put(stoneLM, ext([scaleR(ring, 1.026)], y, y + 0.65), fid);
@@ -1467,6 +1426,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
          EZ Padel Tomang kini dibangun dengan rangka portal baja, atap barrel-vault, 2 lapangan padel garis lengkap, & clubhouse di `tomang-bridge-corridor.js`! */
       /* Semua SPBU (Pertamina, Shell, BP-AKR, VIVO) kini dikelola lengkap dengan detailing bervariasi + real NPC traffic di `spbu-pertamina-sim.js`!
          Minimarket (Alfamart, Indomaret, Indomaret Point) kini dirender penuh 360° + pylon L/T double-sided oleh `commercial-kits.js` + `parcel-composer.js`! */
+      await ctx.tick0?.();
       /* =========================================================================
          GERBANG TOL TOMANG (PT JASA MARGA) — REDESIGN ARSITEKTURAL 1:1 (OSM + FOTO 2024!):
          - w500593024 (building=roof, layer=1): Kanopi huruf-L bentang lebar melayang (y = 5.68..7.88 m)
@@ -1917,6 +1877,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
           putWorldSign(matRppj, signW, signH, 0.22, gx - tx * 0.28, gz - tz * 0.28, yBase + 5.75, -tx, -tz, -1);
         }
       }
+      await ctx.tick0?.();
       /* =========================================================================
          UNIVERSITAS TRISAKTI — REDESIGN ARSITEKTURAL 2026 LENGKAP (3 KAMPUS!):
          1) KAMPUS A GROGOL (Jl. Kyai Tapa No. 1): Gedung M Dr. Sjarif Thajeb (12 lantai, 46 m, waffle-coffered canopy, crown "UNIVERSITAS TRISAKTI"),
@@ -2186,19 +2147,9 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
           if (sbK) LMK.put(matTomDarkRoof, box(sbK.fr, sbK.cu, sbK.cv, ry, sbK.pw, 1.8, sbK.pd), fid);
         });
 
-        /* C) KORIDOR JL. TOMANG RAYA: GEDUNG MANDALA (38 m), PT HALIM SAKTI (38 m), MAYORA GROUP HQ (24 m),
-              JNE EXPRESS HQ (16 m), CERMATI.COM HQ (16 m), GEDUNG JAGAT (22 m), WISMA LAMPUNG (24.5 m),
-              KREDIVO (14 m), KPP PRATAMA GROGOL & PALMERAH (14 m), STIE IBEK (14 m), KELURAHAN TOMANG (10.5 m) */
-        const sMandala = mkTomSign('mandalaSign', 'GEDUNG MANDALA', 'JL. TOMANG RAYA · JAKARTA BARAT', '#182c4c', '#ffffff', '#d8a642');
-        const sHalim   = mkTomSign('halimSign',   'PT HALIM SAKTI', 'TOMANG RAYA OFFICE TOWER', '#1a3656', '#ffffff', '#52a8dc');
-        const sMayora  = mkTomSign('mayoraSign',  'MAYORA GROUP', 'HEAD OFFICE · TOMANG RAYA 21-23', '#8c1a1c', '#ffffff', '#f0b83a');
-        const sJne     = mkTomSign('jneSign',     'JNE EXPRESS', 'HEAD OFFICE · JL. TOMANG RAYA 11', '#14336e', '#ffffff', '#e02828');
-        const sCermati = mkTomSign('cermatiSign', 'CERMATI.COM', 'JL. TOMANG RAYA NO. 38', '#14447e', '#ffffff', '#2cb0e6');
-        const sKpp     = mkTomSign('kppTomSign',  'DJP · KPP PRATAMA', 'KEMENTERIAN KEUANGAN RI', '#14386e', '#ffffff', '#eab308');
+        /* C) STIE IBEK Tomang (w156926480); Gedung Mandala (w121716578), Cermati.com (w498169279), & Wisma Lampung (w156915071)
+              kini dibangun bespoke penuh di `tomang-mid-corridor.js`! */
         for (const [id, H, wallM, accM, signM, dirX, dirZ] of [
-          ['w121716578', 38.0, matTomCream,  matTomNavy,   sMandala,  0.52,  0.85],
-          ['w498169279', 16.0, matWhiteClean,matTomNavy,   sCermati, -0.52, -0.85],
-          ['w156915071', 24.5, matTomCream,  matMaroon,    null,     -0.52, -0.85],
           ['w156926480', 14.0, matTomCream,  w1Bronze,     null,      0,     0],
         ]) {
           addDet(id, ({ fid, cx, cz, ring, scaleR }) => {
@@ -2397,14 +2348,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         LMK.put(w1Champ, ext([rC], H, H + 3.5), fid);
         for (const e of edges(rC, 6)) LMK.put(lbGlow, box(e.fr, e.l * 0.5, -0.18, H + 2.8, e.l * 0.85, 0.45, 0.3), fid);
       });
-      /* Millennium Hotel Sirih (w497105904) kini dibangun penuh dengan logo resmi di `kebon-sirih-hotels.js`! */
-      /* CIMB Niaga Tomang Raya (7F): aksen fasad merah marun korporat CIMB */
-      addDet('w497108859', ({ r, fid, ring, scaleR }) => {
-        const H = r.h, rC = scaleR(ring, 1.04);
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.012)], 3.8, H - 0.8), fid);
-        LMK.put(matMaroon, ext([rC], H - 1.2, H + 0.9), fid);
-        for (const e of edges(rC, 6)) LMK.put(lbGlow, box(e.fr, e.l * 0.5, -0.18, H - 0.1, e.l * 0.72, 0.5, 0.3), fid);
-      });
+      /* Millennium Hotel Sirih (w497105904) di `kebon-sirih-hotels.js`; CIMB Niaga Tomang Raya (w497108859) kini di `tomang-mid-corridor.js`! */
 { const stR = getB('w1049210639'), stA = getB('w1049210638'), stP = getB('w481728114');
       if (stP) {
         const { f, o, fid, baseRing, scaleR } = stP;
@@ -2424,8 +2368,15 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
       }
     }
 { const postM = patch(new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.4, metalness: 0.3 }), 'post', hoverable), redM = patch(new THREE.MeshStandardMaterial({ color: 0xd8401c, roughness: 0.5 }), 'red', hoverable);
+    const SKIP_AUTO_PITCH_IDS = new Set([
+      'w119919344', 'w119772914', // Lapangan Sepak Bola DPR RI & Lapangan Tennis MPR Senayan (curated in jaksel-iconic-venues.js)
+      'w403720905', 'w554816257', // GBK Hockey A & B
+      'w403720841',               // SUGBK main pitch (goals + markings built by the r9474954 bowl in senayan-gbk-dpr.js)
+      'w403720906', 'w403720907', 'w403720908', 'w502605659', // GBK Football A/B/C & Rugby
+      'w29026803', 'w679209748',  // GBK Lapangan Panahan & Stadion Baseball
+    ]);
     let nP = 0;
-    for (const r of REC.a) { if (r.t !== 'pi') continue; const ring = orient(r.r.map(pts2))[0], o = obbOf(ring), A = Math.abs(areaR(ring)); let ou = o.u, L = 0, W = 0;
+    for (const r of REC.a) { if (r.t !== 'pi' || SKIP_AUTO_PITCH_IDS.has(r.id)) continue; const ring = orient(r.r.map(pts2))[0], o = obbOf(ring), A = Math.abs(areaR(ring)); let ou = o.u, L = 0, W = 0;
       { let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; ring.forEach(([x, z]) => { const du = (x - o.cx) * o.u[0] + (z - o.cz) * o.u[1], dv = (x - o.cx) * o.v[0] + (z - o.cz) * o.v[1]; u0 = Math.min(u0, du); u1 = Math.max(u1, du); v0 = Math.min(v0, dv); v1 = Math.max(v1, dv); });
         L = u1 - u0; W = v1 - v0; if (L * W < 1e-4 || A / (L * W) < 0.75) continue; o.du = (u0 + u1) / 2; o.dv = (v0 + v1) / 2; }
       const f = frame(...o.P(o.du, o.dv), W > L ? o.a + Math.PI / 2 : o.a), LL = Math.max(L, W), WW = Math.min(L, W), y = 0.14, id = -1;

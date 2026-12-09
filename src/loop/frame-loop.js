@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import { animate, stagger } from 'motion';
-import { runGeoAudit } from '../world/arch/geo-audit.js';
 
 export async function initFrameLoop(ctx) {
   const {
-    $, AIR_HELIS, AIR_JETS, ANIME, AQ, AVIATION_MESHES, BEACON, CAM, CEL, CELESTIAL, CEL_PASS, CFG, CITY_SCHED, CLOUDS, CLOUD_P, CL_PTR, CN, D, DYN, ENV, FT, GPU, GRADE, GRASS_K, JIT, LAMP_CONES, LMAP, LMK_DETAIL, MOBILE, MODB, MODS, MOUSE, PICK, PITCH, PROF, RAIN_CELLS, REAL_BLDG, REAL_JETS, REDUCED, REFL_HIDE, REV_Z, SA, SD, SH, SKY_UNI, STOPS, SW, SX0, SX1, SZ0, SZ1, TGROUPS, TILTS, TRAINS, TRAIN_MESHES, TREE_STATS, U, VMESH, VOL_ZREF, WATER_MESHES, WF, WIND, _cTmp, _cVolMul, _invVP, _tgtV, _v4, airJetMesh, animeWorld, aoCam, applyCamera, applyQ, bloom, boatMesh, boltMesh, celWorldGeo, cfdBikeMesh, clock, clockEl, cloudMesh, cloudOvlPass, cloudU, cloudVeilMesh, cloudVeilU, composer, contrailMesh, depthCopy, drawMini, dust, dustMat, fallMat, falling, fillL, fitShadow, flashBeam, fmt, focus, getWibHour, gpuTimerBegin, gpuTimerEnd, grass, grassGeo, grassU, groundAt, gtao, gustAt, halton, heliBeamMesh, heliMesh, heliRotorMesh, hemi, jetGeo, jetLightGeo, loaderSet, moteMat, motes, ndc, ojolQueueMesh, ortho, pedMesh, persp, phaseEl, phaseOf, pklGlowMesh, placeRim, placeScrim, pm, project, ptrs, rain, rainMat, ray, renderCityShadow, renderDynShadow, renderSunShadow, renderer, resize, resolveHover, ribMesh, rimL, scene, sceneDepthTex, setCel, setOutline, setProj, shadowFrame, shadowFrameEnd, showTip, skyDome, smaa, sprayMesh, sscsPass, steamMesh, stepAQ, stepAirAndWater, stepBirds, stepFX, stepFlags, stepLivingCity, stepOutline, stepPeds, stepSnake, stepSweep, stepTraffic, stepTrain, stepWind, sun, taa, tick0, timeEl, tip, tipwrap, toXZ, toggleCel, toggleGray, umbMesh, unpin, updView, updateHUD, updateLabels, updatePhaseUI, updateSignals, updateSky, updateTreeLOD, viewH, volPass, wakeMesh, waterMat, windAt, windBase, worldBArch
+    $, AIR_HELIS, AIR_JETS, ANIME, AQ, AVIATION_MESHES, BEACON, CAM, CEL, CELESTIAL, CEL_PASS, CFG, CITY_SCHED, CLOUDS, CLOUD_P, CL_PTR, CN, D, DYN, ENV, FT, GPU, GRADE, GRASS_K, JIT, LAMP_CONES, LMAP, LMK_DETAIL, MOBILE, MODB, MODS, MOUSE, OVERVIEW_SKYLINE, PICK, PITCH, PROF, RAIN_CELLS, REAL_BLDG, REAL_JETS, REDUCED, REFL_HIDE, REV_Z, SA, SD, SH, SKY_UNI, STOPS, SW, SX0, SX1, SZ0, SZ1, TGROUPS, TILTS, TRAINS, TRAIN_MESHES, TREE_STATS, U, VMESH, VOL_ZREF, WATER_MESHES, WF, WIND, _cTmp, _cVolMul, _invVP, _tgtV, _v4, airJetMesh, animeWorld, aoCam, applyCamera, applyQ, bloom, boatMesh, boltMesh, celWorldGeo, cfdBikeMesh, clock, clockEl, cloudMesh, cloudOvlPass, cloudU, cloudVeilMesh, cloudVeilU, composer, contrailMesh, depthCopy, drawMini, dust, dustMat, fallMat, falling, fillL, fitShadow, flashBeam, fmt, focus, getWibHour, gpuTimerBegin, gpuTimerEnd, grass, grassGeo, grassU, groundAt, gtao, gustAt, halton, heliBeamMesh, heliMesh, heliRotorMesh, hemi, jetGeo, jetLightGeo, loaderSet, moteMat, motes, ndc, ojolQueueMesh, ortho, pedMesh, persp, phaseEl, phaseOf, pklGlowMesh, placeRim, placeScrim, pm, project, ptrs, rain, rainMat, ray, renderCityShadow, renderDynShadow, renderSunShadow, renderer, resize, resolveHover, ribMesh, rimL, scene, sceneDepthTex, setCel, setOutline, setProj, shadowFrame, shadowFrameEnd, showTip, skyDome, smaa, sprayMesh, sscsPass, steamMesh, stepAQ, stepAirAndWater, stepBirds, stepFX, stepFlags, stepLivingCity, stepOutline, stepPeds, stepSnake, stepSweep, stepTraffic, stepTrain, stepWind, sun, taa, tick0, timeEl, tip, tipwrap, toXZ, toggleCel, toggleGray, umbMesh, unpin, updView, updateHUD, updateLabels, updatePhaseUI, updateSignals, updateSky, updateTreeLOD, viewH, volPass, wakeMesh, waterMat, windAt, windBase, worldBArch
   } = ctx;
 const BENCH = window.__bench = { freeze: false, t: 0, cap: null };
 /* [WATER ENGINE 3.0] Single-pass zero-re-render optical water + time-of-day puddles:
@@ -73,19 +72,100 @@ function triggerCloudClickAt(sx, sy, isClickRelease) {
 }
 ctx.onCloudPointerDown = (sx, sy) => triggerCloudClickAt(sx, sy, false);
 ctx.onCloudClick = (sx, sy) => triggerCloudClickAt(sx, sy, true);
+const _origUpdateMatrixWorld = THREE.Object3D.prototype.updateMatrixWorld;
+function _frozenUpdateMatrixWorld(force) {
+  if (force) _origUpdateMatrixWorld.call(this, true);
+}
 function freezeStaticMatrices() {
-  const freezeObj = o => {
-    if (!o || o.userData?.dyn || o.userData?.isTreeLOD) return;
-    o.updateMatrixWorld(true);
-    o.matrixAutoUpdate = false;
+  /* Three.js scene.matrixAutoUpdate defaults to true -> every renderer.render() sets force=true
+     and cascades multiplyMatrices() across 6,000+ static meshes twice per frame! Freeze static subtrees
+     while propagating dynamic flags TOP-DOWN AND BOTTOM-UP so celestial orrery, skybox sun/moon,
+     streamed districts, aviation, traffic, and FX descendants stay 100% live every frame. */
+  scene.matrixAutoUpdate = false;
+  scene.updateMatrix();
+  scene.matrixWorld.copy(scene.matrix);
+  scene.matrixWorldNeedsUpdate = false;
+  const markDyn = o => { if (o) (o.userData ||= {}).dyn = true; };
+  markDyn(skyDome);
+  markDyn(CELESTIAL?.sunGroup);
+  markDyn(CELESTIAL?.moonGroup);
+  markDyn(CELESTIAL?.orrery?.root);
+  markDyn(sun);
+  markDyn(sun?.target);
+  markDyn(fillL);
+  markDyn(fillL?.target);
+  markDyn(rimL);
+  markDyn(rimL?.target);
+  markDyn(hemi);
+  markDyn(ctx.placeStreamer?.root);
+  markDyn(ctx.worldB?.root);
+  markDyn(ctx.celWorldGeo?.root);
+  markDyn(ctx.LAMP_CONE_GROUP);
+  markDyn(rain);
+  markDyn(contrailMesh);
+  markDyn(boltMesh);
+  markDyn(flashBeam);
+  markDyn(ribMesh);
+  markDyn(dust);
+  markDyn(motes);
+  markDyn(BEACON?.m);
+  markDyn(pedMesh);
+  markDyn(ctx.pedMesh);
+  markDyn(steamMesh);
+  markDyn(ctx.steamMesh);
+  markDyn(airJetMesh);
+  markDyn(heliMesh);
+  markDyn(heliRotorMesh);
+  markDyn(heliBeamMesh);
+  markDyn(boatMesh);
+  markDyn(wakeMesh);
+  markDyn(sprayMesh);
+  markDyn(cfdBikeMesh);
+  markDyn(ojolQueueMesh);
+  markDyn(pklGlowMesh);
+  markDyn(umbMesh);
+  if (Array.isArray(AVIATION_MESHES)) for (let i = 0; i < AVIATION_MESHES.length; i++) markDyn(AVIATION_MESHES[i]);
+  const tMs = TRAIN_MESHES || ctx.TRAIN_MESHES || TRAINS?.meshes || ctx.TRAINS?.meshes;
+  if (Array.isArray(tMs)) for (let i = 0; i < tMs.length; i++) markDyn(tMs[i]);
+  const canFreezeGroups = !!ctx.state.hydrationDone;
+  const walk = (o, parentDyn) => {
+    if (!o) return false;
+    const ownDyn = parentDyn || !!(
+      o.userData?.dyn || o.isLight || o.isCamera
+      || o === sun || o === sun?.target
+      || o === fillL || o === fillL?.target
+      || o === rimL || o === rimL?.target
+      || o === hemi
+      || o.name === 'ArchGeoAuditOverlay' || o.name === 'celWorldRoot' || o.name === 'worldBRoot'
+    );
+    let childDyn = false;
+    const ch = o.children;
+    for (let i = 0; i < ch.length; i++) {
+      if (walk(ch[i], ownDyn)) childDyn = true;
+    }
+    const isDyn = ownDyn || childDyn;
+    if (o !== scene) {
+      if (isDyn) {
+        o.matrixAutoUpdate = true;
+        o.matrixWorldAutoUpdate = true;
+        if (o.updateMatrixWorld === _frozenUpdateMatrixWorld) {
+          delete o.updateMatrixWorld;
+        }
+      } else {
+        if (o.matrixAutoUpdate || o.matrixWorldAutoUpdate || o.matrixWorldNeedsUpdate) {
+          _origUpdateMatrixWorld.call(o, true);
+          o.matrixAutoUpdate = false;
+          o.matrixWorldAutoUpdate = false;
+          o.matrixWorldNeedsUpdate = false;
+        }
+        if (ch.length === 0 || canFreezeGroups) {
+          o.updateMatrixWorld = _frozenUpdateMatrixWorld;
+        }
+      }
+    }
+    return isDyn;
   };
-  for (const m of REAL_BLDG) freezeObj(m);
-  for (const m of MODS) freezeObj(m);
-  for (const d of LMK_DETAIL) freezeObj(d.m);
-  for (const m of PICK) freezeObj(m);
-  scene.traverse(o => {
-    if (o.isMesh && o.userData?.staticFreeze && o.matrixAutoUpdate) freezeObj(o);
-  });
+  for (let i = 0; i < scene.children.length; i++) walk(scene.children[i], false);
 }
 ctx.freezeStaticMatrices = freezeStaticMatrices;
 function scheduleNext() {
@@ -106,13 +186,24 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', _pauseLoop);
 window.addEventListener('pageshow', _resumeLoop);
-let _lastInCelVis = null, _lastSchedH = -999, _lastSchedDay = -1, _lastSkyT = -1e9, _lastSkyH = -999, _lastSkyR = -1, _lastSkyL = null, _lastMiniX = 1e9, _lastMiniZ = 1e9;
+let _lastInCelVis = null, _inLod2Overview = false, _lastSchedH = -999, _lastSchedDay = -1, _lastSkyT = -1e9, _lastSkyH = -999, _lastSkyR = -1, _lastSkyL = null, _lastMiniX = 1e9, _lastMiniZ = 1e9;
+function applyOverviewSkylineVisibility(inCel, useLod2) {
+  _inLod2Overview = useLod2;
+  ctx.state._inLod2Overview = useLod2;
+  const showDetail = !inCel && !useLod2;
+  const showSky = !inCel && useLod2;
+  for (let i = 0; i < REAL_BLDG.length; i++) REAL_BLDG[i].visible = showDetail;
+  if (OVERVIEW_SKYLINE) {
+    for (let i = 0; i < OVERVIEW_SKYLINE.length; i++) OVERVIEW_SKYLINE[i].visible = showSky;
+  }
+  ctx.state._staticVisDirty = true;
+}
 function applyWorldModeVisibility(inCel, force = false) {
   if (!force && inCel === _lastInCelVis) return;
   _lastInCelVis = inCel;
-  ctx.state._staticVisDirty = true;
-  for (let i = 0; i < REAL_BLDG.length; i++) REAL_BLDG[i].visible = !inCel;
+  applyOverviewSkylineVisibility(inCel, !inCel && _inLod2Overview);
   ctx.placeStreamer?.setVisible(!inCel);
+  ctx.streetStreamer?.setVisible(!inCel);
   const vm = ctx.VMESH || {};
   for (const k in vm) vm[k].visible = !inCel;
   for (let i = 0; i < REAL_JETS.length; i++) REAL_JETS[i].visible = !inCel;
@@ -156,14 +247,16 @@ function tick(rafNow) {
     else if (window.__pause) window.__resume = () => { window.__pause = false; scheduleNext(); };
   }
 }
+let _lastVpW = 0, _lastVpH = 0;
 function tickBody(rafNow) {
   /* Display-Hz-aware Adaptive FPS Cap: hanya aktif saat display refresh nyata jauh di atas fpsCap (mis. 120Hz ProMotion -> 60fps, atau SwiftShader -> 30fps). Nol drop frame di 60Hz/75Hz! */
   const nowP = typeof rafNow === 'number' ? rafNow : performance.now();
   if (_lastRafT > 0) {
     const rd = nowP - _lastRafT;
-    if (rd > 3 && rd < 40 && _dispN < 24) {
-      _dispMs = _dispN === 0 ? rd : (_dispMs * 0.8 + rd * 0.2);
-      _dispN++;
+    /* Keep tracking after warm-up: moving the window between a 60 Hz and a 120 Hz display must re-arm the cap. */
+    if (rd > 3 && rd < 40) {
+      _dispMs = _dispN === 0 ? rd : (_dispMs * (_dispN < 24 ? 0.8 : 0.95) + rd * (_dispN < 24 ? 0.2 : 0.05));
+      if (_dispN < 24) _dispN++;
     }
   }
   _lastRafT = nowP;
@@ -181,6 +274,8 @@ function tickBody(rafNow) {
   if (PROF) ctx.state._pt = _tWork0;
   const dt = BENCH.freeze ? (clock.getDelta(), 0) : Math.min(0.05, clock.getDelta()), t = BENCH.freeze || BENCH.freezeT ? BENCH.t : clock.elapsedTime; ctx.state.frame++; /* freezeT: angin/air beku, kamera tetap berpegas seperti dipakai user */
   const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
+  if (_lastVpW && (vpW !== _lastVpW || vpH !== _lastVpH)) { _lastVpW = vpW; _lastVpH = vpH; ctx.scheduleResize(100); }
+  else if (!_lastVpW) { _lastVpW = vpW; _lastVpH = vpH; }
   const fullCel = CEL.cur > 0.99;
   U.uTime.value = t; ctx.state.simT += dt;
   if (ctx.state.PLAY) { ENV.hour = (ENV.hour + dt / 6) % 24; timeEl.value = ENV.hour; }
@@ -208,8 +303,10 @@ function tickBody(rafNow) {
     } else { CAM.projLin = CAM.goal.proj; CAM.cur.proj = CAM.goal.proj; CAM.vel.proj = 0; } }
   applyCamera();
   ctx.state.cam.updateMatrixWorld();
-  const skyDirty = !_lastSkyL || Math.abs(ENV.hour - _lastSkyH) > 0.004 || Math.abs((ENV.rainT || 0) - _lastSkyR) > 0.004 || (t - _lastSkyT) >= 0.10 || (ctx.state.frame % 6 === 0);
-  const L = skyDirty ? ((_lastSkyT = t, _lastSkyH = ENV.hour, _lastSkyR = ENV.rainT || 0, _lastSkyL = updateSky(dt).L)) : _lastSkyL;
+  const stormLive = ENV.wxMode === 3 || (ENV.stormT || 0) > 0.05 || (U.uFlash.value || 0) > 0.005 || (cloudU.uFlash2.value || 0) > 0.005;
+  const skyDirty = !_lastSkyL || stormLive || ctx.state.PLAY || Math.abs(ENV.hour - _lastSkyH) > 1e-5 || Math.abs((ENV.rainT || 0) - _lastSkyR) > 0.004 || (t - _lastSkyT) >= 0.10 || (ctx.state.frame % 6 === 0);
+  const skyDt = _lastSkyL ? Math.min(0.25, Math.max(dt, t - _lastSkyT)) : dt;
+  const L = skyDirty ? ((_lastSkyT = t, _lastSkyH = ENV.hour, _lastSkyR = ENV.rainT || 0, _lastSkyL = updateSky(skyDt).L)) : _lastSkyL;
   ctx.stepWindClock?.(dt, t, false);
   skyDome.position.copy(ctx.state.cam.position);
   const skyR = Math.max(500, ctx.state.cam.far * 0.86), orbDist = skyR * 0.92;
@@ -262,8 +359,8 @@ function tickBody(rafNow) {
     /* Use viewport-local ENV.camRain (plus explicit Rain/Storm modes) so a distant cloud cell 4 km away never forces 6 volumetric sub-passes at dry midday! */
     const localRain = Math.max(ENV.camRain || 0, ENV.wxMode >= 2 ? (ENV.rainT || 0) : 0);
     const rainVol = THREE.MathUtils.clamp(Math.max(localRain * 0.95, (ENV.stormT || 0) * 1.15), 0, 1.25);
-    const middayFade = 1 - THREE.MathUtils.smoothstep(sunY, 0.48, 0.62);
-    const vk = Math.max(day * Math.max(goldenK, 0.14 * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06) * middayFade), U.uNight.value * 0.44) * (1 - ENV.rainT * 0.30) * (1 - U.uCel.value);
+    const middayFade = 1 - THREE.MathUtils.smoothstep(sunY, 0.44, 0.54);
+    const vk = Math.max(day * Math.max(goldenK, 0.12 * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06) * middayFade), U.uNight.value * 0.44) * (1 - ENV.rainT * 0.30) * (1 - U.uCel.value);
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
     /* VolumetricPass TETAP aktif selama ada hujan/badai (bahkan di siang bolong!) agar 3D rain mist, road spray, & volumetric lamp halos menyala! */
     U.uVolOn.value = !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.02) ? 1 : 0;
@@ -321,9 +418,8 @@ function tickBody(rafNow) {
             if (U.uFlash.value > 0.02) U.uVolCol.value.add(_cTmp.setRGB(0.55, 0.72, 1.15).multiplyScalar(U.uFlash.value * 0.42));
             const fanK = (0.14 + 0.18 * lowK * horizK) * (1 + 0.45 * cv * (1 - cv) * 4) * (1 + 0.28 * clOp);
             CU.uFanCol.value.copy(U.uVolCol.value).multiplyScalar(fanK);
-            /* Matikan uGlow sudut layar di mode Ortho (tidak ada bola matahari di balik tepi layar ortho); sisakan khusus Perspektif! */
-            const isPerspG = THREE.MathUtils.smoothstep(CAM.cur.proj, 0.15, 0.65);
-            CU.uGlow.value = ((0.06 + 0.12 * lowK) * horizK * (1 - SA.pk * 0.85) * (1 - ENV.rainT * 0.6) + U.uNight.value * 0.10) * (1 - 0.55 * cv) * isPerspG;
+            /* Jaga konsistensi Ortho & Perspective: nol sun-corner glare berlebihan yang membakar pojok maket saat pagi/sore! */
+            CU.uGlow.value = 0;
             FU.uFanLen.value = THREE.MathUtils.lerp(0.085, 0.175, THREE.MathUtils.smoothstep(CAM.cur.zoom, 0.35, 1.35)) * (0.78 + 0.36 * lowK);
             FU.uClOp.value = clOp; FU.uFanN.value = GPU.tier === 0 || AQ.lvl >= 2 ? 12 : 16;
             const pxM = vpH * renderer.getPixelRatio() / Math.max(1, viewH(CAM.cur.zoom)), shK = day * (1 - ENV.rainT * 0.8);
@@ -338,12 +434,21 @@ function tickBody(rafNow) {
   // LOD berbasis ukuran piksel nyata (ppm = px/m) & culling jarak kontinu saat transisi perspektif
   const inCelPre = CEL.cur > 0.35;
   pm('vol'); if (!inCelPre) updateTreeLOD(); pm('treeLOD');
+  // Overview LOD2 Skyline cross-switch (zoom < 0.60 enter, > 0.66 exit -> full REAL_BLDG stays active down to mid-city zoom!)
+  if (OVERVIEW_SKYLINE && OVERVIEW_SKYLINE.length > 0 && !inCelPre) {
+    const wantLod2 = _inLod2Overview ? (z < 0.66) : (z < 0.60);
+    if (wantLod2 !== _inLod2Overview) {
+      applyOverviewSkylineVisibility(false, wantLod2);
+      SH.needStatic = true;
+    }
+  }
   /* Sinkronkan uCamXZ & uCullR buat smooth radial fade di shader -> NOL pop kotak 420m saat pan/zoom + pangkas draw calls! */
   U.uCamXZ.value.set(CAM.cur.x, CAM.cur.z);
   { const vh0 = viewH(z), asp0 = vpW / vpH, vr = Math.max(240, vh0 * 3.2), p2 = pProj * pProj, closeR = Math.max(70, vh0 * 1.35);
     const orthoR = Math.hypot(vh0 * asp0 * 0.56, vh0 / Math.sin(PITCH) * 0.56) + 240;
     /* ortho: tepi dalam fade (uCullR × 0,78 di shader) selalu di LUAR pojok layar -> tidak ada lingkaran detail fasad saat zoom out */
-    U.uCullR.value = THREE.MathUtils.lerp(orthoR * 1.06 + 40, vr + 160, p2);
+    const orthoCull = orthoR * 1.06 + 40;
+    U.uCullR.value = THREE.MathUtils.lerp(orthoCull, Math.max(orthoCull, vr + 160), p2);
     ctx.placeStreamer?.update(CAM.cur.x, CAM.cur.z, ppmNow, inCelPre, U.uCullR.value);
     if (window.__perfBadge) {
       const nowP = performance.now();
@@ -362,7 +467,9 @@ function tickBody(rafNow) {
       let anyShadowVisChanged = false;
       for (let i = 0; i < MODS.length; i++) { const m = MODS[i], d = m.userData; const dCam = Math.hypot(d.c[0] - CAM.cur.x, d.c[1] - CAM.cur.z);
         const hideInCel = inCelPre && d.bldgMod;
-        const maxR = THREE.MathUtils.lerp(orthoR + d.cell * 0.72, vr + d.cell * 0.78 + (d.cell > 500 ? vr * 0.7 : 0), p2);
+        const oMaxR = orthoR + d.cell * 0.72;
+        const pMaxR = Math.max(oMaxR, vr + d.cell * 0.78 + (d.cell > 500 ? vr * 0.7 : 0));
+        const maxR = THREE.MathUtils.lerp(oMaxR, pMaxR, p2);
         const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
         const prevVis = m.visible, prevCast = m.castShadow;
         const vis = !hideInCel && (prevVis ? (ppmNow > pMin * 0.88 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
@@ -436,7 +543,7 @@ function tickBody(rafNow) {
       ctx.stepTrain(sDt);
     }
   }
-  if (ctx.pedMesh) ctx.pedMesh.visible = !inCelPre && z > 0.88;
+  if (ctx.pedMesh) ctx.pedMesh.visible = z > 0.88;
   if (z > 0.85 && ctx.stepPeds) {
     const pedStep = AQ.cpuLvl >= 1 ? (1 / 18) : (1 / 25);
     _sim.pedAcc = Math.min(_sim.pedAcc + dt, pedStep * 2);
@@ -491,8 +598,8 @@ function tickBody(rafNow) {
     const advMul = effWindSpd <= 0 ? 0 : Math.min(0.46, 0.12 + Math.pow(windMul, 0.65) * 0.26);
     const shearForce = effWindSpd <= 0 ? 0 : Math.min(1.45, windMul * 1.15);
     const nightExp = THREE.MathUtils.clamp(Number.isFinite(P.nightExposure) ? P.nightExposure : 0.40, 0.30, 0.50);
-    cloudU.uClWOff.value.x += wCos * advMul * 0.36 * dt;
-    cloudU.uClWOff.value.z += wSin * advMul * 0.36 * dt;
+    cloudU.uClWOff.value.x += wCos * advMul * 0.88 * dt;
+    cloudU.uClWOff.value.z += wSin * advMul * 0.88 * dt;
     cloudU.uClWindV.value.set(wCos, wSin, shearForce);
     const pmInt = P.pointerMode === 'off' ? -1 : (P.pointerMode === 'pull' ? 0 : 1);
     cloudU.uClShapeP.value.set(P.density, P.edgeSoftness, Math.min(P.detailFolds, 1.45), P.turbulence);
@@ -535,7 +642,7 @@ function tickBody(rafNow) {
       /* Laju gerak awan mengikuti kurva angin diurnal Jakarta + variasi individu awan (halus, bertenaga saat badai!) */
       const gustMod = 1.0 + 0.06 * Math.sin(t * 0.14 + hero.ph);
       const heroSpd = effWindSpd <= 0 ? 0 : THREE.MathUtils.clamp(windMul * (hero.windVar || 1.0) * gustMod, 0.10, 1.65);
-      const driftV = heroSpd * 3.4;
+      const driftV = heroSpd * 7.2;
       hero.anchorX += vxDir * driftV * dt;
       hero.anchorZ += vzDir * driftV * dt;
       hero.age = (hero.age || 0) + dt;
@@ -638,7 +745,7 @@ function tickBody(rafNow) {
       const c = CLOUDS[i], hero = CLOUDS[c.fam];
       c.age = (c.age || 0) + dt;
       if (c.detached) {
-        const satSpd = effWindSpd <= 0 ? 0 : THREE.MathUtils.clamp(windMul * (c.windVar || 1.0), 0.12, 0.28) * 3.0;
+        const satSpd = effWindSpd <= 0 ? 0 : THREE.MathUtils.clamp(windMul * (c.windVar || 1.0), 0.12, 0.28) * 6.4;
         c.detX = (c.detX ?? c.x) + wCos * satSpd * dt;
         c.detZ = (c.detZ ?? c.z) + wSin * satSpd * dt;
         c.x = c.detX; c.z = c.detZ;
@@ -687,7 +794,7 @@ function tickBody(rafNow) {
     const h = ENV.hour;
     const todConv = THREE.MathUtils.smoothstep(h, 6.0, 14.5) * (1 - 0.28 * THREE.MathUtils.smoothstep(h, 18.5, 22.0));
     const todScale = 0.94 + 0.08 * todConv;
-    const scaleOver = P.scale != null ? THREE.MathUtils.clamp(+P.scale, 0.25, 0.40) : null;
+    const scaleOver = P.scale != null ? THREE.MathUtils.clamp(+P.scale, 0.25, 0.56) : null;
     const densMul = (Number.isFinite(P.density) ? P.density : 1.75) / 1.75;
     const edgeMul = (Number.isFinite(P.edgeSoftness) ? P.edgeSoftness : 1.50) / 1.50;
     const detMul  = Math.min(Number.isFinite(P.detailFolds) ? P.detailFolds : 1.15, 1.45) / 1.15;
@@ -702,26 +809,26 @@ function tickBody(rafNow) {
       c.rainW += (tgtR - c.rainW) * Math.min(1, dt * rainSpd);
       c.stormW += (tgtS - c.stormW) * Math.min(1, dt * (wxSpd * 0.90));
 
-      /* Adveksi noise internal terkompresi halus (terasa ditiup angin tanpa nge-blender!) */
-      const cAdv = effWindSpd <= 0 ? 0 : THREE.MathUtils.clamp(advMul * (c.windVar || 1.0), 0.10, 0.50);
-      const advRate = cAdv * 0.36;
+      /* Adveksi noise internal terkompresi halus (terasa ditiup angin hidup di 60 FPS tanpa nge-blender!) */
+      const cAdv = effWindSpd <= 0 ? 0 : THREE.MathUtils.clamp(advMul * (c.windVar || 1.0), 0.10, 0.55);
+      const advRate = cAdv * 0.88;
       c.wOffX = ((c.wOffX || 0) + wCos * advRate * dt) % 4000;
       c.wOffZ = ((c.wOffZ || 0) + wSin * advRate * dt) % 4000;
-      c.upY   = ((c.upY || 0) + 0.0085 * (0.75 + cAdv * 1.25 + c.stormW * 0.35) * dt) % 4000;
-      c.swayPh = ((c.swayPh || 0) + (0.075 + 0.055 * cAdv) * (c.swaySpd || 1.0) * dt) % 6283.185;
+      c.upY   = ((c.upY || 0) + 0.024 * (0.75 + cAdv * 1.25 + c.stormW * 0.45) * dt) % 4000;
+      c.swayPh = ((c.swayPh || 0) + (0.16 + 0.12 * cAdv) * (c.swaySpd || 1.0) * dt) % 6283.185;
 
       const breathe = 0.96 + 0.06 * Math.sin(t / c.per * 6.283 + c.ph);
-      const clearScale = THREE.MathUtils.clamp((scaleOver ?? (c.scaleBase || 0.32)) * todScale * breathe, 0.25, 0.40);
+      const clearScale = THREE.MathUtils.clamp((scaleOver ?? (c.scaleBase || 0.38)) * todScale * breathe, 0.28, 0.54);
       const sFr = (c.seed * 1.73) % 1;
-      const rainScale = THREE.MathUtils.clamp(clearScale * (1.0 + (0.14 + 0.06 * sFr) * THREE.MathUtils.smoothstep(c.rainW, 0.0, 0.90)), 0.26, 0.46);
-      /* Badai Cumulonimbus: MEMBESAR & menjulang gagah (0.35..0.48), BUKAN menyusut ke 0.20..0.32! */
-      const stormScale = THREE.MathUtils.clamp(clearScale * (1.24 + 0.10 * sFr), 0.35, 0.48);
+      const rainScale = THREE.MathUtils.clamp(clearScale * (1.0 + (0.12 + 0.06 * sFr) * THREE.MathUtils.smoothstep(c.rainW, 0.0, 0.90)), 0.30, 0.58);
+      /* Badai Cumulonimbus: MEMBESAR & menjulang gagah (0.38..0.62), BUKAN menyusut! */
+      const stormScale = THREE.MathUtils.clamp(clearScale * (1.20 + 0.08 * sFr), 0.38, 0.62);
       const stBlend = THREE.MathUtils.smoothstep(c.stormW, 0.0, 0.90);
       const tgtScale = THREE.MathUtils.lerp(rainScale, stormScale, stBlend);
       const omega = (ENV.wxMode === 1 ? 0.56 : 0.42) * stagger;
       const accS = omega * omega * (tgtScale - c.curScale) - 2.0 * omega * 0.98 * c.velScale;
       c.velScale += accS * dt;
-      c.curScale = THREE.MathUtils.clamp(c.curScale + c.velScale * dt, 0.24, 0.50);
+      c.curScale = THREE.MathUtils.clamp(c.curScale + c.velScale * dt, 0.26, 0.64);
 
       c.rad = (scaleOver ?? c.scaleBase) * 560;
       c.effR = c.curScale * 560;
@@ -750,9 +857,10 @@ function tickBody(rafNow) {
       const baseDensTgt = THREE.MathUtils.clamp(c.densTarget || 1.78, 1.55, 2.08);
       const matureDens = THREE.MathUtils.lerp(baseDensTgt, Math.max(2.05, baseDensTgt * 1.24), stBlend);
 
-      /* Safety soft boundary + kurva evaporasi -> NOL awan terpotong mendadak di pojokan maupun tengah langit! */
+      /* Safety soft boundary scaled to cloud radius -> awan menguap halus SEBELUM keluar tepi diorama di Ortho & Perspective! */
       const dE = Math.min(c.x - SX0, SX1 - c.x, c.z - SZ0, SZ1 - c.z);
-      const edgeVis = THREE.MathUtils.smoothstep(dE, 65, 195);
+      const eMin = Math.max(85, c.effR * 0.45);
+      const edgeVis = THREE.MathUtils.smoothstep(dE, eMin, eMin + Math.max(150, c.effR * 0.72));
       const fA = Math.min(edgeVis, evAlpha) * spawnAlpha;
       c.alpha += (fA - c.alpha) * Math.min(1, dt * (fA > c.alpha ? 2.0 : 2.6));
       if (evK >= 0.995 && c.alpha < 0.012) c.alpha = 0;
@@ -781,20 +889,32 @@ function tickBody(rafNow) {
       cloudU.uClExtra.value[i].set(c.curFlat, c.swayVar || 1.0, c.swayFreq || 1.0, c.stormSeed || c.seed);
     }
   }
-  /* Tetap 100% solid di 500 m, 200 m, DAN 100 m zoom (hanya memudar halus saat masuk street-level <= 50 m!) */
-  cloudU.uOpacity.value = 1 - THREE.MathUtils.smoothstep(z, 1.65, 2.75);
+  /* Tetap solid di overview/mid-city, dan bertahan lebih jauh saat mode Perspektif agar langit hidup tetap terlihat! */
+  cloudU.uOpacity.value = THREE.MathUtils.lerp(
+    1 - THREE.MathUtils.smoothstep(z, 1.65, 2.75),
+    1 - THREE.MathUtils.smoothstep(z, 2.05, 3.30),
+    pProj
+  );
   { const A = cloudVeilU.uVeilAdv.value, dtV = Math.min(0.1, dt || 0), P = CLOUD_P;
     const cSpd = Math.max(0.05, P.cirrusSpeed ?? 1.0);
     /* Cirrus ikut akselerasi halus dari angin diurnal (0.78x subuh tenang -> 1.65x siang/badai!) */
     const cirWindK = 0.72 + Math.min(1.05, (cloudU.uClWindV.value.z || 0.24) * 0.82);
-    const vSpd = 1.65 * cSpd * cirWindK;
-    A.x = (A.x - 0.92 * vSpd * dtV) % 80000; A.y = (A.y + 0.39 * vSpd * dtV) % 80000;
+    const vSpd = 2.60 * cSpd * cirWindK;
+    const wVec = U.uWind.value;
+    const wAng = Math.atan2(wVec.y || 0.39, wVec.x || -0.92) + 0.21;
+    A.x = (A.x + Math.cos(wAng) * vSpd * dtV) % 80000; A.y = (A.y + Math.sin(wAng) * vSpd * dtV) % 80000;
     const hV = ENV.hour;
-    const goldRise = THREE.MathUtils.smoothstep(hV, 15.5, 17.0) * (1 - THREE.MathUtils.smoothstep(hV, 18.8, 20.0));
-    cloudVeilU.uVeilDiurnal.value = THREE.MathUtils.clamp(1.0 + goldRise * 0.22 - U.uNight.value * 0.10, 0.78, 1.25);
+    const mornRise = THREE.MathUtils.smoothstep(hV, 5.8, 7.0) * (1 - THREE.MathUtils.smoothstep(hV, 8.6, 10.0));
+    const goldRise = THREE.MathUtils.smoothstep(hV, 15.2, 16.6) * (1 - THREE.MathUtils.smoothstep(hV, 18.4, 19.6));
+    cloudVeilU.uVeilDiurnal.value = THREE.MathUtils.clamp(1.0 + mornRise * 0.18 + goldRise * 0.24 - U.uNight.value * 0.10, 0.78, 1.28);
     cloudVeilU.uCirP1.value.set(Math.max(0, P.cirrusOpacity ?? 0.92), Math.max(0.1, P.cirrusDensity ?? 1.0), Math.max(0.3, P.cirrusLength ?? 1.0), cSpd);
     cloudVeilU.uCirP2.value.set(Math.max(0.1, P.cirrusCycle ?? 1.0), Math.max(0, P.cirrusCurl ?? 0.85), Math.max(0, P.cirrusHalo ?? 0.90), 0); }
-  cloudVeilU.uVeilK.value = (1 - THREE.MathUtils.smoothstep(z, 0.92, 1.65)) * Math.max(0.55, 1 - ENV.rainT * 0.28 - ENV.stormT * 0.38) * Math.max(0, CLOUD_P.cirrusOpacity ?? 0.92);
+  const cirZoomK = THREE.MathUtils.lerp(
+    1 - THREE.MathUtils.smoothstep(z, 0.98, 1.75),
+    1 - THREE.MathUtils.smoothstep(z, 1.45, 2.55),
+    pProj
+  );
+  cloudVeilU.uVeilK.value = cirZoomK * Math.max(0.58, 1 - ENV.rainT * 0.26 - ENV.stormT * 0.36) * Math.max(0, CLOUD_P.cirrusOpacity ?? 0.92);
   cloudMesh.visible = cloudU.uOpacity.value > 0.004;
   cloudVeilMesh.visible = cloudVeilU.uVeilK.value > 0.02;
   if (ctx.steamMesh) ctx.steamMesh.visible = false;
@@ -858,13 +978,15 @@ function tickBody(rafNow) {
   {
     const inCel = CEL.cur > 0.35;
     applyWorldModeVisibility(inCel, false);
+    if (ctx.LAMP_CONE_GROUP) ctx.LAMP_CONE_GROUP.visible = !inCel && z >= 1.15 && (ENV.hour >= 17.50 || ENV.hour <= 6.05);
     if (window.__brandSigns) window.__brandSigns.visible = !inCel && ppmNow > 0.58;
-    if (ctx.pedMesh) ctx.pedMesh.visible = !inCel && z > 0.88;
+    if (ctx.pedMesh) ctx.pedMesh.visible = z > 0.88;
     const tMs = ctx.TRAIN_MESHES || ctx.TRAINS?.meshes || [];
     for (let i = 0; i < tMs.length; i++) tMs[i].visible = !inCel && tMs[i].count > 0;
     cloudMesh.visible = !inCel && cloudU.uOpacity.value > 0.004;
     cloudVeilMesh.visible = !inCel && cloudVeilU.uVeilK.value > 0.02;
     cloudOvlPass.enabled = cloudMesh.visible || cloudVeilMesh.visible || contrailMesh.visible || rain.visible || boltMesh.visible || flashBeam.visible;
+    if (!cloudOvlPass.enabled && GRADE?.uniforms?.uFuseCloud) GRADE.uniforms.uFuseCloud.value = 0;
     if (ctx.steamMesh) ctx.steamMesh.visible = !inCel && U.uSteam.value > 0.015;
     const wbArchSt = worldBArch.update({ active: inCel, z, camX: CAM.cur.x, camZ: CAM.cur.z });
     const wbCelSt = celWorldGeo.update({ active: inCel, dt, t, z, camX: CAM.cur.x, camZ: CAM.cur.z, camYaw: CAM.cur.yaw });
@@ -888,14 +1010,22 @@ function tickBody(rafNow) {
     }
   }
   /* Fit shadow cascade + whole-city bake + static/dynamic cache AFTER all LOD/visibility/sim updates and BEFORE TAA Halton jitter! */
+  if (!ctx.state.__warming && ctx.ensureDistrictLandmarks && (ctx.state.frame & 15) === 0) {
+    ctx.ensureDistrictLandmarks(CAM.cur.x, CAM.cur.z);
+  }
   if (!ctx.state.__warming && ctx.mobileBldgStreamer) {
     ctx.mobileBldgStreamer.update(CAM.cur.x, CAM.cur.z, CAM.cur.zoom, ctx.state.frame);
+  }
+  if (!ctx.state.__warming && ctx.streetStreamer) {
+    ctx.streetStreamer.update(CAM.cur.x, CAM.cur.z, CAM.cur.zoom, ctx.state.frame);
   }
   if (!ctx.state.__warming && ctx.tileStream?.pendingCount) {
     const _pumpBudget = AQ.cpuLvl >= 2 ? 0.8 : AQ.cpuLvl >= 1 ? 1.4 : 2.0;
     const _pumped = ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, _pumpBudget);
     if (_pumped > 0) ctx.shadowRegistry?.syncNewRealBldg?.();
   }
+  if (!ctx.state.hydrationDone) ctx.giantSplitter?.run(); // async boot tasks add meshes between frames: split them before their first upload
+  ctx.coldStore?.update(ctx.state.frame);
   fitShadow(L);
   renderCityShadow(L, !!SH.needStatic);
   shadowFrame();
@@ -905,7 +1035,7 @@ function tickBody(rafNow) {
       SL.updateMatrixWorld(); SL.target.updateMatrixWorld(); SL.shadow.updateMatrices(SL);
       U.uShadowTex.value = SL.shadow.map.texture; U.uShadowMat.value.copy(SL.shadow.matrix);
       U.uShadowTexel.value = 1 / Math.max(1024, CFG.shadow);
-      U.uShadowNrmBias.value = Math.min(1.1, Math.max(0.18, (SH.SA / Math.max(1024, CFG.shadow)) * 0.75));
+      U.uShadowNrmBias.value = Math.min(0.72, Math.max(0.14, (SH.SA / Math.max(1024, CFG.shadow)) * 0.55));
     } }
   pm('shadowfit');
   // [INTERACTIVE TILT-SHIFT v17 — RESTORED FULL f1fbb85 OPTICS + LIVE HOVER & 3D CLICK-TO-FOCUS!]
@@ -984,7 +1114,9 @@ function tickBody(rafNow) {
       const pAnim = Math.abs(CAM.projLin - CAM.goal.proj) > 1e-4;
       const rot = Math.abs(CAM.cur.yaw - JIT.yaw) > 2e-4, panMov = (ctx.state.cam === persp || U.uVolOn.value > 0.5) && (Math.abs(CAM.vel.x) > 0.6 || Math.abs(CAM.vel.z) > 0.6);
       const zVelK = rot || pAnim ? 0 : THREE.MathUtils.clamp(Math.abs(CAM.vel.lz) * 16.0, 0, 1);
-      taa.res.uniforms.tDepth.value = sceneDepthTex; taa.res.uniforms.uDepthOn.value = BENCH.noDepth ? 0 : 1;
+      /* In non-rotating orthographic view, reprojection is depth-independent affine -> skip 5-tap full-res Float depth fetch (-6.5M reads/frame!) */
+      const needTaaDepth = !BENCH.noDepth && (!ctx.state.cam.isOrthographicCamera || rot || pAnim);
+      taa.res.uniforms.tDepth.value = sceneDepthTex; taa.res.uniforms.uDepthOn.value = needTaaDepth ? 1 : 0;
       taa.res.uniforms.uZoomVel.value = zVelK;
       taa.res.uniforms.uA.value = pAnim ? 0.62 : rot ? 0.2 : panMov ? 0.14 : 0.085;
       taa.out.uniforms.uK.value = 0.0; JIT.yaw = CAM.cur.yaw; JIT.vpPrev.copy(JIT.vp); JIT.had = true;
@@ -1014,7 +1146,7 @@ function tickBody(rafNow) {
       sscsPass.uniforms.uCamWorld.value.copy(ctx.state.cam.matrixWorld);
     }
     if (U.uVolOn.value >= 0.5) {
-      volPass.rayMat.uniforms.uInvProj.value.copy(ctx.state.cam.projectionMatrixInverse);
+      volPass.rayMat.uniforms.uInvProj.value.copy((JIT.on && !CFG.fastMobile && JIT.invProjClean) ? JIT.invProjClean : ctx.state.cam.projectionMatrixInverse);
       volPass.rayMat.uniforms.uCamWorld.value.copy(ctx.state.cam.matrixWorld);
       volPass.rayMat.uniforms.uCamPos.value.copy(ctx.state.cam.position);
       volPass.rayMat.uniforms.uIsOrtho.value = ctx.state.cam.isOrthographicCamera ? 1 : 0;
@@ -1022,6 +1154,7 @@ function tickBody(rafNow) {
     GRADE.uniforms.uInvProj.value.copy(ctx.state.cam.projectionMatrixInverse); GRADE.uniforms.uCamWorldG.value.copy(ctx.state.cam.matrixWorld); /* [ATMOS v3] heat haze dunia */
     if (gtao) {
       gtao.enabled = gtaoActive;
+      gtao.syncActiveMemory?.(gtaoActive);
       if (gtao.enabled) {
         const aoRad = THREE.MathUtils.clamp(viewH(z) * 0.028, 2.6, 12.5);
         gtao.gtaoMaterial.uniforms.radius.value = aoRad;
@@ -1054,247 +1187,13 @@ const __fl0 = performance.now();
 ctx.state.__warming = false; let __liveF = 0;
 loaderSet('Menyiapkan pencahayaan, atmosfer & bayangan…', 0.94); await tick0();
 if (/gray/.test(location.search)) toggleGray(true);
-/* Architectural Inspection Modes (`?archDebug=clay|wire|mat|xray|normals|section|audit`
-   or `window.__setArchDebugMode(mode, opts)`):
-   Zero-cost during normal play; provides clay, CAD wireframe, flat material, additive X-ray overlap
-   heatmap, back-face/ground-gap normals, dynamic section-cut plane, and 3D geoAudit defect overlays. */
-const _disposeAuditOverlay = () => {
-  const grp = ctx.state._archAuditGroup;
-  if (!grp) return;
-  scene.remove(grp);
-  grp.traverse(o => {
-    if (o.geometry) o.geometry.dispose();
-    if (o.material) {
-      if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
-      else o.material.dispose();
-    }
-  });
-  ctx.state._archAuditGroup = null;
-};
-
-const _makeWorldPosDebugMat = (opts, fragBody, cacheKey) => {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 1.0, metalness: 0.0, fog: false, ...opts });
-  mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDbgWPos;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec4 _dbgWp = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          _dbgWp = instanceMatrix * _dbgWp;
-        #endif
-        vDbgWPos = (modelMatrix * _dbgWp).xyz;`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDbgWPos;')
-      .replace('#include <dithering_fragment>', `${fragBody}\n#include <dithering_fragment>`);
-  };
-  mat.customProgramCacheKey = () => cacheKey;
-  return mat;
-};
-
-window.__runGeoAudit = (bounds = null) => {
-  if (!ctx._geoAudit) return { ok: true, enabled: false, partCount: 0, defectCount: 0, byCode: {}, defects: [] };
-  const res = runGeoAudit(ctx._geoAudit, { bounds, exclusions: ctx.CUSTOM_STERILE_RECTS || [] });
-  return {
-    ok: res.ok,
-    enabled: ctx._geoAudit.enabled,
-    partCount: res.partCount,
-    defectCount: res.defectCount,
-    byCode: res.byCode,
-    defects: res.defects.map(d => ({
-      code: d.code,
-      severity: d.severity,
-      partId: d.partId,
-      otherPartId: d.otherPartId || null,
-      fid: d.fid,
-      role: d.role,
-      pos: d.pos,
-      metric: d.metric || null,
-      message: d.message,
-      box: d.box ? [d.box.min.x, d.box.min.y, d.box.min.z, d.box.max.x, d.box.max.y, d.box.max.z] : null,
-    })),
-  };
-};
-
-window.__setArchDebugMode = (mode = 'lit', opts = null) => {
-  const m = String(mode || 'lit').toLowerCase();
-  if (ctx.state._archDebugMat) { ctx.state._archDebugMat.dispose(); ctx.state._archDebugMat = null; }
-  _disposeAuditOverlay();
-  if (ctx.state._archSavedClipPlanes !== undefined) {
-    renderer.clippingPlanes = ctx.state._archSavedClipPlanes;
-    ctx.state._archSavedClipPlanes = undefined;
-  }
-  if (ctx.state._archMatSaved) {
-    const sv = ctx.state._archMatSaved;
-    sun.intensity = sv.sun; hemi.intensity = sv.hemi; fillL.intensity = sv.fill; rimL.intensity = sv.rim;
-    if (bloom) bloom.enabled = sv.bloom;
-    ctx.state._archMatSaved = null;
-  }
-  if (ctx.state._archHiddenObjs) {
-    for (const [obj, vis] of ctx.state._archHiddenObjs) obj.visible = vis;
-    ctx.state._archHiddenObjs = null;
-  }
-  const hidden = [];
-  const hideOne = o => { if (o && o.visible) { hidden.push([o, o.visible]); o.visible = false; } };
-  const needsSkyHide = m === 'xray' || m === 'normals' || m === 'section';
-  if (needsSkyHide) {
-    hideOne(skyDome);
-    if (CELESTIAL?.sunGroup) hideOne(CELESTIAL.sunGroup);
-    if (CELESTIAL?.moonGroup) hideOne(CELESTIAL.moonGroup);
-  }
-  if (opts && opts.hideTrees && m !== 'lit') {
-    if (Array.isArray(TGROUPS)) for (const tg of TGROUPS) hideOne(tg);
-    if (grass) hideOne(grass);
-    scene.traverse(o => {
-      if (!o || !o.visible || !o.isMesh) return;
-      if (o.userData?.isTreeLOD || o.userData?.isShrub) hideOne(o);
-    });
-  }
-  if (hidden.length) ctx.state._archHiddenObjs = hidden;
-
-  if (m === 'clay') {
-    /* FrontSide is mandatory so the sky dome's front hemisphere (between ortho cam & city) stays back-face culled! */
-    ctx.state._archDebugMat = new THREE.MeshStandardMaterial({ color: 0xd8d3c9, roughness: 0.88, metalness: 0.02, side: THREE.FrontSide });
-  } else if (m === 'wireframe' || m === 'wire') {
-    /* Pure GPU Architectural CAD Edge/Wireframe Material (FrontSide so sky dome stays culled, fog: false, zero CPU array reads!) */
-    const wm = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 1.0, metalness: 0.0, side: THREE.FrontSide, fog: false });
-    wm.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `
-        {
-          vec3 _dx = dFdx(vViewPosition);
-          vec3 _dy = dFdy(vViewPosition);
-          vec3 _fn = normalize(cross(_dx, _dy) + vec3(1e-6));
-          float _nE = length(dFdx(_fn)) + length(dFdy(_fn));
-          float _px = max(0.02, length(_dx.xy) + length(_dy.xy));
-          float _zE = (abs(dFdx(vViewPosition.z)) + abs(dFdy(vViewPosition.z))) / _px;
-          float _ink = clamp(max(smoothstep(0.08, 0.30, _nE), smoothstep(0.75, 1.95, _zE) * 0.90), 0.0, 1.0);
-          float _sh = 0.80 + 0.16 * clamp(abs(_fn.z), 0.0, 1.0);
-          vec3 _paper = vec3(0.86, 0.90, 0.94) * _sh;
-          vec3 _line  = vec3(0.03, 0.08, 0.16);
-          gl_FragColor = vec4(mix(_paper, _line, _ink), 1.0);
-        }
-        #include <dithering_fragment>`);
-    };
-    wm.customProgramCacheKey = () => 'archDebugCadWire_v3';
-    ctx.state._archDebugMat = wm;
-  } else if (m === 'mat' || m === 'material') {
-    ctx.state._archMatSaved = { sun: sun.intensity, hemi: hemi.intensity, fill: fillL.intensity, rim: rimL.intensity, bloom: bloom ? bloom.enabled : false };
-    sun.intensity = 0.65; hemi.intensity = 2.10; fillL.intensity = 0.90; rimL.intensity = 0.25;
-    if (bloom) bloom.enabled = false;
-  } else if (m === 'xray') {
-    /* Additive overlap/overdraw heatmap: stacked or intersecting volumes spike bright orange/white! */
-    ctx.state._archDebugMat = _makeWorldPosDebugMat(
-      { side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending },
-      `{
-        vec3 _fn = normalize(cross(dFdx(vDbgWPos), dFdy(vDbgWPos)) + vec3(1e-7));
-        float _rim = 0.45 + 0.55 * abs(_fn.y);
-        gl_FragColor = vec4(vec3(0.14, 0.045, 0.015) * _rim, 1.0);
-      }`,
-      'archDebugXray_v1'
-    );
-  } else if (m === 'normals') {
-    /* Back-face & ground-gap detector: exposed back-faces glow hot magenta; 0.02..0.24m band highlights cyan! */
-    ctx.state._archDebugMat = _makeWorldPosDebugMat(
-      { side: THREE.DoubleSide },
-      `{
-        vec3 _wn = normalize(cross(dFdx(vDbgWPos), dFdy(vDbgWPos)) + vec3(1e-7));
-        vec3 _col = gl_FrontFacing ? (_wn * 0.5 + 0.5) : vec3(1.0, 0.0, 1.0);
-        float _gBand = step(0.02, vDbgWPos.y) * (1.0 - step(0.24, vDbgWPos.y));
-        _col = mix(_col, vec3(0.0, 0.95, 1.0), _gBand * 0.65);
-        gl_FragColor = vec4(_col, 1.0);
-      }`,
-      'archDebugNormals_v1'
-    );
-  } else if (m === 'section') {
-    /* Architectural section-cut plane (horizontal plan cut by default, or axis='x'|'z' vertical section). */
-    const axis = String(opts?.axis || 'y').toLowerCase();
-    const pos = Number.isFinite(opts?.pos) ? opts.pos : (Number.isFinite(opts?.yCut) ? opts.yCut : 10.0);
-    const sign = opts?.flip ? 1 : -1;
-    const plane = axis === 'x'
-      ? new THREE.Plane(new THREE.Vector3(sign, 0, 0), -sign * pos)
-      : axis === 'z'
-        ? new THREE.Plane(new THREE.Vector3(0, 0, sign), -sign * pos)
-        : new THREE.Plane(new THREE.Vector3(0, sign, 0), -sign * pos);
-    ctx.state._archSavedClipPlanes = renderer.clippingPlanes ? renderer.clippingPlanes.slice() : [];
-    renderer.clippingPlanes = [...ctx.state._archSavedClipPlanes, plane];
-    ctx.state._archDebugMat = _makeWorldPosDebugMat(
-      { side: THREE.DoubleSide },
-      `{
-        vec3 _wn = normalize(cross(dFdx(vDbgWPos), dFdy(vDbgWPos)) + vec3(1e-7));
-        float _l = 0.55 + 0.45 * clamp(dot(_wn, normalize(vec3(0.45, 0.82, 0.35))), -0.2, 1.0);
-        vec3 _col = gl_FrontFacing ? vec3(0.84, 0.82, 0.78) * _l : vec3(0.88, 0.20, 0.14);
-        gl_FragColor = vec4(_col, 1.0);
-      }`,
-      'archDebugSection_v1'
-    );
-  } else if (m === 'audit') {
-    /* 3D Defect Overlay Pins from pre-merge Layer-1 GeoAudit (color-coded unlit wire boxes over dimmed flat scene). */
-    ctx.state._archMatSaved = { sun: sun.intensity, hemi: hemi.intensity, fill: fillL.intensity, rim: rimL.intensity, bloom: bloom ? bloom.enabled : false };
-    sun.intensity = 0.35; hemi.intensity = 1.15; fillL.intensity = 0.45; rimL.intensity = 0.10;
-    if (bloom) bloom.enabled = false;
-    const report = opts?.report || (ctx._geoAudit ? runGeoAudit(ctx._geoAudit, { bounds: opts?.bounds, exclusions: ctx.CUSTOM_STERILE_RECTS || [] }) : null);
-    const defects = report?.defects || [];
-    const grp = new THREE.Group();
-    grp.name = 'ArchGeoAuditOverlay';
-    grp.renderOrder = 9990;
-    const colorOf = (code) => {
-      if (code === 'COPLANAR_ZFIGHT' || code === 'INSUFFICIENT_GLASS_RECESS') return 0xff00ff;
-      if (code === 'ILLEGAL_OVERLAP' || code === 'EXCLUSION_VIOLATION') return 0xffdd00;
-      if (code === 'DISCONNECTED_BRIDGE_END') return 0x00eeff;
-      return 0xff2233;
-    };
-    for (let i = 0; i < Math.min(defects.length, 400); i++) {
-      const d = defects[i];
-      const b = d.box instanceof THREE.Box3
-        ? d.box
-        : Array.isArray(d.box) && d.box.length === 6
-          ? new THREE.Box3(new THREE.Vector3(d.box[0], d.box[1], d.box[2]), new THREE.Vector3(d.box[3], d.box[4], d.box[5]))
-          : new THREE.Box3(
-              new THREE.Vector3((d.pos?.[0] ?? 0) - 0.8, (d.pos?.[1] ?? 0) - 0.8, (d.pos?.[2] ?? 0) - 0.8),
-              new THREE.Vector3((d.pos?.[0] ?? 0) + 0.8, (d.pos?.[1] ?? 0) + 0.8, (d.pos?.[2] ?? 0) + 0.8),
-            );
-      const sz = new THREE.Vector3();
-      const ct = new THREE.Vector3();
-      b.getSize(sz); b.getCenter(ct);
-      const tmpBox = new THREE.BoxGeometry(Math.max(0.6, sz.x), Math.max(0.6, sz.y), Math.max(0.6, sz.z));
-      const wg = new THREE.EdgesGeometry(tmpBox);
-      tmpBox.dispose();
-      const wm = new THREE.LineBasicMaterial({ color: colorOf(d.code), depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 });
-      const lines = new THREE.LineSegments(wg, wm);
-      lines.position.copy(ct);
-      lines.renderOrder = 9991;
-      grp.add(lines);
-    }
-    scene.add(grp);
-    ctx.state._archAuditGroup = grp;
-  }
-  ctx.state.needRender = true;
-};
-
-window.__inspectTarget = (cx, cz, radius = 90, view = 'plan', opts = {}) => {
-  const r = Math.max(15, Number(radius) || 90);
-  const v = String(view || 'plan').toLowerCase();
-  const baseZ = THREE.MathUtils.clamp(620 / r, 0.8, 12.0);
-  const presets = {
-    plan:        [cx, cz, baseZ * 0.95, 0.0, 0],
-    obliquene:   [cx, cz, baseZ * 1.15, Math.PI * 0.25, 0],
-    obliquesw:   [cx, cz, baseZ * 1.15, Math.PI * 1.25, 0],
-    grazingn:    [cx, cz, baseZ * 1.65, 0.0, 1],
-    grazinge:    [cx, cz, baseZ * 1.65, Math.PI * 0.5, 1],
-    grazings:    [cx, cz, baseZ * 1.65, Math.PI, 1],
-    grazingw:    [cx, cz, baseZ * 1.65, Math.PI * 1.5, 1],
-    courtyardup: [cx, cz, Math.max(5.5, baseZ * 2.2), Math.PI * 0.25, 1],
-  };
-  const [tx, tz, zoom, yaw, proj] = presets[v] || presets.plan;
-  if (typeof window.__jaksimJump === 'function') {
-    window.__jaksimJump(tx, tz, zoom, yaw, proj, opts.hour ?? null);
-  }
-  if (opts.mode) {
-    window.__setArchDebugMode(opts.mode, opts);
-  }
-  ctx.state.needRender = true;
-  return { view: v, cx: tx, cz: tz, zoom: +zoom.toFixed(2), yaw: +yaw.toFixed(3), proj, mode: opts.mode || null };
-};
-
+/* Lazy Architectural Inspection Modes (`?archDebug=clay|wire|mat|xray|normals|section|audit`
+   or `window.__setArchDebugMode(mode, opts)`): zero code parsed on normal boot. */
+let _archDbgModPromise = null;
+const _loadArchDbg = () => (_archDbgModPromise || (_archDbgModPromise = import('../ui/arch-debug-tools.js')));
+window.__runGeoAudit = (bounds = null) => _loadArchDbg().then(m => m.runArchGeoAudit(ctx, bounds));
+window.__setArchDebugMode = (mode = 'lit', opts = null) => _loadArchDbg().then(m => m.setArchDebugMode(ctx, mode, opts));
+window.__inspectTarget = (cx, cz, radius = 90, view = 'plan', opts = {}) => _loadArchDbg().then(m => m.inspectArchTarget(ctx, cx, cz, radius, view, opts));
 window.__jaksimInspect = window.__setArchDebugMode;
 {
   const _qs = new URLSearchParams(location.search);
@@ -1319,19 +1218,124 @@ window.__jaksimInspect = window.__setArchDebugMode;
   }
 }
 resize(); updateSky(1); applyCamera(); updView(); fitShadow(sun.userData.dir); placeRim(); updateTreeLOD(true);
+/* Lock the initial Monas boot viewport permanently revealed so Stage-1 ColdStore packs NEVER double-animate the starting area! */
+{ const _bootR = Math.max(920, viewH(CAM.cur.zoom) * Math.max(1, Math.max(1, innerWidth) / Math.max(1, innerHeight)) * 0.85 + 360);
+  ctx.buildField?.lockRevealedRadius(CAM.cur.x, CAM.cur.z, _bootR); }
 freezeStaticMatrices();
 const __prepMs = Math.round(performance.now() - __fl0);
 /* [FAST COLD-BOOT] Pre-kompilasi HANYA material yang aktif di tampilan awal (tidak memaksa 400+ mesh tersembunyi/rain/LOD jauh),
    lalu beri 1 frame compositor breath agar ANGLE/Metal tidak pernah memblokir main thread! */
 const __wt0 = performance.now();
+let __preCompiled = 0;
 try {
-  // On mobileLite, skip upfront compileAsync burst to prevent iOS WebKit / ANGLE Metal shader compiler RAM spike (+180-250 MB)!
-  if (!CFG.mobileLite) {
-    if (renderer.compileAsync) {
-      await Promise.race([renderer.compileAsync(scene, ortho), new Promise(r => setTimeout(r, 200))]);
-    } else {
-      renderer.compile(scene, ortho);
+  /* The first frame used to block the page for seconds (measured 1.2 to 21 s) while the driver linked every program it
+     needed. Compile exactly those programs here instead: one representative object per program variant visible in the
+     opening view, against the real scene target (a program built for the canvas gets different tone-mapping and colour
+     space and would be thrown away), in small batches. With KHR_parallel_shader_compile the wait is off the main
+     thread; without it each batch still blocks, but the loader repaints between batches. Small batches also bound the
+     shader-compiler memory spike that made the old whole-scene burst unsafe on phones. */
+  const _shaderRepKey = (o, m) => {
+    const ga = o.geometry?.attributes;
+    if (!ga) return '';
+    return [m.type, typeof m.customProgramCacheKey === 'function' ? m.customProgramCacheKey() : '', m.side, +!!m.transparent, +!!m.vertexColors, +!!ga.color, +!!ga.uv, +!!ga.tangent,
+      +!!m.map, +!!m.normalMap, +!!m.emissiveMap, +!!m.roughnessMap, +!!m.metalnessMap, +!!m.alphaMap, +!!m.aoMap, +!!m.envMap, +(m.alphaTest > 0), +!!m.flatShading, +!!m.fog, +!!m.wireframe,
+      +!!o.isInstancedMesh, +!!(o.isInstancedMesh && o.instanceColor), +!!o.receiveShadow, m.clippingPlanes ? m.clippingPlanes.length : 0, m.defines ? JSON.stringify(m.defines) : ''].join('|');
+  };
+  const _compiledReps = new Set();
+  const _LATE_PAN_KEYS = new Set(['street', 'shrubLeaf', 'lamp', 'pklBulb', 'umb', 'trnDoorOpen', 'trnDoorLeaf']);
+  ctx.precompileStage1Shaders = async () => {
+    if (CFG.mobileLite || !renderer.compileAsync) return 0;
+    const cam = ctx.state.cam;
+    const target = ctx.renderPass?.rt || null;
+    const pendingReps = new Map();
+    const walk = o => {
+      if (!o || o.name === 'ArchGeoAuditOverlay' || o.name === 'celWorldRoot' || o.name === 'worldBRoot') return;
+      if ((o.isMesh || o.isPoints || o.isLine) && o.material && o.geometry && !(o.isInstancedMesh && o.count === 0)) {
+        const isOsmSign = typeof o.userData?.unit === 'string' && o.userData.unit.startsWith('osmSign');
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of ms) {
+          if (!m) continue;
+          const pk = m.userData?.patchKey || '';
+          if (!isOsmSign && !_LATE_PAN_KEYS.has(pk)) continue;
+          const k = _shaderRepKey(o, m);
+          if (k && !_compiledReps.has(k) && !pendingReps.has(k)) pendingReps.set(k, o);
+        }
+      }
+      const ch = o.children;
+      for (let i = 0; i < ch.length; i++) walk(ch[i]);
+    };
+    walk(scene);
+    /* Include lazy placeStreamer materials (`archSW`, `jktBrandSign`, `siteSurf`, `archC/M/W/P`) built in Stage 1 (`monasHIPlazas`)! */
+    const psPack = ctx._placeStreamerPrecompileFactory ? ctx._placeStreamerPrecompileFactory() : null;
+    if (psPack) {
+      for (const o of psPack.list) {
+        const k = _shaderRepKey(o, o.material);
+        if (k && !_compiledReps.has(k) && !pendingReps.has(k)) pendingReps.set(k, o);
+      }
     }
+    if (!pendingReps.size) {
+      if (psPack) { psPack.dispose(); ctx._placeStreamerPrecompileFactory = null; }
+      return 0;
+    }
+    const keys = [...pendingReps.keys()];
+    const objs = [...new Set(pendingReps.values())];
+    const batch = 6;
+    try {
+      for (let i = 0; i < objs.length; i += batch) {
+        while ((ctx.ptrs && ctx.ptrs.size > 0) || (CAM && Math.hypot(CAM.vel.x, CAM.vel.z) > 18)) {
+          await new Promise(r => requestAnimationFrame(r));
+        }
+        const prevRT = renderer.getRenderTarget();
+        const jobs = [];
+        renderer.setRenderTarget(target);
+        try {
+          for (let k = i; k < Math.min(objs.length, i + batch); k++) {
+            jobs.push(renderer.compileAsync(objs[k], cam, scene));
+          }
+        } finally {
+          renderer.setRenderTarget(prevRT);
+        }
+        await Promise.all(jobs);
+        await new Promise(r => requestAnimationFrame(r));
+      }
+      for (const k of keys) _compiledReps.add(k);
+    } finally {
+      if (psPack) { psPack.dispose(); ctx._placeStreamerPrecompileFactory = null; }
+    }
+    return objs.length;
+  };
+  if (renderer.compileAsync) {
+    const cam = ctx.state.cam; cam.updateMatrixWorld();
+    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
+    const reps = new Map();
+    scene.traverseVisible(o => {
+      if (!(o.isMesh || o.isPoints || o.isLine) || !o.material || !o.geometry) return;
+      if ((o.isInstancedMesh && o.count === 0) || !o.layers.test(cam.layers)) return;
+      if (o.frustumCulled && !o.isInstancedMesh && o.geometry.boundingSphere && !fr.intersectsObject(o)) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        const key = _shaderRepKey(o, m);
+        if (key && !reps.has(key)) reps.set(key, o);
+      }
+    });
+    const psPack = (!CFG.mobileLite && ctx._placeStreamerPrecompileFactory) ? ctx._placeStreamerPrecompileFactory() : null;
+    if (psPack) {
+      for (const o of psPack.list) {
+        const key = _shaderRepKey(o, o.material);
+        if (key && !reps.has(key)) reps.set(key, o);
+      }
+    }
+    const objs = [...new Set(reps.values())], batch = CFG.mobileLite ? 4 : 10, budgetMs = CFG.mobileLite ? 15000 : 25000, target = ctx.renderPass?.rt || null;
+    for (let i = 0; i < objs.length && performance.now() - __wt0 < budgetMs; i += batch) {
+      const prevRT = renderer.getRenderTarget(), pending = [];
+      renderer.setRenderTarget(target);
+      try { for (let k = i; k < Math.min(objs.length, i + batch); k++) pending.push(renderer.compileAsync(objs[k], cam, scene)); }
+      finally { renderer.setRenderTarget(prevRT); }
+      await Promise.all(pending);
+      __preCompiled = Math.min(objs.length, i + batch);
+      loaderSet(`Menyiapkan shader… ${__preCompiled}/${objs.length}`, 0.95 + 0.02 * (__preCompiled / objs.length));
+    }
+    if (psPack) { psPack.dispose(); ctx._placeStreamerPrecompileFactory = null; }
+    for (const k of reps.keys()) _compiledReps.add(k);
   }
   loaderSet('Menyiapkan frame pertama…', 0.97);
   await new Promise(r => requestAnimationFrame(r));
@@ -1351,8 +1355,10 @@ try {
     try { renderer.setRenderTarget(rtW); renderer.render(scene, ortho); } finally { renderer.setRenderTarget(prevRT); renderer.shadowMap.autoUpdate = sAU; renderer.shadowMap.needsUpdate = sNU; rtW.dispose(); for (const o of fc) o.frustumCulled = true; for (let i = 0; i < ic.length; i += 2) ic[i].count = ic[i + 1]; for (const [gm, [a, b]] of dr) gm.setDrawRange(a, b); } renderer.getContext().finish(); }
   window.__preupMs = Math.round(performance.now() - __pu0);
 } catch (e) { console.warn('[Boot compileAsync]', e); }
+/* Freeze Stage-0 static matrices BEFORE warmup so initial post-loader frames also skip 6,000x matrix multiplies! */
+freezeStaticMatrices();
 /* FULL-PIPELINE WARMUP GATE: render 1 frame senyap agar pass post-process siap sebelum #loader dibuka, dengan yield rAF */
-const __tk0 = performance.now();
+const __tk0 = performance.now(), __progsBeforeTick = renderer.info.programs ? renderer.info.programs.length : 0;
 ctx.state.__warming = true;
 try {
   tick();
@@ -1361,7 +1367,10 @@ try {
 } finally {
   ctx.state.__warming = false;
 }
-window.__flProf = { prepMs: __prepMs, compileMs: window.__compileMs, warmupTickMs: Math.round(performance.now() - __tk0) };
+window.__flProf = { prepMs: __prepMs, compileMs: window.__compileMs, preCompiled: __preCompiled, warmupTickMs: Math.round(performance.now() - __tk0),
+  programsBeforeTick: __progsBeforeTick, programsAfterTick: renderer.info.programs ? renderer.info.programs.length : 0,
+  // Programs the warm-up frame still had to build itself, i.e. what the precompile step missed.
+  lateTypes: /[?&]e2e/.test(location.search) && renderer.info.programs ? renderer.info.programs.slice(__progsBeforeTick).map(p => `${p.name || '?'}${p.cacheKey ? '#' + String(p.cacheKey).length : ''}`) : undefined };
 await new Promise(r => requestAnimationFrame(r));
 loaderSet('Menyiapkan tampilan…', 0.99); await tick0();
 if (document.fonts && document.fonts.ready) { try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 120))]); } catch (e) {} }
@@ -1377,6 +1386,7 @@ loaderSet('Siap', 1);
     if (!REDUCED) {
       try {
         const r0 = performance.now(), cx = CAM.cur.x, cz = CAM.cur.z, R1 = viewH(CAM.cur.zoom) * Math.max(1, Math.max(1, innerWidth) / Math.max(1, innerHeight)) * 0.8 + 320, hasI = 'intensity' in sun.shadow, shI = hasI ? sun.shadow.intensity : 1;
+        ctx.buildField?.lockRevealedRadius(cx, cz, Math.max(920, R1 + 120));
         U.uRise.value.set(0, cx, cz, 260);
         const rise = () => { const k = Math.min(1, (performance.now() - r0) / 900), e = 1 - Math.pow(1 - k, 3); U.uRise.value.x = e * R1; if (hasI) sun.shadow.intensity = shI * (0.25 + 0.75 * e);
           if (k < 1) requestAnimationFrame(rise); else { U.uRise.value.x = 1e9; if (hasI) sun.shadow.intensity = shI; } };
@@ -1460,7 +1470,7 @@ loaderSet('Siap', 1);
     }
   });
 }
-window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, get placeStreamer() { return ctx.placeStreamer; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, resources: ctx.resources, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
+window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, cloudVeilU, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, get placeStreamer() { return ctx.placeStreamer; }, get buildField() { return ctx.buildField; }, get coldStore() { return ctx.coldStore; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, OVERVIEW_SKYLINE, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, resources: ctx.resources, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
   setRealTime: v => { ENV.realtime = !!v; if (v) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } },
   go: (lon, lat, z) => { const [x, zz] = toXZ(lon, lat); Object.assign(CAM.goal, { x, z: zz, zoom: z }); Object.assign(CAM.cur, { x, z: zz, zoom: z, yaw: CAM.goal.yaw }); for (const k in CAM.vel) CAM.vel[k] = 0; }, setProj, src: v => { ctx.state.SRC_GOAL = v; } };
 }

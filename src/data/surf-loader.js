@@ -22,6 +22,11 @@ function packSurfPayload(ctx, G2) {
   const bCX = new Float32Array(MODB.length);
   const bCZ = new Float32Array(MODB.length);
   const bH = new Float32Array(MODB.length);
+  const bFrontNX = new Float32Array(MODB.length);
+  const bFrontNZ = new Float32Array(MODB.length);
+  const bLu = new Uint8Array(MODB.length);
+  const pStore = ctx.PARCEL_STORE || null;
+  const _tmpP = {};
   let p = 0;
   const inModb = new Set();
   for (let i = 0; i < MODB.length; i++) {
@@ -31,9 +36,18 @@ function packSurfPayload(ctx, G2) {
     for (let k = 0; k < ring.length; k++) { bPts[p++] = ring[k][0]; bPts[p++] = ring[k][1]; }
     const typ = B.typ || '';
     bTyp[i] = typ === 'kampung' ? 1 : typ === 'rumah' ? 2 : typ === 'ruko' ? 3 : /kantor|hotel|komersial|apartemen/.test(typ) ? 4 : 0;
-    bIsVilla[i] = (B.r.zone === 'villa' || /neoklasik|kontemp|biofilik|american/.test(B.r.indoArch || '')) ? 1 : 0;
+    bIsVilla[i] = (B.r.resTier === 'elite_villa' || B.r.zone === 'villa' || /neoklasik|kontemp|biofilik|american/.test(B.r.indoArch || '')) ? 1 : 0;
     bCX[i] = B.c[0]; bCZ[i] = B.c[1];
     bH[i] = (typeof B.top === 'number' ? B.top : (B.r.h || 7));
+    const pr = pStore && B.r ? pStore.readInto(B.r.id, _tmpP) : null;
+    if (pr) {
+      bLu[i] = pr.inferredLu || 0;
+      if (pr.roadClass > 0 && pr.frontConfidence >= 0.45 && pr.frontEdge < ring.length) {
+        const a = ring[pr.frontEdge], b = ring[(pr.frontEdge + 1) % ring.length];
+        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        if (l > 0.5) { bFrontNX[i] = dz / l; bFrontNZ[i] = -dx / l; }
+      }
+    }
   }
 
   // 2. REC.b landmarks/bespoke/building:part parents NOT already rasterized via MODB
@@ -92,7 +106,7 @@ function packSurfPayload(ctx, G2) {
 
   return {
     SX0, SZ0, SW, SD, G2,
-    bPts, bOff, bLen, bTyp, bIsVilla, bCX, bCZ, bH, bCount: MODB.length,
+    bPts, bOff, bLen, bTyp, bIsVilla, bCX, bCZ, bH, bFrontNX, bFrontNZ, bLu, bCount: MODB.length,
     lmPts, lmOff, lmLen, lmH, lmCount: lmRings.length,
     monas: ctx.state.MONAS ? ctx.state.MONAS.c : null,
     linePts, lineOff, lineLen, lineHW, lineH, lineCount: lines.length,
@@ -108,6 +122,7 @@ async function runSurfWorker(ctx, g2) {
       const transfer = [
         payload.bPts.buffer, payload.bOff.buffer, payload.bLen.buffer, payload.bTyp.buffer,
         payload.bIsVilla.buffer, payload.bCX.buffer, payload.bCZ.buffer, payload.bH.buffer,
+        payload.bFrontNX.buffer, payload.bFrontNZ.buffer, payload.bLu.buffer,
         payload.lmPts.buffer, payload.lmOff.buffer, payload.lmLen.buffer, payload.lmH.buffer,
         payload.linePts.buffer, payload.lineOff.buffer, payload.lineLen.buffer, payload.lineHW.buffer, payload.lineH.buffer,
         payload.tXY.buffer, payload.tRad.buffer, payload.tH.buffer,
@@ -168,9 +183,7 @@ function applySurfTextures(ctx, res, g2, sourceTag) {
   tex.minFilter = mLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = !mLite;
   tex.anisotropy = mLite ? 1 : Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
-  if (mLite) {
-    tex.onUpdate = () => { if (tex.image?.data) tex.image.data = null; tex.onUpdate = null; };
-  }
+  tex.onUpdate = () => { if (tex.image?.data) tex.image.data = null; tex.onUpdate = null; };
   tex.needsUpdate = true;
   const oldSurf = U.uSurfTex.value;
   U.uSurfTex.value = tex;
@@ -183,9 +196,7 @@ function applySurfTextures(ctx, res, g2, sourceTag) {
   hTex.minFilter = THREE.LinearFilter;
   hTex.wrapS = hTex.wrapT = THREE.ClampToEdgeWrapping;
   hTex.generateMipmaps = false;
-  if (mLite) {
-    hTex.onUpdate = () => { if (hTex.image?.data) hTex.image.data = null; hTex.onUpdate = null; };
-  }
+  hTex.onUpdate = () => { if (hTex.image?.data) hTex.image.data = null; hTex.onUpdate = null; };
   hTex.needsUpdate = true;
   const oldH = U.uHeightTex.value;
   U.uHeightTex.value = hTex;
@@ -225,10 +236,8 @@ export async function initSurfaceMaps(ctx) {
           data: maps.surf.data,
           hData: maps.height.data,
         }, maps.surf.extra?.g2 || g2, 'prebaked');
-        if (CFG.mobileLite) {
-          maps.surf = null;
-          maps.height = null;
-        }
+        maps.surf = null;
+        maps.height = null;
         return true;
       }
       return false;

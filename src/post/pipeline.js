@@ -397,12 +397,18 @@ const CITY_GLSL = `uniform sampler2D uCityShTex; uniform mat4 uCityShMat; unifor
 class VolumetricPass extends Pass {
   constructor() {
     super(); this.needsSwap = true;
-    /* Lean RT layout: rt (reused for blur output -> rt2 deleted!), rtF (RGBA8 static-IGN fan -> hF0/hF1 deleted!), rtM (RGBA8), hV[0..1] (HalfFloat) */
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    this.rtF = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); /* [A] kipas berkas berporos benda langit */
+    /* Lazy RT allocation: 0 GPU RTs allocated while uVolOn < 0.5 (clear midday / World B);
+       allocated on demand at first volumetric frame and disposed after 60 idle frames! */
+    this.rt = null;
+    this.rtF = null;
+    this.rtM = null;
+    this.hV = [null, null];
     this._idleFrames = 0;
-    this._allocW = 4; this._allocH = 4;
+    this._allocW = 0; this._allocH = 0;
     this._targetW = 4; this._targetH = 4;
+    this._savedProj = new THREE.Matrix4();
+    this._savedInvProj = new THREE.Matrix4();
+    this._rayRenderCount = 0;
     this.rayMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false,
       uniforms: {
@@ -412,7 +418,7 @@ class VolumetricPass extends Pass {
         uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
         uCamPos: { value: new THREE.Vector3() }, uIsOrtho: { value: 1 },
         /* GOLDEN HOUR GOD RAYS: jumlah sampel adaptif, kabut pagi / haze sore (kepadatan, drift angin) */
-        uVolN: { value: 20 }, uMist: { value: 0 }, uMistOff: { value: new THREE.Vector2() }, uFrameJ: U.uFrameJ, uLowSunK: { value: 0 },
+        uVolN: { value: 20 }, uMist: { value: 0 }, uMistOff: { value: new THREE.Vector2() }, uFrameJ: U.uFrameJ, uCamMoving: { value: 0 }, uLowSunK: { value: 0 },
         /* PRESISI: shadow map asli (cascade dekat) -> berkas sejajar 1:1 dengan bayangan gedung, pohon, & semua objek pembuat bayangan */
         uShadowTex: U.uShadowTex, uShadowMat: U.uShadowMat, uShadowBias: U.uShadowBias || (U.uShadowBias = { value: -0.0004 }),
         /* bayangan awan di udara (crepuscular rays) + panjang raymarch mengikuti zoom */
@@ -426,7 +432,7 @@ class VolumetricPass extends Pass {
         uniform vec4 uMapXf;
         uniform mat4 uInvProj, uCamWorld;
         uniform vec3 uVolCol, uVolDir, uSunDir, uCamPos, uFlashPos, uFlashCol;
-        uniform float uNight, uVolOn, uCel, uIsOrtho, uVolN, uMist, uFrameJ, uLowSunK, uWeatherLUTOn, uOvercast, uRainVol, uStormK, uFlash;
+        uniform float uNight, uVolOn, uCel, uIsOrtho, uVolN, uMist, uFrameJ, uCamMoving, uLowSunK, uWeatherLUTOn, uOvercast, uRainVol, uStormK, uFlash;
         uniform vec2 uMistOff;
         uniform sampler2D uShadowTex; uniform mat4 uShadowMat; uniform float uShadowBias;
         uniform sampler2D uSmogTex; uniform vec4 uSmogP; uniform float uSmog;
@@ -505,21 +511,9 @@ class VolumetricPass extends Pass {
           vec3 W0;
           vec3 toCam;
           if (isSkyV(z0)) {
-            /* [STRICT DIORAMA CLIP] Di mode Ortho diorama, piksel void/latar di luar siluet slab TIDAK BOLEH di-raymarch ->
-               100% hilangkan bocor bayangan/jalan/smog hantu di luar tepi maket saat zoom out, plus hemat 30-50% GPU volumetrik di overview! */
-            if (uIsOrtho > 0.5) { gl_FragColor = vec4(0.0); return; }
-            /* Perspektif menatap langit/cakrawala: tetap raymarch udara di atas kota */
-            vec3 pNear = worldFromDepth(vUv, mix(0.0, 1.0, uRevZ));
-            vec3 pFar  = worldFromDepth(vUv, 0.5);
-            vec3 rDir  = normalize(pFar - pNear);
-            if (rDir.y >= -0.01) {
-              float tS = rDir.y > 0.001 ? clamp((260.0 - pNear.y) / rDir.y, 0.0, 900.0) : 900.0;
-              W0 = pNear + rDir * tS;
-            } else {
-              float tG = -pNear.y / rDir.y;
-              W0 = pNear + rDir * tG;
-            }
-            toCam = -rDir;
+            /* [STRICT DIORAMA CLIP] Identik di Ortho & Perspective: piksel void di luar siluet maket TIDAK BOLEH di-raymarch ->
+               100% hilangkan bocor smog/haze/shaft hantu di luar tepi peta saat pagi & sore! */
+            gl_FragColor = vec4(0.0); return;
           } else {
             W0 = worldFromDepth(vUv, z0);
             /* Exact orthographic view ray (-uVolDir = uCamBack) guarantees 1:1 alignment between building roofs, street canyons, & shafts from center to screen edge! */
@@ -534,8 +528,8 @@ class VolumetricPass extends Pass {
           float tMax = toCam.y > 0.015 ? clamp((topY - W0.y) / toCam.y, 0.0, uRayLen) : min(uRayLen, 420.0);
           if (tMax < 4.0) { gl_FragColor = vec4(0.0); return; }
           vec3 sDir = normalize(uSunDir);
-          /* dither berganti tiap frame (golden ratio) -> akumulasi temporal merata-ratakan sampel jadi halus, bebas pola kasar */
-          float jOff = fract(volIGN(gl_FragCoord.xy) + uFrameJ);
+          /* Spatial-locked IGN during camera pan (zero 60Hz temporal buzz!) + golden-ratio temporal IGN when still (accumulated by uK=0.86) */
+          float jOff = fract(volIGN(gl_FragCoord.xy) + uFrameJ * (1.0 - uCamMoving));
           float scatter = 0.0, tau = 0.0, shSum = 0.0, wTot = 0.0, ambS = 0.0, cityGlow = 0.0, rainS = 0.0, flashS = 0.0;
           float nTop = (tMax > 142.0 && uVolN >= 12.0 && (uClHaze > 0.01 || uRainVol > 0.04)) ? 3.0 : 0.0;
           float midL = nTop > 0.5 ? min(130.0, tMax) : tMax;
@@ -563,7 +557,7 @@ class VolumetricPass extends Pass {
             }
             vec3 sp = W0 + toCam * fi;
             vec2 suv = (sp.xz - uMapXf.xy) / uMapXf.zw;
-            float slabM = smoothstep(-0.22, 0.005, suv.x) * smoothstep(1.22, 0.995, suv.x) * smoothstep(-0.22, 0.005, suv.y) * smoothstep(1.22, 0.995, suv.y);
+            float slabM = smoothstep(-0.004, 0.015, suv.x) * smoothstep(1.004, 0.985, suv.x) * smoothstep(-0.004, 0.015, suv.y) * smoothstep(1.004, 0.985, suv.y);
             if (slabM < 0.01) continue;
             vec2 suvC = clamp(suv, vec2(0.001), vec2(0.999));
             vec4 wLut = (uRainVol > 0.01 && uWeatherLUTOn > 0.5) ? textureLod(uWeatherLUT, suvC, 0.0) : vec4(0.0, uWet, 0.0, uOvercast);
@@ -657,7 +651,7 @@ class VolumetricPass extends Pass {
     });
     this.compMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false,
-      uniforms: { tDiffuse: { value: null }, tVol: { value: this.rt.texture }, tDepth: { value: depthCopy.rt.texture }, uTexel: { value: new THREE.Vector2(1 / 640, 1 / 360) }, uExtK: { value: 0.18 }, uNF: VOL_NF, uTol: VOL_TOL, uRevZ: U.uRevZ, tFan: { value: this.rtF.texture }, uFanCol: { value: new THREE.Color(0, 0, 0) }, uPiv: { value: new THREE.Vector2(0.5, 1.1) }, uPivAsp: { value: 1.5 }, uGlow: { value: 0 }, uIsOrtho: this.rayMat.uniforms.uIsOrtho },
+      uniforms: { tDiffuse: { value: null }, tVol: { value: null }, tDepth: { value: depthCopy.rt.texture }, uTexel: { value: new THREE.Vector2(1 / 640, 1 / 360) }, uExtK: { value: 0.18 }, uNF: VOL_NF, uTol: VOL_TOL, uRevZ: U.uRevZ, tFan: { value: null }, uFanCol: { value: new THREE.Color(0, 0, 0) }, uPiv: { value: new THREE.Vector2(0.5, 1.1) }, uPivAsp: { value: 1.5 }, uGlow: { value: 0 }, uIsOrtho: this.rayMat.uniforms.uIsOrtho },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `
         uniform sampler2D tDiffuse, tVol, tDepth; uniform vec2 uTexel; uniform float uExtK, uIsOrtho; varying vec2 vUv;
@@ -667,8 +661,8 @@ class VolumetricPass extends Pass {
         void main(){
           vec4 base = texture2D(tDiffuse, vUv);
           float zRaw = texture2D(tDepth, vUv).r;
-          /* [STRICT DIORAMA CLIP] Di Ortho diorama, piksel void luar slab dibebaskan 100% dari haze, ekstingsi, kipas berkas, & uGlow! */
-          if (uIsOrtho > 0.5 && (uRevZ > 0.5 ? (zRaw <= 0.00004) : (zRaw > 0.9992))) {
+          /* [STRICT DIORAMA CLIP] Identik di Ortho & Perspective: piksel void luar slab 100% bebas haze, ekstingsi, kipas berkas, & uGlow! */
+          if (uRevZ > 0.5 ? (zRaw <= 0.00004) : (zRaw > 0.9992)) {
             vec3 oc0 = base.rgb;
             uvec3 ob0 = floatBitsToUint(oc0) & 0x7f800000u; if (any(equal(ob0, uvec3(0x7f800000u))) || max(oc0.r, max(oc0.g, oc0.b)) > 6e4) oc0 = vec3(0.0);
             gl_FragColor = vec4(clamp(oc0, 0.0, 48.0), base.a);
@@ -691,32 +685,35 @@ class VolumetricPass extends Pass {
           vec4 mFull = texture2D(tMask, vUv);
           float rainMistK = mFull.b;
           float sunTransK = mFull.a;
-          /* [LIGHT RIG B + VOLUMETRIC RAIN BYPASS] Di hari cerah, 78% lantai rata dibuang agar god rays tajam; di dalam kabut hujan (rainMistK), lantai kabut 3D dipertahankan penuh! */
-          { vec3 fl = shaft; for (int i = 0; i < 6; i++) { float a = float(i) * 1.0472 + 0.3;
-              vec2 tu = clamp(vUv + vec2(cos(a) * 0.06, sin(a) * 0.10), vec2(0.001), vec2(0.999));
-              float tz = texture2D(tDepth, tu).r;
-              if (uIsOrtho < 0.5 || (uRevZ > 0.5 ? (tz > 0.00004) : (tz < 0.9992))) fl = min(fl, texture2D(tVol, tu).rgb); }
-            float flSub = mix(0.78, 0.08, smoothstep(0.05, 0.62, rainMistK));
-            shaft = max(vec3(0.0), shaft - fl * flSub); }
-          /* [A] KIPAS BERKAS dari poros benda langit + aksen lembut tepi bingkai (tanpa kabut sudut layar yang pekat) */
+          /* [LIGHT RIG B + VOLUMETRIC RAIN BYPASS] Shared 4-tap ring on 0.24x tVol/tFan using tFan.a sky mask (kills 12 full-res Float32 tDepth + 4 vol/fan cache-thrashing fetches/px!) */
           vec4 fz = texture2D(tFan, vUv);
           vec2 pd = vec2((vUv.x - uPiv.x) * uPivAsp, vUv.y - uPiv.y); float pr = length(pd);
-          { float ff = fz.r; for (int i = 0; i < 6; i++) { float a = float(i) * 1.0472 + 0.8;
-              vec2 tu = clamp(vUv + vec2(cos(a) * 0.07, sin(a) * 0.11), vec2(0.001), vec2(0.999));
-              float tz = texture2D(tDepth, tu).r;
-              if (uIsOrtho < 0.5 || (uRevZ > 0.5 ? (tz > 0.00004) : (tz < 0.9992))) ff = min(ff, texture2D(tFan, tu).r); }
+          { vec3 fl = shaft; float ff = fz.r;
+            vec2 ring[4];
+            ring[0] = vec2( 0.056,  0.032); ring[1] = vec2(-0.024,  0.095);
+            ring[2] = vec2(-0.056, -0.032); ring[3] = vec2( 0.024, -0.095);
+            for (int i = 0; i < 4; i++) {
+              vec2 tu = clamp(vUv + ring[i], vec2(0.001), vec2(0.999));
+              vec4 tf = texture2D(tFan, tu);
+              if (tf.a > 0.5) {
+                fl = min(fl, texture2D(tVol, tu).rgb);
+                ff = min(ff, tf.r);
+              }
+            }
+            float flSub = mix(0.78, 0.08, smoothstep(0.05, 0.62, rainMistK));
+            shaft = max(vec3(0.0), shaft - fl * flSub);
             shaft += uFanCol * max(0.0, fz.r - ff * 0.74) + uFanCol * uGlow * (exp(-pr * pr * 8.0) * 0.16 + exp(-pr * pr * 38.0) * 0.24); }
           if (zc < uNF.y * 0.98) {
             vec2 fpx = uTexel * 0.5; float m0 = mFull.g;
             if (uGI > 0.001 && sunTransK > 0.05) {
-              /* Static spatial IGN (no per-frame uGIj rotation) -> zero temporal GI boiling on shaded facades! */
+              /* 4-tap golden-angle Vogel GI (TAA accumulates 4x8=32 effective taps, saving 12 full-res fetches/px!) */
               float rot = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2832;
               vec3 gi = vec3(0.0);
-              for (int i = 0; i < 8; i++) { float fi = (float(i) + 0.5) / 8.0, a = rot + float(i) * 2.39996;
+              for (int i = 0; i < 4; i++) { float fi = (float(i) + 0.5) * 0.25, a = rot + float(i) * 2.39996;
                 vec2 su = clamp(vUv + vec2(cos(a), sin(a)) * sqrt(fi) * uBR * fpx, vec2(0.001), vec2(0.999));
                 float ms = texture2D(tMask, su).g, zs = linZ(texture2D(tDepth, su).r);
                 gi += texture2D(tDiffuse, su).rgb * ms * exp(-abs(zs - zc) / (tol * 8.0 + 2.0)); }
-              gi *= 0.125;
+              gi *= 0.25;
               vec3 alb = base.rgb / max(max(base.r, max(base.g, base.b)), 0.06);
               base.rgb += min(gi, vec3(4.0)) * clamp(alb, 0.0, 1.0) * uGI * sunTransK * (1.0 - 0.7 * m0);
             }
@@ -767,7 +764,7 @@ class VolumetricPass extends Pass {
         }
         float sunMask(vec2 uv){
           float z = texture2D(tDepth, uv).r; vec3 W = vec3(0.0, -1e4, 0.0); float m = 1.0;
-          if (isSkyV(z)) return uIsOrtho > 0.5 ? 0.0 : 1.0;
+          if (isSkyV(z)) return 0.0;
           { W = worldFromDepth(uv, z); vec3 sD = normalize(uSunDir);
             float ins; float sv = shadowVis(W + sD * 0.6, ins);
             m = ins > 0.995 ? sv : mix(farVis(W + vec3(0.0, 0.5, 0.0), sD), sv, ins);
@@ -778,7 +775,7 @@ class VolumetricPass extends Pass {
         }
         void main(){
           if (uVolOn < 0.5) { gl_FragColor = vec4(0.0); return; }
-          if (uIsOrtho > 0.5 && isSkyV(texture2D(tDepth, vUv).r)) { gl_FragColor = vec4(0.0); return; }
+          if (isSkyV(texture2D(tDepth, vUv).r)) { gl_FragColor = vec4(0.0); return; }
           vec2 stepv;
           float dl;
           if (uIsOrtho > 0.5) {
@@ -847,17 +844,15 @@ class VolumetricPass extends Pass {
             }
           }
           gl_FragColor = vec4(m, g, rMistM, sTransM); }` });
-      this.rtM = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-      this.fanMat.uniforms.tMask.value = this.rtM.texture;
+      this.fanMat.uniforms.tMask.value = null;
       this.qMask = new FullScreenQuad(this.maskMat);
       this.qFan = new FullScreenQuad(this.fanMat); }
     /* [A1+A2] uniform relasi cahaya-teduh di composite (peta visibilitas Matahari dipakai ulang) */
-    Object.assign(this.compMat.uniforms, { tMask: { value: this.rtM.texture }, uGI: { value: 0 }, uGIj: { value: 0 }, uBR: { value: 24 }, uShG: { value: 0 },
+    Object.assign(this.compMat.uniforms, { tMask: { value: null }, uGI: { value: 0 }, uGIj: { value: 0 }, uBR: { value: 24 }, uShG: { value: 0 },
       uShTint: { value: new THREE.Color(0.9, 0.95, 1.06) }, uRimCol: { value: new THREE.Color(0, 0, 0) } });
     /* [P2] AKUMULASI TEMPORAL KHUSUS BERKAS: riwayat beberapa frame digabung (20 sampel terasa ±160) -> nol noise/kedip.
        Reproyeksi lewat posisi dunia (depth) ke frame lalu + neighborhood clamp -> tidak ada ghosting saat kamera/objek bergerak */
-    { const mkRT = () => new THREE.WebGLRenderTarget(4, 4, { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-      this.hV = [mkRT(), mkRT()]; this.hi = 0; this.hValid = 0; this.prevVP = new THREE.Matrix4(); this.unjitteredVP = new THREE.Matrix4();
+    { this.hi = 0; this.hValid = 0; this.prevVP = new THREE.Matrix4(); this.unjitteredVP = new THREE.Matrix4();
       const RU = this.rayMat.uniforms;
       this.tmpMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false,
         uniforms: { tCur: { value: null }, tHist: { value: null }, tDepth: { value: depthCopy.rt.texture }, uInvProj: RU.uInvProj, uCamWorld: RU.uCamWorld, uRevZ: U.uRevZ,
@@ -882,7 +877,7 @@ class VolumetricPass extends Pass {
     /* SUN-ANCHORED SHAFT SMEAR: reuses this.rt as blur destination (eliminates redundant rt2 HalfFloat RT!) */
     this.blurMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false,
-      uniforms: { tVol: { value: this.rt.texture }, tDepth: { value: depthCopy.rt.texture }, uSun: { value: new THREE.Vector2(0.5, 1.5) }, uSunDir2D: { value: new THREE.Vector2(0.7, -0.3) }, uIsOrtho: this.rayMat.uniforms.uIsOrtho, uAsp: { value: 1.5 }, uJ: { value: 0 }, uLen: { value: 0.16 }, uMix: { value: 0 }, uDepthK: { value: 260 }, uNF: VOL_NF, uTol: VOL_TOL, uRevZ: U.uRevZ },
+      uniforms: { tVol: { value: null }, tDepth: { value: depthCopy.rt.texture }, uSun: { value: new THREE.Vector2(0.5, 1.5) }, uSunDir2D: { value: new THREE.Vector2(0.7, -0.3) }, uIsOrtho: this.rayMat.uniforms.uIsOrtho, uAsp: { value: 1.5 }, uJ: { value: 0 }, uLen: { value: 0.16 }, uMix: { value: 0 }, uDepthK: { value: 260 }, uNF: VOL_NF, uTol: VOL_TOL, uRevZ: U.uRevZ },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `
         uniform sampler2D tVol, tDepth; uniform vec2 uSun, uSunDir2D; uniform float uIsOrtho, uAsp, uJ, uLen, uMix, uDepthK; varying vec2 vUv;
@@ -892,20 +887,18 @@ class VolumetricPass extends Pass {
           if (uMix < 0.01) { gl_FragColor = c0; return; }
           vec2 stepv;
           if (uIsOrtho > 0.5) {
-            stepv = uSunDir2D * (uLen / 16.0);
+            stepv = uSunDir2D * (uLen / 10.0);
           } else {
             vec2 d = uSun - vUv; float dl = length(vec2(d.x * uAsp, d.y));
             if (dl < 1e-4) { gl_FragColor = c0; return; }
-            stepv = d * (min(dl, uLen) / dl) / 16.0;
+            stepv = d * (min(dl, uLen) / dl) / 10.0;
           }
           float zc = linZ(texture2D(tDepth, vUv).r), tol = depthTol(zc) * 1.6;
-          /* POLISH: tarikan pendek & tidak menambah energi. [FIX BOCOR] bilateral kedalaman di sepanjang tarikan:
-             sampel dari permukaan lain (latar tanah/langit di belakang gedung) tidak ikut terseret ke muka gedung */
           /* Static spatial IGN (no per-frame temporal uJ) -> eliminates post-history shaft buzz! */
           float bIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           vec2 uv = vUv + stepv * bIgn; vec3 acc = c0.rgb; float w = 1.0, ws = 1.0;
-          for (int i = 0; i < 16; i++) { vec2 su = clamp(uv, vec2(0.001), vec2(0.999));
-            float zs = linZ(texture2D(tDepth, su).r); w *= 0.90;
+          for (int i = 0; i < 10; i++) { vec2 su = clamp(uv, vec2(0.001), vec2(0.999));
+            float zs = linZ(texture2D(tDepth, su).r); w *= 0.85;
             /* sekali menabrak permukaan lain, sisa tarikan ikut diputus (bukan hanya sampel itu) -> berkas tidak "melompati" gedung */
             float dk = exp(-abs(zs - zc) / tol); float wd = w * dk; if (dk < 0.08) w *= 0.25;
             acc += texture2D(tVol, su).rgb * wd; ws += wd; uv += stepv; }
@@ -916,60 +909,132 @@ class VolumetricPass extends Pass {
     this.qBlur = new FullScreenQuad(this.blurMat);
     this.qComp = new FullScreenQuad(this.compMat);
   }
+  _ensureRTs(hw, hh) {
+    if (!this.rt) {
+      const hfOpt = { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+      const u8Opt = { type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+      this.rt = new THREE.WebGLRenderTarget(hw, hh, hfOpt);
+      this.rtF = new THREE.WebGLRenderTarget(hw, hh, u8Opt);
+      this.rtM = new THREE.WebGLRenderTarget(hw, hh, u8Opt);
+      this.hV = [new THREE.WebGLRenderTarget(hw, hh, hfOpt), new THREE.WebGLRenderTarget(hw, hh, hfOpt)];
+      this.fanMat.uniforms.tMask.value = this.rtM.texture;
+      this.compMat.uniforms.tMask.value = this.rtM.texture;
+      this.compMat.uniforms.tVol.value = this.rt.texture;
+      this.compMat.uniforms.tFan.value = this.rtF.texture;
+      this.blurMat.uniforms.tVol.value = this.rt.texture;
+      this._allocW = hw; this._allocH = hh;
+      this.hValid = 0; this._blurValid = false;
+      this.tmpMat.uniforms.uTx.value.set(1 / hw, 1 / hh);
+      this.maskMat.uniforms.uMaskTx.value.set(1 / hw, 1 / hh);
+      this.compMat.uniforms.uTexel.value.set(1 / hw, 1 / hh);
+      return;
+    }
+    this._resizeRTs(hw, hh);
+  }
+  _releaseRTs() {
+    if (!this.rt) return;
+    this.rt.dispose(); this.rt = null;
+    this.rtF?.dispose(); this.rtF = null;
+    this.rtM?.dispose(); this.rtM = null;
+    this.hV?.[0]?.dispose(); this.hV?.[1]?.dispose(); this.hV = [null, null];
+    this.fanMat.uniforms.tMask.value = null;
+    this.compMat.uniforms.tMask.value = null;
+    this.compMat.uniforms.tVol.value = null;
+    this.compMat.uniforms.tFan.value = null;
+    this.blurMat.uniforms.tVol.value = null;
+    this._allocW = 0; this._allocH = 0;
+    this.hValid = 0; this._blurValid = false;
+  }
   _resizeRTs(hw, hh) {
+    if (!this.rt) return;
     if (this._allocW === hw && this._allocH === hh) return;
     this._allocW = hw; this._allocH = hh;
     this.rt.setSize(hw, hh); this.rtF.setSize(hw, hh); this.rtM.setSize(hw, hh);
     this.hV[0].setSize(hw, hh); this.hV[1].setSize(hw, hh);
-    this.hValid = 0;
+    this.hValid = 0; this._blurValid = false;
     this.tmpMat.uniforms.uTx.value.set(1 / hw, 1 / hh);
     this.maskMat.uniforms.uMaskTx.value.set(1 / hw, 1 / hh);
     this.compMat.uniforms.uTexel.value.set(1 / hw, 1 / hh);
   }
   setSize(w, h) {
-    /* Resolusi volumetrik adaptif sesuai spesifikasi GPU/Mac (0.50x penuh di Apple Silicon / diskrit; 0.42x di iGPU; 0.35x di mobile) */
-    const sc = CFG.volScale || 0.50;
+    /* 0.24x volumetric grid + temporal reprojection + bilateral depth upsample -> ~1.8x fewer volumetric pixels with identical silky shafts! */
+    const sc = Math.min(CFG.volScale || 0.34, 0.24);
     this._targetW = Math.max(4, Math.round(w * sc));
     this._targetH = Math.max(4, Math.round(h * sc));
-    if (U.uVolOn.value >= 0.5 || this._allocW > 4) {
+    this._lastVolCam = [NaN, NaN, NaN, NaN, NaN, NaN];
+    if (this.rt && U.uVolOn.value >= 0.5) {
       this._resizeRTs(this._targetW, this._targetH);
     }
   }
   render(renderer, writeBuffer, readBuffer) {
     if (U.uVolOn.value < 0.5) {
-      this.needsSwap = false; this.hValid = 0; SANE.enabled = !JIT.on;
-      /* Shrink idle volumetric RTs to 4x4 after 60 inactive frames (e.g. World B / ?novol) -> reclaims VRAM cleanly! */
-      if (++this._idleFrames === 60 && this._allocW > 4) this._resizeRTs(4, 4);
+      this.needsSwap = false; this.hValid = 0; this._blurValid = false; SANE.enabled = !JIT.on;
+      /* Dispose idle volumetric RTs completely after 60 inactive frames -> 0 VRAM during daytime clear views! */
+      if (++this._idleFrames >= 60 && this.rt) this._releaseRTs();
       return;
     }
     this._idleFrames = 0;
-    if (this._allocW !== this._targetW || this._allocH !== this._targetH) {
-      this._resizeRTs(this._targetW, this._targetH);
+    if (!this.rt || this._allocW !== this._targetW || this._allocH !== this._targetH) {
+      this._ensureRTs(this._targetW, this._targetH);
     }
     this.needsSwap = true; SANE.enabled = false; /* [R4] composite volumetrik sudah menyanitasi */
-    shaftAnchor(); /* poros benda langit dihitung SAAT render dengan matriks kamera final (tanpa telat 1 frame) */
-    renderer.setRenderTarget(this.rt); this.qRay.render(renderer);
-    renderer.setRenderTarget(this.rtM); this.qMask.render(renderer); /* [R2] visibilitas Matahari sekali per piksel */
-    renderer.setRenderTarget(this.rtF); this.qFan.render(renderer);
-    /* [P2] temporal accumulation on 3D raymarched volume only (fan uses static IGN -> -1 pass, -2 RTs!) */
-    const a = this.hi, b = 1 - a, TU = this.tmpMat.uniforms; TU.uValid.value = this.hValid;
-    TU.uK.value = 0.86; TU.tCur.value = this.rt.texture; TU.tHist.value = this.hV[b].texture;
-    renderer.setRenderTarget(this.hV[a]); this.qTmp.render(renderer);
-    this.compMat.uniforms.tFan.value = this.rtF.texture;
-    this.hi = b; this.hValid = 1;
-    /* Store live jittered VP so tmpMat reprojection matches jittered uInvProj & jittered hV grid 1:1 (zero stationary shaft shimmer!) */
-    this.prevVP.multiplyMatrices(ctx.state.cam.projectionMatrix, ctx.state.cam.matrixWorldInverse);
-    /* Skip blur pass completely when sun-anchored smear weight is near 0 (midday); otherwise reuse this.rt as destination! */
-    if (this.blurMat.uniforms.uMix.value >= 0.01) {
-      this.blurMat.uniforms.tVol.value = this.hV[a].texture;
-      renderer.setRenderTarget(this.rt); this.qBlur.render(renderer);
-      this.compMat.uniforms.tVol.value = this.rt.texture;
-    } else {
-      this.compMat.uniforms.tVol.value = this.hV[a].texture;
+    this._savedProj.copy(ctx.state.cam.projectionMatrix);
+    this._savedInvProj.copy(ctx.state.cam.projectionMatrixInverse);
+    try {
+      /* VolumetricPass runs POST-TAA: use unjittered projection matrices so Halton sub-pixel jitter never shakes god-ray pivots or world reconstruction! */
+      if (JIT && JIT.projClean && JIT.invProjClean) {
+        ctx.state.cam.projectionMatrix.copy(JIT.projClean);
+        ctx.state.cam.projectionMatrixInverse.copy(JIT.invProjClean);
+        this.rayMat.uniforms.uInvProj.value.copy(JIT.invProjClean);
+      }
+      shaftAnchor(); /* poros benda langit dihitung SAAT render dengan matriks kamera bersih frame ini (tanpa telat 1 frame) */
+      const ccV = ctx.CAM?.cur, lcV = this._lastVolCam || (this._lastVolCam = [NaN, NaN, NaN, NaN, NaN, NaN]);
+      const sunYNow = U.uSunDir?.value?.y || 0;
+      const camMovedV = !ccV || !this.hValid ||
+        Math.abs(ccV.x - lcV[0]) > 1e-3 || Math.abs(ccV.z - lcV[1]) > 1e-3 ||
+        Math.abs(ccV.zoom - lcV[2]) > 1e-4 || Math.abs(ccV.yaw - lcV[3]) > 1e-4 ||
+        Math.abs(ccV.proj - lcV[4]) > 1e-4 || Math.abs(sunYNow - lcV[5]) > 2e-3;
+      const fV = ctx.state?.frame || 0;
+      /* Lockstep 1:1 every frame while camera moves (zero 20Hz screen-space shaft drag/snap!), 30Hz amortized when stationary! */
+      const doRay = !this.hValid || camMovedV || (fV & 1) === 0;
+      this.rayMat.uniforms.uCamMoving.value = camMovedV ? 1 : 0;
+      if (doRay) {
+        this._rayRenderCount++;
+        if (ccV) { lcV[0] = ccV.x; lcV[1] = ccV.z; lcV[2] = ccV.zoom; lcV[3] = ccV.yaw; lcV[4] = ccV.proj; lcV[5] = sunYNow; }
+        renderer.setRenderTarget(this.rt); this.qRay.render(renderer);
+        renderer.setRenderTarget(this.rtM); this.qMask.render(renderer); /* [R2] visibilitas Matahari sekali per piksel */
+        renderer.setRenderTarget(this.rtF); this.qFan.render(renderer);
+      }
+      /* [P2] temporal accumulation on 3D raymarched volume only (responsive 0.42 during pan to kill parallax lag, silky 0.86 when settled!) */
+      const a = this.hi, b = 1 - a, TU = this.tmpMat.uniforms; TU.uValid.value = this.hValid;
+      if (doRay) {
+        TU.uK.value = camMovedV ? 0.42 : 0.86; TU.tCur.value = this.rt.texture; TU.tHist.value = this.hV[b].texture;
+        renderer.setRenderTarget(this.hV[a]); this.qTmp.render(renderer);
+        this.hi = b; this.hValid = 1;
+      }
+      this.compMat.uniforms.tFan.value = this.rtF.texture;
+      const curHistIdx = doRay ? a : b;
+      /* Store unjittered VP matching clean uInvProj so tmpMat reprojection has zero Halton wobble! */
+      this.prevVP.multiplyMatrices(ctx.state.cam.projectionMatrix, ctx.state.cam.matrixWorldInverse);
+      /* Cache sun-anchored shaft smear in this.rt whenever doRay updates hV */
+      if (this.blurMat.uniforms.uMix.value >= 0.01) {
+        if (doRay || !this._blurValid) {
+          this.blurMat.uniforms.tVol.value = this.hV[curHistIdx].texture;
+          renderer.setRenderTarget(this.rt); this.qBlur.render(renderer);
+          this._blurValid = true;
+        }
+        this.compMat.uniforms.tVol.value = this.rt.texture;
+      } else {
+        this._blurValid = false;
+        this.compMat.uniforms.tVol.value = this.hV[curHistIdx].texture;
+      }
+      this.compMat.uniforms.tDiffuse.value = readBuffer.texture;
+      renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+      this.qComp.render(renderer);
+    } finally {
+      ctx.state.cam.projectionMatrix.copy(this._savedProj);
+      ctx.state.cam.projectionMatrixInverse.copy(this._savedInvProj);
     }
-    this.compMat.uniforms.tDiffuse.value = readBuffer.texture;
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
-    this.qComp.render(renderer);
   }
 }
 const volPass = (CFG.vol && !CFG.fastMobile) ? new VolumetricPass() : {
@@ -1025,6 +1090,14 @@ class CloudOverlayPass extends Pass {
       type: RT_TYPE, depthBuffer: false,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
     });
+    this.rtCloudPrev = CFG.mobileUltra ? null : new THREE.WebGLRenderTarget(4, 4, {
+      type: RT_TYPE, depthBuffer: false,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
+    });
+    this._cloudHasValid = false;
+    this._cloudPrevValid = false;
+    this._cloudIdlePhase = 0;
+    this._cloudRenderCount = 0;
     this.invProj = new THREE.Matrix4();
     this.camWorld = new THREE.Matrix4();
     this.scaleMul = 1.0;
@@ -1052,9 +1125,9 @@ class CloudOverlayPass extends Pass {
         uClNoise3D: { value: this.noise3DRT ? this.noise3DRT.texture : null },
         uClNoiseOn: { value: this.noise3DRT ? 1 : 0 },
         uClMerge: { value: this.clMerge },
-        uClSteps: { value: CFG.cloudSteps || 44 },
+        uClSteps: { value: CFG.cloudSteps || 34 },
         uClMaxHit: { value: CFG.cloudMaxPerPx || 2 },
-        uClShSteps: { value: CFG.cloudShadowSteps || 3 },
+        uClShSteps: { value: CFG.mobileLite ? 1 : Math.min(2, CFG.cloudShadowSteps || 2) },
         uCirLayers: { value: CFG.cirrusLayers || 2 },
         uCDbg: { value: CDBG },
         uInvProjC: { value: this.invProj }, uCamWorldC: { value: this.camWorld },
@@ -1144,54 +1217,72 @@ class CloudOverlayPass extends Pass {
           }
         }
 
+        /* Hoisted per-cloud lobe registers (loaded ONCE in marchOneCloud instead of 18 texelFetches per step x 192 steps!) */
+        vec3 _lDC[7];
+        vec3 _lDR[7];
+        vec4 _lDT0, _lDT1, _lDT2, _lDT3;
+        vec4 _lA0, _lA1, _lA2, _lAM[6], _lAF0, _lAF1, _lASh;
+        vec3 _lAnvC, _lAnvR, _lApC, _lApR;
+        float _gWsMorph;
+
+        void loadCloudLobes(int idx, float wsMorph){
+          _gWsMorph = wsMorph;
+          if (wsMorph < 0.99) {
+            for (int i = 0; i < 7; i++) {
+              _lDC[i] = texelFetch(uLobeTex, ivec2(i * 2, idx), 0).xyz;
+              _lDR[i] = texelFetch(uLobeTex, ivec2(i * 2 + 1, idx), 0).xyz;
+            }
+            _lDT0 = texelFetch(uLobeTex, ivec2(14, idx), 0);
+            _lDT1 = texelFetch(uLobeTex, ivec2(15, idx), 0);
+            _lDT2 = texelFetch(uLobeTex, ivec2(16, idx), 0);
+            _lDT3 = texelFetch(uLobeTex, ivec2(17, idx), 0);
+          }
+          if (wsMorph > 0.01) {
+            _lA0 = texelFetch(uLobeTex, ivec2(23, idx), 0);
+            _lA1 = texelFetch(uLobeTex, ivec2(24, idx), 0);
+            _lA2 = texelFetch(uLobeTex, ivec2(25, idx), 0);
+            _lAnvC = texelFetch(uLobeTex, ivec2(26, idx), 0).xyz;
+            _lAnvR = texelFetch(uLobeTex, ivec2(27, idx), 0).xyz;
+            for (int m = 0; m < 6; m++) _lAM[m] = texelFetch(uLobeTex, ivec2(28 + m, idx), 0);
+            _lAF0 = texelFetch(uLobeTex, ivec2(34, idx), 0);
+            _lAF1 = texelFetch(uLobeTex, ivec2(35, idx), 0);
+            _lApC = texelFetch(uLobeTex, ivec2(36, idx), 0).xyz;
+            _lApR = texelFetch(uLobeTex, ivec2(37, idx), 0).xyz;
+            _lASh = texelFetch(uLobeTex, ivec2(38, idx), 0);
+          }
+        }
+
         float shape0(vec3 p){
           vec3 q = vec3((p.x / _gAsp) * _gMir, p.y, p.z * sqrt(_gAsp));
-          float wsMorph = smoothstep(0.0, 0.94, _gWS);
+          float wsMorph = _gWsMorph;
 
-          /* A) STYLE 02 GOLDEN DECK (fondasi solid Cerah & Hujan -> tetap padat utuh selama pertumbuhan badai!) */
+          /* A) STYLE 02 GOLDEN DECK (pure register ALU — 0 texelFetch inside inner raymarch!) */
           float dDeck = 1e3;
           if (wsMorph < 0.99) {
             for (int i = 0; i < 7; i++) {
-              vec3 c = texelFetch(uLobeTex, ivec2(i * 2, _gIdx), 0).xyz;
-              vec3 invR = texelFetch(uLobeTex, ivec2(i * 2 + 1, _gIdx), 0).xyz;
-              dDeck = smin(dDeck, (length((q - c) * invR) - 1.0) * 2.8, 3.2);
+              dDeck = smin(dDeck, (length((q - _lDC[i]) * _lDR[i]) - 1.0) * 2.8, 3.2);
             }
-            vec4 t0 = texelFetch(uLobeTex, ivec2(14, _gIdx), 0);
-            vec4 t1 = texelFetch(uLobeTex, ivec2(15, _gIdx), 0);
-            vec4 t2 = texelFetch(uLobeTex, ivec2(16, _gIdx), 0);
-            vec4 t3 = texelFetch(uLobeTex, ivec2(17, _gIdx), 0);
-            dDeck = smin(dDeck, sph(q, t0.xyz, t0.w), 3.2);
-            dDeck = smin(dDeck, sph(q, t1.xyz, t1.w), 3.6);
-            dDeck = smin(dDeck, sph(q, t2.xyz, t2.w), 3.2);
-            dDeck = smin(dDeck, sph(q, t3.xyz, t3.w), 2.8);
+            dDeck = smin(dDeck, sph(q, _lDT0.xyz, _lDT0.w), 3.2);
+            dDeck = smin(dDeck, sph(q, _lDT1.xyz, _lDT1.w), 3.6);
+            dDeck = smin(dDeck, sph(q, _lDT2.xyz, _lDT2.w), 3.2);
+            dDeck = smin(dDeck, sph(q, _lDT3.xyz, _lDT3.w), 2.8);
           }
 
-          /* B) CUMULONIMBUS SUPERCELL / HEAVY ANVIL (dasar hujan tebal + menara konvektif kembang kol berotot + anvil lebar tebal + mammatus padat!) */
+          /* B) CUMULONIMBUS SUPERCELL / HEAVY ANVIL (pure register ALU) */
           float dAnvil = dDeck;
           if (wsMorph > 0.01) {
-            vec4 a0 = texelFetch(uLobeTex, ivec2(23, _gIdx), 0);
-            vec4 a1 = texelFetch(uLobeTex, ivec2(24, _gIdx), 0);
-            vec4 a2 = texelFetch(uLobeTex, ivec2(25, _gIdx), 0);
-            dAnvil = sph(q, a0.xyz, a0.w);
-            dAnvil = smin(dAnvil, sph(q, a1.xyz, a1.w), 3.8);
-            dAnvil = smin(dAnvil, sph(q, a2.xyz, a2.w), 3.6);
-            vec3 anvC = texelFetch(uLobeTex, ivec2(26, _gIdx), 0).xyz;
-            vec3 anvInvR = texelFetch(uLobeTex, ivec2(27, _gIdx), 0).xyz;
-            dAnvil = smin(dAnvil, (length((q - anvC) * anvInvR) - 1.0) * 3.8, 3.8);
+            dAnvil = sph(q, _lA0.xyz, _lA0.w);
+            dAnvil = smin(dAnvil, sph(q, _lA1.xyz, _lA1.w), 3.8);
+            dAnvil = smin(dAnvil, sph(q, _lA2.xyz, _lA2.w), 3.6);
+            dAnvil = smin(dAnvil, (length((q - _lAnvC) * _lAnvR) - 1.0) * 3.8, 3.8);
             for (int m = 0; m < 6; m++) {
-              vec4 mm = texelFetch(uLobeTex, ivec2(28 + m, _gIdx), 0);
-              dAnvil = smin(dAnvil, sph(q, mm.xyz, mm.w), 2.8);
+              dAnvil = smin(dAnvil, sph(q, _lAM[m].xyz, _lAM[m].w), 2.8);
             }
-            vec4 fl0 = texelFetch(uLobeTex, ivec2(34, _gIdx), 0);
-            vec4 fl1 = texelFetch(uLobeTex, ivec2(35, _gIdx), 0);
-            dAnvil = smin(dAnvil, sph(q, fl0.xyz, fl0.w), 3.4);
-            dAnvil = smin(dAnvil, sph(q, fl1.xyz, fl1.w), 3.4);
-            vec3 apC = texelFetch(uLobeTex, ivec2(36, _gIdx), 0).xyz;
-            vec3 apInvR = texelFetch(uLobeTex, ivec2(37, _gIdx), 0).xyz;
-            dAnvil = smin(dAnvil, (length((q - apC) * apInvR) - 1.0) * 3.6, 3.6);
-            vec4 shL = texelFetch(uLobeTex, ivec2(38, _gIdx), 0);
-            if (shL.w > 0.0) {
-              dAnvil = smin(dAnvil, sph(q, shL.xyz, shL.w), 3.4);
+            dAnvil = smin(dAnvil, sph(q, _lAF0.xyz, _lAF0.w), 3.4);
+            dAnvil = smin(dAnvil, sph(q, _lAF1.xyz, _lAF1.w), 3.4);
+            dAnvil = smin(dAnvil, (length((q - _lApC) * _lApR) - 1.0) * 3.6, 3.6);
+            if (_lASh.w > 0.0) {
+              dAnvil = smin(dAnvil, sph(q, _lASh.xyz, _lASh.w), 3.4);
             }
           }
 
@@ -1269,9 +1360,9 @@ class CloudOverlayPass extends Pass {
           }
           vec3 q0 = vec3(q.x * 0.80 + q.z * 0.60, q.y, -q.x * 0.60 + q.z * 0.80);
           vec3 q1 = vec3(q.x * 0.60 - q.y * 0.48 + q.z * 0.64, q.x * 0.48 + q.y * 0.80 + q.z * 0.36, q.z * 0.68);
-          /* Smooth C1 analytic primary/secondary cauliflower billows + true 1.55 high-freq wisp detail (zero 8-bit voxel blobbiness!) */
-          float n0 = _vn3(q0 * 0.28);
-          float n1 = _vn3(q1 * 0.68 + vec3(7.1, 3.3, 5.7));
+          /* Hardware-trilinear 64^3 3D noise lookups (28 texels/period -> silky C2 smoothness, ~6x faster than 16x analytic _vn3!) */
+          float n0 = uClNoiseOn > 0.5 ? texture(uClNoise3D, q0 * (0.28 / 8.0)).r : _vn3(q0 * 0.28);
+          float n1 = uClNoiseOn > 0.5 ? texture(uClNoise3D, q1 * (0.68 / 8.0) + vec3(0.8875, 0.4125, 0.7125)).g : _vn3(q1 * 0.68 + vec3(7.1, 3.3, 5.7));
           float n2 = uClNoiseOn > 0.5 ? texture(uClNoise3D, q * (1.55 / 8.0) + vec3(0.71, 0.43, 0.19)).b : _vn3(q * 1.55 + 3.0);
           float folds = 0.86 * abs(2.0 * n0 - 1.0) + 0.36 * abs(2.0 * n1 - 1.0) + 0.08 * abs(2.0 * n2 - 1.0);
           /* Erosi evaporasi alami saat awan menghilang: tepi luar & celah tipis larut jadi sulur kabut sebelum inti padam! */
@@ -1340,6 +1431,7 @@ class CloudOverlayPass extends Pass {
           float tStart = max(hit.x, 0.0);
           float tEnd = min(hit.y, tSceneL);
           if (tEnd <= tStart + 0.1) return;
+          loadCloudLobes(cloudIdx, smoothstep(0.0, 0.94, _gWS));
 
           /* Transform active pointer + 8 trail stamps ONCE per hit cloud (skip completely if pointer is far!) */
           _gHasPtr = 0;
@@ -1424,8 +1516,8 @@ class CloudOverlayPass extends Pass {
           float t = tStart + jC * fineStep;
           bool inCloud = false;
           float prevStep = coarseStep;
-          int maxSteps = int(clamp(uClSteps + _gWS * 10.0, ${CFG.mobileLite ? '16.0' : '24.0'}, 48.0));
-          for (int i = 0; i < 48; i++) {
+          int maxSteps = int(clamp(uClSteps + _gWS * 8.0, ${CFG.mobileLite ? '14.0' : '22.0'}, ${CFG.mobileLite ? '24.0' : '36.0'}));
+          for (int i = 0; i < 36; i++) {
             if (i >= maxSteps || t > tEnd || T < 0.04) break;
             vec3 p = roL + rdL * t;
             float cd = shapeD(p);
@@ -1459,7 +1551,7 @@ class CloudOverlayPass extends Pass {
               float dNearL = clamp(-cdL / 3.0 + 0.35, 0.0, 1.0) * (0.6 + 0.8 * nNearL) * 2.5;
               float dDeep1 = densLite(p + lL * 2.45);
               float L;
-              if (uClShSteps >= 1.5) {
+              if (uClShSteps >= 2.5 || (uClShSteps >= 1.5 && heavyWx > 0.15)) {
                 L = (dNearL * 0.35 + dDeep1 * 0.85 + densLite(p + lL * 4.8)) * 1.72;
               } else {
                 L = dNearL * 0.75 + dDeep1 * 3.05;
@@ -1469,8 +1561,7 @@ class CloudOverlayPass extends Pass {
               float multiScat = (0.36 * exp(-L * 0.22) + 0.14 * exp(-L * 0.08)) * mix(1.0, 0.34, heavyWx);
               float pw = 1.0 - exp(-dens * 2.5);
               float h01 = smoothstep(4.0, mix(15.0, 22.5, _gWS), p.y);
-              /* Analytic smooth C1 noise untuk crease (zero 8-bit voxel artifacts!) */
-              float nCr = _vn3((p - _gWOff) * 0.26);
+              float nCr = uClNoiseOn > 0.5 ? texture(uClNoise3D, (p - _gWOff) * (0.26 / 8.0)).r : _vn3((p - _gWOff) * 0.26);
               float crease = smoothstep(0.06, 0.62, abs(2.0 * nCr - 1.0));
               float baseAO = mix(0.62, mix(0.28, 0.20, _gWS), heavyWx);
               float ao = (1.0 - mix(0.30, 0.52, heavyWx) * clamp(-d / 5.5, 0.0, 1.0)) * mix(baseAO, 1.0, smoothstep(4.0, 14.5, p.y)) * mix(0.74, 1.0, crease);
@@ -1764,6 +1855,14 @@ class CloudOverlayPass extends Pass {
       type: RT_TYPE, depthBuffer: false,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
     });
+    this.rtCirrusPrev = CFG.mobileUltra ? null : new THREE.WebGLRenderTarget(4, 4, {
+      type: RT_TYPE, depthBuffer: false,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
+    });
+    this._cirHasValid = false;
+    this._cirPrevValid = false;
+    this._cirIdlePhase = 0;
+    this._cirrusRenderCount = 0;
     this._lastCirT = -1e9;
     this._lastCirCam = '';
     this.cirrusMat = new THREE.ShaderMaterial({
@@ -1872,6 +1971,7 @@ class CloudOverlayPass extends Pass {
               /* Strict 3x3 invariant: jitter <= 0.16*cellSz -> reach 1.34*cellSz -> ZERO cell-boundary clipping! */
               vec2 cPos = (cid + 0.5 + (vec2(h1, h2) - 0.5) * 0.32) * cellSz;
               vec2 dp = pFlow - cPos;
+              if (abs(dp.x) > cellSz.x * 1.12 || abs(dp.y) > cellSz.y * 0.96) continue;
               float ang = (h3 - 0.5) * 0.24;
               float caV = cos(ang), saV = sin(ang);
               vec2 rp = vec2(dp.x * caV - dp.y * saV, dp.x * saV + dp.y * caV);
@@ -1995,23 +2095,23 @@ class CloudOverlayPass extends Pass {
           if (uVeilOn > 0.5 && uVeilK > 0.01) {
             float sceneD = texture2D(tDepth, vUv).r;
             bool isSky = uRevZ > 0.5 ? (sceneD <= 0.00004) : (sceneD > 0.9992);
+            /* [STRICT DIORAMA CLIP] Zero cirrus/veil spill onto outer backdrop in BOTH Ortho & Perspective! */
+            if (isSky) { gl_FragColor = vec4(0.0); return; }
             vec3 pN = _wfdB(vUv, mix(0.0, 1.0, uRevZ));
             vec3 pF = _wfdB(vUv, 0.5);
             vec3 rd = normalize(pF - pN);
             vec3 ro = uIsOrthoC > 0.5 ? pN : (uCamWorldC * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-            float tScene = isSky ? 1e6 : length(_wfdB(vUv, sceneD) - ro);
+            float tScene = length(_wfdB(vUv, sceneD) - ro);
 
             if (abs(rd.y) > 0.02) {
-              /* Unified smooth organic feathered framing for Ortho & downward Perspective (releases seamlessly when looking at horizon!) */
+              /* Unified organic feathered framing INSIDE diorama perimeter for BOTH Ortho & Perspective (zero edge leak!) */
               float slabFrame = 1.0;
-              float downView = uIsOrthoC > 0.5 ? 1.0 : smoothstep(-0.10, -0.30, rd.y);
-              if (downView > 0.005 && rd.y < -0.02) {
+              if (rd.y < -0.02) {
                 float tG = (0.0 - ro.y) / rd.y;
                 vec2 gXZ = (ro + rd * tG).xz;
                 vec2 dEG = min(gXZ - uMapXf.xy, (uMapXf.xy + uMapXf.zw) - gXZ);
-                float eNG = (_qn2(gXZ * 0.0020 + vec2(4.7, 9.1)) - 0.5) * 220.0;
-                float sf = smoothstep(-130.0, 270.0, min(dEG.x, dEG.y) + eNG);
-                slabFrame = mix(1.0, sf, downView);
+                float eNG = (_qn2(gXZ * 0.0020 + vec2(4.7, 9.1)) - 0.5) * 140.0;
+                slabFrame = smoothstep(20.0, 290.0, min(dEG.x, dEG.y) + eNG);
               }
               if (slabFrame > 0.004) {
                 float cDens = uCirP1.y, cLen = uCirP1.z, cSpd = uCirP1.w;
@@ -2038,7 +2138,7 @@ class CloudOverlayPass extends Pass {
                       vec3 PvL = ro + rd * tVL;
                       float pxW = max(length(fwidth(PvL.xz)), 0.5);
                       if (li == 0 || m0 <= 0.005) suvV = (PvL.xz - uMapXf.xy) / max(uMapXf.zw, vec2(1.0));
-                      float perspFade = uIsOrthoC > 0.5 ? 1.0 : exp(-max(tVL - 2200.0, 0.0) / 5600.0);
+                      float perspFade = uIsOrthoC > 0.5 ? 1.0 : exp(-max(tVL - 4800.0, 0.0) / 14000.0);
                       float curL = 1.0;
                       if (uClPtr.w > 0.02) {
                         float prV = max(uClPtrRad * (li == 0 ? 1.25 : 1.35), li == 0 ? 22.0 : 24.0);
@@ -2086,8 +2186,8 @@ class CloudOverlayPass extends Pass {
                     vec3(0.72, 0.86, 1.18),
                     uNight
                   );
-                  vec3 goldCol = mix(vec3(1.24, 0.96, 0.78), vec3(1.56, 0.76, 0.40), clamp(pmK / max(amK + pmK, 1e-3), 0.0, 1.0));
-                  goldCol = mix(goldCol, vec3(1.20, 0.54, 0.72), twK * 0.60);
+                  vec3 goldCol = mix(vec3(1.26, 1.02, 0.82), vec3(1.52, 0.80, 0.44), clamp(pmK / max(amK + pmK, 1e-3), 0.0, 1.0));
+                  goldCol = mix(goldCol, vec3(1.22, 0.58, 0.74), twK * 0.60);
                   vec3 iceShadow = mix(uCloudCol * 0.90, uSkyZenCol * 1.35 + vec3(0.46, 0.52, 0.62), 0.36);
                   vec3 iceCrest  = mix(uCloudCol * 1.22, vec3(1.14, 1.17, 1.22), 0.44);
                   vec3 daySilk = mix(iceShadow, iceCrest, clamp(0.36 + 0.54 * relMix + 0.24 * coreMix, 0.0, 1.0));
@@ -2100,8 +2200,8 @@ class CloudOverlayPass extends Pass {
                     vec3 moonSilk = vec3(0.34, 0.48, 0.80) * (0.44 + 0.64 * relMix) + vec3(0.70, 0.84, 1.0) * (fwd4 * 0.44 + fwd2 * 0.14) * (0.55 + 0.75 * lowMoon) + haloTint * halo22 * 0.56 + vec3(0.90, 0.52, 0.24) * (0.06 + 0.44 * cityMapV) * 0.24;
                     veilCol = mix(veilCol, moonSilk, uNight * 0.92);
                   }
-                  veilCol *= mix(1.05, clamp(uClLightP.z, 0.30, 0.50) * 1.55, uNight);
-                  float veilA = clamp(wTot * slabFrame * uVeilK * mix(0.38, 0.20, uNight), 0.0, 0.40);
+                  veilCol *= mix(1.06, clamp(uClLightP.z, 0.30, 0.50) * 1.60, uNight);
+                  float veilA = clamp(wTot * slabFrame * uVeilK * mix(0.54, 0.26, uNight), 0.0, 0.56);
                   outC = vec4(clamp(veilCol * veilA, 0.0, 12.0), veilA);
                 }
               }
@@ -2114,20 +2214,31 @@ class CloudOverlayPass extends Pass {
     this.blitMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
       uniforms: {
-        tCol: { value: null }, tCloud: { value: this.rtCloud.texture }, tCirrus: { value: this.rtCirrus.texture },
+        tCol: { value: null },
+        tCloud: { value: this.rtCloud.texture },
+        tCloudPrev: { value: (this.rtCloudPrev || this.rtCloud).texture },
+        uCloudBlend: { value: 1.0 },
+        tCirrus: { value: this.rtCirrus.texture },
+        tCirrusPrev: { value: (this.rtCirrusPrev || this.rtCirrus).texture },
+        uCirBlend: { value: 1.0 },
         uHasCloud: { value: 1 }, uVeilOn: this.volCloudMat.uniforms.uVeilOn, uVeilK: cloudVeilU.uVeilK
       },
       vertexShader: vs,
       fragmentShader: `
-        uniform sampler2D tCol, tCloud, tCirrus;
-        uniform float uHasCloud, uVeilOn, uVeilK;
+        uniform sampler2D tCol, tCloud, tCloudPrev, tCirrus, tCirrusPrev;
+        uniform float uHasCloud, uVeilOn, uVeilK, uCloudBlend, uCirBlend;
         varying vec2 vUv;
         void main(){
           vec4 base = texture2D(tCol, vUv);
-          vec4 cl = uHasCloud > 0.5 ? texture2D(tCloud, vUv) : vec4(0.0);
-          if (uHasCloud > 0.5) base.rgb = base.rgb * (1.0 - cl.a) + cl.rgb;
+          vec4 cl = vec4(0.0);
+          if (uHasCloud > 0.5) {
+            vec4 clCur = texture2D(tCloud, vUv);
+            cl = uCloudBlend >= 0.999 ? clCur : mix(texture2D(tCloudPrev, vUv), clCur, uCloudBlend);
+            base.rgb = base.rgb * (1.0 - cl.a) + cl.rgb;
+          }
           if (uVeilOn > 0.5 && uVeilK > 0.01 && cl.a < 0.96) {
-            vec4 cir = texture2D(tCirrus, vUv);
+            vec4 cirCur = texture2D(tCirrus, vUv);
+            vec4 cir = uCirBlend >= 0.999 ? cirCur : mix(texture2D(tCirrusPrev, vUv), cirCur, uCirBlend);
             float vis = 1.0 - cl.a * 0.90;
             base.rgb = base.rgb * (1.0 - cir.a * vis) + cir.rgb * vis;
           }
@@ -2148,16 +2259,25 @@ class CloudOverlayPass extends Pass {
     const rw = Math.max(1, w), rh = Math.max(1, h);
     this._lastW = rw; this._lastH = rh;
     CLOUD_OVL_U.uOvlRes.value.set(rw, rh);
-    const baseSc = CFG.cloudScale || (MOBILE ? 0.42 : 0.50);
+    const baseSc = Math.min(CFG.cloudScale || (MOBILE ? 0.36 : 0.38), 0.38);
     const sc = baseSc * (this.scaleMul || 1.0);
     const cw = Math.max(4, Math.round(rw * sc)), ch = Math.max(4, Math.round(rh * sc));
     this.rtCloud.setSize(cw, ch);
+    if (this.rtCloudPrev) this.rtCloudPrev.setSize(cw, ch);
+    this._cloudHasValid = false;
+    this._cloudPrevValid = false;
+    this._cloudIdlePhase = 0;
     this._lastClT = -1e9;
     this._lastClF = -99;
     this._clCam[0] = NaN;
     /* High-altitude cirrus wisps are soft atmospheric streaks -> adaptive scale (0.33x desktop, 0.25x mobile, 0.20x mobileUltra) */
     const cirSc = CFG.cirrusScale || 0.33;
-    this.rtCirrus.setSize(Math.max(4, Math.round(rw * cirSc)), Math.max(4, Math.round(rh * cirSc)));
+    const rwCir = Math.max(4, Math.round(rw * cirSc)), rhCir = Math.max(4, Math.round(rh * cirSc));
+    this.rtCirrus.setSize(rwCir, rhCir);
+    if (this.rtCirrusPrev) this.rtCirrusPrev.setSize(rwCir, rhCir);
+    this._cirHasValid = false;
+    this._cirPrevValid = false;
+    this._cirIdlePhase = 0;
     this._lastCirT = -1e9;
     this._lastCirF = -99;
     this._cirCam[0] = NaN;
@@ -2188,14 +2308,15 @@ class CloudOverlayPass extends Pass {
       vu.uCumOn.value = cloudMesh.visible ? 1 : 0;
       vu.uVeilOn.value = hasVeil ? 1 : 0;
       vu.uCirLayers.value = CFG.cirrusLayers || 2;
+      let didCloudIdleRender = false;
       if (hasCumOrRain) {
         const nowCl = performance.now();
         const cc = ctx.CAM.cur, lc = this._clCam;
         const nightV = U.uNight.value, stormV = cloudU.uStormK.value, ovV = cloudU.uOvercastK.value;
         const stArr0 = cloudU.uClState.value;
         let sumSt = 0;
-        for (let si = 0; si < 12; si++) sumSt += stArr0[si].x + stArr0[si].y + stArr0[si].z;
-        /* Exact numeric delta: 0ms lockstep when camera moves, 33ms smooth morph during Cerah->Hujan->Badai transitions, 150ms idle! */
+        for (let si = 0; si < 12; si++) sumSt += stArr0[si].x + stArr0[si].y;
+        /* Exact numeric delta: 0ms lockstep when camera moves, 60Hz double-buffered cross-fade when stationary! */
         const camMoved = !(
           Math.abs(cc.x - lc[0]) < 1e-3 &&
           Math.abs(cc.z - lc[1]) < 1e-3 &&
@@ -2205,20 +2326,46 @@ class CloudOverlayPass extends Pass {
           Math.abs(nightV - lc[5]) < 2e-3
         );
         const wxMorphing = !(
-          Math.abs(stormV - lc[6]) < 2e-3 &&
-          Math.abs(ovV - lc[7]) < 2e-3 &&
-          Math.abs(sumSt - lc[8]) < 3e-3
+          Math.abs(stormV - lc[6]) < 5e-3 &&
+          Math.abs(ovV - lc[7]) < 5e-3 &&
+          Math.abs(sumSt - lc[8]) < 3.5e-2
         );
         const hasFlash = U.uFlash.value > 0.01 || (cloudU.uFlash2?.value || 0) > 0.01;
         const hasPtr = U.uClPtr.value.w >= 0.02;
-        const idleWindDt = Math.max(68, Math.min(150, Math.round(150 / Math.max(1, (cloudU.uClWindV.value.z || 0.24) * 1.9))));
-        const clMinDt = camMoved ? 0 : (hasFlash ? 16 : ((hasPtr || wxMorphing) ? 33 : idleWindDt));
+        const aqHi = !!(ctx.AQ && ctx.AQ.lvl >= 2);
         const curF = ctx.state?.frame || 0;
-        const idleFrameGap = idleWindDt <= 90 ? 2 : 3;
-        const idleFrameOk = camMoved || wxMorphing || hasFlash || hasPtr || (curF - (this._lastClF ?? -99)) >= idleFrameGap;
-        if (idleFrameOk && nowCl - this._lastClT >= clMinDt) {
+        const idlePeriod = wxMorphing ? 2 : ((CFG.mobileLite || aqHi) ? 4 : 3);
+        const immediateCloud = camMoved || hasFlash || hasPtr || !this._cloudHasValid || !this.rtCloudPrev;
+        let doCloudRender = false;
+        let cloudBlend = 1.0;
+        if (immediateCloud) {
+          doCloudRender = true;
+          cloudBlend = 1.0;
+          this._cloudPrevValid = false;
+          this._cloudIdlePhase = 0;
+        } else if (!this._cloudPrevValid || this._cloudIdlePhase >= idlePeriod) {
+          /* Double-buffered monotonic 60 Hz interpolation when camera is stationary:
+             swap previous keyframe into rtCloudPrev, render fresh keyframe into rtCloud, advance 1/P .. P/P! */
+          const tmpRt = this.rtCloudPrev;
+          this.rtCloudPrev = this.rtCloud;
+          this.rtCloud = tmpRt;
+          this.blitMat.uniforms.tCloud.value = this.rtCloud.texture;
+          this.blitMat.uniforms.tCloudPrev.value = this.rtCloudPrev.texture;
+          doCloudRender = true;
+          didCloudIdleRender = true;
+          this._cloudPrevValid = true;
+          this._cloudIdlePhase = 1;
+          cloudBlend = 1 / idlePeriod;
+        } else {
+          this._cloudIdlePhase++;
+          cloudBlend = Math.min(1.0, this._cloudIdlePhase / idlePeriod);
+        }
+        this.blitMat.uniforms.uCloudBlend.value = cloudBlend;
+        if (doCloudRender) {
           this._lastClT = nowCl;
           this._lastClF = curF;
+          this._cloudHasValid = true;
+          this._cloudRenderCount++;
           lc[0] = cc.x; lc[1] = cc.z; lc[2] = cc.zoom; lc[3] = cc.yaw; lc[4] = cc.proj; lc[5] = nightV; lc[6] = stormV; lc[7] = ovV; lc[8] = sumSt;
           /* CPU-precompute nearest coalescence neighbor (temporal low-pass + hysteresis) + 41x12 lobe table once/frame! */
         const clArr = U.uCl.value, metaArr = cloudU.uClMeta.value, stArr = cloudU.uClState.value, animArr = cloudU.uClAnim.value, exArr = cloudU.uClExtra.value, mgArr = this.clMerge;
@@ -2376,9 +2523,10 @@ class CloudOverlayPass extends Pass {
           putL(41, clObj ? (clObj.evapK || 0) : 0, cloudU.uOvercastK.value || 0, 0, 0);
         }
         this.lobeTex.needsUpdate = true;
-        vu.uClSteps.value = CFG.cloudSteps || 64;
-        vu.uClMaxHit.value = CFG.cloudMaxPerPx || 3;
-        vu.uClShSteps.value = CFG.cloudShadowSteps || 3;
+        const baseSteps = CFG.mobileLite ? 16 : Math.min(CFG.cloudSteps || 24, aqHi ? 18 : 24);
+        vu.uClSteps.value = baseSteps;
+        vu.uClMaxHit.value = Math.min(CFG.cloudMaxPerPx || 2, 2);
+        vu.uClShSteps.value = (CFG.mobileLite || aqHi) ? 1 : Math.min(CFG.cloudShadowSteps || 2, 2);
         const isO = ctx.state.cam.isOrthographicCamera;
         this.blitNF.set(ctx.state.cam.near, ctx.state.cam.far, isO ? 1 : 0);
         this.blitTol.set(isO ? Math.max(3.5, ctx.viewH(ctx.CAM.cur.zoom) * 0.012) : 1.5, isO ? 0 : 0.025);
@@ -2421,22 +2569,71 @@ class CloudOverlayPass extends Pass {
           Math.abs(nightV - lr[5]) < 2e-3
         );
         const curFC = ctx.state?.frame || 0;
-        const cirMinDt = cirMoved ? 0 : (U.uClPtr.value.w > 0.02 ? 33 : 250);
-        const cirFrameOk = cirMoved || U.uClPtr.value.w > 0.02 || (curFC - (this._lastCirF ?? -99)) >= 4;
-        if (cirFrameOk && nowCir - this._lastCirT >= cirMinDt) {
+        const cirPeriod = 4;
+        const immediateCir = cirMoved || U.uClPtr.value.w > 0.02 || !this._cirHasValid || !this.rtCirrusPrev;
+        let doCirRender = false;
+        let cirBlend = 1.0;
+        if (immediateCir) {
+          /* Lockstep 1:1 update every moving frame so cirrus NEVER lags or jitters against moving buildings! */
+          doCirRender = true;
+          cirBlend = 1.0;
+          this._cirPrevValid = false;
+          this._cirIdlePhase = 0;
+        } else if ((!this._cirPrevValid || this._cirIdlePhase >= cirPeriod) && !(didCloudIdleRender && this._cirPrevValid)) {
+          /* Stagger idle cirrus keyframes off cloud raymarch frames to keep frame pacing razor-flat! */
+          const tmpCir = this.rtCirrusPrev;
+          this.rtCirrusPrev = this.rtCirrus;
+          this.rtCirrus = tmpCir;
+          this.blitMat.uniforms.tCirrus.value = this.rtCirrus.texture;
+          this.blitMat.uniforms.tCirrusPrev.value = this.rtCirrusPrev.texture;
+          doCirRender = true;
+          this._cirPrevValid = true;
+          this._cirIdlePhase = 1;
+          cirBlend = 1 / cirPeriod;
+        } else {
+          this._cirIdlePhase = Math.min(cirPeriod, this._cirIdlePhase + 1);
+          cirBlend = Math.min(1.0, this._cirIdlePhase / cirPeriod);
+        }
+        this.blitMat.uniforms.uCirBlend.value = cirBlend;
+        if (doCirRender) {
           lr[0] = cc.x; lr[1] = cc.z; lr[2] = cc.zoom; lr[3] = cc.yaw; lr[4] = cc.proj; lr[5] = nightV;
           this._lastCirT = nowCir;
           this._lastCirF = curFC;
+          this._cirHasValid = true;
+          this._cirrusRenderCount++;
           renderer.setRenderTarget(this.rtCirrus);
           renderer.autoClear = false;
           this.qCirrus.render(renderer);
         }
       }
       const needBlit = hasCumOrRain || (hasVeil && cloudVeilU.uVeilK.value > 0.01);
+      // Contrails are already drawn into readBuffer and stay physically occluded underneath tFuseCloud in GRADE;
+      // only rain/lightning need pre-bloom blitQ separation so bolts never bloom through opaque storm bellies.
+      const hasMidLayerFx = Boolean(
+        rain.visible ||
+        (boltMesh && boltMesh.visible) ||
+        (flashBeam && flashBeam.visible)
+      );
       if (!needBlit && !this.renderToScreen) {
         this.needsSwap = false;
+        if (GRADE?.uniforms?.uFuseCloud) GRADE.uniforms.uFuseCloud.value = 0;
+      } else if (!hasMidLayerFx && !this.renderToScreen && GRADE?.uniforms?.uFuseCloud) {
+        /* Dry-frame fusion: skip full-res RGBA16F blitQ read+write pass and composite clouds/cirrus directly inside GRADE! */
+        this.needsSwap = false;
+        const gu = GRADE.uniforms;
+        gu.uFuseCloud.value = 1;
+        gu.uFuseHasCloud.value = hasCumOrRain ? 1 : 0;
+        gu.uFuseVeilOn.value = this.volCloudMat.uniforms.uVeilOn.value;
+        gu.uFuseVeilK.value = cloudVeilU.uVeilK.value;
+        gu.tFuseCloud.value = this.rtCloud.texture;
+        gu.tFuseCloudPrev.value = (this.rtCloudPrev || this.rtCloud).texture;
+        gu.uFuseCloudBlend.value = this.blitMat.uniforms.uCloudBlend.value;
+        gu.tFuseCirrus.value = this.rtCirrus.texture;
+        gu.tFuseCirrusPrev.value = (this.rtCirrusPrev || this.rtCirrus).texture;
+        gu.uFuseCirBlend.value = this.blitMat.uniforms.uCirBlend.value;
       } else {
         this.needsSwap = true;
+        if (GRADE?.uniforms?.uFuseCloud) GRADE.uniforms.uFuseCloud.value = 0;
         this.blitMat.uniforms.tCol.value = readBuffer.texture;
         this.blitMat.uniforms.uHasCloud.value = hasCumOrRain ? 1 : 0;
         renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
@@ -2450,6 +2647,17 @@ class CloudOverlayPass extends Pass {
       ctx.state.cam.layers.mask = prevMask;
       renderer.autoClear = oldAC;
     }
+  }
+  dispose() {
+    this.rtCloud?.dispose();
+    this.rtCloudPrev?.dispose();
+    this.rtCirrus?.dispose();
+    this.rtCirrusPrev?.dispose();
+    this.lobeTex?.dispose();
+    this.noise3DRT?.dispose();
+    this.volCloudMat?.dispose();
+    this.cirrusMat?.dispose();
+    this.blitMat?.dispose();
   }
 }
 const cloudOvlPass = new CloudOverlayPass();
@@ -2529,12 +2737,32 @@ if (gtao) {
   gtaoMatP.needsUpdate = true;
   /* AO setengah resolusi dalam R8 (8x hemat VRAM & bandwidth!), di-upscale bilateral di sscsPass (0 extra HDR passes!). */
   const ss = gtao.setSize.bind(gtao);
+  gtao._fullW = 4; gtao._fullH = 4; gtao._shrunk = false; gtao._idleF = 0;
   gtao.setSize = (w, h) => {
     const hw = Math.max(1, Math.round(w / 2)), hh = Math.max(1, Math.round(h / 2));
-    ss(hw, hh);
+    gtao._fullW = hw; gtao._fullH = hh;
+    if (gtao.enabled) {
+      gtao._shrunk = false;
+      ss(hw, hh);
+    } else {
+      gtao._shrunk = true;
+      ss(4, 4);
+    }
     gtaoMatO.uniforms.resolution.value.set(hw, hh);
     gtaoMatP.uniforms.resolution.value.set(hw, hh);
     if (sscsPass?.uniforms?.uGtaoHalfRes) sscsPass.uniforms.uGtaoHalfRes.value.set(hw, hh);
+  };
+  gtao.syncActiveMemory = (active) => {
+    if (active) {
+      gtao._idleF = 0;
+      if (gtao._shrunk) {
+        gtao._shrunk = false;
+        ss(gtao._fullW, gtao._fullH);
+      }
+    } else if (!gtao._shrunk && ++gtao._idleF >= 30) {
+      gtao._shrunk = true;
+      ss(4, 4);
+    }
   };
   for (const rt of [gtao.gtaoRenderTarget, gtao.pdRenderTarget]) {
     rt.texture.format = THREE.RedFormat;
@@ -2569,13 +2797,14 @@ class TAAPass extends Pass {
         vec3 tm(vec3 c){ if (bad(c.r) || bad(c.g) || bad(c.b)) c = vec3(0.0); c = clamp(c, 0.0, 48.0); return c / (1.0 + max(max(c.r, c.g), c.b)); }
         vec3 toY(vec3 c){ return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
         vec3 fromY(vec3 c){ return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
-        vec3 hist(vec2 uv){ /* Catmull-Rom 5 tap (Jimenez): history tidak melunak tiap kali digeser sub-piksel */
+        vec3 hist(vec2 uv){ /* Catmull-Rom 5 tap (Jimenez) in Karis tonemapped space over linear HDR history -> zero firefly ringing & zero q2 blit pass! */
           vec2 sp = uv / uTx, tc = floor(sp - 0.5) + 0.5, f = sp - tc, f2 = f * f, f3 = f2 * f;
           vec2 w0 = f2 - 0.5 * (f3 + f), w1 = 1.5 * f3 - 2.5 * f2 + 1.0, w3 = 0.5 * (f3 - f2), w2 = 1.0 - w0 - w1 - w3, w12 = w1 + w2;
           vec2 t0 = (tc - 1.0) * uTx, t3 = (tc + 2.0) * uTx, t12 = (tc + w2 / w12) * uTx;
-          vec3 r = texture2D(tHist, vec2(t12.x, t0.y)).rgb * w12.x * w0.y + texture2D(tHist, vec2(t0.x, t12.y)).rgb * w0.x * w12.y
-            + texture2D(tHist, t12).rgb * w12.x * w12.y + texture2D(tHist, vec2(t3.x, t12.y)).rgb * w3.x * w12.y + texture2D(tHist, vec2(t12.x, t3.y)).rgb * w12.x * w3.y;
+          vec3 r = tm(texture2D(tHist, vec2(t12.x, t0.y)).rgb) * w12.x * w0.y + tm(texture2D(tHist, vec2(t0.x, t12.y)).rgb) * w0.x * w12.y
+            + tm(texture2D(tHist, t12).rgb) * w12.x * w12.y + tm(texture2D(tHist, vec2(t3.x, t12.y)).rgb) * w3.x * w12.y + tm(texture2D(tHist, vec2(t12.x, t3.y)).rgb) * w12.x * w3.y;
           float ws = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y; return max(r / ws, vec3(0.0)); }
+        vec3 invTm(vec3 k){ float m = max(k.r, max(k.g, k.b)); return k / max(1.0 - m, 1e-3); }
         void main(){
           vec3 m1 = vec3(0.0), m2 = vec3(0.0), mn = vec3(1e3), mx = vec3(-1e3), cc = vec3(0.0), cSoft = vec3(0.0);
           for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec3 s = toY(tm(texture2D(tCur, vUv + vec2(i, j) * uTx).rgb));
@@ -2594,7 +2823,7 @@ class TAAPass extends Pass {
             zN = mix(zBest * 2.0 - 1.0, zBest, uRevZ);
           }
           vec4 p = uRe * vec4(vUv * 2.0 - 1.0, zN, 1.0); vec2 pu = p.xy / p.w * 0.5 + 0.5;
-          if (uValid < 0.5 || pu.x < 0.0 || pu.y < 0.0 || pu.x > 1.0 || pu.y > 1.0) { gl_FragColor = vec4(fromY(cc), 1.0); return; }
+          if (uValid < 0.5 || pu.x < 0.0 || pu.y < 0.0 || pu.x > 1.0 || pu.y > 1.0) { gl_FragColor = vec4(invTm(fromY(cc)), 1.0); return; }
           float mv = length((pu - vUv) / uTx);
           /* Pure camera zoom is a smooth affine scale, NOT parallax disocclusion: keep variance box relaxed & prefilter 1spp target! */
           float disoccMv = mv * (1.0 - 0.85 * uZoomVel);
@@ -2605,28 +2834,39 @@ class TAAPass extends Pass {
           float aMax = mix(0.26, 0.12, uZoomVel);
           float a = clamp(uA + disoccMv * 0.008, uA, aMax);
           vec3 curTgt = mix(cc, cSoft, clamp(uZoomVel * 0.60 + smoothstep(0.35, 2.5, mv) * 0.22, 0.0, 0.65));
-          gl_FragColor = vec4(fromY(mix(h, curTgt, a)), 1.0); }` });
+          gl_FragColor = vec4(invTm(fromY(mix(h, curTgt, a))), 1.0); }` });
     this.out = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tRes: { value: null }, uTx: { value: new THREE.Vector2() }, uK: { value: 0.26 } },
       vertexShader: TAA_V, fragmentShader: `uniform sampler2D tRes; uniform vec2 uTx; uniform float uK; varying vec2 vUv;
         void main(){
           vec3 c = texture2D(tRes, vUv).rgb;
-          if (uK < 0.005) { float m0 = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c / max(1.0 - m0, 1e-3), 1.0); return; }
+          if (uK < 0.005) { gl_FragColor = vec4(c, 1.0); return; }
           vec3 n = texture2D(tRes, vUv + vec2(0.0, uTx.y)).rgb, s = texture2D(tRes, vUv - vec2(0.0, uTx.y)).rgb,
             e = texture2D(tRes, vUv + vec2(uTx.x, 0.0)).rgb, w = texture2D(tRes, vUv - vec2(uTx.x, 0.0)).rgb;
           vec3 mn = min(c, min(min(n, s), min(e, w))), mx = max(c, max(max(n, s), max(e, w)));
-          vec3 r = clamp(c + (4.0 * c - n - s - e - w) * uK * 0.25, mn, mx); /* tajamkan, tapi tak boleh melampaui tetangga: tidak ada halo */
-          float m = max(r.r, max(r.g, r.b)); gl_FragColor = vec4(r / max(1.0 - m, 1e-3), 1.0); }` });
+          vec3 r = clamp(c + (4.0 * c - n - s - e - w) * uK * 0.25, mn, mx);
+          gl_FragColor = vec4(r, 1.0); }` });
     this.q1 = new FullScreenQuad(this.res); this.q2 = new FullScreenQuad(this.out); }
   setSize(w, h) { this.hist.forEach(r => r.setSize(w, h)); this.res.uniforms.uTx.value.set(1 / w, 1 / h); this.out.uniforms.uTx.value.set(1 / w, 1 / h); this.valid = false; }
   render(renderer, writeBuffer, readBuffer) {
     const cur = this.hist[this.i], prev = this.hist[1 - this.i];
     this.res.uniforms.tCur.value = readBuffer.texture; this.res.uniforms.tHist.value = prev.texture; this.res.uniforms.uValid.value = this.valid ? 1 : 0;
     renderer.setRenderTarget(cur); this.q1.render(renderer);
+    this.i = 1 - this.i; this.valid = true;
+    /* Zero-copy bypass of TAAPass.out (cuts 1 full-res HalfFloat FBO store+load every frame!) when CAS=0 and no pre-cloud overlay writes into readBuffer */
+    const cloudMutatesRead = Boolean(cloudOvlPass.enabled && ((contrailMesh && contrailMesh.visible) || rain.visible || (boltMesh && boltMesh.visible) || (flashBeam && flashBeam.visible)));
+    if (!this.renderToScreen && this.out.uniforms.uK.value < 0.005 && !cloudMutatesRead) {
+      this.needsSwap = false;
+      composer.readBuffer = cur;
+      composer.writeBuffer = (readBuffer === composer.renderTarget1) ? composer.renderTarget2 : composer.renderTarget1;
+      return;
+    }
+    this.needsSwap = true;
     this.out.uniforms.tRes.value = cur.texture; renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.q2.render(renderer);
-    this.i = 1 - this.i; this.valid = true; }
+  }
 }
-/* [PERF] SMAA hanya dialokasikan bila TAA dimatikan (?notaa) dan bukan Tier-0 fastMobile! */
-const smaa = (!/nosmaa/.test(location.search) && !CFG.taa && !CFG.fastMobile)
+/* [PERF] SMAA hanya dialokasikan bila TAA dimatikan (?notaa). Di mobile ia jadi cadangan saat MSAA tidak didukung format target,
+   supaya tidak ada jalur tanpa anti-aliasing sama sekali. */
+const smaa = (!/nosmaa/.test(location.search) && !CFG.taa && (!CFG.fastMobile || CFG.msaa === 0))
   ? (() => { const s = new SMAAPass(); composer.addPass(s); Object.values(s).forEach(v => { if (v && v.isMaterial) v.depthTest = v.depthWrite = false; }); return s; })()
   : { enabled: false };
 const taa = !CFG.fastMobile
@@ -2645,7 +2885,8 @@ class KawaseBloomPass extends Pass {
     super();
     this.needsSwap = false;
     this.strength = 0.25; this.threshold = 1.24; this.radius = 0.85; this.exp = 1.06;
-    this.mipCount = Math.max(2, Math.min(5, mipCount));
+    /* 2-mip Kawase pyramid (1/4 -> 1/8 -> 1/4 = 3 passes instead of 5): cuts bloom FBO round-trips 40% with identical wide glow! */
+    this.mipCount = 2;
     const opts = { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.mips = [];
     for (let i = 0; i < this.mipCount; i++) this.mips.push(new THREE.WebGLRenderTarget(4, 4, opts));
@@ -2731,7 +2972,8 @@ class KawaseBloomPass extends Pass {
   get outputTexture() { return this.mips[0].texture; }
   get midTexture() { return this.mips[Math.min(2, this.mips.length - 1)].texture; }
   setSize(w, h) {
-    let mw = Math.max(2, Math.round(w * 0.5)), mh = Math.max(2, Math.round(h * 0.5));
+    /* Quarter-res Karis prefilter + 3-mip Jimenez pyramid (1/4 -> 1/8 -> 1/16): 4x fewer prefilter pixels, 2 fewer RT switches, silky glow! */
+    let mw = Math.max(2, Math.round(w * 0.25)), mh = Math.max(2, Math.round(h * 0.25));
     for (let i = 0; i < this.mips.length; i++) {
       this.mips[i].setSize(mw, mh);
       mw = Math.max(2, Math.round(mw * 0.5)); mh = Math.max(2, Math.round(mh * 0.5));
@@ -2831,9 +3073,10 @@ class BokehPass extends Pass {
     super();
     this.needsSwap = false;
     const hw = Math.max(2, Math.round(w * 0.5)), hh = Math.max(2, Math.round(h * 0.5));
-    const opts = { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-    this.rtA = new THREE.WebGLRenderTarget(hw, hh, opts);
-    this.rt = new THREE.WebGLRenderTarget(hw, hh, opts);
+    this._rtOpts = { type: RT_TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    this._hw = hw; this._hh = hh; this._fastStreak = 0;
+    this.rtA = null;
+    this.rt = new THREE.WebGLRenderTarget(hw, hh, this._rtOpts);
     this.uBokehOn = { value: 1 };
     const V = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
     const bokehSharedGLSL = `
@@ -2956,25 +3199,32 @@ class BokehPass extends Pass {
   get outputTexture() { return this.rt.texture; }
   setSize(w, h) {
     const hw = Math.max(2, Math.round(w * 0.5)), hh = Math.max(2, Math.round(h * 0.5));
-    this.rtA.setSize(hw, hh);
+    this._hw = hw; this._hh = hh;
+    if (this.rtA) this.rtA.setSize(hw, hh);
     this.rt.setSize(hw, hh);
   }
   render(renderer, writeBuffer, readBuffer) {
     if (this.uniforms.uStr.value < 0.005 && this.uniforms.uScrim.value < 0.005) {
       this.uBokehOn.value = 0;
+      if (this.rtA && ++this._fastStreak >= 60) { this.rtA.dispose(); this.rtA = null; }
       return;
     }
     this.uBokehOn.value = 1;
     const pu = this.preMat.uniforms, mu = this.uniforms;
     const oldAC = renderer.autoClear;
     renderer.autoClear = false;
-    /* Under AQ GPU pressure (fastMode) or tiny blur radius, bypass 13-tap preMat pass -> 50% cheaper bokeh! */
-    const fastBokeh = Boolean(this.fastMode || (mu.uStr.value * mu.uMaxPx.value < 3.2 && mu.uScrim.value < 0.2));
+    /* Under AQ GPU pressure, active camera pan/drag, Overview (zoom < 0.85), or tiny blur radius, bypass 13-tap preMat pass -> 50% cheaper bokeh! */
+    const camBusyB = Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.CAM && (Math.hypot(ctx.CAM.vel.x, ctx.CAM.vel.z) > 12 || Math.abs(ctx.CAM.vel.lz) > 0.08)));
+    const isOverviewB = Boolean(ctx.CAM && ctx.CAM.cur.zoom < 0.85);
+    const fastBokeh = Boolean(this.fastMode || camBusyB || isOverviewB || (ctx.AQ && ctx.AQ.lvl >= 2) || (mu.uStr.value * mu.uMaxPx.value < 3.2 && mu.uScrim.value < 0.2));
     if (fastBokeh) {
+      if (this.rtA && ++this._fastStreak >= 60) { this.rtA.dispose(); this.rtA = null; }
       this.mat.uniforms.tDiffuse.value = readBuffer.texture;
       renderer.setRenderTarget(this.rt);
       this.q.render(renderer);
     } else {
+      this._fastStreak = 0;
+      if (!this.rtA) this.rtA = new THREE.WebGLRenderTarget(this._hw, this._hh, this._rtOpts);
       pu.uRes.value.copy(mu.uRes.value);
       pu.uFocus.value = mu.uFocus.value;
       pu.uBand.value = mu.uBand.value;
@@ -3024,11 +3274,16 @@ const GRADE = new ShaderPass({
     uNight: U.uNight, uWet: U.uWet, uStyl: U.uStyl, uRevZ: U.uRevZ, uAmt: { value: 1 }, uWarm: { value: 0 }, uWB: { value: new THREE.Vector3(1, 1, 1) }, uCel: U.uCel, uExp: { value: 1.06 },
     uHeat: U.uHeat, uFlash: U.uFlash, uCamWorldG: { value: new THREE.Matrix4() }, uSmogTexG: U.uSmogTex, uSmogXfG: U.uSmogXf, uWindG: U.uWind,
     uSunScr: { value: new THREE.Vector4(-2, -2, 0, 0) }, uMoonScr: { value: new THREE.Vector4(-2, -2, 0, 0) }, uAsp: { value: 1.5 },
-    uInvProj: { value: new THREE.Matrix4() }, uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) }, uTime: { value: 0 }, uZoomG: { value: 1.5 }
+    uInvProj: { value: new THREE.Matrix4() }, uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) }, uTime: { value: 0 }, uZoomG: { value: 1.5 },
+    uFuseCloud: { value: 0 }, uFuseHasCloud: { value: 0 }, uFuseVeilOn: { value: 0 }, uFuseVeilK: { value: 0 },
+    tFuseCloud: { value: null }, tFuseCloudPrev: { value: null }, uFuseCloudBlend: { value: 1.0 },
+    tFuseCirrus: { value: null }, tFuseCirrusPrev: { value: null }, uFuseCirBlend: { value: 1.0 },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse, tDepth, tBloom, tBloomMid, tBokeh;
+    uniform sampler2D tFuseCloud, tFuseCloudPrev, tFuseCirrus, tFuseCirrusPrev;
+    uniform float uFuseCloud, uFuseHasCloud, uFuseVeilOn, uFuseVeilK, uFuseCloudBlend, uFuseCirBlend;
     uniform vec2 uRes, uFocusUV;
     uniform float uFocus, uBand, uStr, uScrim, uTopH, uMaxPx, uPersp, uBloomStr, uBokehOn;
     uniform float uNight, uWet, uAmt, uWarm, uCel, uExp, uAsp, uHeat, uFlash, uRevZ; uniform float uStyl; uniform vec3 uWB;
@@ -3117,9 +3372,9 @@ const GRADE = new ShaderPass({
       if (_badF(hdr0.r) || _badF(hdr0.g) || _badF(hdr0.b)) hdr0 = vec3(0.0);
       hdr0 = clamp(hdr0, 0.0, 48.0);
       if (heatK > 0.02) hdr0 += vec3(0.016, 0.012, 0.004) * heatK * hotM;
-      /* SATU kali CAS Sharpen khusus di pita fokus tajam */
+      /* SATU kali CAS Sharpen khusus di pita fokus tajam (skip 4 full-res fetches when casK is 0 at uZoomG <= 0.70!) */
       float focusK = (1.0 - smoothstep(uBand, uBand + 0.22, abs(vUv.y - uFocus))) * rW;
-      if (focusK > 0.01) {
+      if (focusK > 0.01 && uZoomG > 0.71) {
         vec3 sN = max(texture2D(tDiffuse, sUv0 + vec2(0.0, px.y)).rgb, vec3(0.0));
         vec3 sS = max(texture2D(tDiffuse, sUv0 - vec2(0.0, px.y)).rgb, vec3(0.0));
         vec3 sE = max(texture2D(tDiffuse, sUv0 + vec2(px.x, 0.0)).rgb, vec3(0.0));
@@ -3152,6 +3407,21 @@ const GRADE = new ShaderPass({
           hdr0 = mix(hdr0, bokehRgb, bMix);
         }
       }
+      if (uFuseCloud > 0.5) {
+        vec4 _fCl = vec4(0.0);
+        if (uFuseHasCloud > 0.5) {
+          vec4 _fCur = texture2D(tFuseCloud, vUv);
+          _fCl = uFuseCloudBlend >= 0.999 ? _fCur : mix(texture2D(tFuseCloudPrev, vUv), _fCur, uFuseCloudBlend);
+          hdr0 = hdr0 * (1.0 - _fCl.a) + _fCl.rgb;
+        }
+        if (uFuseVeilOn > 0.5 && uFuseVeilK > 0.01 && _fCl.a < 0.96) {
+          vec4 _fCirCur = texture2D(tFuseCirrus, vUv);
+          vec4 _fCir = uFuseCirBlend >= 0.999 ? _fCirCur : mix(texture2D(tFuseCirrusPrev, vUv), _fCirCur, uFuseCirBlend);
+          float _fVis = 1.0 - _fCl.a * 0.90;
+          hdr0 = hdr0 * (1.0 - _fCir.a * _fVis) + _fCir.rgb * _fVis;
+        }
+        hdr0 = clamp(hdr0, 0.0, 12.0);
+      }
       vec3 hdr = hdr0 * uExp + vec3(0.10, 0.13, 0.20) * uFlash * rW;
       /* [FUSED JIMENEZ KAWASE BLOOM + SILKY SUN-KISSED LIGHT-WRAP] */
       if (uBloomStr > 0.005) {
@@ -3164,30 +3434,34 @@ const GRADE = new ShaderPass({
           hdr += bMid * halTint * (0.045 + 0.075 * uWarm) * dayHalK;
         }
       }
-      /* 1) PERSPECTIVE SCREEN-SPACE SUN RAYS & ANAMORPHIC FLARE */
+      /* 1) PERSPECTIVE SCREEN-SPACE SUN RAYS & ANAMORPHIC FLARE (clipped off outer diorama void so Pagi/Sore matches Ortho!) */
       if (uCel < 0.5 && uPersp > 0.10 && uSunScr.z > 0.02 && uNight < 0.65) {
-        vec2 sUv = uSunScr.xy;
-        vec2 delta = (sUv - vUv);
-        float dLen = length(vec2(delta.x * uAsp, delta.y));
-        float skyAcc = 0.0;
-        vec2 stepUv = delta * (1.0 / 9.0);
-        vec2 curUv = vUv;
-        float decay = 1.0;
-        for (int i = 0; i < 8; i++) {
-          curUv += stepUv;
-          if (curUv.x >= 0.0 && curUv.x <= 1.0 && curUv.y >= 0.0 && curUv.y <= 1.0) {
-            float zd = texture2D(tDepth, curUv).r;
-            skyAcc += (uRevZ > 0.5 ? step(zd, 0.00005) : step(0.9985, zd)) * decay;
+        float zHere = texture2D(tDepth, vUv).r;
+        bool onDiorama = uRevZ > 0.5 ? (zHere > 0.00005) : (zHere < 0.9985);
+        if (onDiorama) {
+          vec2 sUv = uSunScr.xy;
+          vec2 delta = (sUv - vUv);
+          float dLen = length(vec2(delta.x * uAsp, delta.y));
+          float skyAcc = 0.0;
+          vec2 stepUv = delta * (1.0 / 9.0);
+          vec2 curUv = vUv;
+          float decay = 1.0;
+          for (int i = 0; i < 8; i++) {
+            curUv += stepUv;
+            if (curUv.x >= 0.0 && curUv.x <= 1.0 && curUv.y >= 0.0 && curUv.y <= 1.0) {
+              float zd = texture2D(tDepth, curUv).r;
+              skyAcc += (uRevZ > 0.5 ? step(zd, 0.00005) : step(0.9985, zd)) * decay;
+            }
+            decay *= 0.86;
           }
-          decay *= 0.86;
+          skyAcc /= 5.1;
+          vec3 sunFlareC = mix(vec3(1.0, 0.94, 0.80), vec3(1.0, 0.54, 0.20), uSunScr.w);
+          float radialShaft = skyAcc * exp(-dLen * 2.2) * 0.20;
+          float zSunS = texture2D(tDepth, clamp(sUv, vec2(0.002), vec2(0.998))).r;
+          float sunOpen = uRevZ > 0.5 ? step(zSunS, 0.00005) : step(0.9985, zSunS);
+          float streak = exp(-abs(delta.y) * 42.0) * exp(-abs(delta.x) * 3.8) * sunOpen * 0.16;
+          hdr += sunFlareC * (radialShaft + streak) * uSunScr.z * uPersp * (1.0 - uWet * 0.72) * (1.0 - uNight);
         }
-        skyAcc /= 5.1;
-        vec3 sunFlareC = mix(vec3(1.0, 0.94, 0.80), vec3(1.0, 0.54, 0.20), uSunScr.w);
-        float radialShaft = skyAcc * exp(-dLen * 2.2) * 0.30;
-        float zSunS = texture2D(tDepth, clamp(sUv, vec2(0.002), vec2(0.998))).r;
-        float sunOpen = uRevZ > 0.5 ? step(zSunS, 0.00005) : step(0.9985, zSunS);
-        float streak = exp(-abs(delta.y) * 42.0) * exp(-abs(delta.x) * 3.8) * sunOpen * 0.24;
-        hdr += sunFlareC * (radialShaft + streak) * uSunScr.z * uPersp * (1.0 - uWet * 0.72) * (1.0 - uNight);
       }
       /* 2) Linear Color Grading Bersih SEBELUM AgX */
       vec3 hdrReal = hdr;

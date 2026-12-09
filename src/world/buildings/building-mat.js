@@ -11,12 +11,13 @@ function buildingMat() {
   return patch(m, 'bld', sh => {
     hoverable(sh);
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
+      attribute vec4 aMeta; varying vec4 vMeta;
       attribute vec2 aUvW; attribute vec3 aTan; attribute vec4 aInfo; attribute float aFloor;
       varying vec2 vUvW; varying vec3 vTan; varying vec3 vWN; varying vec4 vInfo; varying float vFloor;`);
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
-      vUvW = aUvW; vInfo = aInfo; vFloor = aFloor; vTan = normalize(mat3(modelMatrix) * aTan); vWN = normalize(mat3(modelMatrix) * normal);`);
+      vMeta = aMeta; vUvW = aUvW; vInfo = aInfo; vFloor = aFloor; vTan = normalize(mat3(modelMatrix) * aTan); vWN = normalize(mat3(modelMatrix) * normal);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
-      varying vec2 vUvW; varying vec3 vTan; varying vec3 vWN; varying vec4 vInfo; varying float vFloor;
+      varying vec4 vMeta; varying vec2 vUvW; varying vec3 vTan; varying vec3 vWN; varying vec4 vInfo; varying float vFloor;
       void styleOf(float s, out vec3 col, out vec4 win){
         /* PALET ARCHVIZ LUMION TERPADU: menyelaraskan seluruh 9.199 gedung reguler dengan Grand Hyatt, Plaza Indonesia, Grand Indonesia, & Menara BCA! */
         if (s < 0.5)      { col = vec3(0.76,0.69,0.58); win = vec4(3.2, 0.55, 0.50, 0.0); }
@@ -75,6 +76,8 @@ function buildingMat() {
       float ribAA = 1.0 - smoothstep(0.030, 0.100, fwW);
       float seamAA = 1.0 - smoothstep(0.045, 0.140, fwW);
       float closeK = smoothstep(1.8, 7.5, uZoom); /* detail mikro PBR menguat mulus saat zoom dekat */
+      bool isPartyWall = vFloor > 50.0;
+      float effFloor = isPartyWall ? (vFloor - 100.0) : vFloor;
       if (isRoof > 1.5) {
         /* 7 MATERIAL ATAP RUMAH INDONESIA 2025-2026 (memecah dominasi genteng merah oranye!):
            - 6.00 (<6.05): Genteng tanah liat terakota klasik (Jatiwangi/Karang Pilang, natural variasi bata-kopi-slate)
@@ -133,15 +136,15 @@ function buildingMat() {
           if (kh < tarpCut) {
             vec2 tq = fract(vWPos.xz * 0.35 + seed);
             float seam = (1.0 - smoothstep(0.0, 0.04, min(min(tq.x, 1.0 - tq.x), min(tq.y, 1.0 - tq.y)))) * seamAA;
-            float fold = 0.5 + 0.5 * fbm(vWPos.xz * 1.4 + seed * 3.0);
-            float dustT = smoothstep(0.45, 0.85, fbm(vWPos.xz * 0.42 + seed * 7.0));
+            float fold = 0.5 + 0.5 * vnoise(vWPos.xz * 1.4 + seed * 3.0);
+            float dustT = smoothstep(0.45, 0.85, vnoise(vWPos.xz * 0.42 + seed * 7.0));
             vec3 tCol = kh < tarpCut * 0.58 ? vec3(0.18, 0.34, 0.54) : kh < tarpCut * 0.85 ? vec3(0.66, 0.37, 0.20) : vec3(0.18, 0.40, 0.30);
             tCol = mix(tCol, vec3(0.40, 0.38, 0.35), dustT * 0.32);
             bCol = srgb(tCol * (0.86 + 0.20 * fold)) * (1.0 - 0.2 * seam);
             bumpH = fold * 0.42 - seam * 0.22; pbrAO = 0.90 - 0.12 * seam; pbrR = 0.38 + 0.24 * dustT;
           } else if (kh < zincCut) {
             isZincR = 1.0;
-            float rust = smoothstep(0.42, 0.82, fbm(vWPos.xz * 0.38 + seed));
+            float rust = smoothstep(0.42, 0.82, vnoise(vWPos.xz * 0.38 + seed) * 0.68 + vnoise(vWPos.xz * 0.82 + seed * 1.7) * 0.32);
             float rib = mix(0.5, 0.5 + 0.5 * sin(dot(vWPos.xz, vec2(0.7071, 0.7071)) * 26.0 + seed * 3.0), ribAA);
             float sub = (kh - tarpCut) / max(0.01, zincCut - tarpCut);
             vec3 zBase = sub < 0.48 ? mix(vec3(0.56,0.58,0.61), vec3(0.41,0.43,0.46), hash11(seed * 3.1))
@@ -162,7 +165,7 @@ function buildingMat() {
             bCol = srgb(tile);
           } else {
             /* genteng tua kampung: variasi terakota berlumut + genteng coklat-abu gelap */
-            float moss = smoothstep(0.48, 0.84, fbm(vWPos.xz * 0.32 + seed * 2.1));
+            float moss = smoothstep(0.48, 0.84, vnoise(vWPos.xz * 0.32 + seed * 2.1) * 0.68 + vnoise(vWPos.xz * 0.70 + seed) * 0.32);
             vec3 oldTile = hash11(seed * 9.3) < 0.62
               ? mix(vec3(0.52, 0.26, 0.16), vec3(0.37, 0.21, 0.14), hash11(seed * 6.7))
               : mix(vec3(0.31, 0.28, 0.26), vec3(0.38, 0.33, 0.29), hash11(seed * 6.7));
@@ -198,13 +201,15 @@ function buildingMat() {
         bumpH = wp.r * 0.22 + wp.g * 0.15 * closeK; pbrR = 0.35 + 0.2 * wp.a;
       } else if (isRoof > 0.5 && marbleS) {
         vec4 wp = texture2D(uWallPBR, vWPos.xz * 0.16 + seed * 0.1);
-        bCol = srgb(mix(vec3(0.5,0.5,0.48), vec3(0.58,0.57,0.54), vnoise(vWPos.xz * 0.2))) * (0.88 + 0.16 * wp.b) * (1.0 - 0.18 * smoothstep(0.5, 0.8, fbm(vWPos.xz * 0.05 + seed)));
+        bCol = srgb(mix(vec3(0.5,0.5,0.48), vec3(0.58,0.57,0.54), vnoise(vWPos.xz * 0.2))) * (0.88 + 0.16 * wp.b) * (1.0 - 0.18 * smoothstep(0.5, 0.8, vnoise(vWPos.xz * 0.05 + seed)));
         bumpH = wp.r * 0.4 + wp.g * 0.35 * closeK; pbrR = wp.a;
       } else if (isRoof > 0.5) {
         /* atap datar arsitektural v2: membran kedap air berpanel sambungan ekspansi 4.2m, variasi pelat, noda drainase, & mikro-agregat (Nyquist AA!) */
         vec4 wp1 = texture2D(uWallPBR, vWPos.xz * 0.14 + vec2(seed * 0.07));
         vec4 wp2 = texture2D(uWallPBR, vWPos.xz * 0.65 + vec2(seed * 0.19));
-        float n = fbm(vWPos.xz * 0.15 + seed), stain = smoothstep(0.44, 0.76, fbm(vWPos.xz * 0.06 + seed * 2.0));
+        vec2 _rnP = vWPos.xz * 0.15 + seed, _rsP = vWPos.xz * 0.06 + seed * 2.0;
+        float n = vnoise(_rnP) * 0.68 + vnoise(_rnP * 2.1) * 0.32;
+        float stain = smoothstep(0.44, 0.76, vnoise(_rsP) * 0.68 + vnoise(_rsP * 2.1) * 0.32);
         vec2 rGrid = vWPos.xz / 4.2 + vec2(seed * 0.31, seed * 0.17);
         vec2 rF = abs(fract(rGrid) - 0.5);
         float rFw = max(fwW / 4.2, 1e-4);
@@ -218,12 +223,12 @@ function buildingMat() {
         bCol = srgb(rc) * rTileV * (1.0 - 0.16 * rSeam) * (1.0 - 0.26 * stain) * mix(0.92, wp1.b, 0.65 + 0.35 * closeK);
         if (glass > 0.5) bCol = srgb(vec3(0.19,0.22,0.27)) * rTileV * (1.0 - 0.14 * rSeam) * (0.9 + 0.14 * wp1.b);
         bumpH = wp1.r * 0.45 + wp2.g * 0.4 * closeK - rSeam * 0.35; pbrR = mix(wp1.a, wp2.a, 0.4 * closeK);
-      } else if (bWin.y > 0.0) {
+      } else if (bWin.y > 0.0 && !isPartyWall) {
         // lantai dasar gedung > 18 m: etalase lebar / lobi double-height 5.6 m pada menara >= 28 m + garis bayangan kanopi
         float yb = vUvW.y - vMeta.w;
         float lobbyH = vInfo.w > 28.0 ? 5.6 : 4.6;
         bool store = (vInfo.w > 18.0 && yb < lobbyH && yb > 0.0) || (ruko && yb < 3.4 && yb > 0.0);
-        vec2 cellSz = store ? vec2(vInfo.w > 28.0 ? 5.0 : 4.4, lobbyH) : vec2(bWin.x, vFloor);
+        vec2 cellSz = store ? vec2(vInfo.w > 28.0 ? 5.0 : 4.4, lobbyH) : vec2(bWin.x, effFloor);
         vec2 g = vec2(vUvW.x, store ? yb : vUvW.y) / cellSz; vec2 cid = floor(g); vec2 f = fract(g);
         vec2 fw = max(fwUv / cellSz, vec2(1e-4)); float aa = max(fw.x, fw.y); float lod = smoothstep(0.14, 0.33, aa);
         vec2 hw = store ? vec2(0.44, 0.38) : vec2(bWin.y, bWin.z) * 0.5;
@@ -242,13 +247,13 @@ function buildingMat() {
         winMask = mix(m2.x, 2.0*hw.x, lodX) * mix(m2.y, 2.0*hw.y, lodY) * band;
         if (vInfo.w > 12.0 && !store) {
           /* [PPC 3-TIER NYQUIST-SAFE FACADE] Pertahankan artikulasi lantai & bay struktural hingga overview 500m tanpa jadi seragam! */
-          float macY = yb / (vFloor * 3.0), macFw = max(fwUv.y / (vFloor * 3.0), 1e-4);
+          float macY = yb / (effFloor * 3.0), macFw = max(fwUv.y / (effFloor * 3.0), 1e-4);
           float macBand = (1.0 - smoothstep(max(0.0, 0.14 - macFw), 0.14 + macFw, abs(fract(macY) - 0.5))) * (1.0 - smoothstep(0.12, 0.30, macFw));
           float macX = vUvW.x / 10.5, macFx = max(fwUv.x / 10.5, 1e-4);
           float macBay = (1.0 - smoothstep(max(0.0, 0.12 - macFx), 0.12 + macFx, abs(fract(macX) - 0.5))) * (1.0 - smoothstep(0.12, 0.30, macFx));
           bCol *= (1.0 - 0.18 * macBand * lodY * band) * (1.0 - 0.15 * macBay * lodX * band);
           if (vInfo.w > 28.0) {
-            float supY = yb / (vFloor * 6.0), supFw = max(fwUv.y / (vFloor * 6.0), 1e-4);
+            float supY = yb / (effFloor * 6.0), supFw = max(fwUv.y / (effFloor * 6.0), 1e-4);
             float supBand = (1.0 - smoothstep(max(0.0, 0.13 - supFw), 0.13 + supFw, abs(fract(supY) - 0.5))) * (1.0 - smoothstep(0.12, 0.32, supFw));
             bCol *= 1.0 - 0.20 * supBand * smoothstep(0.14, 0.34, macFw) * band;
           }
@@ -281,7 +286,7 @@ function buildingMat() {
           #define MACRO_LINE(c, w, fc) mix(1.0 - smoothstep((w) - 1.6 * (fc), (w) + 1.6 * (fc), abs(fract(c) - 0.5)), 2.0 * (w), max(smoothstep(0.09, 0.25, (fc)), 1.0 - smoothstep(1.6, 3.4, 2.0 * (w) / max((fc), 1e-4))))
           float finS = mix(4.6, 7.8, hv), finC = vUvW.x / finS, finFw = fwUv.x / finS;
           float fin = MACRO_LINE(finC, mix(0.42, 0.64, hv2) / finS, finFw) * step(hv, 0.82);
-          float beltS = vFloor * (hv > 0.58 ? 4.0 : (hv > 0.28 ? 3.0 : 2.0)), beltC = yb / beltS, beltFw = fwUv.y / beltS;
+          float beltS = effFloor * (hv > 0.58 ? 4.0 : (hv > 0.28 ? 3.0 : 2.0)), beltC = yb / beltS, beltFw = fwUv.y / beltS;
           float belt = MACRO_LINE(beltC, 0.52 / beltS, beltFw) * step(0.18, hv);
           float lobC = (yb + 26.0 * hv) / 52.0, lobFw = fwUv.y / 52.0;
           float lobby = MACRO_LINE(lobC, 1.9 / 52.0, lobFw) * smoothstep(75.0, 115.0, vInfo.w) * smoothstep(10.0 - fwYb, 10.0 + fwYb, yb) * (1.0 - smoothstep(Hb - 11.0 - fwYb, Hb - 11.0 + fwYb, yb));
@@ -348,7 +353,7 @@ function buildingMat() {
             }
           }
         }
-        // ---- interior mapping v2 (3D parallax + 4x4 uInteriorAtlas + typology-aware 24h staged ignition/shutdown!)
+        // ---- interior mapping v2 (3D parallax + 4x4 uInteriorAtlas + uniform-flow daytime fast-path!)
         float hh = uHour < 12.0 ? uHour + 24.0 : uHour;
         float _bKind = store ? 2.0 : ((glass > 0.5 || (vInfo.w > 32.0 && vInfo.y < 5.5)) ? 0.0 : ((vInfo.y > 5.5 && vInfo.y < 6.5 && vInfo.w < 12.0) ? 3.0 : 1.0));
         vec3 dayAmb = (vec3(0.24, 0.28, 0.33) + vec3(0.56, 0.53, 0.46) * ((glass > 0.5 || vInfo.w > 24.0) ? 0.62 : 0.25)) * (0.45 + 0.55 * glassSun);
@@ -358,38 +363,47 @@ function buildingMat() {
           interior = evalInteriorV2(r, _cellUv, cellSz, cid, seed, vInfo.w, _bKind, uHour, uNight, lod, _litRoom);
           interior *= mix(0.65 + 0.35 * glassSun, 1.0, clamp(_litRoom * 1.4, 0.0, 1.0));
         }
-        /* NYQUIST-SAFE ANTI-FLICKER MACRO NIGHT WINDOWS (synced 1:1 with typology 24h staged cascade!) */
-        float _mOn = _bKind > 1.5 && _bKind < 2.5 ? 17.15 : (_bKind < 0.5 ? 17.65 : 17.80);
-        float _mOff = _bKind > 1.5 && _bKind < 2.5 ? 22.3 : (_bKind < 0.5 ? 21.8 : 23.4);
-        float _mSubuh = _bKind > 2.5 ? smoothstep(28.35, 28.85, hh) * (1.0 - smoothstep(29.55, 29.85, hh)) * 0.55 : 0.0;
-        float frac = max(smoothstep(_mOn, _mOn + 1.15, hh) * (1.0 - 0.72 * smoothstep(_mOff, _mOff + 3.2, hh)), _mSubuh);
         float _mDusk = max(uNight, smoothstep(17.10, 17.90, hh) * (1.0 - smoothstep(29.70, 30.15, hh)));
-        vec2 mStep = vec2(max(cellSz.x * 2.4, 6.0), max(vFloor * 1.5, 4.8));
-        vec2 mCoord = vec2(vUvW.x, vUvW.y) / mStep;
-        vec2 mFw = max(fwUv / mStep, vec2(1e-4));
-        vec2 mCid = floor(mCoord);
-        vec2 mFr = fract(mCoord);
-        float mFloorBand = smoothstep(0.14 - mFw.y, 0.24 + mFw.y, mFr.y) * smoothstep(0.92 + mFw.y, 0.80 - mFw.y, mFr.y);
-        float mColBay = smoothstep(0.08 - mFw.x, 0.18 + mFw.x, mFr.x) * smoothstep(0.94 + mFw.x, 0.84 - mFw.x, mFr.x);
-        float nyqX = smoothstep(0.28, 0.72, mFw.x);
-        float nyqY = smoothstep(0.28, 0.72, mFw.y);
-        float nyqAll = max(nyqX, nyqY);
-        float mRnd = hash12(mCid * 3.71 + seed * 11.3);
-        float fRnd = hash11(mCid.y * 5.13 + seed * 7.9);
-        float _mStag = smoothstep(_mOn + fRnd * 0.75, _mOn + fRnd * 0.75 + 0.12, hh) * (1.0 - smoothstep(_mOff + fRnd * 3.2, _mOff + fRnd * 3.2 + 0.25, hh));
-        float cellLit = step(0.42, mRnd) * mix(mColBay, 0.65, nyqX) * max(_mStag, _mSubuh);
-        float rowAvg = (0.28 + 0.44 * fRnd) * mix(mFloorBand, 0.55, nyqY) * frac;
-        float mLit = mix(cellLit * mFloorBand, rowAvg, nyqAll);
-        vec3 mCol = mix(
-          _bKind < 0.5
-            ? (mRnd > 0.35 ? vec3(0.84, 0.93, 1.0) : vec3(1.0, 0.86, 0.62))
-            : (mRnd > 0.84 ? vec3(0.82, 0.92, 1.0) : mRnd > 0.62 ? vec3(1.0, 0.84, 0.56) : vec3(1.0, 0.68, 0.34)),
-          vec3(0.98, 0.80, 0.50), nyqAll * 0.75
-        );
-        float farCap = mix(1.45, 0.72, nyqAll);
-        interior = mix(interior, mix(dayAmb * 0.36, mCol * farCap * mLit, _mDusk), lod);
+        if (_mDusk > 0.005) {
+          /* NYQUIST-SAFE ANTI-FLICKER MACRO NIGHT WINDOWS (synced 1:1 with typology 24h staged cascade!) */
+          float _mOn = _bKind > 1.5 && _bKind < 2.5 ? 17.15 : (_bKind < 0.5 ? 17.65 : 17.80);
+          float _mOff = _bKind > 1.5 && _bKind < 2.5 ? 22.3 : (_bKind < 0.5 ? 21.8 : 23.4);
+          float _mSubuh = _bKind > 2.5 ? smoothstep(28.35, 28.85, hh) * (1.0 - smoothstep(29.55, 29.85, hh)) * 0.55 : 0.0;
+          float frac = max(smoothstep(_mOn, _mOn + 1.15, hh) * (1.0 - 0.72 * smoothstep(_mOff, _mOff + 3.2, hh)), _mSubuh);
+          vec2 mStep = vec2(max(cellSz.x * 2.4, 6.0), max(effFloor * 1.5, 4.8));
+          vec2 mCoord = vec2(vUvW.x, vUvW.y) / mStep;
+          vec2 mFw = max(fwUv / mStep, vec2(1e-4));
+          vec2 mCid = floor(mCoord);
+          vec2 mFr = fract(mCoord);
+          float mFloorBand = smoothstep(0.14 - mFw.y, 0.24 + mFw.y, mFr.y) * smoothstep(0.92 + mFw.y, 0.80 - mFw.y, mFr.y);
+          float mColBay = smoothstep(0.08 - mFw.x, 0.18 + mFw.x, mFr.x) * smoothstep(0.94 + mFw.x, 0.84 - mFw.x, mFr.x);
+          float nyqX = smoothstep(0.28, 0.72, mFw.x);
+          float nyqY = smoothstep(0.28, 0.72, mFw.y);
+          float nyqAll = max(nyqX, nyqY);
+          float mRnd = hash12(mCid * 3.71 + seed * 11.3);
+          float fRnd = hash11(mCid.y * 5.13 + seed * 7.9);
+          float _mStag = smoothstep(_mOn + fRnd * 0.75, _mOn + fRnd * 0.75 + 0.12, hh) * (1.0 - smoothstep(_mOff + fRnd * 3.2, _mOff + fRnd * 3.2 + 0.25, hh));
+          float cellLit = step(0.42, mRnd) * mix(mColBay, 0.65, nyqX) * max(_mStag, _mSubuh);
+          float rowAvg = (0.28 + 0.44 * fRnd) * mix(mFloorBand, 0.55, nyqY) * frac;
+          float mLit = mix(cellLit * mFloorBand, rowAvg, nyqAll);
+          vec3 mCol = mix(
+            _bKind < 0.5
+              ? (mRnd > 0.35 ? vec3(0.84, 0.93, 1.0) : vec3(1.0, 0.86, 0.62))
+              : (mRnd > 0.84 ? vec3(0.82, 0.92, 1.0) : mRnd > 0.62 ? vec3(1.0, 0.84, 0.56) : vec3(1.0, 0.68, 0.34)),
+            vec3(0.98, 0.80, 0.50), nyqAll * 0.75
+          );
+          float farCap = mix(1.45, 0.72, nyqAll);
+          interior = mix(interior, mix(dayAmb * 0.36, mCol * farCap * mLit, _mDusk), lod);
+        } else {
+          interior = mix(interior, dayAmb * 0.36, lod);
+        }
+      } else if (isPartyWall && isRoof < 0.5) {
+        // Blind party wall (abutting neighbor lot): zero windows, subtle floor-slab plaster joint
+        float ybP = max(0.0, vUvW.y - vMeta.w);
+        float pSeam = 1.0 - smoothstep(0.02, 0.09, abs(fract(ybP / max(effFloor, 2.6)) - 0.5) * 2.0);
+        bCol *= 0.96 * (1.0 - 0.06 * pSeam);
       }
-      // Smooth continuous multi-scale wall PBR (eliminates 15% brightness pop at uZoom = 0.72!)
+      // Smooth continuous multi-scale wall PBR (uniform-flow texture reads + fast 2-octave grime)
       if (isRoof < 0.5 && !marbleS) {
         vec4 wp1 = texture2D(uWallPBR, vUvW * 0.16 + vec2(seed * 0.11, 0.0));
         float wallM0 = 1.0 - winMask;
@@ -398,7 +412,7 @@ function buildingMat() {
         float rVal = wp1.a;
         if (zDet > 0.005) {
           vec4 wp2 = texture2D(uWallPBR, vUvW * 0.72 + vec2(0.0, seed * 0.17));
-          vec4 wp3 = texture2D(uWallPBR, vUvW * 2.25);
+          vec4 wp3 = closeK > 0.01 ? texture2D(uWallPBR, vUvW * 2.25) : wp2;
           aoVal = mix(wp1.b, mix(wp1.b, wp2.b * 0.7 + wp3.b * 0.3, 0.35 + 0.45 * closeK), zDet);
           rVal = mix(wp1.a, wp2.a * 0.55 + wp3.a * 0.45, (0.3 + 0.5 * closeK) * zDet);
           bumpH = (wp1.r * 0.42 + wp2.r * 0.38 + wp3.g * (0.22 + 0.38 * closeK)) * wallM0 * (1.0 - uCel * 0.92) * smoothstep(0.72, 1.35, uPpm);
@@ -416,8 +430,9 @@ function buildingMat() {
           /* Layer 6 Jakarta Tropical Weathering: parapet runoff, window-sill AC drips, basal capillary dampness, & sun-faded plaster */
           float streak = smoothstep(0.46, 0.86, vnoise(vec2(vUvW.x * 0.62, seed * 3.7))) * (1.0 - smoothstep(0.0, 5.5 + 3.5 * hash11(seed), vInfo.w - vUvW.y));
           float _sillCol = 1.0 - smoothstep(0.04, 0.22, abs(fract(vUvW.x / max(bWin.x, 1.8) + 0.22) - 0.5));
-          float _sillDrop = (1.0 - smoothstep(0.0, 0.42, fract(_ybW / max(vFloor, 2.8)))) * _sillCol * smoothstep(0.32, 0.88, _ageW);
-          float grime = smoothstep(0.54, 0.90, fbm(vec2(vUvW.x * 0.14, vUvW.y * 0.07) + seed)) * (0.24 + 0.20 * _ageW);
+          float _sillDrop = (1.0 - smoothstep(0.0, 0.42, fract(_ybW / max(effFloor, 2.8)))) * _sillCol * smoothstep(0.32, 0.88, _ageW) * (isPartyWall ? 0.0 : 1.0);
+          vec2 _gpW = vec2(vUvW.x * 0.14, vUvW.y * 0.07) + seed;
+          float grime = smoothstep(0.54, 0.90, vnoise(_gpW) * 0.68 + vnoise(_gpW * 2.1) * 0.32) * (0.24 + 0.20 * _ageW);
           float splash = (1.0 - smoothstep(0.14, 1.55 + 0.55 * _ageW, _ybW)) * (0.65 + 0.35 * vnoise(vec2(vUvW.x * 0.55, seed * 2.1)));
           float _dampAlgae = splash * smoothstep(0.35, 0.85, _ageW) * 0.14;
           /* Sun-bleached paint fading & patchy repaint on older mid/low-rise plaster walls */
@@ -555,7 +570,8 @@ function buildingMat() {
       if (uSrcMode > 0.0) { fcol = mix(fcol, srgb(srcCol(vMeta.y)), 0.72 * uSrcMode); winMask *= 1.0 - uSrcMode; interior *= 1.0 - uSrcMode; }
       fcol = mix(fcol, srgb(glass > 0.5 ? vec3(0.42,0.46,0.51) : vec3(0.74,0.70,0.64)), frameMask * winMask);
       ${CEL_BUILDING_GLSL}
-      float _wBld = wetAt(vWPos.xz);
+      vec4 _wLutB = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.02) ? sampleWeatherLUT(vWPos.xz) : vec4(0.0);
+      float _wBld = (uRainOn < 0.005 && uWet < 0.005 && uOvercast < 0.50) ? 0.0 : (uWeatherLUTOn > 0.5 ? _wLutB.g : wetAt(vWPos.xz));
       /* Atap, fasad, & kaca bangunan di bawah awan hujan langsung tampak lembap & menggelap alami sementara blok kering sebelahnya tetap cerah! */
       diffuseColor.rgb = fcol * aoW * (1.0 - mix(0.22, 0.28, step(0.5, isRoof)) * _wBld * (1.0 - winMask)) * (1.0 - 0.08 * _wBld * winMask * (1.0 - frameMask));`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -592,30 +608,41 @@ function buildingMat() {
       /* Smoothing khusus atap genteng, seng bergelombang, & dinding saat zoom out */
       if (isRoof > 0.5) roughnessFactor = mix(roughnessFactor, max(roughnessFactor, isZincR > 0.5 ? 0.58 : 0.66), _farB * 0.78);
       else roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.54, 0.82, 1.0 - mMetal)), _farB * (1.0 - winMask) * 0.68);
-      /* Roughness basah fisik: atap genteng/beton (0.28..0.34), atap seng (0.22..0.28), dinding vertikal terlindung (0.36..0.44), & kaca hujan ber-streak! */
-      float _wRainB = rainAt(vWPos.xz);
-      float _wRoughTgt = isZincR > 0.5 ? mix(0.22, 0.28, _wRainB) : (isRoof > 0.5 ? mix(0.28, 0.34, _wRainB) : 0.38);
-      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, _wRoughTgt), _wBld * (1.0 - winMask) * (isRoof > 0.5 ? 0.78 : 0.58));
-      /* Procedural building glass panes rain wetness roughness response: slick wet sheen + subtle active raindrop streak modulation */
-      float _wGlassStreak = 0.5 + 0.5 * vnoise(vec2(vUvW.x * 1.8, vUvW.y * 0.35 - uTime * 0.85));
-      float _wGlassTgt = mix(0.035, 0.115, _wRainB * _wGlassStreak);
-      roughnessFactor = mix(roughnessFactor, _wGlassTgt, _wBld * winMask * (1.0 - frameMask) * (1.0 - _farB * 0.65) * 0.72);
-      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.28), _wBld * winMask * frameMask * 0.60);`);
+      /* Roughness basah fisik: hanya dieksekusi saat permukaan benar-benar basah (_wBld > 0.005), 0 fetch / 0 vnoise di hari cerah! */
+      if (_wBld > 0.005) {
+        float _wRainB = uRainOn < 0.005 ? 0.0 : (uWeatherLUTOn > 0.5 ? _wLutB.b * 2.0 : rainAt(vWPos.xz));
+        float _wRoughTgt = isZincR > 0.5 ? mix(0.22, 0.28, _wRainB) : (isRoof > 0.5 ? mix(0.28, 0.34, _wRainB) : 0.38);
+        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, _wRoughTgt), _wBld * (1.0 - winMask) * (isRoof > 0.5 ? 0.78 : 0.58));
+        if (winMask > 0.005) {
+          float _wGlassStreak = _wRainB > 0.005 ? (0.5 + 0.5 * vnoise(vec2(vUvW.x * 1.8, vUvW.y * 0.35 - uTime * 0.85))) : 0.5;
+          float _wGlassTgt = mix(0.035, 0.115, _wRainB * _wGlassStreak);
+          roughnessFactor = mix(roughnessFactor, _wGlassTgt, _wBld * winMask * (1.0 - frameMask) * (1.0 - _farB * 0.65) * 0.72);
+          roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.28), _wBld * winMask * frameMask * 0.60);
+        }
+      }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       /* Kaca arsitektural adalah dielektrik (F0 ~0.04..0.08, BUKAN logam 0.76!); hanya ACP & atap seng yang metalik */
       metalnessFactor = max(max(winMask * (0.04 + glass * 0.06), mMetal * (1.0 - winMask)), isZincR * 0.54);`);
     /* Kaca, genteng, & atap basah konservatif energi: diredam oleh skyOccAt(vWPos.xz) di bawah awan hujan agar atap & menara tidak silau putih! */
     sh.fragmentShader = rep(sh.fragmentShader, '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       #if defined( RE_IndirectSpecular )
-      float ndvG = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
-      float fresG = 0.08 + 0.92 * pow(1.0 - ndvG, 3.6);
-      float _specZoomK = (1.0 - smoothstep(0.10, 0.30, fwU * 0.45)) * smoothstep(0.40, 1.15, uZoom);
-      float _aoReflG = mix(0.48 + 0.52 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 58.0, vWPos.y));
-      float _bSkyOcc = skyOccAt(vWPos.xz);
-      float roofSpec = (isRoof > 1.5 ? 0.16 : isZincR > 0.5 ? 0.30 : 0.0) * fresG * (0.35 + 0.65 * _specZoomK) * (1.0 - uCel * 0.75);
-      float _winBoost = winMask * (1.0 - frameMask) * (0.30 + 0.58 * glass) * (0.40 + 0.75 * fresG) * (0.55 + 0.45 * _specZoomK) * _aoReflG;
-      _winBoost *= mix(1.0, 0.65, 1.0 - smoothstep(0.40, 1.15, uZoom));
-      radiance *= clamp(1.0 + (_winBoost + roofSpec) * _bSkyOcc, 1.0, 1.78) * mix(1.0, 0.62, _wBld * (1.0 - winMask) * (1.0 - _bSkyOcc));
+      {
+        float _bOv = (uRainOn < 0.005 && uWet < 0.005 && uOvercast < 0.02) ? 0.0 : (uWeatherLUTOn > 0.5 ? max(uOvercast * 0.90, _wLutB.a) : overcastAt(vWPos.xz));
+        float _bSkyOcc = mix(1.0, 0.36, clamp(_bOv, 0.0, 1.0));
+        if (winMask > 0.005 || isRoof > 1.5 || isZincR > 0.5) {
+          float ndvG = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
+          float fresG = 0.08 + 0.92 * pow(1.0 - ndvG, 3.6);
+          float _specZoomK = (1.0 - smoothstep(0.10, 0.30, fwU * 0.45)) * smoothstep(0.40, 1.15, uZoom);
+          float roofSpec = (isRoof > 1.5 ? 0.16 : isZincR > 0.5 ? 0.30 : 0.0) * fresG * (0.35 + 0.65 * _specZoomK) * (1.0 - uCel * 0.75);
+          float _winBoost = 0.0;
+          if (winMask > 0.005) {
+            float _aoReflG = mix(0.48 + 0.52 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 58.0, vWPos.y));
+            _winBoost = winMask * (1.0 - frameMask) * (0.30 + 0.58 * glass) * (0.40 + 0.75 * fresG) * (0.55 + 0.45 * _specZoomK) * _aoReflG * mix(1.0, 0.65, 1.0 - smoothstep(0.40, 1.15, uZoom));
+          }
+          radiance *= clamp(1.0 + (_winBoost + roofSpec) * _bSkyOcc, 1.0, 1.78);
+        }
+        if (_wBld > 0.005) radiance *= mix(1.0, 0.62, _wBld * (1.0 - winMask) * (1.0 - _bSkyOcc));
+      }
       #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
       /* Kilau spekular matahari (Fresnel Glint kaca) & Raking Light seluruh Time-of-Day DIGERBANG bayangan nyata (_litB) & transmisi awan (_sunTrans) -> NOL glint palsu di tengah hujan! */
@@ -659,8 +686,8 @@ function buildingMat() {
       float _ndvInt = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
       float _transInt = mix(0.45 + 0.55 * _ndvInt, 1.0, uNight);
       totalEmissiveRadiance += interior * winMask * (1.0 - 0.18 * glass * (1.0 - uNight)) * _transInt;
-      /* LAMPU DEKORATIF ARSITEKTURAL SE-KOTA MALAM HARI (staged ignition per gedung mengikuti jam uHour!) */
-      if (isRoof < 0.5) {
+      /* LAMPU DEKORATIF ARSITEKTURAL SE-KOTA MALAM HARI (dilewati 100% di siang hari 06:12-17:00!) */
+      if (isRoof < 0.5 && (uNight > 0.005 || uHour > 17.0 || uHour < 6.2)) {
         float _hhD = uHour < 12.0 ? uHour + 24.0 : uHour;
         float _dh = hash11(seed * 23.7 + 1.9);
         float _crOn = 17.65 + _dh * 0.58, _crOff = 28.90 + hash11(seed * 6.3) * 0.85;
@@ -695,7 +722,7 @@ function buildingMat() {
           totalEmissiveRadiance += min(_decEm, vec3(1.08));
         }
       }
-      if (marbleS || (vInfo.y > 3.15 && vInfo.y < 3.35 && isRoof < 0.5)) totalEmissiveRadiance += uNight * (1.0 - winMask) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
+      if (uNight > 0.005 && (marbleS || (vInfo.y > 3.15 && vInfo.y < 3.35 && isRoof < 0.5))) totalEmissiveRadiance += uNight * (1.0 - winMask) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
       totalEmissiveRadiance = min(totalEmissiveRadiance, vec3(1.18));`);
   });
 }

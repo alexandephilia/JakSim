@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
+import { solveStationTrackEnvelope } from '../arch/rail-station-frame.js';
+import { initBlokmCivicCompounds } from './blokm-civic-compounds.js';
+import { initBlokmMblocSquareDetail } from './blokm-mbloc-square-detail.js';
 
 /**
  * Jakarta Selatan Landmark Module C (Photo-Verified Architectural Overhaul):
@@ -55,8 +58,246 @@ export const BLOKM_CSW_MBLOC_CURATION = {
   w659855775:  { n: 'M Bloc Live House & Eks Gudang Peruri', h: 14, st: 5, t: 'commercial', own: true, note: 'Bekas gudang percetakan uang Peruri beratap gergaji (sawtooth skylight) & bata merah ekspos.' },
   w661773063:  { n: 'Stasiun MRT Blok M BCA', h: 19.5, st: 5, t: 'train_station', own: true, note: 'Stasiun layang 3 jalur MRT Jakarta beratap membran lengkung putih dengan jembatan langsung ke Plaza Blok M.' },
   w121870309:  { n: 'Plaza Blok M', h: 41.5, st: 2, t: 'mall', own: true, note: 'Mal ikonik Blok M berfasad mosaik abu-ungu pucat, sudut lengkung, atrium skylight & akses langsung MRT.' },
-  w516775426:  { n: 'Blok M Square', h: 26.6, st: 1, t: 'mall', own: true, note: 'Pusat perbelanjaan & kuliner legendaris Blok M berfasad travertin hangat & skylight kubah kaca.' },
+  w516775426:  { n: 'Blok M Square', h: 26.6, st: 1, t: 'mall', own: true, note: 'Pusat perbelanjaan & kuliner legendaris Blok M berfasad travertin hangat, menara catur ikonik, Cinema XXI, & skylight kubah kaca.' },
   w539176312:  { n: 'Blok M Hub & Terminal Blok M', h: 9.5, st: 5, t: 'transportation', own: true, note: 'Terminal bus TransJakarta 6 jalur peron beratap sawtooth baja & area transit terintegrasi Blok M.' },
+  /* Kompleks Pendidikan & Universitas Al-Azhar Indonesia (UAI) */
+  w1082994642: { n: 'Gedung YPI & Auditorium Al-Azhar', h: 16.5, st: 2, t: 'school', own: true, note: 'Gedung auditorium & pendidikan YPI Al-Azhar tepat di timur laut Masjid Agung Al-Azhar.' },
+  w519511001:  { n: 'SMA Islam Al-Azhar 3 Kebayoran Baru', h: 11.2, st: 1, t: 'school', own: true, note: 'Sekolah menengah atas Islam Al-Azhar 3 berselasar terbuka & atap pelana gelap.' },
+  w519511008:  { n: 'Universitas Al-Azhar Indonesia (UAI)', h: 31.5, st: 2, t: 'university', own: true, note: 'Menara kampus utama Universitas Al-Azhar Indonesia 9 lantai di kompleks Masjid Agung Al-Azhar.' },
+  w519511049:  { n: 'Gedung Fakultas & Perpustakaan UAI', h: 12.0, st: 2, t: 'university', own: true, note: 'Sayap fakultas & perpustakaan Universitas Al-Azhar Indonesia.' },
+  w498482966:  { n: 'Paviliun Selatan YPI Al-Azhar', h: 8.5, st: 1, t: 'school', own: true, note: 'Paviliun pelayanan selatan kompleks Masjid Agung Al-Azhar.' },
+  /* Kompleks Kementerian PUPR Full Campus (Jl. Pattimura No. 20) */
+  w227802214:  { n: 'Ditjen Bina Marga Kementerian PUPR', h: 28.0, st: 2, t: 'government', own: true, note: 'Gedung Direktorat Jenderal Bina Marga 8 lantai kompleks Kementerian PUPR Jl. Pattimura.' },
+  w525856294:  { n: 'Ditjen Sumber Daya Air (SDA) PUPR', h: 24.5, st: 2, t: 'government', own: true, note: 'Gedung Direktorat Jenderal Sumber Daya Air Kementerian PUPR.' },
+  w618397463:  { n: 'Badan Pengembangan Infrastruktur Wilayah (BPIW)', h: 28.0, st: 2, t: 'government', own: true, note: 'Menara 8 lantai BPIW Kementerian PUPR.' },
+  w525856292:  { n: 'Sayap Administrasi & Heritage Kementerian PUPR', h: 16.0, st: 2, t: 'government', own: true, note: 'Sayap panjang modernis-tropis 4 lantai kompleks Kementerian PUPR Jl. Pattimura.' },
+  w1304984753: { n: 'Pusdatin Kementerian PUPR', h: 14.0, st: 2, t: 'government', own: true, note: 'Gedung Pusat Data dan Teknologi Informasi Kementerian PUPR.' },
+  w525856288:  { n: 'Gedung Penunjang Kementerian PUPR', h: 14.0, st: 2, t: 'government', own: true, note: 'Sayap perkantoran penunjang kompleks Kementerian PUPR.' },
+  w525856290:  { n: 'Gedung Parkir Bertingkat Kementerian PUPR', h: 38.5, st: 2, t: 'parking', own: true, note: 'Struktur parkir bertingkat berkisi beton horizontal kompleks Kementerian PUPR.' },
+  w1303022669: { n: 'Parkir Selatan Kementerian PUPR', h: 4.5, st: 2, t: 'parking', own: true, note: 'Kanopi parkir selatan kompleks Kementerian PUPR Jl. Pattimura.' },
+  w519511042:  { n: 'Masjid As-Salam Kementerian PUPR', h: 18.0, st: 1, t: 'mosque', own: true, note: 'Masjid modern-minimalis beratap limasan Jawa 3 tingkat & menara roket pipa miring khas Kementerian PUPR.' },
+  /* Kementerian ATR/BPN Courtyard, Masjid Nurrur Rahman & Koridor Telkom */
+  w498480784:  { n: 'Paviliun Selatan Ditjen Tata Ruang ATR/BPN', h: 8.0, st: 2, t: 'government', own: true, note: 'Bangunan penunjang halaman selatan Kementerian ATR/BPN.' },
+  w498480785:  { n: 'Anjungan Layanan ATR/BPN Utara', h: 6.5, st: 2, t: 'government', own: true, note: 'Bangunan layanan halaman dalam Kementerian ATR/BPN.' },
+  w498480786:  { n: 'Anjungan Layanan ATR/BPN Selatan', h: 6.5, st: 2, t: 'government', own: true, note: 'Bangunan layanan halaman dalam Kementerian ATR/BPN.' },
+  w498480787:  { n: 'Gedung Arsip Kementerian ATR/BPN', h: 6.5, st: 2, t: 'government', own: true, note: 'Bangunan arsip & utilitas kompleks Kementerian ATR/BPN.' },
+  w498480791:  { n: 'Masjid Nurrur Rahman', h: 12.0, st: 1, t: 'mosque', own: true, note: 'Masjid berkubah hijau & menara ramping antara ATR/BPN dan PUPR.' },
+  w1550494510: { n: 'Perkantoran Sisingamangaraja Utara', h: 15.2, st: 2, t: 'office', own: true, note: 'Gedung perkantoran modern tepat utara Graha Telkom Sisingamangaraja.' },
+  w1550494511: { n: 'Paviliun Komersial Sisingamangaraja', h: 8.5, st: 2, t: 'commercial', own: true, note: 'Bangunan komersial tepi koridor Jl. Sisingamangaraja.' },
+  w1550494512: { n: 'Menara Perkantoran Sisingamangaraja Timur', h: 22.8, st: 2, t: 'office', own: true, note: 'Gedung perkantoran 6 lantai di timur Graha Telkom Sisingamangaraja.' },
+  /* Mabes POLRI Full Compound (Jl. Trunojoyo No. 3) */
+  w750298724:  { n: 'Gedung Presisi Mabes POLRI', h: 35.0, st: 2, t: 'police', own: true, note: 'Menara komando 10 lantai Gedung Presisi Markas Besar Kepolisian Negara RI.' },
+  w157356464:  { n: 'Sayap Utama Utara Mabes POLRI', h: 16.0, st: 2, t: 'police', own: true, note: 'Sayap perkantoran utara berbentuk U kompleks Mabes POLRI Jl. Trunojoyo.' },
+  w498510288:  { n: 'Masjid Al-Ikhlas Mabes POLRI', h: 15.0, st: 1, t: 'mosque', own: true, note: 'Masjid kompleks Markas Besar Kepolisian Negara RI Jl. Trunojoyo.' },
+  w1274417608: { n: 'Gedung Bhayangkara Mabes POLRI', h: 14.5, st: 2, t: 'police', own: true, note: 'Gedung Bhayangkara di sisi timur kompleks Mabes POLRI.' },
+  w202098820:  { n: 'Sayap Timur Mabes POLRI', h: 14.0, st: 2, t: 'police', own: true, note: 'Sayap operasional timur kompleks Mabes POLRI Jl. Trunojoyo.' },
+  w498498940:  { n: 'Gedung Operasional Mabes POLRI', h: 14.5, st: 2, t: 'police', own: true, note: 'Gedung perkantoran operasional kompleks Mabes POLRI.' },
+  w498510273:  { n: 'Gedung Divisi Mabes POLRI', h: 13.0, st: 2, t: 'police', own: true, note: 'Gedung divisi kompleks Mabes POLRI Jl. Trunojoyo.' },
+  w498510274:  { n: 'Paviliun Pelayanan Mabes POLRI A', h: 9.0, st: 2, t: 'police', own: true, note: 'Bangunan pelayanan halaman dalam Mabes POLRI.' },
+  w498510275:  { n: 'Paviliun Pelayanan Mabes POLRI B', h: 9.0, st: 2, t: 'police', own: true, note: 'Bangunan pelayanan halaman dalam Mabes POLRI.' },
+  w498480777:  { n: 'SPB Dinas Mabes POLRI', h: 5.5, st: 2, t: 'fuel', own: true, note: 'Stasiun pengisian bahan bakar dinas internal Mabes POLRI.' },
+  /* Kejagung Annexes, SMAN 70 Jakarta (Open Courtyards!), & Masjid Gelanggang Remaja */
+  w498423498:  { n: 'Pusat Penerangan Hukum (Puspenkum) Kejagung', h: 22.8, st: 2, t: 'government', own: true, note: 'Gedung Puspenkum Kejaksaan Agung RI di Jl. Sultan Hasanuddin.' },
+  w1295492660: { n: 'Porte-Cochère Gedung Bundar Jampidsus', h: 4.8, st: 2, t: 'government', own: true, note: 'Kanopi drop-off resmi pintu masuk Gedung Bundar Jampidsus Kejagung.' },
+  r7570615:    { n: 'SMAN 70 Jakarta (Kompleks Utama)', h: 11.2, st: 1, t: 'school', own: true, note: 'SMA Negeri 70 Jakarta Bulungan lengkap halaman upacara terbuka & lapangan basket dalam.' },
+  r17756470:   { n: 'SMAN 70 Jakarta (Sayap Utara)', h: 11.0, st: 1, t: 'school', own: true, note: 'Sayap ruang kelas utara SMA Negeri 70 Jakarta Bulungan dengan halaman terbuka.' },
+  w498423493:  { n: 'Masjid Gelanggang Remaja Jakarta Selatan', h: 10.0, st: 1, t: 'mosque', own: true, note: 'Masjid lingkungan GOR Bulungan Jakarta Selatan.' },
+  /* Eks Kompleks Peruri / M Bloc Creative Hub Full Wings & Masjid Falatehan */
+  w659855766:  { n: 'Eks Percetakan Peruri — Sayap Bata Utara A', h: 11.0, st: 1, t: 'commercial', own: true, note: 'Gedung bata ekspos & roster heritage Peruri utara M Bloc.' },
+  w659855768:  { n: 'Eks Percetakan Peruri — Sayap Kreatif B', h: 10.2, st: 1, t: 'commercial', own: true, note: 'Bangunan kreatif Jengki putih heritage Peruri.' },
+  w659855769:  { n: 'Eks Percetakan Peruri — Aula Produksi Panjang', h: 11.5, st: 1, t: 'commercial', own: true, note: 'Bekas aula produksi panjang Peruri beratap clerestory.' },
+  w659855770:  { n: 'Eks Percetakan Peruri — Galeri Tengah', h: 10.5, st: 1, t: 'commercial', own: true, note: 'Bangunan galeri heritage putih-roster di tengah kompleks Peruri.' },
+  w659855771:  { n: 'Eks Percetakan Peruri — Gudang Timur A', h: 11.5, st: 1, t: 'commercial', own: true, note: 'Eks gudang percetakan bata merah Peruri sisi timur.' },
+  w659855772:  { n: 'Eks Percetakan Peruri — Gudang Timur B', h: 11.0, st: 1, t: 'commercial', own: true, note: 'Sayap kreatif timur kompleks Peruri Blok M.' },
+  w659855776:  { n: 'M Bloc — Sayap Studio & Loading Timur', h: 11.2, st: 1, t: 'commercial', own: true, note: 'Sayap bata ekspos tepat timur M Bloc Live House.' },
+  w659855781:  { n: 'Eks Percetakan Peruri — Sayap Falatehan', h: 11.8, st: 1, t: 'commercial', own: true, note: 'Gedung industrial bata merah sisi Jl. Falatehan.' },
+  w498427710:  { n: 'Peruri Heritage — Deretan Trunojoyo', h: 10.8, st: 1, t: 'commercial', own: true, note: 'Deretan bangunan heritage Peruri menghadap Jl. Trunojoyo.' },
+  w498430691:  { n: 'Masjid Falatehan Blok M', h: 11.0, st: 1, t: 'mosque', own: true, note: 'Masjid lingkungan Jl. Falatehan Kebayoran Baru.' },
+  /* Blok M · Melawai · Bulungan Flagship F&B, Church, Embassy, Hotels & Banks */
+  w498423494:  { n: 'KFC Bulungan Blok M', h: 9.2, st: 2, t: 'fast_food', own: true, note: 'Gerai legendaris KFC Bulungan Kebayoran Baru berfasad merah-putih & logo resmi.' },
+  w539176976:  { n: "McDonald's Melawai Falatehan", h: 8.4, st: 2, t: 'fast_food', own: true, note: "Gerai McDonald's Jl. Falatehan Blok M lengkap Golden Arches 3D & logo resmi." },
+  w659808518:  { n: 'Gramedia Melawai Blok M', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Toko buku legendaris Gramedia Jl. Melawai Raya Blok M.' },
+  w498423514:  { n: 'Hanamasa Mahakam Blok M', h: 8.2, st: 1, t: 'restaurant', own: true, note: 'Restoran Jepang Hanamasa Jl. Mahakam berfasad kayu gelap & lentera.' },
+  w498433324:  { n: 'Gereja Katolik Santo Yohanes Penginjil Blok B', h: 18.5, st: 1, t: 'church', own: true, note: 'Gereja paroki ikonik Kebayoran Baru beratap pelana curam & menara salib beton.' },
+  w528315141:  { n: 'Kedutaan Besar Uzbekistan', h: 8.6, st: 1, t: 'diplomatic', own: true, note: 'Vila diplomatik Kedutaan Besar Uzbekistan di Kebayoran Baru.' },
+  w516566448:  { n: 'Kementerian Pertahanan RI Penunjang Operasional', h: 15.0, st: 2, t: 'government', own: true, note: 'Gedung penunjang operasional Kementerian Pertahanan RI kawasan Blok M.' },
+  r10674799:   { n: 'Masjid At-Taqwa Kebayoran Baru', h: 12.0, st: 1, t: 'mosque', own: true, note: 'Masjid At-Taqwa berkubah hijau di timur kompleks Mabes POLRI.' },
+  w1296446325: { n: 'Old Town White Coffee Trunojoyo', h: 8.2, st: 2, t: 'commercial', own: true, note: 'Kedai kopi sudut Jl. Trunojoyo seberang Mabes POLRI.' },
+  w157354389:  { n: 'Hotel Amoscozy Melawai', h: 24.0, st: 2, t: 'hotel', own: true, note: 'Hotel bisnis 7 lantai Jl. Melawai Raya Blok M.' },
+  w157354393:  { n: 'Hotel Melawai Jakarta', h: 24.0, st: 2, t: 'hotel', own: true, note: 'Hotel legendaris kawasan Little Tokyo Jl. Melawai Raya.' },
+  w157354391:  { n: 'Hotel Boutiq Blok M', h: 24.0, st: 2, t: 'hotel', own: true, note: 'Hotel butik 7 lantai di koridor Jl. Melawai Raya.' },
+  w498495870:  { n: 'The Falatehan Hotel', h: 14.0, st: 2, t: 'hotel', own: true, note: 'Hotel Jl. Falatehan Blok M.' },
+  w539176991:  { n: 'Hotel Sotis Falatehan', h: 12.0, st: 2, t: 'hotel', own: true, note: 'Hotel butik modern Jl. Falatehan Blok M.' },
+  w539176992:  { n: '38 Prima Hotel Blok M', h: 16.0, st: 2, t: 'hotel', own: true, note: 'Hotel Jl. Falatehan Raya Blok M.' },
+  w659806400:  { n: 'Hotel Dharmein Blok M', h: 12.0, st: 2, t: 'hotel', own: true, note: 'Hotel butik Jl. Sultan Hasanuddin / Melawai.' },
+  w659806410:  { n: 'M Hotel Jakarta Blok M', h: 12.0, st: 2, t: 'hotel', own: true, note: 'Hotel modern Jl. Melawai VI Blok M.' },
+  w539176973:  { n: 'Liberta Hub Blok M', h: 11.5, st: 2, t: 'hotel', own: true, note: 'Hotel & co-living kreatif Jl. Falatehan Blok M.' },
+  w539176975:  { n: "D'Cozie Hotel Blok M", h: 11.5, st: 2, t: 'hotel', own: true, note: 'Hotel butik Jl. Melawai Raya Blok M.' },
+  w516775411:  { n: 'Bank BCA Melawai Raya', h: 12.0, st: 2, t: 'bank', own: true, note: 'Kantor cabang utama BCA Jl. Melawai Raya Blok M.' },
+  w516775410:  { n: 'Bank Mandiri Melawai Raya', h: 12.0, st: 2, t: 'bank', own: true, note: 'Kantor cabang Bank Mandiri Jl. Melawai Raya Blok M.' },
+  w498495881:  { n: 'Bank BRI Melawai Blok M', h: 12.0, st: 2, t: 'bank', own: true, note: 'Kantor cabang BRI kawasan Blok M.' },
+  w498435420:  { n: 'Bank BNI Mahakam', h: 10.5, st: 2, t: 'bank', own: true, note: 'Kantor cabang BNI Jl. Mahakam Blok M.' },
+  w498435418:  { n: 'Bank CIMB Niaga Mahakam', h: 14.0, st: 2, t: 'bank', own: true, note: 'Kantor cabang CIMB Niaga Jl. Mahakam Kebayoran Baru.' },
+  w498485456:  { n: 'Permata Bank Melawai', h: 10.5, st: 2, t: 'bank', own: true, note: 'Kantor cabang Permata Bank koridor Melawai Blok M.' },
+  w498485455:  { n: 'Bank Capital Melawai', h: 14.0, st: 2, t: 'bank', own: true, note: 'Gedung Bank Capital kawasan Melawai Blok M.' },
+  /* M Bloc Space & Kota Peruri Remaining 100% Curated Footprints (Zero Generic Boxes!) */
+  w659855778:  { n: 'M Bloc Market South Hall', h: 8.6, st: 1, t: 'commercial', own: true, note: 'Gudang eks Peruri M Bloc Market beratap galvalume.' },
+  w659855779:  { n: 'M Bloc Gallery Mid Hall', h: 8.6, st: 1, t: 'commercial', own: true, note: 'Ruang galeri kreatif M Bloc Space beratap galvalume.' },
+  w659855780:  { n: 'M Bloc Creative Hall North', h: 8.8, st: 1, t: 'commercial', own: true, note: 'Creative Hall utara M Bloc Space.' },
+  w659855774:  { n: 'Matalokal M Bloc Annex', h: 8.4, st: 1, t: 'commercial', own: true, note: 'Sayap ritel kreatif Matalokal M Bloc.' },
+  w659855767:  { n: 'Paviliun Bata Peruri Utara', h: 6.4, st: 1, t: 'commercial', own: true, note: 'Paviliun bata ekspos heritage Taman Kota Peruri.' },
+  w498427719:  { n: 'Vila Heritage Peruri Utara Timur', h: 8.6, st: 1, t: 'commercial', own: true, note: 'Rumah dinas heritage Peruri sisi utara Jl. Trunojoyo.' },
+  w498427715:  { n: 'Pos Jaga Timur Perum Peruri', h: 4.6, st: 1, t: 'commercial', own: true, note: 'Pos gerbang timur Perum Peruri menghadap Jl. Palatehan.' },
+  w498430695:  { n: 'Hattori Blok M (Sudut Selatan M Bloc)', h: 9.2, st: 1, t: 'restaurant', own: true, note: 'Restoran Jepang Hattori & Monsora sudut Jl. Panglima Polim - Sunan Kalijaga.' },
+  w1488117819: { n: 'Paviliun Taman Kota Peruri', h: 4.6, st: 1, t: 'commercial', own: true, note: 'Paviliun kayu terbuka di dalam Taman Kota Peruri.' },
+  w539176313:  { n: 'Rumah Kreatif Peruri Selatan 1', h: 6.8, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176314:  { n: 'Rumah Kreatif Peruri Selatan 2', h: 7.4, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176315:  { n: 'Paviliun Jengki Selatan 3', h: 5.8, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176316:  { n: 'Rumah Kreatif Peruri Selatan 4', h: 7.6, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176317:  { n: 'Rumah Kreatif Peruri Selatan 5', h: 6.8, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176318:  { n: 'Rumah Kreatif Peruri Selatan 6', h: 6.4, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176319:  { n: 'Rumah Kreatif Peruri Selatan 7', h: 6.4, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176320:  { n: 'Rumah Kreatif Peruri Selatan 8', h: 6.6, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176321:  { n: 'Rumah Kreatif Peruri Selatan 9', h: 7.8, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176322:  { n: 'Paviliun Kreatif Peruri Selatan 10', h: 6.2, st: 1, t: 'commercial', own: true, note: 'Deret selatan M Bloc Jl. Sunan Kalijaga.' },
+  w539176323:  { n: 'Rumah Bata Peruri Tenggara', h: 7.4, st: 1, t: 'commercial', own: true, note: 'Sayap bata ekspos sudut tenggara Peruri.' },
+  w539176962:  { n: 'Kedai Kopi Nopo (Sudut Palatehan)', h: 8.2, st: 1, t: 'commercial', own: true, note: 'Kedai kopi sudut Jl. Palatehan - Jl. Sunan Kalijaga.' },
+  /* Lapangan Bhayangkara & PT PLN (Persero) Kantor Pusat */
+  w1296446324: { n: 'Tribun Utama Lapangan Bhayangkara', h: 5.4, st: 1, t: 'civic', own: true, note: 'Tribun penonton beratap utara Lapangan Bhayangkara Mabes Polri.' },
+  w529429595:  { n: 'Paviliun Timur Lapangan Bhayangkara', h: 6.2, st: 1, t: 'civic', own: true, note: 'Paviliun fasilitas olahraga Lapangan Bhayangkara.' },
+  w529429596:  { n: 'Paviliun Barat Lapangan Bhayangkara', h: 6.2, st: 1, t: 'civic', own: true, note: 'Paviliun fasilitas olahraga Lapangan Bhayangkara.' },
+  w28715519:   { n: 'Kantor Pusat PT PLN (Persero) Gedung Utama', h: 36.0, st: 2, t: 'office', own: true, note: 'Gedung utama PT PLN Persero Jl. Trunojoyo berfascia biru terang & kaca teal.' },
+  w659855758:  { n: 'Kantor Pusat PT PLN Sayap Timur', h: 46.0, st: 2, t: 'office', own: true, note: 'Menara perkantoran timur Kantor Pusat PT PLN.' },
+  r10674798:   { n: 'Kantor Pusat PT PLN Sayap Selatan', h: 22.0, st: 2, t: 'office', own: true, note: 'Sayap selatan Kantor Pusat PT PLN Jl. Trunojoyo.' },
+  w659855760:  { n: 'Gedung Atrium Waffle Skylight PT PLN', h: 18.5, st: 2, t: 'office', own: true, note: 'Gedung barat PLN beratap kisi skylight kotak ikonik.' },
+  w498498947:  { n: 'Kantor Jl. Sultan Hasanudin Utara 1', h: 10.5, st: 2, t: 'office', own: true, note: 'Gedung komersial utara Jl. Sultan Hasanudin.' },
+  w498498937:  { n: 'Kantor Jl. Sultan Hasanudin Utara 2', h: 10.5, st: 2, t: 'office', own: true, note: 'Gedung komersial utara Jl. Sultan Hasanudin.' },
+  w528298798:  { n: 'Gedung Jl. Sunan Ngampel', h: 9.5, st: 2, t: 'office', own: true, note: 'Gedung perkantoran koridor Jl. Sunan Ngampel.' },
+  w498498949:  { n: 'Paviliun Komersial Sunan Ngampel', h: 7.5, st: 2, t: 'commercial', own: true, note: 'Bangunan komersial Jl. Sunan Ngampel.' },
+  /* Terminal Blok M Stray House Fix & Utility Pavilions */
+  w1047011060: { n: 'Paviliun Kubah Oktagonal Mal Blok M', h: 10.5, st: 2, t: 'transportation', own: true, note: 'Paviliun akses tangga berkubah biru-teal Mal Blok M (menggantikan rumah nyasar di Terminal Blok M!).' },
+  w539176331:  { n: 'Paviliun Utara Terminal Blok M', h: 5.4, st: 2, t: 'transportation', own: true, note: 'Pos operasional utara Terminal Blok M.' },
+  w516587661:  { n: 'Gardu Listrik PLN KB 111 A', h: 4.6, st: 1, t: 'civic', own: true, note: 'Gardu distribusi PLN koridor Taman Sedayu Blok M.' },
+  w516566466:  { n: 'Gardu Listrik PLN KB 319', h: 4.6, st: 1, t: 'civic', own: true, note: 'Gardu distribusi PLN koridor Jl. Falatehan I.' },
+  /* Koridor Jl. Sunan Kalijaga (Bara Futsal, FTL Gym, Blue X-Brace, 65 Sunan Kalijaga, Scarlett House, Nirmana) */
+  w498430711:  { n: 'Bara Futsal Blok M', h: 12.0, st: 2, t: 'commercial', own: true, note: 'Arena futsal indoor beratap lengkung galvalume di belakang Terminal Blok M.' },
+  w539176325:  { n: 'FTL Gym Blok M', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Pusat kebugaran modern FTL Gym Jl. Sunan Kalijaga.' },
+  w539176327:  { n: 'Gedung X-Brace Biru Jl. Sunan Kalijaga', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Gedung kontemporer berangka silang biru ikonik Jl. Sunan Kalijaga (Street View Mei 2025).' },
+  w539176328:  { n: 'Ruko Neoklasik 65 Jl. Sunan Kalijaga', h: 16.5, st: 2, t: 'commercial', own: true, note: 'Ruko 5 lantai berkubah lengkung krem Jl. Sunan Kalijaga No. 65.' },
+  w539176334:  { n: 'Nirmana Falatehan Blok M', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Kafe & ruang gaya hidup Nirmana Jl. Sunan Kalijaga.' },
+  w539176333:  { n: "Scarlett's House Blok M", h: 10.8, st: 2, t: 'commercial', own: true, note: "Kafe & artisan patisserie Scarlett's House Jl. Sultan Hasanudin / Sunan Kalijaga." },
+  w539176332:  { n: 'Gedung Sudut Mint Jl. Sunan Kalijaga', h: 10.2, st: 2, t: 'commercial', own: true, note: 'Gedung komersial 3 lantai berwarna mint sudut Jl. Sunan Kalijaga.' },
+  w539176326:  { n: 'Kafe Jl. Sunan Kalijaga Barat', h: 8.2, st: 2, t: 'commercial', own: true, note: 'Ruko komersial Jl. Sunan Kalijaga.' },
+  w539176329:  { n: 'Kafe Jl. Sunan Kalijaga Timur 1', h: 8.4, st: 2, t: 'commercial', own: true, note: 'Ruko komersial Jl. Sunan Kalijaga.' },
+  w539176330:  { n: 'Kafe Jl. Sunan Kalijaga Timur 2', h: 8.0, st: 2, t: 'commercial', own: true, note: 'Ruko komersial Jl. Sunan Kalijaga.' },
+  w539176324:  { n: 'Paviliun Sunan Kalijaga', h: 5.8, st: 2, t: 'commercial', own: true, note: 'Paviliun komersial Jl. Sunan Kalijaga.' },
+  /* Koridor Jl. Palatehan · Jl. Falatehan I · Jl. Sultan Hasanudin */
+  w122160046:  { n: 'Gedung Victoria Sultan Hasanudin', h: 22.0, st: 2, t: 'office', own: true, note: 'Gedung perkantoran Victoria Jl. Sultan Hasanudin Blok M.' },
+  w498498955:  { n: 'PPDPP Kementerian PUPR Palatehan', h: 18.0, st: 2, t: 'government', own: true, note: 'Pusat Pengelolaan Dana Pembiayaan Perumahan Kemen PUPR Jl. Palatehan.' },
+  w516566445:  { n: 'Bank Mandiri Falatehan Blok M', h: 15.5, st: 2, t: 'bank', own: true, note: 'Gedung cabang Bank Mandiri Jl. Falatehan Blok M.' },
+  w122159975:  { n: 'Bank Syariah Indonesia Sultan Hasanudin', h: 18.5, st: 2, t: 'bank', own: true, note: 'Gedung cabang BSI Jl. Sultan Hasanudin Blok M.' },
+  w122159997:  { n: 'Asuransi Bhakti Bhayangkara', h: 15.2, st: 2, t: 'office', own: true, note: 'Gedung neoklasik 4 lantai berpilaster putih & portiko emas.' },
+  w516566459:  { n: 'Menara Kaca Pilaster Merah Palatehan', h: 20.5, st: 2, t: 'office', own: true, note: 'Gedung perkantoran kaca gelap berpilaster merah-salmon Jl. Palatehan.' },
+  w498495924:  { n: 'Politeknik LP3I Jakarta Blok M', h: 14.0, st: 2, t: 'school', own: true, note: 'Kampus Politeknik LP3I Jakarta Jl. Palatehan.' },
+  w529429594:  { n: 'Gedung Daniprisma Plaza', h: 12.5, st: 2, t: 'office', own: true, note: 'Gedung perkantoran Daniprisma Plaza Jl. Sultan Hasanudin.' },
+  w498495899:  { n: 'Klinik Aditya Sultan Hasanudin', h: 9.2, st: 2, t: 'clinic', own: true, note: 'Klinik kesehatan Aditya koridor Jl. Sultan Hasanudin.' },
+  w516586108:  { n: 'Gedung Komersial Falatehan I', h: 15.0, st: 2, t: 'office', own: true, note: 'Gedung perkantoran Jl. Falatehan I.' },
+  w539176977:  { n: 'Ruko Falatehan Timur 1', h: 11.0, st: 2, t: 'commercial', own: true, note: 'Koridor komersial Jl. Falatehan.' },
+  w539176974:  { n: 'Ruko Falatehan Timur 2', h: 11.0, st: 2, t: 'commercial', own: true, note: 'Koridor komersial Jl. Falatehan.' },
+  w539176966:  { n: 'Ruko Falatehan I Tengah 1', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Koridor komersial Jl. Falatehan I.' },
+  w539176994:  { n: 'The Maleo Resto & Bar Blok M', h: 10.5, st: 2, t: 'restaurant', own: true, note: 'Resto & bar populer The Maleo Jl. Palatehan / Falatehan.' },
+  w539176990:  { n: 'Gedung Komersial Palatehan Selatan 1', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Koridor komersial Jl. Palatehan.' },
+  w539176983:  { n: 'Gedung Komersial Palatehan Tengah', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Koridor komersial Jl. Palatehan.' },
+  w498495897:  { n: 'Kantor Sultan Hasanudin 1', h: 10.5, st: 2, t: 'office', own: true, note: 'Gedung perkantoran Jl. Sultan Hasanudin.' },
+  w539176963:  { n: 'Ruko Sultan Hasanudin 2', h: 10.0, st: 2, t: 'commercial', own: true, note: 'Ruko koridor Jl. Sultan Hasanudin.' },
+  w539176978:  { n: 'Ruko Sultan Hasanudin 3', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Ruko koridor Jl. Sultan Hasanudin.' },
+  w498495867:  { n: 'Ruko Sultan Hasanudin 4', h: 8.5, st: 2, t: 'commercial', own: true, note: 'Ruko koridor Jl. Sultan Hasanudin.' },
+  w539176979:  { n: 'Ruko Falatehan I 1', h: 10.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w539176961:  { n: 'Ruko Falatehan I 2', h: 10.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w498495891:  { n: 'Ruko Sultan Hasanudin 5', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Ruko koridor Jl. Sultan Hasanudin.' },
+  w539176964:  { n: 'Ruko Falatehan I 3', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w539176965:  { n: 'Ruko Falatehan I 4', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w539176989:  { n: 'Ruko Palatehan Barat 1', h: 10.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Palatehan.' },
+  w529429603:  { n: 'Sate Asli Cempe Blok M', h: 9.5, st: 2, t: 'restaurant', own: true, note: 'Kuliner legendaris Sate Asli Cempe Jl. Palatehan II.' },
+  w539176968:  { n: 'Ruko Falatehan I 5', h: 10.0, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w659827165:  { n: 'Ruko Falatehan I 6', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w539176969:  { n: 'Ruko Falatehan I 7', h: 10.0, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w539176967:  { n: 'Ruko Falatehan I 8', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w529429602:  { n: 'Ruko Palatehan II Utara', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Ruko sudut Jl. Palatehan II.' },
+  w659827169:  { n: 'Ruko Sultan Hasanudin 6', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Sultan Hasanudin.' },
+  w659827167:  { n: 'Ruko Falatehan I 9', h: 8.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w659827163:  { n: 'Ruko Falatehan I 10', h: 8.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w659827168:  { n: 'Ruko Sultan Hasanudin 7', h: 8.4, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Sultan Hasanudin.' },
+  w539176972:  { n: 'Ruko Falatehan I 11', h: 8.0, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w539176971:  { n: 'Ruko Falatehan I 12', h: 8.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w539176970:  { n: 'Ruko Falatehan I 13', h: 7.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Falatehan I.' },
+  w539176981:  { n: 'Paviliun Falatehan 1', h: 6.4, st: 2, t: 'commercial', own: true, note: 'Bangunan komersial Jl. Falatehan.' },
+  w539176980:  { n: 'Paviliun Falatehan 2', h: 6.2, st: 2, t: 'commercial', own: true, note: 'Bangunan komersial Jl. Falatehan.' },
+  w529429601:  { n: 'Ruko Palatehan II Selatan', h: 7.6, st: 2, t: 'commercial', own: true, note: 'Ruko Jl. Palatehan II.' },
+  /* Graha Iskandarsyah, Gereja Effatha & Blok M Square Melawai Ring (I / III / IV / V / VIII / 9) */
+  w122159961:  { n: 'Graha Iskandarsyah Blok M', h: 36.0, st: 2, t: 'office', own: true, note: 'Menara perkantoran Graha Iskandarsyah Jl. Iskandarsyah Raya.' },
+  w516775436:  { n: 'Gereja GPIB Effatha Blok M', h: 14.5, st: 1, t: 'church', own: true, note: 'Gereja bersejarah GPIB Effatha Melawai beratap pelana curam & salib emas.' },
+  w516566471:  { n: 'Gedung Pertemuan Gereja Effatha', h: 8.8, st: 1, t: 'civic', own: true, note: 'Gedung serbaguna kompleks GPIB Effatha.' },
+  w516566469:  { n: 'Klinik Pratama GPIB Effatha', h: 7.2, st: 1, t: 'clinic', own: true, note: 'Klinik pratama kompleks GPIB Effatha.' },
+  w529405113:  { n: 'NHB Building Melawai', h: 18.5, st: 2, t: 'office', own: true, note: 'Gedung perkantoran NHB Jl. Melawai Raya.' },
+  r9174792:    { n: 'Kompleks Ruko Courtyard Melawai Barat', h: 18.0, st: 2, t: 'commercial', own: true, note: 'Blok komersial bermultipoligon courtyard dekat Taman Literasi.' },
+  w659806385:  { n: 'Hotel Losari Blok M', h: 14.5, st: 2, t: 'hotel', own: true, note: 'Hotel Losari sudut barat Blok M.' },
+  w659806383:  { n: 'HAKA Dimsum Shop Blok M', h: 9.2, st: 2, t: 'restaurant', own: true, note: 'Gerai kuliner populer HAKA Dimsum Shop Blok M.' },
+  w659808481:  { n: 'RUCI Art Space Melawai', h: 9.5, st: 2, t: 'commercial', own: true, note: 'Galeri seni kontemporer & kafe RUCI Art Space Jl. Melawai.' },
+  w659806402:  { n: 'Ruko Melawai V Utara', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko kreatif Jl. Melawai V.' },
+  w659808508:  { n: 'Gedung Komersial Melawai Timur 1', h: 14.0, st: 2, t: 'commercial', own: true, note: 'Gedung komersial timur Blok M Square.' },
+  w659808512:  { n: 'Gedung Komersial Melawai Timur 2', h: 13.5, st: 2, t: 'commercial', own: true, note: 'Gedung komersial timur Blok M Square.' },
+  w659808514:  { n: 'Ruko Melawai IV 1', h: 11.0, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai IV.' },
+  w659808506:  { n: 'Little Salt Bread & Melawai Timur F&B', h: 10.8, st: 2, t: 'commercial', own: true, note: 'Deret kafe populer timur Blok M Square.' },
+  w659808505:  { n: 'Ruko Melawai I Timur 1', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai I.' },
+  w659808504:  { n: 'Ruko Melawai I Timur 2', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai I.' },
+  w659808517:  { n: 'Ruko Melawai III 1', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai III.' },
+  w659808521:  { n: 'Ruko Melawai IV 2', h: 10.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai IV.' },
+  w659808520:  { n: 'Ruko Melawai III 2', h: 10.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai III.' },
+  w659808507:  { n: 'Ruko Melawai IV 3', h: 10.0, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai IV.' },
+  w659808509:  { n: 'Ruko Melawai III 3', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai III.' },
+  w659808511:  { n: 'Ruko Melawai III 4', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai III.' },
+  w659806386:  { n: 'Ruko Melawai Barat 1', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko kreatif barat Blok M Square.' },
+  w659806388:  { n: 'Ruko Melawai Barat 2', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko kreatif barat Blok M Square.' },
+  w659806389:  { n: 'Toko Kopi TUKU & Melawai Creative Row', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Koridor kuliner Toko Kopi TUKU Blok M.' },
+  w659806390:  { n: 'Maiku Cafe & The Full Yolk Melawai', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Koridor kafe populer Melawai Blok M.' },
+  w659806391:  { n: 'Ruko Melawai V 1', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806392:  { n: 'Ruko Melawai V 2', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806393:  { n: 'Ruko Melawai V 3', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806394:  { n: 'Ruko Melawai V 4', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806395:  { n: 'Ruko Melawai V 5', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806399:  { n: 'Ruko Melawai V 6', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806403:  { n: 'Ruko Melawai V 7', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806404:  { n: 'Ruko Melawai V 8', h: 9.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806407:  { n: 'Ruko Melawai V 9', h: 10.4, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806408:  { n: 'Ruko Melawai V 10', h: 9.6, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w1047011061: { n: 'Ruko Utara Blok M Square', h: 10.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai I depan Blok M Square.' },
+  w659806366:  { n: 'Ruko Grid Putih Melawai VIII 1', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Ruko fasad kotak putih & kafe Löwe Jl. Melawai VIII.' },
+  w659806355:  { n: 'Ruko Little Tokyo Melawai VIII 2', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Ruko kuliner izakaya Little Tokyo Melawai.' },
+  w659806364:  { n: 'Ruko Little Tokyo Melawai VIII 3', h: 11.0, st: 2, t: 'commercial', own: true, note: 'Ruko kuliner izakaya Little Tokyo Melawai.' },
+  w228031802:  { n: 'Gedung Komersial Melawai Barat', h: 14.5, st: 2, t: 'commercial', own: true, note: 'Gedung 4 lantai koridor Melawai barat.' },
+  w228031800:  { n: 'Ruko Little Tokyo Melawai VI', h: 11.0, st: 2, t: 'commercial', own: true, note: 'Ruko Little Tokyo Jl. Melawai VI.' },
+  w659808487:  { n: 'Ruko Melawai VI 1', h: 11.0, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai VI.' },
+  w659808485:  { n: 'Ruko Melawai VI 2', h: 11.0, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai VI.' },
+  w659808495:  { n: 'Ruko Melawai VI 3', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai VI.' },
+  w659806378:  { n: 'Ruko Hijau-Limau Melawai 9 Barat 1', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko hijau-limau berkanopi teal Jl. Melawai 9 (Street View Agu 2024).' },
+  w659806375:  { n: 'Ruko Hijau-Limau Melawai 9 Barat 2', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko hijau-limau berkanopi teal Jl. Melawai 9.' },
+  w659808500:  { n: 'Ruko Melawai 9 Selatan 1', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko selatan Blok M Square.' },
+  w659808502:  { n: 'Ruko Melawai 9 Selatan 2', h: 11.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko selatan Blok M Square.' },
+  w529405115:  { n: 'Ruko Melawai Raya 1', h: 11.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai Raya.' },
+  w529405111:  { n: 'Ruko Melawai Raya 2', h: 11.8, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai Raya.' },
+  w529405102:  { n: 'Ruko Melawai 9 Selatan 3', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai 9 depan Lobby Zamrud.' },
+  w659808464:  { n: 'Ruko Melawai 9 Timur 1', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai 9.' },
+  w659808468:  { n: 'Ruko Melawai 9 Timur 2', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai 9.' },
+  w659808472:  { n: 'Ruko Melawai 9 Timur 3', h: 11.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai 9.' },
+  w228031796:  { n: 'Ruko Melawai VI Barat 4', h: 10.5, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai VI.' },
+  w659806365:  { n: 'Ruko Little Tokyo Melawai VIII 4', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Little Tokyo.' },
+  w659806401:  { n: 'Ruko Melawai V 11', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806409:  { n: 'Ruko Melawai V 12', h: 9.4, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659806411:  { n: 'Ruko Melawai V 13', h: 9.4, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai V.' },
+  w659808510:  { n: 'Ruko Melawai III 5', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai III.' },
+  w659808513:  { n: 'Ruko Melawai IV 4', h: 9.4, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai IV.' },
+  w659808515:  { n: 'Ruko Melawai III 6', h: 9.2, st: 2, t: 'commercial', own: true, note: 'Deret ruko Jl. Melawai III.' },
 };
 
 export function initBlokmCswMbloc(ctx) {
@@ -66,10 +307,23 @@ export function initBlokmCswMbloc(ctx) {
     goldM, matAndesite, matTerra, mkArchSign,
     mkCanvasPBR, orient, patch, pts2, putArchSign, rep, spbuRed, stoneLM, w1PO, w1Pool, woodLM,
   } = ctx;
+  const _hj = ctx.hj || ((x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); });
+  /* Register bespoke ceremonial plazas as sterile rects so procedural street props never intrude */
+  ctx.CUSTOM_STERILE_RECTS = ctx.CUSTOM_STERILE_RECTS || [];
+  ctx.CUSTOM_STERILE_RECTS.push(
+    [-3174, -3072, 5620, 5742], // Masjid Agung Al-Azhar courtyard & marble plaza
+    [-3182, -3020, 6070, 6178], // Sekretariat ASEAN 1981 + 2019 compound & 10-flag forecourt
+    [-3020, -2960, 5935, 5972], // Kementerian PUPR Pattimura ceremonial gate plaza
+    [-2936, -2830, 6174, 6202], // Mabes POLRI Jl. Trunojoyo upacara forecourt
+    [-3305, -3242, 6396, 6478], // Kejaksaan Agung RI upacara plaza & fountain
+    [-3238, -3144, 6554, 6650], // Taman Literasi Martha Christina Tiahahu
+  );
+  /* Stage-1 wind-physical trees MUST go into ctx.state.EXTRA_TREES (validated by tree-clearance.js!), never stale TREEDATA */
   const _addRealTree = (x, z, sp = 0) => {
-    if (ctx.state && Array.isArray(ctx.state.TREEDATA)) {
-      ctx.state.TREEDATA.push(Math.round(x * 2), Math.round(z * 2), sp, 0);
-    }
+    if (!ctx.state) return;
+    ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
+    const sc = 0.84 + _hj(x * 0.13, z * 0.17) * 0.30;
+    ctx.state.EXTRA_TREES.push([x, z, sp, sc, 0.85, 2]);
   };
   const _addBush = (x, z, yaw = 0, sx = 1.35, sy = 0.85, sz = 1.25, col = [0.19, 0.52, 0.21]) => {
     if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
@@ -178,12 +432,13 @@ export function initBlokmCswMbloc(ctx) {
   const logoKejagung = mkOfficialLogoMat(ctx, 'kejagung', { mode: 'badge-text', bg: '#163524', fg: '#f8f3e4', title: 'KEJAKSAAN AGUNG RI', sub: 'SATYA ADHI WICAKSANA', accent: '#e5bc48', badgeFrac: 0.24, wPx: 768, hPx: 192, nightGain: 1.75 });
   const logoKejagCrest = mkOfficialLogoMat(ctx, 'kejagung', { mode: 'cutout', wPx: 512, hPx: 512, nightGain: 1.55 });
   const logoTelkom = mkOfficialLogoMat(ctx, 'telkom', { mode: 'fascia', bg: '#ffffff', accent: '#d62228', wPx: 512, hPx: 160, padX: 0.12, padY: 0.14 });
-  const logoPolri = mkOfficialLogoMat(ctx, 'garuda-pancasila', { mode: 'badge-text', bg: '#172844', fg: '#f6f4ec', title: 'MABES POLRI · BARESKRIM', sub: 'KEPOLISIAN NEGARA REPUBLIK INDONESIA', accent: '#d8b24c', badgeFrac: 0.20, wPx: 768, hPx: 176 });
+  const logoPolri = mkOfficialLogoMat(ctx, 'polri', { mode: 'badge-text', bg: '#172844', fg: '#f6f4ec', title: 'MABES POLRI · BARESKRIM', sub: 'KEPOLISIAN NEGARA REPUBLIK INDONESIA', accent: '#d8b24c', badgeFrac: 0.22, wPx: 768, hPx: 176 });
   const logoAtr = mkOfficialLogoMat(ctx, 'garuda-pancasila', { mode: 'badge-text', bg: '#193b35', fg: '#f8f5ea', title: 'KEMENTERIAN ATR / BPN', sub: 'REPUBLIK INDONESIA', accent: '#e2b94b', badgeFrac: 0.20, wPx: 768, hPx: 176 });
   const logoMBloc = mkOfficialLogoMat(ctx, 'm-bloc', { mode: 'cutout', wPx: 512, hPx: 220, nightGain: 1.85 });
   const logoTamanLit = mkOfficialLogoMat(ctx, 'taman-literasi', { mode: 'fascia', bg: '#1a382e', accent: '#d8b46a', wPx: 512, hPx: 180, padX: 0.06, padY: 0.08 });
   const logoPlazaBlokM = mkOfficialLogoMat(ctx, 'plaza-blok-m', { mode: 'cutout', wPx: 512, hPx: 360, nightGain: 1.60 });
   const logoMatahari = mkOfficialLogoMat(ctx, 'matahari', { mode: 'fascia', bg: '#262930', invertDarkToWhite: true, wPx: 512, hPx: 200, padX: 0.10, padY: 0.12 });
+  const logoXxi = mkOfficialLogoMat(ctx, 'xxi', { mode: 'fascia', bg: '#111419', accent: '#d8a63c', wPx: 512, hPx: 180, padX: 0.14, padY: 0.12 });
 
   /* Helper: cincin cakram arsitektural melingkar tertutup (CSW tapered disc & Taman Literasi) */
   const taperedDiscRing = (cx, cz, rOutBot, rOutTop, rInBot, rInTop, yBot, yTop, segs = 56) => {
@@ -402,32 +657,69 @@ export function initBlokmCswMbloc(ctx) {
   }
 
   /* =========================================================================
-     2) MASJID AGUNG AL-AZHAR KEBAYORAN BARU (w498482968)
+     2) MASJID AGUNG AL-AZHAR KEBAYORAN BARU (w498482968 — 1958 Cagar Budaya!)
+        Built strictly inside true OSM ring footprint (ZERO overlap into w1082994642!):
+        - Stepped white marble plinth + recessed pointed Islamic arcade gallery (serambi)
+        - Fenestrated octagonal drum (tambur) + sculpted 16-rib white onion dome + gold mastaka
+        - Cordoba-inspired slender square-to-octagonal white minaret (48 m) with balcony & lantern
+        - Ceremonial marble forecourt facing Jl. Sisingamangaraja (-X)
      ========================================================================= */
-  addDet('w498482968', ({ fid, cx, cz, f, o }) => {
-    const L = Math.min(72, Math.max(52, o.L * 0.78)), W = Math.min(58, Math.max(44, o.W * 0.78));
-    /* Podium marmer putih bertangga + serambi kolonnade lengkung + ruang salat utama putih murni */
-    LMK.put(stoneLM,       box(f, 0, 0, 0, L + 8, 1.2, W + 8), fid);
-    LMK.put(matKejagWhite, box(f, 0, 0, 1.2, L, 11.2, W), fid);
-    LMK.put(matKejagWhite, box(f, 0, 0, 12.2, L + 2.6, 1.0, W + 2.6), fid);
-    /* Kisi lengkung & jendela hijau-biru gelap di sekeliling ruang salat */
-    LMK.put(matMrtGlass,   box(f, 0, 0, 2.8, L + 0.4, 6.2, W * 0.68), fid);
-    LMK.put(matMrtGlass,   box(f, 0, 0, 2.8, L * 0.68, 6.2, W + 0.4), fid);
-    for (let u = -L * 0.44; u <= L * 0.44; u += 6.5) {
-      for (const sd of [-1, 1]) LMK.put(matCswWhite, box(f, u, sd * (W * 0.5 + 0.3), 1.2, 0.85, 11.0, 0.9), fid);
+  addDet('w498482968', ({ fid, cx, cz, ring }) => {
+    const H = 12.2;
+    /* Stepped marble plinth & main prayer hall strictly honoring OSM ring (zero neighbor overlap) */
+    LMK.put(stoneLM,       ext([scaleR(ring, 1.00)], -0.15, 1.25), fid);
+    LMK.put(matKejagWhite, ext([scaleR(ring, 0.96)], 1.25, H - 0.8), fid);
+    /* Deeply recessed dark emerald-teal arched gallery glazing + crisp perimeter arcade columns */
+    LMK.put(matPuprGlass,  ext([scaleR(ring, 0.93)], 2.2, H - 2.6), fid);
+    for (const e of edges(scaleR(ring, 0.965), 8)) {
+      const nArc = Math.max(3, Math.floor(e.l / 4.8));
+      for (let k = 0; k <= nArc; k++) {
+        LMK.put(matCswWhite, box(e.fr, (k / nArc) * e.l, -0.35, 1.25, 0.72, H - 2.0, 0.85), fid);
+      }
+      /* Horizontal arcade lintel + Islamic geometric parapet band */
+      LMK.put(matCswWhite, box(e.fr, e.l * 0.5, -0.38, H - 2.5, e.l + 0.4, 1.85, 0.95), fid);
     }
-    /* Tambur oktagonal putih + kubah bawang runcing khas Al-Azhar 1958 + mastaka emas */
-    LMK.put(matCswWhite, cyl(cx, cz, 13.0, 3.6, 16.5, 15.8, 16), fid);
-    LMK.put(matMrtGlass, cyl(cx, cz, 13.8, 1.8, 16.7, 16.3, 16), fid);
-    LMK.put(matCswWhite, new THREE.SphereGeometry(15.4, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.54).scale(1, 1.15, 1).translate(cx, 16.2, cz), fid);
-    LMK.put(goldM,       cyl(cx, cz, 33.6, 4.8, 0.42, 0.08, 10), fid);
-    /* Menara ramping putih 48 m di sisi Jl. Sisingamangaraja */
-    const [mx, mz] = f.P(-L * 0.44, -W * 0.44);
-    LMK.put(matCswWhite,  cyl(mx, mz, 0, 42, 2.7, 1.95, 12), fid);
-    LMK.put(matCswWhite,  cyl(mx, mz, 34, 1.5, 3.8, 3.3, 12), fid);
-    LMK.put(matMblocWarm, cyl(mx, mz, 35.6, 0.55, 3.4, 3.4, 12), fid);
-    LMK.put(matCswWhite,  new THREE.SphereGeometry(2.2, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(1, 1.2, 1).translate(mx, 42.0, mz), fid);
-    LMK.put(goldM,        cyl(mx, mz, 44.6, 3.2, 0.22, 0.05, 8), fid);
+    LMK.put(matCswWhite,   hollowRim(ring, H - 0.9, H + 1.05, 0.985, 0.90), fid);
+    LMK.put(goldM,         hollowRim(ring, H + 0.75, H + 1.15, 0.99, 0.945), fid);
+    LMK.put(matRoofDark,   ext([scaleR(ring, 0.91)], H - 0.5, H + 0.15), fid);
+
+    /* Iconic Masjid Agung Al-Azhar octagonal fenestrated drum + sculpted white onion dome + 16 vertical ribs */
+    const dcx = cx - 4.0, dcz = cz + 6.0;
+    LMK.put(matCswWhite, cyl(dcx, dcz, H + 0.1, 4.2, 16.4, 15.8, 16), fid);
+    LMK.put(matPuprGlass, cyl(dcx, dcz, H + 1.1, 2.2, 16.55, 16.25, 16), fid);
+    LMK.put(matCswWhite, cyl(dcx, dcz, H + 3.9, 0.75, 16.8, 16.2, 16), fid);
+    LMK.put(matCswWhite, new THREE.SphereGeometry(15.2, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1.18, 1).translate(dcx, H + 4.3, dcz), fid);
+    /* Pointed onion finial transition cone + golden crescent spire mastaka */
+    LMK.put(matCswWhite, cyl(dcx, dcz, H + 21.4, 2.8, 3.6, 0.55, 16), fid);
+    LMK.put(goldM,       cyl(dcx, dcz, H + 24.0, 5.2, 0.42, 0.08, 10), fid);
+    LMK.put(goldM,       new THREE.TorusGeometry(0.92, 0.16, 6, 16, Math.PI * 1.45).rotateZ(0.45).translate(dcx, H + 27.6, dcz), fid);
+    /* 16 sculptural meridian ribs accentuating the white dome under sunlight */
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const gRib = new THREE.TorusGeometry(15.32, 0.18, 6, 16, Math.PI * 0.52);
+      gRib.scale(1, 1.18, 1);
+      gRib.rotateY(a);
+      gRib.translate(dcx, H + 4.3, dcz);
+      LMK.put(matKejagWhite, gRib, fid);
+    }
+
+    /* Cordoba-inspired slender square-to-octagonal white minaret (48 m) at SW corner facing Jl. Sisingamangaraja */
+    const mx = -3147.0, mz = 5718.0;
+    const fMin = frame(mx, mz, 0);
+    LMK.put(matKejagWhite, box(fMin, 0, 0, -0.15, 5.2, 14.5, 5.2), fid);
+    LMK.put(matCswWhite,   cyl(mx, mz, 14.2, 25.0, 2.55, 2.05, 8), fid);
+    LMK.put(matCswWhite,   cyl(mx, mz, 36.2, 1.6, 3.65, 3.20, 8), fid);
+    LMK.put(matMblocWarm,  cyl(mx, mz, 37.8, 1.1, 2.35, 2.35, 8), fid);
+    LMK.put(matCswWhite,   cyl(mx, mz, 39.0, 4.2, 2.15, 1.85, 8), fid);
+    LMK.put(matCswWhite,   new THREE.SphereGeometry(2.05, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(1, 1.25, 1).translate(mx, 43.0, mz), fid);
+    LMK.put(goldM,         cyl(mx, mz, 45.4, 3.6, 0.22, 0.05, 8), fid);
+    /* Stepped ceremonial marble entry promenade facing West (-X Jl. Sisingamangaraja) */
+    const fEnt = frame(-3157.0, 5690.0, 0);
+    for (let st = 0; st < 4; st++) {
+      LMK.put(stoneLM, box(fEnt, -st * 0.85, 0, -0.15, 1.1, 1.35 - st * 0.28, 22.0 + st * 1.4), fid);
+    }
+    LMK.put(matCswWhite, box(fEnt, 0.5, 0, 5.4, 6.2, 0.72, 16.0), fid);
+    for (const dv of [-6.5, 0, 6.5]) LMK.put(matCswWhite, cyl(-3158.8, 5690.0 + dv, 0.2, 5.3, 0.42, 0.36, 10), fid);
   });
 
   /* =========================================================================
@@ -459,46 +751,48 @@ export function initBlokmCswMbloc(ctx) {
         - Level 2 (y=11.5 m): Viaduk & Stasiun MRT ASEAN terbuka bebas (NOL kereta menembus gedung!)
         - Level 3 (y=21.8..26.8 m): Jalan Layang Koridor 13 + Halte CSW 1 atap bertingkat + chevron!
      ========================================================================= */
-  addDet('w661773062', ({ fid, f, o }) => {
-    /* STASIUN MRT ASEAN — 100% OPEN-BAY (NOL dinding kaca memotong rel MRT!) */
+  addDet('w661773062', ({ fid, cx, cz, f, o }) => {
+    /* STASIUN MRT ASEAN — 100% OPEN-BAY RAIL-ALIGNED (NOL dinding kaca memotong rel MRT!) */
     const L = Math.max(146, Math.min(166, o.L));
-    const trackClearHalf = 5.4; /* 10.8 m koridor rel terbuka penuh untuk 2 jalur MRT Ratangga! */
+    const env = solveStationTrackEnvelope(ctx.RAILPL, { cx, cz, L, W: 30, yMin: 9.0, yMax: 15.0, trackClearHalf: 1.72 });
+    const sf = env ? frame(env.cx, env.cz, env.ang) : f;
+    const trackClearHalf = env ? Math.max(4.8, env.outerClearHalf + 0.18) : 5.4;
     const platW = 4.6, platV = trackClearHalf + platW * 0.5;
-    const totalW = (trackClearHalf + platW + 0.8) * 2; /* ~21.6 m */
+    const totalW = (trackClearHalf + platW + 0.8) * 2;
     /* 1) Kolom portal beton kangkang menapak di trotoar kiri-kanan Jl. Sisingamangaraja (bebas jalan raya!) */
     for (let u = -L * 0.44; u <= L * 0.44; u += 16) {
       for (const sd of [-1, 1]) {
-        LMK.put(matCswWhite, box(f, u, sd * 8.4, -0.15, 1.65, 6.8, 1.45), fid);
+        LMK.put(matCswWhite, box(sf, u, sd * (totalW * 0.39), -0.15, 1.65, 6.8, 1.45), fid);
       }
-      LMK.put(matCswWhite, box(f, u, 0, 5.85, 1.45, 1.15, 18.2), fid);
+      LMK.put(matCswWhite, box(sf, u, 0, 5.85, 1.45, 1.15, totalW - 3.0), fid);
     }
     /* 2) Concourse tiket menggantung BERSIH DI BAWAH rel MRT (y = 6.2 .. 9.6 m, di bawah soffit U-girder 10.0 m!) */
-    LMK.put(matCswWhite, box(f, 0, 0, 6.20, L * 0.86, 0.55, totalW - 2.4), fid);
-    LMK.put(matMrtGlass, box(f, 0, 0, 6.75, L * 0.84, 2.75, totalW - 3.2), fid);
-    LMK.put(matCswAlum,  box(f, 0, 0, 9.50, L * 0.90, 0.48, totalW - 1.4), fid);
+    LMK.put(matCswWhite, box(sf, 0, 0, 6.20, L * 0.86, 0.55, totalW - 2.4), fid);
+    LMK.put(matMrtGlass, box(sf, 0, 0, 6.75, L * 0.84, 2.75, totalW - 3.2), fid);
+    LMK.put(matCswAlum,  box(sf, 0, 0, 9.50, L * 0.90, 0.48, totalW - 1.4), fid);
     /* 3) Peron kembar kiri-kanan (y = 11.35..12.55 m) + PSD kaca + dinding kisi aluminium luar — UJUNG UTARA & SELATAN 100% TERBUKA! */
     for (const sd of [-1, 1]) {
-      LMK.put(matCswWhite, box(f, 0, sd * platV, 11.20, L * 0.94, 1.35, platW), fid);
+      LMK.put(matCswWhite, box(sf, 0, sd * platV, 11.20, L * 0.94, 1.35, platW), fid);
       /* Platform Screen Doors (PSD) kaca pembatas peron menghadap rel */
-      LMK.put(matMrtGlass, box(f, 0, sd * (trackClearHalf + 0.28), 12.55, L * 0.88, 2.05, 0.16), fid);
-      LMK.put(matCswAlum,  box(f, 0, sd * (trackClearHalf + 0.28), 14.55, L * 0.88, 0.18, 0.22), fid);
+      LMK.put(matMrtGlass, box(sf, 0, sd * (trackClearHalf + 0.28), 12.55, L * 0.88, 2.05, 0.16), fid);
+      LMK.put(matCswAlum,  box(sf, 0, sd * (trackClearHalf + 0.28), 14.55, L * 0.88, 0.18, 0.22), fid);
       /* Dinding samping kisi kaca & fasad luar stasiun (hanya di tepi luar, bukan di tengah rel!) */
-      LMK.put(matMrtGlass, box(f, 0, sd * (totalW * 0.5 - 0.55), 11.40, L * 0.92, 5.65, 0.32), fid);
-      LMK.put(matMrtBlue,  box(f, 0, sd * (totalW * 0.5 - 0.15), 16.85, L * 0.96, 1.05, 0.58), fid);
+      LMK.put(matMrtGlass, box(sf, 0, sd * (totalW * 0.5 - 0.55), 11.40, L * 0.92, 5.65, 0.32), fid);
+      LMK.put(matMrtBlue,  box(sf, 0, sd * (totalW * 0.5 - 0.15), 16.85, L * 0.96, 1.05, 0.58), fid);
       /* Garis lampu interior hangat menyusuri langit-langit peron (tampak bercahaya dari ujung portal terbuka seperti foto #5 & #6!) */
-      LMK.put(matCswLed,   box(f, 0, sd * (platV - 0.4), 17.55, L * 0.90, 0.18, 0.95), fid);
+      LMK.put(matCswLed,   box(sf, 0, sd * (platV - 0.4), 17.55, L * 0.90, 0.18, 0.95), fid);
       for (let u = -L * 0.45; u <= L * 0.45; u += 12) {
-        LMK.put(matCswAlum, box(f, u, sd * (totalW * 0.5 - 0.38), 11.20, 0.42, 6.65, 0.48), fid);
+        LMK.put(matCswAlum, box(sf, u, sd * (totalW * 0.5 - 0.38), 11.20, 0.42, 6.65, 0.48), fid);
       }
     }
     /* 4) Atap cangkang membran lengkung putih terang khas MRT Jakarta (y = 17.85 .. 20.8 m) + rusuk baja melengkung */
-    LMK.put(matMrtCanopy, curvedCanopyRoof(f, L * 0.98, totalW + 2.8, 17.85, 2.95, 14), fid);
+    LMK.put(matMrtCanopy, curvedCanopyRoof(sf, L * 0.98, totalW + 2.8, 17.85, 2.95, 14), fid);
     for (let u = -L * 0.46; u <= L * 0.46; u += 11) {
-      LMK.put(matCswAlum, box(f, u, 0, 17.65, 0.36, 0.42, totalW + 2.2), fid);
+      LMK.put(matCswAlum, box(sf, u, 0, 17.65, 0.36, 0.42, totalW + 2.2), fid);
     }
     /* Logo resmi MRT Jakarta menempel rapat di fascia barat & timur */
-    mountLogoOnFrame(ctx, f, 0, -(totalW * 0.5 + 0.34), 17.35, 15.0, 3.8, Math.PI, logoMrt, { mat: matMrtBlue, depth: 0.40, fid, label: 'MRT ASEAN West' });
-    mountLogoOnFrame(ctx, f, 0, +(totalW * 0.5 + 0.34), 17.35, 15.0, 3.8, 0,       logoMrt, { mat: matMrtBlue, depth: 0.40, fid, label: 'MRT ASEAN East' });
+    mountLogoOnFrame(ctx, sf, 0, -(totalW * 0.5 + 0.34), 17.35, 15.0, 3.8, Math.PI, logoMrt, { mat: matMrtBlue, depth: 0.40, fid, label: 'MRT ASEAN West' });
+    mountLogoOnFrame(ctx, sf, 0, +(totalW * 0.5 + 0.34), 17.35, 15.0, 3.8, 0,       logoMrt, { mat: matMrtBlue, depth: 0.40, fid, label: 'MRT ASEAN East' });
   });
 
   addDet('r16738416', ({ r, fid }) => {
@@ -700,52 +994,98 @@ export function initBlokmCswMbloc(ctx) {
   });
 
   /* =========================================================================
-     5) SEKRETARIAT ASEAN 2019 (w519510982 — Twin 16F Towers + 5F Podium + Top 40.5m Cantilever Skybridge!)
+     5) SEKRETARIAT ASEAN HEADQUARTERS (w519510982 — Street-Aligned Orthogonal Rebuild!)
+        Fixes 14.3° PCA obbOf() skew bug where flags/entrance faced North into ATR/BPN!
+        True site layout on bbox [-3177, 6075] to [-3022, 6175] facing WEST (-X Jl. Sisingamangaraja):
+        - West Heritage Wing (1981 Soejoedi): 8F terraced sawah step-back ceramic/warm-stone tower (39.8 m)
+        - Ceremonial West Plaza along Jl. Sisingamangaraja: 10 ASEAN member-state flagpoles + water pool
+        - East 2019 Twin 16F Towers (68 m) aligned cleanly North-South on 5F Platinum Green podium (17 m),
+          joined broadside to Jl. Sisingamangaraja & CSW by the iconic 40.5 m column-free skybridge (L12-L15)!
      ========================================================================= */
-  addDet('w519510982', ({ fid, cx, cz, f, o }) => {
-    const L = Math.min(132, Math.max(96, o.L * 0.86)), W = Math.min(76, Math.max(54, o.W * 0.78));
-    /* Podium seremonial 5 lantai (y = 0 .. 17 m) + porte-cochere kanopi putih */
-    LMK.put(matCswWhite,   box(f, 0, 0, 0, L, 1.4, W), fid);
-    LMK.put(matAseanGlass, box(f, 0, 0, 1.4, L - 1.6, 14.8, W - 2.0), fid);
-    for (let y = 5.2; y <= 16.2; y += 3.7) LMK.put(matCswWhite, box(f, 0, 0, y, L + 0.6, 0.65, W + 0.6), fid);
-    LMK.put(matCswWhite,   box(f, 0, -(W * 0.5 + 4.5), 5.6, 26, 0.65, 9.2), fid);
-    for (const du of [-11, 11]) LMK.put(matCswSteel, box(f, du, -(W * 0.5 + 8.0), 0, 0.7, 5.7, 0.7), fid);
-    /* Menara Kembar 16 lantai (y = 16.2 .. 62.5 m) dipisahkan bentang 40.5 m */
-    const twU = L * 0.255, twW = Math.min(34, L * 0.28), twD = Math.min(44, W * 0.70);
-    for (const sd of [-1, 1]) {
-      LMK.put(matAseanGlass, box(f, sd * twU, 0, 16.2, twW, 45.8, twD), fid);
-      /* Sirip louver horizontal putih khas Platinum Green Building ASEAN 2019 */
-      for (let y = 19.6; y <= 60.5; y += 3.4) {
-        LMK.put(matCswWhite, box(f, sd * twU, 0, y, twW + 0.9, 0.48, twD + 0.9), fid);
-      }
-      LMK.put(matCswWhite, box(f, sd * twU, 0, 62.0, twW + 1.2, 2.2, twD + 1.2), fid);
-      LMK.put(matRoofDark, box(f, sd * twU, 0, 64.2, twW * 0.72, 2.2, twD * 0.72), fid);
-    }
-    /* SKYBRIDGE KANTILEVER BEBAS KOLOM 40.5 M di lantai atas (L12-L15: y = 47.0 .. 58.2 m — persis aslinya!) */
-    const brSpan = twU * 2 - twW + 2.4;
-    LMK.put(matCswWhite,   box(f, 0, 0, 47.0, brSpan, 1.35, 16.8), fid);
-    LMK.put(matCswLed,     box(f, 0, 0, 46.82, brSpan - 2.0, 0.20, 12.0), fid);
-    LMK.put(matAseanGlass, box(f, 0, 0, 48.35, brSpan, 8.6, 15.6), fid);
-    LMK.put(matCswWhite,   box(f, 0, 0, 52.6, brSpan + 0.4, 0.55, 16.6), fid);
-    LMK.put(matCswWhite,   box(f, 0, 0, 56.95, brSpan + 0.6, 1.35, 17.2), fid);
-    /* Sirip vertikal baja-putih irama fasad Platinum Green Building ASEAN */
-    for (const sd of [-1, 1]) {
-      for (let fu = -twW * 0.42; fu <= twW * 0.42; fu += 5.4) {
-        LMK.put(matCswAlum, box(f, sd * twU + fu, -(twD * 0.5 + 0.55), 16.5, 0.34, 45.2, 0.65), fid);
-        LMK.put(matCswAlum, box(f, sd * twU + fu, +(twD * 0.5 + 0.55), 16.5, 0.34, 45.2, 0.65), fid);
-      }
-    }
-    /* Plaza 10 Tiang Bendera Negara Anggota ASEAN menghadap Jl. Sisingamangaraja */
+  addDet('w519510982', ({ fid }) => {
+    /* Orthogonal true-compass frame (+u = East, +v = South, -u = West Jl. Sisingamangaraja!) */
+    const fA = frame(-3099.5, 6125.0, 0);
+
+    /* 5A) Ceremonial West Forecourt + 10 ASEAN Member-State Flagpoles facing Jl. Sisingamangaraja (-X) */
+    LMK.put(stoneLM,     box(fA, -66.0, 0, -0.15, 22.0, 0.30, 88.0), fid);
+    LMK.put(matAndesite, box(fA, -68.0, 0,  0.12, 14.0, 0.08, 64.0), fid);
+    LMK.put(w1Pool,      box(fA, -65.5, 0,  0.16,  5.2, 0.14, 24.0), fid);
     const aseanCols = [matMrtBlue, matJengkiRed, matCswWhite, goldM, matMrtBlue, matJengkiRed, goldM, matMrtBlue, matJengkiRed, matCswWhite];
     for (let k = 0; k < 10; k++) {
-      const du = -27.0 + k * 6.0;
-      const [fx, fz] = f.P(du, -(W * 0.5 + 11.5));
-      LMK.put(matCswAlum, cyl(fx, fz, 0.15, 11.2, 0.10, 0.06, 6), fid);
-      LMK.put(aseanCols[k], box(f, du + 0.75, -(W * 0.5 + 11.5), 9.6, 1.45, 0.92, 0.08), fid);
+      const dv = -27.0 + k * 6.0;
+      const [fx, fz] = fA.P(-73.5, dv);
+      LMK.put(stoneLM,      cyl(fx, fz, 0.10, 0.45, 0.45, 0.36, 8), fid);
+      LMK.put(matCswAlum,   cyl(fx, fz, 0.50, 11.4, 0.10, 0.06, 6), fid);
+      LMK.put(aseanCols[k], box(fA, -72.7, dv, 10.1, 1.55, 0.94, 0.08), fid);
     }
-    /* Logo resmi ASEAN menempel rapat pada skybridge & fasad podium menghadap Jl. Sisingamangaraja */
-    mountLogoOnFrame(ctx, f, 0, -(16.8 * 0.5 + 0.35), 52.6, 20, 5.2, Math.PI, logoAsean, { mat: matCswSteel, depth: 0.48, fid, label: 'ASEAN Skybridge' });
-    mountLogoOnFrame(ctx, f, 0, -(W * 0.5 + 0.38), 11.8, 22, 5.4, Math.PI, logoAsean, { mat: matCswSteel, depth: 0.48, fid, label: 'ASEAN Podium' });
+
+    /* 5B) 1981 Heritage Building by Soejoedi Wiroatmodjo (West frontage x = -3162..-3126, 8F = 38.5 m, sawah terraced step-backs!) */
+    const fHer = frame(-3144.0, 6128.0, 0);
+    LMK.put(stoneLM,       box(fHer, 0, 0, -0.15, 34.0, 1.4, 52.0), fid);
+    LMK.put(matSqCream,    box(fHer, 0, 0,  1.25, 32.0, 6.2, 50.0), fid);
+    LMK.put(woodLM,        box(fHer, 0, 0,  2.20, 32.5, 3.8, 46.0), fid); // brown-tinted Japanese glass heritage band
+    /* Grand West Porte-Cochère facing Jl. Sisingamangaraja */
+    LMK.put(matCswWhite,   box(fHer, -20.5, 0, 5.2, 9.5, 0.65, 22.0), fid);
+    for (const dv of [-9.0, 9.0]) LMK.put(matCswSteel, box(fHer, -24.2, dv, 0.1, 0.65, 5.2, 0.65), fid);
+    /* 4 terraced step-back rice-paddy ("sawah") tiers rising to 38.5 m */
+    const tiers = [
+      [7.4, 15.0, 29.0, 44.0],
+      [15.0, 22.6, 24.5, 38.0],
+      [22.6, 30.2, 20.0, 32.0],
+      [30.2, 37.8, 15.5, 26.0],
+    ];
+    for (const [y0, y1, tl, tw] of tiers) {
+      LMK.put(matSqCream,    box(fHer, 0, 0, y0, tl, y1 - y0, tw), fid);
+      LMK.put(matKejagGlass, box(fHer, 0, 0, y0 + 1.4, tl + 0.35, 3.2, tw - 2.4), fid);
+      LMK.put(matKejagGlass, box(fHer, 0, 0, y0 + 1.4, tl - 2.4, 3.2, tw + 0.35), fid);
+      LMK.put(matCswWhite,   box(fHer, 0, 0, y1 - 0.55, tl + 0.7, 0.65, tw + 0.7), fid);
+    }
+    LMK.put(matRoofDark, box(fHer, 0, 0, 37.8, 14.0, 1.4, 24.0), fid);
+
+    /* 5C) 2019 New ASEAN Headquarters: 5F Platinum Green Podium (x = -3116..-3032, z = 6080..6170, y = 0..17 m) */
+    const fPod = frame(-3074.0, 6125.0, 0);
+    LMK.put(stoneLM,       box(fPod, 0, 0, -0.15, 82.0, 1.5, 90.0), fid);
+    LMK.put(matAseanGlass, box(fPod, 0, 0,  1.35, 78.5, 15.2, 86.5), fid);
+    for (let y = 5.0; y <= 16.5; y += 3.8) {
+      LMK.put(matCswWhite, box(fPod, 0, 0, y, 81.2, 0.65, 89.2), fid);
+    }
+    /* Podium green rooftop garden deck */
+    LMK.put(matGrassPark,  box(fPod, 0, 0, 17.0, 64.0, 0.25, 30.0), fid);
+
+    /* 5D) Twin 16-Storey Towers aligned cleanly NORTH (v = -30.5) & SOUTH (v = +30.5) so the 40.5 m skybridge spans BROADSIDE to Jl. Sisingamangaraja! */
+    const twSpanV = 30.5, twLenU = 46.0, twWidV = 24.0, topY = 67.5;
+    for (const sd of [-1, 1]) {
+      LMK.put(matAseanGlass, box(fPod, 4.0, sd * twSpanV, 16.8, twLenU - 1.6, topY - 19.2, twWidV - 1.6), fid);
+      for (let y = 20.2; y <= topY - 2.6; y += 3.4) {
+        LMK.put(matCswWhite, box(fPod, 4.0, sd * twSpanV, y, twLenU + 0.6, 0.46, twWidV + 0.6), fid);
+      }
+      /* Crisp vertical Platinum Green brise-soleil aluminum fins on West & East elevations */
+      for (let dv = -twWidV * 0.42; dv <= twWidV * 0.42; dv += 4.2) {
+        LMK.put(matCswAlum, box(fPod, 4.0 - twLenU * 0.5 - 0.2, sd * twSpanV + dv, 17.0, 0.55, topY - 19.4, 0.30), fid);
+        LMK.put(matCswAlum, box(fPod, 4.0 + twLenU * 0.5 + 0.2, sd * twSpanV + dv, 17.0, 0.55, topY - 19.4, 0.30), fid);
+      }
+      /* Crown parapet + dark mechanical penthouse */
+      LMK.put(matCswWhite, box(fPod, 4.0, sd * twSpanV, topY - 2.4, twLenU + 1.0, 2.4, twWidV + 1.0), fid);
+      LMK.put(matRoofDark, box(fPod, 4.0, sd * twSpanV, topY, twLenU * 0.72, 2.2, twWidV * 0.68), fid);
+    }
+
+    /* 5E) ICONIC 40.5 m COLUMN-FREE CANTILEVER SKYBRIDGE spanning North <-> South (v = -20.5..+20.5, y = 48.0..60.2 m!) */
+    const brSpanV = twSpanV * 2 - twWidV + 3.0; // 40.0 m true clear span!
+    LMK.put(matCswWhite,   box(fPod, 4.0, 0, 48.0, 18.5, 1.45, brSpanV), fid);
+    LMK.put(matCswLed,     box(fPod, 4.0, 0, 47.78, 13.5, 0.22, brSpanV - 2.0), fid);
+    LMK.put(matAseanGlass, box(fPod, 4.0, 0, 49.45, 17.2, 9.2, brSpanV), fid);
+    LMK.put(matCswWhite,   box(fPod, 4.0, 0, 54.0, 18.4, 0.55, brSpanV + 0.4), fid);
+    LMK.put(matCswWhite,   box(fPod, 4.0, 0, 58.65, 19.0, 1.55, brSpanV + 0.6), fid);
+    /* Structural diagonal steel truss ribs inside skybridge glass */
+    for (let dv = -16.0; dv <= 16.0; dv += 6.4) {
+      LMK.put(matCswAlum, box(fPod, 4.0 - 8.9, dv, 49.4, 0.45, 9.3, 0.38), fid);
+      LMK.put(matCswAlum, box(fPod, 4.0 + 8.9, dv, 49.4, 0.45, 9.3, 0.38), fid);
+    }
+
+    /* Official ASEAN Emblem mounted flush facing WEST (Jl. Sisingamangaraja / MRT ASEAN) & SOUTH (CSW)! */
+    mountLogoOnFrame(ctx, fPod, 4.0 - 9.65, 0, 54.1, 22.0, 5.6, -Math.PI * 0.5, logoAsean, { mat: matCswSteel, depth: 0.48, fid, label: 'ASEAN Skybridge West' });
+    mountLogoOnFrame(ctx, fHer, -16.35, 0, 10.6, 18.0, 4.4, -Math.PI * 0.5, logoAsean, { mat: matCswSteel, depth: 0.44, fid, label: 'ASEAN Heritage West' });
+    mountLogoOnFrame(ctx, fPod, 4.0, twSpanV + twWidV * 0.5 + 0.65, 58.0, 20.0, 4.8, 0, logoAsean, { mat: matCswSteel, depth: 0.46, fid, label: 'ASEAN South Tower' });
   });
 
   /* =========================================================================
@@ -761,21 +1101,21 @@ export function initBlokmCswMbloc(ctx) {
      ========================================================================= */
   const matKejagGreen = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b4730, roughness: 0.42, metalness: 0.16 }), 'kejagGrn', { scale: 0.36, wetK: 0.18 });
   addDet('w973041724', ({ fid, cx, cz, ring, f }) => {
-    /* Menara Utama Baru 22 Lantai (77 m, selesai akhir 2022 pasca kebakaran 2020) */
+    /* Menara Utama Baru 22 Lantai (77 m) rising cleanly above w28715532 podium deck (y = 24.4 m -> ZERO 0..24.5 m coplanar Z-fighting!) */
     const H = 77;
-    const baseR = scaleR(ring, 0.99), midR = scaleR(ring, 0.94), topR = scaleR(ring, 0.88);
-    LMK.put(matKejagWhite, ext([baseR], 0, 14.5), fid);
-    LMK.put(matKejagGlass, ext([midR], 14.5, H - 5.5), fid);
+    const midR = scaleR(ring, 0.935);
+    LMK.put(matKejagWhite, ext([scaleR(ring, 0.975)], 24.2, 26.8), fid);
+    LMK.put(matKejagGlass, ext([midR], 26.8, H - 5.5), fid);
     /* Pilaster vertikal batu travertin putih modern-neoklasik di sekeliling 4 sisi menara */
     for (const e of edges(midR, 10)) {
       const nP = Math.max(3, Math.floor(e.l / 5.4));
       for (let k = 0; k <= nP; k++) {
-        LMK.put(matKejagWhite, box(e.fr, (k / nP) * e.l, -0.35, 14.2, 0.72, H - 19.2, 0.82), fid);
+        LMK.put(matKejagWhite, box(e.fr, (k / nP) * e.l, -0.35, 24.5, 0.72, H - 29.8, 0.82), fid);
       }
     }
     /* Sabuk lantai & sky-gallery kehormatan lantai 12 berbingkai emas Adhyaksa */
-    for (let y = 18.0; y <= H - 6.0; y += 7.0) {
-      LMK.put(matKejagWhite, ext([scaleR(ring, 0.965)], y, y + 0.78), fid);
+    for (let y = 30.0; y <= H - 6.0; y += 7.0) {
+      LMK.put(matKejagWhite, ext([scaleR(ring, 0.96)], y, y + 0.78), fid);
     }
     LMK.put(matKejagGreen, ext([scaleR(ring, 0.968)], 41.0, 42.2), fid);
     LMK.put(goldM,         ext([scaleR(ring, 0.972)], 42.2, 42.65), fid);
@@ -804,17 +1144,17 @@ export function initBlokmCswMbloc(ctx) {
   });
 
   addDet('w1295492663', ({ fid, ring }) => {
-    /* Sayap Utara 11 Lantai (38.5 m) menyatu harmonis dengan Menara Utama 22F */
+    /* Sayap Utara 11 Lantai (38.5 m) rising cleanly above w28715532 podium deck (ZERO 0..24.5 m coplanar Z-fighting!) */
     const H = 38.5;
-    LMK.put(matKejagWhite, ext([scaleR(ring, 0.985)], 0, 9.5), fid);
-    LMK.put(matKejagGlass, ext([scaleR(ring, 0.94)], 9.5, H - 3.0), fid);
-    for (const e of edges(scaleR(ring, 0.94), 10)) {
+    LMK.put(matKejagWhite, ext([scaleR(ring, 0.97)], 24.2, 26.2), fid);
+    LMK.put(matKejagGlass, ext([scaleR(ring, 0.935)], 26.2, H - 3.0), fid);
+    for (const e of edges(scaleR(ring, 0.935), 10)) {
       const nP = Math.max(3, Math.floor(e.l / 5.4));
-      for (let k = 0; k <= nP; k++) LMK.put(matKejagWhite, box(e.fr, (k / nP) * e.l, -0.30, 9.5, 0.62, H - 12.2, 0.72), fid);
+      for (let k = 0; k <= nP; k++) LMK.put(matKejagWhite, box(e.fr, (k / nP) * e.l, -0.30, 24.5, 0.62, H - 27.2, 0.72), fid);
     }
-    for (let y = 13.0; y <= H - 3.5; y += 6.5) LMK.put(matKejagWhite, ext([scaleR(ring, 0.96)], y, y + 0.65), fid);
-    LMK.put(matKejagWhite, hollowRim(ring, H - 3.0, H + 1.0, 0.97, 0.89), fid);
-    LMK.put(goldM,         hollowRim(ring, H + 0.7, H + 1.15, 0.974, 0.925), fid);
+    for (let y = 29.8; y <= H - 3.5; y += 4.2) LMK.put(matKejagWhite, ext([scaleR(ring, 0.958)], y, y + 0.62), fid);
+    LMK.put(matKejagWhite, hollowRim(ring, H - 3.0, H + 1.0, 0.968, 0.89), fid);
+    LMK.put(goldM,         hollowRim(ring, H + 0.7, H + 1.15, 0.972, 0.925), fid);
     LMK.put(matRoofDark,   ext([scaleR(ring, 0.90)], H - 1.2, H + 0.15), fid);
     LMK.put(matCswSteel,   ext([scaleR(ring, 0.54)], H + 0.15, H + 2.2), fid);
   });
@@ -973,31 +1313,58 @@ export function initBlokmCswMbloc(ctx) {
          Hotel Grandhika Iskandarsyah, Melawai Plaza, & Hotel Amoscozy / Melawai!
      ========================================================================= */
   {
-    /* Mabes POLRI — Gedung Bareskrim 16F (w202098822, 56 m) & Gedung Rupatama (w202098823, 16 m) */
-    addDet('w202098822', ({ fid, cx, cz, ring }) => {
-      const H = 56;
-      LMK.put(matCswWhite,   ext([scaleR(ring, 0.99)], 0, 10.0), fid);
-      LMK.put(matAseanGlass, ext([scaleR(ring, 0.94)], 10.0, H - 3.2), fid);
-      for (let y = 13.6; y <= H - 3.6; y += 3.6) LMK.put(matCswAlum, ext([scaleR(ring, 0.965)], y, y + 0.48), fid);
-      for (const e of edges(scaleR(ring, 0.95), 14)) {
+    /* Mabes POLRI — Gedung Bareskrim 17F (w202098822, 59.5 m) & Gedung Utama / Rupatama (w202098823, 16 m) */
+    addDet('w202098822', ({ fid, cx, cz, ring, f }) => {
+      const H = 59.5;
+      LMK.put(stoneLM,       ext([scaleR(ring, 1.0)], -0.15, 1.2), fid);
+      LMK.put(matCswWhite,   ext([scaleR(ring, 0.99)], 1.2, 10.2), fid);
+      LMK.put(matAseanGlass, ext([scaleR(ring, 0.935)], 10.2, H - 3.2), fid);
+      for (let y = 13.8; y <= H - 3.6; y += 3.6) LMK.put(matCswAlum, ext([scaleR(ring, 0.962)], y, y + 0.48), fid);
+      for (const e of edges(scaleR(ring, 0.955), 14)) {
         const nP = Math.max(4, Math.floor(e.l / 7.2));
-        for (let k = 0; k <= nP; k++) LMK.put(matCswWhite, box(e.fr, (k / nP) * e.l, -0.35, 10.0, 0.65, H - 13.0, 0.85), fid);
+        for (let k = 0; k <= nP; k++) LMK.put(matCswWhite, box(e.fr, (k / nP) * e.l, -0.35, 10.0, 0.65, H - 13.0, 0.88), fid);
       }
-      LMK.put(matCswWhite, hollowRim(ring, H - 3.2, H + 1.4, 0.975, 0.89), fid);
+      LMK.put(matMrtBlue,  hollowRim(ring, H - 3.8, H - 2.4, 0.976, 0.92), fid);
+      LMK.put(matCswWhite, hollowRim(ring, H - 2.4, H + 1.4, 0.975, 0.89), fid);
       LMK.put(goldM,       hollowRim(ring, H + 1.0, H + 1.45, 0.98, 0.935), fid);
       LMK.put(matRoofDark, ext([scaleR(ring, 0.90)], H - 0.8, H + 0.35), fid);
-      LMK.put(matCswSteel, ext([scaleR(ring, 0.46)], H + 0.35, H + 3.2), fid);
-      mountLogoFlushOnRing(ctx, scaleR(ring, 0.975), cx, cz, -1, 0, H - 1.5, 22.0, 4.4, logoPolri, {
-        backing: { mat: matCswSteel, depth: 0.44, fid }, label: 'Mabes POLRI Bareskrim',
+      LMK.put(matCswSteel, ext([scaleR(ring, 0.46)], H + 0.35, H + 3.0), fid);
+      /* Rooftop helipad & H marking */
+      LMK.put(matAndesite, cyl(cx, cz, H + 3.0, 0.32, 6.8, 6.8, 22), fid);
+      LMK.put(goldM,       new THREE.TorusGeometry(5.2, 0.22, 6, 24).rotateX(Math.PI * 0.5).translate(cx, H + 3.34, cz), fid);
+      LMK.put(matCswWhite, box(f, -1.4, 0, H + 3.34, 0.55, 0.08, 4.0), fid);
+      LMK.put(matCswWhite, box(f,  1.4, 0, H + 3.34, 0.55, 0.08, 4.0), fid);
+      LMK.put(matCswWhite, box(f,  0.0, 0, H + 3.34, 2.8,  0.08, 0.55), fid);
+      mountLogoFlushOnRing(ctx, scaleR(ring, 0.98), cx, cz, -1, 0, H - 1.4, 24.0, 4.6, logoPolri, {
+        backing: { mat: matCswSteel, depth: 0.46, fid }, label: 'Mabes POLRI Bareskrim West',
+      });
+      mountLogoFlushOnRing(ctx, scaleR(ring, 0.98), cx, cz, 0, 1, H - 1.4, 18.0, 3.8, logoPolri, {
+        backing: { mat: matCswSteel, depth: 0.46, fid }, label: 'Mabes POLRI Bareskrim South',
       });
     });
-    addDet('w202098823', ({ fid, ring, f }) => {
-      const H = 16;
-      LMK.put(matKejagWhite, ext([scaleR(ring, 0.99)], 0, H - 1.5), fid);
-      LMK.put(matAseanGlass, ext([scaleR(ring, 0.996)], 4.0, H - 4.0), fid);
-      LMK.put(matKejagWhite, hollowRim(ring, H - 1.6, H + 0.9, 0.995, 0.92), fid);
-      LMK.put(matRoofDark,   ext([scaleR(ring, 0.93)], H - 0.5, H + 0.1), fid);
-      LMK.put(matCswWhite,   box(f, 0, -21.0, 1.0, 22.0, 12.0, 4.5), fid);
+    addDet('w202098823', ({ fid, cx, cz, ring }) => {
+      /* Gedung Utama / Rupatama Mabes POLRI (16 m) with 6-column ceremonial portico facing South Jl. Trunojoyo */
+      const H = 16.5;
+      LMK.put(stoneLM,       ext([scaleR(ring, 1.0)], -0.15, 1.4), fid);
+      LMK.put(matKejagWhite, ext([scaleR(ring, 0.985)], 1.4, H - 1.4), fid);
+      LMK.put(matAseanGlass, ext([scaleR(ring, 0.95)], 4.4, H - 3.6), fid);
+      for (const e of edges(scaleR(ring, 0.975), 10)) {
+        const nP = Math.max(4, Math.floor(e.l / 5.8));
+        for (let k = 0; k <= nP; k++) LMK.put(matKejagWhite, box(e.fr, (k / nP) * e.l, -0.32, 4.2, 0.68, H - 7.4, 0.78), fid);
+      }
+      LMK.put(matKejagWhite, hollowRim(ring, H - 1.6, H + 1.0, 0.99, 0.915), fid);
+      LMK.put(goldM,         hollowRim(ring, H + 0.65, H + 1.05, 0.994, 0.945), fid);
+      LMK.put(matRoofDark,   ext([scaleR(ring, 0.92)], H - 0.5, H + 0.15), fid);
+      /* 6-column South Ceremonial Portico facing Jl. Trunojoyo (+Z) */
+      const fRp = frame(cx, cz + 19.5, 0);
+      LMK.put(stoneLM,       box(fRp, 0, 2.2, -0.15, 26.0, 1.5, 7.6), fid);
+      LMK.put(matKejagWhite, box(fRp, 0, 2.2, 12.2, 27.0, 2.2, 8.0), fid);
+      LMK.put(goldM,         box(fRp, 0, 2.2, 14.4, 27.4, 0.34, 8.3), fid);
+      for (let k = 0; k < 6; k++) {
+        const du = -10.5 + k * 4.2;
+        LMK.put(matCswWhite, cyl(cx + du, cz + 23.6, 1.35, 10.9, 0.56, 0.48, 12), fid);
+      }
+      mountLogoOnFrame(ctx, fRp, 0, 6.28, 13.3, 18.0, 2.8, 0, logoPolri, { mat: matCswSteel, depth: 0.38, fid, label: 'Rupatama POLRI Portico' });
     });
 
     /* Kementerian ATR/BPN (w157356460, w157356462) & Graha Telkom Sisingamangaraja (w157356463) & PLN Bulungan (w119546668) */
@@ -1072,10 +1439,8 @@ export function initBlokmCswMbloc(ctx) {
       LMK.put(goldM,       ringWallBand(ring, H - 1.85, H - 1.45, 0.82, 0.4), fid);
       LMK.put(matRoofDark, ext([scaleR(ring, 0.94)], H - 0.5, H + 0.05), fid);
     });
-    /* Kurasi bangunan sekitar CSW & Sisingamangaraja / Trunojoyo (ganti kotak prosedural generik!) */
+    /* Kurasi bangunan sekitar CSW & Sisingamangaraja (w498427718/720 dipindah ke blokm-mbloc-square-detail.js!) */
     for (const [nid, defH, wallM, roofStyle] of [
-      ['w498427718', 7.5,  matJengkiWhite, 'hip'],
-      ['w498427720', 11.5, matKejagWhite,  'flat'],
       ['w528308086', 14.5, matCswWhite,    'flat'],
       ['w528308088', 11.0, matSqCream,     'flat'],
       ['w528308090', 14.0, matKejagWhite,  'flat'],
@@ -1138,96 +1503,7 @@ export function initBlokmCswMbloc(ctx) {
     });
   }
 
-  /* =========================================================================
-     7) M BLOC SPACE & PERURI HERITAGE COMPOUND (w498427722, w659855773, w659855775, w659855777)
-        Persis foto asli mbloc.jpg: kolom V Jengki, kanopi media LED, gable pentagon, logo M merah atap,
-        lorong Wandelgang batu alam, bata roster, mural warna-warni, & Live House atap sawtooth!
-     ========================================================================= */
-  addDet('w498427722', ({ fid, f, o }) => {
-    const L = Math.min(138, Math.max(98, o.L * 0.96)), W = Math.min(16, Math.max(12, o.W * 0.96));
-    const nBay = 12, bayL = L / nBay;
-    const jMats = [matJengkiWhite, matJengkiMint, matJengkiWhite, matJengkiOchre];
-    /* Pelataran trotoar depan batu alam Jl. Panglima Polim */
-    LMK.put(stoneLM, box(f, 0, -(W * 0.5 + 3.2), 0.04, L + 6, 0.16, 7.2), fid);
-    for (let i = 0; i < nBay; i++) {
-      const u = -L * 0.5 + (i + 0.5) * bayL;
-      const bodyM = jMats[i % jMats.length];
-      LMK.put(bodyM, box(f, u, 0, 0.16, bayL - 0.18, 6.4, W - 0.6), fid);
-      /* Etalase kaca kafe / indie store menyala hangat di lantai dasar */
-      LMK.put(matMblocWarm, box(f, u, -(W * 0.5 - 0.25), 0.7, bayL * 0.72, 2.7, 0.35), fid);
-      /* Dinding roster beton berpola & ventilasi pentagon Jengki di lantai 2 */
-      LMK.put(matRoster,    box(f, u, -(W * 0.5 - 0.12), 4.1, bayL * 0.42, 1.7, 0.36), fid);
-      /* Atap pelana miring terakota Jengki (setiap 2 bay bergantian arah/tinggi halus) */
-      LMK.put(matTerra, gableRoof(f, u, 0, 6.55, bayL + 0.15, W + 0.8, (i % 2 === 0 ? 2.6 : 2.1)), fid);
-      /* Kolom V miring ikonik Jengki (persis foto mbloc.jpg!) menopang kanopi horizontal depan */
-      const colFr = frame(...f.P(u - bayL * 0.36, -(W * 0.5 + 2.4)), f.a);
-      const colG = new THREE.CylinderGeometry(0.46, 0.22, 3.6, 6);
-      colG.rotateZ(0.14); colG.rotateY(colFr.ry); colG.translate(colFr.cx, 1.95, colFr.cz);
-      LMK.put(matJengkiWhite, colG, fid);
-    }
-    /* Kanopi marquee horizontal menerus + pita layar LED media khas pintu masuk M Bloc Space */
-    LMK.put(matJengkiWhite, box(f, 0, -(W * 0.5 + 1.8), 3.65, L + 1.5, 0.42, 4.4), fid);
-    LMK.put(matMblocMedia,  box(f, 0, -(W * 0.5 + 4.02), 3.85, L * 0.56, 1.15, 0.18), fid);
-    /* Logo 3D merah ikonik M BLOC SPACE di atas marquee dengan rangka baja (persis mbloc.jpg!) */
-    mountLogoOnFrame(ctx, f, -L * 0.14, -(W * 0.5 + 3.7), 6.25, 11.5, 4.9, Math.PI, logoMBloc, {
-      rooftop: { roofY: 4.05, postMat: matCswSteel, fid }, label: 'M Bloc Rooftop M',
-    });
-  });
-
-  addDet('w659855777', ({ fid, f, o }) => {
-    /* M BLOC WANDELGANG, BATU ALAM, DINDING MURAL, BATA ROSTER & AMFITEATER TERBUKA */
-    const L = Math.min(46, Math.max(30, o.L * 0.96)), W = Math.min(20, Math.max(14, o.W * 0.94));
-    LMK.put(stoneLM,     box(f, 0, 0, 0.05, L, 0.18, W), fid);
-    /* Dinding galeri bata ekspos + mural jalanan penuh warna + layar roster beton */
-    LMK.put(matBrickRed, box(f, -L * 0.24, W * 0.32, 0.18, L * 0.48, 5.2, 5.5), fid);
-    LMK.put(matMural,    box(f, -L * 0.24, W * 0.32 - 2.86, 0.9, L * 0.44, 3.4, 0.16), fid);
-    LMK.put(matRoster,   box(f,  L * 0.22, W * 0.34, 0.18, L * 0.42, 3.6, 0.45), fid);
-    /* Amfiteater undakan kayu-bata & kanopi kafe berlampu string hangat */
-    for (let st = 0; st < 4; st++) {
-      LMK.put(st % 2 === 0 ? woodLM : matBrickRed, box(f, L * 0.16, -W * 0.12 + st * 1.15, 0.18 + st * 0.42, 16 - st * 1.2, 0.44, 1.1), fid);
-    }
-    LMK.put(matMblocWarm, box(f, 0, -W * 0.28, 4.6, L * 0.72, 0.14, 0.14), fid);
-    for (let u = -L * 0.36; u <= L * 0.36; u += 8.5) {
-      const [tx, tz] = f.P(u, -W * 0.28);
-      LMK.put(matCswSteel, cyl(tx, tz, 0.18, 4.5, 0.09, 0.08, 6), fid);
-    }
-  });
-
-  addDet('w659855773', ({ fid, f, o }) => {
-    /* M BLOC CREATIVE WING UTARA (galeri seni, kedai kopi, bata roster & atap miring Jengki) */
-    const L = Math.min(92, Math.max(58, o.L * 0.94)), W = Math.min(20, Math.max(14, o.W * 0.92));
-    LMK.put(stoneLM,        box(f, 0, 0, 0.04, L + 3, 0.18, W + 3), fid);
-    LMK.put(matJengkiWhite, box(f, 0, 0, 0.22, L, 6.8, W), fid);
-    LMK.put(matMblocWarm,   box(f, 0, W * 0.5 + 0.06, 0.9, L * 0.86, 2.8, 0.24), fid);
-    LMK.put(matRoster,      box(f, 0, W * 0.5 + 0.12, 4.2, L * 0.88, 1.9, 0.32), fid);
-    LMK.put(matMural,       box(f, -L * 0.18, -(W * 0.5 + 0.08), 1.0, 22, 4.2, 0.16), fid);
-    LMK.put(matTerra,       gableRoof(f, 0, 0, 7.0, L + 0.8, W + 1.2, 2.4), fid);
-  });
-
-  addDet('w659855775', ({ fid, f, o }) => {
-    /* M BLOC LIVE HOUSE & EKS GUDANG PERCETAKAN UANG PERURI:
-       Dinding bata merah ekspos + rangka baja + ATAP GERGAJI (SAWTOOTH SKYLIGHT) industrial asli! */
-    const L = Math.min(76, Math.max(48, o.L * 0.94)), W = Math.min(46, Math.max(32, o.W * 0.92));
-    LMK.put(matBrickRed,  box(f, 0, 0, 0, L, 10.2, W), fid);
-    LMK.put(matCswSteel,  box(f, 0, 0, 10.0, L + 0.8, 0.65, W + 0.8), fid);
-    /* Pilaster baja & pintu loading dock industrial + aksen kaca hangat */
-    for (let u = -L * 0.44; u <= L * 0.44; u += 9.0) {
-      for (const sd of [-1, 1]) LMK.put(matCswSteel, box(f, u, sd * (W * 0.5 + 0.18), 0, 0.55, 10.2, 0.45), fid);
-    }
-    LMK.put(matMblocWarm, box(f, 0, -(W * 0.5 + 0.12), 1.2, 16, 4.2, 0.25), fid);
-    /* 5 bay atap sawtooth (gergaji miring + kaca clerestory utara) */
-    const nSaw = 5, sawL = L / nSaw;
-    for (let i = 0; i < nSaw; i++) {
-      const u = -L * 0.5 + (i + 0.5) * sawL;
-      const gSlope = new THREE.BoxGeometry(sawL * 1.06, 0.34, W + 1.0);
-      gSlope.rotateZ(0.24);
-      gSlope.rotateY(f.ry);
-      const [sx, sz] = f.P(u, 0);
-      gSlope.translate(sx, 12.1, sz);
-      LMK.put(matRoofDark, gSlope, fid);
-      LMK.put(matSkylight, box(f, u - sawL * 0.46, 0, 10.5, 0.32, 3.0, W - 0.6), fid);
-    }
-  });
+  /* Section 7 (M Bloc Space & Kota Peruri) is built by initBlokmMblocSquareDetail below! */
 
   /* =========================================================================
      8) TAMAN LITERASI MARTHA CHRISTINA TIAHAHU (-3191.2, 6601.7)
@@ -1313,47 +1589,59 @@ export function initBlokmCswMbloc(ctx) {
   /* =========================================================================
      9) STASIUN MRT BLOK M BCA (w661773063) + PLAZA BLOK M (w121870309 — ZERO FLOATING ROOF!)
      ========================================================================= */
-  addDet('w661773063', ({ fid, f, o }) => {
-    /* STASIUN MRT BLOK M BCA — 100% OPEN-BAY 3-JALUR (termasuk sepur tengah Ratangga cadangan!) */
+  addDet('w661773063', ({ fid, cx, cz, f, o }) => {
+    /* STASIUN MRT BLOK M BCA — 100% OPEN-BAY RAIL-ALIGNED 3-JALUR (2 peron pulau + ruang luar bebas total untuk ke-3 rel MRT!) */
     const L = Math.max(154, Math.min(178, o.L));
-    const trackClearHalf = 7.6; /* 15.2 m ruang terbuka lebar untuk 3 jalur rel MRT! */
-    const platW = 4.8, platV = trackClearHalf + platW * 0.5;
-    const totalW = (trackClearHalf + platW + 0.8) * 2; /* ~26.4 m */
-    /* 1) Kolom portal beton kangkang di luar badan jalan Jl. Panglima Polim */
+    const env = solveStationTrackEnvelope(ctx.RAILPL, { cx, cz, L, W: 44, yMin: 9.0, yMax: 15.0, trackClearHalf: 1.72 });
+    const sf = env ? frame(env.cx, env.cz, env.ang) : f;
+    const outerClear = env ? Math.max(12.5, env.outerClearHalf + 0.25) : 15.2;
+    const islands = env?.islandPlatforms?.length ? env.islandPlatforms : [[-10.2, -5.0], [+2.0, +7.2]];
+    const sideWalkW = 2.6;
+    const totalW = (outerClear + sideWalkW + 0.8) * 2;
+    const westSd = sf.v[0] < 0 ? 1 : -1;
+    /* 1) Kolom portal beton kangkang di sisi luar badan jalan & rel */
     for (let u = -L * 0.44; u <= L * 0.44; u += 16) {
       for (const sd of [-1, 1]) {
-        LMK.put(matCswWhite, box(f, u, sd * 10.4, -0.15, 1.75, 6.8, 1.55), fid);
+        LMK.put(matCswWhite, box(sf, u, sd * (totalW * 0.42), -0.15, 1.75, 6.8, 1.55), fid);
       }
-      LMK.put(matCswWhite, box(f, u, 0, 5.85, 1.55, 1.15, 22.4), fid);
+      LMK.put(matCswWhite, box(sf, u, 0, 5.85, 1.55, 1.15, totalW - 3.6), fid);
     }
     /* 2) Concourse tiket menggantung bersih di bawah rel MRT (y = 6.2 .. 9.6 m) */
-    LMK.put(matCswWhite, box(f, 0, 0, 6.20, L * 0.86, 0.55, totalW - 2.6), fid);
-    LMK.put(matMrtGlass, box(f, 0, 0, 6.75, L * 0.84, 2.75, totalW - 3.4), fid);
-    LMK.put(matCswAlum,  box(f, 0, 0, 9.50, L * 0.90, 0.48, totalW - 1.6), fid);
-    /* 3) Peron sisi kembar + PSD kaca + dinding luar + lampu cove hangat — UJUNG UTARA & SELATAN 100% TERBUKA! */
+    LMK.put(matCswWhite, box(sf, 0, 0, 6.20, L * 0.86, 0.55, totalW - 2.6), fid);
+    LMK.put(matMrtGlass, box(sf, 0, 0, 6.75, L * 0.84, 2.75, totalW - 3.4), fid);
+    LMK.put(matCswAlum,  box(sf, 0, 0, 9.50, L * 0.90, 0.48, totalW - 1.6), fid);
+    /* 3A) 2 Peron Pulau (Island Platforms) persis di antara 3 jalur MRT (w898547118, w512998830, w898547116) -> NOL tabrakan kereta! */
+    for (const [va, vb] of islands) {
+      const pw = vb - va, vm = (va + vb) * 0.5;
+      LMK.put(matCswWhite, box(sf, 0, vm, 11.20, L * 0.92, 1.35, pw), fid);
+      LMK.put(matCswLed,   box(sf, 0, vm, 17.75, L * 0.88, 0.18, 0.95), fid);
+      for (const edgeV of [va + 0.18, vb - 0.18]) {
+        LMK.put(matMrtGlass, box(sf, 0, edgeV, 12.55, L * 0.86, 2.05, 0.14), fid);
+        LMK.put(matCswAlum,  box(sf, 0, edgeV, 14.55, L * 0.86, 0.16, 0.20), fid);
+      }
+    }
+    /* 3B) Dinding luar & selasar servis STRICTLY outside outerClear (bebas 100% dari rel terluar!) — UJUNG UTARA & SELATAN 100% TERBUKA! */
     for (const sd of [-1, 1]) {
-      LMK.put(matCswWhite, box(f, 0, sd * platV, 11.20, L * 0.94, 1.35, platW), fid);
-      LMK.put(matMrtGlass, box(f, 0, sd * (trackClearHalf + 0.28), 12.55, L * 0.88, 2.05, 0.16), fid);
-      LMK.put(matCswAlum,  box(f, 0, sd * (trackClearHalf + 0.28), 14.55, L * 0.88, 0.18, 0.22), fid);
-      LMK.put(matMrtGlass, box(f, 0, sd * (totalW * 0.5 - 0.55), 11.40, L * 0.92, 5.85, 0.32), fid);
-      LMK.put(matMrtBlue,  box(f, 0, sd * (totalW * 0.5 - 0.15), 17.05, L * 0.96, 1.05, 0.58), fid);
-      LMK.put(matCswLed,   box(f, 0, sd * (platV - 0.4), 17.75, L * 0.90, 0.18, 0.95), fid);
+      const sideV = sd * (outerClear + sideWalkW * 0.5);
+      LMK.put(matCswWhite, box(sf, 0, sideV, 11.20, L * 0.94, 1.35, sideWalkW), fid);
+      LMK.put(matMrtGlass, box(sf, 0, sd * (totalW * 0.5 - 0.55), 11.40, L * 0.92, 5.85, 0.32), fid);
+      LMK.put(matMrtBlue,  box(sf, 0, sd * (totalW * 0.5 - 0.15), 17.05, L * 0.96, 1.05, 0.58), fid);
       for (let u = -L * 0.45; u <= L * 0.45; u += 12) {
-        LMK.put(matCswAlum, box(f, u, sd * (totalW * 0.5 - 0.38), 11.20, 0.44, 6.85, 0.50), fid);
+        LMK.put(matCswAlum, box(sf, u, sd * (totalW * 0.5 - 0.38), 11.20, 0.44, 6.85, 0.50), fid);
       }
     }
     /* 4) Atap membran lengkung putih terang ikonik Stasiun MRT Blok M BCA (y = 18.0 .. 21.4 m) */
-    LMK.put(matMrtCanopy, curvedCanopyRoof(f, L * 0.98, totalW + 3.2, 18.05, 3.25, 14), fid);
+    LMK.put(matMrtCanopy, curvedCanopyRoof(sf, L * 0.98, totalW + 3.2, 18.05, 3.25, 14), fid);
     for (let u = -L * 0.46; u <= L * 0.46; u += 11) {
-      LMK.put(matCswAlum, box(f, u, 0, 17.85, 0.40, 0.45, totalW + 2.6), fid);
+      LMK.put(matCswAlum, box(sf, u, 0, 17.85, 0.40, 0.45, totalW + 2.6), fid);
     }
     /* Jembatan kaca langsung menembus ke podium lantai 2 Plaza Blok M (sisi barat) */
-    LMK.put(matCswAlum,  box(f, 0, -(totalW * 0.5 + 8.5), 11.2, 14.5, 0.75, 18.0), fid);
-    LMK.put(matMrtGlass, box(f, 0, -(totalW * 0.5 + 8.5), 11.95, 13.8, 3.8, 17.2), fid);
-    LMK.put(matCswWhite, box(f, 0, -(totalW * 0.5 + 8.5), 15.75, 15.0, 0.65, 18.8), fid);
+    LMK.put(matCswAlum,  box(sf, 0, westSd * (totalW * 0.5 + 6.5), 11.2, 14.5, 0.75, 14.0), fid);
+    LMK.put(matMrtGlass, box(sf, 0, westSd * (totalW * 0.5 + 6.5), 11.95, 13.8, 3.8, 13.2), fid);
+    LMK.put(matCswWhite, box(sf, 0, westSd * (totalW * 0.5 + 6.5), 15.75, 15.0, 0.65, 14.8), fid);
     /* Logo resmi MRT Blok M BCA menempel rapat */
-    mountLogoOnFrame(ctx, f, 0, +(totalW * 0.5 + 0.38), 17.55, 16, 4.0, 0,       logoMrtBca, { mat: matMrtBlue, depth: 0.42, fid, label: 'MRT Blok M BCA East' });
-    mountLogoOnFrame(ctx, f, 0, -(totalW * 0.5 + 0.38), 17.55, 16, 4.0, Math.PI, logoMrtBca, { mat: matMrtBlue, depth: 0.42, fid, label: 'MRT Blok M BCA West' });
+    mountLogoOnFrame(ctx, sf, 0, +(totalW * 0.5 + 0.38), 17.55, 16, 4.0, 0,       logoMrtBca, { mat: matMrtBlue, depth: 0.42, fid, label: 'MRT Blok M BCA East' });
+    mountLogoOnFrame(ctx, sf, 0, -(totalW * 0.5 + 0.38), 17.55, 16, 4.0, Math.PI, logoMrtBca, { mat: matMrtBlue, depth: 0.42, fid, label: 'MRT Blok M BCA West' });
   });
 
   addDet('w121870309', ({ fid, cx, cz, ring, f, o }) => {
@@ -1374,66 +1662,63 @@ export function initBlokmCswMbloc(ctx) {
     LMK.put(matCswSteel,   box(f, -18, 0, H + 0.3, 22, 2.2, 16), fid);
     LMK.put(matSkylight,   box(f,  16, 0, H + 0.3, 28, 2.6, 18), fid);
     LMK.put(matSkylight,   box(f, -44, 0, H + 0.3, 20, 2.2, 14), fid);
-    /* Logo retro ikonik Plaza Blok M & Matahari menempel rapat di fasad timur menghadap MRT Blok M BCA! */
+    /* Logo retro ikonik Plaza Blok M, Matahari & Cinema XXI menempel rapat di fasad timur menghadap MRT Blok M BCA! */
+    LMK.put(matCswAlum,   cyl(cx + 32, cz - 18, H + 0.2, 16.5, 0.95, 0.14, 10), fid); // signature Plaza Blok M spire
+    LMK.put(goldM,        cyl(cx + 32, cz - 18, H + 16.5, 2.2, 0.18, 0.04, 8), fid);
     mountLogoFlushOnRing(ctx, mainR, cx, cz, 1, 0, 22.0, 14.5, 10.2, logoPlazaBlokM, {
       off: 0.22, backing: { mat: matBlokMLilac, depth: 0.36, fid }, label: 'Plaza Blok M East',
     });
     mountLogoFlushOnRing(ctx, mainR, cx, cz, 1, 0, 32.8, 12.5, 4.8, logoMatahari, {
       off: 0.26, backing: { mat: matCswSteel, depth: 0.44, fid }, label: 'Matahari Plaza Blok M',
     });
+    mountLogoFlushOnRing(ctx, mainR, cx, cz, 0, -1, 30.0, 13.0, 4.2, logoXxi, {
+      off: 0.26, backing: { mat: matCswSteel, depth: 0.44, fid }, label: 'Plaza Blok M XXI',
+    });
   });
+
+  /* Section 10 (Blok M Square w516775426 & Terminal Blok M Hub w539176312 + w1047011060) is built by initBlokmMblocSquareDetail below! */
 
   /* =========================================================================
-     10) BLOK M SQUARE (w516775426) & TERMINAL BLOK M HUB (w539176312)
-     ========================================================================= */
-  addDet('w516775426', ({ fid, ring, f }) => {
-    const H = 26.6;
-    LMK.put(stoneLM,     ext([scaleR(ring, 0.99)], 0, 4.8), fid);
-    LMK.put(matSqCream,  ext([scaleR(ring, 0.96)], 4.8, H - 1.5), fid);
-    LMK.put(matMrtGlass, ext([scaleR(ring, 0.968)], 5.4, 9.6), fid);
-    for (let y = 13.0; y <= H - 3.0; y += 4.4) {
-      LMK.put(matKejagWhite, ext([scaleR(ring, 0.972)], y, y + 0.55), fid);
-    }
-    LMK.put(matKejagWhite, hollowRim(ring, H - 1.0, H + 1.1, 0.968, 0.915), fid);
-    LMK.put(matRoofDark,   ext([scaleR(ring, 0.92)], H - 0.6, H + 0.2), fid);
-    /* Kubah skylight kaca melengkung di atrium tengah Blok M Square */
-    LMK.put(matSkylight,   curvedCanopyRoof(f, 44, 34, H + 0.4, 5.2, 10), fid);
-    LMK.put(matCswSteel,   box(f, -34, 0, H + 0.4, 18, 2.2, 22), fid);
-  });
-
-  addDet('w539176312', ({ fid, f, o }) => {
-    /* Terminal Blok M Hub: 6 jalur peron bus TransJakarta beratap kanopi sawtooth modern */
-    const L = Math.min(340, Math.max(180, o.L * 0.92)), W = Math.min(48, Math.max(32, o.W * 0.90));
-    LMK.put(stoneLM, box(f, 0, 0, 0.05, L, 0.28, W), fid);
-    const nBays = 6, bayW = W / nBays;
-    for (let b = 0; b < nBays; b++) {
-      const dv = -W * 0.5 + (b + 0.5) * bayW;
-      LMK.put(matCswWhite, box(f, 0, dv, 0.30, L * 0.94, 0.72, 2.6), fid);
-      LMK.put(matMrtBlue,  box(f, 0, dv, 5.25, L * 0.94, 0.42, 4.6), fid);
-      LMK.put(matCswAlum,  box(f, 0, dv, 5.65, L * 0.96, 0.35, 5.2), fid);
-      for (let u = -L * 0.44; u <= L * 0.44; u += 18) {
-        LMK.put(matCswSteel, box(f, u, dv, 0.9, 0.36, 4.4, 0.36), fid);
-      }
-    }
-    mountLogoOnFrame(ctx, f, -L * 0.475, 0, 6.2, 12.5, 3.2, -Math.PI * 0.5, logoTJ, { mat: matCswSteel, depth: 0.40, fid, label: 'Terminal Blok M TJ' });
-  });
-
-  /* =========================================================================
-     11) LITTLE TOKYO MELAWAI (Gerbang Torii kayu & lentera izakaya tertambat rapi di Jl. Melawai VI)
+     11) LITTLE TOKYO MELAWAI (Gerbang Torii kembar Barat & Timur + lentera izakaya & bangku Jl. Melawai VI)
      ========================================================================= */
   {
     const fid = addFeat('m', { id: 'jaksel_little_tokyo', n: 'Little Tokyo Blok M (Melawai)', t: 'commercial', h: 7 }, [-3110, 6780], 8);
-    /* Gerbang selamat datang bergaya kayu-vermilion + deretan tiang lentera tertambat di trotoar */
-    const gFr = frame(-3146, 6772, 0.04);
-    for (const sd of [-1, 1]) LMK.put(matJengkiRed, cyl(...gFr.P(0, sd * 4.2), 0.15, 5.6, 0.24, 0.20, 8), fid);
-    LMK.put(matJengkiRed, box(gFr, 0, 0, 5.4, 0.48, 0.42, 10.6), fid);
-    LMK.put(matCswSteel,  box(gFr, 0, 0, 5.82, 0.62, 0.18, 11.0), fid);
-    for (let i = 0; i < 8; i++) {
-      const lx = -3138 + i * 9.5, lz = 6778 + (i % 2 === 0 ? -4.8 : 4.8);
-      LMK.put(matCswSteel,     cyl(lx, lz, 0.15, 4.0, 0.08, 0.07, 6), fid);
+    for (const [gx, gz] of [[-3146, 6772], [-3052, 6778]]) {
+      const gFr = frame(gx, gz, 0.04);
+      for (const sd of [-1, 1]) {
+        LMK.put(matCswSteel,  cyl(...gFr.P(0, sd * 4.2), -0.15, 0.85, 0.34, 0.28, 8), fid);
+        LMK.put(matJengkiRed, cyl(...gFr.P(0, sd * 4.2),  0.65, 5.3,  0.24, 0.20, 8), fid);
+      }
+      LMK.put(matJengkiRed, box(gFr, 0, 0, 4.7, 0.36, 0.32, 9.4), fid);
+      LMK.put(matJengkiRed, box(gFr, 0, 0, 5.6, 0.48, 0.42, 11.2), fid);
+      LMK.put(matCswSteel,  box(gFr, 0, 0, 6.02, 0.64, 0.20, 11.8), fid);
+      LMK.put(goldM,        box(gFr, 0, 0, 5.0, 0.42, 0.65, 1.35), fid);
+    }
+    for (let i = 0; i < 12; i++) {
+      const lx = -3138 + i * 7.8, lz = 6776 + (i % 2 === 0 ? -4.8 : 4.8);
+      LMK.put(matCswSteel,     cyl(lx, lz, -0.15, 4.15, 0.09, 0.07, 6), fid);
       LMK.put(matTokyoLantern, new THREE.SphereGeometry(0.46, 10, 8).scale(0.85, 1.35, 0.85).translate(lx, 4.25, lz), fid);
+      LMK.put(matMblocWarm,    new THREE.SphereGeometry(0.32, 8, 6).scale(0.85, 1.25, 0.85).translate(lx + 1.2, 3.85, lz), fid);
     }
   }
+
+  /* =========================================================================
+     11B) NORTHERN CIVIC SUPERBLOCKS, SMAN 70, PERURI COMPOUND & MELAWAI ANCHORS
+          (73 real-world curated buildings + plazas + gates + wind trees, ZERO new patch() keys!)
+     ========================================================================= */
+  const blokmShared = {
+    matCswWhite, matCswAlum, matCswSteel, matMrtBlue, matMrtGlass,
+    matAseanGlass, matPuprGlass, matKejagWhite, matKejagGlass, matKejagGreen,
+    matRoofDark, matSqCream, matBrickRed, matJengkiWhite, matJengkiMint,
+    matJengkiOchre, matJengkiRed, matRoster, matMural, matMblocMedia,
+    matMblocWarm, matSkylight, matGrassPark, matPlnSkyBlue, matCswLed,
+    matPoolRefl, matTokyoLantern,
+    logoMBloc, logoTJ, logoXxi, logoPupr, logoPolri,
+    scaleR, ringWallBand, hollowRim, gableRoof, curvedCanopyRoof,
+    addRealTree: _addRealTree, addBush: _addBush, addSeat: _addSeat,
+  };
+  initBlokmCivicCompounds(ctx, blokmShared);
+  initBlokmMblocSquareDetail(ctx, blokmShared);
 
   /* =========================================================================
      12) PENGHIJAUAN FISIK MULTI-SPESIES & SEMAK TROTOAR KEBAYORAN BARU (CSW · KEJAGUNG · M BLOC · BULUNGAN · ASEAN)

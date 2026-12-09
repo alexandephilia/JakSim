@@ -1,5 +1,7 @@
 import { createEdgeFrame, fromParcelEdge } from '../arch/tectonic-kernel.js';
-import { ParcelOccupancyLedger, registerParcelExclusion } from '../arch/parcel-ledger.js';
+import { ParcelOccupancyLedger, VEHICLE_LEDGER_KINDS, registerParcelExclusion } from '../arch/parcel-ledger.js';
+import { APRON_MAX_DEPTH_M } from '../arch/parcel-apron.js';
+import { CIVIC_KIND, GROUP_KIND, FENCE_STYLE, COMPOUND_ROLE, FRONT_ACCESS, FRONT_CONFIDENCE_MIN_STREET } from './civic-taxonomy.js';
 import {
   makeProceduralSink,
   buildGroundedPylon,
@@ -48,7 +50,21 @@ const DARK_CURB = [0.16, 0.17, 0.19];
 const _tmpParcel = {
   frontEdge: 255, secondEdge: 255, frontClearM: 0, sideClearL: 0, sideClearR: 0,
   roadClass: 0, flags: 0, isCorner: false, touchRow: false, nearArterial: false,
-  hasForecourt: false, isStandalone: false, age: 0.45, frontEdgeLen: 0, secondClearM: 0,
+  hasForecourt: false, isStandalone: false, isJunctionCorner: false,
+  hasCompoundYard: false, ownsFullApron: false, age: 0.45, frontEdgeLen: 0,
+  secondClearM: 0, roadNameIdx: 0, roadName: '', groupId: 0,
+  groupKind: GROUP_KIND.SINGLE, groupSize: 1, groupSlot: 0,
+  civicKind: CIVIC_KIND.NONE, districtId: 0, junctionDistM: 255,
+  rearClearM: 0, compoundRole: COMPOUND_ROLE.SOLO,
+  frontRunPrev: 0, frontRunNext: 0, publicStripM: 0, frontAccess: FRONT_ACCESS.VEHICLE, frontConfidence: 1,
+  inferredTyp: 0, inferredTypName: '', inferredLu: 0, inferredLuName: 'unknown',
+  clusterStyle: 0, typSource: 3, luSource: 3, resTierCode: 0, resTier: '',
+  isCommercialStreet: false, isResidentialBlock: false,
+  partyWallMask: 0, fenceStyle: -1, isUniformCluster: false, hasBackyardPool: false,
+  isDeadEndStreet: false, isNamedKomplek: false, clusterTemplate: 0,
+  placeNameIdx: 0, placeName: '', enrichedHeightM: 0,
+  isBespokeOwned: false, isCuratedIdentity: false, hasOverturePlace: false,
+  hasOvertureHeight: false, hasOvertureLu: false, placeDensityTier: 0,
 };
 
 function ensureEdgeFrame(pf) {
@@ -86,6 +102,29 @@ export function solveParcelFrame(B, parcelStore, roadNearFallback, ctx = null) {
   if (!ring || ring.length < 3) return null;
   const nPts = ring.length;
 
+  // Reset reusable scratch record so partial/mock stores never inherit stale fields from prior calls!
+  _tmpParcel.frontEdge = 255; _tmpParcel.secondEdge = 255; _tmpParcel.frontClearM = 0;
+  _tmpParcel.sideClearL = 2.0; _tmpParcel.sideClearR = 2.0; _tmpParcel.roadClass = undefined;
+  _tmpParcel.isCorner = false; _tmpParcel.touchRow = false; _tmpParcel.isStandalone = false;
+  _tmpParcel.age = undefined; _tmpParcel.secondClearM = 0; _tmpParcel.roadNameIdx = 0; _tmpParcel.roadName = '';
+  _tmpParcel.groupId = 0; _tmpParcel.groupKind = GROUP_KIND.SINGLE; _tmpParcel.groupSize = 1; _tmpParcel.groupSlot = 0;
+  _tmpParcel.civicKind = CIVIC_KIND.NONE; _tmpParcel.districtId = 0; _tmpParcel.junctionDistM = 255;
+  _tmpParcel.rearClearM = 0; _tmpParcel.compoundRole = COMPOUND_ROLE.SOLO;
+  _tmpParcel.isJunctionCorner = false; _tmpParcel.hasCompoundYard = false; _tmpParcel.ownsFullApron = false;
+  _tmpParcel.frontRunPrev = 0; _tmpParcel.frontRunNext = 0; _tmpParcel.publicStripM = 0;
+  _tmpParcel.frontAccess = undefined; _tmpParcel.frontConfidence = undefined;
+  _tmpParcel.inferredTyp = 0; _tmpParcel.inferredTypName = ''; _tmpParcel.inferredLu = 0; _tmpParcel.inferredLuName = 'unknown';
+  _tmpParcel.clusterStyle = 0; _tmpParcel.typSource = 3; _tmpParcel.luSource = 3;
+  _tmpParcel.resTierCode = 0; _tmpParcel.resTier = '';
+  _tmpParcel.isCommercialStreet = undefined; _tmpParcel.isResidentialBlock = undefined;
+  _tmpParcel.partyWallMask = 0; _tmpParcel.fenceStyle = -1; _tmpParcel.isUniformCluster = false;
+  _tmpParcel.hasBackyardPool = false; _tmpParcel.isDeadEndStreet = false;
+  _tmpParcel.isNamedKomplek = false; _tmpParcel.clusterTemplate = 0;
+  _tmpParcel.placeNameIdx = 0; _tmpParcel.placeName = ''; _tmpParcel.enrichedHeightM = 0;
+  _tmpParcel.isBespokeOwned = false; _tmpParcel.isCuratedIdentity = false;
+  _tmpParcel.hasOverturePlace = false; _tmpParcel.hasOvertureHeight = false;
+  _tmpParcel.hasOvertureLu = false; _tmpParcel.placeDensityTier = 0;
+
   const rec = parcelStore ? parcelStore.readInto(B.r.id, _tmpParcel) : null;
   let fk = rec && rec.frontEdge < nPts ? rec.frontEdge : -1;
   let frontClearM = rec ? rec.frontClearM : 0;
@@ -93,15 +132,63 @@ export function solveParcelFrame(B, parcelStore, roadNearFallback, ctx = null) {
   let secondClearM = rec ? rec.secondClearM : 0;
   let sideClearL = rec ? rec.sideClearL : 2.0;
   let sideClearR = rec ? rec.sideClearR : 2.0;
-  let roadClass = rec ? rec.roadClass : 1;
+  let roadClass = rec && Number.isFinite(rec.roadClass) ? rec.roadClass : (rec ? 2 : 1);
   let isCorner = rec ? rec.isCorner : false;
   let touchRow = rec ? rec.touchRow : false;
   let isStandalone = rec ? rec.isStandalone : false;
-  let age = rec ? rec.age : ((B.seed * 7.31) % 1);
+  let age = rec && Number.isFinite(rec.age) ? rec.age : ((B.seed * 7.31) % 1);
+  const roadNameIdx = rec ? (rec.roadNameIdx || 0) : 0;
+  const roadName = rec ? (rec.roadName || '') : '';
+  const groupId = rec ? (rec.groupId || 0) : 0;
+  const groupKind = rec ? (rec.groupKind || GROUP_KIND.SINGLE) : GROUP_KIND.SINGLE;
+  const groupSize = rec ? (rec.groupSize || 1) : 1;
+  const groupSlot = rec ? (rec.groupSlot || 0) : 0;
+  const civicKind = rec ? (rec.civicKind || CIVIC_KIND.NONE) : CIVIC_KIND.NONE;
+  const districtId = rec ? (rec.districtId || 0) : 0;
+  const junctionDistM = rec && Number.isFinite(rec.junctionDistM) ? rec.junctionDistM : 255;
+  const recRearClearM = rec && Number.isFinite(rec.rearClearM) && rec.rearClearM > 0 ? rec.rearClearM : -1;
+  const compoundRole = rec ? (rec.compoundRole || COMPOUND_ROLE.SOLO) : COMPOUND_ROLE.SOLO;
+  const isJunctionCorner = rec ? !!rec.isJunctionCorner : false;
+  const hasCompoundYard = rec ? !!rec.hasCompoundYard : false;
+  const ownsFullApron = rec ? !!rec.ownsFullApron : false;
+  // Mock/legacy stores may omit JKP4/JKP5 fields: default to a single-edge, vehicle-accessible, trusted front.
+  let frontRunPrev = rec ? (rec.frontRunPrev | 0) : 0;
+  let frontRunNext = rec ? (rec.frontRunNext | 0) : 0;
+  let publicStripM = rec && rec.publicStripM > 0 ? rec.publicStripM : 0;
+  let frontAccess = rec && Number.isFinite(rec.frontAccess) ? rec.frontAccess : FRONT_ACCESS.VEHICLE;
+  let frontConfidence = rec && Number.isFinite(rec.frontConfidence) ? rec.frontConfidence : (rec ? 1 : 0.5);
+  const inferredTyp = rec ? (rec.inferredTyp | 0) : 0;
+  const inferredTypName = rec ? (rec.inferredTypName || '') : '';
+  const inferredLu = rec ? (rec.inferredLu | 0) : 0;
+  const inferredLuName = rec ? (rec.inferredLuName || 'unknown') : 'unknown';
+  const clusterStyle = rec ? (rec.clusterStyle | 0) : 0;
+  const typSource = rec && Number.isFinite(rec.typSource) ? rec.typSource : 3;
+  const luSource = rec && Number.isFinite(rec.luSource) ? rec.luSource : 3;
+  const resTierCode = rec ? (rec.resTierCode | 0) : 0;
+  const resTier = rec ? (rec.resTier || '') : '';
+  const isCommercialStreet = rec && typeof rec.isCommercialStreet === 'boolean' ? rec.isCommercialStreet : (roadClass >= 3);
+  const isResidentialBlock = rec && typeof rec.isResidentialBlock === 'boolean' ? rec.isResidentialBlock : false;
+  const partyWallMask = rec && Number.isFinite(rec.partyWallMask) ? (rec.partyWallMask & 0xffff) : 0;
+  const fenceStyle = rec && Number.isFinite(rec.fenceStyle) && rec.fenceStyle >= 0 ? (rec.fenceStyle | 0) : -1;
+  const isUniformCluster = rec ? !!rec.isUniformCluster : false;
+  const hasBackyardPool = rec ? !!rec.hasBackyardPool : false;
+  const isDeadEndStreet = rec ? !!rec.isDeadEndStreet : false;
+  const isNamedKomplek = rec ? !!rec.isNamedKomplek : false;
+  const clusterTemplate = rec && Number.isFinite(rec.clusterTemplate) ? (rec.clusterTemplate & 0xff) : 0;
+  const placeName = rec ? (rec.placeName || '') : '';
+  const enrichedHeightM = rec && Number.isFinite(rec.enrichedHeightM) ? rec.enrichedHeightM : 0;
+  const isBespokeOwned = rec ? !!rec.isBespokeOwned : false;
+  const isCuratedIdentity = rec ? !!rec.isCuratedIdentity : false;
+  const hasOverturePlace = rec ? !!rec.hasOverturePlace : false;
+  const hasOvertureHeight = rec ? !!rec.hasOvertureHeight : false;
+  const hasOvertureLu = rec ? !!rec.hasOvertureLu : false;
+  const placeDensityTier = rec ? (rec.placeDensityTier | 0) : 0;
 
   if (fk < 0) {
-    // Fallback for synthetic infill or non-indexed building: pick edge closest to road (or longest)
-    let bestScore = 1e9, bestLong = 0, bestLongL = 0;
+    // Fallback for synthetic infill or newly stitched streets: detect BOTH legal/actual primary frontage
+    // AND proven secondary corner street exposure (never assume a single flat front!).
+    const cands = [];
+    let bestLong = 0, bestLongL = 0;
     for (let k = 0; k < nPts; k++) {
       const a = ring[k], b = ring[(k + 1) % nPts];
       const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
@@ -111,12 +198,35 @@ export function solveParcelFrame(B, parcelStore, roadNearFallback, ctx = null) {
       const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
       const dMid = roadNearFallback(mx, mz, 20);
       const dOut = roadNearFallback(mx + nx * 3.0, mz + nz * 3.0, 20);
-      if (dOut < dMid - 0.6 && dMid < 20) {
-        const sc = dMid - Math.min(4, l * 0.15);
-        if (sc < bestScore) { bestScore = sc; fk = k; frontClearM = Math.max(0, dMid); roadClass = 2; }
+      if (dOut < dMid - 0.55 && dMid < 20) {
+        cands.push({ k, dMid, l, nx, nz, sc: dMid - Math.min(4, l * 0.15) });
       }
     }
-    if (fk < 0) { fk = bestLong; frontClearM = 4.5; roadClass = 1; }
+    cands.sort((u, v) => u.sc - v.sc);
+    if (cands.length) {
+      const p0 = cands[0];
+      fk = p0.k;
+      frontClearM = Math.max(0, p0.dMid);
+      roadClass = frontClearM < 2.4 ? 1 : 2;
+      frontAccess = FRONT_ACCESS.VEHICLE;
+      frontConfidence = 0.72;
+      // Proven dual-frontage corner site: second nearly-orthogonal edge also directly faces a road!
+      for (let ci = 1; ci < cands.length; ci++) {
+        const p1 = cands[ci];
+        if (p1.l >= 3.0 && p1.dMid < 14 && Math.abs(p0.nx * p1.nx + p0.nz * p1.nz) < 0.45) {
+          secondEdge = p1.k;
+          secondClearM = Math.max(0, p1.dMid);
+          isCorner = true;
+          break;
+        }
+      }
+    } else {
+      fk = bestLong;
+      frontClearM = roadNearFallback ? 0.0 : 2.8;
+      roadClass = roadNearFallback ? 0 : 1;
+      frontAccess = roadNearFallback ? FRONT_ACCESS.NONE : FRONT_ACCESS.VEHICLE;
+      frontConfidence = roadNearFallback ? 0.0 : 0.5;
+    }
   }
 
   // Regional Arterial Orientation Guard (Jl. Kyai Tapa North/South frontage invariant):
@@ -142,11 +252,18 @@ export function solveParcelFrame(B, parcelStore, roadNearFallback, ctx = null) {
       }
       if (bestK >= 0) {
         fk = bestK;
+        frontRunPrev = 0; frontRunNext = 0;
         frontClearM = B.r.id === 'syn_kt_plaza_toyota' ? 8.2 : Math.max(3.6, Math.min(6.4, frontClearM || 4.8));
         roadClass = 3;
       }
     }
   }
+
+  // The raised public sidewalk between carriageway and lot is not parcel land: every forecourt depth below
+  // (`frontClearM`, taper, ledger, site variant) is measured to the back of that strip, not to the asphalt.
+  const roadClearM = frontClearM;
+  publicStripM = Math.min(publicStripM, roadClearM);
+  frontClearM = roadClearM - publicStripM;
 
   const a = ring[fk], b = ring[(fk + 1) % nPts];
   const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
@@ -166,7 +283,7 @@ export function solveParcelFrame(B, parcelStore, roadNearFallback, ctx = null) {
       const dWall = roadNearFallback(wx, wz, 24);
       if (dWall >= 24) return frontClearM;
       const dOut = roadNearFallback(wx + nx * 1.4, wz + nz * 1.4, 24);
-      return dOut < dWall - 0.20 ? Math.max(0, dWall) : frontClearM;
+      return dOut < dWall - 0.20 ? Math.max(0, dWall - publicStripM) : frontClearM;
     };
     frontClearL = Math.min(frontClearM, probeClr(0));
     frontClearR = Math.min(frontClearM, probeClr(l));
@@ -190,6 +307,12 @@ export function solveParcelFrame(B, parcelStore, roadNearFallback, ctx = null) {
   else siteVariant = 'wide_frontage';
 
   const mh = B.mh || 0;
+
+  if (frontRunPrev + frontRunNext >= nPts) { frontRunPrev = 0; frontRunNext = 0; }
+  const inFrontRun = (k) => {
+    const dNext = (k - fk + nPts) % nPts;
+    return dNext <= frontRunNext || nPts - dNext <= frontRunPrev;
+  };
 
   // Secondary corner edge geometry (if true corner lot)
   let sec = null;
@@ -220,9 +343,16 @@ export function solveParcelFrame(B, parcelStore, roadNearFallback, ctx = null) {
     const dotN = rnx * nx + rnz * nz;
     if (dotN < -0.55 && rl > bestRearL) {
       bestRearL = rl;
+      let rearClr = recRearClearM >= 0 ? Math.min(18, recRearClearM) : (isStandalone ? 2.4 : (touchRow ? 0.6 : 1.6));
+      if (roadNearFallback) {
+        const rmx = (ra[0] + rb[0]) * 0.5, rmz = (ra[1] + rb[1]) * 0.5;
+        const dR0 = roadNearFallback(rmx, rmz, 12);
+        const dR1 = roadNearFallback(rmx + rnx * 1.8, rmz + rnz * 1.8, 12);
+        if (dR1 < dR0 - 0.35 && dR0 < 10) rearClr = Math.max(rearClr, Math.min(3.0, Math.max(1.2, dR0)));
+      }
       rear = {
         edgeIdx: k, a: ra, b: rb, l: rl, t: [rtx, rtz], n: [rnx, rnz],
-        ang: Math.atan2(rnx, rnz), clearM: isStandalone ? 2.4 : (touchRow ? 0.6 : 1.6),
+        ang: Math.atan2(rnx, rnz), clearM: rearClr,
         P: (u, o) => [ra[0] + rtx * u + rnx * o, ra[1] + rtz * u + rnz * o],
         frame: fromParcelEdge({ a: ra, b: rb, tx: rtx, tz: rtz, nx: rnx, nz: rnz, l: rl }, mh),
       };
@@ -242,15 +372,66 @@ export function solveParcelFrame(B, parcelStore, roadNearFallback, ctx = null) {
     }
   }
 
+  const vehicleAccess = frontAccess === FRONT_ACCESS.VEHICLE;
+  const trustedStreetFront = roadClass > 0 && frontAccess !== FRONT_ACCESS.NONE && frontConfidence >= FRONT_CONFIDENCE_MIN_STREET;
+  const frontLedger = new ParcelOccupancyLedger(l, frontClearM);
+  if (!vehicleAccess) {
+    frontLedger.deny(VEHICLE_LEDGER_KINDS);
+    if (sec) sec.ledger.deny(VEHICLE_LEDGER_KINDS);
+  }
+
+  const partyWallL = sideClearL < 0.75;
+  const partyWallR = sideClearR < 0.75;
+  const sharedStrip = !!(touchRow && (partyWallL || partyWallR));
+  const rearServiceAccess = !!(rear && rear.clearM >= 1.15);
+  const _ctx = ctx || B?.ctx || null;
+  const roadIntel = _ctx?.roadIntel || null;
+  const isRoadClear = (px, pz, pad = 0.25) => {
+    if (roadIntel && roadIntel.isOnGroundCarriageway(px, pz, pad)) return false;
+    if (roadNearFallback && roadNearFallback(px, pz, Math.max(5, pad + 1)) < pad) return false;
+    return true;
+  };
+  const isSpanRoadClear = (cx, cz, halfLen, halfWid, pad = 0.25) => {
+    if (roadIntel) {
+      if (!roadIntel.checkSegmentSpanClear(cx, cz, tx, tz, halfLen, halfWid, pad)) return false;
+    }
+    if (roadNearFallback) {
+      const probes = [
+        [0, 0],
+        [halfLen, halfWid], [halfLen, -halfWid],
+        [-halfLen, halfWid], [-halfLen, -halfWid],
+      ];
+      for (let i = 0; i < probes.length; i++) {
+        const px = cx + tx * probes[i][0] + nx * probes[i][1];
+        const pz = cz + tz * probes[i][0] + nz * probes[i][1];
+        if (roadNearFallback(px, pz, Math.max(5, pad + 1)) < pad) return false;
+      }
+    }
+    return true;
+  };
+
   return {
     edgeIdx: fk, a, b, l, t: [tx, tz], n: [nx, nz], ang, P,
     frontClearM, frontClearL, frontClearR, clearAtU, maxOAt,
-    sideClearL, sideClearR, roadClass,
+    sideClearL, sideClearR, partyWallL, partyWallR, sharedStrip, rearServiceAccess, roadClass,
     isCorner: !!sec, sec, side, rear, touchRow, isStandalone, age, siteVariant,
+    roadNameIdx, roadName, groupId, groupKind, groupSize, groupSlot,
+    civicKind, districtId, junctionDistM, rearClearM: rear ? rear.clearM : Math.max(0, recRearClearM),
+    compoundRole, isJunctionCorner, hasCompoundYard, ownsFullApron,
+    frontRunPrev, frontRunNext, inFrontRun, publicStripM, roadClearM, frontAccess, frontConfidence,
+    vehicleAccess, trustedStreetFront,
+    inferredTyp, inferredTypName, inferredLu, inferredLuName,
+    clusterStyle, typSource, luSource, resTierCode, resTier,
+    isCommercialStreet, isResidentialBlock,
+    partyWallMask, fenceStyle, isUniformCluster, hasBackyardPool,
+    isDeadEndStreet, isNamedKomplek, clusterTemplate,
+    placeName, enrichedHeightM, isBespokeOwned, isCuratedIdentity,
+    hasOverturePlace, hasOvertureHeight, hasOvertureLu, placeDensityTier,
+    roadIntel, isRoadClear, isSpanRoadClear,
     mh,
     frame: fromParcelEdge({ a, b, tx, tz, nx, nz, l }, mh),
-    ledger: new ParcelOccupancyLedger(l, frontClearM),
-    ctx: ctx || B?.ctx || null,
+    ledger: frontLedger,
+    ctx: _ctx,
   };
 }
 
@@ -337,6 +518,7 @@ export function emitRoadsideDrainAndCurb(frame, bld, uStart, uEnd, apronD, curbC
  */
 export function emitCommercialParcel(frame, opts, bld) {
   if (!frame || frame.mh > 0.5) return;
+  if (frame.trustedStreetFront === false) return;
   const {
     hs,
     brand = null,
@@ -364,7 +546,7 @@ export function emitCommercialParcel(frame, opts, bld) {
   } = opts;
 
   const l = frame.l;
-  const apronD = Math.min(maxDepth, Math.max(0, frame.frontClearM - 0.38));
+  const apronD = Math.min(maxDepth, APRON_MAX_DEPTH_M.commercial, Math.max(0, frame.frontClearM - 0.38));
   if (apronD < 1.25 || l < 3.2) return;
 
   const ef = ensureEdgeFrame(frame);
@@ -379,20 +561,25 @@ export function emitCommercialParcel(frame, opts, bld) {
   }
 
   const ySurf = 0.024;
-  const surfTint = surfaceTile === 1 && wantTires ? [0.84, 0.82, 0.79] : [0.96, 0.96, 0.95];
+  const isMiniOrCompact = brand?.kit === 'alfamart' || brand?.kit === 'indomaret_std' || brand?.kit === 'indomaret_pt';
+  const effectiveTile = (surfaceTile === 0 && !isMiniOrCompact && apronD >= 4.4 && l >= 9.6 && hs(305) < 0.62) ? 2 : surfaceTile;
+  const surfTint = effectiveTile === 1 && wantTires ? [0.82, 0.84, 0.86]
+    : effectiveTile === 2 ? [0.95, 0.96, 0.98]
+    : [0.92, 0.94, 0.96];
 
-  // 1) Layer 4 & 6 Paved Forecourt Apron (conblock / brushed concrete / asphalt, road-clipped at oblique corners!)
-  emitApronQuad(frame, bld, 0.04, l - 0.04, 0.02, apronD, ySurf, surfTint, surfaceTile, 0, surfaceTile === 2 ? 5.0 : 3.8);
-  if (apronD >= 4.2 && l >= 9.5) {
-    const vergeTile = surfaceTile === 2 ? 4 : 5;
-    const vergeCol = vergeTile === 4 ? [0.95, 0.96, 0.94] : [0.92, 0.90, 0.88];
-    emitApronQuad(frame, bld, 0.06, 0.91, 0.10, apronD - 0.65, ySurf + 0.004, vergeCol, vergeTile, 0, 2.4);
-    emitApronQuad(frame, bld, l - 0.91, l - 0.06, 0.10, apronD - 0.65, ySurf + 0.004, vergeCol, vergeTile, 0, 2.4);
+  // 1) Layer 4 & 6 Paved Forecourt Apron (asphalt parking lot / cool slate conblock / concrete, road-clipped at oblique corners!)
+  emitApronQuad(frame, bld, 0.04, l - 0.04, 0.02, apronD, ySurf, surfTint, effectiveTile, 0, effectiveTile === 2 ? 5.0 : 3.8);
+  if (apronD >= 3.2 && l >= 6.8) {
+    const flankW = Math.min(1.45, Math.max(0.75, l * 0.095));
+    const vergeTile = (apronD >= 3.6 || effectiveTile === 2) ? 4 : 7;
+    const vergeCol = vergeTile === 4 ? [0.95, 1.00, 0.94] : [0.92, 0.95, 0.92];
+    emitApronQuad(frame, bld, 0.06, 0.06 + flankW, 0.10, apronD - 0.65, ySurf + 0.005, vergeCol, vergeTile, 0, 2.4);
+    emitApronQuad(frame, bld, l - 0.06 - flankW, l - 0.06, 0.10, apronD - 0.65, ySurf + 0.005, vergeCol, vergeTile, 0, 2.4);
   }
 
   // Reserve pedestrian approach corridor straight out from storefront entrance (strict 2.4m Door-Corridor Invariant!)
   const pedHalfW = Math.min(1.22, l * 0.24);
-  emitLocalQuad(frame, bld, doorU - pedHalfW, doorU + pedHalfW, 0.04, Math.min(1.65, apronD - 0.4), 0.032, [0.76, 0.75, 0.72], 1, 0, 2.4);
+  emitLocalQuad(frame, bld, doorU - pedHalfW, doorU + pedHalfW, 0.04, Math.min(1.65, apronD - 0.4), 0.032, [0.80, 0.82, 0.84], 1, 0, 2.4);
   if (!ledger.hasKind('door_corridor')) {
     ledger.reserveForce(doorU - pedHalfW, doorU + pedHalfW, 0.0, Math.min(2.15, apronD - 0.35), 'door_corridor');
   }
@@ -406,7 +593,8 @@ export function emitCommercialParcel(frame, opts, bld) {
   let cutCenter = pylonOnRight ? Math.max(cutW * 0.5 + 0.3, l * 0.34) : Math.min(l - cutW * 0.5 - 0.3, l * 0.66);
 
   const isMinimarket = bKit === 'alfamart' || bKit === 'indomaret_std' || bKit === 'indomaret_pt';
-  const isWideCommercialGate = wantParkingGate || (apronD >= 4.8 && l >= 11.5 && !wantCafePatio && !isMinimarket);
+  const canVehInfra = frame.vehicleAccess !== false && (frame.roadClass || 0) >= 2 && !frame.isResidentialBlock;
+  const isWideCommercialGate = canVehInfra && (wantParkingGate || (apronD >= 4.8 && l >= 11.5 && (frame.roadClass || 0) >= 3 && !wantCafePatio && !isMinimarket));
   let placedGateOrGuard = false;
 
   if (isWideCommercialGate && apronD >= 4.6 && l >= 10.2 && !ledger.hasKind('parking_gate')) {
@@ -474,8 +662,8 @@ export function emitCommercialParcel(frame, opts, bld) {
     emitLocalQuad(frame, bld, 0.04, l - 0.04, Math.max(0.4, drainO - 0.42), drainO, 0.028, [0.82, 0.82, 0.80], 3, 0.3, 2.2, 0.78, 0.20);
   }
 
-  // 1c) Roadside Concrete Jersey Dividers or Steel Bollard Runs flanking driveway outside curb cut!
-  const useJersey = wantJerseyDividers || placedGateOrGuard || surfaceTile === 2 || (apronD >= 4.8 && l >= 9.0);
+  // 1c) Roadside Concrete Jersey Dividers (strictly collector/arterial vehicle streets!) or Steel Bollard Runs
+  const useJersey = frame.vehicleAccess !== false && (frame.roadClass || 0) >= 3 && !frame.isResidentialBlock && (wantJerseyDividers || placedGateOrGuard || surfaceTile === 2 || (apronD >= 4.8 && l >= 9.0));
   if ((useJersey || wantBollards) && apronD >= 2.8 && l >= 6.4) {
     const divO = apronD - 0.68;
     const divKind = useJersey ? 'jersey_divider' : 'bollard_run';
@@ -524,8 +712,9 @@ export function emitCommercialParcel(frame, opts, bld) {
     }
   }
 
-  // 4) Grounded Branded 3D Street Pylon at road boundary corner (exact flush SignSockets — ZERO air gap!)
-  if (wantPylon && apronD >= 2.35 && l >= 4.4 && !ledger.hasKind('pylon')) {
+  // 4) Grounded Branded 3D Street Pylon at road boundary corner (only on vehicle-accessible commercial streets!)
+  const allowPylon = wantPylon && frame.vehicleAccess !== false && ((frame.roadClass || 0) >= 2 || frame.isCommercialStreet);
+  if (allowPylon && apronD >= 2.35 && l >= 4.4 && !ledger.hasKind('pylon')) {
     const prefPyU = pylonOnRight ? l - 0.98 : 0.98;
     const altPyU = pylonOnRight ? 0.98 : l - 0.98;
     const pyO = Math.max(1.55, apronD - 1.05);
@@ -694,15 +883,36 @@ export function emitCommercialParcel(frame, opts, bld) {
     }
   }
 
-  // 7b) Specialty Cafe / Bakery Outdoor Courtyard Accent (strictly verified against `pf.ledger`!)
+  // 7b) Specialty Cafe / Bakery Outdoor Courtyard & 3-Layer Tropical Planter Dressing (strictly verified against `pf.ledger`!)
   if (wantCafePatio && apronD >= 2.75 && l >= 6.4) {
-    const patioO = Math.min(2.15, apronD - 0.85);
+    const patioO = Math.min(2.25, apronD - 0.90);
     for (const sd of [-1, 1]) {
-      const pu = doorU + sd * (pedHalfW + 1.15);
-      if (pu > 0.85 && pu < l - 0.85 && ledger.tryReserve(pu - 0.75, pu + 0.75, patioO - 0.75, patioO + 0.75, 'patio_prop', 0.12)) {
+      const pu = doorU + sd * (pedHalfW + 1.35);
+      if (pu > 1.15 && pu < l - 1.15 && ledger.tryReserve(pu - 1.10, pu + 1.10, patioO - 0.95, patioO + 0.95, 'patio_prop', 0.10)) {
         const [px, pz] = frame.P(pu, patioO);
-        bld.addPrim(sd < 0 ? 'palmPot' : 'bistro', px, frame.mh, pz, frame.ang, 0.92, 0.95, 0.92, sd < 0 ? [1, 1, 1] : [0.24, 0.22, 0.20]);
+        bld.addPrim(sd > 0 ? 'cafePatioCluster' : 'flowerPlanter', px, frame.mh, pz, frame.ang, 0.96, 0.96, 0.96, sd > 0 ? brandCol : [0.92, 0.24, 0.48]);
       }
+    }
+  } else if (apronD >= 2.6 && l >= 7.2) {
+    // Non-cafe commercial forecourts: pair architectural flowering tropical planters + trimmed hedges flanking lawn verges!
+    const plO = Math.min(1.35, apronD - 1.15);
+    const bloomPalette = [[0.92, 0.22, 0.48], [0.96, 0.68, 0.16], [0.94, 0.36, 0.20], [0.94, 0.92, 0.88]];
+    const bCol = bloomPalette[Math.floor(hs(383) * bloomPalette.length)];
+    for (const sd of [-1, 1]) {
+      const pu = sd < 0 ? 1.05 : l - 1.05;
+      if (pu > 0.9 && pu < l - 0.9 && !inDoor(pu, 0.95) && ledger.tryReserve(pu - 0.88, pu + 0.88, plO - 0.42, plO + 0.42, 'flower_planter', 0.08)) {
+        const [px, pz] = frame.P(pu, plO);
+        bld.addPrim(hs(387 + (sd > 0 ? 1 : 0)) < 0.65 ? 'flowerPlanter' : 'hedgeStrip', px, frame.mh, pz, frame.ang, 0.95, 0.96, 0.96, bCol);
+      }
+    }
+  }
+  // Roadside municipal fire hydrant & utility cabinet on wide commercial corners (`l >= 12 && apronD >= 3.2`)
+  if (apronD >= 3.2 && l >= 12.0 && hs(391) < 0.42) {
+    const hu = pylonOnRight ? 0.95 : l - 0.95;
+    const ho = apronD - 0.85;
+    if (ledger.tryReserve(hu - 0.62, hu + 0.62, ho - 0.38, ho + 0.38, 'hydrant_util', 0.06)) {
+      const [hx, hz] = frame.P(hu, ho);
+      bld.addPrim('streetHydrantBox', hx, frame.mh, hz, frame.ang, 0.95, 0.95, 0.95, [0.84, 0.14, 0.14]);
     }
   }
 
@@ -739,7 +949,8 @@ export function emitCommercialParcel(frame, opts, bld) {
  */
 export function emitRukoStripParcel(frame, hs, bld, regOpts = null) {
   if (!frame || frame.mh > 0.5) return;
-  const apronD = Math.min(7.2, Math.max(0, frame.frontClearM - 0.36));
+  if (frame.trustedStreetFront === false) return;
+  const apronD = Math.min(APRON_MAX_DEPTH_M.ruko, Math.max(0, frame.frontClearM - 0.36));
   if (apronD < 1.05 || frame.l < 3.0) return;
 
   const ef = ensureEdgeFrame(frame);
@@ -752,26 +963,34 @@ export function emitRukoStripParcel(frame, hs, bld, regOpts = null) {
     registerParcelExclusion(ctx, fcx, fcz, frame.l * 0.5 + 0.3, apronD * 0.5 + 0.3, frame.ang, 'ruko_strip');
   }
 
+  const isMultiStrip = frame.groupKind === GROUP_KIND.RUKO_STRIP && frame.groupSize >= 2 && frame.groupId > 0;
+  const isStripLead = !isMultiStrip || frame.groupSlot === 0;
+  const isStripEndcap = !isMultiStrip || frame.compoundRole === COMPOUND_ROLE.STRIP_ENDCAP;
+  const stripHash = isMultiStrip ? (((frame.groupId * 2654435761) >>> 0) / 4294967296) : hs(401);
+
   const dist = regOpts?.district || '';
   const isUpscaleDist = dist === 'menteng_elite' || dist === 'kebayoran_senopati' || dist === 'kebayoran_elite' || dist === 'patra_kuningan';
   const isWholesaleDist = dist === 'tanah_abang_kampung' || dist === 'pasar_baru_senen';
-  const surfTile = regOpts?.surfaceTile ?? (isWholesaleDist ? 1 : 0);
+  const surfTile = regOpts?.surfaceTile ?? (isWholesaleDist ? 1 : (isMultiStrip && stripHash > 0.72 ? 1 : 0));
   const curbStyle = regOpts?.curbStyle ?? (isWholesaleDist ? 'yw' : 'bw');
-  const wear = regOpts?.weathering ?? (isUpscaleDist ? 0.16 : isWholesaleDist ? 0.58 : 0.34);
+  const wear = regOpts?.weathering ?? (isUpscaleDist ? 0.16 : isWholesaleDist ? 0.58 : (isMultiStrip ? 0.24 + stripHash * 0.22 : 0.34));
   const pMoto = regOpts?.pMoto ?? (isWholesaleDist ? 0.72 : isUpscaleDist ? 0.24 : 0.42);
   const tint = [0.97 - wear * 0.14, 0.96 - wear * 0.14, 0.94 - wear * 0.15];
 
-  // Shared paving apron across entire ruko row frontage (tapered against oblique streets)
-  emitApronQuad(frame, bld, 0.02, frame.l - 0.02, 0.02, apronD, 0.022, tint, surfTile, 0, 3.6);
+  // Shared seamless paving apron across entire ruko row frontage (bridges party-wall seams cleanly!)
+  const uApron0 = (isMultiStrip && frame.partyWallL) ? -0.02 : 0.02;
+  const uApron1 = (isMultiStrip && frame.partyWallR) ? frame.l + 0.02 : frame.l - 0.02;
+  emitApronQuad(frame, bld, uApron0, uApron1, 0.02, apronD, 0.022, tint, surfTile, 0, 3.6);
 
-  // Determine vehicular curb cut span (aligned to gate if deep ruko complex!)
-  let cutU0 = frame.l * 0.25;
-  let cutU1 = frame.l * 0.75;
-  const isDeepStrip = apronD >= 4.5 && frame.l >= 12.0;
+  // Determine vehicular curb cut span: multi-unit ruko strips coordinate cuts on endcaps / every 3rd bay instead of every-unit chaos!
+  const wantCurbCut = frame.vehicleAccess !== false && (!isMultiStrip || frame.groupSize <= 2 || isStripEndcap || (frame.groupSlot % 3 === 0));
+  let cutU0 = wantCurbCut ? frame.l * 0.25 : null;
+  let cutU1 = wantCurbCut ? frame.l * 0.75 : null;
+  const isDeepStrip = frame.vehicleAccess !== false && (frame.roadClass || 0) >= 2 && apronD >= 4.5 && frame.l >= 12.0;
 
-  // Shared Ruko Complex Parking Entry Gate (`hasMotoLane: true`) OR Pos Satpam + Jersey Dividers + Covered Moto Shelter!
+  // Shared Ruko Complex Parking Entry Gate (`hasMotoLane: true`) OR Pos Satpam ONLY on strip lead unit (never colliding per bay!)
   let placedClusterGate = false;
-  if (isDeepStrip && apronD >= 4.7 && frame.l >= 12.5 && !ledger.hasKind('parking_gate')) {
+  if (isStripLead && isDeepStrip && apronD >= 4.7 && frame.l >= 12.5 && !ledger.hasKind('parking_gate')) {
     const laneWidth = 3.1;
     const hasMotoLane = frame.l >= 14.5;
     const leftExt = hasMotoLane ? 2.15 : 1.05;
@@ -807,7 +1026,7 @@ export function emitRukoStripParcel(frame, hs, bld, regOpts = null) {
         }
       }
     }
-  } else if (isDeepStrip && !ledger.hasKind('guardhouse')) {
+  } else if (isStripLead && isDeepStrip && !ledger.hasKind('guardhouse')) {
     const gbU = hs(403) < 0.5 ? 1.65 : frame.l - 1.65;
     const gbO = Math.max(2.0, apronD - 1.65);
     if (ledger.tryReserve(gbU - 1.35, gbU + 1.35, gbO - 1.25, gbO + 1.25, 'guardhouse', 0.15)) {
@@ -824,10 +1043,13 @@ export function emitRukoStripParcel(frame, hs, bld, regOpts = null) {
   // Drain grate + 3D depressed vehicular curb cuts / Jersey curb dividers on deep ruko strips
   if (apronD >= 1.65) {
     emitRoadsideDrainAndCurb(frame, bld, 0.02, frame.l - 0.02, apronD, cutU0, cutU1, curbStyle);
-    if (apronD >= 3.2 && frame.l >= 7.5) {
+    if (apronD >= 3.2 && frame.l >= 7.5 && frame.vehicleAccess !== false) {
       const divO = apronD - 0.62;
-      const divKind = isDeepStrip ? 'jersey_divider' : 'bollard_run';
-      for (const [s0, s1] of [[0.35, cutU0 - 0.30], [cutU1 + 0.30, frame.l - 0.35]]) {
+      const divKind = (isDeepStrip && (frame.roadClass || 0) >= 3) ? 'jersey_divider' : 'bollard_run';
+      const spans = (cutU0 !== null && cutU1 !== null)
+        ? [[0.35, cutU0 - 0.30], [cutU1 + 0.30, frame.l - 0.35]]
+        : [[0.35, frame.l - 0.35]];
+      for (const [s0, s1] of spans) {
         if (s1 - s0 < 1.8) continue;
         if (ledger.tryReserve(s0, s1, divO - 0.34, divO + 0.34, 'divider', 0.08)) {
           const [fu0, fu1] = uRangeToFrame(ef, s0, s1);
@@ -881,6 +1103,17 @@ export function emitRukoStripParcel(frame, hs, bld, regOpts = null) {
       bld.addPrim('motoPark', mx, frame.mh, mz, frame.ang + 0.24 + (hs(450 + mi) - 0.5) * 0.22, 0.94, 0.94, 0.94, [1, 1, 1]);
     }
   }
+
+  // 3-Layer Tropical Street Planters flanking ruko strip edges (adds vibrant greenery without obstructing doors!)
+  if (apronD >= 2.0 && frame.l >= 5.5 && (!isMultiStrip || isStripEndcap || frame.groupSlot % 2 === 0)) {
+    const plU = hs(461) < 0.5 ? 0.95 : frame.l - 0.95;
+    const plO = Math.min(apronD - 0.75, 1.35);
+    if (plU > 0.85 && plU < frame.l - 0.85 && ledger.tryReserve(plU - 0.85, plU + 0.85, plO - 0.40, plO + 0.40, 'ruko_planter', 0.08)) {
+      const [px, pz] = frame.P(plU, plO);
+      const rBloom = isUpscaleDist ? [0.94, 0.92, 0.88] : [0.92, 0.24, 0.48];
+      bld.addPrim(isUpscaleDist ? 'flowerPlanter' : 'hedgeStrip', px, frame.mh, pz, frame.ang, 0.90, 0.92, 0.92, rBloom);
+    }
+  }
 }
 
 /**
@@ -888,38 +1121,81 @@ export function emitRukoStripParcel(frame, hs, bld, regOpts = null) {
  */
 export function emitHouseParcel(frame, opts, bld) {
   if (!frame || frame.mh > 0.5) return;
-  const { isKampung, resTier = isKampung ? 'kampung_gang' : 'middle_class', arch, hasCar, houseW, carW, pdUsed, cdUsed, hs, DARK, WHITE } = opts;
+  const { isKampung, resTier = isKampung ? 'kampung_gang' : 'middle_class', arch, hasCar, houseW, carW, pdUsed, cdUsed, hs, DARK, WHITE, fenceO = 0 } = opts;
+  const effFenceStyle = Number.isFinite(frame.fenceStyle) && frame.fenceStyle >= 0
+    ? frame.fenceStyle
+    : (isKampung || resTier === 'kampung_gang' ? FENCE_STYLE.NONE : (resTier === 'elite_villa' ? FENCE_STYLE.ELITE_WALLED : FENCE_STYLE.FENCED_KOMPLEK));
+  const isOpenCluster = effFenceStyle === FENCE_STYLE.OPEN_CLUSTER;
+  const allowCarGate = !isOpenCluster && effFenceStyle !== FENCE_STYLE.NONE && frame.trustedStreetFront !== false && frame.vehicleAccess !== false && frame.frontAccess !== FRONT_ACCESS.PED_ONLY;
   const l = frame.l;
-  const apronD = Math.min(resTier === 'elite_villa' ? 9.6 : 8.2, Math.max(0, frame.frontClearM - 0.36));
+  const apronD = Math.min(resTier === 'elite_villa' ? APRON_MAX_DEPTH_M.house : 8.2, Math.max(0, frame.frontClearM - 0.36));
   if (apronD < 0.55 || l < 2.4) return;
   const ledger = ensureLedger(frame);
 
   if (isKampung || resTier === 'kampung_gang') {
     // TIER 1 — KAMPUNG PADAT / GANG SEMPIT:
-    // Tight weathered raw-concrete gang apron + open U-ditch drain grate + PLN meter + parallel scooters + blue bin (ZERO carports!)
-    const kd = Math.min(1.65, apronD);
-    emitApronQuad(frame, bld, 0.04, l - 0.04, 0.02, kd, 0.022, [0.84, 0.83, 0.80], 1, 0, 3.0);
-    if (kd >= 0.85) {
-      emitApronQuad(frame, bld, 0.04, l - 0.04, kd - 0.34, kd, 0.028, [0.76, 0.76, 0.74], 3, 0.3, 2.0, 0.78, 0.20);
+    // Non-uniform urban frontage hierarchy driven by ACTUAL setback, party-wall shared strip,
+    // corner exposure, and rear service access (NEVER stamp an identical front yard onto every house!).
+    const u0 = frame.partyWallL ? 0.0 : 0.06;
+    const u1 = frame.partyWallR ? l : l - 0.06;
+    const yardRoll = hs(500);
+    if (frame.frontClearM < 1.35) {
+      // Zero-setback / tight-gang threshold: flush narrow concrete threshold + drain slot ONLY (no forced front yard!)
+      const kd = Math.min(0.85, apronD);
+      emitApronQuad(frame, bld, u0, u1, 0.02, kd, 0.020, [0.80, 0.79, 0.76], 1, 0, 2.8);
+    } else if (frame.sharedStrip) {
+      // Party-wall rowhouse shared strip: continuous shared paving spanning flush across party walls,
+      // varied pavement finish (conblock vs raw concrete vs ceramic teras) instead of uniform carbon copies!
+      const kd = Math.min(yardRoll < 0.35 ? 1.15 : 1.75, apronD);
+      const tileId = yardRoll < 0.32 ? 0 : yardRoll < 0.70 ? 1 : 7;
+      const tint = yardRoll < 0.5 ? [0.84, 0.83, 0.80] : [0.90, 0.88, 0.84];
+      emitApronQuad(frame, bld, u0, u1, 0.02, kd, 0.022, tint, tileId, 0, 3.0);
+      if (kd >= 1.05 && yardRoll > 0.28) {
+        emitApronQuad(frame, bld, u0, u1, kd - 0.30, kd, 0.027, [0.74, 0.74, 0.72], 3, 0.3, 2.0, 0.78, 0.20);
+      }
+    } else {
+      // Detached / semi-detached kampung parcel: genuine non-uniform frontage variation
+      // (bare open concrete setback | paved terrace + planter | shared utility apron + scooter)
+      const kd = Math.min(yardRoll < 0.28 ? 1.10 : 1.95, apronD);
+      if (yardRoll < 0.34) {
+        // Uncluttered concrete setback & U-ditch (deliberately open frontage!)
+        emitApronQuad(frame, bld, u0, u1, 0.02, kd, 0.021, [0.82, 0.81, 0.78], 1, 0, 3.2);
+      } else if (yardRoll < 0.68) {
+        // Raised ceramic/conblock porch strip + narrow earth planter border
+        emitApronQuad(frame, bld, u0, u1, 0.02, kd * 0.68, 0.024, [0.91, 0.89, 0.85], 7, 0, 2.4);
+        emitApronQuad(frame, bld, u0, u1, kd * 0.68, kd, 0.021, [0.82, 0.83, 0.78], 0, 0, 2.8);
+      } else {
+        // Traditional weathered cement apron + U-ditch drain cover
+        emitApronQuad(frame, bld, u0, u1, 0.02, kd, 0.022, [0.84, 0.83, 0.80], 1, 0, 3.0);
+        if (kd >= 0.95) emitApronQuad(frame, bld, u0, u1, kd - 0.32, kd, 0.027, [0.75, 0.75, 0.73], 3, 0.3, 2.0, 0.78, 0.20);
+      }
     }
-    if (hs(501) < 0.72) {
+    if (hs(501) < 0.56) {
       const [px, pz] = frame.P(0.28, 0.04);
       bld.addPrim('plnMeter', px, frame.mh + 1.35, pz, frame.ang, 0.92, 0.92, 0.92, [1, 1, 1]);
     }
-    if (apronD >= 1.30 && hs(504) < 0.52 && l >= 3.0) {
-      const mu = l * 0.74, mo = Math.min(0.88, (frame.maxOAt ? frame.maxOAt(mu, apronD) : apronD) - 0.42);
+    if (apronD >= 1.40 && hs(504) < 0.38 && l >= 3.2) {
+      const mu = l * 0.74, mo = Math.min(0.90, (frame.maxOAt ? frame.maxOAt(mu, apronD) : apronD) - 0.42);
       if (mo >= 0.42 && ledger.tryReserve(mu - 0.65, mu + 0.65, mo - 0.42, mo + 0.42, 'moto_bay', 0.06)) {
         const [mx, mz] = frame.P(mu, mo);
         const mCol = MOTO_COLS[Math.floor(hs(506) * MOTO_COLS.length)];
         bld.addPrim('motoSingle', mx, frame.mh, mz, frame.ang + Math.PI * 0.5 + (hs(507) - 0.5) * 0.25, 0.95, 0.95, 0.95, mCol);
       }
     }
-    if (apronD >= 1.45 && hs(510) < 0.28) {
+    // Route operational bin/LPG to rear service edge when rear alley exists; otherwise occasional curb flank!
+    if (!frame.rearServiceAccess && apronD >= 1.55 && hs(510) < 0.22) {
       const bu = l * 0.16, bo = Math.min(0.74, (frame.maxOAt ? frame.maxOAt(bu, apronD) : apronD) - 0.52);
       if (bo >= 0.35 && ledger.tryReserve(bu - 0.4, bu + 0.4, bo - 0.4, bo + 0.4, 'bin', 0.06)) {
         const [bx, bz] = frame.P(bu, bo);
-        bld.addPrim(hs(511) < 0.55 ? 'bin' : 'aquaLpgStack', bx, frame.mh, bz, frame.ang, 0.86, 0.86, 0.86, [0.16, 0.46, 0.76]);
+        bld.addPrim(hs(511) < 0.65 ? 'bin' : 'aquaLpgStack', bx, frame.mh, bz, frame.ang, 0.86, 0.86, 0.86, [0.18, 0.42, 0.68]);
       }
+    }
+    // Proven Dual-Frontage Corner Return Paving (wrap concrete/conblock strip cleanly onto secondary street edge!)
+    if (frame.isCorner && frame.sec && frame.sec.clearM >= 1.25 && frame.sec.l >= 3.0) {
+      const sd = Math.min(1.45, Math.max(0.65, frame.sec.clearM - 0.38));
+      const sq0 = frame.sec.P(0.04, 0.02), sq1 = frame.sec.P(frame.sec.l - 0.04, 0.02);
+      const sq2 = frame.sec.P(frame.sec.l - 0.04, sd), sq3 = frame.sec.P(0.04, sd);
+      bld.addSiteQuad(sq0[0], sq0[1], sq1[0], sq1[1], sq2[0], sq2[1], sq3[0], sq3[1], frame.mh + 0.022, (frame.sec.l - 0.08) / 3.0, sd / 3.0, [0.85, 0.84, 0.81], 1, 0, 0);
     }
     return;
   }
@@ -930,18 +1206,18 @@ export function emitHouseParcel(frame, opts, bld) {
     // + manicured emerald front lawn + stepped granite walkway + reflecting water pond + royal palms + security booth!
     const yardD = Math.min(8.6, apronD);
     const carStartU = hasCar ? houseW : l;
-    const gateO = Math.min(yardD - 0.75, Math.max(pdUsed, cdUsed) + 1.85);
+    const gateO = fenceO > 0 ? fenceO : Math.min(yardD - 0.55, Math.max(pdUsed, cdUsed) + 1.55);
     const LUX_CARS = [[0.14, 0.15, 0.17], [0.93, 0.93, 0.91], [0.74, 0.76, 0.79], [0.18, 0.24, 0.34]];
 
     if (hasCar && carW >= 2.6) {
       // Stamped dark basalt/granite estate driveway paving (tile 3, v in [0..0.72])
       emitApronQuad(frame, bld, carStartU, l - 0.06, 0.02, yardD, 0.026, [0.92, 0.92, 0.90], 3, 0.3, 3.6, 0.0, 0.72);
-      // Tall 1.88m automated estate compound gate matching the 1.92m solid boundary wall!
+      // Tall 1.88m automated estate compound gate matching the 1.92m solid boundary wall (clamped to road clearance!)
       const gateClr = frame.maxOAt ? frame.maxOAt(carStartU + carW * 0.5, yardD) : yardD;
-      if (gateClr > cdUsed + 1.45 && gateO <= gateClr - 0.25) {
+      const [gx, gz] = frame.P(carStartU + carW * 0.5, gateO);
+      if (allowCarGate && gateO >= Math.max(1.35, cdUsed + 0.18) && gateO <= gateClr - 0.14 && (!frame.isRoadClear || frame.isRoadClear(gx, gz, 0.30))) {
         const gateCol = (arch === 'neoklasik' || arch === 'american') ? [0.18, 0.19, 0.21] : [0.46, 0.30, 0.18];
         if (ledger.tryReserve(carStartU + 0.15, l - 0.15, gateO - 0.3, gateO + 0.3, 'gate', 0.05)) {
-          const [gx, gz] = frame.P(carStartU + carW * 0.5, gateO);
           bld.addPrim('gateSlider', gx, frame.mh, gz, frame.ang, carW - 0.42, 1.88, 1.0, gateCol);
         }
       }
@@ -1004,51 +1280,59 @@ export function emitHouseParcel(frame, opts, bld) {
         bld.addPrim('guardBooth', gx, frame.mh, gz, frame.ang, 0.92, 0.92, 0.92, [0.88, 0.84, 0.76]);
       }
     }
-    emitRoadsideDrainAndCurb(frame, bld, 0.04, l - 0.04, yardD, hasCar ? carStartU : null, hasCar ? l - 0.1 : null);
+    if (frame.trustedStreetFront !== false) {
+      emitRoadsideDrainAndCurb(frame, bld, 0.04, l - 0.04, yardD, hasCar ? carStartU : null, hasCar ? l - 0.1 : null);
+    }
     return;
   }
 
   // TIER 2 — PERUMAHAN MIDDLE-CLASS & KLASTER URBAN (Benhil, Setiabudi, Tomang, Kemanggisan, Cideng):
   const yardD = Math.min(6.8, apronD);
   const carStartU = hasCar ? houseW : l;
-  const gateO = Math.min(yardD - 0.65, Math.max(pdUsed, cdUsed) + 1.85);
+  const gateO = fenceO > 0 ? fenceO : Math.min(yardD - 0.45, Math.max(pdUsed, cdUsed) + 1.35);
 
-  // 1) Carport concrete paving + driveway slab bridging the roadside `got` drain!
+  // 1) Carport concrete/conblock paving + road-aware sliding gate (omitted on OPEN_CLUSTER!)
   if (hasCar && carW >= 2.4) {
-    emitApronQuad(frame, bld, carStartU, l - 0.06, 0.02, yardD, 0.025, [0.94, 0.93, 0.91], 1, 0, 3.2);
-    // Sliding horizontal-slat carport gate aligned strictly to carport width!
+    emitApronQuad(frame, bld, carStartU, l - 0.06, 0.02, yardD, 0.025, isOpenCluster ? [0.91, 0.91, 0.89] : [0.94, 0.93, 0.91], isOpenCluster ? 0 : 1, 0, 3.2);
+    // Sliding horizontal-slat carport gate aligned strictly to carport width & fenceO (never on OPEN_CLUSTER or PED_ONLY!)
     const gateClr = frame.maxOAt ? frame.maxOAt(carStartU + carW * 0.5, yardD) : yardD;
-    if (gateClr > cdUsed + 1.55 && gateO <= gateClr - 0.25) {
+    const [gx, gz] = frame.P(carStartU + carW * 0.5, gateO);
+    if (allowCarGate && gateO >= Math.max(1.30, cdUsed + 0.16) && gateO <= gateClr - 0.14 && (!frame.isRoadClear || frame.isRoadClear(gx, gz, 0.30))) {
       const gateCol = (arch === 'japandi' || arch === 'biofilik') ? [0.58, 0.40, 0.24]
         : (arch === 'american' || arch === 'neoklasik') ? WHITE : DARK;
       if (ledger.tryReserve(carStartU + 0.15, l - 0.15, gateO - 0.25, gateO + 0.25, 'gate', 0.05)) {
-        const [gx, gz] = frame.P(carStartU + carW * 0.5, gateO);
         bld.addPrim('gateSlider', gx, frame.mh, gz, frame.ang, carW - 0.36, 1.46, 1.0, gateCol);
       }
     }
     // 50% chance of family MPV/sedan parked cleanly inside carport + optional scooter alongside!
-    if (cdUsed >= 2.15 && hs(520) < 0.50) {
-      const cu = carStartU + carW * 0.5, co = Math.min(cdUsed * 0.68, gateO - 1.15);
+    const carParkLimit = isOpenCluster ? (yardD - 0.95) : (gateO - 0.95);
+    if (cdUsed >= 1.95 && carParkLimit >= 1.1 && hs(520) < 0.50) {
+      const cu = carStartU + carW * 0.5, co = Math.min(cdUsed * 0.68, carParkLimit);
       if (ledger.tryReserve(cu - 1.0, cu + 1.0, co - 2.0, co + 2.0, 'car_bay', 0.06)) {
         const [cx, cz] = frame.P(cu, co);
-        const carCol = CAR_FLEET[Math.floor(hs(522) * CAR_FLEET.length)];
-        bld.addPrim('parkedCar', cx, frame.mh, cz, frame.ang + (hs(523) < 0.55 ? 0 : Math.PI), 0.88, 0.88, 0.88, carCol);
+        if (!frame.isRoadClear || frame.isRoadClear(cx, cz, 0.55)) {
+          const carCol = CAR_FLEET[Math.floor(hs(522) * CAR_FLEET.length)];
+          bld.addPrim('parkedCar', cx, frame.mh, cz, frame.ang + (hs(523) < 0.55 ? 0 : Math.PI), 0.88, 0.88, 0.88, carCol);
+        }
       }
-    } else if (cdUsed >= 1.85 && hs(524) < 0.42) {
-      const mu = carStartU + carW * 0.45, mo = Math.min(cdUsed * 0.58, gateO - 0.95);
+    } else if (cdUsed >= 1.65 && carParkLimit >= 0.85 && hs(524) < 0.42) {
+      const mu = carStartU + carW * 0.45, mo = Math.min(cdUsed * 0.58, carParkLimit);
       if (ledger.tryReserve(mu - 0.6, mu + 0.6, mo - 0.8, mo + 0.8, 'moto_bay', 0.06)) {
         const [mx, mz] = frame.P(mu, mo);
-        bld.addPrim('motoSingle', mx, frame.mh, mz, frame.ang + (hs(525) - 0.5) * 0.3, 0.96, 0.96, 0.96, MOTO_COLS[Math.floor(hs(526) * MOTO_COLS.length)]);
+        if (!frame.isRoadClear || frame.isRoadClear(mx, mz, 0.40)) {
+          bld.addPrim('motoSingle', mx, frame.mh, mz, frame.ang + (hs(525) - 0.5) * 0.3, 0.96, 0.96, 0.96, MOTO_COLS[Math.floor(hs(526) * MOTO_COLS.length)]);
+        }
       }
     }
   }
 
-  // 2) House-wing front yard (`taman depan`): conblock walkway + lush lawn turf strip + potted greenery!
+  // 2) House-wing front yard (`taman depan`): non-uniform setback variation (open paved courtyard | lawn + stepping stones | tiled veranda)!
   const houseSpan = hasCar ? houseW : l;
+  const yardStyle = hs(527);
   if (yardD >= 1.5 && houseSpan >= 3.2) {
     const gardenO0 = Math.max(0.2, pdUsed + 0.15);
     const gardenO1 = Math.min(gateO - 0.15, yardD - 0.55);
-    if (gardenO1 > gardenO0 + 0.55) {
+    if (gardenO1 > gardenO0 + 0.55 && yardStyle < 0.58) {
       emitApronQuad(frame, bld, 0.12, houseSpan - 0.12, gardenO0, gardenO1, 0.023, [0.96, 0.96, 0.94], 4, 0, 2.4);
       const walkU = houseSpan * 0.5;
       ledger.reserveForce(walkU - 0.65, walkU + 0.65, gardenO0 - 0.05, yardD, 'door_corridor');
@@ -1060,13 +1344,17 @@ export function emitHouseParcel(frame, opts, bld) {
           bld.addPrim('pot', px, frame.mh, pz, frame.ang, 1.15, 1.25, 1.15, [1, 1, 1]);
         }
       }
+    } else if (yardStyle < 0.82) {
+      emitApronQuad(frame, bld, frame.partyWallL ? 0.0 : 0.06, houseSpan - 0.06, 0.02, yardD, 0.023, [0.92, 0.91, 0.88], 0, 0, 3.2);
     } else {
-      emitApronQuad(frame, bld, 0.06, houseSpan - 0.06, 0.02, yardD, 0.023, [0.92, 0.91, 0.88], 0, 0, 3.2);
+      emitApronQuad(frame, bld, frame.partyWallL ? 0.0 : 0.06, houseSpan - 0.06, 0.02, yardD, 0.023, [0.89, 0.87, 0.83], 7, 0, 2.6);
     }
   }
 
-  // 3) Roadside drainage grate (`got`) + PLN meter + front-pier residential trash bin
-  emitRoadsideDrainAndCurb(frame, bld, 0.04, l - 0.04, yardD, hasCar ? carStartU : null, hasCar ? l - 0.1 : null);
+  // 3) Roadside drainage grate (`got`) ONLY when truly facing a road + PLN meter + front-pier residential trash bin
+  if (frame.trustedStreetFront !== false) {
+    emitRoadsideDrainAndCurb(frame, bld, 0.04, l - 0.04, yardD, hasCar ? carStartU : null, hasCar ? l - 0.1 : null);
+  }
   const [pmX, pmZ] = frame.P(0.25, 0.05);
   bld.addPrim('plnMeter', pmX, frame.mh + 1.42, pmZ, frame.ang, 1, 1, 1, [1, 1, 1]);
   if (yardD >= 2.2 && hs(530) < 0.48) {
@@ -1093,8 +1381,13 @@ export function emitApartmentParcel(frame, opts, bld) {
   const m = l * 0.5;
 
   if (isRusun) {
-    // Rusunami / Co-living: wide interlocking conblock apron + dense resident motorcycle court + waste bins!
-    emitApronQuad(frame, bld, 0.1, l - 0.1, 0.04, apronD, 0.024, [0.92, 0.91, 0.89], 0, 0, 4.0);
+    // Rusunami / Co-living: dark asphalt access/parking court + framed tropical green side lawn beds + resident moto bays!
+    emitApronQuad(frame, bld, 0.1, l - 0.1, 0.04, apronD, 0.024, [0.94, 0.95, 0.97], apronD >= 4.2 ? 2 : 0, 0, 4.4);
+    if (apronD >= 3.6 && l >= 11.0) {
+      const gw = Math.min(2.4, l * 0.15);
+      emitApronQuad(frame, bld, 0.12, 0.12 + gw, 0.14, apronD - 0.72, 0.029, [0.95, 1.00, 0.94], 4, 0, 2.4);
+      emitApronQuad(frame, bld, l - 0.12 - gw, l - 0.12, 0.14, apronD - 0.72, 0.029, [0.95, 1.00, 0.94], 4, 0, 2.4);
+    }
     emitRoadsideDrainAndCurb(frame, bld, 0.1, l - 0.1, apronD, m - 2.6, m + 2.6);
     const motoO = Math.min(apronD - 1.1, 2.8);
     const nRows = Math.min(5, Math.max(2, Math.floor((l - 4.0) / 3.0)));
@@ -1114,8 +1407,13 @@ export function emitApartmentParcel(frame, opts, bld) {
     return;
   }
 
-  // Condo / Mixed-Use Tower: Stamped basalt granite drop-off drive + crosswalk stripes + bollards + ojol pocket!
-  emitApronQuad(frame, bld, 0.1, l - 0.1, 0.04, apronD, 0.025, [0.95, 0.95, 0.94], 3, 0.3, 4.2, 0.0, 0.72);
+  // Condo / Mixed-Use Tower: Stamped basalt granite drop-off drive + framed flanking tropical lawns + crosswalk stripes + bollards!
+  emitApronQuad(frame, bld, 0.1, l - 0.1, 0.04, apronD, 0.025, [0.92, 0.94, 0.96], 3, 0.3, 4.2, 0.0, 0.72);
+  if (apronD >= 3.8 && l >= 12.5) {
+    const gw = Math.min(2.8, l * 0.16);
+    emitApronQuad(frame, bld, 0.14, 0.14 + gw, 0.18, apronD - 0.75, 0.030, [0.95, 1.00, 0.94], 4, 0, 2.4);
+    emitApronQuad(frame, bld, l - 0.14 - gw, l - 0.14, 0.18, apronD - 0.75, 0.030, [0.95, 1.00, 0.94], 4, 0, 2.4);
+  }
   emitRoadsideDrainAndCurb(frame, bld, 0.1, l - 0.1, apronD, m - 3.8, m + 3.8);
 
   // Subtle drop-off zebra crossing stripes centered on lobby porte-cochere
@@ -1164,6 +1462,7 @@ export function emitApartmentParcel(frame, opts, bld) {
  */
 export function emitBuildingPerimeterDressing(B, frame, hs, bld, roadNear = null) {
   if (!frame || frame.mh > 0.5 || !B.ring || B.ring.length < 3) return;
+  if (frame.isBespokeOwned) return;
   const typ = B.typ;
   if (typ === 'stasiun' || typ === 'kanopi' || typ === 'landmark') return;
   const isStandalone = frame.isStandalone || (!frame.touchRow && B.A >= 95);
@@ -1171,11 +1470,18 @@ export function emitBuildingPerimeterDressing(B, frame, hs, bld, roadNear = null
   const nPts = ring.length;
   const frontLedger = ensureLedger(frame);
 
-  // Front formal plaza / drop-off apron for standalone offices, hotels, and institutions so ZERO raw soil voids sit under entrances!
-  if ((typ === 'kantor' || typ === 'hotel' || typ === 'institusi') && frame.frontClearM >= 2.6 && frame.l >= 8.5) {
+  // Front formal plaza / drop-off apron for standalone offices, hotels, and generic institutions (skip obstructed/roadless or secondary wings!)
+  if (frame.trustedStreetFront !== false && frame.compoundRole !== COMPOUND_ROLE.SECONDARY_WING && !frame.civicKind && (typ === 'kantor' || typ === 'hotel' || typ === 'institusi') && frame.frontClearM >= 2.6 && frame.l >= 8.5) {
     const fApron = Math.min(9.5, frame.frontClearM - 0.40);
     const midF = frame.l * 0.5;
-    emitApronQuad(frame, bld, 0.12, frame.l - 0.12, 0.04, fApron, 0.024, [0.94, 0.93, 0.91], typ === 'institusi' ? 0 : 3, typ === 'institusi' ? 0 : 0.3, 4.0, 0.0, typ === 'institusi' ? null : 0.72);
+    const isAsphDrive = typ === 'institusi' && fApron >= 4.4;
+    const fTile = isAsphDrive ? 2 : (typ === 'institusi' ? 0 : 3);
+    emitApronQuad(frame, bld, 0.12, frame.l - 0.12, 0.04, fApron, 0.024, [0.91, 0.93, 0.95], fTile, fTile === 3 ? 0.3 : 0, fTile === 2 ? 4.8 : 4.0, 0.0, fTile === 3 ? 0.72 : null);
+    if (fApron >= 3.4 && frame.l >= 11.0) {
+      const gw = Math.min(2.6, frame.l * 0.16);
+      emitApronQuad(frame, bld, 0.14, 0.14 + gw, 0.16, fApron - 0.72, 0.029, [0.95, 1.00, 0.94], 4, 0, 2.4);
+      emitApronQuad(frame, bld, frame.l - 0.14 - gw, frame.l - 0.14, 0.16, fApron - 0.72, 0.029, [0.95, 1.00, 0.94], 4, 0, 2.4);
+    }
     emitRoadsideDrainAndCurb(frame, bld, 0.12, frame.l - 0.12, fApron, midF - 3.6, midF + 3.6, 'bw');
     if (fApron >= 3.2 && frame.l >= 12) {
       for (const sd of [-1, 1]) {
@@ -1186,75 +1492,211 @@ export function emitBuildingPerimeterDressing(B, frame, hs, bld, roadNear = null
           const [bx, bz] = frame.P(bu, bo);
           bld.addPrim('bollard', bx, frame.mh, bz, frame.ang, 1, 1, 1, [0.78, 0.80, 0.84]);
         }
+        // Layered flowering tropical planters framing formal office/hotel/institutional plazas
+        const plu = midF + sd * Math.min(frame.l * 0.40, Math.max(5.2, frame.l * 0.36));
+        const plo = Math.min(2.1, fApron - 1.0);
+        if (plu > 1.1 && plu < frame.l - 1.1 && plo <= maxBo && frontLedger.tryReserve(plu - 0.92, plu + 0.92, plo - 0.44, plo + 0.44, 'plaza_planter', 0.08)) {
+          const [px, pz] = frame.P(plu, plo);
+          bld.addPrim('flowerPlanter', px, frame.mh, pz, frame.ang, 1.05, 1.0, 1.0, typ === 'hotel' ? [0.96, 0.72, 0.20] : [0.92, 0.24, 0.48]);
+        }
       }
     }
   }
 
-  // Walk non-front perimeter edges to dress side terraces, corner flanks, and open yards
+  // Walk non-front perimeter edges to dress full 360-degree road-aligned side yards, mitered corner quadrants,
+  // perimeter compound enclosures, and back-of-house service courts (killing naked green lawn around urban buildings!)
+  const sink = makeProceduralSink(bld);
+  const ctx = frame.ctx || bld?.ctx || null;
   let dressedEdges = 0;
-  for (let k = 0; k < nPts && dressedEdges < 3; k++) {
+  for (let k = 0; k < nPts && dressedEdges < 4; k++) {
     if (k === frame.edgeIdx) continue;
     const a = ring[k], b = ring[(k + 1) % nPts];
     const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
-    if (l < 4.2) continue;
+    if (l < 3.6) continue;
     const tx = dx / l, tz = dz / l, nx = tz, nz = -tx;
     const ang = Math.atan2(nx, nz);
     const P = (u, o) => [a[0] + tx * u + nx * o, a[1] + tz * u + nz * o];
 
     const isCornerSec = frame.isCorner && frame.sec && frame.sec.edgeIdx === k;
+    const isRearSvc = !isCornerSec && frame.rear && frame.rear.edgeIdx === k;
+    const isPartyEdge = !isCornerSec && !!(frame.partyWallMask && k < 16 && ((frame.partyWallMask >>> k) & 1));
+    if (isPartyEdge) continue;
     const edgeLedger = isCornerSec ? frame.sec.ledger : null;
-    // Check side clearance for adjacent edges (only dress edges that actually have breathing room!)
+    // Check side clearance for adjacent edges (strict party-wall silence when sideClear < 0.85!)
     const isRightSide = k === (frame.edgeIdx + 1) % nPts;
     const isLeftSide = k === (frame.edgeIdx - 1 + nPts) % nPts;
     let clearM = isCornerSec
-      ? Math.max(1.8, frame.sec.clearM || 2.6)
+      ? Math.max(1.4, frame.sec.clearM || 2.8)
+      : isRearSvc ? (frame.rear.clearM || 0)
       : isRightSide ? frame.sideClearR
       : isLeftSide ? frame.sideClearL
-      : (isStandalone ? 2.4 : 0);
+      : (isStandalone ? 3.2 : 0);
 
-    if (roadNear && clearM >= 1.35) {
-      const [mX, mZ] = P(l * 0.5, 0);
-      const dMid = roadNear(mX, mZ, 8);
-      if (dMid < 8) {
-        const dOut = roadNear(mX + nx * 1.2, mZ + nz * 1.2, 8);
-        if (dOut < dMid - 0.20) clearM = Math.min(clearM, Math.max(0, dMid));
-      }
+    // Strictly clamp against real street carriageway at BOTH midpoint AND endpoints so zero side yards invade asphalt!
+    let clearL = clearM, clearR = clearM;
+    if (roadNear && clearM >= 1.25) {
+      const probeEdge = (uPos) => {
+        const [px, pz] = P(uPos, 0);
+        const d0 = roadNear(px, pz, 12);
+        if (d0 >= 12) return clearM;
+        const d1 = roadNear(px + nx * 1.4, pz + nz * 1.4, 12);
+        return d1 < d0 - 0.20 ? Math.min(clearM, Math.max(0, d0)) : clearM;
+      };
+      clearM = probeEdge(l * 0.5);
+      clearL = Math.min(clearM, probeEdge(0.25));
+      clearR = Math.min(clearM, probeEdge(l - 0.25));
     }
-    if (clearM < 1.35) continue;
+    if (clearM < 1.20) continue;
     dressedEdges++;
 
-    const isPublicTyp = typ === 'komersial' || typ === 'kantor' || typ === 'hotel' || typ === 'apartemen' || typ === 'institusi';
+    const isPublicTyp = typ === 'komersial' || typ === 'kantor' || typ === 'hotel' || typ === 'apartemen' || typ === 'institusi' || frame.civicKind > 0;
     const isRuko = typ === 'ruko';
-    const edgeD = Math.min(2.4, clearM - 0.45);
-    if (edgeD < 0.75) continue;
-    const propSafe = (px, pz, pad = 0.45) => !roadNear || roadNear(px, pz, 5) >= pad;
+    // Expand side/rear yards safely up to 5.6 m on standalone/public/civic lots, halving shared neighbor gaps < 9m so adjacent yards NEVER overlap!
+    const maxEdgeCap = isCornerSec ? 6.2 : (isPublicTyp ? 5.6 : (typ === 'rumah' ? 4.2 : 3.2));
+    const shareLimit = (!isCornerSec && clearM < 9.0) ? Math.max(0.75, clearM * 0.48) : maxEdgeCap;
+    const edgeD = Math.min(maxEdgeCap, shareLimit, clearM - 0.45);
+    const edgeDL = Math.min(edgeD, Math.max(0.55, clearL - 0.45));
+    const edgeDR = Math.min(edgeD, Math.max(0.55, clearR - 0.45));
+    if (edgeD < 0.72) continue;
+    const propSafe = (px, pz, pad = 0.50) => {
+      if (frame.isRoadClear && !frame.isRoadClear(px, pz, pad)) return false;
+      return !roadNear || roadNear(px, pz, 5) >= pad;
+    };
 
-    // 1) Typology-aware multi-material side terrace / garden / drainage strip
-    const emitSideStrip = (o0, o1, yO, col, tIdx, tSc = 3.2) => {
-      if (o1 <= o0 + 0.05) return;
-      const q0 = P(0.15, o0), q1 = P(l - 0.15, o0), q2 = P(l - 0.15, o1), q3 = P(0.15, o1);
-      bld.addSiteQuad(q0[0], q0[1], q1[0], q1[1], q2[0], q2[1], q3[0], q3[1], frame.mh + yO, (l - 0.3) / tSc, (o1 - o0) / tSc, col, tIdx, 0, 0);
+    // Register side/rear parcel exclusion so street furniture never invades compound yards!
+    if (ctx && edgeD >= 1.8 && l >= 5.0) {
+      const [scx, scz] = P(l * 0.5, edgeD * 0.5);
+      registerParcelExclusion(ctx, scx, scz, l * 0.5 + 0.15, edgeD * 0.5 + 0.15, ang, isRearSvc ? 'rear_yard' : 'side_yard');
+    }
+
+    // Mitered Corner Quadrant Stitching: seamlessly join front apron to side-street apron with zero green wedge!
+    if (isCornerSec && frame.frontClearM >= 1.8 && edgeD >= 1.6) {
+      const fApronD = Math.min(isPublicTyp ? 8.5 : 6.2, Math.max(1.2, frame.frontClearM - 0.45));
+      const shareRight = isRightSide; // corner sits at frame.b == a
+      const shareLeft = isLeftSide;   // corner sits at frame.a == b
+      if (shareRight || shareLeft) {
+        const cornerV = shareRight ? frame.b : frame.a;
+        const dFront = Math.min(fApronD, shareRight ? (frame.frontClearR - 0.45) : (frame.frontClearL - 0.45));
+        const dSide = shareRight ? edgeDL : edgeDR;
+        if (dFront >= 1.0 && dSide >= 1.0) {
+          const fn = frame.n;
+          const q0 = cornerV;
+          const q1 = [cornerV[0] + fn[0] * dFront, cornerV[1] + fn[1] * dFront];
+          const q2 = [cornerV[0] + fn[0] * dFront + nx * dSide, cornerV[1] + fn[1] * dFront + nz * dSide];
+          const q3 = [cornerV[0] + nx * dSide, cornerV[1] + nz * dSide];
+          if (propSafe(q2[0], q2[1], 0.35)) {
+            const tileCorner = (typ === 'kantor' || typ === 'hotel' || typ === 'apartemen') ? 3 : (typ === 'komersial' && dFront >= 4.2 ? 2 : 0);
+            bld.addSiteQuad(q0[0], q0[1], q1[0], q1[1], q2[0], q2[1], q3[0], q3[1], frame.mh + 0.023, dFront / 3.6, dSide / 3.6, [0.91, 0.93, 0.95], tileCorner, tileCorner === 3 ? 0.3 : 0, 0);
+          }
+        }
+      }
+    }
+
+    // Explicit Rear Service Access Court (road-clipped concrete pad + utility enclosure + perimeter lot wall!)
+    if (isRearSvc && (typ === 'kampung' || typ === 'rumah' || isRuko || typ === 'komersial' || isPublicTyp)) {
+      const sD = Math.min(isPublicTyp ? 4.4 : 2.6, edgeD);
+      const sDL = Math.min(sD, edgeDL), sDR = Math.min(sD, edgeDR);
+      const q0 = P(0.10, 0.04), q1 = P(l - 0.10, 0.04), q2 = P(l - 0.10, sDR), q3 = P(0.10, sDL);
+      const rearTile = (isPublicTyp && sD >= 3.2) ? 2 : 1;
+      bld.addSiteQuad(q0[0], q0[1], q1[0], q1[1], q2[0], q2[1], q3[0], q3[1], frame.mh + 0.020, (l - 0.2) / 3.6, sD / 3.6, rearTile === 2 ? [0.94, 0.95, 0.97] : [0.87, 0.89, 0.91], rearTile, 0, 0);
+      if (l >= 4.2 && sD >= 0.85) {
+        const [ux, uz] = P(l * 0.26, Math.min(0.68, sD - 0.30));
+        if (propSafe(ux, uz, 0.45)) {
+          bld.addPrim(hs(728 + k) < 0.55 ? 'bin' : 'aquaLpgStack', ux, frame.mh, uz, ang, 0.86, 0.86, 0.86, [0.22, 0.44, 0.68]);
+        }
+        if (hs(731 + k) < 0.65) {
+          const [ax, az] = P(l * 0.72, 0.02);
+          bld.addPrim('ac', ax, frame.mh + 2.15, az, ang, 1, 1, 1, [0.90, 0.90, 0.88]);
+        }
+      }
+      // Elite Villa Backyard Pool (strictly road-clear & neighbor-inset!) + rear lot wall
+      if (typ === 'rumah' && frame.hasBackyardPool && edgeD >= 5.0 && Math.min(edgeDL, edgeDR) >= 4.6 && l >= 8.5) {
+        const poolW = Math.min(7.6, Math.max(4.0, l * 0.48));
+        const poolD = Math.min(3.8, Math.max(2.4, Math.min(edgeDL, edgeDR) - 2.3));
+        const u0p = (l - poolW) * 0.5, u1p = u0p + poolW;
+        const o0p = 1.15, o1p = o0p + poolD;
+        const pCorners = [P(u0p - 0.35, o0p - 0.35), P(u1p + 0.35, o0p - 0.35), P(u1p + 0.35, o1p + 0.35), P(u0p - 0.35, o1p + 0.35), P(l * 0.5, (o0p + o1p) * 0.5)];
+        if (pCorners.every(([px, pz]) => propSafe(px, pz, 1.60))) {
+          const d0 = P(u0p - 0.35, o0p - 0.35), d1 = P(u1p + 0.35, o0p - 0.35), d2 = P(u1p + 0.35, o1p + 0.35), d3 = P(u0p - 0.35, o1p + 0.35);
+          bld.addSiteQuad(d0[0], d0[1], d1[0], d1[1], d2[0], d2[1], d3[0], d3[1], frame.mh + 0.025, (poolW + 0.7) / 3.0, (poolD + 0.7) / 3.0, [0.90, 0.89, 0.85], 3, 0.3, 0);
+          const w0 = P(u0p, o0p), w1 = P(u1p, o0p), w2 = P(u1p, o1p), w3 = P(u0p, o1p);
+          bld.addSiteQuad(w0[0], w0[1], w1[0], w1[1], w2[0], w2[1], w3[0], w3[1], frame.mh + 0.048, poolW / 3.0, poolD / 3.0, [0.18, 0.62, 0.74], 0, 1, 0);
+          const wO = Math.min(edgeDL, edgeDR) - 0.24;
+          const [wmX, wmZ] = P(l * 0.5, wO);
+          if (wO >= 2.0 && propSafe(wmX, wmZ, 1.0)) {
+            const efRear = fromParcelEdge({ a, b, tx, tz, nx, nz, l }, frame.mh);
+            const [fu0, fu1] = uRangeToFrame(efRear, 0.45, l - 0.45);
+            buildPerimeterWallAndDivider(sink, efRear, { u0: fu0, u1: fu1, o: wO, kind: 'lot_wall' });
+          }
+        }
+      }
+      // Low rear compound boundary wall on standalone/public rear courts >= 2.0 m clear of roads & neighbor midpoint
+      // Suppress interior fences inside multi-wing CIVIC_COMPOUND campuses so wings share ONE open courtyard (fixes double-fence bug!)
+      const isMultiWingCivic = frame.groupKind === GROUP_KIND.CIVIC_COMPOUND && (frame.groupSize || 1) > 1;
+      const suppressCivicFence = isMultiWingCivic && (frame.compoundRole === COMPOUND_ROLE.SECONDARY_WING || clearM < 10.0);
+      if (isPublicTyp && !suppressCivicFence && sD >= 2.0 && l >= 7.0) {
+        const wO = Math.min(sDL, sDR) - 0.24;
+        const [wmX, wmZ] = P(l * 0.5, wO);
+        if (wO >= 1.5 && propSafe(wmX, wmZ, 0.85)) {
+          const efSide = fromParcelEdge({ a, b, tx, tz, nx, nz, l }, frame.mh);
+          const [fu0, fu1] = uRangeToFrame(efSide, 0.45, l - 0.45);
+          buildPerimeterWallAndDivider(sink, efSide, { u0: fu0, u1: fu1, o: wO, kind: 'compound_fence' });
+        }
+      }
+      continue;
+    }
+
+    // 1) Typology-aware multi-material road-tapered full side yard / driveway / planter strip
+    const emitSideStrip = (o0, o1, yO, col, tIdx, tSc = 3.2, mode = 0) => {
+      const dL = Math.min(o1, edgeDL), dR = Math.min(o1, edgeDR);
+      if (dL <= o0 + 0.05 && dR <= o0 + 0.05) return;
+      const eL = Math.max(o0 + 0.05, dL), eR = Math.max(o0 + 0.05, dR);
+      const q0 = P(0.10, o0), q1 = P(l - 0.10, o0), q2 = P(l - 0.10, eR), q3 = P(0.10, eL);
+      bld.addSiteQuad(q0[0], q0[1], q1[0], q1[1], q2[0], q2[1], q3[0], q3[1], frame.mh + yO, (l - 0.2) / tSc, ((eL + eR) * 0.5 - o0) / tSc, col, tIdx, mode, 0);
     };
     if (typ === 'rumah') {
-      const grvD = Math.min(0.55, edgeD * 0.45);
-      emitSideStrip(0.04, grvD, 0.020, [0.92, 0.91, 0.89], 6, 2.4);
-      emitSideStrip(grvD, edgeD, 0.021, [0.96, 0.96, 0.94], 4, 2.6);
+      const pathD = Math.min(1.05, edgeD * 0.36);
+      emitSideStrip(0.04, pathD, 0.021, [0.91, 0.93, 0.94], 7, 2.4);
+      emitSideStrip(pathD, edgeD, 0.020, [0.95, 1.00, 0.94], 4, 2.6);
     } else if (isPublicTyp) {
-      const soilD = Math.min(0.65, edgeD * 0.45);
-      emitSideStrip(0.04, soilD, 0.021, [0.92, 0.90, 0.88], 5, 2.4);
-      emitSideStrip(soilD, edgeD, 0.020, [0.92, 0.91, 0.89], 0, 3.5);
+      const lawnD = Math.min(1.25, edgeD * 0.32);
+      emitSideStrip(0.04, lawnD, 0.022, [0.95, 1.00, 0.94], 4, 2.4);
+      const pTile = edgeD >= 3.4 ? 2 : ((typ === 'kantor' || typ === 'hotel' || typ === 'apartemen') ? 3 : 0);
+      emitSideStrip(lawnD, edgeD, 0.021, [0.92, 0.94, 0.96], pTile, pTile === 2 ? 4.8 : 3.8, pTile === 3 ? 0.3 : 0);
     } else {
-      const grvD = Math.min(0.50, edgeD * 0.40);
-      emitSideStrip(0.04, edgeD - grvD, 0.020, [0.90, 0.90, 0.88], 1, 3.5);
-      emitSideStrip(edgeD - grvD, edgeD, 0.019, [0.90, 0.89, 0.87], 6, 2.4);
+      const outerD = Math.min(0.95, edgeD * 0.38);
+      emitSideStrip(0.04, edgeD - outerD, 0.020, [0.89, 0.91, 0.93], 1, 3.5);
+      const wantSideGrass = edgeD >= 1.75 && hs(705 + k) < 0.52;
+      emitSideStrip(edgeD - outerD, edgeD, 0.019, wantSideGrass ? [0.95, 1.00, 0.94] : [0.88, 0.90, 0.92], wantSideGrass ? 4 : 6, 2.4);
+    }
+
+    // Road-aligned kanstin curb & perimeter compound enclosure along outer side-yard edge!
+    const isMultiWingCivicSide = frame.groupKind === GROUP_KIND.CIVIC_COMPOUND && (frame.groupSize || 1) > 1;
+    const suppressCivicSideFence = isMultiWingCivicSide && (frame.compoundRole === COMPOUND_ROLE.SECONDARY_WING || clearM < 10.0);
+    if (isCornerSec && edgeD >= 1.8 && l >= 5.0) {
+      const sideFrameLike = { a, b, l, t: [tx, tz], n: [nx, nz], P, mh: frame.mh, maxOAt: (u, cap) => Math.min(cap, edgeDL + (edgeDR - edgeDL) * (u / Math.max(0.1, l))) };
+      emitRoadsideDrainAndCurb(sideFrameLike, bld, 0.12, l - 0.12, edgeD, null, null, 'bw');
+    } else if (
+      (!suppressCivicSideFence && isPublicTyp && edgeD >= 2.1 && l >= 7.5 && Math.min(edgeDL, edgeDR) >= 1.95) ||
+      (typ === 'rumah' && edgeD >= 1.45 && l >= 5.8 && Math.min(edgeDL, edgeDR) >= 1.30)
+    ) {
+      const wO = Math.min(edgeDL, edgeDR) - 0.24;
+      const [wmX, wmZ] = P(l * 0.5, wO);
+      const [wlX, wlZ] = P(0.55, wO);
+      const [wrX, wrZ] = P(l - 0.55, wO);
+      if (propSafe(wmX, wmZ, 0.85) && propSafe(wlX, wlZ, 0.55) && propSafe(wrX, wrZ, 0.55)) {
+        const efSide = fromParcelEdge({ a, b, tx, tz, nx, nz, l }, frame.mh);
+        const [fu0, fu1] = uRangeToFrame(efSide, 0.55, l - 0.55);
+        buildPerimeterWallAndDivider(sink, efSide, { u0: fu0, u1: fu1, o: wO, kind: isPublicTyp ? 'compound_fence' : 'lot_wall' });
+      }
     }
 
     // 2) Foundation tropical greenery: potted palms + clustered shrubs along side/back perimeter!
-    const stepP = isPublicTyp ? 5.6 : 4.8;
-    const nPots = Math.min(5, Math.max(1, Math.floor((l - 1.6) / stepP)));
+    const stepP = isPublicTyp ? 5.2 : 4.6;
+    const nPots = Math.min(6, Math.max(1, Math.floor((l - 1.6) / stepP)));
     for (let i = 0; i < nPots; i++) {
       const pu = 1.1 + (l - 2.2) * (nPots === 1 ? 0.5 : i / (nPots - 1));
-      const po = Math.min(0.82, edgeD * 0.52);
+      const po = Math.min(0.75, edgeD * 0.38);
       const [px, pz] = P(pu, po);
       if (!propSafe(px, pz, 0.55)) continue;
       if (edgeLedger && !edgeLedger.tryReserve(pu - 0.5, pu + 0.5, po - 0.5, po + 0.5, 'planter', 0.06)) continue;
@@ -1266,7 +1708,22 @@ export function emitBuildingPerimeterDressing(B, frame, hs, bld, roadNear = null
       }
     }
 
-    // 3) Complimentary public seating / bistro / bollards / bins on wide public/corner flanks
+    // 3) Side-yard contextual usage: parked staff cars/motos on wide paved side driveways (>= 3.6m) OR seating/bins/bollards!
+    if (isPublicTyp && edgeD >= 3.6 && Math.min(edgeDL, edgeDR) >= 3.2 && l >= 10.0) {
+      const laneO = Math.min(edgeD - 1.35, 2.45);
+      const nBays = Math.min(3, Math.floor((l - 3.6) / 5.4));
+      for (let bi = 0; bi < nBays; bi++) {
+        const cu = 2.6 + bi * 5.2;
+        const [cx, cz] = P(cu, laneO);
+        if (!propSafe(cx, cz, 1.35)) continue;
+        if (edgeLedger && !edgeLedger.tryReserve(cu - 2.2, cu + 2.2, laneO - 1.1, laneO + 1.1, 'car_bay', 0.10)) continue;
+        if (hs(740 + k * 11 + bi) < 0.62) {
+          bld.addPrim('parkedCar', cx, frame.mh, cz, ang + Math.PI * 0.5, 0.90, 0.90, 0.90, CAR_FLEET[Math.floor(hs(755 + bi) * CAR_FLEET.length)]);
+        } else {
+          bld.addPrim('motoPark', cx, frame.mh, cz, ang, 0.92, 0.92, 0.92, [1, 1, 1]);
+        }
+      }
+    }
     if ((isPublicTyp || isRuko) && edgeD >= 1.45 && l >= 6.5) {
       if (isCornerSec || hs(710 + k) < 0.62) {
         const bu = l * 0.5, bo = Math.min(1.25, edgeD - 0.45);
@@ -1287,15 +1744,14 @@ export function emitBuildingPerimeterDressing(B, frame, hs, bld, roadNear = null
       }
       if (isCornerSec && edgeD >= 1.6) {
         for (const frac of [0.22, 0.78]) {
-          const blU = l * frac, blO = edgeD - 0.22;
+          const blU = l * frac, blO = Math.min(edgeDL, edgeDR) - 0.24;
           const [blX, blZ] = P(blU, blO);
-          if (propSafe(blX, blZ, 0.40) && (!edgeLedger || edgeLedger.tryReserve(blU - 0.22, blU + 0.22, blO - 0.22, blO + 0.22, 'bollard', 0.06))) {
+          if (blO >= 1.0 && propSafe(blX, blZ, 0.45) && (!edgeLedger || edgeLedger.tryReserve(blU - 0.22, blU + 0.22, blO - 0.22, blO + 0.22, 'bollard', 0.06))) {
             bld.addPrim('bollard', blX, frame.mh, blZ, ang, 1, 1, 1, [0.76, 0.78, 0.82]);
           }
         }
       }
     } else if (!isPublicTyp && edgeD >= 1.1 && hs(725 + k) < 0.55) {
-      // Residential/service flank operational props (crates / PLN meter / scooter)
       const [ux, uz] = P(l * 0.28, Math.min(0.70, edgeD - 0.35));
       if (propSafe(ux, uz, 0.50)) {
         bld.addPrim(hs(728 + k) < 0.5 ? 'crateRack' : 'bin', ux, frame.mh, uz, ang, 0.88, 0.88, 0.88, [0.22, 0.46, 0.72]);

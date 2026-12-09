@@ -110,8 +110,8 @@ export function initPejambonRspadKkp(ctx) {
   const matGraniteLt   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2beb4, roughness: 0.68, metalness: 0.06 }), 'pjGranL',  { scale: 0.40, wetK: 0.24 });
   const matAluSilver   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc9d2dc, roughness: 0.28, metalness: 0.62 }), 'pjAluS',   { scale: 0.34, wetK: 0.14 });
   const matAluDark     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2b323b, roughness: 0.40, metalness: 0.52 }), 'pjAluD',   { scale: 0.38, wetK: 0.18 });
-  const matRoofDeck    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x62676e, roughness: 0.80, metalness: 0.06 }), 'pjRfDk',   { scale: 0.46, wetK: 0.26 });
-  const matRoofLight   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.78, metalness: 0.05 }), 'pjRfLt',   { scale: 0.44, wetK: 0.24 });
+  const matRoofDeck    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x484e56, roughness: 0.82, metalness: 0.06 }), 'pjRfDk',   { scale: 0.46, wetK: 0.26 });
+  const matRoofLight   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x5c626a, roughness: 0.82, metalness: 0.05 }), 'pjRfLt',   { scale: 0.44, wetK: 0.24 });
   const matCeladon     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd6e6e0, roughness: 0.44, metalness: 0.06 }), 'pjCeld',   { scale: 0.36, wetK: 0.18 });
   const matForestIron  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1d352a, roughness: 0.46, metalness: 0.42 }), 'pjFIrn',   { scale: 0.40, wetK: 0.18 });
   const matBurgundy    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x722b26, roughness: 0.56, metalness: 0.06 }), 'pjBurg',   { scale: 0.38, wetK: 0.20 });
@@ -949,14 +949,14 @@ export function initPejambonRspadKkp(ctx) {
         }
       }
     }
-    // Clean flat white stepped parapet + light roof deck + strictly wall-aligned flush louver box (ZERO fake red roof!)
+    // Clean flat white stepped parapet + recessed dark waterproof roof deck + flush dark louver box (ZERO blinding white slab!)
     TEC.roofAssembly(rCham, yTop, fid, {
       kind: 'flat_parapet',
       matParapet: matColWhite,
       matCoping: matIvoryStone,
-      matDeck: matRoofLight,
+      matDeck: matRoofDeck,
       matMech: matAluDark,
-      matLouver: matAluSilver,
+      matLouver: matAluDark,
       parapetH: 1.35,
       parapetT: 0.54,
       withPenthouse: true,
@@ -1577,29 +1577,16 @@ export function initPejambonRspadKkp(ctx) {
       }
     }
 
-    /* B5) SINGLE INSTANCED MESH FOR ALL PARKED CAMPUS VEHICLES (2-tier sedan silhouette, 1 draw call!) */
-    if (parkCars.length > 0) {
-      const bodyG = new THREE.BoxGeometry(1.78, 0.72, 4.18).translate(0, 0.44, 0);
-      const cabG  = new THREE.BoxGeometry(1.52, 0.56, 2.15).translate(0, 1.06, -0.18);
-      const carGeo = mergeGeometries([bodyG, cabG], false);
-      bodyG.dispose(); cabG.dispose();
-      const carMat = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.34, metalness: 0.40 }), 'pjCarM', { scale: 0.5, wetK: 0.16 });
-      const im = new THREE.InstancedMesh(carGeo, carMat, parkCars.length);
-      im.castShadow = true;
-      im.receiveShadow = true;
-      const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s4 = new THREE.Vector3(1, 1, 1), p4 = new THREE.Vector3(), col = new THREE.Color();
-      const up = new THREE.Vector3(0, 1, 0);
+    /* B5) ROUTE CAMPUS PARKED VEHICLES INTO UNIFIED HIGH-QUALITY VGEO POOL (Zero BoxGeometry!) */
+    if (parkCars.length > 0 && ctx.WORLD_ANCHORS) {
+      if (!ctx.WORLD_ANCHORS.parkedVehicles) ctx.WORLD_ANCHORS.parkedVehicles = [];
+      const pv = ctx.WORLD_ANCHORS.parkedVehicles;
+      const col = new THREE.Color();
       for (let i = 0; i < parkCars.length; i++) {
         const [x, z, yaw, hex] = parkCars[i];
-        p4.set(x, 0.12, z);
-        q4.setFromAxisAngle(up, yaw);
-        m4.compose(p4, q4, s4);
-        im.setMatrixAt(i, m4);
-        im.setColorAt(i, col.setHex(hex));
+        col.setHex(hex);
+        pv.push({ x, y: 0.12, z, yaw: yaw + Math.PI * 0.5, kind: (i % 3 === 0 ? 'suv' : 'car'), r: col.r, g: col.g, b: col.b });
       }
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      scene.add(im);
     }
   }
 }

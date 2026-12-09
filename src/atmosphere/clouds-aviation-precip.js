@@ -10,8 +10,8 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
 {
   const Rc = () => Math.random(), rrc = (a, b) => a + Rc() * (b - a);
   const windBaseAng = 0.42;
-  /* Skala awan prosedural Trio 0.25..0.40 -> radius dunia ~140..224 m (lebar visual ~280..480 m) tersebar seimbang di seluruh Jakarta Pusat */
-  const scalePool = [0.40, 0.375, 0.355, 0.335, 0.315, 0.295, 0.275, 0.255];
+  /* Skala awan prosedural tropis 0.30..0.52 -> radius dunia ~168..291 m (gugus cumulus tropis lebar organik tersebar di langit Jakarta) */
+  const scalePool = [0.52, 0.48, 0.45, 0.42, 0.39, 0.36, 0.34, 0.32];
   for (let i = scalePool.length - 1; i > 0; i--) { const j = Math.floor(Rc() * (i + 1)); [scalePool[i], scalePool[j]] = [scalePool[j], scalePool[i]]; }
   const anchors = [];
   const xMin = SX0 + 230, xMax = SX1 - 230, zMin = SZ0 + 230, zMax = SZ1 - 230;
@@ -28,7 +28,7 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
       if (md > bestScore) { bestScore = md; bx = tx; bz = tz; }
     }
     anchors.push([bx, bz]);
-    const hScale = THREE.MathUtils.clamp(scalePool[f] + rrc(-0.012, 0.012), 0.25, 0.40);
+    const hScale = THREE.MathUtils.clamp(scalePool[f] + rrc(-0.015, 0.015), 0.30, 0.54);
     const hRad = hScale * CLOUD_SCALE_REF;
     const fSp = rrc(0.84, 1.16), fAng = windBaseAng + rrc(-0.55, 0.55);
     const flatTgt = rrc(0.76, 1.65);
@@ -45,7 +45,7 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
     const initDet  = THREE.MathUtils.lerp(detTgt * 0.76, detTgt, spawnEase);
     const initAlpha = THREE.MathUtils.smoothstep(initSpawnP, 0.0, 0.48);
     CLOUDS.push({
-      fam: f, role: 0, x: bx, z: bz, scaleBase: hScale, rad: hRad, effR: hRad, aspect: rrc(0.76, 1.24),
+      fam: f, role: 0, x: bx, z: bz, scaleBase: hScale, rad: hRad, effR: hRad, aspect: rrc(0.85, 1.48),
       curScale: hScale, velScale: 0, rainW: 0, stormW: 0, alpha: initAlpha,
       flatTarget: flatTgt, curFlat: initFlat,
       densTarget: densTgt, curDens: initDens,
@@ -69,9 +69,9 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
   for (let k = 0; k < 4; k++) {
     const f = satFams[k], hero = CLOUDS[f];
     const ang = hero.dirA + (k % 2 ? 1 : -1) * rrc(0.68, 1.58);
-    const sScale = THREE.MathUtils.clamp(hero.scaleBase * rrc(0.68, 0.80), 0.25, 0.31);
+    const sScale = THREE.MathUtils.clamp(hero.scaleBase * rrc(0.66, 0.80), 0.26, 0.38);
     const sRad = sScale * CLOUD_SCALE_REF;
-    const dist = (hero.rad + sRad) * rrc(1.24, 1.56);
+    const dist = (hero.rad + sRad) * rrc(1.05, 1.38);
     const flatTgt = rrc(0.78, 1.62);
     const densTgt = rrc(1.55, 2.02);
     const edgeTgt = rrc(1.22, 1.78);
@@ -89,7 +89,7 @@ const CLOUDS = [], CN = 12, CLOUD_SCALE_REF = 560;
       x: hero.x + Math.cos(ang) * dist, z: hero.z + Math.sin(ang) * dist,
       offX: Math.cos(ang) * dist, offZ: Math.sin(ang) * dist,
       curOffX: Math.cos(ang) * dist, curOffZ: Math.sin(ang) * dist,
-      scaleBase: sScale, rad: sRad, effR: sRad, aspect: rrc(0.78, 1.20),
+      scaleBase: sScale, rad: sRad, effR: sRad, aspect: rrc(0.84, 1.36),
       curScale: sScale, velScale: 0, rainW: 0, stormW: 0, alpha: initAlpha,
       flatTarget: flatTgt, curFlat: initFlat,
       densTarget: densTgt, curDens: initDens,
@@ -131,7 +131,7 @@ const CLOUD_P = window.__cloud = {
       c.detached = false;
       c.age = 0;
       c.maxAge = 185 + Math.random() * 120;
-      c.scaleBase = c.role === 0 ? (0.25 + Math.random() * 0.15) : (0.25 + Math.random() * 0.06);
+      c.scaleBase = c.role === 0 ? (0.31 + Math.random() * 0.21) : (0.26 + Math.random() * 0.11);
       c.rad = c.scaleBase * CLOUD_SCALE_REF;
       c.curFlat = 2.40;
       c.flatTarget = 0.76 + Math.random() * 0.90;
@@ -517,20 +517,20 @@ const splMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, 
     gl_FragColor = vec4(col, ring * min(vLocR, 1.2) * mix(0.55, 0.88, uCel)); }` });
 const splash = new THREE.Mesh(splGeo, splMat); splash.frustumCulled = false; splash.layers.set(1); splash.visible = false; scene.add(splash);
 const REAL_JETS = [];
-for (const [cx, cz, ring, JN0, y0] of JET_SPEC) { const JN = Math.round(JN0 * 2.2);
-  const jg = new THREE.InstancedBufferGeometry(); jg.copy(new THREE.IcosahedronGeometry(Math.max(0.07, ring * 0.0055), 0)); /* tetesan kecil, direntang searah kecepatan di shader → terbaca pancaran air, bukan gumpal kapas */
+for (const [cx, cz, ring, JN0, y0, hBoost = 1.0] of JET_SPEC) { const JN = Math.round(JN0 * 2.2);
+  const jg = new THREE.InstancedBufferGeometry(); jg.copy(new THREE.IcosahedronGeometry(Math.max(0.075, ring * 0.0055), 0)); /* tetesan kecil, direntang searah kecepatan di shader → terbaca pancaran air, bukan gumpal kapas */
   const js = new Float32Array(JN * 2); for (let i = 0; i < JN; i++) { js[i * 2] = R(); js[i * 2 + 1] = R(); }
   jg.setAttribute('aJ', new THREE.InstancedBufferAttribute(js, 2)); jg.instanceCount = JN;
-  const jm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, uC: { value: new THREE.Vector3(cx, y0, cz) }, uRing: { value: ring } },
-    vertexShader: `${GLSL_COMMON} attribute vec2 aJ; uniform vec3 uC; uniform float uRing; varying float vA;
+  const jm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, uC: { value: new THREE.Vector3(cx, y0, cz) }, uRing: { value: ring }, uHBoost: { value: hBoost } },
+    vertexShader: `${GLSL_COMMON} attribute vec2 aJ; uniform vec3 uC; uniform float uRing; uniform float uHBoost; varying float vA;
       void main(){ float outer = step(aJ.x, 0.7); float ring = mix(uRing * 0.38, uRing, outer); float n = mix(8.0, 24.0, outer); float jet = floor(aJ.x * 1000.0); float an = (mod(jet, n) / n) * 6.2831;
-        float k = clamp(uRing / 18.0, 0.25, 1.0); float T = 2.4 * sqrt(k); float t = fract(uTime / T + aJ.y) * T; vec2 dir = vec2(cos(an), sin(an));
-        float up = mix(16.0, 11.0, outer) * k; float out_ = mix(1.2, -2.2, outer) * k;
+        float k = clamp(uRing / 18.0, 0.25, 1.0); float T = 2.4 * sqrt(k) * sqrt(max(uHBoost, 0.5)); float t = fract(uTime / T + aJ.y) * T; vec2 dir = vec2(cos(an), sin(an));
+        float up = mix(16.0, 11.0, outer) * k * uHBoost; float out_ = mix(1.2, -2.2, outer) * k;
         vec3 p = uC + vec3(dir.x*ring, 0.0, dir.y*ring) + vec3(dir.x*out_*t, up*t - 4.9*t*t, dir.y*out_*t); p.xz += windAt(uC.xz, uTime) * 0.12 * t * t;
-        vA = (1.0 - t/T) * step(0.0, p.y - uC.y) * 0.5; vec3 vel = vec3(dir.x*out_, up - 9.8*t, dir.y*out_); vec3 vd = normalize(vel + vec3(1e-4)); float st = clamp(length(vel) * 0.07, 1.0, 3.2);
+        vA = (1.0 - t/T) * step(0.0, p.y - uC.y) * 0.56; vec3 vel = vec3(dir.x*out_, up - 9.8*t, dir.y*out_); vec3 vd = normalize(vel + vec3(1e-4)); float st = clamp(length(vel) * 0.07, 1.0, 3.2);
         vec3 q = position * (1.0 + t*0.9); q += vd * dot(q, vd) * (st - 1.0); /* rentang searah lintasan: pancaran kontinu */ gl_Position = projectionMatrix * viewMatrix * vec4(p + q, 1.0); }`,
-    fragmentShader: `uniform float uNight; varying float vA; void main(){ gl_FragColor = vec4(mix(vec3(0.92,0.95,0.97), vec3(1.4,1.3,1.1), uNight), vA); }` });
-  const jets = new THREE.Mesh(jg, jm); jets.frustumCulled = false; jets.layers.set(1); scene.add(jets); REAL_JETS.push(jets);
+    fragmentShader: `uniform float uNight; varying float vA; void main(){ gl_FragColor = vec4(mix(vec3(0.94,0.97,1.0), vec3(1.45,1.35,1.15), uNight), vA); }` });
+  const jets = new THREE.Mesh(jg, jm); jets.frustumCulled = false; jets.layers.set(1); jets.renderOrder = 4; scene.add(jets); REAL_JETS.push(jets);
 }
 /* semburan menari (kolam besar): tiap nozzle = tabung air menengah vertikal yang bergelombang tinggi lewat lift & jatuh,
    busur menyilang dari baris tepi; sudut lift = gelombang sinus sepanjang barisan + sedikit hembusan angin */

@@ -11,7 +11,7 @@
  * pipeline with ZERO duplicate systems and deterministic FNV-1a seeded variation.
  */
 
-export const SUDIRMAN_GATSU_BOUNDS = {
+const SUDIRMAN_GATSU_BOUNDS = {
   x0: -3250,
   x1: 1185,
   z0: 1300,
@@ -46,7 +46,7 @@ function distToPoly(x, z, poly) {
 }
 
 /** Deterministic FNV-1a 32-bit hash -> [0, 1) for reproducible architectural variation. */
-export function sgHash(str) {
+function sgHash(str) {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
@@ -59,7 +59,7 @@ export function sgHash(str) {
  * Resolve data-driven morphological subzone along Jl. Sudirman & Jl. Gatot Subroto (`SG-1`..`SG-7`)
  * or null outside the 170m corridor buffer. Segmentation strictly follows verified morphological transitions.
  */
-export function resolveSudirmanGatsuCorridor(x, z) {
+function resolveSudirmanGatsuCorridor(x, z) {
   if (
     x < SUDIRMAN_GATSU_BOUNDS.x0 || x > SUDIRMAN_GATSU_BOUNDS.x1 ||
     z < SUDIRMAN_GATSU_BOUNDS.z0 || z > SUDIRMAN_GATSU_BOUNDS.z1
@@ -104,26 +104,16 @@ export const SG_VERIFIED_BUILDINGS = {
   w120908549:  { n: 'Jakarta Design Center (JDC)', t: 'commercial', st: 2, h: 28.0, forceH: true },
 
   // SG-1 Sudirman North: Dukuh Atas - Setiabudi - Karet - Benhil verified offices & backing retail
-  w367527389:  { n: 'Bank BNI 46 · Pejompongan / Sudirman', t: 'bank', st: 2, brandHint: 'bni' },
-  w120827497:  { n: 'Landmark Tower 1 Sudirman', t: 'office', st: 1 },
-  w120827519:  { n: 'Wisma Keiai Sudirman', t: 'office', st: 1 },
-  w494146330:  { n: 'Menara Da Vinci Sudirman', t: 'apartments', st: 1 },
-  w482138747:  { n: 'Prudential Tower Sudirman', t: 'office', st: 2 },
-  w122152250:  { n: 'MidPlaza 2 Sudirman', t: 'office', st: 1 },
-  w120827475:  { n: 'Wisma ANZ Sudirman', t: 'office', st: 2 },
-  w120827520:  { n: 'Wisma Bumiputera Sudirman', t: 'office', st: 1 },
-  w120827513:  { n: 'Plaza Marein Sudirman', t: 'office', st: 2 },
-  w228954340:  { n: 'Wisma Indocement Sudirman', t: 'office', st: 1 },
-  w120827524:  { n: 'Wisma Nugra Santana', t: 'office', st: 1 },
-  w484873756:  { n: 'Sudirman Suites Residence', t: 'apartments', st: 2 },
+  // (w367527389 Grha BNI, w120827497 Landmark T1, w120827519 Wisma Keiai, w120827520 Bumiputera & w228954340 Indocement promoted to own:true in dukuh-atas-kota-bni.js;
+  //  w494146330 Menara Da Vinci, w482138747 Prudential, w122152250 MidPlaza 2, w120827513 Plaza Marein & w120827524 Wisma Nugra Santana promoted to own:true in sudirman-mid-corridor-plan.js;
+  //  w120827475 Wisma ANZ & w484873756 Sudirman Suites promoted to own:true in sudirman-benhil-precinct-plan.js)
 
   // SG-5 Senopati / Kebayoran Baru low-rise upscale F&B villas (verified OSM names South of Bundaran Senayan)
   w518881214:  { n: 'Dough Lab · Senopati', t: 'commercial', st: 7, h: 7.5, brandHint: 'fore', sgKit: 'senopati_boutique' },
   w518881207:  { n: '3 Wise Monkeys · Senopati', t: 'commercial', st: 7, h: 8.0, sgKit: 'senopati_boutique' },
   w518881228:  { n: 'Pantja · Senopati', t: 'commercial', st: 7, h: 8.2, sgKit: 'senopati_boutique' },
 
-  // SG-6 Gatot Subroto West (Slipi - Pejompongan - BPK)
-  w626432196:  { n: 'Menara Pejompongan BNI', t: 'office', st: 2, brandHint: 'bni' },
+  // SG-6 Gatot Subroto West (Slipi - Pejompongan - BPK; w626432196 Menara Pejompongan BNI now bespoke-owned in dpr-senayan-palmerah-blocks.js)
   w122159905:  { n: 'Apartemen Semanggi', t: 'apartments', st: 1 },
   w493550878:  { n: 'GP Plaza Slipi', t: 'apartments', st: 2 },
   w493550873:  { n: 'Holland Bakery Slipi Gatot Subroto', t: 'commercial', st: 7, h: 10.0, brandHint: 'holland', sgKit: 'kyai_tapa_90s_ruko' },

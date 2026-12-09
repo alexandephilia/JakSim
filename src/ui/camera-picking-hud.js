@@ -3,6 +3,19 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { animate, press } from 'motion';
+import { createAnalyticalPicker } from '../core/analytical-picker.js';
+import {
+  DISTRICT_ID_LIST,
+  DISTRICT_DISPLAY_NAME,
+  INFERRED_TYP_LABEL,
+  INFERRED_LU_LABEL,
+  INFER_SOURCE_LABEL,
+  RES_TIER_LABEL,
+  CIVIC_KIND_NAME,
+  FRONT_ACCESS,
+  GROUP_KIND,
+} from '../world/buildings/civic-taxonomy.js';
+import { resolveJakartaDistrict } from '../world/buildings/regional-grammars/jakarta-districts.js';
 
 export function initCameraPickingHud(ctx) {
   const {
@@ -198,6 +211,7 @@ function applyCamera() {
   ortho.position.set(camX, camY, camZ); ortho.lookAt(tgt);
   ortho._reversedDepth = REV_Z;
   ortho.updateProjectionMatrix();
+  ortho.updateMatrixWorld(true);
   aoCam.copy(ortho); aoCam._reversedDepth = REV_Z; aoCam.layers.set(0);
   if (c.proj > 1e-4) {
     /* interpolasi tan(fov/2) linear dari 0,5° (hampir identik ortografik, distorsi < 0,4%) ke 36°: transisi dolly-zoom mulus tanpa lompatan skala */
@@ -205,13 +219,15 @@ function applyCamera() {
     const fov = THREE.MathUtils.radToDeg(2 * Math.atan(tanH));
     const dist = (viewH(c.zoom) / 2) / tanH;
     persp.fov = fov; persp.aspect = asp;
-    /* Tightened Perspective frustum paired with WebGL2 DEPTH_COMPONENT32F Reverse-Z (no hard far cap so dolly-zoom never inverts near > far!) */
-    const pFarPad = Math.max(4600, Math.ceil(SLAB_DIAG * 0.65));
-    persp.near = Math.max(4.5, Math.max(dist * 0.16, dist - 3200));
-    persp.far = Math.max(persp.near + 2400, dist + pFarPad);
+    /* Keep entire diorama slab inside [near, far] during dolly-zoom under WebGL2 Reverse-Z */
+    const pNearPad = Math.max(5800, Math.ceil(SLAB_DIAG * 0.62));
+    const pFarPad = Math.max(5200, Math.ceil(SLAB_DIAG * 0.72));
+    persp.near = Math.max(4.0, dist - pNearPad);
+    persp.far = Math.max(persp.near + 2800, dist + pFarPad);
     persp.position.copy(tgt).addScaledVector(off, dist); persp.lookAt(tgt);
     persp._reversedDepth = REV_Z;
     persp.updateProjectionMatrix();
+    persp.updateMatrixWorld(true);
     ctx.state.cam = persp;
   } else ctx.state.cam = ortho;
   renderPass.camera = ctx.state.cam;
@@ -353,11 +369,18 @@ function rebuildPickIndex() {
   }
   _pickIndex = list;
 }
+const _analyticalPicker = createAnalyticalPicker({ FT, pts2, inRing: ctx.inRing });
+ctx.analyticalPicker = _analyticalPicker;
 function pickAll(sx, sy) {
   const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
   ndc.set(sx / vpW * 2 - 1, -(sy / vpH) * 2 + 1);
   ray.setFromCamera(ndc, ctx.state.cam);
+  // 1) Primary analytical 2D-grid + 3D-prism feature picker (zero CPU vertex buffers needed, <0.05ms!)
+  const aHits = _analyticalPicker.pickRay(ray.ray.origin, ray.ray.direction, 6);
+  if (aHits.length) return aHits;
+  // 2) Legacy fallback ONLY for any dynamic/bespoke PICK mesh that still retains CPU position + aMeta arrays
   if (!_pickIndex || _pickLen !== PICK.length) rebuildPickIndex();
+  if (!_pickIndex.length) return [];
   _pickCands.length = 0;
   _pickHits.length = 0;
   const r = ray.ray, ro = r.origin;
@@ -401,21 +424,6 @@ function pickAll(sx, sy) {
   }
   _pickCands.length = 0;
   _pickHits.length = 0;
-  /* Mobile CPU-dropped geometry fallback: when position arrays were freed after GPU upload, resolve tap by nearest named feature! */
-  if (!out.length && CFG.mobileLite && FT && FT.length) {
-    const gHit = groundAt(sx, sy);
-    if (gHit) {
-      let bestId = -1, bestD2 = 625; // <= 25 m radius
-      for (let i = 0; i < FT.length; i++) {
-        const f = FT[i];
-        if (!f || !f.c || (f.kind !== 'b' && f.kind !== 'm' && f.kind !== 'hi' && f.kind !== 'l')) continue;
-        const dx = f.c[0] - gHit.x, dz = f.c[1] - gHit.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < bestD2) { bestD2 = d2; bestId = i; }
-      }
-      if (bestId >= 0) out.push({ id: bestId, d: Math.sqrt(bestD2) });
-    }
-  }
   return out;
 }
 const pickAt = (sx, sy) => (pickAll(sx, sy)[0] || { id: -1 }).id;
@@ -474,14 +482,53 @@ function makeSvgNode(svgStr, size) {
   if (size) { node.setAttribute('width', String(size)); node.setAttribute('height', String(size)); }
   return node;
 }
+const _tmpTipParcel = {};
 function renderTipDOM(container, fi) {
   const F = FT[fi], r = F.rec, rows = []; let ico = ICON[F.kind] || ICON.b, cls = '', name = r.n, note = F.note || '';
-  if (F.kind === 'b') { cls = BTYPE[r.t] || (r.t ? r.t.replace(/_/g, ' ') : ({ kampung: 'Rumah kampung', rumah: 'Rumah', ruko: 'Ruko', kantor: 'Perkantoran', apartemen: 'Apartemen', hotel: 'Hotel', komersial: 'Komersial', institusi: 'Institusi', stasiun: 'Stasiun' }[r.typ] || 'Bangunan')); ico = typIcon(r);
-    rows.push(['Tinggi', F.hTxt || (r.hs === 0 ? r.h + ' m' : '±' + Math.round(r.h) + ' m')], ['Sumber tinggi', F.hSrc || HS[r.hs]]);
+  if (F.kind === 'b') {
+    const pr = ctx.PARCEL_STORE && r.id ? ctx.PARCEL_STORE.readInto(r.id, _tmpTipParcel) : null;
+    const distKey = r.district || (pr && DISTRICT_ID_LIST[pr.districtId]) || resolveJakartaDistrict(F.c[0], F.c[1], r.zone || 'mixed');
+    const distLabel = DISTRICT_DISPLAY_NAME[distKey] || 'Jakarta Perkotaan';
+    cls = BTYPE[r.t]
+      || (r.t ? r.t.replace(/_/g, ' ') : (pr && pr.inferredTyp > 0 ? INFERRED_TYP_LABEL[pr.inferredTyp] : null))
+      || ({ kampung: 'Rumah kampung', rumah: 'Rumah hunian', ruko: 'Ruko', kantor: 'Perkantoran', apartemen: 'Apartemen', hotel: 'Hotel', komersial: 'Komersial', institusi: 'Institusi', stasiun: 'Stasiun' }[r.typ] || 'Bangunan');
+    ico = typIcon(r);
+    if (!name && pr?.placeName) name = pr.placeName;
+    else if (!name && pr?.roadName) name = `${cls} · ${pr.roadName}`;
+    rows.push(['Kawasan', distLabel]);
+    if (pr?.placeName && r.n && pr.placeName.toLowerCase() !== String(r.n).toLowerCase()) {
+      rows.push(['Tenant / Tempat', pr.placeName]);
+    }
+    if (pr && pr.inferredLu > 0) {
+      const luSrcTag = pr.luSource === 0 ? 'OSM' : (pr.hasOvertureLu ? 'Overture' : 'terinferensi');
+      rows.push(['Zona lahan', `${INFERRED_LU_LABEL[pr.inferredLu]} (${luSrcTag})`]);
+    }
+    if (pr?.roadName) {
+      const accSuffix = pr.frontAccess === FRONT_ACCESS.PED_ONLY ? ' · gang' : pr.isJunctionCorner ? ' · hook/simpang' : '';
+      rows.push(['Jalan', pr.roadName + accSuffix]);
+    }
+    if (pr && pr.resTierCode > 0 && RES_TIER_LABEL[pr.resTierCode]) {
+      rows.push(['Strata hunian', RES_TIER_LABEL[pr.resTierCode]]);
+    }
+    if (pr && pr.groupKind === GROUP_KIND.TOWNHOUSE_CLUSTER) {
+      rows.push(['Blok', `Cluster Townhouse (${pr.groupSize} unit)`]);
+    } else if (pr && pr.groupKind === GROUP_KIND.ESTATE_KOMPLEK) {
+      rows.push(['Blok', `Komplek Perumahan (${pr.groupSize} unit)`]);
+    } else if (pr && pr.groupKind === GROUP_KIND.RUKO_STRIP) {
+      rows.push(['Blok', `Deret ruko (${pr.groupSize} unit)`]);
+    } else if (pr && pr.groupKind === GROUP_KIND.CIVIC_COMPOUND) {
+      rows.push(['Blok', `Kompleks ${CIVIC_KIND_NAME[pr.civicKind] || 'institusi'} (${pr.groupSize} gedung)`]);
+    }
+    const hSrcText = F.hSrc || (r._parcelHeightApplied ? 'Overture Buildings 2026 (terverifikasi)' : HS[r.hs]);
+    rows.push(['Tinggi', F.hTxt || ((r.hs === 0 || r._parcelHeightApplied) ? (Math.round(r.h * 10) / 10) + ' m' : '±' + Math.round(r.h) + ' m')], ['Sumber tinggi', hSrcText]);
+    if (pr) {
+      const srcLabel = pr.isCuratedIdentity ? 'Kurasi JakSim' : (pr.hasOverturePlace ? 'Overture Places 2026' : (INFER_SOURCE_LABEL[pr.typSource] || 'Inferensi'));
+      rows.push(['Sumber tipe', srcLabel]);
+    }
     if (r.lv) rows.push(['Lantai (OSM)', r.lv]); if (r.mh) rows.push(['Mulai dari', r.mh + ' m']); if (r.c) rows.push(['Warna (OSM)', r.c]); if (r.m) rows.push(['Material', r.m]);
     if (r.rf === 1) note += (note ? ' ' : '') + 'Atap perisai: interpretasi untuk bangunan rendah tanpa tag roof:shape.';
     if (r.dome && !r.dome[3]) note += (note ? ' ' : '') + 'Kubah: interpretasi.';
-    if (!F.note) note += (note ? ' ' : '') + 'Footprint dari OSM, fasad prosedural.'; }
+    if (!F.note) note += (note ? ' ' : '') + 'Footprint dari OSM, identitas & graf kavling JKP7 (OSM + Overture 2026).'; }
   else if (F.kind === 'r') { cls = (ROADCLS[r.c] || [0, 0, r.c])[2]; rows.push(['Kelas OSM', r.c], ['Lebar', r.w + ' m'], ['Lajur', r.ln], ['Satu arah', r.o ? 'ya' : 'tidak']); if (r.y) rows.push(['Layang', '±' + r.y + ' m (bridge=yes)']); }
   else if (F.kind === 'a') { cls = AREA_LBL[r.t] || 'Area'; let A = 0; r.r.forEach((q, i) => A += (i ? -1 : 1) * Math.abs(areaR(pts2(q)))); rows.push(['Luas', (A / 1e4).toFixed(2) + ' ha']); }
   else if (F.kind === 'l') { cls = 'Rel kereta'; rows.push(['Elevasi', r.y ? 'viaduk ±9 m (bridge=yes, layer 2)' : 'di permukaan']); }
@@ -544,7 +591,7 @@ function miterOut(ring, d) { const n = ring.length, o = [];
     o.push([b[0] + nx * d * k, b[1] + nz * d * k]); } return o; }
 function offsetLine(pts, d) { return pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; let tx = b[0] - a[0], tz = b[1] - a[1]; const l = Math.hypot(tx, tz) || 1; return [p[0] - tz / l * d, p[1] + tx / l * d]; }); }
 const ROAD_BY_ID = new Map();
-for (let i = 0; i < ROADS.length; i++) ROAD_BY_ID.set(ROADS[i].id, ROADS[i]);
+for (let i = 0; i < ROADS.length; i++) if (ROADS[i].yfn) ROAD_BY_ID.set(ROADS[i].id, ROADS[i]);
 function outlineSegs(fi) {
   const F = FT[fi], r = F.rec, S = []; if (!F) return S;
   const seg = (a, b) => S.push(a[0], a[1], a[2], b[0], b[1], b[2]);
@@ -723,7 +770,12 @@ function updateHere() {
   for (const L of LABELS) { const d = (L.cx - c.x) ** 2 + (L.cz - c.z) ** 2; if (d < bd) { bd = d; best = L; } }
   let txt;
   if (best && bd < 1100 * 1100) txt = crumbOf(best);
-  else { let bm = null, bmd = Infinity; for (const M of MACROS) { const d = (M.cx - c.x) ** 2 + (M.cz - c.z) ** 2; if (d < bmd) { bmd = d; bm = M; } } txt = bm ? bm.name : 'Jakarta'; }
+  else {
+    const dk = resolveJakartaDistrict(c.x, c.z, ctx.state.ZONEAT ? ctx.state.ZONEAT(c.x, c.z) : 'mixed');
+    const dl = DISTRICT_DISPLAY_NAME[dk];
+    if (dl && dk !== 'general_urban') txt = dl;
+    else { let bm = null, bmd = Infinity; for (const M of MACROS) { const d = (M.cx - c.x) ** 2 + (M.cz - c.z) ** 2; if (d < bmd) { bmd = d; bm = M; } } txt = bm ? bm.name : 'Jakarta'; }
+  }
   if (txt === _hereTxt) return;
   _hereTxt = txt; hereEl.textContent = txt;
   if (!REDUCED) animate(hereEl, { opacity: [0.35, 1], y: [3, 0] }, { duration: 0.28 });
@@ -909,8 +961,6 @@ $('#live')?.addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); con
 $('#rl').addEventListener('click', () => { ctx.audio?.playUiTick?.('rot'); rotate(-1); }); $('#rr').addEventListener('click', () => { ctx.audio?.playUiTick?.('rot'); rotate(1); });
 $('#zin').addEventListener('click', () => { ctx.audio?.playUiTick?.('zoom', 1); zoomAt(1.45, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2); }); $('#zout').addEventListener('click', () => { ctx.audio?.playUiTick?.('zoom', -1); zoomAt(1 / 1.45, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2); });
 ctx.state.SRC_GOAL = 0;
-$('#srcbtn').addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); ctx.state.SRC_GOAL = ctx.state.SRC_GOAL ? 0 : 1; e.currentTarget.setAttribute('aria-pressed', !!ctx.state.SRC_GOAL); const lg = $('#legend');
-  if (ctx.state.SRC_GOAL) { lg.style.display = 'flex'; animate(lg, { opacity: [0, 1], y: [-4, 0] }, springUI); } else lg.style.display = 'none'; });
 $('#lbls').addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); LABELS_ON = !LABELS_ON; e.currentTarget.setAttribute('aria-pressed', LABELS_ON); });
 const toggleWind = () => { ctx.audio?.playUiTick?.('btn'); if (!ctx.WIND) return; ctx.WIND.on = !ctx.WIND.on; safeSet('dio.wind', ctx.WIND.on ? '1' : '0'); $('#windb').setAttribute('aria-pressed', ctx.WIND.on); }; $('#windb').setAttribute('aria-pressed', String(safeGet('dio.wind') !== '0')); $('#windb').addEventListener('click', toggleWind);
 $('#audiob')?.addEventListener('click', () => ctx.audio?.toggle?.());

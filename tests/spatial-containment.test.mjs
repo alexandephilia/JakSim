@@ -108,6 +108,9 @@ test('ParcelOccupancyLedger prevents overlapping forecourt reservations & regist
   assert.equal(ctx.CUSTOM_STERILE_RECTS.length, 1);
   assert.equal(ctx.CUSTOM_STERILE_RECTS[0].x0, 94);
   assert.equal(ctx.CUSTOM_STERILE_RECTS[0].x1, 106);
+  // Negative proof: a differently sized claim next door is not a duplicate and must survive
+  registerParcelExclusion(ctx, 102, -200, 2, 9, 0, 'neighbor_drive');
+  assert.equal(ctx.CUSTOM_STERILE_RECTS.length, 2);
 });
 
 test('createRoofPlacer rejects concave L-notch intrusion and packs multiple rooftop items with zero OBB overlap', () => {

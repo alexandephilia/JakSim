@@ -496,7 +496,13 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
     const w1GoldGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0xc2933f, roughness: 0.10, metalness: 0.14, ...w1PO }), 'w1GoldGlass', { floorH: 3.8, bayW: 2.4, envBoost: 1.45, nightLit: 1.05, warmTint: true });
     const w1SkyGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1f364d, roughness: 0.08, metalness: 0.10, ...w1PO }), 'w1SkyGlass', { floorH: 3.6, bayW: 2.3, envBoost: 1.55, nightLit: 1.02 });
     const getB = id => {
-      const r = REC.b.find(b => b.id === id); if (!r) return null;
+      /* O(1) lookup: every landmark detail used to scan all ~96k building records. First record wins, as with find();
+         an id missing from the index (records appended later) falls back to the scan and is cached. */
+      let byId = ctx._recBById;
+      if (!byId) { byId = ctx._recBById = new Map(); for (let i = 0; i < REC.b.length; i++) if (!byId.has(REC.b[i].id)) byId.set(REC.b[i].id, REC.b[i]); }
+      let r = byId.get(id);
+      if (!r) { r = REC.b.find(b => b.id === id); if (r) byId.set(id, r); }
+      if (!r) return null;
       const baseRing = orient(r.r.map(pts2))[0];
       /* KRITIS: pakai r.topRing (badan menara inset aktual dari REC.b) & pusat OBB sejati o.P((u0+u1)/2,(v0+v1)/2) — NOL melayang! */
       const ring = (r.topRing && r.topRing.length >= 3) ? r.topRing : baseRing;

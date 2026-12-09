@@ -2,37 +2,87 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
+import {
+  CIVIC_KIND,
+  CIVIC_KIND_NAME,
+  GROUP_KIND,
+  FENCE_STYLE,
+  COMPOUND_ROLE,
+  DISTRICT_CODE,
+  DISTRICT_ID_LIST,
+  FRONT_ACCESS,
+  SIDEWALK_ROAD_CLASSES,
+  SIDEWALK_STRIP_M,
+  INFERRED_TYP,
+  INFERRED_TYP_NAME,
+  INFERRED_LU,
+  INFERRED_LU_NAME,
+  INFER_SOURCE,
+  RES_TIER_CODE,
+  FRONT_CONFIDENCE_MIN_STREET,
+  isInstitutionalCivic,
+  classifyCivicKind,
+  classifyOvertureCategory,
+  classifyRoadAccess,
+  classifyStreetNameCue,
+  isComplexRoadName,
+  isModernClusterName,
+} from '../src/world/buildings/civic-taxonomy.js';
+import { buildOwnershipIndex } from './lib/ownership-index.mjs';
+import {
+  resolveJakartaDistrict,
+  resolveResidentialTier,
+  isEliteResidentialDistrict,
+} from '../src/world/buildings/regional-grammars/jakarta-districts.js';
 
 /**
- * Build-Time Jakarta Parcel Metadata & Site Surface Trim-Sheet Compiler.
+ * Build-Time Jakarta Urban Graph, Parcel Metadata & Site Surface Trim-Sheet Compiler (JKP5).
  * Outputs isolated artifacts under public/compiled/ so it never collides with compile-world.mjs:
- *  - public/compiled/parcels.bin.gz    : JKP2 header (8B) + 20 bytes/building (collision-free 64-bit lo32+hi32 hash + frontage, setback, side clearance, corner, road class & age seed)
- *  - public/compiled/site-trim.bin.gz  : 512x512 RGBA8 albedo + 512x512 RGBA8 PBR [bump, rough, metal, ao] 2x2 tileable site trim sheet (256x256 per tile)
- *  - public/compiled/parcels-meta.json : manifest & SHA256 cache guard
+ *  - public/compiled/parcels.bin.gz    : JKP5 header (16B) + 40 bytes/building (64-bit hash + frontage edge
+ *      run, public sidewalk strip vs private setback, access kind, frontage confidence, side/rear clearances,
+ *      road class, real OSM street name index, ruko strip & civic compound graph, Indonesian civic taxonomy +
+ *      POI/area binding, full-slab district code, junction proximity, ownership, plus graph-propagated
+ *      inferredTyp, inferredLu, block-coherent clusterStyle, provenance, resTier, & street-context flags)
+ *      + compact UTF-8 street-name string table.
+ *  - public/compiled/site-trim.bin.gz  : 1024x512 RGBA8 albedo + PBR 8-tile site trim sheet
+ *  - public/compiled/parcels-meta.json : manifest, urban-graph stats & SHA256 cache guard
  */
 
 const DATA_PATH = 'public/data/jakpus.json.gz';
+const ENRICH_PATH = 'public/data/overture-enrichment.json.gz';
+const GAPFILL_PATH = 'public/data/overture-gapfill.json.gz';
+const OWNERSHIP_LIB_PATH = 'scripts/lib/ownership-index.mjs';
 const SCRIPT_PATH = 'scripts/compile-parcels.mjs';
+const TAXONOMY_PATH = 'src/world/buildings/civic-taxonomy.js';
+const DISTRICTS_PATH = 'src/world/buildings/regional-grammars/jakarta-districts.js';
 const OUT_DIR = 'public/compiled';
 const META_PATH = path.join(OUT_DIR, 'parcels-meta.json');
 const PARCELS_PATH = path.join(OUT_DIR, 'parcels.bin.gz');
 const TRIM_PATH = path.join(OUT_DIR, 'site-trim.bin.gz');
-const PARCEL_MAGIC = 0x32504b4a; // 'JKP2' little-endian
-const VERSION = 2;
-const HEADER_BYTES = 8;
-const RECORD_STRIDE = 20;
+const PARCEL_MAGIC = 0x37504b4a; // 'JKP7' little-endian
+const VERSION = 7;
+const HEADER_BYTES = 16;
+const RECORD_STRIDE = 48;
 
+const hasEnrichFile = fs.existsSync(ENRICH_PATH);
+const hasGapfillFile = fs.existsSync(GAPFILL_PATH);
 const ifStale = process.argv.includes('--if-stale');
 if (ifStale && fs.existsSync(META_PATH) && fs.existsSync(PARCELS_PATH) && fs.existsSync(TRIM_PATH)) {
   try {
     const prev = JSON.parse(fs.readFileSync(META_PATH, 'utf8'));
     if (prev.version === VERSION && prev.parcels?.collisions === 0 && prev.parcels?.stride === RECORD_STRIDE) {
-      const dataMtime = fs.statSync(DATA_PATH).mtimeMs;
-      const scriptMtime = fs.statSync(SCRIPT_PATH).mtimeMs;
+      const newestInput = Math.max(
+        fs.statSync(DATA_PATH).mtimeMs,
+        fs.statSync(SCRIPT_PATH).mtimeMs,
+        fs.statSync(TAXONOMY_PATH).mtimeMs,
+        fs.statSync(DISTRICTS_PATH).mtimeMs,
+        fs.statSync(OWNERSHIP_LIB_PATH).mtimeMs,
+        hasEnrichFile ? fs.statSync(ENRICH_PATH).mtimeMs : 0,
+        hasGapfillFile ? fs.statSync(GAPFILL_PATH).mtimeMs : 0,
+      );
       const parcelsMtime = fs.statSync(PARCELS_PATH).mtimeMs;
       const trimMtime = fs.statSync(TRIM_PATH).mtimeMs;
-      const newestInput = Math.max(dataMtime, scriptMtime);
-      if (parcelsMtime >= newestInput && trimMtime >= scriptMtime) {
+      if (parcelsMtime >= newestInput && trimMtime >= fs.statSync(SCRIPT_PATH).mtimeMs) {
         console.log('[compile-parcels] Up-to-date (mtime fresh), skipping.');
         process.exit(0);
       }
@@ -43,6 +93,11 @@ if (ifStale && fs.existsSync(META_PATH) && fs.existsSync(PARCELS_PATH) && fs.exi
 const jakpusGz = fs.readFileSync(DATA_PATH);
 const hash = crypto.createHash('sha256').update(jakpusGz);
 hash.update(fs.readFileSync(SCRIPT_PATH));
+hash.update(fs.readFileSync(TAXONOMY_PATH));
+hash.update(fs.readFileSync(DISTRICTS_PATH));
+hash.update(fs.readFileSync(OWNERSHIP_LIB_PATH));
+if (hasEnrichFile) hash.update(fs.readFileSync(ENRICH_PATH));
+if (hasGapfillFile) hash.update(fs.readFileSync(GAPFILL_PATH));
 const sha256 = hash.digest('hex');
 
 if (ifStale && fs.existsSync(META_PATH)) {
@@ -123,23 +178,202 @@ function compileParcels(RAW) {
   const META = RAW[0];
   const Qd = META.q;
 
+  // Load optional Overture Maps 2026 enrichment sidecar + live ownership-index bespoke/curated registries
+  let overtureById = {};
+  let overtureLuRaw = [];
+  if (hasEnrichFile) {
+    try {
+      const enrObj = JSON.parse(zlib.gunzipSync(fs.readFileSync(ENRICH_PATH)).toString('utf8'));
+      if (enrObj && typeof enrObj.byId === 'object') overtureById = enrObj.byId;
+      if (enrObj && Array.isArray(enrObj.lu)) overtureLuRaw = enrObj.lu;
+    } catch (e) {
+      console.warn('[compile-parcels] Failed to read overture-enrichment.json.gz:', e?.message || e);
+    }
+  }
+  const bespokeOwnedIds = new Set();
+  const curatedIdentityById = new Map();
+  try {
+    const ownIdx = buildOwnershipIndex();
+    for (const id of ownIdx.own.keys()) bespokeOwnedIds.add(id);
+    for (const [id, refs] of ownIdx.byId.entries()) {
+      let bestName = '', bestType = '', isOwn = ownIdx.own.has(id);
+      for (let ri = 0; ri < refs.length; ri++) {
+        const rf = refs[ri];
+        if (rf.role === 'identity') {
+          if (rf.name) bestName = rf.name;
+          if (rf.type) bestType = rf.type;
+          if (rf.ownFlag) isOwn = true;
+        }
+      }
+      if (bestName || bestType || isOwn) {
+        curatedIdentityById.set(id, { n: bestName, t: bestType, own: isOwn });
+      }
+    }
+  } catch (e) {
+    console.warn('[compile-parcels] Ownership index scan skipped:', e?.message || e);
+  }
+
   const bldgs = [];
   const roads = [];
+  const civicAreas = [];
+  const luPolys = [];
+  const partCivicByPid = new Map();
   for (let i = 1; i < RAW.length; i++) {
     const r = RAW[i];
     if (r.k === 'b' && r.r && r.r[0] && r.r[0].length >= 6) bldgs.push(r);
     else if (r.k === 'r' && r.p && r.p.length >= 4) roads.push(r);
+    else if (r.k === 'p' && r.pid && r.n) {
+      const ck = classifyCivicKind(r);
+      if (ck > 0 && !partCivicByPid.has(r.pid)) partCivicByPid.set(r.pid, ck);
+    } else if (r.k === 'a' && r.n && r.r && r.r[0] && r.r[0].length >= 6) {
+      const ck = classifyCivicKind(r);
+      if (ck > 0) {
+        const flat = r.r[0], nPts = flat.length >> 1;
+        const rg = new Array(nPts);
+        let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+        for (let k = 0; k < nPts; k++) {
+          const px = flat[k * 2] * Qd, pz = flat[k * 2 + 1] * Qd;
+          rg[k] = [px, pz];
+          if (px < x0) x0 = px; if (px > x1) x1 = px;
+          if (pz < z0) z0 = pz; if (pz > z1) z1 = pz;
+        }
+        civicAreas.push({ rg: orientOuterCCW(rg), x0, x1, z0, z1, ck });
+      }
+    } else if (r.k === 'lu' && Array.isArray(r.d)) {
+      for (let li = 0; li < r.d.length; li++) {
+        const item = r.d[li];
+        if (!item || !Array.isArray(item.r) || item.r.length < 6) continue;
+        const flat = item.r, nPts = flat.length >> 1;
+        const rg = new Array(nPts);
+        let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+        for (let k = 0; k < nPts; k++) {
+          const px = flat[k * 2] * Qd, pz = flat[k * 2 + 1] * Qd;
+          rg[k] = [px, pz];
+          if (px < x0) x0 = px; if (px > x1) x1 = px;
+          if (pz < z0) z0 = pz; if (pz > z1) z1 = pz;
+        }
+        const ccw = orientOuterCCW(rg);
+        const luA = Math.abs(areaR(ccw));
+        if (item.t >= 1 && item.t <= 9 && luA >= 40) {
+          luPolys.push({ rg: ccw, x0, x1, z0, z1, t: item.t | 0, area: luA, n: item.n || '', isOverture: false });
+        }
+        if (item.n) {
+          const ck = classifyCivicKind({ n: item.n });
+          if (ck > 0) civicAreas.push({ rg: ccw, x0, x1, z0, z1, ck });
+        }
+      }
+    }
+  }
+  // Merge Overture base/land_use polygons (OSM polygons take priority on equal/smaller area!)
+  for (let oi = 0; oi < overtureLuRaw.length; oi++) {
+    const item = overtureLuRaw[oi];
+    if (!item || !Array.isArray(item.r) || item.r.length < 6) continue;
+    const flat = item.r, nPts = flat.length >> 1;
+    const rg = new Array(nPts);
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let k = 0; k < nPts; k++) {
+      const px = flat[k * 2] * Qd, pz = flat[k * 2 + 1] * Qd;
+      rg[k] = [px, pz];
+      if (px < x0) x0 = px; if (px > x1) x1 = px;
+      if (pz < z0) z0 = pz; if (pz > z1) z1 = pz;
+    }
+    const ccw = orientOuterCCW(rg);
+    const luA = Math.abs(areaR(ccw));
+    if (item.t >= 1 && item.t <= 9 && luA >= 60) {
+      luPolys.push({ rg: ccw, x0, x1, z0, z1, t: item.t | 0, area: luA, n: item.n || '', isOverture: true });
+    }
+    if (item.n) {
+      const ck = classifyCivicKind({ n: item.n });
+      if (ck > 0) civicAreas.push({ rg: ccw, x0, x1, z0, z1, ck });
+    }
+  }
+  // Explicit OSM landuse wins over Overture at equal scale; smallest enclosing polygon wins!
+  luPolys.sort((a, b) => (a.isOverture !== b.isOverture ? (a.isOverture ? 1 : -1) : a.area - b.area));
+  const LU_CS = 96;
+  const LU_G = new Map();
+  for (let i = 0; i < luPolys.length; i++) {
+    const lp = luPolys[i];
+    const gx0 = Math.floor(lp.x0 / LU_CS), gx1 = Math.floor(lp.x1 / LU_CS);
+    const gz0 = Math.floor(lp.z0 / LU_CS), gz1 = Math.floor(lp.z1 / LU_CS);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const k = gx + ',' + gz;
+        let arr = LU_G.get(k);
+        if (!arr) { arr = []; LU_G.set(k, arr); }
+        arr.push(lp);
+      }
+    }
   }
 
-  // 1) Spatial road grid (20m cells) storing [ax, az, bx, bz, halfW, roadClassCode, dx, dz, invL2]
+  // 0) Deduplicated UTF-8 street-name interning table (index 0 = '')
+  const roadNames = [''];
+  const roadNameMap = new Map([['', 0]]);
+  const internRoadName = (rawName) => {
+    const s = String(rawName || '').trim();
+    if (!s) return 0;
+    let idx = roadNameMap.get(s);
+    if (idx === undefined) {
+      if (roadNames.length >= 65534) return 0;
+      idx = roadNames.length;
+      roadNames.push(s);
+      roadNameMap.set(s, idx);
+    }
+    return idx;
+  };
+
+  // 1) Spatial road grid (20m cells) storing [ax, az, bx, bz, halfW, roadClassCode, dx, dz, invL2, tx, tz, roadNameIdx, accessKind, sidewalkDm, isDeadEnd]
+  //    AND road-endpoint junction detector (deg >= 3 ground road intersections + 0.5m dead-end cul-de-sac detector!)
   const RCS = 20;
+  const SIDEWALK_SET = new Set(SIDEWALK_ROAD_CLASSES);
   const RG = new Map();
+  const nodeDeg = new Map();
+  const nodePos = new Map();
+  const fineEndDeg = new Map();
+  const addEnd = (px, pz, rc) => {
+    if (rc < 1) return;
+    const k = `${Math.round(px / 3)},${Math.round(pz / 3)}`;
+    const prev = nodeDeg.get(k) || 0;
+    nodeDeg.set(k, prev + 1);
+    if (!nodePos.has(k)) nodePos.set(k, [px, pz]);
+  };
+  const fineKey = (px, pz) => `${Math.round(px * 2)},${Math.round(pz * 2)}`;
+  const LOCAL_DEADEND_RE = /^(residential|living_street|unclassified|service)$/;
+  for (let ri = 0; ri < roads.length; ri++) {
+    const rd = roads[ri];
+    if (rd.y || rd.underpass) continue;
+    const rc = roadClassCode(rd.c);
+    if (rc < 1) continue;
+    const pts = rd.p;
+    const nV = pts.length >> 1;
+    if (nV >= 2) {
+      const k0 = fineKey(pts[0] * Qd, pts[1] * Qd);
+      const k1 = fineKey(pts[(nV - 1) * 2] * Qd, pts[(nV - 1) * 2 + 1] * Qd);
+      fineEndDeg.set(k0, (fineEndDeg.get(k0) || 0) + 1);
+      fineEndDeg.set(k1, (fineEndDeg.get(k1) || 0) + 1);
+    }
+  }
   for (let ri = 0; ri < roads.length; ri++) {
     const rd = roads[ri];
     if (rd.y || rd.underpass) continue; // elevated tollways/flyovers/underpasses do not act as street-level parcel frontage!
     const rc = roadClassCode(rd.c);
     const hw = (rd.w || 4) * 0.5;
+    const rnIdx = internRoadName(rd.n);
+    const access = classifyRoadAccess(rd.c, rd.w || 4);
+    const swDm = SIDEWALK_SET.has(rd.c) ? Math.round(SIDEWALK_STRIP_M * 10) : 0;
     const pts = rd.p;
+    const nV = pts.length >> 1;
+    let isDeadEnd = 0;
+    if (nV >= 2) {
+      const xA = pts[0] * Qd, zA = pts[1] * Qd;
+      const xB = pts[(nV - 1) * 2] * Qd, zB = pts[(nV - 1) * 2 + 1] * Qd;
+      addEnd(xA, zA, rc);
+      addEnd(xB, zB, rc);
+      if (LOCAL_DEADEND_RE.test(rd.c || '')) {
+        const dA = fineEndDeg.get(fineKey(xA, zA)) || 0;
+        const dB = fineEndDeg.get(fineKey(xB, zB)) || 0;
+        if (dA === 1 || dB === 1) isDeadEnd = 1;
+      }
+    }
     for (let i = 0; i + 3 < pts.length; i += 2) {
       const ax = pts[i] * Qd, az = pts[i + 1] * Qd;
       const bx = pts[i + 2] * Qd, bz = pts[i + 3] * Qd;
@@ -147,7 +381,7 @@ function compileParcels(RAW) {
       const l2 = dx * dx + dz * dz;
       if (l2 < 0.04) continue;
       const l = Math.sqrt(l2);
-      const seg = [ax, az, bx, bz, hw, rc, dx, dz, 1 / l2, dx / l, dz / l];
+      const seg = [ax, az, bx, bz, hw, rc, dx, dz, 1 / l2, dx / l, dz / l, rnIdx, access, swDm, isDeadEnd];
       const gx0 = Math.floor((Math.min(ax, bx) - hw) / RCS);
       const gx1 = Math.floor((Math.max(ax, bx) + hw) / RCS);
       const gz0 = Math.floor((Math.min(az, bz) - hw) / RCS);
@@ -163,10 +397,40 @@ function compileParcels(RAW) {
     }
   }
 
+  // Spatial grid (32m cells) for true deg >= 3 intersections
+  const JCS = 32;
+  const JG = new Map();
+  let nJunctions = 0;
+  for (const [k, deg] of nodeDeg) {
+    if (deg < 3) continue;
+    const [jx, jz] = nodePos.get(k);
+    nJunctions++;
+    const gk = `${Math.floor(jx / JCS)},${Math.floor(jz / JCS)}`;
+    let arr = JG.get(gk);
+    if (!arr) { arr = []; JG.set(gk, arr); }
+    arr.push([jx, jz]);
+  }
+  function queryNearestJunction(px, pz, maxDist = 96) {
+    const rCell = Math.ceil(maxDist / JCS);
+    const gx0 = Math.floor(px / JCS), gz0 = Math.floor(pz / JCS);
+    let best = 255;
+    for (let ox = -rCell; ox <= rCell; ox++) {
+      for (let oz = -rCell; oz <= rCell; oz++) {
+        const arr = JG.get(`${gx0 + ox},${gz0 + oz}`);
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i++) {
+          const d = Math.hypot(arr[i][0] - px, arr[i][1] - pz);
+          if (d < best) best = d;
+        }
+      }
+    }
+    return Math.min(255, Math.round(best));
+  }
+
   function queryRoad(px, pz, maxDist = 28) {
     const gx0 = Math.floor((px - maxDist) / RCS), gx1 = Math.floor((px + maxDist) / RCS);
     const gz0 = Math.floor((pz - maxDist) / RCS), gz1 = Math.floor((pz + maxDist) / RCS);
-    let bestD = 999, bestCls = 0, bestTx = 1, bestTz = 0;
+    let bestD = 999, bestCls = 0, bestTx = 1, bestTz = 0, bestRn = 0, bestAcc = FRONT_ACCESS.NONE, bestSw = 0, bestDeadEnd = 0;
     for (let gx = gx0; gx <= gx1; gx++) {
       for (let gz = gz0; gz <= gz1; gz++) {
         const arr = RG.get(gx + ',' + gz);
@@ -176,17 +440,34 @@ function compileParcels(RAW) {
           let u = ((px - s[0]) * s[6] + (pz - s[1]) * s[7]) * s[8];
           if (u < 0) u = 0; else if (u > 1) u = 1;
           const d = Math.hypot(s[0] + s[6] * u - px, s[1] + s[7] * u - pz) - s[4];
-          if (d < bestD) { bestD = d; bestCls = s[5]; bestTx = s[9]; bestTz = s[10]; }
+          if (d < bestD) { bestD = d; bestCls = s[5]; bestTx = s[9]; bestTz = s[10]; bestRn = s[11]; bestAcc = s[12]; bestSw = s[13]; bestDeadEnd = s[14]; }
         }
       }
     }
-    return [bestD, bestCls, bestTx, bestTz];
+    return [bestD, bestCls, bestTx, bestTz, bestRn, bestAcc, bestSw, bestDeadEnd];
   }
 
-  // 2) Spatial building grid (24m cells) for fast neighbor side-clearance & front-obstruction checks
+  // Does a public ground road cut between point A and point B? (prevents civic compounds jumping across streets!)
+  function roadBetween(ax, az, bx, bz) {
+    const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
+    const [d] = queryRoad(mx, mz, 8);
+    return d < 0.8;
+  }
+
+  function pip(x, z, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], zi = poly[i][1], xj = poly[j][0], zj = poly[j][1];
+      if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-12) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+
+  // 2) Spatial building grid (24m cells) for fast neighbor clearance & compound/strip adjacency
   const BCS = 24;
   const BG = new Map();
   const parsed = new Array(bldgs.length);
+  let nAreaBound = 0;
   for (let i = 0; i < bldgs.length; i++) {
     const r = bldgs[i];
     const flat = r.r[0];
@@ -201,7 +482,102 @@ function compileParcels(RAW) {
     }
     const ring = orientOuterCCW(rawRing);
     const A = Math.abs(areaR(ring));
-    const entry = { idx: i, r, ring, A, x0, x1, z0, z1 };
+    const cx = (x0 + x1) * 0.5, cz = (z0 + z1) * 0.5;
+    let civicKind = classifyCivicKind(r);
+    if (civicKind === CIVIC_KIND.NONE && partCivicByPid.has(r.id)) {
+      civicKind = partCivicByPid.get(r.id);
+      nAreaBound++;
+    }
+    if (civicKind === CIVIC_KIND.NONE && civicAreas.length) {
+      for (let ai = 0; ai < civicAreas.length; ai++) {
+        const ca = civicAreas[ai];
+        if (cx >= ca.x0 && cx <= ca.x1 && cz >= ca.z0 && cz <= ca.z1 && pip(cx, cz, ca.rg)) {
+          civicKind = ca.ck;
+          nAreaBound++;
+          break;
+        }
+      }
+    }
+    let osmLuType = 0;
+    let osmLuName = '';
+    let ovLuCode = 0;
+    const luArr = LU_G.get(`${Math.floor(cx / LU_CS)},${Math.floor(cz / LU_CS)}`);
+    if (luArr) {
+      for (let li = 0; li < luArr.length; li++) {
+        const lp = luArr[li];
+        if (cx >= lp.x0 && cx <= lp.x1 && cz >= lp.z0 && cz <= lp.z1 && pip(cx, cz, lp.rg)) {
+          if (lp.isOverture) {
+            if (!ovLuCode) ovLuCode = lp.t;
+            if (!osmLuName && lp.n) osmLuName = lp.n;
+          } else if (!osmLuType) {
+            osmLuType = lp.t;
+            osmLuName = lp.n || '';
+            break;
+          }
+        }
+      }
+    }
+    const curId = curatedIdentityById.get(String(r.id)) || null;
+    const isBespokeOwned = bespokeOwnedIds.has(String(r.id)) || !!(curId && curId.own);
+    const isCuratedIdentity = !!curId;
+    const ovEnr = overtureById[String(r.id)] || null;
+    const ovCatRes = ovEnr ? classifyOvertureCategory(ovEnr.cat || '', ovEnr.cls || '', ovEnr.n || '', ovEnr.br || '') : null;
+
+    if (curId && civicKind === CIVIC_KIND.NONE) {
+      civicKind = classifyCivicKind({ n: curId.n || '', t: curId.t || '' });
+    }
+    if (ovCatRes && civicKind === CIVIC_KIND.NONE && ovCatRes.civicKind > 0) {
+      civicKind = ovCatRes.civicKind;
+    }
+
+    // Real Overture height fills missing OSM height (`r.hs !== 0`) in 0.5m increments (1..255 => 0.5..127.5m)
+    let enrichedHeightDm = 0;
+    let hasOvertureHeight = false;
+    let effH = +r.h || 4;
+    if (ovEnr && r.hs !== 0) {
+      const ovH = Number.isFinite(ovEnr.h) && ovEnr.h >= 2.5 ? ovEnr.h : (Number.isFinite(ovEnr.fl) && ovEnr.fl >= 1 ? ovEnr.fl * 3.3 : 0);
+      if (ovH >= 2.5) {
+        effH = ovH;
+        enrichedHeightDm = Math.max(1, Math.min(255, Math.round(ovH * 2)));
+        hasOvertureHeight = true;
+      }
+    }
+
+    const placeNameRaw = (curId && curId.n) ? curId.n : (ovEnr ? (ovEnr.n || ovEnr.br || '') : '');
+    const placeConf = curId ? 1.5 : (ovEnr ? (ovEnr.cf || 0.5) : 0);
+    const hasOverturePlace = !!(ovEnr && (ovEnr.n || ovEnr.br || ovEnr.cat));
+    const placeDensityTier = ovEnr ? Math.min(7, (ovEnr.pc | 0)) : 0;
+
+    const entry = {
+      idx: i, r, ring, A, x0, x1, z0, z1, cx, cz, civicKind, osmLuType, osmLuName, ovLuCode,
+      curId, ovEnr, ovCatRes, effH, enrichedHeightDm,
+      isBespokeOwned, isCuratedIdentity, hasOverturePlace, hasOvertureHeight,
+      hasOvertureLu: ovLuCode > 0 && !osmLuType,
+      placeDensityTier, placeNameRaw, placeConf, placeNameIdx: 0,
+      districtId: DISTRICT_CODE[resolveJakartaDistrict(cx, cz, 'mixed', { isHighRise: effH >= 28 })] ?? 0,
+      frontEdge: 255, secEdge: 255, frontCm: 0, secClr: 65000,
+      sideLDm: 250, sideRDm: 250, rearClearDm: 250, roadClass: 0,
+      roadNameIdx: 0, frontLenDm: 0, junctionDistM: 255,
+      frontRun: 0, frontAccess: FRONT_ACCESS.NONE, publicStripDm: 0, frontConf: 0,
+      bestN: [0, 0], bestT: [1, 0], fmx: cx, fmz: cz,
+      groupId: 0, groupKind: GROUP_KIND.SINGLE, groupSize: 1, groupSlot: 0,
+      compoundRole: COMPOUND_ROLE.SOLO,
+      inferredTyp: INFERRED_TYP.UNKNOWN,
+      inferredLu: INFERRED_LU.UNKNOWN,
+      typSource: INFER_SOURCE.MORPHOLOGY,
+      luSource: INFER_SOURCE.MORPHOLOGY,
+      resTierCode: RES_TIER_CODE.NONE,
+      clusterStyle: 0,
+      isCommercialStreet: false,
+      isResidentialBlock: false,
+      partyWallMask: 0,
+      fenceStyle: FENCE_STYLE.NONE,
+      hasBackyardPool: false,
+      isDeadEndStreet: false,
+      isNamedKomplek: false,
+      clusterTemplate: 0,
+      rearFacesRoad: false,
+    };
     parsed[i] = entry;
     const gx0 = Math.floor((x0 - 2) / BCS), gx1 = Math.floor((x1 + 2) / BCS);
     const gz0 = Math.floor((z0 - 2) / BCS), gz1 = Math.floor((z1 + 2) / BCS);
@@ -212,6 +588,39 @@ function compileParcels(RAW) {
         if (!arr) { arr = []; BG.set(k, arr); }
         arr.push(entry);
       }
+    }
+  }
+
+  const nPoiBound = nAreaBound;
+
+  // 2b) 100m verticality cell pass so cbd_core district resolves real Thamrin/Sudirman/SCBD/Rasuna Said clusters at build time
+  {
+    const ZCS = 100;
+    const zCells = new Map();
+    for (let i = 0; i < parsed.length; i++) {
+      const b = parsed[i], h = +b.r.h || 4;
+      const k = `${Math.floor(b.cx / ZCS)},${Math.floor(b.cz / ZCS)}`;
+      let c = zCells.get(k);
+      if (!c) { c = { A: 0, hA: 0, tallA: 0 }; zCells.set(k, c); }
+      c.A += b.A;
+      c.hA += h * b.A;
+      if (h >= 28) c.tallA += b.A;
+    }
+    for (let i = 0; i < parsed.length; i++) {
+      const b = parsed[i];
+      const gx = Math.floor(b.cx / ZCS), gz = Math.floor(b.cz / ZCS);
+      let sA = 0, shA = 0, sTall = 0;
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const c = zCells.get(`${gx + ox},${gz + oz}`);
+          if (!c) continue;
+          const w = (ox || oz) ? 0.5 : 1.0;
+          sA += c.A * w; shA += c.hA * w; sTall += c.tallA * w;
+        }
+      }
+      const isCbdZone = sA > 0 && ((sTall / sA) > 0.30 || (shA / sA) > 28);
+      const distName = resolveJakartaDistrict(b.cx, b.cz, isCbdZone ? 'cbd' : 'mixed', { isHighRise: (+b.r.h || 4) >= 28 });
+      b.districtId = DISTRICT_CODE[distName] ?? 0;
     }
   }
 
@@ -272,35 +681,16 @@ function compileParcels(RAW) {
     return best;
   }
 
-  // 3) Pack 8-byte JKP2 header + 20 bytes per building (collision-free 64-bit lo32+hi32 hash)
-  const stride = RECORD_STRIDE;
-  const buf = new ArrayBuffer(HEADER_BYTES + parsed.length * stride);
-  const dv = new DataView(buf);
-  dv.setUint32(0, PARCEL_MAGIC, true);
-  dv.setUint16(4, VERSION, true);
-  dv.setUint16(6, stride, true);
-  const idSeenCount = new Map();
-  const hashSeen = new Set();
-  let collisions = 0, dupIds = 0, nCorner = 0, nTouchRow = 0, nForecourt = 0, nStandalone = 0;
-
+  // 3) Per-building frontage, side/rear clearances, street address & intersection distance
   for (let i = 0; i < parsed.length; i++) {
     const b = parsed[i];
-    const r = b.r;
     const rg = b.ring;
     const n = rg.length;
-    const baseId = String(r.id);
-    const seenN = idSeenCount.get(baseId) || 0;
-    idSeenCount.set(baseId, seenN + 1);
-    const idStr = seenN === 0 ? baseId : `${baseId}#${seenN}`;
-    if (seenN > 0) dupIds++;
-    const idLo = fnv1a32(idStr);
-    const idHi = murmur3_32(idStr);
-    const key64 = (BigInt(idHi) << 32n) | BigInt(idLo);
-    if (hashSeen.has(key64)) collisions++;
-    else hashSeen.add(key64);
 
-    // Score each edge for TRUE road-facing candidacy (normal approaches road + edge aligns with road tangent!)
-    let bestK = 255, bestScore = 1e9, bestClr = 999, bestCls = 0, bestLen = 0, bestN = [0, 0], bestT = [1, 0], bestA = null, bestRT = [1, 0];
+    // Score each edge for TRUE road-facing candidacy: normal approaches road, edge aligns with road tangent,
+    // the road is one a parcel can be entered from, and no neighbor building stands between wall and road.
+    let bestK = 255, bestClr = 999, bestCls = 0, bestLen = 0, bestRn = 0, bestAcc = FRONT_ACCESS.NONE, bestSwDm = 0, bestConf = 0;
+    let bestN = [0, 0], bestT = [1, 0], bestA = null, bestRT = [1, 0];
     const cands = [];
     for (let k = 0; k < n && k < 254; k++) {
       const a = rg[k], p2 = rg[(k + 1) % n];
@@ -308,27 +698,70 @@ function compileParcels(RAW) {
       if (l < 2.1) continue;
       const tx = dx / l, tz = dz / l, nx = tz, nz = -tx;
       const mx = (a[0] + p2[0]) * 0.5, mz = (a[1] + p2[1]) * 0.5;
-      const [dMid, clsMid, rtxM, rtzM] = queryRoad(mx, mz, 24);
+      const [dMid, clsMid, _rtxM, _rtzM, rnM] = queryRoad(mx, mz, 24);
       const stepOut = Math.min(3.2, Math.max(1.0, dMid * 0.65));
-      const [dOut, clsOut, rtxO, rtzO] = queryRoad(mx + nx * stepOut, mz + nz * stepOut, 24);
+      const [dOut, clsOut, rtxO, rtzO, rnO, accO, swO] = queryRoad(mx + nx * stepOut, mz + nz * stepOut, 24);
       const [dIn] = queryRoad(mx - nx * 1.8, mz - nz * 1.8, 24);
       const align = Math.abs(tx * rtxO + tz * rtzO);
-      // Edge truly faces a road iff stepping outward strictly reduces distance to road (or road is right at wall <1.5m) AND wall aligns with road!
       const approachesRoad = (dMid < 1.8 && dOut < dIn) || (dOut < dMid - stepOut * 0.42);
-      const roadFacing = dMid < 22 && approachesRoad && align > 0.58;
+      const roadFacing = dMid < 22 && approachesRoad && align > 0.58 && accO !== FRONT_ACCESS.NONE;
+      if (!roadFacing) continue;
       const edgeCls = clsMid || clsOut;
-      if (roadFacing) {
-        // Prefer closer road + higher road class + strong alignment + longer frontage edge
-        const sc = dMid - edgeCls * 1.15 - align * 1.2 - Math.min(5.0, l * 0.16);
-        cands.push({ k, sc, dMid, cls: edgeCls, l, nx, nz, tx, tz, a, rtx: rtxO, rtz: rtzO });
-        if (sc < bestScore) {
-          bestScore = sc; bestK = k; bestClr = dMid; bestCls = edgeCls; bestLen = l;
-          bestN = [nx, nz]; bestT = [tx, tz]; bestA = a; bestRT = [rtxO, rtzO];
+      const obstructed = dMid > 0.9 && neighborClearAlong(i, mx + nx * 0.15, mz + nz * 0.15, nx, nz, Math.min(22, dMid + 0.5)) < dMid - 0.3;
+      const sc = dMid - edgeCls * 1.15 - align * 1.2 - Math.min(5.0, l * 0.16)
+        + (obstructed ? 14 : 0) + (accO === FRONT_ACCESS.PED_ONLY ? 2.5 : 0);
+      cands.push({ k, sc, dMid, cls: edgeCls, l, nx, nz, tx, tz, a, rtx: rtxO, rtz: rtzO, rn: rnO || rnM, acc: accO, sw: swO, align, obstructed });
+    }
+    if (cands.length) {
+      let c0 = cands[0], sc1 = 1e9;
+      for (let ci = 1; ci < cands.length; ci++) if (cands[ci].sc < c0.sc) c0 = cands[ci];
+      for (let ci = 0; ci < cands.length; ci++) {
+        const cd = cands[ci];
+        // A rival only counts against confidence when it faces a different way (collinear split edges are one front).
+        if (cd !== c0 && cd.sc < sc1 && cd.nx * c0.nx + cd.nz * c0.nz < 0.9) sc1 = cd.sc;
+      }
+      bestK = c0.k; bestClr = c0.dMid; bestCls = c0.cls; bestLen = c0.l; bestRn = c0.rn; bestAcc = c0.acc; bestSwDm = c0.sw;
+      bestN = [c0.nx, c0.nz]; bestT = [c0.tx, c0.tz]; bestA = c0.a; bestRT = [c0.rtx, c0.rtz];
+      const margin = Math.max(0, Math.min(1, (sc1 - c0.sc) / 4));
+      bestConf = (c0.obstructed ? 0 : 0.5) + 0.3 * Math.max(0, Math.min(1, (c0.align - 0.58) / 0.42)) + 0.2 * margin;
+    }
+
+    // Extended setback pass (22m..44m) for large plaza towers, hospitals, schools & deep-setback villas
+    if (!cands.length && (b.A >= 150 || (+b.r.h || 4) >= 12 || b.civicKind > 0)) {
+      for (let k = 0; k < n && k < 254; k++) {
+        const a = rg[k], p2 = rg[(k + 1) % n];
+        const dx = p2[0] - a[0], dz = p2[1] - a[1], l = Math.hypot(dx, dz);
+        if (l < 3.5) continue;
+        const tx = dx / l, tz = dz / l, nx = tz, nz = -tx;
+        const mx = (a[0] + p2[0]) * 0.5, mz = (a[1] + p2[1]) * 0.5;
+        const [dMid, clsMid, _rtxM, _rtzM, rnM] = queryRoad(mx, mz, 44);
+        if (dMid >= 42 || clsMid < 2) continue;
+        const stepOut = Math.min(5.0, Math.max(2.0, dMid * 0.35));
+        const [dOut, clsOut, rtxO, rtzO, rnO, accO, swO] = queryRoad(mx + nx * stepOut, mz + nz * stepOut, 44);
+        const align = Math.abs(tx * rtxO + tz * rtzO);
+        if (dOut >= dMid - stepOut * 0.40 || align <= 0.50 || accO === FRONT_ACCESS.NONE) continue;
+        const obstructed = neighborClearAlong(i, mx + nx * 0.15, mz + nz * 0.15, nx, nz, Math.min(36, dMid + 0.5)) < dMid - 0.5;
+        if (obstructed) continue;
+        const edgeCls = clsMid || clsOut;
+        const sc = dMid - edgeCls * 1.4 - align * 1.4 - Math.min(5.0, l * 0.14) + (accO === FRONT_ACCESS.PED_ONLY ? 4.0 : 0);
+        cands.push({ k, sc, dMid, cls: edgeCls, l, nx, nz, tx, tz, a, rtx: rtxO, rtz: rtzO, rn: rnO || rnM, acc: accO, sw: swO, align, obstructed: false });
+      }
+      if (cands.length) {
+        let c0 = cands[0], sc1 = 1e9;
+        for (let ci = 1; ci < cands.length; ci++) if (cands[ci].sc < c0.sc) c0 = cands[ci];
+        for (let ci = 0; ci < cands.length; ci++) {
+          const cd = cands[ci];
+          if (cd !== c0 && cd.sc < sc1 && cd.nx * c0.nx + cd.nz * c0.nz < 0.9) sc1 = cd.sc;
         }
+        bestK = c0.k; bestClr = c0.dMid; bestCls = c0.cls; bestLen = c0.l; bestRn = c0.rn; bestAcc = c0.acc; bestSwDm = c0.sw;
+        bestN = [c0.nx, c0.nz]; bestT = [c0.tx, c0.tz]; bestA = c0.a; bestRT = [c0.rtx, c0.rtz];
+        const margin = Math.max(0, Math.min(1, (sc1 - c0.sc) / 4));
+        const distDecay = Math.max(0.55, 1 - Math.max(0, c0.dMid - 22) / 40);
+        bestConf = (0.48 + 0.28 * Math.max(0, Math.min(1, (c0.align - 0.50) / 0.50)) + 0.16 * margin) * distDecay;
       }
     }
 
-    // Fallback: longest edge if interior building has no road within 22m
+    // Fallback: longest edge if interior building has no road within frontage range
     if (bestK === 255) {
       let maxL = 0;
       for (let k = 0; k < n && k < 254; k++) {
@@ -341,19 +774,60 @@ function compileParcels(RAW) {
       }
       bestClr = 24.0;
       bestCls = 0;
+      const [, , , , nearRn] = queryRoad(b.cx, b.cz, 56);
+      bestRn = nearRn;
+    }
+
+    // If the closest segment was an unnamed service spur/gang, inherit the nearest named street within 38m for address context
+    if (bestRn === 0) {
+      const gx0 = Math.floor((b.cx - 38) / RCS), gx1 = Math.floor((b.cx + 38) / RCS);
+      const gz0 = Math.floor((b.cz - 38) / RCS), gz1 = Math.floor((b.cz + 38) / RCS);
+      let bestNamedD = 38;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const arr = RG.get(gx + ',' + gz);
+          if (!arr) continue;
+          for (let si = 0; si < arr.length; si++) {
+            const s = arr[si];
+            if (!s[11]) continue;
+            let u = ((b.cx - s[0]) * s[6] + (b.cz - s[1]) * s[7]) * s[8];
+            if (u < 0) u = 0; else if (u > 1) u = 1;
+            const d = Math.hypot(s[0] + s[6] * u - b.cx, s[1] + s[7] * u - b.cz) - s[4];
+            if (d < bestNamedD) { bestNamedD = d; bestRn = s[11]; }
+          }
+        }
+      }
+    }
+
+    // Frontage run: OSM splits one street wall into several collinear edges; extend the canonical edge over
+    // contiguous neighbors that face the same way and sit on the same street so the whole wall is "front".
+    let runPrev = 0, runNext = 0;
+    if (bestCls > 0) {
+      const sameFront = (k) => {
+        const ea = rg[k], eb = rg[(k + 1) % n];
+        const ex = eb[0] - ea[0], ez = eb[1] - ea[1], el = Math.hypot(ex, ez);
+        if (el < 0.4) return false;
+        if ((ez / el) * bestN[0] + (-ex / el) * bestN[1] < 0.94) return false;
+        const [dE] = queryRoad((ea[0] + eb[0]) * 0.5, (ea[1] + eb[1]) * 0.5, 24);
+        // A stepped-out wall has less forecourt than the canonical edge; letting it inherit that depth would pave the road.
+        return dE <= bestClr + 2.5 && dE >= bestClr - 0.4;
+      };
+      while (runNext < 15 && runPrev + runNext + 1 < n && sameFront((bestK + runNext + 1) % n)) runNext++;
+      while (runPrev < 15 && runPrev + runNext + 1 < n && sameFront((bestK - runPrev - 1 + n) % n)) runPrev++;
     }
 
     // Exact 3-point minimum road clearance AND neighbor building obstruction along front edge
     let finalFrontClr = bestClr;
+    let fmx = b.cx, fmz = b.cz;
     if (bestA && bestLen > 0) {
       const pL = [bestA[0] + bestT[0] * (bestLen * 0.22), bestA[1] + bestT[1] * (bestLen * 0.22)];
       const pM = [bestA[0] + bestT[0] * (bestLen * 0.50), bestA[1] + bestT[1] * (bestLen * 0.50)];
       const pR = [bestA[0] + bestT[0] * (bestLen * 0.78), bestA[1] + bestT[1] * (bestLen * 0.78)];
+      fmx = pM[0]; fmz = pM[1];
       const [cL] = queryRoad(pL[0], pL[1], 24);
       const [cM] = queryRoad(pM[0], pM[1], 24);
       const [cR] = queryRoad(pR[0], pR[1], 24);
       const rMin = Math.max(0, Math.min(cL, cM, cR));
-      // Check neighbor building blocking the forecourt ahead of the wall
       const maxCheck = Math.min(18, Math.max(2.0, rMin));
       const nFront = Math.min(
         neighborClearAlong(i, pM[0] + bestN[0] * 0.15, pM[1] + bestN[1] * 0.15, bestN[0], bestN[1], maxCheck),
@@ -363,7 +837,7 @@ function compileParcels(RAW) {
       finalFrontClr = Math.min(rMin, Math.max(0, nFront - 0.35));
     }
 
-    // Detect TRUE corner road edge (faces a DIFFERENT perpendicular road orientation with unobstructed setback < 12m!)
+    // Detect TRUE corner road edge
     let secK = 255, secClr = 65000;
     for (let ci = 0; ci < cands.length; ci++) {
       const cd = cands[ci];
@@ -381,61 +855,873 @@ function compileParcels(RAW) {
       }
     }
 
-    // Left & right side neighbor clearances from midpoint of left/right building flanks
-    let sideL = 25.0, sideR = 25.0;
+    // Left, right, AND rear neighbor clearances (360° parcel envelope!)
+    let sideL = 25.0, sideR = 25.0, rearClr = 25.0;
     if (bestA && bestLen > 0) {
       const sideOff = Math.min(3.5, Math.max(1.2, Math.sqrt(b.A) * 0.35));
       const lx = bestA[0] - bestN[0] * sideOff, lz = bestA[1] - bestN[1] * sideOff;
       const rx = bestA[0] + bestT[0] * bestLen - bestN[0] * sideOff, rz = bestA[1] + bestT[1] * bestLen - bestN[1] * sideOff;
       sideL = neighborClearAlong(i, lx - bestT[0] * 0.15, lz - bestT[1] * 0.15, -bestT[0], -bestT[1], 18);
       sideR = neighborClearAlong(i, rx + bestT[0] * 0.15, rz + bestT[1] * 0.15, bestT[0], bestT[1], 18);
+      // Find longest edge facing opposite front normal (-bestN)
+      let bestRL = 0, rmx = b.cx, rmz = b.cz, rnx = -bestN[0], rnz = -bestN[1];
+      for (let k = 0; k < n; k++) {
+        if (k === bestK) continue;
+        const ra = rg[k], rb = rg[(k + 1) % n];
+        const rdx = rb[0] - ra[0], rdz = rb[1] - ra[1], rl = Math.hypot(rdx, rdz);
+        if (rl < 2.2) continue;
+        const enx = rdz / rl, enz = -rdx / rl;
+        if (enx * bestN[0] + enz * bestN[1] < -0.55 && rl > bestRL) {
+          bestRL = rl; rmx = (ra[0] + rb[0]) * 0.5; rmz = (ra[1] + rb[1]) * 0.5; rnx = enx; rnz = enz;
+        }
+      }
+      if (bestRL > 0) {
+        rearClr = neighborClearAlong(i, rmx + rnx * 0.15, rmz + rnz * 0.15, rnx, rnz, 22);
+        const [rearRdDist] = queryRoad(rmx + rnx * 2.0, rmz + rnz * 2.0, 12);
+        b.rearFacesRoad = rearRdDist < 4.0;
+      }
     }
 
-    const sideLDm = Math.max(0, Math.min(255, Math.round(sideL * 10)));
-    const sideRDm = Math.max(0, Math.min(255, Math.round(sideR * 10)));
-    const frontCm = Math.max(0, Math.min(65535, Math.round(finalFrontClr * 100)));
-    const lenDm = Math.max(0, Math.min(255, Math.round(bestLen * 10)));
+    // Per-edge blind party-wall bitmask (bits 0..15): touching neighbor < 0.85m, NEVER on front/corner/gang street edges
+    let pwMask = 0;
+    const maxEdgeMask = Math.min(16, n);
+    for (let k = 0; k < maxEdgeMask; k++) {
+      if (k === bestK || k === secK) continue;
+      const ea = rg[k], eb = rg[(k + 1) % n];
+      const edx = eb[0] - ea[0], edz = eb[1] - ea[1], el = Math.hypot(edx, edz);
+      if (el < 1.0) continue;
+      const enx = edz / el, enz = -edx / el;
+      const p28x = ea[0] + edx * 0.28, p28z = ea[1] + edz * 0.28;
+      const p50x = ea[0] + edx * 0.50, p50z = ea[1] + edz * 0.50;
+      const p72x = ea[0] + edx * 0.72, p72z = ea[1] + edz * 0.72;
+      const nMin = Math.min(
+        neighborClearAlong(i, p28x + enx * 0.12, p28z + enz * 0.12, enx, enz, 1.4),
+        neighborClearAlong(i, p50x + enx * 0.12, p50z + enz * 0.12, enx, enz, 1.4),
+        neighborClearAlong(i, p72x + enx * 0.12, p72z + enz * 0.12, enx, enz, 1.4),
+      );
+      if (nMin < 0.85) {
+        const [dRoadMid] = queryRoad(p50x, p50z, 3.0);
+        if (!(dRoadMid < 1.2 && dRoadMid < nMin)) {
+          pwMask |= (1 << k);
+        }
+      }
+    }
+    const [, , , , , , , fDeadEnd] = queryRoad(fmx, fmz, 24);
+    b.isDeadEndStreet = fDeadEnd === 1;
+    b.partyWallMask = pwMask;
 
-    const isCorner = secK !== 255;
-    const touchRow = sideLDm <= 13 || sideRDm <= 13;
-    const nearArterial = bestCls >= 3 && frontCm < 1600;
-    const hasForecourt = frontCm >= 300 && frontCm <= 1850 && bestCls >= 1;
-    const isStandalone = sideLDm >= 24 && sideRDm >= 24;
+    b.frontEdge = bestK;
+    b.secEdge = secK;
+    b.frontCm = Math.max(0, Math.min(65535, Math.round(finalFrontClr * 100)));
+    b.secClr = Math.min(65535, secClr);
+    b.sideLDm = Math.max(0, Math.min(255, Math.round(sideL * 10)));
+    b.sideRDm = Math.max(0, Math.min(255, Math.round(sideR * 10)));
+    b.rearClearDm = Math.max(0, Math.min(255, Math.round(rearClr * 10)));
+    b.roadClass = bestCls;
+    b.roadNameIdx = bestRn;
+    b.frontLenDm = Math.max(0, Math.min(255, Math.round(bestLen * 10)));
+    b.junctionDistM = queryNearestJunction(fmx, fmz, 96);
+    b.frontRun = (runPrev << 4) | runNext;
+    b.frontAccess = bestAcc;
+    b.publicStripDm = Math.min(bestSwDm, Math.max(0, Math.round(finalFrontClr * 10)));
+    b.frontConf = Math.max(0, Math.min(255, Math.round(bestConf * 255)));
+    b.bestN = bestN;
+    b.bestT = bestT;
+    b.fmx = fmx;
+    b.fmz = fmz;
+  }
+
+  // 4) Urban Block, Ruko Strip & Civic Compound Connected-Component Graph (O(N) Union-Find!)
+  const N = parsed.length;
+  const ufParent = new Int32Array(N);
+  const ufKind = new Uint8Array(N); // group kind priority: CIVIC_COMPOUND > RUKO_STRIP > KAMPUNG_ROW
+  for (let i = 0; i < N; i++) ufParent[i] = i;
+  const ufFind = (x) => {
+    let r = x;
+    while (ufParent[r] !== r) r = ufParent[r];
+    while (ufParent[x] !== r) { const p = ufParent[x]; ufParent[x] = r; x = p; }
+    return r;
+  };
+  const ufUnion = (a, b, kind) => {
+    const ra = ufFind(a), rb = ufFind(b);
+    if (ra === rb) { if (kind > ufKind[ra]) ufKind[ra] = kind; return; }
+    const root = ra < rb ? ra : rb;
+    const child = ra < rb ? rb : ra;
+    ufParent[child] = root;
+    ufKind[root] = Math.max(ufKind[ra], ufKind[rb], kind);
+  };
+
+  // Exact polygon-to-polygon minimum gap (fast bbox reject first)
+  const polyGap = (a, b, maxGap) => {
+    if (a.x1 + maxGap < b.x0 || b.x1 + maxGap < a.x0 || a.z1 + maxGap < b.z0 || b.z1 + maxGap < a.z0) return 999;
+    let d = 999;
+    const rA = a.ring, rB = b.ring;
+    for (let i = 0; i < rA.length; i++) {
+      const dd = distPointToRing(rA[i][0], rA[i][1], rB);
+      if (dd < d) d = dd;
+      if (d <= 0.15) return d;
+    }
+    for (let i = 0; i < rB.length; i++) {
+      const dd = distPointToRing(rB[i][0], rB[i][1], rA);
+      if (dd < d) d = dd;
+      if (d <= 0.15) return d;
+    }
+    return d;
+  };
+
+  // Pass 4A: Civic Compounds (group same-civic buildings <= 16m apart, OR unnamed annex wings <= 10m inside same block without a road between!)
+  for (let i = 0; i < N; i++) {
+    const a = parsed[i];
+    if (!isInstitutionalCivic(a.civicKind)) continue;
+    const gx0 = Math.floor((a.x0 - 16) / BCS), gx1 = Math.floor((a.x1 + 16) / BCS);
+    const gz0 = Math.floor((a.z0 - 16) / BCS), gz1 = Math.floor((a.z1 + 16) / BCS);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const arr = BG.get(gx + ',' + gz);
+        if (!arr) continue;
+        for (let j = 0; j < arr.length; j++) {
+          const b = arr[j];
+          if (b.idx <= i) continue;
+          const sameCivic = b.civicKind === a.civicKind;
+          const unnamedAnnex = b.civicKind === CIVIC_KIND.NONE && !b.r.n && b.A >= 35 && b.A <= Math.max(900, a.A * 1.4) && (+b.r.h || 4) <= Math.max(18, (+a.r.h || 8) + 4);
+          if (!sameCivic && !unnamedAnnex) continue;
+          const maxD = sameCivic ? 16.0 : 9.5;
+          const gap = polyGap(a, b, maxD);
+          if (gap > maxD) continue;
+          if (roadBetween(a.cx, a.cz, b.cx, b.cz)) continue;
+          ufUnion(i, b.idx, GROUP_KIND.CIVIC_COMPOUND);
+        }
+      }
+    }
+  }
+
+  // Pass 4B: Contiguous Ruko Strips & Kampung/Residential Rows (touching side-by-side facing same street!)
+  const isRukoEligible = (b) => {
+    const h = +b.r.h || 4;
+    if (h < 4.5 || h > 22 || b.A < 24 || b.A > 420 || isInstitutionalCivic(b.civicKind)) return false;
+    if (b.frontAccess === FRONT_ACCESS.PED_ONLY || b.frontConf < 105) return false;
+    const t = String(b.r.t || '').toLowerCase();
+    if (/house|residential|detached|semidetached/.test(t)) return false;
+    if (/commercial|retail/.test(t) || b.r.st === 7 || b.osmLuType === 2 || b.osmLuType === 5) return b.roadClass >= 2;
+    if (b.roadClass >= 3) {
+      // Collector/arterial street: exclude pitched residential villas inside explicit residential OSM landuse
+      if (b.osmLuType === 1 && b.r.rf === 1) return false;
+      return true;
+    }
+    // Local roadClass === 2: ONLY qualify as ruko strip on named commercial corridors or dense wholesale zones with flat roof
+    if (b.roadClass === 2 && b.r.rf === 0 && b.osmLuType !== 1) {
+      const cue = classifyStreetNameCue(roadNames[b.roadNameIdx] || '');
+      if (cue === 'commercial_corridor') return true;
+      const distName = DISTRICT_ID_LIST[b.districtId] || '';
+      if ((distName === 'pasar_baru_senen' || distName === 'tanah_abang_kampung') && h >= 6.5 && b.A >= 35) return true;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < N; i++) {
+    const a = parsed[i];
+    if (ufKind[ufFind(i)] === GROUP_KIND.CIVIC_COMPOUND) continue;
+    if (a.roadClass < 1 || a.frontCm > 1600) continue;
+    const hA = +a.r.h || 4;
+    if (hA > 24) continue;
+    const isRukoCand = isRukoEligible(a);
+    const isKampCand = !isRukoCand && a.A <= 280 && hA <= 14.0 && a.civicKind === CIVIC_KIND.NONE;
+    if (!isRukoCand && !isKampCand) continue;
+    const maxD = isRukoCand ? 1.25 : (a.A > 110 ? 1.25 : 0.95);
+    const gx0 = Math.floor((a.x0 - 2) / BCS), gx1 = Math.floor((a.x1 + 2) / BCS);
+    const gz0 = Math.floor((a.z0 - 2) / BCS), gz1 = Math.floor((a.z1 + 2) / BCS);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const arr = BG.get(gx + ',' + gz);
+        if (!arr) continue;
+        for (let j = 0; j < arr.length; j++) {
+          const b = arr[j];
+          if (b.idx <= i) continue;
+          if (ufKind[ufFind(b.idx)] === GROUP_KIND.CIVIC_COMPOUND) continue;
+          if (b.roadClass < 1 || b.frontCm > 1600) continue;
+          const hB = +b.r.h || 4;
+          if (Math.abs(hA - hB) > (isRukoCand ? 9.0 : 5.0)) continue;
+          // Frontage normals must face the same side of the same road
+          const nDot = a.bestN[0] * b.bestN[0] + a.bestN[1] * b.bestN[1];
+          if (nDot < 0.82) continue;
+          if (a.roadNameIdx && b.roadNameIdx && a.roadNameIdx !== b.roadNameIdx) continue;
+          const bRuko = isRukoEligible(b);
+          const bKamp = !bRuko && b.A <= 280 && hB <= 14.0 && b.civicKind === CIVIC_KIND.NONE;
+          if ((isRukoCand && !bRuko) || (isKampCand && !bKamp)) continue;
+          if (polyGap(a, b, maxD) <= maxD) {
+            ufUnion(i, b.idx, isRukoCand ? GROUP_KIND.RUKO_STRIP : GROUP_KIND.KAMPUNG_ROW);
+          }
+        }
+      }
+    }
+  }
+
+  // Gather multi-building groups, propagate civic identity inside compounds, & assign roles/slots!
+  const groups = new Map();
+  for (let i = 0; i < N; i++) {
+    const root = ufFind(i);
+    if (ufKind[root] === GROUP_KIND.SINGLE) continue;
+    let g = groups.get(root);
+    if (!g) { g = { kind: ufKind[root], members: [] }; groups.set(root, g); }
+    g.members.push(parsed[i]);
+  }
+
+  let nextGroupId = 1;
+  let nRukoStrips = 0, nCivicCompounds = 0, nKampungRows = 0, nAnnexPropagated = 0;
+  for (const g of groups.values()) {
+    if (g.members.length < 2) continue;
+    const gid = nextGroupId <= 65535 ? nextGroupId++ : 65535;
+    const sz = Math.min(255, g.members.length);
+    if (g.kind === GROUP_KIND.CIVIC_COMPOUND) {
+      nCivicCompounds++;
+      // Dominant institutional civicKind of the compound
+      const counts = new Map();
+      for (const m of g.members) {
+        if (isInstitutionalCivic(m.civicKind)) counts.set(m.civicKind, (counts.get(m.civicKind) || 0) + 1);
+      }
+      let domCivic = CIVIC_KIND.NONE, domCnt = 0;
+      for (const [ck, cnt] of counts) if (cnt > domCnt) { domCnt = cnt; domCivic = ck; }
+      // Elect PRIMARY_FRONT = highest road-access + area score among civic members
+      g.members.sort((u, v) => {
+        const sU = (u.r.n ? 40 : 0) + u.roadClass * 14 - Math.min(25, u.frontCm * 0.01) * 1.4 + Math.min(40, Math.sqrt(u.A));
+        const sV = (v.r.n ? 40 : 0) + v.roadClass * 14 - Math.min(25, v.frontCm * 0.01) * 1.4 + Math.min(40, Math.sqrt(v.A));
+        return sV - sU;
+      });
+      for (let si = 0; si < g.members.length; si++) {
+        const m = g.members[si];
+        if (m.civicKind === CIVIC_KIND.NONE && domCivic !== CIVIC_KIND.NONE) {
+          m.civicKind = domCivic;
+          nAnnexPropagated++;
+        }
+        m.groupId = gid;
+        m.groupKind = GROUP_KIND.CIVIC_COMPOUND;
+        m.groupSize = sz;
+        m.groupSlot = Math.min(254, si);
+        m.compoundRole = si === 0 ? COMPOUND_ROLE.PRIMARY_FRONT : COMPOUND_ROLE.SECONDARY_WING;
+      }
+    } else {
+      if (g.kind === GROUP_KIND.RUKO_STRIP) nRukoStrips++;
+      else if (g.kind === GROUP_KIND.KAMPUNG_ROW) nKampungRows++;
+      // Sort strip/row members monotonically along shared street tangent!
+      const t0x = g.members[0].bestT[0], t0z = g.members[0].bestT[1];
+      g.members.sort((u, v) => (u.cx * t0x + u.cz * t0z) - (v.cx * t0x + v.cz * t0z));
+      for (let si = 0; si < g.members.length; si++) {
+        const m = g.members[si];
+        m.groupId = gid;
+        m.groupKind = g.kind;
+        m.groupSize = sz;
+        m.groupSlot = Math.min(254, si);
+        m.compoundRole = (si === 0 || si === g.members.length - 1) ? COMPOUND_ROLE.STRIP_ENDCAP : COMPOUND_ROLE.STRIP_MID;
+      }
+    }
+  }
+
+  // 4C) Urban-Graph Building Typology & Landuse Inference + 2-Pass Spatial Label Propagation
+  // Eliminates 94% untagged buildings & 69% missing OSM landuse deterministically at build time!
+  const mapResLuForDistrict = (distName, A, h, frontAccess, streetCue) => {
+    if (isEliteResidentialDistrict(distName) && A >= 95 && streetCue !== 'gang') return INFERRED_LU.RES_ELITE;
+    if (distName === 'tanah_abang_kampung' && (A < 90 || streetCue === 'gang' || frontAccess === FRONT_ACCESS.PED_ONLY)) {
+      return INFERRED_LU.RES_KAMPUNG;
+    }
+    if ((A < 72 && h < 9.5) || streetCue === 'gang' || frontAccess === FRONT_ACCESS.PED_ONLY) {
+      return INFERRED_LU.RES_KAMPUNG;
+    }
+    return INFERRED_LU.RES_SUBURBAN;
+  };
+
+  for (let i = 0; i < N; i++) {
+    const b = parsed[i];
+    const r = b.r;
+    const t = String((b.curId && b.curId.t) || r.t || '').toLowerCase();
+    const n = String((b.curId && b.curId.n) || r.n || '');
+    const h = b.effH || (+r.h || 4);
+    const distName = DISTRICT_ID_LIST[b.districtId] || 'general_urban';
+    const isElite = isEliteResidentialDistrict(distName);
+    const roadStr = roadNames[b.roadNameIdx] || '';
+    const streetCue = classifyStreetNameCue(roadStr);
+    const idHash01 = ((fnv1a32(String(r.id)) % 997) / 997);
+
+    // 4C-1: Seed building typology + provenance (Curated > OSM explicit > Overture > Group/LU > Morphology)
+    let typ = INFERRED_TYP.UNKNOWN;
+    let tSrc = INFER_SOURCE.MORPHOLOGY;
+
+    if (r.rf === 2 || t === 'roof') {
+      typ = INFERRED_TYP.KANOPI; tSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (t === 'train_station' || /\bstasiun\b/i.test(n)) {
+      typ = INFERRED_TYP.STASIUN; tSrc = t ? INFER_SOURCE.OSM_EXPLICIT : INFER_SOURCE.OSM_CONTEXT;
+    } else if (t === 'hotel' || (/\bhotel\b|\binn\b|\bwisma\b/i.test(n) && h >= 8)) {
+      typ = INFERRED_TYP.HOTEL; tSrc = t ? INFER_SOURCE.OSM_EXPLICIT : INFER_SOURCE.OSM_CONTEXT;
+    } else if (/apartments|dormitory/.test(t) || /\b(apartemen|apartment|residence|suites|rusun|rumah susun|condominium)\b/i.test(n)) {
+      typ = h >= 11 ? INFERRED_TYP.APARTEMEN : INFERRED_TYP.RUMAH;
+      tSrc = t ? INFER_SOURCE.OSM_EXPLICIT : INFER_SOURCE.OSM_CONTEXT;
+    } else if (/school|kindergarten|university|college|hospital|government|townhall|embassy|governor|village_office|community|military|church|mosque|public|civic|police|fire_station/.test(t)) {
+      typ = h >= 32 ? INFERRED_TYP.KANTOR : INFERRED_TYP.INSTITUSI;
+      tSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (/clinic|pharmacy|bank/.test(t)) {
+      typ = h >= 26 ? INFERRED_TYP.KANTOR : INFERRED_TYP.KOMERSIAL;
+      tSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (/office/.test(t)) {
+      typ = INFERRED_TYP.KANTOR; tSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (/retail|commercial|supermarket|marketplace|parking/.test(t)) {
+      typ = (b.groupKind === GROUP_KIND.RUKO_STRIP || r.st === 7) ? INFERRED_TYP.RUKO : (h >= 40 ? INFERRED_TYP.KANTOR : INFERRED_TYP.KOMERSIAL);
+      tSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (/house|residential|detached|semidetached/.test(t)) {
+      if (h >= 14 && b.A >= 220) typ = INFERRED_TYP.APARTEMEN;
+      else if (isElite && b.A >= 135) typ = INFERRED_TYP.VILLA;
+      else if (!isElite && b.A < 68 && h < 9.2 && (streetCue === 'gang' || b.frontAccess === FRONT_ACCESS.PED_ONLY || distName === 'tanah_abang_kampung')) typ = INFERRED_TYP.KAMPUNG;
+      else typ = INFERRED_TYP.RUMAH;
+      tSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (isInstitutionalCivic(b.civicKind)) {
+      typ = h >= 34 ? INFERRED_TYP.KANTOR : INFERRED_TYP.INSTITUSI;
+      tSrc = INFER_SOURCE.OSM_CONTEXT;
+    } else if (b.civicKind === CIVIC_KIND.BANK || b.civicKind === CIVIC_KIND.MINIMARKET || b.civicKind === CIVIC_KIND.SPBU) {
+      typ = h >= 26 ? INFERRED_TYP.KANTOR : INFERRED_TYP.KOMERSIAL;
+      tSrc = INFER_SOURCE.OSM_CONTEXT;
+    } else if (b.ovCatRes && b.ovCatRes.typ !== INFERRED_TYP.UNKNOWN && (b.placeConf >= 0.55 || b.ovEnr?.cls)) {
+      typ = b.ovCatRes.typ;
+      if (typ === INFERRED_TYP.KOMERSIAL && (b.groupKind === GROUP_KIND.RUKO_STRIP || (b.roadClass >= 3 && b.A <= 260 && r.rf === 0 && h >= 5.5))) {
+        typ = INFERRED_TYP.RUKO;
+      } else if (typ === INFERRED_TYP.KOMERSIAL && h >= 34) {
+        typ = INFERRED_TYP.KANTOR;
+      }
+      tSrc = INFER_SOURCE.OSM_CONTEXT;
+    } else if (b.groupKind === GROUP_KIND.CIVIC_COMPOUND) {
+      typ = INFERRED_TYP.INSTITUSI; tSrc = INFER_SOURCE.GRAPH_PROPAGATED;
+    } else if (b.groupKind === GROUP_KIND.RUKO_STRIP) {
+      typ = INFERRED_TYP.RUKO; tSrc = INFER_SOURCE.GRAPH_PROPAGATED;
+    } else if (b.osmLuType === 1) {
+      // Explicit OSM residential landuse polygon!
+      tSrc = INFER_SOURCE.OSM_CONTEXT;
+      if (h >= 24) typ = INFERRED_TYP.APARTEMEN;
+      else if (isElite && b.A >= 135) typ = INFERRED_TYP.VILLA;
+      else if (!isElite && b.A < 74 && h < 9.5 && (b.frontAccess === FRONT_ACCESS.PED_ONLY || streetCue === 'gang' || distName === 'tanah_abang_kampung')) typ = INFERRED_TYP.KAMPUNG;
+      else typ = INFERRED_TYP.RUMAH;
+    } else if (b.osmLuType === 2 || b.osmLuType === 5) {
+      tSrc = INFER_SOURCE.OSM_CONTEXT;
+      if (h >= 34) typ = distName === 'cbd_core' ? INFERRED_TYP.KANTOR : (idHash01 < 0.35 ? INFERRED_TYP.APARTEMEN : INFERRED_TYP.KANTOR);
+      else if (h >= 16) typ = INFERRED_TYP.KANTOR;
+      else if (b.roadClass >= 3 && b.A <= 360 && r.rf === 0) typ = INFERRED_TYP.RUKO;
+      else typ = INFERRED_TYP.KOMERSIAL;
+    } else if (b.osmLuType === 3 || b.osmLuType === 4 || b.osmLuType === 9) {
+      tSrc = INFER_SOURCE.OSM_CONTEXT;
+      typ = h >= 32 ? INFERRED_TYP.KANTOR : INFERRED_TYP.INSTITUSI;
+    } else {
+      // Morphology + street-context prior (refined in 2-pass spatial propagation below)
+      tSrc = INFER_SOURCE.MORPHOLOGY;
+      if (h >= 40) {
+        typ = distName === 'cbd_core'
+          ? (idHash01 < 0.72 ? INFERRED_TYP.KANTOR : idHash01 < 0.88 ? INFERRED_TYP.HOTEL : INFERRED_TYP.APARTEMEN)
+          : (idHash01 < 0.48 ? INFERRED_TYP.APARTEMEN : idHash01 < 0.62 ? INFERRED_TYP.HOTEL : INFERRED_TYP.KANTOR);
+      } else if (h >= 18) {
+        typ = (distName === 'cbd_core' || b.roadClass >= 4) ? INFERRED_TYP.KANTOR : (idHash01 < 0.52 ? INFERRED_TYP.APARTEMEN : INFERRED_TYP.KANTOR);
+      } else if (b.A >= 1400) {
+        typ = (b.roadClass >= 3 || distName === 'cbd_core') ? INFERRED_TYP.KOMERSIAL : INFERRED_TYP.INSTITUSI;
+      } else if (b.roadClass >= 3 && b.frontConf >= 120 && r.rf === 0 && h >= 5.5 && b.A >= 30 && b.A <= 420 && streetCue !== 'residential' && streetCue !== 'gang') {
+        typ = INFERRED_TYP.RUKO;
+      } else if (b.roadClass >= 4 && b.frontConf >= 130 && streetCue === 'commercial_corridor' && b.A >= 90 && h >= 5.0) {
+        typ = INFERRED_TYP.KOMERSIAL;
+      } else if (isElite && b.A >= 135 && h <= 13.5 && streetCue !== 'gang') {
+        typ = INFERRED_TYP.VILLA;
+      } else if ((streetCue === 'gang' || b.frontAccess === FRONT_ACCESS.PED_ONLY) && b.A < 105 && h < 10.0) {
+        typ = INFERRED_TYP.KAMPUNG;
+      } else if (!isElite && b.A < 74 && h < 9.2) {
+        typ = INFERRED_TYP.KAMPUNG;
+      } else if (b.A <= 420 && h <= 13.5) {
+        typ = (distName === 'tanah_abang_kampung' && b.A < 96 && h < 9.5) ? INFERRED_TYP.KAMPUNG : INFERRED_TYP.RUMAH;
+      } else {
+        typ = b.roadClass >= 3 ? INFERRED_TYP.KOMERSIAL : INFERRED_TYP.INSTITUSI;
+      }
+    }
+    b.inferredTyp = typ;
+    b.typSource = tSrc;
+
+    // 4C-2: Seed parcel landuse + provenance
+    let lu = INFERRED_LU.UNKNOWN;
+    let lSrc = INFER_SOURCE.MORPHOLOGY;
+    if (b.osmLuType === 1) {
+      lu = mapResLuForDistrict(distName, b.A, h, b.frontAccess, streetCue);
+      lSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (b.osmLuType === 2 || b.osmLuType === 5) {
+      lu = distName === 'cbd_core' ? INFERRED_LU.COM_CBD : INFERRED_LU.COM_STRIP;
+      lSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (b.osmLuType === 3 || b.osmLuType === 4 || b.osmLuType === 9) {
+      lu = INFERRED_LU.CIVIC_INST;
+      lSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (b.osmLuType === 7) {
+      lu = INFERRED_LU.PARK_GREEN;
+      lSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (b.osmLuType === 6 || b.osmLuType === 8) {
+      lu = INFERRED_LU.TRANSIT_IND;
+      lSrc = INFER_SOURCE.OSM_EXPLICIT;
+    } else if (b.ovLuCode > 0) {
+      lu = b.ovLuCode === INFERRED_LU.RES_SUBURBAN
+        ? mapResLuForDistrict(distName, b.A, h, b.frontAccess, streetCue)
+        : (b.ovLuCode === INFERRED_LU.COM_STRIP && distName === 'cbd_core' ? INFERRED_LU.COM_CBD : b.ovLuCode);
+      lSrc = INFER_SOURCE.OSM_CONTEXT;
+    } else if (b.ovCatRes && b.ovCatRes.lu > 0 && b.placeConf >= 0.65) {
+      lu = b.ovCatRes.lu;
+      lSrc = INFER_SOURCE.OSM_CONTEXT;
+    } else {
+      // Seed from strong street/building anchors outside OSM landuse polygons
+      if (typ === INFERRED_TYP.STASIUN) { lu = INFERRED_LU.TRANSIT_IND; lSrc = INFER_SOURCE.OSM_CONTEXT; }
+      else if (typ === INFERRED_TYP.INSTITUSI || b.groupKind === GROUP_KIND.CIVIC_COMPOUND) { lu = INFERRED_LU.CIVIC_INST; lSrc = tSrc <= INFER_SOURCE.OSM_CONTEXT ? INFER_SOURCE.OSM_CONTEXT : INFER_SOURCE.GRAPH_PROPAGATED; }
+      else if (distName === 'cbd_core' && (h >= 18 || b.roadClass >= 4)) { lu = INFERRED_LU.COM_CBD; lSrc = INFER_SOURCE.GRAPH_PROPAGATED; }
+      else if (typ === INFERRED_TYP.RUKO || (typ === INFERRED_TYP.KOMERSIAL && b.roadClass >= 3 && b.frontConf >= 120) || (streetCue === 'commercial_corridor' && b.roadClass >= 3 && b.frontConf >= 120)) {
+        lu = INFERRED_LU.COM_STRIP; lSrc = INFER_SOURCE.GRAPH_PROPAGATED;
+      } else if (typ === INFERRED_TYP.VILLA) { lu = INFERRED_LU.RES_ELITE; lSrc = INFER_SOURCE.GRAPH_PROPAGATED; }
+      else if (typ === INFERRED_TYP.KAMPUNG) { lu = INFERRED_LU.RES_KAMPUNG; lSrc = INFER_SOURCE.GRAPH_PROPAGATED; }
+      else if (typ === INFERRED_TYP.RUMAH) {
+        lu = isElite ? (b.A >= 115 ? INFERRED_LU.RES_ELITE : INFERRED_LU.RES_SUBURBAN) : INFERRED_LU.RES_SUBURBAN;
+        lSrc = (tSrc <= INFER_SOURCE.OSM_CONTEXT || streetCue === 'residential') ? INFER_SOURCE.OSM_CONTEXT : INFER_SOURCE.GRAPH_PROPAGATED;
+      } else if (typ === INFERRED_TYP.APARTEMEN) {
+        lu = distName === 'cbd_core' ? INFERRED_LU.COM_CBD : INFERRED_LU.MIXED_URBAN;
+        lSrc = INFER_SOURCE.GRAPH_PROPAGATED;
+      } else if (typ === INFERRED_TYP.KANTOR || typ === INFERRED_TYP.HOTEL) {
+        lu = distName === 'cbd_core' ? INFERRED_LU.COM_CBD : INFERRED_LU.COM_STRIP;
+        lSrc = INFER_SOURCE.GRAPH_PROPAGATED;
+      } else {
+        lu = mapResLuForDistrict(distName, b.A, h, b.frontAccess, streetCue);
+        lSrc = INFER_SOURCE.MORPHOLOGY;
+      }
+    }
+    b.inferredLu = lu;
+    b.luSource = lSrc;
+  }
+
+  // 4C-3: 2-Pass Spatial Graph Label Propagation (neighborhood consensus within 30m, never leaking across arterials!)
+  const luVote = new Float32Array(10);
+  const nextLu = new Uint8Array(N);
+  const nextTyp = new Uint8Array(N);
+  const nextTypSrc = new Uint8Array(N);
+  const nextLuSrc = new Uint8Array(N);
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < N; i++) {
+      const b = parsed[i];
+      nextLu[i] = b.inferredLu;
+      nextTyp[i] = b.inferredTyp;
+      nextTypSrc[i] = b.typSource;
+      nextLuSrc[i] = b.luSource;
+
+      // Keep explicit OSM landuse & explicit OSM building tags immutable
+      const lockLu = b.luSource === INFER_SOURCE.OSM_EXPLICIT;
+      const lockTyp = b.typSource <= INFER_SOURCE.OSM_CONTEXT || b.groupKind === GROUP_KIND.CIVIC_COMPOUND || b.groupKind === GROUP_KIND.RUKO_STRIP;
+      if (lockLu && lockTyp) continue;
+
+      luVote.fill(0);
+      const selfW = b.luSource === INFER_SOURCE.OSM_CONTEXT ? 2.4 : b.luSource === INFER_SOURCE.GRAPH_PROPAGATED ? 1.3 : 0.8;
+      if (b.inferredLu > 0) luVote[b.inferredLu] += selfW;
+
+      let resNb = 0, kampNb = 0, rukoNb = 0, comNb = 0, totalNb = 0;
+      const gx0 = Math.floor((b.cx - 28) / BCS), gx1 = Math.floor((b.cx + 28) / BCS);
+      const gz0 = Math.floor((b.cz - 28) / BCS), gz1 = Math.floor((b.cz + 28) / BCS);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const arr = BG.get(gx + ',' + gz);
+          if (!arr) continue;
+          for (let j = 0; j < arr.length; j++) {
+            const o = arr[j];
+            if (o.idx === i) continue;
+            const d2 = (o.cx - b.cx) * (o.cx - b.cx) + (o.cz - b.cz) * (o.cz - b.cz);
+            if (d2 > 28 * 28) continue;
+            // Don't cross major arterial roads into a different neighborhood side
+            if (b.roadClass >= 4 && o.roadClass >= 4 && (b.bestN[0] * o.bestN[0] + b.bestN[1] * o.bestN[1] < -0.35)) continue;
+            let w = 1.0 / (1.0 + Math.sqrt(d2) * 0.08);
+            if (o.luSource === INFER_SOURCE.OSM_EXPLICIT) w *= 2.4;
+            else if (o.luSource === INFER_SOURCE.OSM_CONTEXT) w *= 1.6;
+            if (b.roadNameIdx > 0 && o.roadNameIdx === b.roadNameIdx) w *= 1.55;
+            if (b.groupId > 0 && o.groupId === b.groupId) w *= 2.2;
+            if (o.inferredLu > 0) luVote[o.inferredLu] += w;
+            totalNb += w;
+            if (o.inferredTyp === INFERRED_TYP.RUMAH || o.inferredTyp === INFERRED_TYP.VILLA) resNb += w;
+            else if (o.inferredTyp === INFERRED_TYP.KAMPUNG) kampNb += w;
+            else if (o.inferredTyp === INFERRED_TYP.RUKO) rukoNb += w;
+            else if (o.inferredTyp === INFERRED_TYP.KOMERSIAL || o.inferredTyp === INFERRED_TYP.KANTOR) comNb += w;
+          }
+        }
+      }
+
+      if (!lockLu && totalNb > 0.5) {
+        let bestL = b.inferredLu, bestV = -1;
+        for (let k = 1; k <= 9; k++) {
+          if (luVote[k] > bestV) { bestV = luVote[k]; bestL = k; }
+        }
+        // Keep street-facing ruko/commercial corridor frontages from being overwritten by backyard residential blocks
+        const keepFrontStrip = (b.inferredLu === INFERRED_LU.COM_STRIP || b.inferredLu === INFERRED_LU.COM_CBD) && b.roadClass >= 3 && b.frontConf >= 140;
+        if (!keepFrontStrip && bestL > 0 && bestL !== b.inferredLu) {
+          nextLu[i] = bestL;
+          nextLuSrc[i] = INFER_SOURCE.GRAPH_PROPAGATED;
+        }
+      }
+
+      if (!lockTyp && totalNb > 1.2) {
+        const h = +b.r.h || 4;
+        const resolvedLu = nextLu[i];
+        const distName = DISTRICT_ID_LIST[b.districtId] || 'general_urban';
+        const isElite = isEliteResidentialDistrict(distName);
+        if (h <= 13.5 && b.A <= 480) {
+          if ((resolvedLu === INFERRED_LU.RES_SUBURBAN || resolvedLu === INFERRED_LU.RES_ELITE) && (resNb / totalNb) > 0.48) {
+            if (b.inferredTyp === INFERRED_TYP.INSTITUSI || b.inferredTyp === INFERRED_TYP.KOMERSIAL || (b.inferredTyp === INFERRED_TYP.RUKO && b.roadClass <= 2)) {
+              nextTyp[i] = (isElite && b.A >= 135) ? INFERRED_TYP.VILLA : INFERRED_TYP.RUMAH;
+              nextTypSrc[i] = INFER_SOURCE.GRAPH_PROPAGATED;
+            }
+          } else if (resolvedLu === INFERRED_LU.RES_KAMPUNG && (kampNb / totalNb) > 0.52 && b.A < 130 && h < 9.8) {
+            if (b.inferredTyp === INFERRED_TYP.RUMAH || b.inferredTyp === INFERRED_TYP.INSTITUSI) {
+              nextTyp[i] = INFERRED_TYP.KAMPUNG;
+              nextTypSrc[i] = INFER_SOURCE.GRAPH_PROPAGATED;
+            }
+          } else if (resolvedLu === INFERRED_LU.COM_STRIP && b.roadClass >= 3 && b.frontConf >= 130 && (rukoNb / totalNb) > 0.45 && b.r.rf === 0 && h >= 5.5 && b.A <= 360) {
+            if (b.inferredTyp === INFERRED_TYP.RUMAH || b.inferredTyp === INFERRED_TYP.KAMPUNG) {
+              nextTyp[i] = INFERRED_TYP.RUKO;
+              nextTypSrc[i] = INFER_SOURCE.GRAPH_PROPAGATED;
+            }
+          }
+        }
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      parsed[i].inferredLu = nextLu[i];
+      parsed[i].inferredTyp = nextTyp[i];
+      parsed[i].typSource = nextTypSrc[i];
+      parsed[i].luSource = nextLuSrc[i];
+    }
+  }
+
+  // 4C-4: Finalize resTier, block-coherent clusterStyle, and street-context eligibility flags
+  const inferredTypCounts = {};
+  const inferredLuCounts = {};
+  let nCommercialStreet = 0, nResidentialBlock = 0, nGraphPropagated = 0;
+  for (let i = 0; i < N; i++) {
+    const b = parsed[i];
+    const h = +b.r.h || 4;
+    const distName = DISTRICT_ID_LIST[b.districtId] || 'general_urban';
+    const typName = INFERRED_TYP_NAME[b.inferredTyp] || 'rumah';
+    const roadStr = roadNames[b.roadNameIdx] || '';
+    const streetCue = classifyStreetNameCue(roadStr);
+
+    if (b.inferredTyp === INFERRED_TYP.KAMPUNG || b.inferredTyp === INFERRED_TYP.RUMAH || b.inferredTyp === INFERRED_TYP.VILLA) {
+      const zHint = b.inferredLu === INFERRED_LU.RES_ELITE ? 'villa' : b.inferredLu === INFERRED_LU.RES_KAMPUNG ? 'kampung' : 'mixed';
+      const tierStr = resolveResidentialTier(distName, zHint, typName, b.A, h);
+      b.resTierCode = tierStr === 'elite_villa' ? RES_TIER_CODE.ELITE_VILLA
+        : tierStr === 'middle_class' ? RES_TIER_CODE.MIDDLE_CLASS
+        : RES_TIER_CODE.KAMPUNG_GANG;
+    } else {
+      b.resTierCode = RES_TIER_CODE.NONE;
+    }
+
+    // Block/street-coherent architectural cluster style (0..255): shared by same strip/compound or same 65m street block
+    const blockKey = b.groupId > 0
+      ? `g:${b.groupId}`
+      : `s:${b.roadNameIdx}:${Math.floor(b.cx / 65)}:${Math.floor(b.cz / 65)}:${b.districtId}`;
+    b.clusterStyle = fnv1a32(blockKey) & 255;
+
+    const isResLu = b.inferredLu === INFERRED_LU.RES_KAMPUNG || b.inferredLu === INFERRED_LU.RES_SUBURBAN || b.inferredLu === INFERRED_LU.RES_ELITE;
+    b.isResidentialBlock = isResLu;
+    const trustedVehFront = b.roadClass >= 1 && b.frontAccess === FRONT_ACCESS.VEHICLE && (b.frontConf / 255) >= FRONT_CONFIDENCE_MIN_STREET;
+    b.isCommercialStreet = trustedVehFront && (
+      b.roadClass >= 3
+      || streetCue === 'commercial_corridor'
+      || b.inferredLu === INFERRED_LU.COM_STRIP
+      || b.inferredLu === INFERRED_LU.COM_CBD
+      || b.groupKind === GROUP_KIND.RUKO_STRIP
+      || b.civicKind === CIVIC_KIND.MINIMARKET
+      || b.civicKind === CIVIC_KIND.BANK
+      || b.civicKind === CIVIC_KIND.SPBU
+    );
+
+    if (b.isCommercialStreet) nCommercialStreet++;
+    if (b.isResidentialBlock) nResidentialBlock++;
+    if (b.typSource === INFER_SOURCE.GRAPH_PROPAGATED || b.luSource === INFER_SOURCE.GRAPH_PROPAGATED) nGraphPropagated++;
+    const tn = INFERRED_TYP_NAME[b.inferredTyp] || 'unknown';
+    const ln = INFERRED_LU_NAME[b.inferredLu] || 'unknown';
+    inferredTypCounts[tn] = (inferredTypCounts[tn] || 0) + 1;
+    inferredLuCounts[ln] = (inferredLuCounts[ln] || 0) + 1;
+  }
+
+  // 4D) Post-Inference Residential Cluster & Komplek Classification (JKP6)
+  //     Reclassifies uniform middle/elite row groups into TOWNHOUSE_CLUSTER (5), groups named
+  //     kompleks / cul-de-sac pockets into ESTATE_KOMPLEK (6), and assigns fenceStyle & pools.
+  let nTownhouseClusters = 0, nTownhouseUnits = 0, nEstateKompleks = 0, nEstateUnits = 0;
+  let nPartyWallBldgs = 0, nOpenClusterHouses = 0, nFencedKomplekHouses = 0, nEliteWalledHouses = 0, nBackyardPoolVillas = 0;
+  {
+    const rowByGid = new Map();
+    for (let i = 0; i < N; i++) {
+      const b = parsed[i];
+      if (b.groupKind === GROUP_KIND.KAMPUNG_ROW && b.groupId > 0) {
+        let arr = rowByGid.get(b.groupId);
+        if (!arr) { arr = []; rowByGid.set(b.groupId, arr); }
+        arr.push(b);
+      }
+    }
+    for (const [gid, members] of rowByGid) {
+      if (members.length < 3) continue;
+      let nonKamp = 0;
+      let hasModernName = false;
+      const areas = new Array(members.length);
+      for (let m = 0; m < members.length; m++) {
+        const u = members[m];
+        if (u.resTierCode >= RES_TIER_CODE.MIDDLE_CLASS) nonKamp++;
+        const rn = roadNames[u.roadNameIdx] || '';
+        if (isModernClusterName(rn) || isComplexRoadName(rn)) hasModernName = true;
+        areas[m] = u.A;
+      }
+      if (nonKamp / members.length < 0.60) continue;
+      areas.sort((a, b) => a - b);
+      const p10 = areas[Math.floor(areas.length * 0.1)];
+      const p90 = areas[Math.min(areas.length - 1, Math.floor(areas.length * 0.9))];
+      if (p90 / Math.max(1, p10) <= 2.6 || hasModernName) {
+        const tmpl = (gid * 73 + members[0].districtId * 19) & 255;
+        nTownhouseClusters++;
+        if (nKampungRows > 0) nKampungRows--;
+        for (let m = 0; m < members.length; m++) {
+          members[m].groupKind = GROUP_KIND.TOWNHOUSE_CLUSTER;
+          members[m].clusterTemplate = tmpl;
+          members[m].clusterStyle = fnv1a32(`tc:${gid}`) & 255;
+          nTownhouseUnits++;
+        }
+      }
+    }
+
+    // Group remaining SINGLE residential buildings into ESTATE_KOMPLEK by named complex road, named LU compound, or dead-end cul-de-sac pocket
+    const komplekBuckets = new Map();
+    for (let i = 0; i < N; i++) {
+      const b = parsed[i];
+      if (b.groupKind !== GROUP_KIND.SINGLE) continue;
+      if (b.civicKind !== CIVIC_KIND.NONE) continue;
+      if (b.inferredTyp !== INFERRED_TYP.RUMAH && b.inferredTyp !== INFERRED_TYP.VILLA) continue;
+      if (b.resTierCode < RES_TIER_CODE.MIDDLE_CLASS) continue;
+      const rn = roadNames[b.roadNameIdx] || '';
+      let bKey = '';
+      if (b.roadNameIdx > 0 && isComplexRoadName(rn)) {
+        bKey = `rn:${b.roadNameIdx}`;
+      } else if (b.osmLuName && isComplexRoadName(b.osmLuName)) {
+        bKey = `lu:${b.osmLuName.toLowerCase()}`;
+      } else if (b.isDeadEndStreet && b.roadClass <= 2) {
+        bKey = `de:${Math.floor(b.cx / 120)}:${Math.floor(b.cz / 120)}:${b.districtId}`;
+      }
+      if (!bKey) continue;
+      let arr = komplekBuckets.get(bKey);
+      if (!arr) { arr = []; komplekBuckets.set(bKey, arr); }
+      arr.push(b);
+    }
+    for (const [bKey, members] of komplekBuckets) {
+      const minCount = bKey.startsWith('lu:') ? 3 : 4;
+      if (members.length < minCount) continue;
+      const gid = nextGroupId <= 65535 ? nextGroupId++ : 65535;
+      const sz = Math.min(255, members.length);
+      const tmpl = fnv1a32(`ek:${bKey}`) & 255;
+      const t0x = members[0].bestT[0], t0z = members[0].bestT[1];
+      members.sort((u, v) => (u.cx * t0x + u.cz * t0z) - (v.cx * t0x + v.cz * t0z));
+      nEstateKompleks++;
+      for (let si = 0; si < members.length; si++) {
+        const m = members[si];
+        m.groupId = gid;
+        m.groupKind = GROUP_KIND.ESTATE_KOMPLEK;
+        m.groupSize = sz;
+        m.groupSlot = Math.min(254, si);
+        m.compoundRole = (si === 0 || si === members.length - 1) ? COMPOUND_ROLE.STRIP_ENDCAP : COMPOUND_ROLE.STRIP_MID;
+        m.clusterTemplate = tmpl;
+        m.clusterStyle = fnv1a32(`ek:${gid}`) & 255;
+        nEstateUnits++;
+      }
+    }
+
+    // Assign per-building fenceStyle, isNamedKomplek, and elite backyard pools
+    for (let i = 0; i < N; i++) {
+      const b = parsed[i];
+      const rn = roadNames[b.roadNameIdx] || '';
+      b.isNamedKomplek = isComplexRoadName(rn) || (b.osmLuName ? isComplexRoadName(b.osmLuName) : false) || b.groupKind === GROUP_KIND.ESTATE_KOMPLEK;
+      if (!b.clusterTemplate) b.clusterTemplate = b.clusterStyle & 255;
+      const trustedFront = b.roadClass >= 1 && b.frontAccess !== FRONT_ACCESS.NONE && (b.frontConf / 255) >= FRONT_CONFIDENCE_MIN_STREET;
+      if (b.resTierCode <= RES_TIER_CODE.KAMPUNG_GANG || !trustedFront) {
+        b.fenceStyle = FENCE_STYLE.NONE;
+      } else if (
+        b.groupKind === GROUP_KIND.TOWNHOUSE_CLUSTER &&
+        (isModernClusterName(rn) || (b.frontCm >= 260 && (b.clusterTemplate % 10) < 5 && b.resTierCode === RES_TIER_CODE.MIDDLE_CLASS))
+      ) {
+        b.fenceStyle = FENCE_STYLE.OPEN_CLUSTER;
+      } else if (b.resTierCode === RES_TIER_CODE.ELITE_VILLA) {
+        b.fenceStyle = FENCE_STYLE.ELITE_WALLED;
+      } else {
+        b.fenceStyle = FENCE_STYLE.FENCED_KOMPLEK;
+      }
+      if (b.partyWallMask !== 0) nPartyWallBldgs++;
+      if (b.fenceStyle === FENCE_STYLE.OPEN_CLUSTER) nOpenClusterHouses++;
+      else if (b.fenceStyle === FENCE_STYLE.FENCED_KOMPLEK) nFencedKomplekHouses++;
+      else if (b.fenceStyle === FENCE_STYLE.ELITE_WALLED) nEliteWalledHouses++;
+    }
+  }
+
+  // 5) Intern curated & Overture place names into unified UTF-8 string table (roads first -> curated -> Overture by confidence desc, cap 65534)
+  const placeInternList = [];
+  for (let i = 0; i < N; i++) {
+    if (parsed[i].placeNameRaw) placeInternList.push(parsed[i]);
+  }
+  placeInternList.sort((a, b) => (b.placeConf - a.placeConf) || (a.idx - b.idx));
+  for (let i = 0; i < placeInternList.length; i++) {
+    placeInternList[i].placeNameIdx = internRoadName(placeInternList[i].placeNameRaw);
+  }
+
+  // Encode unified UTF-8 Road & Place Name String Table
+  const enc = new TextEncoder();
+  const encodedNames = roadNames.map(s => enc.encode(s));
+  let nameTableBytes = 2; // uint16 count
+  for (let k = 0; k < encodedNames.length; k++) nameTableBytes += 2 + encodedNames[k].byteLength;
+
+  // 6) Pack 16-byte JKP7 header + N * 48-byte records + unified UTF-8 String Table
+  const stride = RECORD_STRIDE;
+  const roadTableOffset = HEADER_BYTES + N * stride;
+  const buf = new ArrayBuffer(roadTableOffset + nameTableBytes);
+  const dv = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+  dv.setUint32(0, PARCEL_MAGIC, true);
+  dv.setUint16(4, VERSION, true);
+  dv.setUint16(6, stride, true);
+  dv.setUint32(8, N, true);
+  dv.setUint32(12, roadTableOffset, true);
+
+  const idSeenCount = new Map();
+  const hashSeen = new Set();
+  const civicCounts = {};
+  let collisions = 0, dupIds = 0, nCorner = 0, nTouchRow = 0, nForecourt = 0, nStandalone = 0, nNamedStreet = 0, nOwnsApron = 0, nFrontRuns = 0, nPedOnly = 0;
+  let nBespokeOwned = 0, nCuratedId = 0, nOvPlacesBound = 0, nOvHeightsBound = 0, nOvLuBound = 0, nPlaceNamesBound = 0;
+
+  for (let i = 0; i < N; i++) {
+    const b = parsed[i];
+    const r = b.r;
+    const baseId = String(r.id);
+    const seenN = idSeenCount.get(baseId) || 0;
+    idSeenCount.set(baseId, seenN + 1);
+    const idStr = seenN === 0 ? baseId : `${baseId}#${seenN}`;
+    if (seenN > 0) dupIds++;
+    const idLo = fnv1a32(idStr);
+    const idHi = murmur3_32(idStr);
+    const key64 = (BigInt(idHi) << 32n) | BigInt(idLo);
+    if (hashSeen.has(key64)) collisions++;
+    else hashSeen.add(key64);
+
+    const isCorner = b.secEdge !== 255;
+    const touchRow = b.sideLDm <= 13 || b.sideRDm <= 13;
+    const nearArterial = b.roadClass >= 3 && b.frontCm < 1600;
+    const trustedFront = b.roadClass >= 1 && b.frontAccess !== FRONT_ACCESS.NONE && (b.frontConf / 255) >= FRONT_CONFIDENCE_MIN_STREET;
+    const hasForecourt = trustedFront && b.frontCm >= 300 && b.frontCm <= 1850;
+    const isStandalone = b.sideLDm >= 24 && b.sideRDm >= 24;
+    const isJunctionCorner = b.junctionDistM <= 18 && b.roadClass >= 1;
+    const hasCompoundYard = b.groupKind === GROUP_KIND.CIVIC_COMPOUND || (isInstitutionalCivic(b.civicKind) && b.frontCm >= 350);
+    const ownsFullApron =
+      b.frontEdge < 255 && trustedFront && (b.frontAccess === FRONT_ACCESS.VEHICLE || b.civicKind > 0) &&
+      b.frontCm >= 165 && b.frontCm <= 2200 &&
+      (b.civicKind > 0 || b.groupKind === GROUP_KIND.RUKO_STRIP || b.roadClass >= 2 || (+r.h || 4) >= 7.5 || b.A >= 95);
 
     if (isCorner) nCorner++;
     if (touchRow) nTouchRow++;
     if (hasForecourt) nForecourt++;
     if (isStandalone) nStandalone++;
+    if (b.roadNameIdx > 0) nNamedStreet++;
+    if (ownsFullApron) nOwnsApron++;
+    if (b.frontRun) nFrontRuns++;
+    if (b.frontAccess === FRONT_ACCESS.PED_ONLY) nPedOnly++;
+    if (b.civicKind > 0) {
+      const cname = CIVIC_KIND_NAME[b.civicKind] || String(b.civicKind);
+      civicCounts[cname] = (civicCounts[cname] || 0) + 1;
+    }
 
     const flags =
       (isCorner ? 1 : 0) |
       (touchRow ? 2 : 0) |
       (nearArterial ? 4 : 0) |
       (hasForecourt ? 8 : 0) |
-      (isStandalone ? 16 : 0);
+      (isStandalone ? 16 : 0) |
+      (isJunctionCorner ? 32 : 0) |
+      (hasCompoundYard ? 64 : 0) |
+      (ownsFullApron ? 128 : 0);
 
-    // Deterministic context-weighted maintenance/renovation age (0 = fresh renovated, 255 = heavily weathered)
     const rawH = (((idLo ^ idHi) * 2654435761) >>> 0) / 4294967296;
     const h = +r.h || 4;
     let ageBias = 0.42;
-    if (h >= 36) ageBias = 0.22; // modern towers cleaner
-    else if (r.rf === 1 && b.A < 75 && bestCls <= 1) ageBias = 0.68; // dense kampung alleys more weathered
-    else if (bestCls >= 4) ageBias = 0.34; // arterial fronts renovated more frequently
+    if (h >= 36) ageBias = 0.22;
+    else if (r.rf === 1 && b.A < 75 && b.roadClass <= 1) ageBias = 0.68;
+    else if (b.roadClass >= 4) ageBias = 0.34;
     const ageVal = Math.max(0, Math.min(255, Math.round((rawH * 0.65 + ageBias * 0.35) * 255)));
 
     const off = HEADER_BYTES + i * stride;
     dv.setUint32(off, idLo, true);
     dv.setUint32(off + 4, idHi, true);
-    dv.setUint8(off + 8, bestK);
-    dv.setUint8(off + 9, secK);
-    dv.setUint16(off + 10, frontCm, true);
-    dv.setUint8(off + 12, sideLDm);
-    dv.setUint8(off + 13, sideRDm);
-    dv.setUint8(off + 14, bestCls);
+    dv.setUint8(off + 8, b.frontEdge);
+    dv.setUint8(off + 9, b.secEdge);
+    dv.setUint16(off + 10, b.frontCm, true);
+    dv.setUint8(off + 12, b.sideLDm);
+    dv.setUint8(off + 13, b.sideRDm);
+    dv.setUint8(off + 14, b.roadClass);
     dv.setUint8(off + 15, flags);
     dv.setUint8(off + 16, ageVal);
-    dv.setUint8(off + 17, lenDm);
-    dv.setUint16(off + 18, Math.min(65535, secClr), true);
+    dv.setUint8(off + 17, b.frontLenDm);
+    dv.setUint16(off + 18, b.secClr, true);
+    dv.setUint16(off + 20, b.roadNameIdx, true);
+    dv.setUint16(off + 22, b.groupId, true);
+    dv.setUint8(off + 24, b.groupKind);
+    dv.setUint8(off + 25, b.groupSize);
+    dv.setUint8(off + 26, b.groupSlot);
+    dv.setUint8(off + 27, b.civicKind);
+    dv.setUint8(off + 28, b.districtId);
+    dv.setUint8(off + 29, b.junctionDistM);
+    dv.setUint8(off + 30, b.rearClearDm);
+    dv.setUint8(off + 31, b.compoundRole);
+    dv.setUint8(off + 32, b.frontRun);
+    dv.setUint8(off + 33, b.publicStripDm);
+    dv.setUint8(off + 34, b.frontAccess);
+    dv.setUint8(off + 35, b.frontConf);
+    dv.setUint8(off + 36, b.inferredTyp);
+    dv.setUint8(off + 37, b.inferredLu);
+    dv.setUint8(off + 38, b.clusterStyle);
+    const inferMeta =
+      (b.typSource & 3) |
+      ((b.luSource & 3) << 2) |
+      ((b.resTierCode & 3) << 4) |
+      (b.isCommercialStreet ? 64 : 0) |
+      (b.isResidentialBlock ? 128 : 0);
+    dv.setUint8(off + 39, inferMeta);
+    const hasBackyardPool =
+      b.resTierCode === RES_TIER_CODE.ELITE_VILLA &&
+      b.A >= 220 &&
+      b.rearClearDm >= 55 &&
+      !b.rearFacesRoad &&
+      (((idLo ^ idHi) >>> 0) % 100) < 42;
+    if (hasBackyardPool) nBackyardPoolVillas++;
+    const clusterMeta =
+      (b.fenceStyle & 3) |
+      (b.groupKind === GROUP_KIND.TOWNHOUSE_CLUSTER ? 4 : 0) |
+      (hasBackyardPool ? 8 : 0) |
+      (b.isDeadEndStreet ? 16 : 0) |
+      (b.isNamedKomplek ? 32 : 0);
+    dv.setUint16(off + 40, b.partyWallMask & 0xffff, true);
+    dv.setUint8(off + 42, clusterMeta);
+    dv.setUint8(off + 43, b.clusterTemplate & 0xff);
+    dv.setUint16(off + 44, b.placeNameIdx & 0xffff, true);
+    dv.setUint8(off + 46, b.enrichedHeightDm & 0xff);
+    const enrichFlags =
+      (b.isBespokeOwned ? 1 : 0) |
+      (b.isCuratedIdentity ? 2 : 0) |
+      (b.hasOverturePlace ? 4 : 0) |
+      (b.hasOvertureHeight ? 8 : 0) |
+      (b.hasOvertureLu ? 16 : 0) |
+      ((b.placeDensityTier & 7) << 5);
+    dv.setUint8(off + 47, enrichFlags);
+    if (b.isBespokeOwned) nBespokeOwned++;
+    if (b.isCuratedIdentity) nCuratedId++;
+    if (b.hasOverturePlace) nOvPlacesBound++;
+    if (b.hasOvertureHeight) nOvHeightsBound++;
+    if (b.hasOvertureLu) nOvLuBound++;
+    if (b.placeNameIdx > 0) nPlaceNamesBound++;
+  }
+
+  // Write road name string table at roadTableOffset
+  let cur = roadTableOffset;
+  dv.setUint16(cur, encodedNames.length, true); cur += 2;
+  for (let k = 0; k < encodedNames.length; k++) {
+    const bytes = encodedNames[k];
+    dv.setUint16(cur, bytes.byteLength, true); cur += 2;
+    u8.set(bytes, cur); cur += bytes.byteLength;
   }
 
   if (collisions > 0) {
@@ -445,10 +1731,32 @@ function compileParcels(RAW) {
   const gz = zlib.gzipSync(Buffer.from(buf), { level: 9 });
   fs.writeFileSync(PARCELS_PATH, gz);
   console.log(
-    `[compile-parcels] parcels.bin.gz (JKP2, 64-bit hash): ${parsed.length} bldgs, ${(gz.length / 1024).toFixed(1)} KB ` +
-    `(corner=${nCorner}, row=${nTouchRow}, forecourt=${nForecourt}, standalone=${nStandalone}, dupOsmParts=${dupIds}, hashColl=${collisions}) in ${Math.round(performance.now() - t0)} ms`
+    `[compile-parcels] parcels.bin.gz (JKP7, 64-bit hash): ${N} bldgs, ${(gz.length / 1024).toFixed(1)} KB ` +
+    `(strings=${roadNames.length - 1}, namedAddr=${nNamedStreet}, bespoke=${nBespokeOwned}, ovPlaces=${nOvPlacesBound}, ovHeights=${nOvHeightsBound}, ovLu=${nOvLuBound}, ` +
+    `rukoStrips=${nRukoStrips}, civicCompounds=${nCivicCompounds}, kampungRows=${nKampungRows}, townhouseClusters=${nTownhouseClusters}/${nTownhouseUnits}, estateKompleks=${nEstateKompleks}/${nEstateUnits}, ` +
+    `partyWalls=${nPartyWallBldgs}, openCluster=${nOpenClusterHouses}, fencedKomplek=${nFencedKomplekHouses}, eliteWalled=${nEliteWalledHouses}, pools=${nBackyardPoolVillas}, ` +
+    `annexProp=${nAnnexPropagated}, poiBound=${nPoiBound}, ownsApron=${nOwnsApron}, junctions=${nJunctions}, ` +
+    `resBlocks=${nResidentialBlock}, comStreets=${nCommercialStreet}, graphProp=${nGraphPropagated}, hashColl=${collisions}) in ${Math.round(performance.now() - t0)} ms`
   );
-  return { count: parsed.length, stride, hashBits: 64, dupOsmParts: dupIds, collisions, bytesGz: gz.length };
+  return {
+    count: N, stride, hashBits: 64, dupOsmParts: dupIds, collisions, bytesGz: gz.length,
+    roadNames: roadNames.length - 1, stringTableEntries: roadNames.length - 1, namedStreetBindings: nNamedStreet,
+    bespokeOwned: nBespokeOwned, curatedIdentities: nCuratedId,
+    overturePlacesBound: nOvPlacesBound, overtureHeightsBound: nOvHeightsBound,
+    overtureLuBound: nOvLuBound, placeNamesBound: nPlaceNamesBound,
+    rukoStrips: nRukoStrips, civicCompounds: nCivicCompounds, kampungRows: nKampungRows,
+    townhouseClusters: nTownhouseClusters, townhouseUnits: nTownhouseUnits,
+    estateKompleks: nEstateKompleks, estateUnits: nEstateUnits,
+    partyWallBuildings: nPartyWallBldgs,
+    openClusterHouses: nOpenClusterHouses,
+    fencedKomplekHouses: nFencedKomplekHouses,
+    eliteWalledHouses: nEliteWalledHouses,
+    backyardPoolVillas: nBackyardPoolVillas,
+    annexPropagated: nAnnexPropagated, poiBound: nPoiBound, ownsFullApron: nOwnsApron,
+    junctions: nJunctions, frontRuns: nFrontRuns, pedOnlyFronts: nPedOnly, civicCounts,
+    commercialStreets: nCommercialStreet, residentialBlocks: nResidentialBlock,
+    graphPropagated: nGraphPropagated, inferredTypCounts, inferredLuCounts,
+  };
 }
 
 /**
@@ -517,11 +1825,11 @@ function compileSiteTrimSheet() {
         const isJoint = joint < 0.011 ? 1 - joint / 0.011 : 0;
         const bevel = Math.min(1, joint / 0.022);
         const bVar = ph(cx, ry, 32);
-        const warm = bVar < 0.14 ? 1 : 0;
+        const warm = bVar < 0.06 ? 1 : 0;
         const dirt = Math.max(0, (macro - 0.45) * 1.4);
         const moss = Math.max(0, (fbm(u + 0.3, v + 0.7, 6) - 0.62) * 2.2) * isJoint;
-        let r = (warm ? 0.61 : 0.55) + (bVar - 0.5) * 0.09 + (grit - 0.5) * 0.06 - dirt * 0.09;
-        let g = (warm ? 0.53 : 0.55) + (bVar - 0.5) * 0.08 + (grit - 0.5) * 0.06 - dirt * 0.08;
+        let r = (warm ? 0.54 : 0.51) + (bVar - 0.5) * 0.08 + (grit - 0.5) * 0.06 - dirt * 0.08;
+        let g = (warm ? 0.51 : 0.52) + (bVar - 0.5) * 0.08 + (grit - 0.5) * 0.06 - dirt * 0.08;
         let b = (warm ? 0.49 : 0.54) + (bVar - 0.5) * 0.07 + (grit - 0.5) * 0.05 - dirt * 0.07;
         r = r * (1 - isJoint * 0.48) + 0.24 * isJoint * 0.48 - moss * 0.12;
         g = g * (1 - isJoint * 0.48) + 0.25 * isJoint * 0.48 + moss * 0.05;
@@ -541,9 +1849,9 @@ function compileSiteTrimSheet() {
         const crack = crackN < 0.011 ? (1 - crackN / 0.011) * Math.max(0, macro - 0.38) * 1.6 : 0;
         const brush = pvn(u, v * 8, 48) * 0.5 + grit * 0.5;
         const oil = Math.max(0, (fbm(u + 0.6, v + 0.2, 4) - 0.66) * 2.8);
-        let r = 0.63 + (macro - 0.5) * 0.11 + (brush - 0.5) * 0.06;
-        let g = 0.62 + (macro - 0.5) * 0.10 + (brush - 0.5) * 0.06;
-        let b = 0.59 + (macro - 0.5) * 0.09 + (brush - 0.5) * 0.05;
+        let r = 0.58 + (macro - 0.5) * 0.10 + (brush - 0.5) * 0.06;
+        let g = 0.59 + (macro - 0.5) * 0.10 + (brush - 0.5) * 0.06;
+        let b = 0.60 + (macro - 0.5) * 0.09 + (brush - 0.5) * 0.05;
         const darkM = Math.min(0.75, seam * 0.42 + crack * 0.38 + oil * 0.38);
         r *= 1 - darkM; g *= 1 - darkM * 1.02; b *= 1 - darkM * 1.04;
         const bump = Math.max(0, 0.62 + (brush - 0.5) * 0.20 - seam * 0.46 - crack * 0.35);
@@ -558,8 +1866,8 @@ function compileSiteTrimSheet() {
         const isPatch = patch > 0.63 ? Math.min(1, (patch - 0.63) * 8.0) : 0;
         const agg = pvn(u, v, 96) * 0.65 + pvn(u, v, 192) * 0.35;
         const wear = Math.exp(-Math.pow((u - 0.28) * 6, 2)) + Math.exp(-Math.pow((u - 0.72) * 6, 2));
-        let base = 0.27 + (macro - 0.5) * 0.07 + (agg - 0.5) * 0.08 - isPatch * 0.07 - wear * 0.03;
-        const r = base * 1.01, g = base * 1.01, b = base * 1.04;
+        let base = 0.23 + (macro - 0.5) * 0.06 + (agg - 0.5) * 0.08 - isPatch * 0.06 - wear * 0.03;
+        const r = base * 0.99, g = base * 1.01, b = base * 1.06;
         const bump = Math.max(0, 0.52 + (agg - 0.5) * 0.34 - isPatch * 0.08);
         const rough = Math.max(0.42, Math.min(0.94, 0.78 - isPatch * 0.12 - wear * 0.14 + (agg - 0.5) * 0.12));
         const ao = Math.max(0.55, 0.88 - (0.5 - agg) * 0.16);
@@ -588,9 +1896,9 @@ function compileSiteTrimSheet() {
           const j = Math.min(Math.min(fu, 1 - fu), Math.min(fv, 1 - fv));
           const isJ = j < 0.07 ? 1 - j / 0.07 : 0;
           const cv = ph(cx, ry, 24);
-          let val = 0.37 + (cv - 0.5) * 0.10 + (grit - 0.5) * 0.05;
+          let val = 0.36 + (cv - 0.5) * 0.10 + (grit - 0.5) * 0.05;
           val *= 1 - isJ * 0.46;
-          const r = val * 1.02, g = val * 1.00, b = val * 0.97;
+          const r = val * 0.97, g = val * 1.00, b = val * 1.04;
           const bump = Math.max(0, 0.72 * (1 - isJ * 0.70) + (grit - 0.5) * 0.14);
           const rough = Math.min(0.92, 0.58 + isJ * 0.28 + (grit - 0.5) * 0.10);
           const ao = Math.max(0.45, 0.92 - isJ * 0.42);
@@ -602,10 +1910,10 @@ function compileSiteTrimSheet() {
       {
         const clump = fbm(u + 0.13, v + 0.41, 6);
         const blades = pvn(u, v, 72) * 0.55 + pvn(u * 1.7, v * 1.7, 128) * 0.45;
-        const drySpot = Math.max(0, (macro - 0.62) * 2.1);
-        const r = 0.26 + clump * 0.14 + (blades - 0.5) * 0.08 + drySpot * 0.14;
-        const g = 0.44 + clump * 0.16 + (blades - 0.5) * 0.10 + drySpot * 0.04;
-        const b = 0.18 + clump * 0.07 + (blades - 0.5) * 0.05;
+        const drySpot = Math.max(0, (macro - 0.72) * 1.6);
+        const r = 0.20 + clump * 0.13 + (blades - 0.5) * 0.08 + drySpot * 0.10;
+        const g = 0.40 + clump * 0.17 + (blades - 0.5) * 0.11 + drySpot * 0.03;
+        const b = 0.16 + clump * 0.07 + (blades - 0.5) * 0.05;
         const bump = Math.max(0.15, Math.min(0.98, 0.45 + blades * 0.48));
         const rough = Math.max(0.84, Math.min(0.96, 0.88 + (1 - blades) * 0.06));
         const ao = Math.max(0.55, 0.76 + blades * 0.24);
@@ -642,10 +1950,10 @@ function compileSiteTrimSheet() {
           }
         }
         const facet = Math.max(0, 1 - dMin * 1.35);
-        const shade = 0.42 + (stoneH - 0.5) * 0.18 + (grit - 0.5) * 0.06;
-        const r = shade * (0.98 + 0.06 * stoneH) * (0.72 + 0.28 * facet);
+        const shade = 0.41 + (stoneH - 0.5) * 0.18 + (grit - 0.5) * 0.06;
+        const r = shade * (0.96 + 0.04 * stoneH) * (0.72 + 0.28 * facet);
         const g = shade * 0.98 * (0.72 + 0.28 * facet);
-        const b = shade * (0.94 - 0.04 * stoneH) * (0.72 + 0.28 * facet);
+        const b = shade * (1.01 - 0.02 * stoneH) * (0.72 + 0.28 * facet);
         const bump = Math.max(0.12, 0.22 + facet * 0.72);
         const rough = Math.max(0.80, Math.min(0.94, 0.84 + (1 - facet) * 0.08));
         const ao = Math.max(0.42, 0.58 + facet * 0.40);
@@ -685,6 +1993,13 @@ function compileSiteTrimSheet() {
 }
 
 const RAW = JSON.parse(zlib.gunzipSync(jakpusGz).toString());
+if (hasGapfillFile) {
+  const gf = JSON.parse(zlib.gunzipSync(fs.readFileSync(GAPFILL_PATH)).toString('utf8'));
+  if (Array.isArray(gf?.buildings) && gf.buildings.length) {
+    for (let i = 0; i < gf.buildings.length; i++) RAW.push(gf.buildings[i]);
+    console.log(`[compile-parcels] Merged ${gf.buildings.length} Overture gap-fill buildings into JKP7 urban graph.`);
+  }
+}
 const parcelMeta = compileParcels(RAW);
 const trimMeta = compileSiteTrimSheet();
 

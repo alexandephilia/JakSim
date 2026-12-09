@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { pickEdgeFacing } from './official-logos.js';
+import { buildHotelIndonesia } from './hotel-indonesia.js';
 import { put3DText, put3DTextOnRing, put3DStandingSign, mk3DChannelMat, measure3DText } from './text-3d.js';
 
 /**
@@ -174,86 +175,14 @@ export function initThamrinNineHI(ctx) {
           * Ganesha Wing (North–South 8F, 31.5 m, x=-655..-595, z=1241..1333): authentic lower heritage wing (1:1 Photo #5!)
           * Grand arrival porte-cochère & heritage garden apron facing Bundaran HI!
      ============================================================================ */
-  addDet('w120691276', ({ r, fid, ring, o, cx, cz, scaleR }) => {
-    const POD = 8.4, H_RAM = 52.5, H_GAN = 31.5;
-    /* Low heritage plinth & lobby base following exact OSM footprint */
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.004)], 0, 1.5), fid);
-    LMK.put(matWarmStone, ext([scaleR(ring, 0.994)], 1.5, POD), fid);
-    LMK.put(matPureWhite, ext([scaleR(ring, 1.006)], POD - 0.5, POD + 0.35), fid);
-
-    /* A) RAMAYANA WING (14 floors, y = 8.4 -> 52.5 m, East-West along z = 1341.0, x = -659..-531) */
-    const fRam = frame(-595.0, 1341.0, 0.0);
-    const rL = 128.0, rW = 17.0;
-    LMK.put(matKempTealG, box(fRam, 0, 0, POD, rL - 3.6, H_RAM - POD, rW - 0.6), fid);
-    /* 14 crisp cantilevered white horizontal sun-breaker slabs + vertical mullions on North (-v) & South (+v) faces */
-    for (let y = POD + 0.6; y <= H_RAM; y += 3.12) {
-      LMK.put(matPureWhite, box(fRam, 0, 0, y, rL - 2.4, 0.62, rW + 1.05), fid);
-    }
-    for (const sv of [-1, 1]) {
-      for (let u = -rL * 0.48; u <= rL * 0.48; u += 3.8) {
-        LMK.put(matCreamWhite, box(fRam, u, sv * (rW * 0.5 + 0.14), POD, 0.34, H_RAM - POD, 0.52), fid);
-      }
-    }
-    /* Iconic Monumental SOLID Textured Cream-Travertine East End Shear Wall facing Bundaran HI (x = -531.0, 1:1 Photo #7!) */
-    LMK.put(matWarmStone, box(fRam,  rL * 0.5 - 1.4, 0, 1.5, 3.2, H_RAM - 0.6, rW + 1.3), fid);
-    LMK.put(matWarmStone, box(fRam, -rL * 0.5 + 1.4, 0, 1.5, 3.2, H_RAM - 0.6, rW + 1.3), fid);
-    /* Crisp flush 3D champagne-gold `KEMPINSKI` lettering near top of East travertine shear wall (1:1 Photo #7!) */
-    const [kEx, kEz] = fRam.P(rL * 0.5 + 0.22, 0);
-    put3DText(LMK, mat3dGold, 'KEMPINSKI', kEx, H_RAM - 6.8, kEz, 1, 0, 1.92, 0.40, fid, 0.14, 0.28);
-    /* Continuous sculpted scalloped concrete shell crown atop Ramayana Wing (zero zebra-stripe gaps!) */
-    LMK.put(matPureWhite, box(fRam, 0, 0, H_RAM, rL + 0.4, 0.55, rW + 1.2), fid);
-    LMK.put(matDarkSteel, box(fRam, 0, 0, H_RAM - 0.18, rL - 0.2, 0.18, rW + 0.6), fid);
-    const nArch = 10, aSpan = (rL - 6.0) / nArch, aR = aSpan * 0.52;
-    for (let k = 0; k < nArch; k++) {
-      const ax = -595.0 - (rL - 6.0) * 0.5 + (k + 0.5) * aSpan;
-      const vGeo = new THREE.CylinderGeometry(aR, aR, rW + 1.35, 14, 1, false, 0, Math.PI);
-      vGeo.rotateX(Math.PI * 0.5);
-      vGeo.scale(1, 0.36, 1);
-      vGeo.translate(ax, H_RAM + 0.52, 1341.0);
-      LMK.put(matPureWhite, vGeo, fid);
-    }
-
-    /* B) GANESHA WING (Authentic lower 8-story heritage wing, y = 8.4 -> 31.5 m, x = -655..-595, z = 1241..1333, 1:1 Photo #5!) */
-    const fGan = frame(-625.0, 1287.0, Math.PI * 0.5);
-    const gL = 90.0;
-    LMK.put(matWarmStone, box(fGan, 0, 0, POD, gL, H_GAN - POD, 22.0), fid);
-    LMK.put(matKempTealG, box(fGan, 0, -14.0, POD, gL - 2.4, H_GAN - POD, 30.0), fid);
-    for (let y = POD + 0.6; y <= H_GAN; y += 3.2) {
-      LMK.put(matPureWhite, box(fGan, 0, -14.0, y, gL - 1.2, 0.65, 31.2), fid);
-    }
-    for (let u = -gL * 0.46; u <= gL * 0.46; u += 4.2) {
-      LMK.put(matCreamWhite, box(fGan, u, -29.4, POD, 0.38, H_GAN - POD, 0.55), fid);
-    }
-    /* Tectonic Ganesha Wing Rooftop Sanctuary: hollow parapet + coping, gravel deck, louvered chiller penthouse,
-       raised travertine planter beds with REAL GPU wind-animated palms & shrubs (ZERO flat Minecraft green squares!) */
-    for (const sv of [-29.3, 1.3]) LMK.put(matPureWhite, box(fGan, 0, sv, H_GAN, gL + 0.6, 1.25, 0.85), fid);
-    for (const su of [-gL * 0.5, gL * 0.5]) LMK.put(matPureWhite, box(fGan, su, -14.0, H_GAN, 0.85, 1.25, 31.6), fid);
-    LMK.put(matSlateRoof, box(fGan, 0, -14.0, H_GAN - 0.1, gL - 1.2, 0.35, 29.8), fid);
-    LMK.put(matCreamWhite,box(fGan, -12, -14.0, H_GAN + 0.25, 26.0, 2.4, 11.5), fid);
-    LMK.put(matDarkSteel, box(fGan, -12, -14.0, H_GAN + 2.65, 24.5, 0.25, 10.2), fid);
-    LMK.put(matTeakDeck,  box(fGan, 24, -14.0, H_GAN + 0.24, 14.0, 0.22, 16.0), fid);
-    if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
-    if (!ctx.state.EXTRA_TREES) ctx.state.EXTRA_TREES = [];
-    for (const [du, dv] of [[-34, -22], [-34, -6], [-28, -14], [18, -22], [30, -22], [18, -6], [30, -6]]) {
-      const [px, pz] = fGan.P(du, dv);
-      LMK.put(matWarmStone, box(fGan, du, dv, H_GAN + 0.24, 3.6, 0.55, 3.6), fid);
-      ctx.state.EXTRA_TREES.push([px, pz, 3, 0.64, 0.0, 3, H_GAN + 0.78]);
-      window.__EXTRA_SHRUBS.push([px + 0.9, H_GAN + 0.78, pz - 0.8, du * 0.2, 1.35, 0.85, 1.25, 0.16, 0.48, 0.18]);
-    }
-
-    /* C) Grand Heritage Arrival Porte-Cochere + Ramayana Terrace Circular Dome Pavilion facing Bundaran HI */
-    const fDrop = frame(-586.0, 1304.0, Math.PI * 0.5);
-    LMK.put(matPureWhite, box(fDrop, 0, -5.5, 6.2, 28.0, 0.72, 10.5), fid);
-    LMK.put(matWarmLed,   box(fDrop, 0, -5.5, 5.98, 25.5, 0.16, 8.8), fid);
-    for (const su of [-11, -3.5, 3.5, 11]) LMK.put(matWarmStone, cyl(...fDrop.P(su, -9.8), -0.2, 6.45, 0.36, 0.30, 8), fid);
-    const [kcX, kcZ] = fDrop.P(0, -10.2);
-    put3DStandingSign(LMK, mat3dGold, matDarkSteel, 'KEMPINSKI', kcX, 6.92, kcZ, 1, 0, 1.55, 0.34, fid, { track: 0.18 });
-    // Ramayana Terrace Circular Heritage Dome & Reflecting Water Ring
-    LMK.put(matWarmStone, cyl(-564.0, 1300.0, 0.10, 0.36, 10.8, 10.8, 20), fid);
-    LMK.put(w1Pool,       cyl(-564.0, 1300.0, 0.42, 0.12, 9.8,  9.8,  20), fid);
-    LMK.put(matPureWhite, cyl(-564.0, 1300.0, 0.48, 4.2,  6.2,  6.2,  16), fid);
-    LMK.put(matPureWhite, new THREE.SphereGeometry(6.6, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.44).scale(1, 0.52, 1).translate(-564.0, 4.6, 1300.0), fid);
-    if (fid >= 0) Object.assign(FT[fid], { top: H_RAM + 6, hTxt: '56 m (Ramayana 14 lt · Ganesha 8 lt, 1962)', hSrc: 'Hotel Indonesia Kempinski (1962, Abel Sorensen): sayap Ramayana 14 lt ber-kubah lengkung scalloped + dinding travertine timur KEMPINSKI 3D & sayap Ganesha 8 lt.', note: 'Aset arsitektural penuh Hotel Indonesia Kempinski (Ramayana 14F + Ganesha 8F) & huruf timbul 3D KEMPINSKI.' });
+  addDet('w120691276', ({ fid }) => {
+    /* Massing, facades and roofs follow the OSM footprint and the satellite/street evidence recorded in hotel-indonesia-plan.js. */
+    const { slabRoof } = buildHotelIndonesia(ctx, {
+      glass: matKempTealG, lobbyGlass: matMoDarkG, white: matPureWhite, cream: matCreamWhite, stone: matWarmStone,
+      dark: matDarkSteel, louver: matAluSilver, grating: matDarkSteel, letters: matAluSilver, deck: matTeakDeck,
+      railGlass: matSkyDeckG, leafD: matLeafD, warmLed: matWarmLed, skyGlass: matSkyDeckG,
+    }, fid);
+    if (fid >= 0) Object.assign(FT[fid], { top: slabRoof + 6, hTxt: '49 m (slab 14 lt · sayap selatan 10 lt, 1962)', hSrc: 'Hotel Indonesia Kempinski: slab toska 14 lt utara-selatan sejajar Thamrin berdinding ujung batu, sayap putih selatan berjendela punched beratap vault & huruf timbul KEMPINSKI di dinding batu ujung timurnya (OSM w120691276 + satelit + foto jalan 2023).' });
   });
 
   addDet('w1340527906', ({ r, fid, ring, o, cx, cz, scaleR }) => {
@@ -715,15 +644,30 @@ export function initThamrinNineHI(ctx) {
         LMK.put(matPureWhite, box(fWN, su * (cL * 0.5 + 0.16), v, MIDH, 0.44, TOPH - MIDH, 0.34), fid);
       }
     }
-    /* Crisp vertical white structural ribs on flanking side core piers (1:1 Photo #4!) */
+    /* Crisp vertical white structural ribs + recessed dark-slate roof wells & MEP caps on flanking 85m side core piers! */
     for (const su of [-1, 1]) {
       for (let v = -bodyW * 0.44; v <= bodyW * 0.44; v += 3.6) {
         LMK.put(matCreamWhite, box(fWN, su * (bodyL * 0.5 + 0.08), v, POD, 0.32, MIDH - POD, 0.28), fid);
       }
+      const wCx = su * (bodyL * 0.5 - bodyL * 0.13), wLen = bodyL * 0.26;
+      LMK.put(matSlateRoof,  box(fWN, wCx, 0, MIDH - 0.05, wLen - 1.2, 0.25, bodyW - 1.2), fid);
+      for (const sv of [-(bodyW * 0.5 - 0.2), bodyW * 0.5 - 0.2]) LMK.put(matPureWhite, box(fWN, wCx, sv, MIDH, wLen + 0.2, 1.15, 0.55), fid);
+      for (const du of [-(wLen * 0.5 - 0.2), wLen * 0.5 - 0.2]) LMK.put(matPureWhite, box(fWN, wCx + du, 0, MIDH, 0.55, 1.15, bodyW + 0.2), fid);
+      LMK.put(matAluSilver,  box(fWN, wCx, 0, MIDH + 0.20, wLen * 0.58, 1.85, bodyW * 0.52), fid);
+      LMK.put(matDarkSteel,  box(fWN, wCx, 0, MIDH + 2.05, wLen * 0.54, 0.20, bodyW * 0.48), fid);
     }
-    LMK.put(matPureWhite, box(fWN, 0, 0, TOPH, cL + 0.8, 1.1, bodyW + 0.6), fid);
-    putCrownLed(matCoolLed, fWN, 0, 0, TOPH + 1.1, cL + 0.5, bodyW + 0.3, 0.28, fid);
-    LMK.put(spireM, cyl(o.cx, o.cz, TOPH + 1.4, 15, 0.32, 0.12, 8), fid);
+    /* Central 117.5m crown: hollow perimeter parapet, recessed dark-slate roof well, mechanical penthouse & twin chiller shrouds (ZERO bare white top!) */
+    LMK.put(matSlateRoof, box(fWN, 0, 0, TOPH - 0.05, cL - 0.4, 0.28, bodyW - 0.4), fid);
+    for (const sv of [-(bodyW * 0.5 + 0.05), bodyW * 0.5 + 0.05]) LMK.put(matPureWhite, box(fWN, 0, sv, TOPH, cL + 0.9, 1.35, 0.65), fid);
+    for (const su of [-(cL * 0.5 + 0.05), cL * 0.5 + 0.05]) LMK.put(matPureWhite, box(fWN, su, 0, TOPH, 0.65, 1.35, bodyW + 0.7), fid);
+    LMK.put(matCreamWhite, box(fWN, 0, 0, TOPH + 0.22, cL * 0.48, 2.45, bodyW * 0.52), fid);
+    LMK.put(matDarkSteel,  box(fWN, 0, 0, TOPH + 2.67, cL * 0.44, 0.22, bodyW * 0.48), fid);
+    for (const du of [-cL * 0.34, cL * 0.34]) {
+      LMK.put(matAluSilver, cyl(...fWN.P(du, 0), TOPH + 0.22, 1.45, 1.65, 1.55, 12), fid);
+      LMK.put(matDarkSteel, cyl(...fWN.P(du, 0), TOPH + 1.65, 0.16, 1.35, 1.35, 12), fid);
+    }
+    putCrownLed(matCoolLed, fWN, 0, 0, TOPH + 1.32, cL + 0.5, bodyW + 0.3, 0.28, fid);
+    LMK.put(spireM, cyl(o.cx, o.cz, TOPH + 2.85, 15, 0.32, 0.12, 8), fid);
     const eWest = pickEdgeFacing(edges, ring, cx, cz, -1, 0, 14);
     if (eWest) {
       const fCan = frame(eWest.mx + eWest.ox * 2.6, eWest.mz + eWest.oz * 2.6, Math.atan2(-eWest.ox, eWest.oz));
