@@ -2635,20 +2635,15 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       transformed *= mix(0.01, 1.0, _brf);
       float _sH = max(transformed.y, 0.0);
       if (_sH > 0.02 && _brf > 0.05) {
-        vec2 _swR = windAt(_bXZ, uTime) + pushAt(_bXZ);
-        vec2 _swW = _swR / (1.0 + 0.25 * length(_swR));
-        vec2 _swP = vec2(-_swW.y, _swW.x);
-        float _sSeed = hash12(floor(_bXZ));
-        float _sPh = (_sSeed - 0.5) * 0.85;
+        /* Ultra-lean minimal macro wind for shrubs (zero vertex texture fetch, 1 sin!) */
+        vec2 _swW = uWind.xy * (uWind.z / (1.0 + 0.25 * uWind.z)) + pushAt(_bXZ);
+        float _sPh = (hash12(floor(_bXZ)) - 0.5) * 0.85;
         vec2 _sQ = _bXZ - uWindAdv.xy;
-        float _sWave = sin(_sQ.x * 0.028 + _sQ.y * 0.022) * 0.55 + sin(_sQ.x * 0.017 - _sQ.y * 0.031) * 0.45;
-        float _sFlex = pow(_sH, 1.35) * 0.095;
-        vec2 _sDsp = (_swW * (0.62 + 0.22 * _sWave + 0.22 * sin(uWindPh.y + _sPh))
-                    + _swP * (0.16 * sin(uWindPh.z * 0.85 + _sPh * 1.4))) * _sFlex;
-        float _sDy = -dot(_sDsp, _sDsp) / max(2.0 * _sH, 0.65);
+        float _sWave = sin(_sQ.x * 0.022 + _sQ.y * 0.018 + uWindPh.x + _sPh);
+        vec2 _sDsp = _swW * ((0.65 + 0.25 * _sWave) * (_sH * _sH * 0.095));
         mat3 _sIm3 = mat3(instanceMatrix);
         float _sIsc2 = 1.0 / max(dot(_sIm3[0], _sIm3[0]), 1e-4);
-        transformed += transpose(_sIm3) * vec3(_sDsp.x, _sDy, _sDsp.y) * _sIsc2;
+        transformed += transpose(_sIm3) * vec3(_sDsp.x, 0.0, _sDsp.y) * _sIsc2;
       }
       #endif`);
   };

@@ -104,6 +104,13 @@ test('consistent locked DPR, Hardware MSAA 2x on sceneRT + Fused FXAA-lite defau
   assert.doesNotMatch(ren, /SHADOW_NO_TAA/, 'shadow filtering quality must stay 100% decoupled from TAA state');
   assert.match(ren, /litSoft = 0\.25/, 'getShadowPCSS must run deterministic 4-tap rotated bilinear soft PCF at overview/mid zoom');
   assert.match(fl, /_lodBoostFrames/, 'frame-loop must soften/invalidate TAA history across OVERVIEW_SKYLINE <-> REAL_BLDG LOD switches');
+  const tw = read('src/world/vegetation/trees-wind-bakes.js');
+  assert.match(tw, /const leafAtlas = \(\(\) =>/, 'trees-wind-bakes.js must preserve real botanical leafAtlas canopies');
+  assert.match(tw, /CELL = Math\.min\(128,/, 'trees-wind-bakes.js leafAtlas must cap cell size <= 128px (avoid over-detailed micro noise & VRAM bloat)');
+  assert.doesNotMatch(tw, /cross\(ax, off\)|float rustle =/, 'trees-wind-bakes.js must not run expensive individual per-leaf spin/rustle physics');
+  assert.doesNotMatch(tw, /float _flAmp =/, 'trees-wind-bakes.js must not run per-fragment leaf-flip vnoise shimmer');
+  const tvBlk = tw.slice(tw.indexOf('const TREE_V ='), tw.indexOf('function treeMat('));
+  assert.doesNotMatch(tvBlk, /\bwindAt\(|\bgustAt\(/, 'TREE_V must stay ultra-lean (zero per-vertex windAt/gustAt texture & storm loops)');
   assert.match(fl, /U\.uShadowNrmBias\.value = Math\.min\(1\.65,/, 'shadow normal bias must scale cleanly for zoom-out overview');
   assert.match(fl, /stillF/, 'opt-in TAA jitter must decay cleanly to 0 when camera is stationary');
   assert.match(fl, /rafNow/, 'frame-loop must use vsync-aligned rAF timestamp for smooth camera dt');

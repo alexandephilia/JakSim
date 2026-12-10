@@ -282,9 +282,10 @@ test('Render-cycle pruning invariants: 1x tree windAt, <=900m tree tiles, dynami
   const tvEnd = tw.indexOf('#endif`;', tvElse);
   const tvFar = tw.slice(tvStart, tvElse);
   const tvNear = tw.slice(tvElse, tvEnd);
-  assert.equal((tvNear.match(/\bwindAt\(/g) || []).length, 1, 'near TREE_V must execute exactly 1 windAt() lookup per vertex');
+  assert.ok((tvNear.match(/\bwindAt\(/g) || []).length <= 1, 'near TREE_V must execute <= 1 windAt() lookup per vertex');
   assert.equal((tvNear.match(/\bpushAt\(/g) || []).length, 1, 'near TREE_V must execute exactly 1 pushAt() lookup per vertex');
-  assert.equal((tvFar.match(/\bwindAt\(/g) || []).length, 1, 'far TREE_V must execute exactly 1 windAt() lookup per vertex');
+  assert.ok((tvFar.match(/\bwindAt\(/g) || []).length <= 1, 'far TREE_V must execute <= 1 windAt() lookup per vertex');
+  assert.ok(tvFar.includes('uWind.xy') && tvNear.includes('uWind.xy'), 'TREE_V must use lightweight analytic uWind macro sway');
   assert.ok(tvFar.includes('aLeaf.w < -1.5') && tvNear.includes('aLeaf.w < -1.5'), 'both near and far TREE_V must bend palm fronds');
   assert.ok(tw.includes('uWindMeta.w') && tw.includes('S.column ? 4 : (S.shrub ? 3 : 4)') && tw.includes('const nearPpm = CFG.mobileLite ? 2.45 : 1.65;'), 'Opsi 1 volumetric LOD2 multi-lobe dome-cross, nearPpm 1.65, and weather rain-load droop must stay wired');
   assert.ok(tw.includes('chunkInstanced(lampMesh, 650)'), 'lampPole must chunk into <=650m spatial cells');

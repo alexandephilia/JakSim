@@ -37,25 +37,20 @@ export async function initVegetationAndBakes(ctx) {
 loaderSet('Menumbuhkan pohon…', 0.52); await tick0();
 const _vp = {}, _vpM = (k, t0) => { _vp[k] = Math.round(performance.now() - t0); };
 let _vpt = performance.now();
-const ATLAS_N = 10, CELL = Math.min(CFG.atlas, Math.floor((renderer.capabilities.maxTextureSize || 4096) / ATLAS_N)), C0 = 256; // 10 sel atlas botani (termasuk Ketapang Kencana, Bambu, Tabebuya Kuning, & Flamboyan)
+const ATLAS_N = 10, CELL = Math.min(128, CFG.atlas, Math.floor((renderer.capabilities.maxTextureSize || 4096) / ATLAS_N)), C0 = 256; // 10 sel atlas botani ringan (1280x128 -> L2 cache-friendly, gugus daun bersih tanpa noise urat mikro!)
 const leafAtlas = (() => {
   const cv = document.createElement('canvas'); cv.width = CELL * ATLAS_N; cv.height = CELL; const g = cv.getContext('2d', { willReadFrequently: true }), rnd = mulberry(4242); g.scale(CELL / C0, CELL / C0);
   const hsl = (h, s, l, a = 1) => `hsla(${h},${s}%,${l}%,${a})`;
-  // daun tropis Jakarta realistis (zaitun tua, hijau rimba berdebu, tanpa hijau stabilo plastik)
+  // gugus daun tropis Jakarta bersih & lembut — palet zaitun-rimba dalam 2 lapis (bayangan dalam + pucuk lembut) selaras 100% dengan AgX & diurnal world!
   const leaf = (x, y, len, wid, ang, H, S, Lt, opt = {}) => {
-    const under = rnd() < (opt.under ?? 0.22), old = rnd() < 0.035, h = old ? H - 36 : H, sat = under ? S * 0.62 : S, l = under ? Lt + 7 : Lt;
-    g.save(); g.translate(x, y); g.rotate(ang); const bend = (rnd() - 0.5) * wid * 0.5;
-    g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(wid * 1.05, len * 0.25, wid * 0.7 + bend, len * 0.8, bend * 0.3, len); g.bezierCurveTo(-wid * 0.7 + bend, len * 0.8, -wid * 1.05, len * 0.25, 0, 0); g.closePath();
-    const gr = g.createLinearGradient(-wid, 0, wid, len); gr.addColorStop(0, hsl(h, sat, l - 5)); gr.addColorStop(0.55, hsl(h + 3, sat + 2, l + 2)); gr.addColorStop(1, hsl(h + 5, sat, l - 2));
-    g.fillStyle = gr; g.fill(); g.lineWidth = 0.7; g.strokeStyle = hsl(h, sat, l - 12, 0.45); g.stroke();
-    if (!under && !opt.noSheen) { g.save(); g.clip(); g.fillStyle = 'rgba(245,242,225,0.09)'; g.beginPath(); g.ellipse(wid * 0.25, len * 0.42, wid * 0.32, len * 0.3, 0.15, 0, 7); g.fill(); g.restore(); }
-    if (opt.rib !== false && len > 12) { g.strokeStyle = hsl(h + 8, sat * 0.65, l + 10, 0.6); g.lineWidth = Math.max(0.6, wid * 0.09); g.beginPath(); g.moveTo(0, 1); g.quadraticCurveTo(bend * 0.2, len * 0.5, bend * 0.3, len * 0.94); g.stroke();
-      g.lineWidth = 0.45; g.strokeStyle = hsl(h + 8, sat * 0.55, l + 8, 0.32); for (let k = 1; k < 6; k++) { const t = k / 6.5, yy = len * t, ww = wid * Math.sin(Math.PI * Math.min(1, t * 1.2)) * 0.8;
-        for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(bend * 0.2 * t, yy); g.quadraticCurveTo(sd * ww * 0.5, yy + len * 0.05, sd * ww, yy + len * 0.12); g.stroke(); } } }
+    const under = rnd() < (opt.under ?? 0.24), old = rnd() < 0.035, h = old ? H - 34 : H, sat = under ? S * 0.65 : S, l = under ? Lt + 5 : Lt;
+    g.save(); g.translate(x, y); g.rotate(ang);
+    g.beginPath(); g.ellipse(0, len * 0.5, wid * 0.90, len * 0.54, 0, 0, Math.PI * 2);
+    g.fillStyle = hsl(h, sat, l); g.fill();
+    g.lineWidth = 1.2; g.strokeStyle = hsl(h, sat * 0.9, Math.max(8, l - 8), 0.42); g.stroke();
     g.restore(); };
-  const twig = (x0, y0, x1, y1, w) => { g.strokeStyle = 'rgba(64,49,35,0.95)'; g.lineCap = 'round'; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo((x0 + x1) / 2 + (rnd() - 0.5) * 20, (y0 + y1) / 2, x1, y1); g.stroke(); };
+  const twig = (x0, y0, x1, y1, w) => { g.strokeStyle = 'rgba(54,42,30,0.92)'; g.lineCap = 'round'; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
   const disk = (cx, cy, R) => { const a = rnd() * 6.283, r = R * Math.sqrt(rnd()); return [cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.9]; };
-  // 0: daun lebar (angsana/ketapang/mahoni): hijau zaitun-rimba dalam, realistis seperti foto drone Jakarta
   const withCellInset = (ox, fn) => {
     g.save();
     g.beginPath(); g.rect(ox + 8, 8, C0 - 16, C0 - 16); g.clip();
@@ -63,57 +58,54 @@ const leafAtlas = (() => {
     fn();
     g.restore();
   };
-  withCellInset(0, () => { const ox = 0, tips = []; for (let i = 0; i < 6; i++) { const a = -Math.PI / 2 + (i / 5 - 0.5) * 2.2 + (rnd() - 0.5) * 0.3, L = 70 + rnd() * 50, x1 = ox + 128 + Math.cos(a) * L, y1 = 250 + Math.sin(a) * L * 1.5; twig(ox + 128, 252, x1, y1, 2.2); tips.push([x1, y1, a]); }
-    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 62; i++) { const [x, y] = disk(ox + 128, 116, 106 - pass * 14), a = Math.atan2(y - 116, x - ox - 128) - Math.PI / 2 + (rnd() - 0.5) * 1.1;
-      leaf(x, y, 20 + rnd() * 16, 7 + rnd() * 4, a, 94 + rnd() * 18, 36 + rnd() * 14, pass ? 32 + rnd() * 9 : 21 + rnd() * 6, { under: pass ? 0.18 : 0.05, noSheen: !pass }); } });
-  // 1: daun majemuk halus (trembesi/beringin): rimbun gelap berdebu tropis
-  withCellInset(C0, () => { const ox = C0; for (let i = 0; i < 5; i++) twig(ox + 128, 252, ox + 40 + rnd() * 176, 60 + rnd() * 80, 1.4);
-    for (let i = 0; i < 72; i++) { const [x, y] = disk(ox + 128, 116, 100), a = rnd() * 6.28, n = 7 + (rnd() * 5 | 0), L = 26 + rnd() * 14, depth = i / 72;
-      g.strokeStyle = 'rgba(78,68,38,0.6)'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.sin(a) * L, y + Math.cos(a) * L); g.stroke();
-      for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, px = x + Math.sin(a) * L * t, py = y + Math.cos(a) * L * t; for (const sd of [-1, 1]) leaf(px, py, 7.5 + rnd() * 3.2, 2.8, -a + sd * 1.25 + Math.PI, 88 + rnd() * 20, 26 + rnd() * 11, 17 + depth * 14 + rnd() * 5, { rib: false, noSheen: true, under: 0.14 }); } } });
+  // 0: daun lebar (angsana/ketapang/mahoni): 2-pass gelap dalam -> zaitun hangat luar (tanpa noise urat mikro)
+  withCellInset(0, () => { const ox = 0; for (let i = 0; i < 4; i++) { const a = -Math.PI / 2 + (i / 3 - 0.5) * 1.9; twig(ox + 128, 250, ox + 128 + Math.cos(a) * 95, 250 + Math.sin(a) * 135, 2.4); }
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 24; i++) { const [x, y] = disk(ox + 128, 118, 102 - pass * 14), a = Math.atan2(y - 118, x - ox - 128) - Math.PI / 2 + (rnd() - 0.5) * 0.9;
+      leaf(x, y, 30 + rnd() * 16, 13 + rnd() * 5, a, 94 + rnd() * 16, 34 + rnd() * 12, pass ? (27 + rnd() * 7) : (18 + rnd() * 5), { under: pass ? 0.18 : 0.05 }); } });
+  // 1: kanopi rimbun (trembesi/beringin): hijau rimba tua berdebu
+  withCellInset(C0, () => { const ox = C0; for (let i = 0; i < 4; i++) twig(ox + 128, 250, ox + 52 + i * 50, 88 + rnd() * 40, 1.8);
+    for (let i = 0; i < 46; i++) { const [x, y] = disk(ox + 128, 118, 100);
+      leaf(x, y, 26 + rnd() * 14, 14 + rnd() * 5, rnd() * 6.28, 88 + rnd() * 16, 26 + rnd() * 10, 15 + (i / 46) * 13 + rnd() * 4, { under: 0.14 }); } });
   // 2: glodokan tiang: hijau zamrud gelap elegan
-  withCellInset(C0 * 2, () => { const ox = C0 * 2; for (let i = 0; i < 72; i++) { const t = i / 72, x = ox + 36 + rnd() * 184, y = 14 + rnd() * 140; leaf(x, y, 46 + rnd() * 30, 4.5 + rnd() * 2, (rnd() - 0.5) * 0.45, 104 + rnd() * 14, 28 + rnd() * 10, 16 + t * 13 + rnd() * 4, { under: 0.1 }); } });
-  // 3: pelepah palem: hijau zaitun alami
-  withCellInset(C0 * 3, () => { const ox = C0 * 3; g.strokeStyle = 'rgb(112,102,60)'; g.lineWidth = 3; g.beginPath(); g.moveTo(ox + 128, 252); g.quadraticCurveTo(ox + 142, 130, ox + 128, 6); g.stroke();
-    for (let k = 0; k < 52; k++) { const t = k / 52, y = 248 - t * 240, x = ox + 128 + Math.sin(t * 1.2) * 8, L = 72 * Math.sin(Math.PI * (0.15 + t * 0.85)) + 10;
-      for (const sd of [-1, 1]) leaf(x, y, L, 3 + rnd(), sd * (1.95 - t * 0.45) + (rnd() - 0.5) * 0.12, 90 + rnd() * 14, 28 + rnd() * 10, 18 + rnd() * 11, { under: 0.1 }); } });
-  // 4: tabebuya (pink lembut berbaur daun), 5: bungur (lavender lembut berbaur daun): natural, BUKAN gumpalan gulali neon
-  for (const [cell, hue, sat] of [[4, 336, 38], [5, 284, 28]]) withCellInset(C0 * cell, () => { const ox = C0 * cell; for (let i = 0; i < 5; i++) twig(ox + 128, 252, ox + 40 + rnd() * 176, 70 + rnd() * 70, 2);
-    for (let i = 0; i < 58; i++) { const [x, y] = disk(ox + 128, 122, 102); leaf(x, y, 18 + rnd() * 10, 6, rnd() * 6.28, 96, 28, 19 + rnd() * 8, { under: 0.15 }); }
-    for (let i = 0; i < 110; i++) { const t = i / 110, [x, y] = disk(ox + 128, 116, 102), L = 50 + t * 18 + rnd() * 7, a0 = rnd() * 6.28, R = 5.4 + rnd() * 1.8;
-      for (let k = 0; k < 5; k++) { const a = a0 + k * 1.2566, px = x + Math.cos(a) * R * 0.75, py = y + Math.sin(a) * R * 0.75, gr = g.createRadialGradient(x, y, 0.5, px, py, R);
-        gr.addColorStop(0, hsl(hue + 14, sat - 6, Math.min(82, L + 12))); gr.addColorStop(1, hsl(hue + rnd() * 10 - 5, sat, L)); g.fillStyle = gr; g.beginPath(); g.ellipse(px, py, R * 0.62, R * 0.46, a, 0, 7); g.fill(); }
-      g.fillStyle = hsl(48, 55, 56); g.beginPath(); g.arc(x, y, 0.85, 0, 7); g.fill(); } });
-  // 6: ketapang kencana (Terminalia mantaly): roset daun kecil rapat zaitun-zamrud bertingkat datar
-  withCellInset(C0 * 6, () => { const ox = C0 * 6; for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283 + (rnd() - 0.5) * 0.25; twig(ox + 128, 128, ox + 128 + Math.cos(a) * 96, 128 + Math.sin(a) * 92, 1.8); }
-    for (let i = 0; i < 110; i++) { const [x, y] = disk(ox + 128, 128, 108), a = Math.atan2(y - 128, x - ox - 128) + (rnd() - 0.5) * 0.6;
-      leaf(x, y, 13 + rnd() * 9, 5.2 + rnd() * 2.2, a, 98 + rnd() * 16, 38 + rnd() * 12, 23 + rnd() * 14, { rib: false, under: 0.16 }); } });
-  // 7: bambu tropis: rumpun daun lanset ramping zaitun-keemasan
-  withCellInset(C0 * 7, () => { const ox = C0 * 7; for (let i = 0; i < 7; i++) twig(ox + 128, 246, ox + 36 + rnd() * 184, 34 + rnd() * 90, 1.3);
-    for (let i = 0; i < 92; i++) { const [x, y] = disk(ox + 128, 120, 104), a = -Math.PI * 0.5 + (rnd() - 0.5) * 2.4;
-      leaf(x, y, 36 + rnd() * 22, 3.2 + rnd() * 1.4, a, 76 + rnd() * 18, 34 + rnd() * 12, 26 + rnd() * 15, { rib: false, under: 0.14 }); } });
-  // 8: tabebuya kuning natural (kuning emas hangat berbaur daun hijau zaitun, bukan neon!)
-  withCellInset(C0 * 8, () => { const ox = C0 * 8; for (let i = 0; i < 5; i++) twig(ox + 128, 252, ox + 42 + rnd() * 172, 68 + rnd() * 74, 2.0);
-    for (let i = 0; i < 62; i++) { const [x, y] = disk(ox + 128, 122, 102); leaf(x, y, 18 + rnd() * 10, 6, rnd() * 6.28, 92, 28, 20 + rnd() * 8, { under: 0.15 }); }
-    for (let i = 0; i < 115; i++) { const t = i / 115, [x, y] = disk(ox + 128, 116, 100), L = 48 + t * 18 + rnd() * 7, a0 = rnd() * 6.28, R = 5.6 + rnd() * 1.8;
-      for (let k = 0; k < 5; k++) { const a = a0 + k * 1.2566, px = x + Math.cos(a) * R * 0.72, py = y + Math.sin(a) * R * 0.72;
-        g.fillStyle = hsl(44 + rnd() * 8, 56 + rnd() * 10, L); g.beginPath(); g.ellipse(px, py, R * 0.62, R * 0.44, a, 0, 7); g.fill(); } } });
-  // 9: flamboyan (Delonix regia): daun pakis halus + gugus bunga merah bata-jingga natural
-  withCellInset(C0 * 9, () => { const ox = C0 * 9; for (let i = 0; i < 5; i++) twig(ox + 128, 252, ox + 40 + rnd() * 176, 65 + rnd() * 75, 1.8);
-    for (let i = 0; i < 68; i++) { const [x, y] = disk(ox + 128, 120, 104); leaf(x, y, 15 + rnd() * 8, 4.2, rnd() * 6.28, 96, 30, 19 + rnd() * 8, { rib: false, under: 0.12 }); }
-    for (let i = 0; i < 95; i++) { const [x, y] = disk(ox + 128, 112, 98), a0 = rnd() * 6.28, R = 5.2 + rnd() * 1.6;
-      for (let k = 0; k < 5; k++) { const a = a0 + k * 1.2566, px = x + Math.cos(a) * R * 0.7, py = y + Math.sin(a) * R * 0.7;
-        g.fillStyle = hsl(10 + rnd() * 14, 62 + rnd() * 10, 42 + rnd() * 14); g.beginPath(); g.ellipse(px, py, R * 0.58, R * 0.42, a, 0, 7); g.fill(); } } });
-  /* Per-cell RGB alpha-dilation + DataTexture upload: prevents browser premultiplied-alpha canvas from zeroing dilated RGB -> zero dark fringe & zero inter-species mip bleed! */
+  withCellInset(C0 * 2, () => { const ox = C0 * 2; for (let i = 0; i < 36; i++) { const t = i / 36, x = ox + 40 + rnd() * 176, y = 18 + rnd() * 145;
+      leaf(x, y, 54 + rnd() * 26, 10.5 + rnd() * 4, (rnd() - 0.5) * 0.35, 104 + rnd() * 12, 28 + rnd() * 8, 15 + t * 12, { under: 0.10 }); } });
+  // 3: pelepah palem: zaitun tropis alami
+  withCellInset(C0 * 3, () => { const ox = C0 * 3; g.strokeStyle = 'rgb(102,92,54)'; g.lineWidth = 4; g.beginPath(); g.moveTo(ox + 128, 252); g.quadraticCurveTo(ox + 138, 130, ox + 128, 8); g.stroke();
+    for (let k = 0; k < 28; k++) { const t = k / 28, y = 246 - t * 236, x = ox + 128 + Math.sin(t * 1.2) * 6, L = 74 * Math.sin(Math.PI * (0.15 + t * 0.85)) + 12;
+      for (const sd of [-1, 1]) leaf(x, y, L, 6.0 + rnd() * 1.4, sd * (1.92 - t * 0.42), 90 + rnd() * 12, 28 + rnd() * 8, 17 + rnd() * 9, { under: 0.10 }); } });
+  // 4: tabebuya pink, 5: bungur lavender (berbaur daun gelap, natural bukan pastel terang!)
+  for (const [cell, hue, sat] of [[4, 336, 36], [5, 284, 26]]) withCellInset(C0 * cell, () => { const ox = C0 * cell;
+    for (let i = 0; i < 30; i++) { const [x, y] = disk(ox + 128, 122, 100); leaf(x, y, 28 + rnd() * 14, 13 + rnd() * 5, rnd() * 6.28, 96, 28, 17 + rnd() * 7, { under: 0.14 }); }
+    for (let i = 0; i < 40; i++) { const [x, y] = disk(ox + 128, 116, 98), R = 11 + rnd() * 5;
+      g.fillStyle = hsl(hue + rnd() * 10 - 5, sat, 46 + (i / 40) * 18); g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill(); } });
+  // 6: ketapang kencana: roset daun lebar zaitun-zamrud
+  withCellInset(C0 * 6, () => { const ox = C0 * 6;
+    for (let i = 0; i < 42; i++) { const [x, y] = disk(ox + 128, 128, 104), a = Math.atan2(y - 128, x - ox - 128);
+      leaf(x, y, 26 + rnd() * 12, 12 + rnd() * 4, a, 98 + rnd() * 14, 36 + rnd() * 10, 19 + (i / 42) * 12, { under: 0.14 }); } });
+  // 7: bambu tropis: rumpun lanset zaitun-keemasan
+  withCellInset(C0 * 7, () => { const ox = C0 * 7;
+    for (let i = 0; i < 38; i++) { const [x, y] = disk(ox + 128, 120, 100), a = -Math.PI * 0.5 + (rnd() - 0.5) * 2.1;
+      leaf(x, y, 46 + rnd() * 20, 8.2 + rnd() * 3, a, 76 + rnd() * 14, 34 + rnd() * 10, 21 + (i / 38) * 13, { under: 0.12 }); } });
+  // 8: tabebuya kuning natural
+  withCellInset(C0 * 8, () => { const ox = C0 * 8;
+    for (let i = 0; i < 30; i++) { const [x, y] = disk(ox + 128, 122, 100); leaf(x, y, 28 + rnd() * 14, 13 + rnd() * 5, rnd() * 6.28, 92, 28, 17 + rnd() * 7, { under: 0.14 }); }
+    for (let i = 0; i < 42; i++) { const [x, y] = disk(ox + 128, 116, 98), R = 11 + rnd() * 5;
+      g.fillStyle = hsl(44 + rnd() * 8, 54 + rnd() * 8, 44 + (i / 42) * 18); g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill(); } });
+  // 9: flamboyan natural
+  withCellInset(C0 * 9, () => { const ox = C0 * 9;
+    for (let i = 0; i < 32; i++) { const [x, y] = disk(ox + 128, 120, 102); leaf(x, y, 26 + rnd() * 12, 11 + rnd() * 4, rnd() * 6.28, 96, 30, 17 + rnd() * 7, { under: 0.12 }); }
+    for (let i = 0; i < 38; i++) { const [x, y] = disk(ox + 128, 112, 96), R = 10.5 + rnd() * 4.5;
+      g.fillStyle = hsl(10 + rnd() * 14, 60 + rnd() * 8, 38 + (i / 38) * 14); g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill(); } });
+  /* Fast 4-pass per-cell RGB alpha-dilation -> zero dark fringe & zero inter-species mip bleed */
   const W = cv.width, H = cv.height;
   const src = new Uint8Array(g.getImageData(0, 0, W, H).data.buffer);
-  cv.width = cv.height = 0; // Release Canvas2D IOSurface backing store immediately!
+  cv.width = cv.height = 0;
   const rgb = new Uint8Array(src);
   const filled = new Uint8Array(W * H);
   for (let i = 0, p = 0; i < W * H; i++, p += 4) if (src[p + 3] > 8) filled[i] = 1;
   const nextRgb = new Uint8Array(rgb);
   const nextFill = new Uint8Array(filled);
-  const dilPasses = CFG.mobileLite ? 4 : 8;
+  const dilPasses = CFG.mobileLite ? 3 : 4;
   for (let pass = 0; pass < dilPasses; pass++) {
     for (let c = 0; c < ATLAS_N; c++) {
       const x0 = c * CELL, x1 = x0 + CELL;
@@ -215,12 +207,12 @@ function genTree(S, seed, lod) {
   const along = (pts, t) => { const f = t * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(f)), u = f - i; return { p: pts[i].clone().lerp(pts[i + 1], u), d: pts[i + 1].clone().sub(pts[i]).normalize() }; };
   const clusters = [];
   const radS = [[7, 5, 4, 3], [4, 3, 3, 3], [3, 3, 3, 3]][lod];
-  if (S.palm) { // palem: batang melengkung bercincin + mahkota pelepah
-    const tSegs = lod === 2 ? 3 : (lod === 1 ? 4 : 7);
+  if (S.palm) { // palem: batang melengkung bercincin + mahkota pelepah ringan
+    const tSegs = lod === 2 ? 3 : (lod === 1 ? 4 : 6);
     const pts = grow(V(0, 0, 0), V((rnd() - 0.5) * 0.3, 1, (rnd() - 0.5) * 0.3), H, tSegs, -0.25, 0.08), top = pts[pts.length - 1];
     tube(pts, pts.map((_, i) => S.r * (1.15 - 0.4 * i / tSegs)), radS[0], pts.map(q => [0.08 * S.flex * (q.y / H) ** 2, 0, 0]), 0, 0, true);
-    const nF = (S.nF || [13, 9, 6])[lod];
-    const segs = lod === 2 ? 2 : (lod === 1 ? 3 : 6);
+    const nF = (S.nF || [10, 7, 5])[lod];
+    const segs = lod === 2 ? 2 : (lod === 1 ? 3 : 5);
     for (let f = 0; f < nF; f++) { const az = f / nF * 6.283 + rnd() * 0.3, el = (S.el0 ?? 0.55) - (f % 3) * 0.35 + rnd() * 0.2, fl = (S.fl || 4.6) + rnd() * (S.fl ? 0.5 : 1.2), ph = rnd() * 6.28; let d = V(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)), p = top.clone();
       const side = V(-Math.sin(az), 0, Math.cos(az)), base = L.P.length / 3;
       const dropStep = lod === 2 ? 0.68 : (lod === 1 ? 0.62 : 0.32);
@@ -300,16 +292,18 @@ function genTree(S, seed, lod) {
     const sub = a => lod === 2 ? [a[0], a[a.length - 1]] : (lod === 1 && a.length >= 5 ? [a[0], a[Math.floor(a.length * 0.35)], a[Math.floor(a.length * 0.7)], a[a.length - 1]] : a);
     const subB = a => lod === 1 && a.length >= 5 ? [a[0], a[2], a[4]] : sub(a);
     tube(sub(tPts), sub(tR), radS[0], sub(tPts).map(q => [wT(q.y), 0, 0]), 0, 0, true);
-    const maxVisBranch = lod === 1 ? Math.ceil(S.nP * 0.72) : S.nP;
-    for (let j = 0; j < S.nP; j++) {
-      const ft = S.column ? 0.12 + 0.86 * j / S.nP : S.trunk + (1 - S.trunk) * (j + rnd() * 0.7) / S.nP, at = along(tPts, Math.min(0.98, ft));
+    const maxVisBranch = lod === 1 ? Math.min(5, Math.ceil(S.nP * 0.65)) : S.nP;
+    const effNP = lod === 1 ? Math.min(S.nP, S.column ? 8 : 5) : S.nP;
+    const effNS = lod === 1 ? Math.min(S.nS, 2) : S.nS;
+    for (let j = 0; j < effNP; j++) {
+      const ft = S.column ? 0.12 + 0.86 * j / effNP : S.trunk + (1 - S.trunk) * (j + rnd() * 0.7) / effNP, at = along(tPts, Math.min(0.98, ft));
       const az = j * 2.39996 + rnd() * 0.7, el = S.pElev + (rnd() - 0.5) * 0.3, dir = V(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).lerp(at.d, S.column ? 0 : 0.15);
       const len = H * S.pLen * (0.75 + rnd() * 0.5) * (S.column ? 1 - 0.5 * ft : 1), ph1 = rnd() * 6.28, r0 = S.r * (S.column ? 0.22 : 0.55) * (1 - 0.4 * ft), w0 = wT(at.p.y);
       const pP = grow(at.p, dir, len, 4, S.droop, 0.3); const wP = i => 0.26 * S.flex * (i / 4) * (len / 5);
       if (lod < 2 && j < maxVisBranch) tube(subB(pP), subB(pP.map((_, i) => r0 * (1 - 0.7 * i / 4))), radS[1], subB(pP.map((_, i) => [w0, wP(i), 0])), ph1, 0, false);
       if (lod === 2 && S.column && j % 2) continue;
-      for (let k = 0; k < S.nS; k++) {
-        const t2 = 0.35 + 0.65 * (k + rnd() * 0.6) / S.nS, a2 = along(pP, Math.min(0.99, t2)), ph2 = rnd() * 6.28;
+      for (let k = 0; k < effNS; k++) {
+        const t2 = 0.35 + 0.65 * (k + rnd() * 0.6) / effNS, a2 = along(pP, Math.min(0.99, t2)), ph2 = rnd() * 6.28;
         const d2 = a2.d.clone().applyAxisAngle(V(rnd() - 0.5, 1, rnd() - 0.5).normalize(), (rnd() - 0.5) * 2.2); d2.y += S.column ? -0.4 : 0.25; d2.normalize();
         const len2 = len * S.sLen * (0.7 + rnd() * 0.5), wP0 = wP(t2 * 4), r2 = r0 * 0.45 * (1 - 0.5 * t2);
         const sP = grow(a2.p, d2, len2, 3, S.droop * 1.4, 0.4); const wS = i => 0.32 * S.flex * (i / 3) * (len2 / 3);
@@ -379,7 +373,7 @@ function genTree(S, seed, lod) {
         const up = Math.abs(nrm.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0);
         const ta = new THREE.Vector3().crossVectors(nrm, up).normalize().applyAxisAngle(nrm, rnd() * 6.28), tb = new THREE.Vector3().crossVectors(nrm, ta).normalize();
         /* LOD2 dome-cross ukuran proporsional (1.76) menutup tajuk padat 3D tanpa melampaui amplop LOD1 */
-        const sz = q.r * [2.0, 2.72, 1.76][lod] * (0.88 + rnd() * 0.24);
+        const sz = q.r * [2.0, 3.05, 1.82][lod] * (0.90 + rnd() * 0.20);
         const ctr = q.c.clone().addScaledVector(nrm, (rnd() - 0.35) * q.r * (lod === 2 ? 0.16 : 0.6)).addScaledVector(out, lod === 2 ? q.r * 0.08 : 0), base = T.P.length / 3;
         const shN = lod === 2
           ? out.clone().lerp(V(0, 0.48, 0), 0.28).lerp(nrm, 0.18).normalize()
@@ -396,77 +390,40 @@ function genTree(S, seed, lod) {
   return { wood: mk(W), leaf: L.P.length ? mk(L) : null };
 }
 const TREE_V = `
+  /* Ultra-Lean Minimal Macro Wind Physics (ZERO vertex texture fetches, ZERO storm loop, 2x sin total!):
+     uses global diurnal uWind.xy/z + traveling park wave uWindAdv + monotonic uWindPh.x + rain droop uWindMeta.w */
   vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-  float _tSeed = hash12(floor(ip.xz));
-  float tp = (_tSeed - 0.5) * 0.82; /* ±0.41 rad organic individuality while preserving coherent park-wide wind waves */
-  float _stiff = 0.84 + 0.32 * _tSeed;
+  float tp = (hash12(floor(ip.xz)) - 0.5) * 0.80;
   vec2 _wq = ip.xz - uWindAdv.xy;
-  float _wWave = sin(_wq.x * 0.022 + _wq.y * 0.017) * 0.55 + sin(_wq.x * 0.013 - _wq.y * 0.026) * 0.45;
+  float _wWave = sin(_wq.x * 0.019 + _wq.y * 0.015);
   float _rainLd = clamp(uWindMeta.w, 0.0, 1.25);
   mat3 im3 = mat3(instanceMatrix); float isc2 = 1.0 / max(dot(im3[0], im3[0]), 1e-4);
 #ifdef TREE_FAR
-  /* LOD jauh: biomekanika 3-tier diurnal/cuaca (pagi tenang -> angin laut sore -> hujan berat -> badai microburst!),
-     fase monoton uWindPh, Vogel reconfiguration non-linear, rain-weight droop, & pelepah palem kantilever aktif! */
-  vec2 F = windAt(ip.xz, uTime - 0.25) + pushAt(ip.xz);
+  vec2 F = uWind.xy * (uWind.z / (1.0 + 0.18 * uWind.z)) + pushAt(ip.xz);
   float Fm = length(F);
-  vec2 Fs = F / (1.0 + 0.14 * Fm);
-  float Fms = length(Fs);
-  vec2 Fp = vec2(-Fs.y, Fs.x);
-  float gu = gustAt(ip.xz, uTime); vGu = gu;
-  float _gSurge = 1.0 + 0.55 * gu * smoothstep(0.18, 1.10, uWindMeta.y);
-  float farK = clamp(1.16 / max(uZoom, 0.55), 1.0, 1.48);
-  float trunkSway = 0.62 + 0.28 * _wWave + 0.24 * sin(uWindPh.x + tp);
-  float branchSway = 0.58 + 0.28 * _wWave + 0.30 * sin(uWindPh.y + tp + aPh.x * 0.38);
-  float crossSway = 0.22 * sin(uWindPh.y * 0.85 + tp + aPh.x * 0.45);
-  float twigOsc = 0.28 * sin(uWindPh.z + tp + aPh.y * 0.52);
-  vec2 dsp = (Fs * (aWind.x * 2.15 * trunkSway + aWind.y * 1.15 * branchSway + aWind.z * 0.52 * (0.45 + twigOsc))
-            + Fp * (aWind.y * 0.72 * crossSway + aWind.z * 0.26 * twigOsc)) * _stiff * _gSurge * farK;
-  float dy = -dot(dsp, dsp) / (2.0 * max(transformed.y, 3.4)) - _rainLd * (aWind.y * 0.48 + aWind.z * 0.30);
+  vGu = 0.0;
+  float sway = 0.68 + 0.24 * _wWave + 0.20 * sin(uWindPh.x + tp);
+  vec2 dsp = F * ((aWind.x * 2.0 + aWind.y * 1.05) * sway);
+  float dy = -dot(dsp, dsp) / (2.0 * max(transformed.y, 3.4)) - _rainLd * (aWind.y * 0.44);
 #ifdef TREE_LEAF
-  if (aLeaf.w >= 0.0) { /* Kibas daun & thrash saat badai (skala murni ikut Fms + gust, bebas jitter saat malam tenang!) */
-    vec3 off = transformed - aLeaf.xyz;
-    float flutK = smoothstep(0.38, 1.25, uZoom);
-    float a = sin(uWindPh.z * (0.92 + 0.30 * aLeaf.w) + aLeaf.w * 6.2831 + tp) * (0.012 + 0.20 * Fms * (0.72 + 0.55 * gu)) * flutK;
-    vec3 ax = normalize(cross(normal, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0));
-    off = off * cos(a) + cross(ax, off) * sin(a);
-    transformed = aLeaf.xyz + off;
-  } else if (aLeaf.w < -1.5) { /* pelepah palem di LOD2 tetap melengkung lentur ikut angin laut & badai! */
+  if (aLeaf.w < -1.5) {
     float k = length(position.xz - aLeaf.xz);
-    vec2 fDsp = Fs * k * k * 0.0165 * _gSurge + Fp * k * 0.022 * sin(uWindPh.y * 1.1 + aPh.y * 0.5 + k * 0.55 + tp);
-    dsp += fDsp;
-    dy += sin(uWindPh.z * 0.82 + aPh.y * 0.5 + k * 0.8 + tp) * 0.042 * k * Fms - k * k * (Fms * 0.0075 + _rainLd * 0.012);
+    dsp += F * (k * k * 0.015 * sway);
+    dy -= k * k * (Fm * 0.007 + _rainLd * 0.011);
   }
 #endif
   transformed += transpose(im3) * vec3(dsp.x, dy, dsp.y) * isc2;
 #else
-  /* Single wind/push/gust sample at trunk anchor ip.xz (3x less vertex texture bandwidth across millions of tree vertices)
-     with analytic 3-tier inertial phase lag via monotonic uWindPh.xyz (trunk -> branch -> twig/leaf) + rain-weight droop! */
-  vec2 Fr = windAt(ip.xz, uTime) + pushAt(ip.xz);
-  vec2 F  = Fr / (1.0 + 0.14 * length(Fr));
+  vec2 F = uWind.xy * (uWind.z / (1.0 + 0.18 * uWind.z)) + pushAt(ip.xz);
   float Fm = length(F);
-  vec2 Fp = vec2(-F.y, F.x);
-  float gu = gustAt(ip.xz, uTime); vGu = gu;
-  float _gSurge = 1.0 + 0.58 * gu * smoothstep(0.18, 1.10, uWindMeta.y);
-  float _wWaveLag = sin(_wq.x * 0.022 + _wq.y * 0.017 - 0.35) * 0.55 + sin(_wq.x * 0.013 - _wq.y * 0.026 - 0.28) * 0.45;
-  float trunkSway = 0.62 + 0.28 * _wWaveLag + 0.24 * sin(uWindPh.x + tp);
-  float branchSway = 0.58 + 0.28 * _wWave + 0.32 * sin(uWindPh.y + tp + aPh.x * 0.42);
-  float branchCross = 0.22 * sin(uWindPh.y * 0.85 + tp + aPh.x * 0.48);
-  float twigOsc = 0.32 * sin(uWindPh.z + tp + aPh.y * 0.60);
-  vec2 dsp = (F * (aWind.x * 2.10 * trunkSway + aWind.y * 1.24 * branchSway + aWind.z * 0.62 * (0.45 + twigOsc))
-            + Fp * (aWind.y * 0.82 * branchCross + aWind.z * 0.34 * twigOsc)) * _stiff * _gSurge;
-  float dy = -dot(dsp, dsp) / (2.0 * max(transformed.y, 3.2)) + aWind.z * sin(uWindPh.z * 0.88 + aPh.y * 0.6 + tp) * 0.045 * Fm - _rainLd * (aWind.y * 0.55 + aWind.z * 0.36);
-  if (aLeaf.w >= 0.0) {
-    vec3 off = transformed - aLeaf.xyz;
-    float a = sin(uWindPh.z * (0.95 + 0.35 * aLeaf.w) + aLeaf.w * 6.2831 + tp) * (0.014 + 0.22 * Fm * (0.72 + 0.55 * gu));
-    vec3 ax = normalize(cross(normal, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0));
-    off = off * cos(a) + cross(ax, off) * sin(a);
-    float rustle = sin(uWindPh.z * 1.35 + dot(position, vec3(1.9, 2.3, 1.5)) + tp) * 0.032 * Fm;
-    transformed = aLeaf.xyz + off + normal * rustle;
-  } else if (aLeaf.w < -1.5) { /* pelepah palem: lengkung kantilever kuadratik searah angin + beban air hujan + ayun ujung */
+  vGu = 0.0;
+  float sway = 0.68 + 0.24 * _wWave + 0.22 * sin(uWindPh.x + tp);
+  vec2 dsp = F * ((aWind.x * 1.95 + aWind.y * 1.12) * sway);
+  float dy = -dot(dsp, dsp) / (2.0 * max(transformed.y, 3.2)) - _rainLd * (aWind.y * 0.48);
+  if (aLeaf.w < -1.5) {
     float k = length(position.xz - aLeaf.xz);
-    vec2 fDsp = F * k * k * 0.0175 * _gSurge + Fp * k * 0.024 * sin(uWindPh.y * 1.1 + aPh.y * 0.5 + k * 0.55 + tp);
-    dsp += fDsp;
-    dy += sin(uWindPh.z * 0.82 + aPh.y * 0.5 + k * 0.8 + tp) * 0.045 * k * Fm - k * k * (Fm * 0.0080 + _rainLd * 0.014);
+    dsp += F * (k * k * 0.016 * sway);
+    dy -= k * k * (Fm * 0.0075 + _rainLd * 0.012);
   }
   transformed += transpose(im3) * vec3(dsp.x, dy, dsp.y) * isc2;
 #endif`;
@@ -481,30 +438,18 @@ function treeMat(leaf, far) {
       sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         /* Pertahankan bent canopy normal (tidak dibalik faceDirection pada DoubleSide) -> kartu daun silang sisi belakang tetap menyatu mulus jadi volume 3D! */
         normal = normalize(vNormal);`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <alphatest_fragment>', `// alpha-cutout adaptif + mipmap coverage preservation: tajuk tetap rimbun & bergerigi daun asli meski zoom out jauh (nol lubang tipis, nol brokoli)
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <alphatest_fragment>', `// lean alpha-cutout + mipmap coverage preservation + exact diurnal/weather albedo alignment (ZERO leaf-flip shimmer!)
         #ifdef TREE_FAR
           float baseThr = mix(0.30, 0.46, smoothstep(0.28, 1.10, uZoom));
           float thr = clamp(baseThr - clamp(fwidth(vTUv.x) * ${CELL * ATLAS_N}.0 * 0.04, 0.0, 0.14), 0.22, 0.48);
         #else
-          float thr = 0.52 - clamp(fwidth(vTUv.x) * ${CELL * ATLAS_N}.0 * 0.035, 0.0, 0.16);
+          float thr = 0.50 - clamp(fwidth(vTUv.x) * ${CELL * ATLAS_N}.0 * 0.035, 0.0, 0.16);
         #endif
         if (diffuseColor.a < thr) discard; diffuseColor.a = 1.0;
         float _wT = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? wetAt(vWPos.xz) : 0.0;
-        #ifdef TREE_FAR
-          float _dFr = mix(0.32, 0.85, smoothstep(0.30, 1.15, uZoom));
-        #else
-          float _dFr = 0.85;
-        #endif
-        float _nTree = vnoise(vWPos.xz * _dFr + vWPos.y * (_dFr * 0.76));
-        float ys = _nTree; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 1.01, 0.90), smoothstep(0.55, 0.75, ys) * 0.36) * mix(1.0, 0.70, _wT);
-        /* hembusan membalik daun halus mengikuti uWindPh (di-skip bila angin pelan -> hemat vnoise per leaf fragment!) */
-        float _flAmp = clamp(vGu * uWind.z * 0.48, 0.0, 0.26) * (1.0 - _wT * 0.6);
-        if (_flAmp > 0.02) {
-          float flipSc2 = mix(0.14, 2.2, smoothstep(0.28, 1.5, uZoom));
-          float flip = smoothstep(0.45, 0.90, vnoise(vWPos.xz * flipSc2 + vWPos.y * flipSc2 * 0.77 + uWindPh.y * 0.42)) * _flAmp;
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.16, 1.02) + vec3(0.006, 0.008, 0.004), flip);
-        }
-        { /* Albedo Tropis Alami (reuses _nTree -> 50% fewer vnoise calls across 4x-overdrawn tree canopies!) */
+        float _nTree = vnoise(vWPos.xz * 0.48 + vWPos.y * 0.36);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 1.01, 0.90), smoothstep(0.55, 0.75, _nTree) * 0.34) * mix(1.0, 0.70, _wT);
+        { /* Exact diurnal tropical albedo (matches original morning/noon/golden-hour/overcast depth!) */
           float _mA = smoothstep(5.5, 7.2, uHour) * (1.0 - smoothstep(8.4, 10.6, uHour));
           float _hA = smoothstep(1.4, 8.8, vWPos.y);
           float _dA = 0.82 + 0.30 * _nTree;
@@ -512,7 +457,7 @@ function treeMat(leaf, far) {
           diffuseColor.rgb *= mix(_rT * _dA * (0.72 + 0.34 * _hA), vec3(1.0), uCel);
         }`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
-        /* TRUE SHADOW-GATED BACKLIT CHLOROPHYLL SSS (branch-gated + multiply-chain pow -> zero wasted SSS on shadowed leaves!) */
+        /* Shadow-gated backlit chlorophyll SSS (strictly gated by directDiffuse shadow so shaded canopies stay deep & aligned to time-of-day!) */
         {
           float _canH2  = smoothstep(1.4, 8.8, vWPos.y);
           float _albLt  = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
@@ -524,13 +469,13 @@ function treeMat(leaf, far) {
             vec3 _Nt2     = normalize(vNormal);
             vec3 _sunV2   = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
             float _f1 = 1.0 - max(dot(_Nt2, normalize(vViewPosition)), 0.0);
-            float _fresT2 = _f1 * _f1 * sqrt(max(_f1, 1e-4));
-            float _wrapS   = smoothstep(-0.25, 0.75, dot(_Nt2, _sunV2)) * 0.22;
+            float _fresT2 = _f1 * _f1;
+            float _wrapS  = smoothstep(-0.25, 0.75, dot(_Nt2, _sunV2)) * 0.22;
             float _b1 = max(dot(-_Vd2, uSunDir), 0.0);
-            float _backSun = (_b1 * _b1 * sqrt(max(_b1, 1e-4))) * 0.95 + max(dot(-_Nt2, _sunV2), 0.0) * 0.42 + _wrapS;
-            float _thinEdge = _fresT2 * (0.45 + 0.55 * _canH2);
-            vec3 _sssTint  = mix(vec3(0.98, 1.32, 0.58), vec3(1.38, 1.06, 0.36), _warmT2);
-            reflectedLight.directDiffuse += diffuseColor.rgb * _sssTint * uSunCol * (_backSun * (0.76 + 0.32 * _warmT2) + _thinEdge * 0.56) * _sunGate;
+            float _backSun = (_b1 * _b1) * 0.85 + max(dot(-_Nt2, _sunV2), 0.0) * 0.38 + _wrapS;
+            float _thinEdge = _fresT2 * (0.42 + 0.58 * _canH2);
+            vec3 _sssTint = mix(vec3(0.98, 1.30, 0.58), vec3(1.38, 1.06, 0.36), _warmT2);
+            reflectedLight.directDiffuse += diffuseColor.rgb * _sssTint * uSunCol * (_backSun * (0.68 + 0.30 * _warmT2) + _thinEdge * 0.48) * _sunGate;
           }
         }`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
