@@ -69,6 +69,10 @@ export function createBootLog(storage, entry) {
   save();
   const cur = log[idx];
   return {
+    graphics(label, ms) {
+      (cur.graphics ||= []).push(label + ' @' + (ms / 1000).toFixed(1) + 's');
+      save();
+    },
     begin(name, ms) { cur.active = name; cur.startedMs = Math.round(ms); save(); },
     step(name, ms) { cur.active = null; cur.step = name; cur.ms = Math.round(ms); save(); },
     event(name, ms) { if (cur.ev.length < 12) cur.ev.push(`${name}@${Math.round(ms / 1000)}s`); save(); },

@@ -1028,7 +1028,9 @@ function tickBody(rafNow) {
   ctx.coldStore?.update(ctx.state.frame);
   fitShadow(L);
   renderCityShadow(L, !!SH.needStatic);
+  if (ctx.state.__warming) ctx.logBootGraphics('firstShadowSetup:start');
   shadowFrame();
+  if (ctx.state.__warming) ctx.logBootGraphics('firstShadowSetup:done');
   renderSunShadow();
   { const SL = SH.A || sun;
     if (SL.shadow.map && (SH.refreshed || !U.uShadowTex.value)) {
@@ -1171,7 +1173,9 @@ function tickBody(rafNow) {
   const _archDbg = ctx.state._archDebugMat || null;
   if (_archDbg) scene.overrideMaterial = _archDbg;
   try {
+    if (ctx.state.__warming) ctx.logBootGraphics('firstRender:start');
     composer.render();
+    if (ctx.state.__warming) ctx.logBootGraphics('firstRender:returned');
   } finally {
     if (_archDbg) scene.overrideMaterial = null;
     if (_gpuTimed) gpuTimerEnd?.();
@@ -1305,6 +1309,7 @@ try {
     return objs.length;
   };
   if (renderer.compileAsync) {
+    ctx.logBootGraphics('shaderCompile:start');
     const cam = ctx.state.cam; cam.updateMatrixWorld();
     const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
     const reps = new Map();
@@ -1336,6 +1341,7 @@ try {
     }
     if (psPack) { psPack.dispose(); ctx._placeStreamerPrecompileFactory = null; }
     for (const k of reps.keys()) _compiledReps.add(k);
+    ctx.logBootGraphics('shaderCompile:done');
   }
   loaderSet('Menyiapkan frame pertama…', 0.97);
   await new Promise(r => requestAnimationFrame(r));
@@ -1354,7 +1360,7 @@ try {
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = false;
     try { renderer.setRenderTarget(rtW); renderer.render(scene, ortho); } finally { renderer.setRenderTarget(prevRT); renderer.shadowMap.autoUpdate = sAU; renderer.shadowMap.needsUpdate = sNU; rtW.dispose(); for (const o of fc) o.frustumCulled = true; for (let i = 0; i < ic.length; i += 2) ic[i].count = ic[i + 1]; for (const [gm, [a, b]] of dr) gm.setDrawRange(a, b); } renderer.getContext().finish(); }
   window.__preupMs = Math.round(performance.now() - __pu0);
-} catch (e) { console.warn('[Boot compileAsync]', e); }
+} catch (e) { ctx.logBootGraphics('graphicsPrep:error'); console.warn('[Boot compileAsync]', e); }
 /* Freeze Stage-0 static matrices BEFORE warmup so initial post-loader frames also skip 6,000x matrix multiplies! */
 freezeStaticMatrices();
 /* FULL-PIPELINE WARMUP GATE: render 1 frame senyap agar pass post-process siap sebelum #loader dibuka, dengan yield rAF */

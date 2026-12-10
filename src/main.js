@@ -116,7 +116,7 @@ function _bootGuardGate() {
       el.style.top = 'calc(16px + env(safe-area-inset-top,0px))';
       el.style.overflow = 'auto';
       const now = Date.now();
-      const rows = readBootLog(store).map(e => `${Math.round((now - e.t) / 60000)} min lalu  ${e.q || '/'}  ${e.action}\n  profil ${e.prof}  step terakhir: ${e.step} @${Math.round((e.ms || 0) / 1000)}s${e.active ? '\n  sedang: ' + e.active + ' @' + Math.round(e.startedMs / 1000) + 's' : ''}\n  ${(e.ev || []).join(' ') || '(tanpa event: tab mati tanpa pagehide)'}`);
+      const rows = readBootLog(store).map(e => `${Math.round((now - e.t) / 60000)} min lalu  ${e.q || '/'}  ${e.action}\n  profil ${e.prof}  step terakhir: ${e.step} @${Math.round((e.ms || 0) / 1000)}s${e.active ? '\n  sedang: ' + e.active + ' @' + Math.round(e.startedMs / 1000) + 's' : ''}${e.graphics?.length ? '\n  ' + e.graphics.join('\n  ') : ''}\n  ${(e.ev || []).join(' ') || '(tanpa event: tab mati tanpa pagehide)'}`);
       el.textContent = 'JakSim diag (screenshot ini)\n' + navigator.userAgent + '\nguard: ' + (store.getItem('jaksim_boot_guard') || '-') + '\n\n' + (rows.join('\n\n') || 'belum ada log boot');
     }
     if (qs.get('diag') === 'clear') { try { store.removeItem(BOOT_LOG_KEY); resetBootGuard(store); } catch (_) {} }
@@ -183,6 +183,15 @@ async function boot() {
     return res;
   };
   const ctx = {
+    logBootGraphics(phase) {
+      const info = ctx.renderer.info;
+      const rt = ctx.getRtSummary?.();
+      const shadow = ctx.sun?.shadow;
+      const fields = [phase, 'sun=' + (ctx.renderer.shadowMap.enabled ? shadow?.mapSize.x ?? '?' : 'off'),
+        'geo=' + info.memory.geometries, 'tex=' + info.memory.textures];
+      if (rt) fields.push('rtEstMB=' + rt.totalRtMB);
+      window.__bootLog?.graphics(fields.join(' '), performance.now() - _tBoot0);
+    },
     state: { hydrationDone: false, _loopFaultCount: 0 },
     resources: createResourceRegistry(),
     _bootCleanups: [],
