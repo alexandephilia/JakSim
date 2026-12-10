@@ -10,6 +10,7 @@ import {
   checkTryFinallyGuard,
   checkWorldDeterminism,
 } from './lib/engine-invariants.mjs';
+import { auditSurfaceIntegritySource } from './lib/ownership-index.mjs';
 
 function walk(dir, out = []) {
   for (const name of fs.readdirSync(dir)) {
@@ -646,6 +647,14 @@ findings.push(...checkWorldDeterminism(fileMap));
   }
   if (unguardedNonIdx > 0) {
     findings.push(`[GEO-NON-INDEXED] ${unguardedNonIdx} unguarded identifier .toNonIndexed() call(s) in src/ (guard with g.index ? g.toNonIndexed() : g or ensureNonIndexed(g))`);
+  }
+}
+
+// 12. World Geometry Integrity Gate (zero slope-scaled polygonOffsetFactor !== 0, zero world depthTest:false, zero uncontracted allowCoplanar)
+{
+  const surfGate = auditSurfaceIntegritySource(process.cwd());
+  for (const v of surfGate.violations) {
+    findings.push(`[WORLD-GEO-INTEGRITY] ${v.code} at ${v.file}:${v.line} — ${v.detail}`);
   }
 }
 

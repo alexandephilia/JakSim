@@ -228,7 +228,7 @@ export function initSpbuPertaminaSim(ctx) {
   _poolTex.colorSpace = THREE.SRGBColorSpace;
   const matCanopyPool = new THREE.MeshBasicMaterial({
     map: _poolTex, color: new THREE.Color(1.42, 1.34, 1.18), transparent: true, opacity: 0.0, depthWrite: false,
-    blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+    blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4,
   });
 
   /* Helper: snap driveway orientation (-v) strictly toward the nearest public arterial/street (NEVER internal service loops!) */

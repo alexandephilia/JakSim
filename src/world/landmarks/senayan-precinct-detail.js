@@ -90,7 +90,7 @@ export function initSenayanPrecinctDetail(ctx) {
   const matPsLampGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1c4b39, roughness: 0.42, metalness: 0.50 }), 'spLmpG', { scale: 0.38, wetK: 0.16 });
   const matBikeGrn   = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0x2a8652, roughness: 0.68, metalness: 0.02,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'spBkeG', { scale: 0.44, wetK: 0.22 });
   const matBrickRed  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x995343, roughness: 0.76, metalness: 0.02 }), 'spBrkR', { scale: 0.36, wetK: 0.26 });
   const matTactileY  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdfb72a, roughness: 0.58, metalness: 0.04 }), 'spTacY', { scale: 0.42, wetK: 0.18 });
@@ -103,7 +103,7 @@ export function initSenayanPrecinctDetail(ctx) {
   const matRoofDark  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3d424a, roughness: 0.74, metalness: 0.08 }), 'spRfDk', { scale: 0.44, wetK: 0.24 });
   const matMarkW     = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xf4f3ee, roughness: 0.56, metalness: 0.02,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'spMrkW', { scale: 0.45, wetK: 0.16 });
   const matWarmLit   = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xfff3d4, emissive: new THREE.Color(0xffca72), emissiveIntensity: 0.95, roughness: 0.30, metalness: 0.05,

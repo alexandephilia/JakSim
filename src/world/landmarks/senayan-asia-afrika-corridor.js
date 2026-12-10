@@ -147,11 +147,11 @@ export function initSenayanAsiaAfrikaCorridor(ctx, shared = {}) {
   const matTactileYel  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdeb62c, roughness: 0.62, metalness: 0.04 }), 'aaTacY',  { scale: 0.42, wetK: 0.20 });
   const matMarkWhite   = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xf4f3ee, roughness: 0.56, metalness: 0.02,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'aaMrkW', { scale: 0.45, wetK: 0.16 });
   const matYellowBox   = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xe6be2a, roughness: 0.54, metalness: 0.04,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'aaYelB', { scale: 0.45, wetK: 0.16 });
 
   // Tight canopy & paved drop-off no-tree protection ONLY so curated Stage-1 Fan Palms, Royal Palms & Ketapang Kencana

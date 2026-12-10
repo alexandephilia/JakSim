@@ -449,8 +449,8 @@ function buildingMat() {
           pbrR = clamp(pbrR + (0.06 * _fadeK + 0.08 * grime) * zDet, 0.12, 0.98);
         }
         float _bBev = archBevelMask(vWN, uZoom) * wallM0 * (1.0 - uCel);
-        bCol *= (1.0 + 0.065 * _bBev);
-        pbrR = clamp(pbrR - 0.10 * _bBev, 0.12, 0.98);
+        bCol *= (1.0 + 0.025 * _bBev);
+        pbrR = clamp(pbrR - 0.04 * _bBev, 0.16, 0.98);
       }
       /* Zoom-invariant typology layer (macro colors & metalness stay consistent across ALL zooms; ONLY sub-pixel mortar/seams fade via fwidth!) */
       float mRough = -1.0, mMetal = 0.0;
@@ -667,13 +667,14 @@ function buildingMat() {
         float _spExp0 = mix(16.0, mix(34.0, 96.0, glass), _spK);
         float _spExp = _spExp0 / (1.0 + _spExp0 * _specVar * 3.0);
         float _spGain = (_spExp + 2.0) / (_spExp0 + 2.0);
-        float _spG = (pow(_ndH, _spExp) * _spGain * (1.55 + _lowSunB * 1.75) * (0.22 + 0.78 * _spK) + pow(_ndH, 14.0) * (0.30 + _lowSunB * 0.34) * (0.56 + 0.44 * _spZ)) * winMask * (1.0 - frameMask);
+        float _spG = (pow(_ndH, _spExp) * _spGain * (1.15 + _lowSunB * 1.15) * (0.22 + 0.78 * _spK) + pow(_ndH, 14.0) * (0.24 + _lowSunB * 0.26) * (0.56 + 0.44 * _spZ)) * winMask * (1.0 - frameMask);
         float _spRExp0 = isZincR > 0.5 ? 48.0 : 30.0;
         float _spRExp = _spRExp0 / (1.0 + _spRExp0 * _specVar * 3.0);
         float _spRGain = (_spRExp + 2.0) / (_spRExp0 + 2.0);
-        float _spR = (pow(_ndH, _spRExp) * _spRGain * (isRoof > 1.5 ? 0.30 : isZincR > 0.5 ? 0.56 : 0.0)) * (isZincR > 0.5 ? (0.25 + 0.75 * ribAA) : 1.0) * (0.28 + 0.72 * _spZ);
-        vec3 _glintC = mix(uSunCol * (1.28 + _lowSunB * 0.42), uSunCol * 1.15 + uSkyHorCol * 0.14, uMoonK);
-        reflectedLight.directSpecular += _glintC * (_spG * (0.62 + 0.78 * glass) + _spR) * _litB * (1.0 - uCel * 0.65);
+        float _spR = (pow(_ndH, _spRExp) * _spRGain * (isRoof > 1.5 ? 0.22 : isZincR > 0.5 ? 0.42 : 0.0)) * (isZincR > 0.5 ? (0.25 + 0.75 * ribAA) : 1.0) * (0.28 + 0.72 * _spZ);
+        vec3 _glintC = mix(uSunCol * (1.15 + _lowSunB * 0.34), uSunCol * 1.08 + uSkyHorCol * 0.12, uMoonK);
+        vec3 _spAddB = _glintC * (_spG * (0.55 + 0.68 * glass) + _spR) * _litB * (1.0 - uCel * 0.65);
+        reflectedLight.directSpecular += _spAddB / (vec3(1.0) + _spAddB * 0.42);
         float _fresRim = pow(1.0 - clamp(dot(_N, _V), 0.0, 1.0), 2.5);
         float _hTop = smoothstep(0.30, 1.0, clamp(vUvW.y / max(vInfo.w, 3.0), 0.0, 1.0));
         float _sunSide = smoothstep(0.04, 0.52, dot(_N, _Lv));

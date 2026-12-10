@@ -35,7 +35,7 @@ export function initJakselIconicVenues(ctx) {
   const matJccDome    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x267988, roughness: 0.36, metalness: 0.28 }), 'jccDomeTeal', { scale: 0.36, wetK: 0.24 });
   const matJccMetal   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbfc6cc, roughness: 0.34, metalness: 0.46 }), 'jccMetalRoof', { scale: 0.40, wetK: 0.20 });
   const matGolfRough  = patch(new THREE.MeshStandardMaterial({ color: 0x255c2b, roughness: 0.91, metalness: 0.01 }), 'golfRoughBase');
-  const matGolfUnder  = patch(new THREE.MeshStandardMaterial({ color: 0x1b4621, roughness: 0.93, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), 'golfUnderBase');
+  const matGolfUnder  = patch(new THREE.MeshStandardMaterial({ color: 0x1b4621, roughness: 0.93, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'golfUnderBase');
   const matGolfFair   = patch(new THREE.MeshStandardMaterial({ color: 0x3b8a3f, roughness: 0.86, metalness: 0.01 }), 'golfFairway');
   const matGolfFairB  = patch(new THREE.MeshStandardMaterial({ color: 0x479c47, roughness: 0.84, metalness: 0.01 }), 'golfFairwayB');
   const matGolfGreen  = patch(new THREE.MeshStandardMaterial({ color: 0x54b550, roughness: 0.80, metalness: 0.01 }), 'golfPutting');

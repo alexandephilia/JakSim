@@ -233,3 +233,72 @@ export function solveCorridorLateralDedupe(roadPrep, opts = {}) {
     },
   };
 }
+
+/**
+ * Register ground drivable carriageways & sidewalks from `roadPrep` into the
+ * Unified `WorldSurfaceOwnershipIndex` (zero-cost when `surfaceIndex` is absent).
+ * Gives the World Geometry Integrity Gate full visibility into road/sidewalk/junction
+ * surface ownership so Stage-1 corridors, decals, aprons, and verges are validated
+ * against real carriageway elevations and widths.
+ */
+export function registerRoadCorridorSurfaces(roadPrep, corridorDedupe, surfaceIndex, opts = {}) {
+  if (!surfaceIndex || !Array.isArray(roadPrep)) return { registered: 0, conflicts: [] };
+  const swExtra = opts.swExtra ?? 4.2;
+  const conflicts = [];
+  let registered = 0;
+
+  for (let ri = 0; ri < roadPrep.length; ri++) {
+    const it = roadPrep[ri];
+    if (!it || it.yb || it.r?.underpass) continue;
+    const pts = it.pl?.p;
+    if (!pts || pts.length < 2) continue;
+    const hw = (it.r?.w || 4) * 0.5;
+    const yTop = Number.isFinite(it.y0) ? it.y0 : 0.40;
+    const dedupe = corridorDedupe?.byIndex?.get(ri);
+    const id = it.r?.id || `road_${ri}`;
+
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const px = pts[i][0], pz = pts[i][1];
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (pz < z0) z0 = pz;
+      if (pz > z1) z1 = pz;
+    }
+    const domain = it.foot ? 'sidewalk' : 'road_carriageway';
+    const res = surfaceIndex.claim({
+      domain,
+      featureId: id,
+      role: it.r?.c || domain,
+      owner: 'roads.js',
+      sourceFile: 'src/world/roads.js',
+      x0: x0 - hw, x1: x1 + hw,
+      z0: z0 - hw, z1: z1 + hw,
+      yMin: yTop - 0.04, yMax: yTop,
+      // Adjacent road ways connect at shared endpoints; only flag same-height overlaps > 0.25 m^2
+      minClearanceM: 0.015,
+    });
+    registered++;
+    if (res.conflicts.length) {
+      for (const c of res.conflicts) {
+        if (c.otherOwner !== 'roads.js') conflicts.push(c);
+      }
+    }
+    if (!it.foot && !(dedupe?.suppressSwPos && dedupe?.suppressSwNeg)) {
+      const swPad = hw + swExtra * 0.5;
+      surfaceIndex.claim({
+        domain: 'sidewalk',
+        featureId: `${id}_sw`,
+        role: 'sidewalk',
+        owner: 'roads.js',
+        sourceFile: 'src/world/roads.js',
+        x0: x0 - swPad, x1: x1 + swPad,
+        z0: z0 - swPad, z1: z1 + swPad,
+        yMin: 0.20, yMax: 0.246,
+        minClearanceM: 0.02,
+      });
+      registered++;
+    }
+  }
+  return { registered, conflicts };
+}

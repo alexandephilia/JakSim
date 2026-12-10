@@ -41,11 +41,11 @@ export function initScbdUnderpass(ctx, H) {
   });
   const matYelMark  = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xe6be2e, roughness: 0.56, metalness: 0.04,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'scbdYelM', { scale: 0.45, wetK: 0.16 });
   const matWhtMark  = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xefeee8, roughness: 0.54, metalness: 0.04,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'scbdWhtM', { scale: 0.45, wetK: 0.16 });
   const matConeOrg  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe8561a, roughness: 0.40, metalness: 0.06 }), 'scbdCnO', { scale: 0.45, wetK: 0.16 });
   const matJersGrn  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x20844a, roughness: 0.44, metalness: 0.06 }), 'scbdJrG', { scale: 0.44, wetK: 0.18 });

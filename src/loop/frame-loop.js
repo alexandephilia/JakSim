@@ -552,6 +552,7 @@ function tickBody(rafNow) {
     if (wantLod2 !== _inLod2Overview) {
       applyOverviewSkylineVisibility(false, wantLod2);
       SH.needStatic = true;
+      if (taa) taa._lodBoostFrames = 3;
     }
   }
   /* Sinkronkan uCamXZ & uCullR buat smooth radial fade di shader -> NOL pop kotak 420m saat pan/zoom + pangkas draw calls! */
@@ -1282,6 +1283,7 @@ function tickBody(rafNow) {
       const rot = Math.abs(CAM.cur.yaw - JIT.yaw) > 2e-4;
       const dxC = Math.abs(CAM.cur.x - (JIT._px ?? CAM.cur.x)), dzC = Math.abs(CAM.cur.z - (JIT._pz ?? CAM.cur.z)), dzmC = Math.abs(CAM.cur.zoom - (JIT._pzm ?? CAM.cur.zoom));
       JIT._px = CAM.cur.x; JIT._pz = CAM.cur.z; JIT._pzm = CAM.cur.zoom;
+      if (dxC > 60 || dzC > 60) taa.valid = false;
       const camMovingTaa = pAnim || rot || dxC > 1e-3 || dzC > 1e-3 || dzmC > 1e-4 || Math.abs(CAM.vel.x) > 0.15 || Math.abs(CAM.vel.z) > 0.15 || Math.abs(CAM.vel.lz) > 0.004;
       JIT.stillF = camMovingTaa ? 0 : Math.min(30, (JIT.stillF || 0) + 1);
       const panMov = (ctx.state.cam === persp || U.uVolOn.value > 0.5) && (Math.abs(CAM.vel.x) > 0.6 || Math.abs(CAM.vel.z) > 0.6);
@@ -1289,7 +1291,8 @@ function tickBody(rafNow) {
       const needTaaDepth = !BENCH.noDepth && (!ctx.state.cam.isOrthographicCamera || rot || pAnim);
       taa.res.uniforms.tDepth.value = sceneDepthTex; taa.res.uniforms.uDepthOn.value = needTaaDepth ? 1 : 0;
       taa.res.uniforms.uZoomVel.value = zVelK;
-      taa.res.uniforms.uA.value = pAnim ? 0.55 : rot ? 0.22 : (zVelK > 0.15 ? 0.16 : panMov ? 0.16 : (JIT.stillF >= 6 ? 0.08 : 0.14));
+      const lodBoost = (taa._lodBoostFrames || 0) > 0 ? (taa._lodBoostFrames--, 0.45) : 0;
+      taa.res.uniforms.uA.value = Math.max(lodBoost, pAnim ? 0.55 : rot ? 0.26 : (zVelK > 0.15 ? 0.16 : panMov ? 0.16 : (JIT.stillF >= 6 ? 0.08 : 0.14)));
       taa.out.uniforms.uK.value = 0.0; JIT.yaw = CAM.cur.yaw; JIT.vpPrev.copy(JIT.vp); JIT.had = true;
       /* Zero-jitter Hardware MSAA 2x + Temporal Stabilization:
          When sceneRT already runs hardware MSAA >= 2, skip Halton projection jitter completely -> 0.00% static oscillation
@@ -1322,8 +1325,8 @@ function tickBody(rafNow) {
       if (gtaoActive && sscsPass.uniforms.tGtao) sscsPass.uniforms.tGtao.value = gtao.pdRenderTarget.texture;
       const sDir = sun.userData.dir || U.uSunDir.value;
       sscsPass.uniforms.uSunView.value.copy(sDir).transformDirection(ctx.state.cam.matrixWorldInverse).normalize();
-      sscsPass.uniforms.uProj.value.copy(ctx.state.cam.projectionMatrix);
-      sscsPass.uniforms.uInvProj.value.copy(ctx.state.cam.projectionMatrixInverse);
+      sscsPass.uniforms.uProj.value.copy((JIT.on && !CFG.fastMobile && JIT.projClean) ? JIT.projClean : ctx.state.cam.projectionMatrix);
+      sscsPass.uniforms.uInvProj.value.copy((JIT.on && !CFG.fastMobile && JIT.invProjClean) ? JIT.invProjClean : ctx.state.cam.projectionMatrixInverse);
       sscsPass.uniforms.uCamWorld.value.copy(ctx.state.cam.matrixWorld);
     }
     if (U.uVolOn.value >= 0.5) {
@@ -1373,7 +1376,9 @@ if (/gray/.test(location.search)) toggleGray(true);
    or `window.__setArchDebugMode(mode, opts)`): zero code parsed on normal boot. */
 let _archDbgModPromise = null;
 const _loadArchDbg = () => (_archDbgModPromise || (_archDbgModPromise = import('../ui/arch-debug-tools.js')));
-window.__runGeoAudit = (bounds = null) => _loadArchDbg().then(m => m.runArchGeoAudit(ctx, bounds));
+window.__runGeoAudit = (bounds = null, opts = {}) => _loadArchDbg().then(m => m.runArchGeoAudit(ctx, bounds, opts));
+window.__inspectGeoConflicts = (opts = {}) => _loadArchDbg().then(m => m.inspectGeoConflicts(ctx, opts));
+window.__jumpToGeoConflict = (idx = 0) => _loadArchDbg().then(m => m.jumpToGeoConflict(ctx, idx));
 window.__setArchDebugMode = (mode = 'lit', opts = null) => _loadArchDbg().then(m => m.setArchDebugMode(ctx, mode, opts));
 window.__inspectTarget = (cx, cz, radius = 90, view = 'plan', opts = {}) => _loadArchDbg().then(m => m.inspectArchTarget(ctx, cx, cz, radius, view, opts));
 window.__jaksimInspect = window.__setArchDebugMode;

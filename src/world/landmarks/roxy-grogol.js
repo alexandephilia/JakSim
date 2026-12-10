@@ -50,7 +50,7 @@ export function initRoxyGrogol(ctx) {
   const matBniOrange    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf15a22, roughness: 0.42, metalness: 0.10 }), 'bniOrange',    { scale: 0.42, wetK: 0.20 });
   const matGtRedRim     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa62626, roughness: 0.44, metalness: 0.08 }), 'gtRedRim',     { scale: 0.42, wetK: 0.20 });
   const matSdaBlue      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1c6fa8, roughness: 0.40, metalness: 0.26 }), 'sdaBlue',      { scale: 0.40, wetK: 0.20 });
-  const matPlazaStone   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc8c3b8, roughness: 0.72, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }), 'roxyPlazaSt', { scale: 0.46, wetK: 0.24 });
+  const matPlazaStone   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc8c3b8, roughness: 0.72, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'roxyPlazaSt', { scale: 0.46, wetK: 0.24 });
   const matPalmTrunk    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x705d4a, roughness: 0.86, metalness: 0.02 }), 'roxyPalmTrk',  { scale: 0.50, wetK: 0.24 });
   const matPalmFrond    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2e6e32, roughness: 0.72, metalness: 0.02 }), 'roxyPalmFrd',  { scale: 0.50, wetK: 0.22 });
 

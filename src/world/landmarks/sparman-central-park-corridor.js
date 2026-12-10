@@ -32,12 +32,13 @@ export function initSparmanCentralParkCorridor(ctx) {
   const roadIntel = getRoadCorridorIntel(ctx);
   const keep = { keepMacro: true };
 
+  /* Pure physical separation + pure-units polygonOffsetFactor: 0 (ZERO slope-scaled depth inversion at grazing angles!) */
   const matBikeGreen = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0x1e8c45, roughness: 0.72, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -2,
+    color: 0x1e8c45, roughness: 0.72, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -7,
   }), 'spBikeGrn', { scale: 0.35, wetK: 0.25 });
 
   const matRoadMark = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xf4f5f0, roughness: 0.58, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -3,
+    color: 0xf4f5f0, roughness: 0.58, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'spMarkWht', { scale: 0.25, wetK: 0.15 });
 
   const matTaludStone = archSolidPBR(new THREE.MeshStandardMaterial({
@@ -167,7 +168,19 @@ export function initSparmanCentralParkCorridor(ctx) {
     });
     for (const run of eastMcbRuns) gg.emitPrecastBuswayMCBRun(run, { yBase: 0.59 });
 
-    /* 3) JALUR SEPEDA HIJAU RESMI (y = 0.546 m) + GARIS PUTUS-PUTUS + STENSIL SEPEDA DI TEPI LUAR BARAT S. PARMAN */
+    /* 3) JALUR SEPEDA HIJAU RESMI (continuous non-overlapping polyline ribbon at y=0.556..0.576m above trunk 0.532m -> 0% segment overlap z-fighting!) */
+    const { ext } = ctx.LK;
+    const mkContinuousRibbonPoly = (samples, halfW) => {
+      const left = [], right = [];
+      for (let i = 0; i < samples.length; i++) {
+        const pPrev = samples[Math.max(0, i - 1)], pNext = samples[Math.min(samples.length - 1, i + 1)];
+        const dx = pNext.x - pPrev.x, dz = pNext.z - pPrev.z, l = Math.hypot(dx, dz) || 1;
+        const nx = -dz / l, nz = dx / l;
+        left.push([samples[i].x + nx * halfW, samples[i].z + nz * halfW]);
+        right.push([samples[i].x - nx * halfW, samples[i].z - nz * halfW]);
+      }
+      return [...left, ...right.reverse()];
+    };
     const bikeRuns = roadIntel.extractOuterRoadsideRibbon({
       wayIds: ['w320147640', 'w1288756516'],
       towardXZ: [-0.70, 0.70],
@@ -179,17 +192,20 @@ export function initSparmanCentralParkCorridor(ctx) {
     });
     for (const run of bikeRuns) {
       const S = run.samples;
+      if (S.length >= 2) {
+        const bikePoly = mkContinuousRibbonPoly(S, 0.825);
+        LMK.put(matBikeGreen, ext([bikePoly], 0.552, 0.574), -1, { keepMacro: true, role: 'decal', domain: 'road_marking', owner: 'sparman-central-park-corridor.js' });
+      }
       for (let i = 0; i < S.length - 1; i++) {
         const a = S[i], b = S[i + 1];
         const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz);
         if (L < 0.5 || L > 10.0) continue;
         const fB = frame((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, Math.atan2(dz, dx));
-        LMK.put(matBikeGreen, box(fB, 0, 0, 0.546, L + 0.12, 0.016, 1.65), -1, keep);
-        LMK.put(matRoadMark,  box(fB, 0, -0.82, 0.563, L * 0.52, 0.012, 0.13), -1, keep);
+        LMK.put(matRoadMark,  box(fB, 0, -0.82, 0.580, L * 0.50, 0.014, 0.13), -1, { keepMacro: true, role: 'decal', domain: 'road_marking', owner: 'sparman-central-park-corridor.js' });
         if (i % 4 === 1) {
-          LMK.put(matRoadMark, box(fB, -0.32, 0, 0.564, 0.38, 0.010, 0.38), -1, keep);
-          LMK.put(matRoadMark, box(fB,  0.32, 0, 0.564, 0.38, 0.010, 0.38), -1, keep);
-          LMK.put(matRoadMark, box(fB,  0.00, 0, 0.564, 0.66, 0.010, 0.12), -1, keep);
+          LMK.put(matRoadMark, box(fB, -0.34, 0, 0.582, 0.34, 0.012, 0.34), -1, { keepMacro: true, role: 'decal', domain: 'road_marking', owner: 'sparman-central-park-corridor.js' });
+          LMK.put(matRoadMark, box(fB,  0.34, 0, 0.582, 0.34, 0.012, 0.34), -1, { keepMacro: true, role: 'decal', domain: 'road_marking', owner: 'sparman-central-park-corridor.js' });
+          LMK.put(matRoadMark, box(fB,  0.00, 0, 0.582, 0.32, 0.012, 0.12), -1, { keepMacro: true, role: 'decal', domain: 'road_marking', owner: 'sparman-central-park-corridor.js' });
         }
       }
     }
@@ -236,15 +252,16 @@ export function initSparmanCentralParkCorridor(ctx) {
       c.fillText(text, w * 0.5, h * 0.5);
     }, 0.05);
     matTxt.transparent = true;
+    matTxt.depthWrite = false;
     matTxt.polygonOffset = true;
-    matTxt.polygonOffsetFactor = -4;
-    matTxt.polygonOffsetUnits = -12;
+    matTxt.polygonOffsetFactor = 0;
+    matTxt.polygonOffsetUnits = -9;
     const g = new THREE.PlaneGeometry(14.0, 2.6);
     g.rotateX(-Math.PI * 0.5);
     g.rotateY(ry);
     g.translate(px, yPos, pz);
     const m = new THREE.Mesh(g, matTxt);
-    m.receiveShadow = true; m.renderOrder = 3; m.userData.staticFreeze = true;
+    m.receiveShadow = true; m.userData.staticFreeze = true; m.userData.owner = 'sparman-central-park-corridor.js';
     scene.add(m);
   };
   const placeDecalOnWay = (wayId, frac, text, yPos) => {
@@ -254,8 +271,8 @@ export function initSparmanCentralParkCorridor(ctx) {
     if (!sp) return;
     putRoadDecal(sp.x, sp.z, -Math.atan2(sp.tz, sp.tx), text, yPos);
   };
-  placeDecalOnWay('w320147640', 0.35, 'Jl. Letjen S. Parman', 0.549);
-  placeDecalOnWay('w320147640', 0.70, 'Jl. Letjen S. Parman', 0.549);
+  placeDecalOnWay('w320147640', 0.35, 'Jl. Letjen S. Parman', 0.578);
+  placeDecalOnWay('w320147640', 0.70, 'Jl. Letjen S. Parman', 0.578);
 
   /* 6) JPO TANJUNG DUREN (w436537361): Talud Batu Kali Sloped Ramps (bebas jalan!),
         Hammerhead Piers tersolver otomatis di ruang bebas aspal, & Papan Rambu Resmi */

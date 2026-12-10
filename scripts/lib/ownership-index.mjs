@@ -264,3 +264,49 @@ export function findOwnershipGaps(index) {
   }
   return gaps;
 }
+
+/**
+ * Static World Surface Integrity & Banned-Hack Gate across `src/world/**`.
+ * Enforces zero slope-scaled `polygonOffsetFactor !== 0`, zero world `depthTest: false`,
+ * and zero blanket `allowCoplanar: true` without an explicit `coplanarContract`.
+ */
+export function auditSurfaceIntegritySource(root = process.cwd()) {
+  const violations = [];
+  const worldFiles = walk(root, 'src/world', '.js');
+  for (const file of worldFiles) {
+    const raw = fs.readFileSync(path.join(root, file), 'utf8');
+    const lines = stripComments(raw);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const slopeMatch = /\bpolygonOffsetFactor\s*[:=]\s*(-?[1-9]\d*(?:\.\d+)?|-?0\.\d*[1-9]\d*)/.exec(line);
+      if (slopeMatch) {
+        violations.push({
+          code: 'BANNED_SLOPE_POLYGON_OFFSET',
+          file,
+          line: i + 1,
+          detail: `polygonOffsetFactor=${slopeMatch[1]} (must be 0; slope-scaled factor causes grazing-angle depth inversion)`,
+        });
+      }
+      if (/\bdepthTest\s*:\s*false\b/.test(line)) {
+        violations.push({
+          code: 'BANNED_DEPTH_TEST_DISABLED',
+          file,
+          line: i + 1,
+          detail: 'depthTest: false is banned on world geometry',
+        });
+      }
+      if (/\ballowCoplanar\s*:\s*true\b/.test(line) && !/\bcoplanarContract\b/.test(line)) {
+        const ctxWindow = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 3)).join(' ');
+        if (!/\bcoplanarContract\b/.test(ctxWindow)) {
+          violations.push({
+            code: 'UNCONTRACTED_COPLANAR_EXEMPTION',
+            file,
+            line: i + 1,
+            detail: 'blanket allowCoplanar: true without explicit coplanarContract is banned',
+          });
+        }
+      }
+    }
+  }
+  return { ok: violations.length === 0, scannedFiles: worldFiles.length, violations };
+}

@@ -21,28 +21,34 @@ export const SEMANTIC_ROLE_RANK = Object.freeze({
   glass: 2,
   facade: 3,
   trim: 4,
-  signage: 5,
+  planter_fill: 4,
+  marking: 5,
+  signage: 6,
 });
 
 export function inferSemanticRoleRank(mat, auditMeta) {
   const role = auditMeta?.role || '';
   if (role === 'signage' || role === 'logo') return SEMANTIC_ROLE_RANK.signage;
-  if (role === 'trim' || role === 'frame' || role === 'mullion' || role === 'parapet') return SEMANTIC_ROLE_RANK.trim;
+  if (role === 'decal' || role === 'marking') return SEMANTIC_ROLE_RANK.marking;
+  if (role === 'soil' || role === 'planter_fill') return SEMANTIC_ROLE_RANK.planter_fill;
+  if (role === 'trim' || role === 'frame' || role === 'mullion' || role === 'parapet' || role === 'planter_rim') return SEMANTIC_ROLE_RANK.trim;
   if (role === 'glass') return SEMANTIC_ROLE_RANK.glass;
-  if (role === 'ground' || role === 'roof') return SEMANTIC_ROLE_RANK.ground;
+  if (role === 'ground' || role === 'roof' || role === 'road' || role === 'sidewalk' || role === 'apron') return SEMANTIC_ROLE_RANK.ground;
   if (role === 'facade') return SEMANTIC_ROLE_RANK.facade;
 
   const mKey = mat?.userData?.patchKey || mat?.name || '';
   const origKey = mat?.userData?.origKey || '';
   const key = origKey || mKey;
   if (mKey === 'chan3d_shared' || /sign|logo|3d|letter|glow|led/i.test(key)) return SEMANTIC_ROLE_RANK.signage;
+  if (/(Stripe|Zebra|Mark|Zoss|Bike)/i.test(key)) return SEMANTIC_ROLE_RANK.marking;
+  if (/(Soil|Mulch)/i.test(key)) return SEMANTIC_ROLE_RANK.planter_fill;
   if (/mull|trim|cornice|parapet|pilast|frame|rail|gold|brass|steel|alu|bronze/i.test(key)) return SEMANTIC_ROLE_RANK.trim;
   if (mKey === 'archGlassPBR_shared' || /glass|win[A-Z]/i.test(key)) return SEMANTIC_ROLE_RANK.glass;
-  if (/(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra|Mark|Zoss|Court|Apron|Deck)/i.test(key)) return SEMANTIC_ROLE_RANK.ground;
+  if (/(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Court|Apron|Deck)/i.test(key)) return SEMANTIC_ROLE_RANK.ground;
   return SEMANTIC_ROLE_RANK.facade;
 }
 
-const PLANE_STEP = 0.025; // 2.5 cm quantization bucket; compare bucket and bucket + 1
+const PLANE_STEP = 0.030; // 3.0 cm quantization bucket; compare bucket and bucket + 1
 
 function dominantAxis(nx, ny, nz) {
   const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
@@ -143,25 +149,53 @@ function compactGeometry(geo, deadTris) {
  * @param {Array<{ geo: THREE.BufferGeometry, roleRank: number, fid: number, isTransparent?: boolean }>} items
  */
 export function cleanCoplanarAndInternalFaces(items) {
-  const stats = { buildings: 0, internalCulled: 0, coplanarCulled: 0, trisRemoved: 0 };
-  if (!items || items.length < 2) return stats;
+  const stats = { buildings: 0, internalCulled: 0, coplanarCulled: 0, selfDupCulled: 0, trisRemoved: 0 };
+  if (!items || items.length === 0) return stats;
 
-  const byFid = new Map();
+  // Group BOTH `fid >= 0` (per-building) AND `fid < 0` (streetscape, corridors, plazas, planters via 32m spatial cells!)
+  const groups = new Map();
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    if (!it || it.isTransparent || !(it.fid >= 0) || !it.geo?.attributes?.position) continue;
+    if (!it || it.isTransparent || !it.geo?.attributes?.position) continue;
     if (it.geo.index) continue;
-    let arr = byFid.get(it.fid);
-    if (!arr) { arr = []; byFid.set(it.fid, arr); }
+    let gKey;
+    if (it.fid >= 0) {
+      gKey = `f_${it.fid}`;
+    } else {
+      if (!it.geo.boundingBox) it.geo.computeBoundingBox();
+      const bb = it.geo.boundingBox;
+      if (!bb || bb.isEmpty()) continue;
+      const cx = (bb.min.x + bb.max.x) * 0.5;
+      const cz = (bb.min.z + bb.max.z) * 0.5;
+      gKey = `c_${Math.floor(cx / 32)},${Math.floor(cz / 32)}`;
+    }
+    let arr = groups.get(gKey);
+    if (!arr) { arr = []; groups.set(gKey, arr); }
     arr.push(it);
   }
 
-  for (const parts of byFid.values()) {
-    if (parts.length < 2) continue;
+  for (const parts of groups.values()) {
     stats.buildings++;
 
     const planeBuckets = new Map();
     const deadByPart = new Array(parts.length);
+
+    const markTriDead = (patch, localIdx, kind) => {
+      if (!patch.triDead) patch.triDead = new Uint8Array(patch.tris.length);
+      if (patch.triDead[localIdx]) return;
+      patch.triDead[localIdx] = 1;
+      const pi = patch.partIdx;
+      let flags = deadByPart[pi];
+      if (!flags) {
+        const nTris = (parts[pi].geo.attributes.position.array.length / 9) | 0;
+        flags = new Uint8Array(nTris);
+        deadByPart[pi] = flags;
+      }
+      flags[patch.tris[localIdx]] = 1;
+      if (kind === 'internal') stats.internalCulled++;
+      else if (kind === 'self') stats.selfDupCulled++;
+      else stats.coplanarCulled++;
+    };
 
     for (let pi = 0; pi < parts.length; pi++) {
       const geo = parts[pi].geo;
@@ -169,6 +203,8 @@ export function cleanCoplanarAndInternalFaces(items) {
       const nTris = (pos.length / 9) | 0;
       if (nTris === 0) continue;
       const partPatchMap = new Map();
+      // Intra-part exact/coplanar duplicate triangle key table (strips duplicate roof/slab caps inside a single BufferGeometry!)
+      const seenTriKeys = new Set();
 
       for (let t = 0; t < nTris; t++) {
         const o = t * 9;
@@ -186,7 +222,22 @@ export function cleanCoplanarAndInternalFaces(items) {
         const nx = cx * invL, ny = cy * invL, nz = cz * invL;
         const d = nx * x0 + ny * y0 + nz * z0;
 
+        // Deduplicate identical same-normal triangles within the same part (quantized to 5mm)
         const qx0 = Math.round(nx * 16), qy0 = Math.round(ny * 16), qz0 = Math.round(nz * 16);
+        const mx = Math.round((x0 + x1 + x2) * 66.7);
+        const my = Math.round((y0 + y1 + y2) * 66.7);
+        const mz = Math.round((z0 + z1 + z2) * 66.7);
+        const arQ = Math.round(len * 50);
+        const dupKey = `${qx0},${qy0},${qz0}|${mx},${my},${mz}|${arQ}`;
+        if (seenTriKeys.has(dupKey)) {
+          let flags = deadByPart[pi];
+          if (!flags) { flags = new Uint8Array(nTris); deadByPart[pi] = flags; }
+          flags[t] = 1;
+          stats.selfDupCulled++;
+          continue;
+        }
+        seenTriKeys.add(dupKey);
+
         const sgn = canonicalNormalSign(qx0, qy0, qz0);
         const cqx = qx0 * sgn, cqy = qy0 * sgn, cqz = qz0 * sgn;
         const dCanon = d * sgn;
@@ -229,22 +280,6 @@ export function cleanCoplanarAndInternalFaces(items) {
       }
     }
 
-    const markTriDead = (patch, localIdx, kind) => {
-      if (!patch.triDead) patch.triDead = new Uint8Array(patch.tris.length);
-      if (patch.triDead[localIdx]) return;
-      patch.triDead[localIdx] = 1;
-      const pi = patch.partIdx;
-      let flags = deadByPart[pi];
-      if (!flags) {
-        const nTris = (parts[pi].geo.attributes.position.array.length / 9) | 0;
-        flags = new Uint8Array(nTris);
-        deadByPart[pi] = flags;
-      }
-      flags[patch.tris[localIdx]] = 1;
-      if (kind === 'internal') stats.internalCulled++;
-      else stats.coplanarCulled++;
-    };
-
     const cullCoveredTris = (victim, occluder, kind) => {
       const n = victim.tris.length;
       for (let ti = 0; ti < n; ti++) {
@@ -260,55 +295,57 @@ export function cleanCoplanarAndInternalFaces(items) {
       }
     };
 
-    for (const patches of planeBuckets.values()) {
-      const sample = patches[0];
-      const nextKey = `${sample.cqx},${sample.cqy},${sample.cqz},${sample.dBkt + 1}`;
-      const nextPatches = planeBuckets.get(nextKey);
+    if (parts.length >= 2) {
+      for (const patches of planeBuckets.values()) {
+        const sample = patches[0];
+        const nextKey = `${sample.cqx},${sample.cqy},${sample.cqz},${sample.dBkt + 1}`;
+        const nextPatches = planeBuckets.get(nextKey);
 
-      const comparePair = (A, B) => {
-        if (A.partIdx === B.partIdx) return;
-        const dotN = A.nx * B.nx + A.ny * B.ny + A.nz * B.nz;
-        const isOpp = dotN < -0.985;
-        const isSame = dotN > 0.985;
-        if (!isOpp && !isSame) return;
+        const comparePair = (A, B) => {
+          if (A.partIdx === B.partIdx) return;
+          const dotN = A.nx * B.nx + A.ny * B.ny + A.nz * B.nz;
+          const isOpp = dotN < -0.985;
+          const isSame = dotN > 0.985;
+          if (!isOpp && !isSame) return;
 
-        const dDiff = isOpp ? Math.abs(A.d + B.d) : Math.abs(A.d - B.d);
-        if (dDiff > (isOpp ? 0.020 : 0.022)) return;
+          const dDiff = isOpp ? Math.abs(A.d + B.d) : Math.abs(A.d - B.d);
+          if (dDiff > (isOpp ? 0.022 : 0.028)) return;
 
-        // 2D AABB overlap guard
-        const ovU = Math.min(A.u1, B.u1) - Math.max(A.u0, B.u0);
-        if (ovU <= 0.02) return;
-        const ovV = Math.min(A.v1, B.v1) - Math.max(A.v0, B.v0);
-        if (ovV <= 0.02) return;
+          // 2D AABB overlap guard
+          const ovU = Math.min(A.u1, B.u1) - Math.max(A.u0, B.u0);
+          if (ovU <= 0.02) return;
+          const ovV = Math.min(A.v1, B.v1) - Math.max(A.v0, B.v0);
+          if (ovV <= 0.02) return;
 
-        if (isOpp) {
-          // Internal touching opposite-normal faces: any triangle of A 100% covered by B is hidden inside B (and vice-versa!)
-          // Evaluate BOTH before marking so mutually identical stacked caps both get culled cleanly!
-          const aKill = [], bKill = [];
-          for (let ti = 0; ti < A.tris.length; ti++) {
-            if (A.triDead && A.triDead[ti]) continue;
-            if (triCoveredByPatch(A, ti * 10, B)) aKill.push(ti);
+          if (isOpp) {
+            // Internal touching opposite-normal faces: any triangle of A 100% covered by B is hidden inside B (and vice-versa!)
+            // Evaluate BOTH before marking so mutually identical stacked caps both get culled cleanly!
+            const aKill = [], bKill = [];
+            for (let ti = 0; ti < A.tris.length; ti++) {
+              if (A.triDead && A.triDead[ti]) continue;
+              if (triCoveredByPatch(A, ti * 10, B)) aKill.push(ti);
+            }
+            for (let ti = 0; ti < B.tris.length; ti++) {
+              if (B.triDead && B.triDead[ti]) continue;
+              if (triCoveredByPatch(B, ti * 10, A)) bKill.push(ti);
+            }
+            for (let i = 0; i < aKill.length; i++) markTriDead(A, aKill[i], 'internal');
+            for (let i = 0; i < bKill.length; i++) markTriDead(B, bKill[i], 'internal');
+          } else {
+            // Same-normal coplanar z-fight: winner determined by semantic role priority, then outer plane offset `d`!
+            const aWins = A.roleRank !== B.roleRank
+              ? A.roleRank > B.roleRank
+              : (Math.abs(A.d - B.d) > 0.002 ? A.d > B.d : A.partIdx < B.partIdx);
+            if (aWins) cullCoveredTris(B, A, 'coplanar');
+            else cullCoveredTris(A, B, 'coplanar');
           }
-          for (let ti = 0; ti < B.tris.length; ti++) {
-            if (B.triDead && B.triDead[ti]) continue;
-            if (triCoveredByPatch(B, ti * 10, A)) bKill.push(ti);
-          }
-          for (let i = 0; i < aKill.length; i++) markTriDead(A, aKill[i], 'internal');
-          for (let i = 0; i < bKill.length; i++) markTriDead(B, bKill[i], 'internal');
-        } else {
-          // Same-normal coplanar z-fight: winner determined by semantic role priority, then outer plane offset `d`!
-          const aWins = A.roleRank !== B.roleRank
-            ? A.roleRank > B.roleRank
-            : (Math.abs(A.d - B.d) > 0.002 ? A.d > B.d : A.partIdx < B.partIdx);
-          if (aWins) cullCoveredTris(B, A, 'coplanar');
-          else cullCoveredTris(A, B, 'coplanar');
-        }
-      };
+        };
 
-      for (let i = 0; i < patches.length; i++) {
-        for (let j = i + 1; j < patches.length; j++) comparePair(patches[i], patches[j]);
-        if (nextPatches) {
-          for (let j = 0; j < nextPatches.length; j++) comparePair(patches[i], nextPatches[j]);
+        for (let i = 0; i < patches.length; i++) {
+          for (let j = i + 1; j < patches.length; j++) comparePair(patches[i], patches[j]);
+          if (nextPatches) {
+            for (let j = 0; j < nextPatches.length; j++) comparePair(patches[i], nextPatches[j]);
+          }
         }
       }
     }

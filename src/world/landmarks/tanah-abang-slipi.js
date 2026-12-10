@@ -20,7 +20,7 @@ export function initTanahAbangSlipi(ctx) {
   const matRusunYel     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe5be4e, roughness: 0.56, metalness: 0.03 }), 'rusunYel',     { scale: 0.40, wetK: 0.22 });
   const matRusunBlue    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x79b4e0, roughness: 0.58, metalness: 0.03 }), 'rusunBlue',    { scale: 0.40, wetK: 0.22 });
   const matRoofBlue     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3f6fa3, roughness: 0.42, metalness: 0.46 }), 'taRoofBlue',   { scale: 0.44, wetK: 0.18 });
-  const matCourtBrick   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa8523f, roughness: 0.80, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }), 'taCourtBrick', { scale: 0.46, wetK: 0.26 });
+  const matCourtBrick   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa8523f, roughness: 0.80, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'taCourtBrick', { scale: 0.46, wetK: 0.26 });
   const matVerandaBlu   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x617a8c, roughness: 0.54, metalness: 0.24 }), 'verandaBlu',   { scale: 0.48, wetK: 0.22 });
   const matShutterTeal  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1e5c5a, roughness: 0.60, metalness: 0.06 }), 'shutterTeal',  { scale: 0.48, wetK: 0.24 });
   const matBlackMarble  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.18, metalness: 0.22 }), 'blackMarble',  { scale: 0.30, wetK: 0.12, floodK: 1.05 });
@@ -30,8 +30,8 @@ export function initTanahAbangSlipi(ctx) {
   const matPeninPeach   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdfb99c, roughness: 0.50, metalness: 0.06 }), 'peninPeach',   { scale: 0.36, wetK: 0.22 });
   const matW77DarkG     = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x153545, roughness: 0.07, metalness: 0.16, ...w1PO }), 'w77DarkG',   { floorH: 3.8, bayW: 2.3, envBoost: 1.80, nightLit: 1.15 });
   const matW77Turq      = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1d8aa3, roughness: 0.06, metalness: 0.14, ...w1PO }), 'w77Turq',    { floorH: 3.8, bayW: 2.2, envBoost: 1.85, nightLit: 1.10 });
-  const matCemLawn      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b6e35, roughness: 0.88, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }), 'cemLawn', { scale: 0.60, wetK: 0.24 });
-  const matParadeTurf   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x337039, roughness: 0.84, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }), 'paradeTurf', { scale: 0.55, wetK: 0.22 });
+  const matCemLawn      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b6e35, roughness: 0.88, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'cemLawn', { scale: 0.60, wetK: 0.24 });
+  const matParadeTurf   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x337039, roughness: 0.84, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'paradeTurf', { scale: 0.55, wetK: 0.22 });
   const matWaterBasin   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1896a8, roughness: 0.06, metalness: 0.12 }), 'waterBasin', { floorH: 10.0, bayW: 10.0, envBoost: 1.55, nightLit: 0.12 });
 
   const waSeats = WORLD_ANCHORS ? WORLD_ANCHORS.seats : null;

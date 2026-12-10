@@ -101,7 +101,7 @@ export function initSenayanOuterRing(ctx) {
   const matBrickRed   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9b5241, roughness: 0.76, metalness: 0.02 }), 'sorBrk',  { scale: 0.38, wetK: 0.26 });
   const matBikeGrn    = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0x2b8753, roughness: 0.68, metalness: 0.02,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'sorBke', { scale: 0.44, wetK: 0.22 });
   const matTurf       = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b7135, roughness: 0.88, metalness: 0.01 }), 'sorTrf',  { scale: 0.36, wetK: 0.24 });
   const matHedge      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x225827, roughness: 0.84, metalness: 0.01 }), 'sorHdg',  { scale: 0.50, wetK: 0.24 });

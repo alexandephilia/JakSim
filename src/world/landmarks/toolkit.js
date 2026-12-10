@@ -169,17 +169,17 @@ const _archSolidMergedBase = (() => {
       float _asMetal = clamp((fract(vArchM.w * 0.5) * 2.0 - 0.05) / 0.90, 0.0, 1.0);
       float _asFlood = floor(vArchM.w * 0.5) * 0.01;
       diffuseColor.rgb *= mix(1.0, 0.88 + 0.20 * _asP.b, _asDet) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - 0.09 * _asDrip - 0.08 * _asSplash) * (1.0 - vArchM.y * _asWet);
-      diffuseColor.rgb *= (1.0 + 0.065 * _asBev * (1.0 - uCel));`);
+      diffuseColor.rgb *= (1.0 + 0.025 * _asBev * (1.0 - uCel));`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      { float _asBk = 0.038 * _asDet * smoothstep(0.75, 1.85, uZoom) * (1.0 - uCel * 0.90);
+      { float _asBk = 0.022 * _asDet * smoothstep(0.95, 2.05, uZoom) * (1.0 - uCel * 0.90);
         if (_asBk > 0.002) {
           float _asBH = _asP.r * 0.56 + _asP.g * 0.44;
-          vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.14), vec2(0.14));
-          normal = bumpN(-vViewPosition, normal, _asdB * _asBk * 12.0, faceDirection);
+          vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.10), vec2(0.10));
+          normal = bumpN(-vViewPosition, normal, _asdB * _asBk * 10.0, faceDirection);
         } }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float _farAS = 1.0 - smoothstep(0.35, 1.05, uZoom);
-      float _asDryR = clamp(vArchM.z + (_asP.a - 0.5) * 0.24 * _asDet + _asSplash * 0.08 - _asBev * 0.12, 0.16, 0.96);
+      float _asDryR = clamp(vArchM.z + (_asP.a - 0.5) * 0.20 * _asDet + _asSplash * 0.08 - _asBev * 0.04, 0.18, 0.96);
       float _asRain = uRainOn < 0.005 ? 0.0 : (uWeatherLUTOn > 0.5 ? _asWl.b * 2.0 : rainAt(vWPos.xz));
       roughnessFactor = mix(_asDryR, min(_asDryR, mix(0.28, 0.34, _asRain)), _asWet * 0.72);
       roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.24, 0.36, 1.0 - _asMetal)), _farAS * 0.65);`);
@@ -201,8 +201,9 @@ const _archSolidMergedBase = (() => {
           float _n2 = _ndH * _ndH, _n4 = _n2 * _n2, _ndH9 = _n4 * _n4 * _ndH;
           float _rim = _fresAS * _sunFace * _litS;
           float _sheenAS = _ndH9 * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS;
-          vec3 _keyRimC = mix(uSunCol * 1.62, uSunCol * 1.30 + uSkyHorCol * 0.14, uMoonK);
-          reflectedLight.directSpecular += _keyRimC * (_sheenAS + _rim * (0.16 + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel);
+          vec3 _keyRimC = mix(uSunCol * 1.32, uSunCol * 1.15 + uSkyHorCol * 0.12, uMoonK);
+          vec3 _spAddAS = _keyRimC * (_sheenAS + _rim * (0.12 + 0.14 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel);
+          reflectedLight.directSpecular += _spAddAS / (vec3(1.0) + _spAddAS * 0.45);
         } }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float _darkFlood = max(uNight, uStormDark * 0.85);
@@ -425,6 +426,7 @@ const _uniEmiMergedDS = _clonePlainDS(_uniEmiMergedBase);
 const _uniEmiMergedDSRk = _clonePlainDS(_uniEmiMergedRk);
 const _geoAuditOn = typeof location !== 'undefined' && /[?&]geoAudit=1\b/i.test(location.search);
 if (!ctx._geoAudit) ctx._geoAudit = createGeoAuditSession({ enabled: _geoAuditOn, exclusions: ctx.CUSTOM_STERILE_RECTS || [] });
+if (!ctx._surfaceOwnership) ctx._surfaceOwnership = ctx._geoAudit.surfaceIndex;
 const LMK_DETAIL = [];
 const LMK = { bins: new Map(), lat: [],
   put(mat, g, fid, auditMeta) {
@@ -453,14 +455,30 @@ const LMK = { bins: new Map(), lat: [],
     if (ctx._geoAudit?.enabled) {
       const mKey = mat?.userData?.patchKey || mat?.name || '';
       const origKey = mat?.userData?.origKey || '';
-      const isGroundOrRoofKey = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra|Mark|Apron|Court|Road|Zoss|Deck)/i.test(origKey || mKey);
+      const key = origKey || mKey;
+      const isGroundOrRoofKey = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra|Mark|Apron|Court|Road|Zoss|Deck)/i.test(key);
+      const isSoilKey = /(Soil|Mulch)/i.test(key);
       const inferredRole = auditMeta?.role || (
-        mKey === 'archGlassPBR_shared' || /glass/i.test(origKey || mKey) ? 'glass'
-          : isGroundOrRoofKey ? 'ground'
-            : mKey === 'archSolidPBR_shared' ? 'facade'
-              : 'generic'
+        mKey === 'archGlassPBR_shared' || /glass/i.test(key) ? 'glass'
+          : isSoilKey ? 'soil'
+            : isGroundOrRoofKey ? 'ground'
+              : mKey === 'archSolidPBR_shared' ? 'facade'
+                : 'generic'
       );
-      ctx._geoAudit.record(g, { fid, matKey: origKey || mKey, role: inferredRole, ...(auditMeta || {}) });
+      const po = mat?.polygonOffset ? [mat.polygonOffsetFactor ?? 0, mat.polygonOffsetUnits ?? 0] : null;
+      const modKey = (typeof window !== 'undefined' && window.__modKey) ? window.__modKey : '';
+      ctx._geoAudit.record(g, {
+        fid,
+        matKey: key,
+        role: inferredRole,
+        owner: auditMeta?.owner || modKey || (fid >= 0 ? `fid_${fid}` : 'landmark'),
+        sourceFile: auditMeta?.sourceFile || modKey,
+        polygonOffset: po,
+        transparent: !!mat?.transparent,
+        depthWrite: mat?.depthWrite !== false,
+        depthTest: mat?.depthTest !== false,
+        ...(auditMeta || {}),
+      });
     }
     if (mat === latticeM) { LATTICE.push(g); return; } if (!this.bins.has(mat)) this.bins.set(mat, []); this.bins.get(mat).push(g); },
   putC(mat, g, fid, hex) { g = g.index ? g.toNonIndexed() : g; const col = new THREE.Color(hex), n = g.attributes.position.count, arr = new Uint8Array(n * 3);
@@ -517,7 +535,7 @@ const LMK = { bins: new Map(), lat: [],
               gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
             } else {
               vec4 _mvRk = mvPosition;
-              _mvRk.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvRk.xyz) : vec3(0.0, 0.0, 1.0)) * 0.036;
+              _mvRk.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvRk.xyz) : vec3(0.0, 0.0, 1.0)) * 0.014;
               vec4 _cRk = projectionMatrix * _mvRk;
               gl_Position.z = _cRk.z / _cRk.w * gl_Position.w;
             }
@@ -533,32 +551,40 @@ const LMK = { bins: new Map(), lat: [],
       return rm;
     };
 
-    /* Pre-pass 0 (Build-Time Geometry Cleaner): strip hidden internal touching caps & semantic coplanar duplicates per building fid BEFORE merging (yields per building in flushAsync -> zero multi-second stalls!) */
+    /* Pre-pass 0 (Build-Time Geometry Cleaner): strip hidden internal touching caps, intra-part duplicates & semantic coplanar duplicates across BOTH fid>=0 buildings AND fid<0 streetscape/corridors BEFORE merging! */
     {
       const byFid = new Map();
       for (const [mat, arr] of this.bins) {
         const isTrans = !!mat.transparent;
+        if (isTrans) continue;
         for (let i = 0; i < arr.length; i++) {
           const g = arr[i];
           const fid = g.userData?.fid ?? -1;
-          if (fid >= 0 && !isTrans) {
-            let grp = byFid.get(fid);
-            if (!grp) { grp = []; byFid.set(fid, grp); }
-            grp.push({ geo: g, roleRank: g.userData?._semRole ?? 3, fid, isTransparent: false });
+          let gKey;
+          if (fid >= 0) {
+            gKey = `f_${fid}`;
+          } else {
+            if (!g.boundingBox) g.computeBoundingBox();
+            const bb = g.boundingBox;
+            if (!bb || bb.isEmpty()) continue;
+            gKey = `c_${Math.floor(((bb.min.x + bb.max.x) * 0.5) / 32)},${Math.floor(((bb.min.z + bb.max.z) * 0.5) / 32)}`;
           }
+          let grp = byFid.get(gKey);
+          if (!grp) { grp = []; byFid.set(gKey, grp); }
+          grp.push({ geo: g, roleRank: g.userData?._semRole ?? 3, fid, isTransparent: false });
         }
       }
       let totalTrisRemoved = 0;
       for (const grp of byFid.values()) {
-        if (grp.length < 2) continue;
         if (allowYield) yield;
         const dSt = cleanCoplanarAndInternalFaces(grp);
         totalTrisRemoved += dSt.trisRemoved;
         if (typeof window !== 'undefined') {
-          const acc = window.__lmkDedupStats || (window.__lmkDedupStats = { buildings: 0, internalCulled: 0, coplanarCulled: 0, trisRemoved: 0 });
+          const acc = window.__lmkDedupStats || (window.__lmkDedupStats = { buildings: 0, internalCulled: 0, coplanarCulled: 0, selfDupCulled: 0, trisRemoved: 0 });
           acc.buildings += dSt.buildings;
           acc.internalCulled += dSt.internalCulled;
           acc.coplanarCulled += dSt.coplanarCulled;
+          acc.selfDupCulled = (acc.selfDupCulled || 0) + (dSt.selfDupCulled || 0);
           acc.trisRemoved += dSt.trisRemoved;
         }
       }
@@ -642,8 +668,9 @@ const LMK = { bins: new Map(), lat: [],
       if (minXZ < 0.95 && dy < 0.95 && maxXZ >= 1.25) {
         return { w: Math.min(minXZ, dy), isRingBand: false, isMicro: false, isWaffle: false };
       }
-      /* 3) Closed-ring horizontal facade band (APL 0.24m, Central Park 0.55m, Borobudur 1.05m, Mediterania 1.45m, Tomang/Cideng) */
-      if (minXZ >= 2.5 && dy <= 1.50 && bb.min.y >= 2.8) {
+      /* 3) Closed-ring horizontal facade band (APL 0.24m, Central Park 0.55m, Borobudur 1.05m, Mediterania 1.45m, Tomang/Cideng).
+            Require minXZ >= 6.0m so rooftop planter rims/soil caps (2.4..3.6m) are NEVER misclassified as rangka bands! */
+      if (minXZ >= 6.0 && dy <= 1.50 && bb.min.y >= 2.8) {
         if ((skInfo && skInfo.cnt >= 3 && bb.max.y < skInfo.maxTopY - 0.35) || (dy <= 0.36 && bb.min.y >= 6.0 && skInfo && bb.max.y < skInfo.maxTopY - 0.5)) {
           return { w: dy, isRingBand: true, isMicro: false, isWaffle: false };
         }
@@ -792,7 +819,7 @@ const LMK = { bins: new Map(), lat: [],
       const mKey = mat.userData?.patchKey || '';
       const origKey = mat.userData?.origKey || '';
       const hasCustomGroundPO = !!(mat.polygonOffset && (mat.polygonOffsetUnits < -2.5 || mat.polygonOffsetFactor < -0.5));
-      const isExcludedMat = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra|Mark|Zoss|Court|Apron)/i.test(origKey || mKey)
+      const isExcludedMat = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra|Mark|Zoss|Court|Apron|Soil|Mulch|Trav|Sand|Gravel|Granite|Planter|Curb|Deck|Plinth|Step)/i.test(origKey || mKey)
         || hasCustomGroundPO || mat === tileM || mat === roofLM || mat === monasPlazaMat;
       const canRangka = !!mat.isMeshStandardMaterial && !mat.transparent && !isExcludedMat;
       const baseNoMapCore = !sampledUVMask(mat) && !mat.transparent && !mat.alphaTest && !mat.flatShading;
@@ -837,8 +864,10 @@ const LMK = { bins: new Map(), lat: [],
         const dx = bb.max.x - bb.min.x, dy = bb.max.y - bb.min.y, dz = bb.max.z - bb.min.z;
         const s0 = Math.min(dx, dy, dz), s2 = Math.max(dx, dy, dz), s1 = dx + dy + dz - s0 - s2;
         const keepMacro = !!g.userData?.keepMacro;
-        // Automatically route rooftop furniture, benches, planters, bollards, AC racks, and thin railings into overview-culled LMK_DETAIL!
-        const isMicro = !keepMacro && (
+        // Automatically route rooftop furniture, benches, bollards, AC racks, and thin railings into overview-culled LMK_DETAIL.
+        // Never promote wide flat horizontal slabs/planter caps (dx/dz >= 1.1m && dy <= 0.30m) into asymmetric rangka view-bias!
+        const isFlatHorizCap = dy <= 0.30 && Math.min(dx, dz) >= 1.10;
+        const isMicro = !keepMacro && !isFlatHorizCap && (
           (s2 < 2.25 && dy < 2.05 && s0 < 1.25) ||
           (s1 < 0.28 && s2 < 5.5 && dy < 3.8)
         );

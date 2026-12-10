@@ -242,8 +242,8 @@ const sscsPass = CFG.fastMobile ? {
       bool doGtao = (uGtaoInt > 0.002 && rW > 0.01);
       float sunActive = 1.0 - smoothstep(0.08, 0.46, uMoonK);
       float dayK = uSscsOn > 0.5 ? (1.0 - smoothstep(0.45, 0.85, uNight)) * sunActive * (1.0 - max(uWet * 0.65, uOvercast * 0.82)) : 0.0;
-      float cavZ = smoothstep(1.15, 2.05, uZoomG);
-      /* Cavity is strictly zoom-gated (NOT pointer-uFocus gated) -> zero horizontal brightness sweep chasing the cursor! */
+      float cavZ = smoothstep(1.55, 2.55, uZoomG);
+      /* Cavity is strictly close-up zoom-gated (NOT pointer-uFocus gated) -> zero white ridge outlines! */
       bool doCav = (uSscsOn > 0.5 && rW > 0.01 && cavZ > 0.005 && uAmt > 0.01);
       if (!doGtao && !doCav && dayK < 0.02) { gl_FragColor = base; return; }
       vec3 P0 = viewPos(vUv, z0);
@@ -307,8 +307,9 @@ const sscsPass = CFG.fastMobile ? {
         float cvx = clamp(-lapN * 0.9, 0.0, 1.0) * silK, ccv = clamp(lapN * 0.9, 0.0, 1.0) * silK;
         float dayG = (1.0 - smoothstep(0.35, 0.85, uNight)) * sunActive;
         float sunF = mix(0.35, 1.0, clamp(dot(N, uSunView), 0.0, 1.0)) * dayG + 0.30 * (1.0 - dayG);
-        float cavPx = smoothstep(0.72, 0.24, pxM);
-        col *= 1.0 + (0.16 * cvx * sunF - 0.12 * ccv) * cavZ * cavPx * rW * uAmt;
+        float cavPx = smoothstep(0.46, 0.18, pxM);
+        /* Restrained architectural crease depth only (no bright white convex outline halos!) */
+        col *= 1.0 + (0.025 * cvx * sunF - 0.055 * ccv) * cavZ * cavPx * rW * uAmt;
       }
       /* Early-out 4-step contact shadow march when zoomed out (pxM >= 0.78) or already shadowed -> nol double-darkening overlap bayangan! */
       if (dayK >= 0.02 && pxM < 0.78) {
@@ -2769,9 +2770,14 @@ class TAAPass extends Pass {
             float zD = texture2D(tDepth, vUv - vec2(0.0, uTx.y)).r;
             float zU = texture2D(tDepth, vUv + vec2(0.0, uTx.y)).r;
             float zBest = uRevZ > 0.5 ? max(zC, max(max(zL, zR), max(zD, zU))) : min(zC, min(min(zL, zR), min(zD, zU)));
+            /* Sky / infinite far-plane guard: prevent Reverse-Z w≈0 division NaN/wild UV jumps during Perspective orbit! */
+            bool isSkyDepth = uRevZ > 0.5 ? (zBest <= 0.00005) : (zBest >= 0.99995);
+            if (isSkyDepth) { gl_FragColor = vec4(invTm(fromY(cc)), 1.0); return; }
             zN = mix(zBest * 2.0 - 1.0, zBest, uRevZ);
           }
-          vec4 p = uRe * vec4(vUv * 2.0 - 1.0, zN, 1.0); vec2 pu = p.xy / p.w * 0.5 + 0.5;
+          vec4 p = uRe * vec4(vUv * 2.0 - 1.0, zN, 1.0);
+          if (abs(p.w) < 1e-6) { gl_FragColor = vec4(invTm(fromY(cc)), 1.0); return; }
+          vec2 pu = p.xy / p.w * 0.5 + 0.5;
           if (uValid < 0.5 || pu.x < 0.0 || pu.y < 0.0 || pu.x > 1.0 || pu.y > 1.0) { gl_FragColor = vec4(invTm(fromY(cc)), 1.0); return; }
           float mv = length((pu - vUv) / uTx);
           /* Pure camera zoom is a smooth affine scale, NOT parallax disocclusion: keep variance box relaxed & prefilter 1spp target! */
@@ -2780,11 +2786,13 @@ class TAAPass extends Pass {
           vec3 mu = m1 / 9.0, sg = sqrt(max(m2 / 9.0 - mu * mu, 0.0)), lo = max(mn, mu - sg * gamma), hi = min(mx, mu + sg * gamma);
           vec3 h = toY(hist(pu)), cen = 0.5 * (hi + lo), ext = max(0.5 * (hi - lo), vec3(1e-4)), dv = (h - cen) / ext, ad = abs(dv);
           float ma = max(ad.x, max(ad.y, ad.z)); if (ma > 1.0) h = cen + (h - cen) / ma; /* clip ke AABB varians, bukan clamp per kanal: tanpa geser warna */
-          float aMax = mix(0.24, 0.18, uZoomVel);
-          float a = clamp(uA + disoccMv * 0.008, uA, aMax);
+          /* Guarantee valid GLSL clamp() bounds (minVal <= maxVal) even when uA rises to 0.45..0.55 during orbit/LOD/proj transitions! */
+          float aLo = clamp(uA, 0.04, 0.85);
+          float aHi = max(aLo, mix(0.28, 0.20, uZoomVel));
+          float a = clamp(aLo + disoccMv * 0.012, aLo, aHi);
           vec3 curTgt = mix(cc, cSoft, clamp(uZoomVel * 0.18 + smoothstep(0.35, 2.5, mv) * 0.16, 0.0, 0.36));
           gl_FragColor = vec4(invTm(fromY(mix(h, curTgt, a))), 1.0); }` });
-    this.out = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tRes: { value: null }, uTx: { value: new THREE.Vector2() }, uK: { value: 0.26 } },
+    this.out = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tRes: { value: null }, uTx: { value: new THREE.Vector2() }, uK: { value: 0.0 } },
       vertexShader: TAA_V, fragmentShader: `uniform sampler2D tRes; uniform vec2 uTx; uniform float uK; varying vec2 vUv;
         void main(){
           vec3 c = texture2D(tRes, vUv).rgb;
@@ -3209,14 +3217,13 @@ const GRADE = new ShaderPass({
       color = max(color, vec3(1e-10));
       color = clamp((log2(color) + 12.47393) / 16.50000, 0.0, 1.0);
       color = agxContrast(color);
-      /* AgX look REAL: kontras berpivot di mid-grey 18% (encoded 0.50) -> highlight kena matahari NAIK, bayangan turun, midtone diam
-         (pow 1.20 lama menggelapkan midtone ~26% linear = sinar matahari terasa mati). Saturasi berbobot luminance:
-         bayangan 0.86 (bersih, tidak biru pekat/keruh) -> midtone ~1.03 -> area kena matahari 1.20 (vivid). Mode Cel tetap pakai look lama. */
+      /* Creamy Soft Cinematic AgX look (Realism): respects native Rec.2020 AgX S-curve & highlight roll-off
+         without stacking harsh secondary contrast or oversaturation. Mode Cel retains its stylized curve. */
       vec3 cOld = pow(max(color, vec3(0.0)), vec3(1.20));
       cOld = mix(vec3(dot(cOld, vec3(0.2126, 0.7152, 0.0722))), cOld, 1.20);
-      vec3 cNew = 0.50 + (color - 0.50) * mix(1.04, 1.12, smoothstep(0.42, 1.25, uZoomG));
+      vec3 cNew = 0.50 + (color - 0.50) * mix(1.03, 1.06, smoothstep(0.50, 1.65, uZoomG));
       float lN = dot(cNew, vec3(0.2126, 0.7152, 0.0722));
-      cNew = max(mix(vec3(lN), cNew, mix(0.86, mix(1.10, 1.20, smoothstep(0.42, 1.25, uZoomG)), smoothstep(0.22, 0.62, lN))), vec3(0.0));
+      cNew = max(mix(vec3(lN), cNew, mix(0.92, 1.10, smoothstep(0.24, 0.70, lN))), vec3(0.0));
       color = mix(cNew, cOld, uCel);
       color = AgXOutsetMatrix * color;
       color = pow(max(vec3(0.0), color), vec3(2.2));
@@ -3249,12 +3256,10 @@ const GRADE = new ShaderPass({
       if (_badF(hdr0.r) || _badF(hdr0.g) || _badF(hdr0.b)) hdr0 = vec3(0.0);
       hdr0 = clamp(hdr0, 0.0, 48.0);
       if (heatK > 0.02) hdr0 += vec3(0.016, 0.012, 0.004) * heatK * hotM;
-      /* [FUSED LUMA-EDGE AA (FXAA-LITE) + SUB-PIXEL LOW-PASS AA + CLOSE-UP ONLY CLARITY]
-         Combines directional luma-edge smoothing with true FXAA 3.11 sub-pixel aliasing low-pass blending
-         so overview zoom-out buildings, roofs, and shadows render silky-soft without crunchy pixel static,
-         while close-up architecture retains crispness (0 extra FBO/pass!). */
-      float focusK = (1.0 - smoothstep(uBand, uBand + 0.22, abs(vUv.y - uFocus))) * rW;
-      {
+      /* [FUSED LUMA-EDGE AA (FXAA-LITE) + SUB-PIXEL LOW-PASS AA — ZERO REDUNDANT CAS SHARPENING]
+         Combines directional luma-edge smoothing with FXAA 3.11 sub-pixel aliasing low-pass blending
+         (0 extra FBO/pass, zero CAS edge-halo bug when TAA is active with uFxaaOn=0!). */
+      if (uFxaaOn > 0.5 && rW > 0.01) {
         vec3 sN = max(texture2D(tDiffuse, sUv0 + vec2(0.0, px.y)).rgb, vec3(0.0));
         vec3 sS = max(texture2D(tDiffuse, sUv0 - vec2(0.0, px.y)).rgb, vec3(0.0));
         vec3 sE = max(texture2D(tDiffuse, sUv0 + vec2(px.x, 0.0)).rgb, vec3(0.0));
@@ -3269,8 +3274,7 @@ const GRADE = new ShaderPass({
         float lMin = min(l0p, min(min(lNp, lSp), min(lEp, lWp)));
         float lMax = max(l0p, max(max(lNp, lSp), max(lEp, lWp)));
         float lRange = lMax - lMin;
-        float edgeK = 0.0;
-        if (uFxaaOn > 0.5 && lRange >= max(0.022, lMax * 0.085) && rW > 0.01) {
+        if (lRange >= max(0.020, lMax * 0.080)) {
           vec3 sNW = max(texture2D(tDiffuse, sUv0 + vec2(-px.x,  px.y)).rgb, vec3(0.0));
           vec3 sNE = max(texture2D(tDiffuse, sUv0 + vec2( px.x,  px.y)).rgb, vec3(0.0));
           vec3 sSW = max(texture2D(tDiffuse, sUv0 + vec2(-px.x, -px.y)).rgb, vec3(0.0));
@@ -3296,24 +3300,17 @@ const GRADE = new ShaderPass({
           );
           float lB = lum(rgbB); lB = sqrt(lB / (1.0 + lB));
           vec3 aaRgb = (lB < lMin || lB > lMax) ? rgbA : rgbB;
-          /* FXAA 3.11 sub-pixel aliasing low-pass blend: tames 1-pixel overview roof/facade static without blurring close-ups! */
+          /* FXAA 3.11 sub-pixel aliasing low-pass blend: soft clean silhouettes without blurring interior detail! */
           float lAvg = (2.0 * (lNp + lSp + lEp + lWp) + (lNW + lNE + lSW + lSE)) * (1.0 / 12.0);
           vec3 rgbAvg = (2.0 * (sN + sS + sE + sW) + (sNW + sNE + sSW + sSE)) * (1.0 / 12.0);
           float subpixRaw = clamp(abs(lAvg - l0p) / max(lRange, 1e-4), 0.0, 1.0);
           float subpixS = smoothstep(0.0, 1.0, subpixRaw);
-          float subpixCap = mix(0.60, 0.14, smoothstep(0.42, 1.45, uZoomG));
+          float subpixCap = mix(0.62, 0.20, smoothstep(0.42, 1.65, uZoomG));
           float subpixK = subpixS * subpixS * subpixCap;
-          vec3 filtRgb = mix(aaRgb, rgbAvg, subpixK * 0.65);
-          float aaStrength = mix(0.88, 0.54, smoothstep(0.55, 1.85, uZoomG));
-          edgeK = smoothstep(0.022, 0.11, lRange);
+          vec3 filtRgb = mix(aaRgb, rgbAvg, subpixK * 0.60);
+          float aaStrength = mix(0.90, 0.58, smoothstep(0.55, 1.95, uZoomG));
+          float edgeK = smoothstep(0.020, 0.105, lRange);
           hdr0 = mix(hdr0, filtRgb, clamp(max(aaStrength * edgeK, subpixK), 0.0, 0.92));
-        }
-        /* Gate gentle CAS clarity strictly to close-up flat interior surfaces (ZERO sharpening at overview/mid-zoom!) */
-        if (focusK > 0.01 && uZoomG > 1.35 && edgeK < 0.18) {
-          vec3 mn = min(hdr0, min(min(sN, sS), min(sE, sW))), mx = max(hdr0, max(max(sN, sS), max(sE, sW)));
-          float casK = mix(0.0, 0.15, smoothstep(1.35, 2.35, uZoomG)) * (1.0 - edgeK * 5.0);
-          vec3 shp = clamp(hdr0 + (hdr0 - (sN + sS + sE + sW) * 0.25) * casK, mn, mx);
-          hdr0 = mix(hdr0, shp, focusK);
         }
       }
       /* [2-STAGE LINEAR HDR OPTICAL BOKEH COMPOSITE] Full-res 4-tap soften bridges 0.25..4.5px seamlessly into half-res Vogel optical bokeh! */
@@ -3408,26 +3405,11 @@ const GRADE = new ShaderPass({
       float mornG  = smoothstep(5.2, 7.2, uHour) * (1.0 - smoothstep(8.8, 10.6, uHour)) * dayG;
       float eveG   = smoothstep(15.2, 17.0, uHour) * (1.0 - smoothstep(18.1, 19.2, uHour)) * dayG;
       float noonG  = max(0.0, dayG - mornG - eveG);
-      { float lH = lum(hdrReal), knee = mix(mix(7.4, 5.2, uWarm), 8.2, uNight);
-        if (lH > knee) { float x = lH - knee; hdrReal *= (knee + x / (1.0 + x / (knee * 1.8))) / lH; } }
+      /* Soft Filmic Highlight Knee Roll-off BEFORE AgX (preserves luminous sunlit walls & creamy specular shoulders!) */
+      { float lH = lum(hdrReal), knee = mix(mix(6.2, 4.8, uWarm), 7.2, uNight);
+        if (lH > knee) { float x = lH - knee; hdrReal *= (knee + x / (1.0 + x / (knee * 1.65))) / lH; } }
       if (rW > 0.01) {
-        /* [AESTHETIC C] 4-TAP L1-CACHE CLARITY (tactile maquette edge crispness in focus band, suppressed on fused clouds & bokeh -> zero cloud halos!) */
-        float l0 = max(lum(hdrReal), 1e-5);
-        float farC = 1.0 - smoothstep(0.30, 1.35, uZoomG);
-        vec2 cr = px * (3.4 * (uRes.y / 1080.0) * (1.0 + 0.45 * farC));
-        float lb = (
-          log2(max(lum(texture2D(tDiffuse, clamp(vUv + vec2( cr.x,  cr.y), vec2(0.001), vec2(0.999))).rgb) * uExp, 1e-5)) +
-          log2(max(lum(texture2D(tDiffuse, clamp(vUv + vec2(-cr.x,  cr.y), vec2(0.001), vec2(0.999))).rgb) * uExp, 1e-5)) +
-          log2(max(lum(texture2D(tDiffuse, clamp(vUv + vec2( cr.x, -cr.y), vec2(0.001), vec2(0.999))).rgb) * uExp, 1e-5)) +
-          log2(max(lum(texture2D(tDiffuse, clamp(vUv + vec2(-cr.x, -cr.y), vec2(0.001), vec2(0.999))).rgb) * uExp, 1e-5))
-        ) * 0.25;
-        float clarK = (0.095 + 0.032 * dayG) * (1.0 - 0.48 * farC) * rW * (1.0 - uWet * 0.4) * (1.0 - bMix * 0.85) * (1.0 - _fuseClA * 0.92) * (1.0 - smoothstep(0.55, 1.45, l0) * 0.70);
-        hdrReal *= clamp(exp2((log2(l0) - lb) * clarK), 0.91, 1.11); /* simetris menjaga exposure konstan saat pita tilt-shift bergeser */
-        if (farC > 0.005) {
-          float lc = max(lum(hdrReal), 1e-5), gk = 0.03 * farC * dayG * rW * (1.0 - uWet * 0.5);
-          hdrReal *= clamp(pow(lc / 0.26, gk), 0.90, 1.14);
-        }
-        /* [AESTHETIC D] 4-PHASE DIURNAL MAQUETTE SPLIT TONING (Pagi peach/mist-blue, Siang high-CRI/sky-shadow, Sore amber/violet, Malam controlled nocturne) */
+        /* [AESTHETIC D] 4-PHASE DIURNAL MAQUETTE SPLIT TONING (clean linear grading; zero 4-tap clarity halos or overview pow contrast!) */
         float key = smoothstep(-5.0, 0.8, log2(max(lum(hdrReal), 1e-5)));
         vec3 sunH = hueOf(max(uSunCol, vec3(1e-4))), skyH = hueOf(max(uAmbCol, vec3(1e-4)));
         vec3 phSh = mornG * vec3(0.945, 0.985, 1.045) + noonG * vec3(0.940, 0.975, 1.045) + eveG * vec3(0.920, 0.930, 1.075) + nightG * vec3(0.915, 0.945, 1.060);
@@ -3456,27 +3438,26 @@ const GRADE = new ShaderPass({
         cAn = cAn * 0.96 + mix(vec3(0.012, 0.008, 0.020), vec3(0.010, 0.009, 0.022), uNight) * (1.0 - lA);
         disp = mix(disp, clamp(cAn, 0.0, 1.0), uCel * uAmt);
       }
-      /* [AESTHETIC E] S-curve halus setelah AgX (pivot l=0.5 -> kontras lebih nendang tanpa menggelapkan midtone) */
-      { float lD = lum(disp); float lS = mix(lD, lD * lD * (3.0 - 2.0 * lD), 0.135 * rW * uAmt); disp *= lS / max(lD, 1e-4); }
+      /* [SOFT CINEMATIC FINISH] Pure AgX tonal roll-off (no post-AgX S-curve or highlight undo!),
+         gentle canyon shadow lift & restrained vibrance for creamy architectural semi-realism. */
       if (rW > 0.01) {
-        float lD = lum(disp), lH0 = max(lum(hdrIn), 1e-4);
-        vec3 ref = clamp(hdrIn * (lD / lH0), 0.0, 1.0);
-        disp = mix(disp, ref, smoothstep(0.38, 0.90, lD) * 0.24 * rW * uAmt * (1.0 - uNight * 0.68));
+        float lD = lum(disp);
+        float shLift = (1.0 - lD) * (1.0 - lD) * 0.006 * (1.0 - uNight * 0.75) * rW * uAmt;
+        disp = clamp(disp + vec3(shLift * 0.92, shLift * 0.98, shLift * 1.06), 0.0, 1.0);
         float mxC = max(disp.r, max(disp.g, disp.b)), mnC = min(disp.r, min(disp.g, disp.b)), satD = (mxC - mnC) / max(mxC, 1e-4);
-        float vib = 0.24 * rW * uAmt * (1.0 - satD) * (1.0 - uNight * 0.42) * (1.0 - uWet * 0.22);
+        float vib = 0.08 * rW * uAmt * (1.0 - satD) * (1.0 - uNight * 0.42) * (1.0 - uWet * 0.22);
         disp = clamp(mix(vec3(lum(disp)), disp, 1.0 + vib), 0.0, 1.0);
       }
-      /* [SR] HIGH-CRI ARCHITECTURAL FINISH ringan */
+      /* [SR] Subtle architectural neutral finish */
       if (rW > 0.01 && uStyl > 0.01) {
         float kS = rW * uAmt * uStyl * (1.0 - uNight * 0.65), lD = lum(disp);
-        vec3 tone = mix(vec3(0.97, 1.00, 1.03), vec3(1.0, 1.0, 1.0), smoothstep(0.10, 0.52, lD));
-        disp = clamp(disp * mix(vec3(1.0), tone, 0.30 * kS), 0.0, 1.0);
+        vec3 tone = mix(vec3(0.98, 1.00, 1.02), vec3(1.0, 1.0, 1.0), smoothstep(0.10, 0.52, lD));
+        disp = clamp(disp * mix(vec3(1.0), tone, 0.24 * kS), 0.0, 1.0);
       }
-      /* [FINAL OPTICS] Top scrim darkening + subtle radial vignette + integer-pixel film grain + anti-banding dither (fused into GRADE!) */
+      /* [FINAL OPTICS] Top scrim darkening + gentle vignette + clean temporal 1-LSB anti-banding dither (ZERO static screen grit!) */
       disp *= 1.0 - 0.48 * scTilt * scTilt;
       { vec2 qV = vUv - 0.5;
-        disp *= 1.0 - 0.18 * smoothstep(0.36, 0.86, length(qV * vec2(uRes.x / max(uRes.y, 1.0), 1.0) * 0.9));
-        disp *= 1.0 + 0.028 * (_gH(floor(gl_FragCoord.xy)) - 0.5); }
+        disp *= 1.0 - 0.14 * smoothstep(0.38, 0.88, length(qV * vec2(uRes.x / max(uRes.y, 1.0), 1.0) * 0.9)); }
       { vec2 fc = gl_FragCoord.xy + fract(uTime * 7.31) * vec2(113.0, 71.0);
         float n1 = ign(fc), n2 = ign(fc + vec2(37.0, 17.0));
         disp += (n1 + n2 - 1.0) * (1.0 / 255.0); }

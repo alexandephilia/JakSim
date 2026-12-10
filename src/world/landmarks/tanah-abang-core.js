@@ -93,11 +93,11 @@ export function initTanahAbangCore(ctx, shared) {
   const matTaLedBlk   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x11151d, roughness: 0.18, metalness: 0.36 }), 'taCoreLedB',  { scale: 0.36, wetK: 0.12 });
   const matTaBikeGrn  = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0x1e8f4e, roughness: 0.68, metalness: 0.02,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'taCoreBike', { scale: 0.45, wetK: 0.20 });
   const matTaMarkWht  = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xf0efe8, roughness: 0.58, metalness: 0.02,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'taCoreMrkW', { scale: 0.45, wetK: 0.16 });
   const matTaBajajBlu = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1c64b0, roughness: 0.36, metalness: 0.32 }), 'taCoreBajaj', { scale: 0.40, wetK: 0.16 });
   const matTaMikroBlu = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x52a8d8, roughness: 0.38, metalness: 0.24 }), 'taCoreMikro', { scale: 0.40, wetK: 0.16 });

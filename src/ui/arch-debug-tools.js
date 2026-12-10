@@ -1,18 +1,23 @@
 import * as THREE from 'three';
-import { runGeoAudit } from '../world/arch/geo-audit.js';
+import { runGeoAudit, auditSceneGeometry } from '../world/arch/geo-audit.js';
 
 function disposeAuditOverlay(ctx) {
   const grp = ctx.state._archAuditGroup;
-  if (!grp) return;
-  ctx.scene.remove(grp);
-  grp.traverse(o => {
-    if (o.geometry) o.geometry.dispose();
-    if (o.material) {
-      if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
-      else o.material.dispose();
-    }
-  });
-  ctx.state._archAuditGroup = null;
+  if (grp) {
+    ctx.scene.remove(grp);
+    grp.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
+        else o.material.dispose();
+      }
+    });
+    ctx.state._archAuditGroup = null;
+  }
+  if (typeof document !== 'undefined') {
+    const panel = document.getElementById('jaksim-geo-conflict-inspector');
+    if (panel) panel.remove();
+  }
 }
 
 function makeWorldPosDebugMat(opts, fragBody, cacheKey) {
@@ -34,28 +39,132 @@ function makeWorldPosDebugMat(opts, fragBody, cacheKey) {
   return mat;
 }
 
-export function runArchGeoAudit(ctx, bounds = null) {
-  if (!ctx._geoAudit) return { ok: true, enabled: false, partCount: 0, defectCount: 0, byCode: {}, defects: [] };
-  const res = runGeoAudit(ctx._geoAudit, { bounds, exclusions: ctx.CUSTOM_STERILE_RECTS || [] });
+function _serializeDefect(d, idx) {
   return {
-    ok: res.ok,
-    enabled: ctx._geoAudit.enabled,
-    partCount: res.partCount,
-    defectCount: res.defectCount,
-    byCode: res.byCode,
-    defects: res.defects.map(d => ({
-      code: d.code,
-      severity: d.severity,
-      partId: d.partId,
-      otherPartId: d.otherPartId || null,
-      fid: d.fid,
-      role: d.role,
-      pos: d.pos,
-      metric: d.metric || null,
-      message: d.message,
-      box: d.box ? [d.box.min.x, d.box.min.y, d.box.min.z, d.box.max.x, d.box.max.y, d.box.max.z] : null,
-    })),
+    index: idx,
+    code: d.code,
+    severity: d.severity,
+    partId: d.partId,
+    otherPartId: d.otherPartId || null,
+    fid: d.fid ?? -1,
+    featureId: d.featureId || (d.fid >= 0 ? `fid_${d.fid}` : d.partId),
+    surfaceId: d.surfaceId || d.partId,
+    otherSurfaceId: d.otherSurfaceId || d.otherPartId || null,
+    domain: d.domain || null,
+    otherDomain: d.otherDomain || null,
+    owner: d.owner || '',
+    otherOwner: d.otherOwner || '',
+    matKey: d.matKey || '',
+    otherMatKey: d.otherMatKey || '',
+    sourceFile: d.sourceFile || '',
+    otherSourceFile: d.otherSourceFile || '',
+    role: d.role,
+    pos: d.pos,
+    metric: d.metric || null,
+    message: d.message,
+    box: d.box instanceof THREE.Box3
+      ? [d.box.min.x, d.box.min.y, d.box.min.z, d.box.max.x, d.box.max.y, d.box.max.z]
+      : (Array.isArray(d.box) ? d.box : null),
   };
+}
+
+export function runArchGeoAudit(ctx, bounds = null, opts = {}) {
+  const preRes = ctx._geoAudit
+    ? runGeoAudit(ctx._geoAudit, { bounds, exclusions: ctx.CUSTOM_STERILE_RECTS || [], ...opts })
+    : { ok: true, partCount: 0, defectCount: 0, byCode: {}, defects: [] };
+  const sceneRes = opts.includeScene
+    ? auditSceneGeometry(ctx.scene, { bounds, ...opts })
+    : null;
+  const rawDefects = sceneRes ? [...preRes.defects, ...sceneRes.defects] : preRes.defects;
+  const byCode = {};
+  for (const d of rawDefects) byCode[d.code] = (byCode[d.code] || 0) + 1;
+  const defects = rawDefects.map(_serializeDefect);
+  const report = {
+    ok: defects.length === 0,
+    enabled: !!ctx._geoAudit?.enabled,
+    partCount: preRes.partCount,
+    sceneMeshCount: sceneRes?.meshCount ?? 0,
+    surfaceClaims: ctx._surfaceOwnership?.claims?.length ?? 0,
+    defectCount: defects.length,
+    byCode,
+    defects,
+  };
+  ctx.state._lastGeoConflictReport = report;
+  return report;
+}
+
+function _mountConflictInspectorPanel(ctx, report) {
+  if (typeof document === 'undefined') return;
+  const existing = document.getElementById('jaksim-geo-conflict-inspector');
+  if (existing) existing.remove();
+  const el = document.createElement('div');
+  el.id = 'jaksim-geo-conflict-inspector';
+  Object.assign(el.style, {
+    position: 'fixed', top: '68px', right: '14px', width: '360px', maxHeight: '62vh',
+    overflowY: 'auto', zIndex: '9999', background: 'rgba(15,18,22,0.92)', color: '#e8edf2',
+    borderRadius: '10px', padding: '12px', fontFamily: 'system-ui, sans-serif', fontSize: '12px',
+    lineHeight: '1.4', boxShadow: '0 8px 28px rgba(0,0,0,0.45)',
+  });
+  const header = document.createElement('div');
+  header.style.fontWeight = '700';
+  header.style.marginBottom = '8px';
+  header.textContent = `Geometry Conflict Inspector (${report.defectCount} conflicts | ${report.partCount} parts | ${report.surfaceClaims} claims)`;
+  el.appendChild(header);
+
+  const summary = document.createElement('div');
+  summary.style.marginBottom = '8px';
+  summary.style.color = '#9fb0c2';
+  summary.textContent = Object.entries(report.byCode).map(([k, v]) => `${k}: ${v}`).join(' · ') || '0 conflicts detected';
+  el.appendChild(summary);
+
+  const PRIORITY = {
+    BANNED_SLOPE_POLYGON_OFFSET: 0, BANNED_DEPTH_TEST_DISABLED: 0, UNCONTRACTED_COPLANAR_EXEMPTION: 0,
+    COPLANAR_ZFIGHT: 1, DUPLICATE_COPLANAR_FACE: 1, NEAR_COPLANAR_DEPTH_RISK: 2,
+    CROSS_SYSTEM_SURFACE_OVERLAP: 2, INSUFFICIENT_GLASS_RECESS: 3,
+  };
+  const sortedDefects = report.defects.slice().sort((a, b) => (PRIORITY[a.code] ?? 9) - (PRIORITY[b.code] ?? 9));
+  const shown = sortedDefects.slice(0, 40);
+  for (const d of shown) {
+    const row = document.createElement('div');
+    Object.assign(row.style, {
+      padding: '6px 8px', marginBottom: '6px', background: 'rgba(255,255,255,0.05)',
+      borderRadius: '6px', cursor: 'pointer',
+    });
+    const posStr = Array.isArray(d.pos) ? d.pos.map(v => Number(v).toFixed(1)).join(', ') : 'n/a';
+    const mStr = d.metric
+      ? Object.entries(d.metric).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k}=${v}`).slice(0, 3).join(', ')
+      : '';
+    row.innerHTML = `<div style="font-weight:700;color:#ff80d5">[#${d.index}] ${d.code}</div>`
+      + `<div>pos=(${posStr}) · fid=${d.fid} · feat=${d.featureId}</div>`
+      + `<div style="color:#a9bacb">owner=${d.owner || 'world'}${d.otherOwner ? ' vs ' + d.otherOwner : ''}</div>`
+      + `<div style="color:#a9bacb">mat=${d.matKey || '-'}${d.otherMatKey ? ' vs ' + d.otherMatKey : ''}${d.sourceFile ? ' · src=' + d.sourceFile : ''}</div>`
+      + (mStr ? `<div style="color:#ffd479">${mStr}</div>` : '');
+    row.addEventListener('click', () => jumpToGeoConflict(ctx, d.index));
+    el.appendChild(row);
+  }
+  document.body.appendChild(el);
+}
+
+export function inspectGeoConflicts(ctx, opts = {}) {
+  const report = runArchGeoAudit(ctx, opts.bounds || null, { includeScene: opts.includeScene ?? true, ...opts });
+  if (opts.overlay !== false) {
+    setArchDebugMode(ctx, 'audit', { ...opts, report });
+  }
+  if (opts.hud !== false) {
+    _mountConflictInspectorPanel(ctx, report);
+  }
+  return report;
+}
+
+export function jumpToGeoConflict(ctx, idx = 0) {
+  const report = ctx.state._lastGeoConflictReport;
+  const d = report?.defects?.[idx];
+  if (!d || !Array.isArray(d.pos)) return null;
+  if (typeof window !== 'undefined' && typeof window.__jaksimJump === 'function') {
+    window.__jaksimJump(d.pos[0], d.pos[2], 5.5, -0.68, 0, null);
+  }
+  ctx.state.needRender = true;
+  return d;
 }
 
 export function setArchDebugMode(ctx, mode = 'lit', opts = null) {
@@ -177,7 +286,10 @@ export function setArchDebugMode(ctx, mode = 'lit', opts = null) {
     grp.name = 'ArchGeoAuditOverlay';
     grp.renderOrder = 9990;
     const colorOf = (code) => {
-      if (code === 'COPLANAR_ZFIGHT' || code === 'INSUFFICIENT_GLASS_RECESS') return 0xff00ff;
+      if (code === 'COPLANAR_ZFIGHT' || code === 'DUPLICATE_COPLANAR_FACE' || code === 'INSUFFICIENT_GLASS_RECESS') return 0xff00ff;
+      if (code === 'NEAR_COPLANAR_DEPTH_RISK') return 0xff8800;
+      if (code === 'CROSS_SYSTEM_SURFACE_OVERLAP') return 0xff2255;
+      if (code === 'BANNED_SLOPE_POLYGON_OFFSET' || code === 'BANNED_DEPTH_TEST_DISABLED' || code === 'UNCONTRACTED_COPLANAR_EXEMPTION') return 0xbb44ff;
       if (code === 'ILLEGAL_OVERLAP' || code === 'EXCLUSION_VIOLATION') return 0xffdd00;
       if (code === 'DISCONNECTED_BRIDGE_END') return 0x00eeff;
       return 0xff2233;

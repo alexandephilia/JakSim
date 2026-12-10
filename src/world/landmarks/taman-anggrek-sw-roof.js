@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
+import { emitSteppedPlanterBowl } from '../arch/component-builders.js';
 
 /*
  * Mall Taman Anggrek (w156924651) — SW Podium Rooftop Resort Garden & Sports Wing
@@ -564,19 +565,23 @@ export function buildMtaSwRooftopGarden({
   /* -------------------------------------------------------------------------
    * G) 29 MATHEMATICALLY-VERIFIED PALM & TROPICAL RESORT TREES
    *    (26 Lush Royal/Foxtail Palms sp=3 + 3 Flowering Canopy Accents!)
+   *    Uses shared `emitSteppedPlanterBowl` (zero coplanar planes, unified macro bucket!)
    * ------------------------------------------------------------------------- */
   for (let ti = 0; ti < P.swTrees.length; ti++) {
     const [tx, tz, sp, sc] = P.swTrees[ti];
-    // Stepped circular travertine-rimmed stone planter bowl (embedded below swPoly -> 0 z-fights!)
-    LMK.put(M.andesite,  cyl(tx, tz, yR - 0.040, 0.67, 1.38, 1.48, 12), fid);
-    LMK.put(M.travLight, cyl(tx, tz, yR + 0.635, 0.09, 1.54, 1.54, 12), fid);
-    LMK.put(M.soil,      cyl(tx, tz, yR + 0.730, 0.07, 1.24, 1.24, 12), fid);
-    if (roofTrees) roofTrees.push([tx, tz, sp, sc, 0, 3, yR + 0.80]);
+    const ySoilTop = emitSteppedPlanterBowl(LMK, cyl, {
+      x: tx, z: tz, yBase: yR + 0.06, fid,
+      bodyMat: M.andesite, rimMat: M.travLight, soilMat: M.soil,
+      bodyH: 0.62, rimH: 0.10, soilH: 0.08,
+      rBodyBot: 1.38, rBodyTop: 1.48, rRim: 1.54, rSoil: 1.24,
+      segs: 12, embedM: 0.10, owner: 'taman-anggrek-sw-roof.js',
+    });
+    if (roofTrees) roofTrees.push([tx, tz, sp, sc, 0, 3, ySoilTop]);
     if (roofShrubs && ti % 2 === 0) {
       const isBlm = ti % 6 === 0;
       const sKind = isBlm ? 'shrubBloom' : (ti % 4 === 0 ? 'shrubPalm' : 'shrubGrass');
       const col = isBlm ? [0.84, 0.28, 0.48] : [0.20, 0.54, 0.21];
-      roofShrubs.push([tx + 0.62, yR + 0.80, tz - 0.55, ti * 0.85, 1.30, 0.88, 1.30, col[0], col[1], col[2], sKind]);
+      roofShrubs.push([tx + 0.62, ySoilTop, tz - 0.55, ti * 0.85, 1.30, 0.88, 1.30, col[0], col[1], col[2], sKind]);
     }
   }
 }

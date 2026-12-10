@@ -61,7 +61,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
   const matSurTimber  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8b5a34, roughness: 0.66, metalness: 0.04 }), 'tasTimb',   { scale: 0.46, wetK: 0.24 });
   const matSurMark    = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xf4f3ee, roughness: 0.55, metalness: 0.02,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'tasMark', { scale: 0.45, wetK: 0.16 });
 
   const outSign = (e, cx, cz) => {

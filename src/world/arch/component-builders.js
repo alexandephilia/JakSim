@@ -897,3 +897,44 @@ export function buildMotoShelterBay(sink, frame, spec = {}) {
   sink.emit('conc', frame.toWorldGeo(mergeParts(concParts)), anchor, { minZ, matRole: MAT_ROLE.CONCRETE });
   sink.emit('metal', frame.toWorldGeo(mergeParts(steelParts)), anchor, { minZ, matRole: MAT_ROLE.PAINTED_STEEL });
 }
+
+/* ============================================================================
+   12) ZERO-ZFIGHT STEPPED ARCHITECTURAL PLANTER BOWL (Rooftop & Plaza Trees)
+   ============================================================================
+   Guarantees mathematically by construction:
+    - Body embedded cleanly into deck (`yBase - embedM`) so zero bottom-gap flicker
+    - Rim sits strictly ON TOP of body (`yRim0 = yBodyTop`, back-to-back flush contact, zero overlapping top planes)
+    - Soil mound sits strictly ABOVE rim top (`ySoil0 = yRimTop`, `>= 0.08 m` stepped clear of rim top, narrower radius)
+    - All 3 parts share `keepMacro: true` so they NEVER split across `macroCells` vs `_rangkaMat` (+0.014..0.036m shift!)
+   ============================================================================ */
+export function emitSteppedPlanterBowl(LMK, cyl, {
+  x, z, yBase, fid = -1,
+  bodyMat, rimMat, soilMat,
+  bodyH = 0.62,
+  rimH = 0.10,
+  soilH = 0.08,
+  rBodyBot = 1.38,
+  rBodyTop = 1.48,
+  rRim = 1.56,
+  rSoil = 1.26,
+  segs = 12,
+  embedM = 0.06,
+  owner = 'planter_bowl',
+}) {
+  const yBody0 = yBase - embedM;
+  const totalBodyH = bodyH + embedM;
+  const yBodyTop = yBase + bodyH;
+  const yRimTop = yBodyTop + rimH;
+  const ySoilTop = yRimTop + soilH;
+
+  LMK.put(bodyMat, cyl(x, z, yBody0, totalBodyH, rBodyBot, rBodyTop, segs), fid, {
+    keepMacro: true, role: 'planter', domain: 'roof_planter_body', owner,
+  });
+  LMK.put(rimMat, cyl(x, z, yBodyTop, rimH, rRim, rRim, segs), fid, {
+    keepMacro: true, role: 'planter_rim', domain: 'roof_planter_rim', owner,
+  });
+  LMK.put(soilMat, cyl(x, z, yRimTop, soilH, rSoil, rSoil * 0.94, segs), fid, {
+    keepMacro: true, role: 'soil', domain: 'roof_planter_soil', owner,
+  });
+  return ySoilTop;
+}

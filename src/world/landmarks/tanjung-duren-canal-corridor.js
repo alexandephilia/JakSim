@@ -55,16 +55,16 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
 
   /* Shared regional materials (ZERO new patch() shader keys -> archSolidPBR reuses shared PBR key!) */
   const matClayTrack = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xa84b3c, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3,
+    color: 0xa84b3c, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3,
   }), 'tdClayTrk', { scale: 0.42, wetK: 0.25 });
   const matZossRed = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xa63c32, roughness: 0.76, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8,
+    color: 0xa63c32, roughness: 0.76, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'tdZossRed', { scale: 0.30, wetK: 0.22 });
   const matRoadMark = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xf4f5f0, roughness: 0.58, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -10,
+    color: 0xf4f5f0, roughness: 0.58, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -10,
   }), 'tdMarkWht', { scale: 0.24, wetK: 0.14 });
   const matTactileYel = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xdca822, roughness: 0.70, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6,
+    color: 0xdca822, roughness: 0.70, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6,
   }), 'tdTactYel', { scale: 0.30, wetK: 0.18 });
   const matCanalWall = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0x626059, roughness: 0.90, metalness: 0.02,
@@ -100,13 +100,13 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
     color: 0xa64a33, roughness: 0.68, metalness: 0.04,
   }), 'tdTileRf', { scale: 0.34, wetK: 0.26 });
   const matPitchTurf = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0x3a7a34, roughness: 0.88, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -5,
+    color: 0x3a7a34, roughness: 0.88, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5,
   }), 'tdPitchG', { scale: 0.55, wetK: 0.22 });
   const matAsphLot = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0x3b3e42, roughness: 0.82, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
+    color: 0x3b3e42, roughness: 0.82, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2,
   }), 'tdAsphLt', { scale: 0.44, wetK: 0.30 });
   const matConcApron = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0x9b9890, roughness: 0.82, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
+    color: 0x9b9890, roughness: 0.82, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2,
   }), 'tdConcAp', { scale: 0.40, wetK: 0.26 });
   const matHazardYel = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xe6b622, roughness: 0.55, metalness: 0.06,
@@ -507,7 +507,7 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
         c.fillText('Z O S S', w * 0.5, h * 0.52);
       }, 0.05);
       matZossTxt.polygonOffset = true;
-      matZossTxt.polygonOffsetFactor = -4;
+      matZossTxt.polygonOffsetFactor = 0;
       matZossTxt.polygonOffsetUnits = -12;
       for (const zLane of [-1099.5, -1089.5]) {
         const gZ = new THREE.PlaneGeometry(5.6, 2.2);

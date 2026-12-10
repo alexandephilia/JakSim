@@ -42,7 +42,7 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
   const matOrangeAcc = extraMats.matOrangeAcc || archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd96824, roughness: 0.44, metalness: 0.10 }), 'jupOrng',    { scale: 0.42, wetK: 0.18 });
   const matMarkWhite = extraMats.matMarkWhite || archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xf4f3ee, roughness: 0.55, metalness: 0.02,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'jupMarkW', { scale: 0.45, wetK: 0.16 });
   const matPoolWater = extraMats.matPoolWater || matPadel || archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0x1ca3c4, roughness: 0.14, metalness: 0.08,

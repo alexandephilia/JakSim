@@ -199,9 +199,9 @@ export function initPodomoroCity(ctx) {
           /* fFront: +u sejajar fasad ke arah Laguna, +v mengarah 100% KELUAR ke Jl. S. Parman! */
           const fFront = frame(mx, mz, Math.atan2(nz, nx) - Math.PI * 0.5);
 
-          /* 1) Lantai Trotoar Granit + Driveway Drop-Off menapak solid ke terrain (y = -0.4 -> 0.35 m) */
-          LMK.put(stoneLM,       box(fFront, 0, 5.5, -0.4, 52.0, 0.78, 12.0), fid);
-          LMK.put(matAndesite,   box(fFront, 0, 11.5, -0.4, 54.0, 0.58, 12.0), fid);
+          /* 1) Lantai Trotoar Granit (v=-0.5..8.5) + Driveway Drop-Off (v=8.5..17.5, ZERO overlap 75m^2!) */
+          LMK.put(stoneLM,       box(fFront, 0,  4.0, -0.25, 52.0, 0.62, 9.0), fid, { keepMacro: true, role: 'sidewalk', domain: 'sidewalk' });
+          LMK.put(matAndesite,   box(fFront, 0, 13.0, -0.35, 52.0, 0.52, 9.0), fid, { keepMacro: true, role: 'apron', domain: 'parcel_apron' });
 
           /* 2) Dinding Lobi Kaca Tinggi + 3 Pintu Masuk Kaca Geser Otomatis berbingkai Stainless + Interior Hangat! */
           const matAplLobby = mkGlowSignMat(512, 160, 'aplLobbyGlass', (c, w, h) => {

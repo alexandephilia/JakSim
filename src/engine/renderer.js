@@ -215,8 +215,8 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
     #ifdef HAS_HEIGHT_SH
     if ( _shActive ) {
       vec3 _sc0 = vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w;
-      /* Smooth 12% crossfade margin Cascade 0 <-> Cascade 1 prevents visible shadow-sharpness seam sweep during pan! */
-      float _c0In = smoothstep( 0.0, 0.12, _sc0.x ) * smoothstep( 1.0, 0.88, _sc0.x ) * smoothstep( 0.0, 0.12, _sc0.y ) * smoothstep( 1.0, 0.88, _sc0.y ) * smoothstep( 0.0, 0.05, _sc0.z ) * smoothstep( 1.0, 0.95, _sc0.z );
+      /* Smooth 14% crossfade margin Cascade 0 <-> Cascade 1 eliminates any visible shadow-sharpness seam sweep during pan! */
+      float _c0In = smoothstep( 0.02, 0.16, _sc0.x ) * smoothstep( 0.98, 0.84, _sc0.x ) * smoothstep( 0.02, 0.16, _sc0.y ) * smoothstep( 0.98, 0.84, _sc0.y ) * smoothstep( 0.0, 0.05, _sc0.z ) * smoothstep( 1.0, 0.95, _sc0.z );
       if ( _c0In < 0.995 ) {
         /* Unperturbed geometric vertex normal prevents per-window/rib bump-normal shadow sparkle in CITYSH */
         vec3 _nWSh = inverseTransformDirection( nonPerturbedNormal, viewMatrix );
@@ -438,7 +438,6 @@ const GLSL_COMMON = `
 #define JAKSIM_CREATOR_0XNIHILIST 1
 #define HAS_HEIGHT_SH 1
 ${CFG.mobileShader ? '#define MOBILE_SHADER 1' : ''}
-${!CFG.taa ? '#define SHADOW_NO_TAA 1' : ''}
 uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
 uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex;
 #ifndef MOBILE_SHADER
@@ -719,29 +718,32 @@ vec2 mapUV(vec3 wp){ return (wp.xz - uMapXf.xy) / uMapXf.zw; }
 `;
 const GLSL_FRAG = `
 uniform float uShadowDepthSpan;
-/* Zero-Flicker Soft Deterministic Shadow Filtering + Close-Up Contact-Hardening PCSS:
+/* Zero-Flicker Soft Deterministic Shadow Filtering + Close-Up Contact-Hardening PCSS (100% Decoupled From TAA!):
+   - PROP_TIER: deterministic 2-tap antipodal soft bilinear PCF (smooth tree/vehicle/prop shadows, zero stair-steps!)
    - Overview/mid zoom (uPpm <= 1.85): deterministic 4-tap rotated bilinear PCF tent (16 texels smoothly filtered,
      ZERO temporal uFrameJ spin, silky-soft penumbra even on 2.8m/texel overview shadow maps!)
-   - Close-up (uPpm > 1.85): world-stable blocker search + soft 4-tap bilinear Vogel penumbra */
+   - Close-up (uPpm > 1.85): world-stable 4-tap Vogel blocker search + smooth 4-tap bilinear contact-hardening penumbra */
 float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float baseRad, vec4 shCoord){
   vec3 sc = shCoord.xyz / shCoord.w;
   if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
   float zr = sc.z + bias;
-  #ifdef PROP_TIER
-    return mix(1.0, shBilin(smap, sc.xy, mapSize, zr), shInt);
-  #endif
-  #ifdef SHADOW_NO_TAA
-    return mix(1.0, shBilin(smap, sc.xy, mapSize, zr), shInt);
-  #endif
   vec2 tx = vec2(1.0) / mapSize;
+  vec2 hi = vec2(1.0) - tx;
+  #ifdef PROP_TIER
+    vec2 pOff = vec2(0.70, 0.42) * tx;
+    float litProp = 0.5 * (
+      shBilin(smap, clamp(sc.xy + pOff, tx, hi), mapSize, zr) +
+      shBilin(smap, clamp(sc.xy - pOff, tx, hi), mapSize, zr)
+    );
+    return mix(1.0, litProp, shInt);
+  #endif
   float pcssK = smoothstep(1.85, 3.20, uPpm) * (1.0 - uCel);
+  /* Deterministic 4-tap rotated bilinear tent (fixed world-stable offsets -> 0% boiling + soft penumbra at all overview zooms!) */
+  float softR = mix(1.85, 1.20, smoothstep(0.35, 1.65, uPpm)) * (1.0 + uOvercast * 0.65);
+  vec2 oA = vec2(0.86, 0.42) * tx * softR;
+  vec2 oB = vec2(-0.42, 0.86) * tx * softR;
   if (pcssK <= 0.005) {
-    /* Deterministic 4-tap rotated bilinear tent (fixed world-stable offsets -> 0% boiling + soft penumbra at all overview zooms!) */
-    float softR = mix(1.55, 1.05, smoothstep(0.35, 1.65, uPpm)) * (1.0 + uOvercast * 0.65);
-    vec2 oA = vec2(0.86, 0.42) * tx * softR;
-    vec2 oB = vec2(-0.42, 0.86) * tx * softR;
-    vec2 hi = vec2(1.0) - tx;
     float litSoft = 0.25 * (
       shBilin(smap, clamp(sc.xy + oA, tx, hi), mapSize, zr) +
       shBilin(smap, clamp(sc.xy - oA, tx, hi), mapSize, zr) +
@@ -756,26 +758,25 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
   float penK = 1.25 + uOvercast * 0.85;
   vec2 sr = tx * clamp(baseRad * 2.35 * lightSz, 2.2, 6.8);
   float bSum = 0.0, bCnt = 0.0;
-  for (int b = 0; b < 2; b++) {
-    vec2 buv = clamp(sc.xy + vogelPt(b, 2, phi) * sr, vec2(0.001), vec2(0.999));
+  for (int b = 0; b < 4; b++) {
+    vec2 buv = clamp(sc.xy + vogelPt(b, 4, phi) * sr, vec2(0.001), vec2(0.999));
     float db = cityUnpack(textureLod(smap, buv, 0.0));
     if (uRevZ > 0.5 ? (db > zr) : (db < zr)) { bSum += db; bCnt += 1.0; }
   }
   if (bCnt > 0.5) {
     float dzM = max(uRevZ > 0.5 ? ((bSum / bCnt) - zr) : (zr - (bSum / bCnt)), 0.0) * max(uShadowDepthSpan, 400.0);
     float penPcss = clamp(1.05 + pow(dzM * 0.058 * lightSz, 0.85), 1.05, 3.40);
-    float hitConf = smoothstep(0.0, 1.2, bCnt);
+    float hitConf = smoothstep(0.0, 2.0, bCnt);
     penK = mix(penK, penPcss, pcssK * hitConf);
   }
-  vec2 rClose = tx * clamp(baseRad * penK, 1.35, 3.80) * 0.65;
-  vec2 dA = vec2(0.86, 0.42) * rClose;
-  vec2 dB = vec2(-0.42, 0.86) * rClose;
-  vec2 hiC = vec2(1.0) - tx;
+  float rEff = mix(softR, clamp(baseRad * penK, 1.35, 3.80) * 0.65, pcssK);
+  vec2 dA = vec2(0.86, 0.42) * tx * rEff;
+  vec2 dB = vec2(-0.42, 0.86) * tx * rEff;
   float litClose = 0.25 * (
-    shBilin(smap, clamp(sc.xy + dA, tx, hiC), mapSize, zr) +
-    shBilin(smap, clamp(sc.xy - dA, tx, hiC), mapSize, zr) +
-    shBilin(smap, clamp(sc.xy + dB, tx, hiC), mapSize, zr) +
-    shBilin(smap, clamp(sc.xy - dB, tx, hiC), mapSize, zr)
+    shBilin(smap, clamp(sc.xy + dA, tx, hi), mapSize, zr) +
+    shBilin(smap, clamp(sc.xy - dA, tx, hi), mapSize, zr) +
+    shBilin(smap, clamp(sc.xy + dB, tx, hi), mapSize, zr) +
+    shBilin(smap, clamp(sc.xy - dB, tx, hi), mapSize, zr)
   );
   return mix(1.0, litClose, shInt);
 }
@@ -831,11 +832,11 @@ vec2 pjuCircuitState(vec2 xz, float hr, float roadTier){
   float warmK = max(smoothstep(tOn, tOn + 0.14, hh), smoothstep(0.24 + ch * 0.30, 0.52 + ch * 0.30, stormSig));
   return vec2(onK, warmK);
 }
-/* Analytical screen-space curvature micro-bevel highlight (close-up only -> zero 2x2 quad marching ants at mid/overview zoom!) */
+/* Analytical screen-space curvature micro-bevel highlight (restrained close-up only -> zero bright corner outlines!) */
 float archBevelMask(vec3 N, float zoomK){
   vec3 dNx = dFdx(N), dNy = dFdy(N);
   float curv = clamp(length(dNx) + length(dNy), 0.0, 1.5);
-  return smoothstep(0.10, 0.45, curv) * smoothstep(1.05, 2.20, zoomK) * (1.0 - smoothstep(0.95, 1.45, curv) * 0.50);
+  return smoothstep(0.14, 0.52, curv) * smoothstep(1.45, 2.65, zoomK) * (1.0 - smoothstep(0.95, 1.45, curv) * 0.55);
 }
 /* Unified 3D Interior Mapping v2 + Typology-Aware 24-Hour Staged Room Schedule (shared by BOTH buildingMat & archGlassPBR!).
    kind: 0 = CBD Office, 1 = Hotel/Apartment, 2 = Retail Podium/Ruko, 3 = Kampung/Residential */
@@ -972,7 +973,6 @@ const GLSL_VERT_SLIM = `
 #define JAKSIM_CREATOR_0XNIHILIST 1
 #define HAS_HEIGHT_SH 1
 ${CFG.mobileShader ? '#define MOBILE_SHADER 1' : ''}
-${!CFG.taa ? '#define SHADOW_NO_TAA 1' : ''}
 uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ;
 uniform vec4 uMapXf; uniform vec3 uCamBack; uniform vec2 uCamXZ; uniform float uCullR;
 uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT;
@@ -1196,7 +1196,7 @@ function patch(mat, key, fn, opt) {
               gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
             } else {
               vec4 _mvRk = mvPosition;
-              _mvRk.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvRk.xyz) : vec3(0.0, 0.0, 1.0)) * 0.036;
+              _mvRk.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvRk.xyz) : vec3(0.0, 0.0, 1.0)) * 0.014;
               vec4 _cRk = projectionMatrix * _mvRk;
               gl_Position.z = _cRk.z / _cRk.w * gl_Position.w;
             }
@@ -1232,7 +1232,7 @@ function patch(mat, key, fn, opt) {
             aM = mix(aM, mix(vec3(lM), aM, sTarget / max(sA, 1e-4)), matteW);
           } else if (uStyl > 0.01) {
             float clean = smoothstep(0.14, 0.54, sA);
-            aM = mix(vec3(lM), aM, 1.0 + 0.08 * clean * uStyl);
+            aM = mix(vec3(lM), aM, 1.0 + 0.03 * clean * uStyl);
           }
           diffuseColor.rgb = clamp(aM, vec3(0.02), vec3(0.82));
         } }

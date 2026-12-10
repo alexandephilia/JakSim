@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-manager.js';
 import { createRoadCorridorIndex, filletRoadPolyline, buildJunctionApronPolygon, solveBuswayCarriagewayGaps, solveDivergeGores } from './road-corridor-intel.js';
 import { sudirmanBridgeElevation } from './arch/rail-station-frame.js';
-import { solveCorridorLateralDedupe, getCorridorOwnership } from './arch/corridor-ownership.js';
+import { solveCorridorLateralDedupe, getCorridorOwnership, registerRoadCorridorSurfaces } from './arch/corridor-ownership.js';
 
 export async function initRoads(ctx) {
   const {
@@ -1661,6 +1661,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
   };
   const corridorDedupe = solveCorridorLateralDedupe(ROAD_PREP);
   if (ctx.state) ctx.state._corridorDedupeStats = corridorDedupe.stats;
+  if (ctx._surfaceOwnership) registerRoadCorridorSurfaces(ROAD_PREP, corridorDedupe, ctx._surfaceOwnership);
   let _rt2 = performance.now(), _ri2 = 0;
   for (let ri = 0; ri < ROAD_PREP.length; ri++) {
     const { r, pl, id, y0, yfn, wfn, nOvr, cls, foot, yb, isPalDrive, rSeed } = ROAD_PREP[ri];

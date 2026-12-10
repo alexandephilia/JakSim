@@ -61,16 +61,16 @@ export function initTanjungDurenSelatanPrecinct(ctx, helpers = {}) {
     color: 0x5c5b56, roughness: 0.88, metalness: 0.02,
   }), 'tdsRetDrk', { scale: 0.46, wetK: 0.30 });
   const matTennisBlue = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0x2a618f, roughness: 0.72, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -2,
+    color: 0x2a618f, roughness: 0.72, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4,
   }), 'tdsTenBlu', { scale: 0.36, wetK: 0.24 });
   const matTennisGrn = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0x2f6b47, roughness: 0.78, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -1,
+    color: 0x2f6b47, roughness: 0.78, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2,
   }), 'tdsTenGrn', { scale: 0.40, wetK: 0.24 });
   const matNetGreen = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0x1f4930, roughness: 0.62, metalness: 0.28,
   }), 'tdsNetGrn', { scale: 0.35, wetK: 0.18 });
   const matRoadMark = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xf4f5f0, roughness: 0.56, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -4,
+    color: 0xf4f5f0, roughness: 0.56, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'tdsMarkW', { scale: 0.24, wetK: 0.14 });
   const matHazardYel = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xe6b520, roughness: 0.55, metalness: 0.06,

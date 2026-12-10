@@ -794,17 +794,16 @@ function updateSky(dt) {
   if (warmPM * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.885, 0.715, THREE.SRGBColorSpace), warmPM * day * 0.40);
   if (trueSunset * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.74, 0.49, THREE.SRGBColorSpace), trueSunset * day * 0.48);
   sun.color.copy(physSunC).lerp(_cMoon, km);
-  /* [SCULPTED ARCHITECTURAL KEY-TO-FILL (~6:1..10:1)]:
-     - Key Matahari dipulihkan ke 6.85 + dorongan golden-hour 1.25 agar fasad sore bersinar jernih terpisah dari bayangan sejuk!
-     - Fill, Hemi, & IBL dijaga proporsional agar lantai bayangan tetap tegas & kaya warna. */
-  const sunFlux = (6.85 * (0.80 + 0.20 * Math.min(1, tG / 0.82)) + 1.25 * warmPM + 0.90 * warmAM + 0.25 * tropicalNoon) * day * (1 - rn * 0.76) * (1 + 0.08 * (1 - rn));
-  /* Key:fill siang dipertajam (~2.35x display sunlit/shadow): ambient langit -14% saat cerah, bayangan diisi bounce hangat (bukan abu-abu yang bikin keruh) */
-  const ambDayK = 1 - 0.14 * day * (1 - rn) * (1 - night);
+  /* [SCULPTED LUMINOUS ARCHITECTURAL KEY-TO-FILL (~7:1..11:1)]:
+     - Radiant physical solar flux (8.65 + golden-hour lift) puts sunlit facades in AgX's creamy luminous zone
+     - Balanced cool sky hemi/fill preserves rich shadow separation without flat grey washout or clipped highlights. */
+  const sunFlux = (8.65 * (0.80 + 0.20 * Math.min(1, tG / 0.82)) + 1.45 * warmPM + 1.05 * warmAM + 0.35 * tropicalNoon) * day * (1 - rn * 0.76) * (1 + 0.08 * (1 - rn));
+  const ambDayK = 1 - 0.20 * day * (1 - rn) * (1 - night);
   const sunFade = 1 - THREE.MathUtils.smoothstep(km, 0.06, 0.48);
   const moonFade = THREE.MathUtils.smoothstep(km, 0.52, 0.92);
   /* [NOCTURNAL DIRECTIONAL RELIEF] Bulan terkalibrasi (0.58) -> bayangan & relief malam tegas, dinding putih tetap cool silver-slate bukan putih kapur! */
   sun.intensity = useMoon ? (0.58 * (1 - rn * 0.52) * moonFade) : (sunFlux * sunFade); sun.userData.dir = L;
-  U.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity * 0.23);
+  U.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity * 0.245);
   /* Langit & Shadow Fill Sejuk (Cerulean-Slate di Siang, Indigo-Cobalt di Sore -> pemisahan Warm Sun vs Cool Shadow super tajam!) */
   const dayZen = _sC[1].setRGB(0.09 + 0.04 * (1 - tB) - 0.02 * warmPM, 0.36 + 0.16 * tG - 0.10 * warmPM, 0.86 + 0.10 * tB - 0.06 * warmPM, THREE.SRGBColorSpace).lerp(_cRainZen, rn * 0.78);
   const dayHor = _sC[2].setRGB(0.50 + 0.32 * warmPM + 0.14 * warmAM, 0.72 + 0.10 * tG - 0.14 * warmPM, 0.94 - 0.30 * warmPM - 0.08 * warmAM, THREE.SRGBColorSpace).lerp(_cRainHor, rn * 0.78);
@@ -818,14 +817,14 @@ function updateSky(dt) {
   /* Turunkan ambient fill malam agar dinding tak-berlampu tetap slate-biru dalam -> jendela & lampu PJU menonjol dramatis */
   const sd = U.uStormDark.value || 0;
   const sdDim = 1 - sd * (1 - night) * 0.56;
-  fillL.intensity = THREE.MathUtils.lerp(0.18 * day * (1 - rn * 0.32) + rn * 0.12, 0.062, km) * sdDim * (1 - celF * 0.85);
+  fillL.intensity = THREE.MathUtils.lerp(0.14 * day * (1 - rn * 0.32) + rn * 0.11, 0.062, km) * sdDim * (1 - celF * 0.85);
   hemi.color.copy(skyC).lerp(_cTmp.setRGB(0.76, 0.86, 0.98, THREE.SRGBColorSpace), 0.24 * day * (1 - rn)).lerp(_cNightSky, sd * (1 - night) * 0.52);
   /* Pantulan batu netral-seimbang mengisi sisi bawah; saat hujan turun ke abu-slate lembap agar gedung tetap bervolume tanpa mencuci bayangan! */
   hemi.groundColor.copy(_cGndDay).lerp(_cTmp.setRGB(0.60, 0.56, 0.50, THREE.SRGBColorSpace), 0.58 * day * (1 - rn * 0.65)).lerp(_cTmp.setRGB(0.18, 0.21, 0.25, THREE.SRGBColorSpace), rn * 0.62 * day).lerp(_cGndNight, Math.max(night, sd * 0.65));
-  hemi.intensity = (((0.31 + 0.05 * rn) * (1 - night * 0.78) * ambDayK) * sdDim + night * 0.060 + tw * 0.15) * (1 - celF * 0.85);
-  U.uAmbCol.value.copy(hemi.color).multiplyScalar(((0.32 * (1 - night * 0.70) * (1 - rn * 0.22) + rn * 0.06) * ambDayK) * sdDim);
+  hemi.intensity = (((0.26 + 0.05 * rn) * (1 - night * 0.78) * ambDayK) * sdDim + night * 0.060 + tw * 0.14) * (1 - celF * 0.85);
+  U.uAmbCol.value.copy(hemi.color).multiplyScalar(((0.28 * (1 - night * 0.70) * (1 - rn * 0.22) + rn * 0.06) * ambDayK) * sdDim);
   /* Konservasi energi IBL hujan: kubah awan gelap menurunkan energi lingkungan (-44% hujan, -68% badai gelap)! */
-  scene.environmentIntensity = ((0.74 * day * ambDayK + 0.54 * tw + 0.17 * night) * (1 - rn * 0.44) * (1 - sd * (1 - night) * 0.48)) * (1 - celF * 0.96);
+  scene.environmentIntensity = ((0.62 * day * ambDayK + 0.48 * tw + 0.17 * night) * (1 - rn * 0.44) * (1 - sd * (1 - night) * 0.48)) * (1 - celF * 0.96);
   /* SATU warna cakrawala terpadu — haze dijaga jernih agar overview siang & sore tetap crisp tidak berkabut keruh! */
   const horUnif = _sC[4].copy(dayHor).lerp(physSunC, (0.20 * warmPM + 0.10 * warmAM) * day).lerp(_cNightHaze, night).lerp(_cTwHaze, tw * 0.54);
   const farUnif = _sC[5].copy(horUnif).lerp(dayZen, 0.28 * (1 - night)).lerp(_cNightFar, night * 0.45).lerp(_cTwFar, tw * 0.35);
@@ -848,7 +847,7 @@ function updateSky(dt) {
   /* Balanced HDR Exposure & Controlled Bloom:
      - Daytime threshold 1.38 midday / 1.12 golden-hour keeps sunlit diffuse walls crisp (zero midday white-wall bloom washout!)
      - Night exposure 1.04 (not 1.14 washout) + threshold 0.96 (0.84 wet rain) lets streetlights, headlamps & wet halation glow cleanly! */
-  const expReal = 1.01 + night * 0.03 - rn * 0.05 + 0.03 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
+  const expReal = 1.06 + night * 0.00 - rn * 0.05 + 0.04 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
   const expCel  = 0.78 + night * 0.22 + 0.06 * warm * (1 - night);
   renderer.toneMappingExposure = THREE.MathUtils.lerp(expReal, expCel, celF);
   GRADE.uniforms.uExp.value = renderer.toneMappingExposure;

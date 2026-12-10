@@ -103,7 +103,7 @@ export function initSenayanCityZone(ctx) {
   const matKanstinBlk = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.74, metalness: 0.04 }), 'sczKstB', { scale: 0.42, wetK: 0.22 });
   const matMarkWhite  = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xf4f3ee, roughness: 0.56, metalness: 0.02,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8,
   }), 'sczMrkW', { scale: 0.45, wetK: 0.16 });
   const matOfficeGls  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1c4158, roughness: 0.07, metalness: 0.18 }), 'sczOfGl', { floorH: 3.6, bayW: 2.1, envBoost: 1.82, nightLit: 1.24 });
   const matVillaGls   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x273640, roughness: 0.09, metalness: 0.14 }), 'sczVlGl', { floorH: 3.3, bayW: 2.0, envBoost: 1.56, nightLit: 1.28, warmTint: true });
