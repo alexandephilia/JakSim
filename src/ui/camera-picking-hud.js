@@ -187,8 +187,10 @@ function applyCamera() {
   /* DYNAMIC SLAB-BOUNDED ORTHO DEPTH TIGHTENING + REVERSE-Z:
      Proyeksikan 8 sudut slab (+ envelope Orrery & bayangan kolong saat overview zoom < 1.0) -> ~2.5x presisi Z ekstra tanpa memotong Matahari/Bulan! */
   const camX = tgt.x + off.x * D, camY = tgt.y + off.y * D, camZ = tgt.z + off.z * D;
-  const padXY = c.zoom < 1.0 ? SW * 0.26 : 0;
-  const minY = c.zoom < 1.0 ? -120 : -90, maxY = c.zoom < 1.0 ? 820 : 520;
+  /* Smoothly blend overview depth envelope across zoom 0.72..1.28 (zero 1-frame ortho.near/far cliff at zoom=1.0!) */
+  const ovK = 1 - THREE.MathUtils.smoothstep(c.zoom, 0.72, 1.28);
+  const padXY = SW * 0.26 * ovK;
+  const minY = THREE.MathUtils.lerp(-90, -120, ovK), maxY = THREE.MathUtils.lerp(520, 820, ovK);
   let slabMinD = 1e9, slabMaxD = -1e9;
   for (let ix = 0; ix < 2; ix++) {
     const px = ix ? (SX1 + padXY) : (SX0 - padXY);
@@ -234,13 +236,7 @@ function applyCamera() {
   if (gtao) {
     gtao.camera = ctx.state.cam;
     gtao.gtaoMaterial = ctx.state.cam.isPerspectiveCamera ? gtaoMatP : gtaoMatO;
-    /* [ZOOM-ADAPTIVE GTAO] Radius proporsional 2.6m..12.5m -> mengikat dasar gedung & koridor jalan dengan kedalaman 3D di semua skala! */
-    const aoR = THREE.MathUtils.clamp(viewH(c.zoom) * 0.028, 2.6, 12.5);
-    if (gtaoMatO?.uniforms?.radius) {
-      gtaoMatO.uniforms.radius.value = aoR; gtaoMatP.uniforms.radius.value = aoR;
-      if (gtaoMatO.uniforms.thickness) { gtaoMatO.uniforms.thickness.value = aoR * 0.92; gtaoMatP.uniforms.thickness.value = aoR * 0.92; }
-    }
-    /* blendIntensity & enabled dikendalikan satu sumber di stepFX() -> nol konflik dua angka antar-frame! */
+    /* blendIntensity, enabled & radius/thickness dikendalikan satu sumber di stepFX()/frame-loop -> nol konflik! */
   }
   U.uCamBack.value.copy(off);
 }
@@ -564,12 +560,13 @@ function renderTipDOM(container, fi) {
     container.appendChild(noteEl);
   }
 }
-const tip = $('#tip'), tipwrap = $('#tipwrap'); ctx.state.tipF = -1; ctx.state.tipPos = [0, 0]; ctx.state.tipH = 180;
+const tip = $('#tip'), tipwrap = $('#tipwrap'); ctx.state.tipF = -1; ctx.state.tipPos = [0, 0]; ctx.state.tipW = 280; ctx.state.tipH = 180;
 const springUI = REDUCED ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 34 };
 let tipOn = false;
 function showTip(fi) { if (fi === ctx.state.tipF) return; ctx.state.tipF = fi;
   if (fi < 0) { tipOn = false; animate(tip, { opacity: 0, scale: 0.97, y: 4 }, REDUCED ? { duration: 0 } : { duration: 0.16 }); return; }
   renderTipDOM(tip, fi); tip.classList.toggle('pinned', fi === ctx.state.pinnedF);
+  ctx.state.tipW = tip.offsetWidth || 280;
   ctx.state.tipH = tip.offsetHeight || 180;
   if (tipOn) animate(tip, { opacity: [0.7, 1] }, { duration: REDUCED ? 0 : 0.12 }); // ganti isi tanpa pop ulang
   else animate(tip, { opacity: [0, 1], scale: [0.95, 1], y: [6, 0] }, springUI);

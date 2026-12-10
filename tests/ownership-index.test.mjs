@@ -5,38 +5,19 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { buildOwnershipIndex, findOwnershipGaps } from '../scripts/lib/ownership-index.mjs';
+import { buildOwnershipIndex, describeBuilding, findOwnershipGaps } from '../scripts/lib/ownership-index.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const landmark = name => `src/world/landmarks/${name}.js`;
 const kebon = landmark('kebon-sirih-hotels');
 const showcase = landmark('thamrin-cfd-showcase');
 const thamrin = landmark('thamrin-corridor');
-const petojo = 'src/world/buildings/osm-buildings.js#PETOJO_CURATION';
-const monas = landmark('monas-park-bi') + '#MONAS_RING_CURATION';
-const pejambon = landmark('pejambon-rspad-kkp') + '#PEJAMBON_RSPAD_KKP_CURATION';
-const hotels = kebon + '#KEBON_SIRIH_HOTELS_CURATION';
-const cfd = showcase + '#THAMRIN_CFD_SHOWCASE_CURATION';
+const hotelOwners = {
+  w121706082: showcase, w317753794: kebon, w380531360: thamrin, w120827522: kebon,
+};
 
-// Existing conflicts, not approved model choices. Match the exact sources and
-// multiplicity, never a citywide count or an entire file. Retire entries when resolved.
-const knownRegistrations = {
-  w121706082: [kebon, showcase], // Ascott
-  w317753794: [kebon, showcase], // ARTOTEL
-  w380531360: [kebon, thamrin], // Holiday Inn Express
-};
-const knownIdentities = {
-  w120827522: [hotels, cfd],
-  w120908549: ['src/world/buildings/regional-grammars/sudirman-gatsu-grammar.js#SG_VERIFIED_BUILDINGS', landmark('jakarta-notable-malls') + '#JAKARTA_NOTABLE_MALLS_CURATION'],
-  w121706082: [hotels, cfd],
-  w122152078: [monas, pejambon],
-  w157490761: [monas, pejambon],
-  w29991024: [monas, pejambon],
-  w317753794: [hotels, cfd],
-  w380531360: [hotels, thamrin + '#THAMRIN_CORRIDOR_CURATION'],
-  w490024506: [monas, pejambon],
-  w497105904: [petojo, hotels],
-};
+// All previous multi-builder exceptions (including RSAB Harapan Kita) have been resolved.
+const knownRegistrations = {};
 
 function violations(gaps) {
   const findings = [];
@@ -53,18 +34,23 @@ function violations(gaps) {
     checkKnown(d, d.parent ? [...d.registrations, d.parent] : d.registrations, r => r.file, knownRegistrations, 'Multiple builder registrations');
   }
   for (const d of gaps.duplicateIdentity) {
-    checkKnown(d, d.identity, r => `${r.file}#${r.table}`, knownIdentities, 'Multiple curation rows');
+    report(d, 'Multiple curation rows', d.identity);
   }
   return findings;
 }
 
 test('Repository bespoke ownership: traceable footprints, no new duplicate registrations or curation rows', () => {
-  const gaps = findOwnershipGaps(buildOwnershipIndex(root));
-  assert.deepEqual(violations(gaps), []);
-  for (const [known, actual] of [[knownRegistrations, gaps.sharedBuilders], [knownIdentities, gaps.duplicateIdentity]]) {
-    const active = new Set(actual.map(d => d.id));
-    assert.deepEqual(Object.keys(known).filter(id => !active.has(id)), [], 'Remove these resolved exceptions so regressions cannot return');
+  const index = buildOwnershipIndex(root);
+  const gaps = findOwnershipGaps(index);
+  for (const [id, file] of Object.entries(hotelOwners)) {
+    const d = describeBuilding(index, id);
+    assert.ok(d.own && d.data?.kind === 'building', id);
+    assert.deepEqual(d.identity.map(r => r.file), [file], id);
+    assert.deepEqual(d.registrations.map(r => r.file), [file], id);
   }
+  assert.deepEqual(violations(gaps), []);
+  const active = new Set(gaps.sharedBuilders.map(d => d.id));
+  assert.deepEqual(Object.keys(knownRegistrations).filter(id => !active.has(id)), [], 'Retire resolved exceptions');
 });
 
 function fixture(t, ids) {

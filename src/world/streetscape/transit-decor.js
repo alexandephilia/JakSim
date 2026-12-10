@@ -726,7 +726,7 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   /* concourse: fasad gedung biasa, 2 lantai x 3,7 m */
   { const gb = new GB(); gb.meta = [id, 0, -1, 0]; gb.prism(rings, 0, CON, 0, 17, 3.7); const m = new THREE.Mesh(gb.build(), buildingMat()); m.castShadow = m.receiveShadow = true; scene.add(m); PICK.push(m); }
   const G = [], Q = new THREE.Quaternion(), M = new THREE.Matrix4(), Yv = new THREE.Vector3(0, 1, 0), yaw = Math.atan2(-ax[1], ax[0]);
-  const bx = (lu, h, lv, u, y, v, col) => { const g = new THREE.BoxGeometry(lu, h, lv); const [x, z] = W2(u, v); Q.setFromAxisAngle(Yv, yaw); g.applyMatrix4(M.compose(new THREE.Vector3(x, y, z), Q, new THREE.Vector3(1, 1, 1))); G.push(colorize(g.toNonIndexed(), () => col)); };
+  const bx = (lu, h, lv, u, y, v, col) => { const g = new THREE.BoxGeometry(lu, h, lv); const [x, z] = W2(u, v); Q.setFromAxisAngle(Yv, yaw); g.applyMatrix4(M.compose(new THREE.Vector3(x, y, z), Q, new THREE.Vector3(1, 1, 1))); G.push(colorize((g.index ? g.toNonIndexed() : g), () => col)); };
   const isGambir = ST === ctx.state.GAMBIR;
   const CONC = [0.66, 0.64, 0.6], YEL = [0.92, 0.74, 0.12], WHT = [0.9, 0.9, 0.88], ROOF = isGambir ? [0.24, 0.43, 0.36] : [0.56, 0.60, 0.63], DK = [0.32, 0.33, 0.35], GLS = [0.58, 0.76, 0.84];
   const Lp = u1 - u0 - 4, um = (u0 + u1) / 2, RG = [];
@@ -743,7 +743,7 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
       const T3v = new THREE.Vector3(nv[0] * dv, yb - ya, nv[1] * dv).normalize(); let Up = new THREE.Vector3().crossVectors(T3v, A3).normalize(); if (Up.y < 0) Up.negate();
       const Zt = new THREE.Vector3().crossVectors(A3, Up).normalize(); const g = new THREE.BoxGeometry(u1 - u0 + 6, 0.35, sl);
       const [x, z] = W2(um, vc + (va + vb) / 2); g.applyMatrix4(new THREE.Matrix4().makeBasis(A3, Up, Zt).setPosition(x, (ya + yb) / 2, z));
-      RG.push(colorize(g.toNonIndexed(), () => (i === N / 2 - 1 || i === N / 2) ? GLS : ROOF)); }
+      RG.push(colorize((g.index ? g.toNonIndexed() : g), () => (i === N / 2 - 1 || i === N / 2) ? GLS : ROOF)); }
     for (const [a, b] of PLAT) { const vm = (a + b) / 2; for (let u = u0 + 6; u < u1 - 4; u += 12) bx(0.5, 0.6, b - a + 4, u, hy(vm - vc) - 0.45, vm, WHT); } /* balok melintang di kepala kolom */ }
   const gm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }), 'gambir', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 2.2 : 0.15) * vec3(1.0, 0.95, 0.86); }'); });

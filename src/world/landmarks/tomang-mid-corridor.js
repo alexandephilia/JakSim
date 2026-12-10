@@ -656,7 +656,7 @@ export function initTomangMidCorridor(ctx) {
     const [tx, tz] = fPark.P(8.8, -11.5);
     const gTank = new THREE.CylinderGeometry(1.15, 1.15, 5.8, 12).rotateZ(Math.PI * 0.5).rotateY(CORR_ANG);
     gTank.translate(tx, 1.95, tz);
-    LMK.put(matTankJade, gTank.toNonIndexed(), -1);
+    LMK.put(matTankJade, (gTank.index ? gTank.toNonIndexed() : gTank), -1);
     for (const du of [-1.8, 1.8]) LMK.put(matAndesite, box(fPark, 8.8 + du, -11.5, 0.0, 0.45, 1.15, 2.2), -1);
 
     /* Iconic Royal Palms rising behind the white stone wall + Ketapang Kencana shade trees on islands */

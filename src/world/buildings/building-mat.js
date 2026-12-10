@@ -6,8 +6,8 @@ export function initBuildingMat(ctx) {
     hoverable, patch, rep
   } = ctx;
 function buildingMat() {
-  /* Slope-aware positive push-back keeps base walls cleanly behind 3D modules & mullions; DoubleSide shadow restores 100% of open-bottom pitched roof & overhang shadows! */
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0.60, polygonOffsetUnits: 4.0 });
+  /* Slope-free tiny positive units (+1.5, factor=0) keeps base OSM walls cleanly behind 3D facade-modules (-3.0..-5.4) without 1-4m zoom-out depth blowup! */
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1.5 });
   return patch(m, 'bld', sh => {
     hoverable(sh);
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
@@ -650,7 +650,8 @@ function buildingMat() {
         vec3 _H = normalize(_V + _Lv);
         float _ndH = max(dot(_N, _H), 0.0);
         float _albLb = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
-        float _litB = smoothstep(0.02, 0.22, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albLb) * _sunTrans;
+        /* Strict shadow-gated (_stylSh) solar specular -> zero fake sun glints on shadowed roofs/walls facing fillL! */
+        float _litB = smoothstep(0.02, 0.22, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albLb) * _stylSh * _sunTrans;
         /* Matahari rendah (pagi Timur & sore Barat) -> Kaplanyan specVar Blinn-Phong AA + energy-conserving gain mencegah fireflies HDR! */
         float _lowSunB = (1.0 - smoothstep(0.18, 0.60, uSunDir.y)) * smoothstep(0.01, 0.08, uSunDir.y) * (1.0 - uMoonK) * (1.0 - uOvercast * 0.72) * _sunTrans;
         vec3 _dNdx = dFdx(_N), _dNdy = dFdy(_N);
@@ -666,7 +667,7 @@ function buildingMat() {
         float _spRExp = _spRExp0 / (1.0 + _spRExp0 * _specVar * 3.0);
         float _spRGain = (_spRExp + 2.0) / (_spRExp0 + 2.0);
         float _spR = (pow(_ndH, _spRExp) * _spRGain * (isRoof > 1.5 ? 0.30 : isZincR > 0.5 ? 0.56 : 0.0)) * (isZincR > 0.5 ? (0.25 + 0.75 * ribAA) : 1.0) * (0.28 + 0.72 * _spZ);
-        vec3 _glintC = mix(uSunCol * (1.76 + _lowSunB * 0.62), uSunCol * 1.25 + uSkyHorCol * 0.14, uMoonK);
+        vec3 _glintC = mix(uSunCol * (1.28 + _lowSunB * 0.42), uSunCol * 1.15 + uSkyHorCol * 0.14, uMoonK);
         reflectedLight.directSpecular += _glintC * (_spG * (0.62 + 0.78 * glass) + _spR) * _litB * (1.0 - uCel * 0.65);
         float _fresRim = pow(1.0 - clamp(dot(_N, _V), 0.0, 1.0), 2.5);
         float _hTop = smoothstep(0.30, 1.0, clamp(vUvW.y / max(vInfo.w, 3.0), 0.0, 1.0));

@@ -78,8 +78,9 @@ test('Thamrin precinct modules ban Math.random(), add zero literal patch() keys,
   assert.equal(corridorCode.includes('Math.random('), false, 'thamrin-corridor.js must never call Math.random()');
   assert.equal(corridorCode.includes('geoPortalM'), false, 'Legacy stacked ground-floor McDonald M (geoPortalM) must remain deleted');
   assert.equal(corridorCode.includes('matSariRedRf'), true, 'Hotel Sari Pacific must include crimson-red sloped mansard roof material');
-  const kebonSrc = fs.readFileSync('src/world/landmarks/kebon-sirih-hotels.js', 'utf8');
-  assert.equal(kebonSrc.includes('hollowParapet(scaleR(ring, 1.012), H - 2.4'), true, 'Holiday Inn Express w380531360 must use hollowParapet, never solid blue roof slab');
+  const holiday = corridorCode.match(/addDet\('w380531360',[\s\S]*?\n  \}\);/)?.[0] ?? '';
+  assert.match(holiday, /putHollowParapet\(matTjBlue,/, 'Holiday Inn retains the open blue edge crown');
+  assert.match(holiday, /addTowerRooftopMEP\(/, 'Holiday Inn retains the roof terrace assembly');
 
   assert.equal(THAMRIN_PRECINCT_NO_TREE_RECTS.length, 7);
   for (const rc of THAMRIN_PRECINCT_NO_TREE_RECTS) {

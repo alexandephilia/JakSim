@@ -423,7 +423,7 @@ export function initSenayanCityZone(ctx) {
       const gSail = new THREE.BufferGeometry();
       gSail.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       gSail.setIndex(idx);
-      const gNon = gSail.toNonIndexed();
+      const gNon = (gSail.index ? gSail.toNonIndexed() : gSail);
       gNon.computeVertexNormals();
       LMK.put(matWhite, gNon, fidSpace);
 

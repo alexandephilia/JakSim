@@ -23,7 +23,7 @@ function mulberry(a) {
 function paintGeo(geo, rgb) {
   let g;
   if (geo.index) {
-    g = geo.toNonIndexed();
+    g = (geo.index ? geo.toNonIndexed() : geo);
     geo.dispose();
   } else {
     g = geo;
@@ -533,7 +533,7 @@ function buildLightningBoltGeo() {
     cyl.applyQuaternion(q);
     cyl.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
     if (cyl.index) {
-      const ni = cyl.toNonIndexed();
+      const ni = (cyl.index ? cyl.toNonIndexed() : cyl);
       cyl.dispose();
       segs.push(ni);
     } else {

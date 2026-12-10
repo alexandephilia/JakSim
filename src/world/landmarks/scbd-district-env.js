@@ -275,7 +275,7 @@ export function initScbdDistrictEnv(ctx, H) {
     gLeaf.rotateZ(-0.10);
     gLeaf.rotateY(fL.ry);
     gLeaf.translate(p3[0], hStem + 0.04, p3[2]);
-    LMK.put(matTensileWht, gLeaf.toNonIndexed(), fid);
+    LMK.put(matTensileWht, (gLeaf.index ? gLeaf.toNonIndexed() : gLeaf), fid);
     /* Central spine & 6 pairs of radial dark-steel leaf-vein ribs (unmistakable silhouette from plan & oblique!) */
     const ptSpine0 = fL.P3(-leafL * 0.45, 0, hStem + 0.24);
     const ptSpine1 = fL.P3(+leafL * 0.55, 0, hStem - 0.18);
@@ -451,7 +451,7 @@ export function initScbdDistrictEnv(ctx, H) {
     for (let k = 0; k < 12; k++) {
       const a = (k / 12) * Math.PI;
       const gR = new THREE.TorusGeometry(domeR + 0.14, 0.14, 6, 18, Math.PI).rotateY(a).scale(1, 0.76, 1).translate(cx, 75.8, cz);
-      LMK.put(matScbdCream, gR.toNonIndexed(), fid);
+      LMK.put(matScbdCream, (gR.index ? gR.toNonIndexed() : gR), fid);
     }
     LMK.put(matScbdCream, cyl(cx, cz, 75.8 + domeR * 0.72, 2.2, 1.8, 1.6, 12), fid);
     LMK.put(spireM,       cyl(cx, cz, 78.0 + domeR * 0.72, 6.5, 0.18, 0.05, 8), fid);
@@ -877,12 +877,12 @@ export function initScbdDistrictEnv(ctx, H) {
     /* Corrugated slate-blue barrel vault + 10 structural steel portal arch ribs + circular oculus gable rings */
     const gVault = new THREE.CylinderGeometry(vaultR, vaultR, rf.L + 1.2, 24, 1, false, 0, Math.PI)
       .rotateZ(Math.PI * 0.5).rotateY(rf.ry).scale(1, vaultScaleY, 1).translate(cx, H - 0.05, cz);
-    LMK.put(matBengkelBlu, gVault.toNonIndexed(), fid);
+    LMK.put(matBengkelBlu, (gVault.index ? gVault.toNonIndexed() : gVault), fid);
     for (let u = -rf.L * 0.45; u <= rf.L * 0.45; u += rf.L * 0.10) {
       const [rx, rz] = rf.P(u, 0);
       const gRib = new THREE.TorusGeometry(vaultR + 0.25, 0.26, 6, 20, Math.PI)
         .rotateY(rf.ry + Math.PI * 0.5).scale(1, vaultScaleY, 1).translate(rx, H - 0.02, rz);
-      LMK.put(matScbdSilver, gRib.toNonIndexed(), fid);
+      LMK.put(matScbdSilver, (gRib.index ? gRib.toNonIndexed() : gRib), fid);
     }
     /* Circular oculus rose window accents at both industrial gable ends (verified step_118_shot_2_bengkel.png!) */
     for (const sd of [-1, 1]) {
@@ -1367,7 +1367,7 @@ export function initScbdDistrictEnv(ctx, H) {
     LMK.put(matMosqueSlv,  new THREE.SphereGeometry(8.4, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(1, 0.86, 1).translate(cx, H + 2.8, cz), fid);
     for (let k = 0; k < 8; k++) {
       const gR = new THREE.TorusGeometry(8.52, 0.14, 6, 16, Math.PI).rotateY((k / 8) * Math.PI).scale(1, 0.86, 1).translate(cx, H + 2.8, cz);
-      LMK.put(matScbdWhite, gR.toNonIndexed(), fid);
+      LMK.put(matScbdWhite, (gR.index ? gR.toNonIndexed() : gR), fid);
     }
     LMK.put(matAshtaBrass, cyl(cx, cz, H + 10.0, 3.6, 0.20, 0.04, 8), fid);
     /* 4 Secondary Corner Domes matching scbd.com photo */
@@ -1719,7 +1719,7 @@ export function initScbdDistrictEnv(ctx, H) {
       const gStar = new THREE.ExtrudeGeometry(sStar, { depth: 0.36, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 1, curveSegments: 8 });
       const [stX, stZ] = fMon.P(-1.5, 0.10);
       gStar.translate(stX, 2.55, stZ - 0.18);
-      LMK.put(mat3DEmerald, gStar.toNonIndexed(), fidEnv);
+      LMK.put(mat3DEmerald, (gStar.index ? gStar.toNonIndexed() : gStar), fidEnv);
       putFrame3DText(fMon, +2.4, +0.20, 2.55, +1, 'SCBD', 1.18, 0.28, mat3DEmerald, fidEnv, { track: 0.14 });
       putFrame3DText(fMon, +2.4, +0.20, 1.25, +1, 'PARK', 1.18, 0.28, mat3DEmerald, fidEnv, { track: 0.14 });
       putFrame3DText(fMon, +2.4, -0.20, 2.55, -1, 'SCBD', 1.18, 0.28, mat3DEmerald, fidEnv, { track: 0.14 });

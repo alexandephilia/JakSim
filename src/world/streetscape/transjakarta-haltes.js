@@ -748,7 +748,7 @@ export function buildTransJakartaHaltes(ctx, deps) {
     g.translate(lx, ly, lz);
     if (fr) g.applyMatrix4(fr);
     colorize(g, () => col);
-    arr.push(g.toNonIndexed());
+    arr.push((g.index ? g.toNonIndexed() : g));
   };
   const putC = (g, col, arr = HG) => {
     g.deleteAttribute('uv');

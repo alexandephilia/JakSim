@@ -108,7 +108,7 @@ export function initMonasSouthAndRing(ctx) {
   const matDanaLobbyG  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x265460, roughness: 0.05, metalness: 0.14 }), 'danaLobG',  { floorH: 5.5, bayW: 1.85, envBoost: 2.15, nightLit: 1.95, warmTint: true });
   const matBumnGlass   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x0b6c8e, roughness: 0.05, metalness: 0.24 }), 'bumnGls2',  { floorH: 3.85, bayW: 2.15, envBoost: 2.35, nightLit: 1.08 });
   const matBumnDarkLob = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x0b1a24, roughness: 0.06, metalness: 0.22 }), 'bumnDkLob', { floorH: 4.4, bayW: 2.2, envBoost: 1.95, nightLit: 1.85, warmTint: true });
-  const matBumnCrownG  = patch(new THREE.MeshStandardMaterial({ color: 0x8daab8, roughness: 0.22, metalness: 0.34, transparent: true, opacity: 0.78 }), 'bumnCrnG', sh => {
+  const matBumnCrownG  = patch(new THREE.MeshStandardMaterial({ color: 0x8daab8, roughness: 0.22, metalness: 0.34, transparent: true, opacity: 0.78, depthWrite: false }), 'bumnCrnG', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       { float crnG = smoothstep(85.0, 95.5, vWPos.y);
         float uplight = mix(1.0, 0.36, crnG);
@@ -2186,54 +2186,58 @@ export function initMonasSouthAndRing(ctx) {
 
   /* E3) MAHKAMAH KONSTITUSI REPUBLIK INDONESIA (w497570492, 68m — 1:1 MK_RI.JPG!)
          9 monumental fluted cream-marble Corinthian columns on grand granite steps, bold carved MAHKAMAH KONSTITUSI
-         entablature, green-copper ribbed neoclassical dome, & stepped white-and-sky-blue ziggurat tower behind! */
+         entablature, green-copper ribbed neoclassical dome, & stepped white-and-sky-blue ziggurat tower behind!
+         Zero coplanar overlaps: podium glass strictly 4.2..19.2 (never hitting y=0 or y=22 marble cap),
+         steps cleanly forward of portico plinth (v >= 3.60), ziggurat tiers stacked cleanly without overlap! */
   addDet('w497570492', ({ r, fid, ring, o, cx, cz, scaleR }) => {
     const H = 68;
     const uS = o.u1 - o.u0, vS = o.v1 - o.v0, uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
-    /* Stepped neoclassical white-and-sky-blue ziggurat office tower occupying western 68% of footprint */
-    LMK.put(matMkSkyGls, ext([scaleR(ring, 0.980)], 0, 22), fid);
-    LMK.put(matMkMarble, ext([scaleR(ring, 1.002)], 0, 4.2), fid);
-    LMK.put(matMkMarble, ext([scaleR(ring, 1.002)], 19.2, 22), fid);
+    /* Podium strictly stratified: marble plinth (-0.15..4.2), recessed sky-blue curtain glass (4.2..19.2), marble cornice (19.2..22.0) */
+    LMK.put(matMkMarble, ext([scaleR(ring, 1.002)], -0.15, 4.2), fid);
+    LMK.put(matMkSkyGls, ext([scaleR(ring, 0.980)], 4.2, 19.2), fid);
+    LMK.put(matMkMarble, ext([scaleR(ring, 1.002)], 19.2, 22.0), fid);
     const tU = uM - uS * 0.14;
-    /* Tier 1 (y=22..46m), Tier 2 (y=46..58m), Tier 3 (y=58..66m) stepped classical ziggurat! */
-    LMK.put(matMkSkyGls, box(o, tU, vM, 22, uS * 0.52, 24, vS * 0.92), fid);
+    /* Tier 1 (22.0..45.2m), Cornice 1 (45.2..46.6m), Tier 2 (46.6..57.6m), Cornice 2 (57.6..58.8m), Tier 3 (58.8..65.0m) */
+    LMK.put(matMkSkyGls, box(o, tU, vM, 22.0, uS * 0.52, 23.2, vS * 0.92), fid);
     LMK.put(matMkMarble, box(o, tU, vM, 45.2, uS * 0.56, 1.4, vS * 0.96), fid);
-    LMK.put(matMkSkyGls, box(o, tU, vM, 46.6, uS * 0.38, 11.4, vS * 0.72), fid);
+    LMK.put(matMkSkyGls, box(o, tU, vM, 46.6, uS * 0.38, 11.0, vS * 0.72), fid);
     LMK.put(matMkMarble, box(o, tU, vM, 57.6, uS * 0.42, 1.2, vS * 0.76), fid);
     LMK.put(matMkMarble, box(o, tU, vM, 58.8, uS * 0.24, 6.2, vS * 0.46), fid);
     LMK.put(matAluSilver, cyl(...o.P(tU, vM), 65.0, 9.5, 0.45, 0.08, 6), fid); // crowning spire mast
-    /* Dense crisp classical white pilasters up the stepped ziggurat faces (mk_ri.jpg!) */
+    /* Dense crisp classical white pilasters up Tier 1 ziggurat face (stop cleanly below Cornice 1 at y=45.2!) */
     for (let v = -vS * 0.42; v <= vS * 0.42; v += 2.8) {
-      LMK.put(matMkMarble, box(o, tU + uS * 0.265, vM + v, 22, 0.75, 23.5, 0.58), fid);
+      LMK.put(matMkMarble, box(o, tU + uS * 0.265, vM + v, 22.0, 0.75, 23.2, 0.58), fid);
     }
-    /* GREEN-COPPER RIBBED NEOCLASSICAL DOME sitting right behind the front portico (mk_ri.jpg!) */
+    /* GREEN-COPPER RIBBED NEOCLASSICAL DOME sitting cleanly on y=22.0 podium deck behind the front portico */
     const [dmX, dmZ] = o.P(uM + uS * 0.14, vM);
     const dmR = Math.min(vS * 0.36, 9.2);
     LMK.put(matMkMarble, cyl(dmX, dmZ, 22.0, 2.2, dmR + 0.6, dmR + 0.3, 24), fid);
-    LMK.put(matMkCopper, new THREE.SphereGeometry(dmR, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.78, 1).translate(dmX, 24.0, dmZ), fid);
-    LMK.put(matMkMarble, cyl(dmX, dmZ, 24.0 + dmR * 0.74, 2.6, 2.1, 1.9, 12), fid);
-    LMK.put(matMkCopper, new THREE.SphereGeometry(1.9, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(dmX, 26.5 + dmR * 0.74, dmZ), fid);
-    /* MONUMENTAL 9-COLUMN CORINTHIAN PORTICO & GRAND GRANITE STEPS facing Monas East (+X), embedded -0.8m INTO wall! */
+    LMK.put(matMkCopper, new THREE.SphereGeometry(dmR, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.78, 1).translate(dmX, 24.2, dmZ), fid);
+    LMK.put(matMkMarble, cyl(dmX, dmZ, 24.2 + dmR * 0.74, 2.5, 2.1, 1.9, 12), fid);
+    LMK.put(matMkCopper, new THREE.SphereGeometry(1.9, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(dmX, 26.7 + dmR * 0.74, dmZ), fid);
+    /* MONUMENTAL 9-COLUMN CORINTHIAN PORTICO & GRAND GRANITE STEPS facing Monas East (+X), zero step-vs-plinth overlap! */
     const eE = pickFacingEdge(ring, cx, cz, 1, 0, 12);
     if (eE) {
       const pFr = frame(eE.mx + eE.ox * 2.8, eE.mz + eE.oz * 2.8, Math.atan2(-eE.ox, eE.oz));
       const pW = Math.min(eE.l * 0.94, 26.0);
-      /* Grand granite monumental approach steps */
+      /* Portico marble plinth (v = -3.2..+3.2, y = -0.15..2.60) */
+      LMK.put(matMkMarble, box(pFr, 0, 0, -0.15, pW + 0.8, 2.75, 6.4), fid);
+      /* Grand granite approach steps cleanly forward of portico plinth (v >= 3.20, non-overlapping 0.90m treads!) */
       for (let st = 0; st < 5; st++) {
-        LMK.put(stoneLM, box(pFr, 0, 3.2 + st * 0.95, 0, pW + 1.2, 2.6 - st * 0.48, 1.15), fid);
+        const stH = 2.18 - st * 0.42;
+        LMK.put(stoneLM, box(pFr, 0, 3.65 + st * 0.90, -0.15, pW + 1.2, stH + 0.15, 0.90), fid);
       }
-      LMK.put(matMkMarble, box(pFr, 0, 0, 0, pW + 0.8, 2.6, 7.2), fid);
       /* EXACTLY 9 MONUMENTAL FLUTED CREAM-MARBLE CORINTHIAN COLUMNS (symbol of the 9 Constitutional Justices!) */
       for (let k = 0; k < 9; k++) {
         const u = -pW * 0.45 + (k / 8) * (pW * 0.90);
-        LMK.put(matMkMarble, box(pFr, u, 2.4, 2.6, 1.15, 1.4, 1.15), fid);
-        LMK.put(matMkMarble, cyl(...pFr.P(u, 2.4), 4.0, 13.8, 0.54, 0.46, 12), fid);
-        LMK.put(matMkMarble, box(pFr, u, 2.4, 17.8, 1.32, 0.85, 1.32), fid);
+        LMK.put(matMkMarble, box(pFr, u, 2.2, 2.6, 1.15, 1.4, 1.15), fid);
+        LMK.put(matMkMarble, cyl(...pFr.P(u, 2.2), 4.0, 13.8, 0.54, 0.46, 12), fid);
+        LMK.put(matMkMarble, box(pFr, u, 2.2, 17.8, 1.32, 0.85, 1.32), fid);
       }
-      /* Bold classical entablature cornice holding MAHKAMAH KONSTITUSI lettering (front face at 2.8 + 3.6 = 6.4m!) */
-      LMK.put(matMkMarble, box(pFr, 0, 0, 18.65, pW + 1.4, 3.4, 7.2), fid);
+      /* Bold classical entablature cornice (y=18.65..22.25 proud of y=22.0 podium; front face at 2.8 + 3.2 = 6.00m!) */
+      LMK.put(matMkMarble, box(pFr, 0, 0, 18.65, pW + 1.4, 3.60, 6.4), fid);
       const sMk = makeSign('mkRiSign', 'MAHKAMAH KONSTITUSI', null, '#e4dfd3', '#1c1e22', '#b89642');
-      mountLogoOnEdge(ctx, eE, cx, cz, 20.3, Math.min(22.5, pW * 0.88), 2.4, sMk, 6.52, { mat: matMkMarble, backOff: 5.9, fid, label: 'MK_RI_Portico' });
+      mountLogoOnEdge(ctx, eE, cx, cz, 20.45, Math.min(22.5, pW * 0.88), 2.4, sMk, 6.24, { mat: matMkMarble, backOff: 5.96, fid, label: 'MK_RI_Portico' });
     }
   });
 

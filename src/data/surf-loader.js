@@ -188,7 +188,7 @@ function applySurfTextures(ctx, res, g2, sourceTag) {
   const oldSurf = U.uSurfTex.value;
   U.uSurfTex.value = tex;
   ctx.resources?.markShared?.(tex);
-  if (oldSurf && oldSurf._isSurfPlaceholder) oldSurf.dispose();
+  if (oldSurf && oldSurf !== tex) oldSurf.dispose();
   window.__surf = { NX: res.NX, NZ: res.NZ, G2: g2, source: sourceTag, cached: sourceTag !== 'worker' };
 
   const hTex = new THREE.DataTexture(res.hData, res.HX, res.HZ, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -201,7 +201,7 @@ function applySurfTextures(ctx, res, g2, sourceTag) {
   const oldH = U.uHeightTex.value;
   U.uHeightTex.value = hTex;
   ctx.resources?.markShared?.(hTex);
-  if (oldH && oldH._isSurfPlaceholder) oldH.dispose();
+  if (oldH && oldH !== hTex) oldH.dispose();
 }
 
 export async function initSurfaceMaps(ctx) {
@@ -242,11 +242,12 @@ export async function initSurfaceMaps(ctx) {
       }
       return false;
     };
-    // Give already-decoded worker payload up to 40ms to attach synchronously before Frame 1; otherwise resolve non-blocking!
-    const fastHit = await Promise.race([attachPrebaked(), new Promise(r => setTimeout(() => r('pending'), 40))]);
+    // Give already-decoded worker payload up to 40ms to attach synchronously before Frame 1; otherwise reuse the SAME pending promise (never invoke attachPrebaked twice)!
+    const prebakedAttempt = attachPrebaked();
+    const fastHit = await Promise.race([prebakedAttempt, new Promise(r => setTimeout(() => r('pending'), 40))]);
     if (fastHit === true) return;
     if (fastHit === 'pending') {
-      attachPrebaked().then(ok => {
+      prebakedAttempt.then(ok => {
         if (!ok) {
           runSurfWorker(ctx, g2).then(res => applySurfTextures(ctx, res, g2, 'worker')).catch(() => {});
         }

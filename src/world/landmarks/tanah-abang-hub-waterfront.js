@@ -126,7 +126,7 @@ export function initTanahAbangHubWaterfront(ctx) {
   const matKaiOrg   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xed6b23, roughness: 0.42, metalness: 0.14 }), 'taKaiOrg', { scale: 0.38, wetK: 0.18 });
   const matTjBlue   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1668b4, roughness: 0.38, metalness: 0.18 }), 'taTjBlue', { scale: 0.38, wetK: 0.18 });
   const matOjolGrn  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x0f9a44, roughness: 0.44, metalness: 0.14 }), 'taOjolGrn', { scale: 0.38, wetK: 0.18 });
-  const matPolyRoof = patch(new THREE.MeshStandardMaterial({ color: 0x8fb5cf, roughness: 0.18, metalness: 0.12, transparent: true, opacity: 0.72 }), 'taFlatPbr');
+  const matPolyRoof = patch(new THREE.MeshStandardMaterial({ color: 0x8fb5cf, roughness: 0.18, metalness: 0.12, transparent: true, opacity: 0.72, depthWrite: false }), 'taFlatPbr');
   const matTurfBkb  = patch(new THREE.MeshStandardMaterial({ color: 0x3b7e38, roughness: 0.88, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'taFlatPbr');
   const matPromSt   = patch(new THREE.MeshStandardMaterial({ color: 0xd0cbc0, roughness: 0.76, metalness: 0.03, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 }), 'taFlatPbr');
   const matPumpBlu  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b5c94, roughness: 0.42, metalness: 0.34 }), 'bkbPumpBlu', { scale: 0.40, wetK: 0.22 });

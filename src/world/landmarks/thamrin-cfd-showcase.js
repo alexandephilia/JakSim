@@ -48,7 +48,7 @@ export const THAMRIN_CFD_SHOWCASE_CURATION = {
   w486500803: { n: 'Sekolah Santa Theresia · Gedung A', h: 12, st: 3, t: 'school', own: true, note: 'Sekolah Santa Theresia Menteng (Gedung A): bangunan pendidikan heritage beratap genteng terakota.' },
   w1514023977:{ n: 'Gedung Parkir Sarinah Thamrin', h: 16, st: 3, t: 'parking', own: true, note: 'Gedung Parkir Bertingkat Sarinah (belakang Sarinah Thamrin): dek beton berkisi louver terbuka & parkiran atap.' },
   w120691386: { n: 'Oil Center · Pertamina Training & Consulting', h: 32, st: 3, t: 'office', own: true, note: 'Oil Center Thamrin (Jl. M.H. Thamrin Kav. 55): perkantoran modernis krem-biru tepat di selatan Sinarmas Land Plaza.' },
-  w317753794: { n: 'ARTOTEL Thamrin Jakarta', h: 31.5, st: 3, t: 'hotel', own: true, note: 'ARTOTEL Thamrin Jakarta (Jl. Sunda No. 3): hotel butik seni kontemporer monokrom hitam-putih berfasad kisi geometris.' },
+  /* ARTOTEL Thamrin (w317753794) owned canonically by kebon-sirih-hotels.js */
   w123620142: { n: 'AI Hotel Thamrin', h: 35, st: 3, t: 'hotel', own: true, note: 'AI Hotel Thamrin (Jl. Blora / Jl. M.H. Thamrin selatan Chubb Square): hotel butik modern fasad kaca & batu abu.' },
   w499209228: { n: 'Liberty Hotel Thamrin', h: 28, st: 3, t: 'hotel', own: true, note: 'Liberty Hotel Thamrin (Jl. Kendal / Thamrin Nine selatan): hotel butik krem-perunggu modern.' },
   w120827500: { n: 'Smart Hotel Thamrin', h: 45.5, st: 3, t: 'hotel', own: true, note: 'Smart Hotel Thamrin (Jl. M.H. Thamrin selatan Chubb Square): menara hotel modern 12 lantai putih-biru.' },
@@ -61,7 +61,7 @@ export const THAMRIN_CFD_SHOWCASE_CURATION = {
   w338596271: { n: 'Seribu Rasa Menteng', h: 9, st: 3, t: 'restaurant', own: true, note: 'Seribu Rasa Menteng (Jl. H. Agus Salim): restoran tropis modern ber-kanopi kayu-batu & taman palem.' },
   w122140788: { n: 'Wisma Nusantara East Annex', h: 46, st: 3, t: 'office', own: true, note: 'Menara Perkantoran Timur Wisma Nusantara / Pullman: fasad modernis putih-biru ber-kisi horizontal.' },
   w120827523: { n: 'Gedung Tatapuri Thamrin', h: 45, st: 3, t: 'office', own: true, note: 'Gedung Tatapuri (Jl. Kebon Kacang / Thamrin Nine selatan): menara perkantoran modernis krem-kaca & parapet gelap.' },
-  w120827522: { n: 'All Seasons Jakarta Thamrin', h: 48, st: 3, t: 'hotel', own: true, note: 'All Seasons Jakarta Thamrin (Jl. Talang Betutu): hotel modern putih-hijau ber-pita jendela & atap bar Skyloft.' },
+  /* All Seasons Jakarta Thamrin (w120827522) owned canonically by kebon-sirih-hotels.js (zero duplicate shell!) */
   w499209227: { n: 'Asia Pro Building', h: 25, st: 3, t: 'office', own: true, note: 'Asia Pro Building (Jl. Kota Bumi / Thamrin Nine selatan): gedung kantor kaca biru-krem.' },
   w303431173: { n: 'Clay Hotel Jakarta', h: 25, st: 3, t: 'hotel', own: true, note: 'Clay Hotel Jakarta (Jl. Blora / Dukuh Atas): hotel butik modern putih-terakota.' },
 };
@@ -1831,14 +1831,7 @@ export function initThamrinCfdShowcase(ctx) {
     }
     if (fid >= 0) Object.assign(FT[fid], { top: H + 4, hTxt: '32 m (Oil Center · Pertamina Training)', hSrc: 'Oil Center Thamrin / Pertamina Training & Consulting: brise-soleil vertikal krem-putih, kanopi drop-off Thamrin, & huruf timbul 3D PERTAMINA.', note: 'Aset arsitektural penuh Oil Center / Pertamina Training & Consulting + huruf timbul 3D PERTAMINA.' });
   });
-  addDet('w317753794', ({ r, fid, ring, cx, cz, scaleR }) => {
-    const H = 31.5;
-    LMK.put(matTcDark,   ext([scaleR(ring, 1.004)], 0, 3.6), fid);
-    LMK.put(matResWarmG, ext([scaleR(ring, 0.978)], 3.6, H - 1.5), fid);
-    for (let y = 3.6; y < H - 1.5; y += 3.4) LMK.put(y % 6.8 < 3.4 ? matTcWhite : matTcDark, ext([scaleR(ring, 1.004)], y, y + 1.05), fid);
-    putHollowParapet(matTcDark, scaleR(ring, 1.008), H - 1.5, H + 0.7, fid, 0.54);
-    put3DTextOnRing(LMK, edges, mat3dWhite, 'ARTOTEL', scaleR(ring, 1.006), cx, cz, 0, -1, H - 2.8, 1.8, 0.36, fid, { minL: 10, maxFrac: 0.68 });
-  });
+  /* Artotel Thamrin (w317753794) is owned canonically by kebon-sirih-hotels.js (full Darbotz 360° mural); zero duplicate shell here! */
 
   /* 5E) South Thamrin Nine & Bundaran HI Surrounding Mid-Rise Buildings (ALL bespoke own:true — ZERO raw procedural boxes!) */
   for (const [id, H, stoneM, glassM, roofType] of [
@@ -1853,7 +1846,6 @@ export function initThamrinCfdShowcase(ctx) {
     ['w338596271',  9.0, matTcTan,   matResWarmG, 'terra'],
     ['w122140788', 46.0, matTcWhite, matBcaGlass, 'flat'],
     ['w120827523', 45.0, matTcCream, matBcaGlass, 'flat'],
-    ['w120827522', 48.0, matTcWhite, matBcaGlass, 'garden'],
     ['w499209227', 25.0, matTcCream, matBcaGlass, 'flat'],
     ['w303431173', 25.0, matTcWhite, matResWarmG, 'flat'],
   ]) {
@@ -1876,9 +1868,6 @@ export function initThamrinCfdShowcase(ctx) {
         putHollowParapet(stoneM, scaleR(ring, 1.008), H - 1.5, H + 0.65, fid, 0.55);
         if (roofType === 'garden') LMK.put(matTcLawn, ext([scaleR(ring, 0.84)], H - 0.1, H + 0.45), fid);
         else LMK.put(matTcDark, ext([scaleR(ring, 0.58)], H - 0.1, H + 2.4), fid);
-      }
-      if (id === 'w120827522') {
-        put3DTextOnRing(LMK, edges, mat3dWhite, 'ALL SEASONS', scaleR(ring, 1.006), cx, cz, 1, 0, H - 3.0, 1.65, 0.34, fid, { minL: 12, maxFrac: 0.72 });
       }
     });
   }

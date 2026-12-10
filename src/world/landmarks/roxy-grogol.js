@@ -25,10 +25,10 @@ export function initRoxyGrogol(ctx) {
   const matTennisRed      = patch(new THREE.MeshStandardMaterial({ color: 0xa24e3e, roughness: 0.86, metalness: 0.02 }), 'roxyTenRed');
   const matTennisGrn      = patch(new THREE.MeshStandardMaterial({ color: 0x2d6e43, roughness: 0.84, metalness: 0.02 }), 'roxyTenGrn');
   const matGazeboRoof     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3f322a, roughness: 0.72, metalness: 0.06 }), 'roxyGazRoof', { scale: 0.44, wetK: 0.24 });
-  const matPoolWater      = patch(new THREE.MeshStandardMaterial({ color: 0x1b96b4, roughness: 0.36, metalness: 0.04, emissive: 0x0a4b5c, emissiveIntensity: 0.42 }), 'roxyPoolW');
+  const matPoolWater      = patch(new THREE.MeshStandardMaterial({ color: 0x1b96b4, roughness: 0.18, metalness: 0.06 }), 'roxyPoolW');
   const matBriBlue        = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x00529b, roughness: 0.34, metalness: 0.24 }), 'roxyBriBlu',  { scale: 0.38, wetK: 0.16 });
   const matBriOrange      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf37021, roughness: 0.40, metalness: 0.10 }), 'roxyBriOrg',  { scale: 0.40, wetK: 0.18 });
-  const matBusGlassRoxy   = patch(new THREE.MeshStandardMaterial({ color: 0x2a4f68, roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.68, side: THREE.DoubleSide }), 'roxyBusGl');
+  const matBusGlassRoxy   = patch(new THREE.MeshStandardMaterial({ color: 0x2a4f68, roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide }), 'roxyBusGl');
   const matRoxyFenceNet   = patch(new THREE.MeshStandardMaterial({ color: 0x1d422d, roughness: 0.68, metalness: 0.18, transparent: true, opacity: 0.30, side: THREE.DoubleSide, depthWrite: false }), 'roxyTenNet');
   const mk3DLetterMat = (key, hex, glowVec) => patch(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.26, metalness: 0.28 }), key, sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -250,7 +250,7 @@ export function initRoxyGrogol(ctx) {
   addDet('w121716529', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H_POD = 22.4;
     const H_TOW = r.h || 54.0;
-    const rCore = scaleR(ring, 0.994), rTrim = scaleR(ring, 1.008);
+    const rCore = safeInset(scaleR(ring, 0.999), 0.50), rTrim = scaleR(ring, 1.008);
     /* Exact North facade angle from OSM vertices [-2761,-1906] -> [-2659.5,-1907.5] */
     const northAng = Math.atan2(-1907.5 - (-1906.0), -2659.5 - (-2761.0)); // -0.01478 rad!
     const fNorth = frame(-2710.25, -1906.75, northAng); // +u = East, -v = North (outward!)
@@ -658,7 +658,7 @@ export function initRoxyGrogol(ctx) {
       const wallM = RUKO_WALLS[idx % RUKO_WALLS.length];
       const awnM  = rid === 'w498735825' ? matBriOrange : RUKO_AWNS[idx % RUKO_AWNS.length];
       LMK.put(matAndesite,  ext([scaleR(ring, 1.006)], 0, 0.9), fid);
-      LMK.put(wallM,        ext([scaleR(ring, 0.992)], 0.9, H), fid);
+      LMK.put(wallM,        ext([safeInset(scaleR(ring, 0.998), 0.50)], 0.9, H), fid);
       /* Recessed dark-glass ground retail bays + cantilevered metal shop awning */
       LMK.put(matRoxyGlass, ext([scaleR(ring, 0.998)], 1.0, 3.9), fid);
       LMK.put(awnM,         ext([scaleR(ring, 1.042)], 3.9, 4.55), fid);
@@ -691,7 +691,7 @@ export function initRoxyGrogol(ctx) {
   addDet('w498735793', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h || 22.0;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.012)], 0, 1.2), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 1.2, H), fid);
+    LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 0.998), 0.50)], 1.2, H), fid);
     LMK.put(matRoxyGlass,  ext([scaleR(ring, 0.998)], 1.8, H - 2.2), fid);
     for (let y = 4.8; y < H - 2.4; y += 3.6) {
       LMK.put(matWhiteClean, ext([scaleR(ring, 1.012)], y, y + 0.52), fid);
@@ -719,7 +719,7 @@ export function initRoxyGrogol(ctx) {
   addDet('w492482608', ({ fid, ring, scaleR, cx, cz }) => {
     const H = 8.4;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.03)], 0, 0.8), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.99)], 0.8, H), fid);
+    LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 0.998), 0.50)], 0.8, H), fid);
     LMK.put(matSwEmerald,  ext([scaleR(ring, 1.02)], H - 0.8, H + 0.55), fid);
     LMK.put(matRoxyGlass,  ext([scaleR(ring, 0.998)], 2.2, 5.8), fid);
     /* Octagonal Drum + Ribbed Emerald Dome + Golden Finial Spire */
@@ -745,7 +745,7 @@ export function initRoxyGrogol(ctx) {
     LMK.put(matAndesite,    ext([scaleR(ring, 1.016)], 0, 3.4), fid);
     LMK.put(matWhiteClean,  ext([scaleR(ring, 1.022)], 3.4, 3.85), fid);
     /* Badan utama panel ACP krem melengkung (3.8..18.5 m) */
-    LMK.put(matRoxySqCream, ext([scaleR(ring, 0.996)], 3.85, 18.6), fid);
+    LMK.put(matRoxySqCream, ext([safeInset(scaleR(ring, 1.004), 0.50)], 3.85, 18.6), fid);
     /* Pita jendela kaca dasar di atas teras + sabuk kaca gelap lantai tengah */
     LMK.put(matRoxyGlass,   ext([scaleR(ring, 1.004)], 4.0, 6.8), fid);
     LMK.put(matDarkCharc,   ext([scaleR(ring, 1.006)], 8.6, 10.2), fid);
@@ -883,7 +883,7 @@ export function initRoxyGrogol(ctx) {
     addDet(id, ({ r, fid, ring, scaleR, cx, cz }) => {
       const H = r.h || 14;
       LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], 0, 1.0), fid);
-      LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 1.0, H), fid);
+      LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 1.000), 0.50)], 1.0, H), fid);
       /* Pita jendela rumah sakit tenang dengan spandrel krem-kuning lembut */
       for (let y = 3.8; y < H - 1.2; y += 3.5) {
         LMK.put(w1SkyGlass,  ext([scaleR(ring, 1.000)], y, y + 1.85), fid);
@@ -1175,7 +1175,7 @@ export function initRoxyGrogol(ctx) {
   addDet('w156926483', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h || 56;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.015)], 0, 4.2), fid);
-    LMK.put(matRoxySand,   ext([scaleR(ring, 0.992)], 4.2, H), fid);
+    LMK.put(matRoxySand,   ext([safeInset(scaleR(ring, 1.000), 0.50)], 4.2, H), fid);
     for (let y = 7.4; y < H - 1.5; y += 3.35) {
       LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.000)], y, y + 1.75), fid);
       LMK.put(matWhiteClean, ext([scaleR(ring, 1.028)], y - 0.35, y + 0.22), fid);
@@ -1207,7 +1207,7 @@ export function initRoxyGrogol(ctx) {
   addDet('w518483317', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h || 24;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.014)], 0, 2.2), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.995)], 2.2, H), fid);
+    LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 1.004), 0.50)], 2.2, H), fid);
     for (let y = 5.4; y < H - 1.2; y += 3.6) {
       LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.004)], y, y + 1.8), fid);
       LMK.put(matRoxySqLouver,ext([scaleR(ring, 1.026)], y + 1.8, y + 2.25), fid);
@@ -1226,7 +1226,7 @@ export function initRoxyGrogol(ctx) {
   addDet('w162934217', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h || 12.5;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.012)], 0, 1.2), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 1.2, H), fid);
+    LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 1.002), 0.50)], 1.2, H), fid);
     for (const y of [2.6, 7.2]) LMK.put(w1SkyGlass, ext([scaleR(ring, 1.002)], y, y + 2.6), fid);
     LMK.put(matSwEmerald,  hollowParapet(ring, H - 0.6, H + 0.72, 0.20, 1.15), fid);
     LMK.put(goldM,         hollowParapet(ring, H + 0.70, H + 1.02, 0.22, 0.65), fid);
@@ -1277,7 +1277,7 @@ export function initRoxyGrogol(ctx) {
   addDet('w492106148', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h || 14;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], 0, 0.9), fid);
-    LMK.put(matRoxySand,   ext([scaleR(ring, 0.992)], 0.9, H), fid);
+    LMK.put(matRoxySand,   ext([safeInset(scaleR(ring, 1.002), 0.50)], 0.9, H), fid);
     for (let y = 3.2; y < H - 1.2; y += 3.5) {
       LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.002)], y, y + 1.65), fid);
       LMK.put(matWhiteClean, ext([scaleR(ring, 1.022)], y - 0.35, y + 0.18), fid);
@@ -1294,7 +1294,7 @@ export function initRoxyGrogol(ctx) {
   addDet('w518483332', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h || 12;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.01)], 0, 1.0), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 1.0, H), fid);
+    LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 1.002), 0.50)], 1.0, H), fid);
     LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.002)], 3.2, H - 2.0), fid);
     LMK.put(matTerra,      ext([scaleR(ring, 1.045)], H, H + 1.4), fid);
     LMK.put(matTerra,      ext([scaleR(ring, 0.72)],  H + 1.4, H + 3.8), fid);

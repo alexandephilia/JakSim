@@ -154,8 +154,11 @@ findings.push(...checkWorldDeterminism(fileMap));
   const aq = fs.readFileSync('src/loop/shadows-wind-aq.js', 'utf8');
   const invIdx = aq.indexOf('function getResourceInventory');
   const invBody = invIdx >= 0 ? aq.slice(invIdx, invIdx + 2200) : '';
-  if (!invBody.includes('volPass?.rtM') || !invBody.includes('bloom?.mips') || !invBody.includes('BOKEH_PASS?.rtA') || !invBody.includes('BOKEH_PASS?.rt')) {
-    findings.push(`[TELEMETRY-RT] src/loop/shadows-wind-aq.js: getResourceInventory missing real RT fields (rtM/mips/rtA/rt)`);
+  if (!invBody.includes('volPass?.rtM') || !invBody.includes('bloom?.mips') || !invBody.includes('BOKEH_PASS?.rt')) {
+    findings.push(`[TELEMETRY-RT] src/loop/shadows-wind-aq.js: getResourceInventory missing real RT fields (rtM/mips/rt)`);
+  }
+  if (invBody.includes('BOKEH_PASS?.rtA')) {
+    findings.push(`[TELEMETRY-RT] src/loop/shadows-wind-aq.js: still reports removed bokeh.rtA pre-pass target`);
   }
   if (!fs.existsSync('src/core/resource-registry.js')) {
     findings.push(`[OWNERSHIP] Missing src/core/resource-registry.js`);
@@ -222,6 +225,11 @@ findings.push(...checkWorldDeterminism(fileMap));
   }
   if (!pip.includes('hasSwapBeforeCloud') || !pip.includes('_origSwapBuffers')) {
     findings.push(`[PHASE5-COPY] src/post/pipeline.js missing zero-copy SceneRenderPass bypass`);
+  }
+  const bkIdx = pip.indexOf('class BokehPass');
+  const bkBody = bkIdx >= 0 ? pip.slice(bkIdx, pip.indexOf('const bokehPass', bkIdx)) : '';
+  if (!bkBody || bkBody.includes('rtA') || bkBody.includes('preMat')) {
+    findings.push(`[BOKEH-SINGLE-PASS] src/post/pipeline.js BokehPass reintroduced 2-pass preMat/rtA preroll (must stay 1-pass Vogel disc)`);
   }
   const aq = fs.readFileSync('src/loop/shadows-wind-aq.js', 'utf8');
   if (!aq.includes('applyCpuQ') || !aq.includes('AQ.cpuLvl')) {
@@ -614,6 +622,31 @@ findings.push(...checkWorldDeterminism(fileMap));
   };
   for (const td of tempDirs) walkAll(td);
   findings.push(...checkNoStrayTestScreenshots(relCandidates));
+}
+
+// 11. Geometry & WebGL2 runtime hygiene invariants (zero unguarded identifier .toNonIndexed(), zero invalid wrapR in 3D RT options, zero object emitCol in mkArchSign)
+{
+  let unguardedNonIdx = 0;
+  for (const f of files) {
+    const src = fileMap[f];
+    const lines = src.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      if (/^\s*(\/\/|\*)/.test(ln)) continue;
+      if (!/\.toNonIndexed\(\)/.test(ln)) continue;
+      if (/\.index\s*\?/.test(ln) || /if\s*\([^)]*\.index\)/.test(ln)) continue;
+      if (/\b[A-Za-z_$][\w$]*\.toNonIndexed\(\)/.test(ln)) unguardedNonIdx++;
+    }
+    if (/new\s+THREE\.WebGL3DRenderTarget\s*\([\s\S]{0,400}\bwrapR\s*:/.test(src)) {
+      findings.push(`[WEBGL2-WRAP-R] ${f} passes wrapR in WebGL3DRenderTarget options (set rt3d.texture.wrapR directly to avoid Three.js Texture.setValues warning)`);
+    }
+    if (/mkArchSign\s*\([\s\S]{0,600}?\}\s*,\s*\{/.test(src)) {
+      findings.push(`[ARCH-SIGN-SIG] ${f} passes an options object as emitCol to mkArchSign() (pass 'vec3(...)' string + nightGain number)`);
+    }
+  }
+  if (unguardedNonIdx > 0) {
+    findings.push(`[GEO-NON-INDEXED] ${unguardedNonIdx} unguarded identifier .toNonIndexed() call(s) in src/ (guard with g.index ? g.toNonIndexed() : g or ensureNonIndexed(g))`);
+  }
 }
 
 console.log('=== JakSim Performance & Lifecycle Invariant Audit ===');

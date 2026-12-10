@@ -76,7 +76,7 @@ export function initJakartaNotableMalls(ctx) {
   const mGarVoid   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x171a1e, roughness: 0.90, metalness: 0.05 }), 'jnmGarV', { scale: 0.48, wetK: 0.15 });
   const mLawnRoof  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b6e32, roughness: 0.86, metalness: 0.02 }), 'jnmLawn', { scale: 0.50, wetK: 0.22 });
   const mCushion   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.72, metalness: 0.02 }), 'jnmCush', { scale: 0.40, wetK: 0.18 });
-  const mSkylight  = new THREE.MeshStandardMaterial({ color: 0x628ba6, roughness: 0.10, metalness: 0.16, transparent: true, opacity: 0.84, side: THREE.DoubleSide });
+  const mSkylight  = new THREE.MeshStandardMaterial({ color: 0x628ba6, roughness: 0.10, metalness: 0.16, transparent: true, opacity: 0.84, depthWrite: false, side: THREE.DoubleSide });
   const mFenceMesh = new THREE.MeshStandardMaterial({ color: 0x203828, roughness: 0.65, metalness: 0.35, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false });
 
   const m3dGold   = mk3DChannelMat(patch, rep, 't3dGold',  0xe8c474, 'vec3(1.28, 0.98, 0.42)', { dayGlow: 0.22, nightGlow: 1.92, metalness: 0.56 });

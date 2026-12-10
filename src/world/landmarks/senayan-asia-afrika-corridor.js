@@ -286,7 +286,7 @@ export function initSenayanAsiaAfrikaCorridor(ctx, shared = {}) {
     const gCan = new THREE.BoxGeometry(2.75, 0.08, 11.6);
     gCan.rotateZ(d * 0.10);
     gCan.translate(st.x + d * 0.10, yPlat + 3.14, st.z);
-    LMK.put(matCyanGlass, gCan.toNonIndexed(), fid);
+    LMK.put(matCyanGlass, (gCan.index ? gCan.toNonIndexed() : gCan), fid);
     LMK.put(matDarkSteel, box(fS, -d * 1.15, 0, yPlat + 2.92, 0.16, 0.18, 11.8), fid);
     // Back tempered-glass wind screen + stainless steel waiting bench + blue TransJakarta route totem pylon
     LMK.put(matCyanGlass, box(fS, -d * 1.05, 0, yPlat + 0.25, 0.08, 2.45, 9.6), fid);

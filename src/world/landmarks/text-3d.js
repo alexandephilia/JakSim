@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { mergeParts } from '../arch/tectonic-kernel.js';
-import { put3DMetroSerifLogo, put3DSogoSerifLogo } from './plaza-senayan-mark.js';
 
 /* ============================================================================
    SHARED TRUE 3D EXTRUDED ARCHITECTURAL CHANNEL LETTERING ENGINE
@@ -648,22 +647,6 @@ function _extrudePlace(LMK, mat, shape, depth, charH, lx, ly, lz, basis, wx, yBa
   g.translate(wx, yBase, wz);
   g.computeVertexNormals();
   LMK.put(mat, g, fid);
-}
-
-/**
- * Sculpted 3D SOGO Emblem (Circular Ring + Interior Hourglass Ribbon) + Classical Serif `SOGO`.
- * Verified against May 2025 Street View at Plaza Senayan NW Parapet.
- */
-export function put3DSogoMark(LMK, redMat, railMat, wx, yBase, wz, nx, nz, charH, depth, fid = -1, opts = {}) {
-  return put3DSogoSerifLogo(LMK, redMat, railMat, wx, yBase, wz, nx, nz, charH, depth, fid, opts);
-}
-
-/**
- * Sculpted 3D METRO Emblem (Bevel-Framed Interlocking M Monogram with open counter) + Classical Roman Serif `METRO`.
- * Verified against Street View & Plaza Senayan SW Wing architectural photography.
- */
-export function put3DMetroMark(LMK, redMat, railMat, wx, yBase, wz, nx, nz, charH, depth, fid = -1, opts = {}) {
-  return put3DMetroSerifLogo(LMK, redMat, railMat, wx, yBase, wz, nx, nz, charH, depth, fid, opts);
 }
 
 /**

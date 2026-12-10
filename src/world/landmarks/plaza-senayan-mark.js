@@ -577,3 +577,4 @@ export function put3DSogoSerifLogo(LMK, redMat, railMat, wx, yBase, wz, nx, nz, 
 export const PLAZA_SENAYAN_SERIF_CHARS = Object.freeze([
   'P', 'L', 'A', 'Z', 'S', 'E', 'N', 'Y', 'M', 'T', 'R', 'O', 'G', 'I', 'C', 'D', 'K', 'U', 'B', 'H', 'F', 'V',
 ]);
+export { put3DSogoSerifLogo as put3DSogoMark, put3DMetroSerifLogo as put3DMetroMark };

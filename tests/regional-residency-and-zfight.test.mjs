@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { createCityBuildField } from '../src/core/city-build-field.js';
 import { pickEvictions } from '../src/core/geo-codec.js';
 
@@ -46,4 +47,21 @@ test('anti-Z-fighting glass recess invariant: zero coplanar Glass*scaleR(ring, 0
     const hits = [...src.matchAll(re)];
     assert.equal(hits.length, 0, `${file} must not wrap glass coplanarly outside solid walls (${hits.length} violation(s))`);
   }
+});
+
+test('single spatial ownership invariant: zero duplicate addDet(osmId) overlapping building shells across all landmarks', () => {
+  const dir = 'src/world/landmarks';
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.js'));
+  const owners = new Map();
+  const re = /addDet\(\s*['"](w\d+)['"]/g;
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    for (const m of src.matchAll(re)) {
+      const id = m[1];
+      if (!owners.has(id)) owners.set(id, []);
+      owners.get(id).push(f);
+    }
+  }
+  const dups = [...owners.entries()].filter(([, arr]) => arr.length > 1);
+  assert.deepEqual(dups, [], `Duplicate addDet() overlapping building shells found: ${JSON.stringify(dups)}`);
 });

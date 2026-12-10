@@ -879,8 +879,8 @@ export async function initTraffic(ctx) {
   }
 
   const vehMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.38, clippingPlanes: SLAB_CLIP, clipShadows: true }), 'veh', sh => {
-    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aLight; attribute float aBrake; attribute float aPaint; attribute float aMatId; varying float vLight; varying float vBrake; varying float vPaint; varying float vMatId; varying float vVehY; varying float vVehId;');
-    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vBrake = aBrake; vPaint = aPaint; vMatId = aMatId; vVehY = position.y; vVehId = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);');
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aLight; attribute float aBrake; attribute float aVehId; attribute float aPaint; attribute float aMatId; varying float vLight; varying float vBrake; varying float vPaint; varying float vMatId; varying float vVehY; varying float vVehId;');
+    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vBrake = aBrake; vPaint = aPaint; vMatId = aMatId; vVehY = position.y; vVehId = aVehId;');
     sh.vertexShader = rep(sh.vertexShader, '#include <color_vertex>', `vColor = vec3(1.0); vColor *= color;
       #ifdef USE_INSTANCING_COLOR
       float _pId = floor(aPaint + 0.5);
@@ -921,7 +921,7 @@ export async function initTraffic(ctx) {
         float _fresV = pow(1.0 - clamp(dot(_Nv, _Vv), 0.0, 1.0), 3.4);
         float _ndHv = max(dot(_Nv, normalize(_Vv + _Lv)), 0.0);
         float _albLv = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
-        float _litV = smoothstep(0.02, 0.22, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albLv) * _sunTrans;
+        float _litV = smoothstep(0.02, 0.22, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albLv) * _stylSh * _sunTrans;
         float _mIdA = floor(vMatId + 0.5);
         float _vSurf = _mIdA < 0.5 ? 1.0 : (_mIdA < 1.5 ? 1.18 : (_mIdA < 2.5 ? 0.0 : (_mIdA < 3.5 ? 0.75 : (_mIdA < 4.5 ? 0.10 : 0.38))));
         float _vOv = max(uOvercast, overcastAt(vWPos.xz));
@@ -946,23 +946,28 @@ export async function initTraffic(ctx) {
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       ${CEL_VEHICLE_GLSL}
-      float _vRainL = smoothstep(0.14, 0.50, rainAt(vWPos.xz));
-      float _vhh = uHour < 12.0 ? uHour + 24.0 : uHour;
-      float _vhOn = 17.32 + vVehId * 0.68;
-      float _vhOff = 29.88 - vVehId * 0.38;
-      float _vStag = smoothstep(_vhOn, _vhOn + 0.04, _vhh) * (1.0 - smoothstep(_vhOff, _vhOff + 0.05, _vhh));
-      float _vLampOn = max(_vStag, _vRainL * 0.88);
-      vec3 _headTint = mix(mix(vec3(1.0, 0.79, 0.50), vec3(1.0, 0.93, 0.80), smoothstep(0.05, 0.52, vVehId)), vec3(0.86, 0.94, 1.0), smoothstep(0.55, 0.92, vVehId));
-      if (vLight > 0.5 && vLight < 1.5) totalEmissiveRadiance += _headTint * (0.05 + 7.4 * _vLampOn);
-      if (vLight > 1.5 && vLight < 2.5) totalEmissiveRadiance += mix(vec3(1.0, 0.025, 0.014), vec3(1.15, 0.06, 0.02), vBrake * 0.5) * (0.08 + 2.8 * _vLampOn + 7.2 * vBrake);
-      if (vLight > 2.5 && vLight < 3.5) totalEmissiveRadiance += vec3(1.0,0.55,0.12) * (0.55 + 3.0 * _vStag) * (0.75 + 0.25*step(0.5, fract(vWPos.x*0.9 + vWPos.z*0.9)));
-      if (vLight > 3.5 && vLight < 4.5) {
-        float _stB = step(0.5, fract(uTime * 4.2 + vVehId * 3.7));
-        totalEmissiveRadiance += vec3(0.08, 0.48, 1.0) * (_stB * (2.6 + 6.5 * _vLampOn) + 0.35);
-      }
-      if (vLight > 4.5) {
-        float _stR = 1.0 - step(0.5, fract(uTime * 4.2 + vVehId * 3.7));
-        totalEmissiveRadiance += vec3(1.0, 0.08, 0.06) * (_stR * (2.6 + 6.5 * _vLampOn) + 0.35);
+      float _ignOn = step(-0.5, vBrake);
+      float _brk = max(vBrake, 0.0);
+      if (_ignOn > 0.5) {
+        float _vRainL = smoothstep(0.14, 0.50, rainAt(vWPos.xz));
+        float _inTun = smoothstep(-0.35, -1.15, vWPos.y);
+        float _vhh = uHour < 12.0 ? uHour + 24.0 : uHour;
+        float _vhOn = 17.32 + vVehId * 0.68;
+        float _vhOff = 29.88 - vVehId * 0.38;
+        float _vStag = smoothstep(_vhOn, _vhOn + 0.04, _vhh) * (1.0 - smoothstep(_vhOff, _vhOff + 0.05, _vhh));
+        float _vLampOn = max(max(_vStag, _vRainL * 0.88), max(_inTun, smoothstep(0.60, 0.90, uOvercast) * 0.72));
+        vec3 _headTint = mix(mix(vec3(1.0, 0.79, 0.50), vec3(1.0, 0.93, 0.80), smoothstep(0.05, 0.52, vVehId)), vec3(0.86, 0.94, 1.0), smoothstep(0.55, 0.92, vVehId));
+        if (vLight > 0.5 && vLight < 1.5) totalEmissiveRadiance += _headTint * (0.04 + 6.8 * _vLampOn);
+        if (vLight > 1.5 && vLight < 2.5) totalEmissiveRadiance += mix(vec3(1.0, 0.025, 0.014), vec3(1.18, 0.06, 0.02), _brk * 0.55) * (0.06 + 2.4 * _vLampOn + 7.8 * _brk);
+        if (vLight > 2.5 && vLight < 3.5) totalEmissiveRadiance += vec3(1.0, 0.55, 0.12) * (0.50 + 2.6 * _vStag) * (0.75 + 0.25 * step(0.5, fract(vWPos.x * 0.9 + vWPos.z * 0.9)));
+        if (vLight > 3.5 && vLight < 4.5) {
+          float _stB = step(0.5, fract(uTime * 4.2 + vVehId * 3.7));
+          totalEmissiveRadiance += vec3(0.08, 0.48, 1.0) * (_stB * (2.6 + 6.2 * _vLampOn) + 0.35);
+        }
+        if (vLight > 4.5) {
+          float _stR = 1.0 - step(0.5, fract(uTime * 4.2 + vVehId * 3.7));
+          totalEmissiveRadiance += vec3(1.0, 0.08, 0.06) * (_stR * (2.6 + 6.2 * _vLampOn) + 0.35);
+        }
       }`);
   });
 
@@ -1031,10 +1036,11 @@ export async function initTraffic(ctx) {
   tailBeamGeo.setAttribute('aMeta', tailMetaAttr);
   const beamMat = (head) => new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
     uniforms: {
       uTime: U.uTime, uNight: U.uNight, uHour: U.uHour, uWet: U.uWet, uOvercast: U.uOvercast,
-      uMapXf: U.uMapXf, uRainOn: U.uRainOn, uRainCell: U.uRainCell, uPpm: U.uPpm
+      uMapXf: U.uMapXf, uRainOn: U.uRainOn, uPpm: U.uPpm,
+      uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn, uSmog: U.uSmog, uCamBack: U.uCamBack
     },
     vertexShader: head
       ? `attribute float aLayer; attribute vec4 aMeta;
@@ -1042,8 +1048,12 @@ export async function initTraffic(ctx) {
          varying vec2 vUv; varying vec3 vWPos; varying float vLayer; varying vec4 vMeta; varying float vFwdDot;
          void main(){
            vUv = uv; vLayer = aLayer; vMeta = aMeta; vFwdDot = 1.0;
-           float isMoto = 1.0 - smoothstep(0.15, 0.35, aMeta.y);
-           float isHeavy = smoothstep(0.65, 0.95, aMeta.y);
+           float clsY = aMeta.y - step(1.5, aMeta.y) * 2.0;
+           float isMoto = 1.0 - smoothstep(0.15, 0.35, clsY);
+           float isHeavy = smoothstep(0.65, 0.95, clsY);
+           vec3 vehFwd = normalize(mat3(modelMatrix) * vec3(instanceMatrix[0].xyz));
+           vec3 camB = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
+           vFwdDot = dot(vehFwd, camB);
            if (aLayer > 1.5) {
              if (isMoto > 0.5 && aLayer > 2.5) {
                vWPos = vec3(0.0);
@@ -1055,13 +1065,10 @@ export async function initTraffic(ctx) {
              float sideSgn = aLayer < 2.5 ? -1.0 : 1.0;
              vec3 anchorLocal = vec3(-0.5, lampY, sideSgn * sepLocal);
              vec3 wpAnchor = (modelMatrix * instanceMatrix * vec4(anchorLocal, 1.0)).xyz;
-             vec3 vehFwd = normalize(mat3(modelMatrix) * vec3(instanceMatrix[0].xyz));
              vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
              vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-             vec3 camB = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
-             vFwdDot = dot(vehFwd, camB);
-             float baseRad = isMoto > 0.5 ? 0.54 : mix(0.70, 0.90, isHeavy);
-             float flareRad = clamp(baseRad + 4.4 / max(uPpm, 0.35), baseRad, baseRad * 3.3);
+             float baseRad = isMoto > 0.5 ? 0.52 : mix(0.68, 0.86, isHeavy);
+             float flareRad = clamp(baseRad + 4.2 / max(uPpm, 0.35), baseRad, baseRad * 3.1);
              vec2 cOff = (uv - 0.5) * 2.0;
              vec3 wpBill = wpAnchor + vehFwd * 0.10 + camB * 0.14 + (camR * cOff.x + camU * cOff.y) * flareRad;
              vWPos = wpBill;
@@ -1118,39 +1125,43 @@ export async function initTraffic(ctx) {
            gl_Position = projectionMatrix * viewMatrix * wp;
          }`,
     fragmentShader: head
-      ? `uniform float uTime, uNight, uHour, uWet, uOvercast, uRainOn; uniform vec4 uMapXf; uniform vec4 uRainCell[8];
+      ? `uniform float uTime, uNight, uHour, uWet, uOvercast, uRainOn, uWeatherLUTOn, uSmog; uniform vec4 uMapXf; uniform vec3 uCamBack; uniform sampler2D uWeatherLUT;
          varying vec2 vUv; varying vec3 vWPos; varying float vLayer; varying vec4 vMeta; varying float vFwdDot;
          float locRainB(vec2 xz){
-           if (uRainOn < 0.01) return 0.0;
-           float m = 0.0;
-           for (int i = 0; i < 8; i++) { vec4 c = uRainCell[i]; if (c.w <= 0.01) continue; float d = length(xz - c.xy) / max(c.z, 1.0); m = max(m, (1.0 - smoothstep(0.18, 1.12, d)) * c.w); }
-           return clamp(m, 0.0, 1.2);
+           if (uRainOn < 0.01 || uWeatherLUTOn < 0.5) return uRainOn * 0.5;
+           vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+           if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+           return clamp(textureLod(uWeatherLUT, uv, 0.0).b * 2.0, 0.0, 1.2);
          }
-         float evalOptic(float uE, float dv, float narrow){
-           float sig = mix(0.050, 0.42, pow(max(uE, 0.0), 0.72)) * narrow;
+         float evalOptic(float uE, float dv, float narrow, float hiB){
+           float sig = mix(0.050, mix(0.42, 0.35, hiB), pow(max(uE, 0.0), 0.72)) * narrow;
            float invSig = 1.0 / max(sig, 0.02);
            float d1 = dv * invSig;
            float lat = exp(-0.5 * d1 * d1);
            float dCore = dv * invSig * 2.35;
            float core = exp(-0.5 * dCore * dCore);
-           float decay = 1.0 / (1.0 + 3.4 * uE + 16.5 * uE * uE);
+           float decay = 1.0 / (1.0 + mix(3.4, 2.2, hiB) * uE + mix(16.5, 9.5, hiB) * uE * uE);
            float dWide = dv * invSig * 0.46;
            float spill = exp(-0.5 * dWide * dWide) / (1.0 + 7.4 * uE + 26.0 * uE * uE);
-           return core * decay * 0.86 + lat * decay * 0.56 + spill * 0.34;
+           return core * decay * mix(0.86, 1.12, hiB) + lat * decay * 0.56 + spill * 0.34;
          }
          void main(){
            vec2 dEdge = min(vWPos.xz - uMapXf.xy, (uMapXf.xy + uMapXf.zw) - vWPos.xz);
            float inS = smoothstep(0.0, 5.0, min(dEdge.x, dEdge.y));
            if (inS < 0.005) discard;
-           float rLoc = locRainB(vWPos.xz), wLoc = clamp(max(rLoc * 1.15, uWet * 0.28), 0.0, 1.0);
+           float inTun = smoothstep(-0.35, -1.15, vWPos.y);
+           float rLoc = locRainB(vWPos.xz) * (1.0 - inTun), wLoc = clamp(max(rLoc * 1.15, uWet * 0.28), 0.0, 1.0) * (1.0 - inTun);
            float _bhh = uHour < 12.0 ? uHour + 24.0 : uHour;
            float _bhOn = 17.32 + vMeta.x * 0.68, _bhOff = 29.88 - vMeta.x * 0.38;
            float _bStag = smoothstep(_bhOn, _bhOn + 0.04, _bhh) * (1.0 - smoothstep(_bhOff, _bhOff + 0.05, _bhh));
            float dayRainK = (1.0 - _bStag) * smoothstep(0.12, 0.48, rLoc);
-           float duskVis = max(_bStag, max(smoothstep(0.12, 0.45, rLoc) * 0.85, wLoc * uOvercast * 0.40));
+           float isEm = step(0.95, vMeta.w);
+           float duskVis = max(max(_bStag, inTun), max(isEm * 0.65, max(smoothstep(0.12, 0.45, rLoc) * 0.85, max(smoothstep(0.58, 0.90, uOvercast) * 0.65, wLoc * uOvercast * 0.40))));
            if (duskVis < 0.005) discard;
-           float isMoto = 1.0 - smoothstep(0.15, 0.35, vMeta.y);
-           float isHeavy = smoothstep(0.65, 0.95, vMeta.y);
+           float isHighB = step(1.5, vMeta.y);
+           float clsY = vMeta.y - isHighB * 2.0;
+           float isMoto = 1.0 - smoothstep(0.15, 0.35, clsY);
+           float isHeavy = smoothstep(0.65, 0.95, clsY);
            vec3 col = mix(
              mix(vec3(1.00, 0.77, 0.45), vec3(1.00, 0.93, 0.79), smoothstep(0.08, 0.52, vMeta.z)),
              vec3(0.86, 0.94, 1.00),
@@ -1162,18 +1173,19 @@ export async function initTraffic(ctx) {
              float r = length(p);
              if (r > 1.0) discard;
              float rEnv = smoothstep(1.0, 0.18, r);
-             float core = exp(-r * r * 42.0) * 1.34;
-             float halo = exp(-r * 4.3) * 0.34 * rEnv;
-             float streak = exp(-abs(p.y) * 18.0 - abs(p.x) * 2.5) * 0.27 * smoothstep(1.0, 0.16, abs(p.x));
-             float star = (exp(-abs(p.x + p.y) * 18.0 - r * 3.8) + exp(-abs(p.x - p.y) * 18.0 - r * 3.8)) * 0.06 * rEnv;
-             float dirVis = 0.30 + 0.70 * smoothstep(-0.35, 0.52, vFwdDot);
+             float core = exp(-r * r * 42.0) * (1.30 + 0.35 * isHighB);
+             float halo = exp(-r * 4.3) * (0.32 + 0.14 * isHighB) * rEnv;
+             float streak = exp(-abs(p.y) * 18.0 - abs(p.x) * 2.5) * 0.25 * smoothstep(1.0, 0.16, abs(p.x));
+             float star = (exp(-abs(p.x + p.y) * 18.0 - r * 3.8) + exp(-abs(p.x - p.y) * 18.0 - r * 3.8)) * 0.05 * rEnv;
+             float dirVis = 0.28 + 0.72 * smoothstep(-0.35, 0.52, vFwdDot);
              float turnSide = vLayer < 2.5 ? -1.0 : 1.0;
-             float turnOn = step(0.15, vMeta.w * turnSide) * (1.0 - step(0.90, abs(vMeta.w)));
+             float isHaz = step(0.72, abs(vMeta.w)) * (1.0 - step(0.90, abs(vMeta.w)));
+             float turnOn = max(isHaz, step(0.15, vMeta.w * turnSide) * (1.0 - step(0.68, abs(vMeta.w))));
              float ph = fract(uTime * 1.55 + vMeta.x * 7.3);
              float blink = turnOn * smoothstep(0.42, 0.49, ph) * (1.0 - smoothstep(0.90, 0.98, ph));
              vec3 fCol = mix(col, vec3(1.0, 0.99, 0.96), clamp(core * 0.65, 0.0, 1.0));
-             fCol = mix(fCol, vec3(1.0, 0.44, 0.02), blink * 0.68);
-             float a = (core + halo + streak + star) * dirVis * duskVis * (0.82 + 0.34 * wLoc + 0.22 * uOvercast) * inS;
+             fCol = mix(fCol, vec3(1.0, 0.44, 0.02), blink * 0.72);
+             float a = (core + halo + streak + star) * dirVis * max(duskVis, blink * 0.75) * (0.80 + 0.34 * wLoc + 0.20 * uOvercast) * inS;
              if (a < 0.004) discard;
              gl_FragColor = vec4(fCol * a, 1.0);
              return;
@@ -1181,77 +1193,83 @@ export async function initTraffic(ctx) {
            float u = vUv.x;
            float sv = (0.5 - vUv.y) * 2.0;
            float sep = isMoto > 0.5 ? 0.0 : mix(0.172, 0.224, isHeavy);
-           float farEnv = smoothstep(1.0, 0.48, u); farEnv *= farEnv;
+           float farEnv = smoothstep(1.0, 0.46, u); farEnv *= farEnv;
            float sideEnv = smoothstep(1.0, 0.44, abs(sv)); sideEnv *= sideEnv;
            float nearIn = smoothstep(0.0, 0.024, u);
            float env = nearIn * farEnv * sideEnv;
            if (env < 0.002) discard;
-           float dayBoost = mix(1.0, 1.45, dayRainK);
+           float dayBoost = mix(1.0, 1.40, dayRainK);
            if (vLayer < 0.5) {
-             /* Indonesia RHD (left-hand traffic) ECE low-beam: slightly longer soft shoulder throw on left (-sv), polite dip on right (+sv) */
-             float uEff = clamp(u * (1.0 - 0.16 * smoothstep(0.04, 0.48, -sv) + 0.08 * smoothstep(0.10, 0.55, sv)), 0.0, 1.0);
+             /* Indonesia LHT ECE low-beam (longer left shoulder throw -sv, dipped right +sv) + symmetrical open-road high-beam */
+             float asym = 1.0 - isHighB * 0.85;
+             float uEff = clamp(u * (1.0 - 0.16 * asym * smoothstep(0.04, 0.48, -sv) + 0.08 * asym * smoothstep(0.10, 0.55, sv)), 0.0, 1.0);
              float sepU = sep + (1.0 - isMoto) * 0.055 * pow(uEff, 0.85);
              float pool = isMoto > 0.5
-               ? evalOptic(uEff, sv, 0.68) * 1.16
-               : (evalOptic(uEff, sv + sepU, 1.02) + evalOptic(uEff, sv - sepU, 1.02));
+               ? evalOptic(uEff, sv, 0.68, isHighB) * 1.16
+               : (evalOptic(uEff, sv + sepU, 1.02, isHighB) + evalOptic(uEff, sv - sepU, 1.02, isHighB));
              pool = (pool / (1.0 + pool * 0.50)) * env;
-             /* Glass-smooth asphalt illumination (ultra-fine micro-texture, zero coarse fabric stipple) + anisotropic wet reflections */
-             float grain = 0.955 + 0.045 * sin(vWPos.x * 13.7 + sin(vWPos.z * 11.3)) * cos(vWPos.z * 12.9 - cos(vWPos.x * 10.7));
-             float wetStreak = 1.0 + wLoc * (0.48 + 0.36 * pow(0.5 + 0.5 * sin(vWPos.x * 2.2 + vWPos.z * 2.4 + u * 5.5), 2.0) * smoothstep(0.0, 0.42, u));
-             float a = pool * grain * wetStreak * duskVis * dayBoost * (0.66 + 0.38 * wLoc + 0.12 * uOvercast) * inS;
+             /* Camera-aligned anisotropic wet-road specular elongation (zero arbitrary world sine grid!) */
+             vec2 cb = normalize(uCamBack.xz + vec2(1e-5));
+             float wetAxis = 0.5 + 0.5 * sin(dot(vWPos.xz, vec2(-cb.y, cb.x)) * 2.8 + dot(vWPos.xz, cb) * 0.45);
+             float wetStreak = 1.0 + wLoc * (0.44 + 0.34 * wetAxis * wetAxis * smoothstep(0.0, 0.42, u) * (0.45 + 0.55 * max(vFwdDot, 0.0)));
+             float a = pool * wetStreak * duskVis * dayBoost * (0.64 + 0.36 * wLoc + 0.12 * uOvercast) * inS;
              if (a < 0.004) discard;
              float fringe = smoothstep(0.02, 0.14, pool) * (1.0 - smoothstep(0.14, 0.42, pool));
-             vec3 outCol = mix(col, vec3(0.52, 0.78, 1.0), fringe * ledK * 0.34);
+             vec3 outCol = mix(col, vec3(0.52, 0.78, 1.0), fringe * ledK * 0.32);
              outCol = mix(outCol, vec3(1.0, 0.99, 0.95), smoothstep(0.32, 0.78, pool) * 0.34);
-             /* Emergency patwal / ambulance ground strobe reflection wash */
+             /* Emergency patwal / ambulance / Damkar truckFire ground strobe reflection wash */
              if (vMeta.w > 0.95) {
                float st = step(0.5, fract(uTime * 4.2 + vMeta.x * 3.7));
-               vec3 emC = vMeta.w > 1.5 ? mix(vec3(1.0, 0.06, 0.04), vec3(0.96, 0.98, 1.0), st) : mix(vec3(1.0, 0.06, 0.04), vec3(0.06, 0.44, 1.0), st);
+               vec3 emC = vMeta.w > 1.75 ? mix(vec3(1.0, 0.06, 0.04), vec3(0.96, 0.98, 1.0), st) : mix(vec3(1.0, 0.06, 0.04), vec3(0.06, 0.44, 1.0), st);
                float emK = exp(-u * 4.5 - sv * sv * 2.4) * smoothstep(0.0, 0.04, u) * farEnv;
                outCol = mix(outCol, emC, clamp(emK * 0.85, 0.0, 0.78));
                a += emK * 0.34 * inS;
              }
              gl_FragColor = vec4(outCol * a, 1.0);
            } else {
-             /* Soft 3D volumetric air-scatter beam with slow-drifting humidity/mist modulation */
+             /* View-faded Mie volumetric air-scatter (soft in clear dry air, glowing in rain/smog/subuh haze -> zero flat card pops!) */
              float sigA = mix(0.15, 0.48, pow(u, 0.74)) * (isMoto > 0.5 ? 0.66 : 1.0);
              float sepA = sep * 1.25;
              float air = isMoto > 0.5
                ? exp(-0.5 * (sv * sv) / (sigA * sigA))
                : 0.58 * (exp(-0.5 * ((sv + sepA) * (sv + sepA)) / (sigA * sigA)) + exp(-0.5 * ((sv - sepA) * (sv - sepA)) / (sigA * sigA)));
-             float airLong = smoothstep(0.0, 0.06, u) * pow(smoothstep(1.0, 0.14, u), 1.80);
-             float mist = 0.88 + 0.12 * sin(vWPos.x * 0.55 + uTime * 0.65) * cos(vWPos.z * 0.55 - uTime * 0.48);
-             float subuhHaze = smoothstep(4.2, 5.4, uHour) * (1.0 - smoothstep(5.6, 6.6, uHour)) * 0.14;
-             float a = air * airLong * sideEnv * mist * duskVis * mix(1.0, 1.35, dayRainK) * (0.135 + subuhHaze + 0.18 * uOvercast + 0.30 * max(rLoc, uRainOn) + 0.12 * wLoc) * inS;
+             float airLong = smoothstep(0.0, 0.06, u) * pow(smoothstep(1.0, 0.14, u), 1.85);
+             float viewFade = 1.0 - smoothstep(0.82, 0.99, abs(vFwdDot)) * 0.55;
+             float subuhHaze = smoothstep(4.2, 5.4, uHour) * (1.0 - smoothstep(5.6, 6.6, uHour)) * 0.12;
+             float airDensity = 0.075 + subuhHaze + 0.14 * uOvercast + 0.28 * max(rLoc, uRainOn) + 0.10 * clamp(uSmog, 0.0, 1.2) + 0.08 * wLoc;
+             float a = air * airLong * sideEnv * viewFade * duskVis * mix(1.0, 1.35, dayRainK) * airDensity * inS;
              if (a < 0.003) discard;
              gl_FragColor = vec4(col * a, 1.0);
            }
          }`
-      : `uniform float uTime, uNight, uHour, uWet, uOvercast, uRainOn; uniform vec4 uMapXf; uniform vec4 uRainCell[8];
+      : `uniform float uTime, uNight, uHour, uWet, uOvercast, uRainOn, uWeatherLUTOn; uniform vec4 uMapXf; uniform vec3 uCamBack; uniform sampler2D uWeatherLUT;
          varying vec2 vUv; varying vec3 vWPos; varying float vLayer; varying vec4 vMeta; varying float vFwdDot;
          float locRainB(vec2 xz){
-           if (uRainOn < 0.01) return 0.0;
-           float m = 0.0;
-           for (int i = 0; i < 8; i++) { vec4 c = uRainCell[i]; if (c.w <= 0.01) continue; float d = length(xz - c.xy) / max(c.z, 1.0); m = max(m, (1.0 - smoothstep(0.18, 1.12, d)) * c.w); }
-           return clamp(m, 0.0, 1.2);
+           if (uRainOn < 0.01 || uWeatherLUTOn < 0.5) return uRainOn * 0.5;
+           vec2 uv = (xz - uMapXf.xy) / uMapXf.zw;
+           if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+           return clamp(textureLod(uWeatherLUT, uv, 0.0).b * 2.0, 0.0, 1.2);
          }
          void main(){
            vec2 dEdge = min(vWPos.xz - uMapXf.xy, (uMapXf.xy + uMapXf.zw) - vWPos.xz);
            float inS = smoothstep(0.0, 5.0, min(dEdge.x, dEdge.y));
            if (inS < 0.005) discard;
-           float rLoc = locRainB(vWPos.xz), wLoc = clamp(max(rLoc * 1.15, uWet * 0.28), 0.0, 1.0);
+           float inTun = smoothstep(-0.35, -1.15, vWPos.y);
+           float rLoc = locRainB(vWPos.xz) * (1.0 - inTun), wLoc = clamp(max(rLoc * 1.15, uWet * 0.28), 0.0, 1.0) * (1.0 - inTun);
            float vBrake = vMeta.w;
            float _bhh = uHour < 12.0 ? uHour + 24.0 : uHour;
            float _bhOn = 17.32 + vMeta.x * 0.68, _bhOff = 29.88 - vMeta.x * 0.38;
            float _bStag = smoothstep(_bhOn, _bhOn + 0.04, _bhh) * (1.0 - smoothstep(_bhOff, _bhOff + 0.05, _bhh));
            float dayRainK = (1.0 - _bStag) * smoothstep(0.12, 0.48, rLoc);
-           float vis = max(_bStag, max(smoothstep(0.12, 0.45, rLoc) * 0.82, max(vBrake * 0.42, (wLoc * 0.36 + uOvercast * 0.20) * (0.25 + 0.75 * vBrake))));
+           float hasTurn = step(0.25, abs(vMeta.z));
+           float vis = max(max(_bStag, inTun), max(smoothstep(0.12, 0.45, rLoc) * 0.82, max(vBrake * 0.62, max(hasTurn * 0.55, (wLoc * 0.36 + uOvercast * 0.24) * (0.25 + 0.75 * vBrake)))));
            if (vis < 0.005) discard;
            float isMoto = 1.0 - smoothstep(0.08, 0.20, vMeta.y);
            float isBajaj = step(0.18, vMeta.y) * (1.0 - step(0.35, vMeta.y));
            float isHeavy = smoothstep(0.65, 0.95, vMeta.y);
            float ph = fract(uTime * 1.55 + vMeta.x * 7.3);
            float blinkEnv = smoothstep(0.42, 0.49, ph) * (1.0 - smoothstep(0.90, 0.98, ph));
+           float isHazard = step(1.5, vMeta.z);
            vec3 rubyCol = mix(vec3(1.0, 0.024, 0.014), vec3(1.22, 0.055, 0.018), vBrake * 0.72);
            if (vLayer > 0.5) {
              vec2 p = (vUv - 0.5) * 2.0;
@@ -1264,10 +1282,11 @@ export async function initTraffic(ctx) {
              float dirVis = 0.28 + 0.72 * smoothstep(-0.35, 0.50, vFwdDot);
              float isChmsl = step(2.5, vLayer);
              float sideSgn = vLayer < 1.5 ? -1.0 : 1.0;
-             float turnMatch = (1.0 - isChmsl) * step(0.25, vMeta.z * sideSgn) * blinkEnv;
+             float turnMatch = (1.0 - isChmsl) * max(isHazard, step(0.25, vMeta.z * sideSgn) * (1.0 - isHazard)) * blinkEnv;
              vec3 fCol = mix(rubyCol, vec3(1.0, 0.32, 0.12), clamp(core * 0.35 * vBrake, 0.0, 0.55));
-             fCol = mix(fCol, vec3(1.0, 0.46, 0.02), turnMatch * 0.88);
-             float a = (core + halo + streak) * (1.0 + turnMatch * 0.55) * dirVis * vis * (isChmsl > 0.5 ? vBrake * 0.92 : (0.68 + 0.35 * wLoc + 0.18 * uOvercast)) * inS;
+             fCol = mix(fCol, vec3(1.0, 0.46, 0.02), turnMatch * 0.90);
+             float dayTailGate = max(max(_bStag, inTun), max(vBrake * 0.85, max(turnMatch * 0.85, rLoc * 0.75)));
+             float a = (core + halo + streak) * (1.0 + turnMatch * 0.55) * dirVis * dayTailGate * (isChmsl > 0.5 ? vBrake * 0.95 : (0.68 + 0.35 * wLoc + 0.18 * uOvercast)) * inS;
              if (a < 0.004) discard;
              gl_FragColor = vec4(fCol * a, 1.0);
              return;
@@ -1287,15 +1306,20 @@ export async function initTraffic(ctx) {
              ? exp(-0.5 * (sv * invS) * (sv * invS)) * dec * 1.15
              : (exp(-0.5 * ((sv + sep) * invS) * ((sv + sep) * invS)) + exp(-0.5 * ((sv - sep) * invS) * ((sv - sep) * invS))) * dec;
            float wetStreak = exp(-0.5 * (sv * sv) / 0.16) * pow(max(1.0 - u, 0.0), mix(2.4, 1.15, wLoc)) * (0.14 + 0.78 * wLoc);
-           float grain = 0.955 + 0.045 * sin(vWPos.x * 12.1 - vWPos.z * 11.7);
            float brakeBoost = 1.0 + vBrake * (1.75 + 0.95 * wLoc);
-           float baseA = (pool / (1.0 + pool * 0.40) * 0.88 + wetStreak * 0.52) * env * grain * brakeBoost * vis * mix(1.0, 1.45, dayRainK) * (0.48 + 0.44 * wLoc + 0.12 * uOvercast) * inS;
-           /* Live amber turn-signal ground bounce on left or right rear corner */
+           float gVis = max(max(_bStag, inTun), max(rLoc * 0.80, vBrake * (0.28 + 0.45 * wLoc)));
+           float baseA = (pool / (1.0 + pool * 0.40) * 0.88 + wetStreak * 0.52) * env * brakeBoost * gVis * mix(1.0, 1.45, dayRainK) * (0.48 + 0.44 * wLoc + 0.12 * uOvercast) * inS;
+           /* Live amber turn-signal or 4-way hazard ground bounce on rear corners */
            float turnK = 0.0;
            if (abs(vMeta.z) > 0.25 && blinkEnv > 0.01) {
-             float tSide = sign(vMeta.z);
-             float dt = (sv - tSide * (sep + 0.04)) / 0.22;
-             turnK = exp(-0.5 * dt * dt) * exp(-u * 6.5) * env * blinkEnv * (0.42 + 0.35 * wLoc) * inS;
+             if (isHazard > 0.5) {
+               float dtL = (sv + (sep + 0.04)) / 0.22, dtR = (sv - (sep + 0.04)) / 0.22;
+               turnK = (exp(-0.5 * dtL * dtL) + exp(-0.5 * dtR * dtR)) * exp(-u * 6.5) * env * blinkEnv * (0.42 + 0.35 * wLoc) * inS;
+             } else {
+               float tSide = sign(vMeta.z);
+               float dt = (sv - tSide * (sep + 0.04)) / 0.22;
+               turnK = exp(-0.5 * dt * dt) * exp(-u * 6.5) * env * blinkEnv * (0.42 + 0.35 * wLoc) * inS;
+             }
            }
            float totA = baseA + turnK;
            if (totA < 0.004) discard;
@@ -1457,7 +1481,8 @@ export async function initTraffic(ctx) {
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
     const ab = new THREE.InstancedBufferAttribute(new Float32Array(max), 1); ab.setUsage(THREE.DynamicDrawUsage); im.geometry.setAttribute('aBrake', ab);
-    if (lo) { lo.setAttribute('aBrake', ab); im.userData.geoHi = VGEO[t]; im.userData.geoLo = lo; }
+    const av = new THREE.InstancedBufferAttribute(new Float32Array(max), 1); av.setUsage(THREE.DynamicDrawUsage); im.geometry.setAttribute('aVehId', av);
+    if (lo) { lo.setAttribute('aBrake', ab); lo.setAttribute('aVehId', av); im.userData.geoHi = VGEO[t]; im.userData.geoLo = lo; }
     im.count = 0; im.frustumCulled = false; im.castShadow = true; im.userData.dyn = true; im.receiveShadow = true; scene.add(im); VMESH[t] = im;
   }
   const tjLivery = createTransJakartaLiverySystem(ctx, CFG.traffic.bus, SLAB_CLIP);
@@ -1865,6 +1890,18 @@ export async function initTraffic(ctx) {
   const _vehRemoveAt = idx => {
     if (idx < 0 || idx >= VEH.length) return;
     const v = VEH[idx];
+    if (v.hailReq) {
+      const req = v.hailReq;
+      if (req.state === 'riding' || req.state === 'dropping') {
+        req.state = 'alighted';
+        req.active = false;
+      } else if (req.vehUid === v.uid && (req.state === 'claimed' || req.state === 'stopped' || req.state === 'boarding')) {
+        req.state = 'waiting';
+        req.vehUid = -1;
+      }
+      v.hailReq = null;
+      v.carryingPax = false;
+    }
     const last = VEH.length - 1;
     if (idx !== last) {
       const m = VEH[last];
@@ -2892,6 +2929,7 @@ export async function initTraffic(ctx) {
           const oldS = me.s;
           const wetK = wetSlow > 0.15 ? Math.min(1, wetSlow) : 0;
           const a = Math.max(-3.2 * P.b * (1 - wetK * 0.18), idm(me.v, Math.max(0.08, gap), dv, P, Math.max(0.55, capV), wetK));
+          me._leadGap = gap;
           me.brake += ((a < -0.42 || (me.v < 1.8 && gap < 6.0) ? 1 : 0) - me.brake) * Math.min(1, eDt * 8.5);
           me.acc = me.v <= 0 && a < 0 ? 0 : a;
           me.v = Math.max(0, me.v + a * eDt);
@@ -3228,7 +3266,9 @@ export async function initTraffic(ctx) {
     /* 4) SNAPSHOT VISIBLE VEHICLES INTO 60/120Hz RENDER INTERPOLATION POOL (prev -> curr SoA TypedArrays!) */
     const writeReal = U.uCel.value <= 0.35;
     const duskCascadeOn = ENV.hour >= 17.25 || ENV.hour <= 6.10;
-    const beamsOn = duskCascadeOn || U.uNight.value > 0.02 || (ENV.anyRain || 0) > 0.20 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25);
+    const headEnvOn = duskCascadeOn || U.uNight.value > 0.02 || (ENV.anyRain || 0) > 0.18 || U.uOvercast.value > 0.55 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25);
+    /* Beams stay enabled in daytime too so brake lights, CHMSL, turn/hazard signals, emergency strobes & underpass headlights work 24/7! */
+    const beamsOn = writeReal;
     const trailsOn = U.uCel.value > 0.02;
     const sprayOn = writeReal && (wetGlobal > 0.22 || U.uRainOn.value > 0.08);
     const sDirV = U.uSunDir.value, shDay = (1 - U.uNight.value) * (1 - U.uOvercast.value * 0.55) * THREE.MathUtils.smoothstep(sDirV.y, 0.02, 0.18);
@@ -3338,12 +3378,20 @@ export async function initTraffic(ctx) {
         let yr = 0;
         if (v.yaw !== null) { let d = yaw - v.yaw; d -= Math.round(d / 6.2832) * 6.2832; yr = THREE.MathUtils.clamp(d / dt, -1.5, 1.5); }
         v.yaw = yaw;
-        if (Math.abs(yr) > 0.22) {
+        const isCurbHazard = !!(v.hail || v.dropReq || (v.type === 'bus' && v.dwell > 0) || (v.v < 0.35 && (v.laneSlide || 0) > 0.45));
+        if (isCurbHazard) {
+          v._turnSig = 2.0;
+          v._turnT = 0.85;
+        } else if (Math.abs(yr) > 0.22) {
           v._turnSig = yr > 0 ? -1 : 1;
           v._turnT = 1.25;
-        } else if (Math.abs(v.laneSlide || 0) > 0.24 || Math.abs(v._latVel || 0) > 0.45) {
-          v._turnSig = (v.laneSlide || v._latVel || 0) > 0 ? -1 : 1;
+        } else if (Math.abs(v.laneSlide || 0) > 0.24) {
+          /* Positive laneSlide decays toward 0 -> sliding RIGHT (+1); negative laneSlide decays toward 0 -> sliding LEFT (-1)! */
+          v._turnSig = v.laneSlide > 0 ? 1 : -1;
           v._turnT = 1.05;
+        } else if (Math.abs(v._latVel || 0) > 0.45) {
+          v._turnSig = v._latVel > 0 ? -1 : 1;
+          v._turnT = 0.85;
         } else if ((v._turnT || 0) > 0) {
           v._turnT -= dt;
           if (v._turnT <= 0) { v._turnT = 0; v._turnSig = 0; }
@@ -3426,13 +3474,25 @@ export async function initTraffic(ctx) {
       _trPool.contRow[slot] = v.contRow || 0;
       _trPool.fleetRow[slot] = v.fleetRow >= 0 ? v.fleetRow : -1;
 
-      const wantBeam = beamsOn && (duskCascadeOn || U.uNight.value > 0.02 || vLocR > 0.16 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25));
-      const wantSpray = sprayOn && !isMoto && v.v > 3.0 && (vLocR > 0.14 || wetGlobal > 0.30);
+      const hId = (((v.uid * 2654435761) >>> 0) % 10000) * 0.0001;
+      _trPool.hId[slot] = hId;
+      const inUnderpass = fy < -0.45 || !!(v.e && v.e.r && v.e.r.underpass);
+      const isEmergV = meshKey === 'patwal' || meshKey === 'ambulance' || meshKey === 'truckFire';
+      const turnSig = v._turnSig || 0;
+      const wantHead = writeReal && (headEnvOn || vLocR > 0.16 || inUnderpass || isEmergV || Math.abs(turnSig) > 0.25);
+      const wantTail = writeReal && (wantHead || (v.brake || 0) > 0.18 || Math.abs(turnSig) > 0.25);
+      const wantSpray = sprayOn && !isMoto && !inUnderpass && v.v > 3.0 && (vLocR > 0.14 || wetGlobal > 0.30);
       const wantTrail = trailsOn && v.v > 2.0;
-      _trPool.flags[slot] = (wantBeam ? 1 : 0) | (wantSpray ? 2 : 0) | (wantTrail ? 4 : 0);
+      const leadGap = v._leadGap != null ? v._leadGap : 99;
+      const isHighBeam = !isMoto && !isBajaj && (headEnvOn || inUnderpass) && leadGap > 42 && v.v > 9.5 && hId > 0.55;
+      _trPool.flags[slot] = (wantHead ? 1 : 0) | (wantSpray ? 2 : 0) | (wantTrail ? 4 : 0) | (wantTail ? 8 : 0) | (isHighBeam ? 16 : 0) | (inUnderpass ? 32 : 0);
 
-      if (wantBeam) {
-        const bLen = isHeavyV ? 20.5 : isMoto ? 10.8 : isBajaj ? 12.0 : 17.5;
+      if (wantHead || wantTail) {
+        const baseLen = isHeavyV ? 20.5 : isMoto ? 10.8 : isBajaj ? 12.0 : 17.5;
+        /* Open-road high-beam (+36% throw) + physical leader-gap dipping/clipping (headlights illuminate car ahead, never X-ray through!) */
+        const rawLen = baseLen * (isHighBeam ? 1.36 : 1.0);
+        const bLen = leadGap < rawLen + 2.0 ? Math.max(4.2, Math.min(rawLen, leadGap + 1.8)) : rawLen;
+        _trPool.headLen[slot] = bLen;
         let headSlope = roadSlope, tailSlope = roadSlope;
         if (!v.spbu && v.e.rd.yfn) {
           const sAhead = Math.min(v.e.pl.L, sClamp + bLen * 0.55), dsA = sAhead - sClamp;
@@ -3442,20 +3502,18 @@ export async function initTraffic(ctx) {
         }
         _trPool.headSlope[slot] = headSlope;
         _trPool.tailSlope[slot] = tailSlope;
-        const hId = (((v.uid * 2654435761) >>> 0) % 10000) * 0.0001;
         const hK = (((v.uid * 2246822519) >>> 0) % 10000) * 0.0001;
-        const kelvin = (meshKey === 'evMicro' || meshKey === 'patwal' || meshKey === 'ambulance' || meshKey === 'suv' || meshKey === 'mpv' || meshKey === 'motoSport')
+        const kelvin = (meshKey === 'evMicro' || meshKey === 'patwal' || meshKey === 'ambulance' || meshKey === 'suv' || meshKey === 'mpvLux' || meshKey === 'sedan' || meshKey === 'motoSport')
           ? (0.62 + hK * 0.38)
           : (isHeavyV || meshKey === 'boxvan' || meshKey === 'angkot' || meshKey === 'mikro' || isBajaj || meshKey === 'motoCargo')
             ? (0.04 + hK * 0.44)
             : (0.24 + hK * 0.72);
-        const turnSig = v._turnSig || 0;
-        _trPool.hId[slot] = hId;
-        _trPool.hMode[slot] = (isMoto || isBajaj) ? 0.0 : isHeavyV ? 1.0 : 0.5;
+        const baseHMode = (isMoto || isBajaj) ? 0.0 : isHeavyV ? 1.0 : 0.5;
+        _trPool.hMode[slot] = baseHMode + (isHighBeam ? 2.0 : 0.0);
         _trPool.tMode[slot] = isMoto ? 0.0 : isBajaj ? 0.25 : isHeavyV ? 1.0 : 0.5;
         _trPool.kelvin[slot] = kelvin;
         _trPool.turnSig[slot] = turnSig;
-        _trPool.emFlag[slot] = meshKey === 'patwal' ? 1.0 : meshKey === 'ambulance' ? 2.0 : turnSig * 0.4;
+        _trPool.emFlag[slot] = meshKey === 'patwal' ? 1.0 : meshKey === 'truckFire' ? 1.5 : meshKey === 'ambulance' ? 2.0 : (turnSig > 1.5 ? 0.80 : turnSig * 0.4);
       }
       _trPool.count = slot + 1;
     }
@@ -3481,17 +3539,20 @@ export async function initTraffic(ctx) {
     const counts = _trCounts, M = _trM, Q = _trQ, Y = _trY, Pv = _trP, S = _trS;
     if (writeReal) fleetLivery.reset();
 
-    let nb = 0, nt = 0, nsp = 0, nsh = 0;
+    let nbH = 0, nbT = 0, nt = 0, nsp = 0, nsh = 0;
     const n = _trPool.count;
     const fS = _trFront, rS = _trRear;
+    /* Bounded beam budget for mobile & macro zoom-out (zero fill-rate collapse!) */
+    const beamCap = CFG.mobileLite ? Math.min(BEAM_MAX, CAM.cur.zoom < 0.75 ? 240 : 480) : BEAM_MAX;
 
     for (let i = 0; i < n; i++) {
       _trPool.sampleFrontInto(i, alpha, fS);
       const flags = _trPool.flags[i];
-      const needBeam = beamsOn && (flags & 1) !== 0 && nb < BEAM_MAX;
+      const needHead = beamsOn && (flags & 1) !== 0 && nbH < beamCap;
+      const needTail = beamsOn && (flags & 8) !== 0 && nbT < beamCap;
       const needSpray = sprayOn && (flags & 2) !== 0 && nsp < SPRAY_MAX;
       const needTrail = trailsOn && (flags & 4) !== 0 && nt < BEAM_MAX;
-      if (!writeReal && !needBeam && !needTrail) continue;
+      if (!writeReal && !needHead && !needTail && !needTrail) continue;
 
       const meshKey = VMESH_KEYS[_trPool.meshIdx[i]];
       const im = VMESH[meshKey];
@@ -3501,6 +3562,7 @@ export async function initTraffic(ctx) {
       const isCont = typeCode === 3;
       const isHeavy = isBus || isCont || typeCode === 4;
       const isBajaj = typeCode === 6;
+      const vHid = _trPool.hId[i];
 
       _qa.setFromAxisAngle(Y, fS.yaw);
       _qb.setFromAxisAngle(_zA, fS.pit);
@@ -3515,6 +3577,7 @@ export async function initTraffic(ctx) {
         _trDrawCol.setRGB(_trPool.colR[i], _trPool.colG[i], _trPool.colB[i]);
         im.setColorAt(k, _trDrawCol);
         im.geometry.attributes.aBrake.array[k] = fS.brk;
+        im.geometry.attributes.aVehId.array[k] = vHid;
         if (isBus && showBusDecals) tjLivery.updateBusFront(k, M, _trPool.busRow[i], _trPool.dwellGlow[i]);
         if (showFleetDecals && _trPool.fleetRow[i] >= 0) fleetLivery.push(meshKey, M, _trPool.fleetRow[i]);
         if (nsh < VEH_SH_MAX) {
@@ -3539,7 +3602,9 @@ export async function initTraffic(ctx) {
             _qa.setFromAxisAngle(Y, rS.yaw); _qa.multiply(_qb);
             Pv.set(rS.x, rS.y, rS.z); S.setScalar(1); M.compose(Pv, _qa, S);
             _trDrawCol.setRGB(_trPool.colR[i], _trPool.colG[i], _trPool.colB[i]);
-            imR.setMatrixAt(kr, M); imR.setColorAt(kr, _trDrawCol); imR.geometry.attributes.aBrake.array[kr] = fS.brk;
+            imR.setMatrixAt(kr, M); imR.setColorAt(kr, _trDrawCol);
+            imR.geometry.attributes.aBrake.array[kr] = fS.brk;
+            imR.geometry.attributes.aVehId.array[kr] = vHid;
             if (showBusDecals) tjLivery.updateBusRear(kr, M, _trPool.busRow[i], _trPool.dwellGlow[i]);
             if (nsh < VEH_SH_MAX) {
               const sd = VEH_SH_DIM.busR;
@@ -3557,14 +3622,18 @@ export async function initTraffic(ctx) {
               Pv.set((fRearX + rFrontX) * 0.5, (fS.y + rS.y) * 0.5, (fRearZ + rFrontZ) * 0.5);
               S.set(Math.max(0.36, Math.min(2.2, jLen + 0.30)), 1, 1);
               M.compose(Pv, _qa, S);
-              imJ.setMatrixAt(kj, M); imJ.setColorAt(kj, _trDrawCol); imJ.geometry.attributes.aBrake.array[kj] = 0;
+              imJ.setMatrixAt(kj, M); imJ.setColorAt(kj, _trDrawCol);
+              imJ.geometry.attributes.aBrake.array[kj] = 0;
+              imJ.geometry.attributes.aVehId.array[kj] = vHid;
             }
           } else if (rearKind === 2 && counts.semiTrailer < VMESH.semiTrailer.instanceMatrix.count) {
             const kr = counts.semiTrailer++, imR = VMESH.semiTrailer;
             _qa.setFromAxisAngle(Y, rS.yaw); _qa.multiply(_qb);
             Pv.set(rS.x, rS.y, rS.z); S.setScalar(1); M.compose(Pv, _qa, S);
             _trTrailCol.setRGB(_trPool.trColR[i], _trPool.trColG[i], _trPool.trColB[i]);
-            imR.setMatrixAt(kr, M); imR.setColorAt(kr, _trTrailCol); imR.geometry.attributes.aBrake.array[kr] = fS.brk;
+            imR.setMatrixAt(kr, M); imR.setColorAt(kr, _trTrailCol);
+            imR.geometry.attributes.aBrake.array[kr] = fS.brk;
+            imR.geometry.attributes.aVehId.array[kr] = vHid;
             if (showContDecals) contLivery.updateTrailer(kr, M, _trPool.contRow[i]);
             if (nsh < VEH_SH_MAX) {
               const sd = VEH_SH_DIM.semiTrailer;
@@ -3576,27 +3645,35 @@ export async function initTraffic(ctx) {
         }
       }
 
+      const isLongBus = meshKey === 'busCoach' || meshKey === 'busDouble' || meshKey === 'busSingle';
       if (needSpray) {
         const spLen = THREE.MathUtils.clamp(_trPool.speed[i] * 0.62, 2.2, 7.2);
         const spWid = isHeavy ? 2.9 : typeCode === 5 ? 2.3 : 2.1;
-        const spOff = isCont ? 6.1 : meshKey === 'busCoach' || meshKey === 'busDouble' ? 5.6 : isBus ? 4.4 : typeCode === 4 ? 4.0 : typeCode === 5 ? 2.5 : 2.0;
+        const spOff = isCont ? 6.1 : isLongBus ? 5.6 : isBus ? 4.4 : typeCode === 4 ? 4.0 : typeCode === 5 ? 2.5 : 2.0;
         _qa.setFromAxisAngle(Y, tailYaw);
         BP.set(tailX - tailTx * (spOff + spLen * 0.45), tailY + 0.34, tailZ - tailTz * (spOff + spLen * 0.45));
         BS.set(spLen, 1, spWid); BM.compose(BP, _qa, BS); sprayMesh.setMatrixAt(nsp++, BM);
       }
 
-      if (needBeam && nb < BEAM_MAX) {
-        const bLen = isHeavy ? 20.5 : isMoto ? 10.8 : isBajaj ? 12.0 : 17.5;
+      if (needHead) {
+        const bLen = _trPool.headLen[i] || (isHeavy ? 20.5 : isMoto ? 10.8 : isBajaj ? 12.0 : 17.5);
         const bWid = isHeavy ? 8.8 : isMoto ? 4.0 : isBajaj ? 4.8 : 8.0;
-        const hOff = meshKey === 'busCoach' || meshKey === 'busDouble' ? 5.55 : isBus ? 4.76 : isCont ? 2.88 : typeCode === 4 ? 3.96 : typeCode === 5 ? 2.44 : isMoto ? 0.84 : isBajaj ? 1.36 : (meshKey === 'hatch' || meshKey === 'evMicro') ? 1.86 : 2.18;
+        const hOff = isLongBus ? 5.65 : isBus ? 4.76 : isCont ? 2.88 : typeCode === 4 ? 3.96 : typeCode === 5 ? 2.44 : isMoto ? 0.84 : isBajaj ? 1.36 : (meshKey === 'hatch' || meshKey === 'evMicro') ? 1.86 : 2.18;
         const headSlope = _trPool.headSlope[i];
         _qa.setFromAxisAngle(Y, fS.yaw);
         if (headSlope !== 0) { _qb.setFromAxisAngle(_zA, headSlope); _qa.multiply(_qb); }
         const hDist = hOff + bLen * 0.5;
         BP.set(fS.x + fTx * hDist, fS.y + 0.07 + (headSlope !== 0 ? Math.sin(headSlope) * hDist : 0), fS.z + fTz * hDist);
-        BS.set(bLen, 1, bWid); BM.compose(BP, _qa, BS); headBeams.setMatrixAt(nb, BM);
-
-        const tOff = isCont ? 6.10 : meshKey === 'busCoach' || meshKey === 'busDouble' ? 5.55 : isBus ? 4.60 : typeCode === 4 ? 4.08 : typeCode === 5 ? 2.48 : isMoto ? 0.92 : isBajaj ? 1.30 : (meshKey === 'hatch' || meshKey === 'evMicro') ? 1.86 : 2.20;
+        BS.set(bLen, 1, bWid); BM.compose(BP, _qa, BS); headBeams.setMatrixAt(nbH, BM);
+        const m4 = nbH * 4;
+        headMetaAttr.array[m4] = vHid;
+        headMetaAttr.array[m4 + 1] = _trPool.hMode[i];
+        headMetaAttr.array[m4 + 2] = _trPool.kelvin[i];
+        headMetaAttr.array[m4 + 3] = _trPool.emFlag[i];
+        nbH++;
+      }
+      if (needTail) {
+        const tOff = isCont ? 6.10 : isLongBus ? 5.65 : isBus ? 4.60 : typeCode === 4 ? 4.08 : typeCode === 5 ? 2.48 : isMoto ? 0.92 : isBajaj ? 1.30 : (meshKey === 'hatch' || meshKey === 'evMicro') ? 1.86 : 2.20;
         const tLen = (isHeavy ? 4.6 : isMoto ? 2.7 : 3.8) * (1 + fS.brk * 0.52 + U.uWet.value * 0.52);
         const tWid = (isHeavy ? 4.8 : isMoto ? 2.4 : 4.2) * (1 + fS.brk * 0.16);
         const tailSlope = _trPool.tailSlope[i];
@@ -3604,33 +3681,29 @@ export async function initTraffic(ctx) {
         if (tailSlope !== 0) { _qb.setFromAxisAngle(_zA, tailSlope); _qa.multiply(_qb); }
         const tDist = tOff + tLen * 0.5;
         BP.set(tailX - tailTx * tDist, tailY + 0.07 - (tailSlope !== 0 ? Math.sin(tailSlope) * tDist : 0), tailZ - tailTz * tDist);
-        BS.set(tLen, 1, tWid); BM.compose(BP, _qa, BS); tailBeams.setMatrixAt(nb, BM);
-
-        const m4 = nb * 4;
-        headMetaAttr.array[m4] = _trPool.hId[i];
-        headMetaAttr.array[m4 + 1] = _trPool.hMode[i];
-        headMetaAttr.array[m4 + 2] = _trPool.kelvin[i];
-        headMetaAttr.array[m4 + 3] = _trPool.emFlag[i];
-        tailMetaAttr.array[m4] = _trPool.hId[i];
+        BS.set(tLen, 1, tWid); BM.compose(BP, _qa, BS); tailBeams.setMatrixAt(nbT, BM);
+        const m4 = nbT * 4;
+        tailMetaAttr.array[m4] = vHid;
         tailMetaAttr.array[m4 + 1] = _trPool.tMode[i];
         tailMetaAttr.array[m4 + 2] = _trPool.turnSig[i];
         tailMetaAttr.array[m4 + 3] = fS.brk;
-        nb++;
+        nbT++;
       }
 
       if (needTrail) {
         const tLen = Math.min(18, Math.max(3.0, _trPool.speed[i] * (U.uNight.value > 0.35 ? 1.45 : 1.05)));
         const tWid = isHeavy ? 2.4 : isMoto ? 0.85 : 1.65;
-        const hOff = isCont ? 6.2 : meshKey === 'busCoach' || meshKey === 'busDouble' ? 5.6 : isBus ? 5.2 : typeCode === 4 ? 4.0 : typeCode === 5 ? 2.5 : isMoto ? 1.0 : 2.2;
+        const hOff = isCont ? 6.2 : isLongBus ? 5.65 : isBus ? 5.2 : typeCode === 4 ? 4.0 : typeCode === 5 ? 2.5 : isMoto ? 1.0 : 2.2;
         BP.set(tailX - tailTx * (hOff + tLen * 0.5), tailY + (isMoto ? 0.55 : 0.72), tailZ - tailTz * (hOff + tLen * 0.5));
         BS.set(tLen, 1, tWid); BM.compose(BP, Q, BS); animeTrails.setMatrixAt(nt++, BM);
       }
     }
 
-    const bCnt = beamsOn ? nb : 0;
-    headBeams.count = tailBeams.count = bCnt;
-    headBeams.visible = tailBeams.visible = bCnt > 0;
-    if (bCnt > 0) { _uploadRange(headBeams.instanceMatrix, bCnt); _uploadRange(tailBeams.instanceMatrix, bCnt); _uploadRange(headMetaAttr, bCnt); _uploadRange(tailMetaAttr, bCnt); }
+    const hCnt = beamsOn ? nbH : 0, tCnt = beamsOn ? nbT : 0;
+    headBeams.count = hCnt; headBeams.visible = hCnt > 0;
+    tailBeams.count = tCnt; tailBeams.visible = tCnt > 0;
+    if (hCnt > 0) { _uploadRange(headBeams.instanceMatrix, hCnt); _uploadRange(headMetaAttr, hCnt); }
+    if (tCnt > 0) { _uploadRange(tailBeams.instanceMatrix, tCnt); _uploadRange(tailMetaAttr, tCnt); }
     sprayMesh.visible = sprayOn && nsp > 0; sprayMesh.count = sprayOn ? nsp : 0; if (sprayMesh.visible) _uploadRange(sprayMesh.instanceMatrix, nsp);
     vehShadowMesh.visible = writeReal && nsh > 0; vehShadowMesh.count = writeReal ? nsh : 0; if (vehShadowMesh.visible) _uploadRange(vehShadowMesh.instanceMatrix, nsh);
     animeTrails.visible = trailsOn && nt > 0; animeTrails.count = trailsOn ? nt : 0; if (animeTrails.visible) _uploadRange(animeTrails.instanceMatrix, nt);
@@ -3673,7 +3746,9 @@ export async function initTraffic(ctx) {
                 ? OJOL_RAIN_COL
                 : _parkCol.setRGB(p.r ?? 0.75, p.g ?? 0.76, p.b ?? 0.78);
               im.setColorAt(idx, drawCol);
-              im.geometry.attributes.aBrake.array[idx] = 0;
+              /* Parked vehicles use aBrake = -1.0 sentinel -> ignition-off (ZERO glowing headlights/taillights all night!) */
+              im.geometry.attributes.aBrake.array[idx] = -1.0;
+              im.geometry.attributes.aVehId.array[idx] = Math.abs(Math.sin(p.x * 12.9898 + p.z * 78.233)) % 1;
               counts[vKey] = idx + 1;
             }
           }
@@ -3686,6 +3761,7 @@ export async function initTraffic(ctx) {
           _uploadRange(im.instanceMatrix, c);
           if (im.instanceColor) _uploadRange(im.instanceColor, c);
           _uploadRange(im.geometry.attributes.aBrake, c);
+          _uploadRange(im.geometry.attributes.aVehId, c);
         }
       }
     }

@@ -194,5 +194,5 @@ test('Traffic non-overlap, zero-drift steering, and zoom-out road stripe visibil
 
   const gndSrc = fs.readFileSync('src/world/ground.js', 'utf8');
   assert.equal(gndSrc.includes('mk *= 1.0 - smoothstep(0.06, 0.18, acFw);'), false, 'road markings must not vanish at moderate zoom-out (acFw=0.18)');
-  assert.ok(gndSrc.includes('float mkCov = clamp(0.30 / max(0.30, acFw), 0.26, 1.0)'), 'road markings must use energy-conserving screen-space coverage AA without altering asphalt color');
+  assert.ok(gndSrc.includes('float mkCov = clamp(0.30 / max(0.30, acFw), 0.20, 1.0)'), 'road markings must use energy-conserving screen-space coverage AA without altering asphalt color');
 });

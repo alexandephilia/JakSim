@@ -551,7 +551,7 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
       const [px, pz] = fs.P(0, v);
       gPan.rotateY(fs.ry);
       gPan.translate(px, yBase, pz);
-      LMK.put(matSolarCell, gPan.toNonIndexed(), fid);
+      LMK.put(matSolarCell, (gPan.index ? gPan.toNonIndexed() : gPan), fid);
       /* Bright aluminum panel frame rails */
       LMK.put(matAluGalv, box(fs, 0, v - 0.65, yBase + 0.42, bankW, 0.08, 0.08), fid);
       LMK.put(matAluGalv, box(fs, 0, v + 0.65, yBase + 0.78, bankW, 0.08, 0.08), fid);

@@ -2528,6 +2528,7 @@ let _stage1TreesDone = false;
           }
         }
         if (dirty) {
+          ma._uploaded = false;
           ma.needsUpdate = true;
           dirtyAttrs.add(ma);
         }
@@ -2712,20 +2713,22 @@ let _stage1TreesDone = false;
           const idx = arrList.indexOf(im);
           if (idx >= 0) { arrList[idx] = arrList[arrList.length - 1]; arrList.pop(); }
           im.geometry?.dispose?.();
+          im.dispose?.();
         }
         meshList.length = 0;
       };
       // Rebuild ONLY touched city-wide far species meshes (ZERO duplicate TREE_FAR_CITY draw calls!)
+      // Keep instanceMatrix + _treeArr intact while !isFinal so deferred West/South flushes can still cull Stage-0 overview trees!
       for (const sp of touchedFarSp) {
         const oldParts = farSpMeshes.get(sp);
         if (oldParts) removeAndDispose(TREE_FAR_CITY, oldParts, treeFarRoot);
         const arr = farSpArrs.get(sp), S = SPEC[sp], g = getTreeGeo(S, sp, 0, 2);
-        const bufs = buildTreeBuffers(arr, true);
+        const bufs = buildTreeBuffers(arr, isFinal);
         if (!bufs) { farSpMeshes.set(sp, []); continue; }
         const parts = [];
         for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
           if (!geo) continue;
-          const im = makeStaticTreeMesh(geo, mat, dmat, bufs, null, false, treeFarRoot, null);
+          const im = makeStaticTreeMesh(geo, mat, dmat, bufs, null, false, treeFarRoot, isFinal ? null : arr);
           TREE_FAR_CITY.push(im);
           parts.push(im);
         }
@@ -2747,7 +2750,7 @@ let _stage1TreesDone = false;
           if (!bufs) continue;
           for (const [geo, mat, dmat] of [[g.wood, TMAT.wood, TMAT.dW], [g.leaf, TMAT.leaf, TMAT.dL]]) {
             if (!geo) continue;
-            const im = makeStaticTreeMesh(geo, mat, dmat, bufs, tile.sphere, true, tile.nearGroup, null);
+            const im = makeStaticTreeMesh(geo, mat, dmat, bufs, tile.sphere, true, tile.nearGroup, isFinal ? null : entry.arr);
             tile.nearMeshes.push(im);
             entry.meshes.push(im);
           }
@@ -2760,7 +2763,7 @@ let _stage1TreesDone = false;
           if (!bufs) continue;
           for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
             if (!geo) continue;
-            const im = makeStaticTreeMesh(geo, mat, dmat, bufs, tile.sphere, true, tile.farGroup, null);
+            const im = makeStaticTreeMesh(geo, mat, dmat, bufs, tile.sphere, true, tile.farGroup, isFinal ? null : entry.arr);
             tile.farMeshes.push(im);
             entry.meshes.push(im);
           }
@@ -2769,7 +2772,12 @@ let _stage1TreesDone = false;
     }
     if (isFinal) {
       // Release per-tile & per-species Stage-0/1 array references so GC reclaims tree build maps immediately!
-      for (const tile of TREE_TILES) { tile.nearBySp = null; tile.farBySp = null; }
+      for (let i = 0; i < TREE_FAR_CITY.length; i++) if (TREE_FAR_CITY[i].userData) TREE_FAR_CITY[i].userData._treeArr = null;
+      for (const tile of TREE_TILES) {
+        for (let i = 0; i < tile.nearMeshes.length; i++) if (tile.nearMeshes[i].userData) tile.nearMeshes[i].userData._treeArr = null;
+        for (let i = 0; i < tile.farMeshes.length; i++) if (tile.farMeshes[i].userData) tile.farMeshes[i].userData._treeArr = null;
+        tile.nearBySp = null; tile.farBySp = null;
+      }
       farSpArrs.clear();
       farSpMeshes.clear();
       tileByTk.clear();
@@ -2794,7 +2802,9 @@ function updateTreeLOD(force) {
   const { CAM, viewH } = ctx;
   const z = CAM.cur.zoom;
   const inCel = (ctx.U?.uCel?.value || 0) > 0.35;
-  const key = (inCel ? 'C:' : 'R:') + (z < 0.60 ? 'F:' : 'T:') + Math.round(z * 16) + ':' + Math.round(CAM.cur.proj * 12) + ':' + Math.round(CAM.cur.x / 180) + ',' + Math.round(CAM.cur.z / 180) + ':' + Math.round(CAM.cur.yaw * 10);
+  /* Hysteresis synced with OVERVIEW_SKYLINE (0.60 enter far / 0.66 exit far) + finer 90m spatial bucket prevents late edge pops! */
+  const wantAllFarZ = _lastAllFar === true ? (z < 0.66) : (z < 0.60);
+  const key = (inCel ? 'C:' : 'R:') + (wantAllFarZ ? 'F:' : 'T:') + Math.round(z * 16) + ':' + Math.round(CAM.cur.proj * 12) + ':' + Math.round(CAM.cur.x / 90) + ',' + Math.round(CAM.cur.z / 90) + ':' + Math.round(CAM.cur.yaw * 10);
   if (key === treeKey && !force) return;
   treeKey = key;
   if (inCel) {
@@ -2818,14 +2828,15 @@ function updateTreeLOD(force) {
   for (let i = 0; i < TREE_TILES.length; i++) {
     const tile = TREE_TILES[i];
     const ppmEff = pP > 0.001 ? ppmBase * (1 + pP * (dRef / Math.max(1, Math.hypot(tile.cx - cx, cy, tile.cz - cz)) - 1)) : ppmBase;
-    const useNear = ppmEff >= nearPpm;
+    /* Per-tile LOD1/LOD2 hysteresis (±8%) eliminates tree crown thrashing when hovering near nearPpm! */
+    const useNear = tile._wantNear ? (ppmEff >= nearPpm * 0.92) : (ppmEff >= nearPpm * 1.08);
     tile._wantNear = useNear;
     if (useNear) { anyNear = true; TREE_STATS[1] += tile.count; }
     else TREE_STATS[2] += tile.count;
   }
-  /* Use city-wide TREE_FAR_CITY (<=32 DCs) below z < 0.60 (aligned with OVERVIEW_SKYLINE -> saves ~720 DCs at overview!),
-     and frustum-culled 840m tile groups from z >= 0.60 upward (LOD2 dome-cross 0.60..1.65, full LOD1 >= 1.65). */
-  if (!anyNear && pP < 0.01 && z < 0.60) {
+  /* Use city-wide TREE_FAR_CITY (<=32 DCs) below z < 0.60/0.66 (aligned with OVERVIEW_SKYLINE -> saves ~720 DCs at overview!),
+     and frustum-culled 840m tile groups from z >= 0.66 upward (LOD2 dome-cross 0.66..1.65, full LOD1 >= 1.65). */
+  if (!anyNear && pP < 0.01 && wantAllFarZ) {
     if (_lastAllFar !== true || !treeFarRoot.visible || treeTilesRoot.visible || force) {
       _lastAllFar = true;
       treeFarRoot.visible = true;
@@ -2843,7 +2854,7 @@ function updateTreeLOD(force) {
   _tFrust.setFromProjectionMatrix(_tM4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
   const shHalf = Math.min((ctx.SH?.S || 1600) * 0.55, vh * 1.35 + 180) + 120;
   const camX = CAM.cur.x, camZ = CAM.cur.z;
-  const transPad = (pP > 0.001 && pP < 0.999) ? 180 : 36;
+  const transPad = (pP > 0.001 && pP < 0.999) ? 180 : 96;
   for (let i = 0; i < TREE_TILES.length; i++) {
     const tile = TREE_TILES[i];
     _tSph.copy(tile.sphere);
@@ -2876,8 +2887,8 @@ function clampBakeDims(reqW) {
   if (W > maxLong) { W = maxLong; H = Math.max(64, Math.round(W * SD / SW)); }
   return [W, H];
 }
-function makeR8Tex(rBytes, W, H) {
-  const mLite = !!CFG.mobileLite;
+function makeR8Tex(rBytes, W, H, forceMip = false) {
+  const mLite = !!CFG.mobileLite && !forceMip;
   const t = new THREE.DataTexture(rBytes, W, H, THREE.RedFormat, THREE.UnsignedByteType);
   t.flipY = false; t.unpackAlignment = 1; t.colorSpace = THREE.NoColorSpace;
   t.generateMipmaps = !mLite; t.minFilter = mLite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
@@ -3200,21 +3211,24 @@ await tick0();
       for (let px = x0; px <= x1; px++) {
         const dx = px - cx, d2 = dx * dx + dy2;
         if (d2 >= r2) continue;
-        acc[row + px] += a * (1 - Math.sqrt(d2) * invR);
+        const u = Math.sqrt(d2) * invR, w = 1 - u;
+        /* Physically-inspired inverse-square penumbra (smooth core + feathered edge, zero flat linear cone plateau!) */
+        acc[row + px] += a * (w * w) / (1 + 3.2 * u * u);
       }
     }
   };
-  for (let i = 0; i < LAMPS.length; i++) { const lp = LAMPS[i]; dotL(lp[0], lp[1], lp[2] || 9, 0.85); }
+  for (let i = 0; i < LAMPS.length; i++) { const lp = LAMPS[i]; dotL(lp[0], lp[1], lp[2] || 9, 1.05); }
   /* pendaran hangat lampu gang & jalan permukiman agar kampung & Menteng hidup di malam hari */
   for (let i = 0; i < ROADS.length; i++) {
     const rd = ROADS[i];
     if (rd.r.y || !/^(tertiary|residential|living_street|unclassified)$/.test(rd.r.c || '')) continue;
-    const step = rd.r.c === 'living_street' ? 26 : 34, rad = rd.r.c === 'living_street' ? 6.5 : 8.5, alp = rd.r.c === 'living_street' ? 0.44 : 0.56;
+    const step = rd.r.c === 'living_street' ? 26 : 34, rad = rd.r.c === 'living_street' ? 6.5 : 8.5, alp = rd.r.c === 'living_street' ? 0.55 : 0.70;
     for (let t = 8; t < rd.pl.L - 4; t += step) { const [x, z] = rd.pl.at(t); dotL(x, z, rad, alp); }
   }
   const lampBytes = new Uint8Array(N);
-  for (let i = 0; i < N; i++) { const v = acc[i]; lampBytes[i] = v >= 1 ? 255 : (v <= 0 ? 0 : ((v * 255 + 0.5) | 0)); }
-  U.uLampTex.value = makeR8Tex(lampBytes, W, H);
+  /* Soft Reinhard compression preserves smooth luminance hierarchy when overlapping lamps sum > 1.0! */
+  for (let i = 0; i < N; i++) { const v = acc[i]; const c = v <= 0 ? 0 : v / (1 + v * 0.65); lampBytes[i] = c >= 1 ? 255 : ((c * 255 + 0.5) | 0); }
+  U.uLampTex.value = makeR8Tex(lampBytes, W, H, true);
 }
 _vpM('lampBake', _vpt); _vpt = performance.now();
 await tick0();
@@ -3482,8 +3496,8 @@ _vpM('luBake', _vpt); _vpt = performance.now();
             + smoothstep(1.62 - _mFy, 1.62 + _mFy, vBar.y) - smoothstep(1.70 - _mFy, 1.70 + _mFy, vBar.y)
             + smoothstep(2.30 - _mFy, 2.30 + _mFy, vBar.y);
           if (rails < 0.5) {
-            if (_mFw > 0.45) { if (fract(vBar.x * 1.7) > 0.62) discard; }
-            else { float bar = 1.0 - smoothstep(0.24 - _mFw * 0.5, 0.24 + _mFw * 0.5, fract(vBar.x / 0.14)); if (bar < 0.5) discard; }
+            if (_mFw > 0.42) { diffuseColor.rgb *= 0.72; }
+            else { float bar = 1.0 - smoothstep(0.24 - _mFw * 0.5, 0.24 + _mFw * 0.5, abs(fract(vBar.x / 0.14) - 0.5) * 2.0); if (bar < 0.5) discard; }
           }
         }`); });
     const mesh = new THREE.Mesh(g, m); mesh.castShadow = false; mesh.receiveShadow = true; mesh.layers.set(1); scene.add(mesh); } // pagar besi tipis OSM: nol castShadow agar bebas flicker & hemat shadow tris!
@@ -3923,12 +3937,12 @@ const moteMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
     void main(){ float r = length((vUv - 0.5) * 2.0); float a = pow(max(1.0 - r, 0.0), 2.2) * vA; if (a < 0.003) discard; gl_FragColor = vec4(uSunCol * vec3(1.0, 0.93, 0.8) * a * 1.6, 1.0); }` });
 const motes = new THREE.Mesh(moteGeo, moteMat); motes.frustumCulled = false; motes.layers.set(1); motes.renderOrder = 4; scene.add(motes);
 
-/* ---------- lampu jalan PJU Jakarta (tiang galvanis berflensa + lengan swan-neck menghadap jalan + kerucut cahaya volumetrik tersinkron sirkit!) ---------- */
+/* ---------- lampu jalan PJU Jakarta (tiang galvanis + diffuser lensa bawah murni + optical halo sprite — ZERO fake solid cones!) ---------- */
 const lampMat = patch(new THREE.MeshStandardMaterial({ color: 0x62676d, roughness: 0.44, metalness: 0.68 }), 'lamp', sh => {
   sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
-    varying float vLampTier; varying float vLampY;`);
+    varying float vLampTier; varying float vLampX; varying float vLampNy;`);
   sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
-    vLampY = position.y;`);
+    vLampX = position.x; vLampNy = objectNormal.y;`);
   sh.vertexShader = rep(sh.vertexShader, '#include <color_vertex>', `#include <color_vertex>
     #ifdef USE_INSTANCING_COLOR
       vLampTier = instanceColor.r;
@@ -3937,17 +3951,18 @@ const lampMat = patch(new THREE.MeshStandardMaterial({ color: 0x62676d, roughnes
       vLampTier = 0.5;
     #endif`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
-    varying float vLampTier; varying float vLampY;`);
+    varying float vLampTier; varying float vLampX; varying float vLampNy;`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     {
-      float _headMask = step(7.86, vLampY);
-      if (_headMask > 0.5) {
+      /* Emit strictly on the downward-facing luminaire diffuser lens (never illuminating pole shaft or swan-neck arms!) */
+      float _lensMask = step(1.08, vLampX) * smoothstep(-0.35, -0.75, vLampNy);
+      if (_lensMask > 0.05) {
         vec2 _pju = pjuCircuitState(vWPos.xz, uHour, vLampTier);
         vec3 _colTol  = vec3(0.94, 0.96, 1.00);
-        vec3 _colArt  = mix(vec3(1.0, 0.30, 0.06), vec3(1.0, 0.78, 0.42), _pju.y);
+        vec3 _colArt  = mix(vec3(1.0, 0.34, 0.08), vec3(1.0, 0.78, 0.44), _pju.y);
         vec3 _colKamp = vec3(1.0, 0.75, 0.40);
         vec3 _lCol = vLampTier < 0.25 ? _colTol : (vLampTier < 0.75 ? _colArt : _colKamp);
-        totalEmissiveRadiance += _lCol * (0.04 + 4.5 * _pju.x);
+        totalEmissiveRadiance += _lCol * (3.6 * _pju.x * _lensMask);
       }
     }`);
 });
@@ -3957,15 +3972,17 @@ const lampGeo = mergeGeometries([
   new THREE.CylinderGeometry(0.048, 0.064, 0.92, 4, 1, true).rotateZ(-0.82).translate(0.34, 7.98, 0),
   new THREE.CylinderGeometry(0.042, 0.048, 0.88, 4, 1, true).rotateZ(-1.38).translate(0.98, 8.24, 0),
   new THREE.BoxGeometry(0.68, 0.20, 0.28).translate(1.42, 8.06, 0),
-].map(g => { g.deleteAttribute('uv'); return g.toNonIndexed(); }));
+].map(g => { g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); }));
 const POLE_LAMPS = LAMPS.filter(lp => lp.length >= 4);
 const lampMesh = new THREE.InstancedMesh(lampGeo, lampMat, Math.max(1, POLE_LAMPS.length));
 { const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sV = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
+  const _th = typeof ctx.terrainH === 'function' ? ctx.terrainH : null;
   POLE_LAMPS.forEach(([x, z, , yaw, tier = 0.5], i) => {
     const hSc = tier > 0.75 ? 0.74 : (tier < 0.25 ? 1.08 : 0.96);
+    const yBase = _th ? _th(x, z) : 0.2;
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     sV.set(1, hSc, 1);
-    m.compose(new THREE.Vector3(x, 0.2, z), q, sV);
+    m.compose(new THREE.Vector3(x, yBase, z), q, sV);
     lampMesh.setMatrixAt(i, m);
     col.setRGB(tier, hSc, 0);
     lampMesh.setColorAt(i, col);
@@ -3983,61 +4000,64 @@ if (ctx.MODS) {
   }
 }
 
-/* Kerucut cahaya PJU volumetrik lembut: sinkron 100% dengan pjuCircuitState(xz, uHour, tier), menguat saat hujan/kabut malam! */
-const lampConeGeo = new THREE.CylinderGeometry(0.20, 3.35, 7.72, 12, 1, true).translate(1.42, 4.08, 0);
+/* Optical PJU Luminaire Halo Sprite (replaces 12-sided fake solid CylinderGeometry cones -> 24x fewer tris, ZERO clipping seams, Mie haze-coupled!) */
+const lampConeGeo = new THREE.PlaneGeometry(3.2, 3.2);
 const lampConeMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  transparent: true, depthWrite: false, depthTest: true, side: THREE.FrontSide, blending: THREE.AdditiveBlending,
   uniforms: { ...U },
   vertexShader: `${GLSL_COMMON}
-    varying vec3 vWPos; varying vec3 vConeN; varying vec3 vConeV; varying float vConeY; varying float vTier;
+    varying vec2 vUv; varying vec3 vWPos; varying float vTier;
     void main() {
-      vConeY = clamp((position.y - 0.22) / 7.72, 0.0, 1.0);
+      vUv = uv;
       #ifdef USE_INSTANCING_COLOR
         vTier = instanceColor.r;
       #else
         vTier = 0.5;
       #endif
-      vec4 wp = vec4(position, 1.0);
-      vec3 wn = normal;
+      /* Anchor sprite at luminaire head (1.42, 7.92, 0) in pole local space, then billboard cleanly toward camera! */
+      vec4 headW = vec4(1.42, 7.92, 0.0, 1.0);
       #ifdef USE_INSTANCING
-        wp = instanceMatrix * wp;
-        wn = mat3(instanceMatrix) * wn;
+        headW = instanceMatrix * headW;
       #endif
-      wp = modelMatrix * wp;
-      vWPos = wp.xyz;
-      vConeN = normalize(mat3(modelMatrix) * wn);
-      vConeV = isOrthographic ? uCamBack : normalize(cameraPosition - wp.xyz);
-      gl_Position = projectionMatrix * viewMatrix * wp;
+      headW = modelMatrix * headW;
+      vWPos = headW.xyz;
+      vec3 rt = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+      vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+      float sc = mix(0.85, 1.35, clamp(uWet * 0.65 + uSmog * 0.35, 0.0, 1.0));
+      vec3 wp = headW.xyz + (rt * position.x + up * position.y) * sc;
+      gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
     }`,
   fragmentShader: `${GLSL_COMMON}
-    varying vec3 vWPos; varying vec3 vConeN; varying vec3 vConeV; varying float vConeY; varying float vTier;
-    vec2 _conePju(vec2 xz, float hr, float roadTier){
+    varying vec2 vUv; varying vec3 vWPos; varying float vTier;
+    vec2 _haloPju(vec2 xz, float hr, float roadTier){
       float hh = hr < 12.0 ? hr + 24.0 : hr;
-      vec2 fc = floor(xz / 135.0);
-      float ch = hash12(fc * 1.73 + 11.4);
-      float sh = hash12(floor(xz / 24.0) * 3.17 + 4.2);
+      float ch = vnoise(xz * (1.0 / 135.0));
       float baseOn = roadTier < 0.5 ? mix(17.58, 17.74, roadTier * 2.0) : mix(17.74, 17.88, (roadTier - 0.5) * 2.0);
-      float tOn = baseOn + ch * 0.24 + sh * 0.04;
+      float tOn = baseOn + ch * 0.24;
       float tOff = mix(29.88, 29.55, clamp(roadTier, 0.0, 1.0)) - ch * 0.20;
-      float onK = smoothstep(tOn, tOn + 0.055, hh) * (1.0 - smoothstep(tOff, tOff + 0.065, hh));
-      float warmK = smoothstep(tOn, tOn + 0.14, hh);
-      return vec2(onK, warmK);
+      float duskOn = smoothstep(tOn, tOn + 0.065, hh) * (1.0 - smoothstep(tOff, tOff + 0.075, hh));
+      float stormOn = smoothstep(0.58, 0.90, uOvercast) * 0.85;
+      return vec2(max(duskOn, stormOn), max(smoothstep(tOn, tOn + 0.14, hh), stormOn));
     }
     void main() {
-      if (uCel > 0.5 || uZoom < 0.28) discard;
-      vec2 _pju = _conePju(vWPos.xz, uHour, vTier);
+      if (uCel > 0.5 || uZoom < 0.85) discard;
+      vec2 _pju = _haloPju(vWPos.xz, uHour, vTier);
       if (_pju.x < 0.005) discard;
-      float edgeFade = pow(abs(dot(normalize(vConeN), normalize(vConeV))), 1.75);
-      float vFade = smoothstep(0.0, 0.34, vConeY) * smoothstep(1.0, 0.88, vConeY) * (0.24 + 0.76 * pow(vConeY, 1.75));
-      float zFade = smoothstep(0.28, 0.92, uZoom);
-      vec3 _colTol  = vec3(0.90, 0.94, 1.00);
-      vec3 _colArt  = mix(vec3(1.0, 0.32, 0.07), vec3(1.0, 0.74, 0.36), _pju.y);
-      vec3 _colKamp = vec3(1.0, 0.72, 0.35);
+      vec2 q = (vUv - 0.5) * 2.0;
+      float r = length(q);
+      if (r >= 1.0) discard;
+      /* Tight optical luminaire core + soft Mie atmospheric aura slightly biased downward (zero hard cone silhouette!) */
+      float core = exp(-r * r * 14.0);
+      float aura = exp(-r * 3.4) * (1.0 - smoothstep(0.62, 1.0, r)) * (0.72 + 0.38 * smoothstep(0.35, -0.65, q.y));
+      float locR = (uRainOn >= 0.005 || uOvercast >= 0.02) ? (uWeatherLUTOn > 0.5 ? sampleWeatherLUT(vWPos.xz).b * 2.0 : rainAt(vWPos.xz)) : 0.0;
+      float zFade = smoothstep(0.95, 1.65, uZoom);
+      vec3 _colTol  = vec3(0.92, 0.96, 1.00);
+      vec3 _colArt  = mix(vec3(1.0, 0.34, 0.08), vec3(1.0, 0.78, 0.42), _pju.y);
+      vec3 _colKamp = vec3(1.0, 0.74, 0.38);
       vec3 _c = vTier < 0.25 ? _colTol : (vTier < 0.75 ? _colArt : _colKamp);
-      float haze = (0.095 + 0.095 * uWet + 0.045 * clamp(uSmog, 0.0, 1.2)) * _pju.x * zFade;
-      float a = edgeFade * vFade * haze;
-      if (a < 0.002) discard;
-      gl_FragColor = vec4(_c * a, a);
+      float intensity = (core * 0.65 + aura * (0.14 + 0.16 * locR + 0.08 * clamp(uSmog, 0.0, 1.2))) * _pju.x * zFade;
+      if (intensity < 0.003) discard;
+      gl_FragColor = vec4(_c * intensity, intensity);
     }`
 });
 const lampConeMesh = new THREE.InstancedMesh(lampConeGeo, lampConeMat, Math.max(1, POLE_LAMPS.length));

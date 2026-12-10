@@ -191,7 +191,7 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
     root,
     sunGroup,
     moonGroup,
-    update({ sunDir, moonDir, warm, night, proj, zoom, cam }) {
+    update({ sunDir, moonDir, warm, night, rain = 0, proj, zoom, cam }) {
       /* Auto fade-out halus saat zoom in (zoom > 0.58 -> hilang penuh di >= 0.88) agar TIDAK PERNAH mendekat/mengganggu gedung!
          Di Perspektif, langsung hand-off ke infinite skybox Sun/Moon (depth = 1.0, ukuran sudut konstan). */
       const orthoK = 1.0 - THREE.MathUtils.smoothstep(proj, 0.18, 0.65);
@@ -210,9 +210,10 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
       moonGroup.scale.setScalar(orbScale);
       moonHalo.quaternion.copy(cam.quaternion);
 
-      /* True 360° opposing hand-off: Sun fades gently as it dips below slab, Moon rises on the opposite side! */
-      const sVis = THREE.MathUtils.smoothstep(sunDir.y, -0.26, 0.04) * visK;
-      const mVis = THREE.MathUtils.smoothstep(moonDir.y, -0.26, 0.04) * visK;
+      /* True 360° opposing hand-off dimmed cleanly by rain/monsoon overcast (matches Perspective sunVis/moonVis!) */
+      const wxVis = 1.0 - Math.min(1.0, Math.max(0.0, rain)) * 0.92;
+      const sVis = THREE.MathUtils.smoothstep(sunDir.y, -0.26, 0.04) * visK * wxVis;
+      const mVis = THREE.MathUtils.smoothstep(moonDir.y, -0.26, 0.04) * visK * wxVis;
 
       sunCoreMat.uniforms.uVis.value = sVis;
       sunCoreMat.uniforms.uWarm.value = warm;

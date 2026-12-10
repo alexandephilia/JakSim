@@ -580,7 +580,7 @@ export function initSudirmanKuninganGatsu(ctx) {
 
     /* 1) Terraced Elevated Arrival Podium (0..18 m) on full w455441406 footprint */
     LMK.put(matAndesite,   ext([ring], -0.15, 2.2), fid);
-    LMK.put(matSkDark,     ext([safeInset(ring, 0.35) || scaleR(ring, 0.985)], 2.2, 16.5), fid);
+    LMK.put(matSkDark,     ext([safeInset(ring, 0.68) || scaleR(ring, 0.94)], 2.2, 16.5), fid);
     LMK.put(matAstraGlass, ext([safeInset(ring, 0.18) || scaleR(ring, 0.99)], 3.2, 14.8), fid);
     LMK.put(matSkSilver,   ext([ring], 15.8, 17.8), fid);
     LMK.put(matSkWhite,    hollowRim(ring, 17.6, 19.1, 1.0, 0.96), fid);
@@ -1335,7 +1335,7 @@ export function initSudirmanKuninganGatsu(ctx) {
 
     /* 1) Grounded Granite & Recessed Glass Double-Height Podium + Sleek Silver Porte-Cochere (y = -0.15..14.5 m) */
     LMK.put(matAndesite,  ext([ring], -0.15, 1.5), fid);
-    LMK.put(matSkDark,    ext([safeInset(ring, 0.25) || ring], 1.5, 14.5), fid);
+    LMK.put(matSkDark,    ext([safeInset(ring, 0.62) || ring], 1.5, 14.5), fid);
     LMK.put(matSahidGlass, ext([safeInset(ring, 0.12) || ring], 2.4, 13.0), fid);
     LMK.put(matSkSilver,  box(rf, rf.hL + 3.8, 0, 5.4, 8.2, 0.62, 16.5), fid);
     for (const dv of [-6.8, 6.8]) LMK.put(matSkSilver, cyl(...rf.P(rf.hL + 6.8, dv), -0.15, 5.6, 0.36, 0.32, 10), fid);
@@ -1536,7 +1536,7 @@ export function initSudirmanKuninganGatsu(ctx) {
   addDet('w227727799', ({ fid, cx, cz, ring, f, o }) => {
     const H = 266.0, L = Math.max(44, o.L * 0.68), W = Math.max(30, o.W * 0.56);
     /* Podium granit mewah & kanopi drop-off The Westin */
-    LMK.put(matSkCream,   ext([scaleR(ring, 0.98)], -0.15, 16.0), fid);
+    LMK.put(matSkCream,   ext([safeInset(scaleR(ring, 0.985), 0.50)], -0.15, 16.0), fid);
     LMK.put(matGamaGlass, ext([scaleR(ring, 0.985)], 3.0, 12.8), fid);
     LMK.put(matCyanGlass, new THREE.SphereGeometry(7.2, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(cx, 15.8, cz), fid);
     /* Shaft utama kembar berjenjang (sayap kiri sedikit lebih pendek & bergaris putih-perak rapat; sayap kanan gelap-biru!) */
@@ -1668,7 +1668,7 @@ export function initSudirmanKuninganGatsu(ctx) {
     /* Tudung mahkota melengkung khas DBS Bank Tower */
     const gHood = new THREE.CylinderGeometry(W * 0.56, W * 0.56, L * 0.92, 16, 1, false, 0, Math.PI);
     gHood.rotateZ(Math.PI * 0.5); gHood.rotateY(f.ry); gHood.scale(1, 0.55, 1); gHood.translate(cx, H + 1.5, cz);
-    LMK.put(matCiputraGlass, gHood.toNonIndexed(), fid);
+    LMK.put(matCiputraGlass, (gHood.index ? gHood.toNonIndexed() : gHood), fid);
     LMK.put(matSkSilver, box(f, 0, 0, H + 1.0, L * 0.95, 1.4, W * 0.96), fid);
     mountLogoFlushOnRing(ctx, scaleR(ring, 0.94), cx, cz, 0, -1, H - 6.0, 20, 5.4, logoDbs, {
       backing: { mat: matSkDark, depth: 0.45, fid }, label: 'DBS Bank Tower',
@@ -1678,7 +1678,7 @@ export function initSudirmanKuninganGatsu(ctx) {
   addDet('w512873522', ({ fid, cx, cz, ring }) => {
     /* LOTTE MALL (Ciputra World 1 — full own:true retail podium!) */
     const H = 26;
-    LMK.put(matSkCream,      ext([scaleR(ring, 0.99)], -0.15, H - 1.2), fid);
+    LMK.put(matSkCream,      ext([safeInset(scaleR(ring, 0.996), 0.50)], -0.15, H - 1.2), fid);
     LMK.put(matCiputraGlass, ext([scaleR(ring, 0.996)], 4.5, 18.5), fid);
     for (let y = 5.0; y <= 20.0; y += 4.6) LMK.put(matSkSilver, ext([scaleR(ring, 1.002)], y, y + 0.65), fid);
     LMK.put(matSkCream, hollowParapet(ring, H - 1.5, H + 1.05, 0.0, 1.65), fid);
@@ -1716,7 +1716,7 @@ export function initSudirmanKuninganGatsu(ctx) {
   addDet('w228763259', ({ fid, cx, cz, ring }) => {
     /* KUNINGAN CITY MALL (38 m): unmistakable warm terracotta-copper horizontally louvered facade! */
     const H = 38;
-    LMK.put(matSkDark,   ext([scaleR(ring, 0.99)], -0.15, 12.0), fid);
+    LMK.put(matSkDark,   ext([safeInset(scaleR(ring, 0.995), 0.50)], -0.15, 12.0), fid);
     LMK.put(matAxaGlass, ext([scaleR(ring, 0.995)], 2.5, 11.5), fid);
     LMK.put(matSkCopper, ext([scaleR(ring, 0.992)], 12.0, H - 1.5), fid);
     for (let y = 14.5; y <= H - 3.0; y += 3.8) LMK.put(matSkDark, ext([scaleR(ring, 0.998)], y, y + 0.55), fid);

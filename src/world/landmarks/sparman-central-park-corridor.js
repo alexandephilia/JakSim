@@ -185,11 +185,11 @@ export function initSparmanCentralParkCorridor(ctx) {
         if (L < 0.5 || L > 10.0) continue;
         const fB = frame((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, Math.atan2(dz, dx));
         LMK.put(matBikeGreen, box(fB, 0, 0, 0.546, L + 0.12, 0.016, 1.65), -1, keep);
-        LMK.put(matRoadMark,  box(fB, 0, -0.82, 0.549, L * 0.52, 0.012, 0.13), -1);
+        LMK.put(matRoadMark,  box(fB, 0, -0.82, 0.563, L * 0.52, 0.012, 0.13), -1, keep);
         if (i % 4 === 1) {
-          LMK.put(matRoadMark, box(fB, -0.32, 0, 0.551, 0.38, 0.010, 0.38), -1);
-          LMK.put(matRoadMark, box(fB,  0.32, 0, 0.551, 0.38, 0.010, 0.38), -1);
-          LMK.put(matRoadMark, box(fB,  0.00, 0, 0.551, 0.66, 0.010, 0.12), -1);
+          LMK.put(matRoadMark, box(fB, -0.32, 0, 0.564, 0.38, 0.010, 0.38), -1, keep);
+          LMK.put(matRoadMark, box(fB,  0.32, 0, 0.564, 0.38, 0.010, 0.38), -1, keep);
+          LMK.put(matRoadMark, box(fB,  0.00, 0, 0.564, 0.66, 0.010, 0.12), -1, keep);
         }
       }
     }
@@ -238,6 +238,7 @@ export function initSparmanCentralParkCorridor(ctx) {
     matTxt.transparent = true;
     matTxt.polygonOffset = true;
     matTxt.polygonOffsetFactor = -4;
+    matTxt.polygonOffsetUnits = -12;
     const g = new THREE.PlaneGeometry(14.0, 2.6);
     g.rotateX(-Math.PI * 0.5);
     g.rotateY(ry);

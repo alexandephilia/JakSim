@@ -20,6 +20,7 @@ if (typeof window !== 'undefined') {
     );
   }
 }
+import { createDistrictHydrator } from './world/landmarks/district-hydrator.js';
 import { initDom } from './core/dom.js';
 import { beginBoot, releaseBoot, resetBootGuard, createBootLog, readBootLog, BOOT_LOG_KEY, crashGuardApplies } from './core/boot-guard.js';
 import { initOsmData } from './data/osm-loader.js';
@@ -353,9 +354,11 @@ async function boot() {
       else ctx.LMK.flush();
     }
     ctx.flushSignAtlas?.();
-    await yieldSlice();
+    /* Split giant meshes BEFORE any yield/render frame so GPU upload + dropAfterUpload cannot null a.array before spatial-split runs! */
     ctx.giantSplitter?.run();
+    await yieldSlice();
     ctx.coldStore?.scan();
+    await yieldSlice();
     ctx.freezeStaticMatrices?.();
     ctx.rebuildPickIndex?.();
     window.__modKey = '';
@@ -365,10 +368,10 @@ async function boot() {
     }
   };
 
-  /* Batch landmark flushes (3 modules on Mobile to cap unified RAM; 6 on Desktop to avoid fragmenting 1024m cells). */
+  /* Batch landmark flushes every 3 modules on both Mobile & Desktop to eliminate multi-second main-thread merge stalls. */
   const runLandmarkBatch = async (regionLabel, tasks, withShadows = false) => {
-    const _BUDGET_MS = mLite ? 10 : 24;
-    const flushEvery = mLite ? 3 : 6;
+    const _BUDGET_MS = mLite ? 10 : 14;
+    const flushEvery = 3;
     let _sliceStart = performance.now();
     let sinceFlush = 0;
     for (let i = 0; i < tasks.length; i++) {
@@ -394,7 +397,6 @@ async function boot() {
     }
   };
 
-  const _districtState = { west: 'idle', south: 'idle' };
   let _fullBootCleaned = false;
   const _runEarlyBootCleanup = () => {
     const list = ctx._bootCleanupsEarly;
@@ -440,20 +442,19 @@ async function boot() {
     if (Array.isArray(ctx.OCC)) ctx.OCC.length = 0;
   };
 
-  const _mountDistrictRegion = async (region) => {
-    if (_districtState[region] !== 'idle') return;
-    _districtState[region] = 'loading';
-    try {
+  const districts = createDistrictHydrator({
+    load: async (region) => {
       const mod = region === 'west'
         ? await import('./world/landmarks/stage1-west.js')
         : await import('./world/landmarks/stage1-south.js');
-      const tasks = region === 'west' ? mod.getWestLandmarkTasks(ctx) : mod.getSouthLandmarkTasks(ctx);
+      return region === 'west' ? mod.getWestLandmarkTasks(ctx) : mod.getSouthLandmarkTasks(ctx);
+    },
+    mount: async (region, tasks, allMounted) => {
       await runLandmarkBatch(region, tasks, true);
-      _districtState[region] = 'done';
-      const allMounted = _districtState.west === 'done' && _districtState.south === 'done';
       ctx.flushStage1Trees?.(allMounted);
-      await yieldFrame();
+      /* Split before yielding a frame so newly flushed meshes cannot CPU-drop attribute arrays prior to spatial-split. */
       ctx.giantSplitter?.run();
+      await yieldFrame();
       ctx.coldStore?.scan();
       ctx.freezeStaticMatrices?.();
       await ctx.precompileStage1Shaders?.();
@@ -463,25 +464,28 @@ async function boot() {
       if (allMounted && ctx.state.hydrationDone) {
         _runFullBootCleanup();
       }
-    } catch (e) {
-      _districtState[region] = 'idle';
-      console.error(`[OnDemand ${region}]`, e);
-    }
-  };
+    },
+    onError: (region, e) => console.error(`[OnDemand ${region}]`, e),
+  });
 
-  if (mLite) {
-    /* memLean: a region mount is the largest allocation burst after boot. Start it only once the camera has rested
-       for ~1.2 s, so it never stacks on top of the building/place/street streaming a pan triggers. */
+  /* Viewport-aware regional streaming: boot mounts Central Jakarta immediately for fast first frame,
+     while West & South trigger whenever the visible viewport approaches their bounds (accounting for zoom!).
+     On Desktop (!mLite), West & South also hydrate smoothly in budgeted slices right after boot so overview
+     and cross-district sightlines never show empty bespoke holes. */
+  {
     let _restX = NaN, _restZ = NaN, _restT = 0;
-    ctx.ensureDistrictLandmarks = (camX, camZ) => {
+    const westTriggerX = mLite ? -900 : -500;
+    const southTriggerZ = mLite ? 1550 : 1200;
+    ctx.ensureDistrictLandmarks = (camX, camZ, camZoom = 1) => {
       if (!ctx.state.hydrationDone) return;
       if (ctx.CFG?.memLean) {
         const now = performance.now();
         if (!(Math.abs(camX - _restX) < 2 && Math.abs(camZ - _restZ) < 2)) { _restX = camX; _restZ = camZ; _restT = now; return; }
         if (now - _restT < 1200) return;
       }
-      if (camX < -950 && _districtState.west === 'idle') _mountDistrictRegion('west');
-      if (camZ > 1550 && _districtState.south === 'idle') _mountDistrictRegion('south');
+      const viewPad = camZoom > 0.05 ? Math.min(2600, 620 / camZoom) : 2600;
+      if (camX - viewPad < westTriggerX) districts.request('west');
+      if (camZ + viewPad > southTriggerZ) districts.request('south');
     };
     window.__ensureDistrictLandmarks = ctx.ensureDistrictLandmarks;
   }
@@ -495,7 +499,7 @@ async function boot() {
       }
       ctx.flushSignAtlas?.();
       await yieldFrame();
-      ctx.flushStage1Trees?.(!mLite);
+      ctx.flushStage1Trees?.(false);
       await yieldFrame();
       ctx.rebuildPickIndex?.();
       window.__modKey = '';
@@ -519,7 +523,7 @@ async function boot() {
     ctx.state.stage1Active = true;
     await yieldFrame();
 
-    // 1. Central Jakarta (loaded dynamically on both Desktop and Mobile)
+    // 1. Central Jakarta (loaded dynamically on both Desktop and Mobile; West & South stream on-demand via ensureDistrictLandmarks!)
     try {
       const centralMod = await step('loadCentralChunk', () => import('./world/landmarks/stage1-central.js'));
       await runLandmarkBatch('central', centralMod.getCentralLandmarkTasks(ctx), true);
@@ -529,28 +533,6 @@ async function boot() {
       }
     } catch (e) {
       console.error('[Stage1 central]', e);
-    }
-
-    // 2. Desktop progressively loads West + South; Mobile defers West & South on-demand until camera pans there.
-    if (!mLite) {
-      try {
-        const westMod = await step('loadWestChunk', () => import('./world/landmarks/stage1-west.js'));
-        await runLandmarkBatch('west', westMod.getWestLandmarkTasks(ctx), false);
-        _districtState.west = 'done';
-        if ((ctx.state.EXTRA_TREES?.length || 0) > (ctx.state._extraTreesConsumed || 0)) {
-          await yieldSlice();
-          ctx.flushStage1Trees?.(false);
-        }
-      } catch (e) {
-        console.error('[Stage1 west]', e);
-      }
-      try {
-        const southMod = await step('loadSouthChunk', () => import('./world/landmarks/stage1-south.js'));
-        await runLandmarkBatch('south', southMod.getSouthLandmarkTasks(ctx), false);
-        _districtState.south = 'done';
-      } catch (e) {
-        console.error('[Stage1 south]', e);
-      }
     }
 
     let _sliceStart = performance.now();
@@ -581,24 +563,29 @@ async function boot() {
     ctx.coldStore?.scan();
     await ctx.precompileStage1Shaders?.();
 
-    if (!mLite || (_districtState.west === 'done' && _districtState.south === 'done')) {
+    if (districts.allDone()) {
       _runFullBootCleanup();
     } else {
       _runEarlyBootCleanup();
-      // Mobile: immediately purge Central/North/East polygon rings & non-building raw arrays,
-      // retaining only West/South building records needed if user pans there later.
+      // Retain polygon rings for ALL deferred West (maxX=-762) and South (minZ=1910) buildings with safety margin
+      // using FT centroid tuple f.c = [x, z], and keep ctx.REC.{a,p,l} alive until _runFullBootCleanup() fires
+      // after West & South finish mounting so REC.p.find / REC.a.find never see empty arrays.
       if (Array.isArray(ctx.FT)) {
         for (let i = 0; i < ctx.FT.length; i++) {
           const f = ctx.FT[i], r = f?.rec;
           if (!r) continue;
-          const keepForDeferred = (f.cx < -800) || (f.cz > 1300);
+          const cx = f.c ? f.c[0] : NaN, cz = f.c ? f.c[1] : NaN;
+          const keepForDeferred = (cx < -500) || (cz > 1200);
           if (!keepForDeferred) r._rings = r._ring = r._c = undefined;
         }
       }
-      if (ctx.REC) {
-        if (Array.isArray(ctx.REC.a)) ctx.REC.a.length = 0;
-        if (Array.isArray(ctx.REC.p)) ctx.REC.p.length = 0;
-        if (Array.isArray(ctx.REC.l)) ctx.REC.l.length = 0;
+      if (!mLite) {
+        // Desktop: hydrate West & South in smooth budgeted background slices right after boot so
+        // overview / macro views never have missing West/South bespoke buildings.
+        setTimeout(() => {
+          districts.request('west');
+          districts.request('south');
+        }, 450);
       }
     }
     const spEl = ctx.$?.('#sp');

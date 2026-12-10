@@ -144,3 +144,38 @@ test('Mutation proof: NaN vertex, degenerate triangle, inverted winding, floatin
   assert.ok(gDef.some(d => d.code === 'FLOATING_BASE' && d.partId === 'floating_col'));
   assert.ok(gDef.some(d => d.code === 'EXCLUSION_VIOLATION' && d.partId === 'bad_bench'));
 });
+
+function triangle(pts) {
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3));
+}
+
+test('Triangle contact is invariant to world placement and vertex order; AABB is not a witness', () => {
+  for (const x of [0, 100, -320]) for (const reverse of [false,true]) {
+    const g = pts => triangle((reverse ? pts.toReversed() : pts).map(([a,b,c])=>[a+x,b+5,c-x]));
+    const contacts = (src,dst) => {
+      const session = createGeoAuditSession();
+      session.record(g(src),{grounded:true}); session.record(g(dst),{id:'panel'});
+      return !auditConnectivity(session.parts).some(d => d.partId === 'panel');
+    };
+    // Diagonal strips: intersecting boxes, separated triangles, no vertex near the other box.
+    const a = [[-5,0,1],[0,0,4],[3,0,-5]];
+    const b = [[-3,0,-9],[-7,0,-2],[-9,0,-6]];
+    assert.equal(contacts(a,b),false);
+    // Narrow crossing strips touch at edge interiors, not at any sampled corner or centroid.
+    const c = [[-10,0,0],[10,0,0],[10,0,0.4]];
+    for (const [gap, expected] of [[0,true],[0.06,true],[0.10,false]]) {
+      assert.equal(contacts(c,[[-3,gap,-10],[-3,gap,10],[-2.7,gap,10]]),expected);
+    }
+    // Non-coplanar triangle pierces the interior without a vertex on the other surface.
+    assert.equal(contacts(c,[[-3,-2,0.1],[-3,2,0.1],[-3,2,3]]),true);
+  }
+});
+
+test('Invalid triangle indices are errors, never NaN triangle metrics in otherwise valid meshes', () => {
+  for (const index of [-1,3,30,1.5,NaN]) for (const slot of [0,1,2]) {
+    const g = triangle([[0,0,0],[1,0,0],[0,1,0]]), indices = [0,1,2]; indices[slot] = index;
+    g.setIndex(new THREE.Float32BufferAttribute(indices,1));
+    const s = createGeoAuditSession(); s.record(g);
+    assert.ok(runGeoAudit(s).byCode.INVALID_TRIANGLE_INDEX);
+  }
+});

@@ -5,14 +5,13 @@ import {
   put3DText,
   put3DTextOnRing,
   put3DTextOnVerticalArc,
-  put3DSogoMark,
-  put3DMetroMark,
   put3DSenayanCityMark,
   put3DSctvMark,
   put3DPaninMark,
   put3DFxSudirmanMark,
   put3DStcMark,
 } from './text-3d.js';
+import { put3DSogoMark, put3DMetroMark } from './plaza-senayan-mark.js';
 import { PLINTH_EMBED_Y, dominantWallAngle, tubeBetween, strutBetween } from '../arch/tectonic-kernel.js';
 import { solveStationTrackEnvelope } from '../arch/rail-station-frame.js';
 import { SUGBK_PLAN, sugbkPlazaLayout } from './sugbk-plan.js';
@@ -243,8 +242,8 @@ export function initSenayanGbkDpr(ctx) {
   });
   const matMrtBlueFascia = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x0c4a8a, roughness: 0.34, metalness: 0.32 }), 'mrtBluF', { scale: 0.34, wetK: 0.16 });
   const matMrtGreenAcc   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a9c5a, roughness: 0.38, metalness: 0.22 }), 'mrtGrnF', { scale: 0.34, wetK: 0.16 });
-  const matMrtCanopyGl   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x457c94, roughness: 0.14, metalness: 0.42, transparent: true, opacity: 0.72, side: THREE.DoubleSide }), 'mrtCanG', { scale: 0.26, wetK: 0.14 });
-  const matFoamWhite     = patch(new THREE.MeshStandardMaterial({ color: 0xeef8fc, roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.78 }), 'bsFoam', sh => {
+  const matMrtCanopyGl   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x457c94, roughness: 0.14, metalness: 0.42, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }), 'mrtCanG', { scale: 0.26, wetK: 0.14 });
+  const matFoamWhite     = patch(new THREE.MeshStandardMaterial({ color: 0xeef8fc, roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.78, depthWrite: false }), 'bsFoam', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       totalEmissiveRadiance += vec3(0.45, 0.78, 0.95) * (0.04 + 0.55 * smoothstep(0.06, 0.62, uNight));`);
   });
@@ -267,7 +266,7 @@ export function initSenayanGbkDpr(ctx) {
   const matPsLogoTeal = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x018d7f, roughness: 0.22, metalness: 0.44 }), 'psLgTl', { scale: 0.28, wetK: 0.14, floodK: 1.28 });
   const matPsEmblemGold = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe3ba68, roughness: 0.24, metalness: 0.58 }), 'psEmGl', { scale: 0.28, wetK: 0.14, floodK: 1.28 });
   const matPsLampGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x184838, roughness: 0.38, metalness: 0.52 }), 'psLmpG', { scale: 0.38, wetK: 0.16 });
-  const matPsCanopyGlass = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x45a0ae, roughness: 0.14, metalness: 0.32, transparent: true, opacity: 0.72, side: THREE.DoubleSide }), 'psCanGl', { scale: 0.24, wetK: 0.14 });
+  const matPsCanopyGlass = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x45a0ae, roughness: 0.14, metalness: 0.32, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }), 'psCanGl', { scale: 0.24, wetK: 0.14 });
   const matPsDrumGlass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0xd8dfd4, roughness: 0.10, metalness: 0.14, ...w1PO }), 'psDrmG', { floorH: 4.2, bayW: 1.4, envBoost: 1.75, nightLit: 2.35, warmTint: true });
   const matPsSlateBlue = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b879b, roughness: 0.34, metalness: 0.46, side: THREE.DoubleSide }), 'psSltB', { scale: 0.26, wetK: 0.18, floodK: 0.95 });
   const matGucciGold = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc7a35a, roughness: 0.28, metalness: 0.72 }), 'scGucG', { scale: 0.32, wetK: 0.14 });
@@ -280,7 +279,7 @@ export function initSenayanGbkDpr(ctx) {
   const mat3dScSlate    = mk3DChannelMat(patch, rep, 'ch3dScSlt',  0x34314f, 'vec3(0.54, 0.56, 0.88)', { roughness: 0.20, metalness: 0.58, dayGlow: 0.08, nightGlow: 0.86 });
   const mat3dScLimeGold = mk3DChannelMat(patch, rep, 'ch3dScLim',  0xc8cf58, 'vec3(1.16, 1.22, 0.46)', { roughness: 0.20, metalness: 0.56, dayGlow: 0.18, nightGlow: 1.18 });
   const matPaninGreenG  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2a7662, roughness: 0.06, metalness: 0.16, ...w1PO }), 'panGrnG', { floorH: 3.8, bayW: 1.8, envBoost: 1.95, nightLit: 1.25 });
-  const matSencyCanopyGl = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbacbd1, roughness: 0.16, metalness: 0.28, transparent: true, opacity: 0.60, side: THREE.DoubleSide }), 'sncCanG', { scale: 0.24, wetK: 0.14 });
+  const matSencyCanopyGl = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbacbd1, roughness: 0.16, metalness: 0.28, transparent: true, opacity: 0.60, depthWrite: false, side: THREE.DoubleSide }), 'sncCanG', { scale: 0.24, wetK: 0.14 });
   const matSencyDarkGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2f3339, roughness: 0.62, metalness: 0.10 }), 'sncDkGr', { scale: 0.34, wetK: 0.22 });
   const matSencyStairGr = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x90959c, roughness: 0.64, metalness: 0.06 }), 'sncStGr', { scale: 0.32, wetK: 0.22 });
   const matMirrorSilver = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdbe0e6, roughness: 0.14, metalness: 0.86 }), 'sncMirS', { scale: 0.28, wetK: 0.12 });
@@ -291,7 +290,7 @@ export function initSenayanGbkDpr(ctx) {
   const matStcTaupe     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9b7a71, roughness: 0.42, metalness: 0.10 }), 'stcTpe',  { scale: 0.32, wetK: 0.20, floodK: 0.88 });
   const matStcOchre     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd4b27f, roughness: 0.50, metalness: 0.05 }), 'stcOch',  { scale: 0.30, wetK: 0.20, floodK: 0.90 });
   const matStcYellow    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xefc326, roughness: 0.36, metalness: 0.12 }), 'stcYel',  { scale: 0.36, wetK: 0.16 });
-  const matStcAmberPoly = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9a6736, roughness: 0.26, metalness: 0.18, transparent: true, opacity: 0.72, side: THREE.DoubleSide }), 'stcAmb', { scale: 0.34, wetK: 0.14 });
+  const matStcAmberPoly = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9a6736, roughness: 0.26, metalness: 0.18, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }), 'stcAmb', { scale: 0.34, wetK: 0.14 });
   const matSencyStone   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd6c7b0, roughness: 0.54, metalness: 0.05 }), 'sncStn',  { scale: 0.28, wetK: 0.22, floodK: 0.90 });
   const matSencyArcade  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.38, metalness: 0.58 }), 'sncArc',  { scale: 0.34, wetK: 0.16 });
   const matSencyLedDark = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x141820, roughness: 0.22, metalness: 0.44 }), 'sncLedD', { scale: 0.36, wetK: 0.14 });
@@ -424,7 +423,7 @@ export function initSenayanGbkDpr(ctx) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx); g.computeVertexNormals();
-    return g.toNonIndexed();
+    return (g.index ? g.toNonIndexed() : g);
   };
 
   /* =========================================================================
@@ -701,7 +700,7 @@ export function initSenayanGbkDpr(ctx) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setIndex(idx); g.computeVertexNormals();
-      LMK.put(matDprShell, g.toNonIndexed(), fid);
+      LMK.put(matDprShell, (g.index ? g.toNonIndexed() : g), fid);
 
       /* Rusuk halus melengkung mengikuti kontur sayap tembaga-patina */
       for (let r = 1; r <= 7; r++) {
@@ -743,7 +742,7 @@ export function initSenayanGbkDpr(ctx) {
         const gGl = new THREE.BufferGeometry();
         gGl.setAttribute('position', new THREE.Float32BufferAttribute(gPts, 3));
         gGl.setIndex(gIdx); gGl.computeVertexNormals();
-        LMK.put(matDprDrumOchre, gGl.toNonIndexed(), fid);
+        LMK.put(matDprDrumOchre, (gGl.index ? gGl.toNonIndexed() : gGl), fid);
       }
       /* Flanking side acoustic drum bays & cantilevered gallery soffit under the outer dome tips (Photo 1 & 2!) */
       LMK.put(matDprDrumOchre, box(fDpr, 0, side * 34.5, 9.75, 42.0, 7.6, 2.2), fid);
@@ -1987,7 +1986,7 @@ export function initSenayanGbkDpr(ctx) {
     addDet(gid, ({ fid, ring }) => {
       const H = 4.4;
       LMK.put(matAndesite,     ext([safeInset(ring, 0.08)], -0.10, 0.80), fid);
-      LMK.put(matTvriConcrete, ext([safeInset(ring, 0.14)], 0.80, H - 0.4), fid);
+      LMK.put(matTvriConcrete, ext([safeInset(ring, 0.60)], 0.80, H - 0.4), fid);
       LMK.put(matTvriGlass,    ext([safeInset(ring, 0.10)], 1.15, 3.0), fid);
       LMK.put(matTvriNavy,     ext([scaleR(ring, 1.12)], H - 0.55, H + 0.10), fid);
       LMK.put(matTvriConcrete, ext([scaleR(ring, 1.16)], H + 0.05, H + 0.35), fid);
@@ -3399,12 +3398,12 @@ export function initSenayanGbkDpr(ctx) {
     const gTop = new THREE.BufferGeometry();
     gTop.setAttribute('position', new THREE.Float32BufferAttribute(topP, 3));
     gTop.setIndex(idx); gTop.computeVertexNormals();
-    LMK.put(matGbkRoof, gTop.toNonIndexed(), fid);
+    LMK.put(matGbkRoof, (gTop.index ? gTop.toNonIndexed() : gTop), fid);
     /* Space-frame baja hitam pekat di bawah kulit atap putih */
     const gBot = new THREE.BufferGeometry();
     gBot.setAttribute('position', new THREE.Float32BufferAttribute(botP, 3));
     gBot.setIndex(idx); gBot.computeVertexNormals();
-    LMK.put(matGbkTruss, gBot.toNonIndexed(), fid);
+    LMK.put(matGbkTruss, (gBot.index ? gBot.toNonIndexed() : gBot), fid);
   });
 
   /* =========================================================================
@@ -3782,11 +3781,11 @@ export function initSenayanGbkDpr(ctx) {
     const gSw = new THREE.BufferGeometry();
     gSw.setAttribute('position', new THREE.Float32BufferAttribute(posDeck, 3));
     gSw.setIndex(idx); gSw.computeVertexNormals();
-    LMK.put(matWhiteClean, gSw.toNonIndexed(), fid);
+    LMK.put(matWhiteClean, (gSw.index ? gSw.toNonIndexed() : gSw), fid);
     const gSwGl = new THREE.BufferGeometry();
     gSwGl.setAttribute('position', new THREE.Float32BufferAttribute(posGlass, 3));
     gSwGl.setIndex(idx); gSwGl.computeVertexNormals();
-    LMK.put(matCyanGlass, gSwGl.toNonIndexed(), fid);
+    LMK.put(matCyanGlass, (gSwGl.index ? gSwGl.toNonIndexed() : gSwGl), fid);
     /* Air mancur menari terapung di teluk Danau Senayan tepat di depan Skywalk SPARK (nozzle baja gelap rapi, ZERO piringan biru!) */
     const [lfx, lfz] = f.P(swU0, swV0 - swR - 22);
     LMK.put(matGbkSteel, new THREE.TorusGeometry(2.6, 0.24, 6, 20).rotateX(Math.PI * 0.5).translate(lfx, 0.14, lfz), fid);
@@ -4008,12 +4007,12 @@ export function initSenayanGbkDpr(ctx) {
     gBarPool.scale(10.5, 1.0, 4.4);
     gBarPool.rotateY(0.18);
     gBarPool.translate(-3174.0, ryPod + 0.34, 4296.5);
-    LMK.put(matPsCream, gBarPool.toNonIndexed(), fid);
+    LMK.put(matPsCream, (gBarPool.index ? gBarPool.toNonIndexed() : gBarPool), fid);
     const gBarW = new THREE.CylinderGeometry(1.0, 1.0, 0.16, 24);
     gBarW.scale(9.4, 1.0, 3.6);
     gBarW.rotateY(0.18);
     gBarW.translate(-3174.0, ryPod + 0.42, 4296.5);
-    LMK.put(matPoolBlu, gBarW.toNonIndexed(), fid);
+    LMK.put(matPoolBlu, (gBarW.index ? gBarW.toNonIndexed() : gBarW), fid);
     for (let lu = -22.5; lu <= -6.5; lu += 3.2) {
       LMK.put(matDprWhite, box(fPod, lu, 37.8, ryPod + 0.38, 1.05, 0.28, 2.2), fid);
     }
@@ -4204,7 +4203,7 @@ export function initSenayanGbkDpr(ctx) {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setIndex(idx);
       g.computeVertexNormals();
-      LMK.put(mat, g.toNonIndexed(), fid);
+      LMK.put(mat, (g.index ? g.toNonIndexed() : g), fid);
     };
     buildRibbon(-0.35, width, yBase, yBase + thick, matSoffit);
     buildRibbon(0.25, width - 0.35, yBase + thick, yBase + thick + 0.14, matGlass);
@@ -4243,21 +4242,21 @@ export function initSenayanGbkDpr(ctx) {
     gRim.scale(rx + 0.14, 1.0, rz + 0.14);
     gRim.rotateY(-rotY);
     gRim.translate(oCx, ySlab + slabThick * 0.65, oCz);
-    LMK.put(matWhite, gRim.toNonIndexed(), fid);
+    LMK.put(matWhite, (gRim.index ? gRim.toNonIndexed() : gRim), fid);
 
     const gGlow = new THREE.TorusGeometry(1.0, 0.10 / Math.max(rx, rz), 6, 24);
     gGlow.rotateX(Math.PI * 0.5);
     gGlow.scale(rx + 0.04, 1.0, rz + 0.04);
     gGlow.rotateY(-rotY);
     gGlow.translate(oCx, ySlab + 0.04, oCz);
-    LMK.put(matGlow, gGlow.toNonIndexed(), fid);
+    LMK.put(matGlow, (gGlow.index ? gGlow.toNonIndexed() : gGlow), fid);
 
     if (!openHole) {
       const gDome = new THREE.SphereGeometry(1.0, 22, 8, 0, Math.PI * 2, 0, Math.PI * 0.42);
       gDome.scale(rx - 0.08, Math.min(rx, rz) * 0.30, rz - 0.08);
       gDome.rotateY(-rotY);
       gDome.translate(oCx, ySlab + slabThick * 0.45, oCz);
-      LMK.put(matGlass, gDome.toNonIndexed(), fid);
+      LMK.put(matGlass, (gDome.index ? gDome.toNonIndexed() : gDome), fid);
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * Math.PI * 2;
         const lx = Math.cos(a) * (rx - 0.10), lz = Math.sin(a) * (rz - 0.10);
@@ -4414,7 +4413,7 @@ export function initSenayanGbkDpr(ctx) {
     gDish.rotateX(pitch);
     gDish.rotateY(yaw);
     gDish.translate(dx, pivotY, dz);
-    LMK.put(matDish, gDish.toNonIndexed(), fid);
+    LMK.put(matDish, (gDish.index ? gDish.toNonIndexed() : gDish), fid);
     // Focal point + 3 tripod feed-horn struts (`tubeBetween`)
     const focusLocal = new THREE.Vector3(0, radius * 0.68, 0)
       .applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch)
@@ -4614,7 +4613,7 @@ export function initSenayanGbkDpr(ctx) {
       const gPyr = new THREE.ConeGeometry(9.6, 4.2, 4);
       gPyr.rotateY(Math.PI * 0.25);
       gPyr.translate(txT, 25.1, tz);
-      LMK.put(matPsTeal, gPyr.toNonIndexed(), fid);
+      LMK.put(matPsTeal, (gPyr.index ? gPyr.toNonIndexed() : gPyr), fid);
     }
 
     /* B) TWIN SWEEPING CURVED CRESCENT WINGS WITH 6 FLUSH RECESSED SKYLIGHT WELLS (`SAT-01`) */
@@ -4650,7 +4649,7 @@ export function initSenayanGbkDpr(ctx) {
       const gW = new THREE.BufferGeometry();
       gW.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       gW.setIndex(idx); gW.computeVertexNormals();
-      LMK.put(matPsSlateBlue, gW.toNonIndexed(), fid);
+      LMK.put(matPsSlateBlue, (gW.index ? gW.toNonIndexed() : gW), fid);
       for (let i = 1; i < segs; i += 2) {
         const t = i / segs, a = a0 + (a1 - a0) * t;
         const mx = arcCx + Math.cos(a) * arcR, mz = arcCz + Math.sin(a) * arcR;
@@ -4684,7 +4683,7 @@ export function initSenayanGbkDpr(ctx) {
       const gTear = new THREE.BufferGeometry();
       gTear.setAttribute('position', new THREE.Float32BufferAttribute(posT, 3));
       gTear.setIndex(idxT); gTear.computeVertexNormals();
-      LMK.put(matPsSkylightGlow, gTear.toNonIndexed(), fid);
+      LMK.put(matPsSkylightGlow, (gTear.index ? gTear.toNonIndexed() : gTear), fid);
       // Crisp slate structural ribs along pitched glass roof
       LMK.put(matPsSlateRim, strutBetween(new THREE.Vector3(spineW[0], yPeak + 0.06, rzC), new THREE.Vector3(spineE[0], yPeak + 0.06, rzC), 0.30, 0.24), fid);
       for (let gx = -3136; gx <= -3098; gx += 4.8) {
@@ -5260,7 +5259,7 @@ export function initSenayanGbkDpr(ctx) {
         const gEsc = new THREE.BoxGeometry(3.35, 0.08, 8.6);
         gEsc.rotateX(0.19);
         gEsc.translate(ex, 2.86, 4808.75);
-        LMK.put(matSencyCanopyGl, gEsc.toNonIndexed(), fid);
+        LMK.put(matSencyCanopyGl, (gEsc.index ? gEsc.toNonIndexed() : gEsc), fid);
       }
 
       // G) Curved Dark-Charcoal & Brushed-Silver `SENAYAN CITY` Main-Lobby Entry Totem + Continuous Lush Curved Forecourt Islands (1:1 Photo 2!)
@@ -5529,27 +5528,27 @@ export function initSenayanGbkDpr(ctx) {
       const gCircDeck = new THREE.CylinderGeometry(1.0, 1.02, 0.55, 40);
       gCircDeck.scale(deckRx, 1.0, deckRz);
       gCircDeck.translate(dCx, rySc + 0.25, dCz);
-      LMK.put(matSencyDeckLt, gCircDeck.toNonIndexed(), fid);
+      LMK.put(matSencyDeckLt, (gCircDeck.index ? gCircDeck.toNonIndexed() : gCircDeck), fid);
       const gDeckRim = new THREE.TorusGeometry(1.0, 0.024, 6, 40);
       gDeckRim.rotateX(Math.PI * 0.5);
       gDeckRim.scale(deckRx, 1.0, deckRz);
       gDeckRim.translate(dCx, rySc + 0.62, dCz);
-      LMK.put(matDprWhite, gDeckRim.toNonIndexed(), fid);
+      LMK.put(matDprWhite, (gDeckRim.index ? gDeckRim.toNonIndexed() : gDeckRim), fid);
       // Sleek cream tensile oval dome + longitudinal seam + glazed lantern crown with bright aluminum collar & spider glazing ribs!
       const gOval = new THREE.SphereGeometry(1.0, 36, 14, 0, Math.PI * 2, 0, Math.PI * 0.47);
       gOval.scale(dRx, 5.4, dRz);
       gOval.translate(dCx, rySc + 0.55, dCz);
-      LMK.put(matSencyMetalCr, gOval.toNonIndexed(), fid);
+      LMK.put(matSencyMetalCr, (gOval.index ? gOval.toNonIndexed() : gOval), fid);
       LMK.put(matDprWhite, box(frame(dCx, dCz, 0), 0, 0, rySc + 5.75, dRx * 1.48, 0.22, 0.36), fid);
       const gCapRim = new THREE.TorusGeometry(1.0, 0.055, 8, 28);
       gCapRim.rotateX(Math.PI * 0.5);
       gCapRim.scale(6.6, 1.0, 4.1);
       gCapRim.translate(dCx, rySc + 5.82, dCz);
-      LMK.put(matDprWhite, gCapRim.toNonIndexed(), fid);
+      LMK.put(matDprWhite, (gCapRim.index ? gCapRim.toNonIndexed() : gCapRim), fid);
       const gCap = new THREE.SphereGeometry(1.0, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.36);
       gCap.scale(6.4, 1.9, 3.9);
       gCap.translate(dCx, rySc + 5.45, dCz);
-      LMK.put(matSencyTealG, gCap.toNonIndexed(), fid);
+      LMK.put(matSencyTealG, (gCap.index ? gCap.toNonIndexed() : gCap), fid);
       for (let k = 0; k < 6; k++) {
         const a = (k / 6) * Math.PI;
         LMK.put(matDprWhite, box(frame(dCx, dCz, a), 0, 0, rySc + 6.45, 10.6, 0.14, 0.16), fid);
@@ -5722,12 +5721,12 @@ export function initSenayanGbkDpr(ctx) {
         gPoolRim.scale(pRx + 0.9, 1.0, pRz + 0.9);
         gPoolRim.rotateY(0.28);
         gPoolRim.translate(pX, rySc + 0.36, pZ);
-        LMK.put(matPsCream, gPoolRim.toNonIndexed(), fid);
+        LMK.put(matPsCream, (gPoolRim.index ? gPoolRim.toNonIndexed() : gPoolRim), fid);
         const gPoolW = new THREE.CylinderGeometry(1.0, 1.0, 0.22, 24);
         gPoolW.scale(pRx, 1.0, pRz);
         gPoolW.rotateY(0.28);
         gPoolW.translate(pX, rySc + 0.46, pZ);
-        LMK.put(matPoolBlu, gPoolW.toNonIndexed(), fid);
+        LMK.put(matPoolBlu, (gPoolW.index ? gPoolW.toNonIndexed() : gPoolW), fid);
         for (let li = 0; li < 4; li++) {
           const lx = pX - 6.0 + li * 3.4, lz = pZ - 7.0;
           LMK.put(matPsTerra,  box(frame(lx, lz, 0), 0, 0, rySc + 0.38, 0.85, 0.24, 2.1), fid);
@@ -5958,12 +5957,12 @@ export function initSenayanGbkDpr(ctx) {
       const gLoop1 = new THREE.TorusGeometry(1.55, 0.14, 10, 28);
       gLoop1.rotateY(0.28);
       gLoop1.translate(scX - 0.35, 2.25, scZ);
-      LMK.put(matMirrorSilver, gLoop1.toNonIndexed(), fid);
+      LMK.put(matMirrorSilver, (gLoop1.index ? gLoop1.toNonIndexed() : gLoop1), fid);
       const gLoop2 = new THREE.TorusGeometry(1.18, 0.12, 10, 24);
       gLoop2.rotateY(-0.55);
       gLoop2.rotateZ(0.42);
       gLoop2.translate(scX + 0.42, 2.52, scZ + 0.15);
-      LMK.put(matMirrorSilver, gLoop2.toNonIndexed(), fid);
+      LMK.put(matMirrorSilver, (gLoop2.index ? gLoop2.toNonIndexed() : gLoop2), fid);
     }
 
     // TRUE 3D `SCTV` Mark mounted flush on South, North & East upper facades!
@@ -6330,7 +6329,7 @@ export function initSenayanGbkDpr(ctx) {
       gVault.rotateZ(Math.PI * 0.5);
       gVault.scale(1.0, 0.36, 1.0);
       gVault.translate(gxN, 2.35, gzN);
-      LMK.put(matStcAmberPoly, gVault.toNonIndexed(), fid);
+      LMK.put(matStcAmberPoly, (gVault.index ? gVault.toNonIndexed() : gVault), fid);
       // Beige & maroon North cashier booths + boom gates (`step_61.png`!)
       for (const dzB of [-2.1, 2.1]) {
         LMK.put(matStcGranite, box(frame(gxN, gzN + dzB, 0), 0, 0, 0.18, 2.24, 0.85, 1.40), fid);
@@ -6684,7 +6683,7 @@ export function initSenayanGbkDpr(ctx) {
           gPod.scale(0.86, 1.38, 0.65);
           gPod.rotateY(fWall.ry);
           gPod.translate(pxPod, 14.8, pzPod);
-          LMK.put(matMirrorSilver, gPod.toNonIndexed(), fid);
+          LMK.put(matMirrorSilver, (gPod.index ? gPod.toNonIndexed() : gPod), fid);
           LMK.put(matGbkSteel, tubeBetween([pxAnc, 16.4, pzAnc], [pxPod, 16.0, pzPod], 0.14, 6), fid);
           LMK.put(matGbkSteel, tubeBetween([pxAnc, 13.2, pzAnc], [pxPod, 13.6, pzPod], 0.14, 6), fid);
         }
@@ -7004,7 +7003,7 @@ export function initSenayanGbkDpr(ctx) {
       new THREE.Vector2(3.38, 10.55), new THREE.Vector2(3.62, 11.25), new THREE.Vector2(0.01, 11.35),
     ];
     const gPed = new THREE.LatheGeometry(pedPts, 24).translate(bx, 0, bz);
-    LMK.put(matDprWhite, gPed.toNonIndexed(), fid);
+    LMK.put(matDprWhite, (gPed.index ? gPed.toNonIndexed() : gPed), fid);
     /* 8 Sirip beton vertikal lengkung megah memeluk pinggang pedestal + 8 lampu sorot uplight monumen */
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2 + Math.PI * 0.125;
@@ -7033,7 +7032,7 @@ export function initSenayanGbkDpr(ctx) {
       g.applyQuaternion(q);
       const m = a.clone().add(b).multiplyScalar(0.5);
       g.translate(m.x, m.y, m.z);
-      LMK.put(mat, g.toNonIndexed(), fid);
+      LMK.put(mat, (g.index ? g.toNonIndexed() : g), fid);
     };
     const S3 = (u, y, v) => { const [wx, wz] = fSt.P(u, v); return [wx, y, wz]; };
     /* Alas tumpuan organik figur & lipatan kain heroik */
@@ -7188,7 +7187,7 @@ export function initSenayanGbkDpr(ctx) {
       gRib.scale(1.0, (archH - wallH + 0.28) / (halfW + 0.16), 1.0);
       gRib.rotateY(fM.ry + Math.PI * 0.5);
       gRib.translate(cxM, wallH, czM);
-      LMK.put(matWhiteClean, gRib.toNonIndexed(), fid);
+      LMK.put(matWhiteClean, (gRib.index ? gRib.toNonIndexed() : gRib), fid);
       /* Tiang kolom penopang rusuk di kanan-kiri */
       for (const sd of [-1, 1]) {
         LMK.put(matWhiteClean, box(fM, 0, sd * (halfW + 0.18), 0.15, 0.55, wallH + 0.2, 0.72), fid);
@@ -7203,7 +7202,7 @@ export function initSenayanGbkDpr(ctx) {
     const gRoofGl = new THREE.BufferGeometry();
     gRoofGl.setAttribute('position', new THREE.Float32BufferAttribute(glassPos, 3));
     gRoofGl.setIndex(glassIdx); gRoofGl.computeVertexNormals();
-    LMK.put(matMrtCanopyGl, gRoofGl.toNonIndexed(), fid);
+    LMK.put(matMrtCanopyGl, (gRoofGl.index ? gRoofGl.toNonIndexed() : gRoofGl), fid);
 
     /* Gerbang Portal Utara Megah menghadap Bundaran Senayan (-3158.3, 5139.8) + haluan median taman! */
     const nYaw = Math.atan2(spine[1][1] - spine[0][1], spine[1][0] - spine[0][0]);
@@ -7389,7 +7388,7 @@ export function initSenayanGbkDpr(ctx) {
       LMK.put(matWhiteClean, cyl(cx, cz, H + 0.1, 1.25, 6.4, 6.2, 16), fid);
       const gDome = new THREE.SphereGeometry(6.1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
       gDome.scale(1, 0.86, 1); gDome.translate(cx, H + 1.3, cz);
-      LMK.put(matDprShell, gDome.toNonIndexed(), fid);
+      LMK.put(matDprShell, (gDome.index ? gDome.toNonIndexed() : gDome), fid);
       LMK.put(w1Champ, cyl(cx, cz, H + 6.5, 1.8, 0.24, 0.05, 8), fid);
       LMK.put(matWhiteClean, cyl(cx - 9.2, cz - 8.2, 0.2, 14.5, 1.15, 0.85, 8), fid);
       LMK.put(matDprShell,   new THREE.ConeGeometry(1.15, 2.4, 8).translate(cx - 9.2, 15.8, cz - 8.2), fid);

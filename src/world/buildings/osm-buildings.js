@@ -1,3 +1,4 @@
+import { emitFlatCapTriangles } from './flat-cap-triangles.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from '../tile-stream-manager.js';
@@ -168,39 +169,11 @@ class SkyGB {
     }
   }
   addFlatCap(rings, y1, rR, rG, rB, m0, m1, m2, m3) {
-    const outer = rings[0];
-    if (!outer || outer.length < 3) return;
-    if (rings.length === 1 && outer.length <= 5) {
-      const len = outer.length;
-      if (this._cnt + (len - 2) * 3 > this._cap) this._grow(this._cnt + (len - 2) * 3);
-      const p0 = outer[0];
-      for (let k = 1; k < len - 1; k++) {
-        const p1 = outer[k], p2 = outer[k + 1];
-        const flip = (p1[1] - p0[1]) * (p2[0] - p0[0]) - (p1[0] - p0[0]) * (p2[1] - p0[1]) < 0;
-        this.v(p0[0], y1, p0[1], 0, 1, 0, rR, rG, rB, m0, m1, m2, m3);
-        if (flip) {
-          this.v(p2[0], y1, p2[1], 0, 1, 0, rR, rG, rB, m0, m1, m2, m3);
-          this.v(p1[0], y1, p1[1], 0, 1, 0, rR, rG, rB, m0, m1, m2, m3);
-        } else {
-          this.v(p1[0], y1, p1[1], 0, 1, 0, rR, rG, rB, m0, m1, m2, m3);
-          this.v(p2[0], y1, p2[1], 0, 1, 0, rR, rG, rB, m0, m1, m2, m3);
-        }
-      }
-      return;
-    }
-    const contour = outer.map(p => new THREE.Vector2(p[0], -p[1]));
-    const holes = rings.slice(1).map(h => h.map(p => new THREE.Vector2(p[0], -p[1])));
-    const faces = THREE.ShapeUtils.triangulateShape(contour, holes);
-    if (!faces.length) return;
-    const allPts = outer.slice();
-    for (let h = 1; h < rings.length; h++) for (let i = 0; i < rings[h].length; i++) allPts.push(rings[h][i]);
-    if (this._cnt + faces.length * 3 > this._cap) this._grow(this._cnt + faces.length * 3);
-    for (let f = 0; f < faces.length; f++) {
-      const [ia, ib, ic] = faces[f];
-      const pa = allPts[ia], pb = allPts[ib], pc = allPts[ic];
-      if (!pa || !pb || !pc) continue;
-      this.triUp([pa[0], y1, pa[1]], [pb[0], y1, pb[1]], [pc[0], y1, pc[1]], rR, rG, rB, m0, m1, m2, m3);
-    }
+    emitFlatCapTriangles(rings, false, (a, b, c) => {
+      this.v(a[0], y1, a[1], 0, 1, 0, rR, rG, rB, m0, m1, m2, m3);
+      this.v(b[0], y1, b[1], 0, 1, 0, rR, rG, rB, m0, m1, m2, m3);
+      this.v(c[0], y1, c[1], 0, 1, 0, rR, rG, rB, m0, m1, m2, m3);
+    });
   }
   addPitchedRoof(obb, yEave, rise, rR, rG, rB, m1, m2, m3) {
     const ov = 0.06;
@@ -436,11 +409,11 @@ const goldM = patch(new THREE.MeshStandardMaterial({ color: 0xd8b454, roughness:
       diffuseColor.rgb *= (0.94 + 0.12 * gp.b); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);'); });
 const monasFlameM = patch(new THREE.MeshStandardMaterial({ color: 0xffd54f, roughness: 0.24, metalness: 0.62, emissive: 0xffa61a, emissiveIntensity: 0 }), 'monasFlame', sh => { hoverable(sh);
-  /* khusus Lidah Api Emas 24K Monas: pantulan Fresnel hangat + sorot emas malam */
+  /* khusus Lidah Api Emas 24K Monas: Fresnel highlight without double-stacking emissiveIntensity! */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     { vec3 Nv = normalize(normal), Vv = normalize(vViewPosition);
       float fr = pow(1.0 - max(dot(Nv, Vv), 0.0), 2.4);
-      totalEmissiveRadiance += vec3(1.25, 0.80, 0.18) * uNight * (0.45 + 0.55 * fr); }`); });
+      totalEmissiveRadiance = vec3(1.45, 0.92, 0.22) * uNight * (0.55 + 0.65 * fr); }`); });
 const monasMarble = patch(new THREE.MeshStandardMaterial({ color: 0xebe7de, roughness: 0.38, metalness: 0.04 }), 'monasMarble', sh => { hoverable(sh);
   /* panel marmer Italia Carrara pada obelisk & cawan Monas: kisi sambungan panel 2,2×1,6 m + variasi lempeng + urat marmer + sorot malam */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
@@ -729,7 +702,7 @@ const PETOJO_CURATION = {
   w1331293709: { n: 'Jakarta International Tower', h: 84, st: 3, t: 'office', own: true, note: 'Jakarta International Tower (21 lantai, Jl. Letjen S. Parman, Simpang Tomang): menara kaca reflektif biru-baja & spandrel aluminium perak.' },
   w492512037: { n: 'Dinas Cipta Karya, Tata Ruang & Pertanahan (DCKTRP) DKI Jakarta', h: 62, st: 3, t: 'government_office', own: true, note: 'Gedung Dinas Teknis Jatibaru / DCKTRP Provinsi DKI Jakarta (16 lantai, Jl. Taman Jatibaru No. 1): menara instansi Pemprov DKI putih-abu berkisi horizontal & inti kaca biru.' },
   w492512057: { n: 'Dinas Perumahan Rakyat & Kawasan Permukiman DKI Jakarta', h: 34, st: 3, t: 'government_office', own: true, note: 'Gedung Dinas Perumahan Rakyat Provinsi DKI Jakarta (9 lantai, Jl. Taman Jatibaru).' },
-  w497105904: { n: 'Millennium Hotel Sirih Jakarta', h: 56, st: 3, t: 'hotel', note: 'Millennium Hotel Sirih Jakarta (15 lantai, Jl. Fachrudin / Tanah Abang).' },
+  /* Millennium Hotel Sirih (w497105904) owned canonically by kebon-sirih-hotels.js */
   w497108859: { n: 'CIMB Niaga Tomang Raya', h: 28.0, st: 3, t: 'bank', own: true, note: 'Gedung Bank CIMB Niaga (8 lantai, Jl. Tomang Raya): menara ACP perak & kaca biru melengkung, kanopi merah marun, teras pergola atap, & halte Betawi kuning-hitam.' },
   w121716578: { n: 'Gedung Mandala Tomang', h: 38, st: 3, t: 'office', own: true, note: 'Gedung Mandala (10 lantai, Jl. Tomang Raya): menara perkantoran granit krem & kaca reflektif ikonik koridor Tomang.' },
   w121716544: { n: 'Gedung Komersial & Kuliner Tomang Raya 5A', h: 12, st: 3, t: 'commercial', own: true, note: 'Bangunan niaga beratap perisai coklat-gelap di sisi barat kompleks JNE Tomang Raya (PT Halim Sakti aktual berada di No. 4 sisi selatan).' },
@@ -1783,7 +1756,9 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     'w156926490','w521437861','w521437854','w521437849','w521437843','w521437842','w521437835',
     'w498169320','w498169340','w498169285','w498169303','w498213817','w498213896','w498171287','w498172537',
     'w498171299','w498171300','w498172406','w498172407',
-    'w498169350','w498169348','w498169349','w498169351','w498169353'
+    'w498169350','w498169348','w498169349','w498169351','w498169353',
+    /* Kyai Tapa & Tanjung Duren Selatan bespoke jacket shells (Masjid Al Munawaroh/An Nur/Baiturrahmah, PAUD, Kantor Lurah, Mandiri Kyai Tapa) */
+    'w518483324','w156926464','w514712490','w515415658','w515415659','w499848397','w514712503'
   ]);
   const BESPOKE_JACKET_IDS = new Set([
     'w484269173','w501940769','w484269175','w484269174','w122152228','w501876728','w313773153',
@@ -1800,7 +1775,8 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     'w156926490','w521437861','w521437854','w521437849','w521437843','w521437842','w521437835',
     'w498169320','w498169340','w498169285','w498169303','w498213817','w498213896','w498171287','w498172537',
     'w498171299','w498171300','w498172406','w498172407',
-    'w498169350','w498169348','w498169349','w498169351','w498169353'
+    'w498169350','w498169348','w498169349','w498169351','w498169353',
+    'w518483324','w156926464','w514712490','w515415658','w515415659','w499848397','w514712503'
   ]);
   /* Reusable zero-GC adapters bridging `tectonic-kernel.js` (`emitCappedHollowParapetToGB`, `emitClosedHipRoofToGB`)
      to real `GB` (`walls(ring, y0, y1, info, fl)`, `cap(rings, y, info, fl)`, `capDown(rings, y, info, fl)`, `tri`, `gb.meta`). */
@@ -2659,31 +2635,41 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
             }
           }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = mix(mix(0.80, 0.44, _metalRoof), mix(0.22, 0.10, _glassK), _winM);`);
+          /* Overview skyline glass roughness floor >= 0.26 kills subpixel specular fireflies at zoom-out! */
+          roughnessFactor = mix(mix(0.80, 0.48, _metalRoof), mix(0.32, 0.26, _glassK), _winM);`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-          metalnessFactor = mix(mix(0.04, 0.26, _metalRoof), mix(0.14, 0.36, _glassK), _winM);`);
+          metalnessFactor = mix(mix(0.04, 0.26, _metalRoof), mix(0.14, 0.32, _glassK), _winM);`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
           if (_winM > 0.05 && uCel < 0.99) {
             vec3 _vL2 = normalize(vViewPosition);
             vec3 _nL2 = normalize(normal);
             float _1vL2 = 1.0 - clamp(dot(_nL2, _vL2), 0.0, 1.0);
             float _frL2 = 0.14 + 0.86 * (_1vL2 * _1vL2 * _1vL2);
-            vec3 _skyR = mix(uSkyHorCol, uSkyZenCol, 0.40) * _frL2 * _winM * (0.22 + 0.32 * _glassK) * (1.0 - uNight * 0.82);
+            /* Ortho-accurate Sky-Ramp Glass + overcast damping (zero radial warp & zero sunny reflection in storms!) */
+            vec3 _nW2 = normalize((vec4(_nL2, 0.0) * viewMatrix).xyz);
+            vec3 _vW2 = isOrthographic ? uCamBack : normalize(cameraPosition - vWPos);
+            float _skyRampL2 = clamp(reflect(-_vW2, _nW2).y * 0.5 + 0.35, 0.0, 1.0);
+            float _ovL2 = (uRainOn < 0.005 && uOvercast < 0.02) ? 0.0 : max(sampleWeatherLUT(vWPos.xz).a, uOvercast * 0.90);
+            vec3 _skyR = mix(uSkyHorCol, uSkyZenCol, _skyRampL2) * (1.0 - _ovL2 * 0.65) * _frL2 * _winM * (0.20 + 0.28 * _glassK) * (1.0 - uNight * 0.82);
             reflectedLight.indirectSpecular += _skyR;
-            if (uNight < 0.85) {
+            if (uNight < 0.85 && _ovL2 < 0.85) {
+              vec3 _dNL2x = dFdx(_nL2), _dNL2y = dFdy(_nL2);
+              float _svL2 = clamp(dot(_dNL2x, _dNL2x) + dot(_dNL2y, _dNL2y), 0.0, 0.5);
+              float _vdL2 = 1.0 / (1.0 + _svL2 * 10.0);
               float _albL2 = max(dot(max(diffuseColor.rgb, vec3(0.03)), vec3(0.2126, 0.7152, 0.0722)), 0.03);
-              float _litL2 = smoothstep(0.03, 0.22, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL2);
+              float _litL2 = smoothstep(0.03, 0.22, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL2) * _stylSh * _sunTrans;
               vec3 _lL2 = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
               float _sfL2 = smoothstep(0.05, 0.50, dot(_nL2, _lL2)) * _litL2;
               float _ndH2 = max(dot(_nL2, normalize(_vL2 + _lL2)), 0.0);
               float _n2 = _ndH2 * _ndH2, _n4 = _n2 * _n2, _n8 = _n4 * _n4;
-              float _glint = _n8 * _n8 * _n4 * _sfL2 * _winM * _glassK * 0.52 * (1.0 - uNight);
+              float _glint = _n8 * _n8 * _n4 * _sfL2 * _winM * _glassK * 0.36 * _vdL2 * (1.0 - uNight);
               reflectedLight.directSpecular += uSunCol * _glint;
             }
           }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          if (uNight > 0.01 && _sty < 5.5 && _winM > 0.06) {
-            /* 1:1 Nyquist-safe macro night windows synced with building-mat.js (warm architectural bands, zero white static blowout!) */
+          float _darkL2 = max(uNight, smoothstep(0.60, 0.92, uOvercast) * 0.55);
+          if (_darkL2 > 0.01 && _sty < 5.5 && _winM > 0.06) {
+            /* 1:1 Nyquist-safe macro night windows synced with building-mat.js (consistent brightness across z=0.60 swap!) */
             float _hhL2 = uHour < 12.0 ? uHour + 24.0 : uHour;
             float _isOff = (_sty > 1.5 && _sty < 3.5) ? 1.0 : 0.0;
             float _isApt = (_sty > 3.5 && _sty < 4.5) ? 1.0 : 0.0;
@@ -2702,19 +2688,22 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
             float _fRnd = hash11(_mCid.y * 5.13 + _sd * 79.0);
             float _mRnd = hash12(_mCid * 3.71 + _sd * 113.0);
             float _bRnd = hash11(_sd * 47.3);
-            float _stag = smoothstep(_mOn + _fRnd * 0.75, _mOn + _fRnd * 0.75 + 0.14, _hhL2)
-                        * (1.0 - smoothstep(_mOff + _fRnd * 3.2, _mOff + _fRnd * 3.2 + 0.25, _hhL2));
+            float _stag = max(
+              smoothstep(_mOn + _fRnd * 0.75, _mOn + _fRnd * 0.75 + 0.14, _hhL2)
+              * (1.0 - smoothstep(_mOff + _fRnd * 3.2, _mOff + _fRnd * 3.2 + 0.25, _hhL2)),
+              smoothstep(0.60, 0.92, uOvercast) * 0.65 * _isOff
+            );
             float _flActive = _isOff > 0.5 ? step(0.38, _fRnd) : 1.0;
             float _occCut = _isOff > 0.5 ? 0.56 : (_isApt > 0.5 ? 0.64 : 0.72);
             float _cellLit = step(_occCut, _mRnd) * _flActive * mix(_mCB, 0.48, _nyqX) * _stag;
-            float _rowAvg = (0.14 + 0.26 * _fRnd) * _flActive * mix(_mFB, 0.42, _nyqY) * _stag;
+            float _rowAvg = (0.18 + 0.30 * _fRnd) * _flActive * mix(_mFB, 0.46, _nyqY) * _stag;
             float _mLit = mix(_cellLit * _mFB, _rowAvg, _nyqAll) * _winM * smoothstep(2.4, 9.5, vWPos.y);
             vec3 _wCol = _isOff > 0.5
               ? mix(vec3(1.0, 0.82, 0.52), vec3(0.84, 0.91, 1.0), step(0.68, _mRnd) * step(0.45, _bRnd))
               : (_mRnd > 0.86 ? vec3(0.86, 0.92, 1.0) : _mRnd > 0.65 ? vec3(1.0, 0.80, 0.48) : vec3(1.0, 0.66, 0.32));
             _wCol = mix(_wCol, vec3(0.98, 0.78, 0.46), _nyqAll * 0.65);
-            float _farGain = mix(0.46, 0.28, _nyqAll) * (0.85 + 0.25 * _isOff);
-            totalEmissiveRadiance += _wCol * _mLit * uNight * _farGain;
+            float _farGain = mix(0.82, 0.58, _nyqAll) * (0.88 + 0.24 * _isOff);
+            totalEmissiveRadiance += _wCol * _mLit * _darkL2 * _farGain;
           }`);
       }, { noRk: true });
       for (const sgb of SkyBk.values()) {

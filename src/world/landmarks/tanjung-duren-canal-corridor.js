@@ -55,16 +55,16 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
 
   /* Shared regional materials (ZERO new patch() shader keys -> archSolidPBR reuses shared PBR key!) */
   const matClayTrack = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xa84b3c, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -1,
+    color: 0xa84b3c, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3,
   }), 'tdClayTrk', { scale: 0.42, wetK: 0.25 });
   const matZossRed = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xa63c32, roughness: 0.76, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -3,
+    color: 0xa63c32, roughness: 0.76, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8,
   }), 'tdZossRed', { scale: 0.30, wetK: 0.22 });
   const matRoadMark = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xf4f5f0, roughness: 0.58, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -4,
+    color: 0xf4f5f0, roughness: 0.58, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -10,
   }), 'tdMarkWht', { scale: 0.24, wetK: 0.14 });
   const matTactileYel = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0xdca822, roughness: 0.70, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -2,
+    color: 0xdca822, roughness: 0.70, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6,
   }), 'tdTactYel', { scale: 0.30, wetK: 0.18 });
   const matCanalWall = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0x626059, roughness: 0.90, metalness: 0.02,
@@ -100,13 +100,13 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
     color: 0xa64a33, roughness: 0.68, metalness: 0.04,
   }), 'tdTileRf', { scale: 0.34, wetK: 0.26 });
   const matPitchTurf = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0x3a7a34, roughness: 0.88, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: -2,
+    color: 0x3a7a34, roughness: 0.88, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -5,
   }), 'tdPitchG', { scale: 0.55, wetK: 0.22 });
   const matAsphLot = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0x3b3e42, roughness: 0.82, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 1,
+    color: 0x3b3e42, roughness: 0.82, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
   }), 'tdAsphLt', { scale: 0.44, wetK: 0.30 });
   const matConcApron = archSolidPBR(new THREE.MeshStandardMaterial({
-    color: 0x9b9890, roughness: 0.82, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 1,
+    color: 0x9b9890, roughness: 0.82, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
   }), 'tdConcAp', { scale: 0.40, wetK: 0.26 });
   const matHazardYel = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xe6b622, roughness: 0.55, metalness: 0.06,
@@ -508,12 +508,13 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
       }, 0.05);
       matZossTxt.polygonOffset = true;
       matZossTxt.polygonOffsetFactor = -4;
+      matZossTxt.polygonOffsetUnits = -12;
       for (const zLane of [-1099.5, -1089.5]) {
         const gZ = new THREE.PlaneGeometry(5.6, 2.2);
         gZ.rotateX(-Math.PI * 0.5);
         /* Read cleanly left-to-right across the lane (1:1 Apr 2025 Street View step_49 & step_53!) */
         if (zLane > -1094) gZ.rotateY(Math.PI);
-        gZ.translate(xZoss + 5.2, 0.516, zLane);
+        gZ.translate(xZoss + 5.2, 0.522, zLane);
         const mZ = new THREE.Mesh(gZ, matZossTxt);
         mZ.receiveShadow = true; mZ.renderOrder = 3; mZ.userData.staticFreeze = true;
         scene.add(mZ);
@@ -689,30 +690,30 @@ export function initTanjungDurenCanalCorridor(ctx, helpers = {}) {
       g.rotateX(-Math.PI * 0.5);
       g.translate(trCx, y0, trCz);
       g.deleteAttribute('uv');
-      return g.toNonIndexed();
+      return (g.index ? g.toNonIndexed() : g);
     };
     /* Concrete outer stadium apron & perimeter curb (extra breathing room from Gedung E & Kantor Lurah!) */
     LMK.put(matConcApron, mkOvalRingGeo(20.6, 23.6, 19.5, 22.5, 0.02, 0.14, 44), -1, keep);
     /* Red-Clay Running Track surface (4 lanes wide!) */
     LMK.put(matClayTrack, mkOvalRingGeo(19.5, 22.5, 13.6, 16.6, 0.03, 0.11, 44), -1, keep);
-    /* Crisp white athletic lane divider oval rings */
-    LMK.put(matRoadMark, mkOvalRingGeo(17.6, 20.6, 17.42, 20.42, 0.145, 0.015, 44), -1, keep);
-    LMK.put(matRoadMark, mkOvalRingGeo(15.6, 18.6, 15.42, 18.42, 0.145, 0.015, 44), -1, keep);
-    LMK.put(matRoadMark, mkOvalRingGeo(13.75, 16.75, 13.58, 16.58, 0.145, 0.015, 44), -1, keep);
+    /* Crisp white athletic lane divider oval rings (12mm physical clearance above matClayTrack top 0.14m) */
+    LMK.put(matRoadMark, mkOvalRingGeo(17.6, 20.6, 17.42, 20.42, 0.152, 0.015, 44), -1, keep);
+    LMK.put(matRoadMark, mkOvalRingGeo(15.6, 18.6, 15.42, 18.42, 0.152, 0.015, 44), -1, keep);
+    LMK.put(matRoadMark, mkOvalRingGeo(13.75, 16.75, 13.58, 16.58, 0.152, 0.015, 44), -1, keep);
     /* Lush Inner Green Soccer/Football Field + White Touchlines, Center Circle, Penalty Boxes & Goal Frames */
     LMK.put(matPitchTurf, mkOvalRingGeo(13.6, 16.6, 0, 0, 0.03, 0.12, 44), -1, keep);
     const fPit = frame(trCx, trCz, 0);
-    LMK.put(matRoadMark, box(fPit, 0, 0, 0.155, 20.4, 0.014, 0.18), -1, keep);          // Halfway line
-    LMK.put(matRoadMark, box(fPit, -10.2, 0, 0.155, 0.18, 0.014, 26.8), -1, keep);      // West touchline
-    LMK.put(matRoadMark, box(fPit,  10.2, 0, 0.155, 0.18, 0.014, 26.8), -1, keep);      // East touchline
-    LMK.put(matRoadMark, box(fPit, 0, -13.4, 0.155, 20.6, 0.014, 0.18), -1, keep);      // North goal line
-    LMK.put(matRoadMark, box(fPit, 0,  13.4, 0.155, 20.6, 0.014, 0.18), -1, keep);      // South goal line
-    LMK.put(matRoadMark, mkOvalRingGeo(3.4, 3.4, 3.22, 3.22, 0.155, 0.014, 28), -1, keep); // Center circle
+    LMK.put(matRoadMark, box(fPit, 0, 0, 0.162, 20.4, 0.014, 0.18), -1, keep);          // Halfway line
+    LMK.put(matRoadMark, box(fPit, -10.2, 0, 0.162, 0.18, 0.014, 26.8), -1, keep);      // West touchline
+    LMK.put(matRoadMark, box(fPit,  10.2, 0, 0.162, 0.18, 0.014, 26.8), -1, keep);      // East touchline
+    LMK.put(matRoadMark, box(fPit, 0, -13.4, 0.162, 20.6, 0.014, 0.18), -1, keep);      // North goal line
+    LMK.put(matRoadMark, box(fPit, 0,  13.4, 0.162, 20.6, 0.014, 0.18), -1, keep);      // South goal line
+    LMK.put(matRoadMark, mkOvalRingGeo(3.4, 3.4, 3.22, 3.22, 0.162, 0.014, 28), -1, keep); // Center circle
     for (const sd of [-1, 1]) {
       /* Penalty box lines */
-      LMK.put(matRoadMark, box(fPit, 0, sd * 9.4, 0.155, 10.6, 0.014, 0.16), -1, keep);
-      LMK.put(matRoadMark, box(fPit, -5.3, sd * 11.4, 0.155, 0.16, 0.014, 4.0), -1, keep);
-      LMK.put(matRoadMark, box(fPit,  5.3, sd * 11.4, 0.155, 0.16, 0.014, 4.0), -1, keep);
+      LMK.put(matRoadMark, box(fPit, 0, sd * 9.4, 0.162, 10.6, 0.014, 0.16), -1, keep);
+      LMK.put(matRoadMark, box(fPit, -5.3, sd * 11.4, 0.162, 0.16, 0.014, 4.0), -1, keep);
+      LMK.put(matRoadMark, box(fPit,  5.3, sd * 11.4, 0.162, 0.16, 0.014, 4.0), -1, keep);
       /* White 3D soccer goal frame */
       LMK.put(matWhiteClean, box(fPit, -2.3, sd * 13.4, 0.15, 0.12, 2.25, 0.12), -1, keep);
       LMK.put(matWhiteClean, box(fPit,  2.3, sd * 13.4, 0.15, 0.12, 2.25, 0.12), -1, keep);

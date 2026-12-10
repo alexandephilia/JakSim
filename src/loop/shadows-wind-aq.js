@@ -310,7 +310,7 @@ function renderDynShadow(force = false) {
     if (AQ.passGpuMs.dynShadow) AQ.passGpuMs.dynShadow = +(AQ.passGpuMs.dynShadow * 0.85).toFixed(2);
     return false;
   }
-  const dynEvery = isCamMovingForShadow() ? Math.max(CFG.dynEvery, 3) : CFG.dynEvery;
+  const dynEvery = isCamMovingForShadow() ? Math.min(CFG.dynEvery, 2) : CFG.dynEvery;
   if (!force && !ctx.state.__warming && !SH.refreshed && (ctx.state.frame % dynEvery !== 0) && DYN.rt) {
     if (U.uDynOn.value > 0) U.uDynOn.value = dynFade;
     if (AQ.passGpuMs.dynShadow) AQ.passGpuMs.dynShadow = +(AQ.passGpuMs.dynShadow * 0.85).toFixed(2);
@@ -321,7 +321,9 @@ function renderDynShadow(force = false) {
   C.up.copy(sun.shadow.camera.up);
   C.position.copy(sun.position); C.lookAt(sun.target.position); C.updateMatrixWorld();
   const fullS = Math.max(100, sc.right - sc.left);
-  const dynS = Math.min(fullS, Math.max(150, viewH(CAM.cur.zoom) * 1.32));
+  /* 1/4-octave quantization keeps dynamic shadow texel grid locked during zoom (zero crawling car shadows!) */
+  const rawDynS = Math.min(fullS, Math.max(150, viewH(CAM.cur.zoom) * 1.32));
+  const dynS = Math.min(fullS, Math.pow(2, Math.ceil(Math.log2(rawDynS) * 4) / 4));
   const texW = dynS / DYN.size;
   const vCam = DYN.v.set(CAM.cur.x, 0, CAM.cur.z).applyMatrix4(C.matrixWorldInverse);
   const mcx = Math.round(vCam.x / texW) * texW, mcy = Math.round(vCam.y / texW) * texW;
@@ -361,6 +363,22 @@ function renderDynShadow(force = false) {
     for (const o of HD) o.visible = true;
   }
 }
+const _shCornerX = new Float64Array(4), _shCornerY = new Float64Array(4);
+const _shPlanes = [groundPlane, SH.pl];
+const _shFallbackA = [-1, 1, 1, -1], _shFallbackB = [-1, -1, 1, 1];
+const _shQuant = v => Math.min(7200, Math.pow(2, Math.ceil(Math.log2(v * 1.04) * 4) / 4));
+const _shFitAx = (lo, hi, m, c0, pd, S, gm, tex, same, panFast) => {
+  const wA = hi - lo;
+  const lead = Math.abs(pd) > tex * 0.25 ? Math.sign(pd) : 0;
+  if (wA <= S - 2 * gm) {
+    if (same && lo >= c0 - S / 2 + gm && hi <= c0 + S / 2 - gm) return c0;
+    return Math.round((m + lead * Math.max(0, (S - wA) * 0.5 - gm * 2) * 0.8) / tex) * tex;
+  }
+  const tol = S * (panFast ? 0.068 : 0.035);
+  if (same && Math.abs(m - c0) <= tol) return c0;
+  return Math.round((m + lead * tol * 0.9) / tex) * tex;
+};
+const _PASS_GPU_KEYS = ['wlut', 'scene', 'gtao', 'sscs', 'vol', 'taa', 'cloud', 'bloom', 'cel', 'bokeh', 'grade'];
 function fitShadow(L) {
   const nowMs = performance.now();
   const sunMove = SH.lastL.y >= 0 ? SH.lastL.angleTo(L) : 1.0;
@@ -381,16 +399,22 @@ function fitShadow(L) {
   const vh = viewH(CAM.cur.zoom), ppmS = vh / vpH; SH.ppm = ppmS;
   SH.pl.constant = -Math.min(220, Math.max(12, vh * 0.38));
   { const M = Math.round(THREE.MathUtils.lerp(18, 64, THREE.MathUtils.smoothstep(vh, 40, 260))), lim = Math.max(24, Math.min(5400, vh * 2.10)), tc = SH.o.set(CAM.cur.x, 0, CAM.cur.z); ctx.state.cam.updateMatrixWorld();
-    for (const [sx, sy] of [[-M, -M], [vpW + M, -M], [vpW + M, vpH + M], [-M, vpH + M]]) {
-      ndc.set(sx / vpW * 2 - 1, -(sy / vpH) * 2 + 1); ray.setFromCamera(ndc, ctx.state.cam);
-      for (const pl of [groundPlane, SH.pl]) { const g = P[pn]; if (!ray.ray.intersectPlane(pl, g)) { g.copy(ray.ray.direction).setY(0); if (g.lengthSq() < 1e-6) continue; g.setLength(lim).add(tc).setY(-pl.constant); }
+    _shCornerX[0] = -M; _shCornerY[0] = -M;
+    _shCornerX[1] = vpW + M; _shCornerY[1] = -M;
+    _shCornerX[2] = vpW + M; _shCornerY[2] = vpH + M;
+    _shCornerX[3] = -M; _shCornerY[3] = vpH + M;
+    for (let ci = 0; ci < 4; ci++) {
+      ndc.set(_shCornerX[ci] / vpW * 2 - 1, -(_shCornerY[ci] / vpH) * 2 + 1); ray.setFromCamera(ndc, ctx.state.cam);
+      for (let pi = 0; pi < 2; pi++) {
+        const pl = _shPlanes[pi];
+        const g = P[pn]; if (!ray.ray.intersectPlane(pl, g)) { g.copy(ray.ray.direction).setY(0); if (g.lengthSq() < 1e-6) continue; g.setLength(lim).add(tc).setY(-pl.constant); }
         const dx = g.x - tc.x, dz = g.z - tc.z, l = Math.hypot(dx, dz); if (l > lim) { g.x = tc.x + dx / l * lim; g.z = tc.z + dz / l * lim; }
         /* Clamp ketat ke batas slab Jakarta [SX0..SX1, SZ0..SZ1] -> SH.S tidak pernah meledak 10-16 km ke ruang kosong! */
         g.x = Math.max(SX0 - 40, Math.min(SX1 + 40, g.x));
         g.z = Math.max(SZ0 - 40, Math.min(SZ1 + 40, g.z));
         pn++; } }
     SH.o.set(0, 0, 0); }
-  if (pn < 4) { const r = Math.min(1800, vh * 1.2); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) P[pn++].set(Math.max(SX0, Math.min(SX1, CAM.cur.x + a * r)), 0, Math.max(SZ0, Math.min(SZ1, CAM.cur.z + b * r))); }
+  if (pn < 4) { const r = Math.min(1800, vh * 1.2); for (let fi = 0; fi < 4; fi++) P[pn++].set(Math.max(SX0, Math.min(SX1, CAM.cur.x + _shFallbackA[fi] * r)), 0, Math.max(SZ0, Math.min(SZ1, CAM.cur.z + _shFallbackB[fi] * r))); }
   /* Ekstensi up-sun proporsional terhadap vh: rapat saat close-up (texel 3-6 cm bebas anak tangga!), penuh saat menengah/overview (menara 300m tak terpotong!) */
   const lowSunExt = 1 + (1 - THREE.MathUtils.smoothstep(L.y, 0.16, 0.52)) * 0.65;
   const extMax = Math.min(620, Math.max(36, vh * 0.72) * lowSunExt);
@@ -406,26 +430,25 @@ function fitShadow(L) {
   const SH_CAP = THREE.MathUtils.lerp(capNear, capFar, farCapK);
   const w = Math.min(SH_CAP, Math.max(x1 - x0, y1 - y0, 28) * 1.06);
   /* 1/4-octave scale quantization + generous hysteresis cuts zoom-out shadow texel rescaling jumps in half! */
-  const q = v => Math.min(7200, Math.pow(2, Math.ceil(Math.log2(v * 1.04) * 4) / 4)), still = Math.abs(CAM.vel.lz) < 0.04;
-  if (!(SH.S >= w)) SH.S = q(w * (still ? 1.03 : 1.08)); else if (SH.S > w * (still ? 1.26 : 1.32)) SH.S = q(w * (still ? 1.03 : 1.08));
+  const still = Math.abs(CAM.vel.lz) < 0.04;
+  if (!(SH.S >= w)) SH.S = _shQuant(w * (still ? 1.03 : 1.08)); else if (SH.S > w * (still ? 1.26 : 1.32)) SH.S = _shQuant(w * (still ? 1.03 : 1.08));
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
   if (!SH.A) { SH.A = sun; SH.B = null; SH.SA = SH.S; SH.f = 0; }
   SH.I0 = sun.intensity; SH.SA = SH.S;
   const S = SH.SA, tex = S / CFG.shadow;
   const dMin = z0 - 30, dMax = z1 + 390 * L.y + 90, lk = L.x.toFixed(3) + ',' + L.y.toFixed(3) + ',' + L.z.toFixed(3), F0 = SH.fit, gm = tex * 2;
-  const same = F0 && F0.S === S && F0.lk === lk, pdx = SH.pm ? mx - SH.pm[0] : 0, pdy = SH.pm ? my - SH.pm[1] : 0; SH.pm = [mx, my];
+  const same = F0 && F0.S === S && F0.lk === lk;
+  const pdx = SH.pm ? mx - SH.pm[0] : 0, pdy = SH.pm ? my - SH.pm[1] : 0;
+  if (!SH.pm) SH.pm = [mx, my]; else { SH.pm[0] = mx; SH.pm[1] = my; }
   let cx, cy, cz, halfZ;
   const camMoving = isCamMovingForShadow();
   const panFast = camMoving || Math.hypot(CAM.vel.x, CAM.vel.z) > Math.max(8, vh * 0.04) || Math.abs(CAM.vel.lz) > 0.05;
-  const lead = pd => Math.abs(pd) > tex * 0.25 ? Math.sign(pd) : 0, snap = v => Math.round(v / tex) * tex;
-  const fitAx = (lo, hi, m, c0, pd) => { const wA = hi - lo;
-    if (wA <= S - 2 * gm) { if (same && lo >= c0 - S / 2 + gm && hi <= c0 + S / 2 - gm) return c0; return snap(m + lead(pd) * Math.max(0, (S - wA) * 0.5 - gm * 2) * 0.8); }
-    const tol = S * (panFast ? 0.068 : 0.035); if (same && Math.abs(m - c0) <= tol) return c0; return snap(m + lead(pd) * tol * 0.9); };
-  cx = fitAx(x0, x1, mx, F0 ? F0.cx : 0, pdx); cy = fitAx(y0, y1, my, F0 ? F0.cy : 0, pdy);
+  cx = _shFitAx(x0, x1, mx, F0 ? F0.cx : 0, pdx, S, gm, tex, same, panFast);
+  cy = _shFitAx(y0, y1, my, F0 ? F0.cy : 0, pdy, S, gm, tex, same, panFast);
   /* Tight-fit frustum kedalaman sepanjang L + kuantisasi sumbu Z */
   if (same && dMin >= F0.cz - F0.halfZ && dMax <= F0.cz + F0.halfZ) { cz = F0.cz; halfZ = F0.halfZ; }
   else { cz = Math.round(((dMin + dMax) * 0.5) / tex) * tex; halfZ = Math.min(3800, Math.max(240, (dMax - dMin) * 0.5 + 70)); }
-  const sig = cx.toFixed(1) + ',' + cy.toFixed(1) + ',' + cz.toFixed(1) + ',' + halfZ.toFixed(0) + ',' + S.toFixed(1) + ',' + L.x.toFixed(3) + ',' + L.y.toFixed(3) + ',' + L.z.toFixed(3);
+  const sig = cx.toFixed(1) + ',' + cy.toFixed(1) + ',' + cz.toFixed(1) + ',' + halfZ.toFixed(0) + ',' + S.toFixed(1) + ',' + lk;
   const shChanged = sig !== SH.sig;
   /* Bounds-safe deferral: only defer (<=90ms) while the viewport still fits inside the actually baked F0 frustum and scale hasn't jumped! */
   const sRatio = F0 && F0.S > 0 ? Math.max(S / F0.S, F0.S / S) : 9;
@@ -446,7 +469,8 @@ function fitShadow(L) {
   }
   /* Update SH.fit AND sun.shadow.camera atomically ONLY when not deferred -> zero F0 desync or clipped pan shadows! */
   if ((shChanged && !deferPanShadow) || !SH.sig) {
-    SH.fit = { S, lk, cx, cy, cz, halfZ };
+    if (!SH.fit) SH.fit = { S, lk, cx, cy, cz, halfZ };
+    else { SH.fit.S = S; SH.fit.lk = lk; SH.fit.cx = cx; SH.fit.cy = cy; SH.fit.cz = cz; SH.fit.halfZ = halfZ; }
     const sc = sun.shadow.camera;
     sc.left = -S / 2; sc.right = S / 2; sc.top = S / 2; sc.bottom = -S / 2;
     sc.near = 40; sc.far = halfZ * 2 + 160;
@@ -456,8 +480,8 @@ function fitShadow(L) {
     sc._reversedDepth = REV_Z;
     sc.updateProjectionMatrix();
     const depthSpan = Math.max(400, sc.far - sc.near);
-    sun.shadow.bias = (REV_Z ? 1 : -1) * Math.min(0.00032, Math.max(0.000028, (tex * 0.26) / depthSpan));
-    sun.shadow.normalBias = Math.min(0.34, Math.max(0.018, tex * 0.24));
+    sun.shadow.bias = (REV_Z ? 1 : -1) * Math.min(0.00055, Math.max(0.000028, (tex * 0.32) / depthSpan));
+    sun.shadow.normalBias = Math.min(0.85, Math.max(0.020, tex * 0.30));
     U.uShadowBias.value = sun.shadow.bias;
     U.uShadowDepthSpan.value = depthSpan;
     SH.sig = sig;
@@ -746,7 +770,19 @@ function syncResizeUniforms(vpW, vpH) {
   placeScrim();
 }
 let _dScale = 1, _rsW = 0, _rsH = 0, _lastResizeAt = -1e9, _dprChgAt = -1e9;
-const dprFor = (scale, w = innerWidth, h = innerHeight) => resolveDpr({ native: window.devicePixelRatio || 1, cssW: w, cssH: h, dprMax: CFG.dprMax, dprFloor: CFG.dprFloor, pxBudget: CFG.pxBudget, scale });
+/* Lock initial DPR ceiling so shrinking the browser window NEVER escalates render resolution upward. */
+const _baseDprCap = CFG.dpr;
+const dprFor = (scale, w = innerWidth, h = innerHeight) => Math.min(
+  _baseDprCap,
+  resolveDpr({
+    native: window.devicePixelRatio || 1,
+    cssW: w, cssH: h,
+    dprMax: Math.min(CFG.dprMax, _baseDprCap),
+    dprFloor: Math.min(CFG.dprFloor, _baseDprCap),
+    pxBudget: CFG.pxBudget,
+    scale,
+  })
+);
 /* Every render target is reallocated on a size or DPR change, so this is the only path allowed to do it and it is a no-op when neither changed. */
 function resize() {
   const vv = window.visualViewport;
@@ -851,7 +887,7 @@ function _gpuTimerPoll() {
             AQ.gpuAcc += tot; AQ.gpuN++;
           } else if (slot.tag === 'grade') {
             let pSum = 0;
-            for (const k of ['wlut', 'scene', 'gtao', 'sscs', 'vol', 'taa', 'cloud', 'bloom', 'cel', 'bokeh', 'grade']) pSum += (AQ.passGpuMs[k] || 0);
+            for (let ki = 0; ki < _PASS_GPU_KEYS.length; ki++) pSum += (AQ.passGpuMs[_PASS_GPU_KEYS[ki]] || 0);
             AQ.postGpuMs = AQ.postGpuMs > 0 ? AQ.postGpuMs * 0.85 + pSum * 0.15 : pSum;
             const shSum = (AQ.passGpuMs.cityShadow || 0) + (AQ.passGpuMs.dynShadow || 0) + (AQ.passGpuMs.sunShadow || 0);
             AQ.shadowGpuMs = shSum;
@@ -946,12 +982,10 @@ function applyQ(l) {
   );
   CFG.cloudMaxPerPx = l >= 3 ? 2 : AQ.base.cloudMaxPerPx;
   CFG.cirrusLayers = l >= 2 ? 1 : AQ.base.cirrusLayers;
-  if (ctx.BOKEH_PASS) ctx.BOKEH_PASS.fastMode = l >= 2;
   if (cloudOvlPass?.setScale) cloudOvlPass.setScale(l >= 3 ? 0.90 : l >= 2 ? 0.94 : l >= 1 ? 0.98 : 1.0);
-  /* Scale applies to the native/budget-limited DPR, never to dprMax: on a 1x display dprMax*scale supersampled above native exactly when the GPU was struggling. */
-  const dScale = l >= 3 ? 0.80 : l >= 2 ? 0.94 : 1.0;
-  if (Math.abs(dprFor(dScale) - CFG.dpr) > 0.02) { AQ.pendD = dScale; AQ.pendAt = performance.now(); if (!AQ.live) applyPendD(); }
-  else { _dScale = dScale; AQ.pendD = 0; }
+  /* Consistent locked DPR: AQ sheds GPU cost via cloud/vol/GTAO/cadence ONLY, NEVER mutating render DPR mid-session! */
+  _dScale = 1.0;
+  AQ.pendD = 0;
   updateFpsTitle();
 }
 function applyCpuQ(cl) {
@@ -1015,14 +1049,17 @@ function stepAQ(workMs = 0) {
   const fpsGpuSlow = fps < lowFps && (gpuAvg > 0 ? gpuAvg > budgetMs * 0.75 : !cpuHot);
   if ((gpuHot || fpsGpuSlow) && AQ.lvl < 3 && (AQ.bad = (AQ.bad || 0) + 1) >= 3 && now - (AQ.chg || 0) > 6000) { AQ.bad = 0; AQ.chg = now; applyQ(AQ.lvl + 1); AQ.good = 0; }
   else if (fps > hiFps && gpuCool && AQ.lvl > 0 && now - (AQ.chg || 0) > 12000) { AQ.bad = 0; if (++AQ.good >= 3) { applyQ(AQ.lvl - 1); AQ.good = 0; AQ.upAt = now; AQ.chg = now; } } else { AQ.good = 0; if (!fpsGpuSlow && !gpuHot) AQ.bad = 0; } }
-/* Zoom-adaptive GTAO: berdimensi tegas dari overview (0.42) hingga close-up (0.56) agar seluruh kota punya volume 3D mantap! */
+/* Zoom-adaptive GTAO (SINGLE source of truth for enabled, blendIntensity & uGtaoInt):
+   smoothly ramps in across z = 1.15..1.55 (zero 1-frame pop, zero overview RT allocation thrash) up to 0.26 close-up! */
 function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
   const aoWant = (CFG.ao && ctx.state.AO_ON && AQ.lvl < 2 && !CFG.fastMobile) ? 1 : 0;
   AQ.aoK += (aoWant - AQ.aoK) * k; if (AQ.aoK < 0.005) AQ.aoK = 0; if (AQ.aoK > 0.995) AQ.aoK = 1;
   if (!gtao) return;
-  gtao.enabled = Boolean(CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && AQ.aoK * (1 - U.uCel.value) > 0.005);
-  const aoBase = THREE.MathUtils.lerp(0.30, 0.40, THREE.MathUtils.smoothstep(CAM.cur.zoom, 0.45, 2.0));
-  gtao.blendIntensity = aoBase * AQ.aoK * (1 - U.uCel.value);
+  const zNow = CAM.cur.zoom;
+  const aoZoomK = THREE.MathUtils.smoothstep(zNow, 1.15, 1.55);
+  const aoBase = THREE.MathUtils.lerp(0.20, 0.26, THREE.MathUtils.smoothstep(zNow, 1.15, 2.2));
+  gtao.blendIntensity = aoBase * aoZoomK * AQ.aoK * (1 - U.uCel.value);
+  gtao.enabled = Boolean(CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && gtao.blendIntensity > 0.002);
   if (sscsPass?.uniforms?.uGtaoInt) sscsPass.uniforms.uGtaoInt.value = gtao.enabled ? gtao.blendIntensity : 0; }
 const PROF = /prof/.test(location.search) ? (window.__prof = {}) : null;
 const PROF_RING = PROF ? (window.__profStats = {}) : null;
@@ -1084,7 +1121,7 @@ function getRtSummary() {
   add(ctx.smaa?.edgesRT); add(ctx.smaa?.weightsRT);
   add(cloudOvlPass?.rtCloud); add(cloudOvlPass?.rtCirrus);
   if (ctx.bloom?.mips) for (let i = 0; i < ctx.bloom.mips.length; i++) add(ctx.bloom.mips[i]);
-  add(ctx.BOKEH_PASS?.rtA); add(ctx.BOKEH_PASS?.rt);
+  add(ctx.BOKEH_PASS?.rt);
   add(CITYSH.rt); add(DYN.rt); add(sun?.shadow?.map); add(SH.B?.shadow?.map);
   return { rtCount, totalRtMB: +totalRtMB.toFixed(2) };
 }
@@ -1121,7 +1158,6 @@ function getResourceInventory() {
   addRt('cloudOvl.rt', cloudOvlPass?.rtCloud);
   addRt('cloudOvl.cir', cloudOvlPass?.rtCirrus);
   if (ctx.bloom?.mips) ctx.bloom.mips.forEach((r, i) => addRt(`bloom.mip${i}`, r));
-  addRt('bokeh.rtA', ctx.BOKEH_PASS?.rtA);
   addRt('bokeh.rt', ctx.BOKEH_PASS?.rt);
   addRt('CITYSH', CITYSH.rt);
   addRt('DYN', DYN.rt);

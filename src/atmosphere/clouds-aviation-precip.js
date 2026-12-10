@@ -312,7 +312,7 @@ const RAIN_N = MOBILE ? 4800 : 9600, rainGeo = new THREE.InstancedBufferGeometry
 const rseed = new Float32Array(RAIN_N * 3); for (let i = 0; i < rseed.length; i++) rseed[i] = R();
 rainGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(rseed, 3)); rainGeo.instanceCount = RAIN_N;
 const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: { ...U, ...CLOUD_OVL_U, uLen: { value: 12 }, uPx: { value: 1 }, uStormK: cloudU.uStormK },
-  vertexShader: `${GLSL_COMMON} attribute vec3 aSeed; uniform vec3 uRainC; uniform vec3 uRainBox; uniform float uLen; uniform float uPx; uniform float uClY; uniform float uStormK; varying float vA; varying vec3 vRW; varying vec2 vRUv; varying float vSt;
+  vertexShader: `${GLSL_COMMON} attribute vec3 aSeed; uniform vec3 uRainC; uniform vec3 uRainBox; uniform float uLen; uniform float uPx; uniform float uStormK; varying float vA; varying vec3 vRW; varying vec2 vRUv; varying float vSt;
     void main(){
       /* Bedakan kerapatan Hujan biasa (~58% tetes) vs Badai deras (100% seluruh 9,600 tetes aktif!) */
       bool isLocal = aSeed.x >= 0.55;
@@ -464,7 +464,7 @@ const flashBeamGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
 const flashBeamMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   uniforms: { ...U, ...CLOUD_OVL_U, uFlashCol: cloudU.uFlashCol, uFlashEnd: cloudU.uFlashEnd, uFlashP: cloudU.uFlashP, uTodPhase: cloudU.uTodPhase },
-  vertexShader: `${GLSL_COMMON} uniform float uClY; uniform vec3 uFlashEnd; uniform vec4 uFlashP; varying vec2 vUv; varying vec3 vWPos;
+  vertexShader: `${GLSL_COMMON} uniform vec3 uFlashEnd; uniform vec4 uFlashP; varying vec2 vUv; varying vec3 vWPos;
     void main(){
       if (uFlash < 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
       vec3 rt = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]) + vec3(1e-5, 0.0, 0.0));

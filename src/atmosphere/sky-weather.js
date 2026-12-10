@@ -35,7 +35,8 @@ const SKY_FRAG = `uniform vec3 uZen, uHor, uGnd, uSun, uSunTrue, uMoon, uSunC, u
   void main(){ vec3 d = normalize(vD);
     vec3 sDir = normalize(uSunTrue);
     vec3 mDir = normalize(uMoon);
-    float ovSky = clamp(max(uOvercast, uWet * 0.72), 0.0, 1.0);
+    /* Sky overcast follows live cloud/rain overcast only (not slow-drying ground uWet -> post-rain sunlit blue sky over wet streets!) */
+    float ovSky = clamp(uOvercast, 0.0, 1.0);
     float rainDamp = 1.0 - ovSky * 0.88;
     /* FISIKA ATMOSFER TERPADU (Rayleigh + Mie scattering dari satu sumber arah matahari/bulan!) */
     float mu = max(d.y, 0.001);
@@ -126,7 +127,7 @@ const SKY_FRAG = `uniform vec3 uZen, uHor, uGnd, uSun, uSunTrue, uMoon, uSunC, u
         vec2 w = vec2(fract(az) * 6.0, d.y * 260.0); float win = step(0.45, fract(w.x)) * step(0.4, fract(w.y)) * step(0.55, h2(floor(w) + bi));
         b += uCityC * win * uNightS * 0.95; c = mix(c, b, smoothstep(-0.25, -0.1, d.y)); }
     }
-    c += uCityC * uNightS * 0.38 * exp(-abs(d.y) * 14.0); /* pendaran kota di cakrawala malam */
+    if (uForPMREM < 0.5) c += uCityC * uNightS * 0.38 * exp(-abs(d.y) * 14.0); /* pendaran kota di cakrawala malam (tanpa dobel di PMREM!) */
     gl_FragColor = vec4(c, 1.0); }`;
 const skyPmremMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, uniforms: SKY_UNI,
   vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -192,12 +193,12 @@ const CELESTIAL = (() => {
   sunHalo.frustumCulled = false; sunHalo.renderOrder = -991;
   const sunGroup = new THREE.Group(); sunGroup.add(sunHalo, sunCore);
 
-  /* 2) INFINITE SKYBOX MOON ORB (depth = 0.99999, kawah tajam + halo perak tipis di tepi!) */
+  /* 2) INFINITE SKYBOX MOON ORB (depth = 0.99999, kawah tajam + fase dinamis tersinkron uSunDir!) */
   const moonCoreMat = new THREE.ShaderMaterial({
     fog: false, transparent: true, depthWrite: false, depthTest: true,
-    uniforms: { uCel: U.uCel, uRevZ: U.uRevZ, uVis: { value: 0 } },
-    vertexShader: `uniform float uRevZ; varying vec3 vN, vV, vP; void main(){ vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); vec4 clip = projectionMatrix * mv; clip.z = clip.w * mix(0.99998, 0.000015, uRevZ); gl_Position = clip; }`,
-    fragmentShader: `uniform float uCel, uVis; varying vec3 vN, vV, vP;
+    uniforms: { uCel: U.uCel, uRevZ: U.uRevZ, uSunDir: U.uSunDir, uVis: { value: 0 } },
+    vertexShader: `uniform float uRevZ; varying vec3 vWN, vV, vP; void main(){ vP = position; vWN = normalize(mat3(modelMatrix) * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); vec4 clip = projectionMatrix * mv; clip.z = clip.w * mix(0.99998, 0.000015, uRevZ); gl_Position = clip; }`,
+    fragmentShader: `uniform float uCel, uVis; uniform vec3 uSunDir; varying vec3 vWN, vV, vP;
       float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
       float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(mix(h3(i), h3(i+vec3(1,0,0)), f.x), mix(h3(i+vec3(0,1,0)), h3(i+vec3(1,1,0)), f.x), f.y),
@@ -211,15 +212,15 @@ const CELESTIAL = (() => {
       }
       void main(){
         if (uVis < 0.01) discard;
-        vec3 N = normalize(vN), V = normalize(vV), p = normalize(vP);
+        vec3 N = normalize(vWN), V = normalize(vV), p = normalize(vP);
         float maria = vn3(p * 2.4 + vec3(1.2, 0.6, -0.8)) * 0.65 + vn3(p * 5.6 - vec3(2.1, 1.3, 0.5)) * 0.35;
         float mareMask = smoothstep(0.42, 0.64, maria);
         float cr = craterRing(p, 5.5) * 0.65 + craterRing(p + 3.1, 12.0) * 0.35;
         float micro = 0.88 + 0.24 * vn3(p * 24.0);
         vec3 albedo = mix(vec3(0.30, 0.35, 0.44), vec3(0.90, 0.92, 0.96), mareMask) * cr * micro;
-        vec3 phaseL = normalize(vec3(-0.62, 0.36, 0.69));
-        float lit = smoothstep(-0.20, 0.40, dot(N, phaseL));
-        float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.5) * 0.35;
+        vec3 phaseL = normalize(uSunDir * 0.65 + vec3(-0.35, 0.28, 0.52));
+        float lit = smoothstep(-0.22, 0.42, dot(N, phaseL));
+        float rim = pow(1.0 - clamp(dot(normalize((viewMatrix * vec4(N, 0.0)).xyz), V), 0.0, 1.0), 2.5) * 0.35;
         vec3 realC = albedo * mix(vec3(0.22, 0.30, 0.48), vec3(1.28, 1.34, 1.46), lit) + vec3(0.55, 0.74, 1.0) * rim * lit;
         vec3 celAlb = mix(vec3(0.48, 0.54, 0.68), vec3(0.92, 0.88, 0.74), step(0.48, mareMask));
         vec3 celC = celAlb * mix(0.24, 0.86, step(0.12, lit));
@@ -801,8 +802,9 @@ function updateSky(dt) {
   const dayHor = _sC[2].setRGB(0.50 + 0.32 * warmPM + 0.14 * warmAM, 0.72 + 0.10 * tG - 0.14 * warmPM, 0.94 - 0.30 * warmPM - 0.08 * warmAM, THREE.SRGBColorSpace).lerp(_cRainHor, rn * 0.78);
   const skyC = _sC[3].copy(dayZen).lerp(dayHor, 0.34).lerp(_cNightSky, night).lerp(_cTwSky, tw * 0.78);
   const celF = U.uCel.value;
-  const fx = THREE.MathUtils.lerp(-sunLightDir.x, -moonLightDir.x, km), fz = THREE.MathUtils.lerp(-sunLightDir.z, -moonLightDir.z, km), fh = Math.hypot(fx, fz);
-  const fd = _v3.set(fh > 1e-3 ? fx : 0, Math.max(THREE.MathUtils.lerp(0.20, 0.14, km), 1 - fh), fh > 1e-3 ? fz : 0).normalize();
+  /* Atomic fillL handoff at km >= 0.5 matching sun key light -> zero zenith overhead flip at twilight! */
+  const fillSrc = useMoon ? moonLightDir : sunLightDir;
+  const fd = _v3.set(-fillSrc.x, Math.max(0.22, 0.32), -fillSrc.z).normalize();
   fillL.position.copy(fd).multiplyScalar(1000); fillL.target.position.set(0, 0, 0);
   fillL.color.copy(skyC).lerp(_cTmp.setRGB(0.56, 0.76, 1.0, THREE.SRGBColorSpace), 0.48 * day * (1 - rn)).lerp(_cCity, km * 0.82);
   /* Turunkan ambient fill malam agar dinding tak-berlampu tetap slate-biru dalam -> jendela & lampu PJU menonjol dramatis */
@@ -819,7 +821,11 @@ function updateSky(dt) {
   const farUnif = _sC[5].copy(horUnif).lerp(dayZen, 0.28 * (1 - night)).lerp(_cNightFar, night * 0.45).lerp(_cTwFar, tw * 0.35);
   scene.fog.color.copy(horUnif); scene.fog.near = 110 + rn * 55;
   /* Jaga uFogFar tetap tipis terkendali saat Hujan/Badai agar overview 500m tidak ketutup kabut abu rata; kedalaman aerial perspective jauh dibuat terasa berlapis di Ortho & Persp! */
-  U.uFogFar.value.set(0.0004 + 0.0016 * warm * day + 0.014 * rn, (0.072 + 0.024 * warm * day) * (1 - night * 0.35) + 0.095 * rn, celF);
+  const _fogFarBaseX = 0.0004 + 0.0016 * warm * day + 0.014 * rn;
+  const _fogFarBaseY = (0.072 + 0.024 * warm * day) * (1 - night * 0.35) + 0.095 * rn;
+  U.uFogFar._baseX = _fogFarBaseX;
+  U.uFogFar._baseY = _fogFarBaseY;
+  U.uFogFar.value.set(_fogFarBaseX, _fogFarBaseY, celF);
   U.uFogFarCol.value.copy(farUnif);
   U.uFogMie.value.copy(physSunC).multiplyScalar((0.09 + 0.11 * warm) * day * (1 - rn * 0.8)); /* haze Mie bersih tanpa kabut cokelat rata */
   renderer.setClearColor(_cTmp.copy(farUnif).lerp(dayZen, 0.28 * day * (1 - rn)).multiplyScalar(0.88));
@@ -829,8 +835,10 @@ function updateSky(dt) {
   skyMat.uniforms.uGnd.value.copy(_cSkyGndD).lerp(_cSkyGndN, night); skyMat.uniforms.uSun.value.copy(L); skyMat.uniforms.uSunTrue.value.copy(sunDir); skyMat.uniforms.uMoon.value.copy(moon); skyMat.uniforms.uSunC.value.copy(sun.color).multiplyScalar((1 - night) * (1 - rn) * 1.45);
   skyMat.uniforms.uNightS.value = night; skyMat.uniforms.uWarmS.value = warm * day * (1 - night); skyMat.uniforms.uCityC.value.copy(_cCity).multiplyScalar(0.75 + 0.4 * rn);
   skyMat.uniforms.uSkyl.value.copy(farUnif).multiplyScalar(0.62).lerp(_cSkylMid, 0.3).lerp(_cSkylN, night);
-  /* Exposure Anchoring: kurva AgX berpivot tidak lagi menggelapkan midtone -> kompensasi +0.035 lama dicabut; hujan & badai meredup alami (-0.05) */
-  const expReal = 1.02 + night * 0.12 - rn * 0.05 + 0.06 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
+  /* Balanced HDR Exposure & Controlled Bloom:
+     - Daytime threshold 1.38 midday / 1.12 golden-hour keeps sunlit diffuse walls crisp (zero midday white-wall bloom washout!)
+     - Night exposure 1.04 (not 1.14 washout) + threshold 0.96 (0.84 wet rain) lets streetlights, headlamps & wet halation glow cleanly! */
+  const expReal = 1.01 + night * 0.03 - rn * 0.05 + 0.03 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
   const expCel  = 0.78 + night * 0.22 + 0.06 * warm * (1 - night);
   renderer.toneMappingExposure = THREE.MathUtils.lerp(expReal, expCel, celF);
   GRADE.uniforms.uExp.value = renderer.toneMappingExposure;
@@ -841,20 +849,21 @@ function updateSky(dt) {
     const g = (c) => THREE.MathUtils.clamp(THREE.MathUtils.lerp(1, wl / Math.max(c, 1e-3), k), 0.88, 1.18);
     const gr = g(wr), gg = g(wg), gb = g(wb), gl = 0.2126 * gr + 0.7152 * gg + 0.0722 * gb;
     GRADE.uniforms.uWB.value.set(gr / gl, gg / gl, gb / gl); }
-  /* Slight clean architectural bloom: menangkap kilau spekular fasad menghadap matahari & glint kaca HDR (tanpa memudarkan kontras bayangan) */
-  const amBloom = Math.max(warmAM, morn * 0.72) * (1 - night) * (1 - rn * 0.55);
-  const pmBloom = warmPM * (1 - night) * (1 - rn * 0.55);
-  const warmBl = Math.max(amBloom, pmBloom);
-  const bStrReal = THREE.MathUtils.lerp((0.17 + 0.03 * tropicalNoon) * day * (1 - rn * 0.50), 0.22, warmBl) * (1 - night) + night * 0.42 + rn * 0.02 - night * rn * 0.10;
-  const bThrReal = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.52, 1.72, day * (1 - warmBl)), 0.72, THREE.MathUtils.smoothstep(night, 0.20, 0.75));
-  const bRadReal = 0.78 + warm * 0.12 * (1 - night) + night * 0.16;
+  /* Single-source adaptive diurnal bloom (respects Cel, rain, lightning flash, CFG.bloomMips & arch-debug mat/audit overrides!) */
+  const warmGrade = warmPM * day * (1 - night) * (1 - rn);
+  const bStrDay = THREE.MathUtils.lerp(0.18, 0.24, warmGrade) * (1 - rn * 0.45);
+  const bStrNight = 0.30 + rn * 0.10;
+  const bStrReal = THREE.MathUtils.lerp(bStrDay, bStrNight, night);
+  const bThrReal = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.38, 1.12, warmGrade), 0.96 - rn * 0.12, night);
+  const bRadReal = 0.78 + warm * 0.12 * (1 - night) + night * 0.18;
   bloom.exp = renderer.toneMappingExposure;
   bloom.strength = THREE.MathUtils.lerp(bStrReal, 0.18 + warm * 0.08 * (1 - night) + night * 0.34, celF) + U.uFlash.value * 0.22;
   bloom.threshold = THREE.MathUtils.lerp(bThrReal, 0.90 - night * 0.26, celF);
   bloom.radius = THREE.MathUtils.lerp(bRadReal, 0.85, celF);
-  bloom.enabled = CFG.bloomMips > 0 && bloom.strength > 0.012;
-  GRADE.uniforms.uBloomStr.value = bloom.enabled ? bloom.strength : 0.0;
-  monasFlameM.emissiveIntensity = 0.05 + night * 2.8; GRADE.uniforms.uWarm.value = warmPM * day * (1 - night) * (1 - rn);
+  const dbgLock = !!ctx.state._archMatSaved;
+  if (!dbgLock) bloom.enabled = CFG.bloomMips > 0 && bloom.supported !== false && bloom.strength > 0.012;
+  GRADE.uniforms.uBloomStr.value = (bloom.enabled && bloom.supported !== false) ? bloom.strength : 0.0;
+  monasFlameM.emissiveIntensity = 0.05 + night * 2.8; GRADE.uniforms.uWarm.value = warmGrade;
   U.uWet.value += ((ENV.camRain > 0.25 ? 1 : 0) - U.uWet.value) * Math.min(1, dt * (ENV.camRain > 0.25 ? 0.38 : 0.055));
   U.uHeat.value = CFG.mobileShader ? 0 : midday * (1 - rn) * Math.max(0, 1 - U.uWet.value * 1.25) * (1 - night);
   /* [ATMOS v3] SMOG BERLAPIS & BERINTERELASI:
@@ -891,8 +900,8 @@ function updateSky(dt) {
     const moonSinEl = moon.y;
     const nightVec = _sV[6].set(moon.x, Math.max(0.10, moonSinEl), moon.z).normalize();
 
-    /* Azimuth-preserving crossfade Sun <-> Moon: jaga arah horizontal tetap tajam saat terbit/terbenam sambil aman di titik antipodal! */
-    const mBlend = THREE.MathUtils.smoothstep(night, 0.42, 0.72);
+    /* Sync cloud sun/moon crossfade with km (matches U.uSunDir & directional shadows 1:1 across twilight!) */
+    const mBlend = km;
     const trueDir = _sV[7].copy(dayVec).lerp(nightVec, mBlend);
     trueDir.y += Math.sin(mBlend * Math.PI) * 0.18;
     if (trueDir.lengthSq() < 1e-4) trueDir.set(0, 1, 0); else trueDir.normalize();
@@ -1000,7 +1009,7 @@ function updateSky(dt) {
     if (ENV.stormT > 0.05) { cloudU.uCloudCol.value.multiplyScalar(1 - ENV.stormT * 0.24); cloudU.uShadeCol.value.multiplyScalar(1 - ENV.stormT * 0.28); }
   }
   const nowEnv = performance.now();
-  const wantKey = Math.round(ENV.hour * 10) + '|' + Math.round(rn * 8);
+  const wantKey = Math.round(ENV.hour * 10) + '|' + Math.round(rn * 8) + '|' + (celF > 0.5 ? 1 : 0) + '|' + Math.round((U.uSmog.value || 0) * 6) + '|' + (CLOUD_P.sunAzimuth ?? '') + '|' + (CLOUD_P.sunElevation ?? '');
   if (!ENV.key) {
     ENV.key = wantKey; ENV.pendingKey = wantKey; ENV.chgT = nowEnv;
     ENV.lastEnvT = nowEnv; ENV.lastEnvH = ENV.hour; ENV.lastEnvR = rn;

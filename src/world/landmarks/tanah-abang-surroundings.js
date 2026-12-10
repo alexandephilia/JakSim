@@ -117,7 +117,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
       const a = dominantWallAngle(ring);
       const rb = roofRectLW(ring, 0.6);
       LMK.put(stoneLM, ext([offR(ring, 0.06)], -0.15, 0.58), fid);
-      LMK.put(wallMat, ext([safeInset(ring, 0.25)], 0.58, H), fid);
+      LMK.put(wallMat, ext([safeInset(ring, 0.68)], 0.58, H), fid);
       const nFl = Math.max(2, Math.round(H / 3.6));
       const flH = (H - 0.58) / nFl;
       for (let f = 0; f < nFl; f++) {
@@ -174,7 +174,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
       const rb = roofRectLW(ring, 0.8) || roofRectLW(ring, 0.35);
       LMK.put(matAndesite, ext([offR(ring, 0.06)], -0.15, 0.85), fid);
       LMK.put(glassMat,    ext([safeInset(ring, 0.50)], 0.78, 4.2), fid);
-      LMK.put(wallMat,     ext([safeInset(ring, 0.36)], 4.2, H - 0.5), fid);
+      LMK.put(wallMat,     ext([safeInset(ring, 0.76)], 4.2, H - 0.5), fid);
       LMK.put(matSurDeck,  ext([safeInset(ring, 0.30)], H - 0.5, H), fid);
       LMK.put(accentMat,   hollowParapet(ring, H - 1.5, H - 0.35, 0.22, 0.50), fid);
       LMK.put(wallMat,     hollowParapet(ring, H - 0.35, H + 1.05, 0.18, 0.52), fid);
@@ -558,7 +558,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
     const a = dominantWallAngle(ring);
     const rb = roofRectLW(ring, 0.6);
     LMK.put(stoneLM,       ext([offR(ring, 0.08)], -0.15, 0.45), fid);
-    LMK.put(matSurSand,    ext([safeInset(ring, 0.30)], 0.45, H), fid);
+    LMK.put(matSurSand,    ext([safeInset(ring, 0.72)], 0.45, H), fid);
     LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.22)], 1.2, 3.8), fid);
     LMK.put(matSurEmer,    hollowParapet(ring, H - 0.55, H + 0.18, 0.20, 0.42), fid);
     const es = longestEdges(ring, 10);
@@ -588,7 +588,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
     const H = 8.2;
     const a = dominantWallAngle(ring);
     LMK.put(matAndesite,   ext([offR(ring, 0.08)], -0.15, 0.40), fid);
-    LMK.put(matWhiteClean, ext([safeInset(ring, 0.24)], 0.40, H), fid);
+    LMK.put(matWhiteClean, ext([safeInset(ring, 0.68)], 0.40, H), fid);
     LMK.put(spbuRed,       hollowParapet(ring, 4.10, 4.85, 0.24, 0.46), fid);
     LMK.put(spbuRed,       hollowParapet(ring, H - 0.65, H + 0.35, 0.26, 0.50), fid);
     LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.18)], 5.15, 7.15), fid);
@@ -683,7 +683,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
     const a = dominantWallAngle(ring);
     const rb = roofRectLW(ring, 0.45);
     LMK.put(stoneLM,       ext([offR(ring, 0.08)], -0.15, 0.78), fid);
-    LMK.put(matSurIvory,   ext([safeInset(ring, 0.26)], 0.78, H), fid);
+    LMK.put(matSurIvory,   ext([safeInset(ring, 0.68)], 0.78, H), fid);
     LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.18)], 2.4, 8.2), fid);
     LMK.put(matSurSlate,   hollowParapet(ring, H - 0.50, H + 0.20, 0.18, 0.42), fid);
     for (const e of longestEdges(ring, 7).slice(0, 4)) {
@@ -733,7 +733,7 @@ export function initTanahAbangSurroundings(ctx, shared) {
     /* Verified brown stone-clad ground podium + piers */
     LMK.put(matSurBronze,  ext([offR(ring, 0.08)], -0.15, 0.90), fid);
     LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.45)], 0.85, 4.4), fid);
-    LMK.put(matWhiteClean, ext([safeInset(ring, 0.32)], 4.4, H - 0.5), fid);
+    LMK.put(matWhiteClean, ext([safeInset(ring, 0.72)], 4.4, H - 0.5), fid);
     LMK.put(matSurDeck,    ext([safeInset(ring, 0.28)], H - 0.5, H), fid);
     for (let y = 4.4; y < H - 1.5; y += 3.55) {
       const yTop = Math.min(H - 0.55, y + 2.25);

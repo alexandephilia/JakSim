@@ -13,6 +13,16 @@ import {
   cachedCylinderGeometry,
 } from '../arch/tectonic-kernel.js';
 import { createGeoAuditSession } from '../arch/geo-audit.js';
+import { cleanCoplanarAndInternalFaces, inferSemanticRoleRank } from '../arch/face-dedup.js';
+
+// Standard landmark materials sample these maps through Three's per-texture UV channel.
+const UV_MAPS = ['map', 'alphaMap', 'aoMap', 'lightMap', 'bumpMap', 'normalMap', 'displacementMap', 'emissiveMap', 'metalnessMap', 'roughnessMap'];
+const UV_NAMES = ['uv', 'uv1', 'uv2', 'uv3'];
+function sampledUVMask(mat) {
+  let mask = 0;
+  for (const key of UV_MAPS) if (mat[key]) mask |= 1 << mat[key].channel;
+  return mask;
+}
 
 export async function initLandmarkToolkit(ctx) {
   const {
@@ -103,7 +113,7 @@ const stallLM = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexCo
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 0.7;'); });
 /* kaca jendela dielektrik PBR (1 shared WebGL program via uGlassGlow uniform instead of 3 duplicate programs!) */
 const glassLM = (col, glow, _key) => {
-  const m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.08, metalness: 0.10, polygonOffset: true, polygonOffsetFactor: 0.55, polygonOffsetUnits: 4.0 });
+  const m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.08, metalness: 0.10, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2.0 });
   m.userData.uni = { uGlassGlow: { value: new THREE.Vector3(glow[0], glow[1], glow[2]) } };
   return patch(m, 'glassLM_shared', sh => {
     hoverable(sh);
@@ -222,9 +232,10 @@ const _archSolidMergedDSRk = (() => {
   dm.customProgramCacheKey = _archSolidMergedBase.customProgramCacheKey;
   return dm;
 })();
-/* Unified vertex-colored archGlassPBR material: collapses 134 separate curtain-wall glass materials into 1 draw call per cell! */
+/* Unified vertex-colored archGlassPBR material: collapses 134 separate curtain-wall glass materials into 1 draw call per cell!
+   Slope-free units=+2.0 (factor=0) keeps glass behind solid walls/mullions (-2.0/-3.5) without 1-4m zoom-out depth push-back! */
 const _archGlassMergedBase = (() => {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.10, metalness: 0.25, polygonOffset: true, polygonOffsetFactor: 0.55, polygonOffsetUnits: 4.0 });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.10, metalness: 0.25, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2.0 });
   m.userData.hasArchPBR = true;
   m.userData.uni = { uRkEnable: { value: 0.0 } };
   return patch(m, 'archGlassMerged', sh => {
@@ -246,22 +257,22 @@ const _archGlassMergedBase = (() => {
       float _fwVert = fwidth(vWPos.y);
       vec2 _gW = mix(vec2(_fwHoriz / _bayW, _fwVert / _flH), vec2(_fwHoriz / 3.2), _isRoofG) + 1e-4;
       vec2 _gF = abs(fract(_gUv) - 0.5);
-      float _mullFade = 1.0 - smoothstep(0.11, 0.34, max(_gW.x, _gW.y));
-      float _paneFade = 1.0 - smoothstep(0.06, 0.22, max(_gW.x, _gW.y));
+      float _mullFade = 1.0 - smoothstep(0.08, 0.24, max(_gW.x, _gW.y));
+      float _paneFade = 1.0 - smoothstep(0.05, 0.16, max(_gW.x, _gW.y));
       float _mWx = max(0.032, _gW.x * 1.15), _mWy = max(0.048, _gW.y * 1.15);
       float _mullX = smoothstep(0.5 - _mWx, 0.5, _gF.x) * min(1.0, 0.032 / _mWx);
       float _mullY = smoothstep(0.5 - _mWy, 0.5, _gF.y) * min(1.0, 0.048 / _mWy);
       float _gFrame = mix(0.11, clamp(max(_mullX, _mullY), 0.0, 1.0), _mullFade);
       vec2 _paneId = floor(_gUv);
       float _pH1 = hash12(_paneId + 7.13), _pH2 = hash12(_paneId * 1.37 + 19.4);
-      float _tiltAA = 1.0 - smoothstep(0.05, 0.18, max(_gW.x, _gW.y));
+      float _tiltAA = 1.0 - smoothstep(0.04, 0.14, max(_gW.x, _gW.y));
       vec2 _pTilt = vec2(_pH1 - 0.5, _pH2 - 0.5) * 0.075 * (1.0 - _gFrame) * _tiltAA;
       float _macY = vWPos.y / (_flH * 2.0), _macFwY = max(_fwVert / (_flH * 2.0), 1e-4);
-      float _macSlab = (1.0 - smoothstep(max(0.0, 0.13 - _macFwY * 1.1), 0.15 + _macFwY * 1.1, abs(fract(_macY) - 0.5))) * (1.0 - smoothstep(0.14, 0.36, _macFwY)) * (1.0 - _isRoofG);
+      float _macSlab = (1.0 - smoothstep(max(0.0, 0.13 - _macFwY * 1.1), 0.15 + _macFwY * 1.1, abs(fract(_macY) - 0.5))) * (1.0 - smoothstep(0.11, 0.28, _macFwY)) * (1.0 - _isRoofG);
       float _macX = _hCoord / (_bayW * 3.0), _macFwX = max(_fwHoriz / (_bayW * 3.0), 1e-4);
-      float _macPier = (1.0 - smoothstep(max(0.0, 0.09 - _macFwX * 1.1), 0.11 + _macFwX * 1.1, abs(fract(_macX) - 0.5))) * (1.0 - smoothstep(0.14, 0.36, _macFwX)) * (1.0 - _isRoofG);
+      float _macPier = (1.0 - smoothstep(max(0.0, 0.09 - _macFwX * 1.1), 0.11 + _macFwX * 1.1, abs(fract(_macX) - 0.5))) * (1.0 - smoothstep(0.11, 0.28, _macFwX)) * (1.0 - _isRoofG);
       float _supY = vWPos.y / (_flH * 5.0), _supFwY = max(_fwVert / (_flH * 5.0), 1e-4);
-      float _supBand = (1.0 - smoothstep(max(0.0, 0.11 - _supFwY * 1.1), 0.14 + _supFwY * 1.1, abs(fract(_supY) - 0.5))) * (1.0 - smoothstep(0.14, 0.38, _supFwY)) * smoothstep(0.12, 0.28, _macFwY) * (1.0 - _isRoofG);
+      float _supBand = (1.0 - smoothstep(max(0.0, 0.11 - _supFwY * 1.1), 0.14 + _supFwY * 1.1, abs(fract(_supY) - 0.5))) * (1.0 - smoothstep(0.11, 0.30, _supFwY)) * smoothstep(0.12, 0.28, _macFwY) * (1.0 - _isRoofG);
       float _farRhythm = clamp(_macSlab * 0.65 + _macPier * 0.42 + _supBand * 0.72, 0.0, 1.0) * (1.0 - _mullFade * 0.75);
       float _agWet = wetAt(vWPos.xz);
       diffuseColor.rgb *= mix(1.0, 0.90 + 0.20 * _pH1, _paneFade) * (1.0 - 0.18 * _macSlab * (1.0 - _mullFade * 0.6) - 0.16 * _supBand);
@@ -297,7 +308,7 @@ const _archGlassMergedBase = (() => {
         float _ndV = clamp(dot(_N, _V), 0.0, 1.0), _1vG = 1.0 - _ndV;
         float _fresS = _1vG * _1vG * sqrt(_1vG);
         float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
-        float _litS = smoothstep(0.015, 0.18, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _sunTrans;
+        float _litS = smoothstep(0.015, 0.18, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _stylSh * _sunTrans;
         float _zoomS = smoothstep(0.42, 1.25, uZoom);
         if (_litS > 0.01) {
           vec3 _H = normalize(_V + _Lv);
@@ -312,7 +323,10 @@ const _archGlassMergedBase = (() => {
           reflectedLight.directSpecular += _glintC * (_sp + _fresS * _sunFace * 0.52 * (0.56 + 0.44 * _zoomS) * _vdAG * (1.0 - _gFrame)) * _litS * (1.0 - uCel * 0.65);
         }
         float _ovAG = (uRainOn < 0.005 && uOvercast < 0.02) ? 0.0 : max(sampleWeatherLUT(vWPos.xz).a, uOvercast * 0.90);
-        vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, 0.36) * mix(1.0, 0.36, clamp(_ovAG, 0.0, 1.0)) * (1.0 - _ovAG * 0.48);
+        /* Ortho-accurate Sky-Ramp Glass: uses parallel uCamBack in Ortho (zero radial warp across city!) */
+        vec3 _viewDirAG = isOrthographic ? uCamBack : normalize(cameraPosition - vWPos);
+        float _skyRampAG = clamp(reflect(-_viewDirAG, _aWN).y * 0.5 + 0.35, 0.0, 1.0);
+        vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, _skyRampAG) * mix(1.0, 0.36, clamp(_ovAG, 0.0, 1.0)) * (1.0 - _ovAG * 0.48);
         reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.12 + 0.08 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float _gNightLit = abs(vGlassM.w);
@@ -337,8 +351,10 @@ const _archGlassMergedBase = (() => {
         float _mColX = floor(_hCoord / (_bayW * 2.2));
         float _flHA = hash11(_mRowY * 5.23 + _bSeedA * 11.7);
         float _rmOcc = hash12(vec2(_mColX, _mRowY) + _bSeedA * 0.73);
-        float _spandrelM = smoothstep(0.14, 0.28, fract(vWPos.y / _flH)) * (1.0 - smoothstep(0.74, 0.88, fract(vWPos.y / _flH)));
-        float _bayGapM = smoothstep(0.06, 0.16, fract(_hCoord / (_bayW * 2.2))) * (1.0 - smoothstep(0.84, 0.94, fract(_hCoord / (_bayW * 2.2))));
+        float _mFy = max(_fwVert / _flH, 1e-4), _mFx = max(_fwHoriz / (_bayW * 2.2), 1e-4);
+        float _nyqMy = smoothstep(0.22, 0.56, _mFy), _nyqMx = smoothstep(0.22, 0.56, _mFx);
+        float _spandrelM = mix(smoothstep(0.14 - _mFy, 0.28 + _mFy, fract(vWPos.y / _flH)) * (1.0 - smoothstep(0.74 - _mFy, 0.88 + _mFy, fract(vWPos.y / _flH))), 0.62, _nyqMy);
+        float _bayGapM = mix(smoothstep(0.06 - _mFx, 0.16 + _mFx, fract(_hCoord / (_bayW * 2.2))) * (1.0 - smoothstep(0.84 - _mFx, 0.94 + _mFx, fract(_hCoord / (_bayW * 2.2)))), 0.78, _nyqMx);
         float _mOnA = _aKind > 1.5 ? 17.18 : (_aKind < 0.5 ? 17.68 : 17.80);
         float _mOffA = _aKind > 1.5 ? 22.4 : (_aKind < 0.5 ? 21.8 : 23.8);
         float _mStagA = smoothstep(_mOnA + _flHA * 0.65, _mOnA + _flHA * 0.65 + 0.12, _hhA) * (1.0 - smoothstep(_mOffA + _flHA * 2.8, _mOffA + _flHA * 2.8 + 0.25, _hhA));
@@ -416,13 +432,34 @@ const LMK = { bins: new Map(), lat: [],
     const _pArr = g.attributes?.position?.array;
     if (!_pArr || !_pArr.length) return;
     for (let _i = 0; _i < _pArr.length; _i++) if (!Number.isFinite(_pArr[_i])) { g.dispose(); return; }
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(mat.vertexColors && k === 'color')) g.deleteAttribute(k);
+    const uvMask = sampledUVMask(mat);
+    for (const k of Object.keys(g.attributes)) {
+      if (k === 'position' || k === 'normal' || (mat.vertexColors && k === 'color')) continue;
+      if (uvMask && UV_NAMES.includes(k) && (uvMask & (1 << UV_NAMES.indexOf(k)))) continue;
+      g.deleteAttribute(k);
+    }
+    // Mixed authored/missing UVs still share one merge layout; missing UVs sample (0,0).
+    for (let i = 0; uvMask && i < UV_NAMES.length; i++) if ((uvMask & (1 << i)) && !g.attributes[UV_NAMES[i]]) {
+      g.setAttribute(UV_NAMES[i], new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    }
     if (mat.vertexColors && !g.attributes.color) { const n = g.attributes.position.count, c = new Uint8Array(n * 3).fill(255); g.setAttribute('color', new THREE.BufferAttribute(c, 3, true)); }
     if (!g.attributes.normal) g.computeVertexNormals();
     quantizeMobileGeometry(g, { dropMeta: true });
     g.userData.fid = fid; if (g.attributes.aMeta) g.deleteAttribute('aMeta');
+    g.userData._semRole = inferSemanticRoleRank(mat, auditMeta);
     if (auditMeta?.keepMacro) g.userData.keepMacro = true;
-    if (ctx._geoAudit?.enabled) ctx._geoAudit.record(g, { fid, matKey: mat?.userData?.patchKey || mat?.name || '', ...(auditMeta || {}) });
+    if (ctx._geoAudit?.enabled) {
+      const mKey = mat?.userData?.patchKey || mat?.name || '';
+      const origKey = mat?.userData?.origKey || '';
+      const isGroundOrRoofKey = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra|Mark|Apron|Court|Road|Zoss|Deck)/i.test(origKey || mKey);
+      const inferredRole = auditMeta?.role || (
+        mKey === 'archGlassPBR_shared' || /glass/i.test(origKey || mKey) ? 'glass'
+          : isGroundOrRoofKey ? 'ground'
+            : mKey === 'archSolidPBR_shared' ? 'facade'
+              : 'generic'
+      );
+      ctx._geoAudit.record(g, { fid, matKey: origKey || mKey, role: inferredRole, ...(auditMeta || {}) });
+    }
     if (mat === latticeM) { LATTICE.push(g); return; } if (!this.bins.has(mat)) this.bins.set(mat, []); this.bins.get(mat).push(g); },
   putC(mat, g, fid, hex) { g = g.index ? g.toNonIndexed() : g; const col = new THREE.Color(hex), n = g.attributes.position.count, arr = new Uint8Array(n * 3);
     const r8 = Math.min(255, Math.max(0, Math.round(col.r * 255))), g8 = Math.min(255, Math.max(0, Math.round(col.g * 255))), b8 = Math.min(255, Math.max(0, Math.round(col.b * 255)));
@@ -493,6 +530,43 @@ const LMK = { bins: new Map(), lat: [],
       mat._rangkaMat = rm;
       return rm;
     };
+
+    /* Pre-pass 0 (Build-Time Geometry Cleaner): strip hidden internal touching caps & semantic coplanar duplicates per building fid BEFORE merging (0 per-frame cost!) */
+    {
+      const dedupItems = [];
+      for (const [mat, arr] of this.bins) {
+        const isTrans = !!mat.transparent;
+        for (let i = 0; i < arr.length; i++) {
+          const g = arr[i];
+          const fid = g.userData?.fid ?? -1;
+          if (fid >= 0 && !isTrans) {
+            dedupItems.push({ geo: g, roleRank: g.userData?._semRole ?? 3, fid, isTransparent: false });
+          }
+        }
+      }
+      if (dedupItems.length >= 2) {
+        const dSt = cleanCoplanarAndInternalFaces(dedupItems);
+        if (typeof window !== 'undefined') {
+          const acc = window.__lmkDedupStats || (window.__lmkDedupStats = { buildings: 0, internalCulled: 0, coplanarCulled: 0, trisRemoved: 0 });
+          acc.buildings += dSt.buildings;
+          acc.internalCulled += dSt.internalCulled;
+          acc.coplanarCulled += dSt.coplanarCulled;
+          acc.trisRemoved += dSt.trisRemoved;
+        }
+        if (dSt.trisRemoved > 0) {
+          for (const [mat, arr] of this.bins) {
+            let wi = 0;
+            for (let i = 0; i < arr.length; i++) {
+              const g = arr[i];
+              if (g.attributes?.position?.count >= 3) arr[wi++] = g;
+              else g.dispose();
+            }
+            arr.length = wi;
+            if (wi === 0) this.bins.delete(mat);
+          }
+        }
+      }
+    }
 
     /* Pre-pass 1: kumpulkan trunk utama per fid & statistik stack pita horizontal antar-bin (untuk deteksi cincin tertutup vs pelat atap!) */
     const fidTrunks = new Map();
@@ -708,15 +782,20 @@ const LMK = { bins: new Map(), lat: [],
       const emiSum = mat.emissive ? (mat.emissive.r + mat.emissive.g + mat.emissive.b) * (mat.emissiveIntensity ?? 1) : 0;
       const isEmissiveMat = emiSum > 0.01;
       const mKey = mat.userData?.patchKey || '';
-      const isExcludedMat = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra)/i.test(mKey) || mat === tileM || mat === roofLM || mat === monasPlazaMat;
+      const origKey = mat.userData?.origKey || '';
+      const hasCustomGroundPO = !!(mat.polygonOffset && (mat.polygonOffsetUnits < -2.5 || mat.polygonOffsetFactor < -0.5));
+      const isExcludedMat = /(Roof|Pool|Lawn|Turf|Track|Plaza|Asph|Pad|Bike|Stripe|Zebra|Mark|Zoss|Court|Apron)/i.test(origKey || mKey)
+        || hasCustomGroundPO || mat === tileM || mat === roofLM || mat === monasPlazaMat;
       const canRangka = !!mat.isMeshStandardMaterial && !mat.transparent && !isExcludedMat;
-      const baseNoMapCore = !mat.map && !mat.transparent && !mat.alphaTest && !mat.flatShading;
+      const baseNoMapCore = !sampledUVMask(mat) && !mat.transparent && !mat.alphaTest && !mat.flatShading;
       const baseNoMapOk = baseNoMapCore && !isEmissiveMat;
       const baseCommonOk = baseNoMapOk && !mat.vertexColors;
       const baseOpaqueOk = baseCommonOk && mat.side === THREE.FrontSide;
-      const canMergeSolid = mKey === 'archSolidPBR_shared' && baseOpaqueOk;
-      const canMergeSolidDS = mKey === 'archSolidPBR_shared' && baseCommonOk && mat.side === THREE.DoubleSide;
-      const canMergeGlass = mKey === 'archGlassPBR_shared' && baseOpaqueOk;
+      const solidPoMatch = !mat.polygonOffset || (Math.abs((mat.polygonOffsetFactor || 0) - 0) < 1e-3 && Math.abs((mat.polygonOffsetUnits || 0) - (-2.0)) < 1e-3);
+      const glassPoMatch = !mat.polygonOffset || (Math.abs((mat.polygonOffsetFactor || 0) - 0) < 1e-3 && Math.abs((mat.polygonOffsetUnits || 0) - 2.0) < 1e-3);
+      const canMergeSolid = mKey === 'archSolidPBR_shared' && baseOpaqueOk && solidPoMatch;
+      const canMergeSolidDS = mKey === 'archSolidPBR_shared' && baseCommonOk && mat.side === THREE.DoubleSide && solidPoMatch;
+      const canMergeGlass = mKey === 'archGlassPBR_shared' && baseOpaqueOk && glassPoMatch;
       const cacheKey = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey() : '';
       const isPlainCanonical = !mKey || cacheKey === 'uni_t_1' || cacheKey === 'uni_f_1' || cacheKey === 'uni_t_0' || cacheKey === 'uni_f_0' || cacheKey === 'uni_p_t_1' || cacheKey === 'uni_p_f_1' || cacheKey === 'uni_h_t_1' || cacheKey === 'uni_h_f_1';
       const plainCommonNoTex = mat.isMeshStandardMaterial && baseNoMapCore && !mat.polygonOffset && !mat.normalMap && !mat.roughnessMap && !mat.metalnessMap && !mat.emissiveMap && !mat.alphaMap && !mat.userData?.noMerge;
@@ -762,7 +841,7 @@ const LMK = { bins: new Map(), lat: [],
           const fid = g.userData?.fid ?? (g.attributes.aMeta ? g.attributes.aMeta.getX(0) : -1);
           _stampRkFade(g, bb, cx, cz, dx, dy, dz, fid, { w: s1, isRingBand: false, isMicro: true, isWaffle: false });
           target = detailCells;
-        } else if (isMicro) {
+        } else if (isMicro && !isExcludedMat && !mergeSet) {
           target = detailCells;
         } else if (!keepMacro && canRangka) {
           const skInfo = stackStats.get(Math.round(cx / 3) + ',' + Math.round(cz / 3));

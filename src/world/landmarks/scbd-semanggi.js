@@ -162,7 +162,7 @@ export async function initScbdSemanggi(ctx) {
     const gRing = new THREE.ExtrudeGeometry(sRing, { depth: 0.08, bevelEnabled: false, curveSegments: 24 });
     gRing.rotateX(-Math.PI * 0.5);
     gRing.translate(cx, yDeck + 0.28, cz);
-    LMK.put(matHeliLine, gRing.toNonIndexed(), fid);
+    LMK.put(matHeliLine, (gRing.index ? gRing.toNonIndexed() : gRing), fid);
     const hW = rad * 0.44, hH = rad * 0.68, bar = Math.max(0.55, rad * 0.09);
     LMK.put(matScbdWhite, box(fH, -hW * 0.44, 0, yDeck + 0.28, bar, 0.09, hH), fid);
     LMK.put(matScbdWhite, box(fH, +hW * 0.44, 0, yDeck + 0.28, bar, 0.09, hH), fid);
@@ -1047,7 +1047,7 @@ export async function initScbdSemanggi(ctx) {
     g.rotateY(fr.ry);
     g.translate(fr.cx, y0, fr.cz);
     g.computeVertexNormals();
-    return g.toNonIndexed();
+    return (g.index ? g.toNonIndexed() : g);
   };
 
   await ctx.tick0?.();
@@ -1100,7 +1100,7 @@ export async function initScbdSemanggi(ctx) {
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI;
       const gRib = new THREE.TorusGeometry(16.75, 0.16, 6, 28, Math.PI).rotateY(a).scale(1.0, 0.29, 0.79).translate(dx, H + 0.84, dz);
-      LMK.put(matAlilaBrz, gRib.toNonIndexed(), fid);
+      LMK.put(matAlilaBrz, (gRib.index ? gRib.toNonIndexed() : gRib), fid);
     }
     LMK.put(w1Champ,        new THREE.TorusGeometry(16.9, 0.34, 8, 36).rotateX(Math.PI * 0.5).scale(1.0, 1.0, 0.79).translate(dx, H + 0.88, dz), fid);
     LMK.put(matScbdCream,   cyl(dx, dz, H + 5.25, 0.55, 3.2, 2.2, 18), fid); // elliptical crown oculus lantern
@@ -1465,11 +1465,11 @@ export async function initScbdSemanggi(ctx) {
     const fAtrium = frame(mx, mz, ang);
     const gVault = new THREE.CylinderGeometry(10.5, 10.5, span * 0.52, 18, 1, false, 0, Math.PI)
       .rotateZ(Math.PI * 0.5).rotateY(fAtrium.ry).scale(1, 0.56, 1).translate(mx, 17.8, mz);
-    LMK.put(matCyanGlass, gVault.toNonIndexed(), fid);
+    LMK.put(matCyanGlass, (gVault.index ? gVault.toNonIndexed() : gVault), fid);
     for (let u = -span * 0.24; u <= span * 0.24 + 0.1; u += 6.2) {
       const [rx, rz] = fAtrium.P(u, 0);
       const gR = new THREE.TorusGeometry(10.65, 0.22, 6, 18, Math.PI).rotateY(fAtrium.ry + Math.PI * 0.5).scale(1, 0.56, 1).translate(rx, 17.8, rz);
-      LMK.put(matIdxGranite, gR.toNonIndexed(), fid);
+      LMK.put(matIdxGranite, (gR.index ? gR.toNonIndexed() : gR), fid);
     }
 
     /* Stepped Crenellated Beige Granite Entry Portal + 3D Red Globe IDX Emblem facing Jl. Sudirman NW (ref 06_idx_bursa.jpg!) */
@@ -1510,7 +1510,7 @@ export async function initScbdSemanggi(ctx) {
       gSail.translate(-3.5, 0, -0.27);
       gSail.rotateY(fAtrium.ry);
       gSail.translate(sx, 7.5, sz);
-      LMK.put(matScbdWhite, gSail.toNonIndexed(), fid);
+      LMK.put(matScbdWhite, (gSail.index ? gSail.toNonIndexed() : gSail), fid);
     }
 
     /* 2) TWIN STEPPED PRAMBANAN GRANITE & COBALT-GLASS TOWERS (Tower 1 & Tower 2, 144 m — ZERO CYLINDER SILOS!) */
@@ -2251,7 +2251,7 @@ export async function initScbdSemanggi(ctx) {
     LMK.put(matD8GoldCrown, new THREE.SphereGeometry(rCup, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.82, 1).translate(cx, H + 15.4, cz), fid);
     for (let k = 0; k < 8; k++) {
       const gR = new THREE.TorusGeometry(rCup + 0.14, 0.14, 6, 16, Math.PI).rotateY((k / 8) * Math.PI).scale(1, 0.82, 1).translate(cx, H + 15.4, cz);
-      LMK.put(matScbdSilver, gR.toNonIndexed(), fid);
+      LMK.put(matScbdSilver, (gR.index ? gR.toNonIndexed() : gR), fid);
     }
     LMK.put(spireM, cyl(cx, cz, H + 15.4 + rCup * 0.82, 9.0, 0.18, 0.04, 8), fid);
     /* TRUE 3D extruded glowing GOLD "AGI" on ALL 4 Mansard attics + "ARTHA GRAHA" on podium entrance! */

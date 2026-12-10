@@ -384,13 +384,10 @@ export class CellGeometryBuilder {
     geo.computeBoundingSphere();
 
     if (dropCpu) {
-      pA.onUpload(dropCpuOnUpload);
-      nA.onUpload(dropCpuOnUpload);
-      cA.onUpload(dropCpuOnUpload);
-      oA.onUpload(dropCpuOnUpload);
-      fA.onUpload(dropCpuOnUpload);
-      rA.onUpload(dropCpuOnUpload);
-      iA.onUpload(dropCpuOnUpload);
+      for (const attr of [pA, nA, cA, oA, fA, rA, iA]) {
+        attr._cpuDropBound = true;
+        attr.onUpload(dropCpuOnUpload);
+      }
     }
 
     const mesh = new THREE.Mesh(geo, mats[mk]);
@@ -505,14 +502,10 @@ export class CellGeometryBuilder {
     geo.computeBoundingSphere();
 
     if (dropCpu) {
-      pA.onUpload(dropCpuOnUpload);
-      nA.onUpload(dropCpuOnUpload);
-      uA.onUpload(dropCpuOnUpload);
-      eA.onUpload(dropCpuOnUpload);
-      cA.onUpload(dropCpuOnUpload);
-      tA.onUpload(dropCpuOnUpload);
-      rA.onUpload(dropCpuOnUpload);
-      iA.onUpload(dropCpuOnUpload);
+      for (const attr of [pA, nA, uA, eA, cA, tA, rA, iA]) {
+        attr._cpuDropBound = true;
+        attr.onUpload(dropCpuOnUpload);
+      }
     }
 
     const mesh = new THREE.Mesh(geo, mats.siteSurf);
@@ -548,7 +541,8 @@ export class CellGeometryBuilder {
       bCell[i * 2] = idx % cols;
       bCell[i * 2 + 1] = (rows - 1) - Math.floor(idx / cols);
     }
-    bGeo.setAttribute('aBrandCell', new THREE.InstancedBufferAttribute(bCell, 2));
+    const bCellAttr = new THREE.InstancedBufferAttribute(bCell, 2);
+    bGeo.setAttribute('aBrandCell', bCellAttr);
     const bMesh = new THREE.InstancedMesh(bGeo, brandCfg.mat, nSigns);
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
     const Pv = new THREE.Vector3(), S = new THREE.Vector3();
@@ -559,12 +553,19 @@ export class CellGeometryBuilder {
       bMesh.setMatrixAt(i, M);
     }
     bMesh.computeBoundingSphere();
+    if (opts.dropCpu !== false) {
+      bCellAttr._cpuDropBound = true;
+      bCellAttr.onUpload(dropCpuOnUpload);
+      bMesh.instanceMatrix._cpuDropBound = true;
+      bMesh.instanceMatrix.onUpload(dropCpuOnUpload);
+    }
     bMesh.castShadow = false;
     bMesh.receiveShadow = receiveShadow;
     bMesh.layers.set(layer);
     bMesh.matrixAutoUpdate = false;
     bMesh.updateMatrix();
     resScope?.trackGeometry?.(bGeo);
+    resScope?.trackCleanup?.(() => bMesh.dispose());
     grp.add(bMesh);
 
     this.brandData = null;
@@ -646,22 +647,15 @@ export class PlaceStreamer {
     this.root.visible = vis;
   }
 
-  _evictOne(camX, camZ, keepRadius) {
-    let worstKey = null;
-    let worstScore = -1;
+  _evictOne(camX, camZ, incomingDistance) {
+    // A full cache only trades up. The margin keeps neighboring cells from swapping
+    // on every tiny camera movement across their distance bisector.
+    const minDistance = incomingDistance + this.cellSize * 0.1;
+    let worstKey = null, worstDistance = minDistance, oldest = Infinity;
     for (const [k, rec] of this.active) {
       const d = Math.hypot(rec.cx - camX, rec.cz - camZ);
-      if (d < keepRadius * 0.92) continue;
-      const age = this.frameStamp - rec.lastUsed;
-      const sc = age * 25 + d;
-      if (sc > worstScore) { worstScore = sc; worstKey = k; }
-    }
-    if (!worstKey) {
-      for (const [k, rec] of this.active) {
-        const d = Math.hypot(rec.cx - camX, rec.cz - camZ);
-        if (d < 260) continue;
-        const sc = (this.frameStamp - rec.lastUsed) * 50 + d;
-        if (sc > worstScore) { worstScore = sc; worstKey = k; }
+      if (d > worstDistance || (d === worstDistance && rec.lastUsed < oldest)) {
+        worstKey = k; worstDistance = d; oldest = rec.lastUsed;
       }
     }
     if (!worstKey) return false;
@@ -769,13 +763,15 @@ export class PlaceStreamer {
   /** Called every frame from frame-loop.js tick() */
   update(camX, camZ, ppmNow, inCel, cullR = 720) {
     this.frameStamp++;
-    const show = !inCel && ppmNow > 0.46;
+    /* Hysteresis (0.42 exit / 0.50 enter) + visR >= cullR prevents visible cell pop-in inside the viewport! */
+    const show = !inCel && (this._wasShown ? (ppmNow > 0.42) : (ppmNow > 0.50));
+    this._wasShown = show;
     this.setVisible(show);
     if (!show) return;
 
     const cs = this.cellSize;
     const loadR = Math.min(Math.max(260, cullR * 0.56), 420);
-    const visR = loadR + cs * 0.55;
+    const visR = Math.max(loadR + cs * 0.75, cullR * 1.05);
 
     // 1) Update visibility & LRU stamp of active cells
     for (const rec of this.active.values()) {
@@ -825,7 +821,7 @@ export class PlaceStreamer {
 
     if (nearest) {
       while (this.active.size >= this.maxCells) {
-        if (!this._evictOne(camX, camZ, loadR)) break;
+        if (!this._evictOne(camX, camZ, bestD)) return;
       }
       const _tPs = performance.now();
       this._pumpBuild(nearest, _streamCap);

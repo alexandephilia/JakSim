@@ -230,6 +230,12 @@ export function createSignAtlasBatcher(ctx) {
   const registerArchSign = (w, h, key, drawFn, emitCol = 'vec3(1.0, 0.98, 0.92)', nightGain = 1.65, alphaTest = 0) => {
     const cv = createCanvas2D(w, h);
     drawFn(cv.getContext('2d'), w, h);
+    if (emitCol && typeof emitCol === 'object') {
+      const o = emitCol;
+      emitCol = o.emitCol || 'vec3(1.0, 0.98, 0.92)';
+      nightGain = o.nightGain ?? (Number.isFinite(o.emissiveIntensity) ? o.emissiveIntensity * 2.4 : nightGain);
+      alphaTest = o.alphaTest ?? alphaTest;
+    }
     const [gr, gg, gb] = parseSignVec3(emitCol);
     const meta = {
       key, w, h, canvas: cv, drawFn,

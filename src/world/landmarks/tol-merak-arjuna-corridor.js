@@ -125,6 +125,7 @@ export function initTolMerakArjunaCorridor(ctx) {
     blending: THREE.AdditiveBlending,
     polygonOffset: true,
     polygonOffsetFactor: -4,
+    polygonOffsetUnits: -8,
   });
   const poolP = [], poolUV = [], poolI = [];
   const haloP = [], haloUV = [], haloI = [];

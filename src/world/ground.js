@@ -481,12 +481,12 @@ const GROUND_FRAG = {
         float _lanePos = (fract(clamp(ac / lw, 0.0, nL - 1e-4)) - 0.5) * lw;
         c *= 1.0 - 0.09 * mix(0.30, 1.0 - smoothstep(0.4, 0.9, abs(abs(_lanePos) - 0.75)), detW);
         float endF = mix(smoothstep(4.0, 9.0, al), 1.0, colS) * mix(smoothstep(4.0, 9.0, Lr - al), 1.0, colE);
-        /* Screen-space coverage AA for road lane stripes: keeps dashed/solid road markings crisp
-           on zoom-out WITHOUT ever shifting or washing out the dark asphalt surface color! */
-        float aaAc = max(0.06, acFw * 0.62);
-        float stripeW = 0.08 + min(0.28, acFw * 0.24);
-        float dashFade = 1.0 - smoothstep(0.26, 0.72, dashFw);
-        float dashPat = mix(0.46, 1.0 - smoothstep(0.42 - dashFw, 0.42 + dashFw, fract(al / 9.0)), dashFade);
+        /* Symmetric band-limited road stripe & dash AA (zero one-sided fract() wrap cliffs on pan/zoom-out!) */
+        float aaAc = max(0.08, acFw * 1.05);
+        float stripeW = 0.08 + min(0.26, acFw * 0.22);
+        float dashFade = 1.0 - smoothstep(0.20, 0.56, dashFw);
+        float dashSym = abs(fract(al / 9.0) - 0.5);
+        float dashPat = mix(0.46, 1.0 - smoothstep(max(0.0, 0.23 - dashFw * 0.75), 0.23 + dashFw * 0.75, dashSym), dashFade);
         float mk = (1.0 - smoothstep(stripeW, stripeW + aaAc, abs(ac - 0.3))) * (1.0 - muteNeg) + (1.0 - smoothstep(stripeW, stripeW + aaAc, abs(ac - (wR - 0.3)))) * (1.0 - mutePos);
         if (nL > 1.5) {
           float _li = clamp(floor(ac / lw + 0.5), 1.0, nL - 1.0);
@@ -499,26 +499,30 @@ const GROUND_FRAG = {
         mk *= endF * step(1.5, cls) * (1.0 - noMark) * (1.0 - _inHarmOpen);
         float zeb = 0.0;
         if (cls > 3.5 && isBus < 0.5 && noZeb < 0.5 && noMark < 0.5 && Lr > 40.0) {
-          float zz = (noZebS < 0.5 ? step(2.5, al) * step(al, 6.5) : 0.0) + (noZebE < 0.5 ? step(Lr - 6.5, al) * step(al, Lr - 2.5) : 0.0);
+          float alFw = max(0.12, dashFw * 9.0);
+          float zzS = smoothstep(2.5 - alFw, 2.5 + alFw, al) * (1.0 - smoothstep(6.5 - alFw, 6.5 + alFw, al));
+          float zzE = smoothstep(Lr - 6.5 - alFw, Lr - 6.5 + alFw, al) * (1.0 - smoothstep(Lr - 2.5 - alFw, Lr - 2.5 + alFw, al));
+          float zz = (noZebS < 0.5 ? zzS : 0.0) + (noZebE < 0.5 ? zzE : 0.0);
           float zFw = acFw / 1.1;
-          float zPat = mix(0.50, smoothstep(0.42 - zFw * 0.5, 0.58 + zFw * 0.5, fract(ac / 1.1)), 1.0 - smoothstep(0.22, 0.58, zFw));
-          zeb = zz * zPat * step(0.6, ac) * step(ac, wR - 0.6) * (1.0 - smoothstep(0.65, 1.55, acFw));
+          float zSym = abs(fract(ac / 1.1) - 0.5);
+          float zPat = mix(0.50, 1.0 - smoothstep(max(0.0, 0.25 - zFw * 0.75), 0.25 + zFw * 0.75, zSym), 1.0 - smoothstep(0.18, 0.48, zFw));
+          float zBounds = smoothstep(0.6 - aaAc, 0.6 + aaAc, ac) * (1.0 - smoothstep(wR - 0.6 - aaAc, wR - 0.6 + aaAc, ac));
+          zeb = zz * zPat * zBounds * (1.0 - smoothstep(0.55, 1.35, acFw));
         }
         mk = max(mk, zeb * (1.0 - _inHarmOpen));
-        /* Energy-conserving sub-pixel coverage attenuation: visible far out, gently tapers only at extreme city macro (acFw > 1.8m/px) */
-        float mkCov = clamp(0.30 / max(0.30, acFw), 0.26, 1.0) * (1.0 - smoothstep(1.65, 3.20, acFw));
+        float mkCov = clamp(0.30 / max(0.30, acFw), 0.20, 1.0) * (1.0 - smoothstep(1.35, 2.80, acFw));
         c = mix(c, srgb(vec3(0.88,0.87,0.82)), clamp(mk, 0.0, 1.0) * mkCov * 0.85);
-        /* kanstin hitam-putih Jakarta: box-filter mulus ke abu rata sebelum menembus batas Nyquist -> NOL kedip zoom out!
-           Putus rapi di sudut simpang (kEnd) & nol potong tengah persimpangan (noMark), tetap nyambung mulus di split jalan lurus (colS/colE). */
+        /* kanstin hitam-putih Jakarta: symmetric band-limited box-filter (zero wrap-cliff shimmer!) */
         if (cls > 2.5 && isBus < 0.5 && noMark < 0.5) {
           float kEnd = mix(smoothstep(2.8, 7.2, al), 1.0, colS) * mix(smoothstep(2.8, 7.2, Lr - al), 1.0, colE) * (1.0 - _inHarmOpen);
           float kEdge = max((1.0 - smoothstep(0.18, 0.28, ac)) * (1.0 - muteNeg), (1.0 - smoothstep(0.18, 0.28, wR - ac)) * (1.0 - mutePos)) * kEnd;
           float kGut = max((1.0 - smoothstep(0.24, 0.62, ac)) * (1.0 - muteNeg), (1.0 - smoothstep(0.24, 0.62, wR - ac)) * (1.0 - mutePos)) * (1.0 - kEdge) * kEnd;
           float kFw = dashFw * (9.0 / 1.3);
-          float kFade = 1.0 - smoothstep(0.12, 0.42, kFw);
-          float kBlk = mix(0.5, smoothstep(0.46 - kFw, 0.54 + kFw, fract(al / 1.3)), kFade);
+          float kFade = 1.0 - smoothstep(0.10, 0.36, kFw);
+          float kSym = abs(fract(al / 1.3) - 0.5);
+          float kBlk = mix(0.5, 1.0 - smoothstep(max(0.0, 0.25 - kFw * 0.75), 0.25 + kFw * 0.75, kSym), kFade);
           vec3 kCol = mix(srgb(vec3(0.14, 0.14, 0.15)), srgb(vec3(0.84, 0.83, 0.80)), kBlk);
-          c = mix(c, kCol, kEdge * (1.0 - smoothstep(0.25, 0.72, acFw)) * 0.85);
+          c = mix(c, kCol, kEdge * (1.0 - smoothstep(0.22, 0.65, acFw)) * 0.85);
           c *= 1.0 - 0.22 * kGut * mix(0.48, 1.0, detR);
         }
         isRoadF = 1.0;
@@ -722,9 +726,10 @@ function groundMat(kind, extra = {}) {
         localRain         = rainAt(vWPos.xz);
         _rainWet          = wetAt(vWPos.xz) * wetMask;
       }
-      float wet         = clamp(max(_rainWet, _pRim * 0.56 + _pCore * 0.88), 0.0, 1.0);
-      /* Rumput/hutan tidak membentuk cermin genangan plastik; hanya tanah gundul & perkerasan aspal/plaza yang menampung genangan! */
-      float _puddleSheet = clamp(max(_pCore, _rainWet * puddle * mix(0.88, 0.56, 1.0 - isRoadF)), 0.0, 1.0) * (1.0 - isOrg * 0.88) * (1.0 - uCel);
+      float _openAirG = smoothstep(-1.4, -0.4, vWPos.y);
+      float wet         = clamp(max(_rainWet, _pRim * 0.56 + _pCore * 0.88), 0.0, 1.0) * _openAirG;
+      /* Rumput/hutan & kolong underpass tidak membentuk cermin genangan hujan! */
+      float _puddleSheet = clamp(max(_pCore, _rainWet * puddle * mix(0.88, 0.56, 1.0 - isRoadF)), 0.0, 1.0) * (1.0 - isOrg * 0.88) * (1.0 - uCel) * _openAirG;
       c *= mix(1.0, mix(0.52, 0.70, isOrg), clamp(wet * 0.88 + _puddleSheet * 0.20, 0.0, 0.94));
       ${CEL_GROUND_SURFACE_GLSL}`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -777,14 +782,18 @@ function groundMat(kind, extra = {}) {
       }
       float _duskLampW = max(uNight, _ovG * smoothstep(15.8, 17.8, uHour) * 0.42);
       if ((wet + _puddleSheet) * _duskLampW > 0.01) {
+        /* Physically-aligned camera-axis wet-road PJU specular streaks (zero fake cyberpunk neon grid; 3-tap fast path on MOBILE_SHADER!) */
         vec2 cb = normalize(uCamBack.xz + vec2(1e-5)); float rs = 0.0;
-        for (int i = 0; i < 6; i++) { float d = 2.8 + float(i) * 2.8; float l = textureLod(uLampTex, mapUV(vWPos - vec3(cb.x, 0.0, cb.y) * d), 0.0).r; rs += l * l * (1.0 - float(i) / 6.0); }
-        vec2 _nCell = floor(vWPos.xz / 14.0);
-        float _nH = hash12(_nCell + 17.3);
-        vec3 _neonC = _nH < 0.28 ? vec3(0.16, 0.85, 1.0) : _nH < 0.56 ? vec3(1.0, 0.26, 0.44) : _nH < 0.80 ? vec3(1.0, 0.70, 0.22) : vec3(0.20, 0.92, 0.62);
-        float _nStreak = smoothstep(0.32, 0.86, sin(dot(vWPos.xz, vec2(cb.y, -cb.x)) * 0.55 + _nH * 6.28)) * smoothstep(0.12, 0.60, textureLod(uLampTex, muv, 2.0).r);
-        float _nwK = max(wet * mix(0.28, 0.95, puddle), _puddleSheet * 1.10) * (1.0 - isOrg * 0.80);
-        reflectedLight.indirectSpecular += (vec3(1.0, 0.74, 0.40) * rs * 0.52 + _neonC * _nStreak * 0.34 * isRoadF) * _nwK * _duskLampW;
+        #ifdef MOBILE_SHADER
+          for (int i = 0; i < 3; i++) { float d = 3.5 + float(i) * 4.5; float l = textureLod(uLampTex, mapUV(vWPos - vec3(cb.x, 0.0, cb.y) * d), 0.0).r; rs += l * l * (1.0 - float(i) / 3.2); }
+          rs *= 1.6;
+        #else
+          for (int i = 0; i < 6; i++) { float d = 2.6 + float(i) * 2.6; float l = textureLod(uLampTex, mapUV(vWPos - vec3(cb.x, 0.0, cb.y) * d), 0.0).r; rs += l * l * (1.0 - float(i) / 6.0); }
+        #endif
+        float _gTierR = vRoad.x >= 10.5 ? 0.0 : 0.5;
+        vec3 _streakCol = _gTierR < 0.25 ? vec3(0.90, 0.94, 1.00) : vec3(1.00, 0.76, 0.44);
+        float _nwK = max(wet * mix(0.28, 0.92, puddle), _puddleSheet * 1.05) * (1.0 - isOrg * 0.80);
+        reflectedLight.indirectSpecular += _streakCol * rs * 0.48 * _nwK * _duskLampW;
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       float bfade = 1.0 - smoothstep(0.03, 0.22, max(fwidth(vWPos.x), fwidth(vWPos.z)));
@@ -807,19 +816,19 @@ function groundMat(kind, extra = {}) {
         normal = normalize(normal + (viewMatrix * vec4((_pRip + _drpX) * bfade, 0.0, (-_pRip * 0.8 + _drpZ) * bfade, 0.0)).xyz);
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      // [MALAM STAGED PJU] Genangan cahaya PJU di aspal & trotoar tersinkron sirkit feeder + pemanasan lampu sodium (scrub-safe via uHour)!
-      if (uNight > 0.005 || uHour > 17.4 || uHour < 6.5) {
+      // [MALAM & BADAI STAGED PJU] Genangan cahaya PJU terkalibrasi (tidak meledakkan trotoar putih ke bloom oranye!)
+      if (uNight > 0.005 || uHour > 17.4 || uHour < 6.5 || uOvercast > 0.55) {
         float _gTier = vRoad.x >= 10.5 ? 0.0 : (vRoad.x >= 5.5 || isRoadF > 0.5 ? 0.5 : 1.0);
         vec2 _pjuG = pjuCircuitState(vWPos.xz, uHour, _gTier);
         if (_pjuG.x > 0.005) {
           float lamp = texture2D(uLampTex, muv).r, lampW = texture2D(uLampTex, muv, 4.0).r;
           vec3 _cTol  = vec3(0.95, 0.94, 0.90);
-          vec3 _cArt  = mix(vec3(1.0, 0.34, 0.08), vec3(1.0, 0.72, 0.38), _pjuG.y);
+          vec3 _cArt  = mix(vec3(1.0, 0.34, 0.08), vec3(1.0, 0.74, 0.40), _pjuG.y);
           vec3 _cKamp = vec3(1.0, 0.74, 0.40);
           vec3 lcol = _gTier < 0.25 ? _cTol : (_gTier < 0.75 ? _cArt : _cKamp);
-          float poolCore = smoothstep(0.18, 0.85, lamp) * lamp;
-          float lampUse = mix(poolCore * 3.3 + lampW * 0.95, floor(clamp(lamp * 1.25, 0.0, 1.0) * 3.0) / 3.0 * 2.1 + step(0.22, lampW) * 0.55, uCel);
-          totalEmissiveRadiance += lcol * _pjuG.x * (diffuseColor.rgb * lampK * lampUse * (1.0 + wet * 0.48) + poolCore * (0.07 + wet * 0.18) * isRoadF);
+          float poolCore = smoothstep(0.14, 0.85, lamp) * lamp;
+          float lampUse = mix(poolCore * 1.55 + lampW * 0.52, floor(clamp(lamp * 1.25, 0.0, 1.0) * 3.0) / 3.0 * 1.35 + step(0.22, lampW) * 0.42, uCel);
+          totalEmissiveRadiance += lcol * _pjuG.x * (diffuseColor.rgb * lampK * lampUse * (1.0 + wet * 0.32) + poolCore * (0.05 + wet * 0.14) * isRoadF);
         }
       }`);
   });

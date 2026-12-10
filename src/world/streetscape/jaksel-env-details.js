@@ -147,7 +147,7 @@ export function initJakselEnvDetails(ctx) {
       gShell.rotateY(sf.ry);
       gShell.scale(1, 0.34, 1);
       gShell.translate(scx, 16.5, scz);
-      LMK.put(isDukuhAtas ? matLrtBronze : matLrtWhite, gShell.toNonIndexed(), fid);
+      LMK.put(isDukuhAtas ? matLrtBronze : matLrtWhite, (gShell.index ? gShell.toNonIndexed() : gShell), fid);
       if (isDukuhAtas) {
         /* 100% OPEN-BAY PORTAL FRAMES di ujung barat & timur Stasiun LRT Dukuh Atas BNI (lintel >= 16.1 m, tiang di luar trackClearHalf -> NOL kereta tabrak dinding!) */
         for (const [uEnd, dP] of [[-L * 0.49, 5.2], [+L * 0.49, 4.2]]) {
@@ -353,7 +353,7 @@ export function initJakselEnvDetails(ctx) {
       gRib.rotateX(tilt);
       gRib.scale(1, 1.18, 1);
       gRib.translate(rx, yDeck + 0.1, rz);
-      LMK.put(matPhinisiOrg, gRib.toNonIndexed(), fidP);
+      LMK.put(matPhinisiOrg, (gRib.index ? gRib.toNonIndexed() : gRib), fidP);
     }
     /* Pita cahaya hangat malam menyusuri rusuk Phinisi & tepi dek */
     for (const sd of [-1, 1]) {

@@ -563,13 +563,14 @@ export class TrafficInterpPool {
     this.busRow = new Int16Array(this.cap);
     this.contRow = new Int16Array(this.cap);
     this.fleetRow = new Int16Array(this.cap);
-    this.flags = new Uint8Array(this.cap); // bit0=beam, bit1=spray, bit2=trail, bit3=hasRearLivery
+    this.flags = new Uint8Array(this.cap); // bit0=headBeam, bit1=spray, bit2=trail, bit3=tailBeam, bit4=highBeam, bit5=underpass
     this.hId = new Float32Array(this.cap);
     this.hMode = new Float32Array(this.cap);
     this.tMode = new Float32Array(this.cap);
     this.kelvin = new Float32Array(this.cap);
     this.emFlag = new Float32Array(this.cap);
     this.turnSig = new Float32Array(this.cap);
+    this.headLen = new Float32Array(this.cap);
   }
 
   reset() {

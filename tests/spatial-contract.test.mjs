@@ -76,3 +76,34 @@ test('Mutation proof: impossible escalator slope, insufficient floor clearance &
   assert.ok(res.errors.some(e => e.code === 'EXCESSIVE_CIRC_SLOPE'));
   assert.ok(res.errors.some(e => e.code === 'UNSUPPORTED_ATTACHMENT'));
 });
+
+const rect = (x,z,w,d) => [[x,z],[x+w,z],[x+w,z+d],[x,z+d]];
+const level = (id, elevation, outerRing, voids = [], wingId) => ({ id, elevation, slabThickness: 0.4, outerRing, voids, wingId });
+const codes = spec => validateComplexContract(spec).errors.map(e => e.code);
+
+test('Slab intersection properties survive changes of orientation, origin and winding', () => {
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI/12, c = Math.cos(a), s = Math.sin(a);
+    const place = ring => (i%2 ? ring.toReversed() : ring).map(([x,z]) => [170*i+x*c-z*s, -90*i+x*s+z*c]);
+    const slab = place(rect(0,0,20,20)), hole = place(rect(2,2,16,16));
+    const air = [{id:'court', ring:hole}];
+    const caps = r => codes({levels:[level('upper',4,r)],openAirVoids:air});
+    assert.ok(caps(place(rect(0,0,3,20))).includes('CAPPED_OPEN_AIR_VOID'), `positive-area strip, ${i}`);
+    assert.deepEqual(caps(place(rect(0,0,2,20))), [], `edge contact only, ${i}`);
+    assert.deepEqual(codes({levels:[level('A',0,slab,[hole]),level('B',1,place(rect(4,4,12,12)))]}), [], `in courtyard, ${i}`);
+    assert.ok(codes({levels:[level('A',0,slab,[],'west'),level('B',1,place(rect(40,0,20,20)),[],'east'),level('C',2,slab,[],'west')]}).includes('INSUFFICIENT_FLOOR_CLEARANCE'), `nonadjacent levels, ${i}`);
+    assert.ok(codes({levels:[level('floor',0,slab,[place(rect(-1,2,8,8))])]}).includes('VOID_OUTSIDE_SLAB'), `straddling void, ${i}`);
+    const concave = [[0,0],[12,0],[12,12],[9,12],[9,3],[3,3],[3,12],[0,12]];
+    const u = [[1,1],[11,1],[11,11],[10,11],[10,2],[2,2],[2,11],[1,11]];
+    assert.deepEqual(codes({levels:[level('floor',4,place(concave),[place(u)])],openAirVoids:[{id:'U',ring:place(u)}]}), [], `nested concave rings, ${i}`);
+  }
+});
+
+test('Non-finite coordinates cannot pass or crash floor and bridge validation', () => {
+  for (const bad of [NaN, Infinity, -Infinity]) {
+    const spec = makeValidMallSpec(); spec.bridges[0].startPoint[1] = bad;
+    assert.ok(codes(spec).includes('BRIDGE_INVALID_ENDPOINTS'));
+    spec.levels[0].outerRing = [[0,0], [5,0], [bad,4]];
+    assert.ok(codes(spec).includes('INVALID_FLOOR_RING'));
+  }
+});

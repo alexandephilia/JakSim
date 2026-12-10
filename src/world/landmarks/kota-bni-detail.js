@@ -669,7 +669,7 @@ export function buildKotaBniAuxiliaryBuildings({ addDet, LMK, LK, M, L3D, roadId
     const domeMain = new THREE.SphereGeometry(6.35, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.62);
     domeMain.scale(1.0, 1.16, 1.0);
     domeMain.translate(rb.cx, H + 2.55, rb.cz);
-    LMK.put(M.pureWhite, domeMain.toNonIndexed(), fid);
+    LMK.put(M.pureWhite, (domeMain.index ? domeMain.toNonIndexed() : domeMain), fid);
     // Gold/brass pinnacle spire finial
     LMK.put(M.goldBrass, cyl(rb.cx, rb.cz, H + 9.75, 2.45, 0.14, 0.04, 8), fid);
     LMK.put(M.goldBrass, new THREE.SphereGeometry(0.32, 8, 6).translate(rb.cx, H + 10.6, rb.cz), fid);
@@ -681,7 +681,7 @@ export function buildKotaBniAuxiliaryBuildings({ addDet, LMK, LK, M, L3D, roadId
       const td = new THREE.SphereGeometry(2.02, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58);
       td.scale(1.0, 1.15, 1.0);
       td.translate(tx, H + 1.35, tz);
-      LMK.put(M.pureWhite, td.toNonIndexed(), fid);
+      LMK.put(M.pureWhite, (td.index ? td.toNonIndexed() : td), fid);
       LMK.put(M.goldBrass, cyl(tx, tz, H + 3.55, 0.95, 0.06, 0.02, 6), fid);
     }
 
@@ -694,7 +694,7 @@ export function buildKotaBniAuxiliaryBuildings({ addDet, LMK, LK, M, L3D, roadId
     const minDome = new THREE.SphereGeometry(1.68, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
     minDome.scale(1.0, 1.25, 1.0);
     minDome.translate(mx, 20.3, mz);
-    LMK.put(M.pureWhite, minDome.toNonIndexed(), fid);
+    LMK.put(M.pureWhite, (minDome.index ? minDome.toNonIndexed() : minDome), fid);
     LMK.put(M.goldBrass, cyl(mx, mz, 22.3, 1.45, 0.08, 0.02, 6), fid);
 
     // 5) Elevated Monumental North Entry Staircase + Pointed-Arch Portico + 3D `MASJID AL-I'TISHAM` Signage!

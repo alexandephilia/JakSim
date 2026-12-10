@@ -31,11 +31,43 @@ function pointOnFloorSlab(x, z, level, boundaryTol = 0.5) {
   return true;
 }
 
-function ringCentroid2D(ring) {
-  let sx = 0, sz = 0;
-  for (let i = 0; i < ring.length; i++) { sx += ring[i][0]; sz += ring[i][1]; }
-  return [sx / ring.length, sz / ring.length];
+function validRing(ring, minArea) {
+  return Array.isArray(ring) && ring.length >= 3 && ring.every(p =>
+    Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) && Math.abs(ringSignedArea(ring)) >= minArea;
 }
+
+// Polygon boundaries partition the plane into cells. Between consecutive vertex or
+// crossing X values their Z ordering cannot change, so one interior sample per cell
+// suffices. Edge-only contact has no interior. Rings may be concave or reversed.
+function hasAreaWitness(rings, predicate) {
+  const eps = 1e-8;
+  const edges = [], xs = [];
+  for (const ring of rings) for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    xs.push(a[0]);
+    if (a[0] !== b[0]) edges.push({a,b,dx:b[0]-a[0],dz:b[1]-a[1]});
+  }
+  for (let i = 0; i < edges.length; i++) for (let j = 0; j < i; j++) {
+    const p = edges[i], q = edges[j];
+    const det = p.dx*q.dz-p.dz*q.dx;
+    if (det === 0) continue;
+    const x = q.a[0]-p.a[0], z = q.a[1]-p.a[1];
+    const t = (x*q.dz-z*q.dx)/det, u = (x*p.dz-z*p.dx)/det;
+    if (t > 0 && t < 1 && u > 0 && u < 1) xs.push(p.a[0]+t*p.dx);
+  }
+  xs.sort((a,b) => a-b);
+  for (let i = 1; i < xs.length; i++) {
+    if (xs[i]-xs[i-1] <= eps) continue;
+    const x = (xs[i]+xs[i-1])/2, zs = [];
+    for (const {a,b,dx,dz} of edges) if ((a[0] < x) !== (b[0] < x)) zs.push(a[1]+(x-a[0])/dx*dz);
+    zs.sort((a,b) => a-b);
+    for (let j = 1; j < zs.length; j++) if (zs[j]-zs[j-1] > eps && predicate(x,(zs[j]+zs[j-1])/2)) return true;
+  }
+  return false;
+}
+
+const ringsOf = level => [level.outerRing, ...(level.voids || [])];
+const onSolid = (x,z,level) => pointInRing(x,z,level.outerRing) && !(level.voids || []).some(v => pointInRing(x,z,v));
 
 /**
  * Validate a multi-level complex specification.
@@ -50,6 +82,7 @@ export function validateComplexContract(spec) {
 
   const levels = Array.isArray(spec.levels) ? spec.levels : [];
   const levelMap = new Map();
+  const validFloors = new Set();
 
   // 1. Validate levels & floor slabs
   for (const lvl of levels) {
@@ -65,33 +98,37 @@ export function validateComplexContract(spec) {
     if (!Number.isFinite(lvl.slabThickness) || lvl.slabThickness < 0.15) {
       errors.push({ code: 'INVALID_SLAB_THICKNESS', entityId: lvl.id, message: `Level '${lvl.id}' slabThickness must be >= 0.15m` });
     }
-    if (!Array.isArray(lvl.outerRing) || lvl.outerRing.length < 3 || Math.abs(ringSignedArea(lvl.outerRing)) < 4.0) {
+    if (!validRing(lvl.outerRing, 4.0)) {
       errors.push({ code: 'INVALID_FLOOR_RING', entityId: lvl.id, message: `Level '${lvl.id}' outerRing must be a valid polygon with area >= 4m^2` });
       continue;
     }
-    if (Array.isArray(lvl.voids)) {
+    validFloors.add(lvl);
+    if (lvl.voids != null && !Array.isArray(lvl.voids)) {
+      errors.push({ code: 'INVALID_VOID_RING', entityId: lvl.id, message: 'Level voids must be an array of rings' });
+      validFloors.delete(lvl);
+    } else if (Array.isArray(lvl.voids)) {
       for (let vi = 0; vi < lvl.voids.length; vi++) {
         const vr = lvl.voids[vi];
-        if (!Array.isArray(vr) || vr.length < 3 || Math.abs(ringSignedArea(vr)) < 1.0) {
+        if (!validRing(vr, 1.0)) {
           errors.push({ code: 'INVALID_VOID_RING', entityId: lvl.id, message: `Level '${lvl.id}' void #${vi} is degenerate` });
+          validFloors.delete(lvl);
           continue;
         }
-        const [vcx, vcz] = ringCentroid2D(vr);
-        if (!pointInRing(vcx, vcz, lvl.outerRing)) {
-          errors.push({ code: 'VOID_OUTSIDE_SLAB', entityId: lvl.id, message: `Level '${lvl.id}' void #${vi} centroid lies outside outerRing` });
+        if (hasAreaWitness([vr, lvl.outerRing], (x,z) => pointInRing(x,z,vr) && !pointInRing(x,z,lvl.outerRing))) {
+          errors.push({ code: 'VOID_OUTSIDE_SLAB', entityId: lvl.id, message: `Level '${lvl.id}' void #${vi} extends outside outerRing` });
         }
       }
     }
   }
 
   // Check clear height between overlapping stacked levels
-  const sortedLevels = [...levelMap.values()].filter(l => Number.isFinite(l.elevation)).sort((a, b) => a.elevation - b.elevation);
-  for (let i = 1; i < sortedLevels.length; i++) {
-    const below = sortedLevels[i - 1];
+  const sortedLevels = [...validFloors].filter(l => Number.isFinite(l.elevation)).sort((a, b) => a.elevation - b.elevation);
+  for (let i = 1; i < sortedLevels.length; i++) for (let j = i-1; j >= 0; j--) {
+    const below = sortedLevels[j];
     const above = sortedLevels[i];
-    if (above.wingId && below.wingId && above.wingId !== below.wingId) continue;
     const clearH = above.elevation - above.slabThickness - below.elevation;
-    if (clearH < 2.2) {
+    if (clearH >= 2.2) break;
+    if (hasAreaWitness([...ringsOf(below), ...ringsOf(above)], (x,z) => onSolid(x,z,below) && onSolid(x,z,above))) {
       errors.push({
         code: 'INSUFFICIENT_FLOOR_CLEARANCE',
         entityId: `${below.id}->${above.id}`,
@@ -103,14 +140,13 @@ export function validateComplexContract(spec) {
   // 2. Validate open-air courtyards / atrium voids are never capped by solid slabs above
   const openAirVoids = Array.isArray(spec.openAirVoids) ? spec.openAirVoids : [];
   for (const v of openAirVoids) {
-    if (!Array.isArray(v.ring) || v.ring.length < 3) {
-      errors.push({ code: 'INVALID_OPEN_VOID', entityId: v.id || 'void', message: `Open-air void '${v.id}' has invalid ring` });
+    if (!validRing(v?.ring, 1e-10)) {
+      errors.push({ code: 'INVALID_OPEN_VOID', entityId: v?.id || 'void', message: `Open-air void '${v?.id}' has invalid ring` });
       continue;
     }
-    const [cx, cz] = ringCentroid2D(v.ring);
-    for (const lvl of levelMap.values()) {
+    for (const lvl of validFloors) {
       if (lvl.elevation <= (v.minY ?? 0) + 0.1 || lvl.elevation > (v.maxY ?? Infinity)) continue;
-      if (pointOnFloorSlab(cx, cz, lvl, 0.0)) {
+      if (hasAreaWitness([v.ring, ...ringsOf(lvl)], (x,z) => pointInRing(x,z,v.ring) && onSolid(x,z,lvl))) {
         errors.push({
           code: 'CAPPED_OPEN_AIR_VOID',
           entityId: `${v.id}@${lvl.id}`,
@@ -129,7 +165,8 @@ export function validateComplexContract(spec) {
       errors.push({ code: 'BRIDGE_MISSING_HOST_LEVEL', entityId: br.id || 'bridge', message: `Bridge '${br.id}' references missing start/end level` });
       continue;
     }
-    if (!Array.isArray(br.startPoint) || !Array.isArray(br.endPoint) || br.startPoint.length < 3 || br.endPoint.length < 3) {
+    if (!validFloors.has(sLvl) || !validFloors.has(eLvl)) continue;
+    if (![br.startPoint, br.endPoint].every(p => Array.isArray(p) && [p[0], p[1], p[2]].every(Number.isFinite))) {
       errors.push({ code: 'BRIDGE_INVALID_ENDPOINTS', entityId: br.id, message: `Bridge '${br.id}' requires 3D startPoint and endPoint` });
       continue;
     }

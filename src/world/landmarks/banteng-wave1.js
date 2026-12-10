@@ -178,12 +178,12 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
         LMK.put(lbWhite, box(fTr, 0, 0, 0.23, FL + 1.5, 0.08, FW + 1.5), fid);
         LMK.put(lbTurf, box(fTr, 0, 0, 0.28, FL, 0.08, FW), fid);
         const pL = FL - 3.6, pW = FW - 3.2;
-        for (const sv of [-pW / 2, pW / 2]) LMK.put(lbWhite, box(fTr, 0, sv, 0.36, pL, 0.05, 0.28), fid);
-        for (const su of [-pL / 2, 0, pL / 2]) LMK.put(lbWhite, box(fTr, su, 0, 0.36, 0.28, 0.05, pW), fid);
-        LMK.put(lbWhite, new THREE.TorusGeometry(Math.min(5.2, pW * 0.18), 0.14, 4, 24).rotateX(Math.PI / 2).translate(tx, 0.38, tz), fid);
+        for (const sv of [-pW / 2, pW / 2]) LMK.put(lbWhite, box(fTr, 0, sv, 0.368, pL, 0.05, 0.28), fid);
+        for (const su of [-pL / 2, 0, pL / 2]) LMK.put(lbWhite, box(fTr, su, 0, 0.368, 0.28, 0.05, pW), fid);
+        LMK.put(lbWhite, new THREE.TorusGeometry(Math.min(5.2, pW * 0.18), 0.14, 4, 24).rotateX(Math.PI / 2).translate(tx, 0.388, tz), fid);
         for (const su of [-1, 1]) {
-          LMK.put(lbWhite, box(fTr, su * (pL / 2 - 6.5), 0, 0.36, 0.26, 0.05, Math.min(15, pW * 0.52)), fid);
-          for (const sv of [-Math.min(7.5, pW * 0.26), Math.min(7.5, pW * 0.26)]) LMK.put(lbWhite, box(fTr, su * (pL / 2 - 3.25), sv, 0.36, 6.5, 0.05, 0.26), fid);
+          LMK.put(lbWhite, box(fTr, su * (pL / 2 - 6.5), 0, 0.368, 0.26, 0.05, Math.min(15, pW * 0.52)), fid);
+          for (const sv of [-Math.min(7.5, pW * 0.26), Math.min(7.5, pW * 0.26)]) LMK.put(lbWhite, box(fTr, su * (pL / 2 - 3.25), sv, 0.368, 6.5, 0.05, 0.26), fid);
           for (const sv of [-3.2, 3.2]) LMK.put(lbWhite, cyl(...fTr.P(su * (pL / 2 + 0.1), sv), 0.36, 2.5, 0.10, 0.10, 6), fid);
           LMK.put(lbWhite, box(fTr, su * (pL / 2 + 0.1), 0, 2.82, 0.18, 0.18, 6.6), fid);
         }
@@ -285,8 +285,9 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
     /* Parameterized shared shader programs: collapses 14 archGlassPBR -> 1 & 75 archSolidPBR -> 1! */
     const archGlassPBR = (mat, _key, opts = {}) => {
       mat.userData.hasArchPBR = true;
-      /* Positive slope push-back keeps recessed glass cleanly behind all 3D mullions/bands/pilasters even at grazing isometric angles */
-      mat.polygonOffset = true; mat.polygonOffsetFactor = 0.55; mat.polygonOffsetUnits = 4.0;
+      mat.userData.origKey = _key || mat.userData.origKey || '';
+      /* Slope-free recessed glass depth offset (factor=0, units=+2.0 -> zero 1-4m zoom-out depth blowup, cleanly merges into _archGlassMergedBase!) */
+      mat.polygonOffset = true; mat.polygonOffsetFactor = 0; mat.polygonOffsetUnits = 2.0;
       mat.userData.uni = Object.assign(mat.userData.uni || {}, {
         uGlassP: { value: new THREE.Vector4(opts.floorH || 3.6, opts.bayW || 2.4, opts.envBoost || 1.35, opts.nightLit ?? 0.95) },
         uGlassTint: { value: opts.warmTint ? new THREE.Vector3(1.18, 0.88, 0.42) : new THREE.Vector3(1.05, 0.84, 0.56) },
@@ -354,30 +355,37 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
             float _fresAG = 0.12 + 0.88 * pow(1.0 - _ndvAG, 3.0);
             float _skyVisAG = mix(0.42 + 0.58 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 56.0, vWPos.y));
             float _zoomAG = mix(0.74, 1.0, smoothstep(0.35, 1.05, uZoom));
-            float _skyOccAG = skyOccAt(vWPos.xz);
+            float _skyOccAG = mix(1.0, 0.36, clamp((uRainOn < 0.005 && uOvercast < 0.02) ? 0.0 : max(sampleWeatherLUT(vWPos.xz).a, uOvercast * 0.90), 0.0, 1.0));
             float _boostAG = (1.0 - _gFrame) * (0.44 + uGlassP.z * _fresAG) * _skyVisAG * _zoomAG * _skyOccAG * (1.0 - uCel * 0.72);
             radiance *= clamp(1.0 + _boostAG, 1.0, 2.20); }
           #endif`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
           { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-            vec3 _H = normalize(_V + _Lv);
-            float _ndH = max(dot(_N, _H), 0.0), _ndV = clamp(dot(_N, _V), 0.0, 1.0);
-            float _fresS = pow(1.0 - _ndV, 2.6);
-            float _sunFace = smoothstep(0.02, 0.48, dot(_N, _Lv));
+            float _ndV = clamp(dot(_N, _V), 0.0, 1.0), _1vG = 1.0 - _ndV;
+            float _fresS = _1vG * _1vG * sqrt(_1vG);
             float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
-            float _litS = smoothstep(0.015, 0.18, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _sunTrans;
+            float _litS = smoothstep(0.015, 0.18, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _stylSh * _sunTrans;
             float _zoomS = smoothstep(0.42, 1.25, uZoom);
-            float _svAG = clamp(dot(dFdx(_N), dFdx(_N)) + dot(dFdy(_N), dFdy(_N)), 0.0, 0.5);
-            float _vdAG = 1.0 / (1.0 + _svAG * 8.0);
-            float _exp0 = mix(18.0, 82.0, _zoomS), _effE = _exp0 / (1.0 + _exp0 * _svAG * 2.5), _spGain = (_effE + 2.0) / (_exp0 + 2.0);
-            vec3 _glintC = mix(uSunCol * 1.68, uSunCol * 1.25 + uSkyHorCol * 0.14, uMoonK);
-            float _sp = (pow(_ndH, _effE) * _spGain * (0.24 + 1.28 * _zoomS) + pow(_ndH, 14.0) * 0.30 * (0.56 + 0.44 * _zoomS)) * (1.0 - _gFrame);
-            reflectedLight.directSpecular += _glintC * (_sp + _fresS * _sunFace * 0.52 * (0.56 + 0.44 * _zoomS) * _vdAG * (1.0 - _gFrame)) * _litS * (1.0 - uCel * 0.65);
-            float _ovAG = overcastAt(vWPos.xz);
-            vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, 0.36) * skyOccAt(vWPos.xz) * (1.0 - _ovAG * 0.48);
+            if (_litS > 0.01) {
+              vec3 _H = normalize(_V + _Lv);
+              float _ndH = max(dot(_N, _H), 0.0);
+              float _sunFace = smoothstep(0.02, 0.48, dot(_N, _Lv));
+              vec3 _dNGx = dFdx(_N), _dNGy = dFdy(_N);
+              float _svAG = clamp(dot(_dNGx, _dNGx) + dot(_dNGy, _dNGy), 0.0, 0.5);
+              float _vdAG = 1.0 / (1.0 + _svAG * 8.0);
+              float _exp0 = mix(18.0, 82.0, _zoomS), _effE = _exp0 / (1.0 + _exp0 * _svAG * 2.5), _spGain = (_effE + 2.0) / (_exp0 + 2.0);
+              vec3 _glintC = mix(uSunCol * 1.68, uSunCol * 1.25 + uSkyHorCol * 0.14, uMoonK);
+              float _sp = (pow(_ndH, _effE) * _spGain * (0.24 + 1.28 * _zoomS) + pow(_ndH, 14.0) * 0.30 * (0.56 + 0.44 * _zoomS)) * (1.0 - _gFrame);
+              reflectedLight.directSpecular += _glintC * (_sp + _fresS * _sunFace * 0.52 * (0.56 + 0.44 * _zoomS) * _vdAG * (1.0 - _gFrame)) * _litS * (1.0 - uCel * 0.65);
+            }
+            float _ovAG = (uRainOn < 0.005 && uOvercast < 0.02) ? 0.0 : max(sampleWeatherLUT(vWPos.xz).a, uOvercast * 0.90);
+            /* Ortho-accurate Sky-Ramp Glass synced 1:1 with toolkit.js _archGlassMergedBase */
+            vec3 _viewDirAG = isOrthographic ? uCamBack : normalize(cameraPosition - vWPos);
+            float _skyRampAG = clamp(reflect(-_viewDirAG, _aWN).y * 0.5 + 0.35, 0.0, 1.0);
+            vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, _skyRampAG) * mix(1.0, 0.36, clamp(_ovAG, 0.0, 1.0)) * (1.0 - _ovAG * 0.48);
             reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.12 + 0.08 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          if (uGlassP.w > 0.01) {
+          if (uGlassP.w > 0.01 && (uNight > 0.01 || _paneFade > 0.02)) {
             /* TRUE 3D INTERIOR PARALLAX MAPPING v2 + STAGED 24-HOUR ROOM/FLOOR SCHEDULE FOR ALL BESPOKE LANDMARKS! */
             vec3 _aWN2 = normalize(vArchWN);
             vec3 _aT = normalize(abs(_aWN2.y) > 0.85 ? vec3(1.0, 0.0, 0.0) : vec3(-_aWN2.z, 0.0, _aWN2.x));
@@ -417,7 +425,14 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
     };
     const archSolidPBR = (mat, _key, opts = {}) => {
       mat.userData.hasArchPBR = true;
-      mat.polygonOffset = true; mat.polygonOffsetFactor = 0; mat.polygonOffsetUnits = -2.0;
+      mat.userData.origKey = _key || mat.userData.origKey || '';
+      /* Preserve explicit caller polygonOffset (road markings, bike lanes, ZOSS, courts, aprons) instead of flattening to -2.0! */
+      if (!mat.polygonOffset) {
+        mat.polygonOffset = true; mat.polygonOffsetFactor = 0; mat.polygonOffsetUnits = -2.0;
+      } else if (!mat.polygonOffsetUnits && mat.polygonOffsetFactor) {
+        /* Horizontal surfaces viewed top-down have slope m≈0 -> derive non-zero units from factor so bias never collapses to 0! */
+        mat.polygonOffsetUnits = mat.polygonOffsetFactor * 2.5;
+      }
       mat.userData.uni = Object.assign(mat.userData.uni || {}, {
         uArchP: { value: new THREE.Vector4(opts.scale || 0.36, opts.wetK ?? 0.24, mat.roughness ?? 0.62, opts.floodK ?? 0.85) },
       });
@@ -435,52 +450,68 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
         sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
           vec3 _asWN = dot(vAsWN, vAsWN) > 1e-8 ? normalize(vAsWN) : vec3(0.0, 1.0, 0.0);
           float _asRoof = smoothstep(0.65, 0.88, abs(_asWN.y));
-          /* Continuous uniform-flow fwidth detail fade & continuous world-space UVs (zero 2x2 quad mip-spike at polygon corners!) */
+          /* Synced 1:1 with toolkit.js _archSolidMergedBase: _asDet-gated single uWallPBR fetch + sampleWeatherLUT! */
           float _asFw = max(fwidth(vWPos.x), max(fwidth(vWPos.y), fwidth(vWPos.z)));
           float _asDet = 1.0 - smoothstep(0.12, 0.42, _asFw);
-          vec4 _asPW = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * uArchP.x);
-          vec4 _asPR = texture2D(uWallPBR, vWPos.xz * uArchP.x);
-          vec4 _asP = mix(_asPW, _asPR, _asRoof);
+          vec4 _asP = vec4(0.5, 0.5, 0.84, 0.5);
+          float _asDrip = 0.0, _asSplash = 0.0;
+          if (_asDet > 0.01) {
+            vec2 _asUv = _asRoof > 0.5 ? vWPos.xz * uArchP.x : vec2(vWPos.x + vWPos.z, vWPos.y) * uArchP.x;
+            _asP = texture2D(uWallPBR, _asUv);
+            if (_asRoof < 0.90) {
+              float _asDn = vnoise(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08)) * 0.65 + vnoise(vec2((vWPos.x + vWPos.z) * 0.85, vWPos.y * 0.17)) * 0.35;
+              _asDrip = smoothstep(0.50, 0.86, _asDn) * (1.0 - _asRoof) * _asDet;
+              _asSplash = (1.0 - smoothstep(0.15, 1.75, max(vWPos.y, 0.0))) * (1.0 - _asRoof) * _asDet;
+            }
+          }
           float _asGrnd = mix(0.80, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.4));
-          float _asDrip = smoothstep(0.50, 0.88, fbm(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08))) * (1.0 - _asRoof) * _asDet;
-          float _asSplash = (1.0 - smoothstep(0.15, 1.75, max(vWPos.y, 0.0))) * (1.0 - _asRoof) * _asDet;
-          float _asBev = archBevelMask(_asWN, uZoom);
-          float _asWet = wetAt(vWPos.xz);
+          float _asBev = uZoom > 0.55 ? archBevelMask(_asWN, uZoom) : 0.0;
+          vec4 _asWl = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? sampleWeatherLUT(vWPos.xz) : vec4(0.0);
+          float _asWet = (uRainOn < 0.005 && uWet < 0.005 && uOvercast < 0.50) ? 0.0 : (uWeatherLUTOn > 0.5 ? _asWl.g : wetAt(vWPos.xz));
           diffuseColor.rgb *= mix(1.0, 0.88 + 0.20 * _asP.b, _asDet) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - 0.09 * _asDrip - 0.08 * _asSplash) * (1.0 - uArchP.y * _asWet);
           diffuseColor.rgb *= (1.0 + 0.065 * _asBev * (1.0 - uCel));`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          { float _asBH = _asP.r * 0.56 + _asP.g * 0.44;
-            vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.14), vec2(0.14));
-            float _asBk = 0.038 * _asDet * smoothstep(0.75, 1.85, uZoom) * (1.0 - uCel * 0.90);
-            if (_asBk > 0.002) normal = bumpN(-vViewPosition, normal, _asdB * _asBk * 12.0, faceDirection); }`);
+          { float _asBk = 0.038 * _asDet * smoothstep(0.75, 1.85, uZoom) * (1.0 - uCel * 0.90);
+            if (_asBk > 0.002) {
+              float _asBH = _asP.r * 0.56 + _asP.g * 0.44;
+              vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.14), vec2(0.14));
+              normal = bumpN(-vViewPosition, normal, _asdB * _asBk * 12.0, faceDirection);
+            } }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           float _farAS = 1.0 - smoothstep(0.35, 1.05, uZoom);
           float _asDryR = clamp(uArchP.z + (_asP.a - 0.5) * 0.24 * _asDet + _asSplash * 0.08 - _asBev * 0.12, 0.16, 0.96);
-          roughnessFactor = mix(_asDryR, min(_asDryR, mix(0.28, 0.34, rainAt(vWPos.xz))), _asWet * 0.72);
+          float _asRain = uRainOn < 0.005 ? 0.0 : (uWeatherLUTOn > 0.5 ? _asWl.b * 2.0 : rainAt(vWPos.xz));
+          roughnessFactor = mix(_asDryR, min(_asDryR, mix(0.28, 0.34, _asRain)), _asWet * 0.72);
           roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.24, 0.36, 1.0 - metalness)), _farAS * 0.65);`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
-          { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-            vec3 _H = normalize(_V + _Lv);
-            float _ndH = max(dot(_N, _H), 0.0);
-            float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
+          { float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
             float _litS = smoothstep(0.02, 0.20, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _sunTrans;
-            float _sunFace = smoothstep(0.04, 0.55, dot(_N, _Lv));
-            float _fresAS = pow(1.0 - clamp(dot(_N, _V), 0.0, 1.0), 2.7);
-            float _svAS = clamp(dot(dFdx(_N), dFdx(_N)) + dot(dFdy(_N), dFdy(_N)), 0.0, 0.5);
-            float _vdAS = 1.0 / (1.0 + _svAS * 8.0);
-            float _zAS = smoothstep(0.42, 1.25, uZoom);
-            float _rim = _fresAS * _sunFace * _litS;
-            float _sheenAS = pow(_ndH, 9.0) * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS;
-            vec3 _keyRimC = mix(uSunCol * 1.62, uSunCol * 1.30 + uSkyHorCol * 0.14, uMoonK);
-            /* Hapus suntikan directDiffuse ganda siang & malam agar Wave-1 sejajar 1:1 dengan bangunan OSM (nol gedung putih menyilaukan saat malam!) */
-            reflectedLight.directSpecular += _keyRimC * (_sheenAS + _rim * (0.16 + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel); }`);
+            if (_litS > 0.01 && uCel < 0.99) {
+              vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+              float _sunFace = smoothstep(0.04, 0.55, dot(_N, _Lv));
+              vec3 _H = normalize(_V + _Lv);
+              float _ndH = max(dot(_N, _H), 0.0);
+              float _1v = 1.0 - clamp(dot(_N, _V), 0.0, 1.0), _fresAS = _1v * _1v * _1v;
+              vec3 _dNx = dFdx(_N), _dNy = dFdy(_N);
+              float _svAS = clamp(dot(_dNx, _dNx) + dot(_dNy, _dNy), 0.0, 0.5);
+              float _vdAS = 1.0 / (1.0 + _svAS * 8.0);
+              float _zAS = smoothstep(0.42, 1.25, uZoom);
+              float _rim = _fresAS * _sunFace * _litS;
+              float _n2 = _ndH * _ndH, _n4 = _n2 * _n2, _ndH9 = _n4 * _n4 * _ndH;
+              float _sheenAS = _ndH9 * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS;
+              vec3 _keyRimC = mix(uSunCol * 1.62, uSunCol * 1.30 + uSkyHorCol * 0.14, uMoonK);
+              reflectedLight.directSpecular += _keyRimC * (_sheenAS + _rim * (0.16 + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel);
+            } }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          totalEmissiveRadiance += uNight * uArchP.w * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
+          if (uNight > 0.01 && uArchP.w > 0.01) {
+            totalEmissiveRadiance += uNight * uArchP.w * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
+          }`);
       });
     };
-    const w1Champ = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa69270, roughness: 0.42, metalness: 0.48, ...w1PO }), 'w1Champ', { scale: 0.42, wetK: 0.16 });
-    const w1Bronze = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x735c46, roughness: 0.36, metalness: 0.54, ...w1PO }), 'w1Bronze', { scale: 0.42, wetK: 0.16 });
-    const w1Green = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2f642c, roughness: 0.80, metalness: 0.02, ...w1PO }), 'w1Green', { scale: 0.65, wetK: 0.18, floodK: 0.35 });
+    /* Standard facade materials (no legacy w1PO -6.0 -> cleanly merge into _archSolidMergedBase at 0, -2.0!) */
+    const w1Champ = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa69270, roughness: 0.42, metalness: 0.48 }), 'w1Champ', { scale: 0.42, wetK: 0.16 });
+    const w1Bronze = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x735c46, roughness: 0.36, metalness: 0.54 }), 'w1Bronze', { scale: 0.42, wetK: 0.16 });
+    const w1Green = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2f642c, roughness: 0.80, metalness: 0.02 }), 'w1Green', { scale: 0.65, wetK: 0.18, floodK: 0.35 });
     const w1Pool = patch(new THREE.MeshStandardMaterial({ color: 0x1d8aa6, roughness: 0.08, metalness: 0.06, ...w1PO }), 'w1Pool', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         { float _pAA = 1.0 - smoothstep(0.14, 0.40, fwidth(vWPos.x) + fwidth(vWPos.z));

@@ -477,7 +477,7 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
       // Octagonal base drum with clerestory collar
       const drumG = new THREE.CylinderGeometry(domeR * 1.04, domeR * 1.08, drumH, 8);
       drumG.translate(cx, H + drumH * 0.5 - 0.05, cz);
-      sink.emit('conc', drumG.toNonIndexed(), anchor, { rgb: CREAM, matRole: MAT_ROLE.CONCRETE, minZ: 0.25, isRoof: true });
+      sink.emit('conc', (drumG.index ? drumG.toNonIndexed() : drumG), anchor, { rgb: CREAM, matRole: MAT_ROLE.CONCRETE, minZ: 0.25, isRoof: true });
       const domeG = makeWorldRibbedDome(cx, H + drumH - 0.10, cz, domeR * 1.02, domeR * 1.08);
       sink.emit('metal', domeG, anchor, { rgb: domeCol, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.20, isRoof: true });
       add('cyl', cx, H + drumH + domeR * 1.02, cz, 0, 0.18, 1.35, 0.18, GOLD_ID);
@@ -493,7 +493,7 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
           balc.translate(mPt[0], H + minH * 0.72, mPt[1]);
           const lantern = new THREE.CylinderGeometry(0.62, 0.68, 1.65, 8);
           lantern.translate(mPt[0], H + minH + 0.72, mPt[1]);
-          emitParts(sink, 'conc', [shaft.toNonIndexed(), balc.toNonIndexed(), lantern.toNonIndexed()], [mPt[0], H, mPt[1]], { rgb: WHITE, matRole: MAT_ROLE.CONCRETE, minZ: 0.22, isRoof: true });
+          emitParts(sink, 'conc', [(shaft.index ? shaft.toNonIndexed() : shaft), (balc.index ? balc.toNonIndexed() : balc), (lantern.index ? lantern.toNonIndexed() : lantern)], [mPt[0], H, mPt[1]], { rgb: WHITE, matRole: MAT_ROLE.CONCRETE, minZ: 0.22, isRoof: true });
           const mDome = makeWorldRibbedDome(mPt[0], H + minH + 1.48, mPt[1], 0.72, 1.05);
           sink.emit('metal', mDome, [mPt[0], H, mPt[1]], { rgb: domeCol, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.22, isRoof: true });
         }
@@ -503,7 +503,7 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
       const domeR = Math.max(1.15, Math.min(span * 0.34, 2.6));
       const drumG = new THREE.CylinderGeometry(domeR * 1.04, domeR * 1.08, 0.68, 8);
       drumG.translate(cx, H + 0.30, cz);
-      sink.emit('conc', drumG.toNonIndexed(), anchor, { rgb: WHITE, matRole: MAT_ROLE.CONCRETE, minZ: 0.30, isRoof: true });
+      sink.emit('conc', (drumG.index ? drumG.toNonIndexed() : drumG), anchor, { rgb: WHITE, matRole: MAT_ROLE.CONCRETE, minZ: 0.30, isRoof: true });
       const domeG = makeWorldRibbedDome(cx, H + 0.62, cz, domeR, domeR * 1.02);
       sink.emit('metal', domeG, anchor, { rgb: hs(94) < 0.6 ? EMERALD_DKI : [0.74, 0.78, 0.82], matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.28, isRoof: true });
       add('cyl', cx, H + 0.62 + domeR * 0.98, cz, 0, 0.11, 0.85, 0.11, GOLD_ID);

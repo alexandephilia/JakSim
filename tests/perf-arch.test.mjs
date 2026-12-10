@@ -218,13 +218,13 @@ test('traffic automotive optics: road-aligned zero-box beams, stable aMeta hash,
 
   assert.ok(!/gl_InstanceID/.test(block), 'beam shaders must NEVER hash gl_InstanceID (causes panning flicker); use deterministic aMeta.x from v.uid');
   assert.ok(block.includes('polygonOffset: true'), 'beamMat must enable polygonOffset to prevent road seam z-clipping');
-  assert.ok(block.includes('if (uRainOn < 0.01) return 0.0;'), 'locRainB must early-exit on clear nights to skip 8-tap loop');
+  assert.ok(block.includes('uWeatherLUT') && block.includes('if (uRainOn < 0.01 || uWeatherLUTOn < 0.5)'), 'locRainB must use 1-tap uWeatherLUT with clear-night early exit instead of 8-tap loop');
   assert.ok(block.includes('farEnv') && block.includes('sideEnv') && block.includes('evalOptic('), 'headlight ground pool must use smooth inverse-square Gaussian optics + C2 zero-boundary envelope');
   assert.ok(block.includes('isMoto') && block.includes('isChmsl'), 'optics must distinguish single-optic motorcycles and include CHMSL third brake flare');
 
-  const stepStart = src.indexOf('if (needBeam &&');
+  const stepStart = src.indexOf('if (needHead)');
   const stepEnd = src.indexOf('if (needTrail)', stepStart);
-  assert.ok(stepStart > 0 && stepEnd > stepStart, 'must locate needBeam update block in stepTraffic');
+  assert.ok(stepStart > 0 && stepEnd > stepStart, 'must locate needHead/needTail update block in interpolateTraffic');
   const stepBlock = src.slice(stepStart, stepEnd);
 
   assert.ok(!/BM\.compose\(BP,\s*Q,\s*BS\)/.test(stepBlock), 'headBeams must NEVER inherit suspension pitch/roll Q (slices beams underground when braking/leaning)');

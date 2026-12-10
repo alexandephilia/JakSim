@@ -737,7 +737,7 @@ export function initCentralPark(ctx) {
               }
               const g = new THREE.BufferGeometry();
               g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-              g.setIndex(idx); const gn = g.toNonIndexed(); gn.computeVertexNormals(); return gn;
+              g.setIndex(idx); const gn = (g.index ? g.toNonIndexed() : g); gn.computeVertexNormals(); return gn;
             };
             /* Helper cincin kanopi lengkung berlubang (true annular ring canopy!) */
             const mkRingArc = (rIn, rOut, y0, y1, a0, aSpan, segs = 32) =>
@@ -1286,7 +1286,7 @@ export function initCentralPark(ctx) {
               const g = new THREE.BufferGeometry();
               g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
               if (withUV) g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-              g.setIndex(idx); const gn = g.toNonIndexed(); gn.computeVertexNormals(); return gn;
+              g.setIndex(idx); const gn = (g.index ? g.toNonIndexed() : g); gn.computeVertexNormals(); return gn;
             };
 
             /* Tekstur Perisai Kaca Frosted Glass-Block Grid + Aksen Emerald-Gold & Coral LED Matrix 2026 */
@@ -2242,7 +2242,7 @@ export function initCentralPark(ctx) {
               }
               const g = new THREE.BufferGeometry();
               g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-              g.setIndex(idx); const gn = g.toNonIndexed(); gn.computeVertexNormals(); return gn;
+              g.setIndex(idx); const gn = (g.index ? g.toNonIndexed() : g); gn.computeVertexNormals(); return gn;
             };
             for (let t = 0; t < 4; t++) {
               const rIn = 8.4 + t * 1.45, rOut = rIn + 1.38, yT = 0.46 + t * 0.34;
@@ -2273,7 +2273,7 @@ export function initCentralPark(ctx) {
               }
               const gCan = new THREE.BufferGeometry();
               gCan.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-              gCan.setIndex(idx); const gnC = gCan.toNonIndexed(); gnC.computeVertexNormals();
+              gCan.setIndex(idx); const gnC = (gCan.index ? gCan.toNonIndexed() : gCan); gnC.computeVertexNormals();
               LMK.put(matTribecaCanopy, gnC, cp.fid);
               for (let k = 0; k <= 10; k++) {
                 const a = aMin + (k / 10) * (aMax - aMin);

@@ -1061,7 +1061,7 @@ export function initTomangCideng(ctx) {
             c.fillText('POLISI', w * 0.5, h * 0.44);
             c.fillStyle = '#ffffff'; c.font = '700 22px "Helvetica Neue", Arial, sans-serif';
             c.fillText('POS LALU LINTAS HARMONI', w * 0.5, h * 0.80);
-          }, { emissiveIntensity: 0.45 });
+          }, 'vec3(1.0, 0.96, 0.88)', 1.15);
           putArchSign(matPolHarmSign, 3.8, 0.72, fPolH, 0.8, 1.98, 3.25, 0);
           /* Menara rangka baja billboard besar di atas/belakang Pos Polisi Harmoni + tiang lampu sorot tinggi (high-mast) */
           for (const uLeg of [-3.4, 0.0, 3.4]) {
@@ -1080,7 +1080,7 @@ export function initTomangCideng(ctx) {
             c.fillText('JAKARTA PUSAT', w * 0.5, h * 0.40);
             c.fillStyle = '#ffe052'; c.font = '800 32px "Helvetica Neue", Arial, sans-serif';
             c.fillText('SIMPANG HARMONI · TOD MRT FASE 2', w * 0.5, h * 0.68);
-          }, { emissiveIntensity: 0.42 });
+          }, 'vec3(0.95, 0.98, 1.0)', 1.10);
           putArchSign(matHarmBb, 7.4, 4.4, fPolH, 0.0, -1.65, 8.1, 0);
           /* Tiang lampu sorot high-mast galvanis 15 m di tepi taman median NW */
           const [hmx, hmz] = fPolH.P(3.8, -5.8);
@@ -1217,7 +1217,7 @@ export function initTomangCideng(ctx) {
           c.fillStyle = '#ffffff'; c.font = '900 54px "Helvetica Neue", Arial, sans-serif';
           c.textAlign = 'center'; c.textBaseline = 'middle';
           c.fillText('HARMONI PLAZA', w * 0.5, h * 0.52);
-        }, { emissiveIntensity: 0.45 });
+        }, 'vec3(0.92, 1.0, 0.96)', 1.15);
         putArchSign(matHpSign, 9.8, 1.70, fHp, 0, -0.45, H - 1.2, Math.PI);
         /* Billboard LED vertikal bertumpuk di sudut selatan-timur Harmoni Plaza (verifikasi Street View!) */
         LMK.put(matDarkMil, box(fHp, 7.6, -0.85, 6.4, 3.8, 10.6, 0.42), fid);
@@ -1231,7 +1231,7 @@ export function initTomangCideng(ctx) {
           c.fillText('PLAZA', w * 0.5, h * 0.40);
           c.fillStyle = '#ffe569'; c.font = '800 22px "Helvetica Neue", Arial, sans-serif';
           c.fillText('JAKARTA PUSAT', w * 0.5, h * 0.58);
-        }, { emissiveIntensity: 0.55 });
+        }, 'vec3(0.90, 0.98, 1.0)', 1.35);
         putArchSign(matHpLed, 3.4, 9.8, fHp, 7.6, -1.08, 11.7, Math.PI);
         /* Pagar rendah pier putih-abu & jeruji besi hitam + semak rimbun tepi Jl. Suryopranoto */
         for (let fx = cx - 22; fx <= cx + 16; fx += 4.5) {
@@ -1272,7 +1272,7 @@ export function initTomangCideng(ctx) {
               c.fillText('NITOUR INDO', w * 0.5, h * 0.44);
               c.fillStyle = '#6ec6ff'; c.font = '700 28px "Helvetica Neue", Arial, sans-serif';
               c.fillText('HARMONI · JL. MAJAPAHIT', w * 0.5, h * 0.76);
-            }, { emissiveIntensity: 0.48 });
+            }, 'vec3(0.94, 0.98, 1.0)', 1.20);
             putArchSign(matNitBb, 10.0, 4.2, fNit, 0, -0.24, H + 4.6, Math.PI);
           }
         });
@@ -1417,7 +1417,7 @@ export function initTomangCideng(ctx) {
             c.font = '800 36px "Helvetica Neue", Arial, sans-serif'; c.fillText('Arah Kota', w * 0.5, h * 0.28);
             c.font = '700 28px "Helvetica Neue", Arial, sans-serif'; c.fillText('Putar Balik Di U-Turn Juanda', w * 0.5, h * 0.56);
             c.font = '900 44px "Helvetica Neue", Arial, sans-serif'; c.fillText('←', w * 0.5, h * 0.82);
-          }, { emissiveIntensity: 0.42 });
+          }, 'vec3(0.94, 1.0, 0.96)', 1.10);
           const matGanBlu = mkArchSign(512, 224, 'harmoniGanBlu', (c, w, h) => {
             c.fillStyle = '#1246a6'; c.fillRect(0, 0, w, h);
             c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
@@ -1425,7 +1425,7 @@ export function initTomangCideng(ctx) {
             c.font = '800 44px "Helvetica Neue", Arial, sans-serif'; c.fillText('Bundaran HI', w * 0.5, h * 0.30);
             c.font = '700 38px "Helvetica Neue", Arial, sans-serif'; c.fillText('Semanggi', w * 0.5, h * 0.58);
             c.font = '900 44px "Helvetica Neue", Arial, sans-serif'; c.fillText('↓', w * 0.5, h * 0.84);
-          }, { emissiveIntensity: 0.45 });
+          }, 'vec3(0.92, 0.96, 1.0)', 1.15);
           putArchSign(matGanGrn, 4.2, 2.05, fGanH, -3.8, -0.22, 6.22, Math.PI);
           putArchSign(matGanBlu, 5.0, 2.05, fGanH,  1.4, -0.22, 6.22, Math.PI);
         }

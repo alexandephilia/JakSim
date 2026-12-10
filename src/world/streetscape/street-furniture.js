@@ -420,10 +420,15 @@ const inBld = (x, z, pad = 0.8) => {
 /* Stage-1 west/south modules never query these grids, so they can go at hydration (inBld/roadNear then answer false). */
 (ctx._bootCleanupsEarly || ctx._bootCleanups)?.push(() => { RSH_ARR = null; RAIL_ARR = null; OCC_ARR = null; });
 /* kepala lampu lalu lintas (diposisikan SETELAH roadNear -> geser otomatis keluar dari aspal ke sudut trotoar terdekat & bebas Bundaran Kolong Simpang Susun Tomang!) */
-const sigMesh = new THREE.InstancedMesh(mergeGeometries([new THREE.CylinderGeometry(0.1, 0.1, 5.4, 5).translate(0, 2.7, 0), new THREE.BoxGeometry(0.5, 1.2, 0.5).translate(0, 5.6, 0)].map(g => { g.deleteAttribute('uv'); return g.toNonIndexed(); })),
-  patch(new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.5 }), 'sig', sh => { sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+const sigMesh = new THREE.InstancedMesh(mergeGeometries([new THREE.CylinderGeometry(0.1, 0.1, 5.4, 5).translate(0, 2.7, 0), new THREE.BoxGeometry(0.5, 1.2, 0.5).translate(0, 5.6, 0)].map(g => { g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })),
+  patch(new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.5 }), 'sig', sh => {
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nvarying float vSigY; varying float vSigNy;');
+    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvSigY = position.y; vSigNy = abs(objectNormal.y);');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vSigY; varying float vSigNy;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     #ifdef USE_INSTANCING_COLOR
-    totalEmissiveRadiance += step(5.0, vWPos.y) * vColor * (1.2 + 3.0*uNight);
+    /* Emit only on side lens faces of signal head (terrain-invariant local Y, never glowing top/bottom black hood!) */
+    totalEmissiveRadiance += step(5.05, vSigY) * (1.0 - smoothstep(0.45, 0.75, vSigNy)) * vColor * (0.95 + 1.85 * uNight);
     #endif`); }), Math.max(1, SIGP.length));
 const SIGPOLE = [];
 const _sigXwSegs = [];
@@ -637,8 +642,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
 {
   const h1 = x => { x = Math.sin(x * 127.1) * 43758.5453; return x - Math.floor(x); };
   const vn = (x, z) => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), w = g * g * (3 - 2 * g), a = hj(i, j), b = hj(i + 1, j), c = hj(i, j + 1), d = hj(i + 1, j + 1); return a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w; }; // value noise halus
-  const bx = (w, h, d, x = 0, y = 0, z = 0) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z); g.deleteAttribute('uv'); return g.toNonIndexed(); };
-  const cy = (r0, r1, h, seg, x = 0, y = 0, z = 0) => { const g = new THREE.CylinderGeometry(r1, r0, h, seg).translate(x, y + h / 2, z); g.deleteAttribute('uv'); return g.toNonIndexed(); };
+  const bx = (w, h, d, x = 0, y = 0, z = 0) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); };
+  const cy = (r0, r1, h, seg, x = 0, y = 0, z = 0) => { const g = new THREE.CylinderGeometry(r1, r0, h, seg).translate(x, y + h / 2, z); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); };
   const col = (g, c) => colorize(g, () => c), M = (parts) => mergeGeometries(parts);
   const W = [1, 1, 1], DK = [0.16, 0.17, 0.18], GL = [0.2, 0.26, 0.3];
   const mkClosedHipRoof = (hw, hd, yEave, rise, ridgeHalfX, cRoof, cSoffit = [0.24, 0.22, 0.20]) => {
@@ -700,8 +705,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     /* tenda warung PKL Kebon Kacang (terpal warna-warni + spanduk depan krem + meja kayu + bangku plastik + 4 tiang besi) */
     pklTent: M([
       ...[[-1.55, -1.05], [1.55, -1.05], [-1.55, 1.05], [1.55, 1.05]].map(([x, z]) => col(cy(0.035, 0.035, 2.25, 6, x, 0, z), DK)),
-      (() => { const g = new THREE.BoxGeometry(3.45, 0.08, 1.35).rotateX(0.24).translate(0, 2.38, -0.58); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => W); })(),
-      (() => { const g = new THREE.BoxGeometry(3.45, 0.08, 1.35).rotateX(-0.24).translate(0, 2.38, 0.58); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => W); })(),
+      (() => { const g = new THREE.BoxGeometry(3.45, 0.08, 1.35).rotateX(0.24).translate(0, 2.38, -0.58); g.deleteAttribute('uv'); return colorize((g.index ? g.toNonIndexed() : g), () => W); })(),
+      (() => { const g = new THREE.BoxGeometry(3.45, 0.08, 1.35).rotateX(-0.24).translate(0, 2.38, 0.58); g.deleteAttribute('uv'); return colorize((g.index ? g.toNonIndexed() : g), () => W); })(),
       col(bx(3.35, 0.52, 0.05, 0, 1.98, 1.12), [0.96, 0.92, 0.76]), // spanduk kuliner depan
       col(bx(3.35, 0.16, 0.03, 0, 2.3, 1.16), W),                   // valance terpal di atas spanduk
       col(bx(3.3, 1.35, 0.03, 0, 0.9, -1.08), W),                   // terpal belakang menutup sisi trotoar/pohon
@@ -944,11 +949,11 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       col(cy(0.22, 0.25, 0.72, 6, -0.98, 0, 0), [0.16, 0.48, 0.28]),
       col(cy(0.22, 0.25, 0.72, 6, -1.48, 0, 0), [0.88, 0.66, 0.14]),
     ]),
-    shed: M([col(bx(2.4, 2.1, 2.0, 0, 1.05, 0), W), (() => { const g = new THREE.BoxGeometry(2.8, 0.05, 2.5).rotateZ(0.12).translate(0, 2.25, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => [0.62, 0.64, 0.65]); })(), col(bx(0.8, 1.8, 0.04, 0.6, 0.9, 1.01), DK)]),
+    shed: M([col(bx(2.4, 2.1, 2.0, 0, 1.05, 0), W), (() => { const g = new THREE.BoxGeometry(2.8, 0.05, 2.5).rotateZ(0.12).translate(0, 2.25, 0); g.deleteAttribute('uv'); return colorize((g.index ? g.toNonIndexed() : g), () => [0.62, 0.64, 0.65]); })(), col(bx(0.8, 1.8, 0.04, 0.6, 0.9, 1.01), DK)]),
     fence: M([col(bx(1, 1.5, 0.2, 0, 0.75, 0), W), col(bx(0.34, 1.9, 0.34, -0.5, 0.95, 0), W), col(bx(0.42, 0.1, 0.42, -0.5, 1.95, 0), W)]),
     rail: M([col(bx(1, 0.32, 0.08, 0, 1.08, 0), [0.75, 0.77, 0.78]), col(bx(0.1, 1.0, 0.1, -0.5, 0.5, -0.06), [0.5, 0.52, 0.54])]),
     stair: col(bx(1, 1, 1, 0, 0.5, 0), W), sep: col(bx(1, 1, 1, 0, 0.5, 0), W), turf: col(bx(1, 1, 1, 0, 0.5, 0), W),
-    pierShaft: col((() => { const g = new THREE.CylinderGeometry(0.56, 0.46, 1, 8).translate(0, 0.5, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })(), W),
+    pierShaft: col((() => { const g = new THREE.CylinderGeometry(0.56, 0.46, 1, 8).translate(0, 0.5, 0); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })(), W),
     pierHead: col((() => {
       const sh = new THREE.Shape();
       sh.moveTo(-0.5, -0.32); sh.lineTo(0.5, -0.32); sh.lineTo(0.5, 0.32); sh.lineTo(-0.5, 0.32); sh.closePath();
@@ -960,7 +965,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         p.setX(i, p.getX(i) * (0.58 + 0.42 * t));
         p.setZ(i, p.getZ(i) * (0.88 + 0.14 * t));
       }
-      g.computeVertexNormals(); g.deleteAttribute('uv'); return g.toNonIndexed();
+      g.computeVertexNormals(); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g);
     })(), W),
   };
   /* Shadow hanya untuk struktur besar (box/cyl/oct/shed/tent/pklTent/warung/gapura/poskam/car/roadCar/fence/stair/dirsign/cart/ojolHub); prop mikro pakai kontak GTAO (pangkas ~13.5M shadow tris!) */
@@ -1009,7 +1014,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   const jpoBox = (arr, w, h, d, cx, cy, cz, ang, rz = 0, rx = 0, col = [0.24, 0.27, 0.31]) => {
     const g = new THREE.BoxGeometry(w, h, d); g.deleteAttribute('uv'); if (rx) g.rotateX(rx); if (rz) g.rotateZ(rz);
     JQ.setFromAxisAngle(JYv, ang); JM4.compose(JP.set(cx, cy, cz), JQ, JS1); g.applyMatrix4(JM4);
-    arr.push(colorize(g.toNonIndexed(), () => col));
+    arr.push(colorize((g.index ? g.toNonIndexed() : g), () => col));
   };
   /* Kumpulkan seluruh ujung segmen JPO agar sambungan internal antar-way TIDAK memunculkan tangga/bordes ganda di tengah jembatan! */
   const jpoAllEnds = [];
@@ -2176,7 +2181,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       col(bx(1.8, 0.1, 0.1, 0, 8.75, 0), [0.46, 0.48, 0.5]),
       col(bx(1.3, 0.09, 0.09, 0, 7.85, 0), [0.46, 0.48, 0.5]),
       ...[-0.75, 0, 0.75].map(x => col(cy(0.05, 0.035, 0.22, 5, x, 8.82, 0), [0.75, 0.55, 0.45])),
-      (() => { const g = new THREE.TorusGeometry(0.42, 0.065, 4, 8).rotateY(Math.PI / 2).translate(0.18, 6.25, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => [0.11, 0.12, 0.14]); })(),
+      (() => { const g = new THREE.TorusGeometry(0.42, 0.065, 4, 8).rotateY(Math.PI / 2).translate(0.18, 6.25, 0); g.deleteAttribute('uv'); return colorize((g.index ? g.toNonIndexed() : g), () => [0.11, 0.12, 0.14]); })(),
       col(bx(0.08, 0.08, 1.35, 0, 7.35, 0.65), [0.5, 0.52, 0.54]), col(bx(0.24, 0.12, 0.42, 0, 7.3, 1.28), [0.85, 0.86, 0.84]),
     ]);
     U.trafo = M([col(bx(1.35, 0.09, 0.75, 0, 5.2, 0.35), [0.45, 0.47, 0.5]), ...[-0.32, 0.32].map(x => col(cy(0.26, 0.26, 0.82, 6, x, 5.28, 0.38), [0.60, 0.62, 0.64])), col(bx(0.54, 0.68, 0.32, 0, 1.25, 0.22), [0.58, 0.60, 0.62])]);
@@ -2188,7 +2193,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       col(bx(2.80, 0.06, 1.54, 0, 0.98, 0.02), [0.88, 0.87, 0.84]),
       col(bx(2.75, 2.38, 0.09, 0, 1.19, -0.72), W1),
       ...[-1.30, 1.30].map(x => col(bx(0.08, 2.42, 0.08, x, 1.21, 0.74), [0.26, 0.27, 0.30])),
-      (() => { const g = new THREE.BoxGeometry(3.40, 0.06, 2.85).rotateX(0.14).translate(0, 2.50, 0.14); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => ZC); })(),
+      (() => { const g = new THREE.BoxGeometry(3.40, 0.06, 2.85).rotateX(0.14).translate(0, 2.50, 0.14); g.deleteAttribute('uv'); return colorize((g.index ? g.toNonIndexed() : g), () => ZC); })(),
       // Spanduk atas kuning-merah khas warung/warteg
       col(bx(2.68, 0.50, 0.06, 0, 2.18, 1.04), [0.96, 0.84, 0.14]),
       col(bx(2.60, 0.14, 0.07, 0, 1.98, 1.05), [0.84, 0.16, 0.14]),
@@ -2330,7 +2335,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       ]),
       col(bx(1.10, 0.12, 0.96, 2.15, 1.15, 0), [0.92, 0.72, 0.12]),
       ...[[1.65, -0.44], [1.65, 0.44], [2.65, -0.44], [2.65, 0.44]].map(([x, z]) => col(bx(0.09, 1.32, 0.09, x, 0.51, z), [0.16, 0.46, 0.80])),
-      (() => { const g = new THREE.BoxGeometry(1.55, 0.08, 0.56).rotateZ(-0.56).translate(3.22, 0.68, 0); g.deleteAttribute('uv'); return colorize(g.toNonIndexed(), () => [0.88, 0.22, 0.18]); })(),
+      (() => { const g = new THREE.BoxGeometry(1.55, 0.08, 0.56).rotateZ(-0.56).translate(3.22, 0.68, 0); g.deleteAttribute('uv'); return colorize((g.index ? g.toNonIndexed() : g), () => [0.88, 0.22, 0.18]); })(),
     ]);
     for (const k of ['pole', 'trafo', 'cabinet', 'manhole', 'warung', 'speedBump', 'tent', 'dirsign', 'clusterGate', 'komplekPortal', 'posSatpam', 'clusterLamp', 'convexMirror', 'culdesacIsland', 'courtHoop', 'courtNet', 'parkGazebo', 'parkPlay']) I[k] = [];
     Object.assign(LOD, {
@@ -2540,8 +2545,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     /* bohlam pijar hangat ringan (Icosahedron 20 tris + chunk 420m -> pangkas 130K tris & frustum-culled!) */
     if (PKL_BULBS.length) {
       const bg = new THREE.IcosahedronGeometry(0.15, 0); bg.deleteAttribute('uv');
-      const bmPkl = patch(new THREE.MeshStandardMaterial({ color: 0xffe4a8, roughness: 0.2, emissive: 0xffa838, emissiveIntensity: 0.03 }), 'pklBulb', sh => {
-        sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(3.2, 1.95, 0.68) * (0.12 + 2.6 * uNight);'); });
+      const bmPkl = patch(new THREE.MeshStandardMaterial({ color: 0xffe4a8, roughness: 0.2, emissive: 0xffa838, emissiveIntensity: 0.0 }), 'pklBulb', sh => {
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(2.4, 1.55, 0.58) * max(uNight, smoothstep(0.62, 0.92, uOvercast) * 0.55);'); });
       const bim = new THREE.InstancedMesh(bg, bmPkl, PKL_BULBS.length), bm4 = new THREE.Matrix4();
       PKL_BULBS.forEach(([bx, by, bz], i) => { bm4.makeTranslation(bx, by, bz); bim.setMatrixAt(i, bm4); });
       bim.layers.set(1); scene.add(bim);

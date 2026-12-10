@@ -779,3 +779,12 @@ export function emitClosedHipRoofToGB(gb, rings, yEave, roofH, eaveOut, seed, st
     gb.cap([tiny], yEave + roofH, seed, st, topH, fl, fid, hs, col, mh);
   }
 }
+
+/**
+ * Idempotent non-indexed geometry conversion.
+ * Prevents Three.js r180 `BufferGeometry.toNonIndexed(): BufferGeometry is already non-indexed`
+ * console warnings and redundant buffer cloning on ExtrudeGeometry / custom BufferGeometry outputs.
+ */
+export function ensureNonIndexed(g) {
+  return g && g.index ? g.toNonIndexed() : g;
+}

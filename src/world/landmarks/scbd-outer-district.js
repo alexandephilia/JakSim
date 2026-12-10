@@ -64,7 +64,7 @@ export function initScbdOuterDistrict(ctx) {
   const matTealCol     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1e6b6b, roughness: 0.46, metalness: 0.28 }), 'soTeal',    { scale: 0.38, wetK: 0.18 });
   const matGlassWarm   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x263442, roughness: 0.07, metalness: 0.16, ...w1PO }), 'soGlW', { floorH: 3.4, bayW: 2.0, envBoost: 1.72, nightLit: 1.65, warmTint: true });
   const matGlassCool   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1c3d56, roughness: 0.06, metalness: 0.20, ...w1PO }), 'soGlC', { floorH: 3.6, bayW: 2.2, envBoost: 1.85, nightLit: 1.35 });
-  const matFenceMesh   = new THREE.MeshStandardMaterial({ color: 0x22362a, roughness: 0.60, metalness: 0.24, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
+  const matFenceMesh   = new THREE.MeshStandardMaterial({ color: 0x22362a, roughness: 0.60, metalness: 0.24, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
   const matLampGlow    = new THREE.MeshStandardMaterial({ color: 0xfff3d4, roughness: 0.20, emissive: 0xffcf74, emissiveIntensity: 0.92 });
   const matCoolGlow    = new THREE.MeshStandardMaterial({ color: 0x62c4de, roughness: 0.24, emissive: 0x2a8aa8, emissiveIntensity: 0.34 });
 

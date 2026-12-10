@@ -7,13 +7,12 @@ import { createRoadCorridorIndex } from '../src/world/road-corridor-intel.js';
 import { createGeoAuditSession, auditGeometryTopology } from '../src/world/arch/geo-audit.js';
 import {
   put3DTextOnVerticalArc,
-  put3DSogoMark,
-  put3DMetroMark,
   put3DSenayanCityMark,
   put3DSctvMark,
   put3DPaninMark,
   put3DStcMark,
 } from '../src/world/landmarks/text-3d.js';
+import { put3DSogoMark, put3DMetroMark } from '../src/world/landmarks/plaza-senayan-mark.js';
 import {
   ASIA_AFRIKA_BUS_STOPS,
   computeAsiaAfrikaCorridorPlan,

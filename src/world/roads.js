@@ -2591,7 +2591,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const pushTo = (arr, g, col, ang, cx, cy, cz, rx = 0, rz = 0, ly = 0, lz = 0) => {
       g.deleteAttribute('uv'); if (rx) g.rotateX(rx); if (rz) g.rotateZ(rz); g.translate(0, ly, lz);
       Q.setFromAxisAngle(Yv, ang); M4.compose(P.set(cx, cy, cz), Q, S1); g.applyMatrix4(M4);
-      arr.push(colorize(g.toNonIndexed(), () => col));
+      arr.push(colorize((g.index ? g.toNonIndexed() : g), () => col));
     };
     const box = (w, h, d, ly, lz, col, ang, cx, cy, cz, arr = G, rx = 0, rz = 0) => pushTo(arr, new THREE.BoxGeometry(w, h, d), col, ang, cx, cy, cz, rx, rz, ly, lz);
     const STL = [0.24, 0.27, 0.31], DKSTL = [0.18, 0.20, 0.23], WHT = [0.90, 0.90, 0.89], CRM = [0.93, 0.91, 0.87];
@@ -3285,10 +3285,10 @@ const RAILPL = [];
         const ang = Math.atan2(-dz, dx), mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nx = dz / sl, nz = -dx / sl;
         for (const sd of [-2.05, 2.05]) {
           const g = new THREE.BoxGeometry(sl + 0.4, 1.45, 0.34).rotateY(ang).translate(mx + nx * sd, 0.85, mz + nz * sd);
-          g.deleteAttribute('uv'); steelParts.push(g.toNonIndexed());
+          g.deleteAttribute('uv'); steelParts.push((g.index ? g.toNonIndexed() : g));
         }
         const deck = new THREE.BoxGeometry(sl + 0.4, 0.42, 4.3).rotateY(ang).translate(mx, 0.06, mz);
-        deck.deleteAttribute('uv'); steelParts.push(deck.toNonIndexed());
+        deck.deleteAttribute('uv'); steelParts.push((deck.index ? deck.toNonIndexed() : deck));
       }
     } else {
       /* Deteksi otomatis SEMUA perlintasan rel permukaan menyeberangi kanal/sungai (mis. w494047093 & w497608688 di Tomang):
@@ -3301,10 +3301,10 @@ const RAILPL = [];
         const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz); if (L < 3.0) return;
         const ang = Math.atan2(-dz, dx), mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5, nx = dz / L, nz = -dx / L;
         const deck = new THREE.BoxGeometry(L + 0.6, 0.24, 3.85).rotateY(ang).translate(mx, 0.14, mz);
-        deck.deleteAttribute('uv'); steelParts.push(deck.toNonIndexed());
+        deck.deleteAttribute('uv'); steelParts.push((deck.index ? deck.toNonIndexed() : deck));
         for (const sd of [-1.98, 1.98]) {
           const gr = new THREE.BoxGeometry(L + 0.8, 0.92, 0.28).rotateY(ang).translate(mx + nx * sd, 0.62, mz + nz * sd);
-          gr.deleteAttribute('uv'); steelParts.push(gr.toNonIndexed());
+          gr.deleteAttribute('uv'); steelParts.push((gr.index ? gr.toNonIndexed() : gr));
         }
       };
       for (let s = 0; s <= pl.L; s += 2.0) {
@@ -3330,16 +3330,16 @@ const RAILPL = [];
     const yB = it.yfn ? it.yfn(end ? it.pl.L : 0) : (it.y || 0);
     /* Engineered hydraulic friction rail buffer stop frame (twin steel A-frame struts + red/white impact beam + stop signal) */
     const bx0 = a[0] - tx * 1.15, bz0 = a[1] - tz * 1.15;
-    const gR = new THREE.BoxGeometry(0.55, 1.15, 2.55).rotateY(ang).translate(bx0, yB + 0.58, bz0); gR.deleteAttribute('uv'); bufRedP.push(gR.toNonIndexed());
-    const gW = new THREE.BoxGeometry(0.62, 0.28, 2.60).rotateY(ang).translate(bx0, yB + 0.78, bz0); gW.deleteAttribute('uv'); bufWhtP.push(gW.toNonIndexed());
+    const gR = new THREE.BoxGeometry(0.55, 1.15, 2.55).rotateY(ang).translate(bx0, yB + 0.58, bz0); gR.deleteAttribute('uv'); bufRedP.push((gR.index ? gR.toNonIndexed() : gR));
+    const gW = new THREE.BoxGeometry(0.62, 0.28, 2.60).rotateY(ang).translate(bx0, yB + 0.78, bz0); gW.deleteAttribute('uv'); bufWhtP.push((gW.index ? gW.toNonIndexed() : gW));
     for (const sd of [-0.72, 0.72]) {
       const st = new THREE.BoxGeometry(2.6, 0.24, 0.22).rotateZ(0.42).rotateY(ang).translate(bx0 - tx * 0.85 + nx * sd, yB + 0.52, bz0 - tz * 0.85 + nz * sd);
-      st.deleteAttribute('uv'); steelParts.push(st.toNonIndexed());
+      st.deleteAttribute('uv'); steelParts.push((st.index ? st.toNonIndexed() : st));
     }
     if (it.isLrt) {
       /* Unified precast end-stop concrete cap & protective steel parapet closing the LRT Jabodebek turnaround tail track cleanly */
       const gCap = new THREE.BoxGeometry(0.95, 1.85, 5.45).rotateY(ang).translate(a[0] + tx * 0.20, yB + 0.35, a[1] + tz * 0.20);
-      gCap.deleteAttribute('uv'); steelParts.push(gCap.toNonIndexed());
+      gCap.deleteAttribute('uv'); steelParts.push((gCap.index ? gCap.toNonIndexed() : gCap));
     }
   }
   /* =========================================================================

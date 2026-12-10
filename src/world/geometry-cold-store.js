@@ -36,6 +36,13 @@ export function createGeometryColdStore(ctx, opts = {}) {
   let pendingShadowDirty = false, lastShadowFlushFrame = -999;
   const _warmCands = [], _packCands = [];
 
+  let worker;
+  try {
+    worker = new Worker(new URL('../workers/geo-codec.worker.js', import.meta.url), { type: 'module' });
+  } catch (_) {
+    return null;
+  }
+
   // 4 KB 64x64 R8 build-progress field driving zero-overhead vertex-shader Tectonic Diorama Rise
   const buildField = createCityBuildField({ x0: ctx.SX0 ?? -5000, z0: ctx.SZ0 ?? -4000, w: ctx.SW ?? 10000, d: ctx.SD ?? 10000, size: 64 });
   ctx.buildField = buildField;
@@ -72,12 +79,6 @@ export function createGeometryColdStore(ctx, opts = {}) {
     return false;
   };
 
-  let worker;
-  try {
-    worker = new Worker(new URL('../workers/geo-codec.worker.js', import.meta.url), { type: 'module' });
-  } catch (_) {
-    return null;
-  }
   worker.onmessage = ev => {
     const job = jobs.get(ev.data.id);
     if (!job) return;
@@ -117,7 +118,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     const g = mesh.geometry;
     if (unsafeGeos.has(g) || g.userData?.noCold) return false;
     const other = byGeo.get(g);
-    if (other) { other.pinned = true; return false; } // shared geometry: keep it permanently drawable
+    if (other) { other.pinned = true; other.shared = true; return false; } // shared geometry: keep it permanently drawable & never dispose on single-mesh removal
     if (Object.keys(g.morphAttributes || {}).length) return false;
     const attrs = trackedAttrs(g);
     if (!attrs) return false;
@@ -125,7 +126,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     if (!g.boundingBox) g.computeBoundingBox();
     const bs = g.boundingSphere;
     if (!bs || !(bs.radius > 0) || bs.radius > maxRadius || !Number.isFinite(bs.center.x)) return false;
-    mesh.updateMatrixWorld();
+    mesh.updateWorldMatrix(true, false);
     const world = bs.clone().applyMatrix4(mesh.matrixWorld);
     let bytes = 0;
     for (const a of attrs) bytes += a.array.byteLength;
@@ -134,7 +135,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
       : buildField.sphereToCellBox(world.center.x, world.center.z, world.radius);
     const e = {
       mesh, geo: g, attrs, ctors: attrs.map(a => a.array.constructor), sphere: bs, world, bytes, cellBox,
-      arrays: true, gpu: false, blob: null, blobBytes: 0, busy: null, pinned: false, uploads: 0, last: -1e9,
+      arrays: true, gpu: false, blob: null, blobBytes: 0, busy: null, pinned: false, shared: false, uploads: 0, last: -1e9,
     };
     for (const a of attrs) a.onUpload(() => { e.uploads++; });
     g.addEventListener('dispose', () => { if (!selfDispose) drop(e, false); });
@@ -153,8 +154,8 @@ export function createGeometryColdStore(ctx, opts = {}) {
     if (e.gpu) stats.gpuBytes -= e.bytes;
     stats.blobBytes -= e.blobBytes; stats.rawBytes -= e.bytes;
     e.blob = null; e.dead = true;
-    e.geo.boundingSphere = e.sphere;
-    if (disposeGeo) { selfDispose = true; try { e.geo.dispose(); } finally { selfDispose = false; } }
+    if (e.gpu || e.arrays || e.shared) e.geo.boundingSphere = e.sphere;
+    if (disposeGeo && !e.shared) { selfDispose = true; try { e.geo.dispose(); } finally { selfDispose = false; } }
     stats.released++;
   }
 
@@ -171,7 +172,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
         if (unsafe) {
           unsafeGeos.add(o.geometry);
           const prev = byGeo.get(o.geometry);
-          if (prev) prev.pinned = true;
+          if (prev) { prev.pinned = true; prev.shared = true; }
         } else if (!seen.has(o)) {
           seen.add(o);
           candidates.push(o);
@@ -227,12 +228,18 @@ export function createGeometryColdStore(ctx, opts = {}) {
       e.busy = null;
       if (e.dead) return;
       if (!out) {
-        // Codec failed: take the raw arrays back and leave this mesh permanently resident.
-        stats.failed++; e.pinned = true;
+        // Codec failed: restore raw arrays when returned; if worker crashed mid-transfer without returning buffers, keep parked & drop cleanly.
+        stats.failed++;
         if (returned && returned.length === e.attrs.length) {
+          e.pinned = true;
           for (let i = 0; i < e.attrs.length; i++) e.attrs[i].array = new e.ctors[i](returned[i]);
           e.arrays = true; stats.cpuBytes += e.bytes;
           e.geo.boundingSphere = e.sphere;
+        } else if (!e.gpu) {
+          e.geo.boundingSphere = PARKED;
+          drop(e, false);
+        } else {
+          e.pinned = true;
         }
         return;
       }
@@ -399,15 +406,28 @@ export function createGeometryColdStore(ctx, opts = {}) {
   function adoptMesh(o) {
     if (disposed || !o || !o.isMesh || seen.has(o)) return false;
     seen.add(o);
-    const ok = !o.isInstancedMesh && !o.isSkinnedMesh && !o.isBatchedMesh && o.frustumCulled && o.geometry && !o.userData?.dyn && !o.userData?.noCold;
-    if (ok && adopt(o)) return true;
+    const isStreamed = !!(ctx.mobileBldgStreamer && Array.isArray(ctx.REAL_BLDG) && ctx.REAL_BLDG.includes(o));
+    const unsafe = o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || !o.frustumCulled || !o.geometry || o.userData?.dyn || o.userData?.noCold || o.geometry.userData?.noCold || isStreamed;
+    if (unsafe) {
+      if (o.geometry) {
+        unsafeGeos.add(o.geometry);
+        const prev = byGeo.get(o.geometry);
+        if (prev) { prev.pinned = true; prev.shared = true; }
+      }
+      stats.skipped++;
+      return false;
+    }
+    if (adopt(o)) return true;
     stats.skipped++;
     return false;
   }
 
   function dispose() {
     disposed = true;
-    for (const e of entries) e.geo.boundingSphere = e.sphere;
+    /* Only restore boundingSphere for entries still backed by GPU or CPU arrays; evicted cold entries keep PARKED so draws never crash on null arrays! */
+    for (const e of entries) {
+      if (e.gpu || e.arrays || e.shared) e.geo.boundingSphere = e.sphere;
+    }
     entries.length = 0; byGeo.clear(); jobs.clear();
     if (ctx.U?.uBuildAnimOn) ctx.U.uBuildAnimOn.value = 0;
     try { buildTex.dispose(); } catch (_) {}

@@ -11,38 +11,49 @@ import * as THREE from 'three';
  */
 export function splitGeometryByGrid(geometry, cell) {
   const pos = geometry.attributes.position;
-  if (!pos || geometry.index || pos.count % 3 !== 0) return null;
-  const p = pos.array, tris = pos.count / 3, keys = new Int32Array(tris), counts = new Map();
+  if (!pos || geometry.index || pos.count % 3 !== 0 || !(cell > 0) || !Number.isFinite(cell)) return null;
+  // A partial draw range is expressed in source vertex order, not per-cell vertex order.
+  if (geometry.drawRange.start !== 0 || geometry.drawRange.count < pos.count) return null;
+  const p = pos.array, tris = pos.count / 3, keys = new Int32Array(tris), counts = [], columns = new Map();
   for (let t = 0; t < tris; t++) {
     const o = t * 9;
     const gx = Math.floor((p[o] + p[o + 3] + p[o + 6]) / (3 * cell)), gz = Math.floor((p[o + 2] + p[o + 5] + p[o + 8]) / (3 * cell));
-    const k = (gx + 2048) * 4096 + (gz + 2048);
-    keys[t] = k;
-    counts.set(k, (counts.get(k) || 0) + 1);
+    let column = columns.get(gx);
+    if (!column) columns.set(gx, column = new Map());
+    let id = column.get(gz);
+    if (id === undefined) { id = counts.length; column.set(gz, id); counts.push(0); }
+    keys[t] = id; counts[id]++;
   }
-  if (counts.size < 2) return null;
-  const parts = new Map();
-  for (const [k, n] of counts) {
+  if (counts.length < 2) return null;
+  const parts = [];
+  for (const n of counts) {
     const g = new THREE.BufferGeometry();
     for (const name in geometry.attributes) {
       const a = geometry.attributes[name];
-      const b = new THREE.BufferAttribute(new a.array.constructor(n * 3 * a.itemSize), a.itemSize, a.normalized);
+      const len = n * 3 * a.itemSize;
+      const b = a.isFloat16BufferAttribute ? new THREE.Float16BufferAttribute(len, a.itemSize, a.normalized)
+        : new THREE.BufferAttribute(new a.array.constructor(len), a.itemSize, a.normalized);
       b.setUsage(a.usage); b.gpuType = a.gpuType; b.name = a.name;
       g.setAttribute(name, b);
     }
-    parts.set(k, g);
+    parts.push(g);
   }
-  for (const name in geometry.attributes) {
-    const a = geometry.attributes[name], src = a.array, sz = a.itemSize * 3, at = new Map();
-    for (let t = 0; t < tris; t++) {
-      const k = keys[t], o = at.get(k) || 0;
-      parts.get(k).attributes[name].array.set(src.subarray(t * sz, t * sz + sz), o);
-      at.set(k, o + sz);
+  // Consecutive triangles from one source primitive usually land together. Copy those
+  // runs once per attribute, without map lookups or a subarray view for every triangle.
+  const written = new Uint32Array(parts.length);
+  for (let t = 0; t < tris;) {
+    const id = keys[t];
+    let end = t + 1;
+    while (end < tris && keys[end] === id) end++;
+    for (const name in geometry.attributes) {
+      const a = geometry.attributes[name], sz = a.itemSize * 3;
+      parts[id].attributes[name].array.set(a.array.subarray(t * sz, end * sz), written[id] * sz);
     }
+    written[id] += end - t;
+    t = end;
   }
-  const out = [...parts.values()];
-  for (const g of out) { g.computeBoundingBox(); g.computeBoundingSphere(); }
-  return out;
+  for (const g of parts) { g.computeBoundingBox(); g.computeBoundingSphere(); }
+  return parts;
 }
 
 const PARKED = new THREE.Sphere(new THREE.Vector3(0, -1e9, 0), 1);

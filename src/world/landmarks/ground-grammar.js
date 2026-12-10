@@ -88,8 +88,10 @@ export function createGroundGrammar(ctx) {
         {
           vec2 uvC = vWPos.xz / 2.8;
           vec2 idC = floor(uvC), frC = fract(uvC);
-          float seam = 1.0 - smoothstep(0.0, 0.038, min(min(frC.x, 1.0 - frC.x), min(frC.y, 1.0 - frC.y)));
-          float tone = 0.91 + 0.14 * hash12(idC) + 0.06 * fbm(vWPos.xz * 0.28);
+          float fwC = max(fwidth(uvC.x), fwidth(uvC.y));
+          float aaC = 1.0 - smoothstep(0.14, 0.36, fwC);
+          float seam = (1.0 - smoothstep(0.0, max(0.038, fwC * 1.15), min(min(frC.x, 1.0 - frC.x), min(frC.y, 1.0 - frC.y)))) * aaC;
+          float tone = mix(0.98, 0.91 + 0.14 * hash12(idC), aaC) + 0.06 * fbm(vWPos.xz * 0.28);
           float patchW = smoothstep(0.68, 0.86, fbm(vWPos.xz * 0.14 + 4.3));
           diffuseColor.rgb *= tone * (1.0 - 0.22 * seam) * mix(1.0, 0.86, patchW) * (1.0 - 0.22 * wetAt(vWPos.xz));
         }`);
@@ -104,9 +106,11 @@ export function createGroundGrammar(ctx) {
         {
           float rowP = floor(vWPos.z / 0.34);
           vec2 bp = vec2(vWPos.x / 0.56 + 0.5 * mod(rowP, 2.0), vWPos.z / 0.34);
+          float fwP = max(fwidth(vWPos.x) / 0.56, fwidth(vWPos.z) / 0.34);
+          float aaP = 1.0 - smoothstep(0.12, 0.34, fwP);
           vec2 idP = floor(bp), frP = fract(bp);
-          float seam = 1.0 - smoothstep(0.0, 0.065, min(min(frP.x, 1.0 - frP.x), min(frP.y, 1.0 - frP.y)));
-          float vBlk = 0.86 + 0.22 * hash12(idP);
+          float seam = (1.0 - smoothstep(0.0, max(0.065, fwP * 1.15), min(min(frP.x, 1.0 - frP.x), min(frP.y, 1.0 - frP.y)))) * aaP;
+          float vBlk = mix(0.97, 0.86 + 0.22 * hash12(idP), aaP);
           diffuseColor.rgb *= vBlk * (1.0 - 0.20 * seam) * (1.0 - 0.24 * wetAt(vWPos.xz));
         }`);
     }
@@ -119,10 +123,12 @@ export function createGroundGrammar(ctx) {
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         {
           vec2 uvG = vWPos.xz / 1.5;
+          float fwG = max(fwidth(uvG.x), fwidth(uvG.y));
+          float aaG = 1.0 - smoothstep(0.12, 0.34, fwG);
           vec2 idG = floor(uvG), frG = fract(uvG);
-          float seam = 1.0 - smoothstep(0.0, 0.035, min(min(frG.x, 1.0 - frG.x), min(frG.y, 1.0 - frG.y)));
+          float seam = (1.0 - smoothstep(0.0, max(0.035, fwG * 1.15), min(min(frG.x, 1.0 - frG.x), min(frG.y, 1.0 - frG.y)))) * aaG;
           float chk = mod(idG.x + idG.y, 2.0);
-          float tone = 0.93 + 0.09 * hash12(idG) + 0.035 * chk;
+          float tone = mix(0.99, 0.93 + 0.09 * hash12(idG) + 0.035 * chk, aaG);
           diffuseColor.rgb *= tone * (1.0 - 0.16 * seam) * (1.0 - 0.20 * wetAt(vWPos.xz));
         }`);
     }
@@ -134,7 +140,9 @@ export function createGroundGrammar(ctx) {
     sh => {
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         {
-          float agg = 0.90 + 0.18 * vnoise(vWPos.xz * 4.2);
+          float fwA = max(fwidth(vWPos.x), fwidth(vWPos.z)) * 4.2;
+          float aaA = 1.0 - smoothstep(0.18, 0.48, fwA);
+          float agg = mix(0.99, 0.90 + 0.18 * vnoise(vWPos.xz * 4.2), aaA);
           float wear = 1.0 - 0.14 * smoothstep(0.58, 0.82, fbm(vWPos.xz * 0.22 + 2.7));
           diffuseColor.rgb *= agg * wear * (1.0 - 0.28 * wetAt(vWPos.xz));
         }`);
@@ -155,7 +163,9 @@ export function createGroundGrammar(ctx) {
     sh => {
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         {
-          float peb = 0.82 + 0.32 * hash12(floor(vWPos.xz * 5.5));
+          float fwB = max(fwidth(vWPos.x), fwidth(vWPos.z)) * 5.5;
+          float aaB = 1.0 - smoothstep(0.14, 0.40, fwB);
+          float peb = mix(0.98, 0.82 + 0.32 * hash12(floor(vWPos.xz * 5.5)), aaB);
           diffuseColor.rgb *= peb * (1.0 - 0.20 * wetAt(vWPos.xz));
         }`);
     }

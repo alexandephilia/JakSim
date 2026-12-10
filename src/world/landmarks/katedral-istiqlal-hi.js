@@ -101,7 +101,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
         vec2 g = vec2((vWPos.x + vWPos.z) / 1.15 + 0.5 * floor(vWPos.y / 0.58), vWPos.y / 0.58); vec2 f = abs(fract(g) - 0.5); vec2 w = fwidth(g) + 1e-4;
         float ln = smoothstep(0.46 - w.y * 1.4, 0.5, f.y) + smoothstep(0.46 - w.x * 1.4, 0.5, f.x) * 0.65;
         diffuseColor.rgb *= (1.0 - 0.16 * clamp(ln, 0.0, 1.0) * (1.0 - smoothstep(0.25, 0.6, max(w.x, w.y)))) * (0.90 + 0.15 * kp.b) * (0.94 + 0.10 * vnoise(vWPos.xz * 0.22 + vWPos.y * 0.15)) * (1.0 - 0.22 * wetAt(vWPos.xz));`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(1.15, 0.88, 0.52) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 1.35;'); });
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(1.12, 0.86, 0.50) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 1.05;'); });
     /* Atap tembaga teroksidasi patina HIJAU VERDIGRIS berusuk berdiri (standing seam) 100% sesuai foto Katedral Jakarta! */
     const katSlate = patch(new THREE.MeshStandardMaterial({ color: 0x5c9b80, roughness: 0.42, metalness: 0.28 }), 'katCopper', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
@@ -373,7 +373,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         vec4 mp = texture2D(uWallPBR, vec2((vWPos.x + vWPos.z) * 0.25, vWPos.y * 0.35));
         diffuseColor.rgb *= (0.93 + 0.12 * mp.b) * (1.0 - 0.18 * wetAt(vWPos.xz));`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(1.22, 0.94, 0.56) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 1.45;'); });
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(1.16, 0.90, 0.54) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 1.10;'); });
     const isqRecess = patch(new THREE.MeshStandardMaterial({ color: 0x3b3835, roughness: 0.72, metalness: 0.08 }), 'isqRec', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(1.10, 0.82, 0.42) * 0.42;'); });
     const isqTerra = patch(new THREE.MeshStandardMaterial({ color: 0xba785c, roughness: 0.76, metalness: 0.02 }), 'isqTer', sh => { hoverable(sh);
@@ -384,11 +384,11 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
         diffuseColor.rgb *= (0.91 + 0.11 * gT) * (0.94 + 0.10 * vnoise(vWPos.xz * 0.12)) * (1.0 - 0.22 * wetAt(vWPos.xz));`); });
     const isqSteel = patch(new THREE.MeshStandardMaterial({ color: 0xbac2ca, roughness: 0.24, metalness: 0.76 }), 'isqStl', hoverable);
     const isqWater = patch(new THREE.MeshStandardMaterial({ color: 0x1689a4, roughness: 0.08, metalness: 0.16 }), 'isqWat', sh => { hoverable(sh);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.12, 0.64, 0.86) * (0.06 + uNight * 1.1);'); });
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.12, 0.64, 0.86) * (uNight * 0.85);'); });
     const isqGlass = patch(new THREE.MeshStandardMaterial({ color: 0x26485e, roughness: 0.08, metalness: 0.18 }), 'isqGls', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(1.15, 0.90, 0.56) * 0.65;'); });
-    const isqGlow = patch(new THREE.MeshStandardMaterial({ color: 0xffeec8, roughness: 0.18, emissive: 0xffc864, emissiveIntensity: 0.06 }), 'isqGlw', sh => { hoverable(sh);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.40, 1.02, 0.52) * (0.04 + 1.45 * uNight);'); });
+    const isqGlow = patch(new THREE.MeshStandardMaterial({ color: 0xffeec8, roughness: 0.18, emissive: 0xffc864, emissiveIntensity: 0.0 }), 'isqGlw', sh => { hoverable(sh);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.35, 0.98, 0.50) * (1.35 * uNight);'); });
     hall.mh = 0; hall.c = '#44403b'; hall.stO = 4; LMSKIP.add('w850564209'); LMSKIP.add('w850564210');
     /* 1) Dinding fasad Gedung Induk & Bangunan Pendahuluan: deret sirip kolom marmer vertikal rapat tiap 2,6 m (persis foto udara 1 & 2!) */
     let isqEdgeI = 0;
@@ -1374,7 +1374,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
     const GLY = [sl([[0, 0], [0.62, 0], [0.8, 0.12], [0.8, 0.4], [0.68, 0.5], [0.78, 0.6], [0.78, 0.88], [0.62, 1], [0, 1]], [[[0.18, 0.14], [0.58, 0.14], [0.62, 0.2], [0.62, 0.37], [0.58, 0.42], [0.18, 0.42]], [[0.18, 0.58], [0.56, 0.58], [0.6, 0.63], [0.6, 0.8], [0.56, 0.86], [0.18, 0.86]]]),
       sl([[0.8, 0.22], [0.6, 0], [0.2, 0], [0, 0.2], [0, 0.8], [0.2, 1], [0.6, 1], [0.8, 0.78], [0.62, 0.78], [0.54, 0.84], [0.26, 0.84], [0.18, 0.76], [0.18, 0.24], [0.26, 0.16], [0.54, 0.16], [0.62, 0.22]]),
       sl([[0, 0], [0.19, 0], [0.26, 0.27], [0.56, 0.27], [0.62, 0], [0.82, 0], [0.52, 1], [0.32, 1]], [[[0.3, 0.42], [0.52, 0.42], [0.41, 0.8]]])];
-    const word = mergeGeometries(GLY.map((g, i) => { const e = new THREE.ExtrudeGeometry(g, { depth: 0.06, bevelEnabled: false, curveSegments: 1 }).translate(i * 1.02 - 1.45, 0, 0); e.deleteAttribute('uv'); return e.toNonIndexed(); }));
+    const word = mergeGeometries(GLY.map((g, i) => { const e = new THREE.ExtrudeGeometry(g, { depth: 0.06, bevelEnabled: false, curveSegments: 1 }).translate(i * 1.02 - 1.45, 0, 0); e.deleteAttribute('uv'); return (e.index ? e.toNonIndexed() : e); }));
     const E = edges(top, 6).sort((a, b) => b.l - a.l), used = [];
     for (const e of E) { if (used.some(u => u.n[0] * e.n[0] + u.n[1] * e.n[1] > 0.5)) continue; used.push(e); if (used.length > 3) break;
       const S = Math.min(7.5, e.l / 3.6), X = new THREE.Vector3(-e.t[0], 0, -e.t[1]), Z = new THREE.Vector3(e.n[0], 0, e.n[1]), [x, z] = e.fr.P(e.l / 2, -0.35);
@@ -1897,7 +1897,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
          TIER 1 & TIER 2: ROAD-SNAPPED PUBLIC REALM, FORECOURT & ACCESS SEQUENCE
          ====================================================================== */
       {
-        const piWaterJet  = patch(new THREE.MeshStandardMaterial({ color: 0xe6f8ff, roughness: 0.14, transparent: true, opacity: 0.78 }), 'piWJet', hoverable);
+        const piWaterJet  = patch(new THREE.MeshStandardMaterial({ color: 0xe6f8ff, roughness: 0.14, transparent: true, opacity: 0.78, depthWrite: false }), 'piWJet', hoverable);
         const piOpalGlobe = patch(new THREE.MeshStandardMaterial({ color: 0xfff8ea, roughness: 0.18, emissive: 0xffd890, emissiveIntensity: 0.14 }), 'piOpalG', sh => { hoverable(sh);
           sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.25, 0.98, 0.58) * (0.12 + 1.65 * smoothstep(0.04, 0.62, uNight));'); });
 

@@ -121,7 +121,7 @@ export function initSudirmanMidCorridor(ctx) {
     tactileYel:  solid(0xe8c428, 'smTcYl',   0.60, 0.04, 0.40, 0.20),
     hazardYel:   solid(0xf2c511, 'smHzYl',   0.56, 0.06, 0.40, 0.20),
     jpoGreen:    solid(0x2d5a3c, 'smJpGrn',  0.42, 0.42, 0.34, 0.16),
-    jpoPolyBlu:  solid(0x3c7cb0, 'smJpBlu',  0.22, 0.24, 0.32, 0.14, { transparent: true, opacity: 0.78, side: THREE.DoubleSide }),
+    jpoPolyBlu:  solid(0x3c7cb0, 'smJpBlu',  0.22, 0.24, 0.32, 0.14, { transparent: true, opacity: 0.78, depthWrite: false, side: THREE.DoubleSide }),
     masStone:    solid(0x6b5848, 'smMsMdn',  0.80, 0.02, 0.48, 0.28),
     durantaLime: solid(0x7fb832, 'smDurLm',  0.84, 0.02, 0.48, 0.22),
     hedgeGrn:    solid(0x2e6f34, 'smHdgGn',  0.84, 0.02, 0.48, 0.22),

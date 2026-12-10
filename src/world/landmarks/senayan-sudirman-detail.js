@@ -390,7 +390,7 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
     const gDome = new THREE.SphereGeometry(7.2, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
     gDome.scale(1, 0.84, 1);
     gDome.translate(cx, ry + 1.65, cz);
-    LMK.put(matMosqueGrn, gDome.toNonIndexed(), fid);
+    LMK.put(matMosqueGrn, (gDome.index ? gDome.toNonIndexed() : gDome), fid);
     LMK.put(spireM, cyl(cx, cz, ry + 1.65 + 6.0, 3.6, 0.14, 0.04, 8), fid);
     LMK.put(matWhiteClean, cyl(cx + 10.5, cz - 9.5, PLINTH_EMBED_Y, 21.5, 1.15, 0.92, 10), fid);
     LMK.put(matMosqueGrn,  cyl(cx + 10.5, cz - 9.5, 21.2, 2.6, 1.05, 0.12, 10), fid);

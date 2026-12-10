@@ -117,7 +117,7 @@ export function initPodomoroCity(ctx) {
           }
           const g = new THREE.BufferGeometry();
           g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-          g.setIndex(idx); const gn = g.toNonIndexed(); gn.computeVertexNormals(); return gn;
+          g.setIndex(idx); const gn = (g.index ? g.toNonIndexed() : g); gn.computeVertexNormals(); return gn;
         };
         /* Badan utama kristal kaca cyan-biru tertanam kokoh dari y = -0.6 m -> 176 m (NOL melayang, 100% solid menapak terrain!) */
         LMK.put(matAndesite, taperedExt(ring, -0.6, 8.8, 1.012, 1.002), fid);
@@ -322,7 +322,7 @@ export function initPodomoroCity(ctx) {
           tri(bFR, bBR, rR);
           const g = new THREE.BufferGeometry();
           g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-          g.setIndex(idx); const gn = g.toNonIndexed(); gn.computeVertexNormals();
+          g.setIndex(idx); const gn = (g.index ? g.toNonIndexed() : g); gn.computeVertexNormals();
           LMK.put(matTile, gn, fid);
           /* Bubungan atap krem tegas di puncak limasan */
           LMK.put(matRidge, box(fW, 0, 0, yBase + rise - 0.15, rl * 2 + 0.6, 0.42, 0.65), fid);
@@ -351,7 +351,7 @@ export function initPodomoroCity(ctx) {
           }
           const g = new THREE.BufferGeometry();
           g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-          g.setIndex(idx); const gn = g.toNonIndexed(); gn.computeVertexNormals();
+          g.setIndex(idx); const gn = (g.index ? g.toNonIndexed() : g); gn.computeVertexNormals();
           LMK.put(matMgr2Metal, gn, fid);
           /* Penutup dinding ujung lengkung (gable end-cap) + garis rusuk baja melintang rapat (tampak persis bergaris di satelit!) */
           LMK.put(matMgr2Metal, box(fW, -hl + 0.35, 0, yBase, 0.7, rise * 0.72, width * 0.84), fid);
@@ -580,7 +580,7 @@ export function initPodomoroCity(ctx) {
           q(tNW, tSW, tSE, tNE); // Top (+Y)
           const g = new THREE.BufferGeometry();
           g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-          g.setIndex(idx); const gn = g.toNonIndexed(); gn.computeVertexNormals(); return gn;
+          g.setIndex(idx); const gn = (g.index ? g.toNonIndexed() : g); gn.computeVertexNormals(); return gn;
         };
 
         /* 1) Tekstur Fasad Bawah (0..60 m): Kaca biru-kobalt gelap + POLA PIXEL PANEL PUTIH VERTIKAL ACAK (1:1 foto siang Alex!) */
@@ -652,7 +652,7 @@ export function initPodomoroCity(ctx) {
           const gSkirt = new THREE.BufferGeometry();
           gSkirt.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
           gSkirt.setIndex(idx);
-          const gnSkirt = gSkirt.toNonIndexed(); gnSkirt.computeVertexNormals();
+          const gnSkirt = (gSkirt.index ? gSkirt.toNonIndexed() : gSkirt); gnSkirt.computeVertexNormals();
           LMK.put(matSohoBladeGlass, gnSkirt, fid);
 
           /* Pita spandrel horizontal perak-aluminium, celah sky-loggia cekung ber-recess (Negative Space), & 5 teras sky-garden! */
@@ -972,7 +972,7 @@ export function initPodomoroCity(ctx) {
         LMK.put(matAndesite,    ext([scaleR(ring, 1.012)], 0.0, 1.1), fid);
         LMK.put(w1SkyGlass,     ext([scaleR(ring, 0.992)], 1.1, 5.2), fid);
         LMK.put(w1Bronze,       ext([scaleR(ring, 1.024)], 5.0, 5.75), fid);
-        LMK.put(w1Champ,        ext([scaleR(ring, 0.995)], 5.75, H - 0.6), fid);
+        LMK.put(w1Champ,        ext([safeInset(scaleR(ring, 1.004), 0.50)], 5.75, H - 0.6), fid);
         for (let y = 6.4; y < H - 1.2; y += 3.4) LMK.put(w1SkyGlass, ext([scaleR(ring, 1.004)], y, y + 1.85), fid);
         for (const e of edges(ring, 8)) {
           const nC = Math.max(4, Math.floor(e.l / 5.2));
@@ -1037,7 +1037,7 @@ export function initPodomoroCity(ctx) {
           /* Alas aspal parkir halaman depan untuk tiap kavling komersial Orange Box #2 */
           LMK.put(matPodAsphalt, box(f, 0, 0, 0.162, o.L + 7.5, 0.06, o.W + 7.5), -1);
           LMK.put(matAndesite,   ext([scaleR(ring, 1.01)], 0.0, 0.8), fid);
-          LMK.put(roofMode === 'slate' ? stoneLM : w1Champ, ext([scaleR(ring, 1.00)], 0.8, H - 0.5), fid);
+          LMK.put(roofMode === 'slate' ? stoneLM : w1Champ, ext([safeInset(scaleR(ring, 1.010), 0.50)], 0.8, H - 0.5), fid);
           LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.012)], 1.0, 3.8), fid);
           LMK.put(awnM,          ext([scaleR(ring, 1.038)], 3.8, 4.45), fid);
           if (H > 9.5) LMK.put(w1SkyGlass, ext([scaleR(ring, 1.010)], 5.6, H - 1.6), fid);
@@ -1154,7 +1154,7 @@ export function initPodomoroCity(ctx) {
       addDet('w521149960', ({ r, fid, ring, scaleR, cx, cz }) => {
         const H = r.h;
         /* 1) Podium ritel perunggu 3 lantai menapak solid ke terrain (y = -0.5 -> 12.2 m) + etalase kaca kios hangat */
-        LMK.put(w1Bronze,      ext([scaleR(ring, 1.022)], -0.5, 12.0), fid);
+        LMK.put(w1Bronze,      ext([safeInset(scaleR(ring, 1.026), 0.50)], -0.5, 12.0), fid);
         LMK.put(matAplGlass,   ext([scaleR(ring, 1.028)],  0.2,  4.2), fid);
         LMK.put(matAplGlass,   ext([scaleR(ring, 1.026)],  5.2,  8.8), fid);
         LMK.put(matWhiteClean, ext([scaleR(ring, 1.034)], 11.6, 12.5), fid);
@@ -1262,7 +1262,7 @@ export function initPodomoroCity(ctx) {
       /* 8b) MADISON PARK WEST COMMERCIAL / RUKO PODIUM (w521422984, [-4325, -584] — sebelumnya blok raw abu-abu polos!) */
       addDet('w521422984', ({ r, fid, ring, scaleR }) => {
         const H = 14.0;
-        LMK.put(w1Bronze,      ext([scaleR(ring, 1.008)], -0.4, 4.6), fid);
+        LMK.put(w1Bronze,      ext([safeInset(scaleR(ring, 1.014), 0.50)], -0.4, 4.6), fid);
         LMK.put(matAplGlass,   ext([scaleR(ring, 1.014)],  0.2, 4.0), fid);
         LMK.put(matWhiteClean, ext([scaleR(ring, 1.022)],  4.4, 5.0), fid);
         LMK.put(w1Champ,       ext([scaleR(ring, 1.004)],  5.0, H - 0.6), fid);
@@ -1348,7 +1348,7 @@ export function initPodomoroCity(ctx) {
 
         /* 4) Entablatur Kornis Utama + Galeri Klerestori Penthouse + Parapet Mahkota Berundak */
         LMK.put(matMtaLimestone, ext([scaleR(ring, 1.038)], H - 1.8, H + 0.8), fid);
-        LMK.put(matMtaDarkTrim,  ext([scaleR(ring, 0.90)],  H + 0.8, H + 4.3), fid);
+        LMK.put(matMtaDarkTrim,  ext([safeInset(scaleR(ring, 0.915), 0.50)], H + 0.8, H + 4.3), fid);
         LMK.put(matMtaTowerGlass,ext([scaleR(ring, 0.915)], H + 1.2, H + 3.8), fid);
         LMK.put(matMtaLimestone, hollowParapet(scaleR(ring, 0.955), H + 3.9, H + 5.75, 0.0, 1.45), fid);
         LMK.put(matMtaDarkTrim,  ext([scaleR(ring, 0.88)],  H + 4.0, H + 4.65), fid);

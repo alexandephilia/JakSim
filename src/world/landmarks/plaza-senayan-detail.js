@@ -74,7 +74,7 @@ function _putIconicPsWindow(LMK, m, fWin, xFace, zCenter, y0, winW, winH, dirX, 
   boss.rotateY(Math.PI * 0.25);
   boss.rotateZ(s < 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
   boss.translate(xFace + s * 0.50, yMid, zCenter);
-  LMK.put(m.matPsCream, boss.toNonIndexed(), fid);
+  LMK.put(m.matPsCream, (boss.index ? boss.toNonIndexed() : boss), fid);
 }
 
 /**
@@ -375,7 +375,7 @@ export function buildPlazaSenayanMetroWing({ LMK, m, roadIdx, fid }) {
     const gSlope = new THREE.BoxGeometry(depthX - 0.8, 0.24, 11.2);
     gSlope.rotateZ(-0.14);
     gSlope.translate(xMid + 0.2, 0.05, 4749.5);
-    LMK.put(m.matSencyDeckGr, gSlope.toNonIndexed(), fid);
+    LMK.put(m.matSencyDeckGr, (gSlope.index ? gSlope.toNonIndexed() : gSlope), fid);
     // Interior turquoise architectural portal pillars & overhead glowing teal header sign
     LMK.put(m.matPsTeal,      m.box(m.frame(xMid + 0.8, 4748.8, 0), 0, 0, PLINTH_EMBED_Y, 0.55, 3.55, 0.65), fid);
     LMK.put(m.matPsTeal,      m.box(m.frame(xFront + 0.35, 4749.5, 0), 0, 0, 2.85, 0.36, 0.68, 9.6), fid);
@@ -440,7 +440,7 @@ export function buildPlazaSenayanMainFrontage({ LMK, ctx, m, roadIdx, fid }) {
     // Curved dark architectural corner LED screen wrapping NW corner with crisp teal frame
     const gLedNw = new THREE.CylinderGeometry(4.1, 4.1, 7.6, 18, 1, true, Math.PI * 0.95, Math.PI * 0.58);
     gLedNw.translate(-3180.6, 14.4, 4511.4);
-    LMK.put(m.matSencyLedDark, gLedNw.toNonIndexed(), fid);
+    LMK.put(m.matSencyLedDark, (gLedNw.index ? gLedNw.toNonIndexed() : gLedNw), fid);
     LMK.put(m.matPsTeal, new THREE.TorusGeometry(4.18, 0.16, 6, 18, Math.PI * 0.60).rotateX(Math.PI * 0.5).rotateY(-Math.PI * 0.45).translate(-3180.6, 18.25, 4511.4), fid);
     LMK.put(m.matPsTeal, new THREE.TorusGeometry(4.18, 0.16, 6, 18, Math.PI * 0.60).rotateX(Math.PI * 0.5).rotateY(-Math.PI * 0.45).translate(-3180.6, 10.55, 4511.4), fid);
 
@@ -551,10 +551,10 @@ export function buildPlazaSenayanMainFrontage({ LMK, ctx, m, roadIdx, fid }) {
     // Hipped teal & glass skylight roof pavilion atop Porte-Cochere
     const gPortRoof = new THREE.ConeGeometry(12.8, 2.65, 4);
     gPortRoof.rotateY(Math.PI * 0.25); gPortRoof.translate(pxP, 9.45, pzP);
-    LMK.put(m.matPsTeal, gPortRoof.toNonIndexed(), fid);
+    LMK.put(m.matPsTeal, (gPortRoof.index ? gPortRoof.toNonIndexed() : gPortRoof), fid);
     const gPortSky = new THREE.ConeGeometry(6.0, 1.85, 4);
     gPortSky.rotateY(Math.PI * 0.25); gPortSky.translate(pxP, 11.2, pzP);
-    LMK.put(m.matPsCanopyGlass, gPortSky.toNonIndexed(), fid);
+    LMK.put(m.matPsCanopyGlass, (gPortSky.index ? gPortSky.toNonIndexed() : gPortSky), fid);
     LMK.put(m.matWarmAmber, m.box(fPort, 0, 0, 7.12, 14.8, 0.14, 14.8), fid);
 
     // TRUE 3D TEAL ROMAN SERIF `PLAZA SENAYAN` mounted directly onto the Porte-Cochere glass fascia (1:1 Photo 4!)
@@ -612,7 +612,7 @@ export function buildPlazaSenayanMainFrontage({ LMK, ctx, m, roadIdx, fid }) {
       const gGlass = new THREE.BoxGeometry(spanX + 1.2, 0.16, zLen);
       gGlass.rotateZ(0.11);
       gGlass.translate(xCanMid, 6.05, zMid);
-      LMK.put(m.matPsCanopyGlass, gGlass.toNonIndexed(), fid);
+      LMK.put(m.matPsCanopyGlass, (gGlass.index ? gGlass.toNonIndexed() : gGlass), fid);
       LMK.put(m.matPsTeal,    m.box(m.frame(xMast, zMid, 0), 0, 0, 5.42, 0.38, 0.44, zLen), fid);
       LMK.put(m.matPsTeal,    m.box(m.frame(xWallEdge - 0.55, zMid, 0), 0, 0, 6.42, 0.38, 0.40, zLen), fid);
       LMK.put(m.matWarmAmber, m.box(m.frame(xCanMid, zMid, 0), 0, 0, 5.78, 0.32, 0.10, zLen - 2.0), fid);
@@ -620,7 +620,7 @@ export function buildPlazaSenayanMainFrontage({ LMK, ctx, m, roadIdx, fid }) {
       for (let zR = z0C + 3.0; zR <= z1C - 2.5; zR += 5.2) {
         const gPur = new THREE.BoxGeometry(spanX + 1.4, 0.16, 0.16);
         gPur.rotateZ(0.11); gPur.translate(xCanMid, 5.95, zR);
-        LMK.put(m.matPsTeal, gPur.toNonIndexed(), fid);
+        LMK.put(m.matPsTeal, (gPur.index ? gPur.toNonIndexed() : gPur), fid);
       }
       // Road-verified tapered teal cable-stayed masts + flanged base collars + V-stays & back-stays!
       for (let zM = z0C + 7.5; zM <= z1C - 6.0; zM += 16.0) {
@@ -1023,7 +1023,7 @@ export function buildPlazaSenayanSouthParking({ LMK, m, ring, roadIdx, fid }) {
     const gSol = new THREE.BoxGeometry(pvLenX, 0.16, 3.85);
     gSol.rotateX(0.14);
     gSol.translate(cxP, ryPk + 1.35, rz);
-    LMK.put(m.matPsSolar, gSol.toNonIndexed(), fid);
+    LMK.put(m.matPsSolar, (gSol.index ? gSol.toNonIndexed() : gSol), fid);
     LMK.put(m.matSencyAcp, m.box(m.frame(cxP, rz - 1.82, 0), 0, 0, ryPk + 1.18, pvLenX, 0.14, 0.20), fid);
     for (let dx = -22; dx <= 22; dx += 11) {
       LMK.put(m.matGbkSteel, m.cyl(cxP + dx, rz, ryPk, 1.25, 0.15, 0.14, 6), fid);

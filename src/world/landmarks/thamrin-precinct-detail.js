@@ -68,7 +68,7 @@ export function initThamrinPrecinctDetail(ctx) {
   const matTerraApron = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9e4c3a, roughness: 0.72, metalness: 0.04 }), 'tpTerAp',   { scale: 0.44, wetK: 0.24 });
   const matContGrey   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x606b76, roughness: 0.48, metalness: 0.36 }), 'tpContG',   { scale: 0.42, wetK: 0.18 });
   const matContWhite  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe8eaec, roughness: 0.46, metalness: 0.26 }), 'tpContW',   { scale: 0.42, wetK: 0.18 });
-  const matFoamWhite  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeef8fc, roughness: 0.22, metalness: 0.04, transparent: true, opacity: 0.84 }), 'tpFoam', { scale: 0.34, wetK: 0.10 });
+  const matFoamWhite  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeef8fc, roughness: 0.22, metalness: 0.04, transparent: true, opacity: 0.84, depthWrite: false }), 'tpFoam', { scale: 0.34, wetK: 0.10 });
   const matHeliYel    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6b822, roughness: 0.54, metalness: 0.04 }), 'tpHeliY',   { scale: 0.36, wetK: 0.20 });
   const matCarBlk     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.24, metalness: 0.58 }), 'tpCarBlk',  { scale: 0.34, wetK: 0.12 });
   const matCarWht     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xebeef2, roughness: 0.26, metalness: 0.42 }), 'tpCarWht',  { scale: 0.34, wetK: 0.12 });

@@ -141,7 +141,8 @@ export function createCityBuildField(opts = {}) {
       const cz = z0 + (iz + 0.5) * cellD;
       for (let ix = ix0; ix <= ix1; ix++) {
         const idx = row + ix;
-        if (revealed[idx]) continue;
+        // Another packed mesh may overlap a rise already in progress.
+        if (revealed[idx] || activeFlag[idx]) continue;
         if (isCellProtected) {
           const cx = x0 + (ix + 0.5) * cellW;
           if (isCellProtected(cx, cz, cellR + 80)) continue;

@@ -1213,7 +1213,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         }
         /* Badan gedung utama bertingkat krem-putih + pita kaca gelap + pilaster struktural vertikal */
         LMK.put(matAndesite,    ext([scaleR(ring, 1.008)], 0, 1.4), fid);
-        LMK.put(w1Champ,        ext([scaleR(ring, 1.00)], 1.4, H - 0.6), fid);
+        LMK.put(w1Champ,        ext([safeInset(scaleR(ring, 1.008), 0.50)], 1.4, H - 0.6), fid);
         for (let y = 2.0; y < H - 1.5; y += 3.6) {
           LMK.put(w1SkyGlass,   ext([scaleR(ring, 1.008)], y, y + 1.85), fid);
           LMK.put(matWhiteClean,ext([scaleR(ring, 1.016)], y - 0.35, y), fid);
@@ -1248,7 +1248,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         /* Gedung slab komersial modern krem-abu ber-sirip matahari horizontal + lobi kaca bawah */
         LMK.put(matAndesite,    ext([scaleR(ring, 1.008)], 0, 1.2), fid);
         LMK.put(w1SkyGlass,     ext([scaleR(ring, 1.006)], 1.2, 4.4), fid);
-        LMK.put(w1Champ,        ext([scaleR(ring, 1.00)], 4.4, H - 0.5), fid);
+        LMK.put(w1Champ,        ext([safeInset(scaleR(ring, 1.008), 0.50)], 4.4, H - 0.5), fid);
         for (let y = 5.0; y < H - 1.2; y += 3.4) {
           LMK.put(matCyanGlass, ext([scaleR(ring, 1.008)], y, y + 1.75), fid);
           LMK.put(w1Bronze,     ext([scaleR(ring, 1.022)], y + 1.75, y + 2.02), fid);
@@ -1266,7 +1266,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         /* Kompleks beratap limasan terakota cerah persis terlihat di sisi SW tepian barat Kali Grogol pada Photo #1! */
         const H = 9.2;
         LMK.put(stoneLM,       ext([scaleR(ring, 1.01)], 0, 1.0), fid);
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.00)], 1.0, H), fid);
+        LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 1.008), 0.50)], 1.0, H), fid);
         for (let y = 1.6; y < H - 1.2; y += 3.4) {
           LMK.put(w1SkyGlass,  ext([scaleR(ring, 1.008)], y, y + 1.65), fid);
         }
@@ -1285,7 +1285,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         /* Bangunan ruko / showroom 3 lantai fronting langsung Jl. Tj. Duren Timur II di batas barat Orange Box #1 */
         const H = 12.5;
         LMK.put(matAndesite,    ext([scaleR(ring, 1.012)], 0, 0.9), fid);
-        LMK.put(w1Champ,        ext([scaleR(ring, 1.00)], 0.9, H - 0.6), fid);
+        LMK.put(w1Champ,        ext([safeInset(scaleR(ring, 1.010), 0.50)], 0.9, H - 0.6), fid);
         LMK.put(w1SkyGlass,     ext([scaleR(ring, 1.012)], 1.0, 4.2), fid);
         LMK.put(w1Bronze,       ext([scaleR(ring, 1.042)], 4.2, 4.85), fid);
         LMK.put(w1SkyGlass,     ext([scaleR(ring, 1.010)], 5.6, 8.2), fid);
@@ -1327,7 +1327,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
 
         /* Arsitektur utama KPP Pratama: podium batu gelap + dinding krem-kapur + pita kaca biru + parapet biru Kemenkeu */
         LMK.put(matAndesite,    ext([scaleR(ring, 1.012)], 0, 1.4), fid);
-        LMK.put(matWhiteClean,  ext([scaleR(ring, 1.00)], 1.4, H - 1.4), fid);
+        LMK.put(matWhiteClean,  ext([safeInset(scaleR(ring, 1.010), 0.50)], 1.4, H - 1.4), fid);
         for (let y = 2.2; y < H - 1.8; y += 3.6) {
           LMK.put(matCyanGlass, ext([scaleR(ring, 1.010)], y, y + 1.95), fid);
           LMK.put(w1Champ,      ext([scaleR(ring, 1.018)], y - 0.32, y), fid);
@@ -2023,7 +2023,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
            Apartemen Gloria (w156926483) & BNI 46 KC Kyai Tapa (w156926456) dikelola tunggal di roxy-grogol.js! */
         addDet('w518483324', ({ r, fid, ring, scaleR, cx, cz }) => {
           const H = r.h || 12;
-          LMK.put(matWhiteClean, ext([scaleR(ring, 1.018)], 0, H - 1.6), fid);
+          LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 1.022), 0.50)], 0, H - 1.6), fid);
           LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.022)], 2.2, H - 2.8), fid);
           LMK.put(spbuBlu,       ext([scaleR(ring, 1.030)], H - 1.6, H + 0.2), fid);
           LMK.put(spbuYel,       ext([scaleR(ring, 1.034)], H + 0.2, H + 0.65), fid);
@@ -2034,7 +2034,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         });
         addDet('w156926464', ({ r, fid, ring, scaleR }) => {
           const H = r.h || 16;
-          LMK.put(matUsaTile, ext([scaleR(ring, 1.016)], 0, H - 1.6), fid);
+          LMK.put(matUsaTile, ext([safeInset(scaleR(ring, 1.022), 0.50)], 0, H - 1.6), fid);
           LMK.put(w1SkyGlass, ext([scaleR(ring, 1.022)], 3.2, H - 2.4), fid);
           LMK.put(spbuBlu,    ext([scaleR(ring, 1.030)], H - 1.6, H + 0.6), fid);
           LMK.put(matAndesite, ext([scaleR(ring, 0.90)], H + 0.1, H + 0.75), fid);
@@ -2105,8 +2105,8 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
           x += stepX;
         }
       }
-      /* RSAB Harapan Kita (Slipi) */
-      for (const uid of ['w122159980', 'w496038145', 'w496038045']) addDet(uid, ({ r, fid, ring, scaleR }) => {
+      /* RSAB Harapan Kita (Slipi): w122159980 & w496038145 owned canonically by tanah-abang-slipi.js (zero duplicate shell!) */
+      for (const uid of ['w496038045']) addDet(uid, ({ r, fid, ring, scaleR }) => {
         const H = r.h;
         for (let y = 3.8; y < H; y += 3.8) LMK.put(stoneLM, ext([scaleR(ring, 1.024)], y, y + 0.58), fid);
         LMK.put(stoneLM, ext([scaleR(ring, 1.04)], H - 0.4, H + 1.1), fid);
@@ -2194,14 +2194,14 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         for (const [mid, H, domeR] of [['w163102343', 7.4, 5.6], ['w518483301', 7.4, 5.8]]) {
           addDet(mid, ({ fid, cx, cz, ring, scaleR }) => {
             LMK.put(matAndesite,   ext([scaleR(ring, 1.025)], -0.15, 0.75), fid);
-            LMK.put(matWhiteClean, ext([safeInset(ring, 0.2)], 0.75, H), fid);
+            LMK.put(matWhiteClean, ext([safeInset(ring, 0.66)], 0.75, H), fid);
             LMK.put(matTomGlass,   ext([safeInset(ring, 0.16)], 1.6, H - 1.4), fid);
             LMK.put(matWhiteClean, hollowParapet(ring, H - 0.5, H + 0.85, 0.0, 1.0), fid);
             LMK.put(matTomDarkRoof, ext([safeInset(ring, 0.9)], H - 0.3, H + 0.1), fid);
             LMK.put(matWhiteClean, cyl(cx, cz, H + 0.1, 1.35, domeR + 0.3, domeR + 0.1, 18), fid);
             const gDm = new THREE.SphereGeometry(domeR, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
             gDm.scale(1, 0.86, 1); gDm.translate(cx, H + 1.4, cz);
-            LMK.put(matTomEmerald, gDm.toNonIndexed(), fid);
+            LMK.put(matTomEmerald, (gDm.index ? gDm.toNonIndexed() : gDm), fid);
             LMK.put(w1Champ, cyl(cx, cz, H + 1.4 + domeR * 0.86, 2.1, 0.24, 0.05, 8), fid);
             LMK.put(matWhiteClean, cyl(cx - domeR - 3.5, cz - domeR - 2.0, 0.2, 16.5, 1.2, 0.85, 8), fid);
             LMK.put(matTomEmerald, new THREE.ConeGeometry(1.25, 2.6, 8).translate(cx - domeR - 3.5, 17.9, cz - domeR - 2.0), fid);

@@ -255,7 +255,7 @@ export function initSudirmanBenhilPrecinct(ctx) {
         LMK.put(matCyanGlass, new THREE.SphereGeometry(rDome, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.48).scale(1, 0.62, 1).translate(dCx, H + 2.1, dCz), fid);
         for (let k = 0; k < 8; k++) {
           const gRib = new THREE.TorusGeometry(rDome + 0.18, 0.22, 6, 20, Math.PI).rotateY((k / 8) * Math.PI).scale(1, 0.62, 1).translate(dCx, H + 2.1, dCz);
-          LMK.put(w1Champ, gRib.toNonIndexed(), fid);
+          LMK.put(w1Champ, (gRib.index ? gRib.toNonIndexed() : gRib), fid);
         }
         LMK.put(mat3dWarm, new THREE.TorusGeometry(rDome + 0.45, 0.20, 6, 28).rotateX(Math.PI * 0.5).translate(dCx, H + 2.35, dCz), fid);
         LMK.put(w1Champ,   cyl(dCx, dCz, H + 2.1 + rDome * 0.62, 2.8, 1.2, 1.6, 12), fid);
@@ -614,7 +614,7 @@ export function initSudirmanBenhilPrecinct(ctx) {
       gTensile.scale(1, 0.34, 1);
       gTensile.rotateY(fKopi.ry);
       gTensile.translate(-1024.0, 4.85, 3592.0);
-      LMK.put(matSbWhite, gTensile.toNonIndexed(), fidEnv);
+      LMK.put(matSbWhite, (gTensile.index ? gTensile.toNonIndexed() : gTensile), fidEnv);
       LMK.put(matSbDark,  box(fKopi, -4.5, 0, 0.66, 4.8, 2.6, 3.2), fidEnv); // espresso bar kiosk
       for (const du of [1.5, 5.5]) for (const dv of [-2.6, 2.6]) {
         LMK.put(matSbTeak,  cyl(...fKopi.P(du, dv), 0.66, 0.78, 0.72, 0.72, 10), fidEnv);

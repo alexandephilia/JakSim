@@ -22,6 +22,16 @@ const _sim = {
 };
 const _workSamples = [];
 const _drawBufSz = new THREE.Vector2();
+const _CAM_KEYS = ['x', 'z', 'lz', 'yaw'];
+const _clampFocus = v => Number.isFinite(v) ? THREE.MathUtils.clamp(v, 0.08, 0.92) : 0.5;
+const _projOrb = (grp, vis, warm, out) => {
+  if (vis < 0.02) { out.set(-2, -2, 0, 0); return; }
+  _v4.set(grp.position.x, grp.position.y, grp.position.z, 1).applyMatrix4(ctx.state.cam.matrixWorldInverse).applyMatrix4(ctx.state.cam.projectionMatrix);
+  if (_v4.w <= 0) { out.set(-2, -2, 0, 0); return; }
+  const sx = (_v4.x / _v4.w) * 0.5 + 0.5, sy = (_v4.y / _v4.w) * 0.5 + 0.5;
+  const edgeF = THREE.MathUtils.smoothstep(1.35 - Math.max(Math.abs(sx - 0.5), Math.abs(sy - 0.5)), 0, 0.55);
+  out.set(sx, sy, vis * edgeF, warm);
+};
 const _clRayPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -U.uClY.value);
 const _clRayHit = new THREE.Vector3();
 const _clRayTmp = new THREE.Vector3();
@@ -98,7 +108,9 @@ function freezeStaticMatrices() {
   markDyn(rimL?.target);
   markDyn(hemi);
   markDyn(ctx.placeStreamer?.root);
-  markDyn(ctx.worldB?.root);
+  markDyn(ctx.worldB?.worldBArch?.root);
+  markDyn(ctx.worldB?.celWorldGeo?.root);
+  markDyn(ctx.worldBArch?.root);
   markDyn(ctx.celWorldGeo?.root);
   markDyn(ctx.LAMP_CONE_GROUP);
   markDyn(rain);
@@ -136,7 +148,7 @@ function freezeStaticMatrices() {
       || o === fillL || o === fillL?.target
       || o === rimL || o === rimL?.target
       || o === hemi
-      || o.name === 'ArchGeoAuditOverlay' || o.name === 'celWorldRoot' || o.name === 'worldBRoot'
+      || o.name === 'ArchGeoAuditOverlay' || o.name === 'WORLD_B_CEL' || o.name === 'WORLD_B_ARCH' || o.name === 'celWorldRoot' || o.name === 'worldBRoot'
     );
     let childDyn = false;
     const ch = o.children;
@@ -247,7 +259,7 @@ function tick(rafNow) {
     else if (window.__pause) window.__resume = () => { window.__pause = false; scheduleNext(); };
   }
 }
-let _lastVpW = 0, _lastVpH = 0;
+let _lastVpW = 0, _lastVpH = 0, _prevVsyncT = 0, _sscsWasOn = false, _pedWasVis = false, _lampConeWasVis = false;
 const _modFrust = new THREE.Frustum(), _modVP = new THREE.Matrix4(), _modSph = new THREE.Sphere();
 function tickBody(rafNow) {
   /* Display-Hz-aware Adaptive FPS Cap: hanya aktif saat display refresh nyata jauh di atas fpsCap (mis. 120Hz ProMotion -> 60fps, atau SwiftShader -> 30fps). Nol drop frame di 60Hz/75Hz! */
@@ -265,7 +277,7 @@ function tickBody(rafNow) {
     const minMs = 1000 / CFG.fpsCap;
     const needCap = GPU.isSoftware || (_dispN >= 6 && _dispMs < (minMs - 2.5));
     if (needCap) {
-      if (_lastRenderT && (nowP - _lastRenderT) < (minMs - 3.5)) {
+      if (_lastRenderT && (nowP - _lastRenderT) < (minMs - 1.5)) {
         return;
       }
       _lastRenderT = nowP;
@@ -273,7 +285,11 @@ function tickBody(rafNow) {
   }
   const _tWork0 = performance.now();
   if (PROF) ctx.state._pt = _tWork0;
-  const dt = BENCH.freeze ? (clock.getDelta(), 0) : Math.min(0.05, clock.getDelta()), t = BENCH.freeze || BENCH.freezeT ? BENCH.t : clock.elapsedTime; ctx.state.frame++; /* freezeT: angin/air beku, kamera tetap berpegas seperti dipakai user */
+  /* Vsync-locked dt from rafNow (eliminates JS scheduling jitter in camera spring & simulation interpolation!) */
+  const rawClockDt = clock.getDelta();
+  const vsyncDt = (_prevVsyncT > 0 && nowP > _prevVsyncT) ? (nowP - _prevVsyncT) * 0.001 : rawClockDt;
+  _prevVsyncT = nowP;
+  const dt = BENCH.freeze ? 0 : Math.min(0.05, Math.max(0.001, vsyncDt)), t = BENCH.freeze || BENCH.freezeT ? BENCH.t : clock.elapsedTime; ctx.state.frame++; /* freezeT: angin/air beku, kamera tetap berpegas seperti dipakai user */
   const vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
   if (_lastVpW && (vpW !== _lastVpW || vpH !== _lastVpH)) { _lastVpW = vpW; _lastVpH = vpH; ctx.scheduleResize(100); }
   else if (!_lastVpW) { _lastVpW = vpW; _lastVpH = vpH; }
@@ -289,7 +305,8 @@ function tickBody(rafNow) {
     updatePhaseUI(ENV.hour); }
   /* Integrasikan kamera & matriks proyeksi SEBELUM skyDome/CELESTIAL/orrery/lens-flare agar bebas 1-frame lag & Halton jitter lama! */
   { const w = REDUCED ? 60 : THREE.MathUtils.lerp(2.4, 9.5, THREE.MathUtils.smoothstep(t, 0.4, 3.4)), n = 3, h = dt / n;
-    for (let s = 0; s < n; s++) for (const key of ['x', 'z', 'lz', 'yaw']) {
+    for (let s = 0; s < n; s++) for (let ki = 0; ki < 4; ki++) {
+      const key = _CAM_KEYS[ki];
       const wk = key === 'lz' ? (REDUCED ? 60 : w * 0.74) : w; // zoom berpegas lebih halus seperti lensa sinema, pan tetap responsif
       const g = key === 'lz' ? Math.log(CAM.goal.zoom) : CAM.goal[key], c = key === 'lz' ? Math.log(CAM.cur.zoom) : CAM.cur[key];
       const v = CAM.vel[key] + (wk * wk * (g - c) - 2 * wk * CAM.vel[key]) * h; CAM.vel[key] = v; const nc = c + v * h;
@@ -328,19 +345,11 @@ function tickBody(rafNow) {
   CELESTIAL.moonGroup.visible = perspK > 0.01 && CELESTIAL.moonCoreMat.uniforms.uVis.value > 0.01;
   CELESTIAL.sunHaloMat.uniforms.uVis.value = CELESTIAL.sunCoreMat.uniforms.uVis.value * perspK;
   CELESTIAL.moonHaloMat.uniforms.uVis.value = CELESTIAL.moonCoreMat.uniforms.uVis.value * perspK;
-  CELESTIAL.orrery.update({ sunDir: CELESTIAL.sunDir, moonDir: CELESTIAL.moonDir, warm: SKY_UNI.uWarmS.value, night: U.uNight.value, proj: CAM.cur.proj, zoom: CAM.cur.zoom, cam: ctx.state.cam });
+  CELESTIAL.orrery.update({ sunDir: CELESTIAL.sunDir, moonDir: CELESTIAL.moonDir, warm: SKY_UNI.uWarmS.value, night: U.uNight.value, rain: U.uOvercast.value || 0, proj: CAM.cur.proj, zoom: CAM.cur.zoom, cam: ctx.state.cam });
   /* Proyeksikan posisi 3D Matahari & Bulan ke screen-UV memakai matriks kamera bersih frame ini! */
   { GRADE.uniforms.uAsp.value = vpW / vpH; GRADE.uniforms.uZoomG.value = CAM.cur.zoom;
-    const projOrb = (grp, vis, warm, out) => {
-      if (vis < 0.02) { out.set(-2, -2, 0, 0); return; }
-      _v4.set(grp.position.x, grp.position.y, grp.position.z, 1).applyMatrix4(ctx.state.cam.matrixWorldInverse).applyMatrix4(ctx.state.cam.projectionMatrix);
-      if (_v4.w <= 0) { out.set(-2, -2, 0, 0); return; }
-      const sx = (_v4.x / _v4.w) * 0.5 + 0.5, sy = (_v4.y / _v4.w) * 0.5 + 0.5;
-      const edgeF = THREE.MathUtils.smoothstep(1.35 - Math.max(Math.abs(sx - 0.5), Math.abs(sy - 0.5)), 0, 0.55);
-      out.set(sx, sy, vis * edgeF, warm);
-    };
-    projOrb(CELESTIAL.sunGroup, CELESTIAL.sunCoreMat.uniforms.uVis.value, SKY_UNI.uWarmS.value, GRADE.uniforms.uSunScr.value);
-    projOrb(CELESTIAL.moonGroup, CELESTIAL.moonCoreMat.uniforms.uVis.value, 0, GRADE.uniforms.uMoonScr.value); }
+    _projOrb(CELESTIAL.sunGroup, CELESTIAL.sunCoreMat.uniforms.uVis.value, SKY_UNI.uWarmS.value, GRADE.uniforms.uSunScr.value);
+    _projOrb(CELESTIAL.moonGroup, CELESTIAL.moonCoreMat.uniforms.uVis.value, 0, GRADE.uniforms.uMoonScr.value); }
   /* titik asal berkas di layar dihitung di shaftAnchor() saat pass volumetrik di-render (matriks kamera final frame ini) */
   { const BU = volPass.blurMat.uniforms; BU.uJ.value = 0;
     const sy0 = CELESTIAL.sunDir.y; BU.uMix.value = ((sy0 > 0 ? 1 - THREE.MathUtils.smoothstep(sy0, 0.10, 0.62) : 0) * (1 - U.uNight.value) + 0.36 * U.uNight.value) * (1 - ENV.rainT * 0.6); }
@@ -348,8 +357,13 @@ function tickBody(rafNow) {
   { const p = CAM.cur.proj, camDist = ctx.state.cam === ortho ? D : persp.position.distanceTo(_tgtV.set(CAM.cur.x, 0, CAM.cur.z));
     const span = THREE.MathUtils.lerp(viewH(CAM.cur.zoom) * 0.707, Math.min(camDist * 0.55, viewH(CAM.cur.zoom) * 1.15), p);
     const fogK = THREE.MathUtils.lerp(1.0, 0.8, THREE.MathUtils.smoothstep(CAM.cur.zoom, 2.2, 16.0)); // fisika kabut kini sudah absolut (meter); ini cuma sentuhan artistik ringan, bukan lagi penentu
-    U.uFogFar.value.x *= fogK; U.uFogFar.value.y *= fogK;
-    U.uFogRef.value.set(camDist, span, 0); U.uFrameJ.value = (ctx.state.frame * 0.618034) % 1; }
+    /* Multiply from unscaled sky-weather base (never compound *= fogK across non-skyDirty frames -> zero 10 Hz fog strobe!) */
+    if (U.uFogFar._baseX !== undefined) {
+      U.uFogFar.value.x = U.uFogFar._baseX * fogK;
+      U.uFogFar.value.y = U.uFogFar._baseY * fogK;
+    }
+    const _stillLock = !BENCH.freeze && (JIT.stillF || 0) >= 12;
+    U.uFogRef.value.set(camDist, span, 0); U.uFrameJ.value = (_stillLock || BENCH.freezeT) ? 0.37 : ((ctx.state.frame * 0.618034) % 1); }
   /* Volumetrik Crepuscular Shafts: tegas & rapi di Pagi (06:15-08:45) & Sore/Golden Hour (15:30-17:50), jernih tipis (14%) di siang, perak lembut di malam.
      Digerakkan oleh elevasi fisik asli Matahari (CELESTIAL.sunDir.y, bukan L.y yang dijepit >= 0.24!) & tidak pernah dimatikan AQ. */
   { const day = 1 - U.uNight.value;
@@ -360,11 +374,12 @@ function tickBody(rafNow) {
     /* Use viewport-local ENV.camRain (plus explicit Rain/Storm modes) so a distant cloud cell 4 km away never forces 6 volumetric sub-passes at dry midday! */
     const localRain = Math.max(ENV.camRain || 0, ENV.wxMode >= 2 ? (ENV.rainT || 0) : 0);
     const rainVol = THREE.MathUtils.clamp(Math.max(localRain * 0.95, (ENV.stormT || 0) * 1.15), 0, 1.25);
-    const middayFade = 1 - THREE.MathUtils.smoothstep(sunY, 0.44, 0.54);
-    const vk = Math.max(day * Math.max(goldenK, 0.12 * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06) * middayFade), U.uNight.value * 0.44) * (1 - ENV.rainT * 0.30) * (1 - U.uCel.value);
+    const middayFade = 1 - THREE.MathUtils.smoothstep(sunY, 0.38, 0.48);
+    const vk = Math.max(day * Math.max(goldenK, 0.09 * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06) * middayFade), U.uNight.value * 0.44) * (1 - ENV.rainT * 0.30) * (1 - U.uCel.value);
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
-    /* VolumetricPass TETAP aktif selama ada hujan/badai (bahkan di siang bolong!) agar 3D rain mist, road spray, & volumetric lamp halos menyala! */
-    U.uVolOn.value = !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.02) ? 1 : 0;
+    /* De-duplicate volumetric pass at dry midday (fog_fragment + GRADE sun-bloom already handle midday atmosphere);
+       keep full volumetric shafts active during Pagi, Sore/Golden Hour, Night, Rain, and Storm! */
+    U.uVolOn.value = !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.045) ? 1 : 0;
     if (U.uSmogTex.value) U.uSmogP.value.w = GPU.tier >= 2 && U.uVolOn.value > 0.5 && AQ.lvl < 3 ? 2 : 1; /* [SMOG v2] stabil di AQ L0..L2 */
     U.uShadowBlend.value = 0;
     if (U.uVolOn.value) { U.uVolDir.value.copy(U.uCamBack.value).negate();
@@ -1004,7 +1019,9 @@ function tickBody(rafNow) {
   if ((MOUSE.dirty || ctx.state.candN > 0) && ptrs.size === 0 && ctx.state.frame % 2 === 0) { MOUSE.dirty = resolveHover(); }
   const active = ctx.state.pinnedF >= 0 ? ctx.state.pinnedF : ctx.state.hoverF; U.uHoverId.value = active; U.uHoverAmt.value = 0; U.uHoverAmt2.value = 0;
   setOutline(active); stepOutline(dt);
-  U.uSrcMode.value += (ctx.state.SRC_GOAL - U.uSrcMode.value) * Math.min(1, dt * 6); GRADE.uniforms.uNight.value = U.uNight.value; GRADE.uniforms.uWet.value = U.uWet.value;
+  U.uSrcMode.value += (ctx.state.SRC_GOAL - U.uSrcMode.value) * Math.min(1, dt * 6); GRADE.uniforms.uNight.value = U.uNight.value; GRADE.uniforms.uHour.value = U.uHour.value; GRADE.uniforms.uWet.value = U.uWet.value;
+  /* Bloom threshold/strength owned by sky-weather.js; only guard GRADE uBloomStr against debug-disabled bloom so stale tBloom never leaks. */
+  if (bloom && (!bloom.enabled || bloom.supported === false)) GRADE.uniforms.uBloomStr.value = 0.0;
   animeWorld.update({
     t, dt, CEL, cam: ctx.state.cam, ortho, D, CAM, z, pProj, viewH,
     warm: GRADE.uniforms.uWarm.value, dpr: CFG.dpr, innerHeight: vpH
@@ -1013,9 +1030,16 @@ function tickBody(rafNow) {
   {
     const inCel = CEL.cur > 0.35;
     applyWorldModeVisibility(inCel, false);
-    if (ctx.LAMP_CONE_GROUP) ctx.LAMP_CONE_GROUP.visible = !inCel && z >= 1.15 && (ENV.hour >= 17.50 || ENV.hour <= 6.05);
+    if (ctx.LAMP_CONE_GROUP) {
+      const lampOn = !inCel && !CFG.mobileUltra && (_lampConeWasVis ? z >= 1.05 : z >= 1.20) && (ENV.hour >= 17.50 || ENV.hour <= 6.05 || (ENV.rainT || 0) > 0.55);
+      _lampConeWasVis = lampOn;
+      ctx.LAMP_CONE_GROUP.visible = lampOn;
+    }
     if (window.__brandSigns) window.__brandSigns.visible = !inCel && ppmNow > 0.58;
-    if (ctx.pedMesh) ctx.pedMesh.visible = z > 0.88;
+    if (ctx.pedMesh) {
+      _pedWasVis = _pedWasVis ? z > 0.80 : z > 0.92;
+      ctx.pedMesh.visible = _pedWasVis;
+    }
     const tMs = ctx.TRAIN_MESHES || ctx.TRAINS?.meshes || [];
     for (let i = 0; i < tMs.length; i++) tMs[i].visible = !inCel && tMs[i].count > 0;
     cloudMesh.visible = !inCel && cloudU.uOpacity.value > 0.004;
@@ -1046,7 +1070,7 @@ function tickBody(rafNow) {
   }
   /* Fit shadow cascade + whole-city bake + static/dynamic cache AFTER all LOD/visibility/sim updates and BEFORE TAA Halton jitter! */
   if (!ctx.state.__warming && ctx.ensureDistrictLandmarks && (ctx.state.frame & 15) === 0) {
-    ctx.ensureDistrictLandmarks(CAM.cur.x, CAM.cur.z);
+    ctx.ensureDistrictLandmarks(CAM.cur.x, CAM.cur.z, CAM.cur.zoom);
   }
   if (!ctx.state.__warming && ctx.mobileBldgStreamer) {
     ctx.mobileBldgStreamer.update(CAM.cur.x, CAM.cur.z, CAM.cur.zoom, ctx.state.frame);
@@ -1070,7 +1094,8 @@ function tickBody(rafNow) {
       SL.updateMatrixWorld(); SL.target.updateMatrixWorld(); SL.shadow.updateMatrices(SL);
       U.uShadowTex.value = SL.shadow.map.texture; U.uShadowMat.value.copy(SL.shadow.matrix);
       U.uShadowTexel.value = 1 / Math.max(1024, CFG.shadow);
-      U.uShadowNrmBias.value = Math.min(0.72, Math.max(0.14, (SH.SA / Math.max(1024, CFG.shadow)) * 0.55));
+      /* Scale normal bias with shadow texel size up to 1.65m so wide overview (3.3m/texel) stays free of roof/facade shadow acne! */
+      U.uShadowNrmBias.value = Math.min(1.65, Math.max(0.14, (SH.SA / Math.max(1024, CFG.shadow)) * 0.52));
     } }
   pm('shadowfit');
   // [INTERACTIVE TILT-SHIFT v17 — RESTORED FULL f1fbb85 OPTICS + LIVE HOVER & 3D CLICK-TO-FOCUS!]
@@ -1079,51 +1104,56 @@ function tickBody(rafNow) {
     focus.lockTimer -= dt;
     if (focus.lockTimer <= 0) { focus.lockTimer = 0; focus.lockF = -1; focus.lockWorld = null; focus.lockY = null; }
   }
-  const clampFocus = v => Number.isFinite(v) ? THREE.MathUtils.clamp(v, 0.08, 0.92) : 0.5;
   const focusF = active >= 0 ? active : ctx.state.rawHoverF;
   const fk = focusF >= 0 ? FT[focusF].kind : '';
   const hasLock = ctx.state.pinnedF >= 0 || focus.lockF >= 0 || !!focus.lockWorld || focus.lockY !== null;
   if (ctx.state.pinnedF >= 0) {
     const F = FT[ctx.state.pinnedF], [, sy] = project(F.c[0], F.top * 0.45, F.c[1]);
-    focus.goal = clampFocus(1 - sy / vpH);
+    focus.goal = _clampFocus(1 - sy / vpH);
   } else if (focus.lockF >= 0) {
     const F = FT[focus.lockF], [, sy] = project(F.c[0], F.top * 0.45, F.c[1]);
-    focus.goal = clampFocus(1 - sy / vpH);
+    focus.goal = _clampFocus(1 - sy / vpH);
   } else if (focus.lockWorld) {
     const [, sy] = project(focus.lockWorld.x, focus.lockWorld.y || 0, focus.lockWorld.z);
-    focus.goal = clampFocus(1 - sy / vpH);
+    focus.goal = _clampFocus(1 - sy / vpH);
   } else if (focus.lockY !== null) {
-    focus.goal = clampFocus(focus.lockY);
+    focus.goal = _clampFocus(focus.lockY);
   } else if (focusF >= 0 && (fk === 'b' || fk === 'm' || fk === 'hi' || fk === 'l')) {
     const F = FT[focusF], [, sy] = project(F.c[0], F.top * 0.45, F.c[1]);
-    focus.goal = clampFocus(1 - sy / vpH);
+    focus.goal = _clampFocus(1 - sy / vpH);
   } else if (MOUSE.in && MOUSE.type !== 'touch' && MOUSE.y >= 0) {
-    focus.goal = clampFocus(1 - MOUSE.y / vpH);
+    focus.goal = _clampFocus(1 - MOUSE.y / vpH);
   } else {
     focus.goal = 0.5;
   }
   if (!Number.isFinite(focus.cur)) focus.cur = 0.5;
   const focusSpd = focus.clickPulse > 0.05 ? 10.5 : 6.8;
   focus.cur += (focus.goal - focus.cur) * (REDUCED ? 1 : 1 - Math.exp(-focusSpd * dt));
-  /* Diorama zooms (20m-100m) pertahankan tilt-shift optis penuh; overview 200m-500m tetap lembut sinematik tanpa blur kasar! */
-  const farEase = THREE.MathUtils.lerp(0.32, 1.0, THREE.MathUtils.smoothstep(z, 0.28, 0.85));
+  /* Diorama zooms: smooth ramp to 0 across z=0.56..0.84 -> ZERO 1-frame Bokeh pop! */
+  const farEase = THREE.MathUtils.smoothstep(z, 0.56, 0.84);
   const str = THREE.MathUtils.clamp(THREE.MathUtils.mapLinear(z, 0.75, 3.6, 1.0, 0.18), 0.18, 1.0) * farEase * THREE.MathUtils.lerp(1.0, 0.68, pProj) * (1.0 - U.uCel.value * 0.85);
   const bandCur = Math.max(0.13, CFG.tilt.band + (hasLock || focusF >= 0 || (MOUSE.in && MOUSE.type !== 'touch') ? 0 : 0.045) + (1.0 - farEase) * 0.12 - focus.clickPulse * 0.025);
-  const scrimVal = 1.0 - U.uCel.value * 0.5;
+  const scrimVal = (1.0 - U.uCel.value * 0.5) * THREE.MathUtils.smoothstep(z, 0.56, 0.74);
   if (GRADE.uniforms.uFocus) GRADE.uniforms.uFocus.value = focus.cur;
   if (GRADE.uniforms.uBand) GRADE.uniforms.uBand.value = bandCur;
   if (GRADE.uniforms.uPersp) GRADE.uniforms.uPersp.value = pProj;
   if (GRADE.uniforms.uStr) GRADE.uniforms.uStr.value = str;
   if (GRADE.uniforms.uScrim) GRADE.uniforms.uScrim.value = scrimVal;
-  TILTS.forEach(p => {
-    if (!p?.uniforms) return;
+  for (let ti = 0; ti < TILTS.length; ti++) {
+    const p = TILTS[ti];
+    if (!p?.uniforms) continue;
     if (p.uniforms.uFocus) p.uniforms.uFocus.value = focus.cur;
     if (p.uniforms.uStr) p.uniforms.uStr.value = str;
     if (p.uniforms.uScrim) p.uniforms.uScrim.value = scrimVal;
     if (p.uniforms.uBand) p.uniforms.uBand.value = bandCur;
-  });
+    if ('enabled' in p && p.uBokehOn) {
+      const bokehOn = !CFG.fastMobile && (str >= 0.01 || scrimVal >= 0.01);
+      p.enabled = bokehOn;
+      if (!bokehOn) p.uBokehOn.value = 0;
+    }
+  }
   if (ctx.state.tipF >= 0) {
-    const tipW = tip.offsetWidth || 280, tipH = ctx.state.tipH || 180;
+    const tipW = ctx.state.tipW || 280, tipH = ctx.state.tipH || 180;
     let tx, ty;
     if (vpW <= 640) {
       /* On narrow mobile portrait screens, anchor tooltip cleanly centered near top below header so it never overlaps fingers or bottom dock! */
@@ -1139,35 +1169,52 @@ function tickBody(rafNow) {
     _lastMiniX = CAM.cur.x; _lastMiniZ = CAM.cur.z; drawMini();
   }
   pm('labels/hud/mini');
-  /* TAA aktif kontinu di ortho & perspektif: simpan projectionMatrix BERSIH (tanpa Halton jitter) untuk post-TAA CloudOverlayPass agar awan 100% anteng & nol goyang! */
+  /* Hybrid MSAA 2x + Convergent TAA:
+     - Camera moving (pan/orbit/zoom): subpixel Halton jitter (0.55) + temporal reprojection kills 8x motion crawl!
+     - Camera stationary (>= 6 frames): jitter decays smoothly to 0.0 (hardware MSAA 2x keeps crisp silhouettes with 0.00% static oscillation!) */
   { const useT = JIT.on && !CFG.fastMobile; taa.enabled = useT;
+    if (GRADE.uniforms.uFxaaOn) GRADE.uniforms.uFxaaOn.value = useT ? 0.0 : 1.0;
     JIT.projClean.copy(ctx.state.cam.projectionMatrix);
     JIT.invProjClean.copy(ctx.state.cam.projectionMatrixInverse);
     if (useT) { ctx.state.cam.updateMatrixWorld(); JIT.vp.multiplyMatrices(ctx.state.cam.projectionMatrix, ctx.state.cam.matrixWorldInverse);
       if (volPass.unjitteredVP) volPass.unjitteredVP.copy(JIT.vp);
       if (JIT.had && Math.abs(JIT.vp.determinant()) > 1e-12) { taa.res.uniforms.uRe.value.multiplyMatrices(JIT.vpPrev, _invVP.copy(JIT.vp).invert()); const tp = _v4.set(CAM.cur.x, 0, CAM.cur.z, 1).applyMatrix4(JIT.vp); taa.res.uniforms.uZ.value = Math.abs(tp.w) > 1e-6 ? tp.z / tp.w : 0; } else taa.valid = false;
       const pAnim = Math.abs(CAM.projLin - CAM.goal.proj) > 1e-4;
-      const rot = Math.abs(CAM.cur.yaw - JIT.yaw) > 2e-4, panMov = (ctx.state.cam === persp || U.uVolOn.value > 0.5) && (Math.abs(CAM.vel.x) > 0.6 || Math.abs(CAM.vel.z) > 0.6);
-      const zVelK = rot || pAnim ? 0 : THREE.MathUtils.clamp(Math.abs(CAM.vel.lz) * 16.0, 0, 1);
-      /* In non-rotating orthographic view, reprojection is depth-independent affine -> skip 5-tap full-res Float depth fetch (-6.5M reads/frame!) */
+      const rot = Math.abs(CAM.cur.yaw - JIT.yaw) > 2e-4;
+      const dxC = Math.abs(CAM.cur.x - (JIT._px ?? CAM.cur.x)), dzC = Math.abs(CAM.cur.z - (JIT._pz ?? CAM.cur.z)), dzmC = Math.abs(CAM.cur.zoom - (JIT._pzm ?? CAM.cur.zoom));
+      JIT._px = CAM.cur.x; JIT._pz = CAM.cur.z; JIT._pzm = CAM.cur.zoom;
+      const camMovingTaa = pAnim || rot || dxC > 1e-3 || dzC > 1e-3 || dzmC > 1e-4 || Math.abs(CAM.vel.x) > 0.15 || Math.abs(CAM.vel.z) > 0.15 || Math.abs(CAM.vel.lz) > 0.004;
+      JIT.stillF = camMovingTaa ? 0 : Math.min(30, (JIT.stillF || 0) + 1);
+      const panMov = (ctx.state.cam === persp || U.uVolOn.value > 0.5) && (Math.abs(CAM.vel.x) > 0.6 || Math.abs(CAM.vel.z) > 0.6);
+      const zVelK = rot || pAnim ? 0 : THREE.MathUtils.clamp(Math.max(Math.abs(CAM.vel.lz) * 14.0, dzmC * 12.0), 0, 1);
       const needTaaDepth = !BENCH.noDepth && (!ctx.state.cam.isOrthographicCamera || rot || pAnim);
       taa.res.uniforms.tDepth.value = sceneDepthTex; taa.res.uniforms.uDepthOn.value = needTaaDepth ? 1 : 0;
       taa.res.uniforms.uZoomVel.value = zVelK;
-      taa.res.uniforms.uA.value = pAnim ? 0.62 : rot ? 0.2 : panMov ? 0.14 : 0.085;
+      taa.res.uniforms.uA.value = pAnim ? 0.55 : rot ? 0.22 : (zVelK > 0.15 ? 0.16 : panMov ? 0.16 : (JIT.stillF >= 6 ? 0.08 : 0.14));
       taa.out.uniforms.uK.value = 0.0; JIT.yaw = CAM.cur.yaw; JIT.vpPrev.copy(JIT.vp); JIT.had = true;
-      const k = (JIT.k++ % 8) + 1, jScale = 1.0 - 0.50 * zVelK, jx = (halton(k, 2) - 0.5) * jScale, jy = (halton(k, 3) - 0.5) * jScale, e = ctx.state.cam.projectionMatrix.elements;
+      /* Zero-jitter Hardware MSAA 2x + Temporal Stabilization:
+         When sceneRT already runs hardware MSAA >= 2, skip Halton projection jitter completely -> 0.00% static oscillation
+         AND zero jitter-bounce during pan/orbit/zoom while temporal reprojection smooths subpixel crawl!
+         Fall back to stationary-convergent Halton jitter only when msaa === 0. */
+      const settleK = 1.0 - THREE.MathUtils.smoothstep(JIT.stillF, 3, 10);
+      const k = (JIT.k++ % 8) + 1, jScale = (CFG.msaa >= 2 ? 0.0 : (0.68 - 0.25 * zVelK) * settleK), jx = (halton(k, 2) - 0.5) * jScale, jy = (halton(k, 3) - 0.5) * jScale, e = ctx.state.cam.projectionMatrix.elements;
       renderer.getDrawingBufferSize(_drawBufSz);
       const jw = Number.isFinite(_drawBufSz.x) && _drawBufSz.x > 0 ? _drawBufSz.x : vpW;
       const jh = Number.isFinite(_drawBufSz.y) && _drawBufSz.y > 0 ? _drawBufSz.y : vpH;
-      if (ctx.state.cam.isOrthographicCamera) { e[12] += 2 * jx / jw; e[13] += 2 * jy / jh; }
-      else { e[8] += 2 * jx / jw; e[9] += 2 * jy / jh; }
-      ctx.state.cam.projectionMatrixInverse.copy(ctx.state.cam.projectionMatrix).invert();
+      if (jScale > 0.001) {
+        if (ctx.state.cam.isOrthographicCamera) { e[12] += 2 * jx / jw; e[13] += 2 * jy / jh; }
+        else { e[8] += 2 * jx / jw; e[9] += 2 * jy / jh; }
+        ctx.state.cam.projectionMatrixInverse.copy(ctx.state.cam.projectionMatrix).invert();
+      }
       aoCam.projectionMatrix.copy(ctx.state.cam.projectionMatrix); aoCam.projectionMatrixInverse.copy(ctx.state.cam.projectionMatrixInverse); }
     else { JIT.had = false; if (volPass.unjitteredVP) volPass.unjitteredVP.multiplyMatrices(ctx.state.cam.projectionMatrix, ctx.state.cam.matrixWorldInverse); } }
   if (!ctx.state.__warming) __liveF++;
   {
-    const gtaoActive = Boolean(gtao && CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && AQ.aoK * (1 - U.uCel.value) > 0.005);
-    const sscsDetail = AQ.lvl < 2 && GPU.tier > 0 && U.uCel.value < 0.99 && !CFG.fastMobile && z >= 1.12 && (ctx.state.__warming || __liveF > 3);
+    /* GTAO enabled + smooth zoom ramp (1.15..1.55) owned solely by stepFX(); sscsDetail uses hysteresis (1.04/1.18)! */
+    const gtaoActive = Boolean(gtao?.enabled);
+    const sscsZOk = _sscsWasOn ? (z >= 1.04) : (z >= 1.18);
+    const sscsDetail = AQ.lvl < 2 && GPU.tier > 0 && U.uCel.value < 0.99 && !CFG.fastMobile && sscsZOk && (ctx.state.__warming || __liveF > 3);
+    _sscsWasOn = sscsDetail;
     sscsPass.enabled = sscsDetail || gtaoActive;
     if (CEL_PASS) CEL_PASS.enabled = CEL.cur > 0.002 || CEL.wipe > 0.001;
     if (sscsPass.enabled) {
@@ -1186,11 +1233,12 @@ function tickBody(rafNow) {
       volPass.rayMat.uniforms.uCamPos.value.copy(ctx.state.cam.position);
       volPass.rayMat.uniforms.uIsOrtho.value = ctx.state.cam.isOrthographicCamera ? 1 : 0;
     }
-    GRADE.uniforms.uInvProj.value.copy(ctx.state.cam.projectionMatrixInverse); GRADE.uniforms.uCamWorldG.value.copy(ctx.state.cam.matrixWorld); /* [ATMOS v3] heat haze dunia */
+    /* Post-TAA GRADE always receives unjittered invProjClean for world-anchored heat haze */
+    GRADE.uniforms.uInvProj.value.copy((JIT.on && !CFG.fastMobile && JIT.invProjClean) ? JIT.invProjClean : ctx.state.cam.projectionMatrixInverse);
+    GRADE.uniforms.uCamWorldG.value.copy(ctx.state.cam.matrixWorld);
     if (gtao) {
-      gtao.enabled = gtaoActive;
       gtao.syncActiveMemory?.(gtaoActive);
-      if (gtao.enabled) {
+      if (gtaoActive) {
         const aoRad = THREE.MathUtils.clamp(viewH(z) * 0.028, 2.6, 12.5);
         gtao.gtaoMaterial.uniforms.radius.value = aoRad;
         gtao.gtaoMaterial.uniforms.thickness.value = aoRad * 0.92;

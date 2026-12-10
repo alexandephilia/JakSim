@@ -77,7 +77,29 @@ function scanIds(file, text, codeLines, refs) {
       if (!codeLines[n].startsWith(m[0], m.index)) refs.push({ id: m[0], file, line: n + 1, kind: 'comment', role: 'comment' });
     }
   }
+  // Resolve direct registrations in literal for-of tables, including tuple columns.
+  // Do not treat other IDs in a tuple, lookups, or a shadowed nested binding as registrations.
+  const loopCalls = new WeakMap();
+  function traceLoop(node) {
+    const binding = node.left.declarations?.[0]?.id;
+    if (!binding || node.right.type !== 'ArrayExpression') return;
+    for (const stmt of (node.body.type === "BlockStatement" ? node.body.body : [node.body])) {
+      const call = stmt.expression;
+      if (call?.type !== 'CallExpression' || !/^(?:addDet|addPartDet)$/.test(call.callee.name)) continue;
+      const arg = call.arguments[0];
+      if (arg?.type !== 'Identifier') continue;
+      const col = binding.type === 'ArrayPattern' ? binding.elements.findIndex(el => el?.name === arg.name) : -1;
+      if (col < 0 && binding.name !== arg.name) continue;
+      for (const row of node.right.elements) {
+        const literal = col < 0 ? row : row?.elements?.[col];
+        if (literal?.type !== 'Literal' || !featureId.test(literal.value)) continue;
+        const calls = loopCalls.get(literal) ?? [];
+        calls.push(call.callee.name); loopCalls.set(literal, calls);
+      }
+    }
+  }
   function visit(node, parent, table) {
+    if (node.type === 'ForOfStatement') traceLoop(node);
     if (node.type === 'VariableDeclarator') table = node.id.name;
     const key = parent?.type === 'Property' && parent.key === node;
     const id = node.type === 'Literal' ? node.value : key && node.name;
@@ -106,7 +128,10 @@ function scanIds(file, text, codeLines, refs) {
         siteUse = ['===', '=='].includes(parent.operator);
       }
       ref.siteUse = siteUse && !/skip|exclu/i.test(table ?? '');
-      refs.push(ref);
+      const calls = loopCalls.get(node);
+      if (calls) {
+        for (const call of calls) refs.push({ ...ref, kind: 'lookup', registration: true, siteUse: true, how: `${call}(…) via for-of` });
+      } else refs.push(ref);
     }
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) { for (const child of value) if (child?.type) visit(child, node, table); }

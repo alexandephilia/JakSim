@@ -620,10 +620,10 @@ export function initTanahAbangSlipi(ctx) {
   addDet('w1050185304', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h; // 84 m (koreksi dari OSM 14 m!)
     /* Podium granit terakota (0..12 m) + menara persik-krem 24 lantai + tulang kaca biru-toska tengah + mahkota kaca panorama melebar 4 lantai! */
-    LMK.put(matTerra,       ext([scaleR(ring, 1.010)], 0, 12.0), fid);
+    LMK.put(matTerra,       ext([safeInset(scaleR(ring, 1.014), 0.50)], 0, 12.0), fid);
     LMK.put(w1SkyGlass,     ext([scaleR(ring, 1.014)], 2.2, 10.2), fid);
     const tRing = scaleR(ring, 0.80);
-    LMK.put(matPeninPeach,  ext([tRing], 12.0, H - 14.0), fid);
+    LMK.put(matPeninPeach,  ext([safeInset(tRing, 0.50)], 12.0, H - 14.0), fid);
     for (let y = 15.2; y < H - 14.5; y += 3.3) LMK.put(matW77DarkG, ext([scaleR(tRing, 1.006)], y, y + 1.45), fid);
     /* Tulang vertikal kaca biru-toska reflektif di pusat fasad utama */
     const es = longestEdges(tRing, 14);
@@ -1071,7 +1071,7 @@ export function initTanahAbangSlipi(ctx) {
       const ribLen = Math.max(6, bDepth - 4.0);
       /* Grounded plinth + recessed dark retail arcade base + upper articulated plaster body */
       LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.15, 0.65), fid);
-      LMK.put(matDarkCharc, ext([scaleR(ring, 0.968)], 0.65, yArcade), fid);
+      LMK.put(matDarkCharc, ext([safeInset(scaleR(ring, 0.974), 0.50)], 0.65, yArcade), fid);
       LMK.put(w1SkyGlass,   ext([scaleR(ring, 0.974)], 0.95, yArcade - 0.55), fid);
       LMK.put(matTaCream,   ext([scaleR(ring, 0.992)], yArcade, H - 1.5), fid);
       /* Accent corporate spandrel fascia + stepped aluminum cornice + perimeter parapet wall */

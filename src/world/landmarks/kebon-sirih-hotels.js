@@ -15,14 +15,14 @@ export const KEBON_SIRIH_HOTELS_CURATION = {
   w127341869:  { n: 'Menara Multimedia · Telkom Kebon Sirih', h: 74, st: 3, t: 'office', own: true, note: 'Menara Multimedia Telkom Indonesia (Jl. Kebon Sirih No. 10–12): menara telekomunikasi putih beraksen merah & menara transmisi atap.' },
   w317753794:  { n: 'Artotel Thamrin Jakarta (Mural Darbotz)', h: 32, st: 3, t: 'hotel', own: true, note: 'Artotel Thamrin (Aboday + Mural 360° Darbotz "Monster Goes Out at Night", Jl. Sunda No. 3): hotel butik seni berfasad mural monokrom-ungu kontras tinggi & neon ARTOTEL.' },
   w497105904:  { n: 'Millennium Hotel Sirih Jakarta', h: 58, st: 3, t: 'hotel', own: true, note: 'Millennium Hotel Sirih Jakarta (15 lantai, 58 m, Jl. H. Fachrudin No. 3): fasad granit krem-gading bertingkat klasik 1994, porte-cochère luas, kolam podium tropis, & logo resmi Millennium.' },
-  w121706082:  { n: 'Ascott Jakarta (Kebon Kacang)', h: 88, st: 3, t: 'hotel', own: true, note: 'Ascott Jakarta (Jl. Kebon Kacang Raya No. 2): menara serviced-residence mewah sampanye-kaca bertingkat & logo resmi The Ascott.' },
+  /* Ascott Jakarta (w121706082) owned canonically by thamrin-cfd-showcase.js */
   w668630194:  { n: 'ibis Styles Jakarta Tanah Abang', h: 63, st: 3, t: 'hotel', own: true, note: 'ibis Styles Jakarta Tanah Abang (Jl. H. Fachrudin): fasad blok geometris modern beraksen warna hijau-kuning-koral terinspirasi pasar tekstil & logo resmi ibis Styles.' },
   w668630195:  { n: 'Midpoint Place Tanah Abang', h: 84, st: 3, t: 'office', own: true, note: 'Midpoint Place (Jl. H. Fachrudin No. 26): menara perkantoran & gaya hidup kaca perak-biru berdampingan dengan ibis Styles Tanah Abang.' },
   /* Aston Kartika Grogol (w156926457) dikelola tunggal di osm-buildings.js + grogol-trisakti-untar.js (nol duplikasi/overlap logo!) */
   w1533737142: { n: 'Fairfield by Marriott Jakarta Soekarno-Hatta / Slipi', h: 77, st: 3, t: 'hotel', own: true, note: 'Fairfield Inn Slipi (Jl. Letjen S. Parman): menara hotel modern kaca-pasir hangat bermahkota biru navy & logo resmi Fairfield by Marriott.' },
   w155112976:  { n: 'Morrissey Hotel Residences Menteng', h: 28, st: 3, t: 'hotel', own: true, note: 'Morrissey Hotel Menteng (Jl. K.H. Wahid Hasyim No. 70): hotel butik loft industrial bata merah ekspos, rangka baja hitam, & balkon Juliet.' },
-  w120827522:  { n: 'All Seasons Jakarta Thamrin', h: 48, st: 3, t: 'hotel', own: true, note: 'All Seasons Thamrin (Jl. Talang Betutu, Dukuh Atas): fasad putih-modern beraksen hijau limau khas Accor & mahkota LED hijau.' },
-  w380531360:  { n: 'Holiday Inn Express Jakarta Wahid Hasyim', h: 28, st: 3, t: 'hotel', own: true, note: 'Holiday Inn Express Wahid Hasyim (Jl. K.H. Wahid Hasyim No. 123): fasad biru kobalt & putih khas IHG lengkap logo resmi.' },
+  w120827522:  { n: 'All Seasons Jakarta Thamrin', h: 48, st: 3, t: 'hotel', own: true, note: 'All Seasons Thamrin (Jl. Talang Betutu, Dukuh Atas): fasad putih-modern beraksen hijau limau khas Accor, mahkota LED hijau & atap bar Skyloft.' },
+  /* Holiday Inn Express Wahid Hasyim (w380531360) owned canonically by thamrin-corridor.js */
   w495324437:  { n: 'Hotel Ashley Wahid Hasyim', h: 32, st: 3, t: 'hotel', own: true, note: 'Hotel Ashley Wahid Hasyim: hotel butik modern arang-sampanye berkanopi hangat di koridor kuliner Sabang/Wahid Hasyim.' },
   w495324458:  { n: 'The Akmani Hotel Jakarta', h: 35, st: 3, t: 'hotel', own: true, note: 'The Akmani Hotel (Jl. K.H. Wahid Hasyim No. 91): hotel butik modern travertine-kayu jati hangat.' },
   w485254696:  { n: 'Paragon Wahid Hasyim / Hotel Paragon', h: 39, st: 3, t: 'hotel', own: true, note: 'Hotel Paragon Kebon Sirih / Menteng: menara hotel krem-zamrud bertingkat di koridor Menteng.' },
@@ -404,25 +404,7 @@ export function initKebonSirihHotels(ctx) {
      5) ASCOTT JAKARTA (w121706082, 88 m), IBIS STYLES TANAH ABANG (w668630194, 63 m),
         MIDPOINT PLACE (w668630195, 84 m), ASTON KARTIKA (w156926457, 70 m), FAIRFIELD INN (w1533737142, 77 m)
      ============================================================================ */
-  /* 5A) Ascott Jakarta (w121706082, 88 m) */
-  addDet('w121706082', ({ r, fid, ring, o, cx, cz, scaleR }) => {
-    const POD = 14, H = 88;
-    LMK.put(matAndesite, ext([scaleR(ring, 1.004)], 0, 1.8), fid);
-    LMK.put(matChamp,    ext([scaleR(ring, 0.996)], 1.8, POD), fid);
-    LMK.put(matLeafL,    ext([scaleR(ring, 0.94)], POD, POD + 1.0), fid);
-    LMK.put(matHotWarmG, ext([scaleR(ring, 0.86)], POD, H - 5), fid);
-    for (let y = POD + 3.5; y < H - 5; y += 3.5) LMK.put(matIvory, ext([scaleR(ring, 0.878)], y, y + 0.95), fid);
-    const rAscTop = scaleR(ring, 0.89);
-    LMK.put(matChamp,    ext([rAscTop], H - 5.2, H + 0.5), fid);
-    addRimLed(matWarmLed, scaleR(ring, 0.895), H + 0.45, 0.32, fid);
-    const sAsc = mkOfficialLogoMat(ctx, 'ascott', {
-      mode: 'fascia', bg: '#1e1c1a', forceMonoColor: '#f0d696', border: '#c49d4c',
-      wPx: 768, hPx: 512, glowCol: 'vec3(1.15, 0.96, 0.56)', nightGain: 2.05,
-    });
-    mountLogoFlushOnRing(ctx, rAscTop, cx, cz, 0, -1, H - 2.6, 12.0, 5.0, sAsc, {
-      minL: 10, backing: { mat: matChamp, fid }, label: 'Ascott_Jakarta',
-    });
-  });
+  /* 5A) Ascott Jakarta (w121706082) is owned canonically by thamrin-cfd-showcase.js (zero duplicate shell!) */
 
   /* 5B) ibis Styles Jakarta Tanah Abang (w668630194, 63 m — FULL ARCHITECTURAL REDESIGN replacing flat neon green roof slab!) */
   addDet('w668630194', ({ r, fid, ring, cx, cz, scaleR }) => {
@@ -606,6 +588,9 @@ export function initKebonSirihHotels(ctx) {
     for (let y = 5.0; y < H - 3.2; y += 3.3) LMK.put(matPureWhite, ext([scaleR(ring, 1.002)], y, y + 1.65), fid);
     LMK.put(matLimeAcc,   ext([scaleR(ring, 1.014)], H - 3.2, H + 0.5), fid);
     addRimLed(matLimeLed, scaleR(ring, 1.016), H + 0.45, 0.32, fid);
+    // Retain the Skyloft garden and east-facing channel letters on the hotel’s own crown.
+    LMK.put(matLeafL, ext([scaleR(ring, 0.84)], H + 0.5, H + 0.75), fid);
+    put3DTextOnRing(LMK, edges, matWhiteClean, 'ALL SEASONS', scaleR(ring, 1.014), cx, cz, 1, 0, H - 3.0, 1.65, 0.34, fid, { minL: 12, maxFrac: 0.72 });
     const sAll = mkOfficialLogoMat(ctx, null, {
       mode: 'fascia', bg: '#5a9e22', accent: '#ffffff', wPx: 768, hPx: 224,
       glowCol: 'vec3(0.86, 1.22, 0.52)', nightGain: 2.0,
@@ -620,22 +605,7 @@ export function initKebonSirihHotels(ctx) {
     });
   });
 
-  /* 6C) Holiday Inn Express Wahid Hasyim (w380531360, 28 m — Cobalt Blue & White IHG + OFFICIAL LOGO!) */
-  addDet('w380531360', ({ r, fid, ring, cx, cz, scaleR }) => {
-    const H = 28;
-    LMK.put(matIhgBlue,   ext([scaleR(ring, 1.005)], 0, 4.6), fid);
-    LMK.put(matHotWarmG,  ext([scaleR(ring, 0.980)], 4.6, H - 2.4), fid);
-    for (let y = 4.6; y < H - 2.4; y += 3.3) LMK.put(matPureWhite, ext([scaleR(ring, 1.002)], y, y + 1.65), fid);
-    /* Hollow cobalt parapet crown (NEVER solid blue roof slab! Roof membrane & MEP built cleanly in thamrin-corridor.js) */
-    LMK.put(matIhgBlue,   hollowParapet(scaleR(ring, 1.012), H - 2.4, H + 0.5, 0.0, 0.65), fid);
-    const sHie = mkOfficialLogoMat(ctx, 'holiday-inn-express', {
-      mode: 'fascia', bg: '#f6f8fa', accent: '#0b4c8c',
-      wPx: 512, hPx: 512, glowCol: 'vec3(0.92, 0.98, 1.0)', nightGain: 1.95,
-    });
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.002), cx, cz, 0, 1, H - 4.2, 6.4, 6.4, sHie, {
-      minL: 10, backing: { mat: matIhgBlue, fid }, label: 'Holiday_Inn_Express',
-    });
-  });
+  /* 6C) Holiday Inn Express Wahid Hasyim (w380531360) is owned canonically by thamrin-corridor.js (zero duplicate shell!) */
 
   /* 6D) Boutique Wahid Hasyim / Menteng / Slipi Hotels: Ashley, Akmani, Paragon, Amaris Slipi (Each Distinct Palette & Sign!) */
   for (const [id, H, bodyMat, trimMat, title, bgHex, accentHex] of [

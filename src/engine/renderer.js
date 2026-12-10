@@ -213,8 +213,8 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
     #ifdef HAS_HEIGHT_SH
     if ( _shActive ) {
       vec3 _sc0 = vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w;
-      /* Margin blend Cascade 0 <-> Cascade 1 diperketat (6%) agar tepi layar tetap memakai Cascade 0 tajam tanpa jatuh ke CITYSH */
-      float _c0In = smoothstep( 0.0, 0.06, _sc0.x ) * smoothstep( 1.0, 0.94, _sc0.x ) * smoothstep( 0.0, 0.06, _sc0.y ) * smoothstep( 1.0, 0.94, _sc0.y ) * smoothstep( 0.0, 0.04, _sc0.z ) * smoothstep( 1.0, 0.96, _sc0.z );
+      /* Smooth 12% crossfade margin Cascade 0 <-> Cascade 1 prevents visible shadow-sharpness seam sweep during pan! */
+      float _c0In = smoothstep( 0.0, 0.12, _sc0.x ) * smoothstep( 1.0, 0.88, _sc0.x ) * smoothstep( 0.0, 0.12, _sc0.y ) * smoothstep( 1.0, 0.88, _sc0.y ) * smoothstep( 0.0, 0.05, _sc0.z ) * smoothstep( 1.0, 0.95, _sc0.z );
       if ( _c0In < 0.995 ) {
         /* Unperturbed geometric vertex normal prevents per-window/rib bump-normal shadow sparkle in CITYSH */
         vec3 _nWSh = inverseTransformDirection( nonPerturbedNormal, viewMatrix );
@@ -315,10 +315,10 @@ vFogWorld = fogWP.xyz;
 THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
 uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
 varying float vFogDepth; varying vec3 vFogWorld;
-uniform float uClY; uniform vec3 uClSun;
 uniform float uVolOn; ${CFG.mobileShader ? '' : 'uniform sampler2D uShadowTex; uniform mat4 uShadowMat;'} uniform vec3 uVolCol; uniform vec3 uVolDir;
 uniform vec3 uFogRef;
 #ifndef HAS_HEIGHT_SH
+uniform float uClY; uniform vec3 uClSun;
 uniform float uFrameJ; uniform float uSmog; uniform float uFlash; uniform vec3 uFlashPos; uniform float uZoom; uniform float uRainOn; uniform float uNight;
 uniform vec4 uMapXf; uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
 #endif
@@ -452,6 +452,7 @@ uniform sampler2D uWaterNormTex; uniform mat4 uWaterReflMat; uniform float uWate
 uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn;
 uniform sampler2D uTileBuildTex; uniform float uBuildAnimOn;
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
+uniform float uClY; uniform vec3 uClSun;
 uniform vec4 uRainCell[8];
 vec4 _wlFrag = vec4(-1.0);
 float _csFrag = -1.0;
@@ -498,7 +499,8 @@ float sunTransAt(vec3 wp){
   float cs = 0.0;
   float ov = uOvercast * 0.88;
   if (uWeatherLUTOn > 0.5) {
-    vec2 q = wp.xz + uSunDir.xz * ((240.0 - wp.y) / max(uSunDir.y, 0.22));
+    /* Unified cloud-shadow projection: match cloudShade()/VolumetricPass altitude uClY & direction uClSun (zero 150-400m shadow offset!) */
+    vec2 q = wp.xz + uClSun.xz * ((uClY - wp.y) / max(uClSun.y, 0.22));
     vec2 uvC = (q - uMapXf.xy) / uMapXf.zw;
     if (uvC.x >= 0.0 && uvC.x <= 1.0 && uvC.y >= 0.0 && uvC.y <= 1.0) cs = textureLod(uWeatherLUT, uvC, 0.0).r;
     if (uRainOn >= 0.005 || uOvercast >= 0.02) {
@@ -572,7 +574,8 @@ float dynVisV(vec3 wp, vec3 sd){
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
   float edge = smoothstep(0.0, 0.08, sc.x) * smoothstep(1.0, 0.92, sc.x) * smoothstep(0.0, 0.08, sc.y) * smoothstep(1.0, 0.92, sc.y);
   float zr = uRevZ > 0.5 ? (sc.z + uDynBias) : (sc.z - uDynBias);
-  return mix(1.0, shCmp(zr, cityUnpack(textureLod(uDynShTex, sc.xy, 0.0))), uDynOn * edge);
+  vec2 dSz = vec2(1.0 / max(uDynTexel, 1e-4));
+  return mix(1.0, shBilin(uDynShTex, sc.xy, dSz, zr), uDynOn * edge);
 #endif
 }
 /* [L1] AO LORONG KOTA (sky visibility): 2-tap directional wall lookup (zero cos/sin, 50% fewer HalfFloat cache misses!) */
@@ -710,29 +713,6 @@ vec2 mapUV(vec3 wp){ return (wp.xz - uMapXf.xy) / uMapXf.zw; }
 `;
 const GLSL_FRAG = `
 uniform float uShadowDepthSpan;
-/* Exact 9-tap bilinear 3x3 tent PCF: 100% kernel coverage, zero half-texel shift, zero IGN noise, zero Halton-jitter buzz */
-float shTent9(sampler2D smap, vec2 uv, vec2 mapSize, float zr){
-  vec2 tx = vec2(1.0) / mapSize;
-  vec2 p = uv * mapSize;
-  vec2 f = fract(p);
-  vec2 b = (floor(p) + 0.5) * tx;
-  vec2 lo = tx, hi = vec2(1.0) - tx;
-  float c00 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(-tx.x, -tx.y), lo, hi), 0.0)));
-  float c10 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(  0.0, -tx.y), lo, hi), 0.0)));
-  float c20 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2( tx.x, -tx.y), lo, hi), 0.0)));
-  float c01 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(-tx.x,   0.0), lo, hi), 0.0)));
-  float c11 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b,                      lo, hi), 0.0)));
-  float c21 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2( tx.x,   0.0), lo, hi), 0.0)));
-  float c02 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(-tx.x,  tx.y), lo, hi), 0.0)));
-  float c12 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2(  0.0,  tx.y), lo, hi), 0.0)));
-  float c22 = shCmp(zr, cityUnpack(textureLod(smap, clamp(b + vec2( tx.x,  tx.y), lo, hi), 0.0)));
-  float wx0 = 1.0 - f.x, wx2 = f.x;
-  float wy0 = 1.0 - f.y, wy2 = f.y;
-  float r0 = c00 * wx0 + c10 + c20 * wx2;
-  float r1 = c01 * wx0 + c11 + c21 * wx2;
-  float r2 = c02 * wx0 + c12 + c22 * wx2;
-  return (r0 * wy0 + r1 + r2 * wy2) * 0.25;
-}
 /* Zero-Flicker Deterministic Shadow Filtering + Close-Up Contact-Hardening PCSS:
    - Overview/mid zoom (uPpm <= 1.85): exact 4-fetch deterministic 2x2 bilinear PCF (ZERO temporal uFrameJ spin -> 0% zoom-out building shadow flicker AND 2.25x faster than 9-tap tent!)
    - Close-up (uPpm > 1.85): spatial-locked IGN blocker search + antipodal 2-tap bilinear Vogel pair blended seamlessly from shBilin (no 60Hz TAA-clamp buzz!) */
@@ -752,7 +732,8 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
     return mix(1.0, shBilin(smap, sc.xy, mapSize, zr), shInt);
   }
   vec2 tx = vec2(1.0) / mapSize;
-  float phi = shIGN(gl_FragCoord.xy) * 6.2831853;
+  /* Constant world-stable phase eliminates screen-locked IGN boiling on shadow penumbrae during pan/orbit/zoom! */
+  float phi = 0.39;
   float lightSz = mix(1.0 + (1.0 - smoothstep(0.14, 0.54, uSunDir.y)) * 0.50, 1.30, uMoonK) * (1.0 + uOvercast * 1.25);
   float penK = 1.15 + uOvercast * 0.85;
   vec2 sr = tx * clamp(baseRad * 2.35 * lightSz, 2.2, 6.8);
@@ -816,21 +797,22 @@ float isMonumentFloodZone(vec2 xz){
    roadTier: 0.0 = Tol/Protokol LED, 0.5 = Arterial/Collector, 1.0 = Kampung/Alley. Returns vec2(intensity01, warmUp01). */
 vec2 pjuCircuitState(vec2 xz, float hr, float roadTier){
   float hh = hr < 12.0 ? hr + 24.0 : hr;
-  vec2 fc = floor(xz / 135.0);
-  float ch = hash12(fc * 1.73 + 11.4);
-  float sh = hash12(floor(xz / 24.0) * 3.17 + 4.2);
+  /* Smooth spatial feeder variation (zero 24m/135m hard slice across light pools!) + monsoon storm daytime auto-ignition */
+  float ch = vnoise(xz * (1.0 / 135.0));
   float baseOn = roadTier < 0.5 ? mix(17.58, 17.74, roadTier * 2.0) : mix(17.74, 17.88, (roadTier - 0.5) * 2.0);
-  float tOn = baseOn + ch * 0.24 + sh * 0.04;
+  float tOn = baseOn + ch * 0.24;
   float tOff = mix(29.88, 29.55, clamp(roadTier, 0.0, 1.0)) - ch * 0.20;
-  float onK = smoothstep(tOn, tOn + 0.055, hh) * (1.0 - smoothstep(tOff, tOff + 0.065, hh));
-  float warmK = smoothstep(tOn, tOn + 0.14, hh);
+  float duskOn = smoothstep(tOn, tOn + 0.065, hh) * (1.0 - smoothstep(tOff, tOff + 0.075, hh));
+  float stormOn = smoothstep(0.58, 0.90, uOvercast) * 0.85;
+  float onK = max(duskOn, stormOn);
+  float warmK = max(smoothstep(tOn, tOn + 0.14, hh), stormOn);
   return vec2(onK, warmK);
 }
-/* Analytical screen-space curvature micro-bevel highlight for softening razor-sharp 90 deg architectural corners */
+/* Analytical screen-space curvature micro-bevel highlight (close-up only -> zero 2x2 quad marching ants at mid/overview zoom!) */
 float archBevelMask(vec3 N, float zoomK){
   vec3 dNx = dFdx(N), dNy = dFdy(N);
   float curv = clamp(length(dNx) + length(dNy), 0.0, 1.5);
-  return smoothstep(0.08, 0.42, curv) * smoothstep(0.55, 1.80, zoomK) * (1.0 - smoothstep(0.95, 1.45, curv) * 0.45);
+  return smoothstep(0.10, 0.45, curv) * smoothstep(1.05, 2.20, zoomK) * (1.0 - smoothstep(0.95, 1.45, curv) * 0.50);
 }
 /* Unified 3D Interior Mapping v2 + Typology-Aware 24-Hour Staged Room Schedule (shared by BOTH buildingMat & archGlassPBR!).
    kind: 0 = CBD Office, 1 = Hotel/Apartment, 2 = Retail Podium/Ruko, 3 = Kampung/Residential */
@@ -921,15 +903,19 @@ vec3 evalInteriorV2(vec3 rayT, vec2 cellUv, vec2 cellSz, vec2 roomId, float seed
       vec3 _baseRoom = kind < 0.5 ? vec3(0.78, 0.84, 0.90) : (kind < 2.5 ? vec3(0.86, 0.80, 0.71) : vec3(0.82, 0.76, 0.68));
       roomRgb = _baseRoom * _wallG * faceShade * exp(-tm * 0.075);
     #else
-      roomRgb = texture2D(uInteriorAtlas, atlUv).rgb * faceShade * exp(-tm * 0.075);
+      /* Explicit continuous derivatives kill discontinuous 4x4 atlas seam mip-bleed & crawl during pan/zoom! */
+      roomRgb = textureGrad(uInteriorAtlas, atlUv, dFdx(cellUv) * 0.25, dFdy(cellUv) * 0.25).rgb * faceShade * exp(-tm * 0.075);
     #endif
     /* Sheer venetian blinds / upper curtain partial cover */
     float curH = 0.14 + 0.58 * hash12(roomId * 5.7 + seed);
     float curtain = kind > 1.5 && kind < 2.5 ? 0.0 : smoothstep(1.0 - curH - 0.04, 1.0 - curH + 0.04, cellUv.y) * step(0.42, hash12(roomId * 9.1 + seed));
     roomRgb = mix(roomRgb, vec3(0.58, 0.56, 0.52) * (0.55 + 0.35 * litOut), curtain * 0.72);
   }
-  vec3 dayInterior = roomRgb * mix(0.28, 0.52, step(0.5, kind > 1.5 && kind < 2.5 ? 1.0 : 0.0));
-  vec3 nightInterior = roomRgb * lampC * lit;
+  /* Monsoon storm daytime office/retail ignition + realistic overcast-dimmed daytime interior */
+  float stormLit = smoothstep(0.60, 0.92, uOvercast) * (kind < 0.5 ? 0.55 : (kind > 1.5 && kind < 2.5 ? 0.65 : 0.28)) * (0.35 + 0.65 * step(0.48, rH2));
+  litOut = max(litOut, stormLit);
+  vec3 dayInterior = roomRgb * mix(0.24, 0.42, step(0.5, kind > 1.5 && kind < 2.5 ? 1.0 : 0.0)) * (1.0 - uOvercast * 0.45);
+  vec3 nightInterior = roomRgb * lampC * max(lit, stormLit * 0.85);
   return mix(dayInterior, nightInterior, clamp(litOut * 1.15, 0.0, 1.0));
 }
 vec3 floodLight(vec3 N, vec3 wp, vec3 alb){
@@ -1183,15 +1169,28 @@ function patch(mat, key, fn, opt) {
         float varAA = 0.25 * (dot(dnx, dnx) + dot(dny, dny)), aAA = roughnessFactor * roughnessFactor;
         float farAA = (1.0 - smoothstep(0.45, 1.35, uZoom)) * 0.045 * (1.0 - metalnessFactor * 0.40);
         roughnessFactor = sqrt(sqrt(clamp(aAA * aAA + min(0.85 * varAA, 0.14) + farAA, 0.0, 1.0)));
-        /* Realism Engine 2.0 PBR Guardrail: kunci albedo dielektrik di rentang fisik 0.02..0.85 agar rumah, ruko, gedung, & landmark satu bahasa! */
-        if (uCel < 0.5 && metalnessFactor < 0.25) diffuseColor.rgb = clamp(diffuseColor.rgb, vec3(0.02), vec3(0.85));
-        /* [SR2] HIGH-CRI MATERIAL SEPARATION halus (tanpa stack oversaturasi!) */
-        if (uCel < 0.5 && uStyl > 0.01 && metalnessFactor < 0.5) {
-          vec3 a = diffuseColor.rgb; float l = dot(a, vec3(0.2126, 0.7152, 0.0722));
-          float mxA = max(a.r, max(a.g, a.b)), mnA = min(a.r, min(a.g, a.b)), sA = (mxA - mnA) / max(mxA, 1e-4);
-          float clean = smoothstep(0.16, 0.52, sA);
-          a = mix(vec3(l), a, 1.0 + 0.06 * clean * uStyl);
-          diffuseColor.rgb = clamp(a, vec3(0.02), vec3(0.86)); } }
+        /* Vivid Semi-Realistic Maquette Grammar (Realism Mode): prevent chalky white blowout while keeping
+           architectural colors, terracotta roofs, and tropical foliage rich & vivid across all 50+ modules! */
+        if (uCel < 0.5 && metalnessFactor < 0.25) {
+          vec3 aM = clamp(diffuseColor.rgb, vec3(0.02), vec3(0.95));
+          float lM = dot(aM, vec3(0.2126, 0.7152, 0.0722));
+          if (lM > 0.64) {
+            float lComp = 0.64 + (lM - 0.64) / (1.0 + (lM - 0.64) * 1.65);
+            aM *= lComp / max(lM, 1e-4);
+            lM = lComp;
+          }
+          float mxA = max(aM.r, max(aM.g, aM.b)), mnA = min(aM.r, min(aM.g, aM.b));
+          float sA = (mxA - mnA) / max(mxA, 1e-4);
+          float matteW = smoothstep(0.32, 0.58, roughnessFactor);
+          if (sA > 0.72 && matteW > 0.01) {
+            float sTarget = 0.72 + (sA - 0.72) * 0.52;
+            aM = mix(aM, mix(vec3(lM), aM, sTarget / max(sA, 1e-4)), matteW);
+          } else if (uStyl > 0.01) {
+            float clean = smoothstep(0.14, 0.54, sA);
+            aM = mix(vec3(lM), aM, 1.0 + 0.08 * clean * uStyl);
+          }
+          diffuseColor.rgb = clamp(aM, vec3(0.02), vec3(0.82));
+        } }
       #include <lights_physical_fragment>`);
     /* REALISM ENGINE 3.0 HEIGHT-AWARE SKY AO + LOCALIZED GI BOUNCE + UNIVERSAL WORLD/TIME-OF-DAY PBR COUPLING:
        Menjamin 100% SEMUA bangunan non-procedural (Istana, Monas, Istiqlal, Katedral, Grand Indonesia, Plaza Indonesia,
@@ -1292,19 +1291,38 @@ function patch(mat, key, fn, opt) {
           vec3 _albR = max(diffuseColor.rgb, vec3(0.03));
           float _albL = max(dot(_albR, vec3(0.2126, 0.7152, 0.0722)), 0.04);
           float _dL = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL;
-          /* Contact AO khusus kaki objek 0-3.8 m (reuses cached sampleAO2D -> zero duplicate 2048x2048 fetch!) */
+          /* Contact AO khusus kaki objek 0-3.8 m (0 extra texture reads -> mobile-safe depth!).
+             Base-grounding vertikal sudah ditangani SATU sumber di diffuse (_uGrnd/_asGrnd) -> tidak ada AO kaki yang dikali dobel! */
           float _aoContact = vWPos.y < 16.0 ? mix(1.0, smoothstep(0.04, 0.76, _ao2D) * 0.48 + 0.52, exp(-max(vWPos.y, 0.0) / 3.8)) : 1.0;
+          float _mqH = 1.0 - exp(-max(vWPos.y, 0.0) / 5.2);
           vec3 _mbAO = _aoContact < 0.995 ? max(vec3(_aoContact), ((_aoContact * (2.0404 * _albR - 0.3324) + (-4.7951 * _albR + 0.6417)) * _aoContact + (2.7552 * _albR + 0.6903)) * _aoContact) : vec3(1.0);
-          /* Night Streetlight GI (sodium/LED uplight dari uLampTex — di-skip 100% di siang hari!) */
+          /* Diurnal Maquette Colored Shadows (strictly normalized: _mqMorn + _mqDay + _mqEve + uNight == 1.0 -> zero +45% dusk spike!) + Warm Ground Bounce */
+          float _mqDayW = 1.0 - uNight;
+          float _mqMorn = smoothstep(5.2, 7.2, uHour) * (1.0 - smoothstep(8.8, 10.6, uHour)) * _mqDayW;
+          float _mqEve  = smoothstep(15.2, 17.0, uHour) * (1.0 - smoothstep(18.1, 19.2, uHour)) * _mqDayW;
+          float _mqDay  = max(0.0, _mqDayW - _mqMorn - _mqEve);
+          vec3 _mqShTint = _mqMorn * vec3(0.93, 0.98, 1.06) + _mqDay * vec3(0.92, 0.96, 1.07) + _mqEve * vec3(0.90, 0.89, 1.11) + uNight * vec3(0.86, 0.91, 1.10);
+          /* Ground bounce gated to sunlit vertical walls (never lighting flat roads, roofs, or shadowed storm blocks!) */
+          vec3 _mqNW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          vec3 _mqBounce = _albR * uSunCol * vec3(1.06, 0.93, 0.76) * (1.0 - abs(_mqNW.y)) * (1.0 - _mqH) * (1.0 - uNight) * (1.0 - uWet * 0.55) * (1.0 - uOvercast * 0.75) * _sunTrans * _stylSh * 0.048;
+          /* Night Streetlight GI (skip gnd & tree which compute dedicated pools/uplight -> zero double bounce!) + Nocturne Rim */
           vec3 _lampB = vec3(0.0);
-          if (uNight > 0.01 && vWPos.y < 46.0) {
-            _lampB = _albR * vec3(1.16, 0.78, 0.42) * texture2D(uLampTex, _mUv).r * exp(-max(vWPos.y, 0.0) / 16.5) * uNight * 0.44;
+          float _lampDark = max(uNight, smoothstep(0.62, 0.92, uOvercast) * 0.45);
+          if (_lampDark > 0.01) {
+            ${(!key.startsWith('gnd') && !key.startsWith('tree')) ? `if (vWPos.y < 46.0) {
+              _lampB = _albR * vec3(1.08, 0.82, 0.54) * texture2D(uLampTex, _mUv).r * exp(-max(vWPos.y, 0.0) / 15.0) * _lampDark * 0.36;
+            }` : ''}
+            if (vWPos.y > 4.0 && uNight > 0.01) {
+              float _nV = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+              float _n1 = 1.0 - _nV;
+              _lampB += vec3(0.044, 0.068, 0.124) * (_n1 * _n1 * _n1) * smoothstep(4.0, 34.0, vWPos.y) * uNight;
+            }
           }
           float _rW = 1.0 - uCel;
-          reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, reflectedLight.indirectDiffuse * _mbAO + _lampB, _rW);
+          reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, reflectedLight.indirectDiffuse * _mbAO * _mqShTint + _mqBounce + _lampB, _rW);
           reflectedLight.indirectSpecular *= mix(1.0, mix(1.0, _aoContact, 0.38), _rW);
-          ${_uniArch ? `/* Unified Sun/Moon specular sheen & shadow-gated glint (branch-gated + multiply-chain pow -> zero wasted ALU on shadowed/matte surfaces!) */
-          { float _uLit = smoothstep(0.02, 0.20, _dL) * _sunTrans;
+          ${_uniArch ? `/* Unified Sun/Moon specular sheen & strict shadow-gated (_stylSh) glint -> zero fake solar glints inside cast shadows! */
+          { float _uLit = smoothstep(0.02, 0.20, _dL) * _stylSh * _sunTrans;
             float _uSmooth2 = 1.0 - smoothstep(0.14, 0.44, roughnessFactor);
             if (_uLit > 0.01 || _uSmooth2 > 0.05) {
               vec3 _uV = normalize(vViewPosition), _uN = normalize(normal);

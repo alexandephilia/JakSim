@@ -1,3 +1,4 @@
+import { emitFlatCapTriangles } from './flat-cap-triangles.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -145,14 +146,14 @@ export function initFacadeModules(ctx) {
     };
 
     /* ---- Unit geometries (normalized non-indexed vertex-colored templates, baked once into flat Float32Arrays!) ---- */
-    const bx = (w, h, d, x, y, z) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z); g.deleteAttribute('uv'); return g.toNonIndexed(); };
+    const bx = (w, h, d, x, y, z) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); };
     const white = g => colorize(g, () => [1, 1, 1]), mg = parts => white(mergeGeometries(parts));
     const UG = {
       box: white(bx(1, 1, 1, 0, 0.5, 0.5)),
       rbox: white(bx(1, 1, 1, 0, 0.5, 0)),
       heli: mergeGeometries([
-        colorize((() => { const g = new THREE.CylinderGeometry(0.5, 0.5, 0.16, 18).translate(0, 0.08, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })(), () => [0.22, 0.24, 0.26]),
-        colorize((() => { const g = new THREE.TorusGeometry(0.41, 0.025, 5, 20).rotateX(Math.PI / 2).translate(0, 0.17, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })(), () => [0.95, 0.78, 0.14]),
+        colorize((() => { const g = new THREE.CylinderGeometry(0.5, 0.5, 0.16, 18).translate(0, 0.08, 0); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })(), () => [0.22, 0.24, 0.26]),
+        colorize((() => { const g = new THREE.TorusGeometry(0.41, 0.025, 5, 20).rotateX(Math.PI / 2).translate(0, 0.17, 0); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })(), () => [0.95, 0.78, 0.14]),
         ...[-0.14, 0.14].map(x => colorize(bx(0.065, 0.03, 0.36, x, 0.175, 0), () => [0.95, 0.95, 0.92])),
         colorize(bx(0.215, 0.03, 0.065, 0, 0.175, 0), () => [0.95, 0.95, 0.92]),
       ]),
@@ -201,15 +202,15 @@ export function initFacadeModules(ctx) {
           tubeBetween([ 0.465, -0.56, 0.02], [ 0.465, -0.335, 0.945], 0.018, 6), // right diagonal support arm underneath fabric
           tubeBetween([-0.465, -0.048, 0.03], [-0.465, -0.335, 0.945], 0.015, 6), // left underside rafter rail
           tubeBetween([ 0.465, -0.048, 0.03], [ 0.465, -0.335, 0.945], 0.015, 6), // right underside rafter rail
-        ].map(g => g.toNonIndexed());
+        ].map(g => (g.index ? g.toNonIndexed() : g));
         const steel = colorize(mergeGeometries(frameParts), () => [0.24, 0.26, 0.30]);
         return mergeGeometries([fabric, steel]);
       })(),
-      col: mg([(() => { const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 5).translate(0, 0.5, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })()]),
+      col: mg([(() => { const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 5).translate(0, 0.5, 0); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })()]),
       roll: mg([bx(1, 1, 0.05, 0, 0.5, 0.025), bx(1.04, 0.12, 0.24, 0, 1.0, 0.12)]),
       /* Tectonic recessed window opening: projecting drip sill + top lintel + full left/right jamb returns + central mullion + recessed dark glass! */
       win: mergeGeometries([
-        colorize((() => { const g = new THREE.PlaneGeometry(0.92, 0.92).translate(0, 0.5, 0.032); g.deleteAttribute('uv'); return g.toNonIndexed(); })(), () => [0.02, 0.04, 0.08]),
+        colorize((() => { const g = new THREE.PlaneGeometry(0.92, 0.92).translate(0, 0.5, 0.032); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })(), () => [0.02, 0.04, 0.08]),
         white(mergeGeometries([
           bx(1.06, 0.075, 0.14, 0, 0.965, 0.070),   // top lintel header
           bx(1.10, 0.075, 0.18, 0, 0.015, 0.090),   // projecting drip sill
@@ -223,20 +224,20 @@ export function initFacadeModules(ctx) {
         const sh = new THREE.Shape();
         sh.moveTo(0, 0); sh.lineTo(0.06, 0); sh.bezierCurveTo(0.2, 0.02, 0.12, 0.16, 0.26, 0.2); sh.lineTo(0.3, 0.2); sh.lineTo(0.3, 0.27); sh.lineTo(0, 0.27); sh.lineTo(0, 0);
         const g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false, curveSegments: 1 }).rotateY(-Math.PI / 2).translate(0.5, 0, 0);
-        g.deleteAttribute('uv'); return white(g.toNonIndexed());
+        g.deleteAttribute('uv'); return white((g.index ? g.toNonIndexed() : g));
       })(),
       blade: mg([bx(0.1, 1, 0.85, 0, 0.5, 0.55), bx(0.04, 0.05, 0.2, 0, 0.9, 0.1), bx(0.04, 0.05, 0.2, 0, 0.1, 0.1)]),
       dish: mg([new THREE.LatheGeometry([0, 0.16, 0.32, 0.45].map(r => new THREE.Vector2(r, r * r * 0.9)), 8).rotateX(-1.0).translate(0, 1.1, 0.25).toNonIndexed(), bx(0.04, 1.0, 0.04, 0, 0.5, 0), bx(0.03, 0.03, 0.45, 0, 1.0, 0.25), bx(0.3, 0.04, 0.3, 0, 0.02, 0)].map(g => { g.deleteAttribute('uv'); g.deleteAttribute('normal'); g.computeVertexNormals(); return g; })),
       stand: mg([...[[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]].map(([x, z]) => bx(0.06, 1, 0.06, x, 0.5, z)), bx(0.9, 0.04, 0.9, 0, 0.98, 0), ...[0.35, 0.7].flatMap(y => [bx(0.9, 0.03, 0.03, 0, y, -0.42), bx(0.9, 0.03, 0.03, 0, y, 0.42), bx(0.03, 0.03, 0.9, -0.42, y, 0), bx(0.03, 0.03, 0.9, 0.42, y, 0)])]),
       pot: mergeGeometries([
-        colorize((() => { const g = new THREE.CylinderGeometry(0.17, 0.12, 0.3, 6).translate(0, 0.15, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })(), () => [0.62, 0.32, 0.2]),
-        colorize((() => { const g = new THREE.IcosahedronGeometry(0.26, 0).scale(1, 1.3, 1).translate(0, 0.55, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })(), () => [0.22, 0.48, 0.2]),
+        colorize((() => { const g = new THREE.CylinderGeometry(0.17, 0.12, 0.3, 6).translate(0, 0.15, 0); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })(), () => [0.62, 0.32, 0.2]),
+        colorize((() => { const g = new THREE.IcosahedronGeometry(0.26, 0).scale(1, 1.3, 1).translate(0, 0.55, 0); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })(), () => [0.22, 0.48, 0.2]),
       ]),
       cloth: mergeGeometries([
         white(mergeGeometries([bx(0.05, 1.9, 0.05, -0.5, 0.95, 0), bx(0.05, 1.9, 0.05, 0.5, 0.95, 0), bx(1, 0.015, 0.015, 0, 1.82, 0)])),
         ...[[0.85, 0.2, 0.2], [0.2, 0.4, 0.8], [0.95, 0.9, 0.85], [0.95, 0.75, 0.2], [0.3, 0.65, 0.4], [0.8, 0.45, 0.7]].map((c, k) => colorize(bx(0.11, 0.42 + (k % 3) * 0.12, 0.012, -0.38 + k * 0.15, 1.8 - (0.42 + (k % 3) * 0.12) / 2, 0), () => c)),
       ]),
-      tank: mg([(() => { const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 7).translate(0, 0.5, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })(), (() => { const g = new THREE.SphereGeometry(0.5, 7, 3, 0, 6.283, 0, 1.0).scale(1, 0.35, 1).translate(0, 0.86, 0); g.deleteAttribute('uv'); return g.toNonIndexed(); })()]),
+      tank: mg([(() => { const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 7).translate(0, 0.5, 0); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })(), (() => { const g = new THREE.SphereGeometry(0.5, 7, 3, 0, 6.283, 0, 1.0).scale(1, 0.35, 1).translate(0, 0.86, 0); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })()]),
       ...createExtraArchGeometries(),
     };
 
@@ -853,46 +854,18 @@ class GB {
     quad4([ax1, ya1, az1, 0, 0], [ax2, ya1, az2, 0, w], [bx2, yb1, bz2, l, w], [bx1, yb1, bz1, l, 0], [0, 1, 0]);
   }
   cap(rings, y, info, fl) {
-    /* Fast path untuk atap 3 & 4 sudut konveks (~75% dari 96rb gedung Jakarta): nol alokasi Vector2 & nol ShapeUtils.triangulateShape! */
-    const nU = [0, 1, 0], tU = [1, 0, 0];
-    if (rings.length === 1) {
-      const r0 = rings[0], n0 = r0.length;
-      const emitTri = (pA, pB, pD) => {
-        const flip = (pB[1] - pA[1]) * (pD[0] - pA[0]) - (pB[0] - pA[0]) * (pD[1] - pA[1]) < 0;
-        this.v(pA[0], y, pA[1], nU, pA[0], pA[1], tU, info, fl);
-        if (flip) {
-          this.v(pD[0], y, pD[1], nU, pD[0], pD[1], tU, info, fl);
-          this.v(pB[0], y, pB[1], nU, pB[0], pB[1], tU, info, fl);
-        } else {
-          this.v(pB[0], y, pB[1], nU, pB[0], pB[1], tU, info, fl);
-          this.v(pD[0], y, pD[1], nU, pD[0], pD[1], tU, info, fl);
-        }
-      };
-      if (n0 === 3) { emitTri(r0[0], r0[1], r0[2]); return; }
-      if (n0 === 4) {
-        const a = r0[0], b = r0[1], c = r0[2], d = r0[3];
-        const s0 = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
-        const s1 = (c[0] - b[0]) * (d[1] - c[1]) - (c[1] - b[1]) * (d[0] - c[0]);
-        const s2 = (d[0] - c[0]) * (a[1] - d[1]) - (d[1] - c[1]) * (a[0] - d[0]);
-        const s3 = (a[0] - d[0]) * (b[1] - a[1]) - (a[1] - d[1]) * (b[0] - a[0]);
-        if ((s0 >= 0 && s1 >= 0 && s2 >= 0 && s3 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0 && s3 <= 0)) {
-          emitTri(a, b, c); emitTri(a, c, d); return;
-        }
-      }
-    }
-    const c = rings[0].map(p => new THREE.Vector2(p[0], p[1])), holes = rings.slice(1).map(r => r.map(p => new THREE.Vector2(p[0], p[1])));
-    const all = c.concat(...holes), tris = THREE.ShapeUtils.triangulateShape(c, holes);
-    for (let [a, b, d] of tris) { const A = all[a], Bp = all[b], D = all[d];
-      if ((Bp.y - A.y) * (D.x - A.x) - (Bp.x - A.x) * (D.y - A.y) < 0) [b, d] = [d, b];
-      for (const k of [a, b, d]) { const P = all[k]; this.v(P.x, y, P.y, nU, P.x, P.y, tU, info, fl); } }
+    this._flatCap(rings, y, info, fl, false);
   }
   capDown(rings, y, info, fl) {
-    const c = rings[0].map(p => new THREE.Vector2(p[0], p[1])), holes = rings.slice(1).map(r => r.map(p => new THREE.Vector2(p[0], p[1])));
-    const all = c.concat(...holes), tris = THREE.ShapeUtils.triangulateShape(c, holes);
-    const nD = [0, -1, 0], tU = [1, 0, 0];
-    for (let [a, b, d] of tris) { const A = all[a], Bp = all[b], D = all[d];
-      if ((Bp.y - A.y) * (D.x - A.x) - (Bp.x - A.x) * (D.y - A.y) < 0) [b, d] = [d, b];
-      for (const k of [a, d, b]) { const P = all[k]; this.v(P.x, y, P.y, nD, P.x, P.y, tU, info, fl); } }
+    this._flatCap(rings, y, info, fl, true);
+  }
+  _flatCap(rings, y, info, fl, down) {
+    const normal = [0, down ? -1 : 1, 0], tangent = [1, 0, 0];
+    emitFlatCapTriangles(rings, down, (a, b, c) => {
+      this.v(a[0], y, a[1], normal, a[0], a[1], tangent, info, fl);
+      this.v(b[0], y, b[1], normal, b[0], b[1], tangent, info, fl);
+      this.v(c[0], y, c[1], normal, c[0], c[1], tangent, info, fl);
+    });
   }
   tri(P, info, fl) {
     _gbV1.subVectors(P[1], P[0]); _gbV2.subVectors(P[2], P[0]); _gbN.crossVectors(_gbV1, _gbV2);

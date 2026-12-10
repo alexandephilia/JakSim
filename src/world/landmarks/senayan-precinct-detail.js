@@ -469,7 +469,7 @@ export function initSenayanPrecinctDetail(ctx) {
     const gDome = new THREE.SphereGeometry(dR, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.54);
     gDome.scale(1.0, 1.02, 1.0);
     gDome.translate(cx, H + 3.2, cz);
-    LMK.put(matDomeBlue, gDome.toNonIndexed(), fid);
+    LMK.put(matDomeBlue, (gDome.index ? gDome.toNonIndexed() : gDome), fid);
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2;
       const matBand = (k % 2 === 0) ? matWhite : matDomeTeal;
@@ -481,7 +481,7 @@ export function initSenayanPrecinctDetail(ctx) {
         gDia.rotateX(Math.PI * 0.25);
         gDia.rotateY(fDia.ry);
         gDia.translate(fDia.cx, yD, fDia.cz);
-        LMK.put(matBand, gDia.toNonIndexed(), fid);
+        LMK.put(matBand, (gDia.index ? gDia.toNonIndexed() : gDia), fid);
       }
     }
     // Golden crescent finial (`mustaka`), 4 white corner mini-domes/turrets & slender corner white minaret
@@ -492,7 +492,7 @@ export function initSenayanPrecinctDetail(ctx) {
       LMK.put(matWhite, cyl(tx, tz, H + 0.4, 2.2, 2.3, 2.1, 10), fid);
       const gMini = new THREE.SphereGeometry(2.15, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.54);
       gMini.translate(tx, H + 2.5, tz);
-      LMK.put(matWhite, gMini.toNonIndexed(), fid);
+      LMK.put(matWhite, (gMini.index ? gMini.toNonIndexed() : gMini), fid);
       LMK.put(matGold,  cyl(tx, tz, H + 4.55, 1.05, 0.10, 0.03, 6), fid);
     }
     const [mnX, mnZ] = fPlz.P(-22.5, -21.5);

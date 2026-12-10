@@ -1251,7 +1251,7 @@ export function initSemanggiQuadrant(ctx) {
       gRing.rotateY(frJ.ry + Math.PI * 0.5);
       gRing.scale(1, 1.12, 1);
       gRing.translate(rx, yD + 1.1, rz);
-      LMK.put(matSilver, gRing.toNonIndexed(), fidJ);
+      LMK.put(matSilver, (gRing.index ? gRing.toNonIndexed() : gRing), fidJ);
     }
     for (const sd of [-1, 1]) {
       LMK.put(matJpoRgb, box(frJ, 0, sd * 2.2, yD + 3.45, span, 0.22, 0.16), fidJ);

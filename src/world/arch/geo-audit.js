@@ -25,6 +25,7 @@ function extractPartMetrics(geo, meta = {}) {
     return {
       empty: true,
       hasNonFinite: false,
+      invalidIndexCount: 0,
       triCount: 0,
       degenerateCount: 0,
       inwardNormalCount: 0,
@@ -52,6 +53,7 @@ function extractPartMetrics(geo, meta = {}) {
   const maxStoredTris = meta.maxTris ?? 4096;
   const stride = triCount > maxStoredTris ? Math.ceil(triCount / maxStoredTris) : 1;
   const tris = [];
+  let invalidIndexCount = 0;
   let degenerateCount = 0;
   let inwardNormalCount = 0;
   let signedVolume = 0;
@@ -65,11 +67,16 @@ function extractPartMetrics(geo, meta = {}) {
     const cx = (box.min.x + box.max.x) * 0.5;
     const cy = (box.min.y + box.max.y) * 0.5;
     const cz = (box.min.z + box.max.z) * 0.5;
+    const isValidIdx = (v) => Number.isInteger(v) && v >= 0 && v < pos.count;
 
     for (let t = 0; t < triCount; t++) {
       const i0 = idx ? idx.getX(t * 3) : t * 3;
       const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
       const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      if (idx && (!isValidIdx(i0) || !isValidIdx(i1) || !isValidIdx(i2))) {
+        invalidIndexCount++;
+        continue;
+      }
       _vA.fromBufferAttribute(pos, i0);
       _vB.fromBufferAttribute(pos, i1);
       _vC.fromBufferAttribute(pos, i2);
@@ -132,6 +139,7 @@ function extractPartMetrics(geo, meta = {}) {
   return {
     empty: triCount === 0,
     hasNonFinite,
+    invalidIndexCount,
     triCount,
     degenerateCount,
     inwardNormalCount,
@@ -292,6 +300,93 @@ function pointInClosedPart(px, py, pz, part) {
   return (hits & 1) === 1;
 }
 
+function segmentToSegmentDistSq(p1, q1, p2, q2) {
+  const d1x = q1[0] - p1[0], d1y = q1[1] - p1[1], d1z = q1[2] - p1[2];
+  const d2x = q2[0] - p2[0], d2y = q2[1] - p2[1], d2z = q2[2] - p2[2];
+  const rx = p1[0] - p2[0], ry = p1[1] - p2[1], rz = p1[2] - p2[2];
+  const a = d1x * d1x + d1y * d1y + d1z * d1z;
+  const e = d2x * d2x + d2y * d2y + d2z * d2z;
+  const f = d2x * rx + d2y * ry + d2z * rz;
+  const EPS = 1e-12;
+  let s, t;
+  if (a <= EPS && e <= EPS) return rx * rx + ry * ry + rz * rz;
+  if (a <= EPS) {
+    s = 0;
+    t = Math.max(0, Math.min(1, f / e));
+  } else {
+    const c = d1x * rx + d1y * ry + d1z * rz;
+    if (e <= EPS) {
+      t = 0;
+      s = Math.max(0, Math.min(1, -c / a));
+    } else {
+      const b = d1x * d2x + d1y * d2y + d1z * d2z;
+      const denom = a * e - b * b;
+      s = denom > EPS ? Math.max(0, Math.min(1, (b * f - c * e) / denom)) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) {
+        t = 0;
+        s = Math.max(0, Math.min(1, -c / a));
+      } else if (t > 1) {
+        t = 1;
+        s = Math.max(0, Math.min(1, (b - c) / a));
+      }
+    }
+  }
+  const cx = (p1[0] + d1x * s) - (p2[0] + d2x * t);
+  const cy = (p1[1] + d1y * s) - (p2[1] + d2y * t);
+  const cz = (p1[2] + d1z * s) - (p2[2] + d2z * t);
+  return cx * cx + cy * cy + cz * cz;
+}
+
+function segmentIntersectsTriangle(p0, p1, t) {
+  const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+  const ax = t.a[0], ay = t.a[1], az = t.a[2];
+  const e1x = t.b[0] - ax, e1y = t.b[1] - ay, e1z = t.b[2] - az;
+  const e2x = t.c[0] - ax, e2y = t.c[1] - ay, e2z = t.c[2] - az;
+  const hx = dy * e2z - dz * e2y;
+  const hy = dz * e2x - dx * e2z;
+  const hz = dx * e2y - dy * e2x;
+  const det = e1x * hx + e1y * hy + e1z * hz;
+  if (Math.abs(det) < 1e-10) return false;
+  const invDet = 1 / det;
+  const sx = p0[0] - ax, sy = p0[1] - ay, sz = p0[2] - az;
+  const u = invDet * (sx * hx + sy * hy + sz * hz);
+  if (u < -1e-7 || u > 1 + 1e-7) return false;
+  const qx = sy * e1z - sz * e1y;
+  const qy = sz * e1x - sx * e1z;
+  const qz = sx * e1y - sy * e1x;
+  const v = invDet * (dx * qx + dy * qy + dz * qz);
+  if (v < -1e-7 || u + v > 1 + 1e-7) return false;
+  const w = invDet * (e2x * qx + e2y * qy + e2z * qz);
+  return w >= -1e-7 && w <= 1 + 1e-7;
+}
+
+function triangleToTriangleDistSq(t1, t2) {
+  const v1 = [t1.a, t1.b, t1.c];
+  const v2 = [t2.a, t2.b, t2.c];
+  // Check segment-triangle piercing both ways (catches interior intersections with no close vertex)
+  for (let i = 0; i < 3; i++) {
+    const j = (i + 1) % 3;
+    if (segmentIntersectsTriangle(v1[i], v1[j], t2)) return 0;
+    if (segmentIntersectsTriangle(v2[i], v2[j], t1)) return 0;
+  }
+  let bestSq = Infinity;
+  for (let i = 0; i < 3; i++) {
+    let d = pointToTriangleDistSq(v1[i][0], v1[i][1], v1[i][2], t2);
+    if (d < bestSq) { bestSq = d; if (bestSq <= 1e-12) return 0; }
+    d = pointToTriangleDistSq(v2[i][0], v2[i][1], v2[i][2], t1);
+    if (d < bestSq) { bestSq = d; if (bestSq <= 1e-12) return 0; }
+  }
+  for (let i = 0; i < 3; i++) {
+    const p1 = v1[i], q1 = v1[(i + 1) % 3];
+    for (let j = 0; j < 3; j++) {
+      const d = segmentToSegmentDistSq(p1, q1, v2[j], v2[(j + 1) % 3]);
+      if (d < bestSq) { bestSq = d; if (bestSq <= 1e-12) return 0; }
+    }
+  }
+  return bestSq;
+}
+
 function minPartDistance(a, b, maxCheckDist = Infinity) {
   // Fast lower bound from AABBs
   const dx = Math.max(0, a.box.min.x - b.box.max.x, b.box.min.x - a.box.max.x);
@@ -314,31 +409,39 @@ function minPartDistance(a, b, maxCheckDist = Infinity) {
   }
 
   let bestSq = Infinity;
-  const epsSq = maxCheckDist * maxCheckDist;
-  const scan = (src, dst) => {
-    for (let i = 0; i < src.tris.length; i++) {
-      const t = src.tris[i];
-      const verts = [
-        t.a, t.b, t.c,
-        [(t.a[0] + t.b[0] + t.c[0]) / 3, (t.a[1] + t.b[1] + t.c[1]) / 3, (t.a[2] + t.b[2] + t.c[2]) / 3],
-      ];
-      for (let v = 0; v < verts.length; v++) {
-        const pt = verts[v];
-        if (!pointInsideBox(pt[0], pt[1], pt[2], dst.box, maxCheckDist)) continue;
-        for (let j = 0; j < dst.tris.length; j++) {
-          const dSq = pointToTriangleDistSq(pt[0], pt[1], pt[2], dst.tris[j]);
-          if (dSq < bestSq) {
-            bestSq = dSq;
-            if (bestSq <= 1e-6) return;
-          }
-        }
+  const pad = Number.isFinite(maxCheckDist) ? maxCheckDist : 0;
+  for (let i = 0; i < a.tris.length; i++) {
+    const t1 = a.tris[i];
+    const min1x = Math.min(t1.a[0], t1.b[0], t1.c[0]) - pad;
+    const max1x = Math.max(t1.a[0], t1.b[0], t1.c[0]) + pad;
+    if (max1x < b.box.min.x || min1x > b.box.max.x) continue;
+    const min1y = Math.min(t1.a[1], t1.b[1], t1.c[1]) - pad;
+    const max1y = Math.max(t1.a[1], t1.b[1], t1.c[1]) + pad;
+    if (max1y < b.box.min.y || min1y > b.box.max.y) continue;
+    const min1z = Math.min(t1.a[2], t1.b[2], t1.c[2]) - pad;
+    const max1z = Math.max(t1.a[2], t1.b[2], t1.c[2]) + pad;
+    if (max1z < b.box.min.z || min1z > b.box.max.z) continue;
+
+    for (let j = 0; j < b.tris.length; j++) {
+      const t2 = b.tris[j];
+      const max2x = Math.max(t2.a[0], t2.b[0], t2.c[0]);
+      const min2x = Math.min(t2.a[0], t2.b[0], t2.c[0]);
+      if (max1x < min2x || min1x > max2x) continue;
+      const max2y = Math.max(t2.a[1], t2.b[1], t2.c[1]);
+      const min2y = Math.min(t2.a[1], t2.b[1], t2.c[1]);
+      if (max1y < min2y || min1y > max2y) continue;
+      const max2z = Math.max(t2.a[2], t2.b[2], t2.c[2]);
+      const min2z = Math.min(t2.a[2], t2.b[2], t2.c[2]);
+      if (max1z < min2z || min1z > max2z) continue;
+
+      const dSq = triangleToTriangleDistSq(t1, t2);
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        if (bestSq <= 1e-8) return 0;
       }
     }
-  };
-  scan(a, b);
-  if (bestSq > 1e-6) scan(b, a);
-  if (bestSq <= epsSq) return Math.sqrt(bestSq);
-  return Number.isFinite(bestSq) ? Math.sqrt(bestSq) : boxDist;
+  }
+  return Number.isFinite(bestSq) ? Math.sqrt(bestSq) : Infinity;
 }
 
 function pointToPartDistance(pt, part) {
@@ -417,6 +520,9 @@ export function auditGeometryTopology(parts) {
     if (p.hasNonFinite) {
       defects.push({ code: 'NON_FINITE_VERTEX', severity: 'error', partId: p.id, fid: p.fid, role: p.role, pos, message: `Part ${p.id} contains NaN/Infinity vertices or normals` });
       continue;
+    }
+    if (p.invalidIndexCount > 0) {
+      defects.push({ code: 'INVALID_TRIANGLE_INDEX', severity: 'error', partId: p.id, fid: p.fid, role: p.role, pos, metric: { invalidIndexCount: p.invalidIndexCount }, message: `Part ${p.id} has ${p.invalidIndexCount} triangle(s) with out-of-range or non-integer indices` });
     }
     if (p.empty) {
       defects.push({ code: 'EMPTY_GEOMETRY', severity: 'error', partId: p.id, fid: p.fid, role: p.role, pos, message: `Part ${p.id} has 0 triangles` });
@@ -583,6 +689,38 @@ export function auditCoplanarZFight(parts, opts = {}) {
 
   for (let i = 0; i < valid.length; i++) {
     const a = valid[i];
+    // Intra-part self-coplanar / duplicate face check (catches duplicate roof caps & stacked coplanar triangles inside one geometry)
+    if (a.tris.length >= 2 && a.tris.length <= 512) {
+      let selfFlagged = false;
+      for (let ti = 0; ti < a.tris.length && !selfFlagged; ti++) {
+        const t1 = a.tris[ti];
+        if (t1.area < minOverlapArea) continue;
+        for (let tj = ti + 1; tj < a.tris.length; tj++) {
+          const t2 = a.tris[tj];
+          if (t2.area < minOverlapArea) continue;
+          const ndot = t1.n[0] * t2.n[0] + t1.n[1] * t2.n[1] + t1.n[2] * t2.n[2];
+          if (ndot < 0.999) continue;
+          const planeDiff = Math.abs(t1.d - t2.d);
+          if (planeDiff >= planeEps * 0.5) continue;
+          const inter = clipPoly2D(projectTri2D(t1, t1.n), projectTri2D(t2, t1.n));
+          const interArea = inter.length >= 3 ? Math.abs(polyArea2D(inter)) : 0;
+          if (interArea <= minOverlapArea) continue;
+          selfFlagged = true;
+          defects.push({
+            code: 'DUPLICATE_COPLANAR_FACE',
+            severity: 'error',
+            partId: a.id,
+            fid: a.fid,
+            role: a.role,
+            pos: [(t1.a[0] + t1.b[0] + t1.c[0]) / 3, (t1.a[1] + t1.b[1] + t1.c[1]) / 3, (t1.a[2] + t1.b[2] + t1.c[2]) / 3],
+            box: a.box.clone(),
+            metric: { planeDiffM: +planeDiff.toFixed(4), overlapAreaM2: +interArea.toFixed(3) },
+            message: `Part ${a.id} contains self-overlapping coplanar faces (delta=${planeDiff.toFixed(4)}m, area=${interArea.toFixed(2)}m^2)`,
+          });
+          break;
+        }
+      }
+    }
     for (let j = i + 1; j < valid.length; j++) {
       const b = valid[j];
       const checkRecess = (a.role === 'glass' && (b.role === 'spandrel' || b.role === 'facade')) ||
@@ -803,4 +941,39 @@ export function runGeoAudit(session, opts = {}) {
     byCode,
     defects,
   };
+}
+
+/**
+ * Post-merge / post-quantization / post-spatial-split geometry validator.
+ * Verifies that optimization passes (mergeGeometries, quantizeMobileGeometry, splitGeometryByGrid)
+ * introduce ZERO NaN/Infinity vertices, ZERO triangle loss, and ZERO unexpected degenerate collapse.
+ */
+export function auditPostMergeGeometry(geo, opts = {}) {
+  const expectedTris = opts.expectedTris ?? null;
+  const maxDegenerateRatio = opts.maxDegenerateRatio ?? 0.005;
+  const m = extractPartMetrics(geo, { maxTris: 0 });
+  const defects = [];
+  if (m.hasNonFinite) {
+    defects.push({ code: 'POST_MERGE_NON_FINITE', severity: 'error', message: 'Post-merge geometry contains NaN/Infinity vertices or normals' });
+  }
+  if (m.empty && (expectedTris === null || expectedTris > 0)) {
+    defects.push({ code: 'POST_MERGE_EMPTY', severity: 'error', message: 'Post-merge geometry has 0 triangles' });
+  }
+  if (expectedTris !== null && m.triCount !== expectedTris) {
+    defects.push({
+      code: 'POST_MERGE_TRI_MISMATCH',
+      severity: 'error',
+      metric: { expectedTris, actualTris: m.triCount },
+      message: `Post-merge triangle count ${m.triCount} !== expected ${expectedTris}`,
+    });
+  }
+  if (m.triCount > 0 && m.degenerateCount / m.triCount > maxDegenerateRatio) {
+    defects.push({
+      code: 'POST_MERGE_DEGENERATE_COLLAPSE',
+      severity: 'error',
+      metric: { degenerateCount: m.degenerateCount, triCount: m.triCount },
+      message: `Post-merge optimization collapsed ${m.degenerateCount}/${m.triCount} triangles to zero area`,
+    });
+  }
+  return { ok: defects.length === 0, triCount: m.triCount, degenerateCount: m.degenerateCount, defects };
 }

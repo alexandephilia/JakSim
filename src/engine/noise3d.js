@@ -18,7 +18,6 @@ export function bakeCloudNoise3D(renderer, size = 64) {
       magFilter: THREE.LinearFilter,
       wrapS: THREE.RepeatWrapping,
       wrapT: THREE.RepeatWrapping,
-      wrapR: THREE.RepeatWrapping,
       depthBuffer: false,
       stencilBuffer: false,
       generateMipmaps: false,

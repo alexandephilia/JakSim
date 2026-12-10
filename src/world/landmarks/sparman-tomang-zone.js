@@ -105,7 +105,7 @@ export function initSparmanTomangZone(ctx) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx);
-    const gn = g.toNonIndexed();
+    const gn = (g.index ? g.toNonIndexed() : g);
     gn.computeVertexNormals();
     LMK.put(mat, gn, fid);
   };
@@ -120,7 +120,7 @@ export function initSparmanTomangZone(ctx) {
     const yaw = Math.atan2(nx, nz);
     g.rotateY(yaw);
     g.translate(wx, y0, wz);
-    LMK.put(mat, g.toNonIndexed(), fid);
+    LMK.put(mat, (g.index ? g.toNonIndexed() : g), fid);
   };
 
   const putFaceBand = (fr, uMid, vFace, outDir, y0, len, thickH, depth, mat, fid) => {

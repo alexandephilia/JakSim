@@ -321,7 +321,7 @@ export function initTomangRayaCorridor(ctx) {
     g.scale(scale, scale, 1);
     g.rotateY(Math.atan2(nx, nz));
     g.translate(wx, y0, wz);
-    LMK.put(mat, g.toNonIndexed(), fid);
+    LMK.put(mat, (g.index ? g.toNonIndexed() : g), fid);
   };
 
   /* True 3D JNE Express Architectural Emblem:
@@ -1268,7 +1268,7 @@ export function initTomangRayaCorridor(ctx) {
       archG.rotateY(fM.ry);
       const [acx, acz] = fM.P(0, canD * 0.5);
       archG.translate(acx, 4.35, acz);
-      LMK.put(matGalvSteel, archG.toNonIndexed(), fid);
+      LMK.put(matGalvSteel, (archG.index ? archG.toNonIndexed() : archG), fid);
       LMK.put(w1SkyGlass,   box(fM, 0, canD * 0.5, 4.92, canW - 0.8, 0.12, canD - 0.6), fid);
 
       /* Top Center Parapet: Iconic 3D Red Mayora Circle-and-M Crown Emblem (`gedung_mayora_1.jpg` top center!) */
@@ -1962,7 +1962,7 @@ export function initTomangRayaCorridor(ctx) {
     const gDm = new THREE.SphereGeometry(domeR, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
     gDm.scale(1, 0.86, 1);
     gDm.translate(cx, H + 1.10, cz);
-    LMK.put(matEmeraldDome, gDm.toNonIndexed(), fid);
+    LMK.put(matEmeraldDome, (gDm.index ? gDm.toNonIndexed() : gDm), fid);
     LMK.put(w1Champ,        cyl(cx, cz, H + 1.10 + domeR * 0.86, 2.0, 0.22, 0.05, 8), fid);
     /* Slender white & emerald minaret tower at corner */
     const mxM = cx - domeR - 3.0, mzM = cz - domeR - 1.5;

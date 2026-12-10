@@ -640,7 +640,7 @@ const RAIL_STATIONS = [];
   /* katenari: tiang portal tiap +-56 m pada KRL/MRT (NOL tiang di dalam atap SEMUA stasiun!),
      dan LRT Jabodebek TIDAK pakai katenari atas melainkan rel ketiga 750V DC (kuning-baja) di samping rel! */
   const KG = [], THIRD_RAIL = [];
-  const bx = (w, h, d, m, dst = KG) => { const g = new THREE.BoxGeometry(w, h, d); g.deleteAttribute('uv'); g.applyMatrix4(m); dst.push(g.toNonIndexed()); };
+  const bx = (w, h, d, m, dst = KG) => { const g = new THREE.BoxGeometry(w, h, d); g.deleteAttribute('uv'); g.applyMatrix4(m); dst.push((g.index ? g.toNonIndexed() : g)); };
   const RSEG = []; for (const { pl } of RAILPL) for (let i = 0; i < pl.p.length - 1; i++) RSEG.push([pl.p[i], pl.p[i + 1]]);
   const inClear = (x, z) => RSEG.some(([a, b]) => { const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2)); return Math.hypot(a[0] + dx * u - x, a[1] + dz * u - z) < 2.25; });
   const inAnyStationRoof = (x, z) => {
@@ -724,25 +724,33 @@ const RAIL_STATIONS = [];
 const TRAIN_MESHES = TRAINS.meshes || [];
 const railCrossings = createRailCrossingSystem(ctx);
 const _tp = new THREE.Vector3(), _tq = new THREE.Quaternion(), _tqP = new THREE.Quaternion(), _tqG = new THREE.Quaternion(), _tm = new THREE.Matrix4(), _tY = new THREE.Vector3(0, 1, 0), _tZ = new THREE.Vector3(0, 0, 1), _t1 = new THREE.Vector3(1, 1, 1), _tS = new THREE.Vector3();
-/* Lampu Sorot Rel Malam Hari (Night Train Headlight Cones) — additive warm beam mengikuti kontur 3D rel! */
+/* Lampu Sorot Rel Malam/Hujan (Dual-Beam Smooth Optical Headlights — additive layer 1, zero hard cone seam!) */
 const trainBeamGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
 const trainBeamMesh = new THREE.InstancedMesh(trainBeamGeo, new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-  uniforms: { uNight: U.uNight, uCel: U.uCel },
+  polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6,
+  uniforms: { uNight: U.uNight, uCel: U.uCel, uWet: U.uWet, uOvercast: U.uOvercast, uRainOn: U.uRainOn },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform float uNight, uCel; varying vec2 vUv;
+  fragmentShader: `uniform float uNight, uCel, uWet, uOvercast, uRainOn; varying vec2 vUv;
     void main(){
-      float u = vUv.x, v = abs(vUv.y - 0.5) * 2.0;
-      float cone = 1.0 - smoothstep(0.14 + u * 0.72, 0.24 + u * 0.92, v);
-      float lenF = smoothstep(0.0, 0.08, u) * pow(1.0 - u, 1.55);
-      float a = cone * lenF * smoothstep(0.08, 0.58, uNight) * (1.0 - uCel * 0.65) * 0.52;
-      if (a < 0.008) discard;
-      gl_FragColor = vec4(vec3(1.15, 0.96, 0.68) * a, a);
+      float u = vUv.x, sv = (vUv.y - 0.5) * 2.0;
+      float sig = mix(0.11, 0.44, pow(max(u, 0.0), 0.76));
+      float sep = 0.16 * (1.0 - 0.25 * u);
+      float d1 = (sv - sep) / sig, d2 = (sv + sep) / sig;
+      float dual = exp(-0.5 * d1 * d1) + exp(-0.5 * d2 * d2);
+      float sideEnv = smoothstep(1.0, 0.52, abs(sv));
+      float lenF = smoothstep(0.0, 0.04, u) * pow(smoothstep(1.0, 0.10, u), 1.65) / (1.0 + 3.6 * u);
+      float vis = max(smoothstep(0.05, 0.55, uNight), max(smoothstep(0.55, 0.88, uOvercast) * 0.55, smoothstep(0.12, 0.48, uRainOn) * 0.72));
+      float a = (dual / (1.0 + dual * 0.45)) * sideEnv * lenF * vis * (1.0 + uWet * 0.35) * (1.0 - uCel * 0.65) * 0.58;
+      if (a < 0.005) discard;
+      vec3 col = mix(vec3(1.12, 0.94, 0.68), vec3(1.0, 0.98, 0.94), smoothstep(0.35, 0.85, dual) * 0.45);
+      gl_FragColor = vec4(col * a, a);
     }`,
   clippingPlanes: TRAINS.CLIP || SLAB_CLIP,
 }), Math.max(4, TRAINS.length));
 trainBeamMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 trainBeamMesh.frustumCulled = false;
+trainBeamMesh.layers.set(1);
 trainBeamMesh.count = 0;
 trainBeamMesh.visible = false;
 trainBeamMesh.renderOrder = 3;
@@ -860,7 +868,7 @@ function stepTrain(dt) {
   const { NCAR, PITCH, VMAX, ACC, DEC, pool } = TRAINS; dt = Math.min(dt, 0.1);
   const writeReal = U.uCel.value <= 0.35;
   const krlFxOn = U.uCel.value > 0.02;
-  const beamOn = writeReal && (U.uNight?.value || 0) > 0.08;
+  const beamOn = writeReal && ((U.uNight?.value || 0) > 0.05 || (U.uOvercast?.value || 0) > 0.55 || (U.uRainOn?.value || 0) > 0.14);
   let nSp = 0, nSl = 0, nBm = 0, nDO = 0, nDL = 0;
   const poolMeshes = pool ? pool.meshes : [];
   for (let i = 0; i < poolMeshes.length; i++) poolMeshes[i]._n = 0;
@@ -1222,6 +1230,9 @@ const releaseSeat = p => {
 /* --- Graf Trotoar Bersih + Jalur Pejalan Kaki Murni + Zebra Cross --- */
 const PURE_FOOT = new Set(['footway', 'pedestrian', 'path', 'steps']);
 const WALK_SEGS = [], XW_SEGS = [];
+const _WALK_CELL = 120;
+const _walkGrid = new Map();
+const _walkGridKey = (gx, gz) => ((gx + 2048) << 12) | (gz + 2048);
 const addWalkSeg = (pl, y, kind, c, name, extra = null) => {
   if (!pl || pl.L < 2.2) return null;
   pl.atInto(pl.L * 0.5, _pedAt);
@@ -1234,8 +1245,30 @@ const addWalkSeg = (pl, y, kind, c, name, extra = null) => {
     xw: extra?.xw || null
   };
   WALK_SEGS.push(seg);
+  const wk = _walkGridKey(Math.floor(seg.midX / _WALK_CELL), Math.floor(seg.midZ / _WALK_CELL));
+  let bucket = _walkGrid.get(wk);
+  if (!bucket) { bucket = []; _walkGrid.set(wk, bucket); }
+  bucket.push(seg);
   return seg;
 };
+const _findNearestWalkSeg = (x, z, fallback, maxD = 55) => {
+  const gx0 = Math.floor(x / _WALK_CELL), gz0 = Math.floor(z / _WALK_CELL);
+  let bestS = fallback, bestD2 = maxD * maxD;
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      const bucket = _walkGrid.get(_walkGridKey(gx0 + dx, gz0 + dz));
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const sg = bucket[i];
+        const sx = sg.midX - x, sz = sg.midZ - z;
+        const d2 = sx * sx + sz * sz;
+        if (d2 < bestD2) { bestD2 = d2; bestS = sg; }
+      }
+    }
+  }
+  return bestS;
+};
+const _getCfdOuts = e => e._cfdOuts || (e._cfdOuts = e.out.filter(o => o.cfdClosed));
 for (let i = 0; i < SIDEWALKS.length; i++) {
   const sw = SIDEWALKS[i];
   addWalkSeg(sw.pl, sw.y ?? 0.235, 'sw', sw.c || 'sidewalk', sw.n || '');
@@ -2402,7 +2435,12 @@ function stepPeds(dt) {
   /* Unified high-quality 12-joint human NPCs via 4-layer ECS + 60/120Hz Render Interpolation (zero roleScale shrinking!) */
   const writeReal = true;
   const hNow = ENV.hour;
-  const dayMode = CITY_SCHED.dayMode || (CITY_SCHED.cfd > 0.5 ? 'cfd' : CITY_SCHED.jumat > 0.5 ? 'friday' : 'work');
+  const _dmRaw = CITY_SCHED.dayMode;
+  const dayMode = (_dmRaw === 2 || _dmRaw === 'cfd' || CITY_SCHED.cfd > 0.5)
+    ? 'cfd'
+    : (_dmRaw === 1 || _dmRaw === 'friday' || _dmRaw === 'jumat' || CITY_SCHED.jumat > 0.5)
+      ? 'friday'
+      : 'work';
   evaluateWorldContext(hNow, dayMode, ENV.anyRain || 0, CITY_SCHED.jamK || 0, _wCtx);
   const cfdOn = CITY_SCHED.cfd;
   const jumatOut = ENV.hour > 12.85;
@@ -2454,7 +2492,7 @@ function stepPeds(dt) {
           if (cfdOn < 0.04) { p.mv = 0; continue; }
           p.s += p.v * 1.15 * p.d * offDt;
           if (p.s > p.cfdE.pl.L || p.s < 0) {
-            const outs = p.cfdE.out.filter(o => o.cfdClosed);
+            const outs = _getCfdOuts(p.cfdE);
             if (outs.length && p.d > 0) { p.cfdE = outs[Math.floor(R() * outs.length)]; p.s = 0; }
             else { p.d *= -1; p.s = Math.max(0, Math.min(p.cfdE.pl.L, p.s)); }
           }
@@ -2512,6 +2550,17 @@ function stepPeds(dt) {
           if (nearPt) { p.portal = nearPt; p.portalFade = 1; p.st = 'to_portal'; p.stT = 18.0; }
           else { p.mv = 0; p._visSnap = false; _pedLodCounts.indoor++; continue; }
         } else if (p.st !== 'to_portal' && p.st !== 'cross_xw' && p.st !== 'hail_board' && p.st !== 'in_vehicle') {
+          /* Release any occupied seat, ride-hail slot, or portal counter before parking agent indoors so scrub transitions never leak locks! */
+          if (p.seatIdx >= 0) releaseSeat(p);
+          if (p.hailReq) {
+            if (p.hailReq.pedId === p.id) { p.hailReq.active = false; p.hailReq.state = 'free'; }
+            p.hailReq = null;
+          }
+          if (p.st === 'inside_portal') {
+            PORTAL_STATS.currentlyInside = Math.max(0, PORTAL_STATS.currentlyInside - 1);
+            p.portal = null;
+          }
+          if (!p.stand) p.st = 'walk';
           p.mv = 0; p._visSnap = false; _pedLodCounts.indoor++; continue;
         }
       }
@@ -2642,7 +2691,7 @@ function stepPeds(dt) {
     if (p.role === 'cfd' && p.cfdE) {
       p.s += p.v * 1.15 * p.d * dt; mv = 1;
       if (p.s > p.cfdE.pl.L || p.s < 0) {
-        const outs = p.cfdE.out.filter(o => o.cfdClosed);
+        const outs = _getCfdOuts(p.cfdE);
         if (outs.length && p.d > 0) { p.cfdE = outs[Math.floor(R() * outs.length)]; p.s = 0; }
         else { p.d *= -1; p.s = Math.max(0, Math.min(p.cfdE.pl.L, p.s)); }
       }
@@ -2778,14 +2827,8 @@ function stepPeds(dt) {
         if (req && req.state === 'alighted' && Number.isFinite(req.dropX) && Number.isFinite(req.dropZ)) {
           p.x = req.dropX; p.z = req.dropZ; p.y = req.dropY || p.seg.y;
           if (ctx.state.HAIL_STATS) ctx.state.HAIL_STATS.dropoffs++;
-          /* Re-anchor cleanly onto nearest sidewalk segment at drop-off destination */
-          let bestS = p.seg, bestD = 55;
-          for (let si = 0; si < WALK_SEGS.length; si++) {
-            const sg = WALK_SEGS[si];
-            if (Math.abs(sg.midX - p.x) > 55 || Math.abs(sg.midZ - p.z) > 55) continue;
-            const d = Math.hypot(sg.midX - p.x, sg.midZ - p.z);
-            if (d < bestD) { bestD = d; bestS = sg; }
-          }
+          /* Re-anchor cleanly onto nearest sidewalk segment at drop-off destination (O(1) spatial grid, zero full WALK_SEGS scan!) */
+          const bestS = _findNearestWalkSeg(p.x, p.z, p.seg, 55);
           p.seg = bestS; p.s = bestS.pl.L * 0.5;
         }
         if (req && req.pedId === p.id) { req.active = false; req.state = 'free'; }

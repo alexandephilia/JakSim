@@ -1686,7 +1686,7 @@ export function initTanahAbangCore(ctx, shared) {
           LMK.put(matTaEmerald, hollowParapet(ring, y, y + 0.92, 0.18, 0.22), fid);
         }
       } else {
-        LMK.put(wallMat, ext([safeInset(ring, 0.35)], 0.65, H - 0.4), fid);
+        LMK.put(wallMat, ext([safeInset(ring, 0.75)], 0.65, H - 0.4), fid);
         for (let y = 4.2; y < H - 1.5; y += 4.0) {
           LMK.put(w1SkyGlass, ext([safeInset(ring, 0.25)], y + 0.9, y + 2.65), fid);
           LMK.put(accentMat,  hollowParapet(ring, y, y + 0.65, 0.16, 0.42), fid);
@@ -1790,7 +1790,7 @@ export function initTanahAbangCore(ctx, shared) {
     const H = r.h;
     LMK.put(matAndesite,  ext([offR(ring, 0.06)], -0.15, 0.95), fid);
     LMK.put(w1SkyGlass,   ext([safeInset(ring, 0.55)], 0.85, 4.4), fid);
-    LMK.put(matTaCream,   ext([safeInset(ring, 0.45)], 4.4, H - 0.6), fid);
+    LMK.put(matTaCream,   ext([safeInset(ring, 0.82)], 4.4, H - 0.6), fid);
     LMK.put(matTaRoofDeck,ext([safeInset(ring, 0.35)], H - 0.6, H), fid);
     LMK.put(spbuRed,      hollowParapet(ring, H - 2.8, H - 0.5, 0.24, 0.56), fid);
     LMK.put(matWhiteClean,hollowParapet(ring, H - 0.5, H + 1.35, 0.20, 0.62), fid);

@@ -38,12 +38,12 @@ export function initJakselIconicVenues(ctx) {
   const matGolfFairB  = patch(new THREE.MeshStandardMaterial({ color: 0x479c47, roughness: 0.84, metalness: 0.01 }), 'golfFairwayB');
   const matGolfGreen  = patch(new THREE.MeshStandardMaterial({ color: 0x54b550, roughness: 0.80, metalness: 0.01 }), 'golfPutting');
   const matGolfSand   = patch(new THREE.MeshStandardMaterial({ color: 0xe8ddc2, roughness: 0.90, metalness: 0.01 }), 'golfBunker');
-  const matGolfWater  = patch(new THREE.MeshStandardMaterial({ color: 0x0b5264, roughness: 0.48, metalness: 0.02, emissive: 0x052d38, emissiveIntensity: 0.38 }), 'golfPond');
+  const matGolfWater  = patch(new THREE.MeshStandardMaterial({ color: 0x0b5264, roughness: 0.16, metalness: 0.08 }), 'golfPond');
   const matCartPath   = patch(new THREE.MeshStandardMaterial({ color: 0xcbc6ba, roughness: 0.78, metalness: 0.02 }), 'golfCartPath');
   const matRangeTeal  = patch(new THREE.MeshStandardMaterial({ color: 0x2b7e86, roughness: 0.80, metalness: 0.04 }), 'golfRangeTeal');
   const matRangeNet   = patch(new THREE.MeshStandardMaterial({ color: 0x1c3d44, roughness: 0.65, metalness: 0.12, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }), 'golfRangeNet');
   const matGolfPerimNet = patch(new THREE.MeshStandardMaterial({ color: 0x172924, roughness: 0.72, metalness: 0.15, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }), 'golfPerimNet');
-  const matBusGlass   = patch(new THREE.MeshStandardMaterial({ color: 0x2c4e64, roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.68, side: THREE.DoubleSide }), 'senBusGlass');
+  const matBusGlass   = patch(new THREE.MeshStandardMaterial({ color: 0x2c4e64, roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide }), 'senBusGlass');
   const matCarObsid   = patch(new THREE.MeshStandardMaterial({ color: 0x191d24, roughness: 0.24, metalness: 0.58 }), 'senCarObs');
   const matCarPearl   = patch(new THREE.MeshStandardMaterial({ color: 0xe8eaec, roughness: 0.26, metalness: 0.42 }), 'senCarPrl');
   const matCarNavy    = patch(new THREE.MeshStandardMaterial({ color: 0x1a2d4c, roughness: 0.24, metalness: 0.56 }), 'senCarNvy');
@@ -59,7 +59,7 @@ export function initJakselIconicVenues(ctx) {
   const matBrassGold   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc9a24c, roughness: 0.28, metalness: 0.72 }), 'corkBrass', { scale: 0.36, wetK: 0.14 });
   const matSukabumiPool = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x147a6c, roughness: 0.12, metalness: 0.16 }), 'corkSukabumi', { scale: 0.30, wetK: 0.08 });
   const matVelvetRed   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9e1c28, roughness: 0.76, metalness: 0.02 }), 'corkVelvet', { scale: 0.36, wetK: 0.16 });
-  const matAmberSky    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9c5a2c, roughness: 0.14, metalness: 0.12, transparent: true, opacity: 0.46, side: THREE.DoubleSide }), 'corkAmberSky', { scale: 0.36, wetK: 0.10 });
+  const matAmberSky    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9c5a2c, roughness: 0.14, metalness: 0.12, transparent: true, opacity: 0.46, depthWrite: false, side: THREE.DoubleSide }), 'corkAmberSky', { scale: 0.36, wetK: 0.10 });
   const matForestCol   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1f5236, roughness: 0.52, metalness: 0.12 }), 'rngForestGrn', { scale: 0.40, wetK: 0.18 });
   const matCreamCush   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf0e9da, roughness: 0.82, metalness: 0.01 }), 'corkCreamCush', { scale: 0.38, wetK: 0.18 });
   const matHerringPave = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9a8c82, roughness: 0.76, metalness: 0.03 }), 'senHerringPave', { scale: 0.44, wetK: 0.26 });

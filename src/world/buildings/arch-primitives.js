@@ -90,7 +90,7 @@ export function createExtraArchGeometries() {
   /* 1) winShop: Tectonic recessed retail storefront glazing behind deep outer jambs, overhanging lintel drip-cap, sill ledge, mullions & transom */
   const winShop = mgRaw([
     // Recessed glass pane set back inside structural jamb depth (reads clearly even in untextured clay!)
-    white((() => { const g = new THREE.PlaneGeometry(0.96, 0.92); g.translate(0, 0.49, 0.032); g.deleteAttribute('uv'); return g.toNonIndexed(); })()),
+    white((() => { const g = new THREE.PlaneGeometry(0.96, 0.92); g.translate(0, 0.49, 0.032); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })()),
     // Deep tectonic perimeter frame: overhanging lintel drip-cap, recessed side jambs, kick-plate sill, mullions & transom
     paint(mergeParts([
       bx(1.06, 0.075, 0.18, 0, 0.968, 0.088),     // overhanging top lintel drip-cap

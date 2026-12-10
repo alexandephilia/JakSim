@@ -258,8 +258,8 @@ export function initScbdSiteKit(ctx, H) {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.22, 1.85, 0.72) * (0.45 + 1.55 * uNight);');
   });
 
-  const bx = (w, h, d, x = 0, y = 0, z = 0) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z); g.deleteAttribute('uv'); return g.toNonIndexed(); };
-  const cy = (r0, r1, h, seg, x = 0, y = 0, z = 0) => { const g = new THREE.CylinderGeometry(r1, r0, h, seg).translate(x, y + h * 0.5, z); g.deleteAttribute('uv'); return g.toNonIndexed(); };
+  const bx = (w, h, d, x = 0, y = 0, z = 0) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); };
+  const cy = (r0, r1, h, seg, x = 0, y = 0, z = 0) => { const g = new THREE.CylinderGeometry(r1, r0, h, seg).translate(x, y + h * 0.5, z); g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); };
   const col = (g, c) => colorize(g, () => c);
   const M = parts => mergeGeometries(parts);
   const matVCol = archSolidPBR(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.50, metalness: 0.18 }), 'scbdVC1', { scale: 0.38, wetK: 0.18 });
@@ -874,7 +874,7 @@ export function initScbdSiteKit(ctx, H) {
         const [bx, bz] = fGateS.P(bayU, 0);
         const gArch = new THREE.CylinderGeometry(bayW * 0.54, bayW * 0.54, 4.4, 14, 1, false, 0, Math.PI)
           .rotateZ(Math.PI * 0.5).rotateY(fGateS.ry + Math.PI * 0.5).scale(1, 0.24, 1).translate(bx, clearH + 0.12, bz);
-        LMK.put(matScbdSilver, gArch.toNonIndexed(), fidKit);
+        LMK.put(matScbdSilver, (gArch.index ? gArch.toNonIndexed() : gArch), fidKit);
         LMK.put(matScbdDark, box(fGateS, bayU, 0, clearH - 0.06, bayW, 0.24, 4.6), fidKit);
       }
       /* Central security pos satpam booth & stainless pedestrian bollards flanking the SCBD Sudirman entry */
@@ -1067,7 +1067,7 @@ export function initScbdSiteKit(ctx, H) {
       gLeaf.rotateY(a);
       gLeaf.translate(Math.cos(a) * 0.14, 0.08, Math.sin(a) * 0.14);
       gLeaf.deleteAttribute('uv');
-      parts.push(col(gLeaf.toNonIndexed(), k % 2 === 0 ? [0.22, 0.56, 0.18] : [0.30, 0.64, 0.22]));
+      parts.push(col((gLeaf.index ? gLeaf.toNonIndexed() : gLeaf), k % 2 === 0 ? [0.22, 0.56, 0.18] : [0.30, 0.64, 0.22]));
     }
     for (let k = 0; k < 3; k++) {
       const a = (k / 3) * Math.PI * 2 + 0.5;
@@ -1550,7 +1550,7 @@ export function initScbdSiteKit(ctx, H) {
      ========================================================================= */
   const gCafeSet = M([
     col(cy(0.04, 0.04, 2.55, 6, 0, 0, 0), [0.24, 0.22, 0.20]),
-    (() => { const g = new THREE.ConeGeometry(1.55, 0.48, 8).translate(0, 2.58, 0); g.deleteAttribute('uv'); return col(g.toNonIndexed(), [0.92, 0.89, 0.81]); })(),
+    (() => { const g = new THREE.ConeGeometry(1.55, 0.48, 8).translate(0, 2.58, 0); g.deleteAttribute('uv'); return col((g.index ? g.toNonIndexed() : g), [0.92, 0.89, 0.81]); })(),
     col(cy(0.48, 0.48, 0.06, 10, 0, 0.72, 0), [0.56, 0.39, 0.25]),
     col(cy(0.06, 0.06, 0.72, 6, 0, 0, 0), [0.18, 0.19, 0.22]),
     ...[-0.72, 0.72].map(dx => col(bx(0.42, 0.44, 0.42, dx, 0.22, 0), [0.44, 0.34, 0.26])),

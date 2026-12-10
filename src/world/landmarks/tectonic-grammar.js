@@ -87,19 +87,18 @@ export function createTectonicGrammar(ctx) {
       capTop = true,
       capBot = false,
     } = opts;
+    if (ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]) ring = ring.slice(0, -1);
     const [cx, cz] = centroid(ring);
     const n = ring.length;
+    const outward = areaR(ring) < 0 ? -1 : 1;
     const rings3D = [];
     const baseNormals = [];
     for (let i = 0; i < n; i++) {
       const prev = ring[(i - 1 + n) % n], cur = ring[i], next = ring[(i + 1) % n];
       const l1 = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) || 1;
       const l2 = Math.hypot(next[0] - cur[0], next[1] - cur[1]) || 1;
-      let n1x = (cur[1] - prev[1]) / l1, n1z = -(cur[0] - prev[0]) / l1;
-      let n2x = (next[1] - cur[1]) / l2, n2z = -(next[0] - cur[0]) / l2;
-      if (inRing((prev[0] + cur[0]) * 0.5 + n1x * 0.3, (prev[1] + cur[1]) * 0.5 + n1z * 0.3, ring)) { n1x = -n1x; n1z = -n1z; }
-      if (inRing((cur[0] + next[0]) * 0.5 + n2x * 0.3, (cur[1] + next[1]) * 0.5 + n2z * 0.3, ring)) { n2x = -n2x; n2z = -n2z; }
-      let nx = n1x + n2x, nz = n1z + n2z;
+      const nx = outward * ((cur[1] - prev[1]) / l1 + (next[1] - cur[1]) / l2);
+      const nz = -outward * ((cur[0] - prev[0]) / l1 + (next[0] - cur[0]) / l2);
       const nl = Math.hypot(nx, nz) || 1;
       baseNormals.push([nx / nl, nz / nl]);
     }
@@ -123,50 +122,22 @@ export function createTectonicGrammar(ctx) {
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         const a = r0[i], b = r0[j], c = r1[j], d = r1[i];
-        // Check outward winding against vertex normal
-        const ex = b[0] - a[0], ez = b[2] - a[2];
-        const fx = -ez, fz = ex; // candidate outward normal
-        const [bnx, bnz] = baseNormals[i];
-        if (fx * bnx + fz * bnz >= 0) {
-          pts.push(a, b, c, a, c, d);
-        } else {
-          pts.push(a, c, b, a, d, c);
-        }
+        if (outward < 0) pts.push(a, b, c, a, c, d);
+        else pts.push(a, c, b, a, d, c);
       }
     }
-    if (capTop) {
-      const top2D = rings3D[steps].map(p => [p[0], p[2]]);
-      const shape = new THREE.Shape(top2D.map(([x, z]) => new THREE.Vector2(x, -z)));
-      const gCap = new THREE.ShapeGeometry(shape).rotateX(-Math.PI * 0.5).translate(0, y1, 0);
-      const posA = gCap.attributes.position, idx = gCap.index;
-      if (idx) {
-        for (let k = 0; k < idx.count; k += 3) {
-          const i0 = idx.getX(k), i1 = idx.getX(k + 1), i2 = idx.getX(k + 2);
-          pts.push(
-            [posA.getX(i0), y1, posA.getZ(i0)],
-            [posA.getX(i1), y1, posA.getZ(i1)],
-            [posA.getX(i2), y1, posA.getZ(i2)],
-          );
-        }
+    const seal = (row, down) => {
+      // XY=(X,-Z) makes the triangulator's positive winding face +Y.
+      const contour = row.map(p => new THREE.Vector2(p[0], -p[2]));
+      for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(contour, [])) {
+        pts.push(row[a], row[down ? c : b], row[down ? b : c]);
       }
-    }
-    if (capBot) {
-      const bot2D = rings3D[0].map(p => [p[0], p[2]]);
-      const shape = new THREE.Shape(bot2D.map(([x, z]) => new THREE.Vector2(x, -z)));
-      const gCap = new THREE.ShapeGeometry(shape).rotateX(-Math.PI * 0.5).translate(0, y0, 0);
-      const posA = gCap.attributes.position, idx = gCap.index;
-      if (idx) {
-        for (let k = 0; k < idx.count; k += 3) {
-          const i0 = idx.getX(k), i1 = idx.getX(k + 1), i2 = idx.getX(k + 2);
-          pts.push(
-            [posA.getX(i0), y0, posA.getZ(i0)],
-            [posA.getX(i2), y0, posA.getZ(i2)],
-            [posA.getX(i1), y0, posA.getZ(i1)],
-          );
-        }
-      }
-    }
-    return tris(pts);
+    };
+    if (capTop) seal(rings3D[steps], false);
+    if (capBot) seal(rings3D[0], true);
+    // The general slope helper forces normals upward, including soffits and
+    // outward-leaning facades. Preserve the closed shell's own winding here.
+    return _makeGeoFromPos(pts.flat());
   };
 
   /**
@@ -207,36 +178,39 @@ export function createTectonicGrammar(ctx) {
       LMK.put(matFrame, ext(withHoles(offsetRing(ring, 0.24)), yBody0 - 0.18, yBody0 + 0.08), fid);
     }
 
-    // 1) Physically recessed glazed core (creates genuine shadow pockets under every spandrel & pier!)
+    // 1) Physically recessed glazed core (stops 16cm below y1 so roofAssembly deck at y1+0.04 is the sole top cap -> zero roof z-fight!)
     const coreRing = offsetRing(ring, -recess);
     const coreHoles = validHoles ? validHoles.map(h => offsetRing(h, recess * 0.65)) : null;
-    LMK.put(matGlass, ext(coreHoles ? [coreRing, ...coreHoles] : [coreRing], yBody0, y1), fid);
+    const yWallTop = Math.max(yBody0 + 0.5, y1 - 0.06);
+    LMK.put(matGlass, ext(coreHoles ? [coreRing, ...coreHoles] : [coreRing], yBody0, Math.max(yBody0 + 0.4, y1 - 0.16)), fid);
 
-    // 2) Continuous floor slab spandrel beams spanning outer structural plane & sealing into core
+    // 2) Continuous floor slab spandrel beams spanning outer structural plane & sealing into core (strictly non-overlapping Y!)
     const outerRing = offsetRing(ring, 0.04);
     const browRing = browD > 0.05 ? offsetRing(ring, 0.04 + browD) : null;
-    for (let y = yBody0; y < y1 - 0.6; y += floorH) {
-      const sh = Math.min(spandrelH, y1 - y);
-      LMK.put(matFrame, ext(withHoles(outerRing), y, y + sh), fid);
-      if (browRing && y > yBody0 + 0.5) {
-        LMK.put(matAccent || matFrame, ext(withHoles(browRing), y + sh - 0.18, y + sh + 0.06), fid);
+    for (let y = yBody0; y < yWallTop - 0.55; y += floorH) {
+      const sh = Math.min(spandrelH, yWallTop - y);
+      if (browRing && y > yBody0 + 0.5 && sh > 0.28) {
+        LMK.put(matFrame, ext(withHoles(outerRing), y, y + sh - 0.20), fid);
+        LMK.put(matAccent || matFrame, ext(withHoles(browRing), y + sh - 0.20, y + sh), fid);
+      } else {
+        LMK.put(matFrame, ext(withHoles(outerRing), y, y + sh), fid);
       }
-      // Window sill drip-lip slightly above spandrel top
-      if (matAccent && y + sh + 0.12 < y1) {
-        LMK.put(matAccent, ext(withHoles(offsetRing(ring, 0.12)), y + sh, y + sh + 0.10), fid);
+      if (matAccent && !browRing && y + sh + 0.10 < yWallTop) {
+        LMK.put(matAccent, ext(withHoles(offsetRing(ring, 0.12)), y + sh, y + sh + 0.08), fid);
       }
     }
 
     // 3) Structural vertical piers, corner shear cores, mullions & optional gallery railings per outer edge
     const eList = polyEdges(ring, minEdgeL);
-    const bodyH = Math.max(0.5, y1 - yBody0);
+    const bodyH = Math.max(0.5, yWallTop - yBody0);
     const pierD = recess + 0.28;
     for (const e of eList) {
       const nOff = e.outS * (0.04 - pierD * 0.5 + 0.16);
-      // Solid tectonic corner shear piers anchoring both ends of each facade elevation
+      // Solid tectonic corner shear piers inset 0.12m from vertex so adjacent edges never collide coplanarly at corners!
       if (cornerPierW > 0.2 && e.l >= cornerPierW * 3.0) {
-        LMK.put(matFrame, box(e.fr, cornerPierW * 0.5, nOff, yBody0, cornerPierW, bodyH, pierD), fid);
-        LMK.put(matFrame, box(e.fr, e.l - cornerPierW * 0.5, nOff, yBody0, cornerPierW, bodyH, pierD), fid);
+        const cpW = Math.max(0.5, cornerPierW - 0.12);
+        LMK.put(matFrame, box(e.fr, 0.12 + cpW * 0.5, nOff, yBody0, cpW, bodyH, pierD), fid);
+        LMK.put(matFrame, box(e.fr, e.l - 0.12 - cpW * 0.5, nOff, yBody0, cpW, bodyH, pierD), fid);
       }
       const usableL = Math.max(0, e.l - cornerPierW * 2.0);
       const nBays = Math.max(1, Math.round(usableL / bayW));
@@ -248,7 +222,7 @@ export function createTectonicGrammar(ctx) {
       // Recessed gallery railing / balustrade sitting cleanly atop slab edge between piers
       if (galleryRailH > 0.2 && matRail) {
         const railOff = e.outS * (0.02);
-        for (let y = yBody0 + spandrelH; y < y1 - floorH * 0.5; y += floorH) {
+        for (let y = yBody0 + spandrelH; y < yWallTop - floorH * 0.5; y += floorH) {
           LMK.put(matRail, box(e.fr, e.l * 0.5, railOff, y, e.l - cornerPierW * 1.6, galleryRailH, 0.12), fid);
         }
       }
@@ -302,38 +276,41 @@ export function createTectonicGrammar(ctx) {
       LMK.put(matSpandrel, ext([offsetRing(ring, 0.20)], yBody0 - 0.24, yBody0 + 0.08), fid);
     }
 
-    // 1) Deeply recessed continuous dark strip-glazing core
+    // 1) Deeply recessed continuous dark strip-glazing core (stops 16cm below y1 so roofAssembly deck owns y1 cleanly!)
     const coreRing = offsetRing(ring, -recess);
-    LMK.put(matGlass, ext([coreRing], yBody0, y1), fid);
+    const yWallTop = Math.max(yBody0 + 0.5, y1 - 0.06);
+    const yFrieze0 = Math.max(yBody0, yWallTop - 0.82);
+    LMK.put(matGlass, ext([coreRing], yBody0, Math.max(yBody0 + 0.4, y1 - 0.16)), fid);
 
-    // 2) Crisp broad horizontal white precast concrete spandrel bands with subtle shadow reveals
+    // 2) Crisp broad horizontal white precast concrete spandrel bands (stop cleanly before top frieze -> zero double roof cap!)
     const outerRing = offsetRing(ring, 0.04);
-    const sillRing = offsetRing(ring, 0.14);
-    for (let y = yBody0; y < y1 - 0.4; y += floorH) {
-      const sh = Math.min(spandrelH, y1 - y);
+    const sillRing = offsetRing(ring, 0.11);
+    for (let y = yBody0; y < yFrieze0 - 0.35; y += floorH) {
+      const sh = Math.min(spandrelH, yFrieze0 - y);
       LMK.put(matSpandrel, ext([outerRing], y, y + sh), fid);
-      if (matReveal && y + sh + 0.10 < y1) {
-        LMK.put(matReveal, ext([sillRing], y + sh - 0.08, y + sh + 0.06), fid);
+      if (matReveal && y + sh + 0.10 < yFrieze0) {
+        LMK.put(matReveal, ext([sillRing], y + sh, y + sh + 0.09), fid);
       }
     }
-    // Top continuous header frieze connecting cleanly into roof parapet
-    LMK.put(matSpandrel, ext([outerRing], Math.max(yBody0, y1 - 0.85), y1), fid);
+    // Single top continuous header frieze connecting cleanly into roof parapet (never coplanar with matDeck!)
+    LMK.put(matSpandrel, ext([outerRing], yFrieze0, yWallTop), fid);
 
     // 3) Solid structural shear end-walls on narrow gable tips + fine dark recessed mullions on ribbon faces
     const eList = polyEdges(ring, minEdgeL);
-    const bodyH = Math.max(0.5, y1 - yBody0);
+    const bodyH = Math.max(0.5, yWallTop - yBody0);
     const shearD = recess + 0.26;
     for (const e of eList) {
-      const nOff = e.outS * (0.04 - shearD * 0.5 + 0.12);
+      const nOff = e.outS * (0.04 - shearD * 0.5 + 0.18);
       if (e.l <= endWallMaxL) {
-        // Blank crisp white concrete shear end-wall (exact Perentjana Djaja / Kemenlu & Kemenag look!)
-        LMK.put(matSpandrel, box(e.fr, e.l * 0.5, nOff, yBody0, e.l + 0.12, bodyH, shearD), fid);
+        // Blank crisp white concrete shear end-wall inset slightly from ends so adjacent cheeks never coplanar-fight!
+        LMK.put(matSpandrel, box(e.fr, e.l * 0.5, nOff, yBody0, Math.max(0.5, e.l - 0.16), bodyH, shearD), fid);
         continue;
       }
-      // Corner solid shear framing cheeks flanking each ribbon elevation
+      // Corner solid shear framing cheeks flanking each ribbon elevation (inset 0.12m from vertex -> zero corner box z-fight!)
       if (cornerShearW > 0.2 && e.l > cornerShearW * 3.2) {
-        LMK.put(matSpandrel, box(e.fr, cornerShearW * 0.5, nOff, yBody0, cornerShearW, bodyH, shearD), fid);
-        LMK.put(matSpandrel, box(e.fr, e.l - cornerShearW * 0.5, nOff, yBody0, cornerShearW, bodyH, shearD), fid);
+        const csW = Math.max(0.5, cornerShearW - 0.14);
+        LMK.put(matSpandrel, box(e.fr, 0.14 + csW * 0.5, nOff, yBody0, csW, bodyH, shearD), fid);
+        LMK.put(matSpandrel, box(e.fr, e.l - 0.14 - csW * 0.5, nOff, yBody0, csW, bodyH, shearD), fid);
       }
       // Fine dark recessed vertical mullions sitting INSIDE the glass recess (never breaking the white ribbon!)
       if (matMullion) {
@@ -376,20 +353,22 @@ export function createTectonicGrammar(ctx) {
       LMK.put(matPlinth, ext([offsetRing(ring, 0.14)], y0 - 0.25, yBody0), fid);
     }
 
-    // 1) Deeply recessed bronze sliding-door glazing core
+    // 1) Deeply recessed bronze sliding-door glazing core (stops 16cm below y1 -> zero roof cap z-fight!)
     const coreRing = offsetRing(ring, -recess);
-    LMK.put(matGlass, ext([coreRing], yBody0, y1), fid);
+    const yWallTop = Math.max(yBody0 + 0.5, y1 - 0.06);
+    const yHead0 = Math.max(yBody0, yWallTop - 0.70);
+    LMK.put(matGlass, ext([coreRing], yBody0, Math.max(yBody0 + 0.4, y1 - 0.16)), fid);
 
-    // 2) Continuous floor slab dividers + solid corner wall returns
+    // 2) Continuous floor slab dividers + solid corner wall returns (stop before top header)
     const outerRing = offsetRing(ring, 0.04);
-    for (let y = yBody0; y < y1 - 0.5; y += floorH) {
-      LMK.put(matWall, ext([outerRing], y, Math.min(y + 0.58, y1)), fid);
+    for (let y = yBody0; y < yHead0 - 0.35; y += floorH) {
+      LMK.put(matWall, ext([outerRing], y, Math.min(y + 0.58, yHead0)), fid);
     }
-    LMK.put(matWall, ext([outerRing], Math.max(yBody0, y1 - 0.72), y1), fid);
+    LMK.put(matWall, ext([outerRing], yHead0, yWallTop), fid);
 
     // 3) Per-edge stepped cantilevered chamfered white balconies + solid side privacy wings + top terracotta eaves
     const eList = polyEdges(ring, 2.0);
-    const bodyH = Math.max(0.5, y1 - yBody0);
+    const bodyH = Math.max(0.5, yWallTop - yBody0);
     const sideD = recess + 0.24;
     for (const e of eList) {
       const nWall = e.outS * (0.04 - sideD * 0.5 + 0.12);
@@ -488,17 +467,19 @@ export function createTectonicGrammar(ctx) {
       const yt = yRoof + rise;
       // Continuous ceiling fascia + closed overhanging underside soffit sealing wall top to roof skirt (zero floating roof gap!)
       LMK.put(matParapet, ext([offsetRing(ring, 0.25)], yRoof - 0.45, yRoof + 0.08), fid);
-      LMK.put(matCoping || matParapet, box(o, (uA + uB) * 0.5, vc, yRoof - 0.36, L, 0.14, W), fid);
       const a = o.P3(uA, vA, yRoof), b = o.P3(uB, vA, yRoof), c = o.P3(uB, vB, yRoof), d = o.P3(uA, vB, yRoof);
       const e = o.P3(uA + inset, vc, yt), f = o.P3(uB - inset, vc, yt);
       LMK.put(matRoofTile, tris([a, b, f, a, f, e, c, d, e, c, e, f, b, c, f, d, a, e]), fid);
-      // Continuous overhanging fascia drip board around all 4 eaves
-      for (const [p1, p2] of [[a, b], [b, c], [c, d], [d, a]]) {
-        LMK.put(matCoping || matParapet, tris([
-          p1, p2, [p2[0], yRoof - 0.36, p2[2]],
-          p1, [p2[0], yRoof - 0.36, p2[2]], [p1[0], yRoof - 0.36, p1[2]],
-        ]), fid);
+      // One exterior skin: a downward soffit and four fascia faces. A box
+      // here would duplicate the lower strip of every fascia side.
+      const eaves = [a, b, c, d], lower = eaves.map(p => [p[0], yRoof - 0.36, p[2]]);
+      const skirt = [];
+      _pushQuad(skirt, ...lower);
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        _pushQuad(skirt, eaves[i], eaves[j], lower[j], lower[i]);
       }
+      LMK.put(matCoping || matParapet, _makeGeoFromPos(skirt), fid);
       // Terracotta ridge cap & hip rafter ribs via exact point-to-point `tubeBetween`
       const putRidge = (p1, p2, r0) => LMK.put(matCoping || matParapet, tubeBetween(p1, p2, r0, 6), fid);
       putRidge(e, f, 0.22);
@@ -516,28 +497,44 @@ export function createTectonicGrammar(ctx) {
       return;
     }
 
-    // Standard flat tectonic roof: recessed waterproof deck + hollow continuous parapet + overhanging coping!
+    // Standard flat tectonic roof: sole undisputed waterproof deck at yRoof+0.04 (proud above yRoof-0.06 walls & yRoof-0.16 glass -> ZERO rooftop z-fighting!)
+    // + continuous mitered hollow parapet & coping rings (ZERO overlapping corner parapet boxes!).
     const validHoles = (holes && holes.length) ? holes.filter(h => h && h.length >= 3) : null;
-    const deckRing = offsetRing(ring, -parapetT * 0.72);
+    const parOut = offsetRing(ring, 0.08);
+    const parIn = offsetRing(ring, -(parapetT - 0.08));
+    const deckRing = offsetRing(ring, -(parapetT - 0.14));
     const deckRings = validHoles ? [deckRing, ...validHoles] : [deckRing];
-    LMK.put(matDeck, ext(deckRings, yRoof - 0.55, yRoof - 0.08), fid);
-    for (const e of eList) {
-      const pOff = -e.outS * (parapetT * 0.35);
-      // Solid parapet wall integrated seamlessly with wall top
-      LMK.put(matParapet, box(e.fr, e.l * 0.5, pOff, yRoof - 0.55, e.l + parapetT, parapetH + 0.55, parapetT), fid);
-      // Overhanging beveled coping cap casting crisp horizontal shadow reveal
-      LMK.put(matCoping || matParapet, box(e.fr, e.l * 0.5, pOff, yRoof + parapetH, e.l + parapetT + 0.24, 0.24, parapetT + 0.26), fid);
+    LMK.put(matDeck, ext(deckRings, yRoof - 0.28, yRoof + 0.04), fid);
+
+    if (parOut.length >= 3 && parIn.length >= 3) {
+      LMK.put(matParapet, ext([parOut, [...parIn].reverse()], yRoof - 0.34, yRoof + parapetH), fid);
+      const copOut = offsetRing(ring, 0.18);
+      const copIn = offsetRing(ring, -(parapetT + 0.04));
+      if (copOut.length >= 3 && copIn.length >= 3) {
+        LMK.put(matCoping || matParapet, ext([copOut, [...copIn].reverse()], yRoof + parapetH, yRoof + parapetH + 0.24), fid);
+      }
       if (matAccent) {
-        LMK.put(matAccent, box(e.fr, e.l * 0.5, e.outS * 0.18, yRoof + parapetH - 0.24, e.l + 0.12, 0.16, 0.18), fid);
+        const accOut = offsetRing(ring, 0.16);
+        const accIn = offsetRing(ring, 0.04);
+        if (accOut.length >= 3 && accIn.length >= 3) {
+          LMK.put(matAccent, ext([accOut, [...accIn].reverse()], yRoof + parapetH - 0.24, yRoof + parapetH - 0.06), fid);
+        }
+      }
+    } else {
+      for (const e of eList) {
+        const pOff = -e.outS * (parapetT * 0.35);
+        LMK.put(matParapet, box(e.fr, e.l * 0.5, pOff, yRoof - 0.34, e.l, parapetH + 0.34, parapetT), fid);
+        LMK.put(matCoping || matParapet, box(e.fr, e.l * 0.5, pOff, yRoof + parapetH, e.l, 0.24, parapetT + 0.20), fid);
       }
     }
-    // Inner courtyard parapet walls & coping sealing every courtyard hole cleanly!
+    // Inner courtyard parapet rings sealing every courtyard hole cleanly with zero corner overlap!
     if (validHoles) {
       for (const h of validHoles) {
-        for (const he of polyEdges(h, 1.2)) {
-          const hpOff = he.outS * (parapetT * 0.35);
-          LMK.put(matParapet, box(he.fr, he.l * 0.5, hpOff, yRoof - 0.55, he.l + parapetT, parapetH + 0.45, parapetT), fid);
-          LMK.put(matCoping || matParapet, box(he.fr, he.l * 0.5, hpOff, yRoof + parapetH - 0.08, he.l + parapetT + 0.18, 0.20, parapetT + 0.20), fid);
+        const hOut = offsetRing(h, parapetT * 0.72);
+        const hIn = offsetRing(h, -0.06);
+        if (hOut.length >= 3 && hIn.length >= 3) {
+          LMK.put(matParapet, ext([hOut, [...hIn].reverse()], yRoof - 0.34, yRoof + parapetH - 0.08), fid);
+          LMK.put(matCoping || matParapet, ext([offsetRing(h, parapetT * 0.84), [...offsetRing(h, -0.14)].reverse()], yRoof + parapetH - 0.08, yRoof + parapetH + 0.12), fid);
         }
       }
     }
@@ -547,35 +544,40 @@ export function createTectonicGrammar(ctx) {
       if (sb) {
         const { fr: sFr, cu, cv, pw, pd } = sb;
         const ph = penthouseH;
-        // Clean architectural flush rooftop mechanical enclosure aligned 100% to building walls (zero overhanging dark mushroom slab!)
-        LMK.put(matParapet, box(sFr, cu, cv, yRoof - 0.12, pw, ph, pd), fid);
-        LMK.put(matLouver || matMech, box(sFr, cu, cv, yRoof + 0.42, pw + 0.14, Math.max(0.8, ph - 0.85), pd - 0.24), fid);
-        LMK.put(matLouver || matMech, box(sFr, cu, cv, yRoof + 0.42, pw - 0.24, Math.max(0.8, ph - 0.85), pd + 0.14), fid);
-        LMK.put(matCoping || matParapet, box(sFr, cu, cv, yRoof + ph - 0.04, pw + 0.22, 0.20, pd + 0.22), fid);
-        LMK.put(matDeck, box(sFr, cu, cv, yRoof + ph + 0.12, pw - 0.36, 0.10, pd - 0.36), fid);
+        // Clean flush rooftop mechanical enclosure with non-intersecting perimeter louver panels (zero cross-louver z-fight!)
+        const yPent0 = yRoof + 0.04;
+        LMK.put(matParapet, box(sFr, cu, cv, yPent0, pw, ph, pd), fid);
+        const lH = Math.max(0.8, ph - 0.85);
+        const lY = yPent0 + 0.38;
+        for (const sgn of [-1, 1]) {
+          LMK.put(matLouver || matMech, box(sFr, cu + sgn * (pw * 0.5 + 0.05), cv, lY, 0.08, lH, Math.max(0.6, pd - 0.60)), fid);
+          LMK.put(matLouver || matMech, box(sFr, cu, cv + sgn * (pd * 0.5 + 0.05), lY, Math.max(0.6, pw - 0.60), lH, 0.08), fid);
+        }
+        LMK.put(matCoping || matParapet, box(sFr, cu, cv, yPent0 + ph, pw + 0.22, 0.20, pd + 0.22), fid);
+        LMK.put(matDeck, box(sFr, cu, cv, yPent0 + ph + 0.20, pw - 0.36, 0.08, pd - 0.36), fid);
         // Subtle twin rooftop chiller units tucked cleanly inside the screened deck when room permits
         if (!withHelipad && pw >= 7.2 && pd >= 4.4) {
           for (const du of [-pw * 0.22, pw * 0.22]) {
-            LMK.put(matLouver || matMech, box(sFr, cu + du, cv, yRoof + ph + 0.18, Math.min(2.6, pw * 0.32), 0.52, Math.min(2.4, pd * 0.52)), fid);
+            LMK.put(matLouver || matMech, box(sFr, cu + du, cv, yPent0 + ph + 0.28, Math.min(2.6, pw * 0.32), 0.52, Math.min(2.4, pd * 0.52)), fid);
           }
         }
 
         if (withAntennas) {
           for (const du of [-pw * 0.34, pw * 0.34]) {
             const [ax, az] = sFr.P(cu + du, cv);
-            LMK.put(matLouver || matMech, cyl(ax, az, yRoof + ph + 0.15, 6.2, 0.09, 0.04, 6), fid);
-            LMK.put(matLouver || matMech, cyl(ax, az, yRoof + ph + 4.4, 0.12, 0.55, 0.55, 8), fid);
+            LMK.put(matLouver || matMech, cyl(ax, az, yPent0 + ph + 0.28, 6.2, 0.09, 0.04, 6), fid);
+            LMK.put(matLouver || matMech, cyl(ax, az, yPent0 + ph + 4.5, 0.12, 0.55, 0.55, 8), fid);
           }
         }
 
         if (withHelipad && matHeli && Math.min(pw, pd) >= 9.2) {
           const [hx, hz] = sFr.P(cu, cv);
           const hr = Math.min(pw, pd) * 0.43;
-          LMK.put(matMech, cyl(hx, hz, yRoof + ph + 0.22, 0.42, hr + 0.55, hr + 0.72, 20), fid);
-          LMK.put(matHeli, new THREE.TorusGeometry(hr * 0.78, 0.24, 6, 20).rotateX(Math.PI * 0.5).translate(hx, yRoof + ph + 0.68, hz), fid);
-          LMK.put(matHeli, box(sFr, cu - 1.5, cv, yRoof + ph + 0.66, 0.68, 0.14, hr * 0.74), fid);
-          LMK.put(matHeli, box(sFr, cu + 1.5, cv, yRoof + ph + 0.66, 0.68, 0.14, hr * 0.74), fid);
-          LMK.put(matHeli, box(sFr, cu, cv, yRoof + ph + 0.66, 3.4, 0.14, 0.68), fid);
+          LMK.put(matMech, cyl(hx, hz, yPent0 + ph + 0.28, 0.42, hr + 0.55, hr + 0.72, 20), fid);
+          LMK.put(matHeli, new THREE.TorusGeometry(hr * 0.78, 0.24, 6, 20).rotateX(Math.PI * 0.5).translate(hx, yPent0 + ph + 0.74, hz), fid);
+          LMK.put(matHeli, box(sFr, cu - 1.5, cv, yPent0 + ph + 0.72, 0.68, 0.14, hr * 0.74), fid);
+          LMK.put(matHeli, box(sFr, cu + 1.5, cv, yPent0 + ph + 0.72, 0.68, 0.14, hr * 0.74), fid);
+          LMK.put(matHeli, box(sFr, cu, cv, yPent0 + ph + 0.72, 3.4, 0.14, 0.68), fid);
         }
       }
     }
@@ -1802,6 +1804,7 @@ export function createArchPoolWaterMat(ctx, opts = {}) {
     metalness: 0.12,
     transparent: true,
     opacity: opts.opacity ?? 0.90,
+    depthWrite: false,
   });
   m.userData.uni = {
     uPoolTint: { value: new THREE.Vector3(...(opts.nightGlow || [0.16, 0.74, 0.92])) },

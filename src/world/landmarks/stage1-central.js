@@ -13,6 +13,7 @@ import { initKaretHotels } from './karet-hotels.js';
 import { initGrandSahid } from './grand-sahid.js';
 import { initPlazaIndonesiaSurroundings } from './plaza-indonesia-surroundings.js';
 import { initDukuhAtasKotaBni } from './dukuh-atas-kota-bni.js';
+import { initHeritageNorthWest } from './heritage-north-west.js';
 
 export function getCentralLandmarkTasks(ctx) {
   return [
@@ -22,6 +23,7 @@ export function getCentralLandmarkTasks(ctx) {
     ['majapahitIslandPark', () => initMajapahitIslandPark(ctx)],
     ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
     ['pejambonRspadKkp', () => initPejambonRspadKkp(ctx)],
+    ['heritageNW', () => initHeritageNorthWest(ctx)],
     ['thamrinNineHI', () => initThamrinNineHI(ctx)],
     ['thamrinCorridor', () => initThamrinCorridor(ctx)],
     ['thamrinPrecinctDetail', () => initThamrinPrecinctDetail(ctx)],

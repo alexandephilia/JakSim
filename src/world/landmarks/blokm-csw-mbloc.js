@@ -301,7 +301,12 @@ export const BLOKM_CSW_MBLOC_CURATION = {
 };
 
 export function initBlokmCswMbloc(ctx) {
-  const { frame } = ctx.LK;
+  const { frame, safeInset: _lkSafeInset } = ctx.LK;
+  const safeInset = typeof _lkSafeInset === 'function' ? _lkSafeInset : (rg => {
+    let cx = 0, cz = 0; for (let i = 0; i < rg.length; i++) { cx += rg[i][0]; cz += rg[i][1]; }
+    cx /= rg.length || 1; cz /= rg.length || 1;
+    return rg.map(([x, z]) => [cx + (x - cx) * 0.94, cz + (z - cz) * 0.94]);
+  });
   const {
     LMK, WORLD_ANCHORS, addDet, addFeat, archGlassPBR, archSolidPBR, box, cyl, edges, ext,
     goldM, matAndesite, matTerra, mkArchSign,
@@ -462,7 +467,7 @@ export function initBlokmCswMbloc(ctx) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx); g.computeVertexNormals();
-    return g.toNonIndexed();
+    return (g.index ? g.toNonIndexed() : g);
   };
 
   /* Helper: atap membran lengkung melintang stasiun MRT Jakarta (persis foto plaza_blokm.jpg & mrt_asean.jpg!) */
@@ -487,7 +492,7 @@ export function initBlokmCswMbloc(ctx) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx); g.computeVertexNormals();
-    return g.toNonIndexed();
+    return (g.index ? g.toNonIndexed() : g);
   };
 
   /* Helper: atap pelana segitiga (gable) dengan normal mengarah tepat ke atas (+Y) untuk rumah dinas Jengki M Bloc! */
@@ -1400,7 +1405,7 @@ export function initBlokmCswMbloc(ctx) {
          (Hapus 100% bug atap kuning mustar!) */
       const H = 19.5;
       LMK.put(stoneLM,       ext([scaleR(ring, 1.00)], 0, 3.6), fid);
-      LMK.put(matCswWhite,   ext([scaleR(ring, 0.985)], 3.6, H - 0.6), fid);
+      LMK.put(matCswWhite,   ext([safeInset(scaleR(ring, 0.992), 0.50)], 3.6, H - 0.6), fid);
       /* Pita jendela kaca gelap + pilaster biru langit vertikal ikonik khas bangunan PLN sebelah MRT ASEAN! */
       for (let y = 5.0; y < H - 1.5; y += 3.3) {
         LMK.put(matMrtGlass, ext([scaleR(ring, 0.992)], y, y + 1.65), fid);
@@ -1433,7 +1438,7 @@ export function initBlokmCswMbloc(ctx) {
     addDet('w966209526', ({ fid, ring }) => {
       /* Bank Mandiri Sisingamangaraja: fasad putih-navy-emas rapi */
       const H = 9.5;
-      LMK.put(matCswWhite, ext([scaleR(ring, 0.99)], 0, H - 1.4), fid);
+      LMK.put(matCswWhite, ext([safeInset(scaleR(ring, 0.996), 0.50)], 0, H - 1.4), fid);
       LMK.put(matMrtGlass, ext([scaleR(ring, 0.996)], 1.2, H - 2.6), fid);
       LMK.put(matMrtBlue,  ringWallBand(ring, H - 1.5, H + 0.35, 0.75, 0.5), fid);
       LMK.put(goldM,       ringWallBand(ring, H - 1.85, H - 1.45, 0.82, 0.4), fid);
@@ -1449,7 +1454,7 @@ export function initBlokmCswMbloc(ctx) {
       addDet(nid, ({ fid, ring, f, o, r }) => {
         const H = r.h ? Math.max(defH, r.h) : defH;
         LMK.put(stoneLM,     ext([scaleR(ring, 1.00)], 0, 1.4), fid);
-        LMK.put(wallM,       ext([scaleR(ring, 0.99)], 1.4, H - 0.6), fid);
+        LMK.put(wallM,       ext([safeInset(scaleR(ring, 0.996), 0.50)], 1.4, H - 0.6), fid);
         for (let y = 2.6; y < H - 1.4; y += 3.4) LMK.put(matMrtGlass, ext([scaleR(ring, 0.996)], y, y + 1.55), fid);
         if (roofStyle === 'hip') {
           LMK.put(matRoofDark, gableRoof(f, 0, 0, H - 0.5, o.L * 0.96, o.W * 0.96, 2.4), fid);
@@ -1483,7 +1488,7 @@ export function initBlokmCswMbloc(ctx) {
     addDet('w516775418', ({ fid, ring, f }) => {
       const H = 28;
       LMK.put(stoneLM,       ext([scaleR(ring, 0.99)], 0, 6.2), fid);
-      LMK.put(matSqCream,    ext([scaleR(ring, 0.96)], 6.2, H - 1.8), fid);
+      LMK.put(matSqCream,    ext([safeInset(scaleR(ring, 0.968), 0.50)], 6.2, H - 1.8), fid);
       LMK.put(matMrtGlass,   ext([scaleR(ring, 0.968)], 7.2, 12.2), fid);
       for (let y = 14.5; y <= H - 3.0; y += 4.2) LMK.put(matKejagWhite, ext([scaleR(ring, 0.974)], y, y + 0.55), fid);
       LMK.put(matKejagWhite, hollowRim(ring, H - 1.8, H + 1.2, 0.975, 0.91), fid);
@@ -1550,7 +1555,7 @@ export function initBlokmCswMbloc(ctx) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setIndex(idx); g.computeVertexNormals();
-      return g.toNonIndexed();
+      return (g.index ? g.toNonIndexed() : g);
     };
     LMK.put(matCswWhite,  buildArc(rInP, rOutP, 0.18, 0.62), fid);
     LMK.put(matLitGlass,  buildArc(rInP + 0.65, rOutP - 0.65, 0.62, 4.55), fid);
