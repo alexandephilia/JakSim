@@ -98,3 +98,18 @@ test('a reload right after hydration is a pagehide release, not a crash', () => 
   releaseBoot(s, 7000);
   assert.equal(beginBoot(s, 8000).action, 'boot');
 });
+
+test('boot log names the step that was running when the tab died, and clears it when the step finishes', () => {
+  const s = mem();
+  const log = createBootLog(s, { t: 0, q: '', action: 'boot', prof: '' });
+  log.step('traffic', 20000);
+  log.begin('streetFurniture', 21300);
+  let e = readBootLog(s).at(-1);
+  assert.equal(e.step, 'traffic');
+  assert.equal(e.cur, 'streetFurniture@21.3s');
+  log.step('streetFurniture', 25000);
+  e = readBootLog(s).at(-1);
+  assert.equal(e.cur, null);
+  for (let i = 0; i < 30; i++) log.event(`e${i}`, i * 1000);
+  assert.equal(readBootLog(s).at(-1).ev.length, 24);
+});

@@ -1360,6 +1360,9 @@ freezeStaticMatrices();
 /* FULL-PIPELINE WARMUP GATE: render 1 frame senyap agar pass post-process siap sebelum #loader dibuka, dengan yield rAF */
 const __tk0 = performance.now(), __progsBeforeTick = renderer.info.programs ? renderer.info.programs.length : 0;
 ctx.state.__warming = true;
+/* Boot diag: what the warm-up frame had to upload. A phone killed here leaves the start line as its last record. */
+const __gfx = () => { const m = renderer.info.memory; return `geo=${m.geometries} tex=${m.textures} prog=${renderer.info.programs ? renderer.info.programs.length : 0}`; };
+window.__bootLog?.event(`firstFrame:start ${__gfx()}`, performance.now() - (ctx.bootT0 || 0));
 try {
   tick();
 } catch (err) {
@@ -1367,6 +1370,7 @@ try {
 } finally {
   ctx.state.__warming = false;
 }
+window.__bootLog?.event(`firstFrame:done ${__gfx()} ${Math.round(performance.now() - __tk0)}ms`, performance.now() - (ctx.bootT0 || 0));
 window.__flProf = { prepMs: __prepMs, compileMs: window.__compileMs, preCompiled: __preCompiled, warmupTickMs: Math.round(performance.now() - __tk0),
   programsBeforeTick: __progsBeforeTick, programsAfterTick: renderer.info.programs ? renderer.info.programs.length : 0,
   // Programs the warm-up frame still had to build itself, i.e. what the precompile step missed.

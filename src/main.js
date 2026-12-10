@@ -115,7 +115,7 @@ function _bootGuardGate() {
       el.style.top = 'calc(16px + env(safe-area-inset-top,0px))';
       el.style.overflow = 'auto';
       const now = Date.now();
-      const rows = readBootLog(store).map(e => `${Math.round((now - e.t) / 60000)} min lalu  ${e.q || '/'}  ${e.action}\n  profil ${e.prof}  step terakhir: ${e.step} @${Math.round((e.ms || 0) / 1000)}s\n  ${(e.ev || []).join(' ') || '(tanpa event: tab mati tanpa pagehide)'}`);
+      const rows = readBootLog(store).map(e => `${Math.round((now - e.t) / 60000)} min lalu  ${e.q || '/'}  ${e.action}\n  profil ${e.prof}  step terakhir: ${e.step} @${Math.round((e.ms || 0) / 1000)}s${e.cur ? `\n  sedang: ${e.cur}` : ''}\n  ${(e.ev || []).join('\n  ') || '(tanpa event: tab mati tanpa pagehide)'}`);
       el.textContent = 'JakSim diag (screenshot ini)\n' + navigator.userAgent + '\nguard: ' + (store.getItem('jaksim_boot_guard') || '-') + '\n\n' + (rows.join('\n\n') || 'belum ada log boot');
     }
     if (qs.get('diag') === 'clear') { try { store.removeItem(BOOT_LOG_KEY); resetBootGuard(store); } catch (_) {} }
@@ -173,6 +173,7 @@ async function boot() {
   const step = async (name, fn) => {
     const h0 = performance.memory?.usedJSHeapSize || 0;
     const t0 = performance.now();
+    window.__bootLog?.begin?.(name, t0 - _tBoot0);
     const res = await fn();
     if (name !== 'frameLoop') ctx._bootPackStep?.();
     const h1 = performance.memory?.usedJSHeapSize || 0;
@@ -182,6 +183,7 @@ async function boot() {
     return res;
   };
   const ctx = {
+    bootT0: _tBoot0,
     state: { hydrationDone: false, _loopFaultCount: 0 },
     resources: createResourceRegistry(),
     _bootCleanups: [],

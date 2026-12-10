@@ -69,7 +69,9 @@ export function createBootLog(storage, entry) {
   save();
   const cur = log[idx];
   return {
-    step(name, ms) { cur.step = name; cur.ms = Math.round(ms); save(); },
-    event(name, ms) { if (cur.ev.length < 12) cur.ev.push(`${name}@${Math.round(ms / 1000)}s`); save(); },
+    step(name, ms) { cur.step = name; cur.ms = Math.round(ms); cur.cur = null; save(); },
+    // The step now running: when the tab dies, this names the step that killed it (step only records finished ones).
+    begin(name, ms) { cur.cur = `${name}@${Math.round(ms / 100) / 10}s`; save(); },
+    event(name, ms) { if (cur.ev.length < 24) cur.ev.push(`${name}@${Math.round(ms / 100) / 10}s`); save(); },
   };
 }
