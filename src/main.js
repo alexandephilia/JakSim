@@ -46,7 +46,7 @@ import { initTrainsPedsLife } from './sim/trains-peds-life.js';
 import { initCloudsAviationPrecip } from './atmosphere/clouds-aviation-precip.js';
 import { initSkyWeather } from './atmosphere/sky-weather.js';
 import { initPostPipeline } from './post/pipeline.js';
-import { initCameraPickingHud } from './ui/camera-picking-hud.js';
+import { initCameraPickingHud, resolveInitialCamPose } from './ui/camera-picking-hud.js';
 import { initShadowsWindAQ } from './loop/shadows-wind-aq.js';
 import { initAudio } from './audio/audio-engine.js';
 import { initFrameLoop } from './loop/frame-loop.js';
@@ -54,7 +54,7 @@ import { createTileDecodePool, loadPrebakedAssets } from './core/compiled-loader
 import { createResourceRegistry } from './core/resource-registry.js';
 import { createTileStreamManager } from './world/tile-stream-manager.js';
 import { createGeometryColdStore } from './world/geometry-cold-store.js';
-import { createGiantMeshSplitter } from './world/spatial-split.js';
+import { createGiantMeshSplitter, isGiantSplitCandidate } from './world/spatial-split.js';
 
 // css-ok: main.css sudah terpasang (import di atas dievaluasi lebih dulu); fonts-ok: font loader siap atau timeout 1,2 dtk
 document.documentElement.classList.add('css-ok');
@@ -174,6 +174,7 @@ async function boot() {
     const h0 = performance.memory?.usedJSHeapSize || 0;
     const t0 = performance.now();
     const res = await fn();
+    if (name !== 'frameLoop') ctx._bootPackStep?.();
     const h1 = performance.memory?.usedJSHeapSize || 0;
     _prof.push([name, Math.round(performance.now() - t0)]);
     window.__bootLog?.step(name, performance.now() - _tBoot0);
@@ -226,6 +227,15 @@ async function boot() {
     if (new URLSearchParams(location.search).get('cold') !== '0') {
       ctx.coldStore = createGeometryColdStore(ctx, { gpuBudgetBytes: (ctx.CFG.memLean ? 96 : ctx.CFG.mobileLite ? 140 : 896) * 1048576 });
       if (ctx.coldStore) { ctx.resources.createScope('cold-store').trackCleanup(() => ctx.coldStore.dispose()); window.__coldStore = ctx.coldStore; }
+      if (ctx.coldStore && !/[?&]bootpack=0/.test(location.search)) {
+        /* Compress what each build step made far from the opening view while the next steps run, instead of holding the
+           whole city raw until the frame loop starts (the iPhone boot peak). Giant meshes wait for the splitter. */
+        const pose = resolveInitialCamPose(ctx), keepR = Math.max(1500, 2.5 * ctx.CFG.frustumH / pose.zoom);
+        ctx._bootPackStep = () => {
+          ctx.coldStore.scan(isGiantSplitCandidate);
+          ctx.coldStore.bootPack(pose.x, pose.z, keepR);
+        };
+      }
     }
   }
   await step('buildingMat', () => initBuildingMat(ctx));
@@ -269,6 +279,8 @@ async function boot() {
   if (!/[?&]nosplit/.test(location.search)) ctx.giantSplitter = createGiantMeshSplitter(ctx);
   ctx.giantSplitter?.run();
   ctx.coldStore?.scan();
+  ctx._bootPackStep?.(); // the split cells far from the opening view, too
+  ctx._bootPackStep = null; // from here the frame loop's own cold-store update decides, from the real camera
   await step('frameLoop', () => initFrameLoop(ctx));
 
   const totalMs = Math.round(performance.now() - _tBoot0);

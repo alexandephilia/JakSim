@@ -45,6 +45,18 @@ export function splitGeometryByGrid(geometry, cell) {
   return out;
 }
 
+/** True for a static mesh the giant splitter would cut into cells (it has to keep its CPU arrays until then). */
+export function isGiantSplitCandidate(o, minVerts = 45000, minRadius = 1200) {
+  if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || !o.frustumCulled || o.userData?.dyn || o.userData?.noSplit) return false;
+  const g = o.geometry;
+  if (!g || g.index || Array.isArray(o.material) || g.groups.length || Object.keys(g.morphAttributes || {}).length) return false;
+  const pos = g.attributes.position;
+  if (!pos || pos.count < minVerts || pos.count % 3 !== 0 || !(pos.array instanceof Float32Array)) return false;
+  for (const name in g.attributes) { const a = g.attributes[name]; if (!a.array || a.isInterleavedBufferAttribute || a.usage !== THREE.StaticDrawUsage || a.count !== pos.count) return false; }
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  return g.boundingSphere.radius >= minRadius;
+}
+
 const PARKED = new THREE.Sphere(new THREE.Vector3(0, -1e9, 0), 1);
 
 /**
@@ -60,16 +72,7 @@ export function createGiantMeshSplitter(ctx, opts = {}) {
   EMPTY.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
   EMPTY.boundingSphere = PARKED; EMPTY.boundingBox = new THREE.Box3();
 
-  function eligible(o) {
-    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || !o.frustumCulled || o.userData?.dyn || o.userData?.noSplit) return false;
-    const g = o.geometry;
-    if (!g || g.index || Array.isArray(o.material) || g.groups.length || Object.keys(g.morphAttributes || {}).length) return false;
-    const pos = g.attributes.position;
-    if (!pos || pos.count < minVerts || pos.count % 3 !== 0 || !(pos.array instanceof Float32Array)) return false;
-    for (const name in g.attributes) { const a = g.attributes[name]; if (!a.array || a.isInterleavedBufferAttribute || a.usage !== THREE.StaticDrawUsage || a.count !== pos.count) return false; }
-    if (!g.boundingSphere) g.computeBoundingSphere();
-    return g.boundingSphere.radius >= minRadius;
-  }
+  const eligible = o => isGiantSplitCandidate(o, minVerts, minRadius);
 
   function split(o) {
     const src = o.geometry, parts = splitGeometryByGrid(src, cell);

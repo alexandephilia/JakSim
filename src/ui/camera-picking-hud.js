@@ -17,36 +17,42 @@ import {
 } from '../world/buildings/civic-taxonomy.js';
 import { resolveJakartaDistrict } from '../world/buildings/regional-grammars/jakarta-districts.js';
 
+/** Where the camera opens: CFG.start, or the `cam` / `ll` query. Boot uses it before the camera exists. */
+export function resolveInitialCamPose({ CFG, SX0, SX1, SZ0, SZ1, toXZ }) {
+  const st0 = toXZ(...CFG.start);
+  let initX = st0[0], initZ = st0[1], initZoom = CFG.zoom.start, initYaw = Math.PI / 4, initProj = 0;
+  {
+    const sp = new URLSearchParams(location.search);
+    const camQ = sp.get('cam'), llQ = sp.get('ll');
+    if (camQ) {
+      const parts = camQ.split(',').map(Number);
+      if (Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+        initX = Math.max(SX0, Math.min(SX1, parts[0]));
+        initZ = Math.max(SZ0, Math.min(SZ1, parts[1]));
+        if (Number.isFinite(parts[2]) && parts[2] > 0) initZoom = Math.max(CFG.zoom.min, Math.min(CFG.zoom.max, parts[2]));
+        if (Number.isFinite(parts[3])) initYaw = parts[3];
+        if (parts[4] === 1) initProj = 1;
+      }
+    } else if (llQ) {
+      const parts = llQ.split(',').map(Number);
+      if (Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+        const xz = toXZ(parts[0], parts[1]);
+        initX = Math.max(SX0, Math.min(SX1, xz[0]));
+        initZ = Math.max(SZ0, Math.min(SZ1, xz[1]));
+        if (Number.isFinite(parts[2]) && parts[2] > 0) initZoom = Math.max(CFG.zoom.min, Math.min(CFG.zoom.max, parts[2]));
+        if (Number.isFinite(parts[3])) initYaw = parts[3];
+        if (parts[4] === 1) initProj = 1;
+      }
+    }
+  }
+  return { x: initX, z: initZ, zoom: initZoom, yaw: initYaw, proj: initProj };
+}
+
 export function initCameraPickingHud(ctx) {
   const {
     $, AREA_LBL, CFG, CITY_SCHED, ENV, FT, GREEN, MODS, PEDS, PICK, RAILPL, REDUCED, REV_Z, ROADCLS, ROADS, SD, SW, SX0, SX1, SZ0, SZ1, TREES, U, WATERP, animeWorld, aoCam, areaR, canvas, ensureWorldB, getWibHour, gtao, gtaoMatO, gtaoMatP, orient, ortho, pathOf, persp, pts2, renderPass, scene, setWxMode, toLL, toXZ
   } = ctx;
-const st0 = toXZ(...CFG.start);
-let initX = st0[0], initZ = st0[1], initZoom = CFG.zoom.start, initYaw = Math.PI / 4, initProj = 0;
-{
-  const sp = new URLSearchParams(location.search);
-  const camQ = sp.get('cam'), llQ = sp.get('ll');
-  if (camQ) {
-    const parts = camQ.split(',').map(Number);
-    if (Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-      initX = Math.max(SX0, Math.min(SX1, parts[0]));
-      initZ = Math.max(SZ0, Math.min(SZ1, parts[1]));
-      if (Number.isFinite(parts[2]) && parts[2] > 0) initZoom = Math.max(CFG.zoom.min, Math.min(CFG.zoom.max, parts[2]));
-      if (Number.isFinite(parts[3])) initYaw = parts[3];
-      if (parts[4] === 1) initProj = 1;
-    }
-  } else if (llQ) {
-    const parts = llQ.split(',').map(Number);
-    if (Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-      const xz = toXZ(parts[0], parts[1]);
-      initX = Math.max(SX0, Math.min(SX1, xz[0]));
-      initZ = Math.max(SZ0, Math.min(SZ1, xz[1]));
-      if (Number.isFinite(parts[2]) && parts[2] > 0) initZoom = Math.max(CFG.zoom.min, Math.min(CFG.zoom.max, parts[2]));
-      if (Number.isFinite(parts[3])) initYaw = parts[3];
-      if (parts[4] === 1) initProj = 1;
-    }
-  }
-}
+const { x: initX, z: initZ, zoom: initZoom, yaw: initYaw, proj: initProj } = resolveInitialCamPose(ctx);
 const CAM = { cur: { x: initX, z: initZ, zoom: initZoom, yaw: initYaw, proj: initProj }, goal: { x: initX, z: initZ, zoom: initZoom, yaw: initYaw, proj: initProj }, vel: { x: 0, z: 0, lz: 0, yaw: 0, proj: 0 }, projLin: initProj };
 const SLAB_DIAG = Math.hypot(SW, SD);
 const D = Math.max(6000, Math.ceil(SLAB_DIAG * 0.85)), PITCH = CFG.pitch, viewH = z => CFG.frustumH / z;

@@ -84,6 +84,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     jobs.delete(ev.data.id);
     inFlight--; inFlightBytes -= job.bytes;
     job(ev.data.ok ? ev.data.bufs : null, ev.data.ok ? null : ev.data.bufs);
+    if (bootAnchor) pumpBootPacks();
   };
   worker.onerror = () => { for (const job of jobs.values()) job(null, null); jobs.clear(); inFlight = 0; inFlightBytes = 0; };
   const send = (op, bufs, transfer, bytes, done) => {
@@ -157,7 +158,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
   }
 
   /** Register every eligible static mesh added to the scene since the last scan. */
-  function scan() {
+  function scan(skip = null) {
     if (disposed) return 0;
     const skipRoot = ctx.placeStreamer?.root || null;
     const streamed = ctx.mobileBldgStreamer ? new Set(ctx.REAL_BLDG || []) : null;
@@ -170,7 +171,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
           unsafeGeos.add(o.geometry);
           const prev = byGeo.get(o.geometry);
           if (prev) prev.pinned = true;
-        } else if (!seen.has(o)) {
+        } else if (!seen.has(o) && !(skip && skip(o))) {
           seen.add(o);
           candidates.push(o);
         }
@@ -232,6 +233,30 @@ export function createGeometryColdStore(ctx, opts = {}) {
     });
   }
 
+  /* Boot packing: the builders create the whole city before the first frame, and update() only starts packing once
+     the frame loop runs, so every adopted mesh used to sit raw on the CPU at once (about 300 MB on a phone, the boot
+     peak that killed iOS tabs). Meshes far from where the camera opens are exactly the ones update() packs a few
+     frames in, so pack them as soon as they exist instead. Keeps refilling from worker replies until update() runs. */
+  let bootAnchor = null;
+  function pumpBootPacks() {
+    if (disposed || !bootAnchor) return 0;
+    const { x, z, keepR } = bootAnchor;
+    let n = 0;
+    for (let i = 0; i < entries.length && inFlightBytes < maxInFlightBytes; i++) {
+      const e = entries[i];
+      if (e.busy || !e.arrays || e.gpu || e.pinned || e.blob || e.uploads) continue;
+      const dx = e.world.center.x - x, dz = e.world.center.z - z, r = keepR + e.world.radius;
+      if (dx * dx + dz * dz <= r * r) continue;
+      pack(e); n++;
+    }
+    return n;
+  }
+  function bootPack(x, z, keepR) {
+    if (disposed || !Number.isFinite(x) || !Number.isFinite(z)) return 0;
+    bootAnchor = { x, z, keepR };
+    return pumpBootPacks();
+  }
+
   function warm(e) {
     e.busy = 'warm';
     warmInFlight++;
@@ -261,6 +286,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
   /** Call once per frame after visibility has been decided and before anything is rendered. */
   function update(frame) {
     if (disposed) return;
+    bootAnchor = null;
     if (frame % 300 === 0) scan();
     if (!entries.length) return;
     const cam = ctx.state.cam;
@@ -398,5 +424,5 @@ export function createGeometryColdStore(ctx, opts = {}) {
     try { worker.terminate(); } catch (_) {}
   }
 
-  return { scan, adoptMesh, update, getStats, getBuildField: () => buildField, dispose };
+  return { scan, adoptMesh, bootPack, update, getStats, getBuildField: () => buildField, dispose };
 }
