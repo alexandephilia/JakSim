@@ -218,6 +218,7 @@ export async function initStreetFurniture(ctx) {
   const {
     ARCH, ATLAS_N, BUS_E, Buckets, CELL, DRIVE, DX, GPU, HALTE_OSM, ISTANA_BOUND, JPO_CLEAR, LENGGANG, MA_BOUND, MODB, MODS, OCC, PIERS, PL, Qd, R, RAILPL, REC, ROADCLS, ROADS, SD, SIDEWALK, SIGNALS, SIGP, SW, SX0, SZ0, T3, TOMANG_UP_BUSWAY_ID, TOMANG_UP_GORE_ID, TREES, areaR, centroid, chunkInstanced, chunkKey, colorize, fillAttr, groundMat, hj, inRing, leafAtlas, loaderSet, nearParallelFly3D, orient, patch, pts2, rep, rr, scene, setMeta, sigState, tick0
   } = ctx;
+  ctx.logBootGraphics?.('streets:index');
   const roadIntel = getRoadCorridorIntel(ctx);
   const _sfP = {}; let _sfT0 = performance.now();
   const _sfMark = (k) => { const n = performance.now(); _sfP[k] = Math.round(n - _sfT0); _sfT0 = n; };
@@ -561,6 +562,7 @@ loaderSet('Kerb & halte…', 0.74); await tick0();
   }
   kerbChunks.clear(); }
 _sfMark('kerbAndIndex');
+  ctx.logBootGraphics?.('streets:kerbAndIndex:done');
 
 // halte: diikat ke ruas busway terdekat, bus berhenti 7 detik
 const STOPS = [];
@@ -949,9 +951,19 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   const MACRO_STATIC = new Set(['box', 'oct']);
   const MID_STATIC = new Set(['cyl', 'pklTent', 'ojolHub', 'cart', 'gapura', 'poskam', 'parkBooth', 'shed', 'fence', 'stair', 'warung', 'tent', 'dirsign', 'clusterGate', 'komplekPortal', 'posSatpam', 'culdesacIsland', 'parkGazebo', 'parkPlay', 'courtHoop']);
   const mobileUnits = new Set([...PARKED_UNITS, ...INST_UNITS, ...PIER_STATIC, ...MACRO_STATIC, ...MID_STATIC]);
+  const placementsSeen = new WeakMap();
   const add = (u, x, y, z, ang, sx, sy, sz, c) => {
     if (u === 'turf' || (mLiteStr && (!mobileUnits.has(u) || CAP[u] === 0))) return;
-    I[u].push([x, y, z, ang, sx, sy, sz, c[0], c[1], c[2]]);
+    const list = I[u];
+    let slot = list.length;
+    // Reservoir sampling bounds scratch memory while giving later streets a place in the sample.
+    if (ctx.CFG.memLean && CAP[u] !== undefined && slot >= CAP[u]) {
+      const seen = (placementsSeen.get(list) ?? slot) + 1;
+      placementsSeen.set(list, seen);
+      slot = Math.floor(h1(seen) * seen);
+      if (slot >= CAP[u]) return;
+    }
+    list[slot] = [x, y, z, ang, sx, sy, sz, c[0], c[1], c[2]];
   };
   const CON = [0.74, 0.72, 0.68], STEEL = [0.6, 0.62, 0.64], CARC = [[0.92, 0.92, 0.9], [0.12, 0.13, 0.14], [0.62, 0.64, 0.66], [0.55, 0.08, 0.08], [0.15, 0.25, 0.45], [0.75, 0.72, 0.66], [0.3, 0.32, 0.34]];
 
@@ -1566,6 +1578,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       }
     } }
   _sfMark('jpoAndSidewalks');
+  ctx.logBootGraphics?.('streets:jpoAndSidewalks:done');
 
   /* ---- 5) lahan kosong: grid okupansi 5 m ---- */
   const G = 5, NX = Math.ceil(SW / G), NZ = Math.ceil(SD / G), OC = new Uint8Array(NX * NZ), ix = x => Math.floor((x - SX0) / G), iz = z => Math.floor((z - SZ0) / G);
@@ -1872,6 +1885,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     window.__parkingPopAudit = { lots: PA_AREAS.length, cars: nPaCars, booths: nPaBooths };
   }
   _sfMark('lotsAndParking');
+  ctx.logBootGraphics?.('streets:lotsAndParking:done');
 
   /* ---- 6) depan ruko non-parcel: gunakan canonical frontEdge JKP3, lewati semua ruko yang sudah dimiliki emitRukoStripParcel! ---- */
   {
@@ -2523,6 +2537,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     };
   }
   _sfMark('pklAndUtil');
+  ctx.logBootGraphics?.('streets:pklAndUtil:done');
   /* Supports BOTH instanced units (car/moto/shrub via aStrMinZ) AND static merged 840m tile meshes (via aStrAnchor = [ax, ay, az, minZ]) -> collapses 6,249 draws to ~180! */
   const streetFadeV = sh => {
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\n#ifdef USE_INSTANCING\nattribute float aStrMinZ;\n#else\nattribute vec4 aStrAnchor;\n#endif');
@@ -2837,6 +2852,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   window.__roadDrop = nRoadDrop;
   window.__street = { counts: placementCounts, nEmpty, cells: NX * NZ, lazyCells: lazyCells.length, parkedRouted: nParkedCar + nParkedMoto };
   _sfMark('meshEmit');
+  ctx.logBootGraphics?.('streets:meshEmit:done');
   if (typeof window !== 'undefined') window.__sfProf = _sfP;
   /* Immediately release ~250k+ scratch placement arrays, sterile grid & cell maps so V8 GC reclaims ~350-550 MB right after build! */
   for (const k in I) I[k].length = 0;
