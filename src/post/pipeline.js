@@ -3214,9 +3214,9 @@ const GRADE = new ShaderPass({
          bayangan 0.86 (bersih, tidak biru pekat/keruh) -> midtone ~1.03 -> area kena matahari 1.20 (vivid). Mode Cel tetap pakai look lama. */
       vec3 cOld = pow(max(color, vec3(0.0)), vec3(1.20));
       cOld = mix(vec3(dot(cOld, vec3(0.2126, 0.7152, 0.0722))), cOld, 1.20);
-      vec3 cNew = 0.50 + (color - 0.50) * 1.12;
+      vec3 cNew = 0.50 + (color - 0.50) * mix(1.04, 1.12, smoothstep(0.42, 1.25, uZoomG));
       float lN = dot(cNew, vec3(0.2126, 0.7152, 0.0722));
-      cNew = max(mix(vec3(lN), cNew, mix(0.86, 1.20, smoothstep(0.22, 0.62, lN))), vec3(0.0));
+      cNew = max(mix(vec3(lN), cNew, mix(0.86, mix(1.10, 1.20, smoothstep(0.42, 1.25, uZoomG)), smoothstep(0.22, 0.62, lN))), vec3(0.0));
       color = mix(cNew, cOld, uCel);
       color = AgXOutsetMatrix * color;
       color = pow(max(vec3(0.0), color), vec3(2.2));
@@ -3249,9 +3249,10 @@ const GRADE = new ShaderPass({
       if (_badF(hdr0.r) || _badF(hdr0.g) || _badF(hdr0.b)) hdr0 = vec3(0.0);
       hdr0 = clamp(hdr0, 0.0, 48.0);
       if (heatK > 0.02) hdr0 += vec3(0.016, 0.012, 0.004) * heatK * hotM;
-      /* [FUSED LUMA-EDGE AA (FXAA-LITE) + SHIMMER-SAFE FOCUS CLARITY]
-         Reuses 4-tap L1 neighborhood to smooth jagged building corners & subpixel facade lines (0 extra FBO/pass)
-         while gating gentle CAS clarity strictly to flat interior focus surfaces (never sharpening aliased edges!). */
+      /* [FUSED LUMA-EDGE AA (FXAA-LITE) + SUB-PIXEL LOW-PASS AA + CLOSE-UP ONLY CLARITY]
+         Combines directional luma-edge smoothing with true FXAA 3.11 sub-pixel aliasing low-pass blending
+         so overview zoom-out buildings, roofs, and shadows render silky-soft without crunchy pixel static,
+         while close-up architecture retains crispness (0 extra FBO/pass!). */
       float focusK = (1.0 - smoothstep(uBand, uBand + 0.22, abs(vUv.y - uFocus))) * rW;
       {
         vec3 sN = max(texture2D(tDiffuse, sUv0 + vec2(0.0, px.y)).rgb, vec3(0.0));
@@ -3269,7 +3270,7 @@ const GRADE = new ShaderPass({
         float lMax = max(l0p, max(max(lNp, lSp), max(lEp, lWp)));
         float lRange = lMax - lMin;
         float edgeK = 0.0;
-        if (uFxaaOn > 0.5 && lRange >= max(0.042, lMax * 0.14) && rW > 0.01) {
+        if (uFxaaOn > 0.5 && lRange >= max(0.022, lMax * 0.085) && rW > 0.01) {
           vec3 sNW = max(texture2D(tDiffuse, sUv0 + vec2(-px.x,  px.y)).rgb, vec3(0.0));
           vec3 sNE = max(texture2D(tDiffuse, sUv0 + vec2( px.x,  px.y)).rgb, vec3(0.0));
           vec3 sSW = max(texture2D(tDiffuse, sUv0 + vec2(-px.x, -px.y)).rgb, vec3(0.0));
@@ -3284,7 +3285,7 @@ const GRADE = new ShaderPass({
           );
           float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
           float rcpDirMin = 1.0 / (min(abs(eDir.x), abs(eDir.y)) + dirReduce);
-          eDir = clamp(eDir * rcpDirMin, vec2(-4.0), vec2(4.0)) * px;
+          eDir = clamp(eDir * rcpDirMin, vec2(-5.0), vec2(5.0)) * px;
           vec3 rgbA = 0.5 * (
             max(texture2D(tDiffuse, clamp(sUv0 + eDir * (1.0 / 3.0 - 0.5), px, vec2(1.0) - px)).rgb, vec3(0.0)) +
             max(texture2D(tDiffuse, clamp(sUv0 + eDir * (2.0 / 3.0 - 0.5), px, vec2(1.0) - px)).rgb, vec3(0.0))
@@ -3295,14 +3296,22 @@ const GRADE = new ShaderPass({
           );
           float lB = lum(rgbB); lB = sqrt(lB / (1.0 + lB));
           vec3 aaRgb = (lB < lMin || lB > lMax) ? rgbA : rgbB;
-          /* Stronger subpixel AA at overview zoom-out (0.78) where facade grids approach Nyquist, gentle polish close-up (0.48) */
-          float aaStrength = mix(0.78, 0.48, smoothstep(0.65, 1.85, uZoomG));
-          edgeK = smoothstep(0.042, 0.14, lRange);
-          hdr0 = mix(hdr0, aaRgb, aaStrength * edgeK);
+          /* FXAA 3.11 sub-pixel aliasing low-pass blend: tames 1-pixel overview roof/facade static without blurring close-ups! */
+          float lAvg = (2.0 * (lNp + lSp + lEp + lWp) + (lNW + lNE + lSW + lSE)) * (1.0 / 12.0);
+          vec3 rgbAvg = (2.0 * (sN + sS + sE + sW) + (sNW + sNE + sSW + sSE)) * (1.0 / 12.0);
+          float subpixRaw = clamp(abs(lAvg - l0p) / max(lRange, 1e-4), 0.0, 1.0);
+          float subpixS = smoothstep(0.0, 1.0, subpixRaw);
+          float subpixCap = mix(0.60, 0.14, smoothstep(0.42, 1.45, uZoomG));
+          float subpixK = subpixS * subpixS * subpixCap;
+          vec3 filtRgb = mix(aaRgb, rgbAvg, subpixK * 0.65);
+          float aaStrength = mix(0.88, 0.54, smoothstep(0.55, 1.85, uZoomG));
+          edgeK = smoothstep(0.022, 0.11, lRange);
+          hdr0 = mix(hdr0, filtRgb, clamp(max(aaStrength * edgeK, subpixK), 0.0, 0.92));
         }
-        if (focusK > 0.01 && uZoomG > 0.85 && edgeK < 0.25) {
+        /* Gate gentle CAS clarity strictly to close-up flat interior surfaces (ZERO sharpening at overview/mid-zoom!) */
+        if (focusK > 0.01 && uZoomG > 1.35 && edgeK < 0.18) {
           vec3 mn = min(hdr0, min(min(sN, sS), min(sE, sW))), mx = max(hdr0, max(max(sN, sS), max(sE, sW)));
-          float casK = mix(0.0, 0.22, smoothstep(0.85, 1.65, uZoomG)) * (1.0 - edgeK * 4.0);
+          float casK = mix(0.0, 0.15, smoothstep(1.35, 2.35, uZoomG)) * (1.0 - edgeK * 5.0);
           vec3 shp = clamp(hdr0 + (hdr0 - (sN + sS + sE + sW) * 0.25) * casK, mn, mx);
           hdr0 = mix(hdr0, shp, focusK);
         }

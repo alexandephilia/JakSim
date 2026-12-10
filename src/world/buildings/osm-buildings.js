@@ -2349,6 +2349,14 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         _skyColTmp.setHex(skyHex);
         const lumC = 0.2126 * _skyColTmp.r + 0.7152 * _skyColTmp.g + 0.0722 * _skyColTmp.b;
         if (r.h >= 28 && (_skyColTmp.b > _skyColTmp.r * 1.15 || lumC < 0.22)) isGlassPalette = true;
+        // Match building-mat.js:40 hueJ & average pbrAO (~0.92) so wall color stays 1:1 across z=0.60 swap!
+        const vJ = (0.88 + 0.16 * _h11(seed * 3.1)) * 0.92;
+        _skyColTmp.setRGB(
+          Math.min(1, _skyColTmp.r * vJ * (1 + 0.04 * (_h11(seed * 5.7) - 0.5))),
+          Math.min(1, _skyColTmp.g * vJ),
+          Math.min(1, _skyColTmp.b * vJ * (1 + 0.04 * (_h11(seed * 9.3) - 0.5))),
+          THREE.LinearSRGBColorSpace
+        );
       } else {
         if (st > 6.5) {
           const hp = _h11(seed * 17.3);
@@ -2373,7 +2381,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
               : hp < 0.74 ? [0.68, 0.73, 0.78] : hp < 0.86 ? [0.54, 0.66, 0.74] : [0.76, 0.52, 0.39];
           }
         }
-        const vJ = 0.88 + 0.16 * _h11(seed * 3.1);
+        const vJ = (0.88 + 0.16 * _h11(seed * 3.1)) * 0.93;
         _skyColTmp.setRGB(
           Math.min(1, sr * vJ * (1 + 0.04 * (_h11(seed * 5.7) - 0.5))),
           Math.min(1, sg * vJ),
@@ -2385,7 +2393,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       const wG = Math.min(255, Math.max(0, (_skyColTmp.g * 255 + 0.5) | 0));
       const wB = Math.min(255, Math.max(0, (_skyColTmp.b * 255 + 0.5) | 0));
 
-      // 2) Exact 1:1 roof color & finish matching building-mat.js 7 Indonesian roof types!
+      // 2) Exact 1:1 roof color & finish matching building-mat.js (both pitched AND dark concrete/membrane flat roofs -> ZERO color jump at z=0.60!)
       let rR, rG, rB, roofFinish = 0;
       const hasPitchSky = skyRStyle >= 0;
       if (hasPitchSky) {
@@ -2427,20 +2435,30 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
           else { rrS = 0.28; rgS = 0.29; rbS = 0.32; }
           roofFinish = 15;
         }
-        _skyColTmp.setRGB(rrS, rgS, rbS, THREE.SRGBColorSpace);
+        // Match building-mat.js average rows * vnoise * pbrAO (~0.88 linear factor)
+        _skyColTmp.setRGB(rrS * 0.92, rgS * 0.92, rbS * 0.92, THREE.SRGBColorSpace);
         rR = Math.min(255, Math.max(0, (_skyColTmp.r * 255 + 0.5) | 0));
         rG = Math.min(255, Math.max(0, (_skyColTmp.g * 255 + 0.5) | 0));
         rB = Math.min(255, Math.max(0, (_skyColTmp.b * 255 + 0.5) | 0));
       } else if (st === 2 || isGlassPalette) {
-        _skyColTmp.setRGB(0.40, 0.44, 0.48, THREE.SRGBColorSpace);
+        // Exact match to building-mat.js:224 glass tower roof `srgb(vec3(0.19, 0.22, 0.27))`!
+        _skyColTmp.setRGB(0.19, 0.22, 0.27, THREE.SRGBColorSpace);
         rR = Math.min(255, Math.max(0, (_skyColTmp.r * 255 + 0.5) | 0));
         rG = Math.min(255, Math.max(0, (_skyColTmp.g * 255 + 0.5) | 0));
         rB = Math.min(255, Math.max(0, (_skyColTmp.b * 255 + 0.5) | 0));
-        roofFinish = 180;
+        roofFinish = 160;
       } else {
-        rR = Math.min(255, (wR * 0.82 + 12) | 0);
-        rG = Math.min(255, (wG * 0.82 + 12) | 0);
-        rB = Math.min(255, (wB * 0.82 + 12) | 0);
+        // Exact 1:1 match to building-mat.js:218-223 architectural concrete/membrane flat roof (NEVER bright wall color!)
+        const rtF = _h11(seed * 8.1);
+        const frS = rtF < 0.45 ? [0.35, 0.35, 0.34]
+                  : rtF < 0.72 ? [0.28, 0.31, 0.35]
+                  : rtF < 0.88 ? [0.41, 0.38, 0.33]
+                  : [0.25, 0.26, 0.28];
+        // Include average membrane stain & pbrAO (~0.84) from building-mat.js:223
+        _skyColTmp.setRGB(frS[0] * 0.88, frS[1] * 0.88, frS[2] * 0.88, THREE.SRGBColorSpace);
+        rR = Math.min(255, Math.max(0, (_skyColTmp.r * 255 + 0.5) | 0));
+        rG = Math.min(255, Math.max(0, (_skyColTmp.g * 255 + 0.5) | 0));
+        rB = Math.min(255, Math.max(0, (_skyColTmp.b * 255 + 0.5) | 0));
         roofFinish = 20;
       }
 
@@ -2477,14 +2495,10 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
           const tA = Math.abs(areaR(tierRing));
           rectTier = tA / Math.max(1, oL * oW);
         }
-        // Strictly rectangular check (rectTier >= 0.85) prevents widening L/U/T/irregular footprints or roofs on zoom-out!
-        const isRectTier = rectTier >= 0.85;
-        const useObbBox = !keepCourtyard && isRectTier && ty1 < 14 && A < 320 && (hasPitchSky || tierRing.length > 5);
-        if (useObbBox) {
-          tierRing = [cachedObb.P(cachedObb.u0, cachedObb.v0), cachedObb.P(cachedObb.u1, cachedObb.v0), cachedObb.P(cachedObb.u1, cachedObb.v1), cachedObb.P(cachedObb.u0, cachedObb.v1)];
-          if (areaR(tierRing) < 0) tierRing.reverse();
-        } else if (!keepCourtyard && tierRing.length > 8) {
-          tierRing = _simplifySkyRing(tierRing, ty1 < 18 ? 2.6 : 1.8);
+        // Strictly rectangular check (rectTier >= 0.94 & <= 5 verts) guarantees ZERO bloated/wide roofs on zoom-out!
+        const isRectTier = rectTier >= 0.94 && tierRing.length <= 5;
+        if (!keepCourtyard && tierRing.length > 8) {
+          tierRing = _simplifySkyRing(tierRing, ty1 < 18 ? 1.15 : 0.85);
         }
         sgb.addWalls(tierRing, ty0, ty1, wR, wG, wB, wallM0, flByte, seedByte, yTopByte);
         if (keepCourtyard && ti === 0) {
@@ -2558,22 +2572,23 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
           float _fwR = max(max(fwidth(vWPos.x), fwidth(vWPos.z)), 1e-4);
           if (_sty >= 5.5) {
             if (_sty < 6.5) {
-              /* Pitched roof: real slope highlight + Nyquist-safe macro tile/rib modulation */
+              /* Pitched roof: real slope highlight + strictly sub-Nyquist fwidth() tile modulation */
               _metalRoof = smoothstep(0.55, 0.85, _ext);
-              float _rAA = 1.0 - smoothstep(0.35, 1.25, _fwR);
-              float _rVar = 0.92 + 0.14 * sin((vWPos.x + vWPos.z) * 1.85 + _sd * 31.0) * _rAA;
-              float _slopeK = 0.88 + 0.16 * clamp(vSkyWN.y, 0.0, 1.0);
+              float _rAA = 1.0 - smoothstep(0.22, 0.58, _fwR);
+              float _rVar = 0.94 + 0.10 * sin((vWPos.x + vWPos.z) * 1.85 + _sd * 31.0) * _rAA;
+              float _slopeK = 0.90 + 0.14 * clamp(vSkyWN.y, 0.0, 1.0);
               diffuseColor.rgb *= _slopeK * _rVar;
             } else {
-              /* Flat roof deck: subtle rooftop mechanical/gravel patch variation */
-              float _dPat = 0.90 + 0.14 * hash12(floor(vWPos.xz * 0.11) + _sd * 17.0);
+              /* Flat roof deck: fwidth()-filtered mechanical/membrane patch variation (zero far shimmer!) */
+              float _fAA = 1.0 - smoothstep(0.38, 1.15, _fwR);
+              float _dPat = mix(0.96, 0.90 + 0.12 * hash12(floor(vWPos.xz * 0.11) + _sd * 17.0), _fAA);
               diffuseColor.rgb *= _dPat;
             }
           } else {
-            /* Macro-Facade Wall Grammar (2-octave Nyquist-safe fwidth AA -> crisp floor stripes down to zoom 0.38 with zero shimmer!) */
-            float _aaY = 1.0 - smoothstep(0.34, 0.78, _fwY);
-            float _aaY2 = 1.0 - smoothstep(0.32, 0.84, _fwY * 0.5);
-            float _aaX = 1.0 - smoothstep(0.30, 0.76, _fwX);
+            /* Macro-Facade Wall Grammar (strictly sub-Nyquist fwidth() < 0.46 cycles/px -> zero aliasing/shimmer!) */
+            float _aaY = 1.0 - smoothstep(0.18, 0.44, _fwY);
+            float _aaY2 = 1.0 - smoothstep(0.18, 0.46, _fwY * 0.5);
+            float _aaX = 1.0 - smoothstep(0.16, 0.42, _fwX);
             float _frY = fract(_fy);
             float _frY2 = fract(_fy * 0.5);
             float _frX = fract(_fx);
@@ -2635,41 +2650,44 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
             }
           }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          /* Overview skyline glass roughness floor >= 0.26 kills subpixel specular fireflies at zoom-out! */
-          roughnessFactor = mix(mix(0.80, 0.48, _metalRoof), mix(0.32, 0.26, _glassK), _winM);`);
+          /* Overview skyline roughness floor >= 0.36 kills subpixel specular fireflies & over-sharpened shimmer at zoom-out! */
+          float _farSpecK = 1.0 - smoothstep(0.30, 0.75, uZoom);
+          roughnessFactor = mix(mix(0.84, 0.54, _metalRoof), mix(0.42, 0.36, _glassK), _winM);
+          roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.62), _farSpecK);`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-          metalnessFactor = mix(mix(0.04, 0.26, _metalRoof), mix(0.14, 0.32, _glassK), _winM);`);
+          metalnessFactor = mix(mix(0.04, 0.22, _metalRoof), mix(0.12, 0.26, _glassK), _winM);`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
           if (_winM > 0.05 && uCel < 0.99) {
             vec3 _vL2 = normalize(vViewPosition);
             vec3 _nL2 = normalize(normal);
             float _1vL2 = 1.0 - clamp(dot(_nL2, _vL2), 0.0, 1.0);
             float _frL2 = 0.14 + 0.86 * (_1vL2 * _1vL2 * _1vL2);
-            /* Ortho-accurate Sky-Ramp Glass + overcast damping (zero radial warp & zero sunny reflection in storms!) */
+            /* Ortho-accurate Sky-Ramp Glass + overcast & zoom-out specular AA damping */
             vec3 _nW2 = normalize((vec4(_nL2, 0.0) * viewMatrix).xyz);
             vec3 _vW2 = isOrthographic ? uCamBack : normalize(cameraPosition - vWPos);
             float _skyRampL2 = clamp(reflect(-_vW2, _nW2).y * 0.5 + 0.35, 0.0, 1.0);
             float _ovL2 = (uRainOn < 0.005 && uOvercast < 0.02) ? 0.0 : max(sampleWeatherLUT(vWPos.xz).a, uOvercast * 0.90);
-            vec3 _skyR = mix(uSkyHorCol, uSkyZenCol, _skyRampL2) * (1.0 - _ovL2 * 0.65) * _frL2 * _winM * (0.20 + 0.28 * _glassK) * (1.0 - uNight * 0.82);
+            float _zSpecL2 = smoothstep(0.28, 0.72, uZoom);
+            vec3 _skyR = mix(uSkyHorCol, uSkyZenCol, _skyRampL2) * (1.0 - _ovL2 * 0.65) * _frL2 * _winM * (0.16 + 0.22 * _glassK) * (0.55 + 0.45 * _zSpecL2) * (1.0 - uNight * 0.82);
             reflectedLight.indirectSpecular += _skyR;
-            if (uNight < 0.85 && _ovL2 < 0.85) {
+            if (uNight < 0.85 && _ovL2 < 0.85 && _zSpecL2 > 0.02) {
               vec3 _dNL2x = dFdx(_nL2), _dNL2y = dFdy(_nL2);
               float _svL2 = clamp(dot(_dNL2x, _dNL2x) + dot(_dNL2y, _dNL2y), 0.0, 0.5);
-              float _vdL2 = 1.0 / (1.0 + _svL2 * 10.0);
+              float _vdL2 = 1.0 / (1.0 + _svL2 * 24.0);
               float _albL2 = max(dot(max(diffuseColor.rgb, vec3(0.03)), vec3(0.2126, 0.7152, 0.0722)), 0.03);
               float _litL2 = smoothstep(0.03, 0.22, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL2) * _stylSh * _sunTrans;
               vec3 _lL2 = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
               float _sfL2 = smoothstep(0.05, 0.50, dot(_nL2, _lL2)) * _litL2;
               float _ndH2 = max(dot(_nL2, normalize(_vL2 + _lL2)), 0.0);
               float _n2 = _ndH2 * _ndH2, _n4 = _n2 * _n2, _n8 = _n4 * _n4;
-              float _glint = _n8 * _n8 * _n4 * _sfL2 * _winM * _glassK * 0.36 * _vdL2 * (1.0 - uNight);
+              float _glint = _n8 * _n8 * _n4 * _sfL2 * _winM * _glassK * 0.26 * _vdL2 * _zSpecL2 * (1.0 - uNight);
               reflectedLight.directSpecular += uSunCol * _glint;
             }
           }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          float _darkL2 = max(uNight, smoothstep(0.60, 0.92, uOvercast) * 0.55);
+          float _darkL2 = max(max(uNight, uStormDark * 0.92), smoothstep(0.60, 0.92, uOvercast) * 0.55);
           if (_darkL2 > 0.01 && _sty < 5.5 && _winM > 0.06) {
-            /* 1:1 Nyquist-safe macro night windows synced with building-mat.js (consistent brightness across z=0.60 swap!) */
+            /* 1:1 Nyquist-safe macro night & storm windows synced with building-mat.js (consistent across z=0.60 swap!) */
             float _hhL2 = uHour < 12.0 ? uHour + 24.0 : uHour;
             float _isOff = (_sty > 1.5 && _sty < 3.5) ? 1.0 : 0.0;
             float _isApt = (_sty > 3.5 && _sty < 4.5) ? 1.0 : 0.0;
@@ -2688,10 +2706,11 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
             float _fRnd = hash11(_mCid.y * 5.13 + _sd * 79.0);
             float _mRnd = hash12(_mCid * 3.71 + _sd * 113.0);
             float _bRnd = hash11(_sd * 47.3);
+            float _stL2 = smoothstep(0.12 + _bRnd * 0.34 + _fRnd * 0.16, 0.34 + _bRnd * 0.34 + _fRnd * 0.16, uStormDark) * 0.90;
             float _stag = max(
               smoothstep(_mOn + _fRnd * 0.75, _mOn + _fRnd * 0.75 + 0.14, _hhL2)
               * (1.0 - smoothstep(_mOff + _fRnd * 3.2, _mOff + _fRnd * 3.2 + 0.25, _hhL2)),
-              smoothstep(0.60, 0.92, uOvercast) * 0.65 * _isOff
+              max(_stL2, smoothstep(0.60, 0.92, uOvercast) * 0.65 * _isOff)
             );
             float _flActive = _isOff > 0.5 ? step(0.38, _fRnd) : 1.0;
             float _occCut = _isOff > 0.5 ? 0.56 : (_isApt > 0.5 ? 0.64 : 0.72);
@@ -2770,10 +2789,13 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
           attachGeo(item.build());
         } else if (item.ops.length) {
           const ops = item.ops;
+          const halfC = CH * 0.5;
+          ctx.buildField?.holdRegionBox?.(tx - halfC, tz - halfC, tx + halfC, tz + halfC);
           ctx.tileStream.enqueueTask(`bldg:${ck}`, tx, tz, CH * 0.72, () => {
             const g = _replayLazyOps(ops, GB, _kParapetGb, _kHipGb);
             ops.length = 0;
             attachGeo(g);
+            ctx.buildField?.releaseRegionBox?.(tx - halfC, tz - halfC, tx + halfC, tz + halfC);
           });
         }
       }

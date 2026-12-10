@@ -108,12 +108,22 @@ export function createGiantMeshSplitter(ctx, opts = {}) {
     return true;
   }
 
-  function run() {
+  function run(budgetMs = Infinity) {
+    const t0 = budgetMs < Infinity ? performance.now() : 0;
     let n = 0;
+    let stopped = false;
     const visit = o => {
-      if (o.isMesh && !seen.has(o)) { seen.add(o); if (eligible(o) && split(o)) { n++; return; } }
+      if (stopped) return;
+      if (o.isMesh && !seen.has(o)) {
+        seen.add(o);
+        if (eligible(o) && split(o)) {
+          n++;
+          if (budgetMs < Infinity && (performance.now() - t0) >= budgetMs) stopped = true;
+          return;
+        }
+      }
       const ch = o.children;
-      for (let i = 0; i < ch.length; i++) visit(ch[i]);
+      for (let i = 0; i < ch.length && !stopped; i++) visit(ch[i]);
     };
     visit(ctx.scene);
     if (n) { ctx.state._rescanShadows = true; ctx.state._staticVisDirty = true; if (ctx.SH) ctx.SH.needStatic = true; ctx.rebuildPickIndex?.(); }

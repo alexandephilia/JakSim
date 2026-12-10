@@ -98,6 +98,7 @@ const showGlRecoveryBanner = (reason) => {
 canvas.addEventListener('webglcontextlost', e => {
   e.preventDefault();
   ctx.state.contextLost = true;
+  ctx.loaderPipeline?.setContextLost?.(true);
   let alreadyTried = false;
   try { alreadyTried = sessionStorage.getItem('jaksim_gl_recover') === '1'; } catch (_) {}
   if (!alreadyTried && !CFG.mobileUltra && !ctx.state.hydrationDone) {
@@ -111,6 +112,7 @@ canvas.addEventListener('webglcontextlost', e => {
 }, false);
 canvas.addEventListener('webglcontextrestored', () => {
   ctx.state.contextLost = false;
+  ctx.loaderPipeline?.setContextLost?.(false);
   let alreadyTried = false;
   try { alreadyTried = sessionStorage.getItem('jaksim_gl_recover') === '1'; } catch (_) {}
   if (!alreadyTried) {
@@ -174,7 +176,7 @@ const U = {
   uHour: { value: 16 }, uFogRef: { value: new THREE.Vector3(6000, 900, 0) }, uFrameJ: { value: 0 }, uFogFar: { value: new THREE.Vector3(0.03, 0.2, 0) }, uFogFarCol: { value: new THREE.Color(0.7, 0.75, 0.8) }, uFogMie: { value: new THREE.Color(0.18, 0.14, 0.08) },
   uWallPBR: { value: null }, uTilePBR: { value: null }, uInteriorAtlas: { value: null }, uWaterNormTex: { value: null }, uWaterReflTex: { value: null }, uWaterReflMat: { value: new THREE.Matrix4() }, uWaterReflOn: { value: 0 }, uZoom: { value: 1.5 }, uPpm: { value: 1.5 }, uCel: { value: 0 }, uCelT: { value: 0 },
   uCamXZ: { value: new THREE.Vector2() }, uCullR: { value: 900 }, uHeightTex: { value: null },
-  uFlash: { value: 0 }, uFlashPos: { value: new THREE.Vector3(0, 440, 0) }, uSmog: { value: 0.45 }, uHeat: { value: 0 }, uSteam: { value: 0 },
+  uFlash: { value: 0 }, uFlashPos: { value: new THREE.Vector3(0, 440, 0) }, uSmog: { value: 0.45 }, uHeat: { value: 0 }, uSteam: { value: 0 }, uStormDark: { value: 0 },
   uRainCell: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 1, 0)) },
   /* SMOG MEDIUM DUNIA: uSmogP = (tinggi skala H m, puncak lapisan m, sigma ekstingsi /m, aktif 0/1); uSmogXf = slab (x0, z0, lebar, dalam) */
   uRise: { value: new THREE.Vector4(1e9, 0, 0, 260) }, /* [LOADER v2] reveal: x = jari-jari muka gelombang (m), yz = pusat, w = lebar pita; x ≥ 1e8 = mati */
@@ -449,7 +451,7 @@ uniform sampler2D uWallPBR;
 uniform sampler2D uTilePBR; uniform sampler2D uInteriorAtlas; uniform sampler2D uWaterReflTex;
 #endif
 uniform sampler2D uWaterNormTex; uniform mat4 uWaterReflMat; uniform float uWaterReflOn; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
-uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn;
+uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn; uniform float uStormDark;
 uniform sampler2D uTileBuildTex; uniform float uBuildAnimOn;
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
 uniform float uClY; uniform vec3 uClSun;
@@ -553,10 +555,14 @@ float cityVis(vec3 wp){
   vec4 sc = uCityShMat * vec4(wp, 1.0);
   if (sc.x < 0.002 || sc.x > 0.998 || sc.y < 0.002 || sc.y > 0.998 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return -1.0;
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
-  /* 1-tap bilinear PCF matched to BackSide CITYSH (4 fetches vs 24, vertex+fragment safe) */
+  /* Deterministic 2-tap antipodal soft bilinear PCF on whole-city CITYSH (soft non-blocky penumbra, zero spin!) */
   vec2 mSz = vec2(1.0 / max(uCityTexel, 1e-5));
+  vec2 dC = vec2(uCityTexel * 0.65, uCityTexel * 0.45);
   float zr = uRevZ > 0.5 ? (sc.z + uCityBias) : (sc.z - uCityBias);
-  return shBilin(uCityShTex, sc.xy, mSz, zr);
+  return 0.5 * (
+    shBilin(uCityShTex, clamp(sc.xy + dC, vec2(uCityTexel), vec2(1.0 - uCityTexel)), mSz, zr) +
+    shBilin(uCityShTex, clamp(sc.xy - dC, vec2(uCityTexel), vec2(1.0 - uCityTexel)), mSz, zr)
+  );
 #endif
 }
 /* [R1] Dynamic shadows: 1-tap bilinear PCF matched to tight DYN frustum (4 fetches vs 16, vertex+fragment safe) */
@@ -713,9 +719,10 @@ vec2 mapUV(vec3 wp){ return (wp.xz - uMapXf.xy) / uMapXf.zw; }
 `;
 const GLSL_FRAG = `
 uniform float uShadowDepthSpan;
-/* Zero-Flicker Deterministic Shadow Filtering + Close-Up Contact-Hardening PCSS:
-   - Overview/mid zoom (uPpm <= 1.85): exact 4-fetch deterministic 2x2 bilinear PCF (ZERO temporal uFrameJ spin -> 0% zoom-out building shadow flicker AND 2.25x faster than 9-tap tent!)
-   - Close-up (uPpm > 1.85): spatial-locked IGN blocker search + antipodal 2-tap bilinear Vogel pair blended seamlessly from shBilin (no 60Hz TAA-clamp buzz!) */
+/* Zero-Flicker Soft Deterministic Shadow Filtering + Close-Up Contact-Hardening PCSS:
+   - Overview/mid zoom (uPpm <= 1.85): deterministic 4-tap rotated bilinear PCF tent (16 texels smoothly filtered,
+     ZERO temporal uFrameJ spin, silky-soft penumbra even on 2.8m/texel overview shadow maps!)
+   - Close-up (uPpm > 1.85): world-stable blocker search + soft 4-tap bilinear Vogel penumbra */
 float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float baseRad, vec4 shCoord){
   vec3 sc = shCoord.xyz / shCoord.w;
   if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
@@ -727,15 +734,26 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
   #ifdef SHADOW_NO_TAA
     return mix(1.0, shBilin(smap, sc.xy, mapSize, zr), shInt);
   #endif
+  vec2 tx = vec2(1.0) / mapSize;
   float pcssK = smoothstep(1.85, 3.20, uPpm) * (1.0 - uCel);
   if (pcssK <= 0.005) {
-    return mix(1.0, shBilin(smap, sc.xy, mapSize, zr), shInt);
+    /* Deterministic 4-tap rotated bilinear tent (fixed world-stable offsets -> 0% boiling + soft penumbra at all overview zooms!) */
+    float softR = mix(1.55, 1.05, smoothstep(0.35, 1.65, uPpm)) * (1.0 + uOvercast * 0.65);
+    vec2 oA = vec2(0.86, 0.42) * tx * softR;
+    vec2 oB = vec2(-0.42, 0.86) * tx * softR;
+    vec2 hi = vec2(1.0) - tx;
+    float litSoft = 0.25 * (
+      shBilin(smap, clamp(sc.xy + oA, tx, hi), mapSize, zr) +
+      shBilin(smap, clamp(sc.xy - oA, tx, hi), mapSize, zr) +
+      shBilin(smap, clamp(sc.xy + oB, tx, hi), mapSize, zr) +
+      shBilin(smap, clamp(sc.xy - oB, tx, hi), mapSize, zr)
+    );
+    return mix(1.0, litSoft, shInt);
   }
-  vec2 tx = vec2(1.0) / mapSize;
   /* Constant world-stable phase eliminates screen-locked IGN boiling on shadow penumbrae during pan/orbit/zoom! */
   float phi = 0.39;
   float lightSz = mix(1.0 + (1.0 - smoothstep(0.14, 0.54, uSunDir.y)) * 0.50, 1.30, uMoonK) * (1.0 + uOvercast * 1.25);
-  float penK = 1.15 + uOvercast * 0.85;
+  float penK = 1.25 + uOvercast * 0.85;
   vec2 sr = tx * clamp(baseRad * 2.35 * lightSz, 2.2, 6.8);
   float bSum = 0.0, bCnt = 0.0;
   for (int b = 0; b < 2; b++) {
@@ -745,17 +763,21 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
   }
   if (bCnt > 0.5) {
     float dzM = max(uRevZ > 0.5 ? ((bSum / bCnt) - zr) : (zr - (bSum / bCnt)), 0.0) * max(uShadowDepthSpan, 400.0);
-    float penPcss = clamp(1.02 + pow(dzM * 0.055 * lightSz, 0.85), 1.02, 3.20);
+    float penPcss = clamp(1.05 + pow(dzM * 0.058 * lightSz, 0.85), 1.05, 3.40);
     float hitConf = smoothstep(0.0, 1.2, bCnt);
     penK = mix(penK, penPcss, pcssK * hitConf);
   }
-  vec2 dP = vogelPt(0, 1, phi) * (tx * clamp(baseRad * penK, 1.25, 3.80) * 0.65);
-  float litClose = 0.5 * (
-    shBilin(smap, clamp(sc.xy + dP, tx, vec2(1.0) - tx), mapSize, zr) +
-    shBilin(smap, clamp(sc.xy - dP, tx, vec2(1.0) - tx), mapSize, zr)
+  vec2 rClose = tx * clamp(baseRad * penK, 1.35, 3.80) * 0.65;
+  vec2 dA = vec2(0.86, 0.42) * rClose;
+  vec2 dB = vec2(-0.42, 0.86) * rClose;
+  vec2 hiC = vec2(1.0) - tx;
+  float litClose = 0.25 * (
+    shBilin(smap, clamp(sc.xy + dA, tx, hiC), mapSize, zr) +
+    shBilin(smap, clamp(sc.xy - dA, tx, hiC), mapSize, zr) +
+    shBilin(smap, clamp(sc.xy + dB, tx, hiC), mapSize, zr) +
+    shBilin(smap, clamp(sc.xy - dB, tx, hiC), mapSize, zr)
   );
-  float lit = pcssK >= 0.995 ? litClose : mix(shBilin(smap, sc.xy, mapSize, zr), litClose, pcssK);
-  return mix(1.0, lit, shInt);
+  return mix(1.0, litClose, shInt);
 }
 /* sorot arsitektural: tiga lampu sorot di tanah dengan arah & kekuatan berbeda (sisi monumen dapat nilai berbeda, bentuk terbaca),
    meredup ke atas, bidang atas hanya kena lampu pelataran. Pengganti emissive rata yang membuat Monas jadi gumpalan krem */
@@ -797,15 +819,16 @@ float isMonumentFloodZone(vec2 xz){
    roadTier: 0.0 = Tol/Protokol LED, 0.5 = Arterial/Collector, 1.0 = Kampung/Alley. Returns vec2(intensity01, warmUp01). */
 vec2 pjuCircuitState(vec2 xz, float hr, float roadTier){
   float hh = hr < 12.0 ? hr + 24.0 : hr;
-  /* Smooth spatial feeder variation (zero 24m/135m hard slice across light pools!) + monsoon storm daytime auto-ignition */
+  /* Smooth spatial feeder variation (zero 24m/135m hard slice across light pools!) + staggered storm auto-ignition */
   float ch = vnoise(xz * (1.0 / 135.0));
   float baseOn = roadTier < 0.5 ? mix(17.58, 17.74, roadTier * 2.0) : mix(17.74, 17.88, (roadTier - 0.5) * 2.0);
   float tOn = baseOn + ch * 0.24;
   float tOff = mix(29.88, 29.55, clamp(roadTier, 0.0, 1.0)) - ch * 0.20;
   float duskOn = smoothstep(tOn, tOn + 0.065, hh) * (1.0 - smoothstep(tOff, tOff + 0.075, hh));
-  float stormOn = smoothstep(0.58, 0.90, uOvercast) * 0.85;
+  float stormSig = max(uStormDark, smoothstep(0.62, 0.92, uOvercast) * 0.78);
+  float stormOn = smoothstep(0.16 + ch * 0.34, 0.38 + ch * 0.34, stormSig) * 0.92;
   float onK = max(duskOn, stormOn);
-  float warmK = max(smoothstep(tOn, tOn + 0.14, hh), stormOn);
+  float warmK = max(smoothstep(tOn, tOn + 0.14, hh), smoothstep(0.24 + ch * 0.30, 0.52 + ch * 0.30, stormSig));
   return vec2(onK, warmK);
 }
 /* Analytical screen-space curvature micro-bevel highlight (close-up only -> zero 2x2 quad marching ants at mid/overview zoom!) */
@@ -865,9 +888,14 @@ vec3 evalInteriorV2(vec3 rayT, vec2 cellUv, vec2 cellSz, vec2 roomId, float seed
     lit = occ * max(eve, subuh * 0.85) * 2.45;
     lampC = rH2 < 0.72 ? vec3(1.0, 0.72, 0.36) : vec3(0.92, 0.96, 1.0);
   }
-  /* Dawn cutoff safety so lights never stay stuck bright at high noon */
+  /* Dawn cutoff safety + staggered daytime storm-darkness indoor light cascade! */
+  float stormWin = smoothstep(0.10 + bSeed * 0.36 + flH * 0.16, 0.30 + bSeed * 0.36 + flH * 0.16, uStormDark);
+  float stormOcc = kind < 0.5 ? step(0.18 + 0.20 * bSeed, mix(flH, rH1, 0.5))
+                 : kind > 1.5 && kind < 2.5 ? step(0.14, rH1)
+                 : step(0.32 + 0.22 * bSeed, rH1);
+  float _stormWinLit = stormOcc * stormWin * (kind < 0.5 ? 2.15 : (kind > 1.5 && kind < 2.5 ? 2.65 : 1.85));
   float duskEnv = max(nightK, smoothstep(17.05, 17.90, hh) * (1.0 - smoothstep(29.70, 30.15, hh)));
-  lit *= duskEnv;
+  lit = max(lit * duskEnv, _stormWinLit);
   litOut = clamp(lit * 0.42, 0.0, 1.0);
 
   /* True 3D Ray-Box Parallax Interior Projection into 4x4 uInteriorAtlas */
@@ -919,7 +947,7 @@ vec3 evalInteriorV2(vec3 rayT, vec2 cellUv, vec2 cellSz, vec2 roomId, float seed
   return mix(dayInterior, nightInterior, clamp(litOut * 1.15, 0.0, 1.0));
 }
 vec3 floodLight(vec3 N, vec3 wp, vec3 alb){
-  if (uNight < 0.01) return vec3(0.0);
+  if (max(uNight, uStormDark) < 0.01) return vec3(0.0);
   float mon = isMonumentFloodZone(wp.xz);
   if (mon < 0.005) return vec3(0.0);
   float isq = 1.0 - smoothstep(110.0, 160.0, length(wp.xz - uIsqC));
@@ -1031,31 +1059,47 @@ vec4 _wp = vec4(transformed, 1.0);
 _wp = instanceMatrix * _wp;
 #endif
 _wp = modelMatrix * _wp; vWPos = _wp.xyz;`;
-/* [UNIFIED POP-UP REVEAL — IDENTICAL AT INITIAL LOAD AND UNVISITED ZONE STREAMING]
-   - Boot reveal (uRise.x < 1e8): original radial smoothstep vertical pop-up from Monas center.
-   - Unvisited zone reveal (uBuildAnimOn > 0.5): exact same unified smoothstep vertical pop-up
-     (`_rw.y *= mix(0.015, 1.0, _rk)`) across buildings, landmarks, trees, lamps, props, vehicles & synced shadows!
+/* [UNIFIED ORGANIC TECTONIC RISE — IDENTICAL AT INITIAL MONAS BOOT AND UNVISITED ZONE STREAMING]
+   Both initial radial boot reveal (`uRise.x < 1e8`) and regional streaming (`uBuildAnimOn > 0.5`)
+   share the exact same layered `easeOutCubic` cascade (`roads -> buildings -> vehicles -> trees/props`),
+   subtle spatial wave ripple, and `-3.5 m` ground sink (zero squashed pancakes, zero stiff elevator slabs).
    Coherent uniform branches -> 0.000 ms GPU cost once visible cells finish revealing! */
 const RISE_V = `
-if (uRise.x < 1.0e8) {
-  vec4 _rw = _wp;
-  float _rk = clamp((uRise.x - length(_rw.xz - uRise.yz)) / uRise.w, 0.0, 1.0);
-  _rk = _rk * _rk * (3.0 - 2.0 * _rk);
-  if (_rw.y > 0.0) _rw.y *= mix(0.015, 1.0, _rk);
-  mvPosition = viewMatrix * _rw; gl_Position = projectionMatrix * mvPosition;
-} else if (uBuildAnimOn > 0.5 && uBuildLayer > 0.5) {
+if (uBuildLayer > 0.5 && (uRise.x < 1.0e8 || uBuildAnimOn > 0.5)) {
   #ifdef USE_INSTANCING
     vec2 _bSampleXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
   #else
     vec2 _bSampleXZ = _wp.xz;
   #endif
-  vec2 _bUv = (_bSampleXZ - uMapXf.xy) / uMapXf.zw;
-  float _bp = (_bUv.x >= 0.0 && _bUv.x <= 1.0 && _bUv.y >= 0.0 && _bUv.y <= 1.0)
-    ? textureLod(uTileBuildTex, _bUv, 0.0).r : 1.0;
+  float _bp = 1.0;
+  if (uRise.x < 1.0e8) {
+    _bp = clamp((uRise.x - length(_bSampleXZ - uRise.yz)) / max(uRise.w, 1.0), 0.0, 1.0);
+  } else {
+    vec2 _bUv = (_bSampleXZ - uMapXf.xy) / uMapXf.zw;
+    _bp = (_bUv.x >= 0.0 && _bUv.x <= 1.0 && _bUv.y >= 0.0 && _bUv.y <= 1.0)
+      ? textureLod(uTileBuildTex, _bUv, 0.0).r : 1.0;
+  }
   if (_bp < 0.996) {
+    float _waveOff = 0.055 * sin(_bSampleXZ.x * 0.014 + _bSampleXZ.y * 0.011);
+    float _tRaw;
+    if (uBuildLayer < 1.5) {
+      _tRaw = clamp((_bp + 0.06) / 0.34, 0.0, 1.0);
+    } else if (uBuildLayer < 2.5) {
+      _tRaw = clamp((_bp - 0.04 + _waveOff) / 0.72, 0.0, 1.0);
+    } else if (uBuildLayer < 3.5) {
+      _tRaw = clamp((_bp - 0.28 + _waveOff) / 0.66, 0.0, 1.0);
+    } else {
+      _tRaw = clamp((_bp - 0.16 + _waveOff) / 0.52, 0.0, 1.0);
+    }
+    float _invT = 1.0 - _tRaw;
+    float _rk = 1.0 - _invT * _invT * _invT;
     vec4 _rw = _wp;
-    float _rk = _bp * _bp * (3.0 - 2.0 * _bp);
-    if (_rw.y > 0.0) _rw.y *= mix(0.015, 1.0, _rk);
+    if (uBuildLayer < 1.5) {
+      if (_rw.y > 0.0) _rw.y *= mix(0.02, 1.0, _rk);
+    } else {
+      /* Sink cleanly below opaque ground plane (-3.5m) while _rk=0 -> ZERO pancake smear AND ZERO stretched clip-corner triangles! */
+      _rw.y = (_rw.y > 0.0 ? _rw.y * _rk : _rw.y) - (1.0 - _rk) * 3.5;
+    }
     mvPosition = viewMatrix * _rw; gl_Position = projectionMatrix * mvPosition;
   }
 }
@@ -1082,7 +1126,8 @@ let _probingRep = false, _probeRepMiss = false;
 function _uniEmiFn(sh) {
   sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uUniEmiCol; uniform vec4 uUniEmiCfg; uniform float uUniEmiDiff;');
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-    { float _uEN = uUniEmiCfg.w > uUniEmiCfg.z ? smoothstep(uUniEmiCfg.z, uUniEmiCfg.w, uNight) : uNight;
+    { float _uDark = max(uNight, uStormDark * 0.88);
+      float _uEN = uUniEmiCfg.w > uUniEmiCfg.z ? smoothstep(uUniEmiCfg.z, uUniEmiCfg.w, _uDark) : _uDark;
       vec3 _uEC = uUniEmiDiff > 0.5 ? diffuseColor.rgb * uUniEmiCol : uUniEmiCol;
       totalEmissiveRadiance += _uEC * (uUniEmiCfg.x + uUniEmiCfg.y * _uEN); }`);
 }
@@ -1167,8 +1212,8 @@ function patch(mat, key, fn, opt) {
        kemiringan panel kaca, gelombang seng) + zoom-out roughness smoothing agar SEMUA gedung & landmark bebas flicker/kedip! */
     if (sh.fragmentShader.includes('#include <lights_physical_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `{ vec3 nAA = normalize(normal), dnx = dFdx(nAA), dny = dFdy(nAA);
         float varAA = 0.25 * (dot(dnx, dnx) + dot(dny, dny)), aAA = roughnessFactor * roughnessFactor;
-        float farAA = (1.0 - smoothstep(0.45, 1.35, uZoom)) * 0.045 * (1.0 - metalnessFactor * 0.40);
-        roughnessFactor = sqrt(sqrt(clamp(aAA * aAA + min(0.85 * varAA, 0.14) + farAA, 0.0, 1.0)));
+        float farAA = (1.0 - smoothstep(0.36, 1.35, uZoom)) * 0.105 * (1.0 - metalnessFactor * 0.35);
+        roughnessFactor = sqrt(sqrt(clamp(aAA * aAA + min(1.55 * varAA, 0.42) + farAA, 0.0, 1.0)));
         /* Vivid Semi-Realistic Maquette Grammar (Realism Mode): prevent chalky white blowout while keeping
            architectural colors, terracotta roofs, and tropical foliage rich & vivid across all 50+ modules! */
         if (uCel < 0.5 && metalnessFactor < 0.25) {
@@ -1568,13 +1613,14 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
    so shadows grow in exact physical lockstep with buildings, trees & props (leaving initial uRise untouched!). */
 function patchRiseDepthMaterial(depthMat, keySuffix = '') {
   depthMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uRise = U.uRise;
     sh.uniforms.uMapXf = U.uMapXf;
     sh.uniforms.uTileBuildTex = U.uTileBuildTex;
     sh.uniforms.uBuildAnimOn = U.uBuildAnimOn;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 uMapXf;\nuniform sampler2D uTileBuildTex;\nuniform float uBuildAnimOn;\n')
+      .replace('#include <common>', '#include <common>\nuniform vec4 uRise;\nuniform vec4 uMapXf;\nuniform sampler2D uTileBuildTex;\nuniform float uBuildAnimOn;\n')
       .replace('#include <project_vertex>', `#include <project_vertex>
-        if (uBuildAnimOn > 0.5) {
+        if (uRise.x < 1.0e8 || uBuildAnimOn > 0.5) {
           vec4 _dwp = vec4(transformed, 1.0);
           #ifdef USE_INSTANCING
             vec2 _dbXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
@@ -1583,12 +1629,20 @@ function patchRiseDepthMaterial(depthMat, keySuffix = '') {
             vec2 _dbXZ = (modelMatrix * _dwp).xz;
           #endif
           _dwp = modelMatrix * _dwp;
-          vec2 _dbUv = (_dbXZ - uMapXf.xy) / uMapXf.zw;
-          float _dbp = (_dbUv.x >= 0.0 && _dbUv.x <= 1.0 && _dbUv.y >= 0.0 && _dbUv.y <= 1.0)
-            ? textureLod(uTileBuildTex, _dbUv, 0.0).r : 1.0;
+          float _dbp = 1.0;
+          if (uRise.x < 1.0e8) {
+            _dbp = clamp((uRise.x - length(_dbXZ - uRise.yz)) / max(uRise.w, 1.0), 0.0, 1.0);
+          } else {
+            vec2 _dbUv = (_dbXZ - uMapXf.xy) / uMapXf.zw;
+            _dbp = (_dbUv.x >= 0.0 && _dbUv.x <= 1.0 && _dbUv.y >= 0.0 && _dbUv.y <= 1.0)
+              ? textureLod(uTileBuildTex, _dbUv, 0.0).r : 1.0;
+          }
           if (_dbp < 0.996 && _dwp.y > 0.0) {
-            float _drk = _dbp * _dbp * (3.0 - 2.0 * _dbp);
-            _dwp.y *= mix(0.015, 1.0, _drk);
+            float _dWave = 0.055 * sin(_dbXZ.x * 0.014 + _dbXZ.y * 0.011);
+            float _dt = clamp((_dbp - 0.04 + _dWave) / 0.72, 0.0, 1.0);
+            float _di = 1.0 - _dt;
+            float _drk = 1.0 - _di * _di * _di;
+            _dwp.y = _dwp.y * _drk - (1.0 - _drk) * 3.5;
             mvPosition = viewMatrix * _dwp;
             gl_Position = projectionMatrix * mvPosition;
           }

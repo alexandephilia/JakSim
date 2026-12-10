@@ -722,6 +722,14 @@ function updateSky(dt) {
   cloudU.uStormK.value = Math.min(1, Math.max(ENV.stormT, (wxS.anyStorm || 0) * 0.78));
   const ovTgt = ENV.wxMode === 1 ? 0 : (ENV.wxMode === 3 ? 1.0 : (ENV.wxMode === 2 ? 0.88 : Math.min(0.75, wxS.anyRain * 0.70)));
   cloudU.uOvercastK.value += (ovTgt - cloudU.uOvercastK.value) * Math.min(1, dt * 1.45);
+  /* Unified Storm-Darkness Illumination Signal (0..0.95): glides smoothly over ~2.5s when a storm darkens Jakarta
+     so building windows, PJU street lamps, signage, stations, and vehicle headlights/taillights transition ON organically! */
+  const stormDarkTgt = ENV.wxMode === 1 ? 0
+    : ENV.wxMode === 3 ? Math.min(0.95, THREE.MathUtils.smoothstep(ENV.stormT, 0.06, 0.75) * 0.90 + THREE.MathUtils.smoothstep(ENV.rainT, 0.45, 0.92) * 0.08)
+    : ENV.wxMode === 2 ? THREE.MathUtils.smoothstep(ENV.rainT, 0.42, 0.90) * 0.34
+    : Math.min(0.86, THREE.MathUtils.smoothstep(wxS.anyStorm || 0, 0.32, 0.92) * 0.78 + THREE.MathUtils.smoothstep(ENV.rainT, 0.50, 0.92) * 0.16);
+  const stormDarkRate = stormDarkTgt > U.uStormDark.value ? 0.55 : 0.75;
+  U.uStormDark.value += (stormDarkTgt - U.uStormDark.value) * Math.min(1, dt * stormDarkRate);
   U.uHour.value = ENV.hour;
   stepStorm(dt, wxS.anyStorm);
   /* [OPSI 1A + UNIFIED CELESTIAL SOURCE OF TRUTH]:
@@ -808,14 +816,16 @@ function updateSky(dt) {
   fillL.position.copy(fd).multiplyScalar(1000); fillL.target.position.set(0, 0, 0);
   fillL.color.copy(skyC).lerp(_cTmp.setRGB(0.56, 0.76, 1.0, THREE.SRGBColorSpace), 0.48 * day * (1 - rn)).lerp(_cCity, km * 0.82);
   /* Turunkan ambient fill malam agar dinding tak-berlampu tetap slate-biru dalam -> jendela & lampu PJU menonjol dramatis */
-  fillL.intensity = THREE.MathUtils.lerp(0.18 * day * (1 - rn * 0.32) + rn * 0.12, 0.062, km) * (1 - celF * 0.85);
-  hemi.color.copy(skyC).lerp(_cTmp.setRGB(0.76, 0.86, 0.98, THREE.SRGBColorSpace), 0.24 * day * (1 - rn));
+  const sd = U.uStormDark.value || 0;
+  const sdDim = 1 - sd * (1 - night) * 0.56;
+  fillL.intensity = THREE.MathUtils.lerp(0.18 * day * (1 - rn * 0.32) + rn * 0.12, 0.062, km) * sdDim * (1 - celF * 0.85);
+  hemi.color.copy(skyC).lerp(_cTmp.setRGB(0.76, 0.86, 0.98, THREE.SRGBColorSpace), 0.24 * day * (1 - rn)).lerp(_cNightSky, sd * (1 - night) * 0.52);
   /* Pantulan batu netral-seimbang mengisi sisi bawah; saat hujan turun ke abu-slate lembap agar gedung tetap bervolume tanpa mencuci bayangan! */
-  hemi.groundColor.copy(_cGndDay).lerp(_cTmp.setRGB(0.60, 0.56, 0.50, THREE.SRGBColorSpace), 0.58 * day * (1 - rn * 0.65)).lerp(_cTmp.setRGB(0.18, 0.21, 0.25, THREE.SRGBColorSpace), rn * 0.62 * day).lerp(_cGndNight, night);
-  hemi.intensity = ((0.31 + 0.05 * rn) * (1 - night * 0.78) * ambDayK + night * 0.060 + tw * 0.15) * (1 - celF * 0.85);
-  U.uAmbCol.value.copy(hemi.color).multiplyScalar((0.32 * (1 - night * 0.70) * (1 - rn * 0.22) + rn * 0.06) * ambDayK);
-  /* Konservasi energi IBL hujan: kubah awan gelap menurunkan energi lingkungan (-44%), mencegah permukaan basah meledak seperti krom! */
-  scene.environmentIntensity = ((0.74 * day * ambDayK + 0.54 * tw + 0.17 * night) * (1 - rn * 0.44)) * (1 - celF * 0.96);
+  hemi.groundColor.copy(_cGndDay).lerp(_cTmp.setRGB(0.60, 0.56, 0.50, THREE.SRGBColorSpace), 0.58 * day * (1 - rn * 0.65)).lerp(_cTmp.setRGB(0.18, 0.21, 0.25, THREE.SRGBColorSpace), rn * 0.62 * day).lerp(_cGndNight, Math.max(night, sd * 0.65));
+  hemi.intensity = (((0.31 + 0.05 * rn) * (1 - night * 0.78) * ambDayK) * sdDim + night * 0.060 + tw * 0.15) * (1 - celF * 0.85);
+  U.uAmbCol.value.copy(hemi.color).multiplyScalar(((0.32 * (1 - night * 0.70) * (1 - rn * 0.22) + rn * 0.06) * ambDayK) * sdDim);
+  /* Konservasi energi IBL hujan: kubah awan gelap menurunkan energi lingkungan (-44% hujan, -68% badai gelap)! */
+  scene.environmentIntensity = ((0.74 * day * ambDayK + 0.54 * tw + 0.17 * night) * (1 - rn * 0.44) * (1 - sd * (1 - night) * 0.48)) * (1 - celF * 0.96);
   /* SATU warna cakrawala terpadu — haze dijaga jernih agar overview siang & sore tetap crisp tidak berkabut keruh! */
   const horUnif = _sC[4].copy(dayHor).lerp(physSunC, (0.20 * warmPM + 0.10 * warmAM) * day).lerp(_cNightHaze, night).lerp(_cTwHaze, tw * 0.54);
   const farUnif = _sC[5].copy(horUnif).lerp(dayZen, 0.28 * (1 - night)).lerp(_cNightFar, night * 0.45).lerp(_cTwFar, tw * 0.35);
@@ -853,7 +863,7 @@ function updateSky(dt) {
   const warmGrade = warmPM * day * (1 - night) * (1 - rn);
   const bStrDay = THREE.MathUtils.lerp(0.18, 0.24, warmGrade) * (1 - rn * 0.45);
   const bStrNight = 0.30 + rn * 0.10;
-  const bStrReal = THREE.MathUtils.lerp(bStrDay, bStrNight, night);
+  const bStrReal = THREE.MathUtils.lerp(bStrDay, bStrNight, Math.max(night, sd * 0.85));
   const bThrReal = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.38, 1.12, warmGrade), 0.96 - rn * 0.12, night);
   const bRadReal = 0.78 + warm * 0.12 * (1 - night) + night * 0.18;
   bloom.exp = renderer.toneMappingExposure;

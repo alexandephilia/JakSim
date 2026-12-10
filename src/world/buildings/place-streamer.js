@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAT_ROLE, roleToByte } from '../arch/material-roles.js';
 import { BRAND_ATLAS_ASPECT, fitBrandSign } from '../arch/tectonic-kernel.js';
+import { createBoundedWorkerPool } from '../../core/world-streamer.js';
 
 /**
  * High-Performance 2-Tier Spatial Place Streamer & Zero-GC Indexed Packed Geometry Merger.
@@ -620,9 +621,41 @@ export class PlaceStreamer {
     this.frameStamp = 0;
     this.builtCount = 0;
     this.evictedCount = 0;
+    this.workerBuiltCount = 0;
+    this.staleDroppedCount = 0;
     this.lastBuildMs = 0;
     this.visible = true;
     this._inProgress = null;
+    this._workerInFlight = new Map(); // cellKey -> { cell, epoch, brandData, brandLen }
+    this._readyQueue = []; // finished worker outputs waiting for frame-budgeted GPU staging (1 cell/frame)
+    this._lastEpoch = 0;
+
+    // Bounded off-thread vertex packing worker pool (zero-copy Transferable ArrayBuffers; sync fallback in Node/tests)
+    this._packPool = null;
+    if (typeof Worker !== 'undefined' && Array.isArray(this.pre?.list) && this.pre.list.length > 0) {
+      const mLite = !!ctx.CFG?.mobileLite;
+      const pool = createBoundedWorkerPool(
+        () => new Worker(new URL('../../workers/geo-pack.worker.js', import.meta.url), { type: 'module' }),
+        { size: mLite ? 1 : 2, maxQueue: 24 }
+      );
+      if (pool.size > 0) {
+        const tplPayload = this.pre.list.map(t => ({
+          id: t.id,
+          pos: t.pos.buffer.slice(0),
+          nrm: t.nrm.buffer.slice(0),
+          col: t.col.buffer.slice(0),
+          idx: t.idx ? t.idx.buffer.slice(0) : null,
+          vCount: t.vCount,
+          iCount: t.iCount,
+          minZByte: t.minZByte,
+          roofByte: t.roofByte,
+        }));
+        pool.broadcast({ op: 'initTemplates', templates: tplPayload });
+        this._packPool = pool;
+      } else {
+        pool.dispose();
+      }
+    }
   }
 
   indexBuildings(list) {
@@ -709,6 +742,12 @@ export class PlaceStreamer {
         }
       }
       job.phase = 'bake';
+      if (this._packPool) {
+        this._dispatchToWorker(job);
+        this._inProgress = null;
+        this.lastBuildMs = +(performance.now() - t0).toFixed(2);
+        return false;
+      }
       job.scopeName = `placeCell:${cell.key}`;
       job.resScope = this.ctx.resources?.createScope?.(job.scopeName) || null;
       job.group = new THREE.Group();
@@ -760,6 +799,230 @@ export class PlaceStreamer {
     return true;
   }
 
+  _dispatchToWorker(job) {
+    const cell = job.cell;
+    if (this._workerInFlight.has(cell.key) || this.active.has(cell.key)) return;
+    const bld = job.builder;
+    const transfer = [];
+    const buckets = [];
+    let totalBytes = 0;
+
+    for (let mi = 0; mi < 5; mi++) {
+      const q = bld.queues[mi];
+      const gq = bld.geoQueues[mi];
+      const vTotal = q.vCount + bld.geoVCount[mi];
+      const iTotal = q.iCount + bld.geoICount[mi];
+      if (!vTotal || !iTotal) continue;
+      const mk = MAT_KEYS[mi];
+      const defaultRoleB = roleToByte(
+        mk === 'metal' ? MAT_ROLE.PAINTED_STEEL :
+        (mk === 'win' || mk === 'shopWin') ? MAT_ROLE.ARCH_GLASS :
+        mk === 'prop' ? MAT_ROLE.FABRIC_RUBBER : MAT_ROLE.CONCRETE
+      );
+      let primBuf = null;
+      if (q.len > 0 && q.data) {
+        const sliced = q.data.slice(0, q.len);
+        primBuf = sliced.buffer;
+        transfer.push(primBuf);
+        totalBytes += primBuf.byteLength;
+      }
+      const geoItems = [];
+      for (let gi = 0; gi < gq.length; gi++) {
+        const it = gq[gi];
+        const g = it.geo;
+        const pArr = g.attributes.position.array;
+        const pCopy = pArr instanceof Float32Array ? pArr.slice(0) : new Float32Array(pArr);
+        const posBuf = pCopy.buffer;
+        transfer.push(posBuf);
+        totalBytes += posBuf.byteLength;
+        let nrmBuf = null, colBuf = null, idxBuf = null, idx32 = false;
+        if (g.attributes.normal?.array) {
+          const nArr = g.attributes.normal.array;
+          const nCopy = nArr instanceof Float32Array ? nArr.slice(0) : new Float32Array(nArr);
+          nrmBuf = nCopy.buffer; transfer.push(nrmBuf); totalBytes += nrmBuf.byteLength;
+        }
+        if (g.attributes.color?.array) {
+          const cArr = g.attributes.color.array;
+          const cCopy = cArr instanceof Float32Array ? cArr.slice(0) : new Float32Array(cArr);
+          colBuf = cCopy.buffer; transfer.push(colBuf); totalBytes += colBuf.byteLength;
+        }
+        if (g.index?.array) {
+          idx32 = g.index.array instanceof Uint32Array;
+          const iCopy = idx32 ? new Uint32Array(g.index.array) : new Uint16Array(g.index.array);
+          idxBuf = iCopy.buffer; transfer.push(idxBuf); totalBytes += idxBuf.byteLength;
+        }
+        geoItems.push({
+          posBuf, nrmBuf, colBuf, idxBuf, idx32,
+          nV: g.attributes.position.count,
+          ax: it.ax, ay: it.ay, az: it.az,
+          minB: it.minB, roofB: it.roofB, roleB: it.roleB,
+          cr: it.cr, cg: it.cg, cb: it.cb,
+        });
+        g.dispose();
+      }
+      buckets.push({ mi, defaultRoleB, primBuf, primLen: q.len, vTotal, iTotal, geoItems });
+      q.data = null; q.len = 0;
+      bld.geoQueues[mi] = []; bld.geoVCount[mi] = 0; bld.geoICount[mi] = 0;
+    }
+
+    let siteBuf = null;
+    const siteLen = bld.siteLen;
+    if (siteLen > 0 && bld.siteData) {
+      const sCopy = bld.siteData.slice(0, siteLen);
+      siteBuf = sCopy.buffer;
+      transfer.push(siteBuf);
+      totalBytes += siteBuf.byteLength;
+    }
+    bld.siteData = null; bld.siteLen = 0;
+
+    const brandData = bld.brandLen > 0 && bld.brandData ? bld.brandData.slice(0, bld.brandLen) : null;
+    const brandLen = bld.brandLen;
+    bld.brandData = null; bld.brandLen = 0;
+
+    const epoch = this._lastEpoch;
+    const meta = { cell, epoch, brandData, brandLen };
+    this._workerInFlight.set(cell.key, meta);
+
+    const camX = this.ctx.CAM?.cur?.x ?? 0, camZ = this.ctx.CAM?.cur?.z ?? 0;
+    const prio = Math.hypot(cell.cx - camX, cell.cz - camZ);
+    this._packPool.submit(
+      { op: 'packCell', buckets, siteBuf, siteLen, isMacro: false },
+      {
+        transfer,
+        priority: prio,
+        bytes: totalBytes,
+        tag: `place:${cell.key}`,
+        epoch,
+        onDone: (res, err) => {
+          this._workerInFlight.delete(cell.key);
+          if (err || !res?.ok) return;
+          if (meta.epoch !== this._lastEpoch) {
+            this.staleDroppedCount++;
+            return;
+          }
+          this._readyQueue.push({ cell, res, brandData: meta.brandData, brandLen: meta.brandLen, epoch: meta.epoch });
+          if (this.ctx.state) this.ctx.state.needRender = true;
+        },
+      }
+    );
+  }
+
+  _activateWorkerCell(item, camX, camZ) {
+    const { cell, res, brandData, brandLen } = item;
+    if (this.active.has(cell.key)) return false;
+    const d = Math.hypot(cell.cx - camX, cell.cz - camZ);
+    while (this.active.size >= this.maxCells) {
+      if (!this._evictOne(camX, camZ, d)) {
+        this.staleDroppedCount++;
+        return false;
+      }
+    }
+    const scopeName = `placeCell:${cell.key}`;
+    const resScope = this.ctx.resources?.createScope?.(scopeName) || null;
+    const grp = new THREE.Group();
+    grp.name = scopeName;
+    grp.matrixAutoUpdate = false;
+    grp.updateMatrix();
+    let tris = 0, drawCalls = 0, estBytes = 0;
+
+    for (let i = 0; i < res.matResults.length; i++) {
+      const m = res.matResults[i];
+      const mk = MAT_KEYS[m.mi];
+      if (!this.mats[mk]) continue;
+      const pA = new THREE.BufferAttribute(new Float32Array(m.posBuf), 3);
+      const nA = new THREE.BufferAttribute(new Int8Array(m.nrmBuf), 3, true);
+      const cA = new THREE.BufferAttribute(new Uint8Array(m.colBuf), 3, true);
+      const oA = new THREE.BufferAttribute(new Int16Array(m.origBuf), 3, false);
+      const fA = new THREE.BufferAttribute(new Uint8Array(m.fadeBuf), 2, true);
+      const rA = new THREE.BufferAttribute(new Uint8Array(m.roleBuf), 1, true);
+      const iA = new THREE.BufferAttribute(m.idx32 ? new Uint32Array(m.idxBuf) : new Uint16Array(m.idxBuf), 1);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', pA);
+      geo.setAttribute('normal', nA);
+      geo.setAttribute('color', cA);
+      geo.setAttribute('aOrigin', oA);
+      geo.setAttribute('aModFade', fA);
+      geo.setAttribute('aMatRole', rA);
+      geo.setIndex(iA);
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(m.sphere[0], m.sphere[1], m.sphere[2]), m.sphere[3]);
+      for (const attr of [pA, nA, cA, oA, fA, rA, iA]) {
+        attr._cpuDropBound = true;
+        attr.onUpload(dropCpuOnUpload);
+      }
+      const mesh = new THREE.Mesh(geo, this.mats[mk]);
+      mesh.castShadow = (mk === 'conc' || mk === 'metal');
+      mesh.receiveShadow = true;
+      mesh.layers.set(1);
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      resScope?.trackGeometry?.(geo);
+      grp.add(mesh);
+      tris += m.tris; drawCalls++;
+      estBytes += m.posBuf.byteLength + m.nrmBuf.byteLength + m.colBuf.byteLength + m.origBuf.byteLength + m.fadeBuf.byteLength + m.roleBuf.byteLength + m.idxBuf.byteLength;
+    }
+
+    if (res.siteRes && this.mats.siteSurf) {
+      const s = res.siteRes;
+      const pA = new THREE.BufferAttribute(new Float32Array(s.posBuf), 3);
+      const nA = new THREE.BufferAttribute(new Int8Array(s.nrmBuf), 3, true);
+      const uA = new THREE.BufferAttribute(new Float32Array(s.uvBuf), 2);
+      const eA = new THREE.BufferAttribute(new Float32Array(s.edgeBuf), 2);
+      const cA = new THREE.BufferAttribute(new Uint8Array(s.colBuf), 3, true);
+      const tA = new THREE.BufferAttribute(new Float32Array(s.tileBuf), 2);
+      const rA = new THREE.BufferAttribute(new Uint8Array(s.roleBuf), 1, true);
+      const iA = new THREE.BufferAttribute(s.idx32 ? new Uint32Array(s.idxBuf) : new Uint16Array(s.idxBuf), 1);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', pA);
+      geo.setAttribute('normal', nA);
+      geo.setAttribute('uv', uA);
+      geo.setAttribute('aEdge', eA);
+      geo.setAttribute('color', cA);
+      geo.setAttribute('aTile', tA);
+      geo.setAttribute('aMatRole', rA);
+      geo.setIndex(iA);
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(s.sphere[0], s.sphere[1], s.sphere[2]), s.sphere[3]);
+      for (const attr of [pA, nA, uA, eA, cA, tA, rA, iA]) {
+        attr._cpuDropBound = true;
+        attr.onUpload(dropCpuOnUpload);
+      }
+      const mesh = new THREE.Mesh(geo, this.mats.siteSurf);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.layers.set(1);
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      resScope?.trackGeometry?.(geo);
+      grp.add(mesh);
+      tris += s.tris; drawCalls++;
+      estBytes += s.posBuf.byteLength + s.nrmBuf.byteLength + s.uvBuf.byteLength + s.colBuf.byteLength + s.tileBuf.byteLength + s.idxBuf.byteLength;
+    }
+
+    if (brandData && brandLen > 0 && this.brandCfg?.mat) {
+      const tmpBld = new CellGeometryBuilder(this.pre);
+      tmpBld.brandData = brandData;
+      tmpBld.brandLen = brandLen;
+      const rb = tmpBld.bakeBrandSignsStep(grp, this.brandCfg, resScope, { receiveShadow: true, layer: 1, dropCpu: true });
+      tris += rb.tris; drawCalls += rb.drawCalls; estBytes += rb.estBytes;
+    }
+
+    // If attaching inside the active viewport, start a smooth 0.30s easeOutCubic vertical rise (zero abrupt pop-in!);
+    // if prefetched off-screen, mount cleanly at full 1.0 scale!
+    const inImmediateView = d < Math.max(260, (this.ctx.U?.uCullR?.value || 720) * 0.62);
+    if (inImmediateView) {
+      grp.scale.set(1, 0.02, 1);
+      grp.updateMatrix();
+    }
+    this.root.add(grp);
+    this.active.set(cell.key, {
+      cx: cell.cx, cz: cell.cz, group: grp, scopeName,
+      tris, drawCalls, estBytes, lastUsed: this.frameStamp,
+      riseT: inImmediateView ? 0.0 : 1.0,
+    });
+    this.builtCount++;
+    this.workerBuiltCount++;
+    return true;
+  }
+
   /** Called every frame from frame-loop.js tick() */
   update(camX, camZ, ppmNow, inCel, cullR = 720) {
     this.frameStamp++;
@@ -770,28 +1033,58 @@ export class PlaceStreamer {
     if (!show) return;
 
     const cs = this.cellSize;
-    const loadR = Math.min(Math.max(260, cullR * 0.56), 420);
+    const loadR = Math.min(Math.max(260, cullR * 0.56), 440);
     const visR = Math.max(loadR + cs * 0.75, cullR * 1.05);
 
-    // 1) Update visibility & LRU stamp of active cells
+    const kin = this.ctx.worldStreamer?.getKinematics?.() || null;
+    if (kin && kin.epoch !== this._lastEpoch) {
+      this._lastEpoch = kin.epoch;
+      if (this._packPool) {
+        this.staleDroppedCount += this._packPool.cancelWhere(item => item.epoch !== this._lastEpoch);
+      }
+      this._readyQueue.length = 0;
+    }
+
+    // 0) Frame-budgeted activation of at most ONE completed off-thread worker cell per frame (< 0.3ms!)
+    if (this._readyQueue.length > 0) {
+      const _tAct = performance.now();
+      const ready = this._readyQueue.shift();
+      if (ready && Math.hypot(ready.cell.cx - camX, ready.cell.cz - camZ) <= loadR * 1.65) {
+        this._activateWorkerCell(ready, camX, camZ);
+      } else {
+        this.staleDroppedCount++;
+      }
+      this.lastBuildMs = +(performance.now() - _tAct).toFixed(2);
+    }
+
+    // 1) Update visibility, LRU stamp, and smooth easeOutCubic reveal of active cells
     for (const rec of this.active.values()) {
       const d = Math.hypot(rec.cx - camX, rec.cz - camZ);
       const vis = d < visR;
       rec.group.visible = vis;
       if (vis) rec.lastUsed = this.frameStamp;
+      if (rec.riseT !== undefined && rec.riseT < 1.0) {
+        rec.riseT = Math.min(1.0, rec.riseT + 0.055);
+        const inv = 1.0 - rec.riseT;
+        const sy = 0.02 + 0.98 * (1.0 - inv * inv * inv);
+        rec.group.scale.set(1, sy, 1);
+        rec.group.updateMatrix();
+      }
     }
 
-    // Defer heavy cell bakes during rapid active pointer-drag sweeps or high-speed pan glide so panning stays silky-smooth
+    // Only pause main-thread emission during extreme pointer-drag spikes; off-thread worker baking keeps prefetching!
     const _ptrsBusy = !!(this.ctx.ptrs && this.ctx.ptrs.size > 0);
     const _camSpd = this.ctx.CAM ? Math.hypot(this.ctx.CAM.vel.x, this.ctx.CAM.vel.z) : 0;
-    if ((_ptrsBusy && _camSpd > 18) || _camSpd > 45) return;
+    if (_ptrsBusy && _camSpd > 38) return;
 
     // 2) Continue an in-progress incremental cell build first
-    const _streamCap = Math.min(2.4, this.ctx.state?._frameStreamBudgetMs ?? 2.4);
+    const _streamCap = Math.min(2.2, this.ctx.state?._frameStreamBudgetMs ?? 2.2);
     if (_streamCap < 0.35) return;
     if (this._inProgress) {
       const c = this._inProgress.cell;
-      if (Math.hypot(c.cx - camX, c.cz - camZ) > loadR * 1.35) {
+      const dCur = Math.hypot(c.cx - camX, c.cz - camZ);
+      const dLead = kin?.leadActive ? Math.hypot(c.cx - kin.leadX, c.cz - kin.leadZ) : dCur;
+      if (Math.min(dCur, dLead) > loadR * 1.45) {
         this._abandonInProgress();
       } else {
         const _tPs = performance.now();
@@ -803,25 +1096,35 @@ export class PlaceStreamer {
       }
     }
 
-    // 3) Pick nearest missing cell inside loadR
-    const gx0 = Math.floor((camX - loadR) / cs), gx1 = Math.floor((camX + loadR) / cs);
-    const gz0 = Math.floor((camZ - loadR) / cs), gz1 = Math.floor((camZ + loadR) / cs);
+    // Avoid over-queuing worker pool
+    if (this._workerInFlight.size >= (this._packPool ? Math.max(2, this._packPool.size * 2) : 1)) return;
+
+    // 3) Predictive frustum + velocity lookahead cell selection
+    const targetX = kin?.leadActive ? (camX + kin.hx * Math.min(260, kin.speed * 0.45)) : camX;
+    const targetZ = kin?.leadActive ? (camZ + kin.hz * Math.min(260, kin.speed * 0.45)) : camZ;
+    const gx0 = Math.floor((Math.min(camX, targetX) - loadR) / cs), gx1 = Math.floor((Math.max(camX, targetX) + loadR) / cs);
+    const gz0 = Math.floor((Math.min(camZ, targetZ) - loadR) / cs), gz1 = Math.floor((Math.max(camZ, targetZ) + loadR) / cs);
     let nearest = null;
-    let bestD = loadR;
+    let bestScore = loadR;
+    let nearestCamDist = loadR;
     for (let gx = gx0; gx <= gx1; gx++) {
       for (let gz = gz0; gz <= gz1; gz++) {
         const k = gx + ',' + gz;
-        if (this.active.has(k)) continue;
+        if (this.active.has(k) || this._workerInFlight.has(k)) continue;
         const cell = this.cells.get(k);
         if (!cell) continue;
-        const d = Math.hypot(cell.cx - camX, cell.cz - camZ);
-        if (d < bestD) { bestD = d; nearest = cell; }
+        const dCam = Math.hypot(cell.cx - camX, cell.cz - camZ);
+        const dPref = kin?.leadActive ? Math.hypot(cell.cx - targetX, cell.cz - targetZ) : dCam;
+        const sc = Math.min(dCam, dPref * 1.05);
+        if (sc < bestScore && dCam < loadR * 1.35) { bestScore = sc; nearest = cell; nearestCamDist = dCam; }
       }
     }
 
     if (nearest) {
-      while (this.active.size >= this.maxCells) {
-        if (!this._evictOne(camX, camZ, bestD)) return;
+      if (!this._packPool) {
+        while (this.active.size >= this.maxCells) {
+          if (!this._evictOne(camX, camZ, nearestCamDist)) return;
+        }
       }
       const _tPs = performance.now();
       this._pumpBuild(nearest, _streamCap);
@@ -851,6 +1154,10 @@ export class PlaceStreamer {
       visTris,
       estVramMB: +(totalBytes / 1048576).toFixed(2),
       builtCount: this.builtCount,
+      workerBuiltCount: this.workerBuiltCount,
+      workerInFlight: this._workerInFlight.size,
+      readyQueue: this._readyQueue.length,
+      staleDroppedCount: this.staleDroppedCount,
       evictedCount: this.evictedCount,
       lastBuildMs: this.lastBuildMs,
     };
@@ -858,6 +1165,12 @@ export class PlaceStreamer {
 
   disposeAll() {
     this._abandonInProgress();
+    this._readyQueue.length = 0;
+    this._workerInFlight.clear();
+    if (this._packPool) {
+      this._packPool.dispose();
+      this._packPool = null;
+    }
     for (const rec of this.active.values()) {
       this.root.remove(rec.group);
       this.ctx.resources?.disposeScope?.(rec.scopeName);

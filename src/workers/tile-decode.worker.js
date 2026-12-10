@@ -1,27 +1,26 @@
 import { decodeJKBK } from '../core/jkbk-format.js';
-
-async function fetchGunzipArrayBuffer(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  const buf = await res.arrayBuffer();
-  const u8 = new Uint8Array(buf);
-  const isGz = u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b;
-  if (!isGz) return buf;
-  return await new Response(
-    new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))
-  ).arrayBuffer();
-}
+import { fetchCachedArrayBuffer, gunzipArrayBuffer } from '../core/asset-cache.js';
 
 self.onmessage = async (ev) => {
-  const { reqId, url, kind } = ev.data || {};
+  const { reqId, url, kind, versionTag = '', namespace = '' } = ev.data || {};
   try {
-    const rawBuf = await fetchGunzipArrayBuffer(url);
+    const fetched = await fetchCachedArrayBuffer(url, { versionTag, namespace });
+    const tDec0 = performance.now();
+    const rawBuf = await gunzipArrayBuffer(fetched.buf);
+    const decompMs = Math.round(performance.now() - tDec0);
+    const meta = {
+      url,
+      cacheHit: fetched.cacheHit,
+      bytes: fetched.bytes,
+      fetchMs: fetched.fetchMs,
+      decompMs,
+    };
     if (kind === 'jkbk') {
       const decoded = decodeJKBK(rawBuf);
       const { transfer, entries } = decoded;
-      self.postMessage({ reqId, ok: true, kind, data: entries }, transfer);
+      self.postMessage({ reqId, ok: true, kind, data: entries, meta }, transfer);
     } else {
-      self.postMessage({ reqId, ok: true, kind: 'raw', data: rawBuf }, [rawBuf]);
+      self.postMessage({ reqId, ok: true, kind: 'raw', data: rawBuf, meta }, [rawBuf]);
     }
   } catch (err) {
     self.postMessage({ reqId, ok: false, error: err?.message || String(err) });

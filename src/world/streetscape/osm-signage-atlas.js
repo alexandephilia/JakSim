@@ -353,9 +353,10 @@ function flushCellAtlasMeshes(cellMap, mat, unitName, minZ, scene, MODS, CELL_S 
  * Emit all batched real-text OSM street plates, RPPJ directional faces, and Dishub Rambu
  * faces using 3 shared CanvasTexture MeshStandardMaterials (0 new shader keys!).
  */
-export function buildOsmSignageMeshes({ nameplates, rppjSigns, rambuSigns, scene, MODS, cellSize = 840 }) {
+export function buildOsmSignageMeshes({ nameplates, rppjSigns, rambuSigns, scene, MODS, cellSize = 840, patch = null }) {
   const stats = { nameplates: 0, rppj: 0, rambu: 0, meshes: 0 };
   if (!scene || !MODS) return stats;
+  const wrapSignMat = (m) => (typeof patch === 'function' ? patch(m, 'fenceBar', null, { tier: 'prop' }) : m);
 
   const getCell = (map, x, z) => {
     const ax = Math.floor(x / cellSize), az = Math.floor(z / cellSize);
@@ -385,7 +386,7 @@ export function buildOsmSignageMeshes({ nameplates, rppjSigns, rambuSigns, scene
     }
     const { tex, cols, rows } = buildNameplateAtlas(uniqueLabels);
     if (tex && items.length) {
-      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42, metalness: 0.10 });
+      const mat = wrapSignMat(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42, metalness: 0.10 }));
       const cells = new Map();
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
@@ -425,7 +426,7 @@ export function buildOsmSignageMeshes({ nameplates, rppjSigns, rambuSigns, scene
     }
     const { tex, cols, rows } = buildRppjAtlas(uniqueSigns);
     if (tex && items.length) {
-      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.38, metalness: 0.12 });
+      const mat = wrapSignMat(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.38, metalness: 0.12 }));
       const cells = new Map();
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
@@ -447,7 +448,7 @@ export function buildOsmSignageMeshes({ nameplates, rppjSigns, rambuSigns, scene
   if (rambuSigns && rambuSigns.length) {
     const { tex, cols, rows } = buildRambuAtlas();
     if (tex) {
-      const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.25, transparent: false, roughness: 0.38, metalness: 0.10 });
+      const mat = wrapSignMat(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.25, transparent: false, roughness: 0.38, metalness: 0.10 }));
       const cells = new Map();
       for (let i = 0; i < rambuSigns.length; i++) {
         const it = rambuSigns[i];

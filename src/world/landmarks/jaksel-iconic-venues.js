@@ -16,6 +16,8 @@ import { PLINTH_EMBED_Y, tubeBetween } from '../arch/tectonic-kernel.js';
    7) DPR/MPR SW Triple-X Parterre Garden, TVRI Production Studios & Lapangan Tembak
    ============================================================================ */
 export function initJakselIconicVenues(ctx) {
+  if (ctx._jakselIconicVenuesDone) return;
+  ctx._jakselIconicVenuesDone = true;
   const { frame, hollowParapet, polyLimasan, safeInset } = ctx.LK;
   const {
     LMK, REC, WORLD_ANCHORS, archGlassPBR, archSolidPBR, box, cyl, edges, ext,

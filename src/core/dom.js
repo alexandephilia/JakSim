@@ -91,7 +91,7 @@ export function initDom(ctx) {
       const e = el(); if (!e) return;
       e.textContent = txt; e.classList.remove('qin'); void e.offsetWidth; e.classList.add('qin');
     };
-    const iv = setInterval(() => swap(L[k++ % L.length]), 2400);
+    const iv = setInterval(() => { if (!document.hidden) swap(L[k++ % L.length]); }, 2400);
     swap(L[k++]);
     return {
       end() {
@@ -101,29 +101,35 @@ export function initDom(ctx) {
     };
   })();
 
-  const loaderSet = (t, p) => {
+  const applyLoaderDom = (t, p) => {
+    const clamped = Math.max(0, Math.min(1, Number(p) || 0));
     const ltxt = $('#ltxt'), lbar = $('#lbar'), pc = $('#lpct');
-    if (ltxt) ltxt.textContent = t;
-    if (lbar) lbar.style.width = (p * 100) + '%';
-    if (pc) pc.textContent = p >= 1 ? 'OK' : Math.round(p * 100) + '%';
-    LMAP.p = p;
-    if (LMAP.draw) LMAP.draw();
-    if (p >= 1 && !LMAP.doneAt) {
+    if (ltxt && t) ltxt.textContent = t;
+    if (lbar) lbar.style.width = (clamped * 100) + '%';
+    if (pc) pc.textContent = clamped >= 1 ? 'OK' : Math.round(clamped * 100) + '%';
+    LMAP.p = clamped;
+    if (LMAP.draw && !document.hidden) LMAP.draw();
+    if (clamped >= 1 && !LMAP.doneAt) {
       LMAP.doneAt = performance.now();
       $('#loader')?.classList.add('done');
       LQUIP.end();
     }
   };
 
+  const loaderSet = (t, p, opts) => {
+    if (opts?.direct || !ctx.loaderPipeline) {
+      applyLoaderDom(t, p);
+      return;
+    }
+    ctx.loaderPipeline.reportLegacyProgress(t, p);
+  };
+
   const tick0 = () => {
-    if (!ctx.state.stage1Active) return new Promise(r => setTimeout(r, 0));
-    return new Promise(r => requestAnimationFrame(() => {
-      const ptrBusy = !!(ctx.ptrs && ctx.ptrs.size > 0);
-      const cam = ctx.CAM;
-      const velBusy = !!(cam && (Math.hypot(cam.vel.x, cam.vel.z) > 12 || Math.abs(cam.vel.lz) > 0.08));
-      if (ptrBusy || velBusy) requestAnimationFrame(r);
-      else r();
-    }));
+    if (ctx.loaderPipeline) {
+      return ctx.loaderPipeline.yieldTask({ interactive: !!ctx.state.stage1Active });
+    }
+    if (!ctx.state.stage1Active || document.hidden) return Promise.resolve();
+    return new Promise(r => requestAnimationFrame(() => r()));
   };
 
   // Cross-platform hardware profiler (Mac M1-M4, iPhone 15/16+, iPad Pro M-series, Android flagships, WebGPU probe)
@@ -139,6 +145,6 @@ export function initDom(ctx) {
   const { T3, T4 } = CFG;
 
   Object.assign(ctx, {
-    $, CFG, GPU, LMAP, MOBILE, REDUCED, T3, T4, loaderSet, tick0, showErr,
+    $, CFG, GPU, LMAP, MOBILE, REDUCED, T3, T4, applyLoaderDom, loaderSet, tick0, showErr,
   });
 }

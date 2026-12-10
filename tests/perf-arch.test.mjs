@@ -192,7 +192,7 @@ test('createCityBuildField gates idle GPU cost to 0, ignores hidden meshes, hold
     const r = field.step(0.05, inBox(700, 700, 1300, 1300), false);
     assert.equal(r.activeInView, true);
   }
-  assert.ok(field.val[midIdx] > 0.05 && field.val[midIdx] < 0.50, `partial warm must stay below tree threshold (0.62), got ${field.val[midIdx]}`);
+  assert.equal(field.val[midIdx], 0, `partial warm must hold atomically at 0 until all cell meshes are GPU-ready (zero stiff 0.42 freeze!), got ${field.val[midIdx]}`);
 
   // 4) All visible meshes finish warming (even if an un-noted hidden mesh exists!): cell glides cleanly through 0.62..1.00 to 255, then turns activeInView OFF!
   let sawTreePhase = false;
@@ -305,7 +305,7 @@ test('Render-cycle pruning invariants: 1x tree windAt, <=900m tree tiles, dynami
 
   const ob = fs.readFileSync(new URL('../src/world/buildings/osm-buildings.js', import.meta.url), 'utf8');
   assert.ok(ob.includes('OVERVIEW_SKYLINE') && ob.includes("'bldLod2'"), 'osm-buildings.js must emit procedural Overview LOD2 Skyline');
-  assert.ok(ob.includes('aSkyMeta') && ob.includes('addPitchedRoof') && ob.includes('addPolygonHipRoof') && ob.includes('rectTier >= 0.85') && ob.includes('skyMatRaw.userData.hasArchPBR = true'), 'Option 1 bldLod2 must pack per-building aSkyMeta facade grammar, guard OBB pitched roofs with rectTier >= 0.85, use addPolygonHipRoof for L/U/T shapes, and opt out of redundant _uniArch PBR');
+  assert.ok(ob.includes('aSkyMeta') && ob.includes('addPitchedRoof') && ob.includes('addPolygonHipRoof') && ob.includes('rectTier >= 0.94') && ob.includes('skyMatRaw.userData.hasArchPBR = true'), 'Option 1 bldLod2 must pack per-building aSkyMeta facade grammar, guard OBB pitched roofs with rectTier >= 0.94, use addPolygonHipRoof for L/U/T shapes, and opt out of redundant _uniArch PBR');
   const fl = fs.readFileSync(new URL('../src/loop/frame-loop.js', import.meta.url), 'utf8');
   assert.ok(fl.includes('applyOverviewSkylineVisibility') && fl.includes('(z < 0.66) : (z < 0.60)'), 'frame-loop.js must cross-switch REAL_BLDG and OVERVIEW_SKYLINE at 0.60/0.66 hysteresis');
 

@@ -949,17 +949,26 @@ export async function initTraffic(ctx) {
       float _ignOn = step(-0.5, vBrake);
       float _brk = max(vBrake, 0.0);
       if (_ignOn > 0.5) {
-        float _vRainL = smoothstep(0.14, 0.50, rainAt(vWPos.xz));
+        float _vRainL = smoothstep(0.16, 0.52, rainAt(vWPos.xz));
         float _inTun = smoothstep(-0.35, -1.15, vWPos.y);
         float _vhh = uHour < 12.0 ? uHour + 24.0 : uHour;
         float _vhOn = 17.32 + vVehId * 0.68;
         float _vhOff = 29.88 - vVehId * 0.38;
         float _vStag = smoothstep(_vhOn, _vhOn + 0.04, _vhh) * (1.0 - smoothstep(_vhOff, _vhOff + 0.05, _vhh));
-        float _vLampOn = max(max(_vStag, _vRainL * 0.88), max(_inTun, smoothstep(0.60, 0.90, uOvercast) * 0.72));
+        /* Staggered per-vehicle ignition during storm/heavy rain: ZERO red taillight or headlight glow in bright clear daylight! */
+        float _vStormSig = max(uStormDark, max(_vRainL * 0.88, smoothstep(0.64, 0.92, uOvercast) * 0.72));
+        float _vStormOn = smoothstep(0.08 + vVehId * 0.36, 0.26 + vVehId * 0.36, _vStormSig);
+        float _vLampOn = max(max(_vStag, _inTun), _vStormOn);
         vec3 _headTint = mix(mix(vec3(1.0, 0.79, 0.50), vec3(1.0, 0.93, 0.80), smoothstep(0.05, 0.52, vVehId)), vec3(0.86, 0.94, 1.0), smoothstep(0.55, 0.92, vVehId));
-        if (vLight > 0.5 && vLight < 1.5) totalEmissiveRadiance += _headTint * (0.04 + 6.8 * _vLampOn);
-        if (vLight > 1.5 && vLight < 2.5) totalEmissiveRadiance += mix(vec3(1.0, 0.025, 0.014), vec3(1.18, 0.06, 0.02), _brk * 0.55) * (0.06 + 2.4 * _vLampOn + 7.8 * _brk);
-        if (vLight > 2.5 && vLight < 3.5) totalEmissiveRadiance += vec3(1.0, 0.55, 0.12) * (0.50 + 2.6 * _vStag) * (0.75 + 0.25 * step(0.5, fract(vWPos.x * 0.9 + vWPos.z * 0.9)));
+        if (vLight > 0.5 && vLight < 1.5) totalEmissiveRadiance += _headTint * (6.8 * _vLampOn);
+        /* Time-of-day adapted taillights: OFF in bright clear daylight (only subtle physical brake housing when hard-braking),
+           vivid red running lamps + bright stoplights at dusk, night, tunnels, and darkening storms! */
+        if (vLight > 1.5 && vLight < 2.5) {
+          float _dayBrk = smoothstep(0.28, 0.85, _brk) * 0.75;
+          float _darkTail = 2.6 * _vLampOn + 7.2 * _brk * _vLampOn;
+          totalEmissiveRadiance += mix(vec3(1.0, 0.025, 0.014), vec3(1.18, 0.06, 0.02), _brk * 0.55) * max(_dayBrk, _darkTail);
+        }
+        if (vLight > 2.5 && vLight < 3.5) totalEmissiveRadiance += vec3(1.0, 0.55, 0.12) * (0.28 + 2.6 * _vLampOn) * (0.75 + 0.25 * step(0.5, fract(vWPos.x * 0.9 + vWPos.z * 0.9)));
         if (vLight > 3.5 && vLight < 4.5) {
           float _stB = step(0.5, fract(uTime * 4.2 + vVehId * 3.7));
           totalEmissiveRadiance += vec3(0.08, 0.48, 1.0) * (_stB * (2.6 + 6.2 * _vLampOn) + 0.35);
@@ -1038,7 +1047,7 @@ export async function initTraffic(ctx) {
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8,
     uniforms: {
-      uTime: U.uTime, uNight: U.uNight, uHour: U.uHour, uWet: U.uWet, uOvercast: U.uOvercast,
+      uTime: U.uTime, uNight: U.uNight, uHour: U.uHour, uWet: U.uWet, uOvercast: U.uOvercast, uStormDark: U.uStormDark,
       uMapXf: U.uMapXf, uRainOn: U.uRainOn, uPpm: U.uPpm,
       uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn, uSmog: U.uSmog, uCamBack: U.uCamBack
     },
@@ -1125,7 +1134,7 @@ export async function initTraffic(ctx) {
            gl_Position = projectionMatrix * viewMatrix * wp;
          }`,
     fragmentShader: head
-      ? `uniform float uTime, uNight, uHour, uWet, uOvercast, uRainOn, uWeatherLUTOn, uSmog; uniform vec4 uMapXf; uniform vec3 uCamBack; uniform sampler2D uWeatherLUT;
+      ? `uniform float uTime, uNight, uHour, uWet, uOvercast, uStormDark, uRainOn, uWeatherLUTOn, uSmog; uniform vec4 uMapXf; uniform vec3 uCamBack; uniform sampler2D uWeatherLUT;
          varying vec2 vUv; varying vec3 vWPos; varying float vLayer; varying vec4 vMeta; varying float vFwdDot;
          float locRainB(vec2 xz){
            if (uRainOn < 0.01 || uWeatherLUTOn < 0.5) return uRainOn * 0.5;
@@ -1156,7 +1165,9 @@ export async function initTraffic(ctx) {
            float _bStag = smoothstep(_bhOn, _bhOn + 0.04, _bhh) * (1.0 - smoothstep(_bhOff, _bhOff + 0.05, _bhh));
            float dayRainK = (1.0 - _bStag) * smoothstep(0.12, 0.48, rLoc);
            float isEm = step(0.95, vMeta.w);
-           float duskVis = max(max(_bStag, inTun), max(isEm * 0.65, max(smoothstep(0.12, 0.45, rLoc) * 0.85, max(smoothstep(0.58, 0.90, uOvercast) * 0.65, wLoc * uOvercast * 0.40))));
+           float _bStormSig = max(uStormDark, max(smoothstep(0.14, 0.48, rLoc) * 0.88, smoothstep(0.62, 0.90, uOvercast) * 0.72));
+           float _bStormOn = smoothstep(0.08 + vMeta.x * 0.36, 0.26 + vMeta.x * 0.36, _bStormSig);
+           float duskVis = max(max(_bStag, inTun), max(isEm * 0.65, _bStormOn));
            if (duskVis < 0.005) discard;
            float isHighB = step(1.5, vMeta.y);
            float clsY = vMeta.y - isHighB * 2.0;
@@ -1242,7 +1253,7 @@ export async function initTraffic(ctx) {
              gl_FragColor = vec4(col * a, 1.0);
            }
          }`
-      : `uniform float uTime, uNight, uHour, uWet, uOvercast, uRainOn, uWeatherLUTOn; uniform vec4 uMapXf; uniform vec3 uCamBack; uniform sampler2D uWeatherLUT;
+      : `uniform float uTime, uNight, uHour, uWet, uOvercast, uStormDark, uRainOn, uWeatherLUTOn; uniform vec4 uMapXf; uniform vec3 uCamBack; uniform sampler2D uWeatherLUT;
          varying vec2 vUv; varying vec3 vWPos; varying float vLayer; varying vec4 vMeta; varying float vFwdDot;
          float locRainB(vec2 xz){
            if (uRainOn < 0.01 || uWeatherLUTOn < 0.5) return uRainOn * 0.5;
@@ -1260,9 +1271,14 @@ export async function initTraffic(ctx) {
            float _bhh = uHour < 12.0 ? uHour + 24.0 : uHour;
            float _bhOn = 17.32 + vMeta.x * 0.68, _bhOff = 29.88 - vMeta.x * 0.38;
            float _bStag = smoothstep(_bhOn, _bhOn + 0.04, _bhh) * (1.0 - smoothstep(_bhOff, _bhOff + 0.05, _bhh));
-           float dayRainK = (1.0 - _bStag) * smoothstep(0.12, 0.48, rLoc);
+           float _bStormSig = max(uStormDark, max(smoothstep(0.14, 0.48, rLoc) * 0.88, smoothstep(0.62, 0.90, uOvercast) * 0.72));
+           float _bStormOn = smoothstep(0.08 + vMeta.x * 0.36, 0.26 + vMeta.x * 0.36, _bStormSig);
+           float lampEnv = max(max(_bStag, inTun), _bStormOn);
+           float dayRainK = (1.0 - _bStag) * max(smoothstep(0.12, 0.48, rLoc), uStormDark * 0.85);
            float hasTurn = step(0.25, abs(vMeta.z));
-           float vis = max(max(_bStag, inTun), max(smoothstep(0.12, 0.45, rLoc) * 0.82, max(vBrake * 0.62, max(hasTurn * 0.55, (wLoc * 0.36 + uOvercast * 0.24) * (0.25 + 0.75 * vBrake)))));
+           /* Strictly time-of-day adapted: NO red glow or ground puddles in bright clear daylight!
+              Only turn signals or subtle dark-env/storm running+brake lights activate additive tail optics. */
+           float vis = max(lampEnv, hasTurn * 0.65);
            if (vis < 0.005) discard;
            float isMoto = 1.0 - smoothstep(0.08, 0.20, vMeta.y);
            float isBajaj = step(0.18, vMeta.y) * (1.0 - step(0.35, vMeta.y));
@@ -1285,8 +1301,9 @@ export async function initTraffic(ctx) {
              float turnMatch = (1.0 - isChmsl) * max(isHazard, step(0.25, vMeta.z * sideSgn) * (1.0 - isHazard)) * blinkEnv;
              vec3 fCol = mix(rubyCol, vec3(1.0, 0.32, 0.12), clamp(core * 0.35 * vBrake, 0.0, 0.55));
              fCol = mix(fCol, vec3(1.0, 0.46, 0.02), turnMatch * 0.90);
-             float dayTailGate = max(max(_bStag, inTun), max(vBrake * 0.85, max(turnMatch * 0.85, rLoc * 0.75)));
-             float a = (core + halo + streak) * (1.0 + turnMatch * 0.55) * dirVis * dayTailGate * (isChmsl > 0.5 ? vBrake * 0.95 : (0.68 + 0.35 * wLoc + 0.18 * uOvercast)) * inS;
+             float dayTailGate = max(lampEnv, turnMatch * 0.85);
+             float brkGain = isChmsl > 0.5 ? (vBrake * lampEnv * 0.95) : (0.68 + 0.35 * wLoc + 0.18 * uOvercast) * (lampEnv > 0.01 ? 1.0 : turnMatch);
+             float a = (core + halo + streak) * (1.0 + turnMatch * 0.55) * dirVis * dayTailGate * brkGain * inS;
              if (a < 0.004) discard;
              gl_FragColor = vec4(fCol * a, 1.0);
              return;
@@ -1306,8 +1323,8 @@ export async function initTraffic(ctx) {
              ? exp(-0.5 * (sv * invS) * (sv * invS)) * dec * 1.15
              : (exp(-0.5 * ((sv + sep) * invS) * ((sv + sep) * invS)) + exp(-0.5 * ((sv - sep) * invS) * ((sv - sep) * invS))) * dec;
            float wetStreak = exp(-0.5 * (sv * sv) / 0.16) * pow(max(1.0 - u, 0.0), mix(2.4, 1.15, wLoc)) * (0.14 + 0.78 * wLoc);
-           float brakeBoost = 1.0 + vBrake * (1.75 + 0.95 * wLoc);
-           float gVis = max(max(_bStag, inTun), max(rLoc * 0.80, vBrake * (0.28 + 0.45 * wLoc)));
+           float brakeBoost = 1.0 + vBrake * (1.85 + 0.95 * wLoc);
+           float gVis = lampEnv;
            float baseA = (pool / (1.0 + pool * 0.40) * 0.88 + wetStreak * 0.52) * env * brakeBoost * gVis * mix(1.0, 1.45, dayRainK) * (0.48 + 0.44 * wLoc + 0.12 * uOvercast) * inS;
            /* Live amber turn-signal or 4-way hazard ground bounce on rear corners */
            float turnK = 0.0;
@@ -3266,7 +3283,7 @@ export async function initTraffic(ctx) {
     /* 4) SNAPSHOT VISIBLE VEHICLES INTO 60/120Hz RENDER INTERPOLATION POOL (prev -> curr SoA TypedArrays!) */
     const writeReal = U.uCel.value <= 0.35;
     const duskCascadeOn = ENV.hour >= 17.25 || ENV.hour <= 6.10;
-    const headEnvOn = duskCascadeOn || U.uNight.value > 0.02 || (ENV.anyRain || 0) > 0.18 || U.uOvercast.value > 0.55 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25);
+    const headEnvOn = duskCascadeOn || U.uNight.value > 0.02 || (U.uStormDark?.value || 0) > 0.04 || (ENV.anyRain || 0) > 0.18 || U.uOvercast.value > 0.55 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25);
     /* Beams stay enabled in daytime too so brake lights, CHMSL, turn/hazard signals, emergency strobes & underpass headlights work 24/7! */
     const beamsOn = writeReal;
     const trailsOn = U.uCel.value > 0.02;

@@ -273,8 +273,13 @@ export async function initStreetFurniture(ctx) {
     const activeInput = !!(ctx.ptrs && ctx.ptrs.size > 0) || !!(cam && (Math.hypot(cam.vel.x, cam.vel.z) > 12 || Math.abs(cam.vel.lz) > 0.08));
     const budget = activeInput ? 12 : 28;
     if (performance.now() - _yt0 > budget) {
-      if (activeInput || ((++_yCnt & 3) === 0)) await tick0();
-      else await new Promise(r => setTimeout(r, 0));
+      if (ctx.loaderPipeline) {
+        await ctx.loaderPipeline.yieldTask({ interactive: activeInput });
+      } else if (activeInput || ((++_yCnt & 3) === 0)) {
+        await tick0();
+      } else {
+        await new Promise(r => setTimeout(r, 0));
+      }
       _yt0 = performance.now();
     }
   };
@@ -2882,6 +2887,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     scene,
     MODS,
     cellSize: CELL_S,
+    patch: ctx.patch,
   });
   window.__PKL_SPOTS = PKL_SPOTS_LOC;
   window.__roadDrop = nRoadDrop;

@@ -14,6 +14,7 @@ import { initSudirmanMidCorridor } from './sudirman-mid-corridor.js';
 import { initSudirmanBenhilPrecinct } from './sudirman-benhil-precinct.js';
 import { initSemanggiQuadrant } from './semanggi-quadrant.js';
 import { initJakartaNotableMalls } from './jakarta-notable-malls.js';
+import { initJakselIconicVenues } from './jaksel-iconic-venues.js';
 import { initJakselEnvDetails } from '../streetscape/jaksel-env-details.js';
 
 export function getSouthLandmarkTasks(ctx) {
@@ -31,6 +32,7 @@ export function getSouthLandmarkTasks(ctx) {
     ['gbkPrecinctDetail', () => initGbkPrecinctDetail(ctx)],
     ['gbkRoadCorridorEngine', () => initGbkRoadCorridorEngine(ctx)],
     ['dprSenayanPalmerahBlocks', () => initDprSenayanPalmerahBlocks(ctx)],
+    ['jakselIconicVenues', () => initJakselIconicVenues(ctx)],
     ['scbdSemanggi', () => initScbdSemanggi(ctx)],
     ['scbdOuterDistrict', () => initScbdOuterDistrict(ctx)],
     ['blokmCswMbloc', () => initBlokmCswMbloc(ctx)],

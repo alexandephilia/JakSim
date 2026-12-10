@@ -222,7 +222,7 @@ export class ParcelStore {
   }
 }
 
-export async function loadParcelAssets(baseUrl = './') {
+export async function loadParcelAssets(baseUrl = './', pool = null, opts = {}) {
   const base = baseUrl.replace(/\/?$/, '/');
   try {
     const metaRes = await fetch(`${base}compiled/parcels-meta.json`);
@@ -230,9 +230,11 @@ export async function loadParcelAssets(baseUrl = './') {
     const meta = await metaRes.json();
     if (!meta || meta.version !== PARCEL_VERSION || !meta.parcels || !meta.siteTrim) return null;
 
+    const versionTag = String(meta.generatedAt || meta.osmTimestamp || meta.version || PARCEL_VERSION);
+    const decodeRaw = (url) => pool ? pool.decode(url, 'raw', versionTag, 'parcels') : fetchGunzip(url);
     const [pBuf, tBuf] = await Promise.all([
-      fetchGunzip(`${base}compiled/parcels.bin.gz`),
-      fetchGunzip(`${base}compiled/site-trim.bin.gz`),
+      decodeRaw(`${base}compiled/parcels.bin.gz`),
+      decodeRaw(`${base}compiled/site-trim.bin.gz`),
     ]);
 
     const store = new ParcelStore(pBuf, meta.parcels.count, meta.parcels.stride || PARCEL_STRIDE);

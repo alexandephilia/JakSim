@@ -1,15 +1,22 @@
 import * as THREE from 'three';
 import { applyMonasParkPlan } from '../world/landmarks/monas-park-plan.js';
+import { fetchCachedArrayBuffer } from '../core/asset-cache.js';
 
-async function fetchOsmOffThread(url, skipWorkerClone = false) {
+async function fetchOsmOffThread(url, skipWorkerClone = false, onMetric = null) {
   if (!skipWorkerClone && typeof Worker !== 'undefined') {
     try {
       const worker = new Worker(new URL('../workers/osm.worker.js', import.meta.url), { type: 'module' });
       return await new Promise((resolve, reject) => {
         worker.onmessage = (ev) => {
           worker.terminate();
-          if (ev.data?.ok) resolve(ev.data.data);
-          else reject(new Error(ev.data?.error || 'osm-worker failed'));
+          if (ev.data?.ok) {
+            if (onMetric && ev.data.metrics) {
+              try { onMetric(url, ev.data.metrics); } catch (_) {}
+            }
+            resolve(ev.data.data);
+          } else {
+            reject(new Error(ev.data?.error || 'osm-worker failed'));
+          }
         };
         worker.onerror = (err) => {
           worker.terminate();
@@ -25,19 +32,31 @@ async function fetchOsmOffThread(url, skipWorkerClone = false) {
       // Fall back cleanly to main-thread fetch + DecompressionStream
     }
   }
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status} loading OSM dataset`);
-  let buf = await res.arrayBuffer();
+  const fetched = await fetchCachedArrayBuffer(url);
+  const tDec0 = performance.now();
+  let buf = fetched.buf;
   const u8 = new Uint8Array(buf);
   const isGz = u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b;
+  let parsed;
   if (!isGz) {
-    const parsed = JSON.parse(new TextDecoder().decode(u8));
+    parsed = JSON.parse(new TextDecoder().decode(u8));
     buf = null;
-    return parsed;
+  } else {
+    const text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    buf = null;
+    parsed = JSON.parse(text);
   }
-  const text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  buf = null;
-  return JSON.parse(text);
+  if (onMetric) {
+    try {
+      onMetric(url, {
+        cacheHit: fetched.cacheHit,
+        bytes: fetched.bytes,
+        fetchMs: fetched.fetchMs,
+        decompMs: Math.round(performance.now() - tDec0),
+      });
+    } catch (_) {}
+  }
+  return parsed;
 }
 
 function ptSegDist(px, pz, ax, az, bx, bz) {
@@ -230,10 +249,11 @@ export async function initOsmData(ctx) {
 
   const dataUrl = new URL('/data/jakpus.json.gz', window.location.href).href;
   const gapfillUrl = new URL('/data/overture-gapfill.json.gz', window.location.href).href;
+  const recordAsset = (url, m) => ctx.loaderPipeline?.recordAsset?.(url, m);
   // On mobileLite, decode directly on main thread to avoid 2x structured-clone RAM spike (~380 MB -> ~190 MB)!
   const [rawMain, gapfillData] = await Promise.all([
-    fetchOsmOffThread(dataUrl, !!CFG.mobileLite),
-    fetchOsmOffThread(gapfillUrl, !!CFG.mobileLite).catch(() => null),
+    fetchOsmOffThread(dataUrl, !!CFG.mobileLite, recordAsset),
+    fetchOsmOffThread(gapfillUrl, !!CFG.mobileLite, recordAsset).catch(() => null),
   ]);
   let RAW = rawMain;
   const META = RAW[0];
@@ -326,16 +346,18 @@ export async function initOsmData(ctx) {
       };
       // RIPPLE kinetik: gelombang cahaya memancar dari tengah, jalan menyala + bergeser tipis mengikuti gelombang (ekor panjang di belakang muka gelombang). Digambar di WORKER.
       const WSRC = `
-let cv,g,dpr=1,W=0,H=0,C=[],on=1;
+let cv,g,dpr=1,W=0,H=0,C=[],on=1,paused=0;
 const LW=[2.4,2,1.6,1.3,1.1],AL=[1,.92,.85,.78,.7],NB=6,SIG=16,TAIL=70,AMP=3.2,SPD=230;
 onmessage=e=>{const m=e.data;
- if(m.t==='init'){cv=m.c;g=cv.getContext('2d');loop();}
+ if(m.t==='init'){cv=m.c;g=cv.getContext('2d');if(m.paused)paused=1;else loop();}
  else if(m.t==='size'){dpr=m.dpr;W=m.w;H=m.h;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);C=[];}
  else if(m.t==='roads'){let n=0;for(const o of m.a)n+=o.s.length/2-1;const P=new Float32Array(n*4),K=new Uint8Array(n);let q=0;
   for(const o of m.a){const s=o.s;for(let i=2;i<s.length;i+=2){P[q*4]=s[i-2];P[q*4+1]=s[i-1];P[q*4+2]=s[i];P[q*4+3]=s[i+1];K[q]=o.k;q++;}}C.push({P,K,n});}
- else if(m.t==='stop'){on=0;self.close();}
+ else if(m.t==='pause'){paused=1;}
+ else if(m.t==='resume'){if(paused&&on){paused=0;loop();}}
+ else if(m.t==='stop'){on=0;paused=1;self.close();}
 };
-function loop(){if(!on)return;const t=performance.now()/1000;
+function loop(){if(!on||paused)return;const t=performance.now()/1000;
  if(W){g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);g.lineCap='round';
   const cx=W/2,cy=H/2,mr=Math.hypot(cx,cy)+120,per=mr+TAIL*2,F=[0,1,2].map(j=>(t*SPD+j*per/3)%per);
   const Q=[];for(let k=0;k<5;k++){const r=[];for(let l=0;l<NB;l++)r.push(new Path2D());Q.push(r);}
@@ -359,11 +381,11 @@ function loop(){if(!on)return;const t=performance.now()/1000;
             URL.revokeObjectURL(blobUrl);
           }
           const oc2 = sw.transferControlToOffscreen();
-          wk.postMessage({ t: 'init', c: oc2 }, [oc2]);
+          wk.postMessage({ t: 'init', c: oc2, paused: !!document.hidden }, [oc2]);
         } catch (e) { sw?.remove(); sw = wk = null; }
       }
       const sweep = now => {
-        if (!wk || now - swAt < 100) return; swAt = now;
+        if (!wk || document.hidden || now - swAt < 100) return; swAt = now;
         const n = Math.min(done, L.length), key = W + 'x' + H;
         if (key !== swKey || n < swDone) { swKey = key; swDone = 0; wk.postMessage({ t: 'size', w: W, h: H, dpr }); }
         if (n > swDone) {
@@ -374,27 +396,39 @@ function loop(){if(!on)return;const t=performance.now()/1000;
       };
       let _lmapRaf = 0;
       const loop = () => {
-        if (!document.getElementById('lmap')) { _lmapRaf = 0; return; }
+        _lmapRaf = 0;
+        if (document.hidden || !document.getElementById('lmap')) return;
         const tgt = LMAP.p;
-        if (LMAP.d < tgt) { LMAP.d = Math.min(tgt, LMAP.d + Math.max(0.004, (tgt - LMAP.d) * 0.12)); draw(); }
-        else if (tgt < 1 && LMAP.d < Math.min(0.97, tgt + 0.1)) { LMAP.d += 0.0006; draw(); } // creep: jalan tetap tergambar walau load lagi stall
+        if (LMAP.d < tgt) { LMAP.d = Math.min(tgt, LMAP.d + Math.max(0.004, (tgt - LMAP.d) * 0.14)); draw(); }
         if (W) sweep(performance.now());
         _lmapRaf = requestAnimationFrame(loop);
       };
-      const onLmapResize = () => {
-        if (document.getElementById('lmap') && W) { setup(cam0 === oc ? null : cam0); draw(); }
+      const onLmapVis = () => {
+        if (document.hidden) {
+          if (_lmapRaf) { cancelAnimationFrame(_lmapRaf); _lmapRaf = 0; }
+          if (wk) wk.postMessage({ t: 'pause' });
+        } else if (document.getElementById('lmap')) {
+          if (wk) wk.postMessage({ t: 'resume' });
+          if (W) draw();
+          if (!_lmapRaf) _lmapRaf = requestAnimationFrame(loop);
+        }
       };
-      LMAP.draw = draw;
+      const onLmapResize = () => {
+        if (!document.hidden && document.getElementById('lmap') && W) { setup(cam0 === oc ? null : cam0); draw(); }
+      };
+      LMAP.draw = () => { if (!document.hidden) draw(); };
       LMAP.redraw = cam => { setup(cam); LMAP.d = 1; draw(); };
       LMAP.dispose = () => {
         if (_lmapRaf) { cancelAnimationFrame(_lmapRaf); _lmapRaf = 0; }
+        document.removeEventListener('visibilitychange', onLmapVis);
         window.removeEventListener('resize', onLmapResize);
         L.length = 0;
         cv.width = 0; cv.height = 0; if (wk) { wk.postMessage({ t: 'stop' }); wk = null; } sw?.remove();
         LMAP.draw = null; LMAP.redraw = null; LMAP.dispose = null;
       };
+      document.addEventListener('visibilitychange', onLmapVis);
       window.addEventListener('resize', onLmapResize);
-      _lmapRaf = requestAnimationFrame(loop);
+      if (!document.hidden) _lmapRaf = requestAnimationFrame(loop);
     }
   }
 

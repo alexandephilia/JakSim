@@ -536,14 +536,17 @@ function treeMat(leaf, far) {
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         /* Emissive murni hanya untuk rim bulan malam & uplight lampu jalan (NOL emissive palsu siang hari, uLampTex di-skip total di siang hari!) */
         vec3 _moonRim = vec3(0.0), _lampUp = vec3(0.0);
-        if (uNight > 0.01) {
-          float _canH  = smoothstep(1.4, 8.8, vWPos.y);
-          vec3 _Nt = normalize(vNormal);
-          vec3 _sunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-          float _ndS = max(dot(_Nt, _sunV), 0.0);
-          float _fresT = pow(1.0 - max(dot(_Nt, normalize(vViewPosition)), 0.0), 2.3);
-          _moonRim = vec3(0.24, 0.38, 0.68) * (_ndS * 0.45 + _fresT * 0.55) * _canH * uNight;
-          _lampUp = vec3(1.05, 0.74, 0.42) * texture2D(uLampTex, mapUV(vWPos)).r * 1.15 * exp(-max(vWPos.y - 1.5, 0.0) / 8.5) * uNight;
+        float _treeLampK = max(uNight, uStormDark * 0.82);
+        if (_treeLampK > 0.01) {
+          if (uNight > 0.01) {
+            float _canH  = smoothstep(1.4, 8.8, vWPos.y);
+            vec3 _Nt = normalize(vNormal);
+            vec3 _sunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+            float _ndS = max(dot(_Nt, _sunV), 0.0);
+            float _fresT = pow(1.0 - max(dot(_Nt, normalize(vViewPosition)), 0.0), 2.3);
+            _moonRim = vec3(0.24, 0.38, 0.68) * (_ndS * 0.45 + _fresT * 0.55) * _canH * uNight;
+          }
+          _lampUp = vec3(1.05, 0.74, 0.42) * texture2D(uLampTex, mapUV(vWPos)).r * 1.15 * exp(-max(vWPos.y - 1.5, 0.0) / 8.5) * _treeLampK;
         }
         ${CEL_TREE_GLSL}
         totalEmissiveRadiance += diffuseColor.rgb * (uAmbCol * mix(0.04, 0.34, uCel) * (1.0 - uNight * 0.78) + _moonRim * (1.0 - uCel) + _lampUp + uNight * vec3(0.025, 0.04, 0.07));`);
@@ -3312,8 +3315,18 @@ if (!CFG.mobileLite && GPU.tier >= 1 && !/[?&]nogtex/.test(location.search)) set
     t.needsUpdate = true; return t; };
   const [A, D] = await Promise.all([ld('/assets/ground/ground_albedo.webp', true), ld('/assets/ground/ground_data.webp', false)]);
   U.uGndA.value = A; U.uGndD.value = D; window.__gndTex = { A, D };
-  /* [ANTI-KEDIP] masuk dengan fade 0,9 s, bukan lompat 0->1 dalam satu frame (bila termuat setelah maket terlihat) */
-  const g0 = performance.now(), gr = () => { const k = Math.min(1, (performance.now() - g0) / 900); U.uGndOn.value = Math.max(0.0011, k * k * (3 - 2 * k)); if (k < 1) requestAnimationFrame(gr); }; gr();
+  /* [ANTI-KEDIP] masuk dengan fade 0,9 s saat foreground; bila termuat saat tab hidden, langsung siap di 1.0 tanpa bergantung rAF */
+  if (document.hidden) {
+    U.uGndOn.value = 1;
+  } else {
+    const g0 = performance.now(), gr = () => {
+      if (document.hidden) { U.uGndOn.value = 1; return; }
+      const k = Math.min(1, (performance.now() - g0) / 900);
+      U.uGndOn.value = Math.max(0.0011, k * k * (3 - 2 * k));
+      if (k < 1) requestAnimationFrame(gr);
+    };
+    gr();
+  }
 } catch (e) { console.warn('[GROUND v2] tekstur tanah gagal dimuat, tetap prosedural', e); } }, 1500);
 if (!U.uEnvSdfTex.value || U.uEnvSdfTex.value._isPlaceholder) {
   const G_FB = 6, EW = Math.ceil(SW / G_FB), EH = Math.ceil(SD / G_FB), sxF = EW / SW, szF = EH / SD;
@@ -4036,8 +4049,9 @@ const lampConeMat = new THREE.ShaderMaterial({
       float tOn = baseOn + ch * 0.24;
       float tOff = mix(29.88, 29.55, clamp(roadTier, 0.0, 1.0)) - ch * 0.20;
       float duskOn = smoothstep(tOn, tOn + 0.065, hh) * (1.0 - smoothstep(tOff, tOff + 0.075, hh));
-      float stormOn = smoothstep(0.58, 0.90, uOvercast) * 0.85;
-      return vec2(max(duskOn, stormOn), max(smoothstep(tOn, tOn + 0.14, hh), stormOn));
+      float stormSig = max(uStormDark, smoothstep(0.62, 0.92, uOvercast) * 0.78);
+      float stormOn = smoothstep(0.16 + ch * 0.34, 0.38 + ch * 0.34, stormSig) * 0.92;
+      return vec2(max(duskOn, stormOn), max(smoothstep(tOn, tOn + 0.14, hh), smoothstep(0.24 + ch * 0.30, 0.52 + ch * 0.30, stormSig)));
     }
     void main() {
       if (uCel > 0.5 || uZoom < 0.85) discard;

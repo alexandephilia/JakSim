@@ -40,9 +40,9 @@ test('banteng-wave1 archSolidPBR/archGlassPBR shaders stay synced with toolkit w
   const gBody = bw.slice(gStart, sStart);
   const sBody = bw.slice(sStart, sEnd);
   assert.match(gBody, /sampleWeatherLUT\(vWPos\.xz\)/);
-  assert.match(gBody, /if\s*\(uGlassP\.w > 0\.01 && \(uNight > 0\.01 \|\| _paneFade > 0\.02\)\)/);
+  assert.match(gBody, /if\s*\(uGlassP\.w > 0\.01 && \(uNight > 0\.01 \|\| uStormDark > 0\.05 \|\| _paneFade > 0\.02\)\)/);
   assert.match(sBody, /sampleWeatherLUT\(vWPos\.xz\)/);
-  assert.match(sBody, /if\s*\(uNight > 0\.01 && uArchP\.w > 0\.01\)/);
+  assert.match(sBody, /if\s*\(max\(uNight, uStormDark\) > 0\.01 && uArchP\.w > 0\.01\)/);
   assert.doesNotMatch(sBody, /const w1Champ = archSolidPBR\([^\n]*\.\.\.w1PO/, 'w1Champ must not carry legacy w1PO');
 });
 

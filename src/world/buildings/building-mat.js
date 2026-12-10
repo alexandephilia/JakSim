@@ -75,6 +75,7 @@ function buildingMat() {
       float fwYb = fwUv.y;
       float ribAA = 1.0 - smoothstep(0.030, 0.100, fwW);
       float seamAA = 1.0 - smoothstep(0.045, 0.140, fwW);
+      float roofNoiseAA = 1.0 - smoothstep(0.22, 0.65, fwW);
       float closeK = smoothstep(1.8, 7.5, uZoom); /* detail mikro PBR menguat mulus saat zoom dekat */
       bool isPartyWall = vFloor > 50.0;
       float effFloor = isPartyWall ? (vFloor - 100.0) : vFloor;
@@ -171,7 +172,7 @@ function buildingMat() {
               : mix(vec3(0.31, 0.28, 0.26), vec3(0.38, 0.33, 0.29), hash11(seed * 6.7));
             oldTile = mix(oldTile, vec3(0.30, 0.30, 0.25), moss * 0.52);
             float rows = 0.80 + 0.20 * tp.b;
-            bCol = srgb(oldTile) * rows * (0.82 + 0.28 * vnoise(vWPos.xz * 0.72));
+            bCol = srgb(oldTile) * rows * mix(0.96, 0.82 + 0.28 * vnoise(vWPos.xz * 0.72), roofNoiseAA);
             bumpH = tp.r * 0.8 + tp2.g * 0.32 * closeK; pbrAO = mix(0.88, tp.b, 0.85); pbrR = mix(tp.a, 0.94, moss * 0.55);
           }
         } else if (vInfo.y > 6.05 && vInfo.y <= 6.29) {
@@ -184,16 +185,16 @@ function buildingMat() {
               ? mix(vec3(0.42, 0.45, 0.49), vec3(0.55, 0.57, 0.60), hash11(seed * 5.9))
               : mix(vec3(0.28, 0.20, 0.16), vec3(0.41, 0.28, 0.20), hash11(seed * 5.9));
           float rows = isFlatDark || isSlate ? (0.88 + 0.12 * tp.b) : (0.83 + 0.17 * tp.b);
-          bCol = srgb(mTile) * rows * (0.88 + 0.20 * vnoise(vWPos.xz * 0.55));
+          bCol = srgb(mTile) * rows * mix(0.98, 0.88 + 0.20 * vnoise(vWPos.xz * 0.55), roofNoiseAA);
           bumpH = (isFlatDark || isSlate ? tp.r * 0.48 : tp.r * 0.72) + tp2.g * 0.26 * closeK;
           pbrAO = mix(0.92, tp.b, isFlatDark || isSlate ? 0.65 : 0.82);
           pbrR = isFlatDark ? mix(0.62, 0.78, tp.a) : isSlate ? mix(0.60, 0.76, tp.a) : mix(0.36, 0.54, tp.a);
         } else {
           float rows = 0.84 + 0.16 * tp.b;
-          bCol = srgb(tile) * rows * (0.86 + 0.24 * vnoise(vWPos.xz * 0.65));
+          bCol = srgb(tile) * rows * mix(0.98, 0.86 + 0.24 * vnoise(vWPos.xz * 0.65), roofNoiseAA);
           bumpH = tp.r * 0.75 + tp2.g * 0.28 * closeK; pbrAO = mix(0.92, tp.b, 0.85); pbrR = tp.a;
         }
-        if (isZincR > 0.5) bCol = srgb(tile) * (0.9 + 0.18 * vnoise(vWPos.xz * 0.8));
+        if (isZincR > 0.5) bCol = srgb(tile) * mix(0.99, 0.9 + 0.18 * vnoise(vWPos.xz * 0.8), roofNoiseAA);
       } else if (isRoof < 0.5 && marbleS) { // sambungan panel marmer + urat batu halus
         vec2 jg = vec2(vUvW.x / 2.2, vUvW.y / 1.6); vec2 jf = abs(fract(jg) - 0.5); float jw = fwUv.y / 1.6 + fwUv.x / 2.2;
         vec4 wp = texture2D(uWallPBR, vUvW * 0.22);
@@ -214,7 +215,7 @@ function buildingMat() {
         vec2 rF = abs(fract(rGrid) - 0.5);
         float rFw = max(fwW / 4.2, 1e-4);
         float rSeam = max(smoothstep(0.47 - rFw * 1.4, 0.5, rF.x), smoothstep(0.47 - rFw * 1.4, 0.5, rF.y)) * (1.0 - smoothstep(0.16, 0.42, rFw));
-        float rTileV = 0.94 + 0.10 * hash12(floor(rGrid) + seed * 1.7);
+        float rTileV = mix(0.99, 0.94 + 0.10 * hash12(floor(rGrid) + seed * 1.7), roofNoiseAA);
         float rt = hash11(seed*8.1);
         vec3 rc = rt < 0.45 ? mix(vec3(0.31,0.32,0.31), vec3(0.43,0.42,0.40), n)
                 : rt < 0.72 ? mix(vec3(0.24,0.27,0.31), vec3(0.35,0.38,0.42), n)
@@ -363,13 +364,14 @@ function buildingMat() {
           interior = evalInteriorV2(r, _cellUv, cellSz, cid, seed, vInfo.w, _bKind, uHour, uNight, lod, _litRoom);
           interior *= mix(0.65 + 0.35 * glassSun, 1.0, clamp(_litRoom * 1.4, 0.0, 1.0));
         }
-        float _mDusk = max(uNight, smoothstep(17.10, 17.90, hh) * (1.0 - smoothstep(29.70, 30.15, hh)));
+        float _mStormS = smoothstep(0.10 + hash11(seed * 4.41) * 0.38, 0.34 + hash11(seed * 4.41) * 0.38, uStormDark);
+        float _mDusk = max(max(uNight, _mStormS * 0.92), smoothstep(17.10, 17.90, hh) * (1.0 - smoothstep(29.70, 30.15, hh)));
         if (_mDusk > 0.005) {
-          /* NYQUIST-SAFE ANTI-FLICKER MACRO NIGHT WINDOWS (synced 1:1 with typology 24h staged cascade!) */
+          /* NYQUIST-SAFE ANTI-FLICKER MACRO NIGHT & STORM WINDOWS (synced 1:1 with typology 24h staged cascade!) */
           float _mOn = _bKind > 1.5 && _bKind < 2.5 ? 17.15 : (_bKind < 0.5 ? 17.65 : 17.80);
           float _mOff = _bKind > 1.5 && _bKind < 2.5 ? 22.3 : (_bKind < 0.5 ? 21.8 : 23.4);
           float _mSubuh = _bKind > 2.5 ? smoothstep(28.35, 28.85, hh) * (1.0 - smoothstep(29.55, 29.85, hh)) * 0.55 : 0.0;
-          float frac = max(smoothstep(_mOn, _mOn + 1.15, hh) * (1.0 - 0.72 * smoothstep(_mOff, _mOff + 3.2, hh)), _mSubuh);
+          float frac = max(max(smoothstep(_mOn, _mOn + 1.15, hh) * (1.0 - 0.72 * smoothstep(_mOff, _mOff + 3.2, hh)), _mSubuh), _mStormS * 0.86);
           vec2 mStep = vec2(max(cellSz.x * 2.4, 6.0), max(effFloor * 1.5, 4.8));
           vec2 mCoord = vec2(vUvW.x, vUvW.y) / mStep;
           vec2 mFw = max(fwUv / mStep, vec2(1e-4));
@@ -382,7 +384,10 @@ function buildingMat() {
           float nyqAll = max(nyqX, nyqY);
           float mRnd = hash12(mCid * 3.71 + seed * 11.3);
           float fRnd = hash11(mCid.y * 5.13 + seed * 7.9);
-          float _mStag = smoothstep(_mOn + fRnd * 0.75, _mOn + fRnd * 0.75 + 0.12, hh) * (1.0 - smoothstep(_mOff + fRnd * 3.2, _mOff + fRnd * 3.2 + 0.25, hh));
+          float _mStag = max(
+            smoothstep(_mOn + fRnd * 0.75, _mOn + fRnd * 0.75 + 0.12, hh) * (1.0 - smoothstep(_mOff + fRnd * 3.2, _mOff + fRnd * 3.2 + 0.25, hh)),
+            smoothstep(0.12 + fRnd * 0.34, 0.34 + fRnd * 0.34, uStormDark) * 0.88
+          );
           float cellLit = step(0.42, mRnd) * mix(mColBay, 0.65, nyqX) * max(_mStag, _mSubuh);
           float rowAvg = (0.28 + 0.44 * fRnd) * mix(mFloorBand, 0.55, nyqY) * frac;
           float mLit = mix(cellLit * mFloorBand, rowAvg, nyqAll);
@@ -685,16 +690,18 @@ function buildingMat() {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       /* Hukum Fresnel Transmisi: sudut tegak tembus melihat interior ruangan, sudut miring didominasi cermin langit! */
       float _ndvInt = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-      float _transInt = mix(0.45 + 0.55 * _ndvInt, 1.0, uNight);
-      totalEmissiveRadiance += interior * winMask * (1.0 - 0.18 * glass * (1.0 - uNight)) * _transInt;
-      /* LAMPU DEKORATIF ARSITEKTURAL SE-KOTA MALAM HARI (dilewati 100% di siang hari 06:12-17:00!) */
-      if (isRoof < 0.5 && (uNight > 0.005 || uHour > 17.0 || uHour < 6.2)) {
+      float _cityDarkB = max(uNight, uStormDark * 0.90);
+      float _transInt = mix(0.45 + 0.55 * _ndvInt, 1.0, _cityDarkB);
+      totalEmissiveRadiance += interior * winMask * (1.0 - 0.18 * glass * (1.0 - _cityDarkB)) * _transInt;
+      /* LAMPU DEKORATIF ARSITEKTURAL SE-KOTA MALAM & BADAI GELAP (dilewati 100% di siang cerah!) */
+      if (isRoof < 0.5 && (_cityDarkB > 0.005 || uHour > 17.0 || uHour < 6.2)) {
         float _hhD = uHour < 12.0 ? uHour + 24.0 : uHour;
         float _dh = hash11(seed * 23.7 + 1.9);
+        float _stDec = smoothstep(0.18 + _dh * 0.36, 0.42 + _dh * 0.36, uStormDark) * 0.85;
         float _crOn = 17.65 + _dh * 0.58, _crOff = 28.90 + hash11(seed * 6.3) * 0.85;
-        float _crGate = smoothstep(_crOn, _crOn + 0.08, _hhD) * (1.0 - smoothstep(_crOff, _crOff + 0.10, _hhD)) * max(uNight, smoothstep(17.55, 18.10, _hhD) * (1.0 - smoothstep(29.60, 30.0, _hhD)));
+        float _crGate = max(smoothstep(_crOn, _crOn + 0.08, _hhD) * (1.0 - smoothstep(_crOff, _crOff + 0.10, _hhD)) * max(uNight, smoothstep(17.55, 18.10, _hhD) * (1.0 - smoothstep(29.60, 30.0, _hhD))), _stDec);
         float _lbOn = 17.18 + hash11(seed * 8.1) * 0.42, _lbOff = 22.80 + hash11(seed * 3.9) * 6.8;
-        float _lbGate = smoothstep(_lbOn, _lbOn + 0.08, _hhD) * (1.0 - smoothstep(_lbOff, _lbOff + 0.12, _hhD)) * max(uNight, smoothstep(17.12, 17.85, _hhD) * (1.0 - smoothstep(29.65, 30.05, _hhD)));
+        float _lbGate = max(smoothstep(_lbOn, _lbOn + 0.08, _hhD) * (1.0 - smoothstep(_lbOff, _lbOff + 0.12, _hhD)) * max(uNight, smoothstep(17.12, 17.85, _hhD) * (1.0 - smoothstep(29.65, 30.05, _hhD))), _stDec * 0.92);
         if (_crGate > 0.005 || _lbGate > 0.005) {
           float _ybN = vUvW.y - vMeta.w, _topD = vInfo.w - vUvW.y;
           vec3 _decCol = _dh < 0.42 ? vec3(1.0, 0.80, 0.46) : _dh < 0.70 ? vec3(0.95, 0.94, 0.88) : _dh < 0.88 ? vec3(0.45, 0.82, 1.0) : vec3(1.0, 0.62, 0.34);
@@ -723,7 +730,7 @@ function buildingMat() {
           totalEmissiveRadiance += min(_decEm, vec3(1.08));
         }
       }
-      if (uNight > 0.005 && (marbleS || (vInfo.y > 3.15 && vInfo.y < 3.35 && isRoof < 0.5))) totalEmissiveRadiance += uNight * (1.0 - winMask) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
+      if (_cityDarkB > 0.005 && (marbleS || (vInfo.y > 3.15 && vInfo.y < 3.35 && isRoof < 0.5))) totalEmissiveRadiance += _cityDarkB * (1.0 - winMask) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
       totalEmissiveRadiance = min(totalEmissiveRadiance, vec3(1.18));`);
   });
 }

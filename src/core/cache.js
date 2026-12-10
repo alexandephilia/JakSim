@@ -199,12 +199,24 @@ function scheduleIdle(fn, delayMs = 1200, timeoutMs = 4000) {
     }
   };
   const defer = () => {
-    if (typeof requestIdleCallback === 'function') {
+    const isHidden = typeof document !== 'undefined' && document.hidden;
+    if (!isHidden && typeof requestIdleCallback === 'function') {
       requestIdleCallback(run, { timeout: timeoutMs });
     } else {
       run();
     }
   };
+  if (typeof document !== 'undefined' && document.hidden && delayMs <= 1500) {
+    // When tab is already hidden (not rendering), persist without waiting on throttled timers
+    if (typeof MessageChannel !== 'undefined') {
+      try {
+        const mc = new MessageChannel();
+        mc.port1.onmessage = () => { mc.port1.close(); mc.port2.close(); defer(); };
+        mc.port2.postMessage(0);
+        return;
+      } catch (_) {}
+    }
+  }
   setTimeout(defer, delayMs);
 }
 

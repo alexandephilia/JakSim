@@ -388,6 +388,12 @@ export function initAudio(ctx) {
   document.addEventListener('visibilitychange', () => {
     reconcileAudioState();
   });
+  document.addEventListener('freeze', () => {
+    if (ac && ac.state === 'running') ac.suspend().catch(() => {});
+  });
+  document.addEventListener('resume', () => {
+    reconcileAudioState();
+  });
   window.addEventListener('pagehide', () => {
     if (ac && ac.state === 'running') ac.suspend().catch(() => {});
   });

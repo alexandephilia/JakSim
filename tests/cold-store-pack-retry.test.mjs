@@ -7,17 +7,21 @@ import { attachCpuDropOnUpload } from '../src/world/tile-stream-manager.js';
 // and, having no blob, could never be evicted (mobile sat at ~180 MB GPU against a 96 MB budget).
 
 class FakeWorker {
+  static all = [];
   static last = null;
-  constructor() { this.q = []; FakeWorker.last = this; }
+  constructor() { this.q = []; FakeWorker.last = this; FakeWorker.all.push(this); }
   postMessage(msg) { this.q.push(msg); }
   flush() {
-    const q = this.q; this.q = [];
-    for (const m of q) this.onmessage({ data: { id: m.id, ok: true, bufs: m.bufs.map(b => b.slice(0)) } });
+    for (const w of FakeWorker.all) {
+      const q = w.q; w.q = [];
+      for (const m of q) w.onmessage({ data: { id: m.id, ok: true, bufs: m.bufs.map(b => b.slice(0)) } });
+    }
   }
   terminate() {}
 }
 
 async function makeStore(budgetBytes) {
+  FakeWorker.all = [];
   globalThis.Worker = FakeWorker;
   const { createGeometryColdStore } = await import('../src/world/geometry-cold-store.js');
   const scene = new THREE.Scene();

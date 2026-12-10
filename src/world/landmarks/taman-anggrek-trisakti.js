@@ -1799,14 +1799,18 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
         }
 
         /* 4) 10 GERBANG TOL DALAM KOTA TERKUNCI TANGEN RUAS OSM + ARSITEKTUR RUANG 3D KOLONG TOL & TAMAN KOLONG TOL */
+        if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
         initKolongTolAndGates(ctx, {
           matJmBlue, matJmYellow, matGtSilver, matGtSteel, matGtCurb, matGtApron,
           matGtGlass, matGtRed, matGtGreen, matGtRedLed, matGtHazard,
           mkGtSignMat, putWorldSign, drawJmWave
         });
         /* 4b) VENUES, GOLF, SPORTS FIELDS, & CIVIC LANDSCAPES JAKARTA SELATAN (100% zero-overlap complementary module!) */
+        if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
         initJakselIconicVenues(ctx);
+        if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
         initSpbuPertaminaSim(ctx);
+        if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
         initTanahAbangHubWaterfront(ctx);
 
         /* 5) 6 PORTAL GANTRY RPPJ HIJAU TOL & PAPAN VMS LED JAKARTA (mengunci 100% akurat pada sumbu ruas jalan tol OSM!) */

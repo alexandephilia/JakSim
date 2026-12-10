@@ -1,47 +1,58 @@
 import * as THREE from 'three';
 import { geoCodecSupported, pickEvictions } from '../core/geo-codec.js';
 import { createCityBuildField } from '../core/city-build-field.js';
+import { createBoundedWorkerPool } from '../core/world-streamer.js';
 
 /**
  * Bounded residency for static merged geometry.
  *
- * The world builders produce the whole city up front, so every mesh used to stay in memory at full size:
- * on the CPU until first seen, on the GPU forever after. This store keeps a deflated copy of each static
- * mesh instead (about 6x to 18x smaller), restores it off-thread just before it is needed and releases
- * GPU buffers of meshes that have left the view once a byte budget is exceeded.
- *
- * A mesh that is not drawable has its geometry bounding sphere parked far below the world, so the main
- * pass, every shadow pass and the pick ray all cull it. Nothing else about the mesh changes, which keeps
- * visibility rules, shadow layers and the pick index untouched.
- *
- * Only geometry whose creator already declared "drop after upload" for every attribute is adopted.
+ * Uses a bounded multi-worker codec pool (`2-4` workers desktop, `1-2` mobile) with priority lanes
+ * (`URGENT_FRUSTUM > PREFETCH_LOOKAHEAD > BACKGROUND_PACK`), stale-request cancellation on camera
+ * direction reversal, and a frame-budgeted GPU staging activation queue so regional pan/orbit/zoom
+ * NEVER causes single-frame `gl.bufferData` stalls or worker starvation.
  */
 const PARKED = new THREE.Sphere(new THREE.Vector3(0, -1e9, 0), 1);
 
 export function createGeometryColdStore(ctx, opts = {}) {
   if (!geoCodecSupported() || typeof Worker === 'undefined') return null;
+  const mLite = !!ctx.CFG?.mobileLite;
+  const mUltra = !!ctx.CFG?.memLean;
+  const hwCores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+  const poolSize = opts.workers ?? (mUltra ? 1 : mLite ? 2 : Math.min(4, Math.max(2, hwCores >> 1)));
+
+  // Create bounded worker pool FIRST before mutating ctx.buildField or ctx.U.uTileBuildTex!
+  const pool = createBoundedWorkerPool(
+    () => new Worker(new URL('../workers/geo-codec.worker.js', import.meta.url), { type: 'module' }),
+    { size: poolSize, maxQueue: 640 }
+  );
+  if (!pool.size) {
+    pool.dispose();
+    return null;
+  }
+
   const budget = opts.gpuBudgetBytes ?? 256 * 1048576;
   const maxRadius = opts.maxRadius ?? 1400;
-  const padView = opts.padView ?? 110, padCaster = opts.padCaster ?? 240;
-  const maxInFlightBytes = opts.maxInFlightBytes ?? (ctx.CFG?.mobileLite ? 18 : 36) * 1048576; // raw bytes parked in the codec worker at once
-  const maxWarmsPerFrame = opts.maxWarmsPerFrame ?? (ctx.CFG?.mobileLite ? 14 : 28);
-  const maxWarmBytesPerFrame = opts.maxWarmBytesPerFrame ?? (ctx.CFG?.mobileLite ? 4 : 10) * 1048576;
+  const padView = opts.padView ?? (mLite ? 180 : 280), padCaster = opts.padCaster ?? 300;
+  const maxInFlightBytes = opts.maxInFlightBytes ?? (mLite ? 20 : 56) * 1048576;
+  const maxWarmsPerFrame = opts.maxWarmsPerFrame ?? (mLite ? 14 : 28);
+  const maxWarmBytesPerFrame = opts.maxWarmBytesPerFrame ?? (mLite ? 6 : 14) * 1048576;
+  const maxStageCountPerFrame = opts.maxStageCountPerFrame ?? (mLite ? 5 : 10);
+  const maxStageBytesPerFrame = opts.maxStageBytesPerFrame ?? (mLite ? 2.4 : 6.0) * 1048576;
+  const maxPacksInFlight = opts.maxPacksInFlight ?? (mLite ? 4 : 6);
+
   const entries = [];
   const byGeo = new Map();
   const seen = new WeakSet();
   const unsafeGeos = new WeakSet();
-  const jobs = new Map();
-  const stats = { adopted: 0, skipped: 0, packs: 0, warms: 0, evictions: 0, released: 0, rawBytes: 0, cpuBytes: 0, gpuBytes: 0, blobBytes: 0, failed: 0 };
-  let inFlight = 0, inFlightBytes = 0, warmInFlight = 0, nextJob = 1, selfDispose = false, disposed = false, lastSweep = 0;
-  let pendingShadowDirty = false, lastShadowFlushFrame = -999;
+  const stageQueue = []; // unpacked entries ready for frame-budgeted GPU upload activation
+  const stats = {
+    adopted: 0, skipped: 0, packs: 0, warms: 0, staged: 0, canceled: 0, staleDropped: 0,
+    evictions: 0, released: 0, rawBytes: 0, cpuBytes: 0, gpuBytes: 0, blobBytes: 0, failed: 0,
+    workers: pool.size,
+  };
+  let warmInFlight = 0, packInFlight = 0, selfDispose = false, disposed = false, lastSweep = 0;
+  let pendingShadowDirty = false, lastShadowFlushFrame = -999, lastKinEpoch = 0;
   const _warmCands = [], _packCands = [];
-
-  let worker;
-  try {
-    worker = new Worker(new URL('../workers/geo-codec.worker.js', import.meta.url), { type: 'module' });
-  } catch (_) {
-    return null;
-  }
 
   // 4 KB 64x64 R8 build-progress field driving zero-overhead vertex-shader Tectonic Diorama Rise
   const buildField = createCityBuildField({ x0: ctx.SX0 ?? -5000, z0: ctx.SZ0 ?? -4000, w: ctx.SW ?? 10000, d: ctx.SD ?? 10000, size: 64 });
@@ -61,7 +72,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
   }
   let buildTexDirty = false, wasActiveInView = false, _hasFrustum = false;
   let prevTx = NaN, prevTz = NaN, prevUpdateMs = 0, velX = 0, velZ = 0;
-  let _leadActive = false, _leadX = 0, _leadZ = 0, _leadR = 0;
+  let _leadActive = false, _leadX = 0, _leadZ = 0, _leadR = 0, _hystR = 1100;
   const _cellSphere = new THREE.Sphere(new THREE.Vector3(), 1);
   const _isCellInFrustum = (cx, cz, r) => {
     _cellSphere.center.set(cx, 12, cz);
@@ -77,22 +88,6 @@ export function createGeometryColdStore(ctx, opts = {}) {
       if (dx * dx + dz * dz <= safeR * safeR) return true;
     }
     return false;
-  };
-
-  worker.onmessage = ev => {
-    const job = jobs.get(ev.data.id);
-    if (!job) return;
-    jobs.delete(ev.data.id);
-    inFlight--; inFlightBytes -= job.bytes;
-    job(ev.data.ok ? ev.data.bufs : null, ev.data.ok ? null : ev.data.bufs);
-  };
-  worker.onerror = () => { for (const job of jobs.values()) job(null, null); jobs.clear(); inFlight = 0; inFlightBytes = 0; };
-  const send = (op, bufs, transfer, bytes, done) => {
-    const id = nextJob++;
-    done.bytes = bytes;
-    jobs.set(id, done);
-    inFlight++; inFlightBytes += bytes;
-    worker.postMessage({ id, op, bufs }, transfer);
   };
 
   const _frustum = new THREE.Frustum(), _m4 = new THREE.Matrix4(), _sphere = new THREE.Sphere();
@@ -224,46 +219,86 @@ export function createGeometryColdStore(ctx, opts = {}) {
       }
     }
     e.busy = 'pack';
-    send('pack', bufs, bufs, e.bytes, (out, returned) => {
-      e.busy = null;
-      if (e.dead) return;
-      if (!out) {
-        // Codec failed: restore raw arrays when returned; if worker crashed mid-transfer without returning buffers, keep parked & drop cleanly.
-        stats.failed++;
-        if (returned && returned.length === e.attrs.length) {
-          e.pinned = true;
-          for (let i = 0; i < e.attrs.length; i++) e.attrs[i].array = new e.ctors[i](returned[i]);
-          e.arrays = true; stats.cpuBytes += e.bytes;
-          e.geo.boundingSphere = e.sphere;
-        } else if (!e.gpu) {
-          e.geo.boundingSphere = PARKED;
-          drop(e, false);
-        } else {
-          e.pinned = true;
+    packInFlight++;
+    pool.submit({ op: 'pack', bufs }, {
+      transfer: bufs,
+      priority: 50000 + e.bytes * 1e-4, // background lane: strictly lower priority than all warms!
+      bytes: e.bytes,
+      tag: 'pack',
+      onDone: (res) => {
+        e.busy = null;
+        packInFlight = Math.max(0, packInFlight - 1);
+        if (e.dead) return;
+        const out = res?.ok ? res.bufs : null;
+        const returned = res && !res.ok ? res.bufs : null;
+        if (!out) {
+          stats.failed++;
+          if (returned && returned.length === e.attrs.length) {
+            e.pinned = true;
+            for (let i = 0; i < e.attrs.length; i++) e.attrs[i].array = new e.ctors[i](returned[i]);
+            e.arrays = true; stats.cpuBytes += e.bytes;
+            e.geo.boundingSphere = e.sphere;
+          } else if (!e.gpu) {
+            e.geo.boundingSphere = PARKED;
+            drop(e, false);
+          } else {
+            e.pinned = true;
+          }
+          return;
         }
-        return;
-      }
-      e.blob = out;
-      e.blobBytes = out.reduce((s, b) => s + b.byteLength, 0);
-      stats.blobBytes += e.blobBytes; stats.packs++;
+        e.blob = out;
+        e.blobBytes = out.reduce((s, b) => s + b.byteLength, 0);
+        stats.blobBytes += e.blobBytes; stats.packs++;
+      },
     });
   }
 
-  function warm(e) {
+  function _stageEntryToGpu(e) {
+    if (e.dead || !e.stagedBufs) return;
+    const out = e.stagedBufs;
+    e.stagedBufs = null;
+    e.staged = false;
+    for (let i = 0; i < e.attrs.length; i++) e.attrs[i].array = new e.ctors[i](out[i]);
+    e.arrays = true; e.uploads = 0; stats.cpuBytes += e.bytes;
+    e.geo.boundingSphere = e.sphere;
+    stats.staged++;
+    if (e.mesh.castShadow) pendingShadowDirty = true;
+    ctx.state.needRender = true;
+  }
+
+  function warm(e, priority, epoch) {
     e.busy = 'warm';
+    e.warmEpoch = epoch;
     warmInFlight++;
     const copies = e.blob.map(b => b.slice(0));
-    send('unpack', copies, copies, e.bytes, out => {
-      e.busy = null;
-      warmInFlight = Math.max(0, warmInFlight - 1);
-      if (e.dead) return;
-      if (!out) { stats.failed++; return; }
-      for (let i = 0; i < e.attrs.length; i++) e.attrs[i].array = new e.ctors[i](out[i]);
-      e.arrays = true; e.uploads = 0; stats.cpuBytes += e.bytes;
-      e.geo.boundingSphere = e.sphere;
-      stats.warms++;
-      if (e.mesh.castShadow) pendingShadowDirty = true;
-      ctx.state.needRender = true;
+    pool.submit({ op: 'unpack', bufs: copies }, {
+      transfer: copies,
+      priority,
+      bytes: e.bytes,
+      tag: 'warm',
+      epoch,
+      onDone: (res, err) => {
+        e.busy = null;
+        warmInFlight = Math.max(0, warmInFlight - 1);
+        if (e.dead) return;
+        if (err === 'canceled' || err === 'evicted' || err === 'disposed') {
+          stats.canceled++;
+          return;
+        }
+        const out = res?.ok ? res.bufs : null;
+        if (!out) { stats.failed++; return; }
+        // Stale-request drop: if user reversed direction while worker was unpacking and mesh is far outside view/hysteresis, drop cleanly without touching GPU!
+        if (e.warmEpoch !== lastKinEpoch && !isSpatiallyInView(e)) {
+          stats.staleDropped++;
+          return;
+        }
+        stats.warms++;
+        // Route into frame-budgeted GPU staging queue (never blast 28 meshes into gl.bufferData in 1 frame!)
+        e.stagedBufs = out;
+        e.staged = true;
+        stageQueue.push(e);
+        ctx.state.needRender = true;
+      },
     });
   }
 
@@ -290,26 +325,77 @@ export function createGeometryColdStore(ctx, opts = {}) {
     const nowMs = performance.now();
     const dtSec = prevUpdateMs > 0 ? Math.min(0.1, Math.max(0.004, (nowMs - prevUpdateMs) * 0.001)) : 0.016;
     prevUpdateMs = nowMs;
-    if (Number.isFinite(prevTx)) {
-      const dx = tx - prevTx, dz = tz - prevTz, stepD = Math.hypot(dx, dz);
-      if (stepD > 480) { velX = 0; velZ = 0; }
-      else {
-        const ivx = dx / dtSec, ivz = dz / dtSec;
-        velX = velX * 0.65 + ivx * 0.35;
-        velZ = velZ * 0.65 + ivz * 0.35;
+
+    // Share authoritative velocity + reversal epoch with PredictiveWorldStreamer when wired!
+    const kin = ctx.worldStreamer?.getKinematics?.() || null;
+    if (kin) {
+      _leadActive = kin.leadActive;
+      _leadX = kin.leadX;
+      _leadZ = kin.leadZ;
+      _leadR = Math.min(mLite ? 720 : 1150, kin.leadR * 1.15);
+      _hystR = kin.hysteresisR;
+      if (kin.epoch !== lastKinEpoch) {
+        lastKinEpoch = kin.epoch;
+        // Direction reversal or teleport: cancel queued stale warm jobs immediately!
+        stats.canceled += pool.cancelWhere(item => item.tag === 'warm' && item.epoch !== lastKinEpoch);
+      }
+    } else {
+      if (Number.isFinite(prevTx)) {
+        const dx = tx - prevTx, dz = tz - prevTz, stepD = Math.hypot(dx, dz);
+        if (stepD > 480) { velX = 0; velZ = 0; lastKinEpoch++; }
+        else {
+          const ivx = dx / dtSec, ivz = dz / dtSec;
+          velX = velX * 0.65 + ivx * 0.35;
+          velZ = velZ * 0.65 + ivz * 0.35;
+        }
+      }
+      prevTx = tx; prevTz = tz;
+      const spd = Math.hypot(velX, velZ);
+      if (spd > 14) {
+        const leadDist = Math.min(mLite ? 560 : 880, Math.max(260, spd * 1.15));
+        _leadActive = true;
+        _leadX = tx + (velX / spd) * leadDist;
+        _leadZ = tz + (velZ / spd) * leadDist;
+        _leadR = Math.min(mLite ? 520 : 780, Math.max(240, 340 / Math.max(0.4, ctx.CAM?.cur?.zoom || 1.5)));
+      } else {
+        _leadActive = false;
       }
     }
-    prevTx = tx; prevTz = tz;
-    const spd = Math.hypot(velX, velZ);
-    if (spd > 18) {
-      const leadDist = Math.min(360, spd * 0.70);
-      _leadActive = true;
-      _leadX = tx + (velX / spd) * leadDist;
-      _leadZ = tz + (velZ / spd) * leadDist;
-      _leadR = Math.min(420, Math.max(180, 260 / Math.max(0.4, ctx.CAM?.cur?.zoom || 1.5)));
-    } else {
-      _leadActive = false;
+
+    // 0) Frame-budgeted GPU staging activation: attach at most maxStageCount / maxStageBytes per frame, closest-first!
+    if (stageQueue.length > 0) {
+      if (stageQueue.length > 1) {
+        for (let i = 0; i < stageQueue.length; i++) {
+          const se = stageQueue[i];
+          const inF = _frustum.intersectsSphere(se.world);
+          se._stagePrio = (inF ? 0 : 10000) + Math.hypot(se.world.center.x - tx, se.world.center.z - tz);
+        }
+        stageQueue.sort((a, b) => a._stagePrio - b._stagePrio);
+      }
+      let stagedN = 0, stagedBytes = 0;
+      const keep = [];
+      for (let i = 0; i < stageQueue.length; i++) {
+        const se = stageQueue[i];
+        if (se.dead || !se.stagedBufs) continue;
+        // Drop stale staged entries if camera moved far away before staging!
+        if (!isSpatiallyInView(se) && Math.hypot(se.world.center.x - tx, se.world.center.z - tz) > _hystR + se.world.radius) {
+          se.stagedBufs = null;
+          se.staged = false;
+          stats.staleDropped++;
+          continue;
+        }
+        if (stagedN < maxStageCountPerFrame && (stagedN === 0 || stagedBytes + se.bytes <= maxStageBytesPerFrame)) {
+          _stageEntryToGpu(se);
+          stagedN++;
+          stagedBytes += se.bytes;
+        } else {
+          keep.push(se);
+        }
+      }
+      stageQueue.length = 0;
+      for (let i = 0; i < keep.length; i++) stageQueue.push(keep[i]);
     }
+
     buildField.beginFrame();
     for (let i = entries.length - 1; i >= 0; i--) {
       const e = entries[i];
@@ -317,16 +403,15 @@ export function createGeometryColdStore(ctx, opts = {}) {
       const inView = isSpatiallyInView(e);
       const needed = e.pinned || (inView && isDrawableVisible(e));
       e.needed = needed;
-      // Decouple LOD visibility from GPU residency: if a resident mesh is still spatially in-view
-      // (e.g. REAL_BLDG temporarily hidden by OVERVIEW_SKYLINE on zoom-out), preserve its LRU timestamp
-      // so zooming back in reuses resident GPU buffers with ZERO eviction/re-decompress thrashing!
-      if (needed || (e.gpu && inView)) {
+      // Hysteresis protection: keep already GPU-resident buffers warm inside hysteresis ring even when temporarily hidden by LOD!
+      const inHyst = e.gpu && (inView || Math.hypot(e.world.center.x - tx, e.world.center.z - tz) <= _hystR + e.world.radius);
+      if (needed || inHyst) {
         e.last = frame;
       }
       if (needed) {
         buildField.noteVisibleMesh(e.cellBox, !e.gpu && !e.arrays);
       }
-      if (e.busy) continue;
+      if (e.busy || e.staged) continue;
       if (e.arrays && e.uploads >= e.attrs.length) {
         // Uploaded last frame: the GPU owns the data now, so the CPU copy becomes the compressed blob.
         e.gpu = true; e.uploads = 0; stats.gpuBytes += e.bytes;
@@ -335,42 +420,64 @@ export function createGeometryColdStore(ctx, opts = {}) {
         continue;
       }
       if (e.gpu) {
-        /* The upload frame is its only other chance to queue a pack, and packs are skipped whenever a warm is pending
-           (always, while panning). Without this retry the CPU copy stayed forever and, having no blob, the mesh could
-           never be evicted: mobile sat at ~180 MB GPU against a 96 MB budget. */
         if (e.arrays && !e.blob && !e.pinned) _packCands.push(e);
         continue;
       }
       if (e.arrays) {
         if (!needed && !e.pinned && frame - e.last > 2) _packCands.push(e);
       } else if (needed && e.blob) {
-        // Prioritize nearby meshes AND large structural ground/road/tower chunks so shells never lag behind trim
+        // Priority lane 0 = inside active frustum, lane 1 = velocity lookahead prefetch!
+        const inFrustum = _frustum.intersectsSphere(e.world);
         const dist = Math.hypot(e.world.center.x - tx, e.world.center.z - tz);
-        e._prio = dist - Math.min(e.world.radius * 0.75, 420);
+        e._prio = (inFrustum ? 0 : 12000) + dist - Math.min(e.world.radius * 0.75, 420);
         _warmCands.push(e);
       }
     }
-    // 1) Visible warms ALWAYS take strict priority over background packs (zero 2-3s worker starvation!)
-    if (_warmCands.length && inFlight < 64) {
-      if (_warmCands.length > maxWarmsPerFrame) _warmCands.sort((a, b) => a._prio - b._prio);
+    // 1) Visible & lookahead warms ALWAYS take strict priority over background packs across all pool workers!
+    const poolBusyTotal = pool.inFlight + pool.queued;
+    if (_warmCands.length && poolBusyTotal < 64) {
+      if (_warmCands.length > 1) _warmCands.sort((a, b) => a._prio - b._prio);
       let started = 0, startedBytes = 0;
-      for (let i = 0; i < _warmCands.length && started < maxWarmsPerFrame && inFlight < 64; i++) {
+      for (let i = 0; i < _warmCands.length && started < maxWarmsPerFrame && (pool.inFlight + pool.queued) < 64; i++) {
         const e = _warmCands[i];
-        if (started > 0 && (startedBytes + e.bytes > maxWarmBytesPerFrame || inFlightBytes >= maxInFlightBytes)) break;
-        warm(e);
+        if (started > 0 && (startedBytes + e.bytes > maxWarmBytesPerFrame || pool.inFlightBytes >= maxInFlightBytes)) break;
+        warm(e, e._prio, lastKinEpoch);
         started++;
         startedBytes += e.bytes;
       }
     }
-    // 2) Only dispatch background packs when NO visible warms are waiting and worker queue has ample headroom
-    if (_packCands.length && _warmCands.length === 0 && warmInFlight === 0 && inFlight < 36) {
-      for (let i = 0; i < _packCands.length && inFlight < 36 && inFlightBytes < maxInFlightBytes; i++) {
+    // 2) Throttled background packs: cap at maxPacksInFlight (4-6) so background compression NEVER starves incoming pans!
+    if (_packCands.length && _warmCands.length === 0 && warmInFlight === 0 && packInFlight < maxPacksInFlight) {
+      const cap = Math.min(_packCands.length, maxPacksInFlight - packInFlight);
+      for (let i = 0; i < cap && pool.inFlightBytes < maxInFlightBytes; i++) {
         pack(_packCands[i]);
       }
+    } else if (!mLite && _warmCands.length === 0 && warmInFlight === 0 && stageQueue.length === 0 && stats.gpuBytes < budget * 0.78 && (frame & 3) === 0) {
+      // Desktop ambient lookaround prefetch: gently pre-warm nearest 3 cold meshes within 1650m off-screen
+      // so panning in ANY direction hits ready GPU buffers -> instant unified Tectonic Rise with zero piecemeal wait!
+      let pre = null;
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        if (e.busy || e.staged || e.gpu || e.arrays || !e.blob || !isDrawableVisible(e)) continue;
+        const d = Math.hypot(e.world.center.x - tx, e.world.center.z - tz) - e.world.radius;
+        if (d > 1650) continue;
+        if (!pre) pre = [];
+        pre.push({ e, d });
+      }
+      if (pre && pre.length) {
+        if (pre.length > 3) pre.sort((a, b) => a.d - b.d);
+        const take = Math.min(3, pre.length);
+        for (let i = 0; i < take && pool.inFlightBytes < maxInFlightBytes * 0.5; i++) {
+          warm(pre[i].e, 24000 + pre[i].d, lastKinEpoch);
+        }
+      }
     }
-    if (stats.gpuBytes > budget && frame - lastSweep > 30) {
+    const sweepInterval = stats.gpuBytes > budget * 1.08 ? 10 : 28;
+    if (stats.gpuBytes > budget && frame - lastSweep > sweepInterval) {
       lastSweep = frame;
-      for (const e of pickEvictions(entries, stats.gpuBytes, budget, frame)) evict(e);
+      const toEvict = pickEvictions(entries, stats.gpuBytes, budget, frame);
+      const maxPerSweep = mLite ? 18 : 28;
+      for (let i = 0; i < toEvict.length && i < maxPerSweep; i++) evict(toEvict[i]);
     }
     // Advance 64x64 Tectonic Diorama Rise field strictly for unrevealed incoming cells (0.000 ms steady-state GPU!)
     const snapFrozen = typeof window !== 'undefined' && Boolean(window.__bench?.freeze);
@@ -381,26 +488,25 @@ export function createGeometryColdStore(ctx, opts = {}) {
     }
     if (ctx.U?.uBuildAnimOn) ctx.U.uBuildAnimOn.value = res.activeInView ? 1.0 : 0.0;
     const hitShadowMilestone = buildField.consumeShadowMilestone();
-    const settledWarm = pendingShadowDirty && _warmCands.length === 0 && warmInFlight === 0 && !res.activeInView;
+    const settledWarm = pendingShadowDirty && _warmCands.length === 0 && warmInFlight === 0 && stageQueue.length === 0 && !res.activeInView;
     const animJustDone = wasActiveInView && !res.activeInView;
-    const syncedRiseShadow = res.activeInView && (res.texDirty || pendingShadowDirty) && (frame - lastShadowFlushFrame >= 3);
-    /* Sync static shadows smoothly (~20Hz) WHILE the unified pop-up animates (~0.78s), plus crisp flush at finish -> 1:1 synced buildings, elements & shadows! */
+    const syncedRiseShadow = res.activeInView && (res.texDirty || pendingShadowDirty) && (frame - lastShadowFlushFrame >= 4);
     if (syncedRiseShadow || hitShadowMilestone || animJustDone || settledWarm) {
       pendingShadowDirty = false;
       lastShadowFlushFrame = frame;
       ctx.state._staticVisDirty = true;
       if (ctx.SH) ctx.SH.needStatic = true;
     }
-    if (res.activeInView) ctx.state.needRender = true;
+    if (res.activeInView || stageQueue.length > 0) ctx.state.needRender = true;
     wasActiveInView = res.activeInView;
   }
 
   function getStats() {
     let cold = 0, gpu = 0, hot = 0, busy = 0, waiting = 0;
-    for (const e of entries) { if (e.busy) busy++; else if (e.gpu) gpu++; else if (e.arrays) hot++; else cold++; if (e.needed && !e.gpu && !e.arrays) waiting++; }
+    for (const e of entries) { if (e.busy || e.staged) busy++; else if (e.gpu) gpu++; else if (e.arrays) hot++; else cold++; if (e.needed && !e.gpu && !e.arrays) waiting++; }
     const mb = v => +(v / 1048576).toFixed(1);
-    return { entries: entries.length, cold, gpu, hot, busy, waiting, rawMB: mb(stats.rawBytes), cpuMB: mb(stats.cpuBytes), gpuMB: mb(stats.gpuBytes), blobMB: mb(stats.blobBytes), budgetMB: mb(budget),
-      adopted: stats.adopted, skipped: stats.skipped, packs: stats.packs, warms: stats.warms, evictions: stats.evictions, released: stats.released, failed: stats.failed };
+    return { entries: entries.length, cold, gpu, hot, busy, waiting, stagedQueue: stageQueue.length, rawMB: mb(stats.rawBytes), cpuMB: mb(stats.cpuBytes), gpuMB: mb(stats.gpuBytes), blobMB: mb(stats.blobBytes), budgetMB: mb(budget),
+      workers: stats.workers, adopted: stats.adopted, skipped: stats.skipped, packs: stats.packs, warms: stats.warms, staged: stats.staged, canceled: stats.canceled, staleDropped: stats.staleDropped, evictions: stats.evictions, released: stats.released, failed: stats.failed };
   }
 
   function adoptMesh(o) {
@@ -424,14 +530,19 @@ export function createGeometryColdStore(ctx, opts = {}) {
 
   function dispose() {
     disposed = true;
+    for (let i = 0; i < stageQueue.length; i++) {
+      stageQueue[i].stagedBufs = null;
+      stageQueue[i].staged = false;
+    }
+    stageQueue.length = 0;
     /* Only restore boundingSphere for entries still backed by GPU or CPU arrays; evicted cold entries keep PARKED so draws never crash on null arrays! */
     for (const e of entries) {
       if (e.gpu || e.arrays || e.shared) e.geo.boundingSphere = e.sphere;
     }
-    entries.length = 0; byGeo.clear(); jobs.clear();
+    entries.length = 0; byGeo.clear();
     if (ctx.U?.uBuildAnimOn) ctx.U.uBuildAnimOn.value = 0;
     try { buildTex.dispose(); } catch (_) {}
-    try { worker.terminate(); } catch (_) {}
+    try { pool.dispose(); } catch (_) {}
   }
 
   return { scan, adoptMesh, update, getStats, getBuildField: () => buildField, dispose };

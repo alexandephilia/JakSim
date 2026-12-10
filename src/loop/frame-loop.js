@@ -143,7 +143,7 @@ function freezeStaticMatrices() {
   const walk = (o, parentDyn) => {
     if (!o) return false;
     const ownDyn = parentDyn || !!(
-      o.userData?.dyn || o.isLight || o.isCamera
+      o.userData?.dyn || o.userData?._risingMount || o.isLight || o.isCamera
       || o === sun || o === sun?.target
       || o === fillL || o === fillL?.target
       || o === rimL || o === rimL?.target
@@ -180,22 +180,117 @@ function freezeStaticMatrices() {
   for (let i = 0; i < scene.children.length; i++) walk(scene.children[i], false);
 }
 ctx.freezeStaticMatrices = freezeStaticMatrices;
+
+/* Unified Smooth Tectonic Mount Queue for Stage-1 live-mounted objects (Medan Merdeka ring landmarks,
+   Plaza Monas, Halte TransJakarta, Stasiun Gambir, JPO, Stage-1 trees) landing inside already-revealed
+   cells after the initial Monas uRise wave finishes — eliminates 1-frame pop-in completely with zero GC! */
+const _smoothMounts = []; // { obj, t, dur, origSY, origPY }
+const _smCenter = new THREE.Vector3();
+function registerSmoothMount(objs, dur = 0.56) {
+  if (REDUCED || document.hidden || !objs || !objs.length) return 0;
+  const bf = ctx.buildField;
+  let added = 0;
+  for (let i = 0; i < objs.length; i++) {
+    const o = objs[i];
+    if (!o || o.userData?.dyn || o.userData?._risingMount || o.isLight || o.isCamera) continue;
+    if (!o.isMesh && !o.isInstancedMesh && !o.isLine && !o.isPoints && !(o.children && o.children.length)) continue;
+    if (o.name === 'ArchGeoAuditOverlay' || o.name === 'celWorldRoot' || o.name === 'worldBRoot') continue;
+    // Only animate objects mounted into already-revealed cells (e.g. Monas/Central live viewport);
+    // objects in unrevealed outer cells stay at scale=1 so buildField's atomic district wave rises them cleanly!
+    if (bf && o.isMesh && o.geometry) {
+      if (!o.geometry.boundingSphere && o.geometry.attributes?.position?.array) {
+        o.geometry.computeBoundingSphere();
+      }
+      const bs = o.geometry.boundingSphere;
+      if (bs) {
+        _smCenter.copy(bs.center).applyMatrix4(o.matrixWorld);
+        const cellIdx = bf.centerCell(_smCenter.x, _smCenter.z);
+        if (bf.val[cellIdx] < 0.99) continue;
+      }
+    }
+    const origSY = o.scale.y;
+    const origPY = o.position.y;
+    o.userData._risingMount = true;
+    o.scale.y = Math.max(0.001, origSY * 0.001);
+    o.position.y = origPY * 0.001 - 0.55;
+    o.matrixAutoUpdate = true;
+    o.matrixWorldAutoUpdate = true;
+    if (o.updateMatrixWorld === _frozenUpdateMatrixWorld) delete o.updateMatrixWorld;
+    o.updateMatrixWorld(true);
+    _smoothMounts.push({ obj: o, t: 0, dur, origSY, origPY });
+    added++;
+  }
+  return added;
+}
+function stepSmoothMounts(dt) {
+  if (!_smoothMounts.length) return;
+  let finishedAny = false;
+  for (let i = _smoothMounts.length - 1; i >= 0; i--) {
+    const it = _smoothMounts[i];
+    const o = it.obj;
+    if (!o || !o.parent) {
+      _smoothMounts[i] = _smoothMounts[_smoothMounts.length - 1];
+      _smoothMounts.pop();
+      continue;
+    }
+    it.t += dt;
+    const u = it.t >= it.dur ? 1 : (it.t / it.dur);
+    const inv = 1 - u;
+    const k = 1 - inv * inv * inv; // Exact easeOutCubic matching RISE_V!
+    o.scale.y = Math.max(0.001, it.origSY * k);
+    o.position.y = it.origPY * k - (1 - k) * 0.55;
+    if (u >= 1) {
+      o.scale.y = it.origSY;
+      o.position.y = it.origPY;
+      o.userData._risingMount = false;
+      for (let ci = 0; ci < o.children.length; ci++) {
+        if (o.children[ci]?.userData?._risingMount) o.children[ci].userData._risingMount = false;
+      }
+      o.updateMatrixWorld(true);
+      _smoothMounts[i] = _smoothMounts[_smoothMounts.length - 1];
+      _smoothMounts.pop();
+      finishedAny = true;
+    }
+  }
+  if (finishedAny && !_smoothMounts.length) {
+    freezeStaticMatrices();
+    if (ctx.SH) ctx.SH.needStatic = true;
+  }
+}
+ctx.registerSmoothMount = registerSmoothMount;
+
+/* Intercept scene.add strictly while ctx.state._autoSmoothMount is true (Stage-1 live builds like
+   Stasiun Gambir, Halte TransJakarta, Medan Merdeka ring landmarks, Plaza Monas) so NO mesh EVER
+   flashes 1 full-height frame across an async yieldSlice/tick0 boundary before rising smoothly! */
+const _origSceneAdd = scene.add.bind(scene);
+scene.add = function (...args) {
+  const res = _origSceneAdd(...args);
+  if (ctx.state._autoSmoothMount && args.length) {
+    registerSmoothMount(args, 0.56);
+  }
+  return res;
+};
+ctx.restoreSceneAdd = () => { scene.add = _origSceneAdd; };
+let _gpuActivated = false;
 function scheduleNext() {
-  if (ctx.state.__warming || ctx.state.contextLost || window.__pause || document.hidden) return;
+  if (!_gpuActivated || ctx.state.__warming || ctx.state.contextLost || ctx.loaderPipeline?.frozen || window.__pause || document.hidden) return;
   _rafId = requestAnimationFrame(tick);
 }
 const _pauseLoop = () => { if (_rafId) { cancelAnimationFrame(_rafId); _rafId = 0; } };
 const _resumeLoop = () => {
-  if (document.hidden || ctx.state.__warming || ctx.state.contextLost || window.__pause) return;
+  if (!_gpuActivated || document.hidden || ctx.state.__warming || ctx.state.contextLost || ctx.loaderPipeline?.frozen || window.__pause) return;
   clock.getDelta();
   AQ.last = performance.now();
   _lastRenderT = 0;
   _lastRafT = 0;
+  _prevVsyncT = 0;
   if (!_rafId) _rafId = requestAnimationFrame(tick);
 };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) _pauseLoop(); else _resumeLoop();
 });
+document.addEventListener('freeze', _pauseLoop);
+document.addEventListener('resume', _resumeLoop);
 window.addEventListener('pagehide', _pauseLoop);
 window.addEventListener('pageshow', _resumeLoop);
 let _lastInCelVis = null, _inLod2Overview = false, _lastSchedH = -999, _lastSchedDay = -1, _lastSkyT = -1e9, _lastSkyH = -999, _lastSkyR = -1, _lastSkyL = null, _lastMiniX = 1e9, _lastMiniZ = 1e9;
@@ -295,6 +390,7 @@ function tickBody(rafNow) {
   else if (!_lastVpW) { _lastVpW = vpW; _lastVpH = vpH; }
   const fullCel = CEL.cur > 0.99;
   U.uTime.value = t; ctx.state.simT += dt;
+  if (_smoothMounts.length) stepSmoothMounts(dt);
   if (ctx.state.PLAY) { ENV.hour = (ENV.hour + dt / 6) % 24; timeEl.value = ENV.hour; }
   if (Math.abs(ENV.hour - _lastSchedH) >= 0.015 || CITY_SCHED.dayMode !== _lastSchedDay) {
     _lastSchedH = ENV.hour; _lastSchedDay = CITY_SCHED.dayMode;
@@ -465,6 +561,11 @@ function tickBody(rafNow) {
     /* ortho: tepi dalam fade (uCullR × 0,78 di shader) selalu di LUAR pojok layar -> tidak ada lingkaran detail fasad saat zoom out */
     const orthoCull = orthoR * 1.06 + 40;
     U.uCullR.value = THREE.MathUtils.lerp(orthoCull, Math.max(orthoCull, vr + 160), p2);
+    // Update unified camera-frustum & velocity predictive streaming envelope ONCE per frame
+    if (!ctx.state.__warming && ctx.worldStreamer) {
+      if (ctx.state.hydrationDone) ctx.worldStreamer.update(CAM.cur.x, CAM.cur.z, z);
+      else ctx.worldStreamer.updateKinematics(CAM.cur.x, CAM.cur.z, z);
+    }
     // Shared per-frame streaming mount budget (placeStreamer + streetStreamer never stack spikes in the same frame!)
     ctx.state._frameStreamBudgetMs = AQ.cpuLvl >= 2 ? 1.4 : AQ.cpuLvl >= 1 ? 2.2 : 3.0;
     ctx.placeStreamer?.update(CAM.cur.x, CAM.cur.z, ppmNow, inCelPre, U.uCullR.value);
@@ -1031,7 +1132,7 @@ function tickBody(rafNow) {
     const inCel = CEL.cur > 0.35;
     applyWorldModeVisibility(inCel, false);
     if (ctx.LAMP_CONE_GROUP) {
-      const lampOn = !inCel && !CFG.mobileUltra && (_lampConeWasVis ? z >= 1.05 : z >= 1.20) && (ENV.hour >= 17.50 || ENV.hour <= 6.05 || (ENV.rainT || 0) > 0.55);
+      const lampOn = !inCel && !CFG.mobileUltra && (_lampConeWasVis ? z >= 1.05 : z >= 1.20) && (ENV.hour >= 17.50 || ENV.hour <= 6.05 || (ENV.rainT || 0) > 0.55 || (U.uStormDark?.value || 0) > 0.16);
       _lampConeWasVis = lampOn;
       ctx.LAMP_CONE_GROUP.visible = lampOn;
     }
@@ -1069,9 +1170,6 @@ function tickBody(rafNow) {
     }
   }
   /* Fit shadow cascade + whole-city bake + static/dynamic cache AFTER all LOD/visibility/sim updates and BEFORE TAA Halton jitter! */
-  if (!ctx.state.__warming && ctx.ensureDistrictLandmarks && (ctx.state.frame & 15) === 0) {
-    ctx.ensureDistrictLandmarks(CAM.cur.x, CAM.cur.z, CAM.cur.zoom);
-  }
   if (!ctx.state.__warming && ctx.mobileBldgStreamer) {
     ctx.mobileBldgStreamer.update(CAM.cur.x, CAM.cur.z, CAM.cur.zoom, ctx.state.frame);
   }
@@ -1083,8 +1181,9 @@ function tickBody(rafNow) {
     const _pumped = ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, _pumpBudget);
     if (_pumped > 0) ctx.shadowRegistry?.syncNewRealBldg?.();
   }
-  if (!ctx.state.hydrationDone) ctx.giantSplitter?.run(); // async boot tasks add meshes between frames: split them before their first upload
+  if (!ctx.state.hydrationDone) ctx.giantSplitter?.run(3.5); // time-sliced split before first GPU upload (<= 3.5ms/frame)
   ctx.coldStore?.update(ctx.state.frame);
+  if (!ctx.state.__warming && ctx.pumpShaderWarmup) ctx.pumpShaderWarmup();
   fitShadow(L);
   renderCityShadow(L, !!SH.needStatic);
   shadowFrame();
@@ -1325,235 +1424,377 @@ try {
       +!!o.isInstancedMesh, +!!(o.isInstancedMesh && o.instanceColor), +!!o.receiveShadow, m.clippingPlanes ? m.clippingPlanes.length : 0, m.defines ? JSON.stringify(m.defines) : ''].join('|');
   };
   const _compiledReps = new Set();
-  const _LATE_PAN_KEYS = new Set(['street', 'shrubLeaf', 'lamp', 'pklBulb', 'umb', 'trnDoorOpen', 'trnDoorLeaf']);
-  ctx.precompileStage1Shaders = async () => {
-    if (CFG.mobileLite || !renderer.compileAsync) return 0;
-    const cam = ctx.state.cam;
-    const target = ctx.renderPass?.rt || null;
-    const pendingReps = new Map();
+  const _shaderWarmQueue = []; // { key, obj }
+  const _shaderWarmQueued = new Set();
+  let _shaderWarmInFlight = 0;
+
+  /* Universal Non-Blocking Shader Warm-Up Queue:
+     Scans ALL newly mounted scene meshes (including hidden LOD2 OVERVIEW_SKYLINE, treeFarRoot,
+     bespoke archSolidPBR/archGlassPBR/chan3d/logo mats, & mobile shaders — ZERO 7-key whitelist!)
+     and precompiles 1-2 unseen WebGL programs per frame via KHR_parallel_shader_compile (`compileAsync`)
+     BEFORE regions or zoom LODs enter the frustum! */
+  ctx.enqueueShaderWarmup = () => {
+    if (!renderer.compileAsync) return 0;
+    let added = 0;
     const walk = o => {
       if (!o || o.name === 'ArchGeoAuditOverlay' || o.name === 'celWorldRoot' || o.name === 'worldBRoot') return;
       if ((o.isMesh || o.isPoints || o.isLine) && o.material && o.geometry && !(o.isInstancedMesh && o.count === 0)) {
-        const isOsmSign = typeof o.userData?.unit === 'string' && o.userData.unit.startsWith('osmSign');
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of ms) {
           if (!m) continue;
-          const pk = m.userData?.patchKey || '';
-          if (!isOsmSign && !_LATE_PAN_KEYS.has(pk)) continue;
           const k = _shaderRepKey(o, m);
-          if (k && !_compiledReps.has(k) && !pendingReps.has(k)) pendingReps.set(k, o);
+          if (k && !_compiledReps.has(k) && !_shaderWarmQueued.has(k)) {
+            _shaderWarmQueued.add(k);
+            _shaderWarmQueue.push({ key: k, obj: o });
+            added++;
+          }
         }
       }
       const ch = o.children;
       for (let i = 0; i < ch.length; i++) walk(ch[i]);
     };
     walk(scene);
-    /* Include lazy placeStreamer materials (`archSW`, `jktBrandSign`, `siteSurf`, `archC/M/W/P`) built in Stage 1 (`monasHIPlazas`)! */
+    return added;
+  };
+
+  ctx.pumpShaderWarmup = () => {
+    if (!renderer.compileAsync || !_shaderWarmQueue.length || _shaderWarmInFlight >= 2) return;
+    const ptrBusy = !!(ctx.ptrs && ctx.ptrs.size > 0);
+    if (ptrBusy) return;
+    const cam = ctx.state.cam;
+    const target = ctx.renderPass?.rt || null;
+    const maxDispatch = CFG.mobileLite ? 1 : 2;
+    const prevRT = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    try {
+      let dispatched = 0;
+      while (_shaderWarmQueue.length > 0 && dispatched < maxDispatch && _shaderWarmInFlight < 2) {
+        const item = _shaderWarmQueue.shift();
+        if (!item || _compiledReps.has(item.key)) continue;
+        const o = item.obj;
+        if (!o || !o.geometry || !o.material) continue;
+        _compiledReps.add(item.key);
+        _shaderWarmInFlight++;
+        dispatched++;
+        const prevVis = o.visible;
+        // Temporarily ensure compileAsync compiles hidden LOD2/treeFar/LMK_DETAIL objects cleanly!
+        o.visible = true;
+        Promise.resolve(renderer.compileAsync(o, cam, scene))
+          .catch(() => {})
+          .finally(() => { _shaderWarmInFlight = Math.max(0, _shaderWarmInFlight - 1); });
+        o.visible = prevVis;
+      }
+    } finally {
+      renderer.setRenderTarget(prevRT);
+    }
+  };
+
+  ctx.precompileStage1Shaders = async () => {
+    if (!renderer.compileAsync) return 0;
+    const added = ctx.enqueueShaderWarmup();
+    // Never force WebGL shader compilation while tab is hidden or before foreground GPU activation;
+    // enqueueShaderWarmup() already queued all new Stage-1 materials for non-blocking foreground pump.
+    if (document.hidden || !_gpuActivated || ctx.state.contextLost) return added;
+    /* Also include lazy placeStreamer materials (`archSW`, `jktBrandSign`, `siteSurf`, `archC/M/W/P`) built in Stage 1! */
     const psPack = ctx._placeStreamerPrecompileFactory ? ctx._placeStreamerPrecompileFactory() : null;
     if (psPack) {
-      for (const o of psPack.list) {
-        const k = _shaderRepKey(o, o.material);
-        if (k && !_compiledReps.has(k) && !pendingReps.has(k)) pendingReps.set(k, o);
-      }
-    }
-    if (!pendingReps.size) {
-      if (psPack) { psPack.dispose(); ctx._placeStreamerPrecompileFactory = null; }
-      return 0;
-    }
-    const keys = [...pendingReps.keys()];
-    const objs = [...new Set(pendingReps.values())];
-    const batch = 6;
-    try {
-      for (let i = 0; i < objs.length; i += batch) {
-        while ((ctx.ptrs && ctx.ptrs.size > 0) || (CAM && Math.hypot(CAM.vel.x, CAM.vel.z) > 18)) {
-          await new Promise(r => requestAnimationFrame(r));
-        }
-        const prevRT = renderer.getRenderTarget();
-        const jobs = [];
-        renderer.setRenderTarget(target);
-        try {
-          for (let k = i; k < Math.min(objs.length, i + batch); k++) {
-            jobs.push(renderer.compileAsync(objs[k], cam, scene));
-          }
-        } finally {
-          renderer.setRenderTarget(prevRT);
-        }
-        await Promise.all(jobs);
-        await new Promise(r => requestAnimationFrame(r));
-      }
-      for (const k of keys) _compiledReps.add(k);
-    } finally {
-      if (psPack) { psPack.dispose(); ctx._placeStreamerPrecompileFactory = null; }
-    }
-    return objs.length;
-  };
-  if (renderer.compileAsync) {
-    const cam = ctx.state.cam; cam.updateMatrixWorld();
-    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
-    const reps = new Map();
-    scene.traverseVisible(o => {
-      if (!(o.isMesh || o.isPoints || o.isLine) || !o.material || !o.geometry) return;
-      if ((o.isInstancedMesh && o.count === 0) || !o.layers.test(cam.layers)) return;
-      if (o.frustumCulled && !o.isInstancedMesh && o.geometry.boundingSphere && !fr.intersectsObject(o)) return;
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-        const key = _shaderRepKey(o, m);
-        if (key && !reps.has(key)) reps.set(key, o);
-      }
-    });
-    const psPack = (!CFG.mobileLite && ctx._placeStreamerPrecompileFactory) ? ctx._placeStreamerPrecompileFactory() : null;
-    if (psPack) {
-      for (const o of psPack.list) {
-        const key = _shaderRepKey(o, o.material);
-        if (key && !reps.has(key)) reps.set(key, o);
-      }
-    }
-    const objs = [...new Set(reps.values())], batch = CFG.mobileLite ? 4 : 10, budgetMs = CFG.mobileLite ? 15000 : 25000, target = ctx.renderPass?.rt || null;
-    for (let i = 0; i < objs.length && performance.now() - __wt0 < budgetMs; i += batch) {
-      const prevRT = renderer.getRenderTarget(), pending = [];
+      const cam = ctx.state.cam;
+      const target = ctx.renderPass?.rt || null;
+      const prevRT = renderer.getRenderTarget();
+      const jobs = [];
       renderer.setRenderTarget(target);
-      try { for (let k = i; k < Math.min(objs.length, i + batch); k++) pending.push(renderer.compileAsync(objs[k], cam, scene)); }
-      finally { renderer.setRenderTarget(prevRT); }
-      await Promise.all(pending);
-      __preCompiled = Math.min(objs.length, i + batch);
-      loaderSet(`Menyiapkan shader… ${__preCompiled}/${objs.length}`, 0.95 + 0.02 * (__preCompiled / objs.length));
+      try {
+        for (const o of psPack.list) {
+          const k = _shaderRepKey(o, o.material);
+          if (k && !_compiledReps.has(k)) {
+            _compiledReps.add(k);
+            jobs.push(renderer.compileAsync(o, cam, scene));
+          }
+        }
+      } finally {
+        renderer.setRenderTarget(prevRT);
+      }
+      try { await Promise.all(jobs); } catch (_) {}
+      psPack.dispose();
+      ctx._placeStreamerPrecompileFactory = null;
     }
-    if (psPack) { psPack.dispose(); ctx._placeStreamerPrecompileFactory = null; }
-    for (const k of reps.keys()) _compiledReps.add(k);
-  }
-  loaderSet('Menyiapkan frame pertama…', 0.97);
-  await new Promise(r => requestAnimationFrame(r));
-  window.__compileMs = Math.round(performance.now() - __wt0); const __pu0 = performance.now();
-  /* [PERF] pre-upload terukur 8–97 s di headless (sinkron finish() menahan loading) -> MATI default, hanya ?preup untuk eksperimen */
-  if (/[?&]preup/.test(location.search)) { const fc = [], texs = new Set(), rtW = new THREE.WebGLRenderTarget(4, 4), prevRT = renderer.getRenderTarget(), sAU = renderer.shadowMap.autoUpdate, sNU = renderer.shadowMap.needsUpdate;
-    const addT = v => { if (v && v.isTexture && !v.isRenderTargetTexture && !v.isVideoTexture) texs.add(v); };
-    for (const k in U) addT(U[k] && U[k].value);
-    const ic = [], dr = new Map();
-    scene.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; fc.push(o); }
-      if (o.isInstancedMesh && o.count > 1) { ic.push(o, o.count); o.count = 1; }
-      const gm = o.geometry; if (gm && !dr.has(gm) && (o.isMesh || o.isLine || o.isPoints)) { dr.set(gm, [gm.drawRange.start, gm.drawRange.count]); gm.setDrawRange(0, o.isPoints ? 1 : o.isLine ? 2 : 3); }
-      const ms = Array.isArray(o.material) ? o.material.slice() : o.material ? [o.material] : []; if (o.customDepthMaterial) ms.push(o.customDepthMaterial);
-      for (const m of ms) { for (const k in m) addT(m[k]); if (m.uniforms) for (const k in m.uniforms) addT(m.uniforms[k] && m.uniforms[k].value); } });
-    for (const t of texs) { try { renderer.initTexture(t); } catch (e) {} }
-    renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = false;
-    try { renderer.setRenderTarget(rtW); renderer.render(scene, ortho); } finally { renderer.setRenderTarget(prevRT); renderer.shadowMap.autoUpdate = sAU; renderer.shadowMap.needsUpdate = sNU; rtW.dispose(); for (const o of fc) o.frustumCulled = true; for (let i = 0; i < ic.length; i += 2) ic[i].count = ic[i + 1]; for (const [gm, [a, b]] of dr) gm.setDrawRange(a, b); } renderer.getContext().finish(); }
-  window.__preupMs = Math.round(performance.now() - __pu0);
-} catch (e) { console.warn('[Boot compileAsync]', e); }
-/* Freeze Stage-0 static matrices BEFORE warmup so initial post-loader frames also skip 6,000x matrix multiplies! */
-freezeStaticMatrices();
-/* FULL-PIPELINE WARMUP GATE: render 1 frame senyap agar pass post-process siap sebelum #loader dibuka, dengan yield rAF */
-const __tk0 = performance.now(), __progsBeforeTick = renderer.info.programs ? renderer.info.programs.length : 0;
-ctx.state.__warming = true;
-try {
-  tick();
-} catch (err) {
-  console.error('[Warmup tick error]', err);
-} finally {
-  ctx.state.__warming = false;
-}
-window.__flProf = { prepMs: __prepMs, compileMs: window.__compileMs, preCompiled: __preCompiled, warmupTickMs: Math.round(performance.now() - __tk0),
-  programsBeforeTick: __progsBeforeTick, programsAfterTick: renderer.info.programs ? renderer.info.programs.length : 0,
-  // Programs the warm-up frame still had to build itself, i.e. what the precompile step missed.
-  lateTypes: /[?&]e2e/.test(location.search) && renderer.info.programs ? renderer.info.programs.slice(__progsBeforeTick).map(p => `${p.name || '?'}${p.cacheKey ? '#' + String(p.cacheKey).length : ''}`) : undefined };
-await new Promise(r => requestAnimationFrame(r));
-loaderSet('Menyiapkan tampilan…', 0.99); await tick0();
-if (document.fonts && document.fonts.ready) { try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 120))]); } catch (e) {} }
-await tick0();
-loaderSet('Siap', 1);
-{
+    return added;
+  };
+
+  /* Expose window.__dio before foreground GPU staging so background Stage-1 hydration & telemetry
+     have full scene access regardless of document visibility. */
+  window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, cloudVeilU, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, get placeStreamer() { return ctx.placeStreamer; }, get buildField() { return ctx.buildField; }, get coldStore() { return ctx.coldStore; }, get worldStreamer() { return ctx.worldStreamer; }, get loaderPipeline() { return ctx.loaderPipeline; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, OVERVIEW_SKYLINE, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, resources: ctx.resources, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
+    setRealTime: v => { ENV.realtime = !!v; if (v) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } },
+    go: (lon, lat, z) => { const [x, zz] = toXZ(lon, lat); Object.assign(CAM.goal, { x, z: zz, zoom: z }); Object.assign(CAM.cur, { x, z: zz, zoom: z, yaw: CAM.goal.yaw }); for (const k in CAM.vel) CAM.vel[k] = 0; }, setProj, src: v => { ctx.state.SRC_GOAL = v; } };
+
+  // Resumable foreground GPU staging state (pauses cleanly between compile batches if user switches tab mid-compile!)
+  let _compileObjs = null;
+  let _compileKeys = null;
+  let _compileCursor = 0;
+  let _compilePsPack = null;
+  let _compileAccumMs = 0;
   let _revealed = false;
+
   const finishReveal = () => {
     if (_revealed) return;
     _revealed = true;
     const ld = $('#loader');
-    if (LMAP.redraw && ctx.state.cam.isOrthographicCamera) { try { LMAP.redraw(ctx.state.cam); } catch (e) {} }
-    if (!REDUCED) {
+    if (LMAP.redraw && ctx.state.cam.isOrthographicCamera && !document.hidden) { try { LMAP.redraw(ctx.state.cam); } catch (e) {} }
+    if (!REDUCED && !document.hidden) {
       try {
         const r0 = performance.now(), cx = CAM.cur.x, cz = CAM.cur.z, R1 = viewH(CAM.cur.zoom) * Math.max(1, Math.max(1, innerWidth) / Math.max(1, innerHeight)) * 0.8 + 320, hasI = 'intensity' in sun.shadow, shI = hasI ? sun.shadow.intensity : 1;
         ctx.buildField?.lockRevealedRadius(cx, cz, Math.max(920, R1 + 120));
         U.uRise.value.set(0, cx, cz, 260);
-        const rise = () => { const k = Math.min(1, (performance.now() - r0) / 900), e = 1 - Math.pow(1 - k, 3); U.uRise.value.x = e * R1; if (hasI) sun.shadow.intensity = shI * (0.25 + 0.75 * e);
-          if (k < 1) requestAnimationFrame(rise); else { U.uRise.value.x = 1e9; if (hasI) sun.shadow.intensity = shI; } };
+        const rise = () => {
+          if (document.hidden) { U.uRise.value.x = 1e9; if (hasI) sun.shadow.intensity = shI; return; }
+          const k = Math.min(1, (performance.now() - r0) / 900), e = 1 - Math.pow(1 - k, 3);
+          U.uRise.value.x = e * R1;
+          if (hasI) sun.shadow.intensity = shI * (0.25 + 0.75 * e);
+          if (k < 1) requestAnimationFrame(rise);
+          else { U.uRise.value.x = 1e9; if (hasI) sun.shadow.intensity = shI; }
+        };
         requestAnimationFrame(rise);
       } catch (e) { U.uRise.value.x = 1e9; }
+    } else {
+      U.uRise.value.x = 1e9;
     }
     if (ld) { ld.classList.add('reveal'); setTimeout(() => { try { LMAP.dispose?.(); } catch (e) {} ld.remove(); }, REDUCED ? 0 : 900); }
     try { animate('.ui', { opacity: [0, 1], scale: [REDUCED ? 1 : 0.92, 1] }, { delay: stagger(0.06, { startDelay: REDUCED ? 0.1 : 0.35 }), type: 'spring', stiffness: 420, damping: 22 }); } catch (e) { document.querySelectorAll('.ui').forEach(el => { el.style.opacity = '1'; }); }
     try { placeScrim(); } catch (e) {}
   };
-  /* Hard failsafe: #loader tidak boleh pernah terkunci permanen di "OK" walau tab sempat throttled / backgrounded atau ada error pasca-warmup */
-  const _revealFailsafe = setTimeout(() => {
-    if (!_revealed) {
-      console.warn('[JakSim] Loader reveal failsafe triggered after OK');
-      if (!_rafId && !ctx.state.contextLost) { try { scheduleNext(); } catch (e) {} }
-      finishReveal();
-    }
-  }, 3500);
-  requestAnimationFrame(async () => {
-    try {
-      /* [LOADER v2] 1) Sample 2 live frames (capped at 100ms wall time) for truthful reveal calibration without delaying initial reveal */
-      _workSamples.length = 0;
-      clock.getDelta();
-      try { tick(); } catch (err) { console.error('[Reveal tick error]', err); }
-      const ft = [];
-      let wasHidden = document.hidden;
-      const tGate0 = performance.now();
-      let tPrev = tGate0;
-      for (let i = 0; i < 2 && (performance.now() - tGate0) < 100; i++) {
-        await new Promise(r => requestAnimationFrame(r));
-        if (document.hidden) wasHidden = true;
-        const tn = performance.now();
-        ft.push(tn - tPrev);
-        tPrev = tn;
-      }
-      if (!ft.length) ft.push(16.7);
-      ft.sort((a, b) => a - b);
-      const ws = _workSamples.length ? _workSamples.slice().sort((a, b) => a - b) : [16.7];
-      const med = ft[Math.floor(ft.length * 0.5)];
-      const workMed = ws[Math.floor(ws.length * 0.5)];
-      window.__gateMs = { med: +med.toFixed(1), workMed: +workMed.toFixed(1), n: ft.length };
-      if (!AQ.off && !wasHidden && !document.hidden) {
-        try {
-          const capMs = 1000 / Math.max(15, CFG.fpsCap || 60);
-          if (med > Math.max(55, capMs * 1.85)) applyQ(3);
-          else if (med > Math.max(40, capMs * 1.45)) applyQ(2);
-          else if (med > Math.max(30, capMs * 1.20)) applyQ(1);
-        } catch (err) { console.error('[Reveal applyQ error]', err); }
-      }
-      try { if (!/[?&]q=/.test(location.search) && !/[?&]tier=/.test(location.search)) { let pr = JSON.parse(localStorage.getItem(GPU.pk) || 'null');
-          const minT = (!GPU.isSoftware && ((GPU.isApple && !GPU.isIOS) || GPU.profile === 'discrete-high' || GPU.profile === 'discrete-mid')) ? 1 : 0;
-          if (!pr || pr.base !== GPU.base) pr = { base: GPU.base, adj: 0, cap: GPU.cap ?? (MOBILE ? 1 : 3) };
-          if (!wasHidden && !document.hidden) {
-            /* Hanya demosi bila work-time nyata berat (bukan hitch cold-boot/VSync!) & jangan kunci permanen cap ke 0 di Apple Silicon / GPU desktop */
-            if (workMed > 26 && med > 44 && GPU.tier > minT) { if ((pr.bad = (pr.bad || 0) + 1) >= 3) { pr.adj = Math.max(minT, GPU.tier - 1) - GPU.base; pr.bad = 0; } } else pr.bad = 0;
-            if (workMed < 9.5 && med < 22 && GPU.tier < (GPU.cap ?? 3) && _workSamples.length >= 4) { pr.adj = Math.min(GPU.cap ?? 3, GPU.tier + 1) - GPU.base; pr.cap = GPU.cap ?? 3; }
+
+  const runForegroundGpuActivation = async (expectedEpoch) => {
+    const lp = ctx.loaderPipeline;
+    if (lp?.isStale(expectedEpoch) || ctx.state.contextLost) return 'stale';
+    if (document.hidden || lp?.frozen) return 'paused_hidden';
+
+    // Refresh viewport & camera matrices in case window resized while tab was in background
+    resize();
+    updateSky(1);
+    applyCamera();
+    updView();
+    fitShadow(sun.userData.dir);
+    placeRim();
+    updateTreeLOD(true);
+    freezeStaticMatrices();
+
+    lp?.beginStage('gpu_shader_compile', 'Menyiapkan shader GPU…');
+
+    if (renderer.compileAsync) {
+      if (!_compileObjs) {
+        const cam = ctx.state.cam; cam.updateMatrixWorld();
+        const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
+        const reps = new Map();
+        scene.traverseVisible(o => {
+          if (!(o.isMesh || o.isPoints || o.isLine) || !o.material || !o.geometry) return;
+          if ((o.isInstancedMesh && o.count === 0) || !o.layers.test(cam.layers)) return;
+          if (o.frustumCulled && !o.isInstancedMesh && o.geometry.boundingSphere && !fr.intersectsObject(o)) return;
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+            const key = _shaderRepKey(o, m);
+            if (key && !reps.has(key)) reps.set(key, o);
           }
-          pr.ms = +med.toFixed(1); pr.workMs = +workMed.toFixed(1); pr.at = Date.now(); localStorage.setItem(GPU.pk, JSON.stringify(pr)); } } catch (e) {}
-      /* 3) Immediate reveal */
-      const tNow = performance.now();
-      AQ.t0 = AQ.last = tNow; AQ.acc = AQ.n = AQ.bad = AQ.good = 0; AQ.real = 16.7; AQ.live = true;
+        });
+        _compilePsPack = (!CFG.mobileLite && ctx._placeStreamerPrecompileFactory) ? ctx._placeStreamerPrecompileFactory() : null;
+        if (_compilePsPack) {
+          for (const o of _compilePsPack.list) {
+            const key = _shaderRepKey(o, o.material);
+            if (key && !reps.has(key)) reps.set(key, o);
+          }
+        }
+        _compileObjs = [...new Set(reps.values())];
+        _compileKeys = [...reps.keys()];
+        _compileCursor = 0;
+      }
+
+      const cam = ctx.state.cam;
+      const objs = _compileObjs;
+      const batch = CFG.mobileLite ? 4 : 10;
+      const budgetMs = CFG.mobileLite ? 15000 : 25000;
+      const target = ctx.renderPass?.rt || null;
+
+      while (_compileCursor < objs.length && _compileAccumMs < budgetMs) {
+        if (document.hidden || lp?.frozen || ctx.state.contextLost) {
+          return 'paused_hidden';
+        }
+        const tB0 = performance.now();
+        const end = Math.min(objs.length, _compileCursor + batch);
+        const prevRT = renderer.getRenderTarget(), pending = [];
+        renderer.setRenderTarget(target);
+        try {
+          for (let k = _compileCursor; k < end; k++) pending.push(renderer.compileAsync(objs[k], cam, scene));
+        } finally {
+          renderer.setRenderTarget(prevRT);
+        }
+        await Promise.all(pending);
+        _compileAccumMs += (performance.now() - tB0);
+        _compileCursor = end;
+        __preCompiled = _compileCursor;
+        const frac = objs.length > 0 ? (_compileCursor / objs.length) : 1;
+        if (lp) lp.updateStage('gpu_shader_compile', frac, `Menyiapkan shader… ${__preCompiled}/${objs.length}`);
+        else loaderSet(`Menyiapkan shader… ${__preCompiled}/${objs.length}`, 0.95 + 0.02 * frac, { direct: true });
+      }
+
+      if (_compilePsPack) { _compilePsPack.dispose(); _compilePsPack = null; ctx._placeStreamerPrecompileFactory = null; }
+      if (_compileKeys) { for (const k of _compileKeys) _compiledReps.add(k); }
+    }
+
+    if (document.hidden || lp?.frozen || ctx.state.contextLost) {
+      return 'paused_hidden';
+    }
+
+    lp?.completeStage('gpu_shader_compile', 'Menyiapkan frame pertama…');
+    lp?.beginStage('gpu_first_frame', 'Menyiapkan frame pertama…');
+    await (lp ? lp.yieldTask() : tick0());
+
+    window.__compileMs = Math.round(_compileAccumMs || (performance.now() - __wt0));
+    const __pu0 = performance.now();
+    /* [PERF] pre-upload terukur 8–97 s di headless (sinkron finish() menahan loading) -> MATI default, hanya ?preup untuk eksperimen */
+    if (/[?&]preup/.test(location.search)) { const fc = [], texs = new Set(), rtW = new THREE.WebGLRenderTarget(4, 4), prevRT = renderer.getRenderTarget(), sAU = renderer.shadowMap.autoUpdate, sNU = renderer.shadowMap.needsUpdate;
+      const addT = v => { if (v && v.isTexture && !v.isRenderTargetTexture && !v.isVideoTexture) texs.add(v); };
+      for (const k in U) addT(U[k] && U[k].value);
+      const ic = [], dr = new Map();
+      scene.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; fc.push(o); }
+        if (o.isInstancedMesh && o.count > 1) { ic.push(o, o.count); o.count = 1; }
+        const gm = o.geometry; if (gm && !dr.has(gm) && (o.isMesh || o.isLine || o.isPoints)) { dr.set(gm, [gm.drawRange.start, gm.drawRange.count]); gm.setDrawRange(0, o.isPoints ? 1 : o.isLine ? 2 : 3); }
+        const ms = Array.isArray(o.material) ? o.material.slice() : o.material ? [o.material] : []; if (o.customDepthMaterial) ms.push(o.customDepthMaterial);
+        for (const m of ms) { for (const k in m) addT(m[k]); if (m.uniforms) for (const k in m.uniforms) addT(m.uniforms[k] && m.uniforms[k].value); } });
+      for (const t of texs) { try { renderer.initTexture(t); } catch (e) {} }
+      renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = false;
+      try { renderer.setRenderTarget(rtW); renderer.render(scene, ortho); } finally { renderer.setRenderTarget(prevRT); renderer.shadowMap.autoUpdate = sAU; renderer.shadowMap.needsUpdate = sNU; rtW.dispose(); for (const o of fc) o.frustumCulled = true; for (let i = 0; i < ic.length; i += 2) ic[i].count = ic[i + 1]; for (const [gm, [a, b]] of dr) gm.setDrawRange(a, b); } renderer.getContext().finish(); }
+    window.__preupMs = Math.round(performance.now() - __pu0);
+
+    /* Freeze static matrices BEFORE warmup so initial post-loader frames also skip 6,000x matrix multiplies! */
+    freezeStaticMatrices();
+    /* FULL-PIPELINE WARMUP GATE: render 1 frame senyap agar pass post-process siap sebelum #loader dibuka */
+    const __tk0 = performance.now(), __progsBeforeTick = renderer.info.programs ? renderer.info.programs.length : 0;
+    ctx.state.__warming = true;
+    try {
+      tick();
     } catch (err) {
-      console.error('[Reveal gate error]', err);
+      console.error('[Warmup tick error]', err);
     } finally {
+      ctx.state.__warming = false;
+    }
+    ctx.enqueueShaderWarmup?.();
+    window.__flProf = { prepMs: __prepMs, compileMs: window.__compileMs, preCompiled: __preCompiled, warmupTickMs: Math.round(performance.now() - __tk0),
+      programsBeforeTick: __progsBeforeTick, programsAfterTick: renderer.info.programs ? renderer.info.programs.length : 0,
+      lateTypes: /[?&]e2e/.test(location.search) && renderer.info.programs ? renderer.info.programs.slice(__progsBeforeTick).map(p => `${p.name || '?'}${p.cacheKey ? '#' + String(p.cacheKey).length : ''}`) : undefined };
+
+    if (lp) lp.updateStage('gpu_first_frame', 0.65, 'Menyiapkan tampilan…');
+    else loaderSet('Menyiapkan tampilan…', 0.99, { direct: true });
+    if (document.fonts && document.fonts.ready) { try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 120))]); } catch (e) {} }
+    await (lp ? lp.yieldTask() : tick0());
+
+    _gpuActivated = true;
+    if (lp) lp.completeStage('gpu_first_frame', 'Siap');
+    loaderSet('Siap', 1, { direct: true });
+
+    const resumedFromBg = !!(lp?.gpuDeferredWhileHidden || lp?.bgTransitions > 0);
+    // Start live render loop and run brief foreground reveal calibration without ever blocking on hidden rAF!
+    const _revealFailsafe = setTimeout(() => {
+      if (!_revealed) {
+        if (!_rafId && !ctx.state.contextLost && !document.hidden) { try { scheduleNext(); } catch (e) {} }
+        finishReveal();
+      }
+    }, 1500);
+
+    const runRevealGate = async () => {
+      try {
+        _workSamples.length = 0;
+        clock.getDelta();
+        _prevVsyncT = 0;
+        let wasHidden = document.hidden || resumedFromBg;
+        if (!document.hidden) {
+          try { tick(); } catch (err) { console.error('[Reveal tick error]', err); }
+        }
+        const ft = [];
+        const tGate0 = performance.now();
+        let tPrev = tGate0;
+        if (!document.hidden && !resumedFromBg) {
+          for (let i = 0; i < 2 && (performance.now() - tGate0) < 100; i++) {
+            if (document.hidden) { wasHidden = true; break; }
+            await new Promise(resolve => {
+              let done = false;
+              const fin = () => { if (!done) { done = true; document.removeEventListener('visibilitychange', onVis); resolve(); } };
+              const onVis = () => { if (document.hidden) { wasHidden = true; fin(); } };
+              document.addEventListener('visibilitychange', onVis);
+              requestAnimationFrame(fin);
+            });
+            if (document.hidden) { wasHidden = true; break; }
+            const tn = performance.now();
+            ft.push(tn - tPrev);
+            tPrev = tn;
+          }
+        }
+        if (!ft.length) ft.push(16.7);
+        ft.sort((a, b) => a - b);
+        const ws = _workSamples.length ? _workSamples.slice().sort((a, b) => a - b) : [16.7];
+        const med = ft[Math.floor(ft.length * 0.5)];
+        const workMed = ws[Math.floor(ws.length * 0.5)];
+        window.__gateMs = { med: +med.toFixed(1), workMed: +workMed.toFixed(1), n: ft.length, resumedFromBg };
+        if (!AQ.off && !wasHidden && !document.hidden) {
+          try {
+            const capMs = 1000 / Math.max(15, CFG.fpsCap || 60);
+            if (med > Math.max(55, capMs * 1.85)) applyQ(3);
+            else if (med > Math.max(40, capMs * 1.45)) applyQ(2);
+            else if (med > Math.max(30, capMs * 1.20)) applyQ(1);
+          } catch (err) { console.error('[Reveal applyQ error]', err); }
+        }
+        try { if (!/[?&]q=/.test(location.search) && !/[?&]tier=/.test(location.search)) { let pr = JSON.parse(localStorage.getItem(GPU.pk) || 'null');
+            const minT = (!GPU.isSoftware && ((GPU.isApple && !GPU.isIOS) || GPU.profile === 'discrete-high' || GPU.profile === 'discrete-mid')) ? 1 : 0;
+            if (!pr || pr.base !== GPU.base) pr = { base: GPU.base, adj: 0, cap: GPU.cap ?? (MOBILE ? 1 : 3) };
+            if (!wasHidden && !document.hidden) {
+              if (workMed > 26 && med > 44 && GPU.tier > minT) { if ((pr.bad = (pr.bad || 0) + 1) >= 3) { pr.adj = Math.max(minT, GPU.tier - 1) - GPU.base; pr.bad = 0; } } else pr.bad = 0;
+              if (workMed < 9.5 && med < 22 && GPU.tier < (GPU.cap ?? 3) && _workSamples.length >= 4) { pr.adj = Math.min(GPU.cap ?? 3, GPU.tier + 1) - GPU.base; pr.cap = GPU.cap ?? 3; }
+            }
+            pr.ms = +med.toFixed(1); pr.workMs = +workMed.toFixed(1); pr.at = Date.now(); localStorage.setItem(GPU.pk, JSON.stringify(pr)); } } catch (e) {}
+        const tNow = performance.now();
+        AQ.t0 = AQ.last = tNow; AQ.acc = AQ.n = AQ.bad = AQ.good = 0; AQ.real = 16.7; AQ.live = true;
+      } catch (err) {
+        console.error('[Reveal gate error]', err);
+      } finally {
+        clearTimeout(_revealFailsafe);
+        finishReveal();
+        if (!_rafId && !document.hidden && !ctx.state.contextLost && !window.__pause) scheduleNext();
+        if (window.__longTasks && !window.__longTasks.bootDoneAt) {
+          window.__longTasks.bootDoneAt = performance.now();
+        }
+        if (/[?&](bench|prof=dom)/.test(location.search)) {
+          import('../core/bench-harness.js').then(m => m.initBenchHarness(ctx)).catch(e => console.error('[BenchHarness]', e));
+        }
+        if (/[?&]perf=1/.test(location.search) && !window.__perfBadge) {
+          const el = document.createElement('div');
+          el.id = 'jaksim-perf-badge';
+          el.style.cssText = 'position:fixed;top:64px;right:12px;z-index:9999;pointer-events:none;background:rgba(10,12,16,0.86);color:#7ee787;font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;padding:5px 8px;border:1px solid rgba(126,231,135,0.35);border-radius:6px;white-space:nowrap;';
+          el.textContent = 'PERF: init...';
+          document.body.appendChild(el);
+          window.__perfBadge = el;
+        }
+      }
+    };
+
+    if (document.hidden) {
       clearTimeout(_revealFailsafe);
       finishReveal();
-      if (window.__longTasks && !window.__longTasks.bootDoneAt) {
-        window.__longTasks.bootDoneAt = performance.now();
-      }
-      if (/[?&](bench|prof=dom)/.test(location.search)) {
-        import('../core/bench-harness.js').then(m => m.initBenchHarness(ctx)).catch(e => console.error('[BenchHarness]', e));
-      }
-      if (/[?&]perf=1/.test(location.search) && !window.__perfBadge) {
-        const el = document.createElement('div');
-        el.id = 'jaksim-perf-badge';
-        el.style.cssText = 'position:fixed;top:64px;right:12px;z-index:9999;pointer-events:none;background:rgba(10,12,16,0.86);color:#7ee787;font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;padding:5px 8px;border:1px solid rgba(126,231,135,0.35);border-radius:6px;white-space:nowrap;';
-        el.textContent = 'PERF: init...';
-        document.body.appendChild(el);
-        window.__perfBadge = el;
-      }
+    } else {
+      requestAnimationFrame(() => { runRevealGate(); });
     }
-  });
-}
-window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, cloudVeilU, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, get placeStreamer() { return ctx.placeStreamer; }, get buildField() { return ctx.buildField; }, get coldStore() { return ctx.coldStore; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, OVERVIEW_SKYLINE, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, resources: ctx.resources, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
-  setRealTime: v => { ENV.realtime = !!v; if (v) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } },
-  go: (lon, lat, z) => { const [x, zz] = toXZ(lon, lat); Object.assign(CAM.goal, { x, z: zz, zoom: z }); Object.assign(CAM.cur, { x, z: zz, zoom: z, yaw: CAM.goal.yaw }); for (const k in CAM.vel) CAM.vel[k] = 0; }, setProj, src: v => { ctx.state.SRC_GOAL = v; } };
+    return 'activated';
+  };
+
+  ctx.loaderPipeline?.completeStage('scene_setup_cold');
+  const gpuReg = ctx.loaderPipeline
+    ? ctx.loaderPipeline.registerGpuActivation(runForegroundGpuActivation)
+    : { deferred: false, promise: runForegroundGpuActivation(1) };
+
+  // When booting in foreground, await GPU staging so Stage-0 timings & first-frame warmup complete cleanly;
+  // when tab is hidden, return IMMEDIATELY so Stage-1 background asset prep finishes while tab is hidden!
+  if (!gpuReg.deferred && gpuReg.promise) {
+    try {
+      await gpuReg.promise;
+    } catch (e) {
+      console.warn('[Boot GPU activation]', e);
+    }
+  }
+} catch (e) { console.warn('[Boot compileAsync]', e); }
 }

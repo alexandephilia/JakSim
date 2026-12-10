@@ -385,7 +385,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
             vec3 _skyTint = mix(uSkyHorCol, uSkyZenCol, _skyRampAG) * mix(1.0, 0.36, clamp(_ovAG, 0.0, 1.0)) * (1.0 - _ovAG * 0.48);
             reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.12 + 0.08 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          if (uGlassP.w > 0.01 && (uNight > 0.01 || _paneFade > 0.02)) {
+          if (uGlassP.w > 0.01 && (uNight > 0.01 || uStormDark > 0.05 || _paneFade > 0.02)) {
             /* TRUE 3D INTERIOR PARALLAX MAPPING v2 + STAGED 24-HOUR ROOM/FLOOR SCHEDULE FOR ALL BESPOKE LANDMARKS! */
             vec3 _aWN2 = normalize(vArchWN);
             vec3 _aT = normalize(abs(_aWN2.y) > 0.85 ? vec3(1.0, 0.0, 0.0) : vec3(-_aWN2.z, 0.0, _aWN2.x));
@@ -411,14 +411,15 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
             float _bayGapM = smoothstep(0.06, 0.16, fract(_hCoord / (_bayW * 2.2))) * (1.0 - smoothstep(0.84, 0.94, fract(_hCoord / (_bayW * 2.2))));
             float _mOnA = _aKind > 1.5 ? 17.18 : (_aKind < 0.5 ? 17.68 : 17.80);
             float _mOffA = _aKind > 1.5 ? 22.4 : (_aKind < 0.5 ? 21.8 : 23.8);
-            float _mStagA = smoothstep(_mOnA + _flHA * 0.65, _mOnA + _flHA * 0.65 + 0.12, _hhA) * (1.0 - smoothstep(_mOffA + _flHA * 2.8, _mOffA + _flHA * 2.8 + 0.25, _hhA));
-            float _mDuskA = max(uNight, smoothstep(17.12, 17.90, _hhA) * (1.0 - smoothstep(29.70, 30.15, _hhA)));
+            float _stGlassA = smoothstep(0.12 + hash11(_bSeedA * 4.41) * 0.34 + _flHA * 0.16, 0.34 + hash11(_bSeedA * 4.41) * 0.34 + _flHA * 0.16, uStormDark) * 0.90;
+            float _mStagA = max(smoothstep(_mOnA + _flHA * 0.65, _mOnA + _flHA * 0.65 + 0.12, _hhA) * (1.0 - smoothstep(_mOffA + _flHA * 2.8, _mOffA + _flHA * 2.8 + 0.25, _hhA)), _stGlassA);
+            float _mDuskA = max(max(uNight, _stGlassA), smoothstep(17.12, 17.90, _hhA) * (1.0 - smoothstep(29.70, 30.15, _hhA)));
             float _occMask = smoothstep(0.46, 0.64, _rmOcc) * (0.24 + 0.76 * smoothstep(0.30, 0.74, _flHA));
             vec3 _macTint = mix(vec3(0.76, 0.88, 1.0), uGlassTint, step(0.42, hash12(vec2(_mColX * 1.7, _mRowY * 2.3) + _bSeedA)));
             vec3 _intMac = _macTint * (0.42 + 0.68 * _rmOcc) * _occMask * _spandrelM * _bayGapM * _mStagA * _mDuskA * 0.88;
             vec3 _intFinal = mix(_intMac, _int3D, _mullFade);
             float _ndvT = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-            float _trans = mix(0.42 + 0.58 * _ndvT, 1.0, max(uNight, _litA));
+            float _trans = mix(0.42 + 0.58 * _ndvT, 1.0, max(max(uNight, uStormDark * 0.88), _litA));
             totalEmissiveRadiance += _intFinal * (1.0 - _gFrame) * (1.0 - _isRoofG) * (clamp(uGlassP.w, 0.55, 1.05) * 0.58) * _trans;
           }`);
       });
@@ -503,8 +504,8 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
               reflectedLight.directSpecular += _keyRimC * (_sheenAS + _rim * (0.16 + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel);
             } }`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          if (uNight > 0.01 && uArchP.w > 0.01) {
-            totalEmissiveRadiance += uNight * uArchP.w * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
+          if (max(uNight, uStormDark) > 0.01 && uArchP.w > 0.01) {
+            totalEmissiveRadiance += max(uNight, uStormDark * 0.85) * uArchP.w * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
           }`);
       });
     };

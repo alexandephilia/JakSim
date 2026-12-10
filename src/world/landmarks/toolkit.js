@@ -196,8 +196,8 @@ const _archSolidMergedBase = (() => {
           float _1v = 1.0 - clamp(dot(_N, _V), 0.0, 1.0), _fresAS = _1v * _1v * _1v;
           vec3 _dNx = dFdx(_N), _dNy = dFdy(_N);
           float _svAS = clamp(dot(_dNx, _dNx) + dot(_dNy, _dNy), 0.0, 0.5);
-          float _vdAS = 1.0 / (1.0 + _svAS * 8.0);
-          float _zAS = smoothstep(0.42, 1.25, uZoom);
+          float _vdAS = 1.0 / (1.0 + _svAS * 18.0);
+          float _zAS = smoothstep(0.45, 1.35, uZoom);
           float _n2 = _ndH * _ndH, _n4 = _n2 * _n2, _ndH9 = _n4 * _n4 * _ndH;
           float _rim = _fresAS * _sunFace * _litS;
           float _sheenAS = _ndH9 * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS;
@@ -205,7 +205,8 @@ const _archSolidMergedBase = (() => {
           reflectedLight.directSpecular += _keyRimC * (_sheenAS + _rim * (0.16 + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel);
         } }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      if (uNight > 0.01 && _asFlood > 0.01) totalEmissiveRadiance += uNight * _asFlood * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
+      float _darkFlood = max(uNight, uStormDark * 0.85);
+      if (_darkFlood > 0.01 && _asFlood > 0.01) totalEmissiveRadiance += _darkFlood * _asFlood * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);`);
   });
 })();
 const _archSolidMergedRk = (() => {
@@ -330,7 +331,7 @@ const _archGlassMergedBase = (() => {
         reflectedLight.indirectSpecular += _skyTint * _fresS * (1.0 - _gFrame) * (0.12 + 0.08 * _agWet) * (0.72 + 0.28 * _zoomS) * (1.0 - uCel * 0.8); }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float _gNightLit = abs(vGlassM.w);
-      if (_gNightLit > 0.01 && (uNight > 0.01 || _paneFade > 0.02)) {
+      if (_gNightLit > 0.01 && (uNight > 0.01 || uStormDark > 0.05 || _paneFade > 0.02)) {
         vec3 _gTint = vGlassM.w < 0.0 ? vec3(1.18, 0.88, 0.42) : vec3(1.05, 0.84, 0.56);
         vec3 _aWN2 = normalize(vArchWN);
         vec3 _aT = normalize(abs(_aWN2.y) > 0.85 ? vec3(1.0, 0.0, 0.0) : vec3(-_aWN2.z, 0.0, _aWN2.x));
@@ -357,14 +358,15 @@ const _archGlassMergedBase = (() => {
         float _bayGapM = mix(smoothstep(0.06 - _mFx, 0.16 + _mFx, fract(_hCoord / (_bayW * 2.2))) * (1.0 - smoothstep(0.84 - _mFx, 0.94 + _mFx, fract(_hCoord / (_bayW * 2.2)))), 0.78, _nyqMx);
         float _mOnA = _aKind > 1.5 ? 17.18 : (_aKind < 0.5 ? 17.68 : 17.80);
         float _mOffA = _aKind > 1.5 ? 22.4 : (_aKind < 0.5 ? 21.8 : 23.8);
-        float _mStagA = smoothstep(_mOnA + _flHA * 0.65, _mOnA + _flHA * 0.65 + 0.12, _hhA) * (1.0 - smoothstep(_mOffA + _flHA * 2.8, _mOffA + _flHA * 2.8 + 0.25, _hhA));
-        float _mDuskA = max(uNight, smoothstep(17.12, 17.90, _hhA) * (1.0 - smoothstep(29.70, 30.15, _hhA)));
+        float _stGlassA = smoothstep(0.12 + hash11(_bSeedA * 4.41) * 0.34 + _flHA * 0.16, 0.34 + hash11(_bSeedA * 4.41) * 0.34 + _flHA * 0.16, uStormDark) * 0.90;
+        float _mStagA = max(smoothstep(_mOnA + _flHA * 0.65, _mOnA + _flHA * 0.65 + 0.12, _hhA) * (1.0 - smoothstep(_mOffA + _flHA * 2.8, _mOffA + _flHA * 2.8 + 0.25, _hhA)), _stGlassA);
+        float _mDuskA = max(max(uNight, _stGlassA), smoothstep(17.12, 17.90, _hhA) * (1.0 - smoothstep(29.70, 30.15, _hhA)));
         float _occMask = smoothstep(0.46, 0.64, _rmOcc) * (0.24 + 0.76 * smoothstep(0.30, 0.74, _flHA));
         vec3 _macTint = mix(vec3(0.76, 0.88, 1.0), _gTint, step(0.42, hash12(vec2(_mColX * 1.7, _mRowY * 2.3) + _bSeedA)));
         vec3 _intMac = _macTint * (0.42 + 0.68 * _rmOcc) * _occMask * _spandrelM * _bayGapM * _mStagA * _mDuskA * 0.88;
         vec3 _intFinal = mix(_intMac, _int3D, _mullFade);
         float _ndvT = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-        float _trans = mix(0.42 + 0.58 * _ndvT, 1.0, max(uNight, _litA));
+        float _trans = mix(0.42 + 0.58 * _ndvT, 1.0, max(max(uNight, uStormDark * 0.88), _litA));
         totalEmissiveRadiance += _intFinal * (1.0 - _gFrame) * (1.0 - _isRoofG) * (clamp(_gNightLit, 0.55, 1.05) * 0.58) * _trans;
       }`);
   });
@@ -473,10 +475,10 @@ const LMK = { bins: new Map(), lat: [],
   flush() {
     for (const _ of this._flushGen(false)) { /* synchronous Stage-0 flush */ }
   },
-  async flushAsync(yieldFn) {
+  async flushAsync(yieldFn, budgetMs = 4.5) {
     let t0 = performance.now();
     for (const _ of this._flushGen(true)) {
-      if (yieldFn && performance.now() - t0 > 16) {
+      if (yieldFn && performance.now() - t0 >= budgetMs) {
         await yieldFn();
         t0 = performance.now();
       }
@@ -531,21 +533,27 @@ const LMK = { bins: new Map(), lat: [],
       return rm;
     };
 
-    /* Pre-pass 0 (Build-Time Geometry Cleaner): strip hidden internal touching caps & semantic coplanar duplicates per building fid BEFORE merging (0 per-frame cost!) */
+    /* Pre-pass 0 (Build-Time Geometry Cleaner): strip hidden internal touching caps & semantic coplanar duplicates per building fid BEFORE merging (yields per building in flushAsync -> zero multi-second stalls!) */
     {
-      const dedupItems = [];
+      const byFid = new Map();
       for (const [mat, arr] of this.bins) {
         const isTrans = !!mat.transparent;
         for (let i = 0; i < arr.length; i++) {
           const g = arr[i];
           const fid = g.userData?.fid ?? -1;
           if (fid >= 0 && !isTrans) {
-            dedupItems.push({ geo: g, roleRank: g.userData?._semRole ?? 3, fid, isTransparent: false });
+            let grp = byFid.get(fid);
+            if (!grp) { grp = []; byFid.set(fid, grp); }
+            grp.push({ geo: g, roleRank: g.userData?._semRole ?? 3, fid, isTransparent: false });
           }
         }
       }
-      if (dedupItems.length >= 2) {
-        const dSt = cleanCoplanarAndInternalFaces(dedupItems);
+      let totalTrisRemoved = 0;
+      for (const grp of byFid.values()) {
+        if (grp.length < 2) continue;
+        if (allowYield) yield;
+        const dSt = cleanCoplanarAndInternalFaces(grp);
+        totalTrisRemoved += dSt.trisRemoved;
         if (typeof window !== 'undefined') {
           const acc = window.__lmkDedupStats || (window.__lmkDedupStats = { buildings: 0, internalCulled: 0, coplanarCulled: 0, trisRemoved: 0 });
           acc.buildings += dSt.buildings;
@@ -553,17 +561,17 @@ const LMK = { bins: new Map(), lat: [],
           acc.coplanarCulled += dSt.coplanarCulled;
           acc.trisRemoved += dSt.trisRemoved;
         }
-        if (dSt.trisRemoved > 0) {
-          for (const [mat, arr] of this.bins) {
-            let wi = 0;
-            for (let i = 0; i < arr.length; i++) {
-              const g = arr[i];
-              if (g.attributes?.position?.count >= 3) arr[wi++] = g;
-              else g.dispose();
-            }
-            arr.length = wi;
-            if (wi === 0) this.bins.delete(mat);
+      }
+      if (totalTrisRemoved > 0) {
+        for (const [mat, arr] of this.bins) {
+          let wi = 0;
+          for (let i = 0; i < arr.length; i++) {
+            const g = arr[i];
+            if (g.attributes?.position?.count >= 3) arr[wi++] = g;
+            else g.dispose();
           }
+          arr.length = wi;
+          if (wi === 0) this.bins.delete(mat);
         }
       }
     }
@@ -892,9 +900,10 @@ const LMK = { bins: new Map(), lat: [],
         for (const sg of part) sg.dispose();
         part.length = 0;
       }
-      const flushDetail = (cells, cfg, dropOnly = false) => {
+      const flushDetail = function* (cells, cfg, dropOnly = false) {
         for (const [k, part] of cells) {
           if (dropOnly) { for (const sg of part) sg.dispose(); part.length = 0; continue; }
+          if (allowYield) yield;
           const g = mergeGeometries(part); if (!g) continue;
           ctx.sanitizeGeometry(g);
           quantizeMobileGeometry(g, { dropMeta: true });
@@ -915,9 +924,9 @@ const LMK = { bins: new Map(), lat: [],
         }
         cells.clear();
       };
-      flushDetail(detailCells, { minZ: 0.68, castZ: mLite ? 99 : 1.55, rangka: false }, skipDet);
-      flushDetail(fineCells,   { minZ: 0.98, castZ: mLite ? 99 : 1.25, rangka: true }, skipFine);
-      flushDetail(medCells,    { minZ: 0.62, castZ: mLite ? 99 : 0.95, rangka: true });
+      yield* flushDetail(detailCells, { minZ: 0.68, castZ: mLite ? 99 : 1.55, rangka: false }, skipDet);
+      yield* flushDetail(fineCells,   { minZ: 0.98, castZ: mLite ? 99 : 1.25, rangka: true }, skipFine);
+      yield* flushDetail(medCells,    { minZ: 0.62, castZ: mLite ? 99 : 0.95, rangka: true });
       arr.length = 0;
       this.bins.delete(mat);
     }

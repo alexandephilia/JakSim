@@ -82,9 +82,9 @@ export function createSignAtlasBatcher(ctx) {
           varying vec2 vSignCtrl;`);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           if (vSignCtrl.y > 1.5) {
-            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * vSignGlow.w * mix(0.06, 1.55, smoothstep(0.04, 0.65, uNight));
+            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * vSignGlow.w * mix(0.06, 1.55, smoothstep(0.04, 0.65, max(uNight, uStormDark * 0.90)));
           } else if (vSignCtrl.y > 0.5) {
-            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * mix(vSignCtrl.x, vSignGlow.w, smoothstep(0.06, 0.72, uNight));
+            totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * mix(vSignCtrl.x, vSignGlow.w, smoothstep(0.06, 0.72, max(uNight, uStormDark * 0.90)));
           } else if (vSignCtrl.x > 0.001) {
             totalEmissiveRadiance += diffuseColor.rgb * vSignGlow.rgb * vSignCtrl.x;
           }`);
@@ -256,7 +256,7 @@ export function createSignAtlasBatcher(ctx) {
         patch(m, 'archSign_shared', sh => {
           sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nuniform vec3 uSignGlowCol;\nuniform vec2 uSignGlow;');
           sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-            totalEmissiveRadiance += diffuseColor.rgb * uSignGlowCol * mix(uSignGlow.x, uSignGlow.y, smoothstep(0.06, 0.72, uNight));`);
+            totalEmissiveRadiance += diffuseColor.rgb * uSignGlowCol * mix(uSignGlow.x, uSignGlow.y, smoothstep(0.06, 0.72, max(uNight, uStormDark * 0.90)));`);
         });
       }
     });

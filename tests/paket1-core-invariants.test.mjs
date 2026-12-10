@@ -11,9 +11,9 @@ test('deferred boot cleanup preserves West/South rings via f.c and keeps REC.{a,
   assert.doesNotMatch(main, /\bf\.cx\b|\bf\.cz\b/, 'FT entries store f.c = [x, z], never f.cx/f.cz');
   const doneIdx = main.indexOf('if (districts.allDone())');
   const elseIdx = main.indexOf('_runEarlyBootCleanup();', doneIdx);
-  const timeoutIdx = main.indexOf("districts.request('west')", elseIdx);
-  assert.ok(elseIdx > 0 && timeoutIdx > elseIdx, 'deferred West/South hydration block must exist');
-  const deferredBlock = main.slice(elseIdx, timeoutIdx);
+  const endIdx = main.indexOf('ctx.worldStreamer?.update(', elseIdx);
+  assert.ok(elseIdx > 0 && endIdx > elseIdx, 'deferred West/South hydration block must exist');
+  const deferredBlock = main.slice(elseIdx, endIdx);
   assert.doesNotMatch(deferredBlock, /ctx\.REC\.p\.length\s*=\s*0|ctx\.REC\.a\.length\s*=\s*0|ctx\.REC\.l\.length\s*=\s*0/,
     'must not wipe REC.{a,p,l} before deferred West/South districts mount');
 });

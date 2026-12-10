@@ -816,6 +816,7 @@ export async function initScbdSemanggi(ctx) {
         PROSPERITY (205 m), INFINITY & ETERNITY (205 m above ASHTA podium),
         RESIDENCE 8 A/B (188 m), & OFFICE 8 (fixed sculpted western tower + podium!)
      ========================================================================= */
+  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   addDet('w513330873', ({ fid, cx, cz, ring }) => {
     const rf = rectFrameOf(ring);
     const L = rf.L * 0.92, W = rf.W * 0.92;
@@ -1057,6 +1058,7 @@ export async function initScbdSemanggi(ctx) {
         RESIDENCES SOUTH TOWERS (w1244589747 196 m & w1244589748 192 m!)
         REBUILT 1:1 TO VERIFIED PHOTOS (01..05) & GOOGLE EARTH SATELLITE!
      ========================================================================= */
+  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   addDet('w125583159', ({ fid, cx, cz, ring }) => {
     const H = 30.5;
     /* Properly recessed >= 0.70 m glazing behind champagne limestone colonnade & horizontal cornice ledges! */
@@ -1434,6 +1436,7 @@ export async function initScbdSemanggi(ctx) {
         - Crenellated stepped beige granite entry podium + 3D Red Sphere IDX Portal + vaulted skylight atrium!
         - Sculpted curved spline white triple sail-wings + architectural glazed truss skybridge!
      ========================================================================= */
+  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   addDet('w228375370', ({ fid, cx, cz, ring, f }) => {
     /* 1) Stepped Beige Granite Grand Podium + Warm Terrace Roof + Vaulted Glass Central Trading Atrium */
     LMK.put(matIdxGranite, ext([scaleR(ring, 0.995)], -0.15, 6.2), fid);
@@ -1669,6 +1672,7 @@ export async function initScbdSemanggi(ctx) {
     }
   });
 
+  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   addDet('w122159999', ({ fid, cx, cz, ring }) => {
     /* THE ENERGY BUILDING 217 m (KPF + Atelier 6 — REBUILT 1:1 TO REAL ARCHITECTURE!):
        - Iconic sculpted SLOPED CRYSTALLINE BLADE rising diagonally from ~186 m (SW/South) up to
@@ -1956,6 +1960,7 @@ export async function initScbdSemanggi(ctx) {
     putFrame3DText(rfSc, 0, +(rfSc.hW * 0.96 + 0.25), H - 2.6, +1, 'SEQUIS', 2.4, 0.36, mat3DWhite, fid, { track: 0.14, carrierMat: matScbdDark });
   });
 
+  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   addDet('w513514530', ({ fid, cx, cz, ring }) => {
     /* SEQUIS TOWER 206 m (KPF LEED Platinum Banyan-tree design — REBUILT 1:1 to verified KPF official aerial step_32_shot_1.png!):
        - Bright silver-white dense pleated aluminum vertical fins (#E6EAEF) wrapping 4 interlocking staggered bundled tubes
@@ -2319,7 +2324,10 @@ export async function initScbdSemanggi(ctx) {
     matBlackGranite, matSequisFin, matD8GoldCrown,
     mat3DWhite, mat3DGold, mat3DRoyalBlue, mat3DRed, mat3DEmerald,
   };
+  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   initScbdUnderpass(ctx, sharedH);
+  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   initScbdDistrictEnv(ctx, sharedH);
+  if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
   initScbdSiteKit(ctx, sharedH);
 }

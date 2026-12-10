@@ -193,15 +193,23 @@ export function createTileStreamManager(ctx, opts = {}) {
     }
 
     let ran = 0;
+    const kin = ctx.worldStreamer?.getKinematics?.() || null;
+    const refX = kin?.leadActive ? (camX * 0.45 + kin.leadX * 0.55) : camX;
+    const refZ = kin?.leadActive ? (camZ * 0.45 + kin.leadZ * 0.55) : camZ;
     while (uploadQueue.length > 0) {
-      // Pick closest pending task to active camera (O(Q) where Q <= 220, < 0.01ms)
+      // Pick highest-priority pending task toward active camera + velocity lookahead (O(Q) where Q <= 220, < 0.01ms)
       let bestIdx = 0;
-      let bestD2 = Infinity;
+      let bestScore = Infinity;
       for (let i = 0; i < uploadQueue.length; i++) {
         const t = uploadQueue[i];
-        const dx = t.cx - camX, dz = t.cz - camZ;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+        const dx = t.cx - refX, dz = t.cz - refZ;
+        let sc = dx * dx + dz * dz;
+        if (kin?.leadActive) {
+          const cdx = t.cx - camX, cdz = t.cz - camZ;
+          const dCam2 = cdx * cdx + cdz * cdz;
+          if (dCam2 < sc) sc = dCam2;
+        }
+        if (sc < bestScore) { bestScore = sc; bestIdx = i; }
       }
       const task = uploadQueue[bestIdx];
       uploadQueue[bestIdx] = uploadQueue[uploadQueue.length - 1];

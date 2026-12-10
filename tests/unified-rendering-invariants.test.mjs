@@ -90,6 +90,12 @@ test('consistent locked DPR, Hardware MSAA 2x on sceneRT + Fused FXAA-lite defau
   assert.match(aq, /_dScale = 1\.0;\s*\n\s*AQ\.pendD = 0;/, 'AQ must never dynamically mutate DPR mid-session');
   assert.doesNotMatch(pip, /class DepthCopyPass/, 'redundant DepthCopyPass must stay removed (Three r180 resolves depth natively)');
   assert.match(pip, /FUSED LUMA-EDGE AA \(FXAA-LITE\)/, 'GRADE must include fused luma-edge AA');
+  assert.match(pip, /subpixRaw/, 'GRADE must include FXAA 3.11 sub-pixel aliasing low-pass blend for overview stability');
+  const ob = read('src/world/buildings/osm-buildings.js');
+  assert.doesNotMatch(ob, /wR \* 0\.82 \+ 12/, 'OVERVIEW_SKYLINE flat roofs must match concrete/membrane palette, never wall color');
+  assert.match(ob, /rectTier >= 0\.94 && tierRing\.length <= 5/, 'OVERVIEW_SKYLINE must not bloat non-rectangular roofs into wide OBBs');
+  const ren = read('src/engine/renderer.js');
+  assert.match(ren, /litSoft = 0\.25/, 'getShadowPCSS must run deterministic 4-tap rotated bilinear soft PCF at overview/mid zoom');
   assert.match(fl, /U\.uShadowNrmBias\.value = Math\.min\(1\.65,/, 'shadow normal bias must scale cleanly for zoom-out overview');
   assert.match(fl, /stillF/, 'opt-in TAA jitter must decay cleanly to 0 when camera is stationary');
   assert.match(fl, /rafNow/, 'frame-loop must use vsync-aligned rAF timestamp for smooth camera dt');
@@ -125,6 +131,10 @@ test('unified celestial, nighttime PJU optics, wet-road AA, and contextual vehic
   assert.match(trf, /v\._turnSig = v\.laneSlide > 0 \? 1 : -1;/, 'lane-change blinker sign must match LHT lateral decay direction');
   assert.match(trf, /meshKey === 'truckFire' \? 1\.5/, 'Damkar truckFire must emit emergency strobe wash');
   assert.match(trf, /meshKey === 'busSingle'/, 'busSingle must use 11.4m bus headlight/taillight offsets');
+  assert.match(trf, /float _dayBrk = smoothstep\(0\.28, 0\.85, _brk\)/, 'daytime clear traffic must adapt taillights strictly to time-of-day (no red daytime running glow)');
+  assert.match(trf, /float gVis = lampEnv;/, 'tailBeams ground red puddles must stay off in bright clear daylight and activate in dusk/night/storm');
+  assert.match(sky, /U\.uStormDark\.value \+=/, 'sky-weather must smoothly transition uStormDark during storms');
+  assert.match(eng, /stormWin = smoothstep\(/, 'evalInteriorV2 must cascade building windows ON smoothly during storm darkening');
   assert.match(trn, /trainBeamMesh\.layers\.set\(1\);/, 'trainBeamMesh must render in additive FX layer 1');
 });
 

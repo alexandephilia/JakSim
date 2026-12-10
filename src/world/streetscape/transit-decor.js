@@ -494,7 +494,7 @@ export async function initTransitDecor(ctx) {
         G2.lamp.push(new THREE.SphereGeometry(0.24, 8, 6).translate(px - tx * 0.42, 4.48, pz - tz * 0.42));
         if (k % 2) { const bo = o - 0.15, bx = x - tz * bo * sd + tx * 3, bz = z + tx * bo * sd + tz * 3; if (!roadNear(bx, bz, -1, 0.4) && !inPlaza(bx, bz)) G2.bench.push(new THREE.BoxGeometry(1.8, 0.45, 0.5).rotateY(Math.atan2(-tz, tx)).translate(bx, 0.23, bz)); } } }
     const mk = (a, m, sh = true) => { if (!a.length) return; const g = mergeGeometries(a.map(g => clean(g))); g.computeBoundingSphere(); const me = new THREE.Mesh(g, m); me.castShadow = sh; me.receiveShadow = true; scene.add(me); };
-    const lampM = patch(new THREE.MeshStandardMaterial({ color: 0xf8eed6, roughness: 0.26 }), 'parkLamp', sh => { sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.12, 0.86, 0.48) * uNight * 4.4;'); });
+    const lampM = patch(new THREE.MeshStandardMaterial({ color: 0xf8eed6, roughness: 0.26 }), 'parkLamp', sh => { sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.12, 0.86, 0.48) * max(uNight, uStormDark * 0.90) * 4.4;'); });
     const paveParkM = patch(new THREE.MeshStandardMaterial({ color: 0x8d8b85, roughness: 0.84 }), 'parkPave');
     const hedgeParkM = patch(new THREE.MeshStandardMaterial({ color: 0x3b662e, roughness: 0.88 }), 'parkHedge');
     const benchParkM = patch(new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 0.68 }), 'parkBench');
@@ -746,7 +746,7 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
       RG.push(colorize((g.index ? g.toNonIndexed() : g), () => (i === N / 2 - 1 || i === N / 2) ? GLS : ROOF)); }
     for (const [a, b] of PLAT) { const vm = (a + b) / 2; for (let u = u0 + 6; u < u1 - 4; u += 12) bx(0.5, 0.6, b - a + 4, u, hy(vm - vc) - 0.45, vm, WHT); } /* balok melintang di kepala kolom */ }
   const gm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }), 'gambir', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 2.2 : 0.15) * vec3(1.0, 0.95, 0.86); }'); });
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * max(uNight, uStormDark * 0.90) * (Nw.y < -0.5 ? 2.2 : 0.15) * vec3(1.0, 0.95, 0.86); }'); });
   const _gGmb = mergeGeometries(G);
   if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gGmb, { dropMeta: true });
   attachCpuDropOnUpload(_gGmb, !ctx.CFG?.mobileLite);
@@ -754,7 +754,7 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   for (let i = 0; i < G.length; i++) G[i].dispose(); G.length = 0;
   /* atap = mesh sendiri: cutaway diorama. Saat zoom dekat atap memudar (tetap memberi bayangan), jadi lorong peron & kereta yang melintas terbaca */
   const rm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25, transparent: false, side: THREE.FrontSide }), 'gambirR', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float isGlass = step(0.68, diffuseColor.b); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 2.4 : (isGlass > 0.5 ? 0.95 : 0.14)) * vec3(1.0, 0.92, 0.76); }'); });
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float isGlass = step(0.68, diffuseColor.b); totalEmissiveRadiance += diffuseColor.rgb * max(uNight, uStormDark * 0.90) * (Nw.y < -0.5 ? 2.4 : (isGlass > 0.5 ? 0.95 : 0.14)) * vec3(1.0, 0.92, 0.76); }'); });
   const _gGmbR = mergeGeometries(RG);
   if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gGmbR, { dropMeta: true });
   attachCpuDropOnUpload(_gGmbR, false);
@@ -1281,7 +1281,7 @@ await ctx.tick0?.();
   }
 
   const taMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.44, metalness: 0.24 }), 'taHub', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 1.95 : 0.14) * vec3(1.0, 0.96, 0.88); }');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * max(uNight, uStormDark * 0.90) * (Nw.y < -0.5 ? 1.95 : 0.14) * vec3(1.0, 0.96, 0.88); }');
   });
   const _gTaMain = mergeGeometries(G);
   if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gTaMain, { dropMeta: true });
@@ -1291,7 +1291,7 @@ await ctx.tick0?.();
   taMain.castShadow = true; taMain.receiveShadow = true; scene.add(taMain); PICK.push(taMain);
   for (let i = 0; i < G.length; i++) G[i].dispose(); G.length = 0;
   const taRoofMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.40, metalness: 0.30, transparent: false, side: THREE.FrontSide }), 'taHubR', sh => {
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 1.9 : 0.08) * vec3(1.0, 0.96, 0.88); }');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * max(uNight, uStormDark * 0.90) * (Nw.y < -0.5 ? 1.9 : 0.08) * vec3(1.0, 0.96, 0.88); }');
   });
   const _gTaRoof = mergeGeometries(RG);
   if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gTaRoof, { dropMeta: true });

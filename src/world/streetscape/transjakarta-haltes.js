@@ -1711,11 +1711,11 @@ export function buildTransJakartaHaltes(ctx, deps) {
   /* 5. MERGE & ADD TO SCENE (3 Total Draw Calls, Pure-Units Reverse-Z PolygonOffset -> ZERO Z-FLICKERING!) */
   const hm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, metalness: 0.10 }), 'halte', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float isWarmLed = step(0.95, diffuseColor.r) * step(0.90, diffuseColor.g) * step(0.70, diffuseColor.b); totalEmissiveRadiance += diffuseColor.rgb * uNight * (Nw.y < -0.5 ? 2.6 : 0.20) * vec3(1.0, 0.95, 0.86) + vec3(1.0, 0.90, 0.68) * isWarmLed * (0.4 + 2.8 * uNight); }');
+      '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float isWarmLed = step(0.95, diffuseColor.r) * step(0.90, diffuseColor.g) * step(0.70, diffuseColor.b); float _hDark = max(uNight, uStormDark * 0.90); totalEmissiveRadiance += diffuseColor.rgb * _hDark * (Nw.y < -0.5 ? 2.6 : 0.20) * vec3(1.0, 0.95, 0.86) + vec3(1.0, 0.90, 0.68) * isWarmLed * (0.4 + 2.8 * _hDark); }');
   });
   const gm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.12, transparent: true, opacity: 0.44, depthWrite: false }), 'halteG', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.91, 0.76) * uNight * 0.38;');
+      '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.91, 0.76) * max(uNight, uStormDark * 0.90) * 0.38;');
   });
   const { map: signMap, emMap: signEmMap } = atlas.finalizeTextures();
   const sm = patch(new THREE.MeshStandardMaterial({

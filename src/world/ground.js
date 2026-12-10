@@ -780,7 +780,7 @@ function groundMat(kind, extra = {}) {
           reflectedLight.directSpecular += uSunCol * (_shGlint * 0.64 + _pFres * 0.12 * _puddleSheet) * _glintAmt * _shSunV;
         }
       }
-      float _duskLampW = max(uNight, _ovG * smoothstep(15.8, 17.8, uHour) * 0.42);
+      float _duskLampW = max(max(uNight, uStormDark * 0.88), _ovG * smoothstep(15.8, 17.8, uHour) * 0.42);
       if ((wet + _puddleSheet) * _duskLampW > 0.01) {
         /* Physically-aligned camera-axis wet-road PJU specular streaks (zero fake cyberpunk neon grid; 3-tap fast path on MOBILE_SHADER!) */
         vec2 cb = normalize(uCamBack.xz + vec2(1e-5)); float rs = 0.0;
@@ -817,7 +817,7 @@ function groundMat(kind, extra = {}) {
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       // [MALAM & BADAI STAGED PJU] Genangan cahaya PJU terkalibrasi (tidak meledakkan trotoar putih ke bloom oranye!)
-      if (uNight > 0.005 || uHour > 17.4 || uHour < 6.5 || uOvercast > 0.55) {
+      if (uNight > 0.005 || uStormDark > 0.08 || uHour > 17.4 || uHour < 6.5 || uOvercast > 0.55) {
         float _gTier = vRoad.x >= 10.5 ? 0.0 : (vRoad.x >= 5.5 || isRoadF > 0.5 ? 0.5 : 1.0);
         vec2 _pjuG = pjuCircuitState(vWPos.xz, uHour, _gTier);
         if (_pjuG.x > 0.005) {
@@ -1318,7 +1318,8 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
       }
       /* Malam hari: pendaran lampu PJU sirkit feeder + pantulan jendela menara tinggi di tepi kali/danau + uplight dasar kolam air mancur! */
       vec3 _nightWaterGlow = vec3(0.0);
-      if (uNight > 0.01) {
+      float _wDark = max(uNight, uStormDark * 0.85);
+      if (_wDark > 0.01) {
         vec2 _wPju = pjuCircuitState(vWPos.xz, uHour, 0.5);
         float _wLamp0 = textureLod(uLampTex, mapUV(vWPos + vec3(_rDir.x * 8.0, 0.0, _rDir.y * 8.0)), 0.0).r;
         float _wLamp1 = textureLod(uLampTex, mapUV(vWPos + vec3(_rDir.x * 22.0, 0.0, _rDir.y * 22.0)), 1.0).r;
@@ -1328,10 +1329,10 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
         /* Pantulan cahaya jendela gedung tinggi (>18m) di tepi kanal/waduk/danau */
         float _tallBank = smoothstep(18.0, 75.0, max(_hNear.r, _hMid.r));
         float _winRip = smoothstep(0.38, 0.85, vnoise(vWPos.xz * vec2(0.45, 0.18) + vec2(uTime * 0.25, -uTime * 0.18)));
-        _nightWaterGlow += vec3(0.75, 0.64, 0.48) * _tallBank * _winRip * (0.04 + 0.10 * _fresW) * uNight;
+        _nightWaterGlow += vec3(0.75, 0.64, 0.48) * _tallBank * _winRip * (0.04 + 0.10 * _fresW) * _wDark;
         /* Uplight bawah air halus khusus kolam air mancur arsitektural (Bundaran HI, Pesona Monas, Istana, Lapangan Banteng) */
         if (_isFount > 0.5) {
-          _nightWaterGlow += vec3(0.04, 0.15, 0.20) * (0.55 + 0.45 * _crestK) * uNight;
+          _nightWaterGlow += vec3(0.04, 0.15, 0.20) * (0.55 + 0.45 * _crestK) * _wDark;
         }
       }
       /* Skala refleksi per bioma: sungai/kanal terkalibrasi (0.72x agar air tetap terbaca jelas di bayangan menara), danau & kolam taman jernih (1.0x), air mancur (0.90x) */

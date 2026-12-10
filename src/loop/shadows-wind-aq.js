@@ -429,9 +429,9 @@ function fitShadow(L) {
   const capFar = T4(5800, 6400, 6900, 7200);
   const SH_CAP = THREE.MathUtils.lerp(capNear, capFar, farCapK);
   const w = Math.min(SH_CAP, Math.max(x1 - x0, y1 - y0, 28) * 1.06);
-  /* 1/4-octave scale quantization + generous hysteresis cuts zoom-out shadow texel rescaling jumps in half! */
+  /* 1/4-octave scale quantization + wider hysteresis cuts zoom-out shadow texel rescaling jumps cleanly! */
   const still = Math.abs(CAM.vel.lz) < 0.04;
-  if (!(SH.S >= w)) SH.S = _shQuant(w * (still ? 1.03 : 1.08)); else if (SH.S > w * (still ? 1.26 : 1.32)) SH.S = _shQuant(w * (still ? 1.03 : 1.08));
+  if (!(SH.S >= w)) SH.S = _shQuant(w * (still ? 1.03 : 1.08)); else if (SH.S > w * (still ? 1.32 : 1.38)) SH.S = _shQuant(w * (still ? 1.03 : 1.08));
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
   if (!SH.A) { SH.A = sun; SH.B = null; SH.SA = SH.S; SH.f = 0; }
   SH.I0 = sun.intensity; SH.SA = SH.S;
@@ -458,9 +458,9 @@ function fitShadow(L) {
     && y0 >= F0.cy - F0.S * 0.49 && y1 <= F0.cy + F0.S * 0.49
   );
   const deferPanShadow = Boolean(
-    shChanged && SH.sig && !ctx.state.__warming && panFast
-    && insideBaked && sRatio < 1.22
-    && (nowMs - (SH._lastPanBakeMs || 0)) < 90
+    shChanged && SH.sig && !ctx.state.__warming && panFast && Math.abs(CAM.vel.lz) < 0.02
+    && insideBaked && sRatio < 1.06
+    && (nowMs - (SH._lastPanBakeMs || 0)) < 75
   );
   if (shChanged && !deferPanShadow) {
     SH.needStatic = true;

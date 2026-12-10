@@ -241,7 +241,7 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       { float _lLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float _lCap = mix(1.0, 0.56, smoothstep(0.45, 0.85, _lLuma));
-        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, uNight)), vec3(1.12)); }`);
+        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, max(uNight, uStormDark * 0.90))), vec3(1.12)); }`);
   });
 
   _matCache.set(cacheKey, patched);
@@ -359,7 +359,7 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       { float _lLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float _lCap = mix(1.0, 0.56, smoothstep(0.45, 0.85, _lLuma));
-        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, uNight)), vec3(1.12)); }`);
+        totalEmissiveRadiance += min(diffuseColor.rgb * uLogoGlowCol * mix(uLogoGlow.x, uLogoGlow.y * _lCap, smoothstep(0.06, 0.68, max(uNight, uStormDark * 0.90))), vec3(1.12)); }`);
   });
   _matCache.set(cacheKey, patched);
   return patched;

@@ -21,6 +21,8 @@ if (typeof window !== 'undefined') {
   }
 }
 import { createDistrictHydrator } from './world/landmarks/district-hydrator.js';
+import { createPredictiveWorldStreamer, SPATIAL_REGIONS } from './core/world-streamer.js';
+import { createBackgroundLoadingPipeline } from './core/background-loader.js';
 import { initDom } from './core/dom.js';
 import { beginBoot, releaseBoot, resetBootGuard, createBootLog, readBootLog, BOOT_LOG_KEY, crashGuardApplies } from './core/boot-guard.js';
 import { initOsmData } from './data/osm-loader.js';
@@ -198,25 +200,55 @@ async function boot() {
   };
 
   await step('dom', () => initDom(ctx));
+  const loaderPipeline = createBackgroundLoadingPipeline({
+    onProgress: (label, progress) => ctx.applyLoaderDom?.(label, progress),
+    isPointerBusy: () => !!(ctx.ptrs && ctx.ptrs.size > 0),
+    isCameraMoving: () => {
+      const cam = ctx.CAM;
+      return !!(cam && (Math.hypot(cam.vel.x, cam.vel.z) > 12 || Math.abs(cam.vel.lz) > 0.08));
+    },
+  });
+  ctx.loaderPipeline = loaderPipeline;
+  window.__loadTelemetry = () => loaderPipeline.getTelemetry();
+  ctx.resources.createScope('bg-loader').trackCleanup(() => loaderPipeline.dispose());
+
   const mLite = !!ctx.CFG?.mobileLite;
   { const C = ctx.CFG || {}; window.__bootLog?.event(`cfg:${C.profile || '?'} ${C.memLean ? 'lean' : 'std'} dpr${(C.dpr || 0).toFixed(2)} msaa${C.msaa}`, performance.now() - _tBoot0); }
-  ctx.tileDecodePool = createTileDecodePool(mLite ? 1 : 2);
+  const onAssetMetric = (url, m) => loaderPipeline.recordAsset(url, m);
+  ctx.tileDecodePool = createTileDecodePool(mLite ? 1 : 2, { onMetric: onAssetMetric });
   ctx.resources.createScope('core').trackCleanup(() => ctx.tileDecodePool?.dispose?.());
   const prebakedOpts = {
     mobileLite: mLite,
     mobileShader: !!ctx.CFG?.mobileShader,
     bakeDownsample: ctx.CFG?.bakeDownsample || 1,
+    onMetric: onAssetMetric,
   };
   if (mLite) {
     // Sequential mobile boot: never overlap 16MB jakpus.json decode with 37MB core-bakes gunzip!
+    loaderPipeline.beginStage('osm_fetch_decode');
     await step('osmData', () => initOsmData(ctx));
+    loaderPipeline.completeStage('osm_fetch_decode');
+
+    loaderPipeline.beginStage('prebaked_assets');
     ctx.PREBAKED = await step('prebaked', () => loadPrebakedAssets(import.meta.env?.BASE_URL || './', ctx.tileDecodePool, prebakedOpts));
-    ctx.PARCEL_ASSETS_PROMISE = loadParcelAssets(import.meta.env?.BASE_URL || './');
+    loaderPipeline.completeStage('prebaked_assets');
+
+    loaderPipeline.beginStage('parcel_assets');
+    ctx.PARCEL_ASSETS_PROMISE = loadParcelAssets(import.meta.env?.BASE_URL || './', ctx.tileDecodePool);
   } else {
     const baseUrl = import.meta.env?.BASE_URL || './';
-    const prebakedPromise = loadPrebakedAssets(baseUrl, ctx.tileDecodePool, prebakedOpts);
-    ctx.PARCEL_ASSETS_PROMISE = loadParcelAssets(baseUrl);
+    loaderPipeline.beginStage('osm_fetch_decode');
+    const prebakedPromise = loadPrebakedAssets(baseUrl, ctx.tileDecodePool, prebakedOpts).then(res => {
+      loaderPipeline.completeStage('prebaked_assets');
+      return res;
+    });
+    ctx.PARCEL_ASSETS_PROMISE = loadParcelAssets(baseUrl, ctx.tileDecodePool).then(res => {
+      loaderPipeline.completeStage('parcel_assets');
+      return res;
+    });
     await step('osmData', () => initOsmData(ctx));
+    loaderPipeline.completeStage('osm_fetch_decode');
+    loaderPipeline.beginStage('prebaked_assets');
     ctx.PREBAKED = await prebakedPromise;
   }
   await step('math', () => initMath(ctx));
@@ -231,14 +263,26 @@ async function boot() {
   }
   await step('buildingMat', () => initBuildingMat(ctx));
   await step('facadeModules', () => initFacadeModules(ctx));
+  loaderPipeline.beginStage('ground_terrain');
   await step('ground', () => initGround(ctx));
+  loaderPipeline.completeStage('ground_terrain');
+
+  loaderPipeline.beginStage('roads_rail');
   await step('roads', () => initRoads(ctx));
+  loaderPipeline.completeStage('roads_rail');
+
   await step('parcelStore', async () => {
     const pa = await ctx.PARCEL_ASSETS_PROMISE;
     if (pa?.store) ctx.PARCEL_STORE = pa.store;
     ctx.PARCEL_ASSETS = pa || null;
+    loaderPipeline.completeStage('parcel_assets');
   });
+
+  loaderPipeline.beginStage('osm_buildings');
   await step('osmBuildings', () => initOsmBuildings(ctx));
+  loaderPipeline.completeStage('osm_buildings');
+
+  loaderPipeline.beginStage('landmarks_core');
   await step('landmarkToolkit', () => initLandmarkToolkit(ctx));
   await step('coreLandmarks', () => {
     /* Build 100% of Monas Hero Core + Istana + Katedral + Istiqlal + Banteng + Bundaran HI Plaza in Stage 0
@@ -251,21 +295,35 @@ async function boot() {
     if (ctx.LMK?.bins?.size) ctx.LMK.flush();
     ctx.flushSignAtlas?.();
   });
+  loaderPipeline.completeStage('landmarks_core');
+
+  loaderPipeline.beginStage('vegetation_bakes');
   await step('vegAndBakes', () => initVegetationAndBakes(ctx));
+  loaderPipeline.completeStage('vegetation_bakes');
   if (ctx.PREBAKED) {
     ctx.PREBAKED.cityBakes = null;
     ctx.PREBAKED.pbr = null;
     ctx.PREBAKED.wind = null;
   }
+  loaderPipeline.beginStage('traffic_graph');
   await step('traffic', () => initTraffic(ctx));
+  loaderPipeline.completeStage('traffic_graph');
+
+  loaderPipeline.beginStage('surface_maps');
   await step('surfaceMaps', () => initSurfaceMaps(ctx));
+  loaderPipeline.completeStage('surface_maps');
   ctx.PREBAKED = null;
+
+  loaderPipeline.beginStage('atmosphere_sky_post');
   await step('cloudsAviation', () => initCloudsAviationPrecip(ctx));
   await step('skyWeather', () => initSkyWeather(ctx));
   await step('postPipeline', () => initPostPipeline(ctx));
   await step('cameraHud', () => initCameraPickingHud(ctx));
   await step('audio', () => initAudio(ctx));
   await step('shadowsWindAQ', () => initShadowsWindAQ(ctx));
+  loaderPipeline.completeStage('atmosphere_sky_post');
+
+  loaderPipeline.beginStage('scene_setup_cold');
   // Split city-spanning merged meshes into cullable cells while their vertex data is still on the CPU (`?nosplit` disables).
   if (!/[?&]nosplit/.test(location.search)) ctx.giantSplitter = createGiantMeshSplitter(ctx);
   ctx.giantSplitter?.run();
@@ -332,35 +390,42 @@ async function boot() {
   };
   _publishBootDataset(false);
 
-  // Stage 1: Budgeted post-reveal hydration (yields to rAF between slices so user can pan/zoom smoothly immediately)
-  const yieldFrame = () => new Promise(r => requestAnimationFrame(() => {
-    const ptrBusy = !!(ctx.ptrs && ctx.ptrs.size > 0);
-    const cam = ctx.CAM;
-    const velBusy = !!(cam && (Math.hypot(cam.vel.x, cam.vel.z) > 12 || Math.abs(cam.vel.lz) > 0.08));
-    if (ptrBusy || velBusy) requestAnimationFrame(r);
-    else r();
-  }));
+  // Stage 1: Background-capable, render-independent hydration (yields cleanly to rAF ONLY when foregrounded + actively panning/zooming, never deadlocks when tab is hidden!)
+  const yieldFrame = () => loaderPipeline.yieldTask({ interactive: true, preferRaf: true });
   let _sliceYieldCnt = 0;
   const yieldSlice = () => {
-    const ptrBusy = !!(ctx.ptrs && ctx.ptrs.size > 0);
-    const cam = ctx.CAM;
-    const velBusy = !!(cam && (Math.hypot(cam.vel.x, cam.vel.z) > 12 || Math.abs(cam.vel.lz) > 0.08));
-    if (ptrBusy || velBusy || ((++_sliceYieldCnt & 3) === 0)) return yieldFrame();
-    return new Promise(r => setTimeout(r, 0));
+    const interactive = !document.hidden && ((++_sliceYieldCnt & 3) === 0);
+    return loaderPipeline.yieldTask({ interactive });
+  };
+  ctx.yieldStreamSlice = yieldSlice;
+  const _diffNewSceneObjects = (prevSet) => {
+    const ch = ctx.scene?.children;
+    if (!ch) return [];
+    const added = [];
+    for (let i = 0; i < ch.length; i++) {
+      const o = ch[i];
+      if (!prevSet.has(o)) added.push(o);
+    }
+    return added;
   };
   const flushChunk = (withShadows = false) => async () => {
+    const _prev = ctx.scene ? new Set(ctx.scene.children) : null;
     if (ctx.LMK?.bins?.size) {
-      if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice);
+      if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice, mLite ? 3.8 : 4.8);
       else ctx.LMK.flush();
     }
     ctx.flushSignAtlas?.();
-    /* Split giant meshes BEFORE any yield/render frame so GPU upload + dropAfterUpload cannot null a.array before spatial-split runs! */
+    /* Split giant meshes & scan coldStore BEFORE any yield/render frame (and before smooth-mount tuck!)
+       so GPU upload + dropAfterUpload cannot null a.array and coldStore reads final scale=1 boundingSpheres. */
     ctx.giantSplitter?.run();
-    await yieldSlice();
     ctx.coldStore?.scan();
+    if (_prev && ctx.state.stage1Active) {
+      ctx.registerSmoothMount?.(_diffNewSceneObjects(_prev), 0.56);
+    }
     await yieldSlice();
     ctx.freezeStaticMatrices?.();
     ctx.rebuildPickIndex?.();
+    ctx.enqueueShaderWarmup?.();
     window.__modKey = '';
     if (withShadows) {
       ctx.shadowRegistry?.markDirty?.();
@@ -368,10 +433,10 @@ async function boot() {
     }
   };
 
-  /* Batch landmark flushes every 3 modules on both Mobile & Desktop to eliminate multi-second main-thread merge stalls. */
+  /* Batch landmark flushes with strict wall-clock slicing so regional hydration never freezes camera pan/orbit/zoom. */
   const runLandmarkBatch = async (regionLabel, tasks, withShadows = false) => {
-    const _BUDGET_MS = mLite ? 10 : 14;
-    const flushEvery = 3;
+    const _BUDGET_MS = mLite ? 6 : 8;
+    const flushEvery = 2;
     let _sliceStart = performance.now();
     let sinceFlush = 0;
     for (let i = 0; i < tasks.length; i++) {
@@ -442,22 +507,45 @@ async function boot() {
     if (Array.isArray(ctx.OCC)) ctx.OCC.length = 0;
   };
 
-  const districts = createDistrictHydrator({
-    load: async (region) => {
-      const mod = region === 'west'
+  /* Authoritative Predictive World Streamer:
+     - Tracks camera frustum, velocity, heading, direction reversals, & zoom level across 9 spatial West/South sub-zones
+     - Prefetches JS bundles in Ring 2, builds ONLY prioritized Ring 0/1 sub-zones in <= 4.5ms time-sliced LMK flushes
+     - Pivots priority & cancels stale queued sub-zones on rapid direction reversal (zero blanket whole-city preload!) */
+  const worldStreamer = createPredictiveWorldStreamer({
+    regions: SPATIAL_REGIONS,
+    mobileLite: mLite,
+    memLean: !!ctx.CFG?.memLean,
+    idlePrefetch: !mLite,
+    getBuildField: () => ctx.buildField,
+    isPointerBusy: () => !!(ctx.ptrs && ctx.ptrs.size > 0),
+    loadBundle: async (bundleKey) => {
+      const mod = bundleKey === 'west'
         ? await import('./world/landmarks/stage1-west.js')
         : await import('./world/landmarks/stage1-south.js');
-      return region === 'west' ? mod.getWestLandmarkTasks(ctx) : mod.getSouthLandmarkTasks(ctx);
+      return bundleKey === 'west' ? mod.getWestLandmarkTasks(ctx) : mod.getSouthLandmarkTasks(ctx);
     },
-    mount: async (region, tasks, allMounted) => {
-      await runLandmarkBatch(region, tasks, true);
+    buildTask: async (regionId, taskName, fn, isUrgent) => {
+      await (isUrgent ? yieldSlice() : yieldFrame());
+      try {
+        await step(taskName, fn);
+      } catch (e) {
+        console.error(`[Stream ${regionId}:${taskName}]`, e);
+      }
+      // Flush per-module so LMK bins never accumulate multi-second dedup/merge backlogs!
+      if (ctx.LMK?.bins?.size) {
+        await yieldSlice();
+        await step(`lmkFlush_${taskName}`, flushChunk(false));
+      }
+    },
+    flushSubzone: async (regionId, allMounted, isUrgent) => {
+      await yieldSlice();
       ctx.flushStage1Trees?.(allMounted);
       /* Split before yielding a frame so newly flushed meshes cannot CPU-drop attribute arrays prior to spatial-split. */
       ctx.giantSplitter?.run();
       await yieldFrame();
       ctx.coldStore?.scan();
       ctx.freezeStaticMatrices?.();
-      await ctx.precompileStage1Shaders?.();
+      ctx.enqueueShaderWarmup?.();
       ctx.state._rescanShadows = true;
       ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
       if (ctx.SH) ctx.SH.needStatic = true;
@@ -465,30 +553,25 @@ async function boot() {
         _runFullBootCleanup();
       }
     },
-    onError: (region, e) => console.error(`[OnDemand ${region}]`, e),
+    onAllResident: () => {
+      if (ctx.state.hydrationDone) _runFullBootCleanup();
+    },
+    onError: (region, e) => console.error(`[Stream ${region}]`, e),
   });
+  ctx.worldStreamer = worldStreamer;
+  window.__worldStreamer = worldStreamer;
 
-  /* Viewport-aware regional streaming: boot mounts Central Jakarta immediately for fast first frame,
-     while West & South trigger whenever the visible viewport approaches their bounds (accounting for zoom!).
-     On Desktop (!mLite), West & South also hydrate smoothly in budgeted slices right after boot so overview
-     and cross-district sightlines never show empty bespoke holes. */
-  {
-    let _restX = NaN, _restZ = NaN, _restT = 0;
-    const westTriggerX = mLite ? -900 : -500;
-    const southTriggerZ = mLite ? 1550 : 1200;
-    ctx.ensureDistrictLandmarks = (camX, camZ, camZoom = 1) => {
-      if (!ctx.state.hydrationDone) return;
-      if (ctx.CFG?.memLean) {
-        const now = performance.now();
-        if (!(Math.abs(camX - _restX) < 2 && Math.abs(camZ - _restZ) < 2)) { _restX = camX; _restZ = camZ; _restT = now; return; }
-        if (now - _restT < 1200) return;
-      }
-      const viewPad = camZoom > 0.05 ? Math.min(2600, 620 / camZoom) : 2600;
-      if (camX - viewPad < westTriggerX) districts.request('west');
-      if (camZ + viewPad > southTriggerZ) districts.request('south');
-    };
-    window.__ensureDistrictLandmarks = ctx.ensureDistrictLandmarks;
-  }
+  // Legacy hydrator adapter kept strictly for external callers/tests expecting `districts` / `ensureDistrictLandmarks`
+  const districts = {
+    request: (region) => worldStreamer.requestRegion(region, true),
+    allDone: () => worldStreamer.allDone(),
+  };
+
+  ctx.ensureDistrictLandmarks = (camX, camZ, camZoom = 1) => {
+    if (!ctx.state.hydrationDone) return;
+    worldStreamer.update(camX, camZ, camZoom);
+  };
+  window.__ensureDistrictLandmarks = ctx.ensureDistrictLandmarks;
 
   const tailStage1Tasks = [
     ['monasHIPlazas', () => initMonasHIPlazas(ctx)],
@@ -524,12 +607,15 @@ async function boot() {
     await yieldFrame();
 
     // 1. Central Jakarta (loaded dynamically on both Desktop and Mobile; West & South stream on-demand via ensureDistrictLandmarks!)
+    ctx.state._autoSmoothMount = true;
     try {
       const centralMod = await step('loadCentralChunk', () => import('./world/landmarks/stage1-central.js'));
       await runLandmarkBatch('central', centralMod.getCentralLandmarkTasks(ctx), true);
       if ((ctx.state.EXTRA_TREES?.length || 0) > (ctx.state._extraTreesConsumed || 0)) {
         await yieldSlice();
+        const _prevTrees = ctx.scene ? new Set(ctx.scene.children) : null;
         ctx.flushStage1Trees?.(false);
+        if (_prevTrees) ctx.registerSmoothMount?.(_diffNewSceneObjects(_prevTrees), 0.52);
       }
     } catch (e) {
       console.error('[Stage1 central]', e);
@@ -543,20 +629,30 @@ async function boot() {
         if (mLite && name.startsWith('lmkFlush')) await yieldFrame();
         _sliceStart = performance.now();
       }
+      ctx.state._autoSmoothMount = isMeshEmit && name !== 'trainsPedsLife';
+      const _prevTail = (isMeshEmit && name !== 'trainsPedsLife' && ctx.scene) ? new Set(ctx.scene.children) : null;
       try {
         await step(name, fn);
       } catch (e) {
         console.error(`[Stage1 ${name}]`, e);
+      } finally {
+        ctx.state._autoSmoothMount = false;
       }
       if (isMeshEmit) {
-        await yieldFrame();
+        /* Split & scan synchronously BEFORE next paint so Stasiun Gambir, Halte TransJakarta, Plaza Monas,
+           and street furniture tuck cleanly into smoothMountQueue with ZERO 1-frame full-height flash! */
         ctx.giantSplitter?.run();
-        await yieldFrame();
         ctx.coldStore?.scan();
+        if (_prevTail) {
+          ctx.registerSmoothMount?.(_diffNewSceneObjects(_prevTail), 0.56);
+        }
         ctx.freezeStaticMatrices?.();
+        await yieldFrame();
         _sliceStart = performance.now();
       }
     }
+    ctx.state._autoSmoothMount = false;
+    ctx.restoreSceneAdd?.();
     await yieldFrame();
     ctx.giantSplitter?.run();
     await yieldFrame();
@@ -579,14 +675,11 @@ async function boot() {
           if (!keepForDeferred) r._rings = r._ring = r._c = undefined;
         }
       }
-      if (!mLite) {
-        // Desktop: hydrate West & South in smooth budgeted background slices right after boot so
-        // overview / macro views never have missing West/South bespoke buildings.
-        setTimeout(() => {
-          districts.request('west');
-          districts.request('south');
-        }, 450);
-      }
+      // Arm buildField region holds for all unloaded West/South sub-zones (protecting opening Monas viewport)
+      // so NO deferred region ever reveals empty lots prematurely or pops bespoke landmarks without Tectonic Rise!
+      const _cam0x = ctx.CAM?.cur?.x ?? 0, _cam0z = ctx.CAM?.cur?.z ?? 0;
+      ctx.worldStreamer?.armPendingRegions((cx, cz, r) => Math.hypot(cx - _cam0x, cz - _cam0z) <= r + 480);
+      ctx.worldStreamer?.update(_cam0x, _cam0z, ctx.CAM?.cur?.zoom ?? 1.5);
     }
     const spEl = ctx.$?.('#sp');
     if (spEl) spEl.textContent = (ctx.PEDS?.length || 0).toLocaleString('id-ID');
@@ -599,6 +692,7 @@ async function boot() {
     if (ctx.SH) ctx.SH.needStatic = true;
     if (ctx.DYN) ctx.DYN.scanF = -999;
     window.__bootProfile.hydratedMs = Math.round(performance.now() - _tBoot0);
+    loaderPipeline.markStage1Complete();
     window.__bootGuardDone?.();
     window.__bootProfile.top = _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12);
     _publishBootDataset(true);

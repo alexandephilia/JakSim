@@ -18,7 +18,7 @@ export function createCityBuildField(opts = {}) {
   const w = Math.max(1, opts.w ?? 10000);
   const d = Math.max(1, opts.d ?? 10000);
   const size = opts.size ?? 64;
-  const riseDurationSec = opts.riseDurationSec ?? 0.78;
+  const riseDurationSec = opts.riseDurationSec ?? 0.62;
   const totalCells = size * size;
 
   const data = new Uint8Array(totalCells);
@@ -32,6 +32,9 @@ export function createCityBuildField(opts = {}) {
   // Per-frame count of visible (needed) cold meshes still decompressing per cell
   const frameWaiting = new Uint16Array(totalCells);
   const frameNeeded = new Uint16Array(totalCells);
+  // Authoritative sub-zone build hold: prevents empty Stage-0 ground from prematurely rising & locking `revealed=1`
+  // before a deferred West/South bespoke landmark sub-zone finishes building & staging!
+  const regionHold = new Uint8Array(totalCells);
   const activeFlag = new Uint8Array(totalCells);
   const activeList = [];
   let shadowMilestonePending = false;
@@ -79,8 +82,8 @@ export function createCityBuildField(opts = {}) {
    * while `markColdOffscreen`'s `revealed` & `isCellProtected` guards prevent any bleed into visible/boot regions.
    */
   function regionCellBox(cx, cz, radius = 0) {
-    if (!(radius >= 260)) return sphereToCellBox(cx, cz);
-    const rEff = Math.min(radius * 0.68, 340);
+    if (!(radius >= 160)) return sphereToCellBox(cx, cz);
+    const rEff = Math.min(radius * 0.82, 460);
     return [
       clampCell(Math.floor((cx - rEff - x0) * invW)),
       clampCell(Math.floor((cz - rEff - z0) * invD)),
@@ -178,6 +181,54 @@ export function createCityBuildField(opts = {}) {
     return true;
   }
 
+  function holdRegionBox(rx0, rz0, rx1, rz1, isCellProtected = null) {
+    const ix0 = clampCell(Math.floor((rx0 - x0) * invW));
+    const ix1 = clampCell(Math.floor((rx1 - x0) * invW));
+    const iz0 = clampCell(Math.floor((rz0 - z0) * invD));
+    const iz1 = clampCell(Math.floor((rz1 - z0) * invD));
+    let dirty = false;
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const row = iz * size;
+      const cz = z0 + (iz + 0.5) * cellD;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const idx = row + ix;
+        if (revealed[idx]) continue;
+        if (isCellProtected) {
+          const cx = x0 + (ix + 0.5) * cellW;
+          if (isCellProtected(cx, cz, cellR + 80)) continue;
+        }
+        if (regionHold[idx] < 255) regionHold[idx]++;
+        if (val[idx] > 0) {
+          val[idx] = 0;
+          data[idx] = 0;
+          milestoneFlag[idx] = 0;
+          dirty = true;
+        }
+        activate(idx);
+      }
+    }
+    return dirty;
+  }
+
+  function releaseRegionBox(rx0, rz0, rx1, rz1) {
+    const ix0 = clampCell(Math.floor((rx0 - x0) * invW));
+    const ix1 = clampCell(Math.floor((rx1 - x0) * invW));
+    const iz0 = clampCell(Math.floor((rz0 - z0) * invD));
+    const iz1 = clampCell(Math.floor((rz1 - z0) * invD));
+    let released = 0;
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const row = iz * size;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const idx = row + ix;
+        if (regionHold[idx] > 0) {
+          regionHold[idx]--;
+          released++;
+        }
+      }
+    }
+    return released;
+  }
+
   /** Reset per-frame visible counters before ColdStore scans entries. */
   function beginFrame() {
     frameWaiting.fill(0);
@@ -226,20 +277,18 @@ export function createCityBuildField(opts = {}) {
       if (!inView) continue;
 
       const wait = frameWaiting[idx];
-      const need = frameNeeded[idx];
-      let tgt = 1.0;
-      if (wait > 0) {
-        const warmFrac = need > 0 ? 1.0 - wait / need : 0.0;
-        tgt = warmFrac < 0.30 ? 0.0 : Math.min(0.42, (warmFrac - 0.30) * 0.65);
-      }
+      const held = regionHold[idx] > 0;
+      /* Atomic unified reveal: NEVER rise halfway (0.10 pancake or 0.42 stiff freeze!) while
+         ANY mesh or deferred sub-zone in this cell is still loading. Hold cleanly at 0.0 until
+         100% of the cell is GPU-ready, then rise in ONE unbroken organic wave (0.0 -> 1.0)! */
+      const tgt = (held || wait > 0) ? 0.0 : 1.0;
 
       const prev = val[idx];
       let cur = prev;
       if (snapReady && tgt >= 0.999) {
         cur = 1.0;
       } else if (cur < tgt) {
-        const rate = tgt >= 0.999 ? stepAmt : stepAmt * 0.72;
-        cur = Math.min(tgt, cur + rate);
+        cur = Math.min(tgt, cur + stepAmt);
       }
 
       if (cur !== prev) {
@@ -255,7 +304,7 @@ export function createCityBuildField(opts = {}) {
         }
       }
 
-      if (cur >= 0.999 && wait === 0) {
+      if (cur >= 0.999 && wait === 0 && !held) {
         val[idx] = 1.0;
         revealed[idx] = 1;
         milestoneFlag[idx] = 1;
@@ -289,6 +338,8 @@ export function createCityBuildField(opts = {}) {
     minValForBox,
     consumeShadowMilestone,
     markColdOffscreen,
+    holdRegionBox,
+    releaseRegionBox,
     beginFrame,
     noteVisibleMesh,
     step,

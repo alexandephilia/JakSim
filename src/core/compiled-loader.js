@@ -1,24 +1,33 @@
 import { decodeJKBK } from './jkbk-format.js';
+import { fetchCachedArrayBuffer, gunzipArrayBuffer, pruneAssetCache } from './asset-cache.js';
 
-async function fetchGunzipArrayBuffer(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  const buf = await res.arrayBuffer();
-  const u8 = new Uint8Array(buf);
-  const isGz = u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b;
-  if (!isGz) return buf;
-  return await new Response(
-    new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))
-  ).arrayBuffer();
+async function fetchGunzipArrayBuffer(url, versionTag = '', onMetric = null, namespace = '') {
+  const fetched = await fetchCachedArrayBuffer(url, { versionTag, namespace });
+  const t0 = performance.now();
+  const rawBuf = await gunzipArrayBuffer(fetched.buf);
+  if (onMetric) {
+    try {
+      onMetric(url, {
+        cacheHit: fetched.cacheHit,
+        bytes: fetched.bytes,
+        fetchMs: fetched.fetchMs,
+        decompMs: Math.round(performance.now() - t0),
+      });
+    } catch (_) {}
+  }
+  return rawBuf;
 }
 
 /**
- * Small parallel Worker pool for zero-copy gunzip + binary decode of JKBK assets.
+ * Bounded parallel Worker pool for zero-copy gunzip + binary decode of JKBK & raw assets
+ * with persistent Cache Storage, in-flight request deduplication, and asset telemetry.
  * Falls back transparently to main-thread decoding if Workers are unavailable.
  */
-export function createTileDecodePool(size = 2) {
+export function createTileDecodePool(size = 2, opts = {}) {
   const workers = [];
   const pending = new Map();
+  const inFlight = new Map();
+  const onMetric = typeof opts.onMetric === 'function' ? opts.onMetric : null;
   let nextId = 1;
   let rr = 0;
   let disposed = false;
@@ -29,12 +38,18 @@ export function createTileDecodePool(size = 2) {
       try {
         const w = new Worker(new URL('../workers/tile-decode.worker.js', import.meta.url), { type: 'module' });
         w.onmessage = (ev) => {
-          const { reqId, ok, data, error } = ev.data || {};
+          const { reqId, ok, data, meta, error } = ev.data || {};
           const entry = pending.get(reqId);
           if (!entry) return;
           pending.delete(reqId);
-          if (ok) entry.resolve(data);
-          else entry.reject(new Error(error || 'Tile decode worker failed'));
+          if (ok) {
+            if (onMetric && meta) {
+              try { onMetric(meta.url || entry.url, meta); } catch (_) {}
+            }
+            entry.resolve(data);
+          } else {
+            entry.reject(new Error(error || 'Tile decode worker failed'));
+          }
         };
         w.onerror = (err) => {
           for (const [id, entry] of pending) {
@@ -51,25 +66,37 @@ export function createTileDecodePool(size = 2) {
     }
   }
 
-  function decode(url, kind) {
+  function decode(url, kind, versionTag = '', namespace = '') {
     if (disposed) return Promise.reject(new Error('TileDecodePool disposed'));
     const absUrl = new URL(url, typeof location !== 'undefined' ? location.href : 'http://localhost/').href;
+    const dedupKey = `${kind}|${absUrl}|${namespace}|${versionTag}`;
+    const existing = inFlight.get(dedupKey);
+    if (existing) return existing;
+
+    let p;
     if (workers.length > 0) {
       const w = workers[rr++ % workers.length];
       const reqId = nextId++;
-      return new Promise((resolve, reject) => {
-        pending.set(reqId, { resolve, reject, worker: w });
-        w.postMessage({ reqId, url: absUrl, kind });
+      p = new Promise((resolve, reject) => {
+        pending.set(reqId, { resolve, reject, worker: w, url: absUrl });
+        w.postMessage({ reqId, url: absUrl, kind, versionTag, namespace });
+      });
+    } else {
+      p = fetchGunzipArrayBuffer(absUrl, versionTag, onMetric, namespace).then(buf => {
+        if (kind === 'jkbk') return decodeJKBK(buf).entries;
+        return buf;
       });
     }
-    return fetchGunzipArrayBuffer(absUrl).then(buf => {
-      if (kind === 'jkbk') return decodeJKBK(buf).entries;
-      return buf;
-    });
+    inFlight.set(dedupKey, p);
+    p.finally(() => {
+      if (inFlight.get(dedupKey) === p) inFlight.delete(dedupKey);
+    }).catch(() => {});
+    return p;
   }
 
   function dispose() {
     disposed = true;
+    inFlight.clear();
     for (const entry of pending.values()) entry.reject(new Error('TileDecodePool disposed'));
     pending.clear();
     for (let i = 0; i < workers.length; i++) {
@@ -172,8 +199,11 @@ export async function loadPrebakedAssets(baseUrl = './', pool = null, opts = {})
     const manifest = await manRes.json();
     if (!manifest || (manifest.version !== 1 && manifest.version !== 2)) return null;
 
-    const decodeRaw = (url) => pool ? pool.decode(url, 'raw') : fetchGunzipArrayBuffer(url);
-    const decodeJkbk = (url) => pool ? pool.decode(url, 'jkbk') : fetchGunzipArrayBuffer(url).then(b => decodeJKBK(b).entries);
+    const versionTag = String(manifest.osmTimestamp || manifest.generatedAt || manifest.version || 'v2');
+    pruneAssetCache(versionTag, 'prebaked').catch(() => {});
+    const onMetric = typeof opts.onMetric === 'function' ? opts.onMetric : null;
+    const decodeRaw = (url) => pool ? pool.decode(url, 'raw', versionTag, 'prebaked') : fetchGunzipArrayBuffer(url, versionTag, onMetric, 'prebaked');
+    const decodeJkbk = (url) => pool ? pool.decode(url, 'jkbk', versionTag, 'prebaked') : fetchGunzipArrayBuffer(url, versionTag, onMetric, 'prebaked').then(b => decodeJKBK(b).entries);
 
     const hasCityBakes = manifest.version >= 2 && !!manifest.cityBakes;
     let pbrBuf, windBuf, coreBakes;
