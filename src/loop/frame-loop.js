@@ -1336,6 +1336,32 @@ try {
     }
     if (psPack) { psPack.dispose(); ctx._placeStreamerPrecompileFactory = null; }
     for (const k of reps.keys()) _compiledReps.add(k);
+    /* Post-processing programs (SMAA, grade, overlays, output) are full-screen ShaderMaterials the scene walk above
+       never sees, so all of them used to be linked inside the warm-up frame, on top of its geometry uploads.
+       Compile them here too, each against the target its pass draws into: the last enabled pass draws to the
+       canvas (sRGB output, tone mapping), every other pass into a linear render target. */
+    if (!/[?&]postpre=0/.test(location.search)) {
+      const passes = (composer.passes || []).filter(p => p && p.enabled !== false);
+      const quadGeo = passes.map(p => p.fsQuad?._mesh?.geometry).find(Boolean) || new THREE.PlaneGeometry(2, 2);
+      const linRT = ctx.renderPass?.rt || null, jobs = [], seenMat = new Set();
+      const prevRT = renderer.getRenderTarget();
+      try {
+        passes.forEach((pass, i) => {
+          const mats = [];
+          const take = v => { if (v && v.isMaterial && !seenMat.has(v)) { seenMat.add(v); mats.push(v); } };
+          for (const k of Object.keys(pass)) {
+            const v = pass[k];
+            if (!v || typeof v !== 'object' || v.isScene || v.isCamera) continue;
+            take(v); take(v.material);
+            if (Array.isArray(v)) v.forEach(take);
+          }
+          if (!mats.length) return;
+          renderer.setRenderTarget(i === passes.length - 1 ? null : linRT);
+          for (const m of mats) jobs.push(renderer.compileAsync(new THREE.Mesh(quadGeo, m), ortho).catch(() => {}));
+        });
+      } finally { renderer.setRenderTarget(prevRT); }
+      await Promise.all(jobs);
+    }
   }
   loaderSet('Menyiapkan frame pertama…', 0.97);
   await new Promise(r => requestAnimationFrame(r));
