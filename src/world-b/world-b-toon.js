@@ -75,7 +75,7 @@ float sampleShadow4(vec3 wp, vec3 N){
   vec3 pOff = wp + N * (uShadowNrmBias * (0.78 + 1.05 * slope)) + uSunDir * (uShadowNrmBias * 0.35);
   float bias = 0.00042 + slope * 0.00058;
   vec4 sc0 = uShadowMat * vec4(pOff, 1.0);
-  float c0In = smoothstep(0.0, 0.16, sc0.x) * smoothstep(1.0, 0.84, sc0.x) * smoothstep(0.0, 0.16, sc0.y) * smoothstep(1.0, 0.84, sc0.y) * smoothstep(0.0, 0.04, sc0.z) * smoothstep(1.0, 0.96, sc0.z);
+  float c0In = smoothstep(0.0, 0.16, sc0.x) * (1.0 - smoothstep(0.84, 1.0, sc0.x)) * smoothstep(0.0, 0.16, sc0.y) * (1.0 - smoothstep(0.84, 1.0, sc0.y)) * smoothstep(0.0, 0.04, sc0.z) * (1.0 - smoothstep(0.96, 1.0, sc0.z));
   float s1 = c0In > 0.001 ? pcf4(uShadowTex, uShadowMat, pOff, bias, uShadowTexel) : 1.0;
   if (uShadowBlend > 0.001 && c0In > 0.001) {
     float s2 = pcf4(uShadowTex2, uShadowMat2, pOff, bias, uShadowTexel);

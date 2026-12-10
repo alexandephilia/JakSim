@@ -433,15 +433,14 @@ export function initPlazaIndonesiaSurroundings(ctx) {
       LMK.put(matBikeGrn, box(frame(-513.4, 1050.0, 0), 0, 0, 0.502, 1.25, 0.016, 120.0), -1);
     }
 
-    /* 3D) Pedestrian Signal Gantries & Stainless Curb Guardrails framing Halte Bundaran HI Astra Crosswalk (step_38_shot_2!) */
+    /* 3D) Live-Synced Pedestrian Signal Gantries framing Halte Bundaran HI Astra Crosswalk (zero static decorative lights!) */
     for (const [gx, gz, ga] of [[-515.5, 1112.0, 0], [-472.5, 1112.0, Math.PI], [-515.5, 1054.0, 0], [-472.5, 1054.0, Math.PI]]) {
       if (!isSpotClear(gx, gz, 0.9, 0.2)) continue;
+      if (ctx.apillRegistry && ctx.apillRegistry.attachLandmarkApill(gx, gz, ga, { armLen: 3.8 })) continue;
       const fSig = frame(gx, gz, ga);
       LMK.put(matDarkSteel, cyl(gx, gz, 0.24, 5.2, 0.11, 0.14, 8), -1);
       LMK.put(matDarkSteel, box(fSig, 1.8, 0, 5.15, 3.8, 0.16, 0.16), -1);
       LMK.put(matDarkSteel, box(fSig, 3.2, 0, 4.55, 0.42, 1.15, 0.46), -1);
-      LMK.put(matLampGlow,  box(fSig, 3.2, 0.24, 4.92, 0.26, 0.26, 0.06), -1);
-      LMK.put(matFlagRed,   box(fSig, 3.2, 0.24, 5.26, 0.26, 0.26, 0.06), -1);
     }
   }
 

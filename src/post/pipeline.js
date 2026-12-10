@@ -307,14 +307,14 @@ const sscsPass = CFG.fastMobile ? {
         float cvx = clamp(-lapN * 0.9, 0.0, 1.0) * silK, ccv = clamp(lapN * 0.9, 0.0, 1.0) * silK;
         float dayG = (1.0 - smoothstep(0.35, 0.85, uNight)) * sunActive;
         float sunF = mix(0.35, 1.0, clamp(dot(N, uSunView), 0.0, 1.0)) * dayG + 0.30 * (1.0 - dayG);
-        float cavPx = smoothstep(0.46, 0.18, pxM);
+        float cavPx = 1.0 - smoothstep(0.18, 0.46, pxM);
         /* Restrained architectural crease depth only (no bright white convex outline halos!) */
         col *= 1.0 + (0.025 * cvx * sunF - 0.055 * ccv) * cavZ * cavPx * rW * uAmt;
       }
       /* Early-out 4-step contact shadow march when zoomed out (pxM >= 0.78) or already shadowed -> nol double-darkening overlap bayangan! */
       if (dayK >= 0.02 && pxM < 0.78) {
         float facing = smoothstep(0.16, 0.44, dot(N, uSunView));
-        float nearK = smoothstep(0.78, 0.22, pxM);
+        float nearK = 1.0 - smoothstep(0.22, 0.78, pxM);
         float litProxy = smoothstep(0.06, 0.28, dot(col, vec3(0.2126, 0.7152, 0.0722)));
         if (facing > 0.01 && nearK > 0.01 && litProxy > 0.02) {
           float stepM = clamp(pxM * 1.45, 0.16, 1.65);
@@ -334,7 +334,7 @@ const sscsPass = CFG.fastMobile ? {
             if (uRevZ > 0.5 ? (zS <= 0.00002) : (zS > 0.9998)) continue;
             vec3 Ps = viewPos(su, zS);
             float diff = Ps.z - Pray.z;
-            float hit = smoothstep(minBias, minBias * 2.6, diff) * smoothstep(thick, thick * 0.28, diff);
+            float hit = smoothstep(minBias, minBias * 2.6, diff) * (1.0 - smoothstep(thick * 0.28, thick, diff));
             occ = max(occ, hit * (1.0 - fi / 5.0));
           }
           vec3 shTint = mix(vec3(0.76, 0.82, 0.90), vec3(0.56, 0.52, 0.70), uCel);
@@ -362,19 +362,31 @@ const VOL_NF = { value: new THREE.Vector3(1, 8000, 1) }, VOL_TOL = { value: new 
 const VOL_LINZ = `uniform vec3 uNF; uniform vec2 uTol; uniform float uRevZ;
         float linZ(float z){ float zs = mix(z, 1.0 - z, uRevZ); return uNF.z > 0.5 ? uNF.x + zs * (uNF.y - uNF.x) : uNF.x * uNF.y / max(uNF.y - zs * (uNF.y - uNF.x), 1e-3); }
         float depthTol(float zc){ return max(uTol.x, zc * uTol.y); }`;
-/* [Z2] fungsi peta bayangan kota untuk shader post-process (god rays & kipas) */
+/* [Z2] fungsi peta bayangan kota untuk shader post-process (bilinear PCF 1:1 selaras dengan surface cityVis di renderer.js!) */
 const CITY_GLSL = `uniform sampler2D uCityShTex; uniform mat4 uCityShMat; uniform float uCityOn, uCityBias, uCityTexel, uCityTexW, uRevZ;
         float cityUnpack(vec4 v){ return dot(v, vec4(0.99609375, 0.003890991, 1.5199184e-5, 5.9604645e-8)); }
         float shCmpV(float zr, float d){ return uRevZ > 0.5 ? step(d, zr) : step(zr, d); }
+        float shBilinV(sampler2D smap, vec2 uv, vec2 mapSize, float zr){
+          vec2 tx = vec2(1.0) / mapSize;
+          vec2 p = uv * mapSize - 0.5;
+          vec2 f = fract(p);
+          vec2 b = (floor(p) + 0.5) * tx;
+          vec2 hi = vec2(1.0) - tx;
+          float s00 = shCmpV(zr, cityUnpack(textureLod(smap, clamp(b, tx, hi), 0.0)));
+          float s10 = shCmpV(zr, cityUnpack(textureLod(smap, clamp(b + vec2(tx.x, 0.0), tx, hi), 0.0)));
+          float s01 = shCmpV(zr, cityUnpack(textureLod(smap, clamp(b + vec2(0.0, tx.y), tx, hi), 0.0)));
+          float s11 = shCmpV(zr, cityUnpack(textureLod(smap, clamp(b + tx, tx, hi), 0.0)));
+          return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+        }
         bool isSkyV(float z){ return uRevZ > 0.5 ? (z <= 0.00004) : (z > 0.9992); }
         float cityVis(vec3 wp){
           if (uCityOn < 0.5) return -1.0;
           vec4 sc = uCityShMat * vec4(wp, 1.0);
           if (sc.x < 0.002 || sc.x > 0.998 || sc.y < 0.002 || sc.y > 0.998 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return -1.0;
           sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
-          float o = uCityTexel * 0.75, zr = uRevZ > 0.5 ? (sc.z + uCityBias) : (sc.z - uCityBias);
-          return 0.5 * (shCmpV(zr, cityUnpack(textureLod(uCityShTex, sc.xy + vec2(-o, -o), 0.0)))
-                      + shCmpV(zr, cityUnpack(textureLod(uCityShTex, sc.xy + vec2(o, o), 0.0))));
+          vec2 mSz = vec2(1.0 / max(uCityTexel, 1e-5));
+          float zr = uRevZ > 0.5 ? (sc.z + uCityBias) : (sc.z - uCityBias);
+          return shBilinV(uCityShTex, sc.xy, mSz, zr);
         }
         uniform sampler2D uDynShTex; uniform mat4 uDynShMat; uniform float uDynOn, uDynTexel, uDynTexW, uDynBias;
         float dynVisV(vec3 wp, vec3 sd){
@@ -431,17 +443,18 @@ class VolumetricPass extends Pass {
         ${CITY_GLSL}
         varying vec2 vUv;
         float shUnpack(vec4 v){ return dot(v, vec4(0.99609375, 0.003890991, 1.5199184e-5, 5.9604645e-8)); }
-        /* visibilitas Matahari dari SHADOW MAP asli: dynamic uShadowBias + 0.08 border match Cascade 0 (tanpa dynVisV 80-fetch waste!) */
+        /* 1:1 aligned Cascade 0 volumetric shadow visibility (matches renderer.js 0.02..0.16 crossfade border & bilinear PCF!) */
         float shadowVis(vec3 sp, out float inside){
           vec4 sc = uShadowMat * vec4(sp, 1.0); sc.xyz /= max(sc.w, 1e-4);
-          vec2 e = min(sc.xy, 1.0 - sc.xy);
-          inside = clamp(min(e.x, e.y) * 12.5, 0.0, 1.0) * (uRevZ > 0.5 ? step(0.001, sc.z) : step(sc.z, 0.999));
-          if (inside <= 0.0) return 1.0;
+          inside = smoothstep(0.02, 0.16, sc.x) * (1.0 - smoothstep(0.84, 0.98, sc.x))
+                 * smoothstep(0.02, 0.16, sc.y) * (1.0 - smoothstep(0.84, 0.98, sc.y))
+                 * smoothstep(0.0, 0.05, sc.z) * (1.0 - smoothstep(0.95, 1.0, sc.z));
+          if (inside <= 0.001) return 1.0;
           sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
-          float bAbs = max(abs(uShadowBias) * 0.85, 0.00012);
-          float o = uShadowTexel * 0.75, zr = uRevZ > 0.5 ? (sc.z + bAbs) : (sc.z - bAbs);
-          return 0.25 * (shCmpV(zr, shUnpack(textureLod(uShadowTex, sc.xy + vec2(-o, -o), 0.0))) + shCmpV(zr, shUnpack(textureLod(uShadowTex, sc.xy + vec2(o, -o), 0.0)))
-                       + shCmpV(zr, shUnpack(textureLod(uShadowTex, sc.xy + vec2(-o, o), 0.0))) + shCmpV(zr, shUnpack(textureLod(uShadowTex, sc.xy + vec2(o, o), 0.0))));
+          float bAbs = max(abs(uShadowBias), 0.00010);
+          float zr = uRevZ > 0.5 ? (sc.z + bAbs) : (sc.z - bAbs);
+          vec2 mSz = vec2(1.0 / max(uShadowTexel, 1e-5));
+          return shBilinV(uShadowTex, sc.xy, mSz, zr);
         }
         /* bayangan awan di udara: proyeksi titik ke bidang awan searah Matahari + celah kursor Part/Carve (godrays menembus celah yang dibelah!) */
         float cloudS(vec3 sp){
@@ -494,8 +507,8 @@ class VolumetricPass extends Pass {
           }
           return 1.0 - occ;
         }
-        /* [Z2] di luar cascade presisi: peta bayangan kota (geometri asli) -> fallback heightfield hanya di luar peta kota */
-        float farVis(vec3 sp, vec3 sDir){ float c = cityVis(sp + sDir * uCityTexW * 1.2); return c >= 0.0 ? c : volSunVis(sp, sDir); }
+        /* [Z2] 1:1 aligned with renderer.js heightShadow offset (0.14 * uCityTexW) -> zero god-ray offset against building shadows! */
+        float farVis(vec3 sp, vec3 sDir){ float c = cityVis(sp + sDir * uCityTexW * 0.14); return c >= 0.0 ? c : volSunVis(sp, sDir); }
         void main(){
           if (uVolOn < 0.5) { gl_FragColor = vec4(0.0); return; }
           float z0 = texture2D(tDepth, vUv).r;
@@ -548,7 +561,7 @@ class VolumetricPass extends Pass {
             }
             vec3 sp = W0 + toCam * fi;
             vec2 suv = (sp.xz - uMapXf.xy) / uMapXf.zw;
-            float slabM = smoothstep(-0.004, 0.015, suv.x) * smoothstep(1.004, 0.985, suv.x) * smoothstep(-0.004, 0.015, suv.y) * smoothstep(1.004, 0.985, suv.y);
+            float slabM = smoothstep(-0.004, 0.015, suv.x) * (1.0 - smoothstep(0.985, 1.004, suv.x)) * smoothstep(-0.004, 0.015, suv.y) * (1.0 - smoothstep(0.985, 1.004, suv.y));
             if (slabM < 0.01) continue;
             vec2 suvC = clamp(suv, vec2(0.001), vec2(0.999));
             vec4 wLut = (uRainVol > 0.01 && uWeatherLUTOn > 0.5) ? textureLod(uWeatherLUT, suvC, 0.0) : vec4(0.0, uWet, 0.0, uOvercast);
@@ -620,9 +633,10 @@ class VolumetricPass extends Pass {
           float phase = rayl + hg1 * 2.65 + hg2 * 0.75 + 0.14 * lowSunK;
           float shFrac = clamp(shSum / max(wTot, 1e-4), 0.0, 1.0);
           float shaftMod = 0.03 + 1.66 * smoothstep(0.08, 0.48, shFrac);
-          vec3 rawCol = uVolCol * scatter * phase * shaftMod * (0.64 + 0.88 * lowSunK);
+          vec3 rawCol = uVolCol * scatter * phase * shaftMod * (0.58 + 0.76 * lowSunK);
           float lRaw = dot(rawCol, vec3(0.2126, 0.7152, 0.0722));
-          vec3 shaftCol = min(rawCol / (1.0 + lRaw * 1.95), vec3(0.24));
+          /* Controlled atmospheric scattering shoulder: silky volumetric shafts without milky haze wash or solid light cones! */
+          vec3 shaftCol = min(rawCol / (1.0 + lRaw * 2.45), vec3(0.115));
           /* Ambient skylight mist + volumetric Jakarta monsoon rain mist (deep cool slate siang, midnight indigo malam -> kontras hitam tetap dalam!) */
           shaftCol += vec3(0.36, 0.43, 0.54) * ambS * 0.010 * (1.0 - uNight);
           if (rainS > 0.001) {
@@ -660,15 +674,15 @@ class VolumetricPass extends Pass {
             return;
           }
           float zc = linZ(zRaw), tol = depthTol(zc);
-          vec3 vAcc = vec3(0.0); float wAcc = 0.0, aAcc = 0.0;
+          /* Center-anchored 5-tap linear-depth bilateral upsample (prevents volumetric light bleeding across skyscraper edges!) */
+          vec4 sC0 = texture2D(tVol, vUv);
+          vec3 vAcc = sC0.rgb * 1.25; float wAcc = 1.25, aAcc = sC0.a * 1.25;
           vec2 offs[4]; offs[0] = vec2(-0.5, -0.5); offs[1] = vec2(0.5, -0.5); offs[2] = vec2(-0.5, 0.5); offs[3] = vec2(0.5, 0.5);
           for (int i = 0; i < 4; i++) {
             vec2 su = clamp(vUv + offs[i] * uTexel, vec2(0.001), vec2(0.999));
             vec4 s = texture2D(tVol, su);
             float zs = linZ(texture2D(tDepth, su).r);
-            /* [FIX BOCOR] bilateral di kedalaman LINEAR (meter). Dulu raw depth non-linear: di perspektif jauh selisih 50 m ≈ 0,0001
-               -> tidak pernah ditolak -> berkas merembes melewati siluet gedung. Sekarang toleransi meter (ortho) / relatif (perspektif) */
-            float w = exp(-abs(zs - zc) / tol) + 0.002;
+            float w = exp(-abs(zs - zc) / tol) + 0.001;
             vAcc += s.rgb * w; aAcc += s.a * w; wAcc += w;
           }
           vec3 shaft = vAcc / max(wAcc, 1e-4);
@@ -691,9 +705,9 @@ class VolumetricPass extends Pass {
                 ff = min(ff, tf.r);
               }
             }
-            float flSub = mix(0.78, 0.08, smoothstep(0.05, 0.62, rainMistK));
+            float flSub = mix(0.86, 0.08, smoothstep(0.05, 0.62, rainMistK));
             shaft = max(vec3(0.0), shaft - fl * flSub);
-            shaft += uFanCol * max(0.0, fz.r - ff * 0.74) + uFanCol * uGlow * (exp(-pr * pr * 8.0) * 0.16 + exp(-pr * pr * 38.0) * 0.24); }
+            shaft += uFanCol * max(0.0, fz.r - ff * 0.78) + uFanCol * uGlow * (exp(-pr * pr * 8.0) * 0.16 + exp(-pr * pr * 38.0) * 0.24); }
           if (zc < uNF.y * 0.98) {
             vec2 fpx = uTexel * 0.5; float m0 = mFull.g;
             if (uGI > 0.001 && sunTransK > 0.05) {
@@ -717,8 +731,8 @@ class VolumetricPass extends Pass {
               base.rgb += uRimCol * edge * shGeff;
             }
           }
-          /* Physically true beam contrast: sunlit shafts pop in shaded canyons, while volumetric rain mist composites smoothly across full depth! */
-          float dryBeamK = mix(0.58, mix(0.92, 0.56, mFull.g), step(zc, uNF.y * 0.98));
+          /* Physically true beam contrast: sunlit shafts pop delicately in shaded canyons while staying crisp over sunlit facades! */
+          float dryBeamK = mix(0.46, mix(0.68, 0.28, mFull.g), step(zc, uNF.y * 0.98));
           shaft *= mix(dryBeamK, 1.0, smoothstep(0.08, 0.65, rainMistK));
           vec3 oc = base.rgb * (1.0 - ext * uExtK) + shaft;
           /* [R4] sanitasi NaN/Inf DIGABUNG ke sini (pass SANE layar penuh dilewati saat volumetrik aktif) */
@@ -829,7 +843,7 @@ class VolumetricPass extends Pass {
             vec3 Nn = cross(dWx, dWy);
             if (dot(Nn, Nn) > 1e-10) {
               float pxM = max(length(dWx), length(dWy));
-              float nK = smoothstep(2.8, 0.65, pxM);
+              float nK = 1.0 - smoothstep(0.65, 2.8, pxM);
               Nn = normalize(Nn); vec3 toC = worldFromDepth(vUv, uRevZ > 0.5 ? min(z + 2e-4, 1.0) : max(z - 2e-4, 0.0)) - W; if (dot(Nn, toC) < 0.0) Nn = -Nn;
               g *= mix(1.0, smoothstep(0.0, 0.22, dot(Nn, normalize(uSunDir))), nK);
             }
@@ -857,7 +871,8 @@ class VolumetricPass extends Pass {
           if (uValid < 0.5) { gl_FragColor = c; return; }
           vec4 a = texture2D(tCur, vUv + vec2(uTx.x, 0.0)), b = texture2D(tCur, vUv - vec2(uTx.x, 0.0)), d = texture2D(tCur, vUv + vec2(0.0, uTx.y)), e = texture2D(tCur, vUv - vec2(0.0, uTx.y));
           vec4 mn = min(c, min(min(a, b), min(d, e))), mx = max(c, max(max(a, b), max(d, e)));
-          vec4 ext = (mx - mn) * 0.25; mn -= ext; mx += ext;
+          /* Tight variance clamp (0.08 vs 0.25) kills skyscraper-edge volumetric ghosting during camera pan! */
+          vec4 ext = (mx - mn) * 0.08; mn -= ext; mx += ext;
           float z = texture2D(tDepth, vUv).r; vec3 W = wfd(vUv, uRevZ > 0.5 ? max(z, 0.00005) : min(z, 0.9999));
           vec4 pc = uPrevVP * vec4(W, 1.0); vec2 puv = pc.xy / max(pc.w, 1e-5) * 0.5 + 0.5;
           if (puv.x < 0.0 || puv.x > 1.0 || puv.y < 0.0 || puv.y > 1.0) { gl_FragColor = c; return; }
@@ -979,19 +994,21 @@ class VolumetricPass extends Pass {
         this.rayMat.uniforms.uInvProj.value.copy(JIT.invProjClean);
       }
       shaftAnchor(); /* poros benda langit dihitung SAAT render dengan matriks kamera bersih frame ini (tanpa telat 1 frame) */
-      const ccV = ctx.CAM?.cur, lcV = this._lastVolCam || (this._lastVolCam = [NaN, NaN, NaN, NaN, NaN, NaN]);
-      const sunYNow = U.uSunDir?.value?.y || 0;
+      const ccV = ctx.CAM?.cur, lcV = this._lastVolCam || (this._lastVolCam = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN]);
+      const sunVNow = U.uSunDir?.value;
+      const sunXNow = sunVNow?.x || 0, sunYNow = sunVNow?.y || 0, sunZNow = sunVNow?.z || 0;
       const camMovedV = !ccV || !this.hValid ||
         Math.abs(ccV.x - lcV[0]) > 1e-3 || Math.abs(ccV.z - lcV[1]) > 1e-3 ||
         Math.abs(ccV.zoom - lcV[2]) > 1e-4 || Math.abs(ccV.yaw - lcV[3]) > 1e-4 ||
-        Math.abs(ccV.proj - lcV[4]) > 1e-4 || Math.abs(sunYNow - lcV[5]) > 2e-3;
+        Math.abs(ccV.proj - lcV[4]) > 1e-4 ||
+        Math.abs(sunXNow - lcV[5]) > 2e-3 || Math.abs(sunYNow - lcV[6]) > 2e-3 || Math.abs(sunZNow - lcV[7]) > 2e-3;
       const fV = ctx.state?.frame || 0;
-      /* Lockstep 1:1 every frame while camera moves (zero 20Hz screen-space shaft drag/snap!), 30Hz amortized when stationary! */
+      /* Lockstep 1:1 every frame while camera or sun moves (zero 20Hz screen-space shaft drag/snap!), 30Hz amortized when stationary! */
       const doRay = !this.hValid || camMovedV || (fV & 1) === 0;
       this.rayMat.uniforms.uCamMoving.value = camMovedV ? 1 : 0;
       if (doRay) {
         this._rayRenderCount++;
-        if (ccV) { lcV[0] = ccV.x; lcV[1] = ccV.z; lcV[2] = ccV.zoom; lcV[3] = ccV.yaw; lcV[4] = ccV.proj; lcV[5] = sunYNow; }
+        if (ccV) { lcV[0] = ccV.x; lcV[1] = ccV.z; lcV[2] = ccV.zoom; lcV[3] = ccV.yaw; lcV[4] = ccV.proj; lcV[5] = sunXNow; lcV[6] = sunYNow; lcV[7] = sunZNow; }
         renderer.setRenderTarget(this.rt); this.qRay.render(renderer);
         renderer.setRenderTarget(this.rtM); this.qMask.render(renderer); /* [R2] visibilitas Matahari sekali per piksel */
         renderer.setRenderTarget(this.rtF); this.qFan.render(renderer);
@@ -1782,7 +1799,7 @@ class CloudOverlayPass extends Pass {
                     float isSt = clamp(max(uStormK, smoothstep(0.95, 1.25, rc.w)), 0.0, 1.0);
                     float fallF = clamp((topR - pEff.y) / max(topR, 1.0), 0.0, 1.0);
                     vec2 adv = wDirR * (fallF * fallF * mix(22.0, 56.0, isSt));
-                    float outF = smoothstep(48.0, 0.0, pEff.y);
+                    float outF = 1.0 - smoothstep(0.0, 48.0, pEff.y);
                     float radEff = rc.z * (0.78 + isSt * 0.12 * outF);
                     vec2 dpE = (pEff.xz - adv) - rc.xy;
                     vec2 dpL = vec2(dpE.x * ha.x + dpE.y * ha.y, -dpE.x * ha.y + dpE.y * ha.x);
@@ -1791,7 +1808,7 @@ class CloudOverlayPass extends Pass {
                     if (dCell >= 1.02) continue;
                     float radB = max(1e-4, 1.0 - dCell * 0.94);
                     float radial = mix(radB * sqrt(radB), radB * pow(radB, 0.30), isSt);
-                    float topJoin = smoothstep(topR, topR - 58.0, pEff.y);
+                    float topJoin = 1.0 - smoothstep(topR - 58.0, topR, pEff.y);
                     vec3 pSh = vec3((pEff.x - adv.x) * 0.028, pEff.y * 0.0075 + uTime * mix(1.15, 2.45, isSt), (pEff.z - adv.y) * 0.028);
                     float sN0 = uClNoiseOn > 0.5 ? texture(uClNoise3D, pSh * (1.0 / 8.0)).r : _vn3(pSh);
                     float sN1 = uClNoiseOn > 0.5 ? texture(uClNoise3D, (pSh * 2.3 + vec3(7.1, uTime * 1.4, 3.7)) * (1.0 / 8.0)).g : _vn3(pSh * 2.3 + vec3(7.1, uTime * 1.4, 3.7));
@@ -2026,9 +2043,9 @@ class CloudOverlayPass extends Pass {
               if (ay >= 1.15 || ax >= 1.12) continue;
 
               /* Outer guard on unwarped uX ensures strict 0.0 well inside cell bounds -> ZERO cell clipping! */
-              float guardX = smoothstep(1.05, 0.58, abs(uX));
-              float endTaper = exp(-ax * ax * (kind >= 0.80 ? 1.45 : 1.70)) * smoothstep(1.08, 0.14, ax) * guardX;
-              float sideTaper = exp(-ay * ay * (kind >= 0.80 ? 1.55 : 1.85)) * smoothstep(1.12, 0.10, ay);
+              float guardX = 1.0 - smoothstep(0.58, 1.05, abs(uX));
+              float endTaper = exp(-ax * ax * (kind >= 0.80 ? 1.45 : 1.70)) * (1.0 - smoothstep(0.14, 1.08, ax)) * guardX;
+              float sideTaper = exp(-ay * ay * (kind >= 0.80 ? 1.55 : 1.85)) * (1.0 - smoothstep(0.10, 1.12, ay));
               float env = endTaper * sideTaper;
               if (env < 0.003) continue;
 
@@ -3093,7 +3110,7 @@ class BokehPass extends Pass {
             vec2 su = clamp(vUv + vec2(cos(ang), sin(ang)) * rr * px, vec2(0.001), vec2(0.999));
             vec3 c = min(max(texture2D(tDiffuse, su).rgb, vec3(0.0)), vec3(24.0));
             float cS = cocAt(su);
-            float wApr = smoothstep(1.06, 0.48, rN);
+            float wApr = 1.0 - smoothstep(0.48, 1.06, rN);
             float wCoc = smoothstep(0.02, gMin, cS);
             float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
             /* Keep lush glowing bokeh orbs at night while preventing daytime blur-band brightening shift as uFocus moves! */
@@ -3413,10 +3430,10 @@ const GRADE = new ShaderPass({
         float key = smoothstep(-5.0, 0.8, log2(max(lum(hdrReal), 1e-5)));
         vec3 sunH = hueOf(max(uSunCol, vec3(1e-4))), skyH = hueOf(max(uAmbCol, vec3(1e-4)));
         vec3 phSh = mornG * vec3(0.945, 0.985, 1.045) + noonG * vec3(0.940, 0.975, 1.045) + eveG * vec3(0.920, 0.930, 1.075) + nightG * vec3(0.915, 0.945, 1.060);
-        vec3 phHi = mornG * vec3(1.045, 1.010, 0.948) + noonG * vec3(1.015, 1.005, 0.986) + eveG * vec3(1.075, 0.972, 0.885) + nightG * vec3(1.020, 0.992, 0.955);
+        vec3 phHi = mornG * vec3(1.068, 0.996, 0.905) + noonG * vec3(1.015, 1.005, 0.986) + eveG * vec3(1.075, 0.972, 0.885) + nightG * vec3(1.020, 0.992, 0.955);
         vec3 shTarget = mix(skyH, phSh, 0.65);
         vec3 hiTarget = mix(sunH, phHi, 0.65);
-        float sH = (0.022 + 0.042 * uWarm + 0.018 * eveG) * dayG * rW + 0.015 * uNight * rW;
+        float sH = (0.022 + 0.042 * uWarm + 0.014 * mornG + 0.018 * eveG) * dayG * rW + 0.015 * uNight * rW;
         /* Shadow split-tone = aksen tipis saja; sumber utama tint bayangan ada di lighting 3D (_mqShTint) */
         float sS = (0.017 + 0.013 * dayG + 0.011 * eveG) * rW;
         vec3 tint = mix(vec3(1.0), shTarget, (1.0 - key) * (1.0 - key) * sS) * mix(vec3(1.0), hiTarget, key * key * sH);

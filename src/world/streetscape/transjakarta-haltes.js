@@ -919,9 +919,7 @@ export function buildTransJakartaHaltes(ctx, deps) {
           ctx.WORLD_ANCHORS.seats.push({ x: fx + tx * uS + nx * 0.64, y: y0 + 0.18, z: fz + tz * uS + nz * 0.64, yaw: sYaw, kind: 'shelter', occ: -1 });
         }
       }
-      for (let k = 0; k < 3 + Math.floor(R() * 2); k++) {
-        HSTAND.push([fx + tx * rr(-2.2, 2.2) + nx * rr(-0.35, 0.2), y0 + 0.2, fz + tz * rr(-2.2, 2.2) + nz * rr(-0.35, 0.2), Math.atan2(nz, -nx) + rr(-0.4, 0.4)]);
-      }
+      /* Zero independent static HSTAND crowd statues — real unified PEDS arrive via sidewalks & sit/board organically! */
       continue;
     }
 
@@ -990,9 +988,7 @@ export function buildTransJakartaHaltes(ctx, deps) {
         halteEvents.doors.push({ x: fx + tx * lx - nx * 0.95, y: y0 + PH, z: fz + tz * lx - nz * 0.95, outX: -nx, outZ: -nz, deckId, halteIdx: -1 });
       }
     }
-    for (let k = 0; k < (big ? 22 : 14); k++) {
-      HSTAND.push([fx + tx * rr(-L / 2 + 1.6, L / 2 - 1.6) + nx * rr(-0.85, 0.85), y0 + PH, fz + tz * rr(-L / 2 + 1.6, L / 2 - 1.6) + nz * rr(-0.85, 0.85), Math.atan2(nz, -nx) + Math.PI + rr(-0.7, 0.7), deckId]);
-    }
+    /* Zero independent static HSTAND halte commuters — unified PEDS walk up ramps, tap in, and board real buses! */
   }
 
   /* 4. ALL 30 OSM TRANSJAKARTA HALTS & TERMINALS — ZERO Z-FIGHTING + RICH LOGOS & ENVIRONMENTAL DETAILS */
@@ -1388,13 +1384,12 @@ export function buildTransJakartaHaltes(ctx, deps) {
         ctx.WORLD_ANCHORS.halteDecks.push({ kind: 'disc', cx: bowX, cz: bowZ, r: bowRad - 0.95, y: bDeckY + 0.09 });
       }
       const hiC = ctx.state.HI?.c || toXZ(106.82300, -6.19498);
-      const nSky = isSouth ? 26 : 20;
+      const nSky = isSouth ? 16 : 12;
       for (let k = 0; k < nSky; k++) {
         const arcA = (isSouth ? -Math.PI * 0.48 : Math.PI * 0.52) + (k / Math.max(1, nSky - 1)) * Math.PI * 0.96;
         const rad = (k % 3 === 0) ? (bowRad - 1.35) : rr(bowRad * 0.42, bowRad - 1.55);
         const sx = bowX + Math.sin(arcA) * rad, sz = bowZ + Math.cos(arcA) * rad;
-        const lookYaw = Math.atan2(-(hiC[1] - sz), hiC[0] - sx);
-        HSTAND.push([sx, bDeckY + 0.09, sz, lookYaw, skyDeckId, 'skydeck_photo']);
+        /* Register skydeck POI anchors ONLY — zero static HSTAND decorative statues at Bundaran HI / Tosari! */
         halteEvents.skydeck.push({ x: sx, y: bDeckY + 0.09, z: sz, lookX: hiC[0], lookZ: hiC[1], deckId: skyDeckId });
       }
       roofTopLocal = roofY - top - 0.18;
@@ -1652,60 +1647,9 @@ export function buildTransJakartaHaltes(ctx, deps) {
       }
     }
 
-    /* ==================== DENSE, ZERO-EMPTY LEVEL 1 COMMUTERS & PETUGAS HALTE ==================== */
-    const A = Math.abs(areaR(ring));
-    const nPpl = Math.min(44, Math.max(isMajorHub ? 24 : 12, Math.round(A / 11)));
-    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-    ring.forEach(([x, z]) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; });
-
-    const myDoors = halteEvents.doors.filter(d => d.halteIdx === hi);
-    let spawned = 0;
-    for (let di = 0; di < myDoors.length && spawned < Math.floor(nPpl * 0.55); di++) {
-      const dr = myDoors[di];
-      const qCount = isMajorHub ? 3 : 2;
-      for (let q = 0; q < qCount && spawned < nPpl; q++) {
-        const qx = dr.x - dr.outX * (0.45 + q * 0.72) + (-dr.outZ) * rr(-0.65, 0.65);
-        const qz = dr.z - dr.outZ * (0.45 + q * 0.72) + (dr.outX) * rr(-0.65, 0.65);
-        if (!inRing(qx, qz, innerRing)) continue;
-        const faceBus = Math.atan2(-dr.outZ, dr.outX) + rr(-0.25, 0.25);
-        HSTAND.push([qx, top, qz, faceBus, deckId, 'queue_door']);
-        spawned++;
-      }
-    }
-    const myGates = halteEvents.gates.filter(g => g.halteIdx === hi);
-    for (let gi = 0; gi < Math.min(3, myGates.length) && spawned < nPpl; gi++) {
-      const gt = myGates[gi];
-      const gx = gt.x - gt.tx * rr(0.4, 1.3), gz = gt.z - gt.tz * rr(0.4, 1.3);
-      if (inRing(gx, gz, innerRing)) {
-        HSTAND.push([gx, top, gz, Math.atan2(-gt.tz, gt.tx), deckId, 'tap_gate']);
-        spawned++;
-      }
-    }
-    for (let tries = 0; spawned < nPpl && tries < 500; tries++) {
-      const x = rr(x0 + 0.75, x1 - 0.75), z = rr(z0 + 0.75, z1 - 0.75);
-      if (inRing(x, z, innerRing)) {
-        HSTAND.push([x, top, z, rr(0, 6.28), deckId, R() < 0.35 ? 'wait_halte' : (R() < 0.5 ? 'phone' : 'chat')]);
-        spawned++;
-      }
-    }
-
-    const nAtt = isMajorHub ? 3 : 1;
-    for (let ai = 0; ai < nAtt; ai++) {
-      let ax, az, ayaw;
-      if (ai === 0 && myGates.length) {
-        const gt = myGates[0];
-        ax = gt.x + gt.tx * 0.85; az = gt.z + gt.tz * 0.85; ayaw = Math.atan2(gt.tz, -gt.tx);
-      } else if (myDoors.length) {
-        const dr = myDoors[ai % myDoors.length];
-        ax = dr.x - dr.outX * 0.35 + (-dr.outZ) * 1.15; az = dr.z - dr.outZ * 0.35 + dr.outX * 1.15;
-        ayaw = Math.atan2(-dr.outZ, dr.outX);
-      } else {
-        ax = c[0]; az = c[1]; ayaw = 0;
-      }
-      if (inRing(ax, az, innerRing)) {
-        halteEvents.attendants.push({ x: ax, y: top, z: az, yaw: ayaw, deckId });
-      }
-    }
+    /* ==================== ZERO STATIC DECORATIVE HALTE CROWDS ====================
+       All Bundaran HI & TransJakarta halte passengers are real unified destination-driven `PEDS`
+       arriving via sidewalks/ramps/turnstiles and boarding/alighting real TransJakarta buses. */
   }
 
   /* 5. MERGE & ADD TO SCENE (3 Total Draw Calls, Pure-Units Reverse-Z PolygonOffset -> ZERO Z-FLICKERING!) */

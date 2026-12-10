@@ -188,7 +188,7 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
         float edgeSoft = pow(ndv, uEdgeP);
         float coreHot = pow(ndv, 3.6) * 0.45;
         /* vUv.y = 1.0 di sumber lensa -> 0.0 di ujung jauh kerucut */
-        float along = pow(clamp(vUv.y, 0.0, 1.0), 1.68) * smoothstep(1.0, 0.93, vUv.y);
+        float along = pow(clamp(vUv.y, 0.0, 1.0), 1.68) * (1.0 - smoothstep(0.93, 1.0, vUv.y));
         float mist = 0.82 + 0.18 * _bn(vec2(vUv.x * uNoiseS * 2.0, vUv.y * uNoiseS - uTime * 0.35));
         float atmBoost = 1.0 + 0.28 * uOvercast + 0.24 * clamp(uRainOn, 0.0, 1.0);
         float a = (edgeSoft + coreHot) * along * mist * nightVis * uStr * atmBoost;
@@ -1245,10 +1245,10 @@ export function initAviation(ctx, { cloudU, CLOUD_OVL_U }) {
         if (r < 0.08 || r > 1.0) discard;
         float ang = atan(vLPos.z, vLPos.x);
         float innerCut = smoothstep(0.08, 0.22, r);
-        float outerFeather = smoothstep(1.0, 0.87, r);
+        float outerFeather = (1.0 - smoothstep(0.87, 1.0, r));
         /* 4-blade swept rotational motion blur + concentric golden high-vis tip path ring! */
         float streak = 0.38 + 0.62 * pow(0.5 + 0.5 * cos(ang * 4.0 - uTime * 38.0), 2.4);
-        float tipBand = smoothstep(0.84, 0.92, r) * smoothstep(1.0, 0.93, r);
+        float tipBand = smoothstep(0.84, 0.92, r) * (1.0 - smoothstep(0.93, 1.0, r));
         float radialW = mix(0.28, 0.16, r) * streak + tipBand * 0.22;
         float a = radialW * innerCut * outerFeather * mix(0.85, 0.52, uNight);
         if (a < 0.008) discard;

@@ -198,6 +198,7 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
   'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;',
   `{ float _shC0 = 1.0;
     bool _shActive = directLight.visible && receiveShadow && dot( directLight.color, vec3( 1.0 ) ) > 0.0;
+    if ( !_shActive ) _shC0 = 0.0;
     #ifndef TREE_LEAF
     if ( _shActive && dot( nonPerturbedNormal, directLight.direction ) <= 0.0 ) {
       _shC0 = 0.0;
@@ -215,8 +216,10 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
     #ifdef HAS_HEIGHT_SH
     if ( _shActive ) {
       vec3 _sc0 = vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w;
-      /* Smooth 14% crossfade margin Cascade 0 <-> Cascade 1 eliminates any visible shadow-sharpness seam sweep during pan! */
-      float _c0In = smoothstep( 0.02, 0.16, _sc0.x ) * smoothstep( 0.98, 0.84, _sc0.x ) * smoothstep( 0.02, 0.16, _sc0.y ) * smoothstep( 0.98, 0.84, _sc0.y ) * smoothstep( 0.0, 0.05, _sc0.z ) * smoothstep( 1.0, 0.95, _sc0.z );
+      /* Smooth 14% crossfade margin Cascade 0 <-> Cascade 1 (strictly ordered lo < hi edges -> zero GLSL UB!) */
+      float _c0In = smoothstep( 0.02, 0.16, _sc0.x ) * ( 1.0 - smoothstep( 0.84, 0.98, _sc0.x ) )
+                  * smoothstep( 0.02, 0.16, _sc0.y ) * ( 1.0 - smoothstep( 0.84, 0.98, _sc0.y ) )
+                  * smoothstep( 0.0, 0.05, _sc0.z ) * ( 1.0 - smoothstep( 0.95, 1.0, _sc0.z ) );
       if ( _c0In < 0.995 ) {
         /* Unperturbed geometric vertex normal prevents per-window/rib bump-normal shadow sparkle in CITYSH */
         vec3 _nWSh = inverseTransformDirection( nonPerturbedNormal, viewMatrix );
@@ -398,7 +401,7 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
       float _rMist = clamp((1.0 - exp(-_dRain * 0.00062 * _rLoc)) * _altF, 0.0, 0.24) * (1.0 - uFogFar.z * 0.65);
       vec3 _rDayC = mix(fogColor * vec3(0.56, 0.64, 0.75), vec3(0.14, 0.19, 0.27), 0.54);
       vec3 _rNgtC = vec3(0.036, 0.056, 0.098);
-      vec3 _rMC = mix(_rDayC, _rNgtC, smoothstep(0.16, 0.025, dot(fogColor, vec3(0.3, 0.6, 0.1))));
+      vec3 _rMC = mix(_rDayC, _rNgtC, 1.0 - smoothstep(0.025, 0.16, dot(fogColor, vec3(0.3, 0.6, 0.1))));
       gl_FragColor.rgb = mix(gl_FragColor.rgb, _rMC, _rMist);
     } }
   /* Kedalaman absolut (meter) relatif bidang fokus + Lapisan Smog/Haze Atmosfer Jakarta KHUSUS overview & horizon jauh (0% kabut pas zoom in dekat!) */
@@ -554,13 +557,18 @@ float cityVis(vec3 wp){
   vec4 sc = uCityShMat * vec4(wp, 1.0);
   if (sc.x < 0.002 || sc.x > 0.998 || sc.y < 0.002 || sc.y > 0.998 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return -1.0;
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
-  /* Deterministic 2-tap antipodal soft bilinear PCF on whole-city CITYSH (soft non-blocky penumbra, zero spin!) */
+  /* Matched 4-tap rotated bilinear tent on whole-city CITYSH -> seamless Cascade 0 <-> Cascade 1 penumbra, zero stair-step banding! */
   vec2 mSz = vec2(1.0 / max(uCityTexel, 1e-5));
-  vec2 dC = vec2(uCityTexel * 0.65, uCityTexel * 0.45);
+  vec2 txC = vec2(uCityTexel);
+  vec2 hiC = vec2(1.0) - txC;
+  vec2 dA = vec2(0.86, 0.42) * uCityTexel * 0.85;
+  vec2 dB = vec2(-0.42, 0.86) * uCityTexel * 0.85;
   float zr = uRevZ > 0.5 ? (sc.z + uCityBias) : (sc.z - uCityBias);
-  return 0.5 * (
-    shBilin(uCityShTex, clamp(sc.xy + dC, vec2(uCityTexel), vec2(1.0 - uCityTexel)), mSz, zr) +
-    shBilin(uCityShTex, clamp(sc.xy - dC, vec2(uCityTexel), vec2(1.0 - uCityTexel)), mSz, zr)
+  return 0.25 * (
+    shBilin(uCityShTex, clamp(sc.xy + dA, txC, hiC), mSz, zr) +
+    shBilin(uCityShTex, clamp(sc.xy - dA, txC, hiC), mSz, zr) +
+    shBilin(uCityShTex, clamp(sc.xy + dB, txC, hiC), mSz, zr) +
+    shBilin(uCityShTex, clamp(sc.xy - dB, txC, hiC), mSz, zr)
   );
 #endif
 }
@@ -577,7 +585,7 @@ float dynVisV(vec3 wp, vec3 sd){
   vec4 sc = uDynShMat * vec4(wp + sd * uDynTexW * 0.22, 1.0);
   if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
-  float edge = smoothstep(0.0, 0.08, sc.x) * smoothstep(1.0, 0.92, sc.x) * smoothstep(0.0, 0.08, sc.y) * smoothstep(1.0, 0.92, sc.y);
+  float edge = smoothstep(0.0, 0.08, sc.x) * (1.0 - smoothstep(0.92, 1.0, sc.x)) * smoothstep(0.0, 0.08, sc.y) * (1.0 - smoothstep(0.92, 1.0, sc.y));
   float zr = uRevZ > 0.5 ? (sc.z + uDynBias) : (sc.z - uDynBias);
   vec2 dSz = vec2(1.0 / max(uDynTexel, 1e-4));
   return mix(1.0, shBilin(uDynShTex, sc.xy, dSz, zr), uDynOn * edge);
@@ -718,11 +726,20 @@ vec2 mapUV(vec3 wp){ return (wp.xz - uMapXf.xy) / uMapXf.zw; }
 `;
 const GLSL_FRAG = `
 uniform float uShadowDepthSpan;
-/* Zero-Flicker Soft Deterministic Shadow Filtering + Close-Up Contact-Hardening PCSS (100% Decoupled From TAA!):
-   - PROP_TIER: deterministic 2-tap antipodal soft bilinear PCF (smooth tree/vehicle/prop shadows, zero stair-steps!)
-   - Overview/mid zoom (uPpm <= 1.85): deterministic 4-tap rotated bilinear PCF tent (16 texels smoothly filtered,
-     ZERO temporal uFrameJ spin, silky-soft penumbra even on 2.8m/texel overview shadow maps!)
-   - Close-up (uPpm > 1.85): world-stable 4-tap Vogel blocker search + smooth 4-tap bilinear contact-hardening penumbra */
+/* Analytic Receiver-Plane Depth Bias (eliminates grazing-angle shadow banding & plinth light leakage!) */
+vec2 receiverPlaneDepthBias(vec3 sc){
+  vec3 dX = dFdx(sc);
+  vec3 dY = dFdy(sc);
+  float det = dX.x * dY.y - dX.y * dY.x;
+  if (abs(det) < 1e-10) return vec2(0.0);
+  vec2 dzduv = vec2(dY.y * dX.z - dX.y * dY.z, dX.x * dY.z - dY.x * dX.z) / det;
+  /* Tight clamp prevents silhouette detachment at steep vertical walls while killing sloped roof acne */
+  return clamp(dzduv, vec2(-0.08), vec2(0.08));
+}
+/* Zero-Flicker Soft Deterministic Shadow Filtering + Close-Up Contact-Hardening PCSS + Receiver-Plane Slope Bias (100% Decoupled From TAA!):
+   - PROP_TIER: deterministic 2-tap antipodal soft bilinear PCF
+   - Overview/mid zoom (uPpm <= 1.85): deterministic 4-tap rotated bilinear PCF tent with receiver-plane bias
+   - Close-up (uPpm > 1.85): world-stable 4-tap Vogel blocker search + smooth contact-hardening 4-tap bilinear penumbra */
 float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float baseRad, vec4 shCoord){
   vec3 sc = shCoord.xyz / shCoord.w;
   if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
@@ -738,45 +755,52 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
     );
     return mix(1.0, litProp, shInt);
   #endif
+  vec2 rpSlope = receiverPlaneDepthBias(sc);
   float pcssK = smoothstep(1.85, 3.20, uPpm) * (1.0 - uCel);
-  /* Deterministic 4-tap rotated bilinear tent (fixed world-stable offsets -> 0% boiling + soft penumbra at all overview zooms!) */
   float softR = mix(1.85, 1.20, smoothstep(0.35, 1.65, uPpm)) * (1.0 + uOvercast * 0.65);
   vec2 oA = vec2(0.86, 0.42) * tx * softR;
   vec2 oB = vec2(-0.42, 0.86) * tx * softR;
+  float rSign = uRevZ > 0.5 ? 1.0 : -1.0;
   if (pcssK <= 0.005) {
+    float dzA = clamp(dot(oA, rpSlope), -0.00065, 0.00065);
+    float dzB = clamp(dot(oB, rpSlope), -0.00065, 0.00065);
     float litSoft = 0.25 * (
-      shBilin(smap, clamp(sc.xy + oA, tx, hi), mapSize, zr) +
-      shBilin(smap, clamp(sc.xy - oA, tx, hi), mapSize, zr) +
-      shBilin(smap, clamp(sc.xy + oB, tx, hi), mapSize, zr) +
-      shBilin(smap, clamp(sc.xy - oB, tx, hi), mapSize, zr)
+      shBilin(smap, clamp(sc.xy + oA, tx, hi), mapSize, zr + dzA * rSign) +
+      shBilin(smap, clamp(sc.xy - oA, tx, hi), mapSize, zr - dzA * rSign) +
+      shBilin(smap, clamp(sc.xy + oB, tx, hi), mapSize, zr + dzB * rSign) +
+      shBilin(smap, clamp(sc.xy - oB, tx, hi), mapSize, zr - dzB * rSign)
     );
     return mix(1.0, litSoft, shInt);
   }
-  /* Constant world-stable phase eliminates screen-locked IGN boiling on shadow penumbrae during pan/orbit/zoom! */
   float phi = 0.39;
-  float lightSz = mix(1.0 + (1.0 - smoothstep(0.14, 0.54, uSunDir.y)) * 0.50, 1.30, uMoonK) * (1.0 + uOvercast * 1.25);
-  float penK = 1.25 + uOvercast * 0.85;
+  float lightSz = mix(1.0 + (1.0 - smoothstep(0.10, 0.52, uSunDir.y)) * 0.58, 1.30, uMoonK) * (1.0 + uOvercast * 1.25);
+  float penK = 1.15 + uOvercast * 0.85;
   vec2 sr = tx * clamp(baseRad * 2.35 * lightSz, 2.2, 6.8);
   float bSum = 0.0, bCnt = 0.0;
   for (int b = 0; b < 4; b++) {
-    vec2 buv = clamp(sc.xy + vogelPt(b, 4, phi) * sr, vec2(0.001), vec2(0.999));
+    vec2 boff = vogelPt(b, 4, phi) * sr;
+    vec2 buv = clamp(sc.xy + boff, vec2(0.001), vec2(0.999));
+    float zb = zr + clamp(dot(boff, rpSlope), -0.0008, 0.0008) * rSign;
     float db = cityUnpack(textureLod(smap, buv, 0.0));
-    if (uRevZ > 0.5 ? (db > zr) : (db < zr)) { bSum += db; bCnt += 1.0; }
+    if (uRevZ > 0.5 ? (db > zb) : (db < zb)) { bSum += db; bCnt += 1.0; }
   }
   if (bCnt > 0.5) {
     float dzM = max(uRevZ > 0.5 ? ((bSum / bCnt) - zr) : (zr - (bSum / bCnt)), 0.0) * max(uShadowDepthSpan, 400.0);
-    float penPcss = clamp(1.05 + pow(dzM * 0.058 * lightSz, 0.85), 1.05, 3.40);
+    /* Crisp contact-hardening near base (dzM < 1.5m -> penPcss ~0.88), lush soft penumbra on tall tower shadows! */
+    float penPcss = clamp(0.86 + pow(dzM * 0.062 * lightSz, 0.85), 0.86, 3.65);
     float hitConf = smoothstep(0.0, 2.0, bCnt);
     penK = mix(penK, penPcss, pcssK * hitConf);
   }
-  float rEff = mix(softR, clamp(baseRad * penK, 1.35, 3.80) * 0.65, pcssK);
+  float rEff = mix(softR, clamp(baseRad * penK, 1.10, 4.10) * 0.65, pcssK);
   vec2 dA = vec2(0.86, 0.42) * tx * rEff;
   vec2 dB = vec2(-0.42, 0.86) * tx * rEff;
+  float dzA2 = clamp(dot(dA, rpSlope), -0.00085, 0.00085);
+  float dzB2 = clamp(dot(dB, rpSlope), -0.00085, 0.00085);
   float litClose = 0.25 * (
-    shBilin(smap, clamp(sc.xy + dA, tx, hi), mapSize, zr) +
-    shBilin(smap, clamp(sc.xy - dA, tx, hi), mapSize, zr) +
-    shBilin(smap, clamp(sc.xy + dB, tx, hi), mapSize, zr) +
-    shBilin(smap, clamp(sc.xy - dB, tx, hi), mapSize, zr)
+    shBilin(smap, clamp(sc.xy + dA, tx, hi), mapSize, zr + dzA2 * rSign) +
+    shBilin(smap, clamp(sc.xy - dA, tx, hi), mapSize, zr - dzA2 * rSign) +
+    shBilin(smap, clamp(sc.xy + dB, tx, hi), mapSize, zr + dzB2 * rSign) +
+    shBilin(smap, clamp(sc.xy - dB, tx, hi), mapSize, zr - dzB2 * rSign)
   );
   return mix(1.0, litClose, shInt);
 }

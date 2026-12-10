@@ -1,491 +1,315 @@
-import * as THREE from 'three';
-import { stepDampedYaw } from './unified-agent-kernel.js';
-
 /**
- * ALL-STATION TRAIN BOARDING / ALIGHTING + STASIUN TANAH ABANG BARU COMMUTER LIFE SIM
- * Zero-GC dynamic InstancedMesh simulation (~296 articulated human NPCs):
- *  1) Universal All-Station Boarding & Alighting Pool (84 dynamic NPCs):
- *     Scans every stopped train in ctx.TRAINS with open sliding doors (T.doorOpen > 0.35).
- *     First half of dwell: alighting passengers step physically OUT of open doors onto the platform
- *     while waiting passengers queue cleanly beside the door frames.
- *     Second half of dwell: waiting passengers walk straight INTO the open cabin before doors close!
- *  2) All-Station Platform Waiters (36 NPCs) across Juanda, Gambir, Gondangdia, Karet,
- *     BNI City, Sudirman, Palmerah, MRT ASEAN/Blok M, and LRT Dukuh Atas/Setiabudi/Rasuna/Kuningan.
- *  3) Stasiun Tanah Abang Baru Hub Commuters (176 NPCs):
- *     - Commuters walking from Parkiran Motor, Parkiran Mobil, Halte JakLingko & Ojol Shelter
- *       UP the curved granite steps and physically INTO / OUT OF the Oval Rotunda Main Hall
- *     - Platform waiters along Stasiun Tanah Abang Baru North & South halls (y = 1.15 m)
- *     - JPM Skybridge Tanah Abang commuters (y = 6.84 m)
- *     - Uniformed KAI Services parking gate attendants & green-jacket Ojol drivers
- *     - Banjir Kanal Barat promenade walkers + orange-uniform UPK Badan Air river crew
+ * Unified Rail Station Portal & Real Passenger Boarding/Alighting Bridge (KRL / MRT / LRT / KAI).
+ *
+ * ZERO separate decorative `AGENTS[]` pool, ZERO static platform waiters, ZERO teleporting `door_pax`!
+ * Registers authoritative 3D rail station portals (ground entrance <-> stairs/escalator <-> platform deck)
+ * so persistent unified `PEDS` agents walk up into stations, wait on the platform, physically board real
+ * open-door trains (`T.doorOpen > 0.35`), ride to another station, alight onto that station's platform,
+ * and walk back down the stairs onto the city sidewalk graph!
  */
+import { stepDampedYaw, clamp } from './unified-agent-kernel.js';
+
+/* Authoritative Rail Station Platform Anchors (exact verified OSM coordinates across KRL, MRT, LRT, KAI) */
+export const RAIL_STATION_PORTALS = [
+  { id: 'tanah_abang', name: 'Stasiun Tanah Abang Baru', x: -1811.5, z: -25.5,  platX: -1856.0, platZ: -25.5,  yGround: 0.24, yPlat: 1.15, mode: 'krl' },
+  { id: 'juanda',      name: 'Stasiun Juanda',           x: 312.0,   z: -1842,  platX: 325.3,   platZ: -1842,  yGround: 0.24, yPlat: 10.15, mode: 'krl' },
+  { id: 'gambir',      name: 'Stasiun Gambir',           x: 322.0,   z: -778,   platX: 341.9,   platZ: -778,   yGround: 0.24, yPlat: 10.15, mode: 'kai' },
+  { id: 'gondangdia',  name: 'Stasiun Gondangdia',       x: 554.0,   z: 271,    platX: 570.5,   platZ: 271,    yGround: 0.24, yPlat: 10.15, mode: 'krl' },
+  { id: 'karet',       name: 'Stasiun Karet',            x: -1266,   z: 1894,   platX: -1266,   platZ: 1909,   yGround: 0.24, yPlat: 1.35,  mode: 'krl' },
+  { id: 'bni_city',    name: 'Stasiun BNI City',         x: -794,    z: 1986,   platX: -794,    platZ: 2002,   yGround: 0.24, yPlat: 1.35,  mode: 'ars' },
+  { id: 'sudirman',    name: 'Stasiun Sudirman',         x: -400,    z: 2070,   platX: -400,    platZ: 2087,   yGround: 0.24, yPlat: 1.35,  mode: 'krl' },
+  { id: 'palmerah',    name: 'Stasiun Palmerah',         x: -3324,   z: 2622,   platX: -3338,   platZ: 2634,   yGround: 0.24, yPlat: 1.35,  mode: 'krl' },
+  { id: 'mrt_asean',   name: 'Stasiun MRT ASEAN',        x: -3204,   z: 6079,   platX: -3218,   platZ: 6079,   yGround: 0.24, yPlat: 12.65, mode: 'mrt' },
+  { id: 'mrt_blokm',   name: 'Stasiun MRT Blok M BCA',   x: -3242,   z: 6720,   platX: -3257,   platZ: 6720,   yGround: 0.24, yPlat: 12.65, mode: 'mrt' },
+  { id: 'lrt_dukuh',   name: 'Stasiun LRT Dukuh Atas',   x: -209,    z: 2334,   platX: -209,    platZ: 2348,   yGround: 0.24, yPlat: 11.65, mode: 'lrt' },
+  { id: 'lrt_setia',   name: 'Stasiun LRT Setiabudi',    x: 282,     z: 2838,   platX: 297,     platZ: 2838,   yGround: 0.24, yPlat: 11.65, mode: 'lrt' },
+  { id: 'lrt_rasuna',  name: 'Stasiun LRT Rasuna Said',  x: 510,     z: 4208,   platX: 525,     platZ: 4208,   yGround: 0.24, yPlat: 11.65, mode: 'lrt' },
+  { id: 'lrt_kuning',  name: 'Stasiun LRT Kuningan',     x: 615,     z: 5002,   platX: 630,     platZ: 5002,   yGround: 0.24, yPlat: 11.65, mode: 'lrt' },
+];
+
 export function initStationCommuterSim(ctx) {
-  const { CAM } = ctx;
+  const _openByStation = new Map();
+  const _openByTrainId = new Map();
+  const _trainPosById = new Map();
+  let ticks = 0;
 
-  let _s = 3917241;
-  const rnd = () => { _s = (_s * 1664525 + 1013904223) >>> 0; return _s / 4294967296; };
-  const pick = arr => arr[(rnd() * arr.length) | 0];
-
-  /* Exact Stasiun Tanah Abang Baru local coordinate frame (matches transit-decor.js 1:1) */
-  const C0 = [-1854, 70], dX = 29, dZ = 385, dL = Math.hypot(dX, dZ);
-  const ax = [dX / dL, dZ / dL], nv = [-ax[1], ax[0]];
-  const W2 = (u, v) => [C0[0] + ax[0] * u + nv[0] * v, C0[1] + ax[1] * u + nv[1] * v];
-
-  /* Exact Oval Rotunda center & granite step floor elevation */
-  const ROT_X = -1811.5, ROT_Z = -25.5, ROT_R = 21.8;
-  const rotundaFloorY = (x, z) => {
-    const r = Math.hypot(x - ROT_X, z - ROT_Z);
-    if (r < ROT_R + 2.0) return 1.08;
-    if (r < ROT_R + 4.2) return 0.74;
-    if (r < ROT_R + 6.4) return 0.40;
-    return 0.16;
-  };
-
-  /* Exact Banjir Kanal Barat centerline interpolation for west promenade walkers */
-  const BKB_PTS = [[-1961, -429], [-1941, -355], [-1905.5, 65], [-1867.5, 385.5], [-1860.5, 546]];
-  const bkbAtZ = (zTarget) => {
-    for (let i = 0; i < BKB_PTS.length - 1; i++) {
-      const a = BKB_PTS[i], b = BKB_PTS[i + 1];
-      if ((zTarget >= a[1] && zTarget <= b[1]) || i === BKB_PTS.length - 2) {
-        const u = Math.max(0, Math.min(1, (zTarget - a[1]) / (b[1] - a[1] || 1)));
-        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
-        return { x: a[0] + dx * u, z: a[1] + dz * u, tx: dx / l, tz: dz / l, nx: -dz / l, nz: dx / l };
+  /* Merge verified core portals + ALL dynamically discovered OSM RAIL_STATIONS citywide! */
+  const STATIONS = RAIL_STATION_PORTALS.map(s => ({ ...s }));
+  if (ctx.RAIL_STATIONS && ctx.RAIL_STATIONS.length) {
+    for (let i = 0; i < ctx.RAIL_STATIONS.length; i++) {
+      const rs = ctx.RAIL_STATIONS[i];
+      if (!rs || !Number.isFinite(rs.x) || !Number.isFinite(rs.z)) continue;
+      let dup = false;
+      for (let j = 0; j < STATIONS.length; j++) {
+        if (Math.hypot(STATIONS[j].x - rs.x, STATIONS[j].z - rs.z) < 75) { dup = true; break; }
+      }
+      if (!dup) {
+        STATIONS.push({
+          id: rs.id || `osm_st_${i}`,
+          name: rs.name || 'Stasiun Kereta',
+          x: rs.x + 12,
+          z: rs.z + 8,
+          platX: rs.x,
+          platZ: rs.z,
+          yGround: 0.24,
+          yPlat: rs.y ?? 1.35,
+          mode: rs.mode || 'krl',
+        });
       }
     }
-    return { x: -1905.5, z: zTarget, tx: 0.1, tz: 0.995, nx: -0.995, nz: 0.1 };
-  };
-
-  const SHIRTS_COMMUTER = [
-    0xf4f4f0, 0x223854, 0x2c5c8f, 0xd8463e, 0x2d6a56, 0x454c58,
-    0xe8c796, 0x72324c, 0x1d232e, 0x6286ab, 0xc76b48, 0xe8edf2, 0x3b6e8c,
-  ];
-  const PANTS_COMMUTER = [0x1c212a, 0x2c3442, 0x3c3a36, 0x252c36, 0x4d4a44, 0x181c22];
-  const SKINS = [0xdba57e, 0xc9926b, 0xe4b58f, 0xb8815b];
-  const BAGS = [0x1e232c, 0x2e3b4e, 0x5c3a28, 0x243b32, 0x7a2b34, 0xb89664];
-
-  const AGENTS = [];
-
-  const addWalker = (pts, opts = {}) => {
-    let totalLen = 0;
-    const segs = [];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const dx = pts[i + 1][0] - pts[i][0], dz = pts[i + 1][1] - pts[i][1];
-      const len = Math.hypot(dx, dz) || 0.01;
-      segs.push({ x0: pts[i][0], z0: pts[i][1], dx, dz, len, s0: totalLen, s1: totalLen + len });
-      totalLen += len;
-    }
-    AGENTS.push({
-      kind: opts.kind || 'walker',
-      segs,
-      totalLen,
-      oneWay: !!opts.oneWay,
-      rotundaY: !!opts.rotundaY,
-      dist: rnd() * totalLen,
-      dir: opts.dir ?? (rnd() < 0.5 ? 1 : -1),
-      speed: opts.speed ?? (1.18 + rnd() * 0.58),
-      yBase: opts.yBase ?? 0.16,
-      phase: rnd() * Math.PI * 2,
-      shirt: opts.shirt ?? pick(SHIRTS_COMMUTER),
-      pants: opts.pants ?? pick(PANTS_COMMUTER),
-      skin: pick(SKINS),
-      bag: opts.bag ?? (rnd() < 0.68 ? pick(BAGS) : 0),
-      scale: 0.94 + rnd() * 0.14,
-      x: pts[0][0], z: pts[0][1], yaw: 0,
-    });
-  };
-
-  const addStationed = (x, z, yaw, opts = {}) => {
-    AGENTS.push({
-      kind: opts.kind || 'waiter',
-      segs: null,
-      x0: x, z0: z, x, z, yaw,
-      yBase: opts.yBase ?? 0.16,
-      radius: opts.radius ?? 0.45,
-      phase: rnd() * Math.PI * 2,
-      speed: opts.speed ?? (0.35 + rnd() * 0.35),
-      shirt: opts.shirt ?? pick(SHIRTS_COMMUTER),
-      pants: opts.pants ?? pick(PANTS_COMMUTER),
-      skin: pick(SKINS),
-      bag: opts.bag ?? (rnd() < 0.55 ? pick(BAGS) : 0),
-      scale: 0.94 + rnd() * 0.13,
-    });
-  };
-
-  /* --------------------------------------------------------------------------
-     1) 84 UNIVERSAL DYNAMIC DOOR BOARDING & ALIGHTING COMMUTERS (ALL STATIONS!)
-        Automatically bound every frame to EVERY train with T.doorOpen > 0.35!
-     -------------------------------------------------------------------------- */
-  const N_DOOR_PAX = 84;
-  const doorStartIdx = AGENTS.length;
-  for (let i = 0; i < N_DOOR_PAX; i++) {
-    AGENTS.push({
-      kind: 'door_pax',
-      slot: i,
-      role: i % 2 === 0 ? 'alight' : 'board',
-      rank: (i >> 1) % 3,
-      sideSign: ((i >> 2) % 2 === 0) ? 1 : -1,
-      tangJitter: (rnd() - 0.5) * 0.65,
-      phase: rnd() * Math.PI * 2,
-      shirt: pick(SHIRTS_COMMUTER),
-      pants: pick(PANTS_COMMUTER),
-      skin: pick(SKINS),
-      bag: rnd() < 0.72 ? pick(BAGS) : 0,
-      scale: 0.94 + rnd() * 0.14,
-      x: -1861.5, z: -30, yaw: 0, yBase: 1.15,
-    });
   }
-
-  /* --------------------------------------------------------------------------
-     2) 36 PERMANENT PLATFORM WAITERS ACROSS ALL OTHER STATIONS ON THE MAP
-        (Karet, BNI City, Sudirman, Palmerah, Juanda, Gondangdia, Gambir, MRT, LRT)
-     -------------------------------------------------------------------------- */
-  const OTHER_STATIONS = [
-    { x: 325.3, z: -1842, y: 10.15, dx: -0.04, dz: -0.999, n: 3 }, // Stasiun Juanda (viaduk +9 m, peron +10.15 m)
-    { x: 341.9, z: -778,  y: 10.15, dx: 0.12,  dz: 0.992,  n: 4 }, // Stasiun Gambir (exact w201183532!)
-    { x: 570.5, z: 271,   y: 10.15, dx: 0.10,  dz: 0.995,  n: 3 }, // Stasiun Gondangdia
-    { x: -1266, z: 1909,  y: 1.35,  dx: 0.97,  dz: 0.22,   n: 3 }, // Stasiun Karet
-    { x: -794,  z: 2002,  y: 1.35,  dx: 0.97,  dz: 0.22,   n: 4 }, // Stasiun BNI City
-    { x: -400,  z: 2087,  y: 1.35,  dx: 0.97,  dz: 0.22,   n: 4 }, // Stasiun Sudirman
-    { x: -3338, z: 2634,  y: 1.35,  dx: -0.68, dz: 0.73,   n: 3 }, // Stasiun Palmerah
-    { x: -3218, z: 6079,  y: 12.65, dx: -0.06, dz: 0.998,  n: 3 }, // Stasiun MRT ASEAN
-    { x: -3257, z: 6720,  y: 12.65, dx: -0.06, dz: 0.998,  n: 3 }, // Stasiun MRT Blok M BCA
-    { x: -209,  z: 2348,  y: 11.65, dx: 0.85,  dz: 0.52,   n: 3 }, // Stasiun LRT Dukuh Atas BSI
-    { x: 297,   z: 2838,  y: 11.65, dx: 0.24,  dz: 0.97,   n: 1 }, // Stasiun LRT Setiabudi
-    { x: 525,   z: 4208,  y: 11.65, dx: 0.13,  dz: 0.99,   n: 1 }, // Stasiun LRT Rasuna Said
-    { x: 630,   z: 5002,  y: 11.65, dx: 0.14,  dz: 0.99,   n: 1 }, // Stasiun LRT Kuningan
-  ];
-  for (const st of OTHER_STATIONS) {
-    const nx = -st.dz, nz = st.dx;
-    for (let k = 0; k < st.n; k++) {
-      const sOff = (k - (st.n - 1) * 0.5) * 12 + (rnd() - 0.5) * 4;
-      const lat = (k % 2 === 0 ? 1 : -1) * (3.2 + rnd() * 1.4);
-      const wx = st.x + st.dx * sOff + nx * lat;
-      const wz = st.z + st.dz * sOff + nz * lat;
-      addStationed(wx, wz, Math.atan2(-nx * (lat > 0 ? 1 : -1), -nz * (lat > 0 ? 1 : -1)), {
-        kind: 'plat_wait', yBase: st.y, radius: 0.65, speed: 0.35 + rnd() * 0.25,
-      });
-    }
-  }
-
-  /* --------------------------------------------------------------------------
-     3) 38 ROTUNDA MAIN HALL ENTRANCE / EXIT FLOWS (STASIUN TANAH ABANG BARU!)
-        Commuters physically climb the granite steps & enter/exit the Rotunda Hall!
-     -------------------------------------------------------------------------- */
-  const ROT_ROUTES = [
-    /* From Parkiran Motor -> Plaza -> Up Granite Steps -> INSIDE Oval Rotunda Lobby */
-    [[-1773, -96], [-1773, -72], [-1780, -48], [-1788, -32], [-1793.5, -27], [-1802.5, -26]],
-    [[-1768, -86], [-1776, -62], [-1783, -40], [-1791, -28], [-1801.5, -24]],
-    /* From Parkiran Mobil -> Pedestrian Path -> Up Granite Steps -> INSIDE Oval Rotunda Lobby */
-    [[-1764, -132], [-1771, -112], [-1776, -84], [-1781, -50], [-1789, -31], [-1802.0, -25]],
-    [[-1752, -124], [-1762, -108], [-1774, -76], [-1784, -44], [-1792, -30], [-1801.0, -27]],
-    /* From Halte Integrasi TransJakarta / Mikrotrans JakLingko -> Rotunda Lobby */
-    [[-1751, -70], [-1759, -56], [-1772, -40], [-1785, -28], [-1794, -25.5], [-1803.0, -25.5]],
-    [[-1749, -42], [-1761, -34], [-1775, -26], [-1788, -25.5], [-1802.5, -25.5]],
-    [[-1754, -26], [-1767, -23], [-1780, -24], [-1791, -25.0], [-1802.0, -25.0]],
-    /* From Zona Ojol Drop-Off Shelter (South-East Apron) -> Rotunda Lobby */
-    [[-1771, 24], [-1774, 8], [-1780, -8], [-1789, -18], [-1796, -23], [-1803.0, -25]],
-    [[-1764, 16], [-1770, 2], [-1779, -12], [-1788, -20], [-1802.0, -24]],
-    /* From Kiosks & Front Drop-Off Barrel-Vault Canopy -> Rotunda Lobby */
-    [[-1778, -16], [-1786, -21], [-1794, -24], [-1803.5, -25.5]],
-    [[-1779, -36], [-1787, -31], [-1795, -27], [-1803.5, -25.5]],
-  ];
-  for (let i = 0; i < 38; i++) {
-    const r = ROT_ROUTES[i % ROT_ROUTES.length];
-    const jx = (rnd() - 0.5) * 1.4, jz = (rnd() - 0.5) * 1.2;
-    const pts = r.map(([px, pz], idx) => idx === r.length - 1 ? [px, pz + (rnd() - 0.5) * 2.2] : [px + jx, pz + jz]);
-    addWalker(pts, {
-      kind: 'ta_rotunda',
-      rotundaY: true,
-      speed: 1.15 + rnd() * 0.55,
-      dir: i % 2 === 0 ? 1 : -1,
-    });
-  }
-
-  /* --------------------------------------------------------------------------
-     4) 30 PARKIRAN MOTOR / MOBIL COMMUTERS + KAI SERVICES PARKING ATTENDANTS
-     -------------------------------------------------------------------------- */
-  const PARK_ROUTES = [
-    [[-1781, -100], [-1781, -78], [-1778, -62]],
-    [[-1773, -102], [-1773, -82], [-1775, -60]],
-    [[-1765, -98],  [-1765, -75], [-1772, -58]],
-    [[-1780, -138], [-1764, -138], [-1750, -132], [-1760, -118]],
-    [[-1744, -128], [-1758, -126], [-1772, -122], [-1775, -108]],
-  ];
-  for (let i = 0; i < 24; i++) {
-    const r = PARK_ROUTES[i % PARK_ROUTES.length];
-    const pts = r.map(([px, pz]) => [px + (rnd() - 0.5) * 1.2, pz + (rnd() - 0.5) * 1.2]);
-    addWalker(pts, { kind: 'ta_park', yBase: 0.14, speed: 1.05 + rnd() * 0.45 });
-  }
-  /* 6 Uniformed KAI Services Parking Gate & Security Officers (Navy + High-Vis Orange) */
-  const KAI_STAFF = [
-    [-1761.5, -115.5, 0.3],  // Pos Parkir Mobil
-    [-1759.5, -116.5, -0.5], // Gate Mobil
-    [-1762.0, -63.0, 1.4],   // Pos Parkir Motor
-    [-1776.5, -62.5, 2.2],   // Security Parkir Motor
-    [-1788.5, -21.0, 1.57],  // Security Pintu Rotunda Selatan
-    [-1788.5, -30.0, 1.57],  // Security Pintu Rotunda Utara
-  ];
-  for (let i = 0; i < KAI_STAFF.length; i++) {
-    const [sx, sz, sy] = KAI_STAFF[i];
-    addStationed(sx, sz, sy, {
-      kind: 'ta_staff',
-      yBase: i >= 4 ? rotundaFloorY(sx, sz) : 0.14,
-      shirt: i % 2 === 0 ? 0xed6b23 : 0x1b3058,
-      pants: 0x161b24,
-      bag: 0,
-      radius: 0.35,
-    });
-  }
-
-  /* --------------------------------------------------------------------------
-     5) 26 HALTE INTEGRASI JAKLINGKO COMMUTERS + GREEN-JACKET OJOL DRIVERS
-     -------------------------------------------------------------------------- */
-  /* 16 Commuters queuing & boarding at Halte Integrasi TransJakarta / JakLingko (Jalur 1–3) */
-  for (let i = 0; i < 16; i++) {
-    const isEast = i % 2 === 0;
-    const hx = isEast ? -1747.5 + (rnd() - 0.5) * 1.2 : -1755.0 + (rnd() - 0.5) * 1.2;
-    const hz = -82 + (i / 15) * 56 + (rnd() - 0.5) * 2.0;
-    addStationed(hx, hz, isEast ? -Math.PI * 0.5 : Math.PI * 0.5, {
-      kind: 'ta_halte', yBase: 0.38, radius: 0.60, speed: 0.4 + rnd() * 0.3,
-    });
-  }
-  /* 10 Signature Emerald-Green Gojek / Grab Ojol Drivers & Riders at Zona Pick-Up Ojol */
-  for (let i = 0; i < 10; i++) {
-    const ox = -1778 + (i % 5) * 4.2 + (rnd() - 0.5) * 1.0;
-    const oz = 10 + ((i / 5) | 0) * 13.5 + (rnd() - 0.5) * 1.8;
-    addStationed(ox, oz, (rnd() - 0.5) * Math.PI * 2, {
-      kind: 'ta_ojol',
-      yBase: 0.14,
-      shirt: i < 7 ? 0x109c44 : pick(SHIRTS_COMMUTER), // 7 green-jacket Ojol drivers + 3 waiting passengers!
-      pants: 0x1b2028,
-      bag: i < 7 ? 0 : pick(BAGS),
-      radius: 0.55,
-    });
-  }
-
-  /* --------------------------------------------------------------------------
-     6) 36 ACTIVE COMMUTERS ON STASIUN TANAH ABANG BARU PLATFORMS (North + South)
-     -------------------------------------------------------------------------- */
-  const TA_PLAT_VS = [-16.2, -5.2, 5.4, 15.8];
-  for (let i = 0; i < 36; i++) {
-    const pv = TA_PLAT_VS[i % TA_PLAT_VS.length] + (rnd() - 0.5) * 1.6;
-    const isSouth = i >= 24;
-    const u0 = isSouth ? (108 + rnd() * 54) : (-176 + rnd() * 132);
-    const u1 = u0 + (rnd() < 0.5 ? 1 : -1) * (10 + rnd() * 16);
-    const u1c = isSouth ? Math.max(106, Math.min(184, u1)) : Math.max(-182, Math.min(-18, u1));
-    const [x0, z0] = W2(u0, pv);
-    const [x1, z1] = W2(u1c, pv);
-    addWalker([[x0, z0], [x1, z1]], {
-      kind: 'ta_platform',
-      yBase: 1.15,
-      speed: 0.72 + rnd() * 0.45,
-    });
-  }
-
-  /* --------------------------------------------------------------------------
-     7) 16 ACTIVE JPM SKYBRIDGE TANAH ABANG WALKERS (y = 6.84 m)
-     -------------------------------------------------------------------------- */
-  const sbA = [-1821.5, 152], sbB = [-1779.5, 535];
-  const sdx = sbB[0] - sbA[0], sdz = sbB[1] - sbA[1], sbL = Math.hypot(sdx, sdz);
-  const sax = [sdx / sbL, sdz / sbL], snv = [-sax[1], sax[0]];
-  for (let i = 0; i < 16; i++) {
-    const off = (rnd() - 0.5) * 3.8;
-    const s0 = 18 + (i / 16) * (sbL - 90);
-    const s1 = Math.min(sbL - 18, s0 + 70 + rnd() * 60);
-    addWalker([
-      [sbA[0] + sax[0] * s0 + snv[0] * off, sbA[1] + sax[1] * s0 + snv[1] * off],
-      [sbA[0] + sax[0] * s1 + snv[0] * off, sbA[1] + sax[1] * s1 + snv[1] * off],
-    ], {
-      kind: 'ta_skybridge',
-      yBase: 6.84,
-      speed: 1.05 + rnd() * 0.5,
-    });
-  }
-
-  /* --------------------------------------------------------------------------
-     8) 12 BANJIR KANAL BARAT WATERFRONT PROMENADE WALKERS & UPK BADAN AIR CREW
-     -------------------------------------------------------------------------- */
-  /* 8 Promenade Walkers / Joggers along West Bank Jalan Inspeksi BKB (avoiding bridges) */
-  const BKB_SPANS = [[-390, -130], [-92, 34], [108, 315], [392, 515]];
-  for (let i = 0; i < 8; i++) {
-    const [zA, zB] = BKB_SPANS[i % BKB_SPANS.length];
-    const pts = [];
-    const lat = 15.8 + (rnd() - 0.5) * 2.2; // West promenade deck (offset -15.8 m from canal centerline)
-    for (let k = 0; k <= 5; k++) {
-      const zv = zA + (zB - zA) * (k / 5);
-      const b = bkbAtZ(zv);
-      pts.push([b.x + b.nx * lat, b.z + b.nz * lat]);
-    }
-    addWalker(pts, { kind: 'bkb_walk', yBase: 0.24, speed: 1.15 + rnd() * 0.75 });
-  }
-  /* 4 Bright-Orange UPK Badan Air DKI Jakarta ("Pasukan Oranye") River Maintenance Crew */
-  for (let i = 0; i < 4; i++) {
-    const zv = i < 2 ? (8 + i * 6.5) : (52 + (i - 2) * 8.0);
-    const b = bkbAtZ(zv);
-    const lat = i < 2 ? 12.8 : 16.5;
-    addStationed(b.x + b.nx * lat, b.z + b.nz * lat, Math.atan2(-b.nx, -b.nz), {
-      kind: 'bkb_upk',
-      yBase: i < 2 ? 0.56 : 0.28,
-      shirt: 0xff6210, // Iconic orange UPK Badan Air DKI Jakarta jersey!
-      pants: 0x1a2638,
-      bag: 0,
-      radius: 0.75,
-    });
-  }
-
-  const N = AGENTS.length;
-
-  /* Pre-convert hex shirt colors to linear sRGB floats ONCE at init (ZERO per-frame Color allocations, ZERO extra InstancedMesh draw calls!) */
-  const _tmpCol = new THREE.Color();
-  for (let i = 0; i < N; i++) {
-    const a = AGENTS[i];
-    _tmpCol.setHex(a.shirt);
-    a.r = _tmpCol.r; a.g = _tmpCol.g; a.b = _tmpCol.b;
-  }
-
-  const _openTrains = [];
-  let ticks = 0;
-  let _acc = 0;
 
   const audit = {
-    totalNpcs: N,
-    doorPaxPool: N_DOOR_PAX,
+    unifiedPedsOnly: true,
+    separateDecorativeNpcs: 0,
+    totalStations: STATIONS.length,
     openDoorTrains: 0,
     activeBoarding: 0,
     activeAlighting: 0,
+    ridingTrains: 0,
     openStops: [],
     ticks: 0,
   };
   window.__stationCommuterAudit = audit;
+  ctx.state.RAIL_BOARDING_STATS = audit;
 
-  function stepStationCommuters(dt, hour, t) {
-    const extraPeds = ctx.extraPeds;
-    if (!extraPeds) return;
-    const zoom = CAM && CAM.cur ? (CAM.cur.zZoom ?? CAM.cur.zoom ?? 2.0) : 2.0;
-    if (zoom <= 0.85) {
-      extraPeds.begin('station', N + 8);
-      return;
-    }
-
-    _acc += dt;
-    if (_acc < 0.028 && ticks > 2) return;
-    const stepDt = Math.min(0.12, _acc || dt);
-    _acc = 0;
-    ticks++;
-
-    const slotBuf = extraPeds.begin('station', N + 8);
-
-    /* Gather all currently door-open trains across EVERY station on the map! */
-    const TRAINS = ctx.TRAINS || [];
-    _openTrains.length = 0;
-    const openStops = [];
-    for (let ti = 0; ti < TRAINS.length; ti++) {
-      const T = TRAINS[ti];
-      if (T.doorOpen > 0.35 && T.doorSpots && T.doorSpots.length > 0) {
-        _openTrains.push(T);
-        openStops.push(T.stopInfo?.name || T.c?.corrName || 'Stasiun');
-      }
-    }
-
-    let nBoard = 0, nAlight = 0;
-    const isLateNight = hour >= 23.4 || hour < 4.5;
-
-    /* 1) Update dynamic all-station boarding / alighting pool -> rendered inside the ONE real detailed 12-joint pedMesh! */
-    if (_openTrains.length > 0) {
-      for (let i = 0; i < N_DOOR_PAX; i++) {
-        const idx = doorStartIdx + i;
-        const a = AGENTS[idx];
-        const T = _openTrains[i % _openTrains.length];
-        const spots = T.doorSpots;
-        const sp = spots[(Math.floor(i / _openTrains.length) * 3 + a.rank) % spots.length];
-        const dx = sp[0], dy = sp[1], dz = sp[2], nx = sp[3], nz = sp[4];
-        const tx = -nz, tz = nx; /* platform tangent direction parallel to train */
-        const dwellTot = Math.max(8, T.dwellTotal || 18);
-        const dwellFrac = Math.min(1, Math.max(0, (dwellTot - T.dwell) / dwellTot));
-
-        if (a.role === 'alight') {
-          const t0 = 0.05 + a.rank * 0.075;
-          const u = (dwellFrac - t0) / 0.36;
-          if (u <= 0 || u >= 1.15) continue;
-          nAlight++;
-          const uStep = Math.min(1, u / 0.42);
-          const uWalk = Math.max(0, (u - 0.38) / 0.77);
-          const dOut = -0.35 + uStep * 1.95;
-          const dTang = a.tangJitter * 0.45 + a.sideSign * uWalk * 4.6;
-          const px = dx + nx * dOut + tx * dTang;
-          const pz = dz + nz * dOut + tz * dTang;
-          const vx = u < 0.40 ? nx : tx * a.sideSign;
-          const vz = u < 0.40 ? nz : tz * a.sideSign;
-          extraPeds.push(slotBuf, px, dy, pz, Math.atan2(-vz, vx), 1, 0, a.phase, a.r, a.g, a.b, a.scale);
-        } else {
-          const tGo = 0.42 + a.rank * 0.085;
-          const u = (dwellFrac - tGo) / 0.30;
-          if (u >= 1.0) continue;
-          nBoard++;
-          let dOut, dTang, vx, vz, mv = 0, actM = 4;
-          if (u <= 0) {
-            dOut = 1.62 + a.rank * 0.24;
-            dTang = a.sideSign * (1.05 + a.rank * 0.42) + a.tangJitter * 0.25;
-            vx = -nx; vz = -nz;
-          } else {
-            const sm = u * u * (3 - 2 * u);
-            dOut = (1.62 + a.rank * 0.24) * (1 - sm) + (-0.42) * sm;
-            dTang = (a.sideSign * (1.05 + a.rank * 0.42)) * Math.max(0, 1 - u * 1.65);
-            vx = -nx * 0.85 - tx * a.sideSign * Math.max(0, 0.55 - u);
-            vz = -nz * 0.85 - tz * a.sideSign * Math.max(0, 0.55 - u);
-            mv = 1; actM = 0;
+  /**
+   * Called once per fixed human sim tick: indexes every live train position and every door-open train
+   * (`T.doorOpen > 0.35`) to its matching station portal so unified `PEDS` agents physically ride & alight!
+   */
+  function beginRailFrame(TRAINS) {
+    _openByStation.clear();
+    _openByTrainId.clear();
+    _trainPosById.clear();
+    audit.openStops.length = 0;
+    let openCnt = 0;
+    if (TRAINS && TRAINS.length) {
+      for (let ti = 0; ti < TRAINS.length; ti++) {
+        const T = TRAINS[ti];
+        T.passengersCrossing = 0;
+        if (Number.isFinite(T._headX) && Number.isFinite(T._headZ)) {
+          _trainPosById.set(T.id, { x: T._headX, y: T._headY ?? 1.35, z: T._headZ, mode: T.kind || 'krl' });
+        }
+        if (T.doorOpen > 0.35 && T.doorSpots && T.doorSpots.length > 0) {
+          openCnt++;
+          const sp0 = T.doorSpots[0];
+          let bestSt = null, bestD = 120;
+          for (let si = 0; si < STATIONS.length; si++) {
+            const st = STATIONS[si];
+            const d = Math.hypot(st.platX - sp0[0], st.platZ - sp0[2]);
+            if (d < bestD) { bestD = d; bestSt = st; }
           }
-          const px = dx + nx * dOut + tx * dTang;
-          const pz = dz + nz * dOut + tz * dTang;
-          extraPeds.push(slotBuf, px, dy, pz, Math.atan2(-vz, vx), mv, actM, a.phase, a.r, a.g, a.b, a.scale);
+          if (bestSt) {
+            const info = { train: T, station: bestSt, spots: T.doorSpots };
+            _openByStation.set(bestSt.id, info);
+            _openByTrainId.set(T.id, info);
+            audit.openStops.push(bestSt.name);
+          }
         }
       }
     }
-
-    /* 2) Update all static-route walkers & stationed commuters (Tanah Abang + Other Stations + BKB) -> single real pedMesh! */
-    for (let i = doorStartIdx + N_DOOR_PAX; i < N; i++) {
-      const a = AGENTS[i];
-      if (isLateNight && a.kind !== 'ta_staff' && (i % 3 !== 0)) continue;
-
-      let mv = 0, actM = 0;
-      let targetYaw = Math.atan2(-Math.cos(a.yaw), Math.sin(a.yaw));
-      if (a.segs) {
-        a.dist += a.dir * a.speed * stepDt;
-        if (a.dist >= a.totalLen) { a.dist = a.totalLen; a.dir = -1; }
-        else if (a.dist <= 0)     { a.dist = 0;          a.dir = 1;  }
-        let seg = a.segs[a.segs.length - 1];
-        for (let k = 0; k < a.segs.length; k++) {
-          if (a.dist <= a.segs[k].s1) { seg = a.segs[k]; break; }
-        }
-        const f = (a.dist - seg.s0) / seg.len;
-        a.x = seg.x0 + seg.dx * f;
-        a.z = seg.z0 + seg.dz * f;
-        if (a.rotundaY && Math.hypot(a.x - ROT_X, a.z - ROT_Z) < ROT_R - 0.6) continue;
-        targetYaw = Math.atan2(-seg.dz * a.dir, seg.dx * a.dir);
-        mv = Math.min(1.15, a.speed / 1.25);
-      } else {
-        const ph = t * a.speed + a.phase;
-        a.x = a.x0 + Math.cos(ph) * a.radius;
-        a.z = a.z0 + Math.sin(ph * 0.84) * a.radius;
-        if (a.radius > 0.42) {
-          targetYaw = Math.atan2(-Math.cos(ph * 0.84) * 0.84, -Math.sin(ph));
-          mv = 0.52;
-        } else {
-          actM = (i % 3 === 0) ? 2 : (i % 3 === 1) ? 1 : 4;
-        }
-      }
-      a._smoothYaw = a._smoothYaw == null ? targetYaw : stepDampedYaw(a._smoothYaw, targetYaw, stepDt, 6.8, 5.2);
-      const y0 = a.rotundaY ? rotundaFloorY(a.x, a.z) : a.yBase;
-      extraPeds.push(slotBuf, a.x, y0, a.z, a._smoothYaw, mv, actM, a.phase, a.r, a.g, a.b, a.scale);
-    }
-
-    audit.openDoorTrains = _openTrains.length;
-    audit.activeBoarding = nBoard;
-    audit.activeAlighting = nAlight;
-    audit.openStops = openStops;
-    audit.ticks = ticks;
+    audit.openDoorTrains = openCnt;
+    audit.ticks = ++ticks;
   }
 
+  function findNearRailStation(x, z, maxR = 46) {
+    let best = null, bestD = maxR;
+    for (let i = 0; i < STATIONS.length; i++) {
+      const st = STATIONS[i];
+      const d = Math.hypot(st.x - x, st.z - z);
+      if (d < bestD) { bestD = d; best = st; }
+    }
+    return best;
+  }
+
+  /**
+   * Step a unified `PEDS` agent on a rail transit leg:
+   *   rail_stair_in (ground approach -> stair climb) -> rail_wait -> rail_board -> riding_rail (tracks train!) ->
+   *   rail_alight -> rail_stair_out -> sidewalk walk!
+   * Strictly continuous 3D elevation along stairs/escalators and door-interlock safe!
+   */
+  function stepRailPed(p, dt, R, rr, findNearestWalkSeg, projectOnSeg) {
+    const st = p.st;
+    if (
+      st !== 'rail_stair_in' && st !== 'rail_wait' && st !== 'rail_board' &&
+      st !== 'riding_rail' && st !== 'rail_alight' && st !== 'rail_stair_out'
+    ) return null;
+
+    const rSt = p.railStation;
+    if (!rSt) {
+      p.st = 'walk'; p.stT = rr(12, 24);
+      return null;
+    }
+
+    if (st === 'rail_stair_in') {
+      p.stT -= dt;
+      /* Two-phase approach: walk to ground entrance gate (rSt.x, rSt.z) at ground elevation FIRST,
+         then climb stairs/escalator continuously to (rSt.platX, rSt.platZ, rSt.yPlat)! */
+      if (!p._railOnStair) {
+        const gdx = rSt.x - p.x, gdz = rSt.z - p.z, gDist = Math.hypot(gdx, gdz);
+        p.y = rSt.yGround;
+        if (gDist < 1.25 || p.stT <= 0) {
+          p._railOnStair = true;
+          p.stT = Math.max(18.0, Math.hypot(rSt.platX - rSt.x, rSt.platZ - rSt.z) / 0.95 + 6.0);
+        } else {
+          const spd = 1.32;
+          p.x += (gdx / gDist) * Math.min(gDist, spd * dt);
+          p.z += (gdz / gDist) * Math.min(gDist, spd * dt);
+          p.yaw = stepDampedYaw(p.yaw, Math.atan2(-gdz, gdx), dt, 7.0, 5.2);
+          return { handled: true, mv: 1.0, actM: 0, visible: true };
+        }
+      }
+      const dx = rSt.platX - p.x, dz = rSt.platZ - p.z, dist = Math.hypot(dx, dz);
+      const span = Math.max(2.0, Math.hypot(rSt.platX - rSt.x, rSt.platZ - rSt.z));
+      const prog = clamp(1 - dist / span, 0, 1);
+      p.y = rSt.yGround + (rSt.yPlat - rSt.yGround) * prog;
+      if (dist < 0.85 || p.stT <= 0) {
+        p._railOnStair = false;
+        p.x = rSt.platX + (R() - 0.5) * 2.4;
+        p.z = rSt.platZ + (R() - 0.5) * 2.4;
+        p.y = rSt.yPlat;
+        p.st = 'rail_wait';
+        p.stT = rr(22, 46);
+        return { handled: true, mv: 0, actM: 4, visible: true };
+      }
+      const spd = 1.12;
+      p.x += (dx / dist) * Math.min(dist, spd * dt);
+      p.z += (dz / dist) * Math.min(dist, spd * dt);
+      p.yaw = stepDampedYaw(p.yaw, Math.atan2(-dz, dx), dt, 7.0, 5.2);
+      return { handled: true, mv: 1.0, actM: 0, visible: true, slope: (rSt.yPlat - rSt.yGround) / span };
+    }
+
+    if (st === 'rail_wait') {
+      p.stT -= dt;
+      const open = _openByStation.get(rSt.id);
+      if (open && open.spots.length) {
+        const sp = open.spots[Math.abs(p.id) % open.spots.length];
+        p.railTrainId = open.train.id;
+        p.railDoorSpot = sp;
+        p.tx = sp[0]; p.tz = sp[2];
+        p.y = sp[1];
+        p.st = 'rail_board';
+        p.stT = 6.0;
+        audit.activeBoarding++;
+        return { handled: true, mv: 1.0, actM: 6, visible: true };
+      }
+      if (p.stT <= 0) {
+        p.st = 'rail_stair_out'; p.stT = 18.0;
+      }
+      return { handled: true, mv: 0, actM: 4, visible: true };
+    }
+
+    if (st === 'rail_board') {
+      p.stT -= dt;
+      const open = _openByTrainId.get(p.railTrainId);
+      if (open && open.train) open.train.passengersCrossing = (open.train.passengersCrossing || 0) + 1;
+      const dx = p.tx - p.x, dz = p.tz - p.z, dist = Math.hypot(dx, dz);
+      if (dist < 0.55 || p.stT <= 0) {
+        audit.activeBoarding = Math.max(0, audit.activeBoarding - 1);
+        audit.ridingTrains++;
+        p.railOriginId = rSt.id;
+        p.st = 'riding_rail';
+        p.stT = rr(16.0, 42.0);
+        return { handled: true, mv: 0, actM: 0, visible: false };
+      }
+      const spd = 1.48;
+      p.x += (dx / dist) * Math.min(dist, spd * dt);
+      p.z += (dz / dist) * Math.min(dist, spd * dt);
+      p.yaw = stepDampedYaw(p.yaw, Math.atan2(-dz, dx), dt, 7.5, 5.4);
+      return { handled: true, mv: 1.0, actM: 6, visible: true };
+    }
+
+    if (st === 'riding_rail') {
+      p.stT -= dt;
+      /* Track live train world position while riding so agent identity stays physically inside its train! */
+      const livePos = _trainPosById.get(p.railTrainId);
+      if (livePos) { p.x = livePos.x; p.y = livePos.y; p.z = livePos.z; }
+      const open = _openByTrainId.get(p.railTrainId);
+      let dest = null;
+      if (open && open.station.id !== p.railOriginId) {
+        dest = open;
+      } else if (p.stT <= -24.0) {
+        /* Safe fallback only on the same transit mode if boarded train left the map slab */
+        for (const info of _openByStation.values()) {
+          if (info.station.id !== p.railOriginId && info.station.mode === rSt.mode) { dest = info; break; }
+        }
+        if (!dest && p.stT <= -40.0) {
+          audit.ridingTrains = Math.max(0, audit.ridingTrains - 1);
+          p.x = rSt.platX; p.y = rSt.yPlat; p.z = rSt.platZ;
+          p.st = 'rail_stair_out'; p.stT = 18.0;
+          return { handled: true, mv: 0, actM: 0, visible: false };
+        }
+      }
+      if (dest && dest.spots.length) {
+        const sp = dest.spots[Math.abs(p.id) % dest.spots.length];
+        audit.ridingTrains = Math.max(0, audit.ridingTrains - 1);
+        audit.activeAlighting++;
+        p.railStation = dest.station;
+        p.x = sp[0]; p.y = sp[1]; p.z = sp[2];
+        p.tx = dest.station.platX; p.tz = dest.station.platZ;
+        p.st = 'rail_alight';
+        p.stT = 7.0;
+        p._visSnap = false;
+        return { handled: true, mv: 1.0, actM: 6, visible: true };
+      }
+      return { handled: true, mv: 0, actM: 0, visible: false };
+    }
+
+    if (st === 'rail_alight') {
+      p.stT -= dt;
+      const dx = p.tx - p.x, dz = p.tz - p.z, dist = Math.hypot(dx, dz);
+      if (dist < 0.85 || p.stT <= 0) {
+        audit.activeAlighting = Math.max(0, audit.activeAlighting - 1);
+        p.st = 'rail_stair_out'; p.stT = 18.0;
+        return { handled: true, mv: 1.0, actM: 0, visible: true };
+      }
+      const spd = 1.40;
+      p.x += (dx / dist) * Math.min(dist, spd * dt);
+      p.z += (dz / dist) * Math.min(dist, spd * dt);
+      p.yaw = stepDampedYaw(p.yaw, Math.atan2(-dz, dx), dt, 7.2, 5.2);
+      return { handled: true, mv: 1.0, actM: 0, visible: true };
+    }
+
+    if (st === 'rail_stair_out') {
+      p.stT -= dt;
+      const dx = rSt.x - p.x, dz = rSt.z - p.z, dist = Math.hypot(dx, dz);
+      const span = Math.max(2.0, Math.hypot(rSt.platX - rSt.x, rSt.platZ - rSt.z));
+      const prog = clamp(1 - dist / span, 0, 1);
+      p.y = rSt.yPlat + (rSt.yGround - rSt.yPlat) * prog;
+      if (dist < 0.85 || p.stT <= 0) {
+        p.x = rSt.x; p.z = rSt.z; p.y = rSt.yGround;
+        const sw = findNearestWalkSeg ? findNearestWalkSeg(p.x, p.z, p.seg, 90) : p.seg;
+        if (sw && projectOnSeg) {
+          const pr = projectOnSeg(sw, p.x, p.z);
+          p.seg = sw; p.s = pr.s;
+          p.x = pr.x; p.z = pr.z; p.y = sw.y ?? rSt.yGround;
+        }
+        p.railStation = null;
+        p.st = 'walk'; p.stT = rr(18, 36);
+        return null;
+      }
+      const spd = 1.22;
+      p.x += (dx / dist) * Math.min(dist, spd * dt);
+      p.z += (dz / dist) * Math.min(dist, spd * dt);
+      p.yaw = stepDampedYaw(p.yaw, Math.atan2(-dz, dx), dt, 7.0, 5.2);
+      return { handled: true, mv: 1.0, actM: 0, visible: true };
+    }
+    return null;
+  }
+
+  /* Keep ctx.stepStationCommuters as lightweight zero-decorative-NPC frame hook (no separate pool!) */
+  function stepStationCommuters() {
+    beginRailFrame(ctx.TRAINS);
+  }
+
+  const controller = {
+    beginRailFrame,
+    findNearRailStation,
+    stepRailPed,
+    stations: STATIONS,
+    audit,
+  };
+  ctx.railStationCtrl = controller;
   ctx.stepStationCommuters = stepStationCommuters;
-  stepStationCommuters(0.033, 10.0, 0.0);
+  return controller;
 }

@@ -1514,12 +1514,12 @@ export function initScbdSiteKit(ctx, H) {
     for (const [tx, tz, tang] of sigCorners) {
       if (hitsDrive(tx, tz, 0.3)) continue;
       const fSig = frame(tx, tz, tang);
-      LMK.put(matScbdDark, cyl(tx, tz, 0.14, 6.2, 0.14, 0.10, 8), fidKit);
-      LMK.put(matScbdDark, box(fSig, 2.2, 0, 5.95, 4.4, 0.18, 0.18), fidKit);
-      LMK.put(matScbdDark, box(fSig, 3.8, 0, 5.45, 0.42, 1.15, 0.38), fidKit);
-      LMK.put(matSigGreen, box(fSig, 3.8, 0.20, 5.58, 0.24, 0.24, 0.06), fidKit);
-      LMK.put(matScbdDark, box(fSig, 2.8, 0, 5.75, 0.65, 0.72, 0.26), fidKit);
-      LMK.put(matSigGreen, box(fSig, 2.8, 0.14, 5.88, 0.42, 0.46, 0.05), fidKit);
+      /* Sync directly with authoritative GPU-instanced APILL system (zero permanently-stuck static green decorative lights!) */
+      if (!ctx.apillRegistry || !ctx.apillRegistry.attachLandmarkApill(tx, tz, tang, { armLen: 4.4 })) {
+        LMK.put(matScbdDark, cyl(tx, tz, 0.14, 6.2, 0.14, 0.10, 8), fidKit);
+        LMK.put(matScbdDark, box(fSig, 2.2, 0, 5.95, 4.4, 0.18, 0.18), fidKit);
+        LMK.put(matScbdDark, box(fSig, 3.8, 0, 5.45, 0.42, 1.15, 0.38), fidKit);
+      }
       /* Authentic SCBD Yellow-and-Black Striped Corner Guard Bollards framing every traffic light pole (verified step_4_shot_2.png!) */
       for (const [du, dv] of [[-0.85, -0.55], [+0.85, -0.55], [-0.85, +0.55], [+0.85, +0.55]]) {
         const [bx0, bz0] = fSig.P(du, dv);

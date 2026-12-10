@@ -400,9 +400,9 @@ const GROUND_FRAG = {
         /* Lereng tanggul & dasar kanal terukir (carved hydro-channel): batu kali/tanah lembap + dasar lumpur gelap (NOL rumput tembus bawah air!) */
         if (demCarve > 0.03 || vWPos.y < -0.05) {
           float bankMask = smoothstep(0.03, 0.35, max(demCarve, -vWPos.y * 0.65));
-          float bedMask = smoothstep(-0.75, -1.35, vWPos.y);
+          float bedMask = (1.0 - smoothstep(-1.35, -0.75, vWPos.y));
           float bankStoneN = vnoise(P * 0.65 + 2.7);
-          vec3 sBankRiprap = srgb(mix(vec3(0.34, 0.35, 0.34), vec3(0.45, 0.46, 0.44), bankStoneN)) * mix(1.0, 0.68, smoothstep(-0.20, -1.05, vWPos.y));
+          vec3 sBankRiprap = srgb(mix(vec3(0.34, 0.35, 0.34), vec3(0.45, 0.46, 0.44), bankStoneN)) * mix(1.0, 0.68, (1.0 - smoothstep(-1.05, -0.20, vWPos.y)));
           vec3 sRiverBed = srgb(vec3(0.14, 0.16, 0.14)) * (0.86 + 0.24 * bankStoneN);
           vec3 bankCol = mix(sBankRiprap, sRiverBed, bedMask);
           s = mix(s, bankCol, bankMask * 0.88);
@@ -545,7 +545,7 @@ const GROUND_FRAG = {
       float slpFade = 1.0 - smoothstep(0.14, 0.45, rFwL), railFade = 1.0 - smoothstep(0.12, 0.55, rFwC);
       vec3 c = srgb(mix(vec3(0.38,0.35,0.32), vec3(0.50,0.46,0.41), vnoise(vWPos.xz*3.0)));
       float rail = 0.0, slp = 0.0;
-      float slpPat = mix(0.38, smoothstep(0.38 + rFwL * 0.5, 0.38 - rFwL * 0.5, fract(al/0.65)), slpFade);
+      float slpPat = mix(0.38, (1.0 - smoothstep(0.38 - rFwL * 0.5, 0.38 + rFwL * 0.5, fract(al/0.65))), slpFade);
       for (int k=0;k<2;k++){ float tc = k==0 ? -2.1 : 2.1; float d = abs(ac - tc);
         slp = max(slp, step(d, 1.35) * slpPat); rail = max(rail, (1.0 - smoothstep(0.06, 0.12 + rFwC * 0.5, abs(d - 0.72))) * (0.28 + 0.72 * railFade)); }
       c = mix(c, srgb(vec3(0.30,0.28,0.27)), slp*0.9); c = mix(c, srgb(vec3(0.74,0.74,0.76)), rail); wetMask = 0.6; isRoadF = rail*0.8;`,
@@ -807,8 +807,8 @@ function groundMat(kind, extra = {}) {
         if (localRain > 0.05) {
           vec2 _g1 = fract(vWPos.xz * 0.55) - 0.5, _g2 = fract(vWPos.xz * 0.83 + vec2(0.37, 0.61)) - 0.5;
           float _d1 = length(_g1), _d2 = length(_g2);
-          float _r1 = sin(_d1 * 40.0 - uTime * 14.0) * smoothstep(0.46, 0.05, _d1);
-          float _r2 = sin(_d2 * 36.0 - uTime * 11.5 + 2.3) * smoothstep(0.46, 0.05, _d2);
+          float _r1 = sin(_d1 * 40.0 - uTime * 14.0) * (1.0 - smoothstep(0.05, 0.46, _d1));
+          float _r2 = sin(_d2 * 36.0 - uTime * 11.5 + 2.3) * (1.0 - smoothstep(0.05, 0.46, _d2));
           float _rAmp = clamp(localRain, 0.0, 1.1) * max(_puddleSheet, wet * 0.45) * 0.055;
           _drpX = (_r1 * _g1.x / max(_d1, 0.04) + _r2 * _g2.x / max(_d2, 0.04)) * _rAmp;
           _drpZ = (_r1 * _g1.y / max(_d1, 0.04) + _r2 * _g2.y / max(_d2, 0.04)) * _rAmp;
@@ -1239,11 +1239,11 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     float _fRing = 0.0;
     if (_isFount > 0.5 && _nearAA > 0.05) {
       vec2 _fc = fract(vWPos.xz * 0.14) - 0.5;
-      _fRing = sin(length(_fc) * 28.0 - uTime * 5.2) * smoothstep(0.46, 0.06, length(_fc)) * 0.032 * _nearAA;
+      _fRing = sin(length(_fc) * 28.0 - uTime * 5.2) * (1.0 - smoothstep(0.06, 0.46, length(_fc))) * 0.032 * _nearAA;
     }
     /* Cincin rintik hujan multi-fase saat hujan */
     vec2 _rc1 = fract(vWPos.xz * 0.48) - 0.5, _rc2 = fract(vWPos.xz * 0.71 + 0.37) - 0.5;
-    float rain = locRainW * (0.55 * sin(length(_rc1) * 38.0 - uTime * 13.0) * smoothstep(0.48, 0.08, length(_rc1)) + 0.45 * sin(length(_rc2) * 34.0 - uTime * 11.0 + 2.1) * smoothstep(0.48, 0.08, length(_rc2)));
+    float rain = locRainW * (0.55 * sin(length(_rc1) * 38.0 - uTime * 13.0) * (1.0 - smoothstep(0.08, 0.48, length(_rc1))) + 0.45 * sin(length(_rc2) * 34.0 - uTime * 11.0 + 2.1) * (1.0 - smoothstep(0.08, 0.48, length(_rc2))));
     float rainAA = 1.0 - smoothstep(0.20, 0.76, fp);
     float _rSlpX = _rnm.x * 0.42 + (0.055 * rain * rainAA) + _fRing;
     float _rSlpZ = _rnm.y * 0.42 + (0.038 * rain * rainAA) - _fRing * 0.8;

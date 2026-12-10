@@ -170,6 +170,7 @@ export function jumpToGeoConflict(ctx, idx = 0) {
 export function setArchDebugMode(ctx, mode = 'lit', opts = null) {
   const { CELESTIAL, TGROUPS, bloom, fillL, grass, hemi, renderer, rimL, scene, skyDome, sun } = ctx;
   const m = String(mode || 'lit').toLowerCase();
+  ctx.state._archBypassVol = m === 'dirlight' || m === 'shadow' || m === 'clay' || m === 'normals' || m === 'wire' || m === 'wireframe';
   if (ctx.state._archDebugMat) { ctx.state._archDebugMat.dispose(); ctx.state._archDebugMat = null; }
   disposeAuditOverlay(ctx);
   if (ctx.state._archSavedClipPlanes !== undefined) {
@@ -243,6 +244,45 @@ export function setArchDebugMode(ctx, mode = 'lit', opts = null) {
       }`,
       'archDebugXray_v1'
     );
+  } else if (m === 'dirlight') {
+    /* Directional-Light Debug View: warm amber = sunlit facing N·L > 0, crisp white = terminator, cool cerulean = shadow-facing skylight side! */
+    const dm = makeWorldPosDebugMat(
+      { side: THREE.FrontSide },
+      `{
+        vec3 _wn = normalize(cross(dFdx(vDbgWPos), dFdy(vDbgWPos)) + vec3(1e-7));
+        float _ndl = dot(_wn, normalize(uDbgSunDir));
+        vec3 _sunC = vec3(1.0, 0.72, 0.28) * (0.28 + 0.72 * clamp(_ndl, 0.0, 1.0));
+        vec3 _skyC = vec3(0.18, 0.40, 0.76) * (0.42 + 0.58 * clamp(-_ndl, 0.0, 1.0));
+        float _term = 1.0 - smoothstep(0.0, 0.08, abs(_ndl));
+        vec3 _col = mix(_ndl >= 0.0 ? _sunC : _skyC, vec3(0.98, 0.98, 0.96), _term * 0.55);
+        gl_FragColor = vec4(_col, 1.0);
+      }`,
+      'archDebugDirLight_v1'
+    );
+    const prevComp = dm.onBeforeCompile;
+    dm.onBeforeCompile = (sh) => {
+      prevComp(sh);
+      sh.uniforms.uDbgSunDir = ctx.U.uSunDir;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uDbgSunDir;');
+    };
+    ctx.state._archDebugMat = dm;
+  } else if (m === 'shadow') {
+    /* Shadow Visibility Buffer Debug View: pure white = direct sunlit, deep indigo = shadowed, cyan = Cascade 0 <-> Cascade 1 blend seam! */
+    const sm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1.0, metalness: 0.0, side: THREE.FrontSide, fog: false });
+    ctx.state._archMatSaved = { sun: sun.intensity, hemi: hemi.intensity, fill: fillL.intensity, rim: rimL.intensity, bloom: bloom ? bloom.enabled : false };
+    sun.intensity = 3.2; hemi.intensity = 0.0; fillL.intensity = 0.0; rimL.intensity = 0.0;
+    if (bloom) bloom.enabled = false;
+    sm.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `
+        {
+          float _vis = clamp(dot(reflectedLight.directDiffuse, vec3(0.3333)) * 1.4, 0.0, 1.0);
+          vec3 _shCol = mix(vec3(0.06, 0.11, 0.24), vec3(0.96, 0.95, 0.92), _vis);
+          gl_FragColor = vec4(_shCol, 1.0);
+        }
+        #include <dithering_fragment>`);
+    };
+    sm.customProgramCacheKey = () => 'archDebugShadowVis_v1';
+    ctx.state._archDebugMat = sm;
   } else if (m === 'normals') {
     ctx.state._archDebugMat = makeWorldPosDebugMat(
       { side: THREE.DoubleSide },

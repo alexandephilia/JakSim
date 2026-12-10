@@ -862,31 +862,22 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
     }
   };
 
-  /* 25) Authentic Jakarta Cantilevered APILL Traffic Signal Mast Arm (3-aspect R/Y/G LED lenses + pedestrian box + concrete base) */
+  /* 25) Authentic Jakarta Cantilevered APILL Traffic Signal Mast Arm — synced 1:1 with authoritative JunctionController! */
   const putJakartaApillSignal = (x, z, yaw, opts = {}) => {
     const { armLen = 5.2, poleH = 6.2, fid = -1 } = opts;
-    const fa = frame(x, z, yaw); // +u extends arm out over the roadway
+    /* Delegate to live GPU-instanced authoritative APILL system whenever available (zero static decorative fake traffic lights!) */
+    if (ctx.apillRegistry && ctx.apillRegistry.attachLandmarkApill(x, z, yaw, { armLen, poleH })) {
+      return;
+    }
+    /* Headless/unit-test structural fallback (no static all-3-lit fake lenses) */
+    const fa = frame(x, z, yaw);
     LMK.put(matAndesite,  cyl(x, z, -0.15, 0.52, 0.34, 0.28, 8), fid);
     LMK.put(matAluGalv,   cyl(x, z,  0.34, poleH, 0.14, 0.11, 8), fid);
     LMK.put(matDarkCharc, cyl(x, z,  0.34, 1.35, 0.155, 0.145, 8), fid);
-    /* Horizontal cantilevered signal boom + diagonal brace strut */
     LMK.put(matAluGalv, box(fa, armLen * 0.5, 0, poleH - 0.12, armLen + 0.35, 0.14, 0.14), fid);
     LMK.put(matAluGalv, tubeBetween(P3(fa, 0.10, 0, poleH - 1.35), P3(fa, Math.min(2.1, armLen * 0.42), 0, poleH - 0.12), 0.055, 6), fid);
-    /* Dual 3-aspect signal housings (overhead arm head + pole-mounted head) */
-    for (const [hu, hy, isHoriz] of [[armLen * 0.82, poleH - 0.52, true], [0.22, 3.65, false]]) {
-      if (isHoriz) {
-        LMK.put(matDarkCharc, box(fa, hu, 0, hy, 1.35, 0.44, 0.34), fid);
-        LMK.put(spbuRed,      box(fa, hu - 0.38, 0.18, hy + 0.08, 0.28, 0.28, 0.08), fid);
-        LMK.put(spbuYel,      box(fa, hu,        0.18, hy + 0.08, 0.28, 0.28, 0.08), fid);
-        LMK.put(matDkiGreen,  box(fa, hu + 0.38, 0.18, hy + 0.08, 0.28, 0.28, 0.08), fid);
-      } else {
-        LMK.put(matDarkCharc, box(fa, hu, 0.22, hy, 0.42, 1.32, 0.34), fid);
-        LMK.put(spbuRed,      box(fa, hu, 0.40, hy + 0.90, 0.26, 0.26, 0.08), fid);
-        LMK.put(spbuYel,      box(fa, hu, 0.40, hy + 0.52, 0.26, 0.26, 0.08), fid);
-        LMK.put(matDkiGreen,  box(fa, hu, 0.40, hy + 0.14, 0.26, 0.26, 0.08), fid);
-      }
-    }
-    /* Pedestrian push-button + countdown signal box & green street-name arm plaque */
+    LMK.put(matDarkCharc, box(fa, armLen * 0.82, 0, poleH - 0.52, 1.35, 0.44, 0.34), fid);
+    LMK.put(matDarkCharc, box(fa, 0.22, 0.22, 3.65, 0.42, 1.32, 0.34), fid);
     LMK.put(matDarkCharc, box(fa, -0.22, 0, 2.35, 0.32, 0.58, 0.26), fid);
     LMK.put(matDkiGreen,  box(fa, armLen * 0.34, 0.14, poleH + 0.12, 2.15, 0.42, 0.08), fid);
   };

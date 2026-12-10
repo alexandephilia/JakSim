@@ -117,7 +117,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         vec2 pUv = vWPos.xz * 0.45, pFw = max(fwidth(pUv), vec2(1e-4)), pF = abs(fract(pUv) - 0.5);
         float pFade = 1.0 - smoothstep(0.14, 0.36, max(pFw.x, pFw.y));
-        float pv = mix(0.88, smoothstep(0.47 + pFw.x, 0.47 - pFw.x, pF.x) * smoothstep(0.47 + pFw.y, 0.47 - pFw.y, pF.y), pFade);
+        float pv = mix(0.88, (1.0 - smoothstep(0.47 - pFw.x, 0.47 + pFw.x, pF.x)) * (1.0 - smoothstep(0.47 - pFw.y, 0.47 + pFw.y, pF.y)), pFade);
         diffuseColor.rgb *= (0.90 + 0.12 * pv) * (1.0 - 0.24 * wetAt(vWPos.xz));`); });
     const katGrotto = patch(new THREE.MeshStandardMaterial({ color: 0x524c44, roughness: 0.90, metalness: 0.02 }), 'katGrot', hoverable);
     const katWhiteTrim = patch(new THREE.MeshStandardMaterial({ color: 0xebe7de, roughness: 0.48, metalness: 0.04 }), 'katWTrim', hoverable);
@@ -380,7 +380,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         vec2 tUv = vWPos.xz * 0.28, tFw = max(fwidth(tUv), vec2(1e-4)), tF = abs(fract(tUv) - 0.5);
         float tFade = 1.0 - smoothstep(0.14, 0.36, max(tFw.x, tFw.y));
-        float gT = mix(0.92, smoothstep(0.48 + tFw.x, 0.48 - tFw.x, tF.x) * smoothstep(0.48 + tFw.y, 0.48 - tFw.y, tF.y), tFade);
+        float gT = mix(0.92, (1.0 - smoothstep(0.48 - tFw.x, 0.48 + tFw.x, tF.x)) * (1.0 - smoothstep(0.48 - tFw.y, 0.48 + tFw.y, tF.y)), tFade);
         diffuseColor.rgb *= (0.91 + 0.11 * gT) * (0.94 + 0.10 * vnoise(vWPos.xz * 0.12)) * (1.0 - 0.22 * wetAt(vWPos.xz));`); });
     const isqSteel = patch(new THREE.MeshStandardMaterial({ color: 0xbac2ca, roughness: 0.24, metalness: 0.76 }), 'isqStl', hoverable);
     const isqWater = patch(new THREE.MeshStandardMaterial({ color: 0x1689a4, roughness: 0.08, metalness: 0.16 }), 'isqWat', sh => { hoverable(sh);
@@ -1783,7 +1783,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
             float ghRose = step(23.5, vWPos.y) * (1.0 - smoothstep(0.0, 0.065 + fFw, abs(fract(fC) - 0.5))) * (1.0 - smoothstep(0.16, 0.38, fFw));
             diffuseColor.rgb *= (0.93 + 0.11 * wp.b) * (0.94 + 0.06 * fl) * (1.0 - 0.16 * wetAt(vWPos.xz));
             diffuseColor.rgb = mix(diffuseColor.rgb, srgb(vec3(0.62, 0.42, 0.38)), ghRose * 0.34); }`);
-        sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(0.46, 0.28, 0.12) * smoothstep(122.0, 20.0, vWPos.y) * smoothstep(10.0, 26.0, vWPos.y) + uNight * vec3(0.08, 0.058, 0.036) * smoothstep(42.0, 0.0, vWPos.y);'); });
+        sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(0.46, 0.28, 0.12) * (1.0 - smoothstep(20.0, 122.0, vWPos.y)) * smoothstep(10.0, 26.0, vWPos.y) + uNight * vec3(0.08, 0.058, 0.036) * (1.0 - smoothstep(0.0, 42.0, vWPos.y));'); });
       const piTravLight   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeee8da, roughness: 0.40, metalness: 0.05 }), 'piTravL',  { scale: 0.34, wetK: 0.18 });
       const piEspresso    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x5c4234, roughness: 0.34, metalness: 0.16 }), 'piDrumG',  { scale: 0.36, wetK: 0.22 }); // Verified 2025 photo: warm dark-brown espresso bronze accent cladding
       /* VERIFIED May 2025 Street View (57 Jl. M.H. Thamrin): Keraton shaft is light warm champagne-limestone, not charcoal black! */

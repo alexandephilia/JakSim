@@ -5200,20 +5200,17 @@ export function initSenayanGbkDpr(ctx) {
         scTrees.push([-3256.8, 4814.0, 3, 0.76, 0.45, 2, 0.52]); // graceful arrival Fan Palm centered strictly 6.2m clear of all roads!
       }
 
-      // C) Pedestrian Pelican Traffic Signal Gantry + Circular Red/White `No Stopping` Sign (`-3259.4, 4782.5`, roadClr = +2.65 m, Photo 1 right!)
+      // C) Live-Synced Pedestrian Pelican Traffic Signal Gantry + Circular Red/White `No Stopping` Sign (`-3259.4, 4782.5`, roadClr = +2.65 m, Photo 1 right!)
       {
         const [gx, gz] = [-3259.4, 4782.5];
-        LMK.put(matSencyDarkGrn, cyl(gx, gz, -0.15, 0.45, 0.24, 0.20, 8), fid);
-        LMK.put(matGbkMetal,     cyl(gx, gz,  0.28, 6.25, 0.12, 0.09, 8), fid);
-        // Cantilevered traffic mast arm extending East over Jl. Asia Afrika crossing + upper diagonal stay cable
-        LMK.put(matGbkMetal, tubeBetween(new THREE.Vector3(gx, 5.25, gz), new THREE.Vector3(gx + 3.85, 6.05, gz), 0.068, 8), fid);
-        LMK.put(matGbkMetal, tubeBetween(new THREE.Vector3(gx, 6.45, gz), new THREE.Vector3(gx + 3.65, 6.02, gz), 0.022, 6), fid);
-        // Overhead horizontal 3-aspect vehicle signal housing + glowing green lens (`Photo 1`!)
-        LMK.put(matRoofDark,    box(frame(gx + 2.45, gz, 0), 0, 0, 5.55, 1.35, 0.42, 0.36), fid);
-        LMK.put(matHeliBeaconG, new THREE.SphereGeometry(0.14, 8, 6).translate(gx + 2.15, 5.76, gz - 0.18), fid);
-        // Pole-mounted pedestrian walk signal cluster (`y = 2.65 m`, Photo 1!)
-        LMK.put(matRoofDark,    box(frame(gx, gz, 0), 0, 0, 2.55, 0.56, 0.92, 0.36), fid);
-        LMK.put(matHeliBeaconG, new THREE.SphereGeometry(0.12, 8, 6).translate(gx - 0.14, 2.75, gz + 0.20), fid);
+        if (!ctx.apillRegistry || !ctx.apillRegistry.attachLandmarkApill(gx, gz, Math.PI, { armLen: 3.85 })) {
+          LMK.put(matSencyDarkGrn, cyl(gx, gz, -0.15, 0.45, 0.24, 0.20, 8), fid);
+          LMK.put(matGbkMetal,     cyl(gx, gz,  0.28, 6.25, 0.12, 0.09, 8), fid);
+          LMK.put(matGbkMetal, tubeBetween(new THREE.Vector3(gx, 5.25, gz), new THREE.Vector3(gx + 3.85, 6.05, gz), 0.068, 8), fid);
+          LMK.put(matGbkMetal, tubeBetween(new THREE.Vector3(gx, 6.45, gz), new THREE.Vector3(gx + 3.65, 6.02, gz), 0.022, 6), fid);
+          LMK.put(matRoofDark, box(frame(gx + 2.45, gz, 0), 0, 0, 5.55, 1.35, 0.42, 0.36), fid);
+          LMK.put(matRoofDark, box(frame(gx, gz, 0), 0, 0, 2.55, 0.56, 0.92, 0.36), fid);
+        }
         // Circular red/white `No Stopping (S)` traffic sign just North of staircase (`-3259.2, 4777.8`, Photo 1 far right!)
         LMK.put(matGbkMetal,   cyl(-3259.2, 4777.8, -0.15, 2.85, 0.045, 0.045, 6), fid);
         LMK.put(mat3dSenRed,   new THREE.CylinderGeometry(0.38, 0.38, 0.06, 16).rotateX(Math.PI * 0.5).translate(-3259.2, 2.72, 4777.8), fid);

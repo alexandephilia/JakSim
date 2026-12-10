@@ -3214,18 +3214,35 @@ export function initCentralPark(ctx) {
             [-3944, -851], [-3972, -878], [-4004, -894], [-4036, -886], [-4057, -862],
           ], { kind: 'guardrail', step: 2.5 });
 
-          /* 7I) Unified Arrival Plazas & Lobby Drop-Off Kits (Laguna CP1 + Central Park 2 East Drop-Off + Ojol Bay) */
-          /* Laguna Drop-Off Granite Apron & Valet Kit */
+          /* 7I) Laguna CP1 Contoured Arrival Plaza & Loop Islands (replaces raw 34x16 m square white box fLagAp!):
+                 Every curb & granite apron follows exact OSM road curves (w328302966, w328302959, w453251089, w800662227)
+                 with >= 0.53..1.25 m carriageway clearance and zero square corners protruding onto streets! */
           {
-            const fLagAp = frame(-3992.0, -848.0, -0.78);
-            LMK.put(gg.mats.matPedGranite, box(fLagAp, 0, 0, 0.02, 34.0, 0.08, 16.0), -1);
-            gg.emitLobbyDropOffKit(frame(-3985.0, -844.0, -0.78), {
-              withSmokingShelter: true, accentMat: matCpEmerald,
+            const keepLag = { keepMacro: true };
+            const lagunaInnerCrescent = [
+              [-4007.5, -856.2], [-4001.0, -858.0], [-3994.5, -858.0], [-3988.5, -854.8],
+              [-3987.2, -852.4], [-3993.5, -852.2], [-4000.5, -855.0], [-4006.5, -854.5],
+            ];
+            /* Contoured granite pedestrian drop-off crescent hugging the Laguna Rotunda curve */
+            LMK.put(gg.mats.matPedGranite, ext([lagunaInnerCrescent], -0.15, 0.24), -1, keepLag);
+            for (let i = 0; i < lagunaInnerCrescent.length; i++) {
+              const a = lagunaInnerCrescent[i], b = lagunaInnerCrescent[(i + 1) % lagunaInnerCrescent.length];
+              const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+              if (L < 0.6) continue;
+              LMK.put(matAndesite, box(frame((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, Math.atan2(dz, dx)), 0, 0, 0.21, L + 0.14, 0.09, 0.28), -1, keepLag);
+            }
+            /* Valet concierge canopy, podium, curved seating & stainless safety bollards inside the contoured crescent */
+            gg.emitLobbyDropOffKit(frame(-3997.5, -855.5, -0.12), {
+              withSmokingShelter: false, accentMat: matCpEmerald,
             });
-            for (const aCar of [-0.52, -0.74, -0.96, -1.18]) {
-              const cxC = -4006.0 + Math.cos(aCar) * 33.0;
-              const czC = -823.0 + Math.sin(aCar) * 33.0;
-              addParkedCar(cxC, czC, aCar + Math.PI * 0.5, Math.round(Math.abs(aCar) * 10), 0.05);
+            for (const [bx, bz] of [[-4005.2, -855.6], [-4001.2, -857.1], [-3996.2, -857.2], [-3991.5, -855.6]]) {
+              gg.emitBollard(bx, bz, 0.24, -1, true);
+            }
+            /* Grounded valet queue cars neatly aligned along the Laguna drop-off curve */
+            for (const aCar of [-0.55, -0.78, -1.02]) {
+              const cxC = -4006.0 + Math.cos(aCar) * 33.2;
+              const czC = -823.0 + Math.sin(aCar) * 33.2;
+              if (!isCpRoad(cxC, czC, 0.1)) addParkedCar(cxC, czC, aCar + Math.PI * 0.5, Math.round(Math.abs(aCar) * 10), 0.05);
             }
           }
           /* 7I-2) Central Park 2 East Forecourt -> moved into unified mathematically-verified contoured masterplan in Section 7K below
@@ -3345,15 +3362,10 @@ export function initCentralPark(ctx) {
               }
             };
 
-            /* 1) CONTINUOUS DRY ARCHITECTURAL FORECOURT SUBSTRATE (y = -0.15..0.195 m)
-                  Strictly ABOVE raw muddy DEM terrain (<= 0.15 m), strictly BELOW all road sidewalks (0.222 m)
-                  & service asphalt (0.302 m), and strictly >= 1.18 m WEST of Kali Grogol open water!
-                  Completely eliminates 100% of muddy blotchy terrain across Blue Circles #1, #2, #3 & Podomoro Ave! */
-            const forecourtBasePoly = [
-              [-4134.0, -1035.5], [-4114.2, -1035.5], [-4099.5, -1019.0],
-              [-3997.5, -920.2],  [-3996.5, -856.0],  [-4134.0, -856.0],
-            ];
-            LMK.put(gg.mats.matConcreteSlab, ext([forecourtBasePoly], -0.15, 0.195), -1, keepCP2);
+            /* 1) Raw giant rectangular white concrete blanket `forecourtBasePoly` REMOVED!
+                  Every island & plaza now follows exact OSM road curves (`northHeroParkPoly`, `southPalmPark`,
+                  `podomoroBlvdMedian`, `lagunaLoopIsland`, `lagunaInnerCrescent`) with zero raw square corners
+                  slicing across Laguna CP1 or Podomoro Avenue! */
 
             /* 2) SEAMLESS DARK-ASPHALT ENTRY THROAT CLOSING w463407969 DEAD-END J-STUMP INTO w463402368
                   (1:1 2026 Satellite step_22: w463407969 flows smoothly from outer perimeter road w463402368 into CP2 drop-off!) */
@@ -3632,10 +3644,241 @@ export function initCentralPark(ctx) {
               stackedInner: false, shrubStep: 2.8, seedOffset: 113,
             });
 
-            /* 9) CURATED BIODIVERSE TROPICAL CANOPY — 43 UPRIGHT BOULEVARD TREES
+            /* 8B) LAGUNA LOOP SCULPTED TEARDROP ISLAND & EAST FORK POCKET (replaces raw white square box fLagAp with road-hugging islands!) */
+            const lagunaLoopIsland = [
+              [-4007.5, -866.2], [-4002.0, -865.6], [-3995.5, -866.2], [-3992.5, -869.0],
+              [-3992.8, -875.5], [-3996.8, -880.2], [-4004.0, -882.4], [-4011.2, -881.2],
+              [-4012.2, -878.2], [-4008.8, -874.0], [-4008.2, -869.5],
+            ];
+            emitSculptedIsland(lagunaLoopIsland, {
+              yBase: 0.16, curbH: 0.24, rimW: 1.55,
+              rimMat: gg.mats.matPedGranite, fillMat: gg.mats.matLawnTurf,
+              stackedInner: true, bollards: true, shrubStep: 2.8, seedOffset: 127,
+            });
+            /* Curved granite & teak seating + warm pathway bollards on the Laguna Loop Island rim */
+            {
+              const fLagSeat = frame(-4001.5, -873.5, 0.15);
+              LMK.put(matWhiteClean, box(fLagSeat, -4.8, -4.2, 0.40, 3.2, 0.44, 0.68), -1, keepCP2);
+              LMK.put(woodLM,        box(fLagSeat, -4.8, -4.2, 0.84, 3.1, 0.08, 0.62), -1, keepCP2);
+              LMK.put(matWhiteClean, box(fLagSeat,  4.2, -3.6, 0.40, 3.2, 0.44, 0.68), -1, keepCP2);
+              LMK.put(woodLM,        box(fLagSeat,  4.2, -3.6, 0.84, 3.1, 0.08, 0.62), -1, keepCP2);
+              /* Illuminated Laguna Wayfinding Totem facing incoming Podomoro Ave traffic */
+              const fLagTot = frame(-4008.5, -879.0, -0.65);
+              LMK.put(matAndesite,   box(fLagTot, 0, 0, 0.36, 1.25, 0.46, 0.56), -1, keepCP2);
+              LMK.put(matDarkCharc,  box(fLagTot, 0, 0, 0.82, 0.96, 3.65, 0.28), -1, keepCP2);
+              LMK.put(matCpEmerald,  box(fLagTot, 0, 0, 4.45, 1.02, 0.36, 0.32), -1, keepCP2);
+              LMK.put(lbGlow,        box(fLagTot, 0,  0.15, 2.05, 0.72, 1.85, 0.05), -1, keepCP2);
+              LMK.put(lbGlow,        box(fLagTot, 0, -0.15, 2.05, 0.72, 1.85, 0.05), -1, keepCP2);
+            }
+            const lagunaEastPocket = [
+              [-3984.5, -866.5], [-3980.0, -868.0], [-3976.5, -866.5], [-3979.5, -863.0], [-3984.0, -863.0],
+            ];
+            emitSculptedIsland(lagunaEastPocket, {
+              yBase: 0.16, curbH: 0.22, rimW: 0.65,
+              rimMat: gg.mats.matPedGranite, fillMat: gg.mats.matLawnTurf,
+              stackedInner: false, bollards: false, shrubStep: 2.2, seedOffset: 139,
+            });
+
+            /* 8C) UNIFIED CENTRAL PARK 2 NORTH + SOHO CAPITAL + w521136340 MASTERPLAN PARCELS (P1, P2, P3):
+                   Transforms the empty raw green grass fields framed by w453465625, w756805671, w756805672,
+                   w463402370 & w521136340 into ONE coherent spatial composition:
+                   - P1: Soho Capital NW Commercial Surface Parking (8 car bays + covered moto shelter),
+                         2.4 m perimeter granite sidewalk with bollards, Pos Parkir guard booth + boom gate,
+                         screened louvered MEP/utility enclosure, illuminated parking totem & shade planters!
+                   - P2: Central Y-Fork Arrival Terrace with shaded glass-and-steel Ojol/pedestrian canopy,
+                         curved timber/stone benches, dual waste bins, raised ornamental planters & wayfinding totem!
+                   - P3: North Parkway Gateway Island facing Jl. Letjen S. Parman with stacked-stone gateway wall,
+                         illuminated Podomoro City / Central Park 2 monolith sign, Pos Jaga Utara & tiered grove! */
+
+            /* PARCEL P1: Soho Capital NW Commercial Parking, Pedestrian Promenade, Guard Post & Screened Utility Yard */
+            const sohoNwParkingPoly = [
+              [-4197.0, -1069.5], [-4174.0, -1069.5], [-4168.8, -1064.5], [-4168.8, -1057.5],
+              [-4177.5, -1047.5], [-4197.0, -1045.0],
+            ];
+            /* Contoured perimeter curb + interlocking dark conblock parking surface */
+            LMK.put(gg.mats.matPavingBlock, ext([sohoNwParkingPoly], -0.15, 0.28), -1, keepCP2);
+            for (let i = 0; i < sohoNwParkingPoly.length; i++) {
+              const a = sohoNwParkingPoly[i], b = sohoNwParkingPoly[(i + 1) % sohoNwParkingPoly.length];
+              const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+              if (L < 0.6) continue;
+              LMK.put(matAndesite, box(frame((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, Math.atan2(dz, dx)), 0, 0, 0.24, L + 0.16, 0.12, 0.34), -1, keepCP2);
+            }
+            /* Dedicated 2.4 m light-granite pedestrian walkway linking w521136340 (North) -> Soho Capital Canopy (South) */
+            {
+              const fWalkW = frame(-4194.8, -1057.2, Math.PI * 0.5);
+              LMK.put(gg.mats.matPedGranite, box(fWalkW, 0, 0, 0.27, 23.0, 0.08, 2.4), -1, keepCP2);
+              for (let du = -9.5; du <= 9.5; du += 3.8) {
+                const [bx, bz] = fWalkW.P(du, -1.05);
+                gg.emitBollard(bx, bz, 0.34, -1, true);
+              }
+              const fWalkS = frame(-4185.8, -1046.8, -0.10);
+              LMK.put(gg.mats.matPedGranite, box(fWalkS, 0, 0, 0.27, 17.8, 0.08, 2.2), -1, keepCP2);
+              for (let du = -7.0; du <= 7.0; du += 3.5) {
+                const [bx, bz] = fWalkS.P(du, -0.95);
+                gg.emitBollard(bx, bz, 0.34, -1, false);
+              }
+            }
+            /* Structured Parking Layout: 8 perpendicular car bays (North row + South-center row) with crisp white lines & wheel stops */
+            {
+              const fBayN = frame(-4183.5, -1065.6, 0);
+              for (let bi = 0; bi < 5; bi++) {
+                const du = -5.6 + bi * 2.8;
+                LMK.put(matWhiteClean, box(fBayN, du - 1.4, 0, 0.285, 0.12, 0.02, 4.9), -1, keepCP2);
+                LMK.put(matCoolGrey,   box(fBayN, du, -1.95, 0.285, 1.80, 0.13, 0.22), -1, keepCP2);
+                if (bi !== 2) {
+                  const [cxP, czP] = fBayN.P(du, 0.15);
+                  addParkedCar(cxP, czP, Math.PI * 0.5, bi + 2, 0.29);
+                }
+              }
+              LMK.put(matWhiteClean, box(fBayN, 7.0, 0, 0.285, 0.12, 0.02, 4.9), -1, keepCP2);
+
+              const fBayS = frame(-4184.5, -1052.2, 0);
+              for (let bi = 0; bi < 3; bi++) {
+                const du = -2.8 + bi * 2.8;
+                LMK.put(matWhiteClean, box(fBayS, du - 1.4, 0, 0.285, 0.12, 0.02, 4.8), -1, keepCP2);
+                LMK.put(matCoolGrey,   box(fBayS, du,  1.85, 0.285, 1.80, 0.13, 0.22), -1, keepCP2);
+                const [cxP, czP] = fBayS.P(du, -0.10);
+                addParkedCar(cxP, czP, -Math.PI * 0.5, bi + 6, 0.29);
+              }
+              LMK.put(matWhiteClean, box(fBayS, 4.2, 0, 0.285, 0.12, 0.02, 4.8), -1, keepCP2);
+            }
+            /* Covered Motorcycle Parking Shelter (6 parked motorcycles) at NW corner of P1 */
+            {
+              const fMoto = frame(-4192.2, -1066.2, 0);
+              LMK.put(gg.mats.matConcreteSlab, box(fMoto, 0, 0, 0.26, 7.4, 0.08, 3.2), -1, keepCP2);
+              for (const du of [-3.3, 0, 3.3]) {
+                const [px, pz] = fMoto.P(du, -1.25);
+                LMK.put(matDarkCharc, cyl(px, pz, 0.28, 2.55, 0.07, 0.08, 6), -1, keepCP2);
+              }
+              LMK.put(matCp2Silver, box(fMoto, 0, 0.10, 2.82, 7.6, 0.14, 3.35), -1, keepCP2);
+              LMK.put(matCpEmerald, box(fMoto, 0, 1.75, 2.78, 7.62, 0.22, 0.08), -1, keepCP2);
+              for (let mi = 0; mi < 6; mi++) {
+                const [mx, mz] = fMoto.P(-2.6 + mi * 1.05, 0.15);
+                addParkedMoto(mx, mz, Math.PI * 0.5, mi + 1, 0.30);
+              }
+            }
+            /* Parking Entry Guard Post (`Pos Parkir`), Boom Gate & Illuminated Parking Totem at East throat of P1 */
+            {
+              const fPos = frame(-4171.8, -1060.8, 0.28);
+              LMK.put(matAndesite,   box(fPos, 0, 0, 0.26, 2.8, 0.20, 2.4), -1, keepCP2);
+              LMK.put(matWhiteClean, box(fPos, 0, 0, 0.46, 2.3, 1.05, 1.9), -1, keepCP2);
+              LMK.put(w1SkyGlass,    box(fPos, 0, 0, 1.50, 2.15, 1.05, 1.75), -1, keepCP2);
+              LMK.put(matDarkCharc,  box(fPos, 0, 0, 2.55, 3.1, 0.24, 2.6), -1, keepCP2);
+              LMK.put(matCpEmerald,  box(fPos, 0, 0, 2.74, 3.14, 0.10, 2.64), -1, keepCP2);
+              /* Ticket dispenser + striped boom arm */
+              LMK.put(matDarkCharc,  box(fPos, 0.2, 1.65, 0.28, 0.42, 1.25, 0.42), -1, keepCP2);
+              LMK.put(spbuYel,       box(fPos, 0.2, 1.65, 1.05, 0.45, 0.26, 0.45), -1, keepCP2);
+              LMK.put(matWhiteClean, box(fPos, 0.2, 3.25, 1.02, 0.08, 0.10, 3.1), -1, keepCP2);
+              /* Illuminated SOHO CAPITAL PARKING Totem */
+              const fPTot = frame(-4174.5, -1052.5, -0.58);
+              LMK.put(matAndesite,   box(fPTot, 0, 0, 0.26, 1.15, 0.45, 0.52), -1, keepCP2);
+              LMK.put(matDarkCharc,  box(fPTot, 0, 0, 0.70, 0.88, 3.45, 0.26), -1, keepCP2);
+              LMK.put(spbuBlu,       box(fPTot, 0, 0, 4.10, 0.92, 0.48, 0.30), -1, keepCP2);
+              LMK.put(lbGlow,        box(fPTot, 0,  0.14, 2.20, 0.66, 1.65, 0.05), -1, keepCP2);
+              LMK.put(lbGlow,        box(fPTot, 0, -0.14, 2.20, 0.66, 1.65, 0.05), -1, keepCP2);
+            }
+            /* Screened Back-of-House Utility Yard (Louvered MEP/PLN Transformer & Refuse Enclosure) at SW setback of P1 */
+            {
+              const fUtil = frame(-4192.2, -1051.5, 0);
+              LMK.put(gg.mats.matConcreteSlab, box(fUtil, 0, 0, 0.26, 4.6, 0.10, 3.4), -1, keepCP2);
+              LMK.put(matDarkCharc,  box(fUtil, -0.8, 0, 0.36, 2.2, 1.85, 1.8), -1, keepCP2);
+              LMK.put(matCoolGrey,   box(fUtil,  1.2, 0, 0.36, 1.2, 1.45, 1.4), -1, keepCP2);
+              /* Louvered privacy screen fence framing the utility bay */
+              LMK.put(matGsaSlateWall, box(fUtil, 0, -1.62, 0.34, 4.6, 2.05, 0.14), -1, keepCP2);
+              LMK.put(matGsaSlateWall, box(fUtil, 2.24, 0, 0.34, 0.14, 2.05, 3.35), -1, keepCP2);
+              LMK.put(matGsaSlateWall, box(fUtil, -2.24, 0, 0.34, 0.14, 2.05, 3.35), -1, keepCP2);
+            }
+            /* Framed Perimeter Planter Bed + Ornamental Hedges + Shade Trees framing P1 */
+            {
+              const fPlN = frame(-4181.5, -1068.6, 0);
+              LMK.put(matStackedStn, box(fPlN, 0, 0, 0.26, 11.5, 0.44, 1.35), -1, keepCP2);
+              LMK.put(gg.mats.matSoilMulch, box(fPlN, 0, 0, 0.62, 10.9, 0.08, 0.92), -1, keepCP2);
+              for (let du = -4.6; du <= 4.6; du += 2.3) {
+                const [sx, sz] = fPlN.P(du, 0);
+                putShrubClean(sx, 0.68, sz, 0, 1.45, 0.68, 0.95, 0.22, 0.56, 0.20, 'shrub');
+              }
+              emitPucukMerahCone(-4175.0, -1068.6, 0.68, 1.65, 0.44);
+              emitPucukMerahCone(-4187.8, -1068.6, 0.68, 1.65, 0.44);
+            }
+
+            /* PARCEL P2: Central Y-Fork Arrival Terrace, Shaded Ojol/Pedestrian Canopy, Seating & Ornamental Planters */
+            const yForkPlazaPoly = [
+              [-4162.0, -1042.8], [-4157.8, -1048.5], [-4154.0, -1048.2], [-4141.2, -1036.8],
+              [-4136.5, -1036.0], [-4135.2, -1030.6], [-4145.0, -1034.8], [-4157.5, -1039.8],
+            ];
+            emitSculptedIsland(yForkPlazaPoly, {
+              yBase: 0.18, curbH: 0.24, rimW: 1.45,
+              rimMat: gg.mats.matPedGranite, fillMat: gg.mats.matLawnTurf,
+              stackedInner: false, bollards: true, shrubStep: 2.6, seedOffset: 151,
+            });
+            /* Shaded Glass-and-Steel Ojol/Pedestrian Waiting Canopy + Timber/Stone Outdoor Seating + Wayfinding Totem */
+            {
+              const fPav = frame(-4150.5, -1041.2, 0.68);
+              LMK.put(gg.mats.matPedGranite, box(fPav, 0, 0, 0.36, 9.2, 0.10, 3.6), -1, keepCP2);
+              for (const du of [-3.6, 0, 3.6]) {
+                const [px, pz] = fPav.P(du, -1.15);
+                LMK.put(matDarkCharc, cyl(px, pz, 0.44, 2.95, 0.08, 0.09, 6), -1, keepCP2);
+              }
+              LMK.put(matDarkCharc, box(fPav, 0, 0.15, 3.38, 8.8, 0.18, 3.25), -1, keepCP2);
+              LMK.put(w1SkyGlass,   box(fPav, 0, 0.15, 3.48, 8.3, 0.08, 2.85), -1, keepCP2);
+              LMK.put(lbGlow,       box(fPav, 0, 0.15, 3.30, 7.6, 0.06, 0.22), -1, keepCP2);
+              /* Outdoor seating benches + dual sorting waste bins under the canopy */
+              LMK.put(matWhiteClean, box(fPav, -2.0, -0.35, 0.44, 2.6, 0.42, 0.64), -1, keepCP2);
+              LMK.put(woodLM,        box(fPav, -2.0, -0.35, 0.86, 2.5, 0.07, 0.58), -1, keepCP2);
+              LMK.put(matWhiteClean, box(fPav,  2.0, -0.35, 0.44, 2.6, 0.42, 0.64), -1, keepCP2);
+              LMK.put(woodLM,        box(fPav,  2.0, -0.35, 0.86, 2.5, 0.07, 0.58), -1, keepCP2);
+              LMK.put(matCpEmerald,  box(fPav,  4.0, -0.65, 0.44, 0.42, 0.86, 0.38), -1, keepCP2);
+              LMK.put(spbuYel,       box(fPav,  4.48, -0.65, 0.44, 0.42, 0.86, 0.38), -1, keepCP2);
+              /* Illuminated Directional Totem at the east tip of Y-fork */
+              const fYTot = frame(-4138.8, -1034.2, -0.52);
+              LMK.put(matAndesite,  box(fYTot, 0, 0, 0.38, 1.12, 0.42, 0.50), -1, keepCP2);
+              LMK.put(matDarkCharc, box(fYTot, 0, 0, 0.80, 0.88, 3.55, 0.26), -1, keepCP2);
+              LMK.put(matTransRed,  box(fYTot, 0, 0, 4.32, 0.92, 0.44, 0.30), -1, keepCP2);
+              LMK.put(lbGlow,       box(fYTot, 0,  0.14, 2.15, 0.66, 1.80, 0.05), -1, keepCP2);
+              LMK.put(lbGlow,       box(fYTot, 0, -0.14, 2.15, 0.66, 1.80, 0.05), -1, keepCP2);
+            }
+
+            /* PARCEL P3: North Parkway Gateway Signage Wall, Security Post & Tiered Landscape Buffer facing Jl. Letjen S. Parman */
+            const northParkwayIsland = [
+              [-4158.0, -1072.0], [-4153.5, -1068.5], [-4146.0, -1060.0], [-4140.5, -1052.5],
+              [-4136.0, -1046.5], [-4144.0, -1048.5], [-4154.0, -1056.5], [-4159.0, -1062.0],
+            ];
+            emitSculptedIsland(northParkwayIsland, {
+              yBase: 0.18, curbH: 0.24, rimW: 1.25,
+              rimMat: gg.mats.matPedGranite, fillMat: gg.mats.matLawnTurf,
+              stackedInner: true, bollards: true, shrubStep: 2.6, seedOffset: 173,
+            });
+            /* Iconic Split-Face Stone Gateway Monolith Sign facing Jl. Letjen S. Parman + Pos Jaga Utara */
+            {
+              const fGw = frame(-4148.5, -1057.2, 0.82);
+              LMK.put(matStackedStn, box(fGw, 0, 0, 0.40, 8.6, 1.55, 0.72), -1, keepCP2);
+              LMK.put(matAndesite,   box(fGw, 0, 0, 1.94, 8.8, 0.16, 0.82), -1, keepCP2);
+              LMK.put(matWhiteClean, box(fGw, 0, 0.06, 2.10, 7.6, 1.45, 0.26), -1, keepCP2);
+              LMK.put(matCpEmerald,  box(fGw, -2.6, 0.20, 2.45, 1.8, 0.65, 0.08), -1, keepCP2);
+              LMK.put(matDarkCharc,  box(fGw,  1.2, 0.20, 2.65, 4.4, 0.34, 0.08), -1, keepCP2);
+              LMK.put(lbGlow,        box(fGw,  0.0, 0.32, 2.02, 7.2, 0.08, 0.14), -1, keepCP2);
+              /* Compact North Gate Security Post (`Pos Jaga Utara`) at NW tip */
+              const fNg = frame(-4155.8, -1064.5, 0.45);
+              LMK.put(matAndesite,   box(fNg, 0, 0, 0.38, 2.4, 0.20, 2.2), -1, keepCP2);
+              LMK.put(matWhiteClean, box(fNg, 0, 0, 0.58, 1.95, 1.00, 1.75), -1, keepCP2);
+              LMK.put(w1SkyGlass,    box(fNg, 0, 0, 1.58, 1.82, 0.98, 1.62), -1, keepCP2);
+              LMK.put(matDarkCharc,  box(fNg, 0, 0, 2.56, 2.75, 0.24, 2.45), -1, keepCP2);
+              LMK.put(matTransRed,   box(fNg, 0, 0, 2.74, 2.78, 0.10, 2.48), -1, keepCP2);
+            }
+
+            /* 9) CURATED BIODIVERSE TROPICAL CANOPY — 56 UPRIGHT BOULEVARD TREES
                   (ZERO wide sprawling trembesi sp=1 on narrow medians; uses upright mahoni sp=7, ketapang_tier sp=11,
                    compact angsana sp=0 & slender royal palms sp=3 with 0.00 m road/water/bldg/Eco-Skywalk overlap!) */
             gg.plantBiodiverseGrove([
+              /* Laguna Loop Island (L1) palms & ornamental shade */
+              [-4003.5, -873.5,   3, 0.98], [-3998.5, -876.0,  11, 0.88], [-4006.5, -877.8,   3, 0.94],
+              /* Parcel P1 (Soho Capital NW Parking perimeter shade) */
+              [-4191.5, -1068.2, 11, 0.88], [-4178.5, -1068.2,  7, 0.86], [-4175.5, -1049.2,  3, 0.92],
+              [-4189.0, -1046.5, 11, 0.86],
+              /* Parcel P2 (Y-Fork Arrival Terrace) */
+              [-4156.5, -1045.2,  3, 0.96], [-4143.5, -1036.5, 11, 0.86],
+              /* Parcel P3 (North Parkway Gateway Island) */
+              [-4151.5, -1061.5,  3, 1.00], [-4145.5, -1054.2,  3, 0.96], [-4141.0, -1050.5, 11, 0.86],
               /* northHeroParkPoly (z: -1028..-944) */
               [-4118.5, -1024.0,  3, 0.96], [-4112.0, -1015.5, 11, 0.92], [-4103.5, -1007.0,  3, 1.00],
               [-4096.5, -999.0,   7, 0.86], [-4091.0, -990.5,   3, 0.98], [-4084.5, -982.0,  11, 0.94],

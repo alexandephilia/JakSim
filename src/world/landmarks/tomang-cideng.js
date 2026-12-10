@@ -1396,38 +1396,67 @@ export function initTomangCideng(ctx) {
           LMK.put(matYelDKI, box(frame(ybjX, ybjZ, ybjYaw - diagAng), 0, 0, ybjY, diagLen, ybjH, dW), -1, keepYbj);
         }
 
-        /* 4) GANTRY TRUSS BAJA GALVANIS RPPJ DI ATAS JL. CONTRA FLOW / JL. HAYAM WURUK (persis kiri atas Street View Apr 2025, bebas dari billboard Pos Polisi!) */
+        /* 4) GANTRY TRUSS BAJA GALVANIS RPPJ DI ATAS JL. HAYAM WURUK + SLIP LANE JUANDA (w1369734225 + w469980060; ortogonal ang=-0.213, W-leg di median Pos Polisi clr=+1.15 m, E-leg di trotoar selatan w497574305 road clr=+2.11 m & bldg clr=+2.81 m!) */
         {
-          const fGanH = frame(-729.5, -1811.5, 0.22);
-          const halfG = 7.4;
+          const fGanH = frame(-730.0, -1824.8, -0.213);
+          const halfG = 8.40;
           for (const sd of [-1, 1]) {
             const [px, pz] = fGanH.P(sd * halfG, 0);
-            LMK.put(matAndesite, box(fGanH, sd * halfG, 0, -0.15, 0.85, 0.90, 0.85), -1);
-            LMK.put(stoneLM,     cyl(px, pz, 0.75, 6.2, 0.20, 0.22, 10), -1);
+            LMK.put(matAndesite, box(fGanH, sd * halfG, 0, -0.15, 0.86, 0.96, 0.86), -1);
+            LMK.put(matYelDKI,   box(fGanH, sd * halfG, 0,  0.14, 0.90, 0.42, 0.90), -1);
+            LMK.put(stoneLM,     cyl(px, pz, 0.80, 6.25, 0.19, 0.22, 10), -1);
           }
-          LMK.put(stoneLM, box(fGanH, 0, 0, 5.65, halfG * 2 + 0.4, 0.18, 0.26), -1);
-          LMK.put(stoneLM, box(fGanH, 0, 0, 6.82, halfG * 2 + 0.4, 0.18, 0.26), -1);
-          for (let u = -halfG + 1.0; u <= halfG - 1.0; u += 2.0) {
-            LMK.put(stoneLM, box(fGanH, u, 0, 5.82, 0.10, 1.00, 0.20), -1);
+          LMK.put(stoneLM, box(fGanH, 0, 0, 5.72, halfG * 2 + 0.4, 0.18, 0.26), -1);
+          LMK.put(stoneLM, box(fGanH, 0, 0, 6.92, halfG * 2 + 0.4, 0.18, 0.26), -1);
+          for (let u = -halfG + 1.25; u <= halfG - 1.25; u += 1.95) {
+            LMK.put(stoneLM, box(fGanH, u, 0, 5.90, 0.10, 1.02, 0.20), -1);
           }
-          const matGanGrn = mkArchSign(512, 224, 'harmoniGanGrn', (c, w, h) => {
-            c.fillStyle = '#116843'; c.fillRect(0, 0, w, h);
-            c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
+          /* Rumah panel baja galvanis solid di tengah bentang (mencegah teks tembus bolak-balik di antara rangka truss!) */
+          LMK.put(matDarkMil, box(fGanH, -2.75, 0, 5.38, 4.95, 2.08, 0.28), -1);
+          LMK.put(matDarkMil, box(fGanH,  2.75, 0, 5.38, 4.95, 2.08, 0.28), -1);
+          LMK.put(lbGlow,     box(fGanH,  0.0, -0.34, 7.56, 10.2, 0.08, 0.14), -1);
+          LMK.put(lbGlow,     box(fGanH,  0.0,  0.34, 7.56, 10.2, 0.08, 0.14), -1);
+          /* Sisi UTARA (-v, menghadap kendaraan dari Jl. Hayam Wuruk menuju Simpang Harmoni):
+             Kiri pengemudi (+u = Timur) belok kiri ke Jl. Ir. H. Juanda / U-Turn Kota; Kanan/Lurus (-u = Barat) lurus ke Jl. Majapahit / Bundaran HI! */
+          const matGanGrn = mkArchSign(512, 256, 'harmoniGanGrn', (c, w, h) => {
+            c.fillStyle = '#0f6a3e'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#ffffff'; c.lineWidth = 7; c.strokeRect(8, 8, w - 16, h - 16);
             c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-            c.font = '800 36px "Helvetica Neue", Arial, sans-serif'; c.fillText('Arah Kota', w * 0.5, h * 0.28);
-            c.font = '700 28px "Helvetica Neue", Arial, sans-serif'; c.fillText('Putar Balik Di U-Turn Juanda', w * 0.5, h * 0.56);
-            c.font = '900 44px "Helvetica Neue", Arial, sans-serif'; c.fillText('←', w * 0.5, h * 0.82);
+            c.font = '900 30px "Helvetica Neue", Arial, sans-serif'; c.fillText('JL. IR. H. JUANDA', w * 0.5, h * 0.22);
+            c.font = '800 32px "Helvetica Neue", Arial, sans-serif'; c.fillText('Arah Kota · Pasar Baru', w * 0.5, h * 0.47);
+            c.font = '700 24px "Helvetica Neue", Arial, sans-serif'; c.fillStyle = '#e8f5ee'; c.fillText('Putar Balik Di U-Turn Juanda', w * 0.5, h * 0.68);
+            c.fillStyle = '#ffffff'; c.font = '900 40px "Helvetica Neue", Arial, sans-serif'; c.fillText('←', w * 0.5, h * 0.87);
           }, 'vec3(0.94, 1.0, 0.96)', 1.10);
-          const matGanBlu = mkArchSign(512, 224, 'harmoniGanBlu', (c, w, h) => {
+          const matGanBlu = mkArchSign(512, 256, 'harmoniGanBlu', (c, w, h) => {
             c.fillStyle = '#1246a6'; c.fillRect(0, 0, w, h);
-            c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
+            c.strokeStyle = '#ffffff'; c.lineWidth = 7; c.strokeRect(8, 8, w - 16, h - 16);
             c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-            c.font = '800 44px "Helvetica Neue", Arial, sans-serif'; c.fillText('Bundaran HI', w * 0.5, h * 0.30);
-            c.font = '700 38px "Helvetica Neue", Arial, sans-serif'; c.fillText('Semanggi', w * 0.5, h * 0.58);
-            c.font = '900 44px "Helvetica Neue", Arial, sans-serif'; c.fillText('↓', w * 0.5, h * 0.84);
+            c.font = '900 30px "Helvetica Neue", Arial, sans-serif'; c.fillText('JL. MAJAPAHIT', w * 0.5, h * 0.22);
+            c.font = '800 38px "Helvetica Neue", Arial, sans-serif'; c.fillText('Bundaran HI', w * 0.5, h * 0.49);
+            c.font = '700 30px "Helvetica Neue", Arial, sans-serif'; c.fillStyle = '#e6f0ff'; c.fillText('Monas · Semanggi', w * 0.5, h * 0.70);
+            c.fillStyle = '#ffffff'; c.font = '900 40px "Helvetica Neue", Arial, sans-serif'; c.fillText('↓', w * 0.5, h * 0.88);
           }, 'vec3(0.92, 0.96, 1.0)', 1.15);
-          putArchSign(matGanGrn, 4.2, 2.05, fGanH, -3.8, -0.22, 6.22, Math.PI);
-          putArchSign(matGanBlu, 5.0, 2.05, fGanH,  1.4, -0.22, 6.22, Math.PI);
+          /* Sisi SELATAN (+v, terbaca bersih dari arah Simpang Harmoni): Identitas Koridor Jl. Hayam Wuruk & arah simpang nyata! */
+          const matGanSouthL = mkArchSign(512, 256, 'harmoniGanSouthL', (c, w, h) => {
+            c.fillStyle = '#0f6a3e'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#ffffff'; c.lineWidth = 7; c.strokeRect(8, 8, w - 16, h - 16);
+            c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.font = '900 30px "Helvetica Neue", Arial, sans-serif'; c.fillText('JL. HAYAM WURUK', w * 0.5, h * 0.24);
+            c.font = '800 32px "Helvetica Neue", Arial, sans-serif'; c.fillText('← Jl. Gajah Mada', w * 0.5, h * 0.54);
+            c.font = '700 26px "Helvetica Neue", Arial, sans-serif'; c.fillStyle = '#e8f5ee'; c.fillText('Kota · Glodok ↑', w * 0.5, h * 0.80);
+          }, 'vec3(0.94, 1.0, 0.96)', 1.10);
+          const matGanSouthR = mkArchSign(512, 256, 'harmoniGanSouthR', (c, w, h) => {
+            c.fillStyle = '#1246a6'; c.fillRect(0, 0, w, h);
+            c.strokeStyle = '#ffffff'; c.lineWidth = 7; c.strokeRect(8, 8, w - 16, h - 16);
+            c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.font = '900 30px "Helvetica Neue", Arial, sans-serif'; c.fillText('SIMPANG HARMONI', w * 0.5, h * 0.24);
+            c.font = '800 32px "Helvetica Neue", Arial, sans-serif'; c.fillText('Jl. Ir. H. Juanda →', w * 0.5, h * 0.54);
+            c.font = '700 26px "Helvetica Neue", Arial, sans-serif'; c.fillStyle = '#e6f0ff'; c.fillText('Pasar Baru · Lap. Banteng', w * 0.5, h * 0.80);
+          }, 'vec3(0.92, 0.96, 1.0)', 1.15);
+          putArchSign(matGanGrn,    4.78, 1.96, fGanH,  2.75, -0.19, 6.42, Math.PI);
+          putArchSign(matGanBlu,    4.78, 1.96, fGanH, -2.75, -0.19, 6.42, Math.PI);
+          putArchSign(matGanSouthL, 4.78, 1.96, fGanH, -2.75,  0.19, 6.42, 0);
+          putArchSign(matGanSouthR, 4.78, 1.96, fGanH,  2.75,  0.19, 6.42, 0);
         }
 
         /* 5) PEMBATAS JERSEY CHEVRON KUNING-HITAM JL. CONTRA FLOW & SUDUT SW (persis kiri bawah Street View Apr 2025!) */

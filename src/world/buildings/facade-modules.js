@@ -299,10 +299,10 @@ export function initFacadeModules(ctx) {
           float _mf = smoothstep(_modMinZ * 0.82, _modMinZ * 1.45, uPpm);
           #ifdef USE_INSTANCING
           vec2 _iXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
-          _mf *= smoothstep(uCullR * 1.04, uCullR * 0.78, length(_iXZ - uCamXZ));
+          _mf *= (1.0 - smoothstep(uCullR * 0.78, uCullR * 1.04, length(_iXZ - uCamXZ)));
           #else
           vec2 _iXZ = (modelMatrix * vec4(_modOrigW, 1.0)).xz;
-          _mf *= smoothstep(uCullR * 1.04, uCullR * 0.76, length(_iXZ - uCamXZ));
+          _mf *= (1.0 - smoothstep(uCullR * 0.76, uCullR * 1.04, length(_iXZ - uCamXZ)));
           #endif
           _modF = _mf;
           _modCulled = (_mf < 0.03);
@@ -580,7 +580,7 @@ export function initFacadeModules(ctx) {
         float _bf = smoothstep(0.58, 1.08, uPpm);
         #ifdef USE_INSTANCING
         vec2 _bXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
-        _bf *= smoothstep(uCullR * 1.04, uCullR * 0.76, length(_bXZ - uCamXZ));
+        _bf *= (1.0 - smoothstep(uCullR * 0.76, uCullR * 1.04, length(_bXZ - uCamXZ)));
         #endif
         bool _modCulled = (_bf < 0.03);
         if (_modCulled) transformed = vec3(0.0);

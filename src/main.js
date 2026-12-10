@@ -540,6 +540,9 @@ async function boot() {
     flushSubzone: async (regionId, allMounted, isUrgent) => {
       await yieldSlice();
       ctx.flushStage1Trees?.(allMounted);
+      /* Bind newly streamed SPBUs, toll gates, landmark seats, and halte decks dynamically! */
+      ctx.refreshDynamicRoadAnchors?.();
+      ctx.refreshCityIntelligence?.();
       /* Split before yielding a frame so newly flushed meshes cannot CPU-drop attribute arrays prior to spatial-split. */
       ctx.giantSplitter?.run();
       await yieldFrame();

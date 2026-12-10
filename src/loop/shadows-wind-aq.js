@@ -39,7 +39,7 @@ const _shBiasMat = () => REV_Z
   ? new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 1, 0, 0, 0, 0, 1)
   : new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 const CITYSH = { size: CFG.cityShadow, rt: null, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10), mats: mkDepthTriplet(true, 'city'),
-  last: new THREE.Vector3(0, -2, 0), lastF: -999, lastBakeMs: 0, bakeId: 0, bias: _shBiasMat(), sw: [], c: new THREE.Vector3(), v: new THREE.Vector3(), clr: new THREE.Color() };
+  last: new THREE.Vector3(0, -2, 0), lastF: -999, lastBakeMs: 0, lastCasterN: -1, bakeId: 0, bias: _shBiasMat(), sw: [], c: new THREE.Vector3(), v: new THREE.Vector3(), clr: new THREE.Color() };
 CITYSH.cam._reversedDepth = REV_Z;
 CITYSH.cam.layers.set(6);
 function renderCityShadow(L, shRefreshed = false) {
@@ -51,15 +51,16 @@ function renderCityShadow(L, shRefreshed = false) {
   const nowMs = performance.now();
   const ang = CITYSH.last.angleTo(L), fr = ctx.state.frame - CITYSH.lastF;
   const needFirst = U.uCityOn.value < 0.5;
-  /* Amortize CITYSH during continuous time-scrub (<= ~4.5 Hz while scrubbing, crisp settle once scrub pauses >= 120ms) */
+  const castersChanged = DYN.staticCast.length !== CITYSH.lastCasterN && fr >= 10;
+  /* Amortize CITYSH during continuous time-scrub, and automatically refresh when newly streamed Stage-1 casters join */
   const minAng = shRefreshed ? 0.008 : 0.012;
   const scrubbing = !needFirst && !ctx.state.__warming && (nowMs - SH.lastSunChangeMs) < 120;
-  if (!needFirst && !ctx.state.__warming) {
-    if (scrubbing && (nowMs - CITYSH.lastBakeMs) < (ang > 0.18 ? 120 : 220)) {
+  if (!needFirst && !castersChanged && !ctx.state.__warming) {
+    if (scrubbing && (nowMs - CITYSH.lastBakeMs) < (ang > 0.14 ? 95 : 180)) {
       if (AQ.passGpuMs.cityShadow) AQ.passGpuMs.cityShadow = +(AQ.passGpuMs.cityShadow * 0.85).toFixed(2);
       return false;
     }
-    if (ang < 0.035 && (fr < 16 || ang < minAng)) {
+    if (ang < 0.028 && (fr < 16 || ang < minAng)) {
       if (AQ.passGpuMs.cityShadow) AQ.passGpuMs.cityShadow = +(AQ.passGpuMs.cityShadow * 0.85).toFixed(2);
       return false;
     }
@@ -145,7 +146,7 @@ function renderCityShadow(L, shRefreshed = false) {
     U.uCityShTex.value = CITYSH.rt.texture; U.uCityOn.value = 1;
     U.uCityTexel.value = 1 / CITYSH.size; U.uCityTexW.value = texW;
     U.uCityBias.value = (texW * 0.18) / Math.max(1, C.far - C.near);
-    CITYSH.last.copy(L); CITYSH.lastF = ctx.state.frame; CITYSH.lastBakeMs = nowMs;
+    CITYSH.last.copy(L); CITYSH.lastF = ctx.state.frame; CITYSH.lastBakeMs = nowMs; CITYSH.lastCasterN = DYN.staticCast.length;
     return true;
   } finally {
     U.uCullR.value = prevCullR;
@@ -388,8 +389,8 @@ function fitShadow(L) {
     || Math.abs(CAM.cur.zoom - (SH._lastCamZoom ?? CAM.cur.zoom)) > 0.02
     || Math.abs(CAM.cur.yaw - (SH._lastCamYaw ?? CAM.cur.yaw)) > 0.01;
   const sunDeltaFromBake = SH.bakedL.y >= 0 ? SH.bakedL.angleTo(L) : 1.0;
-  /* Amortize static sun.shadow map during continuous time-scrub (~10.5 Hz while dragging, instant crisp settle on pause!) */
-  if (!ctx.state.__warming && !camMoved && SH.sig && SH.bakedL.y >= 0 && sunMove > 0.0018 && (nowMs - SH.lastSunBakeMs) < 95 && sunDeltaFromBake < 0.14) {
+  /* Amortize static sun.shadow map during continuous time-scrub (~24 Hz / <2.5 deg max delta while dragging, instant crisp settle on pause!) */
+  if (!ctx.state.__warming && !camMoved && SH.sig && SH.bakedL.y >= 0 && sunMove > 0.0018 && (nowMs - SH.lastSunBakeMs) < 42 && sunDeltaFromBake < 0.045) {
     return;
   }
   if (Math.abs(L.y) > 0.98) SH.up.set(0, 0, 1); else SH.up.set(0, 1, 0);
@@ -417,8 +418,8 @@ function fitShadow(L) {
   if (pn < 4) { const r = Math.min(1800, vh * 1.2); for (let fi = 0; fi < 4; fi++) P[pn++].set(Math.max(SX0, Math.min(SX1, CAM.cur.x + _shFallbackA[fi] * r)), 0, Math.max(SZ0, Math.min(SZ1, CAM.cur.z + _shFallbackB[fi] * r))); }
   /* Ekstensi up-sun proporsional terhadap vh: rapat saat close-up (texel 3-6 cm bebas anak tangga!), penuh saat menengah/overview (menara 300m tak terpotong!) */
   const lowSunExt = 1 + (1 - THREE.MathUtils.smoothstep(L.y, 0.16, 0.52)) * 0.65;
-  const extMax = Math.min(620, Math.max(36, vh * 0.72) * lowSunExt);
-  const ext = Math.min(extMax, 280 / Math.max(Math.tan(Math.asin(Math.min(0.999, L.y))), 0.16)), lx = L.x, lz = L.z, ll = Math.hypot(lx, lz) || 1;
+  const extMax = Math.min(720, Math.max(42, vh * 0.78) * lowSunExt);
+  const ext = Math.min(extMax, 300 / Math.max(Math.tan(Math.asin(Math.min(0.999, L.y))), 0.11)), lx = L.x, lz = L.z, ll = Math.hypot(lx, lz) || 1;
   const ex = lx / ll * ext, ez = lz / ll * ext, n0 = pn;
   for (let i = 0; i < n0; i++) if (P[i].y < 1 && pn < P.length) P[pn++].set(Math.max(SX0 - 40, Math.min(SX1 + 40, P[i].x + ex)), P[i].y, Math.max(SZ0 - 40, Math.min(SZ1 + 40, P[i].z + ez)));
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
@@ -480,8 +481,8 @@ function fitShadow(L) {
     sc._reversedDepth = REV_Z;
     sc.updateProjectionMatrix();
     const depthSpan = Math.max(400, sc.far - sc.near);
-    sun.shadow.bias = (REV_Z ? 1 : -1) * Math.min(0.00055, Math.max(0.000028, (tex * 0.32) / depthSpan));
-    sun.shadow.normalBias = Math.min(0.85, Math.max(0.020, tex * 0.30));
+    sun.shadow.bias = (REV_Z ? 1 : -1) * Math.min(0.00042, Math.max(0.000022, (tex * 0.24) / depthSpan));
+    sun.shadow.normalBias = Math.min(0.68, Math.max(0.016, tex * 0.22));
     U.uShadowBias.value = sun.shadow.bias;
     U.uShadowDepthSpan.value = depthSpan;
     SH.sig = sig;

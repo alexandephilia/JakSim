@@ -697,25 +697,9 @@ export function initSpbuPertaminaSim(ctx) {
       exitWorld:  f.P(exitLocal[0],  exitLocal[1]),
       lanes, attendants,
       phaseSeed: Math.abs(cx * 0.013 + cz * 0.017) % 6.28,
-      walkers: [],
-      /* Bound dynamically by traffic.js initTraffic() to real adjacent road EDGES! */
+      /* Bound dynamically by traffic.js bindDynamicRoadAnchors() to real adjacent road EDGES! */
       dock: null,
     };
-
-    /* Foot traffic customers visiting Minimarket / Musholla inside SPBU */
-    for (let wi = 0; wi < Math.min(3, walkTargets.length + 1); wi++) {
-      const tgt = walkTargets[wi % Math.max(1, walkTargets.length)];
-      if (!tgt) break;
-      st.walkers.push({
-        t: wi * 2.4 + st.phaseSeed,
-        speed: 0.22 + wi * 0.07,
-        u0: -canL * 0.26 + wi * 4.8,
-        v0: canW * 0.32,
-        u1: tgt[0] + (wi - 0.5) * 1.4,
-        v1: tgt[1],
-        color: new THREE.Color([0x2b4e7c, 0xb04832, 0x2d6b47][wi % 3]),
-      });
-    }
 
     STATIONS.push(st);
     return st;
@@ -831,7 +815,7 @@ export function initSpbuPertaminaSim(ctx) {
   let maxAtts = 0, maxCusts = 0;
   for (const st of STATIONS) {
     maxAtts += st.attendants.length;
-    maxCusts += st.lanes.length + st.walkers.length;
+    maxCusts += st.lanes.length;
   }
   const maxSpbuPeds = Math.max(1, maxAtts + maxCusts);
   const _drvFallbackCol = new THREE.Color(0x2c4466);
@@ -868,22 +852,18 @@ export function initSpbuPertaminaSim(ctx) {
         if (fv) liveFueling++;
         liveQueued += ln.queue ? ln.queue.length : 0;
 
-        /* Brand-uniformed Petugas SPBU -> real 12-joint pedMesh (actMode=1 gesture when fueling, idle when standby) */
-        if (slotBuf) {
-          const stepOut = att.active ? 0.56 : 0.0;
-          const sway = Math.sin(t * (att.active ? 3.4 : 1.3) + att.phase) * 0.04;
-          const au = att.uHome + (att.active ? 0.32 : 0.0) + sway;
-          const av = att.vHome + att.faceSign * stepOut;
+        /* Only render SPBU fueling attendants & drivers actively servicing a REAL fueling vehicle (zero decorative statues or fake cosine ping-pong walkers!) */
+        if (slotBuf && fv) {
+          const au = att.uHome + 0.32;
+          const av = att.vHome + att.faceSign * 0.52;
           const [ax, az] = st.f.P(au, av);
           const faceYaw = st.f.ry + (att.faceSign < 0 ? Math.PI : 0) - Math.PI * 0.5;
           extraPeds.push(
             slotBuf, ax, 0.24, az, faceYaw,
-            0, att.active ? 1 : 0, att.phase,
+            0, 1, att.phase,
             att.shirtCol.r, att.shirtCol.g, att.shirtCol.b, 1.0
           );
-
-          /* Driver standing beside real NPC car while fueling */
-          if (fv && fv.type !== 'moto') {
+          if (fv.type !== 'moto') {
             const [dx, dz] = st.f.P(-0.55, ln.laneV - att.faceSign * 1.48);
             const cYaw = st.f.ry + (att.faceSign < 0 ? 0 : Math.PI) - Math.PI * 0.5;
             extraPeds.push(
@@ -893,24 +873,6 @@ export function initSpbuPertaminaSim(ctx) {
             );
           }
         }
-      }
-
-      /* Pedestrians visiting Alfamart / FamilyMart / Shell Select / Musholla -> real 12-joint pedMesh */
-      for (const wk of st.walkers) {
-        wk.t += dt * wk.speed;
-        if (!slotBuf) continue;
-        const p = 0.5 - 0.5 * Math.cos(wk.t);
-        const wu = wk.u0 + (wk.u1 - wk.u0) * p;
-        const wv = wk.v0 + (wk.v1 - wk.v0) * p;
-        const [wx, wz] = st.f.P(wu, wv);
-        const dirSign = Math.sin(wk.t) >= 0 ? 1 : -1;
-        const [wx2, wz2] = st.f.P(wu + (wk.u1 - wk.u0) * dirSign * 0.05, wv + (wk.v1 - wk.v0) * dirSign * 0.05);
-        const wYaw = Math.atan2(-(wz2 - wz), wx2 - wx);
-        extraPeds.push(
-          slotBuf, wx, 0.24, wz, wYaw,
-          1, 0, wk.t,
-          wk.color.r, wk.color.g, wk.color.b, 0.98
-        );
       }
     }
 

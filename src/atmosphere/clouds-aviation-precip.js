@@ -337,8 +337,8 @@ const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
         float dropT = (topH - c.y) / fall;
         c.xz = rc.xy + vec2(cos(ang), sin(ang)) * rad + w * dropT * 0.62;
         vec2 rSuv = mapUV(c);
-        float rSlab = smoothstep(0.0, 0.09, rSuv.x) * smoothstep(1.0, 0.91, rSuv.x) * smoothstep(0.0, 0.09, rSuv.y) * smoothstep(1.0, 0.91, rSuv.y);
-        float topFade = smoothstep(topH, topH - 64.0, c.y);
+        float rSlab = smoothstep(0.0, 0.09, rSuv.x) * (1.0 - smoothstep(0.91, 1.0, rSuv.x)) * smoothstep(0.0, 0.09, rSuv.y) * (1.0 - smoothstep(0.91, 1.0, rSuv.y));
+        float topFade = (1.0 - smoothstep(topH - 64.0, topH, c.y));
         float radFade = 1.0 - smoothstep(rc.z * 0.40, rc.z * 0.82, length(c.xz - rc.xy - w * dropT * 0.36));
         /* Di overview, tirai hujan volumetrik 3D yang memimpin + jarum hujan halus tetap terbaca jelas di bawah awan! */
         intensity = clamp(rc.w, 0.0, 1.4) * rSlab * topFade * radFade * mix(1.0, 0.54, smoothstep(0.65, 1.85, uPx));
@@ -356,11 +356,11 @@ const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
         vec2 rawXZ = normXZ * boxXZ - w * ((boxY - c.y) / fall) * 0.85;
         c.xz = uRainC.xz + mod(rawXZ - uRainC.xz + boxXZ * 0.5, boxXZ) - boxXZ * 0.5;
         vec2 rSuv = mapUV(c);
-        float rSlab = smoothstep(0.0, 0.09, rSuv.x) * smoothstep(1.0, 0.91, rSuv.x) * smoothstep(0.0, 0.09, rSuv.y) * smoothstep(1.0, 0.91, rSuv.y);
+        float rSlab = smoothstep(0.0, 0.09, rSuv.x) * (1.0 - smoothstep(0.91, 1.0, rSuv.x)) * smoothstep(0.0, 0.09, rSuv.y) * (1.0 - smoothstep(0.91, 1.0, rSuv.y));
         float locR = rainAt(c.xz);
         isStorm = clamp(max(uStormK, smoothstep(1.06, 1.32, locR)), 0.0, 1.0);
         float boxCov = boxXZ.x / max(uRainBox.x * 0.62, 1.0);
-        intensity = clamp(locR, 0.0, 1.4) * rSlab * smoothstep(boxY, boxY - 34.0, c.y) * smoothstep(0.55, 0.95, boxCov);
+        intensity = clamp(locR, 0.0, 1.4) * rSlab * (1.0 - smoothstep(boxY - 34.0, boxY, c.y)) * smoothstep(0.55, 0.95, boxCov);
       }
       if (intensity <= 0.04) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; return; }
       vec3 dir = normalize(vec3(-w.x, fall, -w.y)); vec3 side = normalize(cross(dir, uCamBack) + vec3(1e-5, 0.0, 0.0));
@@ -376,7 +376,7 @@ const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       if (vA < 0.01) discard;
       /* 3D world-space slab envelope (BUKAN screen-space scSky discard! Hujan di atas tepi Pasar Baru tetap nyambung utuh ke perut awan tanpa kepotong diagonal!) */
       vec2 fSuv = mapUV(vRW);
-      float fSlab = smoothstep(-0.005, 0.055, fSuv.x) * smoothstep(1.005, 0.945, fSuv.x) * smoothstep(-0.005, 0.055, fSuv.y) * smoothstep(1.005, 0.945, fSuv.y);
+      float fSlab = smoothstep(-0.005, 0.055, fSuv.x) * (1.0 - smoothstep(0.945, 1.005, fSuv.x)) * smoothstep(-0.005, 0.055, fSuv.y) * (1.0 - smoothstep(0.945, 1.005, fSuv.y));
       if (fSlab < 0.01) discard;
       float scZ = texture2D(tDepth, gl_FragCoord.xy / max(uOvlRes, vec2(1.0))).r;
       bool scSky = uRevZ > 0.5 ? (scZ <= 0.00004) : (scZ >= 0.9992);
@@ -385,7 +385,7 @@ const rainMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       float depthSoft = scSky ? 1.0 : smoothstep(0.0, uIsOrtho > 0.5 ? 0.0038 : 0.00025, dGap);
       float gndSoft = smoothstep(0.0, 7.5, vRW.y);
       if (depthSoft * gndSoft < 0.01) discard;
-      float needle = smoothstep(0.0, 0.24, vRUv.y) * smoothstep(1.0, 0.16, vRUv.y) * smoothstep(0.5, 0.08, abs(vRUv.x - 0.5));
+      float needle = smoothstep(0.0, 0.24, vRUv.y) * (1.0 - smoothstep(0.16, 1.0, vRUv.y)) * (1.0 - smoothstep(0.08, 0.5, abs(vRUv.x - 0.5)));
       if (needle < 0.02) discard;
       float lampCatch = uNight > 0.02 ? texture2D(uLampTex, clamp(fSuv, 0.0, 1.0)).r * exp(-max(vRW.y, 0.0) / 48.0) * uNight : 0.0;
       vec3 baseC = mix(vec3(0.76, 0.84, 0.94), vec3(0.90, 0.98, 1.18), uCel);
@@ -445,7 +445,7 @@ const boltMat = new THREE.ShaderMaterial({
       float core   = exp(-pow(dx * 13.0, 2.0));
       float inner  = exp(-pow(dx * 4.8, 2.0));
       float corona = exp(-pow(dx * 1.9, 2.0));
-      float endSoft = smoothstep(0.0, 0.035, vUv.y) * smoothstep(1.0, 0.965, vUv.y);
+      float endSoft = smoothstep(0.0, 0.035, vUv.y) * (1.0 - smoothstep(0.965, 1.0, vUv.y));
       /* Inti putih-panas HDR + selubung spektral (Pagi cyan berkabut / Siang putih tajam / Sore violet-lilac / Malam kobalt elektrik!) */
       vec3 hotCore = mix(vec3(11.5, 12.2, 14.5) * (0.45 + 0.55 * uBoltCol), vec3(2.8, 1.9, 5.2), coolK * 0.65);
       vec3 sheathC = mix(uBoltCol * 4.2, vec3(1.05, 0.72, 2.35), coolK * 0.72);
@@ -477,7 +477,7 @@ const flashBeamMat = new THREE.ShaderMaterial({
     void main(){
       if (uFlash < 0.02) discard;
       vec2 fSuv = mapUV(vWPos);
-      float fSlab = smoothstep(-0.04, 0.06, fSuv.x) * smoothstep(1.04, 0.94, fSuv.x) * smoothstep(-0.04, 0.06, fSuv.y) * smoothstep(1.04, 0.94, fSuv.y);
+      float fSlab = smoothstep(-0.04, 0.06, fSuv.x) * (1.0 - smoothstep(0.94, 1.04, fSuv.x)) * smoothstep(-0.04, 0.06, fSuv.y) * (1.0 - smoothstep(0.94, 1.04, fSuv.y));
       if (fSlab < 0.01) discard;
       float scZ = texture2D(tDepth, gl_FragCoord.xy / max(uOvlRes, vec2(1.0))).r;
       bool scSky = uRevZ > 0.5 ? (scZ <= 0.00004) : (scZ >= 0.9992);
@@ -488,7 +488,7 @@ const flashBeamMat = new THREE.ShaderMaterial({
       float xCore = exp(-pow((vUv.x - 0.5) * mix(2.6, 4.4, vUv.y), 2.0));
       float xWide = exp(-pow((vUv.x - 0.5) * 1.9, 2.0));
       float cloudExit = exp(-pow((vUv.y - 0.90) * 4.2, 2.0)) * 0.72;
-      float yShaft = smoothstep(0.0, 0.24, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
+      float yShaft = smoothstep(0.0, 0.24, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
       float rays = 0.70 + 0.30 * fbm(vec2(vUv.x * 13.0, vUv.y * 2.4 - uTime * 3.2));
       float mornFog = uTodPhase.x * (1.0 - uNight);
       float todScale = mix(mix(0.30, 0.42, mornFog), 0.56, uNight);
@@ -509,8 +509,8 @@ const splMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, 
       vLocR = rainAt(xz);
       gl_Position = vLocR > 0.02 ? projectionMatrix * viewMatrix * vec4(xz.x + position.x * sz, 0.615, xz.y + position.z * sz, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }`,
   fragmentShader: `uniform float uCel; varying vec2 vUv; varying float vT; varying float vLocR; void main(){ if (vLocR < 0.02) discard; float r = length(vUv - 0.5) * 2.0;
-    float r1 = smoothstep(0.12, 0.0, abs(r - 0.8));
-    float r2 = smoothstep(0.08, 0.0, abs(r - 0.45)) * uCel * 0.85;
+    float r1 = (1.0 - smoothstep(0.0, 0.12, abs(r - 0.8)));
+    float r2 = (1.0 - smoothstep(0.0, 0.08, abs(r - 0.45))) * uCel * 0.85;
     float ring = max(r1, r2) * (1.0 - vT);
     if (ring < 0.01) discard;
     vec3 col = mix(vec3(0.82, 0.87, 0.94), vec3(0.92, 1.02, 1.15), uCel);

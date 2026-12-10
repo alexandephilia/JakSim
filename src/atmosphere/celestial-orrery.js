@@ -91,7 +91,7 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
         float rays1 = 0.5 + 0.5 * sin(ang * 10.0 + uTime * 0.55);
         float rays2 = 0.5 + 0.5 * cos(ang * 16.0 - uTime * 0.38);
         float rayF = 0.78 + 0.22 * (rays1 * 0.6 + rays2 * 0.4);
-        float edge = smoothstep(1.0, 0.18, r);
+        float edge = (1.0 - smoothstep(0.18, 1.0, r));
         float inner = exp(-r * 5.2) * 1.15;
         float outer = pow(edge, 3.0) * 0.42 * rayF;
         vec3 col = mix(vec3(1.0, 0.86, 0.44), vec3(1.0, 0.46, 0.14), uWarm);
@@ -173,7 +173,7 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
         if (r > 1.0) discard;
         /* Hollow center inside moon disc so craters stay razor-sharp, crisp moonlight halo around rim! */
         float outside = smoothstep(0.26, 0.40, r);
-        float glow = exp(-r * 4.2) * 0.95 * outside * smoothstep(1.0, 0.32, r);
+        float glow = exp(-r * 4.2) * 0.95 * outside * (1.0 - smoothstep(0.32, 1.0, r));
         gl_FragColor = vec4(vec3(0.54, 0.74, 1.0) * glow * uVis, 1.0);
       }`
   });

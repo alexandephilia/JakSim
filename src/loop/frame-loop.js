@@ -475,34 +475,35 @@ function tickBody(rafNow) {
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
     /* De-duplicate volumetric pass at dry midday (fog_fragment + GRADE sun-bloom already handle midday atmosphere);
        keep full volumetric shafts active during Pagi, Sore/Golden Hour, Night, Rain, and Storm! */
-    U.uVolOn.value = !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.045) ? 1 : 0;
+    U.uVolOn.value = !ctx.state._archBypassVol && !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.045) ? 1 : 0;
     if (U.uSmogTex.value) U.uSmogP.value.w = GPU.tier >= 2 && U.uVolOn.value > 0.5 && AQ.lvl < 3 ? 2 : 1; /* [SMOG v2] stabil di AQ L0..L2 */
     U.uShadowBlend.value = 0;
     if (U.uVolOn.value) { U.uVolDir.value.copy(U.uCamBack.value).negate();
       const isPMv = THREE.MathUtils.smoothstep(ENV.hour, 11.5, 12.5);
       const isNightV = U.uNight.value > 0.55;
-      const volBase = isNightV ? 0.88 * U.uNight.value : 1.60;
+      const volBase = isNightV ? 0.68 * U.uNight.value : 0.92;
       /* Palet berkas bersih & cerah siang/sore + perak-kobalt bulan di malam hari */
       { const sc = sun.color, m = Math.max(sc.r, sc.g, sc.b, 1e-3), lk = lowK * lowK, hk = Math.pow(lowK, 3.0);
         const pr = isNightV ? 0.64 : 1.0;
-        const pg = isNightV ? 0.78 : THREE.MathUtils.lerp(0.97 - 0.07 * lk, 0.95 - 0.13 * lk - 0.04 * hk, isPMv);
-        const pb = isNightV ? 1.00 : THREE.MathUtils.lerp(0.92 - 0.14 * lk, 0.87 - 0.22 * lk + 0.04 * hk, isPMv);
-        _cVolMul.setRGB(THREE.MathUtils.lerp(1, sc.r / m, 0.35) * pr, THREE.MathUtils.lerp(1, sc.g / m, 0.35) * pg, THREE.MathUtils.lerp(1, sc.b / m, 0.35) * Math.max(0.48, pb), THREE.SRGBColorSpace);
+        /* Unified Sunrise Golden-Honey & Sunset Warm-Amber volumetric shaft palettes matching sky-weather.js 1:1! */
+        const pg = isNightV ? 0.78 : THREE.MathUtils.lerp(0.94 - 0.10 * lk - 0.03 * hk, 0.94 - 0.13 * lk - 0.04 * hk, isPMv);
+        const pb = isNightV ? 1.00 : THREE.MathUtils.lerp(0.85 - 0.19 * lk, 0.85 - 0.22 * lk + 0.03 * hk, isPMv);
+        _cVolMul.setRGB(THREE.MathUtils.lerp(1, sc.r / m, 0.45) * pr, THREE.MathUtils.lerp(1, sc.g / m, 0.45) * pg, THREE.MathUtils.lerp(1, sc.b / m, 0.45) * Math.max(0.46, pb), THREE.SRGBColorSpace);
         const elevScale = isNightV ? 1.05 : (1 - 0.62 * THREE.MathUtils.smoothstep(sunY, 0.38, 0.68)) * (0.88 + 0.38 * lowK * horizK);
         U.uVolCol.value.set(m, m, m).multiplyScalar(elevScale * volBase * vk * AQ.volK).multiply(_cVolMul); }
       { const ss = THREE.MathUtils.smoothstep, RU = volPass.rayMat.uniforms;
-        const morning = (1 - isPMv) * horizK * (1 - ss(sunY, 0.06, 0.44)), evening = isPMv * horizK * (1 - ss(sunY, 0.04, 0.44));
+        const morning = (1 - isPMv) * horizK * (1 - ss(sunY, 0.04, 0.48)), evening = isPMv * horizK * (1 - ss(sunY, 0.04, 0.48));
         RU.uRainVol.value = rainVol * AQ.volK;
         RU.uLowSunK.value = Math.max(lowK * horizK * day, U.uNight.value * 0.38);
-        /* Fisika mist tropis Jakarta: kabut rendah & uap hujan NAIK saat hujan/badai alih-alih dimatikan -65%! */
-        const dryMist = (morning * 0.055 + evening * 0.038 + U.uSmog.value * 0.04) * (1 - U.uNight.value) + 0.036 * U.uNight.value;
+        /* Controlled tropical atmospheric mist: clean morning/evening air preserves rich street shadow depth while monsoon rain mist rises! */
+        const dryMist = (morning * 0.032 + evening * 0.026 + U.uSmog.value * 0.028) * (1 - U.uNight.value) + 0.030 * U.uNight.value;
         RU.uMist.value = dryMist + rainVol * (0.082 * (1 - U.uNight.value) + 0.068 * U.uNight.value);
         RU.uVolN.value = CFG.volN || 20;
         /* Panjang raymarch proporsional terhadap tinggi gedung; sedikit lebih jauh saat hujan agar kedalaman atmosfer antar blok terbaca */
         RU.uRayLen.value = THREE.MathUtils.clamp(viewH(Math.max(CAM.cur.zoom, VOL_ZREF)) * 0.68 * (1 + 0.18 * lowK + 0.22 * rainVol), 95, 290);
         RU.uHRange.value = THREE.MathUtils.clamp(viewH(CAM.cur.zoom) * 0.75, 560, 2400);
         /* [C2] Lapisan haze celah awan & kolom kelembapan hujan */
-        RU.uClHaze.value = (0.08 + 0.18 * goldenK + 0.04 * U.uSmog.value + 0.12 * rainVol) * THREE.MathUtils.clamp(0.45 + CLOUD_P.haze * 0.75, 0.25, 1.35) * CLOUD_P.sunIntensity * (1 - U.uNight.value * 0.72);
+        RU.uClHaze.value = (0.05 + 0.11 * goldenK + 0.03 * U.uSmog.value + 0.12 * rainVol) * THREE.MathUtils.clamp(0.45 + CLOUD_P.haze * 0.75, 0.25, 1.35) * CLOUD_P.sunIntensity * (1 - U.uNight.value * 0.72);
         /* [P3] udara semantik koridor jalan (tire spray!), tajuk pohon, & gang -> tetap aktif kuat saat hujan! */
         RU.uSemK.value = ((0.14 + 0.92 * goldenK) * (1 - U.uNight.value) + 0.28 * U.uNight.value) * (1 - ENV.rainT * 0.25) + rainVol * 0.58;
         const zScale = THREE.MathUtils.lerp(0.65, 1.0, THREE.MathUtils.smoothstep(CAM.cur.zoom, 0.35, 1.25));
@@ -528,7 +529,7 @@ function tickBody(rafNow) {
           U.uVolCol.value.multiplyScalar(gain); volPass.blurMat.uniforms.uLen.value *= 1 + 0.45 * cv * (1 - cv) * 4;
           { const FU = volPass.fanMat.uniforms, CU = volPass.compMat.uniforms, clOp = THREE.MathUtils.clamp(cloudU.uOpacity.value / 0.55, 0, 1) * (cloudMesh.visible ? 1 : 0);
             if (U.uFlash.value > 0.02) U.uVolCol.value.add(_cTmp.setRGB(0.55, 0.72, 1.15).multiplyScalar(U.uFlash.value * 0.42));
-            const fanK = (0.14 + 0.18 * lowK * horizK) * (1 + 0.45 * cv * (1 - cv) * 4) * (1 + 0.28 * clOp);
+            const fanK = (0.075 + 0.095 * lowK * horizK) * (1 + 0.40 * cv * (1 - cv) * 4) * (1 + 0.24 * clOp);
             CU.uFanCol.value.copy(U.uVolCol.value).multiplyScalar(fanK);
             /* Jaga konsistensi Ortho & Perspective: nol sun-corner glare berlebihan yang membakar pojok maket saat pagi/sore! */
             CU.uGlow.value = 0;
@@ -538,7 +539,8 @@ function tickBody(rafNow) {
             const giZ = THREE.MathUtils.smoothstep(CAM.cur.zoom, 0.45, 1.15);
             CU.uBR.value = THREE.MathUtils.clamp(7 * pxM, 6, 64); CU.uGIj.value = 0;
             CU.uGI.value = 0.055 * shK * (1 - 0.5 * cv) * giZ * (1 - U.uCel.value);
-            CU.uShG.value = 0.14 * shK * (1 - 0.5 * cv) * giZ * (1 - U.uCel.value);
+            /* Subtle shadow-edge relation only (primary shadow tinting lives in 3D PBR _mqShTint -> zero double shadow darkening!) */
+            CU.uShG.value = 0.05 * shK * (1 - 0.5 * cv) * giZ * (1 - U.uCel.value);
             CU.uShTint.value.setRGB(THREE.MathUtils.lerp(0.90, 0.88, lowK), THREE.MathUtils.lerp(0.95, 0.89, lowK), 1.06);
             CU.uRimCol.value.copy(sun.color).multiplyScalar(0.035 * (1 + 1.5 * lowK)); } } } } }
   const z = CAM.cur.zoom, pProj = CAM.cur.proj, ppmNow = vpH / Math.max(1, viewH(z));
@@ -686,23 +688,21 @@ function tickBody(rafNow) {
       ctx.stepTrain(sDt);
     }
   }
-  if (ctx.pedMesh) ctx.pedMesh.visible = z > 0.88;
-  if (z > 0.85 && ctx.stepPeds) {
-    const pedStep = (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20);
+  if (ctx.pedMesh) ctx.pedMesh.visible = !fullCel && z > 0.88;
+  if (ctx.stepPeds) {
+    /* Keep persistent urban mobility alive even when zoomed out (throttled to 5Hz macro LOD when z <= 0.85, 15/20Hz when z > 0.85!) */
+    const pedStep = z <= 0.85 ? (1 / 5) : ((AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20));
     _sim.pedAcc = Math.min(_sim.pedAcc + dt, pedStep * 2);
     if (!_sim.pedInit || dt === 0 || _sim.pedAcc >= pedStep - 0.001) {
       const sDt = dt === 0 ? 0 : pedStep;
       if (dt > 0) _sim.pedAcc = Math.max(0, _sim.pedAcc - pedStep);
       else _sim.pedAcc = 0;
       _sim.pedInit = true;
-      /* Lockstep unified human tick: station commuters + SPBU attendants feed into the SAME HumanInterpPool! */
-      if (!fullCel) {
-        ctx.stepStationCommuters?.(sDt, ENV.hour, t);
-        ctx.stepSpbuSim?.(sDt, ENV.hour, t);
-      }
+      ctx.stepStationCommuters?.(sDt, ENV.hour, t);
+      ctx.stepSpbuSim?.(sDt, ENV.hour, t);
       ctx.stepPeds(sDt);
     }
-    if (ctx.interpolatePeds) {
+    if (z > 0.85 && !fullCel && ctx.interpolatePeds) {
       const pedAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.pedAcc / pedStep));
       ctx.interpolatePeds(pedAlpha);
     }
@@ -732,7 +732,9 @@ function tickBody(rafNow) {
   _sim.bgDt[bgS] = 0;
   if (bgS === 0) { ctx.stepBirds?.(bgStepDt, t); }
   else if (bgS === 1) { ctx.stepFlags?.(t, bgStepDt); }
-  else { stepWind(bgStepDt, t); ctx.updateSignals?.(); }
+  else { stepWind(bgStepDt, t); }
+  /* Sync 3D APILL heads EVERY frame (dirty-flagged inside apill-system.js -> 0 GPU uploads on steady frames, 0-frame lag on phase change!) */
+  ctx.updateSignals?.();
   U.uHazeT.value = t * 0.02; stepSnake(dt, t);
   if (BEACON.m) { const n = U.uNight.value, on = (t % 1.2) < 0.18; BEACON.m.visible = n > 0.3 || ENV.rainT > 0.5; BEACON.m.material.color.setRGB(on ? 1 : 0.25, on ? 0.16 : 0.03, on ? 0.1 : 0.02).multiplyScalar(on ? 3 : 1); }
   /* [STYLE 02 GOLDEN DECK + CUMULONIMBUS STORM + WIND-COUPLED DRIFT/SHEAR + METEOROLOGICAL EVAPORATION]:
@@ -1248,8 +1250,9 @@ function tickBody(rafNow) {
     if (p.uniforms.uBand) p.uniforms.uBand.value = bandCur;
     if ('enabled' in p && p.uBokehOn) {
       const bokehOn = !CFG.fastMobile && (str >= 0.01 || scrimVal >= 0.01);
-      p.enabled = bokehOn;
-      if (!bokehOn) p.uBokehOn.value = 0;
+      const bokehActive = bokehOn && !ctx.state._archBypassVol;
+      p.enabled = bokehActive;
+      if (!bokehActive) p.uBokehOn.value = 0;
     }
   }
   if (ctx.state.tipF >= 0) {
@@ -1528,7 +1531,7 @@ try {
 
   /* Expose window.__dio before foreground GPU staging so background Stage-1 hydration & telemetry
      have full scene access regardless of document visibility. */
-  window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, cloudVeilU, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, get placeStreamer() { return ctx.placeStreamer; }, get buildField() { return ctx.buildField; }, get coldStore() { return ctx.coldStore; }, get worldStreamer() { return ctx.worldStreamer; }, get loaderPipeline() { return ctx.loaderPipeline; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, OVERVIEW_SKYLINE, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, resources: ctx.resources, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
+  window.__dio = { AIR_JETS, AIR_HELIS, jetGeo, jetLightGeo, CLOUDS, cloudU, cloudOvlPass, boltMesh, flashBeam, RAIN_CELLS, setWxMode: ctx.setWxMode, triggerStrike: ctx.triggerStrike, volPass, cloudVeilMesh, cloudVeilU, smaa, ribMesh, stepWind, WF, windBase, GAMBIR: ctx.state.GAMBIR, get TRAINS() { return ctx.TRAINS; }, get placeStreamer() { return ctx.placeStreamer; }, get buildField() { return ctx.buildField; }, get coldStore() { return ctx.coldStore; }, get worldStreamer() { return ctx.worldStreamer; }, get loaderPipeline() { return ctx.loaderPipeline; }, get SIGNALS() { return ctx.SIGNALS; }, get junctionController() { return ctx.junctionController; }, get apillRegistry() { return ctx.apillRegistry; }, get sigState() { return ctx.sigState; }, MODS, STOPS, WIND, dustMat, moteMat, dust, motes, gustAt, windAt, THREE, sun, fillL, rimL, hemi, taa, SH, bloom, GRADE, CEL, CELESTIAL, animeWorld, celWorldGeo, worldBArch, REAL_BLDG, OVERVIEW_SKYLINE, CEL_PASS, ANIME, setCel, toggleCel, CFG, CAM, ENV, FT, TREE_STATS, TGROUPS, AQ, GPU, applyQ, updateTreeLOD, toggleGray, MODB, groundAt, scene, composer, renderer, U, WORLD_ANCHORS: ctx.WORLD_ANCHORS, resources: ctx.resources, get VEH() { return ctx.VEH; }, get PEDS() { return ctx.PEDS; }, get EDGES() { return ctx.EDGES; }, getResourceInventory: ctx.getResourceInventory, get cam() { return ctx.state.cam; }, hov: () => ctx.state.hoverF, hovChanges: () => ctx.state.hovChanges, pin: re => { const fi = FT.findIndex(F => re.test(F.rec.n || '')); if (fi >= 0) { ctx.state.pinnedF = fi; ctx.state.tipF = -2; showTip(fi); } return fi; }, unpin,
     setRealTime: v => { ENV.realtime = !!v; if (v) { ctx.state.PLAY = false; $('#play')?.setAttribute('aria-pressed', 'false'); ENV.hour = getWibHour(); timeEl.value = ENV.hour; } },
     go: (lon, lat, z) => { const [x, zz] = toXZ(lon, lat); Object.assign(CAM.goal, { x, z: zz, zoom: z }); Object.assign(CAM.cur, { x, z: zz, zoom: z, yaw: CAM.goal.yaw }); for (const k in CAM.vel) CAM.vel[k] = 0; }, setProj, src: v => { ctx.state.SRC_GOAL = v; } };
 

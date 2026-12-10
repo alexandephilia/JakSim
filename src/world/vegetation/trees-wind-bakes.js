@@ -3796,7 +3796,7 @@ const grassMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: true, d
       {
         vec4 _eG = textureLod(uEnvSdfTex, uvm, 0.0);
         float _dR = _eG.r * 32.0, _sG = (_eG.g - 0.5) * 48.0, _dW = _eG.b * 32.0;
-        float _tEnv = smoothstep(-6.0, -22.0, _sG) * smoothstep(8.5, 16.5, _dR) * smoothstep(5.5, 12.0, _dW);
+        float _tEnv = (1.0 - smoothstep(-22.0, -6.0, _sG)) * smoothstep(8.5, 16.5, _dR) * smoothstep(5.5, 12.0, _dW);
         if (_tEnv > 0.001) {
           float _tH = _tEnv * (0.12 + 0.38 * (0.5 + 0.5 * sin(wp.x * 0.047 + wp.y * 0.031) * cos(wp.x * 0.029 - wp.y * 0.053)) + 0.16 * (0.5 + 0.5 * sin(wp.x * 0.091 - wp.y * 0.077)));
           transformed.y += _tH;
@@ -3880,7 +3880,7 @@ const moteMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       xz += uMStir.xy * (0.6 + 0.8 * h.z) + uMStir.z * vec2(sin(id * 3.1 + uTime * 2.1), cos(id * 2.3 + uTime * 1.7)) * uPxM * (22.0 + 30.0 * h.x); y += uMStir.z * sin(id * 5.7 + uTime * 2.6) * uPxM * 14.0;
       vec3 wp = vec3(xz.x, y, xz.y);
       vec4 sc = uShadowMat * vec4(wp, 1.0); float lit = 0.0;
-      if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) lit = step(sc.z - 0.002, sDepth(textureLod(uShadowTex, sc.xy, 0.0)));
+      if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && (uRevZ > 0.5 ? sc.z > 0.0 : sc.z < 1.0)) lit = uRevZ > 0.5 ? step(sDepth(textureLod(uShadowTex, sc.xy, 0.0)), sc.z + 0.002) : step(sc.z - 0.002, sDepth(textureLod(uShadowTex, sc.xy, 0.0)));
       /* siang: kerlip jarang; golden hour: cahaya lembut terus-menerus + kerlip, diperkuat hamburan maju saat menatap ke arah Matahari */
       float glint = pow(max(0.0, sin(uTime * (1.3 + 2.5 * h.x) + id * 7.3)), mix(18.0, 4.0, uMoteK));
       float glow = glint * (1.0 - uMoteK * 0.55) + uMoteK * 0.35;
@@ -3913,7 +3913,7 @@ const lampMat = patch(new THREE.MeshStandardMaterial({ color: 0x62676d, roughnes
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     {
       /* Emit strictly on the downward-facing luminaire diffuser lens (never illuminating pole shaft or swan-neck arms!) */
-      float _lensMask = step(1.08, vLampX) * smoothstep(-0.35, -0.75, vLampNy);
+      float _lensMask = step(1.08, vLampX) * (1.0 - smoothstep(-0.75, -0.35, vLampNy));
       if (_lensMask > 0.05) {
         vec2 _pju = pjuCircuitState(vWPos.xz, uHour, vLampTier);
         vec3 _colTol  = vec3(0.94, 0.96, 1.00);
@@ -4007,7 +4007,7 @@ const lampConeMat = new THREE.ShaderMaterial({
       if (r >= 1.0) discard;
       /* Tight optical luminaire core + soft Mie atmospheric aura slightly biased downward (zero hard cone silhouette!) */
       float core = exp(-r * r * 14.0);
-      float aura = exp(-r * 3.4) * (1.0 - smoothstep(0.62, 1.0, r)) * (0.72 + 0.38 * smoothstep(0.35, -0.65, q.y));
+      float aura = exp(-r * 3.4) * (1.0 - smoothstep(0.62, 1.0, r)) * (0.72 + 0.38 * (1.0 - smoothstep(-0.65, 0.35, q.y)));
       float locR = (uRainOn >= 0.005 || uOvercast >= 0.02) ? (uWeatherLUTOn > 0.5 ? sampleWeatherLUT(vWPos.xz).b * 2.0 : rainAt(vWPos.xz)) : 0.0;
       float zFade = smoothstep(0.95, 1.65, uZoom);
       vec3 _colTol  = vec3(0.92, 0.96, 1.00);

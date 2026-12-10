@@ -117,7 +117,7 @@ function createAnimeCompositePass({ U, depthTex, dpr }) {
         float distW = length((vUv - vec2(0.08, 0.08)) * vec2(asp, 1.0));
         float celK = uCel, ring = 0.0;
         if (uWipe > 0.001 && uWipe < uWipeMax) {
-          float wave = smoothstep(uWipe + 0.09, uWipe - 0.09, distW);
+          float wave = (1.0 - smoothstep(uWipe - 0.09, uWipe + 0.09, distW));
           celK = uWipeDir > 0.0 ? wave : (1.0 - wave);
           float rdW = (distW - uWipe) * 14.0;
           ring = exp(-rdW * rdW);

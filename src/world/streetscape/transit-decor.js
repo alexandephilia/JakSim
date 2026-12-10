@@ -404,7 +404,7 @@ export async function initTransitDecor(ctx) {
               float ring = abs(length(q - vec2(mod(t * 0.32 * asp, asp + 1.0) - 0.5, 0.52)) - 0.3);
               c = mix(c, vec3(1.0, 0.97, 0.9), 1.0 - smoothstep(0.03, max(0.06, max(qFw.x, qFw.y) * 1.2), ring));
               float bx = smoothstep(0.08 - pFw.x, 0.08 + pFw.x, p.x) * (1.0 - smoothstep(0.78 - pFw.x, 0.78 + pFw.x, p.x));
-              c = mix(c, b, smoothstep(max(0.04, pFw.y * 1.4), 0.0, abs(p.y - 0.18)) * bx);
+              c = mix(c, b, (1.0 - smoothstep(0.0, max(0.04, pFw.y * 1.4), abs(p.y - 0.18))) * bx);
             } else if (h < 0.67) {
               float dFw = max(qFw.x * 0.45 + qFw.y * 0.55, 0.02);
               float diag = mix(0.5, smoothstep(0.5 - dFw, 0.5 + dFw, fract(q.x * 0.45 - q.y * 0.55 + t * 0.14)), 1.0 - smoothstep(0.18, 0.42, dFw));
@@ -718,8 +718,7 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
     let a = v0 + 0.6; for (const t of TV) { if (t - CLR - a > 2.6) PLAT.push([a, t - CLR]); a = Math.max(a, t + CLR); } if (v1 - 0.6 - a > 2.6) PLAT.push([a, v1 - 0.6]);
   }
   if (ST.bespokeBuilt) {
-    /* Bespoke KAI Commuter Stasiun Juanda is already built in heritage-north-west.js; populate platform commuters only (zero duplicate concourse/roof!). */
-    for (const [a, b] of PLAT) for (let k = 0; k < 9; k++) { const [x, z] = W2(rr(u0 + 8, u1 - 8), rr(a + 0.9, b - 0.9)); HSTAND.push([x, TOP, z, rr(0, 6.28)]); }
+    /* Bespoke KAI Commuter Stasiun Juanda is already built in heritage-north-west.js; zero static decorative HSTAND crowds! */
     continue;
   }
   if (ST === ctx.state.GAMBIR) window.__gambir = { L: u1 - u0, W: v1 - v0, tracks: TV.map(v => +v.toFixed(1)), platforms: PLAT.map(([a, b]) => +(b - a).toFixed(1)) };
@@ -760,8 +759,7 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   attachCpuDropOnUpload(_gGmbR, false);
   ST.roof = new THREE.Mesh(_gGmbR, rm); ST.roof.castShadow = true; ST.roof.receiveShadow = true; ST.roof.renderOrder = 2; scene.add(ST.roof);
   for (let i = 0; i < RG.length; i++) RG[i].dispose(); RG.length = 0;
-  /* penumpang kereta jarak jauh menunggu di peron */
-  for (const [a, b] of PLAT) for (let k = 0; k < 9; k++) { const [x, z] = W2(rr(u0 + 8, u1 - 8), rr(a + 0.9, b - 0.9)); HSTAND.push([x, TOP, z, rr(0, 6.28)]); }
+  /* Zero static HSTAND platform waiters — unified PEDS walk up station stairs & board real trains! */
 }
 
 await ctx.tick0?.();
@@ -875,12 +873,7 @@ await ctx.tick0?.();
           waSeats.push({ x: sx, y: TOP, z: sz, yaw: yawTA + Math.PI * 0.5, kind: 'shelter', occ: -1 });
         }
       }
-      /* Padatkan komuter KRL menunggu di peron Tanah Abang (stasiun tersibuk Indonesia ~380rb/hari!) */
-      const nComm = w > 4.0 ? 12 : 8;
-      for (let k = 0; k < nComm; k++) {
-        const [px, pz] = W2(rr(ua + 3, ub - 3), rr(a + 0.65, b - 0.65));
-        HSTAND.push([px, TOP, pz, yawTA + (R() < 0.5 ? Math.PI * 0.5 : -Math.PI * 0.5) + rr(-0.4, 0.4), deckId]);
-      }
+      /* Zero static HSTAND platform waiters — unified PEDS arrive via station stairs & board/alight real trains! */
     }
   }
 
@@ -1009,14 +1002,7 @@ await ctx.tick0?.();
     bxTA(G, 44.8, 0.44, cwS + 1.2, 160, 13.1, cvS, C_CHAR);
     for (let u = 140; u <= 180; u += 3.2) for (const sd of [-1, 1]) bxTA(G, 0.16, 5.1, 0.60, u, 9.9, cvS + sd * (cwS * 0.5), C_SILV);
 
-    /* Kerumunan komuter hidup di tangga plaza granit, bawah kanopi barrel vault, & pintu masuk timur Stasiun Tanah Abang Baru! */
-    for (let k = 0; k < 64; k++) {
-      const a = rr(-0.88, 0.88), rad = rr(rx + 0.8, rx + 11.8);
-      const px = ox + Math.cos(a) * rad, pz = oz + Math.sin(a) * rad;
-      if (roadNear(px, pz, -1, 0.55)) continue;
-      const py = rad < rx + 2.0 ? 1.08 : rad < rx + 4.4 ? 0.74 : 0.36;
-      HSTAND.push([px, py, pz, -a + (R() < 0.5 ? Math.PI : 0) + rr(-0.5, 0.5)]);
-    }
+    /* Zero static HSTAND plaza statues — unified PEDS walk up Tanah Abang stairs organically! */
     /* Bangku tunggu di teras luar sayap timur Stasiun Tanah Abang Baru */
     if (waSeats) {
       for (const a of [-0.62, -0.48, 0.48, 0.62]) {
@@ -1179,15 +1165,11 @@ await ctx.tick0?.();
     putBox(G, 15.6, 2.80, 7.2, lxE, yDeck + 2.08, lzE, sbYaw + Math.PI * 0.5, C_GLS);
     putBox(G, 16.4, 0.46, 8.2, lxE, yDeck + 3.64, lzE, sbYaw + Math.PI * 0.5, C_JPM_M);
 
-    /* Daftarkan dek Skybridge ke WORLD_ANCHORS.halteDecks + isi 58 pejalan kaki & pembeli di atas JPM! */
+    /* Daftarkan dek Skybridge ke WORLD_ANCHORS.halteDecks (zero static HSTAND statues — unified PEDS walk across!) */
     let sbDeckId = -1;
     if (waDecks) {
       sbDeckId = waDecks.length;
       waDecks.push({ kind: 'obb', cx: smx, cz: smz, tx: sax[0], tz: sax[1], nx: snv[0], nz: snv[1], hl: sbL * 0.5 - 6, hw: 2.8, y: yDeck + 0.62 });
-    }
-    for (let k = 0; k < 58; k++) {
-      const [px, pz] = sbP(rr(12, sbL - 12), rr(-2.4, 2.4));
-      HSTAND.push([px, yDeck + 0.62, pz, sbYaw + (R() < 0.5 ? 0 : Math.PI) + rr(-0.4, 0.4), sbDeckId]);
     }
   }
 

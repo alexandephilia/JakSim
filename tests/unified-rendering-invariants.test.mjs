@@ -126,13 +126,15 @@ test('unified celestial, nighttime PJU optics, wet-road AA, and contextual vehic
   const trn = read('src/sim/trains-peds-life.js');
 
   assert.match(sky, /float ovSky = clamp\(uOvercast, 0\.0, 1\.0\);/, 'sky overcast must not be locked to slow-drying ground uWet');
+  assert.match(sky, /const warmAM = \(1 - THREE\.MathUtils\.smoothstep\(sinE, 0\.02, 0\.56\)\) \* \(1 - isPM\);/, 'warmAM must cover 07:00-08:30 golden morning sunlight instead of cutting off at 08:00');
+  assert.match(sky, /const warmGrade = Math\.min\(1, warmPM \+ warmAM \* 0\.78\)/, 'GRADE.uWarm / warmGrade must include morning golden-hour warmth alongside afternoon');
   assert.match(sky, /const fillSrc = useMoon \? moonLightDir : sunLightDir;/, 'fillL must switch atomically at km>=0.5 without zenith flip');
   assert.match(sky, /if \(uForPMREM < 0\.5\) c \+= uCityC \* uNightS \* 0\.38/, 'PMREM must not double-stack city horizon glow');
   assert.match(orr, /wxVis = 1\.0 - Math\.min\(1\.0, Math\.max\(0\.0, rain\)\) \* 0\.92/, 'ortho orrery sun/moon must dim under rain/overcast');
   assert.match(eng, /float shBilin\(/, 'DYN shadow map must use 2x2 bilinear PCF instead of nearest texel snap');
   assert.match(eng, /sunTransAt\(/, 'cloud transmittance must be unified between ground, buildings, and landmarks');
   assert.match(eng, /_uLit = smoothstep\(0\.02, 0\.20, _dL\) \* _stylSh \* _sunTrans;/, 'ambient specular bounce must be shadow-gated');
-  assert.match(veg, /_lensMask = step\(1\.08, vLampX\) \* smoothstep\(-0\.35, -0\.75, vLampNy\)/, 'PJU emissive must be restricted to downward diffuser lens');
+  assert.match(veg, /_lensMask = step\(1\.08, vLampX\) \* \(1\.0 - smoothstep\(-0\.75, -0\.35, vLampNy\)\)/, 'PJU emissive must be restricted to downward diffuser lens with valid lo<hi smoothstep');
   assert.doesNotMatch(veg, /CylinderGeometry\(0\.20, 3\.35, 7\.72, 12/, '12-sided fake solid PJU cones must be replaced with optical luminaire halos');
   assert.match(veg, /makeR8Tex\(lampBytes, W, H, true\)/, 'uLampTex must enable mipmaps on mobileLite too');
   assert.match(veg, /ma\._uploaded = false;\s*\n\s*ma\.needsUpdate = true;/, 'cullMesh must reset _uploaded=false whenever mutating instanceMatrix so isFinal never drops pending GPU uploads');
@@ -169,4 +171,62 @@ test('all transparent non-alphaTest materials in src/world/landmarks explicitly 
     }
   }
   assert.deepEqual(bad, [], `transparent:true materials without depthWrite:false -> ${bad.join(', ')}`);
+});
+
+test('Unified Celestial, Architectural Lighting, PCSS, Volumetric Shadow Alignment & Zero Reversed GLSL smoothstep UB', () => {
+  /* 1) Repo-wide scan: ZERO numeric reversed-edge GLSL smoothstep(a >= b, x) undefined behavior across ALL src/ */
+  const reversed = [];
+  const pat = /smoothstep\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,/g;
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fp = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(fp);
+      else if (ent.name.endsWith('.js')) {
+        const lines = fs.readFileSync(fp, 'utf8').split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          pat.lastIndex = 0;
+          let m;
+          while ((m = pat.exec(lines[i])) !== null) {
+            if (parseFloat(m[1]) >= parseFloat(m[2])) {
+              reversed.push(`${fp}:${i + 1} (${m[0]})`);
+            }
+          }
+        }
+      }
+    }
+  };
+  walk('src');
+  assert.deepEqual(reversed, [], `Reversed-edge GLSL smoothstep(a>=b) UB detected: ${reversed.slice(0, 8).join(', ')}`);
+
+  /* 2) True celestial synchronization & smooth 0.085 solar elevation floor */
+  const sky = read('src/atmosphere/sky-weather.js');
+  assert.doesNotMatch(sky, /Math\.max\(0\.16, sunDir\.y\)/, 'sky-weather must replace hard 0.16 solar elevation clamp with smooth 0.085 floor');
+  assert.match(sky, /_smoothEl\(sunDir\.y, 0\.085\)/, 'sunLightDir must use smooth C1 0.085 (~4.9 deg) low-elevation floor');
+  assert.match(sky, /const dayVec = _sV\[5\]\.copy\(sunLightDir\);/, 'cloud shadow U.uClSun must stay synced 1:1 with sunLightDir');
+
+  /* 3) Contact-hardening PCSS + analytic receiver-plane bias + matched 4-tap bilinear cityVis + zero twilight _stylSh leak */
+  const ren = read('src/engine/renderer.js');
+  assert.match(ren, /vec2 receiverPlaneDepthBias\(vec3 sc\)/, 'renderer.js must compute analytic receiver-plane depth bias');
+  assert.match(ren, /if \( !_shActive \) _shC0 = 0\.0;/, 'inactive/zero-flux twilight directLight must not leak _stylSh=1.0');
+  assert.match(ren, /shBilin\(uCityShTex, clamp\(sc\.xy \+ dB/, 'cityVis must use matched 4-tap rotated bilinear tent for seamless Cascade 0<->1 blend');
+
+  /* 4) Material-aware architectural highlights, directional raking light & shadow-gated daytime interiors */
+  const bm = read('src/world/buildings/building-mat.js');
+  assert.match(bm, /isZincR > 0\.5 \? 0\.28 : isRoof > 1\.5/, 'zinc roof indirect specular must precede isRoof>1.5 (zero dead branch)');
+  assert.match(bm, /isZincR > 0\.5 \? 0\.38 : isRoof > 1\.5/, 'zinc roof direct specular must precede isRoof>1.5 (zero dead branch)');
+  assert.match(bm, /float _matSmooth = clamp\(1\.0 - roughnessFactor/, 'architectural sheen/rim must be material-roughness aware');
+  assert.match(bm, /float _rakingK = _sunSide \* _litB \* _wallVert/, 'sunlit vertical facades must receive shadow-gated golden-hour raking light');
+  assert.match(bm, /float _dayShGate = mix\(0\.42, 1\.0, clamp\(_stylSh \* _sunTrans/, 'daytime interior emissive must be shadow-gated');
+
+  /* 5) Surface-to-volumetric shadow alignment, bilinear cityVis, 5-tap bilateral upsample & tightened temporal clamp */
+  const pip = read('src/post/pipeline.js');
+  assert.match(pip, /float shBilinV\(/, 'VolumetricPass CITY_GLSL must use bilinear PCF matching surface shadows');
+  assert.match(pip, /cityVis\(sp \+ sDir \* uCityTexW \* 0\.14\)/, 'volumetric farVis offset must match surface 0.14*uCityTexW 1:1');
+  assert.match(pip, /vec4 ext = \(mx - mn\) \* 0\.08;/, 'volumetric temporal reprojection must use tight 0.08 variance clamp');
+  assert.match(pip, /Math\.abs\(sunXNow - lcV\[5\]\)/, 'volumetric update gate must track full 3D sun azimuth+elevation');
+
+  /* 6) Directional-light & shadow visibility debug views */
+  const dbg = read('src/ui/arch-debug-tools.js');
+  assert.match(dbg, /m === 'dirlight'/, 'arch-debug-tools must provide dirlight directional illumination debug view');
+  assert.match(dbg, /m === 'shadow'/, 'arch-debug-tools must provide shadow visibility buffer debug view');
 });

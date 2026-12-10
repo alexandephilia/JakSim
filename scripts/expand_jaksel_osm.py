@@ -89,7 +89,8 @@ def build_overpass_query(s, w, n, e):
   way["public_transport"="platform"]{bb};
   way["barrier"~"^(fence|wall|hedge)$"]{bb};
   node["natural"="tree"]{bb};
-  node["highway"~"^(traffic_signals|bus_stop)$"]{bb};
+  node["highway"~"^(traffic_signals|bus_stop|stop|give_way|crossing)$"]{bb};
+  relation["type"="restriction"]{bb};
   node["public_transport"~"^(stop_position|platform)$"]{bb};
   node["amenity"="fountain"]{bb};
   node["historic"~"^(monument|memorial)$"]{bb};
@@ -563,6 +564,10 @@ def compile_jaksel(nodes, ways, rels):
     out_a = {}
     out_trees = []
     out_sig = []
+    out_sig_meta = []
+    out_stop_signs = []
+    out_give_way = []
+    out_turn_rest = []
     out_xw = []
     out_stop = []
     out_flag = []
@@ -574,9 +579,24 @@ def compile_jaksel(nodes, ways, rels):
 
     rel_building_ways = set()
 
-    # 1) Multipolygon relations (buildings, water, parks, stadiums)
+    # 1) Multipolygon relations (buildings, water, parks, stadiums) & OSM turn restriction relations
     for rid, rel in rels.items():
         tags = rel.get("tags", {})
+        if tags.get("type") == "restriction":
+            rk = tags.get("restriction") or tags.get("restriction:motor_vehicle") or ""
+            if rk:
+                frm = to = via = None
+                for m in rel.get("members", []):
+                    role = m.get("role", "")
+                    if role == "from" and m["type"] == "way":
+                        frm = f"w{m['ref']}"
+                    elif role == "to" and m["type"] == "way":
+                        to = f"w{m['ref']}"
+                    elif role == "via":
+                        via = f"{'n' if m['type'] == 'node' else 'w'}{m['ref']}"
+                if frm:
+                    out_turn_rest.append({"id": f"r{rid}", "from": frm, "via": via, "to": to, "kind": rk})
+            continue
         if tags.get("type") not in ("multipolygon", "building"):
             continue
         outer_ways = []
@@ -781,6 +801,15 @@ def compile_jaksel(nodes, ways, rels):
                         rrec["ly"] = ly
                 if is_ramp:
                     rrec["rp"] = 1
+                tl = tags.get("turn:lanes")
+                tl_f = tags.get("turn:lanes:forward")
+                tl_b = tags.get("turn:lanes:backward")
+                if tl:
+                    rrec["tl"] = tl
+                if tl_f:
+                    rrec["tlF"] = tl_f
+                if tl_b:
+                    rrec["tlB"] = tl_b
                 out_r[rid_str] = rrec
             continue
 
@@ -963,6 +992,19 @@ def compile_jaksel(nodes, ways, rels):
             out_trees.extend([qx, qz, sp, 0])
         elif tags.get("highway") == "traffic_signals":
             out_sig.extend([qx, qz])
+            sig_m = {"id": f"n{nid}", "qx": qx, "qz": qz}
+            if tags.get("traffic_signals:direction"):
+                sig_m["dir"] = tags.get("traffic_signals:direction")
+            if tags.get("crossing") in ("traffic_signals", "pelican", "toucan") or tags.get("traffic_signals") == "pedestrian_crossing":
+                sig_m["cross"] = 1
+            out_sig_meta.append(sig_m)
+        elif tags.get("highway") == "stop":
+            out_stop_signs.append({"id": f"n{nid}", "qx": qx, "qz": qz, "dir": tags.get("direction") or ""})
+        elif tags.get("highway") == "give_way":
+            out_give_way.append({"id": f"n{nid}", "qx": qx, "qz": qz, "dir": tags.get("direction") or ""})
+        elif tags.get("highway") == "crossing" and tags.get("crossing") in ("traffic_signals", "pelican"):
+            out_sig.extend([qx, qz])
+            out_sig_meta.append({"id": f"n{nid}", "qx": qx, "qz": qz, "cross": 1})
         elif tags.get("highway") == "bus_stop" or tags.get("public_transport") in ("stop_position", "platform"):
             nm = tags.get("name") or ""
             if nm or tags.get("highway") == "bus_stop":
@@ -985,6 +1027,10 @@ def compile_jaksel(nodes, ways, rels):
         "a": out_a,
         "trees": out_trees,
         "sig": out_sig,
+        "sigMeta": out_sig_meta,
+        "stopSigns": out_stop_signs,
+        "giveWay": out_give_way,
+        "turnRest": out_turn_rest,
         "xw": out_xw,
         "stop": out_stop,
         "flag": out_flag,
@@ -1084,6 +1130,11 @@ def merge_and_write(jaksel):
     # Merge singleton arrays cleanly
     singletons["trees"]["d"].extend(jaksel["trees"])
     singletons["sig"]["d"].extend(jaksel["sig"])
+    for sk in ("sigMeta", "stopSigns", "giveWay", "turnRest"):
+        if jaksel.get(sk):
+            if sk not in singletons:
+                singletons[sk] = {"k": sk, "d": []}
+            singletons[sk]["d"].extend(jaksel[sk])
     singletons["xw"]["d"].extend(jaksel["xw"])
     singletons["stop"]["d"].extend(jaksel["stop"])
     singletons["flag"]["d"].extend(jaksel["flag"])
@@ -1095,7 +1146,7 @@ def merge_and_write(jaksel):
 
     out = [meta] + kept + [
         singletons[k]
-        for k in ("trees", "roof", "hi", "sig", "xw", "stop", "flag", "fount", "bar", "lu", "art")
+        for k in ("trees", "roof", "hi", "sig", "sigMeta", "stopSigns", "giveWay", "turnRest", "xw", "stop", "flag", "fount", "bar", "lu", "art")
         if k in singletons
     ]
 

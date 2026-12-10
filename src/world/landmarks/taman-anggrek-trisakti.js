@@ -226,9 +226,9 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
               vec2 q = vJUv * 2.0 - 1.0;
               float r = length(q * vec2(1.15, 0.95));
               float sw = sin(q.x * 3.8 - uTime * 1.1 + q.y * 2.6) * 0.5 + 0.5;
-              vec3 bg = mix(srgb(vec3(0.08, 0.14, 0.36)), srgb(vec3(0.24, 0.44, 0.92)), smoothstep(1.15, 0.15, r));
+              vec3 bg = mix(srgb(vec3(0.08, 0.14, 0.36)), srgb(vec3(0.24, 0.44, 0.92)), (1.0 - smoothstep(0.15, 1.15, r)));
               vec3 rib = mix(srgb(vec3(0.96, 0.46, 0.62)), srgb(vec3(1.0, 0.84, 0.52)), sw);
-              vec3 col = mix(bg, rib, smoothstep(0.62, 0.12, abs(q.y - sin(q.x * 2.4 + uTime * 0.85) * 0.38)));
+              vec3 col = mix(bg, rib, (1.0 - smoothstep(0.12, 0.62, abs(q.y - sin(q.x * 2.4 + uTime * 0.85) * 0.38))));
               diffuseColor.rgb = col;`);
             sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
               totalEmissiveRadiance += diffuseColor.rgb * mix(0.42, 2.15, smoothstep(0.05, 0.78, uNight));`);
@@ -322,18 +322,64 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
             LMK.put(matBpGrn,      box(fEnt, du + 2.2, 5.6, 0.28, 0.48, 0.95, 0.44), -1); // Tong sampah Organik
             LMK.put(spbuYel,       box(fEnt, du + 2.75, 5.6, 0.28, 0.48, 0.95, 0.44), -1); // Tong sampah Anorganik
           }
-          /* Portal Gantry Penunjuk Arah Dishub Jakarta (hijau-putih) melintasi Jl. Tj. Duren Timur II utara Lobby Utama (-3805, -578) */
+          /* Portal Gantry Truss RPPJ Dishub DKI Jakarta melintasi penuh kedua lajur Jl. Tanjung Duren Timur II (w742088803 NB + w566885184 SB):
+             kedua kaki berdiri 100% di trotoar luar (W-leg clr=+1.62 m, E-leg clr=+1.98 m -> 0.000 m intrusi aspal!) dengan papan label jalan OSM nyata dua arah! */
           {
-            const fGan = frame(-3805.0, -578.0, -0.18);
-            LMK.put(matAndesite,   cyl(...fGan.P(-7.8, 0), 0.20, 7.4, 0.26, 0.30, 8), -1);
-            LMK.put(matAndesite,   cyl(...fGan.P( 7.8, 0), 0.20, 7.4, 0.26, 0.30, 8), -1);
-            LMK.put(matAndesite,   box(fGan, 0, 0, 7.25, 16.4, 0.46, 0.46), -1);
-            LMK.put(matBpGrn,      box(fGan, 0, 0.34, 6.25, 11.8, 2.15, 0.18), -1);
-            LMK.put(matWhiteClean, box(fGan, 0, 0.45, 7.85, 9.6, 0.22, 0.08), -1);
-            LMK.put(matWhiteClean, box(fGan, 0, 0.45, 7.15, 7.8, 0.18, 0.08), -1);
-            LMK.put(lbGlow,        box(fGan, 0, 0.65, 8.45, 9.2, 0.12, 0.22), -1);
+            const fGan = frame(-3809.2, -572.9, -0.18);
+            const halfMtaG = 12.4;
+            for (const sd of [-1, 1]) {
+              const [px, pz] = fGan.P(sd * halfMtaG, 0);
+              LMK.put(matAndesite, box(fGan, sd * halfMtaG, 0, -0.15, 0.98, 1.05, 0.98), -1);
+              LMK.put(spbuYel,     box(fGan, sd * halfMtaG, 0,  0.18, 1.02, 0.42, 1.02), -1);
+              LMK.put(stoneLM,     cyl(px, pz, 0.85, 6.85, 0.24, 0.28, 10), -1);
+              LMK.put(matAndesite, box(fGan, sd * halfMtaG, 0, 7.62, 0.72, 0.22, 0.72), -1);
+            }
+            /* Rangka balok truss ganda baja galvanis (vertical clearance >= 6.0 m di atas badan jalan) */
+            LMK.put(stoneLM, box(fGan, 0, 0, 6.18, halfMtaG * 2 + 0.5, 0.22, 0.30), -1);
+            LMK.put(stoneLM, box(fGan, 0, 0, 7.42, halfMtaG * 2 + 0.5, 0.22, 0.30), -1);
+            for (let u = -halfMtaG + 1.4; u <= halfMtaG - 1.4; u += 2.2) {
+              LMK.put(stoneLM, box(fGan, u, 0, 6.40, 0.11, 1.02, 0.22), -1);
+            }
+            /* Kabinet baja gelap solid untuk 2 papan RPPJ dua muka (mencegah bidang hijau polos atau teks tembus bolak-balik!) */
+            LMK.put(matAndesite, box(fGan, -4.1, 0, 5.82, 6.95, 2.26, 0.30), -1);
+            LMK.put(matAndesite, box(fGan,  4.1, 0, 5.82, 6.95, 2.26, 0.30), -1);
+            LMK.put(lbGlow,      box(fGan,  0.0,  0.38, 8.22, 15.2, 0.10, 0.16), -1);
+            LMK.put(lbGlow,      box(fGan,  0.0, -0.38, 8.22, 15.2, 0.10, 0.16), -1);
+
+            const drawRppjBoard = (c, w, h, bg, hdrBg, hdr, l1, l2, arrows) => {
+              c.fillStyle = bg; c.fillRect(0, 0, w, h);
+              c.strokeStyle = '#ffffff'; c.lineWidth = 8; c.strokeRect(10, 10, w - 20, h - 20);
+              c.fillStyle = hdrBg; c.fillRect(20, 20, w - 40, 46);
+              c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+              c.font = '900 24px "Helvetica Neue", Arial, sans-serif'; c.fillText(hdr, w * 0.5, 43);
+              c.textAlign = 'left';
+              c.font = '800 34px "Helvetica Neue", Arial, sans-serif'; c.fillText(l1, 32, 110);
+              c.fillStyle = '#e8f5ee';
+              c.font = '700 28px "Helvetica Neue", Arial, sans-serif'; c.fillText(l2, 32, 160);
+              c.textAlign = 'center'; c.fillStyle = '#ffffff';
+              c.font = '900 40px "Helvetica Neue", Arial, sans-serif'; c.fillText(arrows, w * 0.5, 214);
+            };
+            /* Sisi SELATAN (+v, menghadap kendaraan arah UTARA di Jl. Tanjung Duren Timur II menuju Central Park / Jl. Letjen S. Parman!) */
+            const matMtaNbL = mkArchSign(640, 256, 'mtaRppjNbL', (c, w, h) =>
+              drawRppjBoard(c, w, h, '#0f6a3e', '#0a4a2b', 'JL. TANJUNG DUREN TIMUR II', '↑  JL. LETJEN S. PARMAN', '←  Mall Taman Anggrek · Grogol', '←     ↑'),
+              'vec3(0.94, 1.0, 0.96)', 1.10);
+            const matMtaNbR = mkArchSign(640, 256, 'mtaRppjNbR', (c, w, h) =>
+              drawRppjBoard(c, w, h, '#1246a6', '#0c3075', 'CENTRAL PARK · TOL DALAM KOTA', '↗  Slipi · Semanggi · Tomang', '↑  Podomoro City · Pluit', '↑     ↗'),
+              'vec3(0.92, 0.96, 1.0)', 1.15);
+            /* Sisi UTARA (-v, menghadap kendaraan arah SELATAN di Jl. Tanjung Duren Timur II menuju Jl. Arjuna Utara / Tomang!) */
+            const matMtaSbL = mkArchSign(640, 256, 'mtaRppjSbL', (c, w, h) =>
+              drawRppjBoard(c, w, h, '#0f6a3e', '#0a4a2b', 'JL. TANJUNG DUREN TIMUR II', '↑  JL. ARJUNA UTARA', '←  Jl. Tomang Raya · Kebon Jeruk', '←     ↑'),
+              'vec3(0.94, 1.0, 0.96)', 1.10);
+            const matMtaSbR = mkArchSign(640, 256, 'mtaRppjSbR', (c, w, h) =>
+              drawRppjBoard(c, w, h, '#1246a6', '#0c3075', 'MALL TAMAN ANGGREK', '→  Lobby Utama · Parkir Timur', '↓  Tanjung Duren · Hublife', '↓     →'),
+              'vec3(0.92, 0.96, 1.0)', 1.15);
+
+            putArchSign(matMtaNbL, 6.75, 2.14, fGan, -4.1,  0.20, 6.95, 0);
+            putArchSign(matMtaNbR, 6.75, 2.14, fGan,  4.1,  0.20, 6.95, 0);
+            putArchSign(matMtaSbL, 6.75, 2.14, fGan,  4.1, -0.20, 6.95, Math.PI);
+            putArchSign(matMtaSbR, 6.75, 2.14, fGan, -4.1, -0.20, 6.95, Math.PI);
           }
-          /* 4 Lampu Plaza Y-Branch Modern + Barisan Tiang PJU Cobra Jalan Raya sepanjang Koridor Boulevard MTA! */
+          /* 4 Lampu Plaza Y-Branch Modern + Barisan Tiang PJU Cobra Jalan Raya sepanjang Koridor Boulevard MTA (semua tiang 100% di atas trotoar >= 1.25 m dari aspal!) */
           for (const du of [-26, -18, 18, 26]) {
             const dv = 9.0, [lx, lz] = fEnt.P(du, dv);
             LMK.put(matWhiteClean, cyl(lx, lz, 0.2, 7.2, 0.12, 0.18, 8), -1);
@@ -341,9 +387,9 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
             LMK.put(lbGlow,        box(fEnt, du, dv, 6.75, 2.0, 0.14, 0.28), -1);
           }
           for (const [px, pz, pang] of [
-            [-3762, -672, -1.12], [-3776, -644, -1.18], [-3792, -614, -1.25], [-3806, -584, -1.38],
-            [-3814, -554, -1.48], [-3812, -520, -1.48], [-3806, -486, -1.52], [-3804, -452, -1.55],
-            [-3794, -568,  1.66], [-3790, -534,  1.66], [-3788, -498,  1.62], [-3786, -464,  1.60],
+            [-3762.0, -672, -1.12], [-3777.0, -644, -1.18], [-3798.0, -614, -1.25], [-3816.5, -584, -1.38],
+            [-3822.5, -554, -1.48], [-3818.5, -520, -1.48], [-3815.0, -486, -1.52], [-3815.5, -452, -1.55],
+            [-3794.0, -568,  1.66], [-3789.0, -534,  1.66], [-3788.0, -498,  1.62], [-3786.0, -464,  1.60],
           ]) {
             const fPju = frame(px, pz, pang);
             LMK.put(matAndesite,   cyl(px, pz, 0.20, 8.6, 0.11, 0.17, 7), -1);

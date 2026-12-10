@@ -377,8 +377,8 @@ function buildingMat() {
           vec2 mFw = max(fwUv / mStep, vec2(1e-4));
           vec2 mCid = floor(mCoord);
           vec2 mFr = fract(mCoord);
-          float mFloorBand = smoothstep(0.14 - mFw.y, 0.24 + mFw.y, mFr.y) * smoothstep(0.92 + mFw.y, 0.80 - mFw.y, mFr.y);
-          float mColBay = smoothstep(0.08 - mFw.x, 0.18 + mFw.x, mFr.x) * smoothstep(0.94 + mFw.x, 0.84 - mFw.x, mFr.x);
+          float mFloorBand = smoothstep(0.14 - mFw.y, 0.24 + mFw.y, mFr.y) * (1.0 - smoothstep(0.80 - mFw.y, 0.92 + mFw.y, mFr.y));
+          float mColBay = smoothstep(0.08 - mFw.x, 0.18 + mFw.x, mFr.x) * (1.0 - smoothstep(0.84 - mFw.x, 0.94 + mFw.x, mFr.x));
           float nyqX = smoothstep(0.28, 0.72, mFw.x);
           float nyqY = smoothstep(0.28, 0.72, mFw.y);
           float nyqAll = max(nyqX, nyqY);
@@ -638,13 +638,13 @@ function buildingMat() {
           float ndvG = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
           float fresG = 0.08 + 0.92 * pow(1.0 - ndvG, 3.6);
           float _specZoomK = (1.0 - smoothstep(0.10, 0.30, fwU * 0.45)) * smoothstep(0.40, 1.15, uZoom);
-          float roofSpec = (isRoof > 1.5 ? 0.16 : isZincR > 0.5 ? 0.30 : 0.0) * fresG * (0.35 + 0.65 * _specZoomK) * (1.0 - uCel * 0.75);
+          float roofSpec = (isZincR > 0.5 ? 0.28 : isRoof > 1.5 ? 0.15 : 0.0) * fresG * (0.35 + 0.65 * _specZoomK) * (1.0 - uCel * 0.75);
           float _winBoost = 0.0;
           if (winMask > 0.005) {
             float _aoReflG = mix(0.48 + 0.52 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 58.0, vWPos.y));
-            _winBoost = winMask * (1.0 - frameMask) * (0.30 + 0.58 * glass) * (0.40 + 0.75 * fresG) * (0.55 + 0.45 * _specZoomK) * _aoReflG * mix(1.0, 0.65, 1.0 - smoothstep(0.40, 1.15, uZoom));
+            _winBoost = winMask * (1.0 - frameMask) * (0.24 + 0.44 * glass) * (0.40 + 0.68 * fresG) * (0.55 + 0.45 * _specZoomK) * _aoReflG * mix(1.0, 0.65, 1.0 - smoothstep(0.40, 1.15, uZoom));
           }
-          radiance *= clamp(1.0 + (_winBoost + roofSpec) * _bSkyOcc, 1.0, 1.78);
+          radiance *= clamp(1.0 + (_winBoost + roofSpec) * _bSkyOcc, 1.0, 1.48);
         }
         if (_wBld > 0.005) radiance *= mix(1.0, 0.62, _wBld * (1.0 - winMask) * (1.0 - _bSkyOcc));
       }
@@ -671,28 +671,30 @@ function buildingMat() {
         float _spRExp0 = isZincR > 0.5 ? 48.0 : 30.0;
         float _spRExp = _spRExp0 / (1.0 + _spRExp0 * _specVar * 3.0);
         float _spRGain = (_spRExp + 2.0) / (_spRExp0 + 2.0);
-        float _spR = (pow(_ndH, _spRExp) * _spRGain * (isRoof > 1.5 ? 0.22 : isZincR > 0.5 ? 0.42 : 0.0)) * (isZincR > 0.5 ? (0.25 + 0.75 * ribAA) : 1.0) * (0.28 + 0.72 * _spZ);
+        float _spR = (pow(_ndH, _spRExp) * _spRGain * (isZincR > 0.5 ? 0.38 : isRoof > 1.5 ? 0.20 : 0.0)) * (isZincR > 0.5 ? (0.25 + 0.75 * ribAA) : 1.0) * (0.28 + 0.72 * _spZ);
         vec3 _glintC = mix(uSunCol * (1.15 + _lowSunB * 0.34), uSunCol * 1.08 + uSkyHorCol * 0.12, uMoonK);
-        vec3 _spAddB = _glintC * (_spG * (0.55 + 0.68 * glass) + _spR) * _litB * (1.0 - uCel * 0.65);
-        reflectedLight.directSpecular += _spAddB / (vec3(1.0) + _spAddB * 0.42);
         float _fresRim = pow(1.0 - clamp(dot(_N, _V), 0.0, 1.0), 2.5);
         float _hTop = smoothstep(0.30, 1.0, clamp(vUvW.y / max(vInfo.w, 3.0), 0.0, 1.0));
         float _sunSide = smoothstep(0.04, 0.52, dot(_N, _Lv));
-        /* Fresnel glint kaca & kilau spekular tipis fasad menghadap matahari (Kaplanyan varDamp -> nol sparkle/shimmer saat zoom out!) */
         float _varDamp = 1.0 / (1.0 + _specVar * 8.0);
-        float _glassSun = winMask * (1.0 - frameMask) * _sunSide * _litB * (0.36 + 0.58 * glass) * (0.44 + 0.76 * _fresRim) * (1.0 + _lowSunB * 0.95) * (0.54 + 0.46 * _spZ) * (1.0 - uCel * 0.70) * _varDamp;
-        float _rimK = _fresRim * _sunSide * _litB * (isRoof > 0.5 ? 0.18 : (0.18 + 0.26 * _hTop)) * (1.0 + _lowSunB * 0.65) * (0.54 + 0.46 * _spZ) * (1.0 - uCel * 0.80) * (1.0 - _wBld * 0.4) * _varDamp;
-        /* Kilau spekular arsitektural halus pada fasad beton/plester/batu/ACP menghadap matahari (terjaga dari atap & bebas blowout bloom) */
-        float _wallSheen = pow(_ndH, 9.0) * (0.06 + 0.10 * _fresRim) * (1.0 + _lowSunB * 0.45) * (1.0 - winMask) * (1.0 - step(0.5, isRoof)) * _sunSide * _litB * (0.58 + 0.42 * _spZ) * (1.0 - uMoonK * 0.65) * (1.0 - uCel) * _varDamp;
-        reflectedLight.directSpecular += _glintC * (_rimK * 0.48 + _glassSun * 0.68 + _wallSheen);
-        /* Hapus suntikan directDiffuse ganda siang hari (sumber bleaching matahari!); sisakan sentuhan raking tipis khusus golden hour! */
-        reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * _sunSide * _litB * (1.0 - winMask * 0.65) * (0.05 * _lowSunB) * (1.0 - uCel); }
+        /* Material-aware smoothness mask: glossy marble/ACP/glass catches refined highlights; matte brick/plaster stays softly diffused! */
+        float _matSmooth = clamp(1.0 - roughnessFactor, 0.05, 0.95);
+        float _glassSun = winMask * (1.0 - frameMask) * _sunSide * _litB * (0.28 + 0.52 * glass) * (0.35 + 0.65 * _fresRim) * pow(_ndH, 4.0) * (1.0 + _lowSunB * 0.95) * (0.54 + 0.46 * _spZ) * (1.0 - uCel * 0.70) * _varDamp;
+        float _rimK = _fresRim * _sunSide * _litB * _matSmooth * (isRoof > 0.5 ? 0.14 : (0.16 + 0.24 * _hTop)) * (1.0 + _lowSunB * 0.65) * (0.54 + 0.46 * _spZ) * (1.0 - uCel * 0.80) * (1.0 - _wBld * 0.4) * _varDamp;
+        float _wallSheen = pow(_ndH, mix(7.0, 22.0, _matSmooth)) * (0.04 + 0.12 * _matSmooth) * (1.0 + _lowSunB * 0.48) * (1.0 - winMask) * (1.0 - step(0.5, isRoof)) * _sunSide * _litB * (0.58 + 0.42 * _spZ) * (1.0 - uMoonK * 0.65) * (1.0 - uCel) * _varDamp;
+        vec3 _spAddB = _glintC * (_spG * (0.50 + 0.62 * glass) + _spR + _rimK * 0.42 + _glassSun * 0.62 + _wallSheen) * _litB * (1.0 - uCel * 0.65);
+        reflectedLight.directSpecular += _spAddB / (vec3(1.0) + _spAddB * 0.45);
+        /* Directional architectural raking light on sunlit vertical facades (strictly shadow-gated by _litB & _sunSide -> luminous dimensional relief without bleaching!) */
+        float _wallVert = 1.0 - step(0.5, isRoof);
+        float _rakingK = _sunSide * _litB * _wallVert * (1.0 - winMask * 0.62) * (0.045 + 0.115 * _lowSunB) * (1.0 - uCel);
+        reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * _rakingK; }
       reflectedLight.directSpecular *= mix(1.0, 0.32, _wBld * (1.0 - winMask)) * mix(1.0, 0.65, uNight * (1.0 - winMask));`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      /* Hukum Fresnel Transmisi: sudut tegak tembus melihat interior ruangan, sudut miring didominasi cermin langit! */
+      /* Hukum Fresnel Transmisi + Shadow-Gated Daytime Interior (shaded windows never emit flat unshadowed daytime glow!) */
       float _ndvInt = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
       float _cityDarkB = max(uNight, uStormDark * 0.90);
-      float _transInt = mix(0.45 + 0.55 * _ndvInt, 1.0, _cityDarkB);
+      float _dayShGate = mix(0.42, 1.0, clamp(_stylSh * _sunTrans, 0.0, 1.0));
+      float _transInt = mix((0.45 + 0.55 * _ndvInt) * _dayShGate, 1.0, _cityDarkB);
       totalEmissiveRadiance += interior * winMask * (1.0 - 0.18 * glass * (1.0 - _cityDarkB)) * _transInt;
       /* LAMPU DEKORATIF ARSITEKTURAL SE-KOTA MALAM & BADAI GELAP (dilewati 100% di siang cerah!) */
       if (isRoof < 0.5 && (_cityDarkB > 0.005 || uHour > 17.0 || uHour < 6.2)) {

@@ -15,17 +15,7 @@ import {
   solveCuldesacIslandPlacement,
 } from './road-prop-solver.js';
 import { emitResidentialAmenities } from './residential-amenities.js';
-
-function _createSignalUpdater(SIGPOLE, sigMesh, sigState) {
-  const _sigC = new THREE.Color();
-  return function updateSignals() {
-    for (let k = 0; k < SIGPOLE.length; k++) {
-      const p = SIGPOLE[k], st = p.s ? sigState(p.s.sig, p.grp ?? (k % 2)) : 'y';
-      sigMesh.setColorAt(k, _sigC.setRGB(st === 'g' ? 0.1 : 1, st === 'g' ? 1 : st === 'y' ? 0.6 : 0.05, st === 'g' ? 0.35 : 0.02));
-    }
-    if (sigMesh.instanceColor) sigMesh.instanceColor.needsUpdate = true;
-  };
-}
+import { buildUnifiedApillSystem } from './apill-system.js';
 
 function _buildStaticBandMesh(unitList, mat, streetDepthMat, CELL_S, C, uIdxArr, qBuf, count, nV, nI, bm, cx, cz) {
   const pos = new Float32Array(nV * 3);
@@ -424,18 +414,9 @@ const inBld = (x, z, pad = 0.8) => {
 };
 /* Stage-1 west/south modules never query these grids, so they can go at hydration (inBld/roadNear then answer false). */
 (ctx._bootCleanupsEarly || ctx._bootCleanups)?.push(() => { RSH_ARR = null; RAIL_ARR = null; OCC_ARR = null; });
-/* kepala lampu lalu lintas (diposisikan SETELAH roadNear -> geser otomatis keluar dari aspal ke sudut trotoar terdekat & bebas Bundaran Kolong Simpang Susun Tomang!) */
-const sigMesh = new THREE.InstancedMesh(mergeGeometries([new THREE.CylinderGeometry(0.1, 0.1, 5.4, 5).translate(0, 2.7, 0), new THREE.BoxGeometry(0.5, 1.2, 0.5).translate(0, 5.6, 0)].map(g => { g.deleteAttribute('uv'); return (g.index ? g.toNonIndexed() : g); })),
-  patch(new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.5 }), 'sig', sh => {
-    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nvarying float vSigY; varying float vSigNy;');
-    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvSigY = position.y; vSigNy = abs(objectNormal.y);');
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vSigY; varying float vSigNy;');
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-    #ifdef USE_INSTANCING_COLOR
-    /* Emit only on side lens faces of signal head (terrain-invariant local Y, never glowing top/bottom black hood!) */
-    totalEmissiveRadiance += step(5.05, vSigY) * (1.0 - smoothstep(0.45, 0.75, vSigNy)) * vColor * (0.95 + 1.85 * uNight);
-    #endif`); }), Math.max(1, SIGP.length));
-const SIGPOLE = [];
+/* Unified Authoritative Indonesian 3D APILL System (Permenhub PM 49/2014):
+   Tiang Siku cantilever + Tiang Lurus + Pedestrian 2-aspect Pelican heads + ATCS cabinets,
+   100% synced 1:1 with UnifiedJunctionController (zero decorative fake lights, zero asphalt/crosswalk overlap!). */
 const _sigXwSegs = [];
 for (const a of (DX.xw?.d || [])) {
   const p = pts2(a);
@@ -452,44 +433,18 @@ const _nearSigXw = (x, z, pad = 2.8) => {
   }
   return false;
 };
-for (const [x0, z0] of SIGP) {
-  /* Bebaskan total bundaran & Pulau Rambu Tol Kolong Simpang Susun Tomang (-3485, -456) radius 52 m dari tiang lampu merah nyasar di jalan! */
-  if (Math.hypot(x0 + 3485, z0 + 456) < 52) continue;
-  let px = x0, pz = z0, ok = !roadNear(px, pz, -1, -0.15) && !_nearSigXw(px, pz, 2.8);
-  if (!ok) {
-    /* Node OSM traffic_signals selalu di tengah aspal / zebra cross -> dorong keluar ke sudut trotoar terdekat yang 100% aman dari lajur & crosswalk! */
-    outerSig: for (const rad of [4.8, 7.2, 9.8, 12.6]) {
-      for (let k = 0; k < 8; k++) {
-        const a = k * Math.PI * 0.25 + 0.39, cx = x0 + Math.cos(a) * rad, cz = z0 + Math.sin(a) * rad;
-        if (Math.hypot(cx + 3485, cz + 456) < 52) continue;
-        if (!roadNear(cx, cz, -1, 0.25) && !_nearSigXw(cx, cz, 2.8)) {
-          const ed2 = window.__elevDeckAt?.(cx, cz, 3.0);
-          if (!(ed2 && ed2.deckY < 7.2)) { px = cx; pz = cz; ok = true; break outerSig; }
-        }
-      }
-    }
-  } else {
-    const ed = window.__elevDeckAt?.(px, pz, 3.0);
-    if (ed && ed.deckY < 7.2) ok = false;
-  }
-  if (!ok) continue;
-  let best = null, bd = 1e9, bestGrp = 0;
-  for (const s of SIGNALS) { const d = Math.hypot(s.x - px, s.z - pz); if (d < bd) { bd = d; best = s; } }
-  if (best && bd < 42 && best.sig && best.sig.n && best.sig.n.inn) {
-    let ed = 1e9;
-    for (const e of best.sig.n.inn) {
-      if (!e.light) continue;
-      const pEnd = e.pl.p[e.pl.p.length - 1];
-      const de = Math.hypot(pEnd[0] - px, pEnd[1] - pz);
-      if (de < ed) { ed = de; bestGrp = e.light.grp; }
-    }
-  }
-  SIGPOLE.push({ x: px, z: pz, s: bd < 42 ? best : null, grp: bestGrp });
-}
-sigMesh.count = 0;
-{ const M = new THREE.Matrix4(); SIGPOLE.forEach((p, k) => { M.makeTranslation(p.x, 0.3, p.z); sigMesh.setMatrixAt(k, M); sigMesh.setColorAt(k, new THREE.Color(1, 0, 0)); }); sigMesh.count = SIGPOLE.length; }
-sigMesh.castShadow = sigMesh.receiveShadow = true; sigMesh.matrixAutoUpdate = false; sigMesh.updateMatrix(); sigMesh.computeBoundingSphere(); scene.add(sigMesh);
-const updateSignals = _createSignalUpdater(SIGPOLE, sigMesh, sigState);
+const apillSystem = buildUnifiedApillSystem({
+  ctx,
+  scene,
+  patch,
+  rep,
+  junctionController: ctx.junctionController,
+  roadNear,
+  nearSigXw: _nearSigXw,
+  groundAt: 0.26,
+});
+const updateSignals = apillSystem.updateSignals;
+if (typeof window !== 'undefined') window.__apillAudit = () => apillSystem.getAudit();
 
 /* ---------- kerb + EKSPOR TROTOAR BERSIH ASPAL & GEDUNG (WORLD_ANCHORS.sidewalks) ---------- */
 loaderSet('Kerb & halte…', 0.74); await tick0();
@@ -1238,6 +1193,15 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         if (land) {
           const res = buildFlight(landStart[0], landStart[1], yTop, land[0], land[1], 0.2, sW);
           if (res) add('box', land[0] + res[1] * 0.75, 0.2, land[1] + res[2] * 0.75, res[0], 1.7, 0.14, sW + 0.7, [0.7, 0.69, 0.66]);
+          if (ctx.WORLD_ANCHORS) {
+            ctx.WORLD_ANCHORS.jpoStairs = ctx.WORLD_ANCHORS.jpoStairs || [];
+            ctx.WORLD_ANCHORS.jpoStairs.push({
+              gx: land[0], gy: 0.24, gz: land[1],
+              tx: x0, ty: yTop, tz: z0,
+              midX: landStart[0], midY: yTop, midZ: landStart[1],
+              name: r.n || 'JPO', jpoId: r.id || `jpo_${ri}`
+            });
+          }
           continue;
         }
 
@@ -1254,6 +1218,15 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
               add('cyl', mxL, 0.2, mzL, 0, 0.28, yMid - 0.3, 0.28, STL);
               const res2 = buildFlight(mxL, mzL, yMid, fxL, fzL, 0.2, Math.min(sW, 2.0));
               if (res2) add('box', fxL + res2[1] * 0.65, 0.2, fzL + res2[2] * 0.65, res2[0], 1.5, 0.14, 2.4, [0.7, 0.69, 0.66]);
+              if (ctx.WORLD_ANCHORS) {
+                ctx.WORLD_ANCHORS.jpoStairs = ctx.WORLD_ANCHORS.jpoStairs || [];
+                ctx.WORLD_ANCHORS.jpoStairs.push({
+                  gx: fxL, gy: 0.24, gz: fzL,
+                  midX: mxL, midY: yMid, midZ: mzL,
+                  tx: x0, ty: yTop, tz: z0,
+                  name: r.n || 'JPO', jpoId: r.id || `jpo_${ri}`
+                });
+              }
               swOk = true;
               break;
             }
@@ -2580,7 +2553,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       #ifdef USE_INSTANCING
       vec2 _sXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
       if (instanceMatrix[3].y < 1.5) {
-        _srf *= smoothstep(uCullR * 1.04, uCullR * 0.78, length(_sXZ - uCamXZ));
+        _srf *= (1.0 - smoothstep(uCullR * 0.78, uCullR * 1.04, length(_sXZ - uCamXZ)));
       }
       if (aStrMinZ > 0.05) {
         _srf *= smoothstep(aStrMinZ * 0.88, aStrMinZ * 1.48, uPpm);
@@ -2590,7 +2563,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       #else
       vec4 _sa = aStrAnchor * vec4(0.25, 0.05, 0.25, 0.01);
       if (_sa.y < 1.5) {
-        _srf *= smoothstep(uCullR * 1.04, uCullR * 0.78, length(_sa.xz - uCamXZ));
+        _srf *= (1.0 - smoothstep(uCullR * 0.78, uCullR * 1.04, length(_sa.xz - uCamXZ)));
       }
       if (_sa.w > 0.05) {
         _srf *= smoothstep(_sa.w * 0.88, _sa.w * 1.48, uPpm);
@@ -2627,7 +2600,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       vec2 _bXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
       float _brf = 1.0;
       if (instanceMatrix[3].y < 1.5) {
-        _brf *= smoothstep(uCullR * 1.04, uCullR * 0.78, length(_bXZ - uCamXZ));
+        _brf *= (1.0 - smoothstep(uCullR * 0.78, uCullR * 1.04, length(_bXZ - uCamXZ)));
       }
       if (aStrMinZ > 0.05) {
         _brf *= smoothstep(aStrMinZ * 0.88, aStrMinZ * 1.48, uPpm);
@@ -2770,7 +2743,11 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         }
         continue;
       }
-      if (isPklUnit && PKL_SPOTS_LOC.length < 720) PKL_SPOTS_LOC.push([q[0], q[1], q[2], u === 'pklTent' ? 1 : u === 'warung' ? 2 : 0, q[3]]);
+      if (isPklUnit && PKL_SPOTS_LOC.length < 720) {
+        const spot = [q[0], q[1], q[2], u === 'pklTent' ? 1 : u === 'warung' ? 2 : 0, q[3]];
+        PKL_SPOTS_LOC.push(spot);
+        if (ctx.WORLD_ANCHORS?.pklSpots) ctx.WORLD_ANCHORS.pklSpots.push(spot);
+      }
       if (seatsOut) {
         if (u === 'bench') { addLocalSeat(q, -0.48, 0.08, -Math.PI / 2, 'bench'); addLocalSeat(q, 0.48, 0.08, -Math.PI / 2, 'bench'); }
         else if (u === 'pklTent') { addLocalSeat(q, -1.1, 0.74, Math.PI / 2, 'pkl'); addLocalSeat(q, -0.2, 0.74, Math.PI / 2, 'pkl'); addLocalSeat(q, -0.62, -0.68, -Math.PI / 2, 'pkl'); }

@@ -57,5 +57,54 @@ test('Simpang Harmoni keeps junction/Tugu prow clear of trees, populates Juanda 
   assert.match(tc, /HARMONI PLAZA/, 'Harmoni Plaza must include architectural signage');
   assert.match(tc, /HALUAN TUGU HARMONI/, 'Tugu Harmoni rounded golden-yellow balustrade prow must be built');
   assert.match(tc, /Putar Balik Di U-Turn Juanda/, 'Jl. Contra Flow overhead truss RPPJ gantry must be built');
+  assert.match(tc, /JL\. HAYAM WURUK/, 'Harmoni gantry must display real Jl. Hayam Wuruk street label');
+  assert.match(tc, /JL\. IR\. H\. JUANDA/, 'Harmoni gantry must display real Jl. Ir. H. Juanda label');
   assert.match(tc, /NITOUR INDO/, 'SW corner Nitour Indo building must be detailed');
+});
+
+test('Harmoni & Depan Taman Anggrek RPPJ gantries clear 100% of live OSM carriageways (>= 1.0 m) with real street labels', async () => {
+  const zlib = await import('node:zlib');
+  const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../public/data/jakpus.json.gz', import.meta.url))).toString());
+  const Qd = raw.find(f => f.k === 'meta')?.q || 0.5;
+  const roads = raw.filter(f => f.k === 'r' && f.p && f.p.length >= 4 && !/^(footway|path|cycleway|steps|pedestrian)$/.test(f.c || ''));
+  for (const r of roads) {
+    if (r.id === 'w1369734225') r.w = 9.2;
+    else if (r.id === 'w711236785' || r.id === 'w711236784' || r.id === 'w1497160580') r.w = 9.8;
+  }
+  const minRoadClr = (px, pz) => {
+    let best = 1e9, hit = null;
+    for (const r of roads) {
+      const hw = (r.w || 6) * 0.5;
+      for (let i = 0; i < r.p.length - 2; i += 2) {
+        const ax = r.p[i] * Qd, az = r.p[i + 1] * Qd, bx = r.p[i + 2] * Qd, bz = r.p[i + 3] * Qd;
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+        const d = Math.hypot(px - (ax + dx * t), pz - (az + dz * t)) - hw;
+        if (d < best) { best = d; hit = r.id; }
+      }
+    }
+    return { clr: best, hit };
+  };
+  const checkGantry = (label, cx, cz, ang, halfSpan) => {
+    for (const sd of [-1, 1]) {
+      const px = cx + Math.cos(ang) * sd * halfSpan;
+      const pz = cz + Math.sin(ang) * sd * halfSpan;
+      const { clr, hit } = minRoadClr(px, pz);
+      assert.ok(clr >= 1.0, `${label} leg (${sd < 0 ? 'W' : 'E'} at ${px.toFixed(1)},${pz.toFixed(1)}) intrudes/too close to ${hit}: clr=${clr.toFixed(2)}m`);
+    }
+  };
+  // Harmoni gantry parsed directly from source so coordinates stay locked
+  const tc = read('src/world/landmarks/tomang-cideng.js');
+  const mH = tc.match(/const fGanH = frame\(([-\d.]+),\s*([-\d.]+),\s*([-\d.]+)\);\s*const halfG = ([\d.]+);/);
+  assert.ok(mH, 'Harmoni gantry frame & halfG must exist in tomang-cideng.js');
+  checkGantry('Harmoni RPPJ', +mH[1], +mH[2], +mH[3], +mH[4]);
+
+  // Depan Taman Anggrek gantry parsed directly from source + real street labels (zero blank green placeholder!)
+  const ta = read('src/world/landmarks/taman-anggrek-trisakti.js');
+  const mT = ta.match(/const fGan = frame\(([-\d.]+),\s*([-\d.]+),\s*([-\d.]+)\);\s*const halfMtaG = ([\d.]+);/);
+  assert.ok(mT, 'Taman Anggrek gantry frame & halfMtaG must exist in taman-anggrek-trisakti.js');
+  checkGantry('Taman Anggrek RPPJ', +mT[1], +mT[2], +mT[3], +mT[4]);
+  assert.match(ta, /JL\. TANJUNG DUREN TIMUR II/, 'Taman Anggrek gantry must display real Jl. Tanjung Duren Timur II label');
+  assert.match(ta, /JL\. LETJEN S\. PARMAN/, 'Taman Anggrek gantry must display real Jl. Letjen S. Parman destination');
+  assert.match(ta, /JL\. ARJUNA UTARA/, 'Taman Anggrek gantry must display real Jl. Arjuna Utara destination');
 });

@@ -868,7 +868,7 @@ export function createCelWorldGeo({
             vec3 ctr = vec3(aSrc.x + w.x * ph * 2.4 + sin(ph * 6.28 + aSrc.w * 10.0) * 0.55, aSrc.y + ph * 6.8, aSrc.z + w.y * ph * 2.4);
             transformed = ctr + transformed * sz;`);
           sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
-            float _fInk = smoothstep(0.42, 0.18, abs(dot(normalize(vNormal), normalize(vViewPosition))));
+            float _fInk = (1.0 - smoothstep(0.18, 0.42, abs(dot(normalize(vNormal), normalize(vViewPosition)))));
             outgoingLight = mix(outgoingLight, vec3(0.11, 0.12, 0.22), _fInk * 0.72);
           }
           #include <opaque_fragment>`);
@@ -893,7 +893,7 @@ export function createCelWorldGeo({
           float sz = (0.35 + 0.55 * sin((t / T) * 3.14159)) * step(0.0, p.y - uC.y);
           transformed = p + transformed * sz;`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
-          float _fInk = smoothstep(0.45, 0.20, abs(dot(normalize(vNormal), normalize(vViewPosition))));
+          float _fInk = (1.0 - smoothstep(0.20, 0.45, abs(dot(normalize(vNormal), normalize(vViewPosition)))));
           outgoingLight = mix(outgoingLight, vec3(0.08, 0.22, 0.42), _fInk * 0.65);
         }
         #include <opaque_fragment>`);

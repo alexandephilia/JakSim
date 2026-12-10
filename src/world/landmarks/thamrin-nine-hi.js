@@ -91,7 +91,7 @@ export function initThamrinNineHI(ctx) {
         float _cyc = fract(_t * 0.12);
         vec2 _uv = vec2((vWPos.x + vWPos.z) * 0.055, clamp((vWPos.y - 4.0) / 13.5, 0.0, 1.0));
         float _band = smoothstep(0.42, 0.58, 0.5 + 0.5 * sin(_uv.x * 3.8 + _t * 1.4 - _uv.y * 2.2));
-        float _goldRibbon = smoothstep(0.08, 0.0, abs(_uv.y - (0.28 + 0.08 * sin(_uv.x * 2.2 + _t))));
+        float _goldRibbon = (1.0 - smoothstep(0.0, 0.08, abs(_uv.y - (0.28 + 0.08 * sin(_uv.x * 2.2 + _t)))));
         vec3 _deepSky = mix(vec3(0.05, 0.24, 0.62), vec3(0.08, 0.48, 0.84), _uv.y);
         vec3 _accent  = mix(vec3(0.06, 0.62, 0.88), vec3(0.92, 0.72, 0.26), smoothstep(0.45, 0.85, _cyc));
         vec3 _col = mix(_deepSky, _accent, _band * 0.55);

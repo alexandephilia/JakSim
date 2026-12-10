@@ -102,7 +102,7 @@ export function createSiteSurfaceMaterial(ctx, trimData = null) {
         #else
         vec2 _sXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
         #endif
-        _sf *= smoothstep(uCullR * 1.02, uCullR * 0.74, length(_sXZ - uCamXZ));
+        _sf *= (1.0 - smoothstep(uCullR * 0.74, uCullR * 1.02, length(_sXZ - uCamXZ)));
         bool _siteCulled = (_sf < 0.04);`
       );
       sh.vertexShader = rep(

@@ -628,11 +628,11 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
         LMK.put(scootMats[(mi + (mxOff < -3226 ? 2 : 0)) % scootMats.length], box(fm, 0.10, 0, 0.64, 1.05, 0.40, 0.56), fid);
       }
     }
-    // Corner 3-aspect traffic signal pole at SW sidewalk apex (`-3226.4, 4973.8`, `step_45_shot_2.png`!)
-    LMK.put(matSenDark,   cyl(-3226.4, 4973.8, PLINTH_EMBED_Y, 4.35, 0.10, 0.08, 6), fid);
-    LMK.put(matSenDark,   box(frame(-3226.4, 4973.8, 0), 0, 0, 3.15, 0.36, 1.05, 0.36), fid);
-    LMK.put(matFmGreen,   new THREE.SphereGeometry(0.11, 6, 5).translate(-3226.62, 3.38, 4973.8), fid);
-    LMK.put(matBillRed,   new THREE.SphereGeometry(0.11, 6, 5).translate(-3226.62, 3.92, 4973.8), fid);
+    // Corner 3-aspect traffic signal pole at SW sidewalk apex (`-3226.4, 4973.8`) — synced to authoritative APILL controller!
+    if (!ctx.apillRegistry || !ctx.apillRegistry.attachLandmarkApill(-3226.4, 4973.8, -Math.PI * 0.5, { armLen: 0 })) {
+      LMK.put(matSenDark, cyl(-3226.4, 4973.8, PLINTH_EMBED_Y, 4.35, 0.10, 0.08, 6), fid);
+      LMK.put(matSenDark, box(frame(-3226.4, 4973.8, 0), 0, 0, 3.15, 0.36, 1.05, 0.36), fid);
+    }
     void ring;
   });
 

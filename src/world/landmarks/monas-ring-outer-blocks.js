@@ -1139,16 +1139,15 @@ export function initMonasRingOuterBlocks(ctx) {
         signposts, fire hydrants, PLN utility boxes, bollards & roundabout coping!
      ============================================================================ */
   const putSignalGantry = (wx, wz, yaw, armLen = 5.4) => {
+    /* Sync directly with authoritative GPU-instanced APILL system (zero static permanently-lit decorative signals!) */
+    if (ctx.apillRegistry && ctx.apillRegistry.attachLandmarkApill(wx, wz, yaw, { armLen })) {
+      return;
+    }
     const fg = frame(wx, wz, yaw);
     LMK.put(matRoofDk, cyl(wx, wz, -0.14, 0.65, 0.26, 0.20, 6), -1);
     LMK.put(matAlu,    cyl(wx, wz, 0.50, 5.85, 0.13, 0.10, 6), -1);
     LMK.put(matAlu,    box(fg, armLen * 0.5, 0, 6.05, armLen, 0.14, 0.14), -1);
-    /* Signal head box + Red / Amber / Green lenses */
     LMK.put(matIron,   box(fg, armLen * 0.82, 0, 5.45, 0.44, 1.18, 0.34), -1);
-    LMK.put(matRed,    box(fg, armLen * 0.82, 0.18, 6.26, 0.22, 0.22, 0.06), -1);
-    LMK.put(matYellow, box(fg, armLen * 0.82, 0.18, 5.96, 0.22, 0.22, 0.06), -1);
-    LMK.put(matGreen,  box(fg, armLen * 0.82, 0.18, 5.66, 0.22, 0.22, 0.06), -1);
-    /* Green Jakarta civic street-name sign plate mounted cleanly on gantry arm */
     LMK.put(matGreen,  box(fg, armLen * 0.42, 0.12, 5.75, 2.15, 0.52, 0.08), -1);
     LMK.put(matWhite,  box(fg, armLen * 0.42, 0.17, 5.75, 1.92, 0.14, 0.04), -1);
   };

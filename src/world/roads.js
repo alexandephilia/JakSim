@@ -1729,11 +1729,13 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       for (const zs of zEnds) {
         const [zx, zz, ztx, ztz] = pl.at(zs);
         const nx = ztz, nz = -ztx, halfSpan = r.w * 0.5 + 1.15;
+        const p0 = [zx + nx * halfSpan, zz + nz * halfSpan];
+        const p1 = [zx - nx * halfSpan, zz - nz * halfSpan];
         ctx.WORLD_ANCHORS._procXw = ctx.WORLD_ANCHORS._procXw || [];
         ctx.WORLD_ANCHORS._procXw.push({
           kind: 'proc', rdId: r.id, s: zs,
-          p0: [zx + nx * halfSpan, zz + nz * halfSpan],
-          p1: [zx - nx * halfSpan, zz - nz * halfSpan],
+          pl: new PL([p0, p1]),
+          p0, p1,
           mid: [zx, zz], L: halfSpan * 2, w: 4.0, y: 0.24, activePeds: 0
         });
       }
