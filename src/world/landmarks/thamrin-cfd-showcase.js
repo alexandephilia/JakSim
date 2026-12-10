@@ -66,11 +66,13 @@ export const THAMRIN_CFD_SHOWCASE_CURATION = {
   w303431173: { n: 'Clay Hotel Jakarta', h: 25, st: 3, t: 'hotel', own: true, note: 'Clay Hotel Jakarta (Jl. Blora / Dukuh Atas): hotel butik modern putih-terakota.' },
 };
 
-export function initThamrinCfdShowcase(ctx) {
+export function initThamrinCfdShowcase(ctx, addFacade = ctx.addDet) {
+  // This podium populates ROOF_PARK_CARS for the site's synchronous parking pass.
+  const addDet = (id, build) => id === 'w121706055' ? ctx.addDet(id, build) : addFacade(id, build);
   const { frame } = ctx.LK;
   const {
     BID, FT, LMK, OCC, REC, ROADS, SLAB_CLIP, addFeat,
-    addDet, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext,
+    archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext,
     goldM, hoverable, inRing, lbGlow, matAndesite, matDarkCharc, matLeafD, matLeafL,
     matWhiteClean, obbOf, orient, patch, pts2, rep, scene, spireM, stoneLM,
     w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, woodLM,

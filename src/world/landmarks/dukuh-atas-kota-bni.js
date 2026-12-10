@@ -26,7 +26,7 @@ import {
   DUKUH_ATAS_ENV_PLAN,
   DUKUH_ATAS_NO_TREE_RECTS,
 } from './dukuh-atas-kota-bni-plan.js';
-import { KOTA_BNI_EXTRA_CURATION, KOTA_BNI_NO_TREE_RECTS } from './kota-bni-plan.js';
+import { KOTA_BNI_SITE_PLAN, KOTA_BNI_EXTRA_CURATION, KOTA_BNI_NO_TREE_RECTS } from './kota-bni-plan.js';
 import {
   buildWisma46Tower,
   buildGrhaBniTower,
@@ -42,9 +42,30 @@ const UP = new THREE.Vector3(0, 1, 0);
  * Holistic Dukuh Atas TOD, Waduk Setiabudi & Kota BNI / Sudirman North Architectural Rebuild.
  * Zero new literal patch() shader keys, 100% deterministic, grounded to PLINTH_EMBED_Y (-0.15 m).
  */
-export function initDukuhAtasKotaBni(ctx) {
+export function prepareDukuhAtas(ctx) {
+  /* Register raw OSM building:part IDs into LMSKIP so bespoke towers never double-extrude ghost shells */
+  if (ctx.LMSKIP) {
+    for (const pid of DUKUH_ATAS_SKIP_PART_IDS) ctx.LMSKIP.add(pid);
+  }
+
+  /* Clear procedural Stage-0 trees & street props from JPM, plazas, solar array, construction site, Kota BNI superblock & Sudirman Koridor 1 median */
+  ctx.CUSTOM_NO_TREE_RECTS = ctx.CUSTOM_NO_TREE_RECTS || [];
+  for (const [x0, x1, z0, z1] of [...DUKUH_ATAS_NO_TREE_RECTS, ...KOTA_BNI_NO_TREE_RECTS]) {
+    ctx.CUSTOM_NO_TREE_RECTS.push([x0, x1, z0, z1]);
+    registerParcelExclusion(ctx, (x0 + x1) * 0.5, (z0 + z1) * 0.5, (x1 - x0) * 0.5, (z1 - z0) * 0.5, 0, 'dukuh_atas_site');
+  }
+
+  const areaIds = new Set(['w28192081', ...KOTA_BNI_SITE_PLAN.parkingLotIds]);
+  return {
+    p: (ctx.REC.p || []).filter(rec => DUKUH_ATAS_SKIP_PART_IDS.includes(rec.id)),
+    a: (ctx.REC.a || []).filter(rec => areaIds.has(rec.id)),
+  };
+}
+
+export function initDukuhAtasKotaBni(ctx, siteRecords = prepareDukuhAtas(ctx)) {
+  const REC = { ...ctx.REC, ...siteRecords };
   const {
-    LMK, LK, REC, ROADS, addDet, addFeat, archGlassPBR, archSolidPBR,
+    LMK, LK, ROADS, addDet, addFeat, archGlassPBR, archSolidPBR,
     matLeafD, matLeafL, patch, rep, w1PO,
   } = ctx;
   const {
@@ -57,18 +78,6 @@ export function initDukuhAtasKotaBni(ctx) {
     const mFr = frame(sb.cx, sb.cz, sb.ang);
     buildLouveredMepYard(LMK, LK, mFr, { u: 0, v: 0, w: sb.pw, d: sb.pd, h, yRoof }, mats, fid);
   };
-
-  /* Register raw OSM building:part IDs into LMSKIP so bespoke towers never double-extrude ghost shells */
-  if (ctx.LMSKIP) {
-    for (const pid of DUKUH_ATAS_SKIP_PART_IDS) ctx.LMSKIP.add(pid);
-  }
-
-  /* Clear procedural Stage-0 trees & street props from JPM, plazas, solar array, construction site, Kota BNI superblock & Sudirman Koridor 1 median */
-  ctx.CUSTOM_NO_TREE_RECTS = ctx.CUSTOM_NO_TREE_RECTS || [];
-  for (const [x0, x1, z0, z1] of [...DUKUH_ATAS_NO_TREE_RECTS, ...KOTA_BNI_NO_TREE_RECTS]) {
-    ctx.CUSTOM_NO_TREE_RECTS.push([x0, x1, z0, z1]);
-    registerParcelExclusion(ctx, (x0 + x1) * 0.5, (z0 + z1) * 0.5, (x1 - x0) * 0.5, (z1 - z0) * 0.5, 0, 'dukuh_atas_site');
-  }
 
   const roadIdx = getRoadCorridorIntel(ctx);
 

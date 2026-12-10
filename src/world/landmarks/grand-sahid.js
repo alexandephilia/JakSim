@@ -18,7 +18,56 @@ export const GRAND_SAHID_CURATION = {
 const area2 = rg => { let a = 0; for (let i = 0; i < rg.length; i++) { const p = rg[i], q = rg[(i + 1) % rg.length]; a += p[0] * q[1] - q[0] * p[1]; } return a; };
 const ccw = rg => (area2(rg) < 0 ? rg.slice().reverse() : rg.slice());
 
-export function initGrandSahid(ctx) {
+export function prepareGrandSahid(ctx) {
+  /* ---- Planting and exclusions ---- */
+  const noTree = ctx.CUSTOM_NO_TREE_RECTS || (ctx.CUSTOM_NO_TREE_RECTS = []);
+  for (const r of SAHID_NO_TREE_RECTS) noTree.push([...r]);
+  for (const [x, z, sp, sc, yBase] of SAHID_TREES) ctx.state.EXTRA_TREES.push([x, z, sp, sc, 1.0, 3, yBase]);
+  registerParcelExclusion(ctx, -840, 2994, 26, 32, 0, 'gs_pool_court');
+  registerParcelExclusion(ctx, CANOPY.cx, CANOPY.cz, 12, 12, 0, 'gs_dropoff');
+  registerParcelExclusion(ctx, FRONTAGE.sign.cx, FRONTAGE.sign.cz, 5, 5, 0, 'gs_sign');
+  for (const id of [SAHID_IDS.slab, SAHID_IDS.ext, SAHID_IDS.ballroom]) ctx.LMSKIP?.add(id);
+  if (!ctx.getB('w506869238')) return;
+  const { frame, safeInset } = ctx.LK;
+  const C = COURT, yD = C.deckY;
+  const shrubs = window.__EXTRA_SHRUBS || (window.__EXTRA_SHRUBS = []);
+  if (safeInset(ccw(C.poly), 0.35)) {
+    for (const [ia, ib, inset] of [[1, 2, 1.0], [5, 6, 1.0]]) {
+      const A = C.poly[ia], B = C.poly[ib], L = Math.hypot(B[0] - A[0], B[1] - A[1]) - 3;
+      const ef = frame((A[0] + B[0]) / 2, (A[1] + B[1]) / 2, Math.atan2(B[1] - A[1], B[0] - A[0]));
+      const sd = inPoly(ef.P(0, 2), C.poly) ? 1 : -1, v = sd * (inset + 1.1);
+      for (let k = 0; k < Math.floor(L / 1.0); k++) {
+        const [sx2, sz2] = ef.P(-L / 2 + 0.5 + k * 1.0, v + (k % 2 ? 0.45 : -0.45)), alt = k % 5;
+        const col = alt === 2 ? [0.6, 0.14, 0.22] : alt === 4 ? [0.72, 0.62, 0.2] : [0.13, 0.38 + 0.04 * (k % 3), 0.15];
+        shrubs.push([sx2, yD + 0.5, sz2, k * 0.9, 0.9, alt === 2 ? 0.85 : 1.05, 0.85, ...col]);
+      }
+    }
+  }
+  {
+    const a = C.poly[C.poly.length - 1], b = C.poly[0], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const ef = frame((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(b[1] - a[1], b[0] - a[0])), stepW = C.steps.w;
+    const side = inPoly(ef.P(0, 1), C.poly) ? 1 : -1;
+    for (const s of [-1, 1]) {
+      const segL = (L - stepW) / 2 - 0.6, uc = s * (stepW / 2 + 0.3 + segL / 2);
+      for (let k = 0; k < Math.floor(segL / 0.9); k++) {
+        const [sx2, sz2] = ef.P(uc - segL / 2 + 0.45 + k * 0.9, side * 1.0), red = k % 3 === 1;
+        shrubs.push([sx2, yD + 0.55, sz2, k * 0.7, 0.85, red ? 0.7 : 0.9, 0.75, ...(red ? [0.55, 0.12, 0.18] : [0.16, 0.42, 0.17])]);
+      }
+    }
+  }
+  {
+    const F = FRONTAGE.planter, L = Math.hypot(F.b[0] - F.a[0], F.b[1] - F.a[1]);
+    const pf = frame((F.a[0] + F.b[0]) / 2, (F.a[1] + F.b[1]) / 2, Math.atan2(F.b[1] - F.a[1], F.b[0] - F.a[0]));
+    for (let k = 0; k < Math.floor(L / 0.8); k++) {
+      const [sx2, sz2] = pf.P(-L / 2 + 0.4 + k * 0.8, 0), alt = k % 4;
+      const col = alt === 1 ? [0.56, 0.13, 0.2] : alt === 3 ? [0.62, 0.55, 0.18] : [0.15, 0.4, 0.16];
+      shrubs.push([sx2, F.h + 0.05, sz2, k * 1.1, 0.8, alt === 1 ? 0.95 : 0.7, 0.75, ...col]);
+    }
+  }
+}
+
+export function initGrandSahid(ctx, prepared = false) {
+  if (!prepared) prepareGrandSahid(ctx);
   const { LMK, LK, addDet, archSolidPBR, archGlassPBR, patch, rep, matLeafD, matLeafL, w1PO } = ctx;
   const { frame, box, cyl, ext, hip, safeInset, offR } = LK;
 
@@ -63,15 +112,13 @@ export function initGrandSahid(ctx) {
   const plateBasis = (u, v) => new THREE.Matrix4().makeBasis(new THREE.Vector3(u[0], 0, u[1]), new THREE.Vector3(-v[0], 0, -v[1]), UP);
   /* Vertical shapes drawn as (along-face, up) and extruded outward along n. */
   const faceBasis = (nx, nz) => new THREE.Matrix4().makeBasis(new THREE.Vector3(nz, 0, -nx), UP, new THREE.Vector3(nx, 0, nz));
-  const shrubs = window.__EXTRA_SHRUBS || (window.__EXTRA_SHRUBS = []);
+
 
   const slabRing = ccw(SAHID_RINGS.slab), extRing = ccw(SAHID_RINGS.ext), ballRing = ccw(SAHID_RINGS.ballroom);
   const yRoof = ccw(YWING.roof), yWalls = safeInset(yRoof, YWING.eave) || yRoof;
   const S = SLAB, sf = frame(S.cx, S.cz, S.ang), hL = S.L / 2, hW = S.W / 2;
   const slabRect = [sf.P(-hL, -hW), sf.P(hL, -hW), sf.P(hL, hW), sf.P(-hL, hW)];
 
-  /* the three OSM parts would extrude second shells inside the bespoke masses */
-  for (const id of [SAHID_IDS.slab, SAHID_IDS.ext, SAHID_IDS.ballroom]) ctx.LMSKIP?.add(id);
   addDet('w506869238', ({ fid, ring }) => {
     const pod = ccw(ring), H = PODIUM_H;
 
@@ -314,11 +361,7 @@ export function initGrandSahid(ctx) {
         const sd = inPoly(ef.P(0, 2), C.poly) ? 1 : -1, v = sd * (inset + 1.1);
         LMK.put(M.stone, box(ef, 0, v, yD - 0.05, L, 0.5, 2.2), fid);
         LMK.put(M.soil, box(ef, 0, v, yD + 0.45, L - 0.3, 0.05, 1.9), fid);
-        for (let k = 0; k < Math.floor(L / 1.0); k++) {
-          const [sx2, sz2] = ef.P(-L / 2 + 0.5 + k * 1.0, v + (k % 2 ? 0.45 : -0.45)), alt = k % 5;
-          const col = alt === 2 ? [0.6, 0.14, 0.22] : alt === 4 ? [0.72, 0.62, 0.2] : [0.13, 0.38 + 0.04 * (k % 3), 0.15];
-          shrubs.push([sx2, yD + 0.5, sz2, k * 0.9, 0.9, alt === 2 ? 0.85 : 1.05, 0.85, ...col]);
-        }
+
       }
     }
     for (const su of [-1, 1]) for (const k of [-1, 0, 1]) {
@@ -339,10 +382,7 @@ export function initGrandSahid(ctx) {
         const segL = (L - stepW) / 2 - 0.6, uc = s * (stepW / 2 + 0.3 + segL / 2);
         LMK.put(M.stone, box(ef, uc, side * 1.0, yD - 0.1, segL, 0.65, 0.9), fid);
         LMK.put(M.soil, box(ef, uc, side * 1.0, yD + 0.5, segL - 0.2, 0.06, 0.7), fid);
-        for (let k = 0; k < Math.floor(segL / 0.9); k++) {
-          const [sx2, sz2] = ef.P(uc - segL / 2 + 0.45 + k * 0.9, side * 1.0), red = k % 3 === 1;
-          shrubs.push([sx2, yD + 0.55, sz2, k * 0.7, 0.85, red ? 0.7 : 0.9, 0.75, ...(red ? [0.55, 0.12, 0.18] : [0.16, 0.42, 0.17])]);
-        }
+
       }
       for (let k = 0; k < 6; k++) LMK.put(M.stone, box(ef, 0, -side * (0.15 + k * 0.32), -0.15, stepW, yD + 0.15 - k * 0.2, 0.32), fid);
     }
@@ -387,11 +427,7 @@ export function initGrandSahid(ctx) {
       LMK.put(M.white, box(pf, 0, 0, -0.15, L, F.h + 0.15, F.w), fid);
       LMK.put(M.trim, box(pf, 0, 0, F.h, L + 0.06, 0.06, F.w + 0.06), fid);
       LMK.put(M.soil, box(pf, 0, 0, F.h + 0.02, L - 0.3, 0.06, F.w - 0.24), fid);
-      for (let k = 0; k < Math.floor(L / 0.8); k++) {
-        const [sx2, sz2] = pf.P(-L / 2 + 0.4 + k * 0.8, 0), alt = k % 4;
-        const col = alt === 1 ? [0.56, 0.13, 0.2] : alt === 3 ? [0.62, 0.55, 0.18] : [0.15, 0.4, 0.16];
-        shrubs.push([sx2, F.h + 0.05, sz2, k * 1.1, 0.8, alt === 1 ? 0.95 : 0.7, 0.75, ...col]);
-      }
+
       const G = FRONTAGE.sign, along = [F.b[0] - F.a[0], F.b[1] - F.a[1]].map(c => c / L);
       const gf = frame(G.cx, G.cz, Math.atan2(along[1], along[0]));
       /* lettered on both faces: toward Sudirman and toward the drive */
@@ -406,11 +442,4 @@ export function initGrandSahid(ctx) {
     }
   });
 
-  /* ---- Planting and exclusions ---- */
-  const noTree = ctx.CUSTOM_NO_TREE_RECTS || (ctx.CUSTOM_NO_TREE_RECTS = []);
-  for (const r of SAHID_NO_TREE_RECTS) noTree.push([...r]);
-  for (const [x, z, sp, sc, yBase] of SAHID_TREES) ctx.state.EXTRA_TREES.push([x, z, sp, sc, 1.0, 3, yBase]);
-  registerParcelExclusion(ctx, -840, 2994, 26, 32, 0, 'gs_pool_court');
-  registerParcelExclusion(ctx, CANOPY.cx, CANOPY.cz, 12, 12, 0, 'gs_dropoff');
-  registerParcelExclusion(ctx, FRONTAGE.sign.cx, FRONTAGE.sign.cz, 5, 5, 0, 'gs_sign');
 }

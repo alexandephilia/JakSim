@@ -1,3 +1,4 @@
+import { nearestCentralTask } from './world/landmark-demand.js';
 import * as THREE from 'three';
 import './styles/main.css';
 
@@ -115,7 +116,7 @@ function _bootGuardGate() {
       el.style.top = 'calc(16px + env(safe-area-inset-top,0px))';
       el.style.overflow = 'auto';
       const now = Date.now();
-      const rows = readBootLog(store).map(e => `${Math.round((now - e.t) / 60000)} min lalu  ${e.q || '/'}  ${e.action}\n  profil ${e.prof}  step terakhir: ${e.step} @${Math.round((e.ms || 0) / 1000)}s\n  ${(e.ev || []).join(' ') || '(tanpa event: tab mati tanpa pagehide)'}`);
+      const rows = readBootLog(store).map(e => `${Math.round((now - e.t) / 60000)} min lalu  ${e.q || '/'}  ${e.action}\n  profil ${e.prof}  step terakhir: ${e.step} @${Math.round((e.ms || 0) / 1000)}s${e.active ? '\n  sedang: ' + e.active + ' @' + Math.round(e.startedMs / 1000) + 's' : ''}\n  ${(e.ev || []).join(' ') || '(tanpa event: tab mati tanpa pagehide)'}`);
       el.textContent = 'JakSim diag (screenshot ini)\n' + navigator.userAgent + '\nguard: ' + (store.getItem('jaksim_boot_guard') || '-') + '\n\n' + (rows.join('\n\n') || 'belum ada log boot');
     }
     if (qs.get('diag') === 'clear') { try { store.removeItem(BOOT_LOG_KEY); resetBootGuard(store); } catch (_) {} }
@@ -173,6 +174,7 @@ async function boot() {
   const step = async (name, fn) => {
     const h0 = performance.memory?.usedJSHeapSize || 0;
     const t0 = performance.now();
+    window.__bootLog?.begin(name, t0 - _tBoot0);
     const res = await fn();
     const h1 = performance.memory?.usedJSHeapSize || 0;
     _prof.push([name, Math.round(performance.now() - t0)]);
@@ -394,6 +396,10 @@ async function boot() {
     }
   };
 
+  const pendingCentral = [];
+  let districtBusy = false;
+  const allDistrictsMounted = () => !pendingCentral.some(task => !task.facadeOnly) &&
+    _districtState.west === 'done' && _districtState.south === 'done';
   const _districtState = { west: 'idle', south: 'idle' };
   let _fullBootCleaned = false;
   const _runEarlyBootCleanup = () => {
@@ -440,22 +446,30 @@ async function boot() {
     if (Array.isArray(ctx.OCC)) ctx.OCC.length = 0;
   };
 
-  const _mountDistrictRegion = async (region) => {
-    if (_districtState[region] !== 'idle') return;
-    _districtState[region] = 'loading';
+  const _mountDistrictRegion = async (region, centralTask) => {
+    if (districtBusy) return;
+    districtBusy = true;
     try {
-      const mod = region === 'west'
-        ? await import('./world/landmarks/stage1-west.js')
-        : await import('./world/landmarks/stage1-south.js');
-      const tasks = region === 'west' ? mod.getWestLandmarkTasks(ctx) : mod.getSouthLandmarkTasks(ctx);
+      let tasks;
+      if (centralTask) {
+        tasks = [[centralTask.name, centralTask.build]];
+      } else if (region === 'west') {
+        const mod = await import('./world/landmarks/stage1-west.js');
+        tasks = mod.getWestLandmarkTasks(ctx);
+      } else {
+        const mod = await import('./world/landmarks/stage1-south.js');
+        tasks = mod.getSouthLandmarkTasks(ctx);
+      }
       await runLandmarkBatch(region, tasks, true);
-      _districtState[region] = 'done';
-      const allMounted = _districtState.west === 'done' && _districtState.south === 'done';
-      ctx.flushStage1Trees?.(allMounted);
+      if (!centralTask) _districtState[region] = 'done';
+      const allMounted = allDistrictsMounted();
+      if (!centralTask?.facadeOnly || allMounted) ctx.flushStage1Trees?.(allMounted);
       await yieldFrame();
-      ctx.giantSplitter?.run();
-      ctx.coldStore?.scan();
-      ctx.freezeStaticMatrices?.();
+      if (!centralTask?.facadeOnly) {
+        ctx.giantSplitter?.run();
+        ctx.coldStore?.scan();
+        ctx.freezeStaticMatrices?.();
+      }
       await ctx.precompileStage1Shaders?.();
       ctx.state._rescanShadows = true;
       ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
@@ -464,8 +478,9 @@ async function boot() {
         _runFullBootCleanup();
       }
     } catch (e) {
-      _districtState[region] = 'idle';
       console.error(`[OnDemand ${region}]`, e);
+    } finally {
+      districtBusy = false;
     }
   };
 
@@ -474,14 +489,20 @@ async function boot() {
        for ~1.2 s, so it never stacks on top of the building/place/street streaming a pan triggers. */
     let _restX = NaN, _restZ = NaN, _restT = 0;
     ctx.ensureDistrictLandmarks = (camX, camZ) => {
-      if (!ctx.state.hydrationDone) return;
+      if (!ctx.state.hydrationDone || districtBusy) return;
       if (ctx.CFG?.memLean) {
         const now = performance.now();
         if (!(Math.abs(camX - _restX) < 2 && Math.abs(camZ - _restZ) < 2)) { _restX = camX; _restZ = camZ; _restT = now; return; }
         if (now - _restT < 1200) return;
       }
+      const index = nearestCentralTask(pendingCentral, camX, camZ, ctx.CAM.cur.zoom, ctx.state.cam);
+      if (index >= 0) {
+        const [task] = pendingCentral.splice(index, 1);
+        _mountDistrictRegion(task.name, task);
+        return;
+      }
       if (camX < -950 && _districtState.west === 'idle') _mountDistrictRegion('west');
-      if (camZ > 1550 && _districtState.south === 'idle') _mountDistrictRegion('south');
+      else if (camZ > 1550 && _districtState.south === 'idle') _mountDistrictRegion('south');
     };
     window.__ensureDistrictLandmarks = ctx.ensureDistrictLandmarks;
   }
@@ -522,7 +543,7 @@ async function boot() {
     // 1. Central Jakarta (loaded dynamically on both Desktop and Mobile)
     try {
       const centralMod = await step('loadCentralChunk', () => import('./world/landmarks/stage1-central.js'));
-      await runLandmarkBatch('central', centralMod.getCentralLandmarkTasks(ctx), true);
+      await runLandmarkBatch('central', centralMod.getCentralLandmarkTasks(ctx, mLite ? pendingCentral : null), true);
     } catch (e) {
       console.error('[Stage1 central]', e);
     }
@@ -560,10 +581,9 @@ async function boot() {
       }
       if (isMeshEmit) {
         await yieldFrame();
-        ctx.giantSplitter?.run();
+        await step(name + '/split', () => ctx.giantSplitter?.run());
         await yieldFrame();
-        ctx.coldStore?.scan();
-        ctx.freezeStaticMatrices?.();
+        await step(name + '/scan', () => { ctx.coldStore?.scan(); ctx.freezeStaticMatrices?.(); });
         _sliceStart = performance.now();
       }
     }
@@ -573,7 +593,7 @@ async function boot() {
     ctx.coldStore?.scan();
     await ctx.precompileStage1Shaders?.();
 
-    if (!mLite || (_districtState.west === 'done' && _districtState.south === 'done')) {
+    if (!mLite || allDistrictsMounted()) {
       _runFullBootCleanup();
     } else {
       _runEarlyBootCleanup();

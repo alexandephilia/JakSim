@@ -41,8 +41,8 @@ export const PI_SURROUNDINGS_IDS = Object.freeze([
   'w483407271', // Gedung Komersial Jl. Sunda / Thamrin Timur
 ]);
 
-export function initPlazaIndonesiaSurroundings(ctx) {
-  const { LMK, LK, REC, ROADS, OCC, ROADCLS, BID, FT, addDet, archSolidPBR, archGlassPBR, inRing } = ctx;
+export function initPlazaIndonesiaSurroundings(ctx, addDet = ctx.addDet) {
+  const { LMK, LK, REC, ROADS, OCC, ROADCLS, BID, FT, archSolidPBR, archGlassPBR, inRing } = ctx;
   const { frame, box, cyl, ext, hollowParapet, hip, safeInset, dominantWallAngle } = LK;
   const gg = createGroundGrammar(ctx);
   const w1PO = ctx.w1PO || { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 };

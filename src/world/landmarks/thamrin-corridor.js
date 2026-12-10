@@ -42,11 +42,11 @@ export const THAMRIN_CORRIDOR_CURATION = {
  * Wave 3: Photo-Verified Mid-Thamrin Protocol Corridor.
  * Every building carries its real architectural material language and official Wikimedia logo.
  */
-export function initThamrinCorridor(ctx) {
+export function initThamrinCorridor(ctx, addDet = ctx.addDet) {
   const { frame } = ctx.LK;
   const {
     FT, LMK, REC, ROADS, ROADCLS,
-    addDet, archGlassPBR, archSolidPBR, box, cyl, edges, ext,
+    archGlassPBR, archSolidPBR, box, cyl, edges, ext,
     goldM, hoverable, inRing, matAndesite, matDarkCharc, matLeafL, matWhiteClean,
     obbOf, orient, patch, pts2, rep, stoneLM, w1Champ, w1PO, woodLM,
   } = ctx;

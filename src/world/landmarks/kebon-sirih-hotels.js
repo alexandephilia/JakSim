@@ -33,11 +33,11 @@ export const KEBON_SIRIH_HOTELS_CURATION = {
  * Wave 4: Photo-Verified MNC Center Kebon Sirih, Nasdem Tower, Artotel Darbotz Mural,
  * Millennium Hotel Sirih Redesign, and Jakarta Pusat Boutique & Business Hotel Network.
  */
-export function initKebonSirihHotels(ctx) {
+export function initKebonSirihHotels(ctx, addDet = ctx.addDet) {
   const { frame, hollowParapet } = ctx.LK;
   const {
     FT, LMK,
-    addDet, archGlassPBR, archSolidPBR, box, cyl, edges, ext,
+    archGlassPBR, archSolidPBR, box, cyl, edges, ext,
     goldM, hoverable, matAndesite, matDarkCharc, matLeafD, matLeafL,
     matWhiteClean, obbOf, patch, renderer, rep, spireM, stoneLM,
     w1Bronze, w1Champ, w1Green, w1PO, w1Pool, woodLM,

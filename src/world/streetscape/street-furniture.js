@@ -150,6 +150,7 @@ function _createStreetStreamer({ ctx, scene, streetStreamRoot, lazyCells, unitLi
     const m = entry.mesh;
     if (!m) return;
     streetStreamRoot.remove(m);
+    if (m.isInstancedMesh) m.dispose();
     m.geometry?.dispose?.();
     entry.mesh = null;
     mountedLazy--;
@@ -942,7 +943,16 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     clusterGate: 280, komplekPortal: 360, posSatpam: 320, culdesacIsland: 160, clusterLamp: 1800, convexMirror: 320, courtHoop: 280, courtNet: 220, parkGazebo: 180, parkPlay: 140,
   }) : { car: T3(6000, 14000, 23500), roadCar: T3(4000, 8800, 14200), moto: T3(6000, 14000, 23000), roadMoto: T3(7400, 16200, 25500), shrub: T3(12000, 27000, 44000), grate: T3(6800, 17000, 27000), bollard: T3(5000, 12000, 20000), fence: T3(10000, 23500, 40000), box: T3(40000, 94000, 155000), clusterLamp: T3(2600, 5200, 8200) };
   const I = {}; for (const k in U) I[k] = [];
-  const add = (u, x, y, z, ang, sx, sy, sz, c) => I[u].push([x, y, z, ang, sx, sy, sz, c[0], c[1], c[2]]); // cap diterapkan saat render dengan penipisan merata (bukan potong urutan → bias wilayah)
+  const PARKED_UNITS = new Set(['car', 'roadCar', 'moto', 'roadMoto']);
+  const INST_UNITS = new Set(['shrub', 'shrubBloom', 'shrubGrass', 'shrubPucuk', 'shrubPalm']);
+  const PIER_STATIC = new Set(['pierShaft', 'pierHead']);
+  const MACRO_STATIC = new Set(['box', 'oct']);
+  const MID_STATIC = new Set(['cyl', 'pklTent', 'ojolHub', 'cart', 'gapura', 'poskam', 'parkBooth', 'shed', 'fence', 'stair', 'warung', 'tent', 'dirsign', 'clusterGate', 'komplekPortal', 'posSatpam', 'culdesacIsland', 'parkGazebo', 'parkPlay', 'courtHoop']);
+  const mobileUnits = new Set([...PARKED_UNITS, ...INST_UNITS, ...PIER_STATIC, ...MACRO_STATIC, ...MID_STATIC]);
+  const add = (u, x, y, z, ang, sx, sy, sz, c) => {
+    if (u === 'turf' || (mLiteStr && (!mobileUnits.has(u) || CAP[u] === 0))) return;
+    I[u].push([x, y, z, ang, sx, sy, sz, c[0], c[1], c[2]]);
+  };
   const CON = [0.74, 0.72, 0.68], STEEL = [0.6, 0.62, 0.64], CARC = [[0.92, 0.92, 0.9], [0.12, 0.13, 0.14], [0.62, 0.64, 0.66], [0.55, 0.08, 0.08], [0.15, 0.25, 0.45], [0.75, 0.72, 0.66], [0.3, 0.32, 0.34]];
 
   /* ---- 1) pilar rinci arsitektural: pile cap tertanam, kolom oktagonal melebar ke atas, hammerhead trapesium, bantalan, talang ---- */
@@ -2559,7 +2569,6 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       }`);
   }, { tier: 'prop' }), Mx = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
   const streetDepthMat = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), 'streetD', streetFadeV);
-  I.turf.length = 0;
   /* Shared shrub radial fade + true physical diurnal wind shader (used by BOTH shrubMat & shrubDepthMat so shadows match 1:1!) */
   const shrubWindV = sh => {
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aStrMinZ;');
@@ -2630,11 +2639,6 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
      - car+roadCar, moto+roadMoto, shrub archetypes -> unified 840m InstancedMeshes per cell (~100 meshes vs 1,050!)
      Total: 6,249 draw calls -> ~190 meshes city-wide (~15-22 visible), 0-alloc Float32Array buffers, instant CPU drop! */
   const CELL_S = 840;
-  const PARKED_UNITS = new Set(['car', 'roadCar', 'moto', 'roadMoto']);
-  const INST_UNITS = new Set(['shrub', 'shrubBloom', 'shrubGrass', 'shrubPucuk', 'shrubPalm']);
-  const PIER_STATIC = new Set(['pierShaft', 'pierHead']);
-  const MACRO_STATIC = new Set(['box', 'oct']);
-  const MID_STATIC = new Set(['cyl', 'pklTent', 'ojolHub', 'cart', 'gapura', 'poskam', 'parkBooth', 'shed', 'fence', 'stair', 'warung', 'tent', 'dirsign', 'clusterGate', 'komplekPortal', 'posSatpam', 'culdesacIsland', 'parkGazebo', 'parkPlay', 'courtHoop']);
   const INST_MINZ = { shrub: 2.05, shrubBloom: 2.05, shrubGrass: 2.05, shrubPucuk: 2.05, shrubPalm: 2.05 };
   const unitData = {};
   const unitList = [];
@@ -2682,6 +2686,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     seatsOut.push({ x: sx, y: q[1], z: sz, yaw: q[3] + yawOff, kind, occ: -1 });
   };
 
+  const placementCounts = Object.fromEntries(Object.entries(I).map(([key, placements]) => [key, placements.length]));
   for (const u in I) {
     if (!I[u].length) continue;
     const capVal = CAP[u] ?? 1e9;
@@ -2742,12 +2747,13 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         cell.items.push(uIdx, q);
       }
     }
+    list.length = 0;
   }
 
   /* 1) Build eager band (strPier minZ=0) & pack heavy close-up bands (strMacro 1.75, strMid 2.25, strMicro 2.85, shrubs 2.05)
      into compact typed descriptors (~5 MB total vs 810 MB upfront!) streamed on demand via ctx.streetStreamer with LRU disposal! */
   const BAND_META = [
-    { minZ: 0,    cast: true,  castZ: 0,    layer: 0, name: 'strPier',  lazy: false },
+    { minZ: 0,    cast: true,  castZ: 0,    layer: 0, name: 'strPier',  lazy: mLiteStr },
     { minZ: 1.75, cast: true,  castZ: 2.05, layer: 0, name: 'strMacro', lazy: true  },
     { minZ: 2.25, cast: true,  castZ: 2.55, layer: 0, name: 'strMid',   lazy: true  },
     { minZ: 2.85, cast: false, castZ: 3.2,  layer: 1, name: 'strMicro', lazy: true  },
@@ -2766,6 +2772,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         const q = items[it * 2 + 1], o = it * 10;
         for (let k = 0; k < 10; k++) qBuf[o + k] = q[k];
       }
+      items.length = 0;
       const cx = (cell.ax + 0.5) * CELL_S, cz = (cell.az + 0.5) * CELL_S;
       if (!bm.lazy) {
         await maybeYield();
@@ -2796,6 +2803,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         const q = part[i], o = i * 10;
         for (let k = 0; k < 10; k++) qBuf[o + k] = q[k];
       }
+      part.length = 0;
       lazyCells.push({
         kind: 'shrub', cfg, qBuf, cnt,
         cx: (cell.ax + 0.5) * CELL_S, cz: (cell.az + 0.5) * CELL_S,
@@ -2827,7 +2835,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   });
   window.__PKL_SPOTS = PKL_SPOTS_LOC;
   window.__roadDrop = nRoadDrop;
-  window.__street = { counts: Object.fromEntries(Object.entries(I).map(([k, v]) => [k, v.length])), nEmpty, cells: NX * NZ, lazyCells: lazyCells.length, parkedRouted: nParkedCar + nParkedMoto };
+  window.__street = { counts: placementCounts, nEmpty, cells: NX * NZ, lazyCells: lazyCells.length, parkedRouted: nParkedCar + nParkedMoto };
   _sfMark('meshEmit');
   if (typeof window !== 'undefined') window.__sfProf = _sfP;
   /* Immediately release ~250k+ scratch placement arrays, sterile grid & cell maps so V8 GC reclaims ~350-550 MB right after build! */

@@ -18,7 +18,21 @@ export const KARET_HOTELS_CURATION = {
   w655780517: { n: 'AYANA Midplaza Porte-Cochere', h: 8, st: 3, t: 'roof', own: true, note: 'Round porte-cochere with stacked copper bands over the hotel drive.' },
 };
 
-export function initKaretHotels(ctx) {
+export function prepareKaretHotels(ctx) {
+  /* ---- Planting and exclusions ---- */
+  const noTree = ctx.CUSTOM_NO_TREE_RECTS || (ctx.CUSTOM_NO_TREE_RECTS = []);
+  for (const r of KARET_NO_TREE_RECTS) noTree.push([...r]);
+  for (const [x, z, sp, sc] of KARET_TREES) ctx.state.EXTRA_TREES.push([x, z, sp, sc, 1.0, 3, 0.08]);
+  registerParcelExclusion(ctx, -976, 2240, 26, 30, 0, 'karet_sl_pool_garden');
+  registerParcelExclusion(ctx, -913, 2066, 18, 10, 0, 'karet_sl_gate');
+  registerParcelExclusion(ctx, -903, 2211, 14, 24, 0, 'karet_sl_colonnade');
+  registerParcelExclusion(ctx, -808, 2786, 10, 10, 0, 'karet_ay_monument');
+  registerParcelExclusion(ctx, -832.6, 2783.4, 11, 11, 0, 'karet_ay_canopy');
+  for (const id of AY.partIds) ctx.LMSKIP?.add(id);
+  return ctx.REC?.p?.find(p => p.id === AY.partIds[0]) || null;
+}
+
+export function initKaretHotels(ctx, partRec = prepareKaretHotels(ctx)) {
   const { LMK, LK, addDet, archSolidPBR, archGlassPBR, patch, rep, matLeafD, matLeafL, matCourtGreen, matTerra, w1PO } = ctx;
   const { frame, box, cyl, ext, edges, offR, safeInset, hollowParapet, tris, quad, dominantWallAngle } = LK;
   const hj = ctx.hj || ((x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); });
@@ -421,10 +435,8 @@ export function initKaretHotels(ctx) {
   }
 
   /* ================= AYANA MIDPLAZA ================= */
-  for (const id of AY.partIds) ctx.LMSKIP?.add(id);
   addDet('w655780514', ({ fid, ring }) => {
     const H = AY.h, yP = AY.podiumH;
-    const partRec = ctx.REC?.p?.find(p => p.id === AY.partIds[0]);
     const part = partRec ? ctx.orient(partRec.r.map(ctx.pts2))[0] : null;
     /* Podium: framed banquet storeys with copper eave bands (VERIFIED SV north road, heading 170). */
     putMiteredBasePlinth(LMK, LK, { plinth: M.sandstone, coping: M.ayWhite }, ring, 0, 0.8, fid, { outBot: 0.2, outTop: 0.08 });
@@ -560,15 +572,7 @@ export function initKaretHotels(ctx) {
     }
   });
 
-  /* ---- Planting and exclusions ---- */
-  const noTree = ctx.CUSTOM_NO_TREE_RECTS || (ctx.CUSTOM_NO_TREE_RECTS = []);
-  for (const r of KARET_NO_TREE_RECTS) noTree.push([...r]);
-  for (const [x, z, sp, sc] of KARET_TREES) ctx.state.EXTRA_TREES.push([x, z, sp, sc, 1.0, 3, 0.08]);
-  registerParcelExclusion(ctx, -976, 2240, 26, 30, 0, 'karet_sl_pool_garden');
-  registerParcelExclusion(ctx, -913, 2066, 18, 10, 0, 'karet_sl_gate');
-  registerParcelExclusion(ctx, -903, 2211, 14, 24, 0, 'karet_sl_colonnade');
-  registerParcelExclusion(ctx, -808, 2786, 10, 10, 0, 'karet_ay_monument');
-  registerParcelExclusion(ctx, -832.6, 2783.4, 11, 11, 0, 'karet_ay_canopy');
+
 }
 
 /** Andrew's monotone chain hull of [x, z] points. */
