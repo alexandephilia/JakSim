@@ -120,13 +120,14 @@ export function createTransJakartaLiverySystem(ctx, maxBuses, slabClip) {
     ? import.meta.env.BASE_URL
     : './';
   const loader = new THREE.TextureLoader();
+  const half = ctx.CFG?.memLean ? '-half' : ''; // memory-lean phones: mip-1-equivalent atlases, see scripts/make-half-liveries.py
   const maxAniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 8;
-  const albedoTex = loader.load(`${baseUrl.replace(/\/?$/, '/')}logos/tj-bus-albedo.png`);
+  const albedoTex = loader.load(`${baseUrl.replace(/\/?$/, '/')}logos/tj-bus-albedo${half}.png`);
   albedoTex.colorSpace = THREE.SRGBColorSpace;
   albedoTex.anisotropy = maxAniso;
   albedoTex.needsUpdate = true;
 
-  const emissiveTex = loader.load(`${baseUrl.replace(/\/?$/, '/')}logos/tj-bus-emissive.png`);
+  const emissiveTex = loader.load(`${baseUrl.replace(/\/?$/, '/')}logos/tj-bus-emissive${half}.png`);
   emissiveTex.anisotropy = Math.min(4, maxAniso);
   emissiveTex.needsUpdate = true;
 

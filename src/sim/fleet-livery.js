@@ -273,7 +273,7 @@ export function createFleetLiverySystem(ctx, capacities, slabClip) {
   const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL)
     ? import.meta.env.BASE_URL
     : './';
-  const albedoTex = new THREE.TextureLoader().load(`${baseUrl.replace(/\/?$/, '/')}logos/fleet-livery-atlas.png`);
+  const albedoTex = new THREE.TextureLoader().load(`${baseUrl.replace(/\/?$/, '/')}logos/fleet-livery-atlas${ctx.CFG?.memLean ? '-half' : ''}.png`); // half: memory-lean phones, see scripts/make-half-liveries.py
   albedoTex.colorSpace = THREE.SRGBColorSpace;
   albedoTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   albedoTex.needsUpdate = true;

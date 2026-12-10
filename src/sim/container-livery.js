@@ -119,11 +119,13 @@ function drawYellowPlate(c, x, y, w, h, text) {
   c.restore();
 }
 
-function createContainerAtlas() {
+function createContainerAtlas(scale = 1) {
   const canvas = document.createElement('canvas');
-  canvas.width = AW;
-  canvas.height = AH;
+  canvas.width = AW * scale;
+  canvas.height = AH * scale;
   const c = canvas.getContext('2d');
+  /* Memory-lean phones draw the same vector layout at half resolution (UVs are normalized, so nothing else changes). */
+  if (scale !== 1) c.scale(scale, scale);
 
   /* Layout per 2048x256 row:
      [0..1280]    40ft Side Panel (u: 0.0000..0.6250)
@@ -361,7 +363,7 @@ function buildContainerDecalGeo() {
 export function createContainerLiverySystem(ctx, maxTrailers, slabClip) {
   const { patch, rep, scene } = ctx;
   const SLAB_CLIP = slabClip || ctx.SLAB_CLIP;
-  const albedoTex = createContainerAtlas();
+  const albedoTex = createContainerAtlas(ctx.CFG?.memLean ? 0.5 : 1);
 
   const mat = patch(new THREE.MeshStandardMaterial({
     map: albedoTex,
