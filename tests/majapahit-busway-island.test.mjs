@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { createRoadCorridorIndex, solveBuswayCarriagewayGaps } from '../src/world/road-corridor-intel.js';
-import { planMajapahitIsland, planMajapahitMedians, MAJAPAHIT_ISLAND_SEEDS } from '../src/world/landmarks/majapahit-island-park.js';
+import { planMajapahitIsland, planMajapahitMedians, planMerdekaBaratNorthNose, MAJAPAHIT_ISLAND_SEEDS } from '../src/world/landmarks/majapahit-island-park.js';
 import { SPEC_CR, WALL_CLEARANCE_M } from '../src/world/vegetation/tree-clearance.js';
 
 const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/jakpus.json.gz')).toString('utf8'));
@@ -77,4 +77,22 @@ test('Jl. Majapahit keeps one central median of rain trees running from the isla
   for (let i = 1; i < zs.length; i++) assert.ok(zs[i] - zs[i - 1] < 16, `tree gap ${zs[i - 1]}..${zs[i]}`);
   for (const [x, z] of med.trees) assert.ok(fullIdx.minGroundEdgeClearance(x, z) >= 1.1, `median tree on a carriageway at ${x},${z}`);
   for (const [x, z] of med.hedge) assert.ok(fullIdx.minGroundEdgeClearance(x, z) >= 0.55, `hedge on a carriageway at ${x},${z}`);
+});
+
+test('Jl. Medan Merdeka Barat north teardrop nose is planted with road-clear Monas-stock trees and shrubs', () => {
+  const nose = planMerdekaBaratNorthNose(fullIdx);
+  assert.ok(nose.trees.length >= 6, `expected >= 6 trees on north median nose, got ${nose.trees.length}`);
+  assert.ok(nose.shrubs.length >= 8, `expected >= 8 shrubs on north median nose, got ${nose.shrubs.length}`);
+  for (let i = 0; i < nose.trees.length; i++) {
+    const [x, z] = nose.trees[i];
+    assert.ok(x >= -510 && x <= -495 && z >= -1356 && z <= -1332, `tree out of north nose pocket: ${x},${z}`);
+    assert.ok(fullIdx.minGroundEdgeClearance(x, z) >= 2.0, `north nose tree too close to road at ${x},${z}`);
+    for (let j = i + 1; j < nose.trees.length; j++) {
+      const [x2, z2] = nose.trees[j];
+      assert.ok(Math.hypot(x - x2, z - z2) >= 3.8, `north nose trees too crowded: (${x},${z}) vs (${x2},${z2})`);
+    }
+  }
+  for (const [x, z] of nose.shrubs) {
+    assert.ok(fullIdx.minGroundEdgeClearance(x, z) >= 1.2, `north nose shrub too close to road at ${x},${z}`);
+  }
 });

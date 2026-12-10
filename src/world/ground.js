@@ -158,12 +158,13 @@ const terrain = (() => {
   const kgWidthAtZ = (z) => 18.0 - 5.6 * s01KG(-1105, -1068, z) * (1 - s01KG(-728, -688, z));
   for (let i = 0; i < (REC.w?.length || 0); i++) {
     const wr = REC.w[i];
-    if (!wr || !wr.p || wr.p.length < 4 || wr.id === 'w330572240' || (wr.w || 0) < 4.5) continue;
+    if (!wr || !wr.p || wr.p.length < 4 || wr.id === 'w330572240' || wr.id === 'w1243620241' || (wr.w || 0) < 4.5) continue;
     const isKG = wr.id === 'w28931504';
+    const isMol = wr.id === 'w499233144';
     const wp = pts2(wr.p);
     for (let k = 0; k < wp.length - 1; k++) {
       const a = wp[k], b = wp[k + 1];
-      const hw = (isKG ? kgWidthAtZ((a[1] + b[1]) * 0.5) : wr.w) * 0.5;
+      const hw = (isKG ? kgWidthAtZ((a[1] + b[1]) * 0.5) : isMol ? 15.0 : wr.w) * 0.5;
       const pad = hw + 4.2;
       const gx0 = Math.floor((Math.min(a[0], b[0]) - pad) / R_CELL);
       const gx1 = Math.floor((Math.max(a[0], b[0]) + pad) / R_CELL);
@@ -416,13 +417,15 @@ const GROUND_FRAG = {
         }
         float wallAO = mix(0.74, 1.0, smoothstep(0.0, 2.2, dist)) * mix(0.80, 1.0, smoothstep(0.0, 1.25, dRoad));
         c = mix(c, s * (0.96 + 0.08 * lot), 0.96) * wallAO; }`,
-  10: `float al = vUvW.x, ac = vUvW.y * vRoad.x, Lr = vRoad2.x;
+  10: `if (vWPos.x > -785.0 && vWPos.x < -668.0 && vWPos.z > -1822.0 && vWPos.z < -1718.0) discard;
+      float al = vUvW.x, ac = vUvW.y * vRoad.x, Lr = vRoad2.x;
       vec3 c = srgb(mix(vec3(0.27,0.28,0.29), vec3(0.34,0.34,0.35), fbm(vWPos.xz*0.08)));
       float zbFw = fwidth(al), zbFade = 1.0 - smoothstep(0.16, 0.52, zbFw);
       float zbRaw = smoothstep(0.45 - zbFw * 0.6, 0.45 + zbFw * 0.6, fract(al / 1.0));
       float bar = mix(0.52, zbRaw, zbFade) * step(0.35, al) * step(al, Lr - 0.35) * step(0.25, ac) * step(ac, vRoad.x - 0.25);
       c = mix(c, srgb(vec3(0.9,0.89,0.84)), bar * mix(0.62, 0.92, zbFade)); wetMask = 1.0; isRoadF = 1.0;`,
-  11: `vec3 c = srgb(vec3(0.9,0.89,0.84)); wetMask = 1.0;`,
+  11: `if (vWPos.x > -785.0 && vWPos.x < -668.0 && vWPos.z > -1822.0 && vWPos.z < -1718.0) discard;
+      vec3 c = srgb(vec3(0.9,0.89,0.84)); wetMask = 1.0;`,
   1: `float stCoord = dot(vWPos.xz, vec2(0.7071,0.7071)) / 7.0; float stFw = fwidth(stCoord);
       float stRaw = smoothstep(0.5 - stFw, 0.5 + stFw, fract(stCoord)) * (1.0 - smoothstep(1.0 - stFw, 1.0, fract(stCoord)));
       float st = 0.98 + 0.02 * mix(0.5, stRaw, 1.0 - smoothstep(0.15, 0.36, stFw));
@@ -450,7 +453,7 @@ const GROUND_FRAG = {
       ${CEL_GROUND_PARK_GLSL}
       bh = tuft * 0.8 + vnoise(vWPos.xz*6.0)*0.35; bk = 0.85 * (1.0 - soil*0.5); rv = 0.05; wetMask = 0.35 + soil*0.5; isOrg = 1.0 - soil * 0.65; lampK = 0.45;`,
   2: `float wR = vRoad.x, nL = max(vRoad.y, 1.0), ac = vUvW.y * wR, al = vUvW.x, lw = wR / nL, fl = vRoad.z, Lr = vRoad2.x;
-      float isBus = mod(floor(fl/2.0), 2.0), isFoot = mod(floor(fl/4.0), 2.0), noZeb = mod(floor(fl/8.0), 2.0), noZebS = mod(floor(fl/16.0), 2.0), noZebE = mod(floor(fl/32.0), 2.0), noMark = mod(floor(fl/64.0), 2.0), colS = mod(floor(fl/128.0), 2.0), colE = mod(floor(fl/256.0), 2.0), two = mod(fl, 2.0), cls = vRoad2.y;
+      float isBus = mod(floor(fl/2.0), 2.0), isFoot = mod(floor(fl/4.0), 2.0), noZeb = mod(floor(fl/8.0), 2.0), noZebS = mod(floor(fl/16.0), 2.0), noZebE = mod(floor(fl/32.0), 2.0), noMark = mod(floor(fl/64.0), 2.0), colS = mod(floor(fl/128.0), 2.0), colE = mod(floor(fl/256.0), 2.0), muteNeg = mod(floor(fl/512.0), 2.0), mutePos = mod(floor(fl/1024.0), 2.0), two = mod(fl, 2.0), cls = vRoad2.y;
       float _rdN = vnoise(vWPos.xz * 0.08);
       vec3 c = srgb(mix(vec3(0.27,0.28,0.29), vec3(0.34,0.34,0.35), _rdN));
       float fwR = fwidth(vWPos.x) + fwidth(vWPos.z);
@@ -484,7 +487,7 @@ const GROUND_FRAG = {
         float stripeW = 0.08 + min(0.28, acFw * 0.24);
         float dashFade = 1.0 - smoothstep(0.26, 0.72, dashFw);
         float dashPat = mix(0.46, 1.0 - smoothstep(0.42 - dashFw, 0.42 + dashFw, fract(al / 9.0)), dashFade);
-        float mk = (1.0 - smoothstep(stripeW, stripeW + aaAc, abs(ac - 0.3))) + (1.0 - smoothstep(stripeW, stripeW + aaAc, abs(ac - (wR - 0.3))));
+        float mk = (1.0 - smoothstep(stripeW, stripeW + aaAc, abs(ac - 0.3))) * (1.0 - muteNeg) + (1.0 - smoothstep(stripeW, stripeW + aaAc, abs(ac - (wR - 0.3)))) * (1.0 - mutePos);
         if (nL > 1.5) {
           float _li = clamp(floor(ac / lw + 0.5), 1.0, nL - 1.0);
           float _xL = _li * lw;
@@ -492,7 +495,8 @@ const GROUND_FRAG = {
           float _ctr = two > 0.5 && abs(_xL - wR * 0.5) < 0.05 ? 1.0 : dashPat;
           mk = max(mk, _ln * _ctr);
         }
-        mk *= endF * step(1.5, cls) * (1.0 - noMark);
+        float _inHarmOpen = step(-785.0, vWPos.x) * step(vWPos.x, -668.0) * step(-1822.0, vWPos.z) * step(vWPos.z, -1718.0);
+        mk *= endF * step(1.5, cls) * (1.0 - noMark) * (1.0 - _inHarmOpen);
         float zeb = 0.0;
         if (cls > 3.5 && isBus < 0.5 && noZeb < 0.5 && noMark < 0.5 && Lr > 40.0) {
           float zz = (noZebS < 0.5 ? step(2.5, al) * step(al, 6.5) : 0.0) + (noZebE < 0.5 ? step(Lr - 6.5, al) * step(al, Lr - 2.5) : 0.0);
@@ -500,16 +504,16 @@ const GROUND_FRAG = {
           float zPat = mix(0.50, smoothstep(0.42 - zFw * 0.5, 0.58 + zFw * 0.5, fract(ac / 1.1)), 1.0 - smoothstep(0.22, 0.58, zFw));
           zeb = zz * zPat * step(0.6, ac) * step(ac, wR - 0.6) * (1.0 - smoothstep(0.65, 1.55, acFw));
         }
-        mk = max(mk, zeb);
+        mk = max(mk, zeb * (1.0 - _inHarmOpen));
         /* Energy-conserving sub-pixel coverage attenuation: visible far out, gently tapers only at extreme city macro (acFw > 1.8m/px) */
         float mkCov = clamp(0.30 / max(0.30, acFw), 0.26, 1.0) * (1.0 - smoothstep(1.65, 3.20, acFw));
         c = mix(c, srgb(vec3(0.88,0.87,0.82)), clamp(mk, 0.0, 1.0) * mkCov * 0.85);
         /* kanstin hitam-putih Jakarta: box-filter mulus ke abu rata sebelum menembus batas Nyquist -> NOL kedip zoom out!
            Putus rapi di sudut simpang (kEnd) & nol potong tengah persimpangan (noMark), tetap nyambung mulus di split jalan lurus (colS/colE). */
         if (cls > 2.5 && isBus < 0.5 && noMark < 0.5) {
-          float kEnd = mix(smoothstep(2.8, 7.2, al), 1.0, colS) * mix(smoothstep(2.8, 7.2, Lr - al), 1.0, colE);
-          float kEdge = max(1.0 - smoothstep(0.18, 0.28, ac), 1.0 - smoothstep(0.18, 0.28, wR - ac)) * kEnd;
-          float kGut = max(1.0 - smoothstep(0.24, 0.62, ac), 1.0 - smoothstep(0.24, 0.62, wR - ac)) * (1.0 - kEdge) * kEnd;
+          float kEnd = mix(smoothstep(2.8, 7.2, al), 1.0, colS) * mix(smoothstep(2.8, 7.2, Lr - al), 1.0, colE) * (1.0 - _inHarmOpen);
+          float kEdge = max((1.0 - smoothstep(0.18, 0.28, ac)) * (1.0 - muteNeg), (1.0 - smoothstep(0.18, 0.28, wR - ac)) * (1.0 - mutePos)) * kEnd;
+          float kGut = max((1.0 - smoothstep(0.24, 0.62, ac)) * (1.0 - muteNeg), (1.0 - smoothstep(0.24, 0.62, wR - ac)) * (1.0 - mutePos)) * (1.0 - kEdge) * kEnd;
           float kFw = dashFw * (9.0 / 1.3);
           float kFade = 1.0 - smoothstep(0.12, 0.42, kFw);
           float kBlk = mix(0.5, smoothstep(0.46 - kFw, 0.54 + kFw, fract(al / 1.3)), kFade);
@@ -565,7 +569,8 @@ const GROUND_FRAG = {
       c *= mix(1.0, 0.88, tireWear * 0.45);
       float st = (1.0 - smoothstep(0.0, 0.05 + pkFw * 0.4, abs(fract(vWPos.x/2.6) - 0.5) - 0.45)) * pkFade; c = mix(c, srgb(vec3(0.85)), st*0.5*step(0.5, fract(vWPos.z/11.0)+0.3));
       bh = pkAgg * 0.4 * pkFade; bk = 0.45 * pkFade; rv = 0.08 * (pkAgg - 0.5) * pkFade; wetMask = 1.0; isRoadF = 1.0;`,
-  12: `float cFw = fwidth(vUvW.x), cFade = 1.0 - smoothstep(0.14, 0.48, cFw);
+  12: `if (vWPos.x > -785.0 && vWPos.x < -668.0 && vWPos.z > -1822.0 && vWPos.z < -1718.0) discard;
+      float cFw = fwidth(vUvW.x), cFade = 1.0 - smoothstep(0.14, 0.48, cFw);
       vec3 c = srgb(mix(vec3(0.62,0.61,0.58), vec3(0.72,0.71,0.68), vnoise(vWPos.xz*1.7)));
       float stp = mix(0.5, smoothstep(0.46 - cFw * 0.5, 0.54 + cFw * 0.5, fract(vUvW.x / 1.0)), cFade);
       c = mix(c, mix(srgb(vec3(0.10)), srgb(vec3(0.84)), stp), vRoad.z * (0.45 + 0.55 * cFade)); c *= mix(0.95, 0.9 + 0.1 * vnoise(vWPos.xz * 9.0), cFade); wetMask = 0.7; bh = vnoise(vWPos.xz*6.0)*cFade; bk = 0.3*cFade;`,
@@ -914,18 +919,21 @@ function subdividedFlatPoly(rings, yOff, id, wType = 0, wExtra = 0) {
   out.computeVertexNormals();
   return groundAttrs(out, id, wType, wExtra);
 }
-// pita jalan: y bisa naik (jembatan) dengan ramp mulus, lebar kontinu wfn(s), & normal miter nOvr di simpul sambungan!
-function ribbon(pl, w, y, road, road2, id, yfn, wfn, nOvr) {
+// pita jalan: y bisa naik (jembatan) dengan ramp mulus, lebar kontinu wfn(s), normal miter nOvr, & clamp asimetris asym=[hwPos, hwNeg]!
+function ribbon(pl, w, y, road, road2, id, yfn, wfn, nOvr, asym = null) {
   const N = nOvr || pl.normals(), pts = pl.p, cs = pl.c, np = pts.length, nv = np * 2, nSeg = Math.max(0, np - 1);
   const P = new Float32Array(nv * 3), UV = new Float32Array(nv * 2), RD = new Float32Array(nv * 3), R2 = new Float32Array(nv * 2);
   const idx = nv > 65535 ? new Uint32Array(nSeg * 6) : new Uint16Array(nSeg * 6);
   const r1 = road[1], r2 = road[2], r20 = road2[0], r21 = road2[1];
+  const hwPosArr = asym ? asym[0] : null, hwNegArr = asym ? asym[1] : null;
   for (let i = 0; i < np; i++) {
-    const p = pts[i], n = N[i], ci = cs[i], wi = wfn ? wfn(ci) : w, hw = wi * 0.5, yy = yfn ? yfn(ci) : y;
-    const ox = n[0] * hw, oz = n[1] * hw;
+    const p = pts[i], n = N[i], ci = cs[i], wiBase = wfn ? wfn(ci) : w, hw = wiBase * 0.5, yy = yfn ? yfn(ci) : y;
+    const hwP = hwPosArr ? hwPosArr[i] : hw;
+    const hwN = hwNegArr ? hwNegArr[i] : hw;
+    const wi = hwP + hwN;
     const p6 = i * 6, u4 = i * 4;
-    P[p6] = p[0] + ox; P[p6 + 1] = yy; P[p6 + 2] = p[1] + oz;
-    P[p6 + 3] = p[0] - ox; P[p6 + 4] = yy; P[p6 + 5] = p[1] - oz;
+    P[p6] = p[0] + n[0] * hwP; P[p6 + 1] = yy; P[p6 + 2] = p[1] + n[1] * hwP;
+    P[p6 + 3] = p[0] - n[0] * hwN; P[p6 + 4] = yy; P[p6 + 5] = p[1] - n[1] * hwN;
     UV[u4] = ci; UV[u4 + 1] = 1; UV[u4 + 2] = ci; UV[u4 + 3] = 0;
     RD[p6] = wi; RD[p6 + 1] = r1; RD[p6 + 2] = r2;
     RD[p6 + 3] = wi; RD[p6 + 4] = r1; RD[p6 + 5] = r2;

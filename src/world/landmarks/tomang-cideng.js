@@ -1362,24 +1362,38 @@ export function initTomangCideng(ctx) {
         emitBankStrip(southBankPts, +1, 2.35);
         emitBankStrip(northBankPts, -1, 1.35);
 
-        /* 3) TAMAN MEDIAN NW (belakang Pos Polisi Harmoni, -764..-740, -1865..-1820):
-              Dek rumput hijau + curb hitam-putih + 2 bak beton krem pohon besar + 2 pilar oktagonal + hoarding MRT CP202! */
-        const fMedN = frame(-752.0, -1832.0, -1.36);
-        LMK.put(matAndesite, box(fMedN, 0, 0, -0.15, 22.0, 0.48, 12.5), -1);
-        LMK.put(matLeafD,    box(fMedN, 0, 0,  0.33, 20.6, 0.14, 11.2), -1);
-        /* 2 Bak tanaman beton krem persegi membingkai 2 pohon peneduh raksasa (persis kanan Street View final_step_102.png!) */
-        for (const [px, pz] of [[-750.0, -1826.0], [-753.0, -1836.0]]) {
-          LMK.put(stoneLM,       box(frame(px, pz, -0.22), 0, 0, 0.35, 3.4, 0.78, 3.4), -1);
-          LMK.put(matWhiteClean, box(frame(px, pz, -0.22), 0, 0, 1.13, 3.6, 0.12, 3.6), -1);
-          LMK.put(matLeafL,      box(frame(px, pz, -0.22), 0, 0, 1.02, 2.8, 0.24, 2.8), -1);
+        /* 3) TAMAN PENGHIJAUAN BELAKANG POS POLISI HARMONI (z = -1816..-1837.5, rapat ke kepala gorong-gorong kanal -1838.0, 0% masuk air!) */
+        const fMedN = frame(-749.8, -1827.2, -1.35);
+        LMK.put(matAndesite, box(fMedN, 0, 0, -0.15, 21.2, 0.56, 13.6), -1);
+        LMK.put(matLeafD,    box(fMedN, 0, 0,  0.41, 19.8, 0.16, 12.2), -1);
+        LMK.put(matLeafL,    box(fMedN, 0, 0,  0.56, 17.6, 0.08, 10.0), -1);
+        /* 2 Bak tanaman beton krem persegi + pagar semak hias membingkai pohon peneduh matang di belakang Pos Polisi Harmoni */
+        for (const [px, pz] of [[-749.0, -1823.5], [-751.2, -1832.2]]) {
+          LMK.put(stoneLM,       box(frame(px, pz, -0.22), 0, 0, 0.52, 3.6, 0.72, 3.6), -1);
+          LMK.put(matWhiteClean, box(frame(px, pz, -0.22), 0, 0, 1.24, 3.8, 0.12, 3.8), -1);
+          LMK.put(matLeafL,      box(frame(px, pz, -0.22), 0, 0, 1.12, 3.0, 0.24, 3.0), -1);
         }
-        /* Hoarding MRT Jakarta Fase 2A (CP202) putih dengan strip biru di sisi utara-barat median (persis Street View Apr 2025!) */
-        for (let k = 0; k < 6; k++) {
-          const hx = -760.5 - k * 1.4, hz = -1840.0 - k * 5.2;
-          if (hitDriveHarm(hx, hz, 0.6)) continue;
-          const fHr = frame(hx, hz, -1.32);
-          LMK.put(matWhiteClean, box(fHr, 0, 0, -0.15, 5.2, 2.55, 0.22), -1);
-          LMK.put(matTJBlu,      box(fHr, 0, 0,  2.12, 5.22, 0.28, 0.26), -1);
+        const harmShrubs = (window.__EXTRA_SHRUBS = window.__EXTRA_SHRUBS || []);
+        for (const [sx, sz, fl] of [[-746.2, -1821.5, 1], [-752.4, -1826.0, 0], [-747.0, -1830.5, 1], [-753.2, -1834.8, 0], [-748.8, -1835.2, 1]]) {
+          harmShrubs.push([sx, sz, 0.86, Math.abs(sx + sz) % 6.28, fl]);
+        }
+
+        /* 3B) MARKA KOTAK KUNING SIMPANG HARMONI (Yellow Box Junction besar + silang diagonal X tegas khas persimpangan utama Jakarta!) */
+        {
+          const ybjX = -730.0, ybjZ = -1764.0, ybjYaw = -0.18;
+          const ybjW = 32.0, ybjD = 26.0, ybjY = 0.614, ybjH = 0.014, bW = 0.62, dW = 0.52;
+          const fYbj = frame(ybjX, ybjZ, ybjYaw);
+          const keepYbj = { keepMacro: true };
+          // 4 sisi bingkai kotak kuning luar
+          LMK.put(matYelDKI, box(fYbj, 0, -ybjD * 0.5, ybjY, ybjW + bW, ybjH, bW), -1, keepYbj);
+          LMK.put(matYelDKI, box(fYbj, 0,  ybjD * 0.5, ybjY, ybjW + bW, ybjH, bW), -1, keepYbj);
+          LMK.put(matYelDKI, box(fYbj, -ybjW * 0.5, 0, ybjY, bW, ybjH, ybjD + bW), -1, keepYbj);
+          LMK.put(matYelDKI, box(fYbj,  ybjW * 0.5, 0, ybjY, bW, ybjH, ybjD + bW), -1, keepYbj);
+          // 2 garis diagonal silang X menyambung sudut ke sudut
+          const diagLen = Math.hypot(ybjW, ybjD);
+          const diagAng = Math.atan2(ybjD, ybjW);
+          LMK.put(matYelDKI, box(frame(ybjX, ybjZ, ybjYaw + diagAng), 0, 0, ybjY, diagLen, ybjH, dW), -1, keepYbj);
+          LMK.put(matYelDKI, box(frame(ybjX, ybjZ, ybjYaw - diagAng), 0, 0, ybjY, diagLen, ybjH, dW), -1, keepYbj);
         }
 
         /* 4) GANTRY TRUSS BAJA GALVANIS RPPJ DI ATAS JL. CONTRA FLOW / JL. HAYAM WURUK (persis kiri atas Street View Apr 2025, bebas dari billboard Pos Polisi!) */

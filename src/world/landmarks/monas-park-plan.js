@@ -23,6 +23,16 @@ export const CENTRAL_BLOCK = { half: 121, radius: 25 };
 /** Paved west arm between the ring and Taman Air Mancur Pesona Monas. */
 export const WEST_ARM_PLAZA = [[-318, -955], [-212, -955], [-212, -872], [-318, -872]];
 
+/** Real OSM polygon of Taman Pandang Istana (w1160791201 / w1175573009) outside the NW Monas fence & SW of Silang NW. */
+export const TAMAN_PANDANG_ID = 'w1160791201';
+export const TAMAN_PANDANG_RING = Object.freeze([
+  [-440.5, -1261.0], [-443.0, -1265.5], [-449.0, -1269.5], [-454.5, -1271.0],
+  [-457.5, -1271.0], [-461.5, -1270.0], [-465.5, -1268.0], [-469.0, -1264.5],
+  [-471.5, -1260.0], [-472.0, -1251.0], [-470.5, -1248.0], [-448.0, -1250.0],
+  [-439.5, -1257.0],
+]);
+const _TAMAN_PANDANG_LOOP = [...TAMAN_PANDANG_RING, TAMAN_PANDANG_RING[0]];
+
 /** OSM centrelines of the eight Silang Merdeka carriageways (two per diagonal). */
 export const SILANG_CARRIAGEWAY_IDS = Object.freeze([
   'w256807112', 'w256807113', // Barat Laut
@@ -87,13 +97,35 @@ export function distToPolyline(x, z, p) {
   return d;
 }
 
-function pointInRing(x, z, r) {
+export function pointInPoly(x, z, r) {
   let c = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
     const [xi, zi] = r[i], [xj, zj] = r[j];
     if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
   }
   return c;
+}
+
+export function inTamanPandang(x, z, pad = 0) {
+  if (pointInPoly(x, z, TAMAN_PANDANG_RING)) return true;
+  return pad > 0 && distToPolyline(x, z, _TAMAN_PANDANG_LOOP) < pad;
+}
+
+export function distToMonasPerimeterFence(x, z, perimeter) {
+  let d = Infinity;
+  for (let i = 0; i < perimeter.length; i++) {
+    const dd = distToPolyline(x, z, perimeter[i].p);
+    if (dd < d) d = dd;
+  }
+  return d;
+}
+
+export function isSilangTreeClear(x, z, parkRing, perimeter, padFence = 5.5) {
+  if (inPelataranRing(x, z, 4)) return false;
+  if (parkRing && !pointInPoly(x, z, parkRing)) return false;
+  if (perimeter?.length && distToMonasPerimeterFence(x, z, perimeter) < padFence) return false;
+  if (inTamanPandang(x, z, 3.0)) return false;
+  return true;
 }
 
 /**
@@ -106,7 +138,7 @@ export function classifyMonasFences(fences, parkRing) {
     const p = f.p;
     const nearTugu = p.every(([x, z]) => Math.hypot(x - MONAS_CENTRE[0], z - MONAS_CENTRE[1]) < 120);
     if (nearTugu) { tugu.push(f); continue; }
-    const inside = p.every(([x, z]) => pointInRing(x, z, parkRing) || distToPolyline(x, z, [...parkRing, parkRing[0]]) < 6);
+    const inside = p.every(([x, z]) => pointInPoly(x, z, parkRing) || distToPolyline(x, z, [...parkRing, parkRing[0]]) < 6);
     (inside ? perimeter : other).push(f);
   }
   return { perimeter, tugu, other };

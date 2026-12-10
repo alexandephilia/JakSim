@@ -456,11 +456,12 @@ export function initTanahAbangSlipi(ctx) {
   /* RS Pelni Gedung Rawat Inap (w487378302) & Ruang Teratai (w582182388) */
   for (const hid of ['w487378302', 'w582182388']) {
     addDet(hid, ({ r, fid, ring, scaleR }) => {
-      const H = r.h;
-      LMK.put(matWhiteClean, ext([scaleR(ring, 0.995)], 0, H - 0.8), fid);
+      const H = r.h, glassCore = safeInset(ring, 0.48) || scaleR(ring, 0.94);
+      LMK.put(w1SkyGlass,    ext([glassCore], 1.6, H - 1.4), fid);
+      LMK.put(matWhiteClean, ext([ring], 0, 3.6), fid);
+      for (let y = 5.15; y < H - 1.8; y += 3.6) LMK.put(matWhiteClean, ext([ring], y, Math.min(H - 1.4, y + 2.05)), fid);
       LMK.put(matHarkitTeal, ext([scaleR(ring, 1.012)], H - 1.8, H - 0.6), fid);
       LMK.put(matWhiteClean, ext([scaleR(ring, 1.016)], H - 0.6, H + 0.8), fid);
-      for (let y = 3.6; y < H - 2.2; y += 3.6) LMK.put(w1SkyGlass, ext([scaleR(ring, 1.002)], y, y + 1.55), fid);
     });
   }
 
@@ -543,9 +544,11 @@ export function initTanahAbangSlipi(ctx) {
     addDet(id, ({ r, fid, ring, scaleR, cx, cz }) => {
       const H = r.h;
       LMK.put(matAndesite,   ext([scaleR(ring, 1.006)], 0, 1.4), fid);
-      LMK.put(w1Champ,       ext([scaleR(ring, 0.992)], 1.4, H - 2.6), fid);
+      const glassCore = safeInset(ring, 0.48) || scaleR(ring, 0.94);
+      LMK.put(w1SkyGlass, ext([glassCore], 2.2, H - 2.2), fid);
+      LMK.put(w1Champ,    ext([ring], 1.4, 4.6), fid);
       /* Jendela persegi teratur + mahkota atap gelombang kaca zamrud-toska ikonik RSAB Harapan Kita! */
-      for (let y = 4.6; y < H - 3.4; y += 3.8) LMK.put(w1SkyGlass, ext([scaleR(ring, 0.998)], y, y + 1.85), fid);
+      for (let y = 6.45; y < H - 2.6; y += 3.8) LMK.put(w1Champ, ext([ring], y, Math.min(H - 2.4, y + 1.95)), fid);
       LMK.put(matHarkitTeal, ext([scaleR(ring, 1.022)], H - 2.6, H - 0.6), fid);
       LMK.put(matWhiteClean, ext([scaleR(ring, 1.026)], H - 0.6, H + 0.8), fid);
       LMK.put(matHarkitTeal, ext([scaleR(ring, 0.72)], H + 0.7, H + 3.4), fid);
@@ -565,8 +568,11 @@ export function initTanahAbangSlipi(ctx) {
   addDet('w495395052', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h; // 32 m
     LMK.put(matAndesite,   ext([scaleR(ring, 1.006)], 0, 2.0), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.994)], 2.0, 16.5), fid);
-    for (const y of [5.5, 9.8, 13.6]) LMK.put(w1SkyGlass, ext([scaleR(ring, 0.999)], y, y + 1.8), fid);
+    LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.48) || scaleR(ring, 0.94)], 2.4, 16.2), fid);
+    LMK.put(matWhiteClean, ext([ring], 2.0, 5.5), fid);
+    LMK.put(matWhiteClean, ext([ring], 7.3, 9.8), fid);
+    LMK.put(matWhiteClean, ext([ring], 11.6, 13.6), fid);
+    LMK.put(matWhiteClean, ext([ring], 15.4, 16.5), fid);
     /* Prisma kaca emerald-teal bertingkat & miring di bagian atas */
     LMK.put(matHarkitTeal, ext([scaleR(ring, 0.96)], 16.5, 25.0), fid);
     LMK.put(matHarkitTeal, ext([scaleR(ring, 0.84)], 25.0, H), fid);
@@ -711,8 +717,9 @@ export function initTanahAbangSlipi(ctx) {
   addDet('w120911811', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], 0, 1.6), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.994)], 1.6, H - 2.4), fid);
-    LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.002)], 3.8, 12.5), fid);
+    LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.48) || scaleR(ring, 0.94)], 3.4, 12.8), fid);
+    LMK.put(matWhiteClean, ext([ring], 1.6, 3.8), fid);
+    LMK.put(matWhiteClean, ext([ring], 12.5, H - 2.4), fid);
     LMK.put(spbuBlu,       ext([scaleR(ring, 1.018)], H - 2.8, H - 0.6), fid);
     LMK.put(matAluSilver,  ext([scaleR(ring, 1.022)], H - 0.6, H + 0.9), fid);
     LMK.put(w1SkyGlass,    ext([scaleR(ring, 0.42)], H + 0.8, H + 3.2), fid);
@@ -908,9 +915,10 @@ export function initTanahAbangSlipi(ctx) {
     LMK.put(matAluSilver, ext([scaleR(ring, 1.016)], H - 0.8, H + 0.8), fid);
   });
   addDet('w492512057', ({ r, fid, ring, scaleR, cx, cz }) => {
-    const H = r.h;
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 0, H - 1.2), fid);
-    for (let y = 4.2; y < H - 2.0; y += 3.6) LMK.put(w1SkyGlass, ext([scaleR(ring, 1.002)], y, y + 1.6), fid);
+    const H = r.h, glassCore = safeInset(ring, 0.48) || scaleR(ring, 0.94);
+    LMK.put(w1SkyGlass,    ext([glassCore], 1.8, H - 1.4), fid);
+    LMK.put(matWhiteClean, ext([ring], 0, 4.2), fid);
+    for (let y = 5.8; y < H - 1.6; y += 3.6) LMK.put(matWhiteClean, ext([ring], y, Math.min(H - 1.2, y + 2.0)), fid);
     LMK.put(matPolriNavy,  ext([scaleR(ring, 1.018)], H - 1.8, H - 0.4), fid);
     LMK.put(matWhiteClean, ext([scaleR(ring, 1.020)], H - 0.4, H + 0.9), fid);
     const es = longestEdges(ring, 16);
@@ -966,8 +974,9 @@ export function initTanahAbangSlipi(ctx) {
     addDet(id, ({ r, fid, ring, scaleR, cx, cz }) => {
       const H = r.h;
       LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], 0, 1.8), fid);
-      LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 1.8, H - 1.4), fid);
-      for (let y = 5.2; y < H - 2.4; y += 3.8) LMK.put(w1SkyGlass, ext([scaleR(ring, 1.002)], y, y + 1.85), fid);
+      LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.48) || scaleR(ring, 0.94)], 2.2, H - 1.8), fid);
+      LMK.put(matWhiteClean, ext([ring], 1.8, 5.2), fid);
+      for (let y = 7.05; y < H - 1.8; y += 3.8) LMK.put(matWhiteClean, ext([ring], y, Math.min(H - 1.4, y + 1.95)), fid);
       /* Pita mahkota khas PLN: biru sian listrik + kuning petir */
       LMK.put(matPlnCyan,    ext([scaleR(ring, 1.018)], H - 2.2, H - 0.6), fid);
       LMK.put(spbuYel,       ext([scaleR(ring, 1.022)], H - 0.6, H - 0.1), fid);
@@ -1008,10 +1017,11 @@ export function initTanahAbangSlipi(ctx) {
   /* F) DINAS PERTAMANAN & HUTAN KOTA PROVINSI DKI JAKARTA (w155112811, 18 m — biofilik rimbun!) */
   addDet('w155112811', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 0, H - 1.2), fid);
+    LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.48) || scaleR(ring, 0.94)], 1.6, H - 1.6), fid);
+    LMK.put(matWhiteClean, ext([ring], 0, 4.2), fid);
     for (let y = 4.2; y < H - 2.4; y += 4.2) {
-      LMK.put(w1SkyGlass, ext([scaleR(ring, 1.002)], y, y + 1.9), fid);
-      LMK.put(matLeafL,   ext([scaleR(ring, 1.022)], y - 0.4, y + 0.5), fid); // teras tanaman hijau tiap lantai
+      LMK.put(matWhiteClean, ext([ring], y + 1.9, Math.min(H - 1.2, y + 4.2)), fid);
+      LMK.put(matLeafL,      ext([scaleR(ring, 1.022)], y - 0.4, y + 0.5), fid); // teras tanaman hijau tiap lantai
     }
     LMK.put(matTerra, ext([scaleR(ring, 1.024)], H - 1.2, H + 1.4), fid);
     const es = longestEdges(ring, 14);
@@ -1123,10 +1133,11 @@ export function initTanahAbangSlipi(ctx) {
   ['w500037697', 'w500037698', 'w500037699', 'w500037700', 'w500037701', 'w500037702', 'w155115834'].forEach((rid, idx) => {
     addDet(rid, ({ r, fid, ring, scaleR }) => {
       const H = r.h;
-      LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 0, H - 0.8), fid);
+      LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.48) || scaleR(ring, 0.94)], 1.4, H - 1.2), fid);
+      LMK.put(matWhiteClean, ext([ring], 0, 3.6), fid);
       for (let y = 3.6; y < H - 1.8; y += 3.3) {
-        LMK.put(w1SkyGlass,  ext([scaleR(ring, 0.998)], y, y + 1.4), fid);
-        LMK.put(matCoolGrey, ext([scaleR(ring, 1.012)], y - 0.35, y), fid);
+        LMK.put(matWhiteClean, ext([ring], y + 1.4, Math.min(H - 0.8, y + 3.3)), fid);
+        LMK.put(matCoolGrey,   ext([scaleR(ring, 1.012)], y - 0.35, y), fid);
       }
       LMK.put(RUSUN_ACC[idx % RUSUN_ACC.length], ext([scaleR(ring, 1.018)], H - 1.4, H - 0.2), fid);
       LMK.put(rid === 'w155115834' ? matCoolGrey : matTerra, ext([scaleR(ring, 0.97)], H - 0.2, H + 1.8), fid);
@@ -1151,8 +1162,9 @@ export function initTanahAbangSlipi(ctx) {
     addDet(id, ({ r, fid, ring, scaleR, cx, cz }) => {
       const H = r.h;
       LMK.put(matAndesite,   ext([scaleR(ring, 1.006)], 0, 1.4), fid);
-      LMK.put(matWhiteClean, ext([scaleR(ring, 0.992)], 1.4, H - 1.6), fid);
-      for (let y = 4.4; y < H - 2.4; y += 3.8) LMK.put(w1SkyGlass, ext([scaleR(ring, 1.002)], y, y + 1.8), fid);
+      LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.48) || scaleR(ring, 0.94)], 2.0, H - 1.8), fid);
+      LMK.put(matWhiteClean, ext([ring], 1.4, 4.4), fid);
+      for (let y = 6.2; y < H - 1.8; y += 3.8) LMK.put(matWhiteClean, ext([ring], y, Math.min(H - 1.6, y + 2.0)), fid);
       LMK.put(bandMat,       ext([scaleR(ring, 1.018)], H - 2.0, H - 0.5), fid);
       LMK.put(roofMat,       ext([scaleR(ring, 0.96)], H - 0.5, H + 2.2), fid);
       const es = longestEdges(ring, 14);

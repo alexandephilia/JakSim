@@ -29,6 +29,8 @@ export function initMonasSouthAndRing(ctx) {
     patch, placeSignOnEdge, pts2, putArchSign, rep, scene, spbuBlu, spbuRed, spbuYel, spireM, stoneLM,
     w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, waterMat, woodLM,
   } = ctx;
+  const gg = createGroundGrammar(ctx);
+  const { matPedGranite, matConcreteSlab, matDriveAsphalt, matPavingBlock } = gg.mats;
 
   /* ---- Bespoke Photo-Verified PBR & True 3D Channel Lettering Materials ---- */
   const mat3DGold     = mk3DChannelMat(patch, rep, 'ms3dGold',    0xeac464, 'vec3(1.22, 0.96, 0.38)', { roughness: 0.22, metalness: 0.56, dayGlow: 0.14, nightGlow: 1.55 });
@@ -264,8 +266,38 @@ export function initMonasSouthAndRing(ctx) {
     LMK.put(matAndesite, ext([scaleR(ring, 1.004)], 0, 2.2), fid);
     LMK.put(matBsiGlass, ext([safeInset(ring, 0.85)], 2.2, podH), fid);
     LMK.put(matBsiChamp, ext([scaleR(ring, 1.008)], podH - 1.2, podH + 0.55), fid);
-    LMK.put(matCivicRoof, box(o, uM, vM, podH + 0.52, uS * 0.90, 0.14, vS * 0.90), fid);
-    LMK.put(matLeafL,     box(o, uM, vM, podH + 0.66, uS * 0.80, 0.45, vS * 0.80), fid);
+    /* Articulated Green-Building Podium Roof Garden (glass balustrade, stone promenade, framed turf beds, pergola & solar strip — ZERO bare green box!) */
+    LMK.put(matCivicRoof, box(o, uM, vM, podH + 0.52, uS * 0.94, 0.14, vS * 0.94), fid);
+    LMK.put(matPedGranite, box(o, uM, vM, podH + 0.66, uS * 0.88, 0.10, vS * 0.88), fid);
+    /* Perimeter glass safety balustrade & champagne coping rail around podium roof terrace */
+    for (const sd of [-1, 1]) {
+      LMK.put(matBsiGlass, box(o, uM, vM + sd * (vS * 0.45), podH + 0.66, uS * 0.90, 1.12, 0.10), fid);
+      LMK.put(matBsiChamp, box(o, uM, vM + sd * (vS * 0.45), podH + 1.76, uS * 0.91, 0.10, 0.16), fid);
+      LMK.put(matBsiGlass, box(o, uM + sd * (uS * 0.45), vM, podH + 0.66, 0.10, 1.12, vS * 0.90), fid);
+      LMK.put(matBsiChamp, box(o, uM + sd * (uS * 0.45), vM, podH + 1.76, 0.16, 0.10, vS * 0.91), fid);
+    }
+    /* Two curbed landscaped garden beds on north & south podium wings + timber terrace pergola */
+    for (const sv of [-1, 1]) {
+      const gv = vM + sv * (vS * 0.34);
+      const gw = uS * 0.66, gd = Math.max(4.8, vS * 0.16);
+      LMK.put(matAndesite, box(o, uM, gv, podH + 0.72, gw + 0.7, 0.44, gd + 0.7), fid);
+      LMK.put(w1Green,     box(o, uM, gv, podH + 1.10, gw - 0.1, 0.14, gd - 0.1), fid);
+      for (const du of [-gw * 0.32, 0, gw * 0.32]) {
+        const [sx, sz] = o.P(uM + du, gv);
+        window.__EXTRA_SHRUBS?.push([sx, podH + 1.24, sz, (du + sv) * 0.4, 1.35, 0.78, 1.25, 0.18, 0.50, 0.22]);
+      }
+    }
+    /* North podium terrace timber deck & champagne-steel louver pergola */
+    const pV = vM - vS * 0.35;
+    LMK.put(woodLM,      box(o, uM - uS * 0.24, pV, podH + 0.76, 8.4, 0.10, 4.4), fid);
+    LMK.put(matBsiChamp, box(o, uM - uS * 0.24, pV, podH + 3.45, 8.6, 0.18, 4.6), fid);
+    for (const px of [-3.6, 3.6]) for (const pz of [-1.8, 1.8]) {
+      LMK.put(matDarkCharc, cyl(...o.P(uM - uS * 0.24 + px, pV + pz), podH + 0.80, 2.65, 0.10, 0.10, 6), fid);
+    }
+    /* Photovoltaic solar array strip on south podium utility wing */
+    for (let si = -2; si <= 2; si++) {
+      LMK.put(matCivicNavy, box(o, uM + si * 3.8, vM + vS * 0.34, podH + 1.32, 3.1, 0.10, 2.2), fid);
+    }
     /* Grounded north arrival porte-cochere facing Medan Merdeka Selatan */
     const eNBsi = pickFacingEdge(ring, cx, cz, 0, -1, 12);
     if (eNBsi) {
@@ -2295,9 +2327,8 @@ export function initMonasSouthAndRing(ctx) {
     ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
     ctx.CUSTOM_STERILE_RECTS = ctx.CUSTOM_STERILE_RECTS || [];
     ctx.CUSTOM_STERILE_RECTS.push([-372, -186, -324, -168]);
+    ctx.CUSTOM_STERILE_RECTS.push([-472, -316, -346, -195]); // BSI Tower + Kementerian ESDM Ring-1 forecourt (zero procedural apron z-fight!)
     const waSeatsCivic = WORLD_ANCHORS ? WORLD_ANCHORS.seats : null;
-    const gg = createGroundGrammar(ctx);
-    const { matPedGranite, matConcreteSlab, matDriveAsphalt, matPavingBlock } = gg.mats;
     const danaFid = BID.get('w1244102882') ?? -1;
     const bumnFid = BID.get('w120691271') ?? -1;
 
@@ -2375,20 +2406,130 @@ export function initMonasSouthAndRing(ctx) {
         LMK.put(lbGlow,       new THREE.SphereGeometry(0.24, 8, 6).translate(lx, 5.72, lz), -1);
       }
 
-      /* 3) BSI Tower East Sidewalk Plaza & North Arrival Forecourt (x=-402..-346, z=-316..-196) */
+      /* 3) BSI TOWER & KEMENTERIAN ESDM RING-1 PARCEL COMPOSITION (x=-470..-346, z=-314..-196)
+            Strict non-coplanar vertical hierarchy: Base granite y=-0.15..0.09 (below OSM road asphalt 0.14..0.165),
+            Raised pedestrian islands & walkways y=0.05..0.21 (strictly clear of OSM service road centrelines!) -> ZERO terrain/apron Z-fighting! */
       const fBsiEast = frame(-355.5, -252.0, Math.PI * 0.5 - 0.048);
-      LMK.put(matPedGranite,  box(fBsiEast, 0, 0, 0.05, 114.0, 0.11, 18.0), -1);
-      LMK.put(matPavingBlock, box(fBsiEast, 0, 4.5, 0.11, 110.0, 0.05, 5.5), -1);
-      gg.emitCurbAndDrains(fBsiEast, -54.0, 54.0, -8.8, 0.09, {
-        style: 'bw', cuts: [[-38.0, -28.0]], drainOut: -0.42, fid: -1,
+      /* Continuous sub-road base granite slab strictly below OSM road elevation (yTop=0.09) */
+      LMK.put(matPedGranite,  box(fBsiEast, 0, 0, PLINTH_EMBED_Y, 112.0, 0.24, 18.0), -1);
+      /* Raised east pedestrian promenade strictly east of w557162800 (v=+2.0..+8.2 -> x=-353.5..-347.3, yTop=0.21) */
+      LMK.put(matPavingBlock, box(fBsiEast, 0, 5.1, 0.05, 108.0, 0.16, 6.2), -1);
+      gg.emitCurbAndDrains(fBsiEast, -52.0, 52.0, 2.0, 0.13, {
+        style: 'bw', cuts: [[-38.0, -28.0], [32.0, 40.0]], drainOut: -0.42, fid: -1,
       });
-      gg.emitFramedPlanter(fBsiEast, -20.0, -4.4, 0.16, 13.0, 2.2, { flowers: true, fid: -1 });
-      gg.emitFramedPlanter(fBsiEast,  18.0, -4.4, 0.16, 14.0, 2.2, { flowers: true, fid: -1 });
-      const fBsiNorth = frame(-384.0, -304.0, 0.048);
-      LMK.put(matPedGranite,   box(fBsiNorth, 0, 0, 0.05, 42.0, 0.11, 18.0), -1);
-      LMK.put(matDriveAsphalt, box(fBsiNorth, 0, -3.5, 0.10, 38.0, 0.06, 6.2), -1);
-      gg.emitFramedPlanter(fBsiNorth, -13.5, 4.8, 0.16, 11.0, 2.4, { flowers: true, fid: -1 });
-      gg.emitFramedPlanter(fBsiNorth,  13.5, 4.8, 0.16, 11.0, 2.4, { flowers: true, fid: -1 });
+      gg.emitFramedPlanter(fBsiEast, -20.0, 5.2, 0.20, 12.5, 2.0, { flowers: true, fid: -1 });
+      gg.emitFramedPlanter(fBsiEast,  18.0, 5.2, 0.20, 13.5, 2.0, { flowers: true, fid: -1 });
+
+      /* 3B) BSI TOWER NORTH ARRIVAL FORECOURT (strictly non-coplanar with w557162800/w1035020290/w540378478!) */
+      const fBsiNorth = frame(-383.5, -303.5, 0.048);
+      /* Sub-road granite apron (yTop=0.09, zero overlap with fBsiEast x=-364.5) */
+      LMK.put(matPedGranite, box(fBsiNorth, -1.5, 0, PLINTH_EMBED_Y, 37.0, 0.24, 18.0), -1);
+      /* Raised ceremonial front island strictly between drop-off lane w557162800 (z=-295.5) & frontage road w540378478 (z=-311.5) */
+      const fBsiIsl = frame(-378.5, -303.8, 0.048);
+      LMK.put(matPedGranite, box(fBsiIsl, 0, 0, 0.05, 24.5, 0.16, 10.6), -1);
+      LMK.put(matAndesite,   box(fBsiIsl, 0, 0, 0.18, 25.0, 0.06, 11.1), -1);
+      /* Central BSI reflecting water basin with dark andesite coping + turquoise illuminated water line */
+      LMK.put(matAndesite, box(fBsiIsl, 0.5, 0.4, 0.20, 11.4, 0.42, 4.4), -1);
+      LMK.put(waterMat,    box(fBsiIsl, 0.5, 0.4, 0.48, 10.4, 0.06, 3.4), -1);
+      LMK.put(lbGlow,      box(fBsiIsl, 0.5, 0.4, 0.52,  9.2, 0.04, 0.18), -1);
+      /* Flanking tropical flowering planters & 3 ceremonial Ring-1 flagpoles (Merah Putih, BSI, BUMN) */
+      gg.emitFramedPlanter(fBsiIsl, -8.4, 0.4, 0.21, 5.4, 4.0, { flowers: true, fid: -1 });
+      gg.emitFramedPlanter(fBsiIsl,  9.2, 0.4, 0.21, 4.6, 4.0, { flowers: true, fid: -1 });
+      for (let fi = -1; fi <= 1; fi++) {
+        const [fx, fz] = fBsiIsl.P(0.5 + fi * 2.4, -3.4);
+        LMK.put(matAndesite, cyl(fx, fz, 0.20, 0.42, 0.42, 0.36, 8), -1);
+        LMK.put(spireM,      cyl(fx, fz, 0.60, 8.8 + (fi === 0 ? 1.1 : 0), 0.06, 0.04, 6), -1);
+        const fTop = 9.4 + (fi === 0 ? 1.1 : 0);
+        if (fi === 0) {
+          LMK.put(mat3DRed,   new THREE.BoxGeometry(1.55, 0.48, 0.06).translate(fx + 0.78, fTop - 0.30, fz), -1);
+          LMK.put(mat3DWhite, new THREE.BoxGeometry(1.55, 0.48, 0.06).translate(fx + 0.78, fTop - 0.78, fz), -1);
+        } else {
+          LMK.put(fi === -1 ? mat3DTeal : matCivicNavy, new THREE.BoxGeometry(1.35, 0.84, 0.06).translate(fx + 0.68, fTop - 0.52, fz), -1);
+        }
+      }
+      /* Modern Ring-1 steel-and-granite perimeter fence along Jl. Medan Merdeka Selatan frontage (z=-309.2) with glowing bollards */
+      for (let u = -11.5; u <= 11.5; u += 4.6) {
+        const [px, pz] = fBsiIsl.P(u, -5.0);
+        LMK.put(matAndesite,  box(fBsiIsl, u, -5.0, 0.16, 0.52, 1.55, 0.52), -1);
+        LMK.put(matBsiChamp,  box(fBsiIsl, u, -5.0, 1.70, 0.58, 0.12, 0.58), -1);
+        if (u < 11.0) {
+          LMK.put(matAndesite,  box(fBsiIsl, u + 2.3, -5.0, 0.16, 4.1, 0.48, 0.30), -1);
+          LMK.put(matDarkCharc, box(fBsiIsl, u + 2.3, -5.0, 0.64, 4.1, 0.96, 0.08), -1);
+        }
+        const [bx, bz] = fBsiIsl.P(u, 4.8);
+        LMK.put(matAndesite, cyl(bx, bz, 0.20, 0.76, 0.12, 0.12, 8), -1);
+        LMK.put(lbGlow,      cyl(bx, bz, 0.92, 0.07, 0.125, 0.125, 8), -1);
+      }
+
+      /* 3C) RING-1 BSI TOWER SECURITY & ACCESS GATEHOUSE (Pos Pengamanan BSI Tower on entry/exit median x=-396.5, z=-304.8) */
+      const fBsiGate = frame(-396.5, -304.8, 0.048);
+      LMK.put(matPedGranite, box(fBsiGate, 0, 0, 0.06, 2.8, 0.16, 6.4), -1);
+      LMK.put(matAndesite,   box(fBsiGate, 0, 0, 0.20, 2.2, 0.92, 3.8), -1);
+      LMK.put(matBsiGlass,   box(fBsiGate, 0, 0, 1.10, 2.0, 1.55, 3.6), -1);
+      LMK.put(matDarkCharc,  box(fBsiGate, 0, 0, 2.65, 2.3, 0.28, 4.0), -1);
+      /* Sleek cantilevered champagne-slate security inspection canopy spanning entry & exit lanes */
+      LMK.put(matDarkCharc,  box(fBsiGate, 0, -0.2, 3.72, 10.4, 0.34, 4.6), -1);
+      LMK.put(matBsiChamp,   box(fBsiGate, 0, -0.2, 4.06, 10.6, 0.18, 4.8), -1);
+      LMK.put(lbGlow,        box(fBsiGate, 0, -0.2, 3.66,  8.8, 0.06, 2.6), -1);
+      for (const ox of [-4.6, 4.6]) {
+        LMK.put(matDarkCharc, cyl(...fBsiGate.P(ox, -0.2), 0.12, 3.62, 0.16, 0.14, 8), -1);
+      }
+      /* Dual red-white access boom barriers guarding entry & exit lanes */
+      for (const sd of [-1, 1]) {
+        LMK.put(mat3DGold,  box(fBsiGate, sd * 1.35, -2.0, 0.20, 0.32, 0.96, 0.32), -1);
+        LMK.put(mat3DRed,   box(fBsiGate, sd * 2.95, -2.0, 0.98, 2.9,  0.09, 0.09), -1);
+        LMK.put(mat3DWhite, box(fBsiGate, sd * 2.95, -2.0, 1.00, 1.3,  0.10, 0.10), -1);
+      }
+
+      /* 3D) WEST LANDSCAPED BUFFER & KEMENTERIAN ESDM CEREMONIAL FORECOURT (x=-466..-401, z=-309..-276)
+             Replaces bare grey dirt patches between BSI Tower & ESDM Heritage with curbed green campus gardens, flagpole parterre & Ring-1 fence! */
+      /* Curbed green landscape buffer between BSI Tower west flank (x=-401) & ESDM curved driveway w756454036 (x=-423) */
+      const fBufWest = frame(-412.5, -293.5, 0.048);
+      LMK.put(matPedGranite, box(fBufWest, 0, 0, PLINTH_EMBED_Y, 19.0, 0.24, 28.0), -1);
+      LMK.put(matAndesite,   box(fBufWest, 0, 0, 0.06, 15.6, 0.38, 23.6), -1);
+      LMK.put(w1Green,       box(fBufWest, 0, 0, 0.38, 14.4, 0.12, 22.4), -1);
+      for (const [su, sv] of [[-4.2, -7.2], [4.2, -7.2], [-3.8, 0.0], [3.8, 1.5], [-4.0, 7.6], [4.0, 7.2]]) {
+        const [sx, sz] = fBufWest.P(su, sv);
+        window.__EXTRA_SHRUBS?.push([sx, 0.50, sz, (su + sv) * 0.25, 1.65, 0.86, 1.45, 0.20, 0.52, 0.20]);
+      }
+      /* Ceremonial landscaped lawn parterre inside ESDM's real curved OSM driveway loop (w756454036: x=-464..-427, z=-307..-282) */
+      const fEsdmFront = frame(-446.0, -295.0, 0.045);
+      LMK.put(matPedGranite, box(fEsdmFront, 0, 0, PLINTH_EMBED_Y, 34.0, 0.24, 22.0), -1);
+      LMK.put(matAndesite,   box(fEsdmFront, 0, 0, 0.06, 30.8, 0.36, 17.6), -1);
+      LMK.put(w1Green,       box(fEsdmFront, 0, 0, 0.36, 29.4, 0.12, 16.2), -1);
+      /* Central sandstone ceremonial flagpole plinth & Indonesian Merah Putih flag facing Jl. Medan Merdeka Selatan */
+      LMK.put(matPedGranite, box(fEsdmFront, 0, 0, 0.42, 6.4, 0.24, 6.4), -1);
+      LMK.put(matDanaWhite,  cyl(...fEsdmFront.P(0, 0), 0.64, 0.56, 1.25, 1.05, 12), -1);
+      const [efx, efz] = fEsdmFront.P(0, 0);
+      LMK.put(spireM,     cyl(efx, efz, 1.18, 11.2, 0.08, 0.045, 8), -1);
+      LMK.put(mat3DRed,   new THREE.BoxGeometry(1.9, 0.58, 0.06).translate(efx + 0.96, 12.05, efz), -1);
+      LMK.put(mat3DWhite, new THREE.BoxGeometry(1.9, 0.58, 0.06).translate(efx + 0.96, 11.47, efz), -1);
+      gg.emitFramedPlanter(fEsdmFront, -10.5, 0.0, 0.42, 5.2, 9.5, { flowers: true, fid: -1 });
+      gg.emitFramedPlanter(fEsdmFront,  10.5, 0.0, 0.42, 5.2, 9.5, { flowers: true, fid: -1 });
+      /* Ring-1 ESDM wrought-iron perimeter fence with stone piers along z=-307.2 + Pos Jaga ESDM at driveway throat (-422.5, -306.8) */
+      for (let u = -16.0; u <= 16.0; u += 4.0) {
+        LMK.put(matDanaWhite, box(fEsdmFront, u, -11.4, 0.14, 0.56, 1.75, 0.56), -1);
+        LMK.put(matAndesite,  box(fEsdmFront, u, -11.4, 1.88, 0.64, 0.12, 0.64), -1);
+        if (u < 15.5) {
+          LMK.put(matAndesite,  box(fEsdmFront, u + 2.0, -11.4, 0.14, 3.5, 0.52, 0.30), -1);
+          LMK.put(matDarkCharc, box(fEsdmFront, u + 2.0, -11.4, 0.66, 3.5, 1.05, 0.08), -1);
+        }
+      }
+      const fEsdmGate = frame(-421.2, -306.4, 0.045);
+      LMK.put(matDanaWhite, box(fEsdmGate, 0, 0, 0.14, 3.2, 2.75, 2.8), -1);
+      LMK.put(matBsiGlass,  box(fEsdmGate, 0, -0.05, 1.12, 2.6, 1.25, 2.9), -1);
+      LMK.put(matDarkCharc, box(fEsdmGate, 0, 0, 2.88, 3.8, 0.28, 3.4), -1);
+      /* Curated Ring-1 botanical shade trees framing BSI Tower West buffer & ESDM Heritage forecourt (zero road/wall overlap!) */
+      for (const [tx, tz, sp, sxz, sy] of [
+        [-412.0, -298.5, 11, 0.90, 1.00], // Ketapang Kencana in BSI-ESDM green buffer (north)
+        [-412.5, -286.0,  3, 0.95, 1.08], // Royal Palm accent in BSI-ESDM green buffer (south)
+        [-456.5, -295.0,  0, 0.94, 1.04], // Angsana framing ESDM ceremonial lawn (west)
+        [-435.5, -295.5, 13, 0.88, 0.98], // Golden Tabebuya framing ESDM ceremonial lawn (east)
+        [-386.8, -304.2,  3, 0.86, 0.98], // Royal Palm accent on BSI front plaza (west)
+        [-369.5, -303.6, 11, 0.86, 0.96], // Ketapang Kencana on BSI front plaza (east)
+      ]) {
+        ctx.state.EXTRA_TREES.push([tx, tz, sp, sxz, sy, 2]);
+      }
 
       /* 4) East Shared BUMN Center Pedestrian Courtyard & Walkway linking Menara Danareksa -> Kementerian BUMN Fountain Lawn */
       const fEastCourt = frame(-256.0, -274.0, 0.045);

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-manager.js';
 import { createRoadCorridorIndex, filletRoadPolyline, buildJunctionApronPolygon, solveBuswayCarriagewayGaps, solveDivergeGores } from './road-corridor-intel.js';
 import { sudirmanBridgeElevation } from './arch/rail-station-frame.js';
+import { solveCorridorLateralDedupe, getCorridorOwnership } from './arch/corridor-ownership.js';
 
 export async function initRoads(ctx) {
   const {
@@ -268,6 +269,52 @@ for (const r of REC.r) {
   } else if (MTA_HUBLIFE_DUAL_IDS.has(r.id)) {
     /* Koridor 2 jalur terpisah Mall Taman Anggrek <-> Hublife / TAR (w=3.5m -> celah bersih 1.0–4.6m untuk median hitam-kuning & PJU ganda, step_20!) */
     r.w = 3.5; r.ln = 1;
+  } else if (r.id === 'w711236785' || r.id === 'w711236784' || r.id === 'w1497160580' || r.id === 'w1369734225') {
+    /* Harmonisasi Jl. Hayam Wuruk timur Kanal Ciliwung / Molenvliet (OSM salah menandai c=busway w=3.8m untuk 3-4 lajur!):
+       promosikan ke primary 3 lajur (9.8 m) agar simetris terhadap Jl. Gajah Mada & bebas gedung Hotel Des Galeries w497574305! */
+    r.c = 'primary';
+    r.w = r.id === 'w1369734225' ? 9.2 : 9.8;
+    r.ln = 3;
+  } else if (r.id === 'w630134594') {
+    /* Jl. Gajah Mada lajur luar barat: 3 lajur bersih (8.4 m) bebas tumpukan aspal busway */
+    r.w = 8.4; r.ln = 3;
+  } else if (r.id === 'w458897483' || r.id === 'w1226244433') {
+    /* Jl. Gajah Mada tepi kanal barat: 2 lajur rapi (6.6 m) agar 0% menabrak busway w1098913645 & memberi celah 3.0 m ke turap Kanal Ciliwung! */
+    r.w = 6.6; r.ln = 2;
+  } else if (r.id === 'w1098913645') {
+    /* Busway Jl. Gajah Mada: kunci 1 lajur presisi (3.2 m) tanpa tumpang tindih dengan w458897483 */
+    r.w = 3.2; r.ln = 1;
+  }
+}
+/* Harmonisasi Kanal Ciliwung Gajah Mada (Molenvliet w499233144): lebar terbuka 15.0 m persis diapit Jl. Gajah Mada & Jl. Hayam Wuruk */
+{
+  const rMol = (REC.w || []).find(w => w.id === 'w499233144');
+  if (rMol && rMol.p && rMol.p.length >= 4) rMol.w = 15.0;
+}
+/* Ratakan garis berhenti cat merah busway masuk Simpang Harmoni agar sejajar kembarannya (nol lajur merah kepanjangan menembus tengah simpang!):
+   - Jl. Suryopranoto: pisahkan stub dalam simpang w723020736 (-743,-1756 -> -753,-1745) agar cat merah berhenti sejajar w1239781892 (-756.5,-1748.5)
+   - Jl. Majapahit: pisahkan stub dalam simpang w449670336 (z < -1728.5) agar cat merah berhenti sejajar w449670356 (-710.5,-1728.5) */
+{
+  const qInvB = 1 / Qd;
+  const r723 = REC.r.find(x => x.id === 'w723020736');
+  if (r723 && r723.p && r723.p.length >= 6) {
+    const stubP = r723.p.slice(0, 4);
+    r723.p = r723.p.slice(2);
+    REC.r.push({ ...r723, id: 'w723020736_harmoni', p: stubP });
+  }
+  const r449 = REC.r.find(x => x.id === 'w449670336');
+  if (r449 && r449.p && r449.p.length >= 4) {
+    const n = r449.p.length;
+    const xA = r449.p[n - 4] * Qd, zA = r449.p[n - 3] * Qd;
+    const xB = r449.p[n - 2] * Qd, zB = r449.p[n - 1] * Qd;
+    if (zB < -1730 && zA > -1728.5) {
+      const t = (-1728.5 - zA) / (zB - zA);
+      const xSplit = Math.round((xA + (xB - xA) * t) * qInvB);
+      const zSplit = Math.round(-1728.5 * qInvB);
+      const stubP = [xSplit, zSplit, r449.p[n - 2], r449.p[n - 1]];
+      r449.p = [...r449.p.slice(0, n - 2), xSplit, zSplit];
+      REC.r.push({ ...r449, id: 'w449670336_harmoni', p: stubP });
+    }
   }
 }
 /* Jahit celah 12.6-17.9 m Koridor 13 Tendean (w562434844 <-> w562434847) agar nol dek beton terpotong di udara */
@@ -1537,8 +1584,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     b.N.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
     b.C.push(tr, tg, tb, tr, tg, tb, br, bg, bb, tr, tg, tb, br, bg, bb, br, bg, bb);
   };
-  const emitSkirtPair = (pl, hwTop, hwBot, yTop, yBot, colTop, colBot, ck, nOvr) => {
-    if (pl.p.length < 2) return;
+  const emitSkirtPair = (pl, hwTop, hwBot, yTop, yBot, colTop, colBot, ck, nOvr, sideMask = 3) => {
+    if (pl.p.length < 2 || !sideMask) return;
     const b = getSkirt(ck);
     const rawN = nOvr || pl.normals();
     const dy = yTop - yBot, dx = hwBot - hwTop, invL = 1 / (Math.hypot(dx, dy) || 1);
@@ -1553,6 +1600,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       const ml1 = Math.hypot(r1[0], r1[1]) || 1, sc1 = ml1 > 1.25 ? 1.25 / ml1 : 1;
       const n0x = r0[0] * sc0, n0z = r0[1] * sc0, n1x = r1[0] * sc1, n1z = r1[1] * sc1;
       for (let sdi = 0; sdi < 2; sdi++) {
+        if (sdi === 0 && !(sideMask & 1)) continue;
+        if (sdi === 1 && !(sideMask & 2)) continue;
         const sd = sdi === 0 ? 1 : -1;
         const aTopX = p0[0] + n0x * sd * hwTop, aTopZ = p0[1] + n0z * sd * hwTop;
         const bTopX = p1[0] + n1x * sd * hwTop, bTopZ = p1[1] + n1z * sd * hwTop;
@@ -1610,11 +1659,16 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     }
     return false;
   };
+  const corridorDedupe = solveCorridorLateralDedupe(ROAD_PREP);
+  if (ctx.state) ctx.state._corridorDedupeStats = corridorDedupe.stats;
   let _rt2 = performance.now(), _ri2 = 0;
-  for (const { r, pl, id, y0, yfn, wfn, nOvr, cls, foot, yb, isPalDrive, rSeed } of ROAD_PREP) {
+  for (let ri = 0; ri < ROAD_PREP.length; ri++) {
+    const { r, pl, id, y0, yfn, wfn, nOvr, cls, foot, yb, isPalDrive, rSeed } = ROAD_PREP[ri];
     if ((++_ri2 & 511) === 0 && performance.now() - _rt2 > 24) { await tick0(); _rt2 = performance.now(); }
+    const dedupe = corridorDedupe.byIndex.get(ri);
     const midP = pl.at(pl.L / 2);
-    const inHarmoniX = midP[0] > -805 && midP[0] < -685 && midP[1] > -1838 && midP[1] < -1718;
+    const own = getCorridorOwnership(r, midP, foot);
+    const inHarmoniX = midP[0] > -805 && midP[0] < -668 && midP[1] > -1838 && midP[1] < -1718;
     const inTomangX = !yb && midP[0] > -3538 && midP[0] < -3435 && midP[1] > -502 && midP[1] < -418;
     const nearNorthEdge = midP[1] < -1945 && midP[0] > -820 && midP[0] < -680;
     /* Jalur BRT permukaan + Jembatan Sudirman/Tomang tetap dicat merah bata menerus; jalan layang Koridor 13 & Jl. Contra Flow Gajah Mada (w1098913645, beton abu sesuai Street View Apr 2025!) pakai aspal/beton abu! */
@@ -1622,33 +1676,49 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const isKor13Fly = r.c === 'busway' && r.bk === 'fly' && midP[1] > 5500;
     const noZeb = (r.bk === 'fly' || r.bk === 'underpass' || r.bk === 'arch' || r.bk === 'tol_merak' || r.bk === 'semanggi1961' || r.id === TOL_MERAK_UNDERPASS_ID || inHarmoniX || inTomangX || TA_UP_SLIP_IDS.has(r.id) || /^motorway/.test(r.c || '')) ? 8 : 0;
     const pStart = pl.p[0], pEnd = pl.p[pl.p.length - 1];
-    const colStart = !yb && !foot && !r.underpass && isCollinearSplit(pStart);
-    const colEnd = !yb && !foot && !r.underpass && isCollinearSplit(pEnd);
+    const inHarmoniBox = (x, z) => x > -785 && x < -668 && z > -1822 && z < -1718;
+    const colStart = !yb && !foot && !r.underpass && !inHarmoniBox(pStart[0], pStart[1]) && isCollinearSplit(pStart);
+    const colEnd = !yb && !foot && !r.underpass && !inHarmoniBox(pEnd[0], pEnd[1]) && isCollinearSplit(pEnd);
     const isIntConn = !yb && !foot && !r.underpass && (
       (pl.L < 26 && isJunctionNode(pStart) && isJunctionNode(pEnd))
-      || (inHarmoniX && pl.L < 44)
+      || (inHarmoniX && pl.L < 55)
       || (inTomangX && pl.L < 36)
     );
     const noMark = isIntConn ? 64 : 0;
     const skipZebS = (!noZeb && !noMark && cls > 3.5 && pl.L > 40 && (colStart || nearOsmXw(pStart[0], pStart[1], 32))) ? 16 : 0;
     const skipZebE = (!noZeb && !noMark && cls > 3.5 && pl.L > 40 && (colEnd || nearOsmXw(pEnd[0], pEnd[1], 32))) ? 32 : 0;
-    const flags = (r.o ? 0 : 1) + (paintBus ? 2 : 0) + (foot ? 4 : 0) + noZeb + skipZebS + skipZebE + noMark + (colStart ? 128 : 0) + (colEnd ? 256 : 0);
+    const muteFlags = (dedupe?.muteNeg ? 512 : 0) + (dedupe?.mutePos ? 1024 : 0);
+    const flags = (r.o ? 0 : 1) + (paintBus ? 2 : 0) + (foot ? 4 : 0) + noZeb + skipZebS + skipZebE + noMark + (colStart ? 128 : 0) + (colEnd ? 256 : 0) + muteFlags;
     const ckRoad = roadChunkKey(...pl.p[0]);
     const inPodomoroPrecinct = (midP[0] > -4295 && midP[0] < -3910 && midP[1] > -1088 && midP[1] < -505)
       || (midP[0] > -4095 && midP[0] < -3810 && midP[1] > -510 && midP[1] < -365);
     const precinctSw = !yb && !r.underpass && r.c === 'service' && inPodomoroPrecinct && !MTA_HUBLIFE_DUAL_IDS.has(r.id) && (r.w || 3) >= 4.0 && pl.L >= 12;
     if (precinctSw) r._precinctSw = true;
-    /* Pita footway OSM di dalam kotak simpang Harmoni adalah penghubung zebra-cross/kanal (bukan trotoar krem melayang di atas aspal/air!) -> tekan pita krem mentah sambil tetap merender zebra DX.xw rapi! */
-    const skipHarmoniFoot = foot && !yb && inHarmoniX && pl.L < 45;
-    if (!skipHarmoniFoot) Bs.add(ckRoad, ribbon(pl, isPalDrive ? Math.min(r.w, 4.0) : r.w, y0, [r.w, r.ln, flags], [pl.L, cls], id, yfn, wfn, nOvr));
-    if ((SIDEWALK.has(r.c) || precinctSw) && !yb && !r.underpass && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
+    /* Pita footway OSM di dalam kotak simpang Harmoni adalah penghubung zebra-cross/kanal (bukan trotoar krem melayang di atas aspal/air!) -> tekan pita krem mentah */
+    const skipHarmoniFoot = foot && !yb && (inHarmoniX || pl.p.some(p => inHarmoniBox(p[0], p[1])));
+    if (!skipHarmoniFoot && !own.suppressFootway) {
+      Bs.add(ckRoad, ribbon(pl, isPalDrive ? Math.min(r.w, 4.0) : r.w, y0, [r.w, r.ln, flags], [pl.L, cls], id, yfn, wfn, nOvr, dedupe?.asym || null));
+    }
+    const swSideMask = (dedupe?.suppressSwPos ? 0 : 1) | (dedupe?.suppressSwNeg ? 0 : 2);
+    if (!own.suppressSidewalk && swSideMask && (SIDEWALK.has(r.c) || precinctSw) && !yb && !r.underpass && !inTomangX && !inHarmoniX && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
       const swExtra = precinctSw ? 3.0 : 4.2;
       const ySw = 0.222 + ((rSeed % 37) / 37) * 0.024;
-      Bw.add(ckRoad, ribbon(pl, r.w + swExtra, ySw, [r.w + swExtra, 1, 4], [pl.L, 0], -1, null, wfn ? (s => wfn(s) + swExtra) : null, nOvr));
-      if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + swExtra * 0.5 - 0.02, r.w * 0.5 + swExtra * 0.5 + 0.18, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr);
-    } else if (!yb && !r.underpass && !foot && !inTomangX && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && cls >= (mLiteRoad ? 4 : 2)) {
+      let swAsym = null;
+      if (swSideMask !== 3 || dedupe?.asym) {
+        const np = pl.p.length, hwBase = r.w * 0.5, hwSwP = (swSideMask & 1) ? swExtra * 0.5 : 0, hwSwN = (swSideMask & 2) ? swExtra * 0.5 : 0;
+        const aP = new Float32Array(np), aN = new Float32Array(np);
+        for (let k = 0; k < np; k++) {
+          aP[k] = (dedupe?.asym ? dedupe.asym[0][k] : hwBase) + hwSwP;
+          aN[k] = (dedupe?.asym ? dedupe.asym[1][k] : hwBase) + hwSwN;
+        }
+        swAsym = [aP, aN];
+      }
+      Bw.add(ckRoad, ribbon(pl, r.w + swExtra, ySw, [r.w + swExtra, 1, 4], [pl.L, 0], -1, null, wfn ? (s => wfn(s) + swExtra) : null, nOvr, swAsym));
+      if (!mLiteRoad || cls >= 4) emitSkirtPair(pl, r.w * 0.5 + swExtra * 0.5 - 0.02, r.w * 0.5 + swExtra * 0.5 + 0.18, ySw, -0.05, CURB_TOP, CURB_BOT, ckRoad, nOvr, swSideMask);
+    } else if (!yb && !r.underpass && !foot && !inTomangX && !inHarmoniX && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && cls >= (mLiteRoad ? 4 : 2)) {
+      const shMask = (dedupe?.mutePos ? 0 : 1) | (dedupe?.muteNeg ? 0 : 2);
       const hwR = (isPalDrive ? Math.min(r.w, 4.0) : r.w) * 0.5;
-      emitSkirtPair(pl, hwR, hwR + 0.45, y0, -0.04, SHLD_TOP, SHLD_BOT, ckRoad, nOvr);
+      if (shMask) emitSkirtPair(pl, hwR, hwR + 0.45, y0, -0.04, SHLD_TOP, SHLD_BOT, ckRoad, nOvr, shMask);
     }
     /* Simpan kandidat zebra-cross prosedural yang benar-benar dicat shader ground.js (cls > 3.5, L > 40, bukan busway/flyover/tol, bukan split kolinear!) */
     if (!yb && !r.underpass && !noZeb && r.c !== 'busway' && cls > 3.5 && pl.L > 40 && ctx.WORLD_ANCHORS) {
@@ -2113,7 +2183,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     for (const e of ROAD_PREP) {
       const { r, pl, yb, foot } = e;
       if (yb || r.underpass || foot || r.bk || !DRIVE_ANY(r.c)) continue;
-      if (r.c === 'busway') busIn.push({ id: r.id, pts: pl.p, hw: (r.w || 3.6) * 0.5 });
+      if (r.c === 'busway') { if (r.id !== 'w1098913645') busIn.push({ id: r.id, pts: pl.p, hw: (r.w || 3.6) * 0.5 }); }
       else carIn.push({ r, pl });
     }
     /* Left of travel (kerb side under LHT) is the busway's own carriageway: pave up to 8 m so it reads as one wide road.
@@ -2147,7 +2217,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       const w0 = Math.max(...ws);
       const key = roadChunkKey(...mids[0]);
       Bs.add(key, ribbon(mPl, w0, 0.435, [w0, 1, 1 + 8 + 64], [mPl.L, 2], -1, null, c => wByC.get(c) ?? w0));
-      const paint = (a, b, w) => { const sp = new PL([a, b]); if (sp.L > 0.3) Bg.add(key, ribbon(sp, w, 0.622, [w, 1, 0], [sp.L, 0], -1)); };
+      const inHarmPt = p => p[0] > -792 && p[0] < -668 && p[1] > -1822 && p[1] < -1718;
+      const paint = (a, b, w) => { if (inHarmPt(a) || inHarmPt(b)) return; const sp = new PL([a, b]); if (sp.L > 0.3) Bg.add(key, ribbon(sp, w, 0.622, [w, 1, 0], [sp.L, 0], -1)); };
       for (let i = 0; i < n - 1; i++) { paint(g.left[i], g.left[i + 1], 0.15); paint(g.right[i], g.right[i + 1], 0.15); }
       for (let i = 1; i < n; i += 2) {
         if (g.gaps[i] < 0.8) continue;
@@ -2244,9 +2315,10 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const apronPoly = j.arms.length >= 3
       ? buildJunctionApronPolygon(j.p, j.arms, { arcSteps: mLiteRoad ? 2 : 4 })
       : null;
+    const jInHarmoniX = j.p[0] > -785 && j.p[0] < -692 && j.p[1] > -1822 && j.p[1] < -1732;
     if (apronPoly) {
       Bj.add(ckJ, polyApron(j.p[0], j.p[1], apronPoly.points, yRoadJ, j.w * 1.04));
-      if (j.side) {
+      if (j.side && !jInHarmoniX) {
         const swArms = j.arms.map(a => ({ dx: a.dx, dz: a.dz, hw: a.hw + a.swExtra }));
         const swPoly = buildJunctionApronPolygon(j.p, swArms, { arcSteps: mLiteRoad ? 2 : 4, maxFillet: 4.8, maxReachMul: 1.65, maxReachCap: 10.5 });
         if (swPoly) {
@@ -2279,7 +2351,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       }
       if (!skipStraight) {
         Bj.add(ckJ, disk(j.p[0], j.p[1], j.w * 0.51, yRoadJ));
-        if (j.side) {
+        if (j.side && !jInHarmoniX) {
           const rIn = j.w * 0.51 + 2.08, rOut = rIn + 0.20;
           Bjs.add(ckJ, disk(j.p[0], j.p[1], j.w * 0.51 + 2.1, yTopJ));
           if (!mLiteRoad) {
@@ -2301,6 +2373,11 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       }
     }
   }
+  /* Seamless open asphalt core across Simpang Harmoni (y=0.34, strictly below arterial roads 0.515..0.54) so zero dirt/curb triangles poke through the middle */
+  Bj.add(roadChunkKey(-732, -1772), polyApron(-732, -1772, [
+    [-756, -1762], [-746, -1744], [-712, -1750], [-706, -1766],
+    [-712, -1802], [-730, -1808], [-748, -1794], [-756, -1774],
+  ], 0.34, 24));
   /* Disk simpang pakai pure-units polygonOffset sedikit di bawah ruas jalan (-4 vs -6) & trotoar (-1 vs -2) -> NOL z-fighting di persimpangan! */
   Bj.flush(groundMat(2, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 }));
   Bjs.flush(groundMat(3, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 }));
@@ -2415,6 +2492,8 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const plRaw = new PL(rawPts); if (plRaw.L < 2.6 || plRaw.L > 42) continue;
     const m = plRaw.at(plRaw.L * 0.5);
     if (m[1] < SZ0 + 25 || m[1] > SZ1 - 25 || m[0] < SX0 + 25 || m[0] > SX1 - 25) continue;
+    /* Suppress stray zebra-cross stripes inside the open Simpang Harmoni junction box */
+    if (m[0] > -785 && m[0] < -668 && m[1] > -1822 && m[1] < -1718) continue;
     xwCands.push({ rawPts, plRaw, m });
   }
   xwCands.sort((u, v) => v.plRaw.L - u.plRaw.L || u.m[0] - v.m[0] || u.m[1] - v.m[1]);
@@ -2911,6 +2990,18 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     /* Kepala gorong-gorong sisi barat (mulut Kali Sekretaris di x≈-4402) */
     addCulvBox(-4401.2, -1810.5, 0.65, 0.76 - culvFootY, 22.0, culvFootY, -0.22, cWall);
     addCulvBox(-4401.2, -1810.5, 0.80, 0.10, 22.2, 0.74, -0.22, cTrim);
+    /* 3) Kepala gorong-gorong mulut Kanal Ciliwung Gajah Mada / Molenvliet (flush di ujung selatan turap w499233144 (-752.0, -1838.0)) + 2 jembatan penyeberangan kanal! */
+    const angMol = 0.224;
+    addCulvBox(-752.0, -1838.0, 16.0, 0.74 - culvFootY, 0.72, culvFootY, angMol, cWall);
+    addCulvBox(-752.0, -1838.0, 16.4, 0.12, 0.88, 0.72, angMol, cTrim);
+    for (const [bx, bz] of [[-765.0, -1895.0], [-778.6, -1955.0]]) {
+      addCulvBox(bx, bz, 16.8, 0.34, 4.2, 0.52, angMol, cSlab);
+      for (const sd of [-1, 1]) {
+        const rx = bx + Math.sin(angMol) * sd * 1.95, rz = bz + Math.cos(angMol) * sd * 1.95;
+        addCulvBox(rx, rz, 16.8, 0.72, 0.22, 0.84, angMol, cWall);
+        addCulvBox(rx, rz, 17.0, 0.10, 0.30, 1.54, angMol, cTrim);
+      }
+    }
     const gCulv = mergeGeometries(culvGeos); attachCpuDropOnUpload(gCulv, false);
     const cm = new THREE.Mesh(gCulv, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.03, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'grogolCulvert'));
     cm.castShadow = false; cm.receiveShadow = true; scene.add(cm);
@@ -3454,8 +3545,9 @@ const RAILPL = [];
     const inScbdUpTrench = (lz >= 4659.0 && lz <= 4670.5) && ((lx >= -2154 && lx <= -2065) || (lx >= -1850 && lx <= -1758));
     const inTolMerakUpPortal = Math.hypot(lx - (-3923.0), lz - (-16.0)) < 23.0 || Math.hypot(lx - (-3914.0), lz - (20.0)) < 23.0;
     const inTomangPlaza = lx >= -3558 && lx <= -3440 && lz >= -502 && lz <= -414;
+    const inHarmoniPlaza = lx >= -772 && lx <= -700 && lz >= -1815 && lz <= -1736;
     const edHit = window.__elevDeckAt?.(lx, lz, 3.8);
-    if (inMrtPortalCorridor || inScbdUpTrench || inTolMerakUpPortal || inTomangPlaza || inMajorJn(lx, lz) || nearAnyRail(lx, lz) || inAnyHalteBox(lx, lz) || onGapFill(lx, lz) || (edHit && edHit.deckY < 12.0)) {
+    if (inMrtPortalCorridor || inScbdUpTrench || inTolMerakUpPortal || inTomangPlaza || inHarmoniPlaza || inMajorJn(lx, lz) || nearAnyRail(lx, lz) || inAnyHalteBox(lx, lz) || onGapFill(lx, lz) || (edHit && edHit.deckY < 12.0)) {
       lDrop++;
       continue;
     }

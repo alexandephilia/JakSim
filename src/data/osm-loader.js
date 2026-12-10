@@ -135,6 +135,7 @@ export function filterOvertureGapfill(buildings, REC, Qd) {
   const BESPOKE_COMPOUND_EXCL = [
     [-1620, -1550, 1878, 1934], // PAM Jaya Pejompongan East clarifiers & settling basin
     [-2642, -2464, 1888, 1982], // PAM Jaya Pejompongan IPA I basins & clarifiers
+    [-406,  -364,  -314, -293], // BSI Tower North arrival forecourt & porte-cochere drop-off (eliminates bogus kampung house ov_aea3703cf4)
   ];
   for (let i = 0; i < buildings.length; i++) {
     const gb = buildings[i];

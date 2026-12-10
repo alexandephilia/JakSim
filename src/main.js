@@ -523,6 +523,10 @@ async function boot() {
     try {
       const centralMod = await step('loadCentralChunk', () => import('./world/landmarks/stage1-central.js'));
       await runLandmarkBatch('central', centralMod.getCentralLandmarkTasks(ctx), true);
+      if ((ctx.state.EXTRA_TREES?.length || 0) > (ctx.state._extraTreesConsumed || 0)) {
+        await yieldSlice();
+        ctx.flushStage1Trees?.(false);
+      }
     } catch (e) {
       console.error('[Stage1 central]', e);
     }
@@ -533,6 +537,10 @@ async function boot() {
         const westMod = await step('loadWestChunk', () => import('./world/landmarks/stage1-west.js'));
         await runLandmarkBatch('west', westMod.getWestLandmarkTasks(ctx), false);
         _districtState.west = 'done';
+        if ((ctx.state.EXTRA_TREES?.length || 0) > (ctx.state._extraTreesConsumed || 0)) {
+          await yieldSlice();
+          ctx.flushStage1Trees?.(false);
+        }
       } catch (e) {
         console.error('[Stage1 west]', e);
       }

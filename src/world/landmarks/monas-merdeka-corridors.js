@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { put3DText } from './text-3d.js';
+import { TAMAN_PANDANG_RING } from './monas-park-plan.js';
 
 /**
  * Curated April-May 2025 Google Maps Satellite & Street View verified architecture
@@ -47,7 +48,7 @@ export const MONAS_MERDEKA_CORRIDOR_CURATION = {
 };
 
 export function initMonasMerdekaCorridors(ctx) {
-  const { frame, hollowParapet, polyLimasan } = ctx.LK;
+  const { frame, hollowParapet, polyLimasan, safeInset } = ctx.LK;
   const {
     LMK, OCC, ORN, WORLD_ANCHORS,
     addDet, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext,
@@ -165,8 +166,9 @@ export function initMonasMerdekaCorridors(ctx) {
   const buildCivicGatehouse = (id, H = 3.6) => {
     addDet(id, ({ fid, ring, o, cx, cz, scaleR }) => {
       LMK.put(matAndesite,   ext([scaleR(ring, 1.03)], -0.18, 0.55), fid);
-      LMK.put(matCivicWhite, ext([ring], 0.55, H - 0.45), fid);
-      LMK.put(matDarkGlass,  ext([scaleR(ring, 1.008)], 1.25, H - 0.95), fid);
+      LMK.put(matDarkGlass,  ext([safeInset(ring, 0.46) || scaleR(ring, 0.92)], 1.20, H - 0.85), fid);
+      LMK.put(matCivicWhite, ext([ring], 0.55, 1.25), fid);
+      LMK.put(matCivicWhite, ext([ring], H - 0.95, H - 0.45), fid);
       for (const e of edges(ring, 2.5)) {
         LMK.put(matCivicWhite, box(e.fr, 0.4, -0.16, 0.55, 0.65, H - 0.95, 0.32), fid);
         LMK.put(matCivicWhite, box(e.fr, e.l - 0.4, -0.16, 0.55, 0.65, H - 0.95, 0.32), fid);
@@ -606,36 +608,76 @@ export function initMonasMerdekaCorridors(ctx) {
       }
     }
 
-    /* 4) TAMAN PANDANG ISTANA TERRACED AMPHITHEATER PLAZA (replaces giant empty beige triangle at NW Monas corner [-472..-416, -1324..-1246]!) */
+    /* 4) TAMAN PANDANG ISTANA (exact OSM footprint w1160791201: x[-472..-439.5], z[-1271..-1248], strictly clear of Silang NW carriageways & Monas perimeter fence!) */
     {
-      const tx = -444.0, tz = -1282.0;
-      const fTp = frame(tx, tz, -0.52);
-      LMK.put(monasPlazaMat, box(fTp, 0, 0, -0.18, 56.0, 0.34, 46.0), -1);
-      LMK.put(matAndesite,   box(fTp, 0, 0, 0.16, 44.0, 0.06, 32.0), -1);
-      /* 4-tier stepped granite amphitheater viewing terraces oriented toward Istana Merdeka (NW) */
-      for (let st = 0; st < 4; st++) {
-        LMK.put(st % 2 === 0 ? monasMarble : stoneLM, box(fTp, 0, 10.0 + st * 2.3, 0.18, 34.0 - st * 2.2, 0.42 + st * 0.40, 2.2), -1);
+      const cx = -456.5, cz = -1259.8;
+      /* Exact-footprint sandstone terrace plinth + low granite perimeter coping inside w1160791201 */
+      const tpPlinth = (safeInset ? safeInset(TAMAN_PANDANG_RING, 0.45) : insetRing(TAMAN_PANDANG_RING, 0.45)) || TAMAN_PANDANG_RING;
+      const tpParapet = (safeInset ? safeInset(TAMAN_PANDANG_RING, 0.40) : insetRing(TAMAN_PANDANG_RING, 0.40)) || TAMAN_PANDANG_RING;
+      LMK.put(monasPlazaMat, ext([tpPlinth], -0.15, 0.34), -1);
+      LMK.put(monasMarble,   hollowParapet(tpParapet, 0.30, 0.46, 0, 0.42), -1);
+      /* Central dark-andesite circular expression court + 2 inlaid pale-granite quote rings */
+      LMK.put(matAndesite, cyl(cx, cz, 0.32, 0.08, 5.8, 5.8, 24), -1);
+      for (const rr of [4.5, 2.5]) {
+        LMK.put(monasMarble, new THREE.RingGeometry(rr - 0.14, rr + 0.14, 32).rotateX(-Math.PI / 2).translate(cx, 0.408, cz), -1);
       }
-      /* Iconic Taman Pandang red-white sculptural architectural portal frame & twin shade pergolas */
-      LMK.put(matCivicRed,   box(fTp, -9.5, -11.5, 0.16, 1.1, 6.2, 1.1), -1);
-      LMK.put(matCivicWhite, box(fTp,  9.5, -11.5, 0.16, 1.1, 6.2, 1.1), -1);
-      LMK.put(matCivicRed,   box(fTp, 0, -11.5, 5.95, 20.6, 0.85, 1.35), -1);
-      LMK.put(lbGlow,        box(fTp, 0, -11.5, 5.82, 17.8, 0.10, 0.65), -1);
-      for (const sd of [-1, 1]) {
-        /* Flanking curved planter beds + shade pergolas + benches */
-        LMK.put(stoneLM,       box(fTp, sd * 21.5, -2.0, 0.16, 8.0, 0.56, 26.0), -1);
-        LMK.put(matLeafL,      box(fTp, sd * 21.5, -2.0, 0.68, 6.8, 0.38, 24.4), -1);
-        LMK.put(matCivicRed,   box(fTp, sd * 21.5, -2.0, 0.96, 3.2, 0.24, 16.0), -1);
-        LMK.put(matCivicSlate, box(fTp, sd * 17.5,  6.5, 3.65, 9.5, 0.22, 10.5), -1);
-        for (const px of [-3.8, 3.8]) for (const pz of [-4.2, 4.2]) {
-          LMK.put(spireM, cyl(...fTp.P(sd * 17.5 + px, 6.5 + pz), 0.16, 3.55, 0.12, 0.10, 6), -1);
+      /* 3-tier curved exposed-concrete amphitheater steps along south arc facing Istana Merdeka (North -Z) */
+      const stepRadii = [6.4, 7.5, 8.6];
+      const stepTops  = [0.62, 0.94, 1.26];
+      const arcSegs = 7, a0 = 0.28, a1 = 2.86, da = (a1 - a0) / arcSegs;
+      for (let tier = 0; tier < 3; tier++) {
+        const rad = stepRadii[tier], yTop = stepTops[tier];
+        const chordLen = 2 * rad * Math.sin(da * 0.5) + 0.16;
+        const stepMat = tier % 2 === 0 ? monasMarble : stoneLM;
+        for (let s = 0; s < arcSegs; s++) {
+          const ang = a0 + (s + 0.5) * da;
+          const sx = cx + Math.cos(ang) * rad, sz = cz + Math.sin(ang) * rad;
+          const fStep = frame(sx, sz, ang + Math.PI * 0.5);
+          LMK.put(stepMat, box(fStep, 0, 0, 0.30, chordLen, yTop - 0.30, 1.06), -1);
         }
-        putParkLantern(...fTp.P(sd * 18.0, -14.0), 0.16, 4.6);
-        putParkLantern(...fTp.P(sd * 18.0,  16.0), 0.16, 4.6);
-        window.__EXTRA_SHRUBS?.push([...fTp.P(sd * 21.5, -9.0).slice(0, 1), 0.18, fTp.P(sd * 21.5, -9.0)[1], sd * 0.8, 1.6, 1.3, 1.6, 0.26, 0.56, 0.18]);
       }
-      putParkLantern(...fTp.P(0, -16.5), 0.16, 4.8);
-      putParkLantern(...fTp.P(0,  19.5), 0.16, 4.8);
+      /* Contemporary red-white sculptural architectural portal frame facing Istana Merdeka (North -Z) */
+      const pzPortal = -1266.8;
+      LMK.put(matCivicRed,   new THREE.BoxGeometry(0.76, 4.10, 0.76).translate(cx - 4.10, 2.30, pzPortal), -1);
+      LMK.put(matCivicWhite, new THREE.BoxGeometry(0.76, 4.10, 0.76).translate(cx + 4.10, 2.30, pzPortal), -1);
+      LMK.put(matCivicRed,   new THREE.BoxGeometry(9.20, 0.64, 0.96).translate(cx, 4.22, pzPortal), -1);
+      LMK.put(lbGlow,        new THREE.BoxGeometry(7.80, 0.08, 0.44).translate(cx, 3.86, pzPortal), -1);
+      put3DText(LMK, matCivicWhite, 'TAMAN PANDANG', cx, 4.22, pzPortal - 0.50, 0, -1, 0.42, 0.12, -1, 0.10, 0.08);
+      /* Sculptural exposed-concrete monolith carrying 3D RAGAM INSAN lettering facing NNW */
+      const ragYaw = -0.45;
+      const fRag = frame(-448.0, -1259.4, ragYaw);
+      LMK.put(stoneLM,     box(fRag, 0, 0, 0.30, 4.8, 0.42, 1.30), -1);
+      LMK.put(monasMarble, box(fRag, 0, 0, 0.70, 4.4, 1.55, 0.46), -1);
+      const [rxT, rzT] = fRag.P(0, -0.26);
+      put3DText(LMK, matCivicSlate, 'RAGAM INSAN', rxT, 1.54, rzT, Math.sin(ragYaw), -Math.cos(ragYaw), 0.38, 0.10, -1, 0.10, 0.06);
+      /* Compact dark-slate + teak cantilevered west shade pavilion strictly inside w1160791201 */
+      const pxPav = -466.0, pzPav = -1256.2;
+      LMK.put(woodLM,        new THREE.BoxGeometry(4.6, 0.14, 6.6).translate(pxPav, 0.37, pzPav), -1);
+      LMK.put(matCivicSlate, new THREE.BoxGeometry(4.8, 0.22, 6.8).translate(pxPav, 3.35, pzPav), -1);
+      LMK.put(lbGlow,        new THREE.BoxGeometry(3.4, 0.06, 5.2).translate(pxPav, 3.21, pzPav), -1);
+      for (const ox of [-1.9, 1.9]) for (const oz of [-2.8, 2.8]) {
+        LMK.put(spireM, cyl(pxPav + ox, pzPav + oz, 0.34, 2.94, 0.10, 0.09, 6), -1);
+      }
+      for (const boz of [-1.4, 1.4]) {
+        LMK.put(woodLM,       new THREE.BoxGeometry(0.54, 0.08, 2.1).translate(pxPav + 0.85, 0.80, pzPav + boz), -1);
+        LMK.put(matCivicIron, new THREE.BoxGeometry(0.48, 0.36, 0.10).translate(pxPav + 0.85, 0.60, pzPav + boz - 0.78), -1);
+        LMK.put(matCivicIron, new THREE.BoxGeometry(0.48, 0.36, 0.10).translate(pxPav + 0.85, 0.60, pzPav + boz + 0.78), -1);
+      }
+      /* Perimeter clipped tropical shrub planters & 6 heritage park lanterns strictly inside w1160791201 */
+      for (const [sx, sz, rad] of [
+        [-444.2, -1261.2, 1.15], [-446.5, -1266.2, 1.10], [-451.5, -1268.6, 1.05],
+        [-462.5, -1267.8, 1.10], [-467.8, -1263.4, 1.15], [-469.6, -1251.4, 1.15],
+        [-462.5, -1250.6, 1.10], [-449.5, -1252.2, 1.15], [-443.2, -1256.8, 1.10],
+      ]) {
+        LMK.put(stoneLM, cyl(sx, sz, 0.32, 0.36, rad, rad * 0.92, 10), -1);
+        window.__EXTRA_SHRUBS?.push([sx, 0.56, sz, (sx * 0.3) % 3.14, rad * 0.88, 0.72, rad * 0.88, 0.24, 0.52, 0.16]);
+      }
+      for (const [lx, lz] of [
+        [-463.4, -1265.2], [-449.6, -1266.2], [-443.4, -1259.6],
+        [-449.0, -1253.0], [-463.0, -1251.6], [-469.2, -1260.4],
+      ]) {
+        putParkLantern(lx, lz, 0.32, 4.4);
+      }
     }
 
     /* 5) EXACT-FOOTPRINT LAPANGAN PARKIR IRTI MONAS (OSM w1160194190: x[-211..-113], z[-509..-369], center (-161,-438))
@@ -735,17 +777,16 @@ export function initMonasMerdekaCorridors(ctx) {
     for (let lx = -405; lx <= 120; lx += 28.0) putBoulevardLamp(lx, -1336.5, Math.PI, false, 7.2);
   }
 
-  /* 3C) JL. MEDAN MERDEKA BARAT: Taper-exact terracotta red-brick west sidewalk + planters + Monas sandstone promenade (0.0m road overlap!) */
+  /* 3C) JL. MEDAN MERDEKA BARAT: Taper-exact terracotta red-brick west sidewalk + planters + Monas sandstone promenade (0.0m road/Taman Pandang overlap!) */
   {
     const xWestBarat = z => -548.5 - (z + 450) * 0.024;
-    const xEastBarat = z => -476.5 - (z + 450) * 0.013;
-    const segs = [[-1300, -912], [-886, -490]]; // cleanly open across Jl. Museum (-912..-886)!
-    for (const [z0, z1] of segs) {
+    const xEastBarat = z => -500.0 - (z + 470) * 0.029;
+    const segsWest = [[-1300, -912], [-886, -490]]; // cleanly open across Jl. Museum (-912..-886)!
+    const segsEast = [[-1246, -912], [-886, -490]]; // terminates cleanly south of Taman Pandang Istana (w1160791201)!
+    for (const [z0, z1] of segsWest) {
       const zMid = (z0 + z1) * 0.5, len = z1 - z0;
       const xW0 = xWestBarat(z0), xW1 = xWestBarat(z1), yawW = Math.atan2(z1 - z0, xW1 - xW0);
-      const xE0 = xEastBarat(z0), xE1 = xEastBarat(z1), yawE = Math.atan2(z1 - z0, xE1 - xE0);
       LMK.put(matCivicBrick, box(frame((xW0 + xW1) * 0.5 - 2.6, zMid, yawW), 0, 0, -0.18, len, 0.32, 5.4), -1);
-      LMK.put(monasPlazaMat, box(frame((xE0 + xE1) * 0.5 + 3.0, zMid, yawE), 0, 0, -0.18, len, 0.30, 6.2), -1);
       for (let kz = z0 + 2; kz <= z1 - 2; kz += 2.6) {
         const isW = ((Math.round(kz / 2.6)) & 1) === 0;
         LMK.put(isW ? matCivicWhite : matCivicIron, new THREE.BoxGeometry(0.36, 0.28, 1.28).translate(xWestBarat(kz), 0.10, kz), -1);
@@ -758,6 +799,13 @@ export function initMonasMerdekaCorridors(ctx) {
       }
       for (let lz = z0 + 10; lz <= z1 - 10; lz += 26.0) {
         putBoulevardLamp(xWestBarat(lz) - 1.1, lz, -Math.PI * 0.5, false, 7.6);
+      }
+    }
+    for (const [z0, z1] of segsEast) {
+      const zMid = (z0 + z1) * 0.5, len = z1 - z0;
+      const xE0 = xEastBarat(z0), xE1 = xEastBarat(z1), yawE = Math.atan2(z1 - z0, xE1 - xE0);
+      LMK.put(monasPlazaMat, box(frame((xE0 + xE1) * 0.5 + 3.0, zMid, yawE), 0, 0, -0.18, len, 0.30, 6.2), -1);
+      for (let lz = z0 + 10; lz <= z1 - 10; lz += 26.0) {
         putBoulevardLamp(xEastBarat(lz) + 1.2, lz,  Math.PI * 0.5, false, 7.4);
       }
     }

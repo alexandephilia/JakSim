@@ -248,6 +248,7 @@ function tick(rafNow) {
   }
 }
 let _lastVpW = 0, _lastVpH = 0;
+const _modFrust = new THREE.Frustum(), _modVP = new THREE.Matrix4(), _modSph = new THREE.Sphere();
 function tickBody(rafNow) {
   /* Display-Hz-aware Adaptive FPS Cap: hanya aktif saat display refresh nyata jauh di atas fpsCap (mis. 120Hz ProMotion -> 60fps, atau SwiftShader -> 30fps). Nol drop frame di 60Hz/75Hz! */
   const nowP = typeof rafNow === 'number' ? rafNow : performance.now();
@@ -449,6 +450,8 @@ function tickBody(rafNow) {
     /* ortho: tepi dalam fade (uCullR × 0,78 di shader) selalu di LUAR pojok layar -> tidak ada lingkaran detail fasad saat zoom out */
     const orthoCull = orthoR * 1.06 + 40;
     U.uCullR.value = THREE.MathUtils.lerp(orthoCull, Math.max(orthoCull, vr + 160), p2);
+    // Shared per-frame streaming mount budget (placeStreamer + streetStreamer never stack spikes in the same frame!)
+    ctx.state._frameStreamBudgetMs = AQ.cpuLvl >= 2 ? 1.4 : AQ.cpuLvl >= 1 ? 2.2 : 3.0;
     ctx.placeStreamer?.update(CAM.cur.x, CAM.cur.z, ppmNow, inCelPre, U.uCullR.value);
     if (window.__perfBadge) {
       const nowP = performance.now();
@@ -462,8 +465,15 @@ function tickBody(rafNow) {
         window.__perfBadge.textContent = `FPS ${fpsP} | DC ${rI.render.calls} | TRIS ${(rI.render.triangles / 1000).toFixed(0)}K | GEO ${rI.memory.geometries} | PROG ${rI.programs?.length || 0} | PLACE ${ps ? `${ps.visCells}/${ps.activeCells}c ${ps.visDrawCalls}dc ${(ps.visTris / 1000).toFixed(0)}Kt ${ps.estVramMB}MB ${ps.lastBuildMs}ms` : 'off'} | ZOOM ${z.toFixed(2)} PPM ${ppmNow.toFixed(2)}`;
       }
     }
-    const modKey = Math.round(CAM.cur.x / 48) + ',' + Math.round(CAM.cur.z / 48) + ',' + Math.round(ppmNow * 12) + ',' + (inCelPre ? 1 : 0) + ',' + Math.round(pProj * 10);
+    const modKey = Math.round(CAM.cur.x / 48) + ',' + Math.round(CAM.cur.z / 48) + ',' + Math.round(ppmNow * 12) + ',' + (inCelPre ? 1 : 0) + ',' + Math.round(pProj * 10) + ',' + Math.round(CAM.cur.yaw * 10);
     if (modKey !== window.__modKey) { window.__modKey = modKey;
+      const _camM = ctx.state.cam;
+      const _hasMF = !!(_camM && _camM.projectionMatrix && _camM.matrixWorldInverse);
+      if (_hasMF) {
+        _modVP.multiplyMatrices(_camM.projectionMatrix, _camM.matrixWorldInverse);
+        _modFrust.setFromProjectionMatrix(_modVP, _camM.coordinateSystem, _camM.reversedDepth);
+      }
+      const _shKeepR = Math.min((SH?.S || 1600) * 0.55, vh0 * 1.25 + 140);
       let anyShadowVisChanged = false;
       for (let i = 0; i < MODS.length; i++) { const m = MODS[i], d = m.userData; const dCam = Math.hypot(d.c[0] - CAM.cur.x, d.c[1] - CAM.cur.z);
         const hideInCel = inCelPre && d.bldgMod;
@@ -472,7 +482,13 @@ function tickBody(rafNow) {
         const maxR = THREE.MathUtils.lerp(oMaxR, pMaxR, p2);
         const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
         const prevVis = m.visible, prevCast = m.castShadow;
-        const vis = !hideInCel && (prevVis ? (ppmNow > pMin * 0.88 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
+        let vis = !hideInCel && (prevVis ? (ppmNow > pMin * 0.88 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
+        if (vis && _hasMF) {
+          _modSph.center.set(d.c[0], 18, d.c[1]);
+          _modSph.radius = d.cell * 0.75 + 48;
+          const inF = _modFrust.intersectsSphere(_modSph);
+          if (!inF && !(d.cast && dCam < _shKeepR + d.cell * 0.6)) vis = false;
+        }
         m.visible = vis;
         if (d.cast !== undefined) {
           const castOn = prevCast ? (ppmNow > d.castZ * 0.88) : (ppmNow > d.castZ);
@@ -485,7 +501,12 @@ function tickBody(rafNow) {
         const maxR = THREE.MathUtils.lerp(orthoR + padR, vr + padR + 40, p2);
         const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
         const prevVis = m.visible, prevCast = m.castShadow;
-        const vis = !inCelPre && (prevVis ? (ppmNow > pMin * 0.90 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
+        let vis = !inCelPre && (prevVis ? (ppmNow > pMin * 0.90 && dCam < maxR * 1.08) : (ppmNow > pMin && dCam < maxR));
+        if (vis && _hasMF) {
+          _modSph.center.set(d.cx, 24, d.cz);
+          _modSph.radius = padR * 0.78 + 48;
+          if (!_modFrust.intersectsSphere(_modSph)) vis = false;
+        }
         m.visible = vis;
         m.castShadow = vis && (prevCast ? ppmNow > d.castZ * 0.90 : ppmNow > d.castZ);
         if ((prevVis && prevCast) !== (m.visible && m.castShadow)) anyShadowVisChanged = true;
@@ -1031,7 +1052,7 @@ function tickBody(rafNow) {
     ctx.mobileBldgStreamer.update(CAM.cur.x, CAM.cur.z, CAM.cur.zoom, ctx.state.frame);
   }
   if (!ctx.state.__warming && ctx.streetStreamer) {
-    ctx.streetStreamer.update(CAM.cur.x, CAM.cur.z, CAM.cur.zoom, ctx.state.frame);
+    ctx.streetStreamer.update(CAM.cur.x, CAM.cur.z, ppmNow, ctx.state.frame, ctx.state.cam);
   }
   if (!ctx.state.__warming && ctx.tileStream?.pendingCount) {
     const _pumpBudget = AQ.cpuLvl >= 2 ? 0.8 : AQ.cpuLvl >= 1 ? 1.4 : 2.0;

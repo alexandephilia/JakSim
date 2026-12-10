@@ -791,12 +791,18 @@ export class PlaceStreamer {
     if ((_ptrsBusy && _camSpd > 18) || _camSpd > 45) return;
 
     // 2) Continue an in-progress incremental cell build first
+    const _streamCap = Math.min(2.4, this.ctx.state?._frameStreamBudgetMs ?? 2.4);
+    if (_streamCap < 0.35) return;
     if (this._inProgress) {
       const c = this._inProgress.cell;
       if (Math.hypot(c.cx - camX, c.cz - camZ) > loadR * 1.35) {
         this._abandonInProgress();
       } else {
-        this._pumpBuild(c, 2.4);
+        const _tPs = performance.now();
+        this._pumpBuild(c, _streamCap);
+        if (this.ctx.state && typeof this.ctx.state._frameStreamBudgetMs === 'number') {
+          this.ctx.state._frameStreamBudgetMs = Math.max(0, this.ctx.state._frameStreamBudgetMs - (performance.now() - _tPs));
+        }
         return;
       }
     }
@@ -821,7 +827,11 @@ export class PlaceStreamer {
       while (this.active.size >= this.maxCells) {
         if (!this._evictOne(camX, camZ, loadR)) break;
       }
-      this._pumpBuild(nearest, 2.4);
+      const _tPs = performance.now();
+      this._pumpBuild(nearest, _streamCap);
+      if (this.ctx.state && typeof this.ctx.state._frameStreamBudgetMs === 'number') {
+        this.ctx.state._frameStreamBudgetMs = Math.max(0, this.ctx.state._frameStreamBudgetMs - (performance.now() - _tPs));
+      }
     }
   }
 

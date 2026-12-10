@@ -14,6 +14,7 @@ import {
   createWaterPolyGuard,
 } from './tree-clearance.js';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
+import { computeMajapahitPlan } from './majapahit-plan.js';
 import { parcelApronStrips, privateClearOf } from '../arch/parcel-apron.js';
 import { FRONT_CONFIDENCE_MIN_STREET } from '../buildings/civic-taxonomy.js';
 import { resolveJakartaDistrict, isEliteResidentialDistrict } from '../buildings/regional-grammars/jakarta-districts.js';
@@ -26,7 +27,7 @@ import { SENAYAN_PRECINCT_NO_TREE_RECTS, SENAYAN_PRECINCT_NIGHT_LAMPS } from '..
 import { GBK_PRECINCT_NO_TREE_RECTS, GBK_PRECINCT_NIGHT_LAMPS } from '../landmarks/gbk-precinct-plan.js';
 import { THAMRIN_PRECINCT_NO_TREE_RECTS } from '../landmarks/thamrin-precinct-plan.js';
 import { SCBD_OUTER_NIGHT_LAMPS } from '../landmarks/scbd-outer-district-plan.js';
-import { SILANG_CARRIAGEWAY_IDS, SILANG_CARRIAGEWAY_W, WEST_ARM_PLAZA, distToPolyline, inPelataranRing, inWestArmPlaza, monasFenceSet, pelataranOctagon, FENCE as MONAS_FENCE } from '../landmarks/monas-park-plan.js';
+import { SILANG_CARRIAGEWAY_IDS, SILANG_CARRIAGEWAY_W, WEST_ARM_PLAZA, distToMonasPerimeterFence, distToPolyline, inPelataranRing, inTamanPandang, inWestArmPlaza, isSilangTreeClear, monasFenceSet, pelataranOctagon, FENCE as MONAS_FENCE } from '../landmarks/monas-park-plan.js';
 import { attachCpuDropOnUpload, wrapSharedGeometry } from '../tile-stream-manager.js';
 
 export async function initVegetationAndBakes(ctx) {
@@ -571,7 +572,7 @@ const _MONAS_C = ctx.state.MONAS ? ctx.state.MONAS.c : [-39.25, -908.0];
 const isMonasZone = (x, z) => Math.abs(x - _MONAS_C[0]) < 430 && Math.abs(z - _MONAS_C[1]) < 430;
 /* Jl. Medan Merdeka Barat central median between the two Koridor 1 busways (OSM w449670336 x~-524..-512,
    w1239781921 / w1239787817 / w449670348 x~-504..-490): planted with the Monas park stock, not the arterial palm swap. */
-const inMerdekaBaratMedian = (x, z) => x > -515 && x < -493 && z > -1310 && z < -380;
+const inMerdekaBaratMedian = (x, z) => x > -515 && x < -493 && z > -1360 && z < -380;
 const isMonasStock = (x, z) => isMonasZone(x, z) || inMerdekaBaratMedian(x, z);
 /* Indeks cepat bantaran sungai & koridor arteri untuk Biome Ecological Grammar di LUAR Monas! */
 const _WBG = new Map(), _ABG = new Map();
@@ -726,7 +727,7 @@ const ROAD_G = 14, ROAD_H = new Map();
   }
   for (let i = 0; i < REC.w.length; i++) {
     const r = REC.w[i];
-    if (r.id === 'w330572240') continue;
+    if (r.id === 'w330572240' || r.id === 'w1243620241') continue;
     const pl = new PL(pts2(r.p));
     for (let t = 0; t <= pl.L; t += 3) {
       const [x, z] = pl.at(t);
@@ -738,7 +739,7 @@ const ROAD_G = 14, ROAD_H = new Map();
 /* Exact segment-based open-water channel guard (ZERO trees/shrubs/furniture inside ANY open river/canal city-wide!) */
 const WATER_CELL = 24, WATER_SEG_H = new Map();
 {
-  const CULV_WATER = new Set(['w330572240']);
+  const CULV_WATER = new Set(['w330572240', 'w1243620241']);
   for (let i = 0; i < REC.w.length; i++) {
     const wr = REC.w[i];
     if (!wr || !wr.p || CULV_WATER.has(wr.id) || (wr.w || 0) < 3.0) continue;
@@ -1252,6 +1253,9 @@ if (ctx.state.MONAS) { const [mx, mz] = ctx.state.MONAS.c;
   /* Paved ring, west arm and Silang carriageways come from the satellite-traced site plan (monas-park-plan.js). */
   const silang = SILANG_CARRIAGEWAY_IDS.map(id => REC.r.find(r => r.id === id)).filter(Boolean).map(r => pts2(r.p));
   const onCarriageway = (x, z, pad) => silang.some(p => distToPolyline(x, z, p) < SILANG_CARRIAGEWAY_W / 2 + pad);
+  const _monasParkArea = REC.a.find(a => a.id === 'w628537709');
+  const _monasParkRing = _monasParkArea?.r?.[0] ? pts2(_monasParkArea.r[0]) : null;
+  const _monasPerimFences = monasFenceSet(ctx).perimeter;
   compactTrees(t => {
     const tx = t[0], tz = t[1];
     const dx = Math.abs(tx - mx), dz = Math.abs(tz - mz);
@@ -1259,14 +1263,15 @@ if (ctx.state.MONAS) { const [mx, mz] = ctx.state.MONAS.c;
     const inSouthPlaza = tx > -92 && tx < -2 && tz > -635 && tz < -392;
     const inWestFount = tx > -416 && tx < -305 && tz > -955 && tz < -876;
     const inIrti = tx > -222 && tx < -110 && tz > -510 && tz < -366;
-    const inPandang = tx > -474 && tx < -414 && tz > -1326 && tz < -1244;
+    const inPandang = inTamanPandang(tx, tz, 2.8);
+    const onNwFence = tx > -478 && tx < -386 && tz > -1338 && tz < -1238 && distToMonasPerimeterFence(tx, tz, _monasPerimFences) < 3.0;
     const inNorthPool = tx > -64 && tx < -8 && tz > -1332 && tz < -1085;
     return inPelataranRing(tx, tz, 1.5) || inWestArmPlaza(tx, tz) || onCarriageway(tx, tz, 1.8) || inAxial
-      || inSouthPlaza || inWestFount || inIrti || inPandang || inNorthPool;
+      || inSouthPlaza || inWestFount || inIrti || inPandang || onNwFence || inNorthPool;
   });
   /* Silang Merdeka planting: a file of royal palms along the outer kerb of each carriageway (photo sphere, SW diagonal,
      Jan 2019) and ketapang kencana in the shared median (round crowns at ~10 m rhythm on z18 imagery, species INFERRED).
-     Rows start where the diagonal leaves the paved ring and stop 8 m short of the park fence. */
+     Rows start where the diagonal leaves the paved ring and stop >= 5.5 m short of the Monas perimeter fence. */
   for (let i = 0; i + 1 < silang.length; i += 2) {
     const A = silang[i], B = silang[i + 1];
     const a0 = A[0], a1 = A[A.length - 1], ax = a1[0] - a0[0], az = a1[1] - a0[1], L = Math.hypot(ax, az), tx = ax / L, tz = az / L;
@@ -1276,7 +1281,7 @@ if (ctx.state.MONAS) { const [mx, mz] = ctx.state.MONAS.c;
       const cx = a0[0] + tx * u, cz = a0[1] + tz * u;
       if (inPelataranRing(cx, cz, 8)) continue;
       const nx = -tz * side, nz = tx * side;
-      const keep = (x, z) => !inPelataranRing(x, z, 4) && Math.abs(x + 30) < 438 && z > -1322 && z < -392;
+      const keep = (x, z) => isSilangTreeClear(x, z, _monasParkRing, _monasPerimFences, 5.5) && !onCarriageway(x, z, 1.4);
       const outA = [cx - nx * (SILANG_CARRIAGEWAY_W / 2 + 2.6), cz - nz * (SILANG_CARRIAGEWAY_W / 2 + 2.6)];
       const outB = [cx + nx * (sep + SILANG_CARRIAGEWAY_W / 2 + 2.6), cz + nz * (sep + SILANG_CARRIAGEWAY_W / 2 + 2.6)];
       for (const [px, pz] of [outA, outB]) if (keep(px, pz)) TREES.push([px, pz, 3, 0, 1.15]);
@@ -1694,25 +1699,9 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
   }
   /* PEPOHONAN SIMPANG HARMONI & BANTARAN KANAL CILIWUNG (verifikasi 1:1 Google Maps Satelit & Street View Apr 2025!):
      1) Bantaran utara & selatan Kanal Ciliwung (Jl. Ir. H. Juanda) disnap PERSIS di luar tepi poligon air w28706633 (z utara ~ -1797..-1792, z selatan ~ -1776..-1774) setiap ~11-13 m!
-     2) Pulau taman median NW (Jl. Gajah Mada <-> Jl. Hayam Wuruk / Contra Flow, di belakang Pos Polisi Harmoni): 2 pohon peneduh besar matang di bak beton + deret utara!
+     2) Koridor Jl. Gajah Mada (barat) & Jl. Hayam Wuruk (timur): pohon peneduh HANYA ditanam di trotoar luar agar kanal Molenvliet 15 m di tengah (w499233144) 100% terbuka bersih bebas tajuk!
      3) Sudut SE Societeit de Harmonie / Setneg: deret Glodokan Tiang kerucut tinggi (sp=7) di sudut + kanopi rindang besar sepanjang Jl. Ir. H. Juanda!
      4) Tepi barat Harmoni Plaza / Menara BTN (palem raja) & sudut SW Nitour Indo (pohon peneduh tepi Jl. Suryopranoto)! */
-  const HARMONI_WIDS = new Set(['w499233144']);
-  for (const wr of REC.w) {
-    if (!HARMONI_WIDS.has(wr.id)) continue;
-    const pl = new PL(pts2(wr.p)), hw = (wr.w || 12) * 0.5;
-    for (const sd of [-1, 1]) {
-      for (let s = 10; s < pl.L - 10; s += 11.5 + hj(s, sd * 19) * 3.5) {
-        const [x, z, tx, tz] = pl.at(s);
-        if (x > -520 || z < -1965) continue;
-        const px = x + tz * sd * (hw + 2.1), pz = z - tx * sd * (hw + 2.1);
-        if (hit(px, pz, 2.2) || isInOpenWater(px, pz, 1.1)) continue;
-        const rH = hj(px * 1.1, pz * 1.3);
-        const sp = rH < 0.45 ? 6 : rH < 0.78 ? 7 : 11;
-        TREES.push([px, pz, sp, 0, 0.74 + hj(pz, px) * 0.20]);
-      }
-    }
-  }
   /* Deretan pohon peneduh bantaran UTARA & SELATAN Kanal Ciliwung Jl. Ir. H. Juanda (tepat di luar poligon air w28706633, interval ~11-12 m sesuai Google Maps Satelit & Street View Apr 2025!) */
   for (const [px, pz, sp, sc, rdPad] of [
     /* Bantaran SELATAN w28706633 (z_air ~ -1779.5..-1777.5 -> bantaran kering z = -1775.6..-1774.2, ruang bebas jalan > 3.5 m!) */
@@ -1725,10 +1714,8 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
     [-652, -1794.2, 11, 0.72, 0.6], [-638, -1793.2, 6, 0.74, 0.6], [-624, -1792.2, 7, 0.74, 0.6],
     [-610, -1792.4, 6, 0.72, 0.6], [-596, -1793.6, 11, 0.70, 0.6], [-578, -1794.8, 6, 0.76, 0.8],
     [-560, -1796.4, 0, 0.80, 0.8], [-542, -1798.0, 6, 0.78, 0.8],
-    /* Pulau Taman Median NW (Jl. Gajah Mada <-> Jl. Hayam Wuruk / Contra Flow, belakang Pos Polisi Harmoni) */
-    [-763, -1846, 6, 0.82, 1.0], [-743, -1846, 6, 0.80, 1.0],
-    [-767, -1858, 7, 0.84, 1.0], [-746, -1858, 11, 0.82, 1.0],
-    [-771, -1870, 6, 0.84, 1.0], [-750, -1870, 0, 0.86, 1.0],
+    /* Trotoar luar barat Jl. Gajah Mada (bebas kanal tengah w499233144!) */
+    [-792, -1856, 6, 0.78, 1.4], [-802, -1894, 7, 0.80, 1.4], [-812, -1936, 6, 0.78, 1.4], [-822, -1972, 11, 0.76, 1.4],
     /* Sudut SE Societeit de Harmonie / Setneg: barisan Glodokan Tiang kerucut (sp=7) di tikungan + pohon rindang besar timur! */
     [-686, -1742, 7, 0.96, 1.2], [-679, -1745, 7, 0.98, 1.2], [-672, -1748, 7, 0.96, 1.2],
     [-680, -1732, 0, 1.02, 1.4], [-666, -1734, 0, 1.06, 1.4], [-652, -1738, 6, 1.02, 1.4],
@@ -1741,9 +1728,32 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
   ]) {
     if (!hit(px, pz, rdPad) && !isInOpenWater(px, pz, 0.55)) TREES.push([px, pz, sp, 0, sc]);
   }
-  /* 2 pohon peneduh besar matang di dalam 2 bak beton krem taman median NW Harmoni (terverifikasi bebas jalan/gedung/air di Street View Apr 2025 & render langsung!) */
-  for (const [px, pz, sp, sc] of [[-750.0, -1826.0, 0, 0.98], [-753.0, -1836.0, 6, 0.94]]) {
-    if (!hit(px, pz, 0.6) && !isInOpenWater(px, pz, 0.4)) TREES.push([px, pz, sp, 0, sc]);
+  /* 3 pohon peneduh rimbun di taman penghijauan belakang Pos Polisi Harmoni (z = -1823..-1833, 100% di selatan mulut kanal -1838.0!) */
+  for (const [px, pz, sp, sc] of [[-749.0, -1823.5, 0, 0.96], [-751.2, -1832.2, 6, 0.94], [-746.4, -1828.8, 11, 0.84]]) {
+    if (!hit(px, pz, 0.6) && !isInOpenWater(px, pz, 0.8)) TREES.push([px, pz, sp, 0, sc]);
+  }
+  /* Stage-0 promotion: Taman Majapahit, median Jl. Majapahit, Pulau Merdeka Barat & Merdeka Barat North Nose.
+     Baked directly into Stage-0 TREE_FAR_CITY / TREE_TILES so these 92 trees load on Frame 1 identically to Monas & Harmoni,
+     and cached on ctx.state._majapahitPlan so Stage-1 initMajapahitIslandPark reuses the exact plan in 0 ms. */
+  if (_roadIntel) {
+    const mjPlan = computeMajapahitPlan(ctx.ROADS, _roadIntel);
+    if (mjPlan) {
+      const pushMj = (px, pz, sp, sc, yBase = 0.08) => {
+        if (px < SX0 + 6 || px > SX1 - 6 || pz < SZ0 + 6 || pz > SZ1 - 6) return;
+        if (isInOpenWater(px, pz, 0.90)) return;
+        if (_hitRoad && _hitRoad(px, pz, 0.65, 12)) return;
+        TREES.push([px, pz, resolveTreeSpeciesIndex(sp), 0, sc || 1.0, 4, yBase]);
+      };
+      for (const [x, z, sp, sc] of mjPlan.med.trees) pushMj(x, z, sp, sc, 0.74);
+      for (const [x, z, sp, sc] of mjPlan.bwTrees) pushMj(x, z, sp, sc, 0.08);
+      for (const [x, z, sp, sc] of mjPlan.nose.trees) pushMj(x, z, sp, sc, 0.08);
+      for (const { seed, plan } of mjPlan.islands) {
+        const yB = seed.kind === 'grove' ? 0.08 : 0.76;
+        for (const [x, z, sp, sc] of plan.trees) pushMj(x, z, sp, sc, yB);
+      }
+      mjPlan.treesEmittedStage0 = true;
+      ctx.state._majapahitPlan = mjPlan;
+    }
   }
   /* 5 pohon peneduh tropis organik di taman sudut NE Simpang Susun Tomang (100% tajuk & angin asli JakSim!) */
   for (const [px, pz, sp, sc] of [
@@ -2146,7 +2156,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
           (x >  196 && x <  270 && z > -324 && z < -305);   // Istana Wapres reflecting pool & motorcade parking
         if (dropMerdekaCivic) { finalDrop++; continue; }
       }
-      if (t[5] === 3 || (Number.isFinite(t[6]) && t[6] > 1.0)) { clean.push(t); continue; }
+      if (t[5] === 3 || t[5] === 4 || (Number.isFinite(t[6]) && t[6] > 1.0)) { clean.push(t); continue; }
       t[2] = resolveTreeSpeciesIndex(t[2]);
       let curSp = t[2];
       let curSc = computeTreeInstanceScale(src, hAge, t[4] || 1, inM);
@@ -3104,7 +3114,7 @@ await tick0();
       [-45, -585, 32], [-45, -520, 30], [-45, -455, 32], [-82, -520, 22], [-8, -520, 22], // Plaza Selatan & Kolam
       [-360, -915, 34], [-405, -915, 28], [-315, -915, 28], [-360, -882, 24], [-360, -948, 24], // Exact Air Mancur Pesona Monas West
       [-162, -490, 28], [-162, -445, 30], [-162, -400, 28], [-196, -445, 24], [-128, -445, 24], [-216, -430, 24], // Exact IRTI Monas & Lenggang Walkway
-      [-446, -1282, 38], [-465, -1260, 32], [-425, -1312, 30], // Exact Taman Pandang Istana NW Amphitheater
+      [-457, -1260, 30], [-446, -1264, 22], [-438, -1300, 26], // Exact Taman Pandang Istana (w1160791201) & Silang NW threshold
       [155, -575, 22], [220, -610, 22], // Taman Rusa SE
       [395.5, -1295.0, 18], [326.0, -1240.0, 18], [282.0, -1288.0, 18], [318.0, -1344.0, 16], [405.5, -1322.0, 15], [309.0, -1368.0, 15], // Promenade, tepi danau & jembatan Air Mancur Masjid Istiqlal (bebas permukaan air!)
       // Jl. Medan Merdeka Barat (Patung Kuda -> Istana/Harmoni corner) + Ministry forecourts + BI/Sapta Pesona + Abdul Muis Motor Pool

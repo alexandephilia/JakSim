@@ -73,6 +73,22 @@ export function createCityBuildField(opts = {}) {
     return [ix, iz, ix, iz];
   }
 
+  /**
+   * Content-agnostic regional cell footprint for large procedural building/road chunks (radius >= 260 m),
+   * bounded to <= 340 m so every cell inside a procedural district rises coherently alongside custom landmarks
+   * while `markColdOffscreen`'s `revealed` & `isCellProtected` guards prevent any bleed into visible/boot regions.
+   */
+  function regionCellBox(cx, cz, radius = 0) {
+    if (!(radius >= 260)) return sphereToCellBox(cx, cz);
+    const rEff = Math.min(radius * 0.68, 340);
+    return [
+      clampCell(Math.floor((cx - rEff - x0) * invW)),
+      clampCell(Math.floor((cz - rEff - z0) * invD)),
+      clampCell(Math.floor((cx + rEff - x0) * invW)),
+      clampCell(Math.floor((cz + rEff - z0) * invD)),
+    ];
+  }
+
   function cellCenterXZ(idx) {
     const iz = (idx / size) | 0;
     const ix = idx - iz * size;
@@ -265,6 +281,7 @@ export function createCityBuildField(opts = {}) {
     frameNeeded,
     centerCell,
     sphereToCellBox,
+    regionCellBox,
     cellCenterXZ,
     lockRevealedRadius,
     isRevealed: (idx) => revealed[idx] === 1,

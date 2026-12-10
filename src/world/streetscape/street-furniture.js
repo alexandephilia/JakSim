@@ -93,10 +93,12 @@ function _buildStaticBandMesh(unitList, mat, streetDepthMat, CELL_S, C, uIdxArr,
   return mesh;
 }
 
-function _createStreetStreamer({ ctx, scene, streetStreamRoot, lazyCells, unitList, mat, streetDepthMat, SHRUB_CFG, CELL_S, maxResidentCells }) {
+function _createStreetStreamer({ ctx, scene, streetStreamRoot, lazyCells, unitList, mat, streetDepthMat, SHRUB_CFG, CELL_S, maxResidentBytes }) {
   const _dropInstCpu = function dropStreetInstCpu() { this.array = null; };
   const C = new THREE.Color(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3(), Mx = new THREE.Matrix4();
-  let mountedLazy = 0, builtLazy = 0, evictedLazy = 0, streamVisible = true;
+  const _frust = new THREE.Frustum(), _vpM4 = new THREE.Matrix4(), _sph = new THREE.Sphere();
+  const cellRad = CELL_S * 0.72 + 18;
+  let mountedLazy = 0, visibleLazy = 0, builtLazy = 0, evictedLazy = 0, residentBytes = 0, streamVisible = true;
   const _wantCands = [], _evictCands = [];
   const mountLazyCell = (entry, curFrame) => {
     if (entry.mesh) return false;
@@ -135,7 +137,7 @@ function _createStreetStreamer({ ctx, scene, streetStreamRoot, lazyCells, unitLi
       mesh.computeBoundingSphere();
       mesh.instanceMatrix.onUpload(_dropInstCpu);
       mesh.instanceColor.onUpload(_dropInstCpu);
-      mesh.userData = { minZ: cfg.minZ, c: [entry.cx, entry.cz], cell: CELL_S, unit: cfg.key, cast: cfg.cast, castZ: cfg.castZ, isShrub: true, noCold: true };
+      mesh.userData = { minZ: cfg.minZ, c: [entry.cx, entry.cz], cell: CELL_S, unit: cfg.key, cast: cfg.cast, castZ: cfg.castZ, isShrub: true, noCold: true, estBytes: entry.estBytes };
     }
     mesh.visible = true;
     mesh.updateMatrixWorld(true);
@@ -144,16 +146,19 @@ function _createStreetStreamer({ ctx, scene, streetStreamRoot, lazyCells, unitLi
     entry.lastFrame = curFrame;
     mountedLazy++;
     builtLazy++;
+    residentBytes += entry.estBytes;
     return true;
   };
   const unmountLazyCell = (entry) => {
     const m = entry.mesh;
     if (!m) return;
     streetStreamRoot.remove(m);
+    if (typeof m.dispose === 'function') m.dispose(); // frees InstancedMesh GPU instanceMatrix/instanceColor buffers!
     m.geometry?.dispose?.();
     entry.mesh = null;
     mountedLazy--;
     evictedLazy++;
+    residentBytes = Math.max(0, residentBytes - entry.estBytes);
   };
   return {
     root: streetStreamRoot,
@@ -161,48 +166,90 @@ function _createStreetStreamer({ ctx, scene, streetStreamRoot, lazyCells, unitLi
       streamVisible = !!vis;
       streetStreamRoot.visible = streamVisible;
     },
-    update(camX, camZ, camZoom, curFrame) {
+    update(camX, camZ, ppmNow, curFrame, cam) {
       if (!streamVisible || !lazyCells.length) return 0;
-      const vh = (ctx.CFG?.frustumH || 900) / Math.max(0.18, camZoom || 1.5);
-      const halfSpan = vh * 1.15 + CELL_S * 0.72;
+      const tierMul = ctx.GPU?.tier ? 1 : 1.25;
+      const vh = ctx.viewH ? Math.max(1, ctx.viewH(ctx.CAM?.cur?.zoom || 1.5)) : ((ctx.CFG?.frustumH || 900) / Math.max(0.18, ctx.CAM?.cur?.zoom || 1.5));
+      const maxDist = vh * 1.15 + cellRad;
+      const hasFrust = !!(cam && cam.projectionMatrix && cam.matrixWorldInverse);
+      if (hasFrust) {
+        _vpM4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+        _frust.setFromProjectionMatrix(_vpM4, cam.coordinateSystem, cam.reversedDepth);
+      }
       _wantCands.length = 0;
+      let visCnt = 0;
       for (let i = 0; i < lazyCells.length; i++) {
         const entry = lazyCells[i];
-        const inZoom = camZoom >= entry.minZ - 0.08;
-        const inBox = inZoom && Math.abs(entry.cx - camX) <= halfSpan && Math.abs(entry.cz - camZ) <= halfSpan;
+        const minPpm = entry.minZ * tierMul;
+        const inZoom = entry.mesh?.visible ? (ppmNow >= minPpm * 0.88) : (ppmNow >= minPpm);
+        let inView = false;
+        if (inZoom && Math.abs(entry.cx - camX) <= maxDist && Math.abs(entry.cz - camZ) <= maxDist) {
+          if (hasFrust) {
+            _sph.center.set(entry.cx, 6, entry.cz);
+            _sph.radius = cellRad;
+            inView = _frust.intersectsSphere(_sph);
+          } else {
+            inView = true;
+          }
+        }
         if (entry.mesh) {
-          entry.mesh.visible = inBox;
-          if (entry.cast) entry.mesh.castShadow = inBox && camZoom >= entry.castZ;
-          if (inBox) entry.lastFrame = curFrame;
-        } else if (inBox) {
+          entry.mesh.visible = inView;
+          if (entry.cast) entry.mesh.castShadow = inView && ppmNow >= entry.castZ * tierMul;
+          if (inView) { entry.lastFrame = curFrame; visCnt++; }
+        } else if (inView) {
           entry._d2 = (entry.cx - camX) ** 2 + (entry.cz - camZ) ** 2;
           _wantCands.push(entry);
         }
       }
+      visibleLazy = visCnt;
+
+      // Defer new cell builds during fast pan/drag glide or when shared per-frame mount budget is already exhausted
+      const _ptrsBusy = !!(ctx.ptrs && ctx.ptrs.size > 0);
+      const _camSpd = ctx.CAM ? Math.hypot(ctx.CAM.vel.x, ctx.CAM.vel.z) : 0;
+      const _budgetLeft = ctx.state?._frameStreamBudgetMs ?? 2.4;
       let built = 0;
-      if (_wantCands.length) {
+      if (_wantCands.length && _budgetLeft > 0.35 && !((_ptrsBusy && _camSpd > 18) || _camSpd > 45)) {
         if (_wantCands.length > 2) _wantCands.sort((a, b) => a._d2 - b._d2);
         const t0 = performance.now();
-        for (let i = 0; i < _wantCands.length && built < 2; i++) {
-          if (mountLazyCell(_wantCands[i], curFrame)) built++;
-          if (performance.now() - t0 >= 2.2) break;
+        const capMs = Math.min(2.2, _budgetLeft);
+        for (let i = 0; i < _wantCands.length && built < 3; i++) {
+          const cand = _wantCands[i];
+          if (residentBytes + cand.estBytes > maxResidentBytes) break;
+          if (mountLazyCell(cand, curFrame)) { built++; visibleLazy++; }
+          if (performance.now() - t0 >= capMs) break;
+        }
+        if (ctx.state && typeof ctx.state._frameStreamBudgetMs === 'number') {
+          ctx.state._frameStreamBudgetMs = Math.max(0, ctx.state._frameStreamBudgetMs - (performance.now() - t0));
         }
       }
-      if (mountedLazy > maxResidentCells && (curFrame & 15) === 0) {
+
+      // Byte-budgeted LRU eviction of off-screen cells (prevents VRAM growth without thrashing visible cells)
+      if (residentBytes > maxResidentBytes * 0.85 && (curFrame & 7) === 0) {
         _evictCands.length = 0;
         for (let i = 0; i < lazyCells.length; i++) {
           const e = lazyCells[i];
           if (e.mesh && !e.mesh.visible) _evictCands.push(e);
         }
         _evictCands.sort((a, b) => a.lastFrame - b.lastFrame);
-        const toDrop = Math.min(_evictCands.length, mountedLazy - maxResidentCells);
-        for (let i = 0; i < toDrop; i++) unmountLazyCell(_evictCands[i]);
+        const targetBytes = maxResidentBytes * 0.72;
+        for (let i = 0; i < _evictCands.length && residentBytes > targetBytes; i++) {
+          unmountLazyCell(_evictCands[i]);
+        }
         _evictCands.length = 0;
       }
       return built;
     },
     getStats() {
-      return { total: lazyCells.length, mounted: mountedLazy, built: builtLazy, evicted: evictedLazy, maxResident: maxResidentCells };
+      return {
+        total: lazyCells.length,
+        mounted: mountedLazy,
+        visible: visibleLazy,
+        built: builtLazy,
+        evicted: evictedLazy,
+        residentMB: +(residentBytes / 1048576).toFixed(2),
+        budgetMB: +(maxResidentBytes / 1048576).toFixed(1),
+        cellSize: CELL_S,
+      };
     },
     dispose() {
       for (let i = 0; i < lazyCells.length; i++) if (lazyCells[i].mesh) unmountLazyCell(lazyCells[i]);
@@ -453,7 +500,8 @@ loaderSet('Kerb & halte…', 0.74); await tick0();
         if (wantKerb) {
           /* Dorong kerb 4 cm bersih di LUAR tepi aspal (o = r.w/2 + 0.16, hw = 0.11 -> sisi dalam r.w/2 + 0.05) -> NOL z-flickering tepi jalan! */
           const o = r.w / 2 + 0.16, px = x + nx * o, pz = z + nz * o;
-          pts.push(roadNear(px, pz, ri, 0.8) ? null : [px, pz, nx, nz, s]);
+          const inHarmOpen = px > -785 && px < -668 && pz > -1822 && pz < -1718;
+          pts.push((inHarmOpen || roadNear(px, pz, ri, 0.8)) ? null : [px, pz, nx, nz, s]);
         }
         if (wantSw) {
           /* Jalur pejalan kaki di tengah trotoar (r.w/2 + 1.05 m), DIJAMIN bebas badan jalan lain, busway, simpang, & gedung! */
@@ -1480,6 +1528,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         for (const sd of [-1, 1]) {
           const px = x + tz * sd * (w / 2 + 0.14), pz = z - tx * sd * (w / 2 + 0.14);
           if (px > -3222.4 && px < -3210.6 && pz > 5502 && pz < 5630) continue;
+          if (px > -785 && px < -692 && pz > -1822 && pz < -1732) continue; // Keep Simpang Harmoni open junction clear of busway separator islands
           if ((!isArchBus || yCurb < rd.y0 + 0.5) && cutBusSep(px, pz, rdIdx, tx, tz)) continue;
           const c = Math.round(s / 1.45) % 2 ? [0.92, 0.76, 0.12] : [0.14, 0.14, 0.15];
           add('sep', px, yCurb, pz, a, 1.25, 0.18, 0.24, c);
@@ -1493,7 +1542,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     if (!side && !isTrunk) continue;
     if (side) {
       for (let s = 2; s < L - 2; s += 4.1) for (const sd of [-1, 1]) { const [x, z, tx, tz] = pl.at(s), a = Math.atan2(-tz, tx), o = w / 2 + 1.75, px = x + tz * sd * o, pz = z - tx * sd * o; // tutup saluran
-        if (roadNear(px, pz, -1, -0.2)) continue; add('grate', px, 0.205, pz, a, 3.95, 0.05, 0.55, [0.6, 0.59, 0.56]); }
+        if ((px > -785 && px < -692 && pz > -1822 && pz < -1732) || roadNear(px, pz, -1, -0.2)) continue; add('grate', px, 0.205, pz, a, 3.95, 0.05, 0.55, [0.6, 0.59, 0.56]); }
     }
     if (main) {
       for (let s = 3; s < L - 3; s += isTrunk ? 4.2 : 2.6) for (const sd of [-1, 1]) {
@@ -2630,6 +2679,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
      - car+roadCar, moto+roadMoto, shrub archetypes -> unified 840m InstancedMeshes per cell (~100 meshes vs 1,050!)
      Total: 6,249 draw calls -> ~190 meshes city-wide (~15-22 visible), 0-alloc Float32Array buffers, instant CPU drop! */
   const CELL_S = 840;
+  const LAZY_CELL_S = 280; // 9x smaller close-up cells -> 9x faster per-cell build & 9x tighter frustum culling!
   const PARKED_UNITS = new Set(['car', 'roadCar', 'moto', 'roadMoto']);
   const INST_UNITS = new Set(['shrub', 'shrubBloom', 'shrubGrass', 'shrubPucuk', 'shrubPalm']);
   const PIER_STATIC = new Set(['pierShaft', 'pierHead']);
@@ -2723,7 +2773,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         else if (u === 'cart') { addLocalSeat(q, -0.55, 0.92, Math.PI / 2, 'pkl'); addLocalSeat(q, 0.25, 0.96, Math.PI / 2, 'pkl'); }
         else if (u === 'ojolHub') { addLocalSeat(q, -0.45, 0.04, -Math.PI / 2, 'ojol'); addLocalSeat(q, 0.45, 0.04, -Math.PI / 2, 'ojol'); }
       }
-      const ax = Math.floor(q[0] / CELL_S), az = Math.floor(q[2] / CELL_S);
+      const cellSz = (!isInst && bandIdx === 0) ? CELL_S : LAZY_CELL_S;
+      const ax = Math.floor(q[0] / cellSz), az = Math.floor(q[2] / cellSz);
       const ck = ((ax + 1024) << 12) | (az + 1024);
       if (isInst) {
         const mMap = instMerged[u];
@@ -2766,14 +2817,16 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         const q = items[it * 2 + 1], o = it * 10;
         for (let k = 0; k < 10; k++) qBuf[o + k] = q[k];
       }
-      const cx = (cell.ax + 0.5) * CELL_S, cz = (cell.az + 0.5) * CELL_S;
+      const cellSz = bm.lazy ? LAZY_CELL_S : CELL_S;
+      const cx = (cell.ax + 0.5) * cellSz, cz = (cell.az + 0.5) * cellSz;
       if (!bm.lazy) {
         await maybeYield();
         const mesh = _buildStaticBandMesh(unitList, mat, streetDepthMat, CELL_S, C, uIdxArr, qBuf, cnt, nV, nI, bm, cx, cz);
         scene.add(mesh);
         MODS.push(mesh);
       } else {
-        lazyCells.push({ kind: 'static', bm, uIdxArr, qBuf, cnt, nV, nI, cx, cz, minZ: bm.minZ, cast: bm.cast, castZ: bm.castZ, mesh: null, lastFrame: 0 });
+        const estBytes = nV * 34 + nI * (nV > 65535 ? 4 : 2);
+        lazyCells.push({ kind: 'static', bm, uIdxArr, qBuf, cnt, nV, nI, cx, cz, minZ: bm.minZ, cast: bm.cast, castZ: bm.castZ, estBytes, mesh: null, lastFrame: 0 });
       }
     }
   }
@@ -2798,8 +2851,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       }
       lazyCells.push({
         kind: 'shrub', cfg, qBuf, cnt,
-        cx: (cell.ax + 0.5) * CELL_S, cz: (cell.az + 0.5) * CELL_S,
-        minZ: cfg.minZ, cast: cfg.cast, castZ: cfg.castZ, mesh: null, lastFrame: 0,
+        cx: (cell.ax + 0.5) * LAZY_CELL_S, cz: (cell.az + 0.5) * LAZY_CELL_S,
+        minZ: cfg.minZ, cast: cfg.cast, castZ: cfg.castZ, estBytes: cnt * 76, mesh: null, lastFrame: 0,
       });
     }
   }
@@ -2809,9 +2862,9 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   streetStreamRoot.matrixAutoUpdate = false;
   streetStreamRoot.updateMatrix();
   scene.add(streetStreamRoot);
-  const maxResidentCells = ctx.CFG?.memLean ? 10 : (mLiteStr ? 18 : 42);
+  const maxResidentBytes = (ctx.CFG?.memLean ? 12 : (mLiteStr ? 20 : 48)) * 1048576;
   const streetStreamer = _createStreetStreamer({
-    ctx, scene, streetStreamRoot, lazyCells, unitList, mat, streetDepthMat, SHRUB_CFG, CELL_S, maxResidentCells,
+    ctx, scene, streetStreamRoot, lazyCells, unitList, mat, streetDepthMat, SHRUB_CFG, CELL_S: LAZY_CELL_S, maxResidentBytes,
   });
   ctx.streetStreamer = streetStreamer;
   window.__streetStreamer = streetStreamer;

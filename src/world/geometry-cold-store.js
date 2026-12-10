@@ -129,7 +129,9 @@ export function createGeometryColdStore(ctx, opts = {}) {
     const world = bs.clone().applyMatrix4(mesh.matrixWorld);
     let bytes = 0;
     for (const a of attrs) bytes += a.array.byteLength;
-    const cellBox = buildField.sphereToCellBox(world.center.x, world.center.z, world.radius);
+    const cellBox = buildField.regionCellBox
+      ? buildField.regionCellBox(world.center.x, world.center.z, world.radius)
+      : buildField.sphereToCellBox(world.center.x, world.center.z, world.radius);
     const e = {
       mesh, geo: g, attrs, ctors: attrs.map(a => a.array.constructor), sphere: bs, world, bytes, cellBox,
       arrays: true, gpu: false, blob: null, blobBytes: 0, busy: null, pinned: false, uploads: 0, last: -1e9,
@@ -186,9 +188,13 @@ export function createGeometryColdStore(ctx, opts = {}) {
     return added;
   }
 
-  function isNeeded(e) {
+  function isDrawableVisible(e) {
     let o = e.mesh;
     while (o) { if (!o.visible) return false; o = o.parent; }
+    return true;
+  }
+
+  function isSpatiallyInView(e) {
     _sphere.copy(e.world);
     _sphere.radius += e.mesh.castShadow ? padCaster : padView;
     if (_frustum.intersectsSphere(_sphere)) return true;
@@ -199,6 +205,10 @@ export function createGeometryColdStore(ctx, opts = {}) {
       if (dx * dx + dz * dz <= rr * rr) return true;
     }
     return false;
+  }
+
+  function isNeeded(e) {
+    return isDrawableVisible(e) && isSpatiallyInView(e);
   }
 
   function pack(e) {
@@ -297,10 +307,16 @@ export function createGeometryColdStore(ctx, opts = {}) {
     for (let i = entries.length - 1; i >= 0; i--) {
       const e = entries[i];
       if (!e.mesh.parent) { if (!e.busy) drop(e, true); continue; }
-      const needed = e.pinned || isNeeded(e);
+      const inView = isSpatiallyInView(e);
+      const needed = e.pinned || (inView && isDrawableVisible(e));
       e.needed = needed;
-      if (needed) {
+      // Decouple LOD visibility from GPU residency: if a resident mesh is still spatially in-view
+      // (e.g. REAL_BLDG temporarily hidden by OVERVIEW_SKYLINE on zoom-out), preserve its LRU timestamp
+      // so zooming back in reuses resident GPU buffers with ZERO eviction/re-decompress thrashing!
+      if (needed || (e.gpu && inView)) {
         e.last = frame;
+      }
+      if (needed) {
         buildField.noteVisibleMesh(e.cellBox, !e.gpu && !e.arrays);
       }
       if (e.busy) continue;

@@ -83,6 +83,12 @@ test('Monas Outer Ring Superblocks: all 53 curated OSM IDs exist, own: true, zer
   // Verify blinding white flat roof fixes on Pertamina HQ, Kemenag, and ESDM
   const southRing = read('src/world/landmarks/monas-south-ring.js');
   assert.match(southRing, /Recessed dark waterproof roof well \+ crisp hollow white crown parapet/, 'Pertamina HQ dark roof well fix missing');
+  assert.doesNotMatch(southRing, /box\(fBsiNorth,\s*0,\s*-3\.5,\s*0\.10,\s*38\.0,\s*0\.06/, 'Coplanar BSI North asphalt slab (y=0.16) must stay removed to prevent terrain Z-fighting');
+  assert.doesNotMatch(southRing, /box\(fBsiEast,\s*0,\s*4\.5,\s*0\.11,\s*110\.0,\s*0\.05/, 'Coplanar BSI East paving slab (y=0.16) must stay removed to prevent terrain Z-fighting');
+  assert.match(southRing, /CUSTOM_STERILE_RECTS\.push\(\[-472,\s*-316,\s*-346,\s*-195\]\)/, 'BSI Tower + ESDM forecourt sterile rect missing');
+  assert.match(southRing, /Articulated Green-Building Podium Roof Garden/, 'BSI Tower podium roof must use articulated roof garden instead of primitive green box');
+  const osmLoader = read('src/data/osm-loader.js');
+  assert.match(osmLoader, /ov_aea3703cf4/, 'BSI Tower North arrival forecourt must exclude bogus Overture kampung house ov_aea3703cf4');
   const pej = read('src/world/landmarks/pejambon-rspad-kkp.js');
   assert.match(pej, /matDeck:\s*matRoofDeck/, 'Kemenag RI dark waterproof roof deck fix missing');
 });
