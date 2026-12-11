@@ -109,7 +109,7 @@ export function filterOvertureGapfill(buildings, REC, Qd) {
     const hw = Math.max(2.0, (rd.w || 5) * 0.5);
     for (let i = 0; i < rd.p.length - 2; i += 2) {
       const ax = rd.p[i] * Qd, az = rd.p[i + 1] * Qd, bx = rd.p[i + 2] * Qd, bz = rd.p[i + 3] * Qd;
-      addSeg(roadGrid, ax, az, bx, bz, hw + 1.5, [ax, az, bx, bz, hw]);
+      addSeg(roadGrid, ax, az, bx, bz, hw + 5, [ax, az, bx, bz, hw, /^(motorway|trunk|primary|busway)/.test(rd.c)]);
     }
   }
   for (const w of (REC.w || [])) {
@@ -152,9 +152,19 @@ export function filterOvertureGapfill(buildings, REC, Qd) {
   const kept = [];
   const dropped = { sliver: 0, rail: 0, road: 0, water: 0, osmOverlap: 0, bespokeCompound: 0 };
   const BESPOKE_COMPOUND_EXCL = [
+    [-4301, -4297, -1602, -1598], // UNTAR S. Parman gate post (generic house ov_1f943fc5b9)
+    [-4310, -4306, -1662, -1659], // Trisakti S. Parman gate post (generic house ov_773325dea3)
+    [-893, -883, -1214, -1204], // Museum Taman Prasasti south annex (rebuilt in prasasti-district.js)
+    [-884, -876, -1271, -1262], // Museum Taman Prasasti hearse pavilion (generic house ov_b9610a8be7)
     [-1620, -1550, 1878, 1934], // PAM Jaya Pejompongan East clarifiers & settling basin
     [-2642, -2464, 1888, 1982], // PAM Jaya Pejompongan IPA I basins & clarifiers
     [-406,  -364,  -314, -293], // BSI Tower North arrival forecourt & porte-cochere drop-off (eliminates bogus kampung house ov_aea3703cf4)
+    [-4275, -3930, -1040, -590], // Central Park / Podomoro City / Neo Soho / Tribeca Park superblock (eliminates bogus random houses ov_1385685801, ov_15dd25434b, ov_e6ccaf1e8f, etc.)
+    [-640,  -245, -1775, -1385], // Kompleks Istana Kepresidenan RI & Kemensetneg / Setkab superblock (eliminates 22 phantom Overture houses ov_149f10e7ee, ov_3ecd1266f2, etc.)
+    [ 310,   338, -1935, -1845], // Stasiun Juanda: ov_257f9a7bc9 is a solid 10.2 m block that buries the tracks and platforms (built in juanda-station.js)
+    [-565,  -534,  -982,  -906], // Kemenkomdigi forecourt: ov_276fd1e17e is rebuilt as the bespoke security pavilion (komdigi-site-plan.js)
+    [-1902, -1737,  -171,    72], // Stasiun Tanah Abang: tracks, hall, plaza and parking (10 phantom sheds, e.g. ov_364037a1b1, ov_9b61be7399, that rendered as houses)
+    [-560,  -552, -1153, -1146], // RRI forecourt: ov_ef90e9043c is a phantom house on the parking row (absent on satellite)
   ];
   for (let i = 0; i < buildings.length; i++) {
     const gb = buildings[i];
@@ -203,6 +213,9 @@ export function filterOvertureGapfill(buildings, REC, Qd) {
       for (let k = 0; k < rdArr.length && !bad; k++) {
         const s = rdArr[k];
         if (ptSegDist(cx, cz, s[0], s[1], s[2], s[3]) < s[4] + 0.5) { bad = true; break; }
+        /* A wall on the carriageway, or a kiosk-sized blob on an arterial verge, is a detection error (halte roof, JPO, gantry), not a house */
+        const verge = s[5] && area < 70 ? s[4] + 4.5 : s[4] - (s[5] ? 0.3 : 1.3);
+        for (let j = 0; j < n; j++) if (ptSegDist(rg[j * 2] * Qd, rg[j * 2 + 1] * Qd, s[0], s[1], s[2], s[3]) < verge) { bad = true; break; }
       }
     }
     if (bad) { dropped.road++; continue; }

@@ -502,7 +502,6 @@ export function initJakselEnvDetails(ctx) {
       [-2160, 5140, 0.14], // Jl. Senopati café terrace
       [-2360, 5360, 0.10], // Jl. Gunawarman / Suryo pocket plaza
       [-1490, 4120, 0.35], // Semanggi / Atma Jaya pedestrian plaza
-      [-262,  4880, 0.06], // Mega Kuningan Lingkar Mega Kuningan pocket plaza
     ];
     for (const [lx, lz, lAng] of lifestyleSpots) {
       if (hitsDriveRoad(lx, lz, 2.5)) continue;

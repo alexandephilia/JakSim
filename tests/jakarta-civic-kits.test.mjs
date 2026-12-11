@@ -167,6 +167,11 @@ test('MASJID macro emits all 3 non-generic Indonesian variants (Tajug, Dome+Mina
   emitCivicMacro({ B: mB.B, bld: bB, env: mB.env, civicKind: CIVIC_KIND.MASJID, hs: () => 0.7, sink: makeMockSink(bB) });
   assert.ok(bB.geos.length >= 3, 'Modern Masjid >= 165m² must emit drum + ribbed dome + corner octagonal minaret');
 
+  // Ottoman cascade, lattice cube and onion domes, then two church forms: each must differ
+  const shape = (kind, v) => { const m = makeSquareBuilding(18, 16, 9, 'x'), b = makeMockBuilder(); emitCivicMacro({ B: m.B, bld: b, env: m.env, civicKind: kind, hs: () => v, sink: makeMockSink(b) }); return `${b.geos.length}/${b.prims.length}`; };
+  assert.equal(new Set([0.2, 0.3, 0.45, 0.6, 0.7].map(v => shape(CIVIC_KIND.MASJID, v))).size, 5, 'five distinct mosque forms');
+  assert.equal(new Set([0.2, 0.5, 0.8].map(v => shape(CIVIC_KIND.GEREJA, v))).size, 3, 'three distinct church forms');
+
   // Variant C: Compact Musholla (A < 115)
   const mC = makeSquareBuilding(8, 8, 5, 'Musholla Al-Ikhlas');
   const bC = makeMockBuilder();

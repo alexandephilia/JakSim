@@ -33,6 +33,12 @@ const CAR_FLEET = [
   [0.36, 0.38, 0.42], // Dark grey metallic
   [0.64, 0.14, 0.16], // Maroon/red
   [0.18, 0.28, 0.44], // Deep navy
+  [0.80, 0.22, 0.14], // Signal red
+  [0.14, 0.36, 0.62], // City blue
+  [0.86, 0.52, 0.12], // Brio orange
+  [0.50, 0.53, 0.56], // Mid grey
+  [0.66, 0.60, 0.50], // Champagne
+  [0.26, 0.36, 0.30], // Dark green
 ];
 
 const MOTO_COLS = [

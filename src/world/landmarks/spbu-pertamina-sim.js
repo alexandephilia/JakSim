@@ -1,3 +1,4 @@
+import { flowerKit } from './street-lots.js';
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
 
@@ -297,7 +298,7 @@ export function initSpbuPertaminaSim(ctx) {
     },
   };
 
-  const STATIONS = [];
+  const STATIONS = [], blooms = flowerKit(ctx);
   ctx.SPBU_DOCKS = STATIONS;
 
   /**
@@ -341,7 +342,11 @@ export function initSpbuPertaminaSim(ctx) {
     const planterL = Math.max(7.5, canL * 0.48);
     const planterV = -(frontReach - 1.5);
     LMK.put(matCurb, box(f, 0, planterV, y0 + 0.10, planterL + 0.6, 0.34, 2.4), fid);
-    LMK.put(matTurf, box(f, 0, planterV, y0 + 0.36, planterL,       0.12, 1.85), fid);
+    blooms.bed(f, 0, planterV, y0 + 0.4, planterL, 1.85, STATIONS.length, false);
+    for (const s of [-1, 1]) {
+      blooms.bed(f, s * (apronL * 0.5 - 0.75), backReach - 4.5, y0 + 0.1, 0.9, 5, STATIONS.length + 2);
+      for (let i = 0; i < 3; i++) blooms.pot(...f.P(s * (apronL * 0.5 - 0.9), -frontReach + 4 + i * 2.2), y0 + 0.1, i + STATIONS.length);
+    }
     if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
     for (let pu = -planterL * 0.38; pu <= planterL * 0.38; pu += 3.2) {
       const [sx, sz] = f.P(pu, planterV);
@@ -706,17 +711,8 @@ export function initSpbuPertaminaSim(ctx) {
   };
 
   /* ============================================================================
-     A) 2 FLAGSHIP HERO SPBUs (JL. KYAI TAPA TRISAKTI & JL. TOMANG RAYA)
+     A) FLAGSHIP HERO SPBU (JL. TOMANG RAYA)
      ============================================================================ */
-  buildSpbuStation({
-    name: 'SPBU Pertamina 31.114.08 Jl. Kyai Tapa (Trisakti)',
-    brand: 'pertamina', storeType: 'familymart',
-    hasMusholla: true, mushollaDome: true, hasRestroom: true, hasNitrogen: true, hasAtm: true, hasEvCharger: true,
-    cx: -3620.0, cz: -1838.0, yaw: -0.075,
-    canL: 24.5, canW: 13.5, nIslands: 3,
-    hasBackBuilding: true, roadDist: 44.0, busyBias: 1.45, isHero: true,
-  });
-
   {
     /* SPBU Pertamina COCO 31.114.05 (Jl. Tomang Raya No. 59):
        Fixed orientation (+Math.PI so -v driveway/totem opens cleanly SE onto Jl. Tomang Raya frontage

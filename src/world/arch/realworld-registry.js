@@ -22,7 +22,7 @@ export const REALWORLD_ATLAS_MAX_SLOTS = REALWORLD_ATLAS_COLS * REALWORLD_ATLAS_
 
 /**
  * Extended brand & civic slot IDs (64..119) appended after JKT_BRANDS (0..63).
- * Future agents adding new brands/institutions should claim the next sequential ID >= 120.
+ * Future agents adding new brands/institutions should claim the next sequential ID >= 121: JKT_BRANDS is indexed by id.
  */
 export const EXTRA_BRAND_SLOTS = Object.freeze({
   // Cinemas (64..66)
@@ -80,6 +80,13 @@ export const EXTRA_BRAND_SLOTS = Object.freeze({
   UNTAR: 112,
   BINUS: 113,
   ATMA_JAYA: 114,
+  // Named chain outlets (115..120)
+  WINGSTOP: 115,
+  AW: 116,
+  TEXAS_CHICKEN: 117,
+  CFC: 118,
+  YOSHINOYA: 119,
+  DUNKIN: 120,
 });
 
 /**
@@ -138,6 +145,13 @@ export const EXTRA_BRAND_DEFS = Object.freeze([
   { id: 112, re: /$^/, kit: 'civic_crest', c1: [0.68, 0.12, 0.14], c2: [0.96, 0.96, 0.94], c3: [0.88, 0.72, 0.16] },
   { id: 113, re: /$^/, kit: 'civic_crest', c1: [0.04, 0.44, 0.74], c2: [0.96, 0.96, 0.95], c3: [0.94, 0.56, 0.12] },
   { id: 114, re: /$^/, kit: 'civic_crest', c1: [0.08, 0.26, 0.54], c2: [0.96, 0.96, 0.95], c3: [0.94, 0.68, 0.12] },
+  /* 115..120: chains named on real buildings (OSM / Google pins / Overture) that had no kit. Colours are brand colours from memory, INFERRED. */
+  { id: 115, re: /wingstop/i,                         kit: 'qsr_chain',      c1: [0.04, 0.30, 0.20], c2: [0.96, 0.96, 0.94], c3: [0.10, 0.11, 0.12] },
+  { id: 116, re: /\ba\s*&\s*w\b/i,                     kit: 'qsr_chain',      c1: [0.40, 0.20, 0.10], c2: [0.96, 0.52, 0.10], c3: [0.96, 0.95, 0.92] },
+  { id: 117, re: /texas\s*chicken|church'?s\s*chicken/i, kit: 'qsr_chain',     c1: [0.80, 0.10, 0.14], c2: [0.96, 0.96, 0.95], c3: [0.16, 0.17, 0.19] },
+  { id: 118, re: /\bcfc\b|california\s*fried/i,      kit: 'qsr_chain',      c1: [0.84, 0.12, 0.12], c2: [0.98, 0.82, 0.12], c3: [0.96, 0.96, 0.95] },
+  { id: 119, re: /yoshinoya/i,                        kit: 'qsr_chain',      c1: [0.94, 0.42, 0.08], c2: [0.96, 0.95, 0.92], c3: [0.20, 0.16, 0.14] },
+  { id: 120, re: /dunkin/i,                           kit: 'qsr_chain',      c1: [0.96, 0.95, 0.92], c2: [0.98, 0.42, 0.10], c3: [0.90, 0.20, 0.52] },
 ]);
 
 /**
@@ -207,6 +221,12 @@ export const BRAND_ATLAS_LOGO_MAP = Object.freeze({
   82: { logoId: 'pertamina',       displayName: 'SPBU Pertamina',       category: 'spbu',       bg: '#ffffff', accentTop: '#da1c24', accentBot: '#0f56b8', padX: 0.08, padY: 0.14 },
   83: { logoId: 'shell',           displayName: 'SPBU Shell',           category: 'spbu',       bg: '#fbce07', accentBot: '#dd1d21', padX: 0.18, padY: 0.08 },
   84: { logoId: 'bp',              displayName: 'SPBU bp-AKR',          category: 'spbu',       bg: '#ffffff', accentTop: '#009900', accentBot: '#ffcc00', padX: 0.18, padY: 0.08 },
+  115: { displayName: 'Wingstop',        category: 'qsr', signRenderMode: '3d_channel_letters', text3D: 'WINGSTOP',      letterCol: [0.96, 0.96, 0.94], bg: '#0a4d33', accentBot: '#f4f4ee', padX: 0.10, padY: 0.14, invertDarkToWhite: true },
+  116: { displayName: 'A&W Restaurant',  category: 'qsr', signRenderMode: '3d_channel_letters', text3D: 'A&W',           letterCol: [0.98, 0.56, 0.12], bg: '#5a2c14', accentBot: '#f58220', padX: 0.14, padY: 0.12, invertDarkToWhite: true },
+  117: { displayName: 'Texas Chicken',   category: 'qsr', signRenderMode: '3d_channel_letters', text3D: 'TEXAS CHICKEN', letterCol: [0.98, 0.98, 0.96], bg: '#c8102e', accentBot: '#ffffff', padX: 0.08, padY: 0.14, invertDarkToWhite: true },
+  118: { displayName: 'CFC',             category: 'qsr', signRenderMode: '3d_channel_letters', text3D: 'CFC',           letterCol: [0.98, 0.84, 0.14], bg: '#d21f1f', accentBot: '#f9d01e', padX: 0.14, padY: 0.12, invertDarkToWhite: true },
+  119: { displayName: 'Yoshinoya',       category: 'qsr', signRenderMode: '3d_channel_letters', text3D: 'YOSHINOYA',     letterCol: [0.98, 0.98, 0.96], bg: '#f0701a', accentBot: '#3a2a20', padX: 0.08, padY: 0.14, invertDarkToWhite: true },
+  120: { displayName: "Dunkin'",         category: 'cafe', signRenderMode: '3d_channel_letters', text3D: 'DUNKIN',       letterCol: [0.98, 0.44, 0.10], bg: '#ffffff', accentTop: '#e3298a', accentBot: '#f57f20', padX: 0.10, padY: 0.14 },
   // Official Civic & Institutional Crests / Major Hospitals / Ministries / Universities (85..114)
   85:  { logoId: 'tut-wuri-handayani', displayName: 'Tut Wuri Handayani',  category: 'civic', bg: '#f5f6f8', accentTop: '#16468a', accentBot: '#d9b236', padX: 0.18, padY: 0.08, badge: 'SEKOLAH', badgeBg: '#16468a', badgeFg: '#ffffff' },
   86:  { logoId: 'dki-jakarta',        displayName: 'Pemprov DKI Jakarta', category: 'civic', bg: '#f6f6f2', accentTop: '#166e46', accentBot: '#d9b236', padX: 0.18, padY: 0.08, badge: 'DKI JAKARTA', badgeBg: '#166e46', badgeFg: '#ffffff' },
@@ -342,19 +362,9 @@ export function resolveMultiTenantHub(effectiveName = '', opts = {}) {
   for (let i = 0; i < MULTI_TENANT_HUBS.length; i++) {
     if (MULTI_TENANT_HUBS[i].re.test(n)) return MULTI_TENANT_HUBS[i];
   }
-  const isMallName = /\b(mall|mal|plaza|square|trade\s*center|itc|galleria|walk|avenue|hub|city\s*center|department\s*store|shopping)\b/i.test(n);
-  if (isMallName || opts.isLargeMallHint) {
-    const h = opts.hash01 ?? 0.5;
-    const isPremium = opts.district === 'cbd_core' || opts.district === 'kebayoran_senopati' || opts.district === 'menteng_elite' || opts.district === 'kebayoran_elite';
-    return {
-      id: isPremium ? 'jakarta_mall_premium' : 'jakarta_mall_urban',
-      cinema: h < 0.62 ? 64 : (h < 0.88 ? 65 : 66),
-      tenants: isPremium
-        ? [40, 71, 70, 67, 69, 52, 77, 4]
-        : [40, 8, 9, 49, 55, 52, 10, 69],
-      inferred: true,
-    };
-  }
+  /* An unlisted mall keeps a plaza shopfront strip of street trades: a cinema or a national chain is drawn only where a listed hub says so. */
+  const isMallName = /\b(mall|mal|plaza|square|trade\s*center|itc|galleria|department\s*store|shopping)\b/i.test(n);
+  if (isMallName) return { id: 'jakarta_mall_unlisted', cinema: null, tenants: [62, 30, 59, 61, 58, 60], inferred: true };
   return null;
 }
 

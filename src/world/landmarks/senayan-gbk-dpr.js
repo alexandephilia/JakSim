@@ -1,3 +1,5 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
+import { buildPatungPemuda } from './patung-pemuda.js';
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
 import {
@@ -2818,14 +2820,7 @@ export function initSenayanGbkDpr(ctx) {
       let _sD = 941827;
       const rndD = () => { _sD = (_sD * 1664525 + 1013904223) >>> 0; return _sD / 4294967296; };
       const carMats = [matDprIron, matDprWhite, matDprArchGrey, matRoofDark, matDprSolarPv];
-      const putDprCar = (wx, wz, yaw, y0, matB) => {
-        const fc = frame(wx, wz, yaw);
-        LMK.put(matB,         box(fc, 0,     0, y0 + 0.18, 4.45, 0.64, 1.82), fidF);
-        LMK.put(matDprBronze, box(fc, -0.18, 0, y0 + 0.80, 2.38, 0.52, 1.56), fidF);
-        LMK.put(matB,         box(fc, -0.18, 0, y0 + 1.32, 2.05, 0.08, 1.48), fidF);
-        LMK.put(lbGlow,       box(fc,  2.24, 0, y0 + 0.52, 0.06, 0.14, 1.32), fidF);
-        LMK.put(matDprFlagR,  box(fc, -2.24, 0, y0 + 0.52, 0.06, 0.14, 1.32), fidF);
-      };
+      const putDprCar = (wx, wz, yaw, y0, matB) => { parkVehicle(ctx, wx, wz, -yaw, y0 + 0.04); };
       /* 3 shaded staff carpark canopies strictly south-east of Court #5 (v = 178..216 -> ZERO overlap with Courts 4 & 5!) */
       for (let row = 0; row < 3; row++) {
         const rV = 178.0 + row * 19.0;
@@ -6362,13 +6357,7 @@ export function initSenayanGbkDpr(ctx) {
 
     // C) POPULATED STC SOUTH MOTORCYCLE CORRAL & SOUTH/EAST SURFACE CAR PARKING LOT (`x = -3192..-3148, z = 4924..4972`, 1:1 `step_89.png` & `step_142_shot_1`!)
     {
-      const putStcCar = (px, pz, yaw, bodyMat) => {
-        const fc = frame(px, pz, yaw);
-        LMK.put(matSencyDarkGrn, box(fc, 0, 0, 0.24, 4.35, 0.42, 1.76), fid); // chassis & wheels cleanly above 0.302m lot
-        LMK.put(bodyMat,         box(fc, 0, 0, 0.54, 4.28, 0.54, 1.74), fid);
-        LMK.put(bodyMat,         box(fc, -0.22, 0, 1.06, 2.25, 0.48, 1.54), fid);
-        LMK.put(matSencyTealG,   box(fc, -0.20, 0, 1.08, 2.34, 0.38, 1.58), fid);
-      };
+      const putStcCar = (px, pz, yaw, bodyMat) => { parkVehicle(ctx, px, pz, -yaw, 0.31); };
       const putStcMoto = (mx, mz, yaw, bodyMat) => {
         const fm = frame(mx, mz, yaw);
         LMK.put(matSencyDarkGrn, box(fm, 0, 0, 0.24, 1.65, 0.46, 0.54), fid);
@@ -6945,26 +6934,6 @@ export function initSenayanGbkDpr(ctx) {
       const lawnR = safeInset(rgPk, 1.35);
       if (lawnR && lawnR.length >= 4) LMK.put(matGbkTurf, ext([lawnR], 0.62, 0.72), fid);
     }
-    /* Parterre taman tropis formal di haluan utara tetes air (z = 5012..5029, 100% di luar kolam R = 17.6 m!) */
-    {
-      const fProw = frame(-3092.5, 5022.0, -0.45);
-      LMK.put(matHedgeRed, box(fProw, 0, 0, 0.72, 12.5, 0.58, 4.4), fid);
-      LMK.put(matHedgeGrn, box(fProw, 0, 0, 0.72, 15.6, 0.44, 7.2), fid);
-      LMK.put(matDprWhite, box(fProw, 0, 0, 0.72, 17.2, 0.24, 8.6), fid);
-      /* 3 tanaman hias sikas / palem kipas rendah terpangkas rapi & 8 bollard cahaya taman */
-      for (const [px, pz] of [[-3088.5, 5016.5], [-3095.5, 5023.0], [-3085.5, 5025.5]]) {
-        LMK.put(matPsTerra, cyl(px, pz, 0.72, 0.46, 1.35, 1.15, 12), fid);
-        LMK.put(matLeafL,   new THREE.SphereGeometry(1.65, 8, 7).scale(1, 0.75, 1).translate(px, 1.85, pz), fid);
-      }
-      for (const [lx, lz] of [
-        [-3086, 5013], [-3096, 5018], [-3106, 5023], [-3083, 5023],
-        [-3082, 5033], [-3116, 5030],
-      ]) {
-        LMK.put(matDprIron,   cyl(lx, lz, 0.64, 0.88, 0.11, 0.10, 6), fid);
-        LMK.put(matWarmAmber, cyl(lx, lz, 1.46, 0.18, 0.13, 0.13, 6), fid);
-      }
-    }
-
     /* 2. Kolam Air Mancur Granit Bertingkat 2-Tahap (R luar 17.6 m, persis w119773144 -> AIR BIRU-TOSKA JERNIH DI ATAS BATU!) */
     LMK.put(matAndesite,  cyl(bx, bz, -0.05, 0.85, 17.6, 17.3, 40), fid);
     LMK.put(matAndesite,  new THREE.CylinderGeometry(17.55, 17.55, 0.30, 40, 1, true).translate(bx, 0.90, bz), fid);
@@ -6976,103 +6945,8 @@ export function initSenayanGbkDpr(ctx) {
       const frR = frame(bx + Math.cos(a) * 17.35, bz + Math.sin(a) * 17.35, a);
       LMK.put(matDprWhite,  box(frR, 0, 0, 0.15, 0.72, 0.96, 0.52), fid);
       LMK.put(matWarmAmber, new THREE.SphereGeometry(0.24, 6, 5).translate(bx + Math.cos(a) * 16.1, 1.08, bz + Math.sin(a) * 16.1), fid);
-      if (k % 3 === 0) {
-        const nx = bx + Math.cos(a) * 13.8, nz = bz + Math.sin(a) * 13.8;
-        LMK.put(matBronzeSculpt, cyl(nx, nz, 0.84, 0.45, 0.22, 0.14, 8), fid);
-        LMK.put(matFoamWhite,    cyl(nx, nz, 1.02, 0.10, 0.88, 0.58, 10), fid);
-      }
     }
-    /* Cincin buih semburan air melingkar + kolam kaskade teratai tengah (R = 9.4 m, air top = 1.86 m!) */
-    LMK.put(matFoamWhite, new THREE.TorusGeometry(11.6, 0.32, 6, 36).rotateX(Math.PI * 0.5).translate(bx, 1.04, bz), fid);
-    LMK.put(matAndesite,  cyl(bx, bz, 0.85, 0.86, 9.5, 9.2, 32), fid);
-    LMK.put(matDprWhite,  new THREE.TorusGeometry(9.2, 0.30, 8, 32).rotateX(Math.PI * 0.5).translate(bx, 1.88, bz), fid);
-    LMK.put(matPoolBlu,   cyl(bx, bz, 1.70, 0.16, 8.95, 8.95, 32), fid);
-    LMK.put(matFoamWhite, new THREE.TorusGeometry(6.1, 0.26, 6, 28).rotateX(Math.PI * 0.5).translate(bx, 1.90, bz), fid);
-
-    /* 3. PEDESTAL MODERNIS BERALUR 8 SIRIP MELENGKUNG (LatheGeometry hiperbolik + 8 sirip proyeksi — NOL tumpukan silinder!) */
-    LMK.put(matAndesite, cyl(bx, bz, 1.72, 1.25, 5.4, 4.9, 16), fid);
-    LMK.put(matDprWhite, cyl(bx, bz, 2.95, 0.85, 4.75, 4.25, 16), fid);
-    LMK.put(matBronzeSculpt, new THREE.TorusGeometry(4.42, 0.14, 6, 24).rotateX(Math.PI * 0.5).translate(bx, 3.35, bz), fid);
-    /* Profil hiperbolik mulus (pinggang ramping di y=7.6 m lalu melebar megah menopang mahkota patung!) */
-    const pedPts = [
-      new THREE.Vector2(3.85, 3.75), new THREE.Vector2(3.10, 4.60), new THREE.Vector2(2.45, 5.80),
-      new THREE.Vector2(2.12, 7.20), new THREE.Vector2(2.18, 8.40), new THREE.Vector2(2.58, 9.55),
-      new THREE.Vector2(3.38, 10.55), new THREE.Vector2(3.62, 11.25), new THREE.Vector2(0.01, 11.35),
-    ];
-    const gPed = new THREE.LatheGeometry(pedPts, 24).translate(bx, 0, bz);
-    LMK.put(matDprWhite, (gPed.index ? gPed.toNonIndexed() : gPed), fid);
-    /* 8 Sirip beton vertikal lengkung megah memeluk pinggang pedestal + 8 lampu sorot uplight monumen */
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + Math.PI * 0.125;
-      const fFin = frame(bx, bz, a);
-      /* Sirip bertingkat mengikuti kurva hiperbolik pedestal */
-      LMK.put(matWhiteClean, box(fFin, 3.05, 0, 3.75, 1.45, 1.85, 0.52), fid);
-      LMK.put(matWhiteClean, box(fFin, 2.55, 0, 5.55, 1.15, 2.65, 0.46), fid);
-      LMK.put(matWhiteClean, box(fFin, 2.75, 0, 8.15, 1.35, 2.45, 0.48), fid);
-      LMK.put(matWarmAmber,  new THREE.SphereGeometry(0.28, 6, 5).translate(bx + Math.cos(a) * 4.25, 3.88, bz + Math.sin(a) * 4.25), fid);
-    }
-    /* Mahkota plinth patung berlis perunggu */
-    LMK.put(matDprWhite,     cyl(bx, bz, 11.15, 0.65, 3.72, 3.55, 16), fid);
-    LMK.put(matBronzeSculpt, new THREE.TorusGeometry(3.64, 0.12, 6, 20).rotateX(Math.PI * 0.5).translate(bx, 11.45, bz), fid);
-
-    /* 4. PATUNG PEMUDA MEMBANGUN HEROIK 13.5 M (y = 11.75 -> 25.2 m, menghadap NNE ke Jl. Jend. Sudirman!)
-          Pose dinamis Soviet-Realis: kaki melangkah menerjang ke depan, torso kekar melengkung,
-          kepala mendongak berseru, DUA lengan terangkat tinggi menyangga PIRING API & API ABADI berkobar! */
-    const stYaw = -0.34; /* menghadap NNE sepanjang sumbu Jl. Jend. Sudirman */
-    const fSt = frame(bx, bz, stYaw);
-    const putLimb = (pA, pB, rA, rB, mat = matPemudaTerrazzo) => {
-      const a = new THREE.Vector3(...pA), b = new THREE.Vector3(...pB);
-      const dir = b.clone().sub(a), len = dir.length();
-      if (len < 0.05) return;
-      const g = new THREE.CylinderGeometry(rB, rA, len, 10);
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-      g.applyQuaternion(q);
-      const m = a.clone().add(b).multiplyScalar(0.5);
-      g.translate(m.x, m.y, m.z);
-      LMK.put(mat, (g.index ? g.toNonIndexed() : g), fid);
-    };
-    const S3 = (u, y, v) => { const [wx, wz] = fSt.P(u, v); return [wx, y, wz]; };
-    /* Alas tumpuan organik figur & lipatan kain heroik */
-    LMK.put(matPemudaTerrazzo, cyl(bx, bz, 11.72, 0.55, 2.35, 1.95, 14), fid);
-    /* Kaki kanan (belakang menumpu kuat) & kaki kiri (depan menekuk menerjang ke depan +v = NNE!) */
-    putLimb(S3(-0.75, 12.1, -1.05), S3(-0.55, 14.3, -0.55), 0.50, 0.42);
-    putLimb(S3(-0.55, 14.3, -0.55), S3(-0.38, 16.4, -0.10), 0.56, 0.48);
-    putLimb(S3( 0.72, 12.1,  0.95), S3( 0.65, 14.4,  1.05), 0.50, 0.42);
-    putLimb(S3( 0.65, 14.4,  1.05), S3( 0.36, 16.4,  0.15), 0.58, 0.48);
-    /* Panggul, pinggang & torso kekar melengkung heroik ke atas-depan */
-    putLimb(S3(0.0, 16.1, 0.0), S3(0.0, 18.8, 0.28), 1.02, 1.18);
-    /* Dada & bahu lebar berotot */
-    const [shX, shZ] = fSt.P(0, 0.32);
-    LMK.put(matPemudaTerrazzo, new THREE.SphereGeometry(1.18, 12, 10).scale(1.22, 0.85, 0.78).rotateY(fSt.ry).translate(shX, 18.85, shZ), fid);
-    /* Leher & kepala mendongak heroik */
-    putLimb(S3(0.0, 19.3, 0.32), S3(0.0, 20.1, 0.38), 0.42, 0.38);
-    const [hdX, hdZ] = fSt.P(0, 0.44);
-    LMK.put(matPemudaTerrazzo, new THREE.SphereGeometry(0.66, 12, 10).scale(0.88, 1.08, 0.96).rotateY(fSt.ry).translate(hdX, 20.65, hdZ), fid);
-    /* Lengan kiri & kanan terangkat melengkung menyangga Piring Api di atas kepala! */
-    putLimb(S3(-1.18, 19.1, 0.26), S3(-1.72, 20.4, 0.20), 0.40, 0.34);
-    putLimb(S3(-1.72, 20.4, 0.20), S3(-1.25, 21.85, 0.36), 0.34, 0.28);
-    putLimb(S3( 1.18, 19.1, 0.36), S3( 1.68, 20.5, 0.42), 0.40, 0.34);
-    putLimb(S3( 1.68, 20.5, 0.42), S3( 1.18, 21.90, 0.42), 0.34, 0.28);
-    /* PIRING API IKONIK ("Pizza Platter", R = 2.05 m cekung di atas kedua tangan!) */
-    const [plX, plZ] = fSt.P(0.0, 0.40);
-    LMK.put(matPemudaTerrazzo, cyl(plX, plZ, 21.75, 0.38, 1.25, 2.05, 18), fid);
-    LMK.put(matBronzeSculpt,   new THREE.TorusGeometry(2.02, 0.16, 8, 22).rotateX(Math.PI * 0.5).translate(plX, 22.12, plZ), fid);
-    /* API ABADI BERKOBAR DINAMIS (7 lidah api spiral perunggu-emas & inti cahaya hangat malam!) */
-    LMK.put(matFlameCore, new THREE.ConeGeometry(1.12, 3.25, 10).translate(plX, 23.72, plZ), fid);
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2;
-      const gT = new THREE.ConeGeometry(0.46, 2.15 + (k % 2) * 0.55, 7);
-      gT.rotateZ(0.24); gT.rotateY(a);
-      gT.translate(plX + Math.cos(a) * 0.62, 23.15, plZ + Math.sin(a) * 0.62);
-      LMK.put(k % 2 === 0 ? matFlameCore : w1Champ, gT, fid);
-    }
-
-    /* Semburan air mancur bertingkat di pusat akurat (-3103.5, 5046.0) + 4 jet satelit */
-    (ctx.state.JAKSEL_FOUNTAINS ||= []).push([bx, bz, 12.8, 560, 0.44]);
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2 + 0.4;
-      ctx.state.JAKSEL_FOUNTAINS.push([bx + Math.cos(a) * 12.2, bz + Math.sin(a) * 12.2, 5.2, 160, 0.30]);
-    }
+    buildPatungPemuda(ctx, fid, { dark: matPemudaTerrazzo, pale: matDprWhite, foam: matFoamWhite });
 
     /* 8 Tiang Lampu Hias Protokol Bundaran Senayan di trotoar terluar (teratur rapi, NOL tabrak jalan/kanopi!) */
     for (const [lx, lz] of [

@@ -1,3 +1,4 @@
+import { FESTIVAL_ROOFS } from './satrio-malls-plan.js';
 import * as THREE from 'three';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
@@ -198,20 +199,13 @@ export function initJakartaNotableMalls(ctx) {
     if (m) {
       const H = 14.5;
       dressMallPerimeter(m, H, { wallMat: mWhite, glassMat: mGlassWarm, accentMat: mBlueRoof, signText: 'PLAZA FESTIVAL', signMat: m3dWhite, preferDir: [-1, 0], floors: 2 });
-      const sb = safeRoofBox(m.ring, { margin: 2.2, maxW: 1e4, maxD: 1e4 });
-      if (sb) {
-        const fR = frame(sb.cx, sb.cz, sb.ang);
-        // Primary signature blue-grey pyramidal pavilion roof (verified z18 satellite!)
-        const pW = Math.min(64, sb.pw * 0.52), pD = Math.min(64, sb.pd * 0.62);
-        putProfiledHipRoof(LMK, ctx.LK, { roof: mBlueRoof, fascia: mWhite, ridge: mSilver }, fR, -pW * 0.5, pW * 0.5, -pD * 0.5, pD * 0.5, H + 0.5, 11.5, m.fid, { overhang: 1.6, fasciaH: 0.45 });
-        // Apex translucent skylight lantern crown atop main pyramid
-        buildSpaceframeSkylight(LMK, ctx.LK, { kind: 'octagonal', cx: sb.cx, cz: sb.cz, yRoof: H + 10.6, ang: sb.ang, radius: 5.5, rise: 2.4, curbH: 0.6 }, { curb: mWhite, frame: mSilver, glass: mSkylight }, m.fid);
-        // Secondary pyramid pavilion & louvered chiller yard along opposite wing
-        if (sb.pw > 56) {
-          putProfiledHipRoof(LMK, ctx.LK, { roof: mBlueRoof, fascia: mWhite, ridge: mSilver }, fR, pW * 0.5 + 3, Math.min(sb.pw * 0.48, pW * 0.5 + 24), -12, 12, H + 0.4, 5.8, m.fid, { overhang: 0.8, fasciaH: 0.3 });
-          buildLouveredMepYard(LMK, ctx.LK, fR, { u: -pW * 0.5 - 10, v: 0, yRoof: H, w: 14, d: 12, h: 3.4, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mSilver, dark: mSlate, pipe: mWhite }, m.fid);
-        }
+      for (const [x, z, hu, hv, lift, rise] of FESTIVAL_ROOFS) {
+        const fR = frame(x, z, -0.2);
+        LMK.put(mWhite, box(fR, 0, 0, H - 0.3, hu * 2 - 1, 1.1 + lift, hv * 2 - 1), m.fid);
+        putProfiledHipRoof(LMK, ctx.LK, { roof: mBlueRoof, fascia: mWhite, ridge: mSilver }, fR, -hu, hu, -hv, hv, H + 0.8 + lift, rise, m.fid, { overhang: 1.2, fasciaH: 0.45 });
+        for (const s of [-1, 1]) LMK.put(mSilver, box(fR, 0, s * (hv - 1.4), H, hu * 1.6, 0.5, 0.4), m.fid);
       }
+      buildLouveredMepYard(LMK, ctx.LK, frame(672, 4182, -0.2), { u: 0, v: 0, yRoof: H, w: 14, d: 8, h: 3.4, nFans: 3 }, { pad: gg.matConcreteSlab, screen: mSilver, dark: mSlate, pipe: mWhite }, m.fid);
       if (m.fid >= 0) Object.assign(FT[m.fid], { top: H + 15, hTxt: '14.5 m (+ piramida 27 m)', hSrc: 'Plaza Festival Kuningan (terverifikasi satelit z18): atap piramida baja biru-abu ikonik, lentera puncak, & promenade kuliner.' });
     }
   }

@@ -47,18 +47,19 @@ export function initIstanaMA(ctx) {
       LMK.put(stoneLM, box(ef, e.l / 2, -0.26, 0.18, e.l + 0.65, 0.36, 0.5), fid);
       ORN.balustrade(ef, 0.3, e.l - 0.3, 0.18, EAVE, 1.12, fid, monasMarble, e.l > 5.5);
     }
-    /* atap perisai bertingkat + lentera monitor puncak + dormer kolonial + lis nok emas */
+    /* atap perisai kolonial cokelat-terakota hangat (verified gmaps_sat_istana.png!) terselip rapi di balik balustrade putih + 5 tiang bendera Merah-Putih puncak */
     { const u0 = minU + 12.5, u1 = wallU - 1.2, hwR = 16.5;
-      LMK.put(roofLM, hip(fu, u0, u1, -hwR, hwR, EAVE + 0.35, EAVE + 5.6), fid);
-      /* monitor clerestory & atap kecil puncak */
-      const mu0 = (u0 + u1) * 0.5 - 8.5, mu1 = (u0 + u1) * 0.5 + 8.5;
-      LMK.put(monasMarble, box(fu, (mu0 + mu1) / 2, 0, EAVE + 4.3, mu1 - mu0, 1.85, 6.2), fid);
-      LMK.put(winIstana, box(fu, (mu0 + mu1) / 2, 0, EAVE + 4.65, mu1 - mu0 + 0.16, 0.95, 6.32), fid);
-      LMK.put(roofLM, hip(fu, mu0 - 0.8, mu1 + 0.8, -3.7, 3.7, EAVE + 6.15, EAVE + 7.85), fid);
-      LMK.put(goldM, box(fu, (mu0 + mu1) / 2, 0, EAVE + 7.85, 11.5, 0.24, 0.22), fid); // cresting nok emas
-      for (const ru of [mu0 + 1.8, mu1 - 1.8]) ORN.urn(...fu.P(ru, 0), EAVE + 7.85, 0.72, fid, goldM);
-      /* dormer ventilasi pada lereng timur & barat atap */
-      for (const dv of [-1, 1]) for (const du of [(u0 + u1) * 0.5 - 6.5, (u0 + u1) * 0.5 + 6.5]) ORN.dormer(fu, du, dv * 11.5, EAVE + 1.85, dv, fid);
+      LMK.putC(stallLM, hip(fu, u0, u1, -hwR, hwR, EAVE + 0.15, EAVE + 3.05), fid, 0x7c4637);
+      const mu0 = (u0 + u1) * 0.5 - 7.5, mu1 = (u0 + u1) * 0.5 + 7.5;
+      LMK.put(monasMarble, box(fu, (mu0 + mu1) / 2, 0, EAVE + 2.35, mu1 - mu0, 1.35, 5.4), fid);
+      LMK.putC(stallLM, hip(fu, mu0 - 0.6, mu1 + 0.6, -3.1, 3.1, EAVE + 3.68, EAVE + 4.65), fid, 0x743f31);
+      /* 5 tiang bendera Merah-Putih kenegaraan di mahkota parapet depan Istana Merdeka (sv_merdeka_istana.png!) */
+      for (const dv of [-7.2, -3.6, 0, 3.6, 7.2]) {
+        const [fx, fz] = fu.P(wallU - 0.4, dv);
+        LMK.put(spireM, cyl(fx, fz, EAVE + 0.9, 3.4, 0.045, 0.03, 6), fid);
+        LMK.putC(stallLM, box(fu, wallU - 0.4, dv + 0.45, EAVE + 3.55, 0.06, 0.42, 0.85), fid, 0xcc1d24);
+        LMK.putC(stallLM, box(fu, wallU - 0.4, dv + 0.45, EAVE + 3.13, 0.06, 0.42, 0.85), fid, 0xf2f2ef);
+      }
     }
     /* serambi depan Palladian (selatan, menghadap Monas): 6 kolom Korintia agung, pediment Garuda 24K, tangga marmer 8 undakan berkarpet merah kenegaraan */
     { const vs = UVs.filter(p => p[0] > maxU - 3.5).map(p => p[1]), v0 = Math.min(...vs), v1 = Math.max(...vs), vc = (v0 + v1) / 2, W = v1 - v0, u1 = maxU;
@@ -131,6 +132,7 @@ export function initIstanaMA(ctx) {
         LMK.put(woodLM, new THREE.BoxGeometry(2.1, 0.09, 0.58).rotateY(ry).translate(bx, 0.58, bz), fid);
         LMK.put(woodLM, new THREE.BoxGeometry(2.1, 0.36, 0.08).rotateY(ry).translate(bx - Math.sin(ry) * 0.24, 0.86, bz - Math.cos(ry) * 0.24), fid);
         for (const sd of [-0.78, 0.78]) LMK.put(monasMarble, new THREE.BoxGeometry(0.16, 0.44, 0.54).translate(sd, 0.36, 0).rotateY(ry).translate(bx, 0, bz), fid);
+        if (ctx.WORLD_ANCHORS?.seats) ctx.WORLD_ANCHORS.seats.push({ x: bx, y: 0.22, z: bz, yaw: ry, kind: 'bench', occ: -1 });
       };
       const palFountain = (fx, fz, R = 4.2) => {
         LMK.put(stoneLM, new THREE.CylinderGeometry(R + 0.45, R + 0.58, 0.42, 24).translate(fx, 0.34, fz), fid);
@@ -181,19 +183,167 @@ export function initIstanaMA(ctx) {
         palBench(htx + Math.cos(a) * 7.8, htz + Math.sin(a) * 7.8, -a + Math.PI / 2);
         LMK.putC(stallLM, new THREE.BoxGeometry(5.5, 0.72, 1.25).rotateY(-a + Math.PI / 2).translate(htx + Math.cos(a) * 13.5, 0.44, htz + Math.sin(a) * 13.5), fid, 0x31642a);
       }
-      /* 6. Pelataran Depan Istana Negara (menghadap Jl. Veteran) */
-      plazaRect(-431, -342, -1782, -1740, 0.145);
+      /* 6. Pelataran Depan Istana Negara & Inner Palace Courtyards (sub-road paved stone/tarmac hardscape yTop = 0.145 -> eliminates bare green grass between palace buildings!) */
+      if (ctx.CUSTOM_STERILE_RECTS) ctx.CUSTOM_STERILE_RECTS.push([-675, -205, -1795, -1372]); // Ring-1 underground utilities & zero stray street-furniture poles/PKL!
+      plazaRect(-445, -255, -1772, -1734, 0.145); // Istana Negara & Bina Graha Grand North Forecourt
+      plazaRect(-455, -268, -1734, -1645, 0.145); // Inner Palace Service & Biro Pers Courtyard
+
+      /* 7. EXACT SEGMENTED JL. MEDAN MERDEKA UTARA PERIMETER FENCE + 4 AUTHENTIC PALACE GATES + PASPAMPRES GUARDHOUSES (ZERO driveway blockage!) */
+      const fzS = -1389.0;
+      LMK.putC(stallLM, new THREE.BoxGeometry(274.0, 0.30, 2.8).translate(-354.0, 0.03, -1385.8), fid, 0x9b4f42); // red-brick Merdeka Utara sidewalk
+      const putFenceRun = (xA, xB) => {
+        const L = xB - xA;
+        if (L < 3.0) return;
+        const xc = (xA + xB) * 0.5;
+        const nB = Math.max(1, Math.round(L / 4.8)), bL = L / nB;
+        LMK.put(monasMarble, new THREE.BoxGeometry(L, 0.54, 0.36).translate(xc, 0.15, fzS), fid);
+        LMK.put(spireM,      new THREE.BoxGeometry(L, 1.78, 0.08).translate(xc, 1.31, fzS), fid);
+        LMK.put(goldM,       new THREE.BoxGeometry(L, 0.10, 0.10).translate(xc, 2.24, fzS), fid);
+        for (let k = 0; k <= nB; k++) {
+          const px = xA + k * bL;
+          LMK.put(monasMarble, new THREE.BoxGeometry(0.56, 2.55, 0.56).translate(px, 1.15, fzS), fid);
+          LMK.put(monasMarble, new THREE.BoxGeometry(0.68, 0.18, 0.68).translate(px, 2.50, fzS), fid);
+        }
+      };
+      const putPalaceGate = (gx, halfW, withGuard = true, isMain = false) => {
+        for (const sd of [-1, 1]) {
+          const px = gx + sd * halfW;
+          /* Monumental fluted marble gate pier + 4-globe classical lantern */
+          LMK.put(monasMarble, new THREE.BoxGeometry(0.92, 3.45, 0.92).translate(px, 1.60, fzS), fid);
+          LMK.put(monasMarble, new THREE.BoxGeometry(1.10, 0.24, 1.10).translate(px, 3.40, fzS), fid);
+          LMK.put(spireM, cyl(px, fzS, 3.52, 2.1, 0.075, 0.055, 8), fid);
+          for (let li = 0; li < 4; li++) {
+            const la = li * Math.PI * 0.5;
+            LMK.put(lampLM, new THREE.SphereGeometry(0.18, 8, 6).translate(px + Math.cos(la) * 0.38, 5.55, fzS + Math.sin(la) * 0.38), fid);
+          }
+          /* Open wrought-iron gate leaf swung inward cleanly along driveway side (zero road blockage!) */
+          LMK.put(spireM, new THREE.BoxGeometry(0.10, 2.25, Math.min(3.8, halfW * 0.72)).translate(px - sd * 0.35, 1.25, fzS - Math.min(2.1, halfW * 0.38)), fid);
+          LMK.put(goldM,  new THREE.BoxGeometry(0.12, 0.14, Math.min(3.8, halfW * 0.72)).translate(px - sd * 0.35, 2.42, fzS - Math.min(2.1, halfW * 0.38)), fid);
+        }
+        if (withGuard) {
+          /* Paspampres maroon-roofed security guardhouse tucked cleanly beside gate pier (off-road!) */
+          const ghX = gx + (isMain ? halfW + 3.4 : -halfW - 3.2), ghZ = fzS - 2.6;
+          LMK.put(stoneLM,     new THREE.BoxGeometry(3.5, 0.38, 3.3).translate(ghX, 0.08, ghZ), fid);
+          LMK.put(monasMarble, new THREE.BoxGeometry(3.1, 2.85, 2.9).translate(ghX, 1.65, ghZ), fid);
+          LMK.put(winIstana,   new THREE.BoxGeometry(3.18, 1.05, 1.8).translate(ghX, 2.05, ghZ), fid);
+          LMK.put(winIstana,   new THREE.BoxGeometry(1.9, 1.05, 2.98).translate(ghX, 2.05, ghZ), fid);
+          LMK.putC(stallLM,    hip(frame(ghX, ghZ, 0), -2.05, 2.05, -1.95, 1.95, 3.05, 4.30), fid, 0x7a2b25);
+        }
+      };
+      /* Exact road-clear fence segments matching real OSM driveway openings:
+         SW entrance (-469), West Gate w201190478 (-396.5), Main Ceremonial Gate (-367.8), East Gate w201190478 (-322.0), East Protocol Gate w201190474 (-286.0)! */
+      putFenceRun(-490.0, -475.5);
+      putFenceRun(-462.5, -403.5);
+      putPalaceGate(-396.5, 6.2, true, false);
+      putFenceRun(-389.5, -376.8);
+      putPalaceGate(flagX, 8.6, true, true);
+      putFenceRun(-358.8, -329.0);
+      putPalaceGate(-322.0, 6.2, true, false);
+      putFenceRun(-315.0, -293.0);
+      putPalaceGate(-286.0, 6.0, false, false);
+      putFenceRun(-279.0, -218.0);
+
+      /* 8. COMPLEMENTARY ARCHITECTURAL PARCEL ELEMENTS ACROSS ISTANA MERDEKA & HALAMAN TENGAH (ZERO road-blocking tents!):
+         - Formal Marble Monument Plaque "ISTANA MERDEKA" flanking central ceremonial gate
+         - Symmetrical Front Lawn Parterres, Floral Borders, Classic Twin-Globe Lamps, Benches & VIP State Sedan Bays
+         - Open Manicured Halaman Tengah Courtyard Gardens (replaces the road-blocking white tent!) */
+      { /* Marble-and-gold monument sign facing Jl. Medan Merdeka Utara */
+        const mX = flagX - 13.5, mZ = fzS - 3.2;
+        LMK.put(stoneLM,     new THREE.BoxGeometry(6.8, 0.42, 1.25).translate(mX, 0.14, mZ), fid);
+        LMK.put(monasMarble, new THREE.BoxGeometry(6.2, 1.85, 0.58).translate(mX, 1.25, mZ), fid);
+        LMK.put(goldM,       new THREE.BoxGeometry(6.35, 0.14, 0.66).translate(mX, 2.20, mZ), fid);
+        put3DText(LMK, goldM, 'ISTANA MERDEKA', mX, 1.15, mZ + 0.34, 0, 1, 0.42, 0.07, fid);
+      }
+      /* Symmetrical manicured parterre hedges, floral borders, twin-globe lamps & benches across Front Lawn & Halaman Tengah */
+      for (const sd of [-1, 1]) {
+        const px0 = flagX + sd * 34.0;
+        /* Front lawn framed garden bed + low marble curb + flowering red/gold beds + benches */
+        LMK.put(monasMarble, new THREE.BoxGeometry(16.0, 0.24, 0.28).translate(px0, 0.16, -1403.0), fid);
+        LMK.put(monasMarble, new THREE.BoxGeometry(16.0, 0.24, 0.28).translate(px0, 0.16, -1430.0), fid);
+        LMK.putC(stallLM,    new THREE.BoxGeometry(14.5, 0.52, 0.95).translate(px0, 0.34, -1404.2), fid, 0x2e6228);
+        LMK.putC(stallLM,    new THREE.BoxGeometry(12.0, 0.36, 0.65).translate(px0, 0.26, -1405.4), fid, 0xc83830);
+        palLamp(px0 - 7.5, -1403.0, 0.14);
+        palLamp(px0 + 7.5, -1403.0, 0.14);
+        palBench(px0, -1431.5, 0);
+        /* Halaman Tengah symmetrical courtyard parterres (100% clear of loop road w201190478!) */
+        const hx = htx + sd * 14.5;
+        LMK.put(monasMarble, new THREE.BoxGeometry(10.5, 0.24, 22.0).translate(hx, 0.12, htz), fid);
+        LMK.putC(stallLM,    new THREE.BoxGeometry(9.6, 0.14, 21.0).translate(hx, 0.22, htz), fid, 0x356b2e);
+        LMK.putC(stallLM,    new THREE.BoxGeometry(7.6, 0.48, 0.90).translate(hx, 0.38, htz - 8.2), fid, 0x2a5a24);
+        LMK.putC(stallLM,    new THREE.BoxGeometry(7.6, 0.48, 0.90).translate(hx, 0.38, htz + 8.2), fid, 0x2a5a24);
+        LMK.putC(stallLM,    new THREE.BoxGeometry(5.5, 0.34, 0.65).translate(hx, 0.32, htz), fid, sd > 0 ? 0xd8a224 : 0xc6362e);
+        palLamp(hx, htz - 11.8, 0.14);
+        palLamp(hx, htz + 11.8, 0.14);
+        palBench(hx - sd * 6.2, htz, sd > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+      }
+      /* Paved Granite VIP Protocol Drop-Off Apron (East of Istana Merdeka, yTop = 0.145 m + marble curb -> sedans sit strictly on stone paving, NEVER on grass!) */
+      { LMK.put(monasPlazaMat, new THREE.BoxGeometry(10.5, 0.295, 19.5).translate(-322.0, -0.002, -1486.0), fid);
+        LMK.put(monasMarble,   new THREE.BoxGeometry(10.9, 0.34, 0.30).translate(-322.0, 0.02, -1495.8), fid);
+        LMK.put(monasMarble,   new THREE.BoxGeometry(10.9, 0.34, 0.30).translate(-322.0, 0.02, -1476.2), fid);
+        for (const vz of [-1491.0, -1486.0, -1481.0]) {
+          const fc = frame(-322.0, vz, 0.06);
+          LMK.putC(stallLM,  box(fc, 0, 0, 0.20, 4.8, 0.68, 1.90), fid, 0x16191f);
+          LMK.put(winIstana, box(fc, -0.15, 0, 0.86, 2.55, 0.52, 1.68), fid);
+          LMK.putC(stallLM,  box(fc, -0.15, 0, 1.36, 2.20, 0.10, 1.60), fid, 0x16191f);
+        }
+      }
+      /* Masjid Baiturrahim Courtyard Wudhu Pavilion Canopy & Benches (west edge of marble plaza) */
+      { const fw = frame(-458.0, -1476.0, 0);
+        LMK.put(monasMarble, box(fw, 0, 0, 3.15, 3.6, 0.28, 11.0), fid);
+        for (const dv of [-4.6, 0, 4.6]) {
+          LMK.put(monasMarble, cyl(-458.0 - 1.4, -1476.0 + dv, 0.15, 3.05, 0.14, 0.12, 8), fid);
+          LMK.put(monasMarble, cyl(-458.0 + 1.4, -1476.0 + dv, 0.15, 3.05, 0.14, 0.12, 8), fid);
+        }
+        palBench(-454.5, -1456.0, 0);
+        palBench(-432.0, -1454.0, 0);
+      }
+      /* HUTAN TAMAN KERATON ISTANA MERDEKA & HALAMAN TENGAH (85+ pohon rimbun berlapis termasuk Beringin Agung barat Istana Merdeka & East Palace Grove!) */
+      if (ctx.state?.EXTRA_TREES) {
+        const istanaTrees = [
+          /* Iconic Giant Banyan (Beringin Agung) & grove west of Istana Merdeka / Masjid Baiturrahim (sv_merdeka_istana.png!) */
+          [-410, -1420, 'beringin', 1.32], [-424, -1434, 'trembesi', 1.18], [-404, -1442, 'angsana', 1.10],
+          [-462, -1432, 'trembesi', 1.16], [-478, -1462, 'angsana', 1.12],  [-498, -1458, 'mahoni', 1.08],
+          [-470, -1488, 'ketapang_tier', 1.06], [-482, -1494, 'tabebuya', 0.96], [-468, -1398, 'palem', 0.98],
+          [-442, -1398, 'palem', 0.96],    [-424, -1398, 'ketapang_tier', 1.04],
+          [-454, -1414, 'angsana', 1.14],  [-436, -1418, 'trembesi', 1.18], [-474, -1424, 'mahoni', 1.10],
+          /* East front & side lawn framing Istana Merdeka & East Wings (keeping central flagpole axis wide open!) */
+          [-326, -1438, 'trembesi', 1.18], [-314, -1422, 'beringin', 1.24], [-308, -1458, 'angsana', 1.12],
+          [-328, -1468, 'ketapang_tier', 1.05], [-304, -1476, 'mahoni', 1.12], [-298, -1496, 'tabebuya', 0.98],
+          [-336, -1398, 'palem', 0.98],    [-306, -1398, 'angsana', 1.10],  [-290, -1402, 'ketapang_tier', 1.06],
+          [-274, -1462, 'trembesi', 1.16], [-264, -1486, 'angsana', 1.10],  [-292, -1518, 'mahoni', 1.08],
+          [-312, -1506, 'trembesi', 1.16], [-324, -1518, 'angsana', 1.12],  [-306, -1534, 'ketapang_tier', 1.08],
+          [-296, -1556, 'beringin', 1.22], [-312, -1566, 'mahoni', 1.10],   [-284, -1528, 'palem', 0.98],
+          [-286, -1442, 'angsana', 1.14],  [-268, -1434, 'trembesi', 1.16], [-256, -1450, 'ketapang_tier', 1.08],
+          /* Lush Halaman Tengah (Central Palace Garden between Istana Merdeka & Istana Negara) */
+          [-418, -1556, 'angsana', 1.10],  [-422, -1586, 'trembesi', 1.16], [-416, -1616, 'mahoni', 1.08],
+          [-394, -1546, 'palem', 0.96],    [-392, -1566, 'tabebuya', 0.94], [-392, -1606, 'ketapang_tier', 1.04],
+          [-388, -1626, 'angsana', 1.08],  [-364, -1544, 'palem', 0.96],    [-344, -1548, 'ketapang_tier', 1.04],
+          [-340, -1568, 'tabebuya_yel', 0.94], [-338, -1612, 'angsana', 1.08], [-344, -1632, 'mahoni', 1.06],
+          [-358, -1636, 'palem', 0.95],    [-374, -1636, 'palem', 0.95],    [-334, -1526, 'trembesi', 1.14],
+          /* West side along Jl. Veteran IV / Wisma Negara / Biro PI */
+          [-474, -1536, 'angsana', 1.10],  [-472, -1568, 'ketapang_tier', 1.06], [-470, -1600, 'mahoni', 1.08],
+          [-466, -1632, 'glodokan', 0.96], [-432, -1532, 'palem', 0.94],    [-432, -1602, 'tabebuya', 0.92],
+          /* East side around Bina Graha & Wantimpres & BPIP */
+          [-296, -1640, 'angsana', 1.10],  [-274, -1652, 'trembesi', 1.14], [-256, -1664, 'ketapang_tier', 1.04],
+          [-286, -1544, 'mahoni', 1.08],   [-288, -1576, 'angsana', 1.10],  [-290, -1606, 'tabebuya', 0.94],
+        ];
+        for (const [tx, tz, sp, sc] of istanaTrees) {
+          if (ctx.roadNear?.(tx, tz, -1, 1.8) || ctx.inBld?.(tx, tz, 1.8)) continue;
+          ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0, 2]);
+        }
+      }
     }
   }
 
-  /* ===== MASJID BAITURRAHIM (Kompleks Istana, R.M. Soedarsono 1961): serambi lengkung putih, atap limasan terakota, tambur oktagonal, kubah toska beriga 16 + mastaka emas & menara ===== */
+  /* ===== MASJID BAITURRAHIM (Kompleks Istana, R.M. Soedarsono 1961 — VERIFIED gmaps_sat_istana.png!):
+     Serambi lengkung putih, atap limasan putih-abu terang, tambur oktagonal putih, kubah putih-perak beriga 16 + mastaka emas & menara! ===== */
   const bait = REC.b.find(r => r.n === 'Masjid Baiturrahim');
   if (bait) {
     const fid = BID.get(bait.id), ring = orient(bait.r.map(pts2))[0], o = obbOf(ring), [cx, cz] = centroid(ring);
-    const domeTealM = patch(new THREE.MeshStandardMaterial({ color: 0x2a7a6d, roughness: 0.34, metalness: 0.28 }), 'baitDome', sh => { hoverable(sh);
+    const domeTealM = patch(new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.36, metalness: 0.22 }), 'baitDome', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-        { vec4 dp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.55); diffuseColor.rgb *= (0.9 + 0.16 * dp.b) * (1.0 - 0.18 * wetAt(vWPos.xz)); }`);
-      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.75, 1.0, 0.88) * uNight * 0.25;'); });
+        { vec4 dp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.55); diffuseColor.rgb *= (0.92 + 0.14 * dp.b) * (1.0 - 0.16 * wetAt(vWPos.xz)); }`);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.96, 0.86) * uNight * 0.22;'); });
     const PL = 1.0, EAVE = 6.2;
     /* podium batu putih & dinding ruang shalat + pilaster & jendela lengkung islami */
     LMK.put(stoneLM, ext([ring], 0, PL), fid);
@@ -206,7 +356,7 @@ export function initIstanaMA(ctx) {
       }
       LMK.put(monasMarble, box(ef, e.l / 2, -0.35, EAVE - 0.45, e.l + 0.9, 0.45, 0.72), fid); // lis teritis putih
     }
-    /* atap limasan terakota sejati mengikuti 9 sisi poligon asli Masjid Baiturrahim (tanpa persegi melayang & tanpa menabrak menara!) */
+    /* atap limasan putih-abu terang (bukan oranye terang! sesuai gmaps_sat_istana.png) mengikuti 9 sisi poligon asli Masjid Baiturrahim */
     { const offR = (rg, d) => rg.map((p, i) => {
         const a = rg[(i - 1 + rg.length) % rg.length], b = rg[(i + 1) % rg.length];
         const l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1;
@@ -214,10 +364,9 @@ export function initIstanaMA(ctx) {
         const bx = n1[0] + n2[0], bz = n1[1] + n2[1], bl = Math.hypot(bx, bz) || 1, cs = Math.max(0.45, (bx * n1[0] + bz * n1[1]) / bl);
         return [p[0] + bx / bl * (d / cs), p[1] + bz / bl * (d / cs)];
       });
-      const outerR = offR(ring, 0.55), peak = [cx, EAVE + 4.3, cz], pts = [];
+      const outerR = offR(ring, 0.55), peak = [cx, EAVE + 3.4, cz], pts = [];
       for (let k = 0; k < outerR.length; k++) { const a = outerR[k], b = outerR[(k + 1) % outerR.length]; pts.push([a[0], EAVE - 0.05, a[1]], [b[0], EAVE - 0.05, b[1]], peak); }
-      LMK.put(tileM, tris(pts), fid);
-      /* plafon putih tipis di bawah teritis agar tepi atap rapi tanpa celah melayang */
+      LMK.put(stoneLM, tris(pts), fid);
       LMK.put(monasMarble, ext([outerR], EAVE - 0.25, EAVE), fid);
     }
     /* tambur oktagonal putih + jendela clerestory melingkar + sabuk kaligrafi emas */
@@ -264,33 +413,53 @@ export function initIstanaMA(ctx) {
       for (let i = 0; i <= nBay; i++) LMK.put(monasMarble, box(ef, i * sp, -0.42, 1.2, 0.3, H - 1.2, 0.85), fid);
       LMK.put(monasMarble, box(ef, e.l / 2, -0.8, H - 0.45, e.l + 1.8, 0.55, 1.6), fid); // kanopi atap menjorok
     }
-    /* pergola atap & ruang mesin rapi */
-    LMK.put(stoneLM, box(o, 0, 0, H, o.L * 0.55, 2.6, o.W * 0.48), fid);
-    LMK.put(monasMarble, box(o, 0, 0, H + 2.6, o.L * 0.65, 0.38, o.W * 0.58), fid);
+    /* pergola atap, ruang mesin & panel surya rapi (verified gmaps_sat_istana.png!) */
+    LMK.put(stoneLM, box(o, 0, 0, H, o.L * 0.55, 2.2, o.W * 0.45), fid);
+    LMK.put(monasMarble, box(o, 0, 0, H + 2.2, o.L * 0.62, 0.34, o.W * 0.54), fid);
+    for (const du of [-o.L * 0.34, o.L * 0.34]) {
+      LMK.putC(stallLM, box(o, du, 0, H + 0.16, Math.max(3.6, o.L * 0.22), 0.16, Math.max(4.5, o.W * 0.52)), fid, 0x1a2e4a);
+    }
     /* kanopi porte-cochere di sisi timur menghadap halaman istana */
     LMK.put(monasMarble, box(o, o.L / 2 + 2.8, 0, 4.2, 5.6, 0.4, 9.5), fid);
     for (const sd of [-3.8, 3.8]) { const [px, pz] = o.P(o.L / 2 + 4.8, sd); LMK.put(monasMarble, cyl(px, pz, 0, 4.2, 0.28, 0.25, 10), fid); }
     FT[fid].top = H + 3.5;
   }
 
-  /* ===== ISTANA NEGARA (1796, menghadap utara ke Jl. Veteran): Indies Empire putih penuh, 14 saka Korintia agung + beranda selatan ke Halaman Tengah ===== */
+  /* ===== ISTANA NEGARA (1796, menghadap utara ke Jl. Veteran — VERIFIED sv_veteran_istana_negara.png Apr 2025!):
+     Fasad Indies Empire 2-tingkat sentral datar (4 jendela atas berpilaster + Garuda Pancasila 24K + balustrade putih),
+     diapit 2 sayap portiko samping berpedimen segitiga, atap genteng merah-marun tua, 2 pagar beringin kotak terpangkas,
+     gerbang besi tempa hitam-emas melengkung + 2 pos jaga Paspampres berjendela bundar (porthole) & lampu 4-bola! ===== */
   const isn = REC.b.find(r => r.n === 'Istana Negara');
   if (isn) {
-    const fid = BID.get(isn.id), ring = orient(isn.r.map(pts2))[0], o = obbOf(ring), PL0 = 1.6, EAVE = 13.8;
+    const fid = BID.get(isn.id), ring = orient(isn.r.map(pts2))[0], o = obbOf(ring), PL0 = 1.4, EAVE = 10.6;
     LMK.put(stoneLM, ext([ring], 0, PL0), fid);
     LMK.put(monasMarble, ext([ring], PL0, EAVE), fid);
     for (const e of edges(ring, 3.0)) {
-      const n = Math.max(1, Math.floor((e.l - 1.4) / 3.8)), sp = e.l / n, ef = e.fr;
+      const n = Math.max(1, Math.floor((e.l - 1.4) / 4.2)), sp = e.l / n, ef = e.fr;
+      const isLongColonnade = e.l >= 14.0;
       for (let i = 0; i < n; i++) { const s = (i + 0.5) * sp;
-        ORN.krepyakWin(ef, s, -0.07, PL0 + 1.3, 1.45, 4.4, fid, winIstana, monasMarble);
-        ORN.krepyakWin(ef, s, -0.07, PL0 + 6.5, 1.35, 3.6, fid, winIstana, monasMarble);
-        if (i) LMK.put(monasMarble, box(ef, s - sp / 2, -0.17, PL0, 0.62, EAVE - PL0 - 0.8, 0.32), fid);
+        ORN.krepyakWin(ef, s, -0.07, PL0 + 1.1, 1.55, 4.15, fid, winIstana, monasMarble);
+        ORN.krepyakWin(ef, s, -0.07, PL0 + 5.75, 1.45, 2.55, fid, winIstana, monasMarble);
+        if (i) {
+          if (isLongColonnade) {
+            /* Free-standing fluted Corinthian engaged colonnade piers with projecting base & capital (zero flat generic grid!) */
+            const [cxP, czP] = ef.P(s - sp / 2, -0.45);
+            ORN.col(cxP, czP, PL0, EAVE - PL0 - 0.85, 0.28, 'corinthian', fid, monasMarble, ef.ry);
+          } else {
+            LMK.put(monasMarble, box(ef, s - sp / 2, -0.18, PL0, 0.58, EAVE - PL0 - 0.65, 0.34), fid);
+          }
+        }
       }
-      LMK.put(monasMarble, box(ef, e.l / 2, -0.26, EAVE - 0.88, e.l + 0.7, 0.45, 0.52), fid);
-      LMK.put(monasMarble, box(ef, e.l / 2, -0.42, EAVE - 0.44, e.l + 1.05, 0.44, 0.84), fid);
-      ORN.balustrade(ef, 0.3, e.l - 0.3, 0.18, EAVE, 1.05, fid, monasMarble, e.l > 6);
+      LMK.put(stoneLM,     box(ef, e.l / 2, -0.22, PL0 - 0.05, e.l + 0.55, 0.34, 0.48), fid);
+      LMK.put(monasMarble, box(ef, e.l / 2, -0.22, PL0 + 5.35, e.l + 0.45, 0.26, 0.36), fid);
+      LMK.put(monasMarble, box(ef, e.l / 2, -0.32, EAVE - 0.80, e.l + 0.75, 0.44, 0.58), fid);
+      LMK.put(monasMarble, box(ef, e.l / 2, -0.52, EAVE - 0.38, e.l + 1.15, 0.42, 0.92), fid);
+      ORN.balustrade(ef, 0.3, e.l - 0.3, 0.16, EAVE, 0.98, fid, monasMarble, e.l > 6);
     }
-    /* atap perisai mansard sejati mengikuti 24 sisi denah asli Istana Negara (tidak lagi piramida raksasa menutupi halaman samping!) */
+    /* Fifth-Facade Istana Negara (1:1 sat_istana_negara_zoom.png — ZERO giant flat beige concrete slab!):
+       1) Outer maroon-terracotta perimeter hip eaves following exact 24-vertex footprint
+       2) North State Banquet Hall: 3 parallel N-S standing-seam metal pitched ridges (warm dark charcoal-brown #5c534c) with raised standing-seam ribs & ridge monitors
+       3) South Hall / Biro Pers & Media: Two-tiered deep maroon-terracotta hipped roof (#7b332a) with raised central hipped lantern monitor & flanking pitched wings! */
     { const offR = (rg, d) => rg.map((p, i) => {
         const a = rg[(i - 1 + rg.length) % rg.length], b = rg[(i + 1) % rg.length];
         const l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1;
@@ -298,34 +467,192 @@ export function initIstanaMA(ctx) {
         const bx = n1[0] + n2[0], bz = n1[1] + n2[1], bl = Math.hypot(bx, bz) || 1, cs = Math.max(0.48, (bx * n1[0] + bz * n1[1]) / bl);
         return [p[0] + bx / bl * (d / cs), p[1] + bz / bl * (d / cs)];
       });
-      const oR = offR(ring, 0.4), iR = offR(ring, -4.6), pts = [];
+      const oR = offR(ring, 0.45), iR = offR(ring, -4.4), pts = [];
       for (let k = 0; k < oR.length; k++) { const k2 = (k + 1) % oR.length;
-        pts.push(...quad([oR[k][0], EAVE + 0.15, oR[k][1]], [oR[k2][0], EAVE + 0.15, oR[k2][1]], [iR[k2][0], EAVE + 3.6, iR[k2][1]], [iR[k][0], EAVE + 3.6, iR[k][1]])); }
-      LMK.put(roofLM, tris(pts), fid);
-      LMK.put(stoneLM, ext([iR], EAVE + 3.1, EAVE + 3.62), fid);
-      /* monitor atap utama di poros tengah Istana Negara */
-      LMK.put(roofLM, hip(o, -18, 18, -9, 9, EAVE + 3.6, EAVE + 6.4), fid);
+        pts.push(...quad([oR[k][0], EAVE + 0.15, oR[k][1]], [oR[k2][0], EAVE + 0.15, oR[k2][1]], [iR[k2][0], EAVE + 2.85, iR[k2][1]], [iR[k][0], EAVE + 2.85, iR[k][1]])); }
+      LMK.putC(stallLM, tris(pts), fid, 0x7a332a);
+      /* Dark sunken roof valley deck (never blinding beige!) */
+      LMK.putC(stallLM, ext([iR], EAVE + 2.35, EAVE + 2.82), fid, 0x463d38);
+      /* Canonical N-S frame aligned 1:1 to Istana Negara's real 63.9 m north facade axis (ang = -0.1098 rad, u = ENE, v = SSE)! */
+      const fIN = frame(-388.3, -1702.7, -0.1098);
+      /* A) North Grand Banquet Hall (u: -17..+15.5, v: -34..+8): 3 parallel N-S standing-seam metal pitched ridges (strictly inside parapet!) */
+      for (const du of [-10.6, -0.5, 9.6]) {
+        LMK.putC(stallLM, hip(fIN, du - 4.9, du + 4.9, -31.5, 7.5, EAVE + 2.75, EAVE + 5.55), fid, 0x5d544c);
+        LMK.putC(stallLM, box(fIN, du, -12.0, EAVE + 5.52, 0.40, 0.28, 34.0), fid, 0x453e38);
+        for (let dv = -28; dv <= 4; dv += 3.8) {
+          LMK.putC(stallLM, box(fIN, du, dv, EAVE + 4.20, 9.2, 0.14, 0.14), fid, 0x4e463f);
+        }
+      }
+      /* North Entrance Bar East & West maroon wings (u: -29..-16 & +15..+31, v: -36..-27) */
+      LMK.putC(stallLM, hip(fIN, -28.5, -15.5, -35.5, -27.5, EAVE + 2.70, EAVE + 4.45), fid, 0x7e342b);
+      LMK.putC(stallLM, hip(fIN,  14.8,  31.2, -35.5, -27.5, EAVE + 2.70, EAVE + 4.45), fid, 0x7e342b);
+      /* East & West Side Pavilion Wings strictly seated inside their real OSM wings (East: u=+27..+43, v=-4..+19; West: u=-41..-27, v=-9..+15) */
+      LMK.putC(stallLM, hip(fIN,  27.2,  42.8, -4.0,  18.8, EAVE + 2.70, EAVE + 4.85), fid, 0x7e342b);
+      LMK.putC(stallLM, hip(fIN, -40.8, -26.8, -8.8,  14.8, EAVE + 2.70, EAVE + 4.85), fid, 0x7e342b);
+      /* B) South State Wing / Biro Pers & Media (strictly inside u: -18.5..+14.5, v: +8..+50): Two-tiered maroon-terracotta hipped roof + raised lantern monitor! */
+      LMK.putC(stallLM, hip(fIN, -17.8, 13.8, 8.2, 49.5, EAVE + 2.75, EAVE + 5.85), fid, 0x7e342b);
+      LMK.put(monasMarble, box(fIN, -2.0, 28.5, EAVE + 5.05, 13.2, 1.30, 19.5), fid);
+      LMK.putC(stallLM, hip(fIN, -9.2, 5.2, 18.2, 38.8, EAVE + 6.30, EAVE + 7.95), fid, 0x762f26);
+      LMK.put(goldM, box(fIN, -2.0, 28.5, EAVE + 7.96, 0.28, 0.22, 12.5), fid);
+      /* C) TRUE CURVED JL. VETERAN PERIMETER FENCE + RED-BRICK SIDEWALK (strictly +9.0 m SOUTH/INSIDE of real OSM w631753737 + w749683977 -> 0.00 m road overlap!) */
+      const vetCurve = [
+        [-662, -1754.5], [-615, -1753.5], [-571, -1755.5], [-504, -1761.0],
+        [-476, -1764.2], [-398, -1773.6], [-378, -1775.8], [-312, -1781.0], [-245, -1784.0],
+      ];
+      for (let i = 0; i < vetCurve.length - 1; i++) {
+        /* Clean vehicle gate openings at Jl. Veteran IV (seg 3: -504..-476) & Istana Negara main gate (seg 5: -398..-378) */
+        const [x0, z0] = vetCurve[i], [x1, z1] = vetCurve[i + 1];
+        const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
+        const fSeg = frame((x0 + x1) * 0.5, (z0 + z1) * 0.5, Math.atan2(dz, dx));
+        /* Red-brick Jl. Veteran sidewalk along north (-v) exterior of fence */
+        LMK.putC(stallLM, box(fSeg, 0, -1.75, -0.14, L + 0.4, 0.32, 2.7), fid, 0x9b4f42);
+        if (i === 3 || i === 5) continue;
+        const nB = Math.max(1, Math.round(L / 5.0)), bL = L / nB;
+        LMK.put(monasMarble, box(fSeg, 0, 0, -0.12, L, 0.52, 0.36), fid);
+        LMK.put(spireM,      box(fSeg, 0, 0, 0.36, L, 1.82, 0.08), fid);
+        LMK.put(goldM,       box(fSeg, 0, 0, 2.18, L, 0.12, 0.10), fid);
+        for (let k = 0; k <= nB; k++) {
+          const u = -L * 0.5 + k * bL;
+          LMK.put(monasMarble, box(fSeg, u, 0, -0.12, 0.62, 2.65, 0.62), fid);
+          LMK.put(monasMarble, box(fSeg, u, 0, 2.52, 0.74, 0.18, 0.74), fid);
+        }
+      }
+      /* VIP Presidential Minibus & Dark Sedan Row neatly parked on east forecourt between Istana Negara & Bina Graha (sat_istana_negara_zoom.png!) */
+      for (let bi = 0; bi < 6; bi++) {
+        const fb = frame(-344.0 + bi * 4.4, -1754.5 - bi * 0.48, -1.15);
+        LMK.putC(stallLM,   box(fb, 0, 0, 0.24, 5.4, 1.45, 2.05), fid, bi < 4 ? 0xebeae4 : 0x1a1e24);
+        LMK.put(winIstana,  box(fb, 0.15, 0, 1.15, 4.6, 0.65, 2.08), fid);
+        LMK.putC(stallLM,   box(fb, 0, 0, 1.80, 5.2, 0.24, 1.98), fid, bi < 4 ? 0xf2f1ec : 0x1a1e24);
+      }
     }
-    /* serambi utara ikonik: 14 kolom Korintia berkanelur menghadap Jl. Veteran + tangga marmer + pediment berdentil */
+    /* Serambi utara ikonik Jl. Veteran (sv_veteran_istana_negara.png Apr 2025!):
+       1) Pavilion tengah 2 lantai datar (4 jendela berpilaster + Garuda 24K di atas serambi 6 kolom)
+       2) 2 sayap portiko samping 1 lantai berpedimen segitiga
+       3) 2 semak beringin kotak terpangkas rapi + tiang bendera + gerbang besi tempa hitam-emas + 2 pos jaga Paspampres berjendela bundar! */
     { let best = -1, bs = -1e9;
       for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 14) continue; const nx = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l, sc = (-nz) * Math.sqrt(l); if (sc > bs) { bs = sc; best = i; } }
       if (best >= 0) { const a = ring[best], b = ring[(best + 1) % ring.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), t = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], n = [t[1], -t[0]];
-        const W = Math.min(l * 0.82, 46), Dp = 6.2, pf = frame((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(n[1], n[0])), colH = EAVE - 1.6 - PL0;
+        const W = Math.min(l * 0.86, 46), Dp = 5.6, pf = frame((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(n[1], n[0])), colH = 6.2;
         LMK.put(stoneLM, box(pf, Dp / 2, 0, 0, Dp + 0.5, PL0, W + 1.6), fid);
-        for (let k = 0; k < 6; k++) LMK.put(monasMarble, box(pf, Dp + 0.3 + k * 0.5, 0, 0, 0.52, PL0 - k * (PL0 / 6), W - 4), fid);
-        for (let k = 0; k < 14; k++) { const dv = -W / 2 + 1.2 + (W - 2.4) * k / 13, [qx, qz] = pf.P(Dp - 0.75, dv);
-          ORN.col(qx, qz, PL0, colH, 0.42, 'corinthian', fid, monasMarble, pf.ry); }
-        ORN.pediment(pf, 0, Dp + 0.15, 0, PL0 + colH, W, fid, { entH: 1.35, pH: 4.0, medallion: true, roofMat: roofLM });
+        for (let k = 0; k < 5; k++) LMK.put(monasMarble, box(pf, Dp + 0.3 + k * 0.45, 0, 0, 0.48, PL0 - k * (PL0 / 5), W * 0.48), fid);
+        /* 12 kolom Korintia sepanjang serambi utara */
+        for (let k = 0; k < 12; k++) {
+          const dv = -W / 2 + 1.4 + (W - 2.8) * k / 11;
+          const [qx, qz] = pf.P(Dp - 0.72, dv);
+          ORN.col(qx, qz, PL0, colH, 0.34, 'corinthian', fid, monasMarble, pf.ry);
+        }
+        /* Entablature horizontal penuh + Paviliun 2-lantai sentral datar dengan 4 jendela & lambang Garuda 24K! */
+        LMK.put(monasMarble, box(pf, Dp / 2, 0, PL0 + colH, Dp + 0.3, 1.05, W + 0.8), fid);
+        const midW = Math.min(20.5, W * 0.46);
+        LMK.put(monasMarble, box(pf, Dp * 0.48, 0, PL0 + colH + 1.0, Dp * 0.92, 4.45, midW), fid);
+        LMK.put(monasMarble, box(pf, Dp * 0.52, 0, PL0 + colH + 5.42, Dp + 0.35, 0.55, midW + 0.85), fid);
+        for (const dv of [-6.8, -2.6, 2.6, 6.8]) {
+          LMK.put(winIstana,   box(pf, Dp * 0.96, dv, PL0 + colH + 1.65, 0.16, 2.75, 1.45), fid);
+          LMK.put(monasMarble, box(pf, Dp * 0.98, dv - 1.25, PL0 + colH + 1.15, 0.28, 4.15, 0.44), fid);
+        }
+        /* Garuda Pancasila emas 24K tepat di poros tengah atas serambi! */
+        LMK.put(goldM, box(pf, Dp + 0.14, 0, PL0 + colH + 2.55, 0.22, 1.55, 1.45), fid);
+        /* 2 sayap portiko samping kiri-kanan berpedimen segitiga rendah (persis sv_veteran_istana_negara.png!) */
+        for (const sd of [-1, 1]) {
+          ORN.pediment(pf, 0.2, Dp + 0.15, sd * (W * 0.35), PL0 + colH + 0.1, W * 0.26, fid, { entH: 0.72, pH: 1.95, roofMat: roofLM });
+        }
+        /* 2 semak beringin kotak terpangkas rapi + tiang bendera di pelataran depan Istana Negara */
+        for (const sd of [-1, 1]) {
+          LMK.putC(stallLM, box(pf, Dp + 7.2, sd * 8.2, 0.14, 5.2, 4.6, 7.6), fid, 0x2c5c24);
+          LMK.put(monasMarble, box(pf, Dp + 7.2, sd * 8.2, 0.12, 5.8, 0.32, 8.2), fid);
+        }
+        const [flX, flZ] = pf.P(Dp + 8.5, 0);
+        LMK.put(monasMarble, cyl(flX, flZ, 0.14, 0.65, 0.95, 0.80, 8), fid);
+        LMK.put(spireM,      cyl(flX, flZ, 0.75, 13.5, 0.08, 0.045, 8), fid);
+        /* Gerbang Utama Besi Tempa Hitam-Emas Melengkung + 2 Pilar Putih Lampu 4-Bola + 2 Pos Jaga Paspampres berjendela bundar di Jl. Veteran! */
+        const gU = Dp + 18.5;
+        LMK.put(spireM, box(pf, gU, 0, 0.15, 0.14, 2.85, 12.6), fid);
+        LMK.put(goldM,  box(pf, gU, 0, 2.95, 0.18, 0.22, 12.4), fid);
+        for (const sd of [-1, 1]) {
+          const [px, pz] = pf.P(gU, sd * 6.8);
+          LMK.put(monasMarble, box(pf, gU, sd * 6.8, -0.12, 0.95, 3.65, 0.95), fid);
+          LMK.put(spireM, cyl(px, pz, 3.52, 2.25, 0.08, 0.06, 8), fid);
+          for (let li = 0; li < 4; li++) {
+            const la = li * Math.PI * 0.5;
+            LMK.put(lampLM, new THREE.SphereGeometry(0.19, 8, 6).translate(px + Math.cos(la) * 0.42, 5.65, pz + Math.sin(la) * 0.42), fid);
+          }
+          /* Pos Jaga Paspampres beratap limasan merah marun + jendela bundar porthole! */
+          const ghV = sd * 10.2;
+          LMK.put(monasMarble, box(pf, gU - 0.4, ghV, -0.10, 3.2, 2.95, 3.4), fid);
+          LMK.putC(stallLM,    hip(pf, gU - 2.3, gU + 1.5, ghV - 2.0, ghV + 2.0, 2.88, 4.15), fid, 0x7a2b25);
+          LMK.put(goldM,       box(pf, gU + 1.24, ghV, 1.55, 0.08, 0.72, 0.72), fid);
+        }
       }
     }
     FT[fid].top = EAVE + 6;
   }
 
-  /* ===== PAVILIUN & GEDUNG PENDUKUNG KOMPLEKS ISTANA (Kantor Presiden, Sayap Barat/Timur, Posko Paspampres, Setneg Timur):
-     seluruhnya dinaikkan dari kotak krem generik menjadi arsitektur kolonial putih Indies Empire beratap limasan terakota yang menyatu dengan Istana Merdeka ===== */
+  /* ===== PAVILIUN & GEDUNG PENDUKUNG KOMPLEKS ISTANA (Termasuk Bina Graha Helipad w493602888, Wantimpres w493602904 & Paviliun Modern Kemensetneg!):
+     Seluruhnya akurat terhadap sat_istana_negara_zoom.png + sat_setneg_west_zoom.png + sv_istana_east_helipad.png! ===== */
+  const SETNEG_MODERN_PAV_IDS = new Set([
+    'w1047010629', 'w1452665155', 'w1047010631', 'w1047010630', 'w1047010632',
+    'w366423076', 'w493600748', 'w493626372', 'w1452665139', 'w493602887',
+  ]);
   for (const r of REC.b) {
     if (!r.lm?.istWing) continue;
+    /* Skip duplicate overlapping OSM trace w1452665155 (overlaps w1047010629 right inside Pintu Majapahit!) */
+    if (r.id === 'w1452665155') continue;
     const fid = BID.get(r.id), ring = orient(r.r.map(pts2))[0], o = obbOf(ring);
+    /* 1) Bina Graha & Gedung Helipad Kepresidenan RI (w493602888 — VERIFIED sv_istana_east_helipad.png Apr 2025 + sat_istana_negara_zoom.png!):
+          Modernis putih ber-kisi horizontal gelap menerus + Garuda 24K menghadap Jl. Veteran + dek Helipad hijau berlingkar putih-merah & huruf "H"! */
+    if (r.id === 'w493602888') {
+      const H = 11.4;
+      LMK.put(stoneLM,     ext([ring], -0.15, 1.35), fid);
+      LMK.put(monasMarble, ext([ring], 1.35, H), fid);
+      for (const e of edges(ring, 5)) {
+        const ef = e.fr;
+        /* Modernist continuous recessed dark louver window bands (sv_istana_east_helipad.png!) */
+        LMK.put(winIstana,   box(ef, e.l * 0.5, -0.06, 2.2, e.l - 2.4, 2.45, 0.16), fid);
+        LMK.put(winIstana,   box(ef, e.l * 0.5, -0.06, 6.2, e.l - 2.4, 2.85, 0.16), fid);
+        LMK.put(monasMarble, box(ef, e.l * 0.5, -0.35, 5.15, e.l + 0.65, 0.72, 0.72), fid); // cantilevered mid-slab
+        LMK.put(monasMarble, box(ef, e.l * 0.5, -0.45, H - 0.85, e.l + 0.85, 0.92, 0.92), fid); // strong crown fascia
+        ORN.balustrade(ef, 0.3, e.l - 0.3, 0.14, H, 0.85, fid, monasMarble, false);
+        /* Gilded Garuda Pancasila 24K centered on north Jl. Veteran elevation (sv_istana_east_helipad.png!) */
+        if (e.l > 24 && e.n[1] < -0.5) {
+          LMK.put(goldM, box(ef, e.l * 0.5, -0.22, 7.2, 1.65, 1.75, 0.24), fid);
+        }
+      }
+      /* Dek Helipad Hijau Kepresidenan + lingkaran putih-merah + huruf H + safety net rim */
+      const [hcx, hcz] = centroid(ring);
+      const padS = Math.min(o.L, o.W) * 0.80;
+      LMK.putC(stallLM, box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H + 0.02, padS, 0.20, padS), fid, 0x3a6c3b);
+      LMK.put(monasMarble, new THREE.RingGeometry(padS * 0.32, padS * 0.37, 32).rotateX(-Math.PI / 2).translate(hcx, H + 0.25, hcz), fid);
+      LMK.putC(stallLM,    new THREE.RingGeometry(padS * 0.26, padS * 0.31, 32).rotateX(-Math.PI / 2).translate(hcx, H + 0.25, hcz), fid, 0xc83a2b);
+      const hs = padS * 0.14;
+      LMK.putC(stallLM, box(o, (o.u0 + o.u1) * 0.5 - hs * 0.72, (o.v0 + o.v1) * 0.5, H + 0.23, hs * 0.28, 0.05, hs * 1.6), fid, 0xd85a3a);
+      LMK.putC(stallLM, box(o, (o.u0 + o.u1) * 0.5 + hs * 0.72, (o.v0 + o.v1) * 0.5, H + 0.23, hs * 0.28, 0.05, hs * 1.6), fid, 0xd85a3a);
+      LMK.putC(stallLM, box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H + 0.23, hs * 1.5, 0.05, hs * 0.28), fid, 0xd85a3a);
+      FT[fid].top = H + 1.5;
+      continue;
+    }
+    /* 2) Gedung Dewan Pertimbangan Presiden (Wantimpres w493602904) & Paviliun Modern Kemensetneg (ZERO random village sheds!) */
+    if (r.id === 'w493602904' || SETNEG_MODERN_PAV_IDS.has(r.id)) {
+      const H = r.id === 'w493602904' ? 12.2 : Math.max(4.4, Math.min(r.h || 6.5, 9.5));
+      LMK.put(stoneLM,     ext([ring], -0.15, 0.85), fid);
+      LMK.put(monasMarble, ext([ring], 0.85, H), fid);
+      for (const e of edges(ring, 3.2)) {
+        const ef = e.fr, n = Math.max(1, Math.floor((e.l - 1.0) / 3.6)), sp = e.l / n;
+        for (let i = 0; i < n; i++) {
+          LMK.put(winIstana, box(ef, (i + 0.5) * sp, -0.07, 1.55, Math.min(1.8, sp * 0.55), Math.min(2.4, H - 2.3), 0.14), fid);
+          if (H >= 8.5) LMK.put(winIstana, box(ef, (i + 0.5) * sp, -0.07, 5.4, Math.min(1.8, sp * 0.55), 2.5, 0.14), fid);
+        }
+        LMK.put(monasMarble, box(ef, e.l * 0.5, -0.26, H - 0.52, e.l + 0.55, 0.56, 0.56), fid);
+        ORN.balustrade(ef, 0.25, e.l - 0.25, 0.12, H, 0.68, fid, monasMarble, false);
+      }
+      /* Crisp dark waterproof flat roof deck + solar/MEP unit (zero bright beige cap!) */
+      LMK.putC(stallLM, ext([ring], H - 0.28, H + 0.06), fid, 0x3c4148);
+      if (o.L > 12 && o.W > 9) {
+        const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
+        LMK.putC(stallLM, box(o, uM, vM, H + 0.08, o.L * 0.48, 0.18, o.W * 0.44), fid, 0x1b304e);
+      }
+      FT[fid].top = H + 1.2;
+      continue;
+    }
     const hRaw = r.h || 10.5, PL0 = 1.0, EAVE = Math.max(6.8, Math.min(hRaw, 16.5)), nFl = Math.max(1, Math.min(3, Math.round((EAVE - PL0) / 4.2)));
     LMK.put(stoneLM, ext([ring], 0, PL0), fid);
     LMK.put(monasMarble, ext([ring], PL0, EAVE), fid);
@@ -340,11 +667,10 @@ export function initIstanaMA(ctx) {
       ORN.balustrade(ef, 0.3, e.l - 0.3, 0.16, EAVE, 0.85, fid, monasMarble, false);
     }
     const A0 = Math.abs(areaR(ring)), rectLike = ring.length <= 5 && A0 / Math.max(1, o.L * o.W) > 0.8;
-    const rise = Math.min(4.6, Math.max(2.4, Math.min(o.L, o.W) * 0.19));
+    const rise = Math.min(4.4, Math.max(2.4, Math.min(o.L, o.W) * 0.18));
     if (rectLike) {
-      LMK.put(tileM, hip(o, o.u0 - 0.3, o.u1 + 0.3, o.v0 - 0.3, o.v1 + 0.3, EAVE + 0.1, EAVE + rise), fid);
+      LMK.putC(stallLM, hip(o, o.u0 - 0.3, o.u1 + 0.3, o.v0 - 0.3, o.v1 + 0.3, EAVE + 0.1, EAVE + rise), fid, 0x763229);
     } else {
-      /* bangunan kompleks berbentuk L/E/melengkung (mis. Gedung Setneg Sayap Timur & Posko Paspampres): atap perisai mansard sejati memeluk tapak asli, bukan piramida OBB raksasa */
       const offR = (rg, d) => rg.map((p, i) => {
         const a = rg[(i - 1 + rg.length) % rg.length], b = rg[(i + 1) % rg.length];
         const l1 = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, l2 = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1;
@@ -352,11 +678,15 @@ export function initIstanaMA(ctx) {
         const bx = n1[0] + n2[0], bz = n1[1] + n2[1], bl = Math.hypot(bx, bz) || 1, cs = Math.max(0.5, (bx * n1[0] + bz * n1[1]) / bl);
         return [p[0] + bx / bl * (d / cs), p[1] + bz / bl * (d / cs)];
       });
-      const oR = offR(ring, 0.35), iR = offR(ring, -Math.min(4.2, Math.min(o.L, o.W) * 0.22)), pts = [];
+      const oR = offR(ring, 0.35), iR = offR(ring, -Math.min(4.5, Math.min(o.L, o.W) * 0.24)), pts = [];
       for (let k = 0; k < oR.length; k++) { const k2 = (k + 1) % oR.length;
-        pts.push(...quad([oR[k][0], EAVE + 0.1, oR[k][1]], [oR[k2][0], EAVE + 0.1, oR[k2][1]], [iR[k2][0], EAVE + 3.1, iR[k2][1]], [iR[k][0], EAVE + 3.1, iR[k][1]])); }
-      LMK.put(tileM, tris(pts), fid);
-      LMK.put(stoneLM, ext([iR], EAVE + 2.6, EAVE + 3.12), fid);
+        pts.push(...quad([oR[k][0], EAVE + 0.1, oR[k][1]], [oR[k2][0], EAVE + 0.1, oR[k2][1]], [iR[k2][0], EAVE + 3.0, iR[k2][1]], [iR[k][0], EAVE + 3.0, iR[k][1]])); }
+      LMK.putC(stallLM, tris(pts), fid, 0x763229);
+      /* Dark recessed valley deck + pitched hip ridge cap (ELIMINATES giant naked beige slabs on w493602901 / w493602893!) */
+      LMK.putC(stallLM, ext([iR], EAVE + 2.55, EAVE + 3.00), fid, 0x4b3f39);
+      const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
+      const rL = Math.max(6, (o.u1 - o.u0) * 0.62), rW = Math.max(5, (o.v1 - o.v0) * 0.56);
+      LMK.putC(stallLM, hip(o, uM - rL * 0.5, uM + rL * 0.5, vM - rW * 0.5, vM + rW * 0.5, EAVE + 2.95, EAVE + 4.85), fid, 0x723027);
     }
     FT[fid].top = EAVE + rise + 1;
   }

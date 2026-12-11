@@ -7,6 +7,7 @@ import {
   strutBetween,
   mergeParts,
 } from '../arch/tectonic-kernel.js';
+import { buildCarBody } from '../../sim/car-bodies.js';
 import { paintGeoLinear } from '../arch/material-roles.js';
 
 /**
@@ -53,6 +54,12 @@ function makeGableGeo() {
   const g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false });
   g.deleteAttribute('uv');
   return white(g.index ? g.toNonIndexed() : g);
+}
+
+function carPrim() {
+  const g = buildCarBody('hatch', false, true).rotateY(-Math.PI / 2).translate(0, 0.07, 0);
+  for (const k of ['aLight', 'aPaint', 'aMatId']) g.deleteAttribute(k);
+  return g;
 }
 
 /** Build a single lightweight parked scooter (Beat/Vario/NMAX silhouette, slim diorama geometry). */
@@ -281,21 +288,9 @@ export function createExtraArchGeometries() {
     paint(bx(0.21, 0.065, 0.008, 0.11, 0.870, 0), [0.96, 0.96, 0.94]),
   ]);
 
-  /* 20) parkedCar: Compact Jakarta MPV/city hatchback (slim crisp diorama geometry, 2.3x fewer tris!) */
-  const GLASS_C = [0.10, 0.15, 0.20];
+  /* 20) parkedCar: the lofted city hatchback of the traffic fleet in its leanest form, nose to +Z */
   const TIRE_C = [0.11, 0.12, 0.13];
-  const LAMP_F = [0.96, 0.94, 0.84], LAMP_R = [0.82, 0.12, 0.12];
-  const parkedCar = mgRaw([
-    white(bx(1.68, 0.54, 3.92, 0, 0.56, 0)),
-    white(bx(1.46, 0.50, 2.08, 0, 1.08, -0.18)),
-    paint(bx(1.52, 0.36, 2.12, 0, 1.04, -0.18), GLASS_C),
-    paint(bx(1.70, 0.18, 3.96, 0, 0.34, 0), DARK),
-    paint(bx(1.48, 0.14, 0.05, 0, 0.62, 1.96), LAMP_F),
-    paint(bx(1.48, 0.14, 0.05, 0, 0.66, -1.96), LAMP_R),
-    ...[-0.80, 0.80].flatMap(wx => [-1.22, 1.24].map(wz =>
-      localCyl(0.28, 0.28, 0.18, 5, wx, 0.28, wz, 0, 0, Math.PI / 2, TIRE_C)
-    )),
-  ]);
+  const parkedCar = carPrim();
 
   /* 21) motoSingle: Single parked Beat/Vario scooter (tight kampung lanes & individual bay slots!) */
   const motoSingle = mgRaw(makeScooterParts(0, 0, 0, [0.95, 0.95, 0.95]));

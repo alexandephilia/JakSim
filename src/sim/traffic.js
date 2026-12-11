@@ -5,6 +5,7 @@ import { CEL_VEHICLE_GLSL } from '../shaders/cel-shaders.js';
 import { buildVehicleGeometries } from './traffic-models.js';
 import { createTransJakartaLiverySystem, TJ_FLEET_PALETTE } from './transjakarta-livery.js';
 import { createContainerLiverySystem, CONTAINER_PALETTE, TRACTOR_CAB_PALETTE } from './container-livery.js';
+import { dressParked, CAR_HEX } from './parked-cars.js';
 import { createFleetLiverySystem, FLEET_BODY_COL } from './fleet-livery.js';
 import { attachCpuDropOnUpload, wrapSharedGeometry } from '../world/tile-stream-manager.js';
 import {
@@ -153,6 +154,8 @@ export async function initTraffic(ctx) {
   /* Zona steril Kompleks Parlemen DPR/MPR/DPD RI: NOL kendaraan umum/ojol/angkot/bajaj masuk menembus gerbang & halaman DPR!
      Poligon berada ketat di DALAM pagar keliling (Jl. Gatot Subroto, Tol Dalam Kota, Tentara Pelajar & Lapangan Tembak 100% tetap lancar!) */
   const _inDprNoTraffic = inDprPrecinct;
+  /* Ring-1 Kompleks Istana Kepresidenan RI & Kemensetneg: nol motor/lalu lintas umum masuk ke dalam jalan servis internal kawasan Istana! */
+  const _inIstanaRestricted = (x, z) => x >= -645 && x <= -215 && z >= -1768 && z <= -1382;
   const ELIGIBLE_ROADS = [];
   for (const rd of ROADS) {
     const r = rd.r;
@@ -165,7 +168,8 @@ export async function initTraffic(ctx) {
       const p0 = rd.pl.p[0], p1 = rd.pl.p[rd.pl.p.length - 1];
       /* a gated access stub that only touches the precinct would end in a U-turn at the fence, so drop it too */
       const stub = (r.c === 'service' || r.c === 'living_street') && (_inDprNoTraffic(p0[0], p0[1]) || _inDprNoTraffic(p1[0], p1[1]));
-      if (/Kompleks Parlemen|Dpr|Mpr/i.test(r.n || '') || stub || _inDprNoTraffic(pMid[0], pMid[1]) || (_inDprNoTraffic(p0[0], p0[1]) && _inDprNoTraffic(p1[0], p1[1]))) continue;
+      const istanaInner = (r.c === 'service' || r.c === 'living_street') && (_inIstanaRestricted(pMid[0], pMid[1]) || (_inIstanaRestricted(p0[0], p0[1]) && _inIstanaRestricted(p1[0], p1[1])));
+      if (/Kompleks Parlemen|Dpr|Mpr/i.test(r.n || '') || stub || istanaInner || _inDprNoTraffic(pMid[0], pMid[1]) || (_inDprNoTraffic(p0[0], p0[1]) && _inDprNoTraffic(p1[0], p1[1]))) continue;
     }
     ELIGIBLE_ROADS.push(rd);
   }
@@ -1017,14 +1021,14 @@ export async function initTraffic(ctx) {
           float _darkTail = 2.6 * _vLampOn + 7.2 * _brk * _vLampOn;
           totalEmissiveRadiance += mix(vec3(1.0, 0.025, 0.014), vec3(1.18, 0.06, 0.02), _brk * 0.55) * max(_dayBrk, _darkTail);
         }
-        if (vLight > 2.5 && vLight < 3.5) totalEmissiveRadiance += vec3(1.0, 0.55, 0.12) * (0.28 + 2.6 * _vLampOn) * (0.75 + 0.25 * step(0.5, fract(vWPos.x * 0.9 + vWPos.z * 0.9)));
+        if (vLight > 2.5 && vLight < 3.5) totalEmissiveRadiance += vec3(1.0, 0.55, 0.12) * (2.6 * _vLampOn) * (0.75 + 0.25 * step(0.5, fract(vWPos.x * 0.9 + vWPos.z * 0.9)));
         if (vLight > 3.5 && vLight < 4.5) {
           float _stB = step(0.5, fract(uTime * 4.2 + vVehId * 3.7));
-          totalEmissiveRadiance += vec3(0.08, 0.48, 1.0) * (_stB * (2.6 + 6.2 * _vLampOn) + 0.35);
+          totalEmissiveRadiance += vec3(0.08, 0.48, 1.0) * (_stB * 8.8 + 0.35) * _vLampOn;
         }
         if (vLight > 4.5) {
           float _stR = 1.0 - step(0.5, fract(uTime * 4.2 + vVehId * 3.7));
-          totalEmissiveRadiance += vec3(1.0, 0.08, 0.06) * (_stR * (2.6 + 6.2 * _vLampOn) + 0.35);
+          totalEmissiveRadiance += vec3(1.0, 0.08, 0.06) * (_stR * 8.8 + 0.35) * _vLampOn;
         }
       }`);
   });
@@ -1213,10 +1217,9 @@ export async function initTraffic(ctx) {
            float _bhOn = 17.32 + vMeta.x * 0.68, _bhOff = 29.88 - vMeta.x * 0.38;
            float _bStag = smoothstep(_bhOn, _bhOn + 0.04, _bhh) * (1.0 - smoothstep(_bhOff, _bhOff + 0.05, _bhh));
            float dayRainK = (1.0 - _bStag) * smoothstep(0.12, 0.48, rLoc);
-           float isEm = step(0.95, vMeta.w);
            float _bStormSig = max(uStormDark, max(smoothstep(0.14, 0.48, rLoc) * 0.88, smoothstep(0.62, 0.90, uOvercast) * 0.72));
            float _bStormOn = smoothstep(0.08 + vMeta.x * 0.36, 0.26 + vMeta.x * 0.36, _bStormSig);
-           float duskVis = max(max(_bStag, inTun), max(isEm * 0.65, _bStormOn));
+           float duskVis = max(max(_bStag, inTun), _bStormOn);
            if (duskVis < 0.005) discard;
            float isHighB = step(1.5, vMeta.y);
            float clsY = vMeta.y - isHighB * 2.0;
@@ -1283,7 +1286,7 @@ export async function initTraffic(ctx) {
                vec3 emC = vMeta.w > 1.75 ? mix(vec3(1.0, 0.06, 0.04), vec3(0.96, 0.98, 1.0), st) : mix(vec3(1.0, 0.06, 0.04), vec3(0.06, 0.44, 1.0), st);
                float emK = exp(-u * 4.5 - sv * sv * 2.4) * smoothstep(0.0, 0.04, u) * farEnv;
                outCol = mix(outCol, emC, clamp(emK * 0.85, 0.0, 0.78));
-               a += emK * 0.34 * inS;
+               a += emK * 0.34 * duskVis * inS;
              }
              gl_FragColor = vec4(outCol * a, 1.0);
            } else {
@@ -1465,7 +1468,7 @@ export async function initTraffic(ctx) {
   const BM = new THREE.Matrix4(), BP = new THREE.Vector3(), BS = new THREE.Vector3();
   const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _zA = new THREE.Vector3(0, 0, 1), _xA = new THREE.Vector3(1, 0, 0);
   const VMESH = {}, PAL = {
-    car: ['#f3f2ee', '#16181c', '#a8afb6', '#3d424a', '#f1f0ec', '#191c22', '#8f2222', '#1d3b66', '#cfc8b8', '#566068', '#485d50', '#b82722', '#7a6552', '#2d4e5a', '#d8dde2'],
+    car: CAR_HEX,
     taxi: ['#1982d8', '#1982d8', '#1982d8', '#1982d8', '#00c4b4', '#00c4b4', '#00c4b4', '#16191e', '#e6e9ec'],
     boxvan: ['#e8eaed', '#f4f5f7', '#d2dae2', '#1f5eb0', '#e8aa14', '#c72c24', '#b4d2c8', '#224c8c', '#e6e8eb'],
     truck: ['#d8dde2', '#efefef', '#23416b', '#e26b1b', '#b62d26', '#2e6b3e', '#1f7a7a', '#d8a620'],
@@ -1491,7 +1494,7 @@ export async function initTraffic(ctx) {
   const _parkGrid = new Map();
   const _parkCol = new THREE.Color();
   let _parkIndexedLen = -1;
-  const parkExtra = CFG.mobileLite ? 96 : 220;
+  const parkExtra = CFG.mobileLite ? 120 : 420;
   /* Bind CPU-drop strictly ONCE on static VGEO attributes BEFORE any dynamic per-pool aBrake attribute is attached! */
   for (const k in VGEO) {
     if (VGEO[k] && VGEO[k].isBufferGeometry) {
@@ -1506,7 +1509,6 @@ export async function initTraffic(ctx) {
     if (t === 'bajajOrg') return VGEO._bajajBox;
     if (t === 'angkot') return VGEO._mikroBox;
     if (t === 'evMicro') return VGEO._hatchBox;
-    if (t === 'patwal') return VGEO._sedanBox;
     if (t === 'vanCommuter' || t === 'ambulance') return VGEO._boxvanBox;
     if (t.startsWith('truck')) return VGEO._truckBox;
     if (t.startsWith('bus')) return VGEO._busBox;
@@ -1516,13 +1518,13 @@ export async function initTraffic(ctx) {
     const max = (t === 'busR' || t === 'busJoint') ? CFG.traffic.bus
       : (t === 'semiCab' || t === 'semiTrailer') ? contMax
       : t === 'car' ? Math.ceil(CFG.traffic.car * 0.36) + parkExtra
-      : t === 'hatch' ? Math.ceil(CFG.traffic.car * 0.26) + (parkExtra >> 1)
+      : t === 'hatch' ? Math.ceil(CFG.traffic.car * 0.26) + parkExtra
       : t === 'suv' ? Math.ceil(CFG.traffic.car * 0.24) + parkExtra
       : t === 'mpvLux' ? Math.ceil(CFG.traffic.car * 0.24) + (parkExtra >> 1)
       : t === 'sedan' ? Math.ceil(CFG.traffic.car * 0.22) + (parkExtra >> 1)
-      : t === 'pickup' ? Math.ceil(CFG.traffic.car * 0.14)
-      : t === 'evMicro' ? Math.ceil(CFG.traffic.car * 0.15)
-      : t === 'patwal' ? Math.max(24, Math.ceil(CFG.traffic.car * 0.06))
+      : t === 'pickup' ? Math.ceil(CFG.traffic.car * 0.14) + (parkExtra >> 2)
+      : t === 'evMicro' ? Math.ceil(CFG.traffic.car * 0.15) + (parkExtra >> 2)
+      : t === 'patwal' ? Math.max(32, Math.ceil(CFG.traffic.car * 0.06) + 12)
       : t === 'boxvan' ? Math.ceil(CFG.traffic.boxvan * 0.70)
       : t === 'vanCommuter' ? Math.ceil(CFG.traffic.boxvan * 0.50)
       : t === 'ambulance' ? Math.max(24, Math.ceil(CFG.traffic.boxvan * 0.24))
@@ -1550,6 +1552,7 @@ export async function initTraffic(ctx) {
     const av = new THREE.InstancedBufferAttribute(new Float32Array(max), 1); av.setUsage(THREE.DynamicDrawUsage); im.geometry.setAttribute('aVehId', av);
     const aw = new THREE.InstancedBufferAttribute(new Float32Array(max), 1); aw.setUsage(THREE.DynamicDrawUsage); im.geometry.setAttribute('aWheel', aw);
     if (lo) { lo.setAttribute('aBrake', ab); lo.setAttribute('aVehId', av); lo.setAttribute('aWheel', aw); im.userData.geoHi = VGEO[t]; im.userData.geoLo = lo; }
+    if (VGEO[`_${t}Far`]) { const far = wrapSharedGeometry(VGEO[`_${t}Far`]); far.setAttribute('aBrake', ab); far.setAttribute('aVehId', av); far.setAttribute('aWheel', aw); im.userData.geoFar = far; }
     im.count = 0; im.frustumCulled = false; im.castShadow = true; im.userData.dyn = true; im.receiveShadow = true; scene.add(im); VMESH[t] = im;
   }
   const tjLivery = createTransJakartaLiverySystem(ctx, CFG.traffic.bus, SLAB_CLIP);
@@ -1743,8 +1746,8 @@ export async function initTraffic(ctx) {
   }
   function pickBoxvanSub(e) {
     const r = R();
-    if (r < 0.54) return 'boxvan';
-    if (r < 0.88) return 'vanCommuter';
+    if (r < 0.52) return 'boxvan';
+    if (r < 0.80) return 'vanCommuter';
     return 'ambulance';
   }
   function pickTruckSub(e) {
@@ -3603,7 +3606,7 @@ export async function initTraffic(ctx) {
     const writeReal = U.uCel.value <= 0.35;
     const duskCascadeOn = ENV.hour >= 17.25 || ENV.hour <= 6.10;
     const headEnvOn = duskCascadeOn || U.uNight.value > 0.02 || (U.uStormDark?.value || 0) > 0.04 || (ENV.anyRain || 0) > 0.18 || U.uOvercast.value > 0.55 || (U.uWet.value > 0.25 && U.uOvercast.value > 0.25);
-    /* Beams stay enabled in daytime too so brake lights, CHMSL, turn/hazard signals, emergency strobes & underpass headlights work 24/7! */
+    /* Beams stay enabled in daytime too so brake lights, CHMSL, turn/hazard signals & underpass headlights work 24/7! */
     const beamsOn = writeReal;
     const trailsOn = U.uCel.value > 0.02;
     const sprayOn = writeReal && (wetGlobal > 0.22 || U.uRainOn.value > 0.08);
@@ -3652,7 +3655,7 @@ export async function initTraffic(ctx) {
       const vehHiZoom = CFG.mobileLite ? 3.8 : 3.0;
       for (let i = 0; i < VMESH_KEYS.length; i++) {
         const m = VMESH[VMESH_KEYS[i]], ud = m.userData;
-        if (ud.geoLo) { const g = CAM.cur.zoom < vehHiZoom ? ud.geoLo : ud.geoHi; if (m.geometry !== g) m.geometry = g; }
+        if (ud.geoLo) { const g = CAM.cur.zoom < 1.4 && ud.geoFar ? ud.geoFar : CAM.cur.zoom < vehHiZoom ? ud.geoLo : ud.geoHi; if (m.geometry !== g) m.geometry = g; }
       }
     }
 
@@ -3853,9 +3856,8 @@ export async function initTraffic(ctx) {
       const hId = (((v.uid * 2654435761) >>> 0) % 10000) * 0.0001;
       _trPool.hId[slot] = hId;
       const inUnderpass = fy < -0.45 || !!(v.e && v.e.r && v.e.r.underpass);
-      const isEmergV = meshKey === 'patwal' || meshKey === 'ambulance' || meshKey === 'truckFire';
       const turnSig = v._turnSig || 0;
-      const wantHead = writeReal && (headEnvOn || vLocR > 0.16 || inUnderpass || isEmergV || Math.abs(turnSig) > 0.25);
+      const wantHead = writeReal && (headEnvOn || vLocR > 0.16 || inUnderpass || Math.abs(turnSig) > 0.25);
       const wantTail = writeReal && (wantHead || (v.brake || 0) > 0.18 || Math.abs(turnSig) > 0.25);
       const wantSpray = sprayOn && !isMoto && !inUnderpass && v.v > 3.0 && (vLocR > 0.14 || wetGlobal > 0.30);
       const wantTrail = trailsOn && v.v > 2.0;
@@ -4096,11 +4098,11 @@ export async function initTraffic(ctx) {
           const pk = ((Math.floor(p.x / 240) + 1024) << 12) | (Math.floor(p.z / 240) + 1024);
           let b = _parkGrid.get(pk);
           if (!b) { b = []; _parkGrid.set(pk, b); }
-          b.push(p);
+          b.push(dressParked(p));
         }
         _parkIndexedLen = pvList.length;
       }
-      if (_parkGrid.size && CAM.cur.zoom >= 1.15) {
+      if (_parkGrid.size && CAM.cur.zoom >= 0.9) {
         const px0 = Math.floor((VIEW.x0 - 20) / 240), px1 = Math.floor((VIEW.x1 + 20) / 240);
         const pz0 = Math.floor((VIEW.z0 - 20) / 240), pz1 = Math.floor((VIEW.z1 + 20) / 240);
         const hasRainNow = (ENV.anyRain || 0) > 0.02;
@@ -4129,6 +4131,7 @@ export async function initTraffic(ctx) {
               im.geometry.attributes.aBrake.array[idx] = -1.0;
               im.geometry.attributes.aVehId.array[idx] = Math.abs(Math.sin(p.x * 12.9898 + p.z * 78.233)) % 1;
               im.geometry.attributes.aWheel.array[idx] = 0.0;
+              if (showFleetDecals && p.fleet >= 0) fleetLivery.push(vKey, M, p.fleet);
               counts[vKey] = idx + 1;
             }
           }

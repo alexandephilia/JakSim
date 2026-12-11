@@ -48,9 +48,11 @@ export function planMajapahitMedians(roads, bounds = MAJAPAHIT_MEDIAN_BOUNDS, sk
     for (let k = 0; k < run.mids.length; k++) {
       const m = run.mids[k];
       const dup = taken.some(t => Math.hypot(t[0] - m[0], t[1] - m[1]) < 1.6);
-      if (!inB(m) || dup || (skip && skip(m[0], m[1]))) { if (cur && cur.mids.length >= 3) kept.push(cur); cur = null; continue; }
+      /* Every median sample MUST clear ALL carriageways AND ALL busway lanes (prevents Suryopranoto twin busways from getting buried under grass!) */
+      const cAll = clear(m[0], m[1]);
+      if (!inB(m) || dup || cAll < 0.75 || (skip && skip(m[0], m[1]))) { if (cur && cur.mids.length >= 3) kept.push(cur); cur = null; continue; }
       if (!cur) cur = { busId: run.busId, roadId: run.roadId, mids: [], widths: [] };
-      cur.mids.push(m); cur.widths.push(run.widths[k]);
+      cur.mids.push(m); cur.widths.push(Math.min(run.widths[k], Math.max(0.4, cAll * 2 - 0.12)));
     }
     if (cur && cur.mids.length >= 3) kept.push(cur);
     for (const r of kept) for (const m of r.mids) taken.push(m);

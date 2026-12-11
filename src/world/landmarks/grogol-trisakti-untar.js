@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mkOfficialLogoMat, mountLogoOnFrame, mountLogoFlushOnRing } from './official-logos.js';
@@ -48,7 +49,7 @@ export function initGrogolTrisaktiUntar(ctx) {
   } = gg.mats;
 
   /* ---- Shared Zero-New-Shader PBR Materials (archSolidPBR_shared / archGlassPBR_shared) ---- */
-  const matUsaWhite   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xebe9e2, roughness: 0.50, metalness: 0.04 }), 'gtuUsaWht',   { scale: 0.34, wetK: 0.22 });
+  const matUsaWhite   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd3cfc4, roughness: 0.62, metalness: 0.04 }), 'gtuUsaWht',   { scale: 0.34, wetK: 0.22 });
   const matUsaCream   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe2ddd2, roughness: 0.54, metalness: 0.04 }), 'gtuUsaCrm',   { scale: 0.36, wetK: 0.22 });
   const matUsaNavy    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x16346e, roughness: 0.38, metalness: 0.16 }), 'gtuUsaNvy',   { scale: 0.40, wetK: 0.18 });
   const matUsaSlate   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x6f7b86, roughness: 0.52, metalness: 0.10 }), 'gtuUsaSlt',   { scale: 0.38, wetK: 0.20 });
@@ -56,13 +57,13 @@ export function initGrogolTrisaktiUntar(ctx) {
   const matUsaTeal    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2e8882, roughness: 0.42, metalness: 0.14 }), 'gtuUsaTel',   { scale: 0.40, wetK: 0.20 });
   const matUsaCanG    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1d6c55, roughness: 0.44, metalness: 0.16 }), 'gtuUsaCan',   { scale: 0.42, wetK: 0.20 });
   const matUsaRawCon  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x6c6e70, roughness: 0.68, metalness: 0.04 }), 'gtuRawCon',   { scale: 0.42, wetK: 0.24 });
-  const matUsaGemaRf  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd8dfd8, roughness: 0.46, metalness: 0.18 }), 'gtuGemaRf',   { scale: 0.36, wetK: 0.20 });
+  const matUsaGemaRf  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbfbab0, roughness: 0.66, metalness: 0.06 }), 'gtuGemaRf',   { scale: 0.36, wetK: 0.20 });
   const matUsaSilverR = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2c8ce, roughness: 0.42, metalness: 0.28 }), 'gtuSilvRf',   { scale: 0.36, wetK: 0.20 });
   const matMosqRoof   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b3b34, roughness: 0.52, metalness: 0.16 }), 'gtuMosqRf',   { scale: 0.38, wetK: 0.22 });
   const matDomeEm     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a7c56, roughness: 0.34, metalness: 0.26 }), 'gtuDomeEm',   { scale: 0.36, wetK: 0.20 });
   const matUsaDarkG   = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1a2936, roughness: 0.08, metalness: 0.14, ...w1PO }), 'gtuUsaGls',   { floorH: 3.55, bayW: 2.2, envBoost: 1.55, nightLit: 0.88 });
 
-  const matUntarTrav  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeceae3, roughness: 0.46, metalness: 0.06 }), 'gtuUntTrav',  { scale: 0.34, wetK: 0.20 });
+  const matUntarTrav  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd8d2c5, roughness: 0.58, metalness: 0.06 }), 'gtuUntTrav',  { scale: 0.34, wetK: 0.20 });
   const matUntarBlueG = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x115da6, roughness: 0.05, metalness: 0.18, ...w1PO }), 'gtuUntGls',   { floorH: 3.65, bayW: 2.0, envBoost: 2.05, nightLit: 1.15 });
   const matUntarRoofB = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x265482, roughness: 0.36, metalness: 0.34 }), 'gtuUntRfB',   { scale: 0.36, wetK: 0.20 });
   const matUntarAlu   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbac2ca, roughness: 0.34, metalness: 0.44 }), 'gtuUntAlu',   { scale: 0.34, wetK: 0.18 });
@@ -76,7 +77,7 @@ export function initGrogolTrisaktiUntar(ctx) {
 
   const matCourtBlue  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x265c96, roughness: 0.78, metalness: 0.02 }), 'gtuCrtBlu',   { scale: 0.46, wetK: 0.24 });
   const matCourtRed   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb64a3a, roughness: 0.78, metalness: 0.02 }), 'gtuCrtRed',   { scale: 0.46, wetK: 0.24 });
-  const matRoofDeck   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb8b5ae, roughness: 0.72, metalness: 0.04 }), 'gtuRfDeck',   { scale: 0.40, wetK: 0.24 });
+  const matRoofDeck   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x77756e, roughness: 0.88, metalness: 0.04 }), 'gtuRfDeck',   { scale: 0.40, wetK: 0.24 });
   const matCarBlk     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1f242c, roughness: 0.22, metalness: 0.50 }), 'gtuCarBlk',   { scale: 0.30, wetK: 0.18 });
   const matCarSilv    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2c8d0, roughness: 0.26, metalness: 0.52 }), 'gtuCarSlv',   { scale: 0.30, wetK: 0.18 });
   const matCarRed     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa62628, roughness: 0.26, metalness: 0.42 }), 'gtuCarRed',   { scale: 0.30, wetK: 0.18 });
@@ -203,6 +204,16 @@ export function initGrogolTrisaktiUntar(ctx) {
         }
       }
     }
+    /* Condensers, water tanks and panels spread over the deck, clear of the core */
+    for (let pu = u0 + 4; pu < u1 - 3; pu += 5) for (let pv = v0 + 4; pv < v1 - 3; pv += 5) {
+      const h = Math.abs(Math.round(pu * 7 + pv * 13)) % 7;
+      if (h > 4 || (best && Math.abs(pu - best.pu) < best.w / 2 + 2.4 && Math.abs(pv - best.pv) < best.d / 2 + 2.4)) continue;
+      if (![[-2.6, -2.6], [2.6, -2.6], [2.6, 2.6], [-2.6, 2.6]].every(([a, b]) => inRing(...fr.P(pu + a, pv + b), ring))) continue;
+      const [x, z] = fr.P(pu, pv);
+      if (h === 0) { LMK.put(spbuBlu, cyl(x, z, yBase, 1.9, 0.8, 0.8, 12), fid); LMK.put(matDarkCharc, box(fr, pu, pv, yBase, 1.9, 0.2, 1.9), fid); }
+      else if (h === 1) for (const d of [-1, 1]) LMK.put(matSolar, box(fr, pu, pv + d, yBase + 0.4, 3.2, 0.1, 1.5), fid);
+      else { LMK.put(matUsaSilverR, box(fr, pu, pv, yBase, 1.7, 1.1, 1.2), fid); LMK.put(matDarkCharc, cyl(x, z, yBase + 1.1, 0.1, 0.45, 0.45, 10), fid); }
+    }
     if (best) {
       LMK.put(matWall, box(fr, best.pu, best.pv, yBase, best.w, hCore, best.d), fid);
       LMK.put(matCap,  box(fr, best.pu, best.pv, yBase + hCore, best.w + 0.45, 0.28, best.d + 0.45), fid);
@@ -264,31 +275,7 @@ export function initGrogolTrisaktiUntar(ctx) {
   };
 
   /* Detailed Parked Jakarta Vehicle Helper (sedan / MPV / SUV with tinted cabin glass, wheels, bumpers & lamps!) */
-  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.34, kind = 'sedan') => {
-    const fc = frame(wx, wz, yaw);
-    const isSuv = kind === 'suv', isMpv = kind === 'mpv';
-    const len = isSuv ? 4.55 : (isMpv ? 4.45 : 4.35);
-    const bodyH = isSuv ? 0.68 : (isMpv ? 0.64 : 0.56);
-    const cabL = isSuv ? 2.85 : (isMpv ? 2.75 : 2.25);
-    const cabH = isSuv ? 0.60 : (isMpv ? 0.58 : 0.48);
-    const cabOff = isSuv ? -0.32 : (isMpv ? -0.25 : -0.18);
-    /* Tires & lower dark chassis skirt grounded cleanly at yBase */
-    const darkParts = [box(fc, 0, 0, yBase + 0.16, len - 0.12, 0.14, 1.72)];
-    const hubParts = [];
-    for (const du of [-len * 0.31, len * 0.31]) for (const dv of [-0.84, 0.84]) {
-      darkParts.push(box(fc, du, dv, yBase + 0.01, 0.62, 0.46, 0.24));
-      hubParts.push(box(fc, du, dv + Math.sign(dv) * 0.06, yBase + 0.13, 0.32, 0.22, 0.14));
-    }
-    mergePutLmk(matDarkCharc, darkParts, -1);
-    mergePutLmk(matCarSilv, hubParts, -1);
-    /* Main sculpted body + roof panel */
-    LMK.put(bodyMat, box(fc, 0, 0, yBase + 0.28, len, bodyH, 1.84), -1);
-    LMK.put(matUsaDarkG, box(fc, cabOff, 0, yBase + 0.28 + bodyH, cabL, cabH, 1.58), -1);
-    LMK.put(bodyMat, box(fc, cabOff, 0, yBase + 0.28 + bodyH + cabH, cabL - 0.26, 0.09, 1.50), -1);
-    /* Headlights & taillights */
-    LMK.put(lbGlow,  box(fc,  len * 0.5 + 0.01, 0, yBase + 0.52, 0.05, 0.14, 1.44), -1);
-    LMK.put(spbuRed, box(fc, -len * 0.5 - 0.01, 0, yBase + 0.54, 0.05, 0.14, 1.44), -1);
-  };
+  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.34, kind = 'sedan') => { parkVehicle(ctx, wx, wz, -yaw, yBase); };
 
   /* Realistic Multi-Colored Indonesian Campus Motorcycle Row (scooter fairing, tires, saddle, handlebars & cowl — ZERO black brick caterpillars!) */
   const putMotoRow = (fr, u0, u1, vPos, yBase, step = 1.05, faceDir = 1) => {
@@ -669,6 +656,7 @@ export function initGrogolTrisaktiUntar(ctx) {
 
     LMK.put(matRoofDeck, ext([safeInset(ring, 0.85)], H - 0.5, H + 0.15), fid);
     LMK.put(matUsaWhite, hollowParapet(safeInset(ring, 0.06), H - 0.5, H + 1.25, 0.04, 0.88), fid);
+    putSafeRoofCore(ring, cx, cz, H + 0.15, 9.0, 2.8, 9.0, matUsaCream, matUsaSlate, fid);
     /* Signature Rooftop Steel Truss Awning / Pergola along East Wing (12_trisakti_campus.jpg right!) */
     const fPerg = frame(cx + 12.0, cz, 0.02);
     LMK.put(matUsaSilverR, box(fPerg, 0, 0, H + 2.8, 12.5, 0.22, 34.0), fid);
@@ -773,8 +761,8 @@ export function initGrogolTrisaktiUntar(ctx) {
     ['w518483251', 10.4, 3.4, matUsaSilverR, matUsaBlue],  // Gedung N
     ['w518483252', 10.4, 3.4, matUsaSilverR, matUsaBlue],  // Gedung O
     ['w518483253', 10.4, 3.4, matUsaSilverR, matUsaBlue],  // Gedung P
-    ['w518483257',  9.6, 3.2, matTerra,      matUsaWhite], // Gedung A2
-    ['w518483258',  9.6, 3.2, matTerra,      matUsaWhite], // Gedung A1
+    ['w518483257',  9.6, 3.2, matUsaGemaRf,  matUsaWhite], // Gedung A2
+    ['w518483258',  9.6, 3.2, matUsaGemaRf,  matUsaWhite], // Gedung A1
     ['w519523107', 10.8, 3.2, matUsaSilverR, matUsaNavy],  // Gedung R
   ]) {
     addDet(id, ({ r, fid, ring, cx, cz }) => {
@@ -844,14 +832,19 @@ export function initGrogolTrisaktiUntar(ctx) {
         const hSeg = 8.2 * Math.sqrt(Math.max(0.08, 1 - frac * frac * 0.88));
         LMK.put(matUsaWhite, box(fGateA, su * (13.4 + k * 1.22), 0, 3.7, 1.32, hSeg, 1.85 - k * 0.04), -1);
       }
-      /* Flanking boundary walls + Merah-Putih pleated bunting (10_trisakti_kompas.png!) */
-      LMK.put(matAndesite,   box(fGateA, su * 23.2, 0.0, -0.15, 7.2, 2.75, 0.65), -1);
-      LMK.put(spbuRed,       box(fGateA, su * 23.2, -0.45, 1.75, 6.8, 0.68, 0.14), -1);
-      LMK.put(matWhiteClean, box(fGateA, su * 23.2, -0.45, 1.07, 6.8, 0.68, 0.14), -1);
     }
-    /* Diagonal green iron sliding gates + Classic dark-stone Pos Satpam right (West side facing South!) */
-    LMK.put(matUsaCanG,  box(fGateA, -5.2, 0, 0.15, 9.6, 2.55, 0.24), -1);
-    LMK.put(matUsaCanG,  box(fGateA,  5.2, 0, 0.15, 9.6, 2.55, 0.24), -1);
+    /* Two-lane driveway under the gapura: sliding bar gates parked open behind the wings, boom barriers and a kerbed island */
+    LMK.put(matDarkCharc, box(fGateA, 1.6, 1.2, -0.1, 14.4, 0.37, 27), -1);
+    LMK.put(matAndesite, box(fGateA, 1.6, 0.5, 0, 1.2, 0.44, 9), -1);
+    for (const v of [-11, -8, -5, 6, 9, 12]) LMK.put(matUsaWhite, box(fGateA, 1.6, v, 0.27, 0.15, 0.02, 1.8), -1);
+    for (const su of [-1, 1]) {
+      for (let u = 0; u < 6; u += 0.3) LMK.put(matDarkCharc, box(fGateA, su * 12.9 + su * u, 1.7, 0.2, 0.06, 2.1, 0.06), -1);
+      for (const y of [0.25, 1.2, 2.2]) LMK.put(matDarkCharc, box(fGateA, su * 15.85, 1.7, y, 6, 0.09, 0.08), -1);
+      LMK.put(spbuYel, box(fGateA, 1.6 + su * 0.2, -2.5, 0.4, 0.36, 0.95, 0.36), -1);
+      LMK.put(spbuRed, box(fGateA, 1.6 + su * 3.4, -2.5, 1.2, 6, 0.1, 0.1), -1);
+    }
+    for (const v of [-3.8, 0.5, 4.8]) LMK.put(spbuYel, cyl(...fGateA.P(1.6, v), 0.44, 0.75, 0.1, 0.1, 8), -1);
+    /* Dark-stone guard post, west side */
     LMK.put(matAndesite, box(fGateA, -11.4, 0.9, -0.15, 4.4, 3.75, 3.9), -1);
     LMK.put(matUsaDarkG, box(fGateA, -11.4, -0.95, 1.1, 3.0, 1.75, 0.28), -1);
     LMK.put(matUsaWhite, box(fGateA, -11.4, 0.9, 3.60, 5.1, 0.55, 4.6), -1);
@@ -866,8 +859,6 @@ export function initGrogolTrisaktiUntar(ctx) {
     put3DText(LMK, matDarkCharc, 'PAHLAWAN',  grx, 7.85, grz, nxG, nzG, 0.44, 0.14, -1, 0.08, 0.06);
     put3DText(LMK, matDarkCharc, 'REFORMASI', grx, 7.10, grz, nxG, nzG, 0.44, 0.14, -1, 0.08, 0.06);
 
-    /* Iconic Green-Teal Covered Student Walkway extending smoothly from Gerbang Utama into Campus Plaza */
-    putCoveredWalkway([-4168.5, -1827.5], [-4166.0, -1789.0], 4.2, 3.15, matUsaCanG, matAndesite);
     /* Inter-building covered walkways stitching P <-> O <-> N & C <-> A1 <-> A2 <-> F */
     putCoveredWalkway([-4180.0, -1734.0], [-4180.0, -1705.0], 3.4, 3.10, matUsaCanG, matUsaWhite);
     putCoveredWalkway([-4048.0, -1783.0], [-4048.0, -1737.0], 3.4, 3.10, matUsaCanG, matUsaWhite);
@@ -1035,19 +1026,19 @@ export function initGrogolTrisaktiUntar(ctx) {
     }
 
     /* New Gate S. Parman (-4292, -1738) + Sculpted Curved White Crescent Pedestrian Shelter (-4302, -1670 — VERIFIED satellite!) */
-    const fGateSP = frame(-4292.0, -1738.0, Math.PI * 0.5);
+    const fGateSP = frame(-4308.5, -1671.8, Math.PI * 0.5);
     LMK.put(matAndesite, box(fGateSP, -8.8, 0, -0.15, 2.4, 5.5, 2.8), -1);
     LMK.put(matAndesite, box(fGateSP,  8.8, 0, -0.15, 2.4, 5.5, 2.8), -1);
     LMK.put(matUsaNavy,  box(fGateSP, 0, 0, 5.2, 20.4, 2.4, 3.4), -1);
     LMK.put(matUsaWhite, box(fGateSP, 0, 0, 7.6, 21.2, 0.58, 3.9), -1);
     LMK.put(matSolar,    box(fGateSP, 0, 0, 8.18, 16.5, 0.22, 2.6), -1);
-    LMK.put(matUsaDarkG, box(fGateSP, 5.4, 0, 0.05, 3.4, 3.4, 2.6), -1);
+    LMK.put(matUsaDarkG, box(fGateSP, 6.1, 0, 0.05, 2.8, 3.4, 2.6), -1);
     const [spTx, spTz] = fGateSP.P(-1.2, 1.74);
     put3DText(LMK, mat3DWhite, 'UNIVERSITAS TRISAKTI', spTx, 5.88, spTz, fGateSP.v[0], fGateSP.v[1], 0.92, 0.20, -1, 0.12, 0.08);
     mountLogoOnFrame(ctx, fGateSP, 7.8, 1.76, 6.4, 2.1, 1.9, 0, logoTrisulaWhite, { fid: -1, label: 'Trisakti_GateSP' });
 
     /* SW Curved White Pedestrian Canopy & Bus-Stop Plaza Shelter at S. Parman x Boundary Boulevard (-4302, -1670) */
-    const fSW = frame(-4302.0, -1670.0, Math.PI * 0.5 - 0.08);
+    const fSW = frame(-4310.5, -1694.0, Math.PI * 0.5 - 0.08);
     const swCan = [];
     for (let i = 0; i < 8; i++) {
       const t = (i / 7) - 0.5;
@@ -1286,6 +1277,7 @@ export function initGrogolTrisaktiUntar(ctx) {
     mergePutLmk(matUntarTrav, colP, fid);
     LMK.put(matRoofDeck,  ext([safeInset(ring, 0.85)], H - 0.5, H + 0.15), fid);
     LMK.put(matUntarTrav, hollowParapet(safeInset(ring, 0.04), H - 0.5, H + 1.45, 0.04, 0.95), fid);
+    putSafeRoofCore(ring, cx, cz, H + 0.15, 12.0, 2.8, 9.0, matUntarTrav, matUntarRoofB, fid);
 
     /* True Extruded Classical Triangular Pediment facing Jl. Taman S. Parman (replaces old ziggurat stacks!) */
     const eS = pickFacingEdge(ring, cx, cz, 0, 1, 24);
@@ -1338,18 +1330,18 @@ export function initGrogolTrisaktiUntar(ctx) {
     putAnchoredSkybridge([-3966.5, -1636.0], [-3957.5, -1636.0], 14.5, 4.2, 3.5, matUntarTrav, matUntarBlueG, matUntarAlu, uFid); // K <-> R
 
     /* UNTAR Main Entrance Gate on Jl. Letjen S. Parman (-4295, -1618) */
-    const fUGateW = frame(-4295.0, -1618.0, Math.PI * 0.5);
+    const fUGateW = frame(-4303.5, -1591.0, Math.PI * 0.5);
     LMK.put(matAndesite,  box(fUGateW, -8.5, 0, -0.15, 2.2, 5.2, 2.4), -1);
     LMK.put(matAndesite,  box(fUGateW,  8.5, 0, -0.15, 2.2, 5.2, 2.4), -1);
     LMK.put(matUntarTrav, box(fUGateW, 0, 0, 5.0, 19.6, 2.2, 3.0), -1);
     LMK.put(matUntarRoofB, box(fUGateW, 0, 0, 7.2, 20.0, 0.45, 3.2), -1);
-    LMK.put(matUntarBlueG, box(fUGateW, -5.2, 0, 0.05, 3.0, 3.0, 2.2), -1);
+    LMK.put(matUntarBlueG, box(fUGateW, 0, 0, 0.05, 2.4, 3.0, 2.2), -1);
     const [ugx, ugz] = fUGateW.P(-1.0, 1.54);
     put3DText(LMK, mat3DNavy, 'UNIVERSITAS TARUMANAGARA', ugx, 5.75, ugz, fUGateW.v[0], fUGateW.v[1], 0.72, 0.16, -1, 0.10, 0.06);
     mountLogoOnFrame(ctx, fUGateW, 7.8, 1.56, 6.1, 1.9, 1.8, 0, logoUntarRed, { fid: -1, label: 'UNTAR_GateW' });
 
     /* UNTAR South Gate on Jl. Taman S. Parman (-4122, -1561) */
-    const fUGateS = frame(-4122.0, -1561.0, -0.025);
+    const fUGateS = frame(-4112.5, -1561.5, -0.025);
     LMK.put(matAndesite,  box(fUGateS, -7.2, 0, -0.15, 1.8, 4.6, 2.0), -1);
     LMK.put(matAndesite,  box(fUGateS,  7.2, 0, -0.15, 1.8, 4.6, 2.0), -1);
     LMK.put(matUntarTrav, box(fUGateS, 0, 0, 4.4, 16.4, 1.85, 2.6), -1);
@@ -1743,19 +1735,6 @@ export function initGrogolTrisaktiUntar(ctx) {
 
     /* 3) SHARED BOULEVARD PERBATASAN TRISAKTI <-> UNTAR (z = -1648, x = -4295..-3955 — Interconnects BOTH campuses to S. Parman & East Loop!) */
     const fBlvd = frame(-4125.0, -1648.0, -0.025);
-    LMK.put(matPedGranite,   box(fBlvd, 0, 0, 0.04, 336.0, 0.11, 20.0), -1);
-    LMK.put(matDriveAsphalt, box(fBlvd, 0, 0, 0.09, 332.0, 0.07, 10.6), -1);
-    /* Crisp dashed center lane markings + 3 pedestrian zebra crossings stitching Trisakti straight into UNTAR! */
-    for (let u = -152; u <= 152; u += 12) {
-      LMK.put(matWhiteClean, box(fBlvd, u, 0, 0.168, 4.2, 0.018, 0.16), -1);
-    }
-    for (const uCross of [-112.0, -34.0, 56.0]) {
-      for (let s = -2; s <= 2; s++) {
-        LMK.put(matWhiteClean, box(fBlvd, uCross + s * 0.92, 0, 0.170, 0.44, 0.018, 8.8), -1);
-      }
-    }
-    gg.emitCurbAndDrains(fBlvd, -158.0, 158.0, -5.5, 0.10, { style: 'bw', cuts: [[-118, -106], [-40, -28], [50, 62]], drainOut: 0.35, fid: -1 });
-    gg.emitCurbAndDrains(fBlvd, -158.0, 158.0,  5.5, 0.10, { style: 'bw', cuts: [[-118, -106], [-40, -28], [50, 62]], drainOut: -0.35, fid: -1 });
     for (let u = -144; u <= 144; u += 28) {
       const [lx, lz] = fBlvd.P(u, -7.8);
       putLampPost(lx, lz, 0.14, 5.6, false);

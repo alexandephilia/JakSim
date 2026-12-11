@@ -77,6 +77,14 @@ test('Jl. Majapahit keeps one central median of rain trees running from the isla
   for (let i = 1; i < zs.length; i++) assert.ok(zs[i] - zs[i - 1] < 16, `tree gap ${zs[i - 1]}..${zs[i]}`);
   for (const [x, z] of med.trees) assert.ok(fullIdx.minGroundEdgeClearance(x, z) >= 1.1, `median tree on a carriageway at ${x},${z}`);
   for (const [x, z] of med.hedge) assert.ok(fullIdx.minGroundEdgeClearance(x, z) >= 0.55, `hedge on a carriageway at ${x},${z}`);
+  // Every raised green median strip vertex must clear ALL carriageways AND ALL red busways (zero grass overlapping Suryopranoto busways!).
+  for (const run of med.runs) {
+    for (let k = 0; k < run.mids.length; k++) {
+      const [x, z] = run.mids[k], hw = run.widths[k] * 0.5;
+      const clr = fullIdx.minGroundEdgeClearance(x, z);
+      assert.ok(clr >= 0.75 && hw <= clr + 0.05, `median strip ${run.busId}>${run.roadId} overlaps carriageway/busway at (${x.toFixed(1)},${z.toFixed(1)}): clr=${clr.toFixed(2)}, hw=${hw.toFixed(2)}`);
+    }
+  }
 });
 
 test('Jl. Medan Merdeka Barat north teardrop nose is planted with road-clear Monas-stock trees and shrubs', () => {

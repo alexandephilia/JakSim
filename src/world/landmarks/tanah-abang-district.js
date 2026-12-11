@@ -873,7 +873,6 @@ export function initTanahAbangDistrict(ctx, shared) {
   buildNeighborhoodMosque('w491571542', 'Masjid Hasbiyallah', { domeMat: matDistEmer, hasLimasan: true });
   buildCivicOrSchool('w491571528', { wallMat: matDistIvory, accentMat: matDistBcaBlu, label: 'SDN KAMPUNG BALI 01', sub: 'DINAS PENDIDIKAN DKI JAKARTA', hasFlag: true, minH: 9.0 });
   /* Shot C Fachrudin West & Tanah Rendah commercial blocks (replacing bare sheds & low-detail boxes!) */
-  buildWholesaleCommercial('w497105258', { wallMat: matWhiteClean, accentMat: matDistBcaBlu, awnMat: matDistBcaBlu, roofMat: matDistSlate });
   buildWholesaleCommercial('w501956157', { wallMat: matDistSand,   accentMat: matRusunCoral, awnMat: matRusunCoral, roofMat: tileM });
   buildWholesaleCommercial('w497048832', { wallMat: matTaCream,    accentMat: matDistTeal,   awnMat: matDistEmer,   roofMat: tileM });
   buildCivicOrSchool('w497048871', { wallMat: matDistIvory, accentMat: matDistEmer, minH: 7.4 });

@@ -62,9 +62,9 @@ export function createTransJakartaNpcController(ctx, deps) {
       ax = sx / dk.ring.length; az = sz / dk.ring.length;
     }
     if (!Number.isFinite(ax) || !Number.isFinite(az)) continue;
-    const swSeg = findNearestWalkSeg ? findNearestWalkSeg(ax, az, null, 72) : null;
+    const swSeg = findNearestWalkSeg ? findNearestWalkSeg(...(dk.access || [ax, az]), null, 72) : null;
     if (swSeg && projectOnSeg) {
-      const pr = projectOnSeg(swSeg, ax, az);
+      const pr = projectOnSeg(swSeg, ...(dk.access || [ax, az]));
       rampByDeck.set(di, {
         deckId: di,
         deckX: ax, deckY: ay, deckZ: az,

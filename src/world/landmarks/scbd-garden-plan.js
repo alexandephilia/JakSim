@@ -1,0 +1,61 @@
+import { clearance, inPoly } from './grogol-campus-plan.js';
+
+/* SCBD and Senopati planting and signs.
+   VERIFIED (Chope, Exquisite Taste, magicpin, HaiBunda 2026): Subform and Emilia Bar Italiano trade from SOL Collective Space, Lot 17A;
+   SCBD Park Lot 6 holds Yongdaeri, Chan Chan, Batik Kuring, HOC and Beer Garden+, Lot 7 Titik Temu and Cartel, Lot 8 Bakeaholic and Orvia.
+   INFERRED: which pavilion holds which tenant, the SOL building footprint, every bed, tree and monument position. */
+export const ZONE = { x: [-2540, -1470], z: [4390, 5490] };
+export const SOL_ID = 'w498714763';
+export const PAVILIONS = [
+  ['w228375703', 'YONGDAERI'], ['w228375704', 'CHAN CHAN'], ['w498977780', 'BATIK KURING'], ['w498977779', 'HOC'], ['w528667395', 'BEER GARDEN'],
+  ['w557560305', 'CARTEL'], ['w557560306', 'TITIK TEMU'], ['w498977778', 'BAKEAHOLIC'], ['w557560303', 'ORVIA'],
+];
+export const MONUMENTS = [
+  ['w227442906', 'equity-tower'], ['w498714774', 'prosperity-tower'], ['w513330872', 'revenue-tower'], ['w513330873', 'treasury-tower'], ['w498714773', 'pcp'], ['w513330871', 'langham'],
+  ['w513330876', 'office8'], ['w513330875', 'residence8'], ['w513330880', 'district8'], ['w492281468', 'h-club'], ['w1560949446', 'black-owl'], ['w228320888', 'capital-residence'], ['w513514530', 'sequis'],
+  ['w513514528', 'alila'], ['w125583159', 'pacific-place'], ['w228375370', 'idx'], ['w498717449', 'elysee'], ['w122152224', 'artha-graha'], ['w228375706', 'bengkel-space'], ['w113880139', 'mandiri'], ['w122159999', 'the-energy'],
+];
+/* Plazas, courts, gardens and lots that already have their own furniture */
+export const KEEP = [[-2034, -1888, 4672, 4748], [-1986, -1950, 4750, 4906], [-2166, -2002, 4958, 5106], [-2334, -2236, 4964, 5140], [-2004, -1896, 4396, 4432], [-2162, -2058, 4652, 4678], [-1852, -1748, 4652, 4678],
+  [-2350, -2318, 4738, 4770], [-2330, -2276, 4846, 4898], [-1990, -1946, 5086, 5136], [-1705, -1620, 4580, 4712], [-1856, -1752, 4640, 4650], [-2506, -2414, 4800, 4872], [-1785, -1735, 4700, 4790]];
+const hash = (a, b) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
+const kept = (x, z, m = 0) => KEEP.some(r => x > r[0] - m && x < r[1] + m && z > r[2] - m && z < r[3] + m);
+
+export function planGarden(roads, blds, lots = [], byId = () => null) {
+  const K = clearance(roads, blds, ZONE), beds = [], trees = [], parterres = [], monuments = [], cells = new Map();
+  const spaced = (x, z, d) => { const i = Math.floor(x / 10), j = Math.floor(z / 10); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const t of cells.get(`${i + a},${j + b}`) || []) if (Math.hypot(t[0] - x, t[1] - z) < d) return false; return true; };
+  const mark = (x, z) => { const k = `${Math.floor(x / 10)},${Math.floor(z / 10)}`; (cells.get(k) || cells.set(k, []).get(k)).push([x, z]); };
+  const free = (x, z) => x > ZONE.x[0] && x < ZONE.x[1] && z > ZONE.z[0] && z < ZONE.z[1] && !kept(x, z, 1) && !lots.some(W => inPoly(W, x, z));
+  for (const [id, logo] of MONUMENTS) {
+    const W = byId(id); if (!W) continue;
+    let best = null;
+    for (let i = 0; i < W.length; i++) {
+      const [a, b] = [W[i], W[(i + 1) % W.length]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 6) continue;
+      for (const s of [-1, 1]) for (let e = 4; e < 16; e += 1) for (const t of [0.25, 0.5, 0.75]) {
+        const n = [-(b[1] - a[1]) / L * s, (b[0] - a[0]) / L * s], x = a[0] + (b[0] - a[0]) * t + n[0] * e, z = a[1] + (b[1] - a[1]) * t + n[1] * e, r = K.road(x, z), q = K.bld(x, z);
+        if (!free(x, z) || r < 3.2 || r > 12 || q < 3.4 || !spaced(x, z, 9) || K.road(x + n[0], z + n[1]) > r - 0.6) continue;
+        const c = e + Math.abs(r - 3.6); if (!best || c < best.c) best = { c, x, z, n };
+      }
+    }
+    if (best) { monuments.push([+best.x.toFixed(2), +best.z.toFixed(2), +best.n[0].toFixed(4), +best.n[1].toFixed(4), logo]); mark(best.x, best.z); }
+  }
+  for (const r of roads) {
+    if (!/primary|secondary|tertiary|residential|unclassified/.test(r.c || '')) continue;
+    for (const s of [-1, 1]) { let left = 7; for (let i = 1; i < r.l.length; i++) {
+      const [a, b] = [r.l[i - 1], r.l[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue;
+      const tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L; let t = left;
+      for (; t < L; t += 15) {
+        const off = s * (r.w / 2 + 5), x = a[0] + tx * t - tz * off, z = a[1] + tz * t + tx * off;
+        if ([-2.2, 0, 2.2].every(q => free(x + tx * q, z + tz * q) && K.road(x + tx * q, z + tz * q) > 3.4 && K.bld(x + tx * q, z + tz * q) > 1.5) && spaced(x, z, 9)) { beds.push([+x.toFixed(2), +z.toFixed(2), Math.atan2(tz, tx), beds.length]); mark(x, z); }
+      }
+      left = t - L;
+    } }
+  }
+  for (let x = ZONE.x[0]; x < ZONE.x[1]; x += 9) for (let z = ZONE.z[0]; z < ZONE.z[1]; z += 9) {
+    const h = hash(x, z), px = x + (h - 0.5) * 5, pz = z + (hash(z, x) - 0.5) * 5, rd = K.road(px, pz), bd = K.bld(px, pz);
+    if (!free(px, pz) || !spaced(px, pz, 6.5)) continue;
+    if (rd > 5.5 && bd > 5 && h < 0.13) { parterres.push([+px.toFixed(2), +pz.toFixed(2), h * 20, parterres.length]); mark(px, pz); }
+    else if (rd > 3 && bd > 3.6 && h < 0.5) { trees.push([+px.toFixed(2), +pz.toFixed(2), h < 0.2 ? 'ketapang_tier' : h < 0.28 ? 'palem' : h < 0.35 ? 'tabebuya' : h < 0.4 ? 'tabebuya_yel' : bd > 8 ? 'angsana' : 'mahoni', +(0.7 + h * 0.4).toFixed(2)]); mark(px, pz); }
+  }
+  return { beds, trees, parterres, monuments };
+}

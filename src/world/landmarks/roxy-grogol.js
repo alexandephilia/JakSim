@@ -46,8 +46,6 @@ export function initRoxyGrogol(ctx) {
   const matUntarTrav    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.48, metalness: 0.06 }), 'untarTrav',    { scale: 0.36, wetK: 0.20 });
   const matBrtCharc     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.38, metalness: 0.28 }), 'brtCharc',     { scale: 0.42, wetK: 0.18 });
   const matBrtSage      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd4d6c4, roughness: 0.46, metalness: 0.10 }), 'brtSage',      { scale: 0.38, wetK: 0.20 });
-  const matBniTeal      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x006570, roughness: 0.36, metalness: 0.20 }), 'bniTeal',      { scale: 0.40, wetK: 0.18 });
-  const matBniOrange    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf15a22, roughness: 0.42, metalness: 0.10 }), 'bniOrange',    { scale: 0.42, wetK: 0.20 });
   const matGtRedRim     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa62626, roughness: 0.44, metalness: 0.08 }), 'gtRedRim',     { scale: 0.42, wetK: 0.20 });
   const matSdaBlue      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1c6fa8, roughness: 0.40, metalness: 0.26 }), 'sdaBlue',      { scale: 0.40, wetK: 0.20 });
   const matPlazaStone   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc8c3b8, roughness: 0.72, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 2 }), 'roxyPlazaSt', { scale: 0.46, wetK: 0.24 });
@@ -1136,71 +1134,6 @@ export function initRoxyGrogol(ctx) {
      8. NOTABLE SURROUNDING NW LANDMARKS (Non-Generic, Photo-Accurate Detailing)
      ============================================================================ */
 
-  /* A. Bank BNI 46 KC Kyai Tapa (w156926456, 24 m) — fasad kaca toska + pita korporat BNI + Galeri ATM & Pos Satpam! */
-  addDet('w156926456', ({ r, fid, ring, scaleR, cx, cz }) => {
-    const H = r.h || 24;
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.012)], 0, 4.4), fid);
-    LMK.put(matPullmanTeal, ext([scaleR(ring, 0.996)], 4.4, H - 1.6), fid);
-    for (let y = 8.0; y < H - 2.0; y += 3.8) LMK.put(matWhiteClean, ext([scaleR(ring, 1.016)], y, y + 0.52), fid);
-    LMK.put(matBniTeal,   hollowParapet(ring, H - 1.8, H + 0.85, 0.24, 1.25), fid);
-    LMK.put(matBniOrange, hollowParapet(ring, H + 0.85, H + 1.48, 0.28, 0.85), fid);
-    LMK.put(matDarkCharc, ext([safeInset(ring, 1.1)], H - 1.6, H - 0.25), fid);
-    LMK.put(matAndesite,  ext([scaleR(ring, 0.46)], H - 0.25, H + 2.4), fid);
-    const matBniSign = makeLabelSign('bniKyaiTapaSign', 'BNI  46', 'KC KYAI TAPA · GROGOL', '#005e6a', '#ffffff', '#f15a22', 768, 224);
-    const allE = edges(ring, 10);
-    const northE = allE.find(e => e.n[1] < -0.55) || longestEdges(ring, 14)[0];
-    if (northE) {
-      LMK.put(matBniTeal, box(northE.fr, northE.l * 0.5, -2.8, 4.2, 14.0, 0.72, 4.8), fid);
-      placeSignOnEdge(northE, cx, cz, H - 0.1, 16.0, 3.4, matBniSign, 1.45);
-    }
-    /* Forecourt BNI 46 menghadap Utara ke Jl. Kyai Tapa: bilik Galeri ATM 24 Jam, Pos Satpam & Pylon BNI! */
-    const fBniF = frame(cx, cz - 28.5, -0.068);
-    LMK.put(matPlazaStone, box(fBniF, 0, 0, 0.04, 34.0, 0.10, 12.0), -1);
-    /* Bilik ATM 24 Jam BNI sudut timur-laut */
-    LMK.put(matWhiteClean, box(fBniF,  12.0, -3.2, 0.14, 3.4, 2.75, 2.4), -1);
-    LMK.put(w1SkyGlass,    box(fBniF,  12.0, -4.42, 0.45, 2.6, 2.0, 0.14), -1);
-    LMK.put(matBniTeal,    box(fBniF,  12.0, -3.3, 2.89, 3.6, 0.42, 2.7), -1);
-    LMK.put(matBniOrange,  box(fBniF,  12.0, -3.3, 3.31, 3.65, 0.22, 2.75), -1);
-    /* Pos Satpam + palang parkir barat-laut */
-    LMK.put(matWhiteClean, box(fBniF, -12.5, -3.5, 0.14, 1.8, 2.35, 1.6), -1);
-    LMK.put(matDarkCharc,  box(fBniF, -12.5, -3.5, 1.35, 1.86, 0.85, 1.66), -1);
-    LMK.put(matBniTeal,    box(fBniF, -12.5, -3.5, 2.48, 2.3, 0.20, 2.1), -1);
-    LMK.put(spbuYel,       box(fBniF, -9.2, -3.5, 0.95, 4.4, 0.10, 0.10), -1);
-    /* Pylon Totem BNI 46 tepi jalan */
-    LMK.put(matBniTeal,    box(fBniF,  15.5, -5.0, 0.14, 1.5, 5.6, 0.48), -1);
-    LMK.put(matBniOrange,  box(fBniF,  15.5, -5.0, 5.74, 1.56, 0.72, 0.52), -1);
-  });
-
-  /* B. Apartemen Gloria / Menara Gloria (w156926483, 56 m) — menara residensial 16 lantai + podium Domino's Pizza (Overpass n6210486386)! */
-  addDet('w156926483', ({ r, fid, ring, scaleR, cx, cz }) => {
-    const H = r.h || 56;
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.015)], 0, 4.2), fid);
-    LMK.put(matRoxySand,   ext([safeInset(scaleR(ring, 1.000), 0.50)], 4.2, H), fid);
-    for (let y = 7.4; y < H - 1.5; y += 3.35) {
-      LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.000)], y, y + 1.75), fid);
-      LMK.put(matWhiteClean, ext([scaleR(ring, 1.028)], y - 0.35, y + 0.22), fid);
-    }
-    LMK.put(matTerra,      ext([scaleR(ring, 1.036)], H - 0.5, H + 1.4), fid);
-    LMK.put(matRoxySand,   ext([scaleR(ring, 0.65)],  H + 1.4, H + 4.4), fid);
-    const matGloriaSign = makeLabelSign('apGloriaSign', 'APARTEMEN GLORIA', null, '#7c2d12', '#fef3c7', '#f59e0b', 768, 160);
-    const esG = edges(ring, 14);
-    const northG = esG.find(e => e.n[1] < -0.55) || longestEdges(ring, 14)[0];
-    if (northG) placeSignOnEdge(northG, cx, cz, H - 1.2, 17.5, 2.9, matGloriaSign, 1.65);
-
-    /* Ground-Floor Domino's Pizza Storefront & Delivery Bay menghadap Utara ke Jl. Kyai Tapa (VERIFIED Overpass n6210486386!) */
-    const fDom = frame(cx - 2.0, cz - 21.8, -0.068);
-    const matDomSign = makeLabelSign('gloriaDominosSign', "Domino's Pizza", 'DELIVERY · CARRYOUT · KYAI TAPA', '#006491', '#ffffff', '#e31837', 768, 192);
-    LMK.put(matRoxyCobalt, box(fDom, -6.0, -0.4, 0.10, 12.6, 4.4, 2.2), fid);
-    LMK.put(w1SkyGlass,    box(fDom, -6.0, -1.55, 0.35, 10.6, 2.75, 0.18), fid);
-    LMK.put(spbuRed,       box(fDom, -6.0, -1.9, 3.25, 12.8, 0.24, 1.85), fid);
-    putArchSign(matDomSign, 9.6, 1.65, fDom, -6.0, -1.68, 3.95, Math.PI);
-    /* Lobby porte-cochere & pos satpam Apartemen Gloria di sisi timur */
-    LMK.put(matAndesite,   box(fDom,  10.5, -2.5, 4.2, 11.5, 0.55, 5.2), fid);
-    for (const sx of [6.0, 15.0]) LMK.put(matWhiteClean, cyl(...fDom.P(sx, -4.6), 0.10, 4.15, 0.34, 0.34, 8), fid);
-    LMK.put(matWhiteClean, box(fDom,  18.2, -5.2, 0.10, 1.7, 2.3, 1.5), -1);
-    LMK.put(matDarkCharc,  box(fDom,  18.2, -5.2, 1.25, 1.76, 0.82, 1.56), -1);
-  });
-
   /* C. Balai Besar PPEJP / IDDC Kemendag RI (w156926466 + w156926462) kini dikelola penuh di sparman-tomang-zone.js */
 
   /* D. Kantor Dukcapil Provinsi DKI Jakarta (w518483317, 24 m) */
@@ -1273,41 +1206,6 @@ export function initRoxyGrogol(ctx) {
     }
   });
 
-  /* G. SMA Negeri 25 Jakarta (w492106148, 14 m) — sekolah negeri 3-4 lantai krem-putih + atap genteng terakota! */
-  addDet('w492106148', ({ r, fid, ring, scaleR, cx, cz }) => {
-    const H = r.h || 14;
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], 0, 0.9), fid);
-    LMK.put(matRoxySand,   ext([safeInset(scaleR(ring, 1.002), 0.50)], 0.9, H), fid);
-    for (let y = 3.2; y < H - 1.2; y += 3.5) {
-      LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.002)], y, y + 1.65), fid);
-      LMK.put(matWhiteClean, ext([scaleR(ring, 1.022)], y - 0.35, y + 0.18), fid);
-    }
-    LMK.put(matTerra,      ext([scaleR(ring, 1.045)], H, H + 1.2), fid);
-    LMK.put(matTerra,      ext([scaleR(ring, 0.82)],  H + 1.2, H + 3.0), fid);
-    LMK.put(matTerra,      ext([scaleR(ring, 0.52)],  H + 3.0, H + 4.4), fid);
-    const matSma25Sign = makeLabelSign('sman25Sign', 'SMA NEGERI 25 JAKARTA', 'JL. A.M. SANGAJI · PETOJO UTARA', '#1e3a8a', '#ffffff', '#f59e0b');
-    const es = longestEdges(ring, 14);
-    if (es[0]) placeSignOnEdge(es[0], cx, cz, H - 0.6, 18.0, 2.8, matSma25Sign, 1.25);
-  });
-
-  /* H. Gereja HKBP Petojo / Grogol (w518483332, 12 m) — atap pelana terakota + menara lonceng salib emas! */
-  addDet('w518483332', ({ r, fid, ring, scaleR, cx, cz }) => {
-    const H = r.h || 12;
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.01)], 0, 1.0), fid);
-    LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 1.002), 0.50)], 1.0, H), fid);
-    LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.002)], 3.2, H - 2.0), fid);
-    LMK.put(matTerra,      ext([scaleR(ring, 1.045)], H, H + 1.4), fid);
-    LMK.put(matTerra,      ext([scaleR(ring, 0.72)],  H + 1.4, H + 3.8), fid);
-    LMK.put(matTerra,      ext([scaleR(ring, 0.36)],  H + 3.8, H + 5.8), fid);
-    /* Menara salib putih di sisi depan utara */
-    const tx = cx, tz = cz - 14.0;
-    LMK.put(matWhiteClean, cyl(tx, tz, 0, 18.5, 2.2, 1.8, 4), fid);
-    LMK.put(matTerra,      cyl(tx, tz, 18.5, 3.2, 2.1, 0.3, 4), fid);
-    const fX = frame(tx, tz, 0);
-    LMK.put(goldM, box(fX, 0, 0, 21.6, 0.38, 3.2, 0.38), fid);
-    LMK.put(goldM, box(fX, 0, 0, 23.4, 1.85, 0.38, 0.38), fid);
-  });
-
   /* ============================================================================
      9. SITE-SPECIFIC COMPLEX: TERMINAL BUS GROGOL (KT-2, VERIFIED grogol_wm_1.jpg)
         & BOULEVARD STREETSCAPE JL. KYAI TAPA (kt_wm_1.jpg & kt_wm_2.jpg)
@@ -1361,26 +1259,9 @@ export function initRoxyGrogol(ctx) {
     pushOccRect(-3903, -1920, 38.0, 12.5);
 
     /* B) BOULEVARD STREETSCAPE JL. KYAI TAPA (kt_wm_1.jpg & kt_wm_2.jpg):
-          - Pagar trotoar baja putih (KT-1..KT-3 sisi luar trotoar)
           - Tiang utilitas beton PLN/Telkom + kotak trafo + kabel udara melengkung (KT-4..KT-5 sisi Utara)
           - Rambu hijau KHUSUS BUSWAY di tepi koridor TransJakarta Koridor 3/8/9! */
     const ktRoadZLocal = x => -1852 - (Math.max(0, Math.min(1, (x + 4395) / 1367)) * 94);
-
-    // 1) Pagar trotoar putih (white steel footpath railings, kt_wm_1.jpg) sepanjang KT-1..KT-3
-    const railSegs = [
-      [-4280, -4220, 1], [-4145, -4035, 1], [-3965, -3865, 1], [-3735, -3610, 1],
-      [-4275, -4035, -1], [-3740, -3540, -1],
-    ];
-    for (const [x0, x1, side] of railSegs) {
-      const xm = (x0 + x1) * 0.5, len = x1 - x0;
-      const zm = ktRoadZLocal(xm) + side * 19.2;
-      const fR = frame(xm, zm, -0.068);
-      LMK.put(matWhiteClean, box(fR, 0, 0, 0.88, len, 0.06, 0.06), -1);
-      LMK.put(matWhiteClean, box(fR, 0, 0, 0.46, len, 0.05, 0.05), -1);
-      for (let u = -len * 0.5; u <= len * 0.5; u += 4.5) {
-        LMK.put(matWhiteClean, cyl(...fR.P(u, 0), 0.14, 0.82, 0.04, 0.04, 5), -1);
-      }
-    }
 
     // 2) Tiang kabel PLN/Telkom & kabel udara (KT-4..KT-5 sisi Utara, kt_wm_2.jpg!)
     const poleXs = [-3460, -3424, -3388, -3348, -3312, -3272, -3236, -3196, -3156, -3116, -3076];
@@ -1458,43 +1339,6 @@ export function initRoxyGrogol(ctx) {
     /* 1 & 2) ASTON KARTIKA GROGOL & KAMPUS A TRISAKTI FORECOURTS:
           Dipindah penuh ke grogol-trisakti-untar.js (ground-grammar terpadu + podium melengkung Idachi Fitness!). */
 
-    /* 3) APARTEMEN GLORIA, BNI 46, PLAZA TOYOTA & HKBP PETOJO (KT-3, -3595..-3448):
-          Planter perimeter keliling, semak lebat, parkir mobil tamu/nasabah, taman gereja & lampu taman! */
-    {
-      // Gloria front/side garden planters & guest parking bays
-      putKtPlanter(-3582, -1868, 9.5, 2.4, -0.068, true);
-      putKtPlanter(-3550, -1868, 9.5, 2.4, -0.068, true);
-      for (let k = 0; k < 4; k++) putKtCar(-3579 + k * 4.8, -1874, 0, carMats[(k + 1) % carMats.length]);
-      for (let z = -1860; z <= -1826; z += 7.5) {
-        putKtBush(-3592, z, 1.55, 1.02, [0.18, 0.50, 0.20]);
-        putKtBush(-3544, z, 1.55, 1.02, [0.16, 0.47, 0.18]);
-      }
-      // BNI 46 side/front landscaped hedges + customer parked cars + twin flagpoles
-      putKtPlanter(-3524, -1878, 8.5, 2.2, -0.068, false);
-      for (let k = 0; k < 4; k++) putKtCar(-3522 + k * 4.5, -1873, Math.PI * 0.5, carMats[(k + 2) % carMats.length]);
-      for (const fx of [-3506, -3503]) {
-        LMK.put(spireM, cyl(fx, -1876, 0.14, 8.2, 0.06, 0.04, 6), -1);
-        LMK.put(fx === -3506 ? matBniOrange : spbuRed, box(frame(fx + 0.7, -1876, 0.2), 0, 0, 7.6, 1.35, 0.45, 0.05), -1);
-      }
-      // Plaza Toyota customer display/service cars in forecourt (-3485, -1868)
-      putKtCar(-3488.5, -1867, Math.PI * 0.5, matWhiteClean);
-      putKtCar(-3484.5, -1867, Math.PI * 0.5, matCoolGrey);
-      putKtCar(-3481.0, -1867, Math.PI * 0.5, spbuRed);
-      putKtLampBollard(-3490, -1872);
-      putKtLampBollard(-3480, -1872);
-      // HKBP Petojo landscaped church front yard, benches & lush bush hedge
-      putKtPlanter(-3464, -1872, 16.0, 2.8, -0.068, true);
-      putBench(-3470, -1868, 0, 0.18);
-      putBench(-3456, -1868, 0, 0.18);
-      putKtProtTree(-3474, -1874, 6, 0.96);
-      putKtProtTree(-3452, -1874, 4, 0.96);
-      // FK Trisakti Kampus B front sidewalk garden strip (-3426..-3356, -1874)
-      putKtPlanter(-3392, -1874, 24.0, 2.8, -0.068, true);
-      for (const [tx, tz, sp] of [[-3422, -1876, 6], [-3398, -1876, 3], [-3374, -1876, 11]]) putKtProtTree(tx, tz, sp, 1.04);
-      putBench(-3404, -1870, 0, 0.18);
-      putBench(-3382, -1870, 0, 0.18);
-    }
-
     /* 4) RS SUMBER WARAS & FK TRISAKTI KAMPUS B (KT-4, -3340..-3220, -1905..-1852):
           Mengubah pelataran parkir krem super-kosong depan RS Sumber Waras menjadi taman rumah sakit rindang,
           pulau planter palem & semak besar, parkir mobil pengunjung + ambulans, kanopi tunggu & pagar! */
@@ -1507,9 +1351,9 @@ export function initRoxyGrogol(ctx) {
         [-3346, -1880, 3], [-3362, -1880, 6],
       ]) putKtProtTree(tx, tz, sp, 1.04);
       // Barisan mobil pengunjung + 1 unit ambulans putih-merah RS Sumber Waras di pelataran depan!
-      for (let k = 0; k < 8; k++) {
+      for (let k = 0; k < 7; k++) {
         const px = -3290 + k * 5.2;
-        const pz = -1872 - k * 0.35;
+        const pz = -1873.4 - k * 0.35;
         putKtCar(px, pz, Math.PI * 0.5, k === 0 ? matWhiteClean : carMats[k % carMats.length]);
         LMK.put(matWhiteClean, box(frame(px + 2.5, pz, 0), 0, 0, 0.14, 0.10, 0.03, 5.0), -1);
       }

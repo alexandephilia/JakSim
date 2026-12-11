@@ -1050,8 +1050,8 @@ export function initDukuhAtasKotaBni(ctx) {
     LMK.put(M.bronze, cyl(ps.x, ps.z, 11.30, 0.92, 0.42, 0.44, 10), fidEnv); // head
     LMK.put(M.bronze, box(psFr, 0, 0, 12.10, 0.95, 0.36, 0.95), fidEnv);   // iconic iket/blangkon cap
     /* Raised right arm in salute */
-    putRod(M.bronze, [...psFr.P(0.75, 0), 10.6], [...psFr.P(1.45, 0.2), 11.1], 0.22, fidEnv, 6);
-    putRod(M.bronze, [...psFr.P(1.45, 0.2), 11.1], [...psFr.P(0.55, 0.25), 11.9], 0.20, fidEnv, 6);
+    putRod(M.bronze, psFr.P3(0.75, 0, 10.6), psFr.P3(1.45, 0.2, 11.1), 0.22, fidEnv, 6);
+    putRod(M.bronze, psFr.P3(1.45, 0.2, 11.1), psFr.P3(0.55, 0.25, 11.9), 0.20, fidEnv, 6);
 
     /* B) WADUK SETIABUDI BARAT (w28192081): Stepped Concrete Turap Promenade, White Balustrade & Pump House! */
     const wadukRec = REC?.a?.find(a => a.id === 'w28192081');

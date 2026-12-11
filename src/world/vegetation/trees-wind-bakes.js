@@ -1,3 +1,4 @@
+import { carRoadsFrom, fitBarrierToKerb } from './barrier-kerb-plan.js';
 import { DPR_GATES, DPR_SW_GROUNDS, DPR_NORTH_ROAD_ID, DPR_WEST_ROAD_ID, dprFenceRuns, inDprPrecinct, isDprMainGateBarrier, inPoly, offsetPolyline } from '../landmarks/dpr-precinct-plan.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -21,6 +22,8 @@ import { resolveJakartaDistrict, isEliteResidentialDistrict } from '../buildings
 import { KARET_NO_TREE_RECTS } from '../landmarks/karet-hotels-plan.js';
 import { DUKUH_ATAS_NO_TREE_RECTS } from '../landmarks/dukuh-atas-kota-bni-plan.js';
 import { KOTA_BNI_NO_TREE_RECTS } from '../landmarks/kota-bni-plan.js';
+import { BANTENG_NO_TREE_RECTS } from '../landmarks/banteng-plan.js';
+import { outline as juandaOutline } from '../landmarks/juanda-plan.js';
 import { HI_NO_TREE_RECTS } from '../landmarks/hotel-indonesia-plan.js';
 import { SENAYAN_CITY_NO_TREE_RECTS, SENAYAN_GOLF_NO_TREE_RECTS } from '../landmarks/senayan-city-zone-plan.js';
 import { SENAYAN_PRECINCT_NO_TREE_RECTS, SENAYAN_PRECINCT_NIGHT_LAMPS } from '../landmarks/senayan-precinct-plan.js';
@@ -638,17 +641,8 @@ const BH_G = 24, BH_ALL = new Map();
   };
   for (const st of (ctx.state.ELEVST || [])) if (st?.rings?.[0]) addFootprintB(st.rings[0], 22);
   {
-    /* Stasiun Juanda elevated concourse + 3 m cantilevered canopy envelope (328,-1769 -> 322.6,-1915, half-width 15.5 m) */
-    const jA = [328.0, -1769.0], jB = [322.6, -1915.0];
-    const jc = [(jA[0] + jB[0]) * 0.5, (jA[1] + jB[1]) * 0.5];
-    const jdx = jB[0] - jA[0], jdz = jB[1] - jA[1], jL = Math.hypot(jdx, jdz) || 1;
-    const jax = [jdx / jL, jdz / jL], jnv = [-jax[1], jax[0]], jHL = jL * 0.5 + 4.0, jHW = 15.5;
-    addFootprintB([
-      [jc[0] - jax[0] * jHL - jnv[0] * jHW, jc[1] - jax[1] * jHL - jnv[1] * jHW],
-      [jc[0] + jax[0] * jHL - jnv[0] * jHW, jc[1] + jax[1] * jHL - jnv[1] * jHW],
-      [jc[0] + jax[0] * jHL + jnv[0] * jHW, jc[1] + jax[1] * jHL + jnv[1] * jHW],
-      [jc[0] - jax[0] * jHL + jnv[0] * jHW, jc[1] - jax[1] * jHL + jnv[1] * jHW],
-    ], 22);
+    /* Stasiun Juanda: platforms, roof eaves and the street railing */
+    addFootprintB(juandaOutline(14.5));
   }
 }
 const ROAD_G = 14, ROAD_H = new Map();
@@ -1338,7 +1332,7 @@ const BLOKM_NO_TREE_RECTS = [
   [-3180, -3162, 6316, 6334], // Taman Kota Peruri retention pond 3 & boardwalk
   [-3052, -2904, 6674, 6806], // Blok M Square & 4-side tiled sidewalks
 ];
-const _noTreeRects = [...(ctx.CUSTOM_NO_TREE_RECTS || []), ...BLOKM_NO_TREE_RECTS, ...KARET_NO_TREE_RECTS, ...DUKUH_ATAS_NO_TREE_RECTS, ...KOTA_BNI_NO_TREE_RECTS, ...HI_NO_TREE_RECTS, ...SENAYAN_CITY_NO_TREE_RECTS, ...SENAYAN_GOLF_NO_TREE_RECTS, ...SENAYAN_PRECINCT_NO_TREE_RECTS, ...GBK_PRECINCT_NO_TREE_RECTS, ...THAMRIN_PRECINCT_NO_TREE_RECTS];
+const _noTreeRects = [...(ctx.CUSTOM_NO_TREE_RECTS || []), ...BLOKM_NO_TREE_RECTS, ...BANTENG_NO_TREE_RECTS, ...KARET_NO_TREE_RECTS, ...DUKUH_ATAS_NO_TREE_RECTS, ...KOTA_BNI_NO_TREE_RECTS, ...HI_NO_TREE_RECTS, ...SENAYAN_CITY_NO_TREE_RECTS, ...SENAYAN_GOLF_NO_TREE_RECTS, ...SENAYAN_PRECINCT_NO_TREE_RECTS, ...GBK_PRECINCT_NO_TREE_RECTS, ...THAMRIN_PRECINCT_NO_TREE_RECTS];
 compactTrees(t => {
   const tx = t[0], tz = t[1];
   const inLBTrack = Math.abs(tx - 744) < 42 && Math.abs(tz + 1542) < 34;
@@ -1670,7 +1664,6 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
     [-670, -1720, 6, 0.98, 1.4], [-656, -1716, 0, 1.04, 1.4], [-640, -1722, 0, 1.02, 1.4],
     /* Sudut SW Nitour Indo (Jl. Suryopranoto) + Palem Raja Harmoni Plaza / Menara BTN + pohon kecil pulau teardrop NW */
     [-774, -1771, 11, 0.56, 1.2],
-    [-768, -1726, 6, 0.84, 1.2], [-780, -1718, 6, 0.86, 1.2], [-792, -1710, 0, 0.88, 1.2],
     [-798, -1814, 2, 1.02, 1.4], [-808, -1802, 2, 1.02, 1.4], [-816, -1792, 2, 0.98, 1.4],
     [-812, -1750, 2, 0.96, 1.2], [-824, -1750, 2, 0.96, 1.2],
   ]) {
@@ -2088,8 +2081,8 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
           (x > -4188 && x < -4168 && z > -1614 && z < -1590);   // UNTAR M <-> P central double-deck skybridge clear span
         if (dropGrogolCampus) { finalDrop++; continue; }
       }
-      if ((x > -1620 && x < -1550 && z > 1878 && z < 1934) || (x > -2642 && x < -2464 && z > 1888 && z < 1982)) {
-        finalDrop++; continue; // PAM Jaya Pejompongan IPA I & East water clarifiers / settling basins (ZERO trees inside water tanks!)
+      if (x > -1626 && x < -1550 && z > 1878 && z < 1934) {
+        finalDrop++; continue; // PAM Jaya logistics yard on Jl. Penjernihan I (trucks & pipe stock)
       }
       if (x > -372 && x < 285 && z > -330 && z < -90) {
         const dropMerdekaCivic =
@@ -3170,7 +3163,8 @@ await tick0();
   for (let i = 0; i < ROADS.length; i++) {
     const rd = ROADS[i];
     if (rd.r.y || !/^(tertiary|residential|living_street|unclassified)$/.test(rd.r.c || '')) continue;
-    const step = rd.r.c === 'living_street' ? 26 : 34, rad = rd.r.c === 'living_street' ? 6.5 : 8.5, alp = rd.r.c === 'living_street' ? 0.55 : 0.70;
+    /* The bake is about 8 m per texel, so a pool needs a wide radius and some headroom to survive the shader's threshold */
+    const step = 26, rad = rd.r.c === 'living_street' ? 15 : 17, alp = rd.r.c === 'living_street' ? 0.95 : 1.15;
     for (let t = 8; t < rd.pl.L - 4; t += step) { const [x, z] = rd.pl.at(t); dotL(x, z, rad, alp); }
   }
   const lampBytes = new Uint8Array(N);
@@ -3421,11 +3415,14 @@ _vpM('luBake', _vpt); _vpt = performance.now();
   const MF = monasFenceSet(ctx), MF_TUGU = new Set(MF.tugu.map(f => f.src));
   const monasGreen = new THREE.Color().setRGB(0.085, 0.205, 0.13, THREE.SRGBColorSpace);
   const isPetojoParkingWall = (b, pts) => b.k === 'wall' && pts.length >= 2 && pts.every(([x, z]) => x >= -845 && x <= -645 && z >= -1295 && z <= -1240);
-  for (const b of (DX.bar?.d || [])) { const pts = pts2(b.p); if (MF_TUGU.has(b) || isDprMainGateBarrier(pts) || isPetojoParkingWall(b, pts)) continue; const isMonas = MF.srcSet.has(b); let [r, g, bl, h0, kind] = KC[b.k]; const rawH = Number(b.h); let h = Math.min(4.8, Math.max(0.5, (Number.isFinite(rawH) && rawH > 0 && rawH <= 6.0) ? rawH : h0)); let u = 0; let col = new THREE.Color().setRGB(r, g, bl, THREE.SRGBColorSpace);
+  const carRoads = carRoadsFrom(ROADS), kerbFit = { ways: 0, moved: 0, dropped: 0 };
+  for (const b of (DX.bar?.d || [])) { const raw = pts2(b.p); if (MF_TUGU.has(b) || isDprMainGateBarrier(raw) || isPetojoParkingWall(b, raw)) continue; const isMonas = MF.srcSet.has(b); let [r, g, bl, h0, kind] = KC[b.k]; const rawH = Number(b.h); let h = Math.min(4.8, Math.max(0.5, (Number.isFinite(rawH) && rawH > 0 && rawH <= 6.0) ? rawH : h0)); let u = 0; let col = new THREE.Color().setRGB(r, g, bl, THREE.SRGBColorSpace);
     let y0 = 0; if (isMonas) { kind = 3; col = monasGreen; y0 = MONAS_FENCE.kerbH; h = MF_TUGU.has(b) ? MONAS_FENCE.innerPanelH : MONAS_FENCE.panelH; }
-    for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); if (l < 0.1) continue; const nx = (bz - az) / l, nz = -(bx - ax) / l;
+    const runs = isMonas ? [raw] : fitBarrierToKerb(raw, carRoads); if (runs[0] !== raw) { kerbFit.ways++; kerbFit.moved += runs.moved || 0; kerbFit.dropped += runs.dropped || 0; }
+    for (const pts of runs) for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); if (l < 0.1) continue; const nx = (bz - az) / l, nz = -(bx - ax) / l;
       const q = [[ax, y0, az, u, 0], [bx, y0, bz, u + l, 0], [bx, y0 + h, bz, u + l, h], [ax, y0 + h, az, u, h]];
       for (const k of [0, 1, 2, 0, 2, 3]) { P.push(q[k][0], q[k][1], q[k][2]); N.push(nx, 0, nz); Cc.push(col.r, col.g, col.b); UV.push(q[k][3], q[k][4], kind); } u += l; } }
+  if (typeof window !== 'undefined') window.__barrierKerb = { ...kerbFit, roads: carRoads.length };
   if (P.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); g.setAttribute('aBar', new THREE.Float32BufferAttribute(UV, 3));
     const m = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }), 'bar', sh => {
       sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec3 aBar; varying vec3 vBar;'); sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvBar = aBar;');

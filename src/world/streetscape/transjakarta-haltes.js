@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { DECK as PECENONGAN_DECK, FLOORS as PECENONGAN_FLOORS, PECENONGAN_HALTE_ID, doors as pecenonganDoors } from '../landmarks/pecenongan-halte-plan.js';
+import { JUANDA_HALTE_ID } from '../landmarks/juanda-halte-plan.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from '../tile-stream-manager.js';
 
 /**
@@ -1038,6 +1040,17 @@ export function buildTransJakartaHaltes(ctx, deps) {
   let signCount = 0;
   for (let hi = 0; hi < HALTE_OSM.length; hi++) {
     const { r, rings, c } = HALTE_OSM[hi];
+    /* Halte Juanda has its own two-level build in landmarks/juanda-halte.js */
+    if (r.id === JUANDA_HALTE_ID) continue;
+    /* Halte Pecenongan spans the canal, built in landmarks/pecenongan-halte.js; passengers still need its floor and doors. */
+    if (r.id === PECENONGAN_HALTE_ID) {
+      for (const { p, ring, gate, access } of PECENONGAN_FLOORS) {
+        const deckId = ctx.WORLD_ANCHORS ? ctx.WORLD_ANCHORS.halteDecks.push({ kind: 'poly', ring, access, y: PECENONGAN_DECK }) - 1 : -1;
+        halteEvents.gates.push({ x: gate[0], y: PECENONGAN_DECK, z: gate[1], tx: Math.cos(p.a), tz: Math.sin(p.a), deckId, halteIdx: hi });
+        for (const d of pecenonganDoors()) if (d.p === p) halteEvents.doors.push({ x: d.ix, y: PECENONGAN_DECK, z: d.iz, outX: d.outX, outZ: d.outZ, deckId, halteIdx: hi });
+      }
+      continue;
+    }
     const ring = rings[0];
     const meta = resolveHalteMeta(r);
     const uvSign = atlas.allocBanner(meta);

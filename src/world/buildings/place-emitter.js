@@ -1,5 +1,5 @@
 import {
-  pickRukoBrand, pickCommercialBrand, emitRukoUnit, emitStandaloneQSR, emitMallMultiTenantStrip,
+  pickRukoBrand, pickCommercialBrand, emitRukoUnit, emitStandaloneQSR, emitMallMultiTenantStrip, namedChainOutlet,
 } from './jakarta-retail-kits.js';
 import {
   resolveMultiTenantHub,
@@ -455,6 +455,22 @@ export function emitBuildingMacro(B, bld, env) {
       if (mBox) {
         const mOa = -mBox.ang, mCa = Math.cos(mOa), mSa = Math.sin(mOa);
         const bw = mBox.pw, bd = mBox.pd;
+        const roofKind = hs(181), put = (u, lu, dy, lv, sx, sy, sz, col) => add(u, mBox.cx + mCa * lu + mSa * lv, H + dy, mBox.cz - mSa * lu + mCa * lv, mOa, sx, sy, sz, col);
+        if (roofKind < 0.28) { // open chiller row and a lift overrun
+          put('rbox', 0, 0, 0, bw, 0.18, bd, [0.36, 0.37, 0.39]);
+          const n = Math.max(2, Math.floor(bw / 2.3));
+          for (let i = 0; i < n; i++) { const lu = -bw / 2 + (i + 0.5) * bw / n; put('rbox', lu, 0.18, -bd * 0.2, 1.7, 1.1, Math.min(2, bd * 0.45), [0.78, 0.79, 0.8]); put('tank', lu, 1.28, -bd * 0.2, 1.1, 0.2, 1.1, DARK); }
+          put('rbox', -bw * 0.3, 0.18, bd * 0.28, 2.6, 2.7, Math.min(2.6, bd * 0.4), [0.82, 0.8, 0.75]);
+        } else if (roofKind < 0.5) { // roof garden with a timber shade
+          put('rbox', 0, 0, 0, bw, 0.2, bd, [0.56, 0.4, 0.26]);
+          for (const s of [-1, 1]) { put('rbox', 0, 0.2, s * (bd / 2 - 0.5), bw, 0.75, 0.8, [0.22, 0.46, 0.2]); for (const e of [-1, 1]) put('palmPot', e * (bw / 2 - 0.8), 0.2, s * (bd / 2 - 1.3), 0.8, 0.9, 0.8, [1, 1, 1]); }
+          put('rbox', 0, 2.5, 0, bw * 0.5, 0.14, bd * 0.6, [0.44, 0.29, 0.17]);
+          for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put('col', a * bw * 0.23, 0.2, b * bd * 0.27, 0.14, 2.35, 0.14, DARK);
+        } else if (roofKind < 0.7) { // solar rows and water tanks
+          const n = Math.max(2, Math.floor(bd / 1.7));
+          for (let i = 0; i < n; i++) { const lv = -bd / 2 + (i + 0.5) * bd / n; put('rbox', -bw * 0.1, 0, lv, bw * 0.75, 0.4, 0.25, [0.66, 0.69, 0.72]); put('rbox', -bw * 0.1, 0.4, lv, bw * 0.78, 0.1, 1.15, [0.1, 0.2, 0.38]); }
+          for (const s of [-1, 1]) put('tank', bw * 0.42, 0, s * bd * 0.22, 1.3, 1.6, 1.3, TANK[Math.floor(hs(182) * 3)]);
+        } else {
         // Concrete equipment plinth pad + dark louvered perimeter screen frame
         add('rbox', mBox.cx, H, mBox.cz, mOa, bw, 0.18, bd, [0.32, 0.34, 0.37]);
         add('rbox', mBox.cx, H + 0.18, mBox.cz, mOa, bw - 0.25, 1.65, bd - 0.25, [0.42, 0.45, 0.49]);
@@ -466,6 +482,7 @@ export function emitBuildingMacro(B, bld, env) {
         if (bw >= 5.2) {
           const cx0 = mBox.cx + mCa * (bw * 0.26), cz0 = mBox.cz - mSa * (bw * 0.26);
           add('tank', cx0, H + 1.85, cz0, mOa, 1.45, 1.05, 1.45, [0.64, 0.67, 0.70]);
+        }
         }
       }
       // 2) Typology-Specific Secondary Program Zone (PV Solar Bank for offices/institutions, Timber Deck/Garden for mid-rise hotels!)
@@ -517,7 +534,8 @@ export function emitBuildingMacro(B, bld, env) {
  */
 export function emitBuildingDetail(B, bld, env) {
   const { ctx, areaR, inRing, parcelStore, roadNear } = env;
-  const { r, seed, mh, fac, top, typ, A, holes = [], machRing = null } = B;
+  const { r, seed, mh, fac, top, A, holes = [], machRing = null } = B;
+  let typ = B.typ;
   if (typ === 'stasiun' || typ === 'kanopi') return; // handled in Tier A macro pass
 
   const st = r.st, [cw, wy, wz] = WIN[st] ?? WIN[Math.floor(st)] ?? WIN[0];
@@ -551,6 +569,8 @@ export function emitBuildingDetail(B, bld, env) {
   const rClrFront = frame ? frame.frontClearM : 3.5;
   const civicKind = frame ? (frame.civicKind || 0) : 0;
   const effectiveName = String(r.n || r._parcelPlaceName || frame?.placeName || '').trim();
+  /* A mapped chain outlet (OSM/Overture name) up to 18 m is the chain's own building even when the classifier guessed office or house. */
+  if ((typ === 'ruko' || typ === 'rumah' || typ === 'kampung' || typ === 'kantor') && r.h <= 18 && namedChainOutlet(effectiveName)) typ = 'komersial';
   const isCivicKit = typ !== 'landmark' && typ !== 'stasiun' && typ !== 'kanopi' && (isInstitutionalCivic(civicKind) || civicKind === CIVIC_KIND.SPBU);
   const resolvedDistrict = r.district || (frame && DISTRICT_ID_LIST[frame.districtId]) || 'general_urban';
   const districtDna = getDistrictArchitectureProfile(resolvedDistrict, frame ? frame.roadClass : 1);
@@ -1423,7 +1443,7 @@ export function emitBuildingDetail(B, bld, env) {
                 || brand.kit === 'anomali_coffee' || brand.kit === 'tanamera_coffee' || brand.kit === 'heritage_cafe'
                 || brand.kit === 'artisan_bakery' || brand.kit === 'hokben' || brand.kit === 'burger_king'
                 || brand.kit === 'mie_gacoan' || brand.kit === 'bakmi_gm' || brand.kit === 'padang_gonjong'
-                || brand.kit === 'solaria_cafe' || brand.kit === 'richeese';
+                || brand.kit === 'solaria_cafe' || brand.kit === 'richeese' || brand.kit === 'mall_fnb' || brand.kit === 'qsr_chain';
               if (isQsrOrCafe) {
                 if (emitStandaloneQSR({ at, add, P, ang, l, mh, y0, y1, H, brand, rClrR: edgeClr, DARK, WHITE, BRAND_SIGNS, frame, bld, district: r.district })) {
                   const isCafeKit = brand.kit === 'starbucks' || brand.kit === 'kopi_nako' || brand.kit === 'anomali_coffee'
@@ -1659,6 +1679,31 @@ export function emitBuildingDetail(B, bld, env) {
   // Ground-level 360-degree complimentary perimeter dressing (side terraces, planters, benches, bins, utility flanks)
   if (frame && mh < 0.5) {
     emitBuildingPerimeterDressing(B, frame, hs, bld, roadNear);
+  }
+
+  // Roof terraces left by a stepped massing: deck, planters, shade and, on the larger ones, a pool
+  for (const t of r._terraces || []) {
+    const box = safeRoofBox(t.ring, { maxW: 16, maxD: 12, minW: 2.6, minD: 2.2, margin: 0.7 });
+    if (!box) continue;
+    const oa = -box.ang, ca = Math.cos(oa), sa = Math.sin(oa), { pw, pd } = box, y = t.y;
+    const put = (u, lu, dy, lv, sx, sy, sz, col) => add(u, box.cx + ca * lu + sa * lv, y + dy, box.cz - sa * lu + ca * lv, oa, sx, sy, sz, col);
+    put('rbox', 0, 0.02, 0, pw, 0.12, pd, hs(171) < 0.5 ? [0.58, 0.42, 0.27] : [0.72, 0.69, 0.63]);
+    const wide = pw >= pd, len = wide ? pw : pd, thick = wide ? pd : pw;
+    for (const s of [-1, 1]) {
+      const lu = wide ? 0 : s * (pw / 2 - 0.3), lv = wide ? s * (pd / 2 - 0.3) : 0, sx = wide ? pw * 0.9 : 0.5, sz = wide ? 0.5 : pd * 0.9;
+      put('rbox', lu, 0.12, lv, sx, 0.4, sz, [0.50, 0.47, 0.43]); put('rbox', lu, 0.5, lv, sx * 0.96, 0.34, sz * 0.8, [0.22, 0.46, 0.2]);
+    }
+    if (t.pool && thick > 5 && len > 8) {
+      const a = len * 0.5, b = thick * 0.42, sh = -len * 0.18;
+      const lu = wide ? sh : 0, lv = wide ? 0 : sh;
+      put('rbox', lu, 0.13, lv, wide ? a + 0.7 : b + 0.7, 0.1, wide ? b + 0.7 : a + 0.7, [0.9, 0.88, 0.84]); put('rbox', lu, 0.2, lv, wide ? a : b, 0.1, wide ? b : a, [0.14, 0.6, 0.76]);
+    }
+    if (thick > 2.6 && hs(173) < 0.6) {
+      const lu = wide ? len * 0.28 : 0, lv = wide ? 0 : len * 0.28, w = Math.min(3.2, thick * 0.7);
+      put('rbox', lu, 2.35, lv, w, 0.12, w, [0.45, 0.3, 0.18]);
+      for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put('col', lu + a * (w / 2 - 0.12), 0.12, lv + b * (w / 2 - 0.12), 0.12, 2.25, 0.12, DARK);
+    }
+    if (len > 5) for (const s of [-1, 1]) put('palmPot', wide ? s * (len / 2 - 0.7) : 0, 0.12, wide ? 0 : s * (len / 2 - 0.7), 0.8, 0.85, 0.8, [1, 1, 1]);
   }
 
   // Street-level rooftop details (water tanks, kampung drying laundry, residential rooftop pergolas)

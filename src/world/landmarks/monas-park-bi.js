@@ -61,10 +61,12 @@ export const MONAS_RING_CURATION = {
   w497570484: { n: 'Masjid Baitul Ihsan · Bank Indonesia', h: 18, st: 3, t: 'mosque', own: true, note: 'Masjid Baitul Ihsan Kompleks Bank Indonesia: masjid modern Jakarta beratap piramida bertingkat patina hijau-tembaga & menara putih ramping.' },
 
   /* ---- SW GATEWAY: INDOSAT HQ, SAPTA PESONA & MENARA MERDEKA ---- */
-  w121716527: { n: 'Kantor Pusat Indosat Ooredoo Hutchison', h: 108, st: 3, t: 'office', own: true, note: 'Kantor Pusat PT Indosat Ooredoo Hutchison (27 lantai, 108 m, Jl. Medan Merdeka Barat No. 21): menara kaca arang oktagonal bertulang putih 4 sudut yang mekar jadi mahkota piring terbang kaca gelap & menara telekomunikasi.' },
-  w1466121935:{ n: 'Masjid Nurul Taqwa · Indosat', h: 12, st: 3, t: 'mosque', own: true, note: 'Masjid Nurul Taqwa di pelataran selatan Gedung Indosat Ooredoo Hutchison menghadap Patung Kuda.' },
-  w497570489: { n: 'Gedung Sapta Pesona · Kemenparekraf RI', h: 96, st: 3, t: 'government_office', own: true, note: 'Gedung Sapta Pesona (Kementerian Pariwisata & Ekonomi Kreatif RI, 24 lantai, Jl. Medan Merdeka Barat No. 17): menara kaca hijau-toska oktagonal ber-quoin sudut putih bertingkat, mahkota helm putih futuristik GD. SAPTA PESONA, & atrium piramida kaca.' },
-  w497570491: { n: 'Menara Merdeka', h: 135, st: 3, t: 'office', own: true, note: 'Menara Merdeka (30 lantai, 135 m, Jl. Budi Kemuliaan I): pencakar langit elips/mata lengkung berkaca reflektif biru-perak dengan pita spandrel metalik, aksen perunggu, & atap lengkung kantilever.' },
+  w121716527: { n: 'Kantor Pusat Indosat Ooredoo Hutchison (KPPTI)', h: 115, st: 3, t: 'office', own: true, note: 'Kantor Pusat PT Indosat Ooredoo Hutchison (25 lantai, 115 m, Jl. Medan Merdeka Barat No. 21): menara persegi bersudut miring berkaca arang gelap berbingkai 4 pilar sudut putih tegas, mahkota persegi melebar, podium putih berundak, gerbang kanopi merah + Videotron, & stasiun Voltron EV.' },
+  w1466121935:{ n: 'Masjid Nurul Taqwa · Indosat', h: 11.2, st: 3, t: 'mosque', own: true, note: 'Masjid Nurul Taqwa Indosat (Jl. Medan Merdeka Barat No. 21): masjid arsitektur modern putih berfasad kerawangan geometris & atap kupu-kupu putih kantilever.' },
+  w497570469: { n: 'Gardu Listrik PLN D 184 · Budi Kemuliaan', h: 4.0, st: 3, t: 'utility', own: true, note: 'Gardu distribusi listrik PLN biru-putih tepi Jl. Budi Kemuliaan di sisi selatan Indosat.' },
+  w497570485: { n: 'Gardu Listrik PLN D 24 B / GH 13 · Budi Kemuliaan', h: 4.0, st: 3, t: 'utility', own: true, note: 'Gardu distribusi listrik PLN biru-putih D 24 B & GH 13 tepi Jl. Budi Kemuliaan.' },
+  w497570489: { n: 'Gedung Sapta Pesona · Kemenparekraf RI', h: 96, st: 3, t: 'government_office', own: true, note: 'Gedung Sapta Pesona (Kementerian Pariwisata & Ekonomi Kreatif RI, 24 lantai, Jl. Medan Merdeka Barat No. 17): menara kaca hijau-toska bergrid aluminium, pita sudut putih mendatar, videotron vertikal, mahkota putih bertingkat GD. SAPTA PESONA, & atrium piramida kaca Balairung Soesilo Soedarman.' },
+  w497570491: { n: 'Menara Merdeka', h: 135, st: 3, t: 'office', own: true, note: 'Menara Merdeka (30 lantai, 135 m, Jl. Budi Kemuliaan I No. 2, arsitek PT Airmas Asri): pencakar langit berbentuk mata/almond runcing berkaca reflektif biru-abu dengan sirip vertikal aluminium perak-sampanye & bingkai atap mahkota sampanye.' },
 
   /* ---- SOUTH CORRIDOR: JL. MEDAN MERDEKA SELATAN ---- */
   w492899459: { n: 'Kementerian ESDM RI · Gedung Heritage Kolonial', h: 13.5, st: 3, t: 'government_office', own: true, note: 'Gedung Heritage Kementerian Energi dan Sumber Daya Mineral RI (sudut Jl. Medan Merdeka Selatan No. 18): bangunan kolonial putih bersih beratap perisai genteng terakota.' },
@@ -657,7 +659,8 @@ export function initMonasParkAndBI(ctx) {
     for (const yBand of [H - 8.4, H - 5.2, H - 2.0]) {
       LMK.put(matWhiteClean, ext([scaleR(ring, 1.016)], yBand, yBand + 1.25), fid);
     }
-    LMK.put(matOjkRed, ext([scaleR(ring, 1.018)], H - 0.6, H + 0.3), fid);
+    LMK.put(matAndesite, ext([ring], H - 0.3, H + 0.1), fid);
+    LMK.put(matOjkRed, ctx.LK.hollowParapet(scaleR(ring, 1.018), H - 0.6, H + 0.9, 0.02, 0.6), fid);
     const sOjkLB = mkOfficialLogoMat(ctx, 'ojk', {
       mode: 'fascia', bg: '#f8f7f5', accent: '#b81d24',
       wPx: 1024, hPx: 380, glowCol: 'vec3(1.0, 0.94, 0.94)', nightGain: 1.80,
@@ -738,163 +741,429 @@ export function initMonasParkAndBI(ctx) {
 
   /* ============================================================================
      PART C: SW GATEWAY TRIO (INDOSAT HQ + SAPTA PESONA + MENARA MERDEKA)
+     1:1 Google Maps Satellite 2026 + Apr 2025 Street View + SetiapGedung/Airmas Asri
      ============================================================================ */
 
-  /* C1) KANTOR PUSAT INDOSAT OOREDOO HUTCHISON (w121716527, 108m) + MASJID NURUL TAQWA (w1466121935)
-         1:1 indosat.jpg & bi_utama.jpg: beveled octagonal white-black podium, dark charcoal-navy
-         tower framed by 4 bold crisp WHITE corner ribs flaring into cantilevered octagonal flying-saucer crown! */
-  addDet('w121716527', ({ r, fid, ring, o, cx, cz, scaleR }) => {
-    const H = 104;
-    /* Lower podium footprint (146 x 38m) rendered as beveled white & dark-glass modernist base with recessed dark roof deck + hollow parapet */
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.004)], -0.18, 2.2), fid);
-    LMK.put(matIndDarkGls, ext([scaleR(ring, 0.984)], 2.2, 13.6), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 2.2, 4.4), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 7.6, 8.8), fid);
-    LMK.put(matBiRoof,     ext([scaleR(ring, 0.996)], 13.0, 13.65), fid);
-    const indIn = (insetRing && insetRing(ring, 1.3)) || scaleR(ring, 0.94);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.006), indIn.slice().reverse()], 11.4, 14.55), fid);
-    /* Screened rooftop MEP chillers & cooling towers on west wing of Indosat podium */
-    for (const du of [-24, -12]) {
-      const fMep = frame(cx + du, cz, 0);
-      LMK.put(matDarkCharc, box(fMep, 0, 0, 13.65, 8.4, 2.6, 12.0), fid);
-      LMK.put(matAluLight,  box(fMep, 0, 0, 16.25, 8.8, 0.25, 12.4), fid);
+  /* Shared architectural polygon & streetscape parcel helpers (ZERO new patch() shader keys!) */
+  const matChampStone = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd8cbb6, roughness: 0.50, metalness: 0.14 }), 'champStoneC', { scale: 0.36, wetK: 0.20 });
+  const matRedPave    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9c564a, roughness: 0.74, metalness: 0.04 }), 'redPaveC',    { scale: 0.42, wetK: 0.26 });
+  const matKbYel      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6b822, roughness: 0.52, metalness: 0.06 }), 'kbYelC',      { scale: 0.45, wetK: 0.16 });
+  const matKbPink     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd94b78, roughness: 0.54, metalness: 0.04 }), 'kbPinkC',     { scale: 0.45, wetK: 0.16 });
+  const matKbNavy     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1a3052, roughness: 0.58, metalness: 0.06 }), 'kbNavyC',     { scale: 0.45, wetK: 0.18 });
+  const matPlnBlue    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1174b8, roughness: 0.48, metalness: 0.12 }), 'plnBluC',     { scale: 0.40, wetK: 0.20 });
+
+  /* Exact chamfered rectangle (square/elongated with crisp flat faces & 45° chamfered corners!) */
+  const chamferedRect = (cx, cz, w, d, ch, rot = 0) => {
+    const hw = w * 0.5, hd = d * 0.5, c = Math.min(ch, hw * 0.85, hd * 0.85);
+    const local = [
+      [-hw + c, -hd], [hw - c, -hd], [hw, -hd + c], [hw, hd - c],
+      [hw - c, hd], [-hw + c, hd], [-hw, hd - c], [-hw, -hd + c],
+    ];
+    const ca = Math.cos(rot), sa = Math.sin(rot);
+    return local.map(([lx, lz]) => [cx + lx * ca - lz * sa, cz + lx * sa + lz * ca]);
+  };
+
+  /* Exact pointed marquise / vesica piscis (almond eye with SHARP North & South prows for Menara Merdeka!) */
+  const almondEyeRing = (cx, cz, rx, rz, nSide = 14, rot = 0) => {
+    const R = (rx * rx + rz * rz) / (2 * rx);
+    const xc = R - rx;
+    const tMax = Math.atan2(rz, xc);
+    const pts = [];
+    const ca = Math.cos(rot), sa = Math.sin(rot);
+    const pushPt = (lx, lz) => pts.push([cx + lx * ca - lz * sa, cz + lx * sa + lz * ca]);
+    for (let i = 0; i < nSide; i++) {
+      const t = -tMax + (i / nSide) * (2 * tMax);
+      pushPt(-xc + R * Math.cos(t), R * Math.sin(t));
     }
-    /* Signature octagonal beveled front podium hub facing Patung Kuda (+X) */
-    const tCx = cx + 18, tCz = cz, tR = 16.5;
-    LMK.put(matWhiteClean, cyl(tCx, tCz, 0, 4.8, 22.8, 21.8, 8), fid);
-    LMK.put(matIndDarkGls, cyl(tCx, tCz, 4.8, 8.2, 22.4, 23.6, 8), fid);
-    LMK.put(matWhiteClean, cyl(tCx, tCz, 13.0, 2.2, 24.0, 23.4, 8), fid);
-    /* Main dark charcoal-navy octagonal/cruciform tower shaft (y = 15..86 m) */
-    LMK.put(matIndDarkGls, cyl(tCx, tCz, 15.0, 71.0, tR, tR * 0.96, 8), fid);
-    /* 4 ICONIC CRISP WHITE VERTICAL CORNER RIBS (indosat.jpg & bi_utama.jpg!) */
+    for (let i = 0; i < nSide; i++) {
+      const t = tMax - (i / nSide) * (2 * tMax);
+      pushPt(xc - R * Math.cos(t), R * Math.sin(t));
+    }
+    return pts;
+  };
+
+  /* Iconic Jakarta Karangan Bunga (congratulatory flower board on wooden A-frame easel, strictly road-clear!) */
+  const putKaranganBunga = (wx, wz, yaw, idx, fid = -1) => {
+    if (ctx.roadNear?.(wx, wz, -1, 1.1) || ctx.inBld?.(wx, wz, 0.8)) return;
+    const fk = frame(wx, wz, yaw);
+    const bgPal = [matKbNavy, matRedFlag, matMrtGreen, matMrtBlue];
+    const flPal = [matKbYel, matKbPink, matRedFlag, matWhiteClean];
+    const bgM = bgPal[idx % bgPal.length];
+    const flA = flPal[idx % flPal.length];
+    const flB = flPal[(idx + 1) % flPal.length];
+    /* Wooden A-frame bamboo/timber legs grounded to -0.10 m */
+    for (const du of [-0.72, 0.72]) {
+      LMK.put(woodLM, box(fk, du, -0.22, -0.10, 0.08, 1.92, 0.08), fid);
+      LMK.put(woodLM, box(fk, du,  0.26, -0.10, 0.08, 1.68, 0.08), fid);
+    }
+    /* Main board panel + contrasting border + horizontal text bars */
+    LMK.put(bgM,           box(fk, 0, -0.05, 0.70, 2.05, 1.28, 0.10), fid);
+    LMK.put(matKbYel,      box(fk, 0, -0.04, 1.94, 2.12, 0.14, 0.14), fid);
+    LMK.put(matKbYel,      box(fk, 0, -0.04, 0.66, 2.12, 0.14, 0.14), fid);
+    LMK.put(matWhiteClean, box(fk, 0,  0.02, 1.54, 1.48, 0.14, 0.04), fid);
+    LMK.put(matWhiteClean, box(fk, 0,  0.02, 1.24, 1.26, 0.11, 0.04), fid);
+    LMK.put(matKbYel,      box(fk, 0,  0.02, 0.96, 1.38, 0.12, 0.04), fid);
+    /* Lush 3D floral wreath clusters along top arch & bottom corners ("Jambul Bunga"!) */
+    for (const [du, yF, mF] of [[-0.86, 1.88, flA], [0, 1.96, flB], [0.86, 1.88, flA], [-0.88, 0.72, flB], [0.88, 0.72, flA]]) {
+      LMK.put(mF,       box(fk, du, 0.04, yF, 0.42, 0.34, 0.16), fid);
+      LMK.put(matLeafD, box(fk, du, 0.02, yF - 0.12, 0.48, 0.14, 0.12), fid);
+    }
+  };
+
+  /* White concrete tapered planter pot w/ rounded green shrub (signature Jl. Medan Merdeka Barat streetscape!) */
+  const putWhitePot = (wx, wz, fid = -1) => {
+    if (ctx.roadNear?.(wx, wz, -1, 0.9) || ctx.inBld?.(wx, wz, 0.7)) return;
+    LMK.put(matWhiteClean, cyl(wx, wz, -0.08, 0.78, 0.44, 0.56, 10), fid);
+    LMK.put(matLeafD,      new THREE.SphereGeometry(0.62, 10, 8).scale(1.1, 0.85, 1.1).translate(wx, 1.05, wz), fid);
+  };
+
+  /* Slim-trunk compact vegetation helper (zero wide-root trees, road & building cleared!) */
+  const pushCompactTreeC = (tx, tz, sp, sc = 0.92) => {
+    if (!ctx.state?.EXTRA_TREES) return;
+    if (ctx.roadNear?.(tx, tz, -1, 1.35) || ctx.inBld?.(tx, tz, 1.45)) return;
+    ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0, 2]);
+  };
+  const pushShrubC = (sx, sz, yaw, sxS, syS, szS, rC, gC, bC) => {
+    if (ctx.roadNear?.(sx, sz, -1, 0.85) || ctx.inBld?.(sx, sz, 0.85)) return;
+    window.__EXTRA_SHRUBS?.push([sx, 0.18, sz, yaw, sxS, syS, szS, rC, gC, bC]);
+  };
+
+  /* C1) KANTOR PUSAT INDOSAT OOREDOO HUTCHISON (w121716527, 115m, 25F)
+         1:1 sat_indosat_sapta_polkam.png + sv_indosat_merdeka_barat.png + sv_budi_kemuliaan_indosat_menara.png:
+         TRUE CHAMFERED-SQUARE DARK-GLASS TOWER framed by 4 bold crisp WHITE corner piers flaring into a sharp
+         chamfered-square overhanging crown (ZERO skinny round cylinder!), sculptural ribbed white cantilevered
+         east podium, RED pitched-roof main gatehouse + tall Videotron, Voltron EV station, black-gold fence,
+         concrete Jersey barriers, Karangan Bunga & lush tropical forecourt! */
+  addDet('w121716527', ({ r, fid, ring, o, cx, cz, scaleR }) => {
+    /* 1) Sculptural multi-tiered white & dark-glass podium on exact OSM footprint */
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.003)], -0.18, 2.0), fid);
+    LMK.put(matIndDarkGls, ext([scaleR(ring, 0.976)], 2.0, 14.2), fid);
+    /* Crisp white horizontal aluminum-ribbed upper podium fascia (sv_budi_kemuliaan_indosat_menara.png!) */
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.004)], 2.0, 3.6), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.008)], 7.2, 13.8), fid);
+    for (let ry = 8.0; ry <= 13.2; ry += 1.3) {
+      LMK.put(matAluLight, ext([scaleR(ring, 1.012)], ry, ry + 0.18), fid);
+    }
+    LMK.put(matBiRoof,     ext([scaleR(ring, 0.996)], 13.8, 14.35), fid);
+    const indIn = (insetRing && insetRing(ring, 1.4)) || scaleR(ring, 0.93);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.008), indIn.slice().reverse()], 13.6, 15.25), fid);
+    /* West podium landscaped roof planters & screened MEP chillers */
+    for (const du of [-42, -26]) {
+      const fMep = frame(cx + du, cz, 0);
+      LMK.put(matDarkCharc, box(fMep, 0, 0, 14.35, 9.2, 2.8, 13.0), fid);
+      LMK.put(matAluLight,  box(fMep, 0, 0, 17.15, 9.6, 0.28, 13.4), fid);
+    }
+    for (const [px, pz] of [[cx - 56, cz - 8], [cx - 56, cz + 8], [cx + 48, cz - 10], [cx + 48, cz + 10]]) {
+      LMK.put(matBiGranite, box(frame(px, pz, 0), 0, 0, 14.35, 7.6, 0.72, 4.4), fid);
+      LMK.put(matLeafD,     box(frame(px, pz, 0), 0, 0, 15.05, 6.6, 0.56, 3.4), fid);
+    }
+
+    /* 2) TRUE CHAMFERED-SQUARE INDOSAT TOWER (sat_indosat_sapta_polkam.png + sv_sapta_tower_real.png!) */
+    const tCx = cx + 14.0, tCz = cz - 1.5;
+    const tW = 31.6, tD = 31.6, tCh = 4.6;
+    /* Sculptural overhanging beveled white transition collar at podium roof (y = 14..18.5 m) */
+    LMK.put(matWhiteClean, ext([chamferedRect(tCx, tCz, tW + 6.4, tD + 6.4, tCh + 1.8)], 14.2, 18.2), fid);
+    /* Main recessed dark charcoal-black reflective curtain wall shaft (y = 18.0..92.0 m) */
+    LMK.put(matIndDarkGls, ext([chamferedRect(tCx, tCz, tW - 1.2, tD - 1.2, tCh - 0.3)], 18.0, 92.2), fid);
+    /* Crisp slim dark-charcoal mullion bands so glass reads deep jet-charcoal against the 4 blazing-white corner piers! */
+    for (let y = 21.5; y < 91.0; y += 3.55) {
+      LMK.put(matDarkCharc, ext([chamferedRect(tCx, tCz, tW - 1.05, tD - 1.05, tCh - 0.25)], y, y + 0.16), fid);
+    }
+    /* 4 ICONIC BOLD CRISP WHITE CHAMFERED CORNER PIERS (sv_budi_kemuliaan_indosat_menara.png & sv_sapta_tower_real.png!) */
     for (let k = 0; k < 4; k++) {
       const a = k * Math.PI * 0.5 + Math.PI * 0.25;
       const rf = frame(tCx, tCz, a);
-      LMK.put(matWhiteClean, box(rf, tR * 0.94, 0, 14.5, 2.8, 72.5, 3.2), fid);
-      /* Outward-flaring corbel ribs supporting the cantilevered flying-saucer crown! */
-      LMK.put(matWhiteClean, box(rf, tR * 1.08, 0, 86.2, 4.2, 3.8, 3.6), fid);
+      const rCorner = (tW * 0.5) * Math.SQRT2 - tCh * 0.5 * Math.SQRT2;
+      LMK.put(matWhiteClean, box(rf, rCorner - 0.35, 0, 14.2, 2.9, 78.2, 6.2), fid);
+      /* Horizontal shadow grooves along white corner piers */
+      for (let y = 21.5; y < 91.0; y += 7.1) {
+        LMK.put(matAluLight, box(rf, rCorner + 1.12, 0, y, 0.22, 0.22, 6.3), fid);
+      }
+      /* Outward-flaring structural white corbels carrying the overhanging crown */
+      LMK.put(matWhiteClean, box(rf, rCorner + 1.15, 0, 91.8, 3.6, 3.4, 6.8), fid);
     }
-    /* CANTILEVERED OCTAGONAL FLYING-SAUCER CROWN (y = 86..96 m) */
-    LMK.put(matWhiteClean, cyl(tCx, tCz, 86.0, 2.2, tR * 0.98, tR * 1.24, 8), fid);
-    LMK.put(matIndDarkGls, cyl(tCx, tCz, 88.2, 6.2, tR * 1.25, tR * 1.25, 8), fid);
-    LMK.put(matBiRoof,     cyl(tCx, tCz, 95.8, 0.9, tR * 1.06, tR * 1.04, 8), fid);
-    LMK.put(matWhiteClean, cyl(tCx, tCz, 94.4, 2.2, tR * 1.26, tR * 1.12, 8), fid);
-    /* Open white steel telecom spaceframe truss + tall central microwave mast (y = 96..118 m) */
-    LMK.put(matAluLight,   cyl(tCx, tCz, 96.8, 5.8, tR * 0.72, tR * 0.68, 8), fid);
-    LMK.put(matDarkCharc,  cyl(tCx, tCz, 97.6, 4.4, tR * 0.66, tR * 0.64, 8), fid);
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2;
-      LMK.put(matWhiteClean, cyl(tCx + Math.cos(a) * tR * 0.71, tCz + Math.sin(a) * tR * 0.71, 96.8, 6.4, 0.22, 0.22, 5), fid);
-    }
-    LMK.put(matAluLight, cyl(tCx, tCz, 102.5, 16.0, 0.42, 0.08, 6), fid);
-    /* Illuminated REAL OFFICIAL Indosat Ooredoo logo facing Patung Kuda (+X) */
+    /* SIGNATURE FLARING CHAMFERED-SQUARE OVERHANGING CROWN (y = 92.0..104.5 m) */
+    LMK.put(matWhiteClean, ext([chamferedRect(tCx, tCz, tW + 1.8, tD + 1.8, tCh + 0.4)], 92.0, 93.4), fid);
+    LMK.put(matWhiteClean, ext([chamferedRect(tCx, tCz, tW + 4.4, tD + 4.4, tCh + 1.0)], 93.4, 95.2), fid);
+    LMK.put(matIndDarkGls, ext([chamferedRect(tCx, tCz, tW + 3.4, tD + 3.4, tCh + 0.8)], 95.2, 100.4), fid);
+    LMK.put(matWhiteClean, ext([chamferedRect(tCx, tCz, tW + 4.8, tD + 4.8, tCh + 1.1)], 100.4, 103.6), fid);
+    /* Hollow white rooftop parapet + recessed dark slate deck + stepped white equipment house (sat_indosat_sapta_polkam.png!) */
+    const crOut = chamferedRect(tCx, tCz, tW + 4.8, tD + 4.8, tCh + 1.1);
+    const crIn  = chamferedRect(tCx, tCz, tW + 1.8, tD + 1.8, tCh + 0.4);
+    LMK.put(matBiRoof,     ext([crIn], 102.6, 103.4), fid);
+    LMK.put(matWhiteClean, ext([crOut, crIn.slice().reverse()], 103.2, 104.9), fid);
+    /* Stepped white rooftop telecom/MEP penthouse + cooling bays + tall slender white lattice mast (y = 103.4..122 m) */
+    LMK.put(matWhiteClean, ext([chamferedRect(tCx, tCz, 18.0, 18.0, 2.4)], 103.4, 107.8), fid);
+    LMK.put(matDarkCharc,  ext([chamferedRect(tCx, tCz, 18.4, 18.4, 2.4)], 105.0, 106.8), fid);
+    LMK.put(matAluLight,   ext([chamferedRect(tCx, tCz, 18.6, 18.6, 2.4)], 107.8, 108.4), fid);
+    LMK.put(matAluLight,   cyl(tCx, tCz, 108.4, 14.5, 0.55, 0.12, 8), fid);
+    /* Official Indosat Ooredoo Hutchison logos flush on East & South crown faces + East podium! */
     const sInd = mkOfficialLogoMat(ctx, 'indosat', {
       mode: 'fascia', bg: '#f6f6f4', accent: '#ed1c24',
       wPx: 1024, hPx: 320, glowCol: 'vec3(1.0, 0.95, 0.92)', nightGain: 1.75,
     });
     const frE = frame(tCx, tCz, 0);
-    /* Embedded curved-bridge backing into octagonal podium (r=22.4) & flying-saucer crown (r=20.6) — ZERO gap! */
-    mountLogoOnFrame(ctx, frE, 22.65, 0, 3.0, 14.2, 3.8, Math.PI * 0.5, sInd, { mat: matWhiteClean, depth: 3.2, fid, label: 'Indosat_Podium' });
-    mountLogoOnFrame(ctx, frE, tR * 1.25 + 0.14, 0, 91.3, 15.6, 4.2, Math.PI * 0.5, sInd, { mat: matWhiteClean, depth: 3.2, fid, label: 'Indosat_Crown' });
+    mountLogoOnFrame(ctx, frE, (tW + 4.8) * 0.5 + 0.18, 0, 100.2, 16.2, 3.6, Math.PI * 0.5, sInd, { mat: matWhiteClean, depth: 2.0, fid, label: 'Indosat_Crown_E' });
+    mountLogoOnFrame(ctx, frE, 0, (tD + 4.8) * 0.5 + 0.18, 100.2, 16.2, 3.6, 0, sInd, { mat: matWhiteClean, depth: 2.0, fid, label: 'Indosat_Crown_S' });
+    mountLogoOnFrame(ctx, frame(-599.5, cz, 0), 0, 0, 9.8, 13.0, 3.2, Math.PI * 0.5, sInd, { mat: matWhiteClean, depth: 1.8, fid, label: 'Indosat_Podium_E' });
+
+    /* 3) COMPLETE INDOSAT PARCEL & FORECOURT (sv_indosat_merdeka_barat.png + sat_indosat_sapta_polkam.png!):
+          - Iconic RED pitched-roof main gatehouse canopy + tall freestanding LED Videotron Pylon
+          - Voltron EV Charging Station (emerald green canopy + chargers + EVs)
+          - Black-and-gold wrought-iron perimeter fence + stone piers + boxwood hedges + Jersey barriers
+          - Karangan Bunga congratulatory boards + white concrete flower pots + lush compact palm/ketapang trees! */
+    {
+      /* Forecourt granite & asphalt plaza (strictly west of Jl. Medan Merdeka Barat x < -556) */
+      LMK.put(stoneLM, box(frame(-584, -384, 0), 0, 0, -0.15, 36.0, 0.30, 56.0), fid);
+      /* Iconic RED pitched-roof Indosat Main Gatehouse Canopy facing Jl. Medan Merdeka Barat (sv_indosat_merdeka_barat.png!) */
+      const fGate = frame(-571.5, -395.5, 0);
+      LMK.put(matWhiteClean, box(fGate, 0, 0, -0.14, 5.2, 2.85, 8.8), fid);
+      LMK.put(matIndDarkGls, box(fGate, 2.55, 0, 1.10, 0.18, 1.35, 6.2), fid);
+      LMK.put(matRedFlag,    hipBox(fGate, 0, 0, 2.85, 7.6, 12.2, 1.65), fid);
+      LMK.put(matWhiteClean, box(fGate, 0, 0, 2.75, 7.2, 0.16, 11.8), fid);
+      /* Giant freestanding vertical LED Videotron Pylon right behind the red gatehouse (sv_indosat_merdeka_barat.png!) */
+      const fVid = frame(-576.5, -398.0, -0.12);
+      LMK.put(matDarkCharc, box(fVid, 0, 0, -0.14, 1.4, 10.8, 4.6), fid);
+      LMK.put(matAluLight,  box(fVid, 0, 0,  4.2,  1.65, 6.8, 5.0), fid);
+      LMK.put(matJetGlow,   box(fVid, 0.84, 0, 4.5, 0.12, 6.1, 4.5), fid);
+      /* Voltron EV Charging Station on SE Forecourt (exact sat_indosat_sapta_polkam.png green EV marker!) */
+      const fEv = frame(-594.0, -372.0, 0);
+      LMK.put(matMrtGreen,   box(fEv, 0, 0, 3.65, 7.4, 0.42, 14.5), fid);
+      LMK.put(matWhiteClean, box(fEv, 0, 0, 3.55, 7.0, 0.12, 14.1), fid);
+      for (const dv of [-5.2, 0, 5.2]) {
+        LMK.put(matDarkCharc,  cyl(...fEv.P(0, dv), -0.12, 3.72, 0.20, 0.18, 8), fid);
+        LMK.put(matWhiteClean, box(fEv, -0.8, dv, 0.14, 0.55, 1.55, 0.42), fid);
+        LMK.put(matMrtGreen,   box(fEv, -0.52, dv, 0.95, 0.08, 0.55, 0.34), fid);
+      }
+      /* Red-terracotta Jakarta sidewalk + black-gold fence + concrete Jersey barriers along Indosat frontage */
+      LMK.put(matRedPave, box(frame(-558.2, -384, 0), 0, 0, -0.14, 4.2, 0.28, 62.0), fid);
+      for (let fz = -412; fz <= -356; fz += 5.6) {
+        if (Math.abs(fz + 395.5) < 6.0) continue; // main gate opening
+        LMK.put(matAndesite,  box(frame(-561.2, fz, 0), 0, 0, -0.14, 0.68, 2.35, 0.68), fid);
+        LMK.put(matDarkCharc, box(frame(-561.2, fz + 2.8, 0), 0, 0, 0.65, 0.09, 1.55, 4.9), fid);
+        LMK.put(goldM,        box(frame(-561.2, fz + 2.8, 0), 0, 0, 2.22, 0.11, 0.16, 4.9), fid);
+        pushShrubC(-559.6, fz + 2.8, 0, 0.95, 0.62, 2.4, 0.22, 0.52, 0.18);
+      }
+      /* Concrete Jersey barriers along Jl. Medan Merdeka Barat curb (1:1 sv_indosat_merdeka_barat.png!) */
+      for (let jz = -410; jz <= -362; jz += 2.6) {
+        if (Math.abs(jz + 395.5) < 6.5) continue;
+        LMK.put(stoneLM, box(frame(-556.0, jz, 0), 0, 0, -0.10, 0.62, 0.96, 2.15), fid);
+      }
+      /* 4 Colorful Karangan Bunga boards + white concrete flower pots + lush compact palms/ketapang! */
+      for (let ki = 0; ki < 4; ki++) {
+        putKaranganBunga(-560.2, -384.0 + ki * 3.4, Math.PI * 0.5, ki, fid);
+      }
+      for (const pz of [-408, -402, -388, -366, -360]) putWhitePot(-557.8, pz, fid);
+      const indTrees = [
+        [-564, -406, 'palem', 0.96], [-564, -370, 'palem', 0.96], [-566, -356, 'ketapang_tier', 0.94],
+        [-582, -354, 'tabebuya', 0.92], [-608, -348, 'palem', 0.96], [-644, -348, 'ketapang_tier', 0.94],
+        [-680, -346, 'tabebuya_yel', 0.92], [-714, -352, 'ketapang_tier', 0.94], [-740, -366, 'glodokan', 0.92],
+        [-732, -412, 'ketapang_tier', 0.94], [-692, -414, 'palem', 0.94], [-632, -414, 'tabebuya', 0.90],
+      ];
+      for (const [tx, tz, sp, sc] of indTrees) pushCompactTreeC(tx, tz, sp, sc);
+    }
   });
 
-  /* Masjid Nurul Taqwa Indosat (w1466121935) */
-  addDet('w1466121935', ({ r, fid, ring, cx, cz, scaleR }) => {
-    LMK.put(matIndDarkGls, ext([scaleR(ring, 0.975)], 0, 8.2), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.995)], 0, 2.2), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.995)], 6.4, 8.2), fid);
-    LMK.put(matBiMosqueGn, new THREE.SphereGeometry(7.2, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(cx, 8.0, cz), fid);
-    LMK.put(goldM, cyl(cx, cz, 15.0, 2.4, 0.18, 0.05, 6), fid);
+  /* Masjid Nurul Taqwa Indosat (w1466121935 — 1:1 sv_indosat_merdeka_barat.png!):
+     Sleek contemporary WHITE mosque pavilion with perforated geometric mashrabiya upper lattice walls,
+     recessed dark-glass colonnade, & angular cantilevered butterfly/folded white roof canopy (ZERO fake green dome!) */
+  addDet('w1466121935', ({ r, fid, ring, o, cx, cz, scaleR }) => {
+    const uW = o.u1 - o.u0, vD = o.v1 - o.v0, uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.01)], -0.15, 0.72), fid);
+    LMK.put(matIndDarkGls, ext([scaleR(ring, 0.92)], 0.72, 9.2), fid);
+    /* Open modern white perimeter colonnade on ground floor (y = 0.7..4.6 m) */
+    for (const e of edges(ring, 5)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+      const nC = Math.max(3, Math.round(e.l / 4.2));
+      for (let k = 0; k <= nC; k++) {
+        LMK.put(matWhiteClean, box(e.fr, (k / nC) * e.l, -0.22 * outS, 0.72, 0.52, 8.8, 0.52), fid);
+      }
+      /* Perforated geometric white mashrabiya / lattice upper screen ribs (y = 4.6..9.4 m) */
+      for (let s = 1.4; s < e.l - 1.0; s += 1.8) {
+        LMK.put(matWhiteClean, box(e.fr, s, -0.18 * outS, 4.6, 0.28, 4.8, 0.24), fid);
+      }
+    }
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.005)], 4.4, 5.0), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.005)], 8.8, 9.5), fid);
+    /* Signature cantilevered angular white folded butterfly roof canopy (sv_indosat_merdeka_barat.png!) */
+    LMK.put(matWhiteClean, new THREE.BoxGeometry(uW * 1.06, 0.55, vD * 0.56).rotateX(-0.08).rotateY(-o.a).translate(...o.P(uM, vM - vD * 0.25), 9.95), fid);
+    LMK.put(matWhiteClean, new THREE.BoxGeometry(uW * 1.06, 0.55, vD * 0.56).rotateX( 0.08).rotateY(-o.a).translate(...o.P(uM, vM + vD * 0.25), 9.95), fid);
+    LMK.put(goldM,         cyl(cx, cz, 10.2, 2.2, 0.14, 0.04, 8), fid);
+    addPalm(cx + 12, cz + 10, 0, 7.0, fid);
+    addPalm(cx - 12, cz + 10, 0, 6.8, fid);
   });
 
-  /* C2) GEDUNG SAPTA PESONA — KEMENPAREKRAF RI (w497570489, 96m)
-         1:1 sapta_pesona.jpg & Image 3: chamfered octagonal dark-teal grid shaft + staggered white
-         pixelated corner quoins + chunky white stepped helmet crown + diagonal glass pyramid skylight atrium! */
+  /* Blue-and-white PLN Gardu Listrik D 184 & D 24 B / GH 13 on Jl. Budi Kemuliaan (1:1 sv_budi_kemuliaan_indosat_menara.png!) */
+  for (const plnId of ['w497570469', 'w497570485']) {
+    addDet(plnId, ({ fid, ring, scaleR }) => {
+      LMK.put(matAndesite,   ext([scaleR(ring, 1.02)], -0.15, 0.35), fid);
+      LMK.put(matWhiteClean, ext([scaleR(ring, 1.00)], 0.35, 3.15), fid);
+      LMK.put(matPlnBlue,    ext([scaleR(ring, 1.02)], 3.15, 4.05), fid);
+      LMK.put(matPlnBlue,    ext([scaleR(ring, 1.01)], 0.35, 1.15), fid);
+    });
+  }
+
+  /* C2) GEDUNG SAPTA PESONA — KEMENPAREKRAF RI (w497570489, 96m, 24F)
+         1:1 sat_indosat_sapta_polkam.png + sv_sapta_tower_real.png + sv_budi_kemuliaan_indosat_menara.png + sv_kemenko_polkam_front.png:
+         TRUE elongated chamfered diamond-octagon tower clad in sea-green gridded curtain wall + sleek flush horizontal
+         white corner louver bands + tall vertical dark LED videotron + multi-tiered white stepped crown w/ 3 dark slit bands +
+         sculpted terraced white NE podium wing + Balairung diagonal glass pyramid skylight atrium! */
   addDet('w497570489', ({ r, fid, ring, o, cx, cz, scaleR }) => {
     const H = 96;
-    /* Podium with true recessed dark-teal ribbon glazing, crisp white spandrels, hollow parapet & recessed slate waterproof deck (zero solid white slab!) */
+    /* 1) Podium with recessed dark-teal ribbon glazing, crisp white spandrels, hollow parapet & lush terrace planters */
     LMK.put(matAndesite,   ext([scaleR(ring, 1.004)], -0.18, 2.4), fid);
-    LMK.put(matSaptaGls,   ext([scaleR(ring, 0.984)], 2.4, 14.1), fid);
+    LMK.put(matSaptaGls,   ext([scaleR(ring, 0.982)], 2.4, 14.2), fid);
     LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 2.4, 3.6), fid);
     LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 6.4, 7.6), fid);
     LMK.put(matWhiteClean, ext([scaleR(ring, 1.002)], 10.4, 11.8), fid);
     LMK.put(matBiRoof,     ext([scaleR(ring, 0.996)], 13.8, 14.42), fid);
     const sapIn = (insetRing && insetRing(ring, 1.4)) || scaleR(ring, 0.93);
     LMK.put(matWhiteClean, ext([scaleR(ring, 1.006), sapIn.slice().reverse()], 13.8, 15.35), fid);
+    /* Sculpted terraced white NE podium gallery blocks descending toward Jl. Medan Merdeka Barat (sv_kemenko_polkam_front.png!) */
+    const fTerr = frame(cx + 16.5, cz - 30.5, 0.02);
+    LMK.put(matWhiteClean, box(fTerr, 0,    0,    14.4, 14.5, 9.8, 16.0), fid);
+    LMK.put(matSaptaGls,   box(fTerr, 7.28, 0,    17.0, 0.14, 1.4, 11.5), fid);
+    LMK.put(matSaptaGls,   box(fTerr, 7.28, 0,    20.8, 0.14, 1.4, 11.5), fid);
+    LMK.put(matWhiteClean, box(fTerr, 8.8, -2.0,  14.4, 8.2,  5.6, 12.2), fid);
     /* Rooftop garden planters & screened mechanical penthouse on west/east podium terrace */
     for (const [dxP, dzP] of [[-18, -6], [-18, 8], [16, 16]]) {
-      LMK.put(matBiGranite, box(frame(cx + dxP, cz + dzP, 0), 0, 0, 14.42, 7.2, 0.72, 4.8), fid);
-      LMK.put(matLeafD,     box(frame(cx + dxP, cz + dzP, 0), 0, 0, 15.10, 6.2, 0.55, 3.8), fid);
+      LMK.put(matBiGranite, box(frame(cx + dxP, cz + dzP, 0), 0, 0, 14.42, 7.6, 0.72, 4.8), fid);
+      LMK.put(matLeafD,     box(frame(cx + dxP, cz + dzP, 0), 0, 0, 15.10, 6.6, 0.56, 3.8), fid);
     }
     LMK.put(matDarkCharc, box(frame(cx - 22, cz - 18, 0), 0, 0, 14.42, 10.5, 2.8, 8.2), fid);
     LMK.put(matAluLight,  box(frame(cx - 22, cz - 18, 0), 0, 0, 17.22, 10.9, 0.25, 8.6), fid);
-    /* South diagonal glass pyramid skylight atrium with crisp aluminum structural ribs */
-    const pyX = cx - 8.5, pyZ = cz + 25.0;
-    LMK.put(matBiGranite,  new THREE.BoxGeometry(26, 2.2, 26).rotateY(Math.PI * 0.25).translate(pyX, 15.4, pyZ), fid);
-    LMK.put(matBiDomeGls,  new THREE.ConeGeometry(16.8, 10.5, 4).translate(pyX, 21.6, pyZ), fid);
+
+    /* 2) South Diagonal Glass Pyramid Skylight Atrium (Balairung Soesilo Soedarman — sat_indosat_sapta_polkam.png!) */
+    const pyX = cx - 6.5, pyZ = cz + 25.5;
+    LMK.put(matBiGranite,  new THREE.BoxGeometry(27.0, 2.2, 27.0).rotateY(Math.PI * 0.25).translate(pyX, 15.4, pyZ), fid);
+    LMK.put(matBiDomeGls,  new THREE.ConeGeometry(17.2, 10.8, 4).translate(pyX, 21.8, pyZ), fid);
     for (let k = 0; k < 4; k++) {
       const a = k * Math.PI * 0.5;
-      const pts = [new THREE.Vector3(pyX + Math.cos(a) * 16.9, 16.4, pyZ + Math.sin(a) * 16.9), new THREE.Vector3(pyX, 27.0, pyZ)];
-      LMK.put(matAluLight, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 4, 0.28, 5), fid);
+      const pts = [new THREE.Vector3(pyX + Math.cos(a) * 17.3, 16.4, pyZ + Math.sin(a) * 17.3), new THREE.Vector3(pyX, 27.2, pyZ)];
+      LMK.put(matAluLight, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 4, 0.26, 5), fid);
     }
-    /* Chamfered octagonal dark-teal curtain-wall tower on north half of footprint */
-    const tCx = cx + 4.5, tCz = cz - 14.5, tR = 19.5;
-    LMK.put(matSaptaGls, cyl(tCx, tCz, 14.5, H - 30.5, tR, tR, 8), fid);
-    /* Staggered white-block pixelated corner quoins climbing the chamfered corners (sapta_pesona.jpg!) */
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
-      const qf = frame(tCx, tCz, a);
-      for (let y = 18; y < H - 17; y += 5.2) {
-        LMK.put(matWhiteClean, box(qf, tR * 0.95, 0, y, 2.1, 2.6, 3.2), fid);
+
+    /* 3) TRUE ELONGATED CHAMFERED DIAMOND-OCTAGON TOWER (sat_indosat_sapta_polkam.png + sv_sapta_tower_real.png!) */
+    const tCx = cx + 4.0, tCz = cz - 13.5, tRot = -0.32;
+    const sW = 31.0, sD = 40.0, sCh = 9.2;
+    LMK.put(matSaptaGls, ext([chamferedRect(tCx, tCz, sW, sD, sCh, tRot)], 14.5, 81.5), fid);
+    /* Crisp fine horizontal white aluminum curtain-wall spandrel grid (sv_sapta_tower_real.png!) */
+    for (let y = 18.0; y < 81.0; y += 3.5) {
+      LMK.put(matAluLight, ext([chamferedRect(tCx, tCz, sW + 0.36, sD + 0.36, sCh + 0.1, tRot)], y, y + 0.24), fid);
+    }
+    /* Sleek flush-mounted staggered horizontal white corner louver bands (NOT chunky pegs! sv_sapta_tower_real.png!) */
+    const spPts = chamferedRect(tCx, tCz, sW + 0.55, sD + 0.55, sCh, tRot);
+    for (const cIdx of [1, 3, 5, 7]) {
+      const a = spPts[cIdx], b = spPts[(cIdx + 1) % 8];
+      const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
+      const eL = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const ef = frame(mx, mz, Math.atan2(b[1] - a[1], b[0] - a[0]));
+      for (let y = 18.4; y < 80.5; y += 3.5) {
+        LMK.put(matWhiteClean, box(ef, 0, 0, y, eL * 0.72, 1.35, 0.72), fid);
       }
     }
-    /* Chunky futuristic white stepped mechanical helmet crown (y = H-16..H) */
-    LMK.put(matWhiteClean, cyl(tCx, tCz, H - 16.5, 9.5, tR * 1.04, tR * 0.98, 8), fid);
-    LMK.put(matSaptaGls,   cyl(tCx, tCz, H - 13.2, 2.4, tR * 1.03, tR * 1.02, 8), fid);
-    LMK.put(matWhiteClean, cyl(tCx, tCz, H - 7.0, 6.2, tR * 0.96, tR * 0.74, 8), fid);
-    LMK.put(matBiRoof,     cyl(tCx, tCz, H - 0.8, 0.9, tR * 0.72, tR * 0.68, 8), fid);
-    /* Tall white lattice telecom mast on roof */
-    LMK.put(matAluLight, cyl(tCx - 4, tCz - 2, H, 18.0, 0.95, 0.22, 6), fid);
-    /* REAL OFFICIAL Kemenparekraf Wonderful Indonesia + GD. SAPTA PESONA branding on East & South crown faces */
+    /* Tall vertical dark LED digital billboard mounted on east sea-green face (sv_sapta_tower_real.png!) */
+    const fLed = frame(tCx + 15.6, tCz + 2.5, tRot);
+    LMK.put(matDarkCharc, box(fLed, 0, 0, 48.0, 0.55, 22.0, 7.6), fid);
+    LMK.put(matJetGlow,   box(fLed, 0.32, 0, 49.0, 0.08, 20.4, 6.8), fid);
+
+    /* 4) AUTHENTIC MULTI-TIERED WHITE STEPPED CROWN (sv_budi_kemuliaan_indosat_menara.png & sat_indosat_sapta_polkam.png!) */
+    LMK.put(matWhiteClean, ext([chamferedRect(tCx, tCz, sW + 1.2, sD + 1.2, sCh + 0.3, tRot)], 81.2, 84.4), fid);
+    LMK.put(matSaptaGls,   ext([chamferedRect(tCx, tCz, sW + 0.4, sD + 0.4, sCh + 0.1, tRot)], 84.4, 86.2), fid);
+    LMK.put(matWhiteClean, ext([chamferedRect(tCx, tCz, sW + 0.8, sD + 0.8, sCh + 0.2, tRot)], 86.2, 89.6), fid);
+    LMK.put(matSaptaGls,   ext([chamferedRect(tCx, tCz, sW - 1.6, sD - 1.8, sCh - 0.5, tRot)], 89.6, 91.2), fid);
+    LMK.put(matWhiteClean, ext([chamferedRect(tCx, tCz, sW - 1.0, sD - 1.2, sCh - 0.3, tRot)], 91.2, 94.4), fid);
+    /* Hollow white rooftop crown parapet framing recessed dark mechanical well + cooling unit + tall slender lattice mast */
+    const srOut = chamferedRect(tCx, tCz, sW - 1.0, sD - 1.2, sCh - 0.3, tRot);
+    const srIn  = chamferedRect(tCx, tCz, sW - 5.2, sD - 5.8, sCh - 1.5, tRot);
+    LMK.put(matBiRoof,     ext([srIn], 94.1, 94.8), fid);
+    LMK.put(matWhiteClean, ext([srOut, srIn.slice().reverse()], 94.3, 96.8), fid);
+    LMK.put(matDarkCharc,  box(frame(tCx + 2.0, tCz + 1.5, tRot), 0, 0, 94.8, 7.2, 2.2, 9.6), fid);
+    LMK.put(matAluLight,   cyl(tCx - 2.5, tCz - 1.5, 94.8, 21.5, 0.72, 0.16, 8), fid);
+
+    /* Official Kemenparekraf Wonderful Indonesia + GD. SAPTA PESONA branding on East & South crown faces */
     const sSapta = mkOfficialLogoMat(ctx, 'kemenparekraf', {
       mode: 'badge-text', title: 'GD. SAPTA PESONA', sub: 'KEMENPAREKRAF RI',
       bg: '#f5f6f3', fg: '#0c5c66', accent: '#149a94', badgeFrac: 0.28, wPx: 1024, hPx: 256,
     });
-    const frE = frame(tCx, tCz, 0);
-    /* Mounted squarely on the wider vertical collar (r = tR*1.04 at base) clearing taper with deep octagonal bridge backing! */
-    mountLogoOnFrame(ctx, frE, tR * 1.04 + 0.24, 0, H - 11.4, 17.5, 4.0, Math.PI * 0.5, sSapta, { mat: matWhiteClean, depth: 3.8, fid, label: 'Sapta_Pesona_E' });
-    mountLogoOnFrame(ctx, frE, 0, tR * 1.04 + 0.24, H - 11.4, 17.5, 4.0, 0, sSapta, { mat: matWhiteClean, depth: 3.8, fid, label: 'Sapta_Pesona_S' });
+    const frS = frame(tCx, tCz, tRot);
+    mountLogoOnFrame(ctx, frS, (sW + 0.8) * 0.5 + 0.22, 0, 86.6, 15.8, 3.2, Math.PI * 0.5, sSapta, { mat: matWhiteClean, depth: 2.2, fid, label: 'Sapta_Pesona_E' });
+    mountLogoOnFrame(ctx, frS, 0, (sD + 0.8) * 0.5 + 0.22, 86.6, 15.8, 3.2, 0, sSapta, { mat: matWhiteClean, depth: 2.2, fid, label: 'Sapta_Pesona_S' });
   });
 
-  /* C3) MENARA MERDEKA (w497570491, 135m)
-         1:1 bi_utama.jpg & Image 3: sweeping almond/elliptical-eye curved blue-silver glass tower! */
+  /* C3) MENARA MERDEKA (w497570491, 135m, 30F — Architect: PT Airmas Asri)
+         1:1 sat_indosat_sapta_polkam.png + sv_sapta_tower_real.png right:
+         TRUE POINTED MARQUISE / ALMOND EYE (vesica piscis w/ SHARP North & South prows, NOT blunt round cylinder!),
+         vertical silver-white & champagne-bronze aluminum fins over dark reflective blue-grey curtain wall,
+         champagne-stone sculpted almond roof crown framing sunken MEP deck, landscaped podium roof garden,
+         & full Jl. Budi Kemuliaan I drop-off parcel w/ trees, palms, fence & bollards! */
   addDet('w497570491', ({ r, fid, ring, o, cx, cz, scaleR }) => {
     const H = 135;
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.004)], 0, 2.5), fid);
-    LMK.put(matMerdekaGls, ext([scaleR(ring, 0.980)], 2.5, 16.0), fid);
-    LMK.put(matBiGranite, ext([scaleR(ring, 1.002)], 2.5, 5.0), fid);
-    LMK.put(matBiGranite, ext([scaleR(ring, 1.002)], 13.8, 16.0), fid);
-    /* Iconic elliptical / almond-eye curved glass shaft (rx=16, rz=27 -> elongated north-south eye!) */
-    const rx = 15.5, rz = 27.5;
-    const shaft = new THREE.CylinderGeometry(1, 1, H - 18, 36).scale(rx, 1, rz).translate(cx, 16 + (H - 18) * 0.5, cz);
-    LMK.put(matMerdekaGls, shaft, fid);
-    /* Horizontal silver metallic spandrel bands + warm bronze vertical edge ribs */
-    for (let y = 20; y < H - 4; y += 4.2) {
-      const band = new THREE.CylinderGeometry(1, 1, 0.42, 36).scale(rx + 0.35, 1, rz + 0.35).translate(cx, y, cz);
-      LMK.put(matAluLight, band, fid);
+    /* 1) Multi-tier architectural podium w/ recessed glass lobby, champagne-stone bands & lush roof garden deck */
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.004)], -0.18, 2.4), fid);
+    LMK.put(matMerdekaGls, ext([scaleR(ring, 0.976)], 2.4, 15.6), fid);
+    LMK.put(matChampStone, ext([scaleR(ring, 1.003)], 2.4, 4.4), fid);
+    LMK.put(matChampStone, ext([scaleR(ring, 1.003)], 8.4, 9.6), fid);
+    LMK.put(matChampStone, ext([scaleR(ring, 1.006)], 13.8, 16.0), fid);
+    LMK.put(matBiRoof,     ext([scaleR(ring, 0.994)], 15.4, 16.05), fid);
+    const mdIn = (insetRing && insetRing(ring, 1.5)) || scaleR(ring, 0.92);
+    LMK.put(matChampStone, ext([scaleR(ring, 1.008), mdIn.slice().reverse()], 15.6, 17.1), fid);
+    /* Podium roof garden terraces & champagne-stone drop-off canopy facing Jl. Budi Kemuliaan I (south-west) */
+    for (const [dxG, dzG] of [[-14, 24], [12, 26], [-18, -22], [14, -24]]) {
+      LMK.put(matChampStone, box(frame(cx + dxG, cz + dzG, 0), 0, 0, 16.05, 9.2, 0.72, 6.4), fid);
+      LMK.put(matLeafD,      box(frame(cx + dxG, cz + dzG, 0), 0, 0, 16.75, 8.2, 0.62, 5.4), fid);
     }
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * Math.PI * 2;
-      const fx = cx + Math.cos(a) * (rx + 0.32), fz = cz + Math.sin(a) * (rz + 0.32);
-      LMK.put(k % 3 === 0 ? matBrassPBR : matAluLight, new THREE.BoxGeometry(0.42, H - 16, 0.65).rotateY(-a).translate(fx, 16 + (H - 16) * 0.5, fz), fid);
+    const eSW = pickFacingEdge(ring, cx, cz, -0.5, 0.85, 10);
+    if (eSW) {
+      const fCan = frame(eSW.mx + eSW.ox * 4.2, eSW.mz + eSW.oz * 4.2, Math.atan2(eSW.oz, eSW.ox));
+      LMK.put(matChampStone, box(fCan, 0, 0, 4.65, 8.6, 0.56, 15.5), fid);
+      LMK.put(matMerdekaGls, box(fCan, 0, 0, 5.18, 7.6, 0.08, 14.2), fid);
+      for (const dv of [-6.2, 6.2]) LMK.put(matChampStone, cyl(...fCan.P(3.2, dv), -0.14, 4.82, 0.32, 0.28, 10), fid);
     }
-    /* Curved cantilevered floating silver roof brow crowning the elliptical silhouette */
-    const brow = new THREE.CylinderGeometry(1, 1, 1.4, 36).scale(rx + 1.8, 1, rz + 1.8).translate(cx, H - 0.8, cz);
-    LMK.put(matAluLight, brow, fid);
-    const coreTop = new THREE.CylinderGeometry(1, 1, 4.5, 24).scale(rx * 0.72, 1, rz * 0.72).translate(cx, H + 1.4, cz);
-    LMK.put(matDarkCharc, coreTop, fid);
+
+    /* 2) TRUE POINTED ALMOND-EYE (VESICA PISCIS) TOWER SHAFT (sat_indosat_sapta_polkam.png 1:1!) */
+    const tCx = cx + 1.5, tCz = cz - 5.5, rx = 15.2, rz = 28.8, rotM = 0.04;
+    const eyeShaft = almondEyeRing(tCx, tCz, rx, rz, 16, rotM);
+    LMK.put(matMerdekaGls, ext([eyeShaft], 16.0, H - 3.5), fid);
+    /* Crisp horizontal metallic spandrel ribbons */
+    const eyeBand = almondEyeRing(tCx, tCz, rx + 0.34, rz + 0.44, 16, rotM);
+    for (let y = 20.0; y < H - 4.0; y += 4.0) {
+      LMK.put(matAluLight, ext([eyeBand], y, y + 0.36), fid);
+    }
+    /* 32 CONTINUOUS VERTICAL SILVER-WHITE & CHAMPAGNE-BRONZE ALUMINUM FINS (sv_sapta_tower_real.png right tower!) */
+    for (let i = 0; i < eyeShaft.length; i++) {
+      const p0 = eyeShaft[i], p1 = eyeShaft[(i + 1) % eyeShaft.length];
+      const mx = (p0[0] + p1[0]) * 0.5, mz = (p0[1] + p1[1]) * 0.5;
+      const nx = mx - tCx, nz = mz - tCz, nL = Math.hypot(nx, nz) || 1;
+      const finMat = (i % 4 === 0) ? matChampStone : matAluLight;
+      const fFin = frame(mx + (nx / nL) * 0.26, mz + (nz / nL) * 0.26, Math.atan2(nz, nx));
+      LMK.put(finMat, box(fFin, 0, 0, 16.0, 0.72, H - 17.5, 0.34), fid);
+    }
+    /* 3) ICONIC SCULPTED CHAMPAGNE-BEIGE POINTED ALMOND ROOF CROWN (sat_indosat_sapta_polkam.png!) */
+    const eyeCrownOut = almondEyeRing(tCx, tCz, rx + 1.15, rz + 1.65, 16, rotM);
+    const eyeCrownIn  = almondEyeRing(tCx, tCz, rx - 2.6,  rz - 4.2,  16, rotM);
+    LMK.put(matChampStone, ext([eyeCrownOut], H - 4.0, H - 1.2), fid);
+    LMK.put(matBiRoof,     ext([eyeCrownIn],  H - 1.6, H - 0.8), fid);
+    LMK.put(matChampStone, ext([eyeCrownOut, eyeCrownIn.slice().reverse()], H - 1.2, H + 3.4), fid);
+    /* Screened mechanical penthouse & cooling towers tucked neatly inside sunken almond crown */
+    LMK.put(matDarkCharc,  box(frame(tCx, tCz, rotM), 0, 0, H - 0.8, 10.5, 3.2, 16.0), fid);
+    LMK.put(matAluLight,   box(frame(tCx, tCz, rotM), 0, 0, H + 2.4, 10.9, 0.24, 16.4), fid);
     const sMdk = makeSign('merdekaSign', 'MENARA MERDEKA', null, '#152b44', '#ffffff', '#c9a24b');
-    const frM = frame(cx, cz, 0);
-    mountLogoOnFrame(ctx, frM, rx + 0.72, 0, H - 5.0, 17.0, 3.0, Math.PI * 0.5, sMdk, { mat: matAluLight, depth: 2.6, fid, label: 'Menara_Merdeka_E' });
+    const frM = frame(tCx, tCz, rotM);
+    mountLogoOnFrame(ctx, frM, rx + 0.85, 0, H - 5.4, 16.5, 2.8, Math.PI * 0.5, sMdk, { mat: matChampStone, depth: 2.2, fid, label: 'Menara_Merdeka_E' });
+
+    /* 4) Complete Menara Merdeka & Jl. Budi Kemuliaan I/II/III Surrounding Parcel Greenery & Streetscape */
+    const budiTrees = [
+      [-760, -450, 'palem', 0.96], [-760, -478, 'ketapang_tier', 0.94], [-758, -506, 'tabebuya', 0.92],
+      [-748, -424, 'palem', 0.94], [-720, -424, 'ketapang_tier', 0.92], [-692, -424, 'tabebuya_yel', 0.90],
+      [-754, -402, 'glodokan', 0.92], [-772, -396, 'ketapang_tier', 0.94], [-792, -412, 'palem', 0.94],
+      [-796, -442, 'tabebuya', 0.90], [-796, -478, 'ketapang_tier', 0.94], [-768, -522, 'glodokan', 0.92],
+    ];
+    for (let bi = 0; bi < budiTrees.length; bi++) {
+      const [tx, tz, sp, sc] = budiTrees[bi];
+      pushCompactTreeC(tx, tz, sp, sc);
+      if (bi % 2 === 0) pushShrubC(tx + 2.2, tz + 1.8, bi * 0.6, 1.55, 0.65, 1.45, 0.22, 0.52, 0.18);
+    }
   });
 }

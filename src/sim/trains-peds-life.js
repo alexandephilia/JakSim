@@ -1,3 +1,4 @@
+import { trackBand, trackNeighbours } from '../world/rail-pairs.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createTransJakartaNpcController } from './transjakarta-npc-events.js';
@@ -668,10 +669,12 @@ const RAIL_STATIONS = [];
     return false;
   };
   const KM = new THREE.Matrix4(), KQ = new THREE.Quaternion(), KY = new THREE.Vector3(0, 1, 0), KP = new THREE.Vector3(), K1 = new THREE.Vector3(1, 1, 1);
+  const portals3 = [], elevTracks = trackNeighbours(RAILPL.filter(t => t.y >= 8.5 && !t.isMrt && !t.isLrt).map(t => t.pl.p));
   for (const c of CH) {
     if (c.isLRT) continue; /* LRT Jabodebek pakai 750V DC Third-Rail, NOL kabel LAA atas! */
+    const krlElev = c.isElev && !c.isMRT;
     let prev = null, zz = 0;
-    for (let s = 6; s < c.pl.L - 6; s += 56) {
+    for (let s = 6; s < c.pl.L - 6; s += krlElev ? 28 : 56) {
       const [x, z, tx, tz] = c.pl.at(s), y = c.yAt(s), nx = tz, nz = -tx;
       if (c.isMRT && z < 5562) { prev = null; continue; }
       KQ.setFromAxisAngle(KY, Math.atan2(-tz, tx));
@@ -685,7 +688,16 @@ const RAIL_STATIONS = [];
           KP.set(x + outDirX * 1.15, y + 5.95, z); bx(0.10, 0.10, 2.05, KM.compose(KP, KQ, K1));
         } else {
           const _edCat = window.__elevDeckAt?.(x, z, 3.8);
-          if (!(_edCat && _edCat.deckY < y + 8.5)) {
+          if (krlElev) {
+            /* one portal across the whole band of parallel tracks, masts on the outer parapets */
+            const [lo, hi] = trackBand(elevTracks(x, z, nx, nz, 30)), px = x + nx * (lo + hi) / 2, pz = z + nz * (lo + hi) / 2;
+            const underJuandaRoof = x > 295 && x < 345 && z < -1806;
+            if (!underJuandaRoof && !(_edCat && _edCat.deckY < y + 8.5) && !portals3.some(q => Math.hypot(q[0] - px, q[1] - pz) < 26)) {
+              portals3.push([px, pz]);
+              for (const d of [lo - 2.67, hi + 2.67]) { KP.set(x + nx * d, y + 3.7, z + nz * d); bx(0.26, 7.2, 0.26, KM.compose(KP, KQ, K1)); }
+              KP.set(px, y + 6.9, pz); bx(0.2, 0.28, hi - lo + 5.6, KM.compose(KP, KQ, K1)); KP.set(px, y + 6.3, pz); bx(0.12, 0.12, hi - lo + 5.4, KM.compose(KP, KQ, K1));
+            }
+          } else if (!(_edCat && _edCat.deckY < y + 8.5)) {
             for (const sd of [-1, 1]) { const px = x + nx * sd * 4.1, pz = z + nz * sd * 4.1; if (inClear(px, pz)) continue; KP.set(px, y + 3.4, pz); bx(0.26, 6.8, 0.26, KM.compose(KP, KQ, K1)); }
             KP.set(x, y + 6.7, z); bx(0.22, 0.28, 8.6, KM.compose(KP, KQ, K1));
           }

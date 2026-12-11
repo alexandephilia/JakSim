@@ -3,7 +3,7 @@ import * as THREE from 'three';
 export function initBantengWave1(ctx) {
   const { frame, offR } = ctx.LK;
   const {
-    BID, FT, LMK, REC, areaR, box, centroid, cyl, edges, ext, goldM, hip, hoverable, obbOf, orient, patch, pts2, rep, spireM, stoneLM, tileM, winIstana
+    BID, FT, LMK, REC, areaR, box, centroid, cyl, edges, ext, goldM, hip, hoverable, lampLM, obbOf, orient, patch, pts2, rep, spireM, stallLM, stoneLM, tileM, winIstana
   } = ctx;
 const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughness: 0.48, metalness: 0.04 }), 'lbWhite', hoverable);
     const lbConc = patch(new THREE.MeshStandardMaterial({ color: 0xb5afa3, roughness: 0.58, metalness: 0.06 }), 'lbConc', hoverable);
@@ -27,30 +27,17 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
     if (ir) {
       const fid = BID.get(ir.id) ?? -1, [mx, mz] = centroid(orient(ir.r.map(pts2))[0]);
       /* pelataran dasar oktagonal 3 undakan andesit-basalt gelap + travertine hangat + kolam refleksi melingkar + 4 tangga agung + 4 tiang Merah-Putih */
-      LMK.put(lbBasalt, cyl(mx, mz, 0, 0.42, 22.8, 22.4, 8), fid);
-      LMK.put(lbPool, cyl(mx, mz, 0.38, 0.16, 19.6, 19.6, 8), fid); // cincin kolam refleksi sekeliling kaki monumen
-      LMK.put(lbBasalt, cyl(mx, mz, 0.42, 0.36, 16.4, 16.1, 8), fid);
+      LMK.put(lbBasalt, cyl(mx, mz, 0, 0.62, 19.0, 18.6, 8), fid);
+      LMK.put(lbPool, cyl(mx, mz, 0.38, 0.32, 17.4, 17.4, 8), fid); // cincin kolam refleksi sekeliling kaki monumen
+      LMK.put(lbBasalt, cyl(mx, mz, 0.42, 0.42, 15.4, 15.1, 8), fid);
       LMK.put(lbWhite, cyl(mx, mz, 0.78, 0.82, 13.4, 13.0, 8), fid);
       LMK.put(lbBasalt, cyl(mx, mz, 1.60, 1.05, 9.8, 9.4, 8), fid);
       /* 4 tangga seremonial kardinal (U/S/T/B) menjembatani kolam refleksi + 8 bollard lampu & 4 tiang bendera Merah-Putih */
       for (let k = 0; k < 4; k++) {
         const fa = frame(mx, mz, k * Math.PI / 2);
-        LMK.put(lbWhite, box(fa, 18.2, 0, 0.35, 7.6, 0.42, 5.2), fid);
-        for (const sd of [-1, 1]) LMK.put(lbBasalt, box(fa, 18.2, sd * 2.75, 0.35, 7.6, 0.72, 0.45), fid);
+        LMK.put(lbWhite, box(fa, 17.2, 0, 0.35, 5.0, 0.46, 5.2), fid);
+        for (const sd of [-1, 1]) LMK.put(lbBasalt, box(fa, 17.2, sd * 2.75, 0.35, 5.0, 0.76, 0.45), fid);
         for (let s = 0; s < 4; s++) LMK.put(lbWhite, box(fa, 13.8 + s * 0.72, 0, 0.42, 0.76, 1.2 - s * 0.22, 4.8), fid);
-        /* promenade aksial batu granit menyambungkan monumen ke Amfiteater, Lapangan Bola, A.A. Maramis, & Katedral */
-        const pLen = k === 1 ? 26 : k === 3 ? 34 : 38;
-        LMK.put(lbBasalt, box(fa, 22.4 + pLen * 0.5, 0, 0.04, pLen, 0.18, 6.2), fid);
-        LMK.put(lbWhite, box(fa, 22.4 + pLen * 0.5, 0, 0.18, pLen - 0.6, 0.08, 4.6), fid);
-        /* bak bunga tropis merah-emas & tiang lampu taman di kanan-kiri promenade */
-        for (let d = 26; d <= 20 + pLen; d += 12) {
-          for (const sd of [-1, 1]) {
-            const [lx, lz] = fa.P(d, sd * 4.2);
-            LMK.put(lbBasalt, cyl(lx, lz, 0.04, 0.45, 0.24, 0.16, 8), fid);
-            LMK.put(spireM, cyl(lx, lz, 0.48, 3.8, 0.08, 0.055, 6), fid);
-            LMK.put(lbGlow, new THREE.SphereGeometry(0.28, 8, 6).translate(lx, 4.42, lz), fid);
-          }
-        }
         /* tiang bendera Merah-Putih di 4 sudut diagonal pelataran */
         const angD = k * Math.PI / 2 + Math.PI / 4;
         const fxP = mx + Math.cos(angD) * 20.8, fzP = mz + Math.sin(angD) * 20.8;
@@ -99,78 +86,10 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
         LMK.put(goldM, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chPts), 10, 0.14, 6, false), fid);
       }
 
-      /* AMFITEATER & KOLAM AIR MANCUR MENARI REVITALISASI YORI ANTAR (selatan monumen, x = 817.2, z = -1424.5) */
-      const fx = mx, fz = mz + 46;
-      LMK.put(lbBasalt, cyl(fx, fz, 0.04, 0.48, 22.8, 22.5, 40), fid);
-      LMK.put(lbWhite, cyl(fx, fz, 0.46, 0.44, 18.8, 18.5, 40), fid);
-      LMK.put(lbPool, cyl(fx, fz, 0.56, 0.36, 17.4, 17.4, 40), fid);
-      /* cincin LED bawah air ganda + 12 busur semburan air parabolik + 18 jet cincin luar + pilar semburan utama 9 m! */
-      LMK.put(lbGlow, new THREE.TorusGeometry(11.4, 0.24, 6, 36).rotateX(Math.PI / 2).translate(fx, 0.94, fz), fid);
-      LMK.put(lbGlow, new THREE.TorusGeometry(5.6, 0.18, 6, 28).rotateX(Math.PI / 2).translate(fx, 0.94, fz), fid);
-      for (let k = 0; k < 12; k++) {
-        const a = k / 12 * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-        const arc = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(fx + ca * 13.8, 0.92, fz + sa * 13.8),
-          new THREE.Vector3(fx + ca * 8.2, 5.2 + (k % 2) * 1.4, fz + sa * 8.2),
-          new THREE.Vector3(fx + ca * 2.8, 1.0, fz + sa * 2.8)
-        ]);
-        LMK.put(lbJet, new THREE.TubeGeometry(arc, 12, 0.14, 6, false), fid);
-      }
-      for (let k = 0; k < 18; k++) {
-        const a = k / 18 * Math.PI * 2;
-        LMK.put(lbJet, cyl(fx + Math.cos(a) * 15.2, fz + Math.sin(a) * 15.2, 0.92, 2.8 + (k % 3) * 0.7, 0.12, 0.05, 5), fid);
-      }
-      LMK.put(lbJet, cyl(fx, fz, 0.92, 9.2, 0.42, 0.12, 10), fid);
-      /* 7 undakan amfiteater bertingkat (basalt + travertine + bangku kayu jati + 3 tangga akses radial + lampu strip hangat!) */
-      for (let st = 0; st < 7; st++) {
-        const rIn = 23.0 + st * 2.15, rOut = rIn + 2.22, hSt = 0.48 + st * 0.46;
-        const sh = new THREE.Shape();
-        for (let k = 0; k <= 24; k++) { const a = -Math.PI * 0.16 + (Math.PI * 1.32) * (k / 24); const px = Math.cos(a) * rOut, py = Math.sin(a) * rOut; k ? sh.lineTo(px, py) : sh.moveTo(px, py); }
-        for (let k = 24; k >= 0; k--) { const a = -Math.PI * 0.16 + (Math.PI * 1.32) * (k / 24); sh.lineTo(Math.cos(a) * rIn, Math.sin(a) * rIn); }
-        sh.closePath();
-        const gA = new THREE.ExtrudeGeometry(sh, { depth: hSt, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(fx, 0.05, fz);
-        LMK.put(st % 2 ? lbWhite : lbBasalt, gA, fid);
-        /* bilah bangku kayu jati hangat di tiap undakan */
-        const shB = new THREE.Shape();
-        for (let k = 0; k <= 24; k++) { const a = -Math.PI * 0.14 + (Math.PI * 1.28) * (k / 24); const px = Math.cos(a) * (rIn + 1.05), py = Math.sin(a) * (rIn + 1.05); k ? shB.lineTo(px, py) : shB.moveTo(px, py); }
-        for (let k = 24; k >= 0; k--) { const a = -Math.PI * 0.14 + (Math.PI * 1.28) * (k / 24); shB.lineTo(Math.cos(a) * (rIn + 0.32), Math.sin(a) * (rIn + 0.32)); }
-        shB.closePath();
-        LMK.put(lbTeak, new THREE.ExtrudeGeometry(shB, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(fx, 0.05 + hSt, fz), fid);
-        if (ctx.WORLD_ANCHORS) {
-          const rSeat = rIn + 0.68, floorY = 0.05 + hSt + 0.14 - 0.45;
-          const nS = 10 + st * 2;
-          for (let k = 0; k < nS; k++) {
-            const a = -Math.PI * 0.10 + (Math.PI * 1.20) * ((k + 0.5) / nS);
-            const sx = fx + Math.cos(a) * rSeat, sz = fz - Math.sin(a) * rSeat;
-            ctx.WORLD_ANCHORS.seats.push({ x: sx, y: floorY, z: sz, yaw: Math.atan2(-(fz - sz), fx - sx), kind: 'amphi', occ: -1 });
-          }
-        }
-      }
-      /* 2 Pergola Kayu-Baja Lengkung di mahkota tepi selatan amfiteater + Dinding Kutipan Sejarah (*Freedom Wall*) */
-      for (const [a0, a1] of [[Math.PI * 0.10, Math.PI * 0.42], [Math.PI * 0.58, Math.PI * 0.90]]) {
-        const rP = 39.2;
-        for (let k = 0; k <= 6; k++) {
-          const a = a0 + (a1 - a0) * (k / 6), px = fx + Math.cos(a) * rP, pz = fz - Math.sin(a) * rP;
-          LMK.put(lbBasalt, cyl(px, pz, 0.1, 3.8, 0.24, 0.20, 8), fid);
-          if (k < 6) {
-            const am = a0 + (a1 - a0) * ((k + 0.5) / 6), mx2 = fx + Math.cos(am) * rP, mz2 = fz - Math.sin(am) * rP;
-            LMK.put(lbTeak, box(frame(mx2, mz2, -am + Math.PI / 2), 0, 0, 3.82, 4.6, 0.24, 3.6), fid);
-            LMK.put(lbGlow, box(frame(mx2, mz2, -am + Math.PI / 2), 0, 0, 3.74, 3.8, 0.10, 0.22), fid);
-          }
-        }
-      }
-      /* Dinding Kutipan Sejarah (Freedom Wall) di sisi barat-selatan amfiteater */
-      { const fw = frame(fx - 34, fz - 16, 0.42);
-        LMK.put(lbBasalt, box(fw, 0, 0, 0.05, 22, 2.8, 0.72), fid);
-        LMK.put(lbBronze, box(fw, 0, 0.38, 0.75, 19.5, 1.45, 0.10), fid);
-        LMK.put(lbGlow, box(fw, 0, 0.44, 0.42, 19.5, 0.14, 0.18), fid); }
-
+      ctx.BANTENG_JET = lbJet; /* pool, amphitheatre and terrace: banteng-precinct.js */
       /* ZONA OLAHRAGA & TRACK LARI REVITALISASI LAPANGAN BANTENG (di-snap presisi milimeter ke poligon lapangan OSM w1178759823!) */
-      { const piRec = REC.a.find(a => a.id === 'w1178759823') || REC.a.find(a => a.id === 'w1178759818');
-        const oP = piRec && piRec.r ? obbOf(orient(piRec.r.map(pts2))[0]) : null;
-        const tx = oP ? oP.cx : mx - 73, tz = oP ? oP.cz : mz - 72;
-        const fTr = oP ? frame(tx, tz, oP.a) : frame(tx, tz, -0.05);
-        const TL = oP ? Math.max(58, oP.L + 10) : 68, TW2 = oP ? Math.max(38, oP.W + 10) : 44;
+      /* squared to the mapped touchline (742.5,-1469)-(794,-1495.5); averaging the outline's corners tilted the pitch */
+      { const tx = 746.4, tz = -1523.8, fTr = frame(tx, tz, Math.atan2(51.5, 26.5)), TL = 92, TW2 = 56;
         const FL = TL - 11.5, FW = TW2 - 11.5;
         /* lintasan lari karet terakota-merah + border basalt + lapangan sepak bola hijau bergaris + gawang + 4 tiang lampu sorot */
         LMK.put(lbBasalt, box(fTr, 0, 0, 0.03, TL + 1.8, 0.14, TW2 + 1.8), fid);
@@ -241,32 +160,63 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
       if (fid >= 0) Object.assign(FT[fid], { top: EH + rh + 4, hTxt: '19,5 m (Istana Kolonial 1809)', hSrc: 'Gedung A.A. Maramis / Paleis van Weltevreden (Daendels, 1809): istana Empire 8 kolom Korintia menghadap Lapangan Banteng.' });
     }
 
-    /* 3) GERBANG PASAR BARU (1820) + DERET LAMPION MERAH-EMAS DI JL. PASAR BARU (tepat di tapak OSM w1233838806: x = 806.4, z = -1939.2!) */
+    /* 3) GERBANG PASAR BARU (1820) + JEMBATAN PASAR BARU KALI CILIWUNG (VERIFIED sv_pb_gapura.png Apr 2025! tepat di tapak OSM w1233838806 & jembatan w732726445 [807,-1967]->[799,-1985]!)
+       - Gapura berdiri tepat di mulut utara Jembatan Pasar Baru (800.8, -1981.0) menghadap selatan melintasi jembatan
+       - Parapet Jembatan Pasar Baru melengkung putih-kuning emas + kisi roda besi emas + lampu klasik hijau mengapit TEPAT rentang jembatan kali (0.0 m intrusi aspal Jl. Pos!) */
     { const pbRec = REC.b.find(r => r.id === 'w1233838806'), fid = pbRec ? (BID.get(pbRec.id) ?? -1) : -1;
-      const gx = 806.4, gz = -1939.2, fPB = frame(gx, gz, 0.06); // melintang Jl. Pasar Baru (utara-selatan)
-      /* 2 menara pilar gerbang kembar krem-merah + portal utama melengkung + 2 sayap pejalan kaki */
+      /* Bridge vector South->North: [807,-1967] -> [799,-1985], dx=-8, dz=-18; tangent across bridge (West->East): [18,-8]/len => ang = atan2(-8, 18) = -0.418 rad */
+      const gx = 800.8, gz = -1981.0, fPB = frame(gx, gz, Math.atan2(-8, 18)); // +u = ENE (lebar gapura), +v = SSE (arah selatan menuju Jembatan & Jl. Pos!)
+      const cSand = 0xd6c8a8, cTeak = 0x5c3622, cTerra = 0xa84b30, cBridgeWht = 0xe8e4d8, cBridgeYel = 0xdba624, cLampGrn = 0x225a3c;
+      /* 1) Dua pilar batu alam krem masif pengapit busur semicircular + pot palem kuning-hijau di pangkal! */
       for (const sd of [-1, 1]) {
-        const [px, pz] = fPB.P(sd * 5.2, 0);
-        LMK.put(stoneLM, box(fPB, sd * 5.2, 0, 0, 2.6, 1.4, 2.8), fid);
-        LMK.put(lbWhite, box(fPB, sd * 5.2, 0, 1.4, 2.2, 7.6, 2.4), fid);
-        LMK.put(lbRed, box(fPB, sd * 5.2, 0, 5.2, 2.35, 0.9, 2.55), fid);
-        /* atap limasan oriental-kolonial bertingkat merah-terakota + mastaka emas */
-        LMK.put(tileM, new THREE.ConeGeometry(2.3, 2.4, 4).rotateY(Math.PI / 4 + fPB.ry).translate(px, 10.1, pz), fid);
-        LMK.put(goldM, new THREE.SphereGeometry(0.32, 8, 6).translate(px, 11.45, pz), fid);
+        LMK.put(stoneLM,  box(fPB, sd * 4.6, 0, -0.15, 2.65, 1.35, 2.75), fid);
+        LMK.putC(stallLM, box(fPB, sd * 4.6, 0, 1.18, 2.45, 6.25, 2.55), fid, cSand);
+        LMK.putC(stallLM, box(fPB, sd * 3.15, 1.50, 0.10, 0.85, 0.95, 0.85), fid, cBridgeYel);
+        LMK.putC(stallLM, box(fPB, sd * 3.15, 1.50, 0.35, 0.92, 0.35, 0.92), fid, cLampGrn);
       }
-      /* balok gapura melintang Jl. Pasar Baru (bebas tinggi 5,6 m!) + atap lengkung oriental + papan cahaya emas */
-      LMK.put(lbWhite, box(fPB, 0, 0, 5.6, 11.8, 2.4, 2.2), fid);
-      LMK.put(lbRed, box(fPB, 0, 0, 6.2, 10.6, 1.35, 2.36), fid);
-      LMK.put(lbGlow, box(fPB, 0, 0, 6.6, 8.8, 0.52, 2.48), fid);
-      LMK.put(tileM, box(fPB, 0, 0, 8.0, 13.6, 0.75, 3.4), fid);
-      LMK.put(tileM, box(fPB, 0, 0, 8.75, 11.2, 0.85, 2.4), fid);
-      LMK.put(goldM, box(fPB, 0, 0, 9.6, 11.4, 0.25, 0.35), fid);
-      /* deret lampion festival merah-emas menggantung di sepanjang pintu masuk pedestrian Pasar Baru */
-      for (let dz = -3; dz >= -22; dz -= 4.5) {
-        for (const sd of [-2.8, 0, 2.8]) {
-          const [lx, lz] = fPB.P(sd, dz);
-          LMK.put(lbLantern, new THREE.SphereGeometry(0.34, 8, 6).scale(1, 1.25, 1).translate(lx, 5.2, lz), fid);
-          LMK.put(goldM, cyl(lx, lz, 5.55, 0.2, 0.14, 0.14, 6), fid);
+      /* 2) Spandrel batu alam krem + bukaan busur semicircular (tinggi bersih 5,4 m!) + relief "PASAR BARU · 1820" */
+      LMK.putC(stallLM, box(fPB, 0, 0, 5.45, 11.4, 2.55, 2.40), fid, cSand);
+      for (const sd of [-1, 1]) {
+        LMK.putC(stallLM, box(fPB, sd * 3.20, 0, 4.45, 1.25, 1.15, 2.45), fid, cSand);
+        LMK.putC(stallLM, box(fPB, sd * 2.50, 0, 5.05, 1.15, 0.58, 2.45), fid, cSand);
+      }
+      for (const faceS of [-1, 1]) {
+        LMK.putC(stallLM, box(fPB, 0, faceS * 1.25, 6.15, 4.4, 0.72, 0.18), fid, cTeak);
+        LMK.put(goldM,    box(fPB, 0, faceS * 1.33, 6.22, 3.8, 0.42, 0.10), fid);
+        LMK.putC(stallLM, box(fPB, 0, faceS * 1.27, 7.02, 1.9, 0.76, 0.22), fid, cTerra);
+      }
+      /* 3) Konsol kayu jati ukir (dougong) + atap pendopo Tiongkok-Betawi genteng terakota melengkung bertingkat! */
+      LMK.putC(stallLM, box(fPB, 0, 0, 8.00, 10.6, 1.15, 2.95), fid, cTeak);
+      for (let du = -4.6; du <= 4.6; du += 1.53) {
+        LMK.putC(stallLM, box(fPB, du, 0, 8.15, 0.34, 1.10, 3.65), fid, cTeak);
+      }
+      LMK.putC(stallLM, box(fPB, 0, 0, 9.12, 13.8, 0.55, 4.45), fid, cTerra);
+      LMK.putC(stallLM, box(fPB, 0, 0, 9.65, 11.4, 0.95, 3.15), fid, cTerra);
+      LMK.putC(stallLM, box(fPB, 0, 0, 10.55, 9.8, 0.35, 0.48), fid, cTeak);
+      for (const sd of [-1, 1]) {
+        LMK.putC(stallLM, box(fPB, sd * 6.9, 0, 9.38, 1.15, 0.42, 4.65), fid, cTerra);
+      }
+      /* 4) Parapet Jembatan Pasar Baru melintasi tepat bentang Kali Ciliwung (dv = +2.5..+14.5 m, berhenti bersih sebelum aspal Jl. Pos!) */
+      for (const sd of [-1, 1]) {
+        for (let dv = 3.8; dv <= 13.2; dv += 4.4) {
+          LMK.putC(stallLM, box(fPB, sd * 5.25, dv, -0.10, 0.44, 1.32, 3.8), fid, cBridgeWht);
+          LMK.putC(stallLM, box(fPB, sd * 5.25, dv, 1.22, 0.52, 0.16, 3.9), fid, cBridgeYel);
+          LMK.put(goldM,    box(fPB, sd * 5.25, dv, 0.54, 0.12, 0.60, 2.4), fid);
+        }
+        for (const dv of [2.2, 15.0]) {
+          const [lx, lz] = fPB.P(sd * 5.25, dv);
+          LMK.putC(stallLM, box(fPB, sd * 5.25, dv, -0.10, 0.74, 1.80, 0.74), fid, cBridgeWht);
+          LMK.putC(stallLM, box(fPB, sd * 5.25, dv, 1.70, 0.84, 0.18, 0.84), fid, cBridgeYel);
+          LMK.putC(stallLM, cyl(lx, lz, 1.84, 3.4, 0.08, 0.055, 6), fid, cLampGrn);
+          LMK.put(lampLM,   new THREE.SphereGeometry(0.22, 8, 6).translate(lx, 5.34, lz), fid);
+        }
+      }
+      /* Deret lampion merah-emas lembut di atas jembatan Pasar Baru */
+      for (let dv = 3.5; dv <= 13.5; dv += 4.5) {
+        for (const sd of [-2.4, 0, 2.4]) {
+          const [lx, lz] = fPB.P(sd, dv);
+          LMK.put(lbLantern, new THREE.SphereGeometry(0.28, 8, 6).scale(1, 1.20, 1).translate(lx, 5.25, lz), fid);
+          LMK.put(goldM, cyl(lx, lz, 5.55, 0.16, 0.11, 0.11, 6), fid);
         }
       }
     }

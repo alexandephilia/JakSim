@@ -4,6 +4,7 @@
    - Elliptical diorama arc keeps Sun & Moon framed cleanly without flying off-screen
    - Crisp tight solar corona & silver lunar halo (zero murky sky/city washout!)
    ============================================================================ */
+import { SOLAR_CORE_HEAT_GLSL } from './solar-heat.js';
 
 export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
   const cx = (SX0 + SX1) * 0.5;
@@ -36,7 +37,7 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
     fog: false,
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: U.uTime, uVis: { value: 1 }, uWarm: { value: 0 } },
+    uniforms: { uTime: U.uTime, uHeatK: U.uSunHeatGlow, uVis: { value: 1 }, uWarm: { value: 0 } },
     vertexShader: `
       varying vec3 vN, vV, vP;
       void main() {
@@ -47,7 +48,7 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
-      uniform float uTime, uVis, uWarm;
+      uniform float uTime, uVis, uWarm, uHeatK;
       varying vec3 vN, vV, vP;
       float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
       float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -61,7 +62,8 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
         vec3 core = mix(vec3(1.0, 0.98, 0.86), vec3(1.0, 0.72, 0.28), uWarm);
         vec3 limb = mix(vec3(1.0, 0.68, 0.18), vec3(1.0, 0.28, 0.06), uWarm);
         /* Hot HDR core (>2.2) triggers tight selective bloom ONLY on the sun orb itself! */
-        vec3 col = mix(limb, core, pow(ndv, 0.48)) * (2.25 + 0.95 * gran);
+        ${SOLAR_CORE_HEAT_GLSL}
+        vec3 col = mix(limb, mix(core, _whiteHot, uHeatK * 0.75 * _hotC), pow(ndv, 0.48)) * (2.25 + 0.95 * gran + _heatLift);
         gl_FragColor = vec4(col, uVis);
       }`
   });
@@ -190,6 +192,7 @@ export function createCelestialOrrery({ THREE, scene, SX0, SX1, SZ0, SZ1, U }) {
   return {
     root,
     sunGroup,
+    sunCoreMat,
     moonGroup,
     update({ sunDir, moonDir, warm, night, rain = 0, proj, zoom, cam }) {
       /* Auto fade-out halus saat zoom in (zoom > 0.58 -> hilang penuh di >= 0.88) agar TIDAK PERNAH mendekat/mengganggu gedung!

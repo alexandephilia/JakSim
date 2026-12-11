@@ -29,6 +29,7 @@ import {
   isModernClusterName,
 } from '../src/world/buildings/civic-taxonomy.js';
 import { buildOwnershipIndex } from './lib/ownership-index.mjs';
+import { PLACE_PINS } from '../src/data/place-pins.js';
 import {
   resolveJakartaDistrict,
   resolveResidentialTier,
@@ -77,6 +78,7 @@ if (ifStale && fs.existsSync(META_PATH) && fs.existsSync(PARCELS_PATH) && fs.exi
         fs.statSync(TAXONOMY_PATH).mtimeMs,
         fs.statSync(DISTRICTS_PATH).mtimeMs,
         fs.statSync(OWNERSHIP_LIB_PATH).mtimeMs,
+        fs.statSync(new URL('../src/data/place-pins.js', import.meta.url)).mtimeMs,
         hasEnrichFile ? fs.statSync(ENRICH_PATH).mtimeMs : 0,
         hasGapfillFile ? fs.statSync(GAPFILL_PATH).mtimeMs : 0,
       );
@@ -543,7 +545,7 @@ function compileParcels(RAW) {
       }
     }
 
-    const placeNameRaw = (curId && curId.n) ? curId.n : (ovEnr ? (ovEnr.n || ovEnr.br || '') : '');
+    const placeNameRaw = (curId && curId.n) ? curId.n : PLACE_PINS[r.id] ? PLACE_PINS[r.id][0] : (ovEnr ? (ovEnr.n || ovEnr.br || '') : '');
     const placeConf = curId ? 1.5 : (ovEnr ? (ovEnr.cf || 0.5) : 0);
     const hasOverturePlace = !!(ovEnr && (ovEnr.n || ovEnr.br || ovEnr.cat));
     const placeDensityTier = ovEnr ? Math.min(7, (ovEnr.pc | 0)) : 0;

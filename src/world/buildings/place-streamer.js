@@ -3,6 +3,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAT_ROLE, roleToByte } from '../arch/material-roles.js';
 import { BRAND_ATLAS_ASPECT, fitBrandSign } from '../arch/tectonic-kernel.js';
 import { createBoundedWorkerPool } from '../../core/world-streamer.js';
+import { minimarketLogoGeo } from '../arch/minimarket-logo-geo.js';
 
 /**
  * High-Performance 2-Tier Spatial Place Streamer & Zero-GC Indexed Packed Geometry Merger.
@@ -193,6 +194,9 @@ export class CellGeometryBuilder {
     // Hard Aspect-Lock Invariant: fit strictly inside `[sw, sh]` at exact `BRAND_ATLAS_ASPECT` (2.00:1)
     // so NO caller anywhere in JakSim can ever emit a stretched, squished, or distorted brand sign!
     const fitted = fitBrandSign(sw, sh, BRAND_ATLAS_ASPECT);
+    /* Minimarket faces are sculpted: plate and channel letters merged into the prop bucket, lit through role 7 at night. */
+    const logo = minimarketLogoGeo(brandId, x, y, z, ang, fitted.sw, fitted.sh);
+    if (logo) { this.addGeometry('prop', logo, x, y, z, 0.55, [1, 1, 1], MAT_ROLE.ARCH_GLASS); return; }
     let d = this.brandData;
     const o = this.brandLen;
     if (o + 7 > d.length) {

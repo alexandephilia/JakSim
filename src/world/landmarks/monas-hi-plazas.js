@@ -1,3 +1,5 @@
+import { PARTS as SATRIO_MALL_PARTS } from './satrio-malls-plan.js';
+import { PARTS as RASUNA_PARTS } from './rasuna-epicentrum-plan.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from '../tile-stream-manager.js';
@@ -431,12 +433,12 @@ export async function initMonasHIPlazas(ctx) {
     }
     return ((Math.abs(n) % 997) / 997) * 50 + 1;
   };
-  const MODB_P = [];
+  const MODB_P = [], MALL_PARTS = new Set([...Object.values(SATRIO_MALL_PARTS), ...Object.values(RASUNA_PARTS)]); /* rebuilt by satrio-malls.js, which streams in after this loop */
   let _mp0 = performance.now();
   for (let pi = 0; pi < REC.p.length; pi++) {
     if ((pi & 127) === 0 && performance.now() - _mp0 > 10) { await ctx.tick0?.(); _mp0 = performance.now(); }
     const p = REC.p[pi];
-    if (DRAWN_B.has(p.id) || LMSKIP.has(p.id)) continue;
+    if (DRAWN_B.has(p.id) || LMSKIP.has(p.id) || MALL_PARTS.has(p.id)) continue;
     if (ctx.state.MONAS && p.pid === ctx.state.MONAS.r.id) continue; /* already built in Stage 0 initMonasHeroCore! */
     if (p.minaret) continue; /* already built in Stage 0 initMonasHeroCore! */
     const rings = orient(p.r.map(pts2)), c = centroid(rings[0]);

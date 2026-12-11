@@ -5,6 +5,7 @@ import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 import { resolveTreeSpeciesIndex } from '../vegetation/tree-clearance.js';
 import { buildLouveredMepYard, buildBmuAndRoofSafety } from './tectonic-grammar.js';
 import { safeRoofBox } from '../arch/tectonic-kernel.js';
+import { initMegaKuningan } from './mega-kuningan.js';
 
 /**
  * Jakarta Selatan Landmark Module D (`own: true` Photo-Verified Skyscraper Belt):
@@ -12,7 +13,6 @@ import { safeRoofBox } from '../arch/tectonic-kernel.js';
  *  - Fixes 4 critical OSM height defects:
  *      Gama Tower / Westin w227727799 (22m -> 285.5m!)
  *      Patra Jasa w484639235 (11.4m -> 80m!)
- *      The Ritz-Carlton Mega Kuningan w483409283 (15.2m -> 138m!)
  *      Oakwood Premier Cozmo w657098272 (19m -> 165m!)
  *  - Signature architectural silhouettes verified from Wikimedia photography:
  *      Balai Sarbini (1965 ribbed aluminum dome), Sampoerna Strategic Square (twin neoclassical domes),
@@ -67,7 +67,6 @@ export const SUDIRMAN_KUNINGAN_CURATION = {
   w850317449:  { n: 'Trinity Tower', h: 246, st: 2, t: 'office', own: true, note: 'Menara perkantoran 50 lantai (246 m) berkaca perak-biru berpotongan bevel tegas di Rasuna Said.' },
   w657098275:  { n: 'World Capital Tower (Mega Kuningan)', h: 244.3, st: 2, t: 'office', own: true, note: 'Menara Grade-A 51 lantai (244,3 m) berkaca biru reflektif & mahkota kaca transparan miring di Mega Kuningan.' },
   w483378449:  { n: 'Menara SMBC (BTPN Tower)', h: 223, st: 2, t: 'office', own: true, note: 'Menara perkantoran 48 lantai (223 m) bergrid sirip logam perak-zamrud di pusat Mega Kuningan.' },
-  w483409283:  { n: 'The Ritz-Carlton Jakarta, Mega Kuningan', h: 138, st: 1, t: 'hotel', own: true, note: 'Hotel mewah 26 lantai (138 m, FIX bug OSM 15,2 m!) berfasad neoklasik krem-sampanye di Mega Kuningan.' },
   w104760635:  { n: 'JW Marriott Hotel Jakarta', h: 128, st: 1, t: 'hotel', own: true, note: 'Hotel bintang 5 30 lantai berfasad batu kapur krem-hangat & kubah kecil klasik di Mega Kuningan.' },
   w657098272:  { n: 'Oakwood Premier Cozmo', h: 165, st: 2, t: 'hotel', own: true, note: 'Menara apartemen servis mewah 45 lantai (165 m, FIX bug OSM 19 m!) berkaca biru-perak di Mega Kuningan.' },
   w125699132:  { n: 'Cyber 2 Tower', h: 156, st: 2, t: 'office', own: true, note: 'Menara perkantoran kaca biru-gelap & bingkai aluminium perak di HR Rasuna Said.' },
@@ -194,12 +193,9 @@ export function initSudirmanKuninganGatsu(ctx) {
   const logoFourSeasons = mkOfficialLogoMat(ctx, 'four-seasons', { mode: 'fascia', bg: '#181614', accent: '#e0c68c', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
   const logoRaffles     = mkOfficialLogoMat(ctx, 'raffles',      { mode: 'fascia', bg: '#141a20', accent: '#d6b66a', invertDarkToWhite: true, wPx: 512, hPx: 160, padX: 0.08, padY: 0.12 });
   const logoDbs         = mkOfficialLogoMat(ctx, 'dbs',          { mode: 'fascia', bg: '#16222c', accent: '#e01e24', invertDarkToWhite: true, wPx: 512, hPx: 160, padX: 0.08, padY: 0.12 });
-  const logoLotte       = mkOfficialLogoMat(ctx, 'lotte',        { mode: 'fascia', bg: '#f8f6f2', accent: '#d41b2c', wPx: 512, hPx: 160, padX: 0.10, padY: 0.14 });
   const logoTokopedia   = mkOfficialLogoMat(ctx, 'tokopedia',    { mode: 'fascia', bg: '#122218', accent: '#42b549', invertDarkToWhite: true, wPx: 512, hPx: 160, padX: 0.08, padY: 0.12 });
-  const logoKuncit      = mkOfficialLogoMat(ctx, 'kuningan-city',{ mode: 'fascia', bg: '#261812', accent: '#ee9844', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
   const logoAxa         = mkOfficialLogoMat(ctx, 'axa',          { mode: 'fascia', bg: '#102446', accent: '#e0242a', wPx: 512, hPx: 160, padX: 0.10, padY: 0.12 });
   const logoSmbc        = mkOfficialLogoMat(ctx, 'smbc',         { mode: 'fascia', bg: '#0c3022', accent: '#80c832', invertDarkToWhite: true, wPx: 512, hPx: 160, padX: 0.08, padY: 0.12 });
-  const logoRitz        = mkOfficialLogoMat(ctx, 'ritz-carlton', { mode: 'fascia', bg: '#14171f', accent: '#d8b566', wPx: 512, hPx: 180, padX: 0.06, padY: 0.10 });
   const logoJw          = mkOfficialLogoMat(ctx, 'jw-marriott',  { mode: 'fascia', bg: '#181410', accent: '#d6b062', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
   const logoBankMega    = mkOfficialLogoMat(ctx, 'bank-mega',    { mode: 'fascia', bg: '#1a1610', accent: '#f29f05', invertDarkToWhite: true, wPx: 512, hPx: 160, padX: 0.08, padY: 0.12 });
   const logoPlazaSem    = mkOfficialLogoMat(ctx, 'plaza-semanggi', { mode: 'fascia', bg: '#181a22', accent: '#d8b056', wPx: 512, hPx: 160, padX: 0.06, padY: 0.10 });
@@ -1568,41 +1564,6 @@ export function initSudirmanKuninganGatsu(ctx) {
   });
 
   /* =========================================================================
-     7) BAKRIE TOWER (w121129239 — 214 m, verified bakrie_tower.jpg!)
-        HOK 3 bundled twisting/undulating dark midnight-blue diagrid glass blades stepped at the crown!
-     ========================================================================= */
-  addDet('w121129239', ({ fid, cx, cz, ring, f, o }) => {
-    const L = Math.max(36, o.L * 0.78), W = Math.max(26, o.W * 0.68);
-    LMK.put(matSkDark, ext([scaleR(ring, 0.96)], -0.15, 12.0), fid);
-    /* 3 Bilah Menara Bergelombang (Sinusoidal Undulating Z-Twist Blades — persis foto bakrie_tower.jpg!) */
-    const blades = [
-      [-L * 0.28, 214.0, 0.0],
-      [0.0,       204.0, 0.65],
-      [+L * 0.28, 192.0, 1.30],
-    ];
-    const segs = 16;
-    for (const [uBase, hMax, ph] of blades) {
-      const bL = L * 0.31, bW = W * 0.72;
-      const dy = (hMax - 10.0) / segs;
-      for (let i = 0; i < segs; i++) {
-        const t = i / segs, y0 = 10.0 + i * dy;
-        const twistU = Math.sin(t * Math.PI * 2.0 + ph) * 3.8;
-        const twistV = Math.cos(t * Math.PI * 1.6 + ph) * 3.4;
-        const bulge = 1.0 + 0.14 * Math.sin(t * Math.PI * 2.2);
-        LMK.put(matBakrieGlass, box(f, uBase + twistU, twistV, y0, bL * bulge, dy + 0.35, bW * bulge), fid);
-        /* Pita diagrid perak halus di sekeliling setiap segmen gelombang */
-        if (i % 2 === 0) {
-          LMK.put(matSkSilver, box(f, uBase + twistU, twistV, y0 + dy * 0.5, bL * bulge + 0.45, 0.42, bW * bulge + 0.45), fid);
-        }
-      }
-      LMK.put(matRimCool, box(f, uBase, 0, hMax + 0.2, bL * 0.96, 0.38, bW * 0.68), fid);
-    }
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.96), cx, cz, -1, 0, 10.0, 18, 4.4, logoBakrie, {
-      backing: { mat: matSkDark, depth: 0.42, fid }, label: 'Bakrie Tower Podium',
-    });
-  });
-
-  /* =========================================================================
      8) MENARA TELKOM LANDMARK (220 m) & CAPITAL PLACE / FOUR SEASONS (215 m)
      ========================================================================= */
   addDet('w156830023', ({ fid, cx, cz, ring, f, o }) => {
@@ -1675,19 +1636,6 @@ export function initSudirmanKuninganGatsu(ctx) {
     });
   });
 
-  addDet('w512873522', ({ fid, cx, cz, ring }) => {
-    /* LOTTE MALL (Ciputra World 1 — full own:true retail podium!) */
-    const H = 26;
-    LMK.put(matSkCream,      ext([safeInset(scaleR(ring, 0.996), 0.50)], -0.15, H - 1.2), fid);
-    LMK.put(matCiputraGlass, ext([scaleR(ring, 0.996)], 4.5, 18.5), fid);
-    for (let y = 5.0; y <= 20.0; y += 4.6) LMK.put(matSkSilver, ext([scaleR(ring, 1.002)], y, y + 0.65), fid);
-    LMK.put(matSkCream, hollowParapet(ring, H - 1.5, H + 1.05, 0.0, 1.65), fid);
-    LMK.put(matSkRoof,  ext([safeInset(ring, 1.50)], H - 1.4, H - 0.45), fid);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 1.002), cx, cz, 0, -1, 21.0, 22, 5.4, logoLotte, {
-      backing: { mat: matSkWhite, depth: 0.45, fid }, label: 'Lotte Mall Satrio',
-    });
-  });
-
   addDet('w484645138', ({ fid, cx, cz, ring }) => {
     /* TOKOPEDIA TOWER (207 m) */
     const H = 207;
@@ -1713,19 +1661,6 @@ export function initSudirmanKuninganGatsu(ctx) {
   /* =========================================================================
      10) KUNINGAN CITY MALL, AXA TOWER (195 m), DENPASAR RESIDENCE (218 m) — verified kuningan_city.jpg!
      ========================================================================= */
-  addDet('w228763259', ({ fid, cx, cz, ring }) => {
-    /* KUNINGAN CITY MALL (38 m): unmistakable warm terracotta-copper horizontally louvered facade! */
-    const H = 38;
-    LMK.put(matSkDark,   ext([safeInset(scaleR(ring, 0.995), 0.50)], -0.15, 12.0), fid);
-    LMK.put(matAxaGlass, ext([scaleR(ring, 0.995)], 2.5, 11.5), fid);
-    LMK.put(matSkCopper, ext([scaleR(ring, 0.992)], 12.0, H - 1.5), fid);
-    for (let y = 14.5; y <= H - 3.0; y += 3.8) LMK.put(matSkDark, ext([scaleR(ring, 0.998)], y, y + 0.55), fid);
-    LMK.put(matSkRoof,   ext([scaleR(ring, 0.93)], H - 1.0, H + 0.4), fid);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.998), cx, cz, 0, -1, 26.0, 24, 5.8, logoKuncit, {
-      backing: { mat: matSkDark, depth: 0.45, fid }, label: 'Kuningan City Mall',
-    });
-  });
-
   addDet('w660496973', ({ fid, cx, cz, ring, f, o }) => {
     /* AXA TOWER (195 m): elliptical emerald-teal glass tower + open silver crown ring + dark mechanical roof! */
     const H = 195, rx = Math.max(16, o.L * 0.46), rz = Math.max(13, o.W * 0.46);
@@ -1758,15 +1693,6 @@ export function initSudirmanKuninganGatsu(ctx) {
          JW MARRIOTT (128 m), OAKWOOD (FIX 165 m!), CYBER 2 (156 m), SOPO DEL A/B,
          WISMA MULIA 1/2, CENTENNIAL (164 m), PATRA JASA (FIX 80 m!), JAMSOSTEK N/S, BANK MEGA
      ========================================================================= */
-  addDet('w850317449', ({ fid, ring }) => {
-    const H = 246;
-    LMK.put(matSkDark,    ext([scaleR(ring, 0.98)], -0.15, 18.0), fid);
-    LMK.put(matMoriGlass, ext([scaleR(ring, 0.92)], 18.0, 198.0), fid);
-    LMK.put(matMoriGlass, ext([scaleR(ring, 0.84)], 198.0, H - 6.0), fid);
-    for (let y = 28.0; y <= H - 10.0; y += 11.0) LMK.put(matSkSilver, ext([scaleR(ring, y < 198 ? 0.932 : 0.852)], y, y + 0.55), fid);
-    addCleanCrown(ring, H - 6.0, matSkSilver, matRimCool, fid, 6.8, 0.86, 0.78);
-  });
-
   addDet('w657098275', ({ fid, ring }) => {
     const H = 244.3;
     LMK.put(matSkSilver,  ext([scaleR(ring, 0.98)], -0.15, 18.0), fid);
@@ -1783,18 +1709,6 @@ export function initSudirmanKuninganGatsu(ctx) {
     addCleanCrown(ring, H - 5.0, matSkSilver, matRimWarm, fid, 6.2, 0.94, 0.86);
     mountLogoFlushOnRing(ctx, scaleR(ring, 0.94), cx, cz, 0, -1, H - 1.5, 18, 4.6, logoSmbc, {
       backing: { mat: matSkDark, depth: 0.42, fid }, label: 'Menara SMBC',
-    });
-  });
-
-  addDet('w483409283', ({ fid, cx, cz, ring }) => {
-    /* THE RITZ-CARLTON MEGA KUNINGAN (FIX 15.2 m -> 138 m!) */
-    const H = 138;
-    LMK.put(matSkCream,   ext([scaleR(ring, 0.99)], -0.15, 22.0), fid);
-    LMK.put(matGoldGlass, ext([scaleR(ring, 0.82)], 22.0, H - 8.0), fid);
-    for (let y = 28.0; y <= H - 10.0; y += 7.5) LMK.put(matSkCream, ext([scaleR(ring, 0.845)], y, y + 1.25), fid);
-    addCleanCrown(ring, H - 8.0, w1Champ, matRimWarm, fid, 8.2, 0.85, 0.77);
-    mountLogoFlushOnRing(ctx, scaleR(ring, 0.85), cx, cz, 0, -1, H - 3.5, 20, 5.0, logoRitz, {
-      backing: { mat: matSkDark, depth: 0.42, fid }, label: 'Ritz-Carlton Mega Kuningan',
     });
   });
 
@@ -2041,4 +1955,6 @@ export function initSudirmanKuninganGatsu(ctx) {
       mountLogoOnFrame(ctx, rf, 0, -(W * 0.5 + 0.38), H - 1.9, 22.0, 3.6, Math.PI, signBpjsTk, { mat: matSkDark, depth: 0.22, fid });
     });
   }
+  /* Mega Kuningan towers and ring verges ride this task so the south_semanggi_scbd region streams them. */
+  initMegaKuningan(ctx);
 }

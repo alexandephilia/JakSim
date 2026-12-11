@@ -81,6 +81,7 @@ export function solveResidentialAmenities(areas, roadIntel, checks = {}, opts = 
   const railNear = checks.railNear || (() => false);
   const inCustomSterile = checks.inCustomSterile || (() => false);
   const elevDeckAt = checks.elevDeckAt || (() => false);
+  const ponds = opts.ponds || [];
 
   const props = []; // { unit, x, y, z, yaw, sx, sy, sz, col, areaId, kind }
   const bulbs = []; // [x, y, z]
@@ -93,6 +94,7 @@ export function solveResidentialAmenities(areas, roadIntel, checks = {}, opts = 
     if (inBld(px, pz, bldPad)) return false;
     if (roadIntel && roadIntel.isOnGroundCarriageway(px, pz, rdPad)) return false;
     if (inCustomSterile(px, pz, 1.0)) return false;
+    for (const w of ponds) if (pointInRing(px, pz, w) || distToRingEdge(px, pz, w) < 2) return false;
     if (onWater(px, pz) || railNear(px, pz, 8.0) || elevDeckAt(px, pz, 6.0)) return false;
     return true;
   };
@@ -131,6 +133,10 @@ export function solveResidentialAmenities(areas, roadIntel, checks = {}, opts = 
     const toWorld = (u, v) => [bx0 + tx * u + nx * v, bz0 + tz * u + nz * v];
     const baseYaw = Math.atan2(-tz, tx);
     const areaId = String(item.id || `a_${ai}`);
+    /* Skip curated Kemensetneg twin hard-court tennis courts (built 1:1 in monas-ring-outer-blocks.js!) */
+    if (areaId === 'w1321788282' || areaId === 'w1321788283') continue;
+    /* Lapangan Banteng courts are drawn by banteng-precinct.js */
+    if (/^w1178759(818|82[1-8])$/.test(areaId)) continue;
 
     if (t === 'pi' && A <= 3200) {
       // Find largest inscribed safe court rectangle inside polygon & clear of buildings/roads
@@ -348,7 +354,7 @@ export function solveResidentialAmenities(areas, roadIntel, checks = {}, opts = 
  */
 export function emitResidentialAmenities(REC, pts2, orient, roadIntel, checks, add, pklBulbs) {
   if (!REC || !Array.isArray(REC.a)) return { nCourts: 0, nParks: 0, nProps: 0, sampleCourt: null, samplePark: null };
-  const areas = [];
+  const areas = [], ponds = REC.a.filter(r => r && r.t === 'wa' && r.r && r.r[0]).map(r => pts2(r.r[0])).filter(w => w.length > 2 && polyAreaAbs(w) < 9000);
   for (let i = 0; i < REC.a.length; i++) {
     const r = REC.a[i];
     if (!r || (r.t !== 'pi' && r.t !== 'pk' && r.t !== 'gd') || !r.r || !r.r[0]) continue;
@@ -356,7 +362,7 @@ export function emitResidentialAmenities(REC, pts2, orient, roadIntel, checks, a
     if (!rings || !rings[0] || rings[0].length < 3) continue;
     areas.push({ id: r.id, t: r.t, n: r.n || '', ring: rings[0] });
   }
-  const res = solveResidentialAmenities(areas, roadIntel, checks);
+  const res = solveResidentialAmenities(areas, roadIntel, checks, { ponds });
   for (let i = 0; i < res.props.length; i++) {
     const p = res.props[i];
     add(p.unit, p.x, p.y, p.z, p.yaw, p.sx, p.sy, p.sz, p.col);

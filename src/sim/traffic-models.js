@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildCarBodies } from './car-bodies.js';
 import { buildExtraVehicleGeometries } from './traffic-models-extra.js';
 
 /**
@@ -1034,5 +1035,6 @@ export function buildVehicleGeometries({ colorize, fillAttr }) {
       TJW, TJB, TJS, DK, CHRM, TRIM, BUMP, HEAD, TAIL, AMB,
       prep, taperZ, sculptBody, addWheelFlares, box, ext, cyl, cap, ball, wheelSet, vehGeo, boxWheels
     }),
+    ...buildCarBodies(),
   };
 }

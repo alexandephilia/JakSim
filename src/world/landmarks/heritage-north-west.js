@@ -107,73 +107,6 @@ export function initHeritageNorthWest(ctx) {
           c.fillText(sub, w / 2, h * 0.78);
         }, 0.42);
 
-        /* 1) HOTEL BOROBUDUR JAKARTA (w121706052 — 1:1 foto borobudur_0.jpg!):
-              Monumen modernis-brutalis tropis putih 1974 (68 m): pelat sunshade balkon horizontal rapat 14 lantai,
-              mahkota eksekutif kantilever 3 lantai berkolom vertikal dalam, penthouse kaca toska datar, menara tangga ujung bertingkat,
-              porte-cochère utara, papan monumen "HOTEL BOROBUDUR JAKARTA", & Taman Tropis 23 Acre + Kolam Renang Olimpiade! */
-        addDet('w121706052', ({ r, fid, ring, o, cx, cz, scaleR }) => {
-          const H = 60.0, PH = 66.5;
-          /* Badan utama tertanam ke tanah (y = -0.6..49 m) + kaca kamar gelap di balik sunshade horizontal rapat */
-          LMK.put(matColWhite, ext([ring], -0.6, 8.2), fid); // podium lobi & ballroom
-          LMK.put(matBoroGlass, ext([scaleR(ring, 0.988)], 8.0, 49.5), fid);
-          /* 13 sabuk balkon/sunshade beton putih horizontal tebal yang menjadi ciri khas fasad Hotel Borobudur! */
-          for (let y = 9.5; y <= 48.5; y += 3.15) {
-            LMK.put(matColWhite, ext([scaleR(ring, 1.006)], y, y + 1.05), fid);
-          }
-          /* Mahkota Eksekutif Brutalis 3 Lantai Kantilever (y = 49.5..59.5 m) dengan kolom sirip vertikal dalam (persis foto borobudur_0.jpg!) */
-          LMK.put(matBoroGlass, ext([scaleR(ring, 0.996)], 49.5, H), fid);
-          LMK.put(matColWhite,  ext([scaleR(ring, 1.015)], 49.2, 50.6), fid); // bibir kantilever bawah mahkota
-          LMK.put(matColWhite,  ext([scaleR(ring, 1.016)], H - 1.1, H + 0.5), fid); // bibir atap mahkota
-          for (const e of edges(ring, 10)) {
-            const nFin = Math.max(3, Math.round(e.l / 4.4));
-            for (let i = 0; i <= nFin; i++) {
-              LMK.put(matColWhite, box(e.fr, e.l * i / nFin, -0.55, 49.6, 1.25, H - 49.6, 1.65), fid);
-            }
-          }
-          /* Penthouse Kaca Toska Panoramik Tengah (y = 60..66.5 m) + overstek atap datar + menara lift pusat & ujung bertingkat! */
-          LMK.put(matBoroGlass, box(o, 0, 0, H, o.L * 0.34, 5.2, o.W * 0.36), fid);
-          LMK.put(matColWhite,  box(o, 0, 0, H + 5.1, o.L * 0.38, 1.25, o.W * 0.42), fid);
-          LMK.put(matColWhite,  box(o, -o.L * 0.04, 0, H + 6.2, 16.5, 8.2, 12.0), fid); // inti lift beton putih
-          for (const su of [-0.46, 0.46]) {
-            LMK.put(matColWhite, box(o, su * o.L, 0, 0, 14.5, H + 4.8, 22.0), fid); // menara tangga brutalis ujung timur & barat
-            LMK.put(matColWhite, box(o, su * o.L + Math.sign(su) * 2.2, 0, 28, 8.5, H - 24, 15.0), fid); // kantilever tangga ujung
-          }
-          /* Porte-Cochère Lobi Utara (menghadap Jl. Lapangan Banteng Selatan, sisi -v) + Papan Monumen "HOTEL BOROBUDUR JAKARTA" */
-          const [pcX, pcZ] = o.P(-18, -o.W * 0.42);
-          LMK.put(matColWhite, box(o, -18, -o.W * 0.48, 5.8, 36.0, 1.15, 13.5), fid);
-          for (const du of [-32, -22, -12, -2]) LMK.put(matColWhite, cyl(...o.P(du, -o.W * 0.52), -0.4, 6.4, 0.48, 0.42, 10), fid);
-          const matBoroSign = mkGlowSignMat(768, 160, 'boroLogoSign', (c, w, h) => {
-            c.fillStyle = '#242220'; c.fillRect(0, 0, w, h);
-            c.strokeStyle = '#d4af5a'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
-            c.fillStyle = '#e8c872'; c.font = 'bold 46px Georgia,serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-            c.fillText('HOTEL BOROBUDUR', w / 2, h * 0.42);
-            c.fillStyle = '#f2ede0'; c.font = '600 28px Georgia,serif';
-            c.fillText('J A K A R T A', w / 2, h * 0.76);
-          }, 0.48);
-          /* Papan monumen di gerbang Jl. Lapangan Banteng Selatan (865, -1338 -> terverifikasi +9.1 m bebas jalan!) */
-          const fBS = frame(865, -1338, o.a);
-          LMK.put(matAndesite, box(fBS, 0, 0, -0.3, 14.5, 3.6, 1.2), fid);
-          placeFreeSign(865 - fBS.v[0] * 0.68, 2.0, -1338 - fBS.v[1] * 0.68, 13.4, 2.8, Math.atan2(-fBS.v[0], -fBS.v[1]), matBoroSign);
-          /* TAMAN TROPIS 23 ACRE + KOLAM RENANG OLIMPIADE 50 m + LAPANGAN TENIS (905, -1206 -> +63.9 m bebas semua jalan!) */
-          const fGrd = frame(905, -1206, o.a);
-          LMK.put(w1Green,     box(fGrd, 0, 0, 0.02, 148, 0.14, 72), fid);
-          LMK.put(matColWhite, box(fGrd, -22, 0, 0.14, 62, 0.24, 30), fid); // dek marmer putih kolam Olimpiade
-          LMK.put(matBoroPool, box(fGrd, -22, 0, 0.32, 50, 0.14, 21), fid); // air biru toska Olimpiade 50x21 m
-          for (let ln = -7; ln <= 7; ln += 3.5) LMK.put(matColWhite, box(fGrd, -22, ln, 0.44, 48, 0.04, 0.14), fid); // garis lintasan renang
-          /* Lapangan tenis hijau-biru + gazebo kolam + deret semak tropis bergoyang angin! */
-          LMK.put(matCourtBlue,  box(fGrd, 38, 0, 0.16, 36, 0.14, 20), fid);
-          LMK.put(matCourtGreen, box(fGrd, 38, 0, 0.28, 24, 0.06, 11), fid);
-          LMK.put(matColTeak,    box(fGrd, 10, -12, 0.16, 10, 3.4, 6), fid);
-          LMK.put(matColTerra,   hip(fGrd, 4.5, 15.5, -15.5, -8.5, 3.55, 5.2), fid);
-          for (let k = -6; k <= 6; k++) {
-            for (const sv of [-30, 30]) {
-              const [bx, bz] = fGrd.P(k * 10.5, sv);
-              window.__EXTRA_SHRUBS.push([bx, 0.08, bz, k * 0.9, 1.55, 1.25, 1.55, 0.22, 0.50, 0.16]);
-            }
-          }
-          if (fid >= 0) Object.assign(FT[fid], { top: PH + 10, hTxt: '68 m (18 lantai, 1974)', hSrc: 'Hotel Borobudur Jakarta: fasad beton modernis putih bersirip horizontal, mahkota eksekutif 3 lantai, taman tropis 23 acre & kolam renang Olimpiade.' });
-        });
-
         /* 2) GEDUNG KESENIAN JAKARTA / SCHOUWBURG WELTEVREDEN 1821 (w155112805 — 1:1 foto gkj_0.jpg!):
               Neoklasik putih murni (#efece4) + atap limasan genteng terakota cerah (#c85226) +
               PORTIKO PORTE-COCHÈRE 3 BUSUR LENGKUNG SEMICIRCULAR dengan pilar Korintia persegi berpasangan menghadap Jl. Pos (-u),
@@ -393,6 +326,15 @@ export function initHeritageNorthWest(ctx) {
           /* Dek atap datar tenggelam + ruang mesin tengah & antena komunikasi */
           LMK.put(matPosSoff,  ext([scaleOct(0.96)], 21.1, 21.45), fid);
           LMK.put(matPosClad,  cyl(octCx, octCz, 21.4, 2.8, 12.5, 12.2, 8), fid);
+          LMK.put(matPosSoff,  ext([scaleOct(1.02)], 22.3, 22.62), fid);
+          LMK.put(matPosCrown, hollowParapet(scaleOct(1.078), 22.4, 23.3, 0, 0.5), fid);
+          octRing.forEach(([x, z], i) => {
+            const [nx, nz] = octRing[(i + 1) % 8], ax = x - octCx, az = z - octCz, ang = Math.atan2(az, ax), rr = Math.hypot(ax, az);
+            LMK.put(matPosCrown, box(frame(octCx + ax * 0.64, octCz + az * 0.64, ang), 0, 0, 22.5, rr * 0.66, 0.42, 0.7), fid);
+            const mx = (ax + nx - octCx) / 2, mz = (az + nz - octCz) / 2, fm = frame(octCx + mx * 0.68, octCz + mz * 0.68, Math.atan2(mz, mx));
+            if (i % 2) { LMK.put(matBoroGlass, box(fm, 0, 0, 22.5, 12, 0.7, 7), fid); LMK.put(matPosClad, box(fm, 0, 0, 22.5, 12.6, 0.45, 7.6), fid); }
+            else for (const u of [-4, 0, 4]) { LMK.put(matPosClad, box(fm, u, 0, 22.5, 3, 1.5, 3.4), fid); LMK.put(matPosSoff, cyl(...fm.P(u, 0), 24, 0.14, 1.1, 1.1, 12), fid); }
+          });
           LMK.put(spireM,      cyl(octCx + 5, octCz - 4, 24.1, 6.5, 0.09, 0.04, 6), fid);
           /* 4) KANOPI PINTU MASUK SELATAN (sisi e7: [803,-1699.5]->[835,-1692] menghadap Jl. Lapangan Banteng Utara) + "GEDUNG POS IBUKOTA"! */
           const frontE = octEdges.reduce((best, e) => (!best || (e.a[1] + e.b[1]) > (best.a[1] + best.b[1])) ? e : best, null);
@@ -470,49 +412,6 @@ export function initHeritageNorthWest(ctx) {
             }
           }
           if (fid >= 0) Object.assign(FT[fid], { top: 26, hTxt: '22,5 m (5 lantai oktagonal)', hSrc: 'Gedung Pos Ibukota / Kantor Pos Besar Jakarta 10000: bangunan oktagonal bermahkota fasia perak kantilever, jendela busur segmental, kanopi GEDUNG POS IBUKOTA, pylon POS IND, & Patung Pak Pos bersepeda.' });
-        });
-
-        /* 4) RAGUSA ES ITALIA 1932 & DERET KOLONIAL JL. VETERAN I (w493611541 — 1:1 foto ragusa_1.jpg!):
-              Rumah toko Batavia 2 lantai krem-hangat menghadap timur (+v) ke Jl. Veteran I:
-              - Bay hero Ragusa No. 10 (sisi selatan): KERAMIK DINDING BIRU MUDA (#9ac6df), PINTU & KUSEN KAYU BIRU TUA (#264488),
-                KANOPI BETON PUTIH DATAR, PAPAN NAMA MENJOROK PUTIH "Ragusa" (MERAH) / "ES ITALIA" (BIRU),
-                trotoar semen merah-bata + 2 gerobak kayu kuliner sate/gado-gado ikonik! */
-        addDet('w493611541', ({ r, fid, ring, o }) => {
-          const EH = 8.2, RH = 11.4;
-          LMK.put(matColCream, ext([ring], -0.4, EH), fid);
-          LMK.put(matColTerra, hip(o, o.u0 - 0.5, o.u1 + 0.5, o.v0 - 0.5, o.v1 + 0.5, EH, RH), fid);
-          /* Trotoar semen merah-bata sepanjang tepi Jl. Veteran I (+v) */
-          const fV = o.W * 0.5;
-          LMK.put(matRedSide,  box(o, 0, fV + 1.15, 0.02, o.L, 0.14, 2.3), fid);
-          LMK.put(matColWhite, box(o, 0, fV + 1.05, 3.65, o.L + 0.4, 0.28, 2.2), fid); // kanopi beton menerus deret ruko Veteran I
-          /* Jendela horizontal kaca gelap lantai 2 sepanjang deret kolonial */
-          for (let du = -o.L * 0.42; du <= o.L * 0.42; du += 5.4) {
-            LMK.put(matBoroGlass, box(o, du, fV + 0.12, 4.7, 3.8, 2.1, 0.20), fid);
-            LMK.put(matColWhite,  box(o, du, fV + 0.20, 4.6, 4.1, 0.18, 0.28), fid);
-          }
-          /* BAY HERO RAGUSA ES ITALIA NO. 10 (du = -11.5 m tepat di titik GPS Nominatim 268.9, -1548.6!) */
-          const rU = -11.5;
-          LMK.put(matRagTile,  box(o, rU, fV + 0.16, 0.16, 9.8, 1.55, 0.22), fid); // keramik dinding biru muda setinggi pinggang!
-          LMK.put(matRagBlue,  box(o, rU, fV + 0.18, 0.16, 4.2, 3.35, 0.26), fid); // kusen pintu & jendela kayu biru tua!
-          LMK.put(matDarkCharc,box(o, rU, fV + 0.24, 0.22, 2.8, 2.95, 0.22), fid); // pintu masuk kedai es krim
-          /* Papan nama menjorok ikonik: latar putih, "Ragusa" merah tegas di atas "ES ITALIA" biru serif! */
-          const matRagSign = mkGlowSignMat(512, 256, 'ragusaEsItalia', (c, w, h) => {
-            c.fillStyle = '#f5f3ee'; c.fillRect(0, 0, w, h);
-            c.strokeStyle = '#c8c4bc'; c.lineWidth = 6; c.strokeRect(4, 4, w - 8, h - 8);
-            c.fillStyle = '#c82a24'; c.font = 'bold italic 108px Georgia,serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-            c.fillText('Ragusa', w / 2, h * 0.38);
-            c.fillStyle = '#244b8f'; c.font = '900 58px Georgia,serif';
-            c.fillText('ES ITALIA', w / 2, h * 0.78);
-          }, 0.55);
-          const [rsX, rsZ] = o.P(rU, fV + 1.65);
-          LMK.put(matColWhite, box(o, rU, fV + 1.55, 3.85, 5.2, 2.55, 0.34), fid);
-          placeFreeSign(rsX + o.v[0] * 0.18, 5.12, rsZ + o.v[1] * 0.18, 5.0, 2.45, Math.atan2(o.v[0], o.v[1]), matRagSign);
-          /* 2 Gerobak kuliner kayu ikonik di trotoar depan Ragusa (sate & gado-gado persis ragusa_1.jpg!) */
-          for (const gOff of [-3.2, 3.4]) {
-            LMK.put(matColTeak, box(o, rU + gOff, fV + 1.45, 0.20, 1.45, 1.25, 0.85), fid);
-            LMK.put(matColWhite, box(o, rU + gOff, fV + 1.45, 1.45, 1.55, 0.18, 0.95), fid);
-          }
-          if (fid >= 0) Object.assign(FT[fid], { top: RH + 2, hTxt: '11,4 m (Heritage 1932)', hSrc: 'Ragusa Es Italia (Jl. Veteran I No. 10, 1932): fasad kolonial krem, keramik biru muda, pintu biru tua, papan ikonik Ragusa ES ITALIA, & gerobak trotoar.' });
         });
 
         /* 5) PASTORAN & MUSEUM KATEDRAL (w155112795, panel surya persis foto 3!) + KOMPLEKS 7 GEDUNG SANTA URSULA (1:1 foto 3 & ursula_1.jpg!) */
@@ -677,46 +576,6 @@ export function initHeritageNorthWest(ctx) {
           putHipWithRidge(matColTerra, fr, -19.87 - ov, -12.0, -5.91 - ov, 5.06 + ov, EH, EH + 2.5, fid);
           putColonialWindows(ring, EH, fid, false);
         });
-
-        /* 6) STASIUN LAYANG KRL JUANDA (325.3, -1842.0 — aligned 1:1 with ctx.state.JUANDA stop & commuters, tangent -1.608 rad -> 100% clear of KRL trains & roads!):
-              Concourse bawah (0..7.4 m) + peron kembar samping (v = ±4.0..±8.4 m, y = 10.1 m) bergaris kuning taktil +
-              kanopi lengkung putih-oranye KAI Commuter (16.5..19.5 m) + papan "STASIUN JUANDA"! */
-        {
-          const jA = [328.0, -1769.0], jB = [322.6, -1915.0];
-          const jAng = Math.atan2(jB[1] - jA[1], jB[0] - jA[0]);
-          const fJ = frame((jA[0] + jB[0]) * 0.5, (jA[1] + jB[1]) * 0.5, jAng), jL = 136;
-          /* Concourse bawah di antara tiang viaduk (y = -0.5..7.4 m) + lobi kaca penumpang */
-          LMK.put(matColWhite,  box(fJ, 0, 0, -0.5, jL * 0.52, 7.8, 16.5), -1);
-          LMK.put(matBoroGlass, box(fJ, 0, 0, 0.8, jL * 0.46, 5.4, 17.0), -1);
-          LMK.put(matKaiOrange, box(fJ, 0, 0, 6.6, jL * 0.54, 0.95, 17.4), -1);
-          /* Peron kembar di luar ruang bebas KRL (±4.0..±8.4 m -> nol tabrakan kereta pada ±2.1±1.55 m!) */
-          for (const sd of [-1, 1]) {
-            LMK.put(matColWhite, box(fJ, 0, sd * 6.2, 7.4, jL, 2.75, 4.4), -1);
-            LMK.put(matKaiOrange, box(fJ, 0, sd * 4.22, 10.14, jL - 2, 0.06, 0.42), -1); // garis kuning-oranye tepi peron
-            LMK.put(matColWhite, box(fJ, 0, sd * 8.35, 10.15, jL, 1.35, 0.24), -1); // pagar pengaman luar
-            for (let du = -jL * 0.45; du <= jL * 0.45; du += 12) {
-              LMK.put(matColWhite, cyl(...fJ.P(du, sd * 6.6), 10.15, 7.2, 0.28, 0.24, 8), -1);
-              LMK.put(matColWhite, cyl(...fJ.P(du, sd * 6.6), -0.5, 8.0, 0.55, 0.48, 8), -1);
-            }
-          }
-          /* Kanopi atap melengkung putih-perak + pita aksen oranye KAI Commuter + papan nama "STASIUN JUANDA" */
-          for (const [dv, dy, tilt] of [[-5.6, 17.4, -0.18], [0, 18.6, 0], [5.6, 17.4, 0.18]]) {
-            const gR = new THREE.BoxGeometry(jL + 4, 0.42, 6.8).rotateX(tilt).rotateY(fJ.ry);
-            const [rx, rz] = fJ.P(0, dv); gR.translate(rx, dy, rz);
-            LMK.put(dv === 0 ? matSolarPV : matColWhite, gR, -1);
-          }
-          for (const sd of [-1, 1]) LMK.put(matKaiOrange, box(fJ, 0, sd * 9.0, 16.5, jL + 4, 0.72, 0.35), -1);
-          const matJuandaSign = mkGlowSignMat(512, 128, 'stasiunJuandaSign', (c, w, h) => {
-            c.fillStyle = '#1d3566'; c.fillRect(0, 0, w, h);
-            c.fillStyle = '#e8641b'; c.fillRect(0, h - 18, w, 18);
-            c.fillStyle = '#ffffff'; c.font = '900 46px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-            c.fillText('STASIUN JUANDA', w / 2, h * 0.44);
-          }, 0.58);
-          for (const sd of [-1, 1]) {
-            const [sx, sz] = fJ.P(0, sd * 9.35);
-            placeFreeSign(sx, 16.85, sz, 15.0, 3.6, Math.atan2(sd * fJ.v[0], sd * fJ.v[1]), matJuandaSign);
-          }
-        }
 
         /* 7) GEDUNG DJUANDA II (w122152064, 70 m Kemenkeu — 1:1 foto dhanapala_0.jpg!) & GEDUNG DHANAPALA (w485453685) */
         { const dj = REC.p.find(p => p.id === 'w122152064');

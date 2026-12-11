@@ -4,6 +4,8 @@ import {
   dominantWallAngle,
   safeRoofBox,
 } from '../arch/tectonic-kernel.js';
+import { civicKit } from './civic-kit.js';
+import { planWoodland, SHAFTS, THICKETS, WALL, WOODLAND } from './senayan-woodland-plan.js';
 import { createJakartaUrbanProps } from './jakarta-urban-props.js';
 import { put3DText, put3DTextOnRing } from './text-3d.js';
 
@@ -26,7 +28,7 @@ import { put3DText, put3DTextOnRing } from './text-3d.js';
  *     accessible rooftop decks w/ railings & MEP!), Panin & ATR/BPN Annexes (w659759483/485, w228016838),
  *     AND 9 adjacent Jl. Senopati Dalam II tropical-modern villas/boutique offices (w368725373..w528334351)!
  *  5. Contour-Fitted Coherent Site Program (replacing billiard-table rectangles & empty green blobs!):
- *     - PARCEL A (`parkMain`): Summitmas Community Park & Sudirman Boulevard Promenade (continuous 4.2 m
+ *     - PARCEL A: walled woodland (senayan-woodland-plan.js) & Sudirman Boulevard Promenade (continuous 4.2 m
  *       granite promenade w/ kanstin curb, tactile strip, stone tree pits, heritage lamps, compound fence,
  *       JPO arrival plaza, central open-sightline reflecting fountain amphitheater, connected radiating
  *       stone walkways w/ zero dead ends, RPTRA pendopo pavilion, pastel floral parterres, & perimeter groves!)
@@ -676,18 +678,13 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
   {
     const fidPark = addFeat('m', {
       id: 'senayan_summitmas_community_park',
-      n: 'Summitmas Community Park, Promenade Sudirman & Taman Bundaran Senayan Timur',
+      n: 'Lahan Hijau Berpagar Sudirman & Promenade Senayan',
       t: 'park',
       h: 6,
     }, [-2755, 4868], 46);
 
     /* A) 3 EXACT BOUNDARY-FITTED CONTOUR POLYGONS (mathematically verified: 0 building hits, 0 road hits, flush to Sudirman & w231405765!)
           Flush graded stone drainage coping (-0.15..0.10 m) + deep tropical emerald turf (0.04..0.15 m, strictly below road asphalt 0.302 m!) */
-    const parkMain = [
-      [-2692, 4749], [-2728, 4776], [-2780, 4815], [-2824, 4848], [-2848, 4867],
-      [-2852, 4892], [-2838, 4913], [-2814, 4942], [-2768, 4946], [-2715, 4948],
-      [-2666, 4942], [-2642, 4915], [-2642, 4874], [-2646, 4836], [-2660, 4800], [-2685, 4766],
-    ];
     const kemenNorth = [
       [-2884, 4882], [-2916, 4908], [-2918, 4947], [-2890, 4941], [-2872, 4931], [-2860, 4909],
     ];
@@ -696,10 +693,34 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
       [-2840, 4962], [-2852, 4974], [-2854, 4994], [-2874, 4995],
       [-2876, 5009], [-2920, 5009],
     ];
-    for (const poly of [parkMain, kemenNorth, kemenSouth]) {
-      LMK.put(matAndesite, ext([poly], PLINTH_EMBED_Y, 0.11), fidPark);
-      const innerLawn = safeInset(poly, 0.75) || poly;
-      LMK.put(matParkLawn, ext([innerLawn], 0.04, 0.15), fidPark);
+    const K = civicKit(ctx);
+    for (const poly of [kemenNorth, kemenSouth]) {
+      LMK.put(matAndesite, hollowParapet(poly, PLINTH_EMBED_Y, 0.2, 0, 0.75), fidPark);
+      LMK.put(matParkLawn, ext([safeInset(poly, 0.75) || poly], PLINTH_EMBED_Y, 0.24), fidPark);
+    }
+    /* Walled woodland */
+    LMK.put(K.hedge, ext([WOODLAND], PLINTH_EMBED_Y, 0.3), fidPark);
+    for (const [x, z, r] of THICKETS) LMK.put(matParkLawn, cyl(x, z, 0.2, 0.18, r, r - 0.6, 22), fidPark);
+    {
+      const [[ax, az], [bx, bz]] = WALL, L = Math.hypot(bx - ax, bz - az), fw = frame((ax + bx) / 2, (az + bz) / 2, Math.atan2(bz - az, bx - ax)), n = Math.round(L / 4.2), st = L / n;
+      const blocked = u => SHAFTS.some(s => { const [x, z] = fw.P(u, 0); return Math.hypot(x - s.c[0], z - s.c[1]) < s.l / 2 + 2.2; });
+      for (let i = 0; i <= n; i++) {
+        const u = -L / 2 + i * st; if (blocked(u)) continue;
+        LMK.put(matSenWhite, box(fw, u, 0, PLINTH_EMBED_Y, 0.5, 2.85, 0.5), fidPark); LMK.put(matSenWhite, box(fw, u, 0, 2.7, 0.64, 0.14, 0.64), fidPark);
+        if (i === n || blocked(u + st)) continue;
+        LMK.put(matSenWhite, box(fw, u + st / 2, 0, PLINTH_EMBED_Y, st - 0.4, 1.05, 0.28), fidPark); LMK.put(matSenAcp, box(fw, u + st / 2, 0, 0.95, st - 0.5, 1.6, 0.1), fidPark);
+        for (let k = 0; k < 6; k++) LMK.put(matSenAcp, box(fw, u + (k + 0.5) * st / 6, 0, 0.95, 0.14, 1.6, 0.2), fidPark);
+        LMK.put(matSenDark, box(fw, u + st / 2, 0, 3, st, 0.05, 0.05), fidPark); LMK.put(matSenDark, box(fw, u, 0, 2.8, 0.06, 0.5, 0.06), fidPark);
+      }
+      for (const s of SHAFTS) {
+        const f = frame(...s.c, Math.atan2(bz - az, bx - ax));
+        LMK.put(matAndesite, box(f, 0, 0, PLINTH_EMBED_Y, s.l + 0.8, 0.55, s.w + 0.8), fidPark); LMK.put(s.dark ? matSenDark : matSenWhite, box(f, 0, 0, 0.4, s.l, s.h - 0.4, s.w), fidPark);
+        if (s.dark) for (let y = 0.9; y < s.h - 0.4; y += 0.5) LMK.put(K.iron, box(f, 0, 0, y, s.l + 0.22, 0.16, s.w + 0.22), fidPark);
+        else {
+          LMK.put(matSenGlass, box(f, 0, 0, 1.1, s.l + 0.12, 2.1, s.w - 1), fidPark); LMK.put(matSenAcp, box(f, 0, 0, s.h, s.l + 1.6, 0.35, s.w + 1.4), fidPark);
+          for (let u = -s.l / 2 + 1.5; u < s.l / 2; u += 2.8) LMK.put(matSenDark, box(f, u, 0, s.h + 0.35, 1.5, 0.5, s.w - 2), fidPark);
+        }
+      }
     }
 
     /* B) FLUSH JL. JENDERAL SUDIRMAN EAST BOULEVARD PROMENADE & CIVIC PERIMETER FENCES (ZERO bare dirt gap, ZERO road crossing!)
@@ -707,9 +728,6 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
     jup.putBoulevardSidewalkSuite(-2696.0, 4743.0, -2844.0, 4855.0, { side: -1, walkW: 5.8, withPits: true, withBenches: true, fid: fidPark });
     jup.putBoulevardSidewalkSuite(-2884.0, 4881.0, -2916.0, 4906.0, { side: -1, walkW: 4.0, withPits: true, withBenches: true, fid: fidPark });
     /* Architectural masonry-and-iron park perimeter fence seated directly behind the granite promenade with wide pedestrian portals */
-    jup.putCompoundFenceSegment(-2691.0, 4751.0, -2839.0, 4863.0, {
-      pierMat: matSenChamp, railMat: matSenDark, pierSpacing: 7.5, fenceH: 1.65, gateGapCenter: -12.0, gateGapW: 9.0, fid: fidPark,
-    });
     jup.putCompoundFenceSegment(-2882.0, 4885.0, -2914.0, 4910.0, {
       pierMat: matSenWhite, railMat: matSenDark, pierSpacing: 6.5, fenceH: 1.75, gateGapCenter: 0.0, gateGapW: 6.5, fid: fidPark,
     });
@@ -718,104 +736,12 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
       pierMat: matSenWhite, railMat: matSenDark, pierSpacing: 6.0, fenceH: 1.95, gateGapCenter: +13.0, gateGapW: 9.0, fid: fidPark,
     });
 
-    /* C) FULLY CONNECTED CAR-FREE PEDESTRIAN WALKWAY & CONTINUOUS LOOP NETWORK (ZERO dead ends, ZERO cars crossing!) */
-    const putParkWalkway = (ax, az, bx, bz, w = 4.0) => {
-      const len = Math.hypot(bx - ax, bz - az);
-      if (len < 2) return;
-      const ang = Math.atan2(bz - az, bx - ax);
-      const fw = frame((ax + bx) * 0.5, (az + bz) * 0.5, ang);
-      LMK.put(matAndesite, box(fw, 0, 0, 0.12, len + 0.8, 0.14, w + 0.55), fidPark);
-      LMK.put(matParkPave, box(fw, 0, 0, 0.22, len + 0.4, 0.06, w), fidPark);
-      const nL = Math.max(1, Math.floor(len / 22));
-      for (let i = 0; i < nL; i++) {
-        const u = -len * 0.38 + (nL === 1 ? 0 : (i / (nL - 1)) * len * 0.76);
-        const [lx, lz] = fw.P(u, (i % 2 === 0 ? 1 : -1) * (w * 0.5 + 0.72));
-        jup.putHeritageLamp(lx, lz, 0.16, ang, fidPark);
-      }
-    };
-    /* Primary radial avenues from Central Fountain ([-2752, 4868]) to all 5 street/complex portals */
-    putParkWalkway(-2840.0, 4878.0, -2752.0, 4868.0, 4.4); // JPO Arrival Plaza -> Central Fountain Court
-    putParkWalkway(-2752.0, 4868.0, -2708.0, 4820.0, 4.0); // Central Fountain -> Summitmas RPTRA Pavilion
-    putParkWalkway(-2708.0, 4820.0, -2680.0, 4774.0, 3.6); // RPTRA Pavilion -> Sudirman North Gate / Summitmas Monument
-    putParkWalkway(-2752.0, 4868.0, -2646.0, 4910.0, 3.8); // Central Fountain -> East Park Gate Pocket Plaza
-    putParkWalkway(-2646.0, 4910.0, -2629.0, 4913.0, 3.8); // East Park Gate -> Direct connection into Jl. Senopati Dalam II (w557560294 — ZERO dead end!)
-    putParkWalkway(-2752.0, 4868.0, -2748.0, 4952.0, 3.8); // Central Fountain -> Senopati Suites North Pedestrian Gate
-    putParkWalkway(-2752.0, 4868.0, -2778.0, 4817.0, 3.8); // Central Fountain -> Flush Sudirman Central Promenade Gate
-    /* Continuous Park Loop Promenade uniting every quadrant, pergola court, and grove cleanly */
-    putParkWalkway(-2708.0, 4820.0, -2688.0, 4872.0, 2.8); // RPTRA -> NE Botanical Pergola Court
-    putParkWalkway(-2688.0, 4872.0, -2646.0, 4910.0, 2.8); // NE Pergola Court -> East Park Gate Plaza
-    putParkWalkway(-2646.0, 4910.0, -2700.0, 4934.0, 2.8); // East Park Gate -> SE Shade Promenade
-    putParkWalkway(-2700.0, 4934.0, -2748.0, 4944.0, 2.8); // SE Shade Promenade -> Senopati Suites North Gate
-    putParkWalkway(-2748.0, 4944.0, -2804.0, 4928.0, 2.8); // Senopati Suites Gate -> SW Shade Promenade
-    putParkWalkway(-2804.0, 4928.0, -2840.0, 4878.0, 2.8); // SW Shade Promenade -> JPO Arrival Plaza
-    putParkWalkway(-2778.0, 4817.0, -2740.0, 4818.0, 2.8); // Central Promenade Gate -> NW Botanical Pergola Court
-    putParkWalkway(-2740.0, 4818.0, -2708.0, 4820.0, 2.8); // NW Pergola Court -> RPTRA Pavilion
-    putParkWalkway(-2884.0, 4906.0, -2904.0, 4932.0, 3.4); // Taman Bundaran Senayan Timur Internal Promenade
-
-    /* Architectural Park Pergola Pavilion helper (breaks up open turf with grounded timber-and-steel shade courts & floral planters!) */
-    const putParkPergolaCourt = (px, pz, pang) => {
-      const fp = frame(px, pz, pang);
-      LMK.put(matAndesite, box(fp, 0, 0, 0.12, 11.4, 0.16, 8.6), fidPark);
-      LMK.put(matParkPave, box(fp, 0, 0, 0.24, 10.4, 0.06, 7.6), fidPark);
-      for (const du of [-4.2, 0, 4.2]) {
-        for (const dv of [-2.8, 2.8]) LMK.put(matSenDark, box(fp, du, dv, 0.24, 0.24, 3.15, 0.24), fidPark);
-      }
-      LMK.put(matSenDark, box(fp, 0, -2.8, 3.35, 9.2, 0.22, 0.26), fidPark);
-      LMK.put(matSenDark, box(fp, 0,  2.8, 3.35, 9.2, 0.22, 0.26), fidPark);
-      for (let du = -4.2; du <= 4.21; du += 0.92) LMK.put(woodLM, box(fp, du, 0, 3.48, 0.18, 0.14, 6.4), fidPark);
-      jup.putBenchAndBins(...fp.P(-2.2, 0), pang, 0.30, fidPark);
-      jup.putBenchAndBins(...fp.P( 2.2, 0), pang + Math.PI, 0.30, fidPark);
-      jup.putFloralParterreBed(...fp.P(0, -5.2), pang, 8.8, 2.0, { fid: fidPark });
-      jup.putFloralParterreBed(...fp.P(0,  5.2), pang, 8.8, 2.0, { fid: fidPark });
-    };
-    putParkPergolaCourt(-2688.0, 4872.0, -0.42); // NE Botanical Pergola Court
-    putParkPergolaCourt(-2740.0, 4818.0, -0.635); // NW Sudirman Pergola Court
-
-    /* East Park Gate Pocket Plaza & Stone Entrance Piers connecting smoothly into Jl. Senopati Dalam II */
-    {
-      const fEg = frame(-2646.0, 4910.0, 0.16);
-      LMK.put(matAndesite, box(fEg, 0, 0, 0.12, 9.6, 0.16, 9.6), fidPark);
-      LMK.put(matParkPave, box(fEg, 0, 0, 0.24, 8.6, 0.06, 8.6), fidPark);
-      for (const dv of [-3.6, 3.6]) {
-        LMK.put(matSenChamp, box(fEg, 3.8, dv, 0.12, 0.85, 2.55, 0.85), fidPark);
-        LMK.put(matSenDark,  box(fEg, 3.8, dv, 2.66, 0.98, 0.16, 0.98), fidPark);
-      }
-      jup.putBenchAndBins(...fEg.P(-1.5, -3.2), 0.16, 0.30, fidPark);
-      jup.putFloralParterreBed(...fEg.P(-1.5, 4.8), 0.16, 7.2, 2.0, { fid: fidPark });
-    }
-
-    /* D) ZONE 1: JPO BUNDARAN SENAYAN EAST ARRIVAL PLAZA ([-2840, 4878]) */
-    const fJpo = frame(-2840.0, 4878.0, -0.635);
-    LMK.put(matAndesite, box(fJpo, 0, 0, 0.10, 21.0, 0.16, 15.0), fidPark);
-    LMK.put(matParkPave, box(fJpo, 0, 0, 0.22, 19.2, 0.06, 13.4), fidPark);
-    jup.putBilikAtmAndKiosk(...fJpo.P(4.2, -4.4), -0.635, { withKiosk: true, fid: fidPark });
-    jup.putBenchAndBins(...fJpo.P(-4.8,  4.4), -0.635 + Math.PI, 0.26, fidPark);
-    jup.putBenchAndBins(...fJpo.P( 3.2,  4.4), -0.635 + Math.PI, 0.26, fidPark);
-    jup.putFloralParterreBed(...fJpo.P(-5.0, -4.8), -0.635, 7.6, 2.2, { fid: fidPark });
     jup.putHalteFeeder(-2870.0, 4856.0, -0.635, fidPark);
 
-    /* E) ZONE 2: CENTRAL OPEN-SIGHTLINE REFLECTING FOUNTAIN AMPHITHEATER ([-2752, 4868]) */
-    LMK.put(matAndesite, cyl(-2752.0, 4868.0, 0.12, 0.18, 16.5, 16.2, 32), fidPark);
-    LMK.put(matParkPave, cyl(-2752.0, 4868.0, 0.26, 0.08, 15.4, 15.4, 32), fidPark);
-    LMK.put(matSenWhite, cyl(-2752.0, 4868.0, 0.32, 0.58,  6.4,  6.2, 24), fidPark);
-    LMK.put(matWater,    cyl(-2752.0, 4868.0, 0.72, 0.20,  5.7,  5.7, 24), fidPark);
-    LMK.put(matSenChamp, cyl(-2752.0, 4868.0, 0.88, 0.90,  1.8,  1.4, 16), fidPark);
-    LMK.put(matSenAcp,   cyl(-2752.0, 4868.0, 1.76, 1.65,  0.22, 0.12, 10), fidPark);
-    /* 4 Curved seating alcoves + pastel floral parterre beds radiating symmetrically around the fountain plaza */
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2 + 0.52;
-      jup.putBenchAndBins(-2752.0 + Math.cos(a) * 11.4, 4868.0 + Math.sin(a) * 11.4, a + Math.PI * 0.5, 0.30, fidPark);
-      jup.putFloralParterreBed(-2752.0 + Math.cos(a) * 18.8, 4868.0 + Math.sin(a) * 18.8, a + Math.PI * 0.5, 9.0, 2.8, { fid: fidPark });
+    /* KemenPAN-RB side garden: lawn with a curving path */
+    for (const [ax, az, bx, bz] of [[-2884, 4890, -2880, 4903], [-2880, 4903, -2884, 4916], [-2884, 4916, -2895, 4927], [-2895, 4927, -2907, 4934]]) {
+      const len = Math.hypot(bx - ax, bz - az); LMK.put(matParkPave, box(frame((ax + bx) / 2, (az + bz) / 2, Math.atan2(bz - az, bx - ax)), 0, 0, 0.1, len + 2, 0.22, 2.4), fidPark);
     }
-
-    /* F) ZONE 3: SUMMITMAS COMMUNITY PARK PAVILION & WELLNESS LAWN ([-2708, 4820]) */
-    jup.putTamanRPTRA(-2708.0, 4820.0, -0.635, 28.0, 19.0, { withPlayground: true, withFitness: true, fid: fidPark });
-
-    /* G) ZONE 4A (`kemenNorth`): TAMAN BUNDARAN SENAYAN TIMUR — Civic Sculpture Garden strictly east of w231405765! */
-    LMK.put(matAndesite, cyl(-2894.0, 4921.0, 0.12, 0.18, 8.2, 8.0, 24), fidPark);
-    LMK.put(matParkPave, cyl(-2894.0, 4921.0, 0.26, 0.08, 7.4, 7.4, 24), fidPark);
-    LMK.put(matSenChamp, cyl(-2894.0, 4921.0, 0.34, 1.15, 2.0, 1.6, 12), fidPark);
-    LMK.put(mat3DGold,   cyl(-2894.0, 4921.0, 1.48, 3.60, 0.42, 0.16, 8), fidPark);
     jup.putFloralParterreBed(-2884.0, 4906.0, -0.635, 10.0, 2.6, { fid: fidPark });
     jup.putFloralParterreBed(-2906.0, 4933.0, -0.635, 10.0, 2.6, { fid: fidPark });
     jup.putBenchAndBins(-2888.0, 4927.0, 2.5, 0.30, fidPark);
@@ -842,11 +768,6 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
 
     /* J) Structured Pastel Tropical Garden & Multi-Layer Shrub Beds framing Park Groves & Setbacks */
     const DESIGNED_BEDS = [
-      [-2808.0, 4896.0, -0.635, 14.0, 4.6, true],
-      [-2674.0, 4836.0,  0.10,  14.0, 4.6, true],
-      [-2688.0, 4924.0,  0.05,  16.0, 4.8, true],
-      [-2784.0, 4926.0, -0.10,  15.0, 4.6, true],
-      [-2726.0, 4916.0,  0.12,  12.0, 4.2, false],
       [-2978.0, 4812.0, -0.635, 14.0, 4.2, false],
       [-3012.0, 4784.0, -0.635, 14.0, 4.2, false],
     ];
@@ -856,11 +777,7 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
 
     /* K) Layer 2 Physical Wind-Shrubs (`window.__EXTRA_SHRUBS`) aligned strictly along floral beds & groves */
     if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
-    const SHRUB_PTS = [
-      [-2822, 4896], [-2800, 4906], [-2786, 4920], [-2724, 4926], [-2690, 4914],
-      [-2674, 4844], [-2674, 4814], [-2732, 4844], [-2768, 4898], [-2884, 4912],
-      [-2908, 4932], [-2860, 4974], [-2754, 4992], [-2774, 4992], [-2756, 4634],
-    ];
+    const SHRUB_PTS = [[-2884, 4912], [-2908, 4932], [-2860, 4974], [-2754, 4992], [-2774, 4992], [-2756, 4634]];
     for (let i = 0; i < SHRUB_PTS.length; i++) {
       const [sx, sz] = SHRUB_PTS[i];
       const sc = 1.15 + (i % 3) * 0.22;
@@ -870,7 +787,8 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
     /* L) PURGE ALL RANDOM STAGE-0 WILD SCATTER TREES & ROGUE VIDEOTRONS IN THIS ENTIRE REDESIGNED ZONE!
           Then hydrate ONLY our 56 architecturally designed, 100% walkway/road/building-cleared trees! */
     (ctx.CUSTOM_NO_TREE_RECTS ||= []).push(
-      [-2955, -2636, 4740, 5044], // Entire Summitmas Park + Flush Sudirman Promenade + Taman Bundaran Senayan Timur + KemenPANRB East Compound + Senopati Suites!
+      /* Pads only. A rect over planted ground deletes the curated planting as well. */
+      [-2910, -2870, 4968, 4988], [-2816, -2700, 4954, 5044],
     );
     (ctx.CUSTOM_STERILE_RECTS ||= []).push(
       [-2958, -2636, 4740, 5044], // Kills rogue pink-blue floating videotron & generic prop scatter across entire redesigned zone!
@@ -885,17 +803,6 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
       [-2758.0, 4791.4, 'ketapang_tier', 0.96, 2.4, 3], [-2772.0, 4802.0, 'palem',         0.96, 3.0, 3],
       [-2786.0, 4812.6, 'ketapang_tier', 0.96, 3.6, 3], [-2800.0, 4823.2, 'palem',         0.96, 4.2, 3],
       [-2814.0, 4833.8, 'ketapang_tier', 0.96, 4.8, 3], [-2828.0, 4844.4, 'palem',         0.96, 5.4, 3],
-      /* 2. Structured Park Perimeter Shade Groves (keeping central fountain, pergolas & walkways 100% clear!) */
-      [-2804.0, 4886.0, 'ketapang_tier', 0.98, 0.0, 3], [-2820.0, 4900.0, 'tabebuya',      0.98, 1.1, 3],
-      [-2794.0, 4898.0, 'glodokan',      0.98, 2.2, 3], [-2812.0, 4916.0, 'ketapang_tier', 0.98, 3.3, 3],
-      [-2674.0, 4800.0, 'ketapang_tier', 0.98, 4.4, 3], [-2664.0, 4820.0, 'palem',         0.98, 5.5, 3],
-      [-2672.0, 4842.0, 'trembesi',      0.94, 0.3, 3], [-2660.0, 4858.0, 'tabebuya',      0.98, 1.4, 3],
-      [-2670.0, 4888.0, 'glodokan',      0.98, 2.5, 3], [-2666.0, 4920.0, 'trembesi',      0.94, 3.6, 3],
-      [-2684.0, 4924.0, 'ketapang_tier', 0.98, 4.7, 3], [-2704.0, 4932.0, 'tabebuya_yel',  0.98, 5.8, 3],
-      [-2678.0, 4936.0, 'glodokan',      0.98, 0.6, 3], [-2724.0, 4936.0, 'ketapang_tier', 0.98, 1.7, 3],
-      [-2772.0, 4924.0, 'ketapang_tier', 0.98, 2.8, 3], [-2794.0, 4932.0, 'trembesi',      0.94, 3.9, 3],
-      [-2810.0, 4928.0, 'palem',         0.98, 5.0, 3], [-2780.0, 4908.0, 'tabebuya',      0.98, 6.1, 3],
-      [-2726.0, 4906.0, 'glodokan',      0.98, 1.0, 3],
       /* 3. Taman Bundaran Senayan Timur & KemenPAN-RB East Compound Framing (strictly east of w231405765!) */
       [-2884.0, 4928.0, 'tabebuya',      0.98, 2.1, 3], [-2894.0, 4898.0, 'palem',         0.96, 1.2, 3],
       [-2908.0, 4914.0, 'palem',         0.96, 2.4, 3], [-2908.0, 4936.0, 'tabebuya_yel',  0.96, 3.6, 3],
@@ -914,6 +821,7 @@ export function initSenayanSudirmanDetail(ctx, sharedMats = {}) {
       [-2996.0, 4802.0, 'glodokan',      0.98, 4.1, 3], [-3024.0, 4776.0, 'ketapang_tier', 0.98, 5.2, 3],
       [-3054.0, 4794.0, 'palem',         0.98, 0.0, 3],
     ];
-    for (const t of CURATED_SENAYAN_TREES) ctx.state.EXTRA_TREES.push(t);
+    for (const t of CURATED_SENAYAN_TREES) ctx.state.EXTRA_TREES.push([...t.slice(0, 4), 0.9, 2]);
+    ctx.state.EXTRA_TREES.push(...planWoodland());
   }
 }

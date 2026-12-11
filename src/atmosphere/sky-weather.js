@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createCelestialOrrery } from './celestial-orrery.js';
+import { computeSolarHeat, SOLAR_CORE_HEAT_GLSL } from './solar-heat.js';
 
 export async function initSkyWeather(ctx) {
   const {
@@ -148,9 +149,9 @@ const CELESTIAL = (() => {
   /* 1) INFINITE SKYBOX SUN ORB (depth = 0.99999 di belakang seluruh kota, constant angular size di Perspektif!) */
   const sunCoreMat = new THREE.ShaderMaterial({
     fog: false, transparent: true, depthWrite: false, depthTest: true,
-    uniforms: { uTime: U.uTime, uWarm: SKY_UNI.uWarmS, uCel: U.uCel, uRevZ: U.uRevZ, uVis: { value: 1 } },
+    uniforms: { uTime: U.uTime, uWarm: SKY_UNI.uWarmS, uCel: U.uCel, uRevZ: U.uRevZ, uHeatK: U.uSunHeatGlow, uVis: { value: 1 } },
     vertexShader: `uniform float uRevZ; varying vec3 vN, vV, vP; void main(){ vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); vec4 clip = projectionMatrix * mv; clip.z = clip.w * mix(0.99998, 0.000015, uRevZ); gl_Position = clip; }`,
-    fragmentShader: `uniform float uTime, uWarm, uCel, uVis; varying vec3 vN, vV, vP;
+    fragmentShader: `uniform float uTime, uWarm, uCel, uVis, uHeatK; varying vec3 vN, vV, vP;
       float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
       float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(mix(h3(i), h3(i+vec3(1,0,0)), f.x), mix(h3(i+vec3(0,1,0)), h3(i+vec3(1,1,0)), f.x), f.y),
@@ -162,7 +163,8 @@ const CELESTIAL = (() => {
         float gran = vn3(p) * 0.55 + vn3(p * 2.5 - uTime * 0.18) * 0.30 + vn3(p * 5.2) * 0.15;
         vec3 cMid = mix(vec3(1.0, 0.98, 0.86), vec3(1.0, 0.70, 0.26), uWarm);
         vec3 cEdge = mix(vec3(1.0, 0.70, 0.22), vec3(0.98, 0.28, 0.08), uWarm);
-        vec3 realC = mix(cEdge, cMid, pow(ndv, 0.50)) * (2.25 + 0.85 * gran);
+        ${SOLAR_CORE_HEAT_GLSL}
+        vec3 realC = mix(cEdge, mix(cMid, _whiteHot, uHeatK * 0.75 * _hotC), pow(ndv, 0.50)) * (2.25 + 0.85 * gran + _heatLift);
         vec3 celC = mix(vec3(1.0, 0.94, 0.72), vec3(1.0, 0.68, 0.36), uWarm) * (1.55 + 0.35 * step(0.42, ndv));
         gl_FragColor = vec4(mix(realC, celC, uCel), uVis);
       }`
@@ -281,6 +283,7 @@ function rebuildEnv() {
 }
 const ENV = { hour: CFG.hour, rain: 0, rainT: 0, key: '' };
 const _sC = Array.from({ length: 16 }, () => new THREE.Color()), _sV = Array.from({ length: 8 }, () => new THREE.Vector3());
+const _solarHeat = { glow: 0, warp: 0 };
 const _cTmp = new THREE.Color(), _v3 = new THREE.Vector3();
 const _cWarmSun = new THREE.Color(0xfff5e6), _cMoon = new THREE.Color(0x88b0f0), _cRainZen = new THREE.Color(0x3a4351), _cRainHor = new THREE.Color(0x525c6b);
 const _cNightSky = new THREE.Color(0x0b1532), _cTwSky = new THREE.Color(0x284b98), _cGndDay = new THREE.Color(0x6e5842), _cGndNight = new THREE.Color(0x0a090e);
@@ -886,6 +889,9 @@ function updateSky(dt) {
   monasFlameM.emissiveIntensity = 0.05 + night * 2.8; GRADE.uniforms.uWarm.value = warmGrade;
   U.uWet.value += ((ENV.camRain > 0.25 ? 1 : 0) - U.uWet.value) * Math.min(1, dt * (ENV.camRain > 0.25 ? 0.38 : 0.055));
   U.uHeat.value = CFG.mobileShader ? 0 : midday * (1 - rn) * Math.max(0, 1 - U.uWet.value * 1.25) * (1 - night);
+  computeSolarHeat({ day, night, rain: rn, stormDark: U.uStormDark.value || 0, midday, sinE }, _solarHeat);
+  U.uSunHeatGlow.value = _solarHeat.glow * (1 - celF);
+  U.uSunHeatWarp.value = _solarHeat.warp;
   /* [ATMOS v3] SMOG BERLAPIS & BERINTERELASI:
      - waktu: pagi = inversi (lapisan rendah & tebal, mutiara dingin), siang = lapisan sedikit naik (gading terang), sore = paling pekat (amber),
        malam = tipis & rendah tapi disinari lampu kota dari bawah

@@ -23,7 +23,7 @@ import {
   pickSudirmanGatsuBrandId, pickSudirmanGatsuRukoKit,
 } from './regional-grammars/sudirman-gatsu-grammar.js';
 import {
-  pickDistrictRukoBrandId, pickDistrictStandaloneBrandId,
+  pickDistrictRukoBrandId,
 } from './regional-grammars/jakarta-districts.js';
 import {
   REALWORLD_ATLAS_COLS,
@@ -161,6 +161,26 @@ const RUKO_POOL = [
 
 const NON_RUKO_KITS = new Set(['mcdonalds', 'kfc', 'podium_tenant', 'cinema_marquee', 'civic_crest', 'spbu_brand']);
 
+/* Minimarkets and coffee chains trade from their own lots (street-lots.js); a drawn ruko unit goes to a street trade instead. */
+const LOT_KITS = new Set(['indomaret_std', 'indomaret_pt', 'alfamart', 'modern_mini', 'kopi_kenangan', 'janji_jiwa', 'fore_coffee', 'starbucks']);
+const RUKO_TRADES = [13, 14, 15, 16, 17, 18, 24, 25, 26, 27, 29, 30, 31, 35, 37, 52, 53, 58, 59, 60, 61, 62, 63];
+/* Chains that trade from a building or mall of their own: an inferred ruko unit never wears them. */
+const OWN_BUILDING_KITS = new Set(['mcdonalds', 'kfc', 'hokben', 'burger_king', 'mie_gacoan', 'kopi_nako', 'anomali_coffee', 'tanamera_coffee',
+  'heritage_cafe', 'artisan_bakery', 'richeese', 'solaria_cafe', 'dominos', 'mall_fnb', 'qsr_chain', 'mall_flagship', 'cinema_marquee',
+  'podium_tenant', 'civic_crest', 'spbu_brand', 'pylon_face', 'automotive_showroom', 'shell_select_store']);
+/* A building the map names after one of these chains is that chain's outlet, never a strip of ruko bays. */
+const CHAIN_OUTLET_KITS = new Set(['mcdonalds', 'kfc', 'starbucks', 'hokben', 'burger_king', 'mie_gacoan', 'kopi_nako', 'richeese', 'solaria_cafe',
+  'mall_fnb', 'qsr_chain', 'anomali_coffee', 'tanamera_coffee', 'bakmi_gm']);
+export function namedChainOutlet(name) {
+  if (!name) return null;
+  const b = JKT_BRANDS.find(x => x.re.test(name));
+  return b && CHAIN_OUTLET_KITS.has(b.kit) ? b : null;
+}
+export function rukoTenant(b, h) {
+  if (!b || (!LOT_KITS.has(b.kit) && !OWN_BUILDING_KITS.has(b.kit))) return b;
+  return JKT_BRANDS[RUKO_TRADES[Math.floor(((h * 997) % 1) * RUKO_TRADES.length)]];
+}
+
 export function pickRukoBrand(rName, hVal, zone = 'mixed', regionMeta = null) {
   const hint = regionMeta?.brandHint || '';
   if (hint) {
@@ -173,11 +193,11 @@ export function pickRukoBrand(rName, hVal, zone = 'mixed', regionMeta = null) {
   }
   if (regionMeta?.region === 'kyai_tapa' && regionMeta.subzone) {
     const bid = pickKyaiTapaBrandId(regionMeta.subzone, hVal);
-    return bid >= 0 ? JKT_BRANDS[bid] : null;
+    return bid >= 0 ? rukoTenant(JKT_BRANDS[bid], hVal) : null;
   }
   if (regionMeta?.region === 'sudirman_gatsu' && regionMeta.subzone) {
     const bid = pickSudirmanGatsuBrandId(regionMeta.subzone, hVal);
-    return bid >= 0 ? JKT_BRANDS[bid] : null;
+    return bid >= 0 ? rukoTenant(JKT_BRANDS[bid], hVal) : null;
   }
   if (regionMeta?.trustedStreetFront === false) return null;
   let brandRate = zone === 'cbd' || zone === 'hub' ? 0.56 : zone === 'kampung' ? 0.30 : 0.46;
@@ -190,14 +210,14 @@ export function pickRukoBrand(rName, hVal, zone = 'mixed', regionMeta = null) {
   const p = hVal / brandRate;
   if (regionMeta?.district) {
     const dBid = pickDistrictRukoBrandId(regionMeta.district, p);
-    if (dBid >= 0 && JKT_BRANDS[dBid]) return JKT_BRANDS[dBid];
+    if (dBid >= 0 && JKT_BRANDS[dBid]) return rukoTenant(JKT_BRANDS[dBid], hVal);
   }
   let acc = 0;
   for (let i = 0; i < RUKO_POOL.length; i++) {
     acc += RUKO_POOL[i][1];
-    if (p <= acc) return JKT_BRANDS[RUKO_POOL[i][0]];
+    if (p <= acc) return rukoTenant(JKT_BRANDS[RUKO_POOL[i][0]], hVal);
   }
-  return JKT_BRANDS[0];
+  return rukoTenant(JKT_BRANDS[0], hVal);
 }
 
 export function pickCommercialBrand(rName, hVal, l, H, A, mh = 0, t = '', regionMeta = null) {
@@ -212,36 +232,7 @@ export function pickCommercialBrand(rName, hVal, l, H, A, mh = 0, t = '', region
   }
   if (/bank/i.test(t)) return JKT_BRANDS[20 + Math.floor(hVal * 4) % 4];
   if (/clinic|pharmacy/i.test(t)) return hVal < 0.45 ? JKT_BRANDS[15] : hVal < 0.72 ? JKT_BRANDS[24] : JKT_BRANDS[29];
-  if (H <= 14.5 && l >= 7.0 && l <= 38 && A >= 70 && A <= 1800) {
-    // Hard context gate: NEVER randomly stamp standalone national franchises onto obstructed fronts,
-    // pedestrian-only gangs, or interior residential blocks!
-    if (regionMeta) {
-      if (regionMeta.trustedStreetFront === false || regionMeta.vehicleAccess === false) return null;
-      const rc = regionMeta.roadClass || 0;
-      if (regionMeta.isResidentialBlock && !regionMeta.isCommercialStreet && rc < 3) return null;
-      if (rc > 0 && rc < 2 && !regionMeta.isCommercialStreet) return null;
-    }
-    const rc = regionMeta?.roadClass || 3;
-    const standaloneCap = rc >= 4 ? 0.68 : rc === 3 ? 0.50 : 0.34;
-    if (hVal >= standaloneCap) return null;
-    const normH = hVal / standaloneCap;
-    if (regionMeta?.district) {
-      const db = pickDistrictStandaloneBrandId(regionMeta.district, normH);
-      if (db >= 0 && JKT_BRANDS[db]) return JKT_BRANDS[db];
-    }
-    if (normH < 0.11) return JKT_BRANDS[8];  // McDonald's
-    if (normH < 0.20) return JKT_BRANDS[9];  // KFC
-    if (normH < 0.28) return JKT_BRANDS[49]; // HokBen
-    if (normH < 0.36) return JKT_BRANDS[50]; // Burger King
-    if (normH < 0.44) return JKT_BRANDS[51]; // Mie Gacoan
-    if (normH < 0.52) return JKT_BRANDS[44]; // Kopi Nako glasshouse
-    if (normH < 0.60) return JKT_BRANDS[40]; // Starbucks Pavilion
-    if (normH < 0.70) return JKT_BRANDS[0];  // Standalone Indomaret
-    if (normH < 0.80) return JKT_BRANDS[2];  // Standalone Alfamart
-    if (normH < 0.87) return JKT_BRANDS[53]; // RM Padang Sederhana (Gonjong)
-    if (normH < 0.93) return JKT_BRANDS[15]; // Standalone Apotek K-24
-    return JKT_BRANDS[20 + Math.floor((normH - 0.93) * 57) % 4]; // Standalone Bank Branch
-  }
+  /* No name, no chain: a McDonald's or a Starbucks is drawn only where the map names one. Unnamed shops go to the ruko trades. */
   return null;
 }
 
@@ -2650,6 +2641,47 @@ export function emitStandaloneQSR(p) {
         const [mx, mz] = P(l * 0.58, Math.min(1.90, rClrR - 0.80));
         add('motoPark', mx, mh, mz, ang + 0.20, 1.0, 1.0, 1.0, [1, 1, 1]);
       }
+    }
+    return true;
+  }
+
+  /* Chain outlets without a bespoke kit (Pizza Hut, Subway, J.CO, Marugame, Wingstop, A&W, Texas Chicken, CFC, Yoshinoya, Dunkin'):
+     glazed shopfront under a brand-coloured canopy, 3D channel letters set into the canopy fascia, brand band on the parapet.
+     The layout is INFERRED (the common Jakarta street-outlet pattern); the brand and the building are from the map. */
+  if (brand.kit === 'mall_fnb' || brand.kit === 'qsr_chain') {
+    const spec = BRAND_ATLAS_LOGO_MAP[brand.id] || null;
+    const lightFascia = (brand.c1[0] + brand.c1[1] + brand.c1[2]) > 2.4;
+    const fasciaCol = brand.c1, trimCol = brand.c2;
+    const canD = Math.min(2.1, Math.max(1.15, rClrR - 0.75));
+    const bayW = Math.min(l - 0.6, Math.max(3.2, l * 0.82));
+    const soffit = Math.min(3.7, hSpan - 0.8);
+    at('box', mid, 0.03, y1 - 0.9, l - 0.06, 0.9, 0.24, fasciaCol);
+    at('box', mid, 0.05, y1 - 0.98, l - 0.02, 0.08, 0.28, trimCol);
+    if (sink && ef) {
+      buildRecessedStorefrontBay(sink, ef, {
+        uCenter: ef.uOf(mid), width: bayW, yBot: 0.14, height: soffit - 0.12,
+        bayPitch: 1.5, pierW: 0.26, pierDepth: 0.46,
+        frameCol: [0.16, 0.17, 0.19], pierCol: lightFascia ? [0.86, 0.86, 0.84] : [0.20, 0.21, 0.24], glassCol: [1.0, 0.86, 0.62], hasSlidingDoor: true,
+      });
+      const canAnchor = buildAnchoredCanopy(sink, ef, {
+        uCenter: ef.uOf(mid), width: bayW + 0.3, ySoffit: soffit, fasciaH: 0.9, depth: canD, support: l > 9 ? 'columns' : 'tension_rods',
+        fasciaCol, stripeCol1: trimCol, soffitCol: [0.20, 0.21, 0.23], steelCol: [0.18, 0.19, 0.21],
+      });
+      const yMid = soffit + 0.45;
+      const [tx, tz] = ef.P(ef.uOf(mid), canD);
+      const chRes = spec?.text3D ? build3DChannelTextGeo(spec.text3D, tx, mh + yMid - 0.17, tz, ef.n[0], ef.n[1], {
+        maxWidth: Math.min(bayW * 0.8, 4.2), charH: 0.36, depth: 0.10, embed: 0.05, track: 0.12,
+      }) : null;
+      if (chRes?.geo) sink.emit('metal', chRes.geo, [tx, mh + yMid, tz], { rgb: spec.letterCol || WHITE, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.44 });
+      else pushFlushCanopySign(BRAND_SIGNS, canAnchor, Math.min(bayW * 0.7, 3.6), 0.78, brand.id, sink, ef, { frameCol: [0.16, 0.17, 0.19], trimCol });
+    } else {
+      at('winShop', mid, 0.24, mh + 0.14, bayW, soffit - 0.12, 1, [1.0, 0.86, 0.62]);
+      at('cantileverVisor', mid, 0.20, mh + soffit, bayW + 0.3, 0.9, canD, fasciaCol);
+      putBrandAt(mid, 0.44, mh + soffit + 0.06, Math.min(3.6, bayW * 0.6), 0.78, fasciaCol);
+    }
+    if (rClrR > 2.6 && reservePatio(l * 0.70, l - 0.3, 1.2, Math.min(2.4, rClrR - 0.6), 'qsr_moto')) {
+      const [mx, mz] = P(l * 0.84, Math.min(1.9, rClrR - 0.8));
+      add('motoPark', mx, mh, mz, ang + 0.2, 1.0, 1.0, 1.0, [1, 1, 1]);
     }
     return true;
   }
