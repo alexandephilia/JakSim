@@ -2330,7 +2330,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       const isGang = r.c === 'living_street' || r.c === 'service';
       const stepP = isGang ? 22 : 28;
       for (let s = 5 + h1(rN) * 8; s < L - 3; s += stepP + h1(s) * 5) { const [x, z, tx, tz] = pl.at(s), o = r.w / 2 + (SIDEWALK.has(r.c) ? 2.4 : 0.48), px = x + tz * sd * o, pz = z - tx * sd * o, zn = ctx.state.ZONEAT(px, pz);
-        if (!POLEZ.has(zn) || onB(px, pz) || railNear(px, pz, 7.2) || inParkingArea(px, pz) || isFormalDistrictAt(px, pz) || inCustomSterile(px, pz, 0.45) || roadNear(px, pz, -1, 0.25) || fastNearStop(px, pz, 9.0, 11.0) || window.__elevDeckAt?.(px, pz, 10.0) || (r.c === 'service' && roadIntel && roadIntel.isOnGroundCarriageway(px, pz, 14.0, { arterialOnly: true }))) { prev = null; continue; } const a = Math.atan2(-tz, tx);
+        const inIstanaRing1 = px >= -675 && px <= -205 && pz >= -1800 && pz <= -1355;
+        if (inIstanaRing1 || !POLEZ.has(zn) || onB(px, pz) || railNear(px, pz, 7.2) || inParkingArea(px, pz) || isFormalDistrictAt(px, pz) || inCustomSterile(px, pz, 0.45) || roadNear(px, pz, -1, 0.25) || fastNearStop(px, pz, 9.0, 11.0) || window.__elevDeckAt?.(px, pz, 10.0) || (r.c === 'service' && roadIntel && roadIntel.isOnGroundCarriageway(px, pz, 14.0, { arterialOnly: true }))) { prev = null; continue; } const a = Math.atan2(-tz, tx);
         add('pole', px, 0, pz, a, 1, 1, 1, [0.76, 0.75, 0.72]); nPole++; const top = [px, 8.78, pz], arm = [tx, tz];
         if (prev && Math.hypot(prev[0][0] - px, prev[0][2] - pz) < 42 && !window.__segHitsElevDeck?.(prev[0][0], prev[0][2], top[0], top[2], 2.5)) {
           /* 3 kabel listrik atas + 2 kabel fiber/telkom semrawut menggantung lebih rendah khas Jakarta! */

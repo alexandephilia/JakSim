@@ -152,9 +152,15 @@ export function filterOvertureGapfill(buildings, REC, Qd) {
   const kept = [];
   const dropped = { sliver: 0, rail: 0, road: 0, water: 0, osmOverlap: 0, bespokeCompound: 0 };
   const BESPOKE_COMPOUND_EXCL = [
+    [-893, -883, -1214, -1204], // Museum Taman Prasasti south annex (rebuilt in prasasti-district.js)
+    [-884, -876, -1271, -1262], // Museum Taman Prasasti hearse pavilion (generic house ov_b9610a8be7)
     [-1620, -1550, 1878, 1934], // PAM Jaya Pejompongan East clarifiers & settling basin
     [-2642, -2464, 1888, 1982], // PAM Jaya Pejompongan IPA I basins & clarifiers
     [-406,  -364,  -314, -293], // BSI Tower North arrival forecourt & porte-cochere drop-off (eliminates bogus kampung house ov_aea3703cf4)
+    [-4275, -3930, -1040, -590], // Central Park / Podomoro City / Neo Soho / Tribeca Park superblock (eliminates bogus random houses ov_1385685801, ov_15dd25434b, ov_e6ccaf1e8f, etc.)
+    [-640,  -245, -1775, -1385], // Kompleks Istana Kepresidenan RI & Kemensetneg / Setkab superblock (eliminates 22 phantom Overture houses ov_149f10e7ee, ov_3ecd1266f2, etc.)
+    [-565,  -534,  -982,  -906], // Kemenkomdigi forecourt: ov_276fd1e17e is rebuilt as the bespoke security pavilion (komdigi-site-plan.js)
+    [-560,  -552, -1153, -1146], // RRI forecourt: ov_ef90e9043c is a phantom house on the parking row (absent on satellite)
   ];
   for (let i = 0; i < buildings.length; i++) {
     const gb = buildings[i];

@@ -345,17 +345,237 @@ export function initMonasRingOuterBlocks(ctx) {
       }
     }
     putMatteRoof(ring, o, H, matWhite, fid, { parH: 0.95, mepH: 1.2, solar: true });
-    /* Wrought-iron perimeter pillars + manicured lawn corner plaza wrapping Harmoni/Majapahit corner */
-    for (let fx = cx - 26; fx <= cx + 26; fx += 6.5) {
-      LMK.put(matWhite, new THREE.BoxGeometry(0.56, 2.4, 0.56).translate(fx, 1.05, cz + 27.5), fid);
-      LMK.put(matIron,  new THREE.BoxGeometry(5.8, 1.65, 0.08).translate(fx + 3.25, 1.35, cz + 27.5), fid);
+    /* TRUE CURVED JL. MAJAPAHIT PERIMETER FENCE + RED-BRICK SIDEWALK (strictly +10.5 m INSIDE real OSM w450695545 + w449551315 + w830894741 -> 0.00 m road intrusion & ZERO grass-slicing!) */
+    const matRedBrick = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9b4f42, roughness: 0.84, metalness: 0.02 }), 'mroRBrk', { scale: 0.42, wetK: 0.26 });
+    const setnegFenceSeg = (x0, z0, x1, z1, withWalk = true) => {
+      const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
+      if (L < 3) return;
+      const ang = Math.atan2(dz, dx), ff = frame((x0 + x1) * 0.5, (z0 + z1) * 0.5, ang);
+      const nBays = Math.max(1, Math.round(L / 4.4));
+      const bayL = L / nBays;
+      LMK.put(matWhite, box(ff, 0, 0, -0.15, L, 0.54, 0.36), fid);
+      LMK.put(matIron,  box(ff, 0, 0, 0.38, L, 1.76, 0.08), fid);
+      LMK.put(goldM,    box(ff, 0, 0, 2.14, L, 0.12, 0.10), fid);
+      for (let i = 0; i <= nBays; i++) {
+        const u = -L * 0.5 + i * bayL;
+        LMK.put(matWhite, box(ff, u, 0, -0.15, 0.58, 2.60, 0.58), fid);
+        LMK.put(matCream, box(ff, u, 0, 2.45, 0.70, 0.18, 0.70), fid);
+      }
+      if (withWalk) {
+        /* Red-brick Jl. Majapahit sidewalk hugging outside (-v = West/SW) of the fence, strictly clear of asphalt */
+        LMK.put(matRedBrick, box(ff, 0, -1.65, -0.14, L + 0.5, 0.32, 2.6), fid);
+      }
+    };
+    const majCurve = [
+      [-676, -1726], [-664, -1645], [-654, -1575], [-651, -1536],
+      [-645, -1512], [-635, -1480], [-610, -1447], [-598, -1435],
+      [-578, -1418], [-566, -1411], [-548, -1403], [-520, -1394], [-494, -1389],
+    ];
+    for (let i = 0; i < majCurve.length - 1; i++) {
+      /* Leave clean vehicular opening at Pintu Majapahit Kemensetneg (segment 3: [-651,-1536] -> [-645,-1512] straddling OSM driveway w594008596/w1485842573!) */
+      if (i === 3) continue;
+      setnegFenceSeg(majCurve[i][0], majCurve[i][1], majCurve[i + 1][0], majCurve[i + 1][1], true);
+    }
+    /* Pintu Majapahit Kemensetneg: crisp white cantilevered modernist gatehouse canopy + glass security booth + gold signage straddling REAL OSM driveway w594008596/w1485842573! */
+    { const fg = frame(-651.0, -1524.0, Math.atan2(5.0, -4.0));
+      LMK.put(matAndesite, box(fg, 0, 0, -0.15, 9.6, 0.295, 13.5), fid);
+      LMK.put(matWhite,    box(fg, 0, 0, 3.85, 7.6, 0.68, 13.2), fid);
+      LMK.put(matRoofDk,   box(fg, 0, 0, 4.52, 7.2, 0.14, 12.8), fid);
+      LMK.put(matDarkGls,  box(fg, 0.2, -4.6, 0.20, 3.6, 3.6, 3.2), fid);
+      LMK.put(matWhite,    box(fg, 0.2, -4.6, 0.20, 3.9, 1.05, 3.5), fid);
+      for (const dv of [-5.8, 5.8]) {
+        LMK.put(matWhite, box(fg,  2.5, dv, 0.20, 0.68, 3.65, 0.68), fid);
+        LMK.put(matWhite, box(fg, -2.5, dv, 0.20, 0.68, 3.65, 0.68), fid);
+      }
+      const [sx, sz] = fg.P(3.92, 0);
+      put3DText(LMK, goldM, 'KEMENTERIAN SEKRETARIAT NEGARA RI', sx, 4.02, sz, fg.u[0], fg.u[1], 0.32, 0.08, fid);
+    }
+    /* Two Verified Blue-and-Green Hard-Court Tennis Courts built 1:1 directly from REAL OSM polygons w1321788282 & w1321788283 (ZERO overlap with roads or duplicate hoops!) */
+    { const matCourtBlu = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x26548a, roughness: 0.78, metalness: 0.02 }), 'snCtBlu', { scale: 0.42, wetK: 0.24 });
+      const matCourtGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2a6640, roughness: 0.80, metalness: 0.02 }), 'snCtGrn', { scale: 0.42, wetK: 0.24 });
+      for (const tcId of ['w1321788282', 'w1321788283']) {
+        const aRec = (REC.a || []).find(a => a.id === tcId);
+        if (!aRec || !aRec.r?.[0]) continue;
+        const tRing = orient(aRec.r.map(pts2))[0];
+        const [tcx, tcz] = centroid(tRing);
+        let bestL = 0, bestA = 0;
+        for (const eT of edges(tRing, 2)) {
+          if (eT.l > bestL) { bestL = eT.l; bestA = Math.atan2(eT.b[1] - eT.a[1], eT.b[0] - eT.a[0]); }
+        }
+        const oT = frame(tcx, tcz, bestA);
+        let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+        for (const pt of tRing) {
+          const dx = pt[0] - tcx, dz = pt[1] - tcz;
+          const u = dx * oT.u[0] + dz * oT.u[1], v = dx * oT.v[0] + dz * oT.v[1];
+          if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+        }
+        const uM = (u0 + u1) * 0.5, vM = (v0 + v1) * 0.5;
+        const cLen = Math.min(23.77, Math.max(18.0, (u1 - u0) - 4.0));
+        const cWid = Math.min(10.97, Math.max(9.2, (v1 - v0) - 3.6));
+        /* Grounded forest-green surround following exact OSM polygon, embedded -0.15 m */
+        LMK.put(matCourtGrn, ext([tRing], -0.15, 0.21), fid);
+        /* Crisp royal-blue playing rectangle + white regulation lines + net centered inside OSM polygon */
+        LMK.put(matCourtBlu, box(oT, uM, vM, 0.215, cLen, 0.03, cWid), fid);
+        for (const ds of [-cWid * 0.5, cWid * 0.5]) LMK.put(matWhite, box(oT, uM, vM + ds, 0.245, cLen, 0.02, 0.10), fid);
+        for (const du of [-cLen * 0.5, -cLen * 0.27, cLen * 0.27, cLen * 0.5]) LMK.put(matWhite, box(oT, uM + du, vM, 0.245, 0.10, 0.02, cWid), fid);
+        LMK.put(matWhite, box(oT, uM, vM, 0.245, cLen * 0.54, 0.02, 0.08), fid);
+        LMK.put(matIron,  box(oT, uM, vM, 0.24, 0.06, 0.96, cWid + 1.4), fid);
+        LMK.put(matWhite, box(oT, uM, vM, 1.18, 0.08, 0.08, cWid + 1.4), fid);
+        /* Clean single perimeter chain-link fence posts strictly on OSM polygon corners/edges */
+        for (const eT of edges(tRing, 4)) {
+          for (let s = 0; s <= eT.l; s += 5.0) {
+            const [px, pz] = eT.fr.P(s, 0);
+            LMK.put(matIron, cyl(px, pz, 0.18, 3.0, 0.055, 0.055, 5), fid);
+          }
+        }
+      }
+    }
+    /* Formal Circular Fountain Courtyard LOCKED 1:1 to real OSM fountain w201190626 ([-563.0, -1642.0]) inside w28706214 + Sub-Road Paved Campus Hardscape! */
+    { const fx = -563.0, fz = -1642.0;
+      const fCt = frame(fx, fz, -0.10);
+      /* Sub-road dark-asphalt & granite campus hardscape (yTop = 0.145 m -> strictly BELOW 0.24..0.28 m OSM roads, ZERO overlap/Z-fight, eliminates bare green grass!) */
+      LMK.put(matConcLot,   new THREE.BoxGeometry(66.0, 0.295, 86.0).translate(-612.0, -0.002, -1644.0), fid); // VIP parking ring under real OSM aisles w201190462/493/1452665149!
+      LMK.put(matPadLight,  new THREE.BoxGeometry(92.0, 0.295, 118.0).translate(-548.0, -0.002, -1635.0), fid); // Gedung I, II & Setkab paved campus forecourt
+      LMK.put(matConcLot,   new THREE.BoxGeometry(44.0, 0.295, 72.0).translate(-506.0, -0.002, -1527.0), fid); // OSM parking lot w1452665153 base pad
+      /* Manicured raised emerald garden parterre (w28706214: x=-578..-547, z=-1664..-1620) with granite cross-walkways & white fountain at exact OSM [-563, -1642]! */
+      LMK.put(matLawn,      box(fCt, 0, 0, 0.148, 28.0, 0.04, 40.0), fid);
+      LMK.put(monasPlazaMat,box(fCt, 0, 0, 0.175, 28.6, 0.04, 3.8), fid);
+      LMK.put(monasPlazaMat,box(fCt, 0, 0, 0.175, 3.8, 0.04, 40.6), fid);
+      LMK.put(monasPlazaMat,cyl(fx, fz, 0.16, 0.08, 8.8, 8.8, 24), fid);
+      LMK.put(matAndesite,  cyl(fx, fz, 0.22, 0.44, 4.6, 4.8, 24), fid);
+      LMK.put(matWhite,     cyl(fx, fz, 0.64, 0.22, 4.4, 4.4, 24), fid);
+      LMK.put(matBlueGls,   cyl(fx, fz, 0.62, 0.12, 3.9, 3.9, 20), fid);
+      LMK.put(matWhite,     cyl(fx, fz, 0.70, 1.65, 0.52, 0.32, 10), fid);
+      LMK.put(matWhite,     cyl(fx, fz, 2.12, 0.32, 1.55, 0.58, 14), fid);
+      LMK.put(matWhite,     cyl(fx, fz, 2.42, 0.92, 0.20, 0.07, 8), fid);
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI * 0.5 + Math.PI * 0.25;
+        const bx = fx + Math.cos(a) * 7.6, bz = fz + Math.sin(a) * 7.6;
+        LMK.put(woodLM,   box(frame(bx, bz, -a), 0, 0, 0.48, 2.0, 0.10, 0.56), fid);
+        LMK.put(matWhite, box(frame(bx, bz, -a), -0.78, 0, 0.20, 0.16, 0.32, 0.52), fid);
+        LMK.put(matWhite, box(frame(bx, bz, -a),  0.78, 0, 0.20, 0.16, 0.32, 0.52), fid);
+        if (ctx.WORLD_ANCHORS?.seats) ctx.WORLD_ANCHORS.seats.push({ x: bx, y: 0.24, z: bz, yaw: -a, kind: 'bench', occ: -1 });
+      }
+      /* Strictly Road-Clear Official Ministerial Sedans & Buses parked ONLY between real OSM parking aisles (guarded by ctx.roadNear & ctx.inBld -> ZERO road overlap!) */
+      const carMats = [matCarBlk, matCarBlk, matCarSlv, matCarGrey, matCarBlk, matCarBlu];
+      const putOfficialVeh = (vx, vz, yaw, isBus, idx) => {
+        if (ctx.roadNear?.(vx, vz, -1, isBus ? 3.2 : 2.2) || ctx.inBld?.(vx, vz, 1.8)) return;
+        const fc = frame(vx, vz, yaw);
+        if (isBus) {
+          LMK.put(matBusCream, box(fc, 0, 0, 0.38, 8.6, 1.58, 2.38), fid);
+          LMK.put(matDarkGls,  box(fc, 0.12, 0, 1.74, 8.0, 0.96, 2.40), fid);
+          LMK.put(matWhite,    box(fc, 0, 0, 2.68, 8.4, 0.24, 2.32), fid);
+        } else {
+          const cm = carMats[idx % carMats.length];
+          LMK.put(cm,         box(fc, 0, 0, 0.24, 4.45, 0.68, 1.84), fid);
+          LMK.put(matDarkGls, box(fc, -0.16, 0, 0.88, 2.38, 0.52, 1.64), fid);
+          LMK.put(cm,         box(fc, -0.16, 0, 1.38, 2.08, 0.10, 1.56), fid);
+        }
+      };
+      /* 1) VIP Parking Ring bays strictly between OSM aisles w201190462 (-1627), w201190493 (-1639), w1452665149 (-1652), w201190458 (-1668) */
+      for (let ci = 0; ci < 9; ci++) {
+        putOfficialVeh(-634 + ci * 5.2, -1633.0, Math.PI * 0.5, false, ci);
+        putOfficialVeh(-634 + ci * 5.2, -1645.5, Math.PI * 0.5, false, ci + 3);
+        putOfficialVeh(-628 + ci * 5.2, -1661.5, Math.PI * 0.5, ci < 3, ci + 6);
+        putOfficialVeh(-628 + ci * 5.2, -1616.5, Math.PI * 0.5, false, ci + 9);
+      }
+      /* 2) Staff Parking Lot w1452665153 bays strictly clear of OSM aisles w594008582 & w594008580 */
+      for (let ci = 0; ci < 8; ci++) {
+        putOfficialVeh(-522.0, -1556.0 + ci * 6.2, 0.08, false, ci + 1);
+        putOfficialVeh(-503.5, -1556.0 + ci * 6.2, 0.08, false, ci + 4);
+      }
+      /* Formal Wrought-Iron & Gold-Spear Entrance Gate across Jl. Veteran IV (sv_setneg_utama_vet.png Apr 2025!) */
+      const fVet4 = frame(-488.5, -1742.5, -0.11);
+      for (const sd of [-1, 1]) {
+        LMK.put(matWhite, box(fVet4, sd * 5.8, 0, -0.12, 0.92, 3.15, 0.92), fid);
+        LMK.put(matCream, box(fVet4, sd * 5.8, 0, 3.00, 1.08, 0.22, 1.08), fid);
+      }
+      /* LUSH KEMENSETNEG PARKLAND FOREST (85+ layered tropical trees guarded strictly against roads & buildings, rPad = 0 so crowns are NOT deleted by Stage-1 filter!) */
+      if (ctx.state?.EXTRA_TREES) {
+        const setnegTrees = [
+          [-664, -1712, 'angsana', 1.16], [-658, -1688, 'mahoni', 1.12],  [-652, -1662, 'trembesi', 1.18],
+          [-648, -1636, 'angsana', 1.14], [-644, -1608, 'mahoni', 1.12],  [-640, -1580, 'trembesi', 1.16],
+          [-638, -1554, 'angsana', 1.12], [-630, -1494, 'ketapang_tier', 1.08], [-622, -1472, 'angsana', 1.14],
+          [-610, -1452, 'trembesi', 1.18],[-596, -1440, 'mahoni', 1.12],  [-578, -1426, 'angsana', 1.14],
+          [-560, -1416, 'trembesi', 1.16],[-542, -1408, 'mahoni', 1.10],  [-524, -1402, 'ketapang_tier', 1.06],
+          [-636, -1696, 'mahoni', 1.10],  [-626, -1706, 'angsana', 1.12], [-634, -1596, 'ketapang_tier', 1.08],
+          [-624, -1586, 'trembesi', 1.14],[-614, -1536, 'angsana', 1.10], [-608, -1502, 'mahoni', 1.10],
+          [-612, -1478, 'tabebuya', 0.98],[-596, -1470, 'ketapang_tier', 1.08], [-584, -1458, 'angsana', 1.12],
+          [-602, -1454, 'palem', 1.00],   [-586, -1442, 'palem', 0.98],   [-568, -1434, 'tabebuya_yel', 0.96],
+          [-534, -1434, 'angsana', 1.12], [-518, -1446, 'ketapang_tier', 1.06], [-514, -1416, 'palem', 0.98],
+          [-538, -1462, 'mahoni', 1.08],  [-522, -1468, 'angsana', 1.10], [-512, -1474, 'ketapang_tier', 1.04],
+          [-616, -1678, 'ketapang_tier', 1.06], [-604, -1682, 'angsana', 1.12], [-594, -1678, 'mahoni', 1.08],
+          [-584, -1600, 'trembesi', 1.14],[-598, -1594, 'angsana', 1.10], [-610, -1584, 'glodokan', 0.98],
+          [-578, -1578, 'ketapang_tier', 1.06], [-564, -1546, 'glodokan', 0.98], [-542, -1546, 'palem', 0.96],
+          [-560, -1494, 'tabebuya', 0.96],[-542, -1494, 'palem', 0.96],   [-528, -1494, 'ketapang_tier', 1.04],
+          [-574, -1658, 'palem', 0.98],   [-574, -1626, 'palem', 0.98],   [-550, -1658, 'palem', 0.98],
+          [-550, -1626, 'palem', 0.98],   [-563, -1662, 'tabebuya', 0.94],[-563, -1622, 'tabebuya_yel', 0.94],
+          [-648, -1744, 'angsana', 1.14], [-624, -1744, 'mahoni', 1.10],  [-598, -1744, 'trembesi', 1.16],
+          [-572, -1746, 'angsana', 1.12], [-544, -1748, 'ketapang_tier', 1.08], [-518, -1750, 'glodokan', 0.98],
+          [-474, -1752, 'angsana', 1.10], [-446, -1758, 'trembesi', 1.16],[-420, -1762, 'ketapang_tier', 1.08],
+          [-348, -1768, 'angsana', 1.12], [-322, -1770, 'trembesi', 1.16],[-296, -1772, 'mahoni', 1.10],
+          [-268, -1774, 'angsana', 1.12], [-252, -1776, 'ketapang_tier', 1.06],
+        ];
+        for (const [tx, tz, sp, sc] of setnegTrees) {
+          if (ctx.roadNear?.(tx, tz, -1, 1.8) || ctx.inBld?.(tx, tz, 1.8)) continue;
+          ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0]);
+        }
+      }
     }
     putStreetLamp(cx + 26, cz + 24, -Math.PI * 0.5, false, 6.8);
     putStreetLamp(cx - 24, cz + 24,  Math.PI * 0.5, false, 6.8);
   });
-  buildHeritageVilla('w1452665138', 16.5, matWhite, tileM, { rise: 3.8, label: 'SEKRETARIAT NEGARA RI', labelDir: [0, 1], labelSize: 1.05 });
-  buildHeritageVilla('w28706191',   12.0, matWhite, tileM, { rise: 3.4 });
-  buildHeritageVilla('w28706209',   14.5, matCream, tileM, { rise: 3.6 });
+
+  /* Helper for Kemensetneg Modernist White Flat-Roof Solar Buildings (Gedung I & Gedung II — verified gmaps_sat_istana.png!) */
+  const buildSetnegModernSolar = (id, H, opts = {}) => {
+    addDet(id, ({ fid, ring, o, cx, cz, scaleR }) => {
+      const flH = 3.55;
+      const gRing = (insetRing && insetRing(ring, 0.55)) || scaleR(ring, 0.968);
+      LMK.put(matAndesite, ext([scaleR(ring, 1.005)], -0.18, 1.45), fid);
+      LMK.put(matDarkGls,  ext([gRing], 1.45, H - 0.95), fid);
+      /* Cantilevered horizontal white tropical sun-breaker ledges per floor */
+      for (let y = 1.45; y < H - 1.1; y += flH) {
+        LMK.put(matWhite, ext([scaleR(ring, 1.004)], y, y + 1.18), fid);
+        LMK.put(matCream, ext([scaleR(ring, 1.014)], y + 1.12, y + 1.32), fid);
+      }
+      /* Crisp vertical precast structural piers */
+      for (const e of edges(ring, 6)) {
+        const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+        const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+        for (let s = 2.0; s < e.l - 1.4; s += 3.6) {
+          LMK.put(matWhite, box(e.fr, s, -0.24 * outS, 1.45, 0.54, H - 2.35, 0.48), fid);
+        }
+      }
+      /* Flat recessed dark waterproof roof + hollow white parapet + REAL multi-row rooftop Solar PV Arrays (gmaps_sat_istana.png!) */
+      putMatteRoof(ring, o, H, matWhite, fid, { parH: 1.05, thick: 0.95, mepH: 1.65, noMep: true });
+      const uSpan = (o.u1 - o.u0) * 0.72, vSpan = (o.v1 - o.v0) * 0.68;
+      const uMid = (o.u0 + o.u1) * 0.5, vMid = (o.v0 + o.v1) * 0.5;
+      const nRows = Math.max(2, Math.min(6, Math.floor(vSpan / 4.2)));
+      const rowStep = vSpan / Math.max(1, nRows);
+      for (let ri = 0; ri < nRows; ri++) {
+        const dv = vMid - vSpan * 0.5 + (ri + 0.5) * rowStep;
+        LMK.put(matAlu,   box(o, uMid, dv, H + 0.08, uSpan, 0.14, 2.2), fid);
+        LMK.put(matSolar, box(o, uMid, dv, H + 0.22, uSpan - 0.3, 0.10, 2.05), fid);
+      }
+      if (opts.canopyDir) {
+        const fe = pickFacingEdge(ring, cx, cz, opts.canopyDir[0], opts.canopyDir[1], 10);
+        if (fe) {
+          const cf = frame(fe.mx + fe.ox * 3.8, fe.mz + fe.oz * 3.8, Math.atan2(fe.oz, fe.ox));
+          LMK.put(matWhite,   box(cf, 0, 0, 4.15, 7.2, 0.48, 12.6), fid);
+          LMK.put(matDarkGls, box(cf, -0.2, 0, 4.62, 6.4, 0.08, 11.4), fid);
+          for (const dv of [-5.2, 5.2]) {
+            const [px, pz] = cf.P(2.8, dv);
+            LMK.put(matWhite, cyl(px, pz, -0.12, 4.30, 0.24, 0.22, 8), fid);
+          }
+        }
+      }
+    });
+  };
+  /* Gedung Utama Kemensetneg (w1452665138, east of Jl. Veteran IV): dark charcoal/slate hip roof (NOT bright orange!), colonnade & 3D signage! */
+  buildHeritageVilla('w1452665138', 15.5, matWhite, matRoofDk, { rise: 4.2, label: 'SEKRETARIAT NEGARA RI', labelDir: [-1, 0], labelSize: 0.92 });
+  /* Gedung I & II Kemensetneg (w28706191, w28706209): verified flat-roofed white modernist buildings with rooftop solar PV panels! */
+  buildSetnegModernSolar('w28706191', 14.8, { canopyDir: [0, 1] });
+  buildSetnegModernSolar('w28706209', 14.8, { canopyDir: [-1, 0] });
   buildCivicModern('w493617061',    12.5, matWhite, matBlueGls, { bay: 3.4, accentMat: matNavy, canopyDir: [1, 0] });
   /* Grha PPI (w493617064, Jl. Abdul Muis No. 6): verified 4-story colonial-heritage quadrangle with maroon-terracotta
      hipped quadrangle roof around central skylit atrium, Covare Cafe dark-steel-and-glass gabled east porch & steps! */
@@ -476,9 +696,123 @@ export function initMonasRingOuterBlocks(ctx) {
   buildCivicModern('w122152095', 42.0, matCream, matBlueGls, { bay: 4.0, accentMat: matRoofDk, solar: true });
   buildCivicModern('w122152198', 42.0, matWhite, matDarkGls, { bay: 4.0, accentMat: matNavy, solar: true });
   buildCivicModern('w122152124', 42.0, matCream, matBlueGls, { bay: 3.8, accentMat: matBronze, solar: true });
-  buildCivicModern('w121716561', 42.0, matWhite, matBlueGls, { bay: 3.8, accentMat: matNavy, solar: true, label: 'WISMA BSG', labelDir: [1, 0], labelMat: goldM, labelSize: 1.35, canopyDir: [1, 0] });
+  /* Wisma BSG (w121716561, Jl. Abdul Muis No. 40 — 12F / 42m Sculptural Stepped-Back Terraced Corporate Tower!):
+     True receding terraced massing stepping back away from Jl. Abdul Muis (sewakantorjakarta.asia + sat_south_komdigi_bsg.png!),
+     warm cream-beige travertine piers + sparkling cyan-blue curtain wall + sky-terrace planters + curved porte-cochere + striped parking! */
+  addDet('w121716561', ({ fid, ring, o, cx, cz, scaleR }) => {
+    const H = 42.0;
+    const gRing = (insetRing && insetRing(ring, 0.52)) || scaleR(ring, 0.972);
+    const matCyanGls = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x3b8ab8, roughness: 0.06, metalness: 0.16, ...w1PO }), 'bsgCynGls', { floorH: 3.4, bayW: 2.0, envBoost: 1.95, nightLit: 1.25 });
+    const matRoofLt  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb8bcc2, roughness: 0.78, metalness: 0.05 }), 'bsgRfLt', { scale: 0.42, wetK: 0.24 });
+    const uS = o.u1 - o.u0, vS = o.v1 - o.v0, uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
+    /* 1) Wide 4-story Travertine & Cyan-Glass Base Podium (0..14.8 m) following exact OSM footprint */
+    LMK.put(matAndesite, ext([scaleR(ring, 1.006)], -0.18, 3.4), fid);
+    LMK.put(matCyanGls,  ext([gRing], 3.4, 14.8), fid);
+    for (const y of [3.4, 7.0, 10.6, 14.0]) LMK.put(matCream, ext([scaleR(ring, 1.006)], y, y + 1.05), fid);
+    LMK.put(matRoofLt,   ext([ring], 14.5, 14.9), fid);
+    /* Podium green landscaped sky-terrace on east shoulder overlooking Jl. Abdul Muis */
+    LMK.put(matLawn,     box(o, uM + uS * 0.24, vM, 14.92, uS * 0.28, 0.22, vS * 0.72), fid);
+    /* 2) Sculptural Stepped-Back Mid Tower (14.8..29.6 m, receding cleanly west of podium!) */
+    const uMid = uM - uS * 0.06;
+    LMK.put(matCyanGls,  box(o, uMid, vM, 14.8, uS * 0.78, 14.8, vS * 0.86), fid);
+    for (let y = 14.8; y < 29.6; y += 3.5) LMK.put(matCream, box(o, uMid, vM, y, uS * 0.80, 1.02, vS * 0.88), fid);
+    for (let dv = -vS * 0.36; dv <= vS * 0.36; dv += 5.4) {
+      LMK.put(matCream, box(o, uMid + uS * 0.40, vM + dv, 14.8, 0.75, 14.8, 0.72), fid);
+      LMK.put(matCream, box(o, uMid - uS * 0.40, vM + dv, 14.8, 0.75, 14.8, 0.72), fid);
+    }
+    LMK.put(matRoofLt,   box(o, uMid, vM, 29.4, uS * 0.78, 0.38, vS * 0.86), fid);
+    /* 3) Upper Receding Crown Tier (29.6..42.0 m) + cantilevered travertine cornice + light-grey chiller deck! */
+    const uTop = uM - uS * 0.14;
+    LMK.put(matCyanGls,  box(o, uTop, vM, 29.6, uS * 0.56, 12.4, vS * 0.74), fid);
+    for (let y = 29.6; y < 41.5; y += 3.5) LMK.put(matCream, box(o, uTop, vM, y, uS * 0.58, 1.05, vS * 0.76), fid);
+    LMK.put(matCream,    box(o, uTop, vM, 41.4, uS * 0.62, 1.15, vS * 0.80), fid);
+    LMK.put(matRoofLt,   box(o, uTop, vM, 42.4, uS * 0.56, 0.25, vS * 0.74), fid);
+    /* Screened louvered rooftop HVAC chillers & twin circular cooling drums (ZERO black cube!) */
+    for (const dv of [-3.2, 3.2]) {
+      LMK.put(matWhite, cyl(...o.P(uTop - 2.0, vM + dv), 42.6, 2.4, 1.8, 1.9, 12), fid);
+      LMK.put(matRoofDk, cyl(...o.P(uTop - 2.0, vM + dv), 45.0, 0.25, 1.35, 1.35, 12), fid);
+    }
+    LMK.put(matCream,    box(o, uTop + 4.5, vM, 42.6, 5.2, 2.2, 6.8), fid);
+    const eE = pickFacingEdge(ring, cx, cz, 1, 0, 10);
+    if (eE) {
+      put3DText(LMK, goldM, 'WISMA BSG', eE.mx + eE.ox * 0.92, 14.35, eE.mz + eE.oz * 0.92, eE.ox, eE.oz, 1.25, 0.24, fid, 0.12, 0.10);
+      /* Grand east glass-and-steel porte-cochere drop-off + paved granite arrival plaza + striped bays + totem sign! */
+      const fC = frame(eE.mx + eE.ox * 5.0, eE.mz + eE.oz * 5.0, Math.atan2(-eE.ox, eE.oz));
+      LMK.put(monasPlazaMat, box(fC, 0, 1.8, -0.15, Math.min(34.0, eE.l * 0.85), 0.295, 14.5), fid);
+      LMK.put(matCream,      box(fC, 0, -1.8, 4.45, 16.5, 0.56, 6.8), fid);
+      LMK.put(matCyanGls,    box(fC, 0, -1.8, 4.98, 15.2, 0.14, 5.8), fid);
+      LMK.put(lbGlow,        box(fC, 0, -1.8, 4.35, 13.8, 0.08, 4.6), fid);
+      for (const du of [-6.8, 0, 6.8]) LMK.put(matCream, cyl(...fC.P(du, 1.1), 0.14, 4.35, 0.26, 0.22, 8), fid);
+      LMK.put(matAndesite, box(fC, -11.5, 7.6, -0.14, 4.4, 2.55, 0.82), fid);
+      const [tx, tz] = fC.P(-11.5, 8.05);
+      put3DText(LMK, goldM, 'WISMA BSG', tx, 1.45, tz, eE.ox, eE.oz, 0.42, 0.08, fid);
+      for (let ci = 0; ci < 4; ci++) {
+        LMK.put(matWhite, box(fC, -6.7 + ci * 4.4, 5.2, 0.15, 0.12, 0.02, 4.8), fid);
+        const [vx, vz] = fC.P(-4.5 + ci * 4.4, 5.2);
+        if (!ctx.roadNear?.(vx, vz, -1, 2.2) && !ctx.inBld?.(vx, vz, 1.6)) {
+          const fv = frame(vx, vz, fC.a + Math.PI * 0.5);
+          LMK.put(ci % 2 === 0 ? matCarBlk : matCarSlv, box(fv, 0, 0, 0.20, 4.4, 0.66, 1.82), fid);
+          LMK.put(matDarkGls, box(fv, -0.14, 0, 0.84, 2.35, 0.50, 1.62), fid);
+        }
+      }
+      for (let du = -14; du <= 14; du += 5.6) {
+        if (Math.abs(du) < 4.0) continue;
+        LMK.put(matCream, box(fC, du, 7.8, -0.14, 0.54, 2.45, 0.54), fid);
+        LMK.put(matIron,  box(fC, du + 2.8, 7.8, 0.50, 5.0, 1.65, 0.08), fid);
+      }
+      LMK.put(matCream,  box(fC, 12.2, 7.4, -0.14, 2.8, 2.75, 2.6), fid);
+      LMK.put(matRoofDk, box(fC, 12.2, 7.4, 2.60, 3.2, 0.34, 3.0), fid);
+    }
+  });
   buildCivicModern('w492941896', 35.0, matWhite, matDarkGls, { bay: 3.6, accentMat: matRoofDk, solar: true, label: 'DITJEN RENHAN', labelDir: [0, -1], labelMat: goldM, labelSize: 1.15 });
-  buildCivicModern('w121716573', 12.5, matCream, matBlueGls, { bay: 3.6, accentMat: matRed, canopyDir: [1, 0] });
+  /* Graha Motor City & BCA KCP Abdul Muis (w121716573, Jl. Abdul Muis No. 24–26 — 1:1 gmaps3d_sw_look_ne.png!):
+     Matte cool-grey Galvalume standing-seam gabled hall + ridge ribs + blue BCA KCP corner sign + striped customer parking! */
+  addDet('w121716573', ({ fid, ring, o, cx, cz, scaleR }) => {
+    const H = 10.6;
+    const gRing = (insetRing && insetRing(ring, 0.48)) || scaleR(ring, 0.975);
+    const matGalvalume = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.78, metalness: 0.10 }), 'mcGalv', { scale: 0.40, wetK: 0.22 });
+    LMK.put(matAndesite, ext([scaleR(ring, 1.005)], -0.18, 0.85), fid);
+    LMK.put(matBlueGls,  ext([gRing], 0.85, H - 1.8), fid);
+    LMK.put(matWhite,    ext([ring], 4.8, 5.75), fid);
+    LMK.put(matWhite,    ext([scaleR(ring, 1.008)], H - 1.8, H), fid);
+    LMK.put(matRed,      ext([scaleR(ring, 1.014)], H - 1.05, H - 0.55), fid);
+    LMK.put(matNavy,     ext([scaleR(ring, 1.014)], H - 0.55, H - 0.12), fid);
+    for (const e of edges(ring, 6)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+      for (let s = 2.0; s < e.l - 1.4; s += 5.5) {
+        LMK.put(matWhite, box(e.fr, s, -0.22 * outS, 0.85, 0.52, H - 2.4, 0.44), fid);
+      }
+    }
+    /* Matte Galvalume standing-seam hipped steel hall roof + central ridge vent monitor (gmaps3d_sw_look_ne.png!) */
+    LMK.put(matGalvalume, polyLimasan(ring, H - 0.05, 3.0, 0.42, 3.8, 4), fid);
+    const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
+    LMK.put(matWhite, box(o, uM, vM, H + 2.85, Math.max(12, (o.u1 - o.u0) * 0.58), 0.55, 2.2), fid);
+    const eE = pickFacingEdge(ring, cx, cz, 1, 0, 12);
+    if (eE) {
+      put3DText(LMK, matWhite, 'GRAHA MOTOR CITY', eE.mx + eE.ox * 0.85, H - 0.85, eE.mz + eE.oz * 0.85, eE.ox, eE.oz, 0.92, 0.18, fid, 0.12, 0.08);
+      /* Blue BCA KCP Abdul Muis corner bank fascia & pylon at NE corner (verified gmaps3d_sw_look_ne.png!) */
+      const fM = frame(eE.mx + eE.ox * 2.4, eE.mz + eE.oz * 2.4, Math.atan2(-eE.ox, eE.oz));
+      LMK.put(matNavy,     box(fM, -16.0, -1.6, 5.1, 8.8, 1.35, 0.35), fid);
+      const [bx, bz] = fM.P(-16.0, -1.35);
+      put3DText(LMK, matWhite, 'BCA', bx, 5.5, bz, eE.ox, eE.oz, 0.72, 0.14, fid);
+      LMK.put(matPadLight, box(fM, 0, 2.2, -0.15, Math.min(44.0, eE.l * 0.84), 0.295, 9.6), fid);
+      LMK.put(matRoofDk,   box(fM, 0, -0.8, 4.65, 20.0, 0.45, 4.2), fid);
+      LMK.put(matRed,      box(fM, 0,  1.35, 4.65, 20.0, 0.36, 0.18), fid);
+      for (const du of [-8.5, -2.8, 2.8, 8.5]) LMK.put(matWhite, cyl(...fM.P(du, 1.1), 0.14, 4.55, 0.18, 0.16, 6), fid);
+      for (let ci = 0; ci < 5; ci++) {
+        LMK.put(matWhite, box(fM, -14.8 + ci * 6.0, 4.4, 0.15, 0.12, 0.02, 4.6), fid);
+        const [vx, vz] = fM.P(-12.0 + ci * 6.0, 4.4);
+        if (!ctx.roadNear?.(vx, vz, -1, 2.4) && !ctx.inBld?.(vx, vz, 1.6)) {
+          const fv = frame(vx, vz, fM.a + Math.PI * 0.5);
+          LMK.put(ci % 3 === 0 ? matCarRed : ci % 3 === 1 ? matCarSlv : matCarBlk, box(fv, 0, 0, 0.20, 4.35, 0.65, 1.80), fid);
+          LMK.put(matDarkGls, box(fv, -0.14, 0, 0.83, 2.30, 0.48, 1.60), fid);
+        }
+      }
+      LMK.put(matWhite, box(fM, 17.5, 4.6, -0.14, 2.6, 2.65, 2.4), fid);
+      LMK.put(matRed,   box(fM, 17.5, 4.6, 2.50, 3.0, 0.30, 2.8), fid);
+    }
+  });
   buildCivicModern('w655904973', 12.0, matWhite, matDarkGls, { bay: 3.8, accentMat: matNavy });
   buildCivicMosque('w1544856686', 8.5);
 

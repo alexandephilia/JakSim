@@ -109,7 +109,7 @@ export const DISTRICT_DISPLAY_NAME = Object.freeze({
   kebayoran_senopati: 'Senopati · Gunawarman · Blok M',
   kebayoran_elite: 'Kebayoran Baru · Pakubuwono',
   patra_kuningan: 'Patra Kuningan · Kuningan Timur',
-  cikini_sabang: 'Cikini · Sabang · Kebon Sirih',
+  cikini_sabang: 'Gambir · Kebon Sirih · Sabang · Cikini',
   pasar_baru_senen: 'Pasar Baru · Pecenongan · Senen',
   tanah_abang_kampung: 'Tanah Abang · Cideng · Petojo',
   benhil_setiabudi: 'Benhil · Setiabudi · Mampang',

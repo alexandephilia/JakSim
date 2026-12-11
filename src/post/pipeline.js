@@ -5,6 +5,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { bakeCloudNoise3D } from '../engine/noise3d.js';
+import { SOLAR_HEAT_GLSL } from '../atmosphere/solar-heat.js';
 
 export function initPostPipeline(ctx) {
   const {
@@ -3176,6 +3177,7 @@ const GRADE = new ShaderPass({
     uNight: U.uNight, uHour: U.uHour, uWet: U.uWet, uStyl: U.uStyl, uRevZ: U.uRevZ, uAmt: { value: 1 }, uWarm: { value: 0 }, uWB: { value: new THREE.Vector3(1, 1, 1) }, uCel: U.uCel, uExp: { value: 1.06 },
     uHeat: U.uHeat, uFlash: U.uFlash, uCamWorldG: { value: new THREE.Matrix4() }, uSmogTexG: U.uSmogTex, uSmogXfG: U.uSmogXf, uWindG: U.uWind,
     uSunScr: { value: new THREE.Vector4(-2, -2, 0, 0) }, uMoonScr: { value: new THREE.Vector4(-2, -2, 0, 0) }, uAsp: { value: 1.5 },
+    uSunHeat: { value: new THREE.Vector4(-2, -2, 0, 0) }, uSunHeatG: { value: 0 },
     uInvProj: { value: new THREE.Matrix4() }, uSunView: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uAmbCol: { value: new THREE.Color(0.4, 0.4, 0.4) }, uTime: { value: 0 }, uZoomG: { value: 1.5 },
     uFuseCloud: { value: 0 }, uFuseHasCloud: { value: 0 }, uFuseVeilOn: { value: 0 }, uFuseVeilK: { value: 0 },
     tFuseCloud: { value: null }, tFuseCloudPrev: { value: null }, uFuseCloudBlend: { value: 1.0 },
@@ -3189,7 +3191,7 @@ const GRADE = new ShaderPass({
     uniform vec2 uRes, uFocusUV;
     uniform float uFocus, uBand, uStr, uScrim, uTopH, uMaxPx, uPersp, uBloomStr, uBokehOn, uFxaaOn;
     uniform float uNight, uHour, uWet, uAmt, uWarm, uCel, uExp, uAsp, uHeat, uFlash, uRevZ; uniform float uStyl; uniform vec3 uWB;
-    uniform vec4 uSunScr, uMoonScr;
+    uniform vec4 uSunScr, uMoonScr, uSunHeat; uniform float uSunHeatG;
     uniform mat4 uInvProj, uCamWorldG; ${CFG.mobileShader ? '' : 'uniform sampler2D uSmogTexG;'} uniform vec4 uSmogXfG; uniform vec3 uWindG;
     uniform vec3 uSunView, uSunCol, uAmbCol;
     uniform float uTime;
@@ -3202,6 +3204,7 @@ const GRADE = new ShaderPass({
     float _gH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     float scrimAt(vec2 uv){ return smoothstep(1.0 - uTopH * 1.35, 1.0, uv.y); }
     float linD(float z){ return 1.0 / max(1.0 - z * 0.996, 0.002); }
+    ${SOLAR_HEAT_GLSL}
     bool _badF(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u || abs(x) > 6e4; }
     /* Exact Blender/Three.js r180 AgX Tone Mapping + Exact sRGB OETF (SATU kali saja di akhir pipeline Linear HDR!) */
     vec3 agxContrast(vec3 x){
@@ -3269,6 +3272,9 @@ const GRADE = new ShaderPass({
           sUv0 = clamp(vUv + vec2(wX * 0.55, -abs(wY)) * px * heatK * hotM * 1.6, px, vec2(1.0) - px);
         }
       }`}
+      /* [SOLAR HEAT MIRAGE] limb + nearby sky/clouds refract through the hot air column in front of the sun */
+      vec2 sunW = sunHeatOffset(vUv, uSunHeat, uAsp, uTime);
+      sUv0 = clamp(sUv0 + sunW, px, vec2(1.0) - px);
       vec3 hdr0 = texture2D(tDiffuse, sUv0).rgb;
       if (_badF(hdr0.r) || _badF(hdr0.g) || _badF(hdr0.b)) hdr0 = vec3(0.0);
       hdr0 = clamp(hdr0, 0.0, 48.0);
@@ -3331,8 +3337,10 @@ const GRADE = new ShaderPass({
         }
       }
       /* [2-STAGE LINEAR HDR OPTICAL BOKEH COMPOSITE] Full-res 4-tap soften bridges 0.25..4.5px seamlessly into half-res Vogel optical bokeh! */
-      float scTilt = scrimAt(vUv) * uScrim;
-      float tsTilt = smoothstep(uBand, uBand + 0.34, abs(vUv.y - uFocus)) * uStr;
+      /* The sun sits at infinity: keep its disc + heat plume out of the miniature tilt-shift blur and top scrim */
+      float sunKeep = uSunHeat.z > 1e-4 ? 1.0 - smoothstep(2.2, 4.5, length((vUv - uSunHeat.xy) * vec2(uAsp, 1.0) / uSunHeat.z)) : 0.0;
+      float scTilt = scrimAt(vUv) * uScrim * (1.0 - sunKeep);
+      float tsTilt = smoothstep(uBand, uBand + 0.34, abs(vUv.y - uFocus)) * uStr * (1.0 - sunKeep);
       float cocTilt = clamp(max(tsTilt, scTilt * 1.05), 0.0, 1.35);
       float bMix = 0.0;
       float cocPx = cocTilt * uMaxPx;
@@ -3357,14 +3365,15 @@ const GRADE = new ShaderPass({
       if (uFuseCloud > 0.5) {
         vec4 _fCl = vec4(0.0);
         if (uFuseHasCloud > 0.5) {
-          vec4 _fCur = texture2D(tFuseCloud, vUv);
-          _fCl = uFuseCloudBlend >= 0.999 ? _fCur : mix(texture2D(tFuseCloudPrev, vUv), _fCur, uFuseCloudBlend);
+          vec2 _fUv = vUv + sunW;
+          vec4 _fCur = texture2D(tFuseCloud, _fUv);
+          _fCl = uFuseCloudBlend >= 0.999 ? _fCur : mix(texture2D(tFuseCloudPrev, _fUv), _fCur, uFuseCloudBlend);
           hdr0 = hdr0 * (1.0 - _fCl.a) + _fCl.rgb;
           _fuseClA = _fCl.a;
         }
         if (uFuseVeilOn > 0.5 && uFuseVeilK > 0.01 && _fCl.a < 0.96) {
-          vec4 _fCirCur = texture2D(tFuseCirrus, vUv);
-          vec4 _fCir = uFuseCirBlend >= 0.999 ? _fCirCur : mix(texture2D(tFuseCirrusPrev, vUv), _fCirCur, uFuseCirBlend);
+          vec4 _fCirCur = texture2D(tFuseCirrus, vUv + sunW);
+          vec4 _fCir = uFuseCirBlend >= 0.999 ? _fCirCur : mix(texture2D(tFuseCirrusPrev, vUv + sunW), _fCirCur, uFuseCirBlend);
           float _fVis = 1.0 - _fCl.a * 0.90;
           hdr0 = hdr0 * (1.0 - _fCir.a * _fVis) + _fCir.rgb * _fVis;
           _fuseClA = clamp(_fuseClA + _fCir.a * _fVis, 0.0, 1.0);
@@ -3372,6 +3381,7 @@ const GRADE = new ShaderPass({
         hdr0 = clamp(hdr0, 0.0, 12.0);
       }
       vec3 hdr = hdr0 * uExp + vec3(0.025, 0.032, 0.050) * uFlash * rW;
+      hdr += sunHeatGlow(vUv, uSunHeat, uAsp, uSunHeatG * rW, uWarm) * (1.0 - _fuseClA * 0.85);
       /* [FUSED JIMENEZ KAWASE BLOOM + DAY WARM / NIGHT WET-AIR OPTICAL HALATION] */
       if (uBloomStr > 0.005) {
         vec3 bFull = texture2D(tBloom, vUv).rgb;

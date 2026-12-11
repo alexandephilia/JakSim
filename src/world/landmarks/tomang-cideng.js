@@ -1515,26 +1515,6 @@ export function initTomangCideng(ctx) {
           }
         }
       }
-      /* Kantor Wali Kota Jakarta Pusat (Jl. Tanah Abang I No. 1): fasad beton putih-andesit bertingkat, kolom struktur, portiko seremonial, & atap berundak (NOL goldM!) */
-      addDet('w28934614', ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        LMK.put(matAndesite, ext([scaleR(ring, 1.028)], 0, 4.2), fid);
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.01)], 4.2, H - 0.6), fid);
-        for (let y = 4.2; y < H; y += 3.5) LMK.put(matWhiteClean, ext([scaleR(ring, 1.024)], y, y + 0.62), fid);
-        for (const e of edges(ring, 6)) {
-          const nC = Math.max(3, Math.floor(e.l / 6.2));
-          for (let k = 0; k <= nC; k++) LMK.put(matWhiteClean, box(e.fr, (k / nC) * e.l, -0.34, 0, 0.65, H, 0.56), fid);
-        }
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.04)], H, H + 1.4), fid);
-        LMK.put(matAndesite, ext([scaleR(ring, 1.045)], H + 1.4, H + 1.85), fid);
-        LMK.put(stoneLM, ext([scaleR(ring, 0.68)], H + 1.85, H + 4.0), fid);
-        const es = edges(ring, 8).sort((a, b) => b.l - a.l);
-        if (es[0]) {
-          LMK.put(matWhiteClean, box(es[0].fr, es[0].l * 0.5, -2.8, 4.4, Math.min(es[0].l * 0.36, 16), 0.85, 5.6), fid);
-          LMK.put(matAndesite, box(es[0].fr, es[0].l * 0.5 - 5.5, -4.8, 0, 0.72, 4.4, 0.72), fid);
-          LMK.put(matAndesite, box(es[0].fr, es[0].l * 0.5 + 5.5, -4.8, 0, 0.72, 4.4, 0.72), fid);
-        }
-      });
       /* Klinik Indrayana (Petojo Selatan) & Badan Penghubung Sulawesi Tengah (Cideng) */
       for (const cid of ['w497064887', 'w493561770']) addDet(cid, ({ r, fid, ring, scaleR }) => {
         const H = r.h;

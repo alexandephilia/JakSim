@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { filterOvertureGapfill } from '../src/data/osm-loader.js';
 
 const CP_SRC = fs.readFileSync(new URL('../src/world/landmarks/central-park.js', import.meta.url), 'utf8');
 
@@ -84,4 +85,25 @@ test('All Laguna & CP2 North contoured parcel polygons clear 100% of live OSM ca
     assert.ok(minRoad >= 0.45, `${name} intrudes into road ${hitR}: minRoad=${minRoad.toFixed(2)}m`);
     assert.ok(minWater >= 2.0, `${name} intrudes into Kali Grogol water: minWater=${minWater.toFixed(2)}m`);
   }
+});
+
+test('Central Park purges ALL phantom Overture random houses (ov_1385685801 etc.) and fixes Podomoro Avenue U-turn coplanar overlap', () => {
+  const raw = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/jakpus.json.gz')).toString());
+  const Qd = raw.find(f => f.k === 'meta').q || 0.5;
+  const REC = {
+    b: raw.filter(f => f.k === 'b'),
+    r: raw.filter(f => f.k === 'r'),
+    a: raw.filter(f => f.k === 'a'),
+    w: raw.filter(f => f.k === 'w'),
+  };
+  const ov = JSON.parse(zlib.gunzipSync(fs.readFileSync('public/data/overture-gapfill.json.gz')).toString());
+  const { kept } = filterOvertureGapfill(ov.buildings || [], REC, Qd);
+  const keptIds = new Set(kept.map(b => b.id));
+  for (const phantom of ['ov_1385685801', 'ov_15dd25434b', 'ov_e6ccaf1e8f', 'ov_c25ad2d450', 'ov_dd2aafcdf2', 'ov_fb74b24d76', 'ov_07e6185b28']) {
+    assert.equal(keptIds.has(phantom), false, `Phantom Overture random house ${phantom} must be purged inside Central Park!`);
+  }
+  const roadsSrc = fs.readFileSync('src/world/roads.js', 'utf8');
+  assert.match(roadsSrc, /'w1510396965',\s*'w1510396964'/, 'Coplanar duplicate Podomoro Avenue traces w1510396965/64 must be suppressed');
+  assert.match(roadsSrc, /w662240404_uturn_s/, 'w662240404 must split at U-turn T-junction [-4059, -907.5]');
+  assert.match(roadsSrc, /w277748217_uturn_n/, 'w277748217 must split at U-turn T-junction [-4049, -891.5]');
 });

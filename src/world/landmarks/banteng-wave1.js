@@ -3,7 +3,7 @@ import * as THREE from 'three';
 export function initBantengWave1(ctx) {
   const { frame, offR } = ctx.LK;
   const {
-    BID, FT, LMK, REC, areaR, box, centroid, cyl, edges, ext, goldM, hip, hoverable, obbOf, orient, patch, pts2, rep, spireM, stoneLM, tileM, winIstana
+    BID, FT, LMK, REC, areaR, box, centroid, cyl, edges, ext, goldM, hip, hoverable, lampLM, obbOf, orient, patch, pts2, rep, spireM, stallLM, stoneLM, tileM, winIstana
   } = ctx;
 const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughness: 0.48, metalness: 0.04 }), 'lbWhite', hoverable);
     const lbConc = patch(new THREE.MeshStandardMaterial({ color: 0xb5afa3, roughness: 0.58, metalness: 0.06 }), 'lbConc', hoverable);
@@ -241,32 +241,63 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
       if (fid >= 0) Object.assign(FT[fid], { top: EH + rh + 4, hTxt: '19,5 m (Istana Kolonial 1809)', hSrc: 'Gedung A.A. Maramis / Paleis van Weltevreden (Daendels, 1809): istana Empire 8 kolom Korintia menghadap Lapangan Banteng.' });
     }
 
-    /* 3) GERBANG PASAR BARU (1820) + DERET LAMPION MERAH-EMAS DI JL. PASAR BARU (tepat di tapak OSM w1233838806: x = 806.4, z = -1939.2!) */
+    /* 3) GERBANG PASAR BARU (1820) + JEMBATAN PASAR BARU KALI CILIWUNG (VERIFIED sv_pb_gapura.png Apr 2025! tepat di tapak OSM w1233838806 & jembatan w732726445 [807,-1967]->[799,-1985]!)
+       - Gapura berdiri tepat di mulut utara Jembatan Pasar Baru (800.8, -1981.0) menghadap selatan melintasi jembatan
+       - Parapet Jembatan Pasar Baru melengkung putih-kuning emas + kisi roda besi emas + lampu klasik hijau mengapit TEPAT rentang jembatan kali (0.0 m intrusi aspal Jl. Pos!) */
     { const pbRec = REC.b.find(r => r.id === 'w1233838806'), fid = pbRec ? (BID.get(pbRec.id) ?? -1) : -1;
-      const gx = 806.4, gz = -1939.2, fPB = frame(gx, gz, 0.06); // melintang Jl. Pasar Baru (utara-selatan)
-      /* 2 menara pilar gerbang kembar krem-merah + portal utama melengkung + 2 sayap pejalan kaki */
+      /* Bridge vector South->North: [807,-1967] -> [799,-1985], dx=-8, dz=-18; tangent across bridge (West->East): [18,-8]/len => ang = atan2(-8, 18) = -0.418 rad */
+      const gx = 800.8, gz = -1981.0, fPB = frame(gx, gz, Math.atan2(-8, 18)); // +u = ENE (lebar gapura), +v = SSE (arah selatan menuju Jembatan & Jl. Pos!)
+      const cSand = 0xd6c8a8, cTeak = 0x5c3622, cTerra = 0xa84b30, cBridgeWht = 0xe8e4d8, cBridgeYel = 0xdba624, cLampGrn = 0x225a3c;
+      /* 1) Dua pilar batu alam krem masif pengapit busur semicircular + pot palem kuning-hijau di pangkal! */
       for (const sd of [-1, 1]) {
-        const [px, pz] = fPB.P(sd * 5.2, 0);
-        LMK.put(stoneLM, box(fPB, sd * 5.2, 0, 0, 2.6, 1.4, 2.8), fid);
-        LMK.put(lbWhite, box(fPB, sd * 5.2, 0, 1.4, 2.2, 7.6, 2.4), fid);
-        LMK.put(lbRed, box(fPB, sd * 5.2, 0, 5.2, 2.35, 0.9, 2.55), fid);
-        /* atap limasan oriental-kolonial bertingkat merah-terakota + mastaka emas */
-        LMK.put(tileM, new THREE.ConeGeometry(2.3, 2.4, 4).rotateY(Math.PI / 4 + fPB.ry).translate(px, 10.1, pz), fid);
-        LMK.put(goldM, new THREE.SphereGeometry(0.32, 8, 6).translate(px, 11.45, pz), fid);
+        LMK.put(stoneLM,  box(fPB, sd * 4.6, 0, -0.15, 2.65, 1.35, 2.75), fid);
+        LMK.putC(stallLM, box(fPB, sd * 4.6, 0, 1.18, 2.45, 6.25, 2.55), fid, cSand);
+        LMK.putC(stallLM, box(fPB, sd * 3.15, 1.50, 0.10, 0.85, 0.95, 0.85), fid, cBridgeYel);
+        LMK.putC(stallLM, box(fPB, sd * 3.15, 1.50, 0.35, 0.92, 0.35, 0.92), fid, cLampGrn);
       }
-      /* balok gapura melintang Jl. Pasar Baru (bebas tinggi 5,6 m!) + atap lengkung oriental + papan cahaya emas */
-      LMK.put(lbWhite, box(fPB, 0, 0, 5.6, 11.8, 2.4, 2.2), fid);
-      LMK.put(lbRed, box(fPB, 0, 0, 6.2, 10.6, 1.35, 2.36), fid);
-      LMK.put(lbGlow, box(fPB, 0, 0, 6.6, 8.8, 0.52, 2.48), fid);
-      LMK.put(tileM, box(fPB, 0, 0, 8.0, 13.6, 0.75, 3.4), fid);
-      LMK.put(tileM, box(fPB, 0, 0, 8.75, 11.2, 0.85, 2.4), fid);
-      LMK.put(goldM, box(fPB, 0, 0, 9.6, 11.4, 0.25, 0.35), fid);
-      /* deret lampion festival merah-emas menggantung di sepanjang pintu masuk pedestrian Pasar Baru */
-      for (let dz = -3; dz >= -22; dz -= 4.5) {
-        for (const sd of [-2.8, 0, 2.8]) {
-          const [lx, lz] = fPB.P(sd, dz);
-          LMK.put(lbLantern, new THREE.SphereGeometry(0.34, 8, 6).scale(1, 1.25, 1).translate(lx, 5.2, lz), fid);
-          LMK.put(goldM, cyl(lx, lz, 5.55, 0.2, 0.14, 0.14, 6), fid);
+      /* 2) Spandrel batu alam krem + bukaan busur semicircular (tinggi bersih 5,4 m!) + relief "PASAR BARU · 1820" */
+      LMK.putC(stallLM, box(fPB, 0, 0, 5.45, 11.4, 2.55, 2.40), fid, cSand);
+      for (const sd of [-1, 1]) {
+        LMK.putC(stallLM, box(fPB, sd * 3.20, 0, 4.45, 1.25, 1.15, 2.45), fid, cSand);
+        LMK.putC(stallLM, box(fPB, sd * 2.50, 0, 5.05, 1.15, 0.58, 2.45), fid, cSand);
+      }
+      for (const faceS of [-1, 1]) {
+        LMK.putC(stallLM, box(fPB, 0, faceS * 1.25, 6.15, 4.4, 0.72, 0.18), fid, cTeak);
+        LMK.put(goldM,    box(fPB, 0, faceS * 1.33, 6.22, 3.8, 0.42, 0.10), fid);
+        LMK.putC(stallLM, box(fPB, 0, faceS * 1.27, 7.02, 1.9, 0.76, 0.22), fid, cTerra);
+      }
+      /* 3) Konsol kayu jati ukir (dougong) + atap pendopo Tiongkok-Betawi genteng terakota melengkung bertingkat! */
+      LMK.putC(stallLM, box(fPB, 0, 0, 8.00, 10.6, 1.15, 2.95), fid, cTeak);
+      for (let du = -4.6; du <= 4.6; du += 1.53) {
+        LMK.putC(stallLM, box(fPB, du, 0, 8.15, 0.34, 1.10, 3.65), fid, cTeak);
+      }
+      LMK.putC(stallLM, box(fPB, 0, 0, 9.12, 13.8, 0.55, 4.45), fid, cTerra);
+      LMK.putC(stallLM, box(fPB, 0, 0, 9.65, 11.4, 0.95, 3.15), fid, cTerra);
+      LMK.putC(stallLM, box(fPB, 0, 0, 10.55, 9.8, 0.35, 0.48), fid, cTeak);
+      for (const sd of [-1, 1]) {
+        LMK.putC(stallLM, box(fPB, sd * 6.9, 0, 9.38, 1.15, 0.42, 4.65), fid, cTerra);
+      }
+      /* 4) Parapet Jembatan Pasar Baru melintasi tepat bentang Kali Ciliwung (dv = +2.5..+14.5 m, berhenti bersih sebelum aspal Jl. Pos!) */
+      for (const sd of [-1, 1]) {
+        for (let dv = 3.8; dv <= 13.2; dv += 4.4) {
+          LMK.putC(stallLM, box(fPB, sd * 5.25, dv, -0.10, 0.44, 1.32, 3.8), fid, cBridgeWht);
+          LMK.putC(stallLM, box(fPB, sd * 5.25, dv, 1.22, 0.52, 0.16, 3.9), fid, cBridgeYel);
+          LMK.put(goldM,    box(fPB, sd * 5.25, dv, 0.54, 0.12, 0.60, 2.4), fid);
+        }
+        for (const dv of [2.2, 15.0]) {
+          const [lx, lz] = fPB.P(sd * 5.25, dv);
+          LMK.putC(stallLM, box(fPB, sd * 5.25, dv, -0.10, 0.74, 1.80, 0.74), fid, cBridgeWht);
+          LMK.putC(stallLM, box(fPB, sd * 5.25, dv, 1.70, 0.84, 0.18, 0.84), fid, cBridgeYel);
+          LMK.putC(stallLM, cyl(lx, lz, 1.84, 3.4, 0.08, 0.055, 6), fid, cLampGrn);
+          LMK.put(lampLM,   new THREE.SphereGeometry(0.22, 8, 6).translate(lx, 5.34, lz), fid);
+        }
+      }
+      /* Deret lampion merah-emas lembut di atas jembatan Pasar Baru */
+      for (let dv = 3.5; dv <= 13.5; dv += 4.5) {
+        for (const sd of [-2.4, 0, 2.4]) {
+          const [lx, lz] = fPB.P(sd, dv);
+          LMK.put(lbLantern, new THREE.SphereGeometry(0.28, 8, 6).scale(1, 1.20, 1).translate(lx, 5.25, lz), fid);
+          LMK.put(goldM, cyl(lx, lz, 5.55, 0.16, 0.11, 0.11, 6), fid);
         }
       }
     }

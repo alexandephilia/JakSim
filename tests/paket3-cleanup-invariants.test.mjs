@@ -4,21 +4,6 @@ import fs from 'node:fs';
 
 const read = p => fs.readFileSync(p, 'utf8');
 
-test('Mahkamah Konstitusi (w497570492) has zero coplanar podium roof (y=22) or step-vs-plinth overlaps', () => {
-  const msr = read('src/world/landmarks/monas-south-ring.js');
-  const start = msr.indexOf("addDet('w497570492'");
-  const end = msr.indexOf('/* E4) GALERI NASIONAL', start);
-  assert.ok(start > 0 && end > start);
-  const mk = msr.slice(start, end);
-  // Podium glass must stay strictly between base plinth (4.2) and upper cornice (19.2), never capping y=22!
-  assert.match(mk, /LMK\.put\(matMkSkyGls,\s*ext\(\[scaleR\(ring,\s*0\.980\)\],\s*4\.2,\s*19\.2\)/);
-  assert.doesNotMatch(mk, /LMK\.put\(matMkSkyGls,\s*ext\(\[scaleR\(ring,\s*0\.980\)\],\s*0,\s*22\)/);
-  // Tier 1 glass must stop cleanly at Cornice 1 (22.0 + 23.2 = 45.2), never overlapping 45.2..46.0
-  assert.match(mk, /box\(o,\s*tU,\s*vM,\s*22\.0,\s*uS \* 0\.52,\s*23\.2,/);
-  // Approach steps must sit cleanly forward of portico plinth (v = 3.65 + st * 0.90, depth 0.90)
-  assert.match(mk, /box\(pFr,\s*0,\s*3\.65 \+ st \* 0\.90,\s*-0\.15,\s*pW \+ 1\.2,\s*stH \+ 0\.15,\s*0\.90\)/);
-});
-
 test('plaza-senayan-mark.js is detached from Stage-0 boot bundle (text-3d.js)', () => {
   const t3d = read('src/world/landmarks/text-3d.js');
   assert.doesNotMatch(t3d, /plaza-senayan-mark/, 'text-3d.js must not statically import South-region plaza-senayan-mark.js');

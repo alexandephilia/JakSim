@@ -9,6 +9,8 @@ import { DUKUH_ATAS_KOTA_BNI_CURATION } from '../landmarks/dukuh-atas-kota-bni-p
 import { KOTA_BNI_EXTRA_CURATION } from '../landmarks/kota-bni-plan.js?curation-only';
 import { GRAND_SAHID_CURATION } from '../landmarks/grand-sahid.js?curation-only';
 import { MONAS_RING_OUTER_BLOCKS_CURATION } from '../landmarks/monas-ring-outer-blocks.js?curation-only';
+import { PASAR_BARU_CURATION } from '../landmarks/pasar-baru-district.js?curation-only';
+import { PRASASTI_CURATION } from '../landmarks/prasasti-district.js?curation-only';
 import { THAMRIN_NINE_HI_CURATION } from '../landmarks/thamrin-nine-hi.js?curation-only';
 import { THAMRIN_CORRIDOR_CURATION } from '../landmarks/thamrin-corridor.js?curation-only';
 import { THAMRIN_PRECINCT_CURATION } from '../landmarks/thamrin-precinct-detail.js?curation-only';
@@ -354,6 +356,8 @@ const NOTABLE_LANDMARK_CURATION = {
   ...MONAS_RING_CURATION,
   ...MONAS_MERDEKA_CORRIDOR_CURATION,
   ...MONAS_RING_OUTER_BLOCKS_CURATION,
+  ...PASAR_BARU_CURATION,
+  ...PRASASTI_CURATION,
   ...PEJAMBON_RSPAD_KKP_CURATION,
   ...THAMRIN_NINE_HI_CURATION,
   ...THAMRIN_CORRIDOR_CURATION,
@@ -500,6 +504,15 @@ const ISTANA_WING_NAMES = {
   w493602885: 'Sayap Selatan Wisma Negara', w493602901: 'Sayap Utara Wisma Negara', w493602881: 'Paviliun Barat Istana Negara',
   w493602877: 'Paviliun Timur Istana Negara', w493602893: 'Gedung Sayap Timur Istana', w493602895: 'Paviliun Tengah Timur Istana',
   w493602897: 'Gedung Protokol Timur Istana', w493626360: 'Posko Paspampres Istana', w28706580: 'Gedung Sekretariat Negara Sayap Timur',
+  w493602888: 'Bina Graha & Gedung Helipad Kepresidenan RI', w493602904: 'Gedung Dewan Pertimbangan Presiden (Wantimpres)',
+  w493602890: 'Paviliun Barat Laut Istana Negara', w493602891: 'Paviliun Timur Laut Istana Negara',
+  w493600751: 'Pos Jaga Utara Istana Negara', w493602899: 'Koridor Servis Barat Istana',
+  w493602887: 'Paviliun Protokol Bina Graha', w366423076: 'Rumah Pompa & Utilitas Istana Merdeka',
+  w493600748: 'Pos Jaga Gerbang Jl. Veteran IV', w493626372: 'Pos Keamanan Sudut Harmoni Kemensetneg',
+  w1452665139: 'Pos Jaga Utara Kemensetneg',
+  w1047010629: 'Paviliun Penerimaan Pintu Majapahit Barat', w1452665155: 'Kanopi & Pos Pemeriksaan Pintu Majapahit',
+  w1047010631: 'Paviliun Layanan & Keamanan Kemensetneg', w1047010630: 'Gedung Pendukung Barat Sekretariat Kabinet',
+  w1047010632: 'Paviliun Olahraga & Utilitas Kemensetneg',
   w493608124: 'Gedung Paviliun Mahkamah Agung', w493608084: 'Sayap Timur Mahkamah Agung', w493608145: 'Sayap Barat Mahkamah Agung', w493608097: 'Gedung Kepaniteraan Mahkamah Agung',
 };
 const ISTANA_WING_IDS = new Set(Object.keys(ISTANA_WING_NAMES));
@@ -526,7 +539,6 @@ const PETOJO_CURATION = {
   w1239781909: { n: 'Halte TransJakarta Petojo', h: 5.5, st: 6, t: 'transportation', note: 'Halte BRT TransJakarta Petojo (Koridor 8 & 3, median Jl. Suryopranoto).' },
   w1239781894: { n: 'Halte TransJakarta RS Tarakan', h: 5.5, st: 6, t: 'transportation', note: 'Halte BRT TransJakarta RS Tarakan (Koridor 8, median Jl. Kyai Caringin).' },
   w1239767491: { n: 'Halte TransJakarta Tomang Raya', h: 5.5, st: 6, t: 'transportation', note: 'Halte BRT TransJakarta Tomang Raya (median Jl. Tomang Raya).' },
-  w28934614:  { n: 'Kantor Wali Kota Jakarta Pusat', h: 28, st: 3, t: 'townhall', note: 'Kompleks Kantor Wali Kota Administrasi Jakarta Pusat (Jl. Tanah Abang I No. 1, -6.1734, 106.81892).' },
   w497064887: { n: 'Klinik Indrayana', h: 16, st: 3, t: 'clinic', note: 'Fasilitas medis Klinik Indrayana (-6.17624, 106.81694, Jl. Tanah Abang II / Petojo Selatan).' },
   w501876687: { n: 'PT PAL Indonesia (Persero)', h: 11, st: 3, t: 'office', note: 'Kantor Perwakilan Jakarta PT PAL Indonesia (-6.17571, 106.81698, Jl. Tanah Abang II): 3 lantai.' },
   /* Ekspansi Barat: Cideng, RSUD Tarakan, Wisma Abadi, Tomang Raya, Slipi, Mall Taman Anggrek, Podomoro City (Central Park / Neo Soho / APL Tower / SOHO Capital / Mediterania) */

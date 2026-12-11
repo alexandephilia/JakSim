@@ -14,6 +14,8 @@ import { initGrandSahid } from './grand-sahid.js';
 import { initPlazaIndonesiaSurroundings } from './plaza-indonesia-surroundings.js';
 import { initDukuhAtasKotaBni } from './dukuh-atas-kota-bni.js';
 import { initHeritageNorthWest } from './heritage-north-west.js';
+import { initPasarBaruDistrict } from './pasar-baru-district.js';
+import { initPrasastiDistrict } from './prasasti-district.js';
 
 export function getCentralLandmarkTasks(ctx) {
   return [
@@ -24,6 +26,8 @@ export function getCentralLandmarkTasks(ctx) {
     ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
     ['pejambonRspadKkp', () => initPejambonRspadKkp(ctx)],
     ['heritageNW', () => initHeritageNorthWest(ctx)],
+    ['pasarBaruDistrict', () => initPasarBaruDistrict(ctx)],
+    ['prasastiDistrict', () => initPrasastiDistrict(ctx)],
     ['thamrinNineHI', () => initThamrinNineHI(ctx)],
     ['thamrinCorridor', () => initThamrinCorridor(ctx)],
     ['thamrinPrecinctDetail', () => initThamrinPrecinctDetail(ctx)],

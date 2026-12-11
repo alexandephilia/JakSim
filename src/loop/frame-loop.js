@@ -32,6 +32,31 @@ const _projOrb = (grp, vis, warm, out) => {
   const edgeF = THREE.MathUtils.smoothstep(1.35 - Math.max(Math.abs(sx - 0.5), Math.abs(sy - 0.5)), 0, 0.55);
   out.set(sx, sy, vis * edgeF, warm);
 };
+/* Solar heat mirage anchor: whichever sun orb is on screen (Perspective skybox orb or Ortho orrery orb) -> (uv, radius in uv-height, warp). */
+const _shC = new THREE.Vector3(), _shUp = new THREE.Vector3();
+const _shProj = (p, out) => {
+  _v4.set(p.x, p.y, p.z, 1).applyMatrix4(ctx.state.cam.matrixWorldInverse).applyMatrix4(ctx.state.cam.projectionMatrix);
+  if (_v4.w <= 0) return false;
+  out.x = (_v4.x / _v4.w) * 0.5 + 0.5; out.y = (_v4.y / _v4.w) * 0.5 + 0.5;
+  return true;
+};
+const _shA = { x: 0, y: 0 }, _shB = { x: 0, y: 0 };
+function _projSunHeat(perspK, out) {
+  const orr = CELESTIAL.orrery;
+  let vis = 0, radW = 0;
+  if (perspK >= 0.5 && CELESTIAL.sunGroup.visible) {
+    _shC.copy(CELESTIAL.sunGroup.position); radW = CELESTIAL.sunGroup.scale.x; vis = CELESTIAL.sunCoreMat.uniforms.uVis.value * perspK;
+  } else if (orr?.root.visible && orr.sunGroup.visible && orr.sunCoreMat) {
+    _shC.copy(orr.root.position).add(orr.sunGroup.position); radW = 52 * orr.sunGroup.scale.x; vis = orr.sunCoreMat.uniforms.uVis.value;
+  }
+  if (vis < 0.01 || !_shProj(_shC, _shA)) { out.set(-2, -2, 0, 0); GRADE.uniforms.uSunHeatG.value = 0; return; }
+  _shUp.set(0, 1, 0).applyQuaternion(ctx.state.cam.quaternion).multiplyScalar(radW).add(_shC);
+  if (!_shProj(_shUp, _shB)) { out.set(-2, -2, 0, 0); GRADE.uniforms.uSunHeatG.value = 0; return; }
+  const asp = GRADE.uniforms.uAsp.value;
+  const rUv = Math.hypot((_shB.x - _shA.x) * asp, _shB.y - _shA.y);
+  out.set(_shA.x, _shA.y, rUv, REDUCED ? 0 : U.uSunHeatWarp.value * vis);
+  GRADE.uniforms.uSunHeatG.value = U.uSunHeatGlow.value * vis;
+}
 const _clRayPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -U.uClY.value);
 const _clRayHit = new THREE.Vector3();
 const _clRayTmp = new THREE.Vector3();
@@ -445,7 +470,8 @@ function tickBody(rafNow) {
   /* Proyeksikan posisi 3D Matahari & Bulan ke screen-UV memakai matriks kamera bersih frame ini! */
   { GRADE.uniforms.uAsp.value = vpW / vpH; GRADE.uniforms.uZoomG.value = CAM.cur.zoom;
     _projOrb(CELESTIAL.sunGroup, CELESTIAL.sunCoreMat.uniforms.uVis.value, SKY_UNI.uWarmS.value, GRADE.uniforms.uSunScr.value);
-    _projOrb(CELESTIAL.moonGroup, CELESTIAL.moonCoreMat.uniforms.uVis.value, 0, GRADE.uniforms.uMoonScr.value); }
+    _projOrb(CELESTIAL.moonGroup, CELESTIAL.moonCoreMat.uniforms.uVis.value, 0, GRADE.uniforms.uMoonScr.value);
+    _projSunHeat(perspK, GRADE.uniforms.uSunHeat.value); }
   /* titik asal berkas di layar dihitung di shaftAnchor() saat pass volumetrik di-render (matriks kamera final frame ini) */
   { const BU = volPass.blurMat.uniforms; BU.uJ.value = 0;
     const sy0 = CELESTIAL.sunDir.y; BU.uMix.value = ((sy0 > 0 ? 1 - THREE.MathUtils.smoothstep(sy0, 0.10, 0.62) : 0) * (1 - U.uNight.value) + 0.36 * U.uNight.value) * (1 - ENV.rainT * 0.6); }

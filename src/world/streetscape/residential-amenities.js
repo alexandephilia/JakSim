@@ -131,6 +131,8 @@ export function solveResidentialAmenities(areas, roadIntel, checks = {}, opts = 
     const toWorld = (u, v) => [bx0 + tx * u + nx * v, bz0 + tz * u + nz * v];
     const baseYaw = Math.atan2(-tz, tx);
     const areaId = String(item.id || `a_${ai}`);
+    /* Skip curated Kemensetneg twin hard-court tennis courts (built 1:1 in monas-ring-outer-blocks.js!) */
+    if (areaId === 'w1321788282' || areaId === 'w1321788283') continue;
 
     if (t === 'pi' && A <= 3200) {
       // Find largest inscribed safe court rectangle inside polygon & clear of buildings/roads

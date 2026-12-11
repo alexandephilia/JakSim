@@ -2446,6 +2446,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
       'w403720841',               // SUGBK main pitch (goals + markings built by the r9474954 bowl in senayan-gbk-dpr.js)
       'w403720906', 'w403720907', 'w403720908', 'w502605659', // GBK Football A/B/C & Rugby
       'w29026803', 'w679209748',  // GBK Lapangan Panahan & Stadion Baseball
+      'w1321788282', 'w1321788283', // Kemensetneg twin blue-and-green tennis courts (curated in monas-ring-outer-blocks.js)
     ]);
     let nP = 0;
     for (const r of REC.a) { if (r.t !== 'pi' || SKIP_AUTO_PITCH_IDS.has(r.id)) continue; const ring = orient(r.r.map(pts2))[0], o = obbOf(ring), A = Math.abs(areaR(ring)); let ou = o.u, L = 0, W = 0;

@@ -153,6 +153,8 @@ export async function initTraffic(ctx) {
   /* Zona steril Kompleks Parlemen DPR/MPR/DPD RI: NOL kendaraan umum/ojol/angkot/bajaj masuk menembus gerbang & halaman DPR!
      Poligon berada ketat di DALAM pagar keliling (Jl. Gatot Subroto, Tol Dalam Kota, Tentara Pelajar & Lapangan Tembak 100% tetap lancar!) */
   const _inDprNoTraffic = inDprPrecinct;
+  /* Ring-1 Kompleks Istana Kepresidenan RI & Kemensetneg: nol motor/lalu lintas umum masuk ke dalam jalan servis internal kawasan Istana! */
+  const _inIstanaRestricted = (x, z) => x >= -645 && x <= -215 && z >= -1768 && z <= -1382;
   const ELIGIBLE_ROADS = [];
   for (const rd of ROADS) {
     const r = rd.r;
@@ -165,7 +167,8 @@ export async function initTraffic(ctx) {
       const p0 = rd.pl.p[0], p1 = rd.pl.p[rd.pl.p.length - 1];
       /* a gated access stub that only touches the precinct would end in a U-turn at the fence, so drop it too */
       const stub = (r.c === 'service' || r.c === 'living_street') && (_inDprNoTraffic(p0[0], p0[1]) || _inDprNoTraffic(p1[0], p1[1]));
-      if (/Kompleks Parlemen|Dpr|Mpr/i.test(r.n || '') || stub || _inDprNoTraffic(pMid[0], pMid[1]) || (_inDprNoTraffic(p0[0], p0[1]) && _inDprNoTraffic(p1[0], p1[1]))) continue;
+      const istanaInner = (r.c === 'service' || r.c === 'living_street') && (_inIstanaRestricted(pMid[0], pMid[1]) || (_inIstanaRestricted(p0[0], p0[1]) && _inIstanaRestricted(p1[0], p1[1])));
+      if (/Kompleks Parlemen|Dpr|Mpr/i.test(r.n || '') || stub || istanaInner || _inDprNoTraffic(pMid[0], pMid[1]) || (_inDprNoTraffic(p0[0], p0[1]) && _inDprNoTraffic(p1[0], p1[1]))) continue;
     }
     ELIGIBLE_ROADS.push(rd);
   }

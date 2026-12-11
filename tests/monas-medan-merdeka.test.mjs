@@ -91,4 +91,26 @@ test('Monas Outer Ring Superblocks: all 53 curated OSM IDs exist, own: true, zer
   assert.match(osmLoader, /ov_aea3703cf4/, 'BSI Tower North arrival forecourt must exclude bogus Overture kampung house ov_aea3703cf4');
   const pej = read('src/world/landmarks/pejambon-rspad-kkp.js');
   assert.match(pej, /matDeck:\s*matRoofDeck/, 'Kemenag RI dark waterproof roof deck fix missing');
+
+  // Verify Jl. Medan Merdeka Barat <-> Kali Krukut <-> Jl. Abdul Muis architectural parcels & corridor streetscape
+  const corrSrc = read('src/world/landmarks/monas-merdeka-corridors.js');
+  assert.match(corrSrc, /KALI KRUKUT \(OSM w497132105\)/, 'Kali Krukut stone turap, bridges & embankment streetscape missing');
+  assert.match(corrSrc, /JL\. TANAH ABANG I LANDSCAPED FLORAL MEDIAN/, 'Jl. Tanah Abang I floral median missing');
+  assert.match(corrSrc, /JL\. MUSEUM CORRIDOR/, 'Jl. Museum corridor streetscape missing');
+  assert.match(corrSrc, /w493617141/, 'Gedung Baru RRI 15F (w493617141) curation missing');
+  assert.match(corrSrc, /w496643325/, 'Grha Tirta Medical Centre (w496643325) curation missing');
+  assert.match(corrSrc, /w380212251/, 'West Abdul Muis commercial parcel (w380212251) curation missing');
+  assert.match(corrSrc, /w496843555/, 'West Abdul Muis commercial parcel (w496843555) curation missing');
+  assert.match(corrSrc, /w496843541/, 'West Abdul Muis granite office (w496843541) curation missing');
+  assert.match(corrSrc, /w431918191/, 'West Abdul Muis granite office (w431918191) curation missing');
+  assert.match(corrSrc, /w496811360/, 'SMK Jakarta Pusat 1 (w496811360) curation missing');
+  assert.match(corrSrc, /w496811357/, 'Masjid Baitul Ilmi (w496811357) curation missing');
+  assert.match(corrSrc, /Tugu Bola Bunga/, 'Jl. Tanah Abang I Tugu Bola Bunga copper sculpture missing');
+  assert.match(corrSrc, /KEMENTERIAN KOMDIGI/, 'Pintu Belakang Komdigi 3D blue-white signage missing');
+  assert.match(corrSrc, /khHeliG/, 'Gedung Karya Kemenhub green rooftop helipad missing');
+  assert.match(corrSrc, /Gedung II Mahkamah Konstitusi RI/, 'Gedung II MK 4F roof-garden correction (w496843542) missing');
+  assert.match(corrSrc, /w493617088/, 'Charcoal-stone colonial heritage mansion north of Kemenko PMK missing');
+  assert.match(corrSrc, /FAJAR PAPER/, 'Kantor Pusat Fajar Paper Jl. Abdul Muis No. 30 missing');
+  assert.doesNotMatch(corrSrc, /translate\(-718\.0,\s*-0\.002,\s*-944\.0\)/, 'Canal-covering dark asphalt box (-718,-944) must stay deleted');
+  assert.match(southRing, /buildMkMain\(ctx/, 'MK Gedung I must be built by mk-complex.js');
 });

@@ -156,6 +156,8 @@ const CSW_SUPPRESS_FOOT_IDS = new Set([
      w1554283711/16/17 cut directly across/along both active KRL tracks (w752834767 & w752834769)! */
   'w1554283711', 'w1554283712', 'w1554283714', 'w1554283715', 'w1554283716', 'w1554283717',
   'w565689904', 'w1487793427',
+  /* Podomoro Avenue (Central Park) 1.4m-offset coplanar duplicate inner-lane traces overlapping w662240406 & w1123284207 (caused dashed-line Z-fighting & double curbs!) */
+  'w1510396965', 'w1510396964',
 ]);
 /* Unified 1961 Jembatan Semanggi (Jl. Gatot Subroto + Tol Dalam Kota) & 4 Cloverleaf Loops (Daun Semanggi):
    C1-continuous analytical elevation field across Jl. Sudirman (|sg| <= 46m -> +6.95m flat crest clearing BOTH Jl. Sudirman & outer bypasses w760021879/w760021882 by >5.1m!),
@@ -257,6 +259,21 @@ for (const r of REC.r) {
   } else if (r.id === 'w540317195') {
     /* Ramp gabung Jl. Tanjung Duren Raya -> Jl. Letjen S. Parman: 2 lajur mulus bebas tabrakan */
     r.w = 5.6; r.ln = 2;
+  } else if (r.id === 'w277748514') {
+    /* Seamless Central Park Podomoro Avenue U-turn crossover:
+       Trim the 55 m coplanar parallel tail ([-4045,-899]->[-4081,-858]) that overlapped w277748217 and caused Z-fighting/double curbs!
+       End cleanly at the exact T-junction vertex [-4049.0, -891.5] on w277748217 with smooth 1-lane arc & no outer sidewalk spikes! */
+    r.p = [
+      Math.round(-4059.0 / Qd), Math.round(-907.5 / Qd),
+      Math.round(-4054.5 / Qd), Math.round(-908.8 / Qd),
+      Math.round(-4050.8 / Qd), Math.round(-909.0 / Qd),
+      Math.round(-4047.5 / Qd), Math.round(-907.6 / Qd),
+      Math.round(-4045.4 / Qd), Math.round(-904.6 / Qd),
+      Math.round(-4045.0 / Qd), Math.round(-900.4 / Qd),
+      Math.round(-4046.5 / Qd), Math.round(-896.0 / Qd),
+      Math.round(-4049.0 / Qd), Math.round(-891.5 / Qd),
+    ];
+    r.w = 4.4; r.ln = 1; r._noSw = true; r._muteCurbs = true;
   } else if (/Podomoro Avenue/i.test(r.n || '') && (r.w || 4) < 5.6) {
     /* Harmonisasi bulevar 2-lajur Jl. Podomoro Avenue (verifikasi Street View Apr 2025 step_141 & step_159!) */
     r.w = 5.8; r.ln = Math.max(2, r.ln || 2);
@@ -284,6 +301,25 @@ for (const r of REC.r) {
   } else if (r.id === 'w1098913645') {
     /* Busway Jl. Gajah Mada: kunci 1 lajur presisi (3.2 m) tanpa tumpang tindih dengan w458897483 */
     r.w = 3.2; r.ln = 1;
+  }
+}
+/* Split Podomoro Avenue dual carriageways cleanly at BOTH endpoints of U-turn w277748514
+   ([-4059, -907.5] on w662240404 & [-4049, -891.5] on w277748217) so ROAD_JN builds smooth tangent-filleted
+   3-arm junction aprons & opens black-white kanstin curbs seamlessly across BOTH U-turn mouths (ZERO flickering/curb walls!) */
+{
+  const r662 = REC.r.find(x => x.id === 'w662240404');
+  if (r662 && r662.p && r662.p.length >= 8) {
+    /* [[-4092.5,-870],[-4084.5,-879.5],[-4059,-907.5],[-4034.5,-940.5],[-4034,-941]] -> split at index 2 ([-4059,-907.5]) & trim 0.7m tail */
+    const southP = r662.p.slice(4, 8);
+    r662.p = r662.p.slice(0, 6);
+    REC.r.push({ ...r662, id: 'w662240404_uturn_s', p: southP });
+  }
+  const r277 = REC.r.find(x => x.id === 'w277748217');
+  if (r277 && r277.p && r277.p.length >= 6) {
+    /* [[-4015,-922],[-4049,-891.5],[-4080,-856.5]] -> split at index 1 ([-4049,-891.5]) */
+    const northP = r277.p.slice(2, 6);
+    r277.p = r277.p.slice(0, 4);
+    REC.r.push({ ...r277, id: 'w277748217_uturn_n', p: northP });
   }
 }
 /* Harmonisasi Kanal Ciliwung Gajah Mada (Molenvliet w499233144): lebar terbuka 15.0 m persis diapit Jl. Gajah Mada & Jl. Hayam Wuruk */
@@ -1688,12 +1724,12 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     const noMark = isIntConn ? 64 : 0;
     const skipZebS = (!noZeb && !noMark && cls > 3.5 && pl.L > 40 && (colStart || nearOsmXw(pStart[0], pStart[1], 32))) ? 16 : 0;
     const skipZebE = (!noZeb && !noMark && cls > 3.5 && pl.L > 40 && (colEnd || nearOsmXw(pEnd[0], pEnd[1], 32))) ? 32 : 0;
-    const muteFlags = (dedupe?.muteNeg ? 512 : 0) + (dedupe?.mutePos ? 1024 : 0);
+    const muteFlags = (r._muteCurbs ? (512 + 1024) : 0) | (dedupe?.muteNeg ? 512 : 0) | (dedupe?.mutePos ? 1024 : 0);
     const flags = (r.o ? 0 : 1) + (paintBus ? 2 : 0) + (foot ? 4 : 0) + noZeb + skipZebS + skipZebE + noMark + (colStart ? 128 : 0) + (colEnd ? 256 : 0) + muteFlags;
     const ckRoad = roadChunkKey(...pl.p[0]);
     const inPodomoroPrecinct = (midP[0] > -4295 && midP[0] < -3910 && midP[1] > -1088 && midP[1] < -505)
       || (midP[0] > -4095 && midP[0] < -3810 && midP[1] > -510 && midP[1] < -365);
-    const precinctSw = !yb && !r.underpass && r.c === 'service' && inPodomoroPrecinct && !MTA_HUBLIFE_DUAL_IDS.has(r.id) && (r.w || 3) >= 4.0 && pl.L >= 12;
+    const precinctSw = !yb && !r.underpass && !r._noSw && r.c === 'service' && inPodomoroPrecinct && !MTA_HUBLIFE_DUAL_IDS.has(r.id) && (r.w || 3) >= 4.0 && pl.L >= 12;
     if (precinctSw) r._precinctSw = true;
     /* Pita footway OSM di dalam kotak simpang Harmoni adalah penghubung zebra-cross/kanal (bukan trotoar krem melayang di atas aspal/air!) -> tekan pita krem mentah */
     const skipHarmoniFoot = foot && !yb && (inHarmoniX || pl.p.some(p => inHarmoniBox(p[0], p[1])));
@@ -1701,7 +1737,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       Bs.add(ckRoad, ribbon(pl, isPalDrive ? Math.min(r.w, 4.0) : r.w, y0, [r.w, r.ln, flags], [pl.L, cls], id, yfn, wfn, nOvr, dedupe?.asym || null));
     }
     const swSideMask = (dedupe?.suppressSwPos ? 0 : 1) | (dedupe?.suppressSwNeg ? 0 : 2);
-    if (!own.suppressSidewalk && swSideMask && (SIDEWALK.has(r.c) || precinctSw) && !yb && !r.underpass && !inTomangX && !inHarmoniX && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
+    if (!own.suppressSidewalk && !r._noSw && swSideMask && (SIDEWALK.has(r.c) || precinctSw) && !yb && !r.underpass && !inTomangX && !inHarmoniX && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id) && r.id !== TOL_MERAK_UNDERPASS_ID) {
       const swExtra = precinctSw ? 3.0 : 4.2;
       const ySw = 0.222 + ((rSeed % 37) / 37) * 0.024;
       let swAsym = null;
@@ -2272,7 +2308,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       j.n++;
       j.w = Math.max(j.w, r.w);
       j.maxY = Math.max(j.maxY, rd.y0);
-      const hasSide = (SIDEWALK.has(r.c) || !!r._precinctSw) && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id);
+      const hasSide = !r._noSw && (SIDEWALK.has(r.c) || !!r._precinctSw) && !SCBD_UP_SLIP_IDS.has(r.id) && !TA_UP_SLIP_IDS.has(r.id);
       j.side ||= hasSide;
       j.arms.push({ dx: dx / dL, dz: dz / dL, hw: r.w * 0.5, swExtra: r._precinctSw ? 1.5 : 2.1, side: hasSide });
       JN.set(k, j);
