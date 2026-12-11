@@ -1,3 +1,4 @@
+import { civicKit } from './civic-kit.js';
 import * as THREE from 'three';
 import * as BC from './bumn-court-plan.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -27,10 +28,11 @@ export function initMonasSouthAndRing(ctx) {
     BID, LMK, LMSKIP, OCC, REC, WORLD_ANCHORS,
     addDet, archGlassPBR, archSolidPBR, box, centroid, cyl, edges, ext, flatPoly,
     gable, goldM, hip, insetRing, lampLM, lbGlow, matAndesite, matBrassPBR, matDarkCharc, matLeafD,
-    matLeafL, matSolar, matTerra, matWhiteClean, mkArchSign, monasMarble, obbOf, orient,
+    matLeafL, matSolar, matWhiteClean, mkArchSign, monasMarble, obbOf, orient,
     patch, placeSignOnEdge, pts2, putArchSign, rep, scene, spbuBlu, spbuRed, spbuYel, spireM, stoneLM,
     w1Bronze, w1Champ, w1Green, w1PO, w1Pool, w1SkyGlass, waterMat, woodLM,
   } = ctx;
+  const matTerra = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x5c2a24, roughness: 0.78, metalness: 0.03 }), 'msMaroonTile', { scale: 0.44, wetK: 0.26 });
   const gg = createGroundGrammar(ctx);
   const { matPedGranite, matConcreteSlab, matDriveAsphalt, matPavingBlock } = gg.mats;
 
@@ -1739,122 +1741,11 @@ export function initMonasSouthAndRing(ctx) {
   }
 
   /* D7) BALAI KOTA DKI JAKARTA — PENDOPO + GRHA ALI SADIKIN (BLOK G 96m) + GEDUNG DPRD DKI JAKARTA (70m)! */
-  addDet('w492898070', ({ r, fid, ring, o, cx, cz, scaleR }) => {
-    const H = 9.0;
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.010)], 0, 1.15), fid);
-    LMK.put(matHotelWarmG, ext([scaleR(ring, 0.980)], 1.15, H - 0.4), fid);
-    LMK.put(matDanaWhite,  ext([scaleR(ring, 1.002)], 1.15, 2.6), fid);
-    LMK.put(matDanaWhite,  ext([scaleR(ring, 1.002)], H - 2.0, H - 0.3), fid);
-    for (const e of edges(ring, 8)) {
-      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      for (let s = 2.0; s < e.l - 1.5; s += 3.2) LMK.put(matDanaWhite, box(e.fr, s, -0.22 * outS, 1.15, 0.72, H - 1.5, 0.42), fid);
-    }
-    LMK.put(matDanaWhite,  ext([scaleR(ring, 1.036)], H - 0.5, H + 0.25), fid);
-    LMK.put(matTerra,      polyLimasan(scaleR(ring, 1.042), H + 0.25, 4.4, 0.35, 6.2, 5), fid);
-    LMK.put(matDanaWhite,  new THREE.BoxGeometry(6.4, 5.4, 6.4).translate(cx - 2.5, H + 5.2, cz + 2.0), fid);
-    LMK.put(matBalaiGls,   new THREE.BoxGeometry(6.6, 2.1, 6.6).translate(cx - 2.5, H + 5.7, cz + 2.0), fid);
-    LMK.put(matTerra,      new THREE.ConeGeometry(5.1, 2.8, 4).rotateY(Math.PI * 0.25).translate(cx - 2.5, H + 9.2, cz + 2.0), fid);
-    LMK.put(goldM,         cyl(cx - 2.5, cz + 2.0, H + 10.5, 1.6, 0.06, 0.16, 8), fid);
-
-    const eN = pickFacingEdge(ring, cx, cz, 0, -1, 10);
-    if (eN) {
-      const pFr = frame(eN.mx + eN.ox * 2.0, eN.mz + eN.oz * 2.0, Math.atan2(-eN.ox, eN.oz));
-      LMK.put(monasMarble,  box(pFr, 0, 0, 0, 17.5, 0.90, 4.8), fid);
-      LMK.put(matDanaWhite, box(pFr, 0, 0, H - 1.0, 18.2, 1.05, 5.0), fid);
-      for (const du of [-7.0, -4.2, -1.4, 1.4, 4.2, 7.0]) LMK.put(matDanaWhite, cyl(...pFr.P(du, 1.8), 0.90, H - 1.9, 0.32, 0.28, 10), fid);
-      put3DOnEdge(eN, cx, cz, H - 0.85, 'BALAI KOTA DKI', mat3DGold, 1.08, 0.26, fid, 4.52, matCivicNavy, 1.75, 0.48);
-    }
-
-    const fx = cx, fz = cz - 36.5;
-    LMK.put(matCivicRoof, new THREE.BoxGeometry(58.0, 0.14, 34.0).translate(fx - 12.0, 0.18, fz + 2.0), -1);
-    LMK.put(monasMarble,  new THREE.BoxGeometry(22.0, 0.55, 14.0).translate(fx, 0.28, fz), fid);
-    const fWater = new THREE.Mesh(flatPoly([[[fx - 10.2, fz - 6.2], [fx + 10.2, fz - 6.2], [fx + 10.2, fz + 6.2], [fx - 10.2, fz + 6.2]]], 0.46, fid), waterMat);
-    fWater.receiveShadow = true; scene.add(fWater);
-    LMK.put(matBlackGran, new THREE.BoxGeometry(7.6, 0.95, 7.6).translate(fx, 0.52, fz), fid);
-    LMK.put(matBlackGran, new THREE.BoxGeometry(7.6, 0.95, 7.6).rotateY(Math.PI * 0.25).translate(fx, 0.52, fz), fid);
-    for (let k = -4; k <= 4; k++) {
-      LMK.put(matJetGlow, cyl(fx + k * 1.45, fz - 2.2, 0.48, 3.8 + (Math.abs(k) % 2) * 0.9, 0.12, 0.24, 6), fid);
-      LMK.put(matJetGlow, cyl(fx + k * 1.45, fz + 2.2, 0.48, 3.8 + ((Math.abs(k) + 1) % 2) * 0.9, 0.12, 0.24, 6), fid);
-    }
-    addFlagpole(fx, fz, 0.95, 17.5, fid, 0.25);
-    LMK.put(matCivicAsph, new THREE.BoxGeometry(38.0, 0.11, 13.5).translate(fx - 34.0, 0.205, fz - 4.0), -1);
-    for (let ci = 0; ci < 8; ci++) {
-      LMK.put(matWhiteClean, new THREE.BoxGeometry(0.12, 0.02, 4.8).translate(fx - 51.2 + ci * 4.3, 0.268, fz - 4.0), -1);
-      putCivicCar(fx - 49.0 + ci * 4.3, fz - 4.0, Math.PI * 0.5, matCivicPal[ci % matCivicPal.length], 0.26);
-    }
-    LMK.put(matDanaWhite, new THREE.BoxGeometry(3.2, 2.7, 2.8).translate(fx - 55.0, 1.55, fz - 12.0), -1);
-    LMK.put(matCivicNavy, new THREE.BoxGeometry(3.8, 0.35, 3.4).translate(fx - 55.0, 3.05, fz - 12.0), -1);
-  });
-
-  addDet('w481723475', ({ r, fid, ring, o, cx, cz, scaleR }) => {
-    /* BALAI KOTA BLOK G / GRHA ALI SADIKIN (96 m, 8-vertex L-shaped footprint — 100% POLYGON-EXACT, ZERO overhanging OBB white slab!) */
-    const H = 96.0;
-    LMK.put(matBlackGran,  ext([scaleR(ring, 1.010)], 0, 8.2), fid);
-    LMK.put(matHotelWarmG, ext([scaleR(ring, 0.992)], 1.2, 7.6), fid);
-    LMK.put(matDanaWhite,  ext([scaleR(ring, 1.016)], 7.6, 8.8), fid);
-    LMK.put(matBalaiGls,   ext([scaleR(ring, 0.986)], 8.8, H - 3.2), fid);
-    for (let y = 12.4; y < H - 3.4; y += 3.65) {
-      LMK.put(matDanaWhite, ext([scaleR(ring, 0.998)], y, y + 0.85), fid);
-    }
-    for (const e of edges(ring, 8)) {
-      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      const nP = Math.max(2, Math.floor(e.l / 4.4));
-      for (let k = 0; k <= nP; k++) {
-        const isCorner = (k === 0 || k === nP);
-        LMK.put(matDanaWhite, box(e.fr, (k / nP) * e.l, -0.32 * outS, 8.8, isCorner ? 1.15 : 0.56, H - 10.6, isCorner ? 0.92 : 0.62), fid);
-      }
-    }
-    LMK.put(matCivicNavy,  ext([scaleR(ring, 1.010)], H - 3.6, H - 0.2), fid);
-    LMK.put(mat3DGold,     ext([scaleR(ring, 1.014)], H - 3.7, H - 3.45), fid);
-    LMK.put(matCivicRoof,  ext([scaleR(ring, 0.994)], H - 0.4, H + 0.25), fid);
-    LMK.put(matDanaWhite,  hollowParapet(scaleR(ring, 1.016), H - 0.4, H + 1.55, 0.25, 1.25), fid);
-    LMK.put(matDanaWhite,  ext([scaleR(ring, 0.54)],  H + 0.25, H + 4.4), fid);
-    LMK.put(matDarkCharc,  ext([scaleR(ring, 0.546)], H + 1.4,  H + 3.2), fid);
-    LMK.put(matCivicRoof,  ext([scaleR(ring, 0.52)],  H + 4.4,  H + 4.65), fid);
-    LMK.put(matDarkCharc,  cyl(cx, cz, H + 4.66, 0.14, 6.2, 6.4, 18), fid);
-    LMK.put(spbuYel,       cyl(cx, cz, H + 4.78, 0.06, 5.4, 5.4, 18), fid);
-    LMK.put(matDarkCharc,  cyl(cx, cz, H + 4.82, 0.06, 4.9, 4.9, 18), fid);
-    LMK.put(matAluSilver,  cyl(cx - 4.0, cz, H + 4.65, 7.2, 0.07, 0.14, 6), fid);
-    LMK.put(matAluSilver,  cyl(cx + 4.0, cz, H + 4.65, 6.0, 0.07, 0.14, 6), fid);
-
-    const eN = pickFacingEdge(ring, cx, cz, 0, -1, 14);
-    const eS = pickFacingEdge(ring, cx, cz, 0,  1, 14);
-    put3DOnEdge(eN, cx, cz, H - 3.05, 'BALAI KOTA', mat3DGold, 2.25, 0.48, fid, 0.36, null);
-    put3DOnEdge(eS, cx, cz, H - 3.05, 'BALAI KOTA', mat3DGold, 2.25, 0.48, fid, 0.36, null);
-    if (eN) {
-      const fPc = frame(eN.mx + eN.ox * 3.0, eN.mz + eN.oz * 3.0, Math.atan2(-eN.ox, eN.oz));
-      LMK.put(w1Bronze,      box(fPc, 0, 0, 5.2, 18.0, 0.72, 6.4), fid);
-      LMK.put(matWarmSoffit, box(fPc, 0, 0, 5.05, 16.0, 0.18, 5.0), fid);
-      for (const du of [-7.2, 7.2]) LMK.put(matBlackGran, cyl(...fPc.P(du, 2.4), 0.1, 5.1, 0.36, 0.38, 8), fid);
-    }
-  });
-
-  addDet('w481723458', ({ r, fid, ring, o, cx, cz, scaleR }) => {
+  addDet('w481723458', ({ fid, ring, o, cx, cz }) => {
     const H = 70.0;
-    LMK.put(matBlackGran,  ext([scaleR(ring, 1.010)], 0, 7.8), fid);
-    LMK.put(matHotelWarmG, ext([scaleR(ring, 0.992)], 1.2, 7.2), fid);
-    LMK.put(matDanaWhite,  ext([scaleR(ring, 1.018)], 7.2, 8.4), fid);
-    LMK.put(matBumnGlass,  ext([scaleR(ring, 0.986)], 8.4, H - 3.4), fid);
-    for (let y = 12.2; y < H - 3.6; y += 3.85) {
-      LMK.put(matAluSilver, ext([scaleR(ring, 0.996)], y, y + 0.56), fid);
-    }
-    for (const e of edges(ring, 8)) {
-      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      const nP = Math.max(3, Math.floor(e.l / 4.2));
-      for (let k = 0; k <= nP; k++) {
-        const isEnd = (k === 0 || k === nP);
-        LMK.put(isEnd ? w1Champ : matDanaWhite, box(e.fr, (k / nP) * e.l, -0.32 * outS, 8.4, isEnd ? 1.25 : 0.54, H - 10.6, isEnd ? 0.92 : 0.62), fid);
-      }
-    }
-    LMK.put(matCivicNavy,  ext([scaleR(ring, 1.012)], H - 3.6, H - 0.2), fid);
-    LMK.put(mat3DGold,     ext([scaleR(ring, 1.016)], H - 3.7, H - 3.42), fid);
-    LMK.put(matCivicRoof,  ext([scaleR(ring, 0.994)], H - 0.4, H + 0.22), fid);
-    LMK.put(matDanaWhite,  hollowParapet(scaleR(ring, 1.018), H - 0.4, H + 1.45, 0.25, 1.25), fid);
-    LMK.put(matDarkCharc,  ext([scaleR(ring, 0.56)],  H + 0.22, H + 3.4), fid);
-    LMK.put(w1SkyGlass,    ext([scaleR(ring, 0.42)],  H + 3.4,  H + 4.1), fid);
+    const kit = civicKit(ctx), granite = kit.solid(0x86888a, 'msGranite', 0.7);
+    kit.civicBlock({ fid, ring, o, cx, cz }, { H, floors: 17, roof: 'flat', wall: granite });
+    LMK.put(granite, ext([ring], H - 4.2, H), fid);
 
     const eS = pickFacingEdge(ring, cx, cz, 0,  1, 14);
     const eN = pickFacingEdge(ring, cx, cz, 0, -1, 14);
@@ -1869,7 +1760,7 @@ export function initMonasSouthAndRing(ctx) {
     }
     const fPkD = frame(cx + 2.0, cz + 46.5, -0.02);
     LMK.put(matCivicAsph, box(fPkD, 0, 0, 0.16, 50.0, 0.10, 16.0), -1);
-    for (let ci = 0; ci < 9; ci++) {
+    for (let ci = 0; ci < 7; ci++) {
       const du = -20.0 + ci * 4.8;
       LMK.put(matWhiteClean, box(fPkD, du - 2.4, -2.0, 0.268, 0.12, 0.02, 4.8), -1);
       const [px, pz] = fPkD.P(du, -2.0);
@@ -1880,76 +1771,7 @@ export function initMonasSouthAndRing(ctx) {
     LMK.put(matCivicNavy, box(fPkD, 23.0, 5.0, 2.82, 3.4, 0.30, 3.0), -1);
   });
 
-  for (const [id, H] of [['w483595350', 14.5], ['w483595349', 14.5], ['w483595351', 15.0], ['w483595359', 14.0]]) {
-    buildColonialHeritage(id, H, 0, -1);
-  }
-
-  /* D8) ISTANA / SEKRETARIAT WAKIL PRESIDEN RI (w229033902, w155110897, w492898074 + Sayap Selatan w483595345 & w598386576) */
-  buildColonialHeritage('w229033902', 13.5, 0, -1, 'ISTANA WAPRES RI');
-  buildColonialHeritage('w155110897', 14.0, 0, -1);
-  buildColonialHeritage('w492898074', 12.0, 0, -1);
-  {
-    const wx = 254.0, wz = -316.0;
-    LMK.put(matCivicRoof, new THREE.BoxGeometry(26.0, 0.10, 14.0).translate(wx, 0.21, wz), -1);
-    LMK.put(monasMarble,  new THREE.BoxGeometry(20.0, 0.42, 10.0).translate(wx, 0.26, wz), -1);
-    LMK.put(w1Pool,       new THREE.BoxGeometry(17.6, 0.12, 7.6).translate(wx, 0.47, wz), -1);
-    addFlagpole(wx, wz - 7.5, 0.18, 17.5, BID.get('w229033902') ?? -1, 0);
-    LMK.put(matCivicAsph, new THREE.BoxGeometry(30.0, 0.11, 10.5).translate(213.0, 0.205, -315.5), -1);
-    for (let ci = 0; ci < 6; ci++) {
-      LMK.put(matWhiteClean, new THREE.BoxGeometry(0.12, 0.02, 4.6).translate(200.0 + ci * 4.4, 0.268, -315.5), -1);
-      putCivicCar(202 + ci * 4.4, -315.5, Math.PI * 0.5, ci % 2 === 0 ? matCarBlk : matWhiteClean, 0.26);
-    }
-  }
-  for (const [id, H] of [['w483595345', 18.0], ['w598386576', 18.0]]) {
-    addDet(id, ({ fid, ring, o, cx, cz, scaleR }) => {
-      const uS = o.u1 - o.u0, vS = o.v1 - o.v0, uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
-      LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], 0, 1.4), fid);
-      LMK.put(matBalaiGls,  ext([scaleR(ring, 0.982)], 1.4, H - 0.8), fid);
-      for (let y = 1.6; y < H - 2.0; y += 3.6) LMK.put(matDanaWhite, ext([scaleR(ring, 1.002)], y, y + 1.1), fid);
-      for (const e of edges(ring, 8)) {
-        const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-        const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-        for (let s = 2.6; s < e.l - 1.8; s += 4.2) LMK.put(matDanaWhite, box(e.fr, s, -0.24 * outS, 1.4, 0.52, H - 2.2, 0.48), fid);
-      }
-      LMK.put(matCivicRoof, ext([scaleR(ring, 0.992)], H - 0.8, H + 0.14), fid);
-      LMK.put(w1Bronze,     hollowParapet(scaleR(ring, 1.014), H - 0.8, H + 1.15, 0.25, 0.95), fid);
-      LMK.put(matDarkCharc, ext([scaleR(ring, 0.48)],  H + 0.14, H + 1.85), fid);
-      LMK.put(w1SkyGlass,   ext([scaleR(ring, 0.34)],  H + 1.85, H + 2.45), fid);
-      for (const dv of [-6, 6]) LMK.put(matSolar, box(o, uM, vM + dv, H + 0.30, Math.min(10, uS * 0.44), 0.22, 4.0), fid);
-    });
-  }
-
   /* D9) SURROUNDING INSTITUTIONS IN MEDAN MERDEKA SELATAN — KEBON SIRIH SUPERBLOCK (ZERO GENERIC PROCEDURAL BOXES!) */
-  addDet('w483595343', ({ fid, ring, o, cx, cz, scaleR }) => {
-    const H_POD = 15.0, H = 41.5;
-    const uS = o.u1 - o.u0, vS = o.v1 - o.v0, uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], 0, 2.0), fid);
-    LMK.put(matBalaiGls,  ext([scaleR(ring, 0.986)], 2.0, H_POD - 0.6), fid);
-    for (let y = 2.2; y < H_POD - 1.8; y += 3.6) LMK.put(matEmbSand, ext([scaleR(ring, 1.008)], y, y + 0.92), fid);
-    for (const e of edges(ring, 10)) {
-      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      for (let s = 2.0; s < e.l - 1.4; s += 3.6) LMK.put(matEmbSand, box(e.fr, s, -0.30 * outS, 2.0, 0.46, H_POD - 2.6, 0.62), fid);
-    }
-    LMK.put(matCivicRoof, ext([scaleR(ring, 0.992)], H_POD - 0.6, H_POD + 0.18), fid);
-    LMK.put(w1Green,      ext([scaleR(ring, 0.90)],  H_POD + 0.18, H_POD + 0.52), fid);
-    LMK.put(matEmbSand,   hollowParapet(scaleR(ring, 1.012), H_POD - 0.6, H_POD + 1.05, 0.25, 0.95), fid);
-    /* Polygon-exact stepped upper Chancery tower inset cleanly inside footprint */
-    LMK.put(matBalaiGls,  ext([scaleR(ring, 0.72)], H_POD + 0.52, H - 0.8), fid);
-    for (let y = H_POD + 3.6; y < H - 1.8; y += 3.65) LMK.put(matEmbSand, ext([scaleR(ring, 0.742)], y, y + 0.85), fid);
-    LMK.put(matDanaWhite, ext([scaleR(ring, 0.768)], H - 1.0, H + 0.2), fid);
-    LMK.put(matCivicRoof, ext([scaleR(ring, 0.735)], H + 0.2, H + 0.42), fid);
-    LMK.put(matEmbSand,   hollowParapet(scaleR(ring, 0.768), H - 0.4, H + 1.45, 0.25, 1.05), fid);
-    LMK.put(matDarkCharc, ext([scaleR(ring, 0.42)],  H + 0.42, H + 2.65), fid);
-    LMK.put(w1SkyGlass,   ext([scaleR(ring, 0.28)],  H + 2.65, H + 3.45), fid);
-    for (const du of [-12, 0, 12]) LMK.put(matSolar, box(o, uM + du, vM, H + 0.50, 7.5, 0.22, 5.2), fid);
-    addFlagpole(cx - 8.0, cz - 46.0, 0.18, 16.5, fid, 0.1);
-    addFlagpole(cx + 8.0, cz - 46.0, 0.18, 15.5, fid, 0.1);
-    LMK.put(w1Green, new THREE.BoxGeometry(92.0, 0.08, 22.0).translate(cx, 0.16, cz - 48.0), -1);
-    LMK.put(matCivicAsph, new THREE.BoxGeometry(40.0, 0.11, 10.5).translate(cx - 6.0, 0.205, cz + 44.0), -1);
-    for (let ci = 0; ci < 7; ci++) putCivicCar(cx - 22 + ci * 5.2, cz + 44.0, Math.PI * 0.5, matCivicPal[ci % matCivicPal.length], 0.26);
-  });
-
   addDet('w492898073', ({ fid, ring, cx, cz, scaleR }) => {
     const H = 6.2;
     LMK.put(matBlackGran, ext([scaleR(ring, 1.014)], 0, 1.2), fid);
@@ -2052,29 +1874,28 @@ export function initMonasSouthAndRing(ctx) {
   /* Cohesive colonial/institutional terracotta-roofed infill wings across Lemhannas, Perpusnas, Balai Kota, Setwapres & Kebon Sirih */
   for (const [id, H, pitched] of [
     ['w481717805', 18.0, false],
-    ['w481723477', 11.5, true], ['w598383264',  9.5, true],  ['w598386571', 15.5, false],
-    ['w598386572', 15.5, false],['w483595353', 12.0, true],  ['w483595352', 11.5, true],
-    ['w598386574', 15.0, false],['w483595356', 12.0, true],  ['w483595355', 10.0, true],
-    ['w483595346',  9.5, true], ['w483595347',  9.5, true],  ['w481728136', 13.0, true],
+    ['w481723477', 11.5, true], ['w598383264',  9.5, true],  
+      
+      
+       ['w481728136', 13.0, true],
     ['w481723484',  9.5, true], ['w481723469', 15.0, true],  ['w481723471',  9.0, true],
     ['w481723483', 12.0, true], ['w481717804', 12.0, false],
-    ['w598383277', 12.0, false],['w483595337', 16.5, false],
+    
   ]) {
     addDet(id, ({ fid, ring, cx, cz, scaleR }) => {
-      const isTelkom = (id === 'w598383277' || id === 'w483595337');
       LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], 0, 1.3), fid);
-      LMK.put(isTelkom ? matBalaiGls : matHotelWarmG, ext([scaleR(ring, 0.984)], 1.3, H - 0.6), fid);
-      for (let y = 1.4; y < H - 1.6; y += 3.4) LMK.put(isTelkom ? matDanaWhite : w1Champ, ext([scaleR(ring, 1.004)], y, y + 0.95), fid);
+      LMK.put(matHotelWarmG, ext([scaleR(ring, 0.984)], 1.3, H - 0.6), fid);
+      for (let y = 1.4; y < H - 1.6; y += 3.4) LMK.put(w1Champ, ext([scaleR(ring, 1.004)], y, y + 0.95), fid);
       for (const e of edges(ring, 8)) {
         const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
         const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-        for (let s = 2.4; s < e.l - 1.6; s += 4.2) LMK.put(isTelkom ? matAluSilver : matDanaWhite, box(e.fr, s, -0.22 * outS, 1.3, 0.42, H - 2.0, 0.44), fid);
+        for (let s = 2.4; s < e.l - 1.6; s += 4.2) LMK.put(matDanaWhite, box(e.fr, s, -0.22 * outS, 1.3, 0.42, H - 2.0, 0.44), fid);
       }
       if (pitched) {
         LMK.put(matTerra, polyLimasan(scaleR(ring, 1.032), H - 0.6, 2.8, 0.25, 3.8, 5), fid);
       } else {
         LMK.put(matCivicRoof, ext([scaleR(ring, 0.992)], H - 0.6, H + 0.14), fid);
-        LMK.put(isTelkom ? spbuRed : w1Bronze, hollowParapet(scaleR(ring, 1.014), H - 0.6, H + 0.95, 0.25, 0.90), fid);
+        LMK.put(w1Bronze, hollowParapet(scaleR(ring, 1.014), H - 0.6, H + 0.95, 0.25, 0.90), fid);
         LMK.put(matDarkCharc, ext([scaleR(ring, 0.44)], H + 0.14, H + 1.55), fid);
       }
     });
@@ -2845,11 +2666,7 @@ export function initMonasSouthAndRing(ctx) {
       [ -94,  -36, -324, -314],
       [ -26,   44, -325, -317],
       [  56,  104, -328, -288],
-      [ 180,  198, -328, -288],
-      [ 204,  302, -332, -322],
       [  36,   76, -220, -162],
-      [ 124,  156, -268, -206],
-      [ 196,  248, -204, -148],
       [-248, -172, -176, -110],
       [-104,  -46, -170,  -92],
       [ -12,   86,  -96,  -72],

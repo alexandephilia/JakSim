@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { createGroundGrammar } from './ground-grammar.js';
 import { put3DText } from './text-3d.js';
 import { buildLouveredMepYard, buildResortPoolDeckFurniture } from './tectonic-grammar.js';
+import { buildTheGunawarman, gunawarmanHotelSite } from './the-gunawarman.js';
+import { buildGunawarman35, gunawarman35Site } from './gunawarman-35.js';
 import {
   D8_OUTDOOR_DECKS,
   SCBD_GROUND_PADS,
@@ -67,7 +69,12 @@ export function initScbdOuterDistrict(ctx) {
   const matFenceMesh   = new THREE.MeshStandardMaterial({ color: 0x22362a, roughness: 0.60, metalness: 0.24, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
   const matLampGlow    = new THREE.MeshStandardMaterial({ color: 0xfff3d4, roughness: 0.20, emissive: 0xffcf74, emissiveIntensity: 0.92 });
   const matCoolGlow    = new THREE.MeshStandardMaterial({ color: 0x62c4de, roughness: 0.24, emissive: 0x2a8aa8, emissiveIntensity: 0.34 });
+  const matBrickGw  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8a4a3a, roughness: 0.78, metalness: 0.02 }), 'soBrkGw', { scale: 0.34, wetK: 0.26 });
+  const matStoneGw  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb9b4a9, roughness: 0.62, metalness: 0.03 }), 'soStnGw', { scale: 0.36, wetK: 0.24 });
+  const matStoneGwD = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 0.70, metalness: 0.03 }), 'soStnGwD', { scale: 0.40, wetK: 0.26 });
+  const matCorten   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7b4a30, roughness: 0.74, metalness: 0.18 }), 'soCorten', { scale: 0.30, wetK: 0.22 });
 
+  const gwSite = gunawarmanHotelSite(LK), g35Site = gunawarman35Site();
   /* ---- Suppress stray Stage-0 wild trees & random dark street-furniture shrubs across outer SCBD / Widya Chandra / Senopati! ---- */
   (ctx.CUSTOM_NO_TREE_RECTS = ctx.CUSTOM_NO_TREE_RECTS || []).push(
     [-2568, -2528, 4798, 4828], // Summitmas Motorcycle Parking & Shelter
@@ -78,12 +85,16 @@ export function initScbdOuterDistrict(ctx) {
     [-2166, -2142, 5176, 5202], // Anomali Coffee Senopati Apron
     [-1720, -1680, 5008, 5042], // Widya Chandra East Ministerial Garden
     [-1778, -1750, 4998, 5024], // Widya Chandra West Ministerial Garden
+    gwSite.noTreeRect,
+    g35Site.noTreeRect,
   );
   (ctx.CUSTOM_STERILE_RECTS = ctx.CUSTOM_STERILE_RECTS || []).push(
     [-2568, -2528, 4798, 4828],
     [-1650, -1618, 4876, 4896],
     [-1616, -1596, 4796, 4824],
     [-2220, -2194, 5048, 5112],
+    gwSite.noTreeRect,
+    g35Site.noTreeRect,
     [-1860, -1520, 4760, 5145], // Sterilize Widya Chandra & Tulodong Bawah from random black 2D street-furniture shrub blobs!
     [-2480, -1690, 5140, 5470], // Sterilize Jl. Senopati & Jl. Gunawarman outdoor cafe corridor from random dark shrub blobs!
   );
@@ -468,27 +479,26 @@ export function initScbdOuterDistrict(ctx) {
       { pad: matSlate, screen: matCharcoal, dark: matAndesite, pipe: matSilver }, fid);
   });
 
-  /* 2B) Anomali Coffee Senopati (w124080192): Dark-brown vertical timber-batten screen + black-steel glazing + 3D copper ANOMALI + cobblestone apron! */
+  /* 2B) Anomali Coffee Senopati (w124080192). Google Maps photo (Sep 2026): brick lower wall, rust-steel band carrying red
+     ANOMALI COFFEE letters, black steel-gridded glazing above, corrugated metal roof with a deep eave. Bay rhythm is inferred. */
   addDet('w124080192', ({ fid, ring, cx, cz, scaleR }) => {
-    const ob = fitObb(ring, cx, cz), fr = ob.fr, L = ob.L, W = ob.W, H = 9.2;
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.02)], -0.15, 0.75), fid);
-    LMK.put(matGlassWarm, ext([scaleR(ring, 0.93)], 0.75, H - 0.8), fid);
-    LMK.put(matCharcoal,  ext([scaleR(ring, 1.005)], 4.4, 4.9), fid);
-    // Vertical dark-wood architectural timber battens wrapping upper story (verified Jun 2025 SV!)
-    for (const sv of [-1, 1]) {
-      for (let u = -L * 0.46; u <= L * 0.46; u += 0.95) {
-        LMK.put(matDarkWood, box(fr, u, sv * (W * 0.49), 4.85, 0.24, H - 5.2, 0.34), fid);
-      }
-      for (const u of [-L * 0.44, 0, L * 0.44]) {
-        LMK.put(matAndesite, box(fr, u, sv * (W * 0.49), 0.75, 0.78, 3.7, 0.78), fid);
+    const ob = fitObb(ring, cx, cz), fr = ob.fr, L = ob.L, W = ob.W, H = 9.2, yB0 = 3.7, yB1 = 4.65;
+    LMK.put(matAndesite,  ext([scaleR(ring, 1.02)], -0.15, 0.45), fid);
+    LMK.put(matGlassWarm, ext([safeInset(ring, 0.5) || scaleR(ring, 0.93)], 0.45, H - 0.7), fid);
+    LMK.put(matBrickGw,   ext([scaleR(ring, 1.004)], 0.45, 1.25), fid);
+    LMK.put(matCorten,    ext([scaleR(ring, 1.012)], yB0, yB1), fid);
+    for (const [hl, hw, isV] of [[L, W, true], [W, L, false]]) {
+      const n = Math.max(2, Math.round(hl / 3.2)), step = hl / n;
+      for (const sv of [-1, 1]) {
+        const at = (t, y0, h, tw, d) => isV ? box(fr, t, sv * hw * 0.5, y0, tw, h, d) : box(fr, sv * hw * 0.5, t, y0, d, h, tw);
+        for (let i = 0; i <= n; i++) LMK.put(matBrickGw, at(-hl / 2 + i * step, 1.25, yB0 - 1.25, 0.62, 0.5), fid);
+        for (let t = -hl / 2 + 1.1; t < hl / 2 - 0.5; t += 1.1) LMK.put(matCharcoal, at(t, yB1, H - 0.9 - yB1, 0.09, 0.16), fid);
+        for (const y of [yB1 + 0.05, yB1 + 1.6, H - 2.1, H - 0.95]) LMK.put(matCharcoal, at(0, y, 0.1, hl, 0.16), fid);
       }
     }
-    LMK.put(matCharcoal, hollowParapet(ring, H - 0.7, H + 0.65, 0, 0.48), fid);
-    LMK.put(matDarkRoofMtl, hip(fr, -L * 0.48, L * 0.48, -W * 0.48, W * 0.48, H - 0.5, H + 1.6), fid);
-    // Illuminated copper-orange 3D ANOMALI sign facing Jl. Senopati
-    const [sx, sz] = fr.P(0, -W * 0.50 - 0.28);
-    put3DText(LMK, matCopper, 'ANOMALI', sx, 5.8, sz, -fr.v[0], -fr.v[1], 0.92, 0.16, fid, 0.12, 0.10);
-    // Cobblestone valet parking apron + granite bollards
+    LMK.put(matRibMetal, hip(fr, -L * 0.5 - 1.1, L * 0.5 + 1.1, -W * 0.5 - 1.1, W * 0.5 + 1.1, H - 0.85, H + 1.35), fid);
+    const [sx, sz] = fr.P(0, -W * 0.5 - 0.14);
+    put3DText(LMK, matFlagRed, 'ANOMALI COFFEE', sx, yB0 + 0.16, sz, -fr.v[0], -fr.v[1], 0.62, 0.12, fid, 0.10, 0.06);
     LMK.put(gg.matPedGranite, box(fr, 0, -W * 0.50 - 2.2, 0.06, L * 0.95, 0.14, 3.8), fid);
   });
 
@@ -885,7 +895,7 @@ export function initScbdOuterDistrict(ctx) {
     return bestE;
   };
 
-  // Yellow Fin (w124080224): clay-tile pitched roof house + cantilevered black-steel glass streetfront box + paper lanterns + black pylon with yellow tuna badge!
+  // Resto Bumbu Satu (w124080224; Google pin 2026-12-11). Massing kept from the earlier pass, facade unverified.
   addDet('w124080224', ({ fid, ring, cx, cz, scaleR }) => {
     const ob = fitObb(ring, cx, cz), fr = ob.fr, L = ob.L, W = ob.W, H = 7.6;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.01)], -0.15, 0.55), fid);
@@ -894,7 +904,7 @@ export function initScbdOuterDistrict(ctx) {
     LMK.put(matCharcoal,  ext([scaleR(ring, 1.012)], 3.85, 4.45), fid);
     emitEdgePilasters(ring, 0.55, H - 1.1, 3.6, matCharcoal, 0.24, 0.42, fid);
     LMK.put(matTerra,     hip(fr, -L * 0.54, L * 0.54, -W * 0.54, W * 0.54, H - 0.45, H + 2.55), fid);
-    const eFront = putFrontCafePatio(ring, { awningMat: matCharcoal, umbrellaMat: matTanCanopy, planterCurb: matCharcoal, signLabel: 'YELLOW FIN', signMat: matGold, signY: 4.15, signSize: 0.52, fid });
+    const eFront = putFrontCafePatio(ring, { awningMat: matCharcoal, umbrellaMat: matTanCanopy, planterCurb: matCharcoal, signLabel: 'BUMBU SATU', signMat: matGold, signY: 4.15, signSize: 0.52, fid });
     if (eFront) {
       const [px, pz] = eFront.fr.P(eFront.l * 0.12, 1.85);
       if (isSpotClear(px, pz, 0.3, 0.35)) {
@@ -904,7 +914,7 @@ export function initScbdOuterDistrict(ctx) {
     }
   });
 
-  // 3 Wise Monkeys (w124080230): dark charcoal vertically ribbed facade + black steel awning + glowing yellow round emblem + black planter troughs!
+  // Yellow Fin, GOKUNIKU, Per GRAMS & SOIRÉE share w124080230 (Google pins 2026-12-11). Facade unverified.
   addDet('w124080230', ({ fid, ring, cx, cz, scaleR }) => {
     const ob = fitObb(ring, cx, cz), fr = ob.fr, L = ob.L, W = ob.W, H = 7.8;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.01)], -0.15, 0.55), fid);
@@ -913,7 +923,7 @@ export function initScbdOuterDistrict(ctx) {
     emitEdgePilasters(ring, 0.55, H - 0.8, 1.25, matCharcoal, 0.16, 0.34, fid);
     LMK.put(matSlate,     ext([safeInset(ring, 0.45) || scaleR(ring, 0.93)], H - 0.65, H - 0.35), fid);
     LMK.put(matCharcoal,  hollowParapet(ring, H - 0.6, H + 0.55, 0, 0.42), fid);
-    const eFront = putFrontCafePatio(ring, { awningMat: matCharcoal, umbrellaMat: matCream, planterCurb: matCharcoal, signLabel: '3 WISE MONKEYS', signMat: matGold, signY: 4.35, signSize: 0.44, fid });
+    const eFront = putFrontCafePatio(ring, { awningMat: matCharcoal, umbrellaMat: matCream, planterCurb: matCharcoal, signLabel: 'YELLOW FIN', signMat: matGold, signY: 4.35, signSize: 0.52, fid });
     if (eFront) {
       const [ex, ez] = eFront.fr.P(eFront.l * 0.5, 0.42);
       LD.put(matLampGlow, cyl(ex, ez, 5.45, 0.22, 0.66, 0.66, 12), fid);
@@ -935,7 +945,7 @@ export function initScbdOuterDistrict(ctx) {
     putFrontCafePatio(ring, { awningMat: matGioiBlue, umbrellaMat: matCream, planterCurb: matTeak, signLabel: 'GIOI', signMat: matCream, signY: 4.15, signSize: 0.76, fid });
   });
 
-  // Djournal House Gunawarman (w124080175): charcoal box + warm horizontal wood-slat upper fascia + covered semi-outdoor terrace with teal steel columns & timber planters!
+  // w124080175: occupant unverified (Djournal House is no longer listed on Google Maps), so no sign.
   addDet('w124080175', ({ fid, ring, cx, cz, scaleR }) => {
     const ob = fitObb(ring, cx, cz), fr = ob.fr, L = ob.L, W = ob.W, H = 7.8;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.01)], -0.15, 0.55), fid);
@@ -946,8 +956,26 @@ export function initScbdOuterDistrict(ctx) {
     emitEdgePilasters(ring, 0.55, 4.2, 3.2, matTealCol, 0.22, 0.36, fid);
     LMK.put(matSlate,     ext([safeInset(ring, 0.45) || scaleR(ring, 0.93)], H - 0.55, H - 0.25), fid);
     LMK.put(matCharcoal,  hollowParapet(ring, H - 0.50, H + 0.48, 0, 0.42), fid);
-    putFrontCafePatio(ring, { awningMat: matCharcoal, umbrellaMat: matTanCanopy, planterCurb: matTeak, signLabel: 'DJOURNAL', signMat: matCream, signY: 5.55, signSize: 0.62, fid });
+    putFrontCafePatio(ring, { awningMat: matCharcoal, umbrellaMat: matTanCanopy, planterCurb: matTeak, signLabel: '', signMat: matCream, signY: 5.55, signSize: 0.62, fid });
   });
+
+  // The Gunawarman (w124080185 hosts the whole hotel; the other four are pre-hotel OSM houses on the same lot).
+  addDet('w124080185', ({ fid }) => buildTheGunawarman(ctx, LMK, LK, {
+    stone: matStoneGw, stoneDark: matStoneGwD, brick: matBrickGw, cream: matCream, glass: matGlassWarm, glassRoof: matCharcoal,
+    steel: matCharcoal, metal: matRibMetal, wood: matDarkWood, gold: matGold, lamp: matLampGlow, leaf: matLeafMid,
+    roof: matSlate, paving: matTrav,
+  }, fid));
+  for (const id of ['w124080177', 'w124080180', 'w124080289', 'w124080294']) addDet(id, () => {});
+  // Gunawarman 35 / Monolog (w123696162): WOFF 2023 glass-block corner block with tile-clad stair drum.
+  const matGlassBlock = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0xc4d6da, roughness: 0.24, metalness: 0.06, ...w1PO }), 'soGlBlk', { floorH: 0.2, bayW: 0.2, envBoost: 0.9, nightLit: 1.1, warmTint: true });
+  const matTileOchre  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb68b58, roughness: 0.56, metalness: 0.03 }), 'soTileOc', { scale: 0.30, wetK: 0.22 });
+  addDet('w123696162', ({ fid }) => buildGunawarman35(ctx, LMK, LK, {
+    glassBlock: matGlassBlock, glassWarm: matGlassWarm, glassDark: matGlassCool, tile: matTileOchre, tileDark: matBronze,
+    timber: matTeak, slab: matCream, white: matCream, roof: matSlate, metal: matCharcoal, stoneDark: matAndesite,
+    paving: matAndesite, leaf: matLeafMid,
+  }, fid));
+  for (const t of [...gwSite.trees, ...g35Site.trees]) if (isSpotClear(t[0], t[1], 1.4, 0.9)) ctx.state.EXTRA_TREES.push(t);
+  for (const [lx, lz, lr] of [...gwSite.lamps, ...g35Site.lamps]) pushNightPool(lx, lz, lr);
 
   // Otten Coffee Jakarta (w529345365): dark-grey 2-story gable house + ribbed grey standing-seam roof + projecting vertical timber-louver balcony screen + turf outdoor patio!
   addDet('w529345365', ({ fid, ring, cx, cz, scaleR }) => {
@@ -965,15 +993,15 @@ export function initScbdOuterDistrict(ctx) {
     }
   });
 
-  // Remaining 8 Named Senopati / Gunawarman Cafes & Bistros (Pantja, Dough Lab, Sookdal, Crumble Crew, Sicile, YinYang Dimsum, Apotek Potenza, Bakso Aha!)
+  // Named Senopati lots; sign text follows the Google pin on each footprint (2026-12-11), blank where unverified.
   for (const [id, H, wallMat, trimMat, roofKind, signLabel] of [
     ['w124080246', 7.6, matNavyFacade, matTeak,      'flat', 'PANTJA'],
-    ['w124080190', 7.4, matCream,      matCharcoal,  'flat', 'DOUGH LAB'],
-    ['w124080236', 8.2, matCharcoal,   matTeak,      'flat', 'SOOKDAL'],
+    ['w124080190', 7.4, matCream,      matCharcoal,  'flat', 'PIERRE'],
+    ['w124080236', 8.2, matCharcoal,   matTeak,      'flat', ''],
     ['w529329241', 8.4, matTrav,       matTerra,     'hip',  'CRUMBLE'],
     ['w529341201', 7.4, matTrav,       matCoral,     'hip',  'SICILE'],
-    ['w529341227', 7.2, matCharcoal,   matFlagRed,   'hip',  'YINYANG'],
-    ['w391309467', 8.2, matCream,      matEmerald,   'flat', 'POTENZA'],
+    ['w529341227', 7.2, matCharcoal,   matFlagRed,   'hip',  'BEBOP'],
+    ['w391309467', 8.2, matCream,      matEmerald,   'flat', 'REAYOU'],
     ['w391309468', 6.4, matCream,      matTerra,     'hip',  ''],
   ]) {
     addDet(id, ({ fid, ring, cx, cz, scaleR }) => {

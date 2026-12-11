@@ -45,8 +45,8 @@ const sampleObb = (o, steps = 6) => {
   return pts;
 };
 
-test('all 75 SCBD outer district curated buildings exist in jakpus.json.gz, are wired, and have ZERO duplicate owners', () => {
-  assert.equal(SCBD_OUTER_CURATION_IDS.length, 75);
+test('all 81 SCBD outer district curated buildings exist in jakpus.json.gz, are wired, and have ZERO duplicate owners', () => {
+  assert.equal(SCBD_OUTER_CURATION_IDS.length, 81);
   assert.ok(stage1SouthSrc.includes('initScbdOuterDistrict'), 'stage1-south.js must wire initScbdOuterDistrict');
   assert.ok(osmBldgsSrc.includes('SCBD_OUTER_DISTRICT_CURATION'), 'osm-buildings.js must spread SCBD_OUTER_DISTRICT_CURATION');
   assert.ok(treesBakeSrc.includes('SCBD_OUTER_NIGHT_LAMPS'), 'trees-wind-bakes.js must bake SCBD_OUTER_NIGHT_LAMPS into Stage-0 LMAP');

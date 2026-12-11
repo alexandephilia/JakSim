@@ -17,9 +17,6 @@ import { put3DText } from './text-3d.js';
  */
 export const MONAS_RING_OUTER_BLOCKS_CURATION = {
   /* ---- 1) US EMBASSY NEW CHANCERY CAMPUS (JL. MEDAN MERDEKA SELATAN EAST) ---- */
-  w1193274377: { n: 'Kedutaan Besar Amerika Serikat · Gedung Chancery Baru (Podium)', h: 28.0, st: 3, t: 'government_office', own: true, note: 'Kompleks Chancery Baru Kedutaan Besar AS Jakarta (Jl. Medan Merdeka Selatan): podium batu travertine ber-kisi brise-soleil vertikal, jendela berpelindung menjorok, & dak atap gelap ber-parapet rongga.' },
-  w1193274378: { n: 'Kedutaan Besar Amerika Serikat · Menara Chancery Tengah', h: 38.5, st: 3, t: 'government_office', own: true, note: 'Menara Chancery utama Kedubes AS ber-fasad batu kapur krem-travertine, sirip peneduh aluminium gelap, & layar MEP atap.' },
-  w1193274379: { n: 'Kedutaan Besar Amerika Serikat · Menara Chancery Atas', h: 42.0, st: 3, t: 'government_office', own: true, note: 'Menara atas Chancery Kedubes AS ber-mahkota kantilever teduh, panel surya atap, & tiang komunikasi diplomatik.' },
   w492896438:  { n: 'Kedutaan Besar Amerika Serikat · Gedung Parkir & Layanan Konsuler', h: 14.0, st: 3, t: 'government_office', own: true, note: 'Gedung parkir bertingkat & dukungan konsuler timur kompleks Kedubes AS ber-kisi beton pracetak vertikal & dak atap gelap.' },
 
   /* ---- 2) SE TUGU TANI / PEJAMBON / GALNAS INFILL + MONAS LENGGANG WALKWAY ---- */
@@ -293,9 +290,6 @@ export function initMonasRingOuterBlocks(ctx) {
   /* ============================================================================
      1) US EMBASSY NEW CHANCERY CAMPUS (4 buildings + security wall & gardens)
      ============================================================================ */
-  buildCivicModern('w1193274377', 28.0, matTrav, matBlueGls, { bay: 2.8, pilW: 0.42, pilD: 0.72, pilMat: matTrav, solar: true, canopyDir: [0, -1] });
-  buildCivicModern('w1193274378', 38.5, matTrav, matBlueGls, { bay: 2.6, pilW: 0.40, pilD: 0.74, pilMat: matBronze, solar: true, label: 'US EMBASSY', labelDir: [0, -1], labelMat: matWhite, labelSize: 1.25 });
-  buildCivicModern('w1193274379', 42.0, matTrav, matBlueGls, { bay: 2.6, pilW: 0.38, pilD: 0.70, pilMat: matBronze, solar: true });
   buildCivicModern('w492896438',  14.0, matTrav, matDarkGls, { bay: 2.4, pilW: 0.52, pilD: 0.65, pilMat: matCream, spH: 1.15, flH: 3.1, solar: true });
 
   /* ============================================================================
@@ -814,7 +808,29 @@ export function initMonasRingOuterBlocks(ctx) {
     }
   });
   buildCivicModern('w655904973', 12.0, matWhite, matDarkGls, { bay: 3.8, accentMat: matNavy });
-  buildCivicMosque('w1544856686', 8.5);
+  /* Masjid Rihlatul Jannah (w1544856686 — 1:1 sat_indosat_sapta_polkam.png!):
+     Clean contemporary light-cream flat-parapet rectangular mosque pavilion between Indosat & Sapta Pesona
+     with recessed arched glazing, shaded entrance verandah, clerestory roof lantern & framing palms (NO fake green dome!) */
+  addDet('w1544856686', ({ fid, ring, o, cx, cz, scaleR }) => {
+    const H = 6.8;
+    const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
+    LMK.put(matAndesite, ext([scaleR(ring, 1.012)], -0.15, 0.75), fid);
+    LMK.put(matDarkGls,  ext([scaleR(ring, 0.965)], 0.75, H - 1.1), fid);
+    LMK.put(matWhite,    ext([scaleR(ring, 1.005)], 0.75, 1.65), fid);
+    LMK.put(matWhite,    ext([scaleR(ring, 1.008)], H - 1.35, H + 0.12), fid);
+    for (const e of edges(ring, 5)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+      const nC = Math.max(3, Math.round(e.l / 3.8));
+      for (let k = 0; k <= nC; k++) LMK.put(matWhite, box(e.fr, (k / nC) * e.l, -0.22 * outS, 0.75, 0.44, H - 1.85, 0.44), fid);
+    }
+    const rIn = (insetRing && insetRing(ring, 1.1)) || scaleR(ring, 0.88);
+    LMK.put(monasMarble, ext([rIn], H - 0.15, H + 0.18), fid);
+    LMK.put(matWhite,    ext([scaleR(ring, 1.012), rIn.slice().reverse()], H, H + 0.92), fid);
+    LMK.put(matWhite,    box(o, uM, vM, H + 0.18, 9.5, 1.35, 6.2), fid);
+    LMK.put(matDarkGls,  box(o, uM, vM, H + 0.55, 9.6, 0.65, 6.3), fid);
+    LMK.put(goldM,       cyl(cx, cz, H + 1.55, 1.8, 0.12, 0.04, 6), fid);
+  });
 
   /* ============================================================================
      7) TRANSFORM GIANT EMPTY BARE PARKING LOTS & FORECOURTS INTO LIVING CAMPUSES
@@ -1417,53 +1433,79 @@ export function initMonasRingOuterBlocks(ctx) {
     }
   }
 
-  /* 7C) BANK INDONESIA / SAPTA PESONA / KEMHAN FRONT PARKING FORECOURT (OSM w931619601 & w931619599: x[-614..-556], z[-584..-450])
-         Eliminates the giant bare grey concrete slab visible at top-center of South shot `06_south_patungkuda_bi_bumn.png`! */
+  /* 7C) GEDUNG SAPTA PESONA / KEMENPAREKRAF EAST PARKING & MERDEKA BARAT FORECOURT (1:1 sat_indosat_sapta_polkam.png + sv_sapta_tower_real.png!)
+         Eliminates bare slabs & road leaks: exact parcel-contained parking bays (z=-524..-458), red-terracotta Jakarta sidewalk,
+         black-white kanstin, curved polycarbonate shaded pedestrian walkway canopy, red security/event tent, white concrete flower pots,
+         tricolor Jakarta recycling bins, 6 colorful Karangan Bunga boards, & lush slim-trunk trees! */
   {
-    LMK.put(matAsph, new THREE.BoxGeometry(54.0, 0.32, 124.0).translate(-584.0, -0.02, -516.0), -1);
-    for (const iz of [-558, -516, -474]) {
-      LMK.put(monasMarble, new THREE.BoxGeometry(44.0, 0.36, 3.0).translate(-584.0, 0.04, iz), -1);
-      LMK.put(matLawn,     new THREE.BoxGeometry(42.2, 0.40, 2.1).translate(-584.0, 0.06, iz), -1);
-      for (const tx of [-598, -584, -570]) {
-        if (ctx.state.EXTRA_TREES) ctx.state.EXTRA_TREES.push([tx, iz, 3, 0.80, 0.92, 2]);
+    LMK.put(matAsph, new THREE.BoxGeometry(46.0, 0.28, 72.0).translate(-584.0, -0.02, -490.0), -1);
+    for (const iz of [-512, -488, -464]) {
+      LMK.put(monasMarble, new THREE.BoxGeometry(38.0, 0.34, 2.8).translate(-584.0, 0.04, iz), -1);
+      LMK.put(matLawn,     new THREE.BoxGeometry(36.2, 0.38, 1.9).translate(-584.0, 0.06, iz), -1);
+      for (const tx of [-596, -584, -572]) {
+        if (ctx.state.EXTRA_TREES && !ctx.roadNear?.(tx, iz, -1, 1.3) && !ctx.inBld?.(tx, iz, 1.4)) {
+          ctx.state.EXTRA_TREES.push([tx, iz, 'palem', 0.90, 0, 2]);
+        }
       }
     }
     let bi = 0;
-    for (const rz of [-572, -540, -500, -460]) {
-      for (let bx = -604; bx <= -564; bx += 5.4) {
-        LMK.put(matWhite, new THREE.BoxGeometry(0.14, 0.04, 4.8).translate(bx - 2.6, 0.16, rz), -1);
+    for (const rz of [-520, -500, -476]) {
+      for (let bx = -602; bx <= -566; bx += 5.4) {
+        if (ctx.roadNear?.(bx, rz, -1, 2.9) || ctx.inBld?.(bx, rz, 1.6)) continue;
+        LMK.put(matWhite, new THREE.BoxGeometry(0.14, 0.04, 4.8).translate(bx - 2.6, 0.14, rz), -1);
         if ((bi % 5) !== 2) {
-          putVehicle(bx, rz, Math.PI * 0.5, carPalette[bi % carPalette.length], 0.16, false);
+          putVehicle(bx, rz, Math.PI * 0.5, carPalette[bi % carPalette.length], 0.14, false);
         }
         bi++;
       }
     }
-    /* Stone-pillar perimeter fence & guard booth separating BI/Sapta Pesona lot from Jl. Medan Merdeka Barat */
-    for (let fz = -576; fz <= -456; fz += 7.5) {
-      if (Math.abs(fz + 516) < 8) continue;
-      LMK.put(matWhite, new THREE.BoxGeometry(0.56, 2.35, 0.56).translate(-556.5, 1.05, fz), -1);
-      LMK.put(matIron,  new THREE.BoxGeometry(0.08, 1.60, 6.8).translate(-556.5, 1.35, fz + 3.75), -1);
+    /* Stone-pillar perimeter fence & guard booth separating Sapta Pesona lot from Jl. Medan Merdeka Barat */
+    for (let fz = -526; fz <= -454; fz += 7.2) {
+      if (Math.abs(fz + 492) < 8) continue;
+      LMK.put(matWhite, new THREE.BoxGeometry(0.56, 2.35, 0.56).translate(-560.2, 1.05, fz), -1);
+      LMK.put(matIron,  new THREE.BoxGeometry(0.08, 1.60, 6.5).translate(-560.2, 1.35, fz + 3.6), -1);
     }
-    LMK.put(matWhite,  new THREE.BoxGeometry(3.2, 2.7, 3.2).translate(-558.5, 1.48, -523.5), -1);
-    LMK.put(matRoofDk, new THREE.BoxGeometry(4.0, 0.28, 4.0).translate(-558.5, 2.94, -523.5), -1);
-    for (const lz of [-568, -536, -496, -464]) {
+    LMK.put(matWhite,  new THREE.BoxGeometry(3.2, 2.7, 3.2).translate(-562.4, 1.48, -499.5), -1);
+    LMK.put(matRoofDk, new THREE.BoxGeometry(4.0, 0.28, 4.0).translate(-562.4, 2.94, -499.5), -1);
+    /* Red-terracotta Jakarta sidewalk + curved dark-tinted polycarbonate shaded walkway canopy + red security tent (sv_sapta_tower_real.png!) */
+    LMK.put(matTerra,  new THREE.BoxGeometry(4.4, 0.26, 78.0).translate(-557.2, -0.02, -490.0), -1);
+    for (let kz = -528; kz <= -452; kz += 2.2) {
+      LMK.put(((Math.round(kz / 2.2)) & 1) === 0 ? matWhite : matIron, new THREE.BoxGeometry(0.26, 0.22, 1.08).translate(-554.9, 0.06, kz), -1);
+    }
+    /* Shaded polycarbonate walkway canopy facing Merdeka Barat (sv_sapta_tower_real.png!) */
+    LMK.put(matRoofDk, new THREE.BoxGeometry(2.8, 0.14, 15.5).translate(-557.4, 2.85, -514.0), -1);
+    for (const czP of [-521.0, -514.0, -507.0]) {
+      LMK.put(matAlu, cyl(-558.4, czP, -0.10, 2.95, 0.08, 0.07, 6), -1);
+      LMK.put(matAlu, cyl(-556.4, czP, -0.10, 2.95, 0.08, 0.07, 6), -1);
+    }
+    /* Red pyramidal security/event canopy tent beside Sapta Pesona gate (sv_sapta_tower_real.png left!) */
+    LMK.put(matRed, new THREE.ConeGeometry(3.3, 1.05, 4).rotateY(Math.PI * 0.25).translate(-558.2, 2.98, -498.5), -1);
+    for (const [dxT, dzT] of [[-2.1, -2.1], [2.1, -2.1], [-2.1, 2.1], [2.1, 2.1]]) {
+      LMK.put(matAlu, cyl(-558.2 + dxT, -498.5 + dzT, -0.10, 2.55, 0.05, 0.05, 6), -1);
+    }
+    /* 6 Colorful Jakarta Karangan Bunga (congratulatory flower boards) lined up along Sapta Pesona fence! */
+    const kbCols = [matNavy, matRed, matGreen, matCarBlu];
+    for (let ki = 0; ki < 6; ki++) {
+      const kzB = -482.0 + ki * 3.8;
+      const fk = frame(-559.2, kzB, Math.PI * 0.5);
+      for (const du of [-0.68, 0.68]) LMK.put(matIron, box(fk, du, -0.16, -0.10, 0.07, 1.85, 0.07), -1);
+      LMK.put(kbCols[ki % kbCols.length], box(fk, 0, -0.04, 0.68, 2.0, 1.24, 0.10), -1);
+      LMK.put(matYellow, box(fk, 0, -0.02, 1.88, 2.08, 0.16, 0.14), -1);
+      LMK.put(matWhite,  box(fk, 0,  0.03, 1.48, 1.42, 0.14, 0.04), -1);
+      LMK.put(matWhite,  box(fk, 0,  0.03, 1.18, 1.18, 0.11, 0.04), -1);
+      LMK.put((ki % 2 === 0) ? matRed : matYellow, box(fk, -0.82, 0.04, 1.84, 0.42, 0.34, 0.16), -1);
+      LMK.put((ki % 2 === 0) ? matYellow : matRed, box(fk,  0.82, 0.04, 1.84, 0.42, 0.34, 0.16), -1);
+    }
+    /* White concrete flower pots + tricolor Jakarta recycling bins along the red sidewalk */
+    for (const pz of [-524, -504, -486, -460]) {
+      LMK.put(matWhite, cyl(-556.0, pz, -0.08, 0.76, 0.42, 0.54, 10), -1);
+      LMK.put(matLawn,  new THREE.SphereGeometry(0.58, 8, 6).scale(1.1, 0.85, 1.1).translate(-556.0, 1.02, pz), -1);
+    }
+    for (const [bo, bm] of [[-0.55, matRed], [0, matYellow], [0.55, matGreen]]) {
+      LMK.put(bm, box(frame(-556.6, -509.5 + bo, 0), 0, 0, 0.12, 0.42, 0.84, 0.42), -1);
+    }
+    for (const lz of [-518, -496, -472]) {
       putStreetLamp(-584.0, lz, Math.PI * 0.5, true, 7.6);
-    }
-  }
-
-  /* 7D) ISTANA WAKIL PRESIDEN / BALAI KOTA EAST YARD CEREMONIAL GARDEN (x = 185..285, z = -340..-290) */
-  {
-    LMK.put(monasPlazaMat, new THREE.BoxGeometry(84.0, 0.30, 34.0).translate(232.0, -0.02, -315.0), -1);
-    for (const gx of [200.0, 268.0]) {
-      LMK.put(monasMarble, new THREE.BoxGeometry(20.0, 0.42, 12.0).translate(gx, 0.14, -326.0), -1);
-      LMK.put(matLawn,     new THREE.BoxGeometry(18.4, 0.48, 10.4).translate(gx, 0.18, -326.0), -1);
-      LMK.put(matRed,      new THREE.BoxGeometry(10.5, 0.52, 4.2).translate(gx, 0.22, -326.0), -1);
-      putStreetLamp(gx, -333.0, Math.PI, false, 6.8);
-    }
-    for (let fx = 190; fx <= 278; fx += 6.5) {
-      if (Math.abs(fx - 234) < 8) continue;
-      LMK.put(matWhite, new THREE.BoxGeometry(0.58, 2.55, 0.58).translate(fx, 1.15, -336.5), -1);
-      LMK.put(matIron,  new THREE.BoxGeometry(5.9, 1.72, 0.08).translate(fx + 3.25, 1.44, -336.5), -1);
     }
   }
 

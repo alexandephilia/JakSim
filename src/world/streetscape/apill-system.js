@@ -239,12 +239,32 @@ export function buildUnifiedApillSystem({
     return false;
   };
 
+  /* Exact Simpang Harmoni open asphalt junction polygon (mirrors roads.js polyApron + 2 m curb margin)
+     so ZERO vehicle APILL gantries, pedestrian signal posts, or controller cabinets can spawn on open asphalt! */
+  const HARMONI_OPEN_POLY = [
+    [-766, -1757], [-752, -1741], [-710, -1748], [-704, -1766],
+    [-710, -1804], [-730, -1810], [-751, -1796], [-762, -1775],
+  ];
+  const inHarmoniOpenJunction = (px, pz) => {
+    if (px < -767 || px > -703 || pz < -1811 || pz > -1740) return false;
+    let inside = false;
+    for (let i = 0, j = HARMONI_OPEN_POLY.length - 1; i < HARMONI_OPEN_POLY.length; j = i++) {
+      const xi = HARMONI_OPEN_POLY[i][0], zi = HARMONI_OPEN_POLY[i][1];
+      const xj = HARMONI_OPEN_POLY[j][0], zj = HARMONI_OPEN_POLY[j][1];
+      if (((zi > pz) !== (zj > pz)) && (px < (xj - xi) * (pz - zi) / ((zj - zi) || 1e-9) + xi)) inside = !inside;
+    }
+    return inside;
+  };
+
   /* Helper: find a guaranteed carriageway-free, crosswalk-free, low-deck-free sidewalk spot near (ix, iz) */
   const solveSafeCurbSpot = (ix, iz, leftNx, leftNz, tx, tz, baseOff) => {
     /* Exclude Tomang roundabout underpass plaza (-3485, -456) r < 52 m */
     if (Math.hypot(ix + 3485, iz + 456) < 52) return null;
+    /* Interior stop lines buried deep inside Simpang Harmoni's multi-leg asphalt box never get mid-intersection poles */
+    if (inHarmoniOpenJunction(ix, iz)) return null;
     const isSpotSafe = (px, pz, padRoad = 0.25) => {
       if (Math.hypot(px + 3485, pz + 456) < 52) return false;
+      if (inHarmoniOpenJunction(px, pz)) return false;
       if (roadNear && roadNear(px, pz, -1, padRoad)) return false;
       if (nearSigXw && nearSigXw(px, pz, 2.2)) return false;
       const ed = typeof window !== 'undefined' ? window.__elevDeckAt?.(px, pz, 2.6) : null;
@@ -316,7 +336,7 @@ export function buildUnifiedApillSystem({
       if (!cabinetPlaced) {
         const cabX = px + leftNx * 0.95 - tx * 0.85;
         const cabZ = pz + leftNz * 0.95 - tz * 0.85;
-        if (!roadNear || !roadNear(cabX, cabZ, -1, 0.20)) {
+        if (!inHarmoniOpenJunction(cabX, cabZ) && (!roadNear || !roadNear(cabX, cabZ, -1, 0.20))) {
           cabinetSpots.push({ x: cabX, y: py, z: cabZ, yaw });
           cabinetPlaced = true;
         }
@@ -341,6 +361,7 @@ export function buildUnifiedApillSystem({
           const ex = endIdx === 0 ? p0[0] - ux * 1.15 : p1[0] + ux * 1.15;
           const ez = endIdx === 0 ? p0[1] - uz * 1.15 : p1[1] + uz * 1.15;
           if (Math.hypot(ex + 3485, ez + 456) < 52) continue;
+          if (inHarmoniOpenJunction(ex, ez)) continue;
           if (roadNear && roadNear(ex, ez, -1, 0.15)) continue;
           if (tooClose(ex, ez, 2.4)) continue;
           const ed = typeof window !== 'undefined' ? window.__elevDeckAt?.(ex, ez, 2.2) : null;
@@ -439,6 +460,7 @@ export function buildUnifiedApillSystem({
    * unified live GPU-instanced APILL mesh & authoritative junction controller (zero static fake lights!).
    */
   function attachLandmarkApill(x, z, yaw, opts = {}) {
+    if (inHarmoniOpenJunction(x, z)) return true;
     if (!junctionController) return false;
     /* Find nearest authoritative signalized junction within 90 m (or nearest unsignalized approach) */
     let bestJ = null, bestArmIdx = 0, bestD = 90;

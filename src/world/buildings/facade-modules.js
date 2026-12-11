@@ -567,6 +567,11 @@ export function initFacadeModules(ctx) {
 
     const matProp = mkArchMat({ vertexColors: true, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4.8 }, 'archP', sh => {
       patchArchRoleMat(sh, 0.029);
+      /* Role 7 never reaches the prop bucket as glass; here it marks sculpted sign faces (minimarket-logo-geo):
+         keep their paint instead of the glass tint and backlight them after dusk. */
+      sh.fragmentShader = rep(sh.fragmentShader, 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.42, 0.52, 0.64), vec3(0.028, 0.048, 0.076), 0.45) * (1.0 - 0.08 * _wetM);', 'diffuseColor.rgb *= 1.0 - 0.05 * _wetM;');
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (_role == 7) totalEmissiveRadiance += min(diffuseColor.rgb * mix(0.06, 0.85, smoothstep(0.06, 0.72, uNight)), vec3(0.92));`);
     });
 
     const matSiteSurf = createSiteSurfaceMaterial(ctx, parcelAssets?.siteTrim || null);

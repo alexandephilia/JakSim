@@ -1850,7 +1850,7 @@ export function buildSpaceframeSkylight(LMK, LK, spec, mats, fid = -1) {
     kind = 'barrel',
     cx = 0, cz = 0, yRoof = 0, ang = 0,
     len = 24, span = 9.5, rise = 2.8, curbH = 0.85,
-    nRibs = 7, radius = 12,
+    nRibs = 7, radius = 12, openEnds = false,
   } = spec;
   const matCurb  = mats.curb  || mats.wall;
   const matFrame = mats.frame || mats.metal;
@@ -1952,15 +1952,17 @@ export function buildSpaceframeSkylight(LMK, LK, spec, mats, fid = -1) {
       LMK.put(matFrame, tubeBetween(fr.P3(-hl, v0, y0 + 0.06), fr.P3(hl, v0, y0 + 0.06), 0.10, 5), fid);
     }
   }
-  // End gable glazing + vertical end mullions
-  for (const su of [-1, 1]) {
-    const uEnd = su * hl;
-    const baseMid = fr.P3(uEnd, 0, ySpring + 0.10);
-    for (let k = 0; k < profSegs; k++) {
-      const [v0, y0] = profileAt(k), [v1, y1] = profileAt(k + 1);
-      const p0 = fr.P3(uEnd, v0, y0), p1 = fr.P3(uEnd, v1, y1);
-      if (su > 0) gPts.push(baseMid, p0, p1);
-      else        gPts.push(baseMid, p1, p0);
+  // End gable glazing + vertical end mullions; outdoor sport canopies stay open for ventilation
+  if (!openEnds) {
+    for (const su of [-1, 1]) {
+      const uEnd = su * hl;
+      const baseMid = fr.P3(uEnd, 0, ySpring + 0.10);
+      for (let k = 0; k < profSegs; k++) {
+        const [v0, y0] = profileAt(k), [v1, y1] = profileAt(k + 1);
+        const p0 = fr.P3(uEnd, v0, y0), p1 = fr.P3(uEnd, v1, y1);
+        if (su > 0) gPts.push(baseMid, p0, p1);
+        else        gPts.push(baseMid, p1, p0);
+      }
     }
   }
   LMK.put(matGlass, tris(gPts), fid);

@@ -1,3 +1,4 @@
+import { pitchBox } from '../arch/pitch-frame.js';
 import * as THREE from 'three';
 import { initKolongTolAndGates } from './kolong-tol-gates.js';
 import { initJakselIconicVenues } from './jaksel-iconic-venues.js';
@@ -1960,141 +1961,14 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
          ========================================================================= */
       {
         const matUsaNavy  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x16326b, roughness: 0.40, metalness: 0.16 }), 'usaNavy', { scale: 0.42, wetK: 0.18 });
-        const matUsaTile  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xeae8e0, roughness: 0.54, metalness: 0.04 }), 'usaTile', { scale: 0.34, wetK: 0.22 });
-        const matUsaDarkG = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1c2732, roughness: 0.08, metalness: 0.12 }), 'usaDarkG', { floorH: 3.5, bayW: 2.2, envBoost: 1.50, nightLit: 0.88 });
-        const matUsaTaupe = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7b7167, roughness: 0.58, metalness: 0.08 }), 'usaTaupe', { scale: 0.38, wetK: 0.20 });
-        const matUsaBrnz  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b4238, roughness: 0.46, metalness: 0.24 }), 'usaBrnz', { scale: 0.42, wetK: 0.18 });
         const matUsaCanG  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1f6b56, roughness: 0.48, metalness: 0.16 }), 'usaCanG', { scale: 0.45, wetK: 0.20 });
-        /* Vektor lambang Trisula Universitas Trisakti (untuk semua papan nama Kampus A, TSM, & FK Kampus B!) */
-        const drawTrisula = (c, cx, cy, sc, col) => {
-          c.save(); c.translate(cx, cy); c.scale(sc, sc);
-          c.fillStyle = col; c.strokeStyle = col; c.lineWidth = 4.5; c.lineJoin = 'round';
-          /* Mata tombak tengah menjulang */
-          c.beginPath(); c.moveTo(0, -48); c.quadraticCurveTo(9, -18, 6, 16); c.lineTo(14, 24);
-          c.lineTo(0, 18); c.lineTo(-14, 24); c.lineTo(-6, 16); c.quadraticCurveTo(-9, -18, 0, -48); c.fill();
-          /* Sayap lengkung kiri & kanan */
-          for (const s of [-1, 1]) {
-            c.beginPath(); c.moveTo(s * 6, 12); c.bezierCurveTo(s * 36, 18, s * 46, -10, s * 22, -30);
-            c.quadraticCurveTo(s * 32, -8, s * 18, 4); c.quadraticCurveTo(s * 12, 8, s * 6, 6); c.closePath(); c.fill();
-          }
-          /* Alas trisula */
-          c.beginPath(); c.arc(0, 26, 26, Math.PI * 1.12, Math.PI * 1.88); c.stroke();
-          c.restore();
-        };
-
         /* 1) KAMPUS A UNIVERSITAS TRISAKTI (19 gedung, Gerbang Utama Kyai Tapa, New Gate S. Parman, Monumen 12 Mei,
               Masjid Asy-Syuhada, GEMA, & Lapangan Basket NW) dipindah tunggal ke grogol-trisakti-untar.js (nol duplikasi!). */
-
-        /* 2) TRISAKTI SCHOOL OF MANAGEMENT — TSM (w518483263, Jl. Kyai Tapa No. 20, 36 m — 1:1 foto Yayasan Trisakti!)
-              Fasad beton pracetak abu-terang + brise-soleil beton miring tiap lantai + sirip menara trapesium taupe-abu berlogo putih Trisakti! */
-        addDet('w518483263', ({ r, fid, baseRing, scaleR }) => {
-          const H = r.h; // 36 m
-          const fTSM = frame(-3737.5, -1767.0, -0.05); // -v menghadap Utara ke Jl. Kyai Tapa
-          LMK.put(matUsaTile,  ext([baseRing], 0, H), fid);
-          LMK.put(matUsaDarkG, ext([scaleR(baseRing, 1.010)], 4.0, H - 1.4), fid);
-          /* Brise-soleil beton miring proyeksi tebal di atas setiap lantai jendela gelap (ciri khas arsitektur TSM di foto!) */
-          for (let y = 4.0; y < H - 1.5; y += 3.6) {
-            LMK.put(matUsaTile, ext([scaleR(baseRing, 1.048)], y + 2.05, y + 2.65), fid);
-            LMK.put(matUsaTile, ext([scaleR(baseRing, 1.032)], y + 2.65, y + 3.25), fid);
-          }
-          /* Kolom vertikal beton pembagi antar bay jendela */
-          for (const e of edges(baseRing, 10)) {
-            const nBay = Math.max(3, Math.round(e.l / 8.5));
-            for (let k = 0; k <= nBay; k++) LMK.put(matUsaTile, box(e.fr, (k / nBay) * e.l, -0.45, 0, 1.35, H + 0.6, 1.1), fid);
-          }
-          LMK.put(matUsaTile, ext([scaleR(baseRing, 1.038)], H - 0.6, H + 1.4), fid);
-          /* Sirip Menara Trapesium Taupe-Abu Ikonik menjulang di muka Jl. Kyai Tapa (persis foto TSM!) */
-          LMK.put(matUsaTaupe, box(fTSM, -6.5, -37.2, 4.0, 12.0, H - 0.2, 2.2), fid);
-          LMK.put(matUsaTaupe, box(fTSM, -5.2, -37.2, H - 0.2, 14.6, 3.8, 2.2), fid);
-          const matTsmLogo = mkArchSign(512, 512, 'usaTsmLogo', (c, w, h) => {
-            c.fillStyle = '#7c7268'; c.fillRect(0, 0, w, h);
-            c.strokeStyle = 'rgba(255,255,255,0.12)'; c.lineWidth = 3;
-            for (let y = 0; y < h; y += 64) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
-            drawTrisula(c, w * 0.50, h * 0.30, 2.15, '#ffffff');
-            c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-            c.font = '800 58px Georgia, serif'; c.fillText('TRISAKTI', w * 0.50, h * 0.64);
-            c.font = '700 32px sans-serif';     c.fillText('School of Management', w * 0.50, h * 0.78);
-          });
-          putArchSign(matTsmLogo, 11.4, 11.4, fTSM, -6.5, -38.4, H - 2.6, Math.PI);
-          /* Kanopi drop-off kaca depan TSM */
-          LMK.put(matAndesite, box(fTSM, 4.0, -39.5, 4.6, 12.0, 0.55, 5.2), fid);
-          LMK.put(matUsaDarkG, box(fTSM, 4.0, -39.5, 5.15, 11.2, 0.16, 4.6), fid);
-        });
-
-        /* 3) KAMPUS B UNIVERSITAS TRISAKTI — FAKULTAS KEDOKTERAN & KEDOKTERAN GIGI (w518483265, Jl. Kyai Tapa No. 260, 28 m — 1:1 foto Cove!)
-              Gedung Ki Hajar Dewantara 8 lantai putih modernis + GERBANG MONUMENTAL TANGGA MARMER PUTIH, PIER WAFFLE, & DINDING LENGKUNG PERUNGGU BERLOGO EMAS! */
-        addDet('w518483265', ({ r, fid, baseRing, scaleR }) => {
-          const H = r.h; // 28 m
-          /* Badan utama Gedung Ki Hajar Dewantara (mengikuti 32 titik poligon asli) */
-          LMK.put(matUsaTile,  ext([baseRing], 0, H), fid);
-          LMK.put(matUsaDarkG, ext([scaleR(baseRing, 1.008)], 3.4, H - 1.0), fid);
-          for (let y = 3.5; y < H - 0.6; y += 3.5) LMK.put(matUsaTile, ext([scaleR(baseRing, 1.028)], y, y + 1.45), fid);
-          for (const e of edges(baseRing, 10)) {
-            const nP = Math.max(2, Math.round(e.l / 7.5));
-            for (let k = 0; k <= nP; k++) LMK.put(matUsaTile, box(e.fr, (k / nP) * e.l, -0.38, 0, 0.95, H + 0.5, 0.72), fid);
-          }
-          LMK.put(matUsaTile,  ext([scaleR(baseRing, 1.036)], H - 0.5, H + 1.3), fid);
-          LMK.put(matUsaBrnz,  ext([scaleR(baseRing, 1.042)], H + 1.3, H + 1.8), fid);
-          LMK.put(matAndesite, ext([scaleR(baseRing, 0.35)], H + 1.8, H + 4.5), fid);
-          /* GERBANG MONUMENTAL TANGGA MARMER PUTIH + PIER WAFFLE + DINDING LENGKUNG PERUNGGU EMAS (persis foto FK/FKG Kampus B!) */
-          const fFKG = frame(-3394.0, -1881.5, -0.06); // menghadap Utara (-v) ke Jl. Kyai Tapa (z = -1904, aman 22.5 m!)
-          /* 7 Anak Tangga Marmer Putih Lebar + Planter Box Bertingkat di Kiri & Kanan */
-          for (let st = 0; st < 7; st++) {
-            LMK.put(matWhiteClean, box(fFKG, 0, -2.5 - st * 0.58, 0.0, 14.5, 1.75 - st * 0.24, 0.64), fid);
-          }
-          for (const su of [-1, 1]) {
-            LMK.put(matWhiteClean, box(fFKG, su * 9.8, -3.8, 0.0, 4.8, 2.35, 5.2), fid);
-            LMK.put(w1Green,       box(fFKG, su * 9.8, -3.8, 2.35, 4.2, 0.85, 4.4), fid);
-            LMK.put(matWhiteClean, box(fFKG, su * 13.6, -4.6, 0.0, 3.2, 1.65, 4.0), fid);
-            LMK.put(w1Green,       box(fFKG, su * 13.6, -4.6, 1.65, 2.7, 0.75, 3.4), fid);
-          }
-          /* Pier Beton Putih Kisi Waffle-Grid Penopang Dinding Signboard Lengkung */
-          for (const pu of [-7.5, -2.5, 2.5, 7.5]) LMK.put(matWhiteClean, box(fFKG, pu, 0.2, 1.6, 1.15, 4.8, 1.25), fid);
-          for (let wy = 2.4; wy <= 5.4; wy += 1.0) LMK.put(matWhiteClean, box(fFKG, 0, 0.6, wy, 15.5, 0.22, 0.35), fid);
-          /* Dinding Signboard Lengkung Keramik Perunggu Gelap + Huruf Timbul Emas 3D (persis foto!) */
-          LMK.put(matUsaBrnz, box(fFKG, 0, -0.2, 6.2, 19.6, 3.6, 1.25), fid);
-          LMK.put(matWhiteClean, box(fFKG, 0, -0.2, 9.8, 19.8, 0.25, 1.35), fid);
-          const matFkgSign = mkArchSign(1280, 256, 'usaFkgGateSign', (c, w, h) => {
-            c.fillStyle = '#4e453b'; c.fillRect(0, 0, w, h);
-            c.strokeStyle = 'rgba(255,255,255,0.12)'; c.lineWidth = 2;
-            for (let x = 0; x < w; x += 64) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); }
-            for (let y = 0; y < h; y += 64) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
-            drawTrisula(c, w * 0.11, h * 0.52, 1.95, '#d9a432');
-            c.fillStyle = '#e0ad38'; c.textAlign = 'center'; c.textBaseline = 'middle';
-            c.font = '800 66px Georgia, serif'; c.fillText('UNIVERSITAS  TRISAKTI', w * 0.56, h * 0.28);
-            c.font = '800 44px Georgia, serif'; c.fillText('KAMPUS  B', w * 0.56, h * 0.56);
-            c.font = '700 38px sans-serif';     c.fillText('FAKULTAS KEDOKTERAN & KEDOKTERAN GIGI', w * 0.56, h * 0.80);
-          }, 'vec3(1.0, 0.88, 0.52)', 1.55);
-          putArchSign(matFkgSign, 19.2, 3.4, fFKG, 0, -0.88, 8.0, Math.PI);
-        });
 
         /* 4) PENGISI KORIDOR JL. KYAI TAPA — GROGOL (ANTI-KOSONG DI LINGKARAN ORANYE ALEX!):
               A) Upgrade gedung nyata OSM di Jl. Kyai Tapa (Aston Kartika Grogol 70m, Apartemen Gloria 52.5m, BNI 46, Bank Mandiri, PLN, Masjid Jami Tawakal)
               B) Deretan 13 Blok Ruko & Komersial Kampus Kyai Tapa (verifikasi 100% bebas jalan & bangunan OSM!)
               C) Penghijauan 160+ POHON FISIK BERANGIN MULTI-SPESIES (`ctx.state.TREEDATA`) + 180+ SEMAK di Kampus A Trisakti, UNTAR, & koridor Jl. Kyai Tapa! */
-        const logoMandiriKt = mkOfficialLogoMat(ctx, 'mandiri', { mode: 'fascia', bg: '#0c3b75', invertDarkToWhite: true, accent: '#f2be1a', wPx: 512, hPx: 140 });
-
-        /* Aston Kartika Grogol (w156926457) dikelola tunggal di grogol-trisakti-untar.js (nol duplikasi/overlap logo!).
-           Apartemen Gloria (w156926483) & BNI 46 KC Kyai Tapa (w156926456) dikelola tunggal di roxy-grogol.js! */
-        addDet('w518483324', ({ r, fid, ring, scaleR, cx, cz }) => {
-          const H = r.h || 12;
-          LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 1.022), 0.50)], 0, H - 1.6), fid);
-          LMK.put(w1SkyGlass,    ext([scaleR(ring, 1.022)], 2.2, H - 2.8), fid);
-          LMK.put(spbuBlu,       ext([scaleR(ring, 1.030)], H - 1.6, H + 0.2), fid);
-          LMK.put(spbuYel,       ext([scaleR(ring, 1.034)], H + 0.2, H + 0.65), fid);
-          LMK.put(matAndesite,   ext([scaleR(ring, 0.90)],  H + 0.1, H + 0.72), fid);
-          mountLogoFlushOnRing(ctx, scaleR(ring, 1.030), cx, cz, 0, -1, H - 0.7, 10.5, 2.4, logoMandiriKt, {
-            backing: { mat: spbuBlu, depth: 0.34, fid }, label: 'Bank Mandiri Kyai Tapa',
-          });
-        });
-        addDet('w156926464', ({ r, fid, ring, scaleR }) => {
-          const H = r.h || 16;
-          LMK.put(matUsaTile, ext([safeInset(scaleR(ring, 1.022), 0.50)], 0, H - 1.6), fid);
-          LMK.put(w1SkyGlass, ext([scaleR(ring, 1.022)], 3.2, H - 2.4), fid);
-          LMK.put(spbuBlu,    ext([scaleR(ring, 1.030)], H - 1.6, H + 0.6), fid);
-          LMK.put(matAndesite, ext([scaleR(ring, 0.90)], H + 0.1, H + 0.75), fid);
-        });
-
         /* B) 13 blok rukoSlots kasar dihapus dan digantikan Regional Asset Grammar Jl. Kyai Tapa
               (src/world/buildings/regional-grammars/kyai-tapa-grammar.js) lewat pipeline 6-layer resmi! */
 
@@ -2160,12 +2034,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
           x += stepX;
         }
       }
-      /* RSAB Harapan Kita (Slipi): w122159980 & w496038145 owned canonically by tanah-abang-slipi.js (zero duplicate shell!) */
-      for (const uid of ['w496038045']) addDet(uid, ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        for (let y = 3.8; y < H; y += 3.8) LMK.put(stoneLM, ext([scaleR(ring, 1.024)], y, y + 0.58), fid);
-        LMK.put(stoneLM, ext([scaleR(ring, 1.04)], H - 0.4, H + 1.1), fid);
-      });
+      /* RSAB Harapan Kita (Slipi): w122159980, w496038145 & w496038045 owned canonically by tanah-abang-slipi.js (zero duplicate shell!) */
       /* (ITC Roxy Mas w121716529, Roxy Square w494066797 -> roxy-grogol.js; Plaza Slipi Jaya w120911811, Wisma 77 w121240655, Wisma Slipi w121243102, Jkt Intl w1331293709, Twin Plaza w122160058, Dinas Teknis w492512037/57 -> tanah-abang-slipi.js) */
       /* =====================================================================
          5) UPGRADE ARSITEKTURAL KAWASAN TOMANG · JL. LETJEN S. PARMAN · TOMANG RAYA (FOTO 2!)
@@ -2446,13 +2315,12 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
       'w403720841',               // SUGBK main pitch (goals + markings built by the r9474954 bowl in senayan-gbk-dpr.js)
       'w403720906', 'w403720907', 'w403720908', 'w502605659', // GBK Football A/B/C & Rugby
       'w29026803', 'w679209748',  // GBK Lapangan Panahan & Stadion Baseball
+      'w1178759823', 'w1178759821', 'w1178759828', 'w1178759825', 'w1178759824', 'w1178759827', // Lapangan Banteng (banteng-wave1.js, banteng-precinct.js)
       'w1321788282', 'w1321788283', // Kemensetneg twin blue-and-green tennis courts (curated in monas-ring-outer-blocks.js)
     ]);
     let nP = 0;
-    for (const r of REC.a) { if (r.t !== 'pi' || SKIP_AUTO_PITCH_IDS.has(r.id)) continue; const ring = orient(r.r.map(pts2))[0], o = obbOf(ring), A = Math.abs(areaR(ring)); let ou = o.u, L = 0, W = 0;
-      { let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; ring.forEach(([x, z]) => { const du = (x - o.cx) * o.u[0] + (z - o.cz) * o.u[1], dv = (x - o.cx) * o.v[0] + (z - o.cz) * o.v[1]; u0 = Math.min(u0, du); u1 = Math.max(u1, du); v0 = Math.min(v0, dv); v1 = Math.max(v1, dv); });
-        L = u1 - u0; W = v1 - v0; if (L * W < 1e-4 || A / (L * W) < 0.75) continue; o.du = (u0 + u1) / 2; o.dv = (v0 + v1) / 2; }
-      const f = frame(...o.P(o.du, o.dv), W > L ? o.a + Math.PI / 2 : o.a), LL = Math.max(L, W), WW = Math.min(L, W), y = 0.14, id = -1;
+    for (const r of REC.a) { if (r.t !== 'pi' || SKIP_AUTO_PITCH_IDS.has(r.id)) continue; const ring = orient(r.r.map(pts2))[0], o = pitchBox(ring), A = Math.abs(areaR(ring)), LL = o.L, WW = o.W; if (LL * WW < 1e-4 || A / (LL * WW) < 0.75) continue;
+      const f = frame(o.x, o.z, o.a), y = 0.14, id = -1;
       const goal = (u, gw, gh, s) => { for (const sv of [-1, 1]) LMK.put(postM, box(f, u, sv * gw / 2, y, 0.12, gh, 0.12), id); LMK.put(postM, box(f, u, 0, y + gh - 0.06, 0.12, 0.12, gw + 0.12), id);
         const [x0, z0] = f.P(u, -gw / 2), [x1, z1] = f.P(u, gw / 2), [x2, z2] = f.P(u + s * gh * 0.8, gw / 2), [x3, z3] = f.P(u + s * gh * 0.8, -gw / 2);
         LATTICE.push(setMeta(tris([...quad([x0, y + gh, z0], [x1, y + gh, z1], [x2, y, z2], [x3, y, z3]), [x0, y + gh, z0], [x0, y, z0], [x3, y, z3], [x1, y + gh, z1], [x1, y, z1], [x2, y, z2]]), id)); };

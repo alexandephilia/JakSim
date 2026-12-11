@@ -35,7 +35,7 @@ export const MONAS_MERDEKA_CORRIDOR_CURATION = {
   /* ---- JL. MEDAN MERDEKA BARAT: KEMENKO POLKAM, KOMDIGI, KEMENHUB, PEREKONOMIAN, RRI, PMK & SKYLINE ---- */
   w492953272:  { n: 'Kementerian Koordinator Bidang Politik dan Keamanan RI · Pendopo Utama', h: 12.5, st: 3, t: 'government_office', own: true, note: 'Pendopo Utama Kemenko Polkam RI (Jl. Medan Merdeka Barat No. 15, Apr 2025 Street View): paviliun seremonial beratap joglo limasan arang gelap ikonik di atas selasar putih & monumen Garuda emas.' },
   w28932386:   { n: 'Kementerian Koordinator Bidang Politik dan Keamanan RI · Gedung Kantor', h: 24.5, st: 3, t: 'government_office', own: true, note: 'Gedung Kantor Kemenko Polkam RI (7 lantai): fasad putih modernis ber-pita horizontal rapi, jendela gelap tersembunyi, & atap dak parapet rongga.' },
-  w28932388:   { n: 'Kementerian Koordinator Bidang Politik dan Keamanan RI · Menara Belakang', h: 68.0, st: 3, t: 'government_office', own: true, note: 'Menara perkantoran tinggi kompleks Kemenko Polkam RI (18 lantai) ber-grid batu terang & kaca gelap tersembunyi.' },
+  w28932388:   { n: 'Kementerian PPPA RI · Menara Utama', h: 68.0, st: 3, t: 'government_office', own: true, note: 'Gedung Kementerian Pemberdayaan Perempuan dan Perlindungan Anak RI (Jl. Medan Merdeka Barat No. 15, Apr 2025 Street View): menara putih 18 lantai dengan atrium kaca biru lengkung & mahkota busur putih KEMEN PPPA.' },
   w497570494:  { n: 'Paviliun Protokol Kemenko Polkam RI', h: 10.5, st: 3, t: 'government_office', own: true, note: 'Paviliun protokol selatan Kompleks Kemenko Polkam RI beratap limasan arang.' },
   w28717125:   { n: 'Kementerian Komunikasi dan Digital RI (Kemenkomdigi · Gedung Utama)', h: 26.5, st: 3, t: 'government_office', own: true, note: 'Gedung Utama Kementerian Komunikasi dan Digital RI (Jl. Medan Merdeka Barat No. 9, Apr 2025 Street View): atap kanopi overstek putih melebar monumental ber-tulisan 3D KOMDIGI RI, 7 lantai pita putih-kaca biru langit, layar videotron biru raksasa, & kanopi membran lengkung.' },
   w497570504:  { n: 'Kementerian Komunikasi dan Digital RI · Gedung Belakang', h: 25.0, st: 3, t: 'government_office', own: true, note: 'Gedung belakang Kompleks Kementerian Komunikasi dan Digital RI ber-pita jendela biru & dak MEP.' },
@@ -390,21 +390,80 @@ export function initMonasMerdekaCorridors(ctx) {
     LMK.put(matCivicSlate, polyLimasan(ring, H, 5.4, 0.85, 7.5, 6), fid);
     const inJ = (insetRing && insetRing(ring, 4.5)) || scaleR(ring, 0.65);
     LMK.put(matCivicIron,  polyLimasan(inJ, H + 4.4, 3.2, 0.25, 4.5, 4), fid);
-    /* Embedded ceremonial forecourt + white-pier white wrought-iron fence + dark granite Garuda monolith facing Merdeka Barat (+X) */
+    /* Embedded ceremonial forecourt + 1:1 Apr 2025 Street View Kemenko Polkam RI Frontage (sv_sapta_pesona_clean.png & sv_kemenko_polkam_front.png!):
+       - Stepped Javanese pyramid-cap white concrete piers + black granite Garuda emblem walls + white sliding Garuda gates
+       - Charcoal hip-roof Guardhouse (Pos Jaga) south of gate + GIANT freestanding illuminated LED Videotron billboard!
+       - Red-terracotta Jakarta sidewalk + black-white bollards + white concrete flower pots + tricolor bins + 6 Karangan Bunga boards! */
     const eEast = pickFacingEdge(ring, cx, cz, 1, 0, 8);
     if (eEast) {
       const fE = frame(eEast.mx + eEast.ox * 24.0, eEast.mz + eEast.oz * 24.0, 0);
       LMK.put(matAsphDark, box(fE, -8.0, 0, -0.18, 34.0, 0.34, 48.0), fid);
-      const monX = -546.8, monZ = cz;
-      LMK.put(matCivicIron, box(frame(monX, monZ, 0), 0, 0, -0.18, 1.15, 2.75, 11.4), fid);
-      LMK.put(goldM,        box(frame(monX + 0.62, monZ, 0), 0, 0, 2.45, 0.16, 0.16, 11.6), fid);
-      ORN.garuda(frame(monX + 0.68, monZ, 0), 0, 0, 3.35, 1.15, fid);
-      put3DText(LMK, goldM, 'KEMENKO POLKAM RI', monX + 0.66, 1.35, monZ, 1, 0, 0.62, 0.14, fid, 0.12, 0.08);
-      for (let fz = cz - 26; fz <= cz + 26; fz += 6.2) {
-        if (Math.abs(fz - cz) < 8.0) continue;
-        LMK.put(matCivicWhite, box(frame(-546.2, fz, 0), 0, 0, -0.18, 0.72, 2.65, 0.72), fid);
-        LMK.put(matCivicWhite, box(frame(-546.2, fz + 3.1, 0), 0, 0, 0.52, 0.09, 1.65, 5.4), fid);
+      const monX = -551.2, monZ = cz;
+      /* Iconic Kemenko Polkam RI black-granite lower wall plaques w/ gold Garuda shields flanking the wide white sliding gate */
+      for (const sd of [-1, 1]) {
+        const pz = monZ + sd * 9.5;
+        LMK.put(matCivicIron,  box(frame(monX, pz, 0), 0, 0, -0.18, 0.85, 2.25, 7.6), fid);
+        LMK.put(matCivicWhite, box(frame(monX, pz - sd * 4.0, 0), 0, 0, -0.18, 1.05, 2.75, 1.05), fid);
+        /* Stepped Javanese pyramid cap on white concrete piers (sv_sapta_pesona_clean.png!) */
+        LMK.put(matCivicWhite, box(frame(monX, pz - sd * 4.0, 0), 0, 0, 2.58, 1.24, 0.38, 1.24), fid);
+        LMK.put(matCivicWhite, box(frame(monX, pz - sd * 4.0, 0), 0, 0, 2.96, 0.88, 0.34, 0.88), fid);
+        LMK.put(matCivicWhite, box(frame(monX, pz - sd * 4.0, 0), 0, 0, 3.30, 0.48, 0.28, 0.48), fid);
+        LMK.put(goldM,         cyl(monX + 0.46, pz, 1.15, 0.14, 0.72, 0.72, 12), fid);
+        ORN.garuda(frame(monX + 0.56, pz, 0), 0, 0, 1.18, 0.62, fid);
       }
+      /* Crisp white ornamental sliding entrance gate w/ dual black-and-gold circular Garuda medallions (sv_sapta_pesona_clean.png!) */
+      LMK.put(matCivicWhite, box(frame(monX, monZ, 0), 0, 0, 0.20, 0.12, 2.15, 10.6), fid);
+      for (const gz of [monZ - 2.6, monZ + 2.6]) {
+        LMK.put(matCivicIron, box(frame(monX + 0.08, gz, 0), 0, 0, 0.85, 0.10, 0.92, 0.92), fid);
+        LMK.put(goldM,        box(frame(monX + 0.14, gz, 0), 0, 0, 0.96, 0.06, 0.68, 0.68), fid);
+      }
+      /* White stepped-cap piers & curved-top white steel fence continuing north & south */
+      for (let fz = cz - 28; fz <= cz + 28; fz += 6.0) {
+        if (Math.abs(fz - cz) < 14.2) continue;
+        LMK.put(matCivicWhite, box(frame(monX, fz, 0), 0, 0, -0.18, 0.82, 2.55, 0.82), fid);
+        LMK.put(matCivicWhite, box(frame(monX, fz, 0), 0, 0,  2.38, 1.02, 0.34, 1.02), fid);
+        LMK.put(matCivicWhite, box(frame(monX, fz, 0), 0, 0,  2.72, 0.64, 0.28, 0.64), fid);
+        LMK.put(matCivicWhite, box(frame(monX, fz + 3.0, 0), 0, 0, 0.65, 0.09, 1.65, 5.2), fid);
+      }
+      /* Charcoal-tiled hip-roof Guardhouse (Pos Jaga) south of Kemenko Polkam main gate (sv_sapta_pesona_clean.png!) */
+      const fPos = frame(-556.5, monZ + 11.5, 0);
+      LMK.put(matCivicWhite, box(fPos, 0, 0, -0.15, 6.2, 3.35, 7.6), fid);
+      LMK.put(matDarkGlass,  box(fPos, 3.12, 0, 1.25, 0.14, 1.35, 4.6), fid);
+      LMK.put(matCivicSlate, ctx.LK.hip(fPos, -3.6, 3.6, -4.3, 4.3, 3.20, 5.15), fid);
+      /* GIANT freestanding illuminated LED Videotron billboard inside Kemenko Polkam courtyard (sv_sapta_pesona_clean.png!) */
+      const fVidP = frame(-557.2, monZ - 8.8, 0);
+      LMK.put(matCivicWhite, box(fVidP, 0, 0, -0.15, 1.25, 4.4, 2.2), fid);
+      LMK.put(matCivicAlu,   box(fVidP, 0, 0,  4.2,  0.95, 4.2, 7.6), fid);
+      LMK.put(lbGlow,        box(fVidP, 0.52, 0, 4.4, 0.10, 3.7, 7.0), fid);
+      /* Red-terracotta Jakarta sidewalk + black-white bollards + white concrete flower pots + tricolor bins + 6 Karangan Bunga boards! */
+      LMK.put(matCivicBrick, box(frame(-547.8, cz, 0), 0, 0, -0.15, 4.6, 0.28, 60.0), fid);
+      for (const bz of [cz - 6.8, cz - 5.4, cz + 5.4, cz + 6.8]) {
+        LMK.put(matCivicIron,  cyl(-546.8, bz, -0.06, 0.92, 0.09, 0.09, 8), fid);
+        LMK.put(matCivicWhite, cyl(-546.8, bz,  0.62, 0.14, 0.095, 0.095, 8), fid);
+      }
+      for (const pz of [cz - 24, cz - 18, cz + 18, cz + 24]) {
+        LMK.put(matCivicWhite, cyl(-546.5, pz, -0.08, 0.78, 0.42, 0.54, 10), fid);
+        LMK.put(matCivicGrass, new THREE.SphereGeometry(0.60, 8, 6).scale(1.1, 0.85, 1.1).translate(-546.5, 1.04, pz), fid);
+      }
+      /* Tricolor Jakarta recycling bins (sv_kemenko_polkam_front.png!) */
+      for (const [bo, bm] of [[-0.55, matCivicRed], [0, goldM], [0.55, matCivicGrass]]) {
+        LMK.put(bm, box(frame(-547.2, cz - 14.8 + bo, 0), 0, 0, 0.14, 0.42, 0.84, 0.42), -1);
+      }
+      /* 7 Colorful Karangan Bunga boards lined up along BOTH sides of Kemenko Polkam fence facing Jl. Medan Merdeka Barat! */
+      const kbM = [matCivicNavy, matCivicRed, matCivicGrass, matCarBlue];
+      const kbZs = [cz - 25.5, cz - 22.0, cz - 18.5, cz - 15.0, cz + 15.0, cz + 18.5, cz + 22.0];
+      for (let ki = 0; ki < kbZs.length; ki++) {
+        const kz = kbZs[ki];
+        const fkb = frame(-550.2, kz, Math.PI * 0.5);
+        for (const du of [-0.68, 0.68]) LMK.put(matCivicIron, box(fkb, du, -0.15, -0.10, 0.07, 1.85, 0.07), fid);
+        LMK.put(kbM[ki % kbM.length], box(fkb, 0, -0.04, 0.68, 1.98, 1.24, 0.10), fid);
+        LMK.put(goldM,                box(fkb, 0, -0.02, 1.88, 2.06, 0.14, 0.14), fid);
+        LMK.put(matCivicWhite,        box(fkb, 0,  0.03, 1.48, 1.42, 0.14, 0.04), fid);
+        LMK.put(matCivicWhite,        box(fkb, 0,  0.03, 1.18, 1.18, 0.11, 0.04), fid);
+        LMK.put((ki % 2 === 0) ? matCivicRed : goldM, box(fkb, -0.82, 0.04, 1.84, 0.42, 0.34, 0.16), fid);
+        LMK.put((ki % 2 === 0) ? goldM : matCivicRed, box(fkb,  0.82, 0.04, 1.84, 0.42, 0.34, 0.16), fid);
+      }
+      put3DText(LMK, goldM, 'KEMENKO POLKAM RI', monX + 0.62, 1.55, monZ - 9.5, 1, 0, 0.48, 0.12, fid, 0.10, 0.06);
     }
   });
 
@@ -434,8 +493,41 @@ export function initMonasMerdekaCorridors(ctx) {
       }
     });
   };
-  buildModernMinistry('w28932386', 24.5, matDarkGlass, matCivicWhite, { ribbonOnly: true, spanH: 1.65 });
-  buildModernMinistry('w28932388', 68.0, matDarkGlass, matCivicWhite, { bay: 4.8 });
+  buildModernMinistry('w28932386', 24.5, matDarkGlass, matCivicWhite, { ribbonOnly: true, spanH: 1.65, label3d: 'KEMENKO POLKAM', labelH: 1.05 });
+  /* Gedung Kementerian PPPA RI (w28932388 — 1:1 sv_sapta_pesona_clean.png!):
+     Bright white flanking punched-window wings framing a recessed central arched blue-silver glass curtain-wall bay
+     crowned by a bold curved white parabolic arch & blue KEMEN PPPA 3D signage! */
+  addDet('w28932388', ({ fid, ring, o, cx, cz, scaleR }) => {
+    const H = 68.0;
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.005)], -0.18, 2.8), fid);
+    LMK.put(matBlueGlass,  ext([scaleR(ring, 0.980)], 2.8, H - 1.6), fid);
+    for (let y = 2.8; y < H - 1.6; y += 3.6) {
+      LMK.put(matCivicWhite, ext([scaleR(ring, 1.002)], y, y + 1.45), fid);
+    }
+    for (const e of edges(ring, 8)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+      for (let s = 2.4; s < e.l - 1.4; s += 4.2) {
+        LMK.put(matCivicWhite, box(e.fr, s, -0.24 * outS, 2.8, 0.65, H - 4.2, 0.48), fid);
+      }
+    }
+    finishFifthFacade(ring, o, H, matCivicWhite, fid, { parH: 1.35, capMat: matCivicSlate, mepH: 3.0 });
+    /* Iconic central curved-arch blue-glass curtain wall + sweeping parabolic white arch crown facing Merdeka Barat (+X) */
+    const eEast = pickFacingEdge(ring, cx, cz, 1, 0, 12);
+    if (eEast) {
+      const fA = frame(eEast.mx + eEast.ox * 0.55, eEast.mz + eEast.oz * 0.55, Math.atan2(-eEast.ox, eEast.oz));
+      const bayW = Math.min(eEast.l * 0.56, 22.0);
+      LMK.put(matBlueGlass,  box(fA, 0, 0, 16.0, bayW, H - 17.5, 0.72), fid);
+      for (let y = 19.5; y < H - 2.0; y += 3.6) LMK.put(matCivicAlu, box(fA, 0, 0.36, y, bayW + 0.2, 0.16, 0.16), fid);
+      for (const sd of [-1, 1]) LMK.put(matCivicWhite, box(fA, sd * (bayW * 0.5 + 1.1), 0.12, 16.0, 2.4, H - 13.0, 1.05), fid);
+      /* Sweeping white stepped parabolic crown arch framing 'KEMEN PPPA' (sv_sapta_pesona_clean.png!) */
+      for (let k = -4; k <= 4; k++) {
+        const uK = k * (bayW * 0.115), archY = H + 2.8 - (k * k) * 0.16;
+        LMK.put(matCivicWhite, box(fA, uK, 0.14, H - 1.6, bayW * 0.14, archY - (H - 1.6), 1.08), fid);
+      }
+      put3DText(LMK, matCivicNavy, 'KEMEN PPPA', eEast.mx + eEast.ox * 1.18, H + 0.45, eEast.mz + eEast.oz * 1.18, eEast.ox, eEast.oz, 1.15, 0.22, fid, 0.14, 0.10);
+    }
+  });
   buildIndiesCivic('w497570494',   10.5, matCivicWhite, matCivicSlate);
 
   /* 2B) KEMENTERIAN KOMUNIKASI DAN DIGITAL RI — KOMDIGI (w28717125, Jl. Medan Merdeka Barat No. 9)
@@ -1540,7 +1632,7 @@ export function initMonasMerdekaCorridors(ctx) {
         }
       }
     }
-    for (const [px, pz] of [[-132, -294], [-125, -294], [-118, -294], [14, -300], [21, -300], [142, -306]]) {
+    for (const [px, pz] of [[-132, -294], [-125, -294], [-118, -294], [14, -300], [21, -300]]) {
       putParkedCar(px, pz, Math.PI * 0.5, (Math.abs(px) % 2 === 0) ? matCarBlack : matCarSilver, 0.16, false);
     }
   }
@@ -1849,6 +1941,96 @@ export function initMonasMerdekaCorridors(ctx) {
       LMK.put(matCivicWhite, box(fb, -0.6, 8.6, 0.92, 5.2, 0.10, 0.10), -1);
       LMK.put(matCivicRed,   box(fb, -1.8, 8.6, 0.92, 0.65, 0.11, 0.11), -1);
       LMK.put(matCivicRed,   box(fb,  0.4, 8.6, 0.92, 0.65, 0.11, 0.11), -1);
+    }
+
+    /* 6) JL. MEDAN MERDEKA BARAT SOUTH CORRIDOR & 3 POCKET LAWNS COMPACT VEGETATION (z = -760..-405)
+          Strictly compact, slim-trunk, ZERO-buttress-root species ONLY (`ketapang_tier`, `glodokan`, `palem`, `tabebuya`, `tabebuya_yel`)
+          + multi-layer flowering tropical ornamental shrubs (`__EXTRA_SHRUBS`) — ZERO wide-root `beringin`/`trembesi`! */
+    {
+      const compactSp = ['ketapang_tier', 'tabebuya', 'glodokan', 'palem', 'tabebuya_yel', 'ketapang_tier'];
+      const pushCompactTree = (tx, tz, sp, sc = 0.94) => {
+        if (!ctx.state?.EXTRA_TREES) return;
+        if (ctx.roadNear?.(tx, tz, -1, 1.45) || ctx.inBld?.(tx, tz, 1.55)) return;
+        ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0, 2]);
+      };
+      const pushOrnShrub = (sx, sz, yaw, sxS, syS, szS, r, g, b) => {
+        if (ctx.roadNear?.(sx, sz, -1, 0.9) || ctx.inBld?.(sx, sz, 0.9)) return;
+        pushShrub(sx, 0.18, sz, yaw, sxS, syS, szS, r, g, b);
+      };
+      const xMedBarat = z => -523.5 - (z + 440.0) * 0.027;
+      const xWestSide = z => -548.5 - (z + 450.0) * 0.024;
+      const xEastSide = z => -493.5 - (z + 440.0) * 0.027;
+
+      /* 6A) ENTIRE Jl. Medan Merdeka Barat Central Green Median & East/West Boulevard Verges (z = -1315..-422, skipping JPO -475..-445 & Halte Monas -822..-758!) */
+      let mIdx = 0;
+      for (let tz = -1315; tz <= -424; tz += 11.5) {
+        if ((tz >= -475 && tz <= -445) || (tz >= -822 && tz <= -758)) continue; // keep JPO BI & Halte Monas clear!
+        const xm = xMedBarat(tz);
+        /* Twin staggered slim-trunk avenues along the wide central green median */
+        pushCompactTree(xm - 4.6, tz,       compactSp[mIdx % compactSp.length],       0.92);
+        pushCompactTree(xm + 4.6, tz + 5.5, compactSp[(mIdx + 2) % compactSp.length], 0.90);
+        if (mIdx % 2 === 0) pushCompactTree(xm, tz + 2.8, 'palem', 0.96);
+        /* Lush flowering ornamental shrub beds lining the median curbs */
+        const isFlow = (mIdx % 3 === 0);
+        pushOrnShrub(xm - 6.8, tz + 2.0, 0.03, 1.65, 0.68, 2.4, isFlow ? 0.68 : 0.22, isFlow ? 0.42 : 0.52, isFlow ? 0.46 : 0.18);
+        pushOrnShrub(xm + 6.8, tz + 5.0, 0.03, 1.65, 0.68, 2.4, (mIdx % 3 === 1) ? 0.78 : 0.24, (mIdx % 3 === 1) ? 0.66 : 0.50, 0.18);
+        pushOrnShrub(xm,       tz + 6.5, 0.03, 2.10, 0.58, 1.8, 0.20, 0.48, 0.18);
+        /* Slim vertical glodokan/palem/tabebuya accents along West & East boulevard verges */
+        pushCompactTree(xWestSide(tz) - 2.4, tz + 3.0, compactSp[(mIdx + 1) % compactSp.length], 0.88);
+        pushCompactTree(xEastSide(tz) + 2.6, tz + 1.5, compactSp[(mIdx + 3) % compactSp.length], 0.92);
+        pushOrnShrub(xWestSide(tz) - 1.6, tz + 6.0, 0.03, 1.35, 0.60, 2.0, 0.24, 0.52, 0.20);
+        mIdx++;
+      }
+
+      /* 6A-bis) Monas West Lawn Bare Green Pocket (x = -484..-418, z = -1025..-885 — fills empty lawn opposite Komdigi/Kemenhub!) */
+      let mwIdx = 0;
+      for (let mxP = -480; mxP <= -424; mxP += 14.0) {
+        for (let mzP = -1018; mzP <= -892; mzP += 15.0) {
+          if (mxP > -425 && mzP > -945 && mzP < -888) continue; // keep Air Mancur Pesona Monas apron clear!
+          const jx = ((mwIdx * 7) % 5) - 2, jz = ((mwIdx * 11) % 5) - 2;
+          pushCompactTree(mxP + jx, mzP + jz, compactSp[mwIdx % compactSp.length], 0.96);
+          if (mwIdx % 2 === 0) pushOrnShrub(mxP + jx + 3.0, mzP + jz + 2.5, mwIdx * 0.5, 1.85, 0.72, 1.65, 0.22, 0.52, 0.18);
+          mwIdx++;
+        }
+      }
+
+      /* 6B) Pink Circle #1: Kemhan RI South Green Lawn Pocket (x = -602..-552, z = -676..-624, between Helipad & Gedung S.Parman!) */
+      const kemhanPocketTrees = [
+        [-596, -668, 'ketapang_tier', 0.96], [-582, -668, 'tabebuya', 0.92],      [-568, -668, 'glodokan', 0.94],      [-556, -666, 'palem', 0.96],
+        [-598, -654, 'glodokan', 0.94],      [-584, -654, 'ketapang_tier', 0.98], [-570, -654, 'tabebuya_yel', 0.92],  [-556, -652, 'ketapang_tier', 0.94],
+        [-596, -640, 'tabebuya_yel', 0.92],  [-582, -640, 'palem', 0.98],         [-568, -640, 'ketapang_tier', 0.96], [-556, -638, 'tabebuya', 0.90],
+        [-594, -628, 'ketapang_tier', 0.94], [-580, -628, 'glodokan', 0.94],      [-566, -628, 'palem', 0.95],         [-556, -628, 'glodokan', 0.92],
+      ];
+      for (let i = 0; i < kemhanPocketTrees.length; i++) {
+        const [tx, tz, sp, sc] = kemhanPocketTrees[i];
+        pushCompactTree(tx, tz, sp, sc);
+        pushOrnShrub(tx + 3.2, tz + 2.4, i * 0.6, 1.85, 0.76, 1.65, (i % 3 === 0) ? 0.66 : 0.22, (i % 3 === 0) ? 0.36 : 0.50, (i % 3 === 0) ? 0.42 : 0.18);
+      }
+
+      /* 6C) Pink Oval #2: Bare Sidewalk & Verge at Sapta Pesona Parking Entrance / Kemenko Polkam South (x = -562..-545, z = -552..-492) */
+      for (let tz = -550; tz <= -494; tz += 9.0) {
+        const sp = ((Math.abs(Math.round(tz)) % 3) === 0) ? 'glodokan' : ((Math.abs(Math.round(tz)) % 3) === 1) ? 'palem' : 'ketapang_tier';
+        pushCompactTree(-551.5, tz, sp, 0.88);
+        pushCompactTree(-560.0, tz + 4.5, 'tabebuya_yel', 0.86);
+        pushOrnShrub(-548.5, tz + 3.0, 0.03, 1.45, 0.64, 2.2, 0.26, 0.54, 0.20);
+        pushOrnShrub(-556.0, tz + 1.5, 0.03, 1.55, 0.62, 1.8, 0.64, 0.38, 0.22);
+      }
+
+      /* 6D) Pink Circle #3: Bare Green Corner Island beside Masjid Rihlatul Jannah & Patung Kuda Turn Loop (x = -604..-544, z = -456..-384) */
+      const patungKudaPocketTrees = [
+        [-576, -450, 'palem', 0.96],         [-564, -448, 'tabebuya', 0.92],      [-552, -448, 'ketapang_tier', 0.94],
+        [-576, -438, 'ketapang_tier', 0.94], [-564, -436, 'glodokan', 0.94],      [-552, -436, 'palem', 0.96],
+        [-576, -424, 'tabebuya_yel', 0.92],  [-564, -424, 'ketapang_tier', 0.96], [-552, -424, 'tabebuya', 0.90],
+        [-574, -412, 'glodokan', 0.92],      [-560, -412, 'palem', 0.96],         [-548, -412, 'ketapang_tier', 0.92],
+        /* Turn-loop green triangle right south-east of Masjid Rihlatul Jannah (z = -416..-386, x = -604..-566) */
+        [-598, -412, 'ketapang_tier', 0.92], [-588, -408, 'tabebuya', 0.90],      [-578, -404, 'palem', 0.94],
+        [-596, -398, 'glodokan', 0.92],      [-584, -394, 'tabebuya_yel', 0.90],  [-570, -392, 'ketapang_tier', 0.92],
+      ];
+      for (let i = 0; i < patungKudaPocketTrees.length; i++) {
+        const [tx, tz, sp, sc] = patungKudaPocketTrees[i];
+        pushCompactTree(tx, tz, sp, sc);
+        pushOrnShrub(tx + 2.8, tz + 2.2, i * 0.7, 1.75, 0.72, 1.55, (i % 2 === 0) ? 0.74 : 0.24, (i % 2 === 0) ? 0.62 : 0.52, (i % 2 === 0) ? 0.20 : 0.18);
+      }
     }
   }
 }

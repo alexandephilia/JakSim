@@ -119,13 +119,6 @@ const KT_VERIFIED_BUILDINGS = {
  * Format: { id, cx, cz, w, d, ang, h, st, t, c, rf, n, subzone, ktKit, brandHint }
  */
 const KT_SATELLITE_INFILL = [
-  // VERIFIED Plaza Toyota Kyai Tapa No. 263 (Sales, Service, Parts) tucked cleanly between BNI 46 (-3492.5) and HKBP Petojo (-3477.5)!
-  {
-    id: 'syn_kt_plaza_toyota', cx: -3485.0, cz: -1847.0, w: 10.6, d: 28.0, ang: -0.068,
-    h: 9.2, st: 0, t: 'commercial', c: '#d8dce0', rf: 0,
-    n: 'Plaza Toyota Kyai Tapa · Sales Service Parts', subzone: 'KT-3',
-    ktKit: 'automotive_showroom', brandHint: 'plaza_toyota',
-  },
 
   // KT-3 North Dr. Susilo continuous student ruko infill (exact satellite gaps between OSM polygons, safely Z >= -1982!)
   {
@@ -203,25 +196,6 @@ const KT_SATELLITE_INFILL = [
     ktKit: 'kyai_tapa_90s_ruko', brandHint: 'gadai',
   },
 
-  // KT-3 South Arterial Commercial Ruko Row between PLN (-3693) and Apartemen Gloria (-3590)
-  {
-    id: 'syn_kt_south_mid_1', cx: -3674.0, cz: -1854.0, w: 18.0, d: 14.5, ang: -0.068,
-    h: 13.8, st: 7, t: 'commercial', c: '#ded5c5', rf: 0,
-    n: 'Ruko Arteri Kyai Tapa · Bank & Kopi', subzone: 'KT-3',
-    ktKit: 'kyai_tapa_90s_ruko', brandHint: 'bca',
-  },
-  {
-    id: 'syn_kt_south_mid_2', cx: -3651.0, cz: -1856.0, w: 18.5, d: 14.5, ang: -0.068,
-    h: 14.2, st: 7, t: 'commercial', c: '#d5d9dc', rf: 0,
-    n: 'Ruko Arteri Kyai Tapa · Minimarket & Print', subzone: 'KT-3',
-    ktKit: 'kyai_tapa_90s_ruko', brandHint: 'indomaret',
-  },
-  {
-    id: 'syn_kt_south_mid_3', cx: -3624.0, cz: -1858.0, w: 19.0, d: 14.5, ang: -0.068,
-    h: 13.6, st: 7, t: 'commercial', c: '#e0d3be', rf: 0,
-    n: 'Ruko Arteri Kyai Tapa · Kuliner & Apotek', subzone: 'KT-3',
-    ktKit: 'kyai_tapa_90s_ruko', brandHint: 'apotek_k24',
-  },
 ];
 
 /**

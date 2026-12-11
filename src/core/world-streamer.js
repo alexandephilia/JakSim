@@ -37,7 +37,7 @@ export const SPATIAL_REGIONS = Object.freeze([
     bundle: 'west',
     bbox: Object.freeze([-3500, -1940, -300, -420]),
     cx: -1900, cz: -1180, r: 1750,
-    tasks: Object.freeze(['tomangCideng', 'tomangBridgeCorridor', 'tomangMidCorridor', 'tomangRayaCorridor']),
+    tasks: Object.freeze(['tomangCideng', 'tomangBridgeCorridor', 'tomangMidCorridor', 'tomangRayaCorridor', 'petojoSchoolCluster']),
   }),
   Object.freeze({
     id: 'west_slipi_tanahabang',
@@ -58,7 +58,7 @@ export const SPATIAL_REGIONS = Object.freeze([
     bundle: 'west',
     bbox: Object.freeze([-4420, -1940, -1540, -1080]),
     cx: -2980, cz: -1510, r: 1520,
-    tasks: Object.freeze(['grogolTrisaktiUntar', 'roxyGrogol']),
+    tasks: Object.freeze(['grogolTrisaktiUntar', 'roxyGrogol', 'grogolCampus', 'kyaiTapaCivic']),
   }),
   // South Cluster (stage1-south.js)
   Object.freeze({
@@ -73,7 +73,14 @@ export const SPATIAL_REGIONS = Object.freeze([
     bundle: 'south',
     bbox: Object.freeze([-2660, 2560, 980, 6820]),
     cx: -1650, cz: 4850, r: 2350,
-    tasks: Object.freeze(['semanggiQuadrant', 'scbdSemanggi', 'scbdOuterDistrict', 'sudirmanKuninganGatsu']),
+    tasks: Object.freeze(['semanggiQuadrant', 'scbdSemanggi', 'scbdOuterDistrict', 'scbdGarden', 'sudirmanKuninganGatsu', 'satrioMalls']),
+  }),
+  Object.freeze({
+    id: 'south_rasuna_epicentrum',
+    bundle: 'south',
+    bbox: Object.freeze([480, 3480, 1190, 4720]),
+    cx: 835, cz: 4100, r: 720,
+    tasks: Object.freeze(['rasunaBuildings', 'rasunaEpicentrum']),
   }),
   Object.freeze({
     id: 'south_senayan_gbk',

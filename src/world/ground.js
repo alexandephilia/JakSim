@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createGroundLattice } from './ground-lattice.js';
 import { CEL_GROUND_PARK_GLSL, CEL_GROUND_SURFACE_GLSL, CEL_WATER_GLSL } from '../shaders/cel-shaders.js';
-import { createTerrainEngine } from './terrain-engine.js';
+import { createTerrainEngine, RELIEF_FADE_M } from './terrain-engine.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-manager.js';
 
 export async function initGround(ctx) {
@@ -98,8 +99,8 @@ if (preTerrainDem?.data && preTerrainDem.w > 0 && preTerrainDem.h > 0 && ctx.U?.
 const terrain = (() => {
   const B_CELL = 32, bGrid = new Map();
   const addBBox = (x0, z0, x1, z1) => {
-    const gx0 = Math.floor(x0 / B_CELL), gx1 = Math.floor(x1 / B_CELL);
-    const gz0 = Math.floor(z0 / B_CELL), gz1 = Math.floor(z1 / B_CELL);
+    const F = RELIEF_FADE_M, gx0 = Math.floor((x0 - F) / B_CELL), gx1 = Math.floor((x1 + F) / B_CELL);
+    const gz0 = Math.floor((z0 - F) / B_CELL), gz1 = Math.floor((z1 + F) / B_CELL);
     const box = [x0, z0, x1, z1];
     for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
       const k = gx + ',' + gz; let arr = bGrid.get(k); if (!arr) { arr = []; bGrid.set(k, arr); } arr.push(box);
@@ -251,17 +252,14 @@ const GROUND_FRAG = {
         wPlaza = smoothstep(0.62, 0.88, prest);
         wAlley = 1.0 - smoothstep(0.12, 0.38, prest);
 
-        /* Shared 1-octave macro + nP35 meso masks + per-parcel jittered Voronoi cell ID (kills ALL world-grid repetition!) */
+        /* Shared 1-octave macro + nP35 meso masks + continuous lot tone (no cell hash: cells painted hard square patches) */
         float nZoneA = vnoise(P * 0.068 + 4.3);
         float nZoneB = vnoise(P * 0.082 + 17.8);
         float nBroad = vnoise(P * 0.019 + 2.7);
         float nMed   = nZoneA * 0.38 + nP35 * 0.62;
-        vec2 lotCell = floor(P / 24.0 + (vec2(nZoneA, nZoneB) - 0.5) * 0.38);
-        float lotIdA = hash12(lotCell * 1.37 + 3.1);
-        float lotIdB = hash12(lotCell * 2.91 + 9.7);
-        float lotAng = lotIdA * 1.570796;
-        float cLa = cos(lotAng), sLa = sin(lotAng);
-        vec2 Pr = mat2(cLa, -sLa, sLa, cLa) * P;
+        float lotIdA = smoothstep(0.18, 0.82, nBroad * 0.55 + nZoneB * 0.45);
+        float lotIdB = smoothstep(0.18, 0.82, vnoise(P * 0.027 + 31.4) * 0.70 + nZoneA * 0.30);
+        vec2 Pr = mat2(0.9, -0.4359, 0.4359, 0.9) * P;
 
         /* Bobot 5 zona material fisik realistis Jakarta (seimbang, kontras tinggi, nol dominasi coklat/krem tunggal!):
            1) wGrass: taman/RTH OSM, bantaran sungai, halaman rumah/villa (typ=2 surf<0.38), jalur hijau tepi jalan non-CBD, & kantong hijau teduh.
@@ -289,7 +287,7 @@ const GROUND_FRAG = {
 
         float rawAsph = smoothstep(0.48, 0.74, surf) * (1.0 - parkSpill * 0.96) * (1.0 - wGrass * 0.72) * 0.96;
         float roadApron = (1.0 - smoothstep(0.0, 2.4, dRoad)) * (1.0 - parkSpill * 0.92) * 0.86;
-        float lotAsph = smoothstep(0.52, 0.76, lotIdB) * smoothstep(1.5, 4.8, dist) * (1.0 - parkSpill) * (1.0 - wGrass * 0.82) * 0.84;
+        float lotAsph = smoothstep(0.50, 0.92, lotIdB) * smoothstep(1.5, 6.5, dist) * (1.0 - parkSpill) * (1.0 - wGrass * 0.82) * 0.84;
         wAsph = clamp(max(max(rawAsph, roadApron), lotAsph), 0.0, 1.0);
         wHard = clamp(1.0 - max(wGrass, wAsph) * 0.92 - wSoil * 0.48 - wGravel * 0.52, 0.06, 1.0);
 
@@ -298,15 +296,14 @@ const GROUND_FRAG = {
         vec3 sLawn = vec3(0.0), sSoil = vec3(0.0), sGravel = vec3(0.0), sHard = vec3(0.0), sAsph = vec3(0.0);
         if (wGrass > 0.005) {
           vec2 Pg = mat2(0.80, -0.60, 0.60, 0.80) * P;
-          clump = vnoise(P * 0.16 + 3.0) * 0.45 + vnoise(Pg * 0.38 + 8.3) * 0.35 + nBroad * 0.20;
+          /* same palette and noise as the park shader (GROUND_FRAG[1]): a mapped lawn and the ground around it must read as one lawn */
+          clump = vnoise(P * 0.18 + 3.0) * 0.58 + vnoise(P * 0.44 + 1.7) * 0.42;
           float mesoG = vnoise(P * 0.52 + 5.1) * 0.55 + vnoise(Pg * 0.96 + 11.4) * 0.45;
           _tuft = detL > 0.002 ? mix(mesoG, vnoise(P * 1.85) * 0.45 + vnoise(Pg * 3.7) * 0.25 + mesoG * 0.30, max(det, detM * 0.65)) : mesoG;
-          vec3 lawnShade = vec3(0.18, 0.32, 0.16);
-          vec3 lawnSun   = vec3(0.33, 0.45, 0.21);
-          float lushK = clamp(clump * 0.66 + demElev * 0.20 + (mesoG - 0.5) * 0.28, 0.0, 1.0);
-          sLawn = srgb(mix(lawnShade, lawnSun, lushK)) * (0.80 + 0.34 * _tuft);
-          float wearSpot = smoothstep(0.64, 0.88, nBroad * 0.45 + nZoneA * 0.30 + mesoG * 0.25);
-          sLawn = mix(sLawn, srgb(vec3(0.36, 0.37, 0.22)) * (0.86 + 0.24 * mesoG), wearSpot * 0.34);
+          vec3 lawnShade = vec3(0.22, 0.36, 0.18);
+          vec3 lawnSun   = vec3(0.36, 0.48, 0.22);
+          sLawn = srgb(mix(lawnShade, lawnSun, clump)) * (0.81 + 0.32 * _tuft);
+          sLawn = mix(sLawn, srgb(vec3(0.38, 0.39, 0.22)), smoothstep(0.66, 0.86, vnoise(P * 0.07 + 7.0) * 0.65 + nP35 * 0.35) * 0.34);
         }
         if (wSoil > 0.005) {
           vec3 soilHumus = mix(vec3(0.20, 0.18, 0.14), vec3(0.30, 0.26, 0.20), soilN);
@@ -325,7 +322,7 @@ const GROUND_FRAG = {
           vec3 paveCool = mix(vec3(0.43, 0.45, 0.48), vec3(0.54, 0.56, 0.58), lot);
           vec3 basePave = srgb(mix(paveCool, paveCool * vec3(1.05, 1.01, 0.94), warmHeritage)) * lotTone * 0.92;
           if (detL > 0.005) {
-            float slabSz = mix(2.4, 3.6, lotIdA);
+            float slabSz = 3.0;
             vec2 qc = fract(Pr / slabSz); _jnc = min(min(qc.x, 1.0 - qc.x), min(qc.y, 1.0 - qc.y));
             baseConc *= (0.93 + 0.10 * hash12(floor(Pr / slabSz))) * (1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.026 + fwP / slabSz, _jnc)) * detL);
           }
@@ -356,7 +353,7 @@ const GROUND_FRAG = {
           sAsph *= 1.0 - 0.18 * smoothstep(0.62, 0.86, nMed);
         }
 
-        /* Height-Lerp Splats (pita transisi 0.22 tajam: rumput merayap di nat batu, aspal tegas berbatasan beton!) */
+        /* Height-Lerp Splats (pita transisi 0.38: rumput merayap di nat batu tanpa potongan tajam) */
         float hLawn = 0.52 + 0.28 * _tuft + 0.14 * clump;
         float hSoil = 0.42 + 0.28 * soilN;
         float hGrv  = 0.44 + 0.30 * _grvN;
@@ -368,7 +365,7 @@ const GROUND_FRAG = {
         float k2 = max(wLawnWeight(wGravel, hGrv), 0.001);
         float k3 = max(wLawnWeight(wHard, hHard), 0.001);
         float k4 = max(wLawnWeight(wAsph, hAsph), 0.001);
-        float maxH = max(max(k0, k1), max(k2, max(k3, k4))) - 0.22;
+        float maxH = max(max(k0, k1), max(k2, max(k3, k4))) - 0.38;
         float e0 = max(k0 - maxH, 0.0), e1 = max(k1 - maxH, 0.0), e2 = max(k2 - maxH, 0.0), e3 = max(k3 - maxH, 0.0), e4 = max(k4 - maxH, 0.0);
         float eSum = max(e0 + e1 + e2 + e3 + e4, 1e-4);
         wGrass = e0 / eSum; wSoil = e1 / eSum; wGravel = e2 / eSum; wHard = e3 / eSum; wAsph = e4 / eSum;
@@ -384,7 +381,7 @@ const GROUND_FRAG = {
             vec2 pcl = floor(P / 4.5), pfl = fract(P / 4.5), hp = vec2(hash12(pcl + 3.1), hash12(pcl + 9.7)); float phl = hash12(pcl + 17.0), aaP = fwP / 4.5 * 1.5 + 0.01;
             float rx = smoothstep(0.12, 0.12 + aaP, pfl.x) * (1.0 - smoothstep(0.45 + 0.4 * hp.x, 0.45 + 0.4 * hp.x + aaP, pfl.x));
             float ry = smoothstep(0.15, 0.15 + aaP, pfl.y) * (1.0 - smoothstep(0.50 + 0.35 * hp.y, 0.50 + 0.35 * hp.y + aaP, pfl.y));
-            s = mix(s, s * (phl > 0.86 ? 0.78 : 1.15), step(0.70, phl) * rx * ry * wAsph * 0.72 * detX);
+            s = mix(s, s * (phl > 0.86 ? 0.90 : 1.06), step(0.82, phl) * rx * ry * wAsph * 0.6 * detL);
             vec2 ocl = floor(P / 3.5), opl = (fract(P / 3.5) - 0.5 - (vec2(hash12(ocl + 1.3), hash12(ocl + 5.9)) - 0.5) * 0.5) * 3.5;
             s *= 1.0 - 0.30 * step(0.55, hash12(ocl + 11.0)) * (1.0 - smoothstep(0.25, 0.9 + fwP, length(opl * vec2(1.0, 1.6)))) * wAsph * (1.0 - smoothstep(0.35, 1.1, fwP));
           }
@@ -443,7 +440,9 @@ const GROUND_FRAG = {
       float soil = clamp(max(edgeG * 0.24, underT * 0.30) * smoothstep(0.46, 0.86, vnoise(vWPos.xz*0.5) + 0.22*tuft), 0.0, 1.0);
       vec2 wEdgeP = (vec2(vnoise(vWPos.xz * 0.22 + 5.1), vnoise(vWPos.xz * 0.22 + 23.7)) - 0.5) * 1.6;
       float sGreenEdge = (texture2D(uEnvSdfTex, (vWPos.xz + wEdgeP - uMapXf.xy) / uMapXf.zw).g - 0.5) * 48.0;
-      float rimG = smoothstep(-2.4, 0.6, sGreenEdge);
+      float mapped = 1.0 - smoothstep(0.8, 3.0, sGreenEdge); /* lawns added after the green bake have no rim */
+      float rimG = smoothstep(-2.4, 0.6, sGreenEdge) * mapped;
+      soil *= mapped;
       soil = max(soil, rimG * 0.20 * smoothstep(0.35, 0.78, vnoise(vWPos.xz * 0.45)));
       c = mix(c, srgb(mix(vec3(0.36,0.32,0.23), vec3(0.46,0.42,0.28), vnoise(vWPos.xz*2.0))), soil);
       /* Variasi angin rumput halus (tanpa menyuntik uSunCol tak terbayang ke albedo -> bayangan pohon/gedung tetap akurat 100%!) */
@@ -578,12 +577,13 @@ const GROUND_FRAG = {
       vec3 c = srgb(mix(vec3(0.62,0.61,0.58), vec3(0.72,0.71,0.68), vnoise(vWPos.xz*1.7)));
       float stp = mix(0.5, smoothstep(0.46 - cFw * 0.5, 0.54 + cFw * 0.5, fract(vUvW.x / 1.0)), cFade);
       c = mix(c, mix(srgb(vec3(0.10)), srgb(vec3(0.84)), stp), vRoad.z * (0.45 + 0.55 * cFade)); c *= mix(0.95, 0.9 + 0.1 * vnoise(vWPos.xz * 9.0), cFade); wetMask = 0.7; bh = vnoise(vWPos.xz*6.0)*cFade; bk = 0.3*cFade;`,
-  9: `float lit_ = fbm(vWPos.xz*1.3); vec3 c = srgb(mix(vec3(0.30,0.40,0.22), vec3(0.46,0.41,0.28), smoothstep(0.35,0.7,lit_)));
-      vec2 wEdgeF = (vec2(fbm(vWPos.xz * 0.22 + 5.1), fbm(vWPos.xz * 0.22 + 23.7)) - 0.5) * 1.4;
-      float sGreenF = (texture2D(uEnvSdfTex, (vWPos.xz + wEdgeF - uMapXf.xy) / uMapXf.zw).g - 0.5) * 48.0;
-      float rimF = smoothstep(-2.4, 0.4, sGreenF);
-      c = mix(c, srgb(vec3(0.40, 0.36, 0.25)), rimF * 0.30);
-      bh = lit_; bk = 0.8; wetMask = 0.32; isOrg = 0.9 - rimF * 0.25;`,
+  9: `float tuft9 = vnoise(vWPos.xz*1.7) * 0.52 + vnoise(vWPos.xz*3.5) * 0.23 + vnoise(vWPos.xz*0.62 + 4.1) * 0.25;
+      float clump9 = vnoise(vWPos.xz*0.18 + 3.0) * 0.58 + vnoise(vWPos.xz*0.44 + 1.7) * 0.42;
+      vec3 c = srgb(mix(vec3(0.22,0.36,0.18), vec3(0.36,0.48,0.22), clump9)) * (0.81 + 0.32 * tuft9);
+      c = mix(c, srgb(vec3(0.38,0.39,0.22)), smoothstep(0.66,0.86, vnoise(vWPos.xz*0.07+7.0)*0.65 + vnoise(vWPos.xz*0.35)*0.35)*0.34);
+      float litter9 = (1.0 - smoothstep(0.45, 0.85, sampleAO2D(mapUV(vWPos)))) * smoothstep(0.30, 0.72, fbm(vWPos.xz * 0.11 + 2.0));
+      c = mix(c, srgb(mix(vec3(0.30,0.31,0.19), vec3(0.42,0.37,0.25), tuft9)), litter9 * 0.5);
+      bh = tuft9; bk = 0.8; wetMask = 0.32 + litter9 * 0.3; isOrg = 0.95 - litter9 * 0.3;`,
 };
 /* PENTING: tangga polygonOffset pure-units (factor=0 -> 0.0m slope-scaled depth inversion di semua zoom & kemiringan!):
    slab6 (+16) < base0 (+12) < park1 (+6) < area7/8/9 (+4) < water (+2) < sidewalk3/5 (-2) < kerb12/roadDisk (-4) < road2 (-6) < rail4 (-8) < zebra10/11 (-10) */
@@ -636,9 +636,9 @@ const GROUND_TEX = ctx.CFG?.mobileShader ? {} : {
   7: `if (uGndOn > 0.001) { vec3 _c0 = c, _a, _d; gndS(1.0, vWPos.xz / 2.0, _a, _d);
         c *= mix(vec3(1.0), gndRatio(_a, 1.0), 0.85); c *= mix(1.0, _d.b, 0.28); bh = mix(bh, _d.r, uGndOn); bk = mix(bk, 0.6, uGndOn); c = mix(c, _c0, max(uCel, 1.0 - uGndOn)); }`,
   /* lantai hutan/semak: serasah & rumput belang + bercak tanah, teduh tajuk */
-  9: `if (uGndOn > 0.001) { vec3 _c0 = c, _a2, _d2, _a3, _d3; gndS(2.0, vWPos.xz / 2.2, _a2, _d2); gndS(3.0, vWPos.xz / 2.6 + 0.3, _a3, _d3);
-        float _s = smoothstep(0.40, 0.70, fbm(vWPos.xz * 0.08 + 2.0)) * 0.6; vec3 _d = mix(_d2, _d3, _s);
-        c = mix(c, mix(_a2, _a3, _s) * vec3(0.78, 0.82, 0.72), 0.65); c *= mix(1.0, _d.b, 0.28); bh = mix(bh, _d.r * 1.3, uGndOn); bk = mix(bk, 0.85, uGndOn); c = mix(c, _c0, max(uCel, 1.0 - uGndOn)); }`,
+  9: `if (uGndOn > 0.001) { vec3 _c0 = c, _a0, _d0, _a2, _d2; gndS(0.0, vWPos.xz / 2.4, _a0, _d0); gndS(2.0, vWPos.xz / 2.2, _a2, _d2);
+        vec3 _d = mix(_d0, _d2, litter9);
+        c = mix(c * gndRatio(_a0, 0.0), _a2 * vec3(0.78, 0.82, 0.72), litter9 * 0.55); c *= mix(1.0, _d.b, 0.28); bh = mix(bh, _d.r * 1.3, uGndOn); bk = mix(bk, 0.85, uGndOn); c = mix(c, _c0, max(uCel, 1.0 - uGndOn)); }`,
   /* lahan dasar (landuse): selective distance- & weight-gated CC0 ambientCG splatting extended to diorama camera zoom (zero soil-tint on concrete!) */
   0: `float _gtFade0 = 1.0 - smoothstep(0.55, 1.35, _fwP0);
       if (uGndOn > 0.001 && _gtFade0 > 0.01) {
@@ -840,92 +840,53 @@ function flatPoly(rings, y, id, wType = 0, wExtra = 0) {
   rings.slice(1).forEach(h => sh.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], -p[1])))));
   const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); g.translate(0, y, 0); g.deleteAttribute('uv'); return groundAttrs(g, id, wType, wExtra);
 }
+/* sel per chunk 840m: 96 (8.75m, lereng curam dihaluskan lagi 3x) untuk kanal/waduk, 64 (13m) untuk taman berkontur, 16 untuk blok datar */
+const pickChunkSub = (x0, x1, z0, z1) => {
+  const mLite = !!ctx.CFG?.mobileLite;
+  if (terrain.mode === 'flat') return mLite ? 8 : 16;
+  const pad = 16;
+  const px0 = x0 - pad, px1 = x1 + pad, pz0 = z0 - pad, pz1 = z1 + pad;
+  let hasCarve = !!terrain.hasRiverInBox?.(px0, pz0, px1, pz1);
+  let hasRelief = false;
+  if (!hasCarve) {
+    const S = 14;
+    for (let j = 0; j <= S; j++) {
+      const wz = pz0 + (pz1 - pz0) * (j / S);
+      for (let i = 0; i <= S; i++) {
+        const wx = px0 + (px1 - px0) * (i / S);
+        const cv = terrain.getHydroCarve(wx, wz);
+        if (cv < -0.05) { hasCarve = true; break; }
+        if (!hasRelief && Math.abs(terrainH(wx, wz)) > 0.04) hasRelief = true;
+      }
+      if (hasCarve) break;
+    }
+  }
+  return mLite
+    ? (hasCarve ? 64 : (hasRelief ? 20 : 10))
+    : (hasCarve ? 96 : (hasRelief ? 64 : 16));
+};
+let _lattice = null;
+const groundLattice = () => _lattice ||= createGroundLattice({ slab: [SX0, SZ0, SX1, SZ1], chunk: GND_CH, height: terrainH, pickSub: pickChunkSub });
 function subdividedFlatPoly(rings, yOff, id, wType = 0, wExtra = 0) {
   const sh = new THREE.Shape(rings[0].map(p => new THREE.Vector2(p[0], -p[1])));
   rings.slice(1).forEach(h => sh.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], -p[1])))));
-  let g = new THREE.ShapeGeometry(sh);
-  g.rotateX(-Math.PI / 2);
-  g.deleteAttribute('uv');
-  const pa0 = g.attributes.position.array;
-  const idx0 = g.index ? Array.from(g.index.array) : Array.from({ length: pa0.length / 3 }, (_, i) => i);
-  const verts = [];
-  let px0 = 1e9, px1 = -1e9, pz0 = 1e9, pz1 = -1e9;
-  for (let i = 0; i < pa0.length; i += 3) {
-    const vx = pa0[i], vy = pa0[i + 1], vz = pa0[i + 2];
-    verts.push([vx, vy, vz]);
-    if (vx < px0) px0 = vx; if (vx > px1) px1 = vx;
-    if (vz < pz0) pz0 = vz; if (vz > pz1) pz1 = vz;
+  const src = new THREE.ShapeGeometry(sh), sp = src.attributes.position.array, order = src.index ? src.index.array : Uint32Array.from({ length: sp.length / 3 }, (_, i) => i), flat = [];
+  for (const k of order) flat.push([sp[k * 3], -sp[k * 3 + 1]]);
+  src.dispose();
+  const pos = [], nor = [], idx = [];
+  for (const piece of groundLattice().drape(flat)) {
+    const base = pos.length / 3;
+    for (const [vx, vy, vz] of piece) {
+      const cv = terrain.mode === 'flat' ? 0 : terrain.getHydroCarve(vx, vz);
+      pos.push(vx, vy + (yOff + 0.06) * (1 - Math.max(0, Math.min(1, (-cv - 0.15) / 0.40))) - 0.06, vz);
+      if (cv === 0 && Math.abs(vy) < 1e-3) nor.push(0, 1, 0); else nor.push(...terrain.getNormal(vx, vz));
+    }
+    for (let k = 2; k < piece.length; k++) idx.push(base, base + k - 1, base + k);
   }
-  let touchesCarve = false;
-  if (terrain.mode !== 'flat') {
-    if (terrain.hasRiverInBox?.(px0 - 6, pz0 - 6, px1 + 6, pz1 + 6)) touchesCarve = true;
-    for (let i = 0; i < verts.length && !touchesCarve; i++) {
-      if (terrain.getHydroCarve(verts[i][0], verts[i][2]) < -0.02) { touchesCarve = true; break; }
-    }
-    if (!touchesCarve) {
-      for (let gx = 0; gx <= 4 && !touchesCarve; gx++) {
-        const sx = px0 + (px1 - px0) * (gx / 4);
-        for (let gz = 0; gz <= 4; gz++) {
-          const sz = pz0 + (pz1 - pz0) * (gz / 4);
-          if (terrain.getHydroCarve(sx, sz) < -0.02) { touchesCarve = true; break; }
-        }
-      }
-    }
-  }
-  const targetEdge = touchesCarve ? 4.8 : 26.0;
-  const maxPasses = touchesCarve ? 6 : 4;
-  const maxTris = touchesCarve ? 8500 : 5500;
-  let tris = idx0;
-  for (let pass = 0; pass < maxPasses; pass++) {
-    let maxEdge2 = 0;
-    for (let t = 0; t < tris.length; t += 3) {
-      const a = verts[tris[t]], b = verts[tris[t + 1]], c = verts[tris[t + 2]];
-      const d0 = (b[0] - a[0]) ** 2 + (b[2] - a[2]) ** 2;
-      const d1 = (c[0] - b[0]) ** 2 + (c[2] - b[2]) ** 2;
-      const d2 = (a[0] - c[0]) ** 2 + (a[2] - c[2]) ** 2;
-      if (d0 > maxEdge2) maxEdge2 = d0;
-      if (d1 > maxEdge2) maxEdge2 = d1;
-      if (d2 > maxEdge2) maxEdge2 = d2;
-    }
-    if (maxEdge2 <= targetEdge * targetEdge || (tris.length / 3) * 4 > maxTris) break;
-    const midCache = new Map();
-    const getMid = (ia, ib) => {
-      const k = ia < ib ? (ia + '_' + ib) : (ib + '_' + ia);
-      let m = midCache.get(k);
-      if (m !== undefined) return m;
-      const va = verts[ia], vb = verts[ib];
-      m = verts.length;
-      verts.push([(va[0] + vb[0]) * 0.5, (va[1] + vb[1]) * 0.5, (va[2] + vb[2]) * 0.5]);
-      midCache.set(k, m);
-      return m;
-    };
-    const nextTris = [];
-    for (let t = 0; t < tris.length; t += 3) {
-      const i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
-      const m01 = getMid(i0, i1), m12 = getMid(i1, i2), m20 = getMid(i2, i0);
-      nextTris.push(i0, m01, m20, m01, i1, m12, m20, m12, i2, m01, m12, m20);
-    }
-    tris = nextTris;
-  }
-  const posArr = new Float32Array(verts.length * 3);
-  for (let i = 0; i < verts.length; i++) {
-    const vx = verts[i][0], vz = verts[i][2];
-    const wy = terrainH(vx, vz);
-    let yAdj = yOff;
-    if (touchesCarve) {
-      const cv = terrain.getHydroCarve(vx, vz);
-      if (cv < -0.55) yAdj = -0.06;
-      else if (cv < -0.15) yAdj = yOff * Math.max(0, 1 + (cv + 0.15) / 0.40);
-    }
-    posArr[i * 3] = vx;
-    posArr[i * 3 + 1] = wy + yAdj;
-    posArr[i * 3 + 2] = vz;
-  }
-  g.dispose();
   const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-  out.setIndex(tris);
-  out.computeVertexNormals();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setIndex(idx);
   return groundAttrs(out, id, wType, wExtra);
 }
 // pita jalan: y bisa naik (jembatan) dengan ramp mulus, lebar kontinu wfn(s), normal miter nOvr, & clamp asimetris asym=[hwPos, hwNeg]!
@@ -1038,31 +999,6 @@ const slabDepth = 26;
   });
   const baseGroundMat = groundMat(0);
   const EPS_N = 2.0;
-  /* Adaptif per chunk 420m: N_SUB=96 (4.38m) untuk chunk berkanal/waduk terukir, N_SUB=32 (13.1m) untuk taman berkontur, N_SUB=16 (26.25m) untuk blok padat datar! */
-  const pickChunkSub = (x0, x1, z0, z1) => {
-    const mLite = !!ctx.CFG?.mobileLite;
-    if (terrain.mode === 'flat') return mLite ? 8 : 16;
-    const pad = 16;
-    const px0 = x0 - pad, px1 = x1 + pad, pz0 = z0 - pad, pz1 = z1 + pad;
-    let hasCarve = !!terrain.hasRiverInBox?.(px0, pz0, px1, pz1);
-    let hasRelief = false;
-    if (!hasCarve) {
-      const S = 14;
-      for (let j = 0; j <= S; j++) {
-        const wz = pz0 + (pz1 - pz0) * (j / S);
-        for (let i = 0; i <= S; i++) {
-          const wx = px0 + (px1 - px0) * (i / S);
-          const cv = terrain.getHydroCarve(wx, wz);
-          if (cv < -0.05) { hasCarve = true; break; }
-          if (!hasRelief && Math.abs(terrainH(wx, wz)) > 0.04) hasRelief = true;
-        }
-        if (hasCarve) break;
-      }
-    }
-    return mLite
-      ? (hasCarve ? 64 : (hasRelief ? 20 : 10))
-      : (hasCarve ? 96 : (hasRelief ? 32 : 16));
-  };
   for (let x0 = SX0; x0 < SX1; x0 += GND_CH) {
     const x1 = Math.min(SX1, x0 + GND_CH);
     for (let z0 = SZ0; z0 < SZ1; z0 += GND_CH) {
@@ -1074,8 +1010,7 @@ const slabDepth = 26;
       }
       if (hitHoles.length) {
         const chunkOuter = [[x0, z0], [x0, z1], [x1, z1], [x1, z0]];
-        const hasRivInHoleChunk = terrain.mode !== 'flat' && !!terrain.hasRiverInBox?.(x0 - 12, z0 - 12, x1 + 12, z1 + 12);
-        const gHole = hasRivInHoleChunk ? subdividedFlatPoly([chunkOuter, ...hitHoles], 0, -1) : flatPoly([chunkOuter, ...hitHoles], 0, -1);
+        const gHole = subdividedFlatPoly([chunkOuter, ...hitHoles], 0, -1);
         quantizeMobileGeometry(gHole, { dropMeta: true });
         attachCpuDropOnUpload(gHole, false);
         const m = new THREE.Mesh(gHole, baseGroundMat);
@@ -1083,35 +1018,13 @@ const slabDepth = 26;
         scene.add(m);
         continue;
       }
-      const N_SUB = pickChunkSub(x0, x1, z0, z1);
-      const vN = (N_SUB + 1) * (N_SUB + 1);
-      const pos = new Float32Array(vN * 3);
-      const nrm = new Float32Array(vN * 3);
-      const idx = [];
-      let p = 0;
-      for (let j = 0; j <= N_SUB; j++) {
-        const wz = z0 + (z1 - z0) * (j / N_SUB);
-        for (let i = 0; i <= N_SUB; i++) {
-          const wx = x0 + (x1 - x0) * (i / N_SUB);
-          const wy = terrainH(wx, wz);
-          pos[p] = wx; pos[p + 1] = wy; pos[p + 2] = wz;
-          const hx0 = terrainH(wx - EPS_N, wz), hx1 = terrainH(wx + EPS_N, wz);
-          const hz0 = terrainH(wx, wz - EPS_N), hz1 = terrainH(wx, wz + EPS_N);
-          let nx = (hx0 - hx1) / (2 * EPS_N), ny = 1.0, nz = (hz0 - hz1) / (2 * EPS_N);
-          const nl = Math.hypot(nx, ny, nz) || 1;
-          nrm[p] = nx / nl; nrm[p + 1] = ny / nl; nrm[p + 2] = nz / nl;
-          p += 3;
-        }
-      }
-      const stride = N_SUB + 1;
-      for (let j = 0; j < N_SUB; j++) {
-        for (let i = 0; i < N_SUB; i++) {
-          const a = j * stride + i, b = a + 1, c = a + stride, d = c + 1;
-          idx.push(a, c, b, b, c, d);
-        }
+      const { pos, idx } = groundLattice().mesh(Math.round((x0 - SX0) / GND_CH), Math.round((z0 - SZ0) / GND_CH)), nrm = new Float32Array(pos.length);
+      for (let p = 0; p < pos.length; p += 3) {
+        if (Math.abs(pos[p + 1]) < 1e-3 && terrain.mode !== 'dem') { nrm[p + 1] = 1; continue; }
+        const [nx, ny, nz] = terrain.getNormal(pos[p], pos[p + 2], EPS_N); nrm[p] = nx; nrm[p + 1] = ny; nrm[p + 2] = nz;
       }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
       g.setIndex(idx);
       groundAttrs(g, -1);

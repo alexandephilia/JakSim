@@ -264,7 +264,7 @@ export function initScbdUnderpass(ctx, H) {
     } else {
       /* East Portal architectural overhead directional gantry + clearance warning bar + planted Pucuk Merah median parapet (step_75_shot_1!) */
       const [gxE, gzE] = fr.P(-1.2, 0);
-      upProps.putWayfindingGantryRPPJ(gxE, gzE, fr.a + Math.PI * 0.5, wClear + 2.6, { clearH: 5.2, withClearanceBar: true, boardCount: 2, fid: fidUp });
+      upProps.putWayfindingGantryRPPJ(gxE, gzE, fr.a + Math.PI * 0.5, wClear + 2.6, { clearH: 5.2, withClearanceBar: true, snap: false, fid: fidUp });
       addPanel(matGreenDir, 2.4, 1.15, fr, -0.08, -2.1, -1.10, -Math.PI * 0.5);
     }
   };

@@ -1,3 +1,5 @@
+import { measure3DText, mk3DChannelMat, put3DText } from './text-3d.js';
+import { planGantry } from '../streetscape/rppj-gantry.js';
 import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 
@@ -13,6 +15,8 @@ import { tubeBetween } from '../arch/tectonic-kernel.js';
  * - Grounded plinths & posts embedded to `y = -0.15 m` (`PLINTH_EMBED_Y`).
  * - Strictly right-handed local frames via `ctx.LK.frame(cx, cz, yaw)`.
  */
+const pointIn = (W, x, z) => { let c = false; for (let i = 0, j = W.length - 1; i < W.length; j = i++) if ((W[i][1] > z) !== (W[j][1] > z) && x < (W[j][0] - W[i][0]) * (z - W[i][1]) / (W[j][1] - W[i][1]) + W[i][0]) c = !c; return c; };
+
 export function createJakartaUrbanProps(ctx, extraMats = {}) {
   const { frame, hip } = ctx.LK;
   const box = ctx.box || ctx.LK.box;
@@ -883,45 +887,46 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
   };
 
   /* 26) Indonesian CBD/Highway Overhead Tubular Truss Wayfinding Gantry (RPPJ green/blue signboards + optional clearance bar) */
+  const gantryRoads = () => {
+    if (!ctx._gantryRoads) { const bs = ctx.REC.b.map(b => ctx.pts2(b.r[0])).filter(l => l.length > 2); ctx._gantryRoads = { roads: ctx.REC.r.map(r => ({ id: r.id, w: r.w || 3, c: r.c, n: r.n, o: r.o, ly: r.ly, l: ctx.pts2(r.p) })), bs, done: [] }; }
+    return ctx._gantryRoads;
+  };
+  const signMat = () => ctx.mk3DSignWhite ||= mk3DChannelMat(ctx.patch, ctx.rep, 'rppjWh', 0xf6f8f4, 'vec3(0.75, 0.8, 0.75)');
+  /* One board facing (nx, nz): green panel, white border, a sculpted arrow and street name on every row */
+  const putDirectionBoard = (x, z, y0, nx, nz, w, lines, fid) => {
+    const signWhite = signMat(), f = frame(x, z, Math.atan2(-nx, nz)), rows = Math.max(1, lines.length), rh = 0.66, h = rows * rh + 0.3;
+    LMK.put(matDarkCharc, box(f, 0, 0.12, y0 - 0.05, w + 0.14, h + 0.1, 0.12), fid); LMK.put(signWhite, box(f, 0, 0.19, y0, w, h, 0.05), fid); LMK.put(matDkiGreen, box(f, 0, 0.21, y0 + 0.06, w - 0.12, h - 0.12, 0.05), fid);
+    lines.forEach((l, i) => {
+      const y = y0 + h - 0.15 - (i + 0.5) * rh, room = w - 1.15, ch = Math.min(0.36, room / measure3DText(l.text, 1, 0.1)), tw = measure3DText(l.text, ch, 0.1);
+      const sh = new THREE.Shape([[0, 0.25], [0.22, 0], [0.085, 0], [0.085, -0.25], [-0.085, -0.25], [-0.085, 0], [-0.22, 0]].map(p => new THREE.Vector2(...p)));
+      const turn = { '↑': 0, '←': Math.PI / 2, '→': -Math.PI / 2 }[l.arrow] ?? 0, [ax, az] = f.P(-w / 2 + 0.5, 0.235), [tx, tz] = f.P(-w / 2 + 0.92 + tw / 2, 0.235);
+      LMK.put(signWhite, new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: false }).rotateZ(turn).applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(nz, 0, -nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz))).translate(ax, y, az), fid);
+      put3DText(LMK, signWhite, l.text, tx, y - ch / 2, tz, nx, nz, ch, 0.04, fid, 0.1, 0.02);
+    });
+    LMK.put(matDarkCharc, box(f, 0, 0.5, y0 - 0.18, w * 0.7, 0.07, 0.12), fid);
+  };
+  /* snap: move the portal onto the nearest carriageway, posts on both shoulders. Without it the portal keeps its spot and only reads its streets from the map. */
   const putWayfindingGantryRPPJ = (x, z, yaw, spanW = 13.5, opts = {}) => {
-    const { clearH = 5.4, withClearanceBar = false, boardCount = 2, fid = -1 } = opts;
-    const fg = frame(x, z, yaw); // +u spans across road width
-    const half = spanW * 0.5;
+    const { clearH = 5.4, withClearanceBar = false, fid = -1, snap = true } = opts, G = gantryRoads();
+    const inBldg = (a, b) => G.bs.some(l => Math.abs(l[0][0] - a) < 160 && Math.abs(l[0][1] - b) < 160 && pointIn(l, a, b)) ? 0 : 9;
+    const plan = planGantry(G.roads, x, z, inBldg);
+    if (snap) { if (!plan || G.done.some(q => Math.hypot(q[0] - plan.x, q[1] - plan.z) < 70)) return null; G.done.push([plan.x, plan.z]); }
+    const span = snap ? plan.span : spanW, fg = snap ? frame(plan.x, plan.z, plan.yaw) : frame(x, z, yaw), half = span / 2;
     for (const sd of [-1, 1]) {
       const [px, pz] = fg.P(sd * half, 0);
-      LMK.put(matAndesite,  box(fg, sd * half, 0, -0.15, 0.95, 0.72, 0.95), fid);
-      LMK.put(matAluGalv,   cyl(px, pz, 0.52, clearH + 1.45, 0.22, 0.19, 8), fid);
-      LMK.put(matDarkCharc, cyl(px, pz, 0.52, 1.45, 0.24, 0.23, 8), fid);
+      LMK.put(matAndesite, box(fg, sd * half, 0, -0.15, 0.95, 0.72, 0.95), fid); LMK.put(matAluGalv, cyl(px, pz, 0.52, clearH + 1.9, 0.22, 0.17, 10), fid);
+      for (let k = 0; k < 4; k++) LMK.put(k % 2 ? matDarkCharc : spbuYel, cyl(px, pz, 0.55 + k * 0.4, 0.4, 0.245, 0.245, 10), fid);
     }
-    /* Upper & lower tubular steel truss chords + vertical web struts */
-    LMK.put(matAluGalv, box(fg, 0, 0, clearH + 0.10, spanW + 0.6, 0.18, 0.18), fid);
-    LMK.put(matAluGalv, box(fg, 0, 0, clearH + 1.35, spanW + 0.6, 0.18, 0.18), fid);
-    const nW = Math.max(4, Math.round(spanW / 2.2));
-    for (let i = 0; i <= nW; i++) {
-      const u = -half + (i / nW) * spanW;
-      LMK.put(matAluGalv, box(fg, u, 0, clearH + 0.16, 0.10, 1.24, 0.10), fid);
-    }
-    /* High-contrast green & blue Indonesian RPPJ directional signboards with white reflective border */
-    const bW = Math.min(4.6, (spanW - 2.4) / Math.max(1, boardCount) - 0.55);
-    for (let k = 0; k < boardCount; k++) {
-      const bu = boardCount === 1 ? 0 : (-half * 0.44 + (k / (boardCount - 1)) * half * 0.88);
-      const bMat = k % 2 === 0 ? matDkiGreen : matDkiBlue;
-      LMK.put(matWhiteClean, box(fg, bu, 0, clearH + 0.08, bW + 0.18, 1.56, 0.14), fid);
-      LMK.put(bMat,          box(fg, bu, 0, clearH + 0.16, bW,        1.40, 0.18), fid);
-      /* Subtle white directional arrow & route lines baked onto both signboard faces */
-      LMK.put(matWhiteClean, box(fg, bu, 0, clearH + 1.02, bW * 0.68, 0.14, 0.22), fid);
-      LMK.put(matWhiteClean, box(fg, bu, 0, clearH + 0.68, bW * 0.52, 0.12, 0.22), fid);
-      LMK.put(matWhiteClean, box(fg, bu, 0, clearH + 0.34, 0.22,      0.24, 0.22), fid);
-    }
+    for (const y of [0.3, 1.5]) for (const v of [-0.3, 0.3]) LMK.put(matAluGalv, box(fg, 0, v, clearH + y, span + 0.5, 0.12, 0.12), fid);
+    const n = Math.max(4, Math.round(span / 1.5));
+    for (let i = 0; i <= n; i++) { const u = -half + i / n * span; LMK.put(matAluGalv, box(fg, u, 0, clearH + 0.3, 0.09, 1.3, 0.7), fid); }
+    const boards = snap ? plan.boards : plan ? [-1, 1].map(s => ({ x, z, nx: fg.v[0] * s, nz: fg.v[1] * s, lines: plan.boards[0].lines, w: Math.min(5, span * 0.6) })) : [];
+    for (const b of boards) if (b.lines.length) putDirectionBoard(b.x + b.nx * 0.32, b.z + b.nz * 0.32, clearH + 0.05, b.nx, b.nz, b.w, b.lines, fid);
     if (withClearanceBar) {
-      /* Yellow-and-black striped overhead height-clearance bar (4.2 m) */
-      const nS = Math.max(6, Math.round((spanW - 1.2) / 0.95));
-      const sW = (spanW - 1.2) / nS;
-      for (let i = 0; i < nS; i++) {
-        const u = -(spanW - 1.2) * 0.5 + (i + 0.5) * sW;
-        LMK.put(i % 2 === 0 ? spbuYel : matDarkCharc, box(fg, u, 0.18, clearH - 0.48, sW - 0.02, 0.34, 0.14), fid);
-      }
+      const nS = Math.max(6, Math.round((span - 1.2) / 0.95)), sW = (span - 1.2) / nS;
+      for (let i = 0; i < nS; i++) LMK.put(i % 2 === 0 ? spbuYel : matDarkCharc, box(fg, -(span - 1.2) * 0.5 + (i + 0.5) * sW, 0.18, clearH - 0.48, sW - 0.02, 0.34, 0.14), fid);
     }
+    return plan;
   };
 
   /* 27) Photo-Verified Matte-Black Granite SCBD Corner District Monument Wall (sculpted 3D geometric batik-diamond crest!) */

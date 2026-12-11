@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-manager.js';
 import { createRoadCorridorIndex, filletRoadPolyline, buildJunctionApronPolygon, solveBuswayCarriagewayGaps, solveDivergeGores } from './road-corridor-intel.js';
 import { sudirmanBridgeElevation } from './arch/rail-station-frame.js';
+import { trackBand, trackNeighbours } from './rail-pairs.js';
 import { solveCorridorLateralDedupe, getCorridorOwnership, registerRoadCorridorSurfaces } from './arch/corridor-ownership.js';
 
 export async function initRoads(ctx) {
@@ -158,6 +159,8 @@ const CSW_SUPPRESS_FOOT_IDS = new Set([
   'w565689904', 'w1487793427',
   /* Podomoro Avenue (Central Park) 1.4m-offset coplanar duplicate inner-lane traces overlapping w662240406 & w1123284207 (caused dashed-line Z-fighting & double curbs!) */
   'w1510396965', 'w1510396964',
+  /* Stasiun Juanda: station-internal footway mapped right under the east track */
+  'w1576937750',
 ]);
 /* Unified 1961 Jembatan Semanggi (Jl. Gatot Subroto + Tol Dalam Kota) & 4 Cloverleaf Loops (Daun Semanggi):
    C1-continuous analytical elevation field across Jl. Sudirman (|sg| <= 46m -> +6.95m flat crest clearing BOTH Jl. Sudirman & outer bypasses w760021879/w760021882 by >5.1m!),
@@ -3161,28 +3164,20 @@ const RAILPL = [];
     for (const q of [a, b, c, a, c, d]) { rcP.push(q[0], q[1], q[2]); rcN.push(nx, ny, nz); rcC.push(col[0], col[1], col[2]); }
   };
   const RC_TOP = [0.78, 0.77, 0.74], RC_WALL = [0.72, 0.71, 0.68], RC_WEB = [0.62, 0.61, 0.58], RC_SOF = [0.47, 0.46, 0.43], RC_IN = [0.58, 0.57, 0.54];
-  const emitRailUGirder = (subPL, yAtS, hwIn = 2.45, depthFn = null) => {
+  const elevTracks = trackNeighbours(REC.l.filter(r => (r.y || 0) >= 8.5 && !/LRT\s+Jabodebek|MRT/i.test(r.n || '') && !GAMBIR_XOVER_IDS.has(r.id) && !MRT_VIADUCT_IDS.has(r.id) && !MRT_POCKET_IDS.has(r.id)).map(r => pts2(r.p)));
+  const emitRailUGirder = (subPL, yAtS, hwIn = 2.45, depthFn = null, twin = false) => {
     const nv = subPL.normals();
     const rings = [];
     for (let i = 0; i < subPL.p.length; i++) {
       const p = subPL.p[i], n = nv[i], ym = yAtS(subPL.c[i], p);
       const hw = typeof hwIn === 'function' ? hwIn(subPL.c[i], p, n) : hwIn;
-      const hwOut = hw + 0.34, hwBot = Math.max(1.2, hw - 0.65);
       const dBox = depthFn ? depthFn(subPL.c[i], p, ym) : 1.58;
       const yPar = ym + 1.08, yDeck = ym + 0.14, yWeb = ym - 0.25, yBot = Math.max(0.05, ym - dBox);
-      /* 10-vertex closed U-girder section: inner-L top -> outer-L top -> outer-L lip -> bot-L -> bot-R -> outer-R lip -> outer-R top -> inner-R top -> inner-R deck -> inner-L deck */
-      rings.push([
-        [p[0] + n[0] * hw,    yPar,  p[1] + n[1] * hw],
-        [p[0] + n[0] * hwOut, yPar,  p[1] + n[1] * hwOut],
-        [p[0] + n[0] * hwOut, yWeb,  p[1] + n[1] * hwOut],
-        [p[0] + n[0] * hwBot, yBot,  p[1] + n[1] * hwBot],
-        [p[0] - n[0] * hwBot, yBot,  p[1] - n[1] * hwBot],
-        [p[0] - n[0] * hwOut, yWeb,  p[1] - n[1] * hwOut],
-        [p[0] - n[0] * hwOut, yPar,  p[1] - n[1] * hwOut],
-        [p[0] - n[0] * hw,    yPar,  p[1] - n[1] * hw],
-        [p[0] - n[0] * hw,    yDeck, p[1] - n[1] * hw],
-        [p[0] + n[0] * hw,    yDeck, p[1] + n[1] * hw],
-      ]);
+      /* 10-vertex closed U-girder section, +n side then -n side; a side that meets a twin track ends flat at the shared joint */
+      const near = twin ? elevTracks(p[0], p[1], n[0], n[1], 7) : [], joint = sg => { const d = near.map(v => v * sg).filter(v => v > 0).sort((a, b) => a - b)[0]; return d ? d / 2 : 0; };
+      const side = sg => { const g = joint(sg), q = g ? [g - 0.02, g, g, g - 0.01] : [hw, hw + 0.34, hw + 0.34, Math.max(1.2, hw - 0.65)], top = g ? yDeck + 0.01 : yPar, at = (w, y) => [p[0] + n[0] * w * sg, y, p[1] + n[1] * w * sg]; return [at(q[0], top), at(q[1], top), at(q[2], yWeb), at(q[3], yBot), at(q[0], yDeck)]; };
+      const A = side(1), B = side(-1);
+      rings.push([A[0], A[1], A[2], A[3], B[3], B[2], B[1], B[0], B[4], A[4]]);
     }
     const cols = [RC_TOP, RC_WALL, RC_WEB, RC_SOF, RC_WEB, RC_WALL, RC_TOP, RC_IN, RC_SOF, RC_IN];
     for (let i = 0; i < rings.length - 1; i++) {
@@ -3307,15 +3302,19 @@ const RAILPL = [];
       continue;
     }
     /* Naikkan yRib rel permukaan ke 0.275+ m (di atas permukaan air 0.175 m & bank 0.155 m -> NOL rel tenggelam terputus di perlintasan kanal Tomang!) */
+    const elevTwin = y >= 8.5 && (() => { const [x, z, tx, tz] = pl.at(pl.L / 2); return elevTracks(x, z, -tz, tx, 5).length > 0; })();
     const yRib = y >= 8.5 ? (y + (isMrtPocket ? 0.308 : 0.30)) : (isLowCanalBr ? 0.30 : 0.275 + (ri++ % 5) * 0.004);
-    (y >= 8.5 ? BbElev : BbGnd).add(roadChunkKey(...pl.p[0]), ribbon(pl, (isGambirXover || isMrtPocket) ? 3.2 : rw, yRib, [rw, 1, 0], [pl.L, 0], id));
+    (y >= 8.5 ? BbElev : BbGnd).add(roadChunkKey(...pl.p[0]), ribbon(pl, (isGambirXover || isMrtPocket) ? 3.2 : elevTwin ? 3.7 : rw, yRib, [rw, 1, 0], [pl.L, 0], id));
     /* MRT Blok M pocket & switch tracks (MRT_POCKET_IDS) sudah ditopang penuh di atas viaduk beton monolitik variabel -> NOL U-girder ganda di tengah stasiun/wesel! */
     if (y >= 8.5 && !isGambirXover && !isMrtPocket) {
       const subElev = subdividePL(pl, 12);
-      emitRailUGirder(subElev, () => y, 2.50);
+      emitRailUGirder(subElev, () => y, 2.50, null, true);
       for (let s = 12; s < pl.L - 8; s += 24) {
         const [x, z, tx, tz] = pl.at(s);
-        PIERS.push([x, z, Math.atan2(-tz, tx), y - 1.55, 5.6]);
+        /* one pier per band of parallel tracks, owned by its westernmost (or northernmost) track */
+        const flip = Math.abs(tz) > 0.05 ? (tz < 0 ? 1 : -1) : (tx < 0 ? 1 : -1), nx = -tz * flip, nz = tx * flip, [lo, hi] = trackBand(elevTracks(x, z, nx, nz, 30));
+        if (lo < 0) continue;
+        for (const m of hi > 10 ? [hi * 0.2, hi * 0.8] : [hi / 2]) PIERS.push([x + nx * m, z + nz * m, Math.atan2(-tz, tx), y - 1.55, hi > 10 ? hi * 0.5 : 5.6 + hi * 0.55]);
       }
     } else if (isLowCanalBr) {
       /* gelagar pelat baja sisi kiri-kanan jembatan kereta Banjir Kanal Barat / Kali Krukut (rata permukaan rel, nol tebing 8 m!) */

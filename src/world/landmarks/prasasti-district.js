@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { put3DText, measure3DText } from './text-3d.js';
+import { measure3DText } from './text-3d.js';
 import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
+import { civicKit } from './civic-kit.js';
 import * as PP from './prasasti-plan.js';
 
 export const PRASASTI_CURATION = {
@@ -20,73 +21,10 @@ export const PRASASTI_CURATION = {
 };
 
 export function initPrasastiDistrict(ctx) {
-  const { LMK, addDet, archGlassPBR, archSolidPBR, box, cyl, edges, ext, goldM, lampLM, matAndesite, matSolar, spireM, stoneLM, w1PO, w1Pool } = ctx;
+  const { LMK, addDet, box, cyl, edges, ext, goldM, lampLM, matAndesite, matSolar, stoneLM, w1Pool } = ctx;
   const { frame, hollowParapet, offR, polyLimasan, safeInset } = ctx.LK;
-  const solid = (color, key, roughness = 0.6, metalness = 0.04) => archSolidPBR(new THREE.MeshStandardMaterial({ color, roughness, metalness }), key, { scale: 0.36, wetK: 0.22 });
-  const white = solid(0xd9d8d2, 'prWhite', 0.5), cream = solid(0xc9c1ae, 'prCream'), maroon = solid(0x3f1a1e, 'prMaroon', 0.82), deck = solid(0x83857f, 'prDeck', 0.86);
-  const hedge = solid(0x2b5424, 'prHedge', 0.92), turf = solid(0x38602c, 'prTurf', 0.92), soil = solid(0x5f4a38, 'prSoil', 0.95), path = solid(0x77695c, 'prPath', 0.9), kerb = solid(0x7d4a3a, 'prKerb', 0.86), pave = solid(0x86817a, 'prPave', 0.84);
-  const asph = solid(0x34373c, 'prAsph', 0.86), iron = solid(0x17191b, 'prIron', 0.44, 0.5), gothic = solid(0x1f5c44, 'prGothic', 0.5, 0.3), brick = solid(0x8d4f40, 'prBrick', 0.8);
-  const tones = [solid(0x9a9b98, 'prTombA', 0.72), solid(0x7b7d7c, 'prTombB', 0.8), solid(0xb9b7b0, 'prTombC', 0.62)], marble = solid(0xd6d3ca, 'prMarble', 0.5);
-  const glass = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x23323c, roughness: 0.08, metalness: 0.16, ...w1PO }), 'prGlass', { floorH: 3.5, bayW: 2, envBoost: 1.6, nightLit: 1.1 });
-  const teal = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2c6468, roughness: 0.07, metalness: 0.18, ...w1PO }), 'prTeal', { floorH: 3.8, bayW: 2.2, envBoost: 1.9, nightLit: 1.2 });
-  const carMats = [solid(0xb9bfc5, 'prCarA', 0.3, 0.5), solid(0x1f2328, 'prCarB', 0.3, 0.5), solid(0xdfe1e2, 'prCarC', 0.3, 0.4), solid(0x7a1f22, 'prCarD', 0.3, 0.4)];
+  const { angel, asph, brick, car, carMats, civicBlock, cream, deck, faceFrame, fenceRun, glass, gothic, hedge, iron, kerb, lantern, marble, maroon, outFrame, path, pave, rectRing, soil, solid, teal, text, tones, turf, white } = civicKit(ctx);
   const G = (o = PP.ORIGIN, a = PP.A) => frame(o[0], o[1], a);
-  const outFrame = (x, z, nx, nz) => frame(x, z, Math.atan2(-nx, nz));
-  const rectRing = (fr, hu, hv) => [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]].map(([u, v]) => fr.P(u, v));
-  const text = (mat, t, fr, u, v, y, h, fid, depth = 0.12, track = 0.12) => { const [x, z] = fr.P(u, v); put3DText(LMK, mat, t, x, y, z, fr.v[0], fr.v[1], h, depth, fid, track, 0.06); };
-  const car = (x, z, yaw, y0, i) => {
-    const f = frame(x, z, yaw), m = carMats[((i % 4) + 4) % 4];
-    LMK.put(m, box(f, 0, 0, y0 + 0.25, 4.3, 0.62, 1.75), -1); LMK.put(iron, box(f, -0.15, 0, y0 + 0.87, 2.4, 0.48, 1.55), -1); LMK.put(m, box(f, -0.15, 0, y0 + 1.35, 2.1, 0.07, 1.5), -1);
-    LMK.put(iron, box(f, 0, 0, y0 + 0.02, 3.4, 0.3, 1.6), -1);
-  };
-  const lantern = (x, z, y0) => { LMK.put(spireM, cyl(x, z, y0 - 0.1, 3.6, 0.1, 0.06, 6), -1); LMK.put(lampLM, new THREE.SphereGeometry(0.22, 8, 6).translate(x, y0 + 3.65, z), -1); };
-  const angel = (x, z, y0, s, yaw, fid) => {
-    const f = frame(x, z, yaw);
-    LMK.put(marble, cyl(x, z, y0, 1.5 * s, 0.42 * s, 0.22 * s, 10), fid); LMK.put(marble, new THREE.SphereGeometry(0.19 * s, 10, 8).translate(x, y0 + 1.72 * s, z), fid);
-    for (const k of [-1, 1]) {
-      LMK.put(marble, new THREE.BoxGeometry(0.62 * s, 1.25 * s, 0.1 * s).rotateZ(-k * 0.35).translate(k * 0.42 * s, 1.15 * s, -0.2 * s).rotateY(f.ry).translate(x, y0, z), fid);
-      LMK.put(marble, new THREE.BoxGeometry(0.13 * s, 0.7 * s, 0.13 * s).rotateX(-0.5).translate(k * 0.24 * s, 1.05 * s, 0.2 * s).rotateY(f.ry).translate(x, y0, z), fid);
-    }
-  };
-  const fenceRun = (a, b, fid) => {
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]), f = frame((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(b[1] - a[1], b[0] - a[0])), n = Math.max(1, Math.round(l / 5)), sp = l / n;
-    LMK.put(white, box(f, 0, 0, -0.15, l, 0.75, 0.3), fid);
-    for (const y of [0.75, 1.9]) LMK.put(iron, box(f, 0, 0, y, l, 0.06, 0.05), fid);
-    for (let u = -l / 2 + 0.2; u < l / 2; u += 0.34) LMK.put(iron, box(f, u, 0, 0.6, 0.04, 1.6, 0.04), fid);
-    for (let i = 0; i < n; i++) { const u = -l / 2 + i * sp; LMK.put(white, box(f, u, 0, -0.15, 0.55, 2.55, 0.55), fid); LMK.put(white, box(f, u, 0, 2.4, 0.75, 0.16, 0.75), fid); }
-  };
-
-  /* Civic slab block: glazed floors, spandrels, piers; maroon hip roof with a white flat rim, or a flat plant roof */
-  const civicBlock = ({ fid, ring, o, cx, cz }, { H, floors, roof, rise = 5 }) => {
-    const gf = Math.min(4.2, H / floors + 0.5), fh = (H - gf) / Math.max(1, floors - 1), put = (m, g) => LMK.put(m, g, fid);
-    put(turf, ext([offR(ring, 1.8)], -0.15, PP.BED_Y));
-    put(matAndesite, ext([ring], -0.15, 0.5)); put(glass, ext([safeInset(ring, 0.65)], 0.5, H - 0.4));
-    for (let k = 0; k < floors; k++) { const y = k ? gf + (k - 1) * fh : 0.5; put(white, ext([safeInset(ring, 0.08)], y, y + (k ? fh * 0.42 : 0.9))); }
-    put(white, ext([ring], H - 0.9, H));
-    for (const e of edges(ring, 5)) {
-      const s = ((e.a[0] + e.b[0]) / 2 - cx) * e.n[0] + ((e.a[1] + e.b[1]) / 2 - cz) * e.n[1] >= 0 ? 1 : -1, n = Math.max(1, Math.round(e.l / 4.4));
-      const f = outFrame((e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2, e.n[0] * s, e.n[1] * s);
-      for (let i = 0; i < n; i++) if (i !== n >> 1) put(hedge, box(f, -e.l / 2 + (i + 0.5) * e.l / n, 1, 0.1, e.l / n - 1.2, 0.75, 0.8));
-      for (let i = 0; i <= n; i++) put(white, box(f, -e.l / 2 + i * e.l / n, -0.1, 0, i % n ? 0.5 : 1.1, H - 0.2, 0.75));
-      if (H > 14) for (let i = 0; i < n; i += 3) for (let k = 1; k < floors - 1; k += 2) put(cream, box(f, -e.l / 2 + (i + 0.5) * e.l / n, 0.25, gf + k * fh + 0.2, 0.9, 0.6, 0.4));
-    }
-    if (roof === 'hip') {
-      put(white, ext([offR(ring, 1.3)], H, H + 0.45)); put(maroon, polyLimasan(safeInset(ring, 1), H + 0.45, rise, 0.2, Math.min(9, (Math.min(o.L, o.W) / 2 - 1) * 0.8), 4));
-    } else {
-      put(deck, ext([safeInset(ring, 0.3)], H - 0.1, H + 0.06)); put(white, hollowParapet(ring, H - 0.1, H + 1.1, 0.05, 0.45));
-      const um = (o.u0 + o.u1) / 2, vm = (o.v0 + o.v1) / 2, hit = (u, v, m) => { const r = safeInset(ring, m), [x, z] = o.P(u, v); return PP.insideBy(r, x, z, 0); };
-      if (hit(um, vm, 3)) { put(white, box(o, um, vm, H, 6, 3, 4.6)); put(deck, box(o, um, vm, H + 3, 6.5, 0.2, 5.1)); }
-      for (let u = o.u0 + 4; u < o.u1 - 3; u += 5.5) for (const v of [vm - 3.4, vm + 3.4]) if (Math.abs(u - um) > 6 && hit(u, v, 2)) {
-        if (Math.round(u) % 3) { put(cream, box(o, u, v, H + 0.06, 1.8, 1.1, 1.3)); put(iron, cyl(...o.P(u, v), H + 1.16, 0.08, 0.5, 0.5, 12)); } else put(stoneLM, cyl(...o.P(u, v), H + 0.06, 1.9, 0.85, 0.85, 14));
-      }
-    }
-    return put;
-  };
-  const faceFrame = (o, dx, dz) => {
-    const um = (o.u0 + o.u1) / 2, vm = (o.v0 + o.v1) / 2, all = [[o.u, um + o.L / 2, vm, o.W], [[-o.u[0], -o.u[1]], um - o.L / 2, vm, o.W], [o.v, um, vm + o.W / 2, o.L], [[-o.v[0], -o.v[1]], um, vm - o.W / 2, o.L]];
-    const [n, u, v, w] = all.sort((p, q) => (q[0][0] * dx + q[0][1] * dz) - (p[0][0] * dx + p[0][1] * dz))[0];
-    return { fr: outFrame(...o.P(u, v), n[0], n[1]), w };
-  };
 
   /* 1) MUSEUM: Doric gable portico and hall */
   addDet('w199031142', ({ fid, ring }) => {
@@ -197,15 +135,15 @@ export function initPrasastiDistrict(ctx) {
     { const [x, z] = f.P(0, B.hv + 1.4); put(stoneLM, cyl(x, z, 0.1, 0.6, 1.4, 1.2, 8)); put(white, cyl(x, z, 0.7, 13, 0.11, 0.06, 8)); const ff = frame(x, z, PP.A); put(carMats[3], box(ff, 1.3, 0, 12.6, 2.5, 0.8, 0.07)); put(white, box(ff, 1.3, 0, 11.8, 2.5, 0.8, 0.07)); }
     for (const su of [-1, 1]) for (const v of [-16, -5, 6, 16]) lantern(...f.P(su * (B.apronU - 2.6), v), 0.2);
     PP.LOTS.forEach((l, li) => {
-      const g = G(l.o); put(asph, box(g, 0, 0, -0.15, l.hu * 2, 0.35, l.hv * 2));
+      const g = G(l.o); put(asph, box(g, 0, 0, -0.15, l.hu * 2, 0.15 + PP.LOT_Y, l.hv * 2));
       for (const s of [-1, 1]) for (let v = -l.hv + 1.5, i = li * 5; v < l.hv - 1; v += 2.7, i++) {
         put(white, box(g, s * (l.hu - 2.4), v - 1.35, 0.1, 4.6, 0.125, 0.1));
         if ((i * 7 + (s > 0 ? 3 : 0)) % 6 !== 4) car(...g.P(s * (l.hu - 2.5), v), PP.A + (s > 0 ? 0 : Math.PI), 0.2, i * 3 + s);
       }
       for (let v = -l.hv + 4; v < l.hv - 2; v += 8) (ctx.state.EXTRA_TREES ||= []).push([...g.P(l.hu < 8 ? -l.hu - 0.2 : 0, v), 'ketapang_tier', 0.6, 1.1, 2]);
     });
-    { const l = PP.NORTH_STRIP, g = G(l.o); put(soil, box(g, 0, 0, -0.15, l.hu * 2, 0.33, l.hv * 2));
-      for (let u = -l.hu + 2, i = 0; u < l.hu - 1; u += 2.8, i++) { if (i % 5 !== 3) car(...g.P(u, 1), PP.A + Math.PI / 2, 0.18, i); if (i % 4 === 1) (ctx.state.EXTRA_TREES ||= []).push([...g.P(u + 1.4, -2.8), i % 8 === 1 ? 'mahoni' : 'angsana', 0.8, 1.1, 2]); } }
+    { const l = PP.NORTH_STRIP, g = G(l.o); put(soil, box(g, 0, 0, -0.15, l.hu * 2, 0.15 + PP.LOT_Y, l.hv * 2));
+      for (let u = -l.hu + 2, i = 0; u < l.hu - 1; u += 2.8, i++) { if (i % 5 !== 3) car(...g.P(u, 1), PP.A + Math.PI / 2, PP.LOT_Y, i); if (i % 4 === 1) (ctx.state.EXTRA_TREES ||= []).push([...g.P(u + 1.4, -2.8), i % 8 === 1 ? 'mahoni' : 'angsana', 0.8, 1.1, 2]); } }
   });
   addDet('w28934615', b => civicBlock(b, { H: 9, floors: 2, roof: 'hip', rise: 4 }));
   addDet('w496643335', b => civicBlock(b, { H: 17.5, floors: 5, roof: 'hip', rise: 4.5 }));

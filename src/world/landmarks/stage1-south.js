@@ -8,12 +8,16 @@ import { initGbkRoadCorridorEngine } from './gbk-road-corridor-engine.js';
 import { initDprSenayanPalmerahBlocks } from './dpr-senayan-palmerah-blocks.js';
 import { initScbdSemanggi } from './scbd-semanggi.js';
 import { initScbdOuterDistrict } from './scbd-outer-district.js';
+import { initScbdGarden } from './scbd-garden.js';
 import { initBlokmCswMbloc } from './blokm-csw-mbloc.js';
 import { initSudirmanKuninganGatsu } from './sudirman-kuningan-gatsu.js';
 import { initSudirmanMidCorridor } from './sudirman-mid-corridor.js';
 import { initSudirmanBenhilPrecinct } from './sudirman-benhil-precinct.js';
 import { initSemanggiQuadrant } from './semanggi-quadrant.js';
 import { initJakartaNotableMalls } from './jakarta-notable-malls.js';
+import { initSatrioMalls } from './satrio-malls.js';
+import { initRasunaBuildings } from './rasuna-buildings.js';
+import { initRasunaEpicentrum } from './rasuna-epicentrum.js';
 import { initJakselIconicVenues } from './jaksel-iconic-venues.js';
 import { initJakselEnvDetails } from '../streetscape/jaksel-env-details.js';
 
@@ -35,12 +39,16 @@ export function getSouthLandmarkTasks(ctx) {
     ['jakselIconicVenues', () => initJakselIconicVenues(ctx)],
     ['scbdSemanggi', () => initScbdSemanggi(ctx)],
     ['scbdOuterDistrict', () => initScbdOuterDistrict(ctx)],
+    ['scbdGarden', () => initScbdGarden(ctx)],
     ['blokmCswMbloc', () => initBlokmCswMbloc(ctx)],
     ['sudirmanKuninganGatsu', () => initSudirmanKuninganGatsu(ctx)],
     ['sudirmanMidCorridor', () => initSudirmanMidCorridor(ctx)],
     ['sudirmanBenhilPrecinct', () => initSudirmanBenhilPrecinct(ctx)],
     ['semanggiQuadrant', () => initSemanggiQuadrant(ctx)],
     ['jakartaNotableMalls', () => initJakartaNotableMalls(ctx)],
+    ['satrioMalls', () => initSatrioMalls(ctx)],
+    ['rasunaBuildings', () => initRasunaBuildings(ctx)],
+    ['rasunaEpicentrum', () => initRasunaEpicentrum(ctx)],
     ['jakselEnvDetails', () => initJakselEnvDetails(ctx)],
   ];
 }

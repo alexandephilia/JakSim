@@ -953,7 +953,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     turf: 3600, planter: 1400, bench: 900, bin: 600, sign: 600, nameplate: 0, trash: 400, rail: 600, sep: 1000,
     pklTent: 650, ojolHub: 240, cart: 420, gapura: 480, poskam: 360, shed: 900, stair: 500, warung: 500, tent: 500, dirsign: 240, cyl: 1400, oct: 900,
     clusterGate: 280, komplekPortal: 360, posSatpam: 320, culdesacIsland: 160, clusterLamp: 1800, convexMirror: 320, courtHoop: 280, courtNet: 220, parkGazebo: 180, parkPlay: 140,
-  }) : { car: T3(6000, 14000, 23500), roadCar: T3(4000, 8800, 14200), moto: T3(6000, 14000, 23000), roadMoto: T3(7400, 16200, 25500), shrub: T3(12000, 27000, 44000), grate: T3(6800, 17000, 27000), bollard: T3(5000, 12000, 20000), fence: T3(10000, 23500, 40000), box: T3(40000, 94000, 155000), clusterLamp: T3(2600, 5200, 8200) };
+  }) : { car: T3(6000, 14000, 23500), roadCar: T3(4000, 8800, 14200), moto: T3(6000, 14000, 23000), roadMoto: T3(7400, 16200, 25500), shrub: T3(12000, 27000, 44000), grate: T3(6800, 17000, 27000), bollard: T3(5000, 12000, 20000), fence: T3(10000, 23500, 40000), box: T3(40000, 94000, 155000), clusterLamp: T3(3400, 8000, 13000) };
   const I = {}; for (const k in U) I[k] = [];
   const add = (u, x, y, z, ang, sx, sy, sz, c) => I[u].push([x, y, z, ang, sx, sy, sz, c[0], c[1], c[2]]); // cap diterapkan saat render dengan penipisan merata (bukan potong urutan → bias wilayah)
   const CON = [0.74, 0.72, 0.68], STEEL = [0.6, 0.62, 0.64], CARC = [[0.92, 0.92, 0.9], [0.12, 0.13, 0.14], [0.62, 0.64, 0.66], [0.55, 0.08, 0.08], [0.15, 0.25, 0.45], [0.75, 0.72, 0.66], [0.3, 0.32, 0.34]];
@@ -1715,7 +1715,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     _nbOut[0] = best; _nbOut[1] = bd;
     return _nbOut;
   };
-  let nEmpty = 0, _oct0 = performance.now();
+  let nEmpty = 0, nPocketTree = 0, nPocketBed = 0, _oct0 = performance.now();
+  const POCKET_TREES = ['mahoni', 'ketapang', 'ketapang_tier', 'pisang', 'angsana', 'tabebuya', 'palem'], POCKET_BLOOM = [[0.78, 0.2, 0.44], [0.9, 0.66, 0.14], [0.86, 0.34, 0.14], [0.6, 0.32, 0.7]];
   const getObbA = B => (B._obbA !== undefined ? B._obbA : (B._obbA = -ARCH.obb(B.ring).a));
   const _lotStep = mUltraStr ? 3 : 2;
   for (let j = 0; j < NZ; j += _lotStep) {
@@ -1778,10 +1779,21 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
             add('shrub', sx, 0.12, sz, q * 6.28, 1.38, 0.80, 1.28, colS);
           }
         }
+        /* Open pockets between houses and shops: a tree, or a planted corner */
+        if (!isPublicVerge && d >= 3.4 && !B.lm && !isFormalDistrictAt(x, z)) {
+          if (q < 0.42) { (ctx.state.EXTRA_TREES ||= []).push([x + (q2 - 0.5) * 3, z + (q - 0.5) * 3, d < 5 ? (q2 < 0.5 ? 'palem' : 'glodokan') : POCKET_TREES[Math.floor(q2 * POCKET_TREES.length)], 0.62 + q * 0.6, 0.9, 2]); nPocketTree++; }
+          else if (q < 0.74) for (let k = 0; k < 3; k++) {
+            const a = k * 2.1 + q * 6.28, sx = x + Math.cos(a) * 1.1, sz = z + Math.sin(a) * 1.1;
+            if (roadNear(sx, sz, -1, 1.8) || inBld(sx, sz, 0.8)) continue;
+            add('shrub', sx, 0.12, sz, a, 0.95 + q2 * 0.5, 0.62 + q2 * 0.3, 0.9 + q * 0.4, k === 2 ? POCKET_BLOOM[Math.floor(q2 * POCKET_BLOOM.length)] : [0.15 + q2 * 0.08, 0.37 + q * 0.14, 0.13]); nPocketBed++;
+          }
+        }
       }
       continue;
     }
   }
+
+  window.__pockets = { trees: nPocketTree, beds: nPocketBed };
 
   /* ---- 5B) TAMAN RAWA KEPA (w28931539): semak bintik acak dihapus & diganti border hedge rapi sejajar tepi jalan,
      pagar taman besi hijau DKI, kanstin hitam-putih, & hutan pohon peneduh rimbun di `tomang-bridge-corridor.js` + `trees-wind-bakes.js`! ---- */
@@ -2437,20 +2449,20 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         nConvexMirrors++;
       }
 
-      // Residential cluster / komplek warm-white pole lamps every 26m along non-kampung residential streets
+      // Residential cluster / komplek warm-white pole lamps every 26m along residential streets
       const lampGrid = new Map();
       for (let riL = 0; riL < ROADS.length; riL++) {
         if ((riL & 127) === 0) await maybeYield();
         const rd = ROADS[riL];
         const r = rd.r;
         if (r.y || r.underpass || (r.c !== 'residential' && r.c !== 'living_street')) continue;
-        if ((r.w || 4) < 3.4 || (r.w || 4) > 8.8 || rd.pl.L < 22) continue;
+        if ((r.w || 4) < 2.4 || (r.w || 4) > 8.8 || rd.pl.L < 22) continue;
         const stepL = 26;
         let sideFlip = (idNum(r.id) & 1) ? 1 : -1;
         for (let s = 10; s < rd.pl.L - 8; s += stepL) {
           const [lx0, lz0] = rd.pl.at(s);
           const znL = ctx.state.ZONEAT(lx0, lz0);
-          if (znL === 'kampung' || znL === 'cbd' || znL === 'hub' || inParkingArea(lx0, lz0)) continue;
+          if (znL === 'cbd' || znL === 'hub' || inParkingArea(lx0, lz0)) continue;
           sideFlip = -sideFlip;
           const solvedL = solveCurbPropPlacement(rd, s, sideFlip, SIDEWALK.has(r.c) ? 1.85 : 0.58, 0.24, 0.24, roadIntel, solverChecks)
             || solveCurbPropPlacement(rd, s, -sideFlip, SIDEWALK.has(r.c) ? 1.85 : 0.58, 0.24, 0.24, roadIntel, solverChecks);

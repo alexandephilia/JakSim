@@ -161,6 +161,14 @@ const RUKO_POOL = [
 
 const NON_RUKO_KITS = new Set(['mcdonalds', 'kfc', 'podium_tenant', 'cinema_marquee', 'civic_crest', 'spbu_brand']);
 
+/* Minimarkets and coffee chains trade from their own lots (street-lots.js); a drawn ruko unit goes to a street trade instead. */
+const LOT_KITS = new Set(['indomaret_std', 'indomaret_pt', 'alfamart', 'modern_mini', 'kopi_kenangan', 'janji_jiwa', 'fore_coffee', 'starbucks']);
+const RUKO_TRADES = [13, 14, 15, 16, 17, 18, 24, 25, 26, 27, 29, 30, 31, 35, 37, 52, 53, 58, 59, 60, 61, 62, 63];
+export function rukoTenant(b, h) {
+  if (!b || !LOT_KITS.has(b.kit)) return b;
+  return JKT_BRANDS[RUKO_TRADES[Math.floor(((h * 997) % 1) * RUKO_TRADES.length)]];
+}
+
 export function pickRukoBrand(rName, hVal, zone = 'mixed', regionMeta = null) {
   const hint = regionMeta?.brandHint || '';
   if (hint) {
@@ -173,11 +181,11 @@ export function pickRukoBrand(rName, hVal, zone = 'mixed', regionMeta = null) {
   }
   if (regionMeta?.region === 'kyai_tapa' && regionMeta.subzone) {
     const bid = pickKyaiTapaBrandId(regionMeta.subzone, hVal);
-    return bid >= 0 ? JKT_BRANDS[bid] : null;
+    return bid >= 0 ? rukoTenant(JKT_BRANDS[bid], hVal) : null;
   }
   if (regionMeta?.region === 'sudirman_gatsu' && regionMeta.subzone) {
     const bid = pickSudirmanGatsuBrandId(regionMeta.subzone, hVal);
-    return bid >= 0 ? JKT_BRANDS[bid] : null;
+    return bid >= 0 ? rukoTenant(JKT_BRANDS[bid], hVal) : null;
   }
   if (regionMeta?.trustedStreetFront === false) return null;
   let brandRate = zone === 'cbd' || zone === 'hub' ? 0.56 : zone === 'kampung' ? 0.30 : 0.46;
@@ -190,14 +198,14 @@ export function pickRukoBrand(rName, hVal, zone = 'mixed', regionMeta = null) {
   const p = hVal / brandRate;
   if (regionMeta?.district) {
     const dBid = pickDistrictRukoBrandId(regionMeta.district, p);
-    if (dBid >= 0 && JKT_BRANDS[dBid]) return JKT_BRANDS[dBid];
+    if (dBid >= 0 && JKT_BRANDS[dBid]) return rukoTenant(JKT_BRANDS[dBid], hVal);
   }
   let acc = 0;
   for (let i = 0; i < RUKO_POOL.length; i++) {
     acc += RUKO_POOL[i][1];
-    if (p <= acc) return JKT_BRANDS[RUKO_POOL[i][0]];
+    if (p <= acc) return rukoTenant(JKT_BRANDS[RUKO_POOL[i][0]], hVal);
   }
-  return JKT_BRANDS[0];
+  return rukoTenant(JKT_BRANDS[0], hVal);
 }
 
 export function pickCommercialBrand(rName, hVal, l, H, A, mh = 0, t = '', regionMeta = null) {
@@ -227,7 +235,7 @@ export function pickCommercialBrand(rName, hVal, l, H, A, mh = 0, t = '', region
     const normH = hVal / standaloneCap;
     if (regionMeta?.district) {
       const db = pickDistrictStandaloneBrandId(regionMeta.district, normH);
-      if (db >= 0 && JKT_BRANDS[db]) return JKT_BRANDS[db];
+      if (db >= 0 && JKT_BRANDS[db]) return LOT_KITS.has(JKT_BRANDS[db].kit) ? null : JKT_BRANDS[db];
     }
     if (normH < 0.11) return JKT_BRANDS[8];  // McDonald's
     if (normH < 0.20) return JKT_BRANDS[9];  // KFC
@@ -236,8 +244,8 @@ export function pickCommercialBrand(rName, hVal, l, H, A, mh = 0, t = '', region
     if (normH < 0.44) return JKT_BRANDS[51]; // Mie Gacoan
     if (normH < 0.52) return JKT_BRANDS[44]; // Kopi Nako glasshouse
     if (normH < 0.60) return JKT_BRANDS[40]; // Starbucks Pavilion
-    if (normH < 0.70) return JKT_BRANDS[0];  // Standalone Indomaret
-    if (normH < 0.80) return JKT_BRANDS[2];  // Standalone Alfamart
+    /* Unnamed minimarkets come only from street-lots.js, which plants them on parcels with a yard and a pylon. */
+    if (normH < 0.80) return null;
     if (normH < 0.87) return JKT_BRANDS[53]; // RM Padang Sederhana (Gonjong)
     if (normH < 0.93) return JKT_BRANDS[15]; // Standalone Apotek K-24
     return JKT_BRANDS[20 + Math.floor((normH - 0.93) * 57) % 4]; // Standalone Bank Branch

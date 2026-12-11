@@ -15,7 +15,11 @@ import { initPlazaIndonesiaSurroundings } from './plaza-indonesia-surroundings.j
 import { initDukuhAtasKotaBni } from './dukuh-atas-kota-bni.js';
 import { initHeritageNorthWest } from './heritage-north-west.js';
 import { initPasarBaruDistrict } from './pasar-baru-district.js';
+import { initMerdekaSelatanCivic } from './merdeka-selatan-civic.js';
 import { initPrasastiDistrict } from './prasasti-district.js';
+import { initJuandaStation } from './juanda-station.js';
+import { initBantengPrecinct } from './banteng-precinct.js';
+import { initStreetLots } from './street-lots.js';
 
 export function getCentralLandmarkTasks(ctx) {
   return [
@@ -24,6 +28,7 @@ export function getCentralLandmarkTasks(ctx) {
     ['monasRingOuterBlocks', () => initMonasRingOuterBlocks(ctx)],
     ['majapahitIslandPark', () => initMajapahitIslandPark(ctx)],
     ['monasSouthRing', () => initMonasSouthAndRing(ctx)],
+    ['merdekaSelatanCivic', () => initMerdekaSelatanCivic(ctx)],
     ['pejambonRspadKkp', () => initPejambonRspadKkp(ctx)],
     ['heritageNW', () => initHeritageNorthWest(ctx)],
     ['pasarBaruDistrict', () => initPasarBaruDistrict(ctx)],
@@ -37,5 +42,8 @@ export function getCentralLandmarkTasks(ctx) {
     ['grandSahid', () => initGrandSahid(ctx)],
     ['plazaIndonesiaSurroundings', () => initPlazaIndonesiaSurroundings(ctx)],
     ['dukuhAtasKotaBni', () => initDukuhAtasKotaBni(ctx)],
+    ['juandaStation', () => initJuandaStation(ctx)],
+    ['bantengPrecinct', () => initBantengPrecinct(ctx)],
+    ['streetLots', () => initStreetLots(ctx)],
   ];
 }

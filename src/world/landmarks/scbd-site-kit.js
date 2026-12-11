@@ -33,10 +33,6 @@ export function initScbdSiteKit(ctx, H) {
   } = H;
   const scbdSiteProps = createJakartaUrbanProps(ctx);
 
-  /* SUPPRESS ALL RANDOM STAGE-0 WILD TREE CONFETTI ACROSS SCBD CORE & ROGUE GENERIC PROPS IN CURATED PLAZAS! */
-  ctx.CUSTOM_NO_TREE_RECTS = (ctx.CUSTOM_NO_TREE_RECTS || []).concat([
-    [-2535, -1555, 4415, 5195], // Entire SCBD core + East SCBD Lot 23, Elysee & Taman Widya Chandra (zero stray Stage-0 trees inside parking lots!)
-  ]);
   ctx.CUSTOM_STERILE_RECTS = (ctx.CUSTOM_STERILE_RECTS || []).concat([
     [-2166, -2002, 4958, 5106], // Lot 17 North & South Mobility & Parking Hub
     [-1986, -1950, 5090, 5134], // 18 Parc Place Teardrop Roundabout
@@ -50,7 +46,7 @@ export function initScbdSiteKit(ctx, H) {
       if (!treeHash.tryInsert(x, z, minDist)) return false;
     }
     const r = h01(x, z, 77);
-    const entry = [x, z, species, sc * (0.90 + r * 0.18), r * 6.28, 3];
+    const entry = [x, z, species, sc * (0.90 + r * 0.18), 0.9, yBase > 1.0 ? 3 : 2];
     if (yBase > 1.0) entry.push(yBase);
     ctx.state.EXTRA_TREES.push(entry);
     return true;
@@ -182,6 +178,11 @@ export function initScbdSiteKit(ctx, H) {
     for (const [px, pz] of rg) { if (px < x0) x0 = px; if (px > x1) x1 = px; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz; }
     scbdParkingPolys.push([rg, x0, x1, z0, z1]);
   }
+  /* Trees stay out of the painted lots and synthetic halls only. A blanket rect over SCBD also deletes the curated
+     planting: mode 2 is refused on entry and mode 3 is culled again by the next region's flushStage1Trees. */
+  ctx.CUSTOM_NO_TREE_RECTS = (ctx.CUSTOM_NO_TREE_RECTS || []).concat(
+    scbdParkingPolys.map(p => p.slice(1)),
+    [[-2162, -2058, 4657.8, 4672.2], [-1852, -1748, 4657.5, 4672.5]]); // underpass trenches
   const inParkingPoly = (x, z, pad = 0.0) => {
     const pad2 = pad * pad;
     for (let i = 0; i < scbdParkingPolys.length; i++) {
@@ -922,7 +923,7 @@ export function initScbdSiteKit(ctx, H) {
       [-2320.0, 5142.0,  0.20, 14.0], // Jl. Senopati approaching ASHTA District 8
     ];
     for (const [gx, gz, gang, gspan] of gantrySpots) {
-      scbdSiteProps.putWayfindingGantryRPPJ(gx, gz, gang, gspan, { clearH: 5.5, withClearanceBar: false, boardCount: 2, fid: fidKit });
+      scbdSiteProps.putWayfindingGantryRPPJ(gx, gz, gang, gspan, { clearH: 5.5, fid: fidKit });
     }
     /* Curated SCBD Shuttle / TransJakarta Feeder Bus Haltes + Stormwater Drain Grates & PLN Utility Cabinets */
     for (const [hx, hz, hang] of [
@@ -1464,45 +1465,7 @@ export function initScbdSiteKit(ctx, H) {
      8) PILLAR 1 (ENVIRONMENTAL PROPS): 3 RPPJ GANTRIES, SIGNALS & BOLLARDS
      ========================================================================= */
   {
-    const buildRppjGantry = (gx, gz, gang, spanW, leftLines, rightLines) => {
-      const fr = frame(gx, gz, gang);
-      const hw = spanW * 0.5, hBeam = 6.2;
-      for (const sd of [-1, 1]) {
-        LMK.put(matGranitePave, box(fr, 0, sd * hw, 0.10, 1.15, 0.65, 1.15), fidKit);
-        LMK.put(matScbdSilver, box(fr, -0.22, sd * hw, 0.65, 0.22, hBeam + 0.9, 0.22), fidKit);
-        LMK.put(matScbdSilver, box(fr, +0.22, sd * hw, 0.65, 0.22, hBeam + 0.9, 0.22), fidKit);
-      }
-      LMK.put(matScbdSilver, box(fr, 0, 0, hBeam, 0.24, 0.20, spanW + 0.6), fidKit);
-      LMK.put(matScbdSilver, box(fr, 0, 0, hBeam + 0.85, 0.24, 0.20, spanW + 0.6), fidKit);
-      for (let dv = -hw + 1.0; dv <= hw - 1.0; dv += 2.2) {
-        LMK.put(matScbdSilver, box(fr, 0, dv, hBeam, 0.12, 0.88, 0.12), fidKit);
-      }
-      const mkBoard = (lines, arrow) => mkGantryMat(512, 256, (c, w, h) => {
-        c.fillStyle = '#0d5ca8'; c.fillRect(0, 0, w, h);
-        c.strokeStyle = '#ffffff'; c.lineWidth = 10; c.strokeRect(10, 10, w - 20, h - 20);
-        c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.font = '800 36px "Helvetica Neue", Arial, sans-serif';
-        lines.forEach((ln, idx) => c.fillText(ln, w * 0.5, 58 + idx * 44, w - 48));
-        c.font = '900 66px "Helvetica Neue", Arial, sans-serif';
-        c.fillText(arrow, w * 0.5, h - 46);
-      }, { glow: 0.08, nightGlow: 0.78 });
-      const mL = mkBoard(leftLines[0], leftLines[1]);
-      const mR = mkBoard(rightLines[0], rightLines[1]);
-      LMK.put(matScbdSilver, box(fr, 0, -hw * 0.42, hBeam - 0.55, 0.16, 2.25, 4.35), fidKit);
-      LMK.put(matScbdSilver, box(fr, 0, +hw * 0.42, hBeam - 0.55, 0.16, 2.25, 4.35), fidKit);
-      addFlatPanel(mL, 4.2, 2.1, fr, -0.10, -hw * 0.42, hBeam + 0.56, -Math.PI * 0.5);
-      addFlatPanel(mR, 4.2, 2.1, fr, -0.10, +hw * 0.42, hBeam + 0.56, -Math.PI * 0.5);
-    };
-
-    buildRppjGantry(-2054.5, 4832.0, -Math.PI * 0.5, 16.5,
-      [['GATOT SUBROTO', 'WIDYA CHANDRA', '(VIA TUNNEL)'], '↰'],
-      [['BURSA EFEK INDONESIA', 'SUDIRMAN'], '↑']);
-    buildRppjGantry(-2194.0, 4674.0, -0.24, 18.5,
-      [['PACIFIC PLACE', 'BURSA EFEK'], '↗'],
-      [['UNDERPASS SCBD', 'GATOT SUBROTO'], '↑']);
-    buildRppjGantry(-1738.0, 4672.0, 0.24, 17.5,
-      [['JL. WIDYA CHANDRA', 'GATOT SUBROTO'], '↑'],
-      [['SENOPATI', 'SCBD PARK'], '↘']);
+    for (const [gx, gz] of [[-2194, 4674], [-1738, 4672]]) scbdSiteProps.putWayfindingGantryRPPJ(gx, gz, 0, 0, { clearH: 5.5, fid: fidKit });
 
     /* Traffic Signal Cantilevers with Green Countdown LEDs at all 4 Yellow Box Junctions */
     const sigCorners = [

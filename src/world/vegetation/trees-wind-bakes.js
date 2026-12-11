@@ -21,6 +21,8 @@ import { resolveJakartaDistrict, isEliteResidentialDistrict } from '../buildings
 import { KARET_NO_TREE_RECTS } from '../landmarks/karet-hotels-plan.js';
 import { DUKUH_ATAS_NO_TREE_RECTS } from '../landmarks/dukuh-atas-kota-bni-plan.js';
 import { KOTA_BNI_NO_TREE_RECTS } from '../landmarks/kota-bni-plan.js';
+import { BANTENG_NO_TREE_RECTS } from '../landmarks/banteng-plan.js';
+import { outline as juandaOutline } from '../landmarks/juanda-plan.js';
 import { HI_NO_TREE_RECTS } from '../landmarks/hotel-indonesia-plan.js';
 import { SENAYAN_CITY_NO_TREE_RECTS, SENAYAN_GOLF_NO_TREE_RECTS } from '../landmarks/senayan-city-zone-plan.js';
 import { SENAYAN_PRECINCT_NO_TREE_RECTS, SENAYAN_PRECINCT_NIGHT_LAMPS } from '../landmarks/senayan-precinct-plan.js';
@@ -638,17 +640,8 @@ const BH_G = 24, BH_ALL = new Map();
   };
   for (const st of (ctx.state.ELEVST || [])) if (st?.rings?.[0]) addFootprintB(st.rings[0], 22);
   {
-    /* Stasiun Juanda elevated concourse + 3 m cantilevered canopy envelope (328,-1769 -> 322.6,-1915, half-width 15.5 m) */
-    const jA = [328.0, -1769.0], jB = [322.6, -1915.0];
-    const jc = [(jA[0] + jB[0]) * 0.5, (jA[1] + jB[1]) * 0.5];
-    const jdx = jB[0] - jA[0], jdz = jB[1] - jA[1], jL = Math.hypot(jdx, jdz) || 1;
-    const jax = [jdx / jL, jdz / jL], jnv = [-jax[1], jax[0]], jHL = jL * 0.5 + 4.0, jHW = 15.5;
-    addFootprintB([
-      [jc[0] - jax[0] * jHL - jnv[0] * jHW, jc[1] - jax[1] * jHL - jnv[1] * jHW],
-      [jc[0] + jax[0] * jHL - jnv[0] * jHW, jc[1] + jax[1] * jHL - jnv[1] * jHW],
-      [jc[0] + jax[0] * jHL + jnv[0] * jHW, jc[1] + jax[1] * jHL + jnv[1] * jHW],
-      [jc[0] - jax[0] * jHL + jnv[0] * jHW, jc[1] - jax[1] * jHL + jnv[1] * jHW],
-    ], 22);
+    /* Stasiun Juanda: platforms, roof eaves and the street railing */
+    addFootprintB(juandaOutline(14.5));
   }
 }
 const ROAD_G = 14, ROAD_H = new Map();
@@ -1338,7 +1331,7 @@ const BLOKM_NO_TREE_RECTS = [
   [-3180, -3162, 6316, 6334], // Taman Kota Peruri retention pond 3 & boardwalk
   [-3052, -2904, 6674, 6806], // Blok M Square & 4-side tiled sidewalks
 ];
-const _noTreeRects = [...(ctx.CUSTOM_NO_TREE_RECTS || []), ...BLOKM_NO_TREE_RECTS, ...KARET_NO_TREE_RECTS, ...DUKUH_ATAS_NO_TREE_RECTS, ...KOTA_BNI_NO_TREE_RECTS, ...HI_NO_TREE_RECTS, ...SENAYAN_CITY_NO_TREE_RECTS, ...SENAYAN_GOLF_NO_TREE_RECTS, ...SENAYAN_PRECINCT_NO_TREE_RECTS, ...GBK_PRECINCT_NO_TREE_RECTS, ...THAMRIN_PRECINCT_NO_TREE_RECTS];
+const _noTreeRects = [...(ctx.CUSTOM_NO_TREE_RECTS || []), ...BLOKM_NO_TREE_RECTS, ...BANTENG_NO_TREE_RECTS, ...KARET_NO_TREE_RECTS, ...DUKUH_ATAS_NO_TREE_RECTS, ...KOTA_BNI_NO_TREE_RECTS, ...HI_NO_TREE_RECTS, ...SENAYAN_CITY_NO_TREE_RECTS, ...SENAYAN_GOLF_NO_TREE_RECTS, ...SENAYAN_PRECINCT_NO_TREE_RECTS, ...GBK_PRECINCT_NO_TREE_RECTS, ...THAMRIN_PRECINCT_NO_TREE_RECTS];
 compactTrees(t => {
   const tx = t[0], tz = t[1];
   const inLBTrack = Math.abs(tx - 744) < 42 && Math.abs(tz + 1542) < 34;
@@ -1670,7 +1663,6 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
     [-670, -1720, 6, 0.98, 1.4], [-656, -1716, 0, 1.04, 1.4], [-640, -1722, 0, 1.02, 1.4],
     /* Sudut SW Nitour Indo (Jl. Suryopranoto) + Palem Raja Harmoni Plaza / Menara BTN + pohon kecil pulau teardrop NW */
     [-774, -1771, 11, 0.56, 1.2],
-    [-768, -1726, 6, 0.84, 1.2], [-780, -1718, 6, 0.86, 1.2], [-792, -1710, 0, 0.88, 1.2],
     [-798, -1814, 2, 1.02, 1.4], [-808, -1802, 2, 1.02, 1.4], [-816, -1792, 2, 0.98, 1.4],
     [-812, -1750, 2, 0.96, 1.2], [-824, -1750, 2, 0.96, 1.2],
   ]) {
@@ -2088,8 +2080,8 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
           (x > -4188 && x < -4168 && z > -1614 && z < -1590);   // UNTAR M <-> P central double-deck skybridge clear span
         if (dropGrogolCampus) { finalDrop++; continue; }
       }
-      if ((x > -1620 && x < -1550 && z > 1878 && z < 1934) || (x > -2642 && x < -2464 && z > 1888 && z < 1982)) {
-        finalDrop++; continue; // PAM Jaya Pejompongan IPA I & East water clarifiers / settling basins (ZERO trees inside water tanks!)
+      if (x > -1626 && x < -1550 && z > 1878 && z < 1934) {
+        finalDrop++; continue; // PAM Jaya logistics yard on Jl. Penjernihan I (trucks & pipe stock)
       }
       if (x > -372 && x < 285 && z > -330 && z < -90) {
         const dropMerdekaCivic =
@@ -3170,7 +3162,8 @@ await tick0();
   for (let i = 0; i < ROADS.length; i++) {
     const rd = ROADS[i];
     if (rd.r.y || !/^(tertiary|residential|living_street|unclassified)$/.test(rd.r.c || '')) continue;
-    const step = rd.r.c === 'living_street' ? 26 : 34, rad = rd.r.c === 'living_street' ? 6.5 : 8.5, alp = rd.r.c === 'living_street' ? 0.55 : 0.70;
+    /* The bake is about 8 m per texel, so a pool needs a wide radius and some headroom to survive the shader's threshold */
+    const step = 26, rad = rd.r.c === 'living_street' ? 15 : 17, alp = rd.r.c === 'living_street' ? 0.95 : 1.15;
     for (let t = 8; t < rd.pl.L - 4; t += step) { const [x, z] = rd.pl.at(t); dotL(x, z, rad, alp); }
   }
   const lampBytes = new Uint8Array(N);

@@ -12,7 +12,7 @@ import { stepDampedYaw, clamp } from './unified-agent-kernel.js';
 /* Authoritative Rail Station Platform Anchors (exact verified OSM coordinates across KRL, MRT, LRT, KAI) */
 export const RAIL_STATION_PORTALS = [
   { id: 'tanah_abang', name: 'Stasiun Tanah Abang Baru', x: -1811.5, z: -25.5,  platX: -1856.0, platZ: -25.5,  yGround: 0.24, yPlat: 1.15, mode: 'krl' },
-  { id: 'juanda',      name: 'Stasiun Juanda',           x: 312.0,   z: -1842,  platX: 325.3,   platZ: -1842,  yGround: 0.24, yPlat: 10.15, mode: 'krl' },
+  { id: 'juanda',      name: 'Stasiun Juanda',           x: 316.6,   z: -1842,  platX: 320.8,   platZ: -1842,  yGround: 0.24, yPlat: 10.15, mode: 'krl' },
   { id: 'gambir',      name: 'Stasiun Gambir',           x: 322.0,   z: -778,   platX: 341.9,   platZ: -778,   yGround: 0.24, yPlat: 10.15, mode: 'kai' },
   { id: 'gondangdia',  name: 'Stasiun Gondangdia',       x: 554.0,   z: 271,    platX: 570.5,   platZ: 271,    yGround: 0.24, yPlat: 10.15, mode: 'krl' },
   { id: 'karet',       name: 'Stasiun Karet',            x: -1266,   z: 1894,   platX: -1266,   platZ: 1909,   yGround: 0.24, yPlat: 1.35,  mode: 'krl' },

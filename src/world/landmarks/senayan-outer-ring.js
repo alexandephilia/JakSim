@@ -26,7 +26,6 @@ import { put3DText, put3DTextOnRing } from './text-3d.js';
  *  10) Contextual Site & Corridor Environments:
  *      - SPBU 34.102.06 Hang Lekir adjacent terrain cleanup, Pertamina totem, ATM booth & planters
  *      - Jl. Patal Senayan 1 & Simprug Boulevard + Senayan Golf slotted concrete wall & safety net
- *      - Summitmas I & II reddish-brick plazas along Jl. Jenderal Sudirman
  *      - Jl. Hang Tuah / Jl. Daha / Jl. Sriwijaya sidewalks, kanstin curbs & warm night PJU lamps
  *
  * Zero new literal `patch()` shader keys; 100% deterministic (zero `Math.random()`);
@@ -889,7 +888,6 @@ export function initSenayanOuterRing(ctx) {
      10) OUTER-RING ENVIRONMENTAL CORRIDORS, STREETSCAPES & TERRAIN CLEANUPS
          - SPBU 34.102.06 Hang Lekir adjacent vacant-blotch cleanup (`vp04`)
          - Jl. Patal Senayan 1 & Simprug Boulevard + Senayan Golf slotted concrete wall
-         - Summitmas I & II Reddish-Brick Plazas (`step_275_shot_2`)
          - Jl. Hang Tuah / Jl. Daha / Jl. Sriwijaya sidewalks, curbs & lighting
      ========================================================================= */
   const fidEnv = addFeat('m', { id: 'senayan_outer_ring_streetscape', n: 'Koridor & Lingkungan Kawasan Luar Senayan', t: 'streetscape', h: 6 }, [-3320, 4920], 40);
@@ -945,20 +943,6 @@ export function initSenayanOuterRing(ctx) {
       LMK.put(matSilverAcp, cyl(gx + 0.6, z, PLINTH_EMBED_Y, 11.5, 0.10, 0.07, 6), fidEnv);
       if (z < 4377) {
         LMK.put(matDarkCharc, tubeBetween([gx + 0.6, 10.8, z], [gx + 0.6 - 0.63, 10.8, z + 18.0], 0.04, 5), fidEnv);
-      }
-    }
-
-    /* C) Summitmas I & II Front Reddish-Brick Plazas along Jl. Jenderal Sudirman (`step_275_shot_2`!) */
-    for (const [sx, sz, sYaw] of [[-2815.0, 4935.0, -0.68], [-2776.0, 4892.0, -0.68]]) {
-      const fSum = frame(sx, sz, sYaw);
-      LMK.put(matBrickRed, box(fSum, 0, 0, PLINTH_EMBED_Y, 34.0, 0.30, 14.5), fidEnv);
-      // Crisp white concrete planter barrier walls with lush dark hedges & warm bollards
-      for (const du of [-11.5, 0, 11.5]) {
-        LMK.put(matWhite, box(fSum, du, -6.2, PLINTH_EMBED_Y, 8.2, 0.72, 1.35), fidEnv);
-        LMK.put(matHedge, box(fSum, du, -6.2, 0.56, 7.6, 0.68, 0.92), fidEnv);
-        LMK.put(woodLM,   box(fSum, du, -3.4, 0.18, 2.4, 0.44, 0.65), fidEnv);
-        const [lx, lz] = fSum.P(du + 4.8, -5.8);
-        putWarmLamp(lx, lz, 4.8, matDarkCharc, fidEnv);
       }
     }
 

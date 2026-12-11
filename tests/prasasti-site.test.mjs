@@ -53,5 +53,8 @@ test('Prasasti: grounds are densely filled, graves and trees keep clear of paths
 test('Prasasti: ground layers stay at least 2 cm apart', () => {
   const ys = Object.values(PP.Y).sort((a, b) => a - b);
   for (let i = 1; i < ys.length; i++) assert.ok(ys[i] - ys[i - 1] >= 0.0199, String(ys));
+  for (const y of [PP.BED_Y, PP.LOT_Y]) assert.ok(y - PP.PAVE_Y >= 0.029, 'parking and beds must clear the compound paving');
+  const b = src('world/landmarks/prasasti-district.js');
+  assert.equal([...b.matchAll(/-0\.15, l\.hu \* 2, 0\.15 \+ PP\.LOT_Y/g)].length, 2);
   assert.ok(PP.BED_Y - PP.PAVE_Y >= 0.02 && PP.PAVE_Y > 0.15 && PP.BED_Y < 0.222);
 });

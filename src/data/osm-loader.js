@@ -152,6 +152,8 @@ export function filterOvertureGapfill(buildings, REC, Qd) {
   const kept = [];
   const dropped = { sliver: 0, rail: 0, road: 0, water: 0, osmOverlap: 0, bespokeCompound: 0 };
   const BESPOKE_COMPOUND_EXCL = [
+    [-4301, -4297, -1602, -1598], // UNTAR S. Parman gate post (generic house ov_1f943fc5b9)
+    [-4310, -4306, -1662, -1659], // Trisakti S. Parman gate post (generic house ov_773325dea3)
     [-893, -883, -1214, -1204], // Museum Taman Prasasti south annex (rebuilt in prasasti-district.js)
     [-884, -876, -1271, -1262], // Museum Taman Prasasti hearse pavilion (generic house ov_b9610a8be7)
     [-1620, -1550, 1878, 1934], // PAM Jaya Pejompongan East clarifiers & settling basin

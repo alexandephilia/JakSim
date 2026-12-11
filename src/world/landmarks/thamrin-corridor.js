@@ -133,8 +133,19 @@ export function initThamrinCorridor(ctx) {
      - 'modernist_mep':Two-tier louvered mechanical crown + glass skylight clerestory + 3-drum cooling tower battery + maintenance catwalk + BMU crane rail
      - 'sky_terrace':  Accessible teak rooftop terrace + shade pergola + lush green planter borders + screened BOH chiller enclosure */
   const addTowerRooftopMEP = (ring, cx, cz, H, fid, opts = {}) => {
-    const ob = obbOf(ring);
-    const fr = frame(cx, cz, ob.a);
+    /* Align rooftop mechanical penthouse strictly to dominant wall edge angle (ZERO PCA obbOf() 45° diagonal drift!) */
+    let bestAng = 0, bestLen = 0;
+    for (const e of edges(ring, 4)) {
+      if (e.l > bestLen) { bestLen = e.l; bestAng = Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]); }
+    }
+    const fr = frame(cx, cz, bestAng);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (const pt of ring) {
+      const dx = pt[0] - cx, dz = pt[1] - cz;
+      const u = dx * fr.u[0] + dz * fr.u[1], v = dx * fr.v[0] + dz * fr.v[1];
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const ob = { a: bestAng, L: u1 - u0, W: v1 - v0 };
     const L = Math.max(12, ob.L), W = Math.max(10, ob.W);
     const minS = Math.min(L, W);
     const arch = opts.archetype || (opts.helipad ? 'helipad_exec' : 'modernist_mep');
@@ -434,12 +445,18 @@ export function initThamrinCorridor(ctx) {
     LMK.put(matSariChamp, ext([scaleR(ring, 1.016)], H - 3.6, H + 0.6), fid);
     putHollowParapet(matSariChamp, scaleR(ring, 1.016), H + 0.2, H + 1.2, fid, 0.65);
     LMK.put(matRoofDeck, ext([scaleR(ring, 0.96)], H - 0.1, H + 0.35), fid);
-    /* Stepped crimson-red sloped mansard crown penthouse (visible from kilometers away along Thamrin!) */
+    /* Stepped crimson-red sloped mansard crown penthouse with crisp standing-seam ribs & central skylight gallery (NOT flat red box!) */
     const fSariRf = frame(cx, cz, obS.a);
     const mL = Math.min(obS.L * 0.72, 58.0), mW = Math.min(obS.W * 0.66, 17.5);
     LMK.put(matSariRedRf, box(fSariRf, 0, 0, H + 0.35, mL, 2.2, mW), fid);
     LMK.put(matSariRedRf, box(fSariRf, 0, 0, H + 2.55, mL - 2.4, 2.0, mW - 2.2), fid);
-    LMK.put(matSariRedRf, box(fSariRf, 0, 0, H + 4.55, mL - 4.8, 1.4, mW - 4.4), fid);
+    LMK.put(matRoofDeck,  box(fSariRf, 0, 0, H + 4.55, mL - 4.8, 0.35, mW - 4.4), fid);
+    LMK.put(matSariRedRf, box(fSariRf, 0, -(mW - 4.4) * 0.46, H + 4.55, mL - 4.4, 1.35, 1.1), fid);
+    LMK.put(matSariRedRf, box(fSariRf, 0,  (mW - 4.4) * 0.46, H + 4.55, mL - 4.4, 1.35, 1.1), fid);
+    for (let du = -mL * 0.42; du <= mL * 0.42; du += 5.5) {
+      LMK.put(matSariChamp, box(fSariRf, du, 0, H + 4.88, 0.24, 0.22, mW - 5.2), fid);
+    }
+    LMK.put(matThamBlueG, box(fSariRf, -6.0, 0, H + 4.92, 14.0, 0.72, 5.6), fid);
     /* Tall beige-cream rear elevator/MEP core tower rising above red mansard (`step_103_shot_1` upper-right!) */
     LMK.put(matSariChamp, box(fSariRf, mL * 0.32, 2.2, H + 0.35, 11.5, 9.8, 9.2), fid);
     LMK.put(matDarkRib,   box(fSariRf, mL * 0.32, 2.2, H + 10.15, 11.9, 0.28, 9.6), fid);
@@ -1575,6 +1592,75 @@ export function initThamrinCorridor(ctx) {
           addThamPlanter(px, pz, 2.6, 2.2, true);
           ctx.state.EXTRA_TREES.push([px, pz, sp, sc, 1.1, 2]);
         }
+      }
+    }
+
+    /* === JL. M.H. THAMRIN FULL CENTRAL MEDIAN VEGETATION + NORTH THAMRIN VERGES + JAYA PUB / VOLTRON EV PARKLAND! ===
+       Strictly slim-trunk, ZERO-buttress-root compact species (`ketapang_tier`, `tabebuya`, `tabebuya_yel`, `glodokan`, `palem`)
+       + multi-tone flowering ornamental shrubs (`__EXTRA_SHRUBS`) filling ALL bare medians & empty lots in Screenshot 2! */
+    {
+      const pushThamCompact = (tx, tz, sp, sc = 0.90) => {
+        if (!ctx.state?.EXTRA_TREES) return;
+        if (ctx.roadNear?.(tx, tz, -1, 1.35) || ctx.inBld?.(tx, tz, 1.45) || inMrtOrJpoZone(tx, tz, 1.8)) return;
+        ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0, 2]);
+      };
+      const pushThamShrub = (sx, sz, yaw, sxS, syS, szS, r, g, b) => {
+        if (ctx.roadNear?.(sx, sz, -1, 0.85) || ctx.inBld?.(sx, sz, 0.95) || inMrtOrJpoZone(sx, sz, 1.4)) return;
+        window.__EXTRA_SHRUBS?.push([sx, 0.18, sz, yaw, sxS, syS, szS, r, g, b]);
+      };
+      const thamCompSp = ['ketapang_tier', 'tabebuya', 'glodokan', 'palem', 'tabebuya_yel', 'ketapang_tier'];
+      /* Exact Thamrin centerline x(z) between northbound & southbound carriageways from Patung Kuda (-290) to Plaza BII (680) */
+      const xMedTham = z => (z < 0)
+        ? (-510.0 + (z + 290.0) * (14.5 / 290.0))
+        : (z < 370)
+          ? (-495.5 + z * (5.5 / 370.0))
+          : (-490.0 - (z - 370.0) * (13.0 / 310.0));
+
+      let tmIdx = 0;
+      for (let tz = -285; tz <= 675; tz += 11.0) {
+        /* Skip Kebon Sirih junction (-48..8), Wahid Hasyim/Sarinah junction (356..404), Halte M.H. Thamrin (436..540) */
+        if ((tz >= -48 && tz <= 8) || (tz >= 356 && tz <= 404) || (tz >= 436 && tz <= 540)) continue;
+        const xm = xMedTham(tz);
+        /* Slim central median avenue + flowering ornamental shrub beds */
+        pushThamCompact(xm, tz, thamCompSp[tmIdx % thamCompSp.length], 0.90);
+        pushThamShrub(xm, tz + 3.5, 0.02, 1.6, 0.62, 2.2, (tmIdx % 3 === 0) ? 0.72 : 0.22, (tmIdx % 3 === 0) ? 0.44 : 0.52, (tmIdx % 3 === 0) ? 0.46 : 0.18);
+        pushThamShrub(xm, tz - 3.5, 0.02, 1.6, 0.58, 2.0, (tmIdx % 3 === 1) ? 0.78 : 0.24, (tmIdx % 3 === 1) ? 0.66 : 0.50, 0.18);
+        /* North Thamrin East & West boulevard verges (z = -285..200, previously unplanted!) */
+        if (tz < 200) {
+          pushThamCompact(xm - 24.5, tz + 2.0, thamCompSp[(tmIdx + 1) % thamCompSp.length], 0.90);
+          pushThamCompact(xm + 24.5, tz + 5.0, thamCompSp[(tmIdx + 3) % thamCompSp.length], 0.90);
+          pushThamShrub(xm - 23.0, tz + 6.0, 0.02, 1.45, 0.60, 2.0, 0.24, 0.52, 0.18);
+          pushThamShrub(xm + 23.0, tz + 1.0, 0.02, 1.45, 0.60, 2.0, 0.24, 0.52, 0.18);
+        }
+        tmIdx++;
+      }
+
+      /* THE JAYA PUB & VOLTRON EV CHARGING GARDEN LOT behind Gedung Jaya (x = -620..-542, z = 256..366 — 1:1 sat_thamrin_sarinah_core.png!)
+         Eliminates bare empty dirt lot on left of Screenshot 2: paved granite parking apron, Voltron EV Charging canopy, parked cars & dense compact tree grove! */
+      LMK.put(matPromGran, new THREE.BoxGeometry(36.0, 0.26, 62.0).translate(-564.0, 0.01, 310.0), -1);
+      /* Sleek green-and-white Voltron EV Charging Canopy + charger pedestals */
+      const fEv = frame(-564.0, 304.0, 0);
+      LMK.put(matSarPureW, box(fEv, 0, 0, 3.65, 14.0, 0.36, 5.2), -1);
+      LMK.put(matSbxGreen, box(fEv, 0, 0, 3.95, 14.2, 0.18, 5.4), -1);
+      for (const du of [-5.5, 0, 5.5]) {
+        LMK.put(matMarvesAlu, cyl(-564.0 + du, 304.0, 0.14, 3.55, 0.14, 0.12, 6), -1);
+        LMK.put(matSbxGreen,  box(fEv, du, 1.8, 0.14, 0.55, 1.45, 0.42), -1);
+      }
+      /* Lush compact tropical tree grove around The Jaya Pub & Voltron parking forest (sat_thamrin_sarinah_core.png!) */
+      let jIdx = 0;
+      for (let jx = -624; jx <= -546; jx += 12.0) {
+        for (let jz = 258; jz <= 362; jz += 13.0) {
+          if (jx > -576 && jx < -550 && jz > 292 && jz < 318) continue; // keep Voltron EV canopy clear!
+          pushThamCompact(jx + ((jIdx * 5) % 4), jz + ((jIdx * 7) % 4), thamCompSp[jIdx % thamCompSp.length], 0.94);
+          if (jIdx % 2 === 0) pushThamShrub(jx + 2.8, jz + 2.0, jIdx * 0.4, 1.75, 0.72, 1.55, 0.22, 0.52, 0.18);
+          jIdx++;
+        }
+      }
+      /* Terra Charge EV Forecourt & Palm Garden north of Hotel Sari Pacific (x = -456..-420, z = 166..210) */
+      for (let tx = -454; tx <= -426; tx += 9.5) {
+        pushThamCompact(tx, 174.0, 'palem', 0.94);
+        pushThamCompact(tx + 3.5, 198.0, 'ketapang_tier', 0.88);
+        pushThamShrub(tx + 1.5, 184.0, 0, 1.55, 0.65, 1.8, 0.24, 0.52, 0.20);
       }
     }
   }

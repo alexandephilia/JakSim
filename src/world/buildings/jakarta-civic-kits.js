@@ -228,7 +228,7 @@ function makeWorldPyramidalRoof(cx, yBase, cz, hw, hd, rise, ridgeHalfX, ang) {
 
 /** Build an Indonesian ribbed mosque dome (faceted onion/hemisphere profile + closed base cap). */
 function makeWorldRibbedDome(cx, yBase, cz, rad, height) {
-  const segs = 12, rings = 5;
+  const segs = 18, rings = 7;
   const pos = [];
   const tri = (a, b, c) => pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
   const ringPts = [];
@@ -449,8 +449,8 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
 
   // 1) MASJID & MUSHOLLA (3 non-generic Indonesian variants!)
   if (civicKind === CIVIC_KIND.MASJID) {
-    const variant = At < 115 ? 2 : (hs(91) < 0.36 ? 0 : 1); // 0=Tajug Betawi, 1=Ribbed Dome+Minaret, 2=Compact Musholla
-    const wantFrac = variant === 1 ? 0.52 : 0.78;
+    const pickV = hs(91), variant = At < 115 ? 2 : pickV < 0.26 ? 0 : pickV < 0.4 ? 3 : pickV < 0.52 ? 4 : pickV < 0.64 ? 5 : 1; // 0 tajug, 1 ribbed dome, 2 musholla, 3 Ottoman cascade, 4 modern lattice cube, 5 gold onion domes
+    const wantFrac = variant === 1 ? 0.52 : variant >= 3 ? 0.66 : 0.78;
     const core = pickSafeBox(Math.min(uLen * wantFrac, 14), Math.min(vLen * wantFrac, 14), 2.2, 2.2, true, 0.8);
     if (!core) return false;
     const cx = core.cx, cz = core.cz, ang = -core.ang;
@@ -498,6 +498,27 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
           sink.emit('metal', mDome, [mPt[0], H, mPt[1]], { rgb: domeCol, matRole: MAT_ROLE.PAINTED_STEEL, minZ: 0.22, isRoof: true });
         }
       }
+    } else if (variant >= 3) {
+      const place = (du, dv) => [cx + Math.cos(core.ang) * du - Math.sin(core.ang) * dv, cz + Math.sin(core.ang) * du + Math.cos(core.ang) * dv];
+      const solid = (g, rgb, metal = false) => sink.emit(metal ? 'metal' : 'conc', g.index ? g.toNonIndexed() : g, anchor, { rgb, matRole: metal ? MAT_ROLE.PAINTED_STEEL : MAT_ROLE.CONCRETE, minZ: 0.22, isRoof: true });
+      const drum = (x, z, y, r, h, rgb) => solid(new THREE.CylinderGeometry(r, r * 1.05, h, 10).translate(x, y + h / 2, z), rgb);
+      const finial = (x, y, z, h) => add('cyl', x, y, z, 0, 0.14, h, 0.14, GOLD_ID);
+      const hu = core.pw / 2, hv = core.pd / 2, R = span * 0.28;
+      if (variant === 3) {
+        const col = hs(93) < 0.5 ? [0.46, 0.55, 0.6] : [0.2, 0.42, 0.5];
+        drum(cx, cz, H - 0.1, R * 1.1, R * 0.7, CREAM); solid(makeWorldRibbedDome(cx, H + R * 0.55, cz, R * 1.08, R * 0.9), col, true); finial(cx, H + R * 1.42, cz, 1.4);
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const [x, z] = place(a * hu * 0.56, b * hv * 0.56); solid(makeWorldRibbedDome(x, H - 0.05, z, R * 0.62, R * 0.55), col, true); }
+        for (const [a, b] of [[1, 1], [-1, -1]]) { const [x, z] = place(a * hu * 0.88, b * hv * 0.88), h = Math.min(13, H + 5); drum(x, z, H - 0.1, 0.42, h, WHITE); drum(x, z, H + h * 0.7, 0.72, 0.4, CREAM); solid(new THREE.ConeGeometry(0.52, 2.2, 10).translate(x, H + h + 1, z), col, true); }
+      } else if (variant === 4) {
+        add('rbox', cx, H - 0.1, cz, ang, core.pw * 0.86, 2.5, core.pd * 0.86, WHITE);
+        for (let k = -4; k <= 4; k++) for (const s of [-1, 1]) { const [x, z] = place(k / 4.4 * hu * 0.84, s * hv * 0.88), [x2, z2] = place(s * hu * 0.88, k / 4.4 * hv * 0.84); add('rbox', x, H, z, ang, 0.16, 2.4, 0.24, GOLD_ID); add('rbox', x2, H, z2, ang, 0.24, 2.4, 0.16, GOLD_ID); }
+        add('rbox', cx, H + 2.4, cz, ang, core.pw * 0.92, 0.3, core.pd * 0.92, DARK); drum(cx, cz, H + 2.7, R * 0.7, 0.7, WHITE); solid(makeWorldRibbedDome(cx, H + 3.35, cz, R * 0.68, R * 0.6), [0.78, 0.8, 0.82], true); finial(cx, H + 3.3 + R * 0.6, cz, 1.3);
+        const [x, z] = place(hu * 0.8, hv * 0.8), h = Math.min(12, H + 4.5); add('rbox', x, H, z, ang, 1, h, 1, WHITE); add('rbox', x, H + h, z, ang, 1.2, 0.25, 1.2, GOLD_ID); finial(x, H + h, z, 1.6);
+      } else {
+        const onion = (x, z, y, r) => { drum(x, z, y, r * 0.8, r * 0.6, CREAM); const g = new THREE.LatheGeometry([[0.78, 0], [1.02, 0.28], [1.04, 0.55], [0.84, 0.95], [0.42, 1.35], [0.12, 1.62], [0, 1.85]].map(([a, b]) => new THREE.Vector2(a * r, b * r)), 14).translate(x, y + r * 0.55, z); g.deleteAttribute('uv'); solid(g, [0.82, 0.64, 0.2], true); finial(x, y + r * 2.3, z, r * 0.6 + 0.4); };
+        onion(cx, cz, H - 0.1, R); for (const a of [-1, 1]) for (const b of [-1, 1]) { const [x, z] = place(a * hu * 0.78, b * hv * 0.78); onion(x, z, H - 0.1, Math.max(0.5, R * 0.34)); }
+        const [x, z] = place(hu * 0.86, 0), h = Math.min(12, H + 4); drum(x, z, H - 0.1, 0.55, h, CREAM); onion(x, z, H + h - 0.1, 0.62);
+      }
     } else {
       // Variant C: Compact Neighborhood Musholla Cupola
       const domeR = Math.max(1.15, Math.min(span * 0.34, 2.6));
@@ -515,7 +536,20 @@ export function emitCivicMacro({ B, bld, env, civicKind, hs, sink }) {
   if (civicKind === CIVIC_KIND.GEREJA) {
     const core = pickSafeBox(Math.min(uLen * 0.80, 18), Math.min(vLen * 0.80, 16), 3.0, 3.0, true, 0.9);
     if (!core) return false;
-    const ang = -core.ang;
+    const ang = -core.ang, look = hs(98);
+    if (look > 0.4) {
+      const place = (du, dv) => [core.cx + Math.cos(core.ang) * du - Math.sin(core.ang) * dv, core.cz + Math.sin(core.ang) * du + Math.cos(core.ang) * dv], hu = core.pw / 2, hv = core.pd / 2, anchor = [core.cx, H, core.cz];
+      const cross = (x, z, y, s) => { add('rbox', x, y, z, ang, 0.2 * s, 2.4 * s, 0.2 * s, WHITE); add('rbox', x, y + 1.5 * s, z, ang, 0.2 * s, 0.2 * s, 1.3 * s, WHITE); };
+      const nave = (rise, rgb) => sink.emit('conc', makeWorldPyramidalRoof(core.cx, H - 0.06, core.cz, hu, hv * 0.9, rise, hu * 0.96, ang), anchor, { rgb, matRole: MAT_ROLE.CONCRETE, minZ: 0.25, isRoof: true });
+      if (look < 0.72) { /* neo-gothic pair of spires */
+        nave(Math.min(5.5, hv * 1.1), [0.3, 0.32, 0.36]);
+        for (const s of [-1, 1]) { const [x, z] = place(hu * 0.84, s * hv * 0.66), tH = Math.min(8, H * 0.5 + 3); add('rbox', x, H - 0.1, z, ang, 1.8, tH, 1.8, CREAM); sink.emit('conc', makeWorldPyramidalRoof(x, H + tH - 0.1, z, 1.1, 1.1, 4.6, 0, ang), anchor, { rgb: [0.3, 0.32, 0.36], matRole: MAT_ROLE.CONCRETE, minZ: 0.25, isRoof: true }); cross(x, z, H + tH + 4.2, 0.7); }
+      } else { /* modern steep A-frame with a free-standing cross wall */
+        nave(Math.min(9, hv * 1.9), hs(99) < 0.5 ? [0.46, 0.28, 0.2] : [0.36, 0.4, 0.44]);
+        const [x, z] = place(hu * 0.9, hv * 0.8); add('rbox', x, H - 0.1, z, ang, 0.5, 8.5, 2, WHITE); cross(x, z, H + 8.3, 1);
+      }
+      return true;
+    }
     const roofG = makeWorldPyramidalRoof(core.cx, H - 0.06, core.cz, core.pw * 0.48, core.pd * 0.48, Math.min(4.2, Math.max(2.0, core.pd * 0.28)), core.pw * 0.32, ang);
     sink.emit('conc', roofG, [core.cx, H, core.cz], { rgb: hs(95) < 0.5 ? [0.36, 0.38, 0.42] : TERRACOTTA, matRole: MAT_ROLE.CONCRETE, minZ: 0.25, isRoof: true });
     // Bell tower + crisp 3D Cross

@@ -12,7 +12,7 @@ export const KEBON_SIRIH_HOTELS_CURATION = {
   w483595332:  { n: 'MNC Bank Tower · Kebon Sirih', h: 77, st: 3, t: 'office', own: true, note: 'MNC Bank Tower (MNC Center Jl. Kebon Sirih): menara perkantoran kaca biru-perak terpadu dengan logo resmi MNC.' },
   w485254681:  { n: 'MNC News Center · Kebon Sirih', h: 53, st: 3, t: 'office', own: true, note: 'MNC News Center (iNews / RCTI / MNCTV broadcast hub, Jl. Kebon Sirih): gedung berita & studio siaran beratap antena satelit.' },
   w1341579921: { n: 'NasDem Tower · Gondangdia', h: 92, st: 3, t: 'office', own: true, note: 'NasDem Tower (23 lantai, 92 m, Jl. R.P. Soeroso, Gondangdia): podium ACP putih, badan kaca perak-hitam ramping, mahkota helipad melayang bergaris LED biru, & logo resmi NasDem.' },
-  w127341869:  { n: 'Menara Multimedia · Telkom Kebon Sirih', h: 74, st: 3, t: 'office', own: true, note: 'Menara Multimedia Telkom Indonesia (Jl. Kebon Sirih No. 10–12): menara telekomunikasi putih beraksen merah & menara transmisi atap.' },
+  w127341869:  { n: 'Menara Multimedia · Telkom Kebon Sirih', h: 74, st: 3, t: 'office', own: true, note: 'Menara Multimedia Telkom Indonesia (Jl. Kebon Sirih No. 10–12): menara telekomunikasi putih berpita jendela horizontal dengan kanopi biru MENARA MULTIMEDIA.' },
   w317753794:  { n: 'Artotel Thamrin Jakarta (Mural Darbotz)', h: 32, st: 3, t: 'hotel', own: true, note: 'Artotel Thamrin (Aboday + Mural 360° Darbotz "Monster Goes Out at Night", Jl. Sunda No. 3): hotel butik seni berfasad mural monokrom-ungu kontras tinggi & neon ARTOTEL.' },
   w497105904:  { n: 'Millennium Hotel Sirih Jakarta', h: 58, st: 3, t: 'hotel', own: true, note: 'Millennium Hotel Sirih Jakarta (15 lantai, 58 m, Jl. H. Fachrudin No. 3): fasad granit krem-gading bertingkat klasik 1994, porte-cochère luas, kolam podium tropis, & logo resmi Millennium.' },
   /* Ascott Jakarta (w121706082) owned canonically by thamrin-cfd-showcase.js */
@@ -264,26 +264,6 @@ export function initKebonSirihHotels(ctx) {
       minL: 10, off: 0.24, label: 'NasDem_Tower',
     });
     if (fid >= 0) Object.assign(FT[fid], { top: H + 4, hTxt: '92 m (23 lantai)', hSrc: 'NasDem Tower Gondangdia: podium putih ACP, badan kaca perak-hitam, mahkota helipad LED biru, & logo resmi NasDem.' });
-  });
-
-  addDet('w127341869', ({ r, fid, ring, cx, cz, scaleR }) => {
-    const H = 74;
-    const matTelWhite3D = mk3DChannelMat(patch, rep, 'ksTelW3D', 0xffffff, 'vec3(1.15, 1.15, 1.15)', { dayGlow: 0.24, nightGlow: 1.85 });
-    LMK.put(matDarkSte,   ext([scaleR(ring, 1.008)], 0, 5.2), fid);
-    LMK.put(matMncBlueG,  ext([scaleR(ring, 0.980)], 5.2, H - 4.2), fid);
-    for (let y = 5.2; y < H - 4.8; y += 3.85) LMK.put(matPureWhite, ext([scaleR(ring, 0.996)], y, y + 0.88), fid);
-    for (const e of edges(ring, 8)) {
-      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
-      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      for (let s = 2.0; s < e.l - 1.4; s += 3.6) LMK.put(matAluSilv, box(e.fr, s, -0.28 * outS, 5.2, 0.44, H - 9.4, 0.54), fid);
-    }
-    LMK.put(matTelRed,    ext([scaleR(ring, 1.014)], H - 4.2, H + 0.2), fid);
-    LMK.put(matIvory,     ext([scaleR(ring, 0.990)], H - 0.4, H + 0.35), fid);
-    LMK.put(matDarkSte,   ext([scaleR(ring, 0.55)],  H + 0.35, H + 3.4), fid);
-    LMK.put(matTelRed,    cyl(cx, cz, H + 3.4, 18.0, 0.45, 0.14, 6), fid);
-    LMK.put(matPureWhite, cyl(cx, cz, H + 10.0, 5.5, 0.34, 0.26, 6), fid);
-    put3DTextOnRing(LMK, edges, matTelWhite3D, 'TELKOM', scaleR(ring, 1.014), cx, cz, 0, -1, H - 3.25, 2.15, 0.42, fid, { minL: 10, wallOff: 0.06, embed: 0.28 });
-    put3DTextOnRing(LMK, edges, matTelWhite3D, 'TELKOM', scaleR(ring, 1.014), cx, cz, 0,  1, H - 3.25, 2.15, 0.42, fid, { minL: 10, wallOff: 0.06, embed: 0.28 });
   });
 
   /* ============================================================================

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export function initTomangCideng(ctx) {
-  const { frame, polyLimasan } = ctx.LK;
+  const { frame, polyLimasan, hip, hollowParapet } = ctx.LK;
   const {
     FLY_DECKS, KALI_PARAPETS, LMK, PL, REC, ROADS, TOMANG_PARAPETS, TOMANG_UP_DATA,
     addDet, addTexturedPanel, archGlassPBR, archSolidPBR, box, cyl, edges, ext, fillAttr, getB, groundMat, hoverable, lbGlow,
@@ -759,29 +759,64 @@ export function initTomangCideng(ctx) {
         const es = edges(ring, 5).sort((a, b) => b.l - a.l);
         if (es[0]) LMK.put(w1Champ, box(es[0].fr, es[0].l * 0.5, -1.8, 3.5, Math.min(es[0].l * 0.52, 11), 0.36, 3.4), fid);
       });
-      /* Superblok Mako Paspampres (Jl. Kesehatan No. 33B & Jl. Tanah Abang II No. 6):
-         5 gedung utama berplinth andesit & fasad putih-champagne + PAGAR PERIMETER MILITER TINGGI + GERBANG KOMANDO & POS JAGA 24 JAM +
-         PRASASTI & EMBLEM "SETIA WASPADA" + LAPANGAN APEL/PODIUM UPACARA + PARKIRAN ARMADA TRUK TNI, RANTIS, & SUV PENGAWALAN VVIP! */
-      for (const pid of ['w484269175', 'w484269174', 'w122152228', 'w501876728', 'w313773153']) addDet(pid, ({ r, fid, ring, scaleR }) => {
-        const H = r.h;
-        LMK.put(matAndesite, ext([scaleR(ring, 1.03)], 0, 3.6), fid);
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.012)], 3.6, H - 0.5), fid);
-        for (let y = 3.6; y < H - 0.5; y += 3.5) LMK.put(matWhiteClean, ext([scaleR(ring, 1.028)], y, y + 0.68), fid);
+      /* Superblok Mako Paspampres (Jl. Kesehatan No. 33B & Jl. Tanah Abang II No. 6 — 1:1 sat_paspampres_zoom.png!):
+         Each building has its REAL distinct architectural silhouette & fifth facade (ZERO copy-pasted flat boxes!):
+         - w484269174 (Aikido Tenchi Dojo / North Hall): long-span matte silver-grey pitched gabled roof + ridge skylight
+         - w484269175 (Mako Paspampres Grup B Main Hall): twin-wing command hall w/ parallel light-grey pitched roofs framing central skylight court
+         - w313773153 (Gedung Tengah / Barak): military emerald-sage pitched hip roof
+         - w501876728 (Komando Timur): white command wing + turquoise outdoor swimming pool & deck + green Gedung Pelangi roof
+         - w122152228 (Apartemen Paspampres / Denkes): 5F command block crowned w/ GREEN ROOFTOP HELIPAD 'H' + green basketball court! */
+      const matGalvPasp = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xaab0b6, roughness: 0.76, metalness: 0.10 }), 'paspGalv', { scale: 0.42, wetK: 0.22 });
+      const matMilGrnRf = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b6642, roughness: 0.74, metalness: 0.06 }), 'paspMilG', { scale: 0.42, wetK: 0.24 });
+      const matRoofLtP  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2c5ca, roughness: 0.78, metalness: 0.04 }), 'paspRfLt', { scale: 0.42, wetK: 0.24 });
+      const matPoolPasp = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2a94b8, roughness: 0.14, metalness: 0.12 }), 'paspPool', { scale: 0.30, wetK: 0.10 });
+      for (const pid of ['w484269175', 'w484269174', 'w122152228', 'w501876728', 'w313773153']) addDet(pid, ({ r, fid, ring, o, cx, cz, scaleR }) => {
+        const H = pid === 'w484269174' ? 13.5 : pid === 'w313773153' ? 14.0 : r.h;
+        LMK.put(matAndesite, ext([scaleR(ring, 1.015)], -0.15, 3.2), fid);
+        LMK.put(w1SkyGlass,  ext([scaleR(ring, 0.985)], 3.2, H - 0.8), fid);
+        for (let y = 3.2; y < H - 0.8; y += 3.4) LMK.put(matWhiteClean, ext([scaleR(ring, 1.012)], y, y + 1.15), fid);
         for (const e of edges(ring, 6)) {
-          const nC = Math.max(3, Math.floor(e.l / 5.5));
-          for (let k = 0; k <= nC; k++) LMK.put(matWhiteClean, box(e.fr, (k / nC) * e.l, -0.32, 3.6, 0.48, H - 3.6, 0.48), fid);
+          const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+          const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+          const nC = Math.max(3, Math.floor(e.l / 5.4));
+          for (let k = 0; k <= nC; k++) LMK.put(matWhiteClean, box(e.fr, (k / nC) * e.l, -0.26 * outS, 3.2, 0.52, H - 4.0, 0.48), fid);
         }
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.045)], H - 0.5, H + 0.9), fid);
-        LMK.put(matAndesite, ext([scaleR(ring, 1.048)], H + 0.9, H + 1.25), fid);
-        LMK.put(w1Champ, ext([scaleR(ring, 0.66)], H + 1.25, H + 2.6), fid);
+        LMK.put(matWhiteClean, ext([scaleR(ring, 1.024)], H - 0.9, H + 0.15), fid);
+        if (pid === 'w484269174') {
+          /* Aikido Tenchi Dojo / North Hall: wide matte silver-grey long-span pitched steel roof + central ridge monitor (sat_paspampres_zoom.png!) */
+          LMK.put(matGalvPasp, polyLimasan(scaleR(ring, 1.03), H + 0.10, 4.2, 0.45, 3.2, 4), fid);
+          LMK.put(matWhiteClean, box(o, (o.u0 + o.u1) * 0.5, (o.v0 + o.v1) * 0.5, H + 4.15, Math.max(14, (o.u1 - o.u0) * 0.62), 0.75, 2.4), fid);
+        } else if (pid === 'w484269175') {
+          /* Mako Paspampres Grup B Main Hall: twin parallel light-grey pitched wings framing central recessed courtyard slot (sat_paspampres_zoom.png!) */
+          LMK.put(matRoofLtP, ext([scaleR(ring, 0.98)], H - 0.1, H + 0.18), fid);
+          LMK.put(matGalvPasp, hollowParapet(scaleR(ring, 1.02), H + 0.12, H + 2.8, 0.25, 11.5), fid);
+          LMK.put(matWhiteClean, hollowParapet(scaleR(ring, 1.028), H - 0.2, H + 1.05, 0.14, 0.85), fid);
+        } else if (pid === 'w313773153') {
+          /* Gedung Tengah / Barracks: authentic military emerald-sage pitched hip roof (sat_paspampres_zoom.png!) */
+          LMK.put(matMilGrnRf, polyLimasan(scaleR(ring, 1.04), H + 0.10, 4.0, 0.50, 3.8, 4), fid);
+        } else if (pid === 'w122152228') {
+          /* Apartemen Paspampres / Denkes: bright concrete deck + GREEN ROOFTOP HELIPAD 'H' + safety border (sat_paspampres_zoom.png bottom!) */
+          const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
+          LMK.put(matRoofLtP, ext([ring], H - 0.2, H + 0.15), fid);
+          LMK.put(matWhiteClean, hollowParapet(scaleR(ring, 1.015), H - 0.2, H + 1.1, 0.12, 0.85), fid);
+          LMK.put(matMilGrnRf, box(o, uM, vM, H + 0.18, 18.0, 0.18, 16.0), fid);
+          const [hx, hz] = o.P(uM, vM);
+          LMK.put(matWhiteClean, new THREE.RingGeometry(5.2, 5.9, 28).rotateX(-Math.PI / 2).translate(hx, H + 0.39, hz), fid);
+          LMK.put(matWhiteClean, box(o, uM - 1.8, vM, H + 0.36, 0.90, 0.06, 5.6), fid);
+          LMK.put(matWhiteClean, box(o, uM + 1.8, vM, H + 0.36, 0.90, 0.06, 5.6), fid);
+          LMK.put(matWhiteClean, box(o, uM,       vM, H + 0.36, 4.0,  0.06, 0.90), fid);
+        } else {
+          /* Komando Timur (w501876728): matte silver-grey pitched hall roof + adjoining outdoor turquoise swimming pool & deck! */
+          LMK.put(matGalvPasp, polyLimasan(scaleR(ring, 1.03), H + 0.10, 3.6, 0.45, 3.4, 4), fid);
+        }
         if (pid === 'w484269175' || pid === 'w122152228') {
           const es = edges(ring, 6).sort((a, b) => b.l - a.l);
           if (es[0]) {
             LMK.put(matWhiteClean, box(es[0].fr, es[0].l * 0.5, -2.2, 3.9, Math.min(es[0].l * 0.42, 16), 0.60, 4.4), fid);
-            LMK.put(spbuRed, box(es[0].fr, es[0].l * 0.5, -4.45, 4.15, Math.min(es[0].l * 0.36, 13), 0.25, 0.14), fid);
-            LMK.put(matBrassPBR, box(es[0].fr, es[0].l * 0.5, -4.48, 4.42, 2.6, 1.15, 0.22), fid); // emblem perisai Paspampres di atas portiko
-            LMK.put(matAndesite, box(es[0].fr, es[0].l * 0.5 - 4.4, -3.8, 0, 0.72, 3.9, 0.72), fid);
-            LMK.put(matAndesite, box(es[0].fr, es[0].l * 0.5 + 4.4, -3.8, 0, 0.72, 3.9, 0.72), fid);
+            LMK.put(spbuRed,       box(es[0].fr, es[0].l * 0.5, -4.45, 4.15, Math.min(es[0].l * 0.36, 13), 0.25, 0.14), fid);
+            LMK.put(matBrassPBR,   box(es[0].fr, es[0].l * 0.5, -4.48, 4.42, 2.6, 1.15, 0.22), fid);
+            LMK.put(matAndesite,   box(es[0].fr, es[0].l * 0.5 - 4.4, -3.8, 0, 0.72, 3.9, 0.72), fid);
+            LMK.put(matAndesite,   box(es[0].fr, es[0].l * 0.5 + 4.4, -3.8, 0, 0.72, 3.9, 0.72), fid);
           }
         }
       });
@@ -792,92 +827,133 @@ export function initTomangCideng(ctx) {
         LMK.put(spbuRed, ext([scaleR(ring, 1.046)], H + 0.55, H + 0.85), fid);
         LMK.put(matAndesite, ext([scaleR(ring, 1.048)], H + 0.85, H + 1.15), fid);
       });
-      /* KOMPLEKS MAKO PASPAMPRES: Pagar perimeter tinggi, Gerbang + Pos Jaga + Boom Gate, Monumen "SETIA WASPADA", Lapangan Apel & 14 Kendaraan Militer/VVIP! */
+      /* KOMPLEKS MAKO PASPAMPRES: Exact OSM-Aligned Continuous Perimeter Fence (ZERO broken gaps/orphan piers!),
+         AUTHENTIC BALINESE PURA AGUNG WIRA SATYA BHUANA (real multi-tiered pitched Meru hip roofs, Bale Kulkul, Candi Bentar, Padmasana!),
+         Outdoor Swimming Pool, Green Basketball Court, Lapangan Apel, Military Fleet, & FULL JL. KESEHATAN TREE TUNNEL & STREETSCAPE! */
       { const pMain = getB('w484269175'), pfid = pMain ? pMain.fid : -1;
-        /* 1) Pagar perimeter militer tinggi di sepanjang front Jl. Kesehatan (utara) & Jl. Tanah Abang II (selatan) */
+        /* 1) Clean continuous military fence builder — ALWAYS closes both endpoints cleanly, ZERO floating orphan posts! */
         const buildMilFence = (x0, z0, x1, z1, gapStart, gapEnd) => {
           const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz), ang = Math.atan2(dz, dx), fr = frame(x0, z0, ang);
-          const nBay = Math.max(2, Math.round(L / 5.5));
+          const nBay = Math.max(2, Math.round(L / 5.2));
           for (let k = 0; k < nBay; k++) {
             const u0 = (k / nBay) * L, u1 = ((k + 1) / nBay) * L, uMid = (u0 + u1) * 0.5, bayL = u1 - u0;
-            if (uMid > gapStart && uMid < gapEnd) continue;
-            LMK.put(matAndesite, box(fr, uMid, 0, 0, bayL, 1.05, 0.42), pfid); // tembok bawah andesit
-            LMK.put(matWhiteClean, box(fr, u0, 0, 0, 0.58, 2.75, 0.58), pfid); // pilar beton kokoh
-            LMK.put(matAndesite, box(fr, u0, 0, 2.75, 0.68, 0.22, 0.68), pfid);
-            LMK.put(matDarkMil, box(fr, uMid, 0, 1.05, bayL - 0.5, 0.14, 0.14), pfid); // rel besi bawah
-            LMK.put(matDarkMil, box(fr, uMid, 0, 2.48, bayL - 0.5, 0.14, 0.14), pfid); // rel besi atas
+            if (gapStart >= 0 && uMid > gapStart && uMid < gapEnd) continue;
+            LMK.put(matAndesite,   box(fr, uMid, 0, -0.15, bayL, 1.15, 0.42), pfid);
+            LMK.put(matWhiteClean, box(fr, u0,   0, -0.15, 0.58, 2.85, 0.58), pfid);
+            LMK.put(matAndesite,   box(fr, u0,   0,  2.70, 0.68, 0.22, 0.68), pfid);
+            LMK.put(matDarkMil,    box(fr, uMid, 0,  1.05, bayL - 0.48, 0.12, 0.12), pfid);
+            LMK.put(matDarkMil,    box(fr, uMid, 0,  2.48, bayL - 0.48, 0.12, 0.12), pfid);
             for (let b = -2; b <= 2; b++) {
-              LMK.put(matDarkMil, box(fr, uMid + b * (bayL * 0.17), 0, 1.05, 0.08, 1.62, 0.08), pfid); // jeruji besi tombak
-              LMK.put(matBrassPBR, box(fr, uMid + b * (bayL * 0.17), 0, 2.67, 0.11, 0.16, 0.11), pfid); // ujung tombak kuningan
+              LMK.put(matDarkMil,  box(fr, uMid + b * (bayL * 0.17), 0, 1.05, 0.075, 1.62, 0.075), pfid);
+              LMK.put(matBrassPBR, box(fr, uMid + b * (bayL * 0.17), 0, 2.67, 0.10, 0.15, 0.10), pfid);
             }
           }
+          /* Closing end pier so fence segments join seamlessly */
+          LMK.put(matWhiteClean, box(fr, L, 0, -0.15, 0.58, 2.85, 0.58), pfid);
+          LMK.put(matAndesite,   box(fr, L, 0,  2.70, 0.68, 0.22, 0.68), pfid);
         };
-        /* Pagar perimeter tinggi Mako Paspampres Grup B persis tepi trotoar timur Jl. Kesehatan (menutup total celah depan w484269174 & w484269175!) */
-        buildMilFence(-1314.5, -1135.5, -1300.5, -1081.0, 22, 34); // Front Jl. Kesehatan (gap gerbang utama Grup B di depan w484269175!)
-        buildMilFence(-1300.5, -1081.0, -1297.0, -1056.0, -1, -1); // Lanjutan front Jl. Kesehatan ke selatan
-        buildMilFence(-1284, -906, -1178, -906, 62, 80);           // Front Jl. Tanah Abang II No. 6 (gap gerbang utama!)
-        buildMilFence(-1297.0, -1056.0, -1294, -912, -1, -1);      // Sisi barat kompleks selatan
-        /* 2) Gerbang Utama Komando + Pos Jaga Piket 24 Jam + Boom Gate + Prasasti Emblem "MAKO PASPAMPRES · SETIA WASPADA" */
+        /* Exact OSM-tracked east sidewalk edge of Jl. Kesehatan (w31295290 +7.4 m east -> ZERO road overlap & ZERO gaps!) */
+        buildMilFence(-1315.5, -1135.0, -1301.5, -1081.0, 22, 34); // Front Jl. Kesehatan north (Grup B gate)
+        buildMilFence(-1301.5, -1081.0, -1295.5, -1035.5, -1, -1); // Continuous along curved Jl. Kesehatan mid
+        buildMilFence(-1295.5, -1035.5, -1296.5, -912.0,  58, 72); // Continuous along Jl. Kesehatan south (side gate!)
+        buildMilFence(-1296.5, -912.0,  -1182.0, -906.0,  72, 92); // Continuous along Jl. Tanah Abang II No. 6 (main gate!)
+        /* 2) Gerbang Utama Grup B di Jl. Kesehatan */
         {
-          /* Gerbang besi hitam lebar + 2 pilar beton putih berlampu di front Jl. Kesehatan (persis foto Street View Grup B Paspampres!) */
-          const fGK = frame(-1307.5, -1108.2, Math.atan2(54.5, 14.0));
-          LMK.put(matWhiteClean, box(fGK, -6.2, 0, 0, 1.05, 3.65, 1.05), pfid);
-          LMK.put(matWhiteClean, box(fGK,  6.2, 0, 0, 1.05, 3.65, 1.05), pfid);
-          LMK.put(matAndesite,   box(fGK, -6.2, 0, 3.65, 1.20, 0.24, 1.20), pfid);
-          LMK.put(matAndesite,   box(fGK,  6.2, 0, 3.65, 1.20, 0.24, 1.20), pfid);
-          LMK.put(lbGlow,        box(fGK, -6.2, 0, 3.92, 0.36, 0.42, 0.36), pfid);
-          LMK.put(lbGlow,        box(fGK,  6.2, 0, 3.92, 0.36, 0.42, 0.36), pfid);
-          /* Daun gerbang besi hitam ganda + lambang perisai emas Paspampres di tengah */
-          LMK.put(matDarkMil,    box(fGK, 0, 0, 0.15, 11.4, 2.75, 0.16), pfid);
+          const fGK = frame(-1308.5, -1108.0, Math.atan2(54.0, 14.0));
+          LMK.put(matWhiteClean, box(fGK, -6.2, 0, -0.15, 1.05, 3.80, 1.05), pfid);
+          LMK.put(matWhiteClean, box(fGK,  6.2, 0, -0.15, 1.05, 3.80, 1.05), pfid);
+          LMK.put(matAndesite,   box(fGK, -6.2, 0,  3.65, 1.20, 0.24, 1.20), pfid);
+          LMK.put(matAndesite,   box(fGK,  6.2, 0,  3.65, 1.20, 0.24, 1.20), pfid);
+          LMK.put(lbGlow,        box(fGK, -6.2, 0,  3.92, 0.36, 0.42, 0.36), pfid);
+          LMK.put(lbGlow,        box(fGK,  6.2, 0,  3.92, 0.36, 0.42, 0.36), pfid);
+          LMK.put(matDarkMil,    box(fGK,  0,   0,  0.15, 11.4, 2.75, 0.16), pfid);
           LMK.put(matBrassPBR,   box(fGK, -2.4, -0.14, 1.55, 1.15, 1.15, 0.08), pfid);
           LMK.put(matBrassPBR,   box(fGK,  2.4, -0.14, 1.55, 1.15, 1.15, 0.08), pfid);
         }
-        /* 2b) PURA HINDU BALI SUDUT JL. KESEHATAN × JL. PETOJO MELINTANG (pengganti w1567013670, LURUS sejajar Jl. Kesehatan — persis Street View Apr 2025!) */
-        {
-          const matLava = patch(new THREE.MeshStandardMaterial({ color: 0x2a292b, roughness: 0.90, metalness: 0.04 }), 'puraLava');
-          const matPuraRoof = patch(new THREE.MeshStandardMaterial({ color: 0x5c3626, roughness: 0.84, metalness: 0.02 }), 'puraRoof');
-          const matPuraRed = patch(new THREE.MeshStandardMaterial({ color: 0x7c2622, roughness: 0.65, metalness: 0.15 }), 'puraRed');
-          const matGoldBal = patch(new THREE.MeshStandardMaterial({ color: 0xd4a634, roughness: 0.42, metalness: 0.55 }), 'puraGold');
-          /* Sejajar 100% dengan Jl. Kesehatan (-1321.5, -1163.5) -> (-1314.5, -1135.5), panjang ~28.8m × dalam ~22m (NOL nyerong!) */
+        /* 2b) PURA AGUNG WIRA SATYA BHUANA (w1567013670, Sudut Jl. Kesehatan × Jl. Petojo Melintang — 1:1 Authentic Balinese Hindu Temple!)
+               ZERO stacked flat Lego boxes & ZERO literal patch() calls: real 3-tier pitched Meru hip roofs (`hip()`),
+               carved red-gold columns, sculpted Candi Bentar split gate, Bale Kulkul corner tower, Padmasana throne shrine,
+               terracotta-coped tembok penyengker wall & tropical frangipani/palm sacred courtyard! */
+        addDet('w1567013670', ({ fid }) => {
+          const matLava     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x38363a, roughness: 0.88, metalness: 0.05 }), 'puraLavaS', { scale: 0.38, wetK: 0.24 });
+          const matPuraClay = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8e3d28, roughness: 0.74, metalness: 0.04 }), 'puraClayS', { scale: 0.40, wetK: 0.24 });
+          const matPuraRed  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x8f201c, roughness: 0.56, metalness: 0.12 }), 'puraRedS',  { scale: 0.36, wetK: 0.20 });
+          const matGoldBal  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdca834, roughness: 0.36, metalness: 0.58 }), 'puraGldS',  { scale: 0.32, wetK: 0.16 });
           const angP = Math.atan2(28.0, 7.0);
-          const fPura = frame(-1318.0, -1149.5, angP);
-          /* Pelataran batu candi rata di dalam tembok penyengker */
-          LMK.put(matAndesite, box(fPura, 0, -10.5, 0.16, 27.0, 0.16, 21.0), -1);
-          /* Tembok penyengker batu candi hitam mengelilingi pura (lurus mengikuti trotoar Jl. Kesehatan & Jl. Petojo Melintang!) */
-          LMK.put(matLava, box(fPura, -8.5, 0, 0.22, 10.5, 2.35, 0.55), -1); // dinding depan utara gerbang
-          LMK.put(matLava, box(fPura,  8.5, 0, 0.22, 10.5, 2.35, 0.55), -1); // dinding depan selatan gerbang
-          LMK.put(matLava, box(fPura, -13.5, -10.5, 0.22, 0.55, 2.35, 21.0), -1); // dinding utara Jl. Petojo Melintang
-          LMK.put(matLava, box(fPura,  13.5, -10.5, 0.22, 0.55, 2.35, 21.0), -1); // dinding batas Mako Paspampres
-          LMK.put(matLava, box(fPura, 0, -20.8, 0.22, 27.2, 2.35, 0.55), -1); // dinding belakang
-          /* Candi Bentar (gapura belah kembar batu candi bertingkat) tepat di depan Jl. Kesehatan + gerbang besi merah-hitam */
+          const fPura = frame(-1319.0, -1150.0, angP);
+          /* Warm sandstone & lava-stone sacred Mandala courtyard paving */
+          LMK.put(stoneLM,     box(fPura, 0, -10.5, -0.15, 27.6, 0.32, 21.4), fid);
+          LMK.put(matAndesite, box(fPura, 0, -10.5,  0.17, 25.4, 0.04, 19.2), fid);
+          /* Tembok Penyengker (traditional Balinese lava-stone perimeter wall crowned with sloped terracotta clay coping tiles!) */
+          const putWallCoping = (du, dv, w, d) => {
+            LMK.put(matLava,     box(fPura, du, dv, -0.12, w, 2.38, d), fid);
+            LMK.put(matPuraClay, box(fPura, du, dv,  2.26, w + 0.22, 0.32, d + 0.22), fid);
+            LMK.put(matGoldBal,  box(fPura, du, dv,  2.18, w + 0.08, 0.10, d + 0.08), fid);
+          };
+          putWallCoping(-8.6,   0,     10.4, 0.58);
+          putWallCoping( 8.6,   0,     10.4, 0.58);
+          putWallCoping(-13.6, -10.5,  0.58, 21.0);
+          putWallCoping( 13.6, -10.5,  0.58, 21.0);
+          putWallCoping( 0,    -20.8,  27.4, 0.58);
+          /* Sculpted Balinese Candi Bentar (twin stepped carved volcanic-stone split gate towers w/ gold trim + crimson carved door!) */
           for (const side of [-1, 1]) {
             const uG = side * 3.1;
-            LMK.put(matLava, box(fPura, uG, 0.1, 0.22, 1.95, 1.5, 1.45), -1);
-            LMK.put(matLava, box(fPura, uG, 0.1, 1.72, 1.65, 1.4, 1.25), -1);
-            LMK.put(matLava, box(fPura, uG, 0.1, 3.12, 1.32, 1.25, 1.02), -1);
-            LMK.put(matLava, box(fPura, uG, 0.1, 4.37, 0.96, 1.05, 0.78), -1);
-            LMK.put(matLava, box(fPura, uG, 0.1, 5.42, 0.58, 0.75, 0.52), -1);
+            const tiers = [[2.15, 1.55, 1.55, 0.16], [1.80, 1.35, 1.32, 1.70], [1.45, 1.25, 1.08, 3.05], [1.10, 1.15, 0.84, 4.30], [0.72, 0.95, 0.58, 5.45]];
+            for (const [tw, th, td, ty] of tiers) {
+              LMK.put(matLava,    box(fPura, uG, 0.1, ty, tw, th, td), fid);
+              LMK.put(matGoldBal, box(fPura, uG, 0.1, ty + th - 0.12, tw + 0.08, 0.10, td + 0.08), fid);
+            }
+            LMK.put(matGoldBal, box(fPura, uG, 0.1, 6.40, 0.34, 0.55, 0.34), fid);
           }
-          LMK.put(matPuraRed, box(fPura, 0, 0.1, 0.26, 4.4, 2.45, 0.14), -1);
-          LMK.put(matGoldBal, box(fPura, 0, 0.22, 1.55, 4.0, 0.18, 0.08), -1);
-          /* 2 Penjor bambu melengkung khas Bali di kiri-kanan Candi Bentar (persis Street View Apr 2025!) */
+          LMK.put(matPuraRed, box(fPura, 0, 0.1, 0.22, 4.2, 2.55, 0.16), fid);
+          LMK.put(matGoldBal, box(fPura, 0, 0.22, 1.65, 3.8, 0.22, 0.10), fid);
+          /* Twin curved Balinese Penjor bamboo poles flanking Candi Bentar */
           for (const side of [-1, 1]) {
-            const [px0, pz0] = fPura.P(side * 4.3, 0.65);
-            LMK.put(matGoldBal, cyl(px0, pz0, 0.22, 7.6, 0.06, 0.11, 6), -1);
-            const fTip = frame(px0, pz0, angP + Math.PI * 0.5);
-            LMK.put(matWhiteClean, box(fTip, 1.15, 0, 7.45, 2.4, 0.24, 0.22), -1);
+            const [px0, pz0] = fPura.P(side * 4.5, 0.72);
+            LMK.put(matGoldBal,    cyl(px0, pz0, 0.18, 7.6, 0.06, 0.11, 6), fid);
+            LMK.put(matWhiteClean, box(frame(px0, pz0, angP + Math.PI * 0.5), 1.15, 0, 7.45, 2.4, 0.24, 0.22), fid);
           }
-          /* Bale / Mandala Utama Pura di dalam halaman (100% LURUS sejajar tembok penyengker, atap limasan bertingkat khas Bali!) */
-          LMK.put(matLava,      box(fPura, 0, -10.5, 0.30, 12.5, 1.15, 10.5), -1); // batur batu candi
-          LMK.put(matWhiteClean,box(fPura, 0, -10.5, 1.45, 10.8, 3.45, 8.8), -1);  // dinding krem pura
-          LMK.put(matPuraRoof,  box(fPura, 0, -10.5, 4.90, 12.6, 1.45, 10.6), -1); // atap tingkat 1
-          LMK.put(matPuraRoof,  box(fPura, 0, -10.5, 6.35, 9.2,  1.25, 7.4), -1);  // atap tingkat 2
-          LMK.put(matPuraRoof,  box(fPura, 0, -10.5, 7.60, 5.6,  1.05, 4.4), -1);  // atap tingkat 3 (meru)
-          LMK.put(matGoldBal,   box(fPura, 0, -10.5, 8.65, 0.45, 0.95, 0.45), -1); // mustaka emas puncak
-          /* Padmasana batu candi di sudut timur laut halaman pura */
-          LMK.put(matLava,      box(fPura, -7.8, -15.5, 0.30, 2.8, 2.4, 2.8), -1);
-          LMK.put(matWhiteClean,box(fPura, -7.8, -15.5, 2.70, 2.1, 2.1, 2.1), -1);
-          LMK.put(matGoldBal,   box(fPura, -7.8, -15.5, 4.80, 1.2, 0.6, 1.2), -1);
+          /* MAIN BALINESE MANDALA PAVILION (Bale Wantilan / Meru): raised stepped lava batur + carved crimson columns +
+             TRUE 3-TIER SLOPED TERRACOTTA HIPPED MERU ROOF (`hip()`, ZERO flat Lego boxes!) + golden mustaka spire! */
+          LMK.put(matLava,      box(fPura, 0, -10.8, 0.16, 13.6, 1.25, 11.4), fid);
+          LMK.put(matGoldBal,   box(fPura, 0, -10.8, 1.38, 13.8, 0.12, 11.6), fid);
+          LMK.put(w1Champ,      box(fPura, 0, -10.8, 1.48,  8.4, 3.25,  6.8), fid);
+          for (const du of [-5.8, -2.0, 2.0, 5.8]) for (const dv of [-4.8, 4.8]) {
+            const [cxP, czP] = fPura.P(du, -10.8 + dv);
+            LMK.put(matPuraRed, cyl(cxP, czP, 1.48, 3.45, 0.22, 0.20, 8), fid);
+            LMK.put(matGoldBal, cyl(cxP, czP, 4.72, 0.26, 0.30, 0.24, 8), fid);
+          }
+          LMK.put(matPuraClay, hip(fPura, -7.6, 7.6, -10.8 - 6.4, -10.8 + 6.4, 4.85, 7.25), fid);
+          LMK.put(matGoldBal,  box(fPura, 0, -10.8, 7.20, 9.8, 0.14, 8.0), fid);
+          LMK.put(matPuraClay, hip(fPura, -5.2, 5.2, -10.8 - 4.3, -10.8 + 4.3, 7.25, 9.45), fid);
+          LMK.put(matPuraClay, hip(fPura, -2.8, 2.8, -10.8 - 2.4, -10.8 + 2.4, 9.40, 11.35), fid);
+          LMK.put(matGoldBal,  cyl(...fPura.P(0, -10.8), 11.30, 1.35, 0.22, 0.05, 8), fid);
+          /* Bale Kulkul (Balinese corner bell tower at NW Jl. Kesehatan × Jl. Petojo Melintang corner!) */
+          LMK.put(matLava,     box(fPura, -10.8, -2.6, 0.16, 3.4, 3.8, 3.4), fid);
+          LMK.put(matPuraRed,  box(fPura, -10.8, -2.6, 3.96, 2.6, 2.4, 2.6), fid);
+          LMK.put(matPuraClay, hip(fPura, -12.8, -8.8, -4.6, -0.6, 6.25, 8.25), fid);
+          LMK.put(matGoldBal,  cyl(...fPura.P(-10.8, -2.6), 8.20, 0.85, 0.14, 0.04, 6), fid);
+          /* Sacred Padmasana Stone Throne Shrine at NE corner (Utama Mandala) */
+          LMK.put(matLava,       box(fPura, -9.2, -16.8, 0.16, 3.4, 1.5, 3.4), fid);
+          LMK.put(matWhiteClean, box(fPura, -9.2, -16.8, 1.66, 2.5, 2.2, 2.5), fid);
+          LMK.put(matLava,       box(fPura, -9.2, -17.6, 3.86, 2.3, 2.6, 0.65), fid);
+          LMK.put(matGoldBal,    box(fPura, -9.2, -17.2, 4.10, 1.6, 1.8, 0.24), fid);
+        });
+        /* 2c) Mako Paspampres Outdoor Turquoise Swimming Pool + Green Basketball Court (1:1 sat_paspampres_zoom.png!) */
+        { /* Turquoise outdoor swimming pool east of w501876728 */
+          const fPool = frame(-1190.0, -1028.0, 0.08);
+          LMK.put(stoneLM,     box(fPool, 0, 0, -0.14, 22.0, 0.30, 32.0), pfid);
+          LMK.put(matPoolPasp, box(fPool, 0, 0,  0.16, 16.0, 0.08, 25.0), pfid);
+          for (const du of [-5.0, -1.6, 1.6, 5.0]) LMK.put(matWhiteClean, box(fPool, du, 0, 0.245, 0.10, 0.02, 24.4), pfid);
+          /* Lapangan Basket Paspampres (emerald hardcourt w/ white key & hoops beside Apartemen Paspampres!) */
+          const fBsk = frame(-1248.0, -966.0, 0.08);
+          LMK.put(matMilGrnRf,   box(fBsk, 0, 0, -0.14, 16.5, 0.30, 28.0), pfid);
+          LMK.put(matWhiteClean, box(fBsk, 0, 0,  0.165, 14.5, 0.02, 0.12), pfid);
+          for (const dv of [-13.2, 13.2]) {
+            LMK.put(matWhiteClean, box(fBsk, 0, dv, 0.165, 14.5, 0.02, 0.12), pfid);
+            LMK.put(matDarkMil,    cyl(...fBsk.P(0, dv), 0.16, 3.25, 0.10, 0.10, 6), pfid);
+            LMK.put(matWhiteClean, box(fBsk, 0, dv - Math.sign(dv) * 0.55, 3.05, 1.8, 1.05, 0.08), pfid);
+          }
         }
         for (const [gx, gz, ang] of [[-1213, -906, Math.PI]]) {
           const fG = frame(gx, gz, ang);
@@ -982,21 +1058,115 @@ export function initTomangCideng(ctx) {
           LMK.put(matAndesite, box(es[0].fr, es[0].l * 0.5 + 5.2, -4.6, 0, 0.65, 4.6, 0.65), fid);
         }
       });
-      /* Dinas Kesehatan Provinsi DKI Jakarta (Jl. Kesehatan No. 10, 8 lantai): fasad putih-kaca instansi DKI + plinth andesit + sirip peneduh + portiko (NOL goldM!) */
-      addDet('w494063985', ({ r, fid, ring, scaleR }) => {
+      /* Dinas Kesehatan Provinsi DKI Jakarta / AGD Dinkes DKI (w494063985 — 1:1 sv_paspampres_front_ne.png & sv_dinkes_dki_front.png!):
+         Emerald-green & pure-white ACP civic panels, steel-and-glass ambulance bay canopy, REAL light-concrete MEP roof (NO flat green box!),
+         white-and-black perimeter fence + FULL JL. KESEHATAN / PETOJO MELINTANG / TANAH ABANG II TREE TUNNEL & STREETSCAPE! */
+      addDet('w494063985', ({ r, fid, ring, o, cx, cz, scaleR }) => {
         const H = r.h;
-        LMK.put(matAndesite, ext([scaleR(ring, 1.028)], 0, 4.0), fid);
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 1.01)], 4, H - 0.8), fid);
-        for (let y = 4; y < H; y += 3.6) LMK.put(matWhiteClean, ext([scaleR(ring, 1.03)], y, y + 0.64), fid);
-        for (const e of edges(ring, 6)) {
-          const nC = Math.max(3, Math.floor(e.l / 5.8));
-          for (let k = 0; k <= nC; k++) LMK.put(matWhiteClean, box(e.fr, (k / nC) * e.l, -0.34, 0, 0.58, H, 0.54), fid);
+        LMK.put(matAndesite,   ext([scaleR(ring, 1.015)], -0.15, 3.8), fid);
+        LMK.put(w1SkyGlass,    ext([scaleR(ring, 0.985)], 3.8, H - 1.2), fid);
+        /* Crisp alternating pure-white & AGD Dinkes DKI emerald-green horizontal ACP bands (sv_paspampres_front_ne.png!) */
+        for (let y = 3.8, fl = 0; y < H - 1.2; y += 3.6, fl++) {
+          LMK.put((fl % 3 === 1) ? matBpGrn : matWhiteClean, ext([scaleR(ring, 1.014)], y, y + 1.28), fid);
         }
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.045)], H - 0.4, H + 1.4), fid);
-        LMK.put(matAndesite, ext([scaleR(ring, 1.05)], H + 1.4, H + 1.85), fid);
-        LMK.put(w1Green, ext([scaleR(ring, 0.68)], H + 1.85, H + 2.5), fid);
+        for (const e of edges(ring, 6)) {
+          const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+          const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+          const nC = Math.max(3, Math.floor(e.l / 5.8));
+          for (let k = 0; k <= nC; k++) LMK.put(matWhiteClean, box(e.fr, (k / nC) * e.l, -0.28 * outS, 0, 0.56, H, 0.50), fid);
+        }
+        /* Real light-concrete fifth facade with hollow parapet, screened HVAC chillers & glass skylight (ZERO flat green slab!) */
+        LMK.put(matRoofLtP,    ext([ring], H - 0.35, H + 0.14), fid);
+        LMK.put(matWhiteClean, hollowParapet(scaleR(ring, 1.018), H - 0.30, H + 1.25, 0.14, 0.95), fid);
+        const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
+        LMK.put(matWhiteClean, box(o, uM - 6.0, vM, H + 0.14, 9.5, 2.4, 7.5), fid);
+        LMK.put(w1SkyGlass,    box(o, uM + 7.5, vM, H + 0.16, 8.5, 0.85, 6.2), fid);
+        for (const dv of [-3.5, 3.5]) LMK.put(matWhiteClean, cyl(...o.P(uM + 0.5, vM + dv), H + 0.16, 2.1, 1.4, 1.45, 10), fid);
         const es = edges(ring, 7).sort((a, b) => b.l - a.l);
-        if (es[0]) LMK.put(matWhiteClean, box(es[0].fr, es[0].l * 0.5, -2.4, 4.2, Math.min(es[0].l * 0.42, 15), 0.72, 4.8), fid);
+        if (es[0]) {
+          /* Cantilevered steel-and-glass AGD ambulance entrance canopy (sv_paspampres_front_ne.png!) */
+          LMK.put(w1SkyGlass,    box(es[0].fr, es[0].l * 0.5, -2.6, 4.4, Math.min(es[0].l * 0.48, 17), 0.24, 5.2), fid);
+          LMK.put(matAndesite,   box(es[0].fr, es[0].l * 0.5, -5.2, 4.35, Math.min(es[0].l * 0.48, 17), 0.32, 0.24), fid);
+        }
+
+        /* COMPLETE JL. KESEHATAN · PURA AGUNG · MAKO PASPAMPRES · DINAS KESEHATAN DKI STREETSCAPE & LUSH TREE TUNNEL!
+           1:1 sv_dinkes_dki_front.png (Apr 2025) & sat_paspampres_kesehatan.png: patterned sidewalks, black-white kanstin curbs,
+           yellow tactile strips, PJU lamps, bollards, & 115+ compact slim-trunk trees (ZERO wide-root beringin/trembesi!) */
+        const kesPts = [
+          [-1369.0, -1312.0], [-1352.0, -1248.0], [-1330.0, -1166.5],
+          [-1323.0, -1137.0], [-1309.0, -1083.0], [-1306.0, -1069.5],
+          [-1303.0, -1035.5], [-1303.0, -995.0],  [-1304.0, -906.0],
+        ];
+        const compSp = ['ketapang_tier', 'tabebuya', 'glodokan', 'palem', 'tabebuya_yel', 'ketapang_tier'];
+        const pushKesTree = (tx, tz, sp, sc = 0.94) => {
+          if (!ctx.state?.EXTRA_TREES) return;
+          if (ctx.roadNear?.(tx, tz, -1, 1.35) || ctx.inBld?.(tx, tz, 1.45)) return;
+          ctx.state.EXTRA_TREES.push([tx, tz, sp, sc, 0, 2]);
+        };
+        const pushKesShrub = (sx, sz, yaw, sxS, syS, szS, rC, gC, bC) => {
+          if (ctx.roadNear?.(sx, sz, -1, 0.85) || ctx.inBld?.(sx, sz, 0.95)) return;
+          window.__EXTRA_SHRUBS?.push([sx, 0.18, sz, yaw, sxS, syS, szS, rC, gC, bC]);
+        };
+        let kIdx = 0;
+        for (let i = 0; i < kesPts.length - 1; i++) {
+          const [x0, z0] = kesPts[i], [x1, z1] = kesPts[i + 1];
+          const segL = Math.hypot(x1 - x0, z1 - z0);
+          if (segL < 8) continue;
+          const yaw = Math.atan2(z1 - z0, x1 - x0);
+          const fk = frame((x0 + x1) * 0.5, (z0 + z1) * 0.5, yaw);
+          /* Both sidewalks + yellow tactile guiding strips + black-white kanstin curbs (sv_dinkes_dki_front.png!) */
+          for (const sd of [-1, 1]) {
+            LMK.put(stoneLM,  box(fk, 0, sd * 5.2, -0.14, segL, 0.28, 3.2), -1);
+            LMK.put(spbuYel,  box(fk, 0, sd * 5.0,  0.145, segL, 0.02, 0.30), -1);
+            for (let u = -segL * 0.46; u <= segL * 0.46; u += 2.4) {
+              const km = ((Math.round(u / 2.4)) & 1) === 0 ? matWhiteClean : matDarkMil;
+              LMK.put(km, box(fk, u, sd * 3.55, 0.04, 1.18, 0.22, 0.28), -1);
+            }
+          }
+          /* Continuous lush tree tunnel + ornamental shrubs + PJU streetlamps & bollards on BOTH sides of Jl. Kesehatan! */
+          for (let u = -segL * 0.45; u <= segL * 0.45; u += 9.5) {
+            for (const sd of [-1, 1]) {
+              const [tx, tz] = fk.P(u, sd * 6.4);
+              pushKesTree(tx, tz, compSp[(kIdx + (sd > 0 ? 2 : 0)) % compSp.length], 0.96);
+              const [sx, sz] = fk.P(u + 3.2, sd * 5.6);
+              pushKesShrub(sx, sz, yaw, 1.45, 0.68, 1.65, (kIdx % 3 === 0) ? 0.64 : 0.22, (kIdx % 3 === 0) ? 0.40 : 0.52, (kIdx % 3 === 0) ? 0.36 : 0.18);
+            }
+            if (kIdx % 2 === 0) {
+              const [lx, lz] = fk.P(u, -4.4);
+              if (!ctx.roadNear?.(lx, lz, -1, 0.6)) {
+                LMK.put(matGalvPasp, cyl(lx, lz, -0.10, 6.8, 0.09, 0.06, 6), -1);
+                LMK.put(lbGlow,      box(frame(lx, lz, yaw), 0, 0.85, 6.65, 0.32, 0.12, 0.65), -1);
+              }
+            }
+            kIdx++;
+          }
+        }
+        /* Lush compact trees along Jl. Petojo Melintang, Jl. Persatuan Guru, Jl. Tanah Abang II & inside Mako Paspampres + Dinkes DKI yards! */
+        const surroundTrees = [
+          /* Jl. Petojo Melintang */
+          [-1308, -1180, 'ketapang_tier', 0.94], [-1284, -1184, 'tabebuya', 0.90], [-1260, -1190, 'glodokan', 0.92],
+          [-1236, -1196, 'palem', 0.94],         [-1210, -1212, 'ketapang_tier', 0.92],
+          /* Jl. Persatuan Guru & West Campus/Hospital pockets */
+          [-1348, -1140, 'ketapang_tier', 0.94], [-1372, -1134, 'tabebuya_yel', 0.90], [-1398, -1128, 'glodokan', 0.92],
+          [-1424, -1122, 'ketapang_tier', 0.94], [-1452, -1116, 'palem', 0.94],        [-1480, -1110, 'tabebuya', 0.90],
+          /* Framing Dinas Kesehatan DKI & Masjid Asy Syifa */
+          [-1450, -1272, 'palem', 0.94],         [-1436, -1248, 'ketapang_tier', 0.94], [-1400, -1236, 'tabebuya', 0.90],
+          [-1392, -1290, 'glodokan', 0.92],      [-1386, -1264, 'ketapang_tier', 0.94],
+          /* Inside Mako Paspampres compound (framing Pura, Dojo, Main Hall, Lapangan Apel, Swimming Pool & Basketball Court!) */
+          [-1306, -1160, 'palem', 0.94],         [-1302, -1142, 'tabebuya', 0.88],      [-1260, -1166, 'ketapang_tier', 0.94],
+          [-1230, -1166, 'glodokan', 0.92],      [-1210, -1138, 'ketapang_tier', 0.94], [-1210, -1104, 'palem', 0.94],
+          [-1274, -1080, 'ketapang_tier', 0.92], [-1226, -1080, 'tabebuya_yel', 0.90],  [-1204, -1006, 'ketapang_tier', 0.94],
+          [-1268, -942,  'palem', 0.94],         [-1240, -942,  'tabebuya', 0.90],      [-1192, -938,  'ketapang_tier', 0.94],
+          /* Jl. Tanah Abang II boulevard trees (x = -1480..-1160, z ≈ -898..-912) */
+          [-1470, -914, 'ketapang_tier', 0.94],  [-1435, -912, 'tabebuya', 0.90],       [-1395, -910, 'glodokan', 0.92],
+          [-1355, -908, 'ketapang_tier', 0.94],  [-1278, -898, 'palem', 0.94],          [-1244, -896, 'ketapang_tier', 0.94],
+          [-1206, -894, 'tabebuya_yel', 0.90],   [-1170, -892, 'ketapang_tier', 0.94],
+        ];
+        for (let si = 0; si < surroundTrees.length; si++) {
+          const [tx, tz, sp, sc] = surroundTrees[si];
+          pushKesTree(tx, tz, sp, sc);
+          if (si % 2 === 0) pushKesShrub(tx + 2.5, tz + 2.0, si * 0.5, 1.55, 0.68, 1.45, 0.22, 0.52, 0.18);
+        }
       });
       /* Grha GLS Suryopranoto (1.423 m², 6 lantai) */
       addDet('w497049980', ({ r, fid, ring, scaleR }) => {
@@ -1378,10 +1548,10 @@ export function initTomangCideng(ctx) {
           harmShrubs.push([sx, sz, 0.86, Math.abs(sx + sz) % 6.28, fl]);
         }
 
-        /* 3B) MARKA KOTAK KUNING SIMPANG HARMONI (Yellow Box Junction besar + silang diagonal X tegas khas persimpangan utama Jakarta!) */
+        /* 3B) MARKA KOTAK KUNING SIMPANG HARMONI (Yellow Box Junction besar & tepat di tengah aspal Simpang Harmoni, bebas tiang APILL!) */
         {
-          const ybjX = -730.0, ybjZ = -1764.0, ybjYaw = -0.18;
-          const ybjW = 32.0, ybjD = 26.0, ybjY = 0.614, ybjH = 0.014, bW = 0.62, dW = 0.52;
+          const ybjX = -734.5, ybjZ = -1774.5, ybjYaw = -0.16;
+          const ybjW = 36.5, ybjD = 32.0, ybjY = 0.614, ybjH = 0.014, bW = 0.78, dW = 0.64;
           const fYbj = frame(ybjX, ybjZ, ybjYaw);
           const keepYbj = { keepMacro: true };
           // 4 sisi bingkai kotak kuning luar

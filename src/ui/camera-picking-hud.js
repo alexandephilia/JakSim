@@ -480,7 +480,7 @@ function makeSvgNode(svgStr, size) {
 }
 const _tmpTipParcel = {};
 function renderTipDOM(container, fi) {
-  const F = FT[fi], r = F.rec, rows = []; let ico = ICON[F.kind] || ICON.b, cls = '', name = r.n, note = F.note || '';
+  const F = FT[fi], r = F.rec, rows = []; let ico = ICON[F.kind] || ICON.b, cls = '', name = r.n, note = F.note || '', descText = '';
   if (F.kind === 'b') {
     const pr = ctx.PARCEL_STORE && r.id ? ctx.PARCEL_STORE.readInto(r.id, _tmpTipParcel) : null;
     const distKey = r.district || (pr && DISTRICT_ID_LIST[pr.districtId]) || resolveJakartaDistrict(F.c[0], F.c[1], r.zone || 'mixed');
@@ -515,16 +515,23 @@ function renderTipDOM(container, fi) {
     } else if (pr && pr.groupKind === GROUP_KIND.CIVIC_COMPOUND) {
       rows.push(['Blok', `Kompleks ${CIVIC_KIND_NAME[pr.civicKind] || 'institusi'} (${pr.groupSize} gedung)`]);
     }
-    const hSrcText = F.hSrc || (r._parcelHeightApplied ? 'Overture Buildings 2026 (terverifikasi)' : HS[r.hs]);
-    rows.push(['Tinggi', F.hTxt || ((r.hs === 0 || r._parcelHeightApplied) ? (Math.round(r.h * 10) / 10) + ' m' : '±' + Math.round(r.h) + ' m')], ['Sumber tinggi', hSrcText]);
-    if (pr) {
-      const srcLabel = pr.isCuratedIdentity ? 'Kurasi JakSim' : (pr.hasOverturePlace ? 'Overture Places 2026' : (INFER_SOURCE_LABEL[pr.typSource] || 'Inferensi'));
-      rows.push(['Sumber tipe', srcLabel]);
+    const hSrcText = F.hSrc || (r._parcelHeightApplied ? 'Overture 2026' : HS[r.hs]);
+    const hVal = F.hTxt || ((r.hs === 0 || r._parcelHeightApplied) ? (Math.round(r.h * 10) / 10) + ' m' : '±' + Math.round(r.h) + ' m');
+    const hShort = hVal + (r.lv ? ` · ${r.lv} lt` : '');
+    rows.push(['Tinggi', hShort]);
+    if (String(hSrcText || '').length > 42) {
+      descText = String(hSrcText);
+    } else if (hSrcText) {
+      rows.push(['Sumber tinggi', hSrcText]);
     }
-    if (r.lv) rows.push(['Lantai (OSM)', r.lv]); if (r.mh) rows.push(['Mulai dari', r.mh + ' m']); if (r.c) rows.push(['Warna (OSM)', r.c]); if (r.m) rows.push(['Material', r.m]);
-    if (r.rf === 1) note += (note ? ' ' : '') + 'Atap perisai: interpretasi untuk bangunan rendah tanpa tag roof:shape.';
+    if (pr) {
+      const srcLabel = pr.isCuratedIdentity ? 'Kurasi JakSim' : (pr.hasOverturePlace ? 'Overture 2026' : (INFER_SOURCE_LABEL[pr.typSource] || 'Inferensi'));
+      rows.push(['Sumber', srcLabel]);
+    }
+    if (r.mh) rows.push(['Mulai dari', r.mh + ' m']); if (r.c) rows.push(['Warna', r.c]); if (r.m) rows.push(['Material', r.m]);
+    if (r.rf === 1) note += (note ? ' ' : '') + 'Atap perisai: interpretasi.';
     if (r.dome && !r.dome[3]) note += (note ? ' ' : '') + 'Kubah: interpretasi.';
-    if (!F.note) note += (note ? ' ' : '') + 'Footprint dari OSM, identitas & graf kavling JKP7 (OSM + Overture 2026).'; }
+    if (!F.note && !descText) note += (note ? ' ' : '') + 'OSM · JKP7 + Overture 2026'; }
   else if (F.kind === 'r') { cls = (ROADCLS[r.c] || [0, 0, r.c])[2]; rows.push(['Kelas OSM', r.c], ['Lebar', r.w + ' m'], ['Lajur', r.ln], ['Satu arah', r.o ? 'ya' : 'tidak']); if (r.y) rows.push(['Layang', '±' + r.y + ' m (bridge=yes)']); }
   else if (F.kind === 'a') { cls = AREA_LBL[r.t] || 'Area'; let A = 0; r.r.forEach((q, i) => A += (i ? -1 : 1) * Math.abs(areaR(pts2(q)))); rows.push(['Luas', (A / 1e4).toFixed(2) + ' ha']); }
   else if (F.kind === 'l') { cls = 'Rel kereta'; rows.push(['Elevasi', r.y ? 'viaduk ±9 m (bridge=yes, layer 2)' : 'di permukaan']); }
@@ -550,17 +557,25 @@ function renderTipDOM(container, fi) {
 
   const dl = document.createElement('dl');
   for (const [k, v] of rows) {
+    const cell = document.createElement('div');
+    const valStr = String(v ?? '');
+    cell.className = valStr.length > 38 ? 'cell wide' : 'cell';
     const dt = document.createElement('dt'); dt.textContent = String(k ?? '');
-    const dd = document.createElement('dd'); dd.textContent = String(v ?? '');
-    dl.append(dt, dd);
+    const dd = document.createElement('dd'); dd.textContent = valStr; dd.title = valStr;
+    cell.append(dt, dd);
+    dl.appendChild(cell);
   }
   container.appendChild(dl);
+  if (descText) {
+    const descEl = document.createElement('div'); descEl.className = 'desc'; descEl.textContent = descText;
+    container.appendChild(descEl);
+  }
   if (note) {
     const noteEl = document.createElement('div'); noteEl.className = 'note'; noteEl.textContent = note;
     container.appendChild(noteEl);
   }
 }
-const tip = $('#tip'), tipwrap = $('#tipwrap'); ctx.state.tipF = -1; ctx.state.tipPos = [0, 0]; ctx.state.tipW = 280; ctx.state.tipH = 180;
+const tip = $('#tip'), tipwrap = $('#tipwrap'); ctx.state.tipF = -1; ctx.state.tipPos = [0, 0]; ctx.state.tipW = 352; ctx.state.tipH = 190;
 const springUI = REDUCED ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 34 };
 let tipOn = false;
 function showTip(fi) { if (fi === ctx.state.tipF) return; ctx.state.tipF = fi;
