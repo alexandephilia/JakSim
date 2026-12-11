@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const load = f => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(ROOT, 'public/data', f))));
 const REC = load('jakpus.json.gz'), OV = load('overture-gapfill.json.gz').buildings;
+const { PLACE_PINS } = await import('../src/data/place-pins.js');
+const ENR = load('overture-enrichment.json.gz').byId || {};
+/* A footprint that Google or Overture already names (Yoshinoya, Elba Electronics...) is a real business, never a lot for an invented brand. */
+const placeName = id => (PLACE_PINS[id] && PLACE_PINS[id][0]) || (ENR[id] && (ENR[id].n || ENR[id].br)) || '';
 const pts = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i] / 2, a[i + 1] / 2]); return o; };
 const inPoly = (W, x, z) => { let c = false; for (let i = 0, j = W.length - 1; i < W.length; j = i++) { const [xi, zi] = W[i], [xj, zj] = W[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
 const area = W => Math.abs(W.reduce((s, p, i) => { const q = W[(i + 1) % W.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
@@ -19,7 +23,7 @@ const curated = new Set();
 
 /* Districts whose ground is dressed by hand */
 const DRESSED = [[-1100, 560, -1985, 620], [-4330, -3190, -1978, -1545], [-4330, -3440, -1060, -100], [-2560, -1540, 4380, 5200], [-3650, -2450, 2200, 5300], [-700, 300, 620, 2700]];
-const CELL = 40, blds = REC.filter(r => r.k === 'b').map(r => ({ id: r.id, n: r.n, t: r.t, h: r.h, W: pts(r.r[0]) }));
+const CELL = 40, blds = REC.filter(r => r.k === 'b').map(r => ({ id: r.id, n: r.n, pn: placeName(r.id), t: r.t, h: r.h, W: pts(r.r[0]) }));
 const all = blds.concat(OV.map(o => ({ id: o.id, W: pts(o.r[0]) })));
 const put = (g, x0, x1, z0, z1, v) => { for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) { const k = i + ',' + j; (g.get(k) || g.set(k, []).get(k)).push(v); } };
 const at = (g, x, z) => g.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) || [];
@@ -55,23 +59,23 @@ function front(b, minW) {
     const t = [-n[1], n[0]], mx = o.c[0] + n[0] * d / 2, mz = o.c[1] + n[1] * d / 2, r = road(mx, mz), r2 = road(mx + n[0] * 1.5, mz + n[1] * 1.5);
     if (r.d < 1 || r.d > 11 || r2.d > r.d - 1) continue;
     let clear = true;
-    for (let e = 0.6; e < r.d && clear; e += 1.2) for (const k of [-0.4, 0, 0.4]) if (hit(mx + n[0] * e + t[0] * w * k, mz + n[1] * e + t[1] * w * k, b.id)) clear = false;
+    for (let e = 0.6; e < r.d && clear; e += 1.2) for (const k of [-0.5, -0.25, 0, 0.25, 0.5]) if (hit(mx + n[0] * e + t[0] * w * k, mz + n[1] * e + t[1] * w * k, b.id)) clear = false;
     if (clear && (!best || r.d < best.gap)) best = { n, w, d, gap: r.d, c: r.c, x: o.c[0], z: o.c[1], fill: area(b.W) / o.s };
   }
   return best;
 }
 
-const NAMED = [[/alfamart/i, 'mini', 'alfamart'], [/alfamidi/i, 'mini', 'alfamidi'], [/indomaret/i, 'mini', 'indomaret'], [/kopi kenangan/i, 'cafe', 'kopi-kenangan'], [/padang/i, 'padang', ''], [/warteg/i, 'warteg', '']];
+const NAMED = [[/alfamart/i, 'mini', 'alfamart'], [/alfamidi/i, 'mini', 'alfamidi'], [/indomaret/i, 'mini', 'indomaret'], [/kopi kenangan/i, 'cafe', 'kopi-kenangan'], [/^(?!.*\b(sate|soto|rujak|ketupat|katupek)\b).*padang/i, 'padang', ''], [/warteg/i, 'warteg', '']];
 const lots = [], R = v => +v.toFixed(2);
-const add = (b, f, kind, brand, real) => lots.push({ id: b.id, kind, brand, n: real ? b.n : '', x: R(f.x), z: R(f.z), nx: +f.n[0].toFixed(4), nz: +f.n[1].toFixed(4), w: R(f.w), d: R(f.d), gap: R(f.gap), c: f.c, real });
+const add = (b, f, kind, brand, real) => lots.push({ id: b.id, kind, brand, n: real ? (b.n || b.pn) : '', x: R(f.x), z: R(f.z), nx: +f.n[0].toFixed(4), nz: +f.n[1].toFixed(4), w: R(f.w), d: R(f.d), gap: R(f.gap), c: f.c, real });
 for (const b of blds) {
-  const m = NAMED.find(([re]) => re.test(b.n || '')); if (!m || curated.has(b.id) || b.h > 9) continue;
+  const m = NAMED.find(([re]) => re.test(b.n || b.pn || '')); if (!m || curated.has(b.id) || b.h > 9) continue;
   const f = front(b, 4); if (f && f.w < 40 && f.d < 40) add(b, f, m[1], m[2], true);
 }
 const far = (x, z, d, test) => !lots.some(l => test(l) && Math.hypot(l.x - x, l.z - z) < d);
 const MAIN = [['mini', 'indomaret'], ['mini', 'alfamart'], ['cafe', 'kopi-kenangan'], ['cafe', 'janji-jiwa'], ['padang', ''], ['cafe', 'tomoro'], ['mini', 'alfamidi'], ['cafe', 'fore'], ['cafe', 'indie'], ['warteg', '']];
 const SIDE = [['mini', 'alfamart'], ['cafe', 'kopi-kenangan'], ['warteg', ''], ['mini', 'indomaret'], ['cafe', 'fore'], ['padang', ''], ['cafe', 'janji-jiwa'], ['cafe', 'indie'], ['cafe', 'tomoro']];
-const pool = blds.filter(b => !b.n && (!b.t || /commercial|retail|restaurant|cafe|convenience/.test(b.t)) && b.h <= 12 && !curated.has(b.id)).map(b => ({ b, A: area(b.W), k: hash(b.id) })).filter(q => q.A > 150 && q.A < 820).sort((p, q) => p.k - q.k);
+const pool = blds.filter(b => !b.n && !b.pn && (!b.t || /commercial|retail|restaurant|cafe|convenience/.test(b.t)) && b.h <= 12 && !curated.has(b.id)).map(b => ({ b, A: area(b.W), k: hash(b.id) })).filter(q => q.A > 150 && q.A < 820).sort((p, q) => p.k - q.k);
 for (const pass of [true, false]) for (const { b } of pool) {
   if (lots.length >= 190) break;
   const f = front(b, 10.5); if (!f || f.fill < 0.84 || f.w > 36 || f.d < 12.5 || f.d > 38 || underDeck(f.x + f.n[0] * f.d / 2, f.z + f.n[1] * f.d / 2)) continue;

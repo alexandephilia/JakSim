@@ -2315,6 +2315,7 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
       'w403720841',               // SUGBK main pitch (goals + markings built by the r9474954 bowl in senayan-gbk-dpr.js)
       'w403720906', 'w403720907', 'w403720908', 'w502605659', // GBK Football A/B/C & Rugby
       'w29026803', 'w679209748',  // GBK Lapangan Panahan & Stadion Baseball
+      'w493611538', // Mabes TNI AD parade field (mabesad-veteran.js)
       'w1178759823', 'w1178759821', 'w1178759828', 'w1178759825', 'w1178759824', 'w1178759827', // Lapangan Banteng (banteng-wave1.js, banteng-precinct.js)
       'w1321788282', 'w1321788283', // Kemensetneg twin blue-and-green tennis courts (curated in monas-ring-outer-blocks.js)
     ]);

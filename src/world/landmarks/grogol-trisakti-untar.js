@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mkOfficialLogoMat, mountLogoOnFrame, mountLogoFlushOnRing } from './official-logos.js';
@@ -274,31 +275,7 @@ export function initGrogolTrisaktiUntar(ctx) {
   };
 
   /* Detailed Parked Jakarta Vehicle Helper (sedan / MPV / SUV with tinted cabin glass, wheels, bumpers & lamps!) */
-  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.34, kind = 'sedan') => {
-    const fc = frame(wx, wz, yaw);
-    const isSuv = kind === 'suv', isMpv = kind === 'mpv';
-    const len = isSuv ? 4.55 : (isMpv ? 4.45 : 4.35);
-    const bodyH = isSuv ? 0.68 : (isMpv ? 0.64 : 0.56);
-    const cabL = isSuv ? 2.85 : (isMpv ? 2.75 : 2.25);
-    const cabH = isSuv ? 0.60 : (isMpv ? 0.58 : 0.48);
-    const cabOff = isSuv ? -0.32 : (isMpv ? -0.25 : -0.18);
-    /* Tires & lower dark chassis skirt grounded cleanly at yBase */
-    const darkParts = [box(fc, 0, 0, yBase + 0.16, len - 0.12, 0.14, 1.72)];
-    const hubParts = [];
-    for (const du of [-len * 0.31, len * 0.31]) for (const dv of [-0.84, 0.84]) {
-      darkParts.push(box(fc, du, dv, yBase + 0.01, 0.62, 0.46, 0.24));
-      hubParts.push(box(fc, du, dv + Math.sign(dv) * 0.06, yBase + 0.13, 0.32, 0.22, 0.14));
-    }
-    mergePutLmk(matDarkCharc, darkParts, -1);
-    mergePutLmk(matCarSilv, hubParts, -1);
-    /* Main sculpted body + roof panel */
-    LMK.put(bodyMat, box(fc, 0, 0, yBase + 0.28, len, bodyH, 1.84), -1);
-    LMK.put(matUsaDarkG, box(fc, cabOff, 0, yBase + 0.28 + bodyH, cabL, cabH, 1.58), -1);
-    LMK.put(bodyMat, box(fc, cabOff, 0, yBase + 0.28 + bodyH + cabH, cabL - 0.26, 0.09, 1.50), -1);
-    /* Headlights & taillights */
-    LMK.put(lbGlow,  box(fc,  len * 0.5 + 0.01, 0, yBase + 0.52, 0.05, 0.14, 1.44), -1);
-    LMK.put(spbuRed, box(fc, -len * 0.5 - 0.01, 0, yBase + 0.54, 0.05, 0.14, 1.44), -1);
-  };
+  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.34, kind = 'sedan') => { parkVehicle(ctx, wx, wz, -yaw, yBase); };
 
   /* Realistic Multi-Colored Indonesian Campus Motorcycle Row (scooter fairing, tires, saddle, handlebars & cowl — ZERO black brick caterpillars!) */
   const putMotoRow = (fr, u0, u1, vPos, yBase, step = 1.05, faceDir = 1) => {

@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { createGroundGrammar } from './ground-grammar.js';
@@ -213,16 +214,8 @@ export function initTomangMidCorridor(ctx) {
     return { ring: clean, cx: ncx, cz: ncz };
   };
 
-  const putCar = (wx, wz, yaw, bodyM = matCarSilv, skipBldgCheck = false) => {
-    const fc = frame(wx, wz, yaw);
-    if (!isBoxRoadSafe(fc, 2.25, 1.0, 1.25, skipBldgCheck ? 0 : 1.05)) return;
-    LMK.put(bodyM,       box(fc, 0, 0, 0.24, 4.25, 0.64, 1.80), -1);
-    LMK.put(matDarkMull, box(fc, -0.15, 0, 0.88, 2.30, 0.52, 1.52), -1);
-    LMK.put(bodyM,       box(fc, -0.15, 0, 1.40, 2.05, 0.08, 1.44), -1);
-    for (const du of [-1.25, 1.25]) for (const dv of [-0.82, 0.82]) {
-      LMK.put(matAndesite, box(fc, du, dv, 0.0, 0.52, 0.42, 0.20), -1);
-    }
-  };
+  const putCar = (wx, wz, yaw, bodyM = matCarSilv, skipBldgCheck = false) => { const fc = frame(wx, wz, yaw);
+    if (isBoxRoadSafe(fc, 2.25, 1.0, 1.25, skipBldgCheck ? 0 : 1.05)) parkVehicle(ctx, wx, wz, -yaw, 0.04); };
 
   const putMoto = (wx, wz, yaw, colM = matCarBlk, skipBldgCheck = false) => {
     const fm = frame(wx, wz, yaw);

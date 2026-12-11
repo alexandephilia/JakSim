@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getBuildingSiteContext } from '../arch/site-context.js';
 import { put3DText } from './text-3d.js';
+import { initJuandaHalte } from './juanda-halte.js';
 
 /**
  * Kawasan Pasar Baru (1820 Heritage Trade Corridor, Jl. Pasar Baru, Jl. Antara, Jl. Pos, Jl. Kesenian, Jl. Dr. Sutomo):
@@ -405,4 +406,6 @@ export function initPasarBaruDistrict(ctx) {
     LMK.put(monasMarble,   cyl(978, -1845, 0.18, 0.65, 0.85, 0.72, 8), -1);
     LMK.put(spireM,        cyl(978, -1845, 0.80, 11.5, 0.075, 0.04, 8), -1);
   }
+  /* Halte Juanda rides this task: same central stage, and its skybridge lands on the Pasar Baru side of Jl. Juanda. */
+  initJuandaHalte(ctx);
 }

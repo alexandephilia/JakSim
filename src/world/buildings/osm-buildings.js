@@ -31,10 +31,16 @@ import { SCBD_OUTER_DISTRICT_CURATION } from '../landmarks/scbd-outer-district-p
 import { BLOKM_CSW_MBLOC_CURATION } from '../landmarks/blokm-csw-mbloc.js?curation-only';
 import { SUDIRMAN_KUNINGAN_CURATION } from '../landmarks/sudirman-kuningan-gatsu.js?curation-only';
 import { MEGA_KUNINGAN_CURATION } from '../landmarks/mega-kuningan-plan.js?curation-only';
+import { SURYOPRANOTO_CURATION } from '../landmarks/suryopranoto-plan.js?curation-only';
+import { HARMONI_CURATION } from '../landmarks/harmoni-block-plan.js?curation-only';
 import { SUDIRMAN_MID_CORRIDOR_CURATION } from '../landmarks/sudirman-mid-corridor-plan.js?curation-only';
 import { SUDIRMAN_BENHIL_PRECINCT_CURATION } from '../landmarks/sudirman-benhil-precinct-plan.js?curation-only';
 import { SEMANGGI_QUADRANT_CURATION } from '../landmarks/semanggi-quadrant.js?curation-only';
 import { PEJAMBON_RSPAD_KKP_CURATION } from '../landmarks/pejambon-rspad-kkp.js?curation-only';
+import { JUANDA_CORRIDOR_CURATION } from '../landmarks/juanda-corridor-plan.js?curation-only';
+import { JATIBARU_CURATION } from '../landmarks/jatibaru-plan.js?curation-only';
+import { SABANG_CURATION } from '../landmarks/sabang-plan.js';
+import { MABESAD_CURATION } from '../landmarks/mabesad-plan.js?curation-only';
 import { BANTENG_CURATION } from '../landmarks/banteng-plan.js?curation-only';
 import { RASUNA_CURATION } from '../landmarks/rasuna-epicentrum-plan.js?curation-only';
 import { SATRIO_MALLS_CURATION } from '../landmarks/satrio-malls-plan.js?curation-only';
@@ -387,12 +393,18 @@ const NOTABLE_LANDMARK_CURATION = {
   ...BLOKM_CSW_MBLOC_CURATION,
   ...SUDIRMAN_KUNINGAN_CURATION,
   ...MEGA_KUNINGAN_CURATION,
+  ...SURYOPRANOTO_CURATION,
+  ...HARMONI_CURATION,
   ...SUDIRMAN_MID_CORRIDOR_CURATION,
   ...SUDIRMAN_BENHIL_PRECINCT_CURATION,
   ...SEMANGGI_QUADRANT_CURATION,
   ...JAKARTA_NOTABLE_MALLS_CURATION,
   ...SATRIO_MALLS_CURATION,
   ...BANTENG_CURATION,
+  ...MABESAD_CURATION,
+  ...JATIBARU_CURATION,
+  ...SABANG_CURATION,
+  ...JUANDA_CORRIDOR_CURATION,
   ...RASUNA_CURATION,
   ...JAKSEL_LRT_STATIONS_CURATION,
 };

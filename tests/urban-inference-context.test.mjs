@@ -156,7 +156,8 @@ test('pickCommercialBrand & pickRukoBrand refuse random national franchises on i
   // Positive proofs: explicit OSM name still matches, and arterial commercial lot still gets a brand
   assert.ok(pickCommercialBrand('Indomaret Menteng', 0.99, 12, 8, 220, 0, '', resMeta), 'explicit OSM brand name must always be honored');
   const artMeta = { district: 'benhil_setiabudi', roadClass: 4, trustedStreetFront: true, vehicleAccess: true, isCommercialStreet: true, isResidentialBlock: false };
-  assert.ok(pickCommercialBrand('', 0.12, 14, 8, 260, 0, '', artMeta), 'arterial commercial lot should still pick a district brand');
+  assert.equal(pickCommercialBrand('', 0.12, 14, 8, 260, 0, '', artMeta), null, 'an unnamed arterial lot gets no invented franchise; ruko trades fill it');
+  assert.equal(pickCommercialBrand('', 0.12, 14, 8, 260, 0, 'bank', artMeta)?.kit, 'bank_branch', 'a lot tagged bank still gets a bank branch');
 });
 
 test('buildSurfAndHeight uses frontEdge normal to distinguish front driveway paving from rear residential lawn', () => {

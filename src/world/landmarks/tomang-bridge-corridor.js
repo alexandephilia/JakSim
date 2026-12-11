@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
 import { mkOfficialLogoMat, mountLogoFlushOnRing } from './official-logos.js';
@@ -270,17 +271,7 @@ export function initTomangBridgeCorridor(ctx) {
   }, 0.30);
 
   /* Helper: Parked Car & Motorcycle & Delivery Van (merged into LMK, 0 extra draw calls) */
-  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.14) => {
-    const fc = frame(wx, wz, yaw);
-    LMK.put(bodyMat,     box(fc, 0, 0, yBase + 0.26, 4.25, 0.62, 1.78), -1);
-    LMK.put(matCarBlk,   box(fc, -0.18, 0, yBase + 0.88, 2.25, 0.54, 1.54), -1);
-    LMK.put(bodyMat,     box(fc, -0.18, 0, yBase + 1.40, 2.00, 0.08, 1.46), -1);
-    for (const du of [-1.32, 1.32]) for (const dv of [-0.82, 0.82]) {
-      LMK.put(matAndesite, box(fc, du, dv, yBase + 0.02, 0.56, 0.42, 0.22), -1);
-    }
-    LMK.put(lbGlow,  box(fc,  2.14, 0, yBase + 0.48, 0.06, 0.16, 1.30), -1);
-    LMK.put(spbuRed, box(fc, -2.14, 0, yBase + 0.48, 0.06, 0.16, 1.30), -1);
-  };
+  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.14) => { parkVehicle(ctx, wx, wz, -yaw, yBase); };
 
   const putParkedMoto = (wx, wz, yaw, bodyMat, yBase = 0.14) => {
     const fm = frame(wx, wz, yaw);

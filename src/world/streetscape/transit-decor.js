@@ -727,23 +727,28 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   const G = [], Q = new THREE.Quaternion(), M = new THREE.Matrix4(), Yv = new THREE.Vector3(0, 1, 0), yaw = Math.atan2(-ax[1], ax[0]);
   const bx = (lu, h, lv, u, y, v, col) => { const g = new THREE.BoxGeometry(lu, h, lv); const [x, z] = W2(u, v); Q.setFromAxisAngle(Yv, yaw); g.applyMatrix4(M.compose(new THREE.Vector3(x, y, z), Q, new THREE.Vector3(1, 1, 1))); G.push(colorize((g.index ? g.toNonIndexed() : g), () => col)); };
   const isGambir = ST === ctx.state.GAMBIR;
+  /* Gondangdia (Google photo Nov 2019 + satellite): one long red-brown gable over both tracks on yellow steel columns and
+     trusses, polycarbonate ridge skylight. It stays opaque at close zoom: the roof is the station's identity, not clutter. */
+  const isGd = /Gondangdia/.test(r?.n || '');
   const CONC = [0.66, 0.64, 0.6], YEL = [0.92, 0.74, 0.12], WHT = [0.9, 0.9, 0.88], ROOF = isGambir ? [0.24, 0.43, 0.36] : [0.56, 0.60, 0.63], DK = [0.32, 0.33, 0.35], GLS = [0.58, 0.76, 0.84];
-  const Lp = u1 - u0 - 4, um = (u0 + u1) / 2, RG = [];
+  const Lp = u1 - u0 - 4, um = (u0 + u1) / 2, RG = [], GDR = [];
   bx(u1 - u0, 0.5, v1 - v0, um, CON + 0.25, (v0 + v1) / 2, CONC); /* plat lantai peron */
   for (const [a, b] of PLAT) { const w = b - a, vm = (a + b) / 2;
     bx(Lp, TOP - CON - 0.5, w, um, (CON + 0.5 + TOP) / 2, vm, CONC);
     for (const e of [a + 0.35, b - 0.35]) if (TV.some(t => Math.abs(t - e) < CLR + 1.2)) bx(Lp, 0.03, 0.5, um, TOP + 0.015, e, YEL); /* garis taktil hanya di tepi yang menghadap sepur */
-    for (let u = u0 + 6; u < u1 - 4; u += 12) bx(0.6, 7.6, 0.6, u, TOP + 3.8, vm, WHT); /* kolom tengah peron */
+    for (let u = u0 + 6; u < u1 - 4; u += 12) bx(isGd ? 0.45 : 0.6, 7.6, isGd ? 0.45 : 0.6, u, TOP + 3.8, vm, isGd ? YEL : WHT); /* kolom tengah peron */
     for (let u = u0 + 12; u < u1 - 10; u += 36) { bx(2.4, 0.9, 0.12, u, TOP + 3.0, vm, DK); bx(1.2, 0.45, 0.5, u + 3, TOP + 0.25, vm + w * 0.25, DK); } /* papan info & bangku */ }
   if (PLAT.length) { const [a] = PLAT[0], [, b] = PLAT[PLAT.length - 1]; if (!TV.some(t => t < a)) bx(Lp, 1.1, 0.08, um, TOP + 0.55, a + 0.05, DK); if (!TV.some(t => t > b)) bx(Lp, 1.1, 0.08, um, TOP + 0.55, b - 0.05, DK); }
   /* atap kanopi melengkung: 20 lajur miring, puncak 19,3 m, tepi 16,6 m, menjorok 3 m dari footprint; lajur tengah = skylight */
-  { const hw = (v1 - v0) / 2 + 3, vc = (v0 + v1) / 2, N = 20, H0 = 16.6, H1 = 19.3, hy = v => H0 + (H1 - H0) * (1 - (v / hw) ** 2), A3 = new THREE.Vector3(ax[0], 0, ax[1]);
+  { const hw = (v1 - v0) / 2 + 3, vc = (v0 + v1) / 2, N = 20, H0 = isGd ? 15.4 : 16.6, H1 = isGd ? 20.4 : 19.3, hy = isGd ? (v => H1 - (H1 - H0) * Math.abs(v) / hw) : (v => H0 + (H1 - H0) * (1 - (v / hw) ** 2)), A3 = new THREE.Vector3(ax[0], 0, ax[1]);
+    const GD_ROOF = [0.70, 0.30, 0.20], GD_SKY = [0.86, 0.90, 0.86], OUT = isGd ? GDR : RG;
     for (let i = 0; i < N; i++) { const va = -hw + 2 * hw * i / N, vb = -hw + 2 * hw * (i + 1) / N, ya = hy(va), yb = hy(vb), dv = vb - va, sl = Math.hypot(dv, yb - ya);
       const T3v = new THREE.Vector3(nv[0] * dv, yb - ya, nv[1] * dv).normalize(); let Up = new THREE.Vector3().crossVectors(T3v, A3).normalize(); if (Up.y < 0) Up.negate();
       const Zt = new THREE.Vector3().crossVectors(A3, Up).normalize(); const g = new THREE.BoxGeometry(u1 - u0 + 6, 0.35, sl);
       const [x, z] = W2(um, vc + (va + vb) / 2); g.applyMatrix4(new THREE.Matrix4().makeBasis(A3, Up, Zt).setPosition(x, (ya + yb) / 2, z));
-      RG.push(colorize((g.index ? g.toNonIndexed() : g), () => (i === N / 2 - 1 || i === N / 2) ? GLS : ROOF)); }
-    for (const [a, b] of PLAT) { const vm = (a + b) / 2; for (let u = u0 + 6; u < u1 - 4; u += 12) bx(0.5, 0.6, b - a + 4, u, hy(vm - vc) - 0.45, vm, WHT); } /* balok melintang di kepala kolom */ }
+      OUT.push(colorize((g.index ? g.toNonIndexed() : g), () => (i === N / 2 - 1 || i === N / 2) ? (isGd ? GD_SKY : GLS) : (isGd ? GD_ROOF : ROOF))); }
+    if (isGd) for (let u = u0 + 6; u < u1 - 4; u += 12) { bx(0.3, 0.3, 2 * hw - 1, u, H0 - 0.45, vc, YEL); bx(0.25, H1 - H0, 0.25, u, (H0 + H1) / 2 - 0.4, vc, YEL); for (const s of [-1, 1]) bx(0.22, (H1 - H0) * 0.55, 0.22, u, H0 + (H1 - H0) * 0.25 - 0.4, vc + s * hw * 0.5, YEL); }
+    if (!isGd) for (const [a, b] of PLAT) { const vm = (a + b) / 2; for (let u = u0 + 6; u < u1 - 4; u += 12) bx(0.5, 0.6, b - a + 4, u, hy(vm - vc) - 0.45, vm, WHT); } /* balok melintang di kepala kolom */ }
   const gm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 }), 'gambir', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * max(uNight, uStormDark * 0.90) * (Nw.y < -0.5 ? 2.2 : 0.15) * vec3(1.0, 0.95, 0.86); }'); });
   const _gGmb = mergeGeometries(G);
@@ -754,11 +759,26 @@ for (const ST of ctx.state.ELEVST) { const { r, rings, c, id } = ST, ring = ring
   /* atap = mesh sendiri: cutaway diorama. Saat zoom dekat atap memudar (tetap memberi bayangan), jadi lorong peron & kereta yang melintas terbaca */
   const rm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25, transparent: false, side: THREE.FrontSide }), 'gambirR', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float isGlass = step(0.68, diffuseColor.b); totalEmissiveRadiance += diffuseColor.rgb * max(uNight, uStormDark * 0.90) * (Nw.y < -0.5 ? 2.4 : (isGlass > 0.5 ? 0.95 : 0.14)) * vec3(1.0, 0.92, 0.76); }'); });
+  if (GDR.length) {
+    /* eave fascia and ridge cap so the gable reads as a pitched roof, not a flat slab */
+    const hwG = (v1 - v0) / 2 + 3, vcG = (v0 + v1) / 2;
+    for (const sgn of [-1, 1]) { const g = new THREE.BoxGeometry(u1 - u0 + 6.2, 0.7, 0.2); const [x, z] = W2(um, vcG + sgn * hwG); g.rotateY(Math.atan2(-ax[1], ax[0])).translate(x, 15.4 - 0.2, z); GDR.push(colorize(g.index ? g.toNonIndexed() : g, () => [0.36, 0.16, 0.11])); }
+    { const g = new THREE.BoxGeometry(u1 - u0 + 6.2, 0.3, 0.9); const [x, z] = W2(um, vcG); g.rotateY(Math.atan2(-ax[1], ax[0])).translate(x, 20.4 + 0.12, z); GDR.push(colorize(g.index ? g.toNonIndexed() : g, () => [0.36, 0.16, 0.11])); }
+    const gdM = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.0 }), 'gondangdiaRoof');
+    const gdG = mergeGeometries(GDR);
+    if (ctx.CFG?.mobileLite) quantizeMobileGeometry(gdG, { dropMeta: true });
+    attachCpuDropOnUpload(gdG, false);
+    const gdMesh = new THREE.Mesh(gdG, gdM); gdMesh.castShadow = gdMesh.receiveShadow = true; scene.add(gdMesh);
+    for (let i = 0; i < GDR.length; i++) GDR[i].dispose(); GDR.length = 0;
+    window.__gondangdiaRoof = true;
+  }
+  if (RG.length) {
   const _gGmbR = mergeGeometries(RG);
   if (ctx.CFG?.mobileLite) quantizeMobileGeometry(_gGmbR, { dropMeta: true });
   attachCpuDropOnUpload(_gGmbR, false);
   ST.roof = new THREE.Mesh(_gGmbR, rm); ST.roof.castShadow = true; ST.roof.receiveShadow = true; ST.roof.renderOrder = 2; scene.add(ST.roof);
   for (let i = 0; i < RG.length; i++) RG[i].dispose(); RG.length = 0;
+  }
   /* Zero static HSTAND platform waiters — unified PEDS walk up station stairs & board real trains! */
 }
 
@@ -890,7 +910,7 @@ await ctx.tick0?.();
       const [x, z] = W2(um, vc + (va + vb) * 0.5);
       g.applyMatrix4(new THREE.Matrix4().makeBasis(A3, Up, Zt).setPosition(x, (ya + yb) * 0.5, z));
       const isSky = i === 4 || i === 5 || i === 10 || i === 11;
-      pushG(RG, g, isSky ? C_SKY : C_SILV);
+      pushG(RG, g, isSky ? [0.36, 0.52, 0.62] : [0.50, 0.53, 0.56]);
     }
     for (let u = ua + 6; u <= ub - 6; u += 16) bxTA(G, 0.45, 0.58, hw * 2 - 1.2, u, hEave - 0.15, vc, C_CHAR);
     for (const sd of [-1, 1]) bxTA(G, Lm + 0.4, 0.56, 0.30, um, hEave + 0.08, vc + sd * hw, C_CHAR);
@@ -1272,7 +1292,7 @@ await ctx.tick0?.();
   const taMain = new THREE.Mesh(_gTaMain, taMat);
   taMain.castShadow = true; taMain.receiveShadow = true; scene.add(taMain); PICK.push(taMain);
   for (let i = 0; i < G.length; i++) G[i].dispose(); G.length = 0;
-  const taRoofMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.40, metalness: 0.30, transparent: false, side: THREE.FrontSide }), 'taHubR', sh => {
+  const taRoofMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.06, transparent: false, side: THREE.FrontSide }), 'taHubR', sh => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance += diffuseColor.rgb * max(uNight, uStormDark * 0.90) * (Nw.y < -0.5 ? 1.9 : 0.08) * vec3(1.0, 0.96, 0.88); }');
   });
   const _gTaRoof = mergeGeometries(RG);

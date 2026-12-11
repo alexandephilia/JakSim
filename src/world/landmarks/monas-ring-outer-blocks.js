@@ -40,9 +40,6 @@ export const MONAS_RING_OUTER_BLOCKS_CURATION = {
   w448433532:  { n: 'Gedung Sayap Barat Sekretariat Negara RI', h: 12.0, st: 3, t: 'government_office', own: true, note: 'Sayap barat kompleks Sekretariat Negara RI menghadap Jl. Majapahit ber-atap limasan terakota & fasad putih klasik.' },
 
   /* ---- 4) NORTH VETERAN / MABES TNI AD / KEMENDAGRI REAR GOVERNMENT BLOCK ---- */
-  w493611539:  { n: 'Markas Besar TNI AD · Gedung Komando & Tribun Lapangan', h: 13.5, st: 3, t: 'government_office', own: true, note: 'Gedung Komando melengkung sisi lapangan upacara Mabes TNI AD (Jl. Veteran): fasad krem-batu pasir ber-galeri lengkung & atap limasan genteng terakota.' },
-  w493611559:  { n: 'Markas Besar TNI AD · Gedung Staf Timur', h: 12.0, st: 3, t: 'government_office', own: true, note: 'Gedung staf timur kompleks Mabes TNI AD beratap limasan terakota & kolonade krem.' },
-  w493611561:  { n: 'Markas Besar TNI AD · Sayap Operasi Utara', h: 14.5, st: 3, t: 'government_office', own: true, note: 'Sayap utara Mabes TNI AD ber-fasad institusional krem-putih & atap limasan terakota.' },
   w493611565:  { n: 'Kantor Mabes TNI AD · Gedung Protokol Veteran', h: 12.5, st: 3, t: 'government_office', own: true, note: 'Gedung protokol Mabesad di sepanjang Jl. Veteran beratap limasan terakota.' },
   w153748556:  { n: 'Kantor Sekretariat Militer Presiden (Setmilpres RI)', h: 28.0, st: 3, t: 'government_office', own: true, note: 'Kantor Sekretariat Militer Presiden RI (Jl. Veteran): gedung negara 8 lantai putih-abu ber-grid vertikal tegas & dak atap gelap ber-parapet rongga.' },
   w122152230:  { n: 'Menara Perkantoran Negara Veteran–Kemendagri', h: 42.0, st: 3, t: 'government_office', own: true, note: 'Menara perkantoran pemerintah 12 lantai utara Kemendagri ber-fasad putih pracetak & kaca gelap.' },
@@ -50,7 +47,6 @@ export const MONAS_RING_OUTER_BLOCKS_CURATION = {
   w122152235:  { n: 'Kementerian Hukum dan HAM · Ditjen Pemasyarakatan', h: 21.0, st: 3, t: 'government_office', own: true, note: 'Gedung Ditjen Pemasyarakatan (Jl. Veteran No. 11): gedung kantor negara 6 lantai ber-pita kaca biru gelap & parapet putih.' },
   w121706058:  { n: 'Menara Instansi Negara Veteran Timur', h: 56.0, st: 3, t: 'government_office', own: true, note: 'Menara perkantoran negara 15 lantai kawasan Veteran ber-fasad tirai kaca biru-abu & sirip batu terang.' },
   w493608112:  { n: 'Gedung Krida Bakti Sekretariat Negara RI', h: 24.5, st: 3, t: 'government_office', own: true, note: 'Gedung Krida Bakti Setneg RI (Jl. Veteran): gedung serbaguna & kantor negara 7 lantai ber-pilaster krem & dak atap gelap.' },
-  w153748551:  { n: 'Kantor Sekretariat Pengendalian Operasional Pembangunan', h: 28.0, st: 3, t: 'government_office', own: true, note: 'Gedung kantor pemerintah 8 lantai koridor Veteran–Bina Graha ber-pita jendela tersembunyi & parapet rongga.' },
   r7247047:    { n: 'Kompleks Gedung Arsip & Dinas Veteran', h: 14.0, st: 3, t: 'government_office', own: true, note: 'Bangunan dinas ber-courtyard kawasan Veteran beratap limasan terakota.' },
   w493611544:  { n: 'Masjid At Taqwa · Kompleks Mabes TNI AD', h: 9.5, st: 3, t: 'mosque', own: true, note: 'Masjid At Taqwa Mabesad: masjid bergaya Nusantara modern berkubah hijau zamrud, bingkai putih lengkung, & menara ramping.' },
   w493608089:  { n: 'Masjid Al-Ikhlas · Kompleks Kemendagri / Veteran', h: 8.0, st: 3, t: 'mosque', own: true, note: 'Masjid kompleks perkantoran Veteran–Kemendagri berkubah hijau zamrud & serambi putih.' },
@@ -619,10 +615,6 @@ export function initMonasRingOuterBlocks(ctx) {
   /* ============================================================================
      4) NORTH VETERAN / MABES TNI AD / KEMENDAGRI REAR GOVERNMENT BLOCK (15)
      ============================================================================ */
-  /* Replaces giant ugly flat grey curved slab (w493611539) at Mabesad parade ground! */
-  buildHeritageVilla('w493611539', 13.5, matCream, tileM, { rise: 3.8, inStep: 4.8 });
-  buildHeritageVilla('w493611559', 12.0, matCream, tileM, { rise: 3.4 });
-  buildHeritageVilla('w493611561', 14.5, matCream, tileM, { rise: 3.6 });
   buildHeritageVilla('w493611565', 12.5, matCream, tileM, { rise: 3.4 });
   buildCivicModern('w153748556',   28.0, matWhite, matDarkGls, { bay: 3.8, accentMat: matNavy, solar: true });
   buildCivicModern('w122152230',   42.0, matWhite, matBlueGls, { bay: 3.8, accentMat: matRoofDk, solar: true });
@@ -630,7 +622,6 @@ export function initMonasRingOuterBlocks(ctx) {
   buildCivicModern('w122152235',   21.0, matCream, matBlueGls, { bay: 3.6, accentMat: matNavy, solar: true });
   buildCivicModern('w121706058',   56.0, matWhite, matBlueGls, { bay: 4.0, accentMat: matNavy, solar: true });
   buildCivicModern('w493608112',   24.5, matCream, matDarkGls, { bay: 3.6, accentMat: matBronze });
-  buildCivicModern('w153748551',   28.0, matWhite, matDarkGls, { bay: 3.8, accentMat: matNavy });
   buildHeritageVilla('r7247047',   14.0, matCream, tileM, { rise: 3.4 });
   buildCivicMosque('w493611544',    9.5);
   buildCivicMosque('w493608089',    8.0);

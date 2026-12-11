@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import {
   PLINTH_EMBED_Y,
@@ -132,14 +133,7 @@ export function initSenayanOuterRing(ctx) {
     extraShrubs.push([x, y, z, yaw, sx, sy, sz, r, g, b]);
   };
 
-  const putParkedCar = (x, z, yaw, bodyMat, fid) => {
-    const fC = frame(x, z, yaw);
-    LMK.put(bodyMat,      box(fC, 0, 0, 0.32, 4.18, 0.62, 1.72), fid);
-    LMK.put(bodyMat,      box(fC, -0.18, 0, 0.92, 2.24, 0.56, 1.50), fid);
-    LMK.put(matGlassDk,   box(fC, -0.18, 0, 0.94, 2.08, 0.44, 1.54), fid);
-    LMK.put(matDarkCharc, box(fC,  1.26, 0, 0.24, 0.64, 0.44, 1.78), fid);
-    LMK.put(matDarkCharc, box(fC, -1.26, 0, 0.24, 0.64, 0.44, 1.78), fid);
-  };
+  const putParkedCar = (x, z, yaw, bodyMat, fid) => { parkVehicle(ctx, x, z, -yaw, 0.2); };
 
   const hipRect = (fr, du, dv, y0, w, d, h) => {
     const [cxH, czH] = fr.P(du, dv);

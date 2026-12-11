@@ -38,7 +38,7 @@ function letters(text, x, y, z, h, out, hex) {
 const NULL_SINK = { put() {} };
 const textWidth = (text, h) => put3DText(NULL_SINK, null, text, 0, 0, 0, 0, 1, h, h * 0.22, -1, 0.05, 0.004, { italic: 0.22 });
 
-/* Unit logo: 1 wide, aspect tall, centred on the origin, face at z = 0 looking along +z, plate behind it. */
+/* Unit logo: 1 wide, aspect tall, centred on the origin, looking along +z, its back plate starting at z = 0. */
 function unitLogo(spec, aspect) {
   const parts = [], H = aspect, top = H / 2;
   parts.push(paint(slab(0, 0, 1, H, H * 0.22, -0.06, 0.06), HEX.rim));
@@ -57,7 +57,8 @@ function unitLogo(spec, aspect) {
     parts.push(paint(slab(0, -top + H * 0.16, 0.86, H * 0.08, 0.01, 0.008, 0.012), HEX.red));
     parts.push(paint(slab(0, -top + H * 0.07, 0.86, H * 0.05, 0.01, 0.008, 0.012), HEX.yellow));
   }
-  return mergeGeometries(parts);
+  /* Back plate rests on the lightbox face: nothing sinks into the fascia or the wall behind it. */
+  return mergeGeometries(parts).translate(0, 0, 0.06);
 }
 
 const CACHE = new Map();

@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoOnFrame, mountLogoFlushOnRing, pickEdgeFacing } from './official-logos.js';
 import { put3DText } from './text-3d.js';
@@ -91,14 +92,7 @@ export function initThamrinPrecinctDetail(ctx) {
   const pushTree = (x, z, sp = 11, sc = 0.94, rPad = 0.85) => {
     ctx.state.EXTRA_TREES.push([x, z, sp, sc, rPad, 2]);
   };
-  const putParkedCar = (x, z, yaw, idx = 0, y0 = 0.18, fid = -1) => {
-    const fc = frame(x, z, yaw);
-    const mB = carMats[Math.abs(idx) % carMats.length];
-    LMK.put(mB,           box(fc, 0, 0, y0 + 0.24, 4.35, 0.60, 1.82), fid);
-    LMK.put(mB,           box(fc, -0.20, 0, y0 + 0.82, 2.30, 0.52, 1.56), fid);
-    LMK.put(w1SkyGlass,   box(fc, -0.20, 0, y0 + 0.84, 2.08, 0.40, 1.60), fid);
-    LMK.put(matDarkSlate, box(fc, 0, 0, y0 + 0.06, 4.02, 0.24, 1.70), fid);
-  };
+  const putParkedCar = (x, z, yaw, idx = 0, y0 = 0.18, fid = -1) => { parkVehicle(ctx, x, z, -yaw, y0); };
   /* Context-Aware Multi-Archetype Rooftop Composer (ZERO generic 1-box+2-cyl stamping!):
      - 'office_solar':    Screened acoustic louver chiller bay + stair bulkhead + angled navy solar PV banks + maintenance walkway
      - 'hotel_lounge':    Accessible teak rooftop terrace + pergola canopy + lush green planter border + screened BOH chillers

@@ -1,0 +1,42 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { civicKit } from './civic-kit.js';
+import { streetKit } from './grogol-campus.js';
+import { midriseKit } from './midrise-kit.js';
+import { mkOfficialLogoMat } from './official-logos.js';
+import { shopRow } from './shop-row.js';
+import { flowerKit } from './street-lots.js';
+import * as SB from './sabang-plan.js';
+
+export function initSabang(ctx) {
+  const { LMK, LK, REC, addDet, box, cyl, pts2, scene, stoneLM } = ctx, { frame } = LK, { car, hedge, iron, solid } = civicKit(ctx);
+  const roads = REC.r.map(r => ({ w: r.w || 3, c: r.c, n: r.n, l: pts2(r.p) })), blds = REC.b.map(b => pts2(b.r[0])).filter(l => l.length > 2), lots = REC.a.filter(a => /^(pa|pi|pv)$/.test(a.t)).map(a => pts2(a.r[0]));
+  const P = SB.planSabang(roads, blds, lots), C = P.K, KIT = midriseKit(ctx, C), { bed, pot } = flowerKit(ctx), { moto } = streetKit(ctx), site = (m, g) => LMK.put(m, g, -1);
+  const tarp = solid(0x2f6f9f, 'jbTarp', 0.7), wood = solid(0x6f4a30, 'jbWood', 0.8), red = solid(0xb32227, 'maRed', 0.6);
+
+  for (const [id, d] of Object.entries(SB.MIDRISE)) addDet(id, b => {
+    KIT.midrise(b, d);
+    if (d.roof === 'park') for (let u = b.o.u0 + 4; u < b.o.u1 - 3; u += 2.9) for (const v of [b.o.v0 + 5, b.o.v1 - 5]) { const [x, z] = b.o.P(u, v); if (Math.round(u) % 4) car(x, z, Math.atan2(b.o.v[1], b.o.v[0]), d.H + 0.08, 0); }
+  });
+  SB.RUSUN.forEach((id, i) => addDet(id, b => KIT.rusun(b, { H: 13.2, fl: 4, i })));
+  /* Four hotels of the older module end in a blank slab: give them a roof */
+  for (const [id, y] of [['w155112976', 28.65], ['w495324437', 32.55], ['w495324458', 35.55], ['w485254696', 39.55]]) addDet(id, b => KIT.plant(b, y));
+  const rows = new Map();
+  for (const [id, d] of Object.entries(SB.SHOPS)) addDet(id, b => { const k = d.face + ''; if (!rows.has(k)) rows.set(k, shopRow(ctx, C, d.face)); rows.get(k).shops(b, d.units); });
+  for (const [brand, gs] of KIT.logos) { const m = new THREE.Mesh(mergeGeometries(gs), mkOfficialLogoMat(ctx, brand, { mode: 'fascia', bg: '#ffffff', wPx: 384, hPx: 160 })); m.matrixAutoUpdate = false; m.updateMatrix(); m.userData.staticFreeze = true; m.receiveShadow = true; scene.add(m); }
+
+  for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); site(hedge, box(f, 0, 0, 0.25, 4.5, 0.6, 0.95)); }
+  for (const [x, z, a, i] of P.streets.beds) bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i);
+  for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); bed(f, 0, 0, 0.15, 3.4, 1.4, i); if (i % 4 === 1) KIT.props.putBenchAndBins(...f.P(0, -2), a, 0.1); }
+  for (const [x, z, a, i] of P.alley) {
+    const f = frame(x, z, a);
+    switch (i % 5) {
+      case 0: pot(x, z, 0.15, i); pot(...f.P(0.8, 0), 0.15, i + 2); break;
+      case 1: moto(x, z, a, 1); break;
+      case 2: site(tarp, cyl(x, z, 0.1, 0.85, 0.28, 0.3, 10)); break;
+      case 3: site(wood, box(f, 0, 0, 0.1, 1.5, 0.42, 0.4)); pot(...f.P(1.2, 0), 0.15, i); break;
+      default: site(wood, box(f, 0, 0, 0.5, 1.3, 0.7, 0.6)); for (const u of [-0.55, 0.55]) site(iron, box(f, u, 0, 0.1, 0.06, 2, 0.06)); site(i % 2 ? tarp : red, box(f, 0, 0, 2.05, 1.7, 0.07, 1));
+    }
+  }
+  (ctx.state.EXTRA_TREES ||= []).push(...P.streets.trees.map(([x, z, sp, sc]) => [x, z, sp, sc, 0.9, 2]));
+}

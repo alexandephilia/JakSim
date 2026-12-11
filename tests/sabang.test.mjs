@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import * as SB from '../src/world/landmarks/sabang-plan.js';
+import { filterOvertureGapfill } from '../src/data/osm-loader.js';
+
+const rd = f => JSON.parse(gunzipSync(readFileSync(new URL(f, import.meta.url)))), raw = rd('../public/data/jakpus.json.gz'), q = raw[0].q;
+const P = f => { const o = []; for (let i = 0; i < f.length; i += 2) o.push([f[i] * q, f[i + 1] * q]); return o; };
+const roads = raw.filter(r => r.k === 'r').map(r => ({ w: r.w || 3, c: r.c, n: r.n, l: P(r.p) })), blds = raw.filter(r => r.k === 'b').map(r => P(r.r[0])), lots = raw.filter(r => r.k === 'a' && /^(pa|pi|pv)$/.test(r.t)).map(r => P(r.r[0]));
+
+test('every rebuilt Sabang building is on the map and built once', () => {
+  const ids = [...Object.keys(SB.MIDRISE), ...SB.RUSUN, ...Object.keys(SB.SHOPS)], have = new Set(raw.map(r => r.id));
+  assert.equal(new Set(ids).size, ids.length); for (const id of ids) assert.ok(have.has(id), id);
+});
+test('Sabang planting and alley props stay off carriageways and out of walls', () => {
+  const plan = SB.planSabang(roads, blds, lots); assert.ok(plan.streets.trees.length > 200 && plan.alley.length > 200);
+  for (const l of [plan.streets.trees, plan.alley]) for (const [x, z] of l) assert.ok(plan.K.road(x, z) > 0.2 && plan.K.bld(x, z) > 0.5, `${x},${z}`);
+});
+test('no machine-detected kiosk stands on an arterial carriageway or verge', () => {
+  const REC = { r: [], b: [], a: [], l: [], w: [] }; for (const r of raw) REC[r.k]?.push(r);
+  const kept = new Set(filterOvertureGapfill(rd('../public/data/overture-gapfill.json.gz').buildings, REC, q).kept.map(b => b.id));
+  for (const id of ['ov_34dd217e8d', 'ov_629ac5c6eb', 'ov_695c670ffd', 'ov_447844a6fd']) assert.ok(!kept.has(id), id);
+  assert.ok(kept.size > 10000);
+});

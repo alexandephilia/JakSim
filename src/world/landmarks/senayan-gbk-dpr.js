@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import { buildPatungPemuda } from './patung-pemuda.js';
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoFlushOnRing, mountLogoOnFrame } from './official-logos.js';
@@ -2819,14 +2820,7 @@ export function initSenayanGbkDpr(ctx) {
       let _sD = 941827;
       const rndD = () => { _sD = (_sD * 1664525 + 1013904223) >>> 0; return _sD / 4294967296; };
       const carMats = [matDprIron, matDprWhite, matDprArchGrey, matRoofDark, matDprSolarPv];
-      const putDprCar = (wx, wz, yaw, y0, matB) => {
-        const fc = frame(wx, wz, yaw);
-        LMK.put(matB,         box(fc, 0,     0, y0 + 0.18, 4.45, 0.64, 1.82), fidF);
-        LMK.put(matDprBronze, box(fc, -0.18, 0, y0 + 0.80, 2.38, 0.52, 1.56), fidF);
-        LMK.put(matB,         box(fc, -0.18, 0, y0 + 1.32, 2.05, 0.08, 1.48), fidF);
-        LMK.put(lbGlow,       box(fc,  2.24, 0, y0 + 0.52, 0.06, 0.14, 1.32), fidF);
-        LMK.put(matDprFlagR,  box(fc, -2.24, 0, y0 + 0.52, 0.06, 0.14, 1.32), fidF);
-      };
+      const putDprCar = (wx, wz, yaw, y0, matB) => { parkVehicle(ctx, wx, wz, -yaw, y0 + 0.04); };
       /* 3 shaded staff carpark canopies strictly south-east of Court #5 (v = 178..216 -> ZERO overlap with Courts 4 & 5!) */
       for (let row = 0; row < 3; row++) {
         const rV = 178.0 + row * 19.0;
@@ -6363,13 +6357,7 @@ export function initSenayanGbkDpr(ctx) {
 
     // C) POPULATED STC SOUTH MOTORCYCLE CORRAL & SOUTH/EAST SURFACE CAR PARKING LOT (`x = -3192..-3148, z = 4924..4972`, 1:1 `step_89.png` & `step_142_shot_1`!)
     {
-      const putStcCar = (px, pz, yaw, bodyMat) => {
-        const fc = frame(px, pz, yaw);
-        LMK.put(matSencyDarkGrn, box(fc, 0, 0, 0.24, 4.35, 0.42, 1.76), fid); // chassis & wheels cleanly above 0.302m lot
-        LMK.put(bodyMat,         box(fc, 0, 0, 0.54, 4.28, 0.54, 1.74), fid);
-        LMK.put(bodyMat,         box(fc, -0.22, 0, 1.06, 2.25, 0.48, 1.54), fid);
-        LMK.put(matSencyTealG,   box(fc, -0.20, 0, 1.08, 2.34, 0.38, 1.58), fid);
-      };
+      const putStcCar = (px, pz, yaw, bodyMat) => { parkVehicle(ctx, px, pz, -yaw, 0.31); };
       const putStcMoto = (mx, mz, yaw, bodyMat) => {
         const fm = frame(mx, mz, yaw);
         LMK.put(matSencyDarkGrn, box(fm, 0, 0, 0.24, 1.65, 0.46, 0.54), fid);

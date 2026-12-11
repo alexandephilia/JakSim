@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import {
   PLINTH_EMBED_Y,
@@ -162,15 +163,7 @@ export function initSenayanPrecinctDetail(ctx) {
   };
 
   /* Helper: Articulated Parked Car (non-primitive stepped cabin + glass + headlights!) */
-  const putParkedCar = (cx, cz, yaw, bodyMat, fidL) => {
-    const fC = frame(cx, cz, yaw);
-    LMK.put(bodyMat,      box(fC, 0, 0, 0.24, 4.45, 0.76, 1.84), fidL);
-    LMK.put(matGlassDk,   box(fC, -0.22, 0, 0.96, 2.45, 0.56, 1.62), fidL);
-    LMK.put(bodyMat,      box(fC, -0.22, 0, 1.48, 2.15, 0.10, 1.54), fidL);
-    LMK.put(matDarkCharc, box(fC, 0, 0, 0.12, 4.10, 0.18, 1.72), fidL);
-    LMK.put(matWarmLit,   box(fC, 2.22, -0.58, 0.56, 0.06, 0.16, 0.32), fidL);
-    LMK.put(matWarmLit,   box(fC, 2.22,  0.58, 0.56, 0.06, 0.16, 0.32), fidL);
-  };
+  const putParkedCar = (cx, cz, yaw, bodyMat, fidL) => { parkVehicle(ctx, cx, cz, -yaw, 0.1); };
 
   /* Helper: Automated Parking Ticket Kiosk + Red-White Boom Gate + Overhead `P` Clearance Bar */
   const putParkingGate = (gx, gz, yaw, spanW, fidL) => {

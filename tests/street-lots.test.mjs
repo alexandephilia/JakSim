@@ -8,12 +8,19 @@ import { JKT_BRANDS, pickRukoBrand, rukoTenant } from '../src/world/buildings/ja
 
 const REC = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../public/data/jakpus.json.gz', import.meta.url))));
 const byId = new Map(REC.filter(r => r.k === 'b').map(r => [r.id, r]));
+const { PLACE_PINS } = await import('../src/data/place-pins.js');
+const ENR = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../public/data/overture-enrichment.json.gz', import.meta.url)))).byId || {};
+const placeName = id => (PLACE_PINS[id] && PLACE_PINS[id][0]) || (ENR[id] && (ENR[id].n || ENR[id].br)) || '';
 
-test('every street lot is a real OSM building, used once, and a verified brand is the OSM name', () => {
+test('every street lot is a real OSM building, used once; a verified brand is its OSM or Google/Overture name, and an inferred brand never lands on a named business', () => {
   assert.equal(new Set(STREET_LOTS.map(l => l.id)).size, STREET_LOTS.length);
   for (const l of STREET_LOTS) {
     const b = byId.get(l.id); assert.ok(b, l.id);
-    if (l.real) assert.match(b.n, /alfamart|alfamidi|indomaret|kopi kenangan|padang|warteg/i); else assert.ok(!b.n, l.id);
+    if (l.real) {
+      assert.equal(l.n, b.n || placeName(l.id), l.id);
+      assert.match(l.n, /alfamart|alfamidi|indomaret|kopi kenangan|padang|warteg/i);
+      assert.doesNotMatch(l.n, /\b(sate|soto|rujak|ketupat|katupek)\b/i, `${l.id} ${l.n} is not a rumah makan Padang`);
+    } else assert.ok(!b.n && !placeName(l.id), `${l.id} is ${b.n || placeName(l.id)}, not an empty lot`);
   }
 });
 

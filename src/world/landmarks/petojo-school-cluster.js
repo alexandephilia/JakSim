@@ -117,7 +117,9 @@ export function initPetojoSchoolCluster(ctx) {
   };
   const slopedPanelGeo = (f, u0, u1, v0, v1, y0, y1, thick = 0.12, slopeAxis = 'v') => {
     const yAt = (u, v) => {
-      const q = slopeAxis === 'u' ? (u - u0) / Math.max(1e-6, u1 - u0) : (v - v0) / Math.max(1e-6, v1 - v0);
+      /* signed span: a mirrored panel (v1 < v0, e.g. a booth on boothSide -1) must slope, not divide by the 1e-6 floor */
+      const span = slopeAxis === 'u' ? u1 - u0 : v1 - v0;
+      const q = Math.abs(span) < 1e-6 ? 0 : (slopeAxis === 'u' ? u - u0 : v - v0) / span;
       return y0 + (y1 - y0) * q;
     };
     const top = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => {
@@ -186,6 +188,21 @@ export function initPetojoSchoolCluster(ctx) {
     put3DText(LMK, matSignWhite, label, x + nx * 0.09, 1.88, z + nz * 0.09, nx, nz, 0.19, 0.07, fid, 0.055, 0.08);
   };
 
+  const putSchoolInfoBoard = (x, z, yaw, fid = -1) => {
+    const f = frame(x, z, yaw);
+    for (const du of [-0.82, 0.82]) {
+      LMK.put(matSmanGreen, box(f, du, 0, PLINTH_EMBED_Y, 0.12, 2.25, 0.12), fid);
+    }
+    LMK.put(matSignWhite, box(f, 0, 0, 1.18, 2.05, 1.10, 0.11), fid);
+    LMK.put(matSmanGreen, box(f, 0, 0, 2.22, 2.18, 0.12, 0.16), fid);
+    LMK.put(matSmanBlue, box(f, -0.72, -0.07, 1.83, 0.30, 0.30, 0.045), fid);
+    for (let row = 0; row < 3; row++) {
+      LMK.put(matDarkCharc, box(f, 0.22, -0.07, 1.92 - row * 0.25, 0.96 - row * 0.10, 0.055, 0.04), fid);
+    }
+    const nx = Math.sin(yaw), nz = -Math.cos(yaw);
+    put3DText(LMK, matDarkCharc, 'INFORMASI', x + nx * 0.10, 1.63, z + nz * 0.10, nx, nz, 0.105, 0.035, fid, 0.032, 0.045);
+  };
+
   const putCar = (x, z, yaw, bodyMat, fid = -1) => {
     const f = frame(x, z, yaw);
     LMK.put(bodyMat,       box(f, 0, 0, 0.30, 4.05, 0.72, 1.72), fid);
@@ -209,31 +226,46 @@ export function initPetojoSchoolCluster(ctx) {
   const putSchoolGate = (cx, cz, yaw, spec, fid = -1) => {
     const {
       width = 6.2, pierMat = matSmanGreen, gateMat = matGateYellow,
-      boothSide = -1, label = '', labelY = 3.15,
+      boothSide = -1, label = '', labelY = 2.98, textMat = matDarkCharc,
     } = spec;
     const f = frame(cx, cz, yaw);
     for (const su of [-width * 0.5, width * 0.5]) {
-      LMK.put(matAndesite, box(f, su, 0, PLINTH_EMBED_Y, 0.88, 0.58, 0.88), fid);
-      LMK.put(pierMat,     box(f, su, 0, 0.40, 0.70, 3.05, 0.70), fid);
-      LMK.put(stoneLM,     box(f, su, 0, 3.43, 0.86, 0.18, 0.86), fid);
+      LMK.put(matAndesite, box(f, su, 0, PLINTH_EMBED_Y, 0.92, 0.52, 0.92), fid);
+      LMK.put(pierMat,     box(f, su, 0, 0.34, 0.72, 0.92, 0.72), fid);
+      LMK.put(matSignWhite, box(f, su, 0, 1.24, 0.72, 1.82, 0.72), fid);
+      LMK.put(pierMat,     box(f, su, 0, 3.04, 0.78, 0.18, 0.78), fid);
     }
-    LMK.put(pierMat, box(f, 0, 0, 3.18, width + 0.75, 0.42, 0.54), fid);
+    /* Street View April 2025: white signage beam, black uppercase school name,
+       terracotta gate canopy, rust-gold gate frame, and white vertical pickets. */
+    LMK.put(matSignWhite, box(f, 0, 0, 2.64, width + 0.82, 0.68, 0.54), fid);
+    LMK.put(matSmanBlue, box(f, -width * 0.5 + 0.24, -0.29, 2.82, 0.28, 0.28, 0.06), fid);
+    LMK.put(matSmanGreen, box(f, width * 0.5 - 0.24, -0.29, 2.82, 0.28, 0.28, 0.06), fid);
+    LMK.put(matTerraDark, slopedPanelGeo(f, -width * 0.5 - 0.58, width * 0.5 + 0.58, -0.82, 1.46, 3.92, 3.48, 0.16, 'v'), fid);
+    LMK.put(matTerraDark, box(f, 0, -0.86, 3.83, width + 1.30, 0.15, 0.22), fid);
     for (const leaf of [-1, 1]) {
-      const lx = leaf * width * 0.22;
-      LMK.put(matDarkCharc, box(f, lx, 0.02, 0.44, width * 0.40, 1.78, 0.10), fid);
-      LMK.put(gateMat,      box(f, lx, -0.04, 0.64, width * 0.34, 1.34, 0.07), fid);
-      for (const barU of [-0.12, 0, 0.12]) {
-        LMK.put(matDarkCharc, box(f, lx + barU * width, -0.09, 0.67, 0.055, 1.28, 0.055), fid);
+      const lx = leaf * width * 0.225;
+      const leafW = width * 0.43;
+      LMK.put(matDarkCharc, box(f, lx, 0.04, 0.38, leafW, 1.86, 0.075), fid);
+      for (const yy of [0.48, 1.86]) {
+        LMK.put(gateMat, box(f, lx, -0.035, yy, leafW, 0.12, 0.085), fid);
+      }
+      for (const sideU of [lx - leafW * 0.5, lx + leafW * 0.5]) {
+        LMK.put(gateMat, box(f, sideU, -0.035, 0.48, 0.12, 1.50, 0.085), fid);
+      }
+      for (let k = 0; k < 6; k++) {
+        const bu = lx - leafW * 0.38 + k * (leafW * 0.76 / 5);
+        LMK.put(matSignWhite, box(f, bu, -0.075, 0.56, 0.055, 1.22, 0.055), fid);
       }
     }
     const bu = width * 0.5 + 1.55 * boothSide;
     LMK.put(matAndesite, box(f, bu, boothSide * 1.35, PLINTH_EMBED_Y, 1.85, 0.38, 1.85), fid);
-    LMK.put(pierMat,     box(f, bu, boothSide * 1.35, 0.22, 1.58, 2.18, 1.58), fid);
-    LMK.put(matBundaGlass, box(f, bu, boothSide * 0.53, 1.05, 1.18, 0.78, 0.08), fid);
-    LMK.put(matCorrugate,  box(f, bu, boothSide * 1.35, 2.44, 2.05, 0.18, 2.05), fid);
+    LMK.put(matSmanGreen, box(f, bu, boothSide * 1.35, 0.22, 1.58, 0.92, 1.58), fid);
+    LMK.put(matSignWhite, box(f, bu, boothSide * 1.35, 1.12, 1.58, 1.02, 1.58), fid);
+    LMK.put(matBundaGlass, box(f, bu, boothSide * 0.53, 1.34, 1.18, 0.56, 0.08), fid);
+    LMK.put(matTerraDark, slopedPanelGeo(f, bu - 1.03, bu + 1.03, boothSide * 0.25, boothSide * 2.45, 2.52, 2.26, 0.14, 'v'), fid);
     if (label) {
       const nx = Math.sin(yaw), nz = -Math.cos(yaw);
-      put3DText(LMK, matSignWhite, label, cx + nx * 0.35, labelY, cz + nz * 0.35, nx, nz, 0.34, 0.13, fid, 0.10, 0.10);
+      put3DText(LMK, textMat, label, cx + nx * 0.35, labelY, cz + nz * 0.35, nx, nz, 0.205, 0.065, fid, 0.055, 0.065);
     }
     return f;
   };
@@ -439,17 +471,19 @@ export function initPetojoSchoolCluster(ctx) {
     fenceRun(gx, gz, yaw, -13.0, -3.2, { pierMat: matSmanGreen, fenceH: 2.00, fid: -1 });
     fenceRun(gx, gz, yaw,  3.2, 13.0, { pierMat: matSmanGreen, fenceH: 2.00, fid: -1 });
     putSchoolGate(gx, gz, yaw, {
-      width: 6.4,
+      width: 7.15,
       pierMat: matSmanGreen,
       gateMat: matGateYellow,
       boothSide: -1,
-      label: 'SMAN 25',
-      labelY: 3.22,
+      label: 'SMA NEGERI 25 JAKARTA',
+      labelY: 2.91,
     }, -1);
-    urban.putFloralParterreBed(-1522.8, -1785.7, yaw, 7.2, 1.45, { fid: -1 });
-    putVendorCart(-1514.0, -1777.2, yaw + 0.04, matGateYellow, -1);
-    putFunctionalSign(-1517.6, -1776.4, yaw, 'WARUNG', matSmanGreen, -1);
-    putFunctionalSign(-1512.6, -1776.8, yaw, 'FOTOCOPY', matSmanBlue, -1);
+    urban.putMultiLayerGreenPatch(-1522.8, -1785.7, yaw, 5.8, 1.25, { withBollards: false, fid: -1 });
+    putSchoolInfoBoard(-1516.7, -1776.5, yaw, -1);
+    for (const [px, pz] of [[-1518.8, -1779.2], [-1522.4, -1780.1]]) {
+      LMK.put(matAndesite, cyl(px, pz, 0.02, 0.34, 0.34, 0.28, 8), -1);
+      LMK.put(matTurf, cyl(px, pz, 0.34, 0.52, 0.42, 0.30, 8), -1);
+    }
     pushOccRect(gx, gz, 5.0, 4.0);
   };
 
@@ -626,85 +660,86 @@ export function initPetojoSchoolCluster(ctx) {
     buildBundaBlock('w501876124', 7.0, 'middle');
     buildBundaBlock('w501876123', 7.4, 'east');
 
-    const ff = frame(-1540.0, -1812.0, COURT_ANG);
-    LMK.put(matPaveDark, box(ff, 0, 0, 0.025, 22.0, 0.08, 9.0), -1);
-    LMK.put(matTurf, box(ff, 0, 0, 0.105, 21.2, 0.035, 8.25), -1);
-    putEllipseBand(-1540.0, -1812.0, COURT_ANG, 10.25, 3.78, 8.62, 2.22, 0.145, matCourtRed, -1);
-    for (const t of [0.0, 0.34, 0.67, 1.0]) {
-      const rx = 8.62 + (10.25 - 8.62) * t, rz = 2.22 + (3.78 - 2.22) * t;
-      putEllipseBand(-1540.0, -1812.0, COURT_ANG, rx, rz, rx - 0.035, rz - 0.035, 0.188, matPaintWhite, -1);
+    /* Dense-campus access truth: OSM has two short service throats ending directly at
+       the east wing. There is no physical room for a car court or ground mini-soccer
+       parcel here, so the design is a compressed white-wall / twin-black-gate edge. */
+    const driveways = [
+      { ox: -1511.0, oz: -1808.5, ix: -1527.5, iz: -1803.5 },
+      { ox: -1509.5, oz: -1802.5, ix: -1527.5, iz: -1797.0 },
+    ];
+    for (const d of driveways) {
+      const dx = d.ix - d.ox, dz = d.iz - d.oz, len = Math.hypot(dx, dz);
+      const ux = dx / len, uz = dz / len;
+      const cx = d.ix + ux * 2.35, cz = d.iz + uz * 2.35;
+      const ang = Math.atan2(uz, ux);
+      const fa = frame(cx, cz, ang);
+      LMK.put(matPave, box(fa, 0, 0, 0.035, 5.7, 0.075, 3.28), -1);
+      LMK.put(matPaveDark, box(fa, 0.10, 0, 0.116, 5.15, 0.022, 2.58), -1);
+      LMK.put(spbuYel, box(fa, 0, -1.48, 0.142, 5.35, 0.018, 0.10), -1);
+      LMK.put(matPaintWhite, box(fa, -2.28, 0, 0.145, 0.09, 0.018, 2.38), -1);
+      pushOccRect(cx, cz, 3.2, 2.2);
     }
-    for (let k = -4; k <= 4; k++) {
-      const dv = k * 0.43;
-      const q = Math.max(0.08, 1 - (dv / 2.12) * (dv / 2.12));
-      const halfL = 8.35 * Math.sqrt(q);
-      LMK.put(k % 2 ? matTurf : matTurfLight, box(ff, 0, dv, 0.205, halfL * 2, 0.028, 0.43), -1);
-    }
-    LMK.put(matPaintWhite, box(ff, 0, 0, 0.245, 0.055, 0.018, 3.65), -1);
-    putEllipseBand(-1540.0, -1812.0, COURT_ANG, 1.05, 1.05, 0.99, 0.99, 0.248, matPaintWhite, -1);
-    for (const su of [-7.55, 7.55]) {
-      LMK.put(matSignWhite, box(ff, su, 0, 0.24, 0.14, 1.25, 2.2), -1);
-      LMK.put(matSignWhite, box(ff, su, 0, 1.42, 0.14, 0.12, 2.2), -1);
-      LMK.put(matDarkCharc, box(ff, su, 0, 0.35, 0.08, 1.05, 2.0), -1);
-    }
-    for (const dv of [-4.28, 4.28]) {
-      LMK.put(matBundaGrey, box(ff, 0, dv, 0.02, 21.8, 2.10, 0.24), -1);
-      LMK.put(matSportsMesh, box(ff, 0, dv, 2.08, 21.6, 1.28, 0.045), -1);
-      for (let k = 0; k <= 8; k++) {
-        const pu = -10.6 + k * (21.2 / 8);
-        LMK.put(matDarkCharc, box(ff, pu, dv, 0.02, 0.11, 3.38, 0.11), -1);
-      }
-    }
-    for (const du of [-10.92, 10.92]) {
-      LMK.put(matBundaGrey, box(ff, du, 0, 0.02, 0.24, 2.10, 8.3), -1);
-      LMK.put(matSportsMesh, box(ff, du, 0, 2.08, 0.045, 1.28, 8.1), -1);
-    }
-    for (const [du, dv] of [[-9.8, -3.55], [9.8, -3.55], [-9.8, 3.55], [9.8, 3.55]]) {
-      const lp = ff.P(du, dv);
-      LMK.put(matDarkCharc, cyl(lp[0], lp[1], PLINTH_EMBED_Y, 5.25, 0.065, 0.055, 8), -1);
-      LMK.put(matDarkCharc, box(ff, du, dv, 5.05, 0.78, 0.10, 0.10), -1);
-      LMK.put(matSignWhite, box(ff, du - 0.22, dv, 5.12, 0.26, 0.18, 0.16), -1);
-      LMK.put(matSignWhite, box(ff, du + 0.22, dv, 5.12, 0.26, 0.18, 0.16), -1);
-    }
-    pushOccRect(-1540, -1812, 11.5, 5.0);
 
-    const fp = frame(-1525.9, -1807.9, COURT_ANG);
-    LMK.put(matPave, box(fp, 0, 0, 0.035, 12.5, 0.075, 5.0), -1);
-    LMK.put(matPaveDark, box(fp, 0, 0.74, 0.118, 11.7, 0.026, 2.10), -1);
-    LMK.put(spbuYel, box(fp, 0, -2.24, 0.145, 12.0, 0.020, 0.12), -1);
-    for (const du of [-5.1, -2.55, 0, 2.55, 5.1]) {
-      LMK.put(matPaintWhite, box(fp, du, 1.25, 0.152, 0.055, 0.018, 1.55), -1);
-    }
-    for (const [du, dv, yaw, mat] of [
-      [-3.35, -0.92, COURT_ANG, matWhiteClean], [2.65, -0.92, COURT_ANG, matBundaGrey],
-    ]) {
-      const p = fp.P(du, dv);
-      putCar(p[0], p[1], yaw, mat, -1);
-    }
-    for (let i = 0; i < 5; i++) {
-      const p = fp.P(-4.7 + i * 2.35, 1.34);
-      putScooter(p[0], p[1], COURT_ANG + Math.PI * 0.5 + (i % 2 ? 0.06 : -0.05), i % 2 ? matDarkCharc : spbuRed, -1);
-    }
-    for (const du of [-4.55, -2.2, 0.15, 2.5, 4.85]) {
-      LMK.put(matAndesite, box(fp, du, 1.98, 0.13, 1.20, 0.22, 0.20), -1);
-    }
+    const wallCx = -1525.5, wallCz = -1801.0, wallYaw = 1.25;
+    const wf = frame(wallCx, wallCz, wallYaw);
+    const putWhiteWallRun = (u0, u1) => {
+      const um = (u0 + u1) * 0.5, len = u1 - u0;
+      LMK.put(matAndesite, box(wf, um, 0, -0.12, len + 0.18, 0.40, 0.46), -1);
+      LMK.put(matBundaWhite, box(wf, um, 0, 0.25, len, 1.46, 0.30), -1);
+      LMK.put(matSignWhite, box(wf, um, 0, 1.69, len + 0.10, 0.16, 0.38), -1);
+      const nPier = Math.max(1, Math.round(len / 3.8));
+      for (let i = 0; i <= nPier; i++) {
+        const pu = u0 + (i / nPier) * len;
+        LMK.put(matBundaWhite, box(wf, pu, 0, 0.02, 0.44, 1.94, 0.44), -1);
+        LMK.put(matAndesite, box(wf, pu, 0, 1.94, 0.54, 0.14, 0.54), -1);
+      }
+    };
+    putWhiteWallRun(-10.6, -4.75);
+    putWhiteWallRun(-1.25, 1.25);
+    putWhiteWallRun(4.75, 10.6);
+
+    const putBlackSlidingGate = u => {
+      const gp = wf.P(u, 0);
+      const gf = frame(gp[0], gp[1], wallYaw);
+      LMK.put(matAndesite, box(gf, 0, 0.12, -0.08, 3.55, 0.16, 0.24), -1);
+      for (const gu of [-1.62, 1.62]) {
+        LMK.put(matBundaWhite, box(gf, gu, 0, 0.05, 0.44, 2.05, 0.44), -1);
+        LMK.put(matAndesite, box(gf, gu, 0, 2.08, 0.54, 0.14, 0.54), -1);
+      }
+      LMK.put(matDarkCharc, box(gf, 0, -0.03, 0.42, 3.10, 0.14, 0.09), -1);
+      LMK.put(matDarkCharc, box(gf, 0, -0.03, 1.48, 3.10, 0.12, 0.09), -1);
+      LMK.put(matDarkCharc, box(gf, 0, -0.03, 1.84, 3.10, 0.10, 0.09), -1);
+      for (let k = 0; k < 10; k++) {
+        const gu = -1.36 + k * (2.72 / 9);
+        LMK.put(matDarkCharc, box(gf, gu, -0.03, 0.42, 0.055, 1.43, 0.055), -1);
+      }
+      LMK.put(matBundaGrey, box(gf, -1.82, 0.42, 0.54, 0.34, 0.70, 0.42), -1);
+      pushOccRect(gp[0], gp[1], 2.4, 2.1);
+    };
+    putBlackSlidingGate(-3.0);
+    putBlackSlidingGate(3.0);
+
+    const signP = wf.P(0, -0.27);
+    const nx = Math.sin(wallYaw), nz = -Math.cos(wallYaw);
+    put3DText(LMK, matDarkCharc, 'SMK BUNDA MULIA 1', signP[0] + nx * 0.05, 1.08, signP[1] + nz * 0.05, nx, nz, 0.135, 0.045, -1, 0.042, 0.055);
+
+    const guardP = wf.P(4.35, 1.55);
+    const gf = frame(guardP[0], guardP[1], wallYaw);
+    LMK.put(matAndesite, box(gf, 0, 0, PLINTH_EMBED_Y, 1.46, 0.34, 1.46), -1);
+    LMK.put(matBundaWhite, box(gf, 0, 0, 0.18, 1.24, 1.90, 1.24), -1);
+    LMK.put(matBundaGlass, box(gf, 0, -0.66, 0.96, 0.86, 0.56, 0.07), -1);
+    LMK.put(matBundaGrey, box(gf, 0, 0, 2.08, 1.52, 0.16, 1.52), -1);
+
     for (const [tx, tz, sc] of [[-1534.1, -1820.1, 1.08], [-1530.3, -1821.2, 1.02], [-1519.6, -1808.4, 0.96]]) {
       addTree(tx, tz, 'ketapang_tier', sc, 0.55);
     }
     urban.putPlanterBox(-1536.8, -1818.6, COURT_ANG, 4.4, 1.15, 0, -1);
 
-    const gx = -1521.8, gz = -1805.0, yaw = 1.11;
-    fenceRun(gx, gz, yaw, -15.0, -3.6, { pierMat: matBundaGrey, fenceH: 2.00, fid: -1 });
-    fenceRun(gx, gz, yaw,  3.6, 15.0, { pierMat: matBundaGrey, fenceH: 2.00, fid: -1 });
-    putSchoolGate(gx, gz, yaw, {
-      width: 7.2,
-      pierMat: matBundaGrey,
-      gateMat: matDarkCharc,
-      boothSide: 1,
-      label: 'SBM PETOJO',
-      labelY: 3.20,
-    }, -1);
-    pushOccRect(gx, gz, 5.8, 4.5);
+    const c1 = Math.atan2(4.0, -13.5);
+    putCar(-1516.8, -1806.5, c1, matWhiteClean, -1);
+    for (let i = 0; i < 3; i++) {
+      putScooter(-1517.0 - i * 1.10, -1800.1 + i * 0.34, c1 + Math.PI * 0.5 + (i - 1) * 0.05, i % 2 ? matDarkCharc : spbuRed, -1);
+    }
   };
 
   const roadSampler = () => {
@@ -727,6 +762,49 @@ export function initPetojoSchoolCluster(ctx) {
     return { at, L: cum[cum.length - 1] };
   };
 
+  const putZossLetters = (cx, cz, ang, fid = -1) => {
+    const fg = frame(cx, cz, ang);
+    const y = 0.462;
+    const seg = (cu, cv, lu, lv, rot = 0) => {
+      const pp = fg.P(cu, cv);
+      LMK.put(matPaintWhite, box(frame(pp[0], pp[1], ang + rot), 0, 0, y, lu, 0.018, lv), fid);
+    };
+    const glyphZ = u0 => {
+      seg(u0 + 0.40, 0, 0.13, 0.82);
+      seg(u0 - 0.40, 0, 0.13, 0.82);
+      seg(u0, 0, 0.78, 0.13, -0.72);
+    };
+    const glyphO = u0 => {
+      seg(u0 + 0.40, 0, 0.13, 0.82);
+      seg(u0 - 0.40, 0, 0.13, 0.82);
+      seg(u0, -0.35, 0.72, 0.13);
+      seg(u0,  0.35, 0.72, 0.13);
+    };
+    const glyphS = u0 => {
+      seg(u0 + 0.40, 0, 0.13, 0.82);
+      seg(u0, 0, 0.13, 0.76);
+      seg(u0 - 0.40, 0, 0.13, 0.82);
+      seg(u0 + 0.20, -0.35, 0.38, 0.13);
+      seg(u0 - 0.20,  0.35, 0.38, 0.13);
+    };
+    glyphZ(1.42);
+    glyphO(0.46);
+    glyphS(-0.50);
+    glyphS(-1.46);
+  };
+
+  const putZossPatch = (cx, cz, ang, fid = -1) => {
+    const fp = frame(cx, cz, ang);
+    LMK.put(matRoadRed, box(fp, 0, 0, 0.426, 3.25, 0.026, 5.38), fid);
+    for (const du of [-1.56, 1.56]) {
+      LMK.put(matPaintWhite, box(fp, du, 0, 0.455, 0.085, 0.018, 5.30), fid);
+    }
+    for (const dv of [-2.56, 2.56]) {
+      LMK.put(matPaintWhite, box(fp, 0, dv, 0.455, 3.10, 0.018, 0.085), fid);
+    }
+    putZossLetters(cx, cz, ang, fid);
+  };
+
   const putSangajiStreetscape = () => {
     const sm = roadSampler();
     if (!sm) return;
@@ -743,10 +821,10 @@ export function initPetojoSchoolCluster(ctx) {
         const f = frame(mx + nx * off, mz + nz * off, ang);
         LMK.put(mat, box(f, 0, 0, y, L + 0.10, h, width), -1);
       };
-      putStrip(2.12, 0.72, 0.415, 0.026, matRoadRed);
       putStrip(4.72, 1.85, 0.285, 0.055, matPave);
-      putStrip(4.98, 0.28, 0.348, 0.022, spbuYel);
+      putStrip(4.86, 0.16, 0.348, 0.022, spbuYel);
       putStrip(-4.42, 1.48, 0.285, 0.052, matPave);
+      putStrip(-4.42, 0.16, 0.348, 0.022, spbuYel);
       const nCurb = Math.max(2, Math.floor(L / 1.35));
       for (let k = 0; k < nCurb; k++) {
         const t = (k + 0.5) / nCurb;
@@ -765,9 +843,13 @@ export function initPetojoSchoolCluster(ctx) {
         if (d < bestD) { bestD = d; bestS = s; }
       }
       const p = sm.at(bestS), ang = Math.atan2(p[3], p[2]);
-      for (let k = -2; k <= 2; k++) {
-        const cx = p[0] + p[2] * k * 0.62, cz = p[1] + p[3] * k * 0.62;
-        LMK.put(matPaintWhite, box(frame(cx, cz, ang), 0, 0, 0.432, 0.36, 0.026, 5.75), -1);
+      for (let k = -3; k <= 3; k++) {
+        const cx = p[0] + p[2] * k * 0.55, cz = p[1] + p[3] * k * 0.55;
+        LMK.put(matPaintWhite, box(frame(cx, cz, ang), 0, 0, 0.432, 0.34, 0.026, 5.85), -1);
+      }
+      for (const dir of [-1, 1]) {
+        const cx = p[0] + p[2] * dir * 3.05, cz = p[1] + p[3] * dir * 3.05;
+        putZossPatch(cx, cz, ang, -1);
       }
     }
 

@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { put3DText } from './text-3d.js';
 import { TAMAN_PANDANG_RING } from './monas-park-plan.js';
@@ -28,8 +29,6 @@ export const MONAS_MERDEKA_CORRIDOR_CURATION = {
   w493608147:  { n: 'Kementerian Dalam Negeri RI · Gedung C', h: 35.0, st: 3, t: 'government_office', own: true, note: 'Gedung C Kompleks Kementerian Dalam Negeri RI (10 lantai): menara perkantoran negara putih-abu ber-pita kaca tersembunyi & parapet rongga.' },
   w493608165:  { n: 'Kementerian Dalam Negeri RI · Gedung F (Utara)', h: 35.0, st: 3, t: 'government_office', own: true, note: 'Gedung F sisi utara Kompleks Kementerian Dalam Negeri RI (10 lantai).' },
   w492891133:  { n: 'Paviliun Pelayanan & Gerbang Timur Kemendagri RI', h: 7.5, st: 3, t: 'government_office', own: true, note: 'Paviliun pelayanan publik & gerbang timur Kemendagri RI menghadap Jl. Medan Merdeka Utara.' },
-  w292266501:  { n: 'Markas Besar TNI Angkatan Darat (Mabesad) · Sayap Depan', h: 12.5, st: 3, t: 'government_office', own: true, note: 'Markas Besar TNI AD (Jl. Veteran No. 5 / Jl. Medan Merdeka Utara): bangunan bergaya kolonial-klasik batu pasir hangat ber-lengkung masuk agung & atap limasan gelap.' },
-  w28756545:   { n: 'Markas Besar TNI Angkatan Darat (Mabesad) · Gedung Utama', h: 15.0, st: 3, t: 'government_office', own: true, note: 'Gedung Utama Markas Besar TNI AD ber-selasar kolonade krem-batu pasir & atap limasan gelap.' },
   w28706202:   { n: 'Kementerian Sekretariat Negara · Sekretariat Kabinet RI', h: 18.5, st: 3, t: 'government_office', own: true, note: 'Gedung Sekretariat Kabinet RI (Jl. Veteran / Merdeka Utara barat): arsitektur kenegaraan putih-krem ber-pilaster klasik, jendela menjorok, & atap limasan terakota.' },
 
   /* ---- JL. MEDAN MERDEKA BARAT: KEMENKO POLKAM, KOMDIGI, KEMENHUB, PEREKONOMIAN, RRI, PMK & SKYLINE ---- */
@@ -137,6 +136,7 @@ export function initMonasMerdekaCorridors(ctx) {
 
   /* Lightweight merged parked sedan/bus strictly off-road in civic lots & IRTI */
   const putParkedCar = (wx, wz, yaw, matBody, y0 = 0.16, isBus = false) => {
+    if (!isBus) return parkVehicle(ctx, wx, wz, -yaw, y0);
     const fc = frame(wx, wz, yaw);
     const len = isBus ? 10.6 : 4.45, wid = isBus ? 2.45 : 1.82, h = isBus ? 3.15 : 1.44;
     if (isBus) {
@@ -299,8 +299,7 @@ export function initMonasMerdekaCorridors(ctx) {
   buildKemendagriWing('w493608165', 35.0);
   buildKemendagriWing('w492891133', 7.5);
 
-  /* 1E) Mabes TNI AD (w292266501, w28756545) & Sekretariat Kabinet RI (w28706202) */
-  const buildIndiesCivic = (id, H, wallMat, roofMat) => {
+    const buildIndiesCivic = (id, H, wallMat, roofMat) => {
     addDet(id, ({ fid, ring, o, cx, cz, scaleR }) => {
       LMK.put(matAndesite,  ext([scaleR(ring, 1.005)], -0.18, 1.6), fid);
       LMK.put(matDarkGlass, ext([scaleR(ring, 0.980)], 1.6, H - 1.2), fid);
@@ -316,8 +315,6 @@ export function initMonasMerdekaCorridors(ctx) {
       LMK.put(roofMat, polyLimasan(ring, H, 3.8, 0.45, 6.2, 5), fid);
     });
   };
-  buildIndiesCivic('w292266501', 12.5, matCivicSand, tileM);
-  buildIndiesCivic('w28756545',  15.0, matCivicSand, tileM);
   /* Gedung Sekretariat Kabinet RI (w28706202): verified Google Maps Satellite flat-roofed white modernist 4-story government wing with solar PV arrays & porte-cochere (ZERO orange hip roof!) */
   addDet('w28706202', ({ fid, ring, o, cx, cz, scaleR }) => {
     const H = 16.2;
@@ -1549,8 +1546,8 @@ export function initMonasMerdekaCorridors(ctx) {
     }
     /* North sidewalk cleanly split around Jl. Veteran II (x = -36..-22) so ZERO sidewalk clips across the junction! */
     LMK.put(matCivicBrick, new THREE.BoxGeometry(34.0, 0.32, 4.8).translate(-54.0, -0.02, -1380.8), -1);
-    LMK.put(matCivicBrick, new THREE.BoxGeometry(188.0, 0.32, 4.8).translate(74.0, -0.02, -1380.8), -1);
-    for (let fx = -48; fx <= 165; fx += 6.2) {
+    LMK.put(matCivicBrick, new THREE.BoxGeometry(132.0, 0.32, 4.8).translate(46.0, -0.02, -1380.8), -1);
+    for (let fx = -48; fx <= 106; fx += 6.2) {
       if ((fx > -38 && fx < -18) || (fx > 8 && fx < 26) || (fx > 68 && fx < 88)) continue;
       LMK.put(matCivicWhite, new THREE.BoxGeometry(0.62, 2.75, 0.62).translate(fx, 1.22, -1384.2), -1);
       LMK.put(matCivicWhite, new THREE.BoxGeometry(5.5, 0.80, 0.32).translate(fx + 3.1, 0.24, -1384.2), -1);

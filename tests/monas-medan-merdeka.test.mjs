@@ -70,7 +70,7 @@ test('Monas Outer Ring Superblocks: all 50 curated OSM IDs exist, own: true, zer
   const curationBlock = src.match(/export const MONAS_RING_OUTER_BLOCKS_CURATION = \{([\s\S]*?)\n\};/);
   assert.ok(curationBlock, 'MONAS_RING_OUTER_BLOCKS_CURATION block missing');
   const keys = [...curationBlock[1].matchAll(/^\s+([wr]\d+):\s*\{[^}]*own:\s*true/gm)].map(m => m[1]);
-  assert.equal(keys.length, 50, `Expected 50 outer-ring curated IDs, got ${keys.length}`);
+  assert.equal(keys.length, 46, `Expected 46 outer-ring curated IDs, got ${keys.length}`);
   for (const id of keys) {
     assert.ok(osmIds.has(id), `Outer-ring ID ${id} missing from jakpus.json.gz`);
     assert.match(codeOnly, new RegExp(`['"]${id}['"]`), `Missing builder registration for ${id}`);

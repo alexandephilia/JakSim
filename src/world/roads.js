@@ -1788,11 +1788,15 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       const L = mkSide(1), Rr = mkSide(-1);
       if (r.bk === 'kali') {
         const isIstiqlalArchBr = r.id === 'w168977980' || r.id === 'w168977866';
-        if (!foot && r.c !== 'busway' && !isIstiqlalArchBr) {
-          for (const side of [L, Rr]) {
-            const p0 = side.p[0], p1 = side.p[side.p.length - 1];
-            if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) >= 4) KALI_PARAPETS.push({ pts: side.p, yfn, c: pl.c, id, rid: r.id });
-          }
+        if (r.c !== 'busway' && !isIstiqlalArchBr) {
+          /* Footbridges carry their handrail on the deck edge; road bridges carry the DKI parapet just outside the kerb. */
+          const sides = foot
+            ? [1, -1].map(sd => pl.p.map((p, i) => { const off = (wfn ? wfn(pl.c[i]) : r.w) * 0.5 - 0.06; return [p[0] + NV[i][0] * off * sd, p[1] + NV[i][1] * off * sd]; }))
+            : [L.p, Rr.p];
+          sides.forEach((pts, si) => {
+            const p0 = pts[0], p1 = pts[pts.length - 1];
+            if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) >= 4) KALI_PARAPETS.push({ pts, yfn, c: pl.c, id, rid: r.id, foot, out: si === 0 ? 1 : -1, nv: NV });
+          });
         }
       } else if (r.bk === 'arch') {
         if (TOMANG_OUTER_IDS.has(r.id)) {
@@ -2415,11 +2419,11 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       }
     }
   }
-  /* Seamless open asphalt core across Simpang Harmoni (y=0.34, strictly below arterial roads 0.515..0.54) so zero dirt/curb triangles poke through the middle */
+  /* Seamless open asphalt core across Simpang Harmoni (y=0.455, just below the arterials at 0.488, so road paint does not hover over it) so zero dirt/curb triangles poke through the middle */
   Bj.add(roadChunkKey(-732, -1772), polyApron(-732, -1772, [
     [-756, -1762], [-746, -1744], [-712, -1750], [-706, -1766],
     [-712, -1802], [-730, -1808], [-748, -1794], [-756, -1774],
-  ], 0.34, 24));
+  ], 0.455, 24));
   /* Disk simpang pakai pure-units polygonOffset sedikit di bawah ruas jalan (-4 vs -6) & trotoar (-1 vs -2) -> NOL z-fighting di persimpangan! */
   Bj.flush(groundMat(2, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 }));
   Bjs.flush(groundMat(3, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 }));

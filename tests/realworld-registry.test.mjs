@@ -48,7 +48,12 @@ test('Every logoId in BRAND_ATLAS_LOGO_MAP and resolveRealWorldCivic exists as a
   for (const [slotStr, spec] of Object.entries(BRAND_ATLAS_LOGO_MAP)) {
     const slot = Number(slotStr);
     assert.ok(slot >= 0 && slot < REALWORLD_ATLAS_MAX_SLOTS, `Logo slot out of bounds: ${slot}`);
-    assert.ok(spec.logoId && typeof spec.logoId === 'string', `Missing logoId for slot ${slot}`);
+    if (!spec.logoId) {
+      /* A brand with no official PNG on disk is drawn as 3D channel letters, never as a faked logo image. */
+      assert.ok(spec.signRenderMode === '3d_channel_letters' && spec.text3D, `Missing logoId for slot ${slot}`);
+      continue;
+    }
+    assert.ok(typeof spec.logoId === 'string', `Missing logoId for slot ${slot}`);
     if (checked.has(spec.logoId)) continue;
     checked.add(spec.logoId);
 
@@ -97,8 +102,10 @@ test('Multi-tenant mall hubs resolve authentic cinemas (XXI/CGV/Cinepolis) and a
   assert.equal(fx?.id, 'fx_sudirman');
   assert.ok(fx.tenants.length >= 5);
 
+  /* An unlisted mall gets no invented cinema; a large unnamed block is not a mall at all. */
   const generic = resolveMultiTenantHub('Mall Kota Baru', { isLargeMallHint: true, district: 'cbd_core', hash01: 0.2 });
-  assert.ok(generic && generic.cinema === 64 && generic.tenants.length >= 6);
+  assert.ok(generic && generic.cinema === null && generic.tenants.length >= 6);
+  assert.equal(resolveMultiTenantHub('', { isLargeMallHint: true, district: 'cbd_core', hash01: 0.2 }), null);
 
   for (const h of MULTI_TENANT_HUBS) {
     assert.ok(h.tenants.length >= 4, `Hub ${h.id} must have >=4 anchor tenants`);

@@ -20,8 +20,8 @@ test('every minimarket atlas id becomes a finite 3D logo inside its sign slot, s
         front = Math.max(front, along); back = Math.min(back, along);
         colours.add(c.slice(i, i + 3).map(v => v.toFixed(2)).join());
       }
-      assert.ok(front > 0.02 && front < 0.2, `id ${id} letters ${front.toFixed(3)} m proud`);
-      assert.ok(back < 0 && back > -0.2, `id ${id} plate ${back.toFixed(3)} m deep`);
+      assert.ok(front > 0.1 && front < 0.4, `id ${id} letters ${front.toFixed(3)} m proud`);
+      assert.ok(back >= -1e-4, `id ${id} plate sinks ${(-back).toFixed(3)} m behind the lightbox face into the facade`);
       assert.ok(colours.size >= 4, `id ${id} has only ${colours.size} paint colours`);
     }
   }

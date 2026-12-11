@@ -414,49 +414,6 @@ export function initHeritageNorthWest(ctx) {
           if (fid >= 0) Object.assign(FT[fid], { top: 26, hTxt: '22,5 m (5 lantai oktagonal)', hSrc: 'Gedung Pos Ibukota / Kantor Pos Besar Jakarta 10000: bangunan oktagonal bermahkota fasia perak kantilever, jendela busur segmental, kanopi GEDUNG POS IBUKOTA, pylon POS IND, & Patung Pak Pos bersepeda.' });
         });
 
-        /* 4) RAGUSA ES ITALIA 1932 & DERET KOLONIAL JL. VETERAN I (w493611541 — 1:1 foto ragusa_1.jpg!):
-              Rumah toko Batavia 2 lantai krem-hangat menghadap timur (+v) ke Jl. Veteran I:
-              - Bay hero Ragusa No. 10 (sisi selatan): KERAMIK DINDING BIRU MUDA (#9ac6df), PINTU & KUSEN KAYU BIRU TUA (#264488),
-                KANOPI BETON PUTIH DATAR, PAPAN NAMA MENJOROK PUTIH "Ragusa" (MERAH) / "ES ITALIA" (BIRU),
-                trotoar semen merah-bata + 2 gerobak kayu kuliner sate/gado-gado ikonik! */
-        addDet('w493611541', ({ r, fid, ring, o }) => {
-          const EH = 8.2, RH = 11.4;
-          LMK.put(matColCream, ext([ring], -0.4, EH), fid);
-          LMK.put(matColTerra, hip(o, o.u0 - 0.5, o.u1 + 0.5, o.v0 - 0.5, o.v1 + 0.5, EH, RH), fid);
-          /* Trotoar semen merah-bata sepanjang tepi Jl. Veteran I (+v) */
-          const fV = o.W * 0.5;
-          LMK.put(matRedSide,  box(o, 0, fV + 1.15, 0.02, o.L, 0.14, 2.3), fid);
-          LMK.put(matColWhite, box(o, 0, fV + 1.05, 3.65, o.L + 0.4, 0.28, 2.2), fid); // kanopi beton menerus deret ruko Veteran I
-          /* Jendela horizontal kaca gelap lantai 2 sepanjang deret kolonial */
-          for (let du = -o.L * 0.42; du <= o.L * 0.42; du += 5.4) {
-            LMK.put(matBoroGlass, box(o, du, fV + 0.12, 4.7, 3.8, 2.1, 0.20), fid);
-            LMK.put(matColWhite,  box(o, du, fV + 0.20, 4.6, 4.1, 0.18, 0.28), fid);
-          }
-          /* BAY HERO RAGUSA ES ITALIA NO. 10 (du = -11.5 m tepat di titik GPS Nominatim 268.9, -1548.6!) */
-          const rU = -11.5;
-          LMK.put(matRagTile,  box(o, rU, fV + 0.16, 0.16, 9.8, 1.55, 0.22), fid); // keramik dinding biru muda setinggi pinggang!
-          LMK.put(matRagBlue,  box(o, rU, fV + 0.18, 0.16, 4.2, 3.35, 0.26), fid); // kusen pintu & jendela kayu biru tua!
-          LMK.put(matDarkCharc,box(o, rU, fV + 0.24, 0.22, 2.8, 2.95, 0.22), fid); // pintu masuk kedai es krim
-          /* Papan nama menjorok ikonik: latar putih, "Ragusa" merah tegas di atas "ES ITALIA" biru serif! */
-          const matRagSign = mkGlowSignMat(512, 256, 'ragusaEsItalia', (c, w, h) => {
-            c.fillStyle = '#f5f3ee'; c.fillRect(0, 0, w, h);
-            c.strokeStyle = '#c8c4bc'; c.lineWidth = 6; c.strokeRect(4, 4, w - 8, h - 8);
-            c.fillStyle = '#c82a24'; c.font = 'bold italic 108px Georgia,serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-            c.fillText('Ragusa', w / 2, h * 0.38);
-            c.fillStyle = '#244b8f'; c.font = '900 58px Georgia,serif';
-            c.fillText('ES ITALIA', w / 2, h * 0.78);
-          }, 0.55);
-          const [rsX, rsZ] = o.P(rU, fV + 1.65);
-          LMK.put(matColWhite, box(o, rU, fV + 1.55, 3.85, 5.2, 2.55, 0.34), fid);
-          placeFreeSign(rsX + o.v[0] * 0.18, 5.12, rsZ + o.v[1] * 0.18, 5.0, 2.45, Math.atan2(o.v[0], o.v[1]), matRagSign);
-          /* 2 Gerobak kuliner kayu ikonik di trotoar depan Ragusa (sate & gado-gado persis ragusa_1.jpg!) */
-          for (const gOff of [-3.2, 3.4]) {
-            LMK.put(matColTeak, box(o, rU + gOff, fV + 1.45, 0.20, 1.45, 1.25, 0.85), fid);
-            LMK.put(matColWhite, box(o, rU + gOff, fV + 1.45, 1.45, 1.55, 0.18, 0.95), fid);
-          }
-          if (fid >= 0) Object.assign(FT[fid], { top: RH + 2, hTxt: '11,4 m (Heritage 1932)', hSrc: 'Ragusa Es Italia (Jl. Veteran I No. 10, 1932): fasad kolonial krem, keramik biru muda, pintu biru tua, papan ikonik Ragusa ES ITALIA, & gerobak trotoar.' });
-        });
-
         /* 5) PASTORAN & MUSEUM KATEDRAL (w155112795, panel surya persis foto 3!) + KOMPLEKS 7 GEDUNG SANTA URSULA (1:1 foto 3 & ursula_1.jpg!) */
         addDet('w155112795', ({ r, fid, ring, o }) => {
           const EH = 8.4, RH = 12.6;

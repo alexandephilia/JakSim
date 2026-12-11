@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { put3DText } from './text-3d.js';
 
@@ -24,11 +25,7 @@ function build(ctx) {
   const outFrame = (x, z, nx, nz) => frame(x, z, Math.atan2(-nx, nz));
   const rectRing = (fr, hu, hv) => [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]].map(([u, v]) => fr.P(u, v));
   const text = (mat, t, fr, u, v, y, h, fid, depth = 0.12, track = 0.12) => { const [x, z] = fr.P(u, v); put3DText(LMK, mat, t, x, y, z, fr.v[0], fr.v[1], h, depth, fid, track, 0.06); };
-  const car = (x, z, yaw, y0, i) => {
-    const f = frame(x, z, yaw), m = carMats[((i % 4) + 4) % 4];
-    LMK.put(m, box(f, 0, 0, y0 + 0.25, 4.3, 0.62, 1.75), -1); LMK.put(iron, box(f, -0.15, 0, y0 + 0.87, 2.4, 0.48, 1.55), -1); LMK.put(m, box(f, -0.15, 0, y0 + 1.35, 2.1, 0.07, 1.5), -1);
-    LMK.put(iron, box(f, 0, 0, y0 + 0.02, 3.4, 0.3, 1.6), -1);
-  };
+  const car = (x, z, yaw, y0, i) => { parkVehicle(ctx, x, z, -yaw, y0); };
   const lantern = (x, z, y0) => { LMK.put(spireM, cyl(x, z, y0 - 0.1, 3.6, 0.1, 0.06, 6), -1); LMK.put(lampLM, new THREE.SphereGeometry(0.22, 8, 6).translate(x, y0 + 3.65, z), -1); };
   const angel = (x, z, y0, s, yaw, fid) => {
     const f = frame(x, z, yaw);

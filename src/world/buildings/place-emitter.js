@@ -1,5 +1,5 @@
 import {
-  pickRukoBrand, pickCommercialBrand, emitRukoUnit, emitStandaloneQSR, emitMallMultiTenantStrip,
+  pickRukoBrand, pickCommercialBrand, emitRukoUnit, emitStandaloneQSR, emitMallMultiTenantStrip, namedChainOutlet,
 } from './jakarta-retail-kits.js';
 import {
   resolveMultiTenantHub,
@@ -534,7 +534,8 @@ export function emitBuildingMacro(B, bld, env) {
  */
 export function emitBuildingDetail(B, bld, env) {
   const { ctx, areaR, inRing, parcelStore, roadNear } = env;
-  const { r, seed, mh, fac, top, typ, A, holes = [], machRing = null } = B;
+  const { r, seed, mh, fac, top, A, holes = [], machRing = null } = B;
+  let typ = B.typ;
   if (typ === 'stasiun' || typ === 'kanopi') return; // handled in Tier A macro pass
 
   const st = r.st, [cw, wy, wz] = WIN[st] ?? WIN[Math.floor(st)] ?? WIN[0];
@@ -568,6 +569,8 @@ export function emitBuildingDetail(B, bld, env) {
   const rClrFront = frame ? frame.frontClearM : 3.5;
   const civicKind = frame ? (frame.civicKind || 0) : 0;
   const effectiveName = String(r.n || r._parcelPlaceName || frame?.placeName || '').trim();
+  /* A mapped chain outlet (OSM/Overture name) up to 18 m is the chain's own building even when the classifier guessed office or house. */
+  if ((typ === 'ruko' || typ === 'rumah' || typ === 'kampung' || typ === 'kantor') && r.h <= 18 && namedChainOutlet(effectiveName)) typ = 'komersial';
   const isCivicKit = typ !== 'landmark' && typ !== 'stasiun' && typ !== 'kanopi' && (isInstitutionalCivic(civicKind) || civicKind === CIVIC_KIND.SPBU);
   const resolvedDistrict = r.district || (frame && DISTRICT_ID_LIST[frame.districtId]) || 'general_urban';
   const districtDna = getDistrictArchitectureProfile(resolvedDistrict, frame ? frame.roadClass : 1);
@@ -1440,7 +1443,7 @@ export function emitBuildingDetail(B, bld, env) {
                 || brand.kit === 'anomali_coffee' || brand.kit === 'tanamera_coffee' || brand.kit === 'heritage_cafe'
                 || brand.kit === 'artisan_bakery' || brand.kit === 'hokben' || brand.kit === 'burger_king'
                 || brand.kit === 'mie_gacoan' || brand.kit === 'bakmi_gm' || brand.kit === 'padang_gonjong'
-                || brand.kit === 'solaria_cafe' || brand.kit === 'richeese';
+                || brand.kit === 'solaria_cafe' || brand.kit === 'richeese' || brand.kit === 'mall_fnb' || brand.kit === 'qsr_chain';
               if (isQsrOrCafe) {
                 if (emitStandaloneQSR({ at, add, P, ang, l, mh, y0, y1, H, brand, rClrR: edgeClr, DARK, WHITE, BRAND_SIGNS, frame, bld, district: r.district })) {
                   const isCafeKit = brand.kit === 'starbucks' || brand.kit === 'kopi_nako' || brand.kit === 'anomali_coffee'

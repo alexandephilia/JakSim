@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 
@@ -126,7 +127,7 @@ export function initTanahAbangHubWaterfront(ctx) {
   const matKaiOrg   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xed6b23, roughness: 0.42, metalness: 0.14 }), 'taKaiOrg', { scale: 0.38, wetK: 0.18 });
   const matTjBlue   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1668b4, roughness: 0.38, metalness: 0.18 }), 'taTjBlue', { scale: 0.38, wetK: 0.18 });
   const matOjolGrn  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x0f9a44, roughness: 0.44, metalness: 0.14 }), 'taOjolGrn', { scale: 0.38, wetK: 0.18 });
-  const matPolyRoof = patch(new THREE.MeshStandardMaterial({ color: 0x8fb5cf, roughness: 0.18, metalness: 0.12, transparent: true, opacity: 0.72, depthWrite: false }), 'taFlatPbr');
+  const matPolyRoof = patch(new THREE.MeshStandardMaterial({ color: 0x58768a, roughness: 0.62, metalness: 0.02, transparent: true, opacity: 0.84, depthWrite: false }), 'taFlatPbr');
   const matTurfBkb  = patch(new THREE.MeshStandardMaterial({ color: 0x3b7e38, roughness: 0.88, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'taFlatPbr');
   const matPromSt   = patch(new THREE.MeshStandardMaterial({ color: 0xd0cbc0, roughness: 0.76, metalness: 0.03, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -1 }), 'taFlatPbr');
   const matPumpBlu  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1b5c94, roughness: 0.42, metalness: 0.34 }), 'bkbPumpBlu', { scale: 0.40, wetK: 0.22 });
@@ -558,24 +559,12 @@ export function initTanahAbangHubWaterfront(ctx) {
       [-1756.4, -74.0], [-1756.2, -56.0], [-1750.8, -68.0], [-1750.5, -42.0],
     ];
     for (const [vx, vz] of MIKROS) {
-      const fV = frame(vx, vz, Math.PI * 0.5);
-      LMK.put(matCharc,      box(fV, 0, 0, 0.16, 4.1, 0.28, 1.62), -1); // underbody/wheels
-      LMK.put(matWhiteClean, box(fV, 0, 0, 0.44, 4.35, 1.48, 1.66), -1); // upper white van body
-      LMK.put(matTjBlue,     box(fV, 0, 0, 0.44, 4.38, 0.68, 1.68), -1); // lower JakLingko blue wrap
-      LMK.put(matKaiOrg,     box(fV, 0, 0, 1.12, 4.40, 0.10, 1.70), -1); // JakLingko orange stripe
-      LMK.put(w1SkyGlass,    box(fV, 0.2, 0, 1.24, 3.6, 0.52, 1.70), -1); // side & front windows
-      LMK.put(matWhiteClean, box(fV, -0.2, 0, 1.92, 1.4, 0.18, 1.05), -1); // roof AC unit
+      parkVehicle(ctx, vx, vz, -Math.PI / 2, 0.06, 'mikro');
     }
 
     /* 1 Full-Size TransJakarta Metrotrans Blue-White Bus docked at Jalur 3! */
     {
-      const fBus = frame(-1744.6, -54.0, Math.PI * 0.5);
-      LMK.put(matCharc,      box(fBus, 0, 0, 0.22, 11.4, 0.45, 2.38), -1);
-      LMK.put(matWhiteClean, box(fBus, 0, 0, 0.66, 11.8, 2.35, 2.48), -1);
-      LMK.put(matTjBlue,     box(fBus, 0, 0, 0.66, 11.86, 0.96, 2.52), -1);
-      LMK.put(matKaiOrg,     box(fBus, 0, 0, 1.62, 11.88, 0.14, 2.54), -1);
-      LMK.put(w1SkyGlass,    box(fBus, 0.2, 0, 1.82, 10.6, 0.94, 2.53), -1);
-      LMK.put(matWhiteClean, box(fBus, -0.4, 0, 3.02, 4.4, 0.34, 1.65), -1); // rooftop AC pod
+      parkVehicle(ctx, -1744.6, -54.0, -Math.PI / 2, 0.06, 'busSingle', [0.006, 0.095, 0.43]);
     }
 
     /* Zona Pick-Up Ojol (Gojek / Grab) on South-East Apron (x: -1784..-1756, z: +6..+24) */

@@ -87,6 +87,6 @@ export function initBantengPrecinct(ctx) {
 }
 
 /* Outlines cut into 6 m strips, so trees planted earlier by other systems do not stand on them */
-function noTree(outlines) {
+export function noTree(outlines) {
   return outlines.flatMap(W => { const out = [], Z = W.map(p => p[1]); for (let z = Math.min(...Z); z < Math.max(...Z); z += 6) { const xs = []; for (const q of [z + 0.1, z + 3, z + 5.9]) W.forEach((a, i) => { const b = W[(i + 1) % W.length]; if ((a[1] > q) !== (b[1] > q)) xs.push(a[0] + (b[0] - a[0]) * (q - a[1]) / (b[1] - a[1])); }); if (xs.length) out.push([Math.min(...xs) - 1, Math.max(...xs) + 1, z, z + 6]); } return out; });
 }

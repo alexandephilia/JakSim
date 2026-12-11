@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import {
   PLINTH_EMBED_Y,
@@ -1069,14 +1070,14 @@ export function emitCivicEntranceAndCompound({ B, civicKind, effectiveName = '',
     const aO = Math.min(apronD - 2.6, 3.2);
     const aU = ledger.findFreeSlotU(2.4, aO - 2.4, aO + 2.4, 1.5, l - 1.5, 0.78, 0.22);
     if (aU !== null && ledger.tryReserve(aU - 1.15, aU + 1.15, aO - 2.45, aO + 2.45, 'ambulance', 0.12)) {
-      buildAmbulanceUnit(sink, efFront, efFront.uOf(aU), aO, 0.54);
+      if (!parkVehicle(ctx, ...frame.P(aU, aO), frame.ang - Math.PI / 2, mh, 'ambulance')) buildAmbulanceUnit(sink, efFront, efFront.uOf(aU), aO, 0.54);
     }
   } else if (civicKind === CIVIC_KIND.POLISI && apronD >= 4.6 && l >= 10.0) {
     const pO = Math.min(apronD - 2.4, 3.0);
     const pU = ledger.findFreeSlotU(2.4, pO - 2.2, pO + 2.2, 1.5, l - 1.5, 0.76, 0.22);
     if (pU !== null && ledger.tryReserve(pU - 1.1, pU + 1.1, pO - 2.1, pO + 2.1, 'patwal', 0.12)) {
       const [px, pz] = frame.P(pU, pO);
-      bld.addPrim('parkedCar', px, mh, pz, frame.ang, 0.94, 0.94, 0.94, [0.14, 0.24, 0.44]);
+      if (!parkVehicle(ctx, px, pz, frame.ang - Math.PI / 2, mh, 'patwal')) bld.addPrim('parkedCar', px, mh, pz, frame.ang, 0.94, 0.94, 0.94, [0.14, 0.24, 0.44]);
     }
   } else if ((civicKind === CIVIC_KIND.KAMPUS || civicKind === CIVIC_KIND.PASAR || civicKind === CIVIC_KIND.KELURAHAN) && apronD >= 4.4 && l >= 13.5 && !ledger.hasKind('moto_shelter')) {
     const shW = Math.min(4.6, l * 0.26);

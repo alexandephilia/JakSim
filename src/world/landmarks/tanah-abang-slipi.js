@@ -1,4 +1,8 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
+import { civicKit } from './civic-kit.js';
+import { roofGear } from './roof-gear.js';
+import { flowerKit } from './street-lots.js';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { put3DText } from './text-3d.js';
 import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
@@ -882,11 +886,7 @@ export function initTanahAbangSlipi(ctx) {
         for (let px = -3326; px <= -3298; px += 4.2) {
           LMK.put(spbuYel, box(frame(px - 2.0, rz, 0.03), 0, 0, 0.145, 0.12, 0.02, 4.6), fid);
           if ((ci % 5) !== 3 && !ctx.inBld?.(px, rz, 1.4)) {
-            const fc = frame(px, rz, Math.PI * 0.5);
-            const isAmb = ci === 1 || ci === 14;
-            LMK.put(isAmb ? matWhiteClean : carP[ci % carP.length], box(fc, 0, 0, 0.15, isAmb ? 5.1 : 4.3, isAmb ? 1.15 : 0.65, 1.85), fid);
-            LMK.put(matW77DarkG, box(fc, isAmb ? 0.6 : -0.15, 0, 0.15 + (isAmb ? 1.15 : 0.64), isAmb ? 2.1 : 2.25, 0.52, 1.62), fid);
-            if (isAmb) LMK.put(spbuRed, box(fc, 0, 0, 0.70, 5.16, 0.22, 1.88), fid);
+            parkVehicle(ctx, px, rz, -Math.PI / 2, 0.15, ci === 1 || ci === 14 ? 'ambulance' : 'car');
           }
           ci++;
         }
@@ -1646,6 +1646,7 @@ export function initTanahAbangSlipi(ctx) {
 
   /* B) KAPAL API GROUP GLOBAL HQ (w493636125 Gedung B 28m & w493636133 Gedung A 22m — 1:1 foto kapal_api.jpg, Atelier Cosmas Gozali!)
         Beton ekspos panel geometris miring "biji kopi merekah" + kisi kayu jati horizontal + kanopi kaca toska + pohon atap! */
+  const KIT = civicKit(ctx), { bed } = flowerKit(ctx), EXTRA_TREES = (ctx.state.EXTRA_TREES ||= []), gearShade = KIT.solid(0x8c8f8c, 'lbLouver', 0.7), gearSteel = KIT.solid(0xaab2b8, 'reSteel', 0.4, 0.45);
   const buildKapalApi = (id, isGedungB) => {
     addDet(id, ({ r, fid, ring, scaleR, cx, cz }) => {
       const H = r.h;
@@ -1653,10 +1654,14 @@ export function initTanahAbangSlipi(ctx) {
       LMK.put(matRawConc,   ext([scaleR(ring, 0.986)], 1.6, H - 1.2), fid);
       LMK.put(matRawConc,   ext([scaleR(ring, 1.012)], H - 1.2, H + 0.6), fid);
       /* Kanopi kaca biru-toska kantilever & pohon rimbun di atap persis foto Atelier Cosmas Gozali! */
-      LMK.put(matPullmanTeal, ext([scaleR(ring, 0.55)], H + 0.6, H + 1.4), fid);
-      for (const [dx, dz] of [[-7, -5], [6, 4], [-3, 7], [7, -6]]) {
-        LMK.put(woodLM,   cyl(cx + dx, cz + dz, H + 0.6, 2.2, 0.22, 0.16, 6), fid);
-        LMK.put(matLeafL, new THREE.IcosahedronGeometry(2.6, 1).scale(1, 0.78, 1).translate(cx + dx, H + 3.6, cz + dz), fid);
+      /* Roof terrace: timber deck, pergola, planted troughs and real trees, plant at the back */
+      {
+        const roof = safeInset(ring, 1.2) || scaleR(ring, 0.9), f0 = frame(cx, cz, dominantWallAngle(ring)), put = (m, g) => LMK.put(m, g, fid);
+        put(KIT.deck, ext([roof], H + 0.6, H + 0.75)); put(matRawConc, hollowParapet(ring, H + 0.5, H + 1.5, 0, 0.35)); put(woodLM, box(f0, 0, -3.4, H + 0.75, 10, 0.14, 5.6));
+        for (const u of [-4.4, 4.4]) for (const v of [-5.6, -1.2]) put(woodLM, box(f0, u, v, H + 0.85, 0.2, 2.6, 0.2)); for (let u = -4.6; u <= 4.7; u += 0.6) put(woodLM, box(f0, u, -3.4, H + 3.45, 0.12, 0.2, 5.2));
+        for (const u of [-3.4, 0, 3.4]) bed(f0, u, 0.6, H + 0.75, 2.6, 0.9, u > 0 ? 1 : 2);
+        for (const [u, v, sp] of [[-6.6, -5, 'tabebuya_yel'], [6.6, -5, 'semak_tropis'], [-6.6, 0.4, 'semak_tropis'], [6.6, 0.4, 'tabebuya']]) { const [x, z] = f0.P(u, v); put(KIT.brick, box(f0, u, v, H + 0.7, 1.5, 0.75, 1.5)); EXTRA_TREES.push([x, z, sp, 0.34, 0, 2, H + 1.4]); }
+        for (const u of [-5, 0, 5]) { put(KIT.white, box(f0, u, 5.2, H + 0.75, 2.2, 1.3, 1.5)); put(matDarkCharc, cyl(...f0.P(u, 5.2), H + 2.05, 0.1, 0.55, 0.55, 12)); }
       }
       /* Panel beton ekspos menonjol miring (biji kopi merekah) + kisi kayu jati horizontal */
       const es = longestEdges(ring, 14);
@@ -1695,20 +1700,25 @@ export function initTanahAbangSlipi(ctx) {
       LMK.put(matAluSilver, ext([scaleR(ring, 1.016)], y + 1.8, y + 2.25), fid);
     }
     LMK.put(spbuBlu,       ext([scaleR(ring, 1.020)], H - 2.0, H - 0.5), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.022)], H - 0.5, H + 1.2), fid);
-    LMK.put(matDarkCharc,  ext([scaleR(ring, 0.56)], H + 1.1, H + 4.4), fid);
+    LMK.put(KIT.deck, ext([ring], H - 0.5, H + 0.1), fid); LMK.put(matWhiteClean, hollowParapet(ring, H - 0.5, H + 1.3, 0.3, 0.6), fid);
+    { const f0 = frame(cx, cz, dominantWallAngle(ring)), put = (m, g) => LMK.put(m, g, fid); put(matCoolGrey, box(f0, 0, 0, H, 15, 4.2, 10)); put(KIT.deck, box(f0, 0, 0, H + 4.2, 15.6, 0.25, 10.6)); for (const u of [-5, 0, 5]) put(matDarkCharc, box(f0, u, 5.05, H + 0.8, 2.6, 2.6, 0.1)); put(matAluSilver, cyl(cx, cz, H + 4.4, 9, 0.12, 0.05, 6)); roofGear(ctx, KIT, put, ring, H + 0.1, f0.a, { step: 12, shade: gearShade, steel: gearSteel, skip: (u, v) => Math.abs(u) < 12 && Math.abs(v) < 9 }); }
     const es = longestEdges(ring, 16);
     if (es[0]) {
       const dtSign = makeLabelSign('dinasTeknisSign', 'DINAS CIPTA KARYA DKI', 'TATA RUANG & PERTANAHAN · JATIBARU', '#123e7a', '#ffffff', '#e6b832');
       for (const eg of es.slice(0, 2)) placeSignOnEdge(eg, cx, cz, H - 0.9, Math.min(24, eg.l * 0.48), 3.2, dtSign, 1.35);
     }
   });
-  addDet('w492512013', ({ r, fid, ring, scaleR }) => {
+  addDet('w492512013', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
     LMK.put(matAndesite, ext([scaleR(ring, 1.006)], 0, 1.6), fid);
     LMK.put(matCoolGrey, ext([scaleR(ring, 0.992)], 1.6, H - 0.8), fid);
     for (let y = 4.6; y < H - 1.2; y += 3.4) LMK.put(matDarkCharc, ext([scaleR(ring, 0.998)], y, y + 1.35), fid);
-    LMK.put(matAluSilver, ext([scaleR(ring, 1.016)], H - 0.8, H + 0.8), fid);
+    /* Open top deck: kerbed slab, marked bays with cars, stair heads and plant */
+    const f0 = frame(cx, cz, dominantWallAngle(ring)), put = (m, g) => LMK.put(m, g, fid), safe = safeInset(ring, 4);
+    const inside = (x, z) => { let c = false; for (let i = 0, j = safe.length - 1; i < safe.length; j = i++) if ((safe[i][1] > z) !== (safe[j][1] > z) && x < (safe[j][0] - safe[i][0]) * (z - safe[i][1]) / (safe[j][1] - safe[i][1]) + safe[i][0]) c = !c; return c; };
+    put(KIT.deck, ext([ring], H - 0.8, H)); put(matCoolGrey, hollowParapet(ring, H - 0.8, H + 1.1, 0.15, 0.4));
+    put(matCoolGrey, box(f0, 0, 0, H, 13, 3.6, 8)); put(KIT.deck, box(f0, 0, 0, H + 3.6, 13.6, 0.25, 8.6)); for (const u of [-4, 0, 4]) { put(matDarkCharc, box(f0, u, 4.05, H + 0.6, 2, 2.2, 0.1)); put(gearSteel, cyl(...f0.P(u, 0), H + 3.85, 1.6, 0.9, 0.9, 12)); }
+    let k = 0; for (const v of [-19, -12, 12, 19]) for (let u = -24; u <= 24; u += 2.7, k++) { const [x, z] = f0.P(u, v); if (!safe || !inside(x, z) || !inside(...f0.P(u, v - 2.6)) || !inside(...f0.P(u, v + 2.6))) continue; put(KIT.white, box(f0, u - 1.35, v, H, 0.1, 0.05, 4.8)); if (k * 7 % 5 < 2) KIT.car(x, z, f0.ry + Math.PI / 2, H + 0.02, k); }
   });
   addDet('w492512057', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h, glassCore = safeInset(ring, 0.48) || scaleR(ring, 0.94);

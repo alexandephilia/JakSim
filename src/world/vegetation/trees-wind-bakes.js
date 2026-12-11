@@ -1,3 +1,4 @@
+import { carRoadsFrom, fitBarrierToKerb } from './barrier-kerb-plan.js';
 import { DPR_GATES, DPR_SW_GROUNDS, DPR_NORTH_ROAD_ID, DPR_WEST_ROAD_ID, dprFenceRuns, inDprPrecinct, isDprMainGateBarrier, inPoly, offsetPolyline } from '../landmarks/dpr-precinct-plan.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -3414,11 +3415,14 @@ _vpM('luBake', _vpt); _vpt = performance.now();
   const MF = monasFenceSet(ctx), MF_TUGU = new Set(MF.tugu.map(f => f.src));
   const monasGreen = new THREE.Color().setRGB(0.085, 0.205, 0.13, THREE.SRGBColorSpace);
   const isPetojoParkingWall = (b, pts) => b.k === 'wall' && pts.length >= 2 && pts.every(([x, z]) => x >= -845 && x <= -645 && z >= -1295 && z <= -1240);
-  for (const b of (DX.bar?.d || [])) { const pts = pts2(b.p); if (MF_TUGU.has(b) || isDprMainGateBarrier(pts) || isPetojoParkingWall(b, pts)) continue; const isMonas = MF.srcSet.has(b); let [r, g, bl, h0, kind] = KC[b.k]; const rawH = Number(b.h); let h = Math.min(4.8, Math.max(0.5, (Number.isFinite(rawH) && rawH > 0 && rawH <= 6.0) ? rawH : h0)); let u = 0; let col = new THREE.Color().setRGB(r, g, bl, THREE.SRGBColorSpace);
+  const carRoads = carRoadsFrom(ROADS), kerbFit = { ways: 0, moved: 0, dropped: 0 };
+  for (const b of (DX.bar?.d || [])) { const raw = pts2(b.p); if (MF_TUGU.has(b) || isDprMainGateBarrier(raw) || isPetojoParkingWall(b, raw)) continue; const isMonas = MF.srcSet.has(b); let [r, g, bl, h0, kind] = KC[b.k]; const rawH = Number(b.h); let h = Math.min(4.8, Math.max(0.5, (Number.isFinite(rawH) && rawH > 0 && rawH <= 6.0) ? rawH : h0)); let u = 0; let col = new THREE.Color().setRGB(r, g, bl, THREE.SRGBColorSpace);
     let y0 = 0; if (isMonas) { kind = 3; col = monasGreen; y0 = MONAS_FENCE.kerbH; h = MF_TUGU.has(b) ? MONAS_FENCE.innerPanelH : MONAS_FENCE.panelH; }
-    for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); if (l < 0.1) continue; const nx = (bz - az) / l, nz = -(bx - ax) / l;
+    const runs = isMonas ? [raw] : fitBarrierToKerb(raw, carRoads); if (runs[0] !== raw) { kerbFit.ways++; kerbFit.moved += runs.moved || 0; kerbFit.dropped += runs.dropped || 0; }
+    for (const pts of runs) for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); if (l < 0.1) continue; const nx = (bz - az) / l, nz = -(bx - ax) / l;
       const q = [[ax, y0, az, u, 0], [bx, y0, bz, u + l, 0], [bx, y0 + h, bz, u + l, h], [ax, y0 + h, az, u, h]];
       for (const k of [0, 1, 2, 0, 2, 3]) { P.push(q[k][0], q[k][1], q[k][2]); N.push(nx, 0, nz); Cc.push(col.r, col.g, col.b); UV.push(q[k][3], q[k][4], kind); } u += l; } }
+  if (typeof window !== 'undefined') window.__barrierKerb = { ...kerbFit, roads: carRoads.length };
   if (P.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); g.setAttribute('aBar', new THREE.Float32BufferAttribute(UV, 3));
     const m = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }), 'bar', sh => {
       sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec3 aBar; varying vec3 vBar;'); sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvBar = aBar;');

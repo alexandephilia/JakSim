@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { mk3DChannelMat, put3DText, put3DTextOnRing, put3DStackedText } from './text-3d.js';
 import { createGroundGrammar } from './ground-grammar.js';
@@ -263,6 +264,7 @@ export function initSparmanTomangZone(ctx) {
 
   const carPalette = [matCarWht, matCarSilv, matCarBlk, matCarNavy, matCarMaroon];
   const putVehicle = (wx, wz, yaw, variant = 'sedan', bodyMat = matCarSilv, yBase = 0.28) => {
+    if (variant !== 'van') return parkVehicle(ctx, wx, wz, -yaw, yBase);
     const fc = frame(wx, wz, yaw);
     const isVan = variant === 'van';
     const isSuv = variant === 'suv' || variant === 'mpv';
@@ -288,7 +290,7 @@ export function initSparmanTomangZone(ctx) {
       LMK.put(matAndesite, box(fc, du, dv, yBase, 0.54, 0.42, 0.22), -1);
     }
   };
-  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.30) => putVehicle(wx, wz, yaw, 'sedan', bodyMat, yBase);
+  const putParkedCar = (wx, wz, yaw, bodyMat, yBase = 0.30) => parkVehicle(ctx, wx, wz, -yaw, yBase);
 
   const putCarParkingRow = (fr, u0, vC, count, spacing = 2.75, carYawOff = Math.PI * 0.5, yBase = 0.30, opts = {}) => {
     const startU = u0 - ((count - 1) * spacing) * 0.5;

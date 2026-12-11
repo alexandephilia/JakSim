@@ -44,7 +44,7 @@ export const SPATIAL_REGIONS = Object.freeze([
     bundle: 'west',
     bbox: Object.freeze([-3900, -450, -1580, 2020]),
     cx: -2740, cz: 785, r: 1700,
-    tasks: Object.freeze(['tanahAbangSlipi']),
+    tasks: Object.freeze(['tanahAbangSlipi', 'jatibaru']),
   }),
   Object.freeze({
     id: 'west_cp_ta',

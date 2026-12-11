@@ -1,3 +1,4 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import { PLINTH_EMBED_Y, tubeBetween, strutBetween } from '../arch/tectonic-kernel.js';
 import { put3DText } from './text-3d.js';
@@ -1075,10 +1076,7 @@ export function buildKotaBniSuperblockEnvironment({ LMK, LK, M, L3D, ctx, REC, R
 
             // Deterministic ~72% occupancy with articulated 3-part multi-color vehicles
             if ((stallIdx * 17 + Math.round(sx)) % 10 < 7) {
-              const cMat = carMats[(stallIdx * 7 + Math.round(Math.abs(sz))) % carMats.length];
-              LMK.put(cMat,        box(fBay, 0.0,   0, 0.24, 4.35, 0.74, 1.78), fidEnv);
-              LMK.put(M.darkGlass, box(fBay, -0.18, 0, 0.94, 2.38, 0.52, 1.56), fidEnv);
-              LMK.put(cMat,        box(fBay, -0.18, 0, 1.44, 2.08, 0.10, 1.48), fidEnv);
+              parkVehicle(ctx, fBay.cx, fBay.cz, fBay.ry, 0.12);
             }
             // Occasional parking lot decorative pole lamp between stall rows
             if (stallIdx % 14 === 5) {

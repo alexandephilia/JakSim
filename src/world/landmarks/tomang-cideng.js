@@ -1,4 +1,8 @@
+import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
+import { initSuryopranotoCorridor } from './suryopranoto-corridor.js';
+import { FOOT_RAIL, planKaliRail, groupRuns } from './kali-bridge-rail-plan.js';
+import { initHarmoniBlock } from './harmoni-block.js';
 
 export function initTomangCideng(ctx) {
   const { frame, polyLimasan, hip, hollowParapet } = ctx.LK;
@@ -36,29 +40,59 @@ export function initTomangCideng(ctx) {
           }
         }
       }
-      /* JEMBATAN KALI DKI (Kali Cideng depan RSUD Tarakan & Wisma Abadi, Kali Krukut, Kali Ciliwung):
-         Pagar beton khas Pemprov DKI Jakarta HANYA di tepi luar jembatan menghadap air (otomatis skip jika sisi tersebut menempel jalan/busway sejajar di sampingnya!) */
-      const nearOtherBridgeRoad = (mx, mz, selfRid) => {
+      /* JEMBATAN KALI DKI (Kali Cideng, Kali Krukut, Kali Ciliwung): DKI concrete parapet on road bridges, steel handrail on footbridges,
+         dropped only on the stretches where another deck or street sits right outside the edge. */
+      /* A point on another road's carriageway (or another bridge deck) means that side is shared, so no guard there. */
+      const onOtherRoad = (mx, mz, selfRid) => {
         const cell = _ROAD_GRID.get(Math.floor(mx / _ROAD_CS) + ',' + Math.floor(mz / _ROAD_CS));
         if (!cell) return false;
         for (let i = 0; i < cell.length; i++) {
           const s = cell[i];
-          if (s[8] || s[7] === selfRid) continue;
-          const lim = s[6] + 3.8;
+          if (s[7] === selfRid) continue;
+          const lim = s[5] + 0.3;
           const u = Math.max(0, Math.min(1, ((mx - s[0]) * s[2] + (mz - s[1]) * s[3]) / s[4]));
           const ex = s[0] + s[2] * u - mx, ez = s[1] + s[3] * u - mz;
           if (ex * ex + ez * ez < lim * lim) return true;
         }
         return false;
       };
+      const matRailGrn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.42, metalness: 0.45 }), 'matKaliRailGrn', { scale: 0.48, wetK: 0.22, floodK: 0.6 });
+      const RAIL_STATS = { roadSegs: 0, footSegs: 0, footRuns: 0, cut: 0 };
       for (const kp of KALI_PARAPETS) {
-        const pts = kp.pts;
-        const mPt = pts[Math.floor(pts.length / 2)];
-        if (kp.rid && nearOtherBridgeRoad(mPt[0], mPt[1], kp.rid)) continue;
-        for (let i = 0; i < pts.length - 1; i++) {
-          const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+        const segs = planKaliRail(kp, onOtherRoad);
+        RAIL_STATS.cut += Math.max(0, kp.pts.length - 1 - segs.length);
+        if (kp.foot) {
+          RAIL_STATS.footSegs += segs.length;
+          for (const run of groupRuns(segs)) {
+            RAIL_STATS.footRuns++;
+            for (const { a, b, ya, yb, len } of run) {
+              const gBeam = slopedPrism(a, b, ya - FOOT_RAIL.beamDrop, ya + 0.06, yb - FOOT_RAIL.beamDrop, yb + 0.06, 0.16);
+              if (gBeam) LMK.put(matWhiteClean, gBeam, kp.id);
+              const gTop = slopedPrism(a, b, ya + FOOT_RAIL.h - 0.06, ya + FOOT_RAIL.h, yb + FOOT_RAIL.h - 0.06, yb + FOOT_RAIL.h, 0.07);
+              if (gTop) LMK.put(matRailGrn, gTop, kp.id);
+              for (const ry of FOOT_RAIL.rails) {
+                const g = slopedPrism(a, b, ya + ry, ya + ry + 0.04, yb + ry, yb + ry + 0.04, 0.04);
+                if (g) LMK.put(matRailGrn, g, kp.id);
+              }
+              const fr = frame(a[0], a[1], Math.atan2(b[1] - a[1], b[0] - a[0]));
+              const nP = Math.max(1, Math.round(len / FOOT_RAIL.postStep));
+              for (let k = 0; k < nP; k++) {
+                const t = k / nP;
+                LMK.put(matRailGrn, box(fr, t * len, 0, ya + (yb - ya) * t, 0.06, FOOT_RAIL.h, 0.06), kp.id);
+              }
+            }
+            const s0 = run[0], s1 = run[run.length - 1];
+            for (const [p, y, q] of [[s0.a, s0.ya, s0.b], [s1.b, s1.yb, s1.a]]) {
+              const fr = frame(p[0], p[1], Math.atan2(q[1] - p[1], q[0] - p[0]));
+              LMK.put(matWhiteClean, box(fr, 0, 0, Math.max(0.1, y - 0.3), 0.32, FOOT_RAIL.pierH + 0.3, 0.32), kp.id);
+            }
+          }
+          continue;
+        }
+        RAIL_STATS.roadSegs += segs.length;
+        for (const { a, b, ya, yb, len } of segs) {
           if (len < 1.2) continue;
-          const ya = kp.yfn(kp.c[i]), yb = kp.yfn(kp.c[i + 1]);
+          const dx = b[0] - a[0], dz = b[1] - a[1];
           const gBot = slopedPrism(a, b, Math.max(0.1, ya - 0.35), ya + 0.20, Math.max(0.1, yb - 0.35), yb + 0.20, 0.32);
           const gTop = slopedPrism(a, b, ya + 0.88, ya + 1.04, yb + 0.88, yb + 1.04, 0.26);
           if (gBot) LMK.put(matAndesite, gBot, kp.id);
@@ -78,6 +112,7 @@ export function initTomangCideng(ctx) {
           }
         }
       }
+      if (typeof window !== 'undefined') window.__kaliRails = RAIL_STATS;
       /* JEMBATAN CEMBUNG JL. TOMANG RAYA (sesuai foto Street View):
          Parapet rendah miring mulus putih + strip merah-putih/abu HANYA di bentang terangkat (tanpa dinding penutup di ramp Taman Rawa Kepa!) + billboard ikonik di puncak */
       for (const tp of TOMANG_PARAPETS) {
@@ -1175,28 +1210,6 @@ export function initTomangCideng(ctx) {
         for (let y = 4; y < H; y += 3.8) LMK.put(stoneLM, ext([scaleR(ring, 1.026)], y, y + 0.55), fid);
         LMK.put(w1Champ, ext([scaleR(ring, 1.038)], H - 0.4, H + 1.1), fid);
       });
-      /* Halte BRT TransJakarta (Petojo, RS Tarakan, Tomang Raya, Roxy) — 1:1 foto Wikimedia (petojo_halte.jpg & tomang_halte.jpg!):
-         Plinth beton + lis bawah BIRU CERAH TransJakarta + kolom baja biru tiap 3,8 m + kaca reflektif + louver aluminium atas + papan nama biru-merah + kanopi pintu bus! */
-      for (const hid of ['w1239781909', 'w1239781894', 'w1239767491', 'w1239781904']) addDet(hid, ({ r, fid, ring, scaleR }) => {
-        const H = r.h || 5.5;
-        LMK.put(matAndesite, ext([scaleR(ring, 1.02)], 0, 1.05), fid);
-        LMK.put(matTJBlu, ext([scaleR(ring, 1.04)], 1.05, 1.38), fid); // pita biru cerah bawah halte TJ
-        LMK.put(w1SkyGlass, ext([scaleR(ring, 0.97)], 1.38, H - 1.15), fid);
-        LMK.put(w1Champ, ext([scaleR(ring, 1.03)], H - 1.15, H - 0.35), fid); // kisi louver aluminium atas
-        LMK.put(matWhiteClean, ext([scaleR(ring, 1.12)], H - 0.35, H + 0.32), fid); // atap lebar overhang
-        LMK.put(matAndesite, ext([scaleR(ring, 1.13)], H + 0.32, H + 0.52), fid);
-        for (const e of edges(ring, 5)) {
-          const nP = Math.max(2, Math.floor(e.l / 3.8));
-          for (let k = 0; k <= nP; k++) LMK.put(matTJBlu, box(e.fr, (k / nP) * e.l, -0.18, 1.05, 0.24, H - 1.35, 0.24), fid);
-          if (e.l > 9) {
-            /* Papan nama korporat TransJakarta biru tua + aksen nomor koridor merah + lampu malam */
-            LMK.put(spbuBlu, box(e.fr, e.l * 0.35, -0.28, H - 2.1, Math.min(e.l * 0.32, 6.2), 0.78, 0.16), fid);
-            LMK.put(spbuRed, box(e.fr, e.l * 0.35 - 1.6, -0.38, H - 1.95, 0.55, 0.48, 0.10), fid);
-            LMK.put(w1Champ, box(e.fr, e.l * 0.68, -0.72, H - 1.25, 3.6, 0.18, 1.35), fid); // kanopi pintu dermaga bus
-          }
-          LMK.put(lbGlow, box(e.fr, e.l * 0.5, -0.26, H - 0.36, e.l * 0.88, 0.20, 0.20), fid);
-        }
-      });
       /* Pembatas jalur busway ditangani 1 pintu secara junction-aware di loop street props (otomatis putus di perempatan, pertigaan, lampu merah, zebra cross, & halte!) */
       /* SIMPANG HARMONI: Pos Polisi Harmoni (daratan sudut solid!), Pos Polisi Tomang, Halte TransJakarta Harmoni Temporer (2024–2026), Menara BTN (+ Antena!), Istana Harmoni, Plaza Harmoni, Postspaarbank! */
       { /* 1) Pos Polisi Lalu Lintas 3D (Simpang Harmoni & Simpang Tomang): dinding kaca + atap limasan biru Polantas + rotator biru-merah + water barrier oranye! */
@@ -1550,20 +1563,19 @@ export function initTomangCideng(ctx) {
 
         /* 3B) MARKA KOTAK KUNING SIMPANG HARMONI (Yellow Box Junction besar & tepat di tengah aspal Simpang Harmoni, bebas tiang APILL!) */
         {
-          const ybjX = -734.5, ybjZ = -1774.5, ybjYaw = -0.16;
-          const ybjW = 36.5, ybjD = 32.0, ybjY = 0.614, ybjH = 0.014, bW = 0.78, dW = 0.64;
-          const fYbj = frame(ybjX, ybjZ, ybjYaw);
-          const keepYbj = { keepMacro: true };
-          // 4 sisi bingkai kotak kuning luar
-          LMK.put(matYelDKI, box(fYbj, 0, -ybjD * 0.5, ybjY, ybjW + bW, ybjH, bW), -1, keepYbj);
-          LMK.put(matYelDKI, box(fYbj, 0,  ybjD * 0.5, ybjY, ybjW + bW, ybjH, bW), -1, keepYbj);
-          LMK.put(matYelDKI, box(fYbj, -ybjW * 0.5, 0, ybjY, bW, ybjH, ybjD + bW), -1, keepYbj);
-          LMK.put(matYelDKI, box(fYbj,  ybjW * 0.5, 0, ybjY, bW, ybjH, ybjD + bW), -1, keepYbj);
-          // 2 garis diagonal silang X menyambung sudut ke sudut
-          const diagLen = Math.hypot(ybjW, ybjD);
-          const diagAng = Math.atan2(ybjD, ybjW);
-          LMK.put(matYelDKI, box(frame(ybjX, ybjZ, ybjYaw + diagAng), 0, 0, ybjY, diagLen, ybjH, dW), -1, keepYbj);
-          LMK.put(matYelDKI, box(frame(ybjX, ybjZ, ybjYaw - diagAng), 0, 0, ybjY, diagLen, ybjH, dW), -1, keepYbj);
+          /* Paint, not a slab: one flat sheet a hair above the carriageways, casting no shadow, its corners clear of the Tugu Harmoni garden */
+          const C = [[-722.5, -1793], [-729.5, -1752.5], [-759, -1755], [-758, -1796]], Y = 0.606, pos = [];
+          const quad = (a, b, c, d) => { for (const q of [a, c, b, a, d, c]) pos.push(q[0], Y, q[1]); };
+          const mid = [0, 1].map(k => C.reduce((t, q) => t + q[k], 0) / 4), inset = C.map(q => { const l = Math.hypot(q[0] - mid[0], q[1] - mid[1]), k = 1 - 0.95 / l; return [mid[0] + (q[0] - mid[0]) * k, mid[1] + (q[1] - mid[1]) * k]; });
+          const strip = (p, q, w) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]), nx = -(q[1] - p[1]) / l * w / 2, nz = (q[0] - p[0]) / l * w / 2; quad([p[0] - nx, p[1] - nz], [q[0] - nx, q[1] - nz], [q[0] + nx, q[1] + nz], [p[0] + nx, p[1] + nz]); };
+          for (let i = 0; i < 4; i++) quad(C[i], C[(i + 1) % 4], inset[(i + 1) % 4], inset[i]);
+          strip(inset[0], inset[2], 0.5); strip(inset[1], inset[3], 0.5);
+          const g = new THREE.BufferGeometry(), n = pos.length / 3;
+          g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          g.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [0, 1, 0]).flat(), 3));
+          g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [0.62, 0.36, 0.02]).flat(), 3));
+          const ybj = new THREE.Mesh(g, ctx.patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.02, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8 }), 'roadSkirt'));
+          ybj.castShadow = false; ybj.receiveShadow = true; ybj.matrixAutoUpdate = false; ctx.scene.add(ybj);
         }
 
         /* 4) GANTRY TRUSS BAJA GALVANIS RPPJ DI ATAS JL. HAYAM WURUK + SLIP LANE JUANDA (w1369734225 + w469980060; ortogonal ang=-0.213, W-leg di median Pos Polisi clr=+1.15 m, E-leg di trotoar selatan w497574305 road clr=+2.11 m & bldg clr=+2.81 m!) */
@@ -1812,10 +1824,7 @@ export function initTomangCideng(ctx) {
         /* 3 Ambulans Putih-Merah-Biru RSUD Tarakan terparkir rapi di jalur IGD (dv = -29.5, dalam halaman RS, aman dari jalan!) */
         for (let aI = 0; aI < 3; aI++) {
           const au = 15.5 + aI * 4.8;
-          LMK.put(matWhiteClean, box(fRS, au, -29.5, 0.38, 2.05, 2.05, 4.9), fid);
-          LMK.put(spbuRed,       box(fRS, au, -29.5, 1.22, 2.12, 0.34, 4.96), fid);
-          LMK.put(matTJBlu,      box(fRS, au, -31.1, 2.42, 1.15, 0.24, 0.36), fid);
-          LMK.put(matDarkMil,    box(fRS, au, -31.85, 1.55, 1.85, 0.72, 0.12), fid);
+          parkVehicle(ctx, ...fRS.P(au, -29.5), fRS.ry + Math.PI / 2, 0.38, 'ambulance');
         }
         /* Pos Satpam & Pylon Totem RSUD Tarakan di pinggir gerbang masuk */
         LMK.put(matWhiteClean, box(fRS, -27.5, -27.5, 0.1, 3.6, 3.2, 2.8), fid);
@@ -1923,4 +1932,7 @@ export function initTomangCideng(ctx) {
       });
 
       _ROAD_GRID.clear();
+  /* Suryopranoto busway fences ride this task so the west Harmoni/Petojo region streams them. */
+  initSuryopranotoCorridor(ctx);
+  initHarmoniBlock(ctx);
 }

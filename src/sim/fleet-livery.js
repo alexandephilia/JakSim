@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CAR_SPECS } from './car-bodies.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -99,7 +100,7 @@ const U_SIDE  = [0.003, 0.622];
 const U_FRONT = [0.628, 0.809];
 const U_REAR  = [0.816, 0.996];
 
-function buildDecalGeos() {
+export function buildDecalGeos() {
   const G = {};
 
   /* 1. truckTank — Pertamina Patra Niaga curved elliptical tank banners + cab nose fascia + rear tank plate */
@@ -170,43 +171,31 @@ function buildDecalGeos() {
     G.boxvan = mergeGeometries(p);
   }
 
-  /* 7. patwal — POLRI Korlantas Patrol SUV (side doors between wheel arches + flat hood POLISI badge + rear hatch) */
+  /* 7..9. Sedan patrol car, HiAce ambulance, taxi and ride-hailing cars: placed on the lofted bodies of car-bodies.js */
+  const doors = (p, spec, w, h, x, y, u = U_SIDE, out = 0.008) => { for (const sd of [1, -1]) p.push(makeQuad(w, h, u[0], u[1], 0.04, 0.96, 0, sd > 0 ? 0 : Math.PI, 0, x, y, sd * (spec.side + out))); };
+  const rearGlass = (p, spec, w, h, u) => {
+    const i = spec.st.findIndex(q => q[5] === 'rg'), [x0, , y0] = spec.st[i], [x1, , y1] = spec.st[i + 1], a = Math.atan2(x1 - x0, y1 - y0);
+    p.push(makeQuad(w, h, u[0], u[1], 0.04, 0.96, 0, -Math.PI * 0.5, -a, (x0 + x1) / 2 - Math.cos(a) * 0.02, (y0 + y1) / 2 + 0.035 + Math.sin(a) * 0.02, 0));
+  };
+  const hood = (p, w, h, x, y, u) => { const g = makeQuad(w, h, u[0], u[1], 0.04, 0.96, 0, 0, 0, 0, 0, 0); g.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0.14, 0), new THREE.Vector3(0.14, 1, 0))).translate(x, y, 0); p.push(g); };
   {
-    const p = [];
-    for (const sd of [1, -1]) {
-      p.push(makeQuad(1.96, 0.42, U_SIDE[0], U_SIDE[1], 0.04, 0.96, 0, sd > 0 ? 0 : Math.PI, 0, 0.0, 0.80, sd * 0.985));
-    }
-    /* Flat hood POLISI badge aligned to hood slope, readable right-side-up from front */
-    p.push(makeQuad(1.06, 0.46, U_FRONT[0], U_FRONT[1], 0.04, 0.96, -Math.PI * 0.5, Math.PI * 0.5, -0.08, 1.58, 1.16, 0));
-    p.push(makeQuad(1.26, 0.36, U_REAR[0], U_REAR[1], 0.04, 0.96, 0, -Math.PI * 0.5, 0, -2.33, 0.86, 0));
+    const p = [], s = CAR_SPECS.patwal;
+    doors(p, s, 2.06, 0.44, 0.0, 0.68); hood(p, 0.96, 0.34, 1.42, 1.0, U_FRONT);
+    p.push(makeQuad(1.0, 0.24, U_REAR[0], U_REAR[1], 0.04, 0.96, 0, -Math.PI * 0.5, 0, -2.4, 0.9, 0));
     G.patwal = mergeGeometries(p);
   }
-
-  /* 8. ambulance — Ambulans DKI / PMI 119 (side panels below windows + mirrored front ECNALUBMA nose/brow + rear doors!) */
   {
-    const p = [];
-    for (const sd of [1, -1]) {
-      p.push(makeQuad(2.68, 0.52, U_SIDE[0], U_SIDE[1], 0.04, 0.96, 0, sd > 0 ? 0 : Math.PI, 0, -0.18, 0.94, sd * 1.032));
-    }
-    /* Mirrored AMBULANCE across front nose + upper raked windshield brow! */
-    p.push(makeQuad(1.44, 0.30, U_FRONT[0], U_FRONT[1], 0.04, 0.96, 0, Math.PI * 0.5, 0.08, 2.55, 1.04, 0));
-    p.push(makeQuad(1.32, 0.20, U_FRONT[0], U_FRONT[1], 0.04, 0.96, 0, Math.PI * 0.5, 0.52, 2.04, 2.07, 0));
-    p.push(makeQuad(1.56, 0.64, U_REAR[0], U_REAR[1], 0.04, 0.96, 0, -Math.PI * 0.5, 0, -2.59, 1.14, 0));
+    const p = [], s = CAR_SPECS.ambulance;
+    doors(p, s, 2.5, 0.56, -0.2, 0.94, U_SIDE, 0.016); hood(p, 1.3, 0.34, 2.26, 1.17, U_FRONT);
+    p.push(makeQuad(1.3, 0.42, U_REAR[0], U_REAR[1], 0.04, 0.96, 0, -Math.PI * 0.5, 0, -2.59, 1.08, 0));
     G.ambulance = mergeGeometries(p);
   }
-
-  /* 9. taxi — Blue Bird Group Taxi (side door emblem cards proud of swell + angled roof crown + rear trunk) */
   {
-    const p = [];
-    for (const sd of [1, -1]) {
-      p.push(makeQuad(1.66, 0.30, U_SIDE[0], U_SIDE[1], 0.04, 0.96, 0, sd > 0 ? 0 : Math.PI, 0, -0.02, 0.74, sd * 0.945));
-    }
-    /* Illuminated roof crown front & back Bluebird faces hugging tapered prism */
-    p.push(makeQuad(0.52, 0.16, U_FRONT[0], U_FRONT[1], 0.04, 0.96, 0, Math.PI * 0.5, 0.32, -0.035, 1.69, 0));
-    p.push(makeQuad(0.52, 0.16, U_FRONT[0], U_FRONT[1], 0.04, 0.96, 0, -Math.PI * 0.5, -0.32, -0.325, 1.69, 0));
-    p.push(makeQuad(1.06, 0.24, U_REAR[0], U_REAR[1], 0.04, 0.96, 0, -Math.PI * 0.5, 0, -2.36, 0.68, 0));
+    const p = []; doors(p, CAR_SPECS.taxi, 1.7, 0.3, 0.0, 0.74);
+    for (const [x, ry] of [[-0.052, Math.PI / 2], [-0.308, -Math.PI / 2]]) p.push(makeQuad(0.5, 0.15, U_FRONT[0], U_FRONT[1], 0.04, 0.96, 0, ry, 0, x, 1.81, 0));
     G.taxi = mergeGeometries(p);
   }
+  for (const k of ['car', 'hatch']) { const p = [], s = CAR_SPECS[k]; doors(p, s, 0.84, 0.3, 0.42, 0.74, U_FRONT); rearGlass(p, s, 0.66, 0.24, U_REAR); G[k] = mergeGeometries(p); }
 
   /* 10. busDouble — Jakarta Explorer TransJakarta Wisata Double-Decker BW2/BW4 */
   {
@@ -348,6 +337,7 @@ export function createFleetLiverySystem(ctx, capacities, slabClip) {
       /* Only apply Bluebird wrap to Bluebird blue taxis (#1982d8); keep Green SM / Silverbird clean! */
       return colHex === '#1982d8' ? 12 : -1;
     }
+    if (sub === 'car' || sub === 'hatch') { const r = rng(); return r < 0.12 ? 18 : r < 0.21 ? 19 : -1; } // GoCar / GrabCar door and rear-glass stickers
     if (sub === 'motoOjol') {
       /* Match real delivery brand to jacket color (orange -> ShopeeFood, green -> Gojek / Grab)! */
       if (colHex === '#ee4d2d' || colHex === '#f4b400') return 20;
