@@ -17,6 +17,10 @@ test('Sabang planting and alley props stay off carriageways and out of walls', (
   const plan = SB.planSabang(roads, blds, lots); assert.ok(plan.streets.trees.length > 200 && plan.alley.length > 200);
   for (const l of [plan.streets.trees, plan.alley]) for (const [x, z] of l) assert.ok(plan.K.road(x, z) > 0.2 && plan.K.bld(x, z) > 0.5, `${x},${z}`);
 });
+test('Thamrin median planting keeps off both carriageways and the busway', () => {
+  const { median, K } = SB.planSabang(roads, blds, lots); assert.ok(median.length > 80);
+  for (const [x, z] of median) assert.ok(x >= -508 && x <= -480 && K.road(x, z) > 1.1, `${x},${z}`);
+});
 test('no machine-detected kiosk stands on an arterial carriageway or verge', () => {
   const REC = { r: [], b: [], a: [], l: [], w: [] }; for (const r of raw) REC[r.k]?.push(r);
   const kept = new Set(filterOvertureGapfill(rd('../public/data/overture-gapfill.json.gz').buildings, REC, q).kept.map(b => b.id));

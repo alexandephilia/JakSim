@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoOnEdge, mountLogoOnFrame, mountLogoFlushOnRing, pickEdgeFacing } from './official-logos.js';
+import { midriseKit } from './midrise-kit.js';
 import { put3DTextOnRing, mk3DChannelMat } from './text-3d.js';
 
 /**
@@ -537,7 +538,9 @@ export function initKebonSirihHotels(ctx) {
      6) MENTENG, WAHID HASYIM & SLIPI BOUTIQUE / BUSINESS HOTEL NETWORK
      ============================================================================ */
   /* 6A) Morrissey Hotel Menteng (w155112976, 28 m — Industrial Red-Brick Loft & Black Steel!) */
-  addDet('w155112976', ({ r, fid, ring, cx, cz, scaleR }) => {
+  const roofPlant = midriseKit(ctx, null).plant;
+  addDet('w155112976', b => {
+    const { fid, ring, cx, cz, scaleR } = b; roofPlant(b, 28.65);
     const H = 28;
     LMK.put(matDarkSte,  ext([scaleR(ring, 1.006)], 0, 4.2), fid);
     LMK.put(matHotWarmG, ext([scaleR(ring, 0.980)], 4.2, H - 1.2), fid);
@@ -594,7 +597,8 @@ export function initKebonSirihHotels(ctx) {
     ['w485254696', 39, matPureWhite, w1Green,    'PARAGON',  '#173c32', '#d4b464'],
     ['w500574525', 42, matPureWhite, matLimeAcc, 'Amaris',   '#2c8c3c', '#f28a1c'],
   ]) {
-    addDet(id, ({ r, fid, ring, cx, cz, scaleR }) => {
+    addDet(id, b => {
+      const { fid, ring, cx, cz, scaleR } = b; roofPlant(b, H + 0.55);
       LMK.put(matAndesite, ext([scaleR(ring, 1.005)], 0, 3.8), fid);
       LMK.put(matHotWarmG, ext([scaleR(ring, 0.980)], 3.8, H - 2.4), fid);
       for (let y = 3.8; y < H - 2.4; y += 3.35) LMK.put(bodyMat, ext([scaleR(ring, 1.002)], y, y + 1.65), fid);

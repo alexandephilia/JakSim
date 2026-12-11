@@ -208,6 +208,9 @@ for (const r of REC.r) {
   /* Simpang Semanggi Koridor 1 Busway (w449670342 NB & w1214084111 SB): OSM tagged bogus w=7.4m/ln=2 on 1-way bus lanes,
      burying ~3.3 m of flanking Jl. Jenderal Sudirman arterial asphalt under terracotta red paint! Lock to authentic 1-lane 3.6 m! */
   if (r.id === 'w449670342' || r.id === 'w1214084111') { r.w = 3.6; r.ln = 1; }
+  /* Jl. M.H. Thamrin southbound below Sarinah: 2.5 m lanes in the tag, 3.3 m on the ground */
+  if (r.id === 'w453439711' || r.id === 'w453439713') { r.w = 9.9; r.ln = 3; }
+  if (r.id === 'w453439710') { r.w = 13; r.ln = 4; }
   if (SEMANGGI_SUDIRMAN_HARMONIZE.has(r.id)) { r.w = 10.8; r.ln = 3; }
   if (SEMANGGI_1961_MAIN_IDS.has(r.id)) {
     r.y = 6.95; r.bk = 'semanggi1961';

@@ -2378,7 +2378,10 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       const L = o.u1 - o.u0, W = o.v1 - o.v0, rect = A / Math.max(1, L * W), sw = Math.min(L, W);
       skyObb = o;
       const kp = typ === 'kampung', villa = !kp && (r.zone === 'villa' || aR === 'neoklasik' || aR === 'kontemp');
+      /* Kampung Bali, Kebon Kacang, Kebon Sirih and Menteng: old clay tile leads on satellite, dark concrete tile is the exception */
+      const clayQuarter = o.cx > -1050 && o.cx < 900 && o.cz > -60 && o.cz < 1300;
       const rStyle = Number.isFinite(r.kmRoofStyle) ? r.kmRoofStyle
+        : clayQuarter && !r.slum ? (hs < (kp ? 0.46 : 0.68) ? 6.00 : hs < 0.8 ? 6.26 : kp ? 6.3 : hs < 0.92 ? 6.10 : 6.80)
         : kp ? (r.slum ? 6.4 : 6.3)
         : isKmTdTrad ? (hs < 0.56 ? 6.00 : hs < 0.84 ? 6.26 : 6.10)
         : aR === 'tropis_mod' ? (hs < 0.58 ? 6.10 : hs < 0.85 ? 6.26 : 6.00)

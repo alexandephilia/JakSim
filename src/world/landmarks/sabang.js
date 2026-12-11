@@ -19,8 +19,6 @@ export function initSabang(ctx) {
     if (d.roof === 'park') for (let u = b.o.u0 + 4; u < b.o.u1 - 3; u += 2.9) for (const v of [b.o.v0 + 5, b.o.v1 - 5]) { const [x, z] = b.o.P(u, v); if (Math.round(u) % 4) car(x, z, Math.atan2(b.o.v[1], b.o.v[0]), d.H + 0.08, 0); }
   });
   SB.RUSUN.forEach((id, i) => addDet(id, b => KIT.rusun(b, { H: 13.2, fl: 4, i })));
-  /* Four hotels of the older module end in a blank slab: give them a roof */
-  for (const [id, y] of [['w155112976', 28.65], ['w495324437', 32.55], ['w495324458', 35.55], ['w485254696', 39.55]]) addDet(id, b => KIT.plant(b, y));
   const rows = new Map();
   for (const [id, d] of Object.entries(SB.SHOPS)) addDet(id, b => { const k = d.face + ''; if (!rows.has(k)) rows.set(k, shopRow(ctx, C, d.face)); rows.get(k).shops(b, d.units); });
   for (const [brand, gs] of KIT.logos) { const m = new THREE.Mesh(mergeGeometries(gs), mkOfficialLogoMat(ctx, brand, { mode: 'fascia', bg: '#ffffff', wPx: 384, hPx: 160 })); m.matrixAutoUpdate = false; m.updateMatrix(); m.userData.staticFreeze = true; m.receiveShadow = true; scene.add(m); }
@@ -28,6 +26,11 @@ export function initSabang(ctx) {
   for (const [x, z, a] of P.streets.hedges) { const f = frame(x, z, a); site(stoneLM, box(f, 0, 0, -0.15, 4.8, 0.42, 1.2)); site(hedge, box(f, 0, 0, 0.25, 4.5, 0.6, 0.95)); }
   for (const [x, z, a, i] of P.streets.beds) bed(frame(x, z, a), 0, 0, 0.2, 4.2, 1.1, i);
   for (const [x, z, a, i] of P.streets.parterres) { const f = frame(x, z, a); bed(f, 0, 0, 0.15, 3.4, 1.4, i); if (i % 4 === 1) KIT.props.putBenchAndBins(...f.P(0, -2), a, 0.1); }
+  P.median.forEach(([x, z, d], i) => {
+    const f = frame(x, z, Math.PI / 2), w = Math.min(2.2, d * 1.5); bed(f, 0, 0, 0.15, 4.4, w, i);
+    if (d > 2.6) for (const v of [1.1 - d, d - 1.1]) site(hedge, box(f, 0, v, 0.05, 4.6, 0.65, 0.55));
+    if (z < 330 && z > 60 && d > 2.2 && i % 2 === 0) (ctx.state.EXTRA_TREES ||= []).push([x, z + 2.7, i % 4 ? 'palem' : 'tabebuya', 0.85, 0.9, 2]);
+  });
   for (const [x, z, a, i] of P.alley) {
     const f = frame(x, z, a);
     switch (i % 5) {

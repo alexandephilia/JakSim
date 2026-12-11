@@ -161,14 +161,20 @@ export const SABANG_CURATION = Object.fromEntries([
   ...RUSUN.map(id => [id, row('Rusun Kebon Kacang', 13.2, 'apartments', 'Rumah susun Perumnas, diresmikan 1981.')]),
   ...Object.entries(SHOPS).map(([id, d]) => [id, row(d.n, d.H, 'commercial', NOTE)]),
 ]);
-export const ZONES = [{ x: [-335, 380], z: [-55, 680] }, { x: [-1000, -560], z: [-40, 680] }];
+export const ZONES = [{ x: [-335, 380], z: [-55, 680] }, { x: [-1000, -560], z: [-40, 680] }, { x: [-20, 380], z: [-115, -55] }];
+/* Thamrin median, with the crossings, halte and clock tower left clear */
+const MEDIAN = [[-205, -80], [-5, 345], [395, 430], [530, 640]];
 const r2 = v => +v.toFixed(2);
 /* Street rows, block greenery and alley life; everything is checked against carriageways and walls */
 export function planSabang(roads, blds, lots) {
-  const streets = planMallStreets(roads, blds, lots, ZONES), alley = [], K = clearance(roads, blds, { x: [-1000, 380], z: [-55, 680] });
+  const streets = planMallStreets(roads, blds, lots, ZONES), alley = [], K = clearance(roads, blds, { x: [-1000, 380], z: [-260, 680] }), median = [];
+  for (const [z0, z1] of MEDIAN) for (let z = z0; z < z1; z += 5.4) {
+    let x = 0, d = 0; for (let t = -508; t <= -480; t += 0.5) { const q = Math.min(K.road(t, z), K.road(t, z - 2.4), K.road(t, z + 2.4)); if (q > d) { d = q; x = t; } }
+    if (d > 1.1) median.push([x, r2(z), d]);
+  }
   for (const r of roads) {
     if (!/^(living_street|residential|service)$/.test(r.c || '')) continue;
     for (let s = 1; s < r.l.length; s++) { const a = r.l[s - 1], b = r.l[s], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue; const tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L; for (let d = 4; d < L - 2; d += 11) for (const side of [-1, 1]) { const o = r.w / 2 + 0.5, x = r2(a[0] + tx * d - tz * side * o), z = r2(a[1] + tz * d + tx * side * o); if (!ZONES.some(Z => x > Z.x[0] && x < Z.x[1] && z > Z.z[0] && z < Z.z[1]) || lots.some(W => inPoly(W, x, z))) continue; if (K.road(x, z) > 0.25 && K.bld(x, z) > 0.55) alley.push([x, z, r2(Math.atan2(tz, tx)), alley.length]); } }
   }
-  return { K, streets, alley };
+  return { K, streets, alley, median };
 }

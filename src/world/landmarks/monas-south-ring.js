@@ -1,4 +1,5 @@
 import { civicKit } from './civic-kit.js';
+import { midriseKit } from './midrise-kit.js';
 import * as THREE from 'three';
 import * as BC from './bumn-court-plan.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1872,6 +1873,7 @@ export function initMonasSouthAndRing(ctx) {
   });
 
   /* Cohesive colonial/institutional terracotta-roofed infill wings across Lemhannas, Perpusnas, Balai Kota, Setwapres & Kebon Sirih */
+  const roofPlant = midriseKit(ctx, null).plant;
   for (const [id, H, pitched] of [
     ['w481717805', 18.0, false],
     ['w481723477', 11.5, true], ['w598383264',  9.5, true],  
@@ -1882,7 +1884,8 @@ export function initMonasSouthAndRing(ctx) {
     ['w481723483', 12.0, true], ['w481717804', 12.0, false],
     
   ]) {
-    addDet(id, ({ fid, ring, cx, cz, scaleR }) => {
+    addDet(id, b => {
+      const { fid, ring, cx, cz, scaleR } = b;
       LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], 0, 1.3), fid);
       LMK.put(matHotelWarmG, ext([scaleR(ring, 0.984)], 1.3, H - 0.6), fid);
       for (let y = 1.4; y < H - 1.6; y += 3.4) LMK.put(w1Champ, ext([scaleR(ring, 1.004)], y, y + 0.95), fid);
@@ -1896,7 +1899,7 @@ export function initMonasSouthAndRing(ctx) {
       } else {
         LMK.put(matCivicRoof, ext([scaleR(ring, 0.992)], H - 0.6, H + 0.14), fid);
         LMK.put(w1Bronze, hollowParapet(scaleR(ring, 1.014), H - 0.6, H + 0.95, 0.25, 0.90), fid);
-        LMK.put(matDarkCharc, ext([scaleR(ring, 0.44)], H + 0.14, H + 1.55), fid);
+        roofPlant(b, H + 0.2);
       }
     });
   }
@@ -1913,7 +1916,8 @@ export function initMonasSouthAndRing(ctx) {
     ['w127340266', 14.0, 'TELKOM',            spbuRed,      matBalaiGls,   mat3DWhite],
     ['w127340263', 14.0, 'GEDUNG GMP',        matCivicNavy, matHotelWarmG, mat3DGold],
   ]) {
-    addDet(id, ({ fid, ring, cx, cz, scaleR }) => {
+    addDet(id, b => {
+      const { fid, ring, cx, cz, scaleR } = b;
       LMK.put(matBlackGran, ext([scaleR(ring, 1.010)], 0, 3.2), fid);
       LMK.put(glsMat,       ext([scaleR(ring, 0.984)], 3.2, H - 1.2), fid);
       for (let y = 3.4; y < H - 2.0; y += 3.6) LMK.put(w1Champ, ext([scaleR(ring, 1.002)], y, y + 0.85), fid);
@@ -1924,7 +1928,7 @@ export function initMonasSouthAndRing(ctx) {
       }
       LMK.put(matCivicRoof, ext([scaleR(ring, 0.992)], H - 1.2, H + 0.16), fid);
       LMK.put(bandMat,      hollowParapet(scaleR(ring, 1.016), H - 1.2, H + 1.45, 0.25, 0.95), fid);
-      LMK.put(matDarkCharc, ext([scaleR(ring, 0.45)],  H + 0.16, H + 2.2), fid);
+      roofPlant(b, H + 0.2);
       const eN = pickFacingEdge(ring, cx, cz, 0, -1, 7);
       put3DOnEdge(eN, cx, cz, H - 0.65, label, txtMat, H >= 30 ? 1.55 : 1.05, 0.28, fid, 0.36, bandMat, H >= 30 ? 2.4 : 1.75, 0.55);
     });
