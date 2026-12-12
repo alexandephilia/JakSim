@@ -418,9 +418,11 @@ async function boot() {
     /* Split giant meshes & scan coldStore BEFORE any yield/render frame (and before smooth-mount tuck!)
        so GPU upload + dropAfterUpload cannot null a.array and coldStore reads final scale=1 boundingSpheres. */
     ctx.giantSplitter?.run();
-    ctx.coldStore?.scan();
-    if (_prev && ctx.state.stage1Active) {
-      ctx.registerSmoothMount?.(_diffNewSceneObjects(_prev), 0.56);
+    const _added = _prev ? _diffNewSceneObjects(_prev) : null;
+    if (_added) ctx.coldStore?.adoptDelta?.(_added);
+    else ctx.coldStore?.scan();
+    if (_added && ctx.state.stage1Active) {
+      ctx.registerSmoothMount?.(_added, 0.56);
     }
     await yieldSlice();
     ctx.freezeStaticMatrices?.();
@@ -538,6 +540,7 @@ async function boot() {
       }
     },
     flushSubzone: async (regionId, allMounted, isUrgent) => {
+      const _prevSub = ctx.scene ? new Set(ctx.scene.children) : null;
       await yieldSlice();
       ctx.flushStage1Trees?.(allMounted);
       /* Bind newly streamed SPBUs, toll gates, landmark seats, and halte decks dynamically! */
@@ -546,7 +549,8 @@ async function boot() {
       /* Split before yielding a frame so newly flushed meshes cannot CPU-drop attribute arrays prior to spatial-split. */
       ctx.giantSplitter?.run();
       await yieldFrame();
-      ctx.coldStore?.scan();
+      if (_prevSub) ctx.coldStore?.adoptDelta?.(_diffNewSceneObjects(_prevSub));
+      else ctx.coldStore?.scan();
       ctx.freezeStaticMatrices?.();
       ctx.enqueueShaderWarmup?.();
       ctx.state._rescanShadows = true;
@@ -645,9 +649,11 @@ async function boot() {
         /* Split & scan synchronously BEFORE next paint so Stasiun Gambir, Halte TransJakarta, Plaza Monas,
            and street furniture tuck cleanly into smoothMountQueue with ZERO 1-frame full-height flash! */
         ctx.giantSplitter?.run();
-        ctx.coldStore?.scan();
-        if (_prevTail) {
-          ctx.registerSmoothMount?.(_diffNewSceneObjects(_prevTail), 0.56);
+        const _addedTail = _prevTail ? _diffNewSceneObjects(_prevTail) : null;
+        if (_addedTail) ctx.coldStore?.adoptDelta?.(_addedTail);
+        else ctx.coldStore?.scan();
+        if (_addedTail) {
+          ctx.registerSmoothMount?.(_addedTail, 0.56);
         }
         ctx.freezeStaticMatrices?.();
         await yieldFrame();

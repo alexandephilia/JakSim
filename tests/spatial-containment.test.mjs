@@ -113,6 +113,25 @@ test('ParcelOccupancyLedger prevents overlapping forecourt reservations & regist
   assert.equal(ctx.CUSTOM_STERILE_RECTS.length, 2);
 });
 
+test('a re-streamed parcel site stays deduplicated after >64 other registrations (no rect, no ownership claim)', () => {
+  const claims = [];
+  const ctx = { _surfaceOwnership: { claim: (spec) => claims.push(spec) }, state: {} };
+  registerParcelExclusion(ctx, 300, 400, 7, 5, 0, 'minimarket_forecourt');
+  assert.equal(ctx.CUSTOM_STERILE_RECTS.length, 1);
+  assert.equal(claims.length, 1);
+  // 100 other Tier-B parcels stream in between (the old 64-entry window forgot the site here).
+  for (let i = 0; i < 100; i++) registerParcelExclusion(ctx, 300 + 40 * (i + 1), 400, 3, 3, 0, 'rowhouse');
+  assert.equal(ctx.CUSTOM_STERILE_RECTS.length, 101);
+  // Same parcel re-emitted after panning back: jitter under the 2.8 m tolerance, different tag.
+  registerParcelExclusion(ctx, 300.4, 400.3, 7, 5, 0, 'minimarket_forecourt');
+  assert.equal(ctx.CUSTOM_STERILE_RECTS.length, 101, 're-streamed site appended a duplicate sterile rect');
+  assert.equal(claims.length, 101, 're-streamed site re-claimed the surface ownership index');
+  // A site 3 m away is a genuinely different claim and must still register.
+  registerParcelExclusion(ctx, 304, 400, 7, 5, 0, 'second_gate');
+  assert.equal(ctx.CUSTOM_STERILE_RECTS.length, 102);
+  assert.equal(claims.length, 102);
+});
+
 test('createRoofPlacer rejects concave L-notch intrusion and packs multiple rooftop items with zero OBB overlap', () => {
   const rp = createRoofPlacer(L_RING, null, null, pointInRing, null, 1.8);
   // Box centered at (14, 14) with hw=6, hd=6 has corners at (8,8),(20,8),(20,20),(8,20) — corner (20,20) is outside L_RING,

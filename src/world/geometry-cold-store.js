@@ -154,34 +154,50 @@ export function createGeometryColdStore(ctx, opts = {}) {
     stats.released++;
   }
 
-  /** Register every eligible static mesh added to the scene since the last scan. */
-  function scan() {
-    if (disposed) return 0;
-    const skipRoot = ctx.placeStreamer?.root || null;
-    const streamed = ctx.mobileBldgStreamer ? new Set(ctx.REAL_BLDG || []) : null;
-    const candidates = [];
-    const visit = o => {
-      if (o === skipRoot) return;
-      if (o.isMesh && o.geometry) {
-        const unsafe = o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || !o.frustumCulled || o.userData?.dyn || o.userData?.noCold || o.geometry.userData?.noCold || (streamed && streamed.has(o));
-        if (unsafe) {
-          unsafeGeos.add(o.geometry);
-          const prev = byGeo.get(o.geometry);
-          if (prev) { prev.pinned = true; prev.shared = true; }
-        } else if (!seen.has(o)) {
-          seen.add(o);
-          candidates.push(o);
-        }
+  function visit(o, skipRoot, streamed, candidates) {
+    if (o === skipRoot) return;
+    if (o.isMesh && o.geometry) {
+      const unsafe = o.isInstancedMesh || o.isSkinnedMesh || o.isBatchedMesh || !o.frustumCulled || o.userData?.dyn || o.userData?.noCold || o.geometry.userData?.noCold || (streamed && streamed.has(o));
+      if (unsafe) {
+        unsafeGeos.add(o.geometry);
+        const prev = byGeo.get(o.geometry);
+        if (prev) { prev.pinned = true; prev.shared = true; }
+      } else if (!seen.has(o)) {
+        seen.add(o);
+        candidates.push(o);
       }
-      const ch = o.children;
-      for (let i = 0; i < ch.length; i++) visit(ch[i]);
-    };
-    visit(ctx.scene);
+    }
+    const ch = o.children;
+    for (let i = 0; i < ch.length; i++) visit(ch[i], skipRoot, streamed, candidates);
+  }
+
+  function adoptCandidates(candidates) {
     let added = 0;
     for (let i = 0; i < candidates.length; i++) {
       if (adopt(candidates[i])) added++; else stats.skipped++;
     }
     return added;
+  }
+
+  /** Register every eligible static mesh added to the scene since the last scan. */
+  function scan() {
+    if (disposed) return 0;
+    const candidates = [];
+    visit(ctx.scene, ctx.placeStreamer?.root || null, ctx.mobileBldgStreamer ? new Set(ctx.REAL_BLDG || []) : null, candidates);
+    return adoptCandidates(candidates);
+  }
+
+  /**
+   * Adopt only the meshes carried by scene objects a flush just mounted. A Stage-1 flush already knows its
+   * delta (`_diffNewSceneObjects`), so hydrating must not re-walk the whole, still-growing scene per flush.
+   */
+  function adoptDelta(list) {
+    if (disposed || !list || !list.length) return 0;
+    const candidates = [];
+    const skipRoot = ctx.placeStreamer?.root || null;
+    const streamed = ctx.mobileBldgStreamer ? new Set(ctx.REAL_BLDG || []) : null;
+    for (let i = 0; i < list.length; i++) if (list[i]) visit(list[i], skipRoot, streamed, candidates);
+    return adoptCandidates(candidates);
   }
 
   function isDrawableVisible(e) {
@@ -545,5 +561,5 @@ export function createGeometryColdStore(ctx, opts = {}) {
     try { pool.dispose(); } catch (_) {}
   }
 
-  return { scan, adoptMesh, update, getStats, getBuildField: () => buildField, dispose };
+  return { scan, adoptDelta, adoptMesh, update, getStats, getBuildField: () => buildField, dispose };
 }
