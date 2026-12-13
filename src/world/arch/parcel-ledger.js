@@ -318,6 +318,8 @@ export class ParcelOccupancyLedger {
   }
 }
 
+const STERILE_DEDUPE_CELL_M = 4;
+
 /**
  * Register a commercial parcel / parking gate forecourt into `ctx.CUSTOM_STERILE_RECTS`
  * (consumed by `street-furniture.js`) so generic street benches, lamps, and parked motorbikes
@@ -326,21 +328,37 @@ export class ParcelOccupancyLedger {
 export function registerParcelExclusion(ctx, cx, cz, hx, hz, ang = 0, tag = 'parcel') {
   if (!ctx) return;
   if (!ctx.CUSTOM_STERILE_RECTS) ctx.CUSTOM_STERILE_RECTS = [];
-  // Re-registering the same site (streamed re-emit, jittered anchor) must not grow the list, but a
-  // differently sized rect nearby is a separate claim and has to survive
+  /* Re-registering the same site (streamed re-emit, jittered anchor) must not grow the list, but a
+     differently sized rect nearby is a separate claim and has to survive. Tier-B cells are re-emitted on
+     every revisit, so the dedupe has to be a positive lookup: a bounded backwards window forgot a site as
+     soon as any 64 other parcels streamed in, and each revisit appended + re-claimed a duplicate. */
   const arr = ctx.CUSTOM_STERILE_RECTS;
-  for (let i = arr.length - 1; i >= Math.max(0, arr.length - 64); i--) {
-    const r = arr[i];
-    if (Math.hypot((r.cx ?? r.x ?? 0) - cx, (r.cz ?? r.z ?? 0) - cz) < 2.8 && Math.abs((r.hx ?? hx) - hx) < 1.0 && Math.abs((r.hz ?? hz) - hz) < 1.0) return;
+  const index = ctx._sterileIndex || (ctx._sterileIndex = new Map());
+  const bx = Math.floor(cx / STERILE_DEDUPE_CELL_M), bz = Math.floor(cz / STERILE_DEDUPE_CELL_M);
+  // 2.8 m tolerance is smaller than the bucket size, so a duplicate is always in this 3x3 neighbourhood.
+  for (let ox = -1; ox <= 1; ox++) {
+    for (let oz = -1; oz <= 1; oz++) {
+      const bucket = index.get(`${bx + ox},${bz + oz}`);
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const r = bucket[i];
+        if (Math.hypot(r.cx - cx, r.cz - cz) < 2.8 && Math.abs(r.hx - hx) < 1.0 && Math.abs(r.hz - hz) < 1.0) return;
+      }
+    }
   }
   const cos = Math.abs(Math.cos(ang)), sin = Math.abs(Math.sin(ang));
   const rx = hx * cos + hz * sin;
   const rz = hx * sin + hz * cos;
-  arr.push({
+  const rect = {
     x0: cx - rx, x1: cx + rx,
     z0: cz - rz, z1: cz + rz,
     cx, cz, hx, hz, ang, tag,
-  });
+  };
+  arr.push(rect);
+  const key = `${bx},${bz}`;
+  let bucket = index.get(key);
+  if (!bucket) index.set(key, (bucket = []));
+  bucket.push(rect);
   if (ctx._surfaceOwnership?.claim) {
     ctx._surfaceOwnership.claim({
       domain: 'parcel_apron',
