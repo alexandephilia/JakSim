@@ -1449,7 +1449,8 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     (B.wa ||= new Buckets()).add(gndChunkKey(...a.rings[0][0]), surface);
     if (!basin) ctx.waterSurfaces.push({ rings: a.rings, x0: a.x0, z0: a.z0, x1: a.x1, z1: a.z1, y: wy });
     if (a.r.id === 'w1155592733') a.rings.idSkip = 1;
-    if (a.r.id === 'w692558957' || a.r.id===PEMUDA_POOL) a.rings.customCoping = 1;
+    if (a.r.id === 'w692558957') a.rings.customCoping = 1;
+    if (a.r.id===PEMUDA_POOL) a.rings.customCoping = 1;
     WATERP.push(a.rings); NON_GREEN.push(a.rings);
   }
   /* Suppress OSM 2nd-floor over-track parking slabs tagged as ground-level 'pa' at Stasiun BNI City (clipped directly across KRL tracks!). */

@@ -112,8 +112,13 @@ function batch(root, name, base, mat, limit) {
     instances.needsUpdate = true;
   }
   function shrink() {
-    if (!instances || instances.count <= limit) return 0;
-    const freed = (instances.count - limit) * STRIDE * 4;
+    // Baseline allocation is ceilPowerOfTwo(limit) (see ensure), so only a
+    // batch grown past that baseline has anything to give back. Comparing
+    // against `limit` itself disposed + reallocated every non-power-of-two
+    // batch on each reset, double-releasing the geometry at registry disposal.
+    const base = Math.max(limit, THREE.MathUtils.ceilPowerOfTwo(limit));
+    if (!instances || instances.count <= base) return 0;
+    const freed = (instances.count - base) * STRIDE * 4;
     g.dispose();
     instances = null;
     ensure(limit);

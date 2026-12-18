@@ -5,6 +5,8 @@
  *   - Ride-hailing (Gojek/GoCar — 128 regional slots, real OD curb routing, zero rideDur timer dumps)
  *   - TransJakarta BRT (per-bus passengers Set, doorOpen, alight-before-board, dwell interlock, live pose sync)
  *   - Rail (KRL/MRT/LRT/ARS/KAI — turnstile tap, alight-before-board, passengersCrossing door interlock)
+ *   - Private vehicle (citizen's own car/moto — driver + household passengers, 1:1 ownership)
+ *   - Mikrotrans / angkot / bajaj paratransit (shared capacity ledger + bajaj/mikro hail slots)
  *   - Multi-segment non-levitating vertical stair/ramp/escalator paths (clamped slope <= 30 deg)
  *   - Disaster emergency egress at exact live vehicle/bus/train pose (zero teleports, zero ghost traps)
  *
@@ -23,6 +25,12 @@ export const TX_MODE_NONE = 0;
 export const TX_MODE_RIDE_HAIL = 1;
 export const TX_MODE_TJ = 2;
 export const TX_MODE_RAIL = 3;
+export const TX_MODE_PRIVATE_VEH = 4; // citizen driving/riding own car or moto
+export const TX_MODE_MIKRO = 5;       // mikrotrans / angkot / bajaj shared paratransit (incl. bajaj hail)
+
+export const MAX_PRIVATE_CAPACITY = 7;  // MPV driver + passengers (moto capped at 2 by kind)
+export const MAX_MIKRO_CAPACITY = 12;   // Mikrotrans JakLingko seated+standing
+export const MAX_BAJAJ_CAPACITY = 3;    // bajaj driver-excluded passenger bench
 
 /**
  * Build a non-levitating multi-segment vertical polyline from ground (gx, gy, gz)
@@ -321,6 +329,10 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   /* Per-train authoritative occupancy & door-interlock ledger */
   const trains = new Map();
 
+  /* Per-vehicle occupancy ledgers for private cars/motos and mikro/bajaj paratransit */
+  const privateVehicles = new Map();
+  const mikroVehicles = new Map();
+
   /* Fast active ride-hail lookup by pedId & vehUid */
   const hailByPed = new Map();
   const hailByVeh = new Map();
@@ -338,6 +350,11 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     completedRideHail: 0,
     completedTJ: 0,
     completedRail: 0,
+    completedPrivate: 0,
+    completedMikro: 0,
+    privateBoards: 0,
+    mikroBoards: 0,
+    bajajBoards: 0,
     tjBoardings: 0,
     tjAlightings: 0,
     railBoardings: 0,
@@ -423,9 +440,15 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
         tr.alightingPeds.delete(pedId);
         tr.boardingPeds.delete(pedId);
       }
-    } else if (owner.mode === TX_MODE_RIDE_HAIL) {
+    } else if (owner.mode === TX_MODE_RIDE_HAIL || owner.mode === TX_MODE_MIKRO) {
+      /* Bajaj/mikro hail rides live in hail slots; shared mikro rides in mikroVehicles */
       const slot = hailByPed.get(pedId);
       if (slot) _releaseHailSlot(slot, false);
+      const mv = mikroVehicles.get(owner.vehicleId);
+      if (mv) mv.passengers.delete(pedId);
+    } else if (owner.mode === TX_MODE_PRIVATE_VEH) {
+      const pv = privateVehicles.get(owner.vehicleId);
+      if (pv) pv.passengers.delete(pedId);
     }
     passengerOwners.delete(pedId);
   }
@@ -435,7 +458,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     if (slot.pedId >= 0) {
       if (hailByPed.get(slot.pedId) === slot) hailByPed.delete(slot.pedId);
       const owner = passengerOwners.get(slot.pedId);
-      if (owner && owner.mode === TX_MODE_RIDE_HAIL && owner.txId === slot.txId) {
+      if (owner && (owner.mode === TX_MODE_RIDE_HAIL || owner.mode === TX_MODE_MIKRO) && owner.txId === slot.txId) {
         passengerOwners.delete(slot.pedId);
       }
     }
@@ -511,7 +534,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     slot.managedByTripTx = true;
     slot.pedId = pedId;
     slot.citizenId = citizenId;
-    slot.wantKind = wantKind === 'car' ? 'car' : 'moto';
+    slot.wantKind = (wantKind === 'car' || wantKind === 'bajaj' || wantKind === 'mikro') ? wantKind : 'moto';
     slot.x = x;
     slot.y = y;
     slot.z = z;
@@ -554,13 +577,19 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     let bestV = null;
     let bestScore = maxDist;
     const isMoto = req.wantKind === 'moto';
+    const isBajaj = req.wantKind === 'bajaj';
+    const isMikro = req.wantKind === 'mikro';
     for (let i = 0; i < vehicles.length; i++) {
       const v = vehicles[i];
       if (!v || v.hailReq || v.spbu || v._wreck || !v.e || v.e.isToll || v.e.bus) continue;
       if (hailByVeh.has(v.uid)) continue;
       const okKind = isMoto
         ? (v.sub === 'motoOjol' || (v.type === 'moto' && v.isOjol))
-        : (v.type === 'taxi' || (v.type === 'car' && (v.sub === 'car' || v.sub === 'hatch' || v.sub === 'sedan')));
+        : isBajaj
+          ? v.type === 'bajaj'
+          : isMikro
+            ? v.type === 'mikro'
+            : (v.type === 'taxi' || (v.type === 'car' && (v.sub === 'car' || v.sub === 'hatch' || v.sub === 'sedan')));
       if (!okKind) continue;
       const vx = v.x ?? v.e.midX ?? 0;
       const vz = v.z ?? v.e.midZ ?? 0;
@@ -637,8 +666,11 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
       vehicle.hailReq = req;
     }
 
-    _registerOwner(req.pedId, TX_MODE_RIDE_HAIL, req.vehUid, req.txId, req.destAffId, req.destX, req.destZ);
+    const isParatransit = req.wantKind === 'bajaj' || req.wantKind === 'mikro';
+    _registerOwner(req.pedId, isParatransit ? TX_MODE_MIKRO : TX_MODE_RIDE_HAIL, req.vehUid, req.txId, req.destAffId, req.destX, req.destZ);
     if (req.wantKind === 'moto') stats.motoBoards++;
+    else if (req.wantKind === 'bajaj') stats.bajajBoards++;
+    else if (req.wantKind === 'mikro') stats.mikroBoards++;
     else stats.carBoards++;
     return true;
   }
@@ -681,7 +713,7 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     for (let i = 0; i < candidates.length; i++) {
       const c = candidates[i];
       if (!c || c.bus) continue;
-      if (req.wantKind === 'moto' && c.isToll) continue;
+      if (req.wantKind !== 'car' && c.isToll) continue; // moto/bajaj/mikro barred from tollways
       if (c === (isPickup ? req.edge : req.dropEdge)) return c;
       const d = Math.hypot((c.midX ?? 0) - targetX, (c.midZ ?? 0) - targetZ);
       if (d < bestD) {
@@ -1130,7 +1162,114 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
   }
 
   /* ============================================================================
-     4. CONSERVATION AUDIT & DIAGNOSTICS
+     4. PRIVATE VEHICLE & MIKRO / BAJAJ PARATRANSIT — SHARED CAPACITY LEDGERS
+     Private: citizen drives own car/moto (driver counts as occupant).
+     Mikro/bajaj: shared paratransit boarded at curb without door interlock;
+     bajaj/mikro *hail* rides instead flow through the ride-hail slots above
+     under TX_MODE_MIKRO ownership. Both enforce the same strict 1:1
+     passenger conservation as TJ/rail via passengerOwners.
+     ============================================================================ */
+
+  function _ensureSharedVehicle(map, vehicleId, kind, capacity) {
+    let v = map.get(vehicleId);
+    if (!v) {
+      v = { id: vehicleId, kind, capacity, passengers: new Set(), wrecked: false, x: 0, y: 0.24, z: 0 };
+      map.set(vehicleId, v);
+    }
+    return v;
+  }
+
+  function _boardSharedVehicle(map, mode, vehicleId, pedId, kind, capacity, destAffId, destX, destZ) {
+    if (pedId < 0 || vehicleId === null || vehicleId === undefined) return false;
+    const v = _ensureSharedVehicle(map, vehicleId, kind, capacity);
+    if (v.wrecked) return false;
+    if (!v.passengers.has(pedId) && v.passengers.size >= v.capacity) return false;
+    v.passengers.add(pedId);
+    _registerOwner(pedId, mode, vehicleId, _nextTxId++, destAffId, destX, destZ);
+    return true;
+  }
+
+  function _alightSharedVehicle(map, mode, vehicleId, pedId, completedKey) {
+    const v = map.get(vehicleId);
+    if (!v || !v.passengers.delete(pedId)) return false;
+    const owner = passengerOwners.get(pedId);
+    if (owner && owner.mode === mode && owner.vehicleId === vehicleId) {
+      passengerOwners.delete(pedId);
+    }
+    stats[completedKey]++;
+    return true;
+  }
+
+  function _sharedEmergencyEgress(map, mode, vehicleId, pose) {
+    const v = map.get(vehicleId);
+    if (!v) return [];
+    v.wrecked = true;
+    const ex = pose?.x ?? v.x;
+    const ey = pose?.y ?? v.y;
+    const ez = pose?.z ?? v.z;
+    const released = [];
+    for (const pedId of v.passengers) {
+      released.push({ pedId, x: ex, y: ey, z: ez });
+      const owner = passengerOwners.get(pedId);
+      if (owner && owner.mode === mode && owner.vehicleId === vehicleId) {
+        passengerOwners.delete(pedId);
+      }
+      stats.emergencyEgresses++;
+    }
+    v.passengers.clear();
+    return released;
+  }
+
+  function boardPrivateVehicle(vehicleId, pedId, opts = {}) {
+    const kind = opts.kind === 'moto' ? 'moto' : 'car';
+    const capacity = Math.max(1, Math.min(opts.capacity || (kind === 'moto' ? 2 : 5), MAX_PRIVATE_CAPACITY));
+    const ok = _boardSharedVehicle(privateVehicles, TX_MODE_PRIVATE_VEH, vehicleId, pedId, kind, capacity,
+      opts.destAffId ?? -1, opts.destX ?? NaN, opts.destZ ?? NaN);
+    if (ok) stats.privateBoards++;
+    return ok;
+  }
+
+  function alightPrivateVehicle(vehicleId, pedId) {
+    return _alightSharedVehicle(privateVehicles, TX_MODE_PRIVATE_VEH, vehicleId, pedId, 'completedPrivate');
+  }
+
+  function getPrivateVehicleState(vehicleId) {
+    return privateVehicles.get(vehicleId) || null;
+  }
+
+  function triggerPrivateEmergencyEgress(vehicleId, pose = null) {
+    return _sharedEmergencyEgress(privateVehicles, TX_MODE_PRIVATE_VEH, vehicleId, pose);
+  }
+
+  function boardMikroVehicle(vehicleId, pedId, opts = {}) {
+    const kind = opts.kind === 'bajaj' ? 'bajaj' : 'mikro';
+    const capacity = Math.max(1, Math.min(
+      opts.capacity || (kind === 'bajaj' ? MAX_BAJAJ_CAPACITY : MAX_MIKRO_CAPACITY),
+      kind === 'bajaj' ? MAX_BAJAJ_CAPACITY : MAX_MIKRO_CAPACITY,
+    ));
+    const ok = _boardSharedVehicle(mikroVehicles, TX_MODE_MIKRO, vehicleId, pedId, kind, capacity,
+      opts.destAffId ?? -1, opts.destX ?? NaN, opts.destZ ?? NaN);
+    if (ok) {
+      if (kind === 'bajaj') stats.bajajBoards++;
+      else stats.mikroBoards++;
+    }
+    return ok;
+  }
+
+  function alightMikroVehicle(vehicleId, pedId) {
+    return _alightSharedVehicle(mikroVehicles, TX_MODE_MIKRO, vehicleId, pedId, 'completedMikro');
+  }
+
+  function getMikroVehicleState(vehicleId) {
+    return mikroVehicles.get(vehicleId) || null;
+  }
+
+  function triggerMikroEmergencyEgress(vehicleId, pose = null) {
+    return _sharedEmergencyEgress(mikroVehicles, TX_MODE_MIKRO, vehicleId, pose);
+  }
+
+  /* ============================================================================
+     5. CONSERVATION AUDIT & DIAGNOSTICS
      ============================================================================ */
 
   function releaseCitizen(pedId) {
@@ -1156,7 +1295,11 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     stats.activeWaiting = hailWaiting;
     stats.activeRiding = hailRiding;
 
-    const totalInVehicles = busPassengers + trainPassengers + hailRiding;
+    let privatePassengers = 0;
+    for (const v of privateVehicles.values()) privatePassengers += v.passengers.size;
+    let mikroPassengers = 0;
+    for (const v of mikroVehicles.values()) mikroPassengers += v.passengers.size;
+    const totalInVehicles = busPassengers + trainPassengers + hailRiding + privatePassengers + mikroPassengers;
     const conserved = totalInVehicles === passengerOwners.size;
     if (!conserved) stats.conservationViolations++;
 
@@ -1166,6 +1309,8 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
       totalInVehicles,
       busPassengers,
       trainPassengers,
+      privatePassengers,
+      mikroPassengers,
       hailWaiting,
       hailRiding,
       hailCapacity: hailSlots.length,
@@ -1173,7 +1318,10 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
         rideHail: stats.completedRideHail,
         transjakarta: stats.completedTJ,
         rail: stats.completedRail,
-        total: stats.completedRideHail + stats.completedTJ + stats.completedRail,
+        privateVeh: stats.completedPrivate,
+        mikro: stats.completedMikro,
+        total: stats.completedRideHail + stats.completedTJ + stats.completedRail
+          + stats.completedPrivate + stats.completedMikro,
       },
       emergencyEgresses: stats.emergencyEgresses,
       abortedTrips: stats.abortedTrips,
@@ -1186,6 +1334,8 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     passengerOwners.clear();
     buses.clear();
     trains.clear();
+    privateVehicles.clear();
+    mikroVehicles.clear();
     hailByPed.clear();
     hailByVeh.clear();
   }
@@ -1196,6 +1346,8 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     hailByVeh,
     buses,
     trains,
+    privateVehicles,
+    mikroVehicles,
     passengerOwners,
     stats,
     // Ride-hail API
@@ -1234,6 +1386,15 @@ export function createTripTransactionManager(ctx = null, opts = {}) {
     abortRailBoard,
     shouldHoldTrainDwell,
     triggerTrainEmergencyEgress,
+    // Private vehicle & mikro/bajaj paratransit API
+    boardPrivateVehicle,
+    alightPrivateVehicle,
+    getPrivateVehicleState,
+    triggerPrivateEmergencyEgress,
+    boardMikroVehicle,
+    alightMikroVehicle,
+    getMikroVehicleState,
+    triggerMikroEmergencyEgress,
     // Lifecycle & Audit
     releaseCitizen,
     getConservationAudit,

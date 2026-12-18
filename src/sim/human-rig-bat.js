@@ -139,6 +139,23 @@ export const UPPER_WORK_GUARD = 8;
 export const UPPER_CLIP_COUNT = 8;
 export const TOTAL_BAT_CLIPS  = FULL_CLIP_COUNT + UPPER_CLIP_COUNT; // 20 == 20 slots (0 extra VRAM!)
 
+/* 4 Extended 12-bone upper-body overlays (ids 9..12). They are NOT extra BAT clip slots:
+ * each track stores only bones 1..12 (spine..hand_R) x 12 frames x (qr,qd) = 288 texels in the
+ * spare mask-row region x=32..223, y=120..125 of the same 256x128 RGBA16F texture, so
+ * UPPER_CLIP_COUNT stays 8 and TOTAL_BAT_CLIPS stays 20 (0 extra VRAM, 0 new patch() keys).
+ * CPU addressing: sampleBatBoneDQ clipId TOTAL_BAT_CLIPS+track (20..23); GPU: aAnim1.x = 9..12. */
+export const UPPER_DOG_LEASH    = 9;
+export const UPPER_LUGGAGE_PULL = 10;
+export const UPPER_FOOD_DRINK   = 11;
+export const UPPER_GATE_DOOR    = 12;
+export const UPPER_EXTENDED_COUNT = 4;
+export const UPPER_OVERLAY_MAX  = UPPER_GATE_DOOR;
+export const BAT_EXT_X0         = 32;  // first spare texel column (mask rows use x=0..21)
+export const BAT_EXT_FRAMES     = 12;
+export const BAT_EXT_BONE0      = 1;   // BONE_SPINE
+export const BAT_EXT_BONE_COUNT = 12;  // bones 1..12 (spine..hand_R)
+export const BAT_EXT_MASK_ROW   = 126; // spare row: x=32+track*22+bone -> mask weight
+
 /* 18 Distinct Jakarta Population Profiles (packed into aMeta.z, 14/16 WebGL2 attrib slots unchanged!) */
 export const PROFILE_OFFICE       = 0;
 export const PROFILE_EXECUTIVE    = 1;
@@ -179,6 +196,114 @@ export const JAKARTA_PROFILES = Object.freeze([
   { id: 16, key: 'tourist',      label: 'Tourist / Guest',     baseArch: 3, scaleX: 1.03, scaleY: 1.05, scaleZ: 1.01, speedMul: 0.92, prop: 'suitcase',   colors: ['#f97316', '#06b6d4', '#f43f5e', '#facc15', '#ffffff'] },
   { id: 17, key: 'musician',     label: 'Street Musician',     baseArch: 6, scaleX: 0.98, scaleY: 1.00, scaleZ: 0.98, speedMul: 0.90, prop: 'guitar',     colors: ['#334155', '#7f1d1d', '#1e293b', '#713f12'] },
 ]);
+
+/* 8 Extended Jakarta profiles (ids 18..25) for the extended overlays. They share the
+ * JAKARTA_PROFILES record shape plus `upperOverlay` (their signature overlay) so
+ * resolveDynamicWardrobe() and trait generation can treat both tables uniformly.
+ * JAKARTA_PROFILES itself stays exactly 18 (aMeta.z styleId 0..17 contract). */
+export const PROFILE_DOG_WALKER    = 18;
+export const PROFILE_HOTEL_GUEST   = 19;
+export const PROFILE_AIRPORT_PAX   = 20;
+export const PROFILE_CAFE_CUSTOMER = 21;
+export const PROFILE_GATE_ATTENDANT = 22;
+export const PROFILE_RIDEHAIL_PAX  = 23;
+export const PROFILE_MARKET_SHOPPER = 24;
+export const PROFILE_MOSQUE_GOER   = 25;
+
+export const EXTENDED_JAKARTA_PROFILES = Object.freeze([
+  { id: 18, key: 'dog_walker',    label: 'Dog Walker / Pet Owner', baseArch: 4, scaleX: 0.99, scaleY: 1.00, scaleZ: 1.00, speedMul: 0.94, prop: 'leash',    upperOverlay: UPPER_DOG_LEASH,    colors: ['#0f766e', '#b45309', '#334155', '#e5e7eb'] },
+  { id: 19, key: 'hotel_guest',   label: 'Hotel Guest',            baseArch: 3, scaleX: 1.02, scaleY: 1.04, scaleZ: 1.02, speedMul: 0.90, prop: 'suitcase', upperOverlay: UPPER_LUGGAGE_PULL, colors: ['#1e3a5f', '#7c2d12', '#f8fafc', '#475569'] },
+  { id: 20, key: 'airport_pax',   label: 'Airport Traveller',      baseArch: 3, scaleX: 1.01, scaleY: 1.03, scaleZ: 1.01, speedMul: 1.02, prop: 'suitcase', upperOverlay: UPPER_LUGGAGE_PULL, colors: ['#0ea5e9', '#f97316', '#111827', '#e2e8f0'] },
+  { id: 21, key: 'cafe_customer', label: 'Cafe Customer',          baseArch: 4, scaleX: 0.97, scaleY: 1.00, scaleZ: 0.97, speedMul: 0.88, prop: 'cup',      upperOverlay: UPPER_FOOD_DRINK,   colors: ['#9f1239', '#065f46', '#f59e0b', '#f8fafc'] },
+  { id: 22, key: 'gate_attendant', label: 'Gate / Portal Attendant', baseArch: 8, scaleX: 1.04, scaleY: 1.03, scaleZ: 1.04, speedMul: 0.92, prop: 'none',  upperOverlay: UPPER_GATE_DOOR,    colors: ['#1d4ed8', '#0f766e', '#f1efe6'] },
+  { id: 23, key: 'ridehail_pax',  label: 'Ride-Hail Passenger',    baseArch: 0, scaleX: 0.99, scaleY: 1.01, scaleZ: 0.99, speedMul: 1.00, prop: 'shopping', upperOverlay: UPPER_HAIL_WAVE,    colors: ['#4338ca', '#be123c', '#e7e5e4', '#0f766e'] },
+  { id: 24, key: 'market_shopper', label: 'Market Shopper',        baseArch: 4, scaleX: 1.00, scaleY: 0.98, scaleZ: 1.03, speedMul: 0.90, prop: 'shopping', upperOverlay: UPPER_CARRY_TRAY,   colors: ['#b91c1c', '#d97706', '#15803d', '#fde68a'] },
+  { id: 25, key: 'mosque_goer',   label: 'Mosque Attendee',        baseArch: 4, scaleX: 1.00, scaleY: 1.00, scaleZ: 1.01, speedMul: 0.92, prop: 'none',     upperOverlay: UPPER_NONE,         colors: ['#f8fafc', '#e7e5e4', '#14532d', '#1e3a5f'] },
+]);
+
+/* Extended activity codes continuing the actM convention of updateHumanBlendState()
+ * (0 chat, 1 phone, 5 hail, 7 tap-card, 8 dine, 9 tray, 10 guard): */
+export const ACTM_LUGGAGE_PULL = 11;
+export const ACTM_DOG_LEASH    = 12;
+export const ACTM_FOOD_DRINK   = 13;
+export const ACTM_GATE_DOOR    = 14;
+
+/**
+ * Resolve a citizen's dynamic wardrobe for one activity tick: which upper-body
+ * overlay track to play and whether rain gear (poncho/hood) is worn.
+ *
+ * `profileId` 0..17 (JAKARTA_PROFILES) or 18..25 (EXTENDED_JAKARTA_PROFILES);
+ * `actM` is the trains-peds-life activity code (see ACTM_* above; <= 0 / unknown
+ * means "no explicit activity", so the profile + hour default applies);
+ * `rain01` local rain intensity 0..1; `isIndoor` suppresses rain gear and
+ * outdoor-only defaults; `hour` local hour 0..24 for time-of-day defaults.
+ * Deterministic, allocation-light (one small result object per call).
+ */
+export function resolveDynamicWardrobe(profileId, actM = 0, rain01 = 0, isIndoor = false, hour = 12) {
+  const pid = Number.isFinite(profileId) ? Math.floor(profileId) : PROFILE_RESIDENT;
+  const ext = pid >= 18 && pid < 18 + EXTENDED_JAKARTA_PROFILES.length
+    ? EXTENDED_JAKARTA_PROFILES[pid - 18] : null;
+  const rain = clamp(Number.isFinite(rain01) ? rain01 : 0, 0, 1);
+  const h = ((Number.isFinite(hour) ? hour : 12) % 24 + 24) % 24;
+  const wearRainGear = !isIndoor && rain >= 0.25;
+
+  /* 1) Explicit activity wins over every profile default. */
+  let upperOverlay = -1;
+  if (actM === ACTM_DOG_LEASH) upperOverlay = UPPER_DOG_LEASH;
+  else if (actM === ACTM_LUGGAGE_PULL) upperOverlay = UPPER_LUGGAGE_PULL;
+  else if (actM === ACTM_FOOD_DRINK) upperOverlay = UPPER_FOOD_DRINK;
+  else if (actM === ACTM_GATE_DOOR) upperOverlay = UPPER_GATE_DOOR;
+  else if (actM >= 9.5 && actM < 10.5) upperOverlay = UPPER_WORK_GUARD;
+  else if (actM >= 8.5 && actM < 9.5) upperOverlay = UPPER_CARRY_TRAY;
+  else if (actM >= 7.5 && actM < 8.5) upperOverlay = UPPER_DINE;
+  else if (actM >= 6.5 && actM < 7.5) upperOverlay = UPPER_TAP_CARD;
+  else if (actM >= 4.5 && actM < 5.5) upperOverlay = UPPER_HAIL_WAVE;
+  else if (actM >= 1.5 && actM < 2.5) upperOverlay = UPPER_PHONE;
+  else if (actM >= 0.5 && actM < 1.5) upperOverlay = UPPER_CHAT;
+
+  /* 2) Profile + hour defaults when no explicit activity is running. */
+  if (upperOverlay < 0) {
+    if (ext) {
+      upperOverlay = ext.upperOverlay;
+      /* Cafe customers only sip around meal windows; otherwise chat/phone. */
+      if (pid === PROFILE_CAFE_CUSTOMER && !((h >= 7 && h < 10.5) || (h >= 11.5 && h < 14) || (h >= 17 && h < 21.5))) {
+        upperOverlay = UPPER_CHAT;
+      }
+      if (pid === PROFILE_DOG_WALKER && rain >= 0.65) upperOverlay = UPPER_UMBRELLA;
+    } else if (pid === PROFILE_TOURIST) {
+      upperOverlay = (h >= 5 && h < 23) ? UPPER_LUGGAGE_PULL : UPPER_PHONE;
+    } else if (pid === PROFILE_RESIDENT || pid === PROFILE_ELDER) {
+      const walkWindow = (h >= 5.5 && h < 9.5) || (h >= 16 && h < 19.5);
+      upperOverlay = (!isIndoor && walkWindow && rain < 0.65) ? UPPER_DOG_LEASH : UPPER_CHAT;
+    } else if (pid === PROFILE_WAITER || pid === PROFILE_COURIER || pid === PROFILE_PKL) {
+      upperOverlay = UPPER_CARRY_TRAY;
+    } else if (pid === PROFILE_SATPAM || pid === PROFILE_PARKING || pid === PROFILE_MUSICIAN) {
+      upperOverlay = UPPER_WORK_GUARD;
+    } else if (pid === PROFILE_OFFICE || pid === PROFILE_EXECUTIVE || pid === PROFILE_STUDENT) {
+      upperOverlay = UPPER_PHONE;
+    } else if (pid === PROFILE_CHILD) {
+      upperOverlay = UPPER_CHAT;
+    } else {
+      upperOverlay = UPPER_NONE; // ojol / jogger / cyclist / cleaner: hands busy or swinging
+    }
+  }
+
+  /* Heavy rain outdoors: umbrella replaces any non-essential overlay, but a
+   * leash / luggage / gate hand stays occupied (rain gear covers the torso). */
+  if (!isIndoor && rain >= 0.65
+    && upperOverlay !== UPPER_DOG_LEASH && upperOverlay !== UPPER_LUGGAGE_PULL
+    && upperOverlay !== UPPER_GATE_DOOR && upperOverlay !== UPPER_CARRY_TRAY) {
+    upperOverlay = UPPER_UMBRELLA;
+  }
+
+  return {
+    profileId: pid,
+    upperOverlay,
+    wearRainGear,
+    rainGearK: wearRainGear ? clamp(0.35 + rain * 0.65, 0, 1) : 0,
+    prop: ext ? ext.prop : (JAKARTA_PROFILES[pid]?.prop || 'none'),
+  };
+}
 
 /**
  * Deterministically resolve a citizen's Jakarta visual & behavioral profile (0..17)
@@ -274,6 +399,10 @@ export const UPPER_DURATION_S = new Float32Array([
   3.20, // 6 dine (eating / sipping coffee at table)
   2.40, // 7 carry_tray (waiter tray / GoFood bag / parcel)
   2.00, // 8 work_guard (satpam wave / tukang parkir / PKL cook / musician strum)
+  2.60, // 9 dog_leash (extended 12-bone track)
+  2.20, // 10 luggage_pull (extended)
+  3.00, // 11 food_drink (extended)
+  1.60, // 12 gate_door (extended)
 ]);
 
 /* Stance fraction of full cycle [0..1] for each locomotion clip (used by IK bake & foot-slip tests) */
@@ -880,6 +1009,37 @@ export function packAgeBuildRain(ageNorm = 0.45, buildNorm = 0.5, rainGear = 0) 
 }
 
 /**
+ * Pack freqJitter + char/ash damage amounts into `aMeta.w`.
+ * Legacy path (no damage): returns freqJitter unchanged (< 16), so every existing
+ * shader consumer keeps working bit-for-bit. Damage path: `>= 16.0` sentinel +
+ * 4-bit char code (high nibble) + 4-bit ash code (low nibble) in the integer part,
+ * freqJitter in the fraction: packed = 16 + charQ*16 + ashQ + (freq-0.5)*0.99,
+ * freq clamped to [0.5, 1.5]. Decoded identically in GLSL (`_pedFreq`/`vPedAf`)
+ * and by unpackFreqCharAsh() below. Float32-exact (max ~271.99).
+ */
+export function packFreqCharAsh(freqJitter = 1, charAmt = 0, ashAmt = 0) {
+  const freq = clamp(Number.isFinite(freqJitter) ? freqJitter : 1, 0.5, 1.5);
+  const charQ = clamp(Math.round(clamp(charAmt || 0, 0, 1) * 15), 0, 15);
+  const ashQ = clamp(Math.round(clamp(ashAmt || 0, 0, 1) * 15), 0, 15);
+  if (charQ === 0 && ashQ === 0) return freq;
+  return 16 + charQ * 16 + ashQ + (freq - 0.5) * 0.99;
+}
+
+/** Inverse of packFreqCharAsh(): writes {freq, char, ash} into `out` (or a new object). */
+export function unpackFreqCharAsh(packed, out = {}) {
+  const w = Number.isFinite(packed) ? packed : 1;
+  if (w < 16) {
+    out.freq = w; out.char = 0; out.ash = 0;
+    return out;
+  }
+  const code = Math.floor(w) - 16;
+  out.freq = 0.5 + (w - Math.floor(w)) / 0.99;
+  out.char = clamp(Math.floor(code / 16), 0, 15) / 15;
+  out.ash = clamp(code % 16, 0, 15) / 15;
+  return out;
+}
+
+/**
  * Pack 24-bit generative human visual trait word into Float32 `aMeta.z` (lossless up to 2^24, 0 extra attribs!):
  *   bits  0..4  : styleId (0..31)
  *   bits  5..7  : patternId (0=solid, 1=batik, 2=stripes, 3=plaid, 4=blazer+inner, 5=collar+lanyard, 6=apron/vest, 7=two-tone)
@@ -1088,6 +1248,42 @@ export const UPPER_BONE_MASKS = (() => {
   set(7, BONE_SPINE, 0.24); set(7, BONE_CHEST, 0.42);
   set(7, BONE_NECK, 0.70);  set(7, BONE_HEAD, 0.75);
   for (let b = BONE_CLAVICLE_L; b <= BONE_HAND_R; b++) set(7, b, 0.96);
+
+  return m;
+})();
+
+/* Per-bone masks for the 4 extended 12-bone overlays [4 tracks x 22 bones], baked into
+ * spare mask row BAT_EXT_MASK_ROW (x=32+track*22+bone). Legs/pelvis/backpack stay 0. */
+export const EXTENDED_UPPER_BONE_MASKS = (() => {
+  const m = new Float32Array(UPPER_EXTENDED_COUNT * BONE_COUNT);
+  const set = (trackIdx, bone, w) => { m[trackIdx * BONE_COUNT + bone] = w; };
+
+  // Track 0 (UPPER_DOG_LEASH = 9): right hand holds leash ahead-right, head checks the dog,
+  // left arm mostly free to swing with the walk cycle.
+  set(0, BONE_SPINE, 0.18); set(0, BONE_CHEST, 0.30);
+  set(0, BONE_NECK, 0.55);  set(0, BONE_HEAD, 0.62);
+  set(0, BONE_CLAVICLE_L, 0.15); set(0, BONE_UPPER_ARM_L, 0.20); set(0, BONE_FOREARM_L, 0.25); set(0, BONE_HAND_L, 0.25);
+  set(0, BONE_CLAVICLE_R, 0.90); set(0, BONE_UPPER_ARM_R, 1.00); set(0, BONE_FOREARM_R, 1.00); set(0, BONE_HAND_R, 1.00);
+
+  // Track 1 (UPPER_LUGGAGE_PULL = 10): right arm trails behind gripping the trolley handle,
+  // torso leans into the pull, left arm swings.
+  set(1, BONE_SPINE, 0.30); set(1, BONE_CHEST, 0.42);
+  set(1, BONE_NECK, 0.40);  set(1, BONE_HEAD, 0.45);
+  set(1, BONE_CLAVICLE_L, 0.20); set(1, BONE_UPPER_ARM_L, 0.25); set(1, BONE_FOREARM_L, 0.30); set(1, BONE_HAND_L, 0.30);
+  set(1, BONE_CLAVICLE_R, 0.92); set(1, BONE_UPPER_ARM_R, 1.00); set(1, BONE_FOREARM_R, 1.00); set(1, BONE_HAND_R, 1.00);
+
+  // Track 2 (UPPER_FOOD_DRINK = 11): right hand raises cup/food to mouth, left steadies at waist.
+  set(2, BONE_SPINE, 0.22); set(2, BONE_CHEST, 0.36);
+  set(2, BONE_NECK, 0.65);  set(2, BONE_HEAD, 0.72);
+  set(2, BONE_CLAVICLE_L, 0.55); set(2, BONE_UPPER_ARM_L, 0.70); set(2, BONE_FOREARM_L, 0.80); set(2, BONE_HAND_L, 0.80);
+  set(2, BONE_CLAVICLE_R, 0.90); set(2, BONE_UPPER_ARM_R, 1.00); set(2, BONE_FOREARM_R, 1.00); set(2, BONE_HAND_R, 1.00);
+
+  // Track 3 (UPPER_GATE_DOOR = 12): right arm reaches/pushes the gate or door leaf,
+  // chest twists into the push, head watches the latch.
+  set(3, BONE_SPINE, 0.34); set(3, BONE_CHEST, 0.50);
+  set(3, BONE_NECK, 0.60);  set(3, BONE_HEAD, 0.68);
+  set(3, BONE_CLAVICLE_L, 0.30); set(3, BONE_UPPER_ARM_L, 0.40); set(3, BONE_FOREARM_L, 0.45); set(3, BONE_HAND_L, 0.45);
+  set(3, BONE_CLAVICLE_R, 0.95); set(3, BONE_UPPER_ARM_R, 1.00); set(3, BONE_FOREARM_R, 1.00); set(3, BONE_HAND_R, 1.00);
 
   return m;
 })();
@@ -1526,6 +1722,82 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.18 + wv * 0.12;
     localRot[BONE_UPPER_ARM_R * 3 + 2] =  1.25 + wv * 0.36;
     localRot[BONE_FOREARM_R * 3 + 2]   =  0.65 - wv * 0.22;
+  } else if (clipId === TOTAL_BAT_CLIPS + 0 /* UPPER_DOG_LEASH */) {
+    // Extended overlay 9: right hand holds a dog leash ahead-right at hip height
+    // (matches animal-ecology hand anchor +0.25 fwd / +0.22 right / ~0.94 m), with a
+    // gentle tug cycle and periodic head checks down toward the dog.
+    const tug = Math.sin(th * 2) * 0.09;
+    const check = Math.max(0, Math.sin(th)) ** 2;
+    localRot[BONE_SPINE * 3 + 1]       = -0.06;
+    localRot[BONE_CHEST * 3 + 1]       = -0.10 - check * 0.08;
+    localRot[BONE_CHEST * 3 + 2]       = -0.05;
+    localRot[BONE_NECK * 3 + 1]        = -0.18 * check;
+    localRot[BONE_HEAD * 3 + 1]        = -0.26 * check;
+    localRot[BONE_HEAD * 3 + 2]        = -0.30 * check - 0.04;
+    localRot[BONE_CLAVICLE_R * 3 + 1]  = -0.10;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.06; // slightly out to the right side
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.52 + tug;
+    localRot[BONE_FOREARM_R * 3 + 0]   = -0.12;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.34 - tug * 0.6;
+    localRot[BONE_HAND_R * 3 + 2]      = -0.16;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  0.06 + Math.sin(th) * 0.05;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.28;
+  } else if (clipId === TOTAL_BAT_CLIPS + 1 /* UPPER_LUGGAGE_PULL */) {
+    // Extended overlay 10: right arm trails behind-down gripping a rolling suitcase
+    // handle, torso pitched into the pull, small handle bounce per stride.
+    const bounce = Math.sin(th * 2) * 0.035;
+    localRot[BONE_SPINE * 3 + 2]       = -0.10;
+    localRot[BONE_CHEST * 3 + 1]       =  0.10;
+    localRot[BONE_CHEST * 3 + 2]       = -0.09;
+    localRot[BONE_NECK * 3 + 1]        = -0.06;
+    localRot[BONE_HEAD * 3 + 2]        =  0.10 + Math.max(0, Math.sin(th)) ** 2 * -0.22; // glance back at case
+    localRot[BONE_CLAVICLE_R * 3 + 1]  =  0.12;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.04;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] = -0.66 + bounce; // arm swung behind the hip
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.14 - bounce * 0.5;
+    localRot[BONE_HAND_R * 3 + 2]      =  0.30;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.08;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  0.10 + Math.sin(th) * 0.08;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.36;
+  } else if (clipId === TOTAL_BAT_CLIPS + 2 /* UPPER_FOOD_DRINK */) {
+    // Extended overlay 11: street-food / es-teh sip cycle — right hand lifts cup or
+    // skewer to the mouth and lowers it, left hand steadies food at waist height.
+    const sip = Math.max(0, Math.sin(th)) ** 1.5;
+    const chew = Math.sin(th * 6) * 0.02 * (1 - sip);
+    localRot[BONE_SPINE * 3 + 2]       = -0.06 - sip * 0.04;
+    localRot[BONE_CHEST * 3 + 2]       = -0.05;
+    localRot[BONE_NECK * 3 + 2]        = -0.10 + sip * 0.16;
+    localRot[BONE_HEAD * 3 + 1]        =  Math.sin(th * 2 + 0.5) * 0.08;
+    localRot[BONE_HEAD * 3 + 2]        = -0.12 + sip * 0.20 + chew;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] = -0.12;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  0.44;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  1.02;
+    localRot[BONE_HAND_L * 3 + 2]      = -0.20;
+    localRot[BONE_CLAVICLE_R * 3 + 1]  =  0.08;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] =  0.30;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.46 + sip * 0.48;
+    localRot[BONE_FOREARM_R * 3 + 0]   =  0.10;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.92 + sip * 1.08; // hand reaches mouth at sip peak
+    localRot[BONE_HAND_R * 3 + 2]      = -0.24 + sip * 0.30;
+  } else if (clipId === TOTAL_BAT_CLIPS + 3 /* UPPER_GATE_DOOR */) {
+    // Extended overlay 12: push/pull a gate or door leaf — reach, plant hand, shove
+    // with chest twist, release; smoothstep envelope so the hand dwells on the leaf.
+    const reach = smoothstep(u, 0.05, 0.45) * (1 - smoothstep(u, 0.78, 0.98));
+    const shove = smoothstep(u, 0.45, 0.72) * (1 - smoothstep(u, 0.78, 0.98));
+    localRot[BONE_SPINE * 3 + 1]       = -0.08 * shove;
+    localRot[BONE_SPINE * 3 + 2]       = -0.10 * reach;
+    localRot[BONE_CHEST * 3 + 1]       = -0.12 * shove;
+    localRot[BONE_CHEST * 3 + 2]       = -0.08 * reach;
+    localRot[BONE_NECK * 3 + 1]        = -0.10 * reach;
+    localRot[BONE_HEAD * 3 + 2]        = -0.16 * reach;
+    localRot[BONE_CLAVICLE_R * 3 + 1]  = -0.12 * reach;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.10;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.18 + reach * 0.78 + shove * 0.12;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.72 - reach * 0.52 + shove * 0.10; // elbow extends into push
+    localRot[BONE_HAND_R * 3 + 2]      = -0.34 * reach;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.10;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  0.12 + shove * 0.18;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.48;
   }
 }
 
@@ -1641,12 +1913,65 @@ export function bakeHumanAnimationTexture(opts = {}) {
     }
   }
 
-  // Write upper-body bone mask weights into rows 120..124 (x = boneIdx)
+  // Write upper-body bone mask weights into rows 120..127 (x = boneIdx)
   for (let uTrack = 0; uTrack < UPPER_CLIP_COUNT; uTrack++) {
     const y = BAT_MASK_ROW0 + uTrack;
     for (let b = 0; b < BONE_COUNT; b++) {
       const w = UPPER_BONE_MASKS[uTrack * BONE_COUNT + b];
       writeTexel(b, y, w, w > 0 ? 1 : 0, 0, 1);
+    }
+  }
+
+  /* Extended 12-bone overlays (UPPER_DOG_LEASH..UPPER_GATE_DOOR) packed into the spare
+   * texels x=32..223, y=120..125 of the same texture: per track a 48x6 block holding
+   * 12 bones (1..12) x 12 frames x (qr,qd); pair index p=(bone-1)*12+frame maps to
+   * x=32+track*48+(p%24)*2, y=120+floor(p/24). Masks go to spare row 126. */
+  for (let track = 0; track < UPPER_EXTENDED_COUNT; track++) {
+    for (let f = 0; f < BAT_EXT_FRAMES; f++) {
+      evaluateClipLocalPose(TOTAL_BAT_CLIPS + track, f / BAT_EXT_FRAMES, localRot, rootOff, ikTmp, footTmp);
+      for (let b = 0; b < BONE_COUNT; b++) {
+        quatFromEulerXYZ(localRot[b * 3], localRot[b * 3 + 1], localRot[b * 3 + 2], qLocal);
+        const parent = BONE_PARENT[b];
+        const bx = BONE_BIND_POS[b * 3], by = BONE_BIND_POS[b * 3 + 1], bz = BONE_BIND_POS[b * 3 + 2];
+        if (parent < 0) {
+          worldQ[b].set(qLocal);
+          worldP[b * 3]     = bx + rootOff[0];
+          worldP[b * 3 + 1] = by + rootOff[1];
+          worldP[b * 3 + 2] = bz + rootOff[2];
+        } else {
+          quatMul(worldQ[parent], qLocal, worldQ[b]);
+          quatRotateVec(worldQ[parent],
+            bx - BONE_BIND_POS[parent * 3],
+            by - BONE_BIND_POS[parent * 3 + 1],
+            bz - BONE_BIND_POS[parent * 3 + 2], vRot);
+          worldP[b * 3]     = worldP[parent * 3]     + vRot[0];
+          worldP[b * 3 + 1] = worldP[parent * 3 + 1] + vRot[1];
+          worldP[b * 3 + 2] = worldP[parent * 3 + 2] + vRot[2];
+        }
+        if (b < BAT_EXT_BONE0 || b >= BAT_EXT_BONE0 + BAT_EXT_BONE_COUNT) continue;
+        quatRotateVec(worldQ[b], bx, by, bz, vRot);
+        buildDualQuat(worldQ[b],
+          worldP[b * 3] - vRot[0], worldP[b * 3 + 1] - vRot[1], worldP[b * 3 + 2] - vRot[2],
+          outQr, outQd);
+        if (f === 0) {
+          if (outQr[3] < 0) { outQr.set(outQr.map(v => -v)); outQd.set(outQd.map(v => -v)); }
+        } else {
+          const prev = prevQr[b];
+          if (prev[0] * outQr[0] + prev[1] * outQr[1] + prev[2] * outQr[2] + prev[3] * outQr[3] < 0) {
+            outQr.set(outQr.map(v => -v)); outQd.set(outQd.map(v => -v));
+          }
+        }
+        prevQr[b].set(outQr);
+        const pairIdx = (b - BAT_EXT_BONE0) * BAT_EXT_FRAMES + f;
+        const tx = BAT_EXT_X0 + track * 48 + (pairIdx % 24) * 2;
+        const ty = BAT_MASK_ROW0 + Math.floor(pairIdx / 24);
+        writeTexel(tx,     ty, outQr[0], outQr[1], outQr[2], outQr[3]);
+        writeTexel(tx + 1, ty, outQd[0], outQd[1], outQd[2], outQd[3]);
+      }
+    }
+    for (let b = 0; b < BONE_COUNT; b++) {
+      const w = EXTENDED_UPPER_BONE_MASKS[track * BONE_COUNT + b];
+      writeTexel(BAT_EXT_X0 + track * BONE_COUNT + b, BAT_EXT_MASK_ROW, w, w > 0 ? 1 : 0, 0, 1);
     }
   }
 
@@ -1676,29 +2001,47 @@ export function bakeHumanAnimationTexture(opts = {}) {
  */
 export function sampleBatBoneDQ(halfData, clipId, phase01, boneIdx, outQr, outQd) {
   const fromHalf = THREE.DataUtils.fromHalfFloat;
-  const colBand = clipId & 3;
-  const rowBand = clipId >> 2;
-  const isOneShot = clipId < FULL_CLIP_COUNT && CLIP_LOOPING[clipId] === 0;
+  /* Extended 12-bone overlays are addressed as clipId 20..23 (TOTAL_BAT_CLIPS+track);
+   * bones outside 1..12 have no stored track and sample as identity. */
+  const isExt = clipId >= TOTAL_BAT_CLIPS && clipId < TOTAL_BAT_CLIPS + UPPER_EXTENDED_COUNT;
+  if (isExt && (boneIdx < BAT_EXT_BONE0 || boneIdx >= BAT_EXT_BONE0 + BAT_EXT_BONE_COUNT)) {
+    outQr[0] = 0; outQr[1] = 0; outQr[2] = 0; outQr[3] = 1;
+    outQd[0] = 0; outQd[1] = 0; outQd[2] = 0; outQd[3] = 0;
+    return;
+  }
+  const frames = isExt ? BAT_EXT_FRAMES : BAT_FRAMES;
+  const isOneShot = !isExt && clipId < FULL_CLIP_COUNT && CLIP_LOOPING[clipId] === 0;
   let fPos, f0, f1, frac;
   if (isOneShot) {
-    fPos = clamp(phase01, 0, 1) * (BAT_FRAMES - 1);
-    f0 = Math.min(BAT_FRAMES - 1, Math.floor(fPos));
-    f1 = Math.min(BAT_FRAMES - 1, f0 + 1);
+    fPos = clamp(phase01, 0, 1) * (frames - 1);
+    f0 = Math.min(frames - 1, Math.floor(fPos));
+    f1 = Math.min(frames - 1, f0 + 1);
     frac = fPos - f0;
   } else {
     const p = ((phase01 % 1) + 1) % 1;
-    fPos = p * BAT_FRAMES;
-    f0 = Math.floor(fPos) & (BAT_FRAMES - 1);
-    f1 = (f0 + 1) & (BAT_FRAMES - 1);
+    fPos = p * frames;
+    f0 = Math.floor(fPos) % frames;
+    f1 = (f0 + 1) % frames;
     frac = fPos - Math.floor(fPos);
   }
-  const y = rowBand * BAT_BAND_ROWS + boneIdx;
-  const x0 = colBand * 64 + f0 * 2;
-  const x1 = colBand * 64 + f1 * 2;
-  const o0r = (y * BAT_WIDTH + x0) * 4;
-  const o0d = (y * BAT_WIDTH + x0 + 1) * 4;
-  const o1r = (y * BAT_WIDTH + x1) * 4;
-  const o1d = (y * BAT_WIDTH + x1 + 1) * 4;
+  let o0r, o1r;
+  if (isExt) {
+    const track = clipId - TOTAL_BAT_CLIPS;
+    const pair0 = (boneIdx - BAT_EXT_BONE0) * BAT_EXT_FRAMES + f0;
+    const pair1 = (boneIdx - BAT_EXT_BONE0) * BAT_EXT_FRAMES + f1;
+    o0r = ((BAT_MASK_ROW0 + Math.floor(pair0 / 24)) * BAT_WIDTH
+      + BAT_EXT_X0 + track * 48 + (pair0 % 24) * 2) * 4;
+    o1r = ((BAT_MASK_ROW0 + Math.floor(pair1 / 24)) * BAT_WIDTH
+      + BAT_EXT_X0 + track * 48 + (pair1 % 24) * 2) * 4;
+  } else {
+    const colBand = clipId & 3;
+    const rowBand = clipId >> 2;
+    const y = rowBand * BAT_BAND_ROWS + boneIdx;
+    o0r = (y * BAT_WIDTH + colBand * 64 + f0 * 2) * 4;
+    o1r = (y * BAT_WIDTH + colBand * 64 + f1 * 2) * 4;
+  }
+  const o0d = o0r + 4;
+  const o1d = o1r + 4;
 
   const r0x = fromHalf(halfData[o0r]),     r0y = fromHalf(halfData[o0r + 1]), r0z = fromHalf(halfData[o0r + 2]), r0w = fromHalf(halfData[o0r + 3]);
   const d0x = fromHalf(halfData[o0d]),     d0y = fromHalf(halfData[o0d + 1]), d0z = fromHalf(halfData[o0d + 2]), d0w = fromHalf(halfData[o0d + 3]);
@@ -1720,6 +2063,37 @@ export function sampleBatBoneDQ(halfData, clipId, phase01, boneIdx, outQr, outQd
   outQd[1] -= outQr[1] * corr;
   outQd[2] -= outQr[2] * corr;
   outQd[3] -= outQr[3] * corr;
+}
+
+const _handQr = new Float32Array(4);
+const _handQd = new Float32Array(4);
+const _handLocal = new Float32Array(3);
+
+/**
+ * Sample a hand's world position from the baked BAT `halfData` (real texel fetch +
+ * phase interpolation via sampleBatBoneDQ, never a constant): the hand bone's dual
+ * quaternion transforms its bind position into character-local space (+X forward,
+ * +Y up, +Z right), which is then scaled, yaw-rotated and translated to world.
+ * World yaw convention matches trains-peds-life/animal-ecology: forward =
+ * (cos yaw, -sin yaw) in XZ, right = (sin yaw, cos yaw).
+ *
+ * `clipId` is a BAT clip slot 0..19 (12 full-body + 8 upper) or an extended
+ * 12-bone overlay slot 20..23 (TOTAL_BAT_CLIPS + overlayId - UPPER_DOG_LEASH, so
+ * the dog-leash hand is clipId 20). Writes [x, y, z] into `out` and returns it.
+ */
+export function sampleBatHandWorldInto(halfData, clipId, phase01, x, yaw, z, groundY, scale, rightHand, out) {
+  const bone = rightHand ? BONE_HAND_R : BONE_HAND_L;
+  sampleBatBoneDQ(halfData, clipId, phase01, bone, _handQr, _handQd);
+  dqTransformPoint(_handQr, _handQd,
+    BONE_BIND_POS[bone * 3], BONE_BIND_POS[bone * 3 + 1], BONE_BIND_POS[bone * 3 + 2],
+    _handLocal);
+  const sc = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const cy = Math.cos(yaw || 0), sy = Math.sin(yaw || 0);
+  const lx = _handLocal[0] * sc, ly = _handLocal[1] * sc, lz = _handLocal[2] * sc;
+  out[0] = x + cy * lx + sy * lz;
+  out[1] = (groundY || 0) + ly;
+  out[2] = z - sy * lx + cy * lz;
+  return out;
 }
 
 /* ============================================================================
@@ -1765,6 +2139,19 @@ float _pedHash24(uint s, uint salt) {
   return float(x & 0xFFFFu) * (1.0 / 65536.0);
 }
 
+// aMeta.w packing (packFreqCharAsh): < 16 = plain freqJitter; >= 16 sentinel =
+// 16 + charQ*16 + ashQ + (freq-0.5)*0.99 with 4-bit char/ash codes.
+float _pedFreq() {
+  float w = aMeta.w;
+  return w < 16.0 ? w : 0.5 + fract(w) / 0.99;
+}
+vec2 _pedCharAsh() {
+  float w = aMeta.w;
+  if (w < 16.0) return vec2(0.0);
+  float code = floor(w) - 16.0;
+  return vec2(floor(code / 16.0) / 15.0, mod(code, 16.0) / 15.0);
+}
+
 void _pedFetchClipBone(int clipId, float phase01, int boneIdx, out vec4 outR, out vec4 outD) {
   int colBand = clipId & 3;
   int rowBand = clipId >> 2;
@@ -1797,6 +2184,36 @@ void _pedFetchClipBone(int clipId, float phase01, int boneIdx, out vec4 outR, ou
   outD = qd * invL;
 }
 
+// Extended 12-bone overlay fetch (tracks 9..12): bones 1..12 x 12 frames packed in
+// spare texels x=32..223, y=120..125; pair p=(bone-1)*12+frame -> x=32+track*48+(p%24)*2,
+// y=120+p/24. Bones outside 1..12 return identity (mask weight is 0 there anyway).
+void _pedFetchExtBone(int uTrack, float phase01, int boneIdx, out vec4 outR, out vec4 outD) {
+  if (boneIdx < ${BAT_EXT_BONE0} || boneIdx >= ${BAT_EXT_BONE0 + BAT_EXT_BONE_COUNT}) {
+    outR = vec4(0.0, 0.0, 0.0, 1.0);
+    outD = vec4(0.0);
+    return;
+  }
+  int track = uTrack - ${UPPER_DOG_LEASH};
+  float fp = fract(phase01) * ${BAT_EXT_FRAMES}.0;
+  int f0 = int(floor(fp)) % ${BAT_EXT_FRAMES};
+  int f1 = (f0 + 1) % ${BAT_EXT_FRAMES};
+  float frac = fract(fp);
+  int p0 = (boneIdx - ${BAT_EXT_BONE0}) * ${BAT_EXT_FRAMES} + f0;
+  int p1 = (boneIdx - ${BAT_EXT_BONE0}) * ${BAT_EXT_FRAMES} + f1;
+  ivec2 t0 = ivec2(${BAT_EXT_X0} + track * 48 + (p0 % 24) * 2, ${BAT_MASK_ROW0} + p0 / 24);
+  ivec2 t1 = ivec2(${BAT_EXT_X0} + track * 48 + (p1 % 24) * 2, ${BAT_MASK_ROW0} + p1 / 24);
+  vec4 r0 = texelFetch(uPedBat, t0, 0);
+  vec4 d0 = texelFetch(uPedBat, t0 + ivec2(1, 0), 0);
+  vec4 r1 = texelFetch(uPedBat, t1, 0);
+  vec4 d1 = texelFetch(uPedBat, t1 + ivec2(1, 0), 0);
+  if (dot(r0, r1) < 0.0) { r1 = -r1; d1 = -d1; }
+  vec4 qr = mix(r0, r1, frac);
+  vec4 qd = mix(d0, d1, frac);
+  float invL = inversesqrt(max(dot(qr, qr), 1e-8));
+  outR = qr * invL;
+  outD = qd * invL;
+}
+
 void _pedSampleBlendedBone(int boneIdx, float basePh, uint tr, int uTrack, float uW, float uPh, vec3 chestDelta, out vec4 outR, out vec4 outD) {
   int cA = clamp(int(floor(aAnim0.x + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
   int cB = clamp(int(floor(aAnim0.z + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
@@ -1816,12 +2233,19 @@ void _pedSampleBlendedBone(int boneIdx, float basePh, uint tr, int uTrack, float
     float invL = inversesqrt(max(dot(rA, rA), 1e-8));
     rA *= invL; dA *= invL;
   }
-  // Masked upper-body overlay (phone, umbrella, hail_wave, chat, tap_card, dine, tray, guard — hoisted chestDelta!)
+  // Masked upper-body overlay (phone..guard in clip slots 12..19, extended dog_leash..
+  // gate_door in spare texels — hoisted chestDelta!)
   if (uTrack > 0 && uW > 0.005) {
-    float maskW = texelFetch(uPedBat, ivec2(boneIdx, ${BAT_MASK_ROW0} + uTrack - 1), 0).r * uW;
+    float maskW = (uTrack <= ${UPPER_CLIP_COUNT}
+      ? texelFetch(uPedBat, ivec2(boneIdx, ${BAT_MASK_ROW0} + uTrack - 1), 0).r
+      : texelFetch(uPedBat, ivec2(${BAT_EXT_X0} + (uTrack - ${UPPER_DOG_LEASH}) * ${BONE_COUNT} + boneIdx, ${BAT_EXT_MASK_ROW}), 0).r) * uW;
     if (maskW > 0.005) {
       vec4 rU, dU;
-      _pedFetchClipBone(${FULL_CLIP_COUNT} + uTrack - 1, uPh, boneIdx, rU, dU);
+      if (uTrack <= ${UPPER_CLIP_COUNT}) {
+        _pedFetchClipBone(${FULL_CLIP_COUNT} + uTrack - 1, uPh, boneIdx, rU, dU);
+      } else {
+        _pedFetchExtBone(uTrack, uPh, boneIdx, rU, dU);
+      }
       dU += 0.5 * _pedQMul(vec4(chestDelta, 0.0), rU);
       if (dot(rA, rU) < 0.0) { rU = -rU; dU = -dU; }
       rA = mix(rA, rU, maskW);
@@ -1843,7 +2267,7 @@ void _pedEvalSkin(out vec4 dqR, out vec4 dqD, out float zoomK, out float bagVis)
   float w0 = aSkinWgt.x;
   float w1 = aSkinWgt.y;
   // GPU-driven Meso phase when mesoAutoPhase bit (bit 22) is set -> 0 CPU phase uploads/frame!
-  float basePh = ((tr & 0x400000u) != 0u) ? fract(aAnim0.y + uTime * max(0.35, aMeta.w)) : aAnim0.y;
+  float basePh = ((tr & 0x400000u) != 0u) ? fract(aAnim0.y + uTime * max(0.35, _pedFreq())) : aAnim0.y;
   // Conditional 3D wardrobe sub-mesh visibility (zero extra draw calls; inactive zones collapse cleanly to bone pivot!)
   int cA = clamp(int(floor(aAnim0.x + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
   float hideBag = step(7.5, float(cA)) * step(float(cA), 11.5);
@@ -1866,13 +2290,13 @@ void _pedEvalSkin(out vec4 dqR, out vec4 dqD, out float zoomK, out float bagVis)
   else if (aPaint > 7.5 && aPaint < 8.5) bagVis = wantHoodie;
   else if (aPaint > 8.5 && aPaint < 9.5) bagVis = wantSkirt;
 
-  int uTrack = clamp(int(floor(aAnim1.x + 0.5)), 0, ${UPPER_CLIP_COUNT});
+  int uTrack = clamp(int(floor(aAnim1.x + 0.5)), 0, ${UPPER_OVERLAY_MAX});
   float uW = clamp(aAnim1.y, 0.0, 1.0);
   float uPh = 0.0;
   vec3 chestDelta = vec3(0.0);
   if (uTrack > 0 && uW > 0.005) {
-    float uFreq = max(0.5, aMeta.w);
-    float uDur = (uTrack == 3) ? 0.92 : (uTrack == 5 ? 1.15 : (uTrack == 6 ? 3.20 : (uTrack == 7 ? 2.40 : (uTrack == 8 ? 2.00 : 2.60))));
+    float uFreq = max(0.5, _pedFreq());
+    float uDur = (uTrack == 3) ? 0.92 : (uTrack == 5 ? 1.15 : (uTrack == 6 ? 3.20 : (uTrack == 7 ? 2.40 : (uTrack == 8 ? 2.00 : (uTrack == 9 ? 2.60 : (uTrack == 10 ? 2.20 : (uTrack == 11 ? 3.00 : (uTrack == 12 ? 1.60 : 2.60))))))));
     // Lossless [0..1) phase offset from s24 (fixes IEEE-754 uTime precision collapse!)
     uPh = fract((uTime * uFreq) / uDur + _pedHash24(s24, 7u));
     // Hoist BONE_CHEST anchor fetch ONCE per vertex instead of repeating per bone (cuts 8-16 texelFetches!)
@@ -2004,6 +2428,7 @@ export const PED_BAT_POS_CHUNK = `#include <begin_vertex>
   vPedSeed = aMeta.x;
   vPedTraits = aMeta.z;
   vPedRain = (aMeta.y >= 0.0 && aMeta.y <= 1.0) ? clamp(aMeta.y, 0.0, 1.0) : clamp(fract(aMeta.y) / 0.99, 0.0, 1.0);
+  vPedAf = _pedCharAsh();
   transformed = _pedMorphBindPose(transformed);
   transformed = _pedDqPoint(_pedDqR, _pedDqD, transformed);
   transformed = _pedApplyPosture(transformed, clamp(aAnim1.z, -0.35, 0.35), clamp(aAnim1.w, -0.35, 0.35), clamp(_pedProne, 0.0, 1.0));
@@ -2194,6 +2619,14 @@ export const PED_BAT_FRAG_COLOR_CHUNK = `#include <color_fragment>
       }
       diffuseColor.rgb = skC;
     }
+    // Disaster char/ash (packed aMeta.w sentinel -> vPedAf): char blackens with a
+    // warm burnt tint and hash speckle; ash dusts upward-facing cloth/skin grey.
+    if (vPedAf.x > 0.001 || vPedAf.y > 0.001) {
+      float speckle = 0.55 + 0.45 * h3;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.028, 0.022), clamp(vPedAf.x * speckle, 0.0, 0.94));
+      float ashTop = 0.35 + 0.65 * smoothstep(0.55, 1.55, lp.y);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.58, 0.55), clamp(vPedAf.y * ashTop * (0.45 + 0.4 * h4), 0.0, 0.82));
+    }
   }`;
 
 export const PED_BAT_FRAG_ROUGH_CHUNK = `#include <roughnessmap_fragment>
@@ -2205,6 +2638,8 @@ export const PED_BAT_FRAG_ROUGH_CHUNK = `#include <roughnessmap_fragment>
       roughnessFactor = 0.24; // glossy helmet / safety hardhat!
     } else if (vPedPaint < 0.5) {
       roughnessFactor = diffuseColor.r > 0.28 ? 0.62 : 0.54; // soft skin vs sneaker leather/rubber
+    } else if (vPedAf.x > 0.05 || vPedAf.y > 0.05) {
+      roughnessFactor = 0.96; // matte char / ash dust
     } else if (vPedRain > 0.35 && vPedPaint > 0.5 && vPedPaint < 1.5) {
       roughnessFactor = 0.32; // slick wet rain poncho
     } else {
@@ -2300,7 +2735,8 @@ flat varying vec3 vPedInstCol;
 varying float vPedPaint;
 flat varying float vPedSeed;
 flat varying float vPedTraits;
-flat varying float vPedRain;`;
+flat varying float vPedRain;
+varying vec2 vPedAf; // per-instance char/ash from aMeta.w (constant across the primitive)`;
   const pedMat = patch(new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.82,
@@ -2504,7 +2940,7 @@ export function updateHumanBlendState(agent, dt, opts = null) {
   let wantUpperW = 0;
   if (allowUpper) {
     const gesture = opts?.upperClip ?? agent.upperClip ?? null;
-    if (gesture !== null && gesture > 0 && gesture <= UPPER_CLIP_COUNT) {
+    if (gesture !== null && gesture > 0 && gesture <= UPPER_OVERLAY_MAX) {
       wantUpper = gesture;
       wantUpperW = 1.0;
     } else if (umbHold > 0.05) {
@@ -2521,6 +2957,18 @@ export function updateHumanBlendState(agent, dt, opts = null) {
       wantUpperW = 1.0;
     } else if (actM >= 8.5 && actM < 9.5) {
       wantUpper = UPPER_CARRY_TRAY;
+      wantUpperW = 1.0;
+    } else if (actM === ACTM_DOG_LEASH) {
+      wantUpper = UPPER_DOG_LEASH;
+      wantUpperW = 1.0;
+    } else if (actM === ACTM_LUGGAGE_PULL) {
+      wantUpper = UPPER_LUGGAGE_PULL;
+      wantUpperW = 1.0;
+    } else if (actM === ACTM_FOOD_DRINK) {
+      wantUpper = UPPER_FOOD_DRINK;
+      wantUpperW = 1.0;
+    } else if (actM === ACTM_GATE_DOOR) {
+      wantUpper = UPPER_GATE_DOOR;
       wantUpperW = 1.0;
     } else if (actM >= 9.5 && actM < 10.5) {
       wantUpper = UPPER_WORK_GUARD;

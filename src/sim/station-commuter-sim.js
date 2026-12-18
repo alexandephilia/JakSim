@@ -120,6 +120,23 @@ const _UNDERGROUND_MRT_ORDER = [
   'mrt_bundaran_hi', 'mrt_dukuh_atas', 'mrt_setiabudi', 'mrt_benhil', 'mrt_istora', 'mrt_senayan',
 ];
 
+/* Scheduled underground MRT Ratangga consists (replaces the old railTrainId=-2 quick timer).
+   Pure timetable function of accumulated sim time: southbound (Bundaran HI -> Senayan) and
+   northbound consists depart their terminus every MRT_HEADWAY_S, dwell MRT_DWELL_S at every
+   underground station, and run each segment at MRT_AVG_SPEED_MPS (interstation average incl.
+   accel/brake, sim-time compressed like the 90 s headway). Consist ids are >= 9000 and cycle
+   through a fixed fleet per direction, so an id is only reused long after its previous trip
+   (one-way trip ~349 s < 8 slots x 90 s) has emptied. Ids >= 9000 never index ctx.TRAINS. */
+export const MRT_RATANGGA_SCHEDULE = Object.freeze({
+  headwayS: 90,
+  dwellS: 16,
+  avgSpeedMps: 18,
+  consistIdBase: 9000,
+  fleetPerDirection: 8,
+  southboundPhaseS: 44, /* SB departures from Bundaran HI at t=44 + k*90 (earlier slots already en route at t=0) */
+  northboundPhaseS: 89, /* NB departures from Senayan staggered half a headway against SB */
+});
+
 function _isDepotStation(rs) {
   if (!rs) return true;
   if (rs.kind === 'depot' || rs.mode === 'depot') return true;
@@ -206,6 +223,125 @@ export function initStationCommuterSim(ctx) {
     }
   }
 
+  /* --- Scheduled Ratangga timetable (deterministic in accumulated sim time, no Math.random) --- */
+  const _mrtStops = _UNDERGROUND_MRT_ORDER.map(id => _stationById.get(id)).filter(Boolean);
+  const _mrtSegS = []; /* _mrtSegS[i] = run time between stop i and i+1 */
+  for (let i = 0; i + 1 < _mrtStops.length; i++) {
+    const a = _mrtStops[i], b = _mrtStops[i + 1];
+    _mrtSegS.push(Math.max(18, Math.hypot(b.platX - a.platX, b.platZ - a.platZ) / MRT_RATANGGA_SCHEDULE.avgSpeedMps));
+  }
+  let _mrtClock = 0; /* accumulated sim seconds, advanced by beginRailFrame(dt) */
+
+  /* Itinerary of one scheduled consist slot: dir +1 = SB (stop index rising), -1 = NB.
+     Slot k departs its terminus at phase + k*headway; returns per-stop arrive/depart times
+     in travel order. Terminus dwell precedes departure; final stop dwells for alighting. */
+  function _mrtItinerary(dir, slot) {
+    const S = MRT_RATANGGA_SCHEDULE;
+    const phase = dir > 0 ? S.southboundPhaseS : S.northboundPhaseS;
+    const departTerminusAt = phase + slot * S.headwayS;
+    const order = [];
+    for (let n = 0; n < _mrtStops.length; n++) order.push(dir > 0 ? n : _mrtStops.length - 1 - n);
+    const stops = [];
+    let t = departTerminusAt;
+    for (let n = 0; n < order.length; n++) {
+      const idx = order[n];
+      if (n === 0) {
+        stops.push({ idx, arriveAt: t - S.dwellS, departAt: t });
+      } else {
+        const seg = _mrtSegS[Math.min(order[n - 1], idx)];
+        const arriveAt = t + seg;
+        stops.push({ idx, arriveAt, departAt: arriveAt + S.dwellS });
+        t = arriveAt + S.dwellS;
+      }
+    }
+    const fleetIdx = ((slot % S.fleetPerDirection) + S.fleetPerDirection) % S.fleetPerDirection;
+    return {
+      dir,
+      slot,
+      consistId: S.consistIdBase + (dir > 0 ? 0 : 100) + fleetIdx,
+      stops,
+      startAt: stops[0].arriveAt,
+      endAt: stops[stops.length - 1].departAt,
+    };
+  }
+
+  /* Consist of `dir` dwelling at stop `stationIdx` at time `now`, or null. */
+  function _mrtDwellingAt(dir, stationIdx, now) {
+    const S = MRT_RATANGGA_SCHEDULE;
+    const phase = dir > 0 ? S.southboundPhaseS : S.northboundPhaseS;
+    const k0 = Math.floor((now - phase) / S.headwayS);
+    for (let slot = k0 - 4; slot <= k0 + 1; slot++) {
+      const trip = _mrtItinerary(dir, slot);
+      for (let n = 0; n < trip.stops.length; n++) {
+        const s = trip.stops[n];
+        if (s.idx === stationIdx && now >= s.arriveAt && now < s.departAt) return { trip, stop: s };
+      }
+    }
+    return null;
+  }
+
+  /* Next departure of `dir` from `stationId` at/after `at` (audit/harness surface). */
+  function nextMrtDeparture(stationId, dir, at = _mrtClock) {
+    const stationIdx = _UNDERGROUND_MRT_ORDER.indexOf(stationId);
+    if (stationIdx < 0 || !_mrtStops[stationIdx]) return null;
+    const S = MRT_RATANGGA_SCHEDULE;
+    const phase = dir > 0 ? S.southboundPhaseS : S.northboundPhaseS;
+    const k0 = Math.floor((at - phase) / S.headwayS);
+    let best = null;
+    for (let slot = k0 - 4; slot <= k0 + 2; slot++) {
+      const trip = _mrtItinerary(dir, slot);
+      for (let n = 0; n < trip.stops.length; n++) {
+        const s = trip.stops[n];
+        if (s.idx !== stationIdx || s.departAt < at) continue;
+        if (!best || s.departAt < best.departAt) {
+          best = { consistId: trip.consistId, dir, stationId, arriveAt: s.arriveAt, departAt: s.departAt, waitS: Math.max(0, s.arriveAt - at) };
+        }
+      }
+    }
+    return best;
+  }
+
+  /* Keep txMgr train entries for the scheduled fleet truthful every frame: doorOpen only
+     during a scheduled dwell (so canBoardTrain/beginRailBoard enforce alight-before-board
+     and capacity for MRT exactly as for KRL), bound to the dwelling station. */
+  function _syncMrtConsists() {
+    const S = MRT_RATANGGA_SCHEDULE;
+    let dwelling = 0;
+    for (let d = 0; d < 2; d++) {
+      const dir = d === 0 ? 1 : -1;
+      const phase = dir > 0 ? S.southboundPhaseS : S.northboundPhaseS;
+      const k0 = Math.floor((_mrtClock - phase) / S.headwayS);
+      for (let slot = k0 - 4; slot <= k0 + 1; slot++) {
+        const trip = _mrtItinerary(dir, slot);
+        const tr = txMgr.bindTrainToStation(trip.consistId, null);
+        tr.mode = 'mrt';
+        tr.doorOpen = 0;
+        if (_mrtClock < trip.startAt || _mrtClock >= trip.endAt) continue;
+        for (let n = 0; n < trip.stops.length; n++) {
+          const s = trip.stops[n];
+          const st = _mrtStops[s.idx];
+          if (_mrtClock >= s.arriveAt && _mrtClock < s.departAt) {
+            tr.doorOpen = 1;
+            tr.stationId = st.id;
+            tr.x = st.platX; tr.y = st.yPlat; tr.z = st.platZ;
+            dwelling++;
+            break;
+          }
+          const next = trip.stops[n + 1];
+          if (next && _mrtClock >= s.departAt && _mrtClock < next.arriveAt) {
+            const nst = _mrtStops[next.idx];
+            const f = (_mrtClock - s.departAt) / Math.max(1, next.arriveAt - s.departAt);
+            tr.x = st.platX + (nst.platX - st.platX) * f;
+            tr.y = st.yPlat;
+            tr.z = st.platZ + (nst.platZ - st.platZ) * f;
+            break;
+          }
+        }
+      }
+    }
+    audit.mrtDwellingConsists = dwelling;
+  }
+
   const audit = {
     unifiedPedsOnly: true,
     separateDecorativeNpcs: 0,
@@ -219,6 +355,9 @@ export function initStationCommuterSim(ctx) {
     emergencyEgresses: 0,
     openStops: [],
     ticks: 0,
+    mrtHeadwayS: MRT_RATANGGA_SCHEDULE.headwayS,
+    mrtDwellS: MRT_RATANGGA_SCHEDULE.dwellS,
+    mrtDwellingConsists: 0,
   };
   if (typeof window !== 'undefined') window.__stationCommuterAudit = audit;
   ctx.state.RAIL_BOARDING_STATS = audit;
@@ -298,6 +437,8 @@ export function initStationCommuterSim(ctx) {
     }
     audit.openDoorTrains = openCnt;
     audit.ticks = ++ticks;
+    _mrtClock += Math.max(0, dt || 0);
+    _syncMrtConsists();
   }
 
   function findNearRailStation(x, z, maxR = 46) {
@@ -372,6 +513,8 @@ export function initStationCommuterSim(ctx) {
         if (hz && hz.overpressure > 0.45) p.disasterPose = hz.overpressure > 0.9 ? 'fall_prone' : 'duck_cover';
       }
       p._railStairS = 0;
+      p._mrtPlan = null;
+      p._mrtTrip = null;
       p.st = st = 'rail_stair_out';
       p.stT = 18;
     }
@@ -446,8 +589,11 @@ export function initStationCommuterSim(ctx) {
       p.stT -= dt;
       if (p.stT <= 0) {
         p.railDestSt = _pickDestRailStation(rSt, p.goalX, p.goalZ);
+        p._mrtPlan = null;
         p.st = 'rail_wait';
-        p.stT = rSt.underground ? rr(8, 18) : rr(90, 160);
+        /* Underground: wait for the next scheduled Ratangga consist (<= one 90 s headway,
+           plus slack for a full consist); only a sustained blackout makes the rider give up. */
+        p.stT = rSt.underground ? MRT_RATANGGA_SCHEDULE.headwayS * 2 + MRT_RATANGGA_SCHEDULE.dwellS : rr(90, 160);
         return { handled: true, mv: 0, actM: 4, visible: !rSt.underground };
       }
       return { handled: true, mv: 0, actM: 2, visible: !rSt.underground };
@@ -458,19 +604,46 @@ export function initStationCommuterSim(ctx) {
       p.stT -= dt;
       const blackout = _resolveOutage(rSt.platX ?? rSt.x, rSt.platZ ?? rSt.z);
       if (!blackout && rSt.underground) {
-        /* Underground MRT Ratangga headway arrival: board cleanly and ride to another MRT station! */
-        if (p.stT <= 0) {
-          const destSt = p.railDestSt && p.railDestSt.mode === 'mrt'
-            ? p.railDestSt
-            : _pickUndergroundMrtDest(rSt, R);
-          p.railOriginId = rSt.id;
+        /* Wait for the next scheduled Ratangga consist in the destination direction and
+           board during its 16 s dwell through the same txMgr interlock as KRL. */
+        if (!p._mrtPlan || p._mrtPlan.originId !== rSt.id) {
+          const originIdx = _UNDERGROUND_MRT_ORDER.indexOf(rSt.id);
+          let destSt = p.railDestSt && p.railDestSt.mode === 'mrt' ? p.railDestSt : null;
+          let destIdx = destSt ? _UNDERGROUND_MRT_ORDER.indexOf(destSt.id) : -1;
+          if (destIdx < 0) {
+            /* Elevated MRT goals ride to the last underground stop in that direction;
+               no goal at all picks another underground station. */
+            destIdx = destSt
+              ? (destSt.platZ >= rSt.platZ ? _mrtStops.length - 1 : 0)
+              : _UNDERGROUND_MRT_ORDER.indexOf(_pickUndergroundMrtDest(rSt, R).id);
+            destSt = _mrtStops[destIdx];
+          }
+          if (destIdx === originIdx) {
+            destIdx = originIdx === 0 ? 1 : originIdx - 1;
+            destSt = _mrtStops[destIdx];
+          }
           p.railDestSt = destSt;
-          p.railTrainId = -2; // underground MRT consist
-          p.railUndergroundRideT = Math.max(12, Math.hypot(destSt.platX - rSt.platX, destSt.platZ - rSt.platZ) / 16.0);
-          p.st = 'riding_rail';
-          p.stT = p.railUndergroundRideT;
-          audit.ridingTrains++;
-          return { handled: true, mv: 0, actM: 0, visible: false };
+          p._mrtPlan = { originId: rSt.id, originIdx, destIdx, dir: destIdx > originIdx ? 1 : -1 };
+        }
+        const plan = p._mrtPlan;
+        const dwelling = _mrtDwellingAt(plan.dir, plan.originIdx, _mrtClock);
+        if (dwelling) {
+          const consistId = dwelling.trip.consistId;
+          if (!(txMgr.getTrainState?.(consistId)?.doorOpen > 0.35)) _syncMrtConsists();
+          const pendingAlight = _pendingAlightByTrain.get(consistId) || 0;
+          if (txMgr.canBoardTrain(consistId, pendingAlight) && txMgr.beginRailBoard(consistId, p.id)) {
+            p.railTrainId = consistId;
+            p.railOriginId = rSt.id;
+            p._mrtTrip = dwelling.trip;
+            p.tx = p.x; /* concourse door threshold where the rider already stands */
+            p.tz = p.z;
+            p.railTargetY = rSt.yPlat;
+            p.st = 'rail_board';
+            p.stT = Math.min(6.0, Math.max(0.6, dwelling.stop.departAt - _mrtClock));
+            audit.activeBoarding++;
+            return { handled: true, mv: 1.0, actM: 6, visible: false };
+          }
+          /* Alighting riders still crossing, or consist full: stay for this/next dwell. */
         }
         return { handled: true, mv: 0, actM: 4, visible: false };
       }
@@ -534,30 +707,55 @@ export function initStationCommuterSim(ctx) {
 
     /* 5) Riding Inside Live Train (Surface/Elevated KRL/MRT/LRT/ARS/KAI or Underground MRT) */
     if (st === 'riding_rail') {
-      /* Underground MRT consist progression */
-      if (p.railTrainId === -2 && p.railDestSt) {
-        if (!_resolveOutage(p.x, p.z)) p.stT -= dt;
-        const frac = clamp(1 - p.stT / Math.max(1, p.railUndergroundRideT || 14), 0, 1);
-        p.x = rSt.platX + (p.railDestSt.platX - rSt.platX) * frac;
-        p.z = rSt.platZ + (p.railDestSt.platZ - rSt.platZ) * frac;
-        p.y = p.railDestSt.yPlat;
-        if (p.stT <= 0) {
-          const destSt = p.railDestSt;
+      /* Scheduled Ratangga consist progression (ids >= 9000, never ctx.TRAINS indices):
+         position is the timetable itself — dwell at each stop, run each segment, alight
+         during the destination dwell through txMgr like any other rail rider. */
+      if (p.railTrainId >= MRT_RATANGGA_SCHEDULE.consistIdBase && p._mrtTrip && p._mrtPlan) {
+        const trip = p._mrtTrip;
+        const destStop = trip.stops.find(s => s.idx === p._mrtPlan.destIdx);
+        p.stT = Math.max(0, (destStop ? destStop.arriveAt : _mrtClock) - _mrtClock);
+        if (destStop && _mrtClock >= destStop.arriveAt) {
+          const destSt = _mrtStops[p._mrtPlan.destIdx];
           const exitPortal = _pickStationPortal(destSt, p.goalX ?? destSt.x, p.goalZ ?? destSt.z);
           const exitSt = exitPortal
             ? { ...destSt, x: exitPortal.x, z: exitPortal.z, portalRef: exitPortal.ref, stairPath: exitPortal.stairPath || destSt.stairPath }
             : destSt;
+          _pendingAlightByTrain.set(p.railTrainId, (_pendingAlightByTrain.get(p.railTrainId) || 0) + 1);
+          txMgr.beginRailAlight(p.railTrainId, p.id);
           audit.ridingTrains = Math.max(0, audit.ridingTrains - 1);
+          audit.activeAlighting++;
           p.railStation = exitSt;
-          p.railTrainId = -1;
           p.x = exitSt.stairPath ? exitSt.stairPath.pts[exitSt.stairPath.pts.length - 1][0] : exitSt.platX;
           p.y = exitSt.yPlat;
           p.z = exitSt.stairPath ? exitSt.stairPath.pts[exitSt.stairPath.pts.length - 1][2] : exitSt.platZ;
-          p.st = 'rail_tap_out';
-          p.stT = rr(0.55, 0.85);
-          audit.turnstileTaps++;
+          p._railDoorX = p.x;
+          p._railDoorZ = p.z;
+          p.tx = p.x;
+          p.tz = p.z;
+          p._mrtTrip = null;
+          p._mrtPlan = null;
+          p.st = 'rail_alight';
+          p.stT = 7.0;
           p._visSnap = false;
-          return { handled: true, mv: 0, actM: 2, visible: false };
+          return { handled: true, mv: 1.0, actM: 6, visible: false };
+        }
+        /* Timetable position: dwelling at a stop, or running the segment after it. */
+        for (let n = 0; n < trip.stops.length; n++) {
+          const s = trip.stops[n];
+          const st = _mrtStops[s.idx];
+          if (_mrtClock < s.departAt) {
+            p.x = st.platX; p.y = st.yPlat; p.z = st.platZ;
+            break;
+          }
+          const next = trip.stops[n + 1];
+          if (next && _mrtClock < next.arriveAt) {
+            const nst = _mrtStops[next.idx];
+            const f = clamp((_mrtClock - s.departAt) / Math.max(1, next.arriveAt - s.departAt), 0, 1);
+            p.x = st.platX + (nst.platX - st.platX) * f;
+            p.y = st.yPlat;
+            p.z = st.platZ + (nst.platZ - st.platZ) * f;
+            break;
+          }
         }
         return { handled: true, mv: 0, actM: 0, visible: false };
       }
@@ -718,6 +916,8 @@ export function initStationCommuterSim(ctx) {
     }
     p.railStation = null;
     p.railDestSt = null;
+    p._mrtPlan = null;
+    p._mrtTrip = null;
     p._railStairS = 0;
     p.st = 'walk'; p.stT = rr(18, 36);
     return null;
@@ -783,6 +983,9 @@ export function initStationCommuterSim(ctx) {
     placeWaitingCommuterOnStation,
     placeAlightingCommuterFromTrain,
     openByStation: _openByStation,
+    nextMrtDeparture,
+    mrtNow: () => _mrtClock,
+    mrtSchedule: MRT_RATANGGA_SCHEDULE,
     stations: STATIONS,
     stationById: _stationById,
     audit,

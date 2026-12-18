@@ -9,7 +9,7 @@ import { attachCpuDropOnUpload, quantizeMobileGeometry } from './tile-stream-man
  *
  * Architecture:
  *  - Hot GPU Residency   : Bounded by dynamic `MemoryGovernor`-scaled GPU VBO budget (`gpuBudgetBytes`).
- *  - Warm RAM Blobs      : Losslessly compressed blobs (`ramBlobBudgetBytes`) with ZERO-COPY worker `unpack` round-trip.
+ *  - Warm RAM Blobs      : Losslessly compressed immutable blobs (`ramBlobBudgetBytes`); `unpack` sends the worker a clone, never the blob itself.
  *  - Cold OPFS Disk Spill: Off-frustum parked blobs exceeding `ramBlobBudgetBytes` spill to OPFS (`jaksim-coldgeo-v1`)
  *                          so panning across all of Jakarta never accumulates unbounded compressed ArrayBuffers in JS RAM.
  *  - Desktop Vertex Diet : Automatically quantizes unquantized static `Float32` normals (`12B->3B`) & colors (`12B->3B`)
@@ -511,7 +511,11 @@ export function createGeometryColdStore(ctx, opts = {}) {
 
   function _dispatchUnpack(e, sendBufs, fromOpfs, priority, epoch) {
     pool.submit({ op: 'unpack', bufs: sendBufs }, {
-      transfer: sendBufs,
+      // No transfer list: postMessage structured-clones the compressed bufs, so the
+      // immutable backing blob (or the OPFS copy promoted below) is never detached.
+      // The worker answers with only the unpacked bufs; transferring sendBufs would
+      // destroy the only compressed copy and force a re-pack on the next offscreen cycle.
+      transfer: [],
       priority,
       bytes: e.bytes,
       tag: 'warm',
@@ -521,7 +525,8 @@ export function createGeometryColdStore(ctx, opts = {}) {
         codecBytes = Math.max(0, codecBytes - e.bytes);
         warmInFlight = Math.max(0, warmInFlight - 1);
         if (e.dead) return;
-        // Zero-copy restoration of compressed blob buffers (supports real round-trip worker AND non-detaching test mocks)
+        // Restore/promote the compressed backing when it is not already resident
+        // (OPFS reads); a resident RAM blob was never detached, so it stays as-is.
         if (Array.isArray(res?.srcBufs) && res.srcBufs.length === e.attrs.length && res.srcBufs.every(b => b && b.byteLength > 0)) {
           if (!e.blob) {
             e.blob = res.srcBufs;
@@ -559,11 +564,9 @@ export function createGeometryColdStore(ctx, opts = {}) {
     reserveCodec(e);
     warmInFlight++;
     if (e.blob) {
-      // Zero-copy transfer into worker: detach e.blob while in-flight; worker transfers srcBufs back!
-      const sendBufs = e.blob;
-      e.blob = null;
-      stats.blobBytes = Math.max(0, stats.blobBytes - e.blobBytes);
-      _dispatchUnpack(e, sendBufs, false, priority, epoch);
+      // Keep e.blob resident as the immutable backing; _dispatchUnpack clones it
+      // into the worker, so revisits warm from the same blob with no re-pack.
+      _dispatchUnpack(e, e.blob, false, priority, epoch);
       return;
     }
     if (e.opfsKey) {
@@ -852,7 +855,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
       lastSweep = frame;
       const minIdle = overSevere ? 24 : 90;
       const toEvict = pickEvictions(entries, stats.gpuBytes, budget, frame, minIdle);
-      const maxPerSweep = mLite ? 12 : (overSevere ? 72 : 24);
+      const maxPerSweep = mLite ? 4 : 6; /* amortized eviction: cap dispose work per sweep (frame pacing); governor gpuVbo evictor handles pressure bursts */
       for (let i = 0; i < toEvict.length && i < maxPerSweep; i++) evict(toEvict[i]);
     }
 

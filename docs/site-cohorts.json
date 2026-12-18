@@ -1,8 +1,8 @@
 {
   "version": 1,
   "source": "world.json.gz",
-  "key": "652817676075c923f04f4d32ca049d7951bc0f918a11e0ad918bebe4fdb0da30",
-  "world": "b241ae2396b351e6372dc583f7266cb5934d484cc4652844f97f37d674994d20",
+  "key": "7f706a0ec2795b9e14cca075e86b9db7f2984935eb8f74a78c969d41b73264f2",
+  "world": "6c1ec612f1faeb2be1ee925e3f2a737db682d1d51dc28ab674fafe27af94714f",
   "total": 108369,
   "parts": 209,
   "unique": 108368,
@@ -17,23 +17,23 @@
   "environment": {
     "street": {
       "no-setback": 34105,
-      "facing": 50708,
-      "unknown": 21312,
+      "facing": 50712,
+      "unknown": 21308,
       "misaligned": 2113,
       "no-ground-street": 131
     },
     "access": {
       "vehicle-capable": 61931,
-      "pedestrian-only": 22882
+      "pedestrian-only": 22886
     },
     "withPublicStrip": 44026,
     "addressDiffers": 7,
-    "addressOnUnnamedWay": 15997
+    "addressOnUnnamedWay": 16001
   },
   "routes": {
-    "protected": 20689,
-    "identity": 5701,
-    "civic": 8379,
+    "protected": 20694,
+    "identity": 5697,
+    "civic": 8378,
     "wide": 1017,
     "house": 9801,
     "access": 41251,
@@ -47,8 +47,8 @@
   },
   "districts": {
     "cbd_core": {
-      "protected": 1074,
-      "identity": 331,
+      "protected": 1077,
+      "identity": 328,
       "civic": 178,
       "wide": 67,
       "access": 510,
@@ -62,9 +62,9 @@
       "strip": 9
     },
     "tanah_abang_kampung": {
-      "protected": 3917,
-      "identity": 982,
-      "civic": 1787,
+      "protected": 3919,
+      "identity": 981,
+      "civic": 1786,
       "house": 1880,
       "access": 9602,
       "row": 1425,

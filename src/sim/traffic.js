@@ -1182,8 +1182,8 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
   }
 
   const vehMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.38, clippingPlanes: SLAB_CLIP, clipShadows: true }), 'veh', sh => {
-    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aLight; attribute float aBrake; attribute float aVehId; attribute float aWheel; attribute float aPaint; attribute float aMatId; varying float vLight; varying float vBrake; varying float vPaint; varying float vMatId; varying float vVehY; varying float vVehId; varying float vWheel; varying vec3 vLocalPos;');
-    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vBrake = aBrake; vPaint = aPaint; vMatId = aMatId; vVehY = position.y; vVehId = aVehId; vWheel = aWheel; vLocalPos = position;');
+    sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute float aLight; attribute float aBrake; attribute float aVehId; attribute float aWheel; attribute float aPaint; attribute float aMatId; attribute vec4 aWheelPivot; varying vec4 vWheelPivot; varying float vLight; varying float vBrake; varying float vPaint; varying float vMatId; varying float vVehY; varying float vVehId; varying float vWheel; varying vec3 vLocalPos;');
+    sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vBrake = aBrake; vPaint = aPaint; vMatId = aMatId; vVehY = position.y; vVehId = aVehId; vWheel = aWheel; vLocalPos = position; vWheelPivot = aWheelPivot;');
     sh.vertexShader = rep(sh.vertexShader, '#include <color_vertex>', `vColor = vec3(1.0); vColor *= color;
       #ifdef USE_INSTANCING_COLOR
       float _pId = floor(aPaint + 0.5);
@@ -1198,7 +1198,7 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
         vColor *= mix(vec3(1.0), instanceColor.xyz, aPaint);
       }
       #endif`);
-    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vLight; varying float vBrake; varying float vPaint; varying float vMatId; varying float vVehY; varying float vVehId; varying float vWheel; varying vec3 vLocalPos;');
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec4 vWheelPivot; varying float vLight; varying float vBrake; varying float vPaint; varying float vMatId; varying float vVehY; varying float vVehId; varying float vWheel; varying vec3 vLocalPos;');
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float _vWet = wetAt(vWPos.xz);
       float _vRain = rainAt(vWPos.xz);
@@ -1209,11 +1209,11 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
       float _isTrim   = step(3.5, _mId) * step(_mId, 4.5);
       float _isAlum   = step(4.5, _mId);
       roughnessFactor = _isGlass > 0.5 ? 0.045 : (_isRubber > 0.5 ? 0.88 : (_isChrome > 0.5 ? 0.17 : (_isTrim > 0.5 ? 0.64 : (_isAlum > 0.5 ? 0.34 : 0.14))));
-      /* Displacement-locked wheel tread & alloy spoke rotation driven by aWheel = integral(v / wheelR * dt) */
-      if ((_isRubber > 0.5 || _isChrome > 0.5) && vVehY < 1.04 && abs(vLocalPos.z) > 0.28) {
-        float _wAx = vLocalPos.x - round(vLocalPos.x * 0.72) / 0.72;
-        float _wHubY = vVehY > 0.54 ? 0.48 : 0.33;
-        float _wAng = atan(vVehY - _wHubY, _wAx) + vWheel;
+      /* Displacement-locked wheel tread & alloy spoke rotation driven by aWheel = integral(v / wheelR * dt),
+         phased about the baked per-wheel axle centre aWheelPivot.xy (w: 2 steered front, 1 rear, 0 body).
+         Geometries without the attribute (boat/bike on vehMat) read aMatId 0, so the material gate excludes them. */
+      if ((_isRubber > 0.5 || _isChrome > 0.5) && vWheelPivot.w > 0.5) {
+        float _wAng = atan(vVehY - vWheelPivot.y, vLocalPos.x - vWheelPivot.x) + vWheel;
         float _spoke = 0.5 + 0.5 * cos(_wAng * 5.0);
         diffuseColor.rgb *= mix(1.0, 0.85 + 0.25 * _spoke, _isChrome > 0.5 ? 0.58 : 0.24);
       }

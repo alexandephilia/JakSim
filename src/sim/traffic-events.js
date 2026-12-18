@@ -15,6 +15,12 @@
  *      - Triggers upstream lateral yielding + APILL green-wave signal preemption
  *      - Clears cleanly in 90..180 s (never permanently deadlocking corridors)
  *   4. Temporary Single-Lane Roadwork Closures & Localized Rain Puddle Slowdowns
+ *   5. 11-Family Citywide Procedural Event Director (CITY_EVENT_FAMILIES):
+ *      localized zone events (power outage -> WorldContext.addOutageZone,
+ *      flood waterlogging, fallen tree, pasar tumpah market spillover,
+ *      VIP convoy escort, CFD closure, ...) each imposing a real speed
+ *      multiplier via queryCityEventSlowdown / lane-obstruction speedMul,
+ *      expiring cleanly and releasing any coupled outage zone.
  */
 
 import { clamp, smoothstep, OD_ZONES } from './unified-agent-kernel.js';
@@ -22,6 +28,39 @@ import { clamp, smoothstep, OD_ZONES } from './unified-agent-kernel.js';
 export const INC_MOGOK    = 'mogok';
 export const INC_ACCIDENT = 'accident';
 export const INC_ROADWORK = 'roadwork';
+
+/* 11-family citywide event catalogue. The first six families are the
+   director's original procedural systems (breakdown / collision /
+   roadwork / rain puddle / commuter rush wave / CFD closure); the rest
+   are localized zone events. `speedMul` is the in-zone traffic speed
+   multiplier at full severity; radius/duration are trigger defaults. */
+export const EVT_VEHICLE_BREAKDOWN     = 'vehicle_breakdown';
+export const EVT_MINOR_COLLISION       = 'minor_collision';
+export const EVT_ROADWORK_LANE_CLOSURE = 'roadwork_lane_closure';
+export const EVT_RAIN_PUDDLE_SLOWDOWN  = 'rain_puddle_slowdown';
+export const EVT_COMMUTER_RUSH_WAVE    = 'commuter_rush_wave';
+export const EVT_CFD_ROAD_CLOSURE      = 'cfd_road_closure';
+export const EVT_LOCALIZED_POWER_OUTAGE = 'localized_power_outage';
+export const EVT_FLOOD_WATERLOGGING    = 'flood_waterlogging';
+export const EVT_FALLEN_TREE           = 'fallen_tree';
+export const EVT_STREET_MARKET_SPILLOVER = 'street_market_spillover';
+export const EVT_VIP_CONVOY_ESCORT     = 'vip_convoy_escort';
+
+export const CITY_EVENT_FAMILIES = Object.freeze([
+  Object.freeze({ id: EVT_VEHICLE_BREAKDOWN, label: 'Vehicle breakdown (mogok)', defaultRadius: 60, defaultDuration: 110, speedMul: 0.45 }),
+  Object.freeze({ id: EVT_MINOR_COLLISION, label: 'Minor collision (kecelakaan ringan)', defaultRadius: 80, defaultDuration: 140, speedMul: 0.35 }),
+  Object.freeze({ id: EVT_ROADWORK_LANE_CLOSURE, label: 'Roadwork lane closure (galian)', defaultRadius: 90, defaultDuration: 200, speedMul: 0.55 }),
+  Object.freeze({ id: EVT_RAIN_PUDDLE_SLOWDOWN, label: 'Rain puddle slowdown (genangan)', defaultRadius: 120, defaultDuration: 240, speedMul: 0.62 }),
+  Object.freeze({ id: EVT_COMMUTER_RUSH_WAVE, label: 'Commuter rush wave', defaultRadius: 900, defaultDuration: 600, speedMul: 0.72 }),
+  Object.freeze({ id: EVT_CFD_ROAD_CLOSURE, label: 'Car Free Day road closure', defaultRadius: 700, defaultDuration: 900, speedMul: 0.30 }),
+  Object.freeze({ id: EVT_LOCALIZED_POWER_OUTAGE, label: 'Localized power outage (pemadaman)', defaultRadius: 220, defaultDuration: 300, speedMul: 0.58 }),
+  Object.freeze({ id: EVT_FLOOD_WATERLOGGING, label: 'Flood waterlogging (banjir)', defaultRadius: 260, defaultDuration: 420, speedMul: 0.28 }),
+  Object.freeze({ id: EVT_FALLEN_TREE, label: 'Fallen tree (pohon tumbang)', defaultRadius: 70, defaultDuration: 260, speedMul: 0.32 }),
+  Object.freeze({ id: EVT_STREET_MARKET_SPILLOVER, label: 'Street market spillover (pasar tumpah)', defaultRadius: 110, defaultDuration: 480, speedMul: 0.48 }),
+  Object.freeze({ id: EVT_VIP_CONVOY_ESCORT, label: 'VIP convoy escort (patwal)', defaultRadius: 160, defaultDuration: 120, speedMul: 0.40 }),
+]);
+
+const _CITY_EVENT_BY_ID = new Map(CITY_EVENT_FAMILIES.map((f) => [f.id, f]));
 
 function makeSeededRng(seed = 0x4A4B5431) {
   let s = (seed >>> 0) || 1;
@@ -115,6 +154,13 @@ export function createTrafficEventDirector({
 
   /* O(1) active incident & puddle spatial indexes (zero per-tick array allocation!) */
   const activeIncidents = [];
+  const activeCityEvents = [];    // { id, family, x, z, radius, duration, elapsed, active, speedMul, severity, _wCtx, _outageZoneId }
+  const edgeById = new Map();
+  for (let i = 0; i < edges.length; i++) {
+    if (edges[i] && edges[i].i !== undefined) edgeById.set(edges[i].i, edges[i]);
+  }
+  let _cityEventCd = 120.0;
+  let _lastWCtx = null;
   const edgeIncidents = new Map(); // edgeId -> Incident[]
   const edgePuddles = new Map();   // edgeId -> { edgeId, s0, s1, speedMul }
   const activeSirens = [];         // { uid, role, edgeId, lane, s, x, z, tx, tz }
@@ -145,6 +191,8 @@ export function createTrafficEventDirector({
     tollTapStops: 0,
     sirenPreemptions: 0,
     respondersDispatched: 0,
+    totalCityEvents: 0,
+    totalCityEventsCleared: 0,
   };
 
   function _indexEdgeIncident(inc) {
@@ -435,8 +483,134 @@ export function createTrafficEventDirector({
     stats.totalCleared++;
   }
 
+  /**
+   * Trigger a localized citywide event from the 11-family catalogue.
+   * `family` is an EVT_* id (or family descriptor / index). The event is
+   * active immediately, imposes `speedMul` inside its radius (queried via
+   * queryCityEventSlowdown and folded into lane-obstruction speedMul),
+   * and expires after `duration` seconds of step() time. A
+   * LOCALIZED_POWER_OUTAGE additionally registers an outage zone on
+   * `opts.wCtx` (WorldContext.addOutageZone) so junction APILLs, rail
+   * traction and building window glow black out causally; the zone is
+   * removed when the event expires or is cleared.
+   */
+  function triggerCityEvent(family, opts = {}) {
+    const fam = typeof family === 'number'
+      ? CITY_EVENT_FAMILIES[family]
+      : _CITY_EVENT_BY_ID.get(typeof family === 'string' ? family : family?.id);
+    if (!fam) return null;
+    const o = opts || {};
+    const ev = {
+      id: _nextIncidentId++,
+      family: fam.id,
+      label: fam.label,
+      x: Number.isFinite(o.x) ? o.x : cbdX,
+      z: Number.isFinite(o.z) ? o.z : cbdZ,
+      radius: clamp(Number.isFinite(o.radius) ? o.radius : fam.defaultRadius, 15, 2500),
+      duration: clamp(Number.isFinite(o.duration) ? o.duration : fam.defaultDuration, 5, 3600),
+      elapsed: 0,
+      active: true,
+      severity: clamp(Number.isFinite(o.severity) ? o.severity : 1, 0.1, 1),
+      speedMul: clamp(Number.isFinite(o.speedMul) ? o.speedMul : fam.speedMul, 0.05, 1),
+      _wCtx: null,
+      _outageZoneId: null,
+    };
+    if (fam.id === EVT_LOCALIZED_POWER_OUTAGE) {
+      const wCtx = o.wCtx || _lastWCtx;
+      if (wCtx && typeof wCtx.addOutageZone === 'function') {
+        ev._outageZoneId = `city_evt_${ev.id}`;
+        ev._wCtx = wCtx;
+        wCtx.addOutageZone({
+          id: ev._outageZoneId,
+          x: ev.x,
+          z: ev.z,
+          radius: ev.radius,
+          severity: ev.severity,
+        });
+      }
+    }
+    activeCityEvents.push(ev);
+    stats.totalCityEvents++;
+    return ev;
+  }
+
+  function _expireCityEventAt(idx) {
+    const ev = activeCityEvents[idx];
+    if (!ev) return;
+    ev.active = false;
+    if (ev._wCtx && ev._outageZoneId && Array.isArray(ev._wCtx.outageZones)) {
+      const zones = ev._wCtx.outageZones;
+      for (let i = zones.length - 1; i >= 0; i--) {
+        if (zones[i] && zones[i].id === ev._outageZoneId) zones.splice(i, 1);
+      }
+      if (ev._wCtx._frozenSnapshot !== undefined) ev._wCtx._frozenSnapshot = null;
+    }
+    ev._wCtx = null;
+    activeCityEvents.splice(idx, 1);
+    stats.totalCityEventsCleared++;
+  }
+
+  /**
+   * Speed multiplier (0..1) imposed by active city events at (x, z):
+   * 1 outside every zone, easing from the family speedMul at the core to
+   * 1 at the rim so vehicles brake progressively instead of snapping.
+   */
+  function queryCityEventSlowdown(x, z) {
+    let mul = 1;
+    for (let i = 0; i < activeCityEvents.length; i++) {
+      const ev = activeCityEvents[i];
+      if (!ev.active) continue;
+      const dx = x - ev.x, dz = z - ev.z;
+      const d2 = dx * dx + dz * dz;
+      const r = ev.radius;
+      if (d2 >= r * r) continue;
+      const edgeK = smoothstep(Math.sqrt(d2) / r, 0.62, 1.0);
+      const coreMul = 1 - (1 - ev.speedMul) * ev.severity;
+      const m = coreMul + (1 - coreMul) * edgeK;
+      if (m < mul) mul = m;
+    }
+    return mul;
+  }
+
+  function getActiveCityEvents() {
+    return activeCityEvents;
+  }
+
+  /**
+   * Procedural cadence for localized families not already driven by the
+   * incident scheduler: flood/fallen-tree only under real rain, pasar
+   * tumpah in market hours, convoy in rush, outage rarely at night and
+   * only when a WorldContext with addOutageZone is bound. Locations are
+   * seeded picks from the actual road network (no hardcoded bounds).
+   */
+  function _stepCityEventScheduler(dt, wCtx, rain, rush) {
+    _cityEventCd -= dt;
+    if (_cityEventCd > 0) return;
+    _cityEventCd = rr(150, 320);
+    if (activeCityEvents.length >= 3 || edges.length === 0) return;
+    const h = wCtx?.hour ?? 12;
+    const candidates = [];
+    if (rain > 0.55) candidates.push(EVT_FLOOD_WATERLOGGING, EVT_FALLEN_TREE);
+    else if (rain > 0.3) candidates.push(EVT_FALLEN_TREE);
+    if ((h >= 5.5 && h <= 10.5) || (h >= 16.5 && h <= 21.5)) candidates.push(EVT_STREET_MARKET_SPILLOVER);
+    if (rush > 0.4) candidates.push(EVT_VIP_CONVOY_ESCORT);
+    if ((h >= 19.0 || h < 4.5) && wCtx && typeof wCtx.addOutageZone === 'function' && rng() < 0.35) {
+      candidates.push(EVT_LOCALIZED_POWER_OUTAGE);
+    }
+    if (!candidates.length) return;
+    const family = candidates[Math.floor(rng() * candidates.length)];
+    if (activeCityEvents.some((ev) => ev.family === family)) return;
+    for (let tries = 0; tries < 6; tries++) {
+      const e = edges[Math.floor(rng() * edges.length)];
+      if (!e || e.bus || !Number.isFinite(e.midX) || !Number.isFinite(e.midZ)) continue;
+      triggerCityEvent(family, { x: e.midX, z: e.midZ, wCtx });
+      return;
+    }
+  }
+
   function clearAll() {
     while (activeIncidents.length > 0) _clearIncidentAt(activeIncidents.length - 1);
+    while (activeCityEvents.length > 0) _expireCityEventAt(activeCityEvents.length - 1);
     edgeIncidents.clear();
     edgePuddles.clear();
     activeSirens.length = 0;
@@ -510,12 +684,20 @@ export function createTrafficEventDirector({
   function step(dt, wCtx = null) {
     if (dt <= 0) return;
     _simTime += dt;
+    if (wCtx) _lastWCtx = wCtx;
     _updateCommuterWaves(wCtx);
     activeSirens.length = 0;
 
     if (!_enabled) {
-      if (activeIncidents.length > 0 || edgePuddles.size > 0) clearAll();
+      if (activeIncidents.length > 0 || activeCityEvents.length > 0 || edgePuddles.size > 0) clearAll();
       return;
+    }
+
+    /* 0) Age localized city events; expiry releases coupled outage zones */
+    for (let i = activeCityEvents.length - 1; i >= 0; i--) {
+      const ev = activeCityEvents[i];
+      ev.elapsed += dt;
+      if (ev.elapsed >= ev.duration) _expireCityEventAt(i);
     }
 
     const rain = clamp(wCtx?.rainIntensity ?? wCtx?.rain ?? 0, 0, 1);
@@ -613,6 +795,9 @@ export function createTrafficEventDirector({
       }
       _roadworkCd = rr(170, 240);
     }
+
+    /* 3) Localized 11-family city events (flood / tree / market / convoy / outage) */
+    _stepCityEventScheduler(dt, wCtx, rain, rush);
   }
 
   /**
@@ -653,6 +838,13 @@ export function createTrafficEventDirector({
     const pud = edgePuddles.get(edgeId);
     if (pud && s >= pud.s0 - 14 && s <= pud.s1) {
       out.speedMul = pud.speedMul;
+    }
+    if (activeCityEvents.length > 0) {
+      const e = edgeById.get(edgeId);
+      if (e && Number.isFinite(e.midX) && Number.isFinite(e.midZ)) {
+        const cityMul = queryCityEventSlowdown(e.midX, e.midZ);
+        if (cityMul < out.speedMul) out.speedMul = cityMul;
+      }
     }
     return out;
   }
@@ -708,6 +900,10 @@ export function createTrafficEventDirector({
       tollTapStops: stats.tollTapStops,
       sirenPreemptions: stats.sirenPreemptions,
       respondersDispatched: stats.respondersDispatched,
+      activeCityEvents: activeCityEvents.length,
+      eventFamilies: CITY_EVENT_FAMILIES.length,
+      totalCityEvents: stats.totalCityEvents,
+      totalCityEventsCleared: stats.totalCityEventsCleared,
     };
   }
 
@@ -728,6 +924,9 @@ export function createTrafficEventDirector({
     triggerBreakdown,
     triggerCollision,
     triggerRoadwork,
+    triggerCityEvent,
+    queryCityEventSlowdown,
+    getActiveCityEvents,
     clearAll,
     queryLaneObstructionInto,
     getSirenYieldOffset,

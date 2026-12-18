@@ -12,6 +12,14 @@ import { buildExtraVehicleGeometries } from './traffic-models-extra.js';
  *  aLight: 0 = surface, 1 = headlight, 2 = brake/taillight, 3 = LED matrix / taxi crown / amber clearance
  *  aPaint: 0 = fixed vertex color (glass, tires, metal, livery, cab), 1 = multiplied by instanceColor
  *  aMatId: 0 = metallic clearcoat paint, 1 = deep tinted glass, 2 = matte rubber tire, 3 = chrome/alloy, 4 = matte ABS trim/bumper, 5 = brushed corrugated aluminum
+ *  aWheelPivot (vec4, baked per vertex at build time): xyz = that wheel's own axle centre in vehicle
+ *   local space, w = 2 front steered wheel (Ackermann yaw about xyz), 1 rear/trailer spin-only wheel,
+ *   0 non-wheel body vertex (xyz = 0). Every part carries it (prep() zeroes it, wheel builders stamp
+ *   it) so mergeGeometries stays consistent. Library convention: origin sits between the axles with
+ *   the steer axle at +X and drive/trailer axles at -X, so wheelFlag(x) derives w from the axle sign.
+ *   Consumer contract: rotate wheel verts (w > 0.5) about pivot for spin; yaw only w > 1.5 verts
+ *   about the vertical through pivot for steer. vehMat currently consumes xyz for tread/spoke spin
+ *   shading; per-instance steer angle is not fed yet (aWheel is still a scalar wheel phase).
  */
 export function buildVehicleGeometries({ colorize, fillAttr }) {
   /* Shared Jakarta Material Swatches */
@@ -42,6 +50,15 @@ export function buildVehicleGeometries({ colorize, fillAttr }) {
     fillAttr(g, 'aLight', 1, [li]);
     fillAttr(g, 'aPaint', 1, [pt]);
     fillAttr(g, 'aMatId', 1, [inferMatId(col, mid)]);
+    fillAttr(g, 'aWheelPivot', 4, [0, 0, 0, 0]);
+    return g;
+  };
+
+  /* Stamp every vertex of one wheel part with its axle-centre pivot (see header contract). */
+  const wheelFlag = (x) => (x > 0 ? 2 : 1);
+  const stampWheel = (g, px, py, pz, flag = wheelFlag(px)) => {
+    const a = g.attributes.aWheelPivot.array;
+    for (let i = 0; i < a.length; i += 4) { a[i] = px; a[i + 1] = py; a[i + 2] = pz; a[i + 3] = flag; }
     return g;
   };
 
@@ -194,30 +211,33 @@ export function buildVehicleGeometries({ colorize, fillAttr }) {
   const wheelSet = (parts, xs, zOff, r = 0.32, w = 0.22, archZ = null, rimCol = [0.78, 0.80, 0.84], dual = false) => {
     for (const x of xs) {
       for (const sd of [-1, 1]) {
-        if (archZ !== null) {
+        if (archZ !== null) { /* wheel-well liner is bodywork: aWheelPivot stays 0, it must not steer/spin */
           parts.push(cyl(r + 0.088, r + 0.088, 0.055, 12, x, r + 0.02, sd * archZ, [0.045, 0.048, 0.055], 0, 0, 'x', Math.PI * 0.5, 4));
         }
-        parts.push(cyl(r, r, w, 12, x, r, sd * zOff, [0.045, 0.048, 0.054], 0, 0, 'x', Math.PI * 0.5, 2));
+        parts.push(stampWheel(cyl(r, r, w, 12, x, r, sd * zOff, [0.045, 0.048, 0.054], 0, 0, 'x', Math.PI * 0.5, 2), x, r, sd * zOff));
         if (dual) {
-          parts.push(cyl(r, r, w * 0.92, 12, x, r, sd * (zOff - w * 1.06), [0.045, 0.048, 0.054], 0, 0, 'x', Math.PI * 0.5, 2));
+          parts.push(stampWheel(cyl(r, r, w * 0.92, 12, x, r, sd * (zOff - w * 1.06), [0.045, 0.048, 0.054], 0, 0, 'x', Math.PI * 0.5, 2), x, r, sd * (zOff - w * 1.06)));
         }
         /* Dark concave brake barrel + outer machined alloy rim ring + 5 star spokes + center hub */
         const zRim = sd * (zOff + w * 0.5 + 0.006);
-        parts.push(cyl(r * 0.64, r * 0.64, 0.022, 12, x, r, zRim, [0.16, 0.17, 0.20], 0, 0, 'x', Math.PI * 0.5, 4));
+        parts.push(stampWheel(cyl(r * 0.64, r * 0.64, 0.022, 12, x, r, zRim, [0.16, 0.17, 0.20], 0, 0, 'x', Math.PI * 0.5, 4), x, r, sd * zOff));
         const ringG = new THREE.TorusGeometry(r * 0.59, r * 0.07, 6, 12);
         ringG.translate(x, r, sd * (zOff + w * 0.5 + 0.012));
-        parts.push(prep(ringG, rimCol, 0, 0, 3));
+        parts.push(stampWheel(prep(ringG, rimCol, 0, 0, 3), x, r, sd * zOff));
         for (let sp = 0; sp < 5; sp++) {
           const a = (sp / 5) * Math.PI * 2;
-          parts.push(box(r * 0.56, r * 0.11, 0.024, x + Math.cos(a) * r * 0.27, r + Math.sin(a) * r * 0.27, sd * (zOff + w * 0.5 + 0.015), rimCol, 0, 0, a, 0, 3));
+          parts.push(stampWheel(box(r * 0.56, r * 0.11, 0.024, x + Math.cos(a) * r * 0.27, r + Math.sin(a) * r * 0.27, sd * (zOff + w * 0.5 + 0.015), rimCol, 0, 0, a, 0, 3), x, r, sd * zOff));
         }
-        parts.push(cyl(r * 0.19, r * 0.19, 0.032, 8, x, r, sd * (zOff + w * 0.5 + 0.018), [0.22, 0.24, 0.27], 0, 0, 'x', Math.PI * 0.5, 4));
+        parts.push(stampWheel(cyl(r * 0.19, r * 0.19, 0.032, 8, x, r, sd * (zOff + w * 0.5 + 0.018), [0.22, 0.24, 0.27], 0, 0, 'x', Math.PI * 0.5, 4), x, r, sd * zOff));
       }
     }
   };
 
   /* Fast box-LOD builder (used when zoom < 1.25) */
-  const vehGeo = (parts) => mergeGeometries(parts.map(([w, h, d, x, y, z, col, li = 0, pt = 0, mid = -1]) => box(w, h, d, x, y, z, col, li, pt, 0, 0, mid)));
+  const vehGeo = (parts) => mergeGeometries(parts.map(([w, h, d, x, y, z, col, li = 0, pt = 0, mid = -1]) => {
+    const g = box(w, h, d, x, y, z, col, li, pt, 0, 0, mid);
+    return mid === 2 ? stampWheel(g, x, y, z) : g; /* aMatId 2 in a box tuple is always a box wheel */
+  }));
   const boxWheels = (xs, zw, r = 0.33, wd = 0.22) => xs.flatMap(x => [
     [r * 2, r * 2, wd, x, r, zw, [0.05, 0.05, 0.06], 0, 0, 2],
     [r * 2, r * 2, wd, x, r, -zw, [0.05, 0.05, 0.06], 0, 0, 2]
@@ -722,8 +742,8 @@ export function buildVehicleGeometries({ colorize, fillAttr }) {
     }
     /* Front & rear tires (rubber=2) + silver alloy rims (chrome=3) */
     for (const wx of [0.64, -0.62]) {
-      P.push(cyl(0.26, 0.26, 0.12, 12, wx, 0.26, 0, [0.045, 0.048, 0.052], 0, 0, 'x', Math.PI * 0.5, 2));
-      P.push(cyl(0.15, 0.15, 0.135, 10, wx, 0.26, 0, CHRM, 0, 0, 'x', Math.PI * 0.5, 3));
+      P.push(stampWheel(cyl(0.26, 0.26, 0.12, 12, wx, 0.26, 0, [0.045, 0.048, 0.052], 0, 0, 'x', Math.PI * 0.5, 2), wx, 0.26, 0));
+      P.push(stampWheel(cyl(0.15, 0.15, 0.135, 10, wx, 0.26, 0, CHRM, 0, 0, 'x', Math.PI * 0.5, 3), wx, 0.26, 0));
     }
     P.push(box(0.07, 0.13, 0.20, 0.85, 0.86, 0, HEAD, 1));
     P.push(box(0.07, 0.11, 0.18, -0.94, 0.76, 0, TAIL, 2));
@@ -772,8 +792,8 @@ export function buildVehicleGeometries({ colorize, fillAttr }) {
       P.push(box(0.065, 0.84, 0.065, x, 1.34, z, BB));
     }
     /* 3 wheels with silver rims + front round headlamp & rear twin lamps */
-    P.push(cyl(0.22, 0.22, 0.14, 10, 1.08, 0.22, 0, [0.05, 0.05, 0.06], 0, 0, 'x', Math.PI * 0.5, 2));
-    P.push(cyl(0.11, 0.11, 0.16, 8, 1.08, 0.22, 0, CHRM, 0, 0, 'x', Math.PI * 0.5, 3));
+    P.push(stampWheel(cyl(0.22, 0.22, 0.14, 10, 1.08, 0.22, 0, [0.05, 0.05, 0.06], 0, 0, 'x', Math.PI * 0.5, 2), 1.08, 0.22, 0));
+    P.push(stampWheel(cyl(0.11, 0.11, 0.16, 8, 1.08, 0.22, 0, CHRM, 0, 0, 'x', Math.PI * 0.5, 3), 1.08, 0.22, 0));
     wheelSet(P, [-0.80], 0.61, 0.22, 0.14, null, CHRM);
     P.push(cyl(0.11, 0.11, 0.08, 10, 1.38, 0.82, 0, HEAD, 1, 0, 'z', Math.PI * 0.5));
     for (const sd of [-1, 1]) P.push(box(0.06, 0.12, 0.24, -1.32, 0.80, sd * 0.44, TAIL, 2));
@@ -1041,7 +1061,7 @@ export function buildVehicleGeometries({ colorize, fillAttr }) {
     _mikroBox: vehGeo([[4.5, 1.25, 1.72, 0, 1.15, 0, TJW, 0], [4.52, 0.22, 1.74, 0, 0.72, 0, TJB, 0], [4.52, 0.07, 1.74, 0, 0.88, 0, [0.10, 0.62, 0.32], 0], [3.6, 0.55, 1.75, -0.3, 1.45, 0, DK, 0, 0, 1], [0.06, 0.6, 1.5, 2.26, 1.45, 0, DK, 0, 0, 1], [1.6, 0.2, 0.9, -0.2, 1.88, 0, [0.84, 0.86, 0.88], 0, 0, 4], [0.06, 0.16, 0.85, 0.62, 1.88, 0, AMB, 3], [0.08, 0.16, 0.3, 2.26, 0.9, 0.62, HEAD, 1], [0.08, 0.16, 0.3, 2.26, 0.9, -0.62, HEAD, 1], [0.08, 0.16, 0.3, -2.26, 0.95, 0.65, TAIL, 2], [0.08, 0.16, 0.3, -2.26, 0.95, -0.65, TAIL, 2], ...boxWheels([1.4, -1.4], 0.74, 0.32)]),
     ...buildExtraVehicleGeometries({
       TJW, TJB, TJS, DK, CHRM, TRIM, BUMP, HEAD, TAIL, AMB,
-      prep, taperZ, sculptBody, addWheelFlares, box, ext, cyl, cap, ball, wheelSet, vehGeo, boxWheels
+      prep, taperZ, sculptBody, addWheelFlares, box, ext, cyl, cap, ball, wheelSet, vehGeo, boxWheels, stampWheel
     }),
     ...buildCarBodies(),
   };
