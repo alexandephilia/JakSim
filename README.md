@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/badges/jaksim-crest-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/badges/jaksim-crest-light.svg" />
-  <img src="docs/badges/jaksim-crest-dark.svg" alt="JakSim · Jakarta Real-Time 3D Architectural Diorama" width="240" />
-</picture>
+<img src="docs/logo/jaksim-logo.jpg" alt="JakSim · Jakarta Open-World Urban Simulation Sandbox" width="320" />
 
 <p>
   <strong>Jakarta Real-Time Architectural Diorama &amp; Living-City Simulation</strong><br/>
@@ -155,15 +151,119 @@ Because JakSim has **no external `.glb` / Blender dependency** and builds every 
   </tbody>
 </table>
 
-<details>
-<summary><strong>Example prompt for Gemini / Claude to add a new Jakarta landmark</strong></summary>
+<details open>
+<summary><strong>1. Detailing &amp; Reconstruction (building, parcel, complex, corridor, park, rooftop)</strong></summary>
 
 ```text
-Inspect the landmark builders in src/world/landmarks/ (and shared helpers in src/world/landmarks/toolkit.js).
-Add a procedural architectural model for [Building Name] at its real OSM footprint
-in Central Jakarta, using merged BufferGeometry, vertex colors, physical frame-glass offsets,
-rooftop details, night emissive windows, and consistent castShadow/receiveShadow flags.
-Verify with npm run build before finishing.
+Read AGENTS.md, docs/reconstruction-playbook.md, and docs/research/_TEMPLATE.md first
+(plus docs/site-reconstruction.md if touching sites/*.json).
+
+Task: Reconstruct and detail [Target: building / parcel / mixed-use complex / ruko strip /
+street corridor / park / civic anchor] at [Area / Street / OSM IDs].
+
+Follow all requirements continuously end-to-end:
+- Ownership & OSM first: run `node scripts/who-owns.mjs <query>` and `node scripts/inspect-zone.mjs`
+  before editing. Never alter raw OSM data or duplicate an existing owner.
+- Evidence-driven (3-pass tiered): use local OSM atlas, Google Maps satellite/3D oblique,
+  Google Maps Street View (all accessible N/E/S/W sides), and Google Maps Places user photos
+  (courtyards, rooftops, terraces). If blocked or outdated, fall back to Mapillary/KartaView,
+  Esri/Bing/Apple imagery, Overture/RDTR, or official/architect/Wikimedia sources. Never bypass
+  a CAPTCHA and never invent unseen elevations (mark them UNKNOWN).
+- All 6 coupled spatial scales (never facade-only):
+  1. Object: whole-assembly massing (front, sides, visible rear), architectural & facade
+     articulation (recessed glazing >= 0.45 m), fifth-facade roof (occupied terrace/pool/garden
+     with railings & furniture vs mechanical roof with capped parapets & screened HVAC).
+  2. Property / Parcel: full lot via getBuildingSiteContext() & ParcelOccupancyLedger
+     (frontage orientation, setback, apron, driveway, curb cut, parking bays, gate, pos satpam).
+  3. Environmental: zero-unclassified-terrain (every m^2 assigned a real surface role; open/clear
+     is valid when verified on satellite, no prop dumping), 3-layer vegetation obeying
+     tree-clearance.js, drainage, utilities, and complementary site elements.
+  4. Complex: podium-tower relationship, floor-by-floor slabs, open-air atriums & inner
+     courtyards (cut real holes, never cap), terraced galleries, skybridges, vertical circulation.
+  5. Corridor & Network: street cross-section, sidewalks, kanstin, junction/JPO/halte/rail links.
+  6. District: regional Jakarta grammar; prefer upgrading shared kits over throwaway meshes.
+- Authentic signage & tenants: verified tenants only on Tier A (no simulated fill). Use
+  3d_sculpted_emblem, 3d_channel_letters (text-3d.js), or framed official_lightbox via
+  realworld-registry.js and public/logos/ (never lazy flat PNG stickers).
+- Simulation-ready: keep real pedestrian entrances, drop-offs, parking bays, and outdoor zones
+  aligned with semantic affordances, and keep meshes disaster-coverage compliant.
+- Document & verify: record OSM IDs, sources, viewpoints, dates, and the 6-scale sign-off table
+  in docs/research/<slug>.md. Keep 0 new literal patch() shader keys and 0 Math.random().
+  Run `npm run check` (and a per-site test if Tier A), inspect all angles with
+  window.__setArchDebugMode & window.__inspectTarget (plan, oblique, grazingN/E/S/W, rooftop,
+  courtyardUp) against references, delete temporary screenshots, and report honest status.
+```
+
+</details>
+
+<details>
+<summary><strong>2. Streetscape, Public Realm, Props &amp; Shared Procedural Grammar</strong></summary>
+
+```text
+Read AGENTS.md and docs/reconstruction-playbook.md first.
+
+Task: Upgrade [Target: streetscape / sidewalk / park / ruko typology / retail kit / civic kit /
+shared prop or vegetation species] for [District / Corridor / Citywide].
+
+- Sample representative locations via OSM + Street View/Mapillary/satellite (Pass 1-2; do not
+  browse every individual house) and check scripts/who-owns.mjs & scripts/inspect-zone.mjs.
+- Put reusable assets into the single-source libraries (arch-primitives.js, parcel-composer.js,
+  regional-grammars/, jakarta-retail-kits.js, jakarta-civic-kits.js, jakarta-urban-props.js,
+  street-furniture.js, trees-wind-bakes.js, tree-clearance.js) so all matching parcels and
+  future map expansions inherit the upgrade automatically.
+- Enforce zero-unclassified-terrain, no prop dumping, PLINTH_EMBED_Y = -0.15 m, tree clearance
+  rules, deterministic seeding (0 Math.random()), <= 7 draw calls/cell where packed, and
+  0 new literal patch() shader keys.
+- Verify with `npm run check`, inspect representative blocks across day/rain/night, clean up
+  temporary screenshots, and report exact metrics and honest status.
+```
+
+</details>
+
+<details>
+<summary><strong>3. Living-City Simulation, NPCs, Transit &amp; Semantic Affordances</strong></summary>
+
+```text
+Read AGENTS.md and docs/simulation-architecture.md first.
+
+Task: Implement or fix [Target: citizen lifecycle / activity / affordance / traffic / parking /
+ride-hail / TransJakarta / rail / occupancy / weather or outage reaction] in src/sim/.
+
+- Single authoritative world state: read/mutate world-context.js, world-state-store.js, and the
+  shared ledgers (citizen-ledger.js, vehicle-ledger.js, building-occupancy-gpu.js). Never create
+  a parallel world copy or decorative NPC pool.
+- Zero decorative movement: satisfy the 6-field activity contract (purpose, valid affordance/
+  location, capacity/reservation, duration, prerequisites, consequences). Preserve vehicle
+  ownership, off-camera macro/meso/micro continuity, and portal-only spawn/despawn.
+- Zero hot-loop allocations (use scratch *Into helpers & SoA typed arrays), deterministic
+  isolated seeded PRNGs (0 Math.random()), and scrub-safe reconvergence across time/weather.
+- Add or update regression tests in tests/, run `npm run check`, and verify relevant runtime
+  audits (window.__tollTrafficAudit, __npcAudit, __railAudit). Clearly separate verified runtime
+  behavior from target spec.
+```
+
+</details>
+
+<details>
+<summary><strong>4. World Reactivity, Destruction, Archetypes &amp; Disasters</strong></summary>
+
+```text
+Read AGENTS.md, docs/world-reactivity-architecture.md, and docs/disaster-contract.md first.
+
+Task: Evolve [Target: entity registry / physical archetype / hazard channel / responder /
+new disaster / systemic aftermath] incrementally (no from-scratch rewrite).
+
+- Field emitters emit hazards through src/disaster/hazard-field.js only; shared responders and
+  archetype.js resolve entity-specific reactions. Preserve existing Jakarta architectural meshes
+  as visual representations of simulation entities.
+- Enforce Adaptive Multi-Fidelity Physics (Full / Approximate / Logical), lazy-loaded Rapier
+  WASM (never preloaded before launch), sleeping/deactivated bodies, fixed timestep, sparse
+  persistent state in world-damage.js (survives LOD swaps & streaming), and 0 new patch() keys.
+- Ensure every opaque world mesh stays owned/spatial/own-system in damageView.coverage(), and
+  wire systemic aftermath (evacuation, surfaceRevision rerouting, outage blackout, occupancy)
+  through the same authoritative world state.
+- Add or update tests/disaster-*.test.mjs, run `npm run check`, and run the relevant disaster
+  E2E check if applicable.
 ```
 
 </details>
