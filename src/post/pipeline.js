@@ -2371,7 +2371,8 @@ class CloudOverlayPass extends Pass {
                   }
                   veilCol *= mix(1.06, clamp(uClLightP.z, 0.30, 0.50) * 1.60, uNight);
                   float midClearV = clamp((1.0 - uTodPhase.x) * (1.0 - uTodPhase.y) * (1.0 - uTodPhase.z) * (1.0 - uNight), 0.0, 1.0);
-                  float veilA = clamp(wTot * slabFrame * uVeilK * mix(mix(0.46, 0.28, midClearV), 0.26, uNight), 0.0, 0.48);
+                  float veilK = mix(0.54, 0.26, uNight) - 0.26 * midClearV * (1.0 - uNight); /* readable day veil 0.54 -> night 0.26; clear-midday suppression still lands on 0.28 */
+                  float veilA = clamp(wTot * slabFrame * uVeilK * veilK, 0.0, 0.48);
                   outC = vec4(clamp(veilCol * veilA, 0.0, 12.0), veilA);
                 }
               }

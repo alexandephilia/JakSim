@@ -704,9 +704,10 @@ export function mountMeteorDev(ctx, sim, opts = {}) {
         const ra = applyAlienTuning(parsed.alien);
         applied += ra.applied; refused.push(...ra.refused);
         const rest = { ...parsed };
-        delete rest.alien;
-        if (Object.keys(rest).length) {
-          const rm = applyMeteorTuning(rest);
+        rest.alien = undefined; /* no delete (V8 dictionary mode); filtered out below so applyMeteorTuning never sees the alien key */
+        const meteorRest = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+        if (Object.keys(meteorRest).length) {
+          const rm = applyMeteorTuning(meteorRest);
           applied += rm.applied; refused.push(...rm.refused);
         }
       } else if (parsed.global || parsed.colossus || parsed.titan || parsed.incursion || 'lensStrength' in parsed) {
@@ -781,7 +782,7 @@ export function mountMeteorDev(ctx, sim, opts = {}) {
     reset: () => { resetAlienTuning(); persistAll(); refresh(); },
   };
   if (typeof window !== 'undefined') window.__alienDev = api;
-  scope.trackCleanup(() => { if (typeof window !== 'undefined' && window.__alienDev === api) delete window.__alienDev; });
+  scope.trackCleanup(() => { if (typeof window !== 'undefined' && window.__alienDev === api) window.__alienDev = undefined; });
 
   refresh();
   idle();

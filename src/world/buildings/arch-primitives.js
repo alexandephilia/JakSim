@@ -58,7 +58,7 @@ function makeGableGeo() {
 
 function carPrim() {
   const g = buildCarBody('hatch', false, true).rotateY(-Math.PI / 2).translate(0, 0.07, 0);
-  for (const k of ['aLight', 'aPaint', 'aMatId']) g.deleteAttribute(k);
+  for (const k of ['aLight', 'aPaint', 'aMatId', 'aWheelPivot']) g.deleteAttribute(k);
   return g;
 }
 

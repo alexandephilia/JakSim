@@ -9,6 +9,13 @@
  *     inside `evalInteriorV2Occ()` (`src/engine/renderer.js`), coupled 1:1 to `CITY_INTEL`, `WorldContext`,
  *     operating hours, Ramadan/Lebaran/GBK/Nightlife calendars, power blackouts, and persistent disaster evacuations.
  *   - Pure deterministic math (`computeBuildingOccTexel`) exported without Three.js dependency for Node tests.
+ *   - Authoritative zero-glow: once the citizen ledger is attached
+ *     (`aff._liveAuthoritative`, set by `attachAuthoritativeLedger`), occupancy is
+ *     decided by the ledger alone — 0 occupants => 0 window glow (R=G=B=0) and a
+ *     power outage => 0, never a fake schedule blend. The Jakarta schedule only
+ *     modulates intensity for buildings that actually have occupants, and remains
+ *     the fallback for affordances with no authoritative data at all (plain
+ *     records / pre-ledger boot), where it is also the population-field rhythm.
  */
 
 import * as THREE from 'three';
@@ -180,7 +187,33 @@ export function computeBuildingOccTexel(aff, wCtx, out4) {
     groundAct = kind === AFF_APARTMENT ? clamp(0.58 + eve * 0.35, 0.45, 0.95) : clamp(schedOcc * 0.85, 0.18, 0.92);
   }
 
-  /* Blend live CITY_INTEL occupancy (boosts buildings with real active agents inside!) */
+  /* Authoritative ledger attached: occupants decide glow, schedule only shapes it.
+   * Empty building => exactly 0 glow (status channel A still reports open/closed).
+   * Presence uses sqrt ratio so a few real occupants in a large building still light
+   * some windows, with a floor so any occupant is visible; schedule modulation is
+   * bounded (0.45..1) so it can dim but never invent or erase occupancy. */
+  if (aff._liveAuthoritative) {
+    const occ = Math.max(0, aff.occCount || 0);
+    if (occ === 0) {
+      out4[0] = 0;
+      out4[1] = 0;
+      out4[2] = 0;
+      out4[3] = Math.min(255, Math.max(0, (openFlag * 255 + 0.5) | 0));
+      return out4;
+    }
+    const presence = clamp(0.16 + Math.sqrt(liveRatio) * 0.92, 0.16, 1.0);
+    const occA = clamp(presence * (0.45 + 0.55 * schedOcc), 0.06, 1.0);
+    const flA = clamp(presence * (0.40 + 0.60 * floorAct), 0.05, 1.0);
+    const grA = clamp(presence * (0.40 + 0.60 * groundAct), 0.05, 1.0);
+    out4[0] = Math.min(255, Math.max(0, (occA * 255 + 0.5) | 0));
+    out4[1] = Math.min(255, Math.max(0, (flA * 255 + 0.5) | 0));
+    out4[2] = Math.min(255, Math.max(0, (grA * 255 + 0.5) | 0));
+    out4[3] = Math.min(255, Math.max(0, (openFlag * 255 + 0.5) | 0));
+    return out4;
+  }
+
+  /* No authoritative data for this affordance: schedule baseline blended with any
+   * Set-path live occupancy (legacy behaviour, population-field daily rhythm). */
   const occFinal = clamp(schedOcc * 0.62 + liveRatio * 0.58, 0.02, 1.0);
   const flFinal = clamp(floorAct * 0.78 + liveRatio * 0.32, 0.04, 1.0);
   const grFinal = clamp(groundAct * 0.75 + liveRatio * 0.35, 0.04, 1.0);
@@ -366,7 +399,13 @@ export function createBuildingOccupancyGpu(ctx, registry) {
         let r, g, b, a;
         const pfK = pf ? _pfPresenceK(pf, aff.id) : 1;
         if (!hasHazard && occ === 0 && sp === 0 && !aff.destroyed && !aff.burning) {
-          r = _baseR[k]; g = _baseG[k]; b = _baseB[k]; a = _baseA[k];
+          if (aff._liveAuthoritative) {
+            /* Authoritative-empty: 0 glow; A (open status) still from the kind LUT,
+             * matching computeBuildingOccTexel bit-for-bit for sp === 0. */
+            r = 0; g = 0; b = 0; a = _baseA[k];
+          } else {
+            r = _baseR[k]; g = _baseG[k]; b = _baseB[k]; a = _baseA[k];
+          }
         } else {
           computeBuildingOccTexel(aff, wCtx, _tmp4);
           r = _tmp4[0]; g = _tmp4[1]; b = _tmp4[2]; a = _tmp4[3];
@@ -417,7 +456,11 @@ export function createBuildingOccupancyGpu(ctx, registry) {
             r = _tmp4[0]; g = _tmp4[1]; b = _tmp4[2]; a = _tmp4[3];
           }
         } else if (occ === 0 && sp === 0 && !aff.destroyed && !aff.burning) {
-          r = _baseR[k]; g = _baseG[k]; b = _baseB[k]; a = _baseA[k];
+          if (aff._liveAuthoritative) {
+            r = 0; g = 0; b = 0; a = _baseA[k];
+          } else {
+            r = _baseR[k]; g = _baseG[k]; b = _baseB[k]; a = _baseA[k];
+          }
         } else {
           computeBuildingOccTexel(aff, wCtx, _tmp4);
           r = _tmp4[0]; g = _tmp4[1]; b = _tmp4[2]; a = _tmp4[3];

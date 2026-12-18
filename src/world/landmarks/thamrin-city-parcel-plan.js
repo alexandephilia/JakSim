@@ -1,7 +1,8 @@
 // Metadata is deliberately standalone. The production ?curation-only
 // compiler strips imports from heavyweight landmark render modules.
 export const TC_SOUTH_ROW = Object.freeze([
-  'w397395123',...Array.from({length:19},(_,i)=>'w8498120'+(35+i)),
+  'w397395123',
+  'w849812035', 'w849812036', 'w849812037', 'w849812038', 'w849812039', 'w849812040', 'w849812041', 'w849812042', 'w849812043', 'w849812044', 'w849812045', 'w849812046', 'w849812047', 'w849812048', 'w849812049', 'w849812050', 'w849812051', 'w849812052', 'w849812053',
 ]);
 export const TC_ADJACENT = Object.freeze({
   w494045797:{n:'',h:21,lv:6,roof:'flat',side:'west',tone:1},

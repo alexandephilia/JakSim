@@ -4,7 +4,8 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 /**
  * Lofted passenger-vehicle bodies, shared by moving traffic, parked cars and distant LODs so a car keeps one silhouette at every zoom.
  * Local frame: +X nose, +Y up, wheels touching y = 0.
- * Attributes match the `veh` material: color, aLight (1 head, 2 tail, 3 amber, 4 blue strobe, 5 red strobe), aPaint (1 = instance tint), aMatId (0 paint, 1 glass, 2 rubber, 3 chrome, 4 trim).
+ * Attributes match the `veh` material: color, aLight (1 head, 2 tail, 3 amber, 4 blue strobe, 5 red strobe), aPaint (1 = instance tint), aMatId (0 paint, 1 glass, 2 rubber, 3 chrome, 4 trim),
+ * aWheelPivot vec4 (axle centre xyz + w: 2 front steered, 1 rear spin-only, 0 body; same contract as traffic-models.js).
  *
  * Station: [x, beltY, topY, halfW, roofHalfW, kind]; kind describes the body between this station and the next (rear to front):
  *   b body, q blind quarter, g side glass, p dark pillar, rg rear screen, ws windscreen, bed pickup load bed.
@@ -34,12 +35,15 @@ CAR_SPECS.taxi = { ...CAR_SPECS.car, rail: null, crown: 1.68 };
 CAR_SPECS.patwal = { ...CAR_SPECS.sedan, livery: 'police', bar: 1.46, strobe: 4 };
 CAR_SPECS.ambulance = { ...CAR_SPECS.vanCommuter, livery: 'ambulance', bar: 2.18, barX: 0.95, strobe: 5, st: CAR_SPECS.vanCommuter.st.map((s, i) => i === 2 || i === 4 ? [...s.slice(0, 5), 'q'] : i === 3 ? [...s.slice(0, 5), 'q'] : s) };
 
-function tagged(g, col, li, pt, mid) {
+function tagged(g, col, li, pt, mid, pivot = null) {
   const raw = g.index ? g.toNonIndexed() : g, n = raw.attributes.position.count, c = new Float32Array(n * 3);
   raw.deleteAttribute('uv');
   for (let i = 0; i < n; i++) c.set(col, i * 3);
   raw.setAttribute('color', new THREE.BufferAttribute(c, 3));
   for (const [k, v] of [['aLight', li], ['aPaint', pt], ['aMatId', mid]]) raw.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n).fill(v), 1));
+  const piv = new Float32Array(n * 4);
+  if (pivot) for (let i = 0; i < n; i++) piv.set(pivot, i * 4);
+  raw.setAttribute('aWheelPivot', new THREE.BufferAttribute(piv, 4));
   return raw;
 }
 
@@ -69,6 +73,7 @@ function loft(spec, lean) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); g = toCreasedNormals(g, 0.62);
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   for (const [k, a] of [['aLight', light], ['aPaint', paint], ['aMatId', mat]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 1));
+  g.setAttribute('aWheelPivot', new THREE.BufferAttribute(new Float32Array(pos.length / 3 * 4), 4));
   return g;
 }
 
@@ -85,10 +90,10 @@ export function buildCarBody(kind, hi = true, lean = false) {
   const L = nose[0] - tail[0], cx = (nose[0] + tail[0]) / 2;
   box(L * 0.94, 0.16, side * 1.7, cx, 0.24 + lift, 0, TRIM);
   for (const x of wx) for (const s of [-1, 1]) {
-    const w = bodyHalfWidth(spec, x), z = w + 0.004, seg = hi ? 16 : lean ? 6 : 8, flip = g => s < 0 ? g.rotateY(Math.PI) : g, disc = (g, dz, col, mid) => P.push(tagged(flip(g).translate(x, r, s * (z + dz)), col, 0, 0, mid));
-    if (!lean) disc(new THREE.CircleGeometry(r + 0.075, seg, 0, Math.PI), 0.004, TRIM, 4);
+    const w = bodyHalfWidth(spec, x), z = w + 0.004, seg = hi ? 16 : lean ? 6 : 8, flip = g => s < 0 ? g.rotateY(Math.PI) : g, pivot = [x, r, s * (z - 0.085), x > 0 ? 2 : 1], disc = (g, dz, col, mid, piv = pivot) => P.push(tagged(flip(g).translate(x, r, s * (z + dz)), col, 0, 0, mid, piv));
+    if (!lean) disc(new THREE.CircleGeometry(r + 0.075, seg, 0, Math.PI), 0.004, TRIM, 4, null); /* arch liner is bodywork */
     else { disc(new THREE.CircleGeometry(r, seg), 0.03, RUB, 2); continue; }
-    P.push(tagged(new THREE.CylinderGeometry(r, r, 0.24, seg, 1, true).rotateX(Math.PI / 2).translate(x, r, s * (z - 0.085)), RUB, 0, 0, 2));
+    P.push(tagged(new THREE.CylinderGeometry(r, r, 0.24, seg, 1, true).rotateX(Math.PI / 2).translate(x, r, s * (z - 0.085)), RUB, 0, 0, 2, pivot));
     disc(new THREE.RingGeometry(r * 0.62, r, seg, 1), 0.036, RUB, 2);
     if (hi) {
       disc(new THREE.CircleGeometry(r * 0.64, 12), 0.016, TRIM, 4); disc(new THREE.RingGeometry(r * 0.56, r * 0.66, seg, 1), 0.04, CHR, 3);

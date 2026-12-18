@@ -342,6 +342,329 @@ export function chooseContextualPedAction({
   return 'walk';
 }
 
+/* ============================================================================
+   Unified 9-Stage NPC Lifecycle & 4-Step Bounded GOAP
+   Stages: (1) perceive context, (2) decode needs, (3) gate hard constraints
+   (disaster / rain / hotel guest / dog), (4) score goal utilities from
+   needs + diurnal curves + archetype, (5) apply distance decay,
+   (6) deterministic seed tie-break, (7) select goal, (8) plan a bounded
+   GOAP step chain (<= 4 steps), (9) emit goal + plan into caller scratch.
+   Needs use the citizen-ledger packed layout (packNeeds in
+   citizen-ledger.js): byte0 energy, byte1 hunger, byte2 duty, byte3 social,
+   each 0..255 scaled to 0..1. All values are "pressure" except energy:
+   hunger/duty/social rise when unmet, energy falls when spent.
+   ============================================================================ */
+
+/* Bounded GOAP step codes (plan atoms executed by trains-peds-life venues) */
+export const GOAP_TRAVEL        = 0; // walk / ride to the goal venue portal
+export const GOAP_QUEUE_ORDER   = 1; // queue at counter & place order
+export const GOAP_SIT_DINE      = 2; // seated dining (WAIT_SEATED_DINING)
+export const GOAP_HOTEL_CHECKIN = 3; // front-desk check-in, then room stay
+export const GOAP_WORK_POST     = 4; // occupy work / duty post (WAIT_WORK_DUTY_POST)
+export const GOAP_WALK_PET      = 5; // leash walk (LEASH_WALK, WAIT_DOG_SNIFF pauses)
+export const GOAP_PRAY          = 6; // mosque prayer congregation
+export const GOAP_SHOP          = 7; // browse / buy at mall, market, ruko
+export const GOAP_STUDY         = 8; // class / lecture attendance
+export const GOAP_LEISURE       = 9; // park / nightlife leisure dwell
+export const GOAP_REST          = 10; // rest / sleep at home or hotel room
+export const GOAP_SHELTER       = 11; // rain shelter dwell (WAIT_RAIN_SHELTER)
+export const GOAP_EVACUATE      = 12; // disaster egress to safe ground
+export const GOAP_RETURN_HOME   = 13; // closing leg back toward home anchor
+export const GOAP_STEP_NAMES = Object.freeze([
+  'travel', 'queue_order', 'sit_dine', 'hotel_checkin', 'work_post', 'walk_pet',
+  'pray', 'shop', 'study', 'leisure', 'rest', 'shelter', 'evacuate', 'return_home',
+]);
+
+function _hash01(seed, salt) {
+  let x = ((seed >>> 0) ^ Math.imul((salt | 0) + 0x9e3779b9, 0x85ebca6b)) >>> 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x7feb352d) >>> 0;
+  x ^= x >>> 15;
+  x = Math.imul(x, 0x846ca68b) >>> 0;
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+
+function _packNeedsBytes(energy, hunger, duty, social) {
+  const e = clamp(Math.round(energy * 255), 0, 255);
+  const h = clamp(Math.round(hunger * 255), 0, 255);
+  const d = clamp(Math.round(duty * 255), 0, 255);
+  const s = clamp(Math.round(social * 255), 0, 255);
+  return ((e) | (h << 8) | (d << 16) | (s << 24)) >>> 0;
+}
+
+/**
+ * Integrate packed citizen needs over `elapsedSec` of activity.
+ * Rates are per sim-second at activity timescale (a need saturates over
+ * tens of minutes of sustained activity, matching venue dwell durations):
+ * working burns energy and builds hunger/duty relief, dining relieves
+ * hunger, resting restores energy, social venues relieve social pressure.
+ * Lunch (11.2..14.0) and dinner (17.8..20.5) windows accelerate hunger
+ * build-up so the midday dine goal emerges causally, not by clock fiat.
+ * Writes { energy, hunger, duty, social, packed } into `out`.
+ */
+export function integrateCitizenNeeds(needsPacked, elapsedSec, activity, hour, out = {}) {
+  const p = needsPacked >>> 0;
+  let energy = (p & 0xff) / 255;
+  let hunger = ((p >>> 8) & 0xff) / 255;
+  let duty = ((p >>> 16) & 0xff) / 255;
+  let social = ((p >>> 24) & 0xff) / 255;
+  const dt = clamp(Number.isFinite(elapsedSec) ? elapsedSec : 0, 0, 86400);
+  const h = Number.isFinite(hour) ? ((hour % 24) + 24) % 24 : 12;
+  const mealWindow = Math.max(
+    smoothstep(h, 11.2, 11.9) * (1 - smoothstep(h, 13.6, 14.5)),
+    smoothstep(h, 17.8, 18.4) * (1 - smoothstep(h, 20.0, 20.9)) * 0.85,
+    smoothstep(h, 6.2, 6.8) * (1 - smoothstep(h, 8.6, 9.4)) * 0.6,
+  );
+
+  /* Baseline drift: awake citizens slowly get hungry, tired, lonely */
+  let dEnergy = -0.00006;
+  let dHunger = 0.00022 * (1 + mealWindow * 0.9);
+  let dDuty = 0.00004;
+  let dSocial = 0.00008;
+
+  switch (activity) {
+    case 'work_shift': case 'work': case 'study_class': case 'study':
+      dEnergy = -0.00032; dHunger *= 2.1; dDuty = -0.00045; dSocial = 0.00012;
+      break;
+    case 'dine_fnb': case 'dine': case 'dine_lunch':
+      dEnergy = 0.00010; dHunger = -0.0042; dDuty = 0.00002; dSocial = -0.00060;
+      break;
+    case 'rest_home': case 'rest': case 'hotel_stay': case 'sleep':
+      dEnergy = 0.0018; dHunger *= 0.55; dDuty = -0.00010; dSocial = 0.00003;
+      break;
+    case 'walk_pet': case 'park_leisure': case 'leisure': case 'jog':
+      dEnergy = -0.00042; dHunger *= 1.5; dDuty = -0.00006; dSocial = -0.00035;
+      break;
+    case 'shop_mall': case 'shop': case 'nightlife':
+      dEnergy = -0.00024; dHunger *= 1.35; dDuty = -0.00004; dSocial = -0.00085;
+      break;
+    case 'pray_mosque': case 'pray':
+      dEnergy = 0.00006; dHunger *= 0.8; dDuty = -0.00020; dSocial = -0.00055;
+      break;
+    case 'shelter_rain': case 'shelter': case 'wait':
+      dEnergy = -0.00003; dHunger *= 0.9; dDuty = 0.00006; dSocial = 0.00005;
+      break;
+    case 'evacuate': case 'evac':
+      dEnergy = -0.00085; dHunger *= 1.8; dDuty = -0.00030; dSocial = 0.00020;
+      break;
+    default: break; // travel / commute / unknown: baseline drift
+  }
+
+  energy = clamp(energy + dEnergy * dt, 0, 1);
+  hunger = clamp(hunger + dHunger * dt, 0, 1);
+  duty = clamp(duty + dDuty * dt, 0, 1);
+  social = clamp(social + dSocial * dt, 0, 1);
+  out.energy = energy;
+  out.hunger = hunger;
+  out.duty = duty;
+  out.social = social;
+  out.packed = _packNeedsBytes(energy, hunger, duty, social);
+  return out;
+}
+
+/* 5-waktu Jakarta prayer windows (peak congregation), mirroring
+   isMosquePrayerWindow in citywide-world-intelligence.js; duplicated as a
+   tiny table because the kernel is the dependency-free base module. */
+const _LIFECYCLE_PRAYER_PEAKS = [
+  [4.60, 5.15],   // Subuh
+  [11.95, 12.45], // Dzuhur
+  [15.20, 15.85], // Ashar
+  [18.02, 18.45], // Maghrib
+  [19.25, 19.95], // Isya
+];
+function _prayerPeakK(hour, isFriday) {
+  const h = ((hour % 24) + 24) % 24;
+  for (let i = 0; i < _LIFECYCLE_PRAYER_PEAKS.length; i++) {
+    let a = _LIFECYCLE_PRAYER_PEAKS[i][0];
+    let b = _LIFECYCLE_PRAYER_PEAKS[i][1];
+    if (i === 1 && isFriday) { a = 11.60; b = 13.00; } // Jumat congregation
+    if (h >= a && h <= b) return 1;
+    if (h >= a - 0.42 && h < a) return 0.55; // shoulder: heading to mosque
+  }
+  return 0;
+}
+
+const _lifecycleCtxScratch = {};
+const _lifecycleNeedsScratch = {};
+const _LIFECYCLE_GOAL_KEYS = Object.freeze([
+  'evacuate', 'shelter_rain', 'hotel_stay', 'walk_pet', 'dine_fnb', 'pray_mosque',
+  'work_shift', 'study_class', 'shop_mall', 'park_leisure', 'nightlife', 'rest_home',
+]);
+const _LIFECYCLE_GOAL_KINDS = Object.freeze([
+  'station', 'mall', 'hotel', 'park', 'cafe', 'mosque',
+  'office', 'school', 'mall', 'park', 'mall', 'home',
+]);
+const _lifecycleGoalScores = new Float64Array(_LIFECYCLE_GOAL_KEYS.length);
+
+/**
+ * Evaluate one citizen's lifecycle goal + bounded GOAP plan.
+ * `citizen`: { arch, seed, needsPacked?, isHotelGuest?, hasDog?/ownsPet?,
+ *              flags?, _distToGoalM? } — needs fall back to deterministic
+ *              seed-derived baselines (citizen-ledger seeding ranges) when
+ *              the micro ped carries no packed needs.
+ * `wCtx`: WorldContext (or plain { hour, lunchK, lateNight, dayMode, ... });
+ *         missing diurnal curves are derived via evaluateWorldContext.
+ * `rain01`: local rain at the citizen (0..1).
+ * Writes { goalKey, score, stepCount, steps, targetKind, energy, hunger,
+ *          duty, social } into `out` (steps array reused when provided).
+ */
+export function evaluateCitizenLifecycle(citizen, wCtx, rain01 = 0, out = {}) {
+  const c = citizen || {};
+  const arch = Number.isFinite(c.arch) ? c.arch : (Number.isFinite(c.archetype) ? c.archetype : ARCH_RESIDENT);
+  const seed = (Number.isFinite(c.seed) ? c.seed : 1) >>> 0;
+  const rain = clamp(Number.isFinite(rain01) ? rain01 : (wCtx?.rainIntensity ?? wCtx?.rain ?? 0), 0, 1);
+  const hour = Number.isFinite(wCtx?.hour) ? wCtx.hour : 12;
+  const dayModeRaw = wCtx?.dayMode;
+  const dayMode = dayModeRaw === 2 || dayModeRaw === 'cfd' || dayModeRaw === 'weekend' ? 'cfd'
+    : dayModeRaw === 1 || dayModeRaw === 'friday' || dayModeRaw === 'jumat' ? 'friday' : 'work';
+  const isWeekend = dayMode === 'cfd';
+  const isFriday = dayMode === 'friday';
+
+  /* (1) Perceive: merge caller curves over kernel-derived diurnal base */
+  const ctx = evaluateWorldContext(hour, dayMode, rain, wCtx?.jamK || 0, _lifecycleCtxScratch, wCtx?.disaster ?? wCtx?.disasterSeverity ?? 0);
+  const pick = (key, fallback) => (Number.isFinite(wCtx?.[key]) ? clamp(wCtx[key], 0, 1) : fallback);
+  const lunchK = pick('lunchK', smoothstep(hour, 11.2, 11.9) * (1 - smoothstep(hour, 13.6, 14.5)));
+  const dinnerK = smoothstep(hour, 17.8, 18.4) * (1 - smoothstep(hour, 20.0, 20.9));
+  const lateNight = pick('lateNight', ctx.lateNight);
+  const morningCommute = pick('morningCommute', ctx.morningCommute);
+  const eveningRush = pick('eveningRush', ctx.eveningRush);
+  const midday = pick('middayCommercial', ctx.middayCommercial);
+  const nightLeisure = pick('nightLeisure', ctx.nightLeisure);
+  const workK = pick('workK', (isWeekend ? 0.16 : 1) * smoothstep(hour, 6.6, 9.0) * (1 - smoothstep(hour, 17.5, 20.2)));
+  const disaster = clamp(wCtx?.disaster ?? wCtx?.disasterSeverity ?? ctx.disaster ?? 0, 0, 1);
+
+  /* (2) Decode needs (packed layout; seed-derived baseline when absent) */
+  const needs = _lifecycleNeedsScratch;
+  if (Number.isFinite(c.needsPacked)) {
+    const p = c.needsPacked >>> 0;
+    needs.energy = (p & 0xff) / 255;
+    needs.hunger = ((p >>> 8) & 0xff) / 255;
+    needs.duty = ((p >>> 16) & 0xff) / 255;
+    needs.social = ((p >>> 24) & 0xff) / 255;
+  } else {
+    needs.energy = 0.55 + _hash01(seed, 61) * 0.40 - lateNight * 0.25;
+    needs.hunger = 0.15 + _hash01(seed, 62) * 0.45 + lunchK * 0.22 + dinnerK * 0.18;
+    needs.duty = 0.45 + _hash01(seed, 63) * 0.45;
+    needs.social = 0.30 + _hash01(seed, 64) * 0.45;
+  }
+  const energy = clamp(needs.energy, 0, 1);
+  const hunger = clamp(needs.hunger, 0, 1);
+  const duty = clamp(needs.duty, 0, 1);
+  const social = clamp(needs.social, 0, 1);
+
+  const flags = Number.isFinite(c.flags) ? c.flags : 0;
+  const isHotelGuest = c.isHotelGuest === true || (flags & (1 << 4)) !== 0; // FLAG_HOTEL_GUEST
+  const hasDog = c.hasDog === true || c.ownsPet === true || (flags & (1 << 7)) !== 0; // FLAG_OWNS_PET
+  const distM = Number.isFinite(c._distToGoalM) ? Math.max(0, c._distToGoalM) : 120;
+  const distDecay = 1 / (1 + distM / 1100);
+
+  /* (3)+(4) Hard gates folded into utilities: disaster/rain dominate,
+     hotel guests and dog owners get their anchored routines, everyone
+     else competes on needs x diurnal opportunity x archetype affinity. */
+  const dogWindow = Math.max(
+    smoothstep(hour, 5.4, 6.1) * (1 - smoothstep(hour, 8.2, 8.9)),
+    smoothstep(hour, 15.9, 16.5) * (1 - smoothstep(hour, 18.2, 18.9)),
+    ctx.cfdK * 0.9,
+  );
+  const hotelNightK = Math.max(lateNight, smoothstep(hour, 21.2, 22.2), 1 - smoothstep(hour, 6.8, 8.0));
+  const prayerK = _prayerPeakK(hour, isFriday);
+  const prayPropensity = _hash01(seed, 317) < 0.42 ? 1 : 0.18; // ledger congregation share
+  const outdoorK = (1 - rain * 0.85) * (1 - disaster * 0.9);
+
+  _lifecycleGoalScores[0] = disaster > 0.45 ? 2.2 + disaster : 0;
+  _lifecycleGoalScores[1] = rain > 0.5 && arch !== ARCH_STAFF ? 0.55 + rain * 0.95 : rain * 0.22;
+  _lifecycleGoalScores[2] = isHotelGuest ? 0.35 + hotelNightK * 1.55 + (1 - energy) * 0.35 : 0;
+  _lifecycleGoalScores[3] = hasDog ? dogWindow * 1.6 * outdoorK + (dogWindow > 0.4 ? 0.25 : 0) : 0;
+  _lifecycleGoalScores[4] = Math.pow(hunger, 1.4) * (0.5 + lunchK * 1.0 + dinnerK * 0.8 + midday * 0.25)
+    * (arch === ARCH_VENDOR ? 0.45 : 1);
+  _lifecycleGoalScores[5] = prayerK * prayPropensity * (0.75 + social * 0.3) * (1 - rain * 0.35);
+  _lifecycleGoalScores[6] = (arch === ARCH_STAFF || arch === ARCH_VENDOR)
+    ? 0.45 + workK * 0.85 + duty * 0.3
+    : (arch === ARCH_OFFICE || arch === ARCH_COMMUTER)
+      ? workK * (0.35 + duty * 0.75) + morningCommute * 0.45
+      : workK * duty * 0.22;
+  _lifecycleGoalScores[7] = arch === ARCH_STUDENT
+    ? (isWeekend ? 0.06 : smoothstep(hour, 5.9, 6.7) * (1 - smoothstep(hour, 14.5, 16.0)) * (0.5 + duty * 0.7))
+    : 0;
+  _lifecycleGoalScores[8] = (arch === ARCH_SHOPPER ? 0.55 : arch === ARCH_RESIDENT ? 0.34 : 0.18)
+    * (0.35 + midday * 0.8 + eveningRush * 0.45 + nightLeisure * 0.4) * (0.6 + social * 0.6) * (1 - rain * 0.25);
+  _lifecycleGoalScores[9] = ((arch === ARCH_JOGGER ? 0.85 : 0.3) * Math.max(ctx.gbkJogK, ctx.cfdK)
+    + 0.22 * smoothstep(hour, 16.0, 17.0) * (1 - smoothstep(hour, 20.5, 21.8))) * outdoorK;
+  _lifecycleGoalScores[10] = (arch === ARCH_NIGHTLIFE ? 0.95 : 0.22) * nightLeisure * (0.5 + social * 0.7) * (1 - lateNight * 0.55);
+  _lifecycleGoalScores[11] = (1 - energy) * (0.35 + lateNight * 1.15)
+    + lateNight * (arch === ARCH_NIGHTLIFE || arch === ARCH_STAFF ? 0.05 : 0.4);
+
+  /* (5)+(6)+(7) Distance decay (anchored routines exempt), seed tie-break, select */
+  let bestKey = 'rest_home';
+  let bestKind = 'home';
+  let bestScore = -Infinity;
+  for (let i = 0; i < _LIFECYCLE_GOAL_KEYS.length; i++) {
+    const key = _LIFECYCLE_GOAL_KEYS[i];
+    let score = _lifecycleGoalScores[i];
+    if (key !== 'walk_pet' && key !== 'hotel_stay' && key !== 'evacuate') score *= distDecay;
+    score += _hash01(seed, 900 + i) * 0.035;
+    if (score > bestScore) {
+      bestScore = score;
+      bestKey = key;
+      bestKind = _LIFECYCLE_GOAL_KINDS[i];
+    }
+  }
+
+  /* (8) Bounded GOAP plan (<= 4 steps): travel first except leash walk /
+     evacuation, which start at the citizen's feet. */
+  const steps = Array.isArray(out.steps) ? out.steps : [];
+  steps.length = 0;
+  switch (bestKey) {
+    case 'dine_fnb':
+      steps.push(GOAP_TRAVEL, GOAP_QUEUE_ORDER, GOAP_SIT_DINE);
+      if (distM >= 80) steps.push(GOAP_RETURN_HOME);
+      break;
+    case 'hotel_stay':
+      steps.push(GOAP_TRAVEL, GOAP_HOTEL_CHECKIN, GOAP_REST);
+      break;
+    case 'walk_pet':
+      steps.push(GOAP_WALK_PET, GOAP_RETURN_HOME);
+      break;
+    case 'work_shift':
+      steps.push(GOAP_TRAVEL, GOAP_WORK_POST, GOAP_RETURN_HOME);
+      break;
+    case 'pray_mosque':
+      steps.push(GOAP_TRAVEL, GOAP_PRAY, GOAP_RETURN_HOME);
+      break;
+    case 'shop_mall':
+      steps.push(GOAP_TRAVEL, GOAP_SHOP, GOAP_RETURN_HOME);
+      break;
+    case 'study_class':
+      steps.push(GOAP_TRAVEL, GOAP_STUDY, GOAP_RETURN_HOME);
+      break;
+    case 'park_leisure': case 'nightlife':
+      steps.push(GOAP_TRAVEL, GOAP_LEISURE, GOAP_RETURN_HOME);
+      break;
+    case 'shelter_rain':
+      steps.push(GOAP_TRAVEL, GOAP_SHELTER);
+      break;
+    case 'evacuate':
+      steps.push(GOAP_EVACUATE);
+      break;
+    default: // rest_home
+      steps.push(GOAP_TRAVEL, GOAP_REST);
+      break;
+  }
+
+  /* (9) Emit into caller scratch */
+  out.goalKey = bestKey;
+  out.targetKind = bestKind;
+  out.score = bestScore;
+  out.steps = steps;
+  out.stepCount = Math.min(steps.length, 4);
+  out.energy = energy;
+  out.hunger = hunger;
+  out.duty = duty;
+  out.social = social;
+  return out;
+}
+
 /**
  * Emergent Origin-Destination Traffic Demand Calculator.
  * Drives vehicle spawn rates & destination distribution from real Jakarta diurnal/weather demand

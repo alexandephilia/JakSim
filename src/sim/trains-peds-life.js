@@ -2801,6 +2801,7 @@ for (let i = 0; i < MAX_ACTIVE_SLOTS; i++) {
     _skeletalRig: true,
     _anim: null,
     _visSnap: false,
+    _absorbedByVoid: false, _inVoidPull: false,
     _prevX: 0, _prevY: 0, _prevZ: 0, _prevYaw: 0, _prevScale: 1.05,
     _tk: -1, _ti: -1, _stepF: -1,
     onDeck: false, deckId: -1, tjRamp: null, tjRampStage: 0, tjRampS: 0,
@@ -3101,6 +3102,8 @@ function _onCitizenPromote(cid, slotIdx, ledger) {
   p.mv = 0;
   p.mvSmooth = 0;
   p._visSnap = false;
+  p._absorbedByVoid = false;
+  p._inVoidPull = false;
   p._anim = null;
   p.physMode = ledger.vaporized?.[cid] ? 5 : 0;
   p.pvx = 0; p.pvy = 0; p.pvz = 0;
@@ -3774,6 +3777,15 @@ const extraPeds = {
   },
   push(g, x, y, z, yaw, mv, actMode, phase, r, gr, b, scale = 1.0) {
     if (!g || g.count >= g.cap) return;
+    // Staff inside a pinched-off rift's cleared radius were absorbed with
+    // everything else there: never queue them for rendering again.
+    const clearedRifts = ctx.disaster?.clearedRifts;
+    if (clearedRifts?.length) {
+      for (let i = 0; i < clearedRifts.length; i++) {
+        const cr = clearedRifts[i];
+        if ((x - cr.x) ** 2 + (z - cr.z) ** 2 <= cr.r2) return;
+      }
+    }
     const idx = g.count++;
     const o = idx * 11;
     const d = g.data;
@@ -4943,6 +4955,109 @@ let _auditFlushAcc = 0.8;
 const _nearInterTmp = [];
 const _aiPlanScratch = {};
 
+
+/* ============================================================================
+   TRANSIT HUB REALIZER: populate the TJ halte + KRL/MRT/LRT station nearest
+   the camera so queues/platforms are alive when the player looks at a hub,
+   sized by PopulationField boarding surge for that cell. Zero kidnapping:
+   only already-active citizens physically walking near the hub whose own
+   goal is far away are recruited, and they enter through the real ramp /
+   stair controllers (tryEnterHalteFromSidewalk / rail_stair_in), keeping
+   their own goalX/goalZ so the ride still serves their actual trip.
+   ============================================================================ */
+let _hubRealizeAcc = 0;
+const _hubSurgeTmp = { board: 0, alight: 0, feeder: 0 };
+function _realizeNearbyTransitHubLife(camX, camZ, simT, dt) {
+  _hubRealizeAcc += dt;
+  if (_hubRealizeAcc < 1.2) return;
+  _hubRealizeAcc = 0;
+  if ((wCtx.disasterSeverity || 0) > 0.05 || !PEDS.length) return;
+  const hazard = ctx.disasterMobility;
+
+  /* Nearest TJ halte deck with PSD doors + ramp, and nearest passenger rail
+     station (KRL/MRT/LRT/KAI), both within sight of the camera. */
+  let halteDeckId = -1, halteX = 0, halteZ = 0, halteD2 = 280 * 280;
+  for (const [deckId, c] of tjNpcCtrl.deckCentroid) {
+    if (!tjNpcCtrl.doorsByDeck.get(deckId)?.length || !tjNpcCtrl.rampByDeck.has(deckId)) continue;
+    const dx = c.x - camX, dz = c.z - camZ, d2 = dx * dx + dz * dz;
+    if (d2 < halteD2) { halteD2 = d2; halteDeckId = deckId; halteX = c.x; halteZ = c.z; }
+  }
+  const railCtrl = ctx.railStationCtrl;
+  let station = null, stationD2 = 340 * 340;
+  if (railCtrl?.stations) {
+    for (let i = 0; i < railCtrl.stations.length; i++) {
+      const st = railCtrl.stations[i];
+      if (!st || isDepotStation(st)) continue;
+      const sx = st.platX ?? st.x, sz = st.platZ ?? st.z;
+      const dx = sx - camX, dz = sz - camZ, d2 = dx * dx + dz * dz;
+      if (d2 < stationD2) { stationD2 = d2; station = st; }
+    }
+  }
+  if (halteDeckId < 0 && !station) return;
+  if (halteDeckId >= 0 && hazard?.danger?.(halteX, halteZ)) halteDeckId = -1;
+  if (station && hazard?.danger?.(station.platX ?? station.x, station.platZ ?? station.z)) station = null;
+  if (halteDeckId < 0 && !station) return;
+
+  /* Queue targets from the cell's real boarding surge (rush hour fills the
+     platform, late night leaves a couple of stragglers). */
+  const liteK = CFG.mobileLite ? 0.5 : 1;
+  let halteTarget = 0, stationTarget = 0;
+  if (halteDeckId >= 0) {
+    populationField.getCellTransitSurge(halteX, halteZ, _hubSurgeTmp);
+    halteTarget = Math.max(2, Math.round(Math.min(18, 3 + _hubSurgeTmp.board * 0.04) * liteK));
+  }
+  if (station) {
+    populationField.getCellTransitSurge(station.platX ?? station.x, station.platZ ?? station.z, _hubSurgeTmp);
+    stationTarget = Math.max(3, Math.round(Math.min(24, 4 + _hubSurgeTmp.board * 0.05) * liteK));
+  }
+
+  /* One bounded scan: current hub occupancy + recruitable nearby walkers. */
+  let halteNow = 0, stationNow = 0;
+  const halteCands = [], stationCands = [];
+  for (let i = 0; i < PEDS.length; i++) {
+    const p = PEDS[i];
+    if (!p || !p.active || p._absorbedByVoid || p._inVoidPull) continue;
+    if (halteDeckId >= 0 && p.deckId === halteDeckId
+      && (p.st === 'tj_ramp_in' || p.st === 'tap_gate' || p.st === 'to_door' || p.st === 'queue_door' || p.st === 'board_bus')) halteNow++;
+    if (station && p.railStation === station
+      && (p.st === 'rail_stair_in' || p.st === 'rail_tap_in' || p.st === 'rail_wait' || p.st === 'rail_board')) stationNow++;
+    if (p.st !== 'walk' || p.isJogger || p.y > 2.2 || p.healthState !== HEALTH_ALIVE) continue;
+    if (p.seatIdx >= 0 || p.interSpot || p.hailReq || (p._hubRealizeCd || 0) > simT) continue;
+    /* Only long trips justify a transit leg; short hops keep walking. */
+    const goalDist = Number.isFinite(p.goalX) ? Math.hypot(p.goalX - p.x, p.goalZ - p.z) : 0;
+    if (goalDist < 260 && p.tripMode !== 'transit_tj' && p.tripMode !== 'transit_rail') continue;
+    if (halteDeckId >= 0 && halteCands.length < 6
+      && Math.hypot(p.x - halteX, p.z - halteZ) <= 100) halteCands.push(p);
+    else if (station && stationCands.length < 6
+      && Math.hypot(p.x - (station.platX ?? station.x), p.z - (station.platZ ?? station.z)) <= 110) stationCands.push(p);
+  }
+
+  let recruited = 0;
+  if (halteDeckId >= 0) {
+    for (let i = 0; i < halteCands.length && halteNow < halteTarget && recruited < 3; i++) {
+      const p = halteCands[i];
+      p._hubRealizeCd = simT + 240;
+      p.tripMode = 'transit_tj';
+      if (tjNpcCtrl.tryEnterHalteFromSidewalk(p, 120)) { halteNow++; recruited++; }
+    }
+  }
+  if (station) {
+    for (let i = 0; i < stationCands.length && stationNow < stationTarget && recruited < 3; i++) {
+      const p = stationCands[i];
+      if (p.st !== 'walk') continue; /* may have entered the halte above */
+      p._hubRealizeCd = simT + 240;
+      p.tripMode = 'transit_rail';
+      p.railStation = station;
+      p._railOnStair = false;
+      p._railStairS = 0;
+      p.openAff = null; p.openMode = ''; p.openSub = '';
+      p.st = 'rail_stair_in';
+      p.stT = 30.0;
+      stationNow++; recruited++;
+    }
+  }
+}
+
 /**
  * Causal Staff-Shift & Customer Anchor Binding (Zero Camera-Bubble Kidnapping!).
  * Invoked ONLY when a persistent citizen physically arrives at their actual destination `aff`:
@@ -5062,6 +5177,7 @@ function stepPeds(dt) {
     || Math.abs(camZoomNow - _lastHydrateCamZoom) > 0.28;
   _lastHydrateCamX = camX; _lastHydrateCamZ = camZ; _lastHydrateCamZoom = camZoomNow;
   citizenLedger.syncActiveWindow(camX, camZ, simT, _syncOpts);
+  _realizeNearbyTransitHubLife(camX, camZ, simT, dt);
   pedMacroUniforms.uSimT.value = simT;
   _pedMacroAcc += dt;
   if (_pedMacroAcc >= 0.50) {
@@ -5200,7 +5316,7 @@ function stepPeds(dt) {
     const list = tl.list;
     for (let i = 0; i < list.length && orcaN < _MAX_ORCA; i++) {
       const p = list[i];
-      if (!p.active || p.st === 'inside_portal' || p.st === 'in_vehicle' || p.st === 'riding_tj' || p.st === 'riding_rail' || p.st === 'elev_climb_in' || p.st === 'elev_climb_out') continue;
+      if (!p.active || p._absorbedByVoid || p._inVoidPull || p.st === 'inside_portal' || p.st === 'in_vehicle' || p.st === 'riding_tj' || p.st === 'riding_rail' || p.st === 'elev_climb_in' || p.st === 'elev_climb_out') continue;
       const dx = p.x - camX, dz = p.z - camZ;
       if (dx * dx + dz * dz > 220 * 220) continue;
       _pedSep.insert(p.id, p.x, p.z, p.y);
@@ -5309,6 +5425,23 @@ function stepPeds(dt) {
       if (!p || !p.active || p._stepF === stepId) continue;
       p._stepF = stepId;
       let mv = 0, actM = 0;
+
+      /* Void/rift ownership: mobility.js integrates pulled peds and absorbs
+         them at the horizon. Absorbed peds are gone (never stepped, collided,
+         published to PED_SPATIAL or rendered); pulled peds are render-only
+         here so normal AI/locomotion cannot fight the gravity integration. */
+      if (p._absorbedByVoid) { p._visSnap = false; continue; }
+      if (p._inVoidPull) {
+        p.mv = 0;
+        _pedRebucket(p);
+        if (p.citizenId >= 0) {
+          citizenLedger.posX[p.citizenId] = p.x;
+          citizenLedger.posZ[p.citizenId] = p.z;
+        }
+        if (writeReal && inView(p.x, p.z, 75)) _pushPedSnapshot(p, 0, 0, 1.05, dt, false, false, false);
+        else p._visSnap = false;
+        continue;
+      }
 
       /* 6-Mode Unified Physical Disaster Solver (0=active, 1=airborne_ragdoll, 2=ground_slide, 3=vortex_spiral, 4=grounded_casualty, 5=vaporized) */
       if (p.physMode === 5) {
@@ -6813,12 +6946,14 @@ function stepPeds(dt) {
 
   /* 3) Pack frustum-visible SPBU attendants (with full disaster hazard coupling!) into the single 22-bone pedMesh! */
   if (writeReal) {
+    const clearedRifts = ctx.disaster?.clearedRifts;
     for (const g of _extraPedGroups.values()) {
       const d = g.data, pv = g.prev, scArr = g.scale, st = g.stride, pst = g.prevStride;
       for (let i = 0; i < g.count && _humanPool.count < MAX_PEDS; i++) {
         const o = i * 11;
         let ex = d[o], ey = d[o + 1], ez = d[o + 2];
         if (!inView(ex, ez, 75)) continue;
+        if (clearedRifts?.length && clearedRifts.some(cr => (ex - cr.x) ** 2 + (ez - cr.z) ** 2 <= cr.r2)) continue;
         if (ey < 2.2 && localCrowdNav.resolveStaticPoint(ex, ey, ez, 0.28, _obsHitTmp, false).hit) {
           ex = _obsHitTmp.x; ez = _obsHitTmp.z;
         }
@@ -7028,6 +7163,7 @@ function stepLivingCity(dt) {
   if (_cfdBikeCfdOn) {
     for (let i = 0; i < CFD_BIKES.length; i++) {
       const b = CFD_BIKES[i];
+      if (b._absorbedByVoid) continue;
       b.e.pl.atInto(b.s, _pedAt);
       const bx0 = _pedAt[0] + _pedAt[3] * b.lat, bz0 = _pedAt[1] - _pedAt[2] * b.lat;
       const by0 = b.e.yat(b.s);
@@ -7087,6 +7223,7 @@ function interpolateLivingCity(alpha = 1.0) {
   let nbk = 0;
   for (let i = 0; i < CFD_BIKES.length; i++) {
     const b = CFD_BIKES[i];
+    if (b._absorbedByVoid) continue;
     if (!b._hasPose) continue;
     const px = b.prevX + (b.currX - b.prevX) * alpha;
     const py = b.prevY + (b.currY - b.prevY) * alpha;

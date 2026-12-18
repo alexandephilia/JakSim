@@ -520,7 +520,9 @@ function tickBody(rafNow) {
     _wCtxUpdateParams.jamK = CITY_SCHED.jamK || 0.35;
     _wCtxUpdateParams.trafficEventStress = ctx.trafficEvents?.getWaveState?.().stress || 0;
     _wCtxUpdateParams.disasterSeverity = hf?.citySeverity ? hf.citySeverity() : 0;
-    _wCtxUpdateParams.activeDisasterCount = (led?.impacts?.length || 0) + (ctx.disaster?.quake?.active?.() ? 1 : 0);
+    /* quake.js exposes no active(): a quake is live while main.shaking runs or aftershocks remain */
+    _wCtxUpdateParams.activeDisasterCount = (led?.impacts?.length || 0)
+      + ((ctx.disaster?.quake?.main?.shaking || ctx.disaster?.quake?.main?.after?.length) ? 1 : 0);
     _wCtxUpdateParams.hazardField = hf;
     _wCtxUpdateParams.outageAt = ctx.disaster?.outageAt || null;
     worldContext.update(_wCtxUpdateParams);

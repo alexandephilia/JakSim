@@ -49,6 +49,7 @@ export const OBS_FIRE        = 6;
 export const OBS_WRECK       = 7;
 export const OBS_RIFT        = 8;
 export const OBS_FALLEN_TREE = 9;
+export const OBS_VEGETATION  = 10; // shrubs/hedges drained from streamed parcels
 
 /* Agent flags */
 export const AGENT_FLAG_ACTIVE        = 1 << 0;
