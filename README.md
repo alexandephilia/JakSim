@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/logo/jaksim-logo.jpg" alt="JakSim · Jakarta Open-World Urban Simulation Sandbox" width="320" />
+<img src="docs/logo/jaksim-logo.png" alt="JakSim · Jakarta Open-World Urban Simulation Sandbox" width="320" />
 
 <p>
-  <strong>Jakarta Real-Time Architectural Diorama &amp; Living-City Simulation</strong><br/>
-  Pure WebGL2 &amp; Three.js r180 · Real OpenStreetMap &amp; Copernicus DEM · Modular Vite ESM
+  <strong>Jakarta Open-World Urban Simulation Sandbox</strong><br/>
+  Custom Engine on WebGL2 &amp; Three.js r180 · GPU 3D Fluid · Rapier3D WASM · OSM, Overture &amp; Copernicus DEM · Vite 6 ESM
 </p>
 
 <p>
@@ -17,7 +17,8 @@
 
 <p>
   <a href="#visual-showcase">Showcase</a> &nbsp;·&nbsp;
-  <a href="#simulation-architecture">Architecture</a> &nbsp;·&nbsp;
+  <a href="#disasters">Disasters</a> &nbsp;·&nbsp;
+  <a href="#simulation-architecture">Engine</a> &nbsp;·&nbsp;
   <a href="#contribute-procedural-assets">Build with AI</a> &nbsp;·&nbsp;
   <a href="#run-locally">Run Locally</a>
 </p>
@@ -30,10 +31,10 @@
 
 <table>
   <tr>
-    <td align="center"><strong>23,322</strong><br/><sub>OSM Buildings</sub></td>
-    <td align="center"><strong>10,480</strong><br/><sub>Road Segments</sub></td>
-    <td align="center"><strong>5-Phase</strong><br/><sub>Physical Sky & ToD</sub></td>
-    <td align="center"><strong>100% Code</strong><br/><sub>Procedural Three.js / GLSL</sub></td>
+    <td align="center"><strong>108,369</strong><br/><sub>OSM Buildings</sub></td>
+    <td align="center"><strong>23,173</strong><br/><sub>Road Segments</sub></td>
+    <td align="center"><strong>2,833</strong><br/><sub>Bespoke Buildings</sub></td>
+    <td align="center"><strong>718</strong><br/><sub>ES Engine Modules</sub></td>
   </tr>
 </table>
 
@@ -43,7 +44,7 @@
 
 > [!NOTE]
 > **Under Active Development & Deployment · Open Source**
-> JakSim is actively being built and deployed in the open. Anyone can fork this repo, customize Central Jakarta, or submit Pull Requests for new architectural landmarks and procedural street assets, either by hand or paired with **Gemini** / **Claude**.
+> JakSim is evolving from an architectural diorama into a persistent, agent-based, destructible urban simulation sandbox of Jakarta. Anyone can fork this repo or submit Pull Requests for landmarks, parcels, procedural kits, simulation systems, or disaster archetypes, either by hand or paired with **Gemini**, **Claude**, **Codex**, or **Devin** via [`AGENTS.md`](AGENTS.md).
 
 <br/>
 
@@ -104,25 +105,66 @@
 
 <br/>
 
+## Disasters
+
+Driven by a **Unified World Reactivity &amp; Destruction Engine** ([architecture](docs/world-reactivity-architecture.md), [runtime contract](docs/disaster-contract.md)): disasters emit shared hazard fields (overpressure, thermal flux, ground motion, impulse, outage) while buildings, props, vegetation, roads, rail, vehicles, and NPCs respond via shared archetypes with persistent aftermath across meteor, alien incursion, nuclear, and earthquake events.
+
+<table>
+  <tr>
+    <td colspan="2" valign="top">
+      <img src="docs/screenshots/disaster-nuclear-senayan.jpg" alt="Nuclear Detonation over Slipi, Palmerah and Senayan" width="100%"/>
+      <p align="center"><strong>Nuclear Detonation · Slipi, Palmerah &amp; Senayan</strong><br/><sub>Luminous fireball, rising volumetric plume &amp; expanding Rankine-Hugoniot shock dome sweeping toward DPR/MPR RI and GBK</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/disaster-meteor-monas.jpg" alt="Meteor Strike over Medan Merdeka and Monas" width="100%"/>
+      <p align="center"><strong>Meteor Strike · Medan Merdeka &amp; Gambir</strong><br/><sub>Incoming bolide trail, carved impact craters &amp; wind-advected smoke plumes around Monas and Stasiun Gambir</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/disaster-alien-tripod.jpg" alt="Alien Tripod Incursion at Medan Merdeka Selatan" width="100%"/>
+      <p align="center"><strong>Alien Tripod Incursion · Medan Merdeka Selatan</strong><br/><sub>Articulated tripod striding past Monas South alongside an opening crimson singularity rift over Patung Kuda</sub></p>
+    </td>
+  </tr>
+</table>
+
+<br/>
+
 ## Simulation Architecture
 
-### Architectural & Visual Engine
-- **OSM Urban Fabric**: 23,322 buildings and 10,480 road segments clipped cleanly to an architectural diorama slab.
-- **Handcrafted Landmarks & Superblocks**: Monas, Bundaran HI, Plaza Indonesia & Grand Hyatt, Grand Indonesia, Thamrin Nine (Autograph & Luminary), Sarinah, Istiqlal, Cathedral, Istana Merdeka, Stasiun Tanah Abang Baru (JPM & CC206 depot), Gambir & elevated Juanda, SCBD & Simpang Susun Semanggi, GBK Senayan, Kompleks Parlemen DPR/MPR RI, ITC Kuningan & Mall Ambasador, RSUD Tarakan, Mall Taman Anggrek, Central Park / Podomoro City & Tol Jakarta-Merak.
-- **Dual Render Modes**: Switch live between **Realism** (PBR, PCSS contact-hardening shadows, GTAO, Kawase Bloom, AgX) and **Ilustrasi (Cel)**, in **Ortho** or **Perspective**.
-- **Pixel-Footprint LOD**: Geometry-to-shader facade handoff driven by screen-space pixels-per-meter (`uPpm`) with TAA IGN dithering.
+JakSim is built as a custom simulation engine on top of **WebGL2 / Three.js r180** with **one authoritative world state** ([simulation architecture](docs/simulation-architecture.md), [world reactivity](docs/world-reactivity-architecture.md), [reconstruction playbook](docs/reconstruction-playbook.md), [constitution](AGENTS.md)). Three.js, GLSL, animation, and physics act strictly as the visual representation of simulation state.
 
-### Living Jakarta & Weather
-- **Jakarta Multi-Modal Fleet**: Cars, Bluebird / Green SM EV / Silverbird taxis, Gran Max / L300 vans, Colt Diesel / Fuso trucks, TransJakarta buses (busway + mixed arteries), Bajaj, Mikrolet & Gojek / Grab / ShopeeFood / Maxim motorbikes with strict toll bans.
-- **City Schedules (`Kerja` | `Jumat` | `CFD`)**: Rush-hour arteries, Tanah Abang *ngetem*, Friday Istiqlal crowds, Sunday Thamrin-Sudirman Car Free Day, night PKL stalls & station ojol queues.
-- **Living Pedestrians & Transit**: GPU skeletal walk / sit / chat / phone / jog states, umbrellas in rain, KRL & KAI Executive trains, commercial jets with contrails, helicopters & Ciliwung riverboats.
-- **Volumetric Sky & Weather**: 6 procedural cloud archetypes, living cirrostratus with anvil blow-off, localized rain cells & storm lightning.
+### Engine &amp; Tech Stack
+
+| Layer | Technology &amp; Key Techniques |
+|---|---|
+| **Rendering &amp; Post** | **Three.js r180**, **WebGL2**, custom **GLSL** (`31` shared `patch()` shader programs), Reverse-Z depth, PBR, **AgX** tonemapping, PCSS contact-hardening shadows (`3072×3072` static + dynamic sun maps), GTAO, Kawase bloom, **MSAA 4× + FXAA-lite** with filmic resolution scaling, dual **Realism** / **Ilustrasi (Cel)** modes, **Ortho** &amp; **Perspective** |
+| **3D Fluid &amp; Volumetrics** | **GPU-stepped 3D Eulerian fluid grids** (`src/disaster/meteor-field.js`, `fluid-domain.js`, `fluid-boundaries.js`) with raymarched voxels (`src/post/meteor-field.js`: fine dust, coarse grit, and heat per voxel, self-shadowed toward the sun, depth-clipped), Rankine-Hugoniot nuclear shock dome, volumetric mushroom plumes, wake volumes, 6 procedural cloud archetypes &amp; living cirrostratus |
+| **Physics &amp; Destruction** | **Rapier3D WASM** (`@dimforge/rapier3d-compat 0.21.0`, lazy-loaded on disaster launch), procedural fracture geometry &amp; support lattice (`fracture-support.js`, `fracture-lattice.js`, `fracture-geometry.js`), **FFD mesh deformation** (`ffd-mesh.js`), **granular MPM** (`granular-mpm.js`), terrain craters &amp; seismic rifts (`quake-rift.js`), governed by **Adaptive Multi-Fidelity Physics** (Full / Approximate / Logical) |
+| **World Reactivity** | **Unified Hazard Field** (`hazard-field.js`: overpressure, wind/impulse, thermal flux, fire heat, ground PGA/MMI, water depth/velocity, toxic, collapse risk, outage), shared responders (`damage-gpu.js`, `structures.js`, `props.js`, `debris.js`, `vegetation.js`, `mobility.js`, `terrain.js`, `effects.js`), `archetype.js`, and sparse persistent session damage (`world-damage.js`) |
+| **Living-City Simulation** | Single authoritative state (`world-context.js`, `world-state-store.js`), SoA `CitizenPopulationLedger` &amp; `PersistentVehicleLedger`, bounded GOAP (`unified-agent-kernel.js`), `CitywideAffordanceRegistry` (semantic environmental affordances), authoritative 4-zone live GPU building occupancy (`building-occupancy-gpu.js`), **256×256 RGBA16F Dual-Quaternion BAT** GPU skeletal skinning (`28` clips incl. 6-mode disaster kinematics), `86` procedural vehicle geometries, and 11-family city event director (`traffic-events.js`) |
+| **Streaming, LOD &amp; Cache** | Identity-preserving atomic LOD swaps (`architecture-lod.js`, `420 m` cells, no artificial building-rise animations), offline compiled site pages &amp; parcel packs, cold-store VBO residency governor (`geometry-cold-store.js`), **7 Web Workers** (`osm`, `geo-codec`, `geo-pack`, `tile-decode`, `surf`, `derived-bake`, `nav-crowd`), and **L1 to L4 caching** (content-addressed Service Worker `public/sw.js` with MIME self-heal + persistent **OPFS / IndexedDB** binary cache) |
+| **Spatial Audio** | **Web Audio API** procedural engine (`src/audio/`) with `AudioWorklet` (`noise.worklet.js`), foley synthesis, acoustic GIS propagation, Doppler pitch tracking &amp; disaster acoustics |
+| **Geospatial &amp; Geometry** | **OpenStreetMap**, **Overture Maps**, **Copernicus DEM**, **RDTR DKI Jakarta** zoning priors, `martinez-polygon-clipping`, `polyclip-ts` |
+| **UI, Build &amp; QA** | **Vite 6** (modular ESM), **Motion 12**, **Ajv** JSON Schema validation (`sites/site.schema.json`), Node native test runner (`465` test files, `npm run check`), and **Playwright** E2E suite |
+
+*(Note: end-to-end 24-hour citizen causal chains, full-city unified entity registry, and cross-reload save/load recovery are documented as incremental target milestones in [`docs/simulation-architecture.md`](docs/simulation-architecture.md) and [`docs/world-reactivity-architecture.md`](docs/world-reactivity-architecture.md).)*
+
+### Urban World &amp; Landmarks
+- **OSM Urban Fabric**: `108,369` buildings and `23,173` road segments fused with Overture Maps, Copernicus DEM, and RDTR zoning priors (`world.json.gz`), plus `205` curated brand/civic logos in `public/logos/`.
+- **Handcrafted Landmarks &amp; Superblocks (`2,833` bespoke buildings)**: Monas, Bundaran HI, Plaza Indonesia &amp; Grand Hyatt, Grand Indonesia, Thamrin Nine (Autograph &amp; Luminary), Sarinah, Istiqlal, Cathedral, Istana Merdeka, Stasiun Tanah Abang Baru (JPM &amp; CC206 depot), Gambir &amp; elevated Juanda, SCBD &amp; Simpang Susun Semanggi, GBK Senayan, Kompleks Parlemen DPR/MPR RI, ITC Kuningan &amp; Mall Ambasador, RSUD Tarakan, Mall Taman Anggrek (curved media skin, lobby &amp; 3D serif sign), Central Park / Podomoro City, Thamrin City &amp; Tol Jakarta-Merak.
+- **Hybrid Jakarta Provenance**: Every tenant and place carries explicit provenance (`verified | named | simulated`); Tier A sites strictly use evidence-backed identities.
+
+### Living Jakarta &amp; Weather
+- **Jakarta Multi-Modal Fleet**: Cars, Bluebird / Green SM EV / Silverbird taxis, Gran Max / L300 vans, Colt Diesel / Fuso trucks, 40ft containers, TransJakarta BRT buses (busway + mixed arteries), Bajaj, Mikrolet &amp; Gojek / Grab / ShopeeFood / Maxim motorbikes on Indonesian LHT roads with `UnifiedJunctionController` (APILL).
+- **Schedules &amp; Context (`Kerja` | `Jumat` | `CFD`)**: Rush-hour waves, Friday Istiqlal prayer crowds, Sunday Thamrin-Sudirman Car Free Day, orthogonal calendar modes (Ramadan, Lebaran, GBK match, Saturday nightlife), rain sheltering, localized power outages (blackout APILL yield, halted electric rail, zero window glow), and disaster evacuation.
+- **Pedestrians, Transit &amp; Fauna**: Persistent GPU-skinned citizens with umbrellas in rain, TransJakarta &amp; rail door-interlock boarding (KRL, KAI, scheduled underground MRT Ratangga), commercial jets with contrails, helicopters, Ciliwung riverboats, and leashed/free urban cats &amp; dogs (`animal-ecology.js`).
 
 <br/>
 
 ## Contribute Procedural Assets
 
-Because JakSim has **no external `.glb` / Blender dependency** and builds every tower, facade, prop, vehicle, and shader in **pure procedural Three.js + GLSL** across modular ES files in [`src/`](src/), anyone can extend the city rapidly using **Gemini** or **Claude**.
+JakSim is **procedural WebGL2-first** (selective `.glb` assets permitted only when procedural fidelity is insufficient) and builds towers, facades, props, vehicles, fluid shaders, and simulation systems in modular ES files across [`src/`](src/). Anyone can extend it rapidly using **Gemini**, **Claude**, **Codex**, or **Devin** with [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md).
 
 <table>
   <thead>
@@ -281,11 +323,13 @@ npm run dev
 
 Open **[http://127.0.0.1:8098/](http://127.0.0.1:8098/)** in a WebGL2-capable browser.
 
-For a production build and local preview:
+For a production build, local preview, and full verification (`npm test` + `audit:perf` + `audit:geo` + `build`):
 
 ```bash
 npm run build
 npm run preview
+npm run check
+npm run e2e:architecture
 ```
 
 <details>
@@ -307,5 +351,5 @@ npm run preview
 <br/>
 
 <div align="center">
-  <sub>Map geometry & building footprints derived from <a href="https://www.openstreetmap.org/">OpenStreetMap</a> contributors · Open Source Jakarta Diorama Project</sub>
+  <sub>Map geometry &amp; building footprints derived from <a href="https://www.openstreetmap.org/">OpenStreetMap</a> contributors · Open Source Jakarta Urban Simulation Sandbox</sub>
 </div>
