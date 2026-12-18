@@ -37,6 +37,7 @@ import {
   UPPER_CARRY_TRAY,
   UPPER_WORK_GUARD,
   TOTAL_BAT_CLIPS,
+  FULL_CLIP_COUNT,
   UPPER_CLIP_COUNT,
   createHumanPropGeometries,
 } from '../src/sim/human-rig-bat.js';
@@ -134,13 +135,14 @@ test('2. Orthogonal Jakarta Calendar eventModes (Ramadan, Lebaran, GBK, Sat Nigh
   assert.deepEqual(Array.from(out), [0, 0, 0, 0], 'destroyed building must zero GPU occupancy texel');
 });
 
-test('3. 18 Jakarta Profiles, 20-Slot BAT, Held Prop Geos, and Strict Vertex-Only uBldgOccTex Sampler Budget', () => {
+test('3. 18 Jakarta Profiles, full and upper BAT clips, Held Prop Geos, and Strict Vertex-Only uBldgOccTex Sampler Budget', () => {
   assert.equal(JAKARTA_PROFILES.length, 18);
   assert.equal(UPPER_DINE, 6);
   assert.equal(UPPER_CARRY_TRAY, 7);
   assert.equal(UPPER_WORK_GUARD, 8);
   assert.equal(UPPER_CLIP_COUNT, 8);
-  assert.equal(TOTAL_BAT_CLIPS, 20);
+  assert.equal(FULL_CLIP_COUNT, 20);
+  assert.equal(TOTAL_BAT_CLIPS, FULL_CLIP_COUNT + UPPER_CLIP_COUNT);
 
   const seen = new Set();
   for (let arch = 0; arch <= 8; arch++) {

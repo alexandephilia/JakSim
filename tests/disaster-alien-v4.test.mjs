@@ -1282,11 +1282,12 @@ test('v10 Sculpted non-round helmet, mandatory HRTF binaural audio, C2 swing arc
   const measureDeath = (profile, seed) => {
     bursts.length = 0;
     alien.trigger({ ...profile, lifetime: 36 }, { x: 0, y: 0, z: 0 }, seed, sim.time);
-    for (let t = 0; t < 4800; t++) {
+    for (let t = 0; t < 6600; t++) {
       sim.time += 1 / 60;
       alien.step(1 / 60);
       if (alien.units[0]?.rig.state.dead) break;
     }
+    assert.equal(alien.units[0]?.rig.state.dead, true, 'sample the entire crash including the final impact');
     const prio = bursts.filter(b => b.priority && b.aftermath && b.dur >= 1.2);
     const maxFine = Math.max(0, ...prio.map(b => b.fine || 0));
     const maxR = Math.max(0, ...prio.map(b => b.r || 0));
@@ -1299,6 +1300,14 @@ test('v10 Sculpted non-round helmet, mandatory HRTF binaural audio, C2 swing arc
   assert.ok(dTit.maxFine > dCol.maxFine * 1.18 && dTit.maxFine < dCol.maxFine * 1.65,
     `310 kt titan death plume fine (${dTit.maxFine.toFixed(2)}) must scale sub-linearly with mass above colossus (${dCol.maxFine.toFixed(2)}) without over-thickening optical depth`);
   assert.ok(dTit.maxR > dCol.maxR * 1.8, `310 kt titan death plume radius (${dTit.maxR.toFixed(1)}) must scale above colossus (${dCol.maxR.toFixed(1)})`);
+  const savedGain = ALIEN_TUNING.deathSmokeGain;
+  try {
+    assert.equal(setAlienTuning('global', 'deathSmokeGain', 0), true);
+    sim.effects.footContactFluid = contact => assert.ok(!contact.aftermath, 'disabled smoke must not reserve a jet');
+    assert.equal(measureDeath(ALIEN_PROFILES.colossus, 301).count, 0);
+  } finally {
+    setAlienTuning('global', 'deathSmokeGain', savedGain);
+  }
 
   // 5) Fallback non-absorbed FFD rubble produces flat rotated slabs, never stacked 5x3x5 cubes
   const spawnedDebris = [];
@@ -2690,7 +2699,7 @@ test('v19 Unified crisp 3D rift smoke, multi-tripod death smoke isolation, chevr
   assert.ok(mfSrc2.includes('eyeMask = uSink[s].x < -0.5 ? smoothstep(uSink[s].y * .78, uSink[s].y * 1.18, r) : 1.0') && !mfSrc2.includes('float alienReboundP('), 'rift aftermath must use meteor uFront eyeMask with no legacy alienReboundP Dirichlet spike');
   // 10) Meteor/nuclear 3D fluid isolation: never inherit alien aftermath wind shear, 420 m/s clamp, C1 Hermite, or wide edge fade
   assert.ok(mfSrc2.includes('MAX_SUBSTEPS = 3') && mfSrc2.includes('bool isAfterShear = sk.x >= -0.5 && abs(sk.z) <= .005 && sk.w > 1.5 && uWind[s].z > 0.45;') && mfSrc2.includes('clamp(v, vec3(-160.), vec3(160.))'), 'meteor/nuclear/rift_aftermath 3D fluid must keep HEAD MAX_SUBSTEPS=3, 160 m/s meteor clamp, and unhijacked ambient wind shear');
-  assert.ok(pmfSrc.includes('bool isAlienSlot = uMeteorFieldInfo[i].y > .5;') && pmfSrc.includes('smoothstep(.4, .49, length(q.xz - .5))') && pmfSrc.includes('meteorVol(vec3 q, float slot, bool c1)'), 'meteor/nuclear raymarch must keep HEAD linear meteorVol and (.4, .49) box fade');
+  assert.ok(pmfSrc.includes('bool isAlienSlot = uMeteorFieldInfo[i].y > .5;') && pmfSrc.includes('smoothstep(0., 3., min(wall.x, wall.y))') && !pmfSrc.includes('smoothstep(.4, .49, length(q.xz - .5))') && pmfSrc.includes('meteorVol(vec3 q, float slot, bool c1)'), 'meteor/nuclear raymarch must keep linear meteorVol and feather only the outer cells');
 
   // 11) Opsi 1 in-place rift_aftermath handoff (meteor-grade 3D fluid & raymarch parity, zero reset/extra slot, hollow cavity)
   assert.equal(DUST_MATERIAL_DEFAULTS.rift_aftermath.matGlow, 0);
@@ -3044,8 +3053,8 @@ test('v22 Progressive motor-failure & rigid articulation toppling: decoupled gai
 test('v23 Emergence soil color stability (no brown-to-white snap) and hollow pressure-driven head death smoke', async () => {
   const { readFile } = await import('node:fs/promises');
   resetAlienTuning();
-  assert.equal(ALIEN_TUNING_DEFAULTS.deathSmokeGain, 0.82);
-  assert.equal(ALIEN_TUNING_DEFAULTS.deathSmokeOpacity, 0.38);
+  assert.equal(ALIEN_TUNING_DEFAULTS.deathSmokeGain, 0.46);
+  assert.equal(ALIEN_TUNING_DEFAULTS.deathSmokeOpacity, 0.25);
   assert.equal(ALIEN_TUNING_DEFAULTS.deathSmokeJetSpeed, 1.85);
 
   // 1) Emergence stride slot locks to warm brown soil (#8b7258); water fountain / concrete steps never turn it white (#c9cdd0)

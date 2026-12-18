@@ -225,23 +225,15 @@ export function createGeometryColdStore(ctx, opts = {}) {
   let pendingShadowDirty = false, lastShadowFlushFrame = -999, lastKinEpoch = 0, idlePoolFrames = 0;
   const _warmCands = [], _packCands = [];
 
-  // 4 KB 64x64 R8 build-progress field driving zero-overhead vertex-shader Tectonic Diorama Rise
+  // CPU readiness bookkeeping only.
   const buildField = createCityBuildField({ x0: ctx.SX0 ?? -5000, z0: ctx.SZ0 ?? -4000, w: ctx.SW ?? 10000, d: ctx.SD ?? 10000, size: 64 });
   ctx.buildField = buildField;
-  const buildTex = new THREE.DataTexture(buildField.data, buildField.size, buildField.size, THREE.RedFormat, THREE.UnsignedByteType);
-  buildTex.minFilter = THREE.LinearFilter;
-  buildTex.magFilter = THREE.LinearFilter;
-  buildTex.wrapS = THREE.ClampToEdgeWrapping;
-  buildTex.wrapT = THREE.ClampToEdgeWrapping;
-  buildTex.generateMipmaps = false;
-  buildTex.flipY = false;
-  buildTex.needsUpdate = true;
-  if (ctx.U?.uTileBuildTex) {
-    const oldTex = ctx.U.uTileBuildTex.value;
-    ctx.U.uTileBuildTex.value = buildTex;
-    if (oldTex && oldTex._isPlaceholder) oldTex.dispose();
-  }
-  let buildTexDirty = false, wasActiveInView = false, _hasFrustum = false;
+  let wasActiveInView = false;
+  // Keep a bounded decoded overview for camera jumps. Its arrays are charged
+  // to cpuGeo and its VBOs stay independently evictable.
+  let overviewBytes = 0;
+  const overviewLimit = Math.min((mLite ? 64 : 192) * 1048576, Math.floor(baseBudget / 4));
+  let _hasFrustum = false;
   let prevTx = NaN, prevTz = NaN, prevUpdateMs = 0, velX = 0, velZ = 0;
   let _leadActive = false, _leadX = 0, _leadZ = 0, _leadR = 0, _hystR = 1100;
   const _cellSphere = new THREE.Sphere(new THREE.Vector3(), 1);
@@ -343,6 +335,10 @@ export function createGeometryColdStore(ctx, opts = {}) {
       arrays: true, gpu: false, blob: null, blobBytes: 0, opfsKey: null, spilling: false,
       busy: null, pinned: false, shared: false, uploads: 0, last: -1e9,
     };
+    if (mesh.userData.unit === 'bldLod2' && overviewBytes + bytes <= overviewLimit) {
+      e.overviewBacking = true;
+      overviewBytes += bytes;
+    }
     for (const a of attrs) a.onUpload(() => { e.uploads++; });
     e.onDispose = () => { if (!selfDispose) drop(e, false); };
     e.onRemove = () => wake(e);
@@ -364,6 +360,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
   }
   function drop(e, disposeGeo) {
     if (e.dead) return;
+    if (e.overviewBacking) overviewBytes -= e.bytes;
     detach(e);
     wake(e);
     removeAt(active, e, 'activeSlot');
@@ -455,9 +452,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
         e.uploads = 0;
       }
       e.geo.boundingSphere = PARKED;
-      if ((e.mesh.userData?.minZ || 0) <= 0.45 && buildField.markColdOffscreen(e.cellBox, _isCellProtected)) {
-        buildTexDirty = true;
-      }
+      if ((e.mesh.userData?.minZ || 0) <= 0.45) buildField.markColdOffscreen(e.cellBox, _isCellProtected);
     }
     if (hadBacking) return;
     e.busy = 'pack';
@@ -597,8 +592,14 @@ export function createGeometryColdStore(ctx, opts = {}) {
     selfDispose = true;
     try { e.geo.dispose(); } finally { selfDispose = false; }
     e.gpu = false; e.uploads = 0; stats.gpuBytes = Math.max(0, stats.gpuBytes - e.bytes);
+    // Park evicted meshes even if CPU arrays stay hot (overviewBacking or pending pack)
+    // so wide shadow-map passes (sun.shadow / CITYSH) cannot immediately re-upload them in a thrash loop.
     e.geo.boundingSphere = PARKED;
     stats.evictions++;
+  }
+  function ensureBounds(mesh) {
+    const e = byGeo.get(mesh?.geometry);
+    if (e && e.arrays && e.geo.boundingSphere === PARKED) e.geo.boundingSphere = e.sphere;
   }
 
   function spillColdBlobsToOpfs(targetFreeBytes = 0, maxSpills = 8) {
@@ -754,8 +755,9 @@ export function createGeometryColdStore(ctx, opts = {}) {
         stageQueue.sort(byStagePriority);
       }
       const movingNow = Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.JIT && (ctx.JIT.stillF || 0) < 4));
-      const effStageCnt = movingNow ? Math.min(maxStageCountPerFrame, mLite ? 2 : 3) : maxStageCountPerFrame;
-      const effStageBytes = movingNow ? Math.min(maxStageBytesPerFrame, (mLite ? 1.2 : 2.2) * 1048576) : maxStageBytesPerFrame;
+      const urgentGap = (ctx.architectureLOD?.stats?.().gaps || 0) > 0;
+      const effStageCnt = urgentGap ? Math.max(maxStageCountPerFrame, 24) : (movingNow ? Math.min(maxStageCountPerFrame, mLite ? 2 : 3) : maxStageCountPerFrame);
+      const effStageBytes = urgentGap ? Math.max(maxStageBytesPerFrame, 24 * 1048576) : (movingNow ? Math.min(maxStageBytesPerFrame, (mLite ? 1.2 : 2.2) * 1048576) : maxStageBytesPerFrame);
       let stagedN = 0, stagedBytes = 0;
       let kept = 0;
       for (let i = 0; i < stageQueue.length; i++) {
@@ -777,15 +779,20 @@ export function createGeometryColdStore(ctx, opts = {}) {
       stageQueue.length = kept;
     }
 
+    const reserveCap = Math.min(overviewLimit, effectiveGpuBudget()/4);
     buildField.beginFrame();
     wakeNearby();
     for (let i = active.length - 1; i >= 0; i--) {
       const e = active[i];
       if (!e.mesh.parent) { if (!e.busy) drop(e, true); continue; }
       const inView = isSpatiallyInView(e);
-      const needed = e.pinned || (inView && isDrawableVisible(e));
+      const activeWanted = Boolean(e.mesh.userData.lodWanted || isDrawableVisible(e));
+      const needed = e.pinned || (inView && activeWanted);
       e.needed = needed;
-      const inHyst = e.gpu && (inView || Math.hypot(e.world.center.x - tx, e.world.center.z - tz) <= _hystR + e.world.radius);
+      if (needed && e.arrays && e.geo.boundingSphere === PARKED) e.geo.boundingSphere = e.sphere;
+      // Only keep hysteresis recency on meshes that are actually drawable or LOD-wanted;
+      // hidden LODs (e.g. near REAL_BLDG / LMK_DETAIL during 500m overview) must age out for eviction.
+      const inHyst = e.gpu && activeWanted && (inView || Math.hypot(e.world.center.x - tx, e.world.center.z - tz) <= _hystR + e.world.radius);
       if (needed || inHyst) {
         e.last = frame;
       }
@@ -796,6 +803,16 @@ export function createGeometryColdStore(ctx, opts = {}) {
       if (!inView && !needed && !e.gpu && !e.arrays && hasColdBacking(e)) {
         park(e);
         continue;
+      }
+      if (e.overviewBacking) {
+        if (!e.gpu && e.uploads >= e.attrs.length) {
+          e.gpu = true;
+          e.uploads = 0;
+          stats.gpuBytes += e.bytes;
+        }
+        if (overviewBytes <= reserveCap) continue;
+        e.overviewBacking = false;
+        overviewBytes -= e.bytes;
       }
       if (e.arrays && e.uploads >= e.attrs.length) {
         e.gpu = true; e.uploads = 0; stats.gpuBytes += e.bytes;
@@ -846,14 +863,32 @@ export function createGeometryColdStore(ctx, opts = {}) {
 
     // Dynamic GPU VBO residency cap (governed by UnifiedMemoryGovernor pressure scale)
     const budget = effectiveGpuBudget();
-    const overSevere = stats.gpuBytes > budget * 1.15;
-    const sweepInterval = overSevere ? 5 : (stats.gpuBytes > budget * 1.04 ? 10 : 20);
-    if (stats.gpuBytes > budget && frame - lastSweep >= sweepInterval) {
+    // Leave space for the next burst of visible uploads. Active meshes
+    // retain their recency protection even when over budget.
+    const target = Math.floor(budget * 0.9);
+    const overSevere = stats.gpuBytes > budget;
+    const sweepInterval = overSevere ? 1 : (stats.gpuBytes > budget * 0.95 ? 3 : 8);
+    if (stats.gpuBytes > target && frame - lastSweep >= sweepInterval) {
       lastSweep = frame;
-      const minIdle = overSevere ? 24 : 90;
-      const toEvict = pickEvictions(entries, stats.gpuBytes, budget, frame, minIdle);
-      const maxPerSweep = mLite ? 12 : (overSevere ? 72 : 24);
+      const minIdle = overSevere ? 2 : 45;
+      const toEvict = pickEvictions(entries, stats.gpuBytes, target, frame, minIdle);
+      const maxPerSweep = mLite ? 4 : 6;
       for (let i = 0; i < toEvict.length && i < maxPerSweep; i++) evict(toEvict[i]);
+      if (stats.gpuBytes > budget * 1.02) {
+        // Urgent pass over non-needed GPU buffers (e.g. newly hidden LODs) so residency stays strictly bounded
+        const urgentCands = [];
+        for (let i = 0; i < entries.length; i++) {
+          const e = entries[i];
+          if (e.gpu && !e.needed && !e.busy && !e.pinned && (e.blob || e.opfsKey || e.arrays)) urgentCands.push(e);
+        }
+        urgentCands.sort((a, b) => a.last - b.last);
+        const urgentMax = mLite ? 8 : 24;
+        let over = stats.gpuBytes - target;
+        for (let i = 0; i < urgentCands.length && i < urgentMax && over > 0; i++) {
+          over -= urgentCands[i].bytes;
+          evict(urgentCands[i]);
+        }
+      }
     }
 
     // Background OPFS disk spill when RAM compressed blobs exceed ramBlobBudgetBytes
@@ -876,13 +911,9 @@ export function createGeometryColdStore(ctx, opts = {}) {
 
     _syncGovernorGauges();
 
-    const snapFrozen = typeof window !== 'undefined' && Boolean(window.__bench?.freeze && !window.__bench.liveRise);
-    const res = buildField.step(dtSec, _isCellInFrustum, snapFrozen || ctx.REDUCED);
-    if (res.texDirty || buildTexDirty) {
-      buildTex.needsUpdate = true;
-      buildTexDirty = false;
-    }
-    if (ctx.U?.uBuildAnimOn) ctx.U.uBuildAnimOn.value = res.activeInView ? 1.0 : 0.0;
+    // Readiness bookkeeping never deforms the city, including depth/shadow passes.
+    const res = buildField.step(dtSec, _isCellInFrustum, true);
+    if (ctx.U?.uBuildAnimOn) ctx.U.uBuildAnimOn.value = 0;
     const hitShadowMilestone = buildField.consumeShadowMilestone();
     const settledWarm = pendingShadowDirty && _warmCands.length === 0 && warmInFlight === 0 && stageQueue.length === 0 && !res.activeInView;
     const animJustDone = wasActiveInView && !res.activeInView;
@@ -910,7 +941,7 @@ export function createGeometryColdStore(ctx, opts = {}) {
     return {
       entries: entries.length, activeEntries: active.length, parkedCells: cells.size,
       cold, disk, gpu, hot, busy, waiting, stagedQueue: stageQueue.length,
-      rawMB: mb(stats.rawBytes), cpuMB: mb(stats.cpuBytes), gpuMB: mb(stats.gpuBytes),
+      overviewMB: mb(overviewBytes), rawMB: mb(stats.rawBytes), cpuMB: mb(stats.cpuBytes), gpuMB: mb(stats.gpuBytes),
       blobMB: mb(stats.blobBytes), opfsMB: mb(stats.opfsBytes),
       budgetMB: mb(effectiveGpuBudget()), baseBudgetMB: mb(baseBudget), ramBlobBudgetMB: mb(effectiveRamBlobBudget()),
       pinnedCount: stats.pinnedCount, pinnedMB: mb(stats.pinnedBytes),
@@ -967,9 +998,9 @@ export function createGeometryColdStore(ctx, opts = {}) {
       ctx.memoryGovernor.setDomainGauge('workers', 'coldStore.codecPool', 0);
     }
     if (ctx.U?.uBuildAnimOn) ctx.U.uBuildAnimOn.value = 0;
-    try { buildTex.dispose(); } catch (_) {}
+
     try { pool.dispose(); } catch (_) {}
   }
 
-  return { scan, adoptMesh, update, getStats, hasPackPressure, spillColdBlobsToOpfs, getBuildField: () => buildField, dispose };
+  return { residency: mesh => byGeo.get(mesh.geometry), ensureBounds, scan, adoptMesh, update, getStats, hasPackPressure, spillColdBlobsToOpfs, getBuildField: () => buildField, dispose };
 }

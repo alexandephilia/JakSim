@@ -805,10 +805,12 @@ function updateSky(dt) {
   /* 5 Fase Spektral High-CRI: Pagi Golden Honey (06:30–08:30) -> 10-15:00 Putih/Hangat-Tipis Tergantung Kondisi -> Sore Emas Jernih -> Sunset Apricot (nol warna pekat/cokelat!)
      Siang 12-14 BERGANTUNG KONDISI: udara tenang + aerosol/kelembapan tinggi (smog pekat, angin lemah) -> gading hangat tipis (Mie menyerap biru);
      angin kencang (polusi terencerkan) atau langit tertutup awan -> putih jernih. */
+  /* Tropical Sunlit Ivory (~5400K) + Cool Cerulean Shadow Split for 10:00–15:00:
+     eliminates 6400K lab-white washout while keeping midday crisp, luminous, and natural (never yellow/orange). */
   const noonWarmK = THREE.MathUtils.smoothstep(U.uSmog.value, 0.12, 0.26) * (1 - cloudU.uOvercastK.value) * (1 - rn);
-  const noonC = _cTmp.setRGB(1.0, 0.992 - 0.018 * noonWarmK, 0.982 - 0.052 * noonWarmK, THREE.SRGBColorSpace);
-  if (midday > 0.01) physSunC.lerp(noonC, midday * 0.82);
-  if (tropicalNoon > 0.01) physSunC.lerp(noonC, tropicalNoon * 0.82);
+  const noonC = _cTmp.setRGB(1.0, 0.948 - 0.018 * noonWarmK, 0.848 - 0.044 * noonWarmK, THREE.SRGBColorSpace);
+  if (midday > 0.01) physSunC.lerp(noonC, midday * 0.72);
+  if (tropicalNoon > 0.01) physSunC.lerp(noonC, tropicalNoon * 0.45);
   if (warmAM * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.885, 0.700, THREE.SRGBColorSpace), warmAM * day * 0.56);
   if (morn > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.905, 0.745, THREE.SRGBColorSpace), morn * 0.44);
   if (trueSunrise * day > 0.01) physSunC.lerp(_cTmp.setRGB(1.0, 0.785, 0.545, THREE.SRGBColorSpace), trueSunrise * day * 0.42);
@@ -820,7 +822,7 @@ function updateSky(dt) {
      - Balanced cool sky hemi/fill preserves rich shadow separation without flat grey washout or clipped highlights. */
   /* Smooth horizon extinction below 4.5 deg prevents abrupt grazing light snaps while keeping luminous golden-hour raking flux! */
   const sunHorizFade = THREE.MathUtils.smoothstep(sinE, 0.005, 0.075);
-  const sunFlux = (8.65 * (0.80 + 0.20 * Math.min(1, tG / 0.82)) + 1.55 * warmPM + 1.20 * warmAM + 0.35 * tropicalNoon) * day * sunHorizFade * (1 - rn * 0.76) * (1 + 0.08 * (1 - rn));
+  const sunFlux = (7.75 * (0.82 + 0.18 * Math.min(1, tG / 0.82)) + 1.55 * warmPM + 1.25 * warmAM) * day * sunHorizFade * (1 - rn * 0.76) * (1 + 0.06 * (1 - rn));
   const ambDayK = 1 - 0.20 * day * (1 - rn) * (1 - night);
   const sunFade = 1 - THREE.MathUtils.smoothstep(km, 0.06, 0.48);
   const moonFade = THREE.MathUtils.smoothstep(km, 0.52, 0.92);
@@ -836,12 +838,12 @@ function updateSky(dt) {
   const fillSrc = useMoon ? moonLightDir : sunLightDir;
   const fd = _v3.set(-fillSrc.x, Math.max(0.22, 0.32), -fillSrc.z).normalize();
   fillL.position.copy(fd).multiplyScalar(1000); fillL.target.position.set(0, 0, 0);
-  fillL.color.copy(skyC).lerp(_cTmp.setRGB(0.56, 0.76, 1.0, THREE.SRGBColorSpace), 0.48 * day * (1 - rn)).lerp(_cCity, km * 0.82);
+  fillL.color.copy(skyC).lerp(_cTmp.setRGB(0.46, 0.70, 1.0, THREE.SRGBColorSpace), 0.54 * day * (1 - rn)).lerp(_cCity, km * 0.82);
   /* Turunkan ambient fill malam agar dinding tak-berlampu tetap slate-biru dalam -> jendela & lampu PJU menonjol dramatis */
   const sd = U.uStormDark.value || 0;
   const sdDim = 1 - sd * (1 - night) * 0.56;
   fillL.intensity = THREE.MathUtils.lerp(0.14 * day * (1 - rn * 0.32) + rn * 0.11, 0.062, km) * sdDim * (1 - celF * 0.85);
-  hemi.color.copy(skyC).lerp(_cTmp.setRGB(0.76, 0.86, 0.98, THREE.SRGBColorSpace), 0.24 * day * (1 - rn)).lerp(_cNightSky, sd * (1 - night) * 0.52);
+  hemi.color.copy(skyC).lerp(_cTmp.setRGB(0.64, 0.80, 0.98, THREE.SRGBColorSpace), 0.30 * day * (1 - rn)).lerp(_cNightSky, sd * (1 - night) * 0.52);
   /* Pantulan batu netral-seimbang mengisi sisi bawah; saat hujan turun ke abu-slate lembap agar gedung tetap bervolume tanpa mencuci bayangan! */
   hemi.groundColor.copy(_cGndDay).lerp(_cTmp.setRGB(0.60, 0.56, 0.50, THREE.SRGBColorSpace), 0.58 * day * (1 - rn * 0.65)).lerp(_cTmp.setRGB(0.18, 0.21, 0.25, THREE.SRGBColorSpace), rn * 0.62 * day).lerp(_cGndNight, Math.max(night, sd * 0.65));
   hemi.intensity = (((0.26 + 0.05 * rn) * (1 - night * 0.78) * ambDayK) * sdDim + night * 0.060 + tw * 0.14) * (1 - celF * 0.85);
@@ -870,7 +872,7 @@ function updateSky(dt) {
   /* Balanced HDR Exposure & Controlled Bloom:
      - Daytime threshold 1.38 midday / 1.12 golden-hour keeps sunlit diffuse walls crisp (zero midday white-wall bloom washout!)
      - Night exposure 1.04 (not 1.14 washout) + threshold 0.96 (0.84 wet rain) lets streetlights, headlamps & wet halation glow cleanly! */
-  const expReal = 1.06 + night * 0.00 - rn * 0.05 + 0.04 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
+  const expReal = 1.02 - 0.04 * midday * (1 - rn) + night * 0.04 - rn * 0.05 + 0.05 * (warmPM + warmAM * 0.85) * (1 - night) * (1 - rn * 0.75);
   const expCel  = 0.78 + night * 0.22 + 0.06 * warm * (1 - night);
   renderer.toneMappingExposure = THREE.MathUtils.lerp(expReal, expCel, celF);
   GRADE.uniforms.uExp.value = renderer.toneMappingExposure;

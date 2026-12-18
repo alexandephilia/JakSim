@@ -1,3 +1,4 @@
+import { createRegionActivation } from './world/buildings/architecture-lod.js';
 import * as THREE from 'three';
 import './styles/main.css';
 
@@ -191,7 +192,7 @@ async function boot() {
     return res;
   };
   const ctx = {
-    state: { hydrationDone: false, _loopFaultCount: 0 },
+    state: { hydrationDone: false, presentationReady: false, _loopFaultCount: 0 },
     worldContext: createWorldContext({ hour: 9.0, dayMode: 'work' }),
     resources: createResourceRegistry(),
     _bootCleanups: [],
@@ -355,7 +356,7 @@ async function boot() {
 
   loaderPipeline.beginStage('scene_setup_cold');
   // Split city-spanning merged meshes into cullable cells while their vertex data is still on the CPU (`?nosplit` disables).
-  if (!/[?&]nosplit/.test(location.search)) ctx.giantSplitter = createGiantMeshSplitter(ctx);
+  if (!/[?&]nosplit/.test(location.search)) ctx.giantSplitter = createGiantMeshSplitter(ctx, { cell: 1680 });
   ctx.giantSplitter?.run();
   ctx.coldStore?.scan();
   initDisasters(ctx);
@@ -422,46 +423,38 @@ async function boot() {
   _publishBootDataset(false);
 
   // Stage 1: Background-capable, render-independent hydration.
-  // Always yield to a real rAF between slices while user is actively panning/zooming/dragging so heavy builds NEVER stack in 1 frame!
-  const yieldFrame = () => loaderPipeline.yieldTask({ interactive: true, preferRaf: true });
+  // While the opaque loader covers Stage-1 (`!hydrationDone`), yield via fast macrotasks instead of waiting
+  // for 16-50ms rAF ticks; once live interactive streaming starts, yield to real rAF frames during pan/zoom!
+  const yieldBoot = () => loaderPipeline.yieldTask({ interactive: false });
+  const yieldFrame = () => (ctx.state.stage1Active ? yieldBoot() : loaderPipeline.yieldTask({ interactive: true, preferRaf: true }));
   let _sliceYieldCnt = 0;
   const yieldSlice = () => {
+    if (ctx.state.stage1Active) return yieldBoot();
     const camMoving = !document.hidden && Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.JIT && (ctx.JIT.stillF || 0) < 4));
     if (camMoving) return loaderPipeline.yieldTask({ interactive: true, preferRaf: true });
     const interactive = !document.hidden && ((++_sliceYieldCnt & 3) === 0);
     return loaderPipeline.yieldTask({ interactive });
   };
   ctx.yieldStreamSlice = yieldSlice;
-  const _diffNewSceneObjects = (prevSet) => {
-    const ch = ctx.scene?.children;
-    if (!ch) return [];
-    const added = [];
-    for (let i = 0; i < ch.length; i++) {
-      const o = ch[i];
-      if (!prevSet.has(o)) added.push(o);
-    }
-    return added;
-  };
   const flushChunk = (withShadows = false) => async () => {
-    const _prev = ctx.scene ? new Set(ctx.scene.children) : null;
     const liveStream = !!ctx.state.hydrationDone;
     if (ctx.LMK?.bins?.size) {
-      if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice, liveStream ? (mLite ? 2.2 : 2.8) : (mLite ? 3.8 : 4.8));
+      const camMoving = liveStream && !document.hidden && Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.JIT && (ctx.JIT.stillF || 0) < 4));
+      if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldSlice, liveStream ? (mLite ? 2.4 : (camMoving ? 3.2 : 6.5)) : (mLite ? 12 : 20));
       else ctx.LMK.flush();
     }
     ctx.flushSignAtlas?.();
-    /* Split giant meshes & scan coldStore BEFORE any yield/render frame (and before smooth-mount tuck!)
+    /* Split giant meshes & scan coldStore BEFORE any yield/render frame
        so GPU upload + dropAfterUpload cannot null a.array and coldStore reads final scale=1 boundingSpheres. */
     ctx.giantSplitter?.run(liveStream ? 6.0 : Infinity);
     ctx.coldStore?.scan();
-    if (_prev && ctx.state.stage1Active) {
-      ctx.registerSmoothMount?.(_diffNewSceneObjects(_prev), 0.56);
+    await (liveStream ? yieldFrame() : yieldBoot());
+    if (liveStream) {
+      ctx.freezeStaticMatrices?.();
+      await yieldFrame();
+      ctx.rebuildPickIndex?.();
+      ctx.enqueueShaderWarmup?.();
     }
-    await (liveStream ? yieldFrame() : yieldSlice());
-    ctx.freezeStaticMatrices?.();
-    if (liveStream) await yieldFrame();
-    ctx.rebuildPickIndex?.();
-    ctx.enqueueShaderWarmup?.();
     window.__modKey = '';
     if (withShadows) {
       ctx.shadowRegistry?.markDirty?.();
@@ -469,10 +462,12 @@ async function boot() {
     }
   };
 
-  /* Batch landmark flushes with strict wall-clock slicing so regional hydration never freezes camera pan/orbit/zoom. */
-  const runLandmarkBatch = async (regionLabel, tasks, withShadows = false) => {
-    const _BUDGET_MS = mLite ? 6 : 8;
-    const flushEvery = 2;
+  /* Batch landmark flushes with strict wall-clock slicing so regional hydration never freezes camera pan/orbit/zoom.
+     During hidden Stage-1 desktop boot (`deferFlush`), accumulate all Central tasks into ONE unified LMK flush
+     so co-located 1024m cells merge cleanly instead of fragmenting into 10x duplicate draw calls! */
+  const runLandmarkBatch = async (regionLabel, tasks, withShadows = false, deferFlush = false, onTaskProgress = null) => {
+    const _BUDGET_MS = ctx.state.stage1Active ? (mLite ? 14 : 24) : (mLite ? 6 : 8);
+    const flushEvery = ctx.state.stage1Active ? (mLite ? 14 : 64) : 2;
     let _sliceStart = performance.now();
     let sinceFlush = 0;
     for (let i = 0; i < tasks.length; i++) {
@@ -484,13 +479,14 @@ async function boot() {
       try {
         await step(name, fn);
       } catch (e) {
-        console.error(`[Stage1 ${name}]`, e);
+        throw new Error(`[Stage1 ${name}]`,{cause:e});
       }
+      if (onTaskProgress) onTaskProgress(i + 1, tasks.length, name);
       sinceFlush++;
       const isLast = i === tasks.length - 1;
-      if (sinceFlush >= flushEvery || isLast) {
+      if (!deferFlush && (sinceFlush >= flushEvery || isLast)) {
         await yieldSlice();
-        if (mLite) await yieldFrame();
+        if (mLite && !ctx.state.stage1Active) await yieldFrame();
         await step(`lmkFlush_${regionLabel}_${Math.ceil((i + 1) / flushEvery)}`, flushChunk(isLast && withShadows));
         sinceFlush = 0;
         _sliceStart = performance.now();
@@ -545,13 +541,35 @@ async function boot() {
      - Tracks camera frustum, velocity, heading, direction reversals, & zoom level across 9 spatial West/South sub-zones
      - Prefetches JS bundles in Ring 2, builds ONLY prioritized Ring 0/1 sub-zones in <= 4.5ms time-sliced LMK flushes
      - Pivots priority & cancels stale queued sub-zones on rapid direction reversal (zero blanket whole-city preload!) */
+  const activation = createRegionActivation(ctx);
+  ctx.stageArchitecture = activation.stage;
+  ctx.pumpRegionActivation = activation.pump;
+  // Intercept raw `scene.add(...)` calls made synchronously during regional landmark tasks
+  // (e.g. standalone media skins, sign totems, custom glass shells) so ZERO meshes leak before atomic activation.
+  if (ctx.scene && typeof ctx.scene.add === 'function' && !ctx.scene._archStageWrapped) {
+    const _origSceneAdd = ctx.scene.add.bind(ctx.scene);
+    ctx.scene._archStageWrapped = true;
+    ctx.scene.add = function (...objs) {
+      const rid = ctx._syncEmitRegion;
+      if (rid) {
+        const placeRoot = ctx.placeStreamer?.root;
+        for (let i = 0; i < objs.length; i++) {
+          const o = objs[i];
+          if (!o || o === placeRoot || o.userData?.archCell || o.userData?.unit === 'bldLod2') continue;
+          activation.stage(o, rid);
+        }
+      }
+      return _origSceneAdd(...objs);
+    };
+  }
   const worldStreamer = createPredictiveWorldStreamer({
     regions: SPATIAL_REGIONS,
     mobileLite: mLite,
     memLean: !!ctx.CFG?.memLean,
-    idlePrefetch: false,
+    idlePrefetch: !mLite && !ctx.CFG?.memLean,
+    idleBuild: !mLite && !ctx.CFG?.memLean,
     hasPackPressure: () => ctx.coldStore?.hasPackPressure(),
-    getBuildField: () => ctx.buildField,
+    getDestination: () => ctx.CAM?.goal,
     isPointerBusy: () => !!(ctx.ptrs && ctx.ptrs.size > 0),
     isMotionBusy: () => Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.JIT && (ctx.JIT.stillF || 0) < 4)),
     loadBundle: async (bundleKey) => {
@@ -561,52 +579,72 @@ async function boot() {
       return bundleKey === 'west' ? mod.getWestLandmarkTasks(ctx) : mod.getSouthLandmarkTasks(ctx);
     },
     buildTask: async (regionId, taskName, fn, isUrgent) => {
-      await yieldFrame();
+      await yieldSlice();
+      ctx.emittingRegion = regionId;
+      ctx._syncEmitRegion = regionId;
+      ctx.state._lastStreamTask = regionId + ':' + taskName;
       try {
         await step(taskName, fn);
       } catch (e) {
-        console.error(`[Stream ${regionId}:${taskName}]`, e);
+        throw new Error(`[Stream ${regionId}:${taskName}] ${e.message}`, { cause: e });
+      } finally {
+        ctx._syncEmitRegion = null;
+        ctx.state._lastStreamTask = '';
       }
       // Flush per-module across frame boundaries so LMK bins never accumulate multi-second dedup/merge stalls!
-      if (ctx.LMK?.bins?.size) {
-        await yieldFrame();
-        await step(`lmkFlush_${taskName}`, flushChunk(false));
+      try {
+        if (ctx.LMK?.bins?.size) {
+          await yieldSlice();
+          await step(`lmkFlush_${taskName}`, flushChunk(false));
+        }
+      } finally {
+        ctx.emittingRegion = null;
       }
     },
     flushSubzone: async (regionId, allMounted, isUrgent) => {
-      assetManager.markRegion(regionId, 'loaded');
-      await yieldFrame();
-      const regMeta = SPATIAL_REGIONS.find(rg => rg.id === regionId);
-      const regBbox = regMeta?.bbox
-        ? { x0: regMeta.bbox[0], z0: regMeta.bbox[1], x1: regMeta.bbox[2], z1: regMeta.bbox[3], id: regionId }
-        : null;
-      const prevTreeLen = ctx.state.EXTRA_TREES?.length || 0;
-      const prevParkLen = ctx.WORLD_ANCHORS?.parkedVehicles?.length || 0;
-      await ctx.flushDeferredBuildingParts?.(regionId);
-      await yieldFrame();
-      ctx.flushStage1Trees?.(allMounted);
-      await yieldFrame();
-      /* Bind newly streamed SPBUs, toll gates, landmark seats, halte decks & citizen ledger regions dynamically! */
-      ctx.refreshDynamicRoadAnchors?.();
-      ctx.refreshCityIntelligence?.(regBbox);
-      await yieldFrame();
-      /* Retroactively replay active impacts & quakes on newly streamed West/South buildings, trees, props & parked cars! */
-      if (ctx.disaster?.replayLateRegion) {
-        const newTrees = prevTreeLen < (ctx.state.EXTRA_TREES?.length || 0) ? ctx.state.EXTRA_TREES.slice(prevTreeLen) : null;
-        const newParked = prevParkLen < (ctx.WORLD_ANCHORS?.parkedVehicles?.length || 0) ? ctx.WORLD_ANCHORS.parkedVehicles.slice(prevParkLen) : null;
-        ctx.disaster.replayLateRegion(regBbox, newTrees, null, newParked);
-        await yieldFrame();
+      await yieldSlice();
+      ctx.emittingRegion = regionId;
+      try {
+        const regMeta = SPATIAL_REGIONS.find(rg => rg.id === regionId);
+        const regBbox = regMeta?.bbox
+          ? { x0: regMeta.bbox[0], z0: regMeta.bbox[1], x1: regMeta.bbox[2], z1: regMeta.bbox[3], id: regionId }
+          : null;
+        const prevTreeLen = ctx.state.EXTRA_TREES?.length || 0;
+        const prevParkLen = ctx.WORLD_ANCHORS?.parkedVehicles?.length || 0;
+        ctx._syncEmitRegion = regionId;
+        try {
+          await ctx.flushDeferredBuildingParts?.(regionId);
+        } finally {
+          ctx._syncEmitRegion = null;
+        }
+        await yieldSlice();
+        ctx.flushStage1Trees?.(allMounted);
+        /* Bind newly streamed SPBUs, toll gates, landmark seats, halte decks & citizen ledger regions dynamically! */
+        ctx.refreshDynamicRoadAnchors?.();
+        ctx.refreshCityIntelligence?.(regBbox);
+        await yieldSlice();
+        /* Retroactively replay active impacts & quakes on newly streamed West/South buildings, trees, props & parked cars! */
+        if (ctx.disaster?.replayLateRegion) {
+          const newTrees = prevTreeLen < (ctx.state.EXTRA_TREES?.length || 0) ? ctx.state.EXTRA_TREES.slice(prevTreeLen) : null;
+          const newParked = prevParkLen < (ctx.WORLD_ANCHORS?.parkedVehicles?.length || 0) ? ctx.WORLD_ANCHORS.parkedVehicles.slice(prevParkLen) : null;
+          ctx.disaster.replayLateRegion(regBbox, newTrees, null, newParked);
+          await yieldSlice();
+        }
+        /* Split before yielding a frame so newly flushed meshes cannot CPU-drop attribute arrays prior to spatial-split. */
+        ctx.giantSplitter?.run(8.0);
+        ctx.coldStore?.scan();
+        await yieldSlice();
+        ctx.freezeStaticMatrices?.();
+        ctx.enqueueShaderWarmup?.();
+        ctx.state._rescanShadows = true;
+        ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
+        if (ctx.SH) ctx.SH.needStatic = true;
+      } finally {
+        ctx._syncEmitRegion = null;
+        ctx.emittingRegion = null;
       }
-      /* Split before yielding a frame so newly flushed meshes cannot CPU-drop attribute arrays prior to spatial-split. */
-      ctx.giantSplitter?.run(6.0);
-      ctx.coldStore?.scan();
-      await yieldFrame();
-      ctx.freezeStaticMatrices?.();
-      ctx.enqueueShaderWarmup?.();
-      await yieldFrame();
-      ctx.state._rescanShadows = true;
-      ctx.applyWorldModeVisibility?.((ctx.CEL?.cur || 0) > 0.35, true);
-      if (ctx.SH) ctx.SH.needStatic = true;
+      await activation.prepare(regionId);
+      assetManager.markRegion(regionId, 'loaded');
       if (allMounted && ctx.state.hydrationDone) {
         await yieldFrame();
         _runFullBootCleanup();
@@ -616,11 +654,62 @@ async function boot() {
       if (ctx.state.hydrationDone) _runFullBootCleanup();
     },
     onError: (region, e) => {
+      ctx._syncEmitRegion = null;
+      ctx.emittingRegion = null;
       ctx.failDeferredBuildingPartRegion?.(region);
       console.error(`[Stream ${region}]`, e);
     },
   });
   ctx.worldStreamer = worldStreamer;
+  const openingFrustum = new THREE.Frustum(), projection = new THREE.Matrix4(), bounds = new THREE.Box3();
+  ctx.openingArchitectureReady = () => {
+    const cam = ctx.state.cam;
+    openingFrustum.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse),cam.coordinateSystem,cam.reversedDepth);
+    let reqRegions = 0, resRegions = 0, waitRegionId = '';
+    for (const region of SPATIAL_REGIONS) {
+      const [x,z,X,Z] = region.bbox;
+      bounds.min.set(x,-2,z);
+      bounds.max.set(X,120,Z);
+      if (!openingFrustum.intersectsBox(bounds)) continue;
+      reqRegions++;
+      const status = worldStreamer.getRegionState(region.id);
+      if (status === 'resident') {
+        resRegions++;
+      } else {
+        if (!waitRegionId) waitRegionId = region.id;
+        if (status === 'failed') {
+          ctx.tryPresent = null;
+          showBootFailure(new Error('Architecture unavailable: '+region.id));
+          return false;
+        }
+        worldStreamer.requestRegion(region.id,true);
+      }
+    }
+    const {x,z} = ctx.CAM.cur;
+    const psProg = ctx.placeStreamer?.openingProgress?.(x, z, ctx.U.uCullR.value) || { ready: 1, total: 1, pending: 0 };
+    const lodPending = ctx.architectureLOD?.pending || 0;
+    const placesOk = !ctx.placeStreamer || ctx.placeStreamer.openingReady(x, z, ctx.U.uCullR.value);
+    const regionsOk = resRegions >= reqRegions;
+    if (ctx.state.hydrationDone && !ctx.state.presentationReady && loaderPipeline) {
+      const regFrac = reqRegions > 0 ? (resRegions / reqRegions) : 1;
+      const psFrac = psProg.total > 0 ? (psProg.ready / psProg.total) : (psProg.pending > 0 ? 0.5 : 1);
+      const lodFrac = lodPending > 0 ? 0.5 : 1;
+      const frac = Math.min(0.99, regFrac * 0.55 + psFrac * 0.35 + lodFrac * 0.10);
+      const lbl = !regionsOk
+        ? `Memuat zona sekitar (${waitRegionId.replace(/_/g, ' ')})…`
+        : !placesOk
+          ? `Menyiapkan detail bangunan & parsel (${psProg.ready}/${Math.max(psProg.ready, psProg.total)})…`
+          : `Menyelesaikan LOD arsitektur (${lodPending})…`;
+      loaderPipeline.updateStage('opening_architecture', frac, lbl);
+    }
+    if (!regionsOk) return false;
+    return !lodPending && placesOk;
+  };
+  window.__architectureAudit = () => ({ready:!!ctx.state.presentationReady, hydrated:ctx.state.hydrationDone,
+    lod:ctx.architectureLOD?.stats(), places:ctx.placeStreamer?.stats(), regions:worldStreamer.getStats()});
+  if (new URLSearchParams(location.search).get('e2e') === 'architecture') {
+    import('./core/architecture-probe.js').then(({ startProbe }) => startProbe(ctx));
+  }
   window.__worldStreamer = worldStreamer;
   window.__failDeferredBuildingPartRegion = regionOrBundleId => ctx.failDeferredBuildingPartRegion?.(regionOrBundleId);
 
@@ -642,13 +731,13 @@ async function boot() {
     ['ksTubunPublic', () => initTubunPublic(ctx)],
     ['lmkFlushStage1', async () => {
       if (ctx.LMK?.bins?.size) {
-        if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldFrame);
+        if (ctx.LMK.flushAsync) await ctx.LMK.flushAsync(yieldBoot, mLite ? 12 : 20);
         else ctx.LMK.flush();
       }
       ctx.flushSignAtlas?.();
-      await yieldFrame();
+      await yieldBoot();
       ctx.flushStage1Trees?.(false);
-      await yieldFrame();
+      await yieldBoot();
       ctx.rebuildPickIndex?.();
       window.__modKey = '';
       if (mLite && ctx.PREBAKED) {
@@ -665,7 +754,7 @@ async function boot() {
     ['trainsPedsLife', () => initTrainsPedsLife(ctx)],
   ];
 
-  (async () => {
+  await (async () => {
     const _MESH_TASKS = new Set(['lmkFlushStage1', 'monasHIPlazas', 'aplJpo', 'streetFurniture', 'transitDecor', 'trainsPedsLife']);
     const _BUDGET_MS = mLite ? 10 : 12;
     ctx.state.stage1Active = true;
@@ -685,57 +774,91 @@ async function boot() {
     }
 
     // 1. Central Jakarta (loaded dynamically on both Desktop and Mobile; West & South stream on-demand via ensureDistrictLandmarks!)
-    ctx.state._autoSmoothMount = true;
     try {
-      const centralMod = await step('loadCentralChunk', () => import('./world/landmarks/stage1-central.js'));
-      await runLandmarkBatch('central', centralMod.getCentralLandmarkTasks(ctx), true);
-      if ((ctx.state.EXTRA_TREES?.length || 0) > (ctx.state._extraTreesConsumed || 0)) {
-        await yieldSlice();
-        const _prevTrees = ctx.scene ? new Set(ctx.scene.children) : null;
-        ctx.flushStage1Trees?.(false);
-        if (_prevTrees) ctx.registerSmoothMount?.(_diffNewSceneObjects(_prevTrees), 0.52);
+      loaderPipeline.beginStage('stage1_central', 'Mengunduh arsitektur Jakarta Pusat…');
+      // Early-fetch ONLY regional JS bundle(s) intersecting the opening camera frustum in parallel with Central (zero blanket preload).
+      if (ctx.state.cam) {
+        const camO = ctx.state.cam;
+        camO.updateMatrixWorld();
+        openingFrustum.setFromProjectionMatrix(projection.multiplyMatrices(camO.projectionMatrix, camO.matrixWorldInverse), camO.coordinateSystem, camO.reversedDepth);
+        let needWest = false, needSouth = false;
+        for (const rg of SPATIAL_REGIONS) {
+          bounds.min.set(rg.bbox[0], -2, rg.bbox[1]);
+          bounds.max.set(rg.bbox[2], 120, rg.bbox[3]);
+          if (!openingFrustum.intersectsBox(bounds)) continue;
+          if (rg.bundle === 'west') needWest = true;
+          else if (rg.bundle === 'south') needSouth = true;
+        }
+        if (needWest) import('./world/landmarks/stage1-west.js').catch(() => {});
+        if (needSouth) import('./world/landmarks/stage1-south.js').catch(() => {});
       }
+      const centralMod = await step('loadCentralChunk', () => import('./world/landmarks/stage1-central.js'));
+      loaderPipeline.updateStage('stage1_central', 0.12, 'Membangun arsitektur Jakarta Pusat…');
+      // On desktop, defer LMK flush into tailStage1Tasks' single `lmkFlushStage1` so Central + Monas/HI Plazas + APL/JPO + KS Tubun
+      // merge into 1 unified spatial batch per 1024m cell (cuts ~650-900 duplicate draw calls across street & overview zooms!).
+      await runLandmarkBatch('central', centralMod.getCentralLandmarkTasks(ctx), true, !mLite, (done, total) => {
+        loaderPipeline.updateStage('stage1_central', 0.12 + 0.88 * (done / Math.max(1, total)), `Membangun Jakarta Pusat (${done}/${total})…`);
+      });
+      loaderPipeline.completeStage('stage1_central');
     } catch (e) {
-      console.error('[Stage1 central]', e);
+      throw new Error('Central architecture failed',{cause:e});
     }
 
+    const _TAIL_LABELS = {
+      monasHIPlazas: 'Menata Monas & Bundaran HI…',
+      aplJpo: 'Menyiapkan JPO & koridor…',
+      ksTubunPublic: 'Menata ruang publik…',
+      lmkFlushStage1: 'Menggabungkan geometri arsitektur…',
+      streetFurniture: 'Menyiapkan lampu, halte & rambu…',
+      transitDecor: 'Menyiapkan dekorasi transit…',
+      trainsPedsLife: 'Menghidupkan kereta & warga…',
+    };
+    const _TAIL_WEIGHTS = {
+      monasHIPlazas: 0.08,
+      aplJpo: 0.06,
+      ksTubunPublic: 0.05,
+      lmkFlushStage1: 0.24,
+      streetFurniture: 0.15,
+      transitDecor: 0.08,
+      trainsPedsLife: 0.34,
+    };
+    loaderPipeline.beginStage('stage1_world_life', _TAIL_LABELS[tailStage1Tasks[0]?.[0]] || 'Menyiapkan kota…');
+    let _tailFrac = 0;
     let _sliceStart = performance.now();
-    for (const [name, fn] of tailStage1Tasks) {
+    for (let ti = 0; ti < tailStage1Tasks.length; ti++) {
+      const [name, fn] = tailStage1Tasks[ti];
       const isMeshEmit = _MESH_TASKS.has(name);
+      loaderPipeline.updateStage('stage1_world_life', Math.min(0.98, _tailFrac + 0.02), _TAIL_LABELS[name] || 'Menyiapkan kota…');
       if (isMeshEmit || (performance.now() - _sliceStart) >= _BUDGET_MS) {
         await yieldFrame();
         if (mLite && name.startsWith('lmkFlush')) await yieldFrame();
         _sliceStart = performance.now();
       }
-      ctx.state._autoSmoothMount = isMeshEmit && name !== 'trainsPedsLife';
-      const _prevTail = (isMeshEmit && name !== 'trainsPedsLife' && ctx.scene) ? new Set(ctx.scene.children) : null;
       try {
         await step(name, fn);
       } catch (e) {
-        console.error(`[Stage1 ${name}]`, e);
-      } finally {
-        ctx.state._autoSmoothMount = false;
+        throw new Error(`[Stage1 ${name}]`,{cause:e});
       }
-      if (isMeshEmit) {
-        /* Split & scan synchronously BEFORE next paint so Stasiun Gambir, Halte TransJakarta, Plaza Monas,
-           and street furniture tuck cleanly into smoothMountQueue with ZERO 1-frame full-height flash! */
+      _tailFrac += _TAIL_WEIGHTS[name] || (1 / tailStage1Tasks.length);
+      loaderPipeline.updateStage('stage1_world_life', Math.min(0.99, _tailFrac), _TAIL_LABELS[name] || 'Menyiapkan kota…');
+      if (name === 'lmkFlushStage1') {
         ctx.giantSplitter?.run();
         ctx.coldStore?.scan();
-        if (_prevTail) {
-          ctx.registerSmoothMount?.(_diffNewSceneObjects(_prevTail), 0.56);
-        }
-        ctx.freezeStaticMatrices?.();
         await yieldFrame();
         _sliceStart = performance.now();
       }
     }
-    ctx.state._autoSmoothMount = false;
-    ctx.restoreSceneAdd?.();
-    await yieldFrame();
+    loaderPipeline.completeStage('stage1_world_life');
+    loaderPipeline.beginStage('stage1_shaders', 'Mengindeks geometri & shader detail…');
+    await yieldBoot();
     ctx.giantSplitter?.run();
-    await yieldFrame();
+    await yieldBoot();
     ctx.coldStore?.scan();
+    loaderPipeline.updateStage('stage1_shaders', 0.45, 'Mengompilasi shader detail kota…');
+    ctx.rebuildPickIndex?.();
+    ctx.enqueueShaderWarmup?.();
     await ctx.precompileStage1Shaders?.();
+    loaderPipeline.completeStage('stage1_shaders');
 
     if (districts.allDone()) {
       _runFullBootCleanup();
@@ -753,10 +876,8 @@ async function boot() {
           if (!keepForDeferred) r._rings = r._ring = r._c = undefined;
         }
       }
-      // Arm buildField region holds for all unloaded West/South sub-zones (protecting opening Monas viewport)
-      // so NO deferred region ever reveals empty lots prematurely or pops bespoke landmarks without Tectonic Rise!
       const _cam0x = ctx.CAM?.cur?.x ?? 0, _cam0z = ctx.CAM?.cur?.z ?? 0;
-      ctx.worldStreamer?.armPendingRegions((cx, cz, r) => Math.hypot(cx - _cam0x, cz - _cam0z) <= r + 480);
+
       ctx.worldStreamer?.update(_cam0x, _cam0z, ctx.CAM?.cur?.zoom ?? 1.5);
     }
     const spEl = ctx.$?.('#sp');
@@ -771,18 +892,22 @@ async function boot() {
     if (ctx.DYN) ctx.DYN.scanF = -999;
     window.__bootProfile.hydratedMs = Math.round(performance.now() - _tBoot0);
     loaderPipeline.markStage1Complete();
-    window.__bootGuardDone?.();
+    if (!ctx.state.presentationReady) {
+      loaderPipeline.beginStage('opening_architecture', 'Menyiapkan zona sekitar & parsel…');
+      ctx.openingArchitectureReady?.();
+    }
     window.__bootProfile.top = _prof.slice().sort((a, b) => b[1] - a[1]).slice(0, 12);
     _publishBootDataset(true);
   })();
 }
 
-boot().catch(err => {
+function showBootFailure(err) {
   console.error('[JakSim boot failed]', err);
   window.__bootGuardFail?.();
   const el = document.getElementById('err');
   if (el) {
     el.style.display = 'block';
-    el.textContent = 'Boot error: ' + (err?.message || String(err));
+    el.textContent = 'Boot error: ' + (err?.message || String(err)) + (err?.cause ? ' (' + (err.cause?.message || String(err.cause)) + ')' : '');
   }
-});
+}
+boot().catch(showBootFailure);

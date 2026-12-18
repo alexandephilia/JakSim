@@ -65,7 +65,7 @@ export function buildMtaMedia(ctx, ring, fid){
   if(rows.length<2)return null;
   const {LMK,patch,rep,scene,archSolidPBR}=ctx;
   const shell=patch(new THREE.MeshStandardMaterial({
-    color:0x958272,roughness:.55,metalness:.34,side:THREE.FrontSide,
+    color:0x3b485c,roughness:.34,metalness:.44,side:THREE.FrontSide,
   }), 'mtaMediaV2', sh=>{
     const varying='#include <common>\nvarying vec2 vMtaMediaUv;';
     sh.vertexShader=rep(sh.vertexShader,'#include <common>',varying);
@@ -73,23 +73,22 @@ export function buildMtaMedia(ctx, ring, fid){
     sh.fragmentShader=rep(sh.fragmentShader,'#include <common>',varying);
     sh.fragmentShader=rep(sh.fragmentShader,'#include <color_fragment>',`#include <color_fragment>
       float mtaU=vMtaMediaUv.x, mtaV=vMtaMediaUv.y;
-      float mtaFinS = mtaU*8.5;
-      float mtaFin = mix(.74+.26*smoothstep(.13,.43,abs(fract(mtaFinS)-.5)),.88,
-                         smoothstep(.12,.42,fwidth(mtaFinS)));
-      float mtaBand = smoothstep(.64,.87,abs(sin(mtaU*.68)));
-      float mtaJoint = 1.0-.09*(1.0-smoothstep(.012,.038+fwidth(mtaV),abs(fract(mtaV*7.)-.5)));
-      diffuseColor.rgb *= mtaFin * mtaJoint * (1.0-.25*mtaBand);`);
-    // Abstract playback instead of an invented live campaign or static
-    // broadcast. Keep daylight aluminium independent of emissive content.
+      float mtaFinS = mtaU / 0.85;
+      float mtaFin = mix(0.68, smoothstep(0.18, 0.34, abs(fract(mtaFinS) - 0.5)), 1.0 - smoothstep(0.16, 0.52, fwidth(mtaFinS)));
+      float mtaBody = smoothstep(0.02, 0.04, mtaV) * (1.0 - smoothstep(0.96, 0.98, mtaV));
+      float mtaW1 = sin(mtaU * 0.055 - uTime * 0.72 + sin(mtaV * 4.2 + uTime * 0.35) * 1.4);
+      float mtaW2 = cos(mtaU * 0.095 + uTime * 0.48 - mtaV * 3.1);
+      float mtaW3 = sin((mtaU * 0.032 + mtaV * 2.4) - uTime * 0.28);
+      vec3 mtaArt = mix(srgb(vec3(0.16, 0.44, 0.96)), srgb(vec3(0.24, 0.78, 0.96)), smoothstep(-0.3, 0.6, mtaW1));
+      mtaArt = mix(mtaArt, srgb(vec3(0.92, 0.32, 0.62)), smoothstep(0.28, 0.82, mtaW2) * 0.72);
+      mtaArt = mix(mtaArt, srgb(vec3(0.98, 0.58, 0.38)), smoothstep(0.52, 0.92, mtaW1 * mtaW3) * 0.65);
+      vec3 mtaAlu = srgb(vec3(0.26, 0.31, 0.39)) * (0.72 + 0.35 * mtaFin);
+      diffuseColor.rgb = mix(mtaAlu, mix(mtaAlu, mtaArt, 0.55), mtaBody) * (0.78 + 0.22 * mtaFin);`);
     sh.fragmentShader=rep(sh.fragmentShader,'#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-      float mtaBody=smoothstep(.012,.035,mtaV)*(1.-smoothstep(.962,.986,mtaV));
-      float mtaRibbon=.62+sin(mtaU*.040-uTime*.27)*.22;
-      float mtaWave=exp(-11.*abs(mtaV-mtaRibbon));
-      float mtaAccent=exp(-17.*abs(mtaV-(1.05-mtaRibbon)))*(.5+.5*cos(mtaU*.09+uTime*.3));
-      vec3 mtaEmit=mix(srgb(vec3(.14,.24,.78)),srgb(vec3(.21,.64,.92)),mtaWave);
-      mtaEmit=mix(mtaEmit,srgb(vec3(.72,.19,.47)),mtaAccent*.57);
-      float mtaGain=mix(.014,1.26,smoothstep(.14,.86,uNight));
-      totalEmissiveRadiance += mtaEmit*mtaBody*mtaFin*mtaGain;`);
+      float mtaEBody = smoothstep(0.025, 0.05, mtaV) * (1.0 - smoothstep(0.95, 0.975, mtaV));
+      float mtaEFin = mix(0.75, smoothstep(0.14, 0.32, abs(fract(mtaU / 0.85) - 0.5)), 1.0 - smoothstep(0.16, 0.52, fwidth(mtaU / 0.85)));
+      float mtaGain = mix(0.28, 1.85, smoothstep(0.04, 0.78, uNight));
+      totalEmissiveRadiance += mtaArt * mtaEBody * mtaEFin * mtaGain * (1.0 - uCel * 0.45);`);
   });
   const girder=archSolidPBR(new THREE.MeshStandardMaterial({color:0xa9a5a0,roughness:.63,metalness:.25}),
     'mtaTubeV2',{scale:.4,wetK:.19});

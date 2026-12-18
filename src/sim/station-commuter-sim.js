@@ -21,6 +21,7 @@ import {
 } from './trip-transactions.js';
 
 const _stairSample = { x: 0, y: 0, z: 0, dx: 0, dz: 0, slope: 0, done: false };
+const _railSteerTmp = { dirX: 0, dirZ: 0, blocked: false, clearSide: 0, hitKind: 0 };
 
 /* Authoritative Rail Station Platform Anchors (exact verified OSM coordinates across KRL, MRT, LRT, ARS, KAI) */
 export const RAIL_STATION_PORTALS = [
@@ -389,9 +390,18 @@ export function initStationCommuterSim(ctx) {
           p.stT = Math.max(22.0, totalLen / 0.95 + 8.0);
         } else {
           const spd = 1.34;
-          p.x += (gdx / gDist) * Math.min(gDist, spd * dt);
-          p.z += (gdz / gDist) * Math.min(gdz, spd * dt);
-          p.yaw = stepDampedYaw(p.yaw, Math.atan2(-gdz, gdx), dt, 7.0, 5.2);
+          let ux = gdx / gDist, uz = gdz / gDist;
+          if (ctx.localCrowdNav?.steerAroundStaticInto) {
+            if ((p._steerHoldT || 0) > 0) p._steerHoldT = Math.max(0, p._steerHoldT - dt);
+            const pref = (p._steerHoldT || 0) > 0 ? (p._steerSide || 0) : 0;
+            ctx.localCrowdNav.steerAroundStaticInto(_railSteerTmp, p.x, p.y, p.z, gdx, gdz, Math.min(2.4, gDist), 0.30, rSt.x, rSt.z, 1.15, pref);
+            ux = _railSteerTmp.dirX; uz = _railSteerTmp.dirZ;
+            if (_railSteerTmp.blocked && _railSteerTmp.clearSide) { p._steerSide = _railSteerTmp.clearSide; p._steerHoldT = 0.85; }
+          }
+          const stepM = Math.min(gDist, spd * dt);
+          p.x += ux * stepM;
+          p.z += uz * stepM;
+          p.yaw = stepDampedYaw(p.yaw, Math.atan2(-uz, ux), dt, 7.0, 5.2);
           return { handled: true, mv: 1.0, actM: 0, visible: true };
         }
       }
@@ -458,15 +468,20 @@ export function initStationCommuterSim(ctx) {
       p.stT -= dt;
       const blackout = _resolveOutage(rSt.platX ?? rSt.x, rSt.platZ ?? rSt.z);
       if (!blackout && rSt.underground) {
-        /* Underground MRT Ratangga headway arrival: board cleanly and ride to another MRT station! */
-        if (p.stT <= 0) {
-          const destSt = p.railDestSt && p.railDestSt.mode === 'mrt'
-            ? p.railDestSt
-            : _pickUndergroundMrtDest(rSt, R);
+        /* Real scheduled underground MRT Ratangga consist (90s headway, 16s platform dwell, directional NB/SB!) */
+        const destSt = p.railDestSt && p.railDestSt.mode === 'mrt'
+          ? p.railDestSt
+          : _pickUndergroundMrtDest(rSt, R);
+        const origIdx = Math.max(0, MRT_UG_ORDER.indexOf(rSt.id));
+        const destIdx = Math.max(0, MRT_UG_ORDER.indexOf(destSt.id));
+        const dirSign = destIdx >= origIdx ? 1 : -1;
+        const sched = _evalUndergroundMrtSchedule(rSt.id, dirSign, ctx.state?.simT || 0);
+        if (sched.doorsOpen) {
           p.railOriginId = rSt.id;
           p.railDestSt = destSt;
-          p.railTrainId = -2; // underground MRT consist
-          p.railUndergroundRideT = Math.max(12, Math.hypot(destSt.platX - rSt.platX, destSt.platZ - rSt.platZ) / 16.0);
+          p.railTrainId = sched.consistId; // authoritative scheduled Ratangga consist (>= 9000, zero -2 hack!)
+          const hops = Math.max(1, Math.abs(destIdx - origIdx));
+          p.railUndergroundRideT = Math.max(14, hops * MRT_LEG_TRAVEL_S);
           p.st = 'riding_rail';
           p.stT = p.railUndergroundRideT;
           audit.ridingTrains++;
@@ -534,8 +549,8 @@ export function initStationCommuterSim(ctx) {
 
     /* 5) Riding Inside Live Train (Surface/Elevated KRL/MRT/LRT/ARS/KAI or Underground MRT) */
     if (st === 'riding_rail') {
-      /* Underground MRT consist progression */
-      if (p.railTrainId === -2 && p.railDestSt) {
+      /* Scheduled underground MRT Ratangga consist progression */
+      if (p.railTrainId >= MRT_CONSIST_ID_BASE && p.railDestSt) {
         if (!_resolveOutage(p.x, p.z)) p.stT -= dt;
         const frac = clamp(1 - p.stT / Math.max(1, p.railUndergroundRideT || 14), 0, 1);
         p.x = rSt.platX + (p.railDestSt.platX - rSt.platX) * frac;
@@ -723,7 +738,25 @@ export function initStationCommuterSim(ctx) {
     return null;
   }
 
-  function _pickUndergroundMrtDest(originSt, R) {
+  const MRT_UG_ORDER = ['mrt_bundaran_hi', 'mrt_dukuh_atas', 'mrt_setiabudi', 'mrt_benhil', 'mrt_istora', 'mrt_senayan'];
+const MRT_SCHEDULE_HEADWAY_S = 90.0;
+const MRT_SCHEDULE_DWELL_S = 16.0;
+const MRT_LEG_TRAVEL_S = 24.0;
+const MRT_CONSIST_ID_BASE = 9000;
+
+function _evalUndergroundMrtSchedule(stationId, directionSign, simT) {
+  const idx = Math.max(0, MRT_UG_ORDER.indexOf(stationId));
+  const phase = directionSign >= 0 ? (idx * MRT_LEG_TRAVEL_S) : ((MRT_UG_ORDER.length - 1 - idx) * MRT_LEG_TRAVEL_S);
+  const shifted = Math.max(0, (simT || 0) - phase);
+  const cycle = Math.floor(shifted / MRT_SCHEDULE_HEADWAY_S);
+  const mod = shifted - cycle * MRT_SCHEDULE_HEADWAY_S;
+  const doorsOpen = mod <= MRT_SCHEDULE_DWELL_S;
+  const consistId = MRT_CONSIST_ID_BASE + (directionSign >= 0 ? 0 : 500) + (cycle % 400);
+  const waitSec = doorsOpen ? 0 : (MRT_SCHEDULE_HEADWAY_S - mod);
+  return { doorsOpen, consistId, waitSec, stationIdx: idx };
+}
+
+function _pickUndergroundMrtDest(originSt, R) {
     const idx = _UNDERGROUND_MRT_ORDER.indexOf(originSt.id);
     const candidates = _UNDERGROUND_MRT_ORDER.filter(id => id !== originSt.id);
     const pickIdx = Math.floor((R ? R() : 0.5) * candidates.length) % candidates.length;
@@ -739,14 +772,26 @@ export function initStationCommuterSim(ctx) {
   function placeWaitingCommuterOnStation(p, st, spreadIdx = 0) {
     if (!p || !st || st.underground) return false;
     const h = ((spreadIdx * 2654435761) >>> 0);
-    const along = (((h & 1023) / 1023) - 0.5) * 44.0;
-    const across = ((((h >>> 10) & 255) / 255) - 0.5) * 7.5;
+    /* Orient waiting commuters along actual station track tangent (st.tx, st.tz) and clamp lateral spread onto platform slab (<= 2.1m)! */
+    let tx = st.tx, tz = st.tz;
+    if (!Number.isFinite(tx) || !Number.isFinite(tz) || (tx * tx + tz * tz) < 0.01) {
+      const pdx = (st.platX ?? st.x) - st.x, pdz = (st.platZ ?? st.z) - st.z;
+      const pl = Math.hypot(pdx, pdz);
+      if (pl > 0.5) { tx = -pdz / pl; tz = pdx / pl; }
+      else { tx = 0; tz = 1; }
+    } else {
+      const tl = Math.hypot(tx, tz) || 1;
+      tx /= tl; tz /= tl;
+    }
+    const nx = -tz, nz = tx;
+    const along = (((h & 1023) / 1023) - 0.5) * 38.0;
+    const across = ((((h >>> 10) & 255) / 255) - 0.5) * 4.2;
     p.railStation = st;
     p.railDestSt = _pickDestRailStation(st, p.goalX, p.goalZ);
-    p.x = (st.platX ?? st.x) + across;
-    p.z = (st.platZ ?? st.z) + along;
+    p.x = (st.platX ?? st.x) + tx * along + nx * across;
+    p.z = (st.platZ ?? st.z) + tz * along + nz * across;
     p.y = st.yPlat ?? 1.45;
-    p.yaw = (h & 1) ? 0 : Math.PI;
+    p.yaw = Math.atan2(-nz, nx) + ((h & 1) ? 0 : Math.PI);
     p.st = 'rail_wait';
     p.stT = _rr(90, 160);
     p._visSnap = false;

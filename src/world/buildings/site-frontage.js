@@ -1,3 +1,4 @@
+import { appendSite, siteFrameKey } from './site-pages.js';
 import { buildAnchoredCanopy, buildRecessedStorefrontBay } from '../arch/component-builders.js';
 import { assessStreetEdge } from '../arch/site-context.js';
 import { apronDepth, apronFamilyOf } from '../arch/parcel-apron.js';
@@ -32,7 +33,7 @@ export function emitSiteFrontage(B, f, mount, bld, sink) {
       f.placeName || f.civicKind || (f.partyWallMask & (1 << edge)) || B.mh ||
       depth>Math.min(f.maxOAt(0),f.maxOAt(f.l/2),f.maxOAt(f.l))+.001) return 'frame';
   // Check the atlas edge before fitting the kit to the shell's party-wall inset.
-  const source=B.r._ring || B.ring, a=source[edge], b=source[(edge+1)%source.length];
+  const source=B.siteSource || B.r._ring || B.ring, a=source[edge], b=source[(edge+1)%source.length];
   if (!a || Math.hypot((a[0]+b[0])/2-x,(a[1]+b[1])/2-z)>.01 ||
       Math.abs(Math.hypot(b[0]-a[0],b[1]-a[1])-widthCm/100-.5)>.015 ||
       Math.hypot(a[0]-f.a[0],a[1]-f.a[1])>.2 || Math.hypot(b[0]-f.b[0],b[1]-f.b[1])>.2) return 'shell';
@@ -51,6 +52,9 @@ export function emitSiteFrontage(B, f, mount, bld, sink) {
   const margin=(f.l-width)/2;
   if (!f.ledger.tryReserve(margin,f.l-margin,0,depth,'frontage')) return 'occupied';
 
+  const entryPack = bld.siteEntries?.[B.r.id];
+  const packed = entryPack && entryPack.frame === siteFrameKey(f,base[2]);
+  if (packed) for (const bucket of entryPack.buckets) appendSite(bucket,bld);
   const shop = role==='strip' || role==='wide';
   const bays = Math.max(1,Math.round(width*100/pitchCm)), span = width/bays;
   const steel = f.n[0] < -.5 ? bronze : graphite;
@@ -63,7 +67,7 @@ export function emitSiteFrontage(B, f, mount, bld, sink) {
   for (let i=0;i<bays;i++) {
     const u=margin+(i+.5)*span;
     if (shop) {
-      buildRecessedStorefrontBay(sink,f.frame,{uCenter:f.frame.uOf(u),width:span-.08,
+      if (!packed) buildRecessedStorefrontBay(sink,f.frame,{uCenter:f.frame.uOf(u),width:span-.08,
         yBot:.16,height:high-.48,pierW:.22,pierDepth:.55,interiorCol:null,
         frameCol:steel,pierCol:spec.pier,hasSlidingDoor:i===entry});
     } else if (i===entry) {
@@ -91,9 +95,9 @@ export function emitSiteFrontage(B, f, mount, bld, sink) {
   const shadeW=Math.min(width-.2,Math.max(2.1,width*spec.shade));
   const door=margin+(entry+.5)*span;
   const shadeU=Math.min(f.l-margin-shadeW/2-.1,Math.max(margin+shadeW/2+.1,door));
-  buildAnchoredCanopy(sink,f.frame,{uCenter:f.frame.uOf(shadeU),width:shadeW,depth:threshold-.14,
+  if (!packed) buildAnchoredCanopy(sink,f.frame,{uCenter:f.frame.uOf(shadeU),width:shadeW,depth:threshold-.14,
     ySoffit:high,fasciaH:shop?.38:.26,fasciaCol:shop?steel:spec.pier,
-    soffitCol:stone,steelCol:steel,support:base[2]>=high+1.25?'tension_rods':'corner_brackets'});
+    soffitCol:stone,steelCol:steel,support:base[2]>=high+(shop?.38:.26)+Math.min(1.15,(threshold-.14)*.65)+.10?'tension_rods':'corner_brackets'});
   // Keep the path clear rather than filling an inferred setback with vehicles.
   const halfPath=Math.min(.9,span/2-.05);
   emitApronQuad(f,bld,shop?margin:door-halfPath,shop?f.l-margin:door+halfPath,.01,threshold,.023,terrazzo,shop?1:7);

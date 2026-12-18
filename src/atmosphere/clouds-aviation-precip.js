@@ -552,14 +552,29 @@ for (const [cx, cz, ring, JN0, y0, hBoost = 1.0] of JET_SPEC) { const JN = Math.
         vA = (1.0 - t/T) * step(0.0, p.y - uC.y) * 0.56 * pumpPower(uC.xz); vec3 vel = vec3(dir.x*out_, up - 9.8*t, dir.y*out_); vec3 vd = normalize(vel + vec3(1e-4)); float st = clamp(length(vel) * 0.07, 1.0, 3.2);
         vec3 q = position * (1.0 + t*0.9); q += vd * dot(q, vd) * (st - 1.0); /* rentang searah lintasan: pancaran kontinu */ gl_Position = projectionMatrix * viewMatrix * vec4(p + q, 1.0); }`,
     fragmentShader: `uniform float uNight; varying float vA; void main(){ gl_FragColor = vec4(mix(vec3(0.94,0.97,1.0), vec3(1.45,1.35,1.15), uNight), vA); }` });
-  const jets = new THREE.Mesh(jg, jm); jets.frustumCulled = false; jets.layers.set(1); jets.renderOrder = 4; scene.add(jets); REAL_JETS.push(jets);
+  jg.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, y0 + 12 * hBoost, cz), Math.max(24, ring + 18 * hBoost));
+  const jets = new THREE.Mesh(jg, jm); jets.frustumCulled = true; jets.layers.set(1); jets.renderOrder = 4; jets.matrixAutoUpdate = false; jets.updateMatrix();
+  if (ctx.MODS) {
+    jets.userData = Object.assign(jets.userData || {}, {
+      minZ: 0.72, c: [cx, cz], cell: Math.max(48, ring * 2 + 24), unit: 'fountainJet', bldgMod: true, cast: false, castZ: 99,
+    });
+    ctx.MODS.push(jets);
+  }
+  scene.add(jets); REAL_JETS.push(jets);
 }
 /* semburan menari (kolam besar): tiap nozzle = tabung air menengah vertikal yang bergelombang tinggi lewat lift & jatuh,
    busur menyilang dari baris tepi; sudut lift = gelombang sinus sepanjang barisan + sedikit hembusan angin */
 if (JET_ARR.length) { const JN = JET_ARR.length;
   const jg = new THREE.InstancedBufferGeometry(); jg.copy(new THREE.IcosahedronGeometry(0.06, 0));
-  const js = new Float32Array(JN * 4); JET_ARR.forEach(([x, z, st, ph], i) => { js[i * 4] = x; js[i * 4 + 1] = z; js[i * 4 + 2] = st; js[i * 4 + 3] = ph; });
+  const js = new Float32Array(JN * 4);
+  let jx0 = Infinity, jx1 = -Infinity, jz0 = Infinity, jz1 = -Infinity;
+  JET_ARR.forEach(([x, z, st, ph], i) => {
+    js[i * 4] = x; js[i * 4 + 1] = z; js[i * 4 + 2] = st; js[i * 4 + 3] = ph;
+    if (x < jx0) jx0 = x; if (x > jx1) jx1 = x; if (z < jz0) jz0 = z; if (z > jz1) jz1 = z;
+  });
   jg.setAttribute('aJ4', new THREE.InstancedBufferAttribute(js, 4)); jg.instanceCount = JN;
+  const jcx = (jx0 + jx1) * 0.5, jcz = (jz0 + jz1) * 0.5, jRad = Math.hypot(jx1 - jx0, jz1 - jz0) * 0.5 + 24;
+  jg.boundingSphere = new THREE.Sphere(new THREE.Vector3(jcx, 8, jcz), jRad);
   const jm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, ...craterUniforms(ctx) },
     vertexShader: `${GLSL_COMMON} ${FOUNTAIN_PUMP_GLSL} attribute vec4 aJ4; varying float vA; varying float vL;
       void main(){ float st = aJ4.z, ph = aJ4.w, T = 2.4;
@@ -574,7 +589,14 @@ if (JET_ARR.length) { const JN = JET_ARR.length;
         vec3 q = position * (1.0 + tt * 0.8); q += vd * dot(q, vd) * (st2 - 1.0);
         gl_Position = projectionMatrix * viewMatrix * vec4(p + q, 1.0); }`,
     fragmentShader: `uniform float uNight; varying float vA; varying float vL; void main(){ gl_FragColor = vec4(mix(vec3(0.92,0.95,0.97), vec3(1.5,1.25,1.0), uNight) * (0.85 + 0.3 * vL), vA); }` });
-  const jets = new THREE.Mesh(jg, jm); jets.frustumCulled = false; jets.layers.set(1); scene.add(jets); REAL_JETS.push(jets); }
+  const jets = new THREE.Mesh(jg, jm); jets.frustumCulled = true; jets.layers.set(1); jets.matrixAutoUpdate = false; jets.updateMatrix();
+  if (ctx.MODS) {
+    jets.userData = Object.assign(jets.userData || {}, {
+      minZ: 0.72, c: [jcx, jcz], cell: Math.max(80, jRad * 2), unit: 'fountainDance', bldgMod: true, cast: false, castZ: 99,
+    });
+    ctx.MODS.push(jets);
+  }
+  scene.add(jets); REAL_JETS.push(jets); }
 
   Object.assign(ctx, {
     AIR_JETS, AIR_HELIS, AVIATION_MESHES, BOATS, BOLT_SEGS, CDBG, CLOUDS, CLOUD_OVL_U, CLOUD_P, CL_PTR, CN, REAL_JETS, airHaloMesh, airJetLights, airJetMesh, boatMesh, boltA0, boltA1, boltAW, boltB0, boltB1, boltBW, boltMat, boltMesh, cloudMesh, cloudU, cloudVeilMesh, cloudVeilU, contrailMesh, flashBeam, heliBeamMesh, heliMesh, heliRotorDiscMesh, heliRotorMesh, heliTailRotorMesh, jetBeamMesh, jetGeo, jetLightGeo, rain, rainMat, splash, steamMesh, stepAirAndWater, wakeMesh

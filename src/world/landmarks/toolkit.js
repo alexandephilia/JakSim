@@ -406,6 +406,26 @@ const _clonePlainDS = (base) => {
 };
 const _plainMatteMergedDS = _clonePlainDS(_plainMatteMergedBase);
 const _plainMetalMergedDS = _clonePlainDS(_plainMetalMergedBase);
+const _plainPoMatCache = new Map();
+const _getPlainPoMat = (isMetal, isDS, poFactor, poUnits) => {
+  const f = Math.round((poFactor || 0) * 10) / 10;
+  const u = Math.round((poUnits || 0) * 2) / 2;
+  const key = `${isMetal ? 1 : 0}_${isDS ? 1 : 0}_${f}_${u}`;
+  let m = _plainPoMatCache.get(key);
+  if (m) return m;
+  const base = isMetal
+    ? (isDS ? _plainMetalMergedDS : _plainMetalMergedBase)
+    : (isDS ? _plainMatteMergedDS : _plainMatteMergedBase);
+  m = base.clone();
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = f;
+  m.polygonOffsetUnits = u;
+  m.userData = Object.assign({}, base.userData);
+  m.onBeforeCompile = base.onBeforeCompile;
+  m.customProgramCacheKey = base.customProgramCacheKey;
+  _plainPoMatCache.set(key, m);
+  return m;
+};
 /* Unified vertex-colored emissive & 3D channel-letter accumulator (collapses ~900 uni_emi_* + chan3d_shared DCs -> ~25!) */
 const _uniEmiMergedBase = (() => {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.28, metalness: 0.22 });
@@ -759,6 +779,7 @@ const LMK = { bins: new Map(), lat: [],
     /* Shared cell accumulators collapsing archSolidPBR_shared, archGlassPBR_shared (134 mats), plain opaque MeshStandardMaterials (~960 uni_* calls), & simple emissives/3D channel letters (~900 calls)! */
     const mkBucketSet = () => ({ macro: new Map(), detail: new Map(), fine: new Map(), med: new Map() });
     const bSolid = mkBucketSet(), bSolidDS = mkBucketSet(), bGlass = mkBucketSet(), bPlainMatte = mkBucketSet(), bPlainMetal = mkBucketSet(), bPlainMatteDS = mkBucketSet(), bPlainMetalDS = mkBucketSet(), bUniEmi = mkBucketSet(), bUniEmiDS = mkBucketSet();
+    const bPlainPoMap = new Map();
     const bChan3dCells = new Map();
     const _stampVertexColor = (g, mat) => {
       const n = g.attributes.position.count;
@@ -855,8 +876,9 @@ const LMK = { bins: new Map(), lat: [],
       const canMergeGlass = mKey === 'archGlassPBR_shared' && baseOpaqueOk && glassPoMatch;
       const cacheKey = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey() : '';
       const isPlainCanonical = !mKey || cacheKey === 'uni_t_1' || cacheKey === 'uni_f_1' || cacheKey === 'uni_t_0' || cacheKey === 'uni_f_0' || cacheKey === 'uni_p_t_1' || cacheKey === 'uni_p_f_1' || cacheKey === 'uni_h_t_1' || cacheKey === 'uni_h_f_1';
-      const plainCommonNoTex = mat.isMeshStandardMaterial && baseNoMapCore && !mat.polygonOffset && !mat.normalMap && !mat.roughnessMap && !mat.metalnessMap && !mat.emissiveMap && !mat.alphaMap && !mat.userData?.noMerge;
-      const plainAttrsOk = !canMergeSolid && !canMergeSolidDS && !canMergeGlass && isPlainCanonical && plainCommonNoTex && !isEmissiveMat;
+      const plainCommonNoTexBase = mat.isMeshStandardMaterial && baseNoMapCore && !mat.normalMap && !mat.roughnessMap && !mat.metalnessMap && !mat.emissiveMap && !mat.alphaMap && !mat.userData?.noMerge;
+      const plainCommonNoTex = plainCommonNoTexBase && !mat.polygonOffset;
+      const plainAttrsOk = !canMergeSolid && !canMergeSolidDS && !canMergeGlass && isPlainCanonical && plainCommonNoTexBase && !isEmissiveMat;
       const canMergePlain = plainAttrsOk && mat.side === THREE.FrontSide;
       const canMergePlainDS = plainAttrsOk && mat.side === THREE.DoubleSide;
       const isChan3d = mKey === 'chan3d_shared';
@@ -867,7 +889,14 @@ const LMK = { bins: new Map(), lat: [],
       const canMergeEmi = emiAttrsOk && mat.side === THREE.FrontSide;
       const canMergeEmiDS = emiAttrsOk && mat.side === THREE.DoubleSide;
       const isMetalPlain = (mat.metalness ?? 0) >= 0.40;
+      let plainPoBucket = null;
+      if ((canMergePlain || canMergePlainDS) && mat.polygonOffset) {
+        const poMat = _getPlainPoMat(isMetalPlain, canMergePlainDS, mat.polygonOffsetFactor, mat.polygonOffsetUnits);
+        plainPoBucket = bPlainPoMap.get(poMat);
+        if (!plainPoBucket) { plainPoBucket = mkBucketSet(); bPlainPoMap.set(poMat, plainPoBucket); }
+      }
       const mergeSet = canMergeSolid ? bSolid : canMergeSolidDS ? bSolidDS : canMergeGlass ? bGlass
+        : plainPoBucket ? plainPoBucket
         : canMergePlain ? (isMetalPlain ? bPlainMetal : bPlainMatte)
         : canMergePlainDS ? (isMetalPlain ? bPlainMetalDS : bPlainMatteDS)
         : canMergeEmi ? bUniEmi : canMergeEmiDS ? bUniEmiDS : null;
@@ -875,7 +904,7 @@ const LMK = { bins: new Map(), lat: [],
       const detailCells = mergeSet ? mergeSet.detail : new Map();
       const fineCells = mergeSet ? mergeSet.fine : new Map();
       const medCells = mergeSet ? mergeSet.med : new Map();
-      const bucketCellM = mergeSet ? 1024 : 640;
+      const bucketCellM = (canMergeSolid || canMergeSolidDS) ? 1024 : 1680;
       for (const g of arr) {
         if (allowYield && ((++_binCnt & 127) === 0)) yield;
         if (canMergeSolid || canMergeSolidDS) _stampArchSolidAttrs(g, mat);
@@ -948,7 +977,7 @@ const LMK = { bins: new Map(), lat: [],
         const m = new THREE.Mesh(g, mat);
         m.castShadow = m.receiveShadow = true;
         m.matrixAutoUpdate = false; m.updateMatrix();
-        scene.add(m); PICK.push(m);
+        ctx.stageArchitecture?.(m); scene.add(m); PICK.push(m);
         for (const sg of part) sg.dispose();
         part.length = 0;
       }
@@ -970,8 +999,8 @@ const LMK = { bins: new Map(), lat: [],
           m.matrixAutoUpdate = false; m.updateMatrix();
           if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
           const [ix, iz] = k.split(',').map(Number);
-          scene.add(m);
-          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 640, cz: (iz + 0.5) * 640, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
+          ctx.stageArchitecture?.(m); scene.add(m);
+          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 1680, cz: (iz + 0.5) * 1680, cellR: 1200, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
           for (const sg of part) sg.dispose();
           part.length = 0;
         }
@@ -990,6 +1019,8 @@ const LMK = { bins: new Map(), lat: [],
       const skipFine = mLite;
       const skipDet = !!ctx.CFG?.mobileUltra;
       const dense = bSet === bSolid || bSet === bSolidDS;
+      const cellSz = dense ? 1024 : 1680;
+      const cellR = dense ? 780 : 1200;
       for (const [, part] of landmarkDrawGroups(bSet.macro, dense)) {
         if (allowYield) yield;
         const g = mergeGeometries(part); if (!g) continue;
@@ -1002,7 +1033,7 @@ const LMK = { bins: new Map(), lat: [],
         const m = new THREE.Mesh(g, baseMat);
         m.castShadow = m.receiveShadow = true;
         m.matrixAutoUpdate = false; m.updateMatrix();
-        scene.add(m); PICK.push(m);
+        ctx.stageArchitecture?.(m); scene.add(m); PICK.push(m);
         for (const sg of part) sg.dispose();
         part.length = 0;
       }
@@ -1026,8 +1057,8 @@ const LMK = { bins: new Map(), lat: [],
           m.matrixAutoUpdate = false; m.updateMatrix();
           if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
           const [ix, iz] = k.split(',').map(Number);
-          scene.add(m);
-          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 1024, cz: (iz + 0.5) * 1024, cellR: 780, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
+          ctx.stageArchitecture?.(m); scene.add(m);
+          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * cellSz, cz: (iz + 0.5) * cellSz, cellR, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
           for (const sg of part) sg.dispose();
           part.length = 0;
         }
@@ -1044,6 +1075,10 @@ const LMK = { bins: new Map(), lat: [],
     yield* _flushCollapsedGen(bPlainMetal, _plainMetalMergedBase, _cloneRangkaMat(_plainMetalMergedBase));
     yield* _flushCollapsedGen(bPlainMatteDS, _plainMatteMergedDS, _cloneRangkaMat(_plainMatteMergedDS));
     yield* _flushCollapsedGen(bPlainMetalDS, _plainMetalMergedDS, _cloneRangkaMat(_plainMetalMergedDS));
+    for (const [poMat, poSet] of bPlainPoMap) {
+      yield* _flushCollapsedGen(poSet, poMat, _cloneRangkaMat(poMat));
+    }
+    bPlainPoMap.clear();
     yield* _flushCollapsedGen(bUniEmi, _uniEmiMergedBase, _uniEmiMergedRk);
     yield* _flushCollapsedGen(bUniEmiDS, _uniEmiMergedDS, _uniEmiMergedDSRk);
     for (const [k, part] of bChan3dCells) {
@@ -1059,8 +1094,8 @@ const LMK = { bins: new Map(), lat: [],
       m.visible = false;
       m.matrixAutoUpdate = false; m.updateMatrix();
       const [ix, iz] = k.split(',').map(Number);
-      scene.add(m);
-      LMK_DETAIL.push({ m, mat: _uniEmiMergedBase, cx: (ix + 0.5) * 1024, cz: (iz + 0.5) * 1024, cellR: 780, minZ: 0.62, castZ: 99, rangka: false });
+      ctx.stageArchitecture?.(m); scene.add(m);
+      LMK_DETAIL.push({ m, mat: _uniEmiMergedBase, cx: (ix + 0.5) * 1680, cz: (iz + 0.5) * 1680, cellR: 1200, minZ: 0.62, castZ: 99, rangka: false });
       for (const sg of part) sg.dispose();
       part.length = 0;
     }

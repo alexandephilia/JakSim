@@ -320,9 +320,9 @@ export function createAlienIncursion(ctx, sim) {
         const mf = Math.max(0.2, Math.min(1, imp.massFrac || 0.35));
         sim.acoustics?.alienDeath?.('part', imp.x, imp.y, imp.z, st.scaleK, mf);
         sim.optics?.addTremor?.({ x: imp.x, y: imp.y, z: imp.z, amp: 0.012 * mf, hz: 4.8, dur: 1.2, reach: 650 + st.H * 2.4, kind: 'footfall', delay: 0 });
-        const dGain = ALIEN_TUNING.deathSmokeGain ?? 0.82;
-        const dRad = ALIEN_TUNING.deathSmokeRadius ?? 1.05;
-        const dLife = ALIEN_TUNING.deathSmokeLife ?? 44.0;
+        const dGain = ALIEN_TUNING.deathSmokeGain ?? 0.46;
+        const dRad = ALIEN_TUNING.deathSmokeRadius ?? 0.88;
+        const dLife = ALIEN_TUNING.deathSmokeLife ?? 24.0;
         const massKt = spec.massKt || Math.max(12, 42 * Math.pow(st.H / 200, 2.4));
         const massK = Math.cbrt(massKt / 42);
         const densK = Math.pow(massK, 0.35) * dGain;
@@ -332,7 +332,7 @@ export function createAlienIncursion(ctx, sim) {
         const rawMat = surfaceMaterial(ctx, sim, imp.x, imp.z, null);
         const mat = rawMat === 'water' ? 'soil' : rawMat;
         // Skip solid plug for 'helmet': onDeathImpact emits the dedicated hollow radial collar & pressure piston centered on the head.
-        if (imp.part !== 'helmet') {
+        if (dGain > 0 && imp.part !== 'helmet') {
           let bx = imp.x, bz = imp.z;
           if (imp.part === 'pods') {
             const headR = Math.max(14, st.scaleK * 4.2);
@@ -371,10 +371,10 @@ export function createAlienIncursion(ctx, sim) {
         sim.optics?.addTremor?.({ x: imp.headX, y: imp.y, z: imp.headZ, amp: 0.022, hz: 3.4, dur: 2.8, reach: 900 + st.H * 3.5, kind: 'breach', delay: 0 });
         // Head-centered hollow pressure-driven collar: 2 hollow wall-jets (head + light pelvis skirt) +
         // 6 seeded radial rim lobes = 8 exact solver slots (zero solid plug over the head, zero eviction!).
-        const dGain = ALIEN_TUNING.deathSmokeGain ?? 0.82;
-        const dRad = ALIEN_TUNING.deathSmokeRadius ?? 1.05;
+        const dGain = ALIEN_TUNING.deathSmokeGain ?? 0.46;
+        const dRad = ALIEN_TUNING.deathSmokeRadius ?? 0.88;
         const dJet = ALIEN_TUNING.deathSmokeJetSpeed ?? 1.85;
-        const dLife = ALIEN_TUNING.deathSmokeLife ?? 44.0;
+        const dLife = ALIEN_TUNING.deathSmokeLife ?? 24.0;
         const massKt = spec.massKt || Math.max(12, 42 * Math.pow(st.H / 200, 2.4));
         const massK = Math.cbrt(massKt / 42);
         const densK = Math.pow(massK, 0.35) * dGain;
@@ -399,7 +399,7 @@ export function createAlienIncursion(ctx, sim) {
           { x: hx, z: hz, r: innerEyeR, w: 0.48, spd: 1.85, run: 2.15, lobe: 0.42, life: 3.4, push: impactPush, yaw: headYaw },
           { x: imp.pelvisX, z: imp.pelvisZ, r: Math.max(10, headR * 0.72), w: 0.24, spd: 1.15, run: 1.35, lobe: 0.55, life: 2.2, push: null, yaw: perpYaw },
         ];
-        for (let ji = 0; ji < jets.length; ji++) {
+        for (let ji = 0; dGain > 0 && ji < jets.length; ji++) {
           const j = jets[ji];
           if (sim.inside && !sim.inside(j.x, j.z)) continue;
           const gy = groundAt(j.x, j.z);
@@ -419,7 +419,7 @@ export function createAlienIncursion(ctx, sim) {
         const lobeWeights = [0.88, 1.00, 0.94, 1.12, 0.90, 1.04];
         const lobeRads = [0.095, 0.112, 0.100, 0.124, 0.092, 0.108];
         const lobeRand = rng(((st.seed >>> 0) ^ 0x6c8e9cf5) >>> 0);
-        for (let li = 0; li < 6; li++) {
+        for (let li = 0; dGain > 0 && li < 6; li++) {
           const jitA = (lobeRand() - 0.5) * 0.52;
           const jitR = 0.94 + lobeRand() * 0.26;
           const jitV = 0.88 + lobeRand() * 0.28;
@@ -644,7 +644,7 @@ export function createAlienIncursion(ctx, sim) {
     gradeU.uAlienSmoke?.value?.set(
       ALIEN_TUNING.reboundOpacity ?? 0.4,
       ALIEN_TUNING.strideOpacity ?? 0.44,
-      ALIEN_TUNING.deathSmokeOpacity ?? 0.56,
+      ALIEN_TUNING.deathSmokeOpacity ?? 0.25,
       ALIEN_TUNING.deathAshBlend ?? 0.72
     );
     gradeU.uAlienSmoke2?.value?.set(

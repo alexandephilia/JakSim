@@ -37,8 +37,8 @@ for (const suffix of ['canonical','expanded']) {
     const sh={vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
     shell.material.onBeforeCompile(sh);
     assert.match(sh.vertexShader,/vMtaMediaUv=uv/);
-    assert.match(sh.fragmentShader,/float mtaGain=mix\(\.014,1\.26,smoothstep\(\.14,\.86,uNight\)\)/);
-    assert.match(sh.fragmentShader,/mtaFinS.*mtaU.*8\.5/);
+    assert.match(sh.fragmentShader,/float mtaGain\s*=\s*mix\(0\.28,\s*1\.85,\s*smoothstep\(0\.04,\s*0\.78,\s*uNight\)\)/);
+    assert.match(sh.fragmentShader,/mtaFinS\s*=\s*mtaU\s*\/\s*0\.85/);
     assert.match(sh.fragmentShader,/fwidth\(mtaFinS\)/);
     assert.ok(!/diffuseColor\.rgb[^;]*uTime/.test(sh.fragmentShader),'daytime albedo never animated');
   });

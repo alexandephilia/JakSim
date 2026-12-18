@@ -222,11 +222,11 @@ const ALIEN_GLOBAL_GROUPS = [
   ]],
   ['Tripod Death & Stride Smoke', 'Kecepatan jalan, wall-jet hantaman saat tripod jatuh mati, warna abu terpadu, turbulensi, dan asap pijakan 3 kaki.', false, [
     ['walkSpeedMul', 'kecepatan jalan tripod (x)', 0.4, 3.2, 0.05, 'Pengali kecepatan stride & cadence tripod di semua regime jalan (STALK, STRIDE, SURGE cepat).'],
-    ['deathSmokeGain', 'massa asap jatuh (x)', 0, 3.0, 0.05, 'Pengali intensitas cincin hollow kepala & kepulan saat tripod tumbang menghantam tanah (default 0.82).'],
-    ['deathSmokeRadius', 'radius sapuan jatuh (x)', 0.5, 3.0, 0.05, 'Pengali lebar jangkauan cincin dorongan & domain fluida saat tripod jatuh (default 1.05).'],
+    ['deathSmokeGain', 'massa asap jatuh (x)', 0, 3.0, 0.01, 'Pengali intensitas cincin hollow kepala & kepulan saat tripod tumbang menghantam tanah.'],
+    ['deathSmokeRadius', 'radius sapuan jatuh (x)', 0.5, 3.0, 0.01, 'Pengali lebar jangkauan cincin dorongan & domain fluida saat tripod jatuh.'],
     ['deathSmokeJetSpeed', 'kecepatan sembur jatuh (x)', 0.4, 3.0, 0.05, 'Pengali kecepatan dorongan tekanan radial dari kepala tripod (default 1.85).'],
-    ['deathSmokeOpacity', 'kepekatan asap jatuh', 0.1, 1.2, 0.02, 'Opasitas visual awan debu saat tripod jatuh mati (default 0.38).'],
-    ['deathSmokeLife', 'lama asap jatuh (s)', 10.0, 120.0, 1.0, 'Durasi asap bangkai hanyut terbawa angin dan tererosi sebelum lenyap total (default 44 s).'],
+    ['deathSmokeOpacity', 'kepekatan asap jatuh', 0.1, 1.2, 0.01, 'Opasitas visual awan debu saat tripod jatuh mati.'],
+    ['deathSmokeLife', 'lama asap jatuh (s)', 10.0, 120.0, 1.0, 'Durasi asap bangkai hanyut terbawa angin dan tererosi sebelum lenyap total.'],
     ['deathAshBlend', 'campur abu pucat terpadu', 0, 1.0, 0.02, '0 = warna tanah mentah; 0.72 = menyatu ke palet abu-abu hangat/pucat yang sama dengan awan rift.'],
     ['strideOpacity', 'opasitas asap kaki', 0.1, 1.2, 0.02, 'Opasitas visual kepulan debu pijakan kaki & emergence (default 0.44).'],
     ['smokeVorticity', 'turbulensi gulungan (x)', 0, 4.0, 0.05, 'Pengali vorticity confinement untuk semua asap alien (rift, death, dan stride).'],
@@ -703,8 +703,7 @@ export function mountMeteorDev(ctx, sim, opts = {}) {
       if (parsed.alien && typeof parsed.alien === 'object') {
         const ra = applyAlienTuning(parsed.alien);
         applied += ra.applied; refused.push(...ra.refused);
-        const rest = { ...parsed };
-        delete rest.alien;
+        const { alien: _alien, ...rest } = parsed;
         if (Object.keys(rest).length) {
           const rm = applyMeteorTuning(rest);
           applied += rm.applied; refused.push(...rm.refused);
@@ -781,7 +780,7 @@ export function mountMeteorDev(ctx, sim, opts = {}) {
     reset: () => { resetAlienTuning(); persistAll(); refresh(); },
   };
   if (typeof window !== 'undefined') window.__alienDev = api;
-  scope.trackCleanup(() => { if (typeof window !== 'undefined' && window.__alienDev === api) delete window.__alienDev; });
+  scope.trackCleanup(() => { if (typeof window !== 'undefined' && window.__alienDev === api) window.__alienDev = undefined; });
 
   refresh();
   idle();

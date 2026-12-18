@@ -17,7 +17,7 @@ export const unpackBuffer = buf => pipe(buf, new DecompressionStream('deflate-ra
 export function pickEvictions(entries, gpuBytes, budget, frame, minIdle = 120) {
   if (gpuBytes <= budget) return [];
   const cands = [];
-  for (const e of entries) if (e.gpu && e.blob && !e.busy && !e.pinned && frame - e.last >= minIdle) cands.push(e);
+  for (const e of entries) if (e.gpu && (e.blob || e.opfsKey || e.arrays) && !e.busy && !e.pinned && frame - e.last >= minIdle) cands.push(e);
   cands.sort((a, b) => a.last - b.last);
   const out = [];
   let over = gpuBytes - budget;

@@ -40,11 +40,28 @@ function isMutableShellOrManifest(pathname) {
   );
 }
 
-function isCacheableOkResponse(res) {
+function hasExpectedMime(pathname, res) {
+  if (!res || !res.headers) return false;
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (!ct) return true;
+  if (pathname.endsWith('.js') || pathname.endsWith('.mjs')) return ct.includes('javascript') || ct.includes('ecmascript');
+  if (pathname.endsWith('.css')) return ct.includes('text/css');
+  if (pathname.endsWith('.wasm')) return ct.includes('wasm');
+  if (pathname.endsWith('.json')) return ct.includes('json');
+  if (pathname.endsWith('.png')) return ct.includes('image/png');
+  if (pathname.endsWith('.webp')) return ct.includes('image/webp');
+  if (pathname.endsWith('.svg')) return ct.includes('svg');
+  // Never serve or cache an SPA HTML fallback page for any hashed binary/asset URL
+  if (!pathname.endsWith('.html') && pathname !== '/' && ct.includes('text/html')) return false;
+  return true;
+}
+
+function isCacheableOkResponse(res, pathname = '') {
   if (!res || !res.ok || res.status !== 200) return false;
   if (res.type !== 'basic' && res.type !== 'default') return false;
   const cl = res.headers.get('content-length');
   if (cl !== null && Number(cl) === 0) return false;
+  if (pathname && !hasExpectedMime(pathname, res)) return false;
   return true;
 }
 
@@ -73,23 +90,29 @@ self.addEventListener('fetch', (event) => {
 
   const pathname = url.pathname;
 
-  // 1) Verified content-addressed immutable assets: strictly CACHE-FIRST
+  // 1) Verified content-addressed immutable assets: strictly CACHE-FIRST (with MIME poisoning self-heal)
   if (isContentAddressedImmutable(pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(IMMUTABLE_CACHE);
       const cached = await cache.match(req.url, { ignoreSearch: false });
-      if (cached && isCacheableOkResponse(cached)) {
-        return cached;
+      if (cached) {
+        if (isCacheableOkResponse(cached, pathname)) return cached;
+        // Purge any poisoned SPA fallback (e.g. text/html cached mid-deploy for a .js chunk)
+        await cache.delete(req.url).catch(() => {});
       }
-      // On first reload right after SW activates, page.reload() sets req.cache='reload'.
-      // Force-cache against req.url lets browser L2 HTTP cache satisfy already-downloaded
-      // immutable hashed bundles/binaries with ZERO extra network transfer!
-      const netRes = await fetch(req.url, { cache: 'force-cache', credentials: 'same-origin' });
-      if (isCacheableOkResponse(netRes)) {
+      let netRes;
+      try {
+        netRes = await fetch(req.url, { cache: 'force-cache', credentials: 'same-origin' });
+        if (!hasExpectedMime(pathname, netRes)) {
+          netRes = await fetch(req.url, { cache: 'no-store', credentials: 'same-origin' });
+        }
+      } catch (_) {
+        netRes = await fetch(req.url, { cache: 'no-store', credentials: 'same-origin' });
+      }
+      if (isCacheableOkResponse(netRes, pathname)) {
         const clone = netRes.clone();
         event.waitUntil(
           cache.put(req.url, clone).catch(async () => {
-            // Quota fallback: evict oldest unreferenced entries for subsequent writes
             await runBoundedGc(40);
           }),
         );

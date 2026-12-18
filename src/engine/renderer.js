@@ -155,13 +155,6 @@ _terrainDemPlaceholder.magFilter = THREE.LinearFilter;
 _terrainDemPlaceholder.wrapS = _terrainDemPlaceholder.wrapT = THREE.ClampToEdgeWrapping;
 _terrainDemPlaceholder.needsUpdate = true;
 
-const _buildTexFallback = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
-_buildTexFallback._isPlaceholder = true;
-_buildTexFallback.minFilter = THREE.LinearFilter;
-_buildTexFallback.magFilter = THREE.LinearFilter;
-_buildTexFallback.wrapS = _buildTexFallback.wrapT = THREE.ClampToEdgeWrapping;
-_buildTexFallback.needsUpdate = true;
-
 const _bldgOccFallback = new THREE.DataTexture(new Uint8Array([128, 255, 160, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
 _bldgOccFallback._isPlaceholder = true;
 _bldgOccFallback.colorSpace = THREE.NoColorSpace;
@@ -191,8 +184,6 @@ const U = {
   uFlash: { value: 0 }, uFlashPos: { value: new THREE.Vector3(0, 440, 0) }, uSmog: { value: 0.45 }, uHeat: { value: 0 }, uSunHeatGlow: { value: 0 }, uSunHeatWarp: { value: 0 }, uSteam: { value: 0 }, uStormDark: { value: 0 },
   uRainCell: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 1, 0)) },
   /* SMOG MEDIUM DUNIA: uSmogP = (tinggi skala H m, puncak lapisan m, sigma ekstingsi /m, aktif 0/1); uSmogXf = slab (x0, z0, lebar, dalam) */
-  uRise: { value: new THREE.Vector4(1e9, 0, 0, 260) }, /* [LOADER v2] reveal: x = jari-jari muka gelombang (m), yz = pusat, w = lebar pita; x ≥ 1e8 = mati */
-  uTileBuildTex: { value: _buildTexFallback }, uBuildAnimOn: { value: 0 }, uBuildLayer: { value: 2 },
   uBldgOccTex: { value: _bldgOccFallback }, uBldgOccOn: { value: 0 },
   uGndA: { value: null }, uGndD: { value: null }, uGndOn: { value: 0 }, /* [GROUND v2] atlas tekstur tanah (diisi async) */
   uSmogTex: { value: null }, uSmogP: { value: new THREE.Vector4(36, 250, 0.0062, 0) }, uSmogXf: { value: new THREE.Vector4(SX0, SZ0, SW, SD) },
@@ -468,7 +459,6 @@ uniform sampler2D uTilePBR; uniform sampler2D uInteriorAtlas; uniform sampler2D 
 #endif
 uniform sampler2D uWaterNormTex; uniform mat4 uWaterReflMat; uniform float uWaterReflOn; uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT; uniform vec2 uCamXZ; uniform float uCullR; uniform sampler2D uHeightTex;
 uniform float uFlash; uniform vec3 uFlashPos; uniform float uSmog; uniform float uHeat; uniform float uSteam; uniform float uRainOn; uniform float uStormDark;
-uniform sampler2D uTileBuildTex; uniform float uBuildAnimOn;
 uniform sampler2D uWeatherLUT; uniform float uWeatherLUTOn;
 uniform float uClY; uniform vec3 uClSun;
 uniform vec4 uRainCell[8];
@@ -622,14 +612,6 @@ float heightShadow(vec3 wp, vec3 sDir){
   /* Tight sun offset (0.12) matched to BackSide CITYSH eliminates Peter-Panning & bright washout at Cascade 0 -> Cascade 1 border */
   { float cv = cityVis(wp + normalize(sDir) * uCityTexW * 0.12);
     if (cv >= 0.0) {
-      if (uBuildAnimOn > 0.5) {
-        vec2 cUv = (wp.xz + normalize(sDir).xz * 24.0 - uMapXf.xy) / uMapXf.zw;
-        if (cUv.x >= 0.0 && cUv.x <= 1.0 && cUv.y >= 0.0 && cUv.y <= 1.0) {
-          float bRaw = textureLod(uTileBuildTex, cUv, 0.0).r;
-          float bSh = bRaw * bRaw * (3.0 - 2.0 * bRaw);
-          cv = mix(1.0, cv, bSh);
-        }
-      }
       return cv;
     } }
   float sy = max(sDir.y, 0.08);
@@ -648,11 +630,6 @@ float heightShadow(vec3 wp, vec3 sDir){
     vec4 hs = textureLod(uHeightTex, uv, 0.0);
     float rayY = wp.y + d * sy + 0.28;
     float topH = max(i >= 5 ? hs.a : hs.r, hs.g);
-    if (uBuildAnimOn > 0.5) {
-      float hRaw = textureLod(uTileBuildTex, uv, 0.0).r;
-      float hRk = hRaw * hRaw * (3.0 - 2.0 * hRaw);
-      topH *= mix(0.015, 1.0, hRk);
-    }
     float diff = topH - rayY;
     if (diff > 0.0) {
       float pen = max(1.5, d * 0.055);
@@ -1072,7 +1049,6 @@ uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRe
 uniform vec4 uMapXf; uniform vec3 uCamBack; uniform vec2 uCamXZ; uniform float uCullR;
 uniform float uZoom; uniform float uPpm; uniform float uCel; uniform float uCelT;
 uniform float uHour; uniform float uFrameJ; uniform float uOvercast; uniform float uRainOn;
-uniform sampler2D uTileBuildTex; uniform float uBuildAnimOn;
 uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uWind;
 vec2 mapUV(vec3 wp){ return (wp.xz - uMapXf.xy) / uMapXf.zw; }
 float hash11(float p){ p = fract(p*0.1031); p *= p+33.33; p *= p+p; return fract(p); }
@@ -1154,53 +1130,6 @@ vec4 _wp = vec4(transformed, 1.0);
 _wp = instanceMatrix * _wp;
 #endif
 _wp = modelMatrix * _wp; vWPos = _wp.xyz;`;
-/* [UNIFIED ORGANIC TECTONIC RISE — IDENTICAL AT INITIAL MONAS BOOT AND UNVISITED ZONE STREAMING]
-   Both initial radial boot reveal (`uRise.x < 1e8`) and regional streaming (`uBuildAnimOn > 0.5`)
-   share the exact same layered `easeOutCubic` cascade (`roads -> buildings -> vehicles -> trees/props`),
-   subtle spatial wave ripple, and `-3.5 m` ground sink (zero squashed pancakes, zero stiff elevator slabs).
-   Coherent uniform branches -> 0.000 ms GPU cost once visible cells finish revealing! */
-const RISE_V = `
-#ifndef DISASTER_GHOST
-if (uBuildLayer > 0.5 && (uRise.x < 1.0e8 || uBuildAnimOn > 0.5)) {
-  #ifdef USE_INSTANCING
-    vec2 _bSampleXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
-  #else
-    vec2 _bSampleXZ = _wp.xz;
-  #endif
-  float _bp = 1.0;
-  if (uRise.x < 1.0e8) {
-    _bp = clamp((uRise.x - length(_bSampleXZ - uRise.yz)) / max(uRise.w, 1.0), 0.0, 1.0);
-  } else {
-    vec2 _bUv = (_bSampleXZ - uMapXf.xy) / uMapXf.zw;
-    _bp = (_bUv.x >= 0.0 && _bUv.x <= 1.0 && _bUv.y >= 0.0 && _bUv.y <= 1.0)
-      ? textureLod(uTileBuildTex, _bUv, 0.0).r : 1.0;
-  }
-  if (_bp < 0.996) {
-    float _waveOff = 0.055 * sin(_bSampleXZ.x * 0.014 + _bSampleXZ.y * 0.011);
-    float _tRaw;
-    if (uBuildLayer < 1.5) {
-      _tRaw = clamp((_bp + 0.06) / 0.34, 0.0, 1.0);
-    } else if (uBuildLayer < 2.5) {
-      _tRaw = clamp((_bp - 0.04 + _waveOff) / 0.72, 0.0, 1.0);
-    } else if (uBuildLayer < 3.5) {
-      _tRaw = clamp((_bp - 0.28 + _waveOff) / 0.66, 0.0, 1.0);
-    } else {
-      _tRaw = clamp((_bp - 0.16 + _waveOff) / 0.52, 0.0, 1.0);
-    }
-    float _invT = 1.0 - _tRaw;
-    float _rk = 1.0 - _invT * _invT * _invT;
-    vec4 _rw = _wp;
-    if (uBuildLayer < 1.5) {
-      if (_rw.y > 0.0) _rw.y *= mix(0.02, 1.0, _rk);
-    } else {
-      /* Sink cleanly below opaque ground plane (-3.5m) while _rk=0 -> ZERO pancake smear AND ZERO stretched clip-corner triangles! */
-      _rw.y = (_rw.y > 0.0 ? _rw.y * _rk : _rw.y) - (1.0 - _rk) * 3.5;
-    }
-    mvPosition = viewMatrix * _rw; gl_Position = projectionMatrix * mvPosition;
-  }
-}
-#endif
-`;
 const _L1_BUILD_KEYS = new Set(['water4', 'turap', 'trashBoom', 'roadSkirt', 'grogolCulvert', 'siteSurf', 'ggConcSlab', 'ggPaveBlk', 'ggPedGran', 'ggLawnTrf', 'monasPlaza', 'bikeGrn', 'upStripe', 'upZebra', 'parkPave']);
 const _L3_BUILD_KEYS = new Set(['street', 'streetD', 'shrubLeaf', 'shrubD', 'sig', 'fpole', 'flag', 'bar', 'pklBulb', 'parkLamp', 'parkHedge', 'parkBench', 'fenceBar', 'turapRail', 'jpl', 'jktBrandSign', 'towerSign', 'umb', 'railBufRed', 'railBufWht']);
 const _L4_BUILD_KEYS = new Set(['krl', 'tjLivery', 'contLivery', 'trnDoorOpen', 'trnDoorLeaf']);
@@ -1271,15 +1200,12 @@ function patch(mat, key, fn, opt) {
     || key === 'monasPlaza'
     || ((_buildLayer === 2 || _buildLayer === 3) && !key.startsWith('tree') && !key.startsWith('shrub'));
   mat.userData.damage = _damage;
-  if (_buildLayer !== 2) {
-    mat.userData.uni = Object.assign({}, mat.userData.uni, { uBuildLayer: { value: _buildLayer } });
-  }
   mat.onBeforeCompile = function (sh) {
     const _m = this || mat;
     Object.assign(sh.uniforms, U);
     if (_m.userData?.uni) Object.assign(sh.uniforms, _m.userData.uni);
     if (_allowRk && !sh.uniforms.uRkEnable) sh.uniforms.uRkEnable = { value: 0.0 };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n/*__JK_VLIB__*/\nvarying vec3 vWPos;\nuniform vec4 uRise;\nuniform float uBuildLayer;\n' + (_allowRk ? 'uniform float uRkEnable;\nattribute vec4 aRkFade;\nvarying float vRkF;\n' : '')).replace('#include <project_vertex>', '#include <project_vertex>\n' + WPOS_V + (_noRise ? '' : RISE_V));
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n/*__JK_VLIB__*/\nvarying vec3 vWPos;\n' + (_allowRk ? 'uniform float uRkEnable;\nattribute vec4 aRkFade;\nvarying float vRkF;\n' : '')).replace('#include <project_vertex>', '#include <project_vertex>\n' + WPOS_V);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (isPropTier ? '#define PROP_TIER 1\n' : '') + '/*__JK_FLIB__*/\nvarying vec3 vWPos;\n' + (_allowRk ? 'uniform float uRkEnable;\nvarying float vRkF;\n' : ''));
     fn && fn(sh);
     installCraterShader(ctx, sh, { power: !_battery, water: /^water/.test(key), airborne: _noRise });
@@ -1724,44 +1650,9 @@ const setMeta = (g, id, hs = 0, col = -1) => { const n = g.attributes.position.c
   }
 }
 
-/* Depth-material unified pop-up sync: matches zone pop-up height 1:1 (`_dwp.y *= mix(0.015, 1.0, _drk)`)
-   so shadows grow in exact physical lockstep with buildings, trees & props (leaving initial uRise untouched!). */
+// Preserve the depth hook for crater and structural damage responders.
 function patchRiseDepthMaterial(depthMat, keySuffix = '') {
   depthMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uRise = U.uRise;
-    sh.uniforms.uMapXf = U.uMapXf;
-    sh.uniforms.uTileBuildTex = U.uTileBuildTex;
-    sh.uniforms.uBuildAnimOn = U.uBuildAnimOn;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 uRise;\nuniform vec4 uMapXf;\nuniform sampler2D uTileBuildTex;\nuniform float uBuildAnimOn;\n')
-      .replace('#include <project_vertex>', `#include <project_vertex>
-        if (uRise.x < 1.0e8 || uBuildAnimOn > 0.5) {
-          vec4 _dwp = vec4(transformed, 1.0);
-          #ifdef USE_INSTANCING
-            vec2 _dbXZ = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
-            _dwp = instanceMatrix * _dwp;
-          #else
-            vec2 _dbXZ = (modelMatrix * _dwp).xz;
-          #endif
-          _dwp = modelMatrix * _dwp;
-          float _dbp = 1.0;
-          if (uRise.x < 1.0e8) {
-            _dbp = clamp((uRise.x - length(_dbXZ - uRise.yz)) / max(uRise.w, 1.0), 0.0, 1.0);
-          } else {
-            vec2 _dbUv = (_dbXZ - uMapXf.xy) / uMapXf.zw;
-            _dbp = (_dbUv.x >= 0.0 && _dbUv.x <= 1.0 && _dbUv.y >= 0.0 && _dbUv.y <= 1.0)
-              ? textureLod(uTileBuildTex, _dbUv, 0.0).r : 1.0;
-          }
-          if (_dbp < 0.996 && _dwp.y > 0.0) {
-            float _dWave = 0.055 * sin(_dbXZ.x * 0.014 + _dbXZ.y * 0.011);
-            float _dt = clamp((_dbp - 0.04 + _dWave) / 0.72, 0.0, 1.0);
-            float _di = 1.0 - _dt;
-            float _drk = 1.0 - _di * _di * _di;
-            _dwp.y = _dwp.y * _drk - (1.0 - _drk) * 3.5;
-            mvPosition = viewMatrix * _dwp;
-            gl_Position = projectionMatrix * mvPosition;
-          }
-        }`);
     installCraterShader(ctx, sh);
     installDamageShader(ctx, sh);
   };

@@ -1008,7 +1008,7 @@ export function initScbdOuterDistrict(ctx) {
         LMK.put(matSlate, ext([safeInset(ring, 0.45) || scaleR(ring, 0.93)], H - 0.65, H - 0.35), fid);
         LMK.put(wallMat,  hollowParapet(ring, H - 0.60, H + 0.55, 0, 0.44), fid);
       }
-      if (id==='w124080236') buildBendCourt(id, fid, ring);
+      if (id==='w124080236') emitBendCourt(id, fid, ring);
       else putFrontCafePatio(ring, {
         awningMat: trimMat, umbrellaMat: matTanCanopy, planterCurb: trimMat,
         signLabel, signMat: wallMat === matCream ? matCharcoal : matCream, signY: 4.05, signSize: 0.56, fid,

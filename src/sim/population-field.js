@@ -19,7 +19,7 @@
 
 import {
   AFF_HOME, AFF_APARTMENT, AFF_RUKO, AFF_OFFICE, AFF_MALL, AFF_MARKET, AFF_CAFE,
-  AFF_MINIMARKET, AFF_SCHOOL, AFF_HOSPITAL, AFF_MOSQUE, AFF_CIVIC, AFF_PARK,
+  AFF_MINIMARKET, AFF_SCHOOL, AFF_UNIVERSITY, AFF_HOTEL, AFF_HOSPITAL, AFF_MOSQUE, AFF_CIVIC, AFF_PARK,
   AFF_HALTE, AFF_STATION, AFF_PKL, AFF_SPBU,
 } from './citywide-world-intelligence.js';
 
@@ -103,6 +103,8 @@ export function censusOf(it, out = { res: 0, jobs: 0, stu: 0, vis: 0 }) {
     case AFF_MINIMARKET: jobs = 6; vis = 28; break;
     case AFF_PKL: jobs = 2; vis = 14; break;
     case AFF_SCHOOL: stu = gfa / 6.5; jobs = stu / 16; break;
+    case AFF_UNIVERSITY: stu = gfa / 5.2; jobs = stu / 14; vis = stu * 0.28; break;
+    case AFF_HOTEL: res = gfa / 38; jobs = gfa / 34; vis = gfa / 16; break;
     case AFF_HOSPITAL: jobs = gfa / 28; vis = gfa / 45; break;
     case AFF_CIVIC: jobs = gfa / 22; vis = gfa / 120; break;
     case AFF_MOSQUE: jobs = 2; vis = area / 1.3; break;
@@ -122,8 +124,8 @@ function purposeAttraction(kind, c, p) {
     case P_WORK: return c.jobs;
     case P_SCHOOL: return c.stu;
     case P_SHOP: return kind === AFF_MALL || kind === AFF_MARKET || kind === AFF_MINIMARKET || kind === AFF_RUKO ? c.vis : 0;
-    case P_EAT: return kind === AFF_CAFE || kind === AFF_PKL ? c.vis : kind === AFF_MALL ? c.vis * 0.35 : kind === AFF_RUKO ? c.vis * 0.3 : 0;
-    case P_LEISURE: return kind === AFF_PARK ? c.vis : kind === AFF_MALL ? c.vis * 0.5 : kind === AFF_CAFE ? c.vis * 0.4 : 0;
+    case P_EAT: return kind === AFF_CAFE || kind === AFF_PKL ? c.vis : kind === AFF_MALL ? c.vis * 0.35 : kind === AFF_HOTEL ? c.vis * 0.55 : kind === AFF_UNIVERSITY ? c.vis * 0.30 : kind === AFF_RUKO ? c.vis * 0.3 : 0;
+    case P_LEISURE: return kind === AFF_PARK ? c.vis : kind === AFF_MALL ? c.vis * 0.5 : kind === AFF_HOTEL ? c.vis * 0.50 : kind === AFF_UNIVERSITY ? c.vis * 0.35 : kind === AFF_CAFE ? c.vis * 0.4 : 0;
     case P_WORSHIP: return kind === AFF_MOSQUE ? c.vis : 0;
     case P_HEALTH: return kind === AFF_HOSPITAL ? c.vis : 0;
   }

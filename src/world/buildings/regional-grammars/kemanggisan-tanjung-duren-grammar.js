@@ -95,13 +95,13 @@ export const KM_TD_VERIFIED_BUILDINGS = {
   w120910940:  { n: 'Masjid Al Muhajirin Slipi', t: 'mosque', rf: 1, h: 9.5, st: 1, c: '#eae5da', dome: 1, forceH: true },
   w494561829:  { n: 'Gereja Bethel Indonesia (GBI) Kemanggisan', t: 'church', rf: 1, h: 8.2, st: 1, c: '#e8e4dc', kmRoofStyle: 6.26, forceH: true },
   w494099668:  { n: 'SD Muhammadiyah 48 Pagi Kemanggisan', t: 'school', rf: 1, h: 8.0, st: 1, c: '#e6dfd0', kmRoofStyle: 6.00, forceH: true },
-  w494561851:  { n: 'Polsek Palmerah · Polsektor Kemanggisan', t: 'police', rf: 1, h: 6.8, st: 1, c: '#e4dfd2', kmRoofStyle: 6.26, forceH: true },
+  // w494561851 (Polsektor Kemanggisan) promoted to bespoke own:true in osm-buildings.js + arjuna-corridor-details.js
 
   // Zone A — Tanjung Duren Selatan verified civic, mosques & education landmarks (VERIFIED z20 satellite!)
   w514712503:  { n: 'Kantor Lurah Tanjung Duren Selatan', t: 'government_office', rf: 1, h: 9.8, st: 3, c: '#e6dfd0', kmRoofStyle: 6.26, forceH: true },
   w514712490:  { n: 'Masjid Al Munawaroh Tanjung Duren', t: 'mosque', rf: 1, h: 8.5, st: 1, c: '#eae6dc', dome: 1, forceH: true },
   w499848397:  { n: 'Masjid Baiturrahmah Tanjung Duren', t: 'mosque', rf: 1, h: 8.0, st: 1, c: '#ebe6da', kmRoofStyle: 6.26, forceH: true },
-  w514054341:  { n: 'EF Tanjung Duren', t: 'commercial', rf: 0, h: 11.5, st: 3, c: '#e8e6e0', forceH: true },
+  // w514054341 (EF Tanjung Duren) promoted to bespoke own:true in osm-buildings.js + arjuna-corridor-details.js
   w521136887:  { n: 'Kos Ibu Titin · Tanjung Duren Selatan', t: 'residential', rf: 1, h: 7.6, st: 1, c: '#e2d8c8', kmRoofStyle: 6.00, forceH: true },
   w514712501:  { n: 'Sekretariat RW 01 Tanjung Duren Selatan', t: 'community_group_office', rf: 1, h: 5.2, st: 1, c: '#e4ddd0', kmRoofStyle: 6.00, forceH: true },
 };

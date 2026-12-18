@@ -5968,6 +5968,7 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
       for (let i = 0; i < VMESH_KEYS.length; i++) {
         const t = VMESH_KEYS[i], im = VMESH[t], c = counts[t] || 0;
         im.count = c;
+        im.visible = c > 0;
         if (c > 0) {
           _uploadRange(im.instanceMatrix, c);
           if (im.instanceColor) _uploadRange(im.instanceColor, c);

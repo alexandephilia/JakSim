@@ -23,6 +23,8 @@ export const TX_MODE_NONE = 0;
 export const TX_MODE_RIDE_HAIL = 1;
 export const TX_MODE_TJ = 2;
 export const TX_MODE_RAIL = 3;
+export const TX_MODE_PRIVATE_VEH = 4;
+export const TX_MODE_MIKRO = 5;
 
 /**
  * Build a non-levitating multi-segment vertical polyline from ground (gx, gy, gz)

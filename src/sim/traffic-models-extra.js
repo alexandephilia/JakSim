@@ -23,7 +23,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export function buildExtraVehicleGeometries(H) {
   const {
     TJW, TJB, TJS, DK, CHRM, TRIM, BUMP, HEAD, TAIL, AMB,
-    prep, taperZ, sculptBody, addWheelFlares, box, ext, cyl, cap, ball, wheelSet, vehGeo, boxWheels
+    prep, stampWheelPivot, taperZ, sculptBody, addWheelFlares, box, ext, cyl, cap, ball, wheelSet, vehGeo, boxWheels
   } = H;
 
   const SKIN = [0.64, 0.45, 0.32];
@@ -101,10 +101,11 @@ export function buildExtraVehicleGeometries(H) {
   /* Shared helper: build clean scooter base frame (for matic, ojol, pillion, cargo) */
   const addScooterBase = (P, bikePt = 2, bikeCol = [1, 1, 1], longRear = false) => {
     const rLen = longRear ? -0.96 : -0.82;
-    /* Rear & front 14-inch scooter tires + alloy hubs */
+    /* Rear & front 14-inch scooter tires + alloy hubs with Ackermann front-wheel steer */
     for (const x of [0.64, -0.60]) {
-      P.push(cyl(0.28, 0.28, 0.125, 10, x, 0.28, 0, [0.05, 0.052, 0.056], 0, 0, 'x', Math.PI * 0.5, 2));
-      P.push(cyl(0.16, 0.16, 0.135, 8, x, 0.28, 0, CHRM, 0, 0, 'x', Math.PI * 0.5, 3));
+      const stag = x > 0 ? 2 : 1;
+      P.push(stampWheelPivot(cyl(0.28, 0.28, 0.125, 10, x, 0.28, 0, [0.05, 0.052, 0.056], 0, 0, 'x', Math.PI * 0.5, 2), x, 0.28, 0, stag));
+      P.push(stampWheelPivot(cyl(0.16, 0.16, 0.135, 8, x, 0.28, 0, CHRM, 0, 0, 'x', Math.PI * 0.5, 3), x, 0.28, 0, stag));
     }
     /* Front telescopic fork & front mudguard */
     for (const sd of [-1, 1]) {
@@ -679,10 +680,11 @@ export function buildExtraVehicleGeometries(H) {
   /* 3. MAXI SCOOTER (motoMaxi: Yamaha NMAX / Honda PCX / ADV) */
   const buildMotoMaxi = () => {
     const P = [];
-    /* Fat maxi-scooter wheels */
+    /* Fat maxi-scooter wheels with Ackermann front-wheel steer */
     for (const x of [0.72, -0.66]) {
-      P.push(cyl(0.30, 0.30, 0.16, 10, x, 0.30, 0, [0.05, 0.052, 0.056], 0, 0, 'x', Math.PI * 0.5, 2));
-      P.push(cyl(0.17, 0.17, 0.17, 8, x, 0.30, 0, CHRM, 0, 0, 'x', Math.PI * 0.5, 3));
+      const stag = x > 0 ? 2 : 1;
+      P.push(stampWheelPivot(cyl(0.30, 0.30, 0.16, 10, x, 0.30, 0, [0.05, 0.052, 0.056], 0, 0, 'x', Math.PI * 0.5, 2), x, 0.30, 0, stag));
+      P.push(stampWheelPivot(cyl(0.17, 0.17, 0.17, 8, x, 0.30, 0, CHRM, 0, 0, 'x', Math.PI * 0.5, 3), x, 0.30, 0, stag));
     }
     /* Wide bulbous touring front cowl + center tunnel + sculpted maxi side panels (aPaint = 2) */
     P.push(ext([
@@ -707,11 +709,11 @@ export function buildExtraVehicleGeometries(H) {
   /* 4. MOTOR SPORT / NAKED / MOGE (motoSport: CBR / Ninja / R15 + Tucked Sport Rider!) */
   const buildMotoSport = () => {
     const P = [];
-    /* Larger 17-inch sport wheels + fat rear tire */
-    P.push(cyl(0.32, 0.32, 0.14, 10, 0.72, 0.32, 0, [0.05, 0.052, 0.056], 0, 0, 'x', Math.PI * 0.5, 2));
-    P.push(cyl(0.20, 0.20, 0.15, 8, 0.72, 0.32, 0, [0.76, 0.78, 0.82], 0, 0, 'x', Math.PI * 0.5, 3));
-    P.push(cyl(0.32, 0.32, 0.18, 10, -0.68, 0.32, 0, [0.05, 0.052, 0.056], 0, 0, 'x', Math.PI * 0.5, 2));
-    P.push(cyl(0.20, 0.20, 0.19, 8, -0.68, 0.32, 0, [0.76, 0.78, 0.82], 0, 0, 'x', Math.PI * 0.5, 3));
+    /* Larger 17-inch sport wheels + fat rear tire with Ackermann front-wheel steer */
+    P.push(stampWheelPivot(cyl(0.32, 0.32, 0.14, 10, 0.72, 0.32, 0, [0.05, 0.052, 0.056], 0, 0, 'x', Math.PI * 0.5, 2), 0.72, 0.32, 0, 2));
+    P.push(stampWheelPivot(cyl(0.20, 0.20, 0.15, 8, 0.72, 0.32, 0, [0.76, 0.78, 0.82], 0, 0, 'x', Math.PI * 0.5, 3), 0.72, 0.32, 0, 2));
+    P.push(stampWheelPivot(cyl(0.32, 0.32, 0.18, 10, -0.68, 0.32, 0, [0.05, 0.052, 0.056], 0, 0, 'x', Math.PI * 0.5, 2), -0.68, 0.32, 0, 1));
+    P.push(stampWheelPivot(cyl(0.20, 0.20, 0.19, 8, -0.68, 0.32, 0, [0.76, 0.78, 0.82], 0, 0, 'x', Math.PI * 0.5, 3), -0.68, 0.32, 0, 1));
     /* Inverted gold forks + exposed engine block + trellis frame */
     for (const sd of [-1, 1]) {
       P.push(cyl(0.028, 0.024, 0.64, 6, 0.60, 0.60, sd * 0.10, [0.82, 0.68, 0.22], 0, 0, 'z', 0.36, 3));
@@ -795,8 +797,8 @@ export function buildExtraVehicleGeometries(H) {
     P.push(cap(0.13, 0.28, 0.24, 1.12, 0, [0.22, 0.34, 0.52], 0, 0, 0, 0, 4));
     P.push(ball(0.11, 0.26, 1.44, 0, SKIN, 0, 0, 1, 1.08, 0.96, 4));
     P.push(box(0.08, 0.16, 0.20, 1.20, 0.86, 0, HEAD, 1)); // iconic round single center headlamp!
-    /* 1 front wheel + 2 rear wheels */
-    P.push(cyl(0.22, 0.22, 0.13, 8, 0.94, 0.22, 0, [0.05, 0.05, 0.06], 0, 0, 'x', Math.PI * 0.5, 2));
+    /* 1 front wheel (steered) + 2 rear wheels */
+    P.push(stampWheelPivot(cyl(0.22, 0.22, 0.13, 8, 0.94, 0.22, 0, [0.05, 0.05, 0.06], 0, 0, 'x', Math.PI * 0.5, 2), 0.94, 0.22, 0, 2));
     wheelSet(P, [-0.74], 0.58, 0.22, 0.13, null, CHRM);
     return mergeGeometries(P);
   };

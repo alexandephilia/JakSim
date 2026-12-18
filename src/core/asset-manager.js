@@ -13,6 +13,7 @@
 
 import { clearAssetCache, getAssetCacheStats } from './asset-cache.js';
 import { clearDerivedCache, getDerivedCacheStats } from './cache.js';
+import { clearPlaceCellCache } from './place-cell-cache.js';
 
 const MANIFEST_IDB_DB = 'jaksim-manifest-v1';
 const MANIFEST_IDB_STORE = 'manifests';
@@ -414,6 +415,7 @@ class AssetManager {
     await Promise.all([
       clearAssetCache().catch(() => {}),
       clearDerivedCache().catch(() => {}),
+      clearPlaceCellCache().catch(() => {}),
       this._querySw({ type: 'CLEAR_CACHE' }).catch(() => {}),
       (async () => {
         if (typeof indexedDB !== 'undefined') {

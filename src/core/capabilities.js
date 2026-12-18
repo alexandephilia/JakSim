@@ -283,19 +283,20 @@ export function createConfig(gpu) {
      keeps 1.0 with 2x MSAA. pxBudget caps total device pixels so tablets, 5K/4K monitors and zoomed-out pages
      cannot multiply fill-rate past what the tier sustains. */
   /* Source-Level AA + Selective Spatial AA (Default across Desktop & Mobile):
-     - Primary geometric AA: Hardware 2x MSAA directly on sceneRT (when supported by WebGL2 format).
-     - Secondary selective spatial AA: Restrained fused FXAA-lite in GRADE (zero extra FBO/pass).
+     - Primary geometric AA: Hardware 4x MSAA on desktop tier >= 1 (2x mobile / tier 0, clamped to WebGL2 msaaMax) directly on sceneRT.
+     - Secondary selective spatial AA: Restrained organic fused FXAA-lite in GRADE (zero extra FBO/pass) for shader/specular/alpha edges.
      - TAA, SMAA, projection jitter, and CAS sharpening: OFF by default (TAA strictly opt-in via ?taa).
-     - Internal DPR: Desktop baseline 1.05 (benchmark 1.25 via ?dpr=1.25), Mobile 1.00 (mobileUltra 0.85).
-     - Anisotropic filtering: 8x Desktop, 4x Mobile. */
-  const deskDprCap = T4(1.00, 1.00, 1.05, 1.05);
+     - Internal DPR: Desktop filmic sweet spot 0.90 (0.85/0.88 low tiers; override via ?dpr=1.25), Mobile 1.00 (mobileUltra 0.85).
+     - Desktop pxBudget capped at 1.65M so large/ultrawide windows keep consistent soft miniature density and fill-rate.
+     - Anisotropic filtering: 4x across desktop & mobile (clean oblique markings without harsh distant micro-shimmer). */
+  const deskDprCap = T4(0.85, 0.88, 0.90, 0.90);
   const dprCap = mobileUltra ? 0.85 : (mobileLite || MOBILE) ? 1.00 : deskDprCap;
-  const pxBudgetTier = mobileUltra ? 0.38e6 : (mobileLite || MOBILE) ? 0.46e6 : IS_TABLET ? 1.4e6 : T4(1.5e6, 2.0e6, 2.4e6, 2.8e6);
+  const pxBudgetTier = mobileUltra ? 0.38e6 : (mobileLite || MOBILE) ? 0.46e6 : IS_TABLET ? 1.15e6 : T4(1.25e6, 1.45e6, 1.55e6, 1.65e6);
   const rtHalfFloat = !mobileUltra && gpu.colorBufferHalfFloat;
   const msaaMax = Math.max(0, Math.min(rtHalfFloat ? gpu.msaaHalfFloat : gpu.msaaRgba8, gpu.msaaDepth));
   const useTaa = !fastMobile && _qs.has('taa');
-  const msaaWant = mobileUltra ? 0 : 2;
-  const anisotropy = (mobileLite || MOBILE) ? 4 : 8;
+  const msaaWant = mobileUltra ? 0 : (mobileLite || MOBILE || gpu.tier <= 0) ? 2 : 4;
+  const anisotropy = 4;
 
   const qDpr = parseFloat(_qs.get('dpr') || '0');
   const dprMax = qDpr > 0 ? Math.min(4, qDpr) : dprCap; // up to 4 so tests can render a supersampled reference

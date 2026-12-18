@@ -611,7 +611,15 @@ function fitShadow(L) {
       || (S >= F0.S * 0.48 && (nowMs - (SH._lastPanBakeMs || 0)) < 95)
     )
   );
-  const deferPanShadow = Boolean(
+  const activeZoom = Math.abs(CAM.vel.lz) > 0.08 || Math.abs(Math.log(Math.max(0.01, CAM.goal.zoom)) - Math.log(Math.max(0.01, CAM.cur.zoom))) > 0.08;
+  // During continuous wheel/pinch zoom, CITYSH (whole-city 2048^2 shadow map) covers outer areas seamlessly;
+  // throttle 3072^2 sun.shadow octave rebakes to ~5 Hz while actively zooming, then bake crisply on settle!
+  const deferZoomShadow = Boolean(
+    shChanged && SH.sig && !ctx.state.__warming && activeZoom && F0 && F0.lk === lk
+    && (nowMs - (SH._lastPanBakeMs || 0)) < 200
+    && (U.uCityOn.value > 0.5 || insideBaked)
+  );
+  const deferPanShadow = deferZoomShadow || Boolean(
     shChanged && SH.sig && !ctx.state.__warming && panFast
     && insideBaked && S <= (F0 ? F0.S * 1.01 : 0) && scaleCloseEnough
   );
@@ -1150,11 +1158,22 @@ function applyQ(l) {
   );
   CFG.cloudMaxPerPx = l >= 3 ? 2 : AQ.base.cloudMaxPerPx;
   CFG.cirrusLayers = l >= 2 ? 1 : AQ.base.cirrusLayers;
-  const targetCloudSc = l >= 3 ? 0.90 : l >= 2 ? 0.94 : l >= 1 ? 0.98 : 1.0;
-  /* Defer cloud RT resize until camera settles so AQ transitions NEVER cause mid-pan GPU FBO stalls! */
-  if (cloudOvlPass?.setScale) {
-    if (isCamMovingForShadow()) AQ.pendCloudSc = targetCloudSc;
-    else { AQ.pendCloudSc = 0; cloudOvlPass.setScale(targetCloudSc); _dprChgAt = performance.now(); }
+  const targetCloudSc = l >= 3 ? 0.68 : l >= 2 ? 0.78 : l >= 1 ? 0.88 : 1.0;
+  const targetVolSc = l >= 3 ? 0.70 : l >= 2 ? 0.82 : 1.0;
+  const targetBokehSc = l >= 3 ? 0.72 : l >= 2 ? 0.85 : 1.0;
+  /* Defer post-pass RT resizes until camera settles so AQ transitions NEVER cause mid-pan GPU FBO stalls! */
+  if (cloudOvlPass?.setScale || volPass?.setScale || ctx.BOKEH_PASS?.setQualityScale) {
+    if (isCamMovingForShadow()) {
+      AQ.pendCloudSc = targetCloudSc;
+      AQ.pendVolSc = targetVolSc;
+      AQ.pendBokehSc = targetBokehSc;
+    } else {
+      AQ.pendCloudSc = 0; AQ.pendVolSc = 0; AQ.pendBokehSc = 0;
+      cloudOvlPass?.setScale?.(targetCloudSc);
+      volPass?.setScale?.(targetVolSc);
+      ctx.BOKEH_PASS?.setQualityScale?.(targetBokehSc);
+      _dprChgAt = performance.now();
+    }
   }
   /* Consistent locked DPR: AQ sheds GPU cost via cloud/vol/GTAO/cadence ONLY, NEVER mutating render DPR mid-session! */
   _dScale = 1.0;
@@ -1174,9 +1193,13 @@ function stepAQ(workMs = 0) {
   const c = CAM.cur, g = CAM.goal, mv = Math.hypot(g.x - c.x, g.z - c.z) > viewH(c.zoom) * 0.015 || Math.abs(g.zoom - c.zoom) > c.zoom * 0.01 || Math.abs(g.yaw - c.yaw) > 0.01;
   if (mv) AQ.stillAt = now;
   if (AQ.pendD && !mv && (now - (AQ.stillAt || now)) >= 1200) applyPendD();
-  if (AQ.pendCloudSc && !mv && (now - (AQ.stillAt || now)) >= 450) {
+  if ((AQ.pendCloudSc || AQ.pendVolSc || AQ.pendBokehSc) && !mv && (now - (AQ.stillAt || now)) >= 450) {
     const sc = AQ.pendCloudSc; AQ.pendCloudSc = 0;
-    cloudOvlPass?.setScale?.(sc);
+    const vSc = AQ.pendVolSc; AQ.pendVolSc = 0;
+    const bSc = AQ.pendBokehSc; AQ.pendBokehSc = 0;
+    if (sc) cloudOvlPass?.setScale?.(sc);
+    if (vSc) volPass?.setScale?.(vSc);
+    if (bSc) ctx.BOKEH_PASS?.setQualityScale?.(bSc);
     _dprChgAt = now;
   }
   const rdt = now - AQ.last; AQ.last = now;
@@ -1263,6 +1286,7 @@ if (PROF && composer?.passes) {
     if (!sscsPass?.enabled) AQ.passGpuMs.sscs = 0;
     if (U.uVolOn.value < 0.5) AQ.passGpuMs.vol = 0;
     if (!cloudOvlPass?.enabled) AQ.passGpuMs.cloud = 0;
+    if (!ctx.BOKEH_PASS?.enabled) AQ.passGpuMs.bokeh = 0;
     if (!ctx.CEL_PASS?.enabled) AQ.passGpuMs.cel = 0;
     return origCompose(dt);
   };

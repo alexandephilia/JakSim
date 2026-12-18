@@ -38,14 +38,15 @@ const _sim = {
 };
 const _focusHitV = new THREE.Vector3(), _focusCamC = new THREE.Vector3(), _focusRelGoal = new THREE.Vector3(), _focusRelCur = new THREE.Vector3();
 let _focusRelReady = false, _focusBandCur = NaN, _sscsSmooth = 0;
-let _skyPreupIdx = 0, _skyPreupRT = null, _skyPreupScene = null, _skyPreupMesh = null;
-function _pumpOverviewPreupload() {
-  if (CFG.mobileLite || !OVERVIEW_SKYLINE || _skyPreupIdx >= OVERVIEW_SKYLINE.length) {
-    if (_skyPreupRT) { _skyPreupRT.dispose(); _skyPreupRT = null; _skyPreupScene = null; _skyPreupMesh = null; }
-    return;
-  }
-  const sm = OVERVIEW_SKYLINE[_skyPreupIdx++];
-  if (!sm || !sm.geometry || !sm.material || sm.visible) return;
+let _skyPreupRT = null, _skyPreupScene = null, _skyPreupMesh = null;
+ctx.resources.createScope('architecture-upload').trackCleanup(() => _skyPreupRT?.dispose());
+function uploadArchitecture(sm) {
+  if (ctx.state.contextLost || sm.material.visible === false) return false;
+  // Use the real instanced mesh for signs: its instanceMatrix and shader
+  // variant cannot be warmed by a plain Mesh.
+  const priorMask = sm.layers.mask;
+  const visible = sm.visible;
+  const cull = sm.frustumCulled;
   if (!_skyPreupRT) {
     _skyPreupRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, stencilBuffer: false });
     _skyPreupScene = new THREE.Scene();
@@ -63,14 +64,24 @@ function _pumpOverviewPreupload() {
   renderer.shadowMap.needsUpdate = false;
   try {
     renderer.setRenderTarget(_skyPreupRT);
-    renderer.render(_skyPreupScene, ortho);
+    if (sm.isInstancedMesh) {
+      sm.visible = true;
+      sm.frustumCulled = false;
+      sm.layers.mask = ortho.layers.mask;
+      renderer.render(sm,ortho);
+    } else renderer.render(_skyPreupScene, ortho);
+    return !renderer.getContext().isContextLost();
   } finally {
+    sm.layers.mask = priorMask;
+    sm.visible = visible;
+    sm.frustumCulled = cull;
     sm.geometry.setDrawRange(drStart, drCount);
     renderer.setRenderTarget(prevRT);
     renderer.shadowMap.autoUpdate = prevAU;
     renderer.shadowMap.needsUpdate = prevNU;
   }
 }
+ctx.uploadArchitecture = uploadArchitecture;
 const _workSamples = [];
 const lodCache = { x: NaN, z: NaN, ppm: 0, cel: false, proj: 0, w: 0, h: 0, mods: 0, details: 0 };
 const _drawBufSz = new THREE.Vector2();
@@ -220,7 +231,7 @@ function freezeStaticMatrices() {
   const walk = (o, parentDyn) => {
     if (!o) return false;
     const ownDyn = parentDyn || !!(
-      o.userData?.dyn || o.userData?._risingMount || o.isLight || o.isCamera
+      o.userData?.dyn || o.isLight || o.isCamera
       || o === sun || o === sun?.target
       || o === fillL || o === fillL?.target
       || o === rimL || o === rimL?.target
@@ -258,96 +269,6 @@ function freezeStaticMatrices() {
 }
 ctx.freezeStaticMatrices = freezeStaticMatrices;
 
-/* Unified Smooth Tectonic Mount Queue for Stage-1 live-mounted objects (Medan Merdeka ring landmarks,
-   Plaza Monas, Halte TransJakarta, Stasiun Gambir, JPO, Stage-1 trees) landing inside already-revealed
-   cells after the initial Monas uRise wave finishes — eliminates 1-frame pop-in completely with zero GC! */
-const _smoothMounts = []; // { obj, t, dur, origSY, origPY }
-const _smCenter = new THREE.Vector3();
-function registerSmoothMount(objs, dur = 0.56) {
-  if (REDUCED || document.hidden || !objs || !objs.length) return 0;
-  const bf = ctx.buildField;
-  let added = 0;
-  for (let i = 0; i < objs.length; i++) {
-    const o = objs[i];
-    if (!o || o.userData?.dyn || o.userData?._risingMount || o.isLight || o.isCamera) continue;
-    if (!o.isMesh && !o.isInstancedMesh && !o.isLine && !o.isPoints && !(o.children && o.children.length)) continue;
-    if (o.name === 'ArchGeoAuditOverlay' || o.name === 'celWorldRoot' || o.name === 'worldBRoot') continue;
-    // Only animate objects mounted into already-revealed cells (e.g. Monas/Central live viewport);
-    // objects in unrevealed outer cells stay at scale=1 so buildField's atomic district wave rises them cleanly!
-    if (bf && o.isMesh && o.geometry) {
-      if (!o.geometry.boundingSphere && o.geometry.attributes?.position?.array) {
-        o.geometry.computeBoundingSphere();
-      }
-      const bs = o.geometry.boundingSphere;
-      if (bs) {
-        _smCenter.copy(bs.center).applyMatrix4(o.matrixWorld);
-        const cellIdx = bf.centerCell(_smCenter.x, _smCenter.z);
-        if (bf.val[cellIdx] < 0.99) continue;
-      }
-    }
-    const origSY = o.scale.y;
-    const origPY = o.position.y;
-    o.userData._risingMount = true;
-    o.scale.y = Math.max(0.001, origSY * 0.001);
-    o.position.y = origPY * 0.001 - 0.55;
-    o.matrixAutoUpdate = true;
-    o.matrixWorldAutoUpdate = true;
-    if (o.updateMatrixWorld === _frozenUpdateMatrixWorld) delete o.updateMatrixWorld;
-    o.updateMatrixWorld(true);
-    _smoothMounts.push({ obj: o, t: 0, dur, origSY, origPY });
-    added++;
-  }
-  return added;
-}
-function stepSmoothMounts(dt) {
-  if (!_smoothMounts.length) return;
-  let finishedAny = false;
-  for (let i = _smoothMounts.length - 1; i >= 0; i--) {
-    const it = _smoothMounts[i];
-    const o = it.obj;
-    if (!o || !o.parent) {
-      _smoothMounts[i] = _smoothMounts[_smoothMounts.length - 1];
-      _smoothMounts.pop();
-      continue;
-    }
-    it.t += dt;
-    const u = it.t >= it.dur ? 1 : (it.t / it.dur);
-    const inv = 1 - u;
-    const k = 1 - inv * inv * inv; // Exact easeOutCubic matching RISE_V!
-    o.scale.y = Math.max(0.001, it.origSY * k);
-    o.position.y = it.origPY * k - (1 - k) * 0.55;
-    if (u >= 1) {
-      o.scale.y = it.origSY;
-      o.position.y = it.origPY;
-      o.userData._risingMount = false;
-      for (let ci = 0; ci < o.children.length; ci++) {
-        if (o.children[ci]?.userData?._risingMount) o.children[ci].userData._risingMount = false;
-      }
-      o.updateMatrixWorld(true);
-      _smoothMounts[i] = _smoothMounts[_smoothMounts.length - 1];
-      _smoothMounts.pop();
-      finishedAny = true;
-    }
-  }
-  if (finishedAny && !_smoothMounts.length) {
-    freezeStaticMatrices();
-    if (ctx.SH) ctx.SH.needStatic = true;
-  }
-}
-ctx.registerSmoothMount = registerSmoothMount;
-
-/* Intercept scene.add strictly while ctx.state._autoSmoothMount is true (Stage-1 live builds like
-   Stasiun Gambir, Halte TransJakarta, Medan Merdeka ring landmarks, Plaza Monas) so NO mesh EVER
-   flashes 1 full-height frame across an async yieldSlice/tick0 boundary before rising smoothly! */
-const _origSceneAdd = scene.add.bind(scene);
-scene.add = function (...args) {
-  const res = _origSceneAdd(...args);
-  if (ctx.state._autoSmoothMount && args.length) {
-    registerSmoothMount(args, 0.56);
-  }
-  return res;
-};
-ctx.restoreSceneAdd = () => { scene.add = _origSceneAdd; };
 let _gpuActivated = false;
 function scheduleNext() {
   if (_rafId || !_gpuActivated || ctx.state.__warming || ctx.state.contextLost || ctx.loaderPipeline?.frozen || window.__pause || document.hidden) return;
@@ -374,12 +295,7 @@ let _lastInCelVis = null, _inLod2Overview = false, _lastSchedH = -999, _lastSche
 function applyOverviewSkylineVisibility(inCel, useLod2) {
   _inLod2Overview = useLod2;
   ctx.state._inLod2Overview = useLod2;
-  const showDetail = !inCel && !useLod2;
-  const showSky = !inCel && useLod2;
-  for (let i = 0; i < REAL_BLDG.length; i++) REAL_BLDG[i].visible = showDetail;
-  if (OVERVIEW_SKYLINE) {
-    for (let i = 0; i < OVERVIEW_SKYLINE.length; i++) OVERVIEW_SKYLINE[i].visible = showSky;
-  }
+  ctx.architectureLOD?.commit(inCel,useLod2,CAM.cur.x,CAM.cur.z,0,uploadArchitecture,0);
   ctx.state._staticVisDirty = true;
 }
 function applyWorldModeVisibility(inCel, force = false) {
@@ -389,10 +305,14 @@ function applyWorldModeVisibility(inCel, force = false) {
   if (inCel) ctx.placeStreamer?.setVisible(false);
   ctx.streetStreamer?.setVisible(!inCel);
   const vm = ctx.VMESH || {};
-  for (const k in vm) vm[k].visible = !inCel;
+  for (const k in vm) vm[k].visible = !inCel && (vm[k].count > 0);
   const pkm = ctx.PARK_MESH || {};
-  for (const k in pkm) pkm[k].visible = !inCel;
-  for (let i = 0; i < REAL_JETS.length; i++) REAL_JETS[i].visible = !inCel;
+  for (const k in pkm) pkm[k].visible = !inCel && (pkm[k].count > 0);
+  if (inCel) {
+    for (let i = 0; i < REAL_JETS.length; i++) REAL_JETS[i].visible = false;
+  } else {
+    window.__modKey = '';
+  }
   if (inCel) {
     if (ctx.umbMesh) ctx.umbMesh.visible = false;
     if (ctx.cfdBikeMesh) ctx.cfdBikeMesh.visible = false;
@@ -412,6 +332,7 @@ function tick(rafNow) {
   let _shouldReschedule = true;
   try {
     tickBody(rafNow);
+
     _faultBurst = 0;
   } catch (err) {
     ctx.state._loopFaultCount = (ctx.state._loopFaultCount || 0) + 1;
@@ -467,7 +388,7 @@ function tickBody(rafNow) {
   else if (!_lastVpW) { _lastVpW = vpW; _lastVpH = vpH; }
   const fullCel = CEL.cur > 0.99;
   U.uTime.value = t;
-  if (_smoothMounts.length) stepSmoothMounts(dt);
+
   if (ctx.state.PLAY) { ENV.hour = (ENV.hour + dt / 6) % 24; timeEl.value = ENV.hour; }
   if (Math.abs(ENV.hour - _lastSchedH) >= 0.015 || CITY_SCHED.dayMode !== _lastSchedDay) {
     _lastSchedH = ENV.hour; _lastSchedDay = CITY_SCHED.dayMode;
@@ -520,7 +441,10 @@ function tickBody(rafNow) {
     _wCtxUpdateParams.jamK = CITY_SCHED.jamK || 0.35;
     _wCtxUpdateParams.trafficEventStress = ctx.trafficEvents?.getWaveState?.().stress || 0;
     _wCtxUpdateParams.disasterSeverity = hf?.citySeverity ? hf.citySeverity() : 0;
-    _wCtxUpdateParams.activeDisasterCount = (led?.impacts?.length || 0) + (ctx.disaster?.quake?.active?.() ? 1 : 0);
+    _wCtxUpdateParams.activeDisasterCount = (led?.impacts?.length || 0)
+      + (ctx.disaster?.quake?.main?.shaking ? 1 : 0)
+      + (ctx.disaster?.alien?.hasActive?.() ? 1 : 0)
+      + (ctx.disaster?.projectiles?.length || 0);
     _wCtxUpdateParams.hazardField = hf;
     _wCtxUpdateParams.outageAt = ctx.disaster?.outageAt || null;
     worldContext.update(_wCtxUpdateParams);
@@ -658,7 +582,7 @@ function tickBody(rafNow) {
     const wantLod2 = overviewVisible(_inLod2Overview, z);
     if (wantLod2 !== _inLod2Overview) {
       applyOverviewSkylineVisibility(false, wantLod2);
-      SH.needStatic = true;
+      ctx.state._staticVisDirty = true;
       if (taa) taa._lodBoostFrames = 3;
     }
   }
@@ -675,9 +599,12 @@ function tickBody(rafNow) {
       else ctx.worldStreamer.updateKinematics(CAM.cur.x, CAM.cur.z, z);
     }
     // Single unified per-frame streaming budget shared across placeStreamer, mobileBldgStreamer, streetStreamer & tileStream!
-    const total = _camMovingNow
-      ? (AQ.cpuLvl >= 2 ? 1.0 : AQ.cpuLvl >= 1 ? 1.4 : 1.8)
-      : (AQ.cpuLvl >= 2 ? 1.5 : AQ.cpuLvl >= 1 ? 2.2 : 3.0);
+    const _loaderOccluded = ctx.state.presentationReady === false && !ctx.state.__warming;
+    const total = _loaderOccluded
+      ? 18.0
+      : (_camMovingNow
+          ? (AQ.cpuLvl >= 2 ? 1.2 : AQ.cpuLvl >= 1 ? 1.8 : 2.4)
+          : (AQ.cpuLvl >= 2 ? 2.6 : AQ.cpuLvl >= 1 ? 3.8 : 5.0));
     const reserve = ctx.streetStreamer && (ctx.state.frame & 1) ? total * 0.45 : 0;
     const start = performance.now();
     ctx.state._frameStreamBudgetMs = total - reserve;
@@ -769,17 +696,20 @@ function tickBody(rafNow) {
   pm('mods/lod');
   let nv = _sim.trLastN;
   let _heavySimRan = false;
+  const _loaderOccludedSim = ctx.state.presentationReady === false && !ctx.state.__warming && dt > 0;
+  const _fastZoom = Math.abs(CAM.vel.lz) > 0.14;
   /* Compute pedestrian urgency FIRST so <= 30 FPS frames strictly alternate stepTraffic / stepPeds instead of starving stepPeds! */
-  const pedStep = z <= 0.85 ? (1 / 5) : ((AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20));
-  if (ctx.stepPeds) _sim.pedAcc = Math.min(_sim.pedAcc + dt, pedStep * 2);
-  const _pedCamJump = ctx.stepPeds && Math.hypot((CAM.cur.x || 0) - (_sim.lastPedCamX ?? 1e9), (CAM.cur.z || 0) - (_sim.lastPedCamZ ?? 1e9)) > 65;
+  const pedStep = z < 0.58 ? (1 / 1.5) : z <= 0.85 ? (1 / 5) : (AQ.cpuLvl >= 2 ? (1 / 12) : (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20));
+  if (ctx.stepPeds && !_loaderOccludedSim) _sim.pedAcc = Math.min(_sim.pedAcc + dt, pedStep * 2);
+  const _pedCamJump = ctx.stepPeds && !_loaderOccludedSim && Math.hypot((CAM.cur.x || 0) - (_sim.lastPedCamX ?? 1e9), (CAM.cur.z || 0) - (_sim.lastPedCamZ ?? 1e9)) > 65;
   const _pedStarved = ctx.stepPeds && (_sim.pedAcc >= pedStep * 1.35 || _pedCamJump);
-  if (ctx.stepTraffic) {
+  if (ctx.stepTraffic && (!_loaderOccludedSim || !_sim.trInit)) {
     /* Hysteresis around overview 5 Hz boundary prevents cadence thrashing during continuous zoom across ppm=0.9! */
     _sim.trOverview = _sim.trOverview ? (ppmNow < 1.02) : (ppmNow < 0.85);
     const trStep = _sim.trOverview ? (1 / 5) : (AQ.cpuLvl >= 2 || MOBILE) ? (1 / 20) : (1 / 30);
     _sim.trAcc = Math.min(_sim.trAcc + dt, trStep * 2);
-    const trYieldToPed = _pedStarved && _sim.trInit && dt > 0 && _sim.trAcc < trStep * 1.85;
+    const trDeferZoom = _fastZoom && _sim.trInit && dt > 0 && _sim.trAcc < trStep * 1.65;
+    const trYieldToPed = (_pedStarved && _sim.trInit && dt > 0 && _sim.trAcc < trStep * 1.85) || trDeferZoom;
     if (!trYieldToPed && (!_sim.trInit || dt === 0 || _sim.trAcc >= trStep - 0.001)) {
       const stepDt = dt === 0 ? 0 : trStep;
       if (dt > 0) _sim.trAcc = Math.max(0, _sim.trAcc - trStep);
@@ -790,16 +720,20 @@ function tickBody(rafNow) {
     }
     if (ctx.interpolateTraffic) {
       const trAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.trAcc / trStep));
-      ctx.interpolateTraffic(trAlpha);
+      // At wide macro overview (zoom < 0.48, cars < 1.5 px), amortize 5,000+ vehicle matrix rebuilds to ~20 Hz (zero visible difference, huge CPU win!)
+      if (!_sim.trOverview || z >= 0.48 || _heavySimRan || (ctx.state.frame % 3 === 0)) {
+        ctx.interpolateTraffic(trAlpha);
+      }
     }
   }
   pm('traffic');
   /* Step station commuters + pedestrians BEFORE stepTrain so passengersCrossing door-interlock is authoritative before doors close! */
   updateDetailVisibility(detailVisibility, ctx.pedMesh, ctx.placeStreamer?.brandCfg?.mat, z, ppmNow, inCelPre);
-  if (ctx.stepPeds) {
+  if (ctx.stepPeds && (!_loaderOccludedSim || !_sim.pedInit)) {
     /* Mutual-exclusion sim arbiter with starvation guard + camera-jump wake: never stack full stepTraffic + full stepPeds at 60Hz, and never starve stepPeds at <=30Hz! */
     const pedDue = !_sim.pedInit || dt === 0 || _sim.pedAcc >= pedStep - 0.001;
-    const pedEligible = !_sim.pedInit || dt === 0 || _pedStarved || (!_heavySimRan && pedDue);
+    const pedDeferZoom = _fastZoom && _sim.pedInit && dt > 0 && !_pedStarved;
+    const pedEligible = !_sim.pedInit || dt === 0 || _pedStarved || (!_heavySimRan && !pedDeferZoom && pedDue);
     if (pedEligible) {
       const sDt = dt === 0 ? 0 : pedStep;
       if (dt > 0) _sim.pedAcc = Math.max(0, _sim.pedAcc - pedStep);
@@ -824,10 +758,10 @@ function tickBody(rafNow) {
     }
   }
   /* Run lightweight trains & aircraft/boats every rendered frame (dt) so movers stay buttery smooth at 60 Hz during pan/zoom! */
-  if (ctx.stepTrain) {
+  if (ctx.stepTrain && !_loaderOccludedSim) {
     ctx.stepTrain(dt);
   }
-  if (!fullCel) {
+  if (!fullCel && !_loaderOccludedSim) {
     _sim.livAcc = Math.min(_sim.livAcc + dt, 0.12);
     if (dt === 0 || _sim.livAcc >= 0.048) {
       const sDt = dt === 0 ? 0 : _sim.livAcc;
@@ -841,7 +775,7 @@ function tickBody(rafNow) {
       stepAirAndWater(dt, t);
     }
     _airHiddenInCel = false;
-  } else if (!_airHiddenInCel) { stepAirAndWater(0, t); _airHiddenInCel = true; }
+  } else if (fullCel && !_airHiddenInCel) { stepAirAndWater(0, t); _airHiddenInCel = true; }
   pm('train+peds');
   /* Round-robin staggered background tasks (1 lightweight slot per frame -> ZERO periodic spikes!) */
   for (let s = 0; s < 3; s++) _sim.bgDt[s] = Math.min(0.25, _sim.bgDt[s] + dt);
@@ -1263,6 +1197,9 @@ function tickBody(rafNow) {
     for (let i = 0; i < tMs.length; i++) tMs[i].visible = !inCel && tMs[i].count > 0;
     cloudMesh.visible = !inCel && cloudU.uOpacity.value > 0.004;
     cloudVeilMesh.visible = !inCel && cloudVeilU.uVeilK.value > 0.02;
+    // High-altitude (2500m) contrails are above the Ortho street-zoom view volume; disable when clouds & sky veil are gone
+    // so street zoom avoids running a full-screen cloudOvlPass + extra RGBA16F framebuffer copy!
+    if (contrailMesh) contrailMesh.visible = !inCel && contrailMesh.visible && (cloudMesh.visible || cloudVeilMesh.visible || pProj > 0.12);
     cloudOvlPass.enabled = cloudMesh.visible || cloudVeilMesh.visible || contrailMesh.visible || rain.visible || boltMesh.visible || flashBeam.visible;
     if (!cloudOvlPass.enabled && GRADE?.uniforms?.uFuseCloud) GRADE.uniforms.uFuseCloud.value = 0;
     if (ctx.steamMesh) ctx.steamMesh.visible = !inCel && U.uSteam.value > 0.015;
@@ -1313,11 +1250,21 @@ function tickBody(rafNow) {
   if (!ctx.state.hydrationDone) ctx.giantSplitter?.run(2.5);
   else if (ctx.giantSplitter?.pendingCount > 0 && !_camMovingNow && (performance.now() - _tWork0) < 7) ctx.giantSplitter.run(2.0);
   ctx.coldStore?.update(ctx.state.frame);
+  const _loaderOccluded = ctx.state.presentationReady === false && !ctx.state.__warming;
+  const _dragBusy = Boolean(ctx.ptrs && ctx.ptrs.size > 0);
+  ctx.pumpRegionActivation?.(_loaderOccluded ? 48 : _dragBusy ? 2 : _camMovingNow ? 6 : 12, _loaderOccluded ? 24.0 : _dragBusy ? 1.5 : _camMovingNow ? 3.8 : 6.0);
+  ctx.architectureLOD?.commit(inCelPre,_inLod2Overview,CAM.cur.x,CAM.cur.z,U.uCullR.value,uploadArchitecture);
+  // While fully occluded by the opaque loader, keep admission, streaming, decode,
+  // and shader warmup running at full speed without burning invisible 3D frames.
+  if (_loaderOccluded && (ctx.state.stage1Active || (ctx.state.hydrationDone && !ctx.openingArchitectureReady?.()))) {
+    ctx.pumpShaderWarmup?.(0);
+    return;
+  }
+  // Keep the last composited frame during a cold miss. The next tick
+  // still advances workers, camera requests and resource admission above.
+  if (!ctx.state.__warming && ctx.architectureLOD && !ctx.architectureLOD.canPresent()) return;
   const ghostSourcesChanged = ctx.syncDisasterGhostSources?.(ctx.state._staticVisDirty);
   if (!ctx.state.__warming && ctx.pumpShaderWarmup) ctx.pumpShaderWarmup(performance.now() - _tWork0);
-  if (!ctx.state.__warming && ctx.state.hydrationDone && !_camMovingNow && (performance.now() - _tWork0) < 7) {
-    _pumpOverviewPreupload();
-  }
   fitShadow(L);
   renderCityShadow(L, !!SH.needStatic);
   shadowFrame();
@@ -1602,6 +1549,8 @@ function tickBody(rafNow) {
   if (_archDbg) scene.overrideMaterial = _archDbg;
   try {
     composer.render();
+    if (!ctx.state.__warming) ctx.tryPresent?.();
+    if (ctx.state.presentationReady) ctx.state.presentedFrame = ctx.state.frame;
     if (!ctx.state.__warming) {
       ctx.renderHudLiquid?.();
       ctx.renderHudCurve?.();
@@ -1661,9 +1610,6 @@ window.__jaksimInspect = window.__setArchDebugMode;
   }
 }
 resize(); updateSky(1); applyCamera(); updView(); fitShadow(sun.userData.dir); placeRim(); updateTreeLOD(true);
-/* Lock the initial Monas boot viewport permanently revealed so Stage-1 ColdStore packs NEVER double-animate the starting area! */
-{ const _bootR = Math.max(920, viewH(CAM.cur.zoom) * Math.max(1, Math.max(1, innerWidth) / Math.max(1, innerHeight)) * 0.85 + 360);
-  ctx.buildField?.lockRevealedRadius(CAM.cur.x, CAM.cur.z, _bootR); }
 freezeStaticMatrices();
 const __prepMs = Math.round(performance.now() - __fl0);
 /* [FAST COLD-BOOT] Pre-kompilasi HANYA material yang aktif di tampilan awal (tidak memaksa 400+ mesh tersembunyi/rain/LOD jauh),
@@ -1804,27 +1750,18 @@ try {
 
   const finishReveal = () => {
     if (_revealed) return;
+    if (document.hidden || ctx.state.contextLost || !ctx.state.hydrationDone ||
+        !ctx.openingArchitectureReady?.()) return;
     _revealed = true;
+    ctx.state.presentationReady = true;
+    window.__bootProfile.presentedMs = Math.round(performance.now());
+    ctx.loaderPipeline?.completeStage('opening_architecture', 'Zona siap');
+    ctx.loaderPipeline?.completeStage('gpu_first_frame', 'Siap');
+    loaderSet('Siap', 1, { direct: true });
+    ctx.tryPresent = null;
+    window.__bootGuardDone?.();
     const ld = $('#loader');
     if (LMAP.redraw && ctx.state.cam.isOrthographicCamera && !document.hidden) { try { LMAP.redraw(ctx.state.cam); } catch (e) {} }
-    if (!REDUCED && !document.hidden) {
-      try {
-        const r0 = performance.now(), cx = CAM.cur.x, cz = CAM.cur.z, R1 = viewH(CAM.cur.zoom) * Math.max(1, Math.max(1, innerWidth) / Math.max(1, innerHeight)) * 0.8 + 320, hasI = 'intensity' in sun.shadow, shI = hasI ? sun.shadow.intensity : 1;
-        ctx.buildField?.lockRevealedRadius(cx, cz, Math.max(920, R1 + 120));
-        U.uRise.value.set(0, cx, cz, 260);
-        const rise = () => {
-          if (document.hidden) { U.uRise.value.x = 1e9; if (hasI) sun.shadow.intensity = shI; return; }
-          const k = Math.min(1, (performance.now() - r0) / 900), e = 1 - Math.pow(1 - k, 3);
-          U.uRise.value.x = e * R1;
-          if (hasI) sun.shadow.intensity = shI * (0.25 + 0.75 * e);
-          if (k < 1) requestAnimationFrame(rise);
-          else { U.uRise.value.x = 1e9; if (hasI) sun.shadow.intensity = shI; }
-        };
-        requestAnimationFrame(rise);
-      } catch (e) { U.uRise.value.x = 1e9; }
-    } else {
-      U.uRise.value.x = 1e9;
-    }
     if (ld) { ld.classList.add('reveal'); setTimeout(() => { try { LMAP.dispose?.(); } catch (e) {} ld.remove(); }, REDUCED ? 0 : 900); }
     document.body.classList.add('hud-ready');
     ctx.revealHud?.();
@@ -1948,21 +1885,18 @@ try {
       programsBeforeTick: __progsBeforeTick, programsAfterTick: renderer.info.programs ? renderer.info.programs.length : 0,
       lateTypes: /[?&]e2e/.test(location.search) && renderer.info.programs ? renderer.info.programs.slice(__progsBeforeTick).map(p => `${p.name || '?'}${p.cacheKey ? '#' + String(p.cacheKey).length : ''}`) : undefined };
 
-    if (lp) lp.updateStage('gpu_first_frame', 0.65, 'Menyiapkan tampilan…');
-    else loaderSet('Menyiapkan tampilan…', 0.99, { direct: true });
+    if (lp) lp.updateStage('gpu_first_frame', 0.15, 'Memanaskan pipeline grafis…');
+    else loaderSet('Menyiapkan tampilan…', 0.55, { direct: true });
     if (document.fonts && document.fonts.ready) { try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 120))]); } catch (e) {} }
     await (lp ? lp.yieldTask() : tick0());
 
     _gpuActivated = true;
-    if (lp) lp.completeStage('gpu_first_frame', 'Siap');
-    loaderSet('Siap', 1, { direct: true });
-
     const resumedFromBg = !!(lp?.gpuDeferredWhileHidden || lp?.bgTransitions > 0);
     // Start live render loop and run brief foreground reveal calibration without ever blocking on hidden rAF!
     const _revealFailsafe = setTimeout(() => {
       if (!_revealed) {
         if (!_rafId && !ctx.state.contextLost && !document.hidden) { try { scheduleNext(); } catch (e) {} }
-        finishReveal();
+        ctx.tryPresent = finishReveal;
       }
     }, 1500);
 
@@ -2022,7 +1956,7 @@ try {
         console.error('[Reveal gate error]', err);
       } finally {
         clearTimeout(_revealFailsafe);
-        finishReveal();
+        ctx.tryPresent = finishReveal;
         if (!_rafId && !document.hidden && !ctx.state.contextLost && !window.__pause) scheduleNext();
         if (window.__longTasks && !window.__longTasks.bootDoneAt) {
           window.__longTasks.bootDoneAt = performance.now();
@@ -2043,7 +1977,7 @@ try {
 
     if (document.hidden) {
       clearTimeout(_revealFailsafe);
-      finishReveal();
+      ctx.tryPresent = finishReveal;
     } else {
       requestAnimationFrame(() => { runRevealGate(); });
     }

@@ -243,3 +243,24 @@ test('Streaming architecture invariants: zero blanket preload, per-fid LMK dedup
   assert.doesNotMatch(flSrc, /_LATE_PAN_KEYS/, 'frame-loop shader precompiler must not use the old 7-key whitelist');
   assert.match(flSrc, /ctx\.pumpShaderWarmup/, 'frame-loop must run non-blocking per-frame shader warmup');
 });
+
+test('a missing revision chunk backs off and fails a forced opening region instead of retrying every frame', async t => {
+  let now = 0, calls = 0;
+  t.mock.method(performance, 'now', () => now);
+  const streamer = createPredictiveWorldStreamer({
+    regions:[{id:'opening',bundle:'west',cx:0,cz:0,r:50,tasks:['facade']}],
+    loadBundle: async () => { calls++; throw Error('missing revision'); },
+    buildTask: async () => assert.fail('must not publish missing region'),
+  });
+  for (const ms of [0,1000,3000]) {
+    now = ms;
+    streamer.requestRegion('opening',true);
+    await new Promise(resolve=>setImmediate(resolve));
+    if (!ms) {
+      for (let i=0;i<60;i++) streamer.requestRegion('opening',true);
+      assert.equal(calls,1);
+    }
+  }
+  assert.equal(calls,3);
+  assert.equal(streamer.getRegionState('opening'), REGION_STATE.FAILED);
+});

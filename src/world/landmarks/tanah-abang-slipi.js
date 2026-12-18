@@ -11,6 +11,7 @@ import { TEXTILE_ID, BATIK_GALLERY_ID, buildTextileMuseum, buildBatikGallery } f
 import { initTanahAbangCore } from './tanah-abang-core.js';
 import { initTanahAbangDistrict } from './tanah-abang-district.js';
 import { buildRusunKSTubun, initRusunKSTubunParcel, buildTubunTaxBlock, buildTubunSchool } from './ks-tubun-neighbors.js';
+import { initSlipiHarapanKitaParcels } from './slipi-harapan-kita-parcels.js';
 
 export function initTanahAbangSlipi(ctx) {
   const { frame, hip, tris, quad, offR, safeInset, hollowParapet, polyLimasan, dominantWallAngle } = ctx.LK;
@@ -726,17 +727,29 @@ export function initTanahAbangSlipi(ctx) {
         LMK.put(matTaCream, box(e.fr, s + 2.7, -0.22 * outS, 4.6, 0.65, H - 4.8, 0.44), fid);
       }
     }
-    /* SLEEK CONTINUOUS POLYGON-EXACT VAULTED METAL & TEAL-GLASS ROOF (1:1 sat_rsab_rsjpd_detail.png — ZERO floating boxes!) */
+    /* SLEEK ARTICULATED FIFTH FACADE ON RSAB HARAPAN KITA (ribbed metal roof, 2 glass clerestory skylights, screened chillers & solar PV!) */
     LMK.put(matTaCream,    hollowParapet(ring, H - 0.25, H + 1.25, 0.16, 1.05), fid);
-    LMK.put(matHarkitTeal, ext([safeInset(ring, 1.1) || scaleR(ring, 0.94)], H - 0.15, H + 1.10), fid);
-    const v1 = safeInset(ring, 2.2), v2 = safeInset(ring, 5.2), v3 = safeInset(ring, 9.0);
-    if (v1) LMK.put(matAluSilver, ext([v1], H + 1.05, H + 2.15), fid);
-    if (v2) LMK.put(matCoolGrey,  ext([v2], H + 2.12, H + 3.05), fid);
-    if (v3) LMK.put(matAluSilver, ext([v3], H + 3.00, H + 3.70), fid);
-    /* Polygon-validated MEP penthouse & skylight strictly inside the upper vault ridge */
-    if (boxInsideRing(safeRoof, o, uM, vM, 11.0, 8.5)) {
-      LMK.put(matDarkCharc, box(o, uM, vM, H + 3.65, 11.0, 2.1, 8.5), fid);
-      LMK.put(matAluSilver, box(o, uM, vM, H + 5.75, 11.4, 0.22, 8.9), fid);
+    LMK.put(matCoolGrey,   ext([safeInset(ring, 1.1) || scaleR(ring, 0.94)], H - 0.15, H + 0.18), fid);
+    const v1 = safeInset(ring, 2.4), v2 = safeInset(ring, 6.2);
+    if (v1) LMK.put(matHarkitTeal, hollowParapet(v1, H + 0.18, H + 1.05, 0.14, 0.72), fid);
+    if (v2) LMK.put(matAluSilver,  ext([v2], H + 0.18, H + 1.15), fid);
+    /* 2 longitudinal skylight clerestories + screened chiller plant + solar PV array strictly inside roof polygon */
+    for (const dvS of [-16.0, 14.0]) {
+      if (boxInsideRing(safeRoof, o, uM, vM + dvS, 14.0, 5.2)) {
+        LMK.put(w1SkyGlass,   box(o, uM, vM + dvS, H + 1.15, 13.4, 1.10, 4.6), fid);
+        LMK.put(matAluSilver, box(o, uM, vM + dvS, H + 2.25, 14.0, 0.18, 5.2), fid);
+      }
+    }
+    if (boxInsideRing(safeRoof, o, uM, vM, 12.0, 9.0)) {
+      LMK.put(matCoolGrey,  box(o, uM, vM, H + 1.15, 11.6, 2.35, 8.6), fid);
+      LMK.put(matAluSilver, box(o, uM, vM, H + 3.50, 12.0, 0.22, 9.0), fid);
+      for (const dvC of [-2.4, 2.4]) LMK.put(matWhiteClean, cyl(...o.P(uM + 7.5, vM + dvC), H + 1.15, 1.85, 1.15, 1.22, 10), fid);
+    }
+    for (const dvP of [-28.0, 26.0]) {
+      if (boxInsideRing(safeRoof, o, uM, vM + dvP, 12.0, 4.2)) {
+        LMK.put(matPolriNavy, box(o, uM, vM + dvP, H + 0.55, 11.6, 0.14, 3.8), fid);
+        LMK.put(matAluSilver, box(o, uM, vM + dvP, H + 0.20, 11.2, 0.35, 0.24), fid);
+      }
     }
     /* West Frontage Outpatient Porte-Cochere + TRUE 3D `RSAB HARAPAN KITA` Channel Letters + Official Kemenkes Logo! */
     const eWest = pickEdgeDir(ring, cx, cz, -1, 0, 12) || longestEdges(ring, 12)[0];
@@ -933,14 +946,29 @@ export function initTanahAbangSlipi(ctx) {
         LMK.put(matTaCream,    box(e.fr, s, -0.58 * outS, 1.4, 0.52, 3.8, 0.52), fid); // ground verandah Tuscan columns
       }
     }
-    /* Authentic Indonesian tiered TERRACOTTA CLAY HIPPED ROOFS crowning the main Dharmais complex (1:1 sat_dharmais_toto_bca_slipijaya.png!):
-       ZERO floating OBB boxes off the roof slope — polygon-inset crisp white rooftop penthouse seated 100% solidly inside ridge! */
+    /* Articulated fifth facade on RS Kanker Dharmais (ZERO dead flat brown pancake!):
+       Hollow terracotta-tiled perimeter mansard eaves + recessed slate-concrete roof deck +
+       3 pitched terracotta ridge pavilions + central skylight clerestory + screened MEP chillers! */
     LMK.put(matTaCream,   ext([scaleR(ring, 1.022)], H - 0.9, H + 0.15), fid);
-    LMK.put(matDharmClay, polyLimasan(scaleR(ring, 1.035), H + 0.12, 5.2, 0.52, 4.4, 5), fid);
-    const dhRidge = safeInset(ring, 12.0);
-    if (dhRidge && dhRidge.length >= 3) {
-      LMK.put(matTaCream,   ext([dhRidge], H + 4.4, H + 6.4), fid);
-      LMK.put(matDharmClay, polyLimasan(dhRidge, H + 6.35, 2.4, 0.35, 3.2, 3), fid);
+    LMK.put(matCoolGrey,  ext([safeInset(ring, 1.8) || scaleR(ring, 0.92)], H - 0.15, H + 0.24), fid);
+    LMK.put(matDharmClay, hollowParapet(scaleR(ring, 1.028), H + 0.10, H + 2.35, 0.55, 2.8), fid);
+    const dhSafe = safeInset(ring, 3.2) || scaleR(ring, 0.88);
+    const fDh = frame(cx, cz, dominantWallAngle(ring));
+    /* 3 articulated terracotta hip pavilions along the main hospital spine + skylight atrium + MEP chiller deck */
+    for (const [duD, dvD, pwD, pdD] of [[-42, -4, 24, 16], [0, -2, 28, 18], [40, -4, 24, 16]]) {
+      if (boxInsideRing(dhSafe, fDh, duD, dvD, pwD, pdD)) {
+        LMK.put(matTaCream,   box(fDh, duD, dvD, H + 0.22, pwD - 0.8, 1.85, pdD - 0.8), fid);
+        LMK.put(matDharmClay, hip(fDh, duD - pwD * 0.5, duD + pwD * 0.5, dvD - pdD * 0.5, dvD + pdD * 0.5, H + 2.05, H + 5.65), fid);
+      }
+    }
+    if (boxInsideRing(dhSafe, fDh, -18, 8, 14, 7)) {
+      LMK.put(w1SkyGlass,   box(fDh, -18, 8, H + 0.24, 13.6, 1.35, 6.6), fid);
+      LMK.put(matAluSilver, box(fDh, -18, 8, H + 1.58, 14.0, 0.18, 7.0), fid);
+    }
+    if (boxInsideRing(dhSafe, fDh, 18, 8, 13, 8)) {
+      LMK.put(matCoolGrey,  box(fDh, 18, 8, H + 0.24, 12.6, 2.25, 7.6), fid);
+      LMK.put(matAluSilver, box(fDh, 18, 8, H + 2.48, 13.0, 0.22, 8.0), fid);
+      for (const dvc of [-2.0, 2.0]) LMK.put(matWhiteClean, cyl(...fDh.P(26, 8 + dvc), H + 0.24, 1.95, 1.15, 1.22, 10), fid);
     }
 
     /* Main entrance drop-off porte-cochere + TRUE 3D `RS KANKER DHARMAIS` channel letters + official Kemenkes logo! */
@@ -1270,121 +1298,148 @@ export function initTanahAbangSlipi(ctx) {
      9. SLIPI SKYLINE CORRIDOR (MENARA PENINSULA 84m, WISMA 77 T1 & T2, WISMA 76,
         MENARA BCA WISMA ASIA, PLAZA SLIPI JAYA, WISMA SLIPI, CITICON, BARITO PACIFIC II, KIMAYA SLIPI)
      ============================================================================ */
-  /* Hotel Menara Peninsula (w1050185304, 84 m — 1:1 foto menara_peninsula_ext.jpg!) */
-  addDet('w1050185304', ({ r, fid, ring, scaleR, cx, cz }) => {
-    const H = r.h; // 84 m (koreksi dari OSM 14 m!)
-    /* Podium granit terakota (0..12 m) + menara persik-krem 24 lantai + tulang kaca biru-toska tengah + mahkota kaca panorama melebar 4 lantai! */
-    LMK.put(matTerra,       ext([safeInset(scaleR(ring, 1.014), 0.50)], 0, 12.0), fid);
-    LMK.put(w1SkyGlass,     ext([scaleR(ring, 1.014)], 2.2, 10.2), fid);
-    const tRing = scaleR(ring, 0.80);
-    LMK.put(matPeninPeach,  ext([safeInset(tRing, 0.50)], 12.0, H - 14.0), fid);
-    for (let y = 15.2; y < H - 14.5; y += 3.3) LMK.put(matW77DarkG, ext([scaleR(tRing, 1.006)], y, y + 1.45), fid);
-    /* Tulang vertikal kaca biru-toska reflektif di pusat fasad utama */
-    const es = longestEdges(tRing, 14);
-    for (const e of es.slice(0, 2)) {
-      LMK.put(matPullmanTeal, box(e.fr, e.l * 0.5, -0.65, 12.0, Math.min(11.5, e.l * 0.24), H - 25.0, 1.4), fid);
+  /* Hotel Menara Peninsula — Podium 3 Lantai, Ballroom, Kolam Renang Podium, & Porte-Cochere (w1050185304, 12.5 m)
+     Menara utama 84 m dibangun bersih pada tapak asli w506322564 (NOL tabrakan menara ganda!) */
+  addDet('w1050185304', ({ fid, ring, o, scaleR, cx, cz }) => {
+    const H = 12.2;
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 1.6), fid);
+    LMK.put(matTerra,      ext([safeInset(ring, 0.56) || scaleR(ring, 0.96)], 1.6, H), fid);
+    LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.08) || scaleR(ring, 0.985)], 2.4, 10.0), fid);
+    LMK.put(matPeninPeach, ext([scaleR(ring, 1.016)], H - 1.1, H + 0.25), fid);
+    LMK.put(matCoolGrey,   ext([safeInset(ring, 1.2) || scaleR(ring, 0.92)], H - 0.15, H + 0.22), fid);
+    LMK.put(matPeninPeach, hollowParapet(scaleR(ring, 1.016), H + 0.15, H + 1.25, 0.16, 0.92), fid);
+    /* Dek kolam renang resort & taman tropis di sisi timur atap podium (bebas tapak menara w506322564!) */
+    const fPod = frame(cx + 18.0, cz, dominantWallAngle(ring));
+    LMK.put(woodLM,        box(fPod, 0, 0, H + 0.22, 24.0, 0.18, 28.0), fid);
+    LMK.put(w1Pool,        box(fPod, 0, 0, H + 0.36, 15.0, 0.22, 18.0), fid);
+    LMK.put(matWhiteClean, box(fPod, 0, -11.5, H + 0.32, 18.0, 0.32, 2.4), fid);
+    LMK.put(matLeafL,      box(fPod, 0, -11.5, H + 0.64, 16.5, 0.55, 1.6), fid);
+    /* Kanopi porte-cochere masuk utama menghadap Jl. S. Parman */
+    const eW = pickEdgeDir(ring, cx, cz, -1, 0, 12) || longestEdges(ring, 12)[0];
+    if (eW) {
+      const fCan = frame(eW.mx + eW.ox * 4.2, eW.mz + eW.oz * 4.2, Math.atan2(eW.oz, eW.ox));
+      LMK.put(matPeninPeach, box(fCan, 0, 0, 4.85, 8.2, 0.52, 16.0), fid);
+      LMK.put(w1SkyGlass,    box(fCan, 0, 0, 5.32, 7.2, 0.14, 14.5), fid);
+      for (const dv of [-6.8, 6.8]) LMK.put(matTerra, cyl(...fCan.P(3.2, dv), -0.14, 4.95, 0.32, 0.30, 8), fid);
     }
-    /* Mahkota kaca panorama 4 lantai melebar (y=70..84 m) + penthouse mekanikal + lis hangat malam */
-    LMK.put(matPeninPeach,  ext([scaleR(tRing, 1.06)], H - 14.2, H - 12.6), fid);
-    LMK.put(matPullmanTeal, ext([scaleR(tRing, 1.08)], H - 12.6, H - 1.8), fid);
-    LMK.put(matPeninPeach,  ext([scaleR(tRing, 1.10)], H - 1.8, H + 0.8), fid);
-    LMK.put(lbGlow,         ext([scaleR(tRing, 1.11)], H + 0.8, H + 1.2), fid);
-    LMK.put(matAndesite,    ext([scaleR(tRing, 0.62)], H + 0.8, H + 4.8), fid);
-    LMK.put(spireM,         cyl(cx, cz, H + 4.8, 9.0, 0.22, 0.08, 6), fid);
-    const eWPen = pickEdgeDir(tRing, cx, cz, -1, 0, 12) || es[0];
-    if (eWPen) mount3DSignOnEdge(eWPen, H - 1.2, 'MENARA PENINSULA', goldM, 1.55, 0.30, fid, 1.85);
   });
 
-  /* Wisma 77 Tower 1 (w121240655, 68 m — 1:1 foto wisma_77.webp: sirip perak-putih horizontal & kaca biru-hijau gelap + kanopi segitiga + huruf 3D WISMA 77!) */
+  /* Helper shared fifth-facade tower crown (hollow parapet + screened chillers + cooling towers -> ZERO black flat slabs!) */
+  const emitTowerCrownMEP = (ring, H, parMat, fid, cx, cz, spireH = 0) => {
+    LMK.put(matCoolGrey, ext([safeInset(ring, 1.2) || ring], H - 0.30, H + 0.14), fid);
+    LMK.put(parMat,      hollowParapet(ring, H - 0.35, H + 1.45, 0.16, 1.05), fid);
+    const f0 = frame(cx, cz, dominantWallAngle(ring));
+    LMK.put(matCoolGrey,  box(f0, -3.5, 0, H + 0.14, 10.5, 2.45, 7.8), fid);
+    LMK.put(matAluSilver, box(f0, -3.5, 0, H + 2.58, 10.9, 0.22, 8.2), fid);
+    for (const dvc of [-2.2, 2.2]) {
+      const [tx, tz] = f0.P(5.2, dvc);
+      LMK.put(matWhiteClean, cyl(tx, tz, H + 0.14, 2.05, 1.22, 1.28, 10), fid);
+      LMK.put(matDarkCharc,  cyl(tx, tz, H + 2.18, 0.20, 0.88, 0.88, 10), fid);
+    }
+    if (spireH > 0) LMK.put(spireM, cyl(cx, cz, H + 2.6, spireH, 0.18, 0.06, 6), fid);
+  };
+
+  /* Wisma 77 Tower 1 (w121240655, 68 m — sirip perak-putih horizontal & kaca biru-hijau gelap + kanopi segitiga + parapet rongga MEP!) */
   addDet('w121240655', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h; // 68 m
     LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.15, 2.6), fid);
     LMK.put(matW77DarkG,  ext([scaleR(ring, 0.986)], 2.6, H - 1.6), fid);
     for (let y = 6.2; y < H - 2.0; y += 3.8) LMK.put(matAluSilver, ext([scaleR(ring, 1.018)], y, y + 0.95), fid);
-    LMK.put(matAluSilver, ext([scaleR(ring, 1.024)], H - 1.8, H + 1.4), fid);
-    LMK.put(matAndesite,  ext([scaleR(ring, 0.60)], H + 1.2, H + 4.2), fid);
+    emitTowerCrownMEP(scaleR(ring, 1.020), H, matAluSilver, fid, cx, cz, 8.0);
     const eW = pickEdgeDir(ring, cx, cz, -1, 0, 12) || longestEdges(ring, 12)[0];
     if (eW) {
       const fCan = frame(eW.mx + eW.ox * 3.4, eW.mz + eW.oz * 3.4, Math.atan2(eW.oz, eW.ox));
       LMK.put(matAluSilver, box(fCan, 0, 0, 5.2, 6.2, 0.55, 14.0), fid);
       LMK.put(w1SkyGlass,   box(fCan, 0, 0, 5.7, 5.4, 0.22, 12.6), fid);
-      mount3DSignOnEdge(eW, H - 0.6, 'WISMA 77', matWhiteClean, 1.45, 0.28, fid, 0.55);
+      mount3DSignOnEdge(eW, H + 0.15, 'WISMA 77', matWhiteClean, 1.45, 0.28, fid, 0.55);
     }
   });
 
-  /* Wisma 77 Tower 2 (w501109540, 84 m — rangka struktural putih membungkus tirai kaca biru-toska cerah + huruf 3D WISMA 77!) */
+  /* Wisma 77 Tower 2 (w501109540, 84 m — rangka struktural putih membungkus tirai kaca biru-toska cerah + parapet rongga MEP!) */
   addDet('w501109540', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h; // 84 m
     LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 3.0), fid);
     LMK.put(matW77Turq,    ext([scaleR(ring, 0.982)], 3.0, H - 1.8), fid);
     for (let y = 7.2; y < H - 2.2; y += 4.2) LMK.put(matWhiteClean, ext([scaleR(ring, 1.014)], y, y + 0.72), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.022)], H - 2.2, H + 1.6), fid);
-    LMK.put(matDarkCharc,  ext([scaleR(ring, 0.58)], H + 1.4, H + 5.0), fid);
+    emitTowerCrownMEP(scaleR(ring, 1.018), H, matWhiteClean, fid, cx, cz, 9.5);
     const es = longestEdges(ring, 12);
     for (const e of es.slice(0, 4)) {
       for (const s of [1.2, e.l - 1.2]) LMK.put(matWhiteClean, box(e.fr, s, -0.45, 2.8, 1.85, H - 3.6, 1.1), fid);
     }
     const eW = pickEdgeDir(ring, cx, cz, -1, 0, 12) || es[0];
-    if (eW) mount3DSignOnEdge(eW, H - 0.6, 'WISMA 77', matWhiteClean, 1.45, 0.28, fid, 0.55);
+    if (eW) mount3DSignOnEdge(eW, H + 0.15, 'WISMA 77', matWhiteClean, 1.45, 0.28, fid, 0.55);
   });
 
-  /* Wisma 76 (w121240654, 76 m — menara kaca sian-biru bertulang vertikal putih bertingkat) */
+  /* Wisma 76 (w121240654, 76 m — menara kaca sian-biru bertulang vertikal putih + parapet rongga & chillers!) */
   addDet('w121240654', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.006)], 0, 2.8), fid);
+    LMK.put(matAndesite,   ext([scaleR(ring, 1.006)], -0.15, 2.8), fid);
     LMK.put(matAplGlass,   ext([scaleR(ring, 0.988)], 2.8, H - 1.6), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.016)], H - 1.6, H + 1.2), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 0.56)], H + 1.0, H + 5.2), fid);
+    for (let y = 6.6; y < H - 2.0; y += 4.0) LMK.put(matAluSilver, ext([scaleR(ring, 1.010)], y, y + 0.45), fid);
+    emitTowerCrownMEP(scaleR(ring, 1.016), H, matWhiteClean, fid, cx, cz, 7.5);
     const es = longestEdges(ring, 14);
     for (const e of es.slice(0, 2)) {
-      LMK.put(matWhiteClean, box(e.fr, e.l * 0.5, -0.68, 2.8, 5.2, H + 2.0, 1.4), fid);
+      LMK.put(matWhiteClean, box(e.fr, e.l * 0.5, -0.68, 2.8, 5.2, H - 2.0, 1.4), fid);
     }
-    if (es[0]) {
-      const w76Sign = makeLabelSign('wisma76Sign', 'WISMA 76', 'SLIPI · JAKARTA', '#11446b', '#ffffff', '#63c5da');
-      placeSignOnEdge(es[0], cx, cz, H - 0.4, Math.min(20, es[0].l * 0.48), 3.2, w76Sign, 1.3);
+    const eW = pickEdgeDir(ring, cx, cz, -1, 0, 12) || es[0];
+    if (eW) {
+      const fCan = frame(eW.mx + eW.ox * 3.4, eW.mz + eW.oz * 3.4, Math.atan2(eW.oz, eW.ox));
+      LMK.put(matWhiteClean, box(fCan, 0, 0, 4.8, 6.2, 0.42, 13.0), fid);
+      mount3DSignOnEdge(eW, H + 0.20, 'WISMA 76', matWhiteClean, 1.45, 0.28, fid, 0.65);
     }
   });
 
-  /* Menara BCA · Wisma Asia (w495395115, 68 m — official BCA logo + 3D `WISMA ASIA` channel letters + hollow parapet roof!) */
+  /* Menara BCA · Wisma Asia (w495395115, 68 m — official BCA logo + 3D `WISMA ASIA` + screened chiller roof!) */
   addDet('w495395115', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
     LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.15, 2.8), fid);
     LMK.put(w1SkyGlass,   ext([safeInset(ring, 0.45) || scaleR(ring, 0.96)], 2.8, H - 2.6), fid);
     for (let y = 7.0; y < H - 3.0; y += 4.2) LMK.put(matAluSilver, ext([scaleR(ring, 1.012)], y, y + 0.55), fid);
-    LMK.put(spbuBlu,      ext([scaleR(ring, 1.020)], H - 2.8, H + 0.6), fid);
-    LMK.put(matCoolGrey,  ext([safeInset(ring, 1.2) || scaleR(ring, 0.92)], H - 0.2, H + 0.15), fid);
-    LMK.put(spbuBlu,      hollowParapet(ring, H + 0.5, H + 1.5, 0.16, 0.95), fid);
-    LMK.put(matAluSilver, ext([safeInset(ring, 6.0) || scaleR(ring, 0.60)], H + 0.15, H + 3.6), fid);
+    LMK.put(spbuBlu,      ext([scaleR(ring, 1.020)], H - 2.8, H + 0.2), fid);
+    emitTowerCrownMEP(scaleR(ring, 1.020), H, spbuBlu, fid, cx, cz, 8.5);
     const eW = pickEdgeDir(ring, cx, cz, -1, 0, 14) || longestEdges(ring, 14)[0];
     if (eW) {
-      mountOfficialOnEdge(eW, H - 0.9, 13.5, 3.4, logoBcaSlipi, spbuBlu, fid, 0.45, 0);
+      const fCan = frame(eW.mx + eW.ox * 3.8, eW.mz + eW.oz * 3.8, Math.atan2(eW.oz, eW.ox));
+      LMK.put(spbuBlu,       box(fCan, 0, 0, 4.8, 7.2, 0.48, 16.0), fid);
+      LMK.put(matAluSilver,  box(fCan, 0, 0, 4.6, 6.8, 0.14, 15.6), fid);
+      mountOfficialOnEdge(eW, H - 1.2, 13.5, 3.4, logoBcaSlipi, spbuBlu, fid, 0.45, 0);
       mount3DSignOnEdge(eW, H + 1.55, 'WISMA ASIA', matWhiteClean, 1.35, 0.28, fid, 0.48);
     }
   });
 
-  /* Plaza Slipi Jaya (w120911811, 22 m — 3D `PLAZA SLIPI JAYA` + official CGV Cinemas logo, sat_dharmais_toto_bca_slipijaya.png!) */
-  addDet('w120911811', ({ r, fid, ring, scaleR, cx, cz }) => {
+  /* Plaza Slipi Jaya (w120911811, 22 m — 3D `PLAZA SLIPI JAYA` + CGV + central glass atrium skylight + grand porte-cochere!) */
+  addDet('w120911811', ({ r, fid, ring, o, scaleR, cx, cz }) => {
     const H = r.h;
     LMK.put(matAndesite,   ext([scaleR(ring, 1.008)], -0.15, 1.6), fid);
     LMK.put(w1SkyGlass,    ext([safeInset(ring, 0.48) || scaleR(ring, 0.94)], 3.4, 12.8), fid);
     LMK.put(matWhiteClean, ext([ring], 1.6, 3.8), fid);
     LMK.put(matWhiteClean, ext([ring], 12.5, H - 2.4), fid);
     LMK.put(spbuBlu,       ext([scaleR(ring, 1.018)], H - 2.8, H - 0.6), fid);
-    LMK.put(matCoolGrey,   ext([safeInset(ring, 1.2) || scaleR(ring, 0.92)], H - 0.3, H + 0.14), fid);
-    LMK.put(matAluSilver,  hollowParapet(ring, H - 0.6, H + 1.05, 0.16, 0.95), fid);
-    LMK.put(w1SkyGlass,    ext([safeInset(ring, 9.5) || scaleR(ring, 0.46)], H + 0.14, H + 2.8), fid);
+    LMK.put(matCoolGrey,   ext([safeInset(ring, 1.4) || scaleR(ring, 0.92)], H - 0.3, H + 0.14), fid);
+    LMK.put(matAluSilver,  hollowParapet(ring, H - 0.6, H + 1.25, 0.16, 0.95), fid);
+    /* Skylight atrium piramida kaca + chiller frame rapi di atap mall (NOL kotak abu polos!) */
+    const fM = frame(cx, cz, dominantWallAngle(ring));
+    LMK.put(matAluSilver,  box(fM, 0, -4, H + 0.14, 22.0, 1.15, 18.0), fid);
+    LMK.put(w1SkyGlass,    new THREE.ConeGeometry(13.5, 4.8, 4).rotateY(Math.PI * 0.25).translate(cx, H + 3.65, cz - 4), fid);
+    LMK.put(matCoolGrey,   box(fM, 0, 16, H + 0.14, 18.0, 2.35, 9.5), fid);
+    LMK.put(matAluSilver,  box(fM, 0, 16, H + 2.48, 18.4, 0.20, 9.9), fid);
+    for (const dxC of [-5.5, 0, 5.5]) LMK.put(matWhiteClean, cyl(...fM.P(dxC, 23.5), H + 0.14, 1.85, 1.15, 1.22, 10), fid);
     const eE = pickEdgeDir(ring, cx, cz, 1, 0, 14) || longestEdges(ring, 14)[0];
     if (eE) {
+      /* Kanopi porte-cochere utama Plaza Slipi Jaya menghadap Jl. S. Parman */
+      const fCan = frame(eE.mx + eE.ox * 4.2, eE.mz + eE.oz * 4.2, Math.atan2(eE.oz, eE.ox));
+      LMK.put(spbuBlu,       box(fCan, 0, 0, 5.2, 8.2, 0.56, 22.0), fid);
+      LMK.put(w1SkyGlass,    box(fCan, 0, 0, 5.72, 6.8, 0.14, 20.0), fid);
+      for (const dv of [-9.2, -3.0, 3.0, 9.2]) LMK.put(matAluSilver, cyl(...fCan.P(3.2, dv), -0.14, 5.3, 0.26, 0.24, 8), fid);
       mount3DSignOnEdge(eE, H - 2.0, 'PLAZA SLIPI JAYA', matWhiteClean, 1.45, 0.28, fid, 0.48);
       mountOfficialOnEdge(eE, 16.5, 9.2, 2.4, logoCgvSlipi, matDarkCharc, fid, 0.36, -12.0);
     }
   });
 
-  /* Wisma Slipi (w121243102, 58 m — 1:1 sat_harapan_dharmais_zoom.png: polygon-contained GREEN ROOFTOP HELIPAD 'H' + 3D `WISMA SLIPI` + Smartfolks Coffee patio!) */
+  /* Wisma Slipi (w121243102, 58 m — GREEN ROOFTOP HELIPAD 'H' pas di tapak 25.5 m + screened chillers + 3D `WISMA SLIPI` + Smartfolks Coffee patio!) */
   addDet('w121243102', ({ r, fid, ring, o, scaleR, cx, cz }) => {
     const H = r.h;
-    const uM = (o.u0 + o.u1) * 0.5, vM = (o.v0 + o.v1) * 0.5;
-    const wsSafe = safeInset(ring, 2.0) || scaleR(ring, 0.88);
+    const fWs = frame(cx, cz, dominantWallAngle(ring));
     LMK.put(matAndesite, ext([scaleR(ring, 1.008)], -0.15, 2.4), fid);
     LMK.put(matW77DarkG, ext([safeInset(ring, 0.48) || scaleR(ring, 0.95)], 2.4, H - 1.4), fid);
     for (let y = 2.4; y < H - 1.4; y += 3.6) LMK.put(w1Champ, ext([ring], y, y + 1.65), fid);
@@ -1395,18 +1450,16 @@ export function initTanahAbangSlipi(ctx) {
     }
     LMK.put(matCoolGrey,   ext([safeInset(ring, 1.2) || scaleR(ring, 0.92)], H - 0.35, H + 0.14), fid);
     LMK.put(w1Champ,       hollowParapet(ring, H - 0.30, H + 1.25, 0.16, 0.95), fid);
-    if (boxInsideRing(wsSafe, o, uM, vM - 4.0, 13.5, 13.5)) {
-      LMK.put(matCemLawn,    box(o, uM, vM - 4.0, H + 0.16, 13.5, 0.16, 13.5), fid);
-      const [hx, hz] = o.P(uM, vM - 4.0);
-      LMK.put(matWhiteClean, new THREE.RingGeometry(4.0, 4.6, 24).rotateX(-Math.PI / 2).translate(hx, H + 0.36, hz), fid);
-      LMK.put(matWhiteClean, box(o, uM - 1.3, vM - 4.0, H + 0.34, 0.68, 0.06, 4.2), fid);
-      LMK.put(matWhiteClean, box(o, uM + 1.3, vM - 4.0, H + 0.34, 0.68, 0.06, 4.2), fid);
-      LMK.put(matWhiteClean, box(o, uM,       vM - 4.0, H + 0.34, 3.0,  0.06, 0.68), fid);
-    }
-    if (boxInsideRing(wsSafe, o, uM, vM + 14.0, 10.5, 7.5)) {
-      LMK.put(matDarkCharc,  box(o, uM, vM + 14.0, H + 0.16, 10.5, 2.8, 7.5), fid);
-      LMK.put(spireM,        cyl(...o.P(uM, vM + 14.0), H + 3.0, 10.0, 0.22, 0.07, 6), fid);
-    }
+    /* Helipad hijau 'H' berukuran pas (12.5 x 12.5 m) di bagian utara atap + chiller penthouse di selatan */
+    LMK.put(matCemLawn,    box(fWs, -10.0, 0, H + 0.16, 12.8, 0.18, 12.8), fid);
+    const [hx, hz] = fWs.P(-10.0, 0);
+    LMK.put(matWhiteClean, new THREE.RingGeometry(4.0, 4.6, 24).rotateX(-Math.PI / 2).translate(hx, H + 0.38, hz), fid);
+    LMK.put(matWhiteClean, box(fWs, -10.0, -1.3, H + 0.36, 4.2, 0.06, 0.68), fid);
+    LMK.put(matWhiteClean, box(fWs, -10.0,  1.3, H + 0.36, 4.2, 0.06, 0.68), fid);
+    LMK.put(matWhiteClean, box(fWs, -10.0,  0.0, H + 0.36, 0.68, 0.06, 3.0), fid);
+    LMK.put(matCoolGrey,   box(fWs,  12.0,  0.0, H + 0.16, 11.5, 2.65, 9.2), fid);
+    LMK.put(matAluSilver,  box(fWs,  12.0,  0.0, H + 2.80, 11.9, 0.22, 9.6), fid);
+    LMK.put(spireM,        cyl(...fWs.P(12.0, 0), H + 3.0, 9.5, 0.20, 0.06, 6), fid);
     const eE = pickEdgeDir(ring, cx, cz, 1, 0, 16);
     if (eE) {
       const fPat = frame(eE.mx + eE.ox * 4.5, eE.mz + eE.oz * 4.5, Math.atan2(eE.oz, eE.ox));
@@ -1425,16 +1478,12 @@ export function initTanahAbangSlipi(ctx) {
 
   addDet('w122160048', ({ r, fid, ring, scaleR, cx, cz }) => {
     const H = r.h;
-    LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], 0, 3.0), fid);
+    LMK.put(matAndesite,  ext([scaleR(ring, 1.008)], -0.15, 3.0), fid);
     LMK.put(matW77DarkG,  ext([scaleR(ring, 0.986)], 3.0, H - 2.0), fid);
     for (let y = 7.0; y < H - 2.4; y += 4.0) LMK.put(matAluSilver, ext([scaleR(ring, 1.016)], y, y + 0.65), fid);
-    LMK.put(matAluSilver, ext([scaleR(ring, 1.022)], H - 2.0, H + 1.4), fid);
-    LMK.put(matDarkCharc, ext([scaleR(ring, 0.56)], H + 1.2, H + 4.8), fid);
-    const es = longestEdges(ring, 14);
-    if (es[0]) {
-      const cSign = makeLabelSign('citiconSign', 'CITICON', 'SLIPI · JAKARTA BARAT', '#182c40', '#ffffff', '#52b8d8');
-      placeSignOnEdge(es[0], cx, cz, H - 0.3, Math.min(18, es[0].l * 0.48), 3.2, cSign, 1.25);
-    }
+    emitTowerCrownMEP(scaleR(ring, 1.020), H, matAluSilver, fid, cx, cz, 8.0);
+    const eW = pickEdgeDir(ring, cx, cz, -1, 0, 14) || longestEdges(ring, 14)[0];
+    if (eW) mount3DSignOnEdge(eW, H + 0.20, 'CITICON', matWhiteClean, 1.45, 0.28, fid, 0.55);
   });
 
   /* Wisma Barito Pacific II (w1331313604, 108 m — menara hijau modern ber-sky-terrace & kisi aluminium!) */
@@ -1489,45 +1538,44 @@ export function initTanahAbangSlipi(ctx) {
   const matRawConc  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa6a39b, roughness: 0.72, metalness: 0.04 }), 'rawConc',  { scale: 0.38, wetK: 0.26 });
   const matBniTeal  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x006b76, roughness: 0.42, metalness: 0.14 }), 'bniTeal',  { scale: 0.42, wetK: 0.20 });
 
-  /* A) WISMA 81 / TOTO TOWER SLIPI (w505191630, 92 m — 1:1 foto wisma81_toto.webp, PT Airmas Asri, GREENSHIP Platinum!)
-        Dua bilah kaca biru-tua reflektif terpisah core perak + podium sirip aluminium bergelombang tema tetesan air + logo TOTO! */
+  /* A) WISMA 81 / TOTO TOWER SLIPI (w505191630, 56 m, 12–14F — PT Airmas Asri, GREENSHIP Platinum!):
+        Full curtain-wall kaca biru-tua Low-E reflektif di KE-4 sisi + podium sirip gelombang putih-perak "water-drop" + taman atap & chiller! */
   addDet('w505191630', ({ r, fid, ring, o, cx, cz, scaleR }) => {
-    const H = r.h; // 92 m
-    const f = frame(cx, cz, o.a);
-    const L = Math.max(28, o.u1 - o.u0), W = Math.max(24, o.v1 - o.v0);
-    /* Lobi bawah ganda kaca hangat + kanopi putih kantilever */
-    LMK.put(matAndesite,   ext([scaleR(ring, 1.006)], 0, 1.6), fid);
-    LMK.put(w1Champ,       ext([scaleR(ring, 0.94)], 1.6, 8.2), fid);
-    LMK.put(w1SkyGlass,    ext([scaleR(ring, 0.96)], 1.8, 7.6), fid);
-    /* Core perak tengah & dua bilah menara kaca biru-tua Low-E vertikal tinggi (y=8.2..92 m) */
-    LMK.put(matAluSilver,  box(f, 0, 0, 8.2, L * 0.24, H - 9.8, W * 0.78), fid);
-    for (const sd of [-1, 1]) {
-      const slW = L * 0.34, slD = W * 0.86, offU = sd * (L * 0.26);
-      LMK.put(matW77DarkG,  box(f, offU, 0, 8.2, slW, H - 8.2, slD), fid);
-      LMK.put(matAluSilver, box(f, offU, 0, H - 0.8, slW + 0.5, 1.4, slD + 0.5), fid);
-      /* Mullion vertikal ramping kaca curtain wall */
-      for (let dv = -slD * 0.44; dv <= slD * 0.44; dv += 3.2) {
-        LMK.put(matAluSilver, box(f, offU + sd * (slW * 0.5 + 0.14), dv, 8.6, 0.22, H - 9.4, 0.18), fid);
+    const H = 56.0;
+    LMK.put(matAndesite,       ext([scaleR(ring, 1.008)], -0.15, 1.6), fid);
+    /* Podium showroom kaca ganda tinggi (y = 1.6..8.2 m) + shaft menara full kaca biru-tua Low-E (y = 8.2..56 m) */
+    LMK.put(w1SkyGlass,        ext([safeInset(ring, 0.55) || scaleR(ring, 0.96)], 1.6, 8.2), fid);
+    LMK.put(matSohoBladeGlass, ext([safeInset(ring, 0.35) || scaleR(ring, 0.98)], 8.2, H - 1.2), fid);
+    /* Pita spandrel aluminium tipis tiap lantai (membiarkan kaca biru mendominasi 78% fasad — NOL kotak abu-abu polos!) */
+    for (let y = 8.2; y < H - 1.4; y += 3.9) {
+      LMK.put(matAluSilver, ext([scaleR(ring, 1.006)], y, y + 0.42), fid);
+    }
+    for (const e of edges(ring, 12)) {
+      const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+      const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
+      for (let s = 3.0; s < e.l - 2.0; s += 5.4) {
+        LMK.put(matAluSilver, box(e.fr, s, -0.18 * outS, 8.2, 0.22, H - 9.4, 0.32), fid);
       }
     }
-    /* Podium sirip aluminium bergelombang "water-drop wave" menonjol (y=8.2..27 m) di sisi depan + kanopi putih! */
-    const es = longestEdges(ring, 18);
-    if (es[0]) {
-      const e0 = es[0], pW = Math.min(34, e0.l * 0.54);
-      LMK.put(matWhiteClean, box(e0.fr, e0.l * 0.5, -4.6, 7.8, pW + 3.0, 0.52, 6.2), fid); // kanopi masuk putih
-      LMK.put(matDarkCharc,  box(e0.fr, e0.l * 0.5, -1.8, 8.4, pW, 18.8, 4.4), fid);
-      /* 26 sirip vertikal aluminium dengan profil gelombang sinusoidal khas foto Wisma 81 TOTO! */
-      const nFin = 26;
+    /* Podium sirip aluminium bergelombang tema tetesan air (water-drop wave) & kanopi putih menghadap Jl. S. Parman! */
+    const eWToto = pickEdgeDir(ring, cx, cz, -1, 0, 14) || longestEdges(ring, 14)[0];
+    if (eWToto) {
+      const fCan = frame(eWToto.mx + eWToto.ox * 3.8, eWToto.mz + eWToto.oz * 3.8, Math.atan2(eWToto.oz, eWToto.ox));
+      LMK.put(matWhiteClean, box(fCan, 0, 0, 7.6, 7.2, 0.48, 22.0), fid);
+      LMK.put(w1SkyGlass,    box(fCan, 0, 0, 8.05, 6.2, 0.12, 20.4), fid);
+      const pW = Math.min(34, eWToto.l * 0.72), nFin = 22;
       for (let k = 0; k < nFin; k++) {
-        const u = e0.l * 0.5 - pW * 0.48 + (k / (nFin - 1)) * (pW * 0.96);
-        const wave = Math.sin((k / (nFin - 1)) * Math.PI * 2.0) * 0.85;
-        LMK.put(matAluSilver, box(e0.fr, u, -4.2 - wave * 0.45, 8.4, 0.28, 19.0, 1.15 + Math.abs(wave) * 0.5), fid);
+        const u = eWToto.l * 0.5 - pW * 0.48 + (k / (nFin - 1)) * (pW * 0.96);
+        const wave = Math.sin((k / (nFin - 1)) * Math.PI * 2.0) * 0.90;
+        LMK.put(matWhiteClean, box(eWToto.fr, u, -1.6 - Math.abs(wave) * 0.85, 8.2, 0.24, 15.5, 1.35 + Math.abs(wave) * 0.55), fid);
       }
-      const eWToto = pickEdgeDir(ring, cx, cz, -1, 0, 14) || e0;
-      mount3DSignOnEdge(eWToto, 26.8, 'TOTO', matWhiteClean, 1.85, 0.32, fid, 4.5);
-      mount3DSignOnEdge(eWToto, H - 0.2, 'TOTO WISMA 81', matWhiteClean, 1.55, 0.30, fid, 0.65);
+      mount3DSignOnEdge(eWToto, 24.4, 'TOTO', matWhiteClean, 1.95, 0.34, fid, 2.2);
+      mount3DSignOnEdge(eWToto, H + 0.15, 'TOTO WISMA 81', matWhiteClean, 1.55, 0.30, fid, 0.60);
     }
-    LMK.put(matDarkCharc, box(f, 0, 0, H, L * 0.46, 3.6, W * 0.48), fid);
+    /* Fifth facade: parapet rongga aluminium + taman atap hijau + chiller terskrining (NOL kotak hitam di atas!) */
+    emitTowerCrownMEP(scaleR(ring, 1.012), H, matAluSilver, fid, cx, cz, 7.5);
+    const fTr = frame(cx, cz, dominantWallAngle(ring));
+    LMK.put(matLeafD, box(fTr, 10.0, 0, H + 0.20, 10.0, 0.42, 16.0), fid);
   });
 
   /* B) KAPAL API GROUP GLOBAL HQ (w493636125 Gedung B 28m & w493636133 Gedung A 22m — 1:1 foto kapal_api.jpg, Atelier Cosmas Gozali!)
@@ -1955,6 +2003,15 @@ export function initTanahAbangSlipi(ctx) {
 
     ...SUTT_TOWERS.map(([x, z]) => [x - 3.4, x + 3.4, z - 3.4, z + 3.4]), // Kaki menara SUTT 150 kV
   ]);
+
+  /* Ultra-detailing parsel, kampus RSAB/RSJPD/Dharmais, menara Slipi, gedung parkir, & 3 kampus sekolah besar! */
+  initSlipiHarapanKitaParcels(ctx, {
+    matTaCream, matTaOrange, matAluSilver, matHarkitTeal, matPeninPeach, matW77DarkG, matW77Turq,
+    matPolriNavy, matDharmBrick, matDharmClay, matRsabWallGn, matHospAsph,
+    matCarWhtS, matCarBlkS, matCarSlvS, matCarRedS,
+    pickEdgeDir, longestEdges, mount3DSignOnEdge, mountOfficialOnEdge,
+    pushSlipiTree, pushSlipiShrub, putSlipiCar, logoBcaSlipi, logoBri,
+  });
 
   /* Hindari peringatan unused */
   void w1Bronze; void w1Green; void tileM; void scene; void matWaterBasin;

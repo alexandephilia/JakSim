@@ -149,11 +149,11 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
     const q = opt('query', '');
     const t0 = Date.now();
     await page.goto(`${baseUrl}/?e2e=1${q ? '&' + q : ''}`, { waitUntil: 'commit', timeout: 60000 });
-    await page.waitForFunction(() => !!window.__bootProfile || (document.getElementById('err') && document.getElementById('err').textContent), null, { timeout: 180000, polling: 250 });
+    await page.waitForFunction(() => !!window.__architectureAudit?.().ready || (document.getElementById('err') && document.getElementById('err').textContent), null, { timeout: 180000, polling: 250 });
     res.bootError = await page.evaluate(() => document.getElementById('err')?.textContent || null);
     if (res.bootError) throw new Error(`boot error: ${res.bootError}`);
     res.loaderWallMs = Date.now() - t0;
-    res.loaderMs = await page.evaluate(() => window.__bootProfile.totalMs);
+    res.loaderMs = await page.evaluate(() => window.__bootProfile.presentedMs);
     await sleep(1200);
     res.firstRender = await shot(page, opt('shots', false) ? path.join(outDir, `${label}-${engineName}-${profileName}-first.png`) : null);
     res.hydrated = await page.waitForFunction(() => window.__bootProfile.hydratedMs, null, { timeout: hydrateTimeout, polling: 500 }).then(() => true, () => false);
@@ -163,7 +163,7 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
       const ext = gl.getSupportedExtensions() || [], has = n => ext.includes(n);
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
       const sz = new d.THREE.Vector2(); R.getDrawingBufferSize(sz);
-      const after = E.gaps.filter(g => g[0] > bp.totalMs);
+      const after = E.gaps.filter(g => g[0] > bp.presentedMs);
       let meshes = 0; d.scene.traverse(o => { if (o.isMesh) meshes++; });
       let steady = null;
       if (typeof gc === 'function' && performance.memory) { gc(); await new Promise(r => setTimeout(r, 300)); gc(); steady = Math.round(performance.memory.usedJSHeapSize / 1048576); }
@@ -201,6 +201,30 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
       res.scenes[name] = await measureScene(page, 120);
       if (opt('shots', false)) res.scenes[name].shot = await shot(page, path.join(outDir, `${label}-${engineName}-${profileName}-${name}.png`));
     }
+    if (opt('architecture',false)) {
+      res.architecture = await withTimeout(page.evaluate(async () => {
+        const trace = [], frame = () => new Promise(resolve=>requestAnimationFrame(resolve));
+        const path = [[0,0,2],[-1000,-340,1],[-2800,-680,.5],[-3900,-800,3],
+          [-3900,-800,.44],[-3900,-800,4],[-985,4200,3],[0,0,1.5],[-3900,-800,3]];
+        let last = await frame(), maxGapMs = 0;
+        for (const [x,z,zoom] of path) {
+          window.__jaksimJump(x,z,zoom,.785,0,14);
+          for (let i=0;i<12;i++) {
+            const now = await frame();
+            maxGapMs = Math.max(maxGapMs,now-last);
+            last = now;
+            const a = window.__architectureAudit();
+            if (!a.ready || !a.hydrated || a.lod.duplicate || a.lod.premature || a.lod.gaps ||
+                a.places?.activeCells > a.places?.maxCells) throw Error('Architecture gate '+JSON.stringify(a.lod));
+          }
+          trace.push(window.__architectureAudit().lod);
+        }
+        return {trace,maxGapMs,cold:window.__coldStore?.getStats(),lost:window.__e2e.ctxLost};
+      }),120000,'architecture route');
+      const {maxGapMs,cold,lost} = res.architecture;
+      if (lost || maxGapMs > Number(opt('max-gap-ms',100)) ||
+          cold && cold.gpuMB > cold.budgetMB * 1.15) throw Error('Architecture frame or residency budget exceeded');
+    }
     if (!opt('no-interact', false)) res.interact = await withTimeout(interactions(page, engineName), 120000, 'interactions');
     if (opt('ctxloss', false)) {
       const url0 = page.url();
@@ -211,7 +235,7 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
     if (opt('warm', false)) {
       const tw0 = Date.now();
       await page.reload({ waitUntil: 'commit', timeout: 60000 });
-      await page.waitForFunction(() => !!window.__bootProfile || (document.getElementById('err') && document.getElementById('err').textContent), null, { timeout: 180000, polling: 250 });
+      await page.waitForFunction(() => !!window.__architectureAudit?.().ready || (document.getElementById('err') && document.getElementById('err').textContent), null, { timeout: 180000, polling: 250 });
       const warmBootError = await page.evaluate(() => document.getElementById('err')?.textContent || null);
       if (warmBootError) throw new Error(`warm boot error: ${warmBootError}`);
       const warmHydrated = await page.waitForFunction(() => window.__bootProfile.hydratedMs, null, { timeout: hydrateTimeout, polling: 500 }).then(() => true, () => false);
@@ -225,7 +249,7 @@ async function runOne(engineName, profileName, baseUrl, scenes) {
           cacheHitBytes: rows.reduce((a, r) => a + ((r.transferSize || 0) === 0 ? (r.encodedBodySize || 0) : 0), 0),
         });
         return {
-          loaderMs: window.__bootProfile.totalMs,
+          loaderMs: window.__bootProfile.presentedMs,
           hydratedMs: window.__bootProfile.hydratedMs || null,
           heapPeakMB: performance.memory ? Math.round((window.__e2e?.peak || 0) / 1048576) : null,
           heapNowMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,

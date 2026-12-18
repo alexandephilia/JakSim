@@ -1,5 +1,5 @@
 import { clearance } from './grogol-campus-plan.js';
-import { MTA_DROP, MTA_PARK_MOUTHS } from '../streetscape/mta-access.js';
+import { MTA_PARK_MOUTHS } from '../streetscape/mta-access.js';
 import { put3DText } from './text-3d.js';
 
 const roundBed=(x,z,a,w,h)=>Array.from({length:16},(_,i)=>{
@@ -85,15 +85,5 @@ export function buildMtaFrontage(ctx,ring,fid,m) {
     }
   }
 
-  const drop=ROADS?.find(({r})=>r.id===MTA_DROP)?.pl;
-  if(drop) {
-    // Matte pavers are carried by the native road mesh: this is the
-    // adjacent lobby threshold only, never a slab over the traffic loop.
-    const [x,z]=[-3841,-541];
-    if(plan.free(x,z,.34)){
-      const f=frame(x,z,-1.20);
-      surf(m.stone,box(f,0,0,.185,1.45,.08,.66));
-    }
-  }
   return plan;
 }

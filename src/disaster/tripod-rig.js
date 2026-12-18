@@ -518,7 +518,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
     gaitPhase: 0,
     speed: 0,
     paceMode: 'STRIDE',
-    paceMul: 1.18,
+    paceMul: 1.18, targetPace: 1.18,
     paceTimer: 4.5 + random() * 4.0,
     hornTimer: 16 + random() * 12,
     lastHornAge: -99,
@@ -1084,14 +1084,17 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         if (sAir > 0.72) L.goalY = groundAt(L.goalX, L.goalZ);
         const baseLine = L.startY + (L.goalY - L.startY) * hU;
         const archH = Math.max(H * 0.075, L.apexY - baseLine);
-        // Skewed ballistic parabola: crisp upward breakaway -> soaring stride apex -> accelerating heavy spear-downward slam
-        const vArc = Math.sin(Math.pow(sAir, 0.84) * Math.PI);
+        // Ease the toe off the pavement, hold clearance over the sweep and drive into contact.
+        const lift = smooth(Math.min(1, sAir / 0.44));
+        const descent = 0.52;
+        const strike = Math.max(0, (sAir - (1 - descent)) / descent);
+        const vArc = lift * (1 - strike * strike * (2 - strike));
         let nextY = baseLine + archH * vArc;
-        if (sAir > 0.06 && sAir < 0.94) nextY = Math.max(nextY, groundAt(L.x, L.z) + H * 0.012);
+        if (sAir > 0.06 && sAir < 0.94) nextY = Math.max(nextY, groundAt(L.x, L.z) + H * 0.012 * vArc);
         L.y = nextY;
         const goalBear = Math.atan2(L.goalX - state.pelvis.x, L.goalZ - state.pelvis.z);
         L.footYaw = wrapAngle(L.footYaw + wrapAngle(goalBear - L.footYaw) * Math.min(1, dt * (5.5 + 5.0 * sAir)));
-        L.footPitch = 0.14 * Math.sin(sAir * Math.PI) * (1 - 1.3 * sAir);
+        L.footPitch = 0.04 * (1 - lift) + 0.14 * Math.sin(sAir * Math.PI) * (1 - 1.3 * sAir);
         if (sAir < 0.18) {
           L.cycle = 'LIFT';
           L.cycleT = sAir / 0.18;
@@ -1110,7 +1113,8 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
           L.y = L.lockY = groundAt(L.x, L.z);
           L.footPitch = 0;
           L.anchored = true;
-          L.vy = Math.min(-6 * paceK, (L.y - L.prevY) / Math.max(0.016, dt));
+          // The strike curve ends with slope -1. A clipped final frame understates impact speed.
+          const impactVy = -archH / (descent * airDur);
           sampleNormal(L.x, L.z, L.normal);
           L.conduitPulse = 1.0;
           state.metrics.steps++;
@@ -1135,7 +1139,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
             yaw: L.footYaw,
             padR,
             lobes: 3,
-            vy: L.vy,
+            vy: impactVy,
             load: massKt * 1000 * 0.48,
             loadK,
             material: surfaceAt(L.x, L.z),
@@ -1150,7 +1154,8 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         L.cycleT = 0;
       } else if (L.cycle === 'WEIGHT_TRANSFER') {
         L.cycleT += dt / transferDur;
-        L.load = 0.33 + 0.25 * Math.sin(clamp(L.cycleT, 0, 1) * Math.PI);
+        const transfer = clamp(L.cycleT, 0, 1);
+        L.load = 0.33 * smooth(transfer) + 0.25 * Math.sin(transfer * Math.PI);
         state.loadShift = Math.max(0, 1 - clamp(L.cycleT, 0, 1));
         if (L.cycleT >= 1) {
           L.cycle = 'SUPPORT';
@@ -1161,7 +1166,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
           state.loadShift = 0;
         }
       }
-      L.vy = (L.y - L.prevY) / Math.max(0.016, dt);
+      L.vy = L.anchored ? 0 : (L.y - L.prevY) / Math.max(1e-6, dt);
     } else if (!opts?.lockFeet) {
       // Capture-Point predictive footstep planner (Hof 2005 LIPM) with strict anti-crossing sector bounds!
       const speed = Math.hypot(effVx, effVz);
@@ -1255,7 +1260,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
     }
 
     // Hard foot-locking (ZERO horizontal sliding AND ZERO foot-yaw skating while anchored!)
-    const anchoredLegs = [];
+    let supportA, supportB, anchoredCount = 0;
     let supX = 0, supY = 0, supZ = 0, supCount = 0;
     for (let i = 0; i < 3; i++) {
       const L = legs[i];
@@ -1268,10 +1273,11 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         if (L.cycle !== 'UNLOAD') L.footPitch = 0;
         const w = legSupportWeight(L);
         supX += L.x * w; supY += L.y * w; supZ += L.z * w; supCount += w;
-        anchoredLegs.push(L);
+        if (anchoredCount++ === 0) supportA = L;
+        else supportB = L;
       }
     }
-    const anchoredCount = anchoredLegs.length;
+
     if (state.phase === 'ROAMING' || state.phase === 'OBSERVING' || state.phase === 'CHARGING') {
       state.metrics.minAnchoredDuringRoam = Math.min(state.metrics.minAnchoredDuringRoam, anchoredCount);
       for (let i = 0; i < 3; i++) {
@@ -1303,7 +1309,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
 
     let overhangX = 0, overhangZ = 0;
     if (anchoredCount === 2) {
-      const A = anchoredLegs[0], B = anchoredLegs[1];
+      const A = supportA, B = supportB;
       const ex = B.x - A.x, ez = B.z - A.z;
       const e2 = Math.max(1, ex * ex + ez * ez);
       const segU = clamp(((capX - A.x) * ex + (capZ - A.z) * ez) / e2, 0.34, 0.66);
@@ -1315,17 +1321,22 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
       overhangZ = capZ - qz;
     }
 
-    // Smooth inverted-pendulum forward weight carry so pelvis glides steadily without braking between every step
+    // Let inertia carry the chassis over the moving triangle. Only a fraction
+    // of the two-foot support shift reaches the pelvis on each crossing.
+    const shift = state.phase === 'DYING' ? 1 : 0.24;
+    comX = frame.footCx + (comX - frame.footCx) * shift;
+    comZ = frame.footCz + (comZ - frame.footCz) * shift;
     const speed = Math.hypot(effVx, effVz);
     let stepCarry = 0.56;
     if (state.activeStepLeg >= 0) {
       const aL = legs[state.activeStepLeg];
-      if (aL.cycle === 'UNLOAD') stepCarry = 0.48;
+      if (aL.cycle === 'UNLOAD') stepCarry += 0.08 * smooth(aL.cycleT);
       else if (aL.cycle === 'LIFT' || aL.cycle === 'SWING' || aL.cycle === 'APPROACH') stepCarry = 0.64 + 0.28 * smooth(aL.airFrac ?? 0);
-      else stepCarry = 0.86;
+      else stepCarry = 0.92 - 0.36 * smooth(aL.cycleT);
     }
     const balG = opts?.balanceGain ?? 1.0;
-    const leadLim = stanceR * (paceK > 1.4 ? 0.34 : 0.26) * stepCarry * (0.45 + 0.55 * balG);
+    const surge = smooth(clamp((paceK - 1.25) / 0.3, 0, 1));
+    const leadLim = stanceR * (0.26 + 0.08 * surge) * stepCarry * (0.45 + 0.55 * balG);
     const rawLeadX = speed > 0.5 ? clamp((effVx / speed) * leadLim, -leadLim, leadLim) : 0;
     const rawLeadZ = speed > 0.5 ? clamp((effVz / speed) * leadLim, -leadLim, leadLim) : 0;
     const leadAlpha = Math.min(1, dt * (3.4 / timeScale));
@@ -1390,15 +1401,13 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
     const ohLat = (overhangX * rgtX + overhangZ * rgtZ) / Math.max(20, stanceR);
     const wantPitch = clamp(fwdSpd * (0.0032 / timeScale) + ohFwd * 0.032 - crouchOffset * (0.004 / scaleK), -0.09, 0.08);
     const wantRoll = clamp(-latSpd * (0.0036 / timeScale) - ohLat * 0.036 - state.yawVel * 0.14, -0.08, 0.08);
-    const rotScale = opts?.rotScale ?? 1.0;
-    const kRot = (26 * rotScale) / (timeScale * timeScale), cRot = (10.4 * Math.sqrt(Math.max(0.15, rotScale))) / timeScale;
+    // The failing controller integrates tilt and angular momentum itself.
+    if (state.phase === 'DYING') return;
+    const kRot = 26 / (timeScale * timeScale), cRot = 10.4 / timeScale;
     state.pitchVel += ((wantPitch - state.pitch) * kRot - state.pitchVel * cRot) * dt;
     state.rollVel += ((wantRoll - state.roll) * kRot - state.rollVel * cRot) * dt;
-    const pLo = -(opts?.rotClamp ?? 0.14);
-    const pHi = opts?.rotClamp ?? 0.12;
-    const rLim = opts?.rotClamp ?? 0.12;
-    state.pitch = clamp(state.pitch + state.pitchVel * dt, pLo, pHi);
-    state.roll = clamp(state.roll + state.rollVel * dt, -rLim, rLim);
+    state.pitch = clamp(state.pitch + state.pitchVel * dt, -0.14, 0.12);
+    state.roll = clamp(state.roll + state.rollVel * dt, -0.12, 0.12);
   }
 
   function shouldSuccumb() {
@@ -1592,17 +1601,10 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
       const j = Math.floor(random() * (i + 1));
       const tmp = motorFailOrder[i]; motorFailOrder[i] = motorFailOrder[j]; motorFailOrder[j] = tmp;
     }
-    const dysfunctionDur = (1.68 + random() * 0.52) * rt;
-    const recoveryDur = (2.34 + random() * 0.56) * rt;
-    const instabilityDur = (0.72 + random() * 0.24) * rt;
-    const recoveryAttempts = 2 + Math.floor(random() * 3); // 2..4 failed corrective steps
-    const correctiveTimes = [];
-    for (let r = 0; r < recoveryAttempts; r++) {
-      const frac = (r + 0.16 + random() * 0.44) / recoveryAttempts;
-      correctiveTimes.push(frac * recoveryDur * 0.86);
-    }
-    correctiveTimes.sort((a, b) => a - b);
-
+    const dysfunctionDur = Math.max(baseSwingDur * 1.25, (3.15 + random() * 0.72) * rt);
+    const recoveryDur = Math.max(baseSwingDur * 1.65, (4.35 + random() * 0.80) * rt);
+    const instabilityDur = (1.18 + random() * 0.32) * rt;
+    const catchAt = (0.08 + random() * 0.08) * recoveryDur;
     const swaySign = random() < 0.5 ? -1 : 1;
     const swayAmp = 0.84 + random() * 0.36;
     const preDur = dysfunctionDur + recoveryDur;
@@ -1633,9 +1635,8 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
       dysfunctionDur,
       recoveryDur,
       instabilityDur,
-      recoveryAttempts,
-      recoveryIdx: 0,
-      correctiveTimes,
+      catchAt,
+      catchStarted: false,
       swaySign,
       swayAmp,
       pulses,
@@ -1841,13 +1842,13 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
       pLeg.spasmFlex = clamp(p.dir * 0.011 * env * jerk, -0.014, 0.014);
     }
 
-    // Intermittent weapon-core brownout flicker + high-frequency head tremor.
-    const slotHz = isRecovery ? 15.0 : 10.5;
-    const stepSlot = Math.floor(state.age * slotHz + (state.seed & 7));
-    const hashFlick = Math.abs(Math.sin(stepSlot * 12.9898 + 78.233)) % 1;
-    const dimBase = isRecovery ? (0.58 - 0.24 * u) : (0.94 - 0.36 * u);
-    const flicker = hashFlick < (isRecovery ? 0.34 : 0.22) ? 0.14 : hashFlick > 0.86 ? 1.0 : 0.62;
-    state.coreGlow = clamp(pulsePeak > 0.30 ? (dimBase * flicker * 0.35 + pulsePeak * 0.72) : (dimBase * flicker), 0.04, 1.0);
+    // Hold each outage long enough to read at low frame rates. Motor surges
+    // briefly relight the eye, then the supply drops out under load.
+    const slot = Math.floor(fault.preTime * 6 / rt);
+    const supply = Math.abs(Math.sin(slot * 12.9898 + (state.seed & 255)));
+    const power = isRecovery ? 0.82 - 0.28 * su : 1 - 0.18 * su;
+    state.coreGlow = supply < (isRecovery ? 0.55 : 0.38)
+      ? 0.015 : Math.min(1, power * (0.66 + 0.34 * supply) + pulsePeak * 0.28);
 
     const isLat = fault.variant === 'LATERAL_TOPPLING';
     const isBack = fault.variant === 'BACKWARD_TOPPLING';
@@ -1861,24 +1862,16 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
     const wave = (oscA * 0.70 + oscB * 0.30) * envSway;
     const crossWave = Math.cos(tS * 3.10 + seedPh * 1.6) * envSway;
 
-    // Late, under-powered corrective step attempts during FAILED_RECOVERY (never folding knees!).
-    let preferStepLeg = -1, stepShortMul = 1.0, stepErrLat = 0;
-    if (isRecovery && fault.recoveryIdx < fault.correctiveTimes.length && state.deathStageTime >= fault.correctiveTimes[fault.recoveryIdx]) {
-      const fdx = state.deathFallDir.x, fdz = state.deathFallDir.z;
-      let best = fault.motorFailOrder[fault.recoveryIdx % 3], bestD = -Infinity;
+    // Reach toward the tipping edge. Retry as the chassis shifts if the slab
+    // boundary or the current stance leaves no room for a meaningful step.
+    let preferStepLeg = -1;
+    if (isRecovery && !fault.catchStarted && state.deathStageTime >= fault.catchAt && u < 0.55) {
+      const fd = state.deathFallDir;
+      let bestD = -Infinity;
       for (let i = 0; i < 3; i++) {
         if (!legs[i].anchored || i === state.lastStepLeg) continue;
-        const d = (legs[i].x - state.pelvis.x) * fdx + (legs[i].z - state.pelvis.z) * fdz;
-        if (d > bestD) { bestD = d; best = i; }
-      }
-      if (state.activeStepLeg < 0 && legs[best]?.anchored) {
-        preferStepLeg = best;
-        // Too-short, slightly mistimed lateral catch footstep -> fails to reclaim CoM.
-        stepShortMul = 0.74 + 0.10 * (fault.recoveryIdx & 1);
-        stepErrLat = fault.swaySign * ((fault.recoveryIdx & 1) ? 1 : -1) * stanceR * 0.22;
-        fault.recoveryIdx++;
-      } else if (state.deathStageTime > fault.correctiveTimes[fault.recoveryIdx] + 0.35 * rt) {
-        fault.recoveryIdx++;
+        const d = (legs[i].x - state.pelvis.x) * fd.x + (legs[i].z - state.pelvis.z) * fd.z;
+        if (d > bestD) { bestD = d; preferStepLeg = i; }
       }
     }
 
@@ -1896,14 +1889,14 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
     const rigidSlump = -H * ((isRecovery ? 0.018 : 0.008) * u + 0.012 * pulsePeak);
     stepLocomotion(dt, wantVx, wantVz, wrapAngle(state.yaw + crossWave * 0.12), 1.0, rigidSlump, {
       pivotTrigger: 0.48,
-      rotClamp: 0.54,
-      rotScale: isRecovery ? 0.04 : 0.10,
+      lockFeet: preferStepLeg < 0,
       balanceGain: balK,
-      cadenceMul: isRecovery ? (1.28 + 0.62 * u) : (1.0 + 0.22 * u),
+      cadenceMul: isRecovery ? 0.96 : 1,
       preferStepLeg,
-      stepShortMul,
-      stepErrLat,
+      stepShortMul: 0.74,
+      stepErrLat: -fault.swaySign * stanceR * 0.22,
     });
+    if (preferStepLeg >= 0 && state.activeStepLeg >= 0) fault.catchStarted = true;
 
     // Erratic unstable load transfer telemetry on anchored legs during FAILED_RECOVERY.
     if (isRecovery) {
@@ -1946,7 +1939,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
     // Keep crouchRatio minimal so all 3 legs maintain tall rigid articulation throughout dysfunction & recovery.
     solveConstrained3LinkIK(dt, clamp(0.06 + 0.09 * (isRecovery ? u : u * 0.5) + 0.03 * pulsePeak, 0, 0.18), false);
 
-    if (u >= 1) {
+    if (u >= 1 && state.activeStepLeg < 0) {
       if (!isRecovery) {
         enterDeathStage('FAILED_RECOVERY');
       } else {
@@ -1980,7 +1973,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
     const primarySign = isLat ? -state.deathSide : (fault.pitchSign || 1);
     const fd = fault.fdFixed;
     const perpX = -fd.z, perpZ = fd.x;
-    const gEff = 9.81 * 3.85 * Math.pow(Math.max(1, H / 200), 0.36);
+    const gEff = 9.81;
     const headArm = 5.4 * scaleK;
     const maxRoll = fault.maxRollLim ?? 1.48;
     const maxPitch = fault.maxPitchLim ?? 1.48;
@@ -2006,8 +1999,8 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         const pulse = i === fault.failOrder[0] ? Math.max(0, 1 - iu * 1.6) : 0;
         legs[i].conduitPulse = Math.max(pulse, legs[i].conduitPulse - dt * 2.4);
       }
-      const flick = (Math.abs(Math.sin(Math.floor(state.age * 18) * 37.7)) % 1) < 0.38 ? 0.08 : 0.66;
-      state.coreGlow = clamp((0.36 - 0.18 * iu) * flick, 0.02, 0.55);
+      const flick = (Math.abs(Math.sin(Math.floor(state.age * 7 / rt) * 2.37)) % 1) < 0.38 ? 0.08 : 0.66;
+      state.coreGlow = clamp((0.84 - 0.34 * iu) * flick, 0.02, 0.55);
     } else if (inTopple) {
       state.deathCollapseT += dt;
       state.deathControl.motorTorqueK = 0;
@@ -2017,8 +2010,8 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
       state.fallenBlend = Math.min(1.0, state.fallenBlend + dt * 1.8);
       for (let i = 0; i < 3; i++) legs[i].conduitPulse = Math.max(0, legs[i].conduitPulse - dt * 3.0);
       const fallFrac = clamp((state.deathAngle - 0.40) / 1.04, 0, 1);
-      const flick = (Math.abs(Math.sin(Math.floor(state.age * 20) * 19.1)) % 1) < 0.45 ? 0.06 : 0.90;
-      state.coreGlow = clamp((1 - fallFrac) * 0.28 * flick, 0, 0.38);
+      const flick = (Math.abs(Math.sin(Math.floor(state.age * 6 / rt) * 2.37)) % 1) < 0.45 ? 0.06 : 0.90;
+      state.coreGlow = clamp((1 - fallFrac) * 0.42 * flick, 0, 0.38);
     } else if (inSettle) {
       state.deathSettleT += dt / (1.42 * rt);
       state.deathControl.motorTorqueK = 0;
@@ -2055,7 +2048,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         armAlpha = Math.max(0.04 / (rt * rt), lurch + (lever > 0 ? armAlpha * 0.65 : 0) - resist) - fault.armOmega * 1.15;
       } else {
         // Pure gravitational overturning torque once past the point of no return.
-        armAlpha = Math.max(0.30 / (rt * rt), armAlpha * 2.45) - fault.armOmega * 0.08;
+        armAlpha = Math.max(0.15 / (rt * rt), armAlpha) - fault.armOmega * 0.08;
       }
 
       const maxArmOmega = (inInstab ? 0.62 : 1.24) / rt;
@@ -2908,19 +2901,19 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         const rollP = random();
         if (dist > fireRangeMax * 1.15 && rollP < 0.58) {
           state.paceMode = 'SURGE';
-          state.paceMul = 1.48 + random() * 0.24;
+          state.targetPace = 1.48 + random() * 0.24;
           state.paceTimer = 3.2 + random() * 3.0;
         } else if (rollP < 0.30) {
           state.paceMode = 'STALK';
-          state.paceMul = 0.70 + random() * 0.16;
+          state.targetPace = 0.70 + random() * 0.16;
           state.paceTimer = 2.6 + random() * 2.4;
         } else if (rollP < 0.72) {
           state.paceMode = 'STRIDE';
-          state.paceMul = 1.05 + random() * 0.18;
+          state.targetPace = 1.05 + random() * 0.18;
           state.paceTimer = 3.6 + random() * 3.4;
         } else {
           state.paceMode = 'SURGE';
-          state.paceMul = 1.42 + random() * 0.24;
+          state.targetPace = 1.42 + random() * 0.24;
           state.paceTimer = 2.8 + random() * 2.6;
         }
       }
@@ -2948,6 +2941,7 @@ export function createTripodEntity(spec, spawnTarget, seed, startTime = 0, helpe
         setPhase('OBSERVING', obsDur);
       } else {
         if (dist < Math.max(220, H * 1.1)) pickNextTarget();
+        state.paceMul += (state.targetPace - state.paceMul) * (1 - Math.exp(-dt * 1.8 / timeScale));
         const effWalk = walkSpeed * state.paceMul * (ALIEN_TUNING.walkSpeedMul || 1.0);
         const stance = state.paceMode === 'SURGE' ? 1.08 : 1.0;
         stepLocomotion(dt, moveX * effWalk, moveZ * effWalk, desiredYaw, stance, 0, { pivotTrigger: 0.62 });

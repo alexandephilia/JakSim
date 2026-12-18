@@ -129,13 +129,13 @@ export function put3DText(LMK, mat, text, wx, y0, wz, nx, nz, charH, depth, fid 
   let totalU = 0;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    const fn = _GLYPHS[ch] || _GLYPHS[ch.toUpperCase()];
+    const fn = opts?.glyphs?.[ch] || _GLYPHS[ch] || _GLYPHS[ch.toUpperCase()];
     const g = fn ? fn() : { adv: 0.44, shapes: [] };
     items.push({ u: totalU, shapes: g.shapes });
     totalU += g.adv + (i < text.length - 1 ? track : 0);
   }
   const halfU = totalU * 0.5;
-  const bev = Math.min(depth * 0.08, charH * 0.014);
+  const bev = Math.min(depth * 0.08, charH * 0.014, opts?.maxBevel ?? Infinity);
   for (const it of items) {
     for (const sh of it.shapes) {
       const g = new THREE.ExtrudeGeometry(sh, {
@@ -144,7 +144,7 @@ export function put3DText(LMK, mat, text, wx, y0, wz, nx, nz, charH, depth, fid 
         bevelThickness: bev,
         bevelSize: bev,
         bevelSegments: 1,
-        curveSegments: 2,
+        curveSegments: opts?.curveSegments ?? 2,
       });
       if (shearMat) g.applyMatrix4(shearMat);
       g.scale(charH, charH, 1.0);

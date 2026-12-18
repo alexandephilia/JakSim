@@ -97,7 +97,7 @@ test('drag continues producing; simultaneous replies survive a turn but not a ch
   complete(3);
   assert.equal(s.stats().workerInFlight,1,'old completion cannot release the new reservation');
   assert.equal(s.stats().readyQueue,0);
-  const scopeName = jobs[0].tag.replace('place:', 'placeCell:');
+  const scopeName = jobs[0].tag.replace('place:', 'placeCell:') + ':0';
   assert.ok(ctx.resources.getScope(scopeName));
   s.disposeAll();
   complete(4);

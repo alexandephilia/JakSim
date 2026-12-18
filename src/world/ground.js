@@ -1446,7 +1446,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
       : terrain.getWaterY(a.wType, a.layer, false);
     const basin = a.contained ? addFountainBasin(ctx, a.rings, wy, { id: a.r.id, foundation: a.A >= 30 && a.A <= 60000 }) : 0;
     const surface = markBasinWater(flatPoly(a.rings, wy, id, a.wType, 0), basin);
-    (B.wa ||= new Buckets()).add(gndChunkKey(...a.rings[0][0]), surface);
+    (B.wa ||= new Buckets()).add(gndLiteChunkKey(...a.rings[0][0]), surface);
     if (!basin) ctx.waterSurfaces.push({ rings: a.rings, x0: a.x0, z0: a.z0, x1: a.x1, z1: a.z1, y: wy });
     if (a.r.id === 'w1155592733') a.rings.idSkip = 1;
     if (a.r.id === 'w692558957' || a.r.id===PEMUDA_POOL) a.rings.customCoping = 1;
@@ -1474,8 +1474,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     const areaGeo = (terrain.mode !== 'flat' && (k === 1 || k === 9 || k === 7 || touchesRiver))
       ? subdividedFlatPoly(rings, y, id)
       : flatPoly(rings, y, id);
-    const isDedicatedGnd = k === 0 || k === 1 || k === 2 || k === 9;
-    const areaChunkKey = isDedicatedGnd ? gndChunkKey(...rings[0][0]) : gndLiteChunkKey(...rings[0][0]);
+    const areaChunkKey = gndLiteChunkKey(...rings[0][0]);
     const matLv = Math.min(ADLV.get(r) || 0, 1);
     (B[k + '|' + matLv] ||= new Buckets()).add(areaChunkKey, areaGeo); /* fisik Y sudah dipisah 18mm per level -> cukup 2 pita polygonOffset */
     if (k === 1 || k === 9) GREEN.push(rings); else NON_GREEN.push(rings);
@@ -1498,8 +1497,8 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     NON_GREEN.push(rings);
   }
   /* hamparan rumput hijau terawat Kompleks Istana Kepresidenan (6,8 ha) + Kompleks Mahkamah Agung RI di timurnya */
-  { const ir = orient([ISTANA_BOUND]); (B[1] ||= new Buckets()).add(gndChunkKey(-367, -1550), subdividedFlatPoly(ir, 0.040, -1)); GREEN.push(ir); }
-  { const mr = orient([MA_BOUND]); (B[1] ||= new Buckets()).add(gndChunkKey(-116, -1490), subdividedFlatPoly(mr, 0.040, -1)); GREEN.push(mr); }
+  { const ir = orient([ISTANA_BOUND]); (B[1] ||= new Buckets()).add(gndLiteChunkKey(-367, -1550), subdividedFlatPoly(ir, 0.040, -1)); GREEN.push(ir); }
+  { const mr = orient([MA_BOUND]); (B[1] ||= new Buckets()).add(gndLiteChunkKey(-116, -1490), subdividedFlatPoly(mr, 0.040, -1)); GREEN.push(mr); }
   /* Taman Kolam Air Mancur Masjid Istiqlal (sekeliling w692558957 antara viaduk KRL, Jl. Inspeksi Kereta, Jl. Perwira, Jl. Al Ikhlas, & Kali Ciliwung):
      poligon rumput berlubang tepat di kolam w692558957 -> mengganti pelat beton abu gelap & bercak barat laut dengan lanskap hijau alami 1:1 Satelit Google Maps! */
   {
@@ -1514,7 +1513,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
         [256.5, -1288.0],
       ]])[0];
       const rings = [parkOuter, pondHoleCW];
-      (B[1] ||= new Buckets()).add(gndChunkKey(337, -1298), subdividedFlatPoly(rings, 0.044, -1));
+      (B[1] ||= new Buckets()).add(gndLiteChunkKey(337, -1298), subdividedFlatPoly(rings, 0.044, -1));
       GREEN.push(rings);
     }
   }
@@ -1527,7 +1526,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     const putGreen = (poly, y = 0.052) => {
       const rg = orient([poly]);
       const g = Math.abs(areaR(rg[0])) > 900 ? subdividedFlatPoly(rg, y, -1) : flatPoly(rg, y, -1);
-      (B[1] ||= new Buckets()).add(gndChunkKey(poly[0][0], poly[0][1]), g);
+      (B[1] ||= new Buckets()).add(gndLiteChunkKey(poly[0][0], poly[0][1]), g);
       GREEN.push(rg);
     };
     /* 1) Grove pohon padat sudut barat-daya kompleks 5-bay (x=-4168..-4098, z=-30..+24) */
@@ -1551,7 +1550,7 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
       const aRd = g.attributes.aRoad, aRd2 = g.attributes.aRoad2;
       if (aRd) for (let i = 0; i < aRd.count; i++) aRd.setXYZ(i, 24, 1, 0);
       if (aRd2) for (let i = 0; i < aRd2.count; i++) aRd2.setXY(i, 100, 1);
-      urbanLotB.add(gndChunkKey(poly[0][0], poly[0][1]), g);
+      urbanLotB.add(gndLiteChunkKey(poly[0][0], poly[0][1]), g);
       NON_GREEN.push(rg);
     };
     // Zona A — Tanjung Duren Selatan (barat Jl. Way Besay & kampung padat timur Gg. H. Sanip / Gg. Bacang, bebas grove & Pengairan Tennis Courts!)
@@ -1568,6 +1567,10 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
     putUrbanPad([[-3896, 618], [-3724, 618], [-3746, 702], [-3826, 765], [-3896, 860]]);
     putUrbanPad([[-3682, 618], [-3610, 618], [-3610, 916], [-3868, 916], [-3846, 858], [-3782, 765], [-3704, 702]]);
     putUrbanPad([[-3768, 165], [-3585, 165], [-3585, 618], [-3682, 618], [-3672, 548], [-3630, 489], [-3722, 343], [-3774, 240]]);
+    // Koridor Slipi – Harapan Kita – Kota Bambu Selatan – Slipi Jaya – Wisma 77/76 (hilangkan terrain rumput polos di bawah gedung & kampus!)
+    putUrbanPad([[-3595, -68], [-3348, -68], [-3348, 938], [-3595, 938]]); // Sisi barat S. Parman (BRI, Kimia Farma, Wisma Slipi, SMAN 15, Komplek BI, Plaza Slipi Jaya, Pasar Slipi)
+    putUrbanPad([[-3348, -68], [-2905, -68], [-2905, 448], [-3348, 448]]); // Kompleks RSAB Harapan Kita, RSJPD Harapan Kita, RS Kanker Dharmais, Panin Life, Amaris, Kota Bambu Selatan
+    putUrbanPad([[-3348, 448], [-2905, 448], [-2905, 938], [-3348, 938]]); // Koridor Skyline Slipi (Wisma 81 TOTO, Bukopin, Wisma Asia BCA, Menara Peninsula, Wisma 77/76, SDN 07 & SMKN 17)
     urbanLotB.flush(matUrbanLot, { keepForPicking: false });
   }
   /* lapisan sarang dipisah tegas dalam pita polygonOffset [+10.5 .. +3.0]:

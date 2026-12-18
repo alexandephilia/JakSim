@@ -22,12 +22,22 @@ import {
   AFF_CAFE,
   AFF_MINIMARKET,
   AFF_SCHOOL,
+  AFF_UNIVERSITY,
+  AFF_HOTEL,
   AFF_HOSPITAL,
   AFF_MOSQUE,
   AFF_CIVIC,
   AFF_STATION,
+  AFF_SPBU,
 } from './citywide-world-intelligence.js';
 import { clamp } from './unified-agent-kernel.js';
+import {
+  BLDG_ZONE_GROUND_PUBLIC,
+  BLDG_ZONE_MID_WORK_STUDY,
+  BLDG_ZONE_UPPER_RES_GUEST,
+  BLDG_ZONE_STAFF_DUTY,
+  BLDG_ZONE_COUNT,
+} from './world-state-store.js';
 
 export const BLDG_OCC_TEX_W = 512;
 export const BLDG_OCC_TEX_H = 512;
@@ -47,10 +57,13 @@ const OCC_IDX_TO_KIND = [
   AFF_MOSQUE,     // 10
   AFF_CIVIC,      // 11
   AFF_STATION,    // 12
+  AFF_HOTEL,      // 13
+  AFF_UNIVERSITY, // 14
+  AFF_SPBU,       // 15
 ];
 const OCC_KIND_COUNT = OCC_IDX_TO_KIND.length;
 const OCC_KIND_TO_IDX = new Map(OCC_IDX_TO_KIND.map((k, idx) => [k, idx]));
-const IDX_HOME = 0, IDX_APARTMENT = 1, IDX_RUKO = 2, IDX_OFFICE = 3, IDX_MALL = 4, IDX_CAFE = 6, IDX_MINIMARKET = 7, IDX_CIVIC = 11;
+const IDX_HOME = 0, IDX_APARTMENT = 1, IDX_RUKO = 2, IDX_OFFICE = 3, IDX_MALL = 4, IDX_CAFE = 6, IDX_MINIMARKET = 7, IDX_CIVIC = 11, IDX_HOTEL = 13, IDX_UNIVERSITY = 14;
 
 function smooth01(a, b, x) {
   const t = clamp((x - a) / ((b - a) || 1e-6), 0, 1);
@@ -92,11 +105,44 @@ export function computeBuildingOccTexel(aff, wCtx, out4) {
   const lebaranK = wCtx?.lebaranK ?? 0;
   const rain = wCtx?.rainIntensity ?? 0;
 
-  /* 2) Real citizen occupancy ratio from CITY_INTEL authoritative ledger */
-  const cap = Math.max(2, aff.capacity || 12);
-  const liveRatio = clamp((aff.occCount || 0) / cap, 0, 1);
+  /* 2) Authoritative live 4-zone occupancy mode (when backed by CitizenPopulationLedger — ZERO fake 0.62 empty glow!) */
+  const cap = Math.max(1, aff.expectedLiveCap || aff.capacity || 12);
+  const liveOcc = aff.occCount || 0;
+  const liveRatio = clamp(liveOcc / cap, 0, 1);
 
-  /* 3) Operating-hours & Jakarta urban-rhythm baseline by architectural function */
+  if (aff._liveAuthoritative) {
+    const z0 = aff._zone0 || 0; // ground public
+    const z1 = aff._zone1 || 0; // mid work/study
+    const z2 = aff._zone2 || 0; // upper residential/hotel guest
+    const z3 = aff._zone3 || 0; // staff on duty
+    const totalLive = z0 + z1 + z2 + z3;
+    const effTotal = totalLive > 0 ? totalLive : liveOcc;
+    if (effTotal <= 0) {
+      /* Empty / evacuated / closed building with zero occupants inside emits ZERO fake scheduled glow! */
+      const nightSecLight = (aff.kind === AFF_HOSPITAL || aff.kind === AFF_STATION || aff.kind === AFF_HOTEL || aff.kind === AFF_SPBU) ? 0.14 : 0.0;
+      out4[0] = (nightSecLight * 255 + 0.5) | 0;
+      out4[1] = 0;
+      out4[2] = (nightSecLight * 255 + 0.5) | 0;
+      out4[3] = nightSecLight > 0 ? 96 : 0;
+      return out4;
+    }
+    const normTotal = clamp(Math.sqrt(effTotal / cap), 0.05, 1.0);
+    const upperCap = Math.max(1, cap * 0.68);
+    const groundCap = Math.max(1, cap * 0.36);
+    const upperRatio = clamp((z1 + z2) / upperCap, 0, 1);
+    const groundRatio = clamp((z0 + z3) / groundCap, 0, 1);
+    /* Modulate lit brightness strictly by actual occupant presence + operating open flag */
+    const openFlagAuth = aff.isClosed ? 0.18 : 1.0;
+    const flVal = (z1 + z2) > 0 ? clamp(0.18 + Math.sqrt(upperRatio) * 0.82, 0.12, 1.0) : (effTotal > 0 ? normTotal * 0.35 : 0);
+    const grVal = (z0 + z3) > 0 ? clamp(0.22 + Math.sqrt(groundRatio) * 0.78, 0.14, 1.0) : (effTotal > 0 ? normTotal * 0.35 : 0);
+    out4[0] = Math.min(255, Math.max(0, (normTotal * 255 + 0.5) | 0));
+    out4[1] = Math.min(255, Math.max(0, (flVal * 255 + 0.5) | 0));
+    out4[2] = Math.min(255, Math.max(0, (grVal * 255 + 0.5) | 0));
+    out4[3] = Math.min(255, Math.max(0, (openFlagAuth * 255 + 0.5) | 0));
+    return out4;
+  }
+
+  /* 3) Operating-hours & Jakarta urban-rhythm baseline (standalone/unseeded fallback) */
   const kind = aff.kind || AFF_HOME;
   let schedOcc = 0.40;
   let floorAct = 0.65;
@@ -147,10 +193,23 @@ export function computeBuildingOccTexel(aff, wCtx, out4) {
     schedOcc = clamp(Math.max(open * (0.45 + 0.45 * retailK), eveRes, sahurK * 0.55), 0.12, 0.95);
     floorAct = clamp(Math.max(open * 0.55, eveRes * 0.9, sahurK * 0.7), 0.14, 0.95);
     groundAct = clamp(open * 0.88 + iftarK * 0.35 + 0.10, 0.10, 0.98);
-  } else if (kind === AFF_HOSPITAL || kind === AFF_STATION) {
+  } else if (kind === AFF_HOSPITAL || kind === AFF_STATION || kind === AFF_SPBU) {
     schedOcc = clamp(0.62 + 0.32 * Math.max(workK, retailK), 0.55, 0.98);
-    floorAct = 0.88;
+    floorAct = kind === AFF_SPBU ? 0.50 : 0.88;
     groundAct = 0.95;
+  } else if (kind === AFF_HOTEL) {
+    /* Dedicated 24/7 Hotel profile: warm bright lobby/porte-cochere always, evening/night guest rooms + restaurant */
+    const guestEve = smooth01(17.5, 20.5, h) * (1 - smooth01(23.2, 25.0, h)) * 0.86;
+    const guestMorn = smooth01(5.8, 7.5, h) * (1 - smooth01(9.8, 11.2, h)) * 0.62;
+    schedOcc = clamp(Math.max(0.38, guestEve, guestMorn, nightK * 0.65), 0.35, 0.96);
+    floorAct = clamp(Math.max(0.28, guestEve * 0.94, guestMorn * 0.72), 0.24, 0.96);
+    groundAct = clamp(0.76 + Math.max(lunchK, nightK, guestEve) * 0.22, 0.72, 0.98);
+  } else if (kind === AFF_UNIVERSITY) {
+    const uniDay = (isCfd || lebaranK > 0.4) ? 0.14 : 1.0;
+    const cls = smooth01(7.0, 8.2, h) * (1 - smooth01(20.0, 22.0, h));
+    schedOcc = clamp(cls * 0.90 * uniDay + 0.05, 0.04, 0.95);
+    floorAct = clamp(cls * uniDay, 0.05, 0.95);
+    groundAct = clamp(cls * 0.86 * uniDay + 0.12, 0.10, 0.94);
   } else if (kind === AFF_SCHOOL) {
     const schoolDay = (isCfd || lebaranK > 0.4) ? 0.05 : 1.0;
     const cls = smooth01(6.5, 7.5, h) * (1 - smooth01(14.5, 16.5, h));
@@ -337,11 +396,14 @@ export function createBuildingOccupancyGpu(ctx, registry) {
     /* Partial structural loss and displaced residents from the population field dim the building's
        windows and occupants the same way the logical census counts them (full loss stays aff.destroyed). */
     const pf = ctx.populationField && ctx.populationField.nItems ? ctx.populationField : null;
+    const zoneOccArr = registry.affZoneOcc || null;
+    const liveAuth = Boolean(registry._liveAuthoritativeOccupancy && zoneOccArr);
 
-    /* Precompute 13-entry per-kind baseline RGBA8 LUT (13 calls instead of 107,835 -> 50x-100x faster, 0 byte delta!) */
+    /* Precompute per-kind baseline RGBA8 LUT (16 entries -> 50x-100x faster when unseeded) */
     const lutWCtx = hasHazard ? { ...wCtx, isOutageAt: null } : wCtx;
     for (let k = 0; k < OCC_KIND_COUNT; k++) {
       _kindDummy.kind = OCC_IDX_TO_KIND[k];
+      _kindDummy._liveAuthoritative = liveAuth;
       computeBuildingOccTexel(_kindDummy, lutWCtx, _tmp4);
       _baseR[k] = _tmp4[0];
       _baseG[k] = _tmp4[1];
@@ -352,6 +414,17 @@ export function createBuildingOccupancyGpu(ctx, registry) {
     const items = registry.items;
     let changed = false;
 
+    const syncAffZones = (aff) => {
+      aff._liveAuthoritative = liveAuth;
+      if (liveAuth && aff.id >= 0) {
+        const zb = aff.id * BLDG_ZONE_COUNT;
+        aff._zone0 = zoneOccArr[zb + BLDG_ZONE_GROUND_PUBLIC] | 0;
+        aff._zone1 = zoneOccArr[zb + BLDG_ZONE_MID_WORK_STUDY] | 0;
+        aff._zone2 = zoneOccArr[zb + BLDG_ZONE_UPPER_RES_GUEST] | 0;
+        aff._zone3 = zoneOccArr[zb + BLDG_ZONE_STAFF_DUTY] | 0;
+      }
+    };
+
     if (globalChanged || hasHazard) {
       let litCnt = 0, darkCnt = 0;
       let offSum = 0, offN = 0, retSum = 0, retN = 0, homSum = 0, homN = 0;
@@ -360,6 +433,7 @@ export function createBuildingOccupancyGpu(ctx, registry) {
         const fid = fids[i];
         const k = kinds[i];
         const sp = specialFlags[i];
+        syncAffZones(aff);
         const occ = aff.occCount | 0;
         lastOcc[i] = occ;
         const o = fid * 4;
@@ -384,8 +458,8 @@ export function createBuildingOccupancyGpu(ctx, registry) {
         }
         if (a === 0) darkCnt++;
         else if (r > 35 || b > 80) litCnt++;
-        if (k === IDX_OFFICE || k === IDX_CIVIC) { offSum += r; offN++; }
-        else if (k === IDX_CAFE || k === IDX_MALL || k === IDX_RUKO || k === IDX_MINIMARKET) { retSum += r; retN++; }
+        if (k === IDX_OFFICE || k === IDX_CIVIC || k === IDX_UNIVERSITY) { offSum += r; offN++; }
+        else if (k === IDX_CAFE || k === IDX_MALL || k === IDX_RUKO || k === IDX_MINIMARKET || k === IDX_HOTEL) { retSum += r; retN++; }
         else if (k === IDX_HOME || k === IDX_APARTMENT) { homSum += r; homN++; }
       }
       stats.activeLitBuildings = litCnt;
@@ -401,13 +475,16 @@ export function createBuildingOccupancyGpu(ctx, registry) {
         const sp = specialFlags[i];
         if (occ === lastOcc[i] && !aff.destroyed && !aff.burning && (sp & 1) === 0) continue;
         lastOcc[i] = occ;
+        syncAffZones(aff);
         const fid = fids[i];
         const k = kinds[i];
         const o = fid * 4;
+        const pfK = pf ? _pfPresenceK(pf, aff.id) : 1;
         let r, g, b, a;
         if ((sp & 1) !== 0) {
           const pIdx = parentAffIdx[i];
           if (pIdx >= 0) {
+            syncAffZones(items[pIdx]);
             computeBuildingOccTexel(items[pIdx], wCtx, _tmp4);
             r = _tmp4[0]; g = _tmp4[1]; b = _tmp4[2]; a = _tmp4[3];
             computeBuildingOccTexel(aff, wCtx, _tmp4);
@@ -422,6 +499,7 @@ export function createBuildingOccupancyGpu(ctx, registry) {
           computeBuildingOccTexel(aff, wCtx, _tmp4);
           r = _tmp4[0]; g = _tmp4[1]; b = _tmp4[2]; a = _tmp4[3];
         }
+        if (pfK < 0.999) { r = (r * pfK + 0.5) | 0; g = (g * pfK + 0.5) | 0; b = (b * pfK + 0.5) | 0; }
         if (data[o] !== r || data[o + 1] !== g || data[o + 2] !== b || data[o + 3] !== a) {
           data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = a;
           changed = true;

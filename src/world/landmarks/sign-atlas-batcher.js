@@ -330,6 +330,7 @@ export function createSignAtlasBatcher(ctx) {
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
       m.updateMatrix();
+      ctx.stageArchitecture?.(m);
       scene.add(m);
       if (LMK_DETAIL) {
         m.visible = false;
@@ -414,6 +415,7 @@ export function createSignAtlasBatcher(ctx) {
       m.matrixAutoUpdate = false;
       m.updateMatrix();
       m.userData.unit = 'archSignAtlas';
+      ctx.stageArchitecture?.(m);
       scene.add(m);
       if (LMK_DETAIL) {
         m.visible = false;

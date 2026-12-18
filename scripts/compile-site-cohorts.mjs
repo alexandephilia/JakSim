@@ -1,3 +1,7 @@
+import { architectureRegions } from './world-compiler/architecture-regions.mjs';
+import { initMath } from '../src/core/math.js';
+import { insetHost, hostHeight, idSeed } from '../src/world/buildings/host-frame.js';
+import { compilePages } from './world-compiler/site-pages.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -128,7 +132,7 @@ export function compileCohorts(suffix,ownership,queue) {
   for (const r of raw) {
     if (r.k!=='b' && r.k!=='p') continue;
     const [x0,z0,x1,z1]=bounds(r.r[0],q),x=(x0+x1)/2,z=(z0+z1)/2;
-    if (!(r.mh>16) && windows.some(([,v])=>x1>=v[0]-32 && z1>=v[1]-32 && x0<=v[2]+32 && z0<=v[3]+32))
+    if (!(r.mh>16))
       reserve({surfaceId:`${r.k}:${r.id}:${seen.get(r.id)||0}`,owner:r.id,domain:'building_plinth',
         x0,z0,x1,z1,yMax:0},r.r.map(decode));
     if (r.k==='p') { parts++; continue; }
@@ -161,11 +165,13 @@ export function compileCohorts(suffix,ownership,queue) {
     if (window) increment(pilot,role);
     if (queue) queue({site:siteId(r.id),entity:'shell',stage:'route',source:r.id,ordinal,district,window,role,
       typ:p.inferredTypName,typSource:p.typSource,address:p.roadName,street,group:p.groupId,confidence:p.frontConfidence,x,z});
-    if (window && profiles.includes(role)) selected.push({r,role,p:{...p},ring,street});
+    if (profiles.includes(role)) selected.push({r,role,p:{...p},ring,street});
   }
   if (total!==store.count) throw new Error(`jakarta.auto / shell / join: ${total} rows for ${store.count} JKP7 records`);
   const distance=(x,z,maxDist)=>intel.minGroundEdgeClearance(x,z,{maxDist,driveOnly:false});
-  const mounts={}, samples={}, accepted={}, diagnostics=[];
+  const math = {};
+  initMath(math);
+  const sites=[], mounts={}, samples={}, accepted={}, diagnostics=[];
   let extendedApproaches=0;
   const source = `world${suffix}.json.gz`;
   for (const list of widths.values()) list.sort((a,b)=>a-b);
@@ -208,9 +214,9 @@ export function compileCohorts(suffix,ownership,queue) {
       normalizeSite(manifest,[raw[0],r,road]);
     } catch (err) {
       // Removing duplicate quantized vertices would renumber JKP7 wall indices.
-      if (err.diagnostic?.stage!=='geometry') throw err;
+      if (!['geometry','graph'].includes(err.diagnostic?.stage)) throw err;
       diagnostics.push(err.diagnostic);
-      increment(reasons,'geometry');
+      increment(reasons,err.diagnostic.stage);
       continue;
     }
     const a=manifest.entities.frontage;
@@ -220,6 +226,11 @@ export function compileCohorts(suffix,ownership,queue) {
     const pitch=median/Math.max(1,Math.round(median/FRONTAGES[role].pitch));
     mounts[r.id]=[a.tags[0],f.edgeIdx,Math.round(a.width*100),Math.round(a.depth*100),...a.anchor,
       Math.round(pitch*100),road.id,street.access==='pedestrian-only'?FRONT_ACCESS.PED_ONLY:FRONT_ACCESS.VEHICLE];
+    const host = insetHost(ring,math.centroid(ring),Math.abs(math.areaR(ring)),math.inRing);
+    const h = hostHeight(r.h,idSeed(r.id));
+    const B = {r:{...r,_ring:ring,h},ring:host,mh:0,fac:[[host,0,h]],typ:p.inferredTypName};
+    const fitFrame = solveParcelFrame(B,store,distance,{roadIntel:intel});
+    if (fitFrame) sites.push({B,f:fitFrame,mount:mounts[r.id]});
     reserve(claim,[zone]);
     if (depth>threshold) extendedApproaches++;
     increment(accepted,role);
@@ -232,7 +243,8 @@ export function compileCohorts(suffix,ownership,queue) {
   const report={version:1,source,key,world,total,parts,unique:seen.size,poolFlags,groupCounts,environment,routes,districts,
     candidates:profiles.reduce((n,k)=>n+(routes[k]||0),0),pilot,reasons,accepted,extendedApproaches,compiled:Object.keys(mounts).length,
     hash:hash(JSON.stringify(mounts)),diagnostics};
-  return {report,samples,pack:{version:1,key,world,mounts}};
+  const pages = queue ? {} : compilePages(suffix,sites);
+  return {report,samples,pack:{version:1,key,world,mounts,pages}};
 }
 
 export function syncCohorts(ownership,check) {
@@ -242,14 +254,15 @@ export function syncCohorts(ownership,check) {
     if (check) throw new Error(`jakarta.auto / cohort / bind: stale ${name}; run npm run compile:sites`);
     writeFileSync(file,text);
   };
+  sync('src/world/buildings/architecture-regions.json',architectureRegions(ownership));
   for (const variant of ['legacy','canonical']) {
     const suffix=variant==='legacy'?'':'-canonical';
     if (suffix && !existsSync(resolve(root,'public/compiled/world-canonical.json.gz'))) continue;
     const {report,pack,samples}=compileCohorts(suffix,ownership);
     sync(`src/world/buildings/site-cohorts${suffix}.json`,pack,false);
-    sync(`docs/site-cohorts${suffix}.json`,report);
+    sync(`docs/site-cohorts${suffix}.json`,report,false);
     if (!suffix) sync('sites/cohorts.samples.json',samples);
-    console.log(`${report.source}: ${report.total} joined, ${report.candidates} candidates, ${report.compiled} pilot mounts`);
+    console.log(`${report.source}: ${report.total} joined, ${report.candidates} candidates, ${report.compiled} citywide mounts`);
   }
 }
 

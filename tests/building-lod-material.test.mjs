@@ -43,9 +43,8 @@ test('near shell and overview proxy share one canonical albedo source', async ()
   assert.match(sky, /setAttribute\('aSkySty'/);
   assert.match(osm, /skyTierRec\.set\(rings\[0\], \[style, this\.meta \? this\.meta\[2\] : -1, seed\]\)/);
   assert.match(osm, /Bk\.set\(k, recordSkyTiers\(/);
-  // Desktop keeps every shell in the overview (small kampung houses used to vanish at the swap).
-  assert.match(osm, /mobileLite \? 5\.8 : 0\)/);
-  assert.match(osm, /mobileLite \? 56 : 0\)/);
+  assert.doesNotMatch(osm, /_skyMinH|_skyMinA/);
+  assert.match(osm, /const sk = k;/);
 });
 
 // Opt in with a local Chrome executable (same harness as disaster-damage-webgl).

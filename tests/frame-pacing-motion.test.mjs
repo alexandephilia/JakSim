@@ -91,8 +91,9 @@ test('frame-loop.js enforces single-rAF guard, clean _dispMs, immediate JIT.proj
   assert.match(fl, /_focusRelCur\.lerp\(_focusRelGoal, fAlpha\)/);
   assert.match(fl, /_focusBandCur \+= \(bandGoal - _focusBandCur\) \* bandAlpha/);
   assert.doesNotMatch(fl, /fxW = MOUSE\.gx;/);
-  // Idle OVERVIEW_SKYLINE pre-upload eliminates 1.2s first zoom-out upload stall
-  assert.match(fl, /_pumpOverviewPreupload\(\)/);
+  // Every swap uses a bounded staging draw before shadow and colour passes.
+  assert.match(fl, /architectureLOD\?\.commit\(inCelPre,_inLod2Overview,.*uploadArchitecture\)/);
+  assert.match(fl, /sm\.geometry\.setDrawRange\(0, 3\)/);
 });
 
 test('pipeline.js stabilizes Bokeh prefilter, smooth fgBypass, cloud lobeTex decoupling, continuous SSCS, 1:1 cirrus camera lockstep, and zero mid-pan desktop RT reallocs', () => {

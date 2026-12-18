@@ -3,15 +3,13 @@ import { buildMtaMedia } from './taman-anggrek-media.js';
 import { plantMtaBanks } from './taman-anggrek-banks.js';
 import * as THREE from 'three';
 import { initKolongTolAndGates } from './kolong-tol-gates.js';
-import { initJakselIconicVenues } from './jaksel-iconic-venues.js';
 import { initSpbuPertaminaSim } from './spbu-pertamina-sim.js';
-import { initTanahAbangHubWaterfront } from './tanah-abang-hub-waterfront.js';
 import { mkOfficialLogoMat, mountLogoFlushOnRing } from './official-logos.js';
 import { put3DText, mk3DChannelMat } from './text-3d.js';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { buildMtaFrontage } from './taman-anggrek-frontage.js';
 import { MTA_PARK, cutMtaPodium } from '../streetscape/mta-access.js';
-import { createRoadCorridorIndex } from '../road-corridor-intel.js';
+import { buildMtaLobby } from './taman-anggrek-lobby.js';
 import { buildMtaSwRooftopGarden } from './taman-anggrek-sw-roof.js';
 import { emitSteppedPlanterBowl } from '../arch/component-builders.js';
 
@@ -102,18 +100,10 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
 
         /* 2) Recessed central entry with separate white mall lettering. */
         {
-          /* Arah lobi cekung menghadap langsung ke Timur (+X ke Jl. S. Parman): u = [0.09, -0.996] (N-S), +v = [+0.996, +0.09] (Timur!) */
-          const fEnt = frame(-3837.5, -541.5, -1.48);
-          /* a) TRUE 3D EXTRUDED ARCHITECTURAL CHANNEL LETTERING "TAMAN ANGGREK" pada architrave baja atap (tertanam rapat, NOL papan datar melayang!) */
-          LMK.put(matAndesite, box(fEnt, 0, 2.05, 27.6, 42.2, 0.65, 1.45), fid);
-          LMK.put(matAndesite, box(fEnt, 0, 2.15, 28.25, 41.6, 4.10, 0.68), fid);
-          LMK.put(matMta3DGold, box(fEnt, 0, 2.48, 28.28, 41.8, 0.16, 0.14), fid);
-          LMK.put(matMta3DGold, box(fEnt, 0, 2.48, 32.22, 41.8, 0.16, 0.14), fid);
-          for (const du of [-19.5, -13.0, -6.5, 0, 6.5, 13.0, 19.5]) {
-            LMK.put(matAndesite, box(fEnt, du, 1.25, 26.8, 0.44, 5.5, 1.95), fid);
-          }
-          const [taSx, taSz] = fEnt.P(0, 2.49);
-          put3DText(LMK, matMta3DWhite, 'TAMAN ANGGREK', taSx, 28.82, taSz, fEnt.v[0], fEnt.v[1], 2.92, 0.56, fid, 0.16, 0.14);
+          const frontage = buildMtaFrontage(ctx,ring,fid,{
+            stone:matAndesite,soil:matMtaSoil,dark:matAndesite,metal:w1Bronze,light:lbGlow,text:matMta3DWhite,
+          });
+          buildMtaLobby(ctx,ring,scaleR(ring,.992),fid,frontage,{ silver:matMtaSilver,stone:matMtaTravDark });
 
           // North Wing sign on the opaque return shown by the site photo,
           // not floating in front of the LED skin. Sign dimensions inferred.
@@ -128,78 +118,20 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
             LMK.put(matMtaTravLight, box(f,0,.19,9.99,w,17.8,1.98), fid);
             for(let y=11.5;y<27.5;y+=1.3) LMK.put(matMtaTravDark,box(f,0,1.181,y,w,.025,.036),fid);
             for(let u=-w/2+.86;u<w/2;u+=1.35) LMK.put(matMtaTravDark,box(f,u,1.192,10.15,.025,17.47,.036),fid);
-            if(wx<-3792||wz<-714)continue;
-            LMK.put(matIkeaBlue,box(f,0,1.31,22.92,w*.82,3.5,.26),fid);
-            const [ix,iz]=f.P(0,1.46);
-            put3DText(LMK,matIkeaYellow,'IKEA',ix,23.47,iz,f.v[0],f.v[1],2.26,.24,fid,.18,.10);
-            LMK.put(matDecathlonBlue,box(f,0,1.31,20.18,w*.82,2.55,.26),fid);
-            const [dx,dz]=f.P(0,1.46);
-            put3DText(LMK,matMta3DWhite,'DECATHLON',dx,20.86,dz,f.v[0],f.v[1],1.20,.10,fid,.10,.12);
           }
 
-          // Main entrance is set against the concave frontage; the mapped
-          // drop-off is asphalt, not a static taxi queue or a second bus stop.
-          const drive = ctx.roadIntel ?? createRoadCorridorIndex((ROADS||[]).filter(({pl})=>pl.p.some(([x,z])=>x> -3880&&x< -3770&&z> -580&&z< -491)));
-          const fDrop = frame(-3840.9,-541.2,-1.24);
-          (ctx.CUSTOM_NO_TREE_RECTS ||= []).push([-3843,-3830,-555,-529]);
-          for (const u of [-3.5,-1.75,0,1.75,3.5]) {
-            LMK.put(w1SkyGlass,box(fDrop,u,.32,.24,1.69,3.54,.16),fid);
-            LMK.put(w1Bronze,box(fDrop,u-.86,.44,.23,.065,3.62,.11),fid);
-          }
-          LMK.put(matAndesite,box(fDrop,0,.31,3.78,9.0,.24,.53),fid);
-          /* Kanopi kipas baja-kaca keemasan melengkung dengan 11 rusuk radial 3D + 3 busur purlin konsentris + pendar hangat! */
+          /* NE CORNER FRONT ANCHOR "IKEA" facing Jl. S. Parman (-3777.5, -667.5), mounted proud of the 4.05m curved LED media skin */
           {
-            const nFan = 10, fanSpan = 17.2, vWall = 0.55, vEdgeBase = 7.95, vArcBulge = 1.1, yCan = 4.95;
-            const rimPts = [];
-            for (let fi = 0; fi <= nFan; fi++) {
-              const t = fi / nFan, u = -fanSpan * 0.5 + t * fanSpan;
-              const bulge = Math.sin(t * Math.PI);
-              const vOut = vEdgeBase + bulge * vArcBulge;
-              rimPts.push([u, vOut, yCan + bulge * 0.55]);
+            const fIkea = frame(-3777.5, -667.5, Math.atan2(-31.5, 17.0));
+            for (const du of [-7.5, -2.5, 2.5, 7.5]) {
+              LMK.put(matAndesite, box(fIkea, du, 2.35, 21.6, 0.55, 5.4, 4.3), fid);
             }
-            for (let fi = 0; fi < nFan; fi++) {
-              const a = rimPts[fi], b = rimPts[fi + 1];
-              const aIn = [a[0] * 0.86, vWall, yCan + 1.05], bIn = [b[0] * 0.86, vWall, yCan + 1.05];
-              const pA = fDrop.P(a[0], a[1]), pB = fDrop.P(b[0], b[1]);
-              const pAi = fDrop.P(aIn[0], aIn[1]), pBi = fDrop.P(bIn[0], bIn[1]);
-              /* Panel kaca kanopi miring per sektor kipas */
-              const gSec = tris([
-                [pAi[0], aIn[2], pAi[1]], [pBi[0], bIn[2], pBi[1]], [pB[0], b[2], pB[1]],
-                [pAi[0], aIn[2], pAi[1]], [pB[0], b[2], pB[1]], [pA[0], a[2], pA[1]],
-              ]);
-              LMK.put(w1SkyGlass, gSec, fid);
-              /* Busur fascia perunggu-emas tepi luar & 2 cincin purlin bercahaya */
-              LMK.put(w1Bronze,    tubeBetween([pA[0], a[2], pA[1]], [pB[0], b[2], pB[1]], 0.24, 6), fid);
-              LMK.put(matMta3DGold, tubeBetween([pA[0], a[2] - 0.16, pA[1]], [pB[0], b[2] - 0.16, pB[1]], 0.11, 5), fid);
-              for (const rt of [0.38, 0.70]) {
-                const mA = fDrop.P(aIn[0] + (a[0] - aIn[0]) * rt, aIn[1] + (a[1] - aIn[1]) * rt);
-                const mB = fDrop.P(bIn[0] + (b[0] - bIn[0]) * rt, bIn[1] + (b[1] - bIn[1]) * rt);
-                const yM = aIn[2] + (a[2] - aIn[2]) * rt;
-                LMK.put(lbGlow, tubeBetween([mA[0], yM - 0.10, mA[1]], [mB[0], yM - 0.10, mB[1]], 0.08, 5), fid);
-              }
-            }
-            /* 11 Rusuk baja radial menyapu dari dinding lobi ke bibir kipas emas */
-            for (let fi = 0; fi <= nFan; fi++) {
-              const a = rimPts[fi], pOut = fDrop.P(a[0], a[1]), pIn = fDrop.P(a[0] * 0.86, vWall);
-              LMK.put(w1Bronze, tubeBetween([pIn[0], yCan + 1.02, pIn[1]], [pOut[0], a[2] - 0.04, pOut[1]], 0.13, 6), fid);
-              LMK.put(lbGlow,   tubeBetween([pIn[0], yCan + 0.88, pIn[1]], [pOut[0], a[2] - 0.16, pOut[1]], 0.06, 5), fid);
-            }
-            /* 4 Kolom penyangga ramping berumpak batu pada tepian teluk drop-off */
-            for (const fi of [1, 9]) {
-              const a = rimPts[fi], [cxP, czP] = fDrop.P(a[0] * 0.96, a[1] - .36);
-              if (drive.isOnGroundCarriageway(cxP, czP, 0.66)) continue;
-              LMK.put(matAndesite, cyl(cxP, czP, 0.18, 0.65, 0.44, 0.48, 10), fid);
-              LMK.put(w1Champ,     cyl(cxP, czP, 0.82, a[2] - 0.78, 0.28, 0.32, 10), fid);
-            }
-            /* Papan fascia tipis di pusat busur depan + 3D "MALL TAMAN ANGGREK" */
-            LMK.put(w1Bronze, box(fDrop, 0, vEdgeBase + vArcBulge + 0.08, yCan + 0.18, 8.1, 0.48, 0.17), fid);
-            const [pcx, pcz] = fDrop.P(0, vEdgeBase + vArcBulge + 0.22);
-            put3DText(LMK, matMta3DGold, 'MALL TAMAN ANGGREK', pcx, yCan + 0.28, pcz, fDrop.v[0], fDrop.v[1], 0.34, 0.10, fid, 0.11, 0.08);
+            LMK.put(matIkeaBlue,   box(fIkea, 0, 4.45, 21.5, 18.8, 5.4, 0.90), fid);
+            LMK.put(matIkeaYellow, box(fIkea, 0, 4.94, 21.55, 18.9, 0.24, 0.16), fid);
+            LMK.put(matIkeaYellow, box(fIkea, 0, 4.94, 26.68, 18.9, 0.24, 0.16), fid);
+            const [ix, iz] = fIkea.P(0, 4.94);
+            put3DText(LMK, matIkeaYellow, 'IKEA', ix, 22.62, iz, fIkea.v[0], fIkea.v[1], 3.15, 0.54, fid, 0.18, 0.14);
           }
-
-          buildMtaFrontage(ctx,ring,fid,{
-            stone:matAndesite,soil:matMtaSoil,dark:matAndesite,metal:w1Bronze,light:lbGlow,text:matMta3DWhite,
-          });
 
           // The mapped river and bridges come from base hydrography/roads.
           // No speculative flyovers, hard green polygons or pergola across the channel.
@@ -787,37 +719,107 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
       });
 
       await ctx.tick0?.();
-      // Kali Grogol: OSM ways 500590663, 521160138, 521160139 are
-      // still tagged construction. The older aerial cannot confirm completion.
-      // Keep mapped footprints and provisional masses, no invented HVAC,
-      // rooftop amenities, finished shops or public car parks on these parcels.
-      for (const [id,H,inset] of [
-        ['w500590663',14,.46], ['w521160138',14,.47], ['w521160139',10.5,.37],
-      ]) addDet(id, ({fid,ring})=>{
-        LMK.put(matAndesite,ext([ring],-.15,.36),fid);
-        const core=safeInset(ring,inset)||ring;
-        LMK.put(matMtaTravDark,ext([core],.36,H-.3),fid);
-        for (let y=3.4;y<H-.4;y+=3.25) LMK.put(matMtaTravLight,ext([ring],y,y+.28),fid);
-        LMK.put(matMtaRoofDeck,ext([ring],H-.46,H),fid);
-        for (const e of edges(ring,5.5)){
-          const n=Math.ceil(e.l/4.2);
-          for(let j=0;j<n;j++)LMK.put(matMtaTravLight,box(e.fr,(j+.5)*e.l/n,0,.36,.27,H-.79,.5),fid);
+      /* ===== KOMPLEKS TEPIAN KALI GROGOL DEPAN TIMUR MTA (w500590663, w521160138, w521160139, w521160140) ===== */
+      addDet('w500590663', ({ fid, ring, scaleR, cx, cz }) => {
+        const H = 16.5;
+        const fP = frame(cx - 24.0, cz + 2.0, -1.40);
+        LMK.put(matTaAsphalt, box(fP, 0, 0, 0.165, 58.0, 0.08, 15.5), -1);
+        LMK.put(stoneLM,      box(fP, 0, -7.8, 0.18, 58.4, 0.22, 0.55), -1);
+        for (let ci = 0; ci < 10; ci++) {
+          const du = -23.5 + ci * 5.2;
+          LMK.put(matWhiteClean, box(fP, du - 2.6, -2.6, 0.246, 0.12, 0.02, 5.0), -1);
+          const [px, pz] = fP.P(du, -2.6);
+          putTaCar(px, pz, fP.a + Math.PI * 0.5, taCarPalette[ci % taCarPalette.length], 0.24);
+        }
+        LMK.put(matWhiteClean, box(fP, -27.5, 4.2, 0.24, 2.6, 2.5, 2.4), -1);
+        LMK.put(w1Bronze,      box(fP, -27.5, 4.2, 2.74, 3.2, 0.24, 3.0), -1);
+        LMK.put(spbuYel,       box(fP, -25.8, 5.8, 0.24, 0.30, 0.96, 0.30), -1);
+        LMK.put(spbuRed,       box(fP, -24.5, 5.8, 1.02, 2.6, 0.08, 0.08), -1);
+        LMK.put(ctx.matCoolGrey || stoneLM, box(fP, 23.0, 4.2, 2.65, 11.5, 0.14, 3.4), -1);
+        for (const du of [17.8, 23.0, 28.2]) LMK.put(matAndesite, cyl(...fP.P(du, 4.2), 0.24, 2.42, 0.09, 0.09, 6), -1);
+        for (let mi = 0; mi < 8; mi++) {
+          LMK.put(mi % 2 ? matCarBlack : spbuRed, box(fP, 18.8 + mi * 1.15, 4.2, 0.28, 0.52, 0.92, 1.75), -1);
+        }
+        LMK.put(matAndesite,    ext([scaleR(ring, 1.008)], -0.15, 1.4), fid);
+        LMK.put(w1Champ,        ext([safeInset(scaleR(ring, 1.008), 0.50)], 1.4, H - 0.6), fid);
+        for (let y = 2.0; y < H - 1.5; y += 3.6) {
+          LMK.put(w1SkyGlass,   ext([scaleR(ring, 1.008)], y, y + 1.85), fid);
+          LMK.put(matWhiteClean,ext([scaleR(ring, 1.016)], y - 0.35, y), fid);
+        }
+        for (const e of edges(ring, 10)) {
+          const nP = Math.max(3, Math.floor(e.l / 6.2));
+          for (let k = 0; k <= nP; k++) LMK.put(matWhiteClean, box(e.fr, (k / nP) * e.l, -0.25, 1.4, 0.52, H - 2.0, 0.58), fid);
+        }
+        LMK.put(matMtaRoofDeck, ext([safeInset(ring, 0.85)], H - 0.6, H + 0.14), fid);
+        LMK.put(matWhiteClean,  hollowParapet(scaleR(ring, 1.016), H - 0.6, H + 1.15, 0.25, 0.95), fid);
+        const fR = frame(cx, cz, -1.40);
+        LMK.put(matWhiteClean,  box(fR, -14, 0, H + 0.14, 18.0, 2.2, 10.0), fid);
+        LMK.put(w1SkyGlass,     box(fR, -14, 0, H + 2.34, 16.0, 0.45, 8.2), fid);
+        for (const du of [6, 14, 22]) {
+          LMK.put(matAndesite,  box(fR, du, 0, H + 0.14, 5.2, 1.4, 6.2), fid);
+          LMK.put(matWhiteClean,cyl(...fR.P(du, -1.6), H + 1.54, 0.8, 0.95, 1.05, 10), fid);
+          LMK.put(matWhiteClean,cyl(...fR.P(du,  1.6), H + 1.54, 0.8, 0.95, 1.05, 10), fid);
         }
       });
 
-      // Existing mapped low building; use its low roof and known footprint,
-      // not the former five bay car park that projected into the verge.
-      addDet('w521160140', ({fid,ring})=>{
-        const H=12.5;
-        LMK.put(matAndesite,ext([ring],-.15,.55),fid);
-        LMK.put(w1SkyGlass,ext([safeInset(ring,.48)||ring],.55,H-.52),fid);
-        const step=2.92;
-        for(let i=0;i<4;i++)LMK.put(matMtaTravLight,ext([ring],i*step+.55,i*step+1.25),fid);
-        for(const e of edges(ring,5.5)){
-          const n=Math.ceil(e.l/3.65);
-          for(let j=0;j<n;j++)LMK.put(matMtaTravLight,box(e.fr,(j+.5)*e.l/n,0,.55,.33,H-1.08,.63),fid);
+      addDet('w521160138', ({ fid, ring, scaleR, cx, cz }) => {
+        const H = 15.5;
+        const fP = frame(cx + 18.5, cz, -1.48);
+        LMK.put(matTaAsphalt, box(fP, 0, 0, 0.165, 64.0, 0.08, 11.0), -1);
+        for (let ci = 0; ci < 9; ci++) {
+          const du = -24 + ci * 6.0;
+          const [px, pz] = fP.P(du, 1.8);
+          putTaCar(px, pz, fP.a + Math.PI * 0.5, taCarPalette[(ci + 3) % taCarPalette.length], 0.24);
         }
-        LMK.put(matMtaRoofDeck,ext([ring],H-.53,H),fid);
+        LMK.put(matAndesite,    ext([scaleR(ring, 1.008)], -0.15, 1.2), fid);
+        LMK.put(w1SkyGlass,     ext([scaleR(ring, 1.006)], 1.2, 4.4), fid);
+        LMK.put(w1Champ,        ext([safeInset(scaleR(ring, 1.008), 0.50)], 4.4, H - 0.5), fid);
+        for (let y = 5.0; y < H - 1.2; y += 3.4) {
+          LMK.put(matCyanGlass, ext([scaleR(ring, 1.008)], y, y + 1.75), fid);
+          LMK.put(w1Bronze,     ext([scaleR(ring, 1.022)], y + 1.75, y + 2.02), fid);
+        }
+        LMK.put(matMtaRoofDeck, ext([safeInset(ring, 0.80)], H - 0.5, H + 0.14), fid);
+        LMK.put(w1Champ,        hollowParapet(scaleR(ring, 1.016), H - 0.5, H + 1.05, 0.25, 0.90), fid);
+        const fR = frame(cx, cz, -1.48);
+        for (const du of [-20, -6, 8, 22]) {
+          LMK.put(stoneLM,     box(fR, du, 0, H + 0.14, 7.5, 1.2, 7.2), fid);
+          LMK.put(matAndesite, box(fR, du, 0, H + 1.34, 4.2, 0.55, 4.2), fid);
+        }
+      });
+
+      addDet('w521160139', ({ fid, ring, scaleR, cx, cz }) => {
+        const H = 9.2;
+        LMK.put(stoneLM,       ext([scaleR(ring, 1.01)], -0.15, 1.0), fid);
+        LMK.put(matWhiteClean, ext([safeInset(scaleR(ring, 1.008), 0.50)], 1.0, H), fid);
+        for (let y = 1.6; y < H - 1.2; y += 3.4) {
+          LMK.put(w1SkyGlass,  ext([scaleR(ring, 1.008)], y, y + 1.65), fid);
+        }
+        LMK.put(w1Bronze,      ext([scaleR(ring, 1.028)], 4.2, 4.75), fid);
+        LMK.put(matTerra,      polyLimasan(scaleR(ring, 1.05), H, 3.8), fid);
+        const fCp = frame(cx + 11.5, cz + 6.0, 0.10);
+        LMK.put(matTaAsphalt,  box(fCp, 0, 0, 0.168, 12.0, 0.08, 14.0), -1);
+        for (let ci = 0; ci < 3; ci++) {
+          const [px, pz] = fCp.P(0, -4.0 + ci * 4.0);
+          putTaCar(px, pz, 0.10, taCarPalette[(ci + 1) % taCarPalette.length], 0.24);
+        }
+      });
+
+      addDet('w521160140', ({ fid, ring, scaleR, cx, cz }) => {
+        const H = 12.5;
+        LMK.put(matAndesite,    ext([scaleR(ring, 1.012)], -0.15, 0.9), fid);
+        LMK.put(w1Champ,        ext([safeInset(scaleR(ring, 1.010), 0.50)], 0.9, H - 0.6), fid);
+        LMK.put(w1SkyGlass,     ext([scaleR(ring, 1.012)], 1.0, 4.2), fid);
+        LMK.put(w1Bronze,       ext([scaleR(ring, 1.042)], 4.2, 4.85), fid);
+        LMK.put(w1SkyGlass,     ext([scaleR(ring, 1.010)], 5.6, 8.2), fid);
+        LMK.put(w1SkyGlass,     ext([scaleR(ring, 1.010)], 9.0, 11.2), fid);
+        LMK.put(matMtaRoofDeck, ext([safeInset(ring, 0.70)], H - 0.6, H + 0.14), fid);
+        LMK.put(w1Bronze,       hollowParapet(scaleR(ring, 1.018), H - 0.6, H + 0.95, 0.25, 0.85), fid);
+        const fFk = frame(cx - 10.5, cz, -1.52);
+        LMK.put(matTaAsphalt,   box(fFk, 0, 0, 0.17, 26.0, 0.08, 7.6), -1);
+        for (let ci = 0; ci < 5; ci++) {
+          const [px, pz] = fFk.P(-10 + ci * 5.0, 0);
+          putTaCar(px, pz, fFk.a + Math.PI * 0.5, taCarPalette[(ci + 2) % taCarPalette.length], 0.24);
+        }
       });
 
       /* KPP PRATAMA JAKARTA GROGOL PETAMBURAN (w156926469, pojok kanan atas Orange Box #1 Photo #1!)
@@ -1324,13 +1326,8 @@ addDet('w156924651', ({ r, fid, ring, scaleR }) => {
           matGtGlass, matGtRed, matGtGreen, matGtRedLed, matGtHazard,
           mkGtSignMat, putWorldSign, drawJmWave
         });
-        /* 4b) VENUES, GOLF, SPORTS FIELDS, & CIVIC LANDSCAPES JAKARTA SELATAN (100% zero-overlap complementary module!) */
-        if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
-        initJakselIconicVenues(ctx);
         if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
         initSpbuPertaminaSim(ctx);
-        if (ctx.yieldStreamSlice) await ctx.yieldStreamSlice();
-        initTanahAbangHubWaterfront(ctx);
 
         /* 5) 6 PORTAL GANTRY RPPJ HIJAU TOL & PAPAN VMS LED JAKARTA (mengunci 100% akurat pada sumbu ruas jalan tol OSM!) */
         const GANTRY_SPECS = [

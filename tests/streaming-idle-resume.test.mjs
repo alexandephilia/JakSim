@@ -97,7 +97,7 @@ test('offscreen codec jobs plateau; revisit warms from the same immutable blob',
   globalThis.Worker = class {
     postMessage(msg, transfer) {
       const data = structuredClone(msg, { transfer });
-      queueMicrotask(() => this.onmessage({ data: { id: data.id, ok: true, bufs: data.bufs } }));
+      queueMicrotask(() => this.onmessage({ data: { id: data.id, ok: true, bufs: data.bufs, srcBufs: data.op === 'unpack' ? data.bufs.map(b=>b.slice(0)) : null } }));
     }
     terminate() {}
   };

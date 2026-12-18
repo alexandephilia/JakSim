@@ -35,15 +35,15 @@ export const SPATIAL_REGIONS = Object.freeze([
   Object.freeze({
     id: 'west_tomang_cideng',
     bundle: 'west',
-    bbox: Object.freeze([-3500, -1940, -300, -420]),
-    cx: -1900, cz: -1180, r: 1750,
+    bbox: Object.freeze([-3950, -1940, -300, -320]),
+    cx: -2125, cz: -1130, r: 1950,
     tasks: Object.freeze(['tomangCideng', 'harmoniPlazaStreets', 'harmoniAprons', 'suryopranotoSouth', 'suryopranotoYards', 'harmoniMajapahitFrontage', 'tomangBridgeCorridor', 'tomangMidCorridor', 'tomangRayaCorridor', 'petojoSchoolCluster', 'cidengNeighbourhood']),
   }),
   Object.freeze({
     id: 'west_slipi_tanahabang',
     bundle: 'west',
-    bbox: Object.freeze([-3900, -450, -1580, 2020]),
-    cx: -2740, cz: 785, r: 1700,
+    bbox: Object.freeze([-3900, -650, -1580, 2020]),
+    cx: -2740, cz: 685, r: 1780,
     tasks: Object.freeze(['tanahAbangSlipi', 'jatibaru']),
   }),
   Object.freeze({
@@ -345,12 +345,14 @@ export function createPredictiveWorldStreamer({
   onAllResident,
   onError,
   getBuildField,
+  getDestination,
   isPointerBusy,
   isMotionBusy,
   hasPackPressure,
   mobileLite = false,
   memLean = false,
   idlePrefetch = false,
+  idleBuild = false,
 } = {}) {
   const bundleStates = new Map(); // bundle -> { state, promise, taskMap }
   const regionMap = new Map();
@@ -369,6 +371,7 @@ export function createPredictiveWorldStreamer({
       cursor: 0,
       requested: false,
       forced: false,
+      _idleQueued: false,
       state: REGION_STATE.UNLOADED,
       ring: 3, // 0=frustum, 1=velocity lookahead, 2=hysteresis, 3=far
       priority: 1e9,
@@ -488,6 +491,14 @@ export function createPredictiveWorldStreamer({
       leadDist = bbox ? _boxDist(kin.leadX, kin.leadZ, bbox) : Math.max(0, Math.hypot(px - kin.leadX, pz - kin.leadZ) - pr);
       inLead = leadDist <= kin.leadR;
     }
+    const goal = getDestination?.();
+    if (Number.isFinite(goal?.x) && Number.isFinite(goal.z)) {
+      const d = bbox ? _boxDist(goal.x, goal.z, bbox) : Math.max(0, Math.hypot(px-goal.x,pz-goal.z)-pr);
+      if (d <= Math.min(2600, Math.max(460,660 / (goal.zoom || kin.zoom)))) {
+        inLead = true;
+        leadDist = Math.min(leadDist,d);
+      }
+    }
     const inHyst = dist <= kin.hysteresisR;
     const ring = inFrustum ? 0 : inLead ? 1 : inHyst ? 2 : 3;
     // Directional alignment bonus along travel heading (ahead = negative bonus -> higher priority!)
@@ -526,6 +537,9 @@ export function createPredictiveWorldStreamer({
   function _prefetchBundle(bundleKey) {
     let b = bundleStates.get(bundleKey);
     if (b && (b.state === 'loading' || b.state === 'ready')) return b.promise;
+    // A stale HTML revision can reference a removed chunk. Never issue a
+    // failed dynamic import every frame while the loader waits for it.
+    if (b?.state === 'failed' && performance.now() < b.retryAt) return b.promise;
     telemetry.bundlesPrefetched++;
     const rec = { state: 'loading', promise: null, taskMap: null };
     bundleStates.set(bundleKey, rec);
@@ -552,10 +566,12 @@ export function createPredictiveWorldStreamer({
       })
       .catch(err => {
         rec.state = 'failed';
+        rec.attempts = (b?.attempts || 0) + 1;
+        rec.retryAt = performance.now() + Math.min(30000, 500 * 2 ** rec.attempts);
         for (let i = 0; i < regionList.length; i++) {
           const r = regionList[i];
           if (r.bundle === bundleKey && (r.state === REGION_STATE.PREFETCHING_BUNDLE || r.state === REGION_STATE.QUEUED_BUILD)) {
-            r.state = REGION_STATE.UNLOADED; // retryable on next camera approach
+            r.state = r.forced && rec.attempts >= 3 ? REGION_STATE.FAILED : REGION_STATE.UNLOADED;
             r.requested = r.forced = false;
             r.error = String(err);
           }
@@ -571,6 +587,13 @@ export function createPredictiveWorldStreamer({
   function _canBuild(r) {
     if (r.forced) return true;
     if (!allowBuild || hasPackPressure?.()) return false;
+    // Background idle-hydrated regions pause immediately the instant the user moves, zooms, or clicks.
+    if (r._idleQueued && !r.requested && r.ring > 1) {
+      return !(isPointerBusy?.() || isMotionBusy?.() || kin.speed >= 8 || Math.abs(kin.zoomVel) >= 0.08);
+    }
+    // In wide macro overview (zoom < 0.62, rendering OVERVIEW_SKYLINE), skip speculative CPU builds ONLY while
+    // actively zooming or moving fast so overview zoom sweeps never hitch, while settling over SCBD/Senayan/Grogol builds immediately!
+    if (!r.requested && kin.zoom < 0.62 && (Math.abs(kin.zoomVel) > 0.06 || isPointerBusy?.() || isMotionBusy?.() || kin.speed > 40)) return false;
     /* Keep network prefetch active, but pause speculative Ring-1 CPU builds (and fast flyby Ring-0 > 160m/s) while actively panning so monolithic builders never freeze motion! */
     if (!r.requested && (isPointerBusy?.() || isMotionBusy?.()) && (r.ring >= 1 || kin.speed > 160)) return false;
     return r.requested || r.ring <= 1;
@@ -631,6 +654,7 @@ export function createPredictiveWorldStreamer({
           cur.buildMs += Math.round(performance.now() - t0);
           if (cur.cursor < cur.tasks.length || !_canBuild(cur)) {
             cur.state = REGION_STATE.BUNDLE_READY;
+            cur._idleQueued = false;
             if (!_canBuild(cur)) telemetry.staleCancelled++;
             else telemetry.priorityPivots++;
             cur = _pickNextCandidate();
@@ -641,6 +665,7 @@ export function createPredictiveWorldStreamer({
           const remaining = regionList.filter(r => r !== cur && r.state !== REGION_STATE.RESIDENT).length;
           await flushSubzone(cur.id, remaining === 0, cur.ring === 0);
           cur.state = REGION_STATE.RESIDENT;
+          cur._idleQueued = false;
           _releaseRegionHold(cur);
           cur.buildMs += Math.round(performance.now() - flushStart);
           telemetry.regionsBuilt++;
@@ -708,6 +733,7 @@ export function createPredictiveWorldStreamer({
 
     let needSchedule = false;
     let idleBundle = null, idleDist = Infinity;
+    let idleRegion = null, idleRegionDist = Infinity;
     for (let i = 0; i < regionList.length; i++) {
       const r = regionList[i];
       const sc = scorePoint(r.cx, r.cz, r.r, r.bbox);
@@ -722,6 +748,10 @@ export function createPredictiveWorldStreamer({
         idleBundle = r.bundle;
         idleDist = sc.dist;
       }
+      if (idleBuild && sc.dist < idleRegionDist) {
+        idleRegion = r;
+        idleRegionDist = sc.dist;
+      }
 
       // Predictive prefetching:
       // - Ring 0 (in frustum) OR Ring 1 (velocity lookahead cone): fetch bundle AND queue sub-zone build!
@@ -729,6 +759,7 @@ export function createPredictiveWorldStreamer({
       // - Ring 3 (far / stale after reversal): demote queued-but-unstarted sub-zone back to BUNDLE_READY so it doesn't waste main-thread work!
       if (sc.ring <= 1 || r.requested) {
         r.lastTouchedMs = nowMs;
+        r._idleQueued = false;
         const b = bundleStates.get(r.bundle);
         if (!b || b.state === 'failed') {
           r.state = REGION_STATE.PREFETCHING_BUNDLE;
@@ -744,25 +775,41 @@ export function createPredictiveWorldStreamer({
       } else if (sc.ring === 2) {
         const b = bundleStates.get(r.bundle);
         if (!b) _prefetchBundle(r.bundle);
-        if (r.state === REGION_STATE.QUEUED_BUILD && (nowMs - r.lastTouchedMs) > 600) {
+        if (r.state === REGION_STATE.QUEUED_BUILD && !r._idleQueued && (nowMs - r.lastTouchedMs) > 600) {
           r.state = REGION_STATE.BUNDLE_READY;
           telemetry.staleCancelled++;
         }
-      } else if (r.state === REGION_STATE.QUEUED_BUILD) {
+      } else if (r.state === REGION_STATE.QUEUED_BUILD && !r._idleQueued) {
         r.state = REGION_STATE.BUNDLE_READY;
         telemetry.staleCancelled++;
+      } else if (r.state === REGION_STATE.QUEUED_BUILD && r._idleQueued && (isPointerBusy?.() || isMotionBusy?.() || kin.speed >= 8 || Math.abs(kin.zoomVel) >= 0.08)) {
+        r._idleQueued = false;
+        r.state = REGION_STATE.BUNDLE_READY;
       }
     }
 
-    // Idle fetches code only. As on mobile, retain deferred source records
-    // until the last real region flush; never signal allResident early.
-    if (!idleBundle || mobileLite || memLean || isPointerBusy?.() || kin.speed >= 8 ||
-        Math.abs(kin.zoomVel) >= 0.08 || _building || needSchedule || kin.lastReversalMs === nowMs) {
+    // Idle fetches code only (`idlePrefetch`). When `idleBuild` is also enabled (desktop non-memLean),
+    // calmly hydrate the nearest unloaded regional sub-zone one at a time while the camera is at rest
+    // so Senayan, SCBD, Grogol, and Kuningan are already resident before the player flies there!
+    const calmIdle = !mobileLite && !memLean && !isPointerBusy?.() && !isMotionBusy?.() && !hasPackPressure?.()
+      && kin.speed < 8 && Math.abs(kin.zoomVel) < 0.08 && !_building && !needSchedule && kin.lastReversalMs !== nowMs;
+    if ((!idleBundle && !idleRegion) || !calmIdle) {
       idleSince = null;
     } else if (idleSince === null) {
       idleSince = nowMs;
-    } else if (nowMs - idleSince >= 650) {
+    } else if (idleBundle && nowMs - idleSince >= 650) {
       _prefetchBundle(idleBundle);
+      idleSince = null;
+    } else if (idleBuild && idleRegion && nowMs - idleSince >= 900) {
+      const b = bundleStates.get(idleRegion.bundle);
+      if (!b || b.state === 'failed') {
+        idleRegion.state = REGION_STATE.PREFETCHING_BUNDLE;
+        _prefetchBundle(idleRegion.bundle);
+      } else if (b.state === 'ready') {
+        idleRegion._idleQueued = true;
+        idleRegion.state = REGION_STATE.QUEUED_BUILD;
+        needSchedule = true;
+      }
       idleSince = null;
     }
 

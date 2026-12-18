@@ -2421,6 +2421,24 @@ let _stage1TreesDone = false;
     return { count: n, matAttr, colAttr };
   };
   const _cityTreeSphere = new THREE.Sphere(new THREE.Vector3((SX0 + SX1) * 0.5, 20, (SZ0 + SZ1) * 0.5), Math.hypot(SW, SD) * 0.5 + 100);
+  const computeSpeciesSphere = (arr, fallback) => {
+    if (!arr || !arr.length) return fallback || _cityTreeSphere;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, yMax = 12;
+    for (let i = 0; i < arr.length; i++) {
+      const t = arr[i];
+      if (!t || !Number.isFinite(t[0]) || !Number.isFinite(t[1])) continue;
+      if (t[0] < x0) x0 = t[0];
+      if (t[0] > x1) x1 = t[0];
+      if (t[1] < z0) z0 = t[1];
+      if (t[1] > z1) z1 = t[1];
+      const ty = Number.isFinite(t[6]) ? t[6] : 0;
+      if (ty + 18 > yMax) yMax = ty + 18;
+    }
+    if (!Number.isFinite(x0)) return fallback || _cityTreeSphere;
+    const cx = (x0 + x1) * 0.5, cz = (z0 + z1) * 0.5;
+    const r = Math.hypot(x1 - x0, z1 - z0) * 0.5 + 22;
+    return new THREE.Sphere(new THREE.Vector3(cx, yMax * 0.5, cz), r);
+  };
   const makeStaticTreeMesh = (geo, mat, dmat, bufs, bsSphere, frustumCulled, parent, srcArr = null) => {
     const im = new THREE.InstancedMesh(wrapSharedGeometry(geo), mat, bufs.count);
     im.instanceMatrix = bufs.matAttr;
@@ -2471,6 +2489,10 @@ let _stage1TreesDone = false;
     const cx = (tileData.minX + tileData.maxX) * 0.5, cz = (tileData.minZ + tileData.maxZ) * 0.5;
     const rad = Math.hypot(tileData.maxX - tileData.minX, tileData.maxZ - tileData.minZ) * 0.5 + 24;
     const tightSphere = new THREE.Sphere(new THREE.Vector3(cx, 12, cz), rad);
+    const tileBox = new THREE.Box3(
+      new THREE.Vector3(tileData.minX - 18, -2, tileData.minZ - 18),
+      new THREE.Vector3(tileData.maxX + 18, 34, tileData.maxZ + 18)
+    );
     const nearGroup = new THREE.Group(); nearGroup.matrixAutoUpdate = false; nearGroup.updateMatrix(); nearGroup.visible = false;
     const farGroup = new THREE.Group(); farGroup.matrixAutoUpdate = false; farGroup.updateMatrix(); farGroup.visible = false;
     treeTilesRoot.add(nearGroup);
@@ -2480,6 +2502,7 @@ let _stage1TreesDone = false;
       wind: tileData.wind,
       minX: tileData.minX, maxX: tileData.maxX, minZ: tileData.minZ, maxZ: tileData.maxZ, maxY: 12,
       sphere: tightSphere,
+      box: tileBox,
       nearGroup, farGroup,
       nearMeshes: [],
       farMeshes: [],
@@ -2489,15 +2512,17 @@ let _stage1TreesDone = false;
       lastState: 0, // 0=hidden, 1=far, 2=near
     };
     const sharedTileBufs = new Map();
+    const sharedTileSpheres = new Map();
     for (const [k, arr] of tileData.nearGroups) {
       const sp = Math.floor(k / NVAR), va = k % NVAR, S = SPEC[sp], nearL = 1;
       const g = getTreeGeo(S, sp, va, nearL);
       const bufs = buildTreeBuffers(arr, false);
-      if (NVAR === 1) sharedTileBufs.set(sp, bufs);
+      const spSph = computeSpeciesSphere(arr, tightSphere);
+      if (NVAR === 1) { sharedTileBufs.set(sp, bufs); sharedTileSpheres.set(sp, spSph); }
       const ms = [];
       for (const [geo, mat, dmat] of [[g.wood, TMAT.wood, TMAT.dW], [g.leaf, TMAT.leaf, TMAT.dL]]) {
         if (!geo) continue;
-        const im = makeStaticTreeMesh(geo, mat, dmat, bufs, tightSphere, true, nearGroup, arr);
+        const im = makeStaticTreeMesh(geo, mat, dmat, bufs, spSph, true, nearGroup, arr);
         tile.nearMeshes.push(im);
         ms.push(im);
       }
@@ -2506,10 +2531,11 @@ let _stage1TreesDone = false;
     for (const [sp, arr] of tileData.farGroups) {
       const S = SPEC[sp], g = getTreeGeo(S, sp, 0, 2);
       const bufs = (NVAR === 1 && sharedTileBufs.get(sp)) || buildTreeBuffers(arr, false);
+      const spSph = (NVAR === 1 && sharedTileSpheres.get(sp)) || computeSpeciesSphere(arr, tightSphere);
       const ms = [];
       for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
         if (!geo) continue;
-        const im = makeStaticTreeMesh(geo, mat, dmat, bufs, tightSphere, true, farGroup, arr);
+        const im = makeStaticTreeMesh(geo, mat, dmat, bufs, spSph, true, farGroup, arr);
         tile.farMeshes.push(im);
         ms.push(im);
       }
@@ -2731,6 +2757,7 @@ let _stage1TreesDone = false;
             tk, cx: t[0], cz: t[1], rad: 48,
             minX: t[0], maxX: t[0], minZ: t[1], maxZ: t[1], maxY: ty,
             sphere: new THREE.Sphere(new THREE.Vector3(t[0], Math.max(12, ty * 0.5 + 8), t[1]), 48),
+            box: new THREE.Box3(new THREE.Vector3(t[0] - 18, -2, t[1] - 18), new THREE.Vector3(t[0] + 18, Math.max(34, ty + 24), t[1] + 18)),
             nearGroup, farGroup, nearMeshes: [], farMeshes: [],
             nearBySp: new Map(), farBySp: new Map(), count: 0, lastState: 0,
           };
@@ -2794,6 +2821,9 @@ let _stage1TreesDone = false;
         tile.rad = Math.hypot(tile.maxX - tile.minX, tile.maxZ - tile.minZ) * 0.5 + 24 + (tile.maxY || 12) * 0.45;
         tile.sphere.center.set(tile.cx, Math.max(12, (tile.maxY || 12) * 0.5 + 8), tile.cz);
         tile.sphere.radius = tile.rad;
+        if (!tile.box) tile.box = new THREE.Box3();
+        tile.box.min.set(tile.minX - 18, -2, tile.minZ - 18);
+        tile.box.max.set(tile.maxX + 18, Math.max(34, (tile.maxY || 12) + 24), tile.maxZ + 18);
         for (const kNear of nearSp) {
           const entry = tile.nearBySp.get(kNear);
           removeAndDispose(tile.nearMeshes, entry.meshes, tile.nearGroup);
@@ -2801,9 +2831,10 @@ let _stage1TreesDone = false;
           const g = getTreeGeo(S, sp, va, nearL);
           const bufs = buildTreeBuffers(entry.arr, isFinal);
           if (!bufs) continue;
+          const spSph = computeSpeciesSphere(entry.arr, tile.sphere);
           for (const [geo, mat, dmat] of [[g.wood, TMAT.wood, TMAT.dW], [g.leaf, TMAT.leaf, TMAT.dL]]) {
             if (!geo) continue;
-            const im = makeStaticTreeMesh(geo, mat, dmat, bufs, tile.sphere, true, tile.nearGroup, isFinal ? null : entry.arr);
+            const im = makeStaticTreeMesh(geo, mat, dmat, bufs, spSph, true, tile.nearGroup, isFinal ? null : entry.arr);
             tile.nearMeshes.push(im);
             entry.meshes.push(im);
           }
@@ -2814,9 +2845,10 @@ let _stage1TreesDone = false;
           const S = SPEC[sp], g = getTreeGeo(S, sp, 0, 2);
           const bufs = buildTreeBuffers(entry.arr, isFinal);
           if (!bufs) continue;
+          const spSph = computeSpeciesSphere(entry.arr, tile.sphere);
           for (const [geo, mat, dmat] of [[g.wood, TMAT.woodF, TMAT.dWF], [g.leaf, TMAT.leafF, TMAT.dLF]]) {
             if (!geo) continue;
-            const im = makeStaticTreeMesh(geo, mat, dmat, bufs, tile.sphere, true, tile.farGroup, isFinal ? null : entry.arr);
+            const im = makeStaticTreeMesh(geo, mat, dmat, bufs, spSph, true, tile.farGroup, isFinal ? null : entry.arr);
             tile.farMeshes.push(im);
             entry.meshes.push(im);
           }
@@ -2853,7 +2885,7 @@ let _stage1TreesDone = false;
 ctx.TREE_TILES = TREE_TILES;
 ctx.TREE_FAR_CITY = TREE_FAR_CITY;
 let treeKey = '', _lastAllFar = null; const TREE_STATS = [0, 0, 0];
-const _tFrust = new THREE.Frustum(), _tM4 = new THREE.Matrix4(), _tSph = new THREE.Sphere();
+const _tFrust = new THREE.Frustum(), _tM4 = new THREE.Matrix4(), _tSph = new THREE.Sphere(), _tBox = new THREE.Box3();
 function updateTreeLOD(force) {
   const { CAM, viewH } = ctx;
   const z = CAM.cur.zoom;
@@ -2890,9 +2922,8 @@ function updateTreeLOD(force) {
     if (useNear) { anyNear = true; TREE_STATS[1] += tile.count; }
     else TREE_STATS[2] += tile.count;
   }
-  /* Use city-wide TREE_FAR_CITY (<=32 DCs) below z < 0.60/0.66 (aligned with OVERVIEW_SKYLINE -> saves ~720 DCs at overview!),
-     and frustum-culled 840m tile groups from z >= 0.66 upward (LOD2 dome-cross 0.66..1.65, full LOD1 >= 1.65). */
-  if (!anyNear && pP < 0.01 && wantAllFarZ) {
+  /* Use city-wide TREE_FAR_CITY (<=32 DCs) whenever all trees are in LOD2 (!anyNear) in Ortho -> eliminates 200-450 mid-zoom tile DCs! */
+  if (!anyNear && pP < 0.01) {
     if (_lastAllFar !== true || !treeFarRoot.visible || treeTilesRoot.visible || force) {
       _lastAllFar = true;
       treeFarRoot.visible = true;
@@ -2908,14 +2939,20 @@ function updateTreeLOD(force) {
     ctx.state._staticVisDirty = true;
   }
   _tFrust.setFromProjectionMatrix(_tM4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
-  const shHalf = Math.min((ctx.SH?.S || 1600) * 0.55, vh * 1.35 + 180) + 120;
+  const shHalf = Math.min((ctx.SH?.S || 1200) * 0.52, vh * 0.95 + 120);
   const camX = CAM.cur.x, camZ = CAM.cur.z;
-  const transPad = (pP > 0.001 && pP < 0.999) ? 180 : 96;
+  const transPad = (pP > 0.001 && pP < 0.999) ? 140 : 28;
   for (let i = 0; i < TREE_TILES.length; i++) {
     const tile = TREE_TILES[i];
-    _tSph.copy(tile.sphere);
-    _tSph.radius += transPad;
-    const inFrust = _tFrust.intersectsSphere(_tSph);
+    let inFrust;
+    if (tile.box) {
+      _tBox.copy(tile.box).expandByScalar(transPad);
+      inFrust = _tFrust.intersectsBox(_tBox);
+    } else {
+      _tSph.copy(tile.sphere);
+      _tSph.radius += transPad;
+      inFrust = _tFrust.intersectsSphere(_tSph);
+    }
     const dx = tile.cx - camX, dz = tile.cz - camZ;
     const keepR = shHalf + tile.rad;
     const inRange = inFrust || (dx * dx + dz * dz <= keepR * keepR);

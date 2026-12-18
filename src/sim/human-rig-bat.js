@@ -106,27 +106,37 @@ export const BONE_BIND_POS = new Float32Array([
   -0.145, 1.220,  0.000, // 21 backpack
 ]);
 
-/* 12 Full-Body Animation Clips */
-export const CLIP_IDLE       = 0;
-export const CLIP_WALK       = 1;
-export const CLIP_JOG        = 2;
-export const CLIP_SPRINT     = 3;
-export const CLIP_TURN_L     = 4;
-export const CLIP_TURN_R     = 5;
-export const CLIP_STAIR_UP   = 6;
-export const CLIP_STAIR_DN   = 7;
-export const CLIP_SIT        = 8;
-export const CLIP_STUMBLE    = 9;
-export const CLIP_DUCK_COVER = 10;
-export const CLIP_FALL_PRONE = 11;
-export const FULL_CLIP_COUNT = 12;
+/* 20 Full-Body Animation Clips */
+export const CLIP_IDLE              = 0;
+export const CLIP_WALK              = 1;
+export const CLIP_JOG               = 2;
+export const CLIP_SPRINT            = 3;
+export const CLIP_TURN_L            = 4;
+export const CLIP_TURN_R            = 5;
+export const CLIP_STAIR_UP          = 6;
+export const CLIP_STAIR_DN          = 7;
+export const CLIP_SIT               = 8;
+export const CLIP_STUMBLE           = 9;
+export const CLIP_DUCK_COVER        = 10;
+export const CLIP_FALL_PRONE        = 11;
+export const CLIP_SKY_AWE_PANIC     = 12;
+export const CLIP_FLASH_BLIND       = 13;
+export const CLIP_QUAKE_BRACE       = 14;
+export const CLIP_AIRBORNE_FLAIL    = 15;
+export const CLIP_INJURED_LIMP      = 16;
+export const CLIP_CRAWL_DRAG        = 17;
+export const CLIP_CASUALTY_SUPINE   = 18;
+export const CLIP_CASUALTY_CRUMPLED = 19;
+export const FULL_CLIP_COUNT        = 20;
 
 export const CLIP_NAMES = Object.freeze([
   'idle', 'walk', 'jog', 'sprint', 'turn_L', 'turn_R',
   'stair_up', 'stair_dn', 'sit', 'stumble', 'duck_cover', 'fall_prone',
+  'sky_awe', 'flash_blind', 'quake_brace', 'airborne_flail',
+  'injured_limp', 'crawl_drag', 'casualty_supine', 'casualty_crumpled',
 ]);
 
-/* 8 Masked Upper-Body Overlay Tracks (stored at BAT clip indices 12..19, mask rows 120..127 -> exact 256x128 fit!) */
+/* 8 Masked Upper-Body Overlay Tracks (stored at BAT clip indices 20..27, mask rows BAT_MASK_ROW0..+7 in 256x256 BAT) */
 export const UPPER_NONE       = 0;
 export const UPPER_PHONE      = 1;
 export const UPPER_UMBRELLA   = 2;
@@ -138,6 +148,14 @@ export const UPPER_CARRY_TRAY = 7;
 export const UPPER_WORK_GUARD = 8;
 export const UPPER_CLIP_COUNT = 8;
 export const TOTAL_BAT_CLIPS  = FULL_CLIP_COUNT + UPPER_CLIP_COUNT; // 20 == 20 slots (0 extra VRAM!)
+/* 4 Extended 12-bone upper overlays packed into spare texels (x=32..231, y=120..125) of the same 256x128 BAT! */
+export const UPPER_DOG_LEASH    = 9;
+export const UPPER_LUGGAGE_PULL = 10;
+export const UPPER_FOOD_DRINK   = 11;
+export const UPPER_GATE_DOOR    = 12;
+export const EXT_UPPER_COUNT    = 4;
+export const EXT_UPPER_FRAMES   = 8;
+export const MAX_UPPER_TRACK    = 12;
 
 /* 18 Distinct Jakarta Population Profiles (packed into aMeta.z, 14/16 WebGL2 attrib slots unchanged!) */
 export const PROFILE_OFFICE       = 0;
@@ -179,6 +197,40 @@ export const JAKARTA_PROFILES = Object.freeze([
   { id: 16, key: 'tourist',      label: 'Tourist / Guest',     baseArch: 3, scaleX: 1.03, scaleY: 1.05, scaleZ: 1.01, speedMul: 0.92, prop: 'suitcase',   colors: ['#f97316', '#06b6d4', '#f43f5e', '#facc15', '#ffffff'] },
   { id: 17, key: 'musician',     label: 'Street Musician',     baseArch: 6, scaleX: 0.98, scaleY: 1.00, scaleZ: 0.98, speedMul: 0.90, prop: 'guitar',     colors: ['#334155', '#7f1d1d', '#1e293b', '#713f12'] },
 ]);
+
+/* Extended Contextual Wardrobe Profiles (18..25) — keeps JAKARTA_PROFILES.length === 18 intact */
+export const EXTENDED_JAKARTA_PROFILES = Object.freeze([
+  { id: 18, key: 'hotel_guest',   label: 'Hotel Guest',       baseProfile: PROFILE_TOURIST,  prop: 'suitcase',  upperDefault: UPPER_LUGGAGE_PULL, colors: ['#e2e8f0', '#334155', '#1e3a5f', '#a16207'] },
+  { id: 19, key: 'concierge',     label: 'Hotel Concierge',   baseProfile: PROFILE_SATPAM,   prop: 'none',      upperDefault: UPPER_GATE_DOOR,    colors: ['#1e1b4b', '#312e81', '#78350f'] },
+  { id: 20, key: 'dog_walker',    label: 'Dog Walker',        baseProfile: PROFILE_RESIDENT, prop: 'none',      upperDefault: UPPER_DOG_LEASH,    colors: ['#0f766e', '#d97706', '#2563eb', '#475569'] },
+  { id: 21, key: 'athlete',       label: 'Park Athlete',      baseProfile: PROFILE_JOGGER,   prop: 'none',      upperDefault: UPPER_NONE,         colors: ['#ef4444', '#06b6d4', '#10b981', '#f59e0b'] },
+  { id: 22, key: 'domestic',      label: 'Domestic / Garden', baseProfile: PROFILE_CLEANER,  prop: 'broom',     upperDefault: UPPER_NONE,         colors: ['#047857', '#0284c7', '#4b5563'] },
+  { id: 23, key: 'medical',       label: 'Medical / Nurse',   baseProfile: PROFILE_OFFICE,   prop: 'briefcase', upperDefault: UPPER_NONE,         colors: ['#f8fafc', '#e0f2fe', '#dcfce7'] },
+  { id: 24, key: 'parent_child',  label: 'Parent Escort',     baseProfile: PROFILE_RESIDENT, prop: 'shopping',  upperDefault: UPPER_NONE,         colors: ['#9f1239', '#0f766e', '#1d4ed8'] },
+  { id: 25, key: 'mosque_prayer', label: 'Prayer Attire',     baseProfile: PROFILE_RESIDENT, prop: 'none',      upperDefault: UPPER_NONE,         colors: ['#f8fafc', '#f1f5f9', '#e2e8f0', '#ecfdf5'] },
+]);
+
+/**
+ * Dynamic context-aware wardrobe switching (`home -> work -> mosque -> exercise -> hotel -> rain`).
+ */
+export function resolveDynamicWardrobe(baseProfileId, goalCode = 0, localRain = 0, isPrayer = false) {
+  let profileId = baseProfileId;
+  let upperOverlay = UPPER_NONE;
+  let propHint = (JAKARTA_PROFILES[baseProfileId] || JAKARTA_PROFILES[PROFILE_RESIDENT]).prop;
+  if (isPrayer || goalCode === 7) {
+    profileId = 25; propHint = 'none';
+  } else if (goalCode === 12) {
+    profileId = 20; upperOverlay = UPPER_DOG_LEASH; propHint = 'none';
+  } else if (goalCode === 9) {
+    profileId = 18; upperOverlay = UPPER_LUGGAGE_PULL; propHint = 'suitcase';
+  } else if (goalCode === 6) {
+    profileId = 21; propHint = 'none';
+  } else if (goalCode === 4) {
+    upperOverlay = UPPER_FOOD_DRINK;
+  }
+  const wearRainGear = localRain > 0.22;
+  return { profileId, upperOverlay, propHint, wearRainGear };
+}
 
 /**
  * Deterministically resolve a citizen's Jakarta visual & behavioral profile (0..17)
@@ -222,10 +274,10 @@ export function resolveJakartaProfile(seed, baseArch, overrideProfileId = -1) {
  * 4 clips per horizontal band (4 * 32 frames * 2 texels [qr, qd] = 256 texels wide)
  * 5 vertical bands * 24 rows = 120 rows (bones 0..21 per clip), rows 120..124 = upper-body masks */
 export const BAT_WIDTH     = 256;
-export const BAT_HEIGHT    = 128;
+export const BAT_HEIGHT    = 256;
 export const BAT_FRAMES    = 32;
 export const BAT_BAND_ROWS = 24;
-export const BAT_MASK_ROW0 = 120;
+export const BAT_MASK_ROW0 = 236;
 
 /* Exact foot-travel distance (m) per full 2-step cycle [ph 0 -> 1] (ZERO foot sliding!) */
 export const CLIP_STRIDE_CYCLE_M = new Float32Array([
@@ -241,6 +293,14 @@ export const CLIP_STRIDE_CYCLE_M = new Float32Array([
   0.80, // 9 stumble
   0.00, // 10 duck_cover
   0.00, // 11 fall_prone
+  0.00, // 12 sky_awe
+  0.00, // 13 flash_blind
+  0.00, // 14 quake_brace
+  0.00, // 15 airborne_flail
+  0.96, // 16 injured_limp
+  0.72, // 17 crawl_drag
+  0.00, // 18 casualty_supine
+  0.00, // 19 casualty_crumpled
 ]);
 
 /* Natural time durations (s) for non-locomotion or fallback stepping */
@@ -257,11 +317,20 @@ export const CLIP_DURATION_S = new Float32Array([
   0.82, // 9 stumble
   1.45, // 10 duck_cover
   0.80, // 11 fall_prone (one-shot)
+  1.90, // 12 sky_awe
+  1.15, // 13 flash_blind
+  1.05, // 14 quake_brace
+  0.72, // 15 airborne_flail
+  1.25, // 16 injured_limp
+  1.65, // 17 crawl_drag
+  0.78, // 18 casualty_supine (one-shot)
+  0.72, // 19 casualty_crumpled (one-shot)
 ]);
 
 /* 1 = looping clip, 0 = one-shot clamped at end */
 export const CLIP_LOOPING = new Uint8Array([
   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0,
+  1, 1, 1, 1, 1, 1, 0, 0,
 ]);
 
 export const UPPER_DURATION_S = new Float32Array([
@@ -274,6 +343,10 @@ export const UPPER_DURATION_S = new Float32Array([
   3.20, // 6 dine (eating / sipping coffee at table)
   2.40, // 7 carry_tray (waiter tray / GoFood bag / parcel)
   2.00, // 8 work_guard (satpam wave / tukang parkir / PKL cook / musician strum)
+  2.20, // 9 dog_leash (walking dog on right-hand leash)
+  2.60, // 10 luggage_pull (hotel guest rolling suitcase behind right arm)
+  2.80, // 11 food_drink (walking while sipping iced coffee / holding street snack)
+  1.60, // 12 gate_door (opening residential gate / concierge hotel door gesture)
 ]);
 
 /* Stance fraction of full cycle [0..1] for each locomotion clip (used by IK bake & foot-slip tests) */
@@ -290,6 +363,14 @@ export const CLIP_STANCE_FRAC = new Float32Array([
   0.48, // 9 stumble
   1.00, // 10 duck_cover
   1.00, // 11 fall_prone
+  1.00, // 12 sky_awe
+  0.75, // 13 flash_blind
+  1.00, // 14 quake_brace
+  0.00, // 15 airborne_flail
+  0.62, // 16 injured_limp
+  1.00, // 17 crawl_drag
+  1.00, // 18 casualty_supine
+  1.00, // 19 casualty_crumpled
 ]);
 
 export const HUMAN_VERTEX_ATTRIB_SLOTS = 14;
@@ -879,6 +960,14 @@ export function packAgeBuildRain(ageNorm = 0.45, buildNorm = 0.5, rainGear = 0) 
   return ((ageQ << 4) | buildQ) + clamp(rainGear, 0, 1) * 0.99;
 }
 
+export function packFreqCharAsh(freqJitter = 1.0, charAmt = 0, ashAmt = 0) {
+  if (!(charAmt > 0.001) && !(ashAmt > 0.001)) return freqJitter;
+  const charQ = clamp(Math.round(charAmt * 15), 0, 15);
+  const ashQ = clamp(Math.round(ashAmt * 15), 0, 15);
+  const jFrac = clamp((freqJitter - 0.80) / 0.45, 0.001, 0.998);
+  return 16 + ((charQ << 4) | ashQ) + jFrac;
+}
+
 /**
  * Pack 24-bit generative human visual trait word into Float32 `aMeta.z` (lossless up to 2^24, 0 extra attribs!):
  *   bits  0..4  : styleId (0..31)
@@ -933,7 +1022,7 @@ function _hslToRgbArr(h, s, l, out) {
  * Deterministically generate continuous Jakarta human traits (age, somatotype, height, speed, continuous HSL attire,
  * pattern, headgear, bottom garment, sleeves, accessories) from seed + archetype + district income + Friday/Batik context.
  */
-export function generateContinuousHumanTraits(seed, arch = 0, styleId = 0, cellIncome = 0.4, isFriday = false, mesoAutoPhase = false) {
+export function generateContinuousHumanTraits(seed, arch = 0, styleId = 0, cellIncome = 0.4, isFriday = false, mesoAutoPhase = false, opts = null) {
   const s24 = packHumanSeed24(seed);
   const u0 = ((s24) & 255) / 255;
   const u1 = ((s24 >>> 8) & 255) / 255;
@@ -941,12 +1030,19 @@ export function generateContinuousHumanTraits(seed, arch = 0, styleId = 0, cellI
   const u3 = deterministicSeedHash(seed, 31337);
   const u4 = deterministicSeedHash(seed, 54121);
 
+  const studentTier = opts && Number.isFinite(opts.studentTier) ? opts.studentTier : -1; // 0=SD, 1=SMP/SMA, 2=Mahasiswa
+  const campusBrand = opts?.campusBrand || '';
+  const isSdStudent = studentTier === 0;
+  const isMahasiswa = studentTier === 2;
+  const isAlmamater = isMahasiswa && u4 < 0.24;
+
   const isUniform = styleId === PROFILE_OJOL || styleId === PROFILE_SATPAM || styleId === PROFILE_WAITER
-    || styleId === PROFILE_STUDENT || styleId === PROFILE_CONSTRUCTION || styleId === PROFILE_PARKING || styleId === PROFILE_CLEANER;
+    || (styleId === PROFILE_STUDENT && !isMahasiswa) || styleId === PROFILE_CONSTRUCTION || styleId === PROFILE_PARKING || styleId === PROFILE_CLEANER;
 
   let ageBand = 2; // adult
-  if (styleId === PROFILE_CHILD) ageBand = 0;
+  if (styleId === PROFILE_CHILD || isSdStudent) ageBand = 0;
   else if (styleId === PROFILE_ELDER) ageBand = 3;
+  else if (isMahasiswa) ageBand = 2;
   else if (styleId === PROFILE_STUDENT || u0 < 0.20) ageBand = 1;
   else if (u0 > 0.88 && !isUniform) ageBand = 3;
 
@@ -956,8 +1052,10 @@ export function generateContinuousHumanTraits(seed, arch = 0, styleId = 0, cellI
     : (0.36 + u1 * 0.40);
   const buildNorm = clamp(0.18 + (u2 + u3) * 0.42 + (ageBand === 3 ? 0.08 : 0), 0.05, 0.96);
 
-  /* Continuous anthropometric height/width multipliers */
-  const baseH = ageBand === 0 ? (0.70 + u3 * 0.15)
+  /* Continuous anthropometric height/width multipliers (Anak SD = 0.73..0.80 child scale; Mahasiswa = 0.96..1.05 adult!) */
+  const baseH = isSdStudent ? (0.73 + u3 * 0.07)
+    : isMahasiswa ? (0.96 + u3 * 0.09)
+    : ageBand === 0 ? (0.70 + u3 * 0.15)
     : ageBand === 1 ? (0.89 + u3 * 0.12)
     : ageBand === 3 ? (0.88 + u3 * 0.10)
     : (0.91 + u3 * 0.19);
@@ -969,7 +1067,9 @@ export function generateContinuousHumanTraits(seed, arch = 0, styleId = 0, cellI
 
   /* Pattern & Headgear: rich Jakarta street fashion (hoodie, sweater, batik, plaid, blazer, hijab, topi, peci, long hair) */
   let patternId = 0;
-  if (styleId === PROFILE_EXECUTIVE) patternId = u4 < 0.72 ? 4 : 5;
+  if (isAlmamater) patternId = 4; // open university almamater blazer (UNTAR maroon / Trisakti navy!)
+  else if (isMahasiswa) patternId = u4 < 0.48 ? 7 : u4 < 0.68 ? 2 : u4 < 0.84 ? 3 : 0; // hoodies, sweaters, flannel, tees
+  else if (styleId === PROFILE_EXECUTIVE) patternId = u4 < 0.72 ? 4 : 5;
   else if (styleId === PROFILE_OFFICE) patternId = isFriday ? (u4 < 0.56 ? 1 : 5) : (u4 < 0.34 ? 5 : u4 < 0.52 ? 4 : u4 < 0.66 ? 2 : u4 < 0.78 ? 1 : u4 < 0.88 ? 7 : 0);
   else if (styleId === PROFILE_WAITER || styleId === PROFILE_PKL || styleId === PROFILE_CONSTRUCTION || styleId === PROFILE_PARKING) patternId = 6;
   else if (!isUniform) patternId = (isFriday && u4 < 0.34) ? 1 : (u4 < 0.16 ? 1 : u4 < 0.36 ? 7 : u4 < 0.54 ? 2 : u4 < 0.68 ? 3 : u4 < 0.80 ? 4 : 0);
@@ -984,30 +1084,46 @@ export function generateContinuousHumanTraits(seed, arch = 0, styleId = 0, cellI
   else if (u2 > 0.82) headgearId = 4; // 3D topi / baseball cap with visor brim
 
   let bottomStyle = u3 < 0.32 ? 0 : u3 < 0.64 ? 1 : 2;
-  if (styleId === PROFILE_STUDENT) bottomStyle = 7;
+  if (isSdStudent) bottomStyle = (headgearId === 1 || headgearId === 2) ? 4 : 3; // SD merah skirt or shorts!
+  else if (isMahasiswa) bottomStyle = (headgearId === 2 && u4 < 0.45) ? 5 : (u3 < 0.45 ? 1 : 0); // denim/chinos/long skirt
+  else if (styleId === PROFILE_STUDENT) bottomStyle = 7;
   else if (styleId === PROFILE_JOGGER || styleId === PROFILE_CYCLIST) bottomStyle = 6;
   else if (styleId === PROFILE_TOURIST || (ageBand === 0 && u4 < 0.55)) bottomStyle = 3;
   else if (!isUniform && headgearId === 2) bottomStyle = u4 < 0.52 ? 5 : (u4 < 0.78 ? 4 : 0);
   else if (!isUniform && headgearId === 1 && u3 > 0.62 && styleId !== PROFILE_EXECUTIVE) bottomStyle = u4 < 0.55 ? 4 : 5;
 
   let sleeveHem = 0;
-  if (headgearId === 2 || styleId === PROFILE_EXECUTIVE || styleId === PROFILE_SATPAM || patternId === 7 || patternId === 2) sleeveHem = 0;
+  if (headgearId === 2 || styleId === PROFILE_EXECUTIVE || styleId === PROFILE_SATPAM || patternId === 7 || patternId === 2 || isAlmamater) sleeveHem = 0;
+  else if (isSdStudent) sleeveHem = 2; // short-sleeve crisp white SD shirt
   else if (styleId === PROFILE_JOGGER || styleId === PROFILE_CYCLIST || styleId === PROFILE_TOURIST) sleeveHem = 2;
   else sleeveHem = u4 < 0.36 ? 0 : u4 < 0.64 ? 1 : 2;
 
-  const hasBackpack = (styleId === PROFILE_STUDENT || styleId === PROFILE_OFFICE || styleId === PROFILE_COURIER || u3 > 0.64) ? 1 : 0;
-  const hasGlasses = (styleId === PROFILE_EXECUTIVE || styleId === PROFILE_TOURIST || (cellIncome > 0.45 && u1 > 0.74) || (ageBand === 3 && u1 > 0.5)) ? 2 : 0;
-  const hasLanyard = (styleId === PROFILE_OFFICE || styleId === PROFILE_EXECUTIVE || styleId === PROFILE_CLEANER) ? 4 : 0;
+  const hasBackpack = (styleId === PROFILE_STUDENT || isMahasiswa || isSdStudent || styleId === PROFILE_OFFICE || styleId === PROFILE_COURIER || u3 > 0.64) ? 1 : 0;
+  const hasGlasses = (styleId === PROFILE_EXECUTIVE || styleId === PROFILE_TOURIST || (isMahasiswa && u1 > 0.65) || (cellIncome > 0.45 && u1 > 0.74) || (ageBand === 3 && u1 > 0.5)) ? 2 : 0;
+  const hasLanyard = (styleId === PROFILE_OFFICE || styleId === PROFILE_EXECUTIVE || styleId === PROFILE_CLEANER || (isMahasiswa && u2 < 0.35)) ? 4 : 0;
   const accMask = hasBackpack | hasGlasses | hasLanyard;
 
-  /* Continuous perceptual attire RGB (uniforms keep authentic Jakarta identity; civilians vary smoothly!) */
+  /* Continuous perceptual attire RGB (uniforms keep authentic Jakarta identity; UNTAR maroon / Trisakti navy almamater!) */
   const rgb = [0.7, 0.7, 0.7];
-  if (isUniform) {
+  if (isAlmamater) {
+    if (campusBrand === 'untar') { rgb[0] = 0.48; rgb[1] = 0.086; rgb[2] = 0.141; } // UNTAR Maroon (#7a1624)
+    else if (campusBrand === 'trisakti') { rgb[0] = 0.086; rgb[1] = 0.161; rgb[2] = 0.333; } // Trisakti Royal Navy (#162955)
+    else { rgb[0] = 0.13; rgb[1] = 0.22; rgb[2] = 0.38; }
+  } else if (isSdStudent) {
+    rgb[0] = 0.96; rgb[1] = 0.97; rgb[2] = 0.98; // crisp white SD shirt
+  } else if (isUniform) {
     const prof = JAKARTA_PROFILES[styleId] || JAKARTA_PROFILES[0];
     const hex = prof.colors[s24 % prof.colors.length];
-    rgb[0] = ((hex >> 16) & 255) / 255;
-    rgb[1] = ((hex >> 8) & 255) / 255;
-    rgb[2] = (hex & 255) / 255;
+    if (typeof hex === 'string') {
+      const n = parseInt(hex.slice(1), 16) || 0xcccccc;
+      rgb[0] = ((n >> 16) & 255) / 255;
+      rgb[1] = ((n >> 8) & 255) / 255;
+      rgb[2] = (n & 255) / 255;
+    } else {
+      rgb[0] = ((hex >> 16) & 255) / 255;
+      rgb[1] = ((hex >> 8) & 255) / 255;
+      rgb[2] = (hex & 255) / 255;
+    }
   } else if (isFriday && patternId === 1) {
     // Rich Jakarta Friday batik spectrum (sogan ochre, indigo, maroon, emerald, terracotta)
     const hue = u0 < 0.35 ? (0.06 + u1 * 0.06) : u0 < 0.60 ? (0.58 + u1 * 0.08) : u0 < 0.80 ? (0.96 + u1 * 0.06) : (0.38 + u1 * 0.10);
@@ -1099,13 +1215,17 @@ export const UPPER_BONE_MASKS = (() => {
  */
 function sampleGaitFootTarget(lp, cycleDist, stanceFrac, swingLift, stairDy, out) {
   const halfTravel = 0.5 * cycleDist * stanceFrac;
+  const absStair = Math.abs(stairDy);
   if (lp <= stanceFrac) {
     const s = lp / stanceFrac; // 0 = heel strike, 1 = toe-off
     const ankleX = halfTravel - cycleDist * lp;
     // Flat foot during mid-stance; smooth heel-strike & toe-off roll without lifting ankle prematurely
     const heelRoll = Math.max(0, 1 - s * 4.5) * 0.20;
     const toeOff   = Math.max(0, (s - 0.72) / 0.28);
-    const ankleY   = ANKLE_BIND_Y + stairDy * (1 - s) + toeOff * toeOff * 0.035;
+    // Ascending (stairDy > 0): heel strikes on upper tread (+stairDy), descends relative to rising pelvis to 0.
+    // Descending (stairDy < 0): heel strikes on lower tread (0), rises relative to descending pelvis to +absStair.
+    const stairStance = stairDy >= 0 ? (stairDy * (1 - s)) : (absStair * s);
+    const ankleY   = ANKLE_BIND_Y + stairStance + toeOff * toeOff * 0.035;
     const footPitch = heelRoll - toeOff * 0.34;
     const toeFlex   = toeOff * 0.34; // keeps toes flat on ground as heel peels up
     out[0] = ankleX; out[1] = ankleY; out[2] = footPitch; out[3] = toeFlex;
@@ -1115,7 +1235,8 @@ function sampleGaitFootTarget(lp, cycleDist, stanceFrac, swingLift, stairDy, out
     const ease = sw * sw * sw * (10 + sw * (-15 + 6 * sw));
     const ankleX = -halfTravel + (2 * halfTravel) * ease;
     const arc = Math.sin(sw * Math.PI);
-    const ankleY = ANKLE_BIND_Y + swingLift * (arc * arc * 0.65 + arc * 0.35) + stairDy * ease;
+    const stairSwing = stairDy >= 0 ? (stairDy * ease) : (absStair * (1 - ease));
+    const ankleY = ANKLE_BIND_Y + swingLift * (arc * arc * 0.65 + arc * 0.35) + stairSwing;
     const footPitch = -0.24 * (1 - sw) + 0.16 * smoothstep(sw, 0.55, 0.98);
     const toeFlex = 0.08 * (1 - sw);
     out[0] = ankleX; out[1] = ankleY; out[2] = footPitch; out[3] = toeFlex;
@@ -1295,10 +1416,10 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.08;
     localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.48 * sw + 0.12;
     localRot[BONE_FOREARM_R * 3 + 2]   =  0.65 + Math.max(0, sw) * 0.35;
-    applyGaitLegs(CLIP_STRIDE_CYCLE_M[CLIP_STAIR_UP], CLIP_STANCE_FRAC[CLIP_STAIR_UP], 0.24, 0.03, 0.0, 0.015);
+    applyGaitLegs(CLIP_STRIDE_CYCLE_M[CLIP_STAIR_UP], CLIP_STANCE_FRAC[CLIP_STAIR_UP], 0.22, 0.16, 0.0, 0.015);
   } else if (clipId === CLIP_STAIR_DN) {
-    // Controlled stair descent: upright-rear balance, soft knee absorption, lower foot reach
-    rootOff[1] = -0.095 + 0.025 * (0.5 - 0.5 * Math.cos(th * 2));
+    // Controlled stair descent: upright-rear balance, soft knee absorption, true step-down tread reach
+    rootOff[1] = -0.075 + 0.025 * (0.5 - 0.5 * Math.cos(th * 2));
     localRot[BONE_PELVIS * 3 + 1] = Math.cos(th) * 0.07;
     localRot[BONE_PELVIS * 3 + 2] =  0.05;
     localRot[BONE_SPINE * 3 + 2]  =  0.04;
@@ -1311,7 +1432,7 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.14;
     localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.26 * sw;
     localRot[BONE_FOREARM_R * 3 + 2]   =  0.42;
-    applyGaitLegs(CLIP_STRIDE_CYCLE_M[CLIP_STAIR_DN], CLIP_STANCE_FRAC[CLIP_STAIR_DN], 0.13, 0.0, -0.02, 0.015);
+    applyGaitLegs(CLIP_STRIDE_CYCLE_M[CLIP_STAIR_DN], CLIP_STANCE_FRAC[CLIP_STAIR_DN], 0.14, -0.12, -0.02, 0.015);
   } else if (clipId === CLIP_SIT) {
     // Seated cleanly on bench: pelvis lowered -0.36 m, thighs forward, feet planted flat at y = 0!
     const breath = Math.sin(th);
@@ -1418,6 +1539,188 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_THIGH_R * 3 + 2]     = -0.05 * f;
     localRot[BONE_SHIN_R  * 3 + 2]     = -0.14 * f;
     localRot[BONE_FOOT_R  * 3 + 2]     = -0.42 * f;
+  } else if (clipId === CLIP_SKY_AWE_PANIC) {
+    // Looking up at incoming bolide / looming Tripod, right arm pointing skyward, left hand shielding brow
+    const sw = Math.sin(th);
+    const trem = Math.sin(th * 3) * 0.04;
+    rootOff[0] = -0.05;
+    rootOff[1] = -0.028 + Math.abs(sw) * 0.008;
+    localRot[BONE_PELVIS * 3 + 2]      =  0.08;
+    localRot[BONE_SPINE * 3 + 2]       =  0.08;
+    localRot[BONE_CHEST * 3 + 1]       =  sw * 0.09;
+    localRot[BONE_CHEST * 3 + 2]       =  0.08;
+    localRot[BONE_NECK * 3 + 2]        =  0.22;
+    localRot[BONE_HEAD * 3 + 2]        =  0.58; // tilt chin/face upward (+X forward, +Z rotates +X toward +Y? Keep strong upward gaze)
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.16;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  2.35 + trem;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.22;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.42;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  1.88 - trem;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  1.45;
+    const hipY = BONE_BIND_POS[BONE_THIGH_L * 3 + 1] + rootOff[1];
+    solveLegIK2Bone(-0.05, hipY,  0.14, ANKLE_BIND_Y, ikTmp);
+    localRot[BONE_THIGH_L * 3 + 2] = ikTmp[0] - 0.08; localRot[BONE_SHIN_L * 3 + 2] = ikTmp[1]; localRot[BONE_FOOT_L * 3 + 2] = -(ikTmp[0] + ikTmp[1]);
+    solveLegIK2Bone(-0.05, hipY, -0.16, ANKLE_BIND_Y, ikTmp);
+    localRot[BONE_THIGH_R * 3 + 2] = ikTmp[0] - 0.08; localRot[BONE_SHIN_R * 3 + 2] = ikTmp[1]; localRot[BONE_FOOT_R * 3 + 2] = -(ikTmp[0] + ikTmp[1]);
+  } else if (clipId === CLIP_FLASH_BLIND) {
+    // Both forearms crossed shielding eyes/face while recoiling backward & staggering
+    const sw = Math.sin(th);
+    const stag = Math.cos(th * 2);
+    rootOff[0] = -0.09 + sw * 0.04;
+    rootOff[1] = -0.075 + Math.abs(stag) * 0.018;
+    rootOff[2] = sw * 0.06;
+    localRot[BONE_PELVIS * 3 + 0]      =  sw * 0.14;
+    localRot[BONE_PELVIS * 3 + 2]      =  0.14;
+    localRot[BONE_SPINE * 3 + 2]       =  0.12;
+    localRot[BONE_CHEST * 3 + 1]       = -0.22 + sw * 0.18;
+    localRot[BONE_HEAD * 3 + 1]        = -0.35;
+    localRot[BONE_HEAD * 3 + 2]        = -0.24;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.58;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  1.72;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  1.68;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.58;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  1.62;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  1.74;
+    const hipY = BONE_BIND_POS[BONE_THIGH_L * 3 + 1] + rootOff[1];
+    solveLegIK2Bone(-0.08, hipY,  0.18 + sw * 0.05, ANKLE_BIND_Y, ikTmp);
+    localRot[BONE_THIGH_L * 3 + 2] = ikTmp[0] - 0.14; localRot[BONE_SHIN_L * 3 + 2] = ikTmp[1]; localRot[BONE_FOOT_L * 3 + 2] = -(ikTmp[0] + ikTmp[1]);
+    solveLegIK2Bone(-0.08, hipY, -0.18 - sw * 0.05, ANKLE_BIND_Y, ikTmp);
+    localRot[BONE_THIGH_R * 3 + 2] = ikTmp[0] - 0.14; localRot[BONE_SHIN_R * 3 + 2] = ikTmp[1]; localRot[BONE_FOOT_R * 3 + 2] = -(ikTmp[0] + ikTmp[1]);
+  } else if (clipId === CLIP_QUAKE_BRACE) {
+    // Wide-stance knees-bent seismic balance sway, one hand guarding head, other arm extended for balance
+    const sw = Math.sin(th);
+    const jolt = Math.sin(th * 3) * 0.08;
+    rootOff[0] = -0.04;
+    rootOff[1] = -0.19 + Math.abs(sw) * 0.025;
+    rootOff[2] = sw * 0.085;
+    localRot[BONE_PELVIS * 3 + 0]      =  sw * 0.18;
+    localRot[BONE_PELVIS * 3 + 2]      = -0.22;
+    localRot[BONE_SPINE * 3 + 0]       = -sw * 0.14 + jolt;
+    localRot[BONE_SPINE * 3 + 2]       = -0.16;
+    localRot[BONE_CHEST * 3 + 2]       = -0.12;
+    localRot[BONE_HEAD * 3 + 2]        = -0.28;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.52;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  2.05;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  1.62;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.92 - sw * 0.25;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.42 + jolt;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.35;
+    localRot[BONE_THIGH_L * 3 + 0]     =  0.22;
+    localRot[BONE_THIGH_R * 3 + 0]     = -0.22;
+    const hipY = BONE_BIND_POS[BONE_THIGH_L * 3 + 1] + rootOff[1];
+    solveLegIK2Bone(-0.04, hipY,  0.12, ANKLE_BIND_Y, ikTmp);
+    localRot[BONE_THIGH_L * 3 + 2] = ikTmp[0] + 0.22; localRot[BONE_SHIN_L * 3 + 2] = ikTmp[1]; localRot[BONE_FOOT_L * 3 + 2] = -(ikTmp[0] + ikTmp[1]);
+    solveLegIK2Bone(-0.04, hipY, -0.10, ANKLE_BIND_Y, ikTmp);
+    localRot[BONE_THIGH_R * 3 + 2] = ikTmp[0] + 0.22; localRot[BONE_SHIN_R * 3 + 2] = ikTmp[1]; localRot[BONE_FOOT_R * 3 + 2] = -(ikTmp[0] + ikTmp[1]);
+  } else if (clipId === CLIP_AIRBORNE_FLAIL) {
+    // Arched-spine asymmetric airborne ragdoll limb flail (blast hurl / vortex ascent)
+    const f1 = Math.sin(th);
+    const f2 = Math.cos(th * 2);
+    rootOff[1] = -0.12;
+    localRot[BONE_PELVIS * 3 + 0]      =  0.22 * f1;
+    localRot[BONE_PELVIS * 3 + 2]      =  0.36;
+    localRot[BONE_SPINE * 3 + 2]       =  0.28 + 0.12 * f2;
+    localRot[BONE_CHEST * 3 + 1]       =  0.34 * f1;
+    localRot[BONE_CHEST * 3 + 2]       =  0.22;
+    localRot[BONE_HEAD * 3 + 2]        =  0.38;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.75 + 0.35 * f1;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  1.85 + 0.55 * f2;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.65 + 0.35 * f1;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.85 + 0.35 * f2;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  1.45 - 0.65 * f1;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.85 - 0.30 * f2;
+    localRot[BONE_THIGH_L * 3 + 0]     =  0.24;
+    localRot[BONE_THIGH_L * 3 + 2]     =  0.55 + 0.45 * f1;
+    localRot[BONE_SHIN_L  * 3 + 2]     = -0.95 + 0.35 * f2;
+    localRot[BONE_THIGH_R * 3 + 0]     = -0.28;
+    localRot[BONE_THIGH_R * 3 + 2]     =  0.25 - 0.55 * f1;
+    localRot[BONE_SHIN_R  * 3 + 2]     = -0.65 - 0.40 * f2;
+  } else if (clipId === CLIP_INJURED_LIMP) {
+    // Asymmetric limping evacuation gait clutching ribs/chest with right forearm
+    const limp = Math.sin(th);
+    const dip = Math.max(0, limp);
+    rootOff[1] = -0.068 - dip * 0.085;
+    rootOff[2] =  0.035 + dip * 0.055;
+    localRot[BONE_PELVIS * 3 + 0]      = -0.14 - dip * 0.12;
+    localRot[BONE_PELVIS * 3 + 2]      = -0.16;
+    localRot[BONE_SPINE * 3 + 0]       = -0.12;
+    localRot[BONE_SPINE * 3 + 2]       = -0.18 - dip * 0.08;
+    localRot[BONE_CHEST * 3 + 2]       = -0.12;
+    localRot[BONE_HEAD * 3 + 2]        =  0.18;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.45;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.72;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  1.65;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.28;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] = -0.24 * Math.cos(th) + 0.18;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.48;
+    applyGaitLegs(CLIP_STRIDE_CYCLE_M[CLIP_INJURED_LIMP], CLIP_STANCE_FRAC[CLIP_INJURED_LIMP], 0.065, 0.0, 0.0, 0.01);
+  } else if (clipId === CLIP_CRAWL_DRAG) {
+    // Low prone forearm/knee crawl for severely injured survivors
+    const cr = Math.sin(th);
+    rootOff[1] = -0.68 + Math.abs(cr) * 0.025;
+    localRot[BONE_PELVIS * 3 + 0]      =  cr * 0.16;
+    localRot[BONE_PELVIS * 3 + 2]      = -1.32;
+    localRot[BONE_SPINE * 3 + 2]       =  0.12;
+    localRot[BONE_CHEST * 3 + 1]       = -cr * 0.18;
+    localRot[BONE_CHEST * 3 + 2]       =  0.16;
+    localRot[BONE_HEAD * 3 + 2]        =  0.65;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.34;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  1.45 + cr * 0.52;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  1.15 - cr * 0.35;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.34;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  1.45 - cr * 0.52;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  1.15 + cr * 0.35;
+    localRot[BONE_THIGH_L * 3 + 0]     =  0.22;
+    localRot[BONE_THIGH_L * 3 + 2]     =  0.95 - cr * 0.42;
+    localRot[BONE_SHIN_L  * 3 + 2]     = -1.35;
+    localRot[BONE_THIGH_R * 3 + 0]     = -0.22;
+    localRot[BONE_THIGH_R * 3 + 2]     =  0.95 + cr * 0.42;
+    localRot[BONE_SHIN_R  * 3 + 2]     = -1.35;
+  } else if (clipId === CLIP_CASUALTY_SUPINE) {
+    // One-shot backward collapse onto back with asymmetric splayed limbs & head turned
+    const f = smoothstep(u01, 0.0, 0.88);
+    const bounce = Math.sin(smoothstep(u01, 0.74, 1.0) * Math.PI) * 0.022;
+    rootOff[0] = -0.26 * f;
+    rootOff[1] = -0.78 * f + bounce;
+    localRot[BONE_PELVIS * 3 + 2]      =  1.54 * f;
+    localRot[BONE_PELVIS * 3 + 0]      = -0.10 * f;
+    localRot[BONE_SPINE * 3 + 2]       = -0.05 * f;
+    localRot[BONE_HEAD * 3 + 1]        =  0.42 * f;
+    localRot[BONE_HEAD * 3 + 2]        =  0.12 * f;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.88 * f;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  1.92 * f;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.48 * f;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.95 * f;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.65 * f;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.72 * f;
+    localRot[BONE_THIGH_L * 3 + 0]     =  0.24 * f;
+    localRot[BONE_THIGH_L * 3 + 2]     =  0.32 * f;
+    localRot[BONE_SHIN_L  * 3 + 2]     = -0.58 * f;
+    localRot[BONE_THIGH_R * 3 + 0]     = -0.18 * f;
+    localRot[BONE_THIGH_R * 3 + 2]     =  0.08 * f;
+    localRot[BONE_SHIN_R  * 3 + 2]     = -0.16 * f;
+  } else if (clipId === CLIP_CASUALTY_CRUMPLED) {
+    // One-shot lateral side-curled impact/collapse casualty
+    const f = smoothstep(u01, 0.0, 0.86);
+    const bounce = Math.sin(smoothstep(u01, 0.72, 1.0) * Math.PI) * 0.018;
+    rootOff[1] = -0.77 * f + bounce;
+    rootOff[2] =  0.20 * f;
+    localRot[BONE_PELVIS * 3 + 0]      =  1.48 * f;
+    localRot[BONE_PELVIS * 3 + 2]      = -0.45 * f;
+    localRot[BONE_SPINE * 3 + 2]       = -0.32 * f;
+    localRot[BONE_CHEST * 3 + 2]       = -0.28 * f;
+    localRot[BONE_HEAD * 3 + 1]        = -0.32 * f;
+    localRot[BONE_HEAD * 3 + 2]        = -0.35 * f;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.44 * f;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  1.28 * f;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  1.52 * f;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.36 * f;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  1.15 * f;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  1.38 * f;
+    localRot[BONE_THIGH_L * 3 + 2]     =  1.18 * f;
+    localRot[BONE_SHIN_L  * 3 + 2]     = -1.48 * f;
+    localRot[BONE_THIGH_R * 3 + 2]     =  0.96 * f;
+    localRot[BONE_SHIN_R  * 3 + 2]     = -1.28 * f;
   } else if (clipId === FULL_CLIP_COUNT + UPPER_PHONE - 1) {
     // Upper-body overlay 1: looking at phone in hand (neutral chest pivot)
     const scroll = Math.sin(th * 2) * 0.04;
@@ -1526,6 +1829,38 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.18 + wv * 0.12;
     localRot[BONE_UPPER_ARM_R * 3 + 2] =  1.25 + wv * 0.36;
     localRot[BONE_FOREARM_R * 3 + 2]   =  0.65 - wv * 0.22;
+  } else if (clipId === FULL_CLIP_COUNT + UPPER_DOG_LEASH - 1) {
+    // Extended upper overlay 9: walking dog on right-hand taut leash (gentle forward reach + tug sway)
+    const tug = Math.sin(th) * 0.10;
+    localRot[BONE_SPINE * 3 + 2]       = -0.04;
+    localRot[BONE_HEAD * 3 + 2]        = -0.10 + tug * 0.4;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.14;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.42 + tug;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.34 - tug * 0.5;
+    localRot[BONE_HAND_R * 3 + 2]      = -0.16;
+  } else if (clipId === FULL_CLIP_COUNT + UPPER_LUGGAGE_PULL - 1) {
+    // Extended upper overlay 10: hotel guest pulling rolling suitcase behind right hip
+    const rollS = Math.sin(th) * 0.06;
+    localRot[BONE_SPINE * 3 + 1]       = -0.06;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.16;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] = -0.34 + rollS;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.18;
+    localRot[BONE_HAND_R * 3 + 2]      =  0.12;
+  } else if (clipId === FULL_CLIP_COUNT + UPPER_FOOD_DRINK - 1) {
+    // Extended upper overlay 11: holding iced coffee / street food cup in front of chest with periodic sip
+    const sip = Math.max(0, Math.sin(th));
+    localRot[BONE_HEAD * 3 + 2]        = -0.06 + sip * 0.14;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] =  0.12;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.52 + sip * 0.36;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  1.15 + sip * 0.55;
+    localRot[BONE_HAND_R * 3 + 2]      = -0.14 + sip * 0.22;
+  } else if (clipId === FULL_CLIP_COUNT + UPPER_GATE_DOOR - 1) {
+    // Extended upper overlay 12: reaching out to push hotel door / open residential house gate
+    const push = Math.sin(th * 0.5);
+    localRot[BONE_CHEST * 3 + 1]       =  0.12 * push;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.75 + 0.45 * push;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.38 - 0.18 * push;
+    localRot[BONE_HAND_R * 3 + 2]      = -0.22;
   }
 }
 
@@ -1641,12 +1976,64 @@ export function bakeHumanAnimationTexture(opts = {}) {
     }
   }
 
-  // Write upper-body bone mask weights into rows 120..124 (x = boneIdx)
+  // Write upper-body bone mask weights into rows 120..127 (x = 0..21)
   for (let uTrack = 0; uTrack < UPPER_CLIP_COUNT; uTrack++) {
     const y = BAT_MASK_ROW0 + uTrack;
     for (let b = 0; b < BONE_COUNT; b++) {
       const w = UPPER_BONE_MASKS[uTrack * BONE_COUNT + b];
       writeTexel(b, y, w, w > 0 ? 1 : 0, 0, 1);
+    }
+  }
+
+  // Pack 4 extended 12-bone upper overlays (UPPER_DOG_LEASH..UPPER_GATE_DOOR, bones 2..13, 8 frames)
+  // into spare texels x=32..223, y=120..125 of the EXACT same 256x128 RGBA16F texture (0 extra VRAM!)
+  for (let ext = 0; ext < EXT_UPPER_COUNT; ext++) {
+    const clipId = FULL_CLIP_COUNT + UPPER_CLIP_COUNT + ext;
+    for (let b = 0; b < BONE_COUNT; b++) { prevQr[b][0] = 0; prevQr[b][1] = 0; prevQr[b][2] = 0; prevQr[b][3] = 1; }
+    for (let f = 0; f < EXT_UPPER_FRAMES; f++) {
+      const ph = f / EXT_UPPER_FRAMES;
+      evaluateClipLocalPose(clipId, ph, localRot, rootOff, ikTmp, footTmp);
+      for (let b = 0; b < BONE_COUNT; b++) {
+        quatFromEulerXYZ(localRot[b * 3], localRot[b * 3 + 1], localRot[b * 3 + 2], qLocal);
+        const p = BONE_PARENT[b];
+        const bx = BONE_BIND_POS[b * 3], by = BONE_BIND_POS[b * 3 + 1], bz = BONE_BIND_POS[b * 3 + 2];
+        if (p < 0) {
+          worldQ[b].set(qLocal);
+          worldP[b * 3] = bx + rootOff[0];
+          worldP[b * 3 + 1] = by + rootOff[1];
+          worldP[b * 3 + 2] = bz + rootOff[2];
+        } else {
+          quatMul(worldQ[p], qLocal, worldQ[b]);
+          const rx = bx - BONE_BIND_POS[p * 3], ry = by - BONE_BIND_POS[p * 3 + 1], rz = bz - BONE_BIND_POS[p * 3 + 2];
+          quatRotateVec(worldQ[p], rx, ry, rz, vRot);
+          worldP[b * 3] = worldP[p * 3] + vRot[0];
+          worldP[b * 3 + 1] = worldP[p * 3 + 1] + vRot[1];
+          worldP[b * 3 + 2] = worldP[p * 3 + 2] + vRot[2];
+        }
+        if (b < 2 || b > 13) continue;
+        quatRotateVec(worldQ[b], bx, by, bz, vRot);
+        buildDualQuat(worldQ[b], worldP[b * 3] - vRot[0], worldP[b * 3 + 1] - vRot[1], worldP[b * 3 + 2] - vRot[2], outQr, outQd);
+        if (f === 0) {
+          if (outQr[3] < 0) {
+            outQr[0] = -outQr[0]; outQr[1] = -outQr[1]; outQr[2] = -outQr[2]; outQr[3] = -outQr[3];
+            outQd[0] = -outQd[0]; outQd[1] = -outQd[1]; outQd[2] = -outQd[2]; outQd[3] = -outQd[3];
+          }
+        } else {
+          const prev = prevQr[b];
+          const d = prev[0] * outQr[0] + prev[1] * outQr[1] + prev[2] * outQr[2] + prev[3] * outQr[3];
+          if (d < 0) {
+            outQr[0] = -outQr[0]; outQr[1] = -outQr[1]; outQr[2] = -outQr[2]; outQr[3] = -outQr[3];
+            outQd[0] = -outQd[0]; outQd[1] = -outQd[1]; outQd[2] = -outQd[2]; outQd[3] = -outQd[3];
+          }
+        }
+        prevQr[b].set(outQr);
+        const bLocal = b - 2;
+        const rowY = BAT_MASK_ROW0 + (bLocal >> 1);
+        const halfOff = (bLocal & 1) * 112;
+        const colX = 32 + halfOff + ext * 24 + f * 2;
+        writeTexel(colX,     rowY, outQr[0], outQr[1], outQr[2], outQr[3]);
+        writeTexel(colX + 1, rowY, outQd[0], outQd[1], outQd[2], outQd[3]);
+      }
     }
   }
 
@@ -1668,6 +2055,23 @@ export function bakeHumanAnimationTexture(opts = {}) {
     height: BAT_HEIGHT,
     byteLength: halfData.byteLength,
   };
+}
+
+export function sampleBatHandWorldInto(halfData, clipId, phase01, agentX, agentY, agentZ, yaw, scaleY = 1.0, isRightHand = true, out = [0, 0, 0]) {
+  const bIdx = isRightHand ? BONE_HAND_R : BONE_HAND_L;
+  const qr = [0, 0, 0, 1], qd = [0, 0, 0, 0], lp = [0, 0, 0];
+  if (halfData && clipId >= 0 && clipId < TOTAL_BAT_CLIPS) {
+    sampleBatBoneDQ(halfData, clipId, phase01, bIdx, qr, qd);
+    dqTransformPoint(qr, qd, BONE_BIND_POS[bIdx * 3], BONE_BIND_POS[bIdx * 3 + 1], BONE_BIND_POS[bIdx * 3 + 2], lp);
+  } else {
+    lp[0] = 0.24; lp[1] = 0.94; lp[2] = isRightHand ? 0.26 : -0.26;
+  }
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const sy = scaleY || 1.0;
+  out[0] = agentX + (lp[0] * c + lp[2] * s) * sy;
+  out[1] = agentY + lp[1] * sy;
+  out[2] = agentZ + (-lp[0] * s + lp[2] * c) * sy;
+  return out;
 }
 
 /**
@@ -1771,7 +2175,7 @@ void _pedFetchClipBone(int clipId, float phase01, int boneIdx, out vec4 outR, ou
   int y = rowBand * ${BAT_BAND_ROWS} + boneIdx;
   int f0, f1;
   float frac;
-  if (clipId == ${CLIP_FALL_PRONE}) {
+  if (clipId == ${CLIP_FALL_PRONE} || clipId == ${CLIP_CASUALTY_SUPINE} || clipId == ${CLIP_CASUALTY_CRUMPLED}) {
     float fp = clamp(phase01, 0.0, 1.0) * ${BAT_FRAMES - 1}.0;
     f0 = int(floor(fp));
     f1 = min(${BAT_FRAMES - 1}, f0 + 1);
@@ -1816,13 +2220,40 @@ void _pedSampleBlendedBone(int boneIdx, float basePh, uint tr, int uTrack, float
     float invL = inversesqrt(max(dot(rA, rA), 1e-8));
     rA *= invL; dA *= invL;
   }
-  // Masked upper-body overlay (phone, umbrella, hail_wave, chat, tap_card, dine, tray, guard — hoisted chestDelta!)
+  // Masked upper-body overlay (tracks 1..8 standard + tracks 9..12 extended 12-bone overlays in x=32..223, y=120..125!)
   if (uTrack > 0 && uW > 0.005) {
-    float maskW = texelFetch(uPedBat, ivec2(boneIdx, ${BAT_MASK_ROW0} + uTrack - 1), 0).r * uW;
-    if (maskW > 0.005) {
-      vec4 rU, dU;
-      _pedFetchClipBone(${FULL_CLIP_COUNT} + uTrack - 1, uPh, boneIdx, rU, dU);
+    if (uTrack <= ${UPPER_CLIP_COUNT}) {
+      float maskW = texelFetch(uPedBat, ivec2(boneIdx, ${BAT_MASK_ROW0} + uTrack - 1), 0).r * uW;
+      if (maskW > 0.005) {
+        vec4 rU, dU;
+        _pedFetchClipBone(${FULL_CLIP_COUNT} + uTrack - 1, uPh, boneIdx, rU, dU);
+        dU += 0.5 * _pedQMul(vec4(chestDelta, 0.0), rU);
+        if (dot(rA, rU) < 0.0) { rU = -rU; dU = -dU; }
+        rA = mix(rA, rU, maskW);
+        dA = mix(dA, dU, maskW);
+        float invU = inversesqrt(max(dot(rA, rA), 1e-8));
+        rA *= invU; dA *= invU;
+      }
+    } else if (boneIdx >= 2 && boneIdx <= 13) {
+      int ext = clamp(uTrack - ${UPPER_CLIP_COUNT + 1}, 0, ${EXT_UPPER_COUNT - 1});
+      int bLoc = boneIdx - 2;
+      int rowY = ${BAT_MASK_ROW0} + (bLoc >> 1);
+      int baseCol = 32 + (bLoc & 1) * 112 + ext * 24;
+      float fPosE = fract(uPh) * ${EXT_UPPER_FRAMES}.0;
+      int f0E = int(floor(fPosE)) & ${EXT_UPPER_FRAMES - 1};
+      int f1E = (f0E + 1) & ${EXT_UPPER_FRAMES - 1};
+      float fracE = fract(fPosE);
+      vec4 r0E = texelFetch(uPedBat, ivec2(baseCol + f0E * 2, rowY), 0);
+      vec4 d0E = texelFetch(uPedBat, ivec2(baseCol + f0E * 2 + 1, rowY), 0);
+      vec4 r1E = texelFetch(uPedBat, ivec2(baseCol + f1E * 2, rowY), 0);
+      vec4 d1E = texelFetch(uPedBat, ivec2(baseCol + f1E * 2 + 1, rowY), 0);
+      if (dot(r0E, r1E) < 0.0) { r1E = -r1E; d1E = -d1E; }
+      vec4 rU = mix(r0E, r1E, fracE);
+      vec4 dU = mix(d0E, d1E, fracE);
+      float invL0 = inversesqrt(max(dot(rU, rU), 1e-8));
+      rU *= invL0; dU *= invL0;
       dU += 0.5 * _pedQMul(vec4(chestDelta, 0.0), rU);
+      float maskW = (boneIdx >= 10 ? 0.96 : (boneIdx >= 6 ? 0.35 : 0.45)) * uW;
       if (dot(rA, rU) < 0.0) { rU = -rU; dU = -dU; }
       rA = mix(rA, rU, maskW);
       dA = mix(dA, dU, maskW);
@@ -1835,18 +2266,21 @@ void _pedSampleBlendedBone(int boneIdx, float basePh, uint tr, int uTrack, float
 }
 
 void _pedEvalSkin(out vec4 dqR, out vec4 dqD, out float zoomK, out float bagVis) {
-  zoomK = smoothstep(0.88, 1.36, uZoom);
+  zoomK = smoothstep(0.56, 0.82, uZoom);
   uint tr = uint(max(0.0, floor(aMeta.z + 0.5)));
   uint s24 = uint(max(0.0, floor(aMeta.x + 0.5))) & 0xFFFFFFu;
   int b0 = clamp(int(floor(aSkinIdx.x + 0.5)), 0, ${BONE_COUNT - 1});
   int b1 = clamp(int(floor(aSkinIdx.y + 0.5)), 0, ${BONE_COUNT - 1});
   float w0 = aSkinWgt.x;
   float w1 = aSkinWgt.y;
+  float _metaW = aMeta.w;
+  float _hasAf = step(16.0, _metaW);
+  float _freqJ = mix(_metaW, 0.80 + fract(_metaW) * 0.45, _hasAf);
   // GPU-driven Meso phase when mesoAutoPhase bit (bit 22) is set -> 0 CPU phase uploads/frame!
-  float basePh = ((tr & 0x400000u) != 0u) ? fract(aAnim0.y + uTime * max(0.35, aMeta.w)) : aAnim0.y;
+  float basePh = ((tr & 0x400000u) != 0u) ? fract(aAnim0.y + uTime * max(0.35, _freqJ)) : aAnim0.y;
   // Conditional 3D wardrobe sub-mesh visibility (zero extra draw calls; inactive zones collapse cleanly to bone pivot!)
   int cA = clamp(int(floor(aAnim0.x + 0.5)), 0, ${FULL_CLIP_COUNT - 1});
-  float hideBag = step(7.5, float(cA)) * step(float(cA), 11.5);
+  float hideBag = (cA == 8 || cA == 11 || cA == 15 || cA >= 17) ? 1.0 : 0.0;
   int stIdV = int(tr & 31u);
   uint patV = (tr >> 5u) & 7u;
   uint headV = (tr >> 8u) & 7u;
@@ -1866,13 +2300,13 @@ void _pedEvalSkin(out vec4 dqR, out vec4 dqD, out float zoomK, out float bagVis)
   else if (aPaint > 7.5 && aPaint < 8.5) bagVis = wantHoodie;
   else if (aPaint > 8.5 && aPaint < 9.5) bagVis = wantSkirt;
 
-  int uTrack = clamp(int(floor(aAnim1.x + 0.5)), 0, ${UPPER_CLIP_COUNT});
+  int uTrack = clamp(int(floor(aAnim1.x + 0.5)), 0, ${MAX_UPPER_TRACK});
   float uW = clamp(aAnim1.y, 0.0, 1.0);
   float uPh = 0.0;
   vec3 chestDelta = vec3(0.0);
   if (uTrack > 0 && uW > 0.005) {
-    float uFreq = max(0.5, aMeta.w);
-    float uDur = (uTrack == 3) ? 0.92 : (uTrack == 5 ? 1.15 : (uTrack == 6 ? 3.20 : (uTrack == 7 ? 2.40 : (uTrack == 8 ? 2.00 : 2.60))));
+    float uFreq = max(0.5, _freqJ);
+    float uDur = (uTrack == 3) ? 0.92 : (uTrack == 5 ? 1.15 : (uTrack == 6 ? 3.20 : (uTrack == 7 ? 2.40 : (uTrack == 8 ? 2.00 : (uTrack == 9 ? 2.20 : (uTrack == 10 ? 2.60 : (uTrack == 11 ? 2.80 : (uTrack == 12 ? 1.60 : 2.60))))))));
     // Lossless [0..1) phase offset from s24 (fixes IEEE-754 uTime precision collapse!)
     uPh = fract((uTime * uFreq) / uDur + _pedHash24(s24, 7u));
     // Hoist BONE_CHEST anchor fetch ONCE per vertex instead of repeating per bone (cuts 8-16 texelFetches!)
@@ -1979,11 +2413,16 @@ vec3 _pedApplyPosture(vec3 p, float lean, float pitch, float isProne) {
   float upperK = smoothstep(0.85, 1.45, p.y) * (1.0 - isProne);
   p.z += lean * upperK * 0.42;
   p.x += pitch * upperK * 0.34;
-  // Terrain/stair foot IK height offset near soles so feet match ramp/stair slope cleanly
-  float footProx = (1.0 - smoothstep(0.02, 0.24, p.y)) * (1.0 - isProne);
-  float slopeOff = clamp(p.x * pitch * 0.65, -0.12, 0.12) * footProx;
-  p.y = max(0.0, p.y + slopeOff);
+  // Terrain/stair foot IK height offset near soles: allow negative lower-foot drop on sloped stairs so feet never clip risers!
+  float footProx = (1.0 - smoothstep(0.02, 0.28, p.y)) * (1.0 - isProne);
+  float slopeAmt = smoothstep(0.05, 0.14, abs(pitch));
+  float slopeOff = clamp(p.x * pitch * 0.85, -0.18, 0.16) * footProx;
+  float minFootY = mix(0.0, -0.18, slopeAmt);
+  p.y = max(minFootY, p.y + slopeOff);
   return p;
+}
+float _pedIsProneClip(float c) {
+  return (abs(c - 11.0) < 0.5 || abs(c - 15.0) < 0.5 || c >= 16.5) ? 1.0 : 0.0;
 }
 `;
 
@@ -1991,7 +2430,7 @@ export const PED_BAT_NORMAL_CHUNK = `#include <beginnormal_vertex>
   vec4 _pedDqR, _pedDqD;
   float _pedZoomK, _pedBagVis;
   _pedEvalSkin(_pedDqR, _pedDqD, _pedZoomK, _pedBagVis);
-  float _pedProne = step(10.5, aAnim0.x) * (1.0 - aAnim0.w) + step(10.5, aAnim0.z) * aAnim0.w;
+  float _pedProne = _pedIsProneClip(aAnim0.x) * (1.0 - aAnim0.w) + _pedIsProneClip(aAnim0.z) * aAnim0.w;
   objectNormal = normalize(_pedQRot(_pedDqR, objectNormal));
   if (_pedProne < 0.5) {
     float _nUpper = smoothstep(0.85, 1.45, position.y);
@@ -2004,6 +2443,16 @@ export const PED_BAT_POS_CHUNK = `#include <begin_vertex>
   vPedSeed = aMeta.x;
   vPedTraits = aMeta.z;
   vPedRain = (aMeta.y >= 0.0 && aMeta.y <= 1.0) ? clamp(aMeta.y, 0.0, 1.0) : clamp(fract(aMeta.y) / 0.99, 0.0, 1.0);
+  {
+    float _mwAf = aMeta.w;
+    float _enAf = step(16.0, _mwAf);
+    float _bAf = max(0.0, floor(_mwAf) - 16.0) * _enAf;
+    vec3 _wnAf = objectNormal;
+    #ifdef USE_INSTANCING
+    _wnAf = mat3(instanceMatrix) * _wnAf;
+    #endif
+    vPedAf = vec3(floor(_bAf / 16.0) / 15.0, mod(_bAf, 16.0) / 15.0, clamp(normalize(_wnAf + vec3(0.0, 1e-4, 0.0)).y, 0.0, 1.0));
+  }
   transformed = _pedMorphBindPose(transformed);
   transformed = _pedDqPoint(_pedDqR, _pedDqD, transformed);
   transformed = _pedApplyPosture(transformed, clamp(aAnim1.z, -0.35, 0.35), clamp(aAnim1.w, -0.35, 0.35), clamp(_pedProne, 0.0, 1.0));
@@ -2014,7 +2463,7 @@ export const PED_BAT_DEPTH_POS_CHUNK = `#include <begin_vertex>
   vec4 _pedDqR, _pedDqD;
   float _pedZoomK, _pedBagVis;
   _pedEvalSkin(_pedDqR, _pedDqD, _pedZoomK, _pedBagVis);
-  float _pedProne = step(10.5, aAnim0.x) * (1.0 - aAnim0.w) + step(10.5, aAnim0.z) * aAnim0.w;
+  float _pedProne = _pedIsProneClip(aAnim0.x) * (1.0 - aAnim0.w) + _pedIsProneClip(aAnim0.z) * aAnim0.w;
   transformed = _pedMorphBindPose(transformed);
   transformed = _pedDqPoint(_pedDqR, _pedDqD, transformed);
   transformed = _pedApplyPosture(transformed, clamp(aAnim1.z, -0.35, 0.35), clamp(aAnim1.w, -0.35, 0.35), clamp(_pedProne, 0.0, 1.0));
@@ -2058,7 +2507,7 @@ export const PED_BAT_FRAG_COLOR_CHUNK = `#include <color_fragment>
     vec3 pants = hp < 0.22 ? vec3(0.08, 0.09, 0.12) : hp < 0.42 ? vec3(0.12, 0.18, 0.30) : hp < 0.58 ? vec3(0.38, 0.32, 0.24) : hp < 0.74 ? vec3(0.18, 0.28, 0.42) : hp < 0.87 ? vec3(0.24, 0.25, 0.28) : vec3(0.20, 0.15, 0.12);
     if (stId == 1 || stId == 4) pants = vec3(0.06, 0.08, 0.14);
     else if (stId == 2 || stId == 6) pants = vec3(0.09, 0.10, 0.12);
-    else if (stId == 7) pants = h2 < 0.5 ? vec3(0.11, 0.19, 0.38) : vec3(0.38, 0.43, 0.49);
+    else if (stId == 7) pants = (botId == 3u || botId == 4u) ? vec3(0.56, 0.09, 0.11) : (h2 < 0.5 ? vec3(0.11, 0.19, 0.38) : vec3(0.38, 0.43, 0.49));
     else if (stId == 11 || stId == 12) pants = vec3(0.10, 0.11, 0.14);
     else if (stId == 16) pants = vec3(0.62, 0.55, 0.43);
     else if (botId == 1u) pants *= (0.94 + 0.06 * sin(lp.y * 85.0 + lp.z * 60.0)); // subtle denim weave
@@ -2194,6 +2643,13 @@ export const PED_BAT_FRAG_COLOR_CHUNK = `#include <color_fragment>
       }
       diffuseColor.rgb = skC;
     }
+    if (vPedAf.y > 0.01) {
+      float _ashW = clamp((0.45 + 0.55 * vPedAf.z) * vPedAf.y, 0.0, 0.92);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.51, 0.47), _ashW);
+    }
+    if (vPedAf.x > 0.01) {
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.042, 0.038, 0.035), clamp(vPedAf.x, 0.0, 0.96));
+    }
   }`;
 
 export const PED_BAT_FRAG_ROUGH_CHUNK = `#include <roughnessmap_fragment>
@@ -2210,6 +2666,8 @@ export const PED_BAT_FRAG_ROUGH_CHUNK = `#include <roughnessmap_fragment>
     } else {
       roughnessFactor = 0.85; // crisp matte cotton/knit/hijab fabric
     }
+    if (vPedAf.y > 0.01) roughnessFactor = mix(roughnessFactor, 0.93, clamp(vPedAf.y, 0.0, 1.0));
+    if (vPedAf.x > 0.01) roughnessFactor = mix(roughnessFactor, 0.96, clamp(vPedAf.x, 0.0, 1.0));
   }`;
 
 /**
@@ -2300,7 +2758,8 @@ flat varying vec3 vPedInstCol;
 varying float vPedPaint;
 flat varying float vPedSeed;
 flat varying float vPedTraits;
-flat varying float vPedRain;`;
+flat varying float vPedRain;
+varying vec3 vPedAf;`;
   const pedMat = patch(new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.82,
@@ -2331,7 +2790,7 @@ flat varying float vPedRain;`;
     clippingPlanes: clipPlanes,
     clipShadows: true,
   }), 'pedUmb', sh => {
-    sh.vertexShader = repFn(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= smoothstep(0.88, 1.36, uZoom);');
+    sh.vertexShader = repFn(sh.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= smoothstep(0.56, 0.82, uZoom);');
   });
 
   // Pose-accurate animated DYN shadow depth material (0 patch() keys!)
@@ -2416,9 +2875,46 @@ export function updateHumanBlendState(agent, dt, opts = null) {
   let crossfadeDur = 0.22;
   let allowUpper = true;
 
-  if (disasterPose === 'fall_prone' || disasterPose === 'casualty') {
+  if (disasterPose === 'fall_prone' || disasterPose === 'casualty_prone') {
     targetClip = CLIP_FALL_PRONE;
     crossfadeDur = 0.14;
+    allowUpper = false;
+  } else if (disasterPose === 'casualty_supine') {
+    targetClip = CLIP_CASUALTY_SUPINE;
+    crossfadeDur = 0.14;
+    allowUpper = false;
+  } else if (disasterPose === 'casualty_crumpled') {
+    targetClip = CLIP_CASUALTY_CRUMPLED;
+    crossfadeDur = 0.14;
+    allowUpper = false;
+  } else if (disasterPose === 'casualty') {
+    const varIdx = ((agent.seed ?? agent.id ?? 0) >>> 0) % 3;
+    targetClip = varIdx === 0 ? CLIP_FALL_PRONE : (varIdx === 1 ? CLIP_CASUALTY_SUPINE : CLIP_CASUALTY_CRUMPLED);
+    crossfadeDur = 0.14;
+    allowUpper = false;
+  } else if (disasterPose === 'airborne_flail') {
+    targetClip = CLIP_AIRBORNE_FLAIL;
+    crossfadeDur = 0.08;
+    allowUpper = false;
+  } else if (disasterPose === 'sky_awe') {
+    targetClip = CLIP_SKY_AWE_PANIC;
+    crossfadeDur = 0.18;
+    allowUpper = false;
+  } else if (disasterPose === 'flash_blind') {
+    targetClip = CLIP_FLASH_BLIND;
+    crossfadeDur = 0.10;
+    allowUpper = false;
+  } else if (disasterPose === 'quake_brace') {
+    targetClip = CLIP_QUAKE_BRACE;
+    crossfadeDur = 0.14;
+    allowUpper = false;
+  } else if (disasterPose === 'injured_limp') {
+    targetClip = CLIP_INJURED_LIMP;
+    crossfadeDur = 0.18;
+    allowUpper = false;
+  } else if (disasterPose === 'crawl_drag') {
+    targetClip = CLIP_CRAWL_DRAG;
+    crossfadeDur = 0.16;
     allowUpper = false;
   } else if (disasterPose === 'duck_cover') {
     targetClip = CLIP_DUCK_COVER;
@@ -2452,6 +2948,9 @@ export function updateHumanBlendState(agent, dt, opts = null) {
       targetClip = CLIP_WALK;
       crossfadeDur = 0.22;
     }
+  } else if (Math.abs(slope) > 0.18) {
+    targetClip = slope > 0 ? CLIP_STAIR_UP : CLIP_STAIR_DN;
+    crossfadeDur = 0.20;
   } else if (Math.abs(yawRate) > 0.75) {
     targetClip = yawRate > 0 ? CLIP_TURN_L : CLIP_TURN_R;
     crossfadeDur = 0.18;
@@ -2468,7 +2967,7 @@ export function updateHumanBlendState(agent, dt, opts = null) {
     }
     anim.clipB = targetClip;
     anim.crossfadeDur = crossfadeDur;
-    if (targetClip === CLIP_FALL_PRONE && anim.clipA !== CLIP_FALL_PRONE) {
+    if (CLIP_LOOPING[targetClip] === 0 && anim.clipA !== targetClip) {
       anim.phA = 0; // one-shot fall starts cleanly from upright
     }
   }
@@ -2482,12 +2981,16 @@ export function updateHumanBlendState(agent, dt, opts = null) {
     anim.blend = 0;
   }
 
-  /* 3) Exact foot-locked phase advance (ZERO foot sliding on locomotion clips!) */
+  /* 3) Exact foot-locked phase advance (ZERO foot sliding on locomotion starts & ZERO stationary marching on stops!) */
   const activeClip = anim.blend > 0.5 ? anim.clipB : anim.clipA;
-  const strideM = CLIP_STRIDE_CYCLE_M[activeClip];
+  const locoClip = CLIP_STRIDE_CYCLE_M[anim.clipB] > 0.01 ? anim.clipB
+    : (CLIP_STRIDE_CYCLE_M[anim.clipA] > 0.01 ? anim.clipA : activeClip);
+  const strideM = CLIP_STRIDE_CYCLE_M[locoClip];
   const strideScale = Math.max(0.65, opts?.scaleX ?? agent.scaleX ?? 1.0);
-  if (strideM > 0.01 && ds > 0) {
-    anim.phA += ds / (strideM * strideScale);
+  if (strideM > 0.01) {
+    if (ds > 1e-4) {
+      anim.phA += ds / (strideM * strideScale);
+    }
   } else if (activeClip === CLIP_TURN_L || activeClip === CLIP_TURN_R) {
     anim.phA += (Math.abs(yawRate) * safeDt) / Math.PI;
   } else if (CLIP_LOOPING[activeClip] === 0) {
@@ -2504,12 +3007,24 @@ export function updateHumanBlendState(agent, dt, opts = null) {
   let wantUpperW = 0;
   if (allowUpper) {
     const gesture = opts?.upperClip ?? agent.upperClip ?? null;
-    if (gesture !== null && gesture > 0 && gesture <= UPPER_CLIP_COUNT) {
+    if (gesture !== null && gesture > 0 && gesture <= MAX_UPPER_TRACK) {
       wantUpper = gesture;
       wantUpperW = 1.0;
     } else if (umbHold > 0.05) {
       wantUpper = UPPER_UMBRELLA;
       wantUpperW = umbHold;
+    } else if (actM >= 10.5 && actM < 11.5) {
+      wantUpper = UPPER_DOG_LEASH;
+      wantUpperW = 1.0;
+    } else if (actM >= 11.5 && actM < 12.5) {
+      wantUpper = UPPER_LUGGAGE_PULL;
+      wantUpperW = 1.0;
+    } else if (actM >= 12.5 && actM < 13.5) {
+      wantUpper = UPPER_FOOD_DRINK;
+      wantUpperW = 1.0;
+    } else if (actM >= 13.5 && actM < 14.5) {
+      wantUpper = UPPER_GATE_DOOR;
+      wantUpperW = 1.0;
     } else if (actM >= 4.5 && actM < 5.5) {
       wantUpper = UPPER_HAIL_WAVE;
       wantUpperW = 1.0;

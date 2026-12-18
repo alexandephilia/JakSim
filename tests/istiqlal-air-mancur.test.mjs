@@ -59,7 +59,7 @@ test('Air Mancur Masjid Istiqlal aligns 1:1 with OSM DX.fount.p (337.2, -1297.7)
 
 test('Kolam w692558957 uses emerald park pond datum, custom coping flag, and punctured parkland turf', () => {
   assert.match(gndSrc, /isIstiqlalPond = r\.id === 'w692558957'/, 'ground.js must classify w692558957 as park reflecting pond (wType=2)');
-  assert.match(gndSrc, /if \(a\.r\.id === 'w692558957'\) a\.rings\.customCoping = 1;/, 'ground.js must flag w692558957 for custom filleted coping');
+  assert.match(gndSrc, /if \(a\.r\.id === 'w692558957'(?:\s*\|\|\s*a\.r\.id\s*===\s*PEMUDA_POOL)?\) a\.rings\.customCoping = 1;/, 'ground.js must flag w692558957 for custom filleted coping');
   assert.match(vegSrc, /me\.rings\.customCoping/, 'trees-wind-bakes.js must skip raw 1.2 m concrete bunker wall on customCoping water polygons');
   assert.match(gndSrc, /const rings = \[parkOuter, pondHoleCW\];/, 'ground.js must punch w692558957 as CW hole inside Istiqlal parkland turf');
 });

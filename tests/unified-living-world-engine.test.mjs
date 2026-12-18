@@ -72,6 +72,7 @@ import {
   UPPER_GATE_DOOR,
   JAKARTA_PROFILES,
   UPPER_CLIP_COUNT,
+  FULL_CLIP_COUNT,
   TOTAL_BAT_CLIPS,
   BAT_WIDTH,
   BAT_HEIGHT,
@@ -396,11 +397,11 @@ test('5. Multimodal, Extended 12-Bone BAT, Animal Ecology (LEASH_WALK <= 1.65m),
   assert.equal(TX_MODE_PRIVATE_VEH, 4);
   assert.equal(TX_MODE_MIKRO, 5);
 
-  /* Extended 4x 12-bone BAT overlays packed inside exact 256x128 RGBA16F texture (0 extra VRAM!) */
   assert.equal(JAKARTA_PROFILES.length, 18);
   assert.equal(EXTENDED_JAKARTA_PROFILES.length, 8);
   assert.equal(UPPER_CLIP_COUNT, 8);
-  assert.equal(TOTAL_BAT_CLIPS, 20);
+  assert.equal(FULL_CLIP_COUNT, 20);
+  assert.equal(TOTAL_BAT_CLIPS, FULL_CLIP_COUNT + UPPER_CLIP_COUNT);
   const bat = bakeHumanAnimationTexture();
   assert.equal(bat.byteLength, BAT_WIDTH * BAT_HEIGHT * 4 * 2);
   const handPos = [0, 0, 0];

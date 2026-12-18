@@ -68,7 +68,7 @@ test('Living 3-layer tropical atmosphere stays rich and consistent across Ortho,
 
   // Cirrus long-range Perspective continuity & boosted visibility
   assert.match(pipeline, /exp\(-max\(tVL - 4800\.0,\s*0\.0\) \/ 14000\.0\)/, 'cirrusMat must preserve cirrus over distant diorama blocks in Perspective');
-  assert.match(pipeline, /mix\(0\.54,\s*0\.26,\s*uNight\)/, 'cirrusMat must use balanced readable cirrus veil');
+  assert.match(pipeline, /mix\(mix\(0\.46,\s*0\.28,\s*midClearV\),\s*0\.26,\s*uNight\)/, 'cirrusMat must use balanced readable cirrus veil without midday whiteout');
 
   // Tropical cumulus scale pool, diorama edge evaporation, and morning/afternoon cirrus boost
   assert.match(clouds, /const scalePool = \[0\.52,\s*0\.48/, 'clouds-aviation-precip.js must use enlarged tropical cumulus scalePool');

@@ -2605,7 +2605,8 @@ export class CitizenPopulationLedger {
         freeAvail = Math.max(0, Math.min(this._freeTop, maxActive - this.activeCitizens.length));
       }
 
-      const toPromote = Math.min(candN, freeAvail);
+      const maxPromote = (Number.isFinite(opts.maxPromote) && opts.maxPromote > 0) ? Math.floor(opts.maxPromote) : Infinity;
+      const toPromote = Math.min(candN, freeAvail, maxPromote);
       for (let i = 0; i < toPromote; i++) {
         const k = candOrd[i];
         const cid = candIds[k];

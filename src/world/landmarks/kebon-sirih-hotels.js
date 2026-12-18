@@ -493,12 +493,14 @@ export function initKebonSirihHotels(ctx) {
     ['w500574525', 42, matPureWhite, matLimeAcc, 'Amaris',   '#2c8c3c', '#f28a1c'],
   ]) {
     addDet(id, b => {
-      const { fid, ring, cx, cz, scaleR } = b; roofPlant(b, H + 0.55);
+      const { fid, ring, cx, cz, scaleR } = b; roofPlant(b, H + 0.12);
       LMK.put(matAndesite, ext([scaleR(ring, 1.005)], 0, 3.8), fid);
       LMK.put(matHotWarmG, ext([scaleR(ring, 0.980)], 3.8, H - 2.4), fid);
       for (let y = 3.8; y < H - 2.4; y += 3.35) LMK.put(bodyMat, ext([scaleR(ring, 1.002)], y, y + 1.65), fid);
-      LMK.put(trimMat,     ext([scaleR(ring, 1.012)], H - 2.4, H + 0.5), fid);
-      addRimLed(matWarmLed, scaleR(ring, 1.014), H + 0.45, 0.28, fid);
+      /* Dek atap beton gelap + parapet berongga berwarna aksen (NOL atap hijau neon datar seperti lapangan tenis!) */
+      LMK.put(matMncGran,  ext([scaleR(ring, 0.985)], H - 2.4, H + 0.10), fid);
+      LMK.put(trimMat,     hollowParapet(scaleR(ring, 1.012), H - 2.4, H + 0.65, 0.16, 0.95), fid);
+      addRimLed(matWarmLed, scaleR(ring, 1.014), H + 0.55, 0.28, fid);
       const sH = mkOfficialLogoMat(ctx, null, {
         mode: 'fascia', bg: bgHex, accent: accentHex, wPx: 768, hPx: 224,
         glowCol: 'vec3(1.0, 0.96, 0.88)', nightGain: 1.90,

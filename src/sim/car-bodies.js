@@ -34,12 +34,20 @@ CAR_SPECS.taxi = { ...CAR_SPECS.car, rail: null, crown: 1.68 };
 CAR_SPECS.patwal = { ...CAR_SPECS.sedan, livery: 'police', bar: 1.46, strobe: 4 };
 CAR_SPECS.ambulance = { ...CAR_SPECS.vanCommuter, livery: 'ambulance', bar: 2.18, barX: 0.95, strobe: 5, st: CAR_SPECS.vanCommuter.st.map((s, i) => i === 2 || i === 4 ? [...s.slice(0, 5), 'q'] : i === 3 ? [...s.slice(0, 5), 'q'] : s) };
 
-function tagged(g, col, li, pt, mid) {
+function tagged(g, col, li, pt, mid, pivot = null) {
   const raw = g.index ? g.toNonIndexed() : g, n = raw.attributes.position.count, c = new Float32Array(n * 3);
   raw.deleteAttribute('uv');
   for (let i = 0; i < n; i++) c.set(col, i * 3);
   raw.setAttribute('color', new THREE.BufferAttribute(c, 3));
   for (const [k, v] of [['aLight', li], ['aPaint', pt], ['aMatId', mid]]) raw.setAttribute(k, new THREE.BufferAttribute(new Float32Array(n).fill(v), 1));
+  const pv = new Float32Array(n * 4);
+  if (pivot) {
+    for (let i = 0; i < n; i++) {
+      const o = i * 4;
+      pv[o] = pivot[0]; pv[o + 1] = pivot[1]; pv[o + 2] = pivot[2]; pv[o + 3] = pivot[3];
+    }
+  }
+  raw.setAttribute('aWheelPivot', new THREE.BufferAttribute(pv, 4));
   return raw;
 }
 
@@ -69,6 +77,7 @@ function loft(spec, lean) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); g = toCreasedNormals(g, 0.62);
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   for (const [k, a] of [['aLight', light], ['aPaint', paint], ['aMatId', mat]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 1));
+  g.setAttribute('aWheelPivot', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 4), 4));
   return g;
 }
 
@@ -84,16 +93,19 @@ export function buildCarBody(kind, hi = true, lean = false) {
   const box = (w, h, d, x, y, z, col, li = 0, p = 0, mid = 4, rz = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rz) g.rotateZ(rz); P.push(tagged(g.translate(x, y, z), col, li, p, mid)); };
   const L = nose[0] - tail[0], cx = (nose[0] + tail[0]) / 2;
   box(L * 0.94, 0.16, side * 1.7, cx, 0.24 + lift, 0, TRIM);
+  const frontWx = wx.length > 0 ? Math.max(...wx) : 999;
   for (const x of wx) for (const s of [-1, 1]) {
-    const w = bodyHalfWidth(spec, x), z = w + 0.004, seg = hi ? 16 : lean ? 6 : 8, flip = g => s < 0 ? g.rotateY(Math.PI) : g, disc = (g, dz, col, mid) => P.push(tagged(flip(g).translate(x, r, s * (z + dz)), col, 0, 0, mid));
-    if (!lean) disc(new THREE.CircleGeometry(r + 0.075, seg, 0, Math.PI), 0.004, TRIM, 4);
-    else { disc(new THREE.CircleGeometry(r, seg), 0.03, RUB, 2); continue; }
-    P.push(tagged(new THREE.CylinderGeometry(r, r, 0.24, seg, 1, true).rotateX(Math.PI / 2).translate(x, r, s * (z - 0.085)), RUB, 0, 0, 2));
-    disc(new THREE.RingGeometry(r * 0.62, r, seg, 1), 0.036, RUB, 2);
+    const w = bodyHalfWidth(spec, x), z = w + 0.004, seg = hi ? 16 : lean ? 6 : 8, flip = g => s < 0 ? g.rotateY(Math.PI) : g;
+    const wPivot = [x, r, s * (z - 0.085), x >= frontWx - 0.05 && x > 0 ? 2 : 1];
+    const disc = (g, dz, col, mid, pv = null) => P.push(tagged(flip(g).translate(x, r, s * (z + dz)), col, 0, 0, mid, pv));
+    if (!lean) disc(new THREE.CircleGeometry(r + 0.075, seg, 0, Math.PI), 0.004, TRIM, 4, null);
+    else { disc(new THREE.CircleGeometry(r, seg), 0.03, RUB, 2, wPivot); continue; }
+    P.push(tagged(new THREE.CylinderGeometry(r, r, 0.24, seg, 1, true).rotateX(Math.PI / 2).translate(x, r, s * (z - 0.085)), RUB, 0, 0, 2, wPivot));
+    disc(new THREE.RingGeometry(r * 0.62, r, seg, 1), 0.036, RUB, 2, wPivot);
     if (hi) {
-      disc(new THREE.CircleGeometry(r * 0.64, 12), 0.016, TRIM, 4); disc(new THREE.RingGeometry(r * 0.56, r * 0.66, seg, 1), 0.04, CHR, 3);
-      for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; disc(new THREE.PlaneGeometry(r * 0.58, r * 0.13).translate(r * 0.3, 0, 0).rotateZ(a), 0.032, CHR, 3); }
-    } else disc(new THREE.CircleGeometry(r * 0.64, seg), 0.034, [0.5, 0.52, 0.55], 4);
+      disc(new THREE.CircleGeometry(r * 0.64, 12), 0.016, TRIM, 4, wPivot); disc(new THREE.RingGeometry(r * 0.56, r * 0.66, seg, 1), 0.04, CHR, 3, wPivot);
+      for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; disc(new THREE.PlaneGeometry(r * 0.58, r * 0.13).translate(r * 0.3, 0, 0).rotateZ(a), 0.032, CHR, 3, wPivot); }
+    } else disc(new THREE.CircleGeometry(r * 0.64, seg), 0.034, [0.5, 0.52, 0.55], 4, wPivot);
   }
   const hw = bodyHalfWidth(spec, nose[0] - 0.1), tw = bodyHalfWidth(spec, tail[0] + 0.08), van = kind === 'vanCommuter' || kind === 'ambulance';
   for (const s of [-1, 1]) {

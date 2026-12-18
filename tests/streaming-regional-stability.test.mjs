@@ -73,7 +73,7 @@ test('late deferred part indexing invalidates baked cells so merged parts rebuil
   const builtBefore = s.builtCount;
   s.indexBuildings([{ c: [105, 105] }]);
   assert.equal(s.cells.get('0,0').list.length, 2, 'merged list keeps the original and the deferred part');
-  assert.equal(s.active.has('0,0'), false, 'baked cell must be invalidated, not left permanently stale');
+  assert.equal(s.active.get('0,0').stale,true,'retain baked cell until replacement commits');
   assert.equal(s.cells.get('0,0').version, 1);
   assert.equal(s.invalidatedCount, 1);
   assert.equal(s.evictedCount, 0, 'invalidation is not eviction churn');
@@ -96,7 +96,7 @@ test('repeat late indexing is idempotent per cell batch and does not lose earlie
   assert.ok(s.active.has('0,0'));
 });
 
-test('near detail rises once over 300 ms, including when the frame has no streaming budget', t => {
+test('near detail stays at full height, including when the frame has no streaming budget', t => {
   let time = 0;
   t.mock.method(performance,'now',()=>time);
   const s = denseStreamer();
@@ -105,10 +105,10 @@ test('near detail rises once over 300 ms, including when the frame has no stream
   s.update(105,105,1,false,720);
   assert.equal(s._activateWorkerCell({cell, res: { matResults: [] }}, 105, 105), true);
   const rec = s.active.get(cell.key);
-  assert.equal(rec.group.matrix.elements[5], .02);
+  assert.equal(rec.group.matrix.elements[5], 1);
   time = 150;
   s.update(105,105,1,false,720);
-  assert.ok(rec.group.scale.y > .85 && rec.group.scale.y < 1);
+  assert.equal(rec.group.scale.y,1);
   time = 300;
   s.update(105,105,1,false,720);
   assert.equal(rec.group.matrix.elements[5], 1);
@@ -117,11 +117,11 @@ test('near detail rises once over 300 ms, including when the frame has no stream
   assert.equal(s.active.get(cell.key).group.scale.y,1);
 });
 
-test('sync path animates too, while reduced motion and distant prefetch mount at full height',()=>{
+test('sync path, reduced motion and distant prefetch mount at full height',()=>{
   const s=denseStreamer();
   // Under concurrent builds even an empty bake can yield at the frame budget.
   for (let i=0;i<10 && !s.active.has('0,0');i++) s.update(105,105,1,false,720);
-  assert.equal(s.active.get('0,0').group.scale.y,.02);
+  assert.equal(s.active.get('0,0').group.scale.y,1);
   for (const key of ['3,0','1,0']) {
     s.ctx.REDUCED=key==='1,0';
     s._activateWorkerCell({cell:s.cells.get(key),res:{matResults:[]}},105,105);

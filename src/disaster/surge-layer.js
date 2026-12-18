@@ -47,6 +47,7 @@ vec3 vel3At(ivec3 c) {
 vec2 air3(vec2 xz, float y) {
   if (uDom3b.z < .5) return vec2(0.);
   vec2 g = (xz - uDom3.xz) / uDom3.w - .5;
+  if (any(lessThan(g, vec2(-.5))) || any(greaterThan(g, vec2(uGrid3.xz) - .5))) return vec2(0.);
   int j = int(clamp(floor((y - uDom3.y) / uDom3b.x), 0., float(uGrid3.y - 1)));
   ivec2 b = ivec2(floor(g));
   vec2 f = g - vec2(b);

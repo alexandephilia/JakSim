@@ -170,6 +170,13 @@ function buildStaticAssetPlan(rootDir) {
   // 1) Runtime compiled binary packs (core; canonical only when opted in)
   const compiledDir = path.join(publicDir, 'compiled');
   if (fs.existsSync(compiledDir)) {
+    for (const suffix of includeCanonical ? ['', '-canonical'] : ['']) {
+      const pack = JSON.parse(fs.readFileSync(path.join(rootDir,'src/world/buildings/site-cohorts'+suffix+'.json')));
+      for (const key of Object.keys(pack.pages || {})) {
+        const file = 'front'+suffix+'_'+key+'.bin.gz';
+        addAsset('compiled/'+file,path.join(compiledDir,file),'compiled');
+      }
+    }
     const coreFiles = [
       ['compiled/world.json.gz', []],
       ['compiled/parcels.bin.gz', ['compiled/world.json.gz']],

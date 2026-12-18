@@ -78,11 +78,12 @@ vec4 meteorVolAt(vec3 world, int i) {
   if (slabM <= 0.0) return vec4(0.);
   vec4 B = uMeteorVolBox[i], I = uMeteorVolInfo[i];
   vec3 q = (world - B.xyz) / vec3(B.w, I.x, B.w);
-  // Fade to nothing at the box walls and lid: exact HEAD fade for meteor/nuclear, wider feather for drifting alien/stride slots.
+  // Feather only the outer cells of the moving volume, including its corners.
   bool isAlienSlot = uMeteorFieldInfo[i].y > .5;
+  vec2 wall = (.5 - abs(q.xz - .5)) * uMeteorVolGrid.xz;
   float edge = isAlienSlot
     ? (1. - smoothstep(.34, .495, length(q.xz - .5))) * smoothstep(0., .14, 1. - q.y) * slabM
-    : (1. - smoothstep(.4, .49, length(q.xz - .5))) * smoothstep(0., .1, 1. - q.y) * slabM;
+    : smoothstep(0., 3., min(wall.x, wall.y)) * smoothstep(0., .1, 1. - q.y) * slabM;
   vec4 v = meteorVol(q, I.y, isAlienSlot) * edge;
   v.r += surgeAt(world, i);
   return v * I.z;

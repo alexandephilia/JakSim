@@ -114,7 +114,7 @@ export function initDom(ctx) {
     const ltxt = $('#ltxt'), lbar = $('#lbar'), pc = $('#lpct');
     if (ltxt && t) ltxt.textContent = t;
     if (lbar) lbar.style.width = (clamped * 100) + '%';
-    if (pc) pc.textContent = clamped >= 1 ? 'OK' : Math.round(clamped * 100) + '%';
+    if (pc) pc.textContent = clamped >= 1 ? 'OK' : Math.min(99, Math.floor(clamped * 100)) + '%';
     LMAP.p = clamped;
     if (LMAP.draw && !document.hidden) LMAP.draw();
     if (clamped >= 1 && !LMAP.doneAt) {

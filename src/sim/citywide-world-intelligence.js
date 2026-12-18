@@ -42,6 +42,92 @@ import {
   NAV_BLOCK_ALL,
   SpatialNavGraph,
 } from './unified-agent-kernel.js';
+import {
+  TYPE_BUILDING,
+  TYPE_SEAT,
+  TYPE_INTERACTION,
+  TYPE_PARKING_BAY,
+  makeEntityHandle,
+  ACT_NONE,
+  ACT_SLEEP,
+  ACT_WORK,
+  ACT_STUDY,
+  ACT_DINE,
+  ACT_ORDER,
+  ACT_SHOP,
+  ACT_PRAY,
+  ACT_HOTEL_STAY,
+  ACT_HOTEL_CHECKIN,
+  ACT_GUARD,
+  ACT_PARK,
+  ACT_BOARD,
+  ACT_SHELTER,
+  ACT_REST,
+  ACT_ATM,
+  ACT_DELIVER,
+  ACT_LEISURE,
+  ACCESS_PUBLIC,
+  ACCESS_RESIDENT_ONLY,
+  ACCESS_EMPLOYEE_ONLY,
+  ACCESS_STUDENT_ONLY,
+  ACCESS_GUEST_ONLY,
+  ACCESS_STAFF_DUTY,
+  BLDG_ZONE_GROUND_PUBLIC,
+  BLDG_ZONE_MID_WORK_STUDY,
+  BLDG_ZONE_UPPER_RES_GUEST,
+  BLDG_ZONE_STAFF_DUTY,
+  BLDG_ZONE_COUNT,
+} from './world-state-store.js';
+
+export function supportedActionsForKind(kind) {
+  switch (kind) {
+    case AFF_HOME:
+    case AFF_APARTMENT:  return ACT_SLEEP | ACT_DINE | ACT_REST | ACT_PARK | ACT_SHELTER | ACT_DELIVER;
+    case AFF_HOTEL:      return ACT_HOTEL_STAY | ACT_HOTEL_CHECKIN | ACT_DINE | ACT_WORK | ACT_PARK | ACT_SHELTER | ACT_GUARD;
+    case AFF_OFFICE:
+    case AFF_CIVIC:      return ACT_WORK | ACT_SHELTER | ACT_PARK | ACT_GUARD | ACT_DELIVER;
+    case AFF_MALL:       return ACT_SHOP | ACT_DINE | ACT_LEISURE | ACT_WORK | ACT_PARK | ACT_SHELTER | ACT_ATM;
+    case AFF_MARKET:     return ACT_SHOP | ACT_DINE | ACT_WORK | ACT_DELIVER | ACT_SHELTER;
+    case AFF_CAFE:       return ACT_DINE | ACT_ORDER | ACT_WORK | ACT_DELIVER | ACT_SHELTER | ACT_LEISURE;
+    case AFF_RUKO:       return ACT_SHOP | ACT_WORK | ACT_DINE | ACT_SLEEP | ACT_DELIVER | ACT_SHELTER;
+    case AFF_MINIMARKET: return ACT_SHOP | ACT_ATM | ACT_WORK | ACT_DELIVER | ACT_SHELTER;
+    case AFF_SCHOOL:
+    case AFF_UNIVERSITY: return ACT_STUDY | ACT_WORK | ACT_SHELTER | ACT_LEISURE;
+    case AFF_HOSPITAL:   return ACT_WORK | ACT_SHELTER | ACT_PARK | ACT_GUARD;
+    case AFF_MOSQUE:     return ACT_PRAY | ACT_SHELTER | ACT_REST;
+    case AFF_PARK:       return ACT_LEISURE | ACT_REST;
+    case AFF_HALTE:
+    case AFF_STATION:    return ACT_BOARD | ACT_SHELTER | ACT_WORK;
+    case AFF_PKL:        return ACT_DINE | ACT_ORDER | ACT_WORK;
+    case AFF_SPBU:       return ACT_PARK | ACT_WORK | ACT_SHELTER;
+    default:             return ACT_REST;
+  }
+}
+
+export function accessMaskForKind(kind) {
+  switch (kind) {
+    case AFF_HOME:
+    case AFF_APARTMENT:  return ACCESS_RESIDENT_ONLY;
+    case AFF_OFFICE:     return ACCESS_EMPLOYEE_ONLY | ACCESS_PUBLIC;
+    case AFF_HOTEL:      return ACCESS_GUEST_ONLY | ACCESS_STAFF_DUTY | ACCESS_PUBLIC;
+    case AFF_SCHOOL:
+    case AFF_UNIVERSITY: return ACCESS_STUDENT_ONLY | ACCESS_EMPLOYEE_ONLY;
+    default:             return ACCESS_PUBLIC;
+  }
+}
+
+/**
+ * Check 5-waktu Jakarta prayer windows + Friday Jumat + Ramadan Tarawih for Mosque scheduling.
+ */
+export function isMosquePrayerWindow(hour, wCtx = null) {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 4.25 && h <= 5.35) return 1;  // Subuh
+  if (h >= 11.70 && h <= 13.15) return (wCtx?.dayMode === 1 ? 2 : 1); // Dzuhur / Jumat
+  if (h >= 15.05 && h <= 16.05) return 1; // Ashar
+  if (h >= 17.80 && h <= 18.75) return 1; // Maghrib
+  if (h >= 19.05 && h <= 20.65) return (wCtx?.tarawihK > 0.25 ? 2 : 1); // Isya / Tarawih
+  return 0;
+}
 
 /* Semantic Affordance Categories covering every Jakarta urban function */
 export const AFF_HOME       = 'home';
@@ -53,6 +139,8 @@ export const AFF_MARKET     = 'market';
 export const AFF_CAFE       = 'cafe';
 export const AFF_MINIMARKET = 'minimarket';
 export const AFF_SCHOOL     = 'school';
+export const AFF_UNIVERSITY = 'university';
+export const AFF_HOTEL      = 'hotel';
 export const AFF_HOSPITAL   = 'hospital';
 export const AFF_MOSQUE     = 'mosque';
 export const AFF_CIVIC      = 'civic';
@@ -77,6 +165,8 @@ export const AFFORDANCE_HOURS = {
   [AFF_CAFE]:       [7.0, 25.5],
   [AFF_MINIMARKET]: [0, 24],
   [AFF_SCHOOL]:     [6.2, 16.0],
+  [AFF_UNIVERSITY]: [6.8, 21.8],
+  [AFF_HOTEL]:      [0, 24],
   [AFF_HOSPITAL]:   [0, 24],
   [AFF_MOSQUE]:     [4.0, 21.5],
   [AFF_CIVIC]:      [7.5, 16.5],
@@ -235,7 +325,8 @@ export function computeTrueShelterRadius(kind, hasShelter, area = 80, requested 
     return clamp(requested, MIN_SHELTER_RADIUS_M, MAX_SHELTER_RADIUS_M);
   }
   const aSqrt = Math.sqrt(Math.max(16, area || 80));
-  if (kind === AFF_MALL || kind === AFF_STATION) return clamp(5.5 + aSqrt * 0.04, 5.5, MAX_SHELTER_RADIUS_M);
+  if (kind === AFF_MALL || kind === AFF_STATION || kind === AFF_HOTEL) return clamp(5.5 + aSqrt * 0.04, 5.5, MAX_SHELTER_RADIUS_M);
+  if (kind === AFF_UNIVERSITY) return clamp(4.2 + aSqrt * 0.03, 4.2, 7.0);
   if (kind === AFF_SPBU) return clamp(6.0, 5.0, MAX_SHELTER_RADIUS_M);
   if (kind === AFF_HALTE) return clamp(5.2, 4.0, 6.8);
   if (kind === AFF_HOSPITAL || kind === AFF_OFFICE || kind === AFF_CIVIC) return clamp(3.8 + aSqrt * 0.03, 3.8, 6.5);
@@ -247,6 +338,30 @@ export function computeTrueShelterRadius(kind, hasShelter, area = 80, requested 
  * Classify any Jakarta building into an exact semantic affordance kind using JKP7 `PARCEL_STORE`
  * metadata (`civicKind`, `inferredTyp`, `placeName`) + OSM name/type/height (zero hardcoded hotspot list!).
  */
+/**
+ * Classify school/campus sub-tier (`'sd' | 'smp' | 'sma' | 'uni' | ''`) and iconic university brand
+ * (`'untar' | 'trisakti' | ''`) from OSM/Overture name + type so Anak SD, SMP/SMA, and Mahasiswa
+ * UNTAR/Trisakti get distinct schedules, clothing, and walking/drop-off behaviors citywide!
+ */
+export function classifySchoolSubKind(name = '', osmT = '') {
+  const n = String(name || '').trim();
+  const t = String(osmT || '').toLowerCase();
+  if (t === 'university' || t === 'college' || /\b(?:Universitas|Kampus|Institut|Fakultas|UNTAR|Tarumanagara|Trisakti|Atma Jaya|Binus|Ukrida|Mercu Buana|Paramadina|Perbanas|Politeknik|STIE|STMIK)\b|\bUI\b/i.test(n)) {
+    return 'uni';
+  }
+  if (/\b(?:SDN|SDIT|SDK|SD\s|Sekolah Dasar|MI\s|Madrasah Ibtidaiyah|Primary|Elementary)\b/i.test(n)) return 'sd';
+  if (/\b(?:SMPN|SMPK|SMP\s|MTs|Junior High)\b/i.test(n)) return 'smp';
+  if (/\b(?:SMAN|SMAK|SMK|SMKN|SMA\s|MAN\s|High School)\b/i.test(n)) return 'sma';
+  return '';
+}
+
+export function classifyCampusBrand(name = '') {
+  const n = String(name || '');
+  if (/UNTAR|Tarumanagara/i.test(n)) return 'untar';
+  if (/Trisakti/i.test(n)) return 'trisakti';
+  return '';
+}
+
 export function classifyBuildingAffordance(rec, parcel = null) {
   const ck = parcel ? (parcel.civicKind || 0) : 0;
   const typ = parcel ? (parcel.inferredTyp || 0) : 0;
@@ -254,22 +369,21 @@ export function classifyBuildingAffordance(rec, parcel = null) {
   const osmT = (rec?.t || '').toLowerCase();
   const h = rec?.h || parcel?.enrichedHeightM || 7;
 
-  /* 1) Explicit JKP7 civicKind takes highest precedence */
+  /* 1) Explicit non-school JKP7 civicKind */
   if (ck === 10) return AFF_MOSQUE;
   if (ck === 5 || ck === 3 || ck === 4) return AFF_HOSPITAL;
-  if (ck === 8 || ck === 9) return AFF_SCHOOL;
   if (ck === 13) return AFF_MARKET;
   if (ck === 16) return AFF_MINIMARKET;
   if (ck === 14) return AFF_SPBU;
-  if (ck === 1 || ck === 2 || ck === 6 || ck === 7 || ck === 11 || ck === 12 || ck === 15) return AFF_CIVIC;
 
   /* 1.5) Hard exclusions for non-passenger utility/pump/depot structures before name heuristics */
   if (osmT === 'pumping_station' || /\b(?:pompa|pumping|substation|gardu|depo|depot|dipo)\b/i.test(name)) {
     return AFF_CIVIC;
   }
 
-  /* 2) Place / OSM name semantics (check specific F&B / QSR / minimarket brands BEFORE generic Mall/Sarinah
-        so "Gedung Jaya · McDonald's Thamrin Jaya (Perempatan Sarinah)" classifies as AFF_CAFE, not AFF_MALL!) */
+  /* 2) Place / OSM name semantics checked BEFORE ck === 8 || ck === 9 so Overture civicKind=9
+        NEVER misclassifies major Jakarta malls (Thamrin City, Central Park, Neo Soho, Hublife,
+        Taman Anggrek, Blok M, Pacific Place) or Hotels (Grand Hyatt, Kempinski, Mandarin Oriental) as schools! */
   if (name) {
     if (/Masjid|Musholla|Mushola|Istiqlal|Al-Azhar/i.test(name)) return AFF_MOSQUE;
     if (/Stasiun|MRT|LRT|Terminal/i.test(name)) return AFF_STATION;
@@ -277,22 +391,32 @@ export function classifyBuildingAffordance(rec, parcel = null) {
     if (/Kopi|Coffee|Cafe|Kafe|Starbucks|Resto|Warung|Warteg|Bakery|McDonald|KFC|Solaria|Burger King|Pizza Hut|Subway|HokBen|Ramen|Sushi|Bistro/i.test(name)) return AFF_CAFE;
     if (/Alfamart|Indomaret|Lawson|FamilyMart|Circle K/i.test(name)) return AFF_MINIMARKET;
     if (/Pasar\b|PD Pasar|Pusat Grosir|Metro Tanah Abang|\bBlok [ABFG]\b/i.test(name)) return AFF_MARKET;
-    if (/Mall|Mal |Plaza|^Sarinah\b|Gedung Sarinah|Mall Sarinah|Grand Indonesia|Central Park|Senayan City|Pacific Place|ASHTA|M Bloc|FX|Taman Anggrek|Blok M Square|ITC|Kuningan City|Kota Kasablanka|Lotte|fX/i.test(name)) return AFF_MALL;
+    if (/Mall|Mal |Plaza|^Sarinah\b|Gedung Sarinah|Mall Sarinah|Grand Indonesia|Central Park|Neo Soho|Hublife|Thamrin City|Senayan City|Pacific Place|ASHTA|M Bloc|Pasaraya|Blok M|Ciputra|Citraland|Taman Anggrek|Senayan Park|SPARK|Ratu Plaza|ITC|Kuningan City|Kota Kasablanka|Lotte|\bfX\b|\bFX\b/i.test(name)) return AFF_MALL;
+    if (/Hotel|Grand Hyatt|Kempinski|Mandarin Oriental|Pullman|Ritz-Carlton|Fairmont|Mulia|Shangri-La|St\. Regis|Four Seasons|Langham|Alila|Keraton|Sari Pacific|Aryaduta|Borobudur|Merlynn|Grand Tropic|Swiss-Bel|Mercure|Novotel|Ibis|Harris|Aston|Artotel|Morrissey|Hermitage/i.test(name)) return AFF_HOTEL;
     if (/RS |RSUD|RSAB|Hospital|Klinik|Puskesmas/i.test(name)) return AFF_HOSPITAL;
-    if (/SDN|SMPN|SMAN|SMK|Sekolah|Universitas|Kampus|Institut|Trisakti|UNTAR|Binus|Atma Jaya|UI /i.test(name)) return AFF_SCHOOL;
+    const subSch = classifySchoolSubKind(name, osmT);
+    if (subSch === 'uni') return AFF_UNIVERSITY;
+    if (subSch || /SDN|SMPN|SMAN|SMK|Sekolah/i.test(name)) return AFF_SCHOOL;
     if (/Apartemen|Apartment|Residence|Condominium|Rusun|Sudirman Park|Cosmo|Green Bay/i.test(name)) return AFF_APARTMENT;
-    if (/Tower|Menara|Wisma|Graha|Gedung|Office|Bank|Hotel/i.test(name)) return AFF_OFFICE;
+    if (/Tower|Menara|Wisma|Graha|Gedung|Office|Bank/i.test(name)) return AFF_OFFICE;
     if (/SPBU|Pertamina|Shell|BP-AKR/i.test(name)) return AFF_SPBU;
   }
+
+  /* 2.5) Remaining JKP7 civicKind (after named Mall/Hotel/University override!) */
+  if (ck === 9) return AFF_UNIVERSITY;
+  if (ck === 8) return AFF_SCHOOL;
+  if (ck === 1 || ck === 2 || ck === 6 || ck === 7 || ck === 11 || ck === 12 || ck === 15) return AFF_CIVIC;
 
   /* 3) OSM building type hint (helps bespoke landmarks without JKP7 overrides) */
   if (osmT === 'mosque' || osmT === 'place_of_worship') return AFF_MOSQUE;
   if (osmT === 'hospital' || osmT === 'clinic') return AFF_HOSPITAL;
-  if (osmT === 'school' || osmT === 'university' || osmT === 'college') return AFF_SCHOOL;
+  if (osmT === 'university' || osmT === 'college') return AFF_UNIVERSITY;
+  if (osmT === 'school') return AFF_SCHOOL;
+  if (osmT === 'hotel') return AFF_HOTEL;
   if (osmT === 'marketplace') return AFF_MARKET;
   if (osmT === 'train_station' || osmT === 'transportation') return AFF_STATION;
   if (osmT === 'retail' || osmT === 'mall' || osmT === 'commercial') return h >= 18 ? AFF_MALL : AFF_RUKO;
-  if (osmT === 'office' || osmT === 'hotel') return AFF_OFFICE;
+  if (osmT === 'office') return AFF_OFFICE;
   if (osmT === 'apartments' || osmT === 'residential_tower') return AFF_APARTMENT;
   if (osmT === 'civic' || osmT === 'government' || osmT === 'public') return AFF_CIVIC;
 
@@ -349,26 +473,51 @@ export function computeBuildingEntrance(ring, frontEdgeIdx = 0, centroid = null)
  * cells (`cafePatioCluster`, `bistro`, `wartegBenchTable`, `guardBooth`, `atmBooth`, etc.).
  * Safe across LRU cell evict+re-emit and streaming waves: zero duplicate anchors!
  */
+/**
+ * Normalize raw seat/bench/chair Y into authoritative `floorY` (where a seated citizen's feet rest!)
+ * across all 20 Jakarta seat emitters. Because `CLIP_SIT` lowers pelvis -0.365 m from root with soles at y=0,
+ * placing seated peds at `floorY` plants feet on pavement/deck and pelvis cleanly on the ~0.44 m cushion!
+ */
+export function computeSeatFloorY(y, kind = 'bench', rawFloorY = NaN) {
+  if (Number.isFinite(rawFloorY)) return rawFloorY;
+  const yy = Number.isFinite(y) ? y : 0.24;
+  if (kind === 'amphi') return yy;
+  if (yy >= 0.56 && yy <= 0.84) return Math.max(0.20, +(yy - 0.44).toFixed(3));
+  if (yy >= 1.52 && yy <= 1.72) return +(yy - 0.44).toFixed(3);
+  if (yy > 1.8) {
+    const frac = yy - Math.floor(yy);
+    if (frac > 0.50) return +(yy - 0.44).toFixed(3);
+  }
+  return yy;
+}
+
 export function registerWorldSeat(ctx, raw) {
   const wa = ctx?.WORLD_ANCHORS;
   if (!wa || !raw || !Number.isFinite(raw.x) || !Number.isFinite(raw.z)) return false;
   const y = Number.isFinite(raw.y) ? raw.y : 0.24;
+  const kind = raw.kind || 'bench';
+  const floorY = computeSeatFloorY(y, kind, raw.floorY);
   if (!wa._seatKeys) wa._seatKeys = new Set();
-  const key = `${Math.round(raw.x * 4)},${Math.round(y * 4)},${Math.round(raw.z * 4)}`;
+  const key = `${Math.round(raw.x * 4)},${Math.round(floorY * 4)},${Math.round(raw.z * 4)}`;
   if (wa._seatKeys.has(key)) return false;
   wa._seatKeys.add(key);
   if (!wa.seats) wa.seats = [];
   wa.seats.push({
     x: raw.x,
-    y,
+    y: floorY,
+    seatY: y,
+    floorY,
     z: raw.z,
     yaw: Number.isFinite(raw.yaw) ? raw.yaw : (Number.isFinite(raw.dir) ? raw.dir : 0),
-    kind: raw.kind || 'bench',
+    kind,
     tableId: raw.tableId || '',
     tableX: Number.isFinite(raw.tableX) ? raw.tableX : raw.x,
     tableZ: Number.isFinite(raw.tableZ) ? raw.tableZ : raw.z,
     venueOsmId: raw.venueOsmId || '',
-    elevated: Boolean(raw.elevated || y > 1.25),
+    cellKey: raw.cellKey || '',
+    streamedActive: true,
+    damaged: false,
+    elevated: Boolean(raw.elevated || floorY > 1.25),
     occ: -1,
   });
   wa._anchorsVersion = (wa._anchorsVersion || 0) + 1;
@@ -393,6 +542,9 @@ export function registerWorldInteraction(ctx, raw) {
     yaw: Number.isFinite(raw.yaw) ? raw.yaw : 0,
     capacity: Math.max(1, (raw.capacity ?? 2) | 0),
     venueOsmId: raw.venueOsmId || '',
+    cellKey: raw.cellKey || '',
+    streamedActive: true,
+    damaged: false,
     label: raw.label || '',
     occ: -1,
     occCount: 0,
@@ -442,9 +594,10 @@ export function registerWorldVenue(ctx, raw) {
  */
 export function normalizeSeatAnchor(raw) {
   if (!raw || !Number.isFinite(raw.x) || !Number.isFinite(raw.z)) return null;
-  const y = Number.isFinite(raw.y) ? raw.y : 0.24;
+  const rawY = Number.isFinite(raw.seatY) ? raw.seatY : (Number.isFinite(raw.y) ? raw.y : 0.24);
   const yaw = Number.isFinite(raw.yaw) ? raw.yaw : (Number.isFinite(raw.dir) ? raw.dir : 0);
   const kind = raw.kind || 'bench';
+  const floorY = computeSeatFloorY(rawY, kind, raw.floorY);
   const dining = Boolean(
     raw.dining
     || kind === 'cafe_chair'
@@ -456,7 +609,9 @@ export function normalizeSeatAnchor(raw) {
   );
   return {
     x: raw.x,
-    y,
+    y: floorY,
+    seatY: rawY,
+    floorY,
     z: raw.z,
     yaw,
     kind,
@@ -464,7 +619,10 @@ export function normalizeSeatAnchor(raw) {
     tableX: Number.isFinite(raw.tableX) ? raw.tableX : raw.x,
     tableZ: Number.isFinite(raw.tableZ) ? raw.tableZ : raw.z,
     venueOsmId: raw.venueOsmId || '',
-    elevated: Boolean(raw.elevated || y > 1.25),
+    cellKey: raw.cellKey || '',
+    streamedActive: raw.streamedActive !== false,
+    damaged: !!raw.damaged,
+    elevated: Boolean(raw.elevated || floorY > 1.25),
     dining,
     occ: typeof raw.occ === 'number' ? raw.occ : -1,
   };
@@ -472,12 +630,13 @@ export function normalizeSeatAnchor(raw) {
 
 /**
  * Monomorphic AffordanceRecord class (single V8 hidden class for 108k+ Jakarta buildings).
- * Lazily allocates the authoritative `occupants` Set on first entry/access so empty buildings
- * consume zero extra Set heap while preserving 1:1 identity with `registry.occupants`.
+ * Supports both flat zero-GC 4-zone TypedArray occupancy (when backed by `CitizenPopulationLedger`)
+ * and lazy `occupants` Set compatibility for standalone tests.
  */
 export class AffordanceRecord {
   constructor(id, opts) {
     this.id = id;
+    this.entityId = makeEntityHandle(TYPE_BUILDING, id);
     this.osmId = opts.osmId || `aff_${id}`;
     this.x = opts.x;
     this.y = Number.isFinite(opts.y) ? opts.y : 0.24;
@@ -487,7 +646,10 @@ export class AffordanceRecord {
     this.yaw = opts.yaw ?? 0;
     this.kind = opts.kind || AFF_HOME;
     this.name = opts.name || '';
+    this.subSchoolKind = opts.subSchoolKind || (this.kind === AFF_UNIVERSITY ? 'uni' : (this.kind === AFF_SCHOOL ? (classifySchoolSubKind(this.name) || 'smp') : ''));
+    this.campusBrand = opts.campusBrand || (this.kind === AFF_UNIVERSITY ? classifyCampusBrand(this.name) : '');
     this.capacity = Math.max(2, (opts.capacity ?? 12) | 0);
+    this.expectedLiveCap = Math.max(1, (opts.expectedLiveCap ?? this.capacity) | 0);
     this.districtId = opts.districtId || 0;
     this.rdtrIdx = opts.rdtrIdx || 0;
     this.area = opts.area || 80;
@@ -505,12 +667,30 @@ export class AffordanceRecord {
       this.area,
       opts.shelterRadius ?? opts.shelterR ?? 0,
     );
+    this.openSpaceKind = opts.openSpaceKind || '';
+    this.activityRadius = Number.isFinite(opts.activityRadius) ? opts.activityRadius : 0;
+    this.courtFrame = opts.courtFrame || null;
+    this.subAnchors = opts.subAnchors || null;
+    this.openRing = opts.openRing || null;
+    /* Unified 16-field SemanticObject attributes */
+    this.supportedActions = supportedActionsForKind(this.kind);
+    this.accessRestrictions = accessMaskForKind(this.kind);
+    this.boundNavNodeId = -1;
+    this.boundRoadEdgeId = -1;
+    this._accessPoints = null; // lazy extra doors (multi-entrance malls/stations/parcel doorU)
     /* Live disaster / hazard runtime state */
     this.destroyed = false;
     this.burning = false;
     this.contaminated = false;
     this.damageState = 0;
     this._occ = null;
+    this._liveCount = 0;
+    this._liveAuthoritative = false;
+    this._liveRegistry = null;
+    this._zone0 = 0;
+    this._zone1 = 0;
+    this._zone2 = 0;
+    this._zone3 = 0;
   }
 
   get shelterR() {
@@ -522,16 +702,28 @@ export class AffordanceRecord {
   }
 
   get occupants() {
+    if (this._liveAuthoritative && this._liveRegistry) {
+      return this._liveRegistry._makeOccupantView(this.id);
+    }
+    if (this._liveAuthoritative && !this._occ) {
+      const self = this;
+      return {
+        get size() { return self._liveCount; },
+        has() { return false; },
+        *[Symbol.iterator]() {},
+      };
+    }
     if (!this._occ) this._occ = new Set();
     return this._occ;
   }
 
   get occCount() {
-    return this._occ ? this._occ.size : 0;
+    if (this._liveAuthoritative) return this._liveCount;
+    return this._occ ? this._occ.size : this._liveCount;
   }
 
   set occCount(_v) {
-    /* Derived strictly from authoritative `occupants` Set */
+    /* Derived strictly from authoritative occupancy backing */
   }
 }
 
@@ -552,12 +744,21 @@ export class CitywideAffordanceRegistry {
     this.sheltersByCell = new Map();// cellKey -> number[] (only shelter-bearing affordances)
     this.byKind = new Map();        // kind -> number[] (item indices)
     this.byOsmId = new Map();       // osmId -> item index
-    /* Authoritative Indoor Occupancy Ledger */
-    this.occupants = new Map();     // affordanceId -> Set<agentId> (exact same Set as item.occupants)
-    this.agentInside = new Map();   // agentId -> affordanceId
-    /* Interactive Parcel Anchors (guard_post, atm, parking_gate, ojol_pickup, pkl_cart, venue_counter) */
+    /* Authoritative Indoor Occupancy Ledger (TypedArray 4-zone SoA + Set compat) */
+    this.occupants = new Map();     // affordanceId -> Set<agentId> (legacy compat)
+    this.agentInside = new Map();   // agentId -> affordanceId (legacy compat)
+    this._occArrayCap = 16384;
+    this.affHead = new Int32Array(this._occArrayCap).fill(-1);
+    this.affTotalOcc = new Uint32Array(this._occArrayCap);
+    this.affZoneOcc = new Uint16Array(this._occArrayCap * BLDG_ZONE_COUNT);
+    this._liveAuthoritativeOccupancy = false;
+    this._boundLedger = null;
+    this._worldStore = null;
+    /* Interactive Parcel Anchors (guard_post, atm, parking_gate, ojol_pickup, pkl_cart, venue_counter, garage_bay) */
     this.interactions = [];
     this.interactionsByCell = new Map(); // cellKey -> number[]
+    this.interactionsByVenue = new Map(); // venueOsmId -> number[]
+    this.interactionsByStreamCell = new Map(); // PlaceStreamer cellKey -> number[]
     this._interSeen = new Set();
     /* Damaged / Burning / Contaminated affordances for O(damaged) reset */
     this._damagedIds = new Set();
@@ -567,6 +768,7 @@ export class CitywideAffordanceRegistry {
       venuesIndexed: 0,
       interactionsIndexed: 0,
       parksIndexed: 0,
+      openSpacesIndexed: 0,
       transitIndexed: 0,
       pklIndexed: 0,
       depotsSkipped: 0,
@@ -607,6 +809,11 @@ export class CitywideAffordanceRegistry {
     hasShelter = false,
     shelterRadius = 0,
     shelterR = 0,
+    openSpaceKind = '',
+    activityRadius = 0,
+    courtFrame = null,
+    subAnchors = null,
+    openRing = null,
   }) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return -1;
     if (osmId && this.byOsmId.has(osmId)) return this.byOsmId.get(osmId);
@@ -634,8 +841,17 @@ export class CitywideAffordanceRegistry {
       parentOsmId,
       hasShelter,
       shelterRadius: shelterRadius || shelterR,
+      openSpaceKind,
+      activityRadius,
+      courtFrame,
+      subAnchors,
+      openRing,
     });
     this.items.push(item);
+    if (this._boundLedger) {
+      item._liveAuthoritative = true;
+      item._liveRegistry = this;
+    }
     if (osmId) this.byOsmId.set(osmId, id);
 
     const k = this._cellKey(Math.floor(x * this.invCell), Math.floor(z * this.invCell));
@@ -709,9 +925,12 @@ export class CitywideAffordanceRegistry {
           : Math.min(90, Math.max(6, Math.round(area * 0.06)))
       );
       const isBespoke = forceBespoke || !!m.isBespoke || !!r.bespoke || !!r.lm || !!(bespokeSet && rawId && bespokeSet.has(rawId));
-      const hasShelter = kind === AFF_MALL || kind === AFF_STATION || kind === AFF_HALTE
+      const hasShelter = kind === AFF_MALL || kind === AFF_STATION || kind === AFF_HALTE || kind === AFF_HOTEL
         || kind === AFF_RUKO || kind === AFF_MINIMARKET || kind === AFF_CAFE
-        || kind === AFF_HOSPITAL || kind === AFF_SPBU || (isBespoke && kind === AFF_OFFICE);
+        || kind === AFF_HOSPITAL || kind === AFF_SPBU || kind === AFF_UNIVERSITY || (isBespoke && kind === AFF_OFFICE);
+      const bName = p?.placeName || r.n || m.name || '';
+      const subSchoolKind = m.subSchoolKind || (kind === AFF_UNIVERSITY ? 'uni' : (kind === AFF_SCHOOL ? (classifySchoolSubKind(bName, r.t || '') || 'smp') : ''));
+      const campusBrand = m.campusBrand || (kind === AFF_UNIVERSITY ? classifyCampusBrand(bName) : '');
       const id = this.addAffordance({
         osmId,
         x: ent.x,
@@ -721,7 +940,9 @@ export class CitywideAffordanceRegistry {
         outZ: ent.outZ,
         yaw: ent.yaw,
         kind,
-        name: p?.placeName || r.n || m.name || '',
+        name: bName,
+        subSchoolKind,
+        campusBrand,
         capacity: cap,
         districtId: p ? (p.districtId || 0) : (m.districtId || 0),
         rdtrIdx: p ? (p.rdtrIdx || 0) : (m.rdtrIdx || 0),
@@ -750,48 +971,323 @@ export class CitywideAffordanceRegistry {
   }
 
   /**
-   * Index ALL OSM parks/green spaces (`GREEN` polygons) citywide.
+   * Index ALL OSM public open spaces (parks `pk`, paved plazas `pv`, sports courts/pitches `pi`,
+   * playgrounds/RPTRAs `pl`, recreation grounds `rg`, gardens/lawns `gd`/`gr`) plus optional `GREEN`
+   * polygon arrays. Excludes restricted closed state security compounds (Istana / MA), computes
+   * inscribed oriented court frames for `pi` sports courts, and subdivides large parks/plazas
+   * (`>= 14,000 m²`) into distributed walkable sub-zones with `subAnchors`.
    */
-  ingestParks(greenPolys, outIds = null) {
-    if (!greenPolys || !greenPolys.length) return 0;
-    let added = 0;
-    for (let i = 0; i < greenPolys.length; i++) {
-      const gp = greenPolys[i];
-      let ring = null;
-      if (Array.isArray(gp)) {
-        ring = (Array.isArray(gp[0]) && Array.isArray(gp[0][0])) ? gp[0] : gp;
-      } else {
-        ring = gp?.ring || gp?.p || (Array.isArray(gp?.rings) ? gp.rings[0] : null);
+  ingestOpenSpaces(areaRecords = [], opts = null) {
+    const isBlocked = typeof opts?.isBlockedPoint === 'function' ? opts.isBlockedPoint : null;
+    const outIds = opts?.outIds || null;
+    const greenPolys = Array.isArray(opts?.greenPolys) ? opts.greenPolys : null;
+    const dedup = new Set();
+    const existingParks = this.byKind.get(AFF_PARK);
+    if (existingParks) {
+      for (let i = 0; i < existingParks.length; i++) {
+        const it = this.items[existingParks[i]];
+        if (!it) continue;
+        const tag = (it.openSpaceKind === 'court' || it.openSpaceKind === 'playground') ? it.openSpaceKind : 'open';
+        const step = tag === 'open' ? 16 : 10;
+        dedup.add(`${tag}:${Math.round(it.x / step)},${Math.round(it.z / step)}`);
       }
-      if (!ring || ring.length < 3 || !Array.isArray(ring[0]) || typeof ring[0][0] !== 'number') continue;
+    }
+
+    const ptInRing = (px, pz, ring) => {
+      let inside = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = ring[i][0], zi = ring[i][1];
+        const xj = ring[j][0], zj = ring[j][1];
+        if (((zi > pz) !== (zj > pz)) && (px < ((xj - xi) * (pz - zi)) / (zj - zi || 1e-9) + xi)) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    };
+    const ptInRings = (px, pz, outer, holes) => {
+      if (!ptInRing(px, pz, outer)) return false;
+      if (holes) {
+        for (let h = 0; h < holes.length; h++) {
+          if (holes[h] && holes[h].length >= 3 && ptInRing(px, pz, holes[h])) return false;
+        }
+      }
+      return true;
+    };
+    const pointSafe = (px, pz, outer, holes, name) => {
+      if (!ptInRings(px, pz, outer, holes)) return false;
+      if (_isRestrictedClosedCompound(px, pz, name)) return false;
+      if (isBlocked && isBlocked(px, pz)) return false;
+      return true;
+    };
+    const sampleSubAnchors = (cx, cz, baseR, outer, holes, name, seedInt, want = 6) => {
+      const anchors = [];
+      const maxR = clamp(baseR, 10, 28);
+      const golden = 2.399963229728653;
+      const tries = want * 5;
+      for (let k = 0; k < tries && anchors.length < want; k++) {
+        const frac = (k + 0.5) / tries;
+        const rad = 6 + (maxR - 6) * Math.sqrt(frac);
+        const ang = (seedInt & 1023) * 0.006135923 + k * golden;
+        const ax = cx + Math.cos(ang) * rad;
+        const az = cz + Math.sin(ang) * rad;
+        if (!pointSafe(ax, az, outer, holes, name)) continue;
+        let tooClose = false;
+        for (let j = 0; j < anchors.length; j++) {
+          const dx = anchors[j][0] - ax, dz = anchors[j][1] - az;
+          if (dx * dx + dz * dz < 16) { tooClose = true; break; }
+        }
+        if (!tooClose) anchors.push([ax, az]);
+      }
+      return anchors.length ? anchors : [[cx, cz]];
+    };
+    const computeCourtFrame = (ring, cx, cz) => {
+      let bestL = 0, tx = 1, tz = 0;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length];
+        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        if (l > bestL) { bestL = l; tx = dx / l; tz = dz / l; }
+      }
+      let nx = -tz, nz = tx;
+      let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+      for (let i = 0; i < ring.length; i++) {
+        const rx = ring[i][0] - cx, rz = ring[i][1] - cz;
+        const u = rx * tx + rz * tz, v = rx * nx + rz * nz;
+        if (u < uMin) uMin = u;
+        if (u > uMax) uMax = u;
+        if (v < vMin) vMin = v;
+        if (v > vMax) vMax = v;
+      }
+      let spanU = uMax - uMin, spanV = vMax - vMin;
+      const uMid = (uMin + uMax) * 0.5, vMid = (vMin + vMax) * 0.5;
+      const bx0 = cx + tx * uMid + nx * vMid;
+      const bz0 = cz + tz * uMid + nz * vMid;
+      if (spanV > spanU) {
+        const stx = tx, stz = tz; tx = nx; tz = nz; nx = -stx; nz = -stz;
+        const ss = spanU; spanU = spanV; spanV = ss;
+      }
+      return {
+        cx: bx0,
+        cz: bz0,
+        tx,
+        tz,
+        nx,
+        nz,
+        halfL: clamp(spanU * 0.38, 4.5, 16.0),
+        halfW: clamp(spanV * 0.38, 3.2, 9.5),
+        yaw: Math.atan2(-tz, tx),
+      };
+    };
+
+    const ALLOWED_T = { pk: 'park', pv: 'plaza', pi: 'court', pl: 'playground', rg: 'recreation', gd: 'park', gr: 'park' };
+    const MIN_AREA = { pi: 140, pl: 120, pv: 280, pk: 300, rg: 300 };
+    const hashStr = (s, fallback) => {
+      let h = (fallback | 0) ^ 2166136261;
+      for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+      return h >>> 0;
+    };
+
+    let added = 0;
+    const processPoly = (outer, holes, rawT, rawName, rawId, idxSeed, fromGreen) => {
+      if (!outer || outer.length < 3 || !Array.isArray(outer[0]) || typeof outer[0][0] !== 'number') return;
+      const t = rawT || 'pk';
+      const openSpaceKind = ALLOWED_T[t];
+      if (!openSpaceKind) return;
+      const nameTrim = String(rawName || '').trim();
+      const hasDistinctName = Boolean(nameTrim && nameTrim !== 'Taman Kota');
       let cx = 0, cz = 0, area = 0;
-      for (let k = 0; k < ring.length; k++) {
-        const a = ring[k], b = ring[(k + 1) % ring.length];
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let k = 0; k < outer.length; k++) {
+        const a = outer[k], b = outer[(k + 1) % outer.length];
         cx += a[0]; cz += a[1];
+        if (a[0] < minX) minX = a[0];
+        if (a[0] > maxX) maxX = a[0];
+        if (a[1] < minZ) minZ = a[1];
+        if (a[1] > maxZ) maxZ = a[1];
         area += a[0] * b[1] - b[0] * a[1];
       }
       area = Math.abs(area) * 0.5;
-      if (area < 320) continue; // Ignore tiny median strips < 320 m^2
-      cx /= ring.length; cz /= ring.length;
-      const osmId = gp?.id || `park_${Math.round(cx)}_${Math.round(cz)}`;
-      if (this.byOsmId.has(osmId)) continue;
+      const minA = MIN_AREA[t] ?? (hasDistinctName ? 300 : (fromGreen && opts?.minGreenArea ? opts.minGreenArea : 650));
+      if (area < minA) return;
+      cx /= outer.length; cz /= outer.length;
+
+      const label = nameTrim || (openSpaceKind === 'court' ? 'Lapangan Olahraga'
+        : openSpaceKind === 'playground' ? 'Taman Bermain / RPTRA'
+        : openSpaceKind === 'plaza' ? 'Plaza Publik'
+        : openSpaceKind === 'recreation' ? 'Area Rekreasi'
+        : 'Taman Kota');
+      const baseId = rawId || `${openSpaceKind}_${Math.round(cx)}_${Math.round(cz)}_${idxSeed}`;
+      const seedInt = hashStr(baseId, idxSeed * 7919 + 17);
+      const dedupTag = (openSpaceKind === 'court' || openSpaceKind === 'playground') ? openSpaceKind : 'open';
+      const dedupStep = dedupTag === 'open' ? 16 : 10;
+
+      if (area >= 14000 && t !== 'pi') {
+        const targetZones = clamp(Math.round(Math.sqrt(area / 16000) * 2.2), 3, 14);
+        const spanX = Math.max(10, maxX - minX), spanZ = Math.max(10, maxZ - minZ);
+        const aspect = spanX / spanZ;
+        const nCand = Math.max(targetZones * 12, 96);
+        const cols = Math.max(4, Math.ceil(Math.sqrt(nCand * aspect)));
+        const rows = Math.max(4, Math.ceil(nCand / cols));
+        const dxG = spanX / cols, dzG = spanZ / rows;
+        const minSpacing = Math.max(42, Math.sqrt(area / targetZones) * 0.58);
+        const minSp2 = minSpacing * minSpacing;
+        const picked = [];
+        for (let pass = 0; pass < 2 && picked.length < targetZones; pass++) {
+          const sp2 = pass === 0 ? minSp2 : minSp2 * 0.45;
+          for (let r = 0; r < rows && picked.length < targetZones; r++) {
+            for (let c = 0; c < cols && picked.length < targetZones; c++) {
+              const h1 = Math.imul((seedInt ^ (r * 73856093) ^ (c * 19349663) ^ (pass * 83492791)) >>> 0, 2654435761) >>> 0;
+              const jx = ((h1 & 255) / 255 - 0.5) * 0.52;
+              const jz = (((h1 >>> 8) & 255) / 255 - 0.5) * 0.52;
+              const px = minX + (c + 0.5 + jx) * dxG;
+              const pz = minZ + (r + 0.5 + jz) * dzG;
+              if (!pointSafe(px, pz, outer, holes, label)) continue;
+              let far = true;
+              for (let j = 0; j < picked.length; j++) {
+                const ddx = picked[j][0] - px, ddz = picked[j][1] - pz;
+                if (ddx * ddx + ddz * ddz < sp2) { far = false; break; }
+              }
+              if (far) picked.push([px, pz]);
+            }
+          }
+        }
+        if (!picked.length) return;
+        const zoneArea = Math.round(area / picked.length);
+        const actR = clamp(minSpacing * 0.42, 16, 48);
+        const zoneCap = Math.min(320, Math.max(24, Math.round(area / (picked.length * 55))));
+        for (let k = 0; k < picked.length; k++) {
+          const [px, pz] = picked[k];
+          const dk = `${dedupTag}:${Math.round(px / dedupStep)},${Math.round(pz / dedupStep)}`;
+          const zOsmId = k === 0 ? baseId : `${baseId}_z${k}`;
+          if ((!rawId && fromGreen && dedup.has(dk)) || this.byOsmId.has(zOsmId)) continue;
+          const subs = sampleSubAnchors(px, pz, actR, outer, holes, label, seedInt + k * 97, 6);
+          const id = this.addAffordance({
+            osmId: zOsmId,
+            x: px,
+            y: 0.24,
+            z: pz,
+            kind: AFF_PARK,
+            name: label,
+            capacity: zoneCap,
+            area: zoneArea,
+            openSpaceKind,
+            activityRadius: actR,
+            subAnchors: subs,
+            openRing: k === 0 ? outer : null,
+          });
+          if (id >= 0) {
+            dedup.add(dk);
+            added++;
+            if (outIds) outIds.push(id);
+          }
+        }
+        return;
+      }
+
+      let px = cx, pz = cz;
+      let frame = null;
+      if (openSpaceKind === 'court') {
+        frame = computeCourtFrame(outer, cx, cz);
+        px = frame.cx; pz = frame.cz;
+      }
+      if (!pointSafe(px, pz, outer, holes, label)) {
+        const span = Math.max(8, Math.hypot(maxX - minX, maxZ - minZ) * 0.5);
+        const golden = 2.399963229728653;
+        let found = false;
+        for (let k = 1; k <= 40; k++) {
+          const rad = span * Math.sqrt(k / 40);
+          const ang = (seedInt & 511) * 0.01227 + k * golden;
+          const tx = cx + Math.cos(ang) * rad;
+          const tz = cz + Math.sin(ang) * rad;
+          if (pointSafe(tx, tz, outer, holes, label)) { px = tx; pz = tz; found = true; break; }
+        }
+        if (!found) return;
+        if (frame) { frame.cx = px; frame.cz = pz; }
+      }
+      const dk = `${dedupTag}:${Math.round(px / dedupStep)},${Math.round(pz / dedupStep)}`;
+      if ((!rawId && dedup.has(dk)) || this.byOsmId.has(baseId)) return;
+      const actR = openSpaceKind === 'court'
+        ? clamp(Math.hypot(frame.halfL, frame.halfW), 6, 22)
+        : clamp(Math.sqrt(area / Math.PI) * 0.65, 6, 42);
+      const subs = sampleSubAnchors(px, pz, actR, outer, holes, label, seedInt, openSpaceKind === 'court' ? 4 : 6);
+      const cap = openSpaceKind === 'court'
+        ? clamp(Math.round(area / 35), 8, 60)
+        : Math.min(300, Math.max(12, Math.round(area / 65)));
       const id = this.addAffordance({
-        osmId,
-        x: cx,
+        osmId: baseId,
+        x: px,
         y: 0.24,
-        z: cz,
+        z: pz,
         kind: AFF_PARK,
-        name: gp?.n || gp?.name || 'Taman Kota',
-        capacity: Math.min(300, Math.max(12, Math.round(area / 65))),
+        name: label,
+        capacity: cap,
         area,
+        openSpaceKind,
+        activityRadius: actR,
+        courtFrame: frame,
+        subAnchors: subs,
+        openRing: area >= 2200 ? outer : null,
       });
       if (id >= 0) {
+        dedup.add(dk);
         added++;
         if (outIds) outIds.push(id);
       }
+    };
+
+    if (areaRecords && areaRecords.length) {
+      for (let i = 0; i < areaRecords.length; i++) {
+        const rec = areaRecords[i];
+        if (!rec) continue;
+        let outer = null, holes = null;
+        if (Array.isArray(rec.rings) && rec.rings.length) {
+          outer = rec.rings[0];
+          if (rec.rings.length > 1) holes = rec.rings.slice(1);
+        } else if (Array.isArray(rec.ring)) {
+          outer = rec.ring;
+          if (Array.isArray(rec.holes) && rec.holes.length) holes = rec.holes;
+        } else if (Array.isArray(rec.r) && rec.r.length && Array.isArray(rec.r[0]) && Array.isArray(rec.r[0][0])) {
+          outer = rec.r[0];
+          if (rec.r.length > 1) holes = rec.r.slice(1);
+        }
+        processPoly(outer, holes, rec.t || 'pk', rec.n || rec.name || '', rec.id || rec.osmId || '', i, false);
+      }
+    }
+    if (greenPolys && greenPolys.length) {
+      for (let i = 0; i < greenPolys.length; i++) {
+        const gp = greenPolys[i];
+        let outer = null, holes = null;
+        if (Array.isArray(gp)) {
+          if (Array.isArray(gp[0]) && Array.isArray(gp[0][0])) {
+            outer = gp[0];
+            if (gp.length > 1) holes = gp.slice(1);
+          } else {
+            outer = gp;
+          }
+        } else {
+          outer = gp?.ring || gp?.p || (Array.isArray(gp?.rings) ? gp.rings[0] : null);
+          if (Array.isArray(gp?.rings) && gp.rings.length > 1) holes = gp.rings.slice(1);
+          else if (Array.isArray(gp?.holes) && gp.holes.length) holes = gp.holes;
+        }
+        processPoly(outer, holes, gp?.t || 'pk', gp?.n || gp?.name || '', gp?.id || '', i + 100000, true);
+      }
     }
     this.stats.parksIndexed += added;
+    this.stats.openSpacesIndexed += added;
     return added;
+  }
+
+  /**
+   * Index ALL OSM parks/green spaces (`GREEN` polygons) citywide (delegates to `ingestOpenSpaces`
+   * while preserving backward-compatible `area >= 320` threshold for legacy callers).
+   */
+  ingestParks(greenPolys, outIds = null, opts = null) {
+    if (!greenPolys || !greenPolys.length) return 0;
+    return this.ingestOpenSpaces([], {
+      ...(opts || {}),
+      greenPolys,
+      outIds,
+      minGreenArea: opts?.minGreenArea ?? 320,
+    });
   }
 
   /**
@@ -962,6 +1458,7 @@ export class CitywideAffordanceRegistry {
       const id = this.interactions.length;
       const rec = {
         id,
+        entityId: makeEntityHandle(TYPE_INTERACTION, id),
         kind: r.kind || 'poi',
         x: r.x,
         y: Number.isFinite(r.y) ? r.y : 0.24,
@@ -969,6 +1466,9 @@ export class CitywideAffordanceRegistry {
         yaw: Number.isFinite(r.yaw) ? r.yaw : 0,
         capacity: Math.max(1, (r.capacity ?? 2) | 0),
         venueOsmId: r.venueOsmId || '',
+        cellKey: r.cellKey || '',
+        streamedActive: r.streamedActive !== false,
+        damaged: !!r.damaged,
         label: r.label || '',
         occ: -1,
         occCount: 0,
@@ -978,10 +1478,199 @@ export class CitywideAffordanceRegistry {
       let bucket = this.interactionsByCell.get(ck);
       if (!bucket) { bucket = []; this.interactionsByCell.set(ck, bucket); }
       bucket.push(id);
+      if (rec.venueOsmId) {
+        let vb = this.interactionsByVenue.get(rec.venueOsmId);
+        if (!vb) { vb = []; this.interactionsByVenue.set(rec.venueOsmId, vb); }
+        vb.push(id);
+      }
+      if (rec.cellKey) {
+        let sb = this.interactionsByStreamCell.get(rec.cellKey);
+        if (!sb) { sb = []; this.interactionsByStreamCell.set(rec.cellKey, sb); }
+        sb.push(id);
+      }
       added++;
     }
     this.stats.interactionsIndexed += added;
     return added;
+  }
+
+  setStreamedCellActive(cellKey, active) {
+    if (!cellKey) return 0;
+    const list = this.interactionsByStreamCell.get(cellKey);
+    let touched = 0;
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        const rec = this.interactions[list[i]];
+        if (rec) { rec.streamedActive = !!active; touched++; }
+      }
+    }
+    return touched;
+  }
+
+  _ensureOccCapacity(id) {
+    if (id < this._occArrayCap) return;
+    let nextCap = this._occArrayCap;
+    while (nextCap <= id) nextCap = Math.ceil(nextCap * 1.5);
+    const nHead = new Int32Array(nextCap).fill(-1);
+    nHead.set(this.affHead);
+    const nTot = new Uint32Array(nextCap);
+    nTot.set(this.affTotalOcc);
+    const nZone = new Uint16Array(nextCap * BLDG_ZONE_COUNT);
+    nZone.set(this.affZoneOcc);
+    this.affHead = nHead;
+    this.affTotalOcc = nTot;
+    this.affZoneOcc = nZone;
+    this._occArrayCap = nextCap;
+  }
+
+  attachAuthoritativeLedger(ledger, worldStore = null) {
+    this._boundLedger = ledger || null;
+    this._worldStore = worldStore || this._worldStore;
+    this._liveAuthoritativeOccupancy = Boolean(ledger);
+    this._ensureOccCapacity(this.items.length + 128);
+    if (ledger) {
+      /* Zero-GC SoA-backed views so `registry.agentInside` & `registry.occupants` stay 1:1 authoritative with 0 V8 Map/Set heap! */
+      this._legacyAgentInside = this._legacyAgentInside || this.agentInside;
+      const leg = this._legacyAgentInside;
+      const self = this;
+      this.agentInside = {
+        get size() { return ledger.indoorCount + leg.size; },
+        get(cid) {
+          if (typeof cid === 'number' && cid >= 0 && cid < ledger.count) {
+            const a = ledger.insideAffId[cid];
+            if (a >= 0) return a;
+          }
+          return leg.get(cid);
+        },
+        has(cid) {
+          if (typeof cid === 'number' && cid >= 0 && cid < ledger.count && ledger.insideAffId[cid] >= 0) return true;
+          return leg.has(cid);
+        },
+        set(k, v) { leg.set(k, v); },
+        delete(k) { return leg.delete(k); },
+        clear() { leg.clear(); },
+      };
+      this._legacyOccupants = this._legacyOccupants || this.occupants;
+      this.occupants = {
+        get size() {
+          let c = 0;
+          const n = Math.min(self.items.length, self._occArrayCap);
+          for (let i = 0; i < n; i++) if (self.affTotalOcc[i] > 0) c++;
+          return c;
+        },
+        has(affId) { return affId >= 0 && affId < self._occArrayCap && self.affTotalOcc[affId] > 0; },
+        get(affId) {
+          if (affId < 0 || affId >= self._occArrayCap || self.affTotalOcc[affId] === 0) return undefined;
+          return self._makeOccupantView(affId);
+        },
+        *[Symbol.iterator]() {
+          const n = Math.min(self.items.length, self._occArrayCap);
+          for (let i = 0; i < n; i++) {
+            if (self.affTotalOcc[i] > 0) {
+              const id = i;
+              yield [id, self._makeOccupantView(id)];
+            }
+          }
+        },
+      };
+    }
+    if (ledger && this.items.length > 0) {
+      for (let i = 0; i < this.items.length; i++) {
+        this.items[i]._liveAuthoritative = true;
+        this.items[i]._liveRegistry = this;
+      }
+    }
+  }
+
+  _makeOccupantView(affId) {
+    const self = this;
+    return {
+      get size() {
+        const soa = (affId >= 0 && affId < self._occArrayCap) ? self.affTotalOcc[affId] : 0;
+        const leg = self.items[affId]?._occ ? self.items[affId]._occ.size : 0;
+        return soa + leg;
+      },
+      has(cid) {
+        const ledger = self._boundLedger;
+        if (typeof cid === 'number' && ledger && cid >= 0 && cid < ledger.count && ledger.insideAffId[cid] === affId) return true;
+        return Boolean(self.items[affId]?._occ?.has(cid));
+      },
+      *[Symbol.iterator]() {
+        const ledger = self._boundLedger;
+        if (ledger && affId >= 0 && affId < self._occArrayCap) {
+          let cid = self.affHead[affId];
+          let guard = 0;
+          const maxGuard = ledger.count + 1;
+          while (cid >= 0 && guard++ < maxGuard) {
+            yield cid;
+            cid = ledger.intrusiveNext[cid];
+          }
+        }
+        const legSet = self.items[affId]?._occ;
+        if (legSet && legSet.size > 0) yield* legSet;
+      },
+    };
+  }
+
+  /**
+   * Unified 16-field SemanticObject view for any Building AffordanceRecord or Interaction anchor.
+   */
+  getSemanticObject(affOrId, wCtx = null) {
+    const it = typeof affOrId === 'number' ? this.items[affOrId] : affOrId;
+    if (!it) return null;
+    const zb = it.id * BLDG_ZONE_COUNT;
+    const occTotal = this._liveAuthoritativeOccupancy ? (this.affTotalOcc[it.id] | 0) : it.occCount;
+    const resCounts = this._worldStore?.reservations?.getResourceCounts(it.entityId) || { reserved: 0, committed: occTotal, total: occTotal };
+    const openHours = (it.openH >= 0 && it.closeH > 0) ? [it.openH, it.closeH] : (AFFORDANCE_HOURS[it.kind] || [0, 24]);
+    return {
+      entityId: it.entityId,
+      entityType: it.kind,
+      ownerId: it.parentOsmId || it.osmId,
+      worldTransform: { x: it.x, y: it.y, z: it.z, yaw: it.yaw, outX: it.outX, outZ: it.outZ, area: it.area, floors: it.floors },
+      accessPoints: it._accessPoints || [{ x: it.x, y: it.y, z: it.z, outX: it.outX, outZ: it.outZ }],
+      approachAnchors: [{ x: it.x + it.outX * 1.4, y: it.y, z: it.z + it.outZ * 1.4, yaw: it.yaw }],
+      interactionAnchors: Number.isFinite(it.patioX) ? [{ x: it.patioX, y: it.y, z: it.patioZ }] : [{ x: it.x, y: it.y, z: it.z }],
+      supportedActions: it.supportedActions,
+      capacity: it.capacity,
+      reservationState: resCounts,
+      operatingSchedule: openHours,
+      accessRestrictions: it.accessRestrictions,
+      navigationConnectivity: { navNodeId: it.boundNavNodeId, roadEdgeId: it.boundRoadEdgeId },
+      occupancyState: {
+        total: occTotal,
+        groundPublic: this.affZoneOcc[zb + BLDG_ZONE_GROUND_PUBLIC] | 0,
+        midWorkStudy: this.affZoneOcc[zb + BLDG_ZONE_MID_WORK_STUDY] | 0,
+        upperResGuest: this.affZoneOcc[zb + BLDG_ZONE_UPPER_RES_GUEST] | 0,
+        staffDuty: this.affZoneOcc[zb + BLDG_ZONE_STAFF_DUTY] | 0,
+      },
+      damageState: it.damageState,
+      availability: this.isAffordanceUsable(it, wCtx ? wCtx.hour : -1, wCtx),
+    };
+  }
+
+  /**
+   * Zero-GC 4-zone building entry for persistent SoA citizens (O(1), 0 V8 Set/Map heap!).
+   */
+  adjustZoneOccupancy(affId, zoneIdx, delta) {
+    if (affId < 0 || affId >= this.items.length) return;
+    this._ensureOccCapacity(affId + 1);
+    const z = (zoneIdx >= 0 && zoneIdx < BLDG_ZONE_COUNT) ? zoneIdx : BLDG_ZONE_GROUND_PUBLIC;
+    const zb = affId * BLDG_ZONE_COUNT + z;
+    if (delta > 0) {
+      this.affZoneOcc[zb] = Math.min(65535, this.affZoneOcc[zb] + delta);
+      this.affTotalOcc[affId] += delta;
+      this.stats.totalEntries += delta;
+    } else if (delta < 0) {
+      const sub = -delta;
+      this.affZoneOcc[zb] = this.affZoneOcc[zb] > sub ? (this.affZoneOcc[zb] - sub) : 0;
+      this.affTotalOcc[affId] = this.affTotalOcc[affId] > sub ? (this.affTotalOcc[affId] - sub) : 0;
+      this.stats.totalExits += sub;
+    }
+    const it = this.items[affId];
+    if (it) {
+      it._liveCount = this.affTotalOcc[affId];
+      it._liveAuthoritative = this._liveAuthoritativeOccupancy;
+    }
   }
 
   /**
@@ -998,6 +1687,7 @@ export class CitywideAffordanceRegistry {
         if (!bucket) continue;
         for (let i = 0; i < bucket.length; i++) {
           const rec = this.interactions[bucket[i]];
+          if (!rec || rec.damaged || rec.streamedActive === false) continue;
           if (kind && rec.kind !== kind) continue;
           const dx = rec.x - x, dz = rec.z - z;
           if (dx * dx + dz * dz <= r2) out.push(rec);
@@ -1057,6 +1747,9 @@ export class CitywideAffordanceRegistry {
 
   isAffordanceUsable(item, openHour = -1, wCtx = null) {
     if (!item || item.destroyed || item.burning || item.contaminated) return false;
+    if (wCtx && typeof wCtx.isOutageAt === 'function' && item.kind !== AFF_PARK && item.kind !== AFF_HOME && wCtx.isOutageAt(item.x, item.z)) {
+      if (item.kind === AFF_MALL || item.kind === AFF_OFFICE || item.kind === AFF_STATION) return false;
+    }
     if (openHour >= 0 && !isAffordanceOpen(item.kind, openHour, wCtx)) return false;
     return true;
   }
@@ -1270,10 +1963,41 @@ export class CitywideAffordanceRegistry {
 
   _evictOccupants(it) {
     const displaced = [];
-    if (!it || !it._occ || it._occ.size === 0) return displaced;
-    for (const agentId of it._occ) displaced.push(agentId);
-    for (let i = 0; i < displaced.length; i++) {
-      this.exitBuilding(displaced[i]);
+    if (!it) return displaced;
+    /* Propagate damage to child parcel interactions & invalidate reservations atomically */
+    if (it.osmId) {
+      const childIds = this.interactionsByVenue.get(it.osmId);
+      if (childIds) {
+        for (let i = 0; i < childIds.length; i++) {
+          const rec = this.interactions[childIds[i]];
+          if (rec) {
+            rec.damaged = true;
+            this._worldStore?.reservations?.invalidateEntity(rec.entityId, 4, 0);
+          }
+        }
+      }
+    }
+    this._worldStore?.reservations?.invalidateEntity(it.entityId, 4, 0);
+    /* Evict SoA-linked citizens if authoritative ledger is bound */
+    if (this._boundLedger && it.id < this._occArrayCap) {
+      let cid = this.affHead[it.id];
+      let guard = 0;
+      const maxGuard = (this._boundLedger.count || 0) + 1;
+      while (cid >= 0 && guard++ < maxGuard) {
+        const nxt = this._boundLedger.intrusiveNext ? this._boundLedger.intrusiveNext[cid] : -1;
+        displaced.push(cid);
+        this._boundLedger.exitBuilding(cid);
+        cid = nxt;
+      }
+      this.affHead[it.id] = -1;
+    }
+    if (it._occ && it._occ.size > 0) {
+      const legacy = [];
+      for (const agentId of it._occ) legacy.push(agentId);
+      for (let i = 0; i < legacy.length; i++) {
+        this.exitBuilding(legacy[i]);
+        displaced.push(legacy[i]);
+      }
     }
     return displaced;
   }
@@ -1426,14 +2150,14 @@ export function bindPersistentCitizenProfile(agent, registry, rand01Fn) {
     || registry.findNearest(x, z, 650, AFF_APARTMENT)
     || registry.findNearest(x, z, 900, AFF_RUKO);
 
-  const workKind = arch === ARCH_STUDENT ? [AFF_SCHOOL, AFF_CIVIC]
+  const workKind = arch === ARCH_STUDENT ? (agent.isUniStudent ? [AFF_UNIVERSITY, AFF_SCHOOL, AFF_CIVIC] : [AFF_SCHOOL, AFF_UNIVERSITY, AFF_CIVIC])
     : arch === ARCH_VENDOR ? [AFF_MARKET, AFF_PKL, AFF_RUKO]
-    : arch === ARCH_SHOPPER ? [AFF_MALL, AFF_MARKET, AFF_CAFE, AFF_RUKO]
-    : arch === ARCH_STAFF ? [AFF_HOSPITAL, AFF_CIVIC, AFF_STATION, AFF_HALTE, AFF_SPBU, AFF_OFFICE]
-    : arch === ARCH_NIGHTLIFE ? [AFF_CAFE, AFF_MALL, AFF_PKL, AFF_OFFICE]
+    : arch === ARCH_SHOPPER ? [AFF_MALL, AFF_HOTEL, AFF_MARKET, AFF_CAFE, AFF_RUKO]
+    : arch === ARCH_STAFF ? [AFF_HOSPITAL, AFF_HOTEL, AFF_CIVIC, AFF_STATION, AFF_HALTE, AFF_SPBU, AFF_OFFICE]
+    : arch === ARCH_NIGHTLIFE ? [AFF_CAFE, AFF_HOTEL, AFF_MALL, AFF_PKL, AFF_OFFICE]
     : arch === ARCH_JOGGER ? [AFF_OFFICE, AFF_CAFE, AFF_RUKO, AFF_PARK]
     : arch === ARCH_RESIDENT ? [AFF_RUKO, AFF_MARKET, AFF_MINIMARKET, AFF_OFFICE]
-    : [AFF_OFFICE, AFF_RUKO, AFF_CIVIC, AFF_MALL];
+    : [AFF_OFFICE, AFF_HOTEL, AFF_RUKO, AFF_CIVIC, AFF_MALL];
 
   const r1 = typeof rand01Fn === 'function' ? rand01Fn() : 0.5;
   const work = registry.pickDestination(x, z, workKind, 120, 1600, 10, null, r1)
@@ -1453,6 +2177,13 @@ export function bindPersistentCitizenProfile(agent, registry, rand01Fn) {
   agent.currentActivity = 'commute';
   agent.activityUntilH = -1;
   return agent;
+}
+
+function _isRestrictedClosedCompound(x, z, name = '') {
+  if (name && /Taman Pandang/i.test(name)) return false;
+  if (x >= -467 && x <= -208 && z >= -1787 && z <= -1380) return true;
+  if (x >= -209 && x <= -54 && z >= -1618 && z <= -1379) return true;
+  return false;
 }
 
 /**
@@ -1486,7 +2217,7 @@ export function planCitizenNextActivity(agent, registry, wCtx, rand01 = 0.5) {
     if (mq) return { activity: 'mosque', target: mq, stayMinSec: 25, stayMaxSec: 60 };
   }
 
-  /* 3) Morning/Evening jogging or Weekend CFD -> nearest intact park across ALL 217+ Jakarta parks */
+  /* 3) Morning/Evening jogging or Weekend CFD -> nearest intact park/court/plaza citywide */
   if ((arch === ARCH_JOGGER || cfdK > 0.45) && rain < 0.35) {
     const pk = usable(agent.parkAffId) || registry.findNearest(agent.x, agent.z, 1200, AFF_PARK, h, wCtx);
     if (pk && isAffordanceOpen(pk, h, wCtx)) {
@@ -1509,16 +2240,56 @@ export function planCitizenNextActivity(agent, registry, wCtx, rand01 = 0.5) {
     if (hm) return { activity: 'home_rest', target: hm, stayMinSec: 45, stayMaxSec: 120 };
   }
 
-  /* 5) Archetype-specific primary daytime schedules */
-  if (arch === ARCH_STUDENT && schoolK > 0.35) {
-    const sch = usable(agent.workAffId) || registry.findNearest(agent.x, agent.z, 1100, AFF_SCHOOL, h, wCtx);
-    if (sch && isAffordanceOpen(sch, h, wCtx)) {
-      const dist = Math.hypot(sch.x - agent.x, sch.z - agent.z);
-      const tr = usable(agent.transitAffId);
-      if (dist > 450 && tr && rand01 < 0.40) {
-        return { activity: 'transit_commute', target: tr, finalTarget: sch, stayMinSec: 12, stayMaxSec: 28 };
+  /* 4.5) All-day & evening open-space recreation (parks, plazas, sports courts, playgrounds) */
+  if (rain < 0.28 && h >= 6.0 && h <= 21.8) {
+    const isAfternoonPlay = h >= 12.5 && h <= 18.25 && arch === ARCH_STUDENT;
+    const isEveningLeisure = h >= 17.5 && h <= 21.8 && (arch === ARCH_RESIDENT || arch === ARCH_SHOPPER || arch === ARCH_NIGHTLIFE || arch === ARCH_OFFICE);
+    const isDayVisitor = h >= 8.0 && h <= 18.5 && (arch === ARCH_SHOPPER || arch === ARCH_RESIDENT);
+    const parkChance = isAfternoonPlay ? 0.36 : isEveningLeisure ? 0.26 : isDayVisitor ? 0.20 : 0.08;
+    if (rand01 > (1 - parkChance)) {
+      const pk = (rand01 > 0.92 ? registry.pickDestination(agent.x, agent.z, [AFF_PARK], 35, 1600, h, wCtx, rand01) : null)
+        || usable(agent.parkAffId)
+        || registry.findNearest(agent.x, agent.z, 1200, AFF_PARK, h, wCtx);
+      if (pk && isAffordanceOpen(pk, h, wCtx)) {
+        return { activity: isAfternoonPlay ? 'park_play' : 'park_leisure', target: pk, stayMinSec: 30, stayMaxSec: 80 };
       }
-      return { activity: 'school', target: sch, stayMinSec: 40, stayMaxSec: 100 };
+    }
+  }
+
+  /* 5) Archetype-specific primary daytime schedules (distinct SD / SMP-SMA / Mahasiswa UNTAR-Trisakti waves!) */
+  if (arch === ARCH_STUDENT) {
+    const boundSch = usable(agent.workAffId);
+    const isUni = boundSch?.kind === AFF_UNIVERSITY || agent.studentTier === 2;
+    const isSd = !isUni && (boundSch?.subSchoolKind === 'sd' || agent.studentTier === 0);
+    if (isUni && h >= 7.0 && h <= 21.5) {
+      /* Mahasiswa UNTAR/Trisakti/Atma Jaya: midday/afternoon 1,450 m mall/cafe/park walks (MTA, Central Park 1 & 2, Neo Soho!) */
+      if (h >= 11.2 && h <= 19.6 && rand01 < 0.45) {
+        const hangout = registry.pickDestination(agent.x, agent.z, [AFF_MALL, AFF_CAFE, AFF_PARK, AFF_MINIMARKET], 60, 1450, h, wCtx, rand01);
+        if (hangout) return { activity: 'campus_hangout', target: hangout, stayMinSec: 25, stayMaxSec: 65 };
+      }
+      const uni = (boundSch?.kind === AFF_UNIVERSITY ? boundSch : null) || registry.findNearest(agent.x, agent.z, 1300, AFF_UNIVERSITY, h, wCtx);
+      if (uni && isAffordanceOpen(uni, h, wCtx)) {
+        return { activity: 'campus_class', target: uni, stayMinSec: 40, stayMaxSec: 110 };
+      }
+    } else if (isSd) {
+      /* Anak SD: morning arrival (06:15..07:45) and early dismissal (11:45..13:45) */
+      if (h >= 6.2 && h <= 12.2) {
+        const sdSch = boundSch || registry.findNearest(agent.x, agent.z, 900, AFF_SCHOOL, h, wCtx);
+        if (sdSch && isAffordanceOpen(sdSch, h, wCtx)) return { activity: 'school_sd', target: sdSch, stayMinSec: 45, stayMaxSec: 100 };
+      } else if (h > 12.2 && h <= 14.0) {
+        const hm = usable(agent.homeAffId) || registry.findNearest(agent.x, agent.z, 600, AFF_HOME, h, wCtx);
+        if (hm) return { activity: 'return_home', target: hm, stayMinSec: 40, stayMaxSec: 90 };
+      }
+    } else if (schoolK > 0.35) {
+      const sch = boundSch || registry.findNearest(agent.x, agent.z, 1100, AFF_SCHOOL, h, wCtx);
+      if (sch && isAffordanceOpen(sch, h, wCtx)) {
+        const dist = Math.hypot(sch.x - agent.x, sch.z - agent.z);
+        const tr = usable(agent.transitAffId);
+        if (dist > 450 && tr && rand01 < 0.40) {
+          return { activity: 'transit_commute', target: tr, finalTarget: sch, stayMinSec: 12, stayMaxSec: 28 };
+        }
+        return { activity: 'school', target: sch, stayMinSec: 40, stayMaxSec: 100 };
+      }
     }
   }
 
@@ -1535,7 +2306,7 @@ export function planCitizenNextActivity(agent, registry, wCtx, rand01 = 0.5) {
   }
 
   if (arch === ARCH_SHOPPER && ((wCtx.middayCommercial || 0) > 0.25 || (wCtx.eveningRush || 0) > 0.25 || (wCtx.nightLeisure || 0) > 0.25)) {
-    const shop = registry.pickDestination(agent.x, agent.z, [AFF_MALL, AFF_MARKET, AFF_CAFE, AFF_RUKO], 30, 850, h, wCtx, rand01);
+    const shop = registry.pickDestination(agent.x, agent.z, [AFF_MALL, AFF_PARK, AFF_MARKET, AFF_CAFE, AFF_RUKO, AFF_CIVIC], 30, 950, h, wCtx, rand01);
     if (shop) return { activity: 'shopping', target: shop, stayMinSec: 25, stayMaxSec: 70 };
   }
 
@@ -1560,15 +2331,15 @@ export function planCitizenNextActivity(agent, registry, wCtx, rand01 = 0.5) {
     }
   }
 
-  /* 7) Midday lunch / commerce (11:30 - 14:30) -> nearby cafe, ruko, mall, or market */
+  /* 7) Midday lunch / civic errands / commerce (11:30 - 14:30) */
   if ((wCtx.middayCommercial || 0) > 0.35) {
-    const lunch = registry.pickDestination(agent.x, agent.z, [AFF_CAFE, AFF_MALL, AFF_RUKO, AFF_MARKET, AFF_MINIMARKET], 25, 500, h, wCtx, rand01);
+    const lunch = registry.pickDestination(agent.x, agent.z, [AFF_CAFE, AFF_MALL, AFF_PARK, AFF_RUKO, AFF_MARKET, AFF_CIVIC, AFF_MINIMARKET], 25, 620, h, wCtx, rand01);
     if (lunch) return { activity: 'lunch_shop', target: lunch, stayMinSec: 18, stayMaxSec: 45 };
   }
 
   /* 8) Evening rush / shopping / leisure (16:00 - 22:00) */
   if ((wCtx.eveningRush || 0) > 0.35 || (wCtx.nightLeisure || 0) > 0.35) {
-    const homeBias = arch === ARCH_RESIDENT ? 0.68 : arch === ARCH_NIGHTLIFE ? 0.12 : 0.45;
+    const homeBias = arch === ARCH_RESIDENT ? 0.62 : arch === ARCH_NIGHTLIFE ? 0.12 : 0.42;
     const hm = usable(agent.homeAffId);
     if (hm && rand01 < homeBias) {
       const dist = Math.hypot(hm.x - agent.x, hm.z - agent.z);
@@ -1579,17 +2350,17 @@ export function planCitizenNextActivity(agent, registry, wCtx, rand01 = 0.5) {
       return { activity: 'return_home', target: hm, stayMinSec: 35, stayMaxSec: 80 };
     }
     const eveKinds = arch === ARCH_NIGHTLIFE
-      ? [AFF_CAFE, AFF_MALL, AFF_PKL, AFF_PARK]
-      : [AFF_MALL, AFF_CAFE, AFF_PKL, AFF_PARK, AFF_MINIMARKET];
-    const eve = registry.pickDestination(agent.x, agent.z, eveKinds, 30, 560, h, wCtx, rand01);
+      ? [AFF_CAFE, AFF_PKL, AFF_PARK, AFF_MALL]
+      : [AFF_PARK, AFF_CAFE, AFF_PKL, AFF_MALL, AFF_STATION, AFF_MINIMARKET];
+    const eve = registry.pickDestination(agent.x, agent.z, eveKinds, 30, 720, h, wCtx, rand01);
     if (eve) return { activity: 'evening_leisure', target: eve, stayMinSec: 20, stayMaxSec: 55 };
   }
 
-  /* 9) General open local errand */
+  /* 9) General open local errand (includes daytime civic/museum/ministry & station visits) */
   const errandKinds = arch === ARCH_RESIDENT
-    ? [AFF_MINIMARKET, AFF_MARKET, AFF_RUKO, AFF_PARK, AFF_MOSQUE]
-    : [AFF_MINIMARKET, AFF_RUKO, AFF_CAFE, AFF_MALL, AFF_PARK, AFF_OFFICE];
-  const errand = registry.pickDestination(agent.x, agent.z, errandKinds, 30, 520, h, wCtx, rand01)
+    ? [AFF_PARK, AFF_MINIMARKET, AFF_MARKET, AFF_RUKO, AFF_CIVIC, AFF_MOSQUE, AFF_STATION]
+    : [AFF_CIVIC, AFF_PARK, AFF_OFFICE, AFF_CAFE, AFF_MINIMARKET, AFF_RUKO, AFF_MALL, AFF_STATION];
+  const errand = registry.pickDestination(agent.x, agent.z, errandKinds, 30, 680, h, wCtx, rand01)
     || usable(agent.homeAffId);
   return errand ? { activity: 'errand', target: errand, stayMinSec: 15, stayMaxSec: 40 } : null;
 }

@@ -102,7 +102,23 @@ export async function initRoads(ctx) {
   const {
     Buckets, DX, GB, PICK, PL, Qd, REC, SX0, SX1, SZ0, SZ1, WATER_MESHES, addFeat, buildingMat, chunkKey, colorize, groundAttrs, groundMat, loaderSet, patch, pts2, rep, ribbon, scene, tick0, waterMat
   } = ctx;
-const CH_ROAD = 840, roadChunkKey = (x, z) => Math.floor((x - SX0) / CH_ROAD) + ',' + Math.floor((z - SZ0) / CH_ROAD);
+const CH_ROAD = 1680, roadChunkKey = (x, z) => Math.floor((x - SX0) / CH_ROAD) + ',' + Math.floor((z - SZ0) / CH_ROAD);
+const ROAD_MARK_MESHES = ctx.ROAD_MARK_MESHES || (ctx.ROAD_MARK_MESHES = []);
+const _regRoadMarks = (meshes, minZ = 0.62) => {
+  for (let i = 0; i < meshes.length; i++) {
+    const m = meshes[i], bs = m.geometry?.boundingSphere;
+    m.userData = Object.assign(m.userData || {}, {
+      minZ,
+      c: [bs ? bs.center.x : 0, bs ? bs.center.z : 0],
+      cell: CH_ROAD,
+      unit: 'roadMark',
+      cast: false,
+      castZ: 99,
+      noSplit: true,
+    });
+    ROAD_MARK_MESHES.push(m);
+  }
+};
 loaderSet('Jalan dan trotoar…', 0.26); await tick0();
 /* tangga elevasi ketat anti z-fighting (jarak vertikal lebar ≥3-5 cm antar kelas + stagger prima 41 tingkat):
    lahan ≤0,15 < bantaran 0,155 < air 0,175 < trotoar disk 0,205 < trotoar 0,222..0,246 < pejalan kaki 0,265 < gang 0,305..0,32 < lokal 0,355..0,425 < sekunder 0,46..0,48 < arteri 0,515..0,54 < busway 0,585 < zebra cross 0,62+ */
@@ -2403,7 +2419,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
         paint(g.left[i], g.right[j], 0.3);
       }
     }
-    Bg.flush(groundMat(11));
+    _regRoadMarks(Bg.flush(groundMat(11)), 0.62);
   }
   ROAD_PREP.length = 0;
   GND_ROAD_SEGS.clear(); GND_RAIL_SEGS.clear(); GND_UP_SEGS.clear(); GND_WATER_SEGS.clear(); BLDG_GRID.clear();
@@ -2807,7 +2823,7 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
     }
     delete ctx.WORLD_ANCHORS._procXw;
   }
-  Bz.flush(groundMat(10));
+  _regRoadMarks(Bz.flush(groundMat(10)), 0.62);
   if (Bp.p.length) { const gBp = Bp.build(); attachCpuDropOnUpload(gBp, false); const m = new THREE.Mesh(gBp, buildingMat()); m.castShadow = m.receiveShadow = true; scene.add(m); }
   /* JPO JAKARTA 3 TIPOLOGI ARSITEKTUR NYATA (bukan 1 kotak kaca biru generik!):
      1) 'tol' (JPO Tol Jasa Marga, e.g. JPO GT Tomang): kisi-kisi louver aluminium putih horizontal rapat + kasa anti-lempar gelap + atap datar baja modern;

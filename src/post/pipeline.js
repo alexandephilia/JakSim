@@ -974,11 +974,19 @@ class VolumetricPass extends Pass {
     this.maskMat.uniforms.uMaskTx.value.set(1 / hw, 1 / hh);
     this.compMat.uniforms.uTexel.value.set(1 / hw, 1 / hh);
   }
+  setScale(sc) {
+    const clamped = THREE.MathUtils.clamp(sc, 0.62, 1.0);
+    if (Math.abs(clamped - (this.scaleMul || 1.0)) < 0.01) return;
+    this.scaleMul = clamped;
+    if (this._lastW && this._lastH) this.setSize(this._lastW, this._lastH);
+  }
   setSize(w, h) {
+    this._lastW = Math.max(4, w);
+    this._lastH = Math.max(4, h);
     /* Reinvest retired screen-space fan/RT into crisp 0.24..0.38x world-space volumetric grid */
-    const sc = Math.min(CFG.volScale || 0.34, 0.38);
-    this._targetW = Math.max(4, Math.round(w * sc));
-    this._targetH = Math.max(4, Math.round(h * sc));
+    const sc = Math.min(CFG.volScale || 0.34, 0.38) * (this.scaleMul || 1.0);
+    this._targetW = Math.max(4, Math.round(this._lastW * sc));
+    this._targetH = Math.max(4, Math.round(this._lastH * sc));
     this._lastVolCam = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
     if (this.rt && U.uVolOn.value >= 0.5) {
       this._resizeRTs(this._targetW, this._targetH);
@@ -1023,7 +1031,8 @@ class VolumetricPass extends Pass {
         dYawV > 0.24 || (dZoomV / Math.max(ccV?.zoom || 1, 0.1)) > 0.24 ||
         Math.abs(sunXNow - lcV[5]) > 0.08 || Math.abs(sunYNow - lcV[6]) > 0.08;
       const fV = ctx.state?.frame || 0;
-      const doRay = !this.hValid || camMovedV || (fV & 1) === 0;
+      const idlePeriod = (ctx.AQ?.lvl || 0) >= 2 ? 3 : 2;
+      const doRay = !this.hValid || camMovedV || (fV % idlePeriod) === 0;
       this.rayMat.uniforms.uCamMoving.value = camMovedV ? 1 : 0;
       if (doRay) {
         this._rayRenderCount++;
@@ -3573,13 +3582,20 @@ class BokehPass extends Pass {
     this.preMat.dispose(); this.qtrMat.dispose(); this.discMat.dispose();
   }
   get outputTexture() { return this.rt ? this.rt.texture : null; }
+  setQualityScale(sc) {
+    const clamped = THREE.MathUtils.clamp(sc, 0.65, 1.0);
+    if (Math.abs(clamped - (this.scaleMul || 1.0)) < 0.01) return;
+    this.scaleMul = clamped;
+    if (this._w && this._h) this.setSize(this._w, this._h);
+  }
   _syncDims() {
     /* Cap bokeh working pyramid long-edge cleanly (<=600px desktop / <=240px mobileLite):
        sharp pixels always sample full-res tDiffuse, while 4..17px out-of-focus bokeh is Nyquist-identical
        at <=600px and stays <=1.0ms hardware GPU time on M4 even at Retina DPR 1.5+! */
-    const rawW = Math.max(2, Math.round(this._w * (this.mode === 'lite' ? 0.25 : 0.40)));
-    const rawH = Math.max(2, Math.round(this._h * (this.mode === 'lite' ? 0.25 : 0.40)));
-    const maxLong = this.mode === 'lite' ? 240 : 600;
+    const qMul = this.scaleMul || 1.0;
+    const rawW = Math.max(2, Math.round(this._w * (this.mode === 'lite' ? 0.25 : 0.40) * qMul));
+    const rawH = Math.max(2, Math.round(this._h * (this.mode === 'lite' ? 0.25 : 0.40) * qMul));
+    const maxLong = Math.max(120, Math.round((this.mode === 'lite' ? 240 : 600) * qMul));
     const longDim = Math.max(rawW, rawH);
     const capK = longDim > maxLong ? (maxLong / longDim) : 1.0;
     this._hw = Math.max(2, Math.round(rawW * capK));
@@ -4925,10 +4941,10 @@ const GRADE = new ShaderPass({
         float lMin = min(l0p, min(min(lNp, lSp), min(lEp, lWp)));
         float lMax = max(l0p, max(max(lNp, lSp), max(lEp, lWp)));
         float lRange = lMax - lMin;
-        /* Restrained selective spatial AA paired with hardware 2x MSAA:
-           higher luma threshold preserves crisp facade micro-texture & signage while smoothing
-           remaining high-contrast shader, specular, and alpha edges cleanly (zero fullscreen blur). */
-        float edgeMin = max(0.032, lMax * 0.110);
+        /* Selective organic spatial AA paired with hardware 4x MSAA (desktop) / 2x MSAA (mobile):
+           skips subtle low-contrast surfaces already smoothed by MSAA while softening remaining
+           high-contrast shader, specular, and alpha edges cleanly (zero fullscreen blur, fewer taps). */
+        float edgeMin = max(0.038, lMax * 0.125);
         if (lRange > edgeMin) {
           vec3 sNW = max(texture2D(tDiffuse, sUv0 + vec2(-px.x,  px.y)).rgb, vec3(0.0));
           vec3 sNE = max(texture2D(tDiffuse, sUv0 + vec2( px.x,  px.y)).rgb, vec3(0.0));
@@ -4962,13 +4978,13 @@ const GRADE = new ShaderPass({
           vec3 rgbAvg = (2.0 * (sN + sS + sE + sW) + (sNW + sNE + sSW + sSE)) * (1.0 / 12.0);
           float subpixRaw = clamp(abs(lAvg - l0p) / max(lRange, 1e-4), 0.0, 1.0);
           float subpixS = smoothstep(0.0, 1.0, subpixRaw);
-          float subpixCap = mix(0.32, 0.12, smoothstep(0.42, 1.65, uZoomG));
+          float subpixCap = mix(0.28, 0.10, smoothstep(0.45, 1.75, uZoomG));
           float subpixK = subpixS * subpixS * subpixCap;
           vec3 filtRgb = mix(aaRgb, rgbAvg, subpixK * 0.45);
-          float aaStrength = mix(0.64, 0.40, smoothstep(0.55, 1.95, uZoomG));
-          float edgeK = smoothstep(0.032, 0.140, lRange);
-          float edgeFade = smoothstep(edgeMin, edgeMin + 0.018, lRange);
-          hdr0 = mix(hdr0, filtRgb, edgeFade * clamp(max(aaStrength * edgeK, subpixK), 0.0, 0.70));
+          float aaStrength = mix(0.56, 0.34, smoothstep(0.55, 1.95, uZoomG));
+          float edgeK = smoothstep(0.038, 0.150, lRange);
+          float edgeFade = smoothstep(edgeMin, edgeMin + 0.020, lRange);
+          hdr0 = mix(hdr0, filtRgb, edgeFade * clamp(max(aaStrength * edgeK, subpixK), 0.0, 0.64));
         }
       }
       /* [DEPTH-AWARE LINEAR HDR OPTICAL BOKEH COMPOSITE]

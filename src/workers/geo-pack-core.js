@@ -97,6 +97,14 @@ export function packMaterialBucket(bucket, isMacro, templates) {
   if (geoItems && geoItems.length) {
     for (let gi = 0; gi < geoItems.length; gi++) {
       const it = geoItems[gi];
+      if (it.packed) {
+        const [p,n,c,o,f,r,indices] = it.packed;
+        posArr.set(p,vOff*3); nrmArr.set(n,vOff*3); colArr.set(c,vOff*3);
+        origArr.set(o,vOff*3); fadeArr.set(f,vOff*2); roleArr.set(r,vOff);
+        for (let i=0;i<indices.length;i++) idxArr[iOff++] = vOff + indices[i];
+        vOff += p.length/3;
+        continue;
+      }
       // Main-thread fallback borrows live geometry. Workers own transferred buffers.
       const g = it.geo;
       const pAttr = g ? g.attributes.position.array : new Float32Array(it.posBuf);

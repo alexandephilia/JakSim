@@ -39,20 +39,24 @@ export const CHECKPOINT_STORAGE_KEY = 'jaksim_load_checkpoint_v1';
  * Progress is strictly computed from completed work units, never animation frames.
  */
 export const BOOT_WORK_STAGES = Object.freeze([
-  Object.freeze({ id: 'osm_fetch_decode',    weight: 110, label: 'Memuat data OSM…',                           gpu: false }),
-  Object.freeze({ id: 'prebaked_assets',     weight: 65,  label: 'Mendekode aset peta…',                       gpu: false }),
-  Object.freeze({ id: 'parcel_assets',       weight: 35,  label: 'Memuat graf persil…',                        gpu: false }),
-  Object.freeze({ id: 'ground_terrain',      weight: 55,  label: 'Menyusun medan & slab…',                     gpu: false }),
-  Object.freeze({ id: 'roads_rail',          weight: 115, label: 'Jalan, trotoar & rel KAI/KRL…',              gpu: false }),
-  Object.freeze({ id: 'osm_buildings',       weight: 145, label: 'Mengekstrusi bangunan OSM…',                 gpu: false }),
-  Object.freeze({ id: 'landmarks_core',      weight: 105, label: 'Membangun landmark inti Jakarta…',           gpu: false }),
-  Object.freeze({ id: 'vegetation_bakes',    weight: 110, label: 'Menumbuhkan vegetasi & medan angin…',        gpu: false }),
-  Object.freeze({ id: 'traffic_graph',       weight: 50,  label: 'Menyusun graf lalu lintas…',                 gpu: false }),
-  Object.freeze({ id: 'surface_maps',        weight: 35,  label: 'Menyiapkan peta permukaan…',                 gpu: false }),
-  Object.freeze({ id: 'atmosphere_sky_post', weight: 45,  label: 'Menyiapkan langit, cuaca & pasca-proses…',   gpu: false }),
-  Object.freeze({ id: 'scene_setup_cold',    weight: 45,  label: 'Mengindeks sel & memori geometri…',          gpu: false }),
-  Object.freeze({ id: 'gpu_shader_compile',  weight: 60,  label: 'Menyiapkan shader GPU…',                     gpu: true  }),
-  Object.freeze({ id: 'gpu_first_frame',     weight: 25,  label: 'Menyiapkan tampilan…',                       gpu: true  }),
+  Object.freeze({ id: 'osm_fetch_decode',     weight: 55,  label: 'Memuat data OSM…',                           gpu: false }),
+  Object.freeze({ id: 'prebaked_assets',      weight: 35,  label: 'Mendekode aset peta…',                       gpu: false }),
+  Object.freeze({ id: 'parcel_assets',        weight: 20,  label: 'Memuat graf persil…',                        gpu: false }),
+  Object.freeze({ id: 'ground_terrain',       weight: 30,  label: 'Menyusun medan & slab…',                     gpu: false }),
+  Object.freeze({ id: 'roads_rail',           weight: 55,  label: 'Jalan, trotoar & rel KAI/KRL…',              gpu: false }),
+  Object.freeze({ id: 'osm_buildings',        weight: 70,  label: 'Mengekstrusi bangunan OSM…',                 gpu: false }),
+  Object.freeze({ id: 'landmarks_core',       weight: 50,  label: 'Membangun landmark inti Jakarta…',           gpu: false }),
+  Object.freeze({ id: 'vegetation_bakes',     weight: 50,  label: 'Menumbuhkan vegetasi & medan angin…',        gpu: false }),
+  Object.freeze({ id: 'traffic_graph',        weight: 25,  label: 'Menyusun graf lalu lintas…',                 gpu: false }),
+  Object.freeze({ id: 'surface_maps',         weight: 15,  label: 'Menyiapkan peta permukaan…',                 gpu: false }),
+  Object.freeze({ id: 'atmosphere_sky_post',  weight: 20,  label: 'Menyiapkan langit, cuaca & pasca-proses…',   gpu: false }),
+  Object.freeze({ id: 'scene_setup_cold',     weight: 15,  label: 'Mengindeks sel & memori geometri…',          gpu: false }),
+  Object.freeze({ id: 'gpu_shader_compile',   weight: 80,  label: 'Menyiapkan shader GPU…',                     gpu: true  }),
+  Object.freeze({ id: 'stage1_central',       weight: 140, label: 'Membangun arsitektur Jakarta Pusat…',        gpu: false }),
+  Object.freeze({ id: 'stage1_world_life',    weight: 180, label: 'Menghidupkan jalan, transit & warga…',       gpu: false }),
+  Object.freeze({ id: 'stage1_shaders',       weight: 40,  label: 'Mengompilasi shader detail kota…',           gpu: true  }),
+  Object.freeze({ id: 'opening_architecture', weight: 95,  label: 'Menyiapkan zona sekitar & parsel…',          gpu: true  }),
+  Object.freeze({ id: 'gpu_first_frame',      weight: 25,  label: 'Menyiapkan tampilan pertama…',               gpu: true  }),
 ]);
 
 export const TOTAL_BOOT_WORK_UNITS = BOOT_WORK_STAGES.reduce((acc, s) => acc + s.weight, 0);

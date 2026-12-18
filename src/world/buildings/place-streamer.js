@@ -1,3 +1,4 @@
+import { pageKey } from './site-pages.js';
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAT_ROLE, roleToByte } from '../arch/material-roles.js';
@@ -124,6 +125,9 @@ export class CellGeometryBuilder {
     // Brand signs: flat Float32 (7 floats/sign)
     this.brandData = new Float32Array(16 * 7);
     this.brandLen = 0;
+    this._recordAffordances = false;
+    this._seats = null;
+    this._interactions = null;
   }
 
   get vCounts() {
@@ -147,6 +151,14 @@ export class CellGeometryBuilder {
     this.queues[t.matIdx].push(t, x, y, z, ang, sx, sy, sz, col[0], col[1], col[2]);
     const actx = this._anchorCtx;
     if (!actx) return;
+    const recSeat = (s) => {
+      registerWorldSeat(actx, s);
+      if (this._recordAffordances) (this._seats || (this._seats = [])).push(s);
+    };
+    const recInter = (it) => {
+      registerWorldInteraction(actx, it);
+      if (this._recordAffordances) (this._interactions || (this._interactions = [])).push(it);
+    };
     /* Single-source procedural affordance publication across ALL 51.48 km² & future regions!
        Matches packMaterialBucket local->world transform: wx = x + lx*ca + lz*sa, wz = z - lx*sa + lz*ca. */
     if (u === 'cafePatioCluster' || u === 'bistro') {
@@ -157,7 +169,7 @@ export class CellGeometryBuilder {
       for (const sd of [-1, 1]) {
         const lx = sd * seatOff;
         const wx = x + lx * ca, wz = z - lx * sa;
-        registerWorldSeat(actx, {
+        recSeat({
           x: wx, y: seatY, z: wz,
           yaw: Math.atan2(-(z - wz), x - wx),
           kind: 'cafe_chair', tableId: tid, tableX: x, tableZ: z, elevated: y > 1.25,
@@ -172,7 +184,7 @@ export class CellGeometryBuilder {
         const lx = sd * sx;
         const wx = x + lx * ca + lz * sa, wz = z - lx * sa + lz * ca;
         const tx = x + lx * ca, tz = z - lx * sa;
-        registerWorldSeat(actx, {
+        recSeat({
           x: wx, y: seatY, z: wz,
           yaw: Math.atan2(-(tz - wz), tx - wx),
           kind: 'warteg_bench', tableId: tid, tableX: tx, tableZ: tz, elevated: y > 1.25,
@@ -187,37 +199,37 @@ export class CellGeometryBuilder {
       for (const lx0 of [-0.82, -0.08]) {
         const lx = lx0 * sx;
         const wx = x + lx * ca + lz * sa, wz = z - lx * sa + lz * ca;
-        registerWorldSeat(actx, {
+        recSeat({
           x: wx, y: seatY, z: wz, yaw: faceYaw, kind: 'bench', elevated: y > 1.25,
         });
       }
     } else if (u === 'guardBooth') {
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      registerWorldInteraction(actx, {
+      recInter({
         kind: 'guard_post', x: x + sa * 1.1, y, z: z + ca * 1.1,
         yaw: Math.atan2(-ca, sa), capacity: 2, label: 'Pos Satpam',
       });
     } else if (u === 'atmBooth') {
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      registerWorldInteraction(actx, {
+      recInter({
         kind: 'atm', x: x + sa * 0.95, y, z: z + ca * 0.95,
         yaw: Math.atan2(ca, -sa), capacity: 2, label: 'ATM',
       });
     } else if (u === 'boomGate') {
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      registerWorldInteraction(actx, {
+      recInter({
         kind: 'parking_gate', x: x - ca * 0.9, y, z: z + sa * 0.9,
         yaw: Math.atan2(-ca, sa), capacity: 1, label: 'Pos Parkir',
       });
     } else if (u === 'driveThru') {
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      registerWorldInteraction(actx, {
+      recInter({
         kind: 'ojol_pickup', x: x + sa * 1.6, y, z: z + ca * 1.6,
         yaw: Math.atan2(-ca, sa), capacity: 4, label: 'Pickup / Drive-Thru',
       });
     } else if (u === 'cart') {
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      registerWorldInteraction(actx, {
+      recInter({
         kind: 'pkl_cart', x: x + sa * 0.75, y, z: z + ca * 0.75,
         yaw: Math.atan2(-ca, sa), capacity: 3, label: 'Gerobak PKL',
       });
@@ -301,7 +313,7 @@ export class CellGeometryBuilder {
     const { posArr, nrmArr, colArr, origArr, fadeArr, roleArr, idxArr } = packMaterialBucket({
       defaultRoleB, data: q.data, primLen: q.len, vTotal, iTotal, geoItems: gq,
     }, isMacro, this.tplList);
-    for (const item of gq) item.geo.dispose();
+    for (const item of gq) item.geo?.dispose();
 
     const pA = new THREE.BufferAttribute(posArr, 3);
     const nA = new THREE.BufferAttribute(nrmArr, 3, true);
@@ -481,12 +493,13 @@ export class PlaceStreamer {
   constructor(ctx, opts) {
     this.ctx = ctx;
     this.cellSize = opts.cellSize || 210;
-    this._riseRadius = 260;
     this.maxCells = opts.maxCells || 36;
     this.pre = opts.pre;
     this.mats = opts.mats;
     this.brandCfg = opts.brandCfg;
     this.emitBuildingDetail = opts.emitBuildingDetail;
+    this.loadSitePage = opts.loadSitePage;
+    this.cellCache = opts.cellCache || null;
     this.cells = new Map();
     this.active = new Map();
     this.root = new THREE.Group();
@@ -500,11 +513,14 @@ export class PlaceStreamer {
     this.evictedCount = 0;
     this.workerBuiltCount = 0;
     this.staleDroppedCount = 0;
+    this.cacheHits = 0;
+    this.cacheSaves = 0;
     this.lastBuildMs = 0;
     this.visible = true;
     this._inProgress = null;
     this._workerInFlight = new Map(); // cellKey -> { cell, epoch, brandData, brandLen }
-    this._readyQueue = []; // finished worker outputs waiting for frame-budgeted GPU staging (1 cell/frame)
+    this._cacheInFlight = new Map(); // cellKey -> { cell, epoch, version }
+    this._readyQueue = []; // finished worker/cache outputs waiting for frame-budgeted GPU staging
     this._lastEpoch = 0;
     this._indexBatch = 0;
 
@@ -558,14 +574,14 @@ export class PlaceStreamer {
 
   _invalidateCell(cell) {
     cell.version++;
+    cell._cacheMiss = -1;
     this.invalidatedCount = (this.invalidatedCount || 0) + 1;
     const k = cell.key;
     const rec = this.active.get(k);
-    if (rec) {
-      this._releaseCell(k, rec);
-    }
+    if (rec) rec.stale = true;
     if (this._inProgress?.key === k) this._abandonInProgress();
     if (this._readyQueue.length) this._readyQueue = this._readyQueue.filter(item => item.cell.key !== k);
+    this._cacheInFlight.delete(k);
     // An already running pack cannot be canceled. Release its reservation now;
     // the callback's identity check prevents it from removing the replacement.
     if (this._workerInFlight.delete(k)) {
@@ -607,34 +623,26 @@ export class PlaceStreamer {
 
   _abandonInProgress() {
     if (!this._inProgress) return;
+    this._inProgress.controller?.abort();
     if (this._inProgress.scopeName) {
       this.ctx.resources?.disposeScope?.(this._inProgress.scopeName);
     }
     this._inProgress = null;
   }
 
-  _startRise(cell, group, camX, camZ) {
-    // Remember first publication on the indexed cell, not the disposable LRU entry.
-    if (cell.revealed) return null;
-    cell.revealed = true;
-    if (this.ctx.REDUCED || Math.hypot(cell.cx-camX,cell.cz-camZ) >= this._riseRadius) return null;
-    group.scale.y = .02;
-    group.updateMatrix();
-    if (this.ctx.state) this.ctx.state.needRender = true;
-    return performance.now();
-  }
-
   _pumpBuild(cell, budgetMs = 2.4, camX, camZ) {
     const t0 = performance.now();
     if (!this._inProgress || this._inProgress.key !== cell.key) {
       this._abandonInProgress();
+      const builder = new CellGeometryBuilder(this.pre, this.ctx);
+      builder._recordAffordances = Boolean(this.cellCache);
       this._inProgress = {
         key: cell.key,
         cell,
         phase: 'emit',
         cursor: 0,
         bakeStep: 0,
-        builder: new CellGeometryBuilder(this.pre, this.ctx),
+        builder,
         group: null,
         scopeName: null,
         resScope: null,
@@ -649,8 +657,33 @@ export class PlaceStreamer {
     // Phase 1: Emit buildings into zero-GC typed queues within frame budget
     if (job.phase === 'emit') {
       const list = job.cell.list;
+      if (this.loadSitePage && !job.pages) {
+        const needed = new Set();
+        for (let i = 0; i < list.length; i++) {
+          if (list[i]?.siteFrontage) needed.add(pageKey(list[i].siteFrontage));
+        }
+        job.pages = new Map();
+        if (needed.size > 0) {
+          job.loading = true;
+          job.controller ??= new AbortController();
+          Promise.all(
+            [...needed].map(k => this.loadSitePage(k, job.controller.signal).catch(() => null).then(entries => [k, entries]))
+          ).then(pairs => {
+            if (this._inProgress !== job) return;
+            for (let i = 0; i < pairs.length; i++) job.pages.set(pairs[i][0], pairs[i][1]);
+            job.loading = false;
+            if (this.ctx.state) this.ctx.state.needRender = true;
+          });
+          return false;
+        }
+      }
+      if (job.loading) return false;
       while (job.cursor < list.length) {
-        this.emitBuildingDetail(list[job.cursor], bld);
+        const host = list[job.cursor];
+        if (this.loadSitePage && host.siteFrontage) {
+          bld.siteEntries = job.pages.get(pageKey(host.siteFrontage));
+        }
+        this.emitBuildingDetail(host, bld);
         job.cursor++;
         if (performance.now() - t0 >= budgetMs) {
           this.lastBuildMs = +(performance.now() - t0).toFixed(2);
@@ -668,7 +701,7 @@ export class PlaceStreamer {
         this.lastBuildMs = +(performance.now() - t0).toFixed(2);
         return false;
       }
-      job.scopeName = `placeCell:${cell.key}`;
+      job.scopeName = `placeCell:${cell.key}:${cell.version}`;
       job.resScope = this.ctx.resources?.createScope?.(job.scopeName) || null;
       job.group = new THREE.Group();
       job.group.name = job.scopeName;
@@ -708,14 +741,16 @@ export class PlaceStreamer {
       }
     }
 
-    const riseStart = this._startRise(cell,job.group,camX,camZ);
+    if (!this._admit(cell, job.group, camX, camZ)) {
+      this._abandonInProgress();
+      return false;
+    }
     this.root.add(job.group);
     this.ctx.shadowRegistry?.publishCell?.(this.root, job.group, true);
     this.active.set(cell.key, {
       cx: cell.cx,
       cz: cell.cz,
       group: job.group,
-      riseStart,
       scopeName: job.scopeName,
       tris: job.tris,
       drawCalls: job.drawCalls,
@@ -730,7 +765,7 @@ export class PlaceStreamer {
 
   _dispatchToWorker(job) {
     const cell = job.cell;
-    if (this._workerInFlight.has(cell.key) || this.active.has(cell.key)) return;
+    if (this._workerInFlight.has(cell.key) || (this.active.has(cell.key) && !this.active.get(cell.key).stale)) return;
     const bld = job.builder;
     const transfer = [];
     const buckets = [];
@@ -759,6 +794,13 @@ export class PlaceStreamer {
       const geoItems = [];
       for (let gi = 0; gi < gq.length; gi++) {
         const it = gq[gi];
+        if (it.packed) {
+          // Several hosts borrow one page, so only transfer private slices.
+          const packed = it.packed.map(a=>a.slice());
+          for (const a of packed) { transfer.push(a.buffer); totalBytes += a.byteLength; }
+          geoItems.push({packed});
+          continue;
+        }
         const g = it.geo;
         const pArr = g.attributes.position.array;
         const pCopy = pArr instanceof Float32Array ? pArr.slice(0) : new Float32Array(pArr);
@@ -809,7 +851,11 @@ export class PlaceStreamer {
     bld.brandData = null; bld.brandLen = 0;
 
     const epoch = this._lastEpoch;
-    const meta = { cell, epoch, brandData, brandLen, version: cell.version };
+    const meta = {
+      cell, epoch, brandData, brandLen, version: cell.version,
+      seats: bld._seats, interactions: bld._interactions,
+    };
+    bld._seats = null; bld._interactions = null;
     this._workerInFlight.set(cell.key, meta);
 
     const camX = this.ctx.CAM?.cur?.x ?? 0, camZ = this.ctx.CAM?.cur?.z ?? 0;
@@ -831,24 +877,38 @@ export class PlaceStreamer {
             this.staleDroppedCount++;
             return;
           }
-          this._readyQueue.push({ cell, res, brandData: meta.brandData, brandLen: meta.brandLen, epoch: meta.epoch });
+          if (this.cellCache && ((res.matResults && res.matResults.length) || res.siteRes || meta.brandLen > 0)) {
+            this.cellCache.save(cell.key, cell.version, cell.list.length, {
+              res, brandData: meta.brandData, brandLen: meta.brandLen,
+              seats: meta.seats, interactions: meta.interactions,
+            }).then(ok => { if (ok) this.cacheSaves++; }).catch(() => {});
+          }
+          this._readyQueue.push({ cell, res, brandData: meta.brandData, brandLen: meta.brandLen, epoch: meta.epoch, version:meta.version });
           if (this.ctx.state) this.ctx.state.needRender = true;
         },
       }
     );
   }
 
+  _admit(cell, group, x, z) {
+    const previous = this.active.get(cell.key);
+    if (previous && !previous.stale) return false;
+    if (previous && this.ctx.uploadArchitecture) {
+      for (const mesh of group.children) if (!this.ctx.uploadArchitecture(mesh)) return false;
+    }
+    if (previous) this._releaseCell(cell.key, previous);
+    else if (this.active.size >= this.maxCells && !this._evictOne(x,z,Math.hypot(cell.cx-x,cell.cz-z))) {
+      this.staleDroppedCount++;
+      return false;
+    }
+    return true;
+  }
+
   _activateWorkerCell(item, camX, camZ) {
     const { cell, res, brandData, brandLen } = item;
-    if (this.active.has(cell.key)) return false;
-    const d = Math.hypot(cell.cx - camX, cell.cz - camZ);
-    while (this.active.size >= this.maxCells) {
-      if (!this._evictOne(camX, camZ, d)) {
-        this.staleDroppedCount++;
-        return false;
-      }
-    }
-    const scopeName = `placeCell:${cell.key}`;
+    if (item.version != null && item.version !== cell.version) return false;
+    if (this.active.has(cell.key) && !this.active.get(cell.key).stale) return false;
+    const scopeName = `placeCell:${cell.key}:${cell.version}`;
     const resScope = this.ctx.resources?.createScope?.(scopeName) || null;
     const grp = new THREE.Group();
     grp.name = scopeName;
@@ -936,15 +996,67 @@ export class PlaceStreamer {
       tris += rb.tris; drawCalls += rb.drawCalls; estBytes += rb.estBytes;
     }
 
-    const riseStart = this._startRise(cell,grp,camX,camZ);
+    if (!this._admit(cell, grp, camX, camZ)) {
+      this.ctx.resources?.disposeScope?.(scopeName);
+      return false;
+    }
+    if (item.fromCache) {
+      if (item.seats) for (let i = 0; i < item.seats.length; i++) registerWorldSeat(this.ctx, item.seats[i]);
+      if (item.interactions) for (let i = 0; i < item.interactions.length; i++) registerWorldInteraction(this.ctx, item.interactions[i]);
+    }
     this.root.add(grp);
     this.ctx.shadowRegistry?.publishCell?.(this.root, grp, true);
     this.active.set(cell.key, {
-      cx: cell.cx, cz: cell.cz, group: grp, scopeName, riseStart,
+      cx: cell.cx, cz: cell.cz, group: grp, scopeName,
       tris, drawCalls, estBytes, lastUsed: this.frameStamp,
     });
     this.builtCount++;
     this.workerBuiltCount++;
+    return true;
+  }
+
+  openingProgress(x, z, cullR) {
+    if (!this.visible) return { ready: 1, total: 1, pending: 0 };
+    const cs = this.cellSize;
+    const maxLoadR = this.ctx.CFG && !this.ctx.CFG.mobileLite ? 620 : 440;
+    let r = Math.min(Math.max(260, cullR * 0.56), maxLoadR);
+    if (this.active.size >= this.maxCells) {
+      let far = 0;
+      for (const rec of this.active.values()) far = Math.max(far, Math.hypot(rec.cx - x, rec.cz - z));
+      r = Math.min(r, far - cs * 0.1);
+    }
+    let total = 0, ready = 0;
+    for (let i = Math.floor((x - r) / cs); i <= Math.floor((x + r) / cs); i++) {
+      for (let j = Math.floor((z - r) / cs); j <= Math.floor((z + r) / cs); j++) {
+        const cell = this.cells.get(i + ',' + j);
+        if (!cell || Math.hypot(cell.cx - x, cell.cz - z) >= r) continue;
+        total++;
+        const rec = this.active.get(cell.key);
+        if (rec && !rec.stale) ready++;
+      }
+    }
+    const pending = (this._inProgress ? 1 : 0) + this._readyQueue.length + this._workerInFlight.size + this._cacheInFlight.size;
+    return { ready, total, pending };
+  }
+
+  openingReady(x,z,cullR) {
+    if (!this.visible) return true;
+    if (this._inProgress || this._readyQueue.length || this._workerInFlight.size || this._cacheInFlight.size) return false;
+    const cs = this.cellSize;
+    const maxLoadR = this.ctx.CFG && !this.ctx.CFG.mobileLite ? 620 : 440;
+    let r = Math.min(Math.max(260,cullR*.56),maxLoadR);
+    if (this.active.size >= this.maxCells) {
+      let far = 0;
+      for (const rec of this.active.values()) far = Math.max(far,Math.hypot(rec.cx-x,rec.cz-z));
+      r = Math.min(r,far-cs*.1);
+    }
+    for (let i=Math.floor((x-r)/cs);i<=Math.floor((x+r)/cs);i++) {
+      for (let j=Math.floor((z-r)/cs);j<=Math.floor((z+r)/cs);j++) {
+        const cell = this.cells.get(i+','+j);
+        if (cell && Math.hypot(cell.cx-x,cell.cz-z)<r && !this.active.has(cell.key)) return false;
+      }
+    }
+    for (const rec of this.active.values()) if (rec.stale && rec.group.visible) return false;
     return true;
   }
 
@@ -958,8 +1070,8 @@ export class PlaceStreamer {
     if (!show) return;
 
     const cs = this.cellSize;
-    const loadR = Math.min(Math.max(260, cullR * 0.56), 440);
-    this._riseRadius = Math.max(260,cullR*.62);
+    const maxLoadR = this.ctx.CFG && !this.ctx.CFG.mobileLite ? 620 : 440;
+    const loadR = Math.min(Math.max(260, cullR * (maxLoadR > 440 ? 0.62 : 0.56)), maxLoadR);
     const visR = Math.max(loadR + cs * 0.75, cullR * 1.05);
 
     const kin = this.ctx.worldStreamer?.getKinematics?.() || null;
@@ -970,14 +1082,21 @@ export class PlaceStreamer {
       }
     }
 
+    const v = this.ctx.CAM?.vel;
+    const dragging = Boolean(this.ctx.ptrs?.size && v && Math.hypot(v.x, v.z) > 38);
+
     const state = this.ctx.state;
+    const booting = Boolean(state && state.presentationReady === false);
     const shared = typeof state?._frameStreamBudgetMs === 'number';
     let budget = shared ? state._frameStreamBudgetMs : 2.2;
-    if (this._readyQueue.length > 0 && budget >= .35) {
+    const maxActivate = booting ? 8 : (dragging ? 1 : 3);
+    let activated = 0;
+    while (this._readyQueue.length > 0 && budget >= 0.35 && activated < maxActivate) {
       const _tAct = performance.now();
       const ready = this._readyQueue.shift();
       if (ready && Math.hypot(ready.cell.cx - camX, ready.cell.cz - camZ) <= loadR * 1.65) {
         this._activateWorkerCell(ready, camX, camZ);
+        activated++;
       } else {
         this.staleDroppedCount++;
       }
@@ -986,7 +1105,6 @@ export class PlaceStreamer {
       if (shared) state._frameStreamBudgetMs = budget;
     }
 
-    const now = performance.now();
     let farthest = 0;
     for (const rec of this.active.values()) {
       const d = Math.hypot(rec.cx - camX, rec.cz - camZ);
@@ -995,21 +1113,10 @@ export class PlaceStreamer {
       if (state && rec.group.visible !== vis) state._staticVisDirty = true;
       rec.group.visible = vis;
       if (vis) rec.lastUsed = this.frameStamp;
-      if (rec.riseStart != null) {
-        const remaining = vis ? Math.max(0,1-(now-rec.riseStart)/300) : 0;
-        rec.group.scale.y = 1-.98*remaining*remaining*remaining;
-        rec.group.updateMatrix();
-        if (!remaining) {
-          rec.riseStart = null;
-          if (state) state._staticVisDirty = true;
-        } else if (state) state.needRender = true;
-      }
     }
 
     // Workers cannot prefetch if drag blocks the producer entirely.
-    const v = this.ctx.CAM?.vel;
-    const dragging = this.ctx.ptrs?.size && v && Math.hypot(v.x,v.z) > 38;
-    const _streamCap = Math.min(dragging ? .65 : 2.2, budget);
+    const _streamCap = Math.min(booting ? 18.0 : (dragging ? .65 : 4.2), budget);
     if (_streamCap < 0.35) return;
     // Mirror _evictOne before spending CPU on a candidate. Do not actually
     // evict a visible resident until a worker replacement is ready.
@@ -1018,7 +1125,7 @@ export class PlaceStreamer {
       const c = this._inProgress.cell;
       const dCur = Math.hypot(c.cx - camX, c.cz - camZ);
       const dLead = kin?.leadActive ? Math.hypot(c.cx - kin.leadX, c.cz - kin.leadZ) : dCur;
-      if (dCur >= admitR || Math.min(dCur, dLead) > loadR * 1.45) {
+      if ((dCur >= admitR && !this.active.has(c.key)) || Math.min(dCur, dLead) > loadR * 1.45) {
         this._abandonInProgress();
       } else {
         const _tPs = performance.now();
@@ -1033,8 +1140,12 @@ export class PlaceStreamer {
     // A finished cell awaiting publication is neither active nor in flight.
     // Drain those results before selecting more work (no duplicate dispatch).
     if (this._readyQueue.length) return;
-    if (this.active.size < this.maxCells && this.active.size + this._workerInFlight.size >= this.maxCells) return;
-    if (this._workerInFlight.size >= (this._packPool ? Math.max(2, this._packPool.size * 2) : 1)) return;
+    const inFlightTotal = this._workerInFlight.size + this._cacheInFlight.size;
+    if (this.active.size < this.maxCells && this.active.size + inFlightTotal >= this.maxCells) return;
+    const maxInFlight = booting
+      ? (this._packPool ? Math.max(4, this._packPool.size * 3) : (this.cellCache ? 6 : 2))
+      : (this._packPool ? Math.max(2, this._packPool.size * 2) : (this.cellCache ? 2 : 1));
+    if (inFlightTotal >= maxInFlight) return;
 
     // 3) Predictive frustum + velocity lookahead cell selection
     const targetX = kin?.leadActive ? (camX + kin.hx * Math.min(260, kin.speed * 0.45)) : camX;
@@ -1043,24 +1154,53 @@ export class PlaceStreamer {
     const gz0 = Math.floor((Math.min(camZ, targetZ) - loadR) / cs), gz1 = Math.floor((Math.max(camZ, targetZ) + loadR) / cs);
     let nearest = null;
     let bestScore = loadR;
-    let nearestCamDist = loadR;
     for (let gx = gx0; gx <= gx1; gx++) {
       for (let gz = gz0; gz <= gz1; gz++) {
         const cell = this.cells.get(gx + ',' + gz);
-        if (!cell || this.active.has(cell.key) || this._workerInFlight.has(cell.key)) continue;
+        if (!cell || (this.active.has(cell.key) && !this.active.get(cell.key).stale) || this._workerInFlight.has(cell.key) || this._cacheInFlight.has(cell.key)) continue;
         const dCam = Math.hypot(cell.cx - camX, cell.cz - camZ);
-        if (dCam >= admitR) continue;
+        if (dCam >= admitR && !this.active.has(cell.key)) continue;
         const dPref = kin?.leadActive ? Math.hypot(cell.cx - targetX, cell.cz - targetZ) : dCam;
         const sc = Math.min(dCam, dPref * 1.05);
-        if (sc < bestScore && dCam < loadR * 1.35) { bestScore = sc; nearest = cell; nearestCamDist = dCam; }
+        if (sc < bestScore && dCam < loadR * 1.35) { bestScore = sc; nearest = cell; }
       }
     }
 
     if (nearest) {
-      if (!this._packPool) {
-        while (this.active.size >= this.maxCells) {
-          if (!this._evictOne(camX, camZ, nearestCamDist)) return;
-        }
+      if (this.cellCache && nearest._cacheMiss !== nearest.version) {
+        const meta = { cell: nearest, epoch: this._lastEpoch, version: nearest.version };
+        this._cacheInFlight.set(nearest.key, meta);
+        this.cellCache.load(nearest.key, nearest.version, nearest.list.length)
+          .then(decoded => {
+            if (this._cacheInFlight.get(nearest.key) !== meta) return;
+            this._cacheInFlight.delete(nearest.key);
+            if (meta.version !== nearest.version) {
+              this.staleDroppedCount++;
+              return;
+            }
+            if (decoded && decoded.res?.ok) {
+              this.cacheHits++;
+              this._readyQueue.push({
+                cell: nearest,
+                res: decoded.res,
+                brandData: decoded.brandData,
+                brandLen: decoded.brandLen,
+                seats: decoded.seats,
+                interactions: decoded.interactions,
+                fromCache: true,
+                epoch: meta.epoch,
+                version: meta.version,
+              });
+            } else {
+              nearest._cacheMiss = nearest.version;
+            }
+            if (this.ctx.state) this.ctx.state.needRender = true;
+          })
+          .catch(() => {
+            if (this._cacheInFlight.get(nearest.key) === meta) this._cacheInFlight.delete(nearest.key);
+            nearest._cacheMiss = nearest.version;
+          });
+        return;
       }
       const _tPs = performance.now();
       this._pumpBuild(nearest, _streamCap, camX, camZ);
@@ -1096,6 +1236,8 @@ export class PlaceStreamer {
       staleDroppedCount: this.staleDroppedCount,
       evictedCount: this.evictedCount,
       invalidatedCount: this.invalidatedCount || 0,
+      cacheHits: this.cacheHits,
+      cacheSaves: this.cacheSaves,
       lastBuildMs: this.lastBuildMs,
     };
   }
@@ -1104,6 +1246,7 @@ export class PlaceStreamer {
     this._abandonInProgress();
     this._readyQueue.length = 0;
     this._workerInFlight.clear();
+    this._cacheInFlight.clear();
     if (this._packPool) {
       this._packPool.dispose();
       this._packPool = null;

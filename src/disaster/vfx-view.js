@@ -88,7 +88,7 @@ function batch(root, name, base, mat, limit) {
     // Retire the previous GPU attributes before the batch grows. Every
     // active instance is rewritten from its simulation state below.
     if (instances) g.dispose();
-    const n = Math.max(limit,THREE.MathUtils.ceilPowerOfTwo(count));
+    const n = count <= limit ? limit : THREE.MathUtils.ceilPowerOfTwo(count);
     instances = new THREE.InstancedInterleavedBuffer(new Float32Array(n*STRIDE),STRIDE)
       .setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('origin', new THREE.InterleavedBufferAttribute(instances,4,0));
@@ -290,7 +290,10 @@ export function createVfxView(ctx, root, scope, capacity, frontCount) {
 
   function reset() {
     root.visible = false;
-    bodies.shrink(); plasma.shrink(); rings.shrink(); sprites.shrink();
+    if (!scope.disposed) {
+      bodies.shrink(); plasma.shrink(); rings.shrink(); sprites.shrink();
+    }
+    items.fill(null);
     bodies.submit(0); plasma.submit(0); rings.submit(0); sprites.submit(0);
   }
   reset();

@@ -139,14 +139,14 @@ test('Human Rig Geometry: indexed 2-bone skinned mesh fits tri/vert budgets, <=1
 });
 
 /* ============================================================================
-   2. 256x128 RGBA16F DUAL-QUATERNION BAT: UNIT NORM, FINITE, & ZERO FOOT SLIP
+   2. 256x256 RGBA16F DUAL-QUATERNION BAT: UNIT NORM, FINITE, & ZERO FOOT SLIP
    ============================================================================ */
 
-test('BAT Texture: 256x128 RGBA16F (256 KB) Dual-Quaternions are finite, unit-norm, orthogonal, and foot-locked (0 slip)', () => {
+test('BAT Texture: 256x256 RGBA16F (512 KB) Dual-Quaternions are finite, unit-norm, orthogonal, and foot-locked (0 slip)', () => {
   const bat = bakeHumanAnimationTexture({ keepFloatCopy: true });
   assert.equal(bat.width, BAT_WIDTH);
   assert.equal(bat.height, BAT_HEIGHT);
-  assert.equal(bat.byteLength, 256 * 128 * 4 * 2, 'must be exactly 256 KB RGBA16F VRAM');
+  assert.equal(bat.byteLength, BAT_WIDTH * BAT_HEIGHT * 4 * 2, 'must be exactly 512 KB RGBA16F VRAM');
   assert.equal(bat.texture.type, THREE.HalfFloatType);
 
   const fromHalf = THREE.DataUtils.fromHalfFloat;
@@ -276,7 +276,7 @@ test('Shaders & Materials: 0 new patch() keys, pedUmb avoids damage leak, normal
   const vlibPos = mockPedSh.vertexShader.indexOf('/*__JK_VLIB__*/');
   const batDeclPos = mockPedSh.vertexShader.indexOf('uniform sampler2D uPedBat;');
   const uTimeUsePos = mockPedSh.vertexShader.indexOf('uTime * uFreq');
-  const uZoomUsePos = mockPedSh.vertexShader.indexOf('smoothstep(0.88, 1.36, uZoom)');
+  const uZoomUsePos = mockPedSh.vertexShader.indexOf('smoothstep(0.56, 0.82, uZoom)');
   assert.ok(vlibPos >= 0 && batDeclPos > vlibPos, 'PED_BAT_VERT_DECL must be injected AFTER /*__JK_VLIB__*/ so uTime/uZoom are declared before use');
   assert.ok(uTimeUsePos > vlibPos && uZoomUsePos > vlibPos, 'uTime and uZoom references must appear strictly after /*__JK_VLIB__*/');
   assert.ok(mockPedSh.vertexShader.includes('objectNormal = normalize(_pedQRot(_pedDqR, objectNormal))'), 'must rotate objectNormal in beginnormal_vertex');
@@ -296,7 +296,7 @@ test('Shaders & Materials: 0 new patch() keys, pedUmb avoids damage leak, normal
     'standalone pedMat vertex shader must declare uTime before use'
   );
   assert.ok(
-    mockStandaloneSh.vertexShader.indexOf('uniform float uZoom;') < mockStandaloneSh.vertexShader.indexOf('smoothstep(0.88, 1.36, uZoom)'),
+    mockStandaloneSh.vertexShader.indexOf('uniform float uZoom;') < mockStandaloneSh.vertexShader.indexOf('smoothstep(0.56, 0.82, uZoom)'),
     'standalone pedMat vertex shader must declare uZoom before use'
   );
 

@@ -1,3 +1,7 @@
+import { assetManager } from '../../core/asset-manager.js';
+import { fetchCachedArrayBuffer, gunzipArrayBuffer } from '../../core/asset-cache.js';
+import { createPlaceCellCache } from '../../core/place-cell-cache.js';
+import { decodeSitePage } from './site-pages.js';
 import { emitFlatCapTriangles } from './flat-cap-triangles.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -29,7 +33,7 @@ export function initFacadeModules(ctx) {
   const {
     GPU, Qd, REC, T3, areaR, centroid, colorize, inRing, patch, renderer, rep, scene,
   } = ctx;
-  const MODS = [], BEACON = { m: null };
+  const MODS = [...(ctx.ROAD_MARK_MESHES || [])], BEACON = { m: null };
 
   // Reuse preloaded parcel assets promise from main.js (zero duplicate fetch!)
   const parcelAssetsPromise = ctx.PARCEL_ASSETS_PROMISE || loadParcelAssets(import.meta.env?.BASE_URL || './');
@@ -641,7 +645,10 @@ export function initFacadeModules(ctx) {
       if ((i & 511) === 0 && performance.now() - _mt0 > 10) { await tick0(); _mt0 = performance.now(); }
       const B = LIST[i];
       const mount = mounts?.[B.r.id];
-      if (mount && !ctx.siteBySource?.has(B.r.id) && canBindFrontage(B,mount)) B.siteFrontage = mount;
+      if (mount && !ctx.siteBySource?.has(B.r.id) && canBindFrontage(B,mount)) {
+        B.siteFrontage = mount;
+        B.siteSource = B.r._ring;
+      }
       const H = B.r.h;
       const prM = parcelStore ? parcelStore.readInto(B.r?.id, _tmpMacroRec) : null;
       const isCivicMacro = !!(prM && isInstitutionalCivic(prM.civicKind) && B.typ !== 'landmark');
@@ -708,9 +715,44 @@ export function initFacadeModules(ctx) {
        TIER B: LAZY 210m LRU STREAMING 6-LAYER PLACE ENGINE (0ms far boot!)
        ======================================================================== */
     const detailEnv = { ctx, areaR, centroid, inRing, parcelStore, roadNear };
+    const sitePageCache = new Map();
+    const sitePageInFlight = new Map();
+    const SITE_PAGE_CACHE_MAX = ctx.CFG?.mobileUltra ? 16 : (ctx.CFG?.mobileLite ? 32 : 64);
+    const loadSitePageCached = useSites ? (key) => {
+      if (sitePageCache.has(key)) {
+        const hit = sitePageCache.get(key);
+        sitePageCache.delete(key);
+        sitePageCache.set(key, hit);
+        return Promise.resolve(hit);
+      }
+      if (sitePageInFlight.has(key)) return sitePageInFlight.get(key);
+      const suffix = cohort === canonicalSites ? '-canonical' : '';
+      const logical = 'compiled/front' + suffix + '_' + key + '.bin.gz';
+      const versionTag = String(cohort.pages[key] || '');
+      const p = fetchCachedArrayBuffer(assetManager.resolveUrl(logical), { versionTag, namespace: 'sitepage' })
+        .then(async (res) => {
+          const raw = await gunzipArrayBuffer(res.buf);
+          const decoded = decodeSitePage(raw, cohort.pages[key]);
+          if (sitePageCache.size >= SITE_PAGE_CACHE_MAX) {
+            sitePageCache.delete(sitePageCache.keys().next().value);
+          }
+          sitePageCache.set(key, decoded);
+          return decoded;
+        })
+        .finally(() => { sitePageInFlight.delete(key); });
+      sitePageInFlight.set(key, p);
+      return p;
+    } : null;
+    const parcelOut = ctx.PARCEL_ASSETS?.meta?.outputs;
+    const worldRev = parcelOut?.['public/compiled/world-canonical.json.gz'] || parcelOut?.['public/compiled/world.json.gz'] || assetManager.manifest?.manifestHash || 'v1';
+    const placeCellCache = !ctx.CFG?.mobileUltra
+      ? createPlaceCellCache(`${worldRev}_${useSites ? Object.keys(cohort?.pages || {}).length : 0}`)
+      : null;
     const streamer = new PlaceStreamer(ctx, {
       cellSize: 210,
-      maxCells: ctx.CFG?.mobileUltra ? 4 : (ctx.CFG?.mobileLite ? 7 : T3(10, 14, 18)),
+      loadSitePage: loadSitePageCached,
+      cellCache: placeCellCache,
+      maxCells: ctx.CFG?.mobileUltra ? 4 : (ctx.CFG?.mobileLite ? 7 : T3(24, 42, 56)),
       pre: PRE,
       mats,
       brandCfg,

@@ -856,65 +856,185 @@ export function initPodomoroCity(ctx) {
         LMK.put(spbuRed,       box(fW, -27.2, -16.0, 1.02, 2.6, 0.08, 0.08), -1);
       });
 
-      /* 7B) ORANGE BOX #3 (w521154254, Jl. Tanjung Duren Timur I — Photo #1 Alex!):
-             Redesain total menjadi Kompleks Komersial & Lifestyle Courtyard Persegi (13.5 m) dengan halaman tengah terbuka,
-             louver fasad champagne-perunggu, porte-cochère utara, parkiran 10 mobil, pos sekuriti, & sabuk pohon rimbun sekeliling! */
+      /* 7B) B FASHION HOTEL (w521154254, Jl. Aranda No. 1 / Jl. Tanjung Duren Timur I — VERIFIED Apr 2025 Street View & 2026 Satellite!):
+             Menara hotel 10 lantai (35 m): podium abu-putih 3F + lobi gelap reses, kanopi porte-cochère hitam dengan kabel baja diagonal
+             di sudut SE menghadap Jl. Aranda, fasad grid beton putih & ceruk balkon merah-koral (lantai 4–10), core sudut SE abu-abu
+             dengan 4 jendela celah vertikal/lantai, mural chevron diagonal merah-muda/krem/arang di dinding timur, atap courtyard cekung,
+             pelataran conblock rapi (0.00 m overlap jalan!), dinding planter batu + tanda hijau IN, & papan timbul 3D B Fashion! */
       addDet('w521154254', ({ fid, ring, f, o, scaleR, cx, cz }) => {
-        const H = 13.5;
-        /* Alas halaman aspal & trotoar travertine sekeliling kavling Orange Box #3 */
-        LMK.put(w1Green,       box(f, 0, 0, 0.145, o.L + 22.0, 0.06, o.W + 22.0), -1);
-        LMK.put(matPodAsphalt, box(f, 0, -(o.W * 0.5 + 6.5), 0.165, o.L + 8.0, 0.08, 12.5), -1);
-        /* Badan gedung utama ber-podium batu, galeri kaca 2 lantai, louver vertikal champagne, & atap travertine ber-courtyard! */
-        LMK.put(matAndesite,    ext([scaleR(ring, 1.012)], 0.0, 1.1), fid);
-        LMK.put(w1SkyGlass,     ext([scaleR(ring, 0.992)], 1.1, 5.2), fid);
-        LMK.put(w1Bronze,       ext([scaleR(ring, 1.024)], 5.0, 5.75), fid);
-        LMK.put(w1Champ,        ext([safeInset(scaleR(ring, 1.004), 0.50)], 5.75, H - 0.6), fid);
-        for (let y = 6.4; y < H - 1.2; y += 3.4) LMK.put(w1SkyGlass, ext([scaleR(ring, 1.004)], y, y + 1.85), fid);
-        for (const e of edges(ring, 8)) {
-          const nC = Math.max(4, Math.floor(e.l / 5.2));
-          for (let k = 0; k <= nC; k++) LMK.put(w1Champ, box(e.fr, (k / nC) * e.l, -0.26, 1.1, 0.55, H - 1.7, 0.62), fid);
+        const H = 35.0;
+        const yPod = 10.6;
+        const c0 = centroid(ring);
+        const matBfCoral = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2494d, roughness: 0.68, metalness: 0.04 }), 'bfCoral', { scale: 0.36, wetK: 0.20 });
+        const matBfCore  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.62, metalness: 0.06 }), 'bfCore',  { scale: 0.38, wetK: 0.22 });
+        const matBfStone = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x877e6f, roughness: 0.84, metalness: 0.02 }), 'bfStone', { scale: 0.44, wetK: 0.26 });
+        const matBfGold  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd4ad42, roughness: 0.28, metalness: 0.66 }), 'bfGold',  { scale: 0.24, wetK: 0.14 });
+        const matBfSignG = mkGlowSignMat(128, 64, 'bfInSign', (c, w, h) => {
+          c.fillStyle = '#18201c'; c.fillRect(0, 0, w, h);
+          c.fillStyle = '#48e66c'; c.font = '800 42px "Helvetica Neue", Arial, sans-serif';
+          c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText('IN', w * 0.5, h * 0.52);
+        }, 0.52);
+        /* Mural diagonal chevron merah-muda / krem / abu-arang di dinding timur Jl. Aranda (persis Street View Apr 2025!) */
+        const matBfMural = mkCanvasPBR(256, 512, 'bfEastMural', (c, w, h) => {
+          c.fillStyle = '#73767a'; c.fillRect(0, 0, w, h);
+          const stripes = ['#d9666e', '#d6d2cc', '#9c9ea2', '#c85a62', '#82858a', '#dfd9d0'];
+          for (let i = -4; i < 12; i++) {
+            c.fillStyle = stripes[(i + 12) % stripes.length];
+            c.beginPath();
+            c.moveTo(0, i * 68);
+            c.lineTo(w, i * 68 - 115);
+            c.lineTo(w, i * 68 - 55);
+            c.lineTo(0, i * 68 + 60);
+            c.closePath();
+            c.fill();
+          }
+          c.strokeStyle = 'rgba(32,34,38,0.22)';
+          c.lineWidth = 3;
+          for (let y = 0; y < h; y += 64) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+        }, { roughness: 0.62, metalness: 0.04 });
+
+        /* Pelataran parkir & driveway conblock STRICTLY di dalam kavling (0.00 m tabrak w1049862648 selatan & w1055664589 timur!) */
+        const fLot = frame(-3933.0, -196.5, 0.02);
+        LMK.put(gg.mats.matPedGranite, box(fLot, 0, 0, 0.12, 68.0, 0.08, 43.0), -1, { keepMacro: true });
+        /* Courtyard drop-off conblock di sudut SE (di antara chamfer gedung & kurva w1055664589) */
+        const fDrop = frame(-3904.5, -181.5, -0.78);
+        LMK.put(gg.mats.matPedGranite, box(fDrop, 0, 0, 0.145, 16.5, 0.08, 11.5), -1, { keepMacro: true });
+
+        /* Podium lantai 1–3 (0..10.6 m): lobi kaca gelap reses + 2 lantai podium beton abu-putih berjendela persegi */
+        LMK.put(matAndesite,   ext([ring], -0.15, 0.55), fid);
+        LMK.put(matDarkCharc,  ext([safeInset(ring, 1.2) || ring], 0.55, 4.4), fid);
+        LMK.put(matAplGlass,   ext([safeInset(ring, 0.72) || ring], 0.65, 4.25), fid);
+        LMK.put(matBfCore,     ext([ring], 4.4, yPod), fid);
+        /* Badan utama lantai 4–10 (10.6..33.8 m): inti dinding coral-merah reses 0.55 m di balik grid beton putih */
+        const innerCore = safeInset(ring, 0.58) || ring;
+        LMK.put(matBfCoral,    ext([innerCore], yPod, H - 1.2), fid);
+        LMK.put(matWhiteClean, ext([ring], yPod - 0.15, yPod + 0.52), fid);
+        LMK.put(matWhiteClean, ext([ring], H - 1.35, H), fid);
+
+        /* Artikulasi fasad per sisi berorientasi normal luar sejati (South/North/West = grid putih + ceruk koral; East = mural chevron!) */
+        for (const e of edges(ring, 6.0)) {
+          const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
+          let nx = e.n[0], nz = e.n[1];
+          if ((mx - c0[0]) * nx + (mz - c0[1]) * nz < 0) { nx = -nx; nz = -nz; }
+          const fE = frame(e.a[0], e.a[1], Math.atan2(e.t[1], e.t[0]));
+          const sOut = (fE.v[0] * nx + fE.v[1] * nz) >= 0 ? 1 : -1;
+          const isEastWall = nx > 0.78 && Math.abs(nz) < 0.45;
+          const isSeChamfer = nx > 0.45 && nz > 0.45;
+
+          /* Jendela podium lantai 2–3 */
+          if (!isEastWall) {
+            const nPw = Math.max(2, Math.floor(e.l / 5.4));
+            for (let k = 0; k < nPw; k++) {
+              const uM = ((k + 0.5) / nPw) * e.l;
+              for (const yP of [5.2, 7.9]) LMK.put(matAplGlass, box(fE, uM, sOut * 0.04, yP, 2.35, 1.55, 0.14), fid);
+            }
+          }
+
+          if (isEastWall) {
+            /* Dinding timur menghadap Jl. Aranda: shear wall mulus bermural diagonal chevron merah-muda/krem/arang! */
+            const [mpx, mpz] = fE.P(e.l * 0.5, sOut * 0.14);
+            const gMur = new THREE.PlaneGeometry(e.l - 0.4, H - 5.2);
+            gMur.rotateY(Math.atan2(nx, nz));
+            gMur.translate(mpx, 4.8 + (H - 5.2) * 0.5, mpz);
+            const mMur = new THREE.Mesh(gMur, matBfMural);
+            mMur.castShadow = false; mMur.receiveShadow = true; mMur.userData.staticFreeze = true;
+            scene.add(mMur);
+            /* Kanopi porte-cochère hitam melayang + 4 kabel baja V-brace diagonal ke dinding timur (persis step_45 & step_47!) */
+            LMK.put(matDarkCharc, box(fE, e.l * 0.5, sOut * 2.4, 4.45, e.l + 1.2, 0.48, 4.8), fid);
+            LMK.put(lbGlow,       box(fE, e.l * 0.5, sOut * 4.7, 4.38, e.l - 1.6, 0.10, 0.12), fid);
+            const nSt = Math.max(3, Math.floor(e.l / 5.8));
+            for (let k = 0; k < nSt; k++) {
+              const u0 = ((k + 0.25) / nSt) * e.l, u1 = ((k + 0.75) / nSt) * e.l, uM = (u0 + u1) * 0.5;
+              const aWall = fE.P(uM, sOut * 0.10), bTipL = fE.P(u0, sOut * 4.4), bTipR = fE.P(u1, sOut * 4.4);
+              LMK.put(matDarkCharc, tubeBetween([aWall[0], 7.6, aWall[1]], [bTipL[0], 4.85, bTipL[1]], 0.055), fid);
+              LMK.put(matDarkCharc, tubeBetween([aWall[0], 7.6, aWall[1]], [bTipR[0], 4.85, bTipR[1]], 0.055), fid);
+            }
+          } else if (isSeChamfer) {
+            /* Core sudut SE: bidang abu-abu halus + 4 jendela celah vertikal sempit per lantai + kanopi drop-off lobi utama */
+            LMK.put(matBfCore, box(fE, e.l * 0.5, sOut * 0.12, 4.4, e.l + 0.4, H - 4.4, 0.36), fid);
+            for (let fl = 0; fl < 8; fl++) {
+              const yF = 5.2 + fl * 3.35;
+              for (let s = 0; s < 4; s++) {
+                const uS = e.l * (0.18 + s * 0.21);
+                LMK.put(matAplGlass, box(fE, uS, sOut * 0.32, yF, 0.65, 2.05, 0.12), fid);
+              }
+            }
+            /* Kanopi porte-cochère utama sudut SE di atas pintu masuk lobi */
+            LMK.put(matDarkCharc, box(fE, e.l * 0.5, sOut * 3.2, 4.45, e.l + 3.2, 0.52, 6.4), fid);
+            LMK.put(lbGlow,       box(fE, e.l * 0.5, sOut * 6.3, 4.38, e.l + 1.4, 0.12, 0.14), fid);
+            for (const uCol of [1.2, e.l - 1.2]) {
+              LMK.put(matDarkCharc, cyl(...fE.P(uCol, sOut * 5.6), -0.15, 4.6, 0.24, 0.24, 8), fid);
+            }
+          } else {
+            /* Fasad kamar lantai 4–10 (Selatan, Utara, Barat): grid beton putih tegas + balkon reses merah-koral + jendela kaca ganda + planter hijau! */
+            const nBay = Math.max(3, Math.floor(e.l / 4.4));
+            for (let y = yPod; y <= H - 1.8; y += 3.30) {
+              LMK.put(matWhiteClean, box(fE, e.l * 0.5, sOut * 0.08, y, e.l + 0.16, 0.42, 0.68), fid);
+              /* Balustrade balkon gelap + lis hijau tanaman sill di tiap lantai */
+              LMK.put(matDarkCharc,  box(fE, e.l * 0.5, sOut * 0.18, y + 0.42, e.l - 0.6, 0.88, 0.08), fid);
+              LMK.put(w1Green,       box(fE, e.l * 0.5, sOut * 0.10, y + 0.42, e.l - 1.2, 0.34, 0.22), fid);
+              for (let k = 0; k < nBay; k++) {
+                const uM = ((k + 0.5) / nBay) * e.l;
+                LMK.put(matAplGlass, box(fE, uM, -sOut * 0.44, y + 0.55, (e.l / nBay) * 0.66, 2.25, 0.14), fid);
+              }
+            }
+            for (let k = 0; k <= nBay; k++) {
+              LMK.put(matWhiteClean, box(fE, (k / nBay) * e.l, sOut * 0.10, yPod, 0.46, H - yPod, 0.72), fid);
+            }
+          }
         }
-        /* Dek atap sunlit travertine + parapet berongga + Courtyard Taman Tengah Ber-Air Mancur & 4 Palem 3D Asli (NOL bola Icosahedron!) */
-        LMK.put(matPodRoofDeck, ext([safeInset(ring, 0.85)], H - 0.6, H + 0.14), fid);
-        LMK.put(w1Bronze,       hollowParapet(scaleR(ring, 1.018), H - 0.6, H + 0.95, 0.25, 1.15), fid);
-        LMK.put(w1Champ,        box(f, 0, 0, H + 0.14, Math.min(31, o.L * 0.52), 0.24, Math.min(22, o.W * 0.52)), fid);
-        LMK.put(matPodLawn,     box(f, 0, 0, H + 0.36, Math.min(25, o.L * 0.43), 0.16, Math.min(16.5, o.W * 0.42)), fid);
-        LMK.put(matWhiteClean,  cyl(cx, cz, H + 0.52, 0.38, 4.0, 4.2, 16), fid);
-        LMK.put(w1Pool,         cyl(cx, cz, H + 0.88, 0.10, 3.4, 3.4, 16), fid);
+
+        /* Atap datar beton abu-terang + courtyard atap cekung + parapet keliling + rumah mesin penthouse (1:1 satelit step_16, NOL kolam palsu!) */
+        LMK.put(matCoolGrey,   ext([safeInset(ring, 0.8) || ring], H - 0.4, H + 0.08), fid);
+        LMK.put(matWhiteClean, hollowParapet(ring, H - 0.2, H + 1.15, 0.28, 0.95), fid);
+        const coreRoof = safeInset(ring, 8.5);
+        if (coreRoof) {
+          LMK.put(matBfCore,   ext([coreRoof], H + 0.05, H + 0.35), fid);
+        }
+        LMK.put(matBfCore,     box(f, -6.0, -3.5, H + 0.10, 14.5, 3.2, 10.5), fid);
+        LMK.put(matDarkCharc,  box(f, -6.0, -3.5, H + 3.28, 15.0, 0.24, 11.0), fid);
+        for (const du of [8.5, 13.5, 18.5]) {
+          LMK.put(matCoolGrey, box(f, du, -2.5, H + 0.12, 3.2, 1.35, 2.6), fid);
+        }
+
+        /* Dinding planter batu & papan 3D "B Fashion" menghadap Jl. Aranda (persis Street View step_47, 100% bebas jalan!) */
+        const fWallE = frame(-3896.5, -198.5, Math.PI * 0.5);
+        LMK.put(matBfStone,   box(fWallE, 0, 0, -0.15, 22.0, 0.95, 0.75), -1, { keepMacro: true });
+        LMK.put(matBfCore,    box(fWallE, 0, 0,  0.80, 22.0, 0.95, 0.65), -1, { keepMacro: true });
+        LMK.put(matPodSoil,   box(fWallE, 0, -0.35, 1.45, 20.5, 0.18, 0.85), -1, { keepMacro: true });
+        /* Huruf timbul 3D "B" (merah-muda koral) + "FASHION" (emas) di muka Jl. Aranda */
+        const [bxS, bzS] = fWallE.P(-3.6, 0.42);
+        const [fxS, fzS] = fWallE.P( 2.2, 0.42);
+        put3DText(LMK, matBfCoral, 'B',       bxS, 1.05, bzS, fWallE.v[0], fWallE.v[1], 1.05, 0.16, fid, 0.12, 0.08);
+        put3DText(LMK, matBfGold,  'FASHION', fxS, 1.08, fzS, fWallE.v[0], fWallE.v[1], 0.72, 0.14, fid, 0.14, 0.06);
+
+        /* 2 planter masuk melengkung + papan hijau "IN" di gerbang drop-off SE (persis step_45, >= +1.2 m bebas w1055664589!) */
+        for (const [ix, iz, angIn] of [[-3910.5, -173.5, 0.05], [-3899.6, -185.0, -0.62]]) {
+          const fIn = frame(ix, iz, angIn);
+          LMK.put(matBfStone, box(fIn, 0, 0, -0.15, 4.6, 1.05, 0.82), -1, { keepMacro: true });
+          const [sx, sz] = fIn.P(0, 0.44);
+          const gIn = new THREE.PlaneGeometry(1.15, 0.56);
+          gIn.rotateY(Math.atan2(fIn.v[0], fIn.v[1]));
+          gIn.translate(sx, 0.68, sz);
+          const mIn = new THREE.Mesh(gIn, matBfSignG);
+          mIn.renderOrder = 2; mIn.userData.staticFreeze = true; scene.add(mIn);
+        }
+
+        /* Parkir valet rapi di utara hotel (sepanjang Jl. Tanjung Duren Timur I, bebas jalan!) & pohon peneduh dalam planter */
+        for (let ci = 0; ci < 7; ci++) {
+          const px = -3952 + ci * 7.2, pz = -220.2;
+          putPodCar(px, pz, 0.04, podCarPal[ci % podCarPal.length], 0.16);
+        }
         ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
         if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
-        for (const [du, dv] of [[-9.5, -5.8], [9.5, -5.8], [-9.5, 5.8], [9.5, 5.8]]) {
-          const [tx, tz] = f.P(du, dv);
-          LMK.put(matAndesite,   cyl(tx, tz, H + 0.50, 0.45, 1.32, 1.38, 10), fid);
-          LMK.put(matPodSoil,    cyl(tx, tz, H + 0.92, 0.08, 1.12, 1.12, 10), fid);
-          ctx.state.EXTRA_TREES.push([tx, tz, 3, 0.72, 0, 3, H + 0.96]);
-          window.__EXTRA_SHRUBS.push([tx + 0.8, H + 0.94, tz, du * 0.3, 1.15, 0.78, 1.15, 0.20, 0.52, 0.20, 'shrubPalm']);
-        }
-        /* Kanopi Porte-Cochère menghadap Jl. Tanjung Duren Timur I + 10 mobil terparkir + pos sekuriti! */
-        LMK.put(w1Bronze,      box(f, 0, -(o.W * 0.5 + 3.2), 4.9, 17.5, 0.56, 6.4), fid);
-        LMK.put(lbGlow,        box(f, 0, -(o.W * 0.5 + 6.3), 4.8, 15.8, 0.14, 0.14), fid);
-        for (const du of [-7.2, 7.2]) LMK.put(matAndesite, cyl(...f.P(du, -(o.W * 0.5 + 5.6)), 0.2, 4.7, 0.26, 0.26, 8), fid);
-        for (let ci = 0; ci < 9; ci++) {
-          const du = -22 + ci * 5.4;
-          if (Math.abs(du) < 4.5) continue;
-          const [px, pz] = f.P(du, -(o.W * 0.5 + 9.4));
-          putPodCar(px, pz, f.a + Math.PI * 0.5, podCarPal[ci % podCarPal.length], 0.24);
-        }
-        LMK.put(matWhiteClean, box(f, -(o.L * 0.5 + 2.0), -(o.W * 0.5 + 6.5), 0.22, 2.6, 2.5, 2.4), -1);
-        LMK.put(w1Bronze,      box(f, -(o.L * 0.5 + 2.0), -(o.W * 0.5 + 6.5), 2.72, 3.2, 0.26, 3.0), -1);
-        /* Pohon rindang & semak tropis memeluk 3 sisi kavling Orange Box #3 (Timur, Selatan, Barat — persis Photo #1!) */
-        ctx.state.EXTRA_TREES = ctx.state.EXTRA_TREES || [];
-        if (!window.__EXTRA_SHRUBS) window.__EXTRA_SHRUBS = [];
-        const bx3Sp = [11, 1, 13, 7, 6, 14];
-        for (let k = 0; k < 5; k++) {
-          const [lx, lz] = f.P(-(o.L * 0.5 + 7.5), -o.W * 0.4 + k * (o.W * 0.22));
-          ctx.state.EXTRA_TREES.push([lx, lz, bx3Sp[k % bx3Sp.length], 0.96, 1.10, 2]);
-          window.__EXTRA_SHRUBS.push([lx + 1.8, 0.22, lz, 0.3, 1.45, 0.90, 1.30, 0.19, 0.54, 0.21]);
-        }
-        for (let k = 0; k < 6; k++) {
-          const [sx, sz] = f.P(-o.L * 0.45 + k * (o.L * 0.18), o.W * 0.5 + 7.5);
-          ctx.state.EXTRA_TREES.push([sx, sz, bx3Sp[(k + 2) % bx3Sp.length], 0.96, 1.10, 2]);
-          window.__EXTRA_SHRUBS.push([sx, 0.22, sz - 1.8, 0.6, 1.45, 0.90, 1.30, 0.20, 0.55, 0.22]);
+        for (const [tx, tz, sp] of [
+          [-3897.5, -206.5, 11], [-3897.5, -193.5, 11], [-3958.5, -221.0, 3],
+          [-3938.0, -221.5, 11], [-3916.0, -221.0, 3],  [-3965.5, -205.0, 11],
+          [-3965.5, -188.0, 11],
+        ]) {
+          ctx.state.EXTRA_TREES.push([tx, tz, sp, 0.90, 1.15, 2]);
+          window.__EXTRA_SHRUBS.push([tx + 0.6, 0.22, tz + 0.5, 0.3, 1.35, 0.85, 1.25, 0.19, 0.53, 0.20]);
         }
       });
 

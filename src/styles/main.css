@@ -372,23 +372,42 @@ html,body,.ui,#tip,#dock,#mini,header{-webkit-user-select:none;user-select:none;
 .disaster-heading button{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:var(--control);height:var(--control);padding:0 6px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);color:var(--ink)}
 .disaster-heading .disaster-back-btn{font-weight:500;font-size:11px;line-height:1;font-family:var(--menu);font-optical-sizing:auto;padding:0 7px 0 4px}
 .disaster-heading .disaster-back-btn svg{width:13px;height:13px}
-/* Step 1 category gate (03 Tactile Detent): two borderless full-width rows with 38px bespoke emblems inside the exact 138px body height. */
-#disaster-categories{display:grid;grid-template-rows:repeat(2,minmax(0,1fr));gap:5px;min-height:104px;height:100%}
+/* Step 1 category gate (Stepped Channel Split): two chamfered monoliths divided by a dogleg channel, oversized cropped overlays, zero icon transforms. */
+#disaster-categories{position:relative;min-height:106px;height:100%}
 #disaster-panel #disaster-categories button{
-  display:grid;grid-template-columns:4px 40px 1fr 16px;align-items:center;gap:9px;text-align:left;
-  min-width:0;min-height:0;height:100%;padding:0 9px 0 6px;border-radius:8px;
-  background:rgba(255,255,255,.036);border:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.06);color:var(--ink)
+  position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;
+  min-width:0;min-height:0;height:100%;padding:9px 10px;border-radius:0;overflow:hidden;
+  background:linear-gradient(180deg,rgba(246,247,242,.09),rgba(246,247,242,.025));border:0;color:var(--ink)
 }
-#disaster-categories .disaster-cat-detent{width:3px;height:22px;border-radius:3px;background:rgba(246,247,242,.20)}
-#disaster-panel #disaster-categories .disaster-cat-ico{width:38px;height:38px;stroke-width:1.55;color:rgba(246,247,242,.86)}
-#disaster-categories .disaster-cat-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
-#disaster-categories .disaster-cat-name{font-weight:700;font-size:13.5px;line-height:1.12;font-family:var(--menu);font-optical-sizing:auto;color:var(--ink)}
-#disaster-categories .disaster-cat-sub{font-weight:400;font-size:10.5px;line-height:1.2;font-family:var(--menu);font-optical-sizing:auto;color:rgba(246,247,242,.66);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#disaster-panel #disaster-categories .disaster-cat-cue{width:14px;height:14px;stroke-width:2;color:rgba(246,247,242,.34)}
-#disaster-panel #disaster-categories button:hover{background:rgba(201,242,59,.10);box-shadow:inset 0 1px 0 rgba(201,242,59,.28);color:var(--ink)}
-#disaster-panel #disaster-categories button:hover .disaster-cat-detent{height:32px;background:var(--lime);box-shadow:0 0 8px rgba(201,242,59,.55)}
-#disaster-panel #disaster-categories button:hover .disaster-cat-ico{color:var(--lime)}
-#disaster-panel #disaster-categories button:hover .disaster-cat-cue{color:var(--lime)}
+#disaster-panel #disaster-cat-realistic{
+  clip-path:polygon(0 9px,9px 0,56% 0,56% 42%,44% 58%,44% 100%,0 100%);
+  align-items:flex-start;text-align:left
+}
+#disaster-panel #disaster-cat-scifi{
+  clip-path:polygon(58% 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,46% 100%,46% 59%,58% 43%);
+  align-items:flex-end;text-align:right
+}
+#disaster-categories .disaster-cat-ovl{position:absolute;pointer-events:none;width:104px;height:104px}
+#disaster-cat-realistic .disaster-cat-ovl{top:-20px;left:-12px}
+#disaster-cat-scifi .disaster-cat-ovl{top:-20px;right:-12px}
+#disaster-categories .disaster-cat-ovl svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+#disaster-categories .disaster-cat-ovl .ovl-base{color:rgba(246,247,242,.15)}
+#disaster-categories .disaster-cat-ovl .ovl-lit{color:var(--lime);opacity:.44;clip-path:inset(100% 0 0 0)}
+#disaster-categories .disaster-cat-ovl .ovl-sig{color:var(--lime)}
+#disaster-categories .disaster-cat-ovl .sig-path{stroke-dasharray:26 140;stroke-dashoffset:166;opacity:0}
+#disaster-categories .disaster-cat-copy{position:relative;z-index:2;display:flex;flex-direction:column;gap:2px;max-width:44%;min-width:0}
+#disaster-categories .disaster-cat-name{font-weight:700;font-size:14px;line-height:1.1;font-family:var(--menu);font-optical-sizing:auto;letter-spacing:-.02em;color:var(--ink)}
+#disaster-categories .disaster-cat-sub{font-weight:400;font-size:10px;line-height:1.22;font-family:var(--menu);font-optical-sizing:auto;color:rgba(246,247,242,.68)}
+#disaster-categories .disaster-cat-channel{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+#disaster-categories .disaster-cat-channel path{fill:none;stroke:rgba(246,247,242,.24);stroke-width:1.2}
+#disaster-panel #disaster-categories button:hover{background:linear-gradient(180deg,rgba(201,242,59,.17),rgba(201,242,59,.04));color:var(--ink)}
+#disaster-panel #disaster-categories button:hover .disaster-cat-name{color:var(--lime)}
+#disaster-panel #disaster-categories button:hover .disaster-cat-sub{color:rgba(246,247,242,.90)}
+#disaster-panel #disaster-categories button:hover .ovl-lit{clip-path:inset(0 0 0 0)}
+#disaster-panel #disaster-categories button:hover .sig-path{opacity:.95}
+#disaster-categories:has(button:hover) .disaster-cat-channel path{stroke:var(--lime)}
+#disaster-categories:has(button:hover) .disaster-cat-channel path{stroke-width:2}
+@keyframes disSigSweep{0%{stroke-dashoffset:166}100%{stroke-dashoffset:0}}
 /* Proportional flex sub-tab rail: flex-shrink:0 guarantees tab labels can never collide or clip. */
 #disaster-families{
   display:flex;align-items:center;gap:2px;
@@ -426,19 +445,18 @@ body.disaster-aim #coords{visibility:hidden}
 @media(prefers-reduced-motion:no-preference){
   #disaster-panel button:not([data-size]){transition:background-color .16s,color .16s,border-color .16s,box-shadow .16s}
   #disaster-panel button:not([data-size]):active{filter:brightness(.82)}
-  #disaster-categories .disaster-cat-detent{transition:background-color .18s ease,height .22s cubic-bezier(.22,1,.36,1),box-shadow .18s ease}
-  #disaster-categories .disaster-cat-ico{transition:color .18s ease,transform .28s cubic-bezier(.22,1,.36,1)}
-  #disaster-categories .disaster-cat-cue{transition:color .18s ease,transform .2s ease}
-  #disaster-panel #disaster-categories button:hover .disaster-cat-ico{transform:rotate(-5deg)}
-  #disaster-panel #disaster-categories button:hover .disaster-cat-cue{transform:translateX(2px)}
+  #disaster-categories .disaster-cat-ovl .ovl-lit{transition:clip-path .38s cubic-bezier(.22,1,.36,1),opacity .24s ease}
+  #disaster-categories .disaster-cat-ovl .sig-path{transition:opacity .2s ease}
+  #disaster-categories .disaster-cat-channel path{transition:stroke .22s ease,stroke-width .22s ease}
+  #disaster-panel #disaster-categories button:hover .sig-path{animation:disSigSweep 1.35s cubic-bezier(.4,0,.2,1) infinite}
 }
 @media(pointer:coarse){
   #disaster-panel{--control:38px;height:auto;min-height:0}
   #disaster-panel:not([hidden]){grid-template-rows:auto auto 1fr 14px}
   #disaster-panel[data-view="categories"]:not([hidden]){grid-template-rows:auto 1fr}
   #disaster-panel[data-view="categories"][data-failed="true"]:not([hidden]){grid-template-rows:auto 1fr 14px}
-  #disaster-categories{min-height:112px}
-  #disaster-panel #disaster-categories button{min-height:54px}
+  #disaster-categories{min-height:118px}
+  #disaster-panel #disaster-categories button{min-height:118px}
   #disaster-families button{min-height:36px;height:36px;font-size:11px}
   #disaster-sizes{min-height:68px}
 }

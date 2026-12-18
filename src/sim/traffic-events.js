@@ -23,6 +23,33 @@ export const INC_MOGOK    = 'mogok';
 export const INC_ACCIDENT = 'accident';
 export const INC_ROADWORK = 'roadwork';
 
+/* 11 Citywide Procedural Event Families (Unified Living World Event Director) */
+export const EVT_VEHICLE_BREAKDOWN      = 'VEHICLE_BREAKDOWN';
+export const EVT_TRAFFIC_COLLISION      = 'TRAFFIC_COLLISION';
+export const EVT_ROADWORKS              = 'ROADWORKS';
+export const EVT_GARBAGE_CLEANING       = 'GARBAGE_AND_STREET_CLEANING';
+export const EVT_COMMERCIAL_DELIVERY    = 'COMMERCIAL_DELIVERY';
+export const EVT_SCHOOL_SURGE           = 'SCHOOL_PICKUP_DROP_SURGE';
+export const EVT_PKL_SETUP_CLOSE        = 'PKL_STALL_SETUP_AND_CLOSE';
+export const EVT_GBK_NEIGHBORHOOD_SURGE = 'NEIGHBORHOOD_AND_GBK_SURGE';
+export const EVT_RAIN_SHELTER_RUSH      = 'RAIN_SHELTER_RUSH';
+export const EVT_ANIMAL_ENCOUNTER       = 'ANIMAL_ENCOUNTER';
+export const EVT_LOCALIZED_POWER_OUTAGE = 'LOCALIZED_POWER_OUTAGE';
+
+export const CITY_EVENT_FAMILIES = Object.freeze([
+  EVT_VEHICLE_BREAKDOWN,
+  EVT_TRAFFIC_COLLISION,
+  EVT_ROADWORKS,
+  EVT_GARBAGE_CLEANING,
+  EVT_COMMERCIAL_DELIVERY,
+  EVT_SCHOOL_SURGE,
+  EVT_PKL_SETUP_CLOSE,
+  EVT_GBK_NEIGHBORHOOD_SURGE,
+  EVT_RAIN_SHELTER_RUSH,
+  EVT_ANIMAL_ENCOUNTER,
+  EVT_LOCALIZED_POWER_OUTAGE,
+]);
+
 function makeSeededRng(seed = 0x4A4B5431) {
   let s = (seed >>> 0) || 1;
   return () => {
@@ -440,6 +467,7 @@ export function createTrafficEventDirector({
     edgeIncidents.clear();
     edgePuddles.clear();
     activeSirens.length = 0;
+    _clearCityEvents();
     _puddleRainActive = false;
   }
 
@@ -504,6 +532,87 @@ export function createTrafficEventDirector({
     }
   }
 
+  const activeCityEvents = [];
+  const cityRng = makeSeededRng((seed ^ 0x9E3779B9) >>> 0);
+  const crr = (a, b) => a + cityRng() * (b - a);
+  let _nextCityEvtId = 1;
+  let _cityEvtCd = 6.0;
+  let _totalCityEvents = 0;
+
+  function _clearCityEvents(wCtx = null) {
+    for (let i = activeCityEvents.length - 1; i >= 0; i--) {
+      const ev = activeCityEvents[i];
+      ev.active = false;
+      if (ev.outageId && wCtx && Array.isArray(wCtx.outageZones)) {
+        const idxO = wCtx.outageZones.findIndex(z => z && z.id === ev.outageId);
+        if (idxO >= 0) wCtx.outageZones.splice(idxO, 1);
+      }
+    }
+    activeCityEvents.length = 0;
+  }
+
+  function triggerCityEvent(family, opts = {}) {
+    if (!_enabled) return null;
+    const x = Number.isFinite(opts.x) ? opts.x : (cbdX + (cityRng() - 0.5) * 2600);
+    const z = Number.isFinite(opts.z) ? opts.z : (cbdZ + (cityRng() - 0.5) * 2600);
+    const radius = opts.radius ?? (family === EVT_LOCALIZED_POWER_OUTAGE ? 240 : family === EVT_GBK_NEIGHBORHOOD_SURGE ? 320 : 85);
+    const duration = opts.duration ?? (family === EVT_LOCALIZED_POWER_OUTAGE ? 95 : family === EVT_SCHOOL_SURGE ? 110 : 75);
+    const ev = {
+      id: _nextCityEvtId++,
+      family,
+      x, z,
+      radius,
+      elapsed: 0,
+      duration,
+      active: true,
+      outageId: null,
+      detail: opts.detail || family.toLowerCase(),
+    };
+    if (family === EVT_LOCALIZED_POWER_OUTAGE && opts.wCtx && typeof opts.wCtx.addOutageZone === 'function') {
+      ev.outageId = `evt_outage_${ev.id}`;
+      opts.wCtx.addOutageZone({ id: ev.outageId, x, z, radius, strength: 1.0 });
+    }
+    activeCityEvents.push(ev);
+    _totalCityEvents++;
+    return ev;
+  }
+
+  function _stepCityEvents(dt, wCtx) {
+    const h = wCtx?.hour ?? 10;
+    const rain = clamp(wCtx?.rainIntensity ?? wCtx?.rain ?? 0, 0, 1);
+    for (let i = activeCityEvents.length - 1; i >= 0; i--) {
+      const ev = activeCityEvents[i];
+      ev.elapsed += dt;
+      if (ev.elapsed >= ev.duration) {
+        ev.active = false;
+        if (ev.outageId && wCtx && Array.isArray(wCtx.outageZones)) {
+          const idxO = wCtx.outageZones.findIndex(z => z && z.id === ev.outageId);
+          if (idxO >= 0) wCtx.outageZones.splice(idxO, 1);
+        }
+        activeCityEvents.splice(i, 1);
+      }
+    }
+    _cityEvtCd -= dt;
+    if (_cityEvtCd <= 0 && activeCityEvents.length < 10) {
+      _cityEvtCd = crr(14, 28);
+      let family = EVT_COMMERCIAL_DELIVERY;
+      if (rain > 0.25) family = EVT_RAIN_SHELTER_RUSH;
+      else if (h >= 4.0 && h < 6.5) family = EVT_GARBAGE_CLEANING;
+      else if ((h >= 6.4 && h <= 7.8) || (h >= 12.2 && h <= 14.5)) family = EVT_SCHOOL_SURGE;
+      else if (h >= 16.5 && h <= 20.5 && cityRng() < 0.38) family = EVT_PKL_SETUP_CLOSE;
+      else if (wCtx?.eventMode === 'gbk_match' || (h >= 17.5 && h <= 21.0 && cityRng() < 0.22)) family = EVT_GBK_NEIGHBORHOOD_SURGE;
+      else if (cityRng() < 0.015 && !activeCityEvents.some(e => e.family === EVT_LOCALIZED_POWER_OUTAGE)) family = EVT_LOCALIZED_POWER_OUTAGE;
+      else if (cityRng() < 0.30) family = EVT_ANIMAL_ENCOUNTER;
+      const pickE = edges.length ? edges[Math.floor(cityRng() * edges.length)] : null;
+      triggerCityEvent(family, {
+        x: pickE?.midX ?? cbdX,
+        z: pickE?.midZ ?? cbdZ,
+        duration: family === EVT_LOCALIZED_POWER_OUTAGE ? 45 : undefined,
+        wCtx,
+      });
+    }
+  }
+
   /**
    * Advance procedural Jakarta traffic events & active emergency responders by `dt` seconds.
    */
@@ -514,13 +623,17 @@ export function createTrafficEventDirector({
     activeSirens.length = 0;
 
     if (!_enabled) {
-      if (activeIncidents.length > 0 || edgePuddles.size > 0) clearAll();
+      if (activeIncidents.length > 0 || edgePuddles.size > 0 || activeCityEvents.length > 0) {
+        _clearCityEvents(wCtx);
+        clearAll();
+      }
       return;
     }
 
     const rain = clamp(wCtx?.rainIntensity ?? wCtx?.rain ?? 0, 0, 1);
     const rush = Math.max(waveState.inboundWave, waveState.outboundWave, wCtx?.rush ?? 0);
     _syncRainPuddles(rain);
+    _stepCityEvents(dt, wCtx);
 
     /* 1) Step active incidents, responder arrival, siren preemption & clean clearance */
     let sirenIdx = 0;
@@ -674,6 +787,24 @@ export function createTrafficEventDirector({
     return 0;
   }
 
+  function queryCityEventSlowdown(x, z) {
+    if (!_enabled || activeCityEvents.length === 0) return 1.0;
+    let mul = 1.0;
+    for (let i = 0; i < activeCityEvents.length; i++) {
+      const ev = activeCityEvents[i];
+      if (!ev || !ev.active) continue;
+      const dx = x - ev.x, dz = z - ev.z;
+      if (dx * dx + dz * dz > ev.radius * ev.radius) continue;
+      const fam = ev.family;
+      if (fam === EVT_SCHOOL_SURGE || fam === EVT_GARBAGE_CLEANING || fam === EVT_COMMERCIAL_DELIVERY || fam === EVT_PKL_SETUP_CLOSE) {
+        if (0.68 < mul) mul = 0.68;
+      } else if (fam === EVT_GBK_NEIGHBORHOOD_SURGE || fam === EVT_RAIN_SHELTER_RUSH) {
+        if (0.75 < mul) mul = 0.75;
+      }
+    }
+    return mul;
+  }
+
   function getEdgeIncidents(edgeId) {
     return edgeIncidents.get(edgeId) || null;
   }
@@ -701,6 +832,9 @@ export function createTrafficEventDirector({
       activeRoadwork,
       activePuddles: edgePuddles.size,
       activeSirens: activeSirens.length,
+      activeCityEvents: activeCityEvents.length,
+      totalCityEvents: _totalCityEvents,
+      eventFamilies: CITY_EVENT_FAMILIES.length,
       totalMogok: stats.totalMogok,
       totalAccidents: stats.totalAccidents,
       totalRoadwork: stats.totalRoadwork,
@@ -728,13 +862,20 @@ export function createTrafficEventDirector({
     triggerBreakdown,
     triggerCollision,
     triggerRoadwork,
+    triggerCityEvent,
     clearAll,
     queryLaneObstructionInto,
     getSirenYieldOffset,
+    queryCityEventSlowdown,
     getEdgeIncidents,
     getEdgePuddle,
     getActiveSirens: () => activeSirens,
     getActiveIncidents: () => activeIncidents,
+    getActiveCityEvents: () => activeCityEvents,
+    getActiveSirenCount: () => activeSirens.length,
+    getActiveIncidentCount: () => activeIncidents.length,
+    hasActiveSirens: () => activeSirens.length > 0,
+    hasActiveIncidents: () => activeIncidents.length > 0,
     getAuditSnapshot,
     _obsScratch,
   };

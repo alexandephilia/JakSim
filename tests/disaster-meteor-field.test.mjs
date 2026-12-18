@@ -132,18 +132,26 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
     const u = { tMeteorVol: { value: null }, uMeteorFieldCount: { value: 0 }, uMeteorVolGrid: { value: new THREE.Vector4() },
       uMeteorVolBox: v4(4), uMeteorVolInfo: v4(4), uMeteorFieldBox: v4(4), uMeteorFieldInfo: v4(4), uMeteorFieldDrift: v4(4),
       uMeteorFieldDir: v4(4), uMeteorFieldAir: { value: [0, 0, 0, 0].map(() => new THREE.Vector2()) }, uMeteorContactY: { value: new THREE.Vector4() }, uMeteorCurtain: { value: new THREE.Vector4(.7, .7, .7, .7) } };
+    if (spec.nuclear) {
+      u.tSurgeVol = { value: null };
+      u.uSurgeBox = { value: new THREE.Vector4() };
+      u.uSurgeK = { value: new THREE.Vector4() };
+    }
     const block = spec.block;
     const sim = { time: 0, ledger: { entities: new Map() },
       query: () => block ? [{ id: 'b', x0: block[0], z0: block[1], x1: block[2], z1: block[3], y0: 0, y1: block[4] }] : [] };
     const scope = createResourceRegistry().createScope('vol');
     const weather = p => { p.wx = spec.wind; p.wz = 0; p.rain = 0; };
     const e = { ...PROFILES[spec.size], size: spec.size, x: 0, y: 0, z: 0, time: 0, strength: 1, seed: 11, vx: 0, vy: -100, vz: 0 };
+    if (spec.nuclear) Object.assign(e, (await import('/src/disaster/nuclear-tuning.js')).NUCLEAR_PROFILES.localized);
     // The crater is already cut when the volume starts: ground at ground zero
     // is the bowl floor, the city surface stays at 0.
     const R = e.crater * .5, bowl = (x, z) => { const q = Math.hypot(x, z) / R; return q < 1 ? -e.depth * (1 - q * q) : 0; };
     const fx = createMeteorField({ renderer, GRADE: { uniforms: u }, CFG: { mobileLite: !!spec.lite }, getGroundY: bowl,
       terrain: { getBaseY: () => 0 } }, sim, scope, weather);
-    const ok = fx.start(e, createDustSheet(e));
+    const ok = fx.start(e, spec.nuclear ? {} : createDustSheet(e));
+    if (spec.overlap) fx.startAlien({ id: 21, x: 0, z: 0, Rx: 38, Ry: 26, targetRx: 38, targetRy: 26,
+      strength: 1, spinSign: 1, spec: { reach: 180 } });
     const out = { ok, frames: [] };
     if (!ok) return out;
     const L = fx.layout;
@@ -155,13 +163,23 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
       const plan = g.slots[0].plan, dx = plan.L / L.nx, dy = plan.H / L.ny, x0 = plan.cx - plan.L / 2, z0 = plan.cz - plan.L / 2;
       const sectors = new Array(16).fill(0);
       let mass = 0, mx = 0, my = 0, lowX = 0, lowM = 0, highX = 0, highM = 0, rMax = 0, upAtHead = 0, downAtHead = 0, inBlock = 0, top = 0;
+      let radial = 0, center = 0, shell = 0, nCenter = 0, nShell = 0;
       const cells = [];
       for (let j = 0; j < L.ny; j++) for (let k = 0; k < L.nz; k++) for (let i = 0; i < L.nx; i++) {
         const tx = j % L.tx, ty = Math.floor(j / L.tx);
         const idx = ((ty * L.nz + k) * W + tx * L.nx + i) * 4;
         const m = f(st[idx]) + f(st[idx + 1]);
-        if (!(m > 1e-3)) continue;
+        if (!Number.isFinite(m)) throw new Error("nonfinite dust state");
         const x = x0 + (i + .5) * dx, y = g.slots[0].base + (j + .5) * dy, z = z0 + (k + .5) * dx, h = y - g.slots[0].ground;
+        // Only read slot 0. An overlapping Rift must move the original
+        // meteor material, even with the Rift's own dust excluded.
+        if (spec.overlap && h >= 0 && h < 38) {
+          const d = Math.hypot(x, z);
+          if (d < 20) { center += m; nCenter++; }
+          else if (d < 80) { shell += m; nShell++; }
+          if (d > 18 && d < 78) radial += m * (x * f(vel[idx]) + z * f(vel[idx + 2])) / d;
+        }
+        if (!(m > 1e-3)) continue;
         mass += m; mx += m * x; my += m * h;
         if (h < 15) { lowX += m * x; lowM += m; } else if (h > 40) { highX += m * x; highM += m; }
         if (m > .05) top = Math.max(top, h);
@@ -174,7 +192,8 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
         cells.push([Math.hypot(x, z), f(vel[idx + 1]), m]);
       }
       for (const [r, vy, m] of cells) if (r > rMax * .7 && m > .05) { if (vy > .5) upAtHead++; if (vy < -.5) downAtHead++; }
-      return { sectors, mass, cx: mx / mass, cy: my / mass, lowX: lowX / lowM, highX: highX / Math.max(1e-6, highM), highM, rMax, top, upAtHead, downAtHead, inBlock };
+      return { shifts: g.shiftCount, radial: radial / mass, cavity: spec.overlap ? (center / nCenter) / (shell / nShell) : null,
+        sectors, mass, cx: mx / mass, cy: my / mass, lowX: lowX / lowM, highX: highX / Math.max(1e-6, highM), highM, rMax, top, upAtHead, downAtHead, inBlock };
     };
     // A sandbox reset or scrub sends the sim clock back: run the strike past
     // its prime, reset, and strike again; the second run must be live.
@@ -183,8 +202,10 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
       sim.time = 0; fx.reset();
       fx.start(e, createDustSheet(e));
     }
-    for (let t = 1 / 30, f = 0; t <= spec.until + 1e-6; t += 1 / 30) {
-      sim.time = t; fx.step(); fx.render();
+    for (let t = 1 / 30, f = 0; t <= spec.until + 1e-6; t += spec.dt || 1 / 30) {
+      sim.time = t;
+      if (spec.overlap && f === 90) fx.reboundAlien({ id: 21, refRx: 38, x: 0, z: 0, strength: 4.4, seed: 11, relaxLife: 40 });
+      fx.step(); fx.render();
       if (spec.at.some(a => Math.abs(a - t) < 1 / 60)) out.frames.push({ t, clock: fx.debug().clock, ...read() });
       if (++f % 30 === 0) await new Promise(r => setTimeout(r, 0));
     }
@@ -241,6 +262,16 @@ test('GPU dust volume: thick rolling surge, sheared by wind, blocked by building
   assert.ok(cOn[1].highX > 30, `curtain drifts downwind ${cOn[1].highX}`);
   assert.ok(cOn[1].highM < .5 * cOn[0].highM, `curtain thins ${cOn[0].highM} -> ${cOn[1].highM}`);
   assert.ok(lite.ok && lite.frames[0].mass > 0 && lite.frames[0].top > 15, 'lite budget runs the same solver');
+  const residual = (await run({ size: 'kecil', wind: 15, until: 36, at: [18, 36] })).frames;
+  assert.ok(residual[1].shifts > 0 && residual[1].mass > 0 && residual[1].cx > 191.1 && residual[1].mass < residual[0].mass,
+    'suspended dust crosses the original eastern edge and outlives the 24 s carrier');
+  const nuclear = (await run({ size: 'besar', nuclear: true, wind: 20, dt: 1 / 6,
+    until: 130.04, at: [60 + 1 / 30, 130 + 1 / 30] })).frames;
+  assert.ok(nuclear[1].shifts > 0 && nuclear[1].cx > 1184 && nuclear[1].mass < nuclear[0].mass,
+    'Nuclear dust clears the original domain after stem injection ends');
+  const [inward, outward, hollow] = (await run({ size: 'kecil', overlap: true, wind: 0, until: 4, at: [3, 3.2, 4] })).frames;
+  assert.ok(inward.radial < 0 && outward.radial > 0 && hollow.cavity < .5 && hollow.mass > inward.mass * .5,
+    'captured Meteor dust reverses direction, opens a cavity and retains material');
   assert.deepEqual(errors, []);
 });
 
@@ -389,7 +420,8 @@ test('dust material: one preset per disaster on the same solver, editable as col
     assert.ok(m.matSootExt > 0 && m.matPhaseG > 0 && m.matPhaseG < .95, `${kind} defines optical extinction & phase g`);
   }
   const solver = await readFile(new URL('../src/disaster/meteor-field.js', import.meta.url), 'utf8');
-  assert.match(solver, /float soot = tri\(tState, gS, s\)\.a \* open\(gS\);/, 'advects channel A soot in existing RGBA16F state');
+  assert.match(solver, /soot = limited\(c, gS, s, 3\)/, 'desktop corrects channel A with its own settling velocity');
+  assert.match(solver, /soot = tri\(tState, gS, s\)\.a \* open\(gS\);/, 'advects channel A soot in existing RGBA16F state');
   assert.match(solver, /o = vec4\(max\(fine, 0\.\), max\(grit, 0\.\), max\(heat, 0\.\), max\(soot, 0\.\)\);/, 'writes soot to channel A');
   assert.match(post, /float sootShare =/, 'separates absorbing soot from scattering mineral dust');
   assert.match(post, /float spatialCool =/, 'cools spatially outward rather than uniform global color snap');

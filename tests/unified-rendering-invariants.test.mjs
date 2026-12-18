@@ -80,15 +80,15 @@ test('zero positive polygonOffsetFactor (>0) zoom-out depth blowup on base build
   assert.doesNotMatch(bw, /polygonOffsetFactor\s*=\s*0\.[1-9]/, 'banteng-wave1.js archGlassPBR must use factor=0');
 });
 
-test('consistent locked DPR, Hardware MSAA 2x on sceneRT + Fused FXAA-lite default, and opt-in TAA', () => {
+test('consistent locked DPR sweet spot, Hardware MSAA 4x/2x on sceneRT + Fused FXAA-lite default, and opt-in TAA', () => {
   const cap = read('src/core/capabilities.js');
   const aq = read('src/loop/shadows-wind-aq.js');
   const pip = read('src/post/pipeline.js');
   const fl = read('src/loop/frame-loop.js');
-  assert.match(cap, /const useTaa = !fastMobile && _qs\.has\('taa'\)/, 'TAA must stay opt-in (?taa); default uses empirically faster/cleaner MSAA 2x + Fused FXAA-lite');
-  assert.match(cap, /const msaaWant = mobileUltra \? 0 : 2/, 'sceneRT must always use hardware 2x MSAA on non-ultra tiers');
-  assert.match(cap, /const deskDprCap = T4\(1\.00, 1\.00, 1\.05, 1\.05\)/, 'Desktop baseline DPR cap must lock to 1.05');
-  assert.match(cap, /const anisotropy = \(mobileLite \|\| MOBILE\) \? 4 : 8/, 'Anisotropic filtering must lock to 8x desktop / 4x mobile');
+  assert.match(cap, /const useTaa = !fastMobile && _qs\.has\('taa'\)/, 'TAA must stay opt-in (?taa); default uses empirically faster/cleaner MSAA + Fused FXAA-lite');
+  assert.match(cap, /const msaaWant = mobileUltra \? 0 : \(mobileLite \|\| MOBILE \|\| gpu\.tier <= 0\) \? 2 : 4/, 'sceneRT must use hardware 4x MSAA on desktop tier >= 1 and 2x on mobile/tier 0');
+  assert.match(cap, /const deskDprCap = T4\(0\.85, 0\.88, 0\.90, 0\.90\)/, 'Desktop baseline DPR cap must lock to the 0.90 filmic sweet spot');
+  assert.match(cap, /const anisotropy = 4/, 'Anisotropic filtering must lock to 4x to avoid harsh distant micro-shimmer');
   assert.match(cap, /projectionJitter: false/, 'Projection jitter must default to OFF');
   assert.match(cap, /casSharpen: false/, 'CAS sharpening must default to OFF');
   assert.match(aq, /_dScale = 1\.0;\s*\n\s*AQ\.pendD = 0;/, 'AQ must never dynamically mutate DPR mid-session');

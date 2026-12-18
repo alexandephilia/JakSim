@@ -1,3 +1,5 @@
+import { createTransport, followWind, observeTransport, transportOpacity } from './fluid-domain.js';
+import { rasterizeObstacles } from './fluid-boundaries.js';
 import { DataTexture, GLSL3, HalfFloatType, LinearFilter, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry,
   RawShaderMaterial, RedFormat, RGBAFormat, UnsignedByteType, Vector4, WebGLRenderTarget } from 'three';
 import { isMeteorRoll } from './meteor-dust.js';
@@ -49,6 +51,7 @@ precision highp sampler2D;
 #define MAXS ${L.slots}
 #define NSRC ${MAX_SOURCES}
 uniform ivec4 uGrid;
+uniform int uRifts, uCoupled;
 uniform vec4 uDom[MAXS], uDom2[MAXS], uImp[MAXS], uDirS[MAXS], uWind[MAXS], uMat[MAXS], uMat2[MAXS];
 uniform vec4 uFront[MAXS], uLand[MAXS], uCtl[MAXS], uCurt[MAXS], uCurt2[MAXS], uSink[MAXS], uRbFront[MAXS], uRbCfg;
 uniform vec4 uSrcA[MAXS*NSRC], uSrcB[MAXS*NSRC], uSrcC[MAXS*NSRC];
@@ -90,6 +93,25 @@ float open(vec3 g) {
   vec3 hi = vec3(uGrid.xyz - 1);
   return (g.x < -.5 || g.z < -.5 || g.x > hi.x + .5 || g.z > hi.z + .5 || g.y > hi.y + .5) ? 0. : 1.;
 }
+// Walk every crossed voxel face. Thin walls must stop fast traces even
+// when the departure and arrival voxels both contain air.
+vec3 traceAir(ivec3 c, vec3 g, int s) {
+  vec3 d = g - vec3(c);
+  if (all(lessThan(abs(d), vec3(.5)))) return g;
+  vec3 inv = 1. / max(abs(d), vec3(1e-8));
+  vec3 nextFace = .5 * inv;
+  ivec3 dir = ivec3(sign(d)), p = c;
+  for (int k = 0; k < 48; k++) {
+    int axis = nextFace.x < nextFace.y ? 0 : 1;
+    if (nextFace.z < nextFace[axis]) axis = 2;
+    if (nextFace[axis] > 1.) return g;
+    ivec3 prev = p;
+    p[axis] += dir[axis];
+    if (solid(p, s)) return vec3(prev);
+    nextFace[axis] += inv[axis];
+  }
+  return vec3(p);
+}
 vec3 cellSize(int s) { return vec3(uDom[s].w, uDom2[s].x, uDom[s].w); }
 vec3 worldOf(ivec3 c, int s) { return uDom[s].xyz + (vec3(c) + .5) * cellSize(s); }
 // Localized Alien void absorption boundary (Dirichlet open sink inside the hemispherical dome).
@@ -126,6 +148,19 @@ float spread(vec2 xz, vec2 rd, int s) {
 }
 `;
 
+// 3x3 columns per output pixel. Quantize only the activity signal, never
+// simulation state. A nonzero byte means potentially visible material.
+const ACTIVITY = L => head(L) + `uniform sampler2D tState; uniform int uSlot;
+void main() {
+  ivec2 b = ivec2(gl_FragCoord.xy) * 3;
+  float peak = 0.;
+  for (int y = 0; y < ${L.ny}; y++) for (int z = 0; z < 3; z++) for (int x = 0; x < 3; x++) {
+    vec4 m = at(tState, ivec3(b.x+x, y, b.y+z), uSlot);
+    peak = max(peak, m.r + .56 * m.g + 2. * m.a);
+  }
+  o = vec4(min(1., peak * 8.), 0., 0., 1.);
+}`;
+
 const SHIFT = L => head(L) + `uniform sampler2D tSrc; uniform ivec2 uShift; uniform int uShiftSlot;
 void main() {
   int s; ivec3 c = cellOf(ivec2(gl_FragCoord.xy), s);
@@ -141,7 +176,7 @@ void main() {
   if (uCtl[s].x < .5 || uCtl[s].y > .5 || solid(c, s)) { o = vec4(0.); return; }
   vec3 v = at(tVel, c, s).xyz;
   vec3 g = vec3(c) - uDom2[s].w * v / cellSize(s);
-  o = vec4(tri(tVel, g, s).xyz * .999, 0.);
+  o = vec4(tri(tVel, traceAir(c, g, s), s).xyz * .999, 0.);
 }`;
 
 const CURL = L => head(L) + `uniform sampler2D tVel;
@@ -191,6 +226,17 @@ void main() {
     float band = q < 0. ? exp(-q * q * .25) : exp(-q * q * 6.);
     a.xz += rd * F.z * band * exp(-hgt / uMat2[s].w) * sp;
   }
+  // Another volume keeps ownership of its material. Couple only velocity
+  // where a live Rift overlaps it, using the same pre-force time slice.
+  if ((uCoupled & (1 << s)) != 0) for (int j = 0; j < MAXS; j++) {
+    if (s == j || (uRifts & (1 << j)) == 0 || uCtl[j].y > .5) continue;
+    vec3 q = (P - uDom[j].xyz) / cellSize(j) - .5;
+    vec3 margin = min(q, vec3(uGrid.xyz - 1) - q);
+    float weight = smoothstep(0., 3., min(margin.x, min(margin.y, margin.z)));
+    if (weight <= 0. || solid(ivec3(q + .5), j)) continue;
+    vec3 flow = tri(tVel, q, j).xyz;
+    v += (flow - v) * (1. - exp(-dt * 7. * weight));
+  }
   // Alien inward gravitational convergence + tangential vortex forcing (Froude-scaled).
   vec4 sk = uSink[s];
   float pull = abs(sk.z);
@@ -213,7 +259,7 @@ void main() {
       vec2 vTang = v.xz - rd * dot(v.xz, rd);
       v.xz -= vTang * (1. - exp(-dt * 4.2 * (1. - swirlK * 4.)));
     }
-    float flankLift = smoothstep(sk.x * 3.2, sk.x * 1.15, r) * (1. - smoothstep(sk.y * .6, sk.y * 1.8, hgt));
+    float flankLift = (1. - smoothstep(sk.x * 1.15, sk.x * 3.2, r)) * (1. - smoothstep(sk.y * .6, sk.y * 1.8, hgt));
     a.y += 9. * pull * froudeK * flankLift;
     if (inAlienSink(c, s)) {
       v *= exp(-dt * 12.);
@@ -301,26 +347,31 @@ void main() {
   // JACOBI solves p = (sum - d) / k so div(v_new) = div(v) - d.
   // Active sink (div(v_new) < 0 -> p < 0): d += |S|.
   // Post-pinch-off rebound (div(v_new) > 0 -> p > 0): d -= S (so PROJECT amplifies outward push instead of canceling it!).
-  vec4 sk = uSink[s];
-  float pull = abs(sk.z);
-  if (pull > .005 && sk.x > .25 && sk.y > .25) {
-    vec3 rel = worldOf(c, s) - uImp[s].xyz;
-    if (rel.y >= -1.2) {
-      vec3 q = vec3(rel.x / sk.x, max(0., rel.y) / sk.y, rel.z / sk.x);
-      float q2 = dot(q, q);
-      float froudeK = sqrt(max(1., sk.x / 13.5));
-      if (q2 < 1.32) d += pull * froudeK * mix(9.5, 2.8, smoothstep(.75, 1.32, q2));
-    }
-  } else if (sk.x < -0.5 && sk.w > 0.02) {
-    // Localized Phase 3 decompression release strictly inside the former void center; outside this bubble,
-    // full incompressible projection (div = 0) stays untouched so the expanding wall rolls cleanly into billows.
-    float coreR = max(12., -sk.x * 0.95);
-    vec3 rel = worldOf(c, s) - uImp[s].xyz;
-    float qC = length(rel.xz) / coreR;
-    if (qC < 1.2 && rel.y >= -1.2 && rel.y < coreR * 0.95) {
-      float hollow = clamp(uRbCfg.x, 0.0, 1.0);
-      float cEnv = (1. - smoothstep(0.0, 1.2, qC)) * (1. - smoothstep(0.0, 0.95, rel.y / coreR));
-      d -= sk.w * (5.5 + 5.0 * hollow) * cEnv;
+  // A sink or expanding core prescribes divergence in every overlapping
+  // grid, so projection cannot cancel the transferred radial velocity.
+  for (int j = 0; j < MAXS; j++) {
+    if (j != s && ((uCoupled & (1 << s)) == 0 || (uRifts & (1 << j)) == 0)) continue;
+    vec4 sk = uSink[j];
+    float pull = abs(sk.z);
+    if (pull > .005 && sk.x > .25 && sk.y > .25) {
+      vec3 rel = worldOf(c, s) - uImp[j].xyz;
+      if (rel.y >= -1.2) {
+        vec3 q = vec3(rel.x / sk.x, max(0., rel.y) / sk.y, rel.z / sk.x);
+        float q2 = dot(q, q);
+        float froudeK = sqrt(max(1., sk.x / 13.5));
+        if (q2 < 1.32) d += pull * froudeK * mix(9.5, 2.8, smoothstep(.75, 1.32, q2));
+      }
+    } else if (sk.x < -0.5 && sk.w > 0.02) {
+      // Localized Phase 3 decompression release strictly inside the former void center; outside this bubble,
+      // full incompressible projection (div = 0) stays untouched so the expanding wall rolls cleanly into billows.
+      float coreR = max(12., -sk.x * 0.95);
+      vec3 rel = worldOf(c, s) - uImp[j].xyz;
+      float qC = length(rel.xz) / coreR;
+      if (qC < 1.2 && rel.y >= -1.2 && rel.y < coreR * 0.95) {
+        float hollow = clamp(uRbCfg.x, 0.0, 1.0);
+        float cEnv = (1. - smoothstep(0.0, 1.2, qC)) * (1. - smoothstep(0.0, 0.95, rel.y / coreR));
+        d -= sk.w * (5.5 + 5.0 * hollow) * cEnv;
+      }
     }
   }
   o = vec4(d, 0., 0., 0.);
@@ -362,24 +413,117 @@ void main() {
   vec3 g = vec3(pn(c + ivec3(1,0,0), pc, s) - pn(c - ivec3(1,0,0), pc, s),
     pn(c + ivec3(0,1,0), pc, s) - pn(c - ivec3(0,1,0), pc, s),
     pn(c + ivec3(0,0,1), pc, s) - pn(c - ivec3(0,0,1), pc, s)) / h;
-  o = vec4(at(tVel, c, s).xyz - g, 0.);
+  vec3 projected = at(tVel, c, s).xyz - g;
+  // Prescribed expanding boundary on the inside of the captured shell.
+  // Keep its normal speed independent of the other grid's pressure history.
+  if ((uCoupled & (1 << s)) != 0) for (int j = 0; j < MAXS; j++) {
+    if (s == j || (uRifts & (1 << j)) == 0) continue;
+    vec4 rb = uSink[j];
+    if (rb.x >= -.5 || rb.y <= 0. || rb.w <= .005) continue;
+    vec3 rel = worldOf(c, s) - uImp[j].xyz;
+    float r = length(rel.xz);
+    float eye = max(-rb.x, rb.y);
+    float pulse = (1. - smoothstep(.6, 1., r / eye)) * (1. - smoothstep(.5, 1.2, rel.y / eye));
+    vec2 radial = rel.xz / max(.01, r);
+    float speed = min(110., 145. * sqrt(rb.w));
+    projected.xz += radial * max(0., speed - dot(projected.xz, radial)) * pulse;
+    projected.y += max(0., speed * .45 - projected.y) * pulse;
+  }
+  o = vec4(projected, 0.);
 }`;
 
+// Reuse the divergence scratch after projection. Only suspended fines
+// and soot need a higher-order predictor. Sources, cooling and deposition
+// are applied exactly once in ADVECT_STATE.
+const PREDICT = L => head(L) + `uniform sampler2D tVel, tState;
+void main() {
+  int s; ivec3 c = cellOf(ivec2(gl_FragCoord.xy), s);
+  if (uCtl[s].x < .5 || uCtl[s].y > .5 || solid(c, s)) { o = vec4(0.); return; }
+  vec3 dt = uDom2[s].w / cellSize(s);
+  vec3 g = vec3(c) - at(tVel, c, s).xyz * dt;
+  vec3 fall = vec3(0., uMat[s].x * dt.y, 0.);
+  vec3 gf = traceAir(c, g + fall, s), gs = traceAir(c, g + .35 * fall, s);
+  o = vec4(tri(tState, gf, s).r * open(gf), 0., 0., tri(tState, gs, s).a * open(gs));
+}`;
+
+const CORRECT = `uniform sampler2D tPredict;
+float limited(ivec3 c, vec3 g, int s, int channel) {
+  float pred = at(tPredict, c, s)[channel];
+  vec3 rev = 2. * vec3(c) - g;
+  if (open(g) == 0. || open(rev) == 0. || g.y < 0. || rev.y < 0.) return pred;
+  if (any(notEqual(traceAir(c, g, s), g)) || any(notEqual(traceAir(c, rev, s), rev))) return pred;
+  float lo = 1e20, hi = 0.;
+  ivec3 b = ivec3(floor(g));
+  for (int k = 0; k < 8; k++) {
+    ivec3 p = b + ivec3(k & 1, (k >> 1) & 1, k >> 2);
+    if (solid(p, s)) return pred;
+    float a = at(tState, p, s)[channel];
+    lo = min(lo, a); hi = max(hi, a);
+  }
+  float back = tri(tPredict, rev, s)[channel];
+  // Sustained surface lofting repeatedly feeds the same near-ground
+  // cells. Limit anti-diffusion there so the surge can still dilute.
+  float gain = uCtl[s].z > .5 ? .12 : .25;
+  return clamp(pred + gain * (at(tState, c, s)[channel] - back), lo, hi);
+}
+`;
 const ADVECT_STATE = L => head(L) + `uniform sampler2D tVel, tState;
+${L.correct ? CORRECT : ''}
+// A concentration backtrace loses material in a converging field.
+// For clouds caught by an external sink use paired face fluxes instead.
+// Limit each donor's total displacement to a cell to keep every channel
+// positive, even when a fast suction jet spans several voxels per step.
+vec4 donor(vec3 v, vec3 h, int axis, float dir, vec4 fall) {
+  vec2 d = v.xz * h.xz;
+  vec4 y = (v.y - fall) * h.y;
+  vec4 component = axis == 1 ? y : vec4(axis == 0 ? d.x : d.y);
+  return max(vec4(0.), dir * component) / max(vec4(1.), abs(d.x) + abs(d.y) + abs(y));
+}
+vec4 transportFlux(ivec3 c, int s, vec3 v, vec3 h) {
+  vec4 fall = vec4(uMat[s].xy, 0., .35 * uMat[s].x);
+  vec4 m = at(tState, c, s), result = m;
+  for (int axis = 0; axis < 3; axis++) for (int k = -1; k <= 1; k += 2) {
+    ivec3 n = c;
+    n[axis] += k;
+    if (solid(n, s)) continue;
+    result -= m * donor(v, h, axis, float(k), fall);
+    if (n[axis] >= 0 && n[axis] < uGrid[axis])
+      result += at(tState, n, s) * donor(at(tVel, n, s).xyz, h, axis, -float(k), fall);
+  }
+  vec3 pos = worldOf(c, s);
+  for (int j = 0; j < MAXS; j++) {
+    if (j == s || (uRifts & (1 << j)) == 0) continue;
+    vec4 sk = uSink[j];
+    vec3 rel = pos - uImp[j].xyz;
+    if (sk.x > .25 && sk.y > .25 && rel.y >= -1.2) {
+      float r = length(vec3(rel.x / sk.x, max(0., rel.y) / sk.y, rel.z / sk.x));
+      result *= exp(-uDom2[s].w * abs(sk.z) * (1. - smoothstep(.35, .9, r)));
+    }
+  }
+  return max(result, vec4(0.));
+}
 void main() {
   int s; ivec3 c = cellOf(ivec2(gl_FragCoord.xy), s);
   if (uCtl[s].x < .5 || uCtl[s].y > .5 || solid(c, s)) { o = vec4(0.); return; }
   float dt = uDom2[s].w;
   vec3 v = at(tVel, c, s).xyz, cs = cellSize(s);
-  // Each material falls through the moving air at its own speed: grit
-  // drops out fast, fines hang, soot/absorber lingers aloft, heat goes with air.
-  vec3 gF = vec3(c) - dt * (v - vec3(0., uMat[s].x, 0.)) / cs, gG = vec3(c) - dt * (v - vec3(0., uMat[s].y, 0.)) / cs;
-  vec3 gT = vec3(c) - dt * v / cs;
-  vec3 gS = vec3(c) - dt * (v - vec3(0., uMat[s].x * .35, 0.)) / cs;
-  float fine = tri(tState, gF, s).r * open(gF);
-  float grit = tri(tState, gG, s).g * open(gG);
-  float heat = tri(tState, gT, s).b * open(gT);
-  float soot = tri(tState, gS, s).a * open(gS);
+  float fine, grit, heat, soot;
+  if ((uCoupled & (1 << s)) != 0) {
+    vec4 transported = transportFlux(c, s, v, dt / cs);
+    fine = transported.r; grit = transported.g; heat = transported.b; soot = transported.a;
+  } else {
+    // Each material falls through the moving air at its own speed: grit
+    // drops out fast, fines hang, soot/absorber lingers aloft, heat goes with air.
+    vec3 gF = vec3(c) - dt * (v - vec3(0., uMat[s].x, 0.)) / cs, gG = vec3(c) - dt * (v - vec3(0., uMat[s].y, 0.)) / cs;
+    vec3 gT = vec3(c) - dt * v / cs;
+    vec3 gS = vec3(c) - dt * (v - vec3(0., uMat[s].x * .35, 0.)) / cs;
+    ${L.correct ? `fine = limited(c, gF, s, 0);
+    soot = limited(c, gS, s, 3);` : `fine = tri(tState, traceAir(c, gF, s), s).r * open(gF);
+    gS = traceAir(c, gS, s);
+    soot = tri(tState, gS, s).a * open(gS);`}
+    grit = tri(tState, traceAir(c, gG, s), s).g * open(gG);
+    heat = tri(tState, traceAir(c, gT, s), s).b * open(gT);
+  }
   if (solid(c - ivec3(0,1,0), s)) {
     grit *= exp(-dt * uMat2[s].z);
     fine *= exp(-dt * uMat2[s].z * .1);
@@ -485,7 +629,8 @@ void main() {
       float spd = length(v.xz);
       float clump = 0.62 + 0.76 * vnoise(P.xz * 0.025 + uDirS[s].w);
       float scour = smoothstep(5., 26., spd) * (1. - smoothstep(uImp[s].w * .36, uImp[s].w * .62, rH)) * pull * uDom2[s].y * clump * dt;
-      float ringBand = exp(-pow((rH - sk.x * 1.48) / max(3.5, sk.x * .62), 2.));
+      float ringQ = (rH - sk.x * 1.48) / max(3.5, sk.x * .62);
+      float ringBand = exp(-ringQ * ringQ);
       fine += scour * 3.1;
       grit += scour * 1.65;
       soot += scour * (.34 + .42 * ringBand);
@@ -516,6 +661,7 @@ void main() {
 
 export function createMeteorField(ctx, sim, scope, weather) {
   const u = ctx.GRADE?.uniforms, lite = !!ctx.CFG?.mobileLite, L = volumeLayout(lite);
+  L.correct = !lite && ctx.CFG?.fluidMacCormack !== false;
   const slots = new Array(L.slots).fill(null);
   const air = { x: 0, z: 0, wx: 0, wz: 0, rain: 0 };
   const surfTmp = new Vector4();
@@ -546,7 +692,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
     obs.minFilter = obs.magFilter = NearestFilter;
     obs.needsUpdate = true;
     const shared = {
-      uGrid: { value: new Int32Array([L.nx, L.ny, L.nz, L.tx]) },
+      uRifts: { value: 0 }, uCoupled: { value: 0 }, uGrid: { value: new Int32Array([L.nx, L.ny, L.nz, L.tx]) },
       uDom: vec(), uDom2: vec(), uImp: vec(), uDirS: vec(), uWind: vec(), uMat: vec(), uMat2: vec(),
       uFront: vec(), uLand: vec(), uCtl: vec(), uCurt: vec(), uCurt2: vec(), uSink: vec(), uRbFront: vec(), uRbCfg: { value: new Vector4(0.72, 0.35, 0.88, 1.15) }, uSrcA: src(), uSrcB: src(), uSrcC: src(), tObs: { value: obs },
       tSurge: { value: null }, uSurgeBox3: { value: new Vector4() }, uSurgeK3: { value: new Vector4() },
@@ -556,13 +702,17 @@ export function createMeteorField(ctx, sim, scope, weather) {
     const T = () => ({ value: null });
     const g = {
       shared, obs,
+      activity: pass(ACTIVITY, { tState: T(), uSlot: { value: 0 } }),
+      probe: scope.trackRenderTarget(new WebGLRenderTarget(L.nx / 3, L.nz / 3, { depthBuffer: false, stencilBuffer: false })),
+      bytes: new Uint8Array(L.nx * L.nz * 4 / 9),
       vel: [target(NearestFilter), target(NearestFilter)], state: [target(LinearFilter), target(LinearFilter)],
       p: [target(NearestFilter), target(NearestFilter)], scratch: target(NearestFilter),
       shift: pass(SHIFT, { tSrc: T(), uShift: { value: new Int32Array(2) }, uShiftSlot: { value: 0 } }),
       advectVel: pass(ADVECT_VEL, { tVel: T() }), curl: pass(CURL, { tVel: T() }),
       forces: pass(FORCES, { tVel: T(), tCurl: T(), tState: T() }), divergence: pass(DIVERGENCE, { tVel: T() }),
       jacobi: pass(JACOBI, { tP: T(), tDiv: T() }), project: pass(PROJECT, { tVel: T(), tP: T() }),
-      advectState: pass(ADVECT_STATE, { tVel: T(), tState: T() }),
+      predict: L.correct ? pass(PREDICT, { tVel: T(), tState: T() }) : null,
+      advectState: pass(ADVECT_STATE, { tVel: T(), tState: T(), tPredict: T() }),
       quad: new Mesh(scope.trackGeometry(new PlaneGeometry(2, 2))), cam: new OrthographicCamera(-1, 1, 1, -1, 0, 1),
       v: 0, s: 0, q: 0,
     };
@@ -586,34 +736,8 @@ export function createMeteorField(ctx, sim, scope, weather) {
     return (h ^ Math.imul(tv | 0, 2246822519)) | 0;
   }
 
-  // Ground and standing buildings as solid voxels. Rebuilt once the blast
-  // has done its work, so collapsed blocks stop blocking the flow.
   function obstacles(i) {
-    const f = slots[i], { plan } = f, data = gpu.obs.image.data;
-    const dx = plan.L / L.nx, dy = plan.H / L.ny, x0 = plan.cx - plan.L / 2, z0 = plan.cz - plan.L / 2;
-    const top = new Float32Array(L.nx * L.nz);
-    for (let k = 0; k < L.nz; k++) for (let i2 = 0; i2 < L.nx; i2++)
-      top[k * L.nx + i2] = (ctx.getGroundY?.(x0 + (i2 + .5) * dx, z0 + (k + .5) * dx) ?? 0) - f.base;
-    const bodies = sim.query?.(plan.cx, plan.cz, plan.L * .72) || [];
-    for (const b of bodies) {
-      const damage = sim.ledger?.entities?.get(b.id);
-      const roof = damage?.state === 4 ? null : (damage?.cutY ?? b.y1);
-      if (!Number.isFinite(roof) || !Number.isFinite(b.x0 + b.x1 + b.z0 + b.z1)) continue;
-      const i0 = Math.max(0, Math.floor((b.x0 - x0) / dx)), i1 = Math.min(L.nx - 1, Math.floor((b.x1 - x0) / dx));
-      const k0 = Math.max(0, Math.floor((b.z0 - z0) / dx)), k1 = Math.min(L.nz - 1, Math.floor((b.z1 - z0) / dx));
-      const ring = b.rings?.[0];
-      for (let k = k0; k <= k1; k++) for (let i2 = i0; i2 <= i1; i2++) {
-        if (ring && ctx.inRing && i1 > i0 && k1 > k0 && !ctx.inRing(x0 + (i2 + .5) * dx, z0 + (k + .5) * dx, ring)) continue;
-        top[k * L.nx + i2] = Math.max(top[k * L.nx + i2], roof - f.base);
-      }
-    }
-    for (let j = 0; j < L.ny; j++) {
-      const tx = j % L.tx, ty = Math.floor(j / L.tx), y = (j + .5) * dy;
-      for (let k = 0; k < L.nz; k++) {
-        const row = (i * L.slotHeight + ty * L.nz + k) * L.width + tx * L.nx;
-        for (let i2 = 0; i2 < L.nx; i2++) data[row + i2] = y < top[k * L.nx + i2] ? 255 : 0;
-      }
-    }
+    rasterizeObstacles(ctx, sim, slots[i], L, gpu.obs.image.data, i);
     gpu.obs.needsUpdate = true;
   }
 
@@ -648,9 +772,9 @@ export function createMeteorField(ctx, sim, scope, weather) {
     // The city surface before the strike: the crater is already cut by now,
     // and heights measured from its floor would bury the sweep underground.
     const ground = ctx.terrain?.getBaseY?.(e.x, e.z) ?? ctx.getGroundY?.(e.x, e.z) ?? 0;
-    slots[i] = { e, sheet, plan, base: ground + plan.floor, ground, reset: true, rebuilt: false,
-      windX: air.wx || 0, windZ: air.wz || 0, rain: air.rain || 0, driftX: 0, driftZ: 0, ticks: 0, drifted: e.time };
     if (!active()) clock = sim.time;
+    slots[i] = { e, sheet, plan, transport: createTransport(plan, L.nx), obsStamp: obstacleStamp(), base: ground + plan.floor, ground, reset: true, rebuilt: false,
+      windX: air.wx || 0, windZ: air.wz || 0, rain: air.rain || 0, driftX: 0, driftZ: 0, ticks: 0, drifted: e.time };
     obstacles(i);
     if (plan.nuclear && u?.tSurgeVol) surge.attach(i, slots[i]);
     sheet.visual = true;
@@ -659,6 +783,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
   function startAlien(rift) {
     if (!rift || !supports()) return false;
     gpu ??= build();
+    if (!active()) clock = sim.time;
     const i = claimPrimarySlot();
     air.x = rift.x; air.z = rift.z;
     weather?.(air);
@@ -673,7 +798,6 @@ export function createMeteorField(ctx, sim, scope, weather) {
       base: ground + plan.floor, ground, reset: true, rebuilt: false,
       windX: air.wx || 0, windZ: air.wz || 0, rain: air.rain || 0, driftX: 0, driftZ: 0, ticks: 0, drifted: sim.time,
     };
-    if (!active()) clock = sim.time;
     obstacles(i);
     return true;
   }
@@ -1004,7 +1128,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
       f.plan.aftermathTravel = aft.travel;
       if (Number.isFinite(ev.x) && Number.isFinite(ev.z)) { f.e.x = ev.x; f.e.z = ev.z; }
       f.e.reach = Math.min(f.plan.L * 0.44, Math.max((ev.refRx || 36) * 3.8, f.e.reach * 0.92));
-      f.rebound = { ...ev, t0: clock, kickLeft: 1 };
+      f.rebound = { ...ev, born: ev.born ?? sim.time, t0: clock, kickLeft: 1 };
       f.sink.pull = 0;
       f.sink.Rx = 0;
       f.sink.Ry = 0;
@@ -1036,6 +1160,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
 
   function uniforms(dt) {
     const S = gpu.shared, sl = surge.live;
+    S.uRifts.value = S.uCoupled.value = 0;
     S.uRbCfg.value.set(
       ALIEN_TUNING.reboundHollow ?? 1,
       ALIEN_TUNING.reboundScour ?? 0.18,
@@ -1052,6 +1177,16 @@ export function createMeteorField(ctx, sim, scope, weather) {
       if (!f) { ctl.set(0, 0, 0, 0); S.uSink.value[i].set(0, 0, 0, 1); S.uRbFront.value[i].set(0, 1, 1, 0); continue; }
       const { e, plan } = f, C = plan.C, age = clock - e.time;
       const isRiftAftermath = !!(plan.alien && f.rebound);
+      if (plan.alien && (f.rift || (f.rebound && clock - f.rebound.t0 < 5))) {
+        S.uRifts.value |= 1 << i;
+        for (let j = 0; j < slots.length; j++) {
+          const other = slots[j];
+          if (!other || j === i) continue;
+          const span = (plan.L + other.plan.L) * .5;
+          if (Math.abs(plan.cx - other.plan.cx) < span && Math.abs(plan.cz - other.plan.cz) < span &&
+              f.base < other.base + other.plan.H && other.base < f.base + plan.H) S.uCoupled.value |= 1 << j;
+        }
+      }
       const alienSwirl = (plan.alien && !f.rebound)
         ? (f.rift?.collapsing ? 0 : ALIEN_TUNING.activeSwirl * (1 - 0.90 * (f.rift?.terminalK || 0)))
         : (C.spread ?? 1);
@@ -1122,7 +1257,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
         const floorSpd = (plan.stride ? (f.aftermath ? 4.4 : 3.2) : 2.4) * driftMul;
         effWx *= driftMul; effWz *= driftMul;
         const wMag = Math.hypot(effWx, effWz);
-        if (wMag < floorSpd) {
+        if (plan.stride && wMag < floorSpd) {
           const angW = wMag >= 0.8 ? Math.atan2(effWz, effWx) : (-0.60 + (((e.seed ?? 1) % 31) - 15) * 0.03);
           const tgtSpd = floorSpd * 1.12;
           effWx += (Math.cos(angW) * tgtSpd - effWx) * 0.82;
@@ -1239,6 +1374,12 @@ export function createMeteorField(ctx, sim, scope, weather) {
     }
     g.project.uniforms.tVel.value = g.vel[g.v].texture; g.project.uniforms.tP.value = g.p[g.q].texture;
     run(g.project, g.vel[1 - g.v]); g.v ^= 1;
+    if (g.predict) {
+      g.predict.uniforms.tVel.value = g.vel[g.v].texture;
+      g.predict.uniforms.tState.value = g.state[g.s].texture;
+      run(g.predict, g.scratch);
+      g.advectState.uniforms.tPredict.value = g.scratch.texture;
+    }
     g.advectState.uniforms.tVel.value = g.vel[g.v].texture; g.advectState.uniforms.tState.value = g.state[g.s].texture;
     run(g.advectState, g.state[g.s ^ 1]); g.s ^= 1;
     const sl = surge.live;
@@ -1265,7 +1406,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
       const age = sim.time - f.e.time;
       // Past its life, closed alien wind-down, idle stride retirement, or clock scrub back.
       const strideIdle = f.plan.stride && sim.time >= f.idleUntil && !f.stridePool.some(s => s.live);
-      if (age >= f.plan.life || age < -1e-6 || (f.stopAt != null && sim.time >= f.stopAt) || strideIdle) {
+      if (age >= (f.transport?.stop ?? f.plan.life) || age < -1e-6 || (f.stopAt != null && sim.time >= f.stopAt) || strideIdle) {
         if (f.sheet) f.sheet.visual = false;
         slots[i] = null; surge.detach(i); continue;
       }
@@ -1309,6 +1450,10 @@ export function createMeteorField(ctx, sim, scope, weather) {
           strideIngest(f.stridePool, q.contact, sim.time, q.gY, Math.max(q.contact.padR * 2, f.plan.L * 0.45 - dQ), f.plan.L / L.nx, sim.time);
         }
       }
+      if (f.transport && followWind(f, age)) {
+        f.pendingShift = f.transport;
+        obstacles(i);
+      }
       // Co-moving integer-cell wind drift for aftermath/rebound slots: clouds sail realistically across districts instead of hitting a fixed box wall!
       const canWindShift = !f.recenter && (
         (f.plan.alien && f.rebound && (sim.time - (f.rebound.born ?? sim.time)) > Math.max(3.2, (f.plan.aftermathTravel || 1.6) * 2.0))
@@ -1337,19 +1482,23 @@ export function createMeteorField(ctx, sim, scope, weather) {
         f.shiftClock = sim.time;
       }
       if (++f.ticks % 30 === 1) {
-        air.x = f.plan.cx + f.driftX; air.z = f.plan.cz + f.driftZ;
+        air.x = f.plan.cx; air.z = f.plan.cz;
         weather?.(air);
         const k = 1 - Math.exp(-.5);
         f.windX += ((air.wx || 0) - f.windX) * k; f.windZ += ((air.wz || 0) - f.windZ) * k; f.rain += ((air.rain || 0) - f.rain) * k;
       }
-      if ((f.plan.alien || f.plan.stride) && f.ticks % 18 === 0) {
+      if (f.ticks % 18 === 0) {
         const curObs = obstacleStamp();
-        if (curObs !== f.obsStamp) { f.obsStamp = curObs; if (gpu) obstacles(i); }
+        if (curObs !== f.obsStamp) {
+          f.obsStamp = curObs;
+          if (gpu) obstacles(i);
+          if (surge.live?.slot === i) surge.live.rebuilt = false;
+        }
       }
       if (!f.rebuilt && age > f.plan.energy.travel + 2) { f.rebuilt = true; if (gpu) obstacles(i); }
     }
     // Soft pressure fade when all slots are busy: gently trim the oldest aging rebound/aftermath tail instead of hard-popping it later.
-    if (slots.every(Boolean)) {
+    if (slots.length > 1 && slots.every(Boolean)) {
       let old = null;
       for (const f of slots) {
         const agingRb = f.plan.alien && f.rebound && (sim.time - (f.rebound.born ?? sim.time)) > 4.0 && f.stopAt > sim.time + 8.0;
@@ -1365,6 +1514,36 @@ export function createMeteorField(ctx, sim, scope, weather) {
           old.idleFadeDur = Math.max(old.idleFadeDur || 8.0, 8.0);
         }
       }
+    }
+  }
+
+  function probeActivity(r) {
+    const g = gpu;
+    if (!r.readRenderTargetPixelsAsync || g.reading || g.probeError) return;
+    for (let i = 0; i < slots.length; i++) {
+      const f = slots[i], t = f?.transport;
+      if (!t) continue;
+      const age = clock - f.e.time;
+      if (age < Math.max(t.nextProbe, t.sourceEnd, f.plan.life * .75) || t.quiet >= 3) continue;
+      t.nextProbe = age + 2;
+      g.activity.uniforms.uSlot.value = i;
+      g.activity.uniforms.tState.value = g.state[g.s].texture;
+      g.quad.material = g.activity;
+      r.setRenderTarget(g.probe);
+      r.render(g.quad, g.cam);
+      g.reading = true;
+      const readback = r.readRenderTargetPixelsAsync(g.probe, 0, 0, g.probe.width, g.probe.height, g.bytes);
+      // r180 leaves the PBO bound while waiting for its fence. Synchronous
+      // picking and other readPixels calls must still work in this frame.
+      const gl = r.getContext?.();
+      if (gl) gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      readback.then(bytes => {
+        if (slots[i] !== f || !bytes) return;
+        let peak = 0;
+        for (let j = 0; j < bytes.length; j += 4) peak = Math.max(peak, bytes[j]);
+        observeTransport(t, age, peak);
+      }).catch(err => { g.probeError = err; }).finally(() => { g.reading = false; });
+      return;
     }
   }
 
@@ -1385,6 +1564,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
           if (!ps) continue;
           slots[si].pendingShift = null;
           if (ps.di || ps.dk) runShift(si, ps.di, ps.dk);
+          ps.di = ps.dk = 0;
         }
       }
       if (lag > 1e-6) {
@@ -1392,6 +1572,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
         const dt = Math.min(MAX_DT, lag / n);
         for (let k = 0; k < n; k++) { clock += dt; substep(dt); }
       }
+      probeActivity(r);
       r.setRenderTarget(prev);
       r.autoClear = autoClear;
       // A long jump (bench, scrub) is not replayed frame by frame.
@@ -1429,7 +1610,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
         fade = Math.max(0, Math.min(1, (f.stopAt - sim.time) / fadeSpan));
         fade = fade * fade * (3 - 2 * fade);
       } else {
-        fade = 1 - Math.max(0, Math.min(1, (age - plan.life * .82) / (plan.life * .18)));
+        fade = f.transport ? transportOpacity(f.transport, age) : 1 - Math.max(0, Math.min(1, (age - plan.life * .82) / (plan.life * .18)));
       }
       f.lastFade = fade;
       u.uMeteorFieldBox.value[n].set(e.x, f.ground, e.z, plan.L / 2);

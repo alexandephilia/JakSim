@@ -430,6 +430,18 @@ export function buildUnifiedApillSystem({
       m.matrixAutoUpdate = false;
       m.updateMatrix();
       if (cnt) m.computeBoundingSphere();
+      if (cnt && ctx?.MODS) {
+        const bs = m.boundingSphere;
+        m.userData = Object.assign(m.userData || {}, {
+          minZ: 0.95,
+          c: [bs ? bs.center.x : 0, bs ? bs.center.z : 0],
+          cell: 1536,
+          unit: 'apill',
+          cast: m !== mLens,
+          castZ: 1.45,
+        });
+        ctx.MODS.push(m);
+      }
       scene.add(m);
     }
     if (mLens.instanceColor) {
@@ -470,6 +482,12 @@ export function buildUnifiedApillSystem({
     cabMesh.matrixAutoUpdate = false;
     cabMesh.updateMatrix();
     cabMesh.frustumCulled = false;
+    if (ctx?.MODS) {
+      cabMesh.userData = Object.assign(cabMesh.userData || {}, {
+        minZ: 1.35, c: [0, 0], cell: 8000, unit: 'apillCab', cast: true, castZ: 1.85,
+      });
+      ctx.MODS.push(cabMesh);
+    }
     scene.add(cabMesh);
   }
 

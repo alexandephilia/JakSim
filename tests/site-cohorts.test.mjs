@@ -105,7 +105,7 @@ test('generated v1 manifests reject moved or detached fronts and unlicensed roof
   }
 });
 
-for (const suffix of ['','-canonical']) test(`every pilot host fits its own JKP7 wall with no invented tenant (${suffix||'legacy'})`,()=>{
+for (const suffix of ['','-canonical']) test(`every compiled host fits its own JKP7 wall with no invented tenant (${suffix||'legacy'})`,()=>{
   const pack=read(`src/world/buildings/site-cohorts${suffix}.json`);
   const report=read(`docs/site-cohorts${suffix}.json`);
   const bytes=gunzipSync(readFileSync(new URL(`../public/compiled/parcels${suffix}.bin.gz`,import.meta.url)));
@@ -117,7 +117,7 @@ for (const suffix of ['','-canonical']) test(`every pilot host fits its own JKP7
   let approaches=0;
   assert.equal(Object.values(report.environment.street).reduce((a,b)=>a+b,0),store.count);
   assert.equal(Object.values(report.routes).reduce((a,b)=>a+b,0),store.count);
-  assert.equal(report.compiled+report.diagnostics.length,Object.keys(FRONTAGES).reduce((n,k)=>n+(report.pilot[k]||0),0));
+  assert.equal(report.compiled+report.diagnostics.length,report.candidates);
   for (const r of world) {
     const mount=pack.mounts[r.id];
     if (!mount) continue;

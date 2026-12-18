@@ -117,7 +117,8 @@ test('4. Source contracts: JPO midJpos, zero-jaywalking guards, transit door rel
   assert.doesNotMatch(pedsSrc, /function stepMesoCrowd/, 'Duplicate non-ledger _mesoCrowd spawner must NOT exist');
   assert.match(pedsSrc, /pedMesoMesh\.name = 'pedMesoUnifiedLod'/, 'pedMesoMesh must strictly be unified distance LOD of CitizenPopulationLedger PEDS');
   assert.match(pedsSrc, /createPedContactShadowResources/, 'Unified NPCs must render grounded contact shadows');
-  assert.match(pedsSrc, /function _realizeNearbyTransitHubLife/, 'Transit hub realizer must populate TJ haltes & KRL/MRT/LRT stations');
+  assert.match(pedsSrc, /tjNpcCtrl\.stepHalteNpc\(p, dt\)/, 'TJ must advance the existing pedestrian');
+  assert.match(pedsSrc, /railCtrl\.stepRailPed\(p, dt,/, 'Rail must advance the existing pedestrian');
   assert.match(pedsSrc, /bv\._macroRiders = Math\.min/, 'Demoting TJ riders must preserve macro riders on live bus');
   assert.match(pedsSrc, /tr\._macroRiders = Math\.min/, 'Demoting rail riders must preserve macro riders on live train');
   assert.match(tjSrc, /Math\.hypot\(p\.x - p\._alightDoorX, p\.z - p\._alightDoorZ\) >= 2\.4/, 'TJ alight must release door interlock at 2.4m threshold');

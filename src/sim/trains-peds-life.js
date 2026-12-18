@@ -2614,7 +2614,9 @@ function _indexWalkSegsToNav(startIdx = 0) {
 _indexWalkSegsToNav(0);
 let _astarQueriesFrame = 0;
 let _astarTotalPlanned = 0;
-const _MAX_ASTAR_PER_TICK = CFG.mobileLite ? 20 : 48;
+let _portalQueriesFrame = 0;
+const _MAX_ASTAR_PER_TICK = CFG.mobileLite ? 10 : 16;
+const _MAX_PORTAL_PER_TICK = CFG.mobileLite ? 10 : 18;
 function _planAgentAStarPath(p) {
   if (!p || !Number.isFinite(p.goalX) || !Number.isFinite(p.goalZ)) return false;
   if (_astarQueriesFrame >= _MAX_ASTAR_PER_TICK) return false;
@@ -2625,7 +2627,7 @@ function _planAgentAStarPath(p) {
   const gNode = localCrowdNav.findNearestNode(p.goalX, p.goalZ, 0, 32);
   if (sNode < 0 || gNode < 0 || sNode === gNode) return false;
   _astarQueriesFrame++;
-  const nodePath = localCrowdNav.findPath(sNode, gNode, { avoidJaywalk: true, maxExpansions: 280 });
+  const nodePath = localCrowdNav.findPath(sNode, gNode, { avoidJaywalk: true, maxExpansions: 180 });
   if (!nodePath || nodePath.length < 2) {
     p.pathLen = 0; p.pathIdx = 0; p.wpLen = 0; p.wpIdx = 0;
     return false;
@@ -3102,12 +3104,16 @@ function _onCitizenPromote(cid, slotIdx, ledger) {
   p.mvSmooth = 0;
   p._visSnap = false;
   p._anim = null;
+  p._inVoidPull = p._absorbedByVoid = false;
   p.physMode = ledger.vaporized?.[cid] ? 5 : 0;
   p.pvx = 0; p.pvy = 0; p.pvz = 0;
   p.pitch3D = 0; p.roll3D = 0; p.pitchVel = 0; p.rollVel = 0;
   p._prevRotP = 0; p._prevRotR = 0;
   p.charAmt = 0; p.ashAmt = 0;
   p.skyAweT = 0;
+  p._indoorRetryT = 0;
+  p._orcaSteerX = NaN;
+  p._cachedOnRd = undefined;
   p._lethalImpact = false;
   p.casualtyClip = _pickCasualtyPose(h1);
 
@@ -3774,6 +3780,11 @@ const extraPeds = {
   },
   push(g, x, y, z, yaw, mv, actMode, phase, r, gr, b, scale = 1.0) {
     if (!g || g.count >= g.cap) return;
+    const cleared = ctx.disaster?.clearedRifts;
+    for (let i = 0; i < (cleared?.length ?? 0); i++) {
+      const cr = cleared[i];
+      if ((x - cr.x) ** 2 + (z - cr.z) ** 2 <= cr.r2) return;
+    }
     const idx = g.count++;
     const o = idx * 11;
     const d = g.data;
@@ -4334,12 +4345,30 @@ function interpolatePeds(alpha = 1.0) {
   const shA = pedShadowMesh.instanceMatrix.array;
   let visHi = 0, visLo = 0, nSh = 0, nUmb = 0, nBag = 0, nTray = 0, nGear = 0;
 
+  const isPersp = (ctx.CAM?.cur?.proj ?? 0) > 0.5;
+  const camZoom = ctx.CAM?.cur?.zoom ?? 1.0;
+  let nearEnterR2 = _UNIFIED_NEAR_LOD_ENTER_R2;
+  let nearExitR2 = _UNIFIED_NEAR_LOD_EXIT_R2;
+  if (!isPersp && camZoom < 4.2) {
+    if (camZoom < 1.55) {
+      nearEnterR2 = 0;
+      nearExitR2 = 0;
+    } else {
+      const tZ = clamp((camZoom - 1.55) / (4.2 - 1.55), 0, 1);
+      const rIn = 48 + tZ * tZ * (230 - 48);
+      const rOut = rIn + 18;
+      nearEnterR2 = rIn * rIn;
+      nearExitR2 = rOut * rOut;
+    }
+  }
+
   for (let i = 0; i < n; i++) {
     _humanPool.sampleInto(i, alpha, s);
     if (s.scale <= 0.03) continue;
+    if (!inView(s.x, s.z, 16)) continue;
     const dxC = s.x - camX, dzC = s.z - camZ;
     const d2C = dxC * dxC + dzC * dzC;
-    const isNear = _poolIsNear[i] ? (d2C <= _UNIFIED_NEAR_LOD_EXIT_R2) : (d2C <= _UNIFIED_NEAR_LOD_ENTER_R2);
+    const isNear = nearEnterR2 > 0 && (_poolIsNear[i] ? (d2C <= nearExitR2) : (d2C <= nearEnterR2));
     _poolIsNear[i] = isNear ? 1 : 0;
     const sx = (_poolScaleX[i] || 1) * s.scale, sy = (_poolScaleY[i] || 1) * s.scale, sz = (_poolScaleZ[i] || 1) * s.scale;
     const cy = Math.cos(s.yaw), syaw = Math.sin(s.yaw);
@@ -4855,7 +4884,7 @@ function _syncDisasterStateToCrowd(simT, camX = 0, camZ = 0) {
   if (activeTripods > 0 && tripods) {
     for (let i = 0; i < PEDS.length; i++) {
       const p = PEDS[i];
-      if (!p || !p.active || p.physMode > 0 || p.st === 'casualty' || _isPedShelteredInContainer(p.st)) continue;
+      if (!p || !p.active || p._absorbedByVoid || p._inVoidPull || p.physMode > 0 || p.st === 'casualty' || _isPedShelteredInContainer(p.st)) continue;
       for (let ti = 0; ti < tripods.length; ti++) {
         const st = tripods[ti]?.rig?.state;
         if (!st || st.done) continue;
@@ -5055,12 +5084,16 @@ function stepPeds(dt) {
   /* Advance 520k/140k persistent Macro citizens & strictly camera-independent fidelity tier sync! */
   populationField.flushDamage();
   populationField.update(wCtx);
-  citizenLedger.stepMacro(simT, dt, wCtx, CFG.mobileLite ? 1200 : 3600);
   const camZoomNow = CAM && CAM.cur ? (CAM.cur.zoom ?? 1.0) : 1.0;
+  const macroBatch = (CFG.mobileLite || camZoomNow < 0.58 || (ctx.AQ?.cpuLvl >= 2)) ? 1200 : 3600;
+  citizenLedger.stepMacro(simT, dt, wCtx, macroBatch);
+  const zoomSettled = Math.abs(CAM?.vel?.lz || 0) <= 0.12;
   _syncOpts.allowVisibleMidTripHydrate = didScrub || PEDS.length < 24
     || Math.hypot(camX - _lastHydrateCamX, camZ - _lastHydrateCamZ) > 95
-    || Math.abs(camZoomNow - _lastHydrateCamZoom) > 0.28;
-  _lastHydrateCamX = camX; _lastHydrateCamZ = camZ; _lastHydrateCamZoom = camZoomNow;
+    || (zoomSettled && Math.abs(camZoomNow - _lastHydrateCamZoom) > 0.28);
+  _lastHydrateCamX = camX; _lastHydrateCamZ = camZ;
+  if (zoomSettled || didScrub) _lastHydrateCamZoom = camZoomNow;
+  _syncOpts.maxPromote = (dt === 0 || didScrub || PEDS.length < 40) ? Infinity : (CFG.mobileLite ? 72 : 160);
   citizenLedger.syncActiveWindow(camX, camZ, simT, _syncOpts);
   pedMacroUniforms.uSimT.value = simT;
   _pedMacroAcc += dt;
@@ -5107,7 +5140,7 @@ function stepPeds(dt) {
     }
   }
   _auditFlushAcc += dt;
-  if (_auditFlushAcc >= 0.85) {
+  if (_auditFlushAcc >= 1.5) {
     _auditFlushAcc = 0;
     worldStore.reservations.sweepExpired(simT, 128);
     if (typeof document !== 'undefined' && document.documentElement) {
@@ -5152,6 +5185,7 @@ function stepPeds(dt) {
 
   const stepId = ++_pedStepId;
   _astarQueriesFrame = 0;
+  _portalQueriesFrame = 0;
   const assignAgentDestination = (p) => {
     /* Unified 9-Stage AI Lifecycle (`PERCEIVE -> EVALUATE NEEDS -> SELECT GOAL -> PLAN GOAP`) */
     const ai = evaluateCitizenLifecycle(p, wCtx, hasAnyRain ? rainAtSafe(p.x, p.z) : 0, _aiPlanScratch);
@@ -5191,6 +5225,8 @@ function stepPeds(dt) {
   };
 
   /* 1) Run Micro 2.5D ORCA crowd avoidance over ALL active outdoor Micro movers (< 220m, zero state exclusions!) */
+  const orcaR = ((CAM?.cur?.proj ?? 0) <= 0.5 && camZoomNow >= 2.2) ? 175 : 220;
+  const orcaR2 = orcaR * orcaR;
   let orcaN = 0;
   for (let ti = 0; ti < PED_TILES.length && orcaN < _MAX_ORCA; ti++) {
     const tl = PED_TILES[ti];
@@ -5202,7 +5238,7 @@ function stepPeds(dt) {
       const p = list[i];
       if (!p.active || p.st === 'inside_portal' || p.st === 'in_vehicle' || p.st === 'riding_tj' || p.st === 'riding_rail' || p.st === 'elev_climb_in' || p.st === 'elev_climb_out') continue;
       const dx = p.x - camX, dz = p.z - camZ;
-      if (dx * dx + dz * dz > 220 * 220) continue;
+      if (dx * dx + dz * dz > orcaR2) continue;
       _pedSep.insert(p.id, p.x, p.z, p.y);
       const orcaEligible = p.st === 'walk' || p.st === 'cross_xw' || p.st === 'to_portal' || p.st === 'from_portal'
         || p.st === 'to_seat' || p.st === 'from_seat' || p.st === 'waiter_serve' || p.st === 'hail_board'
@@ -5219,12 +5255,17 @@ function stepPeds(dt) {
         const actSpd = p.st === 'casualty' ? 0 : (Number.isFinite(p.speed) ? p.speed : (p.mv ? (p.v || 1.3) : 0));
         let pDirX = cY, pDirZ = sY;
         if (wantSpd > 0.1 && p.y < 2.2 && p.seg?.kind !== 'jpo' && p.seg?.kind !== 'jpo_stair') {
-          const prefSide = (p._steerHoldT || 0) > 0 ? (p._steerSide || 0) : 0;
-          localCrowdNav.steerAroundStaticInto(_steerTmp, p.x, p.y, p.z, cY, sY, 2.3, 0.32, NaN, NaN, 0.78, prefSide);
-          if (_steerTmp.blocked) {
-            pDirX = _steerTmp.dirX; pDirZ = _steerTmp.dirZ;
-            if (_steerTmp.clearSide) { p._steerSide = _steerTmp.clearSide; p._steerHoldT = 0.85; }
+          if (((stepId + p.id) & 1) === 0 || !Number.isFinite(p._orcaSteerX)) {
+            const prefSide = (p._steerHoldT || 0) > 0 ? (p._steerSide || 0) : 0;
+            localCrowdNav.steerAroundStaticInto(_steerTmp, p.x, p.y, p.z, cY, sY, 2.3, 0.32, NaN, NaN, 0.78, prefSide);
+            if (_steerTmp.blocked) {
+              p._orcaSteerX = _steerTmp.dirX; p._orcaSteerZ = _steerTmp.dirZ;
+              if (_steerTmp.clearSide) { p._steerSide = _steerTmp.clearSide; p._steerHoldT = 0.85; }
+            } else {
+              p._orcaSteerX = cY; p._orcaSteerZ = sY;
+            }
           }
+          pDirX = p._orcaSteerX; pDirZ = p._orcaSteerZ;
         }
         _orcaSoa.velX[orcaN] = Number.isFinite(p._vx) ? p._vx : (cY * actSpd);
         _orcaSoa.velZ[orcaN] = Number.isFinite(p._vz) ? p._vz : (sY * actSpd);
@@ -5309,6 +5350,15 @@ function stepPeds(dt) {
       if (!p || !p.active || p._stepF === stepId) continue;
       p._stepF = stepId;
       let mv = 0, actM = 0;
+
+      if (p._absorbedByVoid) { p._visSnap = false; continue; }
+      // Mobility already integrated the swept trajectory against the rift.
+      if (p._inVoidPull) {
+        _pedRebucket(p);
+        if (writeReal && inView(p.x, p.z, 75)) _pushPedSnapshot(p, 0, 0, 1.05, dt, false, false, false);
+        else p._visSnap = false;
+        continue;
+      }
 
       /* 6-Mode Unified Physical Disaster Solver (0=active, 1=airborne_ragdoll, 2=ground_slide, 3=vortex_spiral, 4=grounded_casualty, 5=vaporized) */
       if (p.physMode === 5) {
@@ -5545,25 +5595,42 @@ function stepPeds(dt) {
         || p.st === 'hail_board' || p.st === 'in_vehicle'
         || p.st === 'tj_ramp_in' || p.st === 'tj_ramp_out' || p.st === 'board_bus' || p.st === 'riding_tj' || p.st === 'alight_bus'
         || p.st === 'rail_stair_in' || p.st === 'rail_tap_in' || p.st === 'rail_stair_out' || p.st === 'rail_tap_out' || p.st === 'rail_board' || p.st === 'riding_rail' || p.st === 'rail_alight';
-      if (schedIndoor && !inTransitLeg && p.st === 'walk' && p.seg) {
-        const nearPt = findNearPortal(p.x, p.z, 48);
-        if (nearPt && nearPt.kind !== 'park' && nearPt.kind !== 'pkl') {
-          p.portal = nearPt;
-          p.st = 'to_portal';
-          p.stT = 28.0;
-        } else if (p.homeAffId >= 0) {
-          const homeAff = CITY_INTEL.items[p.homeAffId];
-          if (homeAff && !homeAff.destroyed) {
-            p.goalX = homeAff.x; p.goalZ = homeAff.z; p.destPortal = homeAff; p.destAffId = homeAff.id;
-          }
-        }
-      }
-
       const dxCam = p.x - camX, dzCam = p.z - camZ;
-      const pedLod = classifySimLod(dxCam * dxCam + dzCam * dzCam, true);
+      const d2CamLoop = dxCam * dxCam + dzCam * dzCam;
+      const pedLod = classifySimLod(d2CamLoop, true);
       if (pedLod === LOD_NEAR) _pedLodCounts.near++;
       else if (pedLod === LOD_MID) _pedLodCounts.mid++;
       else _pedLodCounts.far++;
+
+      /* Off-screen far-LOD 2-way interleaving (>290 m, outside vehicle nav ring & >75 m outside viewport): identical speed, half CPU! */
+      const farInterleave = dt > 0 && pedLod === LOD_FAR && d2CamLoop > 290 * 290
+        && !localHazard && !damagedTile && p.physMode === 0 && p.st === 'walk' && !inView(p.x, p.z, 75);
+      if (farInterleave && (((stepId + p.id) & 1) === 1)) {
+        p._visSnap = false;
+        continue;
+      }
+      const pDt = farInterleave ? Math.min(0.25, dt * 2) : dt;
+
+      if ((p._indoorRetryT || 0) > 0) p._indoorRetryT = Math.max(0, p._indoorRetryT - pDt);
+      if (schedIndoor && !inTransitLeg && p.st === 'walk' && p.seg && (p._indoorRetryT || 0) <= 0) {
+        if (_portalQueriesFrame < _MAX_PORTAL_PER_TICK) {
+          _portalQueriesFrame++;
+          const nearPt = findNearPortal(p.x, p.z, 48);
+          if (nearPt && nearPt.kind !== 'park' && nearPt.kind !== 'pkl') {
+            p.portal = nearPt;
+            p.st = 'to_portal';
+            p.stT = 28.0;
+          } else {
+            p._indoorRetryT = rr(10, 22);
+            if (p.homeAffId >= 0) {
+              const homeAff = CITY_INTEL.items[p.homeAffId];
+              if (homeAff && !homeAff.destroyed) {
+                p.goalX = homeAff.x; p.goalZ = homeAff.z; p.destPortal = homeAff; p.destAffId = homeAff.id;
+              }
+            }
+          }
+        }
+      }
 
       /* ======================== UNIFIED MULTIMODAL TRANSIT LEGS (TJ BRT + KRL/MRT/LRT/KAI) ======================== */
       {
@@ -6407,7 +6474,7 @@ function stepPeds(dt) {
               spdMul *= clamp(fwdV / prefSpd, isCrossing ? 0.25 : 0.0, 1.15);
             }
           }
-          p.s += p.v * spdMul * p.d * dt;
+          p.s += p.v * spdMul * p.d * pDt;
           mv = spdMul > 0.05 ? 1 : 0;
 
           /* Goal-directed Mid-block JPO Stair Climbing (`midJpos` — routes commuters UP and OVER JPO Sarinah, Karet, Polda, Gambir, etc.!) */
@@ -6468,45 +6535,50 @@ function stepPeds(dt) {
 
           /* Utility AI + Multimodal Transit Dispatch (TJ BRT, KRL/MRT/LRT, Gojek/GoCar, Portals, Benches) */
           if (mv && !isCrossing && !p.isJogger) {
-            p.stT -= dt;
+            p.stT -= pDt;
             if (p.stT <= 0) {
-              const nearPt = findNearPortal(p.x, p.z, 36);
-              const action = chooseContextualPedAction({
-                archetype: p.arch,
-                wCtx,
-                localRain: locR,
-                hasUmb: !!p.hasUmb,
-                nearShelter: _isUnderCoveredShelter(p.x, p.z),
-                nearPortalKind: nearPt ? nearPt.kind : null,
-                hasSeat: locR < 0.18,
-                canHail: true,
-                roll01: R(),
-              });
-              let pickedAct = false;
-              if (action === 'portal' || p.tripMode === 'transit_tj' || p.tripMode === 'transit_rail') {
-                const railSt = ctx.railStationCtrl ? ctx.railStationCtrl.findNearRailStation(p.x, p.z, 46) : null;
-                if (railSt && (p.tripMode === 'transit_rail' || (nearPt && nearPt.kind === 'station'))) {
-                  p.railStation = railSt;
-                  p.st = 'rail_stair_in';
-                  p.stT = 22.0;
-                  mv = 1; pickedAct = true;
-                } else if (tjNpcCtrl.tryEnterHalteFromSidewalk(p, 32)) {
-                  mv = 1; pickedAct = true;
-                } else if (nearPt) {
-                  p.portal = nearPt; p.st = 'to_portal'; p.stT = 20.0; mv = 1; pickedAct = true;
+              if (_portalQueriesFrame >= _MAX_PORTAL_PER_TICK) {
+                p.stT = rr(0.35, 1.4);
+              } else {
+                _portalQueriesFrame++;
+                const nearPt = findNearPortal(p.x, p.z, 36);
+                const action = chooseContextualPedAction({
+                  archetype: p.arch,
+                  wCtx,
+                  localRain: locR,
+                  hasUmb: !!p.hasUmb,
+                  nearShelter: _isUnderCoveredShelter(p.x, p.z),
+                  nearPortalKind: nearPt ? nearPt.kind : null,
+                  hasSeat: locR < 0.18,
+                  canHail: true,
+                  roll01: R(),
+                });
+                let pickedAct = false;
+                if (action === 'portal' || p.tripMode === 'transit_tj' || p.tripMode === 'transit_rail') {
+                  const railSt = ctx.railStationCtrl ? ctx.railStationCtrl.findNearRailStation(p.x, p.z, 46) : null;
+                  if (railSt && (p.tripMode === 'transit_rail' || (nearPt && nearPt.kind === 'station'))) {
+                    p.railStation = railSt;
+                    p.st = 'rail_stair_in';
+                    p.stT = 22.0;
+                    mv = 1; pickedAct = true;
+                  } else if (tjNpcCtrl.tryEnterHalteFromSidewalk(p, 32)) {
+                    mv = 1; pickedAct = true;
+                  } else if (nearPt) {
+                    p.portal = nearPt; p.st = 'to_portal'; p.stT = 20.0; mv = 1; pickedAct = true;
+                  }
                 }
+                if (!pickedAct && action === 'hail') {
+                  const req = tryBookRealRideHail(p);
+                  if (req) { p.hailReq = req; p.st = 'hail_book'; p.stT = rr(1.2, 2.2); mv = 0; actM = 2; pickedAct = true; }
+                } else if (!pickedAct && action === 'seat') {
+                  let sIdx = reserveDiningSeatWithGrouping(p.id, p.x, p.z, 26, false);
+                  if (sIdx < 0) sIdx = reserveNearestSeat(p.id, p.x, p.z, 12.0, BENCH_KINDS, false);
+                  if (sIdx >= 0) { p.seatIdx = sIdx; p.st = 'to_seat'; mv = 1; pickedAct = true; }
+                } else if (!pickedAct && action === 'pause') {
+                  p.st = 'pause'; p.stT = rr(2.5, 6.0); mv = 0; pickedAct = true;
+                }
+                if (!pickedAct) p.stT = rr(10, 24);
               }
-              if (!pickedAct && action === 'hail') {
-                const req = tryBookRealRideHail(p);
-                if (req) { p.hailReq = req; p.st = 'hail_book'; p.stT = rr(1.2, 2.2); mv = 0; actM = 2; pickedAct = true; }
-              } else if (!pickedAct && action === 'seat') {
-                let sIdx = reserveDiningSeatWithGrouping(p.id, p.x, p.z, 26, false);
-                if (sIdx < 0) sIdx = reserveNearestSeat(p.id, p.x, p.z, 12.0, BENCH_KINDS, false);
-                if (sIdx >= 0) { p.seatIdx = sIdx; p.st = 'to_seat'; mv = 1; pickedAct = true; }
-              } else if (!pickedAct && action === 'pause') {
-                p.st = 'pause'; p.stT = rr(2.5, 6.0); mv = 0; pickedAct = true;
-              }
-              if (!pickedAct) p.stT = rr(10, 24);
             }
           }
 
@@ -6702,7 +6774,10 @@ function stepPeds(dt) {
 
         /* UNIVERSAL HARD PARCEL, WATER & VEGETATION OBSTACLE EJECTION: NO grounded outdoor pedestrian phases through walls, shrubs, planters, hedges, trees, fences, poles, rivers, fountains, PKL carts or benches!
            Selective target exemption ONLY exempts the specific reserved chair/table/ATM/post (or departing seat within 0.92 m!). */
-        if (p.st !== 'sit_bench' && p.y < 2.5 && p.seg?.kind !== 'jpo' && p.seg?.kind !== 'jpo_stair') {
+        const d2CamNow = dxCam * dxCam + dzCam * dzCam;
+        const pInView75 = writeReal && inView(p.x, p.z, 75);
+        const runStaticCheck = pedLod !== LOD_FAR || pInView75 || (((stepId + p.id) & 3) === 0);
+        if (runStaticCheck && p.st !== 'sit_bench' && p.y < 2.5 && p.seg?.kind !== 'jpo' && p.seg?.kind !== 'jpo_stair') {
           let exX = NaN, exZ = NaN, exR = 0.78;
           if ((p.st === 'to_seat' || p.st === 'from_seat') && p.seatIdx >= 0 && SEATS[p.seatIdx]) {
             exX = SEATS[p.seatIdx].x; exZ = SEATS[p.seatIdx].z; exR = 0.85;
@@ -6716,12 +6791,12 @@ function stepPeds(dt) {
             exX = p.interSpot.x; exZ = p.interSpot.z; exR = 0.85;
           }
           const preX = p.x, preZ = p.z;
-          const wasDry = !localCrowdNav.isInWater(preX, p.y, preZ, 0.26);
-          const wasOffRoad = p.st === 'walk' && p.seg?.kind !== 'alley' && !roadNear(preX, preZ, -1, 0.05);
           if (localCrowdNav.resolveStaticPoint(p.x, p.y, p.z, 0.30, _obsHitTmp, false, exX, exZ, exR).hit) {
             let nx = _obsHitTmp.x, nz = _obsHitTmp.z;
+            const wasDry = !localCrowdNav.isInWater(preX, p.y, preZ, 0.26);
             const hitWet = wasDry && localCrowdNav.isInWater(nx, p.y, nz, 0.26);
             if (!hitWet) {
+              const wasOffRoad = p.st === 'walk' && p.seg?.kind !== 'alley' && !roadNear(preX, preZ, -1, 0.05);
               if (wasOffRoad && roadNear(nx, nz, -1, 0.05) && p.seg) {
                 /* Do not shove a dry sidewalk walker onto live carriageway lane-0 if opposite curb side is clear */
                 const altX = preX - (nx - preX), altZ = preZ - (nz - preZ);
@@ -6746,7 +6821,7 @@ function stepPeds(dt) {
         }
 
         /* UNIVERSAL HARD 3D VEHICLE OBB SEPARATION: NO pedestrian in ANY grounded state may overlap or phase through a vehicle! */
-        if (p.st !== 'sit_bench' && p.y < 3.5 && localCrowdNav.resolveVehicleObbPoint(p.x, p.y, p.z, 0.36, _vehHitTmp).hit) {
+        if (d2CamNow <= 280 * 280 && p.st !== 'sit_bench' && p.y < 3.5 && localCrowdNav.resolveVehicleObbPoint(p.x, p.y, p.z, 0.36, _vehHitTmp).hit) {
           if (!localCrowdNav.isInWater(_vehHitTmp.x, p.y, _vehHitTmp.z, 0.26) || localCrowdNav.isInWater(p.x, p.y, p.z, 0.26)) {
             p.x = _vehHitTmp.x;
             p.z = _vehHitTmp.z;
@@ -6784,9 +6859,13 @@ function stepPeds(dt) {
       /* Publish every grounded outdoor citizen to PED_SPATIAL (tagging onRoad so lane-0 cars yield to crosswalks/alleys/curbs without false-braking for safe sidewalk walkers!) */
       if (p.st !== 'sit_bench' && p.y < 4.0) {
         const pvSpd = mv ? (p.v || 1.25) : 0;
-        const isOnRoad = (p.st === 'cross_xw' || p.st === 'hail_board' || p._onCarriageway === 1
-          || p.seg?.kind === 'alley'
-          || (Math.abs((p.y || 0) - _groundSurfaceY(p.x, p.z, 0.24)) < 0.42 && roadNear(p.x, p.z, -1, 0.05))) ? 1 : 0;
+        let isOnRoad = (p.st === 'cross_xw' || p.st === 'hail_board' || p._onCarriageway === 1 || p.seg?.kind === 'alley') ? 1 : 0;
+        if (!isOnRoad) {
+          if (pedLod === LOD_NEAR || p.st !== 'walk' || p.seg?.kind !== 'sidewalk' || (((stepId + p.id) & 3) === 0) || p._cachedOnRd === undefined) {
+            p._cachedOnRd = (Math.abs((p.y || 0) - _groundSurfaceY(p.x, p.z, 0.24)) < 0.42 && roadNear(p.x, p.z, -1, 0.05)) ? 1 : 0;
+          }
+          isOnRoad = p._cachedOnRd;
+        }
         PED_SPATIAL.insert(p.x, p.y, p.z, Math.cos(p.yaw) * pvSpd, -Math.sin(p.yaw) * pvSpd, isOnRoad ? 0.34 : 0.38, isOnRoad);
       }
       if (p.citizenId >= 0) {
@@ -7028,6 +7107,7 @@ function stepLivingCity(dt) {
   if (_cfdBikeCfdOn) {
     for (let i = 0; i < CFD_BIKES.length; i++) {
       const b = CFD_BIKES[i];
+      if (b._absorbedByVoid) continue;
       b.e.pl.atInto(b.s, _pedAt);
       const bx0 = _pedAt[0] + _pedAt[3] * b.lat, bz0 = _pedAt[1] - _pedAt[2] * b.lat;
       const by0 = b.e.yat(b.s);
@@ -7087,7 +7167,7 @@ function interpolateLivingCity(alpha = 1.0) {
   let nbk = 0;
   for (let i = 0; i < CFD_BIKES.length; i++) {
     const b = CFD_BIKES[i];
-    if (!b._hasPose) continue;
+    if (b._absorbedByVoid || !b._hasPose) continue;
     const px = b.prevX + (b.currX - b.prevX) * alpha;
     const py = b.prevY + (b.currY - b.prevY) * alpha;
     const pz = b.prevZ + (b.currZ - b.prevZ) * alpha;

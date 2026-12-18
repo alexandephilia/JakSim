@@ -1,7 +1,7 @@
 {
-  "wide": {
+  "estate": {
     "version": 1,
-    "site": "jakarta.auto.w492938082",
+    "site": "jakarta.auto.w1038321300",
     "crs": "jaksim.xz.m",
     "boundary": null,
     "evidence": {
@@ -14,9 +14,9 @@
       },
       "model": {
         "state": "inferred",
-        "source": "JKP7:w492938082",
+        "source": "JKP7:w1038321300",
         "checked": "2026-12-13",
-        "confidence": 1,
+        "confidence": 0.9725490196078431,
         "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
       },
       "missing": {
@@ -55,13 +55,265 @@
       "road": {
         "type": "network",
         "parent": "street",
-        "geometry": "w1029310518",
+        "geometry": "w28926334",
         "tags": [
           "ground"
         ],
         "proof": "atlas"
       },
-      "jakarta.auto.w492938082": {
+      "jakarta.auto.w1038321300": {
+        "type": "site",
+        "parent": "street",
+        "tags": [
+          "provisional",
+          "form.estate"
+        ],
+        "proof": "model"
+      },
+      "shell": {
+        "type": "structure",
+        "parent": "jakarta.auto.w1038321300",
+        "tags": [
+          "lowrise"
+        ],
+        "geometry": "w1038321300",
+        "fields": {
+          "geometry": "atlas"
+        },
+        "proof": "model",
+        "elevation": 0,
+        "height": 3.5,
+        "roof": [
+          "cap"
+        ]
+      },
+      "cap": {
+        "type": "floor",
+        "parent": "shell",
+        "index": 1,
+        "height": null,
+        "elevation": 3.5,
+        "tags": [
+          "roof",
+          "unknown"
+        ],
+        "proof": "model"
+      },
+      "frontage": {
+        "type": "asset",
+        "parent": "shell",
+        "kit": "frontage.v1",
+        "tags": [
+          "estate"
+        ],
+        "proof": "model",
+        "width": 5.2,
+        "depth": 4.3,
+        "anchor": [
+          -3181.75,
+          -1064.75
+        ],
+        "elevation": 0
+      }
+    },
+    "relations": [
+      {
+        "from": "shell",
+        "type": "faces",
+        "to": "road",
+        "proof": "model"
+      }
+    ]
+  },
+  "house": {
+    "version": 1,
+    "site": "jakarta.auto.w1047766649",
+    "crs": "jaksim.xz.m",
+    "boundary": null,
+    "evidence": {
+      "atlas": {
+        "state": "observed",
+        "source": "world.json.gz",
+        "checked": "2026-12-13",
+        "confidence": 1,
+        "claim": "Recorded atlas geometry, not surveyed ownership."
+      },
+      "model": {
+        "state": "inferred",
+        "source": "JKP7:w1047766649",
+        "checked": "2026-12-13",
+        "confidence": 1,
+        "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
+      },
+      "missing": {
+        "state": "unknown",
+        "source": "world.json.gz",
+        "checked": "2026-12-13",
+        "confidence": 0,
+        "claim": "Boundary, occupants, amenities and roof use."
+      }
+    },
+    "entities": {
+      "jakarta": {
+        "type": "city",
+        "parent": null,
+        "tags": [
+          "jakarta"
+        ],
+        "proof": "atlas"
+      },
+      "district": {
+        "type": "district",
+        "parent": "jakarta",
+        "tags": [
+          "kebayoran_elite"
+        ],
+        "proof": "model"
+      },
+      "street": {
+        "type": "corridor",
+        "parent": "district",
+        "tags": [
+          "frontage"
+        ],
+        "proof": "model"
+      },
+      "road": {
+        "type": "network",
+        "parent": "street",
+        "geometry": "w733021742",
+        "tags": [
+          "ground"
+        ],
+        "proof": "atlas"
+      },
+      "jakarta.auto.w1047766649": {
+        "type": "site",
+        "parent": "street",
+        "tags": [
+          "provisional",
+          "form.house"
+        ],
+        "proof": "model"
+      },
+      "shell": {
+        "type": "structure",
+        "parent": "jakarta.auto.w1047766649",
+        "tags": [
+          "lowrise"
+        ],
+        "geometry": "w1047766649",
+        "fields": {
+          "geometry": "atlas"
+        },
+        "proof": "model",
+        "elevation": 0,
+        "height": 8,
+        "roof": [
+          "cap"
+        ]
+      },
+      "cap": {
+        "type": "floor",
+        "parent": "shell",
+        "index": 2,
+        "height": null,
+        "elevation": 8,
+        "tags": [
+          "roof",
+          "unknown"
+        ],
+        "proof": "model"
+      },
+      "frontage": {
+        "type": "asset",
+        "parent": "shell",
+        "kit": "frontage.v1",
+        "tags": [
+          "house"
+        ],
+        "proof": "model",
+        "width": 17,
+        "depth": 7.58,
+        "anchor": [
+          -4071.75,
+          4811.5
+        ],
+        "elevation": 0
+      }
+    },
+    "relations": [
+      {
+        "from": "shell",
+        "type": "faces",
+        "to": "road",
+        "proof": "model"
+      }
+    ]
+  },
+  "wide": {
+    "version": 1,
+    "site": "jakarta.auto.w1047777665",
+    "crs": "jaksim.xz.m",
+    "boundary": null,
+    "evidence": {
+      "atlas": {
+        "state": "observed",
+        "source": "world.json.gz",
+        "checked": "2026-12-13",
+        "confidence": 1,
+        "claim": "Recorded atlas geometry, not surveyed ownership."
+      },
+      "model": {
+        "state": "inferred",
+        "source": "JKP7:w1047777665",
+        "checked": "2026-12-13",
+        "confidence": 0.8980392156862745,
+        "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
+      },
+      "missing": {
+        "state": "unknown",
+        "source": "world.json.gz",
+        "checked": "2026-12-13",
+        "confidence": 0,
+        "claim": "Boundary, occupants, amenities and roof use."
+      }
+    },
+    "entities": {
+      "jakarta": {
+        "type": "city",
+        "parent": null,
+        "tags": [
+          "jakarta"
+        ],
+        "proof": "atlas"
+      },
+      "district": {
+        "type": "district",
+        "parent": "jakarta",
+        "tags": [
+          "cbd_core"
+        ],
+        "proof": "model"
+      },
+      "street": {
+        "type": "corridor",
+        "parent": "district",
+        "tags": [
+          "frontage"
+        ],
+        "proof": "model"
+      },
+      "road": {
+        "type": "network",
+        "parent": "street",
+        "geometry": "w557162802",
+        "tags": [
+          "ground"
+        ],
+        "proof": "atlas"
+      },
+      "jakarta.auto.w1047777665": {
         "type": "site",
         "parent": "street",
         "tags": [
@@ -72,11 +324,11 @@
       },
       "shell": {
         "type": "structure",
-        "parent": "jakarta.auto.w492938082",
+        "parent": "jakarta.auto.w1047777665",
         "tags": [
           "lowrise"
         ],
-        "geometry": "w492938082",
+        "geometry": "w1047777665",
         "fields": {
           "geometry": "atlas"
         },
@@ -107,263 +359,11 @@
           "wide"
         ],
         "proof": "model",
-        "width": 14.9,
-        "depth": 2.1,
+        "width": 8.62,
+        "depth": 1.65,
         "anchor": [
-          -4221,
-          726.75
-        ],
-        "elevation": 0
-      }
-    },
-    "relations": [
-      {
-        "from": "shell",
-        "type": "faces",
-        "to": "road",
-        "proof": "model"
-      }
-    ]
-  },
-  "estate": {
-    "version": 1,
-    "site": "jakarta.auto.w492938110",
-    "crs": "jaksim.xz.m",
-    "boundary": null,
-    "evidence": {
-      "atlas": {
-        "state": "observed",
-        "source": "world.json.gz",
-        "checked": "2026-12-13",
-        "confidence": 1,
-        "claim": "Recorded atlas geometry, not surveyed ownership."
-      },
-      "model": {
-        "state": "inferred",
-        "source": "JKP7:w492938110",
-        "checked": "2026-12-13",
-        "confidence": 1,
-        "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
-      },
-      "missing": {
-        "state": "unknown",
-        "source": "world.json.gz",
-        "checked": "2026-12-13",
-        "confidence": 0,
-        "claim": "Boundary, occupants, amenities and roof use."
-      }
-    },
-    "entities": {
-      "jakarta": {
-        "type": "city",
-        "parent": null,
-        "tags": [
-          "jakarta"
-        ],
-        "proof": "atlas"
-      },
-      "district": {
-        "type": "district",
-        "parent": "jakarta",
-        "tags": [
-          "tomang_kemanggisan"
-        ],
-        "proof": "model"
-      },
-      "street": {
-        "type": "corridor",
-        "parent": "district",
-        "tags": [
-          "frontage"
-        ],
-        "proof": "model"
-      },
-      "road": {
-        "type": "network",
-        "parent": "street",
-        "geometry": "w30177210",
-        "tags": [
-          "ground"
-        ],
-        "proof": "atlas"
-      },
-      "jakarta.auto.w492938110": {
-        "type": "site",
-        "parent": "street",
-        "tags": [
-          "provisional",
-          "form.estate"
-        ],
-        "proof": "model"
-      },
-      "shell": {
-        "type": "structure",
-        "parent": "jakarta.auto.w492938110",
-        "tags": [
-          "lowrise"
-        ],
-        "geometry": "w492938110",
-        "fields": {
-          "geometry": "atlas"
-        },
-        "proof": "model",
-        "elevation": 0,
-        "height": 7,
-        "roof": [
-          "cap"
-        ]
-      },
-      "cap": {
-        "type": "floor",
-        "parent": "shell",
-        "index": 2,
-        "height": null,
-        "elevation": 7,
-        "tags": [
-          "roof",
-          "unknown"
-        ],
-        "proof": "model"
-      },
-      "frontage": {
-        "type": "asset",
-        "parent": "shell",
-        "kit": "frontage.v1",
-        "tags": [
-          "estate"
-        ],
-        "proof": "model",
-        "width": 13.44,
-        "depth": 3.19,
-        "anchor": [
-          -4387.75,
-          701.25
-        ],
-        "elevation": 0
-      }
-    },
-    "relations": [
-      {
-        "from": "shell",
-        "type": "faces",
-        "to": "road",
-        "proof": "model"
-      }
-    ]
-  },
-  "cluster": {
-    "version": 1,
-    "site": "jakarta.auto.w492938116",
-    "crs": "jaksim.xz.m",
-    "boundary": null,
-    "evidence": {
-      "atlas": {
-        "state": "observed",
-        "source": "world.json.gz",
-        "checked": "2026-12-13",
-        "confidence": 1,
-        "claim": "Recorded atlas geometry, not surveyed ownership."
-      },
-      "model": {
-        "state": "inferred",
-        "source": "JKP7:w492938116",
-        "checked": "2026-12-13",
-        "confidence": 1,
-        "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
-      },
-      "missing": {
-        "state": "unknown",
-        "source": "world.json.gz",
-        "checked": "2026-12-13",
-        "confidence": 0,
-        "claim": "Boundary, occupants, amenities and roof use."
-      }
-    },
-    "entities": {
-      "jakarta": {
-        "type": "city",
-        "parent": null,
-        "tags": [
-          "jakarta"
-        ],
-        "proof": "atlas"
-      },
-      "district": {
-        "type": "district",
-        "parent": "jakarta",
-        "tags": [
-          "tomang_kemanggisan"
-        ],
-        "proof": "model"
-      },
-      "street": {
-        "type": "corridor",
-        "parent": "district",
-        "tags": [
-          "frontage"
-        ],
-        "proof": "model"
-      },
-      "road": {
-        "type": "network",
-        "parent": "street",
-        "geometry": "w746514568",
-        "tags": [
-          "ground"
-        ],
-        "proof": "atlas"
-      },
-      "jakarta.auto.w492938116": {
-        "type": "site",
-        "parent": "street",
-        "tags": [
-          "provisional",
-          "form.cluster"
-        ],
-        "proof": "model"
-      },
-      "shell": {
-        "type": "structure",
-        "parent": "jakarta.auto.w492938116",
-        "tags": [
-          "lowrise"
-        ],
-        "geometry": "w492938116",
-        "fields": {
-          "geometry": "atlas"
-        },
-        "proof": "model",
-        "elevation": 0,
-        "height": 7,
-        "roof": [
-          "cap"
-        ]
-      },
-      "cap": {
-        "type": "floor",
-        "parent": "shell",
-        "index": 2,
-        "height": null,
-        "elevation": 7,
-        "tags": [
-          "roof",
-          "unknown"
-        ],
-        "proof": "model"
-      },
-      "frontage": {
-        "type": "asset",
-        "parent": "shell",
-        "kit": "frontage.v1",
-        "tags": [
-          "cluster"
-        ],
-        "proof": "model",
-        "width": 9.8,
-        "depth": 1.25,
-        "anchor": [
-          -4399.5,
-          736.25
+          495.5,
+          118.75
         ],
         "elevation": 0
       }
@@ -379,7 +379,7 @@
   },
   "row": {
     "version": 1,
-    "site": "jakarta.auto.w492941323",
+    "site": "jakarta.auto.w1136347588",
     "crs": "jaksim.xz.m",
     "boundary": null,
     "evidence": {
@@ -392,261 +392,9 @@
       },
       "model": {
         "state": "inferred",
-        "source": "JKP7:w492941323",
+        "source": "JKP7:w1136347588",
         "checked": "2026-12-13",
-        "confidence": 0.9882352941176471,
-        "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
-      },
-      "missing": {
-        "state": "unknown",
-        "source": "world.json.gz",
-        "checked": "2026-12-13",
-        "confidence": 0,
-        "claim": "Boundary, occupants, amenities and roof use."
-      }
-    },
-    "entities": {
-      "jakarta": {
-        "type": "city",
-        "parent": null,
-        "tags": [
-          "jakarta"
-        ],
-        "proof": "atlas"
-      },
-      "district": {
-        "type": "district",
-        "parent": "jakarta",
-        "tags": [
-          "tomang_kemanggisan"
-        ],
-        "proof": "model"
-      },
-      "street": {
-        "type": "corridor",
-        "parent": "district",
-        "tags": [
-          "frontage"
-        ],
-        "proof": "model"
-      },
-      "road": {
-        "type": "network",
-        "parent": "street",
-        "geometry": "w30177209",
-        "tags": [
-          "ground"
-        ],
-        "proof": "atlas"
-      },
-      "jakarta.auto.w492941323": {
-        "type": "site",
-        "parent": "street",
-        "tags": [
-          "provisional",
-          "form.row"
-        ],
-        "proof": "model"
-      },
-      "shell": {
-        "type": "structure",
-        "parent": "jakarta.auto.w492941323",
-        "tags": [
-          "lowrise"
-        ],
-        "geometry": "w492941323",
-        "fields": {
-          "geometry": "atlas"
-        },
-        "proof": "model",
-        "elevation": 0,
-        "height": 7,
-        "roof": [
-          "cap"
-        ]
-      },
-      "cap": {
-        "type": "floor",
-        "parent": "shell",
-        "index": 2,
-        "height": null,
-        "elevation": 7,
-        "tags": [
-          "roof",
-          "unknown"
-        ],
-        "proof": "model"
-      },
-      "frontage": {
-        "type": "asset",
-        "parent": "shell",
-        "kit": "frontage.v1",
-        "tags": [
-          "row"
-        ],
-        "proof": "model",
-        "width": 17.02,
-        "depth": 1.25,
-        "anchor": [
-          -4212.5,
-          764.75
-        ],
-        "elevation": 0
-      }
-    },
-    "relations": [
-      {
-        "from": "shell",
-        "type": "faces",
-        "to": "road",
-        "proof": "model"
-      }
-    ]
-  },
-  "strip": {
-    "version": 1,
-    "site": "jakarta.auto.w492958463",
-    "crs": "jaksim.xz.m",
-    "boundary": null,
-    "evidence": {
-      "atlas": {
-        "state": "observed",
-        "source": "world.json.gz",
-        "checked": "2026-12-13",
-        "confidence": 1,
-        "claim": "Recorded atlas geometry, not surveyed ownership."
-      },
-      "model": {
-        "state": "inferred",
-        "source": "JKP7:w492958463",
-        "checked": "2026-12-13",
-        "confidence": 1,
-        "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
-      },
-      "missing": {
-        "state": "unknown",
-        "source": "world.json.gz",
-        "checked": "2026-12-13",
-        "confidence": 0,
-        "claim": "Boundary, occupants, amenities and roof use."
-      }
-    },
-    "entities": {
-      "jakarta": {
-        "type": "city",
-        "parent": null,
-        "tags": [
-          "jakarta"
-        ],
-        "proof": "atlas"
-      },
-      "district": {
-        "type": "district",
-        "parent": "jakarta",
-        "tags": [
-          "tanah_abang_kampung"
-        ],
-        "proof": "model"
-      },
-      "street": {
-        "type": "corridor",
-        "parent": "district",
-        "tags": [
-          "frontage"
-        ],
-        "proof": "model"
-      },
-      "road": {
-        "type": "network",
-        "parent": "street",
-        "geometry": "w676439513",
-        "tags": [
-          "ground"
-        ],
-        "proof": "atlas"
-      },
-      "jakarta.auto.w492958463": {
-        "type": "site",
-        "parent": "street",
-        "tags": [
-          "provisional",
-          "form.strip"
-        ],
-        "proof": "model"
-      },
-      "shell": {
-        "type": "structure",
-        "parent": "jakarta.auto.w492958463",
-        "tags": [
-          "lowrise"
-        ],
-        "geometry": "w492958463",
-        "fields": {
-          "geometry": "atlas"
-        },
-        "proof": "model",
-        "elevation": 0,
-        "height": 7,
-        "roof": [
-          "cap"
-        ]
-      },
-      "cap": {
-        "type": "floor",
-        "parent": "shell",
-        "index": 2,
-        "height": null,
-        "elevation": 7,
-        "tags": [
-          "roof",
-          "unknown"
-        ],
-        "proof": "model"
-      },
-      "frontage": {
-        "type": "asset",
-        "parent": "shell",
-        "kit": "frontage.v1",
-        "tags": [
-          "strip"
-        ],
-        "proof": "model",
-        "width": 14,
-        "depth": 1.6,
-        "anchor": [
-          -2099.25,
-          -1563.25
-        ],
-        "elevation": 0
-      }
-    },
-    "relations": [
-      {
-        "from": "shell",
-        "type": "faces",
-        "to": "road",
-        "proof": "model"
-      }
-    ]
-  },
-  "house": {
-    "version": 1,
-    "site": "jakarta.auto.w496554860",
-    "crs": "jaksim.xz.m",
-    "boundary": null,
-    "evidence": {
-      "atlas": {
-        "state": "observed",
-        "source": "world.json.gz",
-        "checked": "2026-12-13",
-        "confidence": 1,
-        "claim": "Recorded atlas geometry, not surveyed ownership."
-      },
-      "model": {
-        "state": "inferred",
-        "source": "JKP7:w496554860",
-        "checked": "2026-12-13",
-        "confidence": 1,
+        "confidence": 0.996078431372549,
         "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
       },
       "missing": {
@@ -685,28 +433,154 @@
       "road": {
         "type": "network",
         "parent": "street",
-        "geometry": "w28779898",
+        "geometry": "w1467094430",
         "tags": [
           "ground"
         ],
         "proof": "atlas"
       },
-      "jakarta.auto.w496554860": {
+      "jakarta.auto.w1136347588": {
         "type": "site",
         "parent": "street",
         "tags": [
           "provisional",
-          "form.house"
+          "form.row"
         ],
         "proof": "model"
       },
       "shell": {
         "type": "structure",
-        "parent": "jakarta.auto.w496554860",
+        "parent": "jakarta.auto.w1136347588",
         "tags": [
           "lowrise"
         ],
-        "geometry": "w496554860",
+        "geometry": "w1136347588",
+        "fields": {
+          "geometry": "atlas"
+        },
+        "proof": "model",
+        "elevation": 0,
+        "height": 4.2,
+        "roof": [
+          "cap"
+        ]
+      },
+      "cap": {
+        "type": "floor",
+        "parent": "shell",
+        "index": 1,
+        "height": null,
+        "elevation": 4.2,
+        "tags": [
+          "roof",
+          "unknown"
+        ],
+        "proof": "model"
+      },
+      "frontage": {
+        "type": "asset",
+        "parent": "shell",
+        "kit": "frontage.v1",
+        "tags": [
+          "row"
+        ],
+        "proof": "model",
+        "width": 8.62,
+        "depth": 1.25,
+        "anchor": [
+          260.75,
+          2187.5
+        ],
+        "elevation": 0
+      }
+    },
+    "relations": [
+      {
+        "from": "shell",
+        "type": "faces",
+        "to": "road",
+        "proof": "model"
+      }
+    ]
+  },
+  "cluster": {
+    "version": 1,
+    "site": "jakarta.auto.w1292333845",
+    "crs": "jaksim.xz.m",
+    "boundary": null,
+    "evidence": {
+      "atlas": {
+        "state": "observed",
+        "source": "world.json.gz",
+        "checked": "2026-12-13",
+        "confidence": 1,
+        "claim": "Recorded atlas geometry, not surveyed ownership."
+      },
+      "model": {
+        "state": "inferred",
+        "source": "JKP7:w1292333845",
+        "checked": "2026-12-13",
+        "confidence": 1,
+        "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
+      },
+      "missing": {
+        "state": "unknown",
+        "source": "world.json.gz",
+        "checked": "2026-12-13",
+        "confidence": 0,
+        "claim": "Boundary, occupants, amenities and roof use."
+      }
+    },
+    "entities": {
+      "jakarta": {
+        "type": "city",
+        "parent": null,
+        "tags": [
+          "jakarta"
+        ],
+        "proof": "atlas"
+      },
+      "district": {
+        "type": "district",
+        "parent": "jakarta",
+        "tags": [
+          "tomang_kemanggisan"
+        ],
+        "proof": "model"
+      },
+      "street": {
+        "type": "corridor",
+        "parent": "district",
+        "tags": [
+          "frontage"
+        ],
+        "proof": "model"
+      },
+      "road": {
+        "type": "network",
+        "parent": "street",
+        "geometry": "w557537669",
+        "tags": [
+          "ground"
+        ],
+        "proof": "atlas"
+      },
+      "jakarta.auto.w1292333845": {
+        "type": "site",
+        "parent": "street",
+        "tags": [
+          "provisional",
+          "form.cluster"
+        ],
+        "proof": "model"
+      },
+      "shell": {
+        "type": "structure",
+        "parent": "jakarta.auto.w1292333845",
+        "tags": [
+          "lowrise"
+        ],
+        "geometry": "w1292333845",
         "fields": {
           "geometry": "atlas"
         },
@@ -734,14 +608,140 @@
         "parent": "shell",
         "kit": "frontage.v1",
         "tags": [
-          "house"
+          "cluster"
         ],
         "proof": "model",
-        "width": 9.42,
-        "depth": 2.9,
+        "width": 10.73,
+        "depth": 4.02,
         "anchor": [
-          -2319.25,
-          2467.75
+          -3866.5,
+          4036.75
+        ],
+        "elevation": 0
+      }
+    },
+    "relations": [
+      {
+        "from": "shell",
+        "type": "faces",
+        "to": "road",
+        "proof": "model"
+      }
+    ]
+  },
+  "strip": {
+    "version": 1,
+    "site": "jakarta.auto.w1385089069",
+    "crs": "jaksim.xz.m",
+    "boundary": null,
+    "evidence": {
+      "atlas": {
+        "state": "observed",
+        "source": "world.json.gz",
+        "checked": "2026-12-13",
+        "confidence": 1,
+        "claim": "Recorded atlas geometry, not surveyed ownership."
+      },
+      "model": {
+        "state": "inferred",
+        "source": "JKP7:w1385089069",
+        "checked": "2026-12-13",
+        "confidence": 0.9803921568627451,
+        "claim": "Frontage score only. Inferred envelope, section, shade and pedestrian threshold; no tenant or access assertion."
+      },
+      "missing": {
+        "state": "unknown",
+        "source": "world.json.gz",
+        "checked": "2026-12-13",
+        "confidence": 0,
+        "claim": "Boundary, occupants, amenities and roof use."
+      }
+    },
+    "entities": {
+      "jakarta": {
+        "type": "city",
+        "parent": null,
+        "tags": [
+          "jakarta"
+        ],
+        "proof": "atlas"
+      },
+      "district": {
+        "type": "district",
+        "parent": "jakarta",
+        "tags": [
+          "cikini_sabang"
+        ],
+        "proof": "model"
+      },
+      "street": {
+        "type": "corridor",
+        "parent": "district",
+        "tags": [
+          "frontage"
+        ],
+        "proof": "model"
+      },
+      "road": {
+        "type": "network",
+        "parent": "street",
+        "geometry": "w28801011",
+        "tags": [
+          "ground"
+        ],
+        "proof": "atlas"
+      },
+      "jakarta.auto.w1385089069": {
+        "type": "site",
+        "parent": "street",
+        "tags": [
+          "provisional",
+          "form.strip"
+        ],
+        "proof": "model"
+      },
+      "shell": {
+        "type": "structure",
+        "parent": "jakarta.auto.w1385089069",
+        "tags": [
+          "lowrise"
+        ],
+        "geometry": "w1385089069",
+        "fields": {
+          "geometry": "atlas"
+        },
+        "proof": "model",
+        "elevation": 0,
+        "height": 10.5,
+        "roof": [
+          "cap"
+        ]
+      },
+      "cap": {
+        "type": "floor",
+        "parent": "shell",
+        "index": 3,
+        "height": null,
+        "elevation": 10.5,
+        "tags": [
+          "roof",
+          "unknown"
+        ],
+        "proof": "model"
+      },
+      "frontage": {
+        "type": "asset",
+        "parent": "shell",
+        "kit": "frontage.v1",
+        "tags": [
+          "strip"
+        ],
+        "proof": "model",
+        "width": 12.53,
+        "depth": 1.6,
+        "anchor": [
+          568.5,
+          363.5
         ],
         "elevation": 0
       }

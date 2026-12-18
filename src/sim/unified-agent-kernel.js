@@ -95,6 +95,40 @@ export const VEH_KINEMATICS = {
   mikro:     { wheelbase: 2.62, maxSteer: 0.64, wheelR: 0.31, aLatMax: 2.4, jAccel: 2.4, jBrake: 4.0, hitchL: 0 },
 };
 
+/* Deterministic Jakarta Driver Personality Profiles (zero-GC frozen constants) */
+export const DRIVER_PROFILES = Object.freeze({
+  DEFENSIVE: Object.freeze({
+    id: 0, name: 'defensive', vMul: 0.90, headwayMul: 1.24, brakeMul: 0.88, laneAssert: 0.65, courtesy: 0.95, yellowRisk: 0.0,
+  }),
+  COMMUTER: Object.freeze({
+    id: 1, name: 'commuter', vMul: 1.00, headwayMul: 1.00, brakeMul: 1.00, laneAssert: 1.00, courtesy: 0.72, yellowRisk: 0.15,
+  }),
+  NIMBLE_PRO: Object.freeze({
+    id: 2, name: 'nimble_pro', vMul: 1.08, headwayMul: 0.86, brakeMul: 1.12, laneAssert: 1.25, courtesy: 0.58, yellowRisk: 0.25,
+  }),
+  HEAVY_DISCIPLINE: Object.freeze({
+    id: 3, name: 'heavy_discipline', vMul: 0.84, headwayMul: 1.38, brakeMul: 0.78, laneAssert: 0.45, courtesy: 0.82, yellowRisk: 0.0,
+  }),
+});
+
+export function getDriverProfile(uid, vehType = 'car') {
+  if (vehType === 'bus' || vehType === 'transjakarta' || vehType === 'coach' || vehType === 'truck' || vehType === 'container' || vehType === 'boxvan' || vehType === 'box') {
+    return DRIVER_PROFILES.HEAVY_DISCIPLINE;
+  }
+  if (vehType === 'ambulance' || vehType === 'patwal') {
+    return DRIVER_PROFILES.NIMBLE_PRO;
+  }
+  let h = Math.imul((uid | 0) ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+  h ^= h >>> 16;
+  const roll = (h & 0xffff) / 65536;
+  if (vehType === 'taxi' || vehType === 'ojol') {
+    return roll < 0.65 ? DRIVER_PROFILES.NIMBLE_PRO : DRIVER_PROFILES.COMMUTER;
+  }
+  if (roll < 0.25) return DRIVER_PROFILES.DEFENSIVE;
+  if (roll < 0.80) return DRIVER_PROFILES.COMMUTER;
+  return DRIVER_PROFILES.NIMBLE_PRO;
+}
+
 /* Major Jakarta Origin-Destination Macro Zones (authoritative coordinates in JakSim XZ meters) */
 export const OD_ZONES = [
   { id: 'cbd_thamrin',  x: -360,  z: 1120,  kind: 'cbd',        amIn: 1.8, pmOut: 1.9, mid: 1.3, night: 0.9 },
@@ -340,6 +374,170 @@ export function chooseContextualPedAction({
   if ((r -= uSeat) < 0) return 'seat';
   if ((r -= uPause) < 0) return 'pause';
   return 'walk';
+}
+
+/* ── UNIFIED 9-STAGE NPC AI KERNEL (Utility AI + HFSM + Bounded 4-Step GOAP) ──────── */
+export const GOAP_NONE           = 0;
+export const GOAP_WALK_TO        = 1;
+export const GOAP_DRIVE_PRIVATE  = 2;
+export const GOAP_RIDE_HAIL      = 3;
+export const GOAP_RIDE_TRANSIT   = 4;
+export const GOAP_QUEUE_ORDER    = 5;
+export const GOAP_SIT_DINE       = 6;
+export const GOAP_HOTEL_CHECKIN  = 7;
+export const GOAP_WORK_POST      = 8;
+export const GOAP_WALK_PET       = 9;
+export const GOAP_ENTER_ZONE     = 10;
+export const GOAP_SHELTER_HOLD   = 11;
+export const GOAP_ESCORT_CHILD   = 12;
+
+export const GOAP_ACTION_NAMES = Object.freeze([
+  'NONE', 'WALK_TO', 'DRIVE_PRIVATE', 'RIDE_HAIL', 'RIDE_TRANSIT',
+  'QUEUE_ORDER', 'SIT_DINE', 'HOTEL_CHECKIN', 'WORK_POST', 'WALK_PET',
+  'ENTER_ZONE', 'SHELTER_HOLD', 'ESCORT_CHILD',
+]);
+
+/* Extensible data-driven urban activity templates covering all Jakarta facility kinds */
+export const ACTIVITY_TEMPLATES = Object.freeze({
+  home_rest:     { goalId: 0, targetKinds: ['home', 'apartment', 'ruko'], stayMinS: 220, stayMaxS: 520, zone: 2 },
+  work_shift:    { goalId: 1, targetKinds: ['office', 'civic', 'hospital', 'ruko', 'mall', 'hotel'], stayMinS: 180, stayMaxS: 440, zone: 1 },
+  study_class:   { goalId: 2, targetKinds: ['school', 'university'], stayMinS: 180, stayMaxS: 420, zone: 1 },
+  dine_fnb:      { goalId: 3, targetKinds: ['cafe', 'mall', 'ruko', 'pkl'], stayMinS: 60, stayMaxS: 150, zone: 0 },
+  shop_errand:   { goalId: 4, targetKinds: ['mall', 'market', 'minimarket', 'ruko'], stayMinS: 75, stayMaxS: 190, zone: 0 },
+  pray_mosque:   { goalId: 5, targetKinds: ['mosque'], stayMinS: 45, stayMaxS: 95, zone: 0 },
+  park_leisure:  { goalId: 6, targetKinds: ['park'], stayMinS: 60, stayMaxS: 180, zone: 0 },
+  walk_pet:      { goalId: 7, targetKinds: ['park'], stayMinS: 75, stayMaxS: 165, zone: 0 },
+  hotel_stay:    { goalId: 8, targetKinds: ['hotel'], stayMinS: 240, stayMaxS: 540, zone: 2 },
+  escort_sd:     { goalId: 9, targetKinds: ['school'], stayMinS: 25, stayMaxS: 55, zone: 0 },
+  nightlife:     { goalId: 10, targetKinds: ['cafe', 'mall', 'hotel', 'pkl'], stayMinS: 80, stayMaxS: 180, zone: 0 },
+  evacuate:      { goalId: 11, targetKinds: ['park', 'mall', 'station'], stayMinS: 60, stayMaxS: 180, zone: 0 },
+  shelter_rain:  { goalId: 12, targetKinds: ['mall', 'station', 'halte', 'ruko', 'cafe', 'hotel'], stayMinS: 30, stayMaxS: 120, zone: 0 },
+});
+
+/**
+ * Lazy-integrate 4 biological/social drives (`energy`, `hunger`, `duty`, `social` in `[0..1]`)
+ * over elapsed simulation seconds `dtSec`, writing into reusable `outNeeds`.
+ */
+export function integrateCitizenNeeds(packedNeeds, dtSec, activityKey, hour, outNeeds) {
+  const dtH = clamp(dtSec / 3600, 0, 8);
+  let energy = ((packedNeeds & 0xFF) / 255);
+  let hunger = (((packedNeeds >>> 8) & 0xFF) / 255);
+  let duty   = (((packedNeeds >>> 16) & 0xFF) / 255);
+  let social = (((packedNeeds >>> 24) & 0xFF) / 255);
+
+  if (activityKey === 'home_rest' || activityKey === 'hotel_stay') {
+    energy = clamp(energy + dtH * 0.16, 0, 1);
+    hunger = clamp(hunger + dtH * 0.05, 0, 1);
+  } else if (activityKey === 'dine_fnb') {
+    hunger = clamp(hunger - dtH * 0.95 - 0.55, 0, 1);
+    social = clamp(social - dtH * 0.30, 0, 1);
+  } else if (activityKey === 'work_shift' || activityKey === 'study_class') {
+    energy = clamp(energy - dtH * 0.08, 0, 1);
+    hunger = clamp(hunger + dtH * 0.14, 0, 1);
+    duty   = clamp(duty - dtH * 0.18, 0, 1);
+  } else {
+    energy = clamp(energy - dtH * 0.06, 0, 1);
+    hunger = clamp(hunger + dtH * 0.11, 0, 1);
+    social = clamp(social - dtH * 0.25, 0, 1);
+  }
+  /* Circadian duty pressure ramps during workday/school hours */
+  if (hour >= 6.5 && hour <= 16.5) duty = clamp(duty + dtH * 0.10, 0, 1);
+  if (hour >= 11.2 && hour <= 13.5) hunger = clamp(hunger + 0.12, 0, 1);
+
+  outNeeds.energy = energy;
+  outNeeds.hunger = hunger;
+  outNeeds.duty = duty;
+  outNeeds.social = social;
+  return outNeeds;
+}
+
+/**
+ * Unified 9-Stage AI Utility Scorer & Bounded 4-Step GOAP Planner (Zero-GC!).
+ * Outputs `{ goalKey, targetKind, scores, stepCount, steps[0..3] }` into `outPlan`.
+ */
+export function evaluateCitizenLifecycle(agent, wCtx, localRain = 0, outPlan = {}) {
+  const h = wCtx?.hour ?? 10;
+  const dis = wCtx?.disasterSeverity ?? wCtx?.disaster ?? 0;
+  const rain = Math.max(localRain, wCtx?.rainIntensity ?? wCtx?.rain ?? 0);
+  const arch = agent.arch ?? agent.archetype ?? ARCH_RESIDENT;
+  const hasUmb = !!agent.hasUmbrella;
+  const isGuest = !!agent.isHotelGuest;
+  const isSd = !!agent.isSdChild;
+  const isUni = !!agent.isUniStudent;
+  const ownsDog = !!(agent.ownsPet || agent.hasDog);
+  const lunchK = wCtx?.lunchK ?? 0;
+  const cfdK = wCtx?.cfdActive ?? wCtx?.cfdK ?? 0;
+  const jumatK = wCtx?.jumatWindow ?? wCtx?.jumatK ?? 0;
+  const lateNight = wCtx?.lateNight ?? 0;
+
+  /* 1-2. PERCEIVE & EVALUATE NEEDS */
+  const needs = outPlan.needs || (outPlan.needs = { energy: 0.7, hunger: 0.3, duty: 0.5, social: 0.3 });
+  integrateCitizenNeeds(agent.needsPacked ?? 0x4C7F4CB2, agent._needDt || 60, agent.currentActivity || '', h, needs);
+
+  /* 3. SELECT GOAL via Utility AI scores (exposed verbatim to Living World Inspector!) */
+  const sc = outPlan.scores || (outPlan.scores = {});
+  sc.evacuate     = dis > 0.35 ? (1.5 + dis * 1.5) : 0;
+  sc.shelter_rain = (!hasUmb && rain > 0.24 && dis <= 0.35) ? (0.95 + rain * 0.65) : 0;
+  const inPrayer  = (h >= 4.25 && h <= 5.35) || (h >= 11.7 && h <= 13.15) || (h >= 15.05 && h <= 16.05) || (h >= 17.8 && h <= 18.75) || (h >= 19.05 && h <= 20.65);
+  sc.pray_mosque  = inPrayer ? (jumatK > 0.35 ? 0.92 : (wCtx?.tarawihK > 0.3 ? 0.84 : 0.42)) : 0;
+  sc.walk_pet     = (ownsDog && rain < 0.25 && ((h >= 5.5 && h <= 8.5) || (h >= 16.0 && h <= 18.5) || cfdK > 0.4)) ? 0.86 : 0;
+  sc.hotel_stay   = isGuest ? ((lateNight > 0.4 || h >= 21.0 || h < 7.5) ? 0.94 : 0.46) : 0;
+  const inSchool  = arch === ARCH_STUDENT && (!wCtx || wCtx.dayMode !== 2) && (isSd ? (h >= 6.1 && h <= 12.2) : isUni ? (h >= 7.0 && h <= 21.0) : (h >= 6.2 && h <= 15.1));
+  sc.study_class  = inSchool ? (0.76 + needs.duty * 0.28) : 0;
+  const inWork    = !isGuest && arch !== ARCH_STUDENT && (!wCtx || wCtx.dayMode !== 2) && (h >= 6.8 && h <= 17.6);
+  sc.work_shift   = inWork ? ((arch === ARCH_OFFICE || arch === ARCH_COMMUTER || arch === ARCH_STAFF || arch === ARCH_VENDOR ? 0.66 : 0.32) + needs.duty * 0.34) : (arch === ARCH_STAFF ? 0.58 : 0);
+  sc.dine_fnb     = (needs.hunger * 0.65 + lunchK * 0.52 + (wCtx?.iftarK || 0) * 0.55) * (lateNight > 0.6 ? 0.35 : 1.0);
+  sc.shop_errand  = (h >= 9.5 && h <= 21.5) ? (0.28 + (arch === ARCH_SHOPPER ? 0.36 : 0.14) + needs.social * 0.25 + (isGuest ? 0.38 : 0)) : 0.05;
+  sc.park_leisure = (rain < 0.25 && ((h >= 5.2 && h <= 9.5) || (h >= 16.0 && h <= 18.8))) ? (0.24 + (arch === ARCH_JOGGER ? 0.58 : 0.16) + cfdK * 0.45) : 0;
+  sc.nightlife    = (h >= 19.5 || h < 2.5) ? ((arch === ARCH_NIGHTLIFE ? 0.78 : 0.22) + (wCtx?.satNightK || 0) * 0.32) : 0;
+  sc.home_rest    = isGuest ? 0 : (0.22 + (1 - needs.energy) * 0.68 + lateNight * 0.72 + (h >= 18.0 ? 0.28 : 0));
+
+  let bestKey = 'home_rest';
+  let bestScore = -1;
+  for (const k in sc) {
+    if (sc[k] > bestScore) { bestScore = sc[k]; bestKey = k; }
+  }
+
+  /* 4. PLAN (Bounded <= 4-Step GOAP Sequence) */
+  const steps = outPlan.steps || (outPlan.steps = new Uint8Array(4));
+  let stepCount = 0;
+  const distM = agent._distToGoalM ?? 180;
+  const moveOp = distM > 650
+    ? (agent.hasPrivateVeh ? GOAP_DRIVE_PRIVATE : (agent.transitAffId >= 0 ? GOAP_RIDE_TRANSIT : GOAP_RIDE_HAIL))
+    : GOAP_WALK_TO;
+
+  if (bestKey === 'evacuate') {
+    steps[stepCount++] = GOAP_WALK_TO;
+    steps[stepCount++] = GOAP_SHELTER_HOLD;
+  } else if (bestKey === 'shelter_rain') {
+    steps[stepCount++] = GOAP_WALK_TO;
+    steps[stepCount++] = GOAP_SHELTER_HOLD;
+  } else if (bestKey === 'dine_fnb') {
+    steps[stepCount++] = moveOp;
+    steps[stepCount++] = GOAP_QUEUE_ORDER;
+    steps[stepCount++] = GOAP_SIT_DINE;
+    steps[stepCount++] = GOAP_WALK_TO;
+  } else if (bestKey === 'hotel_stay') {
+    steps[stepCount++] = distM > 320 ? GOAP_RIDE_HAIL : GOAP_WALK_TO;
+    steps[stepCount++] = GOAP_HOTEL_CHECKIN;
+    steps[stepCount++] = GOAP_ENTER_ZONE;
+  } else if (bestKey === 'walk_pet') {
+    steps[stepCount++] = GOAP_WALK_PET;
+    steps[stepCount++] = GOAP_WALK_TO;
+  } else if (bestKey === 'work_shift' && (arch === ARCH_STAFF || arch === ARCH_VENDOR)) {
+    steps[stepCount++] = moveOp;
+    steps[stepCount++] = GOAP_WORK_POST;
+  } else {
+    steps[stepCount++] = moveOp;
+    steps[stepCount++] = GOAP_ENTER_ZONE;
+  }
+
+  outPlan.goalKey = bestKey;
+  outPlan.score = bestScore;
+  outPlan.template = ACTIVITY_TEMPLATES[bestKey] || ACTIVITY_TEMPLATES.home_rest;
+  outPlan.stepCount = stepCount;
+  outPlan.stepIdx = 0;
+  return outPlan;
 }
 
 /**
@@ -866,6 +1064,8 @@ export class SpatialNavGraph {
     const edgeHead = new Int32Array(nCount + 1);
     const edgeTo = new Int32Array(eCount);
     const edgeCost = new Float32Array(eCount);
+    const edgeKind = new Uint8Array(eCount);
+    const edgeFlags = new Uint32Array(eCount);
     const edgeBlockedMask = new Uint16Array(eCount);
     let cursor = 0;
     for (let i = 0; i < nCount; i++) {
@@ -877,9 +1077,18 @@ export class SpatialNavGraph {
       edgeHead[i] = cursor;
       const edges = n.edges;
       for (let j = 0; j < edges.length; j++) {
-        edgeTo[cursor] = edges[j].to;
-        edgeCost[cursor] = edges[j].cost;
-        edgeBlockedMask[cursor] = edges[j].blockedMask || 0;
+        const eg = edges[j];
+        edgeTo[cursor] = eg.to;
+        edgeCost[cursor] = eg.cost;
+        const ek = eg.kind || '';
+        edgeKind[cursor] = ek === 'xw' || ek === 'crosswalk' ? 1 : (ek === 'stair' || ek === 'jpo_stair' ? 2 : (ek === 'jpo' ? 5 : (ek === 'alley' ? 7 : 0)));
+        let fl = eg.flags || 0;
+        if (ek === 'xw' || ek === 'crosswalk') fl |= (1 << 7);
+        else if (ek === 'stair' || ek === 'jpo_stair') fl |= (1 << 3);
+        else if (ek === 'jpo') fl |= (1 << 6);
+        else if (ek === 'jaywalk' || eg.jaywalk) fl |= (1 << 9);
+        edgeFlags[cursor] = fl >>> 0;
+        edgeBlockedMask[cursor] = eg.blockedMask || 0;
         cursor++;
       }
     }
@@ -889,7 +1098,7 @@ export class SpatialNavGraph {
       nodeCount: nCount,
       edgeCount: eCount,
       nodeX, nodeY, nodeZ, nodeLayer, nodeBlockedMask, nodeCostPenalty,
-      edgeHead, edgeTo, edgeCost, edgeBlockedMask,
+      edgeHead, edgeTo, edgeCost, edgeKind, edgeFlags, edgeBlockedMask,
     };
   }
 }
@@ -1179,10 +1388,17 @@ export function stepVehicleKinematics(vState, targetYaw, speed, acc, dt, kin = V
   const rol = Number.isFinite(vState.rol) ? vState.rol : 0;
   const rv = Number.isFinite(vState.rv) ? vState.rv : 0;
 
-  const nextPv = pv + (kS * (pTarget - pit) - kD * pv) * safeDt;
-  const nextPit = clamp(pit + nextPv * safeDt, -0.08, 0.08);
-  const nextRv = rv + (kS * (motoBank - rol) - kD * rv) * safeDt;
-  const nextRol = clamp(rol + nextRv * safeDt, isMoto ? -0.58 : -0.09, isMoto ? 0.58 : 0.09);
+  /* Unconditionally stable exponential-damped semi-implicit harmonic suspension (zero 5 Hz Euler explosion!) */
+  const subN = safeDt > 0.06 ? 2 : 1;
+  const subDt = safeDt / subN;
+  const dSub = Math.exp(-kD * subDt);
+  let nextPit = pit, nextPv = pv, nextRol = rol, nextRv = rv;
+  for (let si = 0; si < subN; si++) {
+    nextPv = (nextPv + kS * (pTarget - nextPit) * subDt) * dSub;
+    nextPit = clamp(nextPit + nextPv * subDt, -0.08, 0.08);
+    nextRv = (nextRv + kS * (motoBank - nextRol) * subDt) * dSub;
+    nextRol = clamp(nextRol + nextRv * subDt, isMoto ? -0.58 : -0.09, isMoto ? 0.58 : 0.09);
+  }
 
   /* Displacement-locked wheel rotation angle (rad) */
   const wheelR = Math.max(0.18, kin.wheelR || 0.33);
@@ -1280,8 +1496,9 @@ export function stepRailKinematics(rState, targetV, dt, doorOpen = 0, passengers
   const effTargetV = interlock ? 0 : Math.max(0, targetV);
   const curV = Number.isFinite(rState.v) ? rState.v : 0;
   const curA = Number.isFinite(rState.acc) ? rState.acc : 0;
-  const desAcc = clamp((effTargetV - curV) * 1.4, -1.25, 0.95);
-  const res = stepJerkLimitedAccel(curV, curA, desAcc, safeDt, 0.78, 0.95, 1.35, false, _railAccTmp);
+  const isBraking = effTargetV < curV - 0.02;
+  const desAcc = clamp((effTargetV - curV) * (isBraking ? 2.5 : 1.45), -1.45, 0.95);
+  const res = stepJerkLimitedAccel(curV, curA, desAcc, safeDt, isBraking ? 1.45 : 0.78, 0.95, 1.55, false, _railAccTmp);
   rState.v = res.v;
   rState.acc = res.acc;
   rState.jerk = res.jerk;
@@ -1529,6 +1746,7 @@ export class TrafficInterpPool {
     this.pRol = new Float32Array(this.cap);
     this.pBrk = new Float32Array(this.cap);
     this.pWheel = new Float32Array(this.cap);
+    this.pSteer = new Float32Array(this.cap);
 
     this.cX = new Float32Array(this.cap);
     this.cY = new Float32Array(this.cap);
@@ -1538,6 +1756,7 @@ export class TrafficInterpPool {
     this.cRol = new Float32Array(this.cap);
     this.cBrk = new Float32Array(this.cap);
     this.cWheel = new Float32Array(this.cap);
+    this.cSteer = new Float32Array(this.cap);
 
     /* Articulated rear unit (busR / semiTrailer) prev -> curr */
     this.hasRear = new Uint8Array(this.cap); // 0=none, 1=busR+joint, 2=semiTrailer
@@ -1592,6 +1811,7 @@ export class TrafficInterpPool {
     out.rol = this.pRol[i] * ia + this.cRol[i] * a;
     out.brk = this.pBrk[i] * ia + this.cBrk[i] * a;
     out.wheel = lerpAngle(this.pWheel[i], this.cWheel[i], a);
+    out.steer = this.pSteer[i] * ia + this.cSteer[i] * a;
     return out;
   }
 

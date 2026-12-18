@@ -37,6 +37,7 @@ export const EDGE_FLAG_UNDERPASS        = 1 << 5;
 export const EDGE_FLAG_JPO              = 1 << 6;
 export const EDGE_FLAG_CROSSWALK        = 1 << 7;
 export const EDGE_FLAG_CLOSED           = 1 << 8;
+export const EDGE_FLAG_JAYWALK          = 1 << 9;
 export const EDGE_BLOCK_ANY_MASK        = EDGE_FLAG_BLOCKED_DISASTER | EDGE_FLAG_BLOCKED_FIRE | EDGE_FLAG_CLOSED;
 
 /* Obstacle classes */
@@ -49,6 +50,36 @@ export const OBS_FIRE        = 6;
 export const OBS_WRECK       = 7;
 export const OBS_RIFT        = 8;
 export const OBS_FALLEN_TREE = 9;
+export const OBS_VEGETATION  = 10;
+export const OBS_WATER       = 11;
+
+/**
+ * Universal Dynamic World Obstacle Bus:
+ * Safe to call at ANY boot or late-streaming stage (before or after `trains-peds-life.js`).
+ * If `ctx.localCrowdNav` is live, ingests immediately; also queues into `ctx.WORLD_ANCHORS`
+ * so boot-time sync or future rebuilds never drop late-streamed landmark/streetscape obstacles!
+ */
+export function pushDynamicObstacleCircle(ctx, x, z, r, yMin = -0.35, yMax = 2.4, kind = OBS_PROP) {
+  if (!ctx || !Number.isFinite(x) || !Number.isFinite(z) || !(r > 0.05)) return;
+  const wa = (ctx.WORLD_ANCHORS ||= {});
+  const buf = (wa._dynObsCircles ||= []);
+  buf.push(x, z, r, yMin, yMax, kind);
+  if (ctx.localCrowdNav?.obstacles) {
+    ctx.localCrowdNav.obstacles.addStaticCircle(x, z, r, kind, yMin, yMax, 0);
+    wa._dynObsCircDrained = buf.length;
+  }
+}
+
+export function pushDynamicObstacleCapsule(ctx, ax, az, bx, bz, r, yMin = -0.35, yMax = 2.4, kind = OBS_WALL) {
+  if (!ctx || !Number.isFinite(ax) || !Number.isFinite(az) || !Number.isFinite(bx) || !Number.isFinite(bz) || !(r > 0.05)) return;
+  const wa = (ctx.WORLD_ANCHORS ||= {});
+  const buf = (wa._dynObsCaps ||= []);
+  buf.push(ax, az, bx, bz, r, yMin, yMax, kind);
+  if (ctx.localCrowdNav?.obstacles) {
+    ctx.localCrowdNav.obstacles.addStaticCapsule(ax, az, bx, bz, r, kind, yMin, yMax, 0);
+    wa._dynObsCapDrained = buf.length;
+  }
+}
 
 /* Agent flags */
 export const AGENT_FLAG_ACTIVE        = 1 << 0;
@@ -581,7 +612,7 @@ export class HierarchicalAStarRouter {
     return cStamp;
   }
 
-  _runFineAStar(startId, goalId, avoidMask, navBlockMask, redPenalty, maxExpand, clusterStamp) {
+  _runFineAStar(startId, goalId, avoidMask, navBlockMask, redPenalty, maxExpand, clusterStamp, jaywalkPenalty = 0) {
     const stamp = ++this._stamp;
     const gScore = this._gScore, fScore = this._fScore, cameFrom = this._cameFrom;
     const opened = this._opened, closed = this._closed, heap = this._heap;
@@ -649,6 +680,7 @@ export class HierarchicalAStarRouter {
         if (clusterStamp !== 0 && cAllow[nCluster[v]] !== clusterStamp) continue;
         let stepCost = eCost[ei] + nPen[v];
         if (redPenalty > 0 && (fl & EDGE_FLAG_CROSSWALK_RED) !== 0) stepCost += redPenalty;
+        if (jaywalkPenalty > 0 && (fl & EDGE_FLAG_JAYWALK) !== 0) stepCost += jaywalkPenalty;
         const tg = gScore[u] + stepCost;
         if (opened[v] !== stamp || tg < gScore[v]) {
           cameFrom[v] = u;
@@ -687,9 +719,10 @@ export class HierarchicalAStarRouter {
     const avoidMask = opts.avoidMask ?? EDGE_BLOCK_ANY_MASK;
     const navBlockMask = opts.navBlockMask ?? 0xFFFF;
     const redPenalty = opts.respectSignals === false ? 0 : (opts.redCrosswalkPenalty ?? 18.0);
-    const maxExpand = opts.maxExpand ?? 4096;
+    const jaywalkPenalty = opts.avoidJaywalk ? (opts.jaywalkPenalty ?? 42.0) : 0;
+    const maxExpand = opts.maxExpand ?? opts.maxExpansions ?? 4096;
 
-    const cacheKey = `${startId}:${goalId}:${avoidMask}:${navBlockMask}:${redPenalty > 0 ? 1 : 0}`;
+    const cacheKey = `${startId}:${goalId}:${avoidMask}:${navBlockMask}:${redPenalty > 0 ? 1 : 0}:${jaywalkPenalty > 0 ? 1 : 0}`;
     const cached = this._cache.get(cacheKey);
     if (cached && cached.ver === this.version) {
       this.stats.cacheHits++;
@@ -702,12 +735,12 @@ export class HierarchicalAStarRouter {
       const cStamp = this._markMacroCorridor(this.nodeCluster[startId], this.nodeCluster[goalId]);
       if (cStamp !== 0) {
         this.stats.hierarchicalUsed++;
-        res = this._runFineAStar(startId, goalId, avoidMask, navBlockMask, redPenalty, maxExpand, cStamp);
+        res = this._runFineAStar(startId, goalId, avoidMask, navBlockMask, redPenalty, maxExpand, cStamp, jaywalkPenalty);
       }
     }
     if (!res) {
       if (straightD >= 360) this.stats.fallbackUsed++;
-      res = this._runFineAStar(startId, goalId, avoidMask, navBlockMask, redPenalty, maxExpand, 0);
+      res = this._runFineAStar(startId, goalId, avoidMask, navBlockMask, redPenalty, maxExpand, 0, jaywalkPenalty);
     }
 
     const out = res ? Int32Array.from(res) : new Int32Array(0);
@@ -724,16 +757,50 @@ export class HierarchicalAStarRouter {
    4. EXACT 2.5D OBSTACLE SPATIAL INDEX (WALLS, TREES, PROPS, VEHICLES, HAZARDS)
    ============================================================================ */
 
+/* Hoisted tangent weave candidates for zero-GC steerAroundStaticInto: [fwdW, sideW, sideSign, alignBonus] x 6 */
+const _STEER_CANDS = new Float32Array([
+  0.90, 0.44,  1,  0.14,
+  0.90, 0.44, -1,  0.14,
+  0.62, 0.79,  1,  0.04,
+  0.62, 0.79, -1,  0.04,
+  0.17, 0.98,  1, -0.08,
+  0.17, 0.98, -1, -0.08,
+]);
+const _SDF_GRAD_TMP = { ready: false, dist: NaN, gx: 0, gz: 0 };
+const _STEER_SCRATCH = { bestS: 0, bestNx: 0, bestNz: 0, bestKind: 0, px: 0, pz: 0, ux: 0, uz: 0, lookaheadM: 0, rI: 0, probeMargin: 0.14 };
+
+function _considerSteerPoint(ox, oz, obsR, kind) {
+  const st = _STEER_SCRATCH;
+  const rx = ox - st.px, rz = oz - st.pz;
+  const proj = rx * st.ux + rz * st.uz;
+  if (proj < -obsR || proj > st.lookaheadM + obsR) return;
+  const clProj = clamp(proj, 0, st.lookaheadM);
+  const qx = st.px + st.ux * clProj, qz = st.pz + st.uz * clProj;
+  const dx = qx - ox, dz = qz - oz;
+  const minD = obsR + st.rI + st.probeMargin;
+  const d2 = dx * dx + dz * dz;
+  if (d2 < minD * minD && proj < st.bestS) {
+    st.bestS = proj;
+    const d = Math.sqrt(d2);
+    st.bestNx = d > 1e-4 ? (dx / d) : -st.uz;
+    st.bestNz = d > 1e-4 ? (dz / d) : st.ux;
+    st.bestKind = kind;
+  }
+}
+
 export class ObstacleWorldIndex {
   constructor(cellSize = 16) {
+    this.navSdf = null;
     this.cellSize = cellSize;
     this.invCell = 1 / cellSize;
-    this.tableSize = 4096;
+    this.tableSize = 65536;
     this.tableMask = this.tableSize - 1;
 
-    // 1) Static wall segments (building footprints)
+    // 1) Static wall segments (building footprints + permanent base walls)
     this.wallCount = 0;
-    this.wallCap = 1024;
+    this._baseWallCount = 0;
+    this._basePolyCount = 0;
+    this.wallCap = 2048;
     this.wallAx = new Float32Array(this.wallCap);
     this.wallAz = new Float32Array(this.wallCap);
     this.wallBx = new Float32Array(this.wallCap);
@@ -748,7 +815,7 @@ export class ObstacleWorldIndex {
     this.polys = [];
     this._polyGrid = new Map();
 
-    // 2) Static circles (tree trunks, street furniture, PKL, bollards)
+    // 2) Static circles (tree trunks, shrubs, street furniture, PKL, bollards)
     this.circleCount = 0;
     this.circleCap = 1024;
     this.circX = new Float32Array(this.circleCap);
@@ -757,8 +824,26 @@ export class ObstacleWorldIndex {
     this.circYMin = new Float32Array(this.circleCap);
     this.circYMax = new Float32Array(this.circleCap);
     this.circKind = new Uint8Array(this.circleCap);
+    this.circTag = new Int32Array(this.circleCap);
     this._circHead = new Int32Array(this.tableSize).fill(-1);
     this._circNext = new Int32Array(this.circleCap);
+    this._circTombstones = 0;
+
+    // 2b) Static oriented capsules (planters, hedges, fences, gates, benches, parked cars/motos)
+    this.capCount = 0;
+    this.capCap = 512;
+    this.capAx = new Float32Array(this.capCap);
+    this.capAz = new Float32Array(this.capCap);
+    this.capBx = new Float32Array(this.capCap);
+    this.capBz = new Float32Array(this.capCap);
+    this.capR = new Float32Array(this.capCap);
+    this.capYMin = new Float32Array(this.capCap);
+    this.capYMax = new Float32Array(this.capCap);
+    this.capKind = new Uint8Array(this.capCap);
+    this.capTag = new Int32Array(this.capCap);
+    this._capGrid = new Map();
+    this._capTombstones = 0;
+    this._activeTags = new Set();
 
     // 3) Live vehicles (flat buffer stride 10 + 24 m spatial hash)
     this.vehCount = 0;
@@ -787,8 +872,288 @@ export class ObstacleWorldIndex {
     this.hazSY = new Float32Array(this.hazSegCap);
     this.hazSKind = new Uint8Array(this.hazSegCap);
 
+    // 2c) Ground-level open water, linear canals/rivers & fountain basins (y < 1.35 m; bridges/JPOs pass above!)
+    this._waterSegs = [];    // [ax, az, bx, bz, halfW]
+    this._waterSegGrid = new Map();
+    this._waterPolys = [];   // { x0, z0, x1, z1, pts, count, holes }
+    this._waterPolyGrid = new Map();
+    this._waterCircles = []; // [cx, cz, r] (e.g. Bundaran HI pool)
+    this._waterInvCell = 1 / 64;
+    this._bridgeDeckAt = null;
+
     // Optional future-disaster field sampler: sampleHazardField(x, y, z, out)
     this.sampleHazardField = null;
+  }
+
+  lockBaseWalls() {
+    this._baseWallCount = this.wallCount;
+    this._basePolyCount = this.polys.length;
+  }
+
+  resetDynamicBuildings() {
+    const bw = this._baseWallCount | 0;
+    const bp = this._basePolyCount | 0;
+    this.wallCount = bw;
+    this.polys.length = bp;
+    this._wallGrid.clear();
+    for (let id = 0; id < bw; id++) {
+      const ax = this.wallAx[id], az = this.wallAz[id], bx = this.wallBx[id], bz = this.wallBz[id];
+      const x0 = Math.floor((Math.min(ax, bx) - 2) * this.invCell);
+      const x1 = Math.floor((Math.max(ax, bx) + 2) * this.invCell);
+      const z0 = Math.floor((Math.min(az, bz) - 2) * this.invCell);
+      const z1 = Math.floor((Math.max(az, bz) + 2) * this.invCell);
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cz = z0; cz <= z1; cz++) {
+          const k = this._gridKey(cx, cz);
+          let arr = this._wallGrid.get(k);
+          if (!arr) { arr = []; this._wallGrid.set(k, arr); }
+          arr.push(id);
+        }
+      }
+    }
+    this._polyGrid.clear();
+    for (let pi = 0; pi < bp; pi++) {
+      const poly = this.polys[pi];
+      const cx0 = Math.floor((poly.x0 - 1) * this.invCell), cx1 = Math.floor((poly.x1 + 1) * this.invCell);
+      const cz0 = Math.floor((poly.z0 - 1) * this.invCell), cz1 = Math.floor((poly.z1 + 1) * this.invCell);
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let cz = cz0; cz <= cz1; cz++) {
+          const k = this._gridKey(cx, cz);
+          let arr = this._polyGrid.get(k);
+          if (!arr) { arr = []; this._polyGrid.set(k, arr); }
+          arr.push(poly);
+        }
+      }
+    }
+  }
+
+  _pointInFlatPoly(x, z, pts, count) {
+    let inside = false;
+    for (let i = 0, j = count - 1; i < count; j = i++) {
+      const xi = pts[i * 2], zi = pts[i * 2 + 1];
+      const xj = pts[j * 2], zj = pts[j * 2 + 1];
+      if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / ((zj - zi) || 1e-9) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  /**
+   * Ingest linear rivers/canals (`REC.w`), water polygons (`WATERP`), fountain basins (`ctx.fountainBasins`),
+   * and circular monumental pools (Bundaran HI `{ c, R }`) as permanent ground-level (`y < 1.35 m`) barriers.
+   * Bridges, JPOs, halte decks, and viaducts at `y >= 1.35 m` cross freely!
+   */
+  ingestWaterAndBasins({ rivers = null, waterPolys = null, fountainBasins = null, hiPool = null, pts2 = null, bridgeDeckAt = null } = {}) {
+    if (typeof bridgeDeckAt === 'function') this._bridgeDeckAt = bridgeDeckAt;
+    const bridgeFn = this._bridgeDeckAt;
+    const CULVERT_IDS = new Set(['w330572240', 'w1243620241']);
+    let added = 0;
+    const invW = this._waterInvCell;
+    const addWaterSeg = (ax, az, bx, bz, hw) => {
+      if (!Number.isFinite(ax) || !Number.isFinite(az) || !Number.isFinite(bx) || !Number.isFinite(bz)) return;
+      const segLen = Math.hypot(bx - ax, bz - az);
+      if (segLen < 0.4) return;
+      const halfW = Math.max(0.8, hw);
+      const rec = [ax, az, bx, bz, halfW];
+      this._waterSegs.push(rec);
+      const pad = halfW + 2.0;
+      const gx0 = Math.floor((Math.min(ax, bx) - pad) * invW);
+      const gx1 = Math.floor((Math.max(ax, bx) + pad) * invW);
+      const gz0 = Math.floor((Math.min(az, bz) - pad) * invW);
+      const gz1 = Math.floor((Math.max(az, bz) + pad) * invW);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const k = this._gridKey(gx, gz);
+          let arr = this._waterSegGrid.get(k);
+          if (!arr) { arr = []; this._waterSegGrid.set(k, arr); }
+          arr.push(rec);
+        }
+      }
+      /* Emit canal-bank boundary capsules along left/right banks (subdivided every 4.5 m & suppressed under bridge decks just like roads.js turap!) */
+      const tx = (bx - ax) / segLen, tz = (bz - az) / segLen;
+      const nx = -tz, nz = tx;
+      const bankOff = Math.max(0.6, halfW - 0.15);
+      const stepN = Math.max(1, Math.ceil(segLen / 4.5));
+      for (let s = 0; s < stepN; s++) {
+        const u0 = s / stepN, u1 = (s + 1) / stepN;
+        const sx0 = ax + (bx - ax) * u0, sz0 = az + (bz - az) * u0;
+        const sx1 = ax + (bx - ax) * u1, sz1 = az + (bz - az) * u1;
+        const lx0 = sx0 + nx * bankOff, lz0 = sz0 + nz * bankOff;
+        const lx1 = sx1 + nx * bankOff, lz1 = sz1 + nz * bankOff;
+        const lmx = (lx0 + lx1) * 0.5, lmz = (lz0 + lz1) * 0.5;
+        if (!bridgeFn || (!bridgeFn(lmx, lmz) && !bridgeFn(lx0, lz0) && !bridgeFn(lx1, lz1))) {
+          this.addStaticCapsule(lx0, lz0, lx1, lz1, 0.35, OBS_WATER, -0.6, 1.30, 0);
+        }
+        const rx0 = sx0 - nx * bankOff, rz0 = sz0 - nz * bankOff;
+        const rx1 = sx1 - nx * bankOff, rz1 = sz1 - nz * bankOff;
+        const rmx = (rx0 + rx1) * 0.5, rmz = (rz0 + rz1) * 0.5;
+        if (!bridgeFn || (!bridgeFn(rmx, rmz) && !bridgeFn(rx0, rz0) && !bridgeFn(rx1, rz1))) {
+          this.addStaticCapsule(rx0, rz0, rx1, rz1, 0.35, OBS_WATER, -0.6, 1.30, 0);
+        }
+      }
+      added++;
+    };
+    const addWaterRingList = (rings, isFountain = false) => {
+      if (!rings || !rings.length) return;
+      const outer = Array.isArray(rings[0]?.[0]) ? rings[0] : rings;
+      if (!outer || outer.length < 3) return;
+      let n = outer.length;
+      if (n > 3 && Math.hypot(outer[n - 1][0] - outer[0][0], outer[n - 1][1] - outer[0][1]) < 1e-4) n--;
+      if (n < 3) return;
+      const pts = new Float32Array(n * 2);
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, area2 = 0;
+      for (let i = 0; i < n; i++) {
+        const px = outer[i][0], pz = outer[i][1];
+        const nx = outer[(i + 1) % n][0], nz = outer[(i + 1) % n][1];
+        pts[i * 2] = px; pts[i * 2 + 1] = pz;
+        if (px < x0) x0 = px; if (px > x1) x1 = px;
+        if (pz < z0) z0 = pz; if (pz > z1) z1 = pz;
+        area2 += px * nz - nx * pz;
+      }
+      const polyArea = Math.abs(area2) * 0.5;
+      /* Small closed pools/fountains/park ponds (< 15,000 m², e.g. w48128485 Tosari/HI pool) are NEVER spanned by road bridges! */
+      const isBasin = isFountain || polyArea < 15000;
+      const holes = [];
+      if (Array.isArray(rings[0]?.[0]) && rings.length > 1) {
+        for (let hi = 1; hi < rings.length; hi++) {
+          const hr = rings[hi];
+          if (!hr || hr.length < 3) continue;
+          const hn = hr.length;
+          const hpts = new Float32Array(hn * 2);
+          for (let j = 0; j < hn; j++) { hpts[j * 2] = hr[j][0]; hpts[j * 2 + 1] = hr[j][1]; }
+          holes.push({ pts: hpts, count: hn });
+        }
+      }
+      const pRec = { x0, z0, x1, z1, pts, count: n, holes, isFountain: isBasin };
+      this._waterPolys.push(pRec);
+      const gx0 = Math.floor((x0 - 2) * invW), gx1 = Math.floor((x1 + 2) * invW);
+      const gz0 = Math.floor((z0 - 2) * invW), gz1 = Math.floor((z1 + 2) * invW);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const k = this._gridKey(gx, gz);
+          let arr = this._waterPolyGrid.get(k);
+          if (!arr) { arr = []; this._waterPolyGrid.set(k, arr); }
+          arr.push(pRec);
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const ax = pts[i * 2], az = pts[i * 2 + 1], bx = pts[j * 2], bz = pts[j * 2 + 1];
+        const el = Math.hypot(bx - ax, bz - az);
+        if (el < 0.25) continue;
+        const subN = Math.max(1, Math.ceil(el / 4.5));
+        for (let s = 0; s < subN; s++) {
+          const u0 = s / subN, u1 = (s + 1) / subN;
+          const ex0 = ax + (bx - ax) * u0, ez0 = az + (bz - az) * u0;
+          const ex1 = ax + (bx - ax) * u1, ez1 = az + (bz - az) * u1;
+          if (!isBasin && bridgeFn && (bridgeFn((ex0 + ex1) * 0.5, (ez0 + ez1) * 0.5) || bridgeFn(ex0, ez0) || bridgeFn(ex1, ez1))) continue;
+          this.addStaticCapsule(ex0, ez0, ex1, ez1, 0.35, OBS_WATER, -0.6, 1.30, 0);
+        }
+      }
+      added++;
+    };
+
+    if (rivers && rivers.length) {
+      for (let i = 0; i < rivers.length; i++) {
+        const rw = rivers[i];
+        if (!rw || CULVERT_IDS.has(rw.id) || rw.tu || (rw.l !== undefined && rw.l < 0) || (rw.w !== undefined && rw.w < 4.0)) continue;
+        const pts = rw.pts || (rw.p && pts2 ? pts2(rw.p) : (Array.isArray(rw.p?.[0]) ? rw.p : null));
+        if (!pts || pts.length < 2) continue;
+        const hw = Math.max(1.2, (rw.w || (rw.t === 'river' ? 12 : rw.t === 'canal' ? 8 : 4.5)) * 0.5);
+        for (let k = 0; k < pts.length - 1; k++) {
+          addWaterSeg(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], hw);
+        }
+      }
+    }
+    if (waterPolys && waterPolys.length) {
+      for (let i = 0; i < waterPolys.length; i++) addWaterRingList(waterPolys[i], false);
+    }
+    const addWaterCircle = (cx, cz, rad) => {
+      this._waterCircles.push([cx, cz, rad]);
+      if (rad <= 6.0) {
+        this.addStaticCircle(cx, cz, rad + 0.30, OBS_WATER, -0.6, 1.30, 0);
+      } else {
+        /* Large pools (e.g. Bundaran HI Rinn ~40m): emit perimeter capsules so every 16m spatial cell sees the coping! */
+        const nSeg = Math.max(16, Math.min(48, Math.ceil((2 * Math.PI * rad) / 7.5)));
+        for (let s = 0; s < nSeg; s++) {
+          const a0 = (s / nSeg) * Math.PI * 2, a1 = ((s + 1) / nSeg) * Math.PI * 2;
+          this.addStaticCapsule(
+            cx + Math.cos(a0) * rad, cz + Math.sin(a0) * rad,
+            cx + Math.cos(a1) * rad, cz + Math.sin(a1) * rad,
+            0.35, OBS_WATER, -0.6, 1.30, 0,
+          );
+        }
+      }
+      added++;
+    };
+    if (fountainBasins && fountainBasins.length) {
+      for (let i = 0; i < fountainBasins.length; i++) {
+        const fb = fountainBasins[i];
+        if (!fb) continue;
+        const fbx = Array.isArray(fb.c) ? fb.c[0] : fb.x;
+        const fbz = Array.isArray(fb.c) ? fb.c[1] : fb.z;
+        const fbr = fb.r ?? fb.R ?? 0;
+        if (fb.rings) addWaterRingList(fb.rings, true);
+        else if (Number.isFinite(fbx) && Number.isFinite(fbz) && fbr > 0.5) {
+          addWaterCircle(fbx, fbz, fbr);
+        }
+      }
+    }
+    if (hiPool) {
+      const hix = Array.isArray(hiPool.c) ? hiPool.c[0] : hiPool.x;
+      const hiz = Array.isArray(hiPool.c) ? hiPool.c[1] : hiPool.z;
+      /* Use exact inner water pool radius `Rinn` (not outer dry batik granite promenade `R: Rout`!) */
+      const rHi = hiPool.Rinn ?? hiPool.R ?? hiPool.r ?? 0;
+      if (Number.isFinite(hix) && Number.isFinite(hiz) && rHi > 1) {
+        addWaterCircle(hix, hiz, rHi);
+      }
+    }
+    return added;
+  }
+
+  /** Fast O(1) ground water / river / canal / fountain check (`false` on bridges/JPOs with `y >= 1.35 m` or bridge decks!). */
+  isInWater(x, y, z, pad = 0.25) {
+    if (y >= 1.35) return false;
+    for (let i = 0; i < this._waterCircles.length; i++) {
+      const c = this._waterCircles[i];
+      const lim = c[2] + pad;
+      const dx = x - c[0], dz = z - c[1];
+      if (dx * dx + dz * dz < lim * lim) return true;
+    }
+    if (this._bridgeDeckAt && this._bridgeDeckAt(x, z)) return false;
+    const gx = Math.floor(x * this._waterInvCell), gz = Math.floor(z * this._waterInvCell);
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        const k = this._gridKey(gx + ox, gz + oz);
+        const segs = this._waterSegGrid.get(k);
+        if (segs) {
+          for (let i = 0; i < segs.length; i++) {
+            const s = segs[i];
+            const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz || 1;
+            const u = clamp(((x - s[0]) * dx + (z - s[1]) * dz) / l2, 0, 1);
+            const rx = s[0] + dx * u - x, rz = s[1] + dz * u - z;
+            const lim = s[4] + pad;
+            if (rx * rx + rz * rz < lim * lim) return true;
+          }
+        }
+        const polys = this._waterPolyGrid.get(k);
+        if (polys) {
+          for (let i = 0; i < polys.length; i++) {
+            const p = polys[i];
+            if (x < p.x0 - pad || x > p.x1 + pad || z < p.z0 - pad || z > p.z1 + pad) continue;
+            if (this._pointInFlatPoly(x, z, p.pts, p.count)) {
+              let inHole = false;
+              for (let hi = 0; hi < p.holes.length; hi++) {
+                if (this._pointInFlatPoly(x, z, p.holes[hi].pts, p.holes[hi].count)) { inHole = true; break; }
+              }
+              if (!inHole) return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
   }
 
   _gridKey(cx, cz) {
@@ -812,8 +1177,77 @@ export class ObstacleWorldIndex {
     this.circR = growF(this.circR);
     this.circYMin = growF(this.circYMin); this.circYMax = growF(this.circYMax);
     const nk = new Uint8Array(cap); nk.set(this.circKind); this.circKind = nk;
+    const nt = new Int32Array(cap); nt.set(this.circTag); this.circTag = nt;
     const nn = new Int32Array(cap); nn.set(this._circNext); this._circNext = nn;
     this.circleCap = cap;
+  }
+
+  _growCapsules(minCap) {
+    const cap = Math.max(this.capCap * 2, minCap);
+    const growF = (arr) => { const n = new Float32Array(cap); n.set(arr); return n; };
+    this.capAx = growF(this.capAx); this.capAz = growF(this.capAz);
+    this.capBx = growF(this.capBx); this.capBz = growF(this.capBz);
+    this.capR = growF(this.capR);
+    this.capYMin = growF(this.capYMin); this.capYMax = growF(this.capYMax);
+    const nk = new Uint8Array(cap); nk.set(this.capKind); this.capKind = nk;
+    const nt = new Int32Array(cap); nt.set(this.capTag); this.capTag = nt;
+    this.capCap = cap;
+  }
+
+  _insertCapsuleIntoGrid(id) {
+    const ax = this.capAx[id], az = this.capAz[id], bx = this.capBx[id], bz = this.capBz[id];
+    const pad = this.capR[id] + 1.2;
+    const x0 = Math.floor((Math.min(ax, bx) - pad) * this.invCell);
+    const x1 = Math.floor((Math.max(ax, bx) + pad) * this.invCell);
+    const z0 = Math.floor((Math.min(az, bz) - pad) * this.invCell);
+    const z1 = Math.floor((Math.max(az, bz) + pad) * this.invCell);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const k = this._gridKey(cx, cz);
+        let arr = this._capGrid.get(k);
+        if (!arr) { arr = []; this._capGrid.set(k, arr); }
+        arr.push(id);
+      }
+    }
+  }
+
+  _compactCircles() {
+    let w = 0;
+    this._circHead.fill(-1);
+    for (let i = 0; i < this.circleCount; i++) {
+      if (this.circR[i] <= 0) continue;
+      if (w !== i) {
+        this.circX[w] = this.circX[i]; this.circZ[w] = this.circZ[i];
+        this.circR[w] = this.circR[i];
+        this.circYMin[w] = this.circYMin[i]; this.circYMax[w] = this.circYMax[i];
+        this.circKind[w] = this.circKind[i]; this.circTag[w] = this.circTag[i];
+      }
+      const h = hash2i(Math.floor(this.circX[w] * this.invCell), Math.floor(this.circZ[w] * this.invCell), this.tableMask);
+      this._circNext[w] = this._circHead[h];
+      this._circHead[h] = w;
+      w++;
+    }
+    this.circleCount = w;
+    this._circTombstones = 0;
+  }
+
+  _compactCapsules() {
+    let w = 0;
+    this._capGrid.clear();
+    for (let i = 0; i < this.capCount; i++) {
+      if (this.capR[i] <= 0) continue;
+      if (w !== i) {
+        this.capAx[w] = this.capAx[i]; this.capAz[w] = this.capAz[i];
+        this.capBx[w] = this.capBx[i]; this.capBz[w] = this.capBz[i];
+        this.capR[w] = this.capR[i];
+        this.capYMin[w] = this.capYMin[i]; this.capYMax[w] = this.capYMax[i];
+        this.capKind[w] = this.capKind[i]; this.capTag[w] = this.capTag[i];
+      }
+      this._insertCapsuleIntoGrid(w);
+      w++;
+    }
+    this.capCount = w;
+    this._capTombstones = 0;
   }
 
   addWallSegment(ax, az, bx, bz, nx, nz, yMin = -1.0, yMax = 25.0) {
@@ -921,16 +1355,135 @@ export class ObstacleWorldIndex {
     return added;
   }
 
-  addStaticCircle(x, z, r, kind = OBS_PROP, yMin = -0.5, yMax = 4.0) {
+  /** Ingest flat `[x0,z0,x1,z1,...]` polygon rings with `offsets` (`Int32Array(polyCount + 1)`). */
+  ingestBuildingPolygonFlat(verts, offsets, polyCount, yMin = -1.0, yMax = 28.0) {
+    if (!verts || !offsets || !(polyCount > 0)) return 0;
+    let added = 0;
+    for (let p = 0; p < polyCount; p++) {
+      const s0 = offsets[p], s1 = offsets[p + 1];
+      const n = s1 - s0;
+      if (n < 3) continue;
+      let area2 = 0;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      const flat = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const ax = verts[(s0 + i) * 2], az = verts[(s0 + i) * 2 + 1];
+        const j = (i + 1) % n;
+        const bx = verts[(s0 + j) * 2], bz = verts[(s0 + j) * 2 + 1];
+        flat[i * 2] = ax; flat[i * 2 + 1] = az;
+        area2 += ax * bz - bx * az;
+        if (ax < x0) x0 = ax; if (ax > x1) x1 = ax;
+        if (az < z0) z0 = az; if (az > z1) z1 = az;
+      }
+      if (Math.abs(area2) < 0.5) continue;
+      const sign = area2 > 0 ? 1 : -1;
+      const polyIdx = this.polys.length;
+      const wallStart = this.wallCount;
+      for (let i = 0; i < n; i++) {
+        const ax = flat[i * 2], az = flat[i * 2 + 1];
+        const j = (i + 1) % n;
+        const bx = flat[j * 2], bz = flat[j * 2 + 1];
+        const dx = bx - ax, dz = bz - az;
+        this.addWallSegment(ax, az, bx, bz, sign * dz, -sign * dx, yMin, yMax);
+      }
+      const wallEnd = this.wallCount;
+      const poly = { id: polyIdx, x0, z0, x1, z1, yMin, yMax, pts: flat, count: n, wallStart, wallEnd };
+      this.polys.push(poly);
+      const cx0 = Math.floor((x0 - 1) * this.invCell), cx1 = Math.floor((x1 + 1) * this.invCell);
+      const cz0 = Math.floor((z0 - 1) * this.invCell), cz1 = Math.floor((z1 + 1) * this.invCell);
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let cz = cz0; cz <= cz1; cz++) {
+          const k = this._gridKey(cx, cz);
+          let arr = this._polyGrid.get(k);
+          if (!arr) { arr = []; this._polyGrid.set(k, arr); }
+          arr.push(poly);
+        }
+      }
+      added++;
+    }
+    return added;
+  }
+
+  addStaticCircle(x, z, r, kind = OBS_PROP, yMin = -0.5, yMax = 4.0, tag = 0) {
     if (!Number.isFinite(x) || !Number.isFinite(z) || !(r > 0.02)) return -1;
     const id = this.circleCount++;
     if (id >= this.circleCap) this._growCircles(id + 256);
     this.circX[id] = x; this.circZ[id] = z; this.circR[id] = r;
     this.circYMin[id] = yMin; this.circYMax[id] = yMax; this.circKind[id] = kind;
+    this.circTag[id] = tag | 0;
     const h = hash2i(Math.floor(x * this.invCell), Math.floor(z * this.invCell), this.tableMask);
     this._circNext[id] = this._circHead[h];
     this._circHead[h] = id;
     return id;
+  }
+
+  addStaticCapsule(ax, az, bx, bz, r, kind = OBS_PROP, yMin = -0.5, yMax = 3.0, tag = 0) {
+    if (!Number.isFinite(ax) || !Number.isFinite(az) || !Number.isFinite(bx) || !Number.isFinite(bz) || !(r > 0.02)) return -1;
+    const id = this.capCount++;
+    if (id >= this.capCap) this._growCapsules(id + 256);
+    this.capAx[id] = ax; this.capAz[id] = az;
+    this.capBx[id] = bx; this.capBz[id] = bz;
+    this.capR[id] = r;
+    this.capYMin[id] = yMin; this.capYMax[id] = yMax;
+    this.capKind[id] = kind;
+    this.capTag[id] = tag | 0;
+    this._insertCapsuleIntoGrid(id);
+    return id;
+  }
+
+  /**
+   * Batch-ingest packed flat TypedArray obstacles (`circles` stride 6: [x,z,r,yMin,yMax,kind],
+   * `capsules` stride 8: [ax,az,bx,bz,r,yMin,yMax,kind]) tagged by `tag` (`0` = permanent, `>0` = streamed cell).
+   */
+  ingestPackedObstacles({ circles = null, circleCount = -1, capsules = null, capsuleCount = -1, tag = 0 } = {}) {
+    const t = tag | 0;
+    if (t > 0) {
+      if (this._activeTags.has(t)) this.evictObstaclesByTag(t);
+      this._activeTags.add(t);
+    }
+    let added = 0;
+    if (circles) {
+      const nc = circleCount >= 0 ? circleCount : ((circles.length / 6) | 0);
+      for (let i = 0; i < nc; i++) {
+        const o = i * 6;
+        if (this.addStaticCircle(circles[o], circles[o + 1], circles[o + 2], circles[o + 5] || OBS_PROP, circles[o + 3], circles[o + 4], t) >= 0) added++;
+      }
+    }
+    if (capsules) {
+      const nk = capsuleCount >= 0 ? capsuleCount : ((capsules.length / 8) | 0);
+      for (let i = 0; i < nk; i++) {
+        const o = i * 8;
+        if (this.addStaticCapsule(capsules[o], capsules[o + 1], capsules[o + 2], capsules[o + 3], capsules[o + 4], capsules[o + 7] || OBS_PROP, capsules[o + 5], capsules[o + 6], t) >= 0) added++;
+      }
+    }
+    return added;
+  }
+
+  /** Evict all static circles & capsules associated with a streamed cell `tag > 0` with amortized compaction. */
+  evictObstaclesByTag(tag) {
+    const t = tag | 0;
+    if (t <= 0) return 0;
+    this._activeTags.delete(t);
+    let removed = 0;
+    for (let i = 0; i < this.circleCount; i++) {
+      if (this.circTag[i] === t && this.circR[i] > 0) {
+        this.circR[i] = 0;
+        this.circTag[i] = -1;
+        this._circTombstones++;
+        removed++;
+      }
+    }
+    for (let i = 0; i < this.capCount; i++) {
+      if (this.capTag[i] === t && this.capR[i] > 0) {
+        this.capR[i] = 0;
+        this.capTag[i] = -1;
+        this._capTombstones++;
+        removed++;
+      }
+    }
+    if (this._circTombstones >= 256) this._compactCircles();
+    if (this._capTombstones >= 256) this._compactCapsules();
+    return removed;
   }
 
   /** Ingest JakSim `TREEDATA` (`[x*2, z*2, sp, src]`) and Stage-1 `EXTRA_TREES` (`[[x, z, sp], ...]`). */
@@ -948,25 +1501,26 @@ export class ObstacleWorldIndex {
     if (extraTrees && extraTrees.length) {
       for (let i = 0; i < extraTrees.length; i++) {
         const t = extraTrees[i];
-        if (!t) continue;
+        if (!t || t._culled) continue;
         const x = Array.isArray(t) ? t[0] : t.x;
         const z = Array.isArray(t) ? t[1] : t.z;
+        const yBase = (Array.isArray(t) && Number.isFinite(t[6])) ? t[6] : (Number.isFinite(t.yBase) ? t.yBase : 0);
         const trunkR = Array.isArray(t) ? 0.38 : (t.r || 0.38);
-        if (this.addStaticCircle(x, z, trunkR, OBS_TREE, -0.5, 4.0) >= 0) added++;
+        if (this.addStaticCircle(x, z, trunkR, OBS_TREE, yBase - 0.35, yBase + 3.6) >= 0) added++;
       }
     }
     return added;
   }
 
-  /** Ingest street furniture (`SEATS`, `PKL_SPOTS`, bollards). */
-  ingestStreetProps({ seats = null, pklSpots = null, bollards = null } = {}) {
+  /** Ingest street furniture & parcel elements (`SEATS`, `PKL_SPOTS`, bollards, bridge piers, interactive booths, JPO stair bases). */
+  ingestStreetProps({ seats = null, pklSpots = null, bollards = null, piers = null, interactions = null, jpoStairs = null } = {}) {
     let added = 0;
     if (seats) {
       for (let i = 0; i < seats.length; i++) {
         const s = seats[i];
         if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.z)) continue;
-        const y = Number.isFinite(s.y) ? s.y : 0.24;
-        if (this.addStaticCircle(s.x, s.z, s.r || 0.55, OBS_PROP, y - 0.5, y + 1.4) >= 0) added++;
+        const y = Number.isFinite(s.floorY) ? s.floorY : (Number.isFinite(s.y) ? s.y : 0.24);
+        if (this.addStaticCircle(s.x, s.z, s.r || 0.48, OBS_PROP, y - 0.5, y + 1.4) >= 0) added++;
       }
     }
     if (pklSpots) {
@@ -975,7 +1529,7 @@ export class ObstacleWorldIndex {
         const x = Array.isArray(p) ? p[0] : p?.x;
         const y = Array.isArray(p) ? p[1] : (p?.y ?? 0.24);
         const z = Array.isArray(p) ? p[2] : p?.z;
-        if (this.addStaticCircle(x, z, 1.15, OBS_PROP, y - 0.5, y + 2.2) >= 0) added++;
+        if (this.addStaticCircle(x, z, 1.05, OBS_PROP, y - 0.5, y + 2.2) >= 0) added++;
       }
     }
     if (bollards) {
@@ -985,6 +1539,54 @@ export class ObstacleWorldIndex {
         const z = Array.isArray(b) ? b[1] : b?.z;
         const r = Array.isArray(b) ? (b[2] || 0.22) : (b?.r || 0.22);
         if (this.addStaticCircle(x, z, r, OBS_PROP, -0.5, 1.5) >= 0) added++;
+      }
+    }
+    if (piers) {
+      for (let i = 0; i < piers.length; i++) {
+        const pr = piers[i];
+        if (!pr) continue;
+        const x = Array.isArray(pr) ? pr[0] : pr.x;
+        const z = Array.isArray(pr) ? pr[1] : pr.z;
+        if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+        if (Array.isArray(pr)) {
+          /* roads.js PIERS tuple schema: [x, z, yawRad, heightM, widthM] — NEVER treat yawRad as radius! */
+          const yaw = Number.isFinite(pr[2]) ? pr[2] : 0;
+          const ph = Number.isFinite(pr[3]) ? pr[3] : 6.0;
+          const pw = Number.isFinite(pr[4]) ? pr[4] : 2.2;
+          const wc = Math.min(Math.max(1.2, pw), 3.6);
+          const halfSpan = Math.max(0, (wc + 0.5) * 0.5 - 0.85);
+          if (halfSpan > 0.15) {
+            const ox = -Math.sin(yaw), oz = -Math.cos(yaw);
+            if (this.addStaticCapsule(x - ox * halfSpan, z - oz * halfSpan, x + ox * halfSpan, z + oz * halfSpan, 0.88, OBS_WALL, -0.5, Math.max(2.6, ph), 0) >= 0) added++;
+          } else {
+            const r = clamp(wc * 0.45, 0.72, 1.25);
+            if (this.addStaticCircle(x, z, r, OBS_WALL, -0.5, Math.max(2.6, ph), 0) >= 0) added++;
+          }
+        } else {
+          const r = clamp(pr.r || pr.radius || 0.90, 0.55, 2.2);
+          if (this.addStaticCircle(x, z, r, OBS_WALL, -0.5, Math.max(2.6, pr.h || 8.0), 0) >= 0) added++;
+        }
+      }
+    }
+    if (interactions) {
+      for (let i = 0; i < interactions.length; i++) {
+        const it = interactions[i];
+        if (!it || !Number.isFinite(it.x) || !Number.isFinite(it.z)) continue;
+        if (it.kind === 'guard_post' || it.kind === 'atm' || it.kind === 'pkl_cart') {
+          const r = it.kind === 'guard_post' ? 0.78 : (it.kind === 'pkl_cart' ? 0.88 : 0.45);
+          const y = Number.isFinite(it.y) ? it.y : 0.24;
+          if (this.addStaticCircle(it.x, it.z, r, OBS_PROP, y - 0.5, y + 2.4) >= 0) added++;
+        }
+      }
+    }
+    if (jpoStairs) {
+      for (let i = 0; i < jpoStairs.length; i++) {
+        const js = jpoStairs[i];
+        if (!js || !Number.isFinite(js.gx) || !Number.isFinite(js.tx)) continue;
+        // Solid underside structural pillar midway under JPO stair (offset from ground entry mouth so climbers enter freely!)
+        const mx = js.gx + (js.tx - js.gx) * 0.65;
+        const mz = js.gz + (js.tz - js.gz) * 0.65;
+        if (this.addStaticCircle(mx, mz, 0.52, OBS_WALL, -0.5, 2.3) >= 0) added++;
       }
     }
     return added;
@@ -1067,23 +1669,33 @@ export class ObstacleWorldIndex {
     }
   }
 
-  /** Clear all static walls, building polygons, trees, and props (for fresh camera-bubble sync). */
+  /** Clear all static walls, building polygons, trees, capsules, and props (for fresh camera-bubble sync). */
   clearStaticObstacles() {
     this.wallCount = 0;
+    this._baseWallCount = 0;
+    this._basePolyCount = 0;
     this._wallGrid.clear();
     this.polys.length = 0;
     this._polyGrid.clear();
     this.circleCount = 0;
     this._circHead.fill(-1);
+    this._circTombstones = 0;
+    this.capCount = 0;
+    this._capGrid.clear();
+    this._capTombstones = 0;
+    this._activeTags.clear();
   }
 
   /**
    * Export 100% structuredClone-safe flat TypedArray snapshot of all static walls, building
-   * polygons, trees, and street props for Worker sync (zero raw JS/Three objects -> zero DataCloneError!).
+   * polygons, trees, capsules, and street props for Worker sync (zero raw JS/Three objects -> zero DataCloneError!).
    */
   exportStaticBuffers() {
+    if (this._circTombstones > 0) this._compactCircles();
+    if (this._capTombstones > 0) this._compactCapsules();
     const wc = this.wallCount;
     const cc = this.circleCount;
+    const kc = this.capCount;
     const pc = this.polys.length;
     let totalPolyPts = 0;
     for (let i = 0; i < pc; i++) totalPolyPts += this.polys[i].count;
@@ -1115,11 +1727,17 @@ export class ObstacleWorldIndex {
       circleCount: cc,
       circX: this.circX.slice(0, cc), circZ: this.circZ.slice(0, cc), circR: this.circR.slice(0, cc),
       circYMin: this.circYMin.slice(0, cc), circYMax: this.circYMax.slice(0, cc),
-      circKind: this.circKind.slice(0, cc),
+      circKind: this.circKind.slice(0, cc), circTag: this.circTag.slice(0, cc),
+      capCount: kc,
+      capAx: this.capAx.slice(0, kc), capAz: this.capAz.slice(0, kc),
+      capBx: this.capBx.slice(0, kc), capBz: this.capBz.slice(0, kc),
+      capR: this.capR.slice(0, kc),
+      capYMin: this.capYMin.slice(0, kc), capYMax: this.capYMax.slice(0, kc),
+      capKind: this.capKind.slice(0, kc), capTag: this.capTag.slice(0, kc),
     };
   }
 
-  /** Replace static walls, building polygons, trees, and props 1:1 from flat TypedArray snapshot. */
+  /** Replace static walls, building polygons, trees, capsules, and props 1:1 from flat TypedArray snapshot. */
   loadStaticBuffers(snap) {
     this.clearStaticObstacles();
     if (!snap) return;
@@ -1190,11 +1808,35 @@ export class ObstacleWorldIndex {
       this.circYMin.set(snap.circYMin.subarray(0, cc));
       this.circYMax.set(snap.circYMax.subarray(0, cc));
       this.circKind.set(snap.circKind.subarray(0, cc));
+      if (snap.circTag) this.circTag.set(snap.circTag.subarray(0, cc));
+      else this.circTag.fill(0, 0, cc);
       this.circleCount = cc;
       for (let id = 0; id < cc; id++) {
+        if (this.circR[id] <= 0) continue;
+        if (this.circTag[id] > 0) this._activeTags.add(this.circTag[id]);
         const h = hash2i(Math.floor(this.circX[id] * this.invCell), Math.floor(this.circZ[id] * this.invCell), this.tableMask);
         this._circNext[id] = this._circHead[h];
         this._circHead[h] = id;
+      }
+    }
+    const kc = snap.capCount | 0;
+    if (kc > 0) {
+      if (kc > this.capCap) this._growCapsules(kc);
+      this.capAx.set(snap.capAx.subarray(0, kc));
+      this.capAz.set(snap.capAz.subarray(0, kc));
+      this.capBx.set(snap.capBx.subarray(0, kc));
+      this.capBz.set(snap.capBz.subarray(0, kc));
+      this.capR.set(snap.capR.subarray(0, kc));
+      this.capYMin.set(snap.capYMin.subarray(0, kc));
+      this.capYMax.set(snap.capYMax.subarray(0, kc));
+      this.capKind.set(snap.capKind.subarray(0, kc));
+      if (snap.capTag) this.capTag.set(snap.capTag.subarray(0, kc));
+      else this.capTag.fill(0, 0, kc);
+      this.capCount = kc;
+      for (let id = 0; id < kc; id++) {
+        if (this.capR[id] <= 0) continue;
+        if (this.capTag[id] > 0) this._activeTags.add(this.capTag[id]);
+        this._insertCapsuleIntoGrid(id);
       }
     }
   }
@@ -1295,14 +1937,29 @@ export class ObstacleWorldIndex {
             if (c < minClear) { minClear = c; hitKind = OBS_WALL; }
           }
         }
-        // 3) Static circles (trees, props)
+        // 3) Static circles (trees, shrubs, props)
         let ci = this._circHead[hash2i(cx0 + dx, cz0 + dz, this.tableMask)];
         while (ci >= 0) {
-          if (y >= this.circYMin[ci] && y <= this.circYMax[ci]) {
-            const c = Math.hypot(x - this.circX[ci], z - this.circZ[ci]) - (this.circR[ci] + radius);
+          const cr = this.circR[ci];
+          if (cr > 0 && y >= this.circYMin[ci] && y <= this.circYMax[ci]) {
+            const c = Math.hypot(x - this.circX[ci], z - this.circZ[ci]) - (cr + radius);
             if (c < minClear) { minClear = c; hitKind = this.circKind[ci]; }
           }
           ci = this._circNext[ci];
+        }
+        // 3b) Static oriented capsules (planters, hedges, fences, gates, benches, parked cars/motos)
+        const capList = this._capGrid.get(this._gridKey(cx0 + dx, cz0 + dz));
+        if (capList) {
+          for (let i = 0; i < capList.length; i++) {
+            const ki = capList[i];
+            const kr = this.capR[ki];
+            if (kr <= 0 || y < this.capYMin[ki] || y > this.capYMax[ki]) continue;
+            const ax = this.capAx[ki], az = this.capAz[ki], bx = this.capBx[ki], bz = this.capBz[ki];
+            const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz;
+            const t = l2 > 1e-6 ? clamp(((x - ax) * sdx + (z - az) * sdz) / l2, 0, 1) : 0;
+            const c = Math.hypot(x - (ax + sdx * t), z - (az + sdz * t)) - (kr + radius);
+            if (c < minClear) { minClear = c; hitKind = this.capKind[ki]; }
+          }
         }
       }
     }
@@ -1432,6 +2089,523 @@ export class ObstacleWorldIndex {
       res.pushX = curX - px;
       res.pushZ = curZ - pz;
       res.vehSpeed = maxSpd;
+    }
+    return res;
+  }
+
+  /**
+   * Zero-GC static clearance probe (walls, trees, shrubs, planters, hedges, fences, props — excluding vehicles).
+   * Used by gang lookahead corridor steering and tangential avoidance.
+   */
+  setNavSdf(sdf) {
+    this.navSdf = sdf || null;
+  }
+
+  measureStaticClearance(x, y, z, radius = 0.32, exemptX = NaN, exemptZ = NaN, exemptR = 0.78) {
+    const hasExempt = Number.isFinite(exemptX) && Number.isFinite(exemptZ);
+    const sdf = this.navSdf;
+    if (sdf && y < 1.35 && (!hasExempt || ((x - exemptX) * (x - exemptX) + (z - exemptZ) * (z - exemptZ) > (exemptR + 1.5) * (exemptR + 1.5)))) {
+      const sd = sdf.sampleDist(x, z);
+      if (sd >= 0.65 || sd <= -0.65) {
+        sdf.stats.fastHits++;
+        return sd - radius;
+      }
+      if (sdf.ready) sdf.stats.fallbacks++;
+    }
+    let minClear = Infinity;
+    const exR2 = exemptR * exemptR;
+
+    const inPoly = this.isInsideBuilding(x, y, z);
+    if (inPoly) {
+      let bestWallD = Infinity;
+      for (let wi = inPoly.wallStart; wi < inPoly.wallEnd; wi++) {
+        const ax = this.wallAx[wi], az = this.wallAz[wi], bx = this.wallBx[wi], bz = this.wallBz[wi];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+        const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+        if (d < bestWallD) bestWallD = d;
+      }
+      minClear = -(bestWallD + radius);
+    }
+    if (y < 1.35 && this._waterCircles.length > 0) {
+      for (let i = 0; i < this._waterCircles.length; i++) {
+        const c = this._waterCircles[i];
+        const cl = Math.hypot(x - c[0], z - c[1]) - (c[2] + 0.35 + radius);
+        if (cl < minClear) minClear = cl;
+      }
+    }
+
+    const cx0 = Math.floor(x * this.invCell), cz0 = Math.floor(z * this.invCell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const gk = this._gridKey(cx0 + dx, cz0 + dz);
+        const wList = this._wallGrid.get(gk);
+        if (wList) {
+          for (let i = 0; i < wList.length; i++) {
+            const wi = wList[i];
+            if (y < this.wallYMin[wi] || y > this.wallYMax[wi]) continue;
+            const ax = this.wallAx[wi], az = this.wallAz[wi], bx = this.wallBx[wi], bz = this.wallBz[wi];
+            const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz || 1;
+            const t = clamp(((x - ax) * sdx + (z - az) * sdz) / l2, 0, 1);
+            const c = Math.hypot(x - (ax + sdx * t), z - (az + sdz * t)) - radius;
+            if (c < minClear) minClear = c;
+          }
+        }
+        let ci = this._circHead[hash2i(cx0 + dx, cz0 + dz, this.tableMask)];
+        while (ci >= 0) {
+          const cr = this.circR[ci];
+          if (cr > 0 && y >= this.circYMin[ci] && y <= this.circYMax[ci]) {
+            const k = this.circKind[ci];
+            if (!(hasExempt && k === OBS_PROP && ((this.circX[ci] - exemptX) ** 2 + (this.circZ[ci] - exemptZ) ** 2) <= exR2)) {
+              const c = Math.hypot(x - this.circX[ci], z - this.circZ[ci]) - (cr + radius);
+              if (c < minClear) minClear = c;
+            }
+          }
+          ci = this._circNext[ci];
+        }
+        const capList = this._capGrid.get(gk);
+        if (capList) {
+          for (let i = 0; i < capList.length; i++) {
+            const ki = capList[i];
+            const kr = this.capR[ki];
+            if (kr <= 0 || y < this.capYMin[ki] || y > this.capYMax[ki]) continue;
+            const ax = this.capAx[ki], az = this.capAz[ki], bx = this.capBx[ki], bz = this.capBz[ki];
+            const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz;
+            if (hasExempt && this.capKind[ki] === OBS_PROP) {
+              const te = l2 > 1e-6 ? clamp(((exemptX - ax) * sdx + (exemptZ - az) * sdz) / l2, 0, 1) : 0;
+              const exDx = (ax + sdx * te) - exemptX, exDz = (az + sdz * te) - exemptZ;
+              if (exDx * exDx + exDz * exDz <= exR2) continue;
+            }
+            const t = l2 > 1e-6 ? clamp(((x - ax) * sdx + (z - az) * sdz) / l2, 0, 1) : 0;
+            const c = Math.hypot(x - (ax + sdx * t), z - (az + sdz * t)) - (kr + radius);
+            if (c < minClear) minClear = c;
+          }
+        }
+      }
+    }
+    return minClear;
+  }
+
+  /**
+   * Zero-GC proactive lookahead & tangential obstacle steering (walls, trees, shrubs, planters, hedges, props).
+   * Evaluates left vs right tangent clearance so walkers in narrow gangs dodge planters AWAY from building walls!
+   */
+  steerAroundStaticInto(out, px, py, pz, dirX, dirZ, lookaheadM = 2.6, rI = 0.32, exemptX = NaN, exemptZ = NaN, exemptR = 0.78, preferSide = 0) {
+    const res = out || { dirX, dirZ, blocked: false, clearSide: 0, hitKind: 0 };
+    const dl = Math.hypot(dirX, dirZ);
+    if (dl < 1e-5) {
+      res.dirX = 0; res.dirZ = 0; res.blocked = false; res.clearSide = 0; res.hitKind = 0;
+      return res;
+    }
+    const ux = dirX / dl, uz = dirZ / dl;
+    res.dirX = ux; res.dirZ = uz; res.blocked = false; res.clearSide = 0; res.hitKind = 0;
+
+    const hasExempt = Number.isFinite(exemptX) && Number.isFinite(exemptZ);
+    const exR2 = exemptR * exemptR;
+    const sdf = this.navSdf;
+    const useSdf = Boolean(sdf && py < 1.35 && (!hasExempt || ((px - exemptX) * (px - exemptX) + (pz - exemptZ) * (pz - exemptZ) > (exemptR + 1.5) * (exemptR + 1.5))) && sdf.isTileReady(px, pz));
+    if (useSdf) {
+      const d0 = sdf.sampleDist(px, pz);
+      const d1 = sdf.sampleDist(px + ux * (lookaheadM * 0.45), pz + uz * (lookaheadM * 0.45));
+      const d2 = sdf.sampleDist(px + ux * (lookaheadM * 0.85), pz + uz * (lookaheadM * 0.85));
+      const d3 = sdf.sampleDist(px + ux * lookaheadM, pz + uz * lookaheadM);
+      if (d0 >= rI + 0.18 && d1 >= rI + 0.18 && d2 >= rI + 0.18 && d3 >= rI + 0.18) {
+        sdf.stats.fastHits++;
+        return res;
+      }
+      if (d0 >= 0.65 && Number.isFinite(d1) && Number.isFinite(d2) && Number.isFinite(d3)) {
+        const hitS = d1 < rI + 0.18 ? lookaheadM * 0.45 : (d2 < rI + 0.18 ? lookaheadM * 0.85 : lookaheadM);
+        sdf.sampleSdfAndGradientInto(px + ux * hitS, py, pz + uz * hitS, _SDF_GRAD_TMP);
+        const lx = -uz, lz = ux, rx = uz, rz = -ux;
+        const probeD = Math.min(0.92, lookaheadM * 0.48);
+        const normSideBias = (_SDF_GRAD_TMP.gx * lx + _SDF_GRAD_TMP.gz * lz) >= 0 ? 0.06 : -0.06;
+        let bestScore = -1e9, bestDirX = ux, bestDirZ = uz, bestSide = 0;
+        let allFinite = true;
+        for (let k = 0; k < 24; k += 4) {
+          const fw = _STEER_CANDS[k], sw = _STEER_CANDS[k + 1], sgn = _STEER_CANDS[k + 2], aBon = _STEER_CANDS[k + 3];
+          const sx = sgn > 0 ? lx : rx, sz = sgn > 0 ? lz : rz;
+          const dxC = ux * fw + sx * sw, dzC = uz * fw + sz * sw;
+          const dLen = Math.hypot(dxC, dzC) || 1;
+          const cx = dxC / dLen, cz = dzC / dLen;
+          const sA = sdf.sampleDist(px + cx * probeD, pz + cz * probeD);
+          const sB = sdf.sampleDist(px + cx * (probeD * 1.85), pz + cz * (probeD * 1.85));
+          if (!Number.isFinite(sA) || !Number.isFinite(sB)) { allFinite = false; break; }
+          const clr = sA - rI;
+          const clrFar = sB - rI;
+          const effClr = Math.min(clr, clrFar + 0.14);
+          const hystBon = (preferSide !== 0 && sgn === preferSide && effClr > -0.05) ? 0.34 : 0;
+          const sc = effClr + aBon + hystBon + (sgn > 0 ? normSideBias : -normSideBias);
+          if (sc > bestScore) { bestScore = sc; bestDirX = cx; bestDirZ = cz; bestSide = sgn; }
+        }
+        if (allFinite) {
+          sdf.stats.fastHits++;
+          res.blocked = true;
+          res.hitKind = OBS_WALL;
+          res.clearSide = bestSide;
+          res.dirX = bestDirX;
+          res.dirZ = bestDirZ;
+          return res;
+        }
+      }
+      sdf.stats.fallbacks++;
+    }
+    const invC = this.invCell;
+    const mask = this.tableMask;
+    const ex = px + ux * lookaheadM, ez = pz + uz * lookaheadM;
+    const pad = rI + 1.3;
+    const gx0 = Math.floor((Math.min(px, ex) - pad) * invC);
+    const gx1 = Math.floor((Math.max(px, ex) + pad) * invC);
+    const gz0 = Math.floor((Math.min(pz, ez) - pad) * invC);
+    const gz1 = Math.floor((Math.max(pz, ez) + pad) * invC);
+
+    const st = _STEER_SCRATCH;
+    st.bestS = lookaheadM + 1;
+    st.bestNx = 0; st.bestNz = 0; st.bestKind = 0;
+    st.px = px; st.pz = pz; st.ux = ux; st.uz = uz;
+    st.lookaheadM = lookaheadM; st.rI = rI; st.probeMargin = 0.14;
+
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        let ci = this._circHead[hash2i(gx, gz, mask)];
+        while (ci >= 0) {
+          const cr = this.circR[ci];
+          if (cr > 0 && py >= this.circYMin[ci] && py <= this.circYMax[ci]) {
+            const k = this.circKind[ci];
+            if (!(hasExempt && k === OBS_PROP && ((this.circX[ci] - exemptX) ** 2 + (this.circZ[ci] - exemptZ) ** 2) <= exR2)) {
+              _considerSteerPoint(this.circX[ci], this.circZ[ci], cr, k);
+            }
+          }
+          ci = this._circNext[ci];
+        }
+        const gk = this._gridKey(gx, gz);
+        const capList = this._capGrid.get(gk);
+        if (capList) {
+          for (let i = 0; i < capList.length; i++) {
+            const ki = capList[i];
+            const kr = this.capR[ki];
+            if (kr <= 0 || py < this.capYMin[ki] || py > this.capYMax[ki]) continue;
+            const ax = this.capAx[ki], az = this.capAz[ki], bx = this.capBx[ki], bz = this.capBz[ki];
+            const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz;
+            if (hasExempt && this.capKind[ki] === OBS_PROP) {
+              const te = l2 > 1e-6 ? clamp(((exemptX - ax) * sdx + (exemptZ - az) * sdz) / l2, 0, 1) : 0;
+              if (((ax + sdx * te) - exemptX) ** 2 + ((az + sdz * te) - exemptZ) ** 2 <= exR2) continue;
+            }
+            const midS = Math.min(lookaheadM * 0.5, 1.15);
+            const mx = px + ux * midS, mz = pz + uz * midS;
+            const tM = l2 > 1e-6 ? clamp(((mx - ax) * sdx + (mz - az) * sdz) / l2, 0, 1) : 0;
+            _considerSteerPoint(ax + sdx * tM, az + sdz * tM, kr, this.capKind[ki]);
+            if (l2 > 0.25) {
+              _considerSteerPoint(ax, az, kr, this.capKind[ki]);
+              _considerSteerPoint(bx, bz, kr, this.capKind[ki]);
+            }
+          }
+        }
+        const wList = this._wallGrid.get(gk);
+        if (wList) {
+          for (let i = 0; i < wList.length; i++) {
+            const wi = wList[i];
+            if (py < this.wallYMin[wi] || py > this.wallYMax[wi]) continue;
+            const ax = this.wallAx[wi], az = this.wallAz[wi], bx = this.wallBx[wi], bz = this.wallBz[wi];
+            const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz || 1;
+            const midS = Math.min(lookaheadM * 0.55, 1.25);
+            const mx = px + ux * midS, mz = pz + uz * midS;
+            const t = clamp(((mx - ax) * sdx + (mz - az) * sdz) / l2, 0, 1);
+            _considerSteerPoint(ax + sdx * t, az + sdz * t, 0.04, OBS_WALL);
+          }
+        }
+      }
+    }
+
+    const bestKind = st.bestKind;
+    if (bestKind === 0) return res;
+
+    // Evaluate 6 tangent weaves (±26°, ±52°, ±80°) with per-agent side-lock hysteresis (`preferSide`)
+    // so walkers weave smoothly around gang planters AND never ping-pong against wide perpendicular walls!
+    const lx = -uz, lz = ux;
+    const rx = uz, rz = -ux;
+    const probeD = Math.min(0.92, lookaheadM * 0.48);
+    const normSideBias = (st.bestNx * lx + st.bestNz * lz) >= 0 ? 0.06 : -0.06;
+
+    let bestScore = -1e9;
+    let bestDirX = ux, bestDirZ = uz, bestSide = 0;
+    for (let k = 0; k < 24; k += 4) {
+      const fw = _STEER_CANDS[k], sw = _STEER_CANDS[k + 1], sgn = _STEER_CANDS[k + 2], aBon = _STEER_CANDS[k + 3];
+      const sx = sgn > 0 ? lx : rx, sz = sgn > 0 ? lz : rz;
+      const dxC = ux * fw + sx * sw, dzC = uz * fw + sz * sw;
+      const dLen = Math.hypot(dxC, dzC) || 1;
+      const cx = dxC / dLen, cz = dzC / dLen;
+      const clr = this.measureStaticClearance(px + cx * probeD, py, pz + cz * probeD, rI, exemptX, exemptZ, exemptR);
+      const clrFar = this.measureStaticClearance(px + cx * (probeD * 1.85), py, pz + cz * (probeD * 1.85), rI, exemptX, exemptZ, exemptR);
+      const effClr = Math.min(clr, clrFar + 0.14);
+      const hystBon = (preferSide !== 0 && sgn === preferSide && effClr > -0.05) ? 0.34 : 0;
+      const sc = effClr + aBon + hystBon + (sgn > 0 ? normSideBias : -normSideBias);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestDirX = cx; bestDirZ = cz; bestSide = sgn;
+      }
+    }
+
+    res.blocked = true;
+    res.hitKind = bestKind;
+    res.clearSide = bestSide;
+    res.dirX = bestDirX;
+    res.dirZ = bestDirZ;
+    return res;
+  }
+
+  /**
+   * Zero-GC hard static obstacle ejection (buildings, trees, shrubs, planters, hedges, fences,
+   * columns/piers, PKL carts, seats, bollards, disaster hazards) with selective target exemption.
+   * NEVER skips OBS_WALL, OBS_TREE, or OBS_VEGETATION!
+   */
+  resolveStaticPoint(px, py, pz, rI = 0.32, out = null, skipProps = false, exemptX = NaN, exemptZ = NaN, exemptR = 0.78) {
+    const res = out || { hit: false, x: px, z: pz, hitKind: 0 };
+    res.hit = false;
+    res.x = px;
+    res.z = pz;
+    res.hitKind = 0;
+    let curX = px, curZ = pz;
+    const invC = this.invCell;
+    const mask = this.tableMask;
+    const hasExempt = Number.isFinite(exemptX) && Number.isFinite(exemptZ);
+    const sdf = this.navSdf;
+    if (sdf && py < 1.35 && (!hasExempt || ((px - exemptX) * (px - exemptX) + (pz - exemptZ) * (pz - exemptZ) > (exemptR + 1.5) * (exemptR + 1.5)))) {
+      const sd = sdf.sampleDist(px, pz);
+      if (sd >= rI + 0.12) {
+        sdf.stats.fastHits++;
+        return res;
+      }
+      if (sdf.ready) sdf.stats.fallbacks++;
+    }
+    const exR2 = exemptR * exemptR;
+
+    for (let pass = 0; pass < 2; pass++) {
+      let any = false;
+
+      /* 0) Eject if inside any building polygon — prefer closest NON-PARTY wall whose exit is outside all adjacent buildings! */
+      const inPoly = this.polys.length > 0 ? this.isInsideBuilding(curX, py, curZ) : null;
+      if (inPoly) {
+        let bestAnyD = Infinity, bestAnyX = curX, bestAnyZ = curZ;
+        let bestExtD = Infinity, bestExtX = curX, bestExtZ = curZ;
+        const pushM = rI + 0.03;
+        for (let wi = inPoly.wallStart; wi < inPoly.wallEnd; wi++) {
+          const ax = this.wallAx[wi], az = this.wallAz[wi], bx = this.wallBx[wi], bz = this.wallBz[wi];
+          const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz || 1;
+          const t = clamp(((curX - ax) * sdx + (curZ - az) * sdz) / l2, 0, 1);
+          const qx = ax + sdx * t, qz = az + sdz * t;
+          const d = Math.hypot(curX - qx, curZ - qz);
+          const candX = qx + this.wallNx[wi] * pushM;
+          const candZ = qz + this.wallNz[wi] * pushM;
+          if (d < bestAnyD) { bestAnyD = d; bestAnyX = candX; bestAnyZ = candZ; }
+          if (d < bestExtD && !this.isInsideBuilding(candX, py, candZ)) {
+            bestExtD = d; bestExtX = candX; bestExtZ = candZ;
+          }
+        }
+        curX = bestExtD < Infinity ? bestExtX : bestAnyX;
+        curZ = bestExtD < Infinity ? bestExtZ : bestAnyZ;
+        res.hitKind = OBS_WALL;
+        any = true;
+      }
+
+      /* 0b) Eject if spawned or pushed inside a closed water circle (Bundaran HI pool) or fountain/pool basin */
+      if (py < 1.35 && this._waterCircles.length > 0) {
+        for (let i = 0; i < this._waterCircles.length; i++) {
+          const c = this._waterCircles[i];
+          const lim = c[2] + 0.38 + rI;
+          const dx = curX - c[0], dz = curZ - c[1];
+          const d2 = dx * dx + dz * dz;
+          if (d2 < lim * lim) {
+            const d = Math.sqrt(d2);
+            const push = lim + 0.05;
+            curX = c[0] + (d > 1e-4 ? (dx / d) * push : push);
+            curZ = c[1] + (d > 1e-4 ? (dz / d) * push : 0);
+            res.hitKind = OBS_WATER;
+            any = true;
+          }
+        }
+      }
+      if (py < 1.35 && this._waterPolyGrid.size > 0 && (!this._bridgeDeckAt || !this._bridgeDeckAt(curX, curZ))) {
+        const wgx = Math.floor(curX * this._waterInvCell), wgz = Math.floor(curZ * this._waterInvCell);
+        const wPolys = this._waterPolyGrid.get(this._gridKey(wgx, wgz));
+        if (wPolys) {
+          for (let pi = 0; pi < wPolys.length; pi++) {
+            const wp = wPolys[pi];
+            if (!wp.isFountain || curX < wp.x0 || curX > wp.x1 || curZ < wp.z0 || curZ > wp.z1) continue;
+            if (!this._pointInFlatPoly(curX, curZ, wp.pts, wp.count)) continue;
+            let inHole = false;
+            for (let hi = 0; hi < wp.holes.length; hi++) {
+              if (this._pointInFlatPoly(curX, curZ, wp.holes[hi].pts, wp.holes[hi].count)) { inHole = true; break; }
+            }
+            if (inHole) continue;
+            let bestWD = Infinity, bestWx = curX, bestWz = curZ;
+            const n = wp.count, pts = wp.pts;
+            for (let ei = 0; ei < n; ei++) {
+              const ej = (ei + 1) % n;
+              const ax = pts[ei * 2], az = pts[ei * 2 + 1], bx = pts[ej * 2], bz = pts[ej * 2 + 1];
+              const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz || 1;
+              const t = clamp(((curX - ax) * sdx + (curZ - az) * sdz) / l2, 0, 1);
+              const qx = ax + sdx * t, qz = az + sdz * t;
+              const d = Math.hypot(curX - qx, curZ - qz);
+              if (d < bestWD) { bestWD = d; bestWx = qx; bestWz = qz; }
+            }
+            if (bestWD < Infinity) {
+              const odx = bestWx - curX, odz = bestWz - curZ, ol = Math.hypot(odx, odz) || 1;
+              const ext = rI + 0.42;
+              curX = bestWx + (odx / ol) * ext;
+              curZ = bestWz + (odz / ol) * ext;
+              res.hitKind = OBS_WATER;
+              any = true;
+              break;
+            }
+          }
+        }
+      }
+
+      const gx = Math.floor(curX * invC), gz = Math.floor(curZ * invC);
+
+      /* 1) Static circles: tree trunks, shrubs, planters, bridge piers, bollards, PKL carts, benches/tables */
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          let ci = this._circHead[hash2i(gx + ox, gz + oz, mask)];
+          while (ci >= 0) {
+            const cr = this.circR[ci];
+            if (cr > 0 && py >= this.circYMin[ci] && py <= this.circYMax[ci]) {
+              const k = this.circKind[ci];
+              const isExemptProp = k === OBS_PROP && (skipProps || (hasExempt && ((this.circX[ci] - exemptX) ** 2 + (this.circZ[ci] - exemptZ) ** 2) <= exR2));
+              if (!isExemptProp) {
+                const dx = curX - this.circX[ci], dz = curZ - this.circZ[ci];
+                const minD = cr + rI;
+                const d2 = dx * dx + dz * dz;
+                if (d2 < minD * minD) {
+                  const d = Math.sqrt(d2);
+                  const push = minD + 0.015;
+                  if (d > 1e-4) {
+                    curX = this.circX[ci] + (dx / d) * push;
+                    curZ = this.circZ[ci] + (dz / d) * push;
+                  } else {
+                    curX += push;
+                  }
+                  res.hitKind = k;
+                  any = true;
+                }
+              }
+            }
+            ci = this._circNext[ci];
+          }
+          /* 1b) Static oriented capsules: flowerPlanter, hedgeStrip, fences, gates, benches, parked cars/motos */
+          const capList = this._capGrid.get(this._gridKey(gx + ox, gz + oz));
+          if (capList) {
+            for (let ki0 = 0; ki0 < capList.length; ki0++) {
+              const ki = capList[ki0];
+              const kr = this.capR[ki];
+              if (kr <= 0 || py < this.capYMin[ki] || py > this.capYMax[ki]) continue;
+              const k = this.capKind[ki];
+              if (k === OBS_PROP && skipProps) continue;
+              const ax = this.capAx[ki], az = this.capAz[ki], bx = this.capBx[ki], bz = this.capBz[ki];
+              const abx = bx - ax, abz = bz - az, l2 = abx * abx + abz * abz;
+              if (k === OBS_PROP && hasExempt) {
+                const te = l2 > 1e-6 ? clamp(((exemptX - ax) * abx + (exemptZ - az) * abz) / l2, 0, 1) : 0;
+                if (((ax + abx * te) - exemptX) ** 2 + ((az + abz * te) - exemptZ) ** 2 <= exR2) continue;
+              }
+              const t = l2 > 1e-6 ? clamp(((curX - ax) * abx + (curZ - az) * abz) / l2, 0, 1) : 0;
+              const cx = ax + abx * t, cz = az + abz * t;
+              const dx = curX - cx, dz = curZ - cz;
+              const minD = kr + rI;
+              const d2 = dx * dx + dz * dz;
+              if (d2 < minD * minD) {
+                const d = Math.sqrt(d2);
+                const push = minD + 0.015;
+                if (d > 1e-4) {
+                  curX = cx + (dx / d) * push;
+                  curZ = cz + (dz / d) * push;
+                } else if (l2 > 1e-6) {
+                  const invL = 1 / Math.sqrt(l2);
+                  curX = cx - abz * invL * push;
+                  curZ = cz + abx * invL * push;
+                } else {
+                  curX += push;
+                }
+                res.hitKind = k;
+                any = true;
+              }
+            }
+          }
+        }
+      }
+
+      /* 2) Building walls & polygons */
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const walls = this._wallGrid.get(this._gridKey(gx + ox, gz + oz));
+          if (!walls) continue;
+          for (let wi = 0; wi < walls.length; wi++) {
+            const id = walls[wi];
+            if (py < this.wallYMin[id] || py > this.wallYMax[id]) continue;
+            const ax = this.wallAx[id], az = this.wallAz[id];
+            const bx = this.wallBx[id], bz = this.wallBz[id];
+            const abx = bx - ax, abz = bz - az;
+            const l2 = abx * abx + abz * abz;
+            if (l2 < 1e-6) continue;
+            const t = clamp(((curX - ax) * abx + (curZ - az) * abz) / l2, 0, 1);
+            const cx = ax + abx * t, cz = az + abz * t;
+            const dx = curX - cx, dz = curZ - cz;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < rI * rI) {
+              const d = Math.sqrt(d2);
+              const nx = d > 1e-4 ? dx / d : this.wallNx[id];
+              const nz = d > 1e-4 ? dz / d : this.wallNz[id];
+              const push = rI + 0.02;
+              curX = cx + nx * push;
+              curZ = cz + nz * push;
+              res.hitKind = OBS_WALL;
+              any = true;
+            }
+          }
+        }
+      }
+
+      /* 3) Dynamic disaster hazard circles & segments (craters, fires, rifts, fallen trees) */
+      for (let i = 0; i < this.hazCircCount; i++) {
+        if (Math.abs(py - this.hazCY[i]) > 2.8) continue;
+        const dx = curX - this.hazCX[i], dz = curZ - this.hazCZ[i];
+        const minD = this.hazCR[i] + rI;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD) {
+          const d = Math.sqrt(d2);
+          const push = minD + 0.02;
+          curX = this.hazCX[i] + (d > 1e-4 ? (dx / d) * push : push);
+          curZ = this.hazCZ[i] + (d > 1e-4 ? (dz / d) * push : 0);
+          res.hitKind = this.hazCKind[i];
+          any = true;
+        }
+      }
+      for (let i = 0; i < this.hazSegCount; i++) {
+        if (Math.abs(py - this.hazSY[i]) > 2.8) continue;
+        const ax = this.hazSAx[i], az = this.hazSAz[i];
+        const bx = this.hazSBx[i], bz = this.hazSBz[i];
+        const abx = bx - ax, abz = bz - az;
+        const l2 = abx * abx + abz * abz || 1;
+        const t = clamp(((curX - ax) * abx + (curZ - az) * abz) / l2, 0, 1);
+        const cx = ax + abx * t, cz = az + abz * t;
+        const dx = curX - cx, dz = curZ - cz;
+        const minD = this.hazSR[i] + rI;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD) {
+          const d = Math.sqrt(d2);
+          const push = minD + 0.02;
+          curX = cx + (d > 1e-4 ? (dx / d) * push : push);
+          curZ = cz + (d > 1e-4 ? (dz / d) * push : 0);
+          res.hitKind = this.hazSKind[i];
+          any = true;
+        }
+      }
+
+      if (!any) break;
+      res.hit = true;
+    }
+    if (res.hit) {
+      res.x = curX;
+      res.z = curZ;
     }
     return res;
   }
@@ -1603,6 +2777,7 @@ export class Orca25DBackend {
     this._nearObs = new Uint8Array(this.maxAgents);
     this._touched = new Uint8Array(this.maxAgents);
     this._wallStamp = new Int32Array(2048);
+    this._capStamp = new Int32Array(1024);
     this._vehStamp = new Int32Array(512);
     this._stamp = 0;
     this._hazOut = {
@@ -1800,11 +2975,16 @@ export class Orca25DBackend {
     const nbDist2 = nbDist * nbDist;
 
     let wallStamp = this._wallStamp;
+    let capStamp = this._capStamp;
     let vehStamp = this._vehStamp;
     if (obs) {
       if (obs.wallCount > wallStamp.length) {
         wallStamp = new Int32Array(Math.max(wallStamp.length * 2, obs.wallCount));
         this._wallStamp = wallStamp;
+      }
+      if (obs.capCount > capStamp.length) {
+        capStamp = new Int32Array(Math.max(capStamp.length * 2, obs.capCount));
+        this._capStamp = capStamp;
       }
       if (obs.vehCount > vehStamp.length) {
         vehStamp = new Int32Array(Math.max(vehStamp.length * 2, obs.vehCount));
@@ -1815,6 +2995,8 @@ export class Orca25DBackend {
     const wallNx = obs?.wallNx, wallNz = obs?.wallNz, wallYMin = obs?.wallYMin, wallYMax = obs?.wallYMax;
     const circX = obs?.circX, circZ = obs?.circZ, circR = obs?.circR, circYMin = obs?.circYMin, circYMax = obs?.circYMax;
     const circHead = obs?._circHead, circNext = obs?._circNext;
+    const capAx = obs?.capAx, capAz = obs?.capAz, capBx = obs?.capBx, capBz = obs?.capBz, capR = obs?.capR;
+    const capYMin = obs?.capYMin, capYMax = obs?.capYMax, capGrid = obs?._capGrid;
     const wallGrid = obs?._wallGrid;
 
     // 2) Solve 2.5D ORCA for each active agent
@@ -1837,7 +3019,7 @@ export class Orca25DBackend {
       // 2a) Static & Disaster Obstacle Half-Planes (tight AABB cell ranges + per-agent stamp dedup)
       if (obs) {
         let stamp = (this._stamp + 1) | 0;
-        if (stamp <= 0) { wallStamp.fill(0); vehStamp.fill(0); stamp = 1; }
+        if (stamp <= 0) { wallStamp.fill(0); capStamp.fill(0); vehStamp.fill(0); stamp = 1; }
         this._stamp = stamp;
 
         if (obs.polys.length > 0 && obs.isInsideBuilding(px, py, pz)) hasNearObs = 1;
@@ -1877,9 +3059,10 @@ export class Orca25DBackend {
             }
             let ci = circHead[hash2i(gx, gz, oMask)];
             while (ci >= 0 && nLines < 32) {
-              if (py >= circYMin[ci] && py <= circYMax[ci]) {
+              const cr = circR[ci];
+              if (cr > 0 && py >= circYMin[ci] && py <= circYMax[ci]) {
                 const rx = px - circX[ci], rz = pz - circZ[ci];
-                const combR = rI + circR[ci] + 0.03;
+                const combR = rI + cr + 0.03;
                 const maxD = combR + 2.2;
                 const d2 = rx * rx + rz * rz;
                 if (d2 < maxD * maxD) {
@@ -1893,6 +3076,32 @@ export class Orca25DBackend {
                 }
               }
               ci = circNext[ci];
+            }
+            const cList = capGrid?.get(((gx + 4096) << 13) | (gz + 4096));
+            if (cList) {
+              for (let k = 0; k < cList.length && nLines < 38; k++) {
+                const ki = cList[k];
+                if (capStamp[ki] === stamp) continue;
+                capStamp[ki] = stamp;
+                const kr = capR[ki];
+                if (kr <= 0 || py < capYMin[ki] || py > capYMax[ki]) continue;
+                const ax = capAx[ki], az = capAz[ki], bx = capBx[ki], bz = capBz[ki];
+                const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz;
+                const t = l2 > 1e-6 ? clamp(((px - ax) * sdx + (pz - az) * sdz) / l2, 0, 1) : 0;
+                const rx = px - (ax + sdx * t), rz = pz - (az + sdz * t);
+                const combR = rI + kr + 0.03;
+                const maxD = combR + 2.2;
+                const d2 = rx * rx + rz * rz;
+                if (d2 < maxD * maxD) {
+                  const d = Math.sqrt(d2);
+                  if (d < combR + 0.9) hasNearObs = 1;
+                  const nx = d > 1e-4 ? (rx / d) : (l2 > 1e-6 ? -sdz / Math.sqrt(l2) : 1);
+                  const nz = d > 1e-4 ? (rz / d) : (l2 > 1e-6 ? sdx / Math.sqrt(l2) : 0);
+                  const gap = d - combR;
+                  const minVn = gap <= 0.01 ? ((0.02 - gap) * invDt) : (-gap * invTauObs);
+                  nLines = this._pushNormalPlane(lines, nLines, nx, nz, minVn);
+                }
+              }
             }
           }
         }
@@ -2191,9 +3400,10 @@ export class Orca25DBackend {
             }
             let ci = obs._circHead[hash2i(gx, gz, oMask)];
             while (ci >= 0) {
-              if (py >= obs.circYMin[ci] && py <= obs.circYMax[ci]) {
+              const cr = obs.circR[ci];
+              if (cr > 0 && py >= obs.circYMin[ci] && py <= obs.circYMax[ci]) {
                 const rx = px - obs.circX[ci], rz = pz - obs.circZ[ci];
-                const minD = rI + obs.circR[ci] + 0.008;
+                const minD = rI + cr + 0.008;
                 const d2 = rx * rx + rz * rz;
                 if (d2 < minD * minD) {
                   const d = Math.sqrt(d2);
@@ -2205,6 +3415,29 @@ export class Orca25DBackend {
                 }
               }
               ci = obs._circNext[ci];
+            }
+            const cList = obs._capGrid.get(obs._gridKey(gx, gz));
+            if (cList) {
+              for (let k = 0; k < cList.length; k++) {
+                const ki = cList[k];
+                const kr = obs.capR[ki];
+                if (kr <= 0 || py < obs.capYMin[ki] || py > obs.capYMax[ki]) continue;
+                const ax = obs.capAx[ki], az = obs.capAz[ki], bx = obs.capBx[ki], bz = obs.capBz[ki];
+                const sdx = bx - ax, sdz = bz - az, l2 = sdx * sdx + sdz * sdz;
+                const t = l2 > 1e-6 ? clamp(((px - ax) * sdx + (pz - az) * sdz) / l2, 0, 1) : 0;
+                const qx = ax + sdx * t, qz = az + sdz * t;
+                const rx = px - qx, rz = pz - qz;
+                const minD = rI + kr + 0.008;
+                const d2 = rx * rx + rz * rz;
+                if (d2 < minD * minD) {
+                  const d = Math.sqrt(d2);
+                  const nx = d > 1e-4 ? (rx / d) : (l2 > 1e-6 ? -sdz / Math.sqrt(l2) : 1);
+                  const nz = d > 1e-4 ? (rz / d) : (l2 > 1e-6 ? sdx / Math.sqrt(l2) : 0);
+                  px = qx + nx * minD;
+                  pz = qz + nz * minD;
+                  touched = true;
+                }
+              }
             }
           }
         }
@@ -2546,7 +3779,11 @@ export class CrowdNavEngine {
       obstacles: {
         walls: this.obstacles.wallCount,
         polys: this.obstacles.polys.length,
-        circles: this.obstacles.circleCount,
+        circles: Math.max(0, this.obstacles.circleCount - this.obstacles._circTombstones),
+        capsules: Math.max(0, this.obstacles.capCount - this.obstacles._capTombstones),
+        waterSegs: this.obstacles._waterSegs.length,
+        waterPolys: this.obstacles._waterPolys.length,
+        waterCircles: this.obstacles._waterCircles.length,
         vehicles: this.obstacles.vehCount,
         hazardCircles: this.obstacles.hazCircCount,
         hazardSegments: this.obstacles.hazSegCount,
@@ -2624,16 +3861,54 @@ export function createLocalCrowdNavigator(opts = {}) {
     return info;
   }
 
-  function syncObstacles({ buildings, aabbBuf, aabbCount, treeData, extraTrees, props, replace = false } = {}) {
+  function syncObstacles({ buildings, polyVerts, polyOffsets, polyCount, aabbBuf, aabbCount, treeData, extraTrees, props, packed, replace = false } = {}) {
     if (replace) syncEngine.obstacles.clearStaticObstacles();
     if (buildings) syncEngine.obstacles.ingestBuildings(buildings);
+    if (polyVerts && polyOffsets && polyCount > 0) syncEngine.obstacles.ingestBuildingPolygonFlat(polyVerts, polyOffsets, polyCount);
     if (aabbBuf) syncEngine.obstacles.ingestObstacleAabbs(aabbBuf, aabbCount ?? -1);
     if (treeData || extraTrees) syncEngine.obstacles.ingestTreeData(treeData, extraTrees);
     if (props) syncEngine.obstacles.ingestStreetProps(props);
+    if (packed) syncEngine.obstacles.ingestPackedObstacles(packed);
     if (useWorker) {
       // Broadcast strictly structuredClone-safe flat TypedArrays (never raw MODB/SEATS objects -> 0 DataCloneError!)
       pool.broadcast({ op: 'loadStaticObstacles', snap: syncEngine.obstacles.exportStaticBuffers() });
     }
+  }
+
+  function ingestPackedObstacles(payload) {
+    if (!payload) return 0;
+    const n = syncEngine.obstacles.ingestPackedObstacles(payload);
+    if (useWorker && n > 0) {
+      pool.broadcast({ op: 'loadStaticObstacles', snap: syncEngine.obstacles.exportStaticBuffers() });
+    }
+    return n;
+  }
+
+  function replaceDynamicBuildings({ polyVerts, polyOffsets, polyCount, aabbBuf, aabbCount } = {}) {
+    syncEngine.obstacles.resetDynamicBuildings();
+    let added = 0;
+    if (polyVerts && polyOffsets && polyCount > 0) added += syncEngine.obstacles.ingestBuildingPolygonFlat(polyVerts, polyOffsets, polyCount);
+    else if (aabbBuf) added += syncEngine.obstacles.ingestObstacleAabbs(aabbBuf, aabbCount ?? -1);
+    if (useWorker) {
+      pool.broadcast({ op: 'loadStaticObstacles', snap: syncEngine.obstacles.exportStaticBuffers() });
+    }
+    return added;
+  }
+
+  function ingestWaterAndBasins(opts) {
+    const n = syncEngine.obstacles.ingestWaterAndBasins(opts);
+    if (useWorker && n > 0) {
+      pool.broadcast({ op: 'loadStaticObstacles', snap: syncEngine.obstacles.exportStaticBuffers() });
+    }
+    return n;
+  }
+
+  function evictObstaclesByTag(tag) {
+    const n = syncEngine.obstacles.evictObstaclesByTag(tag);
+    if (useWorker && n > 0) {
+      pool.broadcast({ op: 'loadStaticObstacles', snap: syncEngine.obstacles.exportStaticBuffers() });
+    }
+    return n;
   }
 
   function setDisasterHazards(hazards) {
@@ -2735,6 +4010,13 @@ export function createLocalCrowdNavigator(opts = {}) {
     router: syncEngine.router,
     loadNavGraph,
     syncObstacles,
+    replaceDynamicBuildings,
+    setNavSdf: (sdf) => syncEngine.obstacles.setNavSdf(sdf),
+    lockBaseWalls: () => syncEngine.obstacles.lockBaseWalls(),
+    ingestWaterAndBasins,
+    isInWater: (x, y, z, pad) => syncEngine.obstacles.isInWater(x, y, z, pad),
+    ingestPackedObstacles,
+    evictObstaclesByTag,
     setDisasterHazards,
     blockDisasterRadius,
     clearDisasterState,
@@ -2743,6 +4025,9 @@ export function createLocalCrowdNavigator(opts = {}) {
     findNearestNode: (x, z, l, r) => syncEngine.findNearestNode(x, z, l, r),
     evaluateCrosswalkGap: (p) => syncEngine.evaluateCrosswalkGap(p),
     resolveVehicleObbPoint: (px, py, pz, rI, out) => syncEngine.obstacles.resolveVehicleObbPoint(px, py, pz, rI, out),
+    resolveStaticPoint: (px, py, pz, rI, out, skipProps, exX, exZ, exR) => syncEngine.obstacles.resolveStaticPoint(px, py, pz, rI, out, skipProps, exX, exZ, exR),
+    steerAroundStaticInto: (out, px, py, pz, dx, dz, la, rI, exX, exZ, exR, prefSide) => syncEngine.obstacles.steerAroundStaticInto(out, px, py, pz, dx, dz, la, rI, exX, exZ, exR, prefSide),
+    measureStaticClearance: (x, y, z, rI, exX, exZ, exR) => syncEngine.obstacles.measureStaticClearance(x, y, z, rI, exX, exZ, exR),
     stepCrowd: (soa, dt, integrate = true) => syncEngine.stepCrowd(soa, dt, integrate),
     requestPathAsync,
     stepCrowdAsync,
