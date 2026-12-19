@@ -291,12 +291,12 @@ function createGbkStadiumLightRig(ctx) {
 
         // Soft entry bloom right out of the glowing lens + guaranteed extinction well before mesh tip
         float baseSoft = smoothstep(0.0, 0.014, d);
-        float topGuard = smoothstep(1.0, 0.62, d);
+        float topGuard = 1.0 - smoothstep(0.62, 1.0, d);
         float viewFade = smoothstep(0.08, 0.35, sinView);
 
         // True Gaussian radial beam irradiance: bold lush Mie atmospheric veil + strong glowing inner shaft (0.000 at edge!)
-        float outerRadial = exp(-r2 * 3.10) * smoothstep(1.0, 0.28, r2);
-        float innerRadial = exp(-r2 * 9.50) * smoothstep(1.0, 0.18, r2);
+        float outerRadial = exp(-r2 * 3.10) * (1.0 - smoothstep(0.28, 1.0, r2));
+        float innerRadial = exp(-r2 * 9.50) * (1.0 - smoothstep(0.18, 1.0, r2));
 
         // True Beer-Lambert exponential + inverse-square sky extinction (long dramatic fade dissolving seamlessly into night sky)
         float outerLong = exp(-d * 2.35) * pow(1.0 - d, 1.85) * topGuard;

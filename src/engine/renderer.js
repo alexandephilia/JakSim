@@ -184,6 +184,7 @@ const U = {
   uClPtr: { value: new THREE.Vector4(0, 418, 0, 0) }, uClPtrRad: { value: 32 },
   uHour: { value: 16 }, uFogRef: { value: new THREE.Vector3(6000, 900, 0) }, uFrameJ: { value: 0 }, uFogFar: { value: new THREE.Vector3(0.03, 0.2, 0) }, uFogFarCol: { value: new THREE.Color(0.7, 0.75, 0.8) }, uFogMie: { value: new THREE.Color(0.18, 0.14, 0.08) },
   uWallPBR: { value: null }, uTilePBR: { value: null }, uInteriorAtlas: { value: null }, uWaterNormTex: { value: null }, uWaterReflTex: { value: null }, uWaterReflMat: { value: new THREE.Matrix4() }, uWaterReflOn: { value: 0 }, uZoom: { value: 1.5 }, uPpm: { value: 1.5 }, uCel: { value: 0 }, uCelT: { value: 0 },
+  uOrthoDepth: { value: new THREE.Vector4() },
   uCamXZ: { value: new THREE.Vector2() }, uCullR: { value: 900 }, uHeightTex: { value: null },
   uFlash: { value: 0 }, uFlashPos: { value: new THREE.Vector3(0, 440, 0) }, uSmog: { value: 0.45 }, uHeat: { value: 0 }, uSunHeatGlow: { value: 0 }, uSunHeatWarp: { value: 0 }, uSteam: { value: 0 }, uStormDark: { value: 0 },
   uRainCell: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 1, 0)) },
@@ -739,18 +740,30 @@ vec2 mapUV(vec3 wp){ return (wp.xz - uMapXf.xy) / uMapXf.zw; }
 `;
 const GLSL_FRAG = `
 vec4 sampleWallPBR(vec2 uv, float cell) {
-  vec2 dU = clamp(dFdx(uv) * 0.46875, vec2(-0.011), vec2(0.011));
-  vec2 dV = clamp(dFdy(uv) * 0.46875, vec2(-0.011), vec2(0.011));
+  vec2 rawX = dFdx(uv), rawY = dFdy(uv);
+  float rate = max(length(rawX), length(rawY));
+  vec2 dU = clamp(rawX * 0.46875, vec2(-0.011), vec2(0.011));
+  vec2 dV = clamp(rawY * 0.46875, vec2(-0.011), vec2(0.011));
   vec2 org = vec2(mod(cell, 2.0) * 0.5, floor(cell * 0.5) * 0.5);
-  return textureGrad(uWallPBR, org + vec2(0.015625) + fract(uv) * 0.46875, dU, dV);
+  vec4 raw = textureGrad(uWallPBR, org + vec2(0.015625) + fract(uv) * 0.46875, dU, dV);
+  vec4 mean = cell < 0.5 ? vec4(0.515, 0.505, 0.939, 0.616)
+    : (cell < 1.5 ? vec4(0.518, 0.500, 0.841, 0.788)
+    : (cell < 2.5 ? vec4(0.514, 0.500, 0.935, 0.256) : vec4(0.511, 0.504, 0.916, 0.695)));
+  return mix(mean, raw, 1.0 - smoothstep(0.015, 0.060, rate));
 }
 vec4 sampleWallPBR(vec2 uv) { return sampleWallPBR(uv, 0.0); }
 #ifndef MOBILE_SHADER
 vec4 sampleTilePBR(vec2 uv, float cell) {
-  vec2 dU = clamp(dFdx(uv) * 0.46875, vec2(-0.011), vec2(0.011));
-  vec2 dV = clamp(dFdy(uv) * 0.46875, vec2(-0.011), vec2(0.011));
+  vec2 rawX = dFdx(uv), rawY = dFdy(uv);
+  float rate = max(length(rawX), length(rawY));
+  vec2 dU = clamp(rawX * 0.46875, vec2(-0.011), vec2(0.011));
+  vec2 dV = clamp(rawY * 0.46875, vec2(-0.011), vec2(0.011));
   vec2 org = vec2(mod(cell, 2.0) * 0.5, floor(cell * 0.5) * 0.5);
-  return textureGrad(uTilePBR, org + vec2(0.015625) + fract(uv) * 0.46875, dU, dV);
+  vec4 raw = textureGrad(uTilePBR, org + vec2(0.015625) + fract(uv) * 0.46875, dU, dV);
+  vec4 mean = cell < 0.5 ? vec4(0.501, 0.500, 0.832, 0.655)
+    : (cell < 1.5 ? vec4(0.509, 0.501, 0.896, 0.524)
+    : (cell < 2.5 ? vec4(0.517, 0.500, 0.911, 0.280) : vec4(0.511, 0.505, 0.928, 0.696)));
+  return mix(mean, raw, 1.0 - smoothstep(0.013, 0.052, rate));
 }
 #else
 vec4 sampleTilePBR(vec2 uv, float cell) { return sampleWallPBR(uv, 0.0); }
@@ -1587,7 +1600,15 @@ vec4 _wp = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 _wp = instanceMatrix * _wp;
 #endif
-_wp = modelMatrix * _wp; vWPos = _wp.xyz;`;
+_wp = modelMatrix * _wp; vWPos = _wp.xyz;
+#ifndef DISASTER_GHOST
+if (isOrthographic && uOrthoDepth.w != 0.0) {
+  vec3 relative = _wp.xyz - vec3(uOrthoDepth.x, 0.0, uOrthoDepth.y);
+  vec3 back = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+  gl_Position.z = uOrthoDepth.z + uOrthoDepth.w * dot(back, relative);
+}
+#endif
+`;
 const _L1_BUILD_KEYS = new Set(['water4', 'turap', 'trashBoom', 'roadSkirt', 'grogolCulvert', 'siteSurf', 'ggConcSlab', 'ggPaveBlk', 'ggPedGran', 'ggLawnTrf', 'monasPlaza', 'bikeGrn', 'upStripe', 'upZebra', 'parkPave']);
 const _L3_BUILD_KEYS = new Set(['street', 'streetD', 'shrubLeaf', 'shrubD', 'sig', 'fpole', 'flag', 'bar', 'pklBulb', 'parkLamp', 'parkHedge', 'parkBench', 'fenceBar', 'turapRail', 'jpl', 'jktBrandSign', 'towerSign', 'umb', 'railBufRed', 'railBufWht']);
 const _L4_BUILD_KEYS = new Set(['krl', 'tjLivery', 'contLivery', 'trnDoorOpen', 'trnDoorLeaf']);
@@ -1663,7 +1684,7 @@ function patch(mat, key, fn, opt) {
     Object.assign(sh.uniforms, U);
     if (_m.userData?.uni) Object.assign(sh.uniforms, _m.userData.uni);
     if (_allowRk && !sh.uniforms.uRkEnable) sh.uniforms.uRkEnable = { value: 0.0 };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n/*__JK_VLIB__*/\nvarying vec3 vWPos;\n' + (_allowRk ? 'uniform float uRkEnable;\nattribute vec4 aRkFade;\nvarying float vRkF;\n' : '')).replace('#include <project_vertex>', '#include <project_vertex>\n' + WPOS_V);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n/*__JK_VLIB__*/\nuniform vec4 uOrthoDepth;\nvarying vec3 vWPos;\n' + (_allowRk ? 'uniform float uRkEnable;\nattribute vec4 aRkFade;\nvarying float vRkF;\n' : ''));
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (isPropTier ? '#define PROP_TIER 1\n' : '') + '/*__JK_FLIB__*/\nvarying vec3 vWPos;\n' + (_allowRk ? 'uniform float uRkEnable;\nvarying float vRkF;\n' : ''));
     fn && fn(sh);
     installCraterShader(ctx, sh, { power: !_battery, water: /^water/.test(key), airborne: _noRise });
@@ -1671,6 +1692,8 @@ function patch(mat, key, fn, opt) {
     // keys in one program, merged by toolkit.js on that exact key: they
     // are shells to the blast. Glass and signage compile under their own key.
     if (_damage) installDamageShader(ctx, sh, _isPlainKey || _isUniEmi ? DAMAGE_ROLE.shell : damageRole(key));
+    // Insert before quake and collapse displacements, which can reproject the vertex.
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + WPOS_V);
     if (_allowRk) {
       if (sh.vertexShader.includes('#include <begin_vertex>')) {
         sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>

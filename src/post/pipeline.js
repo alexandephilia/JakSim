@@ -25,6 +25,13 @@ export function configureAoTargets(gtao) {
   }
 }
 
+// Fold the ~9 km view translation into clip Z in double precision.
+export function setOrthoDepth(out, camera, { x, y: z }) {
+  if (!camera.isOrthographicCamera) { out.w = 0; return; }
+  const v = camera.matrixWorldInverse.elements, p = camera.projectionMatrix.elements;
+  out.set(x, z, p[14] + p[10] * (v[2] * x + v[10] * z + v[14]), p[10]);
+}
+
 export function initPostPipeline(ctx) {
 ctx.pbrStyle ??= resolvePbrStyle();
   const {
@@ -172,7 +179,10 @@ class SceneRenderPass extends Pass {
     renderer.autoClear = true;
     renderer.setRenderTarget(this.rt);
     // WebGLRenderer clears both attachments via autoClear on render.
+    const depth = U.uOrthoDepth.value;
+    setOrthoDepth(depth, this.camera, U.uCamXZ.value);
     renderer.render(this.scene, this.camera);
+    depth.w = 0;
     this.lastCalls = renderer.info.render.calls;
     this.lastTris = renderer.info.render.triangles;
     renderer.autoClear = oldAutoClear;
@@ -329,7 +339,7 @@ const sscsPass = CFG.fastMobile ? {
         float cvx = clamp(-lapN * 0.9, 0.0, 1.0) * silK, ccv = clamp(lapN * 0.9, 0.0, 1.0) * silK;
         float dayG = (1.0 - smoothstep(0.35, 0.85, uNight)) * sunActive;
         float sunF = mix(0.35, 1.0, clamp(dot(N, uSunView), 0.0, 1.0)) * dayG + 0.30 * (1.0 - dayG);
-        float cavPx = 1.0 - smoothstep(0.18, 0.46, pxM);
+        float cavPx = 1.0 - smoothstep(0.12, 0.28, pxM);
         /* Configurable PBR preset cavity creases + convex edge catchlights */
         col *= 1.0 + (uCavCvx * cvx * sunF - uCavCcv * ccv) * cavZ * cavPx * rW * uAmt * sscsK;
       }
@@ -4986,7 +4996,7 @@ const GRADE = new ShaderPass({
         /* Selective organic spatial AA paired with hardware 4x MSAA (desktop) / 2x MSAA (mobile):
            skips subtle low-contrast surfaces already smoothed by MSAA while softening remaining
            high-contrast shader, specular, and alpha edges cleanly (zero fullscreen blur, fewer taps). */
-        float edgeMin = max(0.038, lMax * 0.125);
+        float edgeMin = max(0.026, lMax * 0.100);
         if (lRange > edgeMin) {
           vec3 sNW = max(texture2D(tDiffuse, sUv0 + vec2(-px.x,  px.y)).rgb, vec3(0.0));
           vec3 sNE = max(texture2D(tDiffuse, sUv0 + vec2( px.x,  px.y)).rgb, vec3(0.0));
@@ -5020,13 +5030,13 @@ const GRADE = new ShaderPass({
           vec3 rgbAvg = (2.0 * (sN + sS + sE + sW) + (sNW + sNE + sSW + sSE)) * (1.0 / 12.0);
           float subpixRaw = clamp(abs(lAvg - l0p) / max(lRange, 1e-4), 0.0, 1.0);
           float subpixS = smoothstep(0.0, 1.0, subpixRaw);
-          float subpixCap = mix(0.28, 0.10, smoothstep(0.45, 1.75, uZoomG));
+          float subpixCap = mix(0.42, 0.18, smoothstep(0.45, 2.00, uZoomG));
           float subpixK = subpixS * subpixS * subpixCap;
-          vec3 filtRgb = mix(aaRgb, rgbAvg, subpixK * 0.45);
-          float aaStrength = mix(0.56, 0.34, smoothstep(0.55, 1.95, uZoomG));
-          float edgeK = smoothstep(0.038, 0.150, lRange);
+          vec3 filtRgb = mix(aaRgb, rgbAvg, subpixK * 0.55);
+          float aaStrength = mix(0.76, 0.56, smoothstep(0.55, 2.20, uZoomG));
+          float edgeK = smoothstep(0.026, 0.125, lRange);
           float edgeFade = smoothstep(edgeMin, edgeMin + 0.020, lRange);
-          hdr0 = mix(hdr0, filtRgb, edgeFade * clamp(max(aaStrength * edgeK, subpixK), 0.0, 0.64));
+          hdr0 = mix(hdr0, filtRgb, edgeFade * clamp(max(aaStrength * edgeK, subpixK), 0.0, 0.80));
         }
       }
       /* [DEPTH-AWARE LINEAR HDR OPTICAL BOKEH COMPOSITE]

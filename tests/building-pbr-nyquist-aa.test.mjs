@@ -58,3 +58,14 @@ test('4. DPR cap stays low (<= 0.90) and default depth cavity stays softened wit
   assert.ok(p3.cavCvx <= 0.02, `default cavCvx too strong for un-AA'd depth cavity: ${p3.cavCvx}`);
   assert.ok(p3.cavCvx < p3.cavCcv);
 });
+
+test('5. renderer.js global PBR samplers and pipeline.js low-DPR FXAA-lite / cavity guards are locked', () => {
+  const ren = read('src/engine/renderer.js');
+  assert.ok(ren.includes('smoothstep(0.015, 0.060, rate)'), 'renderer.js sampleWallPBR must apply Nyquist derivative filter');
+  assert.ok(ren.includes('smoothstep(0.013, 0.052, rate)'), 'renderer.js sampleTilePBR must apply Nyquist derivative filter');
+
+  const pip = read('src/post/pipeline.js');
+  assert.ok(pip.includes('smoothstep(0.12, 0.28, pxM)'), 'pipeline.js must tighten un-AAd depth cavity range');
+  assert.ok(pip.includes('float edgeMin = max(0.026, lMax * 0.100);'), 'pipeline.js FXAA-lite edge threshold must match low-DPR tuning');
+  assert.ok(pip.includes('float aaStrength = mix(0.76, 0.56,'), 'pipeline.js FXAA-lite strength must match low-DPR tuning');
+});
