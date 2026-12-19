@@ -958,6 +958,8 @@ const LMK = { bins: new Map(), lat: [],
       g.setAttribute('aUEmiK', new THREE.BufferAttribute(ek, 4));
     };
 
+    const DETAIL_CELL_M = 420;
+    const DETAIL_CELL_R = 340;
     let _binCnt = 0;
     for (const [mat, arr] of this.bins) {
       if (allowYield) yield;
@@ -1008,7 +1010,7 @@ const LMK = { bins: new Map(), lat: [],
       const detailCells = mergeSet ? mergeSet.detail : new Map();
       const fineCells = mergeSet ? mergeSet.fine : new Map();
       const medCells = mergeSet ? mergeSet.med : new Map();
-      const bucketCellM = (canMergeSolid || canMergeSolidDS) ? 1024 : 1680;
+      const macroCellM = (canMergeSolid || canMergeSolidDS) ? 1024 : 1680;
       for (const g of arr) {
         if (allowYield && ((++_binCnt & 127) === 0)) yield;
         if (canMergeSolid || canMergeSolidDS) _stampArchSolidAttrs(g, mat);
@@ -1061,7 +1063,8 @@ const LMK = { bins: new Map(), lat: [],
             }
           }
         }
-        const k = Math.floor(cx / bucketCellM) + ',' + Math.floor(cz / bucketCellM);
+        const cellM = target === macroCells ? macroCellM : DETAIL_CELL_M;
+        const k = Math.floor(cx / cellM) + ',' + Math.floor(cz / cellM);
         if (!target.has(k)) target.set(k, []);
         target.get(k).push(g);
       }
@@ -1104,7 +1107,7 @@ const LMK = { bins: new Map(), lat: [],
           if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
           const [ix, iz] = k.split(',').map(Number);
           ctx.stageArchitecture?.(m); scene.add(m);
-          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * 1680, cz: (iz + 0.5) * 1680, cellR: 1200, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
+          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * DETAIL_CELL_M, cz: (iz + 0.5) * DETAIL_CELL_M, cellR: DETAIL_CELL_R, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
           for (const sg of part) sg.dispose();
           part.length = 0;
         }
@@ -1116,15 +1119,13 @@ const LMK = { bins: new Map(), lat: [],
       arr.length = 0;
       this.bins.delete(mat);
     }
-    /* Flush collapsed bucket sets (solid PBR, glass PBR, plain matte, plain metal -> 1024m macro / 640m detail!) */
+    /* Flush collapsed bucket sets (solid PBR, glass PBR, plain matte, plain metal -> 1024m/1680m macro / 420m detail) */
     const _flushCollapsedGen = function* (bSet, baseMat, rkMat) {
       const mLite = !!ctx.CFG?.mobileLite;
       const keepPick = false;
       const skipFine = mLite;
       const skipDet = !!ctx.CFG?.mobileUltra;
       const dense = bSet === bSolid || bSet === bSolidDS;
-      const cellSz = dense ? 1024 : 1680;
-      const cellR = dense ? 780 : 1200;
       for (const [, part] of landmarkDrawGroups(bSet.macro, dense)) {
         if (allowYield) yield;
         const g = mergeGeometries(part); if (!g) continue;
@@ -1162,7 +1163,7 @@ const LMK = { bins: new Map(), lat: [],
           if (hasRkAttr) m.customDepthMaterial = _rangkaDepthMat;
           const [ix, iz] = k.split(',').map(Number);
           ctx.stageArchitecture?.(m); scene.add(m);
-          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * cellSz, cz: (iz + 0.5) * cellSz, cellR, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
+          LMK_DETAIL.push({ m, mat: useMat, cx: (ix + 0.5) * DETAIL_CELL_M, cz: (iz + 0.5) * DETAIL_CELL_M, cellR: DETAIL_CELL_R, minZ: cfg.minZ, castZ: cfg.castZ, rangka: cfg.rangka });
           for (const sg of part) sg.dispose();
           part.length = 0;
         }
@@ -1199,7 +1200,7 @@ const LMK = { bins: new Map(), lat: [],
       m.matrixAutoUpdate = false; m.updateMatrix();
       const [ix, iz] = k.split(',').map(Number);
       ctx.stageArchitecture?.(m); scene.add(m);
-      LMK_DETAIL.push({ m, mat: _uniEmiMergedBase, cx: (ix + 0.5) * 1680, cz: (iz + 0.5) * 1680, cellR: 1200, minZ: 0.62, castZ: 99, rangka: false });
+      LMK_DETAIL.push({ m, mat: _uniEmiMergedBase, cx: (ix + 0.5) * DETAIL_CELL_M, cz: (iz + 0.5) * DETAIL_CELL_M, cellR: DETAIL_CELL_R, minZ: 0.62, castZ: 99, rangka: false });
       for (const sg of part) sg.dispose();
       part.length = 0;
     }

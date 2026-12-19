@@ -6,6 +6,8 @@ import path from 'node:path';
 import { createPedestrianPathPlanner } from '../src/sim/pedestrian/navigation/path-planner.js';
 import { classifyOsmBuildings } from '../scripts/audit-osm-quarantine.mjs';
 import { validateComplexPilot } from '../scripts/audit-hlod-pilot.mjs';
+import { VERIFIED_COMPOUND_GATES } from '../src/sim/spatial/barrier-compound-graph.js';
+import { GAMBIR_DROPOFF_SPECS } from '../src/sim/traffic/parking/gambir-dropoff-zone.js';
 
 test('1. Tahap 1 bundle purge: dynamic site-cohorts, zero motion vendor, zero human shims & capped citizen seed', () => {
   const fm = fs.readFileSync(path.resolve('src/world/buildings/facade-modules.js'), 'utf8');
@@ -119,4 +121,48 @@ test('4. Tahap 2b: tower-on-podium protection, multipolygon self-dup guard, worl
 
   const hlodSrc = fs.readFileSync(path.resolve('scripts/audit-hlod-pilot.mjs'), 'utf8');
   assert.equal(/\bMath\.random\s*\(/.test(hlodSrc), false, 'audit-hlod-pilot.mjs must be strictly deterministic');
+});
+
+test('5. Tahap 2c: 420m LMK_DETAIL + SignAtlas cell split, dead vendor-motion cleanup & Gambir complex single-source parity', () => {
+  const tk = fs.readFileSync(path.resolve('src/world/landmarks/toolkit.js'), 'utf8');
+  assert.ok(tk.includes('const DETAIL_CELL_M = 420;'), 'toolkit.js must declare DETAIL_CELL_M = 420');
+  assert.ok(tk.includes('const DETAIL_CELL_R = 340;'), 'toolkit.js must declare DETAIL_CELL_R = 340');
+  assert.ok(tk.includes('const macroCellM = (canMergeSolid || canMergeSolidDS) ? 1024 : 1680;'), 'toolkit.js must preserve macroCellM for overview draw-call efficiency');
+  const detailPushes = tk.match(/LMK_DETAIL\.push\([^\n]+/g) || [];
+  assert.ok(detailPushes.length >= 3, 'expected at least 3 LMK_DETAIL.push sites in toolkit.js');
+  for (const line of detailPushes) {
+    assert.equal(line.includes('1680') || line.includes('cellR: 1200'), false, `stale large cell on LMK_DETAIL.push: ${line}`);
+    assert.ok(line.includes('DETAIL_CELL_M') && line.includes('DETAIL_CELL_R'), `LMK_DETAIL.push must use DETAIL_CELL_M/R: ${line}`);
+  }
+
+  const sb = fs.readFileSync(path.resolve('src/world/landmarks/sign-atlas-batcher.js'), 'utf8');
+  assert.ok(sb.includes('const CELL_M = 420;'), 'sign-atlas-batcher.js must declare CELL_M = 420');
+
+  const vc = fs.readFileSync(path.resolve('vite.config.js'), 'utf8');
+  assert.equal(vc.includes('vendor-motion'), false, 'vite.config.js must remove dead vendor-motion chunk rule');
+
+  const pilot = JSON.parse(fs.readFileSync(path.resolve('sites/gambir-complex-pilot.json'), 'utf8'));
+  const pilotGates = pilot.physical.vehicleGates;
+  assert.equal(VERIFIED_COMPOUND_GATES.length, pilotGates.length, 'VERIFIED_COMPOUND_GATES length must match pilot JSON');
+  for (let i = 0; i < pilotGates.length; i++) {
+    assert.equal(VERIFIED_COMPOUND_GATES[i].id, pilotGates[i].id);
+    assert.equal(VERIFIED_COMPOUND_GATES[i].wayId, pilotGates[i].wayId);
+    assert.equal(VERIFIED_COMPOUND_GATES[i].compound, pilotGates[i].compound);
+    assert.equal(VERIFIED_COMPOUND_GATES[i].name, pilotGates[i].name);
+    assert.equal(VERIFIED_COMPOUND_GATES[i].x, pilotGates[i].x);
+    assert.equal(VERIFIED_COMPOUND_GATES[i].z, pilotGates[i].z);
+    assert.equal(VERIFIED_COMPOUND_GATES[i].role, pilotGates[i].role);
+  }
+
+  const pilotCanopies = pilot.semantic.dropoffCanopies;
+  assert.equal(GAMBIR_DROPOFF_SPECS.length, pilotCanopies.length, 'GAMBIR_DROPOFF_SPECS length must match pilot JSON');
+  for (let i = 0; i < pilotCanopies.length; i++) {
+    assert.equal(GAMBIR_DROPOFF_SPECS[i].id, pilotCanopies[i].id);
+    assert.equal(GAMBIR_DROPOFF_SPECS[i].wayId, pilotCanopies[i].wayId);
+    assert.equal(GAMBIR_DROPOFF_SPECS[i].targetX, pilotCanopies[i].x);
+    assert.equal(GAMBIR_DROPOFF_SPECS[i].targetZ, pilotCanopies[i].z);
+    assert.equal(GAMBIR_DROPOFF_SPECS[i].plazaX, pilotCanopies[i].plazaX);
+    assert.equal(GAMBIR_DROPOFF_SPECS[i].plazaZ, pilotCanopies[i].plazaZ);
+    assert.equal(GAMBIR_DROPOFF_SPECS[i].cap, pilotCanopies[i].capacity);
+  }
 });

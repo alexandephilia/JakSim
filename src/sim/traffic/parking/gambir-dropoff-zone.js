@@ -14,11 +14,19 @@
  * Pure ES Module — Zero Three.js, deterministic, zero hot-loop heap allocations.
  */
 import { STOP_RIDE_HAIL_BOARD, STOP_NONE } from '../../vehicle-ledger.js';
+import gambirComplexPilot from '../../../../sites/gambir-complex-pilot.json' with { type: 'json' };
 
-export const GAMBIR_DROPOFF_SPECS = Object.freeze([
-  { id: 'gambir_east_canopy', wayId: 'w557219812', targetX: 378.0, targetZ: -775.0, plazaX: 368.0, plazaZ: -775.0, cap: 2 },
-  { id: 'gambir_west_canopy', wayId: 'w201183557', targetX: 332.0, targetZ: -740.0, plazaX: 344.0, plazaZ: -740.0, cap: 2 },
-]);
+export const GAMBIR_DROPOFF_SPECS = Object.freeze(
+  gambirComplexPilot.semantic.dropoffCanopies.map(c => Object.freeze({
+    id: c.id,
+    wayId: c.wayId,
+    targetX: c.x,
+    targetZ: c.z,
+    plazaX: c.plazaX,
+    plazaZ: c.plazaZ,
+    cap: c.capacity,
+  }))
+);
 
 const _ptTmp = [0, 0, 0, 0];
 

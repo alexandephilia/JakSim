@@ -13,26 +13,24 @@
  * Pure ES Module — Zero Three.js, fully deterministic, zero hot-loop heap allocations.
  */
 
+import gambirComplexPilot from '../../../sites/gambir-complex-pilot.json' with { type: 'json' };
+
 const BAR_CELL = 32;
 
 /** Verified Gambir & Monas compound vehicle gates anchored to real OSM way IDs. */
-export const VERIFIED_COMPOUND_GATES = Object.freeze([
-  { id: 'gambir_gate_north_in',  compound: 'stasiun_gambir', name: 'Pintu Masuk Utara Stasiun Gambir',   wayId: 'w760144824',  x: 338.0, z: -977.5, role: 'entry' },
-  { id: 'gambir_gate_north_out', compound: 'stasiun_gambir', name: 'Pintu Keluar Utara Stasiun Gambir',  wayId: 'w760500379',  x: 338.0, z: -977.5, role: 'exit'  },
-  { id: 'gambir_gate_east_n',    compound: 'stasiun_gambir', name: 'Akses Timur Utara Stasiun Gambir',   wayId: 'w1485743285', x: 368.5, z: -874.5, role: 'both'  },
-  { id: 'gambir_gate_east_pej',  compound: 'stasiun_gambir', name: 'Akses Timur Pejambon Stasiun Gambir', wayId: 'w1228388095', x: 382.0, z: -825.5, role: 'both'  },
-  { id: 'gambir_gate_se',        compound: 'stasiun_gambir', name: 'Pintu Tenggara Stasiun Gambir',      wayId: 'w760500380',  x: 457.5, z: -568.0, role: 'entry' },
-  { id: 'gambir_gate_south_a',   compound: 'stasiun_gambir', name: 'Pintu Selatan Stasiun Gambir A',     wayId: 'w1160588294', x: 340.0, z: -547.5, role: 'both'  },
-  { id: 'gambir_gate_south_b',   compound: 'stasiun_gambir', name: 'Pintu Selatan Stasiun Gambir B',     wayId: 'w1160588295', x: 335.0, z: -545.5, role: 'entry' },
-]);
+export const VERIFIED_COMPOUND_GATES = Object.freeze(
+  gambirComplexPilot.physical.vehicleGates.map(g => Object.freeze({ ...g }))
+);
 
 /* Suppressed OSM barrier IDs already opened in landmark geometry (e.g. Pintu Timur Gambir apron) */
-const SUPPRESSED_BARRIER_IDS = new Set(['w1160588281']);
+const SUPPRESSED_BARRIER_IDS = new Set(gambirComplexPilot.physical.suppressedBarrierIds || []);
 
 /* Verified Gambir east waterfall wall + wing wall strictly south of open Pintu Timur crossing */
-const VERIFIED_STATIC_BARRIERS = Object.freeze([
-  { id: 'gambir_east_waterfall_wall', kind: 'wall', ax: 382.0, az: -769.2, bx: 387.5, bz: -751.0 },
-]);
+const VERIFIED_STATIC_BARRIERS = Object.freeze(
+  (gambirComplexPilot.physical.barriers || [])
+    .filter(b => Number.isFinite(b.ax) && Number.isFinite(b.az) && Number.isFinite(b.bx) && Number.isFinite(b.bz))
+    .map(b => Object.freeze({ id: b.id, kind: b.kind || 'wall', ax: b.ax, az: b.az, bx: b.bx, bz: b.bz }))
+);
 
 function _cellKey(cx, cz) {
   return ((cx + 2048) << 12) | (cz + 2048);

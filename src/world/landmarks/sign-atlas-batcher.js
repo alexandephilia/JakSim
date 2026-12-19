@@ -7,7 +7,7 @@ const ATLAS_SZ = 2048;
 const PAD_PX = 2;
 const MAX_PACK_W = 512;
 const MAX_PACK_H = 256;
-const CELL_M = 1024;
+const CELL_M = 420;
 
 export function parseSignVec3(s) {
   const m = /vec3\s*\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/.exec(s || '');
@@ -43,7 +43,7 @@ function createCanvas2D(w, h) {
  *
  * Collapses ~860 standalone 2-triangle sign draw calls and ~250 individual CanvasTextures into
  * 2-5 shared 2048x2048 atlas pages rendered through ONE compiled WebGL2 program (`archSignAtlas_shared`),
- * spatially chunked per 640 m cell and registered into `LMK_DETAIL` with `minZ: 0.72` and `castShadow = false`.
+ * spatially chunked per 420 m cell and registered into `LMK_DETAIL` with `minZ: 0.72` and `castShadow = false`.
  */
 export function createSignAtlasBatcher(ctx) {
   const { LMK_DETAIL, patch, renderer, rep, scene } = ctx;
@@ -397,7 +397,7 @@ export function createSignAtlasBatcher(ctx) {
     for (const p of opaquePages) { if (p.dirty) { p.tex.needsUpdate = true; p.dirty = false; } }
     for (const p of cutoutPages) { if (p.dirty) { p.tex.needsUpdate = true; p.dirty = false; } }
 
-    // 2. Merge queued quads per (atlasPage, 640m spatial cell) into LMK_DETAIL
+    // 2. Merge queued quads per (atlasPage, 420m spatial cell) into LMK_DETAIL
     for (const bucket of pendingCells.values()) {
       if (!bucket.geos.length) continue;
       const merged = mergeGeometries(bucket.geos);

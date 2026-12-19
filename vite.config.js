@@ -438,7 +438,6 @@ export default defineConfig({
         manualChunks(id, { getModuleInfo }) {
           if (/node_modules\/three\/build\/three\.(webgpu|tsl)\.js$/.test(id)) return 'vendor-webgpu';
           if (id.includes('node_modules/three')) return 'vendor-three';
-          if (id.includes('node_modules/motion')) return 'vendor-motion';
           if (id.includes('node_modules/martinez-polygon-clipping') || id.includes('node_modules/robust-predicates')) return 'landmarks-south';
           if (id.includes('/src/world-b/')) return 'world-b';
           if (id.includes('/src/ui/arch-debug-tools.js')) return 'arch-debug';

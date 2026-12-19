@@ -25,6 +25,22 @@ export function validateComplexPilot(doc) {
       if (!/^w\d{5,12}$/.test(g.wayId || '') || !Number.isFinite(g.x) || !Number.isFinite(g.z)) {
         errors.push(`invalid gate ${g?.id || '?'}`);
       }
+      if (!g.compound || typeof g.compound !== 'string' || !g.name || typeof g.name !== 'string') {
+        errors.push(`gate ${g?.id || '?'} missing compound/name`);
+      }
+    }
+  }
+  if (!Array.isArray(doc?.physical?.suppressedBarrierIds)) {
+    errors.push('physical.suppressedBarrierIds must be an array');
+  }
+  const barriers = doc?.physical?.barriers;
+  if (!Array.isArray(barriers) || barriers.length === 0) {
+    errors.push('physical.barriers must be non-empty');
+  } else {
+    for (const b of barriers) {
+      if (!Number.isFinite(b.ax) || !Number.isFinite(b.az) || !Number.isFinite(b.bx) || !Number.isFinite(b.bz)) {
+        errors.push(`barrier ${b?.id || '?'} missing finite segment endpoints`);
+      }
     }
   }
   if (!Array.isArray(doc?.physical?.walkableZones) || doc.physical.walkableZones.length === 0) {
@@ -84,19 +100,34 @@ function main() {
   }
 
   const tk = fs.readFileSync('src/world/landmarks/toolkit.js', 'utf8');
-  const denseCellM = tk.includes('dense ? 1024 : 1680') ? 1024 : 0;
-  const nonDenseCellM = tk.includes('dense ? 1024 : 1680') ? 1680 : 0;
+  const detM = /const\s+DETAIL_CELL_M\s*=\s*(\d+)/.exec(tk);
+  const detR = /const\s+DETAIL_CELL_R\s*=\s*(\d+)/.exec(tk);
+  const detailCellM = detM ? Number(detM[1]) : 0;
+  const detailCellR = detR ? Number(detR[1]) : 0;
+  const macroDenseM = tk.includes('? 1024 : 1680') ? 1024 : 0;
+  const macroNonDenseM = tk.includes('? 1024 : 1680') ? 1680 : 0;
+  const sb = fs.readFileSync('src/world/landmarks/sign-atlas-batcher.js', 'utf8');
+  const sbM = /const\s+CELL_M\s*=\s*(\d+)/.exec(sb);
+  const signCellM = sbM ? Number(sbM[1]) : 0;
   const targetHlodM = 420;
   const pilot = JSON.parse(fs.readFileSync('sites/gambir-complex-pilot.json', 'utf8'));
   const pilotCheck = validateComplexPilot(pilot);
+
+  const bcgSrc = fs.readFileSync('src/sim/spatial/barrier-compound-graph.js', 'utf8');
+  const gdzSrc = fs.readFileSync('src/sim/traffic/parking/gambir-dropoff-zone.js', 'utf8');
+  const bcgSingleSrc = bcgSrc.includes('gambir-complex-pilot.json');
+  const gdzSingleSrc = gdzSrc.includes('gambir-complex-pilot.json');
 
   console.log('=== JakSim HLOD Cell & Unified Complex Pilot Audit ===');
   for (const [k, b] of Object.entries(buckets)) {
     console.log(`  ${k.padEnd(15)} : ${String(b.files).padStart(3)} files | ${String(b.lines).padStart(6)} L | ${b.kb.toFixed(1).padStart(7)} KB | ${String(b.puts).padStart(5)} .put()`);
   }
-  console.log(`LMK_DETAIL cells: dense=${denseCellM} m (${((denseCellM / targetHlodM) ** 2).toFixed(1)}x area vs ${targetHlodM} m HLOD), non-dense=${nonDenseCellM} m (${((nonDenseCellM / targetHlodM) ** 2).toFixed(1)}x area vs ${targetHlodM} m HLOD)`);
+  console.log(`LMK macro cells: dense=${macroDenseM} m, non-dense=${macroNonDenseM} m`);
+  console.log(`LMK_DETAIL cells: ${detailCellM} m (cellR=${detailCellR} m, ${((detailCellM / targetHlodM) ** 2).toFixed(1)}x area vs ${targetHlodM} m HLOD)`);
+  console.log(`SignAtlas cells: ${signCellM} m (${((signCellM / targetHlodM) ** 2).toFixed(1)}x area vs ${targetHlodM} m HLOD)`);
+  console.log(`Single-source pilot consumers: barrier-compound-graph=${bcgSingleSrc ? 'OK' : 'MISSING'}, gambir-dropoff-zone=${gdzSingleSrc ? 'OK' : 'MISSING'}`);
   console.log(`Pilot sites/gambir-complex-pilot.json: ${pilotCheck.ok ? 'VALID' : 'INVALID -> ' + pilotCheck.errors.join('; ')}`);
-  if (!pilotCheck.ok) process.exit(1);
+  if (!pilotCheck.ok || !bcgSingleSrc || !gdzSingleSrc || detailCellM !== targetHlodM || signCellM !== targetHlodM) process.exit(1);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

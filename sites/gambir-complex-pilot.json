@@ -11,21 +11,22 @@
   "boundsXZ": [260, -870, 440, -680],
   "physical": {
     "vehicleGates": [
-      { "id": "gambir_gate_north_in",  "wayId": "w760144824",  "x": 338.0, "z": -977.5, "role": "entry" },
-      { "id": "gambir_gate_north_out", "wayId": "w760500379",  "x": 338.0, "z": -977.5, "role": "exit" },
-      { "id": "gambir_gate_east_n",    "wayId": "w1485743285", "x": 368.5, "z": -874.5, "role": "both" },
-      { "id": "gambir_gate_east_pej",  "wayId": "w1228388095", "x": 382.0, "z": -825.5, "role": "both" },
-      { "id": "gambir_gate_se",        "wayId": "w760500380",  "x": 457.5, "z": -568.0, "role": "entry" },
-      { "id": "gambir_gate_south_a",   "wayId": "w1160588294", "x": 340.0, "z": -547.5, "role": "both" },
-      { "id": "gambir_gate_south_b",   "wayId": "w1160588295", "x": 335.0, "z": -545.5, "role": "entry" }
+      { "id": "gambir_gate_north_in",  "compound": "stasiun_gambir", "name": "Pintu Masuk Utara Stasiun Gambir",   "wayId": "w760144824",  "x": 338.0, "z": -977.5, "role": "entry" },
+      { "id": "gambir_gate_north_out", "compound": "stasiun_gambir", "name": "Pintu Keluar Utara Stasiun Gambir",  "wayId": "w760500379",  "x": 338.0, "z": -977.5, "role": "exit"  },
+      { "id": "gambir_gate_east_n",    "compound": "stasiun_gambir", "name": "Akses Timur Utara Stasiun Gambir",   "wayId": "w1485743285", "x": 368.5, "z": -874.5, "role": "both"  },
+      { "id": "gambir_gate_east_pej",  "compound": "stasiun_gambir", "name": "Akses Timur Pejambon Stasiun Gambir", "wayId": "w1228388095", "x": 382.0, "z": -825.5, "role": "both"  },
+      { "id": "gambir_gate_se",        "compound": "stasiun_gambir", "name": "Pintu Tenggara Stasiun Gambir",      "wayId": "w760500380",  "x": 457.5, "z": -568.0, "role": "entry" },
+      { "id": "gambir_gate_south_a",   "compound": "stasiun_gambir", "name": "Pintu Selatan Stasiun Gambir A",     "wayId": "w1160588294", "x": 340.0, "z": -547.5, "role": "both"  },
+      { "id": "gambir_gate_south_b",   "compound": "stasiun_gambir", "name": "Pintu Selatan Stasiun Gambir B",     "wayId": "w1160588295", "x": 335.0, "z": -545.5, "role": "entry" }
     ],
+    "suppressedBarrierIds": ["w1160588281"],
     "walkableZones": [
       { "id": "gambir_forecourt_w", "name": "Pelataran Barat Stasiun Gambir", "x": 318.0, "z": -770.0, "surface": "plaza" },
       { "id": "gambir_forecourt_e", "name": "Pelataran Timur Stasiun Gambir", "x": 392.0, "z": -740.0, "surface": "plaza" },
       { "id": "gambir_kfc_plaza",   "name": "KFC & Halte Stasiun Gambir",     "x": 312.0, "z": -726.0, "surface": "plaza" }
     ],
     "barriers": [
-      { "id": "gambir_east_waterfall_wall", "kind": "fence_wall", "source": "barrier-compound-graph.js" }
+      { "id": "gambir_east_waterfall_wall", "kind": "wall", "ax": 382.0, "az": -769.2, "bx": 387.5, "bz": -751.0 }
     ]
   },
   "semantic": {
