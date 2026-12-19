@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "source": "public/compiled/world.json.gz",
+  "totalAudited": 108368,
+  "counts": {
+    "Verified": 22,
+    "Corroborated": 3840,
+    "Inferred": 103554,
+    "Conflicting": 937,
+    "Duplicate": 15,
+    "Invalid": 0,
+    "podiumTowerParts": 50
+  },
+  "strictSuppressCount": 15,
+  "strictSuppressIds": [
+    "r14717269",
+    "w1193274348",
+    "w1193274349",
+    "w1374830459",
+    "w1375974328",
+    "w1376546467",
+    "w1377913697",
+    "w1394939689",
+    "w1443046217",
+    "w1554473069",
+    "w482174768",
+    "w485782356",
+    "w485992193",
+    "w499790686",
+    "w501899848"
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "schema": "jaksim.complex.v1",
+  "id": "stasiun_gambir_complex",
+  "name": "Kompleks Stasiun Gambir",
+  "region": "gambir_core",
+  "verifiedIds": [
+    "w117761389",
+    "w557219812",
+    "w201183557"
+  ],
+  "boundsXZ": [260, -870, 440, -680],
+  "physical": {
+    "vehicleGates": [
+      { "id": "gambir_gate_north_in",  "wayId": "w760144824",  "x": 338.0, "z": -977.5, "role": "entry" },
+      { "id": "gambir_gate_north_out", "wayId": "w760500379",  "x": 338.0, "z": -977.5, "role": "exit" },
+      { "id": "gambir_gate_east_n",    "wayId": "w1485743285", "x": 368.5, "z": -874.5, "role": "both" },
+      { "id": "gambir_gate_east_pej",  "wayId": "w1228388095", "x": 382.0, "z": -825.5, "role": "both" },
+      { "id": "gambir_gate_se",        "wayId": "w760500380",  "x": 457.5, "z": -568.0, "role": "entry" },
+      { "id": "gambir_gate_south_a",   "wayId": "w1160588294", "x": 340.0, "z": -547.5, "role": "both" },
+      { "id": "gambir_gate_south_b",   "wayId": "w1160588295", "x": 335.0, "z": -545.5, "role": "entry" }
+    ],
+    "walkableZones": [
+      { "id": "gambir_forecourt_w", "name": "Pelataran Barat Stasiun Gambir", "x": 318.0, "z": -770.0, "surface": "plaza" },
+      { "id": "gambir_forecourt_e", "name": "Pelataran Timur Stasiun Gambir", "x": 392.0, "z": -740.0, "surface": "plaza" },
+      { "id": "gambir_kfc_plaza",   "name": "KFC & Halte Stasiun Gambir",     "x": 312.0, "z": -726.0, "surface": "plaza" }
+    ],
+    "barriers": [
+      { "id": "gambir_east_waterfall_wall", "kind": "fence_wall", "source": "barrier-compound-graph.js" }
+    ]
+  },
+  "semantic": {
+    "railPlatforms": [
+      { "id": "gambir_kai_main", "mode": "kai", "elevationM": 10.2, "capacity": 520, "areaM2": 6500 }
+    ],
+    "dropoffCanopies": [
+      { "id": "gambir_east_canopy", "wayId": "w557219812", "x": 378.0, "z": -775.0, "plazaX": 368.0, "plazaZ": -775.0, "capacity": 2 },
+      { "id": "gambir_west_canopy", "wayId": "w201183557", "x": 332.0, "z": -740.0, "plazaX": 344.0, "plazaZ": -740.0, "capacity": 2 }
+    ],
+    "parkingZones": [
+      { "id": "gambir_compound_surface_parking", "access": "internal_service_aisles", "barrierChecked": true }
+    ],
+    "pedestrianEntrances": [
+      { "id": "west_hall_entry",  "x": 318.0, "z": -770.0 },
+      { "id": "east_hall_entry",  "x": 392.0, "z": -740.0 },
+      { "id": "kfc_south_entry",  "x": 312.0, "z": -726.0 }
+    ],
+    "nearbyHaltes": [
+      { "id": "halte_gambir_kor2", "name": "Halte Gambir / Stasiun Gambir" }
+    ]
+  },
+  "visual": {
+    "hlodCellSizeM": 420,
+    "boundsXZ": [260, -870, 440, -680],
+    "destructiblePromotesOnHazard": true
+  }
+}

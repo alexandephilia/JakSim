@@ -1,4 +1,6 @@
 import architectureRegions from './architecture-regions.json' with {type:'json'};
+import worldQuarantine from './world-quarantine.json' with {type:'json'};
+const QUARANTINE_SUPPRESS_IDS = new Set(worldQuarantine?.strictSuppressIds || []);
 import { wallInset, insetHost, idSeed, hostHeight } from './host-frame.js';
 import { createArchitectureLOD } from './architecture-lod.js';
 import { THERESIA_CURATION } from '../landmarks/theresia-campus.js?curation-only';
@@ -1710,6 +1712,7 @@ for (const r of REC.b) { if (r.n === 'Menara BCA' || r.n === 'Kempinski Private 
     r._skipOverlap = true; continue;
   }
   if (MONAS_PARK_CLEANUP_IDS.has(r.id)) { r._skipOverlap = true; continue; }
+  if (QUARANTINE_SUPPRESS_IDS.has(r.id)) { r._skipOverlap = true; r._quarantined = true; continue; }
   if (isCourtPlazaFill(r, REC.b) || isKemendagriPlazaFill(r, REC.b)) { r._skipOverlap = true; continue; }
   // Unnamed synthetic house planted across the east forecourt entrance.
   // Match only this low-confidence placeholder, not neighbouring OSM roofs.

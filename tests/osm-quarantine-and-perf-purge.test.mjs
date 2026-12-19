@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { createPedestrianPathPlanner } from '../src/sim/pedestrian/navigation/path-planner.js';
 import { classifyOsmBuildings } from '../scripts/audit-osm-quarantine.mjs';
+import { validateComplexPilot } from '../scripts/audit-hlod-pilot.mjs';
 
 test('1. Tahap 1 bundle purge: dynamic site-cohorts, zero motion vendor, zero human shims & capped citizen seed', () => {
   const fm = fs.readFileSync(path.resolve('src/world/buildings/facade-modules.js'), 'utf8');
@@ -78,6 +79,44 @@ test('3. audit-osm-quarantine deterministically classifies all 6 evidence status
     Conflicting: 2,
     Duplicate: 1,
     Invalid: 1,
+    podiumTowerParts: 0,
   });
   assert.equal(res.quarantined, 4);
+});
+
+test('4. Tahap 2b: tower-on-podium protection, multipolygon self-dup guard, world-quarantine.json gate & Gambir Complex Pilot', () => {
+  // Tower taller than podium must be preserved (`podiumTowerParts`), and same-id multipolygon pieces must never self-dup!
+  const res = classifyOsmBuildings({
+    roads: [],
+    verifiedIds: new Set(['w_ver']),
+    buildings: [
+      { id: 'w_pod',   h: 20, lv: 5,  r: [[0, 0, 100, 0, 100, 100, 0, 100]] },
+      { id: 'w_tower', h: 80, lv: 20, r: [[20, 20, 60, 20, 60, 60, 20, 60]] },
+      { id: 'r_multi', h: 12, lv: 3,  r: [[200, 0, 260, 0, 260, 60, 200, 60]] },
+      { id: 'r_multi', h: 12, lv: 3,  r: [[205, 5, 255, 5, 255, 55, 205, 55]] },
+      { id: 'w_ver',   h: 10, lv: 2,  r: [[400, 0, 440, 0, 440, 40, 400, 40]] },
+    ],
+  });
+  assert.equal(res.counts.podiumTowerParts, 1, 'tower sitting on podium must NOT be quarantined as duplicate');
+  assert.equal(res.counts.Duplicate, 0, 'same-ID multipolygon relation parts must NOT self-duplicate');
+  assert.equal(res.strictSuppressIds.includes('w_tower'), false);
+  assert.equal(res.strictSuppressIds.includes('r_multi'), false);
+  assert.equal(res.strictSuppressIds.includes('w_ver'), false);
+
+  const qPath = path.resolve('src/world/buildings/world-quarantine.json');
+  assert.ok(fs.existsSync(qPath), 'world-quarantine.json must exist');
+  assert.ok(fs.statSync(qPath).size < 30 * 1024, 'world-quarantine.json must stay < 30 KB');
+  const qDoc = JSON.parse(fs.readFileSync(qPath, 'utf8'));
+  assert.equal(qDoc.version, 1);
+  assert.ok(Array.isArray(qDoc.strictSuppressIds));
+
+  const osmSrc = fs.readFileSync(path.resolve('src/world/buildings/osm-buildings.js'), 'utf8');
+  assert.ok(osmSrc.includes("world-quarantine.json") && osmSrc.includes('QUARANTINE_SUPPRESS_IDS.has(r.id)'), 'osm-buildings.js must wire QUARANTINE_SUPPRESS_IDS');
+
+  const pilot = JSON.parse(fs.readFileSync(path.resolve('sites/gambir-complex-pilot.json'), 'utf8'));
+  const check = validateComplexPilot(pilot);
+  assert.equal(check.ok, true, `gambir-complex-pilot.json invalid: ${check.errors.join(', ')}`);
+
+  const hlodSrc = fs.readFileSync(path.resolve('scripts/audit-hlod-pilot.mjs'), 'utf8');
+  assert.equal(/\bMath\.random\s*\(/.test(hlodSrc), false, 'audit-hlod-pilot.mjs must be strictly deterministic');
 });

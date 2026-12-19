@@ -114,10 +114,11 @@ export function classifyOsmBuildings({
   // 2) Filter & measure footprints, index into 32 m building spatial hash
   const items = [];
   const bldGrid = new Map();
-  const counts = { Verified: 0, Corroborated: 0, Inferred: 0, Conflicting: 0, Duplicate: 0, Invalid: 0 };
+  const counts = { Verified: 0, Corroborated: 0, Inferred: 0, Conflicting: 0, Duplicate: 0, Invalid: 0, podiumTowerParts: 0 };
   const topConflicts = [];
   const topDuplicates = [];
   const topInvalid = [];
+  const strictSuppressIds = [];
 
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
@@ -132,11 +133,14 @@ export function classifyOsmBuildings({
     const id = b.id || `b_${i}`;
     if (!st.valid || st.area < 10) {
       counts.Invalid++;
+      strictSuppressIds.push(id);
       if (topInvalid.length < 10) topInvalid.push({ id, area: +st.area.toFixed(1), verts: st.n, name: b.n || '' });
       continue;
     }
+    const lv = Number.isFinite(b.lv) ? b.lv : 0;
+    const h = Number.isFinite(b.h) ? b.h : (lv > 0 ? lv * 3.5 : 0);
     const item = {
-      idx: items.length, id, flat, st, name: b.n || '',
+      idx: items.length, id, flat, st, name: b.n || '', h, lv,
       verified: verifiedIds.has(id),
       cleanup: curatedCleanupIds.has(id),
       corroborated: corroboratedIds.has(id) || Boolean(b.n && String(b.n).trim().length > 0),
@@ -222,34 +226,46 @@ export function classifyOsmBuildings({
 
     if (conflictReason) {
       counts.Conflicting++;
+      if (conflictReason === 'road_centroid_overlap' && !it.name && it.st.area < 220) {
+        strictSuppressIds.push(it.id);
+      }
       if (topConflicts.length < 15) {
         topConflicts.push({ id: it.id, reason: conflictReason, ref: conflictRef, area: +it.st.area.toFixed(1), name: it.name });
       }
       continue;
     }
 
-    // Check Duplicate: >60% AABB overlap + centroid inside a larger non-invalid building
+    // Check Duplicate vs valid Tower-on-Podium (`podium_tower_part`)
     let dupOf = null;
+    let isPodiumTower = false;
     const nearB = bldGrid.get(_ck(Math.floor(it.st.cx / CELL), Math.floor(it.st.cz / CELL)));
     if (nearB) {
       const selfAabb = Math.max(1, (it.st.x1 - it.st.x0) * (it.st.z1 - it.st.z0));
       for (let j = 0; j < nearB.length; j++) {
         const ot = nearB[j];
-        if (ot.idx === it.idx) continue;
+        if (ot.idx === it.idx || ot.id === it.id) continue;
         if (ot.st.area < it.st.area * 1.02 && (ot.st.area !== it.st.area || ot.idx > it.idx)) continue;
         const ox = Math.max(0, Math.min(it.st.x1, ot.st.x1) - Math.max(it.st.x0, ot.st.x0));
         const oz = Math.max(0, Math.min(it.st.z1, ot.st.z1) - Math.max(it.st.z0, ot.st.z0));
         const ovRatio = (ox * oz) / selfAabb;
         if (ovRatio >= 0.60 && _pointInPoly(it.st.cx, it.st.cz, ot.flat)) {
+          const tallerPart = (it.h > ot.h * 1.35 && (it.h - ot.h) >= 4) || (it.h - ot.h) >= 8 || (it.lv - ot.lv) >= 3;
+          if (tallerPart) {
+            isPodiumTower = true;
+            break;
+          }
           dupOf = { id: ot.id, ratio: +ovRatio.toFixed(2) };
           break;
         }
       }
     }
-    if (dupOf) {
+    if (isPodiumTower) {
+      counts.podiumTowerParts++;
+    } else if (dupOf) {
       counts.Duplicate++;
+      if (!it.name) strictSuppressIds.push(it.id);
       if (topDuplicates.length < 15) {
-        topDuplicates.push({ id: it.id, dupOf: dupOf.id, ratio: dupOf.ratio, area: +it.st.area.toFixed(1), name: it.name });
+        topDuplicates.push({ id: it.id, dupOf: dupOf.id, ratio: dupOf.ratio, area: +it.st.area.toFixed(1), h: it.h, name: it.name });
       }
       continue;
     }
@@ -259,10 +275,13 @@ export function classifyOsmBuildings({
   }
 
   const total = counts.Verified + counts.Corroborated + counts.Inferred + counts.Conflicting + counts.Duplicate + counts.Invalid;
+  const uniqueSuppress = [...new Set(strictSuppressIds)].sort();
   return {
     total,
     counts,
     quarantined: counts.Conflicting + counts.Duplicate + counts.Invalid,
+    strictSuppressCount: uniqueSuppress.length,
+    strictSuppressIds: uniqueSuppress,
     topConflicts,
     topDuplicates,
     topInvalid,
@@ -273,27 +292,32 @@ function _scanLandmarkOwnershipAndRuntimeCost() {
   const verifiedIds = new Set();
   const curatedCleanupIds = new Set();
   const idRe = /\b(w\d{5,12}|r\d{5,12})\b/g;
-  const ownRe = /['"]((?:w|r)\d{5,12})['"]\s*:\s*\{[^}]*\bown\s*:\s*true/g;
+  const ownRe = /['"]((?:w|r)\d{5,12})['"]\s*:\s*\{[\s\S]{0,400}?\bown\s*:\s*true/g;
   const cleanupBlockRe = /CLEANUP_IDS\s*=\s*(?:new\s+Set\s*\()?\s*\[([\s\S]*?)\]/g;
 
   let putCalls = 0, lmkFiles = 0, lmkLines = 0;
   const hotspots = [];
-  const dir = 'src/world/landmarks';
-  if (fs.existsSync(dir)) {
+  for (const dir of ['src/world/landmarks', 'src/world/streetscape']) {
+    if (!fs.existsSync(dir)) continue;
     for (const fn of fs.readdirSync(dir)) {
       if (!fn.endsWith('.js')) continue;
       const full = path.join(dir, fn);
       const txt = fs.readFileSync(full, 'utf8');
-      lmkFiles++;
-      const lines = txt.split('\n').length;
-      lmkLines += lines;
-      const puts = (txt.match(/LMK\.put|\.put\(/g) || []).length;
-      putCalls += puts;
-      if (puts >= 250) hotspots.push({ file: fn, lines, puts });
+      if (dir === 'src/world/landmarks') {
+        lmkFiles++;
+        const lines = txt.split('\n').length;
+        lmkLines += lines;
+        const puts = (txt.match(/LMK\.put|\.put\(/g) || []).length;
+        putCalls += puts;
+        if (puts >= 250) hotspots.push({ file: fn, lines, puts });
+      }
       let m;
+      ownRe.lastIndex = 0;
       while ((m = ownRe.exec(txt)) !== null) verifiedIds.add(m[1]);
+      cleanupBlockRe.lastIndex = 0;
       while ((m = cleanupBlockRe.exec(txt)) !== null) {
         let im;
+        idRe.lastIndex = 0;
         while ((im = idRe.exec(m[1])) !== null) curatedCleanupIds.add(im[1]);
       }
     }
@@ -355,6 +379,19 @@ function main() {
     }),
   };
 
+  if (args.includes('--emit-quarantine')) {
+    const qOut = {
+      version: 1,
+      source: 'public/compiled/world.json.gz',
+      totalAudited: report.total,
+      counts: report.counts,
+      strictSuppressCount: report.strictSuppressCount,
+      strictSuppressIds: report.strictSuppressIds,
+    };
+    const qPath = 'src/world/buildings/world-quarantine.json';
+    fs.writeFileSync(qPath, JSON.stringify(qOut, null, 2) + '\n');
+    console.log(`[audit-osm-quarantine] Emitted ${qPath} (${qOut.strictSuppressCount} strict suppress IDs)`);
+  }
   if (outPath) {
     fs.writeFileSync(outPath, JSON.stringify(report, null, 2));
   }
@@ -363,7 +400,7 @@ function main() {
     return;
   }
   console.log(`=== JakSim Offline OSM Quarantine & HLOD Pilot Audit (region=${region}) ===`);
-  console.log(`Total buildings audited: ${report.total} | Quarantined: ${report.quarantined} (${((report.quarantined / Math.max(1, report.total)) * 100).toFixed(2)}%)`);
+  console.log(`Total buildings audited: ${report.total} | Quarantined: ${report.quarantined} (${((report.quarantined / Math.max(1, report.total)) * 100).toFixed(2)}%) | StrictSuppress: ${report.strictSuppressCount}`);
   for (const [k, v] of Object.entries(report.counts)) {
     console.log(`  ${k.padEnd(13)} : ${String(v).padStart(6)}  (${((v / Math.max(1, report.total)) * 100).toFixed(2)}%)`);
   }
