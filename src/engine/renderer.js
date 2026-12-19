@@ -763,7 +763,7 @@ vec4 sampleTilePBR(vec2 uv, float cell) {
   vec4 raw = textureGrad(uTilePBR, org + vec2(0.015625) + fract(uv) * 0.46875, dU, dV);
   vec4 mean = cell < 0.5 ? vec4(0.501, 0.500, 0.832, 0.655)
     : (cell < 1.5 ? vec4(0.509, 0.501, 0.896, 0.524)
-    : (cell < 2.5 ? vec4(0.517, 0.500, 0.911, 0.280) : vec4(0.511, 0.505, 0.928, 0.696)));
+    : (cell < 2.5 ? vec4(0.517, 0.500, 0.911, 0.280) : vec4(0.499, 0.500, 0.921, 0.721)));
   return mix(mean, raw, 1.0 - smoothstep(0.013, 0.052, rate));
 }
 #else
@@ -948,11 +948,12 @@ float archPbrRough(vec4 wp){
   return clamp(wp.a + (wp.a - 0.55) * 0.65 + (0.52 - wp.r) * 0.65, 0.14, 0.98);
 }
 float archFlatDeckMod(vec2 xz, float fw, float det){
-  vec2 dg = xz / 4.2, df = abs(fract(dg) - 0.5);
-  float dfw = max(fw / 4.2, 1e-4);
-  float ds = max(smoothstep(0.465 - dfw * 1.5, 0.5, df.x), smoothstep(0.465 - dfw * 1.5, 0.5, df.y)) * (1.0 - smoothstep(0.16, 0.42, dfw));
-  float st = smoothstep(0.42, 0.80, vnoise(xz * 0.08) * 0.65 + vnoise(xz * 0.19) * 0.35);
-  return mix(1.0, 0.90 + 0.18 * hash12(floor(dg)), det) * (1.0 - 0.30 * ds) * (1.0 - 0.28 * st);
+  vec2 dg = xz / 9.0, df = abs(fract(dg) - 0.5);
+  float dfw = max(fw / 9.0, 1e-4);
+  float ds = max(smoothstep(0.486 - dfw * 1.4, 0.5, df.x), smoothstep(0.486 - dfw * 1.4, 0.5, df.y)) * (1.0 - smoothstep(0.10, 0.28, dfw)) * det;
+  float broad = vnoise(xz * 0.055) * 0.58 + vnoise(xz * 0.15) * 0.42;
+  float st = smoothstep(0.46, 0.84, broad * 0.72 + vnoise(xz * 0.31) * 0.28);
+  return mix(1.0, 0.94 + 0.10 * broad, det) * (1.0 - 0.055 * ds) * (1.0 - 0.18 * st);
 }
 vec3 archWallToneVar(vec3 col, vec2 wallUv, vec2 xz, float macroK){
   if (macroK <= 0.01) return col;
@@ -1797,8 +1798,9 @@ function patch(mat, key, fn, opt) {
           vec4 _uPbr = vec4(0.5, 0.5, 0.84, 0.5);
           float _uDrip = 0.0, _uSplash = 0.0;
           if (_uDet > 0.01) {
-            vec2 _uPbrUv = _uRoof > 0.5 ? vWPos.xz * 0.28 : vec2(_uWallU, vWPos.y) * 0.28;
-            _uPbr = sampleWallPBR(_uPbrUv, 0.0);
+            _uPbr = _uRoof > 0.5
+              ? sampleTilePBR(vWPos.xz * 0.13, 3.0)
+              : sampleWallPBR(vec2(_uWallU, vWPos.y) * 0.28, 0.0);
             if (_uRoof < 0.90) {
               float _uDn = vnoise(vec2(_uWallU * 0.42, vWPos.y * 0.08)) * 0.65 + vnoise(vec2(_uWallU * 0.85, vWPos.y * 0.17)) * 0.35;
               _uDrip = smoothstep(0.52, 0.86, _uDn) * (1.0 - _uRoof) * _uDet;
@@ -1812,8 +1814,8 @@ function patch(mat, key, fn, opt) {
           vec2 _uBUv = _uRoof > 0.5 ? vWPos.xz : vec2(_uWallU, vWPos.y);
           float _uVarK = _uMacro * (_uMaxC > 0.72 ? 0.42 : 0.92);
           diffuseColor.rgb = archWallToneVar(diffuseColor.rgb, _uBUv, vWPos.xz, _uVarK);
-          if (_uRoof > 0.5 && vWPos.y > 3.5 && _uDet > 0.01 && _uMaxC <= 0.62) {
-            diffuseColor.rgb *= archFlatDeckMod(vWPos.xz, _uFw, _uDet);
+          if (_uRoof > 0.5 && vWPos.y > 3.5 && _uDet > 0.01 && diffuseColor.r <= diffuseColor.b * 1.38) {
+            diffuseColor.rgb *= mix(1.0, archFlatDeckMod(vWPos.xz, _uFw, _uDet), _uMaxC > 0.72 ? 0.55 : 1.0);
           }
           diffuseColor.rgb *= mix(1.0, 0.62 + 0.38 * _uPC, _uDet) * mix(_uGrnd, 1.0, _uRoof) * (1.0 - 0.22 * _uDrip - 0.20 * _uSplash);
           diffuseColor.rgb *= (1.0 + 0.072 * _uBev * (1.0 - uCel));` : '';

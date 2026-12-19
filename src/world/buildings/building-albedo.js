@@ -134,7 +134,7 @@ vec4 bldTileMean(float cell) {
   if (cell < 0.5) return vec4(0.501, 0.500, 0.832, 0.655);
   if (cell < 1.5) return vec4(0.509, 0.501, 0.896, 0.524);
   if (cell < 2.5) return vec4(0.517, 0.500, 0.911, 0.280);
-  return vec4(0.511, 0.505, 0.928, 0.696);
+  return vec4(0.499, 0.500, 0.921, 0.721);
 }
 vec4 bldWallMean(float cell) {
   if (cell < 0.5) return vec4(0.515, 0.505, 0.939, 0.616);
@@ -291,30 +291,30 @@ void bldRoofSurf(float seed, float sty, float isRoof, float glass, bool marbleS,
         bCol = srgb(mix(vec3(0.58,0.57,0.54), vec3(0.66,0.65,0.61), vnoise(bpos.xz * 0.2))) * (0.82 + 0.20 * wpm.b) * (1.0 - 0.16 * smoothstep(0.5, 0.8, vnoise(bpos.xz * 0.05 + seed)));
         bumpH = wpm.r * 0.55 + wpm.g * 0.38 * closeK; pbrR = wpm.a;
         } else {
-        /* atap datar arsitektural v4: deck beton & membran ballast 4x4 dari sampleTilePBR cell 3 + sambungan ekspansi 4.2m */
+        /* atap datar arsitektural v5: beton tuang monolitik seamless dari sampleTilePBR cell 3 + sambungan ekspansi tipis 9.0m */
+        vec2 _wp2Uv = vec2(bpos.z * 0.31 - bpos.x * 0.19, bpos.x * 0.31 + bpos.z * 0.19) + vec2(seed * 0.19);
         #ifdef MOBILE_SHADER
         vec4 wp1 = sampleWallPBRFilt(bpos.xz * 0.11 + vec2(seed * 0.07), 0.0);
-        vec4 wp2 = closeK > 0.0 ? sampleWallPBRFilt(bpos.xz * 0.38 + vec2(seed * 0.19), 0.0) : wp1;
+        vec4 wp2 = closeK > 0.0 ? sampleWallPBRFilt(_wp2Uv, 0.0) : wp1;
         #else
         vec4 wp1 = sampleTilePBRFilt(bpos.xz * 0.11 + vec2(seed * 0.07), 3.0);
-        vec4 wp2 = closeK > 0.0 ? sampleTilePBRFilt(bpos.xz * 0.38 + vec2(seed * 0.19), 3.0) : wp1;
+        vec4 wp2 = closeK > 0.0 ? sampleTilePBRFilt(_wp2Uv, 3.0) : wp1;
         #endif
-        vec2 _rnP = bpos.xz * 0.15 + seed, _rsP = bpos.xz * 0.06 + seed * 2.0;
+        vec2 _rnP = bpos.xz * 0.15 + seed, _rsP = bpos.xz * 0.055 + seed * 2.0;
         float n = vnoise(_rnP) * 0.68 + vnoise(_rnP * 2.1) * 0.32;
-        float stain = smoothstep(0.46, 0.78, vnoise(_rsP) * 0.68 + vnoise(_rsP * 2.1) * 0.32);
-        vec2 rGrid = bpos.xz / 4.2 + vec2(seed * 0.31, seed * 0.17);
+        float stain = smoothstep(0.46, 0.84, vnoise(_rsP) * 0.62 + vnoise(_rsP * 2.3) * 0.38);
+        vec2 rGrid = bpos.xz / 9.0 + vec2(seed * 0.31, seed * 0.17);
         vec2 rF = abs(fract(rGrid) - 0.5);
-        float rFw = max(fwW / 4.2, 1e-4);
-        float rSeam = max(smoothstep(0.47 - rFw * 1.4, 0.5, rF.x), smoothstep(0.47 - rFw * 1.4, 0.5, rF.y)) * (1.0 - smoothstep(0.16, 0.42, rFw));
-        float rTileV = mix(0.99, 0.94 + 0.10 * hash12(floor(rGrid) + seed * 1.7), roofNoiseAA);
+        float rFw = max(fwW / 9.0, 1e-4);
+        float rSeam = max(smoothstep(0.486 - rFw * 1.4, 0.5, rF.x), smoothstep(0.486 - rFw * 1.4, 0.5, rF.y)) * (1.0 - smoothstep(0.10, 0.28, rFw)) * roofNoiseAA;
         float rt = hash11(seed*8.1);
         vec3 rc = rt < 0.45 ? mix(vec3(0.46,0.47,0.46), vec3(0.58,0.57,0.54), n)
                 : rt < 0.72 ? mix(vec3(0.38,0.41,0.45), vec3(0.50,0.53,0.57), n)
                 : rt < 0.88 ? mix(vec3(0.48,0.45,0.40), vec3(0.58,0.55,0.49), n)
                 : mix(vec3(0.32,0.34,0.37), vec3(0.42,0.44,0.48), n);
-        bCol = srgb(rc) * rTileV * (1.0 - 0.26 * rSeam) * (1.0 - 0.28 * stain) * mix(0.66, 1.0, bldWallAO(wp1));
-        if (glass > 0.5) bCol = srgb(vec3(0.28,0.32,0.38)) * rTileV * (1.0 - 0.20 * rSeam) * mix(0.72, 1.0, bldWallAO(wp1));
-        bumpH = wp1.r * 0.98 + wp2.g * 0.48 * closeK - rSeam * 0.48; pbrR = bldWallRough(mix(wp1, wp2, 0.4 * closeK));
+        bCol = srgb(rc) * (1.0 - 0.06 * rSeam) * (1.0 - 0.22 * stain) * mix(0.82, 1.0, bldWallAO(wp1));
+        if (glass > 0.5) bCol = srgb(vec3(0.28,0.32,0.38)) * (1.0 - 0.05 * rSeam) * mix(0.86, 1.0, bldWallAO(wp1));
+        bumpH = wp1.r * 0.72 + wp2.g * 0.36 * closeK - rSeam * 0.10; pbrR = bldWallRough(mix(wp1, wp2, 0.4 * closeK));
   }
 }
 /* Tile/zinc roof sun glint and sky-specular gain (building-mat.js lighting), shared so the proxy roof

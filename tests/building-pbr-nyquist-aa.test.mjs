@@ -69,3 +69,34 @@ test('5. renderer.js global PBR samplers and pipeline.js low-DPR FXAA-lite / cav
   assert.ok(pip.includes('float edgeMin = max(0.026, lMax * 0.100);'), 'pipeline.js FXAA-lite edge threshold must match low-DPR tuning');
   assert.ok(pip.includes('float aaStrength = mix(0.76, 0.56,'), 'pipeline.js FXAA-lite strength must match low-DPR tuning');
 });
+
+test('6. roof Cell 3 flat decks stay monolithic with low-slope pitch routing and zero 4.2m checkerboard grids', () => {
+  const ren = read('src/engine/renderer.js');
+  const tk = read('src/world/landmarks/toolkit.js');
+  const albedo = read('src/world/buildings/building-albedo.js');
+
+  const deckStart = ren.indexOf('float archFlatDeckMod(');
+  const deckEnd = ren.indexOf('vec3 archWallToneVar(', deckStart);
+  assert.ok(deckStart > 0 && deckEnd > deckStart);
+  const deckBody = ren.slice(deckStart, deckEnd);
+  assert.doesNotMatch(deckBody, /xz\s*\/\s*4\.2/);
+  assert.doesNotMatch(deckBody, /hash12\(\s*floor\(/);
+  assert.match(deckBody, /xz\s*\/\s*9\.0/);
+
+  assert.match(ren, /_uRoof > 0\.5\s*\?\s*sampleTilePBR\(vWPos\.xz \* 0\.13,\s*3\.0\)/);
+  assert.match(ren, /vec4\(0\.499,\s*0\.500,\s*0\.921,\s*0\.721\)/);
+
+  assert.match(tk, /1\.0 - smoothstep\(0\.992,\s*0\.998,\s*_asWN\.y\)/);
+  assert.match(tk, /smoothstep\(0\.06,\s*0\.11,\s*_asSl\)/);
+  assert.match(tk, /float _asWarmClay = step\(diffuseColor\.b \* 1\.38,\s*diffuseColor\.r\)/);
+  assert.match(tk, /float _asFlatClay = step\(0\.992,\s*_asWN\.y\)/);
+  assert.match(tk, /vec4\(0\.499,\s*0\.500,\s*0\.921,\s*0\.721\)/);
+
+  const flatStart = albedo.indexOf('/* atap datar arsitektural v5:');
+  assert.ok(flatStart > 0);
+  const flatBody = albedo.slice(flatStart, albedo.indexOf('float bldRoofGlint(', flatStart));
+  assert.doesNotMatch(flatBody, /bpos\.xz\s*\/\s*4\.2/);
+  assert.doesNotMatch(flatBody, /hash12\(\s*floor\(/);
+  assert.match(flatBody, /bpos\.xz\s*\/\s*9\.0/);
+  assert.match(albedo, /return vec4\(0\.499,\s*0\.500,\s*0\.921,\s*0\.721\);/);
+});

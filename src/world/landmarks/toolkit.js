@@ -195,10 +195,13 @@ const _archSolidMergedBase = (() => {
       float _asMetal = clamp((fract(vArchM.w * 0.5) * 2.0 - 0.05) / 0.90, 0.0, 1.0);
       float _asFlood = floor(vArchM.w * 0.5) * 0.01;
       float _asSl = length(_asWN.xz);
-      float _asPitch = smoothstep(0.20, 0.34, _asWN.y) * (1.0 - smoothstep(0.92, 0.97, _asWN.y)) * step(0.18, _asSl) * (1.0 - step(0.45, _asMetal));
-      float _asFlatDeck = step(0.92, _asWN.y) * step(3.5, vWPos.y) * (1.0 - step(0.45, _asMetal)) * step(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 0.62);
-      vec2 _asRUv = vWPos.xz * 0.16;
-      float _asRCell = 3.0;
+      float _asPitch = smoothstep(0.20, 0.34, _asWN.y) * (1.0 - smoothstep(0.992, 0.998, _asWN.y)) * smoothstep(0.06, 0.11, _asSl) * (1.0 - step(0.45, _asMetal));
+      float _asWarmClay = step(diffuseColor.b * 1.38, diffuseColor.r) * step(diffuseColor.g * 1.18, diffuseColor.r);
+      float _asFlatClay = step(0.992, _asWN.y) * step(3.5, vWPos.y) * (1.0 - step(0.45, _asMetal)) * _asWarmClay;
+      float _asFlatDeck = step(0.992, _asWN.y) * step(3.5, vWPos.y) * (1.0 - step(0.45, _asMetal)) * (1.0 - _asWarmClay);
+      float _asMaxC = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+      vec2 _asRUv = _asFlatClay > 0.5 ? vWPos.xz * 0.34 : vWPos.xz * 0.13;
+      float _asRCell = _asFlatClay > 0.5 ? 0.0 : 3.0;
       if (_asPitch > 0.01) {
         vec2 _asDn2 = _asWN.xz / max(_asSl, 1e-4);
         vec2 _asEv2 = vec2(-_asDn2.y, _asDn2.x);
@@ -207,28 +210,27 @@ const _archSolidMergedBase = (() => {
         _asRCell = diffuseColor.r > diffuseColor.b * 1.15 ? 0.0 : 1.0;
       }
       float _asRRate = max(length(dFdx(_asRUv)), length(dFdy(_asRUv)));
-      if ((_asPitch > 0.01 || _asFlatDeck > 0.5) && _asDet > 0.01) {
+      float _asRW = max(_asPitch, max(_asFlatClay, _asFlatDeck));
+      if (_asRW > 0.01 && _asDet > 0.01) {
         vec4 _asRMean = _asRCell < 0.5 ? vec4(0.501, 0.500, 0.832, 0.655)
-          : (_asRCell < 1.5 ? vec4(0.509, 0.501, 0.896, 0.524) : vec4(0.511, 0.505, 0.928, 0.696));
+          : (_asRCell < 1.5 ? vec4(0.509, 0.501, 0.896, 0.524) : vec4(0.499, 0.500, 0.921, 0.721));
         vec4 _asRP = mix(_asRMean, sampleTilePBR(_asRUv, _asRCell), 1.0 - smoothstep(0.013, 0.052, _asRRate));
-        float _asRW = max(_asPitch, _asFlatDeck);
         _asP = mix(_asP, _asRP, _asRW);
-        float _asDeckMod = _asFlatDeck > 0.5 ? archFlatDeckMod(vWPos.xz, _asFw, _asDet) : 1.0;
+        float _asDeckMod = _asFlatDeck > 0.5 ? mix(1.0, archFlatDeckMod(vWPos.xz, _asFw, _asDet), _asMaxC > 0.72 ? 0.55 : 1.0) : 1.0;
         diffuseColor.rgb *= mix(1.0, (0.72 + 0.30 * archPbrAO(_asRP)) * _asDeckMod, _asRW * _asDet);
       }
       vec2 _asBUv = _asRoof > 0.5 ? vWPos.xz : vec2(vWPos.x + vWPos.z, vWPos.y);
-      float _asMaxC = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
       float _asVarK = (_asMetal < 0.45 ? _asMacro : 0.0) * (_asMaxC > 0.72 ? 0.42 : 0.92);
       diffuseColor.rgb = archWallToneVar(diffuseColor.rgb, _asBUv, vWPos.xz, _asVarK);
-      diffuseColor.rgb *= mix(1.0, 0.60 + 0.40 * archPbrAO(_asP), _asDet * (1.0 - max(_asPitch, _asFlatDeck) * 0.85)) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - 0.24 * _asDrip - 0.22 * _asSplash) * (1.0 - vArchM.y * _asWet);
+      diffuseColor.rgb *= mix(1.0, 0.60 + 0.40 * archPbrAO(_asP), _asDet * (1.0 - _asRW * 0.85)) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - 0.24 * _asDrip - 0.22 * _asSplash) * (1.0 - vArchM.y * _asWet);
       diffuseColor.rgb *= (1.0 + 0.068 * _asBev * (1.0 - uCel));`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { float _asBk = 0.034 * _asDet * smoothstep(0.95, 2.05, uZoom) * (1.0 - uCel * 0.90);
         float _asBumpAA = 1.0 - smoothstep(0.07, 0.24, _asFw);
         float _asWallBk = 0.095 * _asDet * _asBumpAA * smoothstep(0.52, 1.25, uZoom) * (1.0 - uCel * 0.88);
-        float _asRBk = mix(_asWallBk, 0.132 * _asDet * _asBumpAA * smoothstep(0.55, 1.35, uZoom) * (1.0 - uCel * 0.88), max(_asPitch, _asFlatDeck * 0.92));
+        float _asRBk = mix(_asWallBk, 0.132 * _asDet * _asBumpAA * smoothstep(0.55, 1.35, uZoom) * (1.0 - uCel * 0.88), _asRW);
         if (_asRBk > 0.002) {
-          float _asBH = max(_asPitch, _asFlatDeck) > 0.05 ? _asP.r : (_asP.r * 0.56 + _asP.g * 0.44);
+          float _asBH = _asRW > 0.05 ? _asP.r : (_asP.r * 0.56 + _asP.g * 0.44);
           vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.16), vec2(0.16));
           normal = bumpN(-vViewPosition, normal, _asdB * _asRBk * 7.0, faceDirection);
         } }`);
