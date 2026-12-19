@@ -478,6 +478,8 @@ export default defineConfig({
             if (m === 5) return 'landmarks-shared-cs';
             if (id.includes('/src/world/landmarks/')) return 'landmarks-core';
           }
+          if (id.includes('/src/world/buildings/site-cohorts-canonical.json')) return 'site-cohorts-canonical';
+          if (id.includes('/src/world/buildings/site-cohorts.json')) return 'site-cohorts';
           if (id.includes('/src/world/')) return 'city-world';
           if (id.includes('/src/sim/')) return 'city-sim';
           if (id.includes('/src/post/') || id.includes('/src/atmosphere/')) return 'city-atmosphere';

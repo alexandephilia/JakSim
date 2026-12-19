@@ -136,9 +136,6 @@ export function createPedestrianSystem(ctx, deps) {
     if (presenter) presenter.beginFrame();
     ctx._navDebugOverlay?.refresh?.(false);
 
-    // Rebuild dual-scale spatial hash BEFORE steering & physical occupancy checks
-    spatialHash.rebuild(PEDS);
-
     // SimCity Closed-Loop Bay & Drop-Off Arrivals + Stasiun Gambir KAI Rail Arrival Waves!
     mobility.consumeBayArrivals(PEDS, simT, (emergedPed) => {
       intentPlanner.assignNextGoal(emergedPed, simT);
@@ -149,7 +146,8 @@ export function createPedestrianSystem(ctx, deps) {
 
     let outdoorCnt = 0, indoorCnt = 0, liveDisasterReacting = 0;
     let liveBusway = 0, liveCarriageway = 0, liveSolid = 0, liveOutside = 0, liveFloating = 0;
-    let pathBudget = Math.max(8, Math.ceil(PEDS.length / 75));
+    pathPlanner.beginTick(6);
+    let pathBudget = Math.max(6, Math.ceil(PEDS.length / 220));
     const queuePressure = Math.min(1, (queueManager.getStats().queuedPeds || 0) / 28);
 
     const _tryAssign = (h) => {
@@ -294,7 +292,7 @@ export function createPedestrianSystem(ctx, deps) {
           intentPlanner.assignDisasterEvacuationGoal(h, _disOut, simT);
           stepPhysicsGait(h, safeDt, { inDisaster: true, disasterPose: _disOut.pose });
         } else if (h.needsReplan) {
-          if (pathBudget > 0) { pathBudget--; h.needsReplan = false; intentPlanner.assignNextGoal(h, simT, queuePressure); }
+          if (pathBudget > 0 && pathPlanner.hasBudget()) { pathBudget--; h.needsReplan = false; intentPlanner.assignNextGoal(h, simT, queuePressure); }
           else { h.speed = 0; h.vx = 0; h.vz = 0; h._lastStepDist = 0; stepPhysicsGait(h, safeDt, { isWaiting: true, inDisaster, disasterPose: _disOut.pose }); }
         } else if (h.wpIdx >= h.wpLen) {
           _onGoalReached(h, simT);
@@ -415,7 +413,7 @@ export function createPedestrianSystem(ctx, deps) {
     }
 
     spatialHash.rebuild(PEDS);
-    stats.overlapPairs = countPhysicalOccupancyOverlaps(PEDS, spatialHash);
+    if ((_simTick & 7) === 0) stats.overlapPairs = countPhysicalOccupancyOverlaps(PEDS, spatialHash);
     stats.activeHumans = PEDS.length;
     stats.outdoorHumans = outdoorCnt;
     stats.indoorHumans = indoorCnt;

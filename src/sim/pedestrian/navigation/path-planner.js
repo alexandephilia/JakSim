@@ -9,8 +9,21 @@
 export function createPedestrianPathPlanner(navWorld, stats) {
   const _pathBufX = new Float64Array(64);
   const _pathBufZ = new Float64Array(64);
+  let _tickBudget = Infinity;
+  let _tickUsed = 0;
+
+  function beginTick(maxCalls = 6) {
+    _tickBudget = maxCalls;
+    _tickUsed = 0;
+  }
+
+  function hasBudget() {
+    return _tickUsed < _tickBudget;
+  }
 
   function planPath(h, gx, gz, simT, opts = null) {
+    if (_tickUsed >= _tickBudget) return false;
+    _tickUsed++;
     if (stats) stats.pathPlans++;
     const mem = h.routeMem;
     const hasBlocked = mem && mem.activeBlockedCount(simT) > 0;
@@ -58,6 +71,8 @@ export function createPedestrianPathPlanner(navWorld, stats) {
   }
 
   return {
+    beginTick,
+    hasBudget,
     planPath,
     replanAroundObstacle,
   };

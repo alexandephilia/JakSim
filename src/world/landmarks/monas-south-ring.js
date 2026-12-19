@@ -120,6 +120,9 @@ export function initMonasSouthAndRing(ctx) {
       totalEmissiveRadiance += vec3(1.12, 1.06, 0.90) * (0.08 + 1.12 * smoothstep(0.06, 0.62, uNight));`);
   });
   const matBumnTerraP  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7d3a34, roughness: 0.74, metalness: 0.03 }), 'bumnTerPlz', { scale: 0.36, wetK: 0.28 });
+  const matBumnHedge   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x265428, roughness: 0.86, metalness: 0.02 }), 'bumnHedge',  { scale: 0.72, wetK: 0.22 });
+  const matBumnPucuk   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7c2d26, roughness: 0.84, metalness: 0.02 }), 'bumnPucuk',  { scale: 0.76, wetK: 0.22 });
+  const matBumnSoil    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.92, metalness: 0.01 }), 'bumnSoil',   { scale: 0.55, wetK: 0.30 });
   const matPerpDarkGls = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x1d1a16, roughness: 0.06, metalness: 0.22, ...w1PO }), 'perpDkGls', { floorH: 4.1, bayW: 2.2, envBoost: 1.75, nightLit: 1.30 });
   const matPerpCanopy  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6e0d0, roughness: 0.38, metalness: 0.24 }), 'perpCan',   { scale: 0.34, wetK: 0.18 });
   const matBalaiGls    = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x2f607d, roughness: 0.07, metalness: 0.14, ...w1PO }), 'balaiGls',  { floorH: 3.6, bayW: 2.1, envBoost: 1.80, nightLit: 1.10 });
@@ -1996,8 +1999,7 @@ export function initMonasSouthAndRing(ctx) {
         [-206, -198, 'ketapang_tier', 1.06], [-192, -198, 'tabebuya', 0.98], [-178, -196, 'angsana', 1.08],
         [-202, -158, 'ketapang_tier', 1.06], [-186, -158, 'palem', 1.00],    [-176, -150, 'angsana', 1.08],
         [-228, -176, 'palem', 1.02],         [-244, -176, 'ketapang_tier', 1.06], [-212, -108, 'angsana', 1.10],
-        /* Jl. Medan Merdeka Selatan frontage palms & mature shade trees (sv_telkom_sto_front.png & sv_mms_telkom_bsi.png!) */
-        [-228, -310, 'palem', 1.08],   [-214, -310, 'palem', 1.08],   [-198, -310, 'angsana', 1.14],
+        /* Jl. Medan Merdeka Selatan frontage palms & mature shade trees east of BUMN (BUMN frontage owned by BC.FRONT_PALMS!) */
         [-164, -310, 'angsana', 1.14], [-146, -310, 'ketapang_tier', 1.08], [-128, -310, 'angsana', 1.14],
         [-110, -310, 'palem', 1.06],   [-88, -311, 'angsana', 1.12],  [-46, -311, 'ketapang_tier', 1.08],
         /* Jl. Kebon Sirih north sidewalk boulevard shade trees (sv_kebon_sirih_north.png!) */
@@ -2348,31 +2350,34 @@ export function initMonasSouthAndRing(ctx) {
       const fEastCourt = frame(-256.0, -274.0, 0.045);
       LMK.put(matPedGranite,  box(fEastCourt, -3.4, 0, 0.04, 27.2, 0.15, 54.0), -1);
       LMK.put(matPavingBlock, box(fEastCourt, 2.0, -6.0, 0.10, 12.0, 0.115, 42.0), -1);
-      gg.emitFramedPlanter(fEastCourt, -6.5, -14.0, 0.14, 10.5, 2.8, { fill: 'lawn', flowers: true, fid: -1 });
-      gg.emitFramedPlanter(fEastCourt,  9.5,  14.0, 0.14, 11.5, 3.0, { fill: 'lawn', flowers: true, fid: -1 });
-      /* Crisp pedestrian zebra crosswalk, benches & glowing bollards stitching Danareksa East plaza into Kementerian BUMN fountain lawn */
+      /* Planter-rooted formal granite lawn beds strictly clear of laneWest, w1387200176 & ov_c3732a88ef (zero random blobs!) */
+      for (const pl of BC.EAST_COURT_PLANTERS) {
+        const fPl = frame(pl.x, pl.z, pl.yaw);
+        gg.emitFramedPlanter(fPl, 0, 0, 0.14, pl.w, pl.d, { fill: 'lawn', shrubs: false, fid: -1 });
+        LMK.put(matBumnHedge, box(fPl, 0, -(pl.d * 0.5 - 0.44), 0.48, pl.w - 0.82, 0.28, 0.34), -1);
+        LMK.put(matBumnHedge, box(fPl, 0,  (pl.d * 0.5 - 0.44), 0.48, pl.w - 0.82, 0.28, 0.34), -1);
+        LMK.put(matBumnSoil,  cyl(pl.x, pl.z, 0.46, 0.10, 0.72, 0.72, 14), -1);
+      }
+      /* Crisp pedestrian zebra crosswalk, benches & glowing bollards stitching Danareksa East plaza into Kementerian BUMN */
       for (let s = -2; s <= 2; s++) {
         LMK.put(matWhiteClean, box(frame(-266.2, -274.0, 0.045), 0, s * 0.92, 0.18, 6.2, 0.16, 0.44), -1);
       }
-      for (const dzB of [-6.0, 6.0]) {
-        LMK.put(w1Bronze, box(fEastCourt, 5.5, dzB, 0.15, 0.62, 0.46, 2.2), -1);
-        if (waSeatsCivic) {
-          const [sx, sz] = fEastCourt.P(5.5, dzB);
-          waSeatsCivic.push({ x: sx, z: sz, dir: 0, y: 0.64 });
-        }
-        const [bxE, bzE] = fEastCourt.P(-5.6, dzB * 0.72);
+      for (const bn of BC.EAST_COURT_BENCHES) {
+        const fBnE = frame(bn.x, bn.z, bn.yaw);
+        LMK.put(w1Bronze, box(fBnE, 0, 0, 0.15, 0.62, 0.46, 2.2), -1);
+        if (waSeatsCivic) waSeatsCivic.push({ x: bn.x, z: bn.z, dir: 0, y: 0.64 });
+      }
+      for (const [bxE, bzE] of [[-259.8, -291.5], [-259.8, -269.5]]) {
         LMK.put(matAndesite, cyl(bxE, bzE, 0.14, 0.82, 0.13, 0.13, 8), -1);
         LMK.put(lbGlow,      cyl(bxE, bzE, 0.92, 0.08, 0.135, 0.135, 8), -1);
       }
 
       /* 5) Multi-Species Curated Botanical Ensemble for Menara Danareksa & BUMN Center (01_front.jpg & 05_agus_salim.jpg!)
-            ZERO trees inside copper wave lobby or skybridge; authentic mix of Angsana(0), Trembesi(1), Royal Palm(3), Ketapang(11), Tabebuya(13) */
+            ZERO trees inside copper wave lobby, skybridge, or BUMN driveways; East BUMN court trees owned by BC.EAST_COURT_TREES */
       const danaTrees = [
         /* Flanking NW corner & Medan Merdeka Selatan avenue (matching 01_front.jpg lush corner framing with clear sign sightline!) */
         [-332, -308,  1, 1.05, 1.15], // majestic Trembesi shading NW intersection corner
         [-330, -316,  0, 0.95, 1.05], // Angsana along Merdeka Selatan sidewalk (clear of NW MENARA DANAREKSA sign)
-        [-264, -316, 11, 0.92, 1.02], // Ketapang Kencana flanking East VIP driveway gate
-        [-254, -314,  0, 0.98, 1.08], // Angsana framing BUMN entry
         /* Twin Royal Palm accents flanking the South-West Podium & Agus Salim entrance (05_agus_salim.jpg!) */
         [-317, -230,  3, 1.00, 1.12],
         [-316, -214,  3, 0.96, 1.08],
@@ -2385,9 +2390,7 @@ export function initMonasSouthAndRing(ctx) {
         [-356, -286,  3, 0.96, 1.08],
         [-355, -242, 11, 0.92, 1.04],
         [-353, -216,  0, 0.95, 1.06],
-        /* East BUMN Center shared courtyard shade trees */
-        [-252, -296, 11, 0.94, 1.04],
-        [-248, -264,  3, 0.98, 1.12],
+        /* Southern courtyard margin south of BUMN annex */
         [-254, -200,  0, 0.92, 1.02],
       ];
       for (const [tx, tz, sp, sxz, sy] of danaTrees) {
@@ -2409,16 +2412,36 @@ export function initMonasSouthAndRing(ctx) {
           LMK.put(matWhiteClean, box(fBumnSite, zi * 0.96, 21.5, 0.20, 0.46, 0.14, 5.2), -1);
         }
 
-        /* 2) Four manicured quadrant lawns with stepped andesite low planter walls framing the central plaza (`05_bumn_aerial` & `08_bumn_2025_wide`) */
+        /* 2) Four manicured quadrant lawns with stepped andesite low planter walls & continuous trimmed pangkas border hedges
+              (1:1 20z Google Maps Satellite — ZERO random floating shrub blobs!) */
         for (const lawn of BC.LAWNS) {
           const lr = lawn.map(([u, v]) => fBumnSite.P(u, v)), turf = ctx.LK.safeInset(lr, 0.34);
           LMK.put(matAndesite, ext([lr], PLINTH_EMBED_Y, BC.LAWN.curbTop), -1);
           if (turf) LMK.put(w1Green, ext([turf], BC.LAWN.curbTop - 0.06, BC.LAWN.grassTop), -1);
+          /* Continuous stepped architectural manicured pangkas border hedge strictly inset inside each quadrant lawn */
+          LMK.put(matBumnHedge, hollowParapet(lr, BC.LAWN.grassTop - 0.04, BC.LAWN.grassTop + 0.34, -0.78, 0.54), -1);
+          LMK.put(matBumnHedge, hollowParapet(lr, BC.LAWN.grassTop + 0.28, BC.LAWN.grassTop + 0.42, -0.88, 0.34), -1);
         }
-        for (const [qu, qv] of [[-13.2, -13.0], [13.2, -13.0], [-13.2, 11.8], [13.2, 11.8]]) {
-          const [sx, sz] = fBumnSite.P(qu, qv);
-          window.__EXTRA_SHRUBS.push([sx + 2.8, 0.42, sz - 2.4, qu * 0.1, 2.2, 0.85, 1.8, 0.20, 0.52, 0.22]);
-          window.__EXTRA_SHRUBS.push([sx - 2.6, 0.42, sz + 2.2, qv * 0.1, 1.9, 0.78, 1.6, 0.72, 0.26, 0.36]);
+        /* Four symmetrical white-coped circular ornamental planter rings on the SE & SW crescent lawns (20z Satellite 1:1) */
+        for (const [ru, rv, rOut] of BC.LAWN_RINGS) {
+          const [rx, rz] = fBumnSite.P(ru, rv), yL = BC.LAWN.grassTop;
+          const rIn = rOut - 0.34;
+          LMK.put(matPedGranite, new THREE.LatheGeometry([
+            [rOut, yL - 0.05], [rOut, yL + 0.24], [rIn, yL + 0.24], [rIn, yL + 0.04],
+          ].map(([x, y]) => new THREE.Vector2(x, y)), 24).translate(rx, 0, rz), -1);
+          LMK.put(matBumnSoil,  cyl(rx, rz, yL - 0.02, 0.16, rIn + 0.02, rIn + 0.02, 18), -1);
+          LMK.put(matBumnHedge, cyl(rx, rz, yL + 0.12, 0.36, 0.62, 0.82, 14), -1);
+          LMK.put(matBumnPucuk, cyl(rx, rz, yL + 0.42, 0.22, 0.28, 0.52, 12), -1);
+        }
+        /* Two symmetrical North Grove stepped planter beds flanking the flagpole terrace (clear of w1244102875 & lanes) */
+        for (const [, nu, nv, nw, nd, cTop, gTop] of BC.NORTH_BEDS) {
+          LMK.put(matAndesite, box(fBumnSite, nu, nv, PLINTH_EMBED_Y, nw, cTop - PLINTH_EMBED_Y, nd), -1);
+          LMK.put(w1Green,     box(fBumnSite, nu, nv, cTop - 0.06, nw - 0.68, gTop - (cTop - 0.06), nd - 0.68), -1);
+          const hw = nw * 0.5 - 0.66, hd = nd * 0.5 - 0.66;
+          LMK.put(matBumnHedge, box(fBumnSite, nu, nv - hd, gTop - 0.04, nw - 1.0, 0.36, 0.48), -1);
+          LMK.put(matBumnHedge, box(fBumnSite, nu, nv + hd, gTop - 0.04, nw - 1.0, 0.36, 0.48), -1);
+          LMK.put(matBumnHedge, box(fBumnSite, nu - hw, nv, gTop - 0.04, 0.48, 0.36, nd - 1.0), -1);
+          LMK.put(matBumnHedge, box(fBumnSite, nu + hw, nv, gTop - 0.04, 0.48, 0.36, nd - 1.0), -1);
         }
 
         /* 3) Terracotta-Red & Granite Circular Fountain Plaza (`05_bumn_aerial.jpg` + OSM `w1244102878` & `w1244102879`!) */
@@ -2496,6 +2519,18 @@ export function initMonasSouthAndRing(ctx) {
         const gLawnM = new THREE.BoxGeometry(18.7, 0.24, 3.9);
         gLawnM.translate(0, 0.42, 2.4);
         LMK.put(w1Green, fGate.toWorldGeo(gLawnM, 0, 0, 0), bumnFid);
+        /* Symmetrical flanking stepped stone planter beds & pucuk-merah border strips rooting the 6 Royal Palms (May 2025 SV 1:1) */
+        for (const sgn of [-1, 1]) {
+          const gWingBase = new THREE.BoxGeometry(9.6, 0.46, 2.10);
+          gWingBase.translate(sgn * 14.55, 0.08, 1.50);
+          LMK.put(matAndesite, fGate.toWorldGeo(gWingBase, 0, 0, 0), -1);
+          const gWingTurf = new THREE.BoxGeometry(9.0, 0.18, 1.62);
+          gWingTurf.translate(sgn * 14.55, 0.32, 1.50);
+          LMK.put(w1Green, fGate.toWorldGeo(gWingTurf, 0, 0, 0), -1);
+          const gWingPucuk = new THREE.BoxGeometry(8.8, 0.32, 0.46);
+          gWingPucuk.translate(sgn * 14.55, 0.52, 2.18);
+          LMK.put(matBumnPucuk, fGate.toWorldGeo(gWingPucuk, 0, 0, 0), -1);
+        }
         /* Crisp light granite monument plinth (`width = 13.8 m`, grounded cleanly into lawn mound!) */
         const gPlinth = new THREE.BoxGeometry(13.8, 0.52, 1.35);
         gPlinth.translate(0, 0.62, 2.25);
@@ -2544,15 +2579,13 @@ export function initMonasSouthAndRing(ctx) {
         putCivicCar(-236.2, -246.6, -0.067, matCarSilv,    0.30, 4.5, 1.86, 1.46);
         putCivicCar(-194.8, -264.0, Math.PI * 0.5 - 0.067, matCarBlk, 0.30, 4.6, 1.86, 1.48);
 
-        /* 8) Curated Tropical Trees framing East/West courtyard & monument flanks (ZERO sightline obstruction!) */
+        /* 8) Symmetrical, zero-overlap formal trees strictly sourced from bumn-court-plan.js (verified against OSM roads & lawns) */
         for (const [tx, tz, sp, sxz, sy] of [
-          [-236.5, -304.5,  3, 0.96, 1.12], // Royal Palm NW lawn corner
-          [-201.5, -305.5,  3, 0.96, 1.12], // Royal Palm NE lawn corner
-          ...BC.DIAG_TREES, // Ketapang Kencana, clear of the OSM diagonal paths
-          [-237.5, -256.5, 13, 0.86, 0.96], // Tabebuya accent SW courtyard
-          [-200.5, -257.5, 13, 0.86, 0.96], // Tabebuya accent SE courtyard
-          [-241.5, -315.5,  0, 0.78, 0.88], // Angsana flanking West of street monument (clear of fence & Garuda)
-          [-198.5, -316.5,  0, 0.78, 0.88], // Angsana flanking East of street monument
+          ...BC.DIAG_TREES,
+          ...BC.LAWN_TREES,
+          ...BC.NORTH_GROVE_TREES,
+          ...BC.FRONT_PALMS,
+          ...BC.EAST_COURT_TREES,
         ]) {
           ctx.state.EXTRA_TREES.push([tx, tz, sp, sxz, sy, 2]);
         }
@@ -2576,6 +2609,7 @@ export function initMonasSouthAndRing(ctx) {
     }
 
     for (let x = -310; x <= 385; x += 26) {
+      if (x >= -256 && x <= -188) continue; // Kementerian BUMN owns its ceremonial north frontage, monument & gates!
       const zS = -322.5 - (x + 150) * 0.044;
       LMK.put(matDarkCharc, cyl(x, zS, 0.20, 6.4, 0.11, 0.18, 8), -1);
       LMK.put(matDarkCharc, new THREE.BoxGeometry(1.9, 0.12, 0.14).translate(x, 6.35, zS), -1);

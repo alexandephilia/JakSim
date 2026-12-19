@@ -13,8 +13,6 @@ import {
 } from './jakarta-retail-kits.js';
 import { loadParcelAssets } from './parcel-loader.js';
 import { canBindFrontage } from './site-frontage.js';
-import legacySites from './site-cohorts.json' with { type:'json' };
-import canonicalSites from './site-cohorts-canonical.json' with { type:'json' };
 import { createSiteSurfaceMaterial } from './site-surface-mat.js';
 import {
   preparePrimitiveTemplates, CellGeometryBuilder, PlaceStreamer,
@@ -143,9 +141,14 @@ export function initFacadeModules(ctx) {
     const parcelStore = parcelAssets?.store || null;
     ctx.PARCEL_STORE = parcelStore;
     const outputs = parcelAssets?.meta?.outputs;
-    const cohort = outputs?.['public/compiled/parcels-canonical.bin.gz'] ? canonicalSites : legacySites;
+    const isCanonical = Boolean(outputs?.['public/compiled/parcels-canonical.bin.gz']);
     const opts = new URLSearchParams(location.search);
     const useSites = parcelStore && opts.get('cohorts') !== '0';
+    const cohort = useSites
+      ? (isCanonical
+          ? (await import('./site-cohorts-canonical.json', { with: { type: 'json' } })).default
+          : (await import('./site-cohorts.json', { with: { type: 'json' } })).default)
+      : null;
     if (useSites && (cohort.version !== 1 || !Object.values(outputs || {}).includes(cohort.key) ||
         !Object.values(outputs || {}).includes(cohort.world))) throw new Error('jakarta.auto / cohort / bind: stale JKP7 or world pack');
     const mounts = useSites ? cohort.mounts : null;
@@ -741,7 +744,7 @@ export function initFacadeModules(ctx) {
         return Promise.resolve(hit);
       }
       if (sitePageInFlight.has(key)) return sitePageInFlight.get(key);
-      const suffix = cohort === canonicalSites ? '-canonical' : '';
+      const suffix = isCanonical ? '-canonical' : '';
       const logical = 'compiled/front' + suffix + '_' + key + '.bin.gz';
       const versionTag = String(cohort.pages[key] || '');
       const p = fetchCachedArrayBuffer(assetManager.resolveUrl(logical), { versionTag, namespace: 'sitepage' })

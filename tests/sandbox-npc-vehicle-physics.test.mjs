@@ -406,8 +406,6 @@ test('6. AST lexical-scope undeclared-identifier gate catches missing imports an
     'src/sim/traffic/diagnostics/gambir-traffic-audit.js',
     'src/sim/agent-behavior-core.js',
     'src/sim/nav-world-tiles.js',
-    'src/sim/human-sim.js',
-    'src/sim/human-presenter.js',
     'src/sim/pedestrian/index.js',
     'src/sim/pedestrian/contracts/states.js',
     'src/sim/pedestrian/contracts/invariants.js',

@@ -334,7 +334,15 @@ export function createPopulationManager({
         intentPlanner.assignNextGoal(h, 0);
       }
     } else {
-      intentPlanner.assignNextGoal(h, 0);
+      if (created < 64) {
+        intentPlanner.assignNextGoal(h, 0);
+      } else {
+        h.intentKind = INTENT_CIVIC_ERRAND;
+        h.intentReason = 'Menentukan rute awal di Gambir';
+        h.currentActivity = 'Menentukan rute di Gambir';
+        h.st = ST_WALK_SURFACE;
+        h.needsReplan = true;
+      }
     }
 
     PEDS.push(h);

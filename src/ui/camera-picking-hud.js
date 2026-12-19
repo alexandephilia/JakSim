@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { animate, press } from 'motion';
 import { bindHudPanels, bindSegments } from './hud-panels.js';
 import { bindWeatherHorizon } from './weather-horizon.js';
 import { createCurveSelector, JAKARTA_SCHEDULE_MODES } from './curve-selector.js';
@@ -2153,7 +2152,7 @@ function updateHere() {
   }
   if (txt === _hereTxt) return;
   _hereTxt = txt; hereEl.textContent = txt;
-  if (!REDUCED) animate(hereEl, { opacity: [0.55, 1] }, { duration: 0.22 });
+  if (!REDUCED) hereEl?.animate?.([{ opacity: 0.55 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
 }
 let LABELS_ON = true, _lblKey = '', _hudKey = '', _miniKey = '';
 const _lblAccepted = [];
@@ -2458,11 +2457,13 @@ const toggleCel = () => { const nx = !(CEL.loading ? true : CEL.on); ctx.audio?.
 $('#celb').addEventListener('click', toggleCel);
 addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; if (e.key === 'c' || e.key === 'C') toggleCel(); });
 if (!REDUCED) {
-  const stopPress = press(document.querySelectorAll('.ui button:not(#schedBtn)'), el => {
-    animate(el, { scale: 0.93 }, { type: 'spring', stiffness: 700, damping: 30 });
-    return () => animate(el, { scale: 1 }, { type: 'spring', stiffness: 500, damping: 22 });
+  const btns = [...document.querySelectorAll('.ui button:not(#schedBtn)')];
+  const onDown = (e) => e.currentTarget.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(0.93)' }], { duration: 90, easing: 'cubic-bezier(0.2,0.8,0.2,1)', fill: 'forwards' });
+  const onUp = (e) => e.currentTarget.animate?.([{ transform: 'scale(0.93)' }, { transform: 'scale(1)' }], { duration: 150, easing: 'cubic-bezier(0.2,1.2,0.4,1)', fill: 'forwards' });
+  for (const b of btns) { b.addEventListener('pointerdown', onDown); b.addEventListener('pointerup', onUp); b.addEventListener('pointercancel', onUp); b.addEventListener('pointerleave', onUp); }
+  ctx.resources.getScope('hud-panels').trackCleanup(() => {
+    for (const b of btns) { b.removeEventListener('pointerdown', onDown); b.removeEventListener('pointerup', onUp); b.removeEventListener('pointercancel', onUp); b.removeEventListener('pointerleave', onUp); }
   });
-  ctx.resources.getScope('hud-panels').trackCleanup(stopPress);
 }
 if ($('#st')) $('#st').textContent = TREES.length.toLocaleString('id-ID'); if ($('#sp')) $('#sp').textContent = PEDS.length.toLocaleString('id-ID');
 window.__jaksimJump = (x, z, zoom, yaw, proj = 0, hour = null) => {

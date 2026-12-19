@@ -121,7 +121,7 @@ export async function initTrainsPedsLife(ctx) {
 
   await tick0();
   const MAX_ACTIVE_SLOTS = CFG.mobileLite ? Math.max(DEFAULT_MOBILE_ACTIVE_SLOTS, 640) : Math.max(DEFAULT_DESKTOP_ACTIVE_SLOTS, 1600);
-  const CITIZEN_CAPACITY = CFG.mobileLite ? LIVING_MOBILE_CITIZENS : LIVING_DESKTOP_CITIZENS;
+  const CITIZEN_CAPACITY = CFG.mobileLite ? Math.min(LIVING_MOBILE_CITIZENS, 32000) : Math.min(LIVING_DESKTOP_CITIZENS, 80000);
   const worldStore = ctx.worldStore || (ctx.worldStore = createWorldStateStore({ maxLeases: CFG.mobileLite ? 16384 : 65536 }));
   worldStore.buildings = CITY_INTEL;
   worldStore.trips = txMgr;

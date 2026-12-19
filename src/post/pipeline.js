@@ -5357,12 +5357,6 @@ const GRADE = new ShaderPass({
         float vib = 0.15 * rW * uAmt * (1.0 - satD * 0.85) * (1.0 - uNight * 0.38) * (1.0 - uWet * 0.18);
         disp = clamp(mix(vec3(lum(disp)), disp, 1.0 + vib), 0.0, 1.0);
       }
-      /* [SR] Subtle architectural neutral finish */
-      if (rW > 0.01 && uStyl > 0.01) {
-        float kS = rW * uAmt * uStyl * (1.0 - uNight * 0.65), lD = lum(disp);
-        vec3 tone = mix(vec3(0.98, 1.00, 1.02), vec3(1.0, 1.0, 1.0), smoothstep(0.10, 0.52, lD));
-        disp = clamp(disp * mix(vec3(1.0), tone, 0.24 * kS), 0.0, 1.0);
-      }
       /* [FINAL OPTICS] Top scrim darkening + gentle vignette + clean temporal 1-LSB anti-banding dither (ZERO static screen grit!) */
       disp *= 1.0 - 0.48 * scTilt * scTilt;
       { vec2 qV = vUv - 0.5;

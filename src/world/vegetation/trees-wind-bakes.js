@@ -2334,7 +2334,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
         const dropMerdekaCivic =
           (x > -328 && x < -266 && z > -315 && z < -286) || // Menara Danareksa NW/North arrival court, sweeping copper wave canopy & fountain
           (x > -367 && x < -306 && z > -272 && z < -250) || // BUMN Center Skybridge clear span over Jl. H. Agus Salim
-          (prot !== 2 && x > -246 && x < -192 && z > -318 && z < -234) || // Kementerian BUMN RI circular fountain plaza, drop-off canopy & Garuda+BU/MN street monument (keeps curated prot=2 courtyard trees; note OSM trees have prot===undefined!)
+          (prot !== 2 && x > -265 && x < -186 && z > -326 && z < -232) || // Kementerian BUMN RI circular fountain plaza, driveways, north monument frontage & shared Danareksa-BUMN east courtyard (keeps curated prot=2 formal trees only!)
           (x > -170 && x < -108 && z > -316 && z < -296) || // Telkom STO Gambir front parking apron
           (x >  -92 && x <  -54 && z > -314 && z < -295) || // Perpusnas RI heritage circular fountain & parking
           (x >  -18 && x <   36 && z > -318 && z < -298) || // Lemhannas RI front parking apron & flagpole plaza

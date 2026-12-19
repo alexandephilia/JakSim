@@ -16,7 +16,7 @@ import {
   isSurfWalkable,
 } from '../src/sim/nav-world-tiles.js';
 import {
-  createHumanSim,
+  createPedestrianSystem as createHumanSim,
   ST_INDOOR,
   ST_WALK_SURFACE,
   ST_CROSS_ROAD,
@@ -25,7 +25,7 @@ import {
   ST_SEATED,
   ST_BOARDING_TRANSIT,
   ST_IN_VEHICLE,
-} from '../src/sim/human-sim.js';
+} from '../src/sim/pedestrian/index.js';
 import { createWorldContext } from '../src/sim/world-context.js';
 import { MONAS_CENTRE, MONAS_GATES } from '../src/world/landmarks/monas-park-plan.js';
 
@@ -254,8 +254,8 @@ test('4. Hard Wipe Contract: trains-peds-life.js has zero legacy WALK_SEGS / ext
   assert.ok(tpl.includes('createPedestrianSystem'), 'Must wire modular pedestrian/ system');
   assert.ok(tpl.includes('createHumanPresenter'), 'Must wire read-only pedestrian/rendering/presenter.js');
 
-  const hSim = fs.readFileSync(path.resolve('src/sim/human-sim.js'), 'utf8');
-  assert.equal(/Math\.random\(/.test(hSim), false, 'human-sim.js must be 100% deterministic');
+  const hSim = fs.readFileSync(path.resolve('src/sim/pedestrian/index.js'), 'utf8');
+  assert.equal(/Math\.random\(/.test(hSim), false, 'pedestrian/index.js must be 100% deterministic');
   const navSrc = fs.readFileSync(path.resolve('src/sim/nav-world-tiles.js'), 'utf8');
   assert.equal(/Math\.random\(/.test(navSrc), false, 'nav-world-tiles.js must be 100% deterministic');
 
