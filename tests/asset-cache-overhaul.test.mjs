@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import zlib from 'node:zlib';
 
 import { encodeJKBK, decodeJKBK } from '../src/core/jkbk-format.js';
@@ -269,4 +270,108 @@ test('compile-parcels.mjs hashes Map entries from buildOwnershipIndex (never Obj
     'compile-parcels.mjs must iterate _ownershipForHash.own.entries()');
   assert.match(src, /_ownershipForHash\.byId\.entries\(\)/,
     'compile-parcels.mjs must iterate _ownershipForHash.byId.entries()');
+});
+
+test('public/sw.js recovers from poisoned HTTP-cache 404 (empty CT) and HTML-poisoned JS entries', async () => {
+  const swCode = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
+  const listeners = new Map();
+  const cacheStore = new Map(); // cacheName -> Map(url -> res)
+  const fetchCalls = [];
+  let fetchResponder = async () => { throw new Error('unexpected fetch'); };
+
+  const mkRes = (status, ct, body = 'export const ok = true;') => {
+    const hdrs = new Map();
+    if (ct !== null && ct !== undefined) hdrs.set('content-type', ct);
+    hdrs.set('content-length', String(body.length));
+    const res = {
+      ok: status >= 200 && status < 300,
+      status,
+      type: 'basic',
+      headers: { get: (k) => hdrs.get(String(k).toLowerCase()) ?? null },
+      body,
+      clone() { return mkRes(status, ct, body); },
+      async text() { return body; },
+    };
+    return res;
+  };
+
+  const sandbox = {
+    URL,
+    Headers,
+    Set,
+    Map,
+    Promise,
+    Date,
+    Math,
+    JSON,
+    console,
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, cache: init?.cache || 'default' });
+      return fetchResponder(url, init);
+    },
+    caches: {
+      async open(name) {
+        if (!cacheStore.has(name)) cacheStore.set(name, new Map());
+        const m = cacheStore.get(name);
+        return {
+          async match(k) { return m.get(typeof k === 'string' ? k : k?.url); },
+          async put(k, v) { m.set(typeof k === 'string' ? k : k?.url, v); },
+          async delete(k) { return m.delete(typeof k === 'string' ? k : k?.url); },
+          async keys() { return [...m.keys()].map(url => ({ url })); },
+        };
+      },
+    },
+    self: {
+      location: { origin: 'http://127.0.0.1:8195' },
+      addEventListener(type, fn) { listeners.set(type, fn); },
+      skipWaiting: () => Promise.resolve(),
+      clients: { claim: () => Promise.resolve(), matchAll: async () => [] },
+    },
+  };
+  vm.runInNewContext(swCode, sandbox, { filename: 'public/sw.js' });
+
+  const dispatchFetch = async (url) => {
+    let responsePromise = null;
+    const waitUps = [];
+    listeners.get('fetch')({
+      request: { method: 'GET', url },
+      respondWith(p) { responsePromise = p; },
+      waitUntil(p) { waitUps.push(p); },
+    });
+    assert.ok(responsePromise, `expected sw.js to handle ${url}`);
+    const res = await responsePromise;
+    await Promise.all(waitUps);
+    return res;
+  };
+
+  const chunkUrl = 'http://127.0.0.1:8195/assets/landmarks-south-B1X0_-kV.js';
+
+  // 1) Poisoned HTTP-cache 404 with empty Content-Type -> must retry with no-store and cache ONLY valid 200 JS
+  fetchCalls.length = 0;
+  let attempt = 0;
+  fetchResponder = async () => (++attempt === 1 ? mkRes(404, '', '') : mkRes(200, 'text/javascript', 'export const south=1;'));
+  const r1 = await dispatchFetch(chunkUrl);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get('content-type'), 'text/javascript');
+  assert.equal(fetchCalls.length, 2, 'must retry after poisoned 404');
+  assert.equal(fetchCalls[0].cache, 'no-cache', 'initial fetch must not blindly accept stale force-cache 404');
+  assert.equal(fetchCalls[1].cache, 'no-store', 'recovery retry must bypass HTTP cache with no-store');
+
+  // 2) Subsequent request hits jaksim-immutable-v1 cache with 0 network fetches
+  fetchCalls.length = 0;
+  const r2 = await dispatchFetch(chunkUrl);
+  assert.equal(r2.status, 200);
+  assert.equal(fetchCalls.length, 0, 'valid cached chunk must serve from IMMUTABLE_CACHE with 0 network calls');
+
+  // 3) HTML-poisoned 200 entry inside IMMUTABLE_CACHE -> evict, re-fetch fresh JS, return valid text/javascript
+  const imm = cacheStore.get('jaksim-immutable-v1');
+  imm.set(chunkUrl, mkRes(200, 'text/html', '<!doctype html>'));
+  fetchCalls.length = 0;
+  fetchResponder = async () => mkRes(200, 'text/javascript', 'export const south=2;');
+  const r3 = await dispatchFetch(chunkUrl);
+  assert.equal(r3.status, 200);
+  assert.equal(r3.headers.get('content-type'), 'text/javascript');
+  assert.equal(r3.body, 'export const south=2;');
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(imm.get(chunkUrl).headers.get('content-type'), 'text/javascript');
 });

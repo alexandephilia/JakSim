@@ -12,6 +12,18 @@ export const JAKSIM_META = Object.freeze({
   repo: 'https://github.com/alexandephilia/JakSim',
 });
 if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const key = 'jaksim_preload_reload_at';
+      const now = Date.now();
+      const last = Number(sessionStorage.getItem(key) || 0);
+      if (now - last < 60_000) return;
+      sessionStorage.setItem(key, String(now));
+      event.preventDefault();
+      location.reload();
+    } catch (_) {}
+  });
   Object.defineProperty(window, '__jaksim', { value: JAKSIM_META, enumerable: true, configurable: false, writable: false });
   if (typeof console !== 'undefined' && console.info) {
     console.info(

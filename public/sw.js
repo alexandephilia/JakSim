@@ -41,7 +41,7 @@ function isMutableShellOrManifest(pathname) {
 }
 
 function hasExpectedMime(pathname, res) {
-  if (!res || !res.headers) return false;
+  if (!res || !res.ok || res.status !== 200 || !res.headers) return false;
   const ct = (res.headers.get('content-type') || '').toLowerCase();
   if (!ct) return true;
   if (pathname.endsWith('.js') || pathname.endsWith('.mjs')) return ct.includes('javascript') || ct.includes('ecmascript');
@@ -102,8 +102,8 @@ self.addEventListener('fetch', (event) => {
       }
       let netRes;
       try {
-        netRes = await fetch(req.url, { cache: 'force-cache', credentials: 'same-origin' });
-        if (!hasExpectedMime(pathname, netRes)) {
+        netRes = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' });
+        if (!isCacheableOkResponse(netRes, pathname)) {
           netRes = await fetch(req.url, { cache: 'no-store', credentials: 'same-origin' });
         }
       } catch (_) {
