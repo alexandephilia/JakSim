@@ -595,8 +595,10 @@ function fitShadow(L) {
   cy = _shFitAx(y0, y1, my, F0 ? F0.cy : 0, pdy, S, gm, tex, same, panFast);
   /* Quantized world-space depth-span ladder keeps depthSpan & sun.shadow.bias bit-constant across pans! */
   const zSnap = Math.max(tex * 4, 4);
+  const needHalfZ = _shQuantHalfZ((dMax - dMin) * 0.5 + 96);
   if (same && dMin >= F0.cz - F0.halfZ + 16 && dMax <= F0.cz + F0.halfZ - 16) { cz = F0.cz; halfZ = F0.halfZ; }
-  else { cz = Math.round(((dMin + dMax) * 0.5) / zSnap) * zSnap; halfZ = _shQuantHalfZ((dMax - dMin) * 0.5 + 96); }
+  else if (F0 && panFast && needHalfZ < F0.halfZ && dMin >= F0.cz - F0.halfZ + 8 && dMax <= F0.cz + F0.halfZ - 8) { cz = F0.cz; halfZ = F0.halfZ; }
+  else { cz = Math.round(((dMin + dMax) * 0.5) / zSnap) * zSnap; halfZ = needHalfZ; }
   const sig = cx.toFixed(1) + ',' + cy.toFixed(1) + ',' + cz.toFixed(1) + ',' + halfZ.toFixed(0) + ',' + S.toFixed(1) + ',' + lk;
   const shChanged = sig !== SH.sig;
   /* Bounds-safe deferral for same-scale lateral pans; during zoom-in across octave steps,
@@ -615,12 +617,12 @@ function fitShadow(L) {
     )
   );
   const activeZoom = Math.abs(CAM.vel.lz) > 0.08 || Math.abs(Math.log(Math.max(0.01, CAM.goal.zoom)) - Math.log(Math.max(0.01, CAM.cur.zoom))) > 0.08;
-  // During continuous wheel/pinch zoom, CITYSH (whole-city 2048^2 shadow map) covers outer areas seamlessly;
-  // throttle 3072^2 sun.shadow octave rebakes to ~5 Hz while actively zooming, then bake crisply on settle!
+  // During continuous wheel/pinch zoom, throttle rebakes briefly ONLY while viewport stays insideBaked
+  // so visible buildings never fall out of sun.shadow into coarse CITYSH and snap back 200 ms later.
   const deferZoomShadow = Boolean(
     shChanged && SH.sig && !ctx.state.__warming && activeZoom && F0 && F0.lk === lk
-    && (nowMs - (SH._lastPanBakeMs || 0)) < 200
-    && (U.uCityOn.value > 0.5 || insideBaked)
+    && (nowMs - (SH._lastPanBakeMs || 0)) < 95
+    && insideBaked
   );
   const deferPanShadow = deferZoomShadow || Boolean(
     shChanged && SH.sig && !ctx.state.__warming && panFast
@@ -649,7 +651,7 @@ function fitShadow(L) {
     const sinE = Math.max(0.14, Math.min(0.999, L.y));
     const cotE = Math.min(4.2, Math.sqrt(Math.max(0, 1 - sinE * sinE)) / sinE);
     sun.shadow.bias = (REV_Z ? 1 : -1) * Math.min(0.0022, Math.max(0.000022, (tex * (0.24 + 0.34 * cotE)) / depthSpan));
-    sun.shadow.normalBias = Math.min(1.35, Math.max(0.018, tex * 0.24));
+    sun.shadow.normalBias = Math.min(1.45, Math.max(0.024, tex * 0.30));
     U.uShadowBias.value = sun.shadow.bias;
     U.uShadowDepthSpan.value = depthSpan;
     if (U.uShadowTexM) U.uShadowTexM.value = tex;
@@ -1162,8 +1164,8 @@ function applyQ(l) {
     : l >= 2 ? Math.min(AQ.base.volN, Math.max(vFloor, AQ.base.volN - 3))
     : l >= 1 ? Math.min(AQ.base.volN, Math.max(vFloor, AQ.base.volN - 2))
     : AQ.base.volN;
-  /* Adaptive optical DoF aperture tap count: 16-tap full (L0..L1) -> 8-tap lite (L2..L3 / mobileLite), zero popping! */
-  const bq = (CFG.mobileLite || l >= 2) ? 0.5 : 1.0;
+  /* Adaptive optical DoF aperture tap count: 16-tap full (L0..L2) -> 8-tap lite (L3 / mobileLite), zero popping! */
+  const bq = (CFG.mobileLite || l >= 3) ? 0.5 : 1.0;
   TILTS.forEach(p => { if (p?.uniforms?.uBokehQuality) p.uniforms.uBokehQuality.value = bq; });
   CFG.dynEvery = AQ.base.dynEvery + Math.max(l >= 2 ? 2 : l >= 1 ? 1 : 0, AQ.cpuLvl || 0);
   /* Keep cloud march steps >= 22 on desktop (or >= 16 on mobileLite) and preserve both cirrus layers on desktop! */
@@ -1269,11 +1271,14 @@ function stepAQ(workMs = 0) {
   const fpsGpuSlow = fps < lowFps && (gpuAvg > 0 ? gpuAvg > budgetMs * 0.75 : !cpuHot);
   if ((gpuHot || fpsGpuSlow) && AQ.lvl < 3 && (AQ.bad = (AQ.bad || 0) + 1) >= 3 && now - (AQ.chg || 0) > 6000) { AQ.bad = 0; AQ.chg = now; applyQ(AQ.lvl + 1); AQ.good = 0; }
   else if (fps > hiFps && gpuCool && AQ.lvl > 0 && now - (AQ.chg || 0) > 12000) { AQ.bad = 0; if (++AQ.good >= 3) { applyQ(AQ.lvl - 1); AQ.good = 0; AQ.upAt = now; AQ.chg = now; } } else { AQ.good = 0; if (!fpsGpuSlow && !gpuHot) AQ.bad = 0; } }
+let _aoRadSmooth = 3.2, _aoMoveK = 0;
 /* Single source of truth for GTAO (enabled, zoom ramp, Time-of-Day/sun-elevation curve, tight radius/thickness & uGtaoInt). */
 function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
   const aoWant = (CFG.ao && ctx.state.AO_ON && AQ.lvl < 2 && !CFG.fastMobile) ? 1 : 0;
   AQ.aoK += (aoWant - AQ.aoK) * k; if (AQ.aoK < 0.005) AQ.aoK = 0; if (AQ.aoK > 0.995) AQ.aoK = 1;
   if (!gtao) return;
+  const aoMoveWant = isCamMovingForShadow() ? 1 : 0;
+  _aoMoveK += (aoMoveWant - _aoMoveK) * (1 - Math.exp(-dt * 6));
   const zNow = CAM.cur.zoom;
   const aoZoomK = THREE.MathUtils.smoothstep(zNow, 0.72, 1.35);
   const sunEl = Math.max(0, U.uSunDir?.value?.y ?? 0.5);
@@ -1284,13 +1289,14 @@ function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
   const aoTodDay = THREE.MathUtils.lerp(0.75, 1.15, noonK);
   const aoTodK = THREE.MathUtils.lerp(THREE.MathUtils.lerp(aoTodDay, 1.10, ovK), 0.46, nightK);
   const aoBase = THREE.MathUtils.lerp(0.30, 0.48, THREE.MathUtils.smoothstep(zNow, 0.85, 2.2));
-  gtao.blendIntensity = Math.min(0.58, aoBase * aoZoomK * aoTodK * AQ.aoK * (1 - U.uCel.value));
+  gtao.blendIntensity = Math.min(0.58, aoBase * aoZoomK * aoTodK * AQ.aoK * THREE.MathUtils.lerp(1.0, 0.62, _aoMoveK) * (1 - U.uCel.value));
   gtao.enabled = Boolean(CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && gtao.blendIntensity > 0.002);
   if (gtao.enabled && gtao.gtaoMaterial?.uniforms?.radius) {
-    /* Tight architectural crevice radius (2.2..4.6m) replacing old bloated 6..12.5m frame-loop clobber! */
-    const aoRad = THREE.MathUtils.clamp(viewH(zNow) * 0.011, 2.2, 4.6);
-    gtao.gtaoMaterial.uniforms.radius.value = aoRad;
-    gtao.gtaoMaterial.uniforms.thickness.value = aoRad * 0.85;
+    /* Smoothly filter tight architectural crevice radius (2.2..4.6m) so zoom never boils half-res AO! */
+    const aoRadTarget = THREE.MathUtils.clamp(viewH(zNow) * 0.011, 2.2, 4.6);
+    _aoRadSmooth += (aoRadTarget - _aoRadSmooth) * (1 - Math.exp(-dt * 4));
+    gtao.gtaoMaterial.uniforms.radius.value = _aoRadSmooth;
+    gtao.gtaoMaterial.uniforms.thickness.value = _aoRadSmooth * 0.85;
   }
   if (sscsPass?.uniforms?.uGtaoInt) sscsPass.uniforms.uGtaoInt.value = gtao.enabled ? gtao.blendIntensity : 0; }
 const PROF = /prof/.test(location.search) ? (window.__prof = {}) : null;

@@ -684,6 +684,8 @@ const LMK = { bins: new Map(), lat: [],
             if (_rkF < 0.999) transformed += aRkFade.xyz * (1.0 - _rkF);`);
           sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_rkF < 0.03) {
               gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            } else if (isOrthographic && uOrthoDepth.w != 0.0) {
+              gl_Position.z += uOrthoDepth.w * 0.014;
             } else {
               vec4 _mvRk = mvPosition;
               _mvRk.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvRk.xyz) : vec3(0.0, 0.0, 1.0)) * 0.014;

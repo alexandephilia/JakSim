@@ -18,8 +18,8 @@ test('2. capabilities.js locks FPS-balanced MSAA, DPR, shadows, bokeh, clouds, g
   const cap = read('src/core/capabilities.js');
   assert.match(cap, /const msaaWant = mobileUltra \? 0 : 2;/);
   assert.match(cap, /const deskDprCap = T4\(0\.85, 0\.88, 0\.90, 0\.90\);/);
-  assert.match(cap, /bokehMode: mobileUltra \? 'off' : 'lite',/);
-  assert.match(cap, /shadow:.*T4\(1024, 1536, 2048, 2048\)/);
+  assert.match(cap, /bokehMode: mobileUltra \? 'off' : \(mobileLite \? 'lite' : 'full'\),/);
+  assert.match(cap, /shadow:.*T4\(1024, 1536, 2048, 3072\)/);
   assert.match(cap, /dynShadow:.*T4\(512, 512, 512, 768\)/);
   assert.match(cap, /cloudScale:.*T4\(0\.42, 0\.46, 0\.50, 0\.54\)/);
   assert.match(cap, /cirrusScale:.*T4\(0\.45, 0\.50, 0\.54, 0\.58\)/);

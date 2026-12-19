@@ -217,8 +217,9 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
     #endif
     if ( _shActive ) {
       #ifdef HAS_HEIGHT_SH
+        float _shNdL = abs( dot( nonPerturbedNormal, directLight.direction ) );
         /* Unified 9-tap bilinear tent (zoom-out) + normalized close-up RGSS PCSS */
-        _shC0 = getShadowPCSS( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
+        _shC0 = getShadowPCSS( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ], _shNdL );
       #else
         _shC0 = getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
       #endif
@@ -776,8 +777,10 @@ vec2 receiverPlaneDepthBias(vec3 sc){
   vec3 dX = dFdx(sc);
   vec3 dY = dFdy(sc);
   float det = dX.x * dY.y - dX.y * dY.x;
-  if (abs(det) < 1e-11) return vec2(0.0);
-  vec2 dzduv = vec2(dY.y * dX.z - dX.y * dY.z, dX.x * dY.z - dY.x * dX.z) / det;
+  float areaRef = length(dX.xy) * length(dY.xy);
+  if (abs(det) < 1e-11 || areaRef < 1e-12) return vec2(0.0);
+  float quadCond = smoothstep(0.06, 0.22, abs(det) / areaRef);
+  vec2 dzduv = (vec2(dY.y * dX.z - dX.y * dY.z, dX.x * dY.z - dY.x * dX.z) / det) * quadCond;
   /* Physical UV-space clamp (up to +-16 per map span); per-texel cap is enforced against uShadowTexM/uShadowDepthSpan below */
   return clamp(dzduv, vec2(-16.0), vec2(16.0));
 }
@@ -799,7 +802,7 @@ float shBilinSlope(sampler2D smap, vec2 uv, vec2 mapSize, float zr, vec2 dzTx){
    - PROP_TIER: deterministic 2-tap antipodal soft bilinear PCF
    - Overview/mid zoom (uPpm <= 1.85): deterministic 4-tap rotated bilinear PCF tent with receiver-plane bias
    - Close-up (uPpm > 1.85): world-stable 4-tap Vogel blocker search + smooth contact-hardening 4-tap bilinear penumbra */
-float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float baseRad, vec4 shCoord){
+float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float baseRad, vec4 shCoord, float shNdL){
   vec3 sc = shCoord.xyz / shCoord.w;
   if (sc.x < 0.001 || sc.x > 0.999 || sc.y < 0.001 || sc.y > 0.999 || (uRevZ > 0.5 ? (sc.z < 0.001) : (sc.z > 0.999))) return 1.0;
   sc.z = uRevZ > 0.5 ? min(sc.z, 0.9995) : max(sc.z, 0.0005);
@@ -816,10 +819,13 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
     );
     return mix(1.0, litProp, shInt);
   #endif
-  vec2 rpSlope = receiverPlaneDepthBias(sc);
+  vec3 dScX = dFdx(sc), dScY = dFdy(sc);
+  float edgeJump = max(length(dScX.xy), length(dScY.xy)) * max(mapSize.x, mapSize.y);
+  float slopeSafe = smoothstep(0.05, 0.16, shNdL) * (1.0 - smoothstep(2.8, 5.5, edgeJump));
+  vec2 rpSlope = receiverPlaneDepthBias(sc) * slopeSafe;
   float maxSlopeTx = (max(uShadowTexM, 0.08) * 3.8) / max(uShadowDepthSpan, 400.0);
   vec2 dzTx = clamp(rpSlope * tx, vec2(-maxSlopeTx), vec2(maxSlopeTx));
-  float maxTapDz = maxSlopeTx * 2.6;
+  float maxTapDz = maxSlopeTx * 1.6;
   float pcssK = smoothstep(1.65, 3.00, uPpm) * (1.0 - uCel);
   float texComp = clamp(0.45 / max(uShadowTexM, 0.08), 0.72, 1.38);
   float softR = mix(1.52, 1.08, smoothstep(0.35, 1.65, uPpm)) * mix(1.0, texComp, 0.42) * (1.0 + uOvercast * 0.60);
@@ -845,7 +851,7 @@ float getShadowPCSS(sampler2D smap, vec2 mapSize, float shInt, float bias, float
   for (int b = 0; b < 6; b++) {
     vec2 boff = vogelPt(b, 6, phi) * sr;
     vec2 buv = clamp(sc.xy + boff, vec2(0.001), vec2(0.999));
-    float zb = zr + clamp(dot(boff, rpSlope), -maxTapDz * 2.0, maxTapDz * 2.0);
+    float zb = zr + clamp(dot(boff, rpSlope), -maxTapDz * 1.25, maxTapDz * 1.25);
     float db = cityUnpack(textureLod(smap, buv, 0.0));
     if (uRevZ > 0.5 ? (db > zb) : (db < zb)) { bSum += db; bCnt += 1.0; }
   }
@@ -1711,6 +1717,8 @@ function patch(mat, key, fn, opt) {
           if (uRkEnable > 0.5) {
             if (vRkF < 0.03) {
               gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            } else if (isOrthographic && uOrthoDepth.w != 0.0) {
+              gl_Position.z += uOrthoDepth.w * 0.036;
             } else {
               vec4 _mvRk = mvPosition;
               _mvRk.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvRk.xyz) : vec3(0.0, 0.0, 1.0)) * 0.036;

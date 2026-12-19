@@ -348,10 +348,16 @@ export function initFacadeModules(ctx) {
     };
 
     const modBiasV = (sh, m) => {
-      sh.vertexShader = rep(sh.vertexShader, '#include <fog_vertex>', `if (!_modCulled) { vec4 _mvB = mvPosition;
-        _mvB.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvB.xyz) : vec3(0.0, 0.0, 1.0)) * ${m.toFixed(3)};
-        vec4 _cB = projectionMatrix * _mvB; gl_Position.z = _cB.z / _cB.w * gl_Position.w; }
-        #include <fog_vertex>`);
+      sh.vertexShader = rep(sh.vertexShader, '#include <fog_vertex>', `if (!_modCulled) {
+        if (isOrthographic && uOrthoDepth.w != 0.0) {
+          gl_Position.z += uOrthoDepth.w * ${m.toFixed(3)};
+        } else {
+          vec4 _mvB = mvPosition;
+          _mvB.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvB.xyz) : vec3(0.0, 0.0, 1.0)) * ${m.toFixed(3)};
+          vec4 _cB = projectionMatrix * _mvB; gl_Position.z = _cB.z / _cB.w * gl_Position.w;
+        }
+      }
+      #include <fog_vertex>`);
     };
 
     /* Shared 8-role aMatRole PBR shader patch for merged static cell buckets (`matConc`, `matMetal`, `matProp`).

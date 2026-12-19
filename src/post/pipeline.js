@@ -353,8 +353,8 @@ const sscsPass = CFG.fastMobile ? {
           float minBias = max(0.16, pxM * 0.92);
           float thick = max(3.4, stepM * 5.2);
           vec3 Pstart = P0 + N * (minBias * 0.80);
-          /* Static screen-space Interleaved Gradient Noise -> zero buzz/flicker when camera is still! */
-          float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          /* Deterministic contact-shadow sampling (zero screen-locked IGN shimmer during camera pan/zoom without TAA!) */
+          float j = 0.5;
           float occ = 0.0;
           for (int i = 1; i <= 6; i++) {
             float fi = float(i) - 0.5 + j;
@@ -3332,7 +3332,7 @@ class BokehPass extends Pass {
       uniform vec3 uFocusPos, uFocusNorm;
       uniform vec4 uAirKeep[4];
       uniform mat4 uInvProj, uCamWorld;
-      float scrimAt(vec2 uv){ return smoothstep(1.0 - uTopH * 1.35, 1.0, uv.y); }
+      float scrimAt(vec2 uv){ float _s = smoothstep(1.0 - uTopH * 1.65, 1.0, uv.y); return _s * _s * (3.0 - 2.0 * _s); }
       bool isSkyB(float z){ return uRevZ > 0.5 ? (z <= 0.00004) : (z > 0.9992); }
       vec3 worldPosB(vec2 uv, float z){
         float nz = mix(z * 2.0 - 1.0, z, uRevZ);
@@ -3361,11 +3361,11 @@ class BokehPass extends Pass {
         float span = max(uFocusSpan, 35.0);
         float sd = dot(wp - uFocusPos, uFocusNorm);
         float bandM = max(uBand * span * 1.65, 16.0);
-        float rampM = max(span * 0.72, 48.0);
+        float rampM = max(span * 1.18, 64.0);
         float ad = abs(sd);
         float t = smoothstep(bandM, bandM + rampM, ad);
         /* Smooth C1 optical curve: crisp focal core with gradual silky roll-off */
-        float mag = clamp(pow(t, 1.15) * uStr, 0.0, 1.0) * (1.0 - airK);
+        float mag = clamp(pow(t, 1.45) * uStr, 0.0, 1.0) * (1.0 - airK);
         float coc = (sd < 0.0 ? -mag : mag);
         float scA = sc * (1.0 - airK);
         if (scA > 0.005 && coc >= -0.05) coc = max(coc, scA);
@@ -3499,7 +3499,7 @@ class BokehPass extends Pass {
           float fgCoc = max(max(-coc0, 0.0), nearCoc);
           float actCoc = max(bgCoc, fgCoc);
           float rad = actCoc * uMaxPx;
-          float mipK = uHasQtr > 0.5 ? smoothstep(3.2, 10.5, rad) : 0.0;
+          float mipK = uHasQtr > 0.5 ? smoothstep(2.2, 8.5, rad) : 0.0;
           /* Single-loop 12-tap staggered 3-radius optical aperture (4 inner + 8 alternating mid/outer desktop; 6-tap AQ-L2/mobileLite):
              60% fewer texture fetches than split BG/FG loops, 100% Nyquist disc overlap via rtHalf/rtQtr, ZERO ring step contours! */
           bool hiQ = (uBokehQuality > 0.72 && uHasQtr > 0.5);
@@ -3566,7 +3566,7 @@ class BokehPass extends Pass {
             maxTapW += 0.92;
           }
           vec3 bgCol = bgCoc > 0.012 ? (bgSum / max(bgWSum, 1e-4)) : c0.rgb;
-          float fgAlpha = fgCoc > 0.012 ? smoothstep(0.02, 0.78, fgCov / max(maxTapW, 1e-4)) * smoothstep(0.015, 0.22, fgCoc) : 0.0;
+          float fgAlpha = fgCoc > 0.012 ? smoothstep(0.01, 0.85, fgCov / max(maxTapW, 1e-4)) * smoothstep(0.01, 0.28, fgCoc) : 0.0;
           vec3 fgCol = fgWSum > 1e-4 ? (fgSum / fgWSum) : c0.rgb;
           vec3 outCol = mix(bgCol, fgCol, fgAlpha);
           /* A channel carries smooth foreground-over-sharp feather alpha so out-of-focus foreground towers blend cream-softly over sharp subjects! */
@@ -3617,9 +3617,9 @@ class BokehPass extends Pass {
        sharp pixels always sample full-res tDiffuse, while 4..17px out-of-focus bokeh is Nyquist-identical
        at <=600px and stays <=1.0ms hardware GPU time on M4 even at Retina DPR 1.5+! */
     const qMul = this.scaleMul || 1.0;
-    const rawW = Math.max(2, Math.round(this._w * (this.mode === 'lite' ? 0.25 : 0.40) * qMul));
-    const rawH = Math.max(2, Math.round(this._h * (this.mode === 'lite' ? 0.25 : 0.40) * qMul));
-    const maxLong = Math.max(120, Math.round((this.mode === 'lite' ? 240 : 600) * qMul));
+    const rawW = Math.max(2, Math.round(this._w * (this.mode === 'lite' ? 0.25 : 0.38) * qMul));
+    const rawH = Math.max(2, Math.round(this._h * (this.mode === 'lite' ? 0.25 : 0.38) * qMul));
+    const maxLong = Math.max(120, Math.round((this.mode === 'lite' ? 240 : 480) * qMul));
     const longDim = Math.max(rawW, rawH);
     const capK = longDim > maxLong ? (maxLong / longDim) : 1.0;
     this._hw = Math.max(2, Math.round(rawW * capK));
@@ -4235,7 +4235,7 @@ const GRADE = new ShaderPass({
       }
       return outCol;
     }
-    float scrimAt(vec2 uv){ return smoothstep(1.0 - uTopH * 1.35, 1.0, uv.y); }
+    float scrimAt(vec2 uv){ float _s = smoothstep(1.0 - uTopH * 1.65, 1.0, uv.y); return _s * _s * (3.0 - 2.0 * _s); }
     float linD(float z){ return 1.0 / max(1.0 - z * 0.996, 0.002); }
     ${SOLAR_HEAT_GLSL}
     bool _badF(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u || abs(x) > 6e4; }
@@ -4947,9 +4947,9 @@ const GRADE = new ShaderPass({
         float spanB = max(uFocusSpan, 35.0);
         float sdB = dot(wpB - uFocusPos, uFocusNorm);
         float bandMB = max(uBand * spanB * 1.65, 16.0);
-        float rampMB = max(spanB * 0.72, 48.0);
+        float rampMB = max(spanB * 1.18, 64.0);
         float tB = smoothstep(bandMB, bandMB + rampMB, abs(sdB));
-        float magB = clamp(pow(tB, 1.15) * uStr * (1.0 - sunKeep) * (1.0 - airKeep), 0.0, 1.0);
+        float magB = clamp(pow(tB, 1.45) * uStr * (1.0 - sunKeep) * (1.0 - airKeep), 0.0, 1.0);
         signedCoc = (sdB < 0.0 ? -magB : magB);
         if (scTilt > 0.005 && signedCoc >= -0.05) signedCoc = max(signedCoc, scTilt);
       }
@@ -5040,19 +5040,26 @@ const GRADE = new ShaderPass({
          Seamless micro-soften bridge (0.2..3.2px) + multiresolution bokeh blend + translucent foreground-over-sharp feather! */
       if (uBokehOn > 0.5 && (cocPx > 0.22 || fgFeather > 0.015)) {
         float bgMix = signedCoc > 0.0 ? smoothstep(1.25, 5.4, cocPx) : 0.0;
-        float fgMix = max(fgFeather, signedCoc < 0.0 ? smoothstep(1.05, 4.8, cocPx) : 0.0);
+        float fgMix = max(fgFeather, signedCoc < 0.0 ? smoothstep(0.75, 5.0, cocPx) : 0.0);
         bMix = clamp(max(bgMix, fgMix), 0.0, 1.0);
         /* Smooth fgBypass ramp + C1 handoff replaces binary 4.2px sharpness seam! */
         float fgBypass = 1.0 - smoothstep(0.18, 0.65, fgFeather);
-        if (!fullBokeh && cocPx > 0.22 && fgBypass > 0.01) {
-          float mr = clamp(cocPx * 0.28, 0.15, 1.45);
+        if (!fullBokeh && cocPx > 0.18 && fgBypass > 0.01) {
+          float mr = clamp(cocPx * 0.34, 0.15, 1.65);
+          float md = mr * 0.70710678;
+          vec2 loB = px, hiB = vec2(1.0) - px;
           vec3 ms = (
-            max(texture2D(tDiffuse, clamp(sUv0 + vec2( mr,  mr) * px, px, vec2(1.0) - px)).rgb, vec3(0.0)) +
-            max(texture2D(tDiffuse, clamp(sUv0 + vec2(-mr,  mr) * px, px, vec2(1.0) - px)).rgb, vec3(0.0)) +
-            max(texture2D(tDiffuse, clamp(sUv0 + vec2( mr, -mr) * px, px, vec2(1.0) - px)).rgb, vec3(0.0)) +
-            max(texture2D(tDiffuse, clamp(sUv0 + vec2(-mr, -mr) * px, px, vec2(1.0) - px)).rgb, vec3(0.0))
-          ) * 0.25;
-          hdr0 = mix(hdr0, ms, smoothstep(0.22, 3.2, cocPx) * 0.72 * fgBypass * (1.0 - bMix * 0.65));
+            max(texture2D(tDiffuse, clamp(sUv0 + vec2( mr, 0.0) * px, loB, hiB)).rgb, vec3(0.0)) +
+            max(texture2D(tDiffuse, clamp(sUv0 + vec2(-mr, 0.0) * px, loB, hiB)).rgb, vec3(0.0)) +
+            max(texture2D(tDiffuse, clamp(sUv0 + vec2(0.0,  mr) * px, loB, hiB)).rgb, vec3(0.0)) +
+            max(texture2D(tDiffuse, clamp(sUv0 + vec2(0.0, -mr) * px, loB, hiB)).rgb, vec3(0.0))
+          ) * 0.15 + (
+            max(texture2D(tDiffuse, clamp(sUv0 + vec2( md,  md) * px, loB, hiB)).rgb, vec3(0.0)) +
+            max(texture2D(tDiffuse, clamp(sUv0 + vec2(-md,  md) * px, loB, hiB)).rgb, vec3(0.0)) +
+            max(texture2D(tDiffuse, clamp(sUv0 + vec2( md, -md) * px, loB, hiB)).rgb, vec3(0.0)) +
+            max(texture2D(tDiffuse, clamp(sUv0 + vec2(-md, -md) * px, loB, hiB)).rgb, vec3(0.0))
+          ) * 0.10;
+          hdr0 = mix(hdr0, ms, smoothstep(0.18, 3.6, cocPx) * 0.80 * fgBypass * (1.0 - bMix * 0.65));
         }
         vec3 bokehRgb = max(bokehSample.rgb, vec3(0.0));
         if (bMix > 0.005) hdr0 = mix(hdr0, bokehRgb, bMix);

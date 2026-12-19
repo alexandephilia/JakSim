@@ -115,10 +115,14 @@ export function createSiteSurfaceMaterial(ctx, trimData = null) {
         sh.vertexShader,
         '#include <fog_vertex>',
         `if (!_siteCulled) {
-          vec4 _mvS = mvPosition;
-          _mvS.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvS.xyz) : vec3(0.0, 0.0, 1.0)) * 0.010;
-          vec4 _cS = projectionMatrix * _mvS;
-          gl_Position.z = _cS.z / _cS.w * gl_Position.w;
+          if (isOrthographic && uOrthoDepth.w != 0.0) {
+            gl_Position.z += uOrthoDepth.w * 0.010;
+          } else {
+            vec4 _mvS = mvPosition;
+            _mvS.xyz += (isPerspectiveMatrix(projectionMatrix) ? normalize(-_mvS.xyz) : vec3(0.0, 0.0, 1.0)) * 0.010;
+            vec4 _cS = projectionMatrix * _mvS;
+            gl_Position.z = _cS.z / _cS.w * gl_Position.w;
+          }
         }
         #include <fog_vertex>`
       );
