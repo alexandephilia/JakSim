@@ -20,11 +20,11 @@ function _detectSkyThreat(ctx, hx, hz) {
   const d = ctx?.disaster;
   if (d) {
     const tripods = d.alien?.tripods || d.alien?.units;
-    if (tripods && tripods.length) {
+    if (tripods?.length) {
       for (let i = 0; i < tripods.length; i++) {
         const tp = tripods[i];
-        if (!tp || tp.dead || tp.done) continue;
-        const st = tp.rig?.state;
+        const st = tp?.rig?.state;
+        if (!tp || tp.dead || tp.done || st?.dead || st?.done) continue;
         const phase = st?.phase || tp.phase || '';
         const tx = Number.isFinite(st?.pelvis?.x) ? st.pelvis.x
           : (Number.isFinite(st?.emergeSite?.x) ? st.emergeSite.x
@@ -32,35 +32,56 @@ function _detectSkyThreat(ctx, hx, hz) {
         const tz = Number.isFinite(st?.pelvis?.z) ? st.pelvis.z
           : (Number.isFinite(st?.emergeSite?.z) ? st.emergeSite.z
           : (Number.isFinite(tp.z) ? tp.z : (tp.pos?.z ?? NaN)));
-        if (Number.isFinite(tx) && Number.isFinite(tz) && Math.hypot(tx - hx, tz - hz) < 950) {
-          const isEmerge = phase === 'ATMOSPHERIC_ANOMALY' || phase === 'LIGHTNING' || phase === 'EMERGENCE' || phase === 'AWAKENING';
-          return { kind: isEmerge ? 'tripod_emerge' : 'tripod', x: tx, z: tz, dist: Math.hypot(tx - hx, tz - hz) };
+        if (Number.isFinite(tx) && Number.isFinite(tz)) {
+          const dist = Math.hypot(tx - hx, tz - hz);
+          if (dist < 2200) {
+            const isEmerge = phase === 'ATMOSPHERIC_ANOMALY' || phase === 'LIGHTNING' || phase === 'EMERGENCE' || phase === 'AWAKENING';
+            return { kind: isEmerge ? 'tripod_emerge' : 'tripod', x: tx, z: tz, dist };
+          }
         }
       }
     }
+    const rifts = d.alien?.rifts?.length ? d.alien.rifts : d.gravityWells;
+    if (rifts?.length) {
+      for (let i = 0; i < rifts.length; i++) {
+        const r = rifts[i];
+        if (!r || r.active === false || !Number.isFinite(r.x) || !Number.isFinite(r.z)) continue;
+        const dist = Math.hypot(r.x - hx, r.z - hz);
+        if (dist < 1600) return { kind: 'alien_rift', x: r.x, z: r.z, dist };
+      }
+    }
     const projs = d.projectiles;
-    if (projs && projs.length) {
+    if (projs?.length) {
       for (let i = 0; i < projs.length; i++) {
         const pr = projs[i];
         if (!pr || pr.done || pr.impacted) continue;
         const px = Number.isFinite(pr.x) ? pr.x : (pr.tx ?? pr.targetX ?? NaN);
         const pz = Number.isFinite(pr.z) ? pr.z : (pr.tz ?? pr.targetZ ?? NaN);
-        if (Number.isFinite(px) && Number.isFinite(pz) && Math.hypot(px - hx, pz - hz) < 1600) {
+        if (Number.isFinite(px) && Number.isFinite(pz) && Math.hypot(px - hx, pz - hz) < 3200) {
           return { kind: 'meteor', x: px, z: pz, dist: Math.hypot(px - hx, pz - hz) };
         }
       }
     }
     const impacts = d.ledger?.impacts;
-    if (impacts && impacts.length) {
+    if (impacts?.length) {
       const nowT = d.time ?? 0;
       for (let i = impacts.length - 1; i >= 0; i--) {
         const imp = impacts[i];
-        if (!imp || !imp.nuclear) continue;
+        if (!imp || !Number.isFinite(imp.x) || !Number.isFinite(imp.z)) continue;
         const age = Math.max(0, nowT - (imp.time ?? nowT));
-        if (age < 4.5 && Number.isFinite(imp.x) && Number.isFinite(imp.z) && Math.hypot(imp.x - hx, imp.z - hz) < 1800) {
-          return { kind: 'nuclear', x: imp.x, z: imp.z, dist: Math.hypot(imp.x - hx, imp.z - hz), age };
+        const dist = Math.hypot(imp.x - hx, imp.z - hz);
+        if (imp.nuclear && age < Math.min(120, imp.lifetime ?? 120) && dist < Math.max(2800, (imp.outer ?? imp.reach ?? 800) * 2.5)) {
+          return { kind: 'nuclear', x: imp.x, z: imp.z, dist, age };
+        }
+        if (!imp.nuclear && !imp.secondary && !imp.quake && age < 35 && dist < Math.max(1200, (imp.reach || 180) * 4.0)) {
+          return { kind: 'meteor_impact', x: imp.x, z: imp.z, dist, age };
         }
       }
+    }
+    if (d.quake?.main?.shaking) {
+      const qSrc = d.quake.main.current || d.quake.main.q?.hypo || d.quake.main.q?.target;
+      const qx = Number.isFinite(qSrc?.x) ? qSrc.x : hx, qz = Number.isFinite(qSrc?.z) ? qSrc.z : hz;
+      return { kind: 'quake_active', x: qx, z: qz, dist: Math.hypot(qx - hx, qz - hz) };
     }
   }
   // 2) Generic / unit-test event list hook (`ctx.disasterSim.events`)
@@ -112,7 +133,7 @@ export function evaluateCitizenDisasterReaction(h, haz, ctx, dt, out) {
   const sky     = _detectSkyThreat(ctx, h.x, h.z);
 
   const hasPhysicalHazard = overP >= 0.04 || thermal >= 0.22 || fire >= 0.22
-    || mmi >= 4.2 || pga >= 0.10 || water >= 0.22 || toxic >= 0.26 || coll >= 0.30 || sev >= 0.25;
+    || mmi >= 3.4 || pga >= 0.05 || water >= 0.22 || toxic >= 0.26 || coll >= 0.30 || sev >= 0.25;
 
   // Recover persistent disaster injury/casualty cleanly when city disasters are completely cleared
   if (!hasPhysicalHazard && !sky) {
@@ -145,9 +166,8 @@ export function evaluateCitizenDisasterReaction(h, haz, ctx, dt, out) {
   const srcZ = Number.isFinite(haz?.sourceZ) ? haz.sourceZ : (sky ? sky.z : NaN);
   let awayX = 1, awayZ = 0;
   if (Number.isFinite(srcX) && Number.isFinite(srcZ)) {
-    const dx = h.x - srcX, dz = h.z - srcZ;
-    const dl = Math.hypot(dx, dz) || 1;
-    awayX = dx / dl; awayZ = dz / dl;
+    const dx = h.x - srcX, dz = h.z - srcZ, dl = Math.hypot(dx, dz);
+    if (dl > 1e-3) { awayX = dx / dl; awayZ = dz / dl; }
   } else if (Math.hypot(haz?.windX || 0, haz?.windZ || 0) > 0.1) {
     const wl = Math.hypot(haz.windX, haz.windZ);
     awayX = haz.windX / wl; awayZ = haz.windZ / wl;
@@ -183,58 +203,47 @@ export function evaluateCitizenDisasterReaction(h, haz, ctx, dt, out) {
     return out;
   }
 
-  // 3) Nuclear / intense thermal flash reflex (0..2.2 s shield eyes -> sprint to concrete indoor shelter!)
-  if (thermal >= 0.30 || (sky?.kind === 'nuclear' && (sky.age || 0) < 2.4)) {
+  // 3) Nuclear / intense thermal flash reflex -> sprint to concrete indoor shelter!
+  if (thermal >= 0.30 || sky?.kind === 'nuclear') {
     const flashHold = 1.4 + courage01 * 1.1;
-    if (h._disTimer < flashHold) {
-      out.active = true;
-      out.pose = 'flash_blind';
-      out.speedCap = 0.25;
-      out.fleeDirX = awayX;
-      out.fleeDirZ = awayZ;
-      out.shelterPref = 'indoor_bunker';
-      h.disasterPose = 'flash_blind';
-      h.currentActivity = 'Melindungi mata dari kilatan panas';
+    const isFlash = thermal >= 0.30 || (sky?.age || 0) < 2.8;
+    out.active = true; out.fleeDirX = awayX; out.fleeDirZ = awayZ; out.shelterPref = 'indoor_bunker';
+    if (isFlash && h._disTimer < flashHold) {
+      out.pose = 'flash_blind'; out.speedCap = 0.25;
+      h.disasterPose = 'flash_blind'; h.currentActivity = 'Melindungi mata dari kilatan panas';
       return out;
     }
-    out.active = true;
-    out.pose = 'sprint';
-    out.speedCap = 3.25;
-    out.fleeDirX = awayX;
-    out.fleeDirZ = awayZ;
-    out.shelterPref = 'indoor_bunker';
-    h.disasterPose = 'sprint';
-    h.currentActivity = 'Lari mencari perlindungan gedung beton';
+    out.pose = 'sprint'; out.speedCap = 3.25;
+    h.disasterPose = 'sprint'; h.currentActivity = 'Lari mencari perlindungan gedung beton';
     return out;
   }
 
-  // 4) Earthquake seismic stance: brace -> duck & cover near tall buildings -> evacuate to OPEN PARK!
-  if (mmi >= 4.2 || pga >= 0.10) {
-    const braceDur = 1.8 + courage01 * 1.4;
-    out.active = true;
-    out.shelterPref = 'open_park';
-    out.fleeDirX = awayX;
-    out.fleeDirZ = awayZ;
-    if (coll >= 0.32 || mmi >= 6.8) {
-      out.pose = 'duck_cover';
-      out.speedCap = 0.15;
-      out.isImmobilized = true;
+  // 4) Earthquake seismic stance: brace -> brief duck & cover -> evacuate to OPEN PARK!
+  if (mmi >= 3.4 || pga >= 0.05 || sky?.kind === 'quake_active') {
+    const braceDur = 1.8 + courage01 * 1.4, coverDur = 2.6 + courage01 * 2.0;
+    out.active = true; out.shelterPref = 'open_park'; out.fleeDirX = awayX; out.fleeDirZ = awayZ;
+    if (coll >= 0.72 || ((coll >= 0.32 || mmi >= 6.8) && h._disTimer < coverDur)) {
+      out.pose = 'duck_cover'; out.speedCap = 0.15; out.isImmobilized = true;
       h.currentActivity = 'Berjongkok melindungi kepala saat gempa kuat';
-    } else if (h._disTimer < braceDur && mmi >= 5.0) {
-      out.pose = 'quake_brace';
-      out.speedCap = 0.20;
-      out.isImmobilized = true;
+    } else if (h._disTimer < braceDur && (mmi >= 5.0 || sky?.kind === 'quake_active')) {
+      out.pose = 'quake_brace'; out.speedCap = 0.20; out.isImmobilized = true;
       h.currentActivity = 'Menahan keseimbangan saat gempa';
     } else {
-      out.pose = mmi >= 5.8 ? 'stumble' : 'sprint';
-      out.speedCap = mmi >= 5.8 ? 1.65 : 2.95;
+      out.pose = mmi >= 5.8 ? 'stumble' : 'sprint'; out.speedCap = mmi >= 5.8 ? 1.85 : 3.05;
       h.currentActivity = 'Evakuasi gempa menuju ruang terbuka Monas';
     }
     h.disasterPose = out.pose;
     return out;
   }
 
-  // 5) Looming Sky Threat (Meteor bolide approaching, Alien Tripod emergence OR overhead!)
+  // 5) Looming Sky Threat & Active Rift/Impact (immediate sprint on rift/impact; brief sky_awe on approaching sky threats)
+  if (sky && (sky.kind === 'alien_rift' || sky.kind === 'meteor_impact')) {
+    out.active = true; out.pose = 'sprint'; out.speedCap = 3.30; out.fleeDirX = awayX; out.fleeDirZ = awayZ;
+    out.shelterPref = sky.kind === 'alien_rift' ? 'indoor_bunker' : 'away_radial';
+    h.disasterPose = 'sprint';
+    h.currentActivity = sky.kind === 'alien_rift' ? 'Lari panik menjauhi hisapan Alien Rift' : 'Lari menjauhi kawah tumbukan meteor';
+    return out;
+  }
   if (sky && (sky.kind === 'meteor' || sky.kind === 'tripod' || sky.kind === 'tripod_emerge')) {
     const aweDur = sky.kind === 'tripod_emerge' ? (0.8 + courage01 * 1.1) : (1.2 + courage01 * 1.6);
     out.active = true;

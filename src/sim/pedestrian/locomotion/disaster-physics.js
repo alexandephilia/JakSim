@@ -53,7 +53,7 @@ export function resetCitizenDisasterPhysics(h, navWorld = null) {
   h.tumblePitch = h.tumbleRoll = h._spinPitch = h._spinRoll = 0;
   h._burningT = h._burningMax = h._charAmt = h._ashAmt = 0;
   h._lastBlastKey = null; h._inVoidPull = h._absorbedByVoid = false;
-  h._disState = 'none'; h._disTimer = h._disClearT = 0;
+  h._disState = 'none'; h._disTimer = h._disClearT = h._fleeHoldT = h._evacPlanCD = h._stallGaitT = 0; h._fleeUx = h._fleeUz = NaN; if (h.intentKind === 'disaster_evacuation') h.intentKind = 'civic_and_worship';
   h.disasterPose = 'none'; h.healthState = HEALTH_ALIVE;
   if (navWorld && h.st !== 'indoor' && h.st !== 'in_vehicle') {
     navWorld.sample(h.x, h.z, h.y, _physSmp);

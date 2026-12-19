@@ -6,18 +6,9 @@ import { resetHazardSample } from '../world-context.js';
 import { WAIT_NONE, WAIT_CROSSWALK_SIGNAL, WAIT_CROSSWALK_GAP, WAIT_TRANSIT_ARRIVAL } from '../citizen-ledger.js';
 
 import {
-  ST_INDOOR,
-  ST_WALK_SURFACE,
-  ST_CROSS_ROAD,
-  ST_CLIMB_LINK,
-  ST_WAIT_GATE,
-  ST_SEATED,
-  ST_BOARDING_TRANSIT,
-  ST_IN_VEHICLE,
-  INTENT_EVACUATE,
-  SURF_SOLID,
-  MAX_STEP_SPEED_MPS,
-  TELEPORT_EPS_M,
+  ST_INDOOR, ST_WALK_SURFACE, ST_CROSS_ROAD, ST_CLIMB_LINK, ST_WAIT_GATE,
+  ST_SEATED, ST_BOARDING_TRANSIT, ST_IN_VEHICLE, INTENT_EVACUATE,
+  SURF_SOLID, MAX_STEP_SPEED_MPS, TELEPORT_EPS_M,
 } from './contracts/states.js';
 import { countPhysicalOccupancyOverlaps } from './contracts/invariants.js';
 import { createPedestrianSpatialHash } from './spatial/spatial-hash.js';
@@ -83,42 +74,26 @@ export function createPedestrianSystem(ctx, deps) {
   const _steerOut = { dirX: 1, dirZ: 0, speedScale: 1.0 };
   const _tempoOut = { wantSpd: 1.25, isJogging: false, isSprinting: false, hasteMode: 'none' };
   const _disOut = { active: false, pose: 'none', speedCap: 0, fleeDirX: 0, fleeDirZ: 0, shelterPref: 'none', facingYaw: NaN, isImmobilized: false };
+  const _fleeDir = { x: 1, z: 0 };
   const _hazTmp = resetHazardSample({});
   let _lastDt = 0.05, _simTick = 0;
 
-  function _onGoalReached(h, simT) {
+  function _onGoalReached(h, simT, inDisaster = false, disOut = null) {
     h.tripsDone++;
     const gt = h.goalType;
     const obj = h.goalObj;
+    if (inDisaster) {
+      if (gt === 'building' && obj?.aff && disOut?.shelterPref === 'indoor_bunker' && !obj.aff.destroyed && !obj.aff.burning && activities.enterBuildingPortal(h, obj, simT)) return;
+      h.wpLen = 0; h.wpIdx = 0; h.goalType = 'evacuate'; h.goalObj = null;
+      return;
+    }
 
-    if (gt === 'building' && obj?.aff) {
-      if (!activities.enterBuildingPortal(h, obj, simT)) {
-        intentPlanner.assignNextGoal(h, simT);
-      }
-      return;
-    }
-    if (gt === 'seat' && h.seatRef) {
-      if (!activities.beginSeatedRest(h)) intentPlanner.assignNextGoal(h, simT);
-      return;
-    }
-    if (gt === 'halte_tj' && obj) {
-      mobility.beginHalteWait(h, obj);
-      return;
-    }
-    if (gt === 'rail_station' && obj) {
-      mobility.beginRailWait(h, obj);
-      return;
-    }
-    if (gt === 'parking' && obj) {
-      if (!mobility.beginParkingTransfer(h, obj, simT)) {
-        intentPlanner.assignNextGoal(h, simT);
-      }
-      return;
-    }
-    if (gt === 'border_exit' && obj) {
-      mobility.beginCrossRegionDeparture(h, obj);
-      return;
-    }
+    if (gt === 'building' && obj?.aff) { if (!activities.enterBuildingPortal(h, obj, simT)) intentPlanner.assignNextGoal(h, simT); return; }
+    if (gt === 'seat' && h.seatRef) { if (!activities.beginSeatedRest(h)) intentPlanner.assignNextGoal(h, simT); return; }
+    if (gt === 'halte_tj' && obj) { mobility.beginHalteWait(h, obj); return; }
+    if (gt === 'rail_station' && obj) { mobility.beginRailWait(h, obj); return; }
+    if (gt === 'parking' && obj) { if (!mobility.beginParkingTransfer(h, obj, simT)) intentPlanner.assignNextGoal(h, simT); return; }
+    if (gt === 'border_exit' && obj) { mobility.beginCrossRegionDeparture(h, obj); return; }
     activities.pauseAtLandmark(h);
   }
 
@@ -146,8 +121,10 @@ export function createPedestrianSystem(ctx, deps) {
 
     let outdoorCnt = 0, indoorCnt = 0, liveDisasterReacting = 0;
     let liveBusway = 0, liveCarriageway = 0, liveSolid = 0, liveOutside = 0, liveFloating = 0;
-    pathPlanner.beginTick(6);
-    let pathBudget = Math.max(6, Math.ceil(PEDS.length / 220));
+    const hasCityDis = !!(wCtx?.disasterSeverity > 0.01 || wCtx?.activeDisasterCount > 0 || ctx.disaster?.alien?.hasActive?.() || ctx.disaster?.quake?.main || ctx.disaster?.projectiles?.length || ctx.disaster?.ledger?.impacts?.length);
+    const astarCap = hasCityDis ? 14 : 6;
+    pathPlanner.beginTick(astarCap);
+    let pathBudget = Math.max(astarCap, Math.ceil(PEDS.length / (hasCityDis ? 100 : 220)));
     const queuePressure = Math.min(1, (queueManager.getStats().queuedPeds || 0) / 28);
 
     const _tryAssign = (h) => {
@@ -166,26 +143,26 @@ export function createPedestrianSystem(ctx, deps) {
 
       let safeDt = tickDt;
       h._portalTransitionTick = false;
-      h.prevX = h.x; h.prevY = h.y; h.prevZ = h.z;
-      h.prevYaw = h.yaw; h.prevMv = h.mv; h.prevStride = h.stride;
-      h.prevSit = h.sit; h.prevUmb = h.umb; h.prevAnimPhase = h.animPhase;
       if (h.st === ST_INDOOR) {
+        h.prevX = h.x; h.prevY = h.y; h.prevZ = h.z;
         stepCitizenNeeds(h, tickDt, hourNow); indoorCnt++; h.stT -= tickDt; wCtx?.sampleHazard?.(h.x, h.y, h.z, _hazTmp);
-        const hzIn = _hazTmp.mmi >= 4.8 || _hazTmp.groundPga >= 0.14 || _hazTmp.fireHeat >= 0.30 || _hazTmp.overpressure >= 0.20 || h.insideAff?.destroyed;
+        const hzIn = _hazTmp.mmi >= 4.2 || _hazTmp.groundPga >= 0.10 || _hazTmp.fireHeat >= 0.28 || _hazTmp.overpressure >= 0.18 || !!ctx.disaster?.quake?.main?.shaking || h.insideAff?.destroyed;
         const forceEvac = hzIn && (h.stT > 0.35 ? (h.stT = Math.min(h.stT, 0.25 * ((h.id % 6) + 1)), false) : true);
         if ((h.stT <= 0 || forceEvac) && activities.exitBuildingPortal(h, simT)) {
-          if (hzIn) { stats.indoorEvacuations++; evaluateCitizenDisasterReaction(h, _hazTmp, ctx, tickDt, _disOut); intentPlanner.assignDisasterEvacuationGoal(h, _disOut, simT); }
+          if (hzIn) { stats.indoorEvacuations++; evaluateCitizenDisasterReaction(h, _hazTmp, ctx, tickDt, _disOut); if (!intentPlanner.assignDisasterEvacuationGoal(h, _disOut, simT)) { h.intentKind = INTENT_EVACUATE; h.goalType = 'evacuate'; h.wpLen = 0; h.wpIdx = 0; h.needsReplan = false; } }
           else _tryAssign(h);
         }
         continue;
       }
       if (h.st === ST_IN_VEHICLE) {
+        h.prevX = h.x; h.prevY = h.y; h.prevZ = h.z;
         stepCitizenNeeds(h, tickDt, hourNow); indoorCnt++; h.stT -= tickDt;
         if (h.stT <= 0 && mobility.completeVehicleOrRegionalTrip(h)) _tryAssign(h);
         continue;
       }
-      const isMacro = hasCam && tickDt > 0 && h.st !== ST_CROSS_ROAD && !h._physActive && !h._inVoidPull && !h._disintegrateT && ((h.x - camX) ** 2 + (h.z - camZ) ** 2) > 115600;
+      const isMacro = !hasCityDis && hasCam && tickDt > 0 && h.st !== ST_CROSS_ROAD && !h._physActive && !h._inVoidPull && !h._disintegrateT && ((h.x - camX) ** 2 + (h.z - camZ) ** 2) > 115600;
       if (isMacro && ((_simTick + h.id) & 3) !== 0) { outdoorCnt++; h._macroDt = (h._macroDt || 0) + tickDt; if (PED_SPATIAL) PED_SPATIAL.insert(h.x, h.y, h.z, h.vx, h.vz, 0.40, 0); if (presenter && writeReal) presenter.pushHuman(h); continue; }
+      h.prevX = h.x; h.prevY = h.y; h.prevZ = h.z; h.prevYaw = h.yaw; h.prevMv = h.mv; h.prevStride = h.stride; h.prevSit = h.sit; h.prevUmb = h.umb; h.prevAnimPhase = h.animPhase;
       safeDt = isMacro ? Math.min(0.20, tickDt + (h._macroDt || 0)) : (tickDt + (h._macroDt || 0)); h._macroDt = 0; h._lastStepDt = safeDt;
       stepCitizenNeeds(h, safeDt, hourNow);
 
@@ -207,55 +184,36 @@ export function createPedestrianSystem(ctx, deps) {
       }
       const wantUmb = localRain > 0.14 && h.st !== ST_SEATED && !inDisaster ? 1.0 : 0.0;
       h.umb += (wantUmb - h.umb) * Math.min(1, safeDt * 4.5);
+      if (!inPhys && inDisaster) {
+        if (h.st === ST_SEATED) { activities.standUpFromSeat(h); h.wpLen = h.wpIdx = 0; h.needsReplan = false; h.intentKind = INTENT_EVACUATE; h.goalType = 'evacuate'; }
+        else if (h.st === ST_WAIT_GATE) { queueManager.releasePed(h); h.st = ST_WALK_SURFACE; h.waitReasonCode = WAIT_NONE; h.waitReasonLabel = ''; if (h.intentKind !== INTENT_EVACUATE) { h.wpLen = h.wpIdx = 0; h.needsReplan = false; } }
+        else if (h.st === ST_BOARDING_TRANSIT) { h.st = ST_WALK_SURFACE; h.wpLen = h.wpIdx = 0; h.needsReplan = false; }
+      }
 
       if (inPhys) {
         // Physics owns x/y/z/tumble; skip sidewalk steering & ground-violation audit below
       } else if (h.st === ST_SEATED) {
-        h.stT -= safeDt;
-        h.speed = 0; h.vx = 0; h.vz = 0; h._lastStepDist = 0; h._lastStepDy = 0;
+        h.stT -= safeDt; h.speed = h.vx = h.vz = h._lastStepDist = h._lastStepDy = 0;
         h.sit += (1.0 - h.sit) * Math.min(1, safeDt * 6.0);
-        stepPhysicsGait(h, safeDt, { isSeated: true, inDisaster, disasterPose: _disOut.pose });
-        if (h.stT <= 0 || localRain > 0.40 || inDisaster) {
-          activities.standUpFromSeat(h);
-          _tryAssign(h);
-        }
+        stepPhysicsGait(h, safeDt, { isSeated: true });
+        if (h.stT <= 0 || localRain > 0.40) { activities.standUpFromSeat(h); _tryAssign(h); }
       } else if (h.st === ST_WAIT_GATE) {
-        h.stT += safeDt;
-        h.speed = 0; h.vx = 0; h.vz = 0; h._lastStepDist = 0; h._lastStepDy = 0;
+        h.stT += safeDt; h.speed = h.vx = h.vz = h._lastStepDist = h._lastStepDy = 0;
         h.sit *= Math.max(0, 1 - safeDt * 6.0);
-        if (inDisaster) {
-          queueManager.releasePed(h);
-          h.st = ST_WALK_SURFACE; h.waitReasonCode = WAIT_NONE; h.waitReasonLabel = '';
-        } else {
-          queueManager.stepQueuedPed(h, safeDt, spatialHash);
-          stepPhysicsGait(h, safeDt, { isWaiting: h.speed < 0.12, inDisaster, disasterPose: _disOut.pose, actualDs: h._lastStepDist });
-        }
-
-        if (!inDisaster && (h.waitReasonCode === WAIT_CROSSWALK_SIGNAL || h.waitReasonCode === WAIT_CROSSWALK_GAP)) {
-          const dx = h.waitTargetX - h.x, dz = h.waitTargetZ - h.z;
-          const dl = Math.hypot(dx, dz) || 1;
+        queueManager.stepQueuedPed(h, safeDt, spatialHash);
+        stepPhysicsGait(h, safeDt, { isWaiting: h.speed < 0.12, actualDs: h._lastStepDist });
+        if (h.waitReasonCode === WAIT_CROSSWALK_SIGNAL || h.waitReasonCode === WAIT_CROSSWALK_GAP) {
+          const dx = h.waitTargetX - h.x, dz = h.waitTargetZ - h.z, dl = Math.hypot(dx, dz) || 1;
           const gate = activities.isCrosswalkSafeToEnter(h.x, h.z, dx / dl, dz / dl);
-          const allowRelease = gate.allow || (!gate.hasSignal && h.stT >= 8.5);
-          if (allowRelease) {
-            queueManager.releasePed(h);
-            h.st = ST_CROSS_ROAD; h.stT = 0;
-            h.waitReasonCode = WAIT_NONE; h.waitReasonLabel = '';
-            h._yellowSprintLogged = false;
-            stats.crosswalkCrossings++;
+          if (gate.allow || (!gate.hasSignal && h.stT >= 8.5)) {
+            queueManager.releasePed(h); h.st = ST_CROSS_ROAD; h.stT = 0;
+            h.waitReasonCode = WAIT_NONE; h.waitReasonLabel = ''; h._yellowSprintLogged = false; stats.crosswalkCrossings++;
           }
-        } else if (!inDisaster && h.waitReasonCode === WAIT_TRANSIT_ARRIVAL) {
-          if (mobility.tryBoardWaitingTransit(h)) {
-            queueManager.releasePed(h);
-            stepPhysicsGait(h, safeDt, { isBoarding: true, inDisaster });
-          } else if (h.stT >= h.waitMaxT) {
-            queueManager.releasePed(h);
-            h.st = ST_WALK_SURFACE; h.waitReasonCode = WAIT_NONE;
-            _tryAssign(h);
-          }
-        } else if (!inDisaster && h.stT >= h.waitMaxT) {
-          queueManager.releasePed(h);
-          h.st = ST_WALK_SURFACE; h.waitReasonCode = WAIT_NONE;
-          _tryAssign(h);
+        } else if (h.waitReasonCode === WAIT_TRANSIT_ARRIVAL) {
+          if (mobility.tryBoardWaitingTransit(h)) { queueManager.releasePed(h); stepPhysicsGait(h, safeDt, { isBoarding: true }); }
+          else if (h.stT >= h.waitMaxT) { queueManager.releasePed(h); h.st = ST_WALK_SURFACE; h.waitReasonCode = WAIT_NONE; _tryAssign(h); }
+        } else if (h.stT >= h.waitMaxT) {
+          queueManager.releasePed(h); h.st = ST_WALK_SURFACE; h.waitReasonCode = WAIT_NONE; _tryAssign(h);
         }
       } else if (h.st === ST_BOARDING_TRANSIT) {
         h.stT -= safeDt;
@@ -287,10 +245,41 @@ export function createPedestrianSystem(ctx, deps) {
           h._lastStepDist = Math.hypot(h.x - h.prevX, h.z - h.prevZ);
           h._lastStepDy = h.y - h.prevY;
           stepPhysicsGait(h, safeDt, { isWaiting: h.speed < 0.08, inDisaster, disasterPose: _disOut.pose, actualDs: h._lastStepDist });
-        } else if (inDisaster && h.intentKind !== INTENT_EVACUATE && pathBudget > 0) {
-          pathBudget--;
-          intentPlanner.assignDisasterEvacuationGoal(h, _disOut, simT);
-          stepPhysicsGait(h, safeDt, { inDisaster: true, disasterPose: _disOut.pose });
+        } else if (inDisaster) {
+          h.needsReplan = false;
+          if (h._evacPlanCD > 0) h._evacPlanCD = Math.max(0, h._evacPlanCD - safeDt);
+          if ((h.intentKind !== INTENT_EVACUATE || h.wpIdx >= h.wpLen) && pathBudget > 0 && pathPlanner.hasBudget() && !(h._evacPlanCD > 0)) {
+            pathBudget--; if (!intentPlanner.assignDisasterEvacuationGoal(h, _disOut, simT)) h._evacPlanCD = 1.6;
+          }
+          h.intentKind = INTENT_EVACUATE;
+          let rawDirX = 0, rawDirZ = 0;
+          if (h.wpIdx < h.wpLen) {
+            let dx = h.wpX[h.wpIdx] - h.x, dz = h.wpZ[h.wpIdx] - h.z, dWp = Math.hypot(dx, dz);
+            if (dWp <= (h.wpIdx === h.wpLen - 1 ? 1.45 : 1.15)) {
+              h.wpIdx++;
+              if (h.wpIdx >= h.wpLen) { _onGoalReached(h, simT, true, _disOut); dWp = 0; }
+              else { dx = h.wpX[h.wpIdx] - h.x; dz = h.wpZ[h.wpIdx] - h.z; dWp = Math.hypot(dx, dz); }
+            }
+            if (dWp > 1e-4 && (h.st === ST_WALK_SURFACE || h.st === ST_CROSS_ROAD)) { rawDirX = dx / dWp; rawDirZ = dz / dWp; }
+          }
+          if (rawDirX === 0 && rawDirZ === 0 && (h.st === ST_WALK_SURFACE || h.st === ST_CROSS_ROAD)) {
+            intentPlanner.pickTacticalFleeDir(h, _disOut.fleeDirX, _disOut.fleeDirZ, safeDt, _fleeDir);
+            rawDirX = _fleeDir.x; rawDirZ = _fleeDir.z;
+          }
+          if (h.st === ST_WALK_SURFACE || h.st === ST_CROSS_ROAD) {
+            navWorld.sample(h.x, h.z, h.y, _smpNow); navWorld.sample(h.x + rawDirX * 0.75, h.z + rawDirZ * 0.75, h.y, _smpTry);
+            if (h.st === ST_WALK_SURFACE && _smpTry.isCrosswalk) h.st = ST_CROSS_ROAD;
+            computeSteerCommand(h, rawDirX, rawDirZ, _smpNow, spatialHash, safeDt, _steerOut, null);
+            evaluateLocomotionTempo(h, { inDisaster: true, disasterSpeedCap: _disOut.speedCap, localRain }, _tempoOut);
+            const moved = committer.commitStep(h, _steerOut.dirX, _steerOut.dirZ, _tempoOut.wantSpd * _steerOut.speedScale, safeDt, true);
+            if (moved && (h._lastStepFwdDot ?? 1) >= 0.45) {
+              h.blockedT = 0; navWorld.sample(h.x, h.z, h.y, _smpNow);
+              if (h.st === ST_CROSS_ROAD && !_smpNow.isCrosswalk && _smpNow.walkable) h.st = ST_WALK_SURFACE;
+            } else if ((h.blockedT += safeDt) >= 0.45) {
+              h.blockedT = h.dodgeLockT = h._fleeHoldT = h.wpLen = h.wpIdx = 0; h.dodgeSide = -(h.dodgeSide || 1);
+            }
+            stepPhysicsGait(h, safeDt, { inDisaster: true, disasterPose: _disOut.pose, isJogging: _tempoOut.isJogging, isSprinting: _tempoOut.isSprinting, actualDs: h._lastStepDist, stepDy: h._lastStepDy });
+          }
         } else if (h.needsReplan) {
           if (pathBudget > 0 && pathPlanner.hasBudget()) { pathBudget--; h.needsReplan = false; intentPlanner.assignNextGoal(h, simT, queuePressure); }
           else { h.speed = 0; h.vx = 0; h.vz = 0; h._lastStepDist = 0; stepPhysicsGait(h, safeDt, { isWaiting: true, inDisaster, disasterPose: _disOut.pose }); }

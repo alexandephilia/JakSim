@@ -24,6 +24,39 @@ import { rankIntentUtilities } from './utility-brain.js';
 
 export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx, stats, rng, releaseSeat, releaseParkingReservation }) {
   const _doorSnap = { found: false, x: 0, z: 0, y: 0.24, surf: 0, clearanceM: 0 };
+  const _fleeSmp = { walkable: false, surf: 0, y: 0.24, clearanceM: 0, isBusway: false, isRoad: false, isCrosswalk: false };
+  const _FLEE_ANG = [0, 0.45, -0.45, 0.90, -0.90, 1.35, -1.35, 1.80, -1.80, 2.45, -2.45, Math.PI];
+
+  function pickTacticalFleeDir(h, rawX, rawZ, dt, out) {
+    const rLen = Math.hypot(rawX || 0, rawZ || 0);
+    const rx = rLen > 1e-3 ? rawX / rLen : 1, rz = rLen > 1e-3 ? rawZ / rLen : 0;
+    const isOk = (s, px, pz) => s.walkable && !s.isBusway && !s.isRoad && s.surf >= 4
+      && Math.abs(s.y - h.y) <= 0.72 && navWorld.isInCertifiedRegion(px, pz);
+    if ((h._fleeHoldT || 0) > 0 && Number.isFinite(h._fleeUx)) {
+      h._fleeHoldT = Math.max(0, h._fleeHoldT - dt);
+      const px = h.x + h._fleeUx * 1.5, pz = h.z + h._fleeUz * 1.5;
+      navWorld.sample(px, pz, h.y, _fleeSmp);
+      if (isOk(_fleeSmp, px, pz)) { out.x = h._fleeUx; out.z = h._fleeUz; return true; }
+    }
+    const side = h.dodgeSide || 1, hasPrev = Number.isFinite(h._fleeUx);
+    let bestScore = -1e9, bestX = rx, bestZ = rz, found = false;
+    for (let i = 0; i < _FLEE_ANG.length; i++) {
+      const ang = _FLEE_ANG[i] * side, ca = Math.cos(ang), sa = Math.sin(ang);
+      const ux = rx * ca - rz * sa, uz = rx * sa + rz * ca;
+      const px1 = h.x + ux * 1.6, pz1 = h.z + uz * 1.6;
+      navWorld.sample(px1, pz1, h.y, _fleeSmp);
+      if (!isOk(_fleeSmp, px1, pz1)) continue;
+      const clr = Math.min(1.5, _fleeSmp.clearanceM || 0);
+      const px2 = h.x + ux * 3.6, pz2 = h.z + uz * 3.6;
+      navWorld.sample(px2, pz2, h.y, _fleeSmp);
+      const farOk = isOk(_fleeSmp, px2, pz2);
+      const sc = (ux * rx + uz * rz) * 1.45 + (farOk ? 0.95 : 0) + clr * 0.35 + (hasPrev ? (ux * h._fleeUx + uz * h._fleeUz) * 0.55 : 0);
+      if (sc > bestScore) { bestScore = sc; bestX = ux; bestZ = uz; found = true; }
+    }
+    h._fleeUx = bestX; h._fleeUz = bestZ; h._fleeHoldT = found ? 0.55 : 0;
+    out.x = bestX; out.z = bestZ;
+    return found;
+  }
 
   function _trySpecificVenue(h, venueId, intentKind, reasonPrefix, maxDist, simT) {
     if (venueId < 0 || !catalog.venues.length) return false;
@@ -236,6 +269,7 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
   function assignDisasterEvacuationGoal(h, disOut, simT) {
     if (releaseSeat) releaseSeat(h);
     if (releaseParkingReservation) releaseParkingReservation(h);
+    if (!pathPlanner.hasBudget()) return false;
     if (disOut.shelterPref === 'open_park' && catalog.landmarks.length) {
       let best = null, bestD = Infinity;
       for (let i = 0; i < catalog.landmarks.length; i++) {
@@ -244,32 +278,25 @@ export function createIntentPlanner({ ctx, navWorld, catalog, pathPlanner, wCtx,
         const d = Math.hypot(lm.x - h.x, lm.z - h.z);
         if (d > 10 && d < bestD) { bestD = d; best = lm; }
       }
-      if (best && pathPlanner.planPath(h, best.x, best.z, simT)) {
-        h.intentKind = INTENT_EVACUATE;
-        h.intentReason = `Evakuasi ruang terbuka -> ${best.name}`;
-        h.goalType = 'landmark';
-        h.goalObj = best;
-        h.st = ST_WALK_SURFACE;
+      if (best) {
+        if (!pathPlanner.planPath(h, best.x, best.z, simT)) return false;
+        h.intentKind = INTENT_EVACUATE; h.intentReason = `Evakuasi ruang terbuka -> ${best.name}`;
+        h.goalType = 'landmark'; h.goalObj = best; h.st = ST_WALK_SURFACE;
         return true;
       }
     }
     if (disOut.shelterPref === 'indoor_bunker' && catalog.venues.length) {
-      if (_tryBuildingGoal(h, null, INTENT_EVACUATE, 'Mencari perlindungan di', 180, simT)) return true;
+      return _tryBuildingGoal(h, null, INTENT_EVACUATE, 'Mencari perlindungan di', 180, simT);
     }
-    // Fallback: route 55 m along computed escape direction (radial away or perpendicular tripod scatter!)
-    const fx = h.x + (disOut.fleeDirX || 1) * 55;
-    const fz = h.z + (disOut.fleeDirZ || 0) * 55;
+    const fx = h.x + (disOut.fleeDirX || 1) * 55, fz = h.z + (disOut.fleeDirZ || 0) * 55;
     const ok = navWorld.findNearestWalkable(fx, fz, 24, 0.45, _doorSnap);
     if (ok.found && pathPlanner.planPath(h, _doorSnap.x, _doorSnap.z, simT)) {
-      h.intentKind = INTENT_EVACUATE;
-      h.intentReason = 'Evakuasi menjauhi episentrum bencana';
-      h.goalType = 'evacuate';
-      h.goalObj = null;
-      h.st = ST_WALK_SURFACE;
+      h.intentKind = INTENT_EVACUATE; h.intentReason = 'Evakuasi menjauhi episentrum bencana';
+      h.goalType = 'evacuate'; h.goalObj = null; h.st = ST_WALK_SURFACE;
       return true;
     }
     return false;
   }
 
-  return { assignNextGoal, assignDisasterEvacuationGoal };
+  return { assignNextGoal, assignDisasterEvacuationGoal, pickTacticalFleeDir };
 }

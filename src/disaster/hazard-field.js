@@ -183,6 +183,7 @@ export function createHazardField(sim) {
       return true;
     }
     if (sim.quake?.main) return true;
+    if (sim.alien?.hasActive?.() || sim.gravityWells?.some(w => w.active)) return true;
     return false;
   }
 
@@ -541,6 +542,9 @@ export function createHazardField(sim) {
     const L = sim.ledger;
     if (sim.quake?.main) {
       sev = Math.max(sev, sim.quake.main.shaking ? 0.95 : 0.45);
+    }
+    if (sim.alien?.hasActive?.() || sim.gravityWells?.some(w => w.active)) {
+      sev = Math.max(sev, 0.85);
     }
     if (L?.impacts?.length) {
       for (let i = L.impacts.length - 1; i >= 0; i--) {

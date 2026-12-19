@@ -337,8 +337,8 @@ export async function initTrainsPedsLife(ctx) {
     if (ctx.state) ctx.state.simT = wCtx.simTime;
 
     _ensureDisasterHooksBound();
-    const hasDis = !!(wCtx.disasterSeverity > 0.01 || ctx.disaster?.alien?.hasActive?.()
-      || ctx.disaster?.quake?.shaking || ctx.disaster?.meteor?.active || ctx.disaster?.nuclear?.active);
+    const hasDis = !!(wCtx.disasterSeverity > 0.01 || wCtx.activeDisasterCount > 0 || ctx.disaster?.alien?.hasActive?.()
+      || ctx.disaster?.quake?.main || ctx.disaster?.projectiles?.length || ctx.disaster?.ledger?.impacts?.length);
     if (hasDis) {
       _hadActiveDisaster = true;
     } else if (_hadActiveDisaster) {

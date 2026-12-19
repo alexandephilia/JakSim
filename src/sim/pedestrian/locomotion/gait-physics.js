@@ -67,8 +67,10 @@ const DISASTER_POSE_TO_CLIP = Object.freeze({
   injured_limp:      CLIP_INJURED_LIMP,
   crawl_drag:        CLIP_CRAWL_DRAG,
   fall_prone:        CLIP_FALL_PRONE,
+  casualty:          CLIP_CASUALTY_CRUMPLED,
   casualty_supine:   CLIP_CASUALTY_SUPINE,
   casualty_crumpled: CLIP_CASUALTY_CRUMPLED,
+  startled:          CLIP_SKY_AWE_PANIC,
   stumble:           CLIP_STUMBLE,
   duck_cover:        CLIP_DUCK_COVER,
   sprint:            CLIP_SPRINT,
@@ -193,6 +195,12 @@ export function stepPhysicsGait(h, dt, opts = null) {
         targetClip = CLIP_WALK; fadeDur = 0.22;
       }
     }
+  }
+  if (inDisaster && (CLIP_STRIDE_CYCLE_M[targetClip] || 0) > 0.05 && actualDs < 0.003 && speed < 0.08) {
+    h._stallGaitT = (h._stallGaitT || 0) + safeDt;
+    if (h._stallGaitT > 0.40) targetClip = disasterPose === 'stumble' ? CLIP_QUAKE_BRACE : CLIP_DUCK_COVER;
+  } else {
+    h._stallGaitT = 0;
   }
 
   // 3) Smooth clipA -> clipB crossfade state machine (reset phase to 0 when entering one-shot collapse!)
