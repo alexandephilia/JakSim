@@ -23,10 +23,12 @@ import {
   SURF_SOLID,
   MIN_HUMAN_SEP_M,
 } from '../contracts/states.js';
+import { REGIONAL_CONNECTIVITY_GRAPH } from '../spatial/regional-graph.js';
 
 export function createTransitHandoff({ ctx, navWorld, citizenLedger, spatialHash, stats, rng }) {
   const _egSmp = { walkable: false, surf: 0, y: 0.24, clearanceM: 0, isBusway: false, isRoad: false };
   const _egSnap = { found: false, x: 0, z: 0, y: 0.24, surf: 0, clearanceM: 0 };
+  const _lastRailWaveT = new WeakMap();
 
   function _findSpacedWalkableExit(h, bx, bz) {
     const minSep = MIN_HUMAN_SEP_M + 0.14;
@@ -158,10 +160,11 @@ export function createTransitHandoff({ ctx, navWorld, citizenLedger, spatialHash
         if (cand && cand.active && cand.st === ST_IN_VEHICLE) driverPed = cand;
       }
       if (!driverPed) {
-        // Bind an arriving macro/in-vehicle Gambir citizen to this real physical car arrival
+        // Bind an arriving in-vehicle Gambir citizen to this real physical car/drop-off arrival
         for (let pi = 0; pi < PEDS.length; pi++) {
           const cand = PEDS[pi];
-          if (cand && cand.active && cand.st === ST_IN_VEHICLE && (cand.goalType === 'driving_private' || cand.goalType === 'border_reenter')) {
+          if (!cand || !cand.active || cand.st !== ST_IN_VEHICLE) continue;
+          if (arr.isDropoff || arr.isDisasterEgress || cand.goalType === 'driving_private' || cand.goalType === 'border_reenter') {
             driverPed = cand;
             break;
           }
@@ -180,21 +183,93 @@ export function createTransitHandoff({ ctx, navWorld, citizenLedger, spatialHash
       driverPed.drivenBayIdx = arr.bayIdx ?? -1;
       driverPed.st = ST_WALK_SURFACE;
       driverPed.locMode = LOC_WALK;
-      driverPed.currentActivity = 'Keluar dari kendaraan parkir';
+      driverPed.currentActivity = arr.isDisasterEgress ? 'Evakuasi keluar dari kendaraan/kereta'
+        : arr.isDropoff ? 'Turun di drop-off Stasiun Gambir' : 'Keluar dari kendaraan parkir';
       spatialHash?.insertSingle?.(driverPed);
-      stats.parkingArrivals++;
+      if (arr.isDisasterEgress) {
+        stats.disasterDriverEgress = (stats.disasterDriverEgress || 0) + 1;
+      } else if (arr.isDropoff) {
+        stats.dropoffArrivals = (stats.dropoffArrivals || 0) + 1;
+      } else {
+        stats.parkingArrivals++;
+      }
       emerged++;
       if (onCitizenEmerged) onCitizenEmerged(driverPed, simT);
     }
     return emerged;
   }
 
+  /**
+   * Stasiun Gambir Living Rail Arrival Waves:
+   * When a real KAI/KRL train stops with open doors (`doorOpen > 0.30`) at Stasiun Gambir / Juanda,
+   * release a causal wave of `4..7` arriving citizens (travelers/commuters currently `ST_IN_VEHICLE`)
+   * spaced cleanly out of the verified station portals into the plaza/drop-off/parking/busway network.
+   */
+  function stepRailArrivalWaves(PEDS, simT, onWaveCitizenEmerged) {
+    const trains = ctx.TRAINS;
+    const portals = navWorld.railPortals;
+    if (!trains || !trains.length || !portals || !portals.length) return 0;
+    let totalEmerged = 0;
+    for (let ti = 0; ti < trains.length; ti++) {
+      const T = trains[ti];
+      if (!T || !(T.doorOpen > 0.30) || !T.c?.pl) continue;
+      const lastT = _lastRailWaveT.get(T) ?? -999;
+      if (simT - lastT < 26.0) continue;
+      const tp = T.c.pl.at(Math.max(0, Math.min(T.c.pl.L, T.h)));
+      let bestRp = null, bestD = 145;
+      for (let pi = 0; pi < portals.length; pi++) {
+        const rp = portals[pi];
+        const d = Math.hypot(tp[0] - (rp.platX ?? rp.x), tp[1] - (rp.platZ ?? rp.z));
+        if (d < bestD) { bestD = d; bestRp = rp; }
+      }
+      if (!bestRp) continue;
+
+      _lastRailWaveT.set(T, simT);
+      const wantWave = 4 + ((Math.floor(simT) + ti) % 4);
+      let waveEmerged = 0;
+      for (let i = 0; i < PEDS.length && waveEmerged < wantWave; i++) {
+        const h = PEDS[i];
+        if (!h || !h.active || h.st !== ST_IN_VEHICLE) continue;
+        if (h.goalType !== 'rail_station' && h.goalType !== 'border_reenter' && h.role !== 'traveler') continue;
+        const spot = _findSpacedWalkableExit(h, bestRp.x, bestRp.z);
+        if (!spot) break;
+        h._portalTransitionTick = true;
+        h.x = h.prevX = spot.x;
+        h.z = h.prevZ = spot.z;
+        h.y = h.prevY = spot.y;
+        h.st = ST_WALK_SURFACE;
+        h.locMode = LOC_WALK;
+        h.currentActivity = `Baru turun kereta · ${bestRp.name}`;
+        h.urgency = Math.min(0.95, Math.max(h.urgency || 0.4, 0.72));
+        spatialHash?.insertSingle?.(h);
+        stats.transitAlightings++;
+        waveEmerged++;
+        totalEmerged++;
+        if (onWaveCitizenEmerged) onWaveCitizenEmerged(h, simT);
+      }
+      if (waveEmerged > 0) {
+        stats.railArrivalWaves = (stats.railArrivalWaves || 0) + 1;
+      }
+    }
+    return totalEmerged;
+  }
+
   function beginCrossRegionDeparture(h, borderPortal) {
     stats.crossRegionDepartures++;
+    const edge = REGIONAL_CONNECTIVITY_GRAPH.edges.find(
+      (e) => (e.from === 'gambir_core' && e.to === borderPortal.targetRegion)
+        || (e.to === 'gambir_core' && e.from === borderPortal.targetRegion)
+    );
+    const travelMin = edge?.travelMin ?? 8;
+    const corridor = edge?.corridor || borderPortal.name;
+    const etaSec = Math.max(6, Math.min(26, travelMin * 1.15));
+    h.destRegion = borderPortal.targetRegion;
+    h.returnBorderId = borderPortal.id;
+    h.tripEtaSec = etaSec;
     h.st = ST_IN_VEHICLE;
-    h.stT = 4 + rng() * 7;
+    h.stT = etaSec * (0.85 + rng() * 0.30);
     h.goalType = 'border_reenter';
-    h.currentActivity = `Perjalanan antar-regional -> ${borderPortal.targetRegion}`;
+    h.currentActivity = `Komuter ${corridor} -> ${borderPortal.targetRegion}`;
   }
 
   /** Complete an in-vehicle / macro-regional trip at a strictly spaced, verified walkable portal (zero stacking, zero busway!). */
@@ -203,7 +278,11 @@ export function createTransitHandoff({ ctx, navWorld, citizenLedger, spatialHash
     let mode = 'parking';
     let chosenBp = null;
     if (h.goalType === 'border_reenter' && navWorld.borderPortals.length) {
-      const bp = navWorld.borderPortals[Math.floor(rng() * navWorld.borderPortals.length)];
+      // Return coherently through the matching regional corridor portal (never teleport across town!)
+      const matched = h.returnBorderId
+        ? navWorld.borderPortals.find((b) => b.id === h.returnBorderId && b.verified)
+        : null;
+      const bp = matched || navWorld.borderPortals[Math.floor(rng() * navWorld.borderPortals.length)];
       if (bp?.verified) { targetX = bp.x; targetZ = bp.z; mode = 'border'; chosenBp = bp; }
     } else if (h.goalType === 'halte_tj' && navWorld.haltePortals.length) {
       const hp = navWorld.haltePortals[Math.floor(rng() * navWorld.haltePortals.length)];
@@ -270,6 +349,7 @@ export function createTransitHandoff({ ctx, navWorld, citizenLedger, spatialHash
     releaseParkingReservation,
     beginParkingTransfer,
     consumeBayArrivals,
+    stepRailArrivalWaves,
     beginCrossRegionDeparture,
     completeVehicleOrRegionalTrip,
     tryBoardWaitingTransit,

@@ -130,8 +130,8 @@ test('unified celestial, nighttime PJU optics, wet-road AA, and contextual vehic
   const trn = read('src/sim/rail/rail-engine.js');
 
   assert.match(sky, /float ovSky = clamp\(uOvercast, 0\.0, 1\.0\);/, 'sky overcast must not be locked to slow-drying ground uWet');
-  assert.match(sky, /const warmAM = \(1 - THREE\.MathUtils\.smoothstep\(sinE, 0\.02, 0\.56\)\) \* \(1 - isPM\);/, 'warmAM must cover 07:00-08:30 golden morning sunlight instead of cutting off at 08:00');
-  assert.match(sky, /const warmGrade = Math\.min\(1, warmPM \+ warmAM \* 0\.78\)/, 'GRADE.uWarm / warmGrade must include morning golden-hour warmth alongside afternoon');
+  assert.match(sky, /const warmAM = \(1 - THREE\.MathUtils\.smoothstep\(sinE, 0\.06, 0\.40\)\) \* \(1 - isPM\);/, 'warmAM must transition smoothly from 06:00 sunrise through 07:00-08:00 before cooling into 10:00-11:00 fresh daylight');
+  assert.match(sky, /const warmGrade = Math\.min\(1, warmPM \+ warmAM \* 0\.55\)/, 'GRADE.uWarm / warmGrade must smoothly fade 06:00-08:00 warmth while keeping 10:00-11:00 fresh');
   assert.match(sky, /const fillSrc = useMoon \? moonLightDir : sunLightDir;/, 'fillL must switch atomically at km>=0.5 without zenith flip');
   assert.match(sky, /if \(uForPMREM < 0\.5\) c \+= uCityC \* uNightS \* 0\.38/, 'PMREM must not double-stack city horizon glow');
   assert.match(orr, /wxVis = 1\.0 - Math\.min\(1\.0, Math\.max\(0\.0, rain\)\) \* 0\.92/, 'ortho orrery sun/moon must dim under rain/overcast');

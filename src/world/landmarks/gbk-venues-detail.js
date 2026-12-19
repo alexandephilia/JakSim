@@ -6,20 +6,21 @@ import {
 } from '../arch/tectonic-kernel.js';
 import { put3DText } from './text-3d.js';
 import { isOutsideSugbkSibling } from './gbk-precinct-plan.js';
+import { MADYA_PITCH, MADYA_SHELL, madyaFrame, madyaFrontage, madyaOval, madyaMarking, madyaRoof } from './gbk-madya-plan.js';
+import {createGbkWalkClearance} from './gbk-walk-clearance.js';
 
 /**
  * GELORA BUNG KARNO (GBK) MAJOR WEST/SW SPORTS VENUES — CURVED ARCHITECTURAL UPGRADE
  * ----------------------------------------------------------------------------------
  * Replaces ONLY the 4 primitive legacy venue shells via stage1-south.js override hook
  * without modifying sibling-owned `senayan-gbk-dpr.js`, `sugbk-plan.js`, or `r9474954`:
- *   1) Stadion Madya GBK (`r10398135`): true stadium-oval 8-lane 400 m track + white lane lines,
- *      NW sprint chute, striped FIFA pitch + 3D goals, twin upward-curving ribbed cantilevered
- *      truss roofs over white colonnade + dark louver facade, 10-tier crimson/charcoal/white
- *      mosaic seating bowl, west VIP skybox, 4 steel lattice floodlight towers & maroon monument sign.
+ *   1) Stadion Madya GBK (`r10398135`): mapped pitch datum, two low white stayed
+ *      cantilevers over open galleries, reclaimed track/pitch and separate native
+ *      walk & roadway edges. Public approach geometry stays off the drive lanes.
  *   2) Tennis Indoor Stadium GBK (`w153303501`): smooth 36-pt squircle plan (ZERO cube corners!),
  *      curved granite entry steps, recessed dark curtain-wall lobby, cantilevered vertical fluted
  *      Utomodeck metal drum (72 ribs), multi-tier curved squircle standing-seam ribbed dome +
- *      raised squircle acoustic lantern & green GBK monument sign.
+ *      broad, low rectangular roof field & green GBK monument sign.
  *   3) Stadion Tenis Outdoor / Center Court (`r20307851`): 4-sided modernist concrete colonnade
  *      open bowl with chamfered open corner gaps, monumental exterior concrete staircases,
  *      8-tier dark-green/charcoal seating bowl, west VIP commentary gallery, olive-green apron
@@ -66,20 +67,6 @@ function rectFromRing(ring, frameFn) {
   return { fr: frameFn(ox, oz, ang), ang, cx: ox, cz: oz, L: p.L, W: p.W, hL: p.L * 0.5, hW: p.W * 0.5 };
 }
 
-/** Generate a smooth closed rounded stadium-oval ring (straight halfS + semicircular ends of radius r). */
-function stadiumOvalRing(fr, halfS, r, endSegs = 20) {
-  const pts = [];
-  for (let i = 0; i <= endSegs; i++) {
-    const th = -Math.PI * 0.5 + (i / endSegs) * Math.PI;
-    pts.push(fr.P(halfS + Math.cos(th) * r, Math.sin(th) * r));
-  }
-  for (let i = 0; i <= endSegs; i++) {
-    const th = Math.PI * 0.5 + (i / endSegs) * Math.PI;
-    pts.push(fr.P(-halfS + Math.cos(th) * r, Math.sin(th) * r));
-  }
-  return pts;
-}
-
 /** Generate a smooth squircle (superellipse |u/a|^n + |v/b|^n = 1) ring in world coords. */
 function squircleRing(fr, a, b, n = 4.4, segs = 36) {
   const pts = [];
@@ -107,15 +94,16 @@ function buildSmoothSquircleDomeGeo(fr, a, b, yBase, domeH, nPow = 4.2, segs = 4
 
   for (let r = 0; r < rows; r++) {
     const t = r / rings;
-    const sc = 0.28 + 0.72 * Math.cos(t * Math.PI * 0.5);
+    const ease = Math.cos(t * Math.PI * 0.5);
+    const scU = 0.46 + 0.54 * ease, scV = 0.62 + 0.38 * ease;
     const y = yBase + domeH * Math.pow(Math.sin(t * Math.PI * 0.5), 0.82);
-    const curPow = nPow - t * 0.45;
+    const curPow = nPow + t * (6.0 - nPow);
     const exp = 2 / curPow;
     for (let i = 0; i < cols; i++) {
       const th = (i / segs) * Math.PI * 2;
       const ct = Math.cos(th), st = Math.sin(th);
-      const u = Math.sign(ct) * Math.pow(Math.abs(ct), exp) * a * sc;
-      const v = Math.sign(st) * Math.pow(Math.abs(st), exp) * b * sc;
+      const u = Math.sign(ct) * Math.pow(Math.abs(ct), exp) * a * scU;
+      const v = Math.sign(st) * Math.pow(Math.abs(st), exp) * b * scV;
       const [wx, wz] = fr.P(u, v);
       positions.push(wx, y, wz);
       uvs.push(i / segs, t);
@@ -140,6 +128,49 @@ function buildSmoothSquircleDomeGeo(fr, a, b, yBase, domeH, nPow = 4.2, segs = 4
   return geo;
 }
 
+// Sampling by perimeter distance (not angular increments) keeps each curved
+// bay the same physical width on the flat sides and the rounded corners.
+function tennisScreen(fr,a,b) {
+  const outline=squircleRing(fr,a,b,4.4,256), arc=[0];
+  for(let i=0;i<outline.length;i++) {
+    const p=outline[i],q=outline[(i+1)%outline.length];
+    arc.push(arc[i]+Math.hypot(q[0]-p[0],q[1]-p[1]));
+  }
+  const length=arc.at(-1),bays=Math.round(length/1.85),verts=[],uv=[],indices=[];
+  let k=0;
+  for(let i=0;i<=bays*4;i++) {
+    const s=length*i/(bays*4);
+    while(k+1<outline.length && arc[k+1]<s) k++;
+    const p=outline[k],q=outline[(k+1)%outline.length],ds=arc[k+1]-arc[k];
+    const t=(s-arc[k])/ds,tx=(q[0]-p[0])/ds,tz=(q[1]-p[1])/ds;
+    const phase=(i%4)/4,fold=0.38*Math.sin(Math.PI*phase);
+    const x=p[0]+(q[0]-p[0])*t+tz*fold,z=p[1]+(q[1]-p[1])*t-tx*fold;
+    const hem=4.1+0.8*Math.sin(s/length*Math.PI*4+0.5);
+    verts.push(x,hem,z,x,12.82,z);
+    uv.push(s*3.5,hem*3.5,s*3.5,12.82*3.5);
+    if(i) { const j=i*2; indices.push(j-2,j-1,j,j-1,j+1,j); }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(indices);g.computeVertexNormals();return g;
+}
+
+// Cutout diagonals average to solid at distant mip levels. The folded geometry
+// carries the silhouette even in Lite; the mask only describes the small pores.
+function expandedMetalMask() {
+  const n=16,data=new Uint8Array(n*n*4);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const hit=((x+y)%n<4 || (x-y+n)%n<4)?255:0;
+    data.set([255,hit,255,255],4*(y*n+x));
+  }
+  const tex=new THREE.DataTexture(data,n,n);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.generateMipmaps=true;tex.magFilter=THREE.LinearFilter;
+  tex.minFilter=THREE.LinearMipmapLinearFilter;tex.needsUpdate=true;
+  return tex;
+}
+
 export function initGbkVenuesDetail(ctx) {
   const { frame, safeInset } = ctx.LK;
   const {
@@ -151,7 +182,8 @@ export function initGbkVenuesDetail(ctx) {
   /* Shared PBR Materials (ZERO new literal patch() keys!) */
   const matWhite      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf3f2ec, roughness: 0.40, metalness: 0.05 }), 'gbvWht',  { scale: 0.34, wetK: 0.16 });
   const matOffWhite   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe7e5dc, roughness: 0.46, metalness: 0.05 }), 'gbvOWht', { scale: 0.36, wetK: 0.18 });
-  const matMetalRib   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd0d4d8, roughness: 0.32, metalness: 0.54 }), 'gbvMtl',  { scale: 0.32, wetK: 0.14 });
+  const matMetalRib   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc2c5c5, roughness: 0.59, metalness: 0.35, alphaMap: expandedMetalMask(), alphaTest: 0.24 }), 'gbvMtl',  { scale: 0.32, wetK: 0.14 });
+  const matRoofField  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xb1b3b2, roughness: 0.62, metalness: 0.29 }), 'gbvRoofField', { scale: 0.31, wetK: 0.14 });
   const matSilverDome = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdde1e5, roughness: 0.30, metalness: 0.42 }), 'gbvSlv',  { scale: 0.30, wetK: 0.14 });
   const matGraniteLt  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc5c6c2, roughness: 0.66, metalness: 0.04 }), 'gbvGrL',  { scale: 0.44, wetK: 0.24 });
   const matGraniteDk  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x565b62, roughness: 0.70, metalness: 0.05 }), 'gbvGrD',  { scale: 0.46, wetK: 0.26 });
@@ -167,7 +199,6 @@ export function initGbkVenuesDetail(ctx) {
   const matOliveCourt = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x456b4d, roughness: 0.72, metalness: 0.02 }), 'gbvOlv',  { scale: 0.42, wetK: 0.24 });
   const matSkyCourt   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2467a6, roughness: 0.70, metalness: 0.02 }), 'gbvSky',  { scale: 0.42, wetK: 0.24 });
   const matOutfieldW  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1c4a32, roughness: 0.68, metalness: 0.06 }), 'gbvOfW',  { scale: 0.40, wetK: 0.22 });
-  const matMaroon     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x6e1e2b, roughness: 0.42, metalness: 0.14 }), 'gbvMrn',  { scale: 0.36, wetK: 0.18 });
   const matGbkGreen   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x237a3b, roughness: 0.40, metalness: 0.14 }), 'gbvGrn',  { scale: 0.36, wetK: 0.18 });
   const matHedge      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x225a27, roughness: 0.84, metalness: 0.01 }), 'gbvHdg',  { scale: 0.48, wetK: 0.24 });
   const matTeak       = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7d5536, roughness: 0.62, metalness: 0.05 }), 'gbvTek',  { scale: 0.36, wetK: 0.24 });
@@ -217,7 +248,7 @@ export function initGbkVenuesDetail(ctx) {
     LMK.put(matFloodLed, box(ft, 0.84, 0, topY - 1.05, 0.16, 1.85, headW), fid);
   };
 
-  /** GBK Monument Sign (maroon for Stadion Madya, grass-green for Tennis Indoor/Outdoor). */
+  /** Existing GBK monument treatment at Tennis Indoor/Outdoor. */
   const putGbkVenueMonument = (x, z, yaw, title, panelMat, fid) => {
     if (!isOutsideSugbkSibling(x, z, 3.0)) return;
     const fm = frame(x, z, yaw);
@@ -239,35 +270,21 @@ export function initGbkVenuesDetail(ctx) {
     const b = getB('r10398135');
     if (b && b.ring) {
       const fid = b.fid;
-      const { fr, cx, cz } = rectFromRing(b.ring, frame);
-      const halfS = 42.2;
+      const {fr: original} = rectFromRing(b.ring, frame);
+      const fr = madyaFrame(REC?.a?.find(a=>a.id===MADYA_PITCH),pts2,frame,original);
+      const {cx,cz}=fr;
+      const {trackOuter,trackInner,stands}=MADYA_SHELL;
 
-      // 1) True Rounded Stadium-Oval Granite Promenade, 8-Lane Terracotta Track & NW Sprint Chute
-      const outerProm = stadiumOvalRing(fr, halfS, 57.5, 22);
-      const trackOut  = stadiumOvalRing(fr, halfS, 46.8, 22);
-      const infieldD  = stadiumOvalRing(fr, halfS, 36.2, 20);
-      LMK.put(matGraniteLt, ext(orient([outerProm]), PLINTH_EMBED_Y, 0.20), fid);
-      LMK.put(matTrackRed,  ext(orient([trackOut]), 0.18, 0.32), fid);
-      // NW Sprint / Hurdle Straight Extension Chute (VERIFIED satellite!)
-      LMK.put(matTrackRed,  box(fr, -(halfS + 11.5), -41.6, 0.18, 24.0, 0.14, 10.4), fid);
-      // Terracotta D-zone apron + north long-jump runway & sand pit
-      LMK.put(matTrackRed,  ext(orient([infieldD]), 0.22, 0.33), fid);
-      LMK.put(matSandPit,   box(fr, -60.5, 0, 0.335, 9.5, 0.05, 3.2), fid);
-      LMK.put(matWhite,     box(fr, -60.5, 0, 0.33, 10.1, 0.04, 3.8), fid);
-
-      // 8 Crisp Concentric White Track Lane Lines (`r = 36.4..46.4 m`, strictly above track y = 0.325..0.355 m!)
-      for (let ln = 0; ln <= 8; ln++) {
-        const rLn = 36.4 + ln * 1.24;
-        const pts = stadiumOvalRing(fr, halfS, rLn, 18);
-        for (let i = 0; i < pts.length; i++) {
-          const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
-          const dx = p1[0] - p0[0], dz = p1[1] - p0[1], len = Math.hypot(dx, dz);
-          if (len < 0.2) continue;
-          LMK.put(matWhite, box(frame((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5, Math.atan2(dz, dx)), 0, 0, 0.328, len + 0.08, 0.025, 0.14), fid);
-        }
+      // Continuous red track and separate open D-zones. No 9 stacks of touching
+      // white boxes, duplicate buried slab or coplanar sprint rectangle.
+      const outer=madyaOval(fr,trackOuter), inner=madyaOval(fr,trackInner);
+      LMK.put(matTrackRed, ext(orient([outer,inner]),PLINTH_EMBED_Y,0.32),fid);
+      LMK.put(matTurfA,ext(orient([inner]),PLINTH_EMBED_Y,0.32),fid);
+      for(let ln=0;ln<=8;ln++){
+        const r=trackInner+0.13+(trackOuter-trackInner-0.26)*ln/8;
+        LMK.put(matWhite,madyaMarking(fr,r),fid);
       }
-      // Crisp Finish Line across west straightaway
-      LMK.put(matWhite, box(fr, 0, -41.6, 0.335, 0.28, 0.028, 10.2), fid);
+      LMK.put(matWhite, box(fr, 0, 41.8, 0.325, 0.065, 0.012, 10.2), fid);
 
       // 2) Striped E-W Zoysia Green FIFA Soccer Pitch + Full White Field Markings + Twin 3D Goals!
       const pL = 104.0, pW = 65.0;
@@ -299,112 +316,71 @@ export function initGbkVenuesDetail(ctx) {
         LMK.put(matWhite, box(fr, gBack, 0, 2.24, 0.09, 0.09, 7.40), fid);
       }
 
-      // 3) Twin Monumental Straight-Plan Curved-Section Cantilevered Grandstands (East & West Straightaways!)
-      const standLen = 112.0;
-      for (const sd of [-1, 1]) {
-        // Grounded rear concourse plinth & concrete end retaining walls
-        LMK.put(matGraniteLt, box(fr, 0, sd * 56.8, PLINTH_EMBED_Y, standLen + 4.0, 1.2 - PLINTH_EMBED_Y, 17.6), fid);
-        for (const eu of [-1, 1]) {
-          LMK.put(matOffWhite, box(fr, eu * (standLen * 0.5 + 0.4), sd * 56.2, 0.8, 1.2, 11.4, 16.4), fid);
+      // The front reference reads as white structural bays, a recessed
+      // louver-and-door line, an open upper gallery and a low, continuous eave.
+      const bays=21,sl=MADYA_SHELL.roofLength-3.2,pitch=sl/bays;
+      const glass=matDarkGlass,ivory=matOffWhite;
+      for(const st of stands){
+        const {side:sd,inner,outer}=st;
+        const ob=sd*(outer-4.2), back=sd*(outer-8.0);
+        LMK.put(matGraniteLt,box(fr,0,sd*(inner+outer)*0.5,PLINTH_EMBED_Y,sl+1.4,0.32-PLINTH_EMBED_Y,outer-inner-1.8),fid);
+        LMK.put(ivory,box(fr,0,sd*(outer-10.2),5.65,sl,0.42,19.2),fid);
+        for(let i=0;i<=bays;i++){
+          const u=-sl/2+pitch*i;
+          LMK.put(matWhite,box(fr,u,ob,0.32,0.53,12.23,0.79),fid);
+          if(i===bays)continue;
+          const mid=u+pitch/2, clear=pitch-0.59;
+          // Close only the inner face of ground floor. Street arcade remains open.
+          const publicOpening=sd===1&&(i===4||i===10||i===16);
+          LMK.put(ivory,box(fr,u,back,0.32,0.70,2.19,1.05),fid);
+          for(const q of [-1,0,1]){
+            if(publicOpening&&q===0)continue;
+            const px=mid+q*clear/3;
+            LMK.put(glass,box(fr,px,back,0.49,clear/3-0.07,1.91,0.18),fid);
+            LMK.put(ivory,box(fr,px-clear/6+0.035,back,0.45,0.07,2.0,0.16),fid);
+          }
+          LMK.put(ivory,box(fr,mid,back,2.50,clear,0.40,1.06),fid);
+          for(let lv=0;lv<10;lv++){
+            LMK.put(ivory,box(fr,mid,back+sd*0.23,2.96+lv*0.245,clear-0.35,0.10,0.48),fid);
+          }
+          LMK.put(matSteelDark,box(fr,mid,ob-sd*0.74,7.04,clear,0.055,0.055),fid);
+          LMK.put(matSteelDark,box(fr,mid,ob-sd*0.74,6.58,clear,0.052,0.054),fid);
+          if(i%2===0) LMK.put(matWarmLed,box(fr,mid,back,11.7,1.18,0.06,0.11),fid);
         }
-        // Recessed dark-grey horizontal slatted louver rear wall (recess = 1.0 m behind white piers!)
-        LMK.put(matCharcoal, box(fr, 0, sd * 63.4, 0.8, standLen - 0.6, 11.6, 1.1), fid);
-        for (let lv = 0; lv < 9; lv++) {
-          LMK.put(matSteelDark, box(fr, 0, sd * 64.05, 1.8 + lv * 1.12, standLen - 1.4, 0.24, 0.28), fid);
+        // Structural sections visible at either end (no opaque box across an entry).
+        for(const sideU of [-1,1]){
+          const u=sideU*(sl/2-0.8);
+          LMK.put(ivory,box(fr,u,sd*(inner+6.2),0.32,1.05,5.35,7.6),fid);
         }
-        // 15 Monumental White Rectangular Concrete Rear Colonnade Piers + Concourse Entry Portals
-        const nBays = 14;
-        for (let i = 0; i <= nBays; i++) {
-          const pu = -standLen * 0.5 + (i / nBays) * standLen;
-          LMK.put(matWhite, box(fr, pu, sd * 64.5, PLINTH_EMBED_Y, 0.92, 13.0 - PLINTH_EMBED_Y, 1.45), fid);
-        }
-        LMK.put(matWhite, box(fr, 0, sd * 64.5, 12.1, standLen + 1.4, 1.15, 1.65), fid);
-        LMK.put(matWarmLed, box(fr, 0, sd * 64.6, 4.1, standLen - 4.0, 0.14, 0.22), fid);
-
-        // 10 Stepped Concrete Seating Tiers with Authentic Crimson-Red / Charcoal / White Mosaic Blocks!
-        const nTiers = 10;
-        for (let t = 0; t < nTiers; t++) {
-          const tv = sd * (48.8 + t * 1.38);
-          const ty = 1.20 + t * 0.88;
-          const seatMat = t < 5 ? matSeatRed : (t === 5 ? matCharcoal : matSeatWhite);
-          LMK.put(matGraniteLt, box(fr, 0, tv, 0.4, standLen - 1.2, ty - 0.4, 1.42), fid);
-          LMK.put(seatMat,      box(fr, 0, tv - sd * 0.14, ty, standLen - 1.6, 0.52, 0.92), fid);
-        }
-        // 7 Stepped Concrete Radial Aisles + Front Safety Guardrail
-        for (let a = -3; a <= 3; a++) {
-          const au = a * 16.0;
-          for (let t = 0; t < nTiers; t++) {
-            LMK.put(matOffWhite, box(fr, au, sd * (48.8 + t * 1.38), 1.20 + t * 0.88 + 0.04, 1.55, 0.54, 1.38), fid);
+        const seatSpan=sl-2.4;
+        for(let t=0;t<10;t++){
+          const tv=sd*(inner+1.1+t*1.30),ty=0.77+t*0.76;
+          LMK.put(matGraniteLt,box(fr,0,tv,0.32,seatSpan,ty-0.32,1.27),fid);
+          for(let f=0;f<7;f++){
+            const u=(f-3)*seatSpan/7,span=seatSpan/7-1.45;
+            LMK.put((t%4===0||f%3===0)?matSeatWhite:matGraniteDk,box(fr,u,tv-sd*0.09,ty,span,0.27,0.64),fid);
           }
         }
-        LMK.put(matSteelDark, box(fr, 0, sd * 47.9, 1.95, standLen - 1.2, 0.12, 0.12), fid);
-
-        // West Stand Recessed VIP Skybox & Press Glass Enclosure under Roof Soffit
-        if (sd < 0) {
-          LMK.put(matCharcoal,  box(fr, 0, sd * 61.6, 9.8, 38.0, 2.8, 3.6), fid);
-          LMK.put(matDarkGlass, box(fr, 0, sd * 59.75, 10.2, 36.2, 2.1, 0.24), fid);
-          LMK.put(matWarmLed,   box(fr, 0, sd * 60.2, 12.2, 34.0, 0.12, 0.24), fid);
-        }
-
-        // TRUE 4-SEGMENT UPWARD-CURVING CANTILEVERED RIBBED WHITE TRUSS ROOF!
-        // Curves gracefully upward from rear spine (v = sd*66.5, y = 12.8 m) to inner track lip (v = sd*43.5, y = 17.4 m)!
-        const roofPts = [
-          [sd * 66.8, 12.8],
-          [sd * 61.0, 14.3],
-          [sd * 55.2, 15.6],
-          [sd * 49.4, 16.6],
-          [sd * 43.6, 17.3],
-        ];
-        for (let s = 0; s < roofPts.length - 1; s++) {
-          const [v0, y0] = roofPts[s], [v1, y1] = roofPts[s + 1];
-          const midV = (v0 + v1) * 0.5, midY = (y0 + y1) * 0.5;
-          const dv = v1 - v0, dy = y1 - y0, segW = Math.hypot(dv, dy);
-          const tiltX = sd * Math.atan2(dy, Math.abs(dv));
-          const gSeg = new THREE.BoxGeometry(standLen + 4.4, 0.42, segW + 0.22);
-          gSeg.rotateX(tiltX);
-          gSeg.rotateY(fr.ry);
-          const [sx, sz] = fr.P(0, midV);
-          gSeg.translate(sx, midY, sz);
-          LMK.put(matWhite, gSeg, fid);
-        }
-        // Raised rear spine fascia + 15 exposed arched/raker structural truss ribs underneath!
-        LMK.put(matOffWhite, box(fr, 0, sd * 66.8, 12.6, standLen + 4.6, 1.05, 0.65), fid);
-        for (let i = 0; i <= nBays; i++) {
-          const pu = -standLen * 0.5 + (i / nBays) * standLen;
-          for (let s = 0; s < roofPts.length - 1; s++) {
-            const [x0, z0] = fr.P(pu, roofPts[s][0]);
-            const [x1, z1] = fr.P(pu, roofPts[s + 1][0]);
-            LMK.put(matSteelDark, tubeBetween(new THREE.Vector3(x0, roofPts[s][1] - 0.35, z0), new THREE.Vector3(x1, roofPts[s + 1][1] - 0.35, z1), 0.16, 6), fid);
-          }
-          // Diagonal rear raker strut tying concrete pier top to cantilevered mid-roof
-          const [px0, pz0] = fr.P(pu, sd * 64.5);
-          const [px1, pz1] = fr.P(pu, sd * 55.2);
-          LMK.put(matWhite, tubeBetween(new THREE.Vector3(px0, 11.4, pz0), new THREE.Vector3(px1, 15.1, pz1), 0.18, 6), fid);
-        }
-        // Warm linear under-roof stadium lighting strip
-        LMK.put(matWarmLed, box(fr, 0, sd * 51.0, 15.65, standLen - 6.0, 0.14, 0.26), fid);
-      }
-
-      // 4) 4 Tall Steel Lattice Floodlight Towers Outside the 4 Curved Track Corners (h = 34 m!)
-      for (const su of [-1, 1]) for (const sv of [-1, 1]) {
-        const [fx, fz] = fr.P(su * 66.0, sv * 50.5);
-        putLatticeFloodTower(fx, fz, 0.20, 34.0, Math.atan2(cz - fz, cx - fx), 5.2, fid);
-      }
-
-      // 5) Curved Open-End Perimeter Wall, Hedges & Maroon `GBK | STADION MADYA` Monument Sign!
-      for (const su of [-1, 1]) {
-        for (let k = -5; k <= 5; k++) {
-          const th = (k / 5) * 1.15;
-          const [wx, wz] = fr.P(su * (halfS + Math.cos(th) * 58.6), Math.sin(th) * 58.6);
-          const fw = frame(wx, wz, fr.a + su * th);
-          LMK.put(matGraniteLt, box(fw, 0, 0, PLINTH_EMBED_Y, 0.45, 0.95 - PLINTH_EMBED_Y, 6.2), fid);
-          LMK.put(matHedge,     box(fw, su * 0.85, 0, 0.15, 1.0, 0.85, 5.8), fid);
+        LMK.put(matSteelDark,box(fr,0,sd*(inner+0.16),1.67,seatSpan,0.064,0.092),fid);
+        LMK.put(matWhite,madyaRoof(fr,st),fid);
+        for(let i=1;i<bays;i++){
+          const u=-sl/2+pitch*i, v0=sd*(outer-5.0), v1=sd*(inner+3.8);
+          const [ax,az]=fr.P(u,v0),[bx,bz]=fr.P(u,v1);
+          LMK.put(ivory,box(fr,u,v0,13.27,0.62,2.86,0.67),fid);
+          LMK.put(matSteelDark,tubeBetween(new THREE.Vector3(ax,15.84,az),new THREE.Vector3(bx,14.23,bz),0.045,5),fid);
         }
       }
-      const [mx, mz] = fr.P(96.0, 32.0);
-      putGbkVenueMonument(mx, mz, fr.a + Math.PI * 0.5, 'STADION MADYA', matMaroon, fid);
-      const [sxM, szM] = fr.P(0, 65.4);
-      put3DText(LMK, matMaroon, 'STADION MADYA GBK', sxM, 12.35, szM, fr.v[0], fr.v[1], 0.82, 0.16, fid, 0.12, 0.04);
+
+      // Existing lighting points set back from the track and open walk. No
+      // fence or unverified monument/lettering across the south approach.
+      for(const su of [-1,1])for(const sv of [-1,1]){
+        const [fx,fz]=fr.P(su*84,sv*73);
+        putLatticeFloodTower(fx,fz,0.20,34.0,Math.atan2(cz-fz,cx-fx),5.2,fid);
+      }
+      const site=madyaFrontage(fr,REC?.r,pts2);
+      for(const {ring} of site.paving) LMK.put(matGraniteLt,ext(orient([ring]),PLINTH_EMBED_Y,0.24),fid);
+      const blocksWalk=createGbkWalkClearance(REC?.r,pts2,ctx.roadIntel);
+      for(const [x,z] of site.hedge)if(!blocksWalk(x,z,0.54))putShrub(x,z,0.52,0.22);
     }
   }
 
@@ -443,40 +419,22 @@ export function initGbkVenuesDetail(ctx) {
       LMK.put(matCharcoal, box(fr, 0, -(bRad + 1.4), 4.85, 19.5, 0.36, 4.8), fid);
       LMK.put(matWarmLed,  box(fr, 0, -(bRad + 1.2), 4.76, 17.5, 0.08, 2.8), fid);
 
-      // 3) Cantilevered Upper Fluted Metal Drum (Utomodeck Vertical Standing-Seam Ribbed Cladding — 72 Ribs!)
-      const drumRing = squircleRing(fr, a + 0.35, bRad + 0.35, 4.4, 36);
-      LMK.put(matCharcoal, ext(orient([squircleRing(fr, a + 0.20, bRad + 0.20, 4.4, 36)]), 5.42, 5.75), fid);
-      LMK.put(matMetalRib, ext(orient([drumRing]), 5.72, 12.45), fid);
-      // 72 Crisp Vertical Standing-Seam Fluted Ribs wrapping the entire rounded squircle perimeter!
-      const ribPts = squircleRing(fr, a + 0.56, bRad + 0.56, 4.4, 72);
-      for (let i = 0; i < ribPts.length; i++) {
-        const p = ribPts[i], nxt = ribPts[(i + 1) % ribPts.length];
-        const ang = Math.atan2(nxt[1] - p[1], nxt[0] - p[0]);
-        LMK.put(i % 2 === 0 ? matWhite : matSteelDark, box(frame(p[0], p[1], ang), 0, 0, 5.78, 0.20, 6.62, 0.32), fid);
-      }
-      // Crisp white upper fascia cornice band + warm under-cantilever accent glow
-      LMK.put(matWhite,   ext(orient([squircleRing(fr, a + 0.65, bRad + 0.65, 4.4, 36)]), 12.25, 12.85), fid);
-      LMK.put(matWarmLed, ext(orient([squircleRing(fr, a - 0.65, bRad - 0.65, 4.4, 36)]), 5.34, 5.46), fid);
+      // Mamostudio's renovation replaced the closed drum with folded expanded
+      // metal. One continuous, opaque-in-the-distance screen avoids 72
+      // intersecting black/white strips and transparent-sorting artefacts.
+      const inner = squircleRing(fr,a-1.2,bRad-1.2,4.4,64);
+      LMK.put(matDarkGlass, ext(orient([inner]),5.65,12.75), fid);
+      LMK.put(matMetalRib, tennisScreen(fr,a+0.4,bRad+0.4),fid);
 
-      // 4) True Smooth Double-Curved Squircle Standing-Seam Dome Roof + 24 Conformal Curved Radial Ribs + Crown Lantern!
-      const domeY0 = 12.80, domeH = 6.95;
-      LMK.put(matSilverDome, buildSmoothSquircleDomeGeo(fr, a * 1.01, bRad * 1.01, domeY0, domeH, 4.2, 40, 10), fid);
-      // 24 Conformal Curved Radial Standing-Seam Ribs hugging the smooth dome profile from eave to acoustic lantern!
-      const ribSamples = [0.0, 0.25, 0.52, 0.78, 1.0];
-      const ribRings = ribSamples.map((t) => {
-        const sc = 0.28 + 0.72 * Math.cos(t * Math.PI * 0.5);
-        const ry = domeY0 + domeH * Math.pow(Math.sin(t * Math.PI * 0.5), 0.82) + 0.08;
-        return { pts: squircleRing(fr, a * 1.015 * sc, bRad * 1.015 * sc, 4.2 - t * 0.45, 24), y: ry };
-      });
-      for (let i = 0; i < 24; i++) {
-        for (let s = 0; s < ribRings.length - 1; s++) {
-          const p0 = ribRings[s].pts[i], p1 = ribRings[s + 1].pts[i];
-          LMK.put(matSteelDark, tubeBetween(new THREE.Vector3(p0[0], ribRings[s].y, p0[1]), new THREE.Vector3(p1[0], ribRings[s + 1].y, p1[1]), 0.11, 5), fid);
-        }
-      }
-      // Raised Central Squircle Architectural Acoustic Crown / Lantern (VERIFIED satellite!)
-      LMK.put(matCharcoal, ext(orient([squircleRing(fr, a * 0.30, bRad * 0.30, 3.8, 28)]), 19.55, 20.85), fid);
-      LMK.put(matWhite,    ext(orient([squircleRing(fr, a * 0.34, bRad * 0.34, 3.8, 28)]), 20.80, 21.45), fid);
+      // Aerial plan: broad rectangular inner roof, not a protruding white
+      // acoustic lantern. The two surfaces meet at one shared seam with no cap
+      // underneath or radial rods crossing the weather skin.
+      const domeY0 = 12.82, domeH = 6.95, roofA=a*1.01, roofB=bRad*1.01;
+      LMK.put(matSilverDome, buildSmoothSquircleDomeGeo(fr,roofA,roofB,domeY0,domeH,4.2,48,10), fid);
+      const crownRing=squircleRing(fr,roofA*0.46,roofB*0.62,6,48);
+      const crownShape=new THREE.Shape(crownRing.map(([x,z])=>new THREE.Vector2(x,-z)));
+      const crown=new THREE.ShapeGeometry(crownShape,1).rotateX(-Math.PI/2).translate(0,domeY0+domeH,0);
+      LMK.put(matRoofField,crown,fid);
 
       // 5) Royal Palms in Curved Planter Aprons + GBK Green Monument Sign + 3D TENNIS INDOOR Signage!
       for (const du of [-14.0, 14.0]) {

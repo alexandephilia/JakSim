@@ -10,6 +10,7 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { cloudViewMask } from './cloud-view-mask.js';
 import { bakeCloudNoise3D } from '../engine/noise3d.js';
 import { SOLAR_HEAT_GLSL } from '../atmosphere/solar-heat.js';
+import { resolvePbrStyle } from '../core/pbr-styles.js';
 
 export const idleRiftProjectorSlots = () => Array.from({ length: 4 }, () => new THREE.Vector4(0,0,0,0));
 export const idleRiftProjectorMorph = () => Array.from({ length: 2 }, () => new THREE.Vector4(1,1,0,0));
@@ -25,6 +26,7 @@ export function configureAoTargets(gtao) {
 }
 
 export function initPostPipeline(ctx) {
+ctx.pbrStyle ??= resolvePbrStyle();
   const {
     ATLAS_N, CDBG, CELESTIAL, CELL, CFG, CLOUDS, CLOUD_OVL_U, GLSL_COMMON, GPU, GREEN, JET_SPEC, LAMPS, MOBILE, MODB, PEDS, REV_Z, SX0, SX1, SZ0, SZ1, TMAT, TRAINS, TREES, U, VEH, aoCam, boltMesh, cloudMesh, cloudU, cloudVeilMesh, cloudVeilU, contrailMesh, flashBeam, grassU, hj, inView, leafAtlas, patch, rain, renderer, scene, trainAt
   } = ctx;
@@ -201,9 +203,9 @@ const sceneDepthTex = depthCopy.rt.texture;
 let gtao = null, gtaoMatO = null, gtaoMatP = null;
 if (CFG.ao && !CFG.fastMobile) {
   gtao = new GTAOPass(scene, aoCam, innerWidth, innerHeight);
-  gtao.updateGtaoMaterial({ radius: 4.8, distanceExponent: 1.4, thickness: 4.4, scale: 1.35, samples: Math.max(4, CFG.gtaoSamples || 6), distanceFallOff: 1 });
+  gtao.updateGtaoMaterial({ radius: 3.6, distanceExponent: 1.45, thickness: 3.2, scale: 1.25, samples: Math.max(4, CFG.gtaoSamples || 6), distanceFallOff: 1 });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2.8, normalPhi: 4.0, radius: 5, rings: 2, samples: GPU.tier >= 3 ? 6 : 4 });
-  gtao.blendIntensity = 0.26; gtao.enabled = CFG.ao; gtao.output = GTAOPass.OUTPUT.Off; gtao.needsSwap = false; composer.addPass(gtao); gtao.setGBuffer(sceneDepthTex);
+  gtao.blendIntensity = 0.56; gtao.enabled = CFG.ao; gtao.output = GTAOPass.OUTPUT.Off; gtao.needsSwap = false; composer.addPass(gtao); gtao.setGBuffer(sceneDepthTex);
 }
 /* FUSED PRE-TAA GTAO BILATERAL MULTIPLY + 3D VIEW-SPACE CONTACT SHADOWS + ARCHITECTURAL CAVITY
    (Zero ShaderPass / zero program compilation on fastMobile!) */
@@ -236,7 +238,8 @@ const sscsPass = CFG.fastMobile ? {
     uCamWorld: { value: new THREE.Matrix4() },
     uWeatherLUT: U.uWeatherLUT, uWeatherLUTOn: U.uWeatherLUTOn, uMapXf: U.uMapXf, uOvercast: U.uOvercast,
     uNight: U.uNight, uMoonK: U.uMoonK, uWet: U.uWet, uCel: U.uCel, uFrameJ: U.uFrameJ, uRevZ: U.uRevZ,
-    uZoomG: U.uZoom, uAmt: { value: 1 }, uFocus: { value: 0.5 }, uBand: { value: CFG.tilt.band }
+    uZoomG: U.uZoom, uAmt: { value: 1 }, uFocus: { value: 0.5 }, uBand: { value: CFG.tilt.band },
+    uCavCvx: { value: ctx.pbrStyle.cavCvx }, uCavCcv: { value: ctx.pbrStyle.cavCcv }
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
@@ -245,7 +248,7 @@ const sscsPass = CFG.fastMobile ? {
     uniform vec3 uSunView;
     uniform vec4 uMapXf;
     uniform mat4 uProj, uInvProj, uCamWorld;
-    uniform float uNight, uMoonK, uWet, uOvercast, uWeatherLUTOn, uCel, uFrameJ, uRevZ, uZoomG, uAmt, uFocus, uBand, uGtaoInt, uSscsOn;
+    uniform float uNight, uMoonK, uWet, uOvercast, uWeatherLUTOn, uCel, uFrameJ, uRevZ, uZoomG, uAmt, uFocus, uBand, uGtaoInt, uSscsOn, uCavCvx, uCavCcv;
     varying vec2 vUv;
     vec3 viewPos(vec2 uv, float z){
       float nz = mix(z * 2.0 - 1.0, z, uRevZ);
@@ -327,8 +330,8 @@ const sscsPass = CFG.fastMobile ? {
         float dayG = (1.0 - smoothstep(0.35, 0.85, uNight)) * sunActive;
         float sunF = mix(0.35, 1.0, clamp(dot(N, uSunView), 0.0, 1.0)) * dayG + 0.30 * (1.0 - dayG);
         float cavPx = 1.0 - smoothstep(0.18, 0.46, pxM);
-        /* Restrained architectural crease depth only (no bright white convex outline halos!) */
-        col *= 1.0 + (0.025 * cvx * sunF - 0.055 * ccv) * cavZ * cavPx * rW * uAmt * sscsK;
+        /* Configurable PBR preset cavity creases + convex edge catchlights */
+        col *= 1.0 + (uCavCvx * cvx * sunF - uCavCcv * ccv) * cavZ * cavPx * rW * uAmt * sscsK;
       }
       /* 6-step tight exponential contact shadow march (crisp grounding on plinths, curbs, canopies, cars & trees; zero double-darkening!) */
       if (dayK >= 0.02 && pxM < 1.15) {
@@ -1031,7 +1034,7 @@ class VolumetricPass extends Pass {
         dYawV > 0.24 || (dZoomV / Math.max(ccV?.zoom || 1, 0.1)) > 0.24 ||
         Math.abs(sunXNow - lcV[5]) > 0.08 || Math.abs(sunYNow - lcV[6]) > 0.08;
       const fV = ctx.state?.frame || 0;
-      const idlePeriod = (ctx.AQ?.lvl || 0) >= 2 ? 3 : 2;
+      const idlePeriod = (ctx.AQ?.lvl || 0) >= 2 ? 4 : 3;
       const doRay = !this.hValid || camMovedV || (fV % idlePeriod) === 0;
       this.rayMat.uniforms.uCamMoving.value = camMovedV ? 1 : 0;
       if (doRay) {
@@ -3684,6 +3687,12 @@ const GRADE = new ShaderPass({
     uFocus: { value: 0.5 }, uFocusUV: { value: new THREE.Vector2(0.5, 0.5) }, uBand: { value: CFG.tilt.band }, uStr: { value: 1 }, uScrim: { value: 1 }, uTopH: { value: 0.16 }, uMaxPx: { value: CFG.tilt.maxPx }, uPersp: { value: 0 },
     uFocusPos: { value: new THREE.Vector3(0, 0, 0) }, uFocusNorm: { value: new THREE.Vector3(0, 0.14, -0.99) }, uAirKeep: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uFocusSpan: { value: 500 }, uBokehDebug: { value: 0 },
     uNight: U.uNight, uHour: U.uHour, uWet: U.uWet, uStyl: U.uStyl, uRevZ: U.uRevZ, uAmt: { value: 1 }, uWarm: { value: 0 }, uWB: { value: new THREE.Vector3(1, 1, 1) }, uCel: U.uCel, uExp: { value: 1.06 },
+    uAgxLo: { value: ctx.pbrStyle.agxLo }, uAgxHi: { value: ctx.pbrStyle.agxHi },
+    uSCurve: { value: ctx.pbrStyle.sCurve }, uChromaLo: { value: ctx.pbrStyle.chromaLo }, uChromaHi: { value: ctx.pbrStyle.chromaHi },
+    uKneeDay: { value: ctx.pbrStyle.kneeDay }, uKneeWarm: { value: ctx.pbrStyle.kneeWarm },
+    uPbrShTint: { value: new THREE.Vector3(...(ctx.pbrStyle.shTint)) },
+    uPbrHiTint: { value: new THREE.Vector3(...(ctx.pbrStyle.hiTint)) },
+    uPbrSToneH: { value: ctx.pbrStyle.sToneH }, uPbrSToneS: { value: ctx.pbrStyle.sToneS },
     uHeat: U.uHeat, uFlash: U.uFlash, uCamWorldG: { value: new THREE.Matrix4() }, uSmogTexG: U.uSmogTex, uSmogXfG: U.uSmogXf, uWindG: U.uWind,
     uSunScr: { value: new THREE.Vector4(-2, -2, 0, 0) }, uMoonScr: { value: new THREE.Vector4(-2, -2, 0, 0) }, uAsp: { value: 1.5 },
     uSunHeat: { value: new THREE.Vector4(-2, -2, 0, 0) }, uSunHeatG: { value: 0 },
@@ -3721,6 +3730,10 @@ const GRADE = new ShaderPass({
     uDustBox: { value: Array.from({length:4}, () => new THREE.Vector4()) },
     uDustAge: { value: new THREE.Vector4() },
     uDustFlow: { value: Array.from({length:4}, () => new THREE.Vector4()) },
+    uMushEvent: { value: new THREE.Vector4() },
+    uSweepEvent: { value: new THREE.Vector4() },
+    uMushMotion: { value: ctx.REDUCED ? 0 : 1 },
+    uMushTint: { value: Array.from({length:4}, () => new THREE.Vector4()) },
     uMushForm: { value: Array.from({length:4}, () => new THREE.Vector4()) },
     uMushCount: { value: 0 }, uMush: { value: Array.from({length:44}, () => new THREE.Vector4()) }, uMushSun: U.uSunDir, uWilson: { value: new THREE.Vector4() }, uWilsonK: { value: new THREE.Vector4() }, uNukeShell: { value: new THREE.Vector4() }, uNukeShellK: { value: new THREE.Vector4() },
     uNuclear: { value: 0 },
@@ -3785,6 +3798,8 @@ const GRADE = new ShaderPass({
     uniform vec3 uFocusPos, uFocusNorm;
     uniform vec4 uAirKeep[4];
     uniform float uNight, uHour, uWet, uAmt, uWarm, uCel, uExp, uAsp, uHeat, uFlash, uRevZ; uniform float uStyl; uniform vec3 uWB;
+    uniform float uAgxLo, uAgxHi, uSCurve, uChromaLo, uChromaHi, uKneeDay, uKneeWarm, uPbrSToneH, uPbrSToneS;
+    uniform vec3 uPbrShTint, uPbrHiTint;
     uniform vec4 uSunScr, uMoonScr, uSunHeat; uniform float uSunHeatG;
     uniform float uNuclear;
     uniform vec4 uNukeDome;
@@ -4252,11 +4267,13 @@ const GRADE = new ShaderPass({
          without stacking harsh secondary contrast or oversaturation. Mode Cel retains its stylized curve. */
       vec3 cOld = pow(max(color, vec3(0.0)), vec3(1.20));
       cOld = mix(vec3(dot(cOld, vec3(0.2126, 0.7152, 0.0722))), cOld, 1.20);
-      float agxGamma = mix(1.11, 1.15, smoothstep(0.45, 1.65, uZoomG));
+      float daylight = smoothstep(.48, .76, uMushSun.y) * (1. - uNight) * (1. - uWet) * smoothstep(.12, .50, dot(color, vec3(.2126,.7152,.0722)));
+      float zTone = smoothstep(0.45, 1.65, uZoomG);
+      float agxGamma = mix(mix(1.2, 1.25, zTone), mix(uAgxLo, uAgxHi, zTone), daylight);
       vec3 cNew = pow(max(color, vec3(0.0)), vec3(agxGamma));
-      cNew = mix(cNew, cNew * cNew * (3.0 - 2.0 * cNew), 0.14);
+      cNew = mix(cNew, cNew * cNew * (3.0 - 2.0 * cNew), mix(.24, uSCurve, daylight));
       float lN = dot(cNew, vec3(0.2126, 0.7152, 0.0722));
-      float chromaK = mix(1.06, 1.18, smoothstep(0.12, 0.72, lN));
+      float chromaK = mix(uChromaLo, uChromaHi, smoothstep(0.12, 0.72, lN));
       cNew = max(mix(vec3(lN), cNew, chromaK), vec3(0.0));
       color = mix(cNew, cOld, uCel);
       color = AgXOutsetMatrix * color;
@@ -5298,19 +5315,19 @@ const GRADE = new ShaderPass({
       float eveG   = smoothstep(15.2, 17.0, uHour) * (1.0 - smoothstep(18.1, 19.2, uHour)) * dayG;
       float noonG  = max(0.0, dayG - mornG - eveG);
       /* Soft Filmic Highlight Knee Roll-off BEFORE AgX (preserves luminous sunlit walls & creamy specular shoulders!) */
-      { float lH = lum(hdrReal), knee = mix(mix(6.2, 4.8, uWarm), 7.2, uNight);
+      { float lH = lum(hdrReal), knee = mix(mix(uKneeDay, uKneeWarm, uWarm), 7.2, uNight);
         if (lH > knee) { float x = lH - knee; hdrReal *= (knee + x / (1.0 + x / (knee * 1.65))) / lH; } }
       if (rW > 0.01) {
         /* [AESTHETIC D] 4-PHASE DIURNAL MAQUETTE SPLIT TONING (clean linear grading; zero 4-tap clarity halos or overview pow contrast!) */
         float key = smoothstep(-5.0, 0.8, log2(max(lum(hdrReal), 1e-5)));
         vec3 sunH = hueOf(max(uSunCol, vec3(1e-4))), skyH = hueOf(max(uAmbCol, vec3(1e-4)));
-        vec3 phSh = mornG * vec3(0.945, 0.985, 1.045) + noonG * vec3(0.940, 0.975, 1.045) + eveG * vec3(0.920, 0.930, 1.075) + nightG * vec3(0.915, 0.945, 1.060);
-        vec3 phHi = mornG * vec3(1.068, 0.996, 0.905) + noonG * vec3(1.015, 1.005, 0.986) + eveG * vec3(1.075, 0.972, 0.885) + nightG * vec3(1.020, 0.992, 0.955);
+        vec3 phSh = mornG * vec3(0.945, 0.985, 1.045) + noonG * uPbrShTint + eveG * vec3(0.920, 0.930, 1.075) + nightG * vec3(0.915, 0.945, 1.060);
+        vec3 phHi = mornG * vec3(1.068, 0.996, 0.905) + noonG * uPbrHiTint + eveG * vec3(1.075, 0.972, 0.885) + nightG * vec3(1.020, 0.992, 0.955);
         vec3 shTarget = mix(skyH, phSh, 0.65);
         vec3 hiTarget = mix(sunH, phHi, 0.65);
-        float sH = (0.022 + 0.042 * uWarm + 0.014 * mornG + 0.018 * eveG) * dayG * rW + 0.015 * uNight * rW;
+        float sH = (uPbrSToneH + 0.042 * uWarm + 0.014 * mornG + 0.018 * eveG) * dayG * rW + 0.015 * uNight * rW;
         /* Shadow split-tone = aksen tipis saja; sumber utama tint bayangan ada di lighting 3D (_mqShTint) */
-        float sS = (0.017 + 0.013 * dayG + 0.011 * eveG) * rW;
+        float sS = (uPbrSToneS + 0.013 * dayG + 0.011 * eveG) * rW;
         vec3 tint = mix(vec3(1.0), shTarget, (1.0 - key) * (1.0 - key) * sS) * mix(vec3(1.0), hiTarget, key * key * sH);
         hdrReal *= tint / max(lum(tint), 1e-4);
       }
@@ -5372,6 +5389,22 @@ GRADE.uniforms.uBokehOn = bokehPass.uBokehOn;
 if ('_onTexChange' in bokehPass) bokehPass._onTexChange = tex => { GRADE.uniforms.tBokeh.value = tex; };
 Object.assign(GRADE.uniforms, { uInvProj: { value: new THREE.Matrix4() }, uSunView: sscsPass.uniforms.uSunView, uSunCol: U.uSunCol, uAmbCol: U.uAmbCol, uTime: U.uTime, uZoomG: U.uZoom, uCel: U.uCel, uStyl: U.uStyl, uRevZ: U.uRevZ, uHeat: U.uHeat, uFlash: U.uFlash, uSmogTexG: U.uSmogTex, uSmogXfG: U.uSmogXf, uWindG: U.uWind });
 Object.assign(sscsPass.uniforms, { uAmt: GRADE.uniforms.uAmt, uFocus: GRADE.uniforms.uFocus, uBand: GRADE.uniforms.uBand, uZoomG: U.uZoom, uMoonK: U.uMoonK });
+window.__setPbrStyle = (id) => {
+  const ps = resolvePbrStyle(id);
+  ctx.pbrStyle = ps;
+  U.uShDensity.value = ps.shDensity;
+  if (sscsPass?.uniforms?.uCavCvx) {
+    sscsPass.uniforms.uCavCvx.value = ps.cavCvx;
+    sscsPass.uniforms.uCavCcv.value = ps.cavCcv;
+  }
+  const gu = GRADE.uniforms;
+  gu.uAgxLo.value = ps.agxLo; gu.uAgxHi.value = ps.agxHi;
+  gu.uSCurve.value = ps.sCurve; gu.uChromaLo.value = ps.chromaLo; gu.uChromaHi.value = ps.chromaHi;
+  gu.uKneeDay.value = ps.kneeDay; gu.uKneeWarm.value = ps.kneeWarm;
+  gu.uPbrShTint.value.set(...ps.shTint); gu.uPbrHiTint.value.set(...ps.hiTint);
+  gu.uPbrSToneH.value = ps.sToneH; gu.uPbrSToneS.value = ps.sToneS;
+  return ps;
+};
 /* Share exact live tilt-shift uniform objects between bokehPass (TILTS[0]) and GRADE so frame-loop & shadows-wind-aq sync both in 1 write! */
 const _tiltDpr = Math.max(1.0, Math.min(1.5, CFG.dpr));
 GRADE.uniforms.uMaxPx.value = CFG.tilt.maxPx * _tiltDpr;

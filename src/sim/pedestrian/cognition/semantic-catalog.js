@@ -25,8 +25,17 @@ const GAMBIR_RAW_LANDMARKS = Object.freeze([
   { id: 'petojo_gambir',       name: 'Trotoar Kec. Gambir / Petojo',       kind: 'civic',   x: -860, z: -1420 },
 ]);
 
-/** Infer realistic Jakarta SimCity archetype for generic OSM `t="yes"` buildings (94.9% of raw OSM!). */
-export function inferJakartaBuildingKind(aff) {
+import { isVenueOpenAtHour } from '../../spatial/sim-semantics-runtime.js';
+
+/**
+ * Infer realistic Jakarta SimCity archetype for generic OSM `t="yes"` buildings by fusing
+ * Multi-Source Evidence (Overture Places + DKI RDTR Zoning) before falling back to geometry priors!
+ */
+export function inferJakartaBuildingKind(aff, simSemantics = null, hour = 12) {
+  if (simSemantics && typeof simSemantics.queryBuildingSemantics === 'function' && Number.isFinite(aff?.x) && Number.isFinite(aff?.z)) {
+    const fused = simSemantics.queryBuildingSemantics(aff.x, aff.z, aff.osmId || null, hour);
+    if (fused && fused.role) return fused.role;
+  }
   const raw = String(aff?.kind || '').toLowerCase();
   if (raw && raw !== 'yes' && raw !== 'building' && raw !== 'generic') return raw;
   const name = String(aff?.name || '');
@@ -80,12 +89,23 @@ export function createSemanticCatalog(ctx, navWorld, CITY_INTEL) {
       }
     }
     if (!doors.length) continue;
-    const inferredKind = inferJakartaBuildingKind(aff);
+    const sem = ctx?.simSemantics || null;
+    const semHour = ctx?.ENV?.hour ?? 12;
+    const fused = sem && typeof sem.queryBuildingSemantics === 'function'
+      ? sem.queryBuildingSemantics(aff.x, aff.z, aff.osmId || null, semHour)
+      : null;
+    const inferredKind = fused?.role || inferJakartaBuildingKind(aff, sem, semHour);
+    const resolvedName = (aff.name && aff.name.length > 2)
+      ? aff.name
+      : (fused?.name || (inferredKind === 'office' ? 'Perkantoran Gambir' : inferredKind === 'dining' ? 'Kuliner Gambir' : inferredKind === 'retail' ? 'Pertokoan Gambir' : 'Gedung Gambir'));
     _addVenue({
       id: aff.id,
       osmId: aff.osmId || `aff_${aff.id}`,
-      name: aff.name || (inferredKind === 'office' ? 'Perkantoran Gambir' : inferredKind === 'dining' ? 'Kuliner Gambir' : inferredKind === 'retail' ? 'Pertokoan Gambir' : 'Gedung Gambir'),
+      name: resolvedName,
       kind: inferredKind,
+      openH: fused ? fused.openH : 0,
+      closeH: fused ? fused.closeH : 24,
+      provenance: fused ? fused.provenance : (aff.name ? 'osm_named' : 'prior'),
       doorX: doors[0].x,
       doorZ: doors[0].z,
       doorY: doors[0].y,
@@ -122,7 +142,8 @@ export function createSemanticCatalog(ctx, navWorld, CITY_INTEL) {
     if (!pool || !pool.length) pool = venues;
     if (!pool.length) return null;
     let best = null, bestScore = Infinity;
-    const tries = Math.min(14, pool.length);
+    const curHour = ctx?.ENV?.hour ?? 12;
+    const tries = Math.min(16, pool.length);
     for (let k = 0; k < tries; k++) {
       const v = pool[Math.floor(rng() * pool.length)];
       if (!v || (v.aff && (v.aff.destroyed || v.aff.burning || v.aff.contaminated))) continue;
@@ -130,7 +151,9 @@ export function createSemanticCatalog(ctx, navWorld, CITY_INTEL) {
       if (v.aff && CITY_INTEL?.hasFreeCapacity && !CITY_INTEL.hasFreeCapacity(v.aff)) continue;
       const d = Math.hypot(v.doorX - fromX, v.doorZ - fromZ);
       if (d < 16 || d > maxDist) continue;
-      const score = d * (0.75 + rng() * 0.5);
+      const isOpen = isVenueOpenAtHour(v.openH ?? 0, v.closeH ?? 24, curHour);
+      const openMul = isOpen ? 1.0 : 3.2;
+      const score = d * openMul * (0.75 + rng() * 0.5);
       if (score < bestScore) { bestScore = score; best = v; }
     }
     return best;

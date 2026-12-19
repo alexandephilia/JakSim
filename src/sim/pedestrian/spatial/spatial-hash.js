@@ -25,7 +25,7 @@ export function createPedestrianSpatialHash() {
 
     for (let i = 0; i < humans.length; i++) {
       const h = humans[i];
-      if (!h || !h.active || h._absorbedByVoid || h._inVoidPull) continue;
+      if (!h || !h.active || h._absorbedByVoid || h._inVoidPull || h._disintegrated || h._physActive) continue;
       if (h.st === ST_INDOOR || h.st === ST_IN_VEHICLE) continue;
 
       const cgx = Math.floor(h.x * INV_COARSE);

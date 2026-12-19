@@ -179,10 +179,10 @@ export function initMonasParkAndBI(ctx) {
   } = ctx;
 
   /* ---- Bespoke PBR Material Palette for Monas Park, Bank Indonesia/OJK & SW Gateway ---- */
-  const matBiGranite  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xd5d0c4, roughness: 0.56, metalness: 0.05 }), 'biGranite',  { scale: 0.34, wetK: 0.22 });
-  const matBiTrav     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xcbc2ae, roughness: 0.62, metalness: 0.04 }), 'biTrav',     { scale: 0.38, wetK: 0.24 });
-  const matBiRoof     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.62, metalness: 0.14 }), 'biSlateRf',  { scale: 0.45, wetK: 0.28 });
-  const matBiBlueGls  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x236a92, roughness: 0.06, metalness: 0.16, ...w1PO }), 'biBlueGls', { floorH: 3.8, bayW: 2.2, envBoost: 1.95, nightLit: 1.15 });
+  const matBiGranite  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xe6e1d5, roughness: 0.82, metalness: 0.02 }), 'biGranite',  { scale: 0.34, wetK: 0.16 });
+  const matBiTrav     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xdcd3c1, roughness: 0.88, metalness: 0.00 }), 'biTrav',     { scale: 0.38, wetK: 0.16 });
+  const matBiRoof     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x222933, roughness: 0.86, metalness: 0.05 }), 'biSlateRf',  { scale: 0.45, wetK: 0.22 });
+  const matBiBlueGls  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x0f3b54, roughness: 0.04, metalness: 0.12, ...w1PO }), 'biBlueGls', { floorH: 3.8, bayW: 2.2, envBoost: 2.45, nightLit: 1.15 });
   const matBiDomeGls  = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x5ea3c2, roughness: 0.08, metalness: 0.18 }), 'biDomeGls', { floorH: 5.0, bayW: 2.8, envBoost: 1.85, nightLit: 0.55 });
   const matBiMosqueGn = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x2b7466, roughness: 0.44, metalness: 0.26 }), 'biMosqGn',   { scale: 0.42, wetK: 0.22 });
   const matIndDarkGls = archGlassPBR(new THREE.MeshStandardMaterial({ color: 0x0e141e, roughness: 0.18, metalness: 0.14, ...w1PO }), 'indDarkGls', { floorH: 3.7, bayW: 2.0, envBoost: 0.76, nightLit: 1.02 });
@@ -454,55 +454,103 @@ export function initMonasParkAndBI(ctx) {
   const biPhysicalGold = archSolidPBR(new THREE.MeshStandardMaterial({color:0xb38e43,roughness:.31,metalness:.62}), 'biPhysicalBrass', {scale:.58,wetK:.11});
 
   /* B1) GEDUNG UTAMA BANK INDONESIA / GEDUNG THAMRIN (w499205077)
-         1960s tropical modernist stone egg-crate brise-soleil + dark charcoal-slate hipped roof! */
+         1960s tropical modernist stone egg-crate brise-soleil + dark charcoal-slate hipped roof (Opsi 3 Stylized Diorama Ultra)! */
   addDet('w499205077', ({ r, fid, ring, o, cx, cz, scaleR }) => {
     const H = 20.5;
-    LMK.put(matAndesite, ext([scaleR(ring, 1.008)], 0, 2.2), fid);
-    LMK.put(matBiTrav,   ext([scaleR(ring, 0.992)], 2.2, H - 2.4), fid);
-    /* White clerestory window band directly beneath the dark slate eaves (bi_dome.jpg!) */
-    LMK.put(matBiBlueGls, ext([scaleR(ring, 0.978)], H - 2.4, H - 0.3), fid);
-    LMK.put(matWhiteClean, ext([scaleR(ring, 1.015)], H - 0.4, H + 0.35), fid);
-    /* Polygon-exact dark charcoal-slate pitched hipped roof following the true U-shaped footprint (open courtyard!) */
-    LMK.put(matBiRoof, ctx.LK.polyLimasan(scaleR(ring, 1.016), H + 0.35, 3.12, 0, 8.5, 2), fid);
+    /* Crisp dark andesite plinth with recessed shadow reveal collar at y = 2.2 m */
+    LMK.put(matAndesite, ext([scaleR(ring, 1.012)], -0.15, 2.15), fid);
+    LMK.put(matDarkCharc, ext([scaleR(ring, 1.000)], 2.15, 2.32), fid);
+    LMK.put(matBiTrav,   ext([scaleR(ring, 0.992)], 2.32, H - 2.45), fid);
+    /* Deep recessed clerestory glazing band beneath dark soffit shadow gap & crisp overhanging white cornice eaves */
+    LMK.put(matBiBlueGls, ext([scaleR(ring, 0.976)], H - 2.45, H - 0.56), fid);
+    LMK.put(matDarkCharc, ext([scaleR(ring, 1.006)], H - 0.56, H - 0.30), fid);
+    LMK.put(matWhiteClean, ext([scaleR(ring, 1.028)], H - 0.30, H + 0.38), fid);
+    /* Polygon-exact dark charcoal-slate pitched limasan roof + sleek matte charcoal hip ribs, ridge caps & vents */
+    const roofBaseR = scaleR(ring, 1.018);
+    const roofY0 = H + 0.38;
+    const roofPeak = 3.12;
+    LMK.put(matBiRoof, ctx.LK.polyLimasan(roofBaseR, roofY0, roofPeak, 0, 8.5, 2), fid);
+    {
+      let dMax = 8.5;
+      while (dMax > 0.6 && !ctx.LK.safeInset(roofBaseR, dMax)) dMax *= 0.72;
+      const topR = ctx.LK.safeInset(roofBaseR, dMax);
+      const topY = roofY0 + roofPeak;
+      const putBeam3D = (mat, p0, y0, p1, y1, w, h) => {
+        const dx = p1[0] - p0[0], dy = y1 - y0, dz = p1[1] - p0[1];
+        const len = Math.hypot(dx, dy, dz);
+        if (len < 0.35) return;
+        const g = new THREE.BoxGeometry(w, h, len);
+        const dir = new THREE.Vector3(dx / len, dy / len, dz / len);
+        g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir));
+        g.translate((p0[0] + p1[0]) * 0.5, (y0 + y1) * 0.5, (p0[1] + p1[1]) * 0.5);
+        LMK.put(mat, g, fid);
+      };
+      const nR = roofBaseR.length;
+      for (let i = 0; i < nR; i++) {
+        const j = (i + 1) % nR;
+        putBeam3D(matDarkCharc, roofBaseR[i], roofY0 + 0.06, roofBaseR[j], roofY0 + 0.06, 0.28, 0.20);
+        if (topR && topR.length === nR) {
+          putBeam3D(matDarkCharc, roofBaseR[i], roofY0 + 0.09, topR[i], topY + 0.08, 0.22, 0.16);
+          putBeam3D(matAndesite, topR[i], topY + 0.10, topR[j], topY + 0.10, 0.30, 0.18);
+        }
+      }
+      /* Sleek dark charcoal rooftop louver vents seated inside the top flat hip deck */
+      if (topR && topR.length === nR) {
+        const tMid = topR.map((p, i) => [p, topR[(i + 1) % nR]]).filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) >= 14);
+        for (const [a, b] of tMid) {
+          const ex = b[0] - a[0], ez = b[1] - a[1], el = Math.hypot(ex, ez);
+          const count = el > 32 ? 2 : 1;
+          for (let k = 0; k < count; k++) {
+            const t = (k + 0.5) / count;
+            const mx = a[0] + ex * t, mz = a[1] + ez * t;
+            const vx = mx + (cx - mx) * 0.04, vz = mz + (cz - mz) * 0.04;
+            const vf = frame(vx, vz, Math.atan2(ez, ex));
+            LMK.put(matDarkCharc, box(vf, 0, 0, topY - 0.02, 2.5, 0.68, 1.55), fid);
+            LMK.put(matAndesite, box(vf, 0, 0, topY + 0.64, 2.75, 0.14, 1.78), fid);
+          }
+        }
+      }
+    }
     if (useBiRoofGroup(REC.b)) {
       buildBiRoofGroup(ctx, fid, { wall: matBiTrav, band: matDarkCharc, cap: matBiGranite, base: matAndesite });
     }
-    /* Deep square stone egg-crate brise-soleil grilles across all major elevations (bi_dome.jpg!) */
+    /* Chunky, deep square stone egg-crate brise-soleil grilles + clerestory mullions across all major elevations */
     for (const e of edges(ring, 12)) {
       const mx = (e.a[0] + e.b[0]) * 0.5, mz = (e.a[1] + e.b[1]) * 0.5;
       const outS = ((mx - cx) * e.n[0] + (mz - cz) * e.n[1] >= 0) ? 1 : -1;
-      // The former solid backing completely filled the openings, turning
-      // the garden elevation into a blank wall. Keep the glass behind the fins.
       for (const y of [2.95, 6.12, 9.72, 13.32]) {
-        LMK.put(matBiBlueGls, box(e.fr, e.l*.5, -.045*outS, y, e.l-.88, 2.53, .19), fid);
+        LMK.put(matBiBlueGls, box(e.fr, e.l * 0.5, -0.045 * outS, y, e.l - 0.88, 2.53, 0.19), fid);
       }
       for (let s = 2.0; s < e.l - 1.5; s += 2.6) {
-        LMK.put(matBiGranite, box(e.fr, s, -0.42 * outS, 2.6, 0.34, H - 5.2, 0.85), fid);
+        LMK.put(matBiGranite, box(e.fr, s, -0.52 * outS, 2.45, 0.42, H - 4.9, 1.08), fid);
+        LMK.put(matDarkCharc, box(e.fr, s, 0.08 * outS, H - 2.45, 0.14, 1.9, 0.24), fid);
       }
-      for (const y of [5.6, 9.2, 12.8, 16.4]) {
-        LMK.put(matBiGranite, box(e.fr, e.l * 0.5, -0.38 * outS, y, e.l - 0.8, 0.36, 0.78), fid);
+      for (const y of [5.58, 9.18, 12.78, 16.38]) {
+        LMK.put(matBiGranite, box(e.fr, e.l * 0.5, -0.48 * outS, y, e.l - 0.72, 0.44, 1.02), fid);
       }
     }
-    /* 1:1 ojk_bi_0.jpg: Projecting white cantilevered front entrance canopy on 6 dark granite columns +
-       white balcony railing + STANDING 3D GOLDEN "BANK INDONESIA" LETTERS & royal palms facing Thamrin (+X)! */
+    /* Crisp double-stepped white cantilevered front entrance canopy on 6 monumental dark granite columns */
     const eEast = pickFacingEdge(ring, cx, cz, 1, 0, 12);
     if (eEast) {
       const cFr = frame(eEast.mx + eEast.ox * 2.6, eEast.mz + eEast.oz * 2.6, Math.atan2(-eEast.ox, eEast.oz));
       const canW = Math.min(30, eEast.l * 0.72);
-      /* White cantilevered roof slab embedded -1.0m INTO wall (-1.0 -> +6.2m) + mezzanine balcony deck */
-      LMK.put(matWhiteClean, box(cFr, 0, 0, 6.2, canW, 0.78, 7.2), fid);
+      /* Double-stepped white roof slab embedded into wall + crisp dark soffit coffer trim + mezzanine balcony */
+      LMK.put(matWhiteClean, box(cFr, 0, 0.1, 6.22, canW, 0.72, 7.6), fid);
+      LMK.put(matWhiteClean, box(cFr, 0, 0.1, 6.86, canW + 0.55, 0.22, 8.05), fid);
+      LMK.put(matDarkCharc, box(cFr, 0, 0.1, 6.08, canW - 0.9, 0.18, 6.6), fid);
       LMK.put(matWhiteClean, box(cFr, 0, -0.3, 2.8, canW - 1.2, 0.42, 5.8), fid);
-      LMK.put(matWhiteClean, box(cFr, 0, 2.4, 3.22, canW - 1.6, 0.92, 0.16), fid);
-      /* 6 monumental dark granite square columns supporting canopy (grounded y = -0.2 -> 6.3m!) */
+      LMK.put(matWhiteClean, box(cFr, 0, 2.4, 3.22, canW - 1.6, 0.92, 0.18), fid);
+      LMK.put(matDarkCharc, box(cFr, 0, 2.4, 4.10, canW - 1.4, 0.10, 0.24), fid);
+      /* 6 monumental dark granite square columns with plinth base collars + capitals */
       for (let k = 0; k < 6; k++) {
         const u = -canW * 0.44 + (k / 5) * (canW * 0.88);
-        LMK.put(matAndesite, box(cFr, u, 2.6, -0.2, 0.78, 6.45, 0.78), fid);
+        LMK.put(matAndesite, box(cFr, u, 2.65, -0.2, 0.84, 6.38, 0.84), fid);
+        LMK.put(matDarkCharc, box(cFr, u, 2.65, -0.15, 1.06, 0.42, 1.06), fid);
+        LMK.put(matBiGranite, box(cFr, u, 2.65, 5.82, 1.02, 0.28, 1.02), fid);
       }
       // June 2026 exterior photograph: gold serif letters are real individual
       // metal shapes on top of this canopy, not an upper wall panel or canvas.
-      mountBiCanopyName(ctx,fid,cFr,eEast.ox,eEast.oz,6.98,canW,biPhysicalGold);
-      // The documented strip is dark stone with silver letters and BI relief.
-      // Fit the marker to the mapped planting verge; the photo is not a survey.
+      mountBiCanopyName(ctx,fid,cFr,eEast.ox,eEast.oz,7.08,canW,biPhysicalGold);
       const sf=frame(BI_THAMRIN_SIGN.x,BI_THAMRIN_SIGN.z,-Math.PI/2);
       mountBiStoneWordmark(ctx,sf,fid,matDarkCharc,matAluLight);
       buildBiThreshold(ctx,eEast,{pave:matBiGranite,dark:matBiTrav,edge:stoneLM,soil:matLeafD});

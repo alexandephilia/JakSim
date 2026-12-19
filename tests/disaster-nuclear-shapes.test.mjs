@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector4, PerspectiveCamera } from 'three';
-import { createOptics, MUSH_STRIDE } from '../src/disaster/optics.js';
+import { createOptics, MUSH_STRIDE, setMushTint } from '../src/disaster/optics.js';
 import { createSimulation, DISASTERS } from '../src/disaster/simulation.js';
 import { seedThermal, advanceColumn, circulate } from '../src/disaster/nuclear-cloud.js';
 import { nuclearSourcesAt, nuclearVolumePlan } from '../src/disaster/nuclear-volume.js';
@@ -112,13 +112,13 @@ test('camera depth sorting keeps each mushroom paired with its own shape and int
   const vec = () => ({ value: new Vector4() });
   const slots = n => ({ value: Array.from({length:n}, () => new Vector4()) });
   const uniforms = { uEntryLight:vec(), uEntryFlow:vec(), uImpactFront:vec(), uImpactParams:vec(),
-    uMush:slots(4*MUSH_STRIDE), uMushForm:slots(4), uMushCount:{value:0} };
+    uMush:slots(4*MUSH_STRIDE), uMushTint:slots(4), uMushEvent:vec(), uMushForm:slots(4), uMushCount:{value:0} };
   const cam = new PerspectiveCamera();
   const ctx = { CAM:{cur:{x:1e6,z:1e6}}, GRADE:{uniforms}, state:{cam}, U:{}, getGroundY:()=>0 };
   const sim = { time:0, ledger:{impacts:[],zones:[]}, projectiles:[], wave:()=>0 };
   const optics = createOptics(ctx,sim);
   const columns = shapes.map((cloudShape,i) => {
-    const e = {...DISASTERS.localized, size:'localized', cloudShape, seed:11, time:i, strength:1, x:i*500,y:0,z:0};
+    const e = {...DISASTERS.localized, size:'localized', cloudShape, id:i+5, seed:11, time:i, strength:1, x:i*500,y:0,z:0};
     sim.ledger.impacts.push(e);
     const c = seedThermal(e,false,()=>null,()=>{});
     optics.impact(e);
@@ -135,6 +135,8 @@ test('camera depth sorting keeps each mushroom paired with its own shape and int
     for (let i=0; i<3; i++) {
       const k = i*MUSH_STRIDE;
       const c = columns[uniforms.uMush.value[k].x / 500];
+      assert.equal(uniforms.uMushEvent.value.getComponent(i), c.e.id);
+      assert.deepEqual(uniforms.uMushTint.value[i], setMushTint(new Vector4(), c.e.cloudShape));
       assert.deepEqual(uniforms.uMushForm.value[i].toArray(),[c.groundK,c.intakeK,c.pyroK,c.capLift - c.vortexK]);
       if (c.e.cloudShape === 'vortex') assert.ok(uniforms.uMushForm.value[i].w < -.9);
       else if (c.e.cloudShape === 'pyro') assert.ok(uniforms.uMushForm.value[i].w > .5);

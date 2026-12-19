@@ -12,6 +12,19 @@ uniform int uDustCount;
 uniform vec4 uDustAge;
 uniform vec4 uDustBox[4], uDustFlow[4];
 uniform vec4 uMush[44];
+uniform vec4 uMushTint[4];
+uniform float uMushMotion;
+
+// Suspended mineral fines take over as the darker rubble settles.
+vec3 burstDust(float age, float fines) {
+  float cool = smoothstep(10., 34., age);
+  return mix(vec3(.046, .052, .055), vec3(.265, .228, .189), cool)
+       * mix(.78, 1.18, clamp(fines, 0., 1.));
+}
+
+vec3 mushLight(vec3 tint, float flashMix) {
+  return mix(tint, vec3(1.08, .91, .68), clamp(flashMix, 0., 1.));
+}
 uniform vec4 uMushForm[4]; // ground spread, intake, pyro emission, central lift (+pyro / -vortex caldera)
 uniform int uMushCount;
 uniform vec3 uMushSun;
@@ -144,9 +157,7 @@ vec3 dustWake(vec3 hdr, vec3 surface, vec3 ray, float limit) {
     }
     float alpha = (1.-exp(-mass*69.))*flow.w;
     float up = lifted/max(.001,mass);
-    // Pulverised concrete, plaster and soil: a pale, barely saturated grey
-    // that only browns where soot from the burning base is carried up.
-    vec3 ash = mix(vec3(.30,.27,.24),vec3(.47,.44,.40),up);
+    vec3 ash = burstDust(curlTime, up);
     float lit = shade/max(.001,mass);
     float sunT = sunW > 0. ? sunAcc/sunW : 1.;
     float phase = .72+.28*hgPhase(dot(ray,sunDir),.55);
@@ -652,6 +663,12 @@ vec3 mushroom(vec3 hdr, vec3 surface, vec3 ray, float limit, int id) {
   float flash = exp(-age*3.8);
   float dark = smoothstep(.1,.9,uNight);
   float sunPhase = (.7+.3*hgPhase(dot(ray,sun),.6))*smoothstep(-.04,.12,sun.y);
+  vec4 tint = uMushTint[id / 11];
+  // Phase follows column feed, so the luminous front slows with the actual updraft.
+  float feedPhase = D.y * 4.6 + D.x * .42 + uMush[id+6].w;
+  float heatMotion = uMushMotion * (1. - domeHold0) * smoothstep(.015, .33, D.z);
+  vec3 skirtDust = burstDust(age, .5);
+  vec3 absorption = vec3(.75, 2.42 - tint.g, 4.85 - tint.g);
   float ringEvap = min(.999, uMush[id+8].x), ringMass = uMush[id+8].y;
   float veil = mix(.28, 1.0, smoothstep(0., .32, uMush[id+10].x / max(1., uMush[id+9].y)));
   float ringOptBase = veil * .64 * ringMass * pow(1. - ringEvap, 1.15) * uMush[id+9].w;
@@ -785,10 +802,24 @@ vec3 mushroom(vec3 hdr, vec3 surface, vec3 ray, float limit, int id) {
         temp += sig * (1. - smoothstep(1.15, 2.15, temp));
       }
     }
+    // Travel along the throat, then outward and up around the torus.
+    // Modulate radiance only. Density, shadow taps and mantle stay unchanged.
+    float travel = 1.;
+    if (heatMotion > .001 && mantle < .5) {
+      float rise = clamp(y / max(1., C.z - a), 0., 1.);
+      float spread = length(coreOff.xz) / coreRad;
+      float arc = rise * 4.9 + wcap * (spread * 3.6 + 2.4 * smoothstep(-1.2, .86, height));
+      float front = .5 + .5 * sin(feedPhase - arc + 1.6 * (grain - .5) + .65 * gHeadCrease);
+      float vent = front * front * (.38 + .62 * crevice);
+      travel += heatMotion * (2.25 * vent - .48);
+      temp += heatMotion * (1. - smoothstep(1.1, 2.1, temp)) * vent
+            * (.68 * stemCore + wcap * (.50 + .36 * collar)) * (1. - .75 * crown);
+    }
     // Brooding dark charred soot early -> dark volcanic storm-ash as it cools (never chalky pale grey!).
     float rim = pow(max(0., lit), 1.8) * (.2 + .8 * crown);
     vec3 ash = mix(vec3(.092, .088, .087), vec3(.022, .019, .021), smoothstep(.05, .68, D.z + .35 * domeHold));
     if (pyroBody > .001) ash = mix(ash, vec3(.092, .089, .090), pyroBody * (.28 + .72 * pyroRidge) * (.20 + .60 * pyroEarly));
+    ash *= tint.w;
     vec3 c = ash * (uAmbCol * (.14 + .38 * crown) + uSunCol * sunPhase * (.08 + 1.15 * rim) + .032 * (1. - .7 * dark));
     float head = mushHeadWeight(y,C.z,a,uMush[id+4].y) * (1.-mantle);
     float shading = (.28 + .72 * lit) * (.30 + 1.08 * smoothstep(.40, .68, grain));
@@ -801,21 +832,25 @@ vec3 mushroom(vec3 hdr, vec3 surface, vec3 ray, float limit, int id) {
     c += head * ash * uAmbCol * (.045 + .068*crown) * (1.-lit) * (.38 + .62 * (1. - gHeadCrease));
     c += head * ash * uSunCol * sunPhase * lit * wrap * .42 * (1. - gHeadCrease * .58) * powder;
     // Deep volumetric fire spectrum (crimson magma -> molten orange -> glowing gold -> incandescent ivory).
-    vec3 fire = mix(vec3(.88, .09, .008), vec3(2.85, .50, .032), smoothstep(.22, .95, temp));
-    fire = mix(fire, vec3(4.3, 1.85, .44), smoothstep(1.0, 1.95, temp));
-    fire = mix(fire, vec3(5.8, 4.2, 2.5), smoothstep(2.05, 3.15, temp));
+    vec3 fire = tint.rgb * mix(.86, 2.78, smoothstep(.22, .95, temp));
+    fire = mix(fire, tint.rgb * 4.35, smoothstep(1.0, 1.95, temp));
+    fire = mix(fire, mushLight(tint.rgb, .86) * 5.3, smoothstep(2.05, 3.15, temp));
     float emitCap = mix(2.55, 4.1, domeHold);
     // Subsurface volumetric bleed warms the dark billowing soot ridges from inside out!
-    vec3 sssGlow = vec3(2.1, .52, .08) * (D.z + .65 * domeHold + .5 * pulseT) * coreVol * sssTrans * (.32 + .68 * crevice);
+    vec3 sssGlow = 2.1 * tint.rgb * (D.z + .65 * domeHold + .5 * pulseT) * coreVol * sssTrans * (.32 + .68 * crevice);
     sssGlow *= 1. - pyroBody * (.22 + .78 * pyroRidge) * (.42 + .32 * pyroEarly);
-    c += (fire * min(emitCap, temp * temp) + sssGlow) * (.92 - .18 * dark) * (1. - mantle);
+    // Approximate soot thickness from the existing march. Preserve the white
+    // flash, then filter blue and green preferentially through dense ridges.
+    float tau = (1. - domeHold) * (1. - .86 * crevice) * (.32 * depth + .72 * dens + .26 * boil);
+    vec3 transmission = exp2(-1.442695 * absorption * tau);
+    c += travel * transmission * (fire * min(emitCap, temp * temp) + sssGlow) * (.92 - .18 * dark) * (1. - mantle);
     // Dark pulverized concrete rubble skirt anchoring the wide base bell into the grey sweep.
     float skirtGate = smoothstep(.14, .66, uMush[id+4].y) * (1. - domeHold);
     float skirtMix = (1. - smoothstep(.0, 1.55, y / max(1., a))) * skirtGate;
-    vec3 surgeAsh = mix(vec3(.11, .108, .106), vec3(.21, .20, .19), .35 + .3 * grain);
-    vec3 surgeLight = uAmbCol * .42 + uSunCol * sunPhase * (.14 + .44 * lit) + vec3(1.85, .52, .11) * (D.z * .55 + hotBase * .35);
+    vec3 surgeAsh = mix(.35, 1., tint.w) * skirtDust * (.8 + .4 * grain);
+    vec3 surgeLight = uAmbCol * .42 + uSunCol * sunPhase * (.14 + .44 * lit) + 1.85 * tint.rgb * (D.z * .55 + hotBase * .35);
     c = mix(c, surgeAsh * surgeLight, skirtMix * .80 * (1. - mantle));
-    c += vec3(.52, .12, .022) * (D.z + .35 * D.w) * (collar + .25 * stemCore + .15) * (.55 + .45 * lit) * (1. - mantle) * (1. - pyroBody * pyroRidge * pyroEarly * .55);
+    c += tint.rgb * transmission * travel * .62 * (D.z + .35 * D.w) * (collar + .25 * stemCore + .045) * (.55 + .45 * lit) * (1. - mantle) * (1. - pyroBody * pyroRidge * pyroEarly * .55);
     // Slightly grey atmospheric condensation mist (never stark bleached snow-white):
     // cool dusty cloud-grey in shadow with soft silver-grey sunlit rims and subtle warm underside glow.
     vec3 ringAlb = mix(vec3(.42, .43, .45), vec3(.60, .61, .63), lit);
@@ -862,18 +897,20 @@ vec3 mushAirGlow(vec3 hdr, vec3 surface, vec3 ray, float limit) {
     // AND the glowing stem throat, modulated by 3D turbulent haze filaments.
     float power = (2.8*flash + 1.85*pulse + 1.55*domeHold + 1.25*D.z + .38*D.w) * nightGain;
     if (power < .01) continue;
-    vec3 col = mix(mix(vec3(.98,.24,.04),vec3(1.,.54,.16),smoothstep(.05,.6,D.z)),vec3(1.,.88,.66),min(1.,flash+.58*pulse+.44*domeHold));
+    vec3 col = mushLight(uMushTint[m].rgb, flash+.58*pulse+.44*domeHold);
     vec3 center = uMush[id].xyz+vec3(uMush[id+1].x*.6,mix(C.z*.78, span*.34, domeHold),uMush[id+1].y*.6);
     vec3 gap = center-eye;
     float b = dot(gap,ray);
     vec3 closestP = eye + ray * clamp(b, 0., limit);
     float turb = .74 + .52 * mushNoise(closestP / max(18., span * .42) + vec3(0., -age * .12, uMush[id+6].w));
     float h = max(span*.30,length(gap-ray*b));
+    // Dense dust occludes the distant halo. Preserve light at the throat.
+    float dustScreen = 1. - .90 * gVolCover * smoothstep(.48, 1.32, h / span);
     float reach = span*mix(2.6, 2.05, domeHold);
     float s0 = max(-b,-reach), s1 = min(limit-b,reach);
     if (s1 > s0) {
       float line = (atan(s1/h)-atan(s0/h))/h;
-      hdr += col*power*alpha*.36*turb*span*line*exp(-h/(span*mix(1.75, 1.28, domeHold)));
+      hdr += dustScreen*col*power*alpha*.36*turb*span*line*exp(-h/(span*mix(1.75, 1.28, domeHold)));
     }
     // Lower stem/base-bell warm volumetric bounce glow beneath the overhanging cap.
     if (domeHold < .92 && D.z > .05) {
@@ -885,7 +922,7 @@ vec3 mushAirGlow(vec3 hdr, vec3 surface, vec3 ray, float limit) {
       float sb0 = max(-bB, -rB), sb1 = min(limit - bB, rB);
       if (sb1 > sb0) {
         float lB = (atan(sb1/hB) - atan(sb0/hB)) / hB;
-        hdr += vec3(1.,.44,.11) * (D.z * 1.1 + .4 * D.w) * (1. - domeHold) * nightGain * alpha * .22 * turb * span * lB * exp(-hB / (span * 1.35));
+        hdr += dustScreen * uMushTint[m].rgb * (D.z * 1.1 + .4 * D.w) * (1. - domeHold) * nightGain * alpha * .22 * turb * span * lB * exp(-hB / (span * 1.35));
       }
     }
   }
@@ -916,9 +953,9 @@ vec3 mushFrontGlow(vec3 hdr, vec3 surface, vec3 ray, float limit) {
     vec3 cp = eye + ray * min(b, limit);
     float wisps = .76 + .48 * mushNoise(cp / max(16., span * .36) + vec3(0., -age * .15, uMush[id+6].w + 3.1));
     float veil = exp(-rNorm * rNorm * 1.65) * .65 + exp(-rNorm * 1.35) * .35;
-    vec3 col = mix(vec3(1., .46, .10), vec3(1., .86, .58), min(1., flash + .55 * pulse + .45 * domeHold));
+    vec3 col = mushLight(uMushTint[m].rgb, flash + .55 * pulse + .45 * domeHold);
     float pyroVeil = 1. - smoothstep(.008, .20, max(0., uMushForm[m].w) + uMushForm[m].z) * (1. - domeHold) * smoothstep(.35, .82, D.z) * .48;
-    hdr += col * power * pyroVeil * alpha * .24 * wisps * veil;
+    hdr += (1. - .8 * smoothstep(.72, 1.5, rNorm)) * col * power * pyroVeil * alpha * .24 * wisps * veil;
   }
   return hdr;
 }

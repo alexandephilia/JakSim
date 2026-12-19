@@ -475,7 +475,7 @@ export function createMobility(ctx, sim) {
           occ.healthState = 'INJURED';
           occ.disasterPose = nextState >= 4 ? 'fall_prone' : 'stumble';
           occ.x = doorway.x; occ.y = doorway.y; occ.z = doorway.z;
-          occ.st = 'walk';
+          occ.st = 'walk_surface';
           if (!fleeing.has(occ)) fleeing.add(occ);
         }
         injured.push(occ);
@@ -484,7 +484,7 @@ export function createMobility(ctx, sim) {
           occ.healthState = occ.healthState || 'ALIVE';
           occ.disasterPose = 'startled';
           occ.x = doorway.x; occ.y = doorway.y; occ.z = doorway.z;
-          occ.st = 'walk';
+          occ.st = 'walk_surface';
           if (!fleeing.has(occ)) fleeing.add(occ);
         }
         evacuated.push(occ);
@@ -997,6 +997,9 @@ export function createMobility(ctx, sim) {
       if (v.spbu) v.spbu.spd = 0;
       ctx.trafficHazards.release(v);
       emitHook('onVehicleWrecked', { vehicle: v, wreck: damage, source });
+      if (power < 0.65 && !source?.implode && ctx.tripBridge?.pushDisasterEgress) {
+        ctx.tripBridge.pushDisasterEgress({ x, z, doorX: x, doorZ: z, isDisasterEgress: true, driver: v._driver || null, causeX: source?.x, causeZ: source?.z });
+      }
     }
   }
 

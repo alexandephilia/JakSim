@@ -93,7 +93,8 @@ test('GBK_PRECINCT_CURATION: all 22 IDs exist, own: true, zero ownership collisi
     "'ON YOUR RIGHT'",
     "'LOCKER PLAZA TENGGARA'",
     "'PINTU 10'",
-    "'PINTU 6'",
+    // Pintu 6 is identified on its separate entrance blade, not by lettering on the stone towers.
+    // The photographed portal and public walk are tested geometrically in gbk-pintu6.test.mjs.
     "'FOOD COURT GBK'",
     "'LANGIT SENAYAN'",
     "'LAPANGAN PANAHAN GBK'",

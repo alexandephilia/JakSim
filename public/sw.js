@@ -22,7 +22,7 @@ function isContentAddressedImmutable(pathname) {
   if (pathname.startsWith('/assets/static/')) {
     return /\.[a-f0-9]{8,64}\.[a-z0-9]+(?:\.gz)?$/i.test(pathname);
   }
-  if (pathname.startsWith('/assets/') && !pathname.startsWith('/assets/ground/')) {
+  if (pathname.startsWith('/assets/') && !pathname.startsWith('/assets/ground/') && !pathname.startsWith('/assets/vegetation/') && !pathname.startsWith('/assets/buildings/')) {
     return /-[a-zA-Z0-9_-]{6,}\.(?:js|css|wasm|webp|png|mp3|ogg|bin|json)(?:\.gz)?$/i.test(pathname);
   }
   if (pathname.startsWith('/compiled/')) {

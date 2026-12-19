@@ -1,36 +1,70 @@
 /**
- * Zero-Spin Predictive Steering & Deterministic Right-of-Way Avoidance.
+ * Multi-Lane Predictive Steering, Same-Direction Overtaking & Side-by-Side Buddy Formation
+ * (`src/sim/pedestrian/locomotion/steering-avoidance.js`).
  *
- * Eliminates oscillation / livelock spins in narrow sidewalks & gates by:
- *   1. Applying SDF curb centering strictly PERPENDICULAR to the goal tangent (never fighting forward motion).
- *   2. Computing predictive ORCA-style neighbor repulsion with right-hand passing bias.
- *   3. Enforcing a deterministic ID-priority yield rule in tight corridors (`clearanceM < 1.25 m`)
- *      so oncoming agents smoothly pass single-file instead of head-on deadlocking or spinning!
+ * Eliminates single-file conga lines & bilateral spin livelocks by:
+ *   1. Spreading walkers naturally across wide sidewalks/plazas via per-agent `laneBias`
+ *      scaled by local `smpNow.clearanceM` (emergent bidirectional lane formation).
+ *   2. Performing genuine same-direction overtaking when a faster walker catches a slower
+ *      leader (`speedDiff >= 0.22 m/s`, `d < 2.25 m`), biasing cleanly to the right passing
+ *      lane with a 1.15 s sticky hysteresis lock + slight passing speed boost (`1.08x`).
+ *   3. Forming natural side-by-side lateral spacing (`±0.82 m`) for paired buddy walkers
+ *      instead of forcing companions to walk nose-to-tail.
+ *   4. Enforcing deterministic ID-priority yielding in tight corridors (`clearanceM < 1.25 m`)
+ *      and clamping steering to the forward hemisphere (`<= 68 deg`).
  */
 import { clamp } from '../../unified-agent-kernel.js';
 import { MIN_HUMAN_SEP_M } from '../contracts/states.js';
 
-export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out) {
+export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out, buddyPed = null) {
   let sx = dirX;
   let sz = dirZ;
   let speedScale = 1.0;
 
-  // 1) Perpendicular-only SDF curb/wall centering (keeps humans centered without opposing forward progress)
-  if (smpNow.clearanceM < 0.72 && (smpNow.gradX !== 0 || smpNow.gradZ !== 0)) {
+  // Indonesian keep-left lateral tangent: left of (dirX, dirZ) in (+X=East, +Z=South) is (dirZ, -dirX)
+  const keepLeftX = dirZ, keepLeftZ = -dirX;
+  const clearance = Number.isFinite(smpNow.clearanceM) ? smpNow.clearanceM : 1.5;
+
+  // 1) Multi-lane sidewalk utilization + perpendicular SDF wall centering
+  if (clearance < 0.72 && (smpNow.gradX !== 0 || smpNow.gradZ !== 0)) {
     const dot = smpNow.gradX * dirX + smpNow.gradZ * dirZ;
-    // Project gradient onto perpendicular of travel direction
     const px = smpNow.gradX - dirX * dot;
     const pz = smpNow.gradZ - dirZ * dot;
-    const w = (0.72 - smpNow.clearanceM) * 0.78;
+    const w = (0.72 - clearance) * 0.78;
     sx += px * w;
     sz += pz * w;
+  } else if (clearance > 1.45 && (h._passLockT || 0) <= 0) {
+    // Spread across wide sidewalks/plazas without triggering narrow-corridor wall bounce
+    const laneSlot = Number.isFinite(h.laneBias) ? h.laneBias : ((((h.id * 2654435761) >>> 24) / 255) * 1.15 - 0.35);
+    const laneSpan = Math.min(0.45, (clearance - 1.25) * 0.26);
+    const lanePull = laneSlot * laneSpan * 0.22;
+    sx += keepLeftX * lanePull;
+    sz += keepLeftZ * lanePull;
   }
 
-  // 2) O(1) Predictive Human-Human Separation + Narrow Corridor Right-of-Way Yield
+  // 2) Natural side-by-side buddy formation (companions walk abreast ~0.82 m apart on wide walks!)
+  if (buddyPed && buddyPed.active && buddyPed.st === h.st && clearance > 1.30) {
+    const bdx = buddyPed.x - h.x;
+    const bdz = buddyPed.z - h.z;
+    const bd = Math.hypot(bdx, bdz);
+    if (bd > 0.35 && bd < 4.5) {
+      const latSigned = bdx * keepLeftX + bdz * keepLeftZ;
+      const desiredLat = h.id < buddyPed.id ? -0.82 : 0.82;
+      const latErr = clamp(desiredLat - latSigned, -1.2, 1.2);
+      sx -= keepLeftX * latErr * 0.14;
+      sz -= keepLeftZ * latErr * 0.14;
+    }
+  }
+
+  // 3) O(1) Predictive Separation, Head-On Keep-Left Split & Same-Direction Overtaking
   let sepX = 0, sepZ = 0;
   let oncomingBlock = false;
-  const tightCorridor = smpNow.clearanceM < 1.25;
-  const interactR = 1.35;
+  let overtaking = false;
+  const tightCorridor = clearance < 1.25;
+  const interactR = 2.25;
+  const mySpd = Math.max(h.baseSpd || 1.25, h.speed || 0);
+  const sideBias = (h._passLockT || 0) > 0 ? (h._passSide || 1) : 1;
+  if ((h._passLockT || 0) > 0) h._passLockT = Math.max(0, h._passLockT - dt);
 
   spatialHash.forEachNeighbor(h.x, h.z, interactR, (q) => {
     if (q === h) return;
@@ -38,7 +72,6 @@ export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out)
     const rx = h.x - q.x, rz = h.z - q.z;
     const d2 = rx * rx + rz * rz;
     if (d2 < 1e-6) {
-      // Exact tie break deterministically by id
       const a = (h.id & 7) * 0.785;
       sepX += Math.cos(a) * 0.6;
       sepZ += Math.sin(a) * 0.6;
@@ -47,42 +80,69 @@ export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out)
     const d = Math.sqrt(d2);
     const invD = 1 / d;
     const nx = rx * invD, nz = rz * invD;
-    // Is neighbor in front of us?
     const aheadDot = -(nx * dirX + nz * dirZ);
-    const pen = clamp((interactR - d) / interactR, 0, 1);
+    const qvx = q.vx || 0, qvz = q.vz || 0;
+    const qSpd = Math.hypot(qvx, qvz);
+    const sameDirDot = qSpd > 0.15 ? ((qvx * dirX + qvz * dirZ) / qSpd) : 0;
 
     if (d < MIN_HUMAN_SEP_M * 1.15) {
-      // Strong immediate personal-space separation (physical occupancy guarantee!)
       const hardW = 1.45 * clamp((MIN_HUMAN_SEP_M * 1.25 - d) / 0.45, 0.25, 1.5);
-      sepX += (nx + nz * 0.35) * hardW;
-      sepZ += (nz - nx * 0.35) * hardW;
-    } else if (aheadDot > 0.25) {
-      // Predictive passing: steer consistently right-hand (Indonesian convention)
-      const rvx = (q.vx || 0) - (h.vx || 0);
-      const rvz = (q.vz || 0) - (h.vz || 0);
-      const closing = (rx * rvx + rz * rvz) * invD; // > 0 means approaching
-      const headOn = ((q.vx || 0) * dirX + (q.vz || 0) * dirZ) < -0.15;
+      sepX += (nx + keepLeftX * sideBias * 0.38) * hardW;
+      sepZ += (nz + keepLeftZ * sideBias * 0.38) * hardW;
+      return;
+    }
+
+    if (aheadDot > 0.35 && sameDirDot > 0.45 && (mySpd - qSpd) >= 0.22 && !tightCorridor && q !== buddyPed) {
+      // Genuine same-direction overtaking: pull right (-keepLeft) around slower walker instead of tailgating!
+      const latOfLeader = -rx * keepLeftX - rz * keepLeftZ;
+      if (Math.abs(latOfLeader) < 0.78) {
+        const overtakeSide = latOfLeader >= 0 ? -1 : 1; // pass on clear side (default right = -1)
+        if ((h._passLockT || 0) <= 0) {
+          h._passSide = overtakeSide;
+          h._passLockT = 1.45;
+        }
+        const passW = clamp((2.25 - d) / 1.55, 0.20, 1.0) * 0.78;
+        sepX += keepLeftX * (h._passSide || -1) * passW;
+        sepZ += keepLeftZ * (h._passSide || -1) * passW;
+        overtaking = true;
+      }
+      return;
+    }
+
+    if (d > 1.38) return;
+    const pen = clamp((1.38 - d) / 1.38, 0, 1);
+    if (aheadDot > 0.25) {
+      const rvx = qvx - (h.vx || 0);
+      const rvz = qvz - (h.vz || 0);
+      const closing = (rx * rvx + rz * rvz) * invD;
+      const headOn = (qvx * dirX + qvz * dirZ) < -0.15;
+      if (headOn) {
+        h._passSide = 1;
+        h._passLockT = 1.1;
+      }
       if (tightCorridor && headOn && d < 1.15) {
-        // Deterministic ID tie-breaker: higher ID yields speed and steps right cleanly
         if (h.id > q.id) {
           oncomingBlock = true;
-          speedScale = Math.min(speedScale, 0.38);
-          sepX += (nz * 0.75 + nx * 0.25) * pen;
-          sepZ += (-nx * 0.75 + nz * 0.25) * pen;
+          speedScale = Math.min(speedScale, 0.42);
+          sepX += (keepLeftX * 0.78 + nx * 0.22) * pen;
+          sepZ += (keepLeftZ * 0.78 + nz * 0.22) * pen;
         } else {
-          sepX += (nz * 0.32) * pen;
-          sepZ += (-nx * 0.32) * pen;
+          sepX += (keepLeftX * 0.34) * pen;
+          sepZ += (keepLeftZ * 0.34) * pen;
         }
       } else if (closing > -0.15) {
-        sepX += (nx * 0.45 + nz * 0.55) * pen * 0.85;
-        sepZ += (nz * 0.45 - nx * 0.55) * pen * 0.85;
+        sepX += (nx * 0.42 + keepLeftX * sideBias * 0.58) * pen * 0.85;
+        sepZ += (nz * 0.42 + keepLeftZ * sideBias * 0.58) * pen * 0.85;
       }
     }
   });
 
+  if (overtaking && !oncomingBlock) speedScale = Math.max(speedScale, 1.08);
+  h._isOvertaking = overtaking;
+
   sx += sepX;
   sz += sepZ;
-  let sLen = Math.hypot(sx, sz) || 1;
+  const sLen = Math.hypot(sx, sz) || 1;
   sx /= sLen;
   sz /= sLen;
 
@@ -91,12 +151,11 @@ export function computeSteerCommand(h, dirX, dirZ, smpNow, spatialHash, dt, out)
   if (fwdAlign < 0.37) {
     const cross = dirX * sz - dirZ * sx;
     const sideSign = cross >= 0 ? 1 : -1;
-    // Rotate (dirX, dirZ) by +/- 68 deg (cos=0.3746, sin=0.9272)
     sx = dirX * 0.3746 - dirZ * (0.9272 * sideSign);
     sz = dirX * (0.9272 * sideSign) + dirZ * 0.3746;
   }
 
-  // 3) Asymmetric smooth heading filter (fast recovery toward goal, damped against jitter)
+  // 4) Asymmetric smooth heading filter
   const smK = Math.min(1, dt * (oncomingBlock ? 5.5 : 8.5));
   h.smDirX += (sx - h.smDirX) * smK;
   h.smDirZ += (sz - h.smDirZ) * smK;

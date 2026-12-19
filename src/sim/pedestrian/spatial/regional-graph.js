@@ -76,6 +76,20 @@ export const GAMBIR_BORDER_PORTALS = Object.freeze([
 ]);
 
 /**
+ * Progressive Inter-Regional Walk/Transit Portals linking certified precincts:
+ *   gambir_core <-> thamrin_hi <-> senayan_scbd
+ */
+export const INTER_REGIONAL_PORTALS = Object.freeze([
+  ...GAMBIR_BORDER_PORTALS,
+  { id: 'link_thamrin_to_gambir_w',  name: 'Koridor Thamrin -> Patung Kuda Barat', fromRegion: 'thamrin_hi',   targetRegion: 'gambir_core',  mode: 'walk', x: -545, z: -175, dirX: 0,  dirZ: -1 },
+  { id: 'link_thamrin_to_gambir_e',  name: 'Koridor Thamrin -> Patung Kuda Timur', fromRegion: 'thamrin_hi',   targetRegion: 'gambir_core',  mode: 'walk', x: -462, z: -175, dirX: 0,  dirZ: -1 },
+  { id: 'link_thamrin_to_senayan_w', name: 'Koridor Sudirman Barat (Dukuh Atas)',  fromRegion: 'thamrin_hi',   targetRegion: 'senayan_scbd', mode: 'walk', x: -740, z: 1540, dirX: 0,  dirZ: 1  },
+  { id: 'link_thamrin_to_senayan_e', name: 'Koridor Sudirman Timur (Dukuh Atas)',  fromRegion: 'thamrin_hi',   targetRegion: 'senayan_scbd', mode: 'walk', x: -680, z: 1540, dirX: 0,  dirZ: 1  },
+  { id: 'link_senayan_to_thamrin_w', name: 'Koridor Senayan -> Sudirman Utara W',  fromRegion: 'senayan_scbd', targetRegion: 'thamrin_hi',   mode: 'walk', x: -740, z: 1570, dirX: 0,  dirZ: -1 },
+  { id: 'link_senayan_to_thamrin_e', name: 'Koridor Senayan -> Sudirman Utara E',  fromRegion: 'senayan_scbd', targetRegion: 'thamrin_hi',   mode: 'walk', x: -680, z: 1570, dirX: 0,  dirZ: -1 },
+]);
+
+/**
  * Citywide Inter-Regional Multimodal Connectivity Graph (walk borders + TransJakarta + KAI/KRL).
  * Any citizen in Gambir can commute to/from Harmoni, Thamrin, Menteng, Tanah Abang, Senen, or Senayan
  * through explicit physical portals, preserving identity across macro <-> micro transitions.
@@ -114,6 +128,26 @@ export function isPointInCertifiedRegion(x, z) {
     if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return true;
   }
   return false;
+}
+
+export function setCertifiedRegionActive(regionId, active = true) {
+  let updated = false;
+  for (let i = 0; i < CERTIFIED_REGIONS.length; i++) {
+    const r = CERTIFIED_REGIONS[i];
+    if (regionId === 'all' || r.id === regionId) {
+      r.active = Boolean(active);
+      updated = true;
+    }
+  }
+  return updated;
+}
+
+export function getActiveRegionIds() {
+  const out = [];
+  for (let i = 0; i < CERTIFIED_REGIONS.length; i++) {
+    if (CERTIFIED_REGIONS[i].active) out.push(CERTIFIED_REGIONS[i].id);
+  }
+  return out;
 }
 
 export function getConnectedRegions(regionId) {

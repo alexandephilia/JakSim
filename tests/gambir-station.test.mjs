@@ -46,14 +46,25 @@ for (const suffix of ['', '-canonical']) test('Gambir: stepped roof, public walk
   });
   assert.ok(top>24&&top<25.4&&roofTris<4000&&solar>0&&orange>0);
   const ctx={Qd:q,REC:{b:buildings},pts2:pts,BID:new Map([[GAMBIR_COACH,88]]),
-    patch:m=>m,archSolidPBR:m=>m,archGlassPBR:m=>m};
+    patch:m=>m,archSolidPBR:m=>m,archGlassPBR:m=>m,CUSTOM_STERILE_RECTS:[]};
   initMath(ctx); await initLandmarkToolkit(ctx);
   for(const lite of [false,true]) {
     const counts={};
+    ctx.CUSTOM_STERILE_RECTS=[];
     ctx.state={GAMBIR:{rings:[hall],id:77},EXTRA_TREES:[]};
     ctx.ROADS=rds.map(r=>({r,pl:new ctx.PL(filletGroundRoad(r,pts(r.p),lite)),
       y0:.302+(parseInt(r.id.slice(1))%17)/17*.014}));
     const intel=ctx.roadIntel=createRoadCorridorIndex(ctx.ROADS);
+    const yellowSegs=[];
+    for(const rd of ctx.ROADS){
+      if(rd.r.id!=='w1160588272'&&rd.r.id!=='w1376567027')continue;
+      const p=rd.pl.p;
+      for(let k=0;k<p.length-1;k++){
+        const ax=p[k][0],az=p[k][1],dx=p[k+1][0]-ax,dz=p[k+1][1]-az;
+        yellowSegs.push([ax,az,dx,dz,1/(dx*dx+dz*dz||1),rd.r.id]);
+      }
+    }
+    const yellowHits=[];
     let tris=0,min=1e3;
     const palette=Object.fromEntries('white cream ink navy glass green lime alu amber orange pave stone lawn tile light'.split(' ').map(s=>[s,s]));
     const hits=[];
@@ -68,16 +79,39 @@ for (const suffix of ['', '-canonical']) test('Gambir: stepped roof, public walk
         if (y>=3.15 || (id===-1&&m==='white'))continue;
         const x=p.getX(i),z=p.getZ(i),d=intel.minGroundEdgeClearance(x,z,{driveOnly:true,maxDist:25});
         if (d<-.005&&hits.length<10) hits.push([m,id,+x.toFixed(2),+z.toFixed(2),+y.toFixed(2),+d.toFixed(3)]);
+        if (y>.42 && y<2.35 && id===-1) {
+          for(const s of yellowSegs){
+            let t=((x-s[0])*s[2]+(z-s[1])*s[3])*s[4];
+            if(t<0)t=0;else if(t>1)t=1;
+            const dy=Math.hypot(s[0]+s[2]*t-x,s[1]+s[3]*t-z);
+            if(dy<.28 && yellowHits.length<10) yellowHits.push([m,s[5],+x.toFixed(2),+z.toFixed(2),+y.toFixed(2),+dy.toFixed(3)]);
+          }
+        }
         min=Math.min(min,d);
       }
       g.dispose();
     }};
     const out=gambirPublicRealm(ctx,palette);
-    t.diagnostic(JSON.stringify({roofTris,tris,counts,cuts:out.crossings.length,beds:out.beds.length,palms:out.palms.length,min,hits}));
+    t.diagnostic(JSON.stringify({roofTris,tris,counts,cuts:out.crossings.length,beds:out.beds.length,palms:out.palms.length,min,hits,yellowHits,sterile:ctx.CUSTOM_STERILE_RECTS.length}));
     assert.equal(hits.length,0,'ground collision '+JSON.stringify(hits));
-    assert.ok(counts[77]>1000&&counts[88]>500&&counts[-1]>300&&tris<25000);
+    assert.equal(yellowHits.length,0,'yellow tactile obstruction '+JSON.stringify(yellowHits));
+    assert.ok(ctx.CUSTOM_STERILE_RECTS.length>=4,'expected Gambir frontage/triangle/median sterile exclusions');
+    assert.ok(counts[77]>1000&&counts[88]>500&&counts[-1]>300&&tris<26500);
     assert.equal(out.crossings.length,4);
     assert.ok(out.beds.length>=15&&out.palms.length>=8);
+    assert.ok(ctx.state.EXTRA_TREES.length>=22,'expected station palms plus formal Merdeka Timur / Pejambon median & triangle island palms');
+    for(const [tx,tz] of ctx.state.EXTRA_TREES){
+      assert.ok(intel.minGroundEdgeClearance(tx,tz,{driveOnly:true,maxDist:20})>=1.2,`median tree too close to road at ${tx},${tz}`);
+    }
+    const corrSrc=readFileSync(new URL('../src/world/landmarks/monas-merdeka-corridors.js',import.meta.url),'utf8');
+    assert.match(corrSrc,/if \(lz >= -845 && lz <= -560\) continue;/,'corridor loop must not drop unguarded xTimur lamps onto Gambir/Pejambon asphalt');
+    const roadsSrc=readFileSync(new URL('../src/world/roads.js',import.meta.url),'utf8');
+    assert.match(roadsSrc,/nearGambirYellowWalk\(lx, lz, 1\.85\)/,'roads.js must demote arterial lamps colliding with Gambir yellow tactile walks');
+    assert.match(roadsSrc,/inGambirOwnedBoulevard\(lx, lz\)/,'roads.js must defer Gambir east frontage & median poles to gambir-public-realm');
+    const sfSrc=readFileSync(new URL('../src/world/streetscape/street-furniture.js',import.meta.url),'utf8');
+    assert.match(sfSrc,/walkOrServiceNear\(px, pz, 0\.65, -1, true\)/,'dirsign gantries must never plant poles on mapped pedestrian footways');
+    const apillSrc=readFileSync(new URL('../src/world/streetscape/apill-system.js',import.meta.url),'utf8');
+    assert.match(apillSrc,/nearGambirYellowWalk\(px, pz, 1\.45\)/,'APILL poles must step off Gambir yellow tactile walks into planted verge');
     for(const b of out.beds)assert.ok(!intel.findGroundRoadAtFootprint(b.x,b.z,...b.u,b.w/2,b.d/2,.30,true));
     for(const rd of ctx.ROADS){
       const links=gambirTransfers(rd), cuts=gambirStationKerbs(rd);
@@ -167,5 +201,18 @@ test('Gambir: roof relief follows the opaque/transparent tile slope with inset m
       g.dispose();
     });
     assert.equal(count,5);
+  }
+});
+
+test('Gambir: blocking east-gate wall w1160588281 is suppressed across Pintu Timur in trees-wind-bakes',()=>{
+  const treesSrc=readFileSync(new URL('../src/world/vegetation/trees-wind-bakes.js',import.meta.url),'utf8');
+  assert.match(treesSrc,/isGambirEastGateBarrier/);
+  assert.match(treesSrc,/w1160588281/);
+  for(const suff of ['', '-canonical']){
+    const rows=JSON.parse(gunzipSync(readFileSync(new URL('../public/compiled/world'+suff+'.json.gz',import.meta.url))));
+    const q=rows[0].q, bar=rows.find(r=>r.k==='bar')?.d||[];
+    const blocking=bar.filter(b=>b.k==='wall'&&b.p?.length>=4&&
+      Array.from({length:b.p.length/2},(_,i)=>[b.p[2*i]*q,b.p[2*i+1]*q]).every(([x,z])=>x>=377&&x<=388&&z>=-794&&z<=-767));
+    assert.equal(blocking.length,1,'expected exact blocking wall w1160588281 in '+(suff||'legacy'));
   }
 });

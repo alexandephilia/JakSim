@@ -310,6 +310,17 @@ const _tmpMacroParcel = { civicKind: 0 };
 
 export function emitBuildingMacro(B, bld, env) {
   if (B.siteFrontage) return;
+  const { ctx, areaR, centroid, inRing, MAST, parcelStore } = env;
+  const prevFid = bld._curFid;
+  bld._curFid = ctx?.BID?.get?.(B.r?.id) ?? -1;
+  try {
+    return _emitBuildingMacroInner(B, bld, env);
+  } finally {
+    bld._curFid = prevFid;
+  }
+}
+
+function _emitBuildingMacroInner(B, bld, env) {
   const { areaR, centroid, inRing, MAST, parcelStore } = env;
   const { r, seed, mh, fac, top, typ, A, holes = [], machRing = null, machH = 0 } = B;
   const H = r.h, st = r.st, glass = st === 2;
@@ -552,6 +563,16 @@ export function emitBuildingMacro(B, bld, env) {
  * ledger-coordinated parcels, living entrance infrastructure, and wall-aligned rooftop details).
  */
 export function emitBuildingDetail(B, bld, env) {
+  const prevFid = bld._curFid;
+  bld._curFid = env?.ctx?.BID?.get?.(B.r?.id) ?? -1;
+  try {
+    return _emitBuildingDetailInner(B, bld, env);
+  } finally {
+    bld._curFid = prevFid;
+  }
+}
+
+function _emitBuildingDetailInner(B, bld, env) {
   const { ctx, areaR, inRing, parcelStore, roadNear } = env;
   const { r, seed, mh, fac, top, A, holes = [], machRing = null } = B;
   let typ = B.typ;

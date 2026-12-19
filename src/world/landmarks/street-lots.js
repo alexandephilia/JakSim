@@ -6,6 +6,7 @@ import { streetKit } from './grogol-campus.js';
 import { mkOfficialLogoMat } from './official-logos.js';
 import { mk3DChannelMat } from './text-3d.js';
 import { createMinimarketKit } from './minimarket-kit.js';
+import { getFloralMats, makeBotanicalBushGeo, makeFlowerBedGeo } from '../vegetation/floral-props.js';
 
 export const lotSeed = id => { let h = 2166136261; for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) % 9973; };
 /* Store footprint inside its lot, in lot coordinates (v grows towards the street) */
@@ -15,21 +16,23 @@ export function lotLayout(l) {
   return { sw, sd, su, sv: back + sd / 2, front: back + sd, edge: l.d / 2, yard: l.d / 2 - back - sd };
 }
 
-/* Flower bed in a stone trough, shared by the street lots and the SCBD planting */
+/* Flower bed in a stone trough, shared by the street lots and the SCBD planting (Nano Banana 3 botanical cushions) */
 export function flowerKit(ctx) {
   const { LMK, box, stoneLM } = ctx, K = civicKit(ctx), petals = [0xd9477f, 0xe8b32e, 0xd8582c, 0xe9e2da, 0x8a4fb0, 0xc22f3c].map((c, i) => K.solid(c, 'slPetal' + i, 0.75));
   const leaf = K.solid(0x3d7a2f, 'slLeaf', 0.9);
+  const { bushMat } = getFloralMats(ctx);
   const bed = (fr, u, v, y, l, w, seed = 0, trough = true) => {
     if (trough) { LMK.put(stoneLM, box(fr, u, v, y - 0.35, l, 0.75, w), -1); LMK.put(K.soil, box(fr, u, v, y + 0.1, l - 0.16, 0.32, w - 0.16), -1); } else LMK.put(K.soil, box(fr, u, v, y - 0.3, l, 0.36, w), -1);
-    const y0 = y + (trough ? 0.42 : 0.06), n = Math.max(2, Math.round(l / 0.62)), rows = Math.max(1, Math.round(w / 0.65));
-    for (let i = 0; i < n; i++) for (let j = 0; j < rows; j++) {
-      const h = Math.abs(Math.sin(seed * 7.1 + i * 12.99 + j * 78.2) * 43758.5) % 1, [x, z] = fr.P(u - l / 2 + (i + 0.5) * l / n + (h - 0.5) * 0.2, v - w / 2 + (j + 0.5) * w / rows);
-      const m = petals[(seed + Math.floor(i / 4) + j) % 6], r = 0.17 + h * 0.1;
-      LMK.put(leaf, new THREE.OctahedronGeometry(r + 0.08, 0).scale(1, 0.8, 1).translate(x, y0 + 0.1, z), -1);
-      LMK.put(m, new THREE.OctahedronGeometry(r, 0).translate(x, y0 + 0.28 + h * 0.12, z), -1);
-    }
+    const y0 = y + (trough ? 0.36 : 0.02);
+    const bloomA = 4 + (Math.abs(seed) & 3);
+    const bloomB = 4 + ((Math.abs(seed) + 1) & 3);
+    LMK.put(bushMat, makeFlowerBedGeo(fr, u, v, y0, Math.max(0.8, l - 0.12), Math.max(0.6, w - 0.12), (seed & 1) ? 0 : 1, [bloomA, bloomB], seed + 11), -1);
   };
-  const pot = (x, z, y, i) => { LMK.put(K.brick, ctx.cyl(x, z, y, 0.5, 0.24, 0.34, 8), -1); LMK.put(leaf, new THREE.IcosahedronGeometry(0.42, 0).translate(x, y + 0.75, z), -1); LMK.put(petals[i % 6], new THREE.OctahedronGeometry(0.24, 0).translate(x, y + 1.1, z), -1); };
+  const pot = (x, z, y, i) => {
+    LMK.put(K.brick, ctx.cyl(x, z, y, 0.5, 0.24, 0.34, 8), -1);
+    const cellB = (i % 3 === 0) ? 2 : (4 + (Math.abs(i) & 3));
+    LMK.put(bushMat, makeBotanicalBushGeo(x, y + 0.44, z, 0.48, 0.76, (i & 1) ? 0 : 11, cellB, 300 + Math.abs(i) * 13), -1);
+  };
   return { bed, pot, leaf, petals };
 }
 

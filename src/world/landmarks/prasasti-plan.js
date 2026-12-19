@@ -1,3 +1,5 @@
+import { computeTreeInstanceScale, effectiveCrownRadius, resolveTreeSpeciesIndex } from '../vegetation/tree-clearance.js';
+import { LOCAL_WALK_SURFACES } from './prasasti-walk-surfaces.js';
 /* Museum Taman Prasasti, Kantor Wali Kota Jakarta Pusat and GOR Kebon Jahe: pure data shared by builder and tests.
    VERIFIED (OSM): footprints and roads. VERIFIED (Street View Apr 2025, Aug 2024, Nov 2016): white Doric gable portico,
    PRASASTI pillar with an angel, plaza railing with stone piers, stone paths with brick edging, rows of grey ledger tombs,
@@ -22,32 +24,57 @@ export const edgeDist = (W, x, z) => { let d = Infinity; for (let i = 0; i < W.l
 export const insideBy = (W, x, z, m) => inPoly(W, x, z) && edgeDist(W, x, z) >= m;
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
-/* Paths in the museum frame: [centre line, width]; east-west run along u, north-south along v */
-export const PATH_U = [[-24, 2.2], [0, 3.2], [23.4, 2.2]], PATH_V = [[-26, 2.2], [-52, 2.2], [-78, 2.2], [-104, 2.2]];
+// The IGV / Museum Sejarah Jakarta inventory shows a fork at G/I, four
+// short NW paths and a long southern H bed. Coordinates are fitted to the
+// east lobby and inside edge of the local parcel, not geodetic grave plots.
 export const Y = { lawn: 0.19, kerbV: 0.215, pathV: 0.24, kerbU: 0.262, pathU: 0.285, disc: 0.31 };
-export const DISCS = [{ u: -52, v: 0, r: 6, kind: 'obelisk' }, { u: -104, v: -24, r: 5.5, kind: 'gothic' }, { u: -78, v: 23.4, r: 4, kind: 'angel' }];
 export const PAVILION = { u: -11.8, v: -18.35, w: 7.2 };
 export const OFFICE = { u: 3, v: 32, lu: 21, lv: 10, h: 4.4 };
-
-const blockAt = (u, v, m) => {
-  // The front precinct is the entrance, museum wings, service courts and
-  // carriage display. Neither Overture roof is a grave or a residential lot.
-  if (u > -14 - m) return true;
-
-  if (DISCS.some(d => Math.hypot(u - d.u, v - d.v) < d.r + m)) return true;
-  return PATH_U.some(([c, w]) => Math.abs(v - c) < w / 2 + 0.3 + m) || PATH_V.some(([c, w]) => Math.abs(u - c) < w / 2 + 0.3 + m);
-};
-const scan = (line, along) => {
-  const out = [];
-  let a = null;
-  for (let t = -150; t <= 80; t += 1) {
-    const [c, w] = line, ok = [-1, 1].every(s => { const p = along === 'u' ? [t, c + s * w * 0.6] : [c + s * w * 0.6, t]; return insideBy(POLY, ...world(...p), 1.6) && !(p[0] > -14 && Math.abs(p[1]) < 9) && !(Math.abs(p[0] - OFFICE.u) < OFFICE.lu / 2 + 1 && Math.abs(p[1] - OFFICE.v) < OFFICE.lv / 2 + 1); });
-    if (ok && a === null) a = t;
-    if (!ok && a !== null) { if (t - 1 - a > 4) out.push([a, t - 1]); a = null; }
-  }
-  return out;
-};
-export const PATHS = [...PATH_U.flatMap(l => scan(l, 'u').map(([a, b]) => ['u', l[0], l[1], a, b])), ...PATH_V.flatMap(l => scan(l, 'v').map(([a, b]) => ['v', l[0], l[1], a, b]))];
+const lines = [
+  [[-14,0],[-34,0],[-42,-4],[-90,-4],[-128,2]],
+  [[-42,-4],[-51,-21],[-51,-36]],
+  [[-42,-4],[-61,15],[-88,15],[-90,-4],[-87,-20],[-87,-33]],
+  [[-61,15],[-43,15],[-34,19],[-26,19],[-26,35]],
+  [[-34,19],[-34,0],[-30,-6],[-30,-36]],
+  [[-30,-24],[-17,-24],[-11.8,-24],[1.3,-24]],
+  [[-51,-21],[-87,-20],[-103.8,-20],[-109,-25.2],[-114.2,-20],[-128,-18]],
+  [[-109,-27],[-109,-25.2]],[[-103.8,-20],[-109,-14.8],[-114.2,-20]],[[-109,-14.8],[-109,-1]],
+  [[-88,15],[-88,33]],
+  [[-128,-18],[-128,2],[-127,24],[-123,32]],
+  [[-14,0],[-14,16],[-18,19],[-18,23.4],[3.2,23.4]],
+];
+export const WALKS = lines.flatMap((line,k)=>line.slice(1).map((b,i)=>({a:line[i],b,w:k===0?3.2:2.12})));
+const dist = ([u,v],a,b)=>segDist(u,v,a,b);
+export const walkGap = (u,v)=>Math.min(...WALKS.map(({a,b,w})=>dist([u,v],a,b)-w/2-0.22));
+export const PATHS = WALKS.filter(({a,b})=>a[0]===b[0]||a[1]===b[1]).map(({a,b,w})=>{
+  const i=a[1]===b[1]?0:1;return [i?'v':'u',a[1-i],w,Math.min(a[i],b[i]),Math.max(a[i],b[i])];
+});
+// Baked polygon differences avoid intersecting path tops at forks and
+// avoid running polygon booleans while the city is streaming.
+export function walkSurfaces(){
+ const toWorld=polys=>polys.map(p=>p.map(r=>r.map(([u,v])=>world(u,v))));
+ return {paving:toWorld(LOCAL_WALK_SURFACES.paving),edging:toWorld(LOCAL_WALK_SURFACES.edging)};
+}
+export const ENTRANCE_PILLARS = [
+  {word:'MUSEUM',u:21.65,v:9.85,top:4.56,pose:'praying'},
+  {word:'TAMAN',u:21.65,v:8.69,top:4.81,pose:'cloaked'},
+  {word:'PRASASTI',u:21.65,v:7.53,top:3.92,pose:'folded'}
+];
+// Identity / block from collection inventories. Local positions are
+// representative within those blocks; do not print names on untraced stones.
+export const EXHIBITS = [
+  {id:'perie',block:'D Centre',u:-109,v:-20,r:1.75},
+  {id:'launy',block:'C Centre',u:-67,v:-28.5,r:1.28},
+  {id:'staal',block:'A West 21',u:-26.6,v:-18.9,r:1.67},
+  {id:'pastor',block:'G1 West 6',u:-84.4,v:4.7,r:1.43},
+  {id:'raffles',block:'H South',u:-67.6,v:32.9,r:2.77},
+  {id:'mourner',block:'J 8',u:-20.3,v:7.4,r:1.74},
+];
+// Registered collection, not freestanding columns on the entrance. The H
+// catalogue numbers the four-sided exhibit piers but is not a setting-out survey.
+export const H_PIERS=Array.from({length:13},(_,i)=>[-81+(i%7)*7.06, i<7?20.78:26.69]);
+export const exhibitGap=(u,v)=>Math.min(...EXHIBITS.map(q=>Math.hypot(u-q.u,v-q.v)-q.r),...H_PIERS.map(p=>Math.hypot(u-p[0],v-p[1])-1.05));
+const blockAt=(u,v,m)=>u>-14-m || walkGap(u,v)<m || exhibitGap(u,v)<m;
 
 // Frontage and service functions per the collection plan:
 // https://igv.nl/wp-content/uploads/2020/03/Taman-Prasasti-BLOK-D.pdf#page=1
@@ -95,15 +122,41 @@ for (const i of [12, 4]) {
   }
 }
 for (let i = TREES.length - 1; i >= 0; i--) for (let j = 0; j < i; j++) if (Math.hypot(TREES[i][0] - TREES[j][0], TREES[i][1] - TREES[j][1]) < 3.2) { TREES.splice(i, 1); break; }
-/* [x, z, kind 0..6, scale, tone 0..2] */
+// These low and tall objects aren't building footprints. Use the same
+// GPU crown/age model as the normal building check. Preserve shade by
+// shifting only conflicting candidates inside the same lawn pocket.
+export function crownRoom(x,z,sp,scale){
+ const age=hash(x,z), gpu=Math.max(computeTreeInstanceScale(0,age,scale,false),computeTreeInstanceScale(0,age,scale,true));
+ return exhibitGap(...local(x,z))-effectiveCrownRadius(resolveTreeSpeciesIndex(sp),gpu)-.42;
+}
+for(let i=TREES.length-1;i>=0;i--){
+ const [x,z,sp,scale]=TREES[i];
+ if(crownRoom(x,z,sp,scale)>=0)continue;
+ let moved=false;
+ for(const d of [1.5,2.5,3.75,5]) {
+   for(let k=0;k<12;k++) {
+    const angle=k*Math.PI/6, tx=+(x+d*Math.cos(angle)).toFixed(2),tz=+(z+d*Math.sin(angle)).toFixed(2);
+    if(!insideBy(POLY,tx,tz,1.5)||blockAt(...local(tx,tz),1.4)||crownRoom(tx,tz,sp,scale)<0
+       ||TREES.some((t,j)=>i!==j&&Math.hypot(t[0]-tx,t[1]-tz)<3.2))continue;
+    TREES[i]=[tx,tz,sp,scale];moved=true;break;
+   }
+   if(moved)break;
+ }
+ if(!moved)TREES.splice(i,1);
+}
+/* Unidentified marker distributions only; the inventory resolves named sculptures individually. */
 export const GRAVES = [];
 for (let u = -138; u < 18; u += 4.1) for (let v = -60; v < 54; v += 2.7) {
   const h = hash(u * 1.7, v * 2.3), [x, z] = world(u, v);
-  if (h < 0.18 || !insideBy(POLY, x, z, 4) || insideBy(PLAZA, x, z, 0) || edgeDist(PLAZA, x, z) < 2 || blockAt(u, v, 1.5) || TREES.some(t => Math.hypot(t[0] - x, t[1] - z) < 1.9)) continue;
+  if (h < 0.12 || !insideBy(POLY, x, z, 4) || insideBy(PLAZA, x, z, 0) || edgeDist(PLAZA, x, z) < 2 || blockAt(u, v, 1.5) || TREES.some(t => Math.hypot(t[0] - x, t[1] - z) < 1.9)) continue;
   const k = hash(v, u * 3.1);
-  GRAVES.push([x, z, k < 0.52 ? 0 : k < 0.72 ? 1 : k < 0.82 ? 2 : k < 0.89 ? 3 : k < 0.94 ? 4 : k < 0.97 ? 5 : 6, 0.85 + h * 0.3, Math.floor(hash(u + 9, v + 4) * 3)]);
+  GRAVES.push([x, z, k < 0.52 ? 0 : k < 0.72 ? 1 : k < 0.82 ? 2 : k < 0.89 ? 3 : k < 0.97 ? 4 : 6, 0.85 + h * 0.3, Math.floor(hash(u + 9, v + 4) * 3)]);
 }
 
+// Selected on already clear margins; do not introduce fixtures at junctions.
+export const GARDEN_LIGHTS=[[-25.9,-9.2],[-39.3,-9.13],[-88.22,-9.7],[-83.82,17.39],[-61.58,17.66],[-119.89,1.87],[-76.8,-6.49],[-99.48,-17.8]].filter(([u,v])=>{
+ const p=world(u,v);return walkGap(u,v)>.28 && exhibitGap(u,v)>1.1 && !GRAVES.some(([x,z])=>Math.hypot(p[0]-x,p[1]-z)<1.6) && !TREES.some(([x,z])=>Math.hypot(p[0]-x,p[1]-z)<2);
+});
 /* Mayor's office forecourt */
 export const BATIK = { o: [-962.5, -1196], hu: 12, hv: 15.5, apronU: 15.5, apronV: 18.5 };
 export const PORTE = { v: 8.6, lu: 26, lv: 13, h: 5 };

@@ -11,6 +11,7 @@ import {
   SOCKET_CHEST_SLING,
   SOCKET_SHOULDER_R,
   SOCKET_BACK,
+  SOCKET_TWO_HAND_FRONT,
 } from '../../human-rig-bat.js';
 
 /* ---- 1) Authoritative 8-State Machine ---- */
@@ -119,8 +120,8 @@ export const PROP_SHOULDER_BAG = 13; // Over-shoulder work tote / messenger on S
 export const PROP_SOCKET_MAP = Object.freeze({
   [PROP_NONE]:         -1,
   [PROP_HANDBAG]:      SOCKET_HAND_R,
-  [PROP_TRAY]:         SOCKET_HAND_R,
-  [PROP_GUITAR]:       SOCKET_HAND_R,
+  [PROP_TRAY]:         SOCKET_TWO_HAND_FRONT,
+  [PROP_GUITAR]:       SOCKET_CHEST_SLING,
   [PROP_SHOPPING]:     SOCKET_HAND_R,
   [PROP_TOTE]:         SOCKET_HAND_L, // Left hand tote -> frees right hand for coffee/phone/umbrella!
   [PROP_BRIEFCASE]:    SOCKET_HAND_R,
@@ -128,9 +129,9 @@ export const PROP_SOCKET_MAP = Object.freeze({
   [PROP_COFFEE]:       SOCKET_HAND_R,
   [PROP_PHONE]:        SOCKET_HAND_R,
   [PROP_THERMAL]:      SOCKET_HAND_R,
-  [PROP_PARCEL]:       SOCKET_HAND_R,
+  [PROP_PARCEL]:       SOCKET_TWO_HAND_FRONT,
   [PROP_SLING]:        SOCKET_CHEST_SLING,
   [PROP_SHOULDER_BAG]: SOCKET_SHOULDER_R,
 });
 
-export { SOCKET_HAND_R, SOCKET_HAND_L, SOCKET_CHEST_SLING, SOCKET_SHOULDER_R, SOCKET_BACK };
+export { SOCKET_HAND_R, SOCKET_HAND_L, SOCKET_CHEST_SLING, SOCKET_SHOULDER_R, SOCKET_BACK, SOCKET_TWO_HAND_FRONT };

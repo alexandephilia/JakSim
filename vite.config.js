@@ -30,7 +30,10 @@ const jaksimCurationSplitPlugin = {
     this.addWatchFile(realPath);
     const code = fs.readFileSync(realPath, 'utf8');
     const ast = parseAst(code);
-    const out = [];
+    const keptNodes = [];
+    const localDecls = new Map();
+    const importLines = [];
+    const exportNodes = [];
     for (const node of ast.body) {
       if (node.type === 'ImportDeclaration') {
         const curSpecs = (node.specifiers || []).filter(
@@ -40,11 +43,13 @@ const jaksimCurationSplitPlugin = {
           const names = curSpecs.map(s => s.imported.name === s.local.name ? s.local.name : `${s.imported.name} as ${s.local.name}`).join(', ');
           const src = node.source.value;
           const target = src.startsWith('.') ? path.resolve(path.dirname(realPath), src) + CURATION_SUFFIX : src + CURATION_SUFFIX;
-          out.push(`import { ${names} } from ${JSON.stringify(target)};`);
+          importLines.push(`import { ${names} } from ${JSON.stringify(target)};`);
         }
+      } else if (node.type === 'VariableDeclaration') {
+        for (const d of node.declarations) if (d.id?.type === 'Identifier') localDecls.set(d.id.name, node);
       } else if (node.type === 'ExportNamedDeclaration' && node.declaration?.type === 'VariableDeclaration') {
         const match = node.declaration.declarations.some(d => /(?:_CURATION|CLEANUP_IDS)$/.test(d.id?.name || ''));
-        if (match) out.push(code.slice(node.start, node.end));
+        if (match) keptNodes.push(node);
       } else if (node.type === 'ExportNamedDeclaration' && node.specifiers?.length) {
         const curSpecs = node.specifiers.filter(
           s => s.type === 'ExportSpecifier' && /(?:_CURATION|CLEANUP_IDS)$/.test(s.exported?.name || '')
@@ -54,13 +59,44 @@ const jaksimCurationSplitPlugin = {
           if (node.source?.value) {
             const src = node.source.value;
             const target = src.startsWith('.') ? path.resolve(path.dirname(realPath), src) + CURATION_SUFFIX : src + CURATION_SUFFIX;
-            out.push(`export { ${names} } from ${JSON.stringify(target)};`);
+            exportNodes.push(`export { ${names} } from ${JSON.stringify(target)};`);
           } else {
-            out.push(`export { ${names} };`);
+            exportNodes.push(`export { ${names} };`);
+            keptNodes.push(node);
           }
         }
       }
     }
+    const needNodes = new Set();
+    const collectRefs = (n, outSet) => {
+      if (!n || typeof n !== 'object') return;
+      if (n.type === 'Identifier') { outSet.add(n.name); return; }
+      if (n.type === 'MemberExpression') { collectRefs(n.object, outSet); if (n.computed) collectRefs(n.property, outSet); return; }
+      if (n.type === 'Property') { if (n.computed) collectRefs(n.key, outSet); collectRefs(n.value, outSet); return; }
+      if (n.type === 'VariableDeclarator') { collectRefs(n.init, outSet); return; }
+      if (n.type === 'ExportSpecifier') { outSet.add(n.local?.name); return; }
+      for (const v of Object.values(n)) {
+        if (Array.isArray(v)) { for (const c of v) collectRefs(c, outSet); }
+        else if (v && typeof v === 'object' && v.type) collectRefs(v, outSet);
+      }
+    };
+    const queue = [];
+    for (const k of keptNodes) {
+      const refs = new Set();
+      collectRefs(k, refs);
+      for (const name of refs) if (localDecls.has(name) && !needNodes.has(localDecls.get(name))) { needNodes.add(localDecls.get(name)); queue.push(localDecls.get(name)); }
+    }
+    while (queue.length) {
+      const cur = queue.pop();
+      const refs = new Set();
+      collectRefs(cur, refs);
+      for (const name of refs) if (localDecls.has(name) && !needNodes.has(localDecls.get(name))) { needNodes.add(localDecls.get(name)); queue.push(localDecls.get(name)); }
+    }
+    const out = [...importLines];
+    for (const node of ast.body) {
+      if (needNodes.has(node) || (keptNodes.includes(node) && node.declaration)) out.push(code.slice(node.start, node.end));
+    }
+    out.push(...exportNodes);
     return out.join('\n') + '\n';
   },
 };
@@ -183,6 +219,7 @@ function buildStaticAssetPlan(rootDir) {
       ['compiled/parcels-evidence.bin.gz', ['compiled/parcels.bin.gz']],
       ['compiled/core-bakes.bin.gz', ['compiled/world.json.gz', 'compiled/parcels.bin.gz']],
       ['compiled/wind-8dir.bin.gz', ['compiled/world.json.gz']],
+      ['compiled/sim-semantics.json', ['compiled/world.json.gz']],
     ];
     for (const [logical, deps] of coreFiles) {
       addAsset(logical, path.join(publicDir, logical), 'compiled', deps);
@@ -238,6 +275,24 @@ function buildStaticAssetPlan(rootDir) {
     for (const name of fs.readdirSync(groundDir).sort()) {
       if (!/\.(?:webp|png|ktx2)$/i.test(name)) continue;
       addAsset(`assets/ground/${name}`, path.join(groundDir, name), 'ground');
+    }
+  }
+
+  // 5) Vegetation botanical foliage atlas WebP textures
+  const vegDir = path.join(publicDir, 'assets/vegetation');
+  if (fs.existsSync(vegDir)) {
+    for (const name of fs.readdirSync(vegDir).sort()) {
+      if (!/\.(?:webp|png|ktx2)$/i.test(name)) continue;
+      addAsset(`assets/vegetation/${name}`, path.join(vegDir, name), 'vegetation');
+    }
+  }
+
+  // 6) Building interior & architectural PBR WebP atlases
+  const bldgDir = path.join(publicDir, 'assets/buildings');
+  if (fs.existsSync(bldgDir)) {
+    for (const name of fs.readdirSync(bldgDir).sort()) {
+      if (!/\.(?:webp|png|ktx2)$/i.test(name)) continue;
+      addAsset(`assets/buildings/${name}`, path.join(bldgDir, name), 'buildings');
     }
   }
 
@@ -337,6 +392,8 @@ const jaksimContentAddressedAssetsPlugin = {
     rmForce('audio'); // Served exclusively via content-addressed /assets/static/audio/*
     rmForce('logos'); // Served exclusively via content-addressed /assets/static/logos/*
     rmForce('assets/ground'); // Served exclusively via content-addressed /assets/static/ground/*
+    rmForce('assets/vegetation'); // Served exclusively via content-addressed /assets/static/vegetation/*
+    rmForce('assets/buildings'); // Served exclusively via content-addressed /assets/static/buildings/*
 
     // Under dist/compiled/, retain ONLY small pointer manifests (for legacy fallback/tooling),
     // removing huge duplicate unhashed binaries & dead site-audit/coverage/canonical dumps!

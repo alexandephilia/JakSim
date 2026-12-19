@@ -1,3 +1,6 @@
+import { createGbkWalkClearance } from './gbk-walk-clearance.js';
+import { gerbangMappedOuterSide } from './gerbang-pemuda-frontage.js';
+import { inGate6Apron } from './gbk-pintu6-plan.js';
 import { isGbkSouthParkingStrip } from '../streetscape/gbk-south-access.js';
 import { istoraApproach } from '../streetscape/istora-arrival-plan.js';
 import * as THREE from 'three';
@@ -17,7 +20,7 @@ import {
  *
  * Hard Guarantees:
  * - Every curb, bike lane, sidewalk, yellow tactile guide, iron picket fence, clipped hedge,
- *   bollard, storm grate, PJU lamp, bench, trash bin, Halte Bus shelter, and boulevard tree
+ *   bollard, storm grate, PJU lamp, bench, trash bin, and boulevard tree
  *   follows the exact curve of the real OSM road (`<= 2.2 m` chord resolution).
  * - Automatic spatial-grid road/driveway/gate/building clipping breaks every curved ribbon
  *   cleanly at junctions, driveways, and all 12 GBK gate mouths (ZERO road/driveway overlap!).
@@ -122,6 +125,8 @@ export function smoothAndResamplePolyline(rawPts, maxStep = 2.2) {
     let dx = b.x - a.x, dz = b.z - a.z;
     const L = Math.hypot(dx, dz) || 1;
     dx /= L; dz /= L;
+    // Retain order when median and sidewalk sides are filtered into separate lists.
+    dense[i].sourceIndex = i;
     dense[i].tx = dx;
     dense[i].tz = dz;
     dense[i].nx = -dz;
@@ -229,7 +234,7 @@ function distToRingEdge(x, z, ring) {
 
 export function initGbkRoadCorridorEngine(ctx) {
   const { frame } = ctx.LK;
-  const { LMK, REC, archSolidPBR, archGlassPBR, box, cyl, pts2 } = ctx;
+  const { LMK, REC, archSolidPBR, box, cyl, pts2 } = ctx;
   const DET = LMK;
   const EXTRA_TREES = (ctx.state ||= {}).EXTRA_TREES ||= [];
   const EXTRA_SHRUBS = typeof window !== 'undefined' ? (window.__EXTRA_SHRUBS ||= []) : [];
@@ -344,7 +349,9 @@ export function initGbkRoadCorridorEngine(ctx) {
   }
 
   const istora = istoraApproach(ctx.roadIntel);
+  const hitsWalk = createGbkWalkClearance(REC.r,pts2,ctx.roadIntel);
   const hitsAnyBuilding = (x, z, pad = 1.2) => {
+    if (hitsWalk(x,z,pad)) return true;
     if (istora.reserved(x,z,pad) || isGbkSouthParkingStrip(x,z,pad)) return true;
     const arr = bldGrid.get(roadKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (!arr) return false;
@@ -357,6 +364,7 @@ export function initGbkRoadCorridorEngine(ctx) {
   };
 
   const nearGateMouth = (x, z, rad = 11.5) => {
+    if (inGate6Apron(x,z)) return true; // The entrance fan extends past the gate's center radius.
     for (let i = 0; i < GBK_GATES.length; i++) {
       const g = GBK_GATES[i];
       if (Math.hypot(x - g.cx, z - g.cz) < rad) return true;
@@ -381,14 +389,9 @@ export function initGbkRoadCorridorEngine(ctx) {
   const matPureWhite = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xf4f5f2, roughness: 0.38, metalness: 0.04 }), 'grcWht', { scale: 0.32, wetK: 0.16 });
   const matHedge     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x235c28, roughness: 0.84, metalness: 0.01 }), 'grcHdg', { scale: 0.48, wetK: 0.24 });
   const matTeak      = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x7e5636, roughness: 0.62, metalness: 0.05 }), 'grcTek', { scale: 0.36, wetK: 0.24 });
-  const matGbkRed    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc22b2f, roughness: 0.40, metalness: 0.12 }), 'grcRed', { scale: 0.36, wetK: 0.18 });
   const matWarmLed   = archSolidPBR(new THREE.MeshStandardMaterial({
     color: 0xfff0c8, emissive: new THREE.Color(0xffbe54), emissiveIntensity: 1.18, roughness: 0.24, metalness: 0.06,
   }), 'grcWLd', { scale: 0.30, wetK: 0.08 });
-  const matDarkGlass = archGlassPBR(new THREE.MeshStandardMaterial({
-    color: 0x22333f, roughness: 0.10, metalness: 0.44,
-  }), 'grcDGl', { tint: 0.18 });
-
   const fidCor = -1;
 
   /** Split a curved sample array into contiguous runs where EVERY point clears roads, buildings, gates & SUGBK. */
@@ -399,13 +402,21 @@ export function initGbkRoadCorridorEngine(ctx) {
     let cur = [];
     for (let i = 0; i < samples.length; i++) {
       const p = samples[i];
+      if (i > 0 && p.sourceIndex !== samples[i - 1].sourceIndex + 1) {
+        // Joining surviving samples here used to draw one long fence or hedge across
+        // a different flank, even though both of its endpoints cleared the roadway.
+        if (cur.length >= 2) runs.push(cur);
+        cur = [];
+      }
       const tests = [
         [p.x + p.nx * offA, p.z + p.nz * offA],
         [p.x + p.nx * oMid, p.z + p.nz * oMid],
         [p.x + p.nx * offB, p.z + p.nz * offB],
       ];
-      let ok = true;
-      for (let k = 0; k < tests.length; k++) {
+      // The native TVRI/arena walks, cycleway and hedge own these outer edges.
+      // Keep the median face and break the run (do not filter away its gap).
+      let ok = !(p.gerbangOuter && p.gerbangOuter * p.nz * oMid > 0);
+      for (let k = 0; ok && k < tests.length; k++) {
         const [tx, tz] = tests[k];
         if (tx < GBK_BOUNDS.x0 || tx > GBK_BOUNDS.x1 || tz < GBK_BOUNDS.z0 || tz > GBK_BOUNDS.z1) { ok = false; break; }
         if (!isOutsideSugbkSibling(tx, tz, 4.0)) { ok = false; break; }
@@ -425,9 +436,10 @@ export function initGbkRoadCorridorEngine(ctx) {
     return runs;
   };
 
-  // Spatial deduplication for lamps, trees, bins & bus shelters across overlapping OSM ways
+  // Actual BRT stations and mapped curb stops are owned by transjakarta-haltes.js.
+  // A continuous sidewalk is not evidence of another transit stop.
+  // Spatial deduplication for lamps and trees across overlapping OSM ways
   const placedLamps = [];
-  const placedHalte = [];
   const placedTrees = [];
   const tooClose = (list, x, z, minD) => {
     const m2 = minD * minD;
@@ -469,46 +481,6 @@ export function initGbkRoadCorridorEngine(ctx) {
     DET.put(matCharcoal, box(fg, 0, 0, 0.06, 0.92, 0.05, 0.42), fidCor);
   };
 
-  const putCurvedHalteShelter = (x, z, yaw, faceSign) => {
-    if (tooClose(placedHalte, x, z, 110.0)) return;
-    const fh = frame(x, z, yaw);
-    // Strict 9-point footprint clearance against EVERY vehicular & service road + building!
-    for (const du of [-4.6, 0, 4.6]) for (const dv of [-1.8, 0, 1.8]) {
-      const [cx, cz] = fh.P(du, dv);
-      if (minRoadClearance(cx, cz) < 1.35 || hitsAnyBuilding(cx, cz, 2.0) || !isOutsideSugbkSibling(cx, cz, 5.0) || nearGateMouth(cx, cz, 14.0)) {
-        return;
-      }
-    }
-    placedHalte.push([x, z]);
-    LMK.put(matGraniteLt, box(fh, 0, 0, PLINTH_EMBED_Y, 8.6, 0.26 - PLINTH_EMBED_Y, 2.9), fidCor);
-    const backV = -faceSign * 0.95;
-    for (const su of [-3.3, 0, 3.3]) {
-      LMK.put(matCharcoal, box(fh, su, backV, 0.24, 0.16, 2.88, 0.16), fidCor);
-    }
-    LMK.put(matDarkGlass, box(fh, 0, backV, 0.56, 6.4, 2.15, 0.10), fidCor);
-    // Sleek 3-segment curved cantilevered aluminum shelter roof
-    for (let s = -1; s <= 1; s++) {
-      const gRoof = new THREE.BoxGeometry(8.8, 0.14, 1.15);
-      gRoof.rotateX(s * -0.14 * faceSign);
-      gRoof.rotateY(fh.ry);
-      const [rx, rz] = fh.P(0, s * 1.05);
-      gRoof.translate(rx, 3.18 - Math.abs(s) * 0.08, rz);
-      LMK.put(matSteelSilv, gRoof, fidCor);
-    }
-    DET.put(matWarmLed, box(fh, 0, 0, 3.06, 7.0, 0.08, 0.14), fidCor);
-    DET.put(matTeak,    box(fh, 0, backV + faceSign * 0.52, 0.62, 4.4, 0.08, 0.52), fidCor);
-    for (const su of [-1.7, 1.7]) {
-      DET.put(matCharcoal, box(fh, su, backV + faceSign * 0.52, 0.24, 0.10, 0.38, 0.44), fidCor);
-    }
-    // Adjacent matte-black Jakarta wayfinding bus monolith
-    const [mx, mz] = fh.P(5.2, 0);
-    if (minRoadClearance(mx, mz) >= 1.1 && !hitsAnyBuilding(mx, mz, 1.5)) {
-      DET.put(matCharcoal,  box(fh, 5.2, 0, PLINTH_EMBED_Y, 0.24, 2.65 - PLINTH_EMBED_Y, 0.92), fidCor);
-      DET.put(matGbkRed,    box(fh, 5.2, 0, 2.25, 0.28, 0.38, 0.86), fidCor);
-      DET.put(matPureWhite, box(fh, 5.2, 0, 1.45, 0.27, 0.72, 0.78), fidCor);
-    }
-  };
-
   const putStreetTree = (x, z, sp, sc = 0.90) => {
     if (tooClose(placedTrees, x, z, 11.5)) return;
     if (minRoadClearance(x, z) < 2.25 || hitsAnyBuilding(x, z, 3.2) || !isOutsideSugbkSibling(x, z, 5.0) || nearGateMouth(x, z, 13.0)) return;
@@ -527,6 +499,8 @@ export function initGbkRoadCorridorEngine(ctx) {
     if (way.id === 'w1109613969') continue;
     const samples = smoothAndResamplePolyline(way.pts, 2.2);
     if (samples.length < 2) continue;
+    if (way.name === 'Jalan Gerbang Pemuda')
+      for (const p of samples) p.gerbangOuter=gerbangMappedOuterSide(way.id,p.x);
 
     // Determine which normal side points TOWARD GBK core (`(-2700, 3900)`)
     const mid = samples[Math.floor(samples.length * 0.5)];
@@ -621,8 +595,7 @@ export function initGbkRoadCorridorEngine(ctx) {
           const gTac = buildCurvedStripGeo(run, side * tacOff, side * (tacOff + 0.32), 0.242, 0.265);
           if (gTac) LMK.put(matTactileY, gTac, fidCor);
 
-          // Twin-arm modern dark-grey PJU streetlamps, boulevard trees & Halte Bus shelters strictly along curved sidewalk!
-          const runLen = run[run.length - 1].s - run[0].s;
+          // Twin-arm modern dark-grey PJU streetlamps and boulevard trees strictly along curved sidewalk!
           for (let i = 0; i < run.length; i++) {
             const p = run[i];
             const ang = Math.atan2(p.tz, p.tx);
@@ -645,11 +618,7 @@ export function initGbkRoadCorridorEngine(ctx) {
               }
             }
           }
-          if (isGbkSide && runLen >= 22.0) {
-            const pm = run[Math.floor(run.length * 0.5)];
-            const hOff = side * (swOff0 + 1.65);
-            putCurvedHalteShelter(pm.x + pm.nx * hOff, pm.z + pm.nz * hOff, Math.atan2(pm.tz, pm.tx), -side);
-          }
+
         }
 
         // D) Continuous curved modernized GBK matte-black vertical iron picket perimeter fence + clipped tropical hedge!

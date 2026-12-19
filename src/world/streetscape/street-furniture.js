@@ -1,3 +1,4 @@
+import { isTvriArrivalLot } from '../landmarks/gerbang-pemuda-frontage.js';
 import { isBantengLot } from '../landmarks/banteng-perwira-parcels.js';
 import { openPemudaBusway } from '../pemuda-island-plan.js';
 import { IRTI_PARKING } from '../landmarks/irti-site-plan.js';
@@ -35,6 +36,7 @@ import { buildTransJakartaHaltes } from './transjakarta-haltes.js';
 import { attachCpuDropOnUpload, wrapSharedGeometry } from '../tile-stream-manager.js';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { createLateShrubIntake } from '../vegetation/late-shrub-intake.js';
+import { bindShrubFloralMat } from '../vegetation/floral-props.js';
 import { buildOsmSignageMeshes, buildJunctionRppjLines, selectRambuKindForRoadPoint, RAMBU_SLOT } from './osm-signage-atlas.js';
 import { CIVIC_KIND, FRONT_ACCESS } from '../buildings/civic-taxonomy.js';
 import { parcelApronStrips, parcelSterileStrips, privateClearOf } from '../arch/parcel-apron.js';
@@ -1175,28 +1177,37 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       col(bx(2.04, 0.14, 0.05, 0, 0.78, -0.22), [0.56, 0.38, 0.22]),
       ...[-0.84, 0.84].flatMap(x => [col(bx(0.08, 0.56, 0.44, x, 0.18, 0), DK), col(bx(0.07, 0.44, 0.06, x, 0.64, -0.21), DK)]),
     ]),
-    /* SEMAK DAUN FISIK BOTANI: 5 arketipe berangin (shrub dome, shrubBloom berbunga, shrubGrass rumput hias, shrubPucuk tajuk api bertingkat, shrubPalm palem/pakis kipas) */
+    /* SEMAK DAUN FISIK BOTANI: 5 arketipe 3D cupped berangin di atas atlas Nano Banana 3 shrub-floral-atlas.webp */
     ...(() => {
       const mkShrubGeo = (buildFn) => {
         const pos = [], nrm = [], uv = [], colA = [], idx = [];
-        const addCard = (cx, cy, cz, yaw, tilt, w, h, cell, ao, tint = [1, 1, 1]) => {
-          const u0 = cell / ATLAS_N + 2 / (CELL * ATLAS_N), u1 = (cell + 1) / ATLAS_N - 2 / (CELL * ATLAS_N);
+        const addCard = (cx, cy, cz, yaw, tilt, w, h, cell, ao, tint = [1, 1, 1], bend = 0.14) => {
+          const cols = 4, rows = 4, col = cell & 3, row = cell >> 2, pad = 6 / (256 * cols);
+          const u0 = col / cols + pad, u1 = (col + 1) / cols - pad;
+          const v0 = 1 - (row + 1) / rows + pad, v1 = 1 - row / rows - pad;
           const cyw = Math.cos(yaw), syw = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt);
           const rx = cyw, rz = -syw;
           const ux = syw * st, uy = ct, uz = cyw * st;
+          const ox = rx * uz - rz * ux, oy = 0, oz = 0;
+          const nOutX = syw * ct, nOutY = -st, nOutZ = cyw * ct;
           const b = pos.length / 3;
-          const corners = [[-w * 0.5, -h * 0.5, u0, 0], [w * 0.5, -h * 0.5, u1, 0], [w * 0.5, h * 0.5, u1, 1], [-w * 0.5, h * 0.5, u0, 1]];
-          for (const [lx, ly, cu, cv] of corners) {
-            const px = cx + rx * lx + ux * ly, py = Math.max(0.02, cy + uy * ly), pz = cz + rz * lx + uz * ly;
-            pos.push(px, py, pz);
-            let nx = px, ny = Math.max(0.18, py - 0.12), nz = pz;
-            const nl = Math.hypot(nx, ny, nz) || 1;
-            nrm.push(nx / nl, ny / nl, nz / nl);
-            uv.push(cu, cv);
-            const tipK = ao * (0.82 + 0.30 * Math.min(1, py / 0.85));
-            colA.push(tipK * tint[0], tipK * tint[1], tipK * tint[2]);
+          const xs = [[-w * 0.5, u0, -bend, 0.92], [0, (u0 + u1) * 0.5, 0, 1.03], [w * 0.5, u1, -bend, 0.92]];
+          const ys = [[-h * 0.5, v0], [h * 0.5, v1]];
+          for (const [lx, cu, arch, edgeK] of xs) {
+            for (const [ly, cv] of ys) {
+              const px = cx + rx * lx + ux * ly + nOutX * arch;
+              const py = Math.max(0.02, cy + uy * ly + nOutY * arch + oy);
+              const pz = cz + rz * lx + uz * ly + nOutZ * arch + ox * 0 + oz;
+              pos.push(px, py, pz);
+              let nx = px, ny = Math.max(0.24, py - 0.08), nz = pz;
+              const nl = Math.hypot(nx, ny, nz) || 1;
+              nrm.push(nx / nl, ny / nl, nz / nl);
+              uv.push(cu, cv);
+              const tipK = ao * edgeK * (0.82 + 0.30 * Math.min(1, py / 0.85));
+              colA.push(tipK * tint[0], tipK * tint[1], tipK * tint[2]);
+            }
           }
-          idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+          idx.push(b, b + 2, b + 3, b, b + 3, b + 1, b + 2, b + 4, b + 5, b + 2, b + 5, b + 3);
         };
         buildFn(addCard);
         const g = new THREE.BufferGeometry();
@@ -1211,56 +1222,57 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         shrub: mkShrubGeo((addCard) => {
           for (let i = 0; i < 3; i++) {
             const a = i * 2.0944 + 0.35;
-            addCard(Math.cos(a) * 0.24, 0.26, Math.sin(a) * 0.24, a + Math.PI * 0.5, 0.72, 0.86, 0.72, i % 2, 0.86);
+            addCard(Math.cos(a) * 0.24, 0.28, Math.sin(a) * 0.24, a + Math.PI * 0.5, 0.68, 0.90, 0.76, i % 2 ? 0 : 1, 0.88);
           }
           for (let i = 0; i < 4; i++) {
             const a = i * 0.7854 + 0.22;
-            addCard(Math.cos(a) * 0.12, 0.44, Math.sin(a) * 0.12, a, 0.28 * (i % 2 ? 1 : -1), 0.96, 0.82, (i + 1) % 2, 0.96);
+            addCard(Math.cos(a) * 0.12, 0.46, Math.sin(a) * 0.12, a, 0.26 * (i % 2 ? 1 : -1), 0.98, 0.84, i % 2 ? 1 : 0, 0.98);
           }
-          addCard(0.05, 0.68, -0.04, 0.4, 1.24, 0.92, 0.88, 0, 1.06);
-          addCard(-0.06, 0.62, 0.06, 2.0, 1.18, 0.86, 0.82, 1, 1.02);
+          addCard(0.04, 0.68, -0.04, 0.4, 1.18, 0.92, 0.88, 0, 1.06);
+          addCard(-0.05, 0.62, 0.05, 2.0, 1.12, 0.86, 0.82, 1, 1.02);
         }),
         shrubBloom: mkShrubGeo((addCard) => {
           for (let i = 0; i < 4; i++) {
             const a = i * 1.5708 + 0.28;
-            addCard(Math.cos(a) * 0.25, 0.28, Math.sin(a) * 0.25, a + Math.PI * 0.5, 0.78, 0.92, 0.74, 0, 0.84, [0.76, 0.94, 0.76]);
+            addCard(Math.cos(a) * 0.24, 0.28, Math.sin(a) * 0.24, a + Math.PI * 0.5, 0.74, 0.94, 0.78, i % 2 ? 0 : 1, 0.86);
           }
           for (let i = 0; i < 4; i++) {
             const a = i * 0.7854 + 0.45;
-            addCard(Math.cos(a) * 0.14, 0.52, Math.sin(a) * 0.14, a, 0.38 * (i % 2 ? 1 : -1), 0.96, 0.82, i % 2 ? 4 : 5, 1.04, [1.14, 0.96, 1.04]);
+            const flCell = 4 + (i & 3); // Bougainvillea (4), Ixora (5), Marigold (6), Melati/Tapak Dara (7)
+            addCard(Math.cos(a) * 0.14, 0.54, Math.sin(a) * 0.14, a, 0.36 * (i % 2 ? 1 : -1), 0.98, 0.86, flCell, 1.04);
           }
-          addCard(0.04, 0.74, -0.03, 0.6, 1.15, 0.88, 0.84, 4, 1.08, [1.16, 0.98, 1.04]);
+          addCard(0.03, 0.74, -0.03, 0.6, 1.08, 0.90, 0.86, 4, 1.06);
         }),
         shrubGrass: mkShrubGeo((addCard) => {
-          for (let i = 0; i < 6; i++) {
-            const a = i * 1.0472 + 0.18;
-            addCard(Math.cos(a) * 0.16, 0.34, Math.sin(a) * 0.16, a + Math.PI * 0.5, 0.52, 0.72, 0.78, 7, 0.88 + (i % 2) * 0.10, [0.88, 1.08, 0.76]);
+          for (let i = 0; i < 5; i++) {
+            const a = i * 1.2566 + 0.18;
+            addCard(Math.cos(a) * 0.14, 0.36, Math.sin(a) * 0.14, a + Math.PI * 0.5, 0.46, 0.78, 0.82, 8, 0.92 + (i % 2) * 0.08, [1, 1, 1], 0.10);
           }
           for (let i = 0; i < 3; i++) {
             const a = i * 2.0944 + 0.5;
-            addCard(Math.cos(a) * 0.06, 0.48, Math.sin(a) * 0.06, a, 0.18, 0.64, 0.90, 7, 1.04, [0.94, 1.10, 0.82]);
+            addCard(Math.cos(a) * 0.06, 0.48, Math.sin(a) * 0.06, a, 0.16, 0.66, 0.94, 9, 1.04, [1, 1, 1], 0.08);
           }
         }),
         shrubPucuk: mkShrubGeo((addCard) => {
           for (let i = 0; i < 4; i++) {
             const a = i * 1.5708 + 0.2;
-            addCard(Math.cos(a) * 0.18, 0.36, Math.sin(a) * 0.18, a + Math.PI * 0.5, 0.42, 0.78, 0.76, 2, 0.84, [0.78, 0.98, 0.72]);
+            addCard(Math.cos(a) * 0.18, 0.36, Math.sin(a) * 0.18, a + Math.PI * 0.5, 0.40, 0.82, 0.80, i % 2 ? 0 : 3, 0.88);
           }
           for (let i = 0; i < 4; i++) {
             const a = i * 0.7854 + 0.55;
-            addCard(Math.cos(a) * 0.10, 0.72, Math.sin(a) * 0.10, a, 0.24 * (i % 2 ? 1 : -1), 0.66, 0.76, 2, 0.94, [0.96, 0.94, 0.72]);
+            addCard(Math.cos(a) * 0.10, 0.72, Math.sin(a) * 0.10, a, 0.22 * (i % 2 ? 1 : -1), 0.74, 0.80, 2, 0.98);
           }
-          addCard(0.0, 1.08, 0.0, 0.45, 0.20, 0.52, 0.64, 9, 1.08, [1.22, 0.72, 0.58]);
-          addCard(0.0, 1.06, 0.0, 2.02, 0.22, 0.50, 0.62, 9, 1.06, [1.20, 0.70, 0.56]);
+          addCard(0.0, 1.04, 0.0, 0.45, 0.18, 0.64, 0.72, 2, 1.06);
+          addCard(0.0, 1.02, 0.0, 2.02, 0.20, 0.62, 0.70, 2, 1.04);
         }),
         shrubPalm: mkShrubGeo((addCard) => {
-          for (let i = 0; i < 6; i++) {
-            const a = i * 1.0472 + 0.12;
-            addCard(Math.cos(a) * 0.22, 0.48, Math.sin(a) * 0.22, a + Math.PI * 0.5, 0.84, 0.92, 0.96, 3, 0.92 + (i % 2) * 0.08, [0.88, 1.04, 0.80]);
+          for (let i = 0; i < 5; i++) {
+            const a = i * 1.2566 + 0.12;
+            addCard(Math.cos(a) * 0.20, 0.44, Math.sin(a) * 0.20, a + Math.PI * 0.5, 0.76, 0.94, 0.92, 10, 0.92 + (i % 2) * 0.08, [1, 1, 1], 0.14);
           }
           for (let i = 0; i < 3; i++) {
             const a = i * 2.0944 + 0.65;
-            addCard(Math.cos(a) * 0.08, 0.74, Math.sin(a) * 0.08, a + Math.PI * 0.5, 0.46, 0.78, 0.88, 3, 1.06, [0.95, 1.08, 0.84]);
+            addCard(Math.cos(a) * 0.08, 0.66, Math.sin(a) * 0.08, a + Math.PI * 0.5, 0.34, 0.84, 0.96, 11, 1.04, [1, 1, 1], 0.10);
           }
         }),
       };
@@ -1845,7 +1857,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     if (!arr) return false;
     for (let i = 0; i < arr.length; i++) {
       const p = arr[i];
-      if (authoredOnly && !SCBD_COURTS[p.r.id] && !isGbkSouthLot(p.r.id) && !isPaninLot(p.r.id) && p.r.id!==WISMA_LOT && p.r.id!==IRTI_PARKING && !isBantengLot(p.r.id) && p.r.id!=='w458624454' && p.r.id!=='w458624519') continue;
+      if (authoredOnly && !SCBD_COURTS[p.r.id] && !isGbkSouthLot(p.r.id) && !isTvriArrivalLot(p.r.id) && !isPaninLot(p.r.id) && p.r.id!==WISMA_LOT && p.r.id!==IRTI_PARKING && !isBantengLot(p.r.id) && p.r.id!=='w458624454' && p.r.id!=='w458624519') continue;
       if (x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1 && inRing(x, z, p.rg)) return true;
     }
     return false;
@@ -2056,7 +2068,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     }
     if (side) {
       for (let s = 2; s < L - 2; s += 4.1) for (const sd of [-1, 1]) { const [x, z, tx, tz] = pl.at(s), a = Math.atan2(-tz, tx), o = w / 2 + 1.75, px = x + tz * sd * o, pz = z - tx * sd * o; // tutup saluran
-        if ((px > -785 && px < -692 && pz > -1822 && pz < -1732) || roadNear(px, pz, -1, -0.2)) continue;
+        if ((px > -785 && px < -692 && pz > -1822 && pz < -1732) || roadNear(px, pz, -1, -0.2) || inCustomSterile(px, pz, 0.35)) continue;
         if (ctx.thamrinFrontage?.reserved(px,pz,2) || ctx.thamrinFrontage?.onPath?.(px,pz,.45)) continue;
         add('grate', px, 0.205, pz, a, 3.95, 0.05, 0.55, [0.6, 0.59, 0.56]); }
     }
@@ -2485,7 +2497,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       const { r: lot, rg, x0, x1, z0, z1 } = PA_AREAS[pi];
       // GBK's lazy landmark owns coherent pavement, paint and native vehicle
       // anchors. Never decimate its bays as a random city-wide roadside row.
-      if (isGbkSouthLot(lot.id) || isPaninLot(lot.id) || lot.id===WISMA_LOT || lot.id===IRTI_PARKING || isBantengLot(lot.id) || lot.id==='w203858825') continue;
+      if (isGbkSouthLot(lot.id) || isTvriArrivalLot(lot.id) || isPaninLot(lot.id) || lot.id===WISMA_LOT || lot.id===IRTI_PARKING || isBantengLot(lot.id) || lot.id==='w203858825') continue;
       if (lot.id === 'w458624454' || lot.id === 'w458624519') continue;
       const wA = x1 - x0, dA = z1 - z0;
       if (wA < 10 || dA < 10) continue;
@@ -3256,7 +3268,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         const o = R0.rd.r.w / 2 + 1.45;
         // Left-hand curb of (vx, vz) in +X=East, +Z=South is (+vz, -vx)
         const px = x + vz * o, pz = z - vx * o;
-        if (onB(px, pz) || roadNear(px, pz, -1, 0.30) || inCustomSterile(px, pz, 0.45) || window.__elevDeckAt?.(px, pz, 3.0)) continue;
+        if (onB(px, pz) || roadNear(px, pz, -1, 0.30) || walkOrServiceNear(px, pz, 0.65, -1, true) || inCustomSterile(px, pz, 0.45) || window.__elevDeckAt?.(px, pz, 3.0)) continue;
         const lines = buildJunctionRppjLines(nd.ro, R0.rd, vx, vz);
         if (!lines.length) continue;
         const rppjYaw = Math.atan2(-vx, -vz);
@@ -3374,6 +3386,8 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
   /* Material khusus semak daun fisik botani (leafAtlas alphaTest + angin diurnal fisik + shadow-gated chlorophyll SSS + bayangan sinkron!) */
   const shrubMat = patch(new THREE.MeshStandardMaterial({ map: leafAtlas, alphaTest: 0.40, side: THREE.DoubleSide, vertexColors: true, roughness: 0.64, metalness: 0.0 }), 'shrubLeaf', sh => {
     shrubWindV(sh);
+    sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      normal = normalize(vNormal);`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
       /* Shadow-gated backlit chlorophyll translucency pada daun semak fisik (seragam 1 bahasa dengan tajuk pohon!) */
       {
@@ -3381,10 +3395,12 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
         float _bSunG = max(_bLit, _stylSh * 0.55) * (1.0 - uNight * 0.95) * (1.0 - uCel);
         vec3 _bN = normalize(normal), _bV = normalize(vViewPosition);
         float _bRim = pow(1.0 - clamp(dot(_bN, _bV), 0.0, 1.0), 2.2);
-        reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.12, 1.36, 0.42) * uSunCol * (0.28 + 0.52 * _bRim) * _bSunG;
+        reflectedLight.directDiffuse += diffuseColor.rgb * vec3(0.92, 1.12, 0.44) * uSunCol * (0.18 + 0.34 * _bRim) * _bSunG;
       }`);
   });
   const shrubDepthMat = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafAtlas, alphaTest: 0.40, side: THREE.DoubleSide }), 'shrubD', shrubWindV);
+  bindShrubFloralMat(ctx, shrubMat);
+  bindShrubFloralMat(ctx, shrubDepthMat);
   const RPAD = { bench: 0.25, bin: 0.2, sign: 0.05, nameplate: 0.05, bollard: 0, parkBooth: 0.9, pole: 0.1, trafo: 0.1, cabinet: 0.3, warung: 1.1, cart: 0.65, pklTent: 1.1, ojolHub: 1.1, poskam: 0.7, trash: 0.4, tent: 1.4, moto: 0.45, roadMoto: 0.25, car: 1.1, roadCar: 0.45, shrub: 0.4, planter: 0.5, shed: 1.2, fence: 0.2, dirsign: 0.05 }; let nRoadDrop = 0;
   const curShrubCnt = { shrub: 0, shrubBloom: 0, shrubGrass: 0, shrubPucuk: 0, shrubPalm: 0 };
   if (window.__EXTRA_SHRUBS && window.__EXTRA_SHRUBS.length) {
@@ -3621,11 +3637,11 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
 
   /* 2) Pack 5 botanical shrub pools into lazy streamed cells (zero upfront GPU/CPU spike; built only when zoomed in!) */
   const SHRUB_CFG = [
-    { key: 'shrub',      geo: U.shrub,      mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6, layer: 1 },
-    { key: 'shrubBloom', geo: U.shrubBloom, mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6, layer: 1 },
-    { key: 'shrubGrass', geo: U.shrubGrass, mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6, layer: 1 },
-    { key: 'shrubPucuk', geo: U.shrubPucuk, mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6, layer: 1 },
-    { key: 'shrubPalm',  geo: U.shrubPalm,  mat: shrubMat, dmat: shrubDepthMat, minZ: 2.05, cast: false, castZ: 2.6, layer: 1 },
+    { key: 'shrub',      geo: U.shrub,      mat: shrubMat, dmat: shrubDepthMat, minZ: 1.35, cast: false, castZ: 2.6, layer: 1 },
+    { key: 'shrubBloom', geo: U.shrubBloom, mat: shrubMat, dmat: shrubDepthMat, minZ: 1.35, cast: false, castZ: 2.6, layer: 1 },
+    { key: 'shrubGrass', geo: U.shrubGrass, mat: shrubMat, dmat: shrubDepthMat, minZ: 1.35, cast: false, castZ: 2.6, layer: 1 },
+    { key: 'shrubPucuk', geo: U.shrubPucuk, mat: shrubMat, dmat: shrubDepthMat, minZ: 1.35, cast: false, castZ: 2.6, layer: 1 },
+    { key: 'shrubPalm',  geo: U.shrubPalm,  mat: shrubMat, dmat: shrubDepthMat, minZ: 1.35, cast: false, castZ: 2.6, layer: 1 },
   ];
   for (let ci = 0; ci < SHRUB_CFG.length; ci++) {
     const cfg = SHRUB_CFG[ci];

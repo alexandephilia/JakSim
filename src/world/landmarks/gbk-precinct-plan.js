@@ -1,3 +1,5 @@
+import { PLAZA_TIMUR_CLEAR } from './gbk-plaza-timur-site.js';
+import { PINTU6 } from './gbk-pintu6-plan.js';
 /**
  * Pure-data spatial plan, Stage-0 tree suppression rects, night LMAP streetlight pools,
  * sibling SUGBK exclusion ellipse, Pintu 1-12 perimeter gates, and wayfinding totem anchors
@@ -34,7 +36,7 @@ export const GBK_PRECINCT_NO_TREE_RECTS = Object.freeze([
   // 1) Plaza Tenggara: On Your Right (w755282387), Locker Plaza Tenggara (w755282386) & Asian Games Cauldron court
   [-2624, -2542, 3972, 4072],
   // 2) Plaza Timur ceremonial axis (full x=-2568..-2362) & Stadion Akuatik West pavilions (w403720931, w403722793, w755282385)
-  [-2568, -2362, 3844, 3894],
+  ...PLAZA_TIMUR_CLEAR,
   [-2524, -2490, 3598, 3740],
   // 3) Lapangan Panahan archery field (w29026803) & southern gallery (w754516399)
   [-2892, -2776, 3384, 3524],
@@ -58,7 +60,7 @@ export const GBK_PRECINCT_NO_TREE_RECTS = Object.freeze([
   [-2208, -2186, 4158, 4178],
   // 10) Key perimeter gate arrival plazas (Pintu 5, Pintu 6, Pintu 7, Pintu 1)
   [-2660, -2624, 4382, 4416],
-  [-2358, -2316, 4404, 4444],
+  // Pintu 6 uses its fitted plaza polygon in the GBK ground vegetation mask.
   [-2098, -2060, 4228, 4264],
   [-3174, -3138, 4106, 4138],
   // 11) Stadion Madya oval track/infield, Lapangan Latihan (w1561538022), Tennis Outdoor/Indoor, Baseball & Plaza Barat medallion
@@ -66,7 +68,8 @@ export const GBK_PRECINCT_NO_TREE_RECTS = Object.freeze([
   [-3006, -2936, 3682, 3794],
   [-3136, -2952, 3902, 3988],
   [-3145, -2960, 4002, 4148],
-  [-3055, -2925, 3845, 3905],
+  [-3167, -2937, 3857, 3877], // Plaza Barat flanking the mapped west/east pedestrian axis
+  [-3068, -3020, 3842, 3891], // circular court; preserve the side verges elsewhere
   // 12) Tight circular plaza & fountain basins inside Taman Kota GBK (preserves 99% of surrounding urban forest!)
   [-2649, -2612, 4286, 4323], // South Circular Fountain Plaza (w1054148528)
   [-2693, -2657, 4158, 4195], // North Circular Runner Plaza (w1054148530)
@@ -105,8 +108,8 @@ export const GBK_PRECINCT_NIGHT_LAMPS = Object.freeze([
   [-2230, 4290, 30], [-2395, 4200, 30],
   // All 12 GBK Perimeter Entrance Gates (Pintu 1-12)
   [-3156, 4122, 34], [-3018, 4206, 30], [-2874, 4245, 30], [-2751, 4312, 30],
-  [-2642, 4398, 38], [-2337, 4424, 40], [-2078, 4246, 38], [-2116, 3541, 32],
-  [-2359, 3322, 32], [-2679, 3328, 36], [-3091, 3352, 34], [-3228, 3527, 34],
+  [-2642, 4398, 38], [PINTU6.x, PINTU6.z, 40], [-2078, 4246, 38], [-2116, 3541, 32],
+  [-2359, 3322, 32], [-2679, 3328, 36], [-3228, 3530, 34], [-3215, 3723, 34],
   // West & SW GBK: Stadion Madya, Lapangan Latihan, Tennis Outdoor/Indoor, Plaza Barat, Baseball, Masjid Al-Bina & Jl. Asia Afrika
   [-3098, 3710, 46], [-3098, 3640, 36], [-3098, 3780, 36], [-2971, 3738, 38],
   [-3098, 3945, 40], [-2995, 3942, 42], [-2980, 3872, 38], [-3042, 3872, 34],
@@ -132,13 +135,13 @@ export const GBK_GATES = Object.freeze([
   { num: 3,  label: 'PINTU 3',  cx: -2874.0, cz: 4245.0, yaw: -1.35, kind: 'blade_std',      road: 'Jl. Pintu Satu Senayan' },
   { num: 4,  label: 'PINTU 4',  cx: -2751.0, cz: 4312.0, yaw: -1.55, kind: 'blade_std',      road: 'Jl. Pintu Satu Senayan' },
   { num: 5,  label: 'PINTU 5',  cx: -2642.0, cz: 4398.0, yaw: -0.78, kind: 'blade_major',    road: 'Jl. Pintu Satu Senayan' },
-  { num: 6,  label: 'PINTU 6',  cx: -2337.0, cz: 4424.0, yaw: -2.25, kind: 'granite_towers', road: 'Jl. Jenderal Sudirman' },
+  { num: 6,  label: 'PINTU 6',  cx: PINTU6.x, cz: PINTU6.z, yaw: PINTU6.yaw + Math.PI, kind: 'granite_towers', road: 'Jl. Jenderal Sudirman' },
   { num: 7,  label: 'PINTU 7',  cx: -2078.0, cz: 4246.0, yaw: -2.20, kind: 'blade_major',    road: 'Jl. Jenderal Sudirman' },
   { num: 8,  label: 'PINTU 8',  cx: -2116.0, cz: 3541.0, yaw:  3.12, kind: 'blade_std',      road: 'Jl. Gatot Subroto / Parkir Timur' },
   { num: 9,  label: 'PINTU 9',  cx: -2359.0, cz: 3322.0, yaw:  1.42, kind: 'blade_std',      road: 'Jl. Gerbang Pemuda' },
   { num: 10, label: 'PINTU 10', cx: -2679.0, cz: 3324.0, yaw:  1.56, kind: 'monument_canopy', road: 'Jl. Gerbang Pemuda' },
-  { num: 11, label: 'PINTU 11', cx: -3091.0, cz: 3352.0, yaw:  1.38, kind: 'blade_std',      road: 'Jl. Gerbang Pemuda' },
-  { num: 12, label: 'PINTU 12', cx: -3228.0, cz: 3527.0, yaw:  0.05, kind: 'blade_std',      road: 'Jl. Asia Afrika' },
+  { num: 11, label: 'PINTU 11', cx: -3228.5, cz: 3530.5, yaw:  0.05, kind: 'blade_std',      road: 'Jl. Asia Afrika' },
+  { num: 12, label: 'PINTU 12', cx: -3214.5, cz: 3723.0, yaw: -0.09, kind: 'blade_std',      road: 'Jl. Asia Afrika' },
 ]);
 
 /**
@@ -160,13 +163,4 @@ export const GBK_WAYFINDING_TOTEMS = Object.freeze([
   { id: 't_barat_ten',   x: -3036.0, z: 3938.0, yaw:  1.57, zone: 'TENNIS INDOOR' },
   { id: 't_selatan',     x: -2789.0, z: 4082.0, yaw: -1.57, zone: 'PLAZA SELATAN' },
   { id: 't_hutankota',   x: -2315.0, z: 4278.0, yaw: -0.75, zone: 'HUTAN KOTA GBK' },
-]);
-
-/**
- * 3 sculptural vibrant-red & white 3D GBK ground brand monoliths at key plaza axes.
- */
-export const GBK_BRAND_MONOLITHS = Object.freeze([
-  { id: 'm_tenggara', x: -2582.0, z: 4042.0, yaw: -0.56 },
-  { id: 'm_timur',    x: -2492.0, z: 3868.0, yaw:  1.57 },
-  { id: 'm_utara',    x: -2757.0, z: 3528.0, yaw:  0.00 },
 ]);

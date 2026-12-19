@@ -47,10 +47,11 @@ export function verifyIdentityPersistence(human, snapshot) {
 
 /** 2) Spatial Continuity: physical motion step stays bounded unless crossing a portal transition. */
 export function verifySpatialContinuity(human, dt) {
-  if (!human || !human.active || human.st === ST_INDOOR || human.st === ST_IN_VEHICLE) return { ok: true, dist: 0 };
+  if (!human || !human.active || human.st === ST_INDOOR || human.st === ST_IN_VEHICLE || human._disintegrated || human._absorbedByVoid || human._physActive || human._inVoidPull) return { ok: true, dist: 0 };
   if (human._portalTransitionTick) return { ok: true, dist: 0, viaPortal: true };
   const d = Math.hypot(human.x - human.prevX, human.z - human.prevZ);
-  const limit = MAX_STEP_SPEED_MPS * Math.max(dt, 0.05) + TELEPORT_EPS_M;
+  const dtRef = Math.max(human._lastStepDt || 0, dt, 0.05);
+  const limit = MAX_STEP_SPEED_MPS * dtRef + TELEPORT_EPS_M;
   return d <= limit
     ? { ok: true, dist: d }
     : { ok: false, dist: d, limit, id: human.id, st: human.st };
@@ -62,9 +63,9 @@ export function countPhysicalOccupancyOverlaps(humans, spatialHash) {
   const thresh2 = PENETRATION_THRESH_M * PENETRATION_THRESH_M;
   for (let i = 0; i < humans.length; i++) {
     const a = humans[i];
-    if (!a || !a.active || a.st === ST_INDOOR || a.st === ST_IN_VEHICLE) continue;
+    if (!a || !a.active || a.st === ST_INDOOR || a.st === ST_IN_VEHICLE || a._disintegrated || a._absorbedByVoid || a._physActive || a._inVoidPull) continue;
     spatialHash.forEachNeighbor(a.x, a.z, 1.2, (b) => {
-      if (b.id <= a.id) return;
+      if (b.id <= a.id || b._disintegrated || b._absorbedByVoid || b._physActive || b._inVoidPull) return;
       if (Math.abs((a.y || 0) - (b.y || 0)) > 1.2) return;
       const dx = a.x - b.x, dz = a.z - b.z;
       if (dx * dx + dz * dz < thresh2) overlaps++;
@@ -82,7 +83,7 @@ export function verifyAdaptiveNavigation(human) {
 
 /** 5) Semantic Awareness: outdoor agent stands on certified valid surface & prop has valid bone socket. */
 export function verifySemanticAwareness(human, navWorld) {
-  if (!human || !human.active || human.st === ST_INDOOR || human.st === ST_IN_VEHICLE) return { ok: true };
+  if (!human || !human.active || human.st === ST_INDOOR || human.st === ST_IN_VEHICLE || human._disintegrated || human._absorbedByVoid || human._physActive || human._inVoidPull || human._disState === 'casualty') return { ok: true };
   if (!VALID_STATES.has(human.st)) return { ok: false, reason: 'invalid_state', st: human.st };
   if (human.propType !== PROP_NONE && !(PROP_SOCKET_MAP[human.propType] >= 0)) {
     return { ok: false, reason: 'unanchored_prop', propType: human.propType };

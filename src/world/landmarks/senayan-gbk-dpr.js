@@ -1,3 +1,5 @@
+import { emitTigaDari } from './plataran-tiga-dari.js';
+import { buildTvriFrontage } from './gerbang-pemuda-frontage.js';
 import { PEMUDA as SNY_MONUMENT, PEMUDA_PARK, PEMUDA_POOL, fitPemudaVerge } from '../pemuda-island-plan.js';
 import { bankBuilding, paninLobby, senayanPorch, paninDriveThru, paninService } from './panin-senayan.js';
 import { paninForecourts } from './panin-forecourts.js';
@@ -72,7 +74,7 @@ export const SENAYAN_GBK_DPR_CURATION = {
   w367725583:  { n: 'Gedung Mekanik & Utilitas DPR RI', h: 9.2, st: 1, t: 'government', own: true, note: 'Gedung utilitas & pembangkit Kompleks Parlemen RI.' },
   w367718921:  { n: 'Gedung Parkir Bertingkat DPR RI', h: 14.5, st: 1, t: 'parking', own: true, note: 'Struktur parkir bertingkat berkisi beton modernis di sisi barat Kompleks DPR RI.' },
   w496025675:  { n: 'Gedung Kementerian Pemuda dan Olahraga (Kemenpora)', h: 46, st: 1, t: 'government', own: true, note: 'Menara kantor Kemenpora RI di Jl. Gerbang Pemuda berfasad pita beton putih-terakota.' },
-  w496025667:  { n: 'Gedung Pusat Operasional TVRI (GPO)', h: 48, st: 2, t: 'office', own: true, note: 'Menara 12 lantai operasional siaran LPP TVRI berdenah oktagonal bertingkat dengan pilaster beton putih, kaca biru-perak & logo resmi TVRI.' },
+  w496025667:  { n: 'Gedung Penunjang Operasional TVRI (GPO)', h: 48, st: 2, t: 'office', own: true, note: 'GPO TVRI, 12 lantai oktagonal, dengan selubung aluminium kelabu-perak dan aksen emas pascarenovasi.' },
   w1389275301: { n: 'Podium Annex Timur-Laut GPO TVRI', h: 8.2, st: 1, t: 'office', own: true, note: 'Sayap podium 2 lantai penerima tamu & ruang teknik di sisi timur-laut Gedung Pusat Operasional TVRI.' },
   w228377017:  { n: 'Gedung Pusat Produksi Siaran TVRI (GPPS)', h: 18.5, st: 1, t: 'studio', own: true, note: 'Kompleks studio produksi siaran nasional TVRI (1982) berarsitektur beton modernis bersirip brise-soleil, portiko lobi selatan, monitor atap akustik & antena parabola uplink satelit.' },
   w228377018:  { n: 'Gedung TVRI Jakarta & Newsroom', h: 9.5, st: 1, t: 'government_office', own: true, note: 'Sayap studio redaksi & penyiaran TVRI Stasiun DKI Jakarta yang menghubungkan area Menara, GPPS & GPO.' },
@@ -105,7 +107,7 @@ export const SENAYAN_GBK_DPR_CURATION = {
   w153303501:  { n: 'Tennis Indoor Stadium GBK', h: 18, st: 5, t: 'stadium', own: true, note: 'Arena tenis & konser indoor beratap kubah rusuk putih di kompleks GBK.' },
   r20307851:   { n: 'Stadion Tenis Outdoor GBK (Center Court)', h: 11, st: 5, t: 'stadium', own: true, note: 'Stadion tenis outdoor terbuka GBK berdenah kotak bertribun beton putih mengelilingi lapangan hard-court biru-hijau.' },
   w679209750:  { n: 'Stadion Baseball GBK (Tribun Utama)', h: 16, st: 5, t: 'stadium', own: true, note: 'Tribun melengkung beratap putih kantilever Stadion Baseball GBK menghadap diamond tanah liat merah.' },
-  w754513774:  { n: 'Hutan Kota by Plataran', h: 11, st: 1, t: 'restaurant', own: true, note: 'Paviliun kaca & kayu jati modern di tengah taman botani & amfiteater hijau GBK.' },
+  w754513774:  { n: 'Tiga Dari • Hutan Kota by Plataran', h: 10.2, st: 1, t: 'restaurant', own: true, note: 'Tiga Dari: tiga volume beratap lengkung dengan lobi masuk dan pelataran; Hutan Kota umum berdiri terpisah.' },
   w754516405:  { n: 'Senayan Park (SPARK)', h: 20, st: 2, t: 'mall', own: true, note: 'Pusat gaya hidup tepi Danau Senayan berfasad pita putih lengkung, Skywalk kaca menjorok ke danau & promenad tepi air.' },
   w1396235455: { n: 'The Dome — Senayan Park (Pulau Satu)', h: 13, st: 2, t: 'public', own: true, note: 'Paviliun kubah kaca & rusuk baja putih ikonik di Pulau Satu tengah Danau Senayan Park.' },
   w1500056850: { n: 'Paviliun Kuliner Timur Senayan Park', h: 10, st: 2, t: 'commercial', own: true, note: 'Paviliun kafe & kuliner tepi danau sisi timur Senayan Park.' },
@@ -122,7 +124,7 @@ export const SENAYAN_GBK_DPR_CURATION = {
   w228318463:  { n: 'Gedung Parkir Bertingkat Senayan Square', h: 16, st: 1, t: 'parking', own: true, note: 'Gedung parkir bertingkat berkisi beton modern di koridor Fairmont & Apartemen Plaza Senayan.' },
   w1066747084: { n: 'Gedung Parkir Timur Fairmont Jakarta', h: 16, st: 1, t: 'parking', own: true, note: 'Gedung parkir bertingkat batu terang di sisi timur Hotel Fairmont Jakarta.' },
   w436509168:  { n: 'Gedung Parkir Pintu Satu GBK', h: 11.5, st: 1, t: 'parking', own: true, note: 'Struktur parkir modern sisi Jl. Pintu Satu Senayan.' },
-  w119772913:  { n: 'Gedung Perkantoran Jl. Pintu Satu Senayan', h: 42, st: 1, t: 'office', own: true, note: 'Gedung perkantoran modern batu kapur & kaca gelap di koridor Jl. Pintu Satu Senayan.' },
+  w119772913:  { n: 'Gedung Direksi PPKGBK / KONI Pusat', h: 42, st: 1, t: 'government_office', own: true, note: 'Menara kantor 12 lantai PPKGBK dan KONI di belakang auditorium; tinggi 42 m merupakan estimasi model.' },
   w228318511:  { n: 'Gedung Perkantoran Pintu Satu Timur', h: 38.5, st: 1, t: 'office', own: true, note: 'Gedung perkantoran modernis di koridor timur PPK GBK / Jl. Pintu Satu.' },
   w162174048:  { n: 'Sentral Senayan 1', h: 79, st: 1, t: 'office', own: true, note: 'Menara perkantoran Kajima 18 lantai berfasad granit krem & kaca biru terintegrasi Plaza Senayan.' },
   w121870613:  { n: 'Sentral Senayan 2', h: 116.5, st: 1, t: 'office', own: true, note: 'Menara perkantoran Kajima 28 lantai terintegrasi sisi utara Plaza Senayan.' },
@@ -1821,9 +1823,9 @@ export function initSenayanGbkDpr(ctx) {
     const H = 48.0, podH = 8.4;
     /* Podium 2 lantai beton putih + lobi kaca reses & kanopi drop-off selatan menghadap Jl. Gerbang Pemuda */
     LMK.put(matAndesite,     ext([safeInset(ring, 0.05)], -0.15, 0.95), fid);
-    LMK.put(matTvriConcrete, ext([safeInset(ring, 0.15)], 0.95, podH), fid);
+    LMK.put(matSencyAcp, ext([safeInset(ring, 0.15)], 0.95, 1.2), fid);
     LMK.put(matTvriGlass,    ext([safeInset(ring, 0.60)], 1.2, podH - 0.9), fid);
-    LMK.put(matTvriNavy,     ext([safeInset(ring, 0.08)], podH - 0.75, podH + 0.15), fid);
+    LMK.put(matSencyAcp, ext([safeInset(ring, 0.08)], podH - 0.9, podH), fid);
     /* Kanopi drop-off lobi selatan GPO tepat di celah trotoar w1389275289 (z = 3271..3274.2) */
     const fGpoEnt = frame(-2906.0, 3272.6, 0);
     LMK.put(matTvriConcrete, box(fGpoEnt, 0, 0, 4.45, 13.5, 0.55, 3.8), fid);
@@ -1834,17 +1836,19 @@ export function initSenayanGbkDpr(ctx) {
     /* Badan Menara 12 Lantai Oktagonal GPO TVRI: kaca biru-perak + sabuk lantai perak + pilaster struktural sudut */
     LMK.put(matTvriGlass,    ext([safeInset(ring, 0.95)], podH, H - 2.6), fid);
     for (let y = podH + 2.8; y <= H - 3.0; y += 3.35) {
-      LMK.put(matTvriConcrete, ext([safeInset(ring, 0.42)], y, y + 0.68), fid);
+      LMK.put(matSencyAcp, ext([safeInset(ring, 0.42)], y, y + 0.68), fid);
     }
     /* Pilaster vertikal oktagonal tiap sisi luar ring agar fasad GPO berdimensi 3D nyata */
     for (const e of edges(ring, 5.5)) {
       for (const t of [0.10, 0.50, 0.90]) {
-        LMK.put(matTvriConcrete, box(e.fr, t * e.l, -0.42, podH, 0.78, H - podH - 1.6, 0.95), fid);
+        LMK.put(t === 0.5 ? matDprGold : matSencyAcp, box(e.fr, t * e.l, -0.42, podH, t === 0.5 ? 0.32 : 0.78, H - podH - 2.6, 0.95), fid);
       }
     }
-    /* Mahkota biru tua TVRI + atap gelap reses + penthouse mekanikal + 2 parabola relay + menara UHF 14 m */
-    LMK.put(matTvriNavy,     hollowParapet(ring, H - 2.6, H + 0.6, 0.0, 1.35), fid);
-    const ry = putCleanRoof(ring, H, matTvriConcrete, matRoofDark, fid, 1.85, 1.45, 0.0);
+    // The original two parapets shared the same exterior faces from H-1.6
+    // to H+0.6. The reclad crown has one exposed silver skin and one roof.
+    const ry = H - 0.55;
+    LMK.put(matSencyAcp, hollowParapet(ring, H - 2.6, H + 1.85, 0, 1.45), fid);
+    LMK.put(matRoofDark, ext([safeInset(ring, 1.45)], H - 1.50, ry), fid);
     LMK.put(matTvriConcrete, box(frame(cx, cz, 0), 0, 0, ry, 14.5, 3.2, 14.5), fid);
     LMK.put(matRoofDark,     box(frame(cx, cz, 0), 0, 0, ry + 3.15, 13.0, 0.25, 13.0), fid);
     for (const [dx, dz] of [[-5.0, 3.2], [5.0, -3.2]]) {
@@ -3500,101 +3504,13 @@ export function initSenayanGbkDpr(ctx) {
     }
   });
 
-  addDet('w754513774', ({ fid, cx, cz, f, o }) => {
-    /* HUTAN KOTA BY PLATARAN (`w754513774`, ZERO Z-FIGHTING OVERHAUL — VERIFIED `step_272_shot_3`!):
-       - Purged flat green r=46m disc that z-fought GBK walkways & w754513755 pond!
-       - Contoured travertine & teak pavilion terrace strictly hugging the 3 `Tiga Dari` lobes (`-0.15..0.58 m`)
-       - 3 Sculpted Ribbed Organic Cream Dome Pavilions (`16` radial ribs + deep bronze eave rings + warm teak mullions!)
-       - Cleanly offset `Rumah Kaca` conservatory (`-2320.5, 4312.5`) joined via glazed vestibule (ZERO clipping into Dome 3!)
-       - Formal turquoise reflecting pool & white stone fountain walkway elevated on a raised travertine plinth
-         (`y = 0.52..0.64 m` -> STRICTLY ABOVE OSM pond `w754513755` `y <= 0.22 m` -> ZERO white border slicing through water!)
-       - Teak lakeside viewing deck, lotus foliage, woven dining gazebo, garden benches & TRUE 3D `HUTAN KOTA PLATARAN`! */
-    // 1) Contoured elevated teak & travertine terrace deck hugging the 3 dome pavilions (NO giant z-fighting green disc!)
-    LMK.put(matDprTravertine, box(f, -2.0, 2.0, -0.15, 50.0, 0.55, 28.0), fid);
-    LMK.put(woodLM,           box(f, -2.0, 2.0,  0.38, 46.5, 0.20, 24.5), fid);
-    // Crisp stepped travertine entrance stair descending toward the reflecting terrace
-    LMK.put(matDprTravertine, box(f, -2.0, -13.2, -0.15, 38.0, 0.42, 3.2), fid);
-    LMK.put(matDprTravertine, box(f, -2.0, -15.4, -0.15, 34.0, 0.26, 2.6), fid);
-
-    // 2) 3 Signature Sculpted Ribbed Organic Cream/Beige Dome Pavilions (`Tiga Dari`) on exact OSM lobes!
-    for (const [dxD, dzD, rD, hCyl] of [[-2279.0, 4274.5, 9.8, 4.6], [-2290.0, 4293.0, 11.0, 5.2], [-2304.0, 4306.5, 9.0, 4.4]]) {
-      LMK.put(matDprTravertine, cyl(dxD, dzD, 0.40, 0.65, rD + 0.85, rD + 0.55, 24), fid);
-      LMK.put(matPsDrumGlass,   cyl(dxD, dzD, 1.05, hCyl, rD - 0.48, rD - 0.48, 24), fid);
-      LMK.put(w1Bronze,         cyl(dxD, dzD, 1.05 + hCyl - 0.35, 0.55, rD + 0.95, rD + 0.72, 24), fid); // deep bronze overhanging eave ring
-      for (let k = 0; k < 16; k++) {
-        const a = (k / 16) * Math.PI * 2;
-        LMK.put(woodLM, cyl(dxD + Math.cos(a) * (rD - 0.05), dzD + Math.sin(a) * (rD - 0.05), 0.95, hCyl + 0.1, 0.18, 0.16, 6), fid);
-        // Sculpted curved radial champagne-cream roof ribs articulating the dome shell!
-        const rMid = rD * 0.56;
-        const frRib = frame(dxD + Math.cos(a) * rMid, dzD + Math.sin(a) * rMid, a);
-        const gRib = new THREE.BoxGeometry(rD * 0.92, 0.24, 0.24);
-        gRib.rotateZ(-0.56);
-        gRib.rotateY(frRib.ry);
-        gRib.translate(dxD + Math.cos(a) * rMid, 1.05 + hCyl + rD * 0.30, dzD + Math.sin(a) * rMid);
-        LMK.put(matPsCream, gRib, fid);
-      }
-      const gShell = new THREE.SphereGeometry(rD + 0.35, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.48);
-      gShell.scale(1.0, 0.60, 1.0);
-      gShell.translate(dxD, 1.05 + hCyl + 0.18, dzD);
-      LMK.put(matDprTravertine, gShell, fid);
-      LMK.put(matWarmAmber,     cyl(dxD, dzD, 1.05 + hCyl + rD * 0.58, 0.65, 1.35, 1.15, 12), fid);
-      LMK.put(w1Bronze,         cyl(dxD, dzD, 1.05 + hCyl + rD * 0.58 + 0.65, 0.45, 1.60, 0.25, 12), fid);
-    }
-
-    // 3) Cleanly Offset Dark-Steel Glass Conservatory (`Rumah Kaca` at `-2320.5, 4312.5`) linked by glazed vestibule (ZERO Dome-3 clip!)
-    const fCons = frame(-2320.5, 4312.5, 0.55);
-    LMK.put(woodLM,         box(fCons, 0, 0, -0.15, 19.5, 0.72, 13.5), fid);
-    LMK.put(matPsDrumGlass, box(fCons, 0, 0,  0.56, 15.8, 5.2,  9.6), fid);
-    LMK.put(matGbkTruss,    box(fCons, 0, 0,  5.72, 17.0, 0.48, 10.8), fid);
-    LMK.put(matCyanGlass,   box(fCons, 0, 0,  6.20, 15.4, 0.20,  9.2), fid);
-    for (let du = -7.6; du <= 7.6; du += 2.53) {
-      for (const dv of [-4.9, 4.9]) LMK.put(matGbkTruss, box(fCons, du, dv, 0.56, 0.20, 5.2, 0.24), fid);
-    }
-    // Outdoor teak dining pergola + warm cafe tables & chairs behind Tiga Dari
-    const fDin = frame(-2268.0, 4296.0, 0.55);
-    LMK.put(woodLM,       box(fDin, 0, 0, -0.15, 16.5, 0.68, 11.0), fid);
-    LMK.put(woodLM,       box(fDin, 0, 0,  3.55, 15.6, 0.22,  9.8), fid);
-    LMK.put(matWarmAmber, box(fDin, 0, 0,  3.40, 13.5, 0.10,  7.6), fid);
-    for (const du of [-7.2, 0, 7.2]) {
-      for (const dv of [-4.4, 4.4]) LMK.put(matGbkTruss, cyl(...fDin.P(du, dv), 0.48, 3.1, 0.12, 0.10, 6), fid);
-    }
-    for (const du of [-5.0, -1.6, 1.8, 5.0]) {
-      for (const dv of [-2.2, 2.2]) {
-        const [tx, tz] = fDin.P(du, dv);
-        LMK.put(matDprWhite, cyl(tx, tz, 0.54, 0.72, 0.58, 0.58, 10), fid);
-        LMK.put(woodLM,      box(frame(tx + 0.8, tz, 0), 0, 0, 0.54, 0.42, 0.46, 0.42), fid);
-        LMK.put(woodLM,      box(frame(tx - 0.8, tz, 0), 0, 0, 0.54, 0.42, 0.46, 0.42), fid);
-      }
-    }
-
-    // 4) Iconic Elevated Turquoise Reflecting Pool + Crisp White Stone Fountain Walkway
-    //    Plinth top y=0.64m sits STRICTLY ABOVE OSM pond `w754513755` (`y <= 0.22m`) -> ZERO diagonal white border Z-fighting!!
-    const fPool = frame(-2312.0, 4265.0, -0.78);
-    LMK.put(matDprTravertine, box(fPool, 0, 0, -0.15, 36.4, 0.72, 15.8), fid);
-    LMK.put(matDprWhite,      box(fPool, 0, 0,  0.54, 34.4, 0.16, 13.8), fid);
-    LMK.put(matPoolBlu,       box(fPool, 0, 0,  0.58, 32.0, 0.14, 11.4), fid);
-    LMK.put(matDprWhite,      box(fPool, 0, 0,  0.72, 33.4, 0.12,  2.5), fid); // crisp elevated central fountain walkway
-    for (const du of [-11, 0, 11]) {
-      for (const dv of [-3.6, 3.6]) {
-        const [jx, jz] = fPool.P(du, dv);
-        LMK.put(matDprWhite,  cyl(jx, jz, 0.72, 1.15, 0.24, 0.08, 8), fid);
-        const [bxL, bzL] = fPool.P(du, dv * 2.02);
-        LMK.put(w1Bronze,     cyl(bxL, bzL, 0.54, 0.85, 0.11, 0.09, 6), fid);
-        LMK.put(matWarmAmber, new THREE.SphereGeometry(0.18, 6, 5).translate(bxL, 1.44, bzL), fid);
-      }
-    }
-    // Cantilevered teak lakeside viewing deck & curved planter border softening transition toward natural pond `w754513755`
-    LMK.put(woodLM,      box(fPool, 0, -9.6, 0.42, 24.0, 0.22, 3.8), fid);
-    LMK.put(matHedgeGrn, box(fPool, -15.0, 8.8, 0.50, 7.0, 0.65, 1.8), fid);
-    LMK.put(matHedgeGrn, box(fPool,  15.0, 8.8, 0.50, 7.0, 0.65, 1.8), fid);
-
-    // 5) TRUE 3D Gold `HUTAN KOTA PLATARAN` Entrance Monument facing Jl. Sudirman / Parkir Timur
-    const fSign = frame(-2262.0, 4278.0, -0.58);
-    LMK.put(matGbkTruss,  box(fSign, 0, 0, -0.15, 14.5, 2.45, 0.85), fid);
-    LMK.put(matWarmAmber, box(fSign, 0, 0.46, 0.38, 13.2, 0.12, 0.10), fid);
-    const [hkX, hkZ] = fSign.P(0, 0.48);
-    put3DText(LMK, mat3dSenGold, 'HUTAN KOTA PLATARAN', hkX, 1.05, hkZ, fSign.v[0], fSign.v[1], 0.72, 0.16, fid, 0.12, 0.08);
-    void cx; void cz; void o;
+  addDet('w754513774', ({ fid, ring }) => {
+    // The native landscape owns the ornamental pond. Do not place a second
+    // water slab or a straight pier across it. See gbk-plataran-tiga-dari.md.
+    emitTigaDari({ring,roads:REC.r||[],areas:REC.a||[],buildings:REC.b||[],decode:pts2,orient,frame,box,ext,
+      put:(material,geometry)=>LMK.put(material,geometry,fid),
+      mats:{stone:matDprTravertine,roof:matPsCream,glass:matPsDrumGlass,wood:woodLM,metal:matGbkTruss,
+        lighting:matWarmAmber,apron:matAndesite}});
   });
 
   /* =========================================================================
@@ -7402,22 +7318,6 @@ export function initSenayanGbkDpr(ctx) {
       LMK.put(matAndesite, box(frame(px, pz, yaw), 0, 0, 0.16, wP, 0.46, dP), fidP);
       addGelBush(px, pz, yaw, [0.18, 0.54, 0.22]);
     };
-    const putObVan = (vx, vz, yaw, fidV) => {
-      /* OB Van Siaran Luar TVRI: truk boks putih bersih + strip biru-navy TVRI + antena parabola uplink atap! */
-      const fV = frame(vx, vz, yaw);
-      LMK.put(matWhiteClean, box(fV, -0.65, 0, 0.48, 5.2, 2.35, 2.25), fidV);
-      LMK.put(matTvriNavy,   box(fV, -0.65, 0, 1.25, 5.26, 0.42, 2.30), fidV);
-      LMK.put(matTvriBlue,   box(fV, -0.65, 0, 1.68, 5.26, 0.18, 2.30), fidV);
-      LMK.put(matWhiteClean, box(fV,  2.75, 0, 0.48, 1.75, 2.05, 2.15), fidV);
-      LMK.put(matTvriGlass,  box(fV,  3.15, 0, 1.38, 1.05, 0.85, 2.20), fidV);
-      LMK.put(matGbkTruss,   box(fV,  0.55, 0, 0.18, 6.2, 0.32, 1.95), fidV);
-      /* Parabola uplink satelit di atap boks OB Van */
-      const [dx, dz] = fV.P(-1.2, 0);
-      LMK.put(matGbkSteel, cyl(dx, dz, 2.83, 0.55, 0.16, 0.12, 6), fidV);
-      const gObD = new THREE.SphereGeometry(0.95, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.40);
-      gObD.rotateX(0.65); gObD.translate(dx, 3.65, dz);
-      LMK.put(matWhiteClean, gObD, fidV);
-    };
     const putParkedSedan = (cxP, czP, yaw, matBody, fidC) => {
       const isTaxi = matBody === matCarTaxiBlu;
       parkVehicle(ctx, cxP, czP, -yaw, 0.14, isTaxi ? 'taxi' : 'car', isTaxi ? [0.01, 0.22, 0.69] : null);
@@ -7425,7 +7325,7 @@ export function initSenayanGbkDpr(ctx) {
 
     /* ---- 11A) KOMPLEKS TVRI SENAYAN & KORIDOR JL. GERBANG PEMUDA ---- */
     {
-      const fidT = addFeat('m', { id: 'senayan_tvri_surroundings', n: 'Gerbang Utama, Parkir OB Van & Trotoar Jl. Gerbang Pemuda TVRI', t: 'streetscape', h: 7 }, [-2965, 3315], 24);
+      const fidT = addFeat('m', { id: 'senayan_tvri_surroundings', n: 'Gerbang, Parkir & Trotoar TVRI · Jl. Gerbang Pemuda', t: 'streetscape', h: 7 }, [-2965, 3315], 24);
       const gpAng = Math.atan2(3312.5 - 3357.0, -2910.0 - (-3090.0)); // tepat sejajar Jl. Gerbang Pemuda (-0.242 rad)
 
       /* Gerbang Utama Monumental LPP TVRI membentang rapi di antara pos jaga w1389275313 & w1389275312 (bebas jalur w760197543!) */
@@ -7437,112 +7337,30 @@ export function initSenayanGbkDpr(ctx) {
         LMK.put(matTvriConcrete, box(fGate, du, 0, 0.10, 1.35, 5.4, 1.8), fidT);
         LMK.put(matTvriNavy,     box(fGate, du, 0.92, 0.10, 1.45, 1.2, 0.20), fidT);
       }
-      /* Palang pintu boom merah-putih di gerbang masuk & keluar TVRI */
-      LMK.put(matTvriMastRed, box(fGate, -3.4, 0.6, 1.05, 3.6, 0.12, 0.12), fidT);
-      LMK.put(matWhiteClean,  box(fGate,  3.4, 0.6, 1.05, 3.6, 0.12, 0.12), fidT);
+      // Existing open road connects through both mapped booths. Static closed
+      // booms across its lanes would contradict that route and agent traffic.
       mountLogoOnFrame(ctx, fGate, 0, 1.52, 6.10, 11.4, 2.75, 0, logoTvriGate, {
         mat: matTvriNavy, depth: 0.24, fid: fidT, label: 'Gerbang Utama LPP TVRI',
       });
 
-      /* Monumen Landmark `LPP TVRI` bercahaya di depan taman Jl. Gerbang Pemuda (-2968, 3322) */
-      const fTvMon = frame(-2968.0, 3322.5, gpAng);
-      LMK.put(matAndesite,     box(fTvMon, 0, 0, 0.08, 12.6, 0.55, 2.6), fidT);
-      LMK.put(matTvriConcrete, box(fTvMon, 0, 0, 0.62, 11.2, 3.15, 1.15), fidT);
-      LMK.put(matTvriNavy,     box(fTvMon, 0, 0, 3.76, 11.4, 0.26, 1.25), fidT);
-      mountLogoOnFrame(ctx, fTvMon, 0, 0.66, 2.30, 10.4, 2.55, 0, logoTvriGate, {
-        mat: matTvriNavy, depth: 0.16, fid: fidT, label: 'Monumen Jl. Gerbang Pemuda TVRI',
-      });
-
-      /* Plasa Tiang Bendera Upacara TVRI di depan persimpangan GPPS & TVRI Jakarta (-2958.5, 3294.5) */
-      LMK.put(stoneLM,     cyl(-2958.5, 3294.5, 0.06, 0.36, 4.6, 4.3, 18), fidT);
-      LMK.put(matHedgeGrn, cyl(-2958.5, 3294.5, 0.36, 0.28, 3.2, 3.0, 18), fidT);
-      for (const [dx, fc1, fc2] of [[-2.0, matTvriNavy, matTvriBlue], [0, matGbkSeatR, matWhiteClean], [2.0, matTvriBlue, matWhiteClean]]) {
-        LMK.put(spireM, cyl(-2958.5 + dx, 3294.5, 0.42, dx === 0 ? 14.5 : 12.2, 0.10, 0.04, 6), fidT);
-        const fy = dx === 0 ? 13.6 : 11.4;
-        LMK.put(fc1, box(frame(-2957.4 + dx, 3294.5, 0.3), 0, 0, fy, 2.1, 0.62, 0.06), fidT);
-        LMK.put(fc2, box(frame(-2957.4 + dx, 3294.5, 0.3), 0, 0, fy - 0.62, 2.1, 0.62, 0.06), fidT);
+      // The old freestanding replica of the gate plate occupied the mapped
+      // public footway. Keep the actual gate plate above; the unverified
+      // flag-island replica also protruded into the mapped campus drive.
+      // Gerbang Pemuda is divided. Render neither a second footway nor the
+      // old arena-side 220m fence/deck across the venue access lane. Native
+      // roads and DX.bar own the mapped walks, cycleway and southern hedge.
+      const frontage = buildTvriFrontage(REC, pts2);
+      for (const {a,b} of frontage.panels) {
+        const dx=b[0]-a[0], dz=b[1]-a[1], len=Math.hypot(dx,dz);
+        const f=frame((a[0]+b[0])/2,(a[1]+b[1])/2,Math.atan2(dz,dx));
+        LMK.put(matAndesite, box(f,0,0,-0.15,len-.035,0.85,.32),fidT);
+        LMK.put(matDprWhite, box(f,0,0,1.92,len-.035,.075,.065),fidT);
+        const count=Math.max(1,Math.floor(len/.38));
+        for(let i=0;i<count;i++)LMK.put(matDprWhite,box(f,((i+.5)/count-.5)*len,0,.70,.043,1.22,.043),fidT);
       }
-
-      /* 5 OB Van Satelit TVRI + Deretan Mobil Parkir Rapi di Area Parkir Asli OSM (w1389275293, w1389275294, w1389275297) */
-      for (const [vx, vz, vang] of [
-        [-2978.0, 3304.0, gpAng],
-        [-2969.0, 3302.0, gpAng],
-        [-2986.0, 3325.0, gpAng + Math.PI * 0.5],
-        [-2994.0, 3327.0, gpAng + Math.PI * 0.5],
-        [-2892.0, 3286.0, 0],
-      ]) putObVan(vx, vz, vang, fidT);
-      const tvriCars = [
-        [-3052, 3325, gpAng + 1.57, matCarSilver], [-3047, 3326.5, gpAng + 1.57, matCarLuxDark],
-        [-3042, 3328, gpAng + 1.57, matWhiteClean], [-3035, 3330, gpAng + 1.57, matCarTaxiBlu],
-        [-3014, 3329, gpAng + 1.57, matCarLuxDark], [-3008, 3327.5, gpAng + 1.57, matCarSilver],
-        [-2918, 3286, 1.57, matCarLuxDark], [-2913, 3286, 1.57, matCarSilver],
-        [-2908, 3286, 1.57, matWhiteClean], [-2902, 3286, 1.57, matCarLuxDark],
-      ];
-      for (const [cxP, czP, cAng, cMat] of tvriCars) {
-        putParkedSedan(cxP, czP, cAng, cMat, fidT);
-        /* Marka garis parkir putih terstruktur di bawah tiap mobil/OB van TVRI */
-        LMK.put(matWhiteClean, box(frame(cxP, czP, cAng), 0, 1.45, 0.10, 4.6, 0.03, 0.12), fidT);
-      }
-
-      /* Promenade Trotoar Granit, Pagar TVRI Otentik (Pilar Batu Gelap + Kisi Besi Putih — VERIFIED step_93/95!),
-         Kinked White Y-Arm LED Streetlamps, GBK South Promenade (striped grey/cream + green bike crossing + 4 black bollards
-         + dark-grey/green LED totems — VERIFIED step_169/171!), & Zebra Cross Jl. Gerbang Pemuda! */
-      const fGpSw = frame(-2996.0, 3332.5, gpAng);
-      LMK.put(matDprPaverG,  box(fGpSw, 0, 0, 0.08, 178.0, 0.14, 4.4), fidT);
-      LMK.put(matDprTactile, box(fGpSw, 0, 1.65, 0.22, 174.0, 0.02, 0.32), fidT);
-      LMK.put(matMrtGreenAcc, box(fGpSw, 0, 3.2, 0.142, 174.0, 0.022, 1.35), fidT); // green bike lane along Jl. Gerbang Pemuda
-      for (let u = -82; u <= 82; u += 18) {
-        if (Math.abs(u - 64) < 12 || Math.abs(u + 68) < 12) continue;
-        const [px, pz] = fGpSw.P(u, -1.5);
-        /* Authentic TVRI fence (step_93/95 May 2025): dark-grey stone-clad piers on low plinth + WHITE vertical iron picket panels! */
-        LMK.put(matAndesite, box(frame(px, pz, gpAng), -7.2, 0, 0.10, 0.68, 2.45, 0.68), fidT);
-        LMK.put(matAndesite, box(frame(px, pz, gpAng),  7.2, 0, 0.10, 0.68, 2.45, 0.68), fidT);
-        LMK.put(matAndesite, box(frame(px, pz, gpAng),  0,   0, 0.16, 14.5, 0.92, 0.38), fidT);
-        LMK.put(matDprWhite, box(frame(px, pz, gpAng),  0,   0, 1.95, 13.8, 0.06, 0.06), fidT);
-        for (let du = -6.5; du <= 6.5; du += 0.32) {
-          LMK.put(matDprWhite, box(frame(px, pz, gpAng), du, 0, 1.08, 0.035, 0.96, 0.035), fidT);
-        }
-        /* Iconic Jakarta white kinked Y-arm LED streetlamp (step_93 & step_171!) */
-        const [lx, lz] = fGpSw.P(u + 4.5, 1.45);
-        const fYl = frame(lx, lz, gpAng);
-        LMK.put(matDprWhite,  cyl(lx, lz, 0.14, 7.6, 0.11, 0.08, 6), fidT);
-        LMK.put(matDprWhite,  box(fYl, 0, 0.95, 7.8, 0.10, 0.12, 2.2), fidT);
-        LMK.put(matWarmAmber, box(fYl, 0, 1.95, 7.7, 0.38, 0.12, 0.66), fidT);
-        const [bx, bz] = fGpSw.P(u - 4.0, 0.6);
-        putPlanter(bx, bz, gpAng, fidT, 2.4, 1.1);
-        if (Math.round(u) % 36 === 0) putBench(...fGpSw.P(u + 1.0, 0.2), gpAng, fidT);
-        for (const bo of [-6.0, 0.0, 6.0]) {
-          const [blx, blz] = fGpSw.P(u + bo, 1.95);
-          LMK.put(matGbkSteel,  cyl(blx, blz, 0.20, 0.88, 0.10, 0.09, 6), fidT);
-          LMK.put(matWarmAmber, cyl(blx, blz, 1.02, 0.14, 0.11, 0.11, 6), fidT);
-        }
-        const [tx, tz] = fGpSw.P(u, -3.2);
-        addGelTree(tx, tz, u % 36 === 0 ? 3 : 11);
-      }
-      /* GBK South Jl. Gerbang Pemuda Promenade (Indonesia Arena & Panahan frontage, VERIFIED step_169 & step_171!):
-         Striped grey/cream pedestrian deck, yellow tactile strip, green bike crossing + 4 black bollards, dark-grey/green LED totems, & white-pier black-picket GBK fence! */
-      const fGbkS = frame(-2910.0, 3364.0, gpAng);
-      LMK.put(matDprPaverG,  box(fGbkS, 0, 0, 0.06, 220.0, 0.16, 5.2), fidT);
-      LMK.put(matDprTactile, box(fGbkS, 0, -1.2, 0.22, 214.0, 0.02, 0.34), fidT);
-      for (let u = -96; u <= 96; u += 12) {
-        LMK.put(matDprTravertine, box(fGbkS, u, 0.2, 0.222, 3.2, 0.015, 4.4), fidT); // striped cream/grey promenade bays
-        LMK.put(matDprWhite,      box(fGbkS, u, 3.1, -0.15, 0.58, 2.55, 0.58), fidT); // GBK white stepped-cap piers
-        LMK.put(matDprIron,       box(fGbkS, u + 6.0, 3.1, 1.95, 11.4, 0.06, 0.06), fidT);
-        LMK.put(matDprIron,       box(fGbkS, u + 6.0, 3.1, 0.45, 11.4, 0.06, 0.06), fidT);
-        for (let du = 0.8; du < 11.2; du += 0.35) LMK.put(matDprIron, box(fGbkS, u + du, 3.1, 0.45, 0.03, 1.75, 0.03), fidT);
-        if (Math.round(u) % 48 === 0) {
-          /* Dark-grey/green tall GBK LED totem billboard + green bike crossing with 4 black bollards (step_169/171!) */
-          LMK.put(matSencyDarkGrn, box(fGbkS, u + 2.0, -2.0, 0.14, 1.2, 4.8, 0.48), fidT);
-          LMK.put(matMrtGreenAcc,  box(fGbkS, u + 2.0, -2.0, 1.10, 1.26, 0.55, 0.52), fidT);
-          LMK.put(matMrtGreenAcc,  box(fGbkS, u - 4.0, -2.2, 0.224, 3.6, 0.02, 1.8), fidT);
-          for (const bo of [-1.2, -0.4, 0.4, 1.2]) LMK.put(matDprIron, cyl(...fGbkS.P(u - 4.0 + bo, -2.1), 0.22, 0.92, 0.07, 0.07, 6), fidT);
-        }
-      }
-      /* Zebra Cross Penyeberangan Jl. Gerbang Pemuda (TVRI <-> Senayan Park SPARK!) */
-      const fZebT = frame(-2952.0, 3334.5, gpAng);
-      for (let dv = -4.2; dv <= 4.2; dv += 1.65) {
-        LMK.put(matWhiteClean, box(fZebT, 0, dv, 0.14, 4.4, 0.03, 0.85), fidT);
-      }
+      for(const [x,z] of frontage.posts) LMK.put(matAndesite,box(frame(x,z,gpAng),0,0,-.15,.40,2.26,.40),fidT);
+      for(const [x,z] of frontage.trees) addGelTree(x,z,11,.85);
+      for(const bay of frontage.bays) parkVehicle(ctx,bay.x,bay.z,-bay.yaw,.155,'car',null,{occupied:bay.occupied});
     }
 
     /* ---- 11B) KORIDOR PROMENADE MEWAH JL. ASIA AFRIKA — FAIRMONT JAKARTA (z = 4175..4440) ---- */

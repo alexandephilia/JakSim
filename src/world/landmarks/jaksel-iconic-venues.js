@@ -10,7 +10,7 @@ import { parkVehicle } from '../../sim/parked-cars.js';
    JAKARTA SELATAN ICONIC VENUES, SPORTS COMPLEXES, GOLF & CIVIC LANDSCAPES
    100% zero-overlap complementary module covering landmarks & open-air venues
    verified directly from Alex's 4 satellite maps (SCBD, Senayan, GBK, DPR/TVRI):
-   1) Jakarta Convention Center (JCC Plenary Turquoise Dome + Hall B + Plaza)
+   JICC public building and forecourt have a single owner in senayan-outer-ring.js.
    2) Senayan National Golf Club & Cork&Screw Country Club (Fairways, Bunkers, Lake, Pool)
    3) GrandLucky Superstore SCBD, SCBD Fairgrounds & Élysée Lifestyle Pavilions
    4) Direktorat Jenderal Pajak Pusat (KPDJP / Kemenkeu) & DJP Park
@@ -35,7 +35,6 @@ export function initJakselIconicVenues(ctx) {
   const waSeats = WORLD_ANCHORS ? WORLD_ANCHORS.seats : null;
 
   /* ---- Material PBR Khusus Jakarta Selatan Venues (harmonized with JakSim lighting/wet/cel!) ---- */
-  const matJccDome    = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x267988, roughness: 0.36, metalness: 0.28 }), 'jccDomeTeal', { scale: 0.36, wetK: 0.24 });
   const matJccMetal   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xbfc6cc, roughness: 0.34, metalness: 0.46 }), 'jccMetalRoof', { scale: 0.40, wetK: 0.20 });
   const matGolfRough  = patch(new THREE.MeshStandardMaterial({ color: 0x255c2b, roughness: 0.91, metalness: 0.01 }), 'golfRoughBase');
   const matGolfUnder  = patch(new THREE.MeshStandardMaterial({ color: 0x1b4621, roughness: 0.93, metalness: 0.01, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 }), 'golfUnderBase');
@@ -132,69 +131,6 @@ export function initJakselIconicVenues(ctx) {
   };
 
   let venuesBuilt = 0;
-
-  /* ==========================================================================
-     1) JAKARTA CONVENTION CENTER — JCC (w153303496 Plenary Dome + w1371873078 Hall B)
-        Soejoedi's iconic ribbed turquoise Plenary Hall dome + Exhibition Hall B + Grand Portico!
-     ========================================================================== */
-  {
-    const rJcc = findRec('w153303496');
-    const rHallB = findRec('w1371873078');
-    /* Plenary Hall Turquoise Ribbed Dome (posisi ikonik timur laut JCC menghadap Semanggi/Gatot Subroto, persis citra satelit!) */
-    const dx = -2166.0, dz = 3352.0;
-    const fDom = frame(dx, dz, 0.18);
-    LMK.put(matDjpStone,  cyl(dx, dz, 0.0, 9.6, 33.5, 32.5, 32), -1);
-    LMK.put(w1SkyGlass,   cyl(dx, dz, 2.2, 5.4, 33.8, 33.6, 32), -1);
-    LMK.put(matWhiteClean, cyl(dx, dz, 9.4, 1.4, 34.8, 34.4, 32), -1);
-    /* Kubah utama toska-biru JCC + 24 rusuk meridian putih tegas + lentera puncak bercahaya malam! */
-    const gDome = new THREE.SphereGeometry(31.5, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.46);
-    gDome.scale(1.0, 0.54, 1.0);
-    gDome.translate(dx, 10.2, dz);
-    LMK.put(matJccDome, gDome, -1);
-    for (let k = 0; k < 24; k++) {
-      const a = (k / 24) * Math.PI * 2;
-      const frR = frame(dx + Math.cos(a) * 16.2, dz + Math.sin(a) * 16.2, a);
-      const gRib = new THREE.BoxGeometry(26.5, 0.55, 0.42);
-      gRib.rotateZ(-0.42); gRib.rotateY(frR.ry);
-      const [rx, rz] = frR.P(0, 0);
-      gRib.translate(rx, 18.2, rz);
-      LMK.put(matWhiteClean, gRib, -1);
-    }
-    LMK.put(matWhiteClean, cyl(dx, dz, 26.2, 2.2, 6.2, 5.4, 18), -1);
-    LMK.put(lbGlow,        cyl(dx, dz, 26.8, 1.0, 6.35, 6.35, 18), -1);
-    LMK.put(matJccDome,    cyl(dx, dz, 28.4, 1.1, 5.8, 1.2, 18), -1);
-
-    /* Hall B & Exhibition Hall A JCC (w1371873078 + sayap selatan w153303496): atap bergerigi metalik + portiko upacara putih! */
-    if (rHallB && rHallB.r) {
-      const rgB = orient([pts2(rHallB.r[0])])[0];
-      const obB = obbOf(rgB);
-      const fB = frame(obB.cx, obB.cz, obB.a);
-      LMK.put(matDjpStone,  ext([scaleRing(rgB, 1.022)], 0.0, 16.8), -1);
-      LMK.put(w1SkyGlass,   ext([scaleRing(rgB, 1.028)], 2.2, 8.8), -1);
-      LMK.put(matWhiteClean, ext([scaleRing(rgB, 1.035)], 15.8, 17.6), -1);
-      /* 7 rusuk atap ruang pameran Exhibition Hall B */
-      for (let u = -obB.L * 0.42; u <= obB.L * 0.42; u += obB.L / 6.5) {
-        LMK.put(matJccMetal, box(fB, u, 0, 17.6, 4.2, 1.65, obB.W * 0.92), -1);
-      }
-      /* Portiko drop-off utama JCC menghadap Jl. Gerbang Pemuda / Selatan + TRUE 3D `JAKARTA CONVENTION CENTER` */
-      LMK.put(matWhiteClean, box(fB, obB.L * 0.5 + 4.5, 0, 6.4, 10.5, 0.85, 42.0), -1);
-      for (const dv of [-17, -6, 6, 17]) LMK.put(matDjpStone, cyl(...fB.P(obB.L * 0.5 + 8.5, dv), 0.15, 6.3, 0.55, 0.50, 10), -1);
-      const fJccSign = frame(...fB.P(obB.L * 0.5 + 9.65, 0), fB.a + Math.PI * 0.5);
-      LMK.put(matArtCharc, box(fJccSign, 0, 0, 7.15, 26.0, 2.35, 0.48), -1);
-      const [jcX, jcZ] = fJccSign.P(0, 0.30);
-      put3DText(LMK, matWhiteClean, 'JAKARTA CONVENTION CENTER', jcX, 7.75, jcZ, fJccSign.v[0], fJccSign.v[1], 1.02, 0.22, -1, 0.12, 0.10);
-    }
-    if (rJcc) {
-      /* Plaza air mancur & taman depan JCC */
-      LMK.put(stoneLM,     cyl(dx - 38, dz + 52, 0.15, 0.22, 14.5, 14.5, 24), -1);
-      LMK.put(matGolfWater, cyl(dx - 38, dz + 52, 0.32, 0.18, 10.5, 10.5, 24), -1);
-      for (const a of [0, 1.2, 2.4, 3.6, 4.8]) {
-        window.__EXTRA_SHRUBS.push([dx - 38 + Math.cos(a) * 16, 0.22, dz + 52 + Math.sin(a) * 16, a, 1.45, 0.95, 1.35, 0.20, 0.54, 0.22]);
-      }
-    }
-    void fDom;
-    venuesBuilt++;
-  }
 
   /* ==========================================================================
      2) SENAYAN NATIONAL GOLF CLUB & CORK&SCREW COUNTRY CLUB (1:1 IMAGE #2 OVERHAUL!)

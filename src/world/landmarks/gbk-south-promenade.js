@@ -1,3 +1,4 @@
+import { inGate6Apron } from './gbk-pintu6-plan.js';
 // Reference: ground photograph from the Sudirman approach, April 2025.
 // Two rows of black T-heads, a broad clear central route and the rest bays
 // outside it. No temporary tents, parked bikes or event cones are baked in.
@@ -59,7 +60,7 @@ export function addGbkPromenade({id,samples,frame,emit,box,cyl,materials,baseY,s
 
   let station=5;
   for(const p of compact) {
-    if(p.s<station || p.s>compact.at(-1).s-4 || !outsideLoop(p,2.4)) continue;
+    if(inGate6Apron(p.x,p.z) || p.s<station || p.s>compact.at(-1).s-4 || !outsideLoop(p,2.4)) continue;
     // Keep the two rows in phase even across junctions; when one side
     // would intrude into another road, skip the pair rather than crowd it.
     const heads=[-1,1].map(sign=>at(p,sign*(edge+.38)));
@@ -80,7 +81,7 @@ export function addGbkPromenade({id,samples,frame,emit,box,cyl,materials,baseY,s
       const v=side*(edge+2.94);
       const [xx,zz]=at(p,v);
       const x=xx-4*p.tx,z=zz-4*p.tz;
-      if(!inside(x,z,3.25) || Math.hypot(x-P.x,z-P.z)<P.radius+1.75)continue;
+      if(inGate6Apron(x,z) || !inside(x,z,3.25) || Math.hypot(x-P.x,z-P.z)<P.radius+1.75)continue;
       // Stage-1 native palm and low herbaceous mass outside each clear walk.
       putSafeTree(x,z,8,.86);
       const f=frame(x,z,Math.atan2(p.tz,p.tx));

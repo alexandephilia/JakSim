@@ -1,3 +1,5 @@
+import { LANDING_OUTLINES as PLATARAN_LANDINGS } from '../landmarks/plataran-tiga-dari-plan.js';
+import { GATE6_APRON } from '../landmarks/gbk-pintu6-plan.js';
 import { GBK_SOFTBALL_FIELDS, GBK_SOFTBALL_APRONS, inGbkField } from '../landmarks/gbk-softball-field-plan.js';
 
 export function createGbkPlayingSurfaceMask(areas, decode, paths = []) {
@@ -12,7 +14,7 @@ export function createGbkPlayingSurfaceMask(areas, decode, paths = []) {
     add(decode(record.r[0]));
   }
   const playingRings = rings.map(p => p.ring);
-  for (const ring of [...GBK_SOFTBALL_APRONS, ...paths]) add(ring);
+  for (const ring of [...GBK_SOFTBALL_APRONS, GATE6_APRON, ...PLATARAN_LANDINGS, ...paths]) add(ring);
   const minX = Math.min(...rings.map(r => r.minX)), maxX = Math.max(...rings.map(r => r.maxX));
   const minZ = Math.min(...rings.map(r => r.minZ)), maxZ = Math.max(...rings.map(r => r.maxZ));
   function contains(x, z, pad = 0) {

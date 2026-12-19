@@ -101,7 +101,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
     const katStone = patch(new THREE.MeshStandardMaterial({ color: 0xc2a270, roughness: 0.70, metalness: 0.03 }), 'katStone', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         vec2 kUv = vec2(vWPos.x + vWPos.z, vWPos.y);
-        vec4 kp = texture2D(uWallPBR, kUv * 0.38);
+        vec4 kp = sampleWallPBR(kUv * 0.38, 0.0);
         vec2 g = vec2((vWPos.x + vWPos.z) / 1.15 + 0.5 * floor(vWPos.y / 0.58), vWPos.y / 0.58); vec2 f = abs(fract(g) - 0.5); vec2 w = fwidth(g) + 1e-4;
         float ln = smoothstep(0.46 - w.y * 1.4, 0.5, f.y) + smoothstep(0.46 - w.x * 1.4, 0.5, f.x) * 0.65;
         diffuseColor.rgb *= (1.0 - 0.16 * clamp(ln, 0.0, 1.0) * (1.0 - smoothstep(0.25, 0.6, max(w.x, w.y)))) * (0.90 + 0.15 * kp.b) * (0.94 + 0.10 * vnoise(vWPos.xz * 0.22 + vWPos.y * 0.15)) * (1.0 - 0.22 * wetAt(vWPos.xz));`);
@@ -375,7 +375,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
   if (isq && hall) { const fid = BID.get(isq.id), hring = orient(hall.r.map(pts2))[0], H = ISQ.hallH, FL = [0, 5.2, 10.4, 15.6, 20.8, 26];
     const isqMarble = patch(new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.42, metalness: 0.04 }), 'isqMar', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-        vec4 mp = texture2D(uWallPBR, vec2((vWPos.x + vWPos.z) * 0.25, vWPos.y * 0.35));
+        vec4 mp = sampleWallPBR(vec2((vWPos.x + vWPos.z) * 0.25, vWPos.y * 0.35), 0.0);
         diffuseColor.rgb *= (0.93 + 0.12 * mp.b) * (1.0 - 0.18 * wetAt(vWPos.xz));`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * vec3(1.16, 0.90, 0.54) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 1.10;'); });
     const isqRecess = patch(new THREE.MeshStandardMaterial({ color: 0x3b3835, roughness: 0.72, metalness: 0.08 }), 'isqRec', sh => { hoverable(sh);
@@ -1409,7 +1409,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
       const _poL = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 };
       const giTrav = patch(new THREE.MeshStandardMaterial({ color: 0xe2d8c5, roughness: 0.48, metalness: 0.08, ..._poS }), 'giTrav', sh => { hoverable(sh);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-          { vec4 wp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.25);
+          { vec4 wp = sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.25, 0.0);
             float bC = vWPos.y / 4.35, bFw = max(fwidth(bC), 1e-4);
             float band = mix(0.92, smoothstep(0.0, 0.06 + bFw, abs(fract(bC) - 0.5)), 1.0 - smoothstep(0.14, 0.36, bFw));
             diffuseColor.rgb *= (0.91 + 0.14 * wp.b) * (0.92 + 0.08 * band) * (1.0 - 0.20 * wetAt(vWPos.xz)); }`); });
@@ -1782,7 +1782,7 @@ const kat = REC.b.find(r => r.n === 'Katedral Jakarta');
 
       const piLimestone   = patch(new THREE.MeshStandardMaterial({ color: 0xe9e0ca, roughness: 0.46, metalness: 0.04, ..._piS }), 'piLime', sh => { hoverable(sh);
         sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-          { vec4 wp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.24);
+          { vec4 wp = sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.24, 0.0);
             float fC = vWPos.y / 4.05, fFw = max(fwidth(fC), 1e-4);
             float fl = mix(0.94, smoothstep(0.0, 0.045 + fFw, abs(fract(fC) - 0.5)), 1.0 - smoothstep(0.14, 0.36, fFw));
             float ghRose = step(23.5, vWPos.y) * (1.0 - smoothstep(0.0, 0.065 + fFw, abs(fract(fC) - 0.5))) * (1.0 - smoothstep(0.16, 0.38, fFw));

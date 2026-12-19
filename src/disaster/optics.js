@@ -7,6 +7,17 @@ import { COLUMNS, MUSH_STRIDE } from './nuclear-cloud.js';
 // vec4 slots per raymarched mushroom in uMush (see post/dust-wake.js).
 export { MUSH_STRIDE };
 
+// Linear ember radiance and neutral ash reflectance, independent of transient cap lift.
+const MUSH_TINT = Object.freeze({
+  tower: [1.00, .37, .076, .96],
+  vortex: [1.19, .62, .175, .80],
+  pyro: [1.06, .155, .022, .49],
+});
+
+export function setMushTint(out, shape) {
+  return out.fromArray(MUSH_TINT[shape] ?? MUSH_TINT.tower);
+}
+
 // Seismic camera response, tuned per strike size (gameplay feel, not
 // seismology). s = 0 kecil .. 1 raksasa. A small strike is a sharp, fast
 // rattle; a giant one is a vertical hammer, a moment of lost balance (roll
@@ -502,6 +513,8 @@ export function createOptics(ctx, sim) {
         const R = c.wide*.57, a = Math.max(1,c.minor);
         const skirt = c.skirtR;
         const vortexK = c.vortexK || 0;
+        u.uMushEvent?.value.setComponent(i, e.id);
+        if (u.uMushTint) setMushTint(u.uMushTint.value[i], e.cloudShape);
         u.uMushForm?.value[i].set(c.groundK, c.intakeK, (ctx.REDUCED ? .32 : 1) * c.pyroK, c.capLift - vortexK);
         const dx = c.x-e.x, dz = c.z-e.z;
         // dust-wake.js shears the evaporating ring downwind by up to 1 + .85 evap

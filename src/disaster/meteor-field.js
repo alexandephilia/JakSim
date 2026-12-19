@@ -1613,6 +1613,7 @@ export function createMeteorField(ctx, sim, scope, weather) {
         fade = f.transport ? transportOpacity(f.transport, age) : 1 - Math.max(0, Math.min(1, (age - plan.life * .82) / (plan.life * .18)));
       }
       f.lastFade = fade;
+      u.uSweepEvent?.value.setComponent(n, plan.nuclear ? e.id : 0);
       u.uMeteorFieldBox.value[n].set(e.x, f.ground, e.z, plan.L / 2);
       // x: 1 = nuclear, 2 = rift Phase 3-4 aftermath (meteor raymarch path, zero kinetic jet/curtain/fire);
       // y: 1 = alien active inward suction, 2 = colossal stride fluid, 3 = tripod death aftermath.

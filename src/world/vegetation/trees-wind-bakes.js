@@ -78,65 +78,74 @@ const westway = westwayRefuge(ctx.roadIntel);
 loaderSet('Menumbuhkan pohon…', 0.52); await tick0();
 const _vp = {}, _vpM = (k, t0) => { _vp[k] = Math.round(performance.now() - t0); };
 let _vpt = performance.now();
-const ATLAS_N = 10, CELL = Math.min(128, CFG.atlas, Math.floor((renderer.capabilities.maxTextureSize || 4096) / ATLAS_N)), C0 = 256; // 10 sel atlas botani ringan (1280x128 -> L2 cache-friendly, gugus daun bersih tanpa noise urat mikro!)
+const ATLAS_N = 16, ATLAS_COLS = 4, ATLAS_ROWS = 4, CELL = Math.min(128, CFG.atlas, Math.floor((renderer.capabilities.maxTextureSize || 4096) / ATLAS_COLS)), C0 = 256; // 4x4 POT botanical sprig atlas (sync procedural fallback -> async Nano Banana 1024x1024 WebP upgrade)
 const leafAtlas = (() => {
-  const cv = document.createElement('canvas'); cv.width = CELL * ATLAS_N; cv.height = CELL; const g = cv.getContext('2d', { willReadFrequently: true }), rnd = mulberry(4242); g.scale(CELL / C0, CELL / C0);
+  const cv = document.createElement('canvas'); cv.width = CELL * ATLAS_COLS; cv.height = CELL * ATLAS_ROWS;
+  const g = cv.getContext('2d', { willReadFrequently: true }), rnd = mulberry(4242);
+  g.scale(CELL / C0, CELL / C0);
   const hsl = (h, s, l, a = 1) => `hsla(${h},${s}%,${l}%,${a})`;
-  // gugus daun tropis Jakarta bersih & lembut — palet zaitun-rimba dalam 2 lapis (bayangan dalam + pucuk lembut) selaras 100% dengan AgX & diurnal world!
   const leaf = (x, y, len, wid, ang, H, S, Lt, opt = {}) => {
-    const under = rnd() < (opt.under ?? 0.24), old = rnd() < 0.035, h = old ? H - 34 : H, sat = under ? S * 0.65 : S, l = under ? Lt + 5 : Lt;
+    const under = rnd() < (opt.under ?? 0.22), old = rnd() < 0.03, h = old ? H - 30 : H, sat = under ? S * 0.68 : S, l = under ? Lt + 5 : Lt;
     g.save(); g.translate(x, y); g.rotate(ang);
-    g.beginPath(); g.ellipse(0, len * 0.5, wid * 0.90, len * 0.54, 0, 0, Math.PI * 2);
+    g.beginPath(); g.ellipse(0, len * 0.5, wid * 0.88, len * 0.54, 0, 0, Math.PI * 2);
     g.fillStyle = hsl(h, sat, l); g.fill();
-    g.lineWidth = 1.2; g.strokeStyle = hsl(h, sat * 0.9, Math.max(8, l - 8), 0.42); g.stroke();
-    g.restore(); };
-  const twig = (x0, y0, x1, y1, w) => { g.strokeStyle = 'rgba(54,42,30,0.92)'; g.lineCap = 'round'; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
-  const disk = (cx, cy, R) => { const a = rnd() * 6.283, r = R * Math.sqrt(rnd()); return [cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.9]; };
-  const withCellInset = (ox, fn) => {
-    g.save();
-    g.beginPath(); g.rect(ox + 8, 8, C0 - 16, C0 - 16); g.clip();
-    g.translate(ox + C0 * 0.5, C0 * 0.5); g.scale(0.92, 0.92); g.translate(-(ox + C0 * 0.5), -C0 * 0.5);
-    fn();
+    g.lineWidth = 1.1; g.strokeStyle = hsl(h, sat * 0.9, Math.max(8, l - 8), 0.38); g.stroke();
     g.restore();
   };
-  // 0: daun lebar (angsana/ketapang/mahoni): 2-pass gelap dalam -> zaitun hangat luar (tanpa noise urat mikro)
-  withCellInset(0, () => { const ox = 0; for (let i = 0; i < 4; i++) { const a = -Math.PI / 2 + (i / 3 - 0.5) * 1.9; twig(ox + 128, 250, ox + 128 + Math.cos(a) * 95, 250 + Math.sin(a) * 135, 2.4); }
-    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 24; i++) { const [x, y] = disk(ox + 128, 118, 102 - pass * 14), a = Math.atan2(y - 118, x - ox - 128) - Math.PI / 2 + (rnd() - 0.5) * 0.9;
-      leaf(x, y, 30 + rnd() * 16, 13 + rnd() * 5, a, 94 + rnd() * 16, 34 + rnd() * 12, pass ? (27 + rnd() * 7) : (18 + rnd() * 5), { under: pass ? 0.18 : 0.05 }); } });
-  // 1: kanopi rimbun (trembesi/beringin): hijau rimba tua berdebu
-  withCellInset(C0, () => { const ox = C0; for (let i = 0; i < 4; i++) twig(ox + 128, 250, ox + 52 + i * 50, 88 + rnd() * 40, 1.8);
-    for (let i = 0; i < 46; i++) { const [x, y] = disk(ox + 128, 118, 100);
-      leaf(x, y, 26 + rnd() * 14, 14 + rnd() * 5, rnd() * 6.28, 88 + rnd() * 16, 26 + rnd() * 10, 15 + (i / 46) * 13 + rnd() * 4, { under: 0.14 }); } });
-  // 2: glodokan tiang: hijau zamrud gelap elegan
-  withCellInset(C0 * 2, () => { const ox = C0 * 2; for (let i = 0; i < 36; i++) { const t = i / 36, x = ox + 40 + rnd() * 176, y = 18 + rnd() * 145;
-      leaf(x, y, 54 + rnd() * 26, 10.5 + rnd() * 4, (rnd() - 0.5) * 0.35, 104 + rnd() * 12, 28 + rnd() * 8, 15 + t * 12, { under: 0.10 }); } });
-  // 3: pelepah palem: zaitun tropis alami
-  withCellInset(C0 * 3, () => { const ox = C0 * 3; g.strokeStyle = 'rgb(102,92,54)'; g.lineWidth = 4; g.beginPath(); g.moveTo(ox + 128, 252); g.quadraticCurveTo(ox + 138, 130, ox + 128, 8); g.stroke();
-    for (let k = 0; k < 28; k++) { const t = k / 28, y = 246 - t * 236, x = ox + 128 + Math.sin(t * 1.2) * 6, L = 74 * Math.sin(Math.PI * (0.15 + t * 0.85)) + 12;
-      for (const sd of [-1, 1]) leaf(x, y, L, 6.0 + rnd() * 1.4, sd * (1.92 - t * 0.42), 90 + rnd() * 12, 28 + rnd() * 8, 17 + rnd() * 9, { under: 0.10 }); } });
-  // 4: tabebuya pink, 5: bungur lavender (berbaur daun gelap, natural bukan pastel terang!)
-  for (const [cell, hue, sat] of [[4, 336, 36], [5, 284, 26]]) withCellInset(C0 * cell, () => { const ox = C0 * cell;
-    for (let i = 0; i < 30; i++) { const [x, y] = disk(ox + 128, 122, 100); leaf(x, y, 28 + rnd() * 14, 13 + rnd() * 5, rnd() * 6.28, 96, 28, 17 + rnd() * 7, { under: 0.14 }); }
-    for (let i = 0; i < 40; i++) { const [x, y] = disk(ox + 128, 116, 98), R = 11 + rnd() * 5;
-      g.fillStyle = hsl(hue + rnd() * 10 - 5, sat, 46 + (i / 40) * 18); g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill(); } });
-  // 6: ketapang kencana: roset daun lebar zaitun-zamrud
-  withCellInset(C0 * 6, () => { const ox = C0 * 6;
-    for (let i = 0; i < 42; i++) { const [x, y] = disk(ox + 128, 128, 104), a = Math.atan2(y - 128, x - ox - 128);
-      leaf(x, y, 26 + rnd() * 12, 12 + rnd() * 4, a, 98 + rnd() * 14, 36 + rnd() * 10, 19 + (i / 42) * 12, { under: 0.14 }); } });
-  // 7: bambu tropis: rumpun lanset zaitun-keemasan
-  withCellInset(C0 * 7, () => { const ox = C0 * 7;
-    for (let i = 0; i < 38; i++) { const [x, y] = disk(ox + 128, 120, 100), a = -Math.PI * 0.5 + (rnd() - 0.5) * 2.1;
-      leaf(x, y, 46 + rnd() * 20, 8.2 + rnd() * 3, a, 76 + rnd() * 14, 34 + rnd() * 10, 21 + (i / 38) * 13, { under: 0.12 }); } });
-  // 8: tabebuya kuning natural
-  withCellInset(C0 * 8, () => { const ox = C0 * 8;
-    for (let i = 0; i < 30; i++) { const [x, y] = disk(ox + 128, 122, 100); leaf(x, y, 28 + rnd() * 14, 13 + rnd() * 5, rnd() * 6.28, 92, 28, 17 + rnd() * 7, { under: 0.14 }); }
-    for (let i = 0; i < 42; i++) { const [x, y] = disk(ox + 128, 116, 98), R = 11 + rnd() * 5;
-      g.fillStyle = hsl(44 + rnd() * 8, 54 + rnd() * 8, 44 + (i / 42) * 18); g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill(); } });
-  // 9: flamboyan natural
-  withCellInset(C0 * 9, () => { const ox = C0 * 9;
-    for (let i = 0; i < 32; i++) { const [x, y] = disk(ox + 128, 120, 102); leaf(x, y, 26 + rnd() * 12, 11 + rnd() * 4, rnd() * 6.28, 96, 30, 17 + rnd() * 7, { under: 0.12 }); }
-    for (let i = 0; i < 38; i++) { const [x, y] = disk(ox + 128, 112, 96), R = 10.5 + rnd() * 4.5;
-      g.fillStyle = hsl(10 + rnd() * 14, 60 + rnd() * 8, 38 + (i / 38) * 14); g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill(); } });
+  const twig = (x0, y0, x1, y1, w) => { g.strokeStyle = 'rgba(54,42,30,0.92)'; g.lineCap = 'round'; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
+  const disk = (cx, cy, R) => { const a = rnd() * 6.283, r = R * Math.sqrt(rnd()); return [cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.9]; };
+  const withCell = (idx, fn) => {
+    const ox = (idx & 3) * C0, oy = (idx >> 2) * C0;
+    g.save();
+    g.beginPath(); g.rect(ox + 8, oy + 8, C0 - 16, C0 - 16); g.clip();
+    g.translate(ox + C0 * 0.5, oy + C0 * 0.5); g.scale(0.92, 0.92); g.translate(-(ox + C0 * 0.5), -(oy + C0 * 0.5));
+    fn(ox, oy);
+    g.restore();
+  };
+  const drawBroad = (idx, hBase, sBase, lBase, count, bloom) => withCell(idx, (ox, oy) => {
+    for (let i = 0; i < 4; i++) { const a = -Math.PI / 2 + (i / 3 - 0.5) * 1.9; twig(ox + 128, oy + 246, ox + 128 + Math.cos(a) * 90, oy + 246 + Math.sin(a) * 130, 2.2); }
+    for (let i = 0; i < count; i++) {
+      const [x, y] = disk(ox + 128, oy + 120, 100), a = Math.atan2(y - (oy + 120), x - (ox + 128)) - Math.PI / 2 + (rnd() - 0.5) * 0.9;
+      leaf(x, y, 26 + rnd() * 14, 12 + rnd() * 5, a, hBase + rnd() * 14, sBase + rnd() * 10, lBase + (i / count) * 12, { under: 0.14 });
+    }
+    if (bloom) for (let i = 0; i < 36; i++) {
+      const [x, y] = disk(ox + 128, oy + 116, 94), rB = 10 + rnd() * 4.5;
+      g.fillStyle = hsl(bloom[0] + rnd() * 10 - 5, bloom[1], bloom[2] + (i / 36) * 14);
+      g.beginPath(); g.arc(x, y, rB, 0, Math.PI * 2); g.fill();
+    }
+  });
+  drawBroad(0, 92, 34, 20, 44, null);
+  drawBroad(1, 96, 26, 16, 48, null);
+  drawBroad(2, 102, 32, 14, 52, null);
+  drawBroad(3, 98, 30, 18, 44, null);
+  drawBroad(4, 96, 28, 17, 32, [336, 40, 46]);
+  drawBroad(5, 96, 28, 17, 32, [284, 32, 44]);
+  drawBroad(6, 94, 28, 17, 32, [44, 62, 44]);
+  drawBroad(7, 98, 30, 17, 34, [12, 64, 38]);
+  withCell(8, (ox, oy) => {
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; twig(ox + 128, oy + 128, ox + 128 + Math.cos(a) * 104, oy + 128 + Math.sin(a) * 104, 2.0); }
+    for (let i = 0; i < 56; i++) { const [x, y] = disk(ox + 128, oy + 128, 104), a = Math.atan2(y - (oy + 128), x - (ox + 128));
+      leaf(x, y, 22 + rnd() * 10, 9.5 + rnd() * 3.5, a, 94 + rnd() * 14, 32 + rnd() * 10, 19 + (i / 56) * 12, { under: 0.14 }); }
+  });
+  withCell(9, (ox, oy) => {
+    for (let i = 0; i < 42; i++) { const t = i / 42, x = ox + 36 + rnd() * 184, y = oy + 16 + rnd() * 155;
+      leaf(x, y, 56 + rnd() * 26, 10 + rnd() * 4, (rnd() - 0.5) * 0.30, 104 + rnd() * 12, 30 + rnd() * 8, 15 + t * 12, { under: 0.10 }); }
+  });
+  drawBroad(10, 98, 34, 18, 42, null);
+  drawBroad(11, 100, 34, 15, 50, null);
+  for (const [idx, hue] of [[12, 92], [13, 72]]) withCell(idx, (ox, oy) => {
+    g.strokeStyle = 'rgb(102,92,54)'; g.lineWidth = 4; g.beginPath(); g.moveTo(ox + 128, oy + 250); g.quadraticCurveTo(ox + 134, oy + 128, ox + 128, oy + 10); g.stroke();
+    for (let k = 0; k < 28; k++) { const t = k / 28, y = oy + 244 - t * 230, x = ox + 128 + Math.sin(t * 1.2) * 4, L = 74 * Math.sin(Math.PI * (0.14 + t * 0.86)) + 10;
+      for (const sd of [-1, 1]) leaf(x, y, L, 5.8 + rnd() * 1.4, sd * (1.92 - t * 0.42), hue + rnd() * 12, 30 + rnd() * 8, 18 + rnd() * 9, { under: 0.10 }); }
+  });
+  withCell(14, (ox, oy) => {
+    for (let i = 0; i < 38; i++) { const [x, y] = disk(ox + 128, oy + 120, 100), a = -Math.PI * 0.5 + (rnd() - 0.5) * 2.1;
+      leaf(x, y, 46 + rnd() * 20, 8 + rnd() * 3, a, 76 + rnd() * 14, 34 + rnd() * 10, 21 + (i / 38) * 13, { under: 0.12 }); }
+  });
+  withCell(15, (ox, oy) => {
+    g.strokeStyle = 'rgb(98,118,52)'; g.lineWidth = 6; g.beginPath(); g.moveTo(ox + 128, oy + 250); g.lineTo(ox + 128, oy + 18); g.stroke();
+    g.fillStyle = hsl(94, 38, 25); g.beginPath(); g.ellipse(ox + 128, oy + 114, 52, 96, 0, 0, Math.PI * 2); g.fill();
+  });
   /* Fast 4-pass per-cell RGB alpha-dilation -> zero dark fringe & zero inter-species mip bleed */
   const W = cv.width, H = cv.height;
   const src = new Uint8Array(g.getImageData(0, 0, W, H).data.buffer);
@@ -148,41 +157,46 @@ const leafAtlas = (() => {
   const nextFill = new Uint8Array(filled);
   const dilPasses = CFG.mobileLite ? 3 : 4;
   for (let pass = 0; pass < dilPasses; pass++) {
-    for (let c = 0; c < ATLAS_N; c++) {
-      const x0 = c * CELL, x1 = x0 + CELL;
-      for (let y = 0; y < H; y++) {
-        const row = y * W;
-        for (let x = x0; x < x1; x++) {
-          const idx = row + x;
-          if (filled[idx]) continue;
-          let sr = 0, sg = 0, sb = 0, cnt = 0;
-          if (x > x0 && filled[idx - 1]) { const q = (idx - 1) * 4; sr += rgb[q]; sg += rgb[q + 1]; sb += rgb[q + 2]; cnt++; }
-          if (x + 1 < x1 && filled[idx + 1]) { const q = (idx + 1) * 4; sr += rgb[q]; sg += rgb[q + 1]; sb += rgb[q + 2]; cnt++; }
-          if (y > 0 && filled[idx - W]) { const q = (idx - W) * 4; sr += rgb[q]; sg += rgb[q + 1]; sb += rgb[q + 2]; cnt++; }
-          if (y + 1 < H && filled[idx + W]) { const q = (idx + W) * 4; sr += rgb[q]; sg += rgb[q + 1]; sb += rgb[q + 2]; cnt++; }
-          if (cnt > 0) {
-            const q = idx * 4;
-            nextRgb[q] = (sr / cnt) | 0; nextRgb[q + 1] = (sg / cnt) | 0; nextRgb[q + 2] = (sb / cnt) | 0;
-            nextFill[idx] = 1;
+    for (let ry = 0; ry < ATLAS_ROWS; ry++) {
+      const y0 = ry * CELL, y1 = y0 + CELL;
+      for (let cx = 0; cx < ATLAS_COLS; cx++) {
+        const x0 = cx * CELL, x1 = x0 + CELL;
+        for (let y = y0; y < y1; y++) {
+          const row = y * W;
+          for (let x = x0; x < x1; x++) {
+            const idx = row + x;
+            if (filled[idx]) continue;
+            let sr = 0, sg = 0, sb = 0, cnt = 0;
+            if (x > x0 && filled[idx - 1]) { const q = (idx - 1) * 4; sr += rgb[q]; sg += rgb[q + 1]; sb += rgb[q + 2]; cnt++; }
+            if (x + 1 < x1 && filled[idx + 1]) { const q = (idx + 1) * 4; sr += rgb[q]; sg += rgb[q + 1]; sb += rgb[q + 2]; cnt++; }
+            if (y > y0 && filled[idx - W]) { const q = (idx - W) * 4; sr += rgb[q]; sg += rgb[q + 1]; sb += rgb[q + 2]; cnt++; }
+            if (y + 1 < y1 && filled[idx + W]) { const q = (idx + W) * 4; sr += rgb[q]; sg += rgb[q + 1]; sb += rgb[q + 2]; cnt++; }
+            if (cnt > 0) {
+              const q = idx * 4;
+              nextRgb[q] = (sr / cnt) | 0; nextRgb[q + 1] = (sg / cnt) | 0; nextRgb[q + 2] = (sb / cnt) | 0;
+              nextFill[idx] = 1;
+            }
           }
         }
       }
     }
     rgb.set(nextRgb); filled.set(nextFill);
   }
-  /* Fill any remaining transparent pixels inside each cell with that cell's own alpha-weighted mean RGB (keeps alpha = 0). */
-  for (let c = 0; c < ATLAS_N; c++) {
-    const x0 = c * CELL, x1 = x0 + CELL;
-    let ar = 0, ag = 0, ab = 0, aa = 0;
-    for (let y = 0; y < H; y++) for (let x = x0; x < x1; x++) {
-      const q = (y * W + x) * 4, al = src[q + 3];
-      if (al > 8) { ar += src[q] * al; ag += src[q + 1] * al; ab += src[q + 2] * al; aa += al; }
-    }
-    const mr = aa > 0 ? (ar / aa) | 0 : 64, mg = aa > 0 ? (ag / aa) | 0 : 88, mb = aa > 0 ? (ab / aa) | 0 : 48;
-    for (let y = 0; y < H; y++) for (let x = x0; x < x1; x++) {
-      const idx = y * W + x;
-      if (!filled[idx]) { const q = idx * 4; rgb[q] = mr; rgb[q + 1] = mg; rgb[q + 2] = mb; }
-      rgb[idx * 4 + 3] = src[idx * 4 + 3];
+  for (let ry = 0; ry < ATLAS_ROWS; ry++) {
+    const y0 = ry * CELL, y1 = y0 + CELL;
+    for (let cx = 0; cx < ATLAS_COLS; cx++) {
+      const x0 = cx * CELL, x1 = x0 + CELL;
+      let ar = 0, ag = 0, ab = 0, aa = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const q = (y * W + x) * 4, al = src[q + 3];
+        if (al > 8) { ar += src[q] * al; ag += src[q + 1] * al; ab += src[q + 2] * al; aa += al; }
+      }
+      const mr = aa > 0 ? (ar / aa) | 0 : 64, mg = aa > 0 ? (ag / aa) | 0 : 88, mb = aa > 0 ? (ab / aa) | 0 : 48;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const idx = y * W + x;
+        if (!filled[idx]) { const q = idx * 4; rgb[q] = mr; rgb[q + 1] = mg; rgb[q + 2] = mb; }
+        rgb[idx * 4 + 3] = src[idx * 4 + 3];
+      }
     }
   }
   const t = new THREE.DataTexture(rgb, W, H, THREE.RGBAFormat);
@@ -196,234 +210,358 @@ const leafAtlas = (() => {
   return t;
 })();
 
-// spesifikasi spesies: proporsi + pola percabangan khas
+// 3 consolidated Jakarta tree families (broadleaf, boulevard, palm) backing all 16 ecological species slots.
 const SPEC = [
-  { name: 'angsana', H: 11, r: 0.34, trunk: 0.38, nP: 6, pElev: 0.62, pLen: 0.5, droop: 0.42, nS: 4, sLen: 0.55, nT: 3, cl: 1.55, cell: 0, flex: 1.0, bark: [0.40, 0.35, 0.30], tint: [1, 1, 1] },
-  { name: 'trembesi', H: 12.5, r: 0.55, trunk: 0.3, nP: 6, pElev: 0.32, pLen: 0.85, droop: 0.12, nS: 5, sLen: 0.5, nT: 3, cl: 1.75, cell: 1, flex: 0.75, bark: [0.30, 0.25, 0.21], tint: [0.95, 1, 0.95] },
-  { name: 'glodokan', H: 13, r: 0.22, trunk: 0.1, nP: 16, pElev: -0.35, pLen: 0.17, droop: 0.9, nS: 2, sLen: 0.6, nT: 0, cl: 1.05, cell: 2, flex: 0.65, bark: [0.36, 0.31, 0.26], tint: [0.92, 0.98, 0.9], column: true },
-  { name: 'palem', H: 10, r: 0.24, palm: true, cell: 3, flex: 1.2, bark: [0.55, 0.49, 0.40] },
-  { name: 'tabebuya', H: 9, r: 0.28, trunk: 0.4, nP: 4, pElev: 0.85, pLen: 0.48, droop: 0.15, nS: 3, sLen: 0.55, nT: 2, cl: 1.35, cell: 4, flex: 1.0, bark: [0.42, 0.38, 0.33], tint: [1, 1, 1] },
-  { name: 'bungur', H: 9.5, r: 0.3, trunk: 0.38, nP: 4, pElev: 0.75, pLen: 0.5, droop: 0.2, nS: 3, sLen: 0.55, nT: 2, cl: 1.4, cell: 5, flex: 1.0, bark: [0.40, 0.36, 0.32], tint: [1, 1, 1] },
-  /* spesies tambahan khas Jakarta (bentuk dari foto umum; parameter = interpretasi):
-     beringin: batang gemuk, tajuk sangat lebar & rapat; mahoni: tajuk lonjong tegak (pohon peneduh jalan paling umum);
-     ketapang: cabang mendatar bertingkat seperti pagoda; pisang: semu-batang pendek, pelepah lebar menjulang (pekarangan kampung) */
-  { name: 'beringin', H: 13.5, r: 0.75, trunk: 0.24, nP: 8, pElev: 0.38, pLen: 0.78, droop: 0.22, nS: 5, sLen: 0.5, nT: 3, cl: 2.0, cell: 1, flex: 0.6, bark: [0.42, 0.39, 0.35], tint: [0.82, 0.92, 0.8] },
-  { name: 'mahoni', H: 14, r: 0.36, trunk: 0.42, nP: 6, pElev: 0.95, pLen: 0.42, droop: 0.08, nS: 4, sLen: 0.5, nT: 2, cl: 1.5, cell: 0, flex: 0.9, bark: [0.36, 0.28, 0.22], tint: [0.88, 0.96, 0.86] },
-  { name: 'ketapang', H: 10, r: 0.3, trunk: 0.1, nP: 12, pElev: 0.06, pLen: 0.42, droop: 0.04, nS: 3, sLen: 0.45, nT: 1, cl: 1.3, cell: 0, flex: 0.9, bark: [0.38, 0.34, 0.3], tint: [1.02, 1.04, 0.92], column: true },
-  { name: 'pisang', H: 3.6, r: 0.16, palm: true, nF: [9, 7, 5], fl: 2.3, fw: 0.42, el0: 1.05, cell: 3, flex: 1.6, bark: [0.5, 0.56, 0.36] },
-  /* SPEC[10]: Pohon Raksasa Trembesi/Beringin Agung Jakarta (kanopi payung lebar proporsional 18-20 m, bebas cabang gundul menjulur!) */
-  { name: 'trembesi_agung', H: 17.5, r: 0.88, trunk: 0.28, nP: 8, pElev: 0.30, pLen: 0.56, droop: 0.22, nS: 5, sLen: 0.52, nT: 3, cl: 2.35, cell: 1, flex: 0.52, bark: [0.34, 0.29, 0.24], tint: [0.80, 0.94, 0.78] },
-  /* SPEC[11..15]: Arketipe Botani Urban Jakarta Tambahan (KHUSUS luar Monas — Monas tetap 100% asli!):
-     11 ketapang_tier: Ketapang Kencana bertingkat 4 cakram datar khas bulevar & apartemen Jakarta
-     12 bambu: rumpun 6 batang bambu melengkung di bantaran kali & taman hutan kota
-     13 tabebuya_yel: Tabebuya kuning hangat alami
-     14 flamboyan: kanopi payung lebar berbunga merah-jingga bata langka
-     15 semak_tropis: perdu & anakan multi-batang understory 2-4.5 m membentuk hutan 3 strata nyata! */
-  { name: 'ketapang_tier', H: 10.8, r: 0.26, trunk: 0.36, tiered: true, nP: 4, pElev: 0.06, pLen: 0.44, droop: 0.04, nS: 3, sLen: 0.42, nT: 0, cl: 1.18, cell: 6, flex: 0.85, bark: [0.39, 0.35, 0.30], tint: [0.96, 1.04, 0.90] },
-  { name: 'bambu', H: 7.4, r: 0.075, trunk: 0.14, bamboo: true, nP: 6, pElev: 0.88, pLen: 0.75, droop: 0.28, nS: 3, sLen: 0.35, nT: 0, cl: 1.28, cell: 7, flex: 1.25, bark: [0.42, 0.56, 0.24], tint: [1.02, 1.04, 0.86] },
-  { name: 'tabebuya_yel', H: 9.4, r: 0.28, trunk: 0.40, nP: 5, pElev: 0.78, pLen: 0.50, droop: 0.18, nS: 3, sLen: 0.54, nT: 2, cl: 1.38, cell: 8, flex: 1.0, bark: [0.40, 0.36, 0.31], tint: [1.0, 0.99, 0.94] },
-  { name: 'flamboyan', H: 11.4, r: 0.44, trunk: 0.34, nP: 7, pElev: 0.34, pLen: 0.78, droop: 0.14, nS: 4, sLen: 0.52, nT: 2, cl: 1.65, cell: 9, flex: 0.82, bark: [0.38, 0.34, 0.30], tint: [1.0, 0.96, 0.92] },
-  { name: 'semak_tropis', H: 3.5, r: 0.12, trunk: 0.12, shrub: true, nP: 5, pElev: 0.62, pLen: 0.72, droop: 0.22, nS: 3, sLen: 0.55, nT: 0, cl: 1.05, cell: 6, flex: 1.25, bark: [0.35, 0.30, 0.24], tint: [0.90, 1.02, 0.84] },
+  { name: 'angsana',        family: 'broadleaf', H: 11.0, cr: 5.0,  r: 0.34, trunk: 0.38, cell: 0,  flex: 1.00, bark: [0.40, 0.35, 0.30], tint: [1.00, 1.00, 0.96] },
+  { name: 'trembesi',       family: 'broadleaf', H: 12.5, cr: 7.0,  r: 0.55, trunk: 0.30, cell: 1,  flex: 0.75, bark: [0.30, 0.25, 0.21], tint: [0.96, 1.00, 0.95], umbrella: true },
+  { name: 'glodokan',       family: 'boulevard', H: 13.0, cr: 1.6,  r: 0.22, trunk: 0.10, cell: 9,  flex: 0.65, bark: [0.36, 0.31, 0.26], tint: [0.94, 1.00, 0.92], column: true },
+  { name: 'palem',          family: 'palm',      H: 10.0, cr: 3.0,  r: 0.24, trunk: 0.86, cell: 12, flex: 1.20, bark: [0.55, 0.50, 0.42], tint: [1.00, 1.00, 0.96], palm: true },
+  { name: 'tabebuya',       family: 'broadleaf', H: 9.0,  cr: 3.5,  r: 0.28, trunk: 0.40, cell: 4,  flex: 1.00, bark: [0.42, 0.38, 0.33], tint: [1.00, 1.00, 1.00] },
+  { name: 'bungur',         family: 'broadleaf', H: 9.5,  cr: 3.8,  r: 0.30, trunk: 0.38, cell: 5,  flex: 1.00, bark: [0.40, 0.36, 0.32], tint: [1.00, 1.00, 1.00] },
+  { name: 'beringin',       family: 'broadleaf', H: 13.5, cr: 8.0,  r: 0.75, trunk: 0.24, cell: 2,  flex: 0.60, bark: [0.42, 0.39, 0.35], tint: [0.90, 0.96, 0.88], umbrella: true, aerial: true },
+  { name: 'mahoni',         family: 'broadleaf', H: 14.0, cr: 4.5,  r: 0.36, trunk: 0.42, cell: 3,  flex: 0.90, bark: [0.36, 0.28, 0.22], tint: [0.94, 0.98, 0.92] },
+  { name: 'ketapang',       family: 'boulevard', H: 10.0, cr: 4.5,  r: 0.30, trunk: 0.30, cell: 10, flex: 0.90, bark: [0.38, 0.34, 0.30], tint: [1.00, 1.02, 0.94], column: true },
+  { name: 'pisang',         family: 'palm',      H: 3.6,  cr: 1.8,  r: 0.16, trunk: 0.52, cell: 15, flex: 1.60, bark: [0.46, 0.54, 0.32], tint: [1.00, 1.00, 0.96], palm: true, banana: true },
+  { name: 'trembesi_agung', family: 'broadleaf', H: 17.5, cr: 10.5, r: 0.88, trunk: 0.28, cell: 1,  flex: 0.52, bark: [0.34, 0.29, 0.24], tint: [0.88, 0.96, 0.86], umbrella: true },
+  { name: 'ketapang_tier',  family: 'boulevard', H: 10.8, cr: 4.2,  r: 0.26, trunk: 0.36, cell: 10, flex: 0.85, bark: [0.39, 0.35, 0.30], tint: [0.96, 1.00, 0.92], tiered: true },
+  { name: 'bambu',          family: 'palm',      H: 7.4,  cr: 3.4,  r: 0.075, trunk: 0.15, cell: 14, flex: 1.25, bark: [0.42, 0.54, 0.24], tint: [1.00, 1.02, 0.92], bamboo: true },
+  { name: 'tabebuya_yel',   family: 'broadleaf', H: 9.4,  cr: 3.8,  r: 0.28, trunk: 0.40, cell: 6,  flex: 1.00, bark: [0.40, 0.36, 0.31], tint: [1.00, 1.00, 0.98] },
+  { name: 'flamboyan',      family: 'broadleaf', H: 11.4, cr: 6.4,  r: 0.44, trunk: 0.34, cell: 7,  flex: 0.82, bark: [0.38, 0.34, 0.30], tint: [1.00, 0.98, 0.95], umbrella: true },
+  { name: 'semak_tropis',   family: 'boulevard', H: 3.5,  cr: 2.3,  r: 0.12, trunk: 0.12, cell: 11, flex: 1.25, bark: [0.35, 0.30, 0.24], tint: [0.94, 1.00, 0.90], shrub: true },
 ];
 const SPEC_CR = [5.0, 7.0, 1.6, 3.0, 3.5, 3.8, 8.0, 4.5, 4.5, 1.8, 10.5, 4.2, 3.4, 3.8, 6.4, 2.3];
 const SPEC_TH = [0.38, 0.30, 0.10, 0.90, 0.40, 0.38, 0.24, 0.42, 0.10, 0.50, 0.28, 0.36, 0.15, 0.40, 0.34, 0.12];
+
 function genTree(S, seed, lod) {
+  const far = lod >= 2;
   const rnd = mulberry(seed * 7919 + 17), V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const W = { P: [], N: [], C: [], UV: [], WI: [], PH: [], LF: [], I: [] }, L = { P: [], N: [], C: [], UV: [], WI: [], PH: [], LF: [], I: [] };
-  const bark = new THREE.Color().setRGB(...S.bark, THREE.SRGBColorSpace), H = S.H * (0.85 + rnd() * 0.3);
-  function tube(pts, radii, rad, wts, ph1, ph2, root) {
+  const W = { P: [], N: [], C: [], UV: [], WI: [], PH: [], LF: [], I: [] };
+  const L = { P: [], N: [], C: [], UV: [], WI: [], PH: [], LF: [], I: [] };
+  const bark = new THREE.Color().setRGB(...S.bark, THREE.SRGBColorSpace);
+  const crownshaft = new THREE.Color().setRGB(0.32, 0.46, 0.22, THREE.SRGBColorSpace);
+  const H = S.H * (0.91 + rnd() * 0.12);
+  const R = S.cr || 4.0;
+  const tintS = S.tint || [1, 1, 1];
+
+  function tube(pts, radii, rad, wts, ph1, ph2, root, topTint = null) {
     const base = W.P.length / 3; let len = 0;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i], t = (i < pts.length - 1 ? pts[i + 1].clone().sub(p) : p.clone().sub(pts[i - 1])).normalize();
       const n1 = new THREE.Vector3().crossVectors(t, Math.abs(t.y) < 0.95 ? V(0, 1, 0) : V(1, 0, 0)).normalize(), n2 = new THREE.Vector3().crossVectors(t, n1);
       if (i) len += p.distanceTo(pts[i - 1]);
-      for (let k = 0; k <= rad; k++) { const th = k / rad * Math.PI * 2; let r = radii[i]; if (root && i === 0) r *= 1 + 0.55 * Math.max(0, Math.cos(th * 5 + seed)); if (root && i === 1) r *= 1 + 0.18 * Math.max(0, Math.cos(th * 5 + seed));
-        const nn = n1.clone().multiplyScalar(Math.cos(th)).addScaledVector(n2, Math.sin(th)); W.P.push(p.x + nn.x * r, p.y + nn.y * r, p.z + nn.z * r); W.N.push(nn.x, nn.y, nn.z);
-        const sh = 0.82 + rnd() * 0.3; W.C.push(bark.r * sh, bark.g * sh, bark.b * sh); W.UV.push(th * radii[i] * 2, len); W.WI.push(...wts[i]); W.PH.push(ph1, ph2); W.LF.push(pts[0].x, pts[0].y, pts[0].z, -1); }
+      const col = (topTint && i === pts.length - 1) ? topTint : bark;
+      for (let k = 0; k <= rad; k++) {
+        const th = k / rad * Math.PI * 2; let r = radii[i];
+        if (root && i === 0) r *= 1 + 0.48 * Math.max(0, Math.cos(th * 5 + seed));
+        const nn = n1.clone().multiplyScalar(Math.cos(th)).addScaledVector(n2, Math.sin(th));
+        W.P.push(p.x + nn.x * r, p.y + nn.y * r, p.z + nn.z * r); W.N.push(nn.x, nn.y, nn.z);
+        const sh = 0.84 + rnd() * 0.26;
+        W.C.push(col.r * sh, col.g * sh, col.b * sh);
+        W.UV.push(th * radii[i] * 2, len); W.WI.push(...wts[i]); W.PH.push(ph1, ph2); W.LF.push(pts[0].x, pts[0].y, pts[0].z, -1);
+      }
       if (i) { const r0 = base + (i - 1) * (rad + 1), r1 = base + i * (rad + 1); for (let k = 0; k < rad; k++) W.I.push(r0 + k, r0 + k + 1, r1 + k, r0 + k + 1, r1 + k + 1, r1 + k); }
     }
   }
-  function grow(start, dir, len, segs, droop, jit) { const pts = [start.clone()]; let p = start.clone(); const d = dir.clone().normalize();
-    for (let i = 1; i <= segs; i++) { d.y -= droop / segs * 1.3; d.x += (rnd() - 0.5) * jit; d.z += (rnd() - 0.5) * jit; d.normalize(); p = p.clone().addScaledVector(d, len / segs); pts.push(p); } return pts; }
-  const along = (pts, t) => { const f = t * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(f)), u = f - i; return { p: pts[i].clone().lerp(pts[i + 1], u), d: pts[i + 1].clone().sub(pts[i]).normalize() }; };
-  const clusters = [];
-  const radS = [[7, 5, 4, 3], [4, 3, 3, 3], [3, 3, 3, 3]][lod];
-  if (S.palm) { // palem: batang melengkung bercincin + mahkota pelepah ringan
-    const tSegs = lod === 2 ? 3 : (lod === 1 ? 4 : 6);
-    const pts = grow(V(0, 0, 0), V((rnd() - 0.5) * 0.3, 1, (rnd() - 0.5) * 0.3), H, tSegs, -0.25, 0.08), top = pts[pts.length - 1];
-    tube(pts, pts.map((_, i) => S.r * (1.15 - 0.4 * i / tSegs)), radS[0], pts.map(q => [0.08 * S.flex * (q.y / H) ** 2, 0, 0]), 0, 0, true);
-    const nF = (S.nF || [10, 7, 5])[lod];
-    const segs = lod === 2 ? 2 : (lod === 1 ? 3 : 5);
-    for (let f = 0; f < nF; f++) { const az = f / nF * 6.283 + rnd() * 0.3, el = (S.el0 ?? 0.55) - (f % 3) * 0.35 + rnd() * 0.2, fl = (S.fl || 4.6) + rnd() * (S.fl ? 0.5 : 1.2), ph = rnd() * 6.28; let d = V(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)), p = top.clone();
-      const side = V(-Math.sin(az), 0, Math.cos(az)), base = L.P.length / 3;
-      const dropStep = lod === 2 ? 0.68 : (lod === 1 ? 0.62 : 0.32);
-      for (let i = 0; i <= segs; i++) { const t = i / segs, wd = (S.fw || 0.9) * Math.sin(Math.PI * (0.12 + 0.88 * t)) + 0.08;
-        for (const sd of [-1, 1]) { const q = p.clone().addScaledVector(side, sd * wd); L.P.push(q.x, q.y, q.z); const nn = V(0, 1, 0).addScaledVector(d, -0.3).normalize(); L.N.push(nn.x, nn.y, nn.z);
-          L.C.push(1, 1, 1); L.UV.push((3 + (sd < 0 ? 0.04 : 0.96)) / ATLAS_N, t); L.WI.push(0.08 * S.flex, 0.08 + 0.34 * t * t, 0.28 * t, 0); L.PH.push(ph, ph * 1.7); L.LF.push(top.x, top.y, top.z, -2); }
-        if (i < segs) { d.y -= dropStep; d.normalize(); p = p.clone().addScaledVector(d, fl / segs); if (i) { const a = base + (i - 1) * 2; L.I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } } }
-      const a = base + (segs - 1) * 2; L.I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  } else if (S.bamboo) { // rumpun bambu tropis rimbun: batang melengkung halus & berdaun lebat
-    const nCulm = lod === 2 ? 3 : (lod === 1 ? 4 : 6);
+
+  function cellUV(cell, uu, vv) {
+    const col = cell & 3, row = cell >> 2;
+    const pad = 6 / (C0 * ATLAS_COLS);
+    const u0 = col / ATLAS_COLS + pad, u1 = (col + 1) / ATLAS_COLS - pad;
+    const v0 = 1 - (row + 1) / ATLAS_ROWS + pad, v1 = 1 - row / ATLAS_ROWS - pad;
+    return [u0 + (u1 - u0) * uu, v0 + (v1 - v0) * vv];
+  }
+
+  function addCard(ctr, ta, tb, szW, szH, shN, ao, w, ph1, ph2, flipU = false, cellId = S.cell) {
+    const base = L.P.length / 3, lph = rnd(), ti = 0.90 + rnd() * 0.20, lb = far ? 1.03 : 1.0;
+    const cr = ao * ti * tintS[0] * lb, cg = ao * ti * tintS[1] * lb, cb = ao * ti * tintS[2] * lb;
+    const hw = szW * 0.5, hh = szH * 0.5;
+    for (const [u, v, uu, vv] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) {
+      const px = ctr.x + ta.x * (u * hw) + tb.x * (v * hh);
+      const py = ctr.y + ta.y * (u * hw) + tb.y * (v * hh);
+      const pz = ctr.z + ta.z * (u * hw) + tb.z * (v * hh);
+      const [tu, tv] = cellUV(cellId, flipU ? 1 - uu : uu, vv);
+      L.P.push(px, py, pz); L.N.push(shN.x, shN.y, shN.z); L.C.push(cr, cg, cb);
+      L.UV.push(tu, tv); L.WI.push(...w); L.PH.push(ph1, ph2); L.LF.push(ctr.x, ctr.y, ctr.z, lph);
+    }
+    L.I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  function addVolLobe(ctr, out, szW, szH, ao, w, ph1, ph2, cellOverride = null) {
+    // Mathematically non-degenerate XYZ 3-plane volumetric cloud (|vx|+|vy|+|vz| >= 1.0 from every angle).
+    const cellId = cellOverride !== null ? cellOverride : S.cell;
+    const baseAz = Math.atan2(out.z, out.x) + (rnd() - 0.5) * 0.45;
+    const shN = out.clone().lerp(V(0, 0.54, 0), 0.42).normalize();
+    const ta0 = V(Math.cos(baseAz), 0, Math.sin(baseAz));
+    const tb0 = V(-Math.sin(baseAz) * 0.16, 0.987, Math.cos(baseAz) * 0.16).normalize();
+    addCard(ctr, ta0, tb0, szW, szH, shN, ao, w, ph1, ph2, false, cellId);
+    const az2 = baseAz + 1.5708;
+    const ta1 = V(Math.cos(az2), 0, Math.sin(az2));
+    const tb1 = V(-Math.sin(az2) * 0.16, 0.987, Math.cos(az2) * 0.16).normalize();
+    addCard(ctr, ta1, tb1, szW, szH, shN, ao * 0.96, w, ph1, ph2 + 0.7, true, cellId);
+    const az3 = baseAz + 0.7854;
+    const nCap = V(Math.cos(az3) * 0.26, 0.965, Math.sin(az3) * 0.26).normalize();
+    const ta2 = V(-Math.sin(az3), 0, Math.cos(az3));
+    const tb2 = new THREE.Vector3().crossVectors(nCap, ta2).normalize();
+    addCard(ctr.clone().add(V(0, szH * 0.14, 0)), ta2, tb2, szW * 0.98, szW * 0.94, shN.clone().lerp(V(0, 1, 0), 0.35).normalize(), ao * 1.04, w, ph1, ph2 + 1.3, false, cellId);
+  }
+
+  const wT = y => 0.11 * S.flex * (y / Math.max(1, H)) ** 2;
+
+  if (S.palm) {
+    // Family 3A/3D: Royal Palm & Banana (curved ringed trunk/pseudostem + 3D V-trough dihedral fronds)
+    const tSegs = far ? (S.banana ? 1 : 2) : (S.banana ? 2 : 3);
+    const trunkH = H * (S.banana ? 0.48 : 0.84);
+    const leanX = (rnd() - 0.5) * (S.banana ? 0.22 : 0.42), leanZ = (rnd() - 0.5) * (S.banana ? 0.22 : 0.42);
+    const pts = [], rads = [], wts = [];
+    for (let i = 0; i <= tSegs; i++) {
+      const f = i / tSegs, curve = f * f;
+      pts.push(V(leanX * curve * trunkH * 0.18, f * trunkH, leanZ * curve * trunkH * 0.18));
+      const swell = !S.banana ? (1 + 0.18 * Math.sin(f * Math.PI * 1.1)) : 1;
+      rads.push(S.r * swell * (1.16 - 0.38 * f));
+      wts.push([0.08 * S.flex * f * f, 0, 0]);
+    }
+    const top = pts[pts.length - 1];
+    tube(pts, rads, far ? 3 : 4, wts, 0, 0, !S.banana, S.banana ? null : crownshaft);
+    const nF = far ? (S.banana ? 4 : 5) : (S.banana ? 6 : 7);
+    const segs = 2;
+    const frondLen = Math.min(R * (S.banana ? 1.14 : 1.14), S.banana ? 2.10 : 3.45);
+    const frondW = S.banana ? 0.92 : 1.24;
+    for (let f = 0; f < nF; f++) {
+      const nUp = far ? 2 : (S.banana ? 2 : 3);
+      const upper = f < nUp;
+      const tierIdx = upper ? f : (f - nUp);
+      const tierN = upper ? nUp : (nF - nUp);
+      const az = (tierIdx / tierN) * 6.283 + (upper ? 0.52 : 0) + rnd() * 0.28;
+      const el = S.banana
+        ? (upper ? 1.26 : 0.76) + (rnd() - 0.5) * 0.12
+        : (upper ? 1.14 : 0.60) + (rnd() - 0.5) * 0.12;
+      const fl = frondLen * (upper ? 0.88 : 1.00) * (0.90 + rnd() * 0.12), ph = 0.4 + rnd() * 5.8;
+      let d = V(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).normalize();
+      let p = top.clone().add(V(0, upper ? 0.08 : -0.18, 0));
+      const roll = ((f & 1) ? 1 : -1) * (far ? 0.56 : 0.30);
+      const side = V(-Math.sin(az) * Math.cos(roll), Math.sin(roll), Math.cos(az) * Math.cos(roll)).normalize();
+      const base = L.P.length / 3;
+      const drop = far ? (S.banana ? 1.05 : 1.12) : (S.banana ? (upper ? 0.64 : 0.88) : (upper ? 0.78 : 0.86));
+      if (far) {
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const wd = frondW * (0.68 + 0.38 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.10)));
+          for (const sd of [-1, 1]) {
+            const q = p.clone().addScaledVector(side, sd * wd);
+            q.y -= Math.abs(sd) * wd * 0.22 * t;
+            const nn = V(Math.cos(az) * 0.34, 0.90, Math.sin(az) * 0.34).normalize();
+            const [tu, tv] = cellUV(S.cell, sd < 0 ? 0.04 : 0.96, t);
+            L.P.push(q.x, q.y, q.z); L.N.push(nn.x, nn.y, nn.z);
+            const sh = 0.86 + 0.18 * t;
+            L.C.push(sh * tintS[0], sh * tintS[1], sh * tintS[2]);
+            L.UV.push(tu, tv);
+            L.WI.push(0.08 * S.flex, 0.08 + 0.32 * t * t, 0.26 * t);
+            L.PH.push(ph, ph * 1.7);
+            L.LF.push(top.x, top.y, top.z, -2);
+          }
+          if (i < segs) {
+            d.y -= drop; d.normalize();
+            p = p.clone().addScaledVector(d, fl / segs);
+            const a = base + i * 2;
+            L.I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          }
+        }
+      } else {
+        // LOD1 true 3D V-trough dihedral frond (left -0.24*wd, rachis ridge +0.16*wd, right -0.24*wd)
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const wd = frondW * (0.68 + 0.38 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.10)));
+          for (const [sd, uu, dy, shK] of [[-1, 0.04, -0.24 * wd, 0.82], [0, 0.5, 0.16 * wd, 1.04], [1, 0.96, -0.24 * wd, 0.82]]) {
+            const q = p.clone().addScaledVector(side, sd * wd);
+            q.y += dy;
+            const nn = V(Math.cos(az) * 0.34 + side.x * sd * 0.28, 0.90, Math.sin(az) * 0.34 + side.z * sd * 0.28).normalize();
+            const [tu, tv] = cellUV(S.cell, uu, t);
+            L.P.push(q.x, q.y, q.z); L.N.push(nn.x, nn.y, nn.z);
+            const sh = (0.86 + 0.18 * t) * shK;
+            L.C.push(sh * tintS[0], sh * tintS[1], sh * tintS[2]);
+            L.UV.push(tu, tv);
+            L.WI.push(0.08 * S.flex, 0.08 + 0.32 * t * t, 0.26 * t);
+            L.PH.push(ph, ph * 1.7);
+            L.LF.push(top.x, top.y, top.z, -2);
+          }
+          if (i < segs) {
+            d.y -= drop; d.normalize();
+            p = p.clone().addScaledVector(d, fl / segs);
+            const a = base + i * 3;
+            L.I.push(a, a + 1, a + 3, a + 1, a + 4, a + 3, a + 1, a + 2, a + 4, a + 2, a + 5, a + 4);
+          }
+        }
+      }
+    }
+  } else if (S.bamboo) {
+    // Family 3C: Tropical Bamboo Grove (3 arching culms + XYZ volumetric lanceolate plume clouds)
+    const nCulm = 3, cSegs = far ? 1 : 2;
+    const culmTops = [];
     for (let c = 0; c < nCulm; c++) {
-      const az = (c / nCulm) * 6.283 + rnd() * 0.45, leanOut = 0.09 + rnd() * 0.12;
-      const baseP = V(Math.cos(az) * (0.20 + rnd() * 0.24), 0, Math.sin(az) * (0.20 + rnd() * 0.24));
-      const cH = H * (0.78 + rnd() * 0.28), ph1 = rnd() * 6.28;
-      const pts = grow(baseP, V(Math.cos(az) * leanOut, 1.0, Math.sin(az) * leanOut), cH, lod === 2 ? 2 : (lod === 1 ? 4 : 6), 0.22 + rnd() * 0.14, 0.05);
-      const rads = pts.map((_, i) => S.r * (1.12 - 0.62 * i / (pts.length - 1)));
-      const wts = pts.map(q => [0.14 * S.flex * (q.y / H) ** 2, 0.16 * S.flex * (q.y / H), 0]);
-      tube(pts, rads, lod >= 1 ? 3 : 4, wts, ph1, 0, false);
-      const nCl = lod === 2 ? 2 : (lod === 1 ? 4 : 5);
-      for (let k = 0; k < nCl; k++) {
-        const at = along(pts, 0.38 + 0.60 * (k / Math.max(1, nCl - 1)));
-        clusters.push({ c: at.p.clone().add(V((rnd() - 0.5) * 0.65, 0.18, (rnd() - 0.5) * 0.65)), w: [0.14 * S.flex, 0.24 * S.flex, 0.18], ph1, ph2: ph1 + k * 1.4, r: S.cl * (0.88 + rnd() * 0.34) });
+      const az = (c / nCulm) * 6.283 + rnd() * 0.45, cH = H * (0.78 + rnd() * 0.16), ph1 = c === 0 ? 0 : (0.5 + rnd() * 5.5);
+      const lean = 0.12 + rnd() * 0.08;
+      const b0 = V(Math.cos(az) * 0.22, 0, Math.sin(az) * 0.22);
+      const pts = [b0], rads = [S.r * 1.15], wts = [[0, 0, 0]];
+      for (let i = 1; i <= cSegs; i++) {
+        const f = i / cSegs;
+        pts.push(V(b0.x + Math.cos(az) * cH * lean * f * f, cH * f, b0.z + Math.sin(az) * cH * lean * f * f));
+        rads.push(S.r * (1.15 - 0.62 * f));
+        wts.push([0.14 * S.flex * f * f, 0.16 * S.flex * f, 0]);
       }
+      tube(pts, rads, 3, wts, ph1, 0, false);
+      culmTops.push({ tip: pts[pts.length - 1], mid: pts[0].clone().lerp(pts[pts.length - 1], 0.64), az, ph: 0.5 + rnd() * 5.5 });
     }
-    const cc = clusters.reduce((a, q) => a.add(q.c), V(0, 0, 0)).multiplyScalar(1 / Math.max(1, clusters.length));
-    let cr = 1; clusters.forEach(q => cr = Math.max(cr, q.c.distanceTo(cc)));
-    const T = L, nC = [3, 2, 2][lod], cU0 = S.cell / ATLAS_N, cU1 = (S.cell + 1) / ATLAS_N, pad = 6 / (C0 * ATLAS_N), vPad = 6 / C0;
-    for (const q of clusters) { const out = q.c.clone().sub(cc).normalize(), rel = q.c.distanceTo(cc) / cr, ao = 0.68 + 0.32 * THREE.MathUtils.clamp(rel * 0.72 + (q.c.y - cc.y) / cr * 0.38 + 0.24, 0, 1);
-      for (let k = 0; k < nC; k++) {
-        const nrm = lod === 2
-          ? (k === 0 ? V(out.x * 0.55, 0.72, out.z * 0.55).normalize() : V(-out.z, 0.28, out.x).normalize())
-          : out.clone().lerp(V(rnd() - 0.5, 0.45 + rnd() * 0.4, rnd() - 0.5).normalize(), 0.55).normalize();
-        const up = Math.abs(nrm.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0), ta = new THREE.Vector3().crossVectors(nrm, up).normalize().applyAxisAngle(nrm, rnd() * 6.28), tb = new THREE.Vector3().crossVectors(nrm, ta).normalize();
-        const sz = q.r * [2.1, 2.45, 2.25][lod], ctr = q.c.clone(), base = T.P.length / 3, shN = out.clone().lerp(V(0, 0.5, 0), 0.32).normalize(), lph = rnd(), tint = 0.88 + rnd() * 0.24;
-        [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]].forEach(([u, v, uu, vv]) => { const pp = ctr.clone().addScaledVector(ta, u * sz / 2).addScaledVector(tb, v * sz / 2);
-          T.P.push(pp.x, pp.y, pp.z); T.N.push(shN.x, shN.y, shN.z); const lb = lod === 2 ? 1.08 : 1; T.C.push(ao * tint * S.tint[0] * lb, ao * tint * S.tint[1] * lb, ao * tint * S.tint[2] * lb);
-          T.UV.push(THREE.MathUtils.lerp(cU0 + pad, cU1 - pad, uu), THREE.MathUtils.lerp(vPad, 1 - vPad, vv)); T.WI.push(...q.w); T.PH.push(q.ph1, q.ph2); T.LF.push(ctr.x, ctr.y, ctr.z, lph); });
-        T.I.push(base, base + 1, base + 2, base, base + 2, base + 3); } }
-  } else if (S.tiered) { // Ketapang Kencana sejati: batang ramping tegak + 4 lapisan cakram cabang horizontal bertingkat pagoda!
-    const tSegs = lod === 2 ? 2 : (lod === 1 ? 4 : 6);
-    const tPts = grow(V(0, 0, 0), V((rnd() - 0.5) * 0.08, 1, (rnd() - 0.5) * 0.08), H * 0.96, tSegs, 0.02, 0.04);
-    const wT = y => 0.10 * S.flex * (y / H) ** 2;
-    tube(tPts, tPts.map((_, i) => S.r * (1.25 - 0.72 * i / tSegs)), radS[0], tPts.map(q => [wT(q.y), 0, 0]), 0, 0, true);
-    const tiers = lod === 2 ? [[0.46, 0.98], [0.70, 0.88], [0.92, 0.56]] : [[0.44, 0.96], [0.62, 1.05], [0.79, 0.78], [0.95, 0.46]];
-    for (let ti = 0; ti < tiers.length; ti++) {
-      const [tf, rK] = tiers[ti], at = along(tPts, tf), nB = lod === 2 ? 2 : (lod === 1 ? 5 : 7), ph1 = rnd() * 6.28;
-      for (let b = 0; b < nB; b++) {
-        const az = (b / nB) * 6.283 + ti * 0.68 + (rnd() - 0.5) * 0.22;
-        const bLen = H * S.pLen * rK * (0.86 + rnd() * 0.24);
-        const dir = V(Math.cos(az), 0.06 + rnd() * 0.06, Math.sin(az)).normalize();
-        const pP = grow(at.p, dir, bLen, lod === 1 ? 2 : 3, 0.03, 0.08);
-        const pLast = pP.length - 1;
-        if (lod < 2 && (lod === 0 || ti < 3)) {
-          tube(pP, pP.map((_, i) => S.r * 0.34 * (1 - 0.65 * i / pLast)), radS[1], pP.map((_, i) => [wT(at.p.y), 0.18 * S.flex * i / pLast, 0]), ph1, 0, false);
+    const sz = Math.min(R * 0.88, 2.75);
+    if (far) {
+      for (let c = 0; c < nCulm; c++) {
+        const ct = culmTops[c];
+        addVolLobe(ct.tip.clone().add(V(0, -0.45, 0)), V(Math.cos(ct.az), 0.55, Math.sin(ct.az)).normalize(), sz, sz * 0.92, 0.90, [0.14 * S.flex, 0.22 * S.flex, 0.16], ct.ph, ct.ph * 1.3);
+      }
+    } else {
+      for (let c = 0; c < nCulm; c++) {
+        const ct = culmTops[c], out = V(Math.cos(ct.az), 0.45, Math.sin(ct.az)).normalize();
+        addVolLobe(ct.tip.clone().add(V(0, -0.35, 0)), out, sz, sz * 0.92, 0.94, [0.14 * S.flex, 0.24 * S.flex, 0.18], ct.ph, ct.ph * 1.3);
+        if (c < 2) {
+          addVolLobe(ct.mid.clone().add(V(Math.cos(ct.az) * 0.32, 0.1, Math.sin(ct.az) * 0.32)), out, sz * 0.86, sz * 0.82, 0.82, [0.10 * S.flex, 0.18 * S.flex, 0.14], ct.ph, ct.ph * 1.7);
         }
-        clusters.push({ c: pP[pLast].clone().add(V(0, 0.15, 0)), w: [wT(at.p.y), 0.22 * S.flex, 0.10], ph1, ph2: ph1 + b, r: S.cl * (0.78 + 0.32 * rK) });
-        if (lod === 0) clusters.push({ c: pP[2].clone().add(V(0, 0.12, 0)), w: [wT(at.p.y), 0.14 * S.flex, 0.06], ph1, ph2: ph1 + b * 1.7, r: S.cl * 0.85 * rK });
       }
-      clusters.push({ c: at.p.clone().add(V(0, 0.28, 0)), w: [wT(at.p.y), 0.10 * S.flex, 0.06], ph1, ph2: ph1 * 1.3, r: S.cl * (lod === 2 ? 1.24 : 1.18) * rK });
     }
-    const cc = clusters.reduce((a, q) => a.add(q.c), V(0, 0, 0)).multiplyScalar(1 / Math.max(1, clusters.length));
-    let cr = 1; clusters.forEach(q => cr = Math.max(cr, q.c.distanceTo(cc)));
-    const T = L, nC = [3, 2, 2][lod], cU0 = S.cell / ATLAS_N, cU1 = (S.cell + 1) / ATLAS_N, pad = 6 / (C0 * ATLAS_N), vPad = 6 / C0;
-    for (const q of clusters) { const out = q.c.clone().sub(cc).normalize(), rel = q.c.distanceTo(cc) / cr, ao = 0.62 + 0.38 * THREE.MathUtils.clamp(rel * 0.68 + (q.c.y - cc.y) / cr * 0.48 + 0.26, 0, 1);
-      for (let k = 0; k < nC; k++) { /* Cakram datar bertingkat pagoda + rok miring 3D agar punya ketebalan dari samping! */
-        const nrm = k === 0 ? V((rnd() - 0.5) * 0.22, 0.94, (rnd() - 0.5) * 0.22).normalize() : out.clone().lerp(V(0, 0.42, 0), 0.45).normalize();
-        const up = Math.abs(nrm.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0), ta = new THREE.Vector3().crossVectors(nrm, up).normalize().applyAxisAngle(nrm, rnd() * 6.28), tb = new THREE.Vector3().crossVectors(nrm, ta).normalize();
-        const sz = q.r * [2.05, 2.38, 1.92][lod], ctr = q.c.clone(), base = T.P.length / 3, shN = out.clone().lerp(V(0, 1, 0), 0.45).normalize(), lph = rnd(), tint = 0.88 + rnd() * 0.24;
-        [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]].forEach(([u, v, uu, vv]) => { const pp = ctr.clone().addScaledVector(ta, u * sz / 2).addScaledVector(tb, v * sz / 2);
-          T.P.push(pp.x, pp.y, pp.z); T.N.push(shN.x, shN.y, shN.z); const lb = lod === 2 ? 1.08 : 1; T.C.push(ao * tint * S.tint[0] * lb, ao * tint * S.tint[1] * lb, ao * tint * S.tint[2] * lb);
-          T.UV.push(THREE.MathUtils.lerp(cU0 + pad, cU1 - pad, uu), THREE.MathUtils.lerp(vPad, 1 - vPad, vv)); T.WI.push(...q.w); T.PH.push(q.ph1, q.ph2); T.LF.push(ctr.x, ctr.y, ctr.z, lph); });
-        T.I.push(base, base + 1, base + 2, base, base + 2, base + 3); } }
+  } else if (S.tiered || S.family === 'boulevard') {
+    // Family 2: Architectural Boulevard (2A Ketapang Pagoda, 2B Glodokan Columnar, 2C Ketapang Street, 2D Semak Shrub)
+    if (S.shrub) {
+      const sH = H * 0.48;
+      if (far) {
+        tube([V(0, 0, 0), V(0, sH, 0)], [S.r * 1.1, S.r * 0.5], 3, [[0, 0, 0], [0.06 * S.flex, 0, 0]], 0, 0, false);
+        const sz = Math.min(R * 1.35, H * 0.92);
+        addVolLobe(V(0, H * 0.50, 0), V(0, 1, 0), sz, sz * 0.84, 0.90, [0.08 * S.flex, 0.14 * S.flex, 0.12], 1.2, 2.4);
+        addVolLobe(V(R * 0.22, H * 0.42, 0), V(1, 0.4, 0).normalize(), sz * 0.92, sz * 0.78, 0.82, [0.08 * S.flex, 0.14 * S.flex, 0.12], 2.1, 3.3);
+      } else {
+        for (let s = 0; s < 2; s++) {
+          const az = s * Math.PI + rnd() * 0.6;
+          tube([V(0, 0, 0), V(Math.cos(az) * 0.32, sH, Math.sin(az) * 0.32)], [S.r * 1.05, S.r * 0.45], 3, [[0, 0, 0], [0.06 * S.flex, 0.08, 0]], s === 0 ? 0 : 1.1, 0, false);
+        }
+        const sz = Math.min(R * 1.22, H * 0.84);
+        addVolLobe(V(0, H * 0.54, 0), V(0, 1, 0), sz * 1.04, sz * 0.86, 0.96, [0.08 * S.flex, 0.16 * S.flex, 0.14], 1.3, 2.1);
+        for (let k = 0; k < 2; k++) {
+          const az = k * Math.PI + rnd() * 0.6, dr = R * 0.30;
+          addVolLobe(V(Math.cos(az) * dr, H * 0.40, Math.sin(az) * dr), V(Math.cos(az), 0.48, Math.sin(az)).normalize(), sz * 0.92, sz * 0.78, 0.84 + k * 0.06, [0.07 * S.flex, 0.14 * S.flex, 0.12], 0.8 + k, 1.9 + k);
+        }
+      }
+    } else if (S.name === 'glodokan') {
+      // 2B: Glodokan Tiang Columnar weeping curtain + horizontal evergreen collars (zero top-down edge collapse!)
+      const pPts = far ? [V(0, 0, 0), V(0, H * 0.92, 0)] : [V(0, 0, 0), V(0, H * 0.48, 0), V(0, H * 0.94, 0)];
+      tube(pPts, pPts.map((_, i) => S.r * (1.2 - 0.72 * i / (pPts.length - 1))), 3, pPts.map(q => [wT(q.y), 0, 0]), 0, 0, true);
+      const layers = far ? [[0.54, 0.84, 1.72]] : [[0.35, 0.48, 1.78], [0.71, 0.48, 1.36]];
+      for (let li = 0; li < layers.length; li++) {
+        const [yf, hf, wf] = layers[li], cy = H * yf, ch = H * hf, cw = Math.min(R * wf, R * 1.82), ph1 = 0.6 + li * 1.9;
+        for (let k = 0; k < 3; k++) {
+          const az = k * 1.0472 + li * 0.52 + (rnd() - 0.5) * 0.14;
+          const ta = V(Math.cos(az), 0, Math.sin(az));
+          const radOut = V(-Math.sin(az), 0, Math.cos(az));
+          const tb = V(radOut.x * -0.20, 0.98, radOut.z * -0.20).normalize();
+          const shN = V(radOut.x * 0.78, 0.58, radOut.z * 0.78).normalize();
+          addCard(V(0, cy, 0), ta, tb, cw, ch, shN, 0.80 + li * 0.14, [wT(cy), 0.14 * S.flex, 0.08], ph1 + k * 0.7, ph1 * 1.4, (k & 1) === 1);
+        }
+      }
+      const collars = far ? [[0.36, 1.40], [0.72, 1.15]] : [[0.24, 1.45], [0.46, 1.38], [0.68, 1.22], [0.88, 0.90]];
+      for (let ci = 0; ci < collars.length; ci++) {
+        const [yf, wf] = collars[ci], cy = H * yf, d = Math.min(R * wf, R * 1.60), rot = ci * 0.7854 + rnd() * 0.3;
+        const nCol = V(Math.cos(rot) * 0.24, 0.97, Math.sin(rot) * 0.24).normalize();
+        const ta = V(-Math.sin(rot), 0, Math.cos(rot));
+        const tb = new THREE.Vector3().crossVectors(nCol, ta).normalize();
+        addCard(V(0, cy, 0), ta, tb, d, d, V(0, 1, 0), 0.82 + 0.05 * ci, [wT(cy), 0.14 * S.flex, 0.08], 1.2 + ci * 0.6, 2.4 + ci, (ci & 1) === 1, 0);
+      }
+    } else if (S.tiered) {
+      // 2A: Ketapang Kencana Pagoda (straight slender pole + tiered 3-plane XYZ pagoda umbrellas)
+      const pPts = far ? [V(0, 0, 0), V(0, H * 0.92, 0)] : [V(0, 0, 0), V(0, H * 0.48, 0), V(0, H * 0.95, 0)];
+      tube(pPts, pPts.map((_, i) => S.r * (1.22 - 0.72 * i / (pPts.length - 1))), 3, pPts.map(q => [wT(q.y), 0, 0]), 0, 0, true);
+      const tiers = far
+        ? [[0.46, 0.88, 2], [0.70, 0.78, 2], [0.92, 0.50, 1]]
+        : [[0.42, 0.88, 3], [0.60, 0.94, 3], [0.78, 0.72, 3], [0.94, 0.46, 1]];
+      for (let ti = 0; ti < tiers.length; ti++) {
+        const [yf, rK, nB] = tiers[ti], cy = H * yf, dr = nB === 1 ? 0 : R * rK * 0.34, ph1 = 0.7 + ti * 1.3;
+        const ao = 0.76 + 0.24 * (ti / Math.max(1, tiers.length - 1));
+        const szW = R * rK * (nB === 1 ? 1.10 : 0.86);
+        const szH = szW * 0.56;
+        for (let b = 0; b < nB; b++) {
+          const az = (b / nB) * 6.283185 + ti * 0.72 + (rnd() - 0.5) * 0.24;
+          const yJ = (rnd() - 0.5) * (far ? 0.20 : 0.34);
+          const ctr = V(Math.cos(az) * dr, cy + yJ, Math.sin(az) * dr);
+          const out = nB === 1 ? V(0, 1, 0) : V(Math.cos(az), 0.38, Math.sin(az)).normalize();
+          addVolLobe(ctr, out, szW, szH, ao * (0.94 + (b & 1) * 0.08), [wT(cy), 0.18 * S.flex, 0.10], ph1 + b * 0.3, ph1 * 1.6);
+        }
+      }
+    } else {
+      // 2C: Ketapang Compact Street Tree (straight pole + XYZ volumetric tiered lobes)
+      const pPts = far ? [V(0, 0, 0), V(0, H * 0.90, 0)] : [V(0, 0, 0), V(0, H * 0.46, 0), V(0, H * 0.92, 0)];
+      tube(pPts, pPts.map((_, i) => S.r * (1.22 - 0.70 * i / (pPts.length - 1))), far ? 3 : 4, pPts.map(q => [wT(q.y), 0, 0]), 0, 0, true);
+      if (far) {
+        addVolLobe(V(0, H * 0.82, 0), V(0, 1, 0), R * 0.84, R * 0.66, 1.0, [wT(H * 0.82), 0.16 * S.flex, 0.08], 1.2, 2.4);
+        for (let k = 0; k < 2; k++) {
+          const az = k * 3.1416 + rnd() * 0.4;
+          addVolLobe(V(Math.cos(az) * R * 0.34, H * 0.56, Math.sin(az) * R * 0.34), V(Math.cos(az), 0.48, Math.sin(az)).normalize(), R * 0.92, R * 0.70, 0.84, [wT(H * 0.56), 0.16 * S.flex, 0.08], 0.8 + k, 2.0 + k);
+        }
+      } else {
+        addVolLobe(V(0, H * 0.86, 0), V(0, 1, 0), R * 0.86, R * 0.68, 1.02, [wT(H * 0.86), 0.16 * S.flex, 0.08], 1.4, 2.6);
+        for (let k = 0; k < 4; k++) {
+          const az = k * 1.5708 + rnd() * 0.28, yf = (k & 1) ? 0.66 : 0.48, dr = R * ((k & 1) ? 0.36 : 0.40);
+          const sz = R * ((k & 1) ? 0.82 : 0.90);
+          addVolLobe(V(Math.cos(az) * dr, H * yf, Math.sin(az) * dr), V(Math.cos(az), 0.50, Math.sin(az)).normalize(), sz, sz * 0.76, 0.80 + (k & 1) * 0.10, [wT(H * yf), 0.16 * S.flex, 0.08], 0.8 + k * 0.4, 1.8 + k);
+        }
+      }
+    }
   } else {
-    const trunkH = H * (S.column ? 0.92 : S.trunk + 0.15); const tPts = []; let p = V(0, 0, 0), lean = V((rnd() - 0.5) * 0.18, 1, (rnd() - 0.5) * 0.18).normalize();
-    for (let i = 0; i <= 6; i++) { tPts.push(p.clone()); lean.x += (rnd() - 0.5) * 0.14; lean.z += (rnd() - 0.5) * 0.14; lean.normalize(); p = p.clone().addScaledVector(lean, trunkH / 6); }
-    const tR = tPts.map((_, i) => S.r * (1.25 - 0.75 * i / 6) * (i === 0 ? 1.3 : 1)); const wT = y => 0.11 * S.flex * (y / H) ** 2;
-    const sub = a => lod === 2 ? [a[0], a[a.length - 1]] : (lod === 1 && a.length >= 5 ? [a[0], a[Math.floor(a.length * 0.35)], a[Math.floor(a.length * 0.7)], a[a.length - 1]] : a);
-    const subB = a => lod === 1 && a.length >= 5 ? [a[0], a[2], a[4]] : sub(a);
-    tube(sub(tPts), sub(tR), radS[0], sub(tPts).map(q => [wT(q.y), 0, 0]), 0, 0, true);
-    const maxVisBranch = lod === 1 ? Math.min(5, Math.ceil(S.nP * 0.65)) : S.nP;
-    const effNP = lod === 1 ? Math.min(S.nP, S.column ? 8 : 5) : S.nP;
-    const effNS = lod === 1 ? Math.min(S.nS, 2) : S.nS;
-    for (let j = 0; j < effNP; j++) {
-      const ft = S.column ? 0.12 + 0.86 * j / effNP : S.trunk + (1 - S.trunk) * (j + rnd() * 0.7) / effNP, at = along(tPts, Math.min(0.98, ft));
-      const az = j * 2.39996 + rnd() * 0.7, el = S.pElev + (rnd() - 0.5) * 0.3, dir = V(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).lerp(at.d, S.column ? 0 : 0.15);
-      const len = H * S.pLen * (0.75 + rnd() * 0.5) * (S.column ? 1 - 0.5 * ft : 1), ph1 = rnd() * 6.28, r0 = S.r * (S.column ? 0.22 : 0.55) * (1 - 0.4 * ft), w0 = wT(at.p.y);
-      const pP = grow(at.p, dir, len, 4, S.droop, 0.3); const wP = i => 0.26 * S.flex * (i / 4) * (len / 5);
-      if (lod < 2 && j < maxVisBranch) tube(subB(pP), subB(pP.map((_, i) => r0 * (1 - 0.7 * i / 4))), radS[1], subB(pP.map((_, i) => [w0, wP(i), 0])), ph1, 0, false);
-      if (lod === 2 && S.column && j % 2) continue;
-      for (let k = 0; k < effNS; k++) {
-        const t2 = 0.35 + 0.65 * (k + rnd() * 0.6) / effNS, a2 = along(pP, Math.min(0.99, t2)), ph2 = rnd() * 6.28;
-        const d2 = a2.d.clone().applyAxisAngle(V(rnd() - 0.5, 1, rnd() - 0.5).normalize(), (rnd() - 0.5) * 2.2); d2.y += S.column ? -0.4 : 0.25; d2.normalize();
-        const len2 = len * S.sLen * (0.7 + rnd() * 0.5), wP0 = wP(t2 * 4), r2 = r0 * 0.45 * (1 - 0.5 * t2);
-        const sP = grow(a2.p, d2, len2, 3, S.droop * 1.4, 0.4); const wS = i => 0.32 * S.flex * (i / 3) * (len2 / 3);
-        if (lod === 0) tube(sP, sP.map((_, i) => r2 * (1 - 0.65 * i / 3)), radS[2], sP.map((_, i) => [w0, wP0, wS(i)]), ph1, ph2, false);
-        const tips = [];
-        if (lod === 2) tips.push([sP[2].clone().lerp(sP[3], 0.88), wS(3)]);
-        else if (lod === 0 && S.nT) {
-          for (let m = 0; m < S.nT; m++) { const t3 = 0.4 + 0.6 * (m + rnd() * 0.5) / S.nT, a3 = along(sP, Math.min(0.99, t3)); const d3 = a3.d.clone().applyAxisAngle(V(rnd() - 0.5, 1, rnd() - 0.5).normalize(), (rnd() - 0.5) * 2.4); d3.y += 0.15; d3.normalize();
-            const len3 = len2 * 0.5 * (0.7 + rnd() * 0.6), tP = grow(a3.p, d3, len3, 2, S.droop * 1.6, 0.5), wS0 = wS(t3 * 3);
-            tube(tP, tP.map((_, i) => r2 * 0.35 * (1 - 0.6 * i / 2)), radS[3], tP.map((_, i) => [w0, wP0, wS0 + 0.12 * S.flex * i / 2]), ph1, ph2, false); tips.push([tP[2], wS0 + 0.12 * S.flex]); }
-          tips.push([sP[3], wS(3)]);
-        } else {
-          // LOD1: single outer cluster per secondary branch (eliminates duplicate overlapping sP[3] cards!)
-          tips.push([sP[3], wS(3)]);
+    // Family 1: Jakarta Broadleaf Shade (1A Trembesi/Beringin, 1B Angsana/Mahoni, 1C Tabebuya, 1D Flamboyan/Bungur)
+    const trunkTop = H * (S.trunk + 0.14);
+    const crownBase = H * S.trunk;
+    const crownH = Math.max(2.2, H - crownBase);
+    const crownMidY = crownBase + crownH * (S.umbrella ? 0.54 : 0.56);
+    const leanX = (rnd() - 0.5) * 0.28, leanZ = (rnd() - 0.5) * 0.28;
+    const tPts = far
+      ? [V(0, 0, 0), V(leanX, trunkTop, leanZ)]
+      : [V(0, 0, 0), V(leanX * 0.45, trunkTop * 0.54, leanZ * 0.45), V(leanX, trunkTop, leanZ)];
+    tube(tPts, tPts.map((_, i) => S.r * (1.28 - 0.62 * i / (tPts.length - 1))), 3, tPts.map(q => [wT(q.y), 0, 0]), 0, 0, true);
+
+    const limbPh = [1.1, 2.7, 4.3];
+    if (!far) {
+      const forkBase = tPts[1].clone().lerp(tPts[2], 0.58);
+      for (let j = 0; j < 3; j++) {
+        const az = j * 2.0944 + rnd() * 0.45, limbR = R * 0.44, limbY = crownBase + crownH * (S.umbrella ? 0.38 : 0.44);
+        const end = V(forkBase.x + Math.cos(az) * limbR, limbY, forkBase.z + Math.sin(az) * limbR);
+        tube([forkBase, end], [S.r * 0.52, S.r * 0.20], 3, [[wT(forkBase.y), 0, 0], [wT(limbY), 0.20 * S.flex, 0]], limbPh[j], 0, false);
+        if (S.aerial && j < 2) {
+          const rTop = forkBase.clone().lerp(end, 0.72), rBot = V(rTop.x + (rnd() - 0.5) * 0.3, 0.05, rTop.z + (rnd() - 0.5) * 0.3);
+          tube([rTop, rBot], [0.06, 0.05], 3, [[wT(rTop.y) * 0.5, 0.05, 0], [0, 0, 0]], limbPh[j], 0, false);
         }
-        for (const [tp, wsT] of tips) clusters.push({ c: tp, w: [w0, wP0, wsT + 0.05], ph1, ph2, r: S.cl * (0.75 + rnd() * 0.5) });
-      }
-      if (!S.column) clusters.push({ c: pP[4].clone().lerp(pP[3], 0.4).add(V(0, S.cl * 0.4, 0)), w: [w0, wP(3.6), 0.04], ph1, ph2: ph1 * 1.3, r: S.cl * 1.25 }); // pengisi tajuk: menutup lubang antar cluster ujung
-      /* Akar gantung khas Beringin tua Jakarta (LOD dekat/menengah, 100% alami!) */
-      if (S.name === 'beringin' && lod < 2 && j < 5 && rnd() < 0.68) {
-        const rootTop = pP[2].clone().lerp(pP[3], 0.4), rootBot = V(rootTop.x + (rnd() - 0.5) * 0.4, 0.05, rootTop.z + (rnd() - 0.5) * 0.4);
-        const rPts = [rootTop, rootTop.clone().lerp(rootBot, 0.5).add(V((rnd() - 0.5) * 0.22, 0, (rnd() - 0.5) * 0.22)), rootBot];
-        tube(rPts, [0.065, 0.045, 0.055], 3, [[w0 * 0.5, 0.06, 0], [w0 * 0.25, 0.03, 0], [0, 0, 0]], ph1, 0, false);
       }
     }
-    // daun: kartu cluster, normal dibengkokkan ke arah luar tajuk (shading volumetrik), AO interior tajuk
-    const cc = clusters.reduce((a, q) => a.add(q.c), V(0, 0, 0)).multiplyScalar(1 / Math.max(1, clusters.length)); let cr = 0; clusters.forEach(q => cr = Math.max(cr, q.c.distanceTo(cc))); cr = Math.max(cr, 1);
-    if (lod === 2 && clusters.length) { /* [OPSI 1 VOLUMETRIC MULTI-LOBE DOME-CROSS] 4 lobus 3D organik (puncak + 3 perimeter 120°) x 2 kartu miring 45° ortogonal -> volume penuh anti gepeng dengan -47% overdraw! */
-      const K = Math.min(clusters.length, S.column ? 4 : (S.shrub ? 3 : 4));
-      let apex = clusters[0];
-      for (const q of clusters) if (q.c.y > apex.c.y) apex = q;
-      const seeds = [apex];
-      while (seeds.length < K) { let best = null, bd = -1; for (const q of clusters) { let d = 1e9; for (const s0 of seeds) d = Math.min(d, q.c.distanceTo(s0.c)); if (d > bd) { bd = d; best = q; } } seeds.push(best); }
-      const grp = seeds.map(() => []); for (const q of clusters) { let bi = 0, bd = 1e9; seeds.forEach((s0, i) => { const d = q.c.distanceTo(s0.c); if (d < bd) { bd = d; bi = i; } }); grp[bi].push(q); }
-      const merged = [];
-      grp.forEach(g2 => {
-        if (!g2.length) return;
-        const c = g2.reduce((a, q) => a.add(q.c), V(0, 0, 0)).multiplyScalar(1 / g2.length);
-        let r = 0, wx = 0, wy = 0, wz = 0;
-        for (const q of g2) {
-          r = Math.max(r, q.c.distanceTo(c) + q.r * 0.72);
-          wx = Math.max(wx, q.w[0]); wy += q.w[1]; wz = Math.max(wz, q.w[2]);
-        }
-        wy /= g2.length;
-        merged.push({ c, w: [wx, wy, wz], ph1: g2[0].ph1, ph2: g2[0].ph2, r: Math.max(r, S.cl * 1.08) });
-      });
-      clusters.length = 0; clusters.push(...merged);
+
+    const szApex = Math.min(R * (S.umbrella ? 0.96 : 0.92), crownH * 0.90);
+    const szLobe = Math.min(R * (S.umbrella ? 0.88 : 0.84), crownH * 0.84);
+    const lobeR = R * (S.umbrella ? 0.42 : 0.38);
+    const apexH = szApex * (S.umbrella ? 0.78 : 0.88);
+    const lobeH = szLobe * (S.umbrella ? 0.76 : 0.86);
+    const apexY = Math.min(crownMidY + crownH * 0.16, S.H * 1.12 - apexH * 0.62);
+    const seedAz = rnd() * 6.283;
+    if (far) {
+      addVolLobe(V(leanX, apexY, leanZ), V(0, 1, 0), szApex, apexH, 1.02, [wT(apexY), 0.16 * S.flex, 0.08], 1.7, 3.1);
+      for (let i = 0; i < 3; i++) {
+        const az = seedAz + i * 2.0944 + (rnd() - 0.5) * 0.22;
+        const ctr = V(leanX + Math.cos(az) * lobeR, crownMidY - crownH * 0.06, leanZ + Math.sin(az) * lobeR);
+        addVolLobe(ctr, V(Math.cos(az), 0.42, Math.sin(az)).normalize(), szLobe, lobeH, 0.82 + (i === 0 ? 0.08 : 0), [wT(ctr.y), 0.20 * S.flex, 0.12], limbPh[i], limbPh[i] * 1.5);
+      }
+    } else {
+      // 6 full XYZ 3-plane volumetric clouds: 1 apex dome + 4 perimeter lobes + 1 mid-core filler
+      addVolLobe(V(leanX, apexY, leanZ), V(0, 1, 0), szApex, apexH, 1.02, [wT(apexY), 0.18 * S.flex, 0.10], 1.9, 3.4);
+      addVolLobe(V(leanX, crownMidY + crownH * 0.02, leanZ), V(Math.cos(seedAz + 0.8), 0.6, Math.sin(seedAz + 0.8)).normalize(), szApex * 0.90, apexH * 0.88, 0.86, [wT(crownMidY), 0.20 * S.flex, 0.12], 2.3, 3.9);
+      for (let i = 0; i < 4; i++) {
+        const az = seedAz + i * 1.5708 + (rnd() - 0.5) * 0.22;
+        const yOff = crownH * ((i & 1) ? 0.08 : -0.08);
+        const ctr = V(leanX + Math.cos(az) * lobeR, crownMidY + yOff, leanZ + Math.sin(az) * lobeR);
+        const ph = limbPh[i % 3];
+        addVolLobe(ctr, V(Math.cos(az), 0.42, Math.sin(az)).normalize(), szLobe, lobeH, 0.80 + (i & 1) * 0.12, [wT(ctr.y), 0.22 * S.flex, 0.14], ph, ph * 1.6 + i);
+      }
     }
-    const T = L, nC = [4, 2, 2][lod], cU0 = S.cell / ATLAS_N, cU1 = (S.cell + 1) / ATLAS_N, pad = 6 / (C0 * ATLAS_N), vPad = 6 / C0;
-    for (const q of clusters) {
-      const out = q.c.clone().sub(cc).normalize(), rel = q.c.distanceTo(cc) / cr;
-      const ao = lod === 2
-        ? (0.56 + 0.44 * THREE.MathUtils.clamp(rel * 0.62 + (q.c.y - cc.y) / cr * 0.56 + 0.34, 0, 1))
-        : (0.66 + 0.34 * THREE.MathUtils.clamp(rel * 0.8 + (q.c.y - cc.y) / cr * 0.35 + 0.2, 0, 1));
-      const baseAz = Math.atan2(out.z, out.x) + (rnd() - 0.5) * 0.35;
-      for (let k = 0; k < nC; k++) {
-        let nrm;
-        if (lod === 2) {
-          /* Dual 45°-pitched orthogonal dome-cross (ny ~0.55..0.65, azimuth ±90°): tidak pernah rata pancake & tidak pernah tipis edge-on dari kamera iso 35°! */
-          const az = baseAz + (k === 0 ? 0.7854 : -0.7854) + (rnd() - 0.5) * 0.22;
-          const elev = k === 0 ? (0.62 + rnd() * 0.10) : (0.44 + rnd() * 0.12);
-          const hScale = Math.sqrt(Math.max(0.05, 1 - elev * elev));
-          nrm = V(Math.cos(az) * hScale, elev, Math.sin(az) * hScale).normalize();
-        } else {
-          nrm = out.clone().lerp(V(rnd() - 0.5, rnd() - 0.2, rnd() - 0.5).normalize(), 0.55).normalize();
-        }
-        const up = Math.abs(nrm.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0);
-        const ta = new THREE.Vector3().crossVectors(nrm, up).normalize().applyAxisAngle(nrm, rnd() * 6.28), tb = new THREE.Vector3().crossVectors(nrm, ta).normalize();
-        /* LOD2 dome-cross ukuran proporsional (1.76) menutup tajuk padat 3D tanpa melampaui amplop LOD1 */
-        const sz = q.r * [2.0, 3.05, 1.82][lod] * (0.90 + rnd() * 0.20);
-        const ctr = q.c.clone().addScaledVector(nrm, (rnd() - 0.35) * q.r * (lod === 2 ? 0.16 : 0.6)).addScaledVector(out, lod === 2 ? q.r * 0.08 : 0), base = T.P.length / 3;
-        const shN = lod === 2
-          ? out.clone().lerp(V(0, 0.48, 0), 0.28).lerp(nrm, 0.18).normalize()
-          : out.clone().lerp(nrm, 0.3).normalize();
-        const lph = rnd(), tint = 0.85 + rnd() * 0.28;
-        [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]].forEach(([u, v, uu, vv]) => { const pp = ctr.clone().addScaledVector(ta, u * sz / 2).addScaledVector(tb, v * sz / 2);
-          T.P.push(pp.x, pp.y, pp.z); T.N.push(shN.x, shN.y, shN.z); const lb = lod === 2 ? 1.10 : 1; T.C.push(ao * tint * S.tint[0] * lb, ao * tint * S.tint[1] * lb, ao * tint * S.tint[2] * lb); T.UV.push(THREE.MathUtils.lerp(cU0 + pad, cU1 - pad, uu), THREE.MathUtils.lerp(vPad, 1 - vPad, vv));
-          T.WI.push(...q.w); T.PH.push(q.ph1, q.ph2); T.LF.push(ctr.x, ctr.y, ctr.z, lph); });
-        T.I.push(base, base + 1, base + 2, base, base + 2, base + 3); } }
   }
   const mk = B => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(B.N, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(B.C, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.UV, 2)); g.setAttribute('aWind', new THREE.Float32BufferAttribute(B.WI, 3));
@@ -491,10 +629,10 @@ function treeMat(leaf, far) {
         normal = normalize(vNormal);`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <alphatest_fragment>', `// lean alpha-cutout + mipmap coverage preservation + exact diurnal/weather albedo alignment (ZERO leaf-flip shimmer!)
         #ifdef TREE_FAR
-          float baseThr = mix(0.30, 0.46, smoothstep(0.28, 1.10, uZoom));
-          float thr = clamp(baseThr - clamp(fwidth(vTUv.x) * ${CELL * ATLAS_N}.0 * 0.04, 0.0, 0.14), 0.22, 0.48);
+          float baseThr = mix(0.28, 0.44, smoothstep(0.28, 1.10, uZoom));
+          float thr = clamp(baseThr - clamp(max(fwidth(vTUv.x), fwidth(vTUv.y)) * ${CELL * ATLAS_COLS}.0 * 0.04, 0.0, 0.14), 0.20, 0.46);
         #else
-          float thr = 0.50 - clamp(fwidth(vTUv.x) * ${CELL * ATLAS_N}.0 * 0.035, 0.0, 0.16);
+          float thr = 0.48 - clamp(max(fwidth(vTUv.x), fwidth(vTUv.y)) * ${CELL * ATLAS_COLS}.0 * 0.035, 0.0, 0.16);
         #endif
         #ifdef TREE_A2C
           diffuseColor.a = clamp((diffuseColor.a - thr) / max(fwidth(diffuseColor.a), 0.001) + 0.5, 0.0, 1.0);
@@ -505,11 +643,11 @@ function treeMat(leaf, far) {
         float _wT = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? wetAt(vWPos.xz) : 0.0;
         float _nTree = vnoise(vWPos.xz * 0.48 + vWPos.y * 0.36);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 1.01, 0.90), smoothstep(0.55, 0.75, _nTree) * 0.34) * mix(1.0, 0.70, _wT);
-        { /* Exact diurnal tropical albedo (matches original morning/noon/golden-hour/overcast depth!) */
+        { /* Balanced natural Jakarta tropical albedo (harmonized with Monas lawn under midday sun!) */
           float _mA = smoothstep(5.5, 7.2, uHour) * (1.0 - smoothstep(8.4, 10.6, uHour));
           float _hA = smoothstep(1.4, 8.8, vWPos.y);
-          float _dA = 0.82 + 0.30 * _nTree;
-          vec3 _rT = mix(vec3(0.88, 1.04, 0.86), vec3(0.92, 1.08, 0.94), _mA * 0.35);
+          float _dA = 0.78 + 0.28 * _nTree;
+          vec3 _rT = mix(vec3(0.92, 0.98, 0.90), vec3(0.95, 1.02, 0.94), _mA * 0.35);
           diffuseColor.rgb *= mix(_rT * _dA * (0.72 + 0.34 * _hA), vec3(1.0), uCel);
         }`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
@@ -530,8 +668,8 @@ function treeMat(leaf, far) {
             float _b1 = max(dot(-_Vd2, uSunDir), 0.0);
             float _backSun = (_b1 * _b1) * 0.85 + max(dot(-_Nt2, _sunV2), 0.0) * 0.38 + _wrapS;
             float _thinEdge = _fresT2 * (0.42 + 0.58 * _canH2);
-            vec3 _sssTint = mix(vec3(0.98, 1.30, 0.58), vec3(1.38, 1.06, 0.36), _warmT2);
-            reflectedLight.directDiffuse += diffuseColor.rgb * _sssTint * uSunCol * (_backSun * (0.68 + 0.30 * _warmT2) + _thinEdge * 0.48) * _sunGate;
+            vec3 _sssTint = mix(vec3(0.86, 1.10, 0.48), vec3(1.24, 0.96, 0.32), _warmT2);
+            reflectedLight.directDiffuse += diffuseColor.rgb * _sssTint * uSunCol * (_backSun * (0.42 + 0.22 * _warmT2) + _thinEdge * 0.28) * _sunGate;
           }
         }`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -573,6 +711,39 @@ function treeDepthMat(leaf, far) { const m = new THREE.MeshDepthMaterial({ depth
 const _leafFMat = treeMat(true, true), _dLFMat = treeDepthMat(true, true);
 const TMAT = { wood: treeMat(false), leaf: treeMat(true), dW: treeDepthMat(false), dL: treeDepthMat(true), woodF: treeMat(false, true), leafF: _leafFMat, dWF: treeDepthMat(false, true), dLF: _dLFMat };
 _vpM('atlas+mats', _vpt); _vpt = performance.now();
+let activeLeafAtlas = leafAtlas;
+const leafAtlasMats = [TMAT.leaf, TMAT.leafF, TMAT.dL, TMAT.dLF];
+const bindLeafAtlasMat = (m) => { if (!m) return; leafAtlasMats.push(m); if (activeLeafAtlas) m.map = activeLeafAtlas; };
+/* [VEG ATLAS v2] Upgrade sync fallback to content-addressed 1024x1024 Nano Banana 4x4 WebP botanical atlas without blocking boot. */
+if (typeof fetch === 'function' && typeof createImageBitmap === 'function' && !/[?&]notreetex/.test(location.search)) {
+  (async () => {
+    try {
+      const url = assetManager.resolveUrl('assets/vegetation/foliage-atlas.webp');
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+      const blob = await res.blob();
+      const bm = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY' });
+      const tex = new THREE.Texture(bm);
+      tex.flipY = false;
+      tex.premultiplyAlpha = false;
+      tex.generateMipmaps = true;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = Math.min(CFG.anisotropy || (CFG.mobileLite ? 4 : 8), renderer.capabilities.getMaxAnisotropy());
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      const origDispose = tex.dispose.bind(tex);
+      tex.dispose = () => { bm.close?.(); origDispose(); };
+      if (CFG.mobileLite) tex.onUpdate = () => { bm.close?.(); tex.image = null; tex.onUpdate = null; };
+      tex.needsUpdate = true;
+      ctx.resources?.markShared?.(tex);
+      const prev = activeLeafAtlas;
+      activeLeafAtlas = tex;
+      for (const m of leafAtlasMats) m.map = tex;
+      ctx.leafAtlas = tex;
+      if (prev && prev !== tex) prev.dispose?.();
+    } catch (e) { console.warn('[VEG ATLAS v2] foliage-atlas.webp gagal dimuat, tetap fallback prosedural', e); }
+  })();
+}
 /* Proteksi penuh kawasan Taman Monas & Silang Monas (permintaan Alex: vegetasi Monas 100% dibiarkan utuh!) */
 const _MONAS_C = ctx.state.MONAS ? ctx.state.MONAS.c : [-39.25, -908.0];
 const isMonasZone = (x, z) => Math.abs(x - _MONAS_C[0]) < 430 && Math.abs(z - _MONAS_C[1]) < 430;
@@ -3581,9 +3752,14 @@ _vpM('luBake', _vpt); _vpt = performance.now();
   const MF = monasFenceSet(ctx), MF_TUGU = new Set(MF.tugu.map(f => f.src));
   const monasGreen = new THREE.Color().setRGB(0.085, 0.205, 0.13, THREE.SRGBColorSpace);
   const isPetojoParkingWall = (b, pts) => b.k === 'wall' && pts.length >= 2 && pts.every(([x, z]) => x >= -845 && x <= -645 && z >= -1295 && z <= -1240);
+  // Suppress blocking solid blue-grey OSM wall w1160588281 across Stasiun Gambir Pintu Timur (replaced by open gate + waterfall wall south of crossing in gambir-public-realm.js).
+  const isGambirEastGateBarrier = (b, pts) => {
+    if (b.id === 'w1160588281') return true;
+    return b.k === 'wall' && pts.length >= 2 && pts.every(([x, z]) => x >= 377 && x <= 388 && z >= -794 && z <= -767);
+  };
   const carRoads = carRoadsFrom(ROADS), kerbFit = { ways: 0, moved: 0, dropped: 0 };
   const publicIrtiAccess = irtiAccess(REC.r, pts2);
-  for (const b of (DX.bar?.d || [])) { const mapped = pts2(b.p), raw = b.k==='fence' ? irtiFence(mapped, publicIrtiAccess) : mapped; if (raw.length<2 || MF_TUGU.has(b) || isDprMainGateBarrier(raw) || isPetojoParkingWall(b, raw)) continue; const isMonas = MF.srcSet.has(b); let [r, g, bl, h0, kind] = KC[b.k]; const rawH = Number(b.h); let h = Math.min(4.8, Math.max(0.5, (Number.isFinite(rawH) && rawH > 0 && rawH <= 6.0) ? rawH : h0)); let u = 0; let col = new THREE.Color().setRGB(r, g, bl, THREE.SRGBColorSpace);
+  for (const b of (DX.bar?.d || [])) { const mapped = pts2(b.p), raw = b.k==='fence' ? irtiFence(mapped, publicIrtiAccess) : mapped; if (raw.length<2 || MF_TUGU.has(b) || isDprMainGateBarrier(raw) || isPetojoParkingWall(b, raw) || isGambirEastGateBarrier(b, raw)) continue; const isMonas = MF.srcSet.has(b); let [r, g, bl, h0, kind] = KC[b.k]; const rawH = Number(b.h); let h = Math.min(4.8, Math.max(0.5, (Number.isFinite(rawH) && rawH > 0 && rawH <= 6.0) ? rawH : h0)); let u = 0; let col = new THREE.Color().setRGB(r, g, bl, THREE.SRGBColorSpace);
     let y0 = 0; if (isMonas) { kind = 3; col = monasGreen; y0 = MONAS_FENCE.kerbH; h = MF_TUGU.has(b) ? MONAS_FENCE.innerPanelH : MONAS_FENCE.panelH; }
     const runs = isMonas ? [raw] : fitBarrierToKerb(raw, carRoads); if (runs[0] !== raw) { kerbFit.ways++; kerbFit.moved += runs.moved || 0; kerbFit.dropped += runs.dropped || 0; }
     for (const pts of runs) for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); if (l < 0.1) continue; const nx = (bz - az) / l, nz = -(bx - ax) / l;
@@ -3668,12 +3844,12 @@ function stepFlags(t, dt = 0.016) { if (!flagMesh) return;
 /* ---------- monumen bernama (posisi OSM, pahatan detail arsitektural & perunggu PBR) ---------- */
 const bronze = patch(new THREE.MeshStandardMaterial({ color: 0x6f5337, roughness: 0.36, metalness: 0.86 }), 'bronze', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    { vec4 bp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.6);
+    { vec4 bp = sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.6, 0.0);
       float patina = smoothstep(0.55, 0.88, bp.b) * 0.32;
       diffuseColor.rgb = mix(diffuseColor.rgb * (0.9 + 0.16 * bp.r), vec3(0.26, 0.44, 0.38), patina); }`); });
 const stoneM = patch(new THREE.MeshStandardMaterial({ color: 0xd1cab9, roughness: 0.68 }), 'stone', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    { vec4 sp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.45);
+    { vec4 sp = sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.45, 0.0);
       diffuseColor.rgb *= (0.91 + 0.14 * sp.b) * mix(0.8, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 2.2)) * (1.0 - 0.22 * wetAt(vWPos.xz)); }`); });
 {
   const geo = { b: [], s: [] }; const add = (g, k, id, x, z, rot = 0) => { g.rotateY(rot); g.translate(x, 0, z); g.deleteAttribute('uv'); geo[k].push(setMeta(g.index ? g.toNonIndexed() : g, id)); };
@@ -4222,6 +4398,6 @@ window.__vegProf = _vp;
     _jpoGrid.clear();
   });
   Object.assign(ctx, {
-    ATLAS_N, CELL, GRASS_K, JET_ARR, JET_SPEC, LAMP_CONES, SPEC, TGROUPS, TMAT, TREES, TREE_STATS, bronze, colorize, dust, dustMat, fallMat, falling, grass, grassGeo, grassU, leafAtlas, moteMat, motes, pathOf, stepFlags, updateTreeLOD
+    ATLAS_N, CELL, GRASS_K, JET_ARR, JET_SPEC, LAMP_CONES, SPEC, TGROUPS, TMAT, TREES, TREE_STATS, bindLeafAtlasMat, bronze, colorize, dust, dustMat, fallMat, falling, grass, grassGeo, grassU, leafAtlas: activeLeafAtlas, moteMat, motes, pathOf, stepFlags, updateTreeLOD
   });
 }

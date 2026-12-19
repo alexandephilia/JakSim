@@ -192,11 +192,13 @@ test('4. SimCity Closed-Loop Parking <-> Pedestrian <-> Layer 0: parkVehicle emi
   assert.equal(navWorld.sample(h.x, h.z, h.y).walkable, true, 'car door egress must land strictly on walkable NavField');
 });
 
-test('5. Tahap 2B Anti-Monolith Traffic Extraction: modular parking, appearance & HUD extracted with 0 Math.random()', () => {
+test('5. Anti-Monolith Traffic Extraction & Purge: modular parking/appearance/HUD/lane-connectors with 0 Math.random()', () => {
   const mods = [
     'src/sim/traffic/parking/surface-parking-manager.js',
     'src/sim/traffic/lifecycle/appearance-catalog.js',
     'src/sim/traffic/diagnostics/traffic-audit-hud.js',
+    'src/sim/traffic/routing/lane-connectors.js',
+    'src/sim/traffic-events.js',
   ];
   for (const rel of mods) {
     const src = fs.readFileSync(path.resolve(rel), 'utf8');
@@ -205,8 +207,11 @@ test('5. Tahap 2B Anti-Monolith Traffic Extraction: modular parking, appearance 
     assert.doesNotMatch(stripped, /\bMath\.random\s*\(/, `${rel} must never call Math.random()`);
   }
   const tr = fs.readFileSync(path.resolve('src/sim/traffic.js'), 'utf8');
-  assert.ok(tr.split('\n').length <= 9050, `traffic.js must shrink below 9050 lines after Tahap 2B extraction (got ${tr.split('\n').length})`);
+  assert.ok(tr.split('\n').length <= 8250, `traffic.js must stay <= 8250 lines after SPBU/hail/incident/chokepoint purge (got ${tr.split('\n').length})`);
+  const te = fs.readFileSync(path.resolve('src/sim/traffic-events.js'), 'utf8');
+  assert.ok(te.split('\n').length <= 280, `traffic-events.js must stay <= 280 lines after incident/siren purge (got ${te.split('\n').length})`);
   assert.match(tr, /createSurfaceParkingManager\(/, 'traffic.js must delegate surface parking to modular manager');
   assert.match(tr, /createVehicleAppearanceCatalog\(/, 'traffic.js must delegate appearance catalog to modular file');
   assert.match(tr, /attachTrafficAuditHud\(/, 'traffic.js must delegate audit HUD to modular file');
+  assert.match(tr, /createJunctionLaneConnectorSystem\(/, 'traffic.js must wire Cities: Skylines pre-computed junction lane connectors');
 });

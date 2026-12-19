@@ -1115,12 +1115,12 @@ test('(n) Clean human steering hysteresis, per-tick A* budget & traffic compound
     + '\n' + stripJsComments(read('src/sim/pedestrian/locomotion/steering-avoidance.js'))
     + '\n' + stripJsComments(read('src/sim/pedestrian/index.js'));
   assert.match(hSimCode, /dodgeSide/);
-  assert.match(hSimCode, /let pathBudget = 6;/);
+  assert.match(hSimCode, /let pathBudget = (?:6|Math\.max\(\d+, Math\.ceil\(PEDS\.length \/ \d+\)\));/);
   assert.match(hSimCode, /h\.smDirX \+=/);
 
   const trCode = stripJsComments(read('src/sim/traffic.js'));
-  assert.match(trCode, /if \(e\.xws && !e\.isToll && !cfdBlk && !me\._emergency && !\(e\._internalJuncId >= 0\)/, '2-OFF keep-zebra-clear must exclude compound intersection boxes');
-  assert.match(trCode, /if \(!e\.isToll && !isCfdBlock && !isEmerg && !\(e\._internalJuncId >= 0\) && \(e\.xws \|\| me\.nx\?\.xws\)/, '2H2 keep-zebra-clear must exclude compound intersection boxes');
+  assert.match(trCode, /if \(e\.xws && !e\.isToll && !cfdBlk && !\(e\._internalJuncId >= 0\)/, '2-OFF keep-zebra-clear must exclude compound intersection boxes');
+  assert.match(trCode, /if \(!e\.isToll && !isCfdBlock && !\(e\._internalJuncId >= 0\) && \(e\.xws \|\| me\.nx\?\.xws\)/, '2H2 keep-zebra-clear must exclude compound intersection boxes');
 });
 
 test('(o) Decoupled clocks & WorldContext contracts (#68, #73, #74)', () => {
@@ -1168,8 +1168,8 @@ test('(o) Decoupled clocks & WorldContext contracts (#68, #73, #74)', () => {
   assert.match(hudCode, /if \(dh >= 0\.15 - 1e-9\) CITY_SCHED\.scrubBurst = 2\.5;/);
 
   const teCode = stripJsComments(read('src/sim/traffic-events.js'));
-  assert.match(teCode, /const _familyCooldownUntil = new Map\(\);/);
-  assert.match(teCode, /inc\.veh\._incCooldownUntil = \(Number\.isFinite\(simT\) \? simT : _simTime\) \+ 300;/);
+  assert.match(teCode, /triggerBreakdown:\s*\(\)\s*=>\s*null/);
+  assert.match(teCode, /triggerCollision:\s*\(\)\s*=>\s*null/);
 
   const trCode = stripJsComments(read('src/sim/traffic.js'));
   assert.match(trCode, /const liveStore = ctx\.worldStore \|\| ctx\.worldStateStore \|\| null;/);

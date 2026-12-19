@@ -21,11 +21,13 @@ import {
   SURF_SOLID,
   MIN_HUMAN_SEP_M,
 } from '../contracts/states.js';
+import { computePauseSafeIndoorDuration } from '../cognition/utility-brain.js';
 
 export function createActivityRunner({ ctx, navWorld, citizenLedger, localCrowdNav, spatialHash, wCtx, stats, rng }) {
   const _smpNow  = { walkable: false, surf: 0, y: 0.24, clearanceM: 0, gradX: 0, gradZ: 0, isBusway: false, isRoad: false };
   const _snapTmp = { found: false, x: 0, z: 0, y: 0.24, surf: 0, clearanceM: 0 };
   const _vehTmp  = { hit: false, x: 0, z: 0, vehSpeed: 0, pushX: 0, pushZ: 0 };
+  const _pedSigTmp = { found: false, signal: 'G', remainingSec: 99, isAmber: false, junctionId: -1, armIdx: -1 };
 
   function _findSpacedExit(h, bx, bz) {
     const minSep = MIN_HUMAN_SEP_M + 0.14;
@@ -62,29 +64,54 @@ export function createActivityRunner({ ctx, navWorld, citizenLedger, localCrowdN
     }
   }
 
+  function queryMidCrosswalkUrgency(x, z) {
+    const jc = ctx.junctionController;
+    if (jc && typeof jc.queryPedestrianSignalAt === 'function') {
+      const q = jc.queryPedestrianSignalAt(x, z, 20, _pedSigTmp);
+      if (q.found) {
+        const urgent = q.signal === 'y' || q.signal === 'r' || (q.remainingSec > 0 && q.remainingSec <= 3.8);
+        return { urgent, signal: q.signal, remainingSec: q.remainingSec };
+      }
+    }
+    if (localCrowdNav?.queryVehicleBlock) {
+      const vb = localCrowdNav.queryVehicleBlock(x, z, 0.3, 2.2, _vehTmp);
+      if (vb && vb.hit && (vb.vehSpeed ?? 0) > 1.5) return { urgent: true, signal: 'y', remainingSec: 1.5 };
+    }
+    return { urgent: false, signal: 'G', remainingSec: 99 };
+  }
+
   function isCrosswalkSafeToEnter(x, z, dirX, dirZ) {
     const px = x + dirX * 1.4, pz = z + dirZ * 1.4;
-    if (ctx.junctionController && ctx.junctionController.getPedestrianSignal) {
-      const pSig = ctx.junctionController.getPedestrianSignal(px, pz);
-      if (pSig === 'red' || pSig === false) {
-        return { allow: false, code: WAIT_CROSSWALK_SIGNAL, label: 'Menunggu APILL penyeberangan' };
+    const jc = ctx.junctionController;
+    if (jc && typeof jc.queryPedestrianSignalAt === 'function') {
+      const q = jc.queryPedestrianSignalAt(px, pz, 16, _pedSigTmp);
+      if (q.found) {
+        if (q.signal === 'r' || (q.signal === 'y' && q.remainingSec <= 2.4)) {
+          jc.recordPedestrianDemand?.(q.junctionId, q.armIdx, 1);
+          return {
+            allow: false, hasSignal: true, signal: q.signal, remainingSec: q.remainingSec,
+            code: WAIT_CROSSWALK_SIGNAL,
+            label: q.signal === 'y' ? 'Lampu kuning berkedip, menahan penyeberangan' : 'Menunggu APILL penyeberangan hijau',
+          };
+        }
+        return { allow: true, hasSignal: true, signal: q.signal, remainingSec: q.remainingSec, code: WAIT_NONE, label: '' };
       }
     }
     if (typeof ctx.isPedCrosswalkGreen === 'function') {
       const sig = ctx.isPedCrosswalkGreen(px, pz);
       if (sig === false) {
-        return { allow: false, code: WAIT_CROSSWALK_SIGNAL, label: 'Menunggu lampu penyeberangan' };
+        return { allow: false, hasSignal: true, signal: 'r', remainingSec: 0, code: WAIT_CROSSWALK_SIGNAL, label: 'Menunggu lampu penyeberangan' };
       }
     }
     if (localCrowdNav?.queryVehicleBlock) {
       for (let d = 1.2; d <= 3.6; d += 1.2) {
         const vb = localCrowdNav.queryVehicleBlock(x + dirX * d, z + dirZ * d, 0.3, 0.9, _vehTmp);
         if (vb && vb.hit && (vb.vehSpeed ?? 0) > 1.2) {
-          return { allow: false, code: WAIT_CROSSWALK_GAP, label: 'Menunggu kendaraan lewat di zebra cross' };
+          return { allow: false, hasSignal: false, signal: 'y', remainingSec: 1.0, code: WAIT_CROSSWALK_GAP, label: 'Menunggu kendaraan lewat di zebra cross' };
         }
       }
     }
-    return { allow: true, code: WAIT_NONE, label: '' };
+    return { allow: true, hasSignal: false, signal: 'G', remainingSec: 99, code: WAIT_NONE, label: '' };
   }
 
   function enterBuildingPortal(h, venue, simT) {
@@ -99,8 +126,9 @@ export function createActivityRunner({ ctx, navWorld, citizenLedger, localCrowdN
     h.st = ST_INDOOR;
     h.insideAff = venue.aff;
     h.locMode = LOC_INDOOR;
-    h.stT = 18 + rng() * 48;
+    h.stT = computePauseSafeIndoorDuration(h, wCtx, rng);
     stats.buildingEntries++;
+    ctx.bldgOccGpu?.markDirty?.();
     return true;
   }
 
@@ -118,6 +146,7 @@ export function createActivityRunner({ ctx, navWorld, citizenLedger, localCrowdN
     h.insideAff = null;
     h.locMode = LOC_WALK;
     stats.buildingExits++;
+    ctx.bldgOccGpu?.markDirty?.();
     h._portalTransitionTick = true;
     h.x = h.prevX = spot.x;
     h.z = h.prevZ = spot.z;
@@ -180,6 +209,7 @@ export function createActivityRunner({ ctx, navWorld, citizenLedger, localCrowdN
 
   return {
     releaseSeat,
+    queryMidCrosswalkUrgency,
     isCrosswalkSafeToEnter,
     enterBuildingPortal,
     exitBuildingPortal,

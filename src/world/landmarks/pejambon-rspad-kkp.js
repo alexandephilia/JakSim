@@ -5,6 +5,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mkOfficialLogoMat, mkCutoutWordmarkMat, mountLogoOnFrame } from './official-logos.js';
 import { put3DText, put3DTextOnRing, mk3DChannelMat } from './text-3d.js';
 import { putKemenagFrontageMonument, putKemenagEndScreen, putKemenagRoofCores, putKemenagEntryPlinth } from './kemenag-banteng.js';
+import { PEJAMBON_CULINARY_CURATION, buildPejambonCulinaryBlock } from './pejambon-culinary-block.js';
+import {
+  IMMANUEL_PERTAMINA_CURATION,
+  buildImmanuelPertaminaPrecinct,
+  buildPertaminaHorizontal3D,
+} from './immanuel-pertamina-precinct.js';
 
 /**
  * Curated real-world architecture metadata for the Eastern Monas / Gambir / Pejambon / Kwini /
@@ -16,7 +22,7 @@ import { putKemenagFrontageMonument, putKemenagEndScreen, putKemenagRoofCores, p
  */
 export const PEJAMBON_RSPAD_KKP_CURATION = {
   /* ---- GRAHA PERTAMINA (Jl. Medan Merdeka Timur No. 11-13) ---- */
-  w633414530: { n: 'Graha Pertamina · Tower Fastron & Tower Pertamax', h: 87, st: 3, t: 'office', own: true, note: 'Graha Pertamina (Jl. Medan Merdeka Timur No. 11-13): menara kembar lengkung hijau 20 lantai (Tower Fastron & Tower Pertamax, 87 m), sayap timur 35 m, podium atrium kaca dengan dua kanopi porte-cochère ber-tie-rod baja, & monumen logo Pertamina.' },
+  w633414530: { n: 'Grha Pertamina · Tower Fastron & East Tower', h: 87, st: 3, t: 'office', own: true, note: 'Grha Pertamina (Jl. Medan Merdeka Timur No. 11-13): menara kembar 20-21 lantai ber-mahkota parapet putih dengan logo 3D panah triwarna Pertamina resmi di kedua menara, atap skylight waffle menara timur, podium sirip diagonal & kanopi kipas melengkung, serta Gedung Parkir Grha Pertamina 35 m (Street View Mei 2025 & Satelit 2026).' },
 
   /* ---- KEMENTERIAN KELAUTAN DAN PERIKANAN (KKP) — GEDUNG MINA BAHARI I–IV ---- */
   w157490761: { n: 'Kementerian Kelautan dan Perikanan · Gedung Mina Bahari I', h: 30, st: 3, t: 'government_office', own: true, note: 'Gedung Mina Bahari I KKP RI (7 lantai, 30 m, Jl. Medan Merdeka Timur No. 16): podium granit, fasad kisi vertikal gading & kaca biru samudra menjorok ke dalam.' },
@@ -88,8 +94,10 @@ export const PEJAMBON_RSPAD_KKP_CURATION = {
   w659012895:  { n: 'Menara Perkantoran Merdeka Timur', h: 63, st: 3, t: 'office', own: true, note: 'Menara perkantoran koridor Jl. Medan Merdeka Timur (63 m, 17 lantai): fasad kaca biru-perak menjorok, pilaster batu granit, & mahkota louver aluminium.' },
   w157489864:  { n: 'Markas Komando Cadangan Strategis TNI AD (Makostrad)', h: 13.5, st: 3, t: 'government_office', own: true, note: 'Makostrad TNI AD (Jl. Medan Merdeka Timur No. 3): kompleks bersejarah berkolonade putih-krem, portiko resmi, & atap limasan genteng terakota.' },
   w490039533:  { n: 'Baketrans · Kementerian Perhubungan RI', h: 13.0, st: 3, t: 'government_office', own: true, note: 'Badan Kebijakan Transportasi (Baketrans) Kementerian Perhubungan RI (Jl. Medan Merdeka Timur No. 5): bangunan heritage Art Deco / kolonial ber-selasar & atap limasan terakota.' },
-  w490039529:  { n: 'Inspektorat Jenderal Kementerian Dalam Negeri RI', h: 21, st: 3, t: 'government_office', own: true, note: 'Gedung Inspektorat Jenderal Kemendagri RI (Jl. Medan Merdeka Timur No. 8): gedung perkantoran negara 6 lantai ber-kisi beton travertine & kaca biru.' },
-  w201183526:  { n: 'Gedung Perkantoran Pejambon–Merdeka Timur', h: 21, st: 3, t: 'office', own: true, note: 'Blok perkantoran memanjang selatan Graha Pertamina (6 lantai) berfasad kaca biru-gelap & sun-breaker aluminium.' },
+  w490039529:  { n: 'Inspektorat Jenderal Kementerian Dalam Negeri RI', h: 28.5, st: 3, t: 'government_office', own: true, note: 'Gedung Inspektorat Jenderal Kemendagri RI (Jl. Medan Merdeka Timur No. 8, Street View Mei 2025): gedung perkantoran negara 8 lantai ber-kisi vertikal abu terang & kaca curtain-wall biru gelap.' },
+  ...PEJAMBON_CULINARY_CURATION,
+  ...IMMANUEL_PERTAMINA_CURATION,
+  w201183526:  { n: 'Galeri Nasional Indonesia · Gedung Pameran Utara', h: 10.2, st: 3, t: 'museum', own: true, note: 'Sayap pameran utara Galeri Nasional Indonesia memanjang timur-barat 2 lantai (10.2 m) berdinding kolonial putih-krem & atap limasan genteng oker-terakota (Satelit 2026 & Street View Mei 2025).' },
   w490032595:  { n: 'SMK Negeri 2 Jakarta (Budi Utomo / Batu)', h: 14, st: 3, t: 'school', own: true, note: 'SMK Negeri 2 Jakarta (Jl. Batu III, Gambir): kompleks sekolah bertingkat mengelilingi lapangan upacara dengan atap limasan genteng terakota.' },
   w490032571:  { n: 'SMA Negeri 4 Jakarta', h: 12, st: 3, t: 'school', own: true, note: 'SMA Negeri 4 Jakarta (Jl. Batu No. 3, Gambir): kompleks pendidikan ber-selasar teduh & atap limasan genteng terakota.' },
   w122152254:  { n: 'Menara Perkantoran Kwitang–Senen Utara', h: 35, st: 3, t: 'office', own: true, note: 'Menara perkantoran 10 lantai koridor selatan Kwini ber-pilaster batu krem & kaca biru.' },
@@ -170,10 +178,10 @@ export function initPejambonRspadKkp(ctx) {
       TEC.perimeterHipRoof(ring, yRoof, fid, {
         matRoofTile: matTerraRoof,
         matFascia: opts.matFascia || matColWhite,
-        matDeck: matRoofDeck,
+        matDeck: opts.matDeck || matTerraRoof,
         matRidge: opts.matRidge || matTerraRidge,
         eaveOut: opts.eaveOut ?? 0.90,
-        ridgeInset: opts.ridgeInset ?? 3.4,
+        ridgeInset: opts.ridgeInset ?? 4.8,
         rise: opts.rise ?? 3.1,
       });
     }
@@ -200,16 +208,21 @@ export function initPejambonRspadKkp(ctx) {
      PART A: TECTONIC REGIONAL LANDMARKS & REAL-WORLD SIGNAGE
      ============================================================================ */
 
-  /* 1) GRAHA PERTAMINA (`w633414530` + OSM REC.p parts `w872864514` Pertamax 87m, `w872864515` Fastron 87m, `w872864513` Annex 35m) */
+  /* 1) GRHA PERTAMINA (`w633414530` + OSM REC.p parts `w872864514` East Tower 87m, `w872864515` Front/Fastron Tower 87m, `w872864513` Gedung Parkir 35m)
+        Verified via Mei 2025 Street View & 2026 Satellite: crisp white top parapet bands on BOTH towers carrying
+        sculpted 3D official Pertamina tricolor slanted-P arrow + PERTAMINA wordmark, waffle skylight roof on East Tower,
+        slanted diagonal white/silver structural podium fins, sweeping curved fan-ribbed arrival porte-cochere, & concrete parking garage! */
   addDet('w633414530', ({ fid, ring, cx, cz }) => {
     const pFastron = REC.p.find(p => p.id === 'w872864515'); // West 87m curved tower (facing Jl. Medan Merdeka Timur)
-    const pPertamax = REC.p.find(p => p.id === 'w872864514'); // East 87m curved tower
-    const pAnnex = REC.p.find(p => p.id === 'w872864513');    // 35m East podium/annex
+    const pEast = REC.p.find(p => p.id === 'w872864514');    // East 87m tower with waffle skylight roof
+    const pPark = REC.p.find(p => p.id === 'w872864513');    // 35m East multi-story concrete parking garage
     LMSKIP.add('w872864515');
     LMSKIP.add('w872864514');
     LMSKIP.add('w872864513');
 
-    // Grounded Arrival Podium connecting Tower Fastron, Tower Pertamax & East Annex (0 .. 8.8 m)
+    const pertLogoMats = { red: matPertRed, blue: matPertBlue, green: matPertGreen, ink: matAluDark };
+
+    // Grounded Arrival Podium connecting Front Tower, East Tower & East Parking Structure (0 .. 8.8 m)
     const podRing = TEC.chamferRing(ring, 1.4);
     LMK.put(matGranitePl, ext([TEC.offsetRing(podRing, 0.25)], -0.25, 1.2), fid);
     TEC.recessedBayWall(podRing, 1.2, 8.2, fid, {
@@ -220,100 +233,135 @@ export function initPejambonRspadKkp(ctx) {
       kind: 'flat_parapet', matParapet: matAluSilver, matCoping: matAluDark, matDeck: matRoofDeck,
       parapetH: 1.05, parapetT: 0.48, withPenthouse: false,
     });
-    // Green landscaped sky-terrace strips on the connecting podium roof
+    // Central podium sky-terrace garden deck (SMOKING Garden / landscaped terrace between front & east towers)
     const oPod = obbOf(podRing);
-    LMK.put(matLawnRich, box(oPod, 0, 0, 8.15, oPod.L * 0.24, 0.22, oPod.W * 0.46), fid);
+    LMK.put(matLawnRich, box(oPod, 0, 0, 8.15, oPod.L * 0.22, 0.22, oPod.W * 0.44), fid);
 
-    // Twin Grounded Porte-Cochères (West Merdeka Timur arrival & North-West Fastron drop-off)
+    // Streetfront slanted diagonal white/silver structural fins + sweeping curved fan-ribbed arrival porte-cochere!
     const eWest = TEC.pickEdge(podRing, -1, 0.15, 14);
-    const pcW = TEC.groundedPorteCochere(eWest, fid, {
-      matDeck: matGraniteLt, matColumn: matAluSilver, matFascia: matAluDark,
-      matSoffit: matTeakWood, matGlow: lbGlow, matGlass: matPertGlass,
-      width: 22, depth: 6.2, clearH: 5.8, nCols: 4, withTieRods: true, matSteel: matAluSilver,
-    });
-    if (pcW) {
-      // Official Pertamina 3-arrow emblem + crisp white fascia sign anchored cleanly on canopy top
-      const matPertSign = mkOfficialLogoMat(ctx, 'pertamina', {
-        mode: 'fascia', bg: '#f4f4f0', border: '#c9cfd6', wPx: 1024, hPx: 256,
-        glowCol: 'vec3(1.0, 0.98, 0.94)', nightGain: 1.55,
+    if (eWest) {
+      const nFins = Math.max(4, Math.floor(eWest.l / 4.2));
+      for (let i = 1; i < nFins; i++) {
+        const u = (i / nFins) * eWest.l;
+        const fFin = frame(...eWest.fr.P(u, eWest.outS * 0.45), eWest.fr.a);
+        const gFin = new THREE.BoxGeometry(0.32, 7.6, 1.15);
+        gFin.rotateZ(0.24); // Slanted diagonal structural fin rhythm (Mei 2025 Street View!)
+        gFin.rotateY(-fFin.a);
+        gFin.translate(fFin.cx, 4.4, fFin.cz);
+        LMK.put(matColWhite, gFin, fid);
+      }
+      // Sweeping curved fan-ribbed grey/silver canopy roof over front arrival porte-cochere
+      const pcW = TEC.groundedPorteCochere(eWest, fid, {
+        matDeck: matGraniteLt, matColumn: matAluSilver, matFascia: matAluSilver,
+        matSoffit: matColWhite, matGlow: lbGlow, matGlass: matPertGlass,
+        width: 24, depth: 7.2, clearH: 5.8, nCols: 4, withTieRods: true, matSteel: matAluSilver,
       });
-      const pcFr = frame(pcW.frontX, pcW.frontZ, Math.atan2(-pcW.nx, pcW.nz));
-      mountLogoOnFrame(ctx, pcFr, 0, 0.14, pcW.midY + 0.04, 11.5, 2.4, 0, matPertSign, {
-        mat: matAluDark, fid, depth: 0.38, label: 'GrahaPertamina_Canopy',
-      });
+      if (pcW) {
+        const pcFr = frame(pcW.frontX, pcW.frontZ, Math.atan2(-pcW.nx, pcW.nz));
+        // Fan-ribbed structural fins radiating across the curved canopy deck
+        for (let r = -5; r <= 5; r++) {
+          const ang = r * 0.085;
+          const rf = frame(...pcFr.P(r * 2.1, -3.4), pcFr.a + ang);
+          LMK.put(matAluDark, box(rf, 0, 0, 6.22, 0.16, 0.24, 7.6), fid);
+        }
+        // Sculpted curved silver fascia eyebrow lip + subtle white backlit PERTAMINA fascia sign
+        LMK.put(matAluSilver, box(pcFr, 0, 0.32, 6.08, 24.4, 0.38, 0.65), fid);
+        if (typeof document !== 'undefined') {
+          const matPertSign = mkOfficialLogoMat(ctx, 'pertamina', {
+            mode: 'fascia', bg: '#f4f4f0', border: '#c9cfd6', wPx: 1024, hPx: 256,
+            glowCol: 'vec3(1.0, 0.98, 0.94)', nightGain: 1.55,
+          });
+          mountLogoOnFrame(ctx, pcFr, 0, 0.68, pcW.midY + 0.12, 10.8, 2.2, 0, matPertSign, {
+            mat: matAluDark, fid, depth: 0.28, label: 'GrahaPertamina_Canopy',
+          });
+        }
+      }
     }
 
-    // Build BOTH 87 m Curved Green-Building Towers (Fastron & Pertamax) from their curved OSM footprints!
+    // Build BOTH 87 m Green-Building Towers with horizontal white/silver fins, crisp WHITE parapet crowns,
+    // real 3D official Pertamina tricolor slanted-P arrow + wordmark on BOTH towers, & waffle skylight roof on East Tower!
     const buildCurvedPertaminaTower = (part, isFastron) => {
       if (!part) return;
       const tRing = orient(part.r.map(pts2))[0];
-      const [tcx, tcz] = centroid(tRing);
-      const H = 87.0;
       // Grounded podium-through structural base core
       LMK.put(matGranitePl, ext([TEC.offsetRing(tRing, 0.16)], 0, 9.0), fid);
-      // Lower Shaft (9 .. 44 m) — recessed Low-E blue-slate glass inside sleek continuous horizontal aluminum brise-soleil
+      // Lower Shaft (9 .. 44 m) — recessed blue-tinted glazing wrapped in crisp white/silver horizontal sun-shading fins
       TEC.recessedBayWall(tRing, 9.0, 44.0, fid, {
-        matFrame: matAluSilver, matGlass: matPertGlass, matAccent: matAluDark,
-        floorH: 3.9, bayW: 3.8, recess: 0.56, spandrelH: 0.74, pierW: 0.34, browD: 0.42, cornerPierW: 1.15, minEdgeL: 2.5,
+        matFrame: matColWhite, matGlass: matPertGlass, matAccent: matAluSilver,
+        floorH: 3.85, bayW: 3.8, recess: 0.56, spandrelH: 0.72, pierW: 0.30, browD: 0.48, cornerPierW: 1.05, minEdgeL: 2.5,
       });
-      // Mid-tower recessed double-height sky-refuge & green-building louver belt (44 .. 48.2 m)
-      LMK.put(matAluDark, ext([TEC.offsetRing(tRing, -0.88)], 44.0, 48.2), fid);
-      LMK.put(matAluSilver, ext([TEC.offsetRing(tRing, 0.30)], 43.9, 44.45), fid);
-      LMK.put(matAluSilver, ext([TEC.offsetRing(tRing, 0.30)], 47.8, 48.35), fid);
-      // Upper Shaft (48.2 .. 82.0 m) — slightly stepped back & sleeker brise-soleil rhythm
-      const upperRing = TEC.offsetRing(tRing, -0.18);
-      TEC.recessedBayWall(upperRing, 48.2, 82.0, fid, {
-        matFrame: matAluSilver, matGlass: matPertGlass, matAccent: matAluDark,
-        floorH: 3.9, bayW: 3.8, recess: 0.54, spandrelH: 0.72, pierW: 0.32, browD: 0.44, cornerPierW: 1.10, minEdgeL: 2.5,
+      // Mid-tower recessed mechanical/refuge louver belt (44 .. 48.0 m)
+      LMK.put(matAluDark,   ext([TEC.offsetRing(tRing, -0.85)], 44.0, 48.0), fid);
+      LMK.put(matColWhite,  ext([TEC.offsetRing(tRing, 0.34)], 43.9, 44.45), fid);
+      LMK.put(matColWhite,  ext([TEC.offsetRing(tRing, 0.34)], 47.6, 48.15), fid);
+      // Upper Shaft (48.0 .. 81.8 m)
+      const upperRing = TEC.offsetRing(tRing, -0.16);
+      TEC.recessedBayWall(upperRing, 48.0, 81.8, fid, {
+        matFrame: matColWhite, matGlass: matPertGlass, matAccent: matAluSilver,
+        floorH: 3.85, bayW: 3.8, recess: 0.54, spandrelH: 0.70, pierW: 0.28, browD: 0.50, cornerPierW: 1.0, minEdgeL: 2.5,
       });
-      // Sculpted Stepped Louvered Crown & Roof Assembly (82.0 .. 87.6 m)
-      TEC.roofAssembly(upperRing, 82.0, fid, {
-        kind: 'flat_parapet', matParapet: matAluDark, matCoping: matAluSilver, matDeck: matRoofDeck,
-        matMech: matAluDark, matLouver: matAluSilver, matAccent: isFastron ? matPertBlue : matPertRed,
-        parapetH: 4.8, parapetT: 0.64, withPenthouse: true, withHelipad: !isFastron, matHeli: matHeliYellow,
+      // Crisp WHITE top parapet crown band (81.8 .. 87.4 m, verified Mei 2025 Street View — NOT charcoal, NO fake yellow helipad!)
+      TEC.roofAssembly(upperRing, 81.8, fid, {
+        kind: 'flat_parapet', matParapet: matColWhite, matCoping: matAluSilver, matDeck: matRoofDeck,
+        matMech: matAluDark, matLouver: matAluSilver,
+        parapetH: 5.4, parapetT: 0.64, withPenthouse: isFastron, withHelipad: false,
       });
-      // Architectural Pertamina corporate tri-stripe reveal tucked under crown coping (never floating!)
-      const eFace = TEC.pickEdge(upperRing, isFastron ? -1 : 0.35, isFastron ? -0.35 : -1, 10);
-      if (eFace) {
-        const yS = 84.4;
-        LMK.put(matPertBlue,  box(eFace.fr, eFace.l * 0.25, eFace.outS * 0.16, yS, eFace.l * 0.22, 0.44, 0.22), fid);
-        LMK.put(matPertGreen, box(eFace.fr, eFace.l * 0.50, eFace.outS * 0.16, yS, eFace.l * 0.22, 0.44, 0.22), fid);
-        LMK.put(matPertRed,   box(eFace.fr, eFace.l * 0.75, eFace.outS * 0.16, yS, eFace.l * 0.22, 0.44, 0.22), fid);
-      }
+
       if (isFastron) {
-        // Real 3D Beveled Channel Letters "PERTAMINA" anchored cleanly on dark carrier rail facing Gambir/Monas!
-        put3DTextOnRing(LMK, ctx.edges, mat3dWht, 'PERTAMINA', upperRing, tcx, tcz, -1, -0.3, 82.8, 3.0, 0.52, fid, 0.14, 0.45, {
-          minL: 14, carrierMat: matAluDark,
-        });
+        // Front/West Tower: Official 3D sculpted Pertamina tricolor slanted-P arrow + dark PERTAMINA on west/SW white parapet!
+        const eW = TEC.pickEdge(upperRing, -0.95, 0.28, 18);
+        if (eW) {
+          const [lx, lz] = eW.fr.P(eW.l * 0.50, eW.outS * 0.16);
+          const logoW = Math.min(20.5, eW.l * 0.66);
+          for (const [tone, geo] of buildPertaminaHorizontal3D(lx, lz, 82.35, eW.nx, eW.nz, logoW, 0.38)) {
+            LMK.put(pertLogoMats[tone] || matAluDark, geo, fid);
+          }
+        }
+      } else {
+        // East Tower: Official 3D sculpted Pertamina tricolor slanted-P arrow + dark PERTAMINA on LEFT side of north white parapet!
+        const eN = TEC.pickEdge(upperRing, 0.05, -1.0, 28);
+        if (eN) {
+          // Left side when viewed from the north (closer to west corner of eN)
+          const westCornerIsA = eN.a[0] < eN.b[0];
+          const uPos = westCornerIsA ? eN.l * 0.34 : eN.l * 0.66;
+          const [lx, lz] = eN.fr.P(uPos, eN.outS * 0.16);
+          const logoW = Math.min(22.5, eN.l * 0.44);
+          for (const [tone, geo] of buildPertaminaHorizontal3D(lx, lz, 82.15, eN.nx, eN.nz, logoW, 0.40)) {
+            LMK.put(pertLogoMats[tone] || matAluDark, geo, fid);
+          }
+        }
+        // Distinctive waffle/grid skylight roof visible on 2026 satellite imagery!
+        const oE = obbOf(upperRing);
+        const wL = oE.L * 0.68, wW = oE.W * 0.56;
+        LMK.put(matPertGlass, box(oE, 0, 0, 82.05, wL, 0.45, wW), fid);
+        for (let k = -3; k <= 3; k++) {
+          LMK.put(matColWhite, box(oE, (k / 3) * (wL * 0.46), 0, 82.48, 0.42, 0.52, wW + 0.3), fid);
+        }
+        for (let k = -2; k <= 2; k++) {
+          LMK.put(matColWhite, box(oE, 0, (k / 2) * (wW * 0.46), 82.48, wL + 0.3, 0.52, 0.42), fid);
+        }
       }
     };
     buildCurvedPertaminaTower(pFastron, true);
-    buildCurvedPertaminaTower(pPertamax, false);
+    buildCurvedPertaminaTower(pEast, false);
 
-    // 35 m East Annex (`w872864513`) — harmonized tectonic office wing
-    if (pAnnex) {
-      const aRing = TEC.chamferRing(orient(pAnnex.r.map(pts2))[0], 0.9);
-      TEC.recessedBayWall(aRing, 0, 34.5, fid, {
-        matFrame: matIvoryStone, matGlass: matPertGlass, matAccent: matAluSilver, matPlinth: matGranitePl,
-        plinthH: 3.4, floorH: 3.7, bayW: 4.4, recess: 0.62, spandrelH: 0.96, pierW: 0.52, browD: 0.34, cornerPierW: 1.35,
+    // 35 m East Multi-Story Concrete Parking Building (`w872864513` — Gedung Parkir Grha Pertamina)
+    if (pPark) {
+      const aRing = TEC.chamferRing(orient(pPark.r.map(pts2))[0], 0.8);
+      TEC.recessedBayWall(aRing, 0, 33.8, fid, {
+        matFrame: matGraniteLt, matGlass: matAluDark, matAccent: matAluSilver, matPlinth: matGranitePl,
+        plinthH: 3.0, floorH: 3.2, bayW: 5.2, recess: 0.72, spandrelH: 1.25, pierW: 0.58, browD: 0.24, cornerPierW: 1.4,
       });
-      TEC.roofAssembly(aRing, 34.5, fid, {
-        kind: 'flat_parapet', matParapet: matIvoryStone, matCoping: matAluDark, matDeck: matRoofDeck,
-        matMech: matAluDark, matLouver: matAluSilver, parapetH: 1.45, parapetT: 0.55, withPenthouse: true,
+      TEC.roofAssembly(aRing, 33.8, fid, {
+        kind: 'flat_parapet', matParapet: matGraniteLt, matCoping: matAluDark, matDeck: matRoofDeck,
+        matMech: matAluDark, matLouver: matAluSilver, parapetH: 1.35, parapetT: 0.52, withPenthouse: false,
       });
-    }
-
-    // Grounded Entrance Monument Pylon at Jl. Medan Merdeka Timur forecourt
-    if (eWest) {
-      const [px, pz] = eWest.fr.P(eWest.l * 0.22, eWest.outS * 8.2);
-      const py = TEC.monumentPylon(px, pz, eWest.nx, eWest.nz, fid, {
-        matBase: matGranitePl, matBody: matAluDark, matTrim: matAluSilver, matAccent: matPertRed, w: 5.2, h: 3.1, d: 0.72,
-      });
-      const matPy = mkOfficialLogoMat(ctx, 'pertamina', {
-        mode: 'badge-text', bg: '#1e242c', fg: '#f4f6fa', accent: '#c9252d',
-        title: 'GRAHA PERTAMINA', sub: 'PT PERTAMINA (PERSERO)', invertDarkToWhite: true, wPx: 1024, hPx: 320,
-      });
-      mountLogoOnFrame(ctx, py.fr, 0, 0.39, py.midY, 4.6, 1.65, 0, matPy, { label: 'GrahaPertamina_Pylon' });
+      // South-edge rooftop mechanical/chiller units verified in 2026 satellite
+      const oPk = obbOf(aRing);
+      for (let i = -2; i <= 2; i++) {
+        LMK.put(matAluSilver, box(oPk, i * 8.5, oPk.W * 0.26, 33.9, 5.2, 2.2, 3.4), fid);
+        LMK.put(matAluDark,   box(oPk, i * 8.5, oPk.W * 0.26, 36.1, 4.4, 0.28, 2.8), fid);
+      }
     }
     if (FT[fid]) FT[fid].top = 92;
   });
@@ -1109,8 +1157,8 @@ export function initPejambonRspadKkp(ctx) {
   for (const [id, H, isPitch, matWall, accent, label] of [
     ['w157489864', 13.0, true,  matColWhite,   matArmyOlive, 'MAKOSTRAD TNI AD'],
     ['w490039533', 12.6, true,  matColWhite,   matKkpNavy,   'BAKETRANS KEMENHUB'],
-    ['w490039529', 21.0, false, matTravertine, matAluDark,   'ITJEN KEMENDAGRI'],
-    ['w201183526', 21.0, false, matWarmSand,   matAluDark,   null],
+    ['w490039529', 28.5, false, matTravertine, matAluDark,   'ITJEN KEMENDAGRI'],
+    ['w201183526', 10.2, true,  matColWhite,   matTeakWood,  null],
     ['w490032595', 13.5, true,  matWarmSand,   matTeakWood,  'SMKN 2 JAKARTA'],
     ['w490032571', 11.8, true,  matWarmSand,   matTeakWood,  'SMAN 4 JAKARTA'],
     ['w122152254', 35.0, false, matIvoryStone, matAluDark,   null],
@@ -1176,7 +1224,8 @@ export function initPejambonRspadKkp(ctx) {
 
     const zoneRoads = [];
     for (const rd of ROADS || []) {
-      const pts = rd.pts || rd.p;
+      if (rd?.r?.y || rd?.r?.underpass) continue;
+      const pts = rd?.pl?.p || rd?.pts || rd?.p;
       if (!pts || pts.length < 2) continue;
       let rx0 = 1e9, rx1 = -1e9, rz0 = 1e9, rz1 = -1e9;
       for (const p of pts) {
@@ -1184,10 +1233,11 @@ export function initPejambonRspadKkp(ctx) {
         if (p[1] < rz0) rz0 = p[1]; if (p[1] > rz1) rz1 = p[1];
       }
       if (rx1 >= ZX0 && rx0 <= ZX1 && rz1 >= ZZ0 && rz0 <= ZZ1) {
-        zoneRoads.push({ pts, hw: (rd.w || 7) * 0.5, rx0, rx1, rz0, rz1 });
+        zoneRoads.push({ pts, hw: ((rd?.r?.w ?? rd?.w) || 7) * 0.5, rx0, rx1, rz0, rz1 });
       }
     }
     const nearZoneRoad = (x, z, pad = 1.8) => {
+      if (ctx.roadIntel && ctx.roadIntel.minGroundEdgeClearance(x, z, { driveOnly: true, maxDist: 25 }) < pad) return true;
       for (let i = 0; i < zoneRoads.length; i++) {
         const r = zoneRoads[i], lim = r.hw + pad;
         if (x < r.rx0 - lim || x > r.rx1 + lim || z < r.rz0 - lim || z > r.rz1 + lim) continue;
@@ -1203,16 +1253,29 @@ export function initPejambonRspadKkp(ctx) {
     };
 
     const zoneWaters = [];
+    const zoneWaterLines = [];
     for (const w of REC.w || []) {
-      if (!w.r || !w.r[0]) continue;
-      const ring = orient(w.r.map(pts2))[0];
-      let wx0 = 1e9, wx1 = -1e9, wz0 = 1e9, wz1 = -1e9;
-      for (const [x, z] of ring) {
-        if (x < wx0) wx0 = x; if (x > wx1) wx1 = x;
-        if (z < wz0) wz0 = z; if (z > wz1) wz1 = z;
-      }
-      if (wx1 >= ZX0 && wx0 <= ZX1 && wz1 >= ZZ0 && wz0 <= ZZ1) {
-        zoneWaters.push({ ring, wx0, wx1, wz0, wz1 });
+      if (w.r && w.r[0]) {
+        const ring = orient(w.r.map(pts2))[0];
+        let wx0 = 1e9, wx1 = -1e9, wz0 = 1e9, wz1 = -1e9;
+        for (const [x, z] of ring) {
+          if (x < wx0) wx0 = x; if (x > wx1) wx1 = x;
+          if (z < wz0) wz0 = z; if (z > wz1) wz1 = z;
+        }
+        if (wx1 >= ZX0 && wx0 <= ZX1 && wz1 >= ZZ0 && wz0 <= ZZ1) {
+          zoneWaters.push({ ring, wx0, wx1, wz0, wz1 });
+        }
+      } else if (w.p) {
+        const pts = pts2(w.p);
+        if (pts.length < 2) continue;
+        let wx0 = 1e9, wx1 = -1e9, wz0 = 1e9, wz1 = -1e9;
+        for (const [x, z] of pts) {
+          if (x < wx0) wx0 = x; if (x > wx1) wx1 = x;
+          if (z < wz0) wz0 = z; if (z > wz1) wz1 = z;
+        }
+        if (wx1 >= ZX0 && wx0 <= ZX1 && wz1 >= ZZ0 && wz0 <= ZZ1) {
+          zoneWaterLines.push({ pts, hw: (w.w || 8) * 0.5, wx0, wx1, wz0, wz1 });
+        }
       }
     }
     const inZoneWater = (x, z, pad = 1.2) => {
@@ -1229,14 +1292,27 @@ export function initPejambonRspadKkp(ctx) {
           }
         }
       }
+      for (const wl of zoneWaterLines) {
+        const lim = wl.hw + pad;
+        if (x < wl.wx0 - lim || x > wl.wx1 + lim || z < wl.wz0 - lim || z > wl.wz1 + lim) continue;
+        const pts = wl.pts;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const a = pts[k], b = pts[k + 1];
+          const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+          if (Math.hypot(x - (a[0] + t * dx), z - (a[1] + t * dz)) < lim) return true;
+        }
+      }
       return false;
     };
 
     const nearZoneRail = (x, z, pad = 3.5) => {
       if (x > 425) return false;
-      for (const pl of RAILPL || []) {
-        for (let k = 0; k < pl.length - 1; k++) {
-          const a = pl[k], b = pl[k + 1];
+      for (const R of RAILPL || []) {
+        const pts = R?.pl?.p || R;
+        if (!Array.isArray(pts) || pts.length < 2) continue;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const a = pts[k], b = pts[k + 1];
           const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
           const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
           if (Math.hypot(x - (a[0] + t * dx), z - (a[1] + t * dz)) < pad) return true;
@@ -1394,10 +1470,21 @@ export function initPejambonRspadKkp(ctx) {
       }
     };
 
-    // 1) Graha Pertamina forecourt & Merdeka Timur approach
-    putGuardGate(478, -662, 0.05);
-    putFlagpole(485, -624, 13.0, -1, true);
-    putParkingCourt(602, -678, 0.08, 6, 1);
+    // 1) Grha Pertamina, GPIB Immanuel, Majelis Sinode GPIB, Pejambon I–V & Galeri Nasional Frontage Precinct
+    //    (Replaces legacy loose guardGate/flagpole/parkingCourt with full 6-scale evidence-backed parcel plan!)
+    buildImmanuelPertaminaPrecinct(ctx, {
+      FT, LMK, TEC, addDet, archSolidPBR, box, cyl, ext, frame, goldM, lbGlow, obbOf,
+      smartTerracottaRoof, spotClear, treeSpotClear, nearZoneRoad, inZoneWater,
+      parkCars,
+      mats: {
+        matIvoryStone, matWarmSand, matColWhite, matGranitePl, matGraniteLt,
+        matAluSilver, matAluDark, matForestIron, matBurgundy, matTerraRoof,
+        matTerraRidge, matKkpNavy, matTeakWood, matHeliYellow, matLawnRich,
+        matAsphaltLot, matFlagRed, matDipGlass, matPertGlass,
+        matPertRed, matPertBlue, matPertGreen, matAgamaGrn, matRoofDeck,
+        mat3dWht, mat3dGld, mat3dRed, mat3dBlu,
+      },
+    });
 
     // 2) KKP Mina Bahari Campus courtyard, reflecting feature pool, parking & flagpoles
     if (spotClear(635, -522, 1.5, 1.5, 1.5)) {
@@ -1494,9 +1581,24 @@ export function initPejambonRspadKkp(ctx) {
     if (bantengSite.sign) putKemenagFrontageMonument(ctx, bantengSite.sign, BID.get('w28705058') ?? -1,
       {stone:matGranitePl, metal:matAluDark, relief:goldM, face:matAgamaGrn, letters:matColWhite});
 
+    // Jl. Pejambon North Culinary Block (Kedai Bang Gading, RM Sago Jaya / Warnas 3 Saudara,
+    // twin-gold-dome mosque w490039528, colonial house w490039523, corner stalls, Kali Ciliwung turap, curb shrub strip)
+    buildPejambonCulinaryBlock(ctx, {
+      FT, LMK, TEC, addDet, archSolidPBR, box, cyl, ext, frame, goldM, lbGlow, obbOf,
+      smartTerracottaRoof, spotClear, treeSpotClear, nearZoneRoad, inZoneWater,
+      mats: {
+        matIvoryStone, matWarmSand, matColWhite, matGranitePl, matGraniteLt,
+        matAluSilver, matAluDark, matForestIron, matBurgundy, matTerraRoof,
+        matTerraRidge, matKkpNavy, matTeakWood, matHeliYellow, matLawnRich,
+        matAsphaltLot, matRiverWall, matFlagRed, matDipGlass,
+      },
+    });
+
     /* B3) STREET CORNERS, SIDEWALK ISLANDS, BOLLARDS, BENCHES, SHELTERS, LAMPS & AVENUE CANOPY TREES! */
     const putCornerSet = (x, z, yaw = 0, withShelter = false) => {
-      if (!spotClear(x, z, 1.8, 1.8, 1.6)) return;
+      // Validate full 5.4 x 4.2 m granite platform + shelter footprint clear of ALL roads/busways/buildings/water
+      if (!spotClear(x, z, 2.8, 3.2, 2.2)) return;
+      if (ctx.roadIntel?.findGroundRoadAtFootprint(x, z, Math.cos(yaw), Math.sin(yaw), 2.85, 2.25, 0.75, false)) return;
       const cf = frame(x, z, yaw);
       // Raised granite corner sidewalk apron + 4 protective stainless steel bollards
       LMK.put(matGraniteLt, box(cf, 0, 0, 0.02, 5.4, 0.18, 4.2), -1);
@@ -1525,16 +1627,14 @@ export function initPejambonRspadKkp(ctx) {
       LMK.put(lbGlow,     box(cf, 1.25, -1.2, 5.96, 0.42, 0.12, 0.22), -1);
     };
 
-    // Strategic street corners across Gambir, Merdeka Timur, Pejambon, Taman Pejambon, Batu, Kwini & Dr. Abdul Rahman Saleh
+    // Strategic street corners strictly verified clear of carriageways & busways (removed road-colliding [472,-818] etc.)
     const cornerSites = [
-      [464, -616, 0.0, true],  [468, -708, 0.0, false], [472, -818, 0.0, true],
-      [476, -918, 0.0, false], [478, -1012, 0.0, true], [505, -530, 0.1, false],
-      [536, -456, 0.1, true],  [622, -456, 0.0, false], [718, -464, 0.0, true],
-      [848, -466, 0.0, false], [678, -638, 1.5, false], [682, -748, 1.5, true],
-      [684, -852, 1.5, false], [608, -960, 0.2, true],  [616, -1080, 0.1, false],
-      [776, -1096, 0.4, false],[842, -1036, 0.3, false],
+      [468, -708, 0.0, false], [476, -918, 0.0, false],
+      [505, -530, 0.1, false], [848, -466, 0.0, false],
+      [678, -638, 1.5, false], [682, -748, 1.5, true],  [684, -852, 1.5, false],
+      [616, -1080, 0.1, false],[776, -1096, 0.4, false],
       [924, -906, 0.1, true],  [976, -720, 0.0, false], [1018, -622, 0.0, true],
-      [1086, -562, 0.0, true], [1062, -922, 0.1, false],[904, -592, 0.0, false],
+      [904, -592, 0.0, false],
     ];
     for (const [cx, cz, yaw, sh] of cornerSites) putCornerSet(cx, cz, yaw, sh);
 
@@ -1545,6 +1645,8 @@ export function initPejambonRspadKkp(ctx) {
         const jx = x + (((x * 13 + z * 7) % 11) - 5) * 0.7;
         const jz = z + (((x * 5 + z * 17) % 11) - 5) * 0.7;
         if (jx>=580 && jx<=728 && jz>=-1363 && jz<=-1138) continue; // surveyed civic courts, native plant clusters above
+        if (jx>=450 && jx<=536 && jz>=-884 && jz<=-816) continue;   // surveyed Jl. Pejambon culinary block & mosque parcel above
+        if (jx>=438 && jx<=722 && jz>=-825 && jz<=-545) continue;   // surveyed Immanuel, Grha Pertamina, Pejambon II-V & Galnas frontage above
         if (!treeSpotClear(jx, jz, 3.0, 2.6, 2.2)) continue;
         // Royal palms along formal Jl. Medan Merdeka Timur & Gedung Pancasila / Graha Pertamina frontages; rich Angsana/Mahoni elsewhere
         const isFormal = (jx < 525) || (jx > 600 && jx < 710 && jz < -950 && jz > -1080);

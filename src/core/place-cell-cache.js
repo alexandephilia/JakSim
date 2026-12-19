@@ -104,6 +104,9 @@ export function encodePlaceCell(payload, revision = 'v1') {
   const brandRef = (payload.brandData && payload.brandLen > 0)
     ? pushBuf(payload.brandData)
     : [0, 0];
+  const brandFidsRef = (payload.brandFids && payload.brandFids.length > 0)
+    ? pushBuf(payload.brandFids)
+    : [0, 0];
 
   const metaObj = {
     rev: String(revision || 'v1'),
@@ -111,6 +114,7 @@ export function encodePlaceCell(payload, revision = 'v1') {
     siteMeta,
     brandRef,
     brandLen: payload.brandLen || 0,
+    ...(brandFidsRef[1] ? { brandFidsRef } : {}),
     seats: payload.seats?.length ? payload.seats : undefined,
     interactions: payload.interactions?.length ? payload.interactions : undefined,
   };
@@ -207,10 +211,14 @@ export function decodePlaceCell(raw, expectedRevision = 'v1') {
     const brandData = meta.brandLen > 0 && meta.brandRef?.[1]
       ? new Float32Array(sliceBuf(meta.brandRef))
       : null;
+    const brandFids = meta.brandLen > 0 && meta.brandFidsRef?.[1]
+      ? new Int32Array(sliceBuf(meta.brandFidsRef))
+      : null;
     return {
       res: { ok: true, matResults, siteRes },
       brandData,
       brandLen: meta.brandLen || 0,
+      ...(brandFids ? { brandFids } : {}),
       seats: meta.seats || null,
       interactions: meta.interactions || null,
     };

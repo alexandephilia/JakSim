@@ -67,6 +67,7 @@ export function attachPedestrianAuditHud(ctx, { navDebugOverlay, getAudit, getWo
   addBtn('Halte Monas', () => jumpCam(-517, -815, 6.2, 10.5));
   addBtn('Patung Kuda 17:30', () => jumpCam(-511, -334, 5.6, 17.5));
   addBtn('Monas', () => jumpCam(-42, -830, 4.8, 10.5));
+  addBtn('Event: Cekcok', () => { ctx.triggerCitizenEvent?.('street_argument', { x: 324, z: -764 }); jumpCam(324, -764, 9.5, 10.5); });
   addBtn('Sarinah (Out)', () => jumpCam(-440, 423, 5.4, 10.5));
   hud.appendChild(bar);
 
@@ -99,15 +100,16 @@ export function attachPedestrianAuditHud(ctx, { navDebugOverlay, getAudit, getWo
     const l0 = w?.layer0;
     const worldLine = (l0 || tr)
       ? `\nWORLD L0/L1: ws=${l0?.walkSurfaces ?? 0} obs=${l0?.solidObstacles ?? 0} bays=${l0?.parkingBays ?? 0} blk=${w?.dynamicBlockZones ?? 0} mut=${w?.surfaceMutations ?? 0}`
-        + (tr ? `\nTRAFFIC INV=${tr.invariantsPassed} gambir=${tr.gambirVehicles}(mov=${tr.gambirMoving}) busDw=${tr.gambirDwellBuses} | PARK bays=${tr.gambirBays}(vac=${tr.gambirVacatedBays}) dep=${tr.parkingDepartures} arr=${tr.parkingArrivals}` : '')
+        + (tr ? `\nTRAFFIC INV=${tr.invariantsPassed} gambir=${tr.gambirVehicles}(mov=${tr.gambirMoving}) busDw=${tr.gambirDwellBuses} | PARK bays=${tr.gambirBays}(vac=${tr.gambirVacatedBays}) dep=${tr.parkingDepartures} arr=${tr.parkingArrivals} drop=${tr.dropoffStarted ?? 0}/${tr.dropoffCompleted ?? 0}` : '')
       : '';
     pre.textContent =
       `PEDESTRIAN MODULAR v2 | INV=${a.invariantsPassed} | nav=${navDebugOverlay?.isEnabled?.() ? 'ON' : 'OFF'} | cam=(${cX},${cZ}) | fps=${_hudFps}\n`
       + `humans=${a.activeHumans} (out=${a.outdoorHumans} in=${a.indoorHumans}) vis=${p.visHi ?? 0}+${p.visLo ?? 0} trains=${trains?.length ?? 0}\n`
       + `BAGS/PROPS: backpack=${a.backpackCount} props=${a.propCarriers} visSling=${p.slingCount ?? 0} visShoulder=${p.shoulderCount ?? 0}\n`
       + `VIOLATIONS: outReg=${a.outsideCertifiedRegion} busway=${a.buswayIntrusions} road=${a.carriagewayIntrusions} solid=${a.solidClips} float=${a.floatingCount} ovlp=${a.overlapPairs} spin=${a.livelockSpins} tel=${a.silentTeleports}\n`
-      + `FLOWS: xRegIn=${a.crossRegionArrivals} xRegOut=${a.crossRegionDepartures} bldg=${a.buildingEntries}/${a.buildingExits} xw=${a.crosswalkCrossings} seat=${a.seatsUsed} tj=${a.transitBoardings} pk=${a.parkingDepartures ?? 0}/${a.parkingArrivals ?? 0} replan=${a.adaptiveReplans}\n`
-      + `PERF: stepMs=${a.lastStepMs} tiles=${a.navWorld.cachedTiles} avgBake=${a.navWorld.avgBakeMs}ms states=${JSON.stringify(a.byState)}`
+      + `FLOWS: xRegIn=${a.crossRegionArrivals} xRegOut=${a.crossRegionDepartures} bldg=${a.buildingEntries}/${a.buildingExits} xw=${a.crosswalkCrossings}(ys=${a.yellowLightSprints ?? 0}) ovt=${a.overtakes ?? 0} q=${a.queuedPeds ?? 0} cevt=${a.citizenEventParticipants ?? 0} dis=${a.disasterReacting ?? 0} pray=${a.prayerTrips ?? 0} seat=${a.seatsUsed} tj=${a.transitBoardings} rw=${a.railArrivalWaves ?? 0} drop=${a.dropoffArrivals ?? 0} pk=${a.parkingDepartures ?? 0}/${a.parkingArrivals ?? 0} replan=${a.adaptiveReplans}\n`
+      + `DISPHYS: disint=${a.disintegrated ?? 0} launch=${a.ballisticLaunches ?? 0} burn=${a.burningIgnitions ?? 0} inEvac=${a.indoorEvacuations ?? 0} vehEg=${a.disasterDriverEgress ?? 0} vPull=${a.voidPullCount ?? 0} vAbs=${a.voidAbsorbedCount ?? 0} cas=${a.casualtyCount ?? 0}\n`
+      + `PERF: stepMs=${a.lastStepMs} tiles=${a.navWorld.cachedTiles} bakes=${a.navWorld.totalBakes ?? 0} avgBake=${a.navWorld.avgBakeMs}ms states=${JSON.stringify(a.byState)}`
       + worldLine;
   }, 450);
 

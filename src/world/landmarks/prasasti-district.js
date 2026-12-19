@@ -1,3 +1,4 @@
+import { emitPrasastiCollection } from './prasasti-collection.js';
 import { createPrasastiCivic } from './prasasti-civic-polish.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
@@ -11,7 +12,7 @@ export const PRASASTI_CURATION = {
   ov_f83d6d7efe: { n: '', h: 5.28, st: 1, t: 'museum', own: true, note: 'Jejak sayap di selatan lobi, sesuai posisi kantor pengelola pada denah koleksi. Detail dan tinggi taksiran.' },
   ov_32e11b20d6: { n: '', h: 3.73, st: 1, t: 'service', own: true, note: 'Serambi utara kompleks masjid, susunan kolom perkiraan.' },
   ov_9adc57ba0b: { n: '', h: 3.56, st: 1, t: 'service', own: true, note: 'Selasar timur kompleks masjid, fungsi khusus tidak diketahui.' },
-  w199031142: { n: 'Museum Taman Prasasti', h: 8.5, st: 1, t: 'museum', own: true, note: 'Museum Taman Prasasti, bekas pemakaman Kebon Jahe Kober (dibuka sebagai museum 1977): portiko Doria putih berpedimen di Jl. Tanah Abang I, pilar PRASASTI bermahkota patung malaikat, taman nisan kolonial rindang.' },
+  w199031142: { n: 'Museum Taman Prasasti', h: 8.5, st: 1, t: 'museum', own: true, note: 'Museum Taman Prasasti, bekas pemakaman Kebon Jahe Kober (dibuka sebagai museum 1977): portiko Doria putih berpedimen di Jl. Tanah Abang I, tiga pilar nama MUSEUM / TAMAN / PRASASTI, koleksi nisan di taman terbuka. Tata letak koleksi mengikuti blok inventaris; ukuran dan posisi di dalam blok merupakan pendekatan.' },
   w28934614: { n: 'Kantor Wali Kota Administrasi Jakarta Pusat', h: 28, st: 3, t: 'townhall', own: true, note: 'Blok A, tujuh lantai: muka kaca gelap berbingkai terakota, huruf timbul, pendopo jemput dan plaza bintang di utara.' },
   w28934615: { n: 'PTSP Jakarta Pusat', h: 9, st: 2, t: 'government_office', own: true, note: 'Gedung pelayanan PTSP Kota Jakarta Pusat beratap limasan marun di sisi parkir timur.' },
   w155115575: { n: 'Masjid Jami Al-Fauz', h: 21.82, st: 1, t: 'mosque', own: true, note: 'Masjid kompleks Wali Kota: deretan lengkung lancip, kisi diagonal, limasan merah dan menara persegi. Ketinggian taksiran.' },
@@ -28,7 +29,7 @@ export const PRASASTI_CURATION = {
 export function initPrasastiDistrict(ctx) {
   const { LMK, addDet, box, cyl, edges, ext, goldM, lampLM, matAndesite, matSolar, stoneLM, w1Pool } = ctx;
   const { frame, hollowParapet, offR, polyLimasan, safeInset } = ctx.LK;
-  const { angel, asph, brick, car, carMats, cream, deck, fenceRun, glass, gothic, hedge, iron, kerb, lantern, marble, maroon, outFrame, path, pave, rectRing, soil, solid, teal, text, tones, turf, white } = civicKit(ctx);
+  const { asph, brick, car, carMats, cream, deck, fenceRun, glass, gothic, hedge, iron, kerb, lantern, marble, maroon, outFrame, path, pave, rectRing, soil, solid, teal, text, tones, turf, white } = civicKit(ctx);
   const G = (o = PP.ORIGIN, a = PP.A) => frame(o[0], o[1], a);
 
   // This central task precedes streetFurniture. Use the native boot intake,
@@ -110,7 +111,7 @@ export function initPrasastiDistrict(ctx) {
     for (const s of [-1, 1]) { put(white, box(F, hl - 3.2, s * 4.9, yB, 0.4, yC - yB + 0.5, 4.2)); for (const u of [-6, -2, 2]) { put(glass, box(F, u, s * (hw - 0.02), yB + 1.2, 1.6, 2.4, 0.08)); put(cream, box(F, u, s * (hw + 0.06), yB + 3.65, 2, 0.18, 0.16)); } }
     for (const u of [hl + P - 0.8, hl + 0.6]) for (const v of [-6.3, -4.5, 4.5, 6.3]) {
       const [x, z] = F.P(u, v);
-      put(iron, cyl(x, z, yB, 0.35, 0.6, 0.58, 14)); put(white, cyl(x, z, yB + 0.35, yC - yB - 0.65, 0.54, 0.42, 14));
+      put(iron, cyl(x, z, yB, 0.29, 0.61, 0.58, 16)); put(white, cyl(x, z, yB + 0.29, yC - yB - 0.59, 0.54, 0.42, 16));
       for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; put(white, cyl(x + Math.cos(a) * 0.47, z + Math.sin(a) * 0.47, yB + 0.4, yC - yB - 0.75, 0.07, 0.05, 4)); }
       put(white, cyl(x, z, yC - 0.3, 0.18, 0.44, 0.62, 14)); put(white, box(F, u, v, yC - 0.12, 1.3, 0.14, 1.3));
     }
@@ -160,7 +161,10 @@ export function initPrasastiDistrict(ctx) {
       // Layer the front pediment with recessed plain field and inclined cornice.
       put(cream, tubeBetween(F.P3(uF+0.2,side*6.6,6.48),F.P3(uF+0.2,0,9.05),0.115,6));
     }
-    for (const u of [-9.7,-4.45,0.8,6.04,11.53,16.1]) {
+    // The outside porch has a flat painted ceiling in the city photo; the
+    // sloped roof structure is not exposed above the arrival lanes.
+    put(white,box(F,12.1,0,4.925,8.95,.165,13.05));
+    for (const u of [-9.7,-4.45,0.8,6.04]) {
       put(cream,box(F,u,0,4.95,0.22,0.25,13.1));
       for(const sign of [-1,1]) put(cream,tubeBetween(F.P3(u,sign*6.5,5.06),F.P3(u,0,8.47),0.096,6));
     }
@@ -171,11 +175,7 @@ export function initPrasastiDistrict(ctx) {
     for(const v of [-6.05,-3.29]) put(cream,box(F,5.81,v,1.58,0.1,1.49,0.12));
     put(glass,box(F,5.81,-4.67,1.89,0.06,1.15,2.72));
     put(iron,box(F,5.81,-4.67,3.04,0.15,0.11,2.89));
-    const [pw, ph] = [G().P(hl + P + 6.2, 8.2), 5.4];
-    put(stoneLM, box(frame(...pw, PP.A), 0, 0, -0.15, 1.9, 0.5, 1.9)); put(tones[1], box(frame(...pw, PP.A), 0, 0, 0.35, 1.05, ph, 1.05)); put(matAndesite, box(frame(...pw, PP.A), 0, 0, 0.35 + ph, 1.5, 0.3, 1.5)); put(matAndesite, box(frame(...pw, PP.A), 0, 0, 0.65 + ph, 1.15, 0.25, 1.15));
-    angel(...pw, 0.9 + ph, 1.1, Math.PI / 2 - PP.A, fid);
-    const pf = outFrame(...pw, F.u[0], F.u[1]);
-    [...'PRASASTI'].forEach((ch, i) => text(goldM, ch, pf, 0, 0.54, 0.35 + ph - 0.85 - i * 0.56, 0.4, fid, 0.06));
+    emitPrasastiCollection(ctx,fid);
     const D = PP.OFFICE, fo = frame(...PP.world(D.u, D.v), PP.A);
     put(white, box(fo, 0, 0, -0.15, D.lu, D.h + 0.15, D.lv)); put(maroon, polyLimasan(rectRing(fo, D.lu / 2, D.lv / 2), D.h, 2.6, 0.8, 5, 3));
     for (let u = -D.lu / 2 + 2; u < D.lu / 2; u += 3) for (const s of [-1, 1]) { if(s<0 && Math.abs(u-2.18)<1.73) continue; put(glass, box(fo, u, s * (D.lv / 2 + 0.02), 1.1, 1.4, 1.7, 0.08)); put(cream, box(fo, u, s * (D.lv / 2 + 0.08), 2.85, 1.8, 0.14, 0.2)); }
@@ -289,51 +289,21 @@ export function initPrasastiDistrict(ctx) {
       plant(pt,0.92,0.95,0.96,'shrubPalm');
     }
     { const f = frame(...PP.world(10, 11.5), PP.A + 0.3); put(iron, new THREE.CylinderGeometry(0.17, 0.26, 2.6, 10).rotateZ(Math.PI / 2 - 0.1).rotateY(f.ry).translate(f.cx, 1.05, f.cz)); put(stoneLM, box(f, 0, 0, 0.2, 1.4, 0.55, 0.9)); }
-    for (const [dir, c, w, a, b] of PP.PATHS) {
-      const u = dir === 'u', f = frame(...(u ? PP.world((a + b) / 2, c) : PP.world(c, (a + b) / 2)), PP.A), l = b - a, yk = u ? PP.Y.kerbU : PP.Y.kerbV, yp = u ? PP.Y.pathU : PP.Y.pathV;
-      put(kerb, box(f, 0, 0, 0, u ? l : w + 0.5, yk, u ? w + 0.5 : l)); put(path, box(f, 0, 0, 0, u ? l : w, yp, u ? w : l));
-      // No bench or lamp on an intersecting route, under a roof, or in the
-      // stone discs. A wider furniture envelope also keeps the ledgers free.
-      const free=(s,t,r)=>{
-        const [i,j]=u?[t,s]:[s,t];
-        if (i>-17 || PP.DISCS.some(d=>Math.hypot(i-d.u,j-d.v)<d.r+r)) return false;
-        if ((u?PP.PATH_V:PP.PATH_U).some(([c,w])=>Math.abs(t-c)<w/2+0.3+r)) return false;
-        const [x,z]=PP.world(i,j);
-        return PP.insideBy(PP.POLY,x,z,1+r) && !PP.TREES.some(([a,b])=>Math.hypot(a-x,b-z)<r+0.39)
-          && !PP.GRAVES.some(([a,b])=>Math.hypot(a-x,b-z)<r+1.46);
-      };
-      for (let t=a+7;t<b-3;t+=16) {
-        const s=c+w/2+0.7;
-        if (free(s,t,0.2)) lantern(...(u?PP.world(t,s):PP.world(s,t)),PP.Y.lawn);
-      }
-      for (let t=a+13;t<b-3;t+=22) {
-        const s=c-w/2-0.8;
-        if (!free(s,t,0.98)) continue;
-        const fb=frame(...(u?PP.world(t,s):PP.world(s,t)),PP.A+(u?0:Math.PI/2));
-        for(const du of [-0.66,0.66]) put(tones[1],box(fb,du,0,0.14,0.18,0.42,0.45));
-        put(stoneLM,box(fb,0,0,0.56,1.8,0.1,0.52));
-      }
-    }
-    for (const d of PP.DISCS) {
-      const [x, z] = PP.world(d.u, d.v), y = PP.Y.disc;
-      put(path, cyl(x, z, 0, y, d.r, d.r, 36)); put(stoneLM, cyl(x, z, y, 0.4, 2.3, 2.2, 8)); put(stoneLM, cyl(x, z, y + 0.4, 0.35, 1.8, 1.7, 8));
-      if (d.kind === 'gothic') {
-        const f = frame(x, z, PP.A); let yy = y + 0.75;
-        for (const [w, h] of [[2, 2.4], [1.5, 1.8], [1, 1.5]]) {
-          put(gothic, box(f, 0, 0, yy, w, h, w));
-          for (const a of [-1, 1]) for (const b of [-1, 1]) { const [px, pz] = f.P(a * w / 2, b * w / 2); put(gothic, cyl(px, pz, yy, h + 0.3, 0.16, 0.14, 6)); put(gothic, cyl(px, pz, yy + h + 0.3, 0.9, 0.2, 0.02, 4)); }
-          put(gothic, new THREE.ConeGeometry(w * 0.42, 1, 4).rotateY(Math.PI / 4 + f.ry).translate(x, yy + h + 0.4, z));
-          yy += h;
-        }
-        put(gothic, cyl(x, z, yy, 3, 0.5, 0.04, 8)); put(gothic, box(f, 0, 0, yy + 2.9, 0.1, 0.8, 0.1)); put(gothic, box(f, 0, 0, yy + 3.3, 0.5, 0.1, 0.1));
-      } else if (d.kind === 'obelisk') { put(marble, cyl(x, z, y + 0.75, 1, 1.1, 1, 4)); put(marble, cyl(x, z, y + 1.75, 4.8, 0.75, 0.42, 4)); put(marble, cyl(x, z, y + 6.55, 0.7, 0.42, 0.02, 4)); }
-      else { put(marble, cyl(x, z, y + 0.75, 1.3, 0.75, 0.65, 8)); angel(x, z, y + 2.05, 1.5, 0.5, fid); }
-      // Keep all four approaches free. The native leaf cards are rooted
-      // in soil outside the crossing, rather than balls in the footpath.
-      for (const a of [-1,1]) for (const b of [-1,1]) {
-        const pt=PP.world(d.u+a*2.38,d.v+b*2.38);
-        put(soil,cyl(...pt,y-0.02,0.08,0.51,0.47,12));
-        plant(pt,y+0.06,0.7,0.63,(a===b?'shrubPucuk':'shrubGrass'));
+    // Union before extrusion: no stacked polygons at the diagonal junction
+    // or around the Perié pedestal. One paving top at every XZ.
+    const walks=PP.walkSurfaces();
+    for(const poly of walks.edging)put(kerb,ext(poly,0.15,PP.Y.kerbU));
+    for(const poly of walks.paving)put(path,ext(poly,0.15,PP.Y.pathU));
+    // Lamps off the visitor strip, matching the paired, downturned white
+    // globes on a curved metal arm seen in the collection panorama.
+    for(const [u,v] of PP.GARDEN_LIGHTS) {
+      const f=frame(...PP.world(u,v),PP.A);
+      put(iron,cyl(...f.P(0,0),0.08,3.47,0.075,.045,8));
+      for(const s of [-1,1]){
+        put(iron,tubeBetween(f.P3(0,0,3.19),f.P3(s*.49,0,3.51),.04,6));
+        put(iron,tubeBetween(f.P3(s*.49,0,3.51),f.P3(s*.84,0,3.39),.04,6));
+        put(iron,tubeBetween(f.P3(s*.84,0,3.39),f.P3(s*.89,0,3.18),.035,6));
+        const [x,z]=f.P(s*.89,0);put(lampLM,new THREE.SphereGeometry(.126,8,6).translate(x,3.09,z));
       }
     }
     for (const [x, z, k, s, tone] of PP.GRAVES) {
@@ -343,7 +313,6 @@ export function initPrasastiDistrict(ctx) {
       else if (k === 2) { put(tones[1], box(f, 0, 0, 0.05, 0.5, 0.3, 1.2 * s)); put(m, box(f, 0, 0, 0.35, 0.2, 1.25 * s, 0.9 * s)); put(m, new THREE.CylinderGeometry(0.45 * s, 0.45 * s, 0.2, 14).rotateZ(Math.PI / 2).rotateY(f.ry).translate(px, 0.35 + 1.25 * s, pz)); }
       else if (k === 3) { put(m, box(f, 0, 0, 0.05, 0.9, 0.7, 0.9)); put(marble, cyl(px, pz, 0.75, 1.3 * s, 0.26, 0.2, 10)); put(marble, cyl(px, pz, 0.75 + 1.3 * s, 0.4, 0.16, 0.34, 10)); }
       else if (k === 4) { put(m, box(f, 0, 0, 0.05, 1, 0.5, 1)); put(marble, box(f, 0, 0, 0.55, 0.2, 1.7 * s, 0.24)); put(marble, box(f, 0, 0, 0.55 + 1.1 * s, 0.18, 0.2, 0.95 * s)); }
-      else if (k === 5) { put(m, box(f, 0, 0, y, 0.95, 0.9, 0.95)); angel(px, pz, y + 0.9, 0.85 * s, PP.A, fid); }
       else { put(m, box(f, 0, 0, 0.05, 2.6, 0.4, 2)); for (const a of [-1, 1]) for (const b of [-1, 1]) put(marble, cyl(...f.P(a * 0.95, b * 0.7), 0.45, 1.8, 0.14, 0.12, 8)); put(marble, box(f, 0, 0, 2.25, 2.6, 0.25, 2)); put(tones[1], cyl(px, pz, 2.5, 0.8, 1.5, 0.1, 4)); put(m, box(f, 0, 0, 0.45, 1.5, 0.5, 0.8)); }
     }
     // Shade pockets inferred on the lawns flanking the hall. Keep the

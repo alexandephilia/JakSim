@@ -1,3 +1,4 @@
+import { PLAZA_TIMUR_CARRIER, onPlazaTimurSculptureWalk } from './landmarks/gbk-plaza-timur-site.js';
 import { fitPemudaBusway, islandEnd as pemudaIslandEnd } from './pemuda-island-plan.js';
 import { fitPlazaSalehRoad } from './streetscape/plaza-saleh-road.js';
 import { theresiaBendWalk } from './streetscape/theresia-edge.js';
@@ -2414,8 +2415,10 @@ const DRIVE_ANY = c => /^(primary|secondary|tertiary|residential|unclassified|bu
       }
     }
     // GBK's paired T-heads sit on the side walks, not 1.8 m into its ceremonial paths.
+    // Gambir's east tactile walks are owned by gambir-public-realm.js so generic footway poles never clip yellow lines or curb lanes.
     if (['footway', 'pedestrian'].includes(r.c) && !yb && !r.underpass && pl.L > 30 &&
-        r.id !== GBK_SOUTH_PLAZA.carrier && !GBK_SOUTH_PLAZA.approaches[r.id]) for (let s = 20; s < pl.L - 5; s += 60) { const [x, z, tx, tz] = pl.at(s), lx = x + tz * (r.w / 2 + 0.8), lz = z - tx * (r.w / 2 + 0.8); if (!aplJpoClear(lx,lz,.6) && !tubunJpoClear(lx,lz,.85) && !window.__elevDeckAt(lx, lz, 3.0)) LAMPS.push([lx, lz, 5.5, Math.atan2(-tx, -tz), 1.0]); }
+        r.id !== GBK_SOUTH_PLAZA.carrier && !GBK_SOUTH_PLAZA.approaches[r.id] &&
+        r.id !== 'w1160588272' && r.id !== 'w1376567027' && r.id !== 'w901279550' && r.id !== 'w1550612077') for (let s = 20; s < pl.L - 5; s += 60) { const [x, z, tx, tz] = pl.at(s), lx = x + tz * (r.w / 2 + 0.8), lz = z - tx * (r.w / 2 + 0.8); if (r.id === PLAZA_TIMUR_CARRIER && onPlazaTimurSculptureWalk(lx,lz)) continue; if (!aplJpoClear(lx,lz,.6) && !tubunJpoClear(lx,lz,.85) && !window.__elevDeckAt(lx, lz, 3.0)) LAMPS.push([lx, lz, 5.5, Math.atan2(-tx, -tz), 1.0]); }
     if (cls >= 4 && !senopatiSection(r) && (!gunawarmanSection(r) || (mLiteRoad && r.c==='tertiary')) && !r._semCovered && (!yb || (r.bk === 'semanggi1961' && !SEMANGGI_CLOVER_META[r.id])) && !r.underpass && r.id !== TOL_MERAK_UNDERPASS_ID) { const tier = cls >= 6 ? 0.0 : 0.5, radL = cls >= 6 ? 11.2 : 9.0; for (let s = 10; s < pl.L - 4; s += 34) { if (yfn && yfn(s) > y0 + 0.35) continue; for (const sd of [1, -1]) { const [x, z, tx, tz] = pl.at(s), lx = x + tz * sd * (r.w / 2 + 1.4), lz = z - tx * sd * (r.w / 2 + 1.4); if (!tubunJpoClear(lx,lz,.85) && !window.__elevDeckAt(lx, lz, 3.0)) LAMPS.push([lx, lz, radL, Math.atan2(-tx * sd, -tz * sd), tier]); } } }
     ROADS.push({ r, pl, id, y0, yfn, ...(r.id===APL_JPO?{aplFoundations:r._aplFoundations}:null) });
   }
@@ -3890,6 +3893,37 @@ const RAILPL = [];
     return false;
   };
   let lDrop = 0, lDedup = 0;
+  const GAMBIR_YELLOW_WALK_IDS = new Set(['w1160588272', 'w1376567027', 'w901279550', 'w1550612077']);
+  const gambirYellowSegs = [];
+  for (let ri = 0; ri < ROADS.length; ri++) {
+    const rd = ROADS[ri];
+    if (!GAMBIR_YELLOW_WALK_IDS.has(rd.r.id) || rd.r.y || rd.r.underpass) continue;
+    const p = rd.pl.p;
+    for (let k = 0; k < p.length - 1; k++) {
+      const ax = p[k][0], az = p[k][1], bx = p[k + 1][0], bz = p[k + 1][1];
+      const dx = bx - ax, dz = bz - az, invL2 = 1 / (dx * dx + dz * dz || 1);
+      gambirYellowSegs.push([ax, az, dx, dz, invL2]);
+    }
+  }
+  const nearGambirYellowWalk = (x, z, pad = 1.85) => {
+    if (x < 280 || x > 475 || z < -1115 || z > -495) return false;
+    const lim2 = pad * pad;
+    for (let k = 0; k < gambirYellowSegs.length; k++) {
+      const s = gambirYellowSegs[k];
+      let t = ((x - s[0]) * s[2] + (z - s[1]) * s[3]) * s[4];
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      const ex = s[0] + s[2] * t - x, ez = s[1] + s[3] * t - z;
+      if (ex * ex + ez * ez < lim2) return true;
+    }
+    return false;
+  };
+  const inGambirOwnedBoulevard = (x, z) => {
+    if (z < -870 || z > -582 || x < 355 || x > 466) return false;
+    // Pejambon / BRT intersection & splitter median owned by gambir-public-realm.js
+    if (z <= -778 && x >= 358 && x <= 464) return true;
+    // Station east sidewalk + central boulevard median + triangular island (leaves opposite east curb w109069460 sd=1 intact)
+    return x < 419.5 + (z + 744.5) * 0.2884;
+  };
   const LAMP_CELL = 16, lampGrid = new Map();
   const keptLamps = [];
   for (let i = 0; i < LAMPS.length; i++) {
@@ -3902,6 +3936,12 @@ const RAILPL = [];
     const inHarmoniPlaza = lx >= -772 && lx <= -700 && lz >= -1815 && lz <= -1736;
     const edHit = window.__elevDeckAt?.(lx, lz, 3.8);
     if (inMrtPortalCorridor || inScbdUpTrench || inTolMerakUpPortal || inTomangPlaza || inHarmoniPlaza || inMajorJn(lx, lz) || nearAnyRail(lx, lz) || inAnyHalteBox(lx, lz) || onGapFill(lx, lz) || (edHit && edHit.deckY < 12.0)) {
+      lDrop++;
+      continue;
+    }
+    if (nearGambirYellowWalk(lx, lz, 1.85) || inGambirOwnedBoulevard(lx, lz)) {
+      // Keep warm night pavement glow without spawning generic black poles onto yellow tactile lines or Gambir's authored medians.
+      keptLamps.push([lx, lz, 9.5]);
       lDrop++;
       continue;
     }

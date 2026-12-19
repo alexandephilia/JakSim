@@ -61,7 +61,7 @@ export function composePropWorldMatrix(
   batHalf, propType, clipA, phNow, clipB, clipBlend,
   upperClip, upperW, uTime, freqJitter, seed24, traitWord, ageBuildRain, slopePitch,
   agentX, agentY, agentZ, yaw, sx, sy, sz, mv,
-  outPos, outQuat, outScale, outMatrix
+  outPos, outQuat, outScale, outMatrix, turnLean = 0
 ) {
   const socketId = PROP_SOCKET_MAP[propType] ?? SOCKET_HAND_R;
   const uPh = upperClip > 0
@@ -73,13 +73,13 @@ export function composePropWorldMatrix(
     agentX, agentY, agentZ, yaw,
     sx, sy, sz, _posTmp, _quatTmp,
     upperClip, upperW, clipB, clipBlend, uPh,
-    traitWord, ageBuildRain, slopePitch
+    traitWord, ageBuildRain, slopePitch, turnLean
   );
 
   outPos.set(_posTmp[0], _posTmp[1], _posTmp[2]);
 
-  // 1) Torso-mounted bags (Crossbody Sling & Over-Shoulder Tote): lock directly to BONE_CHEST orientation!
-  if (propType === PROP_SLING || propType === PROP_SHOULDER_BAG) {
+  // 1) Torso-mounted bags & strapped guitar (Crossbody Sling, Over-Shoulder Tote, Acoustic Guitar): lock directly to BONE_CHEST!
+  if (propType === PROP_SLING || propType === PROP_SHOULDER_BAG || propType === PROP_GUITAR) {
     const bScale = _torsoBuildScale(traitWord, ageBuildRain);
     outQuat.set(_quatTmp[0], _quatTmp[1], _quatTmp[2], _quatTmp[3]).normalize();
     outScale.set(sx * bScale, sy, sz * bScale);
@@ -89,14 +89,13 @@ export function composePropWorldMatrix(
 
   const walkSwing = mv > 0.05 ? Math.sin(phNow * Math.PI * 2) * Math.min(1, mv) : 0;
 
-  // 2) Rolling Cabin Suitcase: lock handle directly inside right palm & tilt smoothly to roll on ground!
+  // 2) Rolling Cabin Suitcase: lock handle directly inside right palm & tilt smoothly so spinner wheels track ground!
   if (propType === PROP_SUITCASE) {
     outQuat.setFromAxisAngle(_Y, yaw);
     const hAbove = Math.max(0.45, outPos.y - agentY);
-    const fullH = 0.93 * sy;
+    const fullH = 0.89 * sy;
     const cosT = clamp(hAbove / Math.max(0.3, fullH), 0.48, 0.995);
     const tilt = -Math.acos(cosT);
-    // Keep handle apex locked to the exact right palm (never shift grip away from hand!)
     _Q2.setFromAxisAngle(_Z, tilt);
     outQuat.multiply(_Q2);
     outScale.set(sy, sy, sy);
@@ -104,27 +103,23 @@ export function composePropWorldMatrix(
     return outMatrix;
   }
 
-  // 3) Rigid Hand-Oriented Props (Coffee cup, Smartphone, Tray, Parcel, Acoustic Guitar)
-  if (propType === PROP_COFFEE || propType === PROP_PHONE || propType === PROP_TRAY || propType === PROP_PARCEL || propType === PROP_GUITAR) {
+  // 3) Rigid Hand-Oriented & Two-Hand Props (Coffee cup, Smartphone, Serving Tray, Courier Parcel)
+  if (propType === PROP_COFFEE || propType === PROP_PHONE || propType === PROP_TRAY || propType === PROP_PARCEL) {
     if (propType === PROP_PHONE) {
       outQuat.set(_quatTmp[0], _quatTmp[1], _quatTmp[2], _quatTmp[3]).normalize();
-      _Q2.setFromAxisAngle(_Z, -0.36);
+      _Q2.setFromAxisAngle(_Z, -0.28);
       outQuat.multiply(_Q2);
     } else if (propType === PROP_COFFEE) {
-      // Keep iced coffee upright in palm while following exact arm lift/sip position!
+      // Keep iced coffee upright inside exact palm position (zero drift during sip cycle!)
       outQuat.setFromAxisAngle(_Y, yaw);
-      _Q2.setFromAxisAngle(_Z, -0.05 * walkSwing);
+      _Q2.setFromAxisAngle(_Z, -0.04 * walkSwing);
       outQuat.multiply(_Q2);
     } else if (propType === PROP_TRAY) {
-      // Keep serving tray level on palm
+      // Two-handed serving tray centered cleanly between L & R palms
       outQuat.setFromAxisAngle(_Y, yaw);
-      outPos.y += 0.03 * sy;
-    } else if (propType === PROP_PARCEL) {
-      outQuat.setFromAxisAngle(_Y, yaw);
-      outPos.y += 0.04 * sy;
     } else {
-      // Acoustic guitar carried at side/chest
-      outQuat.set(_quatTmp[0], _quatTmp[1], _quatTmp[2], _quatTmp[3]).normalize();
+      // Two-handed courier parcel cradled cleanly between L & R palms
+      outQuat.setFromAxisAngle(_Y, yaw);
     }
     outScale.set(sy, sy, sy);
     outMatrix.compose(outPos, outQuat, outScale);
@@ -132,10 +127,10 @@ export function composePropWorldMatrix(
   }
 
   // 4) Hanging Handheld Bags (Handbag, Briefcase, Shopping Bags, Left-Hand Canvas Tote, GoFood Thermal):
-  //    Grip apex sits directly inside closed palm with natural gravity-pendulum sway!
+  //    Grip apex sits directly inside closed palm (0, 0.002, 0) with natural gravity-pendulum sway!
   outQuat.setFromAxisAngle(_Y, yaw);
   const swingSign = socketId === SOCKET_HAND_R ? 1 : -1;
-  _Q2.setFromAxisAngle(_Z, 0.12 * walkSwing * swingSign);
+  _Q2.setFromAxisAngle(_Z, 0.09 * walkSwing * swingSign);
   outQuat.multiply(_Q2);
   outScale.set(sy, sy, sy);
   outMatrix.compose(outPos, outQuat, outScale);
@@ -149,7 +144,7 @@ export function composeUmbrellaWorldMatrix(
   batHalf, clipA, phNow, clipB, clipBlend,
   upperClip, upperW, uTime, freqJitter, seed24, traitWord, ageBuildRain, slopePitch,
   agentX, agentY, agentZ, yaw, sx, sy, sz, umbAmount, sitAmount,
-  outPos, outQuat, outScale, outMatrix
+  outPos, outQuat, outScale, outMatrix, turnLean = 0
 ) {
   const uPh = upperClip > 0 ? computeBatUpperPhase(uTime, freqJitter, upperClip, seed24) : phNow;
   sampleBatSocketWorldInto(
@@ -157,7 +152,7 @@ export function composeUmbrellaWorldMatrix(
     agentX, agentY, agentZ, yaw,
     sx, sy, sz, _posTmp, null,
     upperClip, upperW, clipB, clipBlend, uPh,
-    traitWord, ageBuildRain, slopePitch
+    traitWord, ageBuildRain, slopePitch, turnLean
   );
   // Umbrella shaft bottom in geometry is at y = -0.58; offset canopy center +0.54 m straight above raised palm!
   outPos.set(_posTmp[0], _posTmp[1] + (0.54 - sitAmount * 0.14) * sy, _posTmp[2]);

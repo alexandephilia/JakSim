@@ -380,8 +380,11 @@ function shadowFrame() {
   // and camera is actively moving, defer routine LOD/streaming visibility-only static shadow rebakes (750ms)
   // so 3072^2 shadow passes never stall smooth pan/orbit! Disaster cuts (SH.localCutDirty) & frustum exits still run immediately.
   if (DYN.init && !ctx.state.__warming && !noCache && !SH._forceImmediate && !SH.localCutDirty
-      && SH.sig === SH._renderedSig && (nowSh - SH._lastShadowRenderMs) < 750
-      && isCamMovingForShadow()) return;
+      && SH.sig === SH._renderedSig) {
+    const _shElapsed = nowSh - SH._lastShadowRenderMs;
+    if (_shElapsed < 750 && isCamMovingForShadow()) return;
+    if (!SH.needStatic && _shElapsed < 400) return;
+  }
   if (ctx.state._staticVisDirty || SH.needStatic || !DYN.init) {
     ctx.state._staticVisDirty = false;
     const sc = sun.shadow.camera;
@@ -1266,17 +1269,29 @@ function stepAQ(workMs = 0) {
   const fpsGpuSlow = fps < lowFps && (gpuAvg > 0 ? gpuAvg > budgetMs * 0.75 : !cpuHot);
   if ((gpuHot || fpsGpuSlow) && AQ.lvl < 3 && (AQ.bad = (AQ.bad || 0) + 1) >= 3 && now - (AQ.chg || 0) > 6000) { AQ.bad = 0; AQ.chg = now; applyQ(AQ.lvl + 1); AQ.good = 0; }
   else if (fps > hiFps && gpuCool && AQ.lvl > 0 && now - (AQ.chg || 0) > 12000) { AQ.bad = 0; if (++AQ.good >= 3) { applyQ(AQ.lvl - 1); AQ.good = 0; AQ.upAt = now; AQ.chg = now; } } else { AQ.good = 0; if (!fpsGpuSlow && !gpuHot) AQ.bad = 0; } }
-/* Zoom-adaptive GTAO (SINGLE source of truth for enabled, blendIntensity & uGtaoInt):
-   smoothly ramps in across z = 1.15..1.55 (zero 1-frame pop, zero overview RT allocation thrash) up to 0.26 close-up! */
+/* Single source of truth for GTAO (enabled, zoom ramp, Time-of-Day/sun-elevation curve, tight radius/thickness & uGtaoInt). */
 function stepFX(dt) { const k = 1 - Math.exp(-dt * 5);
   const aoWant = (CFG.ao && ctx.state.AO_ON && AQ.lvl < 2 && !CFG.fastMobile) ? 1 : 0;
   AQ.aoK += (aoWant - AQ.aoK) * k; if (AQ.aoK < 0.005) AQ.aoK = 0; if (AQ.aoK > 0.995) AQ.aoK = 1;
   if (!gtao) return;
   const zNow = CAM.cur.zoom;
-  const aoZoomK = THREE.MathUtils.smoothstep(zNow, 1.15, 1.55);
-  const aoBase = THREE.MathUtils.lerp(0.20, 0.26, THREE.MathUtils.smoothstep(zNow, 1.15, 2.2));
-  gtao.blendIntensity = aoBase * aoZoomK * AQ.aoK * (1 - U.uCel.value);
+  const aoZoomK = THREE.MathUtils.smoothstep(zNow, 0.72, 1.35);
+  const sunEl = Math.max(0, U.uSunDir?.value?.y ?? 0.5);
+  const nightK = U.uNight?.value ?? 0;
+  const ovK = Math.min(1, U.uOvercast?.value ?? 0);
+  /* Steep midday sun shortens cast shadows -> boost tight crevice/contact AO; soften at golden hour & night. */
+  const noonK = THREE.MathUtils.smoothstep(sunEl, 0.36, 0.78) * (1 - nightK);
+  const aoTodDay = THREE.MathUtils.lerp(0.75, 1.15, noonK);
+  const aoTodK = THREE.MathUtils.lerp(THREE.MathUtils.lerp(aoTodDay, 1.10, ovK), 0.46, nightK);
+  const aoBase = THREE.MathUtils.lerp(0.30, 0.48, THREE.MathUtils.smoothstep(zNow, 0.85, 2.2));
+  gtao.blendIntensity = Math.min(0.58, aoBase * aoZoomK * aoTodK * AQ.aoK * (1 - U.uCel.value));
   gtao.enabled = Boolean(CFG.ao && !CFG.fastMobile && U.uCel.value < 0.99 && gtao.blendIntensity > 0.002);
+  if (gtao.enabled && gtao.gtaoMaterial?.uniforms?.radius) {
+    /* Tight architectural crevice radius (2.2..4.6m) replacing old bloated 6..12.5m frame-loop clobber! */
+    const aoRad = THREE.MathUtils.clamp(viewH(zNow) * 0.011, 2.2, 4.6);
+    gtao.gtaoMaterial.uniforms.radius.value = aoRad;
+    gtao.gtaoMaterial.uniforms.thickness.value = aoRad * 0.85;
+  }
   if (sscsPass?.uniforms?.uGtaoInt) sscsPass.uniforms.uGtaoInt.value = gtao.enabled ? gtao.blendIntensity : 0; }
 const PROF = /prof/.test(location.search) ? (window.__prof = {}) : null;
 const PROF_RING = PROF ? (window.__profStats = {}) : null;

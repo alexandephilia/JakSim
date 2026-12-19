@@ -544,20 +544,41 @@ export function createHumanGeometry() {
    * Append an indexed closed ring-extruded tube along Y (verified 100% outward CCW winding).
    * Each ring spec: { y, cx, cz, rx, rz, rgb, b0, b1, w0, w1, pCode, seamSplit?, shoulderClav?, skirtHip? }
    */
-  function addTube(rings, radialSegs, capBottom = true, capTop = true) {
+  function addTube(rings, radialSegs, capBottom = true, capTop = true, sculptFn = null) {
     const ringStarts = [];
+    const ringPts = [];
     for (let r = 0; r < rings.length; r++) {
       const rg = rings[r];
+      const pts = [];
+      for (let k = 0; k < radialSegs; k++) {
+        const th = (k / radialSegs) * TAU;
+        const ct = Math.cos(th), st = Math.sin(th);
+        let vx = rg.cx + rg.rx * ct;
+        let vz = rg.cz + rg.rz * st;
+        if (sculptFn) {
+          const mod = sculptFn(rg, th, ct, st);
+          if (mod) { vx += mod[0]; vz += mod[1]; }
+        }
+        pts.push([vx, rg.y, vz]);
+      }
+      ringPts.push(pts);
+    }
+    for (let r = 0; r < rings.length; r++) {
+      const rg = rings[r];
+      const pts = ringPts[r];
       const start = pos.length / 3;
       ringStarts.push(start);
       for (let k = 0; k < radialSegs; k++) {
         const th = (k / radialSegs) * TAU;
-        const ct = Math.cos(th), st = Math.sin(th);
-        const vx = rg.cx + rg.rx * ct;
-        const vz = rg.cz + rg.rz * st;
-        const vy = rg.y;
-        const nx = ct / Math.max(0.02, rg.rx);
-        const nz = st / Math.max(0.02, rg.rz);
+        const st = Math.sin(th);
+        const pPrev = pts[(k - 1 + radialSegs) % radialSegs];
+        const pNext = pts[(k + 1) % radialSegs];
+        // Outward horizontal normal from local ring tangent (guarantees 100% agreement with CCW winding!)
+        const tx = pNext[0] - pPrev[0];
+        const tz = pNext[2] - pPrev[2];
+        const nx = tz;
+        const nz = -tx;
+        const hLen = Math.hypot(nx, nz) || 1;
         let b0 = rg.b0, b1 = rg.b1, w0 = rg.w0, w1 = rg.w1;
         if (rg.shoulderClav) {
           b1 = st >= 0 ? BONE_CLAVICLE_R : BONE_CLAVICLE_L;
@@ -569,7 +590,7 @@ export function createHumanGeometry() {
           w0 = rg.skirtHip * (0.35 + 0.65 * Math.abs(st));
           w1 = 1 - w0;
         }
-        pushVert(vx, vy, vz, nx, rg.ny || 0, nz, rg.rgb, b0, b1, w0, w1, rg.pCode);
+        pushVert(pts[k][0], pts[k][1], pts[k][2], nx / hLen, rg.ny || 0, nz / hLen, rg.rgb, b0, b1, w0, w1, rg.pCode);
       }
     }
     for (let r = 0; r < rings.length - 1; r++) {
@@ -610,79 +631,97 @@ export function createHumanGeometry() {
     }
   }
 
-  /* 1) ANATOMICALLY SCULPTED TORSO + PELVIS + NECK (10 radial segs, waist/chest/shoulder contour) */
+  /* 1) ANATOMICALLY SCULPTED TORSO + PELVIS + COLLAR + NECK (v3 athletic waist taper, sloped trapezius & scapula contour) */
+  const _torsoSculpt = (rg, th, ct, st) => {
+    if (rg.y < 1.00 || rg.y > 1.45) return null;
+    const chestK = smoothstep(rg.y, 1.10, 1.33) * (1 - smoothstep(rg.y, 1.38, 1.46));
+    const pec = ct > 0 ? (ct * ct * (0.65 + 0.35 * Math.sin(Math.abs(st) * Math.PI))) * 0.017 * chestK : 0;
+    const spineHollow = ct < 0 ? (ct * ct * (1 - Math.abs(st))) * 0.010 * chestK : 0;
+    const scapula = ct < 0 ? -(ct * ct * Math.sin(Math.abs(st) * Math.PI)) * 0.005 * chestK : 0;
+    return [pec + spineHollow + scapula, 0];
+  };
   addTube([
-    { y: 0.815, cx: -0.004, cz: 0, rx: 0.088, rz: 0.132, rgb: WHITE, b0: BONE_PELVIS, b1: BONE_PELVIS, w0: 1.00, w1: 0.00, pCode: 2, ny: -0.25 },
-    { y: 0.915, cx: 0.000,  cz: 0, rx: 0.106, rz: 0.158, rgb: WHITE, b0: BONE_PELVIS, b1: BONE_SPINE,  w0: 0.85, w1: 0.15, pCode: 2 },
-    { y: 0.985, cx: 0.004,  cz: 0, rx: 0.097, rz: 0.140, rgb: WHITE, b0: BONE_PELVIS, b1: BONE_SPINE,  w0: 0.45, w1: 0.55, pCode: 2 },
-    // Crisp belt / shirt hem seam split
-    { y: 0.985, cx: 0.004,  cz: 0, rx: 0.103, rz: 0.146, rgb: WHITE, b0: BONE_SPINE,  b1: BONE_PELVIS, w0: 0.65, w1: 0.35, pCode: 1, seamSplit: true },
-    { y: 1.135, cx: 0.006,  cz: 0, rx: 0.111, rz: 0.152, rgb: WHITE, b0: BONE_SPINE,  b1: BONE_CHEST,  w0: 0.52, w1: 0.48, pCode: 1 },
-    { y: 1.295, cx: 0.010,  cz: 0, rx: 0.125, rz: 0.180, rgb: WHITE, b0: BONE_CHEST,  b1: BONE_SPINE,  w0: 0.88, w1: 0.12, pCode: 1 },
-    { y: 1.420, cx: 0.002,  cz: 0, rx: 0.105, rz: 0.198, rgb: WHITE, b0: BONE_CHEST,  b1: BONE_CHEST,  w0: 1.00, w1: 0.00, pCode: 1, ny: 0.28, shoulderClav: true },
-    { y: 1.475, cx: 0.002,  cz: 0, rx: 0.065, rz: 0.074, rgb: WHITE, b0: BONE_CHEST,  b1: BONE_NECK,   w0: 0.55, w1: 0.45, pCode: 1, ny: 0.42 },
-    // Crisp collar boundary
-    { y: 1.475, cx: 0.002,  cz: 0, rx: 0.053, rz: 0.056, rgb: SKIN,  b0: BONE_NECK,   b1: BONE_CHEST,  w0: 0.75, w1: 0.25, pCode: 0, seamSplit: true },
-    { y: 1.560, cx: 0.006,  cz: 0, rx: 0.049, rz: 0.051, rgb: SKIN,  b0: BONE_HEAD,   b1: BONE_NECK,   w0: 0.55, w1: 0.45, pCode: 0 },
-  ], 10, true, false);
+    { y: 0.815, cx: -0.005, cz: 0, rx: 0.086, rz: 0.128, rgb: WHITE, b0: BONE_PELVIS, b1: BONE_PELVIS, w0: 1.00, w1: 0.00, pCode: 2, ny: -0.25 },
+    { y: 0.912, cx: -0.002, cz: 0, rx: 0.104, rz: 0.150, rgb: WHITE, b0: BONE_PELVIS, b1: BONE_SPINE,  w0: 0.85, w1: 0.15, pCode: 2 },
+    { y: 0.985, cx:  0.004, cz: 0, rx: 0.086, rz: 0.126, rgb: WHITE, b0: BONE_PELVIS, b1: BONE_SPINE,  w0: 0.45, w1: 0.55, pCode: 2 },
+    { y: 0.985, cx:  0.004, cz: 0, rx: 0.095, rz: 0.136, rgb: WHITE, b0: BONE_SPINE,  b1: BONE_PELVIS, w0: 0.65, w1: 0.35, pCode: 1, seamSplit: true },
+    { y: 1.135, cx:  0.007, cz: 0, rx: 0.104, rz: 0.144, rgb: WHITE, b0: BONE_SPINE,  b1: BONE_CHEST,  w0: 0.52, w1: 0.48, pCode: 1 },
+    { y: 1.298, cx:  0.011, cz: 0, rx: 0.121, rz: 0.174, rgb: WHITE, b0: BONE_CHEST,  b1: BONE_SPINE,  w0: 0.88, w1: 0.12, pCode: 1 },
+    { y: 1.412, cx:  0.002, cz: 0, rx: 0.098, rz: 0.184, rgb: WHITE, b0: BONE_CHEST,  b1: BONE_CHEST,  w0: 1.00, w1: 0.00, pCode: 1, ny: 0.34, shoulderClav: true },
+    { y: 1.474, cx:  0.002, cz: 0, rx: 0.058, rz: 0.066, rgb: WHITE, b0: BONE_CHEST,  b1: BONE_NECK,   w0: 0.55, w1: 0.45, pCode: 1, ny: 0.48 },
+    { y: 1.474, cx:  0.002, cz: 0, rx: 0.047, rz: 0.050, rgb: SKIN,  b0: BONE_NECK,   b1: BONE_CHEST,  w0: 0.75, w1: 0.25, pCode: 0, seamSplit: true },
+    { y: 1.556, cx:  0.007, cz: 0, rx: 0.045, rz: 0.047, rgb: SKIN,  b0: BONE_HEAD,   b1: BONE_NECK,   w0: 0.55, w1: 0.45, pCode: 0 },
+  ], 10, true, false, _torsoSculpt);
 
-  /* 2) SCULPTED ORGANIC HEAD (10 radial segs, tucked jaw, brow/cranium contour) */
+  /* 2) SCULPTED ORGANIC HEAD (v3 tucked jawline, nose bridge, subtle ear/cheekbone planes & fuller cranium) */
+  const _headSculpt = (rg, th, ct, st) => {
+    const faceMid = smoothstep(rg.y, 1.58, 1.63) * (1 - smoothstep(rg.y, 1.65, 1.71));
+    const earPlane = Math.pow(Math.abs(st), 4) * 0.009 * smoothstep(rg.y, 1.615, 1.635) * (1 - smoothstep(rg.y, 1.655, 1.678));
+    if (ct <= 0) return [0, Math.sign(st) * earPlane];
+    const noseBridge = Math.pow(ct, 5) * 0.014 * faceMid;
+    const chinK = (1 - smoothstep(rg.y, 1.54, 1.60)) * Math.pow(ct, 3) * 0.013;
+    const cheekPinch = -Math.abs(st) * ct * 0.007 * (1 - smoothstep(rg.y, 1.56, 1.65));
+    return [noseBridge + chinK, cheekPinch * Math.sign(st) + earPlane * Math.sign(st)];
+  };
   addTube([
-    { y: 1.542, cx: 0.012, cz: 0, rx: 0.056, rz: 0.052, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 0.84, w1: 0.16, pCode: 0, ny: -0.62 },
-    { y: 1.592, cx: 0.018, cz: 0, rx: 0.084, rz: 0.077, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 0.94, w1: 0.06, pCode: 0, ny: -0.18 },
-    { y: 1.648, cx: 0.014, cz: 0, rx: 0.095, rz: 0.086, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 0, ny: 0.06 },
-    { y: 1.702, cx: 0.005, cz: 0, rx: 0.088, rz: 0.082, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 0, ny: 0.42 },
-    { y: 1.740, cx: 0.000, cz: 0, rx: 0.046, rz: 0.042, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 0, ny: 0.86 },
-  ], 10, true, true);
+    { y: 1.540, cx: 0.016, cz: 0, rx: 0.049, rz: 0.044, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 0.84, w1: 0.16, pCode: 0, ny: -0.68 },
+    { y: 1.586, cx: 0.020, cz: 0, rx: 0.078, rz: 0.070, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 0.94, w1: 0.06, pCode: 0, ny: -0.20 },
+    { y: 1.638, cx: 0.015, cz: 0, rx: 0.092, rz: 0.082, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 0, ny:  0.04 },
+    { y: 1.698, cx: 0.004, cz: 0, rx: 0.088, rz: 0.081, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 0, ny:  0.42 },
+    { y: 1.744, cx: 0.000, cz: 0, rx: 0.046, rz: 0.042, rgb: SKIN, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 0, ny:  0.88 },
+  ], 10, true, true, _headSculpt);
 
-  /* 3) HAIR / CROWN / HELMET / PECI / HIJAB WRAP BASE (aPaint = 3, 10 radial segs) */
+  /* 3) HAIR / CROWN / HELMET / PECI / HIJAB WRAP BASE (aPaint = 3, 10 radial segs, crisp temple & nape volume) */
   addTube([
-    { y: 1.568, cx: -0.022, cz: 0, rx: 0.086, rz: 0.090, rgb: HAIR, b0: BONE_HEAD, b1: BONE_NECK, w0: 0.76, w1: 0.24, pCode: 3, ny: -0.22 },
-    { y: 1.648, cx: -0.010, cz: 0, rx: 0.104, rz: 0.096, rgb: HAIR, b0: BONE_HEAD, b1: BONE_NECK, w0: 0.96, w1: 0.04, pCode: 3, ny: 0.08 },
-    { y: 1.714, cx: -0.005, cz: 0, rx: 0.094, rz: 0.088, rgb: HAIR, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 3, ny: 0.48 },
-    { y: 1.756, cx: -0.003, cz: 0, rx: 0.044, rz: 0.040, rgb: HAIR, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 3, ny: 0.90 },
+    { y: 1.568, cx: -0.022, cz: 0, rx: 0.084, rz: 0.087, rgb: HAIR, b0: BONE_HEAD, b1: BONE_NECK, w0: 0.76, w1: 0.24, pCode: 3, ny: -0.24 },
+    { y: 1.646, cx: -0.010, cz: 0, rx: 0.102, rz: 0.094, rgb: HAIR, b0: BONE_HEAD, b1: BONE_NECK, w0: 0.96, w1: 0.04, pCode: 3, ny:  0.08 },
+    { y: 1.714, cx: -0.004, cz: 0, rx: 0.094, rz: 0.087, rgb: HAIR, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 3, ny:  0.48 },
+    { y: 1.758, cx: -0.002, cz: 0, rx: 0.046, rz: 0.042, rgb: HAIR, b0: BONE_HEAD, b1: BONE_NECK, w0: 1.00, w1: 0.00, pCode: 3, ny:  0.90 },
   ], 10, false, true);
 
-  /* 4) LEFT & RIGHT SCULPTED ARMS (6 radial segs, rounded deltoid, sleeve seam, tapered forearm & hand) */
+  /* 4) LEFT & RIGHT SCULPTED ARMS (6 radial segs, rounded deltoid, bicep/forearm taper & cupped grip palm) */
   for (const [sd, clav, uArm, fArm, hand] of [
     [-1, BONE_CLAVICLE_L, BONE_UPPER_ARM_L, BONE_FOREARM_L, BONE_HAND_L],
     [ 1, BONE_CLAVICLE_R, BONE_UPPER_ARM_R, BONE_FOREARM_R, BONE_HAND_R],
   ]) {
-    const zSh = 0.198 * sd;
-    const zEl = 0.212 * sd;
+    const zSh = 0.188 * sd;
+    const zEl = 0.202 * sd;
+    const zWr = 0.196 * sd;
     addTube([
-      { y: 1.425, cx: 0.000, cz: zSh, rx: 0.056, rz: 0.054, rgb: WHITE, b0: uArm, b1: clav, w0: 0.72, w1: 0.28, pCode: 1, ny: 0.36 },
-      { y: 1.265, cx: 0.000, cz: zEl, rx: 0.048, rz: 0.046, rgb: WHITE, b0: uArm, b1: fArm, w0: 0.90, w1: 0.10, pCode: 1 },
-      // Sleeve-to-forearm boundary (long/rolled sleeves shaded smoothly in fragment shader!)
-      { y: 1.265, cx: 0.000, cz: zEl, rx: 0.044, rz: 0.042, rgb: WHITE, b0: uArm, b1: fArm, w0: 0.86, w1: 0.14, pCode: 1, seamSplit: true },
-      { y: 1.150, cx: 0.002, cz: zEl, rx: 0.041, rz: 0.039, rgb: WHITE, b0: uArm, b1: fArm, w0: 0.50, w1: 0.50, pCode: 1 },
-      { y: 0.935, cx: 0.005, cz: zEl, rx: 0.032, rz: 0.031, rgb: WHITE, b0: fArm, b1: hand, w0: 0.45, w1: 0.55, pCode: 1 },
-      // Wrist-to-hand seam split (always bare hand skin!)
-      { y: 0.920, cx: 0.005, cz: zEl, rx: 0.030, rz: 0.028, rgb: SKIN,  b0: fArm, b1: hand, w0: 0.35, w1: 0.65, pCode: 0, seamSplit: true },
-      { y: 0.815, cx: 0.008, cz: zEl, rx: 0.031, rz: 0.020, rgb: SKIN,  b0: hand, b1: fArm, w0: 1.00, w1: 0.00, pCode: 0, ny: -0.50 },
+      { y: 1.424, cx:  0.000, cz: zSh,         rx: 0.056, rz: 0.052, rgb: WHITE, b0: uArm, b1: clav, w0: 0.72, w1: 0.28, pCode: 1, ny:  0.38 },
+      { y: 1.265, cx: -0.002, cz: zEl,         rx: 0.047, rz: 0.044, rgb: WHITE, b0: uArm, b1: fArm, w0: 0.90, w1: 0.10, pCode: 1 },
+      { y: 1.265, cx: -0.002, cz: zEl,         rx: 0.043, rz: 0.040, rgb: WHITE, b0: uArm, b1: fArm, w0: 0.86, w1: 0.14, pCode: 1, seamSplit: true },
+      { y: 1.150, cx: -0.002, cz: zEl,         rx: 0.039, rz: 0.037, rgb: WHITE, b0: uArm, b1: fArm, w0: 0.50, w1: 0.50, pCode: 1 },
+      { y: 1.040, cx:  0.004, cz: zWr,         rx: 0.035, rz: 0.033, rgb: WHITE, b0: fArm, b1: uArm, w0: 0.82, w1: 0.18, pCode: 1 },
+      { y: 0.935, cx:  0.006, cz: zWr,         rx: 0.027, rz: 0.025, rgb: WHITE, b0: fArm, b1: hand, w0: 0.45, w1: 0.55, pCode: 1 },
+      { y: 0.920, cx:  0.006, cz: zWr,         rx: 0.026, rz: 0.024, rgb: SKIN,  b0: fArm, b1: hand, w0: 0.35, w1: 0.65, pCode: 0, seamSplit: true },
+      { y: 0.862, cx:  0.011, cz: zWr * 0.985, rx: 0.033, rz: 0.022, rgb: SKIN,  b0: hand, b1: fArm, w0: 0.92, w1: 0.08, pCode: 0 },
+      { y: 0.812, cx:  0.009, cz: zWr * 0.965, rx: 0.027, rz: 0.017, rgb: SKIN,  b0: hand, b1: fArm, w0: 1.00, w1: 0.00, pCode: 0, ny: -0.58 },
     ], 6, true, true);
   }
 
-  /* 5) LEFT & RIGHT SCULPTED LEGS + ROUNDED SNEAKERS/LOAFERS (6 radial segs) */
+  /* 5) LEFT & RIGHT SCULPTED LEGS + CALF CONTOUR + SLIM ANKLE TAPER + SNEAKERS/LOAFERS */
   for (const [sd, thigh, shin, foot, toe] of [
     [-1, BONE_THIGH_L, BONE_SHIN_L, BONE_FOOT_L, BONE_TOE_L],
     [ 1, BONE_THIGH_R, BONE_SHIN_R, BONE_FOOT_R, BONE_TOE_R],
   ]) {
     const zL = 0.095 * sd;
     addTube([
-      { y: 0.088, cx: 0.000,  cz: zL, rx: 0.047, rz: 0.045, rgb: WHITE, b0: shin,  b1: foot,        w0: 0.60, w1: 0.40, pCode: 2 },
-      { y: 0.295, cx: -0.005, cz: zL, rx: 0.059, rz: 0.056, rgb: WHITE, b0: shin,  b1: thigh,       w0: 0.94, w1: 0.06, pCode: 2 },
-      { y: 0.480, cx: 0.005,  cz: zL, rx: 0.061, rz: 0.058, rgb: WHITE, b0: thigh, b1: shin,        w0: 0.50, w1: 0.50, pCode: 2 },
-      { y: 0.695, cx: 0.000,  cz: zL, rx: 0.074, rz: 0.072, rgb: WHITE, b0: thigh, b1: BONE_PELVIS, w0: 0.94, w1: 0.06, pCode: 2 },
-      { y: 0.895, cx: 0.000,  cz: zL, rx: 0.079, rz: 0.075, rgb: WHITE, b0: thigh, b1: BONE_PELVIS, w0: 0.68, w1: 0.32, pCode: 2 },
+      { y: 0.088, cx:  0.000, cz: zL, rx: 0.039, rz: 0.037, rgb: WHITE, b0: shin,  b1: foot,        w0: 0.60, w1: 0.40, pCode: 2 },
+      { y: 0.165, cx: -0.003, cz: zL, rx: 0.043, rz: 0.041, rgb: WHITE, b0: shin,  b1: foot,        w0: 0.88, w1: 0.12, pCode: 2 },
+      { y: 0.315, cx: -0.010, cz: zL, rx: 0.062, rz: 0.056, rgb: WHITE, b0: shin,  b1: thigh,       w0: 0.94, w1: 0.06, pCode: 2 },
+      { y: 0.482, cx:  0.006, cz: zL, rx: 0.056, rz: 0.053, rgb: WHITE, b0: thigh, b1: shin,        w0: 0.50, w1: 0.50, pCode: 2 },
+      { y: 0.695, cx:  0.002, cz: zL, rx: 0.075, rz: 0.070, rgb: WHITE, b0: thigh, b1: BONE_PELVIS, w0: 0.94, w1: 0.06, pCode: 2 },
+      { y: 0.895, cx: -0.002, cz: zL, rx: 0.077, rz: 0.072, rgb: WHITE, b0: thigh, b1: BONE_PELVIS, w0: 0.68, w1: 0.32, pCode: 2 },
     ], 6, false, true);
 
-    /* 6) SCULPTED ROUNDED SNEAKER / LOAFER (sole flush at y = 0.000!) */
+    /* 6) SCULPTED ATHLETIC SNEAKER / LOAFER (crisp heel counter, instep arch, rounded toe, flat sole at y = 0.000!) */
     const shoeX = [
-      { x: -0.062, yBot: 0.000, yTop: 0.088, hz: 0.044, nx: -0.45, b0: foot, b1: shin, w0: 0.88, w1: 0.12 },
-      { x:  0.020, yBot: 0.000, yTop: 0.090, hz: 0.050, nx:  0.00, b0: foot, b1: toe,  w0: 0.78, w1: 0.22 },
-      { x:  0.115, yBot: 0.000, yTop: 0.068, hz: 0.049, nx:  0.22, b0: toe,  b1: foot, w0: 0.72, w1: 0.28 },
-      { x:  0.194, yBot: 0.000, yTop: 0.036, hz: 0.036, nx:  0.65, b0: toe,  b1: foot, w0: 0.96, w1: 0.04 },
+      { x: -0.064, yBot: 0.000, yTop: 0.086, hz: 0.042, nx: -0.52, b0: foot, b1: shin, w0: 0.88, w1: 0.12 },
+      { x:  0.012, yBot: 0.000, yTop: 0.092, hz: 0.048, nx: -0.05, b0: foot, b1: toe,  w0: 0.82, w1: 0.18 },
+      { x:  0.078, yBot: 0.000, yTop: 0.074, hz: 0.050, nx:  0.18, b0: toe,  b1: foot, w0: 0.58, w1: 0.42 },
+      { x:  0.145, yBot: 0.000, yTop: 0.054, hz: 0.047, nx:  0.38, b0: toe,  b1: foot, w0: 0.84, w1: 0.16 },
+      { x:  0.198, yBot: 0.000, yTop: 0.032, hz: 0.034, nx:  0.72, b0: toe,  b1: foot, w0: 0.98, w1: 0.02 },
     ];
     const sRings = [];
     for (let s = 0; s < shoeX.length; s++) {
@@ -1310,12 +1349,14 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_HEAD * 3 + 1]   = Math.sin(th + 0.4) * 0.14;
     localRot[BONE_HEAD * 3 + 2]   = -0.02 + Math.sin(th * 2) * 0.02;
     // Relaxed arms slightly away from hips
-    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.08;
-    localRot[BONE_UPPER_ARM_L * 3 + 2] =  0.04 + Math.sin(th) * 0.03;
-    localRot[BONE_FOREARM_L * 3 + 2]   =  0.18 + breath * 0.03;
-    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.08;
-    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.04 - Math.sin(th) * 0.03;
-    localRot[BONE_FOREARM_R * 3 + 2]   =  0.20 - breath * 0.03;
+    localRot[BONE_CLAVICLE_L * 3 + 0] = -0.04;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.09;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  0.05 + Math.sin(th) * 0.035;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.24 + breath * 0.04;
+    localRot[BONE_CLAVICLE_R * 3 + 0] =  0.04;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.09;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.05 - Math.sin(th) * 0.035;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.26 - breath * 0.04;
     // Planted feet via IK
     const hipY = BONE_BIND_POS[BONE_THIGH_L * 3 + 1] + rootOff[1];
     solveLegIK2Bone(0, hipY, 0.015, ANKLE_BIND_Y, ikTmp);
@@ -1338,16 +1379,20 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_CHEST * 3 + 2]  = -0.035;
     localRot[BONE_NECK * 3 + 1]   =  pelYaw * 0.65;
     localRot[BONE_HEAD * 3 + 2]   =  0.045;
-    // Counter-phase arm swing (+Z is forward swing!)
+    // Counter-phase arm swing with clavicle roll & relaxed wrist lag (+Z is forward swing!)
     const swing = Math.cos(th);
-    localRot[BONE_CLAVICLE_L * 3 + 1]  =  swing * 0.05;
-    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.06;
-    localRot[BONE_UPPER_ARM_L * 3 + 2] = -0.42 * swing + 0.04;
-    localRot[BONE_FOREARM_L * 3 + 2]   =  0.22 + 0.5 * (-swing + Math.hypot(swing, 0.25)) * 0.36;
-    localRot[BONE_CLAVICLE_R * 3 + 1]  =  swing * 0.05;
-    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.06;
-    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.42 * swing + 0.04;
-    localRot[BONE_FOREARM_R * 3 + 2]   =  0.22 + 0.5 * (swing + Math.hypot(swing, 0.25)) * 0.36;
+    localRot[BONE_CLAVICLE_L * 3 + 0]  = -0.03;
+    localRot[BONE_CLAVICLE_L * 3 + 1]  =  swing * 0.065;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.07;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] = -0.44 * swing + 0.05;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.24 + 0.5 * (-swing + Math.hypot(swing, 0.25)) * 0.38;
+    localRot[BONE_HAND_L * 3 + 2]      =  -swing * 0.09;
+    localRot[BONE_CLAVICLE_R * 3 + 0]  =  0.03;
+    localRot[BONE_CLAVICLE_R * 3 + 1]  =  swing * 0.065;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.07;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  0.44 * swing + 0.05;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.24 + 0.5 * (swing + Math.hypot(swing, 0.25)) * 0.38;
+    localRot[BONE_HAND_R * 3 + 2]      =   swing * 0.09;
     localRot[BONE_BACKPACK * 3 + 2]    =  doubleBob * 0.032;
     applyGaitLegs(CLIP_STRIDE_CYCLE_M[CLIP_WALK], CLIP_STANCE_FRAC[CLIP_WALK], 0.088, 0.0, 0.0, 0.01);
   } else if (clipId === CLIP_JOG) {
@@ -1632,18 +1677,18 @@ function evaluateClipLocalPose(clipId, u01, localRot, rootOff, ikTmp, footTmp) {
     localRot[BONE_CHEST * 3 + 1]       =  0.34 * f1;
     localRot[BONE_CHEST * 3 + 2]       =  0.22;
     localRot[BONE_HEAD * 3 + 2]        =  0.38;
-    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.75 + 0.35 * f1;
-    localRot[BONE_UPPER_ARM_L * 3 + 2] =  1.85 + 0.55 * f2;
-    localRot[BONE_FOREARM_L * 3 + 2]   =  0.65 + 0.35 * f1;
-    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.85 + 0.35 * f2;
-    localRot[BONE_UPPER_ARM_R * 3 + 2] =  1.45 - 0.65 * f1;
-    localRot[BONE_FOREARM_R * 3 + 2]   =  0.85 - 0.30 * f2;
-    localRot[BONE_THIGH_L * 3 + 0]     =  0.24;
-    localRot[BONE_THIGH_L * 3 + 2]     =  0.55 + 0.45 * f1;
-    localRot[BONE_SHIN_L  * 3 + 2]     = -0.95 + 0.35 * f2;
-    localRot[BONE_THIGH_R * 3 + 0]     = -0.28;
-    localRot[BONE_THIGH_R * 3 + 2]     =  0.25 - 0.55 * f1;
-    localRot[BONE_SHIN_R  * 3 + 2]     = -0.65 - 0.40 * f2;
+    localRot[BONE_UPPER_ARM_L * 3 + 0] =  0.92 + 0.42 * f1;
+    localRot[BONE_UPPER_ARM_L * 3 + 2] =  2.05 + 0.62 * f2;
+    localRot[BONE_FOREARM_L * 3 + 2]   =  0.72 + 0.45 * f1;
+    localRot[BONE_UPPER_ARM_R * 3 + 0] = -0.98 + 0.42 * f2;
+    localRot[BONE_UPPER_ARM_R * 3 + 2] =  1.65 - 0.72 * f1;
+    localRot[BONE_FOREARM_R * 3 + 2]   =  0.90 - 0.38 * f2;
+    localRot[BONE_THIGH_L * 3 + 0]     =  0.28;
+    localRot[BONE_THIGH_L * 3 + 2]     =  0.65 + 0.58 * f1;
+    localRot[BONE_SHIN_L  * 3 + 2]     = -1.05 + 0.48 * f2;
+    localRot[BONE_THIGH_R * 3 + 0]     = -0.32;
+    localRot[BONE_THIGH_R * 3 + 2]     =  0.30 - 0.65 * f1;
+    localRot[BONE_SHIN_R  * 3 + 2]     = -0.75 - 0.52 * f2;
   } else if (clipId === CLIP_INJURED_LIMP) {
     // Asymmetric limping evacuation gait clutching ribs/chest with right forearm
     const limp = Math.sin(th);
@@ -2067,15 +2112,17 @@ export function bakeHumanAnimationTexture(opts = {}) {
 }
 
 /* Exact GPU-parity prop attachment socket IDs */
-export const SOCKET_HAND_R      = 0;
-export const SOCKET_HAND_L      = 1;
-export const SOCKET_CHEST_SLING = 2;
-export const SOCKET_SHOULDER_R  = 3;
-export const SOCKET_BACK        = 4;
+export const SOCKET_HAND_R         = 0;
+export const SOCKET_HAND_L         = 1;
+export const SOCKET_CHEST_SLING    = 2;
+export const SOCKET_SHOULDER_R     = 3;
+export const SOCKET_BACK           = 4;
+export const SOCKET_TWO_HAND_FRONT = 5;
 
 const _handQr   = new Float32Array(4);
 const _handQd   = new Float32Array(4);
 const _handLp   = new Float32Array(3);
+const _handLp2  = new Float32Array(3);
 const _handQrB  = new Float32Array(4);
 const _handQdB  = new Float32Array(4);
 const _handQrU  = new Float32Array(4);
@@ -2088,12 +2135,13 @@ const _chestPt  = new Float32Array(3);
 const _yawQ     = new Float32Array(4);
 const _qTmp     = new Float32Array(4);
 
+/** Exact 32-bit unsigned mirror of GPU `_pedHash24` in `PED_BAT_VERT_DECL` (kills upper-overlay phase drift!). */
 function _pedHash24Cpu(s24, salt) {
-  let h = Math.imul((s24 ^ Math.imul(salt | 0, 0x9e3779b9)) >>> 0, 0x27d4eb2d) >>> 0;
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x85ebca6b) >>> 0;
-  h ^= h >>> 13;
-  return (h & 0xFFFF) / 65536.0;
+  let x = ((s24 >>> 0) ^ Math.imul(salt >>> 0, 0x9e3779b9)) >>> 0;
+  x = (x ^ (x >>> 13)) >>> 0;
+  x = Math.imul(x, 0x27d4eb2d) >>> 0;
+  x = (x ^ (x >>> 15)) >>> 0;
+  return (x & 0xFFFF) / 65536.0;
 }
 
 /** Exact CPU mirror of GPU `uPh` in `PED_BAT_VERT_DECL` (keeps upper-body prop sockets 100% phase-locked). */
@@ -2180,13 +2228,34 @@ export function sampleBatSocketWorldInto(
   scaleX = 1.0, scaleY = 1.0, scaleZ = 1.0,
   outPos = [0, 0, 0], outQuat = null,
   upperClip = 0, upperW = 0, clipB = -1, blend = 0, upperPhase = phase01,
-  traitWord = 0, ageBuildRain = 0, slopePitch = 0
+  traitWord = 0, ageBuildRain = 0, slopePitch = 0, turnLean = 0
 ) {
+  if (socketId === SOCKET_TWO_HAND_FRONT) {
+    // Symmetrically center two-handed trays & courier parcels directly between L and R palms!
+    sampleBatSocketWorldInto(
+      halfData, SOCKET_HAND_L, clipId, phase01,
+      agentX, agentY, agentZ, yaw, scaleX, scaleY, scaleZ,
+      _handLp2, null, upperClip, upperW, clipB, blend, upperPhase,
+      traitWord, ageBuildRain, slopePitch, turnLean
+    );
+    const lx0 = _handLp2[0], ly0 = _handLp2[1], lz0 = _handLp2[2];
+    sampleBatSocketWorldInto(
+      halfData, SOCKET_HAND_R, clipId, phase01,
+      agentX, agentY, agentZ, yaw, scaleX, scaleY, scaleZ,
+      outPos, outQuat, upperClip, upperW, clipB, blend, upperPhase,
+      traitWord, ageBuildRain, slopePitch, turnLean
+    );
+    outPos[0] = (lx0 + outPos[0]) * 0.5;
+    outPos[1] = (ly0 + outPos[1]) * 0.5;
+    outPos[2] = (lz0 + outPos[2]) * 0.5;
+    return outPos;
+  }
+
   let bIdx = BONE_HAND_R;
-  let bx = 0.008, by = 0.836, bz = 0.212; // Exact closed palm center (6.4 cm below wrist joint!)
+  let bx = 0.009, by = 0.836, bz = 0.208; // Exact sculpted closed palm grip center
   if (socketId === SOCKET_HAND_L) {
     bIdx = BONE_HAND_L;
-    bx = 0.008; by = 0.836; bz = -0.212;
+    bx = 0.009; by = 0.836; bz = -0.208;
   } else if (socketId === SOCKET_CHEST_SLING || socketId === SOCKET_SHOULDER_R) {
     bIdx = BONE_CHEST;
     bx = 0.000; by = 1.270; bz = 0.000;
@@ -2215,7 +2284,7 @@ export function sampleBatSocketWorldInto(
         maskW = (bIdx >= 9 ? 0.96 : (bIdx >= 5 ? 0.0 : (bIdx >= 3 ? 0.55 : 0.22))) * clamp(upperW, 0, 1);
       }
       if (maskW > 0.005) {
-        // Exact chestDelta matching GPU `_pedEvalSkin` line 2378!
+        // Exact chestDelta matching GPU `_pedEvalSkin`!
         sampleBatBoneDQ(halfData, clipId, phase01, BONE_CHEST, _chestQr, _chestQd);
         if (clipB >= 0 && clipB < FULL_CLIP_COUNT && clipB !== clipId && blend > 0.005) {
           const rb = clamp(blend, 0, 1);
@@ -2240,9 +2309,11 @@ export function sampleBatSocketWorldInto(
       }
     }
     dqTransformPoint(_handQr, _handQd, mx, my, mz, _handLp);
-    if (slopePitch) {
+    const isProne = (clipId === CLIP_FALL_PRONE || clipId === CLIP_AIRBORNE_FLAIL || clipId >= CLIP_CRAWL_DRAG) ? 1 : 0;
+    if (!isProne && (slopePitch || turnLean)) {
       const upperK = smoothstep(_handLp[1], 0.85, 1.45);
-      _handLp[0] += clamp(slopePitch, -0.35, 0.35) * upperK * 0.34;
+      if (turnLean) _handLp[2] += clamp(turnLean, -0.35, 0.35) * upperK * 0.42;
+      if (slopePitch) _handLp[0] += clamp(slopePitch, -0.35, 0.35) * upperK * 0.34;
     }
   } else {
     _handQr[0] = 0; _handQr[1] = 0; _handQr[2] = 0; _handQr[3] = 1;
@@ -2567,19 +2638,17 @@ vec3 _pedMorphBindPose(vec3 p) {
     // Continuous somatotype waist/shoulder shaping
     float torsoBand = smoothstep(0.86, 1.08, p.y) * (1.0 - smoothstep(1.36, 1.50, p.y));
     float bScale = 1.0 + (buildN - 0.5) * 0.24 * torsoBand;
-    // Real 3D garment volume: hoodies/sweaters/blazers/jackets have relaxed layered volume!
+    // Real 3D garment volume: hoodies/sweaters/blazers have layered torso volume, smoothly tapering to 1.0 at wrists so hands NEVER dislocate!
     if (aPaint > 0.5 && aPaint < 1.5) {
+      float wristFade = smoothstep(0.95, 1.12, p.y);
       if (patM == 7u) {
-        // Hoodie: puffed cozy torso & wider sleeves with slight waist cinch
-        float puff = 1.13 - 0.08 * (1.0 - smoothstep(0.98, 1.06, p.y));
-        bScale *= puff;
+        float puff = 1.12 - 0.07 * (1.0 - smoothstep(0.98, 1.06, p.y));
+        bScale *= mix(1.0, puff, wristFade);
       } else if (patM == 2u || patM == 3u) {
-        // Knit sweater / flannel overshirt relaxed drape
-        bScale *= 1.07;
+        bScale *= mix(1.0, 1.06, wristFade);
       } else if (patM == 4u || stIdM == 1) {
-        // Structured blazer / suit jacket squared shoulders
         float shBoost = smoothstep(1.26, 1.43, p.y);
-        bScale *= (1.05 + 0.06 * shBoost);
+        bScale *= mix(1.0, 1.04 + 0.055 * shBoost, wristFade);
       }
     }
     p.xz *= bScale;
@@ -2727,9 +2796,33 @@ export const PED_BAT_FRAG_COLOR_CHUNK = `#include <color_fragment>
     vec3 ponchoCol = hp < 0.34 ? vec3(0.16, 0.52, 0.86) : hp < 0.68 ? vec3(0.92, 0.78, 0.18) : vec3(0.14, 0.64, 0.38);
 
     if (pZone < 0.5) {
-      // Bare skin (head/neck/hands) vs Sculpted sneakers/loafers
+      // Bare skin (sculpted face contour / neck / hands) vs Sculpted sneakers/loafers
       if (diffuseColor.r > 0.28) {
         vec3 sk = diffuseColor.rgb * skinTone;
+        // Subtle anatomical face & chin contour shading (avoids blank mannequin head!)
+        if (lp.y > 1.53) {
+          float underChin = smoothstep(1.535, 1.580, lp.y);
+          sk *= mix(0.84, 1.0, underChin);
+          if (lp.x > 0.042 && lp.y > 1.628 && lp.y < 1.654 && abs(lp.z) < 0.056) {
+            float browShade = 1.0 - smoothstep(0.014, 0.056, abs(lp.z));
+            sk *= (1.0 - 0.13 * browShade);
+          }
+          if (lp.x > 0.048) {
+            // Soft understated facial features (skipped when wearing sunglasses)
+            if ((accM & 2u) == 0u) {
+              float _eD = length(vec2((abs(lp.z) - 0.028) * 1.15, lp.y - 1.630));
+              float _eye = 1.0 - smoothstep(0.004, 0.013, _eD);
+              sk = mix(sk, vec3(0.09, 0.07, 0.06), _eye * 0.72);
+              float _ebD = abs(lp.y - (1.646 + 0.003 * (1.0 - abs(abs(lp.z) - 0.028) * 38.0)));
+              float _brow = (1.0 - smoothstep(0.002, 0.006, _ebD)) * smoothstep(0.011, 0.016, abs(lp.z)) * (1.0 - smoothstep(0.039, 0.046, abs(lp.z)));
+              sk = mix(sk, vec3(0.11, 0.08, 0.07), _brow * 0.58);
+            }
+            float _chD = length(vec2((abs(lp.z) - 0.036) * 0.9, lp.y - 1.605));
+            sk = mix(sk, sk * vec3(1.06, 0.92, 0.90), (1.0 - smoothstep(0.006, 0.024, _chD)) * 0.35);
+            float _lip = (1.0 - smoothstep(0.003, 0.008, abs(lp.y - 1.576))) * (1.0 - smoothstep(0.010, 0.020, abs(lp.z)));
+            sk = mix(sk, sk * vec3(0.86, 0.62, 0.60), _lip * 0.65);
+          }
+        }
         // Crisp sunglasses / eyeglasses frame on upper face
         if ((accM & 2u) != 0u && lp.x > 0.055 && lp.y > 1.615 && lp.y < 1.652 && abs(lp.z) < 0.068) {
           float lens = step(0.008, abs(lp.z)) * step(abs(lp.z), 0.062);
@@ -2737,15 +2830,28 @@ export const PED_BAT_FRAG_COLOR_CHUNK = `#include <color_fragment>
         }
         diffuseColor.rgb = sk;
       } else {
-        // Sneaker rubber white midsole trim + subtle upper variation
+        // Sculpted athletic sneaker / loafer: dark rubber tread base + crisp midsole + instep lace vamp
         vec3 shoeUp = mix(vec3(0.10, 0.11, 0.14), vec3(0.84, 0.85, 0.87), step(0.62, h3));
         if (stId == 1 || stId == 4) shoeUp = vec3(0.08, 0.08, 0.09);
-        diffuseColor.rgb = lp.y < 0.024 ? vec3(0.86, 0.86, 0.84) : shoeUp;
+        vec3 sCol = shoeUp;
+        if (lp.y < 0.008) sCol = vec3(0.09, 0.09, 0.10); // grounded outsole lip
+        else if (lp.y < 0.024 && stId != 1 && stId != 4) sCol = vec3(0.88, 0.88, 0.86); // white sneaker midsole
+        else if (lp.x > 0.025 && lp.x < 0.120 && lp.y > 0.048 && abs(abs(lp.z) - 0.095) < 0.022 && stId != 1 && stId != 4) {
+          sCol = mix(shoeUp, vec3(0.92, 0.92, 0.90), 0.35); // subtle sneaker tongue / lace panel
+        }
+        diffuseColor.rgb = sCol;
       }
     } else if (pZone < 1.5 || (pZone > 7.5 && pZone < 8.5)) {
       // Shirt, Hoodie (patId==7 + 3D hood zone 8), Knit Sweater (patId==2), Plaid (patId==3), Blazer (4), Batik (1)
       vec3 shC = baseShirt;
       if (pZone < 1.5) {
+        // Woven twill/linen micro-grain + subtle tailored placket & crisp collar V-shadow
+        float foldShade = (0.96 + 0.04 * sin(lp.z * 48.0 + lp.y * 14.0)) * (0.97 + 0.03 * sin(lp.y * 135.0) * cos(lp.z * 125.0));
+        shC *= foldShade;
+        if (lp.y > 1.445 && lp.x > 0.02) shC *= 0.88;
+        if (lp.x > 0.08 && lp.y > 1.02 && lp.y < 1.44 && abs(lp.z) < 0.011 && patId != 4u && patId != 7u) {
+          shC *= 0.92; // clean center button placket crease
+        }
         if (patId == 1u) {
           // Crisp pixel-resolution Indonesian Batik Parang / Kawung diagonal motif
           float d1 = sin((lp.y * 46.0 + lp.z * 38.0 + lp.x * 24.0) + float(s24 & 31u));
@@ -2813,8 +2919,9 @@ export const PED_BAT_FRAG_COLOR_CHUNK = `#include <color_fragment>
       }
       diffuseColor.rgb = mix(shC, ponchoCol, vPedRain * 0.82);
     } else if (pZone < 2.5) {
-      // Pants / Shorts
-      vec3 pCol = pants;
+      // Pants / Shorts with woven grain & denim thigh fade
+      vec3 pCol = pants * (0.97 + 0.03 * sin(lp.y * 135.0) * cos(lp.z * 125.0));
+      if (botId == 1u && lp.x > 0.02 && lp.y > 0.48 && lp.y < 0.82) pCol *= 1.0 + 0.12 * smoothstep(0.02, 0.075, lp.x);
       if ((botId == 3u || botId == 6u) && lp.y < 0.48) pCol = bareSkin;
       if (lp.y > 0.955 && lp.y < 0.985 && stId != 11) pCol = vec3(0.12, 0.09, 0.07); // belt line
       diffuseColor.rgb = pCol;
@@ -2971,142 +3078,149 @@ export function createHumanPropGeometries() {
     return out;
   };
 
-  /* All handheld bags wrap grip bar directly inside closed palm at (0, +0.008, 0), hanging down (-Y) */
+  /* All handheld bags lock grip bar directly inside sculpted closed palm at (0, 0.002, 0), hanging cleanly down (-Y) */
   const bagGeo = mergeParts([
-    mkTaperBox(0.30, 0.12, 0.33, 0.145, 0.26, 0, -0.21, 0, [0.96, 0.96, 0.98]),
-    mkBox(0.31, 0.095, 0.14, 0, -0.13, 0, [0.80, 0.80, 0.84]),
-    mkBox(0.042, 0.032, 0.15, 0, -0.18, 0, [0.76, 0.66, 0.36]),
-    ...mkArchHandle(0.15, 0.09, 0.022, 0, 0.008, [0.22, 0.20, 0.20]),
+    mkTaperBox(0.28, 0.115, 0.31, 0.138, 0.24, 0, -0.185, 0, [0.96, 0.96, 0.98]),
+    mkBox(0.29, 0.090, 0.135, 0, -0.115, 0, [0.80, 0.80, 0.84]),
+    mkBox(0.042, 0.030, 0.144, 0, -0.162, 0, [0.76, 0.66, 0.36]),
+    ...mkArchHandle(0.13, 0.072, 0.022, 0, 0.004, [0.22, 0.20, 0.20]),
   ]);
 
   /* Twin sculpted mall/retail paper shopping bags with folded turnover cuff & tucked handles */
   const shoppingGeo = mergeParts([
-    mkTaperBox(0.28, 0.125, 0.24, 0.10, 0.33, -0.01, -0.245, 0.0, [1.0, 1.0, 1.0]),
-    mkBox(0.286, 0.030, 0.132, -0.01, -0.095, 0.0, [0.84, 0.84, 0.86]),
-    mkBox(0.23, 0.014, 0.098, -0.01, -0.412, 0.0, [0.72, 0.72, 0.74]),
-    ...mkArchHandle(0.13, 0.09, 0.016, 0.048, 0.008, [0.92, 0.88, 0.78]),
-    ...mkArchHandle(0.13, 0.09, 0.016, -0.048, 0.008, [0.92, 0.88, 0.78]),
+    mkTaperBox(0.27, 0.120, 0.23, 0.096, 0.31, -0.008, -0.225, 0.0, [1.0, 1.0, 1.0]),
+    mkBox(0.276, 0.028, 0.126, -0.008, -0.082, 0.0, [0.84, 0.84, 0.86]),
+    mkBox(0.22, 0.014, 0.094, -0.008, -0.382, 0.0, [0.72, 0.72, 0.74]),
+    ...mkArchHandle(0.12, 0.075, 0.016, 0.042, 0.004, [0.92, 0.88, 0.78]),
+    ...mkArchHandle(0.12, 0.075, 0.016, -0.042, 0.004, [0.92, 0.88, 0.78]),
     /* Companion boutique bag tucked cleanly against primary bag (no outer gap) */
-    mkTaperBox(0.20, 0.09, 0.17, 0.075, 0.24, 0.055, -0.215, 0.068, [0.95, 0.92, 0.86]),
-    mkBox(0.204, 0.022, 0.094, 0.055, -0.105, 0.068, [0.78, 0.75, 0.70]),
-    ...mkArchHandle(0.10, 0.10, 0.014, 0.042, 0.008, [0.28, 0.26, 0.25]),
+    mkTaperBox(0.19, 0.086, 0.16, 0.072, 0.22, 0.050, -0.195, 0.062, [0.95, 0.92, 0.86]),
+    mkBox(0.194, 0.020, 0.090, 0.050, -0.092, 0.062, [0.78, 0.75, 0.70]),
+    ...mkArchHandle(0.095, 0.082, 0.014, 0.036, 0.004, [0.28, 0.26, 0.25]),
   ]);
 
   /* Soft canvas totebag with flared opening, contrast base & snug dual straps */
   const toteGeo = mergeParts([
-    mkTaperBox(0.34, 0.10, 0.28, 0.12, 0.34, 0, -0.295, 0, [1.0, 1.0, 1.0]),
-    mkBox(0.285, 0.052, 0.124, 0, -0.445, 0, [0.78, 0.76, 0.72]),
-    ...mkArchHandle(0.17, 0.135, 0.019, 0.038, 0.008, [0.86, 0.84, 0.80]),
-    ...mkArchHandle(0.17, 0.135, 0.019, -0.038, 0.008, [0.86, 0.84, 0.80]),
+    mkTaperBox(0.32, 0.096, 0.27, 0.114, 0.32, 0, -0.258, 0, [1.0, 1.0, 1.0]),
+    mkBox(0.275, 0.048, 0.118, 0, -0.398, 0, [0.78, 0.76, 0.72]),
+    ...mkArchHandle(0.15, 0.105, 0.019, 0.034, 0.004, [0.86, 0.84, 0.80]),
+    ...mkArchHandle(0.15, 0.105, 0.019, -0.034, 0.004, [0.86, 0.84, 0.80]),
   ]);
 
   /* Slim executive laptop briefcase with twin metallic clasps & reinforced palm grip */
   const briefcaseGeo = mergeParts([
-    mkBox(0.40, 0.29, 0.088, 0, -0.215, 0, [0.96, 0.96, 0.98]),
-    mkBox(0.406, 0.115, 0.094, 0, -0.128, 0, [0.78, 0.78, 0.82]),
-    mkBox(0.030, 0.026, 0.100, -0.105, -0.184, 0, [0.86, 0.78, 0.56]),
-    mkBox(0.030, 0.026, 0.100, 0.105, -0.184, 0, [0.86, 0.78, 0.56]),
-    mkBox(0.125, 0.022, 0.026, 0, 0.004, 0, [0.22, 0.20, 0.19]),
-    mkBox(0.020, 0.070, 0.020, -0.055, -0.036, 0, [0.58, 0.58, 0.62]),
-    mkBox(0.020, 0.070, 0.020, 0.055, -0.036, 0, [0.58, 0.58, 0.62]),
+    mkBox(0.38, 0.27, 0.084, 0, -0.195, 0, [0.96, 0.96, 0.98]),
+    mkBox(0.386, 0.108, 0.090, 0, -0.112, 0, [0.78, 0.78, 0.82]),
+    mkBox(0.028, 0.024, 0.096, -0.100, -0.166, 0, [0.86, 0.78, 0.56]),
+    mkBox(0.028, 0.024, 0.096, 0.100, -0.166, 0, [0.86, 0.78, 0.56]),
+    mkBox(0.120, 0.022, 0.026, 0, 0.002, 0, [0.22, 0.20, 0.19]),
+    mkBox(0.019, 0.060, 0.019, -0.052, -0.030, 0, [0.58, 0.58, 0.62]),
+    mkBox(0.019, 0.060, 0.019, 0.052, -0.030, 0, [0.58, 0.58, 0.62]),
   ]);
 
   /* Crossbody / Tas Selempang anchored to SOCKET_CHEST_SLING (BONE_CHEST origin: 0, 1.27, 0):
-     diagonal strap hugs right shoulder -> front/back torso -> left hip pouch (ZERO floating!) */
+     2-segment contoured strap hugs upper chest -> tapered waist -> left hip pouch (ZERO air gap!) */
   const slingGeo = mergeParts([
-    // Front diagonal webbing strap (right collarbone -> left hip)
-    mkBox(0.020, 0.45, 0.038, 0.120, -0.045, -0.015, [0.16, 0.16, 0.18], 0.56, 0.0, 0.04),
-    // Back diagonal webbing strap (right trapezius -> left hip)
-    mkBox(0.020, 0.45, 0.038, -0.114, -0.045, -0.015, [0.16, 0.16, 0.18], 0.56, 0.0, -0.04),
-    // Right shoulder top strap cap connecting front & back
-    mkBox(0.220, 0.022, 0.042, 0.004, 0.158, 0.112, [0.18, 0.18, 0.20]),
+    // Upper front chest diagonal strap (right shoulder -> sternum)
+    mkBox(0.018, 0.25, 0.036, 0.122, 0.048, 0.052, [0.16, 0.16, 0.18], 0.54, 0.0, 0.08),
+    // Lower front waist diagonal strap (sternum -> left hip, tucked flush against waist taper!)
+    mkBox(0.018, 0.24, 0.036, 0.102, -0.135, -0.072, [0.16, 0.16, 0.18], 0.58, 0.0, -0.06),
+    // Upper & lower back diagonal straps (right trapezius -> left hip)
+    mkBox(0.018, 0.25, 0.036, -0.114, 0.048, 0.052, [0.16, 0.16, 0.18], 0.54, 0.0, -0.08),
+    mkBox(0.018, 0.24, 0.036, -0.096, -0.135, -0.072, [0.16, 0.16, 0.18], 0.58, 0.0, 0.06),
+    // Right shoulder top strap cap connecting front & back seamlessly
+    mkBox(0.215, 0.020, 0.040, 0.004, 0.154, 0.110, [0.18, 0.18, 0.20]),
     // Metallic strap adjuster buckle on chest
-    mkBox(0.026, 0.032, 0.044, 0.126, 0.042, 0.038, [0.74, 0.74, 0.78], 0.56, 0.0, 0.04),
+    mkBox(0.024, 0.030, 0.042, 0.128, 0.045, 0.046, [0.74, 0.74, 0.78], 0.54, 0.0, 0.08),
     // Compact crossbody pouch snugged flush against left hip/ribcage
-    mkTaperBox(0.22, 0.088, 0.24, 0.098, 0.20, 0.005, -0.295, -0.172, [1.0, 1.0, 1.0]),
-    mkBox(0.228, 0.078, 0.096, 0.005, -0.238, -0.172, [0.80, 0.80, 0.84]),
-    mkBox(0.18, 0.016, 0.014, 0.005, -0.278, -0.222, [0.76, 0.68, 0.42]),
+    mkTaperBox(0.21, 0.084, 0.23, 0.094, 0.19, 0.004, -0.285, -0.162, [1.0, 1.0, 1.0]),
+    mkBox(0.218, 0.074, 0.092, 0.004, -0.230, -0.162, [0.80, 0.80, 0.84]),
+    mkBox(0.17, 0.015, 0.014, 0.004, -0.268, -0.210, [0.76, 0.68, 0.42]),
   ]);
 
   /* Over-Shoulder Messenger / Work Tote anchored to SOCKET_SHOULDER_R (BONE_CHEST origin: 0, 1.27, 0):
-     drapes from right shoulder flush down the right flank to a structured work bag at hip height */
+     2-segment contoured drape hugs right shoulder down the flank to a structured work bag at hip height */
   const shoulderBagGeo = mergeParts([
-    // Front & back vertical shoulder straps hugging right chest/back
-    mkBox(0.018, 0.34, 0.030, 0.095, -0.012, 0.158, [0.22, 0.20, 0.19], -0.06, 0, -0.12),
-    mkBox(0.018, 0.34, 0.030, -0.090, -0.012, 0.158, [0.22, 0.20, 0.19], -0.06, 0, 0.12),
-    mkBox(0.205, 0.022, 0.036, 0.004, 0.156, 0.148, [0.24, 0.22, 0.21]),
-    // Structured shoulder tote / messenger body hugging right hip
-    mkTaperBox(0.32, 0.105, 0.29, 0.115, 0.26, 0.00, -0.305, 0.185, [1.0, 1.0, 1.0]),
-    mkBox(0.326, 0.088, 0.112, 0.00, -0.225, 0.185, [0.82, 0.82, 0.85]),
-    mkBox(0.040, 0.028, 0.016, 0.00, -0.268, 0.244, [0.82, 0.74, 0.50]),
+    // Upper & lower front/back shoulder straps hugging chest-to-waist contour
+    mkBox(0.018, 0.34, 0.028, 0.092, -0.018, 0.152, [0.22, 0.20, 0.19], -0.08, 0, -0.10),
+    mkBox(0.018, 0.34, 0.028, -0.086, -0.018, 0.152, [0.22, 0.20, 0.19], -0.08, 0, 0.10),
+    mkBox(0.200, 0.020, 0.034, 0.004, 0.152, 0.144, [0.24, 0.22, 0.21]),
+    // Structured shoulder tote / messenger body hugging right hip flush
+    mkTaperBox(0.30, 0.100, 0.28, 0.110, 0.25, 0.00, -0.295, 0.174, [1.0, 1.0, 1.0]),
+    mkBox(0.306, 0.084, 0.106, 0.00, -0.218, 0.174, [0.82, 0.82, 0.85]),
+    mkBox(0.038, 0.026, 0.015, 0.00, -0.260, 0.230, [0.82, 0.74, 0.50]),
   ]);
 
   /* Rolling cabin hardshell suitcase: telescoping grip at (0,0,0), ribbed shell & 4 spinner wheels below */
   const suitcaseGeo = mergeParts([
-    mkBox(0.16, 0.028, 0.032, 0, 0.0, 0, [0.16, 0.16, 0.18]),
-    mkBox(0.018, 0.36, 0.018, -0.068, -0.18, 0, [0.76, 0.78, 0.82]),
-    mkBox(0.018, 0.36, 0.018, 0.068, -0.18, 0, [0.76, 0.78, 0.82]),
-    mkTaperBox(0.24, 0.36, 0.26, 0.38, 0.54, 0, -0.61, 0, [1.0, 1.0, 1.0]),
-    mkBox(0.256, 0.024, 0.388, 0, -0.44, 0, [0.76, 0.76, 0.80]),
-    mkBox(0.256, 0.024, 0.388, 0, -0.61, 0, [0.76, 0.76, 0.80]),
-    mkBox(0.256, 0.024, 0.388, 0, -0.78, 0, [0.76, 0.76, 0.80]),
-    mkBox(0.264, 0.55, 0.022, 0, -0.61, 0, [0.18, 0.18, 0.20]),
-    mkCyl(0.030, 0.030, 0.024, 6, -0.09, -0.90, -0.15, [0.14, 0.14, 0.16], Math.PI * 0.5),
-    mkCyl(0.030, 0.030, 0.024, 6, 0.09, -0.90, -0.15, [0.14, 0.14, 0.16], Math.PI * 0.5),
-    mkCyl(0.030, 0.030, 0.024, 6, -0.09, -0.90, 0.15, [0.14, 0.14, 0.16], Math.PI * 0.5),
-    mkCyl(0.030, 0.030, 0.024, 6, 0.09, -0.90, 0.15, [0.14, 0.14, 0.16], Math.PI * 0.5),
+    mkBox(0.15, 0.026, 0.030, 0, 0.0, 0, [0.16, 0.16, 0.18]),
+    mkBox(0.017, 0.34, 0.017, -0.064, -0.17, 0, [0.76, 0.78, 0.82]),
+    mkBox(0.017, 0.34, 0.017, 0.064, -0.17, 0, [0.76, 0.78, 0.82]),
+    mkTaperBox(0.24, 0.35, 0.26, 0.37, 0.52, 0, -0.58, 0, [1.0, 1.0, 1.0]),
+    mkBox(0.256, 0.022, 0.378, 0, -0.42, 0, [0.76, 0.76, 0.80]),
+    mkBox(0.256, 0.022, 0.378, 0, -0.58, 0, [0.76, 0.76, 0.80]),
+    mkBox(0.256, 0.022, 0.378, 0, -0.74, 0, [0.76, 0.76, 0.80]),
+    mkBox(0.264, 0.53, 0.022, 0, -0.58, 0, [0.18, 0.18, 0.20]),
+    mkCyl(0.030, 0.030, 0.024, 6, -0.09, -0.86, -0.14, [0.14, 0.14, 0.16], Math.PI * 0.5),
+    mkCyl(0.030, 0.030, 0.024, 6, 0.09, -0.86, -0.14, [0.14, 0.14, 0.16], Math.PI * 0.5),
+    mkCyl(0.030, 0.030, 0.024, 6, -0.09, -0.86, 0.14, [0.14, 0.14, 0.16], Math.PI * 0.5),
+    mkCyl(0.030, 0.030, 0.024, 6, 0.09, -0.86, 0.14, [0.14, 0.14, 0.16], Math.PI * 0.5),
   ]);
 
-  /* Takeaway iced coffee cup with kraft sleeve, dome lid & straw */
+  /* Takeaway iced coffee cup gripped directly around kraft sleeve at (0,0,0) inside closed palm! */
   const coffeeGeo = mergeParts([
-    mkCyl(0.044, 0.031, 0.135, 8, 0, 0.01, 0, [0.96, 0.96, 0.96]),
-    mkCyl(0.042, 0.036, 0.055, 8, 0, 0.005, 0, [0.74, 0.54, 0.34]),
-    mkCyl(0.047, 0.046, 0.016, 8, 0, 0.082, 0, [0.98, 0.98, 0.99]),
-    mkCyl(0.0045, 0.0045, 0.075, 5, 0.006, 0.12, 0.004, [0.12, 0.62, 0.28], 0, 0, -0.18),
+    mkCyl(0.042, 0.030, 0.130, 8, 0, 0.005, 0, [0.96, 0.96, 0.96]),
+    mkCyl(0.040, 0.035, 0.055, 8, 0, 0.002, 0, [0.74, 0.54, 0.34]),
+    mkCyl(0.045, 0.044, 0.015, 8, 0, 0.075, 0, [0.98, 0.98, 0.99]),
+    mkCyl(0.0045, 0.0045, 0.070, 5, 0.006, 0.112, 0.004, [0.12, 0.62, 0.28], 0, 0, -0.18),
   ]);
 
-  /* Slim smartphone with luminous screen & dark anodized chassis */
+  /* Slim smartphone cradled directly inside right palm (origin at grip center, screen facing eyes) */
   const phoneGeo = mergeParts([
-    mkBox(0.076, 0.152, 0.012, 0, 0.02, 0, [0.12, 0.13, 0.16]),
-    mkBox(0.068, 0.138, 0.004, 0, 0.02, -0.006, [0.92, 0.96, 1.0]),
+    mkBox(0.012, 0.146, 0.072, 0.010, 0.012, -0.014, [0.12, 0.13, 0.16]),
+    mkBox(0.004, 0.132, 0.064, 0.004, 0.012, -0.014, [0.92, 0.96, 1.0]),
   ]);
 
-  /* GoFood / GrabFood insulated thermal delivery bag with reflective strip & top grip */
+  /* GoFood / GrabFood insulated thermal delivery bag with reflective strip & palm-locked handle */
   const thermalGeo = mergeParts([
-    mkTaperBox(0.36, 0.24, 0.34, 0.22, 0.32, 0, -0.25, 0, [1.0, 1.0, 1.0]),
-    mkBox(0.372, 0.065, 0.252, 0, -0.115, 0, [0.80, 0.88, 0.82]),
-    mkBox(0.366, 0.024, 0.246, 0, -0.28, 0, [0.95, 0.98, 0.96]),
-    ...mkArchHandle(0.18, 0.09, 0.024, 0, 0.0, [0.16, 0.16, 0.18]),
+    mkTaperBox(0.34, 0.22, 0.32, 0.20, 0.30, 0, -0.225, 0, [1.0, 1.0, 1.0]),
+    mkBox(0.352, 0.060, 0.232, 0, -0.100, 0, [0.80, 0.88, 0.82]),
+    mkBox(0.346, 0.022, 0.226, 0, -0.255, 0, [0.95, 0.98, 0.96]),
+    ...mkArchHandle(0.16, 0.078, 0.024, 0, 0.004, [0.16, 0.16, 0.18]),
   ]);
 
-  /* Taped corrugated courier parcel box with shipping label */
+  /* Two-handed courier parcel box anchored to SOCKET_TWO_HAND_FRONT (z = ±0.175 gripped by L/R palms!) */
   const parcelGeo = mergeParts([
-    mkBox(0.34, 0.24, 0.26, 0, -0.04, 0, [0.96, 0.92, 0.86]),
-    mkBox(0.344, 0.042, 0.048, 0, 0.082, 0, [0.88, 0.80, 0.66]),
-    mkBox(0.048, 0.244, 0.264, 0, -0.04, 0, [0.88, 0.80, 0.66]),
-    mkBox(0.10, 0.07, 0.006, 0.07, 0.01, 0.132, [0.98, 0.98, 0.98]),
+    mkBox(0.28, 0.24, 0.36, 0.04, 0.02, 0, [0.96, 0.92, 0.86]),
+    mkBox(0.284, 0.036, 0.048, 0.04, 0.142, 0, [0.88, 0.80, 0.66]),
+    mkBox(0.048, 0.244, 0.364, 0.04, 0.02, 0, [0.88, 0.80, 0.66]),
+    mkBox(0.006, 0.07, 0.10, 0.183, 0.05, 0.04, [0.98, 0.98, 0.98]),
   ]);
 
-  /* Rimmed waiter / cafe serving tray with plate, meal bowl & iced drink */
+  /* Two-handed rimmed waiter serving tray anchored to SOCKET_TWO_HAND_FRONT (L/R palms cradle edges!) */
   const trayGeo = mergeParts([
-    mkBox(0.36, 0.018, 0.46, 0, 0, 0, [0.22, 0.20, 0.19]),
-    mkBox(0.37, 0.024, 0.018, 0, 0.014, -0.225, [0.28, 0.25, 0.24]),
-    mkBox(0.37, 0.024, 0.018, 0, 0.014, 0.225, [0.28, 0.25, 0.24]),
-    mkBox(0.018, 0.024, 0.46, -0.175, 0.014, 0, [0.28, 0.25, 0.24]),
-    mkBox(0.018, 0.024, 0.46, 0.175, 0.014, 0, [0.28, 0.25, 0.24]),
-    mkCyl(0.105, 0.088, 0.018, 8, -0.04, 0.018, -0.08, [0.97, 0.96, 0.94]),
-    mkCyl(0.068, 0.048, 0.048, 8, -0.04, 0.048, -0.08, [0.94, 0.72, 0.30]),
-    mkCyl(0.038, 0.028, 0.125, 8, 0.075, 0.072, 0.10, [0.95, 0.97, 0.99]),
-    mkCyl(0.040, 0.040, 0.012, 8, 0.075, 0.138, 0.10, [0.88, 0.24, 0.20]),
+    mkBox(0.34, 0.018, 0.44, 0.04, 0.018, 0, [0.22, 0.20, 0.19]),
+    mkBox(0.35, 0.024, 0.018, 0.04, 0.032, -0.215, [0.28, 0.25, 0.24]),
+    mkBox(0.35, 0.024, 0.018, 0.04, 0.032, 0.215, [0.28, 0.25, 0.24]),
+    mkBox(0.018, 0.024, 0.44, -0.135, 0.032, 0, [0.28, 0.25, 0.24]),
+    mkBox(0.018, 0.024, 0.44, 0.215, 0.032, 0, [0.28, 0.25, 0.24]),
+    mkCyl(0.100, 0.084, 0.018, 8, 0.00, 0.036, -0.07, [0.97, 0.96, 0.94]),
+    mkCyl(0.064, 0.046, 0.046, 8, 0.00, 0.064, -0.07, [0.94, 0.72, 0.30]),
+    mkCyl(0.036, 0.026, 0.120, 8, 0.11, 0.088, 0.09, [0.95, 0.97, 0.99]),
+    mkCyl(0.038, 0.038, 0.012, 8, 0.11, 0.152, 0.09, [0.88, 0.24, 0.20]),
   ]);
 
-  /* Sculpted acoustic guitar / street musician prop (figure-8 body + soundhole + neck + headstock) */
+  /* Sculpted acoustic guitar strapped flush across front chest on SOCKET_CHEST_SLING (ZERO floating!) */
   const gearGeo = mergeParts([
-    mkCyl(0.16, 0.16, 0.095, 8, 0, -0.08, 0, [0.86, 0.58, 0.28], 0, 0, Math.PI * 0.5, 1.0, 1.15),
-    mkCyl(0.12, 0.12, 0.092, 8, 0, 0.12, 0, [0.88, 0.62, 0.32], 0, 0, Math.PI * 0.5, 1.0, 1.10),
-    mkCyl(0.048, 0.048, 0.012, 8, 0.046, 0.04, 0, [0.14, 0.10, 0.08], 0, 0, Math.PI * 0.5),
-    mkBox(0.028, 0.44, 0.052, 0.012, 0.42, 0, [0.28, 0.18, 0.11]),
-    mkBox(0.032, 0.11, 0.078, 0.016, 0.68, 0, [0.22, 0.14, 0.09]),
+    // Diagonal woven guitar strap across left shoulder & back
+    mkBox(0.018, 0.38, 0.038, -0.112, 0.01, -0.03, [0.16, 0.13, 0.11], -0.46, 0, 0.06),
+    mkBox(0.220, 0.020, 0.040, 0.006, 0.156, -0.106, [0.18, 0.14, 0.12]),
+    // Acoustic figure-8 spruce body nestled flush against front torso/waist (tilted ergonomically)
+    mkCyl(0.145, 0.145, 0.084, 8, 0.156, -0.18, 0.06, [0.86, 0.58, 0.28], 0, 0, Math.PI * 0.5, 1.0, 1.12),
+    mkCyl(0.108, 0.108, 0.082, 8, 0.156, -0.08, -0.09, [0.88, 0.62, 0.32], 0, 0, Math.PI * 0.5, 1.0, 1.08),
+    mkCyl(0.044, 0.044, 0.012, 8, 0.200, -0.12, -0.03, [0.14, 0.10, 0.08], 0, 0, Math.PI * 0.5),
+    mkBox(0.024, 0.046, 0.38, 0.162, 0.02, -0.32, [0.28, 0.18, 0.11], -0.42, 0, 0),
+    mkBox(0.028, 0.068, 0.10, 0.165, 0.12, -0.52, [0.22, 0.14, 0.09], -0.42, 0, 0),
   ]);
 
   return { bagGeo, trayGeo, gearGeo, shoppingGeo, toteGeo, briefcaseGeo, suitcaseGeo, coffeeGeo, phoneGeo, thermalGeo, parcelGeo, slingGeo, shoulderBagGeo };
@@ -3114,12 +3228,22 @@ export function createHumanPropGeometries() {
 
 export const PED_BAT_FRAG_AO_CHUNK = `#include <aomap_fragment>
   {
-    float _footAO = mix(0.58, 1.0, smoothstep(0.0, 0.38, vPedY));
+    float _footAO = mix(0.50, 1.0, smoothstep(0.0, 0.34, vPedY));
     reflectedLight.indirectDiffuse *= _footAO;
     float _litP = smoothstep(0.02, 0.22, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)));
     vec3 _Vp = normalize(vViewPosition), _Np = normalize(normal);
     float _clothRim = pow(1.0 - clamp(dot(_Np, _Vp), 0.0, 1.0), 2.2) * smoothstep(0.75, 1.55, vPedY);
     reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * _clothRim * _litP * 0.58 * (1.0 - uNight * 0.9) * (1.0 - uCel);
+    if (vPedAf.x > 0.78 && vPedAf.y > 0.80) {
+      if (vPedAf.x > 0.94 && vPedAf.y > 0.94) {
+        reflectedLight.directDiffuse += vec3(4.2, 3.6, 2.4);
+      } else {
+        float _fWave = 0.5 + 0.5 * (sin(vPedLPos.y * 26.0 + vPedAf.x * 48.0 + vPedSeed * 0.13) * cos(vPedLPos.z * 22.0 - vPedAf.x * 35.0));
+        float _fHot = smoothstep(0.22, 0.85, _fWave);
+        float _fMask = clamp((0.35 + 1.15 * _clothRim) * smoothstep(0.35, 1.55, vPedY) * (0.55 + 0.45 * _fWave), 0.0, 1.0);
+        reflectedLight.directDiffuse += mix(vec3(2.4, 0.52, 0.06), vec3(3.2, 1.85, 0.28), _fHot) * _fMask;
+      }
+    }
   }`;
 
 /**

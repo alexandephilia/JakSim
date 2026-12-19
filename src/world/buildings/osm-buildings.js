@@ -35,6 +35,7 @@ import { PETOJO_SCHOOL_CLUSTER_CURATION } from '../landmarks/petojo-school-clust
 import { PASAR_BARU_CURATION } from '../landmarks/pasar-baru-district.js?curation-only';
 import { ENCLEK_FRONTAGES_CURATION } from '../landmarks/enclek-frontages.js?curation-only';
 import { TANAH_ABANG_COMMERCE_CURATION } from '../landmarks/tanah-abang-commerce.js?curation-only';
+import { KEBON_KACANG_IX_CURATION } from '../landmarks/kebon-kacang-ix-precinct.js?curation-only';
 import { GAMBIR_CIVIC_CURATION } from '../landmarks/gambir-civic-frontage.js?curation-only';
 import { PRASASTI_CURATION } from '../landmarks/prasasti-district.js?curation-only';
 import { PRASASTI_KAMPUNG_CURATION } from '../landmarks/prasasti-kampung.js?curation-only';
@@ -342,6 +343,7 @@ const NOTABLE_LANDMARK_CURATION = {
   ...PRASASTI_CURATION,
   ...GAMBIR_CIVIC_CURATION,
   ...TANAH_ABANG_COMMERCE_CURATION,
+  ...KEBON_KACANG_IX_CURATION,
   ...ENCLEK_FRONTAGES_CURATION,
   ...PRASASTI_KAMPUNG_CURATION,
   ...PEJAMBON_RSPAD_KKP_CURATION,
@@ -407,7 +409,7 @@ loaderSet('Mengekstrusi bangunan OSM…', 0.4); await tick0();
 const marble = patch(new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.54 }), /* marmer/plester kolonial PBR dengan urat halus & micro-bump */ 'marble', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
     vec2 mUv = vec2(vWPos.x + vWPos.z, vWPos.y);
-    vec4 mp = texture2D(uWallPBR, mUv * 0.25);
+    vec4 mp = sampleWallPBR(mUv * 0.25, 0.0);
     float mClose = smoothstep(1.8, 7.5, uZoom);
     float mVein = vnoise(vWPos.xz * 0.35 + vWPos.y * 0.25);
     float mBump = mp.r * 0.35 + mp.g * 0.35 * mClose;
@@ -422,7 +424,7 @@ const marble = patch(new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness
 const goldM = patch(new THREE.MeshStandardMaterial({ color: 0xd8b454, roughness: 0.34, metalness: 0.62 }), 'gold', sh => { hoverable(sh);
   /* logam kuningan/emas arsitektural PBR murni (Garuda Istana, mastaka): 100% tunduk pada pencahayaan matahari & sorot malam tanpa self-emission palsu! */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    { vec4 gp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.9);
+    { vec4 gp = sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.9, 0.0);
       diffuseColor.rgb *= (0.94 + 0.12 * gp.b); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);'); });
 const monasFlameM = patch(new THREE.MeshStandardMaterial({ color: 0xffd54f, roughness: 0.24, metalness: 0.62, emissive: 0xffa61a, emissiveIntensity: 0 }), 'monasFlame', sh => { hoverable(sh);
@@ -439,7 +441,7 @@ const monasMarble = patch(new THREE.MeshStandardMaterial({ color: 0xebe7de, roug
     vec2 mpF = abs(fract(mpGrid) - 0.5), mpW = fwidth(mpGrid) + 1e-4;
     float mpLine = max(smoothstep(0.47 - mpW.x * 1.4, 0.5, mpF.x), smoothstep(0.47 - mpW.y * 1.4, 0.5, mpF.y)) * (1.0 - smoothstep(0.28, 0.62, max(mpW.x, mpW.y)));
     float mpTile = hash12(floor(mpGrid));
-    vec4 mmTex = texture2D(uWallPBR, mmUv * 0.32);
+    vec4 mmTex = sampleWallPBR(mmUv * 0.32, 0.0);
     float mmVein = vnoise(vWPos.xz * 0.28 + vWPos.y * 0.18);
     float mmBump = mmTex.r * 0.3 - mpLine * 0.55;
     diffuseColor.rgb *= (0.94 + 0.08 * mpTile) * (0.95 + 0.08 * mmVein) * (1.0 - 0.15 * mpLine) * (1.0 - 0.20 * wetAt(vWPos.xz));`);
@@ -462,12 +464,12 @@ const monasPlazaMat = patch(new THREE.MeshStandardMaterial({ color: 0xd9d3c7, ro
     float axisBand = (1.0 - smoothstep(3.4 - fwRx, 3.4 + fwRx, abs(rel.x))) * smoothstep(2.6 - fwRx, 2.6 + fwRx, abs(rel.x))
                    + (1.0 - smoothstep(3.4 - fwRy, 3.4 + fwRy, abs(rel.y))) * smoothstep(2.6 - fwRy, 2.6 + fwRy, abs(rel.y));
     float darkBand = clamp(max(ringBand * 0.85, axisBand), 0.0, 1.0);
-    vec4 gp = texture2D(uWallPBR, rel * 0.22);
+    vec4 gp = sampleWallPBR(rel * 0.22, 0.0);
     float tileVar = 0.93 + 0.11 * hash12(floor(gUv));
     vec3 granite = mix(diffuseColor.rgb * tileVar, vec3(0.24, 0.24, 0.25), darkBand * 0.72);
     diffuseColor.rgb = granite * (1.0 - 0.13 * gLine) * (0.93 + 0.12 * gp.b) * (1.0 - 0.26 * wetAt(vWPos.xz));`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = mix(0.52 + 0.24 * texture2D(uWallPBR, vWPos.xz * 0.22).a, mix(0.24, 0.30, rainAt(vWPos.xz)), wetAt(vWPos.xz) * 0.74);`); });
+    roughnessFactor = mix(0.52 + 0.24 * sampleWallPBR(vWPos.xz * 0.22, 0.0).a, mix(0.24, 0.30, rainAt(vWPos.xz)), wetAt(vWPos.xz) * 0.74);`); });
 const domeM = patch(new THREE.MeshStandardMaterial({ color: 0xd6dadb, roughness: 0.32, metalness: 0.7 }), 'dome', sh => { hoverable(sh);
   /* kubah disorot dari cincin di kakinya: terang di bawah, meredup ke puncak */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float dl = pow(1.0 - clamp(Nw.y, 0.0, 1.0), 2.2), crw = smoothstep(0.93, 1.0, Nw.y); totalEmissiveRadiance += diffuseColor.rgb * vec3(0.86, 0.93, 1.0) * uNight * (0.025 + 0.85 * dl + 0.22 * crw); }'); /* kubah: wash cool-white dari cincin lampu di tambur, meredup ke puncak, aksen tipis di puncak */ });
@@ -480,7 +482,7 @@ const domeW = patch(new THREE.MeshStandardMaterial({ color: 0xe0ddd4, roughness:
       float gr = smoothstep(0.47 - wr, 0.5, abs(fract(r) - 0.5)) * (1.0 - smoothstep(0.3, 0.6, wr));
       float ga = smoothstep(0.48 - wa, 0.5, abs(fract(a) - 0.5)) * (1.0 - smoothstep(0.3, 0.6, wa));
       float tileB = max(gr, ga * 0.75);
-      diffuseColor.rgb *= (1.0 - 0.09 * tileB) * (0.96 + 0.08 * texture2D(uWallPBR, vec2(a * 0.4, r * 0.4)).b); }`);
+      diffuseColor.rgb *= (1.0 - 0.09 * tileB) * (0.96 + 0.08 * sampleWallPBR(vec2(a * 0.4, r * 0.4), 0.0).b); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float dl = pow(1.0 - clamp(Nw.y, 0.0, 1.0), 2.2), crw = smoothstep(0.93, 1.0, Nw.y); totalEmissiveRadiance += diffuseColor.rgb * vec3(0.86, 0.93, 1.0) * uNight * (0.025 + 0.85 * dl + 0.22 * crw); }'); /* kubah: wash cool-white dari cincin lampu di tambur, meredup ke puncak, aksen tipis di puncak */ });
 ctx.state.MONAS = null; ctx.state.ISTIQLAL = null; const OCC = [];
 const BID = new Map();

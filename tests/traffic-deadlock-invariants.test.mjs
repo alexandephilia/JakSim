@@ -654,9 +654,9 @@ test('5. rail-crossings.js: heading filter, dwell/derail/blackout gate release &
   assert.equal(sys.summary().armUploads, uploadsAfterInit, 'idle JPL boom arms MUST NOT re-upload instanceMatrix every frame');
 });
 
-test('6. Procedural Jakarta Traffic Events (waves, e-Toll tap, mogok, accident + siren preemption, roadwork) + tripBridge + dirty PARK_MESH', async (t) => {
+test('6. Jakarta Traffic Waves, e-Toll Tap, Retired Gimmicks, Pre-Computed Lane Connectors + tripBridge + dirty PARK_MESH', async (t) => {
   const ctx = await createRealWorldTrafficSim(t, { hour: 7.75, camX: -160, camZ: 1420 });
-  const { trafficEvents, tripBridge, VEH, EDGES } = ctx;
+  const { trafficEvents, tripBridge, laneConnectors, VEH, EDGES } = ctx;
 
   /* A) Directional weekday berangkat (07:45) vs pulang kerja (17:45) wave multipliers */
   trafficEvents.step(0.1, { hour: 7.75, isWeekend: false, cfdActive: 0, rainIntensity: 0, stormIntensity: 0 });
@@ -680,9 +680,8 @@ test('6. Procedural Jakarta Traffic Events (waves, e-Toll tap, mogok, accident +
   const tollGateEdge = EDGES.find((e) => e.tollGates && e.tollGates.length > 0 && e.pl.L > 60);
   assert.ok(tollGateEdge, 'expected real toll gate edge bound from WORLD_ANCHORS.tollGates');
   const gateS = tollGateEdge.tollGates[0];
-  const tollCar = VEH.find((v) => v.type === 'car' && !v.spbu && !v._bodyDetached && !v.hailReq);
+  const tollCar = VEH.find((v) => v.type === 'car' && !v._bodyDetached);
   repositionVehicle(ctx, tollCar, tollGateEdge, 0, Math.max(2, gateS - 18), 8.0);
-  /* Point camera at toll gate so full 2-VIS e-Toll stop executes */
   const gp = tollGateEdge.pl.at(gateS);
   ctx.ortho.position.set(gp[0], 260, gp[1]);
   ctx.ortho.lookAt(gp[0], 0, gp[1]);
@@ -698,67 +697,36 @@ test('6. Procedural Jakarta Traffic Events (waves, e-Toll tap, mogok, accident +
   }
   assert.ok(sawTollTap || trafficEvents.getAuditSnapshot().tollTapStops > 0, 'car crossing toll gate must perform physical e-Toll barrier tap stop');
 
-  /* C) Seeded mogok (breakdown) with blinking hazard strobes + upstream lane obstruction query */
+  /* C) Retired gimmicks (accidents/mogok/roadwork/sirens/SPBU/ojol hail) stay permanently off */
   const multiLaneEdge = EDGES.find((e) => !e.bus && e.lanes.length >= 2 && e.pl.L >= 70 && !e.tollGates);
-  assert.ok(multiLaneEdge, 'expected multi-lane edge for mogok/accident testing');
-  const mogokCar = VEH.find((v) => v.type === 'car' && v !== tollCar && !v.spbu && !v._bodyDetached && !v.hailReq);
-  repositionVehicle(ctx, mogokCar, multiLaneEdge, 0, multiLaneEdge.pl.L * 0.55, 6.0);
-  const incMogok = trafficEvents.triggerBreakdown(mogokCar, { duration: 15.0 });
-  assert.ok(incMogok && incMogok.kind === INC_MOGOK, 'seeded mogok must activate cleanly');
-  const obs = {};
-  trafficEvents.queryLaneObstructionInto(obs, multiLaneEdge.i, 0, mogokCar.s - 25, -1);
-  assert.equal(obs.found, true, 'upstream vehicles in stalled lane must detect mogok obstruction');
-  assert.equal(obs.kind, INC_MOGOK);
-  /* Position camera over mogok edge and verify hazard blinkers (_turnSig === 2.0) */
-  const mp = multiLaneEdge.pl.at(mogokCar.s);
-  ctx.ortho.position.set(mp[0], 260, mp[1]);
-  ctx.ortho.lookAt(mp[0], 0, mp[1]);
-  ctx.ortho.updateMatrixWorld();
-  ctx.CAM.cur.x = mp[0];
-  ctx.CAM.cur.z = mp[1];
-  ctx.updView();
-  ctx.state.simT += 0.1;
-  ctx.stepTraffic(0.1);
-  assert.equal(mogokCar._turnSig, 2.0, 'stalled mogok vehicle must flash hazard strobes (_turnSig === 2.0)');
+  assert.ok(multiLaneEdge, 'expected multi-lane edge');
+  const testCar = VEH.find((v) => v.type === 'car' && v !== tollCar && !v._bodyDetached);
+  assert.equal(trafficEvents.triggerBreakdown(testCar), null, 'retired mogok gimmick must remain inert');
+  assert.equal(trafficEvents.triggerCollision(multiLaneEdge), null, 'retired accident gimmick must remain inert');
+  assert.equal(trafficEvents.triggerRoadwork(multiLaneEdge), null, 'retired roadwork gimmick must remain inert');
+  assert.equal(trafficEvents.getActiveIncidents().length, 0);
+  assert.equal(trafficEvents.getActiveSirens().length, 0);
+  assert.equal(tripBridge.getHailPool().length, 0, 'retired ojol street-hailing pool must remain empty');
 
-  /* D) Rare minor collision (kecelakaan ringan) dispatching real Patwal/Ambulance/Tow + active siren + clearing in 90..180s */
-  const accEdge = EDGES.find((e) => !e.bus && e.lanes.length >= 2 && e.pl.L >= 80 && e !== multiLaneEdge);
-  const incAcc = trafficEvents.triggerCollision(accEdge, { duration: 110.0 });
-  assert.ok(incAcc && incAcc.kind === INC_ACCIDENT, 'seeded minor collision must activate cleanly');
-  assert.ok(incAcc.duration >= 90 && incAcc.duration <= 180, `collision duration must be 90..180s, got ${incAcc.duration}`);
-  /* Step director once so activeSirens refreshes from dispatched responder's live edge & s */
-  trafficEvents.step(0.1, { hour: 17.75, isWeekend: false, cfdActive: 0, rainIntensity: 0, stormIntensity: 0 });
-  assert.ok(trafficEvents.getActiveSirens().length >= 1, 'collision must dispatch a real Patwal/Ambulance/Tow vehicle with active siren');
-  const sr = trafficEvents.getActiveSirens()[0];
-  const yieldLat = trafficEvents.getSirenYieldOffset(sr.edgeId, sr.s + 18, 999999);
-  assert.ok(Math.abs(yieldLat) > 0.05, `upstream vehicle ahead of active siren must yield laterally (got ${yieldLat})`);
+  /* D) Pre-Computed Cities: Skylines Junction Lane Connectors & Multi-Edge OD Route Planner */
+  assert.ok(laneConnectors, 'ctx.laneConnectors must be exposed');
+  const lcStats = laneConnectors.getStats();
+  assert.ok(lcStats.prebakedConnectors > 5000, `expected > 5000 pre-baked junction lane connectors, got ${lcStats.prebakedConnectors}`);
+  const odPlan = { ids: [], idx: 0, destX: 0, destZ: 0, goalEdgeId: -1 };
+  const planned = laneConnectors.planOdRoute(multiLaneEdge, 335, -765, 'car', odPlan, { maxHops: 14, maxExpanded: 64 });
+  assert.equal(planned, true, 'bounded OD route planner must compute valid multi-edge path on real Jakarta road graph');
+  assert.ok(odPlan.ids.length >= 2, `expected multi-edge OD route (>=2 hops), got ${odPlan.ids.length}`);
 
-  /* Advance past 115s and confirm collision + mogok clear cleanly with zero stuck vehicles! */
-  for (let i = 0; i < 60; i++) {
-    trafficEvents.step(2.0, { hour: 17.75, isWeekend: false, cfdActive: 0, rainIntensity: 0, stormIntensity: 0 });
-  }
-  assert.equal(mogokCar._incident, null, 'mogok must clear vehicle lock when resolved');
-  assert.ok(trafficEvents.getAuditSnapshot().totalCleared >= 2, 'both mogok and collision must clear cleanly');
-
-  /* E) Single-lane roadwork + enable/disable toggle */
-  const rw = trafficEvents.triggerRoadwork(multiLaneEdge, { lane: 0, duration: 45.0 });
-  assert.ok(rw && rw.kind === INC_ROADWORK);
-  trafficEvents.setEnabled(false);
-  assert.equal(trafficEvents.isEnabled(), false);
-  assert.equal(trafficEvents.getActiveIncidents().length, 0, 'disabling trafficEvents must clear active events cleanly');
-  trafficEvents.setEnabled(true);
-
-  /* F) ctx.tripBridge hooks: 128-slot HAIL_REQS, OD route override & TransJakarta bus passenger/door-interlock */
-  assert.ok(tripBridge.getHailPool().length >= 128, 'HAIL_REQS pool must start at >=128 slots');
-  const pose = tripBridge.getVehiclePose(mogokCar.uid, {});
+  /* E) ctx.tripBridge hooks: vehicle pose, OD route override & TransJakarta bus passenger/door-interlock */
+  const pose = tripBridge.getVehiclePose(testCar.uid, {});
   assert.ok(pose && Number.isFinite(pose.x) && Number.isFinite(pose.z), 'getVehiclePose must return live world pose');
-  assert.equal(tripBridge.setVehicleRouteOverride(mogokCar.uid, { destX: 0, destZ: 0, mode: 'dropoff' }), true);
-  assert.ok(mogokCar._routeOverride && mogokCar._routeOverride.mode === 'dropoff');
-  tripBridge.clearVehicleRouteOverride(mogokCar.uid);
-  assert.equal(mogokCar._routeOverride, null);
+  assert.equal(tripBridge.setVehicleRouteOverride(testCar.uid, { destX: 0, destZ: 0, mode: 'dropoff' }), true);
+  assert.ok(testCar._routeOverride && testCar._routeOverride.mode === 'dropoff');
+  tripBridge.clearVehicleRouteOverride(testCar.uid);
+  assert.equal(testCar._routeOverride, null);
 
   /* TransJakarta bus passenger Set + door-interlock holding bus at halte */
-  const tjBus = VEH.find((v) => v.type === 'bus' && !v.spbu && !v._bodyDetached);
+  const tjBus = VEH.find((v) => v.type === 'bus' && !v._bodyDetached);
   assert.ok(tjBus, 'expected active TransJakarta bus');
   const paxSet = tripBridge.getBusPassengers(tjBus.uid);
   assert.ok(paxSet instanceof Set);
@@ -767,7 +735,6 @@ test('6. Procedural Jakarta Traffic Events (waves, e-Toll tap, mogok, accident +
   tjBus.dwell = 0.25;
   tjBus.doorOpen = true;
   tjBus._dwellHoldT = 0;
-  /* Move camera onto bus so 2-VIS door-interlock runs */
   const bp = tjBus.e.pl.at(Math.max(0, Math.min(tjBus.e.pl.L, tjBus.s)));
   ctx.ortho.position.set(bp[0], 260, bp[1]);
   ctx.ortho.lookAt(bp[0], 0, bp[1]);
@@ -787,7 +754,7 @@ test('6. Procedural Jakarta Traffic Events (waves, e-Toll tap, mogok, accident +
   }
   assert.equal(tjBus.doorOpen, false, 'releasing door interlock must allow bus to close doors and depart');
 
-  /* G) Dirty-flagged PARK_MESH: static parked vehicles upload ONCE and do NOT re-upload on stationary frames */
+  /* F) Dirty-flagged PARK_MESH: static parked vehicles upload ONCE and do NOT re-upload on stationary frames */
   ctx.ortho.position.set(-160, 260, 1420);
   ctx.ortho.lookAt(-160, 0, 1420);
   ctx.ortho.updateMatrixWorld();
@@ -803,8 +770,8 @@ test('6. Procedural Jakarta Traffic Events (waves, e-Toll tap, mogok, accident +
   assert.equal(parkUploads2, parkUploads1, 'stationary frames MUST NOT re-upload static parked vehicles every frame');
 
   t.diagnostic(
-    `Procedural traffic events + tripBridge + dirty PARK_MESH PASS: amInbound=${amIn}, pmOutbound=${pmOut}, ` +
-    `parkUploads=${parkUploads1}->${parkUploads2}, clearedEvents=${trafficEvents.getAuditSnapshot().totalCleared}`
+    `Waves + e-Toll + LaneConnectors (${lcStats.prebakedConnectors}) + tripBridge + dirty PARK_MESH PASS: amInbound=${amIn}, pmOutbound=${pmOut}, ` +
+    `parkUploads=${parkUploads1}->${parkUploads2}`
   );
 });
 

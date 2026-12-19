@@ -1102,10 +1102,24 @@ function stepTrain(dt) {
       /* Smooth ramp deck clearance transition across elevated viaduct approaches (kills +18cm step pop at yBase=4m!) */
       let ry0 = yBase + 0.22 + 0.18 * THREE.MathUtils.smoothstep(yBase, 2.4, 5.4);
       if (T._wreck) {
+        if (!T._evacEmitted && !T.isMRT && ctx.tripBridge?.pushDisasterEgress) {
+          T._evacEmitted = true;
+          for (let ei = 0; ei < 3; ei++) {
+            ctx.tripBridge.pushDisasterEgress({ x: cx0 + (ei - 1) * 3.0, z: cz0, doorX: cx0 + (ei - 1) * 3.0, doorZ: cz0, isDisasterEgress: true });
+          }
+        }
         // Keep eased wreck motion on simulation time so an offscreen train
         // is already at the correct pose when the camera comes back.
         const W = T._wreck, cars = W.cars ||= [];
         let k = cars[i];
+        if (k?.absorbed) { hasPrevRear = false; continue; }
+        if (k?.pulled) {
+          cx0 = k.x; ry0 = k.y; cz0 = k.z;
+          _tq.setFromAxisAngle(_tY, k.yaw || 0);
+          _tqP.setFromAxisAngle(_tZ, k.pitch || 0); _tq.multiply(_tqP);
+          _tqG.setFromAxisAngle(_tX, k.roll || 0); _tq.multiply(_tqG);
+          hasPrevRear = false;
+        } else {
         const nx = fwdUz, nz = -fwdUx;
         if (!k) {
           const e = W.event;
@@ -1113,10 +1127,6 @@ function stepTrain(dt) {
           const side = (cx0 - e.x) * nx + (cz0 - e.z) * nz >= 0 ? 1 : -1;
           const hv = Math.sin(ti * 12.9898 + i * 78.233) * 43758.5453, r = hv - Math.floor(hv);
           const tip = Math.min(1, Math.max(0, (p - 0.12) / 0.38));
-          // Ground under the car after the blast: a crater or rift takes the
-          // track bed with it, so the car drops to whatever is left, never
-          // hangs across the bowl at the old rail height. Near ground zero
-          // the blast wind rolls whole cars tens of metres.
           const floorAt = (x, z) => ctx.disaster?.terrain?.heightAt?.(x, z) ?? ctx.getGroundY?.(x, z) ?? 0;
           const fling = e.nuclear ? 18 * Math.max(0, p - 0.6) : 0;
           const sunk = floorAt(cx0, cz0) < yBase - 2;
@@ -1134,6 +1144,7 @@ function stepTrain(dt) {
         _tqP.setFromAxisAngle(_tY, k.yaw * drift); _tq.premultiply(_tqP);
         _tqG.setFromAxisAngle(_tX, k.roll * drift); _tq.multiply(_tqG);
         hasPrevRear = false;
+        }
       }
       if (i === 0) { T._headX = cx0; T._headY = ry0; T._headZ = cz0; }
       if ((!carVis || (!writeReal && !krlFxOn)) && !doorActive) { hasPrevRear = false; continue; }

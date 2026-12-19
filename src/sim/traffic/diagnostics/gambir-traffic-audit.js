@@ -67,6 +67,7 @@ export function buildGambirTrafficAudit(ctx) {
     if (pk._vacated) gambirVacatedBays++;
   }
   const sp = rawAudit?.surfaceParking || ctx?.tripBridge?.getParkingStats?.() || null;
+  const doff = ctx?.gambirDropoff?.getStats?.() || null;
 
   return {
     validationRegion: 'gambir_core',
@@ -81,6 +82,9 @@ export function buildGambirTrafficAudit(ctx) {
     gambirVacatedBays,
     parkingDepartures: sp?.departures ?? 0,
     parkingArrivals: sp?.arrivals ?? 0,
+    dropoffStarted: doff?.started ?? 0,
+    dropoffCompleted: doff?.completed ?? 0,
+    dropoffPassengers: doff?.passengersDropped ?? 0,
     surfaceParking: sp,
     invariantsPassed: invariants.passed,
     invariants,

@@ -1,3 +1,8 @@
+import { createGbkWalkClearance } from './gbk-walk-clearance.js';
+import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
+import { emitPlazaTimur } from './gbk-plaza-timur.js';
+import { WEST_PLAZA_WAY, WEST_CROSS_WAY, westPlazaPlan, westPavingGeometry } from './gbk-plaza-barat.js';
+import { addGbkPintu6 } from './gbk-pintu6.js';
 import * as THREE from 'three';
 import { addFountainBasin, markBasinWater } from '../../disaster/fountain-basins.js';
 import {
@@ -12,7 +17,6 @@ import { addGbkSouthWalks } from './gbk-south-walks.js';
 import { addGbkPromenade, gbkPlazaPlanting } from './gbk-south-promenade.js';
 import { addGbkSouthPlaza } from './gbk-south-plaza.js';
 import {
-  GBK_BRAND_MONOLITHS,
   GBK_GATES,
   GBK_WAYFINDING_TOTEMS,
   isOutsideSugbkSibling,
@@ -35,7 +39,7 @@ import {
  *     3-bay ribbed polycarbonate/steel runner hub), & Asian Games 2018 Cauldron Fountain.
  *   - Plaza Timur, Stadion Akuatik West & Parkir Timur: 4 unowned pavilions (`w403720931`,
  *     `w403722793` Mushola, `w755282385`, `w1314070488` Shelter), formal granite/terracotta
- *     Plaza Timur ceremonial axis with 10 circular tree courts, & real structured Parkir Timur
+ *     Plaza Timur ceremonial axis with the athlete sculptures, & real structured Parkir Timur
  *     inside `w403720910` / `w403720911`.
  *   - Plaza Utara, Lapangan Panahan, Lapangan ABC, Basket A-D, Lapangan Hoki & Pintu 10:
  *     7 unowned pavilions (`w754516399` 64.7 m Archery gallery, `w403720957` PaxelBox C060,
@@ -49,7 +53,7 @@ import {
  *   - Hutan Kota Adjacent & Sudirman Perimeter: Langit Senayan twin steel-and-glass pavilions
  *     (`w754513775`, `w493628799`), Kios Loker Padu (`w493628797`), & Gardu PLN SN 94 (`w496025649`).
  *   - All 12 GBK Perimeter Gates (`Pintu 1`–`Pintu 12`), 14 bilingual red/silver wayfinding
- *     totems, 3 sculptural 3D `GBK` monoliths, & perimeter steel picket fencing.
+ *     totems & perimeter steel picket fencing.
  *
  * Strictly clear of sibling-owned SUGBK (`r9474954` in `sugbk-plan.js` / `senayan-gbk-dpr.js`).
  * Zero `Math.random()`; zero new literal `patch()` keys; every `own: true` paired 1:1 with `addDet`.
@@ -139,7 +143,7 @@ export function initGbkPrecinctDetail(ctx) {
   ctx.CUSTOM_STERILE_RECTS = ctx.CUSTOM_STERILE_RECTS || [];
   ctx.CUSTOM_STERILE_RECTS.push(
     [-2624, -2542, 3972, 4072], // Plaza Tenggara On Your Right, Locker & Cauldron
-    [-2568, -2362, 3844, 3894], // Plaza Timur ceremonial granite axis
+    [-2578, -2312, 3860.5, 3876.3], // Plaza Timur promenade, preserve the side greenery
     [-2892, -2776, 3384, 3524], // Lapangan Panahan archery range & gallery
     [-2732, -2622, 3318, 3386], // Lapangan Basket A-D & Pintu 10 plaza
     [-2958, -2904, 3936, 4042], // Plaza Barat Food Court, Pergola & Tennis courts
@@ -885,52 +889,14 @@ export function initGbkPrecinctDetail(ctx) {
     }
   }
 
-  /* B) PLAZA TIMUR CEREMONIAL AXIS (x = -2565..-2365, z = 3868 — 10 Circular Tree Planter Courts!) */
-  {
-    const zAxis = 3868.0;
-    // Formal E-W alternating light-grey & charcoal granite bands flanked by warm terracotta aprons
-    const segs = 10, xStart = -2562.0, xEnd = -2368.0, stepX = (xEnd - xStart) / segs;
-    const fAx = frame((xStart + xEnd) * 0.5, zAxis, 0);
-    // Warm terracotta outer border aprons (y = 0.04..0.11 m)
-    for (const sd of [-1, 1]) {
-      LMK.put(matTerraStone, box(fAx, 0, sd * 14.5, 0.04, xEnd - xStart, 0.07, 5.2), fidEnv);
-    }
-    // Alternating granite paving bands (y = 0.08..0.15 m -> strictly above terracotta!)
-    for (let i = 0; i < segs; i++) {
-      const mx = xStart + (i + 0.5) * stepX;
-      LMK.put(i % 2 === 0 ? matGraniteLt : matGraniteDk, box(frame(mx, zAxis, 0), 0, 0, 0.08, stepX - 0.12, 0.07, 23.6), fidEnv);
-    }
-    // Twin symmetrical shallow granite reflecting pools cleanly flanking the central Jalan Plaza Timur footpath!
-    const poolX = -2524.0;
-    for (const sd of [-1, 1]) {
-      const pz = zAxis + sd * 5.1;
-      LMK.put(matGraniteDk, box(frame(poolX, pz, 0), 0, 0, 0.15, 22.0, 0.26, 3.6), fidEnv);
-      LMK.put(matWater,     box(frame(poolX, pz, 0), 0, 0, 0.25, 20.6, 0.13, 2.4), fidEnv);
-    }
-    // 2 symmetrical rows of 5 circular tree/grass planter courts (10 total — VERIFIED satellite!)
-    for (let i = 0; i < 5; i++) {
-      const px = -2542.0 + i * 34.0;
-      for (const sd of [-1, 1]) {
-        const pz = zAxis + sd * 10.2;
-        LMK.put(matGraniteLt, cyl(px, pz, 0.14, 0.32, 3.25, 3.25, 16), fidEnv);
-        LMK.put(matTurfA,     cyl(px, pz, 0.22, 0.22, 2.75, 2.75, 16), fidEnv);
-        putSafeTree(px, pz, i % 2 === 0 ? 11 : 13, 0.82);
-        putParkLamp(px + 14.0, zAxis + sd * 11.4, 4.8, fidEnv);
-      }
-    }
-    // 2 modular Rombong F&B kiosks on Plaza Timur South edge (VERIFIED Rombong 7 & 8!)
-    for (const rx of [-2468.0, -2446.0]) {
-      const rz = 3896.5;
-      if (!hitsPublicRoad(rx, rz, 2.5)) {
-        const fR = frame(rx, rz, 0);
-        LMK.put(matGraniteLt, box(fR, 0, 0, PLINTH_EMBED_Y, 6.4, 0.24 - PLINTH_EMBED_Y, 4.2), fidEnv);
-        LMK.put(matCharcoal,  box(fR, 0, 0, 0.24, 5.2, 2.75, 3.0), fidEnv);
-        LMK.put(matTeak,      box(fR, 0, -1.52, 0.28, 4.4, 1.05, 0.24), fidEnv);
-        LMK.put(matWarmLed,   box(fR, 0, -1.55, 2.48, 4.2, 0.14, 0.14), fidEnv);
-        LMK.put(matGbkRed,    box(fR, 0, 0, 3.00, 6.2, 0.24, 4.0), fidEnv);
-      }
-    }
-  }
+  /* B) PLAZA TIMUR — real striped approach and the twelve East Corridor athletes. */
+  emitPlazaTimur({
+    ctx, fid: fidEnv, putParkLamp, hitsPublicRoad,
+    kits: {
+      stone: [matCream, matGraniteLt, matWarmTan, matGraniteLt],
+      kerb: matCream, soil: matTurfB, art: matBronze,
+    },
+  });
 
   /* C) REAL PARKIR TIMUR SENAYAN (w403720910 North & w403720911 South — Replacing Broken Akuatik Overlap!) */
   {
@@ -1140,59 +1106,17 @@ export function initGbkPrecinctDetail(ctx) {
     }
   }
 
-  // D6) AUTHENTIC PLAZA BARAT GBK (`x = -3055..-2920, z = 3855..3905` — Radiating Circular Patterned Plaza + Royal Palms!)
-  {
-    const pbX = -2988.0, pbZ = 3876.0;
-    if (safePoint(pbX, pbZ, 26.0)) {
-      // Wide clean granite plaza base eliminating muddy grey void between Tennis Indoor, Tennis Outdoor & SUGBK West!
-      LMK.put(matGraniteLt, box(frame(-2985.0, 3874.0, 0), 0, 0, 0.04, 118.0, 0.08, 44.0), fidEnv);
-      // Signature radiating concentric circular terracotta/charcoal/light-grey stone medallion (VERIFIED!)
-      LMK.put(matTerraStone, cyl(pbX, pbZ, 0.11, 0.06, 18.5, 18.5, 32), fidEnv);
-      LMK.put(matGraniteDk,  cyl(pbX, pbZ, 0.15, 0.05, 14.2, 14.2, 32), fidEnv);
-      LMK.put(matGraniteLt,  cyl(pbX, pbZ, 0.19, 0.05, 9.6,  9.6,  32), fidEnv);
-      LMK.put(matTerraStone, cyl(pbX, pbZ, 0.23, 0.05, 4.4,  4.4,  24), fidEnv);
-      // Curved granite planter arcs + royal palm avenues flanking Plaza Barat axis!
-      for (const sd of [-1, 1]) {
-        for (let k = -3; k <= 3; k++) {
-          const px = pbX + k * 14.5, pz = pbZ + sd * 17.5;
-          if (!safePoint(px, pz, 5.0) || hitsPublicRoad(px, pz, 2.0)) continue;
-          LMK.put(matGraniteLt, cyl(px, pz, 0.12, 0.36, 2.35, 2.35, 14), fidEnv);
-          LMK.put(matTurfA,     cyl(px, pz, 0.24, 0.22, 1.95, 1.95, 14), fidEnv);
-          putSafeTree(px, pz, 8, 0.92);
-          putShrub(px + 0.9, pz, 0.65, 0.42);
-        }
-        // Curved concrete runner benches & tall dark-grey flared Plaza floodlight masts
-        for (const bx of [-3032.0, -3008.0, -2966.0, -2942.0]) {
-          if (safePoint(bx, pbZ + sd * 13.5, 4.0) && !hitsPublicRoad(bx, pbZ + sd * 13.5, 1.6)) {
-            putBench(frame(bx, pbZ + sd * 13.5, 0), 0, 0, 0.12, 3.0, false, fidEnv);
-            putParkLamp(bx + 4.5, pbZ + sd * 14.2, 5.4, fidEnv);
-          }
-        }
-      }
-      // 4 Tall Dark-Grey Flared Plaza Barat Floodlight Masts
-      for (const [fx, fz] of [[-3038, 3862], [-3038, 3890], [-2942, 3862], [-2942, 3890]]) {
-        putFloodMast(fx, fz, 13.5, 0, fidEnv);
-      }
-      // Clean Plaza Barat South Granite Promenade linking Tennis Indoor SE, Food Court (w403720944), Pergola (w754512459) & Outdoor Courts (eliminates dark muddy shadow gap!)
-      const pbSouthPads = [
-        [-2945.0, 3962.0, 23.0, 41.0, 0],
-        [-2933.0, 3998.0, 40.0, 31.0, 0],
-        [-2928.0, 4026.5, 44.0, 26.0, 0],
-      ];
-      for (const [px, pz, pw, pd, pa] of pbSouthPads) {
-        if (safePoint(px, pz, 14.0)) {
-          LMK.put(matGraniteLt, box(frame(px, pz, pa), 0, 0, 0.04, pw, 0.08, pd), fidEnv);
-        }
-      }
-      for (const [bx, bz] of [[-2958, 3976], [-2956, 3996], [-2914, 3982], [-2948, 4018]]) {
-        if (safePoint(bx, bz, 4.0) && !hitsPublicRoad(bx, bz, 1.8)) {
-          LMK.put(matGraniteLt, cyl(bx, bz, 0.08, 0.34, 1.65, 1.65, 12), fidEnv);
-          LMK.put(matTurfA,     cyl(bx, bz, 0.36, 0.10, 1.35, 1.2, 12), fidEnv);
-          for (let k = 0; k < 6; k++) putShrub(bx + 0.73 * Math.cos(k * Math.PI / 3), bz + 0.73 * Math.sin(k * Math.PI / 3), 0.64, 0.44);
-          putParkLamp(bx + 2.2, bz, 4.2, fidEnv);
-        }
-      }
+  // D6) Plaza Barat: the central public walk owns its ribbon. Flank it with
+  // the actual extended paved axis, opening into the west circular forecourt.
+  // The food court and pergola already own their plinths; the two training
+  // courts own their surfaces. No rectangular plaza pads underneath them.
+  const westPlaza = westPlazaPlan(REC?.r?.find(r=>r.id===WEST_PLAZA_WAY),pts2,REC?.r?.find(r=>r.id===WEST_CROSS_WAY));
+  if (westPlaza) {
+    for (const {kind,ring} of westPlaza.rings) {
+      LMK.put(kind==='paving'?matGraniteLt:matTerraStone,
+        westPavingGeometry(ring), fidEnv);
     }
+    for (const [x,z] of westPlaza.trees) putSafeTree(x,z,11,0.88);
   }
 
   // D7) Baseball West & Akuatik East only (the native parking pass owns both south lots) + BATTING CENTER (w403720888) + SOUTH HELIPAD (w496025715)
@@ -1320,6 +1244,58 @@ export function initGbkPrecinctDetail(ctx) {
     put3DText(LMK, matGbkRed, numStr, tx, 2.85, tz, fp.u[0], fp.u[1], 0.64, 0.12, fid, 0.08, 0.04);
   };
 
+  const hitsPrecinctWalk = createGbkWalkClearance(REC?.r, pts2, ctx.roadIntel);
+  const putGate7Sign = (x, z, yaw) => {
+    // See the dated Gate 7 street photo in the Plaza Timur public-realm dossier:
+    // the substantial sign is a thin rectangular cabinet; no stacked box "wedge".
+    const f=frame(x,z,yaw), half=.73, h=3.88, d=.16;
+    const normal=f.u, tri=(a,b,c)=> {
+      const p=[];
+      for(const [v,y] of [a,b,c]) {const [px,pz]=f.P(d,-v);p.push(px,y,pz)}
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+      // f.v runs across the cabinet; ensure the portrait face normal points out.
+      geo.computeVertexNormals();
+      const n=geo.attributes.normal;
+      if(n.getX(0)*normal[0]+n.getZ(0)*normal[1]<0){
+        geo.setAttribute('position',new THREE.Float32BufferAttribute([...p.slice(0,3),...p.slice(6,9),...p.slice(3,6)],3));
+        geo.computeVertexNormals();
+      }
+      geo.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,0,1],2));
+      return geo;
+    };
+    // Thin red top / two side returns / back. The five front triangles below
+    // are the only front skin and meet on shared edges, not superimposed decals.
+    LMK.put(matGbkRed,box(f,-d+.024,0,PLINTH_EMBED_Y,.048,h-PLINTH_EMBED_Y,half*2),fidEnv);
+    for(const s of [-1,1])
+      LMK.put(matGbkRed,box(f,.024,s*(half-.022),PLINTH_EMBED_Y,2*d-.048,h-PLINTH_EMBED_Y,.044),fidEnv);
+    LMK.put(matGbkRed,box(f,.024,0,h-.04,2*d-.048,.04,2*half-.088),fidEnv);
+    const [nx,nz]=f.P(d+.004,.38);
+    put3DText(DET,matPureWhite,'7',nx,2.91,nz,...normal,.61,.012,fidEnv,.08,.004);
+    LMK.put(matGraniteLt,tri([-half,h],[half,h],[half,3.14]),fidEnv);
+    LMK.put(matGbkRed,tri([-half,h],[half,3.14],[-half,2.39]),fidEnv);
+    for(const t of [
+      [[-half,2.39],[half,3.14],[half,2.17]],
+      [[-half,2.39],[half,2.17],[-half,0]],
+      [[-half,0],[half,2.17],[half,0]],
+    ]) LMK.put(matGraniteLt,tri(...t),fidEnv);
+    for(const [v,y,text,hText,mat] of [
+      [.28,3.07,'MASUK',.12,matPureWhite],[.28,2.94,'ENTRANCE',.071,matPureWhite],
+      [-.36,1.94,'MASUK',.103,matCharcoal],[-.36,1.83,'ENTRANCE',.068,matCharcoal],
+      [.21,1.88,'6-5',.185,matCharcoal],
+    ]) {
+      const [fx,fz]=f.P(d+.004,-v);
+      put3DText(DET,mat,text,fx,y,fz,...normal,hText,.01,fidEnv,.07,.004);
+    }
+    const [ax,az]=f.P(d+.007,-.51);
+    const ar=frame(ax,az,yaw);
+    DET.put(matGbkRed,box(ar,0,0,1.89,.013,.17,.027),fidEnv);
+    DET.put(matGbkRed,tri([.51,2.10],[.42,2.015],[.445,1.996]),fidEnv);
+    DET.put(matGbkRed,tri([.51,2.10],[.60,2.015],[.575,1.996]),fidEnv);
+    const logo=mkOfficialLogoMat(ctx,'gbk-operator-mark',{wPx:384,hPx:132,dayGlow:0,nightGain:0,cacheKey:'gbk_gate7_operator_paint'});
+    mountLogoOnFrame(ctx,f,d+.006,-.421,3.537,.42,.145,Math.PI*.5,logo);
+  };
+
   for (const g of GBK_GATES) {
     if (g.num === 5) {
       addGbkSouthWalks({ctx,findArea,pointInPoly,paint:matOffWhite,trim:matTerraStone,
@@ -1337,34 +1313,10 @@ export function initGbkPrecinctDetail(ctx) {
       continue;
     }
     if (g.kind === 'granite_towers') {
-      // PINTU 6 (Plaza Sudirman GBK — Monumental Twin Stepped Granite Gate Towers + White Conical Tents!)
-      LMK.put(matGraniteLt, box(fg, 0, 0, PLINTH_EMBED_Y, 18.0, 0.24 - PLINTH_EMBED_Y, 26.0), fidEnv);
-      for (const sd of [-1, 1]) {
-        const [tx, tz] = fg.P(0, sd * 9.2);
-        if (hitsPublicRoad(tx, tz, 1.0)) continue;
-        const ft = frame(tx, tz, g.yaw);
-        // Stepped granite tower monolith (h = 7.8 m) with bronze relief band & crown
-        LMK.put(matGraniteDk, box(ft, 0, 0, PLINTH_EMBED_Y, 4.4, 0.85 - PLINTH_EMBED_Y, 4.4), fidEnv);
-        LMK.put(matGraniteLt, box(ft, 0, 0, 0.85, 3.8, 5.65, 3.8), fidEnv);
-        LMK.put(matBronze,    box(ft, 0, 0, 3.45, 3.92, 1.45, 3.92), fidEnv);
-        LMK.put(matGraniteDk, box(ft, 0, 0, 6.50, 4.2, 0.55, 4.2), fidEnv);
-        LMK.put(matPureWhite, box(ft, 0, 0, 7.05, 3.2, 0.75, 3.2), fidEnv);
-        DET.put(matWarmLed,   box(ft, 0, 0, 6.42, 4.0, 0.08, 4.0), fidEnv);
-        // White conical tensile security tent flanking entry plaza
-        const [cxT, czT] = fg.P(5.8, sd * 6.4);
-        if (!hitsPublicRoad(cxT, czT, 1.0)) {
-          for (const cu of [-1.6, 1.6]) for (const cv of [-1.6, 1.6]) {
-            const [pxC, pzC] = frame(cxT, czT, g.yaw).P(cu, cv);
-            DET.put(matSteelSilv, cyl(pxC, pzC, 0.22, 2.75, 0.06, 0.06, 6), fidEnv);
-          }
-          const gCone = new THREE.ConeGeometry(2.85, 1.65, 4);
-          gCone.rotateY(Math.PI * 0.25 + fg.ry);
-          gCone.translate(cxT, 3.78, czT);
-          LMK.put(matPureWhite, gCone, fidEnv);
-        }
-      }
-      const [sx6, sz6] = fg.P(-2.05, -9.2);
-      put3DText(LMK, matGbkRed, 'PINTU 6', sx6, 5.2, sz6, -fg.u[0], -fg.u[1], 0.58, 0.12, fidEnv, 0.08, 0.04);
+      addGbkPintu6({roads:REC.r||[],decode:pts2,frame,box,ext,orient,
+        emit:(mat,geo)=>LMK.put(mat,geo,fidEnv),
+        stone:matDarkSlate,pale:matGraniteLt,granite:matGraniteDk,steel:matCharcoal,
+        landing:matTerraStone,fan:matGraniteDk,course:matGraniteLt});
       continue;
     }
 
@@ -1372,8 +1324,9 @@ export function initGbkPrecinctDetail(ctx) {
     let placedPylon = false;
     for (const sideV of [7.5, -7.5, 10.5, -10.5]) {
       const [px, pz] = fg.P(0, sideV);
-      if (!hitsPublicRoad(px, pz, 1.4) && safePoint(px, pz, 4.0)) {
-        putGbkBladePylon(px, pz, g.yaw + Math.PI, g.label, fidEnv);
+      if (!hitsPublicRoad(px, pz, 1.4) && safePoint(px, pz, 4.0) && (g.num!==7 || !hitsPrecinctWalk(px,pz,1.05))) {
+        if(g.num===7) putGate7Sign(px,pz,g.yaw+Math.PI);
+        else putGbkBladePylon(px, pz, g.yaw + Math.PI, g.label, fidEnv);
         placedPylon = true;
         break;
       }
@@ -1415,7 +1368,7 @@ export function initGbkPrecinctDetail(ctx) {
     }
   }
 
-  /* G) 14 BILINGUAL GBK WAYFINDING MAP TOTEMS + 3 SCULPTURAL 3D GBK BRAND MONOLITHS */
+  /* G) Legacy wayfinding holders (unverified faces left blank). */
   for (const t of GBK_WAYFINDING_TOTEMS) {
     if (!safePoint(t.x, t.z, 3.0) || hitsPublicRoad(t.x, t.z, 1.2)) continue;
     const ft = frame(t.x, t.z, t.yaw);
@@ -1425,15 +1378,6 @@ export function initGbkPrecinctDetail(ctx) {
     DET.put(matCharcoal,  box(ft, 0, 0, 1.25, 0.27, 1.35, 0.78), fidEnv);
     DET.put(matWarmLed,   box(ft, 0, 0, 3.38, 0.28, 0.08, 0.86), fidEnv);
   }
-  for (const m of GBK_BRAND_MONOLITHS) {
-    if (!safePoint(m.x, m.z, 4.0) || hitsPublicRoad(m.x, m.z, 2.0)) continue;
-    const fm = frame(m.x, m.z, m.yaw);
-    LMK.put(matGraniteDk, box(fm, 0, 0, PLINTH_EMBED_Y, 1.15, 0.42 - PLINTH_EMBED_Y, 4.8), fidEnv);
-    LMK.put(matGbkRed,    box(fm, 0, 0, 0.42, 0.56, 1.85, 4.2), fidEnv);
-    const [tx, tz] = fm.P(0.32, 0);
-    put3DText(LMK, matPureWhite, 'GBK', tx, 0.82, tz, fm.u[0], fm.u[1], 0.92, 0.16, fidEnv, 0.12, 0.04);
-  }
-
   /* H) COMPLETE 100x RECONSTRUCTION OF TAMAN KOTA GELORA BUNG KARNO (`w403720826`, 80,000 m²),
         ITS 3 SMOOTH CIRCULAR PLAZAS, TREMBESI REFLECTING POND & BOARDWALK, CHAIKIN-SMOOTHED
         PARK FOOTPATHS, `w403720887` GREEN BELT & 145+ ORGANIC URBAN FOREST GROVES!

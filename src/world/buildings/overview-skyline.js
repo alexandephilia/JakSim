@@ -257,7 +257,7 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         float _bumpH = 0.0, _pbrAO = 1.0;
         bldRoofSurf(vSkyId.x, vSkyId.y, _surf, _bWin.w, vSkyId.y > 3.5 && vSkyId.y < 4.5, vWPos, _fwR,
           1.0 - smoothstep(0.030, 0.100, _fwR), 1.0 - smoothstep(0.045, 0.140, _fwR), 1.0 - smoothstep(0.22, 0.65, _fwR),
-          smoothstep(1.8, 7.5, uZoom), diffuseColor.rgb, _bumpH, _pbrAO, _pbrR, _zincR);
+          smoothstep(1.8, 7.5, uZoom), diffuseColor.rgb, _bumpH, _pbrAO, _pbrR, _zincR, vSkyWN);
       } else {
         /* Walls at the near shell's far limit (building-mat.js): its window grid averages to bWin.y * bWin.z
            inside the window band, the typology layer and curtain-wall tint apply unchanged, then the same
@@ -289,15 +289,29 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         }
         if (!_marble && _glass < 0.5) bldWallTypology(_seed, vSkyId.y, _H, 0.0, vec2(_hC, _y), _fwU, _ruko, _bc, _winM, _bumpW, _mRough, _mMetal);
         if (!_marble) {
-          vec4 _wp1 = texture2D(uWallPBR, vec2(_hC, _y) * 0.16 + vec2(_seed * 0.11, 0.0));
-          _bc *= mix(1.0, _wp1.b, (1.0 - _winM) * 0.85);
-          float _tsHS = mix(1.25, 0.65, uCel);
+          float _wCellL2 = bldWallCell(_seed, vSkyId.y, _H, _ruko);
+          vec4 _wpL2 = sampleWallPBR(vec2(_hC, _y) * 0.16 + vec2(_seed * 0.11, 0.0), _wCellL2);
+          float _wallM2 = 1.0 - _winM;
+          _bc *= mix(1.0, bldWallAO(_wpL2), _wallM2 * 0.94 * (1.0 - uCel * 0.90)) * mix(1.0, bldWallBlotch(vec2(_hC, _y), _seed, _fwU), _wallM2 * (1.0 - uCel * 0.88));
+          _pbrR = bldWallRough(_wpL2);
+          float _tsHS = mix(1.55, 0.65, uCel);
           float _tsAAS = smoothstep(1.4, 3.2, _tsHS / _fwYm);
-          float _topShS = 1.0 - mix(0.28, 0.34, uCel) * (1.0 - smoothstep(0.0, _tsHS + _fwYm * 1.8, _H - _y)) * _tsAAS;
-          _bc *= mix(1.0, _topShS, 1.0 - _winM);
+          float _topShS = 1.0 - mix(0.42, 0.48, uCel) * (1.0 - smoothstep(0.0, _tsHS + _fwYm * 1.8, _H - _y)) * _tsAAS;
+          _bc *= mix(1.0, _topShS, _wallM2);
+          float _zDet2 = smoothstep(0.32, 0.95, uPpm);
+          if (_zDet2 > 0.005) {
+            float _age2 = hash11(_seed * 73.1 + 0.41) * mix(1.0, 0.42, smoothstep(26.0, 58.0, _H));
+            float _str2 = smoothstep(0.42, 0.84, vnoise(vec2(_hC * 0.62, _seed * 3.7))) * (1.0 - smoothstep(0.0, 6.2 + 3.8 * hash11(_seed), _H - _y));
+            float _grm2 = smoothstep(0.50, 0.86, (1.0 - _wpL2.r) * 0.58 + _wpL2.a * 0.42) * (0.34 + 0.26 * _age2);
+            float _spl2 = (1.0 - smoothstep(0.16, 1.95 + 0.65 * _age2, max(_y, 0.0))) * (0.68 + 0.32 * (1.0 - _wpL2.g));
+            float _alg2 = _spl2 * smoothstep(0.30, 0.82, _age2) * 0.22;
+            _bc = mix(_bc, _bc * vec3(0.80, 0.88, 0.76), _alg2 * _wallM2 * _zDet2 * (1.0 - uCel));
+            _bc *= 1.0 - (0.28 * max(_str2, _grm2) * _wallM2 + 0.26 * _spl2) * (1.0 - uCel * 0.88) * _zDet2;
+            _pbrR = clamp(_pbrR + 0.14 * _grm2 * _zDet2, 0.12, 0.98);
+          }
           if (_bWin.y > 0.0) _bc *= (1.0 - 0.20 * 0.22 * _inBand) * (1.0 - 0.12 * 0.16 * _inBand) * mix(0.88, 1.03, clamp(_y / max(_H, 4.0), 0.0, 1.0));
         }
-        float _gAo = mix(0.78, 1.0, 1.0 - exp(-max(_y, 0.0) / 4.2)); /* building-mat.js aoW */
+        float _gAo = mix(0.54, 1.0, 1.0 - exp(-max(_y, 0.0) / 5.4)); /* building-mat.js aoW */
         _glassK = _glass > 0.5 ? 1.0 : 0.45;
         diffuseColor.rgb = mix(_bc, bldGlassTint(_seed, _glass), _winM) * _gAo;
       }
@@ -315,7 +329,7 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         if (_zincR > 0.5) _baseR = mix(0.28, 0.60, _pbrR);
         roughnessFactor = mix(_baseR, max(_baseR, _zincR > 0.5 ? 0.38 : 0.56), _farBL2 * 0.55);
       } else {
-        float _wallBaseR = mix(0.72, 0.92, _pbrR);
+        float _wallBaseR = mix(0.62, 0.96, _pbrR);
         roughnessFactor = mix(_wallBaseR, mix(0.08, 0.04, _bWin.w) + _tokRL2, _winM);
         roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.16, 0.30, 1.0 - _bWin.w)), _farBL2 * _winM * 0.55);
         if (vSkyId.y > 3.5 && vSkyId.y < 4.5) roughnessFactor = mix(0.20 + 0.16 * _pbrR, 0.36, _farBL2 * 0.50);
@@ -340,9 +354,9 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
           float _winSpL2 = 0.0;
           if (_winM > 0.005) {
             float _aoRefL2 = mix(0.54 + 0.46 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 58.0, vWPos.y));
-            _winSpL2 = _winM * (0.42 + 0.68 * _bWin.w) * (0.46 + 0.72 * _fresL2) * (0.64 + 0.36 * _szL2) * _aoRefL2;
+            _winSpL2 = _winM * (0.48 + 0.84 * _bWin.w) * (0.50 + 0.78 * _fresL2) * (0.64 + 0.36 * _szL2) * _aoRefL2;
           }
-          radiance *= clamp(1.0 + (_winSpL2 + _roofSpL2 + _matSpL2) * _skyOccL2, 1.0, 2.05);
+          radiance *= clamp(1.0 + (_winSpL2 + _roofSpL2 + _matSpL2) * _skyOccL2, 1.0, 2.65);
         }
         if (_wL2 > 0.005) radiance *= mix(1.0, 1.24, _wL2 * (1.0 - _winM) * _skyOccL2);
       }
@@ -350,7 +364,7 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
       if (uCel < 0.99) {
         /* building-mat.js opaque sun response (roof glint, rim, wall sheen, raking light), shadow-gated the same way */
-        vec3 _Vr = normalize(vViewPosition), _Nr = normalize(normal), _Lr = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+        vec3 _Vr = (isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition)), _Nr = normalize(normal), _Lr = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
         float _ndHr = max(dot(_Nr, normalize(_Vr + _Lr)), 0.0);
         float _albR = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
         float _litR = smoothstep(0.02, 0.22, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albR) * _stylSh * _sunTrans;
@@ -362,14 +376,14 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         float _spRR = bldRoofGlint(_surf, _zincR, _ndHr, _svR, 1.0 - smoothstep(0.030, 0.100, _fwR), _spZR);
         float _opR = bldOpaqueSpec(_surf, vSkyId.y > 3.5 && vSkyId.y < 4.5, _mMetal, _winM, _spRR, pow(1.0 - clamp(dot(_Nr, _Vr), 0.0, 1.0), 2.4),
           smoothstep(0.28, 1.0, clamp(vWPos.y / max(_ext * 255.0, 3.0), 0.0, 1.0)), _ndHr, _ssR, clamp(1.0 - roughnessFactor, 0.05, 0.95), _lowR, _spZR, 1.0 / (1.0 + _svR * 6.0));
-        vec3 _glR = mix(uSunCol * (1.42 + _lowR * 0.44), uSunCol * 1.24 + uSkyHorCol * 0.16, uMoonK);
+        vec3 _glR = mix(uSunCol * (1.72 + _lowR * 0.44), uSunCol * 1.24 + uSkyHorCol * 0.16, uMoonK);
         vec3 _addR = _glR * _opR * _litR * (1.0 - uCel * 0.65);
-        reflectedLight.directSpecular += _addR / (vec3(1.0) + _addR * 0.16);
+        reflectedLight.directSpecular += _addR / (vec3(1.0) + _addR * 0.10);
         reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * _litR * bldRakingK(_surf, _winM, _ssR, _lowR);
       }
       reflectedLight.directSpecular *= mix(1.0, 1.24, _wL2 * (1.0 - _winM) * _sunTrans) * mix(1.0, 0.78, uNight * (1.0 - _winM));
       if (_winM > 0.05 && uCel < 0.99) {
-        vec3 _vL2 = normalize(vViewPosition);
+        vec3 _vL2 = (isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition));
         vec3 _nL2 = normalize(normal);
         float _1vL2 = 1.0 - clamp(dot(_nL2, _vL2), 0.0, 1.0);
         float _frL2 = 0.14 + 0.86 * (_1vL2 * _1vL2 * _1vL2);
@@ -407,7 +421,7 @@ export function createOverviewSkylineMaterial({ patch, rep }) {
         float _stN = smoothstep(0.10 + hash11(_sdN * 4.41) * 0.38, 0.34 + hash11(_sdN * 4.41) * 0.38, uStormDark);
         float _duskN = max(max(uNight, _stN * 0.92), smoothstep(17.10, 17.90, _hhN) * (1.0 - smoothstep(29.70, 30.15, _hhN)));
         float _cdN = max(uNight, uStormDark * 0.90);
-        float _trN = mix((0.45 + 0.55 * clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0)) * mix(0.42, 1.0, clamp(_stylSh * _sunTrans, 0.0, 1.0)), 1.0, _cdN);
+        float _trN = mix((0.45 + 0.55 * clamp(dot(normalize(normal), (isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition))), 0.0, 1.0)) * mix(0.42, 1.0, clamp(_stylSh * _sunTrans, 0.0, 1.0)), 1.0, _cdN);
         vec2 _uvN = vec2(_hC, _yn);
         vec2 _fwN = max(abs(dFdx(_uvN)) + abs(dFdy(_uvN)), vec2(1e-4));
         if (_winM > 0.0) {

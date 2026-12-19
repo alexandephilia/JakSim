@@ -229,7 +229,7 @@ export function initSemanggiQuadrant(ctx) {
       vec2 _swTile = vec2(_swU / 1.80, vWPos.y / 1.625);
       vec2 _swTf = abs(fract(_swTile) - 0.5), _swTw = fwidth(_swTile) + 1e-4;
       float _swJoint = max(smoothstep(0.47 - _swTw.x * 1.2, 0.5, _swTf.x), smoothstep(0.47 - _swTw.y * 1.2, 0.5, _swTf.y)) * (1.0 - smoothstep(0.22, 0.52, max(_swTw.x, _swTw.y))) * _swWall;
-      vec4 _swP = texture2D(uWallPBR, vec2(_swU, vWPos.y) * 0.28);
+      vec4 _swP = sampleWallPBR(vec2(_swU, vWPos.y) * 0.28, 0.0);
       float _swWet = wetAt(vWPos.xz);
       float _swSeed = hash12(vec2(floor(_swCellU), floor(_swCellY) + floor(abs(_swWN.x) * 3.0) * 19.0));
       vec3 _swCeramic = diffuseColor.rgb * (0.95 + 0.07 * _swP.b) * (1.0 - 0.06 * _swJoint) * (1.0 - 0.16 * _swWet);
@@ -857,7 +857,7 @@ export function initSemanggiQuadrant(ctx) {
           float _pInU = smoothstep(0.22 - _pFwu, 0.22 + _pFwu, _pFu) * (1.0 - smoothstep(0.78 - _pFwu, 0.78 + _pFwu, _pFu));
           float _pInY = smoothstep(0.24 - _pFwy, 0.24 + _pFwy, _pFy) * (1.0 - smoothstep(0.74 - _pFwy, 0.74 + _pFwy, _pFy));
           float _pWin = _pInU * _pInY * _pZone * _pFade;
-          vec4 _pP = texture2D(uWallPBR, vec2(_pU, vWPos.y) * 0.26);
+          vec4 _pP = sampleWallPBR(vec2(_pU, vWPos.y) * 0.26, 0.0);
           float _pWet = wetAt(vWPos.xz);
           float _pSeed = hash12(vec2(floor(_pCU), floor(_pCY) + floor(abs(_pWN.x) * 3.0) * 17.0));
           vec3 _pStone = diffuseColor.rgb * (0.94 + 0.08 * _pP.b) * (1.0 - 0.16 * _pWet);

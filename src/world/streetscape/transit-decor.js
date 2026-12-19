@@ -460,7 +460,7 @@ export async function initTransitDecor(ctx) {
     const benchParkM = patch(new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 0.68 }), 'parkBench');
     mk(G2.stone, stoneLM); mk(G2.pave, paveParkM, false); mk(G2.hedge, hedgeParkM); mk(G2.pole, spireM, false); mk(G2.bench, benchParkM, false);
     if (G2.lamp.length) {
-      const bulb = new THREE.SphereGeometry(0.24, 8, 6);
+      const bulb = new THREE.SphereGeometry(0.24, 6, 4);
       const transform = new THREE.Matrix4();
       for (const bin of instanceCells(G2.lamp, 384)) {
         const lamps = new THREE.InstancedMesh(bulb, lampM, bin.length);
@@ -469,6 +469,12 @@ export async function initTransitDecor(ctx) {
         }
         lamps.receiveShadow = true;
         lamps.computeBoundingSphere();
+        if (ctx.MODS) {
+          const bs = lamps.boundingSphere;
+          lamps.visible = false;
+          lamps.userData = { minZ: 0.72, c: [bs ? bs.center.x : mx, bs ? bs.center.z : mz], cell: Math.max(480, (bs?.radius || 240) * 1.6), unit: 'parkLamp', cast: false, castZ: 99 };
+          ctx.MODS.push(lamps);
+        }
         scene.add(lamps);
       }
     }
@@ -502,7 +508,7 @@ export async function initTransitDecor(ctx) {
         }
         const y0 = kind ? 0.85 : 0;
         F.bar.push(new THREE.BoxGeometry(0.04, H - y0, 0.04).translate(x, y0 + (H - y0) / 2, z));
-        if (kind) F.gold.push(new THREE.ConeGeometry(0.055, 0.2, 5).translate(x, H + 0.1, z));
+        if (kind) F.gold.push(new THREE.ConeGeometry(0.055, 0.2, 4).translate(x, H + 0.1, z));
       }
       /* tembok kaki marmer menerus (khusus pagar Istana) + rel palang besi */
       const stepR = kind ? 2.0 : pilEvery;
@@ -562,7 +568,7 @@ export async function initTransitDecor(ctx) {
               M.white.push(new THREE.SphereGeometry(0.15, 10, 8).translate(x, top + 0.32, z));
             } else {
               M.green.push(new THREE.CylinderGeometry(0.045, 0.045, panelH + 0.06, 8).translate(x, K.kerbH + (panelH + 0.06) / 2, z));
-              M.green.push(new THREE.SphereGeometry(0.075, 8, 6).translate(x, top + 0.1, z));
+              M.green.push(new THREE.SphereGeometry(0.075, 6, 4).translate(x, top + 0.1, z));
             }
           }
           acc = (acc + L) % K.greenPostEvery;
@@ -585,14 +591,21 @@ export async function initTransitDecor(ctx) {
       };
       for (const g of MF.gaps) { const ang = Math.atan2(-(g.b[1] - g.a[1]), g.b[0] - g.a[0]); pier(g.a[0], g.a[1], ang); pier(g.b[0], g.b[1], ang); }
       const greenM = patch(new THREE.MeshStandardMaterial({ color: 0x173a26, roughness: 0.42, metalness: 0.55 }), 'fenceBar');
-      const put = (arr, mat, cast) => {
+      const put = (arr, mat, cast, minZ = 0) => {
         if (!arr.length) return;
         const g = mergeGeometries(arr.map(x => clean(x))); for (const x of arr) x.dispose();
         quantizeMobileGeometry(g, { dropMeta: true }); g.computeBoundingSphere(); attachCpuDropOnUpload(g, false);
-        const m = new THREE.Mesh(g, mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m);
+        const m = new THREE.Mesh(g, mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
+        if (minZ > 0 && ctx.MODS) {
+          const bs = g.boundingSphere;
+          m.visible = false;
+          m.userData = { minZ, c: [bs ? bs.center.x : 0, bs ? bs.center.z : -908], cell: Math.max(960, (bs?.radius || 600) * 1.6), unit: 'fenceBar', cast, castZ: 99 };
+          ctx.MODS.push(m);
+        }
+        scene.add(m);
       };
       put(tuguWall, patch(new THREE.MeshStandardMaterial({ color: 0x4d4c48, roughness: 0.86, metalness: 0.0 }), 'fenceBar'), true);
-      put(M.kerb, stoneLM, false); put(M.green, greenM, false); put(M.white, monasMarble, true); put(M.pier, monasMarble, true);
+      put(M.kerb, stoneLM, false); put(M.green, greenM, false, 1.15); put(M.white, monasMarble, true); put(M.pier, monasMarble, true);
       window.__monasFence = { perimeter: MF.perimeter.length, tugu: MF.tugu.length, gates: MF.gaps.map(g => ({ n: g.n, w: +g.w.toFixed(1), at: g.mid.map(v => +v.toFixed(1)) })) };
     }
     const im = REC.b.find(b => b.n === 'Istana Merdeka');
@@ -634,7 +647,7 @@ export async function initTransitDecor(ctx) {
       for (let i = 0; i < arr.length; i++) arr[i].dispose();
     };
     mk(F.bar, patch(new THREE.MeshStandardMaterial({ color: 0x1b2220, roughness: 0.45, metalness: 0.65 }), 'fenceBar'), false, 1.65);
-    mk(F.pil, monasMarble); mk(F.cap, stoneLM); mk(F.gold, goldM, false); mk(F.lamp, lampLM, false); mk(F.roof, tileM);
+    mk(F.pil, monasMarble); mk(F.cap, stoneLM); mk(F.gold, goldM, false, 1.65); mk(F.lamp, lampLM, false, 1.65); mk(F.roof, tileM);
     window.__fence = { bars: F.bar.length, pillars: F.pil.length }; }
   const slateM = patch(new THREE.MeshStandardMaterial({ color: 0x6e625a, roughness: 0.75, side: THREE.DoubleSide }), 'slateLM', hoverable);
   for (const [k, mat] of [['fin', finM], ['batik', batikM], ['stone', stoneLM], ['water', waterMat], ['bronze', bronze], ['roof', spireM], ['tile', slateM]]) if (out[k].length) { const g = mergeGeometries(out[k]); quantizeMobileGeometry(g, { dropMeta: true }); g.computeBoundingSphere(); attachCpuDropOnUpload(g, false); const m = new THREE.Mesh(g, mat); m.castShadow = k !== 'water'; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); scene.add(m); if (k !== 'water') PICK.push(m); out[k].forEach(x => x.dispose()); }

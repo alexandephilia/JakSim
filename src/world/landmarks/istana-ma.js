@@ -341,7 +341,7 @@ export function initIstanaMA(ctx) {
     const fid = BID.get(bait.id), ring = orient(bait.r.map(pts2))[0], o = obbOf(ring), [cx, cz] = centroid(ring);
     const domeTealM = patch(new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.36, metalness: 0.22 }), 'baitDome', sh => { hoverable(sh);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-        { vec4 dp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.55); diffuseColor.rgb *= (0.92 + 0.14 * dp.b) * (1.0 - 0.16 * wetAt(vWPos.xz)); }`);
+        { vec4 dp = sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.55, 0.0); diffuseColor.rgb *= (0.92 + 0.14 * dp.b) * (1.0 - 0.16 * wetAt(vWPos.xz)); }`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.96, 0.86) * uNight * 0.22;'); });
     const PL = 1.0, EAVE = 6.2;
     /* podium batu putih & dinding ruang shalat + pilaster & jendela lengkung islami */

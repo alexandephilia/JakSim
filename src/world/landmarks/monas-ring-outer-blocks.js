@@ -1,3 +1,4 @@
+import { RAIL_SITE_CURATION, buildStreetAlia, buildPublicGarage, buildKaltim, buildStreetWing, plantPublicVerge } from './kebon-sirih-rail.js';
 import { PERWIRA_ANNEX_CURATION, drawPerwiraNeighbors } from './perwira-canal-buildings.js';
 import { buildPerwiraHeritage } from './perwira-pertamina.js';
 import { MAJAPAHIT_FRAME_CURATION, initMajapahitFrame } from './harmoni-majapahit-frame.js';
@@ -27,7 +28,8 @@ import { parkVehicle } from '../../sim/parked-cars.js';
  */
 export const MONAS_RING_OUTER_BLOCKS_CURATION = {
   /* ---- 1) US EMBASSY NEW CHANCERY CAMPUS (JL. MEDAN MERDEKA SELATAN EAST) ---- */
-  w492896438:  { n: 'Kedutaan Besar Amerika Serikat · Gedung Parkir & Layanan Konsuler', h: 14.0, st: 3, t: 'government_office', own: true, note: 'Gedung parkir bertingkat & dukungan konsuler timur kompleks Kedubes AS ber-kisi beton pracetak vertikal & dak atap gelap.' },
+  ...RAIL_SITE_CURATION,
+  w492896438: {n:'Gedung parkir · Medan Merdeka Selatan',h:14.5,st:3,t:'parking',own:true,note:'Struktur parkir bertingkat beratap terang menurut citra Juli 2025. Bukan gedung konsuler atau parkir umum; jumlah lantai dan elevasi merupakan estimasi.'},
 
   /* ---- 2) SE TUGU TANI / PEJAMBON / GALNAS INFILL + MONAS LENGGANG WALKWAY ---- */
   w122152195:  { n: 'Nunsiatura Apostolik · Kedutaan Besar Takhta Suci Vatikan', h: 10.5, st: 3, t: 'government_office', own: true, note: 'Kedutaan Besar Vatikan (Jl. Medan Merdeka Timur No. 18): bangunan cagar budaya putih klasik ber-selasar kolonade, atap limasan genteng terakota, & taman tenang.' },
@@ -311,7 +313,14 @@ export function initMonasRingOuterBlocks(ctx) {
   /* ============================================================================
      1) US EMBASSY NEW CHANCERY CAMPUS (4 buildings + security wall & gardens)
      ============================================================================ */
-  buildCivicModern('w492896438',  14.0, matTrav, matDarkGls, { bay: 2.4, pilW: 0.52, pilD: 0.65, pilMat: matCream, spH: 1.15, flH: 3.1, solar: true });
+  const railM={navy:matNavy,white:matWhite,trav:matTrav,stone:matAndesite,glass:matBlueGls,dark:matDarkGls,alu:matAlu,roof:matRoofDk,pave:matAsph};
+  addDet('w492896438', b => buildPublicGarage(ctx,b,railM));
+  addDet('w483365954', b => buildKaltim(ctx,b,railM,true));
+  addDet('w483365955', b => buildKaltim(ctx,b,railM,false));
+  addDet('w483365944', b => buildStreetAlia(ctx,b,railM));
+  addDet('w483365953', b => buildStreetWing(ctx,b,railM,true));
+  addDet('w483365951', b => buildStreetWing(ctx,b,railM,false));
+  plantPublicVerge(ctx);
 
   /* ============================================================================
      2) SE TUGU TANI / PEJAMBON / GALNAS INFILL + LENGGANG JAKARTA WALKWAY (8)
@@ -1539,6 +1548,12 @@ export function initMonasRingOuterBlocks(ctx) {
       white:matWhite,cream:matCream,ink:matIron,navy:matNavy,glass:matDarkGls,
       green:matEmerald,lime:archSolidPBR(new THREE.MeshStandardMaterial({
         color:0x99ae3c,roughness:.51,metalness:.06}),'gambirLime',{scale:.38,wetK:.20}),
+      slate:archSolidPBR(new THREE.MeshStandardMaterial({
+        color:0x2b3033,roughness:.76,metalness:.08}),'gambirSlate',{scale:.42,wetK:.35}),
+      kaiMag:archSolidPBR(new THREE.MeshStandardMaterial({
+        color:0xc22b8e,roughness:.44,metalness:.04}),'gambirKaiMag',{scale:.25,wetK:.12}),
+      kaiIndigo:archSolidPBR(new THREE.MeshStandardMaterial({
+        color:0x3b2a8f,roughness:.44,metalness:.06}),'gambirKaiInd',{scale:.25,wetK:.12}),
       alu:matAlu,amber:matYellow,orange:matOrange,pave:matConblock,
       stone:matCurb,lawn:matLawn,tile:matTerra,light:lbGlow,
     });

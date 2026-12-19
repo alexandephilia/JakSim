@@ -13,6 +13,7 @@ import * as KD from './komdigi-site-plan.js';
 import { mkOfficialLogoMat, mountLogoOnEdge, mountLogoOnFrame } from './official-logos.js';
 import { FRONTAGE_Z as RRI_Z } from './rri-site-plan.js';
 import { FRONTAGE_Z as MK_Z } from './mk-site-plan.js';
+import { getFloralMats, makeBotanicalBushGeo } from '../vegetation/floral-props.js';
 import { buildMk2Podium, buildMk2Tower } from './mk-complex.js';
 import { buildRriWing, buildRriNorthRoof } from './rri-complex.js';
 
@@ -386,7 +387,7 @@ export function initMonasMerdekaCorridors(ctx) {
       }
       for (const pz of [cz - 24, cz - 18, cz + 18, cz + 24]) {
         LMK.put(matCivicWhite, cyl(-546.5, pz, -0.08, 0.78, 0.42, 0.54, 10), fid);
-        LMK.put(matCivicGrass, new THREE.SphereGeometry(0.60, 8, 6).scale(1.1, 0.85, 1.1).translate(-546.5, 1.04, pz), fid);
+        LMK.put(getFloralMats(ctx).bushMat, makeBotanicalBushGeo(-546.5, 0.62, pz, 0.68, 0.96, 0, ((Math.abs(Math.round(pz)) & 1) ? 4 : 2), Math.abs(Math.round(pz * 3))), fid);
       }
       /* Tricolor Jakarta recycling bins (sv_kemenko_polkam_front.png!) */
       for (const [bo, bm] of [[-0.55, matCivicRed], [0, goldM], [0.55, matCivicGrass]]) {
@@ -1372,7 +1373,7 @@ export function initMonasMerdekaCorridors(ctx) {
         if (inRri(pz) || Math.abs(pz + 812) < 9 || Math.abs(pz + 718) < 9 || Math.abs(pz + 563) < 8) continue;
         const px = xWestBarat(pz) - 1.2;
         LMK.put(matCivicWhite, cyl(px, pz, 0.12, 0.68, 0.46, 0.34, 8), -1);
-        LMK.put(matLeafD,      new THREE.SphereGeometry(0.46, 7, 6).translate(px, 0.96, pz), -1);
+        LMK.put(getFloralMats(ctx).bushMat, makeBotanicalBushGeo(px, 0.72, pz, 0.56, 0.88, 0, ((Math.abs(Math.round(pz)) % 3) === 0 ? 5 : 4), Math.abs(Math.round(pz * 5))), -1);
       }
       for (let lz = z0 + 10; lz <= z1 - 10; lz += 26.0) {
         putBoulevardLamp(xWestBarat(lz) - 1.1, lz, -Math.PI * 0.5, false, 7.6);
@@ -1433,9 +1434,14 @@ export function initMonasMerdekaCorridors(ctx) {
   {
     const xTimur = z => z < -820 ? (384.0 + (-820.0 - z) * (-102.0 / 365.0)) : (384.0 + (z + 820.0) * (84.0 / 290.0));
     // Gambir west apron and concourse share one owner in monas-ring-outer-blocks.
-    /* Diagonal Jl. Medan Merdeka Timur east sidewalk & PJU lamps following exact OSM carriageway alignment */
+    /* Diagonal Jl. Medan Merdeka Timur east sidewalk & PJU lamps strictly road-clear;
+       Stasiun Gambir / Pejambon corridor (z = -845..-560) is owned by gambir-public-realm.js
+       on the true road-derived median spine so zero poles ever land inside asphalt lanes. */
     for (let lz = -1175; lz <= -545; lz += 28.0) {
+      if (lz >= -845 && lz <= -560) continue;
       const tx = xTimur(lz) + 8.5;
+      if (ctx.roadIntel && ctx.roadIntel.minGroundEdgeClearance(tx, lz, { driveOnly: false, maxDist: 16 }) < 1.2) continue;
+      if (ctx.roadNear?.(tx, lz, -1, 0.9) || ctx.inBld?.(tx, lz, 1.0)) continue;
       putBoulevardLamp(tx, lz, -Math.PI * 0.5, false, 7.6);
     }
     /* Note: KRL viaduct crossings (Jl. Medan Merdeka Selatan, Utara & Perwira) already render true elevated

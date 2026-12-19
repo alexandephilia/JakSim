@@ -122,9 +122,11 @@ export class CellGeometryBuilder {
     // Site surface quads: flat Float32 (17 floats/quad)
     this.siteData = new Float32Array(64 * 17);
     this.siteLen = 0;
-    // Brand signs: flat Float32 (7 floats/sign)
+    // Brand signs: flat Float32 (7 floats/sign) + parallel authoritative building fid (Int32Array)
     this.brandData = new Float32Array(16 * 7);
+    this.brandFids = new Int32Array(16);
     this.brandLen = 0;
+    this._curFid = -1;
     this._recordAffordances = false;
     this._seats = null;
     this._interactions = null;
@@ -275,7 +277,7 @@ export class CellGeometryBuilder {
     this.siteLen = o + 17;
   }
 
-  addBrandSign(x, y, z, ang, sw, sh, brandId) {
+  addBrandSign(x, y, z, ang, sw, sh, brandId, fid = this._curFid) {
     // Hard Aspect-Lock Invariant: fit strictly inside `[sw, sh]` at exact `BRAND_ATLAS_ASPECT` (2.00:1)
     // so NO caller anywhere in JakSim can ever emit a stretched, squished, or distorted brand sign!
     const fitted = fitBrandSign(sw, sh, BRAND_ATLAS_ASPECT);
@@ -289,8 +291,16 @@ export class CellGeometryBuilder {
       next.set(d);
       this.brandData = d = next;
     }
+    const sIdx = (o / 7) | 0;
+    let fids = this.brandFids;
+    if (!fids || sIdx >= fids.length) {
+      const nextF = new Int32Array(Math.max(16, (fids?.length || 8) * 2)).fill(-1);
+      if (fids) nextF.set(fids);
+      this.brandFids = fids = nextF;
+    }
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = ang;
     d[o + 4] = fitted.sw; d[o + 5] = fitted.sh; d[o + 6] = brandId;
+    fids[sIdx] = Number.isFinite(fid) ? (fid | 0) : -1;
     this.brandLen = o + 7;
   }
 
@@ -431,7 +441,12 @@ export class CellGeometryBuilder {
       bCell[i * 2 + 1] = (rows - 1) - Math.floor(idx / cols);
     }
     const bCellAttr = new THREE.InstancedBufferAttribute(bCell, 2);
+    const bFidArr = new Float32Array(nSigns);
+    const fids = this.brandFids;
+    for (let i = 0; i < nSigns; i++) bFidArr[i] = fids && i < fids.length ? fids[i] : -1;
+    const bFidAttr = new THREE.InstancedBufferAttribute(bFidArr, 1);
     bGeo.setAttribute('aBrandCell', bCellAttr);
+    bGeo.setAttribute('aBrandFid', bFidAttr);
     const bMesh = new THREE.InstancedMesh(bGeo, brandCfg.mat, nSigns);
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
     const Pv = new THREE.Vector3(), S = new THREE.Vector3();
@@ -445,6 +460,8 @@ export class CellGeometryBuilder {
     if (opts.dropCpu !== false) {
       bCellAttr._cpuDropBound = true;
       bCellAttr.onUpload(dropCpuOnUpload);
+      bFidAttr._cpuDropBound = true;
+      bFidAttr.onUpload(dropCpuOnUpload);
       bMesh.instanceMatrix._cpuDropBound = true;
       bMesh.instanceMatrix.onUpload(dropCpuOnUpload);
     }
@@ -458,9 +475,10 @@ export class CellGeometryBuilder {
     grp.add(bMesh);
 
     this.brandData = null;
+    this.brandFids = null;
     this.brandLen = 0;
 
-    return { tris: nSigns * 2, drawCalls: 1, estBytes: nSigns * 72 + 256 };
+    return { tris: nSigns * 2, drawCalls: 1, estBytes: nSigns * 76 + 256 };
   }
 
   /** Synchronous convenience bake for Tier A macro super-cells and unit tests. */
@@ -848,11 +866,13 @@ export class PlaceStreamer {
 
     const brandData = bld.brandLen > 0 && bld.brandData ? bld.brandData.slice(0, bld.brandLen) : null;
     const brandLen = bld.brandLen;
-    bld.brandData = null; bld.brandLen = 0;
+    const brandCount = (brandLen / 7) | 0;
+    const brandFids = brandCount > 0 && bld.brandFids ? bld.brandFids.slice(0, brandCount) : null;
+    bld.brandData = null; bld.brandFids = null; bld.brandLen = 0;
 
     const epoch = this._lastEpoch;
     const meta = {
-      cell, epoch, brandData, brandLen, version: cell.version,
+      cell, epoch, brandData, brandFids, brandLen, version: cell.version,
       seats: bld._seats, interactions: bld._interactions,
     };
     bld._seats = null; bld._interactions = null;
@@ -879,11 +899,11 @@ export class PlaceStreamer {
           }
           if (this.cellCache && ((res.matResults && res.matResults.length) || res.siteRes || meta.brandLen > 0)) {
             this.cellCache.save(cell.key, cell.version, cell.list.length, {
-              res, brandData: meta.brandData, brandLen: meta.brandLen,
+              res, brandData: meta.brandData, brandFids: meta.brandFids, brandLen: meta.brandLen,
               seats: meta.seats, interactions: meta.interactions,
             }).then(ok => { if (ok) this.cacheSaves++; }).catch(() => {});
           }
-          this._readyQueue.push({ cell, res, brandData: meta.brandData, brandLen: meta.brandLen, epoch: meta.epoch, version:meta.version });
+          this._readyQueue.push({ cell, res, brandData: meta.brandData, brandFids: meta.brandFids, brandLen: meta.brandLen, epoch: meta.epoch, version:meta.version });
           if (this.ctx.state) this.ctx.state.needRender = true;
         },
       }
@@ -905,7 +925,7 @@ export class PlaceStreamer {
   }
 
   _activateWorkerCell(item, camX, camZ) {
-    const { cell, res, brandData, brandLen } = item;
+    const { cell, res, brandData, brandFids, brandLen } = item;
     if (item.version != null && item.version !== cell.version) return false;
     if (this.active.has(cell.key) && !this.active.get(cell.key).stale) return false;
     const scopeName = `placeCell:${cell.key}:${cell.version}`;
@@ -991,6 +1011,7 @@ export class PlaceStreamer {
     if (brandData && brandLen > 0 && this.brandCfg?.mat) {
       const tmpBld = new CellGeometryBuilder(this.pre);
       tmpBld.brandData = brandData;
+      tmpBld.brandFids = brandFids || null;
       tmpBld.brandLen = brandLen;
       const rb = tmpBld.bakeBrandSignsStep(grp, this.brandCfg, resScope, { receiveShadow: true, layer: 1, dropCpu: true });
       tris += rb.tris; drawCalls += rb.drawCalls; estBytes += rb.estBytes;
@@ -1184,6 +1205,7 @@ export class PlaceStreamer {
                 cell: nearest,
                 res: decoded.res,
                 brandData: decoded.brandData,
+                brandFids: decoded.brandFids || null,
                 brandLen: decoded.brandLen,
                 seats: decoded.seats,
                 interactions: decoded.interactions,

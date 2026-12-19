@@ -29,6 +29,11 @@ export function createWorldSimRegistry() {
   const stairLinks = [];            // { id, owner, x0, y0, z0, x1, y1, z1, widthM }
   const parkingBays = [];           // { id, bayIdx, owner, x, y, z, yaw, kind, occupied, accessible, reservedByPed }
   const parkingBayById = new Map(); // bayId -> ParkingBayRecord
+  // Compact typed citywide building portals (108k+ buildings -> ~2.8 MB, O(1) lookup by fid & 64m grid!)
+  const BLDG_PORTAL_CELL = 64;
+  let bldgPortals = null;
+  let bldgPortalByFid = null;
+  let bldgPortalGrid = null;
   const listeners = {
     entityRegistered: new Set(),
     surfaceMutated: new Set(),
@@ -115,6 +120,36 @@ export function createWorldSimRegistry() {
     rev++;
     _emit('surfaceMutated', { reason: 'solid_obstacle_added', x0: rec.x0, z0: rec.z0, x1: rec.x1, z1: rec.z1, ref: rec });
     return rec;
+  }
+
+  function removeSolidObstacle(id) {
+    if (id == null) return false;
+    const key = String(id);
+    for (let i = solidObstacles.length - 1; i >= 0; i--) {
+      if (solidObstacles[i].id === key) {
+        const rec = solidObstacles[i];
+        solidObstacles.splice(i, 1);
+        rev++;
+        _emit('surfaceMutated', { reason: 'solid_obstacle_removed', x0: rec.x0, z0: rec.z0, x1: rec.x1, z1: rec.z1, ref: rec });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function removeWalkSurface(id) {
+    if (id == null) return false;
+    const key = String(id);
+    for (let i = walkSurfaces.length - 1; i >= 0; i--) {
+      if (walkSurfaces[i].id === key) {
+        const rec = walkSurfaces[i];
+        walkSurfaces.splice(i, 1);
+        rev++;
+        _emit('surfaceMutated', { reason: 'walk_surface_removed', x0: rec.x0, z0: rec.z0, x1: rec.x1, z1: rec.z1, ref: rec });
+        return true;
+      }
+    }
+    return false;
   }
 
   function emitPortal(spec) {
@@ -221,6 +256,79 @@ export function createWorldSimRegistry() {
     return changed;
   }
 
+  function _portalCellKey(cx, cz) {
+    return ((cx + 4096) << 13) | (cz + 4096);
+  }
+
+  function setBuildingPortals(packed) {
+    if (!packed || !(packed.count > 0)) {
+      bldgPortals = null;
+      bldgPortalByFid = null;
+      bldgPortalGrid = null;
+      rev++;
+      return 0;
+    }
+    const n = packed.count | 0;
+    bldgPortals = packed;
+    const byFid = new Map();
+    const grid = new Map();
+    const { ownerFid, x, z } = packed;
+    for (let i = 0; i < n; i++) {
+      const fid = ownerFid[i];
+      if (fid >= 0 && !byFid.has(fid)) byFid.set(fid, i);
+      const gk = _portalCellKey(Math.floor(x[i] / BLDG_PORTAL_CELL), Math.floor(z[i] / BLDG_PORTAL_CELL));
+      let bucket = grid.get(gk);
+      if (!bucket) { bucket = []; grid.set(gk, bucket); }
+      bucket.push(i);
+    }
+    bldgPortalByFid = byFid;
+    bldgPortalGrid = grid;
+    rev++;
+    return n;
+  }
+
+  function getBuildingPortal(fid) {
+    if (!bldgPortals || !bldgPortalByFid) return null;
+    const idx = bldgPortalByFid.get(fid | 0);
+    if (idx === undefined) return null;
+    return {
+      idx,
+      fid: bldgPortals.ownerFid[idx],
+      x: bldgPortals.x[idx],
+      y: bldgPortals.y[idx],
+      z: bldgPortals.z[idx],
+      outX: bldgPortals.outX[idx],
+      outZ: bldgPortals.outZ[idx],
+      widthM: bldgPortals.widthM[idx],
+      kind: bldgPortals.kind[idx],
+      source: bldgPortals.source[idx],
+    };
+  }
+
+  function queryBuildingPortalsNear(qx, qz, radiusM = 48, out = []) {
+    out.length = 0;
+    if (!bldgPortals || !bldgPortalGrid) return out;
+    const r = Math.max(0, radiusM);
+    const r2 = r * r;
+    const cx0 = Math.floor((qx - r) / BLDG_PORTAL_CELL);
+    const cx1 = Math.floor((qx + r) / BLDG_PORTAL_CELL);
+    const cz0 = Math.floor((qz - r) / BLDG_PORTAL_CELL);
+    const cz1 = Math.floor((qz + r) / BLDG_PORTAL_CELL);
+    const { x, z } = bldgPortals;
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const bucket = bldgPortalGrid.get(_portalCellKey(cx, cz));
+        if (!bucket) continue;
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const i = bucket[bi];
+          const dx = x[i] - qx, dz = z[i] - qz;
+          if (dx * dx + dz * dz <= r2) out.push(i);
+        }
+      }
+    }
+    return out;
+  }
+
   function getStats() {
     let damagedCount = 0;
     for (const rec of entities.values()) if (rec.damageState > ENTITY_STATE_INTACT) damagedCount++;
@@ -232,6 +340,7 @@ export function createWorldSimRegistry() {
       walkSurfaces: walkSurfaces.length,
       solidObstacles: solidObstacles.length,
       portals: portals.length,
+      buildingPortals: bldgPortals ? bldgPortals.count : 0,
       stairLinks: stairLinks.length,
       parkingBays: parkingBays.length,
       occupiedParkingBays,
@@ -250,8 +359,14 @@ export function createWorldSimRegistry() {
     on,
     registerEntity,
     emitWalkSurface,
+    removeWalkSurface,
     emitSolidObstacle,
+    removeSolidObstacle,
     emitPortal,
+    setBuildingPortals,
+    getBuildingPortal,
+    queryBuildingPortalsNear,
+    getPackedBuildingPortals: () => bldgPortals,
     emitStairLink,
     emitParkingBay,
     setEntityDamage,

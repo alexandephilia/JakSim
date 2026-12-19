@@ -409,7 +409,7 @@ const lbWhite = patch(new THREE.MeshStandardMaterial({ color: 0xddd3c0, roughnes
           float _asDrip = 0.0, _asSplash = 0.0;
           if (_asDet > 0.01) {
             vec2 _asUv = _asRoof > 0.5 ? vWPos.xz * uArchP.x : vec2(vWPos.x + vWPos.z, vWPos.y) * uArchP.x;
-            _asP = texture2D(uWallPBR, _asUv);
+            _asP = sampleWallPBR(_asUv, 0.0);
             if (_asRoof < 0.90) {
               float _asDn = vnoise(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08)) * 0.65 + vnoise(vec2((vWPos.x + vWPos.z) * 0.85, vWPos.y * 0.17)) * 0.35;
               _asDrip = smoothstep(0.50, 0.86, _asDn) * (1.0 - _asRoof) * _asDet;

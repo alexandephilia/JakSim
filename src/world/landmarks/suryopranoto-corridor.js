@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DEALERS, FENCE, KESEHATAN, frontEdge, planBuswayFences, planFloristRow, spineDist } from './suryopranoto-plan.js';
 import { mk3DChannelMat, put3DText } from './text-3d.js';
+import { getFloralMats, makeFloristBucketGeo, putKaranganBunga } from '../vegetation/floral-props.js';
 
 export function initSuryopranotoCorridor(ctx) {
   const { LMK, LK, REC, DX, Qd, pts2, archSolidPBR, archGlassPBR, patch, rep } = ctx;
@@ -58,27 +59,28 @@ export function initSuryopranotoCorridor(ctx) {
     put3DText(LMK, grey, d.sub, fx, 5.3, fz, e.n[0], e.n[1], 0.28, 0.06, -1, 0.12);
   }
 
-  /* Jl. Kesehatan florist row: stepped bucket racks under green shade cloth, flowers in deterministic mixed colours. */
+  /* Jl. Kesehatan florist row: stepped bucket racks with Nano Banana 3 bouquets + authentic standing Karangan Bunga boards. */
   const rack = solid(0x4b3a2a, 'suryoRack', 0.75), shade = solid(0x2f6b3e, 'suryoShade', 0.85), pail = solid(0x2f4f6f, 'suryoPail', 0.5, 0.1);
-  const FLOWER = [0xd8233a, 0xf2c230, 0xf7f3ea, 0xe86fa4, 0x8a3fb5, 0xf08a24].map((c, i) => solid(c, 'suryoBloom' + i, 0.8));
-  const leaf = solid(0x3e7a30, 'suryoStem', 0.85);
+  const { bushMat } = getFloralMats(ctx);
   const kes = (REC.r || []).find(r => r.id === KESEHATAN.road);
   const rings = (REC.b || []).filter(b => b.r?.[0]).map(b => pts2(b.r[0])).filter(r => r.some(([x, z]) => spineDist(x, z) < 160));
   const stalls = kes ? planFloristRow(pts2(kes.p), kes.w || 6, rings) : [];
-  for (const st of stalls) {
+  for (let si = 0; si < stalls.length; si++) {
+    const st = stalls[si];
     const f = frame(st.x, st.z, st.ang), fv = st.face[0] * f.v[0] + st.face[1] * f.v[1] > 0 ? 1 : -1;
     for (let k = 0; k < 3; k++) {
       const dv = fv * (0.5 - k * 0.42), y = 0.2 + k * 0.32;
       LMK.put(rack, box(f, 0, dv, y, 2.7, 0.06, 0.4), -1);
       for (let j = 0; j < 5; j++) {
-        const u = -1.08 + j * 0.54, q = (st.seed * 7.3 + k * 1.7 + j * 2.9) % 1;
+        const u = -1.08 + j * 0.54, bIdx = 12 + ((Math.floor(st.seed * 7) + k + j) % 3);
         LMK.put(pail, box(f, u, dv, y + 0.06, 0.3, 0.26, 0.3), -1);
-        LMK.put(leaf, box(f, u, dv, y + 0.32, 0.22, 0.18, 0.22), -1);
-        LMK.put(FLOWER[Math.floor(q * FLOWER.length)], box(f, u, dv, y + 0.48, 0.36, 0.2, 0.34), -1);
+        LMK.put(bushMat, makeFloristBucketGeo(f, u, dv, y + 0.24, bIdx, si * 53 + k * 11 + j * 3), -1);
       }
     }
     for (const u of [-1.35, 1.35]) LMK.put(rack, box(f, u, fv * -0.2, 0.2, 0.06, 2.2, 0.06), -1);
     LMK.put(shade, box(f, 0, fv * 0.15, 2.4, 3.0, 0.05, 1.9), -1);
+    // Authentic Jakarta standing Papan Bunga / Karangan Bunga leaning next to each florist stall
+    putKaranganBunga(ctx, LMK, f, (si & 1) ? 2.65 : -2.65, fv * 0.15, 0.12, si & 3, -1, { width: 1.85, height: 1.18, legH: 0.62, yawOffset: fv > 0 ? 0 : Math.PI });
   }
 
   if (typeof window !== 'undefined') window.__suryoFence = { runs: runs.length, posts: runs.reduce((n, r) => n + r.pts.length, 0), dealers, stalls: stalls.length };

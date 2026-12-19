@@ -36,10 +36,10 @@ export async function initLandmarkToolkit(ctx) {
   } = ctx;
 const spireM = patch(new THREE.MeshStandardMaterial({ color: 0x454a50, roughness: 0.42, metalness: 0.72 }), 'spire', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    { vec4 sp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.45);
+    { vec4 sp = sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.45, 0.0);
       diffuseColor.rgb *= (0.9 + 0.14 * sp.b) * (1.0 - 0.20 * wetAt(vWPos.xz)); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = mix(0.32 + 0.24 * texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.45).a, 0.14, wetAt(vWPos.xz) * 0.72);`); });
+    roughnessFactor = mix(0.32 + 0.24 * sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.45, 0.0).a, 0.14, wetAt(vWPos.xz) * 0.72);`); });
 // rangka besi berongga: pola belah ketupat di ruang dunia dengan Nyquist smoothstep aperture close (bebas binary discard pop saat zoom out!)
 const LATTICE_F = `float lattCov(vec3 p, out float lFw, out float openK){ vec2 q = vec2(p.y * 1.1 + (p.x + p.z) * 0.9, p.y * 1.1 - (p.x - p.z) * 0.9); vec2 fw2 = fwidth(q); lFw = max(fw2.x, fw2.y); openK = 1.0 - smoothstep(0.10, 0.24, lFw); float cutX = 0.13 + (1.0 - openK) * 0.38; float cutY = 0.07 + (1.0 - openK) * 0.94; vec2 f = abs(fract(q) - 0.5); return (min(f.x, f.y) < cutX || fract(p.y * 0.45) < cutY) ? 1.0 : 0.0; }`;
 const latticeM = patch(new THREE.MeshStandardMaterial({ color: 0x3e444a, roughness: 0.4, metalness: 0.75, side: THREE.DoubleSide }), 'lattice', sh => { hoverable(sh);
@@ -58,9 +58,9 @@ const tileM = patch(new THREE.MeshStandardMaterial({ color: 0x914c34, roughness:
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
     vec2 tUv = vWPos.xz * 0.62 + vec2(0.0, vWPos.y * 0.75);
     #ifdef MOBILE_SHADER
-    vec4 tp = texture2D(uWallPBR, tUv);
+    vec4 tp = sampleWallPBR(tUv, 0.0);
     #else
-    vec4 tp = texture2D(uTilePBR, tUv);
+    vec4 tp = sampleTilePBR(tUv, 0.0);
     #endif
     float tClose = smoothstep(1.6, 7.0, uZoom);
     diffuseColor.rgb *= (0.86 + 0.22 * tp.b) * (0.94 + 0.1 * vnoise(vWPos.xz * 0.3)) * (1.0 - 0.28 * wetAt(vWPos.xz));`);
@@ -73,7 +73,7 @@ const stoneLM = patch(new THREE.MeshStandardMaterial({ color: 0xcbc7be, roughnes
   /* plester "batu alam" Katedral & umpak landmark: alur batu ashlar + micro-bump PBR saat zoom dekat */
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
     vec2 sUv = vec2(vWPos.x + vWPos.z, vWPos.y);
-    vec4 sp = texture2D(uWallPBR, sUv * 0.34);
+    vec4 sp = sampleWallPBR(sUv * 0.34, 0.0);
     float sClose = smoothstep(1.6, 7.5, uZoom);
     float sBump = sp.r * 0.45 + sp.g * 0.45 * sClose;
     { vec2 g = vec2((vWPos.x + vWPos.z) / 1.4 + 0.5 * floor(vWPos.y / 0.7), vWPos.y / 0.7); vec2 f = abs(fract(g) - 0.5); vec2 w = fwidth(g) + 1e-4;
@@ -87,34 +87,43 @@ const stoneLM = patch(new THREE.MeshStandardMaterial({ color: 0xcbc7be, roughnes
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     roughnessFactor = mix(0.62 + 0.25 * sp.a, 0.18, wetAt(vWPos.xz) * 0.76);`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);'); });
-const roofLM = patch(new THREE.MeshStandardMaterial({ color: 0x52565c, roughness: 0.64, metalness: 0.14, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'roofLM', sh => { hoverable(sh);
+const roofLM = patch(new THREE.MeshStandardMaterial({ color: 0x52565c, roughness: 0.84, metalness: 0.08, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'roofLM', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    vec2 rUv = vWPos.xz * 0.55 + vec2(0.0, vWPos.y * 0.6);
+    vec3 _rlRaw = cross(dFdx(vWPos), dFdy(vWPos));
+    vec3 _rlN = length(_rlRaw) > 1e-6 ? normalize(_rlRaw) : vec3(0.0, 1.0, 0.0);
+    if (_rlN.y < 0.0) _rlN = -_rlN;
+    float _rlSl = length(_rlN.xz);
+    vec2 rUv = vWPos.xz * 0.55;
+    if (_rlSl > 0.08) {
+      vec2 _rlDn2 = _rlN.xz / _rlSl;
+      vec2 _rlEv2 = vec2(-_rlDn2.y, _rlDn2.x);
+      vec3 _rlDn3 = normalize(vec3(_rlDn2.x * _rlN.y, -_rlSl, _rlDn2.y * _rlN.y));
+      rUv = vec2(dot(vWPos, vec3(_rlEv2.x, 0.0, _rlEv2.y)), dot(vWPos, _rlDn3)) * 0.44;
+    }
     #ifdef MOBILE_SHADER
-    vec4 rp = texture2D(uWallPBR, rUv);
+    vec4 rp = sampleWallPBR(rUv, 0.0);
     #else
-    vec4 rp = texture2D(uTilePBR, rUv);
+    vec4 rp = sampleTilePBR(rUv, 1.0);
     #endif
-    float rClose = smoothstep(1.6, 7.0, uZoom);
-    { float r = vWPos.y / 0.45; float w = fwidth(r) + 1e-4;
-      diffuseColor.rgb *= (1.0 - 0.12 * smoothstep(0.5 - w, 0.5, abs(fract(r) - 0.5)) * (1.0 - smoothstep(0.14, 0.38, w))) * (0.9 + 0.16 * rp.b) * (1.0 - 0.26 * wetAt(vWPos.xz)); }`);
+    float rClose = smoothstep(1.3, 6.5, uZoom);
+    diffuseColor.rgb *= (0.70 + 0.30 * rp.b) * (1.0 - 0.26 * wetAt(vWPos.xz));`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-    { float rB = rp.r * 0.7 + rp.g * 0.3; float rk = 0.055 * (0.4 + 0.75 * rClose) * (1.0 - smoothstep(0.08, 0.36, max(fwidth(rUv.x), fwidth(rUv.y))));
+    { float rB = rp.r * 0.80 + rp.g * 0.20; float rk = 0.095 * (0.48 + 0.72 * rClose) * (1.0 - smoothstep(0.12, 0.40, max(fwidth(rUv.x), fwidth(rUv.y))));
       normal = bumpN(-vViewPosition, normal, clamp(vec2(dFdx(rB), dFdy(rB)), vec2(-0.22), vec2(0.22)) * rk * 22.0, faceDirection); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = mix(0.52 + 0.24 * rp.a, 0.15, wetAt(vWPos.xz) * 0.80);`); });
+    roughnessFactor = mix(0.74 + 0.18 * rp.a, 0.18, wetAt(vWPos.xz) * 0.78);`); });
 const woodLM = patch(new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.72, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2.0 }), 'woodLM', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    { vec4 wp = texture2D(uWallPBR, vec2((vWPos.x + vWPos.z) * 0.7, vWPos.y * 1.8));
+    { vec4 wp = sampleWallPBR(vec2((vWPos.x + vWPos.z) * 0.7, vWPos.y * 1.8), 0.0);
       diffuseColor.rgb *= (0.86 + 0.22 * wp.b) * (1.0 - 0.24 * wetAt(vWPos.xz)); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = mix(0.62 + 0.22 * texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.7).a, 0.20, wetAt(vWPos.xz) * 0.72);`); });
+    roughnessFactor = mix(0.62 + 0.22 * sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.7, 0.0).a, 0.20, wetAt(vWPos.xz) * 0.72);`); });
 const lampLM = patch(new THREE.MeshStandardMaterial({ color: 0xfff1cf, roughness: 0.25, emissive: 0xffc66b, emissiveIntensity: 0.06 }), 'lampLM', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     totalEmissiveRadiance += vec3(1.8, 1.25, 0.6) * (0.04 + 1.65 * uNight);`); });
 const stallLM = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.66, metalness: 0.06 }), 'stallLM', sh => { hoverable(sh);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
-    { vec4 kp = texture2D(uWallPBR, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.42);
+    { vec4 kp = sampleWallPBR(vec2(vWPos.x + vWPos.z, vWPos.y) * 0.42, 0.0);
       diffuseColor.rgb *= (0.91 + 0.14 * kp.b) * (1.0 - 0.20 * wetAt(vWPos.xz)); }`);
   sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uNight * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb) * 0.7;'); });
 /* kaca jendela dielektrik PBR (1 shared WebGL program via uGlassGlow uniform instead of 3 duplicate programs!) */
@@ -155,37 +164,64 @@ const _archSolidMergedBase = (() => {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
       vec3 _asWN = dot(vAsWN, vAsWN) > 1e-8 ? normalize(vAsWN) : vec3(0.0, 1.0, 0.0);
       float _asRoof = smoothstep(0.65, 0.88, abs(_asWN.y));
-      float _asFw = max(fwidth(vWPos.x), max(fwidth(vWPos.y), fwidth(vWPos.z)));
-      float _asDet = 1.0 - smoothstep(0.12, 0.42, _asFw);
+      vec3 _asDx = dFdx(vWPos), _asDy = dFdy(vWPos);
+      float _asFw = sqrt(max(dot(_asDx, _asDx), dot(_asDy, _asDy)));
+      float _asDet = 1.0 - smoothstep(0.45, 1.35, _asFw);
+      float _asMacro = 1.0 - smoothstep(0.85, 2.60, _asFw);
       vec4 _asP = vec4(0.5, 0.5, 0.84, 0.5);
       float _asDrip = 0.0, _asSplash = 0.0;
       if (_asDet > 0.01) {
         vec2 _asUv = _asRoof > 0.5 ? vWPos.xz * vArchM.x : vec2(vWPos.x + vWPos.z, vWPos.y) * vArchM.x;
-        _asP = texture2D(uWallPBR, _asUv);
+        _asP = sampleWallPBR(_asUv, 0.0);
         if (_asRoof < 0.90) {
           float _asDn = vnoise(vec2((vWPos.x + vWPos.z) * 0.42, vWPos.y * 0.08)) * 0.65 + vnoise(vec2((vWPos.x + vWPos.z) * 0.85, vWPos.y * 0.17)) * 0.35;
           _asDrip = smoothstep(0.50, 0.86, _asDn) * (1.0 - _asRoof) * _asDet;
           _asSplash = (1.0 - smoothstep(0.15, 1.75, max(vWPos.y, 0.0))) * (1.0 - _asRoof) * _asDet;
         }
       }
-      float _asGrnd = mix(0.80, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 3.4));
+      float _asGrnd = mix(0.54, 1.0, 1.0 - exp(-max(vWPos.y, 0.0) / 4.4));
       float _asBev = uZoom > 0.55 ? archBevelMask(_asWN, uZoom) : 0.0;
       vec4 _asWl = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) ? sampleWeatherLUT(vWPos.xz) : vec4(0.0);
       float _asWet = (uRainOn < 0.005 && uWet < 0.005 && uOvercast < 0.50) ? 0.0 : (uWeatherLUTOn > 0.5 ? _asWl.g : wetAt(vWPos.xz));
       float _asMetal = clamp((fract(vArchM.w * 0.5) * 2.0 - 0.05) / 0.90, 0.0, 1.0);
       float _asFlood = floor(vArchM.w * 0.5) * 0.01;
-      diffuseColor.rgb *= mix(1.0, 0.88 + 0.20 * _asP.b, _asDet) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - 0.09 * _asDrip - 0.08 * _asSplash) * (1.0 - vArchM.y * _asWet);
-      diffuseColor.rgb *= (1.0 + 0.025 * _asBev * (1.0 - uCel));`);
+      float _asSl = length(_asWN.xz);
+      float _asPitch = smoothstep(0.20, 0.34, _asWN.y) * (1.0 - smoothstep(0.92, 0.97, _asWN.y)) * step(0.18, _asSl) * (1.0 - step(0.45, _asMetal));
+      float _asFlatDeck = step(0.92, _asWN.y) * step(3.5, vWPos.y) * (1.0 - step(0.45, _asMetal)) * step(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 0.62);
+      if ((_asPitch > 0.01 || _asFlatDeck > 0.5) && _asDet > 0.01) {
+        vec2 _asRUv = vWPos.xz * 0.16;
+        float _asRCell = 3.0;
+        if (_asPitch > 0.01) {
+          vec2 _asDn2 = _asWN.xz / max(_asSl, 1e-4);
+          vec2 _asEv2 = vec2(-_asDn2.y, _asDn2.x);
+          vec3 _asDn3 = normalize(vec3(_asDn2.x * _asWN.y, -_asSl, _asDn2.y * _asWN.y));
+          _asRUv = vec2(dot(vWPos, vec3(_asEv2.x, 0.0, _asEv2.y)), dot(vWPos, _asDn3)) * 0.34;
+          _asRCell = diffuseColor.r > diffuseColor.b * 1.15 ? 0.0 : 1.0;
+        }
+        vec4 _asRP = sampleTilePBR(_asRUv, _asRCell);
+        float _asRW = max(_asPitch, _asFlatDeck);
+        _asP = mix(_asP, _asRP, _asRW);
+        float _asDeckMod = _asFlatDeck > 0.5 ? archFlatDeckMod(vWPos.xz, _asFw, _asDet) : 1.0;
+        diffuseColor.rgb *= mix(1.0, (0.72 + 0.30 * archPbrAO(_asRP)) * _asDeckMod, _asRW * _asDet);
+      }
+      vec2 _asBUv = _asRoof > 0.5 ? vWPos.xz : vec2(vWPos.x + vWPos.z, vWPos.y);
+      float _asMaxC = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+      float _asVarK = (_asMetal < 0.45 ? _asMacro : 0.0) * (_asMaxC > 0.72 ? 0.42 : 0.92);
+      diffuseColor.rgb = archWallToneVar(diffuseColor.rgb, _asBUv, vWPos.xz, _asVarK);
+      diffuseColor.rgb *= mix(1.0, 0.60 + 0.40 * archPbrAO(_asP), _asDet * (1.0 - max(_asPitch, _asFlatDeck) * 0.85)) * mix(_asGrnd, 1.0, _asRoof) * (1.0 - 0.24 * _asDrip - 0.22 * _asSplash) * (1.0 - vArchM.y * _asWet);
+      diffuseColor.rgb *= (1.0 + 0.068 * _asBev * (1.0 - uCel));`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      { float _asBk = 0.022 * _asDet * smoothstep(0.95, 2.05, uZoom) * (1.0 - uCel * 0.90);
-        if (_asBk > 0.002) {
-          float _asBH = _asP.r * 0.56 + _asP.g * 0.44;
-          vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.10), vec2(0.10));
-          normal = bumpN(-vViewPosition, normal, _asdB * _asBk * 10.0, faceDirection);
+      { float _asBk = 0.034 * _asDet * smoothstep(0.95, 2.05, uZoom) * (1.0 - uCel * 0.90);
+        float _asWallBk = 0.095 * _asDet * smoothstep(0.52, 1.25, uZoom) * (1.0 - uCel * 0.88);
+        float _asRBk = mix(_asWallBk, 0.132 * _asDet * smoothstep(0.55, 1.35, uZoom) * (1.0 - uCel * 0.88), max(_asPitch, _asFlatDeck * 0.92));
+        if (_asRBk > 0.002) {
+          float _asBH = max(_asPitch, _asFlatDeck) > 0.05 ? _asP.r : (_asP.r * 0.56 + _asP.g * 0.44);
+          vec2 _asdB = clamp(vec2(dFdx(_asBH), dFdy(_asBH)), vec2(-0.16), vec2(0.16));
+          normal = bumpN(-vViewPosition, normal, _asdB * _asRBk * 10.0, faceDirection);
         } }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float _farAS = 1.0 - smoothstep(0.35, 1.05, uZoom);
-      float _asDryR = clamp(vArchM.z + (_asP.a - 0.5) * 0.20 * _asDet + _asSplash * 0.08 - _asBev * 0.04, 0.18, 0.96);
+      float _asDryR = clamp(vArchM.z + (archPbrRough(_asP) - 0.5) * 0.42 * _asDet + _asSplash * 0.14 - _asBev * 0.06, 0.18, 0.96);
       float _asRain = uRainOn < 0.005 ? 0.0 : (uWeatherLUTOn > 0.5 ? _asWl.b * 2.0 : rainAt(vWPos.xz));
       roughnessFactor = mix(_asDryR, min(_asDryR, mix(0.28, 0.34, _asRain)), _asWet * 0.72);
       roughnessFactor = mix(roughnessFactor, max(roughnessFactor, mix(0.24, 0.36, 1.0 - _asMetal)), _farAS * 0.65);`);
@@ -193,7 +229,7 @@ const _archSolidMergedBase = (() => {
       metalnessFactor = _asMetal;`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
       { float _albL = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
-        float _litS = smoothstep(0.02, 0.20, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _sunTrans;
+        float _litS = smoothstep(0.02, 0.20, dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / _albL) * _stylSh * _sunTrans;
         if (_litS > 0.01 && uCel < 0.99) {
           vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
           float _sunFace = smoothstep(0.04, 0.55, dot(_N, _Lv));
@@ -206,10 +242,20 @@ const _archSolidMergedBase = (() => {
           float _zAS = smoothstep(0.45, 1.35, uZoom);
           float _n2 = _ndH * _ndH, _n4 = _n2 * _n2, _ndH9 = _n4 * _n4 * _ndH;
           float _rim = _fresAS * _sunFace * _litS;
+          float _asSmooth = 1.0 - smoothstep(0.08, 0.52, roughnessFactor);
+          /* Dual-lobe Kaplanyan-AA HDR metallic/glossy glint (chrome, brass, ACP, crowns cross Kawase bloom uThr while matte stone stays crisp!) */
+          float _asGlint = 0.0;
+          if (_asSmooth > 0.02 || _asMetal > 0.25) {
+            float _e0AS = mix(42.0, 148.0, _asSmooth);
+            float _eAS = _e0AS / (1.0 + _e0AS * _svAS * 2.4);
+            float _gAS = (_eAS + 2.0) / (_e0AS + 2.0);
+            float _mGain = (0.75 + 2.85 * _asMetal) * max(_asSmooth, _asMetal * 0.55);
+            _asGlint = (pow(_ndH, _eAS) * _gAS * _mGain * (0.45 + 0.55 * _zAS) + pow(_ndH, 22.0) * 0.42 * (_asSmooth + _asMetal * 0.55) * (0.58 + 0.42 * _zAS)) * _sunFace * _litS * (1.0 - uMoonK * 0.60);
+          }
           float _sheenAS = _ndH9 * (0.06 + 0.08 * _fresAS) * _sunFace * _litS * (0.58 + 0.42 * _zAS) * (1.0 - uMoonK * 0.65) * _vdAS;
-          vec3 _keyRimC = mix(uSunCol * 1.32, uSunCol * 1.15 + uSkyHorCol * 0.12, uMoonK);
-          vec3 _spAddAS = _keyRimC * (_sheenAS + _rim * (0.12 + 0.14 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel);
-          reflectedLight.directSpecular += _spAddAS / (vec3(1.0) + _spAddAS * 0.45);
+          vec3 _keyRimC = mix(uSunCol * 1.92, uSunCol * 1.25 + uSkyHorCol * 0.14, uMoonK);
+          vec3 _spAddAS = _keyRimC * (_asGlint + _sheenAS + _rim * (0.12 + 0.22 * _asSmooth + 0.18 * _asWet) * (0.54 + 0.46 * _zAS) * _vdAS) * (1.0 - uCel);
+          reflectedLight.directSpecular += _spAddAS / (vec3(1.0) + _spAddAS * 0.12);
         } }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       float _darkFlood = max(uNight, uStormDark * 0.85);
@@ -219,7 +265,7 @@ const _archSolidMergedBase = (() => {
 const _archSolidMergedRk = (() => {
   const rm = _archSolidMergedBase.clone();
   rm.userData = Object.assign({}, _archSolidMergedBase.userData, { uni: { uRkEnable: { value: 1.0 } } });
-  rm.polygonOffset = true; rm.polygonOffsetFactor = 0; rm.polygonOffsetUnits = -3.5;
+  rm.polygonOffset = true; rm.polygonOffsetFactor = 0; rm.polygonOffsetUnits = -8.0;
   rm.onBeforeCompile = _archSolidMergedBase.onBeforeCompile;
   rm.customProgramCacheKey = _archSolidMergedBase.customProgramCacheKey;
   return rm;
@@ -339,10 +385,11 @@ const _archGlassMergedBase = (() => {
           vec3 _dNGx = dFdx(_N), _dNGy = dFdy(_N);
           float _svAG = clamp(dot(_dNGx, _dNGx) + dot(_dNGy, _dNGy), 0.0, 0.5);
           float _vdAG = 1.0 / (1.0 + _svAG * 8.0);
-          float _exp0 = mix(18.0, 82.0, _zoomS), _effE = _exp0 / (1.0 + _exp0 * _svAG * 2.5), _spGain = (_effE + 2.0) / (_exp0 + 2.0);
-          vec3 _glintC = mix(uSunCol * 1.68, uSunCol * 1.25 + uSkyHorCol * 0.14, uMoonK);
-          float _sp = (pow(_ndH, _effE) * _spGain * (0.24 + 1.28 * _zoomS) + pow(_ndH, 14.0) * 0.30 * (0.56 + 0.44 * _zoomS)) * (1.0 - _gFrame);
-          reflectedLight.directSpecular += _glintC * (_sp + _fresS * _sunFace * 0.52 * (0.56 + 0.44 * _zoomS) * _vdAG * (1.0 - _gFrame)) * _litS * (1.0 - uCel * 0.65);
+          float _exp0 = mix(36.0, 148.0, _zoomS), _effE = _exp0 / (1.0 + _exp0 * _svAG * 2.5), _spGain = (_effE + 2.0) / (_exp0 + 2.0);
+          vec3 _glintC = mix(uSunCol * 2.45, uSunCol * 1.35 + uSkyHorCol * 0.16, uMoonK);
+          float _sp = (pow(_ndH, _effE) * _spGain * (0.52 + 2.15 * _zoomS) + pow(_ndH, 20.0) * 0.52 * (0.56 + 0.44 * _zoomS)) * (1.0 - _gFrame);
+          vec3 _spAG = _glintC * (_sp + _fresS * _sunFace * 0.62 * (0.56 + 0.44 * _zoomS) * _vdAG * (1.0 - _gFrame)) * _litS * (1.0 - uCel * 0.65);
+          reflectedLight.directSpecular += _spAG / (vec3(1.0) + _spAG * 0.10);
         }
         float _ovAG = (uRainOn < 0.005 && uOvercast < 0.02) ? 0.0 : max(sampleWeatherLUT(vWPos.xz).a, uOvercast * 0.90);
         /* Ortho-accurate Sky-Ramp Glass: uses parallel uCamBack in Ortho (zero radial warp across city!) */
@@ -602,7 +649,7 @@ const LMK = { bins: new Map(), lat: [],
       rm.depthWrite = true;
       rm.polygonOffset = true;
       rm.polygonOffsetFactor = 0;
-      rm.polygonOffsetUnits = Math.min(mat.polygonOffset ? (mat.polygonOffsetUnits ?? -2.0) : -2.0, -3.5);
+      rm.polygonOffsetUnits = Math.min(mat.polygonOffset ? (mat.polygonOffsetUnits ?? -2.0) : -2.0, -8.0);
       if (mat.userData?._hasRkHook) {
         /* Share 100% the EXACT SAME compiled WebGL program via uRkEnable uniform (ZERO _rkNoPiston shader clones!) */
         rm.userData = Object.assign({}, mat.userData, {

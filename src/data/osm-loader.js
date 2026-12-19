@@ -218,6 +218,15 @@ export function filterOvertureGapfill(buildings, REC, Qd, reject = () => {}, met
     const rejectCandidate = (reason, evidence = {}) => reject(gb, reason, {
       cx, cz, area, bbox: [xmin, zmin, xmax, zmax], ring: rg.slice(), ...evidence,
     });
+    // Exact Overture MS detection on the striped Pintu 6 pedestrian apron.
+    // Keep adjacent actual buildings and any later survey-backed replacement.
+    if (gb.id === 'ov_4b97c3c7c2' && gb.ovId === '04a3507a-d79a-4b7e-93c7-c2a7e47f016e' &&
+        gb.ovSrc === 'ms' && !gb.prov?.osmSourceId && gb.heightSource === 'missing_procedural_estimate' &&
+        Math.abs(cx+2346.5)<=1 && Math.abs(cz-4405.625)<=1) {
+      dropped.bespokeCompound++;
+      rejectCandidate('bespokeCompound', { zone: [-2347.5, -2345.5, 4404.625, 4406.625], landmark:'gbk_pintu6_apron' });
+      continue;
+    }
     const dpr = DPR_LANDSCAPE_OVERRIDES.get(gb.id);
     if (dpr && gb.ovSrc === 'gob' && gb.cf === 'low' && !gb.prov?.osmSourceId &&
         gb.heightSource === 'missing_procedural_estimate' &&

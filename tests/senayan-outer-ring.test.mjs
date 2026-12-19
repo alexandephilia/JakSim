@@ -43,10 +43,10 @@ function loadExtract() {
   return { blds, pitches };
 }
 
-test('SENAYAN_OUTER_RING_CURATION: all 15 IDs exist in jakpus.json.gz, own: true, zero duplicates, wired cleanly', () => {
+test('SENAYAN_OUTER_RING_CURATION: all 16 IDs exist in jakpus.json.gz, own: true, zero duplicates, wired cleanly', () => {
   const { blds } = loadExtract();
   const ids = Object.keys(SENAYAN_OUTER_RING_CURATION);
-  assert.equal(ids.length, 15, `Expected 15 curated outer Senayan buildings, got ${ids.length}`);
+  assert.equal(ids.length, 16, `Expected 16 curated outer Senayan buildings, got ${ids.length}`);
   for (const id of ids) {
     assert.ok(blds.has(id), `Missing OSM extract footprint for ${id}`);
     assert.equal(SENAYAN_OUTER_RING_CURATION[id].own, true, `${id} must set own: true`);
@@ -73,16 +73,18 @@ test('SENAYAN_OUTER_RING_CURATION: all 15 IDs exist in jakpus.json.gz, own: true
 
   // Verify TRUE 3D architectural signage across outer ring & JCC/Hutan Kota/Indonesia Arena
   assert.equal(outerSrc.includes("'INDONESIA ARENA'"), true);
-  assert.equal(outerSrc.includes("'JCC HALL A'"), true);
+  assert.match(outerSrc, /addDet\('w1371873079', host => emitJiccFrontage/);
+  assert.doesNotMatch(outerSrc, /'JCC HALL A'/, 'the photo is the main lobby, not an invented Hall A fascia');
   assert.equal(outerSrc.includes("'GBK SOFTBALL'"), true);
   assert.equal(outerSrc.includes("'SENAYAN RESIDENCE'"), true);
   assert.equal(outerSrc.includes("'MASJID RAYA AL-INSAN'"), true);
   assert.equal(outerSrc.includes("'SMAN 82 JAKARTA'"), true);
   assert.equal(outerSrc.includes("'MASJID AT-TAQWA'"), true);
   assert.equal(outerSrc.includes("'BEAUTIKA'"), true);
-  assert.equal(gbkSrc.includes("'HUTAN KOTA PLATARAN'"), true);
+  assert.match(gbkSrc, /addDet\('w754513774',[\s\S]*?emitTigaDari\(/, 'the real Tiga Dari host has one exterior owner');
+  assert.doesNotMatch(gbkSrc, /put3DText\([^\n]*'HUTAN KOTA PLATARAN'/, 'no guessed façade sign without placement evidence');
   assert.equal(gbkSrc.includes("'INDONESIA ARENA'"), true);
-  assert.equal(jakselSrc.includes("put3DText(LMK, matWhiteClean, 'JAKARTA CONVENTION CENTER'"), true);
+  assert.doesNotMatch(jakselSrc, /findRec\('w1371873078'\)|put3DText\(LMK, matWhiteClean, 'JAKARTA CONVENTION CENTER'/, 'Hall B has one registered owner and is not the complex-wide signed entrance');
   assert.equal(jakselSrc.includes("makeSign('jccMainSign'"), false, 'Flat makeSign JCC banner must be replaced with 3D lettering');
   assert.equal(halteSrc.includes("arch: 'bundaran_senayan'"), true, 'Halte Bundaran Senayan must use revitalized bundaran_senayan arch');
   const scPlanSrc = fs.readFileSync('src/world/landmarks/senayan-city-zone-plan.js', 'utf8');
@@ -92,7 +94,7 @@ test('SENAYAN_OUTER_RING_CURATION: all 15 IDs exist in jakpus.json.gz, own: true
   assert.ok(npNorthEdge >= 4700.0, `THE_SPACE_PLAZA.northPavilion north edge (${npNorthEdge}) must stay >= 2 m clear of Cork & Screw w493602953 (4698.0)`);
 });
 
-test('initSenayanOuterRing builds 15 landmarks, 6 GBK ancillary plots + outer streetscapes with 0 topology defects & safe tree species', () => {
+test('initSenayanOuterRing builds 16 landmarks, 6 GBK ancillary plots + outer streetscapes with 0 topology defects & safe tree species', () => {
   const prevWin = globalThis.window;
   globalThis.window = globalThis.window || {};
   try {
@@ -157,6 +159,7 @@ test('initSenayanOuterRing builds 15 landmarks, 6 GBK ancillary plots + outer st
           session.record(g, { id: `sor_${session.parts.length}`, fid, role: 'building' });
         },
       },
+      getB: id => blds.get(id),
       addDet: (id, cb) => detCbs.set(id, cb),
       addFeat: () => 1,
       archGlassPBR: (m) => m, archSolidPBR: (m) => m,

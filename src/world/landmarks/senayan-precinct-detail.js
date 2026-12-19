@@ -1,3 +1,4 @@
+import { ppkAuditoriumRoof } from './ppk-auditorium-roof.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
 import {
@@ -46,7 +47,7 @@ import {
 export const SENAYAN_PRECINCT_CURATION = {
   w119772921: { n: 'ARTOTEL Gelora Senayan Jakarta', h: 68.0, st: 2, t: 'hotel', own: true, note: 'Hotel 17 lantai ARTOTEL Gelora Senayan berfasad putih berjendela kotak ritmis, portal chevron kaca, porte-cochere lebar, kolam renang & lapangan tenis NW serta huruf 3D ARTOTEL GELORA SENAYAN.' },
   w755282394: { n: "Masjid Jami' Al-Bina GBK Senayan", h: 11.5, st: 2, t: 'mosque', own: true, note: "Masjid Jami' Al-Bina Kompleks GBK berkolonade lengkung runcing putih 2 lantai, kubah motif wajik biru-putih & pelataran plaza batu." },
-  w119772934: { n: 'Pusat Pengelolaan Komplek Gelora Bung Karno (PPKGBK)', h: 42.0, st: 2, t: 'government_office', own: true, note: 'Kompleks PPKGBK Jl. Pintu Satu Senayan: paviliun depan beratap Joglo limasan cokelat gelap bertingkat (BUNKR), dinding batu alam, tiang bendera, huruf 3D GBK merah & gedung kantor putih-biru.' },
+  w119772934: { n: 'Auditorium PPKGBK (Gedung Direksi)', h: 19.8, st: 2, t: 'public', own: true, note: 'Auditorium beratap limas di sisi Jalan Pintu Satu Senayan. Kantor PPKGBK dan KONI berada di menara terpisah di belakang; tinggi auditorium merupakan estimasi model.' },
   w119772933: { n: 'Wisma Fajar Senayan', h: 38.5, st: 1, t: 'hotel', own: true, note: 'Wisma & perkantoran modern Wisma Fajar di Jl. Pintu Satu Senayan berfasad batu terang, kaca gelap reses, kanopi masuk & huruf 3D WISMA FAJAR.' },
   w228318509: { n: 'Gedung Perkantoran Jl. Pintu Satu Timur', h: 38.5, st: 1, t: 'office', own: true, note: 'Gedung perkantoran 10 lantai koridor Jl. Pintu Satu Senayan berfasad sirip beton putih, kaca reses 4 sisi & atap MEP tersaring.' },
   w436509170: { n: 'Paviliun Administrasi KONI / GBK', h: 8.5, st: 1, t: 'government_office', own: true, note: 'Paviliun administrasi & operasional GBK/KONI beratap limasan cokelat-terakota & serambi kolom krem.' },
@@ -518,7 +519,6 @@ export function initSenayanPrecinctDetail(ctx) {
         - Angled grey stone retaining wall, dark plaque, ceremonial white flagpoles, 3D RED `GBK`!
      ========================================================================= */
   addDet('w119772934', ({ fid, cx, cz, ring }) => {
-    const H = 10.5; // Front iconic pyramidal Joglo pavilion (`BUNKR` / PPK GBK ceremonial hall at Jl. Pintu Satu!)
     const ang = dominantWallAngle(ring);
     const fP = frame(cx, cz, ang);
     const inG = safeInset(ring, 0.85) || ring;
@@ -533,12 +533,13 @@ export function initSenayanPrecinctDetail(ctx) {
         LMK.put(matCream, box(e.fr, (k / nP) * e.l, -0.30, 1.65, 0.62, 6.2, 0.72), fid);
       }
     }
-    // 2) Dramatic 2-tier DARK-BROWN PYRAMIDAL JOGLO ROOF (`step_277_shot_3`!)
-    LMK.put(matJogloBrn, ext([ring], 7.4, 8.35), fid);
-    LMK.put(matJogloBrn, polyLimasan(ring, 8.30, 5.2, 0.22, 6.5, 4), fid);
-    const upperR = safeInset(ring, 5.2) || ring;
-    LMK.put(matJogloBrn, polyLimasan(upperR, 12.6, 5.8, 0.14, 1.2, 4), fid);
-    LMK.put(matGold,     cyl(cx, cz, 18.2, 1.6, 0.22, 0.05, 8), fid);
+    // One four-sided auditorium canopy, with a dark apex, NOT a temple
+    // composed of two interpenetrating roofs and a gold pole. The short
+    // southern connection remains attached to the separate office slab.
+    LMK.put(matJogloBrn, ext([ring], 7.6, 8.30), fid);
+    const roof=ppkAuditoriumRoof(ring);
+    LMK.put(matJogloBrn,roof.main,fid);
+    LMK.put(matDarkCharc,roof.cap,fid);
 
     // 3) Ceremonial front clipped hedge, stone retaining monument, 3D RED `GBK` ground emblem & 6 white flagpoles facing Jl. Pintu Satu!
     LMK.put(matAndesite, box(fP, 0, -23.5, PLINTH_EMBED_Y, 34.0, 1.35, 1.8), fid);
@@ -552,7 +553,6 @@ export function initSenayanPrecinctDetail(ctx) {
       const [fx, fz] = fP.P(-22.0 + fi * 2.4, -22.5);
       LMK.put(matWhite, cyl(fx, fz, PLINTH_EMBED_Y, 11.5, 0.075, 0.04, 6), fid);
     }
-    void H;
   });
 
   /* =========================================================================

@@ -3,6 +3,7 @@ import { planGantry } from '../streetscape/rppj-gantry.js';
 import * as THREE from 'three';
 import { tubeBetween } from '../arch/tectonic-kernel.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
+import { getFloralMats, makeFlowerBedGeo } from '../vegetation/floral-props.js';
 
 /**
  * Reusable Jakarta Urban Environmental Props & Precinct Streetscape Kit.
@@ -762,21 +763,17 @@ export function createJakartaUrbanProps(ctx, extraMats = {}) {
     }
   };
 
-  /* 22) Formal Pastel Tropical Floral Parterre Border Bed (Curbed Low Hedge + Layered Pastel Blooms + Uplights) */
+  /* 22) Formal Tropical Floral Parterre Border Bed (Curbed Andesite + Nano Banana 3 Bush/Bloom Cushions + Uplights) */
   const putFloralParterreBed = (cx, cz, yaw, L = 12, W = 3.2, opts = {}) => {
     const { fid = -1 } = opts;
     if (L < 3 || W < 1.4) return;
     const fp = frame(cx, cz, yaw);
     LMK.put(matAndesite, box(fp, 0, 0, -0.15, L + 0.36, 0.38, W + 0.36), fid);
     LMK.put(matLawn,     box(fp, 0, 0,  0.22, L, 0.08, W), fid);
-    /* Crisp manicured dark-green perimeter boxwood hedge framing soft pastel flowering inner ribbon */
-    LMK.put(matLeafD, box(fp, 0, 0, 0.28, L - 0.3, 0.42, W - 0.3), fid);
-    const nFl = Math.max(3, Math.floor((L - 1.0) / 1.9));
-    for (let i = 0; i < nFl; i++) {
-      const u = -(L - 2.0) * 0.5 + (nFl === 1 ? 0 : (i / (nFl - 1)) * (L - 2.0));
-      const flMat = PASTEL_FLORALS[i % PASTEL_FLORALS.length];
-      LMK.put(flMat, cyl(...fp.P(u, 0), 0.62, 0.36, Math.min(0.85, W * 0.34), Math.min(0.62, W * 0.25), 7), fid);
-    }
+    const { bushMat } = getFloralMats(ctx);
+    const seed = Math.abs(Math.round(cx * 3.1 + cz * 1.7 + L * 5));
+    const blooms = [4, 5, 6, 7]; // Bougainvillea, Ixora, Marigold, Melati/Tapak Dara
+    LMK.put(bushMat, makeFlowerBedGeo(fp, 0, 0, 0.24, Math.max(1.8, L - 0.36), Math.max(1.0, W - 0.32), 0, [blooms[seed & 3], blooms[(seed + 1) & 3]], seed), fid);
     for (const su of [-L * 0.44, L * 0.44]) {
       const [bx, bz] = fp.P(su, W * 0.5 + 0.30);
       LMK.put(matDarkCharc,   cyl(bx, bz, -0.15, 0.84, 0.07, 0.065, 6), fid);

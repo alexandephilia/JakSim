@@ -26,6 +26,7 @@ import { initEnclekFrontages } from './enclek-frontages.js';
 import { initPrasastiKampung } from './prasasti-kampung.js';
 import { initPrasastiContext } from './prasasti-context.js';
 import { initTanahAbangCommerce } from './tanah-abang-commerce.js';
+import { initKebonKacangIxPrecinct } from './kebon-kacang-ix-precinct.js';
 import { initGambirCivicFrontage } from './gambir-civic-frontage.js';
 import { initGambirStreets } from './gambir-streets.js';
 import { initGambirClinicCourt } from './suryopranoto-yards.js';
@@ -55,6 +56,7 @@ export function getCentralLandmarkTasks(ctx) {
     ['gambirStreets', () => initGambirStreets(ctx)],
     ['gambirCivicFrontage', () => initGambirCivicFrontage(ctx)],
     ['tanahAbangCommerce', () => initTanahAbangCommerce(ctx)],
+    ['kebonKacangIxPrecinct', () => initKebonKacangIxPrecinct(ctx)],
     ['gambirClinicCourt', () => initGambirClinicCourt(ctx)],
     ['enclekFrontages', () => initEnclekFrontages(ctx)],
     ['prasastiKampung', () => initPrasastiKampung(ctx)],

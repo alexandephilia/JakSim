@@ -222,7 +222,7 @@ export function mkOfficialLogoMat(ctx, logoId, opts = {}) {
     side: opts.double ? THREE.DoubleSide : THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: 0,
-    polygonOffsetUnits: -6,
+    polygonOffsetUnits: -24,
   });
   mat.userData.canvasAspect = w / h;
   mat.userData.uni = {
@@ -352,7 +352,7 @@ export function mkCutoutWordmarkMat(ctx, text, opts = {}) {
     side: opts.double ? THREE.DoubleSide : THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: 0,
-    polygonOffsetUnits: -6,
+    polygonOffsetUnits: -24,
   });
   mat.userData.canvasAspect = w / h;
   mat.userData.uni = {

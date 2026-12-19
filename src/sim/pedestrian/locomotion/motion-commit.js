@@ -29,11 +29,13 @@ export function createMotionCommitter({ navWorld, localCrowdNav, spatialHash, st
   function commitStep(h, dirX, dirZ, wantSpeed, dt, allowCrosswalk) {
     if (h.dodgeLockT > 0) h.dodgeLockT = Math.max(0, h.dodgeLockT - dt);
     h._lastStepFwdDot = 0;
+    h._lastStepDist = 0;
+    h._lastStepDy = 0;
 
     const safeSpeed = Math.min(MAX_STEP_SPEED_MPS, Math.max(0, wantSpeed));
     const stepD = Math.min(0.42, safeSpeed * dt);
     if (stepD <= 1e-5) {
-      h.vx = 0; h.vz = 0; h.speed = 0;
+      h.vx = 0; h.vz = 0; h.speed = 0; h.yawRate = 0;
       return true;
     }
 
@@ -67,16 +69,22 @@ export function createMotionCommitter({ navWorld, localCrowdNav, spatialHash, st
       const targetYaw = Math.atan2(-uz, ux);
       const prevYaw = h.yaw;
       const newYaw = stepDampedYaw(prevYaw, targetYaw, dt, 6.2);
-      let dYaw = Math.abs(newYaw - prevYaw);
-      if (dYaw > Math.PI) dYaw = Math.PI * 2 - dYaw;
-      h.turnAccum += dYaw;
+      let signedDYaw = newYaw - prevYaw;
+      if (signedDYaw > Math.PI) signedDYaw -= Math.PI * 2;
+      else if (signedDYaw < -Math.PI) signedDYaw += Math.PI * 2;
+      h.turnAccum += Math.abs(signedDYaw);
+      const prevY = h.y;
+      const nextY = prevY + (_smpNext.y - prevY) * Math.min(1, dt * 14.0);
       h.x = nx;
       h.z = nz;
-      h.y = h.y + (_smpNext.y - h.y) * Math.min(1, dt * 14.0);
+      h.y = nextY;
       h.yaw = newYaw;
+      h.yawRate = signedDYaw / Math.max(dt, 1e-3);
       h.vx = (ux * sd) / Math.max(dt, 1e-3);
       h.vz = (uz * sd) / Math.max(dt, 1e-3);
       h.speed = sd / Math.max(dt, 1e-3);
+      h._lastStepDist = sd;
+      h._lastStepDy = nextY - prevY;
       h._lastStepFwdDot = fwdDot;
       return true;
     };
@@ -111,7 +119,7 @@ export function createMotionCommitter({ navWorld, localCrowdNav, spatialHash, st
 
     // Polite stationary yield halt (NEVER step backwards along SDF gradient -> zero rubber-banding!)
     if (stats) stats.stepRejects++;
-    h.vx = 0; h.vz = 0; h.speed = 0;
+    h.vx = 0; h.vz = 0; h.speed = 0; h.yawRate = 0;
     return false;
   }
 

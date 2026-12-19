@@ -1,16 +1,6 @@
 /**
  * JakSim Unified Sandbox Universe Bootstrapper (`src/sim/trains-peds-life.js`).
- *
- * Composes Layers 0–4 cleanly without any god-file monolith:
- *   - Layer 0: `src/world/arch/world-sim-registry.js` (Authoritative World Entity Registry)
- *   - Layer 1: `src/sim/world-spatial-index.js` + `nav-field-tiles.js` (Unified Spatial & Mutation Bus)
- *   - Layer 2: `world-context.js` (Decoupled ToD vs SimClock, Weather, Outage, Hazard Fields)
- *   - Layer 3: `world-state-store.js`, `citywide-world-intelligence.js`, `population-field.js`,
- *              `citizen-ledger.js`, `building-occupancy-gpu.js`
- *   - Layer 4: `src/sim/rail/rail-engine.js`, `src/sim/pedestrian/`, `src/sim/traffic/`,
- *              `src/sim/ambient-city-life.js`
- *
- * ZERO legacy fallback human spawning anywhere in Jakarta.
+ * Composes Layers 0–4 cleanly. ZERO legacy fallback human spawning anywhere in Jakarta.
  */
 import * as THREE from 'three';
 import { clamp } from './unified-agent-kernel.js';
@@ -43,14 +33,15 @@ import { createHumanPresenter } from './pedestrian/rendering/presenter.js';
 import { createNavDebugOverlay } from './pedestrian/rendering/nav-debug-overlay.js';
 import { createPedestrianSystem } from './pedestrian/index.js';
 import { attachPedestrianAuditHud } from './pedestrian/diagnostics/audit-hud.js';
+import { setCertifiedRegionActive } from './pedestrian/spatial/regional-graph.js';
+import { createWorldEventDirector } from './events/world-event-director.js';
+import { registerTrafficIncidentHandlers } from './events/traffic-incidents.js';
+import { registerVenueLifeHandlers } from './events/venue-life-events.js';
+import { registerCitizenEventHandlers } from './events/citizen-random-events.js';
 import { buildGambirTrafficAudit } from './traffic/diagnostics/gambir-traffic-audit.js';
 import { initAmbientCityLife } from './ambient-city-life.js';
-
 export async function initTrainsPedsLife(ctx) {
-  const {
-    CFG, CITY_SCHED, REC, STOPS, WORLD_ANCHORS,
-    centroid, inBld, loaderSet, pts2, roadNear, scene, tick0,
-  } = ctx;
+  const { CFG, CITY_SCHED, REC, STOPS, WORLD_ANCHORS, centroid, inBld, loaderSet, pts2, roadNear, scene, tick0 } = ctx;
 
   /* ---- Layer 0 & Layer 2: Authoritative World Registry + WorldContext ---- */
   const worldSimRegistry = ensureWorldSimRegistry(ctx);
@@ -129,7 +120,7 @@ export async function initTrainsPedsLife(ctx) {
   if (WORLD_ANCHORS) WORLD_ANCHORS.buildingPortals = CITY_INTEL.items;
 
   await tick0();
-  const MAX_ACTIVE_SLOTS = CFG.mobileLite ? Math.max(DEFAULT_MOBILE_ACTIVE_SLOTS, 384) : Math.max(DEFAULT_DESKTOP_ACTIVE_SLOTS, 896);
+  const MAX_ACTIVE_SLOTS = CFG.mobileLite ? Math.max(DEFAULT_MOBILE_ACTIVE_SLOTS, 640) : Math.max(DEFAULT_DESKTOP_ACTIVE_SLOTS, 1600);
   const CITIZEN_CAPACITY = CFG.mobileLite ? LIVING_MOBILE_CITIZENS : LIVING_DESKTOP_CITIZENS;
   const worldStore = ctx.worldStore || (ctx.worldStore = createWorldStateStore({ maxLeases: CFG.mobileLite ? 16384 : 65536 }));
   worldStore.buildings = CITY_INTEL;
@@ -240,7 +231,7 @@ export async function initTrainsPedsLife(ctx) {
   };
   ctx.PED_SPATIAL = PED_SPATIAL;
 
-  const navWorld = createNavWorldTiles(ctx, { maxTiles: 96 });
+  const navWorld = createNavWorldTiles(ctx, { maxTiles: CFG.mobileLite ? 144 : 256 });
   ctx.navWorld = navWorld;
   const worldSpatialIndex = createWorldSpatialIndex({ worldSimRegistry, navWorld, localCrowdNav, wCtx });
   ctx.worldSpatialIndex = worldSpatialIndex;
@@ -357,6 +348,7 @@ export async function initTrainsPedsLife(ctx) {
       populationField.resetDisasters();
       bldgOccGpu.markDirty();
       worldSpatialIndex.clearDisasterBlockZones();
+      humanSim.resetDisasterStates?.();
     }
 
     _macroAcc += simDt;
@@ -379,7 +371,24 @@ export async function initTrainsPedsLife(ctx) {
     presenter.interpolate(alpha);
   }
 
+  /* ---- World Event Director (incidents, sports courts, GBK mega-events) ---- */
+  const worldEvents = ctx.worldEvents || createWorldEventDirector({ ctx });
+  registerTrafficIncidentHandlers(worldEvents);
+  const venueEvents = registerVenueLifeHandlers(worldEvents, ctx);
+  registerCitizenEventHandlers(worldEvents, ctx);
+  if (typeof location !== 'undefined' && location.search) {
+    const qs = new URLSearchParams(location.search);
+    if (qs.get('regions') === 'all') setCertifiedRegionActive('all', true);
+    const evMode = qs.get('event');
+    if (evMode) {
+      CITY_SCHED.eventMode = evMode;
+      venueEvents.syncEventMode(evMode);
+    }
+  }
+  ctx.worldEvents = worldEvents;
+  ctx.venueEvents = venueEvents;
   ctx.resources?.createScope?.('human-rig')?.trackCleanup?.(() => {
+    venueEvents.dispose();
     presenter.dispose();
     navDebugOverlay.dispose();
     worldSpatialIndex.dispose();

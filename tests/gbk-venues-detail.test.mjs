@@ -51,7 +51,8 @@ test('gbk-venues-detail: module hygiene, sibling SUGBK preservation, & stage1-so
   assert.match(stage1Src, /OVERRIDDEN_GBK_VENUE_IDS/, 'stage1-south.js must suppress legacy overridden GBK venues');
   assert.match(stage1Src, /initGbkVenuesDetail/, 'stage1-south.js must invoke initGbkVenuesDetail');
 
-  for (const sign of ["'STADION MADYA'", "'TENNIS INDOOR'", "'TENIS CENTER COURT'", "'STADION BASEBALL GBK'"]) {
+  assert.doesNotMatch(venueSrc, /put3DText\([^\n]*STADION MADYA GBK/);
+  for (const sign of ["'TENNIS INDOOR'", "'TENIS CENTER COURT'", "'STADION BASEBALL GBK'"]) {
     assert.equal(venueSrc.includes(sign), true, `Missing 3D signage ${sign} in gbk-venues-detail.js`);
   }
 });
@@ -140,6 +141,7 @@ test('initGbkVenuesDetail builds all 4 curved GBK sports venues with 0 topology 
     let baseballInfieldIntrusions = 0;
     let smoothDomeFaces = 0;
     let invertedDomeFaces = 0;
+    let crownSeen = false;
     const { cx: scx, cz: scz, rx: srx, rz: srz } = SUGBK_SIBLING_EXCLUSION;
     const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
     const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3();
@@ -155,6 +157,13 @@ test('initGbkVenuesDetail builds all 4 curved GBK sports venues with 0 topology 
         if (vy < yMin) yMin = vy; if (vy > yMax) yMax = vy;
         if (vx < xMin) xMin = vx; if (vx > xMax) xMax = vx;
         if (vz < zMin) zMin = vz; if (vz > zMax) zMax = vz;
+      }
+      if (yMax-yMin<0.001 && Math.abs(yMax-19.77)<0.01 && xMin>-3030 && xMax<-2958 && zMin>3902 && zMax<3983) {
+        // The dated image shows a broad east/west rectangular panel, not
+        // the old raised 34%-span squircle medallion.
+        assert.ok(xMax-xMin>36 && xMax-xMin<45);
+        assert.ok(zMax-zMin>27 && zMax-zMin<37);
+        crownSeen=true;
       }
       if (geo.index && yMin >= 12.5 && yMax <= 20.2 && xMin < -3010 && xMax > -2975 && zMin < 3925 && zMax > 3955) {
         const idx = geo.index;
@@ -177,6 +186,7 @@ test('initGbkVenuesDetail builds all 4 curved GBK sports venues with 0 topology 
     assert.equal(siblingIntrusions, 0, `Expected 0 vertices intruding into SUGBK sibling ellipse, got ${siblingIntrusions}`);
     assert.equal(baseballInfieldIntrusions, 0, `Expected 0 Baseball grandstand vertices inside infield diamond, got ${baseballInfieldIntrusions}`);
     assert.ok(smoothDomeFaces >= 600, `Expected smooth lofted Tennis Indoor dome (>= 600 faces), got ${smoothDomeFaces}`);
+    assert.ok(crownSeen, "Tennis Indoor broad roof field is attached at the outer roof height");
     assert.equal(invertedDomeFaces, 0, `Expected 0 inverted inward-facing triangles on Tennis Indoor dome, got ${invertedDomeFaces}`);
   } finally {
     if (prevWin === undefined) delete globalThis.window;

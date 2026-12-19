@@ -526,7 +526,11 @@ function tickBody(rafNow) {
     /* Use viewport-local ENV.camRain (plus explicit Rain/Storm modes) so a distant cloud cell 4 km away never forces rain-mist at dry midday! */
     const localRain = Math.max(ENV.camRain || 0, ENV.wxMode >= 2 ? (ENV.rainT || 0) : 0);
     const rainVol = THREE.MathUtils.clamp(Math.max(localRain * 0.95, (ENV.stormT || 0) * 1.15), 0, 1.25);
-    const middayShaft = (0.12 + 0.30 * Math.min(1, (SA.cov || 0) * 2.4)) * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06);
+    const clearHighSun = THREE.MathUtils.smoothstep(sunY, 0.48, 0.72)
+      * (1 - Math.min(1, (SA.cov || 0) * 6))
+      * (1 - THREE.MathUtils.smoothstep(U.uSmog.value || 0, 0.08, 0.25))
+      * (1 - Math.min(1, rainVol * 4));
+    const middayShaft = (0.12 * (1 - clearHighSun * 0.72) + 0.30 * Math.min(1, (SA.cov || 0) * 2.4)) * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06);
     const moonVolK = THREE.MathUtils.smoothstep(U.uNight.value, 0.58, 0.92);
     const vk = Math.max(day * Math.max(goldenK, middayShaft), twVol * 0.14 * horizK, moonVolK * 0.28) * (1 - ENV.rainT * 0.28) * (1 - U.uCel.value);
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
@@ -816,6 +820,10 @@ function tickBody(rafNow) {
       const sDt = dt === 0 ? 0 : livStep;
       _sim.livAcc = dt === 0 ? 0 : Math.max(0, _sim.livAcc - livStep);
       ctx.stepLivingCity?.(sDt);
+      if (ctx.worldEvents) {
+        if (ctx.venueEvents && CITY_SCHED?.eventMode) ctx.venueEvents.syncEventMode(CITY_SCHED.eventMode);
+        ctx.worldEvents.step(sDt, ctx.worldContext);
+      }
     }
     if (ctx.interpolateLivingCity && dt > 0) {
       ctx.interpolateLivingCity(Math.max(0, Math.min(1, _sim.livAcc / livStep)));
@@ -1565,7 +1573,6 @@ function tickBody(rafNow) {
     if (CEL_PASS) CEL_PASS.enabled = CEL.cur > 0.002 || CEL.wipe > 0.001;
     if (sscsPass.enabled) {
       sscsPass.uniforms.uSscsOn.value = sscsDetail ? _sscsSmooth : 0;
-      sscsPass.uniforms.uGtaoInt.value = gtaoActive ? gtao.blendIntensity : 0;
       if (gtaoActive && sscsPass.uniforms.tGtao) sscsPass.uniforms.tGtao.value = gtao.pdRenderTarget.texture;
       const sDir = sun.userData.dir || U.uSunDir.value;
       sscsPass.uniforms.uSunView.value.copy(sDir).transformDirection(ctx.state.cam.matrixWorldInverse).normalize();
@@ -1585,9 +1592,6 @@ function tickBody(rafNow) {
     if (gtao) {
       gtao.syncActiveMemory?.(gtaoActive);
       if (gtaoActive) {
-        const aoRad = THREE.MathUtils.clamp(viewH(z) * 0.028, 2.6, 12.5);
-        gtao.gtaoMaterial.uniforms.radius.value = aoRad;
-        gtao.gtaoMaterial.uniforms.thickness.value = aoRad * 0.92;
         gtao.gtaoMaterial.uniforms.tDepth.value = sceneDepthTex;
         gtao.pdMaterial.uniforms.tDepth.value = sceneDepthTex;
       }

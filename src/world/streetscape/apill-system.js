@@ -287,6 +287,33 @@ export function buildUnifiedApillSystem({
     return inside;
   };
 
+  const GAMBIR_YELLOW_WALK_IDS = new Set(['w1160588272', 'w1376567027', 'w901279550', 'w1550612077']);
+  const gambirYellowSegs = [];
+  if (Array.isArray(ctx?.ROADS)) {
+    for (let ri = 0; ri < ctx.ROADS.length; ri++) {
+      const rd = ctx.ROADS[ri];
+      if (!GAMBIR_YELLOW_WALK_IDS.has(rd?.r?.id) || rd.r.y || rd.r.underpass) continue;
+      const p = rd.pl?.p;
+      if (!p) continue;
+      for (let k = 0; k < p.length - 1; k++) {
+        const ax = p[k][0], az = p[k][1], dx = p[k + 1][0] - ax, dz = p[k + 1][1] - az;
+        gambirYellowSegs.push([ax, az, dx, dz, 1 / (dx * dx + dz * dz || 1)]);
+      }
+    }
+  }
+  const nearGambirYellowWalk = (px, pz, pad = 1.45) => {
+    if (!gambirYellowSegs.length || px < 280 || px > 475 || pz < -1115 || pz > -495) return false;
+    const lim2 = pad * pad;
+    for (let k = 0; k < gambirYellowSegs.length; k++) {
+      const s = gambirYellowSegs[k];
+      let t = ((px - s[0]) * s[2] + (pz - s[1]) * s[3]) * s[4];
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      const ex = s[0] + s[2] * t - px, ez = s[1] + s[3] * t - pz;
+      if (ex * ex + ez * ez < lim2) return true;
+    }
+    return false;
+  };
+
   /* Helper: find a guaranteed carriageway-free, building-free, crosswalk-free, low-deck-free sidewalk spot near (ix, iz) */
   const solveSafeCurbSpot = (ix, iz, leftNx, leftNz, tx, tz, baseOff) => {
     /* Exclude Tomang roundabout underpass plaza (-3485, -456) r < 52 m */
@@ -296,6 +323,7 @@ export function buildUnifiedApillSystem({
     const isSpotSafe = (px, pz, padRoad = 0.25) => {
       if (Math.hypot(px + 3485, pz + 456) < 52) return false;
       if (inHarmoniOpenJunction(px, pz)) return false;
+      if (nearGambirYellowWalk(px, pz, 1.45)) return false;
       if (roadNear && roadNear(px, pz, -1, padRoad)) return false;
       if (inBld && inBld(px, pz, 0.75)) return false;
       if (nearSigXw && nearSigXw(px, pz, 2.2)) return false;
@@ -374,7 +402,7 @@ export function buildUnifiedApillSystem({
       if (!cabinetPlaced) {
         const cabX = px + leftNx * 0.95 - tx * 0.85;
         const cabZ = pz + leftNz * 0.95 - tz * 0.85;
-        if (!inHarmoniOpenJunction(cabX, cabZ) && (!roadNear || !roadNear(cabX, cabZ, -1, 0.20)) && (!inBld || !inBld(cabX, cabZ, 0.55))) {
+        if (!inHarmoniOpenJunction(cabX, cabZ) && !nearGambirYellowWalk(cabX, cabZ, 1.35) && (!roadNear || !roadNear(cabX, cabZ, -1, 0.20)) && (!inBld || !inBld(cabX, cabZ, 0.55))) {
           cabinetSpots.push({ x: cabX, y: py, z: cabZ, yaw });
           cabinetPlaced = true;
         }
@@ -396,10 +424,14 @@ export function buildUnifiedApillSystem({
         const ux = dx / len, uz = dz / len;
         /* Place pedestrian head on far curb facing back toward pedestrians waiting on the opposite side */
         for (const endIdx of [0, 1]) {
-          const ex = endIdx === 0 ? p0[0] - ux * 1.15 : p1[0] + ux * 1.15;
-          const ez = endIdx === 0 ? p0[1] - uz * 1.15 : p1[1] + uz * 1.15;
+          let ex = endIdx === 0 ? p0[0] - ux * 1.15 : p1[0] + ux * 1.15;
+          let ez = endIdx === 0 ? p0[1] - uz * 1.15 : p1[1] + uz * 1.15;
+          if (nearGambirYellowWalk(ex, ez, 1.15)) {
+            ex = endIdx === 0 ? p0[0] - ux * 2.75 : p1[0] + ux * 2.75;
+            ez = endIdx === 0 ? p0[1] - uz * 2.75 : p1[1] + uz * 2.75;
+          }
           if (Math.hypot(ex + 3485, ez + 456) < 52) continue;
-          if (inHarmoniOpenJunction(ex, ez)) continue;
+          if (inHarmoniOpenJunction(ex, ez) || nearGambirYellowWalk(ex, ez, 1.15)) continue;
           if (roadNear && roadNear(ex, ez, -1, 0.15)) continue;
           if (inBld && inBld(ex, ez, 0.55)) continue;
           if (tooClose(ex, ez, 2.4)) continue;

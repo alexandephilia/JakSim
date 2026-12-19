@@ -23,6 +23,7 @@ import {
   emitBuildingMacro, emitBuildingDetail,
 } from './place-emitter.js';
 import { isInstitutionalCivic } from './civic-taxonomy.js';
+import { hydrateCitywideBuildingPortals } from '../arch/parcel-portals.js';
 import { getRoadCorridorIntel } from '../road-corridor-intel.js';
 import { localBox, tubeBetween } from '../arch/tectonic-kernel.js';
 import { attachCpuDropOnUpload, wrapSharedGeometry } from '../tile-stream-manager.js';
@@ -370,8 +371,9 @@ export function initFacadeModules(ctx) {
         vec4 mp1 = vec4(0.5, 0.5, 0.85, 0.5);
         vec4 mp2 = mp1;
         if (detM > 0.01 && (_role == 0 || _role == 1 || _role == 4 || _role == 6)) {
-          mp1 = texture2D(uWallPBR, wuvM * 0.24);
-          if (closeM > 0.01 || _role == 1 || _role == 6) mp2 = texture2D(uWallPBR, wuvM * 1.35);
+          float _mCell = (_role == 4 || _role == 6) ? 2.0 : (_role == 1 ? 3.0 : 0.0);
+          mp1 = sampleWallPBR(wuvM * 0.24, _mCell);
+          if (closeM > 0.01 || _role == 1 || _role == 6) mp2 = sampleWallPBR(wuvM * 1.35, _mCell);
         }
         float mBev = (uZoom > 0.55 && (_role == 0 || _role == 1)) ? archBevelMask(_wnR, uZoom) : 0.0;
         float _rBump = 0.0;
@@ -484,19 +486,19 @@ export function initFacadeModules(ctx) {
       return patch(m, key, fn);
     };
 
-    /* Strict tightened monotonic depth hierarchy (deltas <= 1.2 cm from conc so recessed metal/signs NEVER bleed through thin concrete piers!):
-       BRAND (-5.4/0.030m) > prop (-4.8/0.029m) > metal (-4.2/0.026m) > win/shopWin (-3.6/0.022m) > conc (-3.0/0.018m) > siteSurf (-2.0/0.010m) > REAL_BLDG (+4) */
-    const matConc = mkArchMat({ vertexColors: true, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3.0 }, 'archC', sh => {
-      patchArchRoleMat(sh, 0.018);
+    /* Strict monotonic slope-free depth hierarchy starting safely outside -0.02m wall embeds & D32F float ULP floor:
+       offLogo (-24) > BRAND (-22/0.098m) > prop (-18/0.084m) > metal (-14/0.070m) > win/shopWin (-10/0.056m) > conc (-6/0.042m) > siteSurf (-2) > archGlass (+2) > REAL_BLDG (+12) */
+    const matConc = mkArchMat({ vertexColors: true, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6.0 }, 'archC', sh => {
+      patchArchRoleMat(sh, 0.042);
     });
 
-    const matMetal = mkArchMat({ vertexColors: true, roughness: 0.38, metalness: 0.46, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4.2 }, 'archM', sh => {
-      patchArchRoleMat(sh, 0.026);
+    const matMetal = mkArchMat({ vertexColors: true, roughness: 0.38, metalness: 0.46, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -14.0 }, 'archM', sh => {
+      patchArchRoleMat(sh, 0.070);
     });
 
-    const matWin = mkArchMat({ vertexColors: true, roughness: 0.55, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3.6 }, 'archW', sh => {
+    const matWin = mkArchMat({ vertexColors: true, roughness: 0.55, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -10.0 }, 'archW', sh => {
       modFadeV(sh);
-      modBiasV(sh, 0.022);
+      modBiasV(sh, 0.056);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vModWN;\nvarying float vMatRole;');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         vec3 _wnW = dot(vModWN, vModWN) > 1e-8 ? normalize(vModWN) : vec3(0.0, 1.0, 0.0);
@@ -507,7 +509,7 @@ export function initFacadeModules(ctx) {
         float _wetW = wetAt(vWPos.xz);
         vec3 _frameTint = isG > 0.5 ? vec3(0.16, 0.18, 0.21) : diffuseColor.rgb;
         vec3 _glassBase = mix(vec3(0.028, 0.046, 0.072), vec3(0.020, 0.036, 0.058), _wetW * 0.55);
-        float _wPbrB = texture2D(uWallPBR, vec2(_wallUW, vWPos.y) * 0.8).b;
+        float _wPbrB = sampleWallPBR(vec2(_wallUW, vWPos.y) * 0.8, 0.0).b;
         vec3 _frameCol = diffuseColor.rgb * (0.92 + 0.12 * _wPbrB) * (1.0 - 0.18 * _wetW);
         diffuseColor.rgb = mix(_frameCol, _glassBase, isG);
         float _mFw = max(length(dFdx(vWPos)), length(dFdy(vWPos)));
@@ -541,9 +543,9 @@ export function initFacadeModules(ctx) {
           totalEmissiveRadiance += min(isG * mix(vec3(0.014, 0.018, 0.024), wGlow * 1.18, clamp(wLit, 0.0, 1.0)), vec3(1.12)); }`);
     });
 
-    const matShopWin = mkArchMat({ vertexColors: true, roughness: 0.16, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3.6 }, 'archSW', sh => {
+    const matShopWin = mkArchMat({ vertexColors: true, roughness: 0.16, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -10.0 }, 'archSW', sh => {
       modFadeV(sh);
-      modBiasV(sh, 0.022);
+      modBiasV(sh, 0.056);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vModWN;\nvarying float vMatRole;');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
         vec3 _wnSW = dot(vModWN, vModWN) > 1e-8 ? normalize(vModWN) : vec3(0.0, 1.0, 0.0);
@@ -584,8 +586,8 @@ export function initFacadeModules(ctx) {
           totalEmissiveRadiance += min(isPane * paneCol * mix(0.04, _swPeak, _sGate) * shelfBand, vec3(1.08)); }`);
     });
 
-    const matProp = mkArchMat({ vertexColors: true, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4.8 }, 'archP', sh => {
-      patchArchRoleMat(sh, 0.029);
+    const matProp = mkArchMat({ vertexColors: true, roughness: 0.84, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -18.0 }, 'archP', sh => {
+      patchArchRoleMat(sh, 0.084);
       /* Role 7 never reaches the prop bucket as glass; here it marks sculpted sign faces (minimarket-logo-geo):
          keep their paint instead of the glass tint and backlight them after dusk. */
       sh.fragmentShader = rep(sh.fragmentShader, 'diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.42, 0.52, 0.64), vec3(0.028, 0.048, 0.076), 0.45) * (1.0 - 0.08 * _wetM);', 'diffuseColor.rgb *= 1.0 - 0.05 * _wetM;');
@@ -598,8 +600,11 @@ export function initFacadeModules(ctx) {
     const bTex = buildJakartaBrandAtlas(renderer, { mobileLite: !!ctx.CFG?.mobileLite });
     ctx.resources?.markShared?.(bTex);
     const uStep = (1 / BRAND_COLS).toFixed(8), vStep = (1 / BRAND_ROWS).toFixed(8);
-    const bMat = mkArchMat({ map: bTex, roughness: 0.30, metalness: 0.06, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -5.4 }, 'jktBrandSign', sh => {
-      sh.vertexShader = rep(sh.vertexShader, '#include <common>', '#include <common>\nattribute vec2 aBrandCell;');
+    const bMat = mkArchMat({ map: bTex, roughness: 0.30, metalness: 0.06, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -22.0 }, 'jktBrandSign', sh => {
+      sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
+        uniform sampler2D uBldgOccTex; uniform float uBldgOccOn;
+        attribute vec2 aBrandCell; attribute float aBrandFid;
+        flat varying vec4 vBrandOcc;`);
       sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
         float _bf = smoothstep(0.58, 1.08, uPpm);
         #ifdef USE_INSTANCING
@@ -608,23 +613,33 @@ export function initFacadeModules(ctx) {
         #endif
         bool _modCulled = (_bf < 0.03);
         if (_modCulled) transformed = vec3(0.0);
-        else transformed.xy *= _bf;`);
+        else transformed.xy *= _bf;
+        if (uBldgOccOn > 0.5 && aBrandFid >= 0.0) {
+          int _bfid = clamp(int(floor(aBrandFid + 0.5)), 0, 262143);
+          vBrandOcc = texelFetch(uBldgOccTex, ivec2(_bfid & 511, _bfid >> 9), 0);
+        } else {
+          vBrandOcc = vec4(0.5, 0.5, 0.5, 1.0);
+        }`);
       sh.vertexShader = rep(sh.vertexShader, '#include <logdepthbuf_vertex>', `if (_modCulled) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
         #include <logdepthbuf_vertex>`);
-      modBiasV(sh, 0.030);
+      modBiasV(sh, 0.098);
       sh.vertexShader = rep(sh.vertexShader, '#include <uv_vertex>', `#include <uv_vertex>
         #ifdef USE_MAP
         // Exact safe-interior UV crop matching 512x256 cell gutter (padX=16px -> [17..495]/512, padY=8px -> [9..247]/256):
         // zero border chopping AND zero mipmap bleed from neighboring atlas slots!
         vMapUv = vec2((0.0332 + vMapUv.x * 0.9336 + aBrandCell.x) * ${uStep}, (0.0352 + vMapUv.y * 0.9297 + aBrandCell.y) * ${vStep});
         #endif`);
+      sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', '#include <common>\nflat varying vec4 vBrandOcc;');
       sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float _farBr = 1.0 - smoothstep(0.55, 1.45, uPpm);
         roughnessFactor = mix(mix(0.30, 0.14, wetAt(vWPos.xz) * 0.55), 0.52, _farBr * 0.65);`);
       sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { float luma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           float nGain = mix(0.88, 0.44, smoothstep(0.32, 0.78, luma));
-          totalEmissiveRadiance += min(diffuseColor.rgb * mix(0.12, nGain, smoothstep(0.06, 0.72, uNight)), vec3(0.96)); }`);
+          float _brAb = floor(clamp(vBrandOcc.a, 0.0, 1.0) * 255.0 + 0.5);
+          float _brAlive = _brAb < 0.5 ? 0.0 : (_brAb >= 64.5 ? 1.0 : 0.28);
+          float _brLive = _brAb < 254.5 ? _brAlive * mix(0.55, 1.28, clamp(vBrandOcc.b, 0.0, 1.0)) : 1.0;
+          totalEmissiveRadiance += min(diffuseColor.rgb * mix(0.12, nGain * _brLive, smoothstep(0.06, 0.72, uNight)), vec3(0.96)); }`);
     });
 
     const mats = { conc: matConc, metal: matMetal, win: matWin, shopWin: matShopWin, prop: matProp, siteSurf: matSiteSurf };
@@ -759,6 +774,7 @@ export function initFacadeModules(ctx) {
       emitBuildingDetail: (B, bld) => emitBuildingDetail(B, bld, detailEnv),
     });
     streamer.indexBuildings(LIST);
+    try { hydrateCitywideBuildingPortals(ctx, LIST, parcelStore); } catch (e) { console.warn('[PORTALS] hydrate skipped:', e); }
     ctx.resources?.createScope?.('place-stream')?.trackCleanup?.(() => {
       streamer.disposeAll();
       if (ctx.placeStreamer === streamer) ctx.placeStreamer = null;

@@ -704,7 +704,7 @@ float wLawnWeight(float w, float h){ return w > 0.002 ? (w + h * 0.42) : 0.0; }
 void gndS(float L, vec2 uv, out vec3 A, out vec3 D){
   vec2 dx = dFdx(uv), dy = dFdy(uv);
   /* When mip footprints span multiple texels (default/overview zoom), 1-tap hardware mip filtering is visually identical at 50% bandwidth! */
-  if (max(abs(dx.x) + abs(dy.x), abs(dx.y) + abs(dy.y)) > 0.04) {
+  if (max(abs(dx.x) + abs(dy.x), abs(dx.y) + abs(dy.y)) > 0.024) {
     A = textureGrad(uGndA, vec3(uv, L), dx, dy).rgb;
     D = textureGrad(uGndD, vec3(uv, L), dx, dy).rgb;
     return;
@@ -817,16 +817,19 @@ function groundMat(kind, extra = {}) {
       float _todBase    = max(max(_todMorning, _todSore), _todNight);
       float _todShade   = (_todBase > 0.01 || uRainOn >= 0.005 || uWet >= 0.005) ? (1.0 - gao) * 0.16 : 0.0;
       float _todAmt     = clamp(_todBase + _todShade, 0.0, 0.92);
+      vec4 _wlG0 = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.02) ? sampleWeatherLUT(vWPos.xz) : vec4(0.0);
       float puddle = 0.0, _pRim = 0.0, _pCore = 0.0, localRain = 0.0, _rainWet = 0.0;
-      if (_todAmt > 0.02 || uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) {
+      if (wetMask > 0.01 && (_todAmt > 0.02 || uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50)) {
         float _pNoiseA    = vnoise(vWPos.xz * 0.044 + vec2(3.1, 1.7)) * 0.65 + vnoise(vWPos.xz * 0.091 + vec2(3.1, 1.7)) * 0.35;
         float _pNoiseB    = vnoise(vWPos.xz * 0.19 - vec2(2.4, 5.1));
         float _pBasin     = _pNoiseA * 0.78 + _pNoiseB * 0.22 + isRoadF * 0.10 + (1.0 - gao) * 0.08;
         puddle            = smoothstep(0.54, 0.65, _pBasin);
         _pRim             = smoothstep(0.47, 0.59, _pBasin) * _todAmt * wetMask * (1.0 - uCel);
         _pCore            = smoothstep(0.58, 0.66, _pBasin) * _todAmt * wetMask * (1.0 - uCel);
-        localRain         = rainAt(vWPos.xz);
-        _rainWet          = wetAt(vWPos.xz) * wetMask;
+        if (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50) {
+          localRain       = uRainOn < 0.005 ? 0.0 : (uWeatherLUTOn > 0.5 ? _wlG0.b * 2.0 : rainAt(vWPos.xz));
+          _rainWet        = (uWeatherLUTOn > 0.5 ? _wlG0.g : wetAt(vWPos.xz)) * wetMask;
+        }
       }
       float _openAirG = smoothstep(-1.4, -0.4, vWPos.y);
       float wet         = clamp(max(_rainWet, _pRim * 0.56 + _pCore * 0.88), 0.0, 1.0) * _openAirG;
@@ -856,8 +859,7 @@ function groundMat(kind, extra = {}) {
       roughnessFactor = mix(roughnessFactor, max(_pudR, isOrg * 0.48), _puddleSheet);`);
     /* Genangan & refleksi basah konservatif energi: bebas silau putih/perak saat hujan aktif, kilau hangat HANYA pasca-hujan cerah & riak PJU/lampu malam! */
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
-      vec4 _wlG = (uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.02) ? sampleWeatherLUT(vWPos.xz) : vec4(0.0);
-      float _ovG = max(uOvercast, max(_wlG.a, uOvercast * 0.90));
+      float _ovG = max(uOvercast, max(_wlG0.a, uOvercast * 0.90));
       float _sunVisG = clamp(_sunTrans * (1.0 - clamp(localRain * 1.10, 0.0, 0.95)), 0.0, 1.0);
       float _skyOccG = mix(1.0, 0.36, clamp(_ovG, 0.0, 1.0));
       float _postRainSun = wet * _sunVisG * (1.0 - uNight);
@@ -872,7 +874,7 @@ function groundMat(kind, extra = {}) {
         float _pFres = clamp(0.025 + 0.975 * (_1v2 * _1v2 * sqrt(_1v)), 0.025, 0.90);
         if (_puddleSheet > 0.01) {
           #ifdef USE_FOG
-            float _pClSh = cloudShade(vWPos);
+            float _pClSh = uWeatherLUTOn > 0.5 ? _wlG0.a : cloudShade(vWPos);
           #else
             float _pClSh = 0.0;
           #endif
@@ -896,19 +898,21 @@ function groundMat(kind, extra = {}) {
         }
       }
       float _duskLampW = max(max(uNight, uStormDark * 0.88), _ovG * smoothstep(15.8, 17.8, uHour) * 0.42);
-      if ((wet + _puddleSheet) * _duskLampW > 0.01) {
-        /* Physically-aligned camera-axis wet-road PJU specular streaks (zero fake cyberpunk neon grid; 3-tap fast path on MOBILE_SHADER!) */
+      float _pjuStreakZ = smoothstep(0.32, 0.95, uZoom);
+      if ((wet + _puddleSheet) * _duskLampW * _pjuStreakZ > 0.01) {
+        /* Physically-aligned camera-axis wet-road PJU specular streaks (zero fake cyberpunk neon grid; 3-tap fast path on MOBILE_SHADER, 4-tap desktop!) */
         vec2 cb = normalize(uCamBack.xz + vec2(1e-5)); float rs = 0.0;
         #ifdef MOBILE_SHADER
           for (int i = 0; i < 3; i++) { float d = 3.5 + float(i) * 4.5; float l = textureLod(uLampTex, mapUV(vWPos - vec3(cb.x, 0.0, cb.y) * d), 0.0).r; rs += l * l * (1.0 - float(i) / 3.2); }
           rs *= 1.6;
         #else
-          for (int i = 0; i < 6; i++) { float d = 2.6 + float(i) * 2.6; float l = textureLod(uLampTex, mapUV(vWPos - vec3(cb.x, 0.0, cb.y) * d), 0.0).r; rs += l * l * (1.0 - float(i) / 6.0); }
+          for (int i = 0; i < 4; i++) { float d = 2.6 + float(i) * 3.8; float l = textureLod(uLampTex, mapUV(vWPos - vec3(cb.x, 0.0, cb.y) * d), 0.0).r; rs += l * l * (1.0 - float(i) / 4.2); }
+          rs *= 1.42;
         #endif
         float _gTierR = vRoad.x >= 10.5 ? 0.0 : 0.5;
         vec3 _streakCol = _gTierR < 0.25 ? vec3(0.90, 0.94, 1.00) : vec3(1.00, 0.76, 0.44);
         float _nwK = max(wet * mix(0.28, 0.92, puddle), _puddleSheet * 1.05) * (1.0 - isOrg * 0.80);
-        reflectedLight.indirectSpecular += _streakCol * rs * 0.48 * _nwK * _duskLampW;
+        reflectedLight.indirectSpecular += _streakCol * rs * 0.48 * _nwK * _duskLampW * _pjuStreakZ;
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       float bfade = 1.0 - smoothstep(0.03, 0.22, max(fwidth(vWPos.x), fwidth(vWPos.z)));

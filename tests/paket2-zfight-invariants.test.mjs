@@ -54,6 +54,30 @@ test('Kyai Tapa & Tanjung Duren Selatan bespoke jacket addDet IDs are registered
   }
 });
 
+test('global building z-hierarchy maintains strict monotonic polygonOffset and >=0.04m facade view-bias under D32F Rev-Z', () => {
+  const bm = read('src/world/buildings/building-mat.js');
+  const fm = read('src/world/buildings/facade-modules.js');
+  const tk = read('src/world/landmarks/toolkit.js');
+  const ren = read('src/engine/renderer.js');
+  const ol = read('src/world/landmarks/official-logos.js');
+
+  const bmUnits = Number(bm.match(/polygonOffsetUnits:\s*([+-]?\d+(?:\.\d+)?)/)?.[1]);
+  assert.ok(bmUnits >= 10, `REAL_BLDG polygonOffsetUnits must sit well behind archGlassPBR(+2.0) in D32F Rev-Z, got ${bmUnits}`);
+
+  const unitsOf = (key) => Number(fm.match(new RegExp(`polygonOffsetUnits:\\s*([+-]?\\d+(?:\\.\\d+)?)\\s*\\},\\s*'${key}'`))?.[1]);
+  const uC = unitsOf('archC'), uW = unitsOf('archW'), uSW = unitsOf('archSW'), uM = unitsOf('archM'), uP = unitsOf('archP'), uB = unitsOf('jktBrandSign');
+  assert.ok(uB < uP && uP < uM && uM < uW && uSW === uW && uW < uC && uC < -2 && -2 < 2 && 2 < bmUnits,
+    `Expected monotonic units jktBrandSign(${uB}) < archP(${uP}) < archM(${uM}) < archW(${uW})/SW(${uSW}) < archC(${uC}) < solid(-2) < glass(+2) < REAL_BLDG(${bmUnits})`);
+
+  const biasC = Number(fm.match(/patchArchRoleMat\(sh,\s*([\d.]+)\)/)?.[1]);
+  assert.ok(biasC >= 0.040, `archC view-bias must clear -0.02m wall embeds cleanly, got ${biasC}`);
+  const rkBias = Number(ren.match(/_mvRk\.xyz \+= [^*]+\*\s*([\d.]+);/)?.[1]);
+  assert.ok(rkBias >= 0.036, `rangka view-bias must be >= 0.036m, got ${rkBias}`);
+  assert.match(tk, /rm\.polygonOffsetUnits\s*=\s*-8\.0;/, '_archSolidMergedRk must use -8.0');
+  const olMatches = [...ol.matchAll(/polygonOffsetUnits:\s*(-?\d+)/g)].map(m => Number(m[1]));
+  assert.ok(olMatches.length >= 2 && olMatches.every(u => u <= -22), `official-logos units must stay <= -22, got ${olMatches}`);
+});
+
 test('zero narrow safeInset solid-vs-glass (< 0.45 m) coplanar wraps remain across src/world/landmarks/', () => {
   const dir = 'src/world/landmarks';
   const offenders = [];

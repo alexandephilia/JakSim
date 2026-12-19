@@ -8,7 +8,7 @@ export function initBuildingMat(ctx) {
   } = ctx;
 function buildingMat() {
   /* Slope-free tiny positive units (+1.5, factor=0) keeps base OSM walls cleanly behind 3D facade-modules (-3.0..-5.4) without 1-4m zoom-out depth blowup! */
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1.5 });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, shadowSide: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 12.0 });
   return patch(m, 'bld', sh => {
     hoverable(sh);
     sh.vertexShader = rep(sh.vertexShader, '#include <common>', `#include <common>
@@ -25,6 +25,7 @@ function buildingMat() {
         vBldgOcc = vec4(0.0);
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
+      uniform float uBldgOccOn;
       varying vec4 vMeta; flat varying vec4 vBldgOcc; varying vec2 vUvW; varying vec3 vTan; varying vec3 vWN; varying vec4 vInfo; varying float vFloor;
       vec3 srcCol(float hs){ return hs < 0.5 ? vec3(0.79,0.95,0.23) : hs < 1.5 ? vec3(0.25,0.78,0.85) : hs < 2.5 ? vec3(0.48,0.49,0.46) : vec3(0.94,0.54,0.24); }`);
     // After the shared FLIB (hash11, vnoise, srgb, PBR samplers): the canonical albedo needs them.
@@ -43,15 +44,16 @@ function buildingMat() {
       float fwYb = fwUv.y;
       float ribAA = 1.0 - smoothstep(0.030, 0.100, fwW);
       float seamAA = 1.0 - smoothstep(0.045, 0.140, fwW);
-      float roofNoiseAA = 1.0 - smoothstep(0.22, 0.65, fwW);
+      float roofNoiseAA = 1.0 - smoothstep(0.42, 1.15, fwW);
       float closeK = smoothstep(1.8, 7.5, uZoom); /* detail mikro PBR menguat mulus saat zoom dekat */
       bool isPartyWall = vFloor > 50.0;
       float effFloor = isPartyWall ? (vFloor - 100.0) : vFloor;
+      float _wCell = bldWallCell(seed, vInfo.y, vInfo.w, ruko);
       if (isRoof > 0.5) {
-        bldRoofSurf(seed, vInfo.y, isRoof, glass, marbleS, vWPos, fwW, ribAA, seamAA, roofNoiseAA, closeK, bCol, bumpH, pbrAO, pbrR, isZincR);
+        bldRoofSurf(seed, vInfo.y, isRoof, glass, marbleS, vWPos, fwW, ribAA, seamAA, roofNoiseAA, closeK, bCol, bumpH, pbrAO, pbrR, isZincR, vWN);
       } else if (marbleS) {
         vec2 jg = vec2(vUvW.x / 2.2, vUvW.y / 1.6); vec2 jf = abs(fract(jg) - 0.5); float jw = fwUv.y / 1.6 + fwUv.x / 2.2;
-        vec4 wp = texture2D(uWallPBR, vUvW * 0.22);
+        vec4 wp = sampleWallPBR(vUvW * 0.22, 0.0);
         bCol *= (0.95 + 0.08 * wp.b) * (1.0 - 0.07 * (1.0 - smoothstep(0.47 - jw, 0.5, max(jf.x, jf.y))) * (1.0 - smoothstep(0.22, 0.42, jw)));
         bumpH = wp.r * 0.22 + wp.g * 0.15 * closeK; pbrR = 0.35 + 0.2 * wp.a;
       } else if (bWin.y > 0.0 && !isPartyWall) {
@@ -73,11 +75,19 @@ function buildingMat() {
         float lodX = smoothstep(0.16, 0.42, fw.x), lodY = smoothstep(0.16, 0.42, fw.y);
         float farDetA = 1.0;
         winMask = mix(m2.x, 2.0*hw.x, lodX) * mix(m2.y, 2.0*hw.y, lodY) * band;
-        if (!store) bldMacroBands(vInfo.w, yb, vUvW.x, effFloor, fwUv, lodX, lodY, band, bCol);
+        if (!store) {
+          bldMacroBands(vInfo.w, yb, vUvW.x, effFloor, fwUv, lodX, lodY, band, bCol);
+        }
         /* sedikit kemiringan normal per panel kaca (±1,5°): dipadamkan penuh sebelum sub-piksel agar nol shimmer kilap saat zoom out! */
         paneTilt = (vec2(hash12(cid * 1.9 + seed * 3.1), hash12(cid * 4.3 + seed * 7.7)) - 0.5) * (glass > 0.5 ? 0.040 : 0.024) * (1.0 - smoothstep(0.04, 0.16, aa)) * farDet;
-        /* ruko: rolling door seng bergelombang dengan Nyquist AA */
-        if (store && ruko && hash12(cid + seed * 5.1) < mix(0.25, 0.8, uNight)) {
+        /* ruko: rolling door seng bergelombang dengan Nyquist AA, terikat live okupansi & jam buka (uBldgOccTex) */
+        float _rukoCloseProb = mix(0.25, 0.80, uNight);
+        if (uBldgOccOn > 0.5) {
+          float _rAlive = bldgOccAlive(vBldgOcc);
+          float _rBusy = clamp(vBldgOcc.b, 0.0, 1.0);
+          _rukoCloseProb = mix(0.92, mix(0.42, 0.06, smoothstep(0.08, 0.65, _rBusy)), _rAlive);
+        }
+        if (store && ruko && hash12(cid + seed * 5.1) < _rukoCloseProb) {
           float dm = m2.x * m2.y;
           float rollRib = mix(0.5, smoothstep(0.5 - fwYb * 8.0, 0.5 + fwYb * 8.0, fract(yb * 8.0)), 1.0 - smoothstep(0.025, 0.075, fwYb));
           bCol = mix(bCol, srgb(mix(vec3(0.5,0.53,0.55), vec3(0.36,0.45,0.55), step(0.7, hash12(cid * 3.3 + seed)))) * (0.78 + 0.22 * rollRib), dm * (1.0 - lod) * farDet);
@@ -167,60 +177,55 @@ function buildingMat() {
       }
       // Smooth continuous multi-scale wall PBR (uniform-flow texture reads + fast 2-octave grime)
       if (isRoof < 0.5 && !marbleS) {
-        vec4 wp1 = texture2D(uWallPBR, vUvW * 0.16 + vec2(seed * 0.11, 0.0));
+        vec4 wp1 = sampleWallPBR(vUvW * 0.16 + vec2(seed * 0.11, 0.0), _wCell);
         float wallM0 = 1.0 - winMask;
-        float zDet = smoothstep(0.55, 1.25, uPpm);
-        float aoVal = wp1.b;
-        float rVal = wp1.a;
+        float zDet = smoothstep(0.32, 0.95, uPpm);
+        float aoVal = bldWallAO(wp1);
+        float rVal = bldWallRough(wp1);
         if (zDet > 0.005) {
-          vec4 wp2 = texture2D(uWallPBR, vUvW * 0.72 + vec2(0.0, seed * 0.17));
-          vec4 wp3 = closeK > 0.01 ? texture2D(uWallPBR, vUvW * 2.25) : wp2;
-          aoVal = mix(wp1.b, mix(wp1.b, wp2.b * 0.7 + wp3.b * 0.3, 0.35 + 0.45 * closeK), zDet);
-          rVal = mix(wp1.a, wp2.a * 0.55 + wp3.a * 0.45, (0.3 + 0.5 * closeK) * zDet);
-          bumpH = (wp1.r * 0.42 + wp2.r * 0.38 + wp3.g * (0.22 + 0.38 * closeK)) * wallM0 * (1.0 - uCel * 0.92) * smoothstep(0.72, 1.35, uPpm);
+          bumpH = wp1.r * 0.95 * wallM0 * (1.0 - uCel * 0.92) * smoothstep(0.38, 1.05, uPpm);
         }
-        pbrAO = mix(1.0, aoVal, wallM0 * 0.85 * (1.0 - uCel * 0.90));
+        pbrAO = mix(1.0, aoVal, wallM0 * 0.94 * (1.0 - uCel * 0.90));
         pbrR = rVal;
-        bCol *= pbrAO;
-        float _tsH = mix(1.25, 0.65, uCel);
+        bCol *= pbrAO * mix(1.0, bldWallBlotch(vUvW, seed, fwU), wallM0 * (1.0 - uCel * 0.88));
+        float _tsH = mix(1.55, 0.65, uCel);
         float _tsAA = smoothstep(1.4, 3.2, _tsH / max(fwYb, 1e-3));
-        float topShade = 1.0 - mix(0.28, 0.34, uCel) * (1.0 - smoothstep(0.0, _tsH + fwYb * 1.8, vInfo.w - vUvW.y)) * _tsAA;
+        float topShade = 1.0 - mix(0.42, 0.48, uCel) * (1.0 - smoothstep(0.0, _tsH + fwYb * 1.8, vInfo.w - vUvW.y)) * _tsAA;
         bCol *= mix(1.0, topShade, wallM0);
         if (zDet > 0.005) {
           float _ybW = max(0.0, vUvW.y - vMeta.w);
           float _ageW = hash11(seed * 73.1 + 0.41) * mix(1.0, 0.42, smoothstep(26.0, 58.0, vInfo.w));
-          /* Layer 6 Jakarta Tropical Weathering: parapet runoff, window-sill AC drips, basal capillary dampness, & sun-faded plaster */
-          float streak = smoothstep(0.46, 0.86, vnoise(vec2(vUvW.x * 0.62, seed * 3.7))) * (1.0 - smoothstep(0.0, 5.5 + 3.5 * hash11(seed), vInfo.w - vUvW.y));
+          /* Layer 6 Jakarta Tropical Weathering: parapet runoff, window-sill AC drips, basal capillary dampness (derived from baked PBR channels, zero grime/splash vnoise ALU!) */
+          float streak = smoothstep(0.42, 0.84, vnoise(vec2(vUvW.x * 0.62, seed * 3.7))) * (1.0 - smoothstep(0.0, 6.2 + 3.8 * hash11(seed), vInfo.w - vUvW.y));
           float _sillS = max(bWin.x, 1.8);
           float _sillCol = bldBoxPulse(vUvW.x / _sillS + 0.22, 0.26, max(fwUv.x / _sillS, 1e-4));
-          float _sillDrop = (1.0 - smoothstep(0.0, 0.42, fract(_ybW / max(effFloor, 2.8)))) * _sillCol * smoothstep(0.32, 0.88, _ageW) * (isPartyWall ? 0.0 : 1.0);
-          vec2 _gpW = vec2(vUvW.x * 0.14, vUvW.y * 0.07) + seed;
-          float grime = smoothstep(0.54, 0.90, vnoise(_gpW) * 0.68 + vnoise(_gpW * 2.1) * 0.32) * (0.24 + 0.20 * _ageW);
-          float splash = (1.0 - smoothstep(0.14, 1.55 + 0.55 * _ageW, _ybW)) * (0.65 + 0.35 * vnoise(vec2(vUvW.x * 0.55, seed * 2.1)));
-          float _dampAlgae = splash * smoothstep(0.35, 0.85, _ageW) * 0.14;
+          float _sillDrop = (1.0 - smoothstep(0.0, 0.48, fract(_ybW / max(effFloor, 2.8)))) * _sillCol * smoothstep(0.28, 0.86, _ageW) * (isPartyWall ? 0.0 : 1.0);
+          float grime = smoothstep(0.50, 0.86, (1.0 - wp1.r) * 0.58 + wp1.a * 0.42) * (0.34 + 0.26 * _ageW);
+          float splash = (1.0 - smoothstep(0.16, 1.95 + 0.65 * _ageW, _ybW)) * (0.68 + 0.32 * (1.0 - wp1.g));
+          float _dampAlgae = splash * smoothstep(0.30, 0.82, _ageW) * 0.22;
           /* Sun-bleached paint fading & patchy repaint on older mid/low-rise plaster walls */
-          float _fadeK = smoothstep(0.52, 0.94, _ageW) * smoothstep(2.2, 8.5, _ybW) * wallM0 * (1.0 - glass) * 0.16;
+          float _fadeK = smoothstep(0.48, 0.92, _ageW) * smoothstep(2.0, 8.2, _ybW) * wallM0 * (1.0 - glass) * 0.18;
           float _lumaW = dot(bCol, vec3(0.2126, 0.7152, 0.0722));
-          bCol = mix(bCol, vec3(_lumaW * 1.06), _fadeK * zDet * (1.0 - uCel));
-          bCol = mix(bCol, bCol * vec3(0.84, 0.90, 0.80), _dampAlgae * wallM0 * zDet * (1.0 - uCel));
-          bCol *= 1.0 - (0.12 * max(max(streak, grime), _sillDrop * 0.55) * wallM0 + 0.11 * splash) * (1.0 - uCel * 0.88) * zDet;
-          pbrR = clamp(pbrR + (0.06 * _fadeK + 0.08 * grime) * zDet, 0.12, 0.98);
+          bCol = mix(bCol, vec3(_lumaW * 1.02), _fadeK * zDet * (1.0 - uCel));
+          bCol = mix(bCol, bCol * vec3(0.80, 0.88, 0.76), _dampAlgae * wallM0 * zDet * (1.0 - uCel));
+          bCol *= 1.0 - (0.28 * max(max(streak, grime), _sillDrop * 0.65) * wallM0 + 0.26 * splash) * (1.0 - uCel * 0.88) * zDet;
+          pbrR = clamp(pbrR + (0.08 * _fadeK + 0.14 * grime) * zDet, 0.12, 0.98);
         }
         float _bBev = archBevelMask(vWN, uZoom) * wallM0 * (1.0 - uCel);
-        bCol *= (1.0 + 0.025 * _bBev);
-        pbrR = clamp(pbrR - 0.04 * _bBev, 0.16, 0.98);
+        bCol *= (1.0 + 0.068 * _bBev);
+        pbrR = clamp(pbrR - 0.06 * _bBev, 0.16, 0.98);
       }
       /* Zoom-invariant typology layer (macro colors & metalness stay consistent across ALL zooms; ONLY sub-pixel mortar/seams fade via fwidth!) */
       float mRough = -1.0, mMetal = 0.0;
       if (isRoof < 0.5 && !marbleS && glass < 0.5 && uSrcMode < 0.01) {
         bldWallTypology(seed, vInfo.y, vInfo.w, vMeta.w, vUvW, fwU, ruko, bCol, winMask, bumpH, mRough, mMetal);
       }
-      float aoW = isRoof > 0.5 ? 1.0 : mix(0.78, 1.0, 1.0 - exp(-vWPos.y / 4.2));
+      float aoW = isRoof > 0.5 ? 1.0 : mix(0.54, 1.0, 1.0 - exp(-vWPos.y / 5.4));
       /* 6 warna kaca curtain wall Grade-A Jakarta (safir biru, zamrud teal, perak gletser, perunggu asap, biru kobalt, platinum!) */
       vec3 glassC = bldGlassTint(seed, glass);
       vec3 fcol = mix(bCol, glassC, winMask);
       if (uSrcMode > 0.0) { fcol = mix(fcol, srgb(srcCol(vMeta.y)), 0.72 * uSrcMode); winMask *= 1.0 - uSrcMode; interior *= 1.0 - uSrcMode; }
-      fcol = mix(fcol, srgb(glass > 0.5 ? vec3(0.42,0.46,0.51) : vec3(0.74,0.70,0.64)), frameMask * winMask);
+      fcol = mix(fcol, srgb(glass > 0.5 ? vec3(0.46,0.51,0.57) : vec3(0.82,0.79,0.74)), frameMask * winMask);
       #ifdef DAMAGE_ENVELOPE
       gDamageWin = winMask * (1.0 - frameMask); gDamageFacade = 1.0;
       #endif
@@ -232,11 +237,11 @@ function buildingMat() {
     sh.fragmentShader = rep(sh.fragmentShader, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
         /* Uniform-flow screen derivatives + smooth overview fadeout (uZoom 0.68..1.55) -> ZERO bump/reveal normal aliasing saat zoom out! */
-        vec2 dBump = clamp(vec2(dFdx(bumpH), dFdy(bumpH)), vec2(-0.09), vec2(0.09));
-        float nFade = smoothstep(0.68, 1.50, uZoom);
+        vec2 dBump = clamp(vec2(dFdx(bumpH), dFdy(bumpH)), vec2(-0.14), vec2(0.14));
+        float nFade = smoothstep(0.52, 1.25, uZoom);
         if (nFade > 0.005) {
           vec3 baseN = normal;
-          float bk = (isRoof > 1.5 ? 0.056 : 0.034) * (0.38 + 0.62 * closeK) * (1.0 - smoothstep(0.035, 0.16, fwU)) * (1.0 - uCel * 0.88) * smoothstep(0.0, 0.35, 1.0 - winMask) * smoothstep(0.68, 1.60, uZoom);
+          float bk = (isRoof > 1.5 ? 0.135 : (isRoof > 0.5 ? 0.098 : 0.125)) * (0.45 + 0.55 * closeK) * (1.0 - smoothstep(0.14, 0.42, fwU)) * (1.0 - uCel * 0.88) * smoothstep(0.0, 0.35, 1.0 - winMask) * smoothstep(0.52, 1.25, uZoom);
           vec3 wallN = bumpN(-vViewPosition, baseN, dBump * bk * 12.0, faceDirection);
           vec3 pN = normalize(vWN + vTan * (paneTilt.x * 0.50) + vec3(0.0, 1.0, 0.0) * (paneTilt.y * 0.50));
           vec3 glassN = normalize((viewMatrix * vec4(pN, 0.0)).xyz);
@@ -248,10 +253,10 @@ function buildingMat() {
         }
       }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <opaque_fragment>', `float dayK = clamp(length(uSunCol) * 0.8, 0.0, 1.0);
-      outgoingLight *= mix(1.0, mix(0.68, 1.0, glassSun), winMask * (1.0 - frameMask) * dayK);
+      outgoingLight *= mix(1.0, mix(0.44, 1.0, glassSun), winMask * (1.0 - frameMask) * dayK);
       #include <opaque_fragment>`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      float baseR = isRoof > 1.5 ? mix(0.68, 0.88, pbrR) : mix(0.72, 0.92, pbrR);
+      float baseR = isRoof > 1.5 ? mix(0.72, 0.90, pbrR) : mix(0.62, 0.96, pbrR);
       if (isZincR > 0.5) baseR = mix(0.28, 0.60, pbrR);
       /* [UNIFIED TOKSVIG OVERVIEW PBR AA] Subtle anti-shimmer AA while preserving reflective glass, marble, ACP & metal life across all zooms! */
       float tokR = (1.0 - smoothstep(0.32, 1.25, uPpm)) * 0.14;
@@ -294,16 +299,16 @@ function buildingMat() {
           if (winMask > 0.005) {
             float _aoReflG = mix(0.54 + 0.46 * textureLod(uHeightTex, mapUV(vWPos), 0.0).b, 1.0, smoothstep(14.0, 58.0, vWPos.y));
             float _closeReflDamp = 1.0 - 0.18 * smoothstep(3.5, 9.5, uPpm) * ndvG * (1.0 - uNight);
-            _winBoost = winMask * (1.0 - frameMask) * (0.42 + 0.68 * glass) * (0.46 + 0.72 * fresG) * (0.64 + 0.36 * _specZoomK) * _aoReflG * _closeReflDamp;
+            _winBoost = winMask * (1.0 - frameMask) * (0.48 + 0.84 * glass) * (0.50 + 0.78 * fresG) * (0.64 + 0.36 * _specZoomK) * _aoReflG * _closeReflDamp;
           }
-          radiance *= clamp(1.0 + (_winBoost + roofSpec + matSpec) * _bSkyOcc, 1.0, 2.05);
+          radiance *= clamp(1.0 + (_winBoost + roofSpec + matSpec) * _bSkyOcc, 1.0, 2.65);
         }
         if (_wBld > 0.005) radiance *= mix(1.0, 1.24, _wBld * (1.0 - winMask) * _bSkyOcc);
       }
       #endif`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <aomap_fragment>', `#include <aomap_fragment>
       /* Kilau spekular matahari (Fresnel Glint kaca) & Raking Light seluruh Time-of-Day DIGERBANG bayangan nyata (_litB) & transmisi awan (_sunTrans) -> NOL glint palsu di tengah hujan! */
-      { vec3 _V = normalize(vViewPosition), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+      { vec3 _V = (isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition)), _N = normalize(normal), _Lv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
         vec3 _H = normalize(_V + _Lv);
         float _ndH = max(dot(_N, _H), 0.0);
         float _albLb = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.04);
@@ -316,23 +321,23 @@ function buildingMat() {
         float _spFade = 1.0 - smoothstep(0.06, 0.22, fwU * 0.48);
         float _spZ = smoothstep(0.35, 1.15, uZoom);
         float _spK = _spFade * _spZ;
-        float _spExp0 = mix(20.0, mix(42.0, 118.0, glass), _spK);
+        float _spExp0 = mix(28.0, mix(64.0, 156.0, glass), _spK);
         float _spExp = _spExp0 / (1.0 + _spExp0 * _specVar * 2.4);
         float _spGain = (_spExp + 2.0) / (_spExp0 + 2.0);
-        float _spG = (pow(_ndH, _spExp) * _spGain * (1.45 + _lowSunB * 1.45) * (0.34 + 0.66 * _spK) + pow(_ndH, 16.0) * (0.32 + _lowSunB * 0.34) * (0.62 + 0.38 * _spZ)) * winMask * (1.0 - frameMask);
+        float _spG = (pow(_ndH, _spExp) * _spGain * (2.25 + _lowSunB * 1.65) * (0.38 + 0.62 * _spK) + pow(_ndH, 20.0) * (0.48 + 0.32 * glass + _lowSunB * 0.36) * (0.62 + 0.38 * _spZ)) * winMask * (1.0 - frameMask);
         float _spR = bldRoofGlint(isRoof, isZincR, _ndH, _specVar, ribAA, _spZ);
-        vec3 _glintC = mix(uSunCol * (1.42 + _lowSunB * 0.44), uSunCol * 1.24 + uSkyHorCol * 0.16, uMoonK);
+        vec3 _glintC = mix(uSunCol * (1.72 + _lowSunB * 0.44), uSunCol * 1.24 + uSkyHorCol * 0.16, uMoonK);
         float _fresRim = pow(1.0 - clamp(dot(_N, _V), 0.0, 1.0), 2.4);
         float _hTop = smoothstep(0.28, 1.0, clamp(vUvW.y / max(vInfo.w, 3.0), 0.0, 1.0));
         float _sunSide = smoothstep(0.04, 0.50, dot(_N, _Lv));
         float _varDamp = 1.0 / (1.0 + _specVar * 6.0);
         /* Material-aware smoothness mask + SINGLE _litB gating (fixes prior double _litB*_litB attenuation!) */
         float _matSmooth = clamp(1.0 - roughnessFactor, 0.05, 0.95);
-        float _glassSun = winMask * (1.0 - frameMask) * _sunSide * (0.38 + 0.66 * glass) * (0.40 + 0.60 * _fresRim) * pow(_ndH, 4.5) * (1.0 + _lowSunB * 1.05) * (0.60 + 0.40 * _spZ) * (1.0 - uCel * 0.70) * _varDamp;
+        float _glassSun = winMask * (1.0 - frameMask) * _sunSide * (0.44 + 0.72 * glass) * (0.42 + 0.58 * _fresRim) * pow(_ndH, 5.5) * (1.0 + _lowSunB * 1.05) * (0.60 + 0.40 * _spZ) * (1.0 - uCel * 0.70) * _varDamp;
         float _opaqueSp = bldOpaqueSpec(isRoof, marbleS, mMetal, winMask, _spR, _fresRim, _hTop, _ndH, _sunSide, _matSmooth, _lowSunB, _spZ, _varDamp);
-        vec3 _spAddB = _glintC * (_spG * (0.62 + 0.72 * glass) + _glassSun * 0.74 + _opaqueSp) * _litB * (1.0 - uCel * 0.65);
-        /* Gentle specular headroom compression lets genuine glass/metal/marble sun glints kiss bloom cleanly without clipping! */
-        reflectedLight.directSpecular += _spAddB / (vec3(1.0) + _spAddB * 0.16);
+        vec3 _spAddB = _glintC * (_spG * (0.76 + 0.84 * glass) + _glassSun * 0.82 + _opaqueSp) * _litB * (1.0 - uCel * 0.65);
+        /* Selective HDR specular headroom lets genuine glass/ACP/zinc sun glints cross Kawase bloom uThr (1.36) while matte concrete stays strictly below! */
+        reflectedLight.directSpecular += _spAddB / (vec3(1.0) + _spAddB * 0.10);
         /* Directional architectural raking light on sunlit vertical facades (strictly shadow-gated by _litB & _sunSide -> crisp dimensional relief without bleaching!) */
         float _rakingK = _litB * bldRakingK(isRoof, winMask, _sunSide, _lowSunB);
         reflectedLight.directDiffuse += diffuseColor.rgb * uSunCol * _rakingK; }
@@ -340,16 +345,19 @@ function buildingMat() {
       reflectedLight.directSpecular *= mix(1.0, 1.24, _wBld * (1.0 - winMask) * _sunTrans) * mix(1.0, 0.78, uNight * (1.0 - winMask));`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       /* Hukum Fresnel Transmisi + Shadow-Gated Daytime Interior (shaded windows never emit flat unshadowed daytime glow!) */
-      float _ndvInt = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+      float _ndvInt = clamp(dot(normalize(normal), (isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition))), 0.0, 1.0);
       float _cityDarkB = max(uNight, uStormDark * 0.90);
       float _dayShGate = mix(0.42, 1.0, clamp(_stylSh * _sunTrans, 0.0, 1.0));
       float _closeIntK = smoothstep(2.8, 9.0, uPpm);
       float _transInt = mix((0.72 + 0.28 * _ndvInt) * _dayShGate * (1.0 + 0.32 * _closeIntK * (0.45 + 0.55 * _ndvInt)), 1.0 + 0.20 * _closeIntK, _cityDarkB);
       totalEmissiveRadiance += interior * winMask * (1.0 - frameMask * 0.85) * (1.0 - 0.18 * glass * (1.0 - _cityDarkB)) * _transInt;
-      /* LAMPU DEKORATIF ARSITEKTURAL SE-KOTA MALAM & BADAI GELAP (dilewati 100% di siang cerah!) */
-      if (isRoof < 0.5 && (_cityDarkB > 0.005 || uHour > 17.0 || uHour < 6.2)) totalEmissiveRadiance += bldDecorNight(seed, vInfo.w, vUvW.y - vMeta.w, vUvW, fwUv, fwYb, ruko, winMask, diffuseColor.rgb);
+      /* LAMPU DEKORATIF ARSITEKTURAL SE-KOTA MALAM & BADAI GELAP terikat live okupansi/status gedung (dilewati 100% di siang cerah!) */
+      float _decLiveK = uBldgOccOn > 0.5
+        ? bldgOccAlive(vBldgOcc) * mix(0.45, 1.22, clamp(max(vBldgOcc.b * 1.15, vBldgOcc.r * 0.85), 0.0, 1.0))
+        : 1.0;
+      if (isRoof < 0.5 && _decLiveK > 0.005 && (_cityDarkB > 0.005 || uHour > 17.0 || uHour < 6.2)) totalEmissiveRadiance += bldDecorNight(seed, vInfo.w, vUvW.y - vMeta.w, vUvW, fwUv, fwYb, ruko, winMask, diffuseColor.rgb) * _decLiveK;
       if (_cityDarkB > 0.005 && (marbleS || (vInfo.y > 3.15 && vInfo.y < 3.35 && isRoof < 0.5))) totalEmissiveRadiance += _cityDarkB * (1.0 - winMask) * floodLight(normalize((vec4(normal, 0.0) * viewMatrix).xyz), vWPos, diffuseColor.rgb);
-      totalEmissiveRadiance = min(totalEmissiveRadiance, vec3(mix(1.18, 1.38, _cityDarkB * _closeIntK)));`);
+      totalEmissiveRadiance = min(totalEmissiveRadiance, vec3(mix(1.18, 2.05, _cityDarkB * (0.55 + 0.45 * _closeIntK))));`);
   });
 }
 

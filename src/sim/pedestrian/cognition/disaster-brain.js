@@ -1,0 +1,298 @@
+/**
+ * Real-Time Disaster-Specific Citizen Reactivity Brain (`src/sim/pedestrian/cognition/disaster-brain.js`).
+ *
+ * Drives genuinely differentiated human physical responses from JakSim's universal physical
+ * `hazard-field.js` channels (`mmi/groundPga`, `overpressure`, `thermalFlux`, `fireHeat`,
+ * `waterDepth`, `toxicLevel`, `collapseRisk`, `sourceX/Z`) + looming sky threats (meteor
+ * approach, Alien Tripod), utilizing ALL 10 baked BAT disaster clips:
+ *   - Earthquake      : `quake_brace` -> `duck_cover` / `stumble` -> evacuate to OPEN PARK (Monas)
+ *   - Nuclear Flash   : `flash_blind` (0..2s) -> blast `fall_prone`/`casualty`/`stumble` -> INDOOR BUNKER
+ *   - Meteor Bolide   : pre-impact `sky_awe` -> blast `airborne_flail`/`stumble` -> `injured_limp` flee
+ *   - Alien Tripod    : brief `sky_awe` freeze -> scatter PERPENDICULAR to beam -> INDOOR SHELTER
+ *   - Flood / Fire    : flood wading (`0.45..0.95 m/s`) / upwind smoke sprint
+ *
+ * Pure ES Module — Zero Three.js, deterministic, zero hot-loop heap allocations.
+ */
+import { clamp } from '../../unified-agent-kernel.js';
+
+function _detectSkyThreat(ctx, hx, hz) {
+  // 1) Live JakSim disaster engine (`ctx.disaster` from `src/disaster/simulation.js`)
+  const d = ctx?.disaster;
+  if (d) {
+    const tripods = d.alien?.tripods || d.alien?.units;
+    if (tripods && tripods.length) {
+      for (let i = 0; i < tripods.length; i++) {
+        const tp = tripods[i];
+        if (!tp || tp.dead || tp.done) continue;
+        const st = tp.rig?.state;
+        const phase = st?.phase || tp.phase || '';
+        const tx = Number.isFinite(st?.pelvis?.x) ? st.pelvis.x
+          : (Number.isFinite(st?.emergeSite?.x) ? st.emergeSite.x
+          : (Number.isFinite(tp.x) ? tp.x : (tp.pos?.x ?? NaN)));
+        const tz = Number.isFinite(st?.pelvis?.z) ? st.pelvis.z
+          : (Number.isFinite(st?.emergeSite?.z) ? st.emergeSite.z
+          : (Number.isFinite(tp.z) ? tp.z : (tp.pos?.z ?? NaN)));
+        if (Number.isFinite(tx) && Number.isFinite(tz) && Math.hypot(tx - hx, tz - hz) < 950) {
+          const isEmerge = phase === 'ATMOSPHERIC_ANOMALY' || phase === 'LIGHTNING' || phase === 'EMERGENCE' || phase === 'AWAKENING';
+          return { kind: isEmerge ? 'tripod_emerge' : 'tripod', x: tx, z: tz, dist: Math.hypot(tx - hx, tz - hz) };
+        }
+      }
+    }
+    const projs = d.projectiles;
+    if (projs && projs.length) {
+      for (let i = 0; i < projs.length; i++) {
+        const pr = projs[i];
+        if (!pr || pr.done || pr.impacted) continue;
+        const px = Number.isFinite(pr.x) ? pr.x : (pr.tx ?? pr.targetX ?? NaN);
+        const pz = Number.isFinite(pr.z) ? pr.z : (pr.tz ?? pr.targetZ ?? NaN);
+        if (Number.isFinite(px) && Number.isFinite(pz) && Math.hypot(px - hx, pz - hz) < 1600) {
+          return { kind: 'meteor', x: px, z: pz, dist: Math.hypot(px - hx, pz - hz) };
+        }
+      }
+    }
+    const impacts = d.ledger?.impacts;
+    if (impacts && impacts.length) {
+      const nowT = d.time ?? 0;
+      for (let i = impacts.length - 1; i >= 0; i--) {
+        const imp = impacts[i];
+        if (!imp || !imp.nuclear) continue;
+        const age = Math.max(0, nowT - (imp.time ?? nowT));
+        if (age < 4.5 && Number.isFinite(imp.x) && Number.isFinite(imp.z) && Math.hypot(imp.x - hx, imp.z - hz) < 1800) {
+          return { kind: 'nuclear', x: imp.x, z: imp.z, dist: Math.hypot(imp.x - hx, imp.z - hz), age };
+        }
+      }
+    }
+  }
+  // 2) Generic / unit-test event list hook (`ctx.disasterSim.events`)
+  const events = ctx?.disasterSim?.events || ctx?.state?.disasterEvents;
+  if (!events || !events.length) return null;
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    if (!e || e.done || e.finished) continue;
+    const ex = Number.isFinite(e.x) ? e.x : (e.cx ?? NaN);
+    const ez = Number.isFinite(e.z) ? e.z : (e.cz ?? NaN);
+    if (!Number.isFinite(ex) || !Number.isFinite(ez)) continue;
+    const dist = Math.hypot(ex - hx, ez - hz);
+    const kindStr = String(e.kind || e.type || e.id || '');
+    if ((e.tripod || e.alien || /tripod|alien/i.test(kindStr)) && dist < 950) {
+      return { kind: 'tripod', x: ex, z: ez, dist };
+    }
+    if ((e.meteor || /meteor|bolide/i.test(kindStr)) && !e.impacted && dist < 1600) {
+      return { kind: 'meteor', x: ex, z: ez, dist };
+    }
+    if ((e.nuclear || /nuke|nuclear/i.test(kindStr)) && dist < 1800) {
+      return { kind: 'nuclear', x: ex, z: ez, dist, age: e.t ?? e.age ?? 0 };
+    }
+  }
+  return null;
+}
+
+/**
+ * Evaluate a citizen's physically-grounded disaster reaction for the current tick (zero GC).
+ */
+export function evaluateCitizenDisasterReaction(h, haz, ctx, dt, out) {
+  out.active = false;
+  out.pose = 'none';
+  out.speedCap = 0;
+  out.fleeDirX = 0;
+  out.fleeDirZ = 0;
+  out.shelterPref = 'none';
+  out.facingYaw = NaN;
+  out.isImmobilized = false;
+
+  const overP   = haz?.overpressure || 0;
+  const thermal = haz?.thermalFlux || 0;
+  const fire    = haz?.fireHeat || 0;
+  const mmi     = haz?.mmi || 0;
+  const pga     = haz?.groundPga || 0;
+  const water   = haz?.waterDepth || 0;
+  const toxic   = haz?.toxicLevel || 0;
+  const coll    = haz?.collapseRisk || 0;
+  const sev     = haz?.severity || 0;
+  const sky     = _detectSkyThreat(ctx, h.x, h.z);
+
+  const hasPhysicalHazard = overP >= 0.04 || thermal >= 0.22 || fire >= 0.22
+    || mmi >= 4.2 || pga >= 0.10 || water >= 0.22 || toxic >= 0.26 || coll >= 0.30 || sev >= 0.25;
+
+  // Recover persistent disaster injury/casualty cleanly when city disasters are completely cleared
+  if (!hasPhysicalHazard && !sky) {
+    if (h._disState && h._disState !== 'none') {
+      h._disClearT = (h._disClearT || 0) + dt;
+      if (h._disClearT > 4.0) {
+        h._disState = 'none';
+        h._disTimer = 0;
+        h._disClearT = 0;
+        h.disasterPose = 'none';
+      } else if (h._disState === 'injured') {
+        out.active = true;
+        out.pose = 'injured_limp';
+        out.speedCap = 0.85;
+        h.disasterPose = 'injured_limp';
+        return out;
+      }
+    } else {
+      h.disasterPose = 'none';
+    }
+    return out;
+  }
+
+  h._disClearT = 0;
+  h._disTimer = (h._disTimer || 0) + dt;
+  const courage01 = (((h.seed || h.id || 1) * 2654435761) >>> 24) / 255;
+
+  // Direction away from hazard epicenter (or wind vector if source missing)
+  const srcX = Number.isFinite(haz?.sourceX) ? haz.sourceX : (sky ? sky.x : NaN);
+  const srcZ = Number.isFinite(haz?.sourceZ) ? haz.sourceZ : (sky ? sky.z : NaN);
+  let awayX = 1, awayZ = 0;
+  if (Number.isFinite(srcX) && Number.isFinite(srcZ)) {
+    const dx = h.x - srcX, dz = h.z - srcZ;
+    const dl = Math.hypot(dx, dz) || 1;
+    awayX = dx / dl; awayZ = dz / dl;
+  } else if (Math.hypot(haz?.windX || 0, haz?.windZ || 0) > 0.1) {
+    const wl = Math.hypot(haz.windX, haz.windZ);
+    awayX = haz.windX / wl; awayZ = haz.windZ / wl;
+  }
+
+  // 1) Persistent knocked-down / severe blast or collapse casualty
+  if (h._disState === 'casualty' || overP >= 0.42 || mmi >= 8.6 || coll >= 0.85) {
+    h._disState = 'casualty';
+    const vIdx = (h.id || 0) % 4;
+    const pose = vIdx === 0 ? 'fall_prone' : vIdx === 1 ? 'casualty_supine' : vIdx === 2 ? 'casualty_crumpled' : 'crawl_drag';
+    out.active = true;
+    out.pose = pose;
+    out.speedCap = pose === 'crawl_drag' ? 0.32 : 0;
+    out.fleeDirX = awayX;
+    out.fleeDirZ = awayZ;
+    out.isImmobilized = pose !== 'crawl_drag';
+    h.disasterPose = pose;
+    h.currentActivity = pose === 'crawl_drag' ? 'Merangkak menjauh dari reruntuhan' : 'Terdampak bencana (butuh evakuasi)';
+    return out;
+  }
+
+  // 2) Extreme blast impulse -> airborne flail / knockdown -> injured limp survival!
+  if (overP >= 0.16) {
+    h._disState = 'injured';
+    out.active = true;
+    out.pose = overP >= 0.28 ? 'airborne_flail' : 'stumble';
+    out.speedCap = overP >= 0.28 ? 0.55 : 1.35;
+    out.fleeDirX = awayX;
+    out.fleeDirZ = awayZ;
+    out.shelterPref = 'indoor_bunker';
+    h.disasterPose = out.pose;
+    h.currentActivity = 'Terhempas gelombang kejut';
+    return out;
+  }
+
+  // 3) Nuclear / intense thermal flash reflex (0..2.2 s shield eyes -> sprint to concrete indoor shelter!)
+  if (thermal >= 0.30 || (sky?.kind === 'nuclear' && (sky.age || 0) < 2.4)) {
+    const flashHold = 1.4 + courage01 * 1.1;
+    if (h._disTimer < flashHold) {
+      out.active = true;
+      out.pose = 'flash_blind';
+      out.speedCap = 0.25;
+      out.fleeDirX = awayX;
+      out.fleeDirZ = awayZ;
+      out.shelterPref = 'indoor_bunker';
+      h.disasterPose = 'flash_blind';
+      h.currentActivity = 'Melindungi mata dari kilatan panas';
+      return out;
+    }
+    out.active = true;
+    out.pose = 'sprint';
+    out.speedCap = 3.25;
+    out.fleeDirX = awayX;
+    out.fleeDirZ = awayZ;
+    out.shelterPref = 'indoor_bunker';
+    h.disasterPose = 'sprint';
+    h.currentActivity = 'Lari mencari perlindungan gedung beton';
+    return out;
+  }
+
+  // 4) Earthquake seismic stance: brace -> duck & cover near tall buildings -> evacuate to OPEN PARK!
+  if (mmi >= 4.2 || pga >= 0.10) {
+    const braceDur = 1.8 + courage01 * 1.4;
+    out.active = true;
+    out.shelterPref = 'open_park';
+    out.fleeDirX = awayX;
+    out.fleeDirZ = awayZ;
+    if (coll >= 0.32 || mmi >= 6.8) {
+      out.pose = 'duck_cover';
+      out.speedCap = 0.15;
+      out.isImmobilized = true;
+      h.currentActivity = 'Berjongkok melindungi kepala saat gempa kuat';
+    } else if (h._disTimer < braceDur && mmi >= 5.0) {
+      out.pose = 'quake_brace';
+      out.speedCap = 0.20;
+      out.isImmobilized = true;
+      h.currentActivity = 'Menahan keseimbangan saat gempa';
+    } else {
+      out.pose = mmi >= 5.8 ? 'stumble' : 'sprint';
+      out.speedCap = mmi >= 5.8 ? 1.65 : 2.95;
+      h.currentActivity = 'Evakuasi gempa menuju ruang terbuka Monas';
+    }
+    h.disasterPose = out.pose;
+    return out;
+  }
+
+  // 5) Looming Sky Threat (Meteor bolide approaching, Alien Tripod emergence OR overhead!)
+  if (sky && (sky.kind === 'meteor' || sky.kind === 'tripod' || sky.kind === 'tripod_emerge')) {
+    const aweDur = sky.kind === 'tripod_emerge' ? (0.8 + courage01 * 1.1) : (1.2 + courage01 * 1.6);
+    out.active = true;
+    if (h._disTimer < aweDur) {
+      out.pose = 'sky_awe';
+      out.speedCap = 0;
+      out.isImmobilized = true;
+      out.facingYaw = Math.atan2(-(sky.z - h.z), sky.x - h.x);
+      h.disasterPose = 'sky_awe';
+      h.currentActivity = sky.kind === 'tripod_emerge' ? 'Menatap panik retakan kemunculan Alien Tripod'
+        : sky.kind === 'tripod' ? 'Menatap panik ke arah Alien Tripod' : 'Menatap benda langit jatuh';
+      return out;
+    }
+    if (sky.kind === 'tripod' || sky.kind === 'tripod_emerge') {
+      const side = (h.id & 1) === 0 ? 1 : -1;
+      out.fleeDirX = awayX * 0.55 - awayZ * 0.83 * side;
+      out.fleeDirZ = awayZ * 0.55 + awayX * 0.83 * side;
+      out.shelterPref = 'indoor_bunker';
+      h.currentActivity = sky.kind === 'tripod_emerge'
+        ? 'Lari panik dari kemunculan Alien Tripod'
+        : 'Berpencar menghindari sapuan Alien Tripod';
+    } else {
+      out.fleeDirX = awayX;
+      out.fleeDirZ = awayZ;
+      out.shelterPref = 'away_radial';
+      h.currentActivity = 'Lari menjauh dari titik tumbukan meteor';
+    }
+    out.pose = 'sprint';
+    out.speedCap = sky.kind === 'tripod_emerge' ? 3.25 : 3.20;
+    h.disasterPose = 'sprint';
+    return out;
+  }
+
+  // 6) Flood wading vs Fire/Toxic smoke evacuation vs Injured survival limp
+  out.active = true;
+  out.fleeDirX = awayX;
+  out.fleeDirZ = awayZ;
+  if (water >= 0.22) {
+    out.pose = water >= 0.85 ? 'stumble' : 'none';
+    out.speedCap = clamp(1.10 - water * 0.48, 0.38, 1.02);
+    out.shelterPref = 'high_ground';
+    h.disasterPose = out.pose;
+    h.currentActivity = 'Menerjang genangan banjir menuju tempat tinggi';
+    return out;
+  }
+  if (h._disState === 'injured' || overP >= 0.05) {
+    h._disState = 'injured';
+    out.pose = 'injured_limp';
+    out.speedCap = 0.92;
+    out.shelterPref = 'away_radial';
+    h.disasterPose = 'injured_limp';
+    h.currentActivity = 'Berjalan pincang mengevakuasi diri';
+    return out;
+  }
+  out.pose = 'sprint';
+  out.speedCap = 3.05;
+  out.shelterPref = fire >= 0.22 || toxic >= 0.26 ? 'away_radial' : 'indoor_bunker';
+  h.disasterPose = 'sprint';
+  h.currentActivity = 'Evakuasi menjauhi zona bahaya';
+  return out;
+}

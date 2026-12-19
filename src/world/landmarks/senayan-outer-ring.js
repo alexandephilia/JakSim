@@ -1,3 +1,5 @@
+import { emitJiccHallB } from './jicc-hall-b.js';
+import { emitJiccConcourse, emitJiccFrontage } from './jicc-frontage.js';
 import { initGbkSoftballStand } from './gbk-softball-stands.js';
 import { parkVehicle } from '../../sim/parked-cars.js';
 import * as THREE from 'three';
@@ -10,13 +12,13 @@ import {
 import { put3DText, put3DTextOnRing } from './text-3d.js';
 
 /**
- * GREATER SENAYAN OUTER RING — 15 BESPOKE LANDMARKS & COMPLETE CONTEXTUAL STREETSCAPES
+ * GREATER SENAYAN OUTER RING — 16 BESPOKE LANDMARKS & COMPLETE CONTEXTUAL STREETSCAPES
  * ------------------------------------------------------------------------------------
  * Grounded in 2026 Google Maps Satellite + May/Jun 2025 & Nov 2024 Street View
  * (`docs/research/senayan-outer-ring-gate1.md`):
  *   1) Indonesia Arena GBK Outer Plaza & Gallery (`w754516403` — suppresses duplicate 9m shell!)
- *   2) Balai Sidang JCC Assembly Hall & Concourse (`w153303496` — replaces flat matte-orange slab!)
- *      + Exhibition Hall A (`w1371873079`)
+ *   2) Public concourse, Plenary Hall and south drop-off (`w153303496` + `w1371873079`).
+ *      + Exhibition Halls A (`w1371873079`) and B (`w1371873078`)
  *   3) GBK Baseball & Softball Stadium Grandstand (`w403720960`)
  *   4) Apartemen Senayan Residence Towers 1–3 (`w227727334`, `w227727336`, `w227727338`),
  *      Clubhouse (`w493601508`), interior turquoise lagoon pool deck & neoclassical `GATE 1`
@@ -36,8 +38,9 @@ import { put3DText, put3DTextOnRing } from './text-3d.js';
 
 export const SENAYAN_OUTER_RING_CURATION = {
   w754516403:  { n: 'Indonesia Arena GBK (Plasa & Galeri Luar)', h: 12.0, st: 2, t: 'stadium', own: true, note: 'Plasa granit bertingkat, galeri roster berlubang, pagar GBK & monumen huruf 3D INDONESIA ARENA yang menggantikan poligon duplikat 9 m di bawah Indonesia Arena (w29203124).' },
-  w153303496:  { n: 'Balai Sidang Jakarta Convention Center (Assembly Hall)', h: 16.0, st: 2, t: 'public', own: true, note: 'Kompleks Assembly Hall & Cendrawasih JCC berfasad batu travertin-kaca gelap, atap berusuk tembaga-terakota dengan skylight monitor, halaman utilitas MEP & huruf 3D JAKARTA CONVENTION CENTER.' },
-  w1371873079: { n: 'Hall A Jakarta Convention Centre', h: 16.5, st: 2, t: 'public', own: true, note: 'Sayap pameran selatan Hall A JCC sepanjang Jl. Gerbang Pemuda berkolonade putih, atap pameran berusuk perak-tembaga, kanopi drop-off & huruf 3D JCC HALL A.' },
+  w153303496:  { n: 'Jakarta International Convention Center · Balai Sidang', h: 20.2, st: 2, t: 'public', own: true, note: 'Plenary Hall berkubah toska, sayap atap hijau dan lobi utama di selatan. Nama fasad berasal dari dokumentasi publik 2024.' },
+  w1371873078: { n: 'Exhibition Hall B · Jakarta International Convention Center', h: 16, st: 1, t: 'public', own: true, note: 'Paviliun pameran; jejak OSM dan lobi publik terpisah. Bentuk atap merupakan rekonstruksi.' },
+  w1371873079: { n: 'Lobi Selatan JICC · Akses Hall A', h: 8.1, st: 2, t: 'public', own: true, note: 'Porte-cochère lobi utama dan pre-function Exhibition Hall A; garis tapak OSM tidak mewakili keseluruhan Hall A.' },
   w403720960:  { n: 'Tribun Stadion Softball GBK', h: 15.1, st: 2, t: 'stadium', own: true, note: 'Tribun terbuka dua sisi beratap baja miring dan galeri penghubung. Tinggi dan detail perkiraan.' },
   w227727334:  { n: 'Apartemen Senayan Residence Tower 1', h: 84.0, st: 2, t: 'apartments', own: true, note: 'Menara hunian neoklasik krem-beige Apartemen Senayan Residence Tower 1 berloggia balkon reses & atap mahkota limas merah-cokelat gelap dengan lentera cupola.' },
   w227727336:  { n: 'Apartemen Senayan Residence Tower 2', h: 84.0, st: 2, t: 'apartments', own: true, note: 'Menara hunian neoklasik krem-beige Apartemen Senayan Residence Tower 2 berloggia balkon reses & atap mahkota limas merah-cokelat gelap dengan lentera cupola.' },
@@ -68,7 +71,7 @@ export function initSenayanOuterRing(ctx) {
   const { frame, hip, safeInset, hollowParapet, polyLimasan } = ctx.LK;
   const {
     LMK, addDet, addFeat, archGlassPBR, archSolidPBR, box, cyl, edges, ext,
-    matAndesite, matCyanGlass, matTerra, matWhiteClean, spireM, stoneLM, woodLM,
+    matAndesite, matTerra, matWhiteClean, spireM, stoneLM, woodLM,
   } = ctx;
 
   // Register curated outdoor plazas/courts as sterile so procedural clutter never drops inside them
@@ -90,7 +93,6 @@ export function initSenayanOuterRing(ctx) {
   const matDarkCharc  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.44, metalness: 0.46 }), 'sorChrc', { scale: 0.38, wetK: 0.18 });
   const matBronze     = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x4b382c, roughness: 0.38, metalness: 0.54 }), 'sorBrz',  { scale: 0.36, wetK: 0.16 });
   const matSilverAcp  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xc9d1da, roughness: 0.34, metalness: 0.48 }), 'sorAcp',  { scale: 0.34, wetK: 0.16 });
-  const matCopperRoof = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0xa6583e, roughness: 0.52, metalness: 0.24 }), 'sorCop',  { scale: 0.38, wetK: 0.22 });
   const matRedBrown   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x5c2d24, roughness: 0.62, metalness: 0.08 }), 'sorRbr',  { scale: 0.40, wetK: 0.22 });
   const matDarkBrown  = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x5c3728, roughness: 0.58, metalness: 0.06 }), 'sorDbr',  { scale: 0.40, wetK: 0.22 });
   const matTealRoof   = archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x1e5c52, roughness: 0.48, metalness: 0.22 }), 'sorTeal', { scale: 0.38, wetK: 0.20 });
@@ -200,96 +202,28 @@ export function initSenayanOuterRing(ctx) {
     void ang;
   });
 
-  /* =========================================================================
-     2) BALAI SIDANG JAKARTA CONVENTION CENTER (`w153303496` + Hall A `w1371873079`)
-        Eliminates giant flat matte-orange generic slab (`vp10`) while strictly
-        clearing `jaksel-iconic-venues.js`'s Plenary Dome (`-2166, 3352`) and Hall B (`-2302, 3350`)!
-     ========================================================================= */
-  addDet('w153303496', ({ fid, ring }) => {
-    const H = 11.4;
-    const inGls = safeInset(ring, 0.65) || ring;
-    const inRf  = safeInset(ring, 1.30) || inGls;
-    // 1) Crisp white travertine podium base & recessed dark-glass concourse perimeter
-    LMK.put(matStone,      ext([ring], PLINTH_EMBED_Y, 0.65), fid);
-    LMK.put(matGlassDk,    ext([inGls], 0.65, H - 1.2), fid);
-    LMK.put(matTravertine, ext([ring], 0.65, 2.25), fid);
-    LMK.put(matWhite,      hollowParapet(ring, H - 1.2, H + 1.35, 0.0, 1.35), fid);
-    LMK.put(matDarkCharc,  hollowParapet(ring, H + 1.30, H + 1.55, -0.04, 1.42), fid);
-    LMK.put(matRoofDark,   ext([inRf], H - 1.0, H - 0.18), fid);
-
-    // 2) Exterior structural travertine pilasters on all major outer walls
-    for (const e of edges(ring, 12.0)) {
-      const nBay = Math.max(2, Math.floor(e.l / 7.5));
-      for (let k = 0; k <= nBay; k++) {
-        LMK.put(matTravertine, box(e.fr, (k / nBay) * e.l, -0.25, 0.65, 0.85, H - 0.55, 0.95), fid);
-      }
-      LMK.put(matWhite, box(e.fr, e.l * 0.5, -0.20, 6.2, e.l, 0.58, 0.72), fid);
-    }
-
-    // 3) Assembly Hall SE & Cendrawasih SW Standing-Seam Ribbed Terracotta-Copper Roofs + Skylight Monitors
-    //    (Strictly south of z >= 3418 so 100% clear of Plenary Dome at z=3352 and Hall B at z<=3401!)
-    const fAsm = frame(-2192.0, 3458.0, 0);
-    LMK.put(matWhite,      box(fAsm, 0, 0, H - 0.18, 128.0, 3.6, 66.0), fid);
-    LMK.put(matRoofDark,   box(fAsm, 0, 0, H + 3.40, 125.0, 0.28, 63.0), fid);
-    for (let u = -56; u <= 56; u += 11.2) {
-      LMK.put(matCopperRoof, box(fAsm, u, 0, H + 3.65, 7.6, 1.35, 60.0), fid);
-      LMK.put(matSilverAcp,  box(fAsm, u, 0, H + 5.00, 1.15, 0.28, 60.6), fid);
-    }
-    // Central clerestory skylight lantern + screened MEP chiller yard on Assembly roof
-    LMK.put(matSilverAcp, box(fAsm, -6, 0, H + 4.95, 58.0, 1.45, 9.5), fid);
-    LMK.put(matCyanGlass, box(fAsm, -6, 0, H + 6.35, 54.0, 0.24, 7.8), fid);
-    for (const [mu, mv] of [[44, -18], [44, 18]]) {
-      LMK.put(matDarkCharc, box(fAsm, mu, mv, H + 3.65, 16.0, 2.35, 11.5), fid);
-      LMK.put(matSilverAcp, box(fAsm, mu, mv, H + 6.00, 15.2, 0.24, 10.6), fid);
-    }
-
-    const fCen = frame(-2305.0, 3454.0, 0);
-    LMK.put(matWhite,      box(fCen, 0, 0, H - 0.18, 72.0, 2.9, 68.0), fid);
-    for (let v = -27; v <= 27; v += 10.8) {
-      LMK.put(matCopperRoof, box(fCen, 0, v, H + 2.70, 68.0, 1.10, 7.2), fid);
-      LMK.put(matCyanGlass,  box(fCen, 0, v, H + 3.80, 62.0, 0.22, 1.8), fid);
-    }
-
-    // 4) South Jl. Gerbang Pemuda Arrival Plaza & Warm Perimeter Lamps
-    for (let x = -2336; x <= -2140; x += 22) {
-      putWarmLamp(x, 3534.5, 6.0, matDarkCharc, fid);
-    }
+  /* JICC: one composite author for the public shell, dome and south frontage.
+     Hall B retains its own walls/roof. The OSM frontage strip intersects the
+     common ring; both ownership cuts happen before any cap is emitted. */
+  const jiccMats = {
+    stone: matTravertine, glass: matGlassDk, roof: matStone, paving: matStone, darkStone: matDarkCharc,
+    rail: matSilverAcp, trim: matBronze, ink: matDarkCharc, white: matWhite,
+    teal: archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x286b70, roughness:.52, metalness:.29 }), 'jiccPlenary', { scale:.38, wetK:.22 }),
+    green: archSolidPBR(new THREE.MeshStandardMaterial({ color: 0x637d55, roughness:.65, metalness:.21 }), 'jiccRoofLeaf', { scale:.39, wetK:.18 }),
+  };
+  addDet('w153303496', host => {
+    const source = id => {
+      const b=ctx.getB?.(id);
+      if (b?.baseRing || b?.ring) return b.baseRing || b.ring;
+      const raw=ctx.REC?.b?.find(x=>x.id===id)?.r?.[0];
+      return raw && ctx.pts2?.(raw);
+    };
+    emitJiccConcourse(ctx,host,{hallA:source('w1371873079'),hallB:source('w1371873078')},jiccMats);
   });
-
-  addDet('w1371873079', ({ fid, cx, cz, ring }) => {
-    const H = 16.2;
-    const b = ringBounds(ring);
-    const ang = dominantWallAngle(ring);
-    const fH = frame(b.cx, b.cz, ang);
-    const inGls = safeInset(ring, 0.65) || ring;
-    LMK.put(matStone,     ext([ring], PLINTH_EMBED_Y, 0.55), fid);
-    LMK.put(matGlassDk,   ext([inGls], 0.55, H - 1.4), fid);
-    LMK.put(matWhite,     ext([ring], 0.55, 2.1), fid);
-    LMK.put(matWhite,     hollowParapet(ring, H - 1.4, H + 1.25, 0.0, 1.15), fid);
-    LMK.put(matRoofDark,  ext([safeInset(ring, 1.1) || inGls], H - 1.2, H - 0.2), fid);
-    // Bold white colonnade pilasters & horizontal sun-brise fins facing Jl. Gerbang Pemuda (+Z)
-    for (const e of edges(ring, 12.0)) {
-      const nBay = Math.max(4, Math.floor(e.l / 7.2));
-      for (let k = 0; k <= nBay; k++) {
-        LMK.put(matWhite, box(e.fr, (k / nBay) * e.l, -0.30, 0.55, 0.78, H - 0.5, 1.05), fid);
-      }
-      LMK.put(matSilverAcp, box(e.fr, e.l * 0.5, -0.35, 7.6, e.l, 0.52, 0.85), fid);
-    }
-    // Ribbed standing-seam silver-copper exhibition roof bays across full 218 m hall
-    for (let u = -96; u <= 96; u += 12.0) {
-      LMK.put(matSilverAcp,  box(fH, u, 0, H - 0.15, 8.2, 1.45, 16.5), fid);
-      LMK.put(matCopperRoof, box(fH, u, 0, H + 1.28, 7.2, 0.28, 15.6), fid);
-    }
-    // Covered south main drop-off canopy + TRUE 3D `JCC HALL A`
-    LMK.put(matWhite,     box(fH, 0, 13.5, 5.4, 38.0, 0.85, 8.2), fid);
-    LMK.put(matWarmLit,   box(fH, 0, 13.5, 5.26, 34.0, 0.12, 6.4), fid);
-    for (const du of [-16, -5.5, 5.5, 16]) {
-      LMK.put(matTravertine, cyl(...fH.P(du, 16.8), PLINTH_EMBED_Y, 5.65, 0.42, 0.36, 10), fid);
-    }
-    put3DTextOnRing(LMK, edges, matWhite, 'JCC HALL A', ring, cx, cz, 0, 1, H - 0.55, 1.95, 0.38, fid, {
-      track: 0.16, embed: 0.22, carrierMat: matDarkCharc, maxFrac: 0.42,
-    });
+  addDet('w1371873078', ({ baseRing, ring, fid }) => {
+    emitJiccHallB(ctx, baseRing || ring, fid, { wall: matStone, roof: matSilverAcp });
   });
+  addDet('w1371873079', host => emitJiccFrontage(ctx,host,jiccMats));
 
   /* =========================================================================
      3) GBK Softball Stadium: two exposed seating banks and shared access.

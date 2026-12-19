@@ -19,6 +19,7 @@ import {
   createHumanMaterials,
   createHumanPropGeometries,
   createPedContactShadowResources,
+  packFreqCharAsh,
 } from '../../human-rig-bat.js';
 import {
   PROP_NONE,
@@ -58,7 +59,7 @@ function _lerpPhase01(a, b, alpha) {
 
 export function createHumanPresenter(ctx, opts = {}) {
   const { CFG, SLAB_CLIP, U, colorize, inView, patch, rep, scene } = ctx;
-  const maxPeds = opts.maxPeds ?? (CFG?.mobileLite ? 384 : 896);
+  const maxPeds = opts.maxPeds ?? (CFG?.mobileLite ? 640 : 1600);
 
   const pedGeo = createHumanGeometry();
   const pedGeoLo = createMesoHumanGeometry();
@@ -151,7 +152,7 @@ export function createHumanPresenter(ctx, opts = {}) {
   scene.add(umbMesh);
 
   const propGeos = createHumanPropGeometries();
-  const PROP_CAP = Math.min(320, maxPeds);
+  const PROP_CAP = Math.min(480, maxPeds);
   const _mkProp = (geo) => {
     const m = new THREE.InstancedMesh(geo, umbMat, PROP_CAP);
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -191,9 +192,12 @@ export function createHumanPresenter(ctx, opts = {}) {
   const pPropR     = new Float32Array(maxPeds);
   const pPropG     = new Float32Array(maxPeds);
   const pPropB     = new Float32Array(maxPeds);
+  const pTumbleP   = new Float32Array(maxPeds);
+  const pTumbleR   = new Float32Array(maxPeds);
 
   const _sample = { x: 0, y: 0, z: 0, yaw: 0, mv: 0, stride: 0, sit: 0, umb: 0, scale: 1 };
   const _M = new THREE.Matrix4(), _Q = new THREE.Quaternion();
+  const _Eul = new THREE.Euler(0, 0, 0, 'YXZ');
   const _P = new THREE.Vector3(), _S = new THREE.Vector3();
   const _col = new THREE.Color();
   const _batHalf = humanMats.bat?.halfData || null;
@@ -206,7 +210,7 @@ export function createHumanPresenter(ctx, opts = {}) {
   function pushHuman(h) {
     const idx = pool.count;
     if (idx >= maxPeds) return -1;
-    const sc = 1.05;
+    const sc = 1.05 * (Number.isFinite(h._disScale) ? h._disScale : 1.0);
     pool.push(
       h.prevX, h.prevY, h.prevZ, h.prevYaw, h.prevMv, h.prevStride, h.prevSit, h.prevUmb, 0, sc,
       h.x, h.y, h.z, h.yaw, h.mv, h.stride, h.sit, h.umb, 0, sc,
@@ -220,12 +224,12 @@ export function createHumanPresenter(ctx, opts = {}) {
     pAnim0[o4 + 3] = h.clipBlend;
     pAnim1[o4]     = h.upperClip;
     pAnim1[o4 + 1] = h.upperWeight;
-    pAnim1[o4 + 2] = 0;
+    pAnim1[o4 + 2] = h.turnLean || 0;
     pAnim1[o4 + 3] = h.slopePitch || 0;
     pMeta[o4]      = h.seed24;
     pMeta[o4 + 1]  = h.ageBuildRain;
     pMeta[o4 + 2]  = h.traitWord;
-    pMeta[o4 + 3]  = h.freqJitter || 1.0;
+    pMeta[o4 + 3]  = packFreqCharAsh(h.freqJitter || 1.0, h._charAmt || 0, h._ashAmt || 0);
     pPhPrev[idx]   = h.prevAnimPhase;
     pPhCurr[idx]   = h.animPhase;
     pUpperW[idx]   = h.upperWeight;
@@ -236,8 +240,25 @@ export function createHumanPresenter(ctx, opts = {}) {
     pPropR[idx]    = h.propR;
     pPropG[idx]    = h.propG;
     pPropB[idx]    = h.propB;
+    pTumbleP[idx]  = h.tumblePitch || 0;
+    pTumbleR[idx]  = h.tumbleRoll || 0;
     return idx;
   }
+
+  const _writeInstMat = (dst, mO, tp, tr, sx, sy, sz, cy, syaw) => {
+    if (Math.abs(tp) > 0.005 || Math.abs(tr) > 0.005) {
+      _Eul.set(tr, _sample.yaw, tp, 'YXZ'); _Q.setFromEuler(_Eul);
+      _M.compose(_P.set(_sample.x, _sample.y + 0.90 * sy, _sample.z), _Q, _S.set(sx, sy, sz));
+      const me = _M.elements;
+      me[12] -= me[4] * 0.90; me[13] -= me[5] * 0.90; me[14] -= me[6] * 0.90;
+      for (let mi = 0; mi < 16; mi++) dst[mO + mi] = me[mi];
+    } else {
+      dst[mO] = cy * sx; dst[mO + 1] = 0; dst[mO + 2] = -syaw * sx; dst[mO + 3] = 0;
+      dst[mO + 4] = 0; dst[mO + 5] = sy; dst[mO + 6] = 0; dst[mO + 7] = 0;
+      dst[mO + 8] = syaw * sz; dst[mO + 9] = 0; dst[mO + 10] = cy * sz; dst[mO + 11] = 0;
+      dst[mO + 12] = _sample.x; dst[mO + 13] = _sample.y; dst[mO + 14] = _sample.z; dst[mO + 15] = 1;
+    }
+  };
 
   function interpolate(alpha = 1.0) {
     lastAlpha = alpha;
@@ -281,43 +302,43 @@ export function createHumanPresenter(ctx, opts = {}) {
       const phNow = _lerpPhase01(pPhPrev[i], pPhCurr[i], alpha);
       const upperClip = pAnim1[srcO] | 0;
       const upperW = pUpperW[i];
+      const turnLean = pAnim1[srcO + 2];
       const slopePitch = pAnim1[srcO + 3];
       const seed24 = pMeta[srcO];
       const ageBuildRain = pMeta[srcO + 1];
       const traitWord = pMeta[srcO + 2];
       const freqJ = pMeta[srcO + 3];
+      const rawFreqJ = freqJ >= 16.0 ? (0.80 + (freqJ - Math.floor(freqJ)) * 0.45) : freqJ;
+      const tp = pTumbleP[i], tr = pTumbleR[i];
+      const suppressGear = Math.abs(tp) > 0.25 || Math.abs(tr) > 0.25 || _sample.scale < 0.7;
 
       if (isNear && visHi < maxPeds) {
         const k = visHi++;
-        const mO = k * 16;
-        ma[mO] = cy * sx;  ma[mO + 1] = 0;  ma[mO + 2] = -syaw * sx; ma[mO + 3] = 0;
-        ma[mO + 4] = 0;    ma[mO + 5] = sy; ma[mO + 6] = 0;          ma[mO + 7] = 0;
-        ma[mO + 8] = syaw * sz; ma[mO + 9] = 0; ma[mO + 10] = cy * sz; ma[mO + 11] = 0;
-        ma[mO + 12] = _sample.x; ma[mO + 13] = _sample.y; ma[mO + 14] = _sample.z; ma[mO + 15] = 1;
+        _writeInstMat(ma, k * 16, tp, tr, sx, sy, sz, cy, syaw);
         const cO = k * 3;
         mc[cO] = pool.colR[i]; mc[cO + 1] = pool.colG[i]; mc[cO + 2] = pool.colB[i];
         const dstO = k * 4;
         a0[dstO] = clipA; a0[dstO + 1] = phNow; a0[dstO + 2] = clipB; a0[dstO + 3] = clipBlend;
-        a1[dstO] = upperClip; a1[dstO + 1] = upperW; a1[dstO + 2] = 0; a1[dstO + 3] = slopePitch;
+        a1[dstO] = upperClip; a1[dstO + 1] = upperW; a1[dstO + 2] = turnLean; a1[dstO + 3] = slopePitch;
         aM[dstO] = seed24; aM[dstO + 1] = ageBuildRain; aM[dstO + 2] = traitWord; aM[dstO + 3] = freqJ;
 
         // 1) Hand-anchored umbrella (tracks raised right hand!)
-        if (_sample.umb > 0.04 && nUmb < maxPeds && _batHalf) {
+        if (!suppressGear && _sample.umb > 0.04 && nUmb < maxPeds && _batHalf) {
           composeUmbrellaWorldMatrix(
             _batHalf, clipA | 0, phNow, clipB | 0, clipBlend,
-            upperClip, upperW, uTimeVal, freqJ, seed24, traitWord, ageBuildRain, slopePitch,
+            upperClip, upperW, uTimeVal, rawFreqJ, seed24, traitWord, ageBuildRain, slopePitch,
             _sample.x, _sample.y, _sample.z, _sample.yaw, sx, sy, sz, _sample.umb, _sample.sit,
-            _P, _Q, _S, _M
+            _P, _Q, _S, _M, turnLean
           );
           umbMesh.setMatrixAt(nUmb, _M);
           _col.setRGB(pool.umbR[i], pool.umbG[i], pool.umbB[i]);
           umbMesh.setColorAt(nUmb++, _col);
         }
 
-        // 2) Exact GPU-parity Bone-Socketed Bags & Props (torso slings stay visible even when seated/umbrella!)
+        // 2) Exact GPU-parity Bone-Socketed Bags & Props (torso slings & strapped guitars stay flush!)
         const pType = pPropType[i];
-        const isTorsoBag = pType === PROP_SLING || pType === PROP_SHOULDER_BAG;
-        const showProp = pType > PROP_NONE && _batHalf
+        const isTorsoBag = pType === PROP_SLING || pType === PROP_SHOULDER_BAG || pType === PROP_GUITAR;
+        const showProp = !suppressGear && pType > PROP_NONE && _batHalf
           && (isTorsoBag ? (_sample.sit < 0.85) : (_sample.umb < 0.25 && _sample.sit < 0.30));
         if (showProp) {
           const targetMesh = propByType[pType];
@@ -325,9 +346,9 @@ export function createHumanPresenter(ctx, opts = {}) {
           if (targetMesh && pSlot < PROP_CAP) {
             composePropWorldMatrix(
               _batHalf, pType, clipA | 0, phNow, clipB | 0, clipBlend,
-              upperClip, upperW, uTimeVal, freqJ, seed24, traitWord, ageBuildRain, slopePitch,
+              upperClip, upperW, uTimeVal, rawFreqJ, seed24, traitWord, ageBuildRain, slopePitch,
               _sample.x, _sample.y, _sample.z, _sample.yaw, sx, sy, sz, _sample.mv,
-              _P, _Q, _S, _M
+              _P, _Q, _S, _M, turnLean
             );
             targetMesh.setMatrixAt(pSlot, _M);
             _col.setRGB(pPropR[i], pPropG[i], pPropB[i]);
@@ -337,20 +358,16 @@ export function createHumanPresenter(ctx, opts = {}) {
         }
       } else if (visLo < maxPeds) {
         const k = visLo++;
-        const mO = k * 16;
-        mMa[mO] = cy * sx;  mMa[mO + 1] = 0;  mMa[mO + 2] = -syaw * sx; mMa[mO + 3] = 0;
-        mMa[mO + 4] = 0;    mMa[mO + 5] = sy; mMa[mO + 6] = 0;          mMa[mO + 7] = 0;
-        mMa[mO + 8] = syaw * sz; mMa[mO + 9] = 0; mMa[mO + 10] = cy * sz; mMa[mO + 11] = 0;
-        mMa[mO + 12] = _sample.x; mMa[mO + 13] = _sample.y; mMa[mO + 14] = _sample.z; mMa[mO + 15] = 1;
+        _writeInstMat(mMa, k * 16, tp, tr, sx, sy, sz, cy, syaw);
         const cO = k * 3;
         mMc[cO] = pool.colR[i]; mMc[cO + 1] = pool.colG[i]; mMc[cO + 2] = pool.colB[i];
         const dstO = k * 4;
         mA0[dstO] = clipA; mA0[dstO + 1] = phNow; mA0[dstO + 2] = clipB; mA0[dstO + 3] = clipBlend;
-        mA1[dstO] = upperClip; mA1[dstO + 1] = upperW; mA1[dstO + 2] = 0; mA1[dstO + 3] = slopePitch;
+        mA1[dstO] = upperClip; mA1[dstO + 1] = upperW; mA1[dstO + 2] = turnLean; mA1[dstO + 3] = slopePitch;
         mAM[dstO] = seed24; mAM[dstO + 1] = ageBuildRain; mAM[dstO + 2] = traitWord; mAM[dstO + 3] = freqJ;
       }
 
-      if (nShad < maxPeds) {
+      if (!suppressGear && nShad < maxPeds) {
         const sr = 0.42 * sx;
         const so = nShad++ * 16;
         sMa[so] = sr; sMa[so + 1] = 0; sMa[so + 2] = 0; sMa[so + 3] = 0;

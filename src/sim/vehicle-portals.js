@@ -265,7 +265,12 @@ export function createVehiclePortalRegistry() {
     return { edge: bestE, s: bestS, curbX: bestCx, curbZ: bestCz, tx: bestTx, tz: bestTz };
   }
 
+  let _barrierGraph = null;
   function _addPortal(p) {
+    if (_barrierGraph && p.kind !== VPORTAL_DEADEND && Number.isFinite(p.throatX) && Number.isFinite(p.curbX)) {
+      if (_barrierGraph.segmentCrossesBarrier(p.curbX, p.curbZ, p.throatX, p.throatZ, 0.25)) return false;
+      if (_barrierGraph.curveCrossesBarrier(p, true, evalPortalPathInto, 6, 0.22)) return false;
+    }
     const dk = `${p.edge.i}:${Math.round(p.edgeS / 6)}`;
     if (seenKeys.has(dk)) return false;
     seenKeys.add(dk);
@@ -297,9 +302,10 @@ export function createVehiclePortalRegistry() {
    * Stage-0 eager build from `EDGES`, `ROADS` (short service curb-cuts), `AREAS` (`pa` parking lots),
    * and optional `MODB` / `PARCEL_STORE` so portals exist citywide from Frame 1 (including overview zoom!).
    */
-  function build({ edges = [], roads = [], areas = [], pts2 = null, buildings = [], parcelStore = null, railStations = [] } = {}) {
+  function build({ edges = [], roads = [], areas = [], pts2 = null, buildings = [], parcelStore = null, railStations = [], barrierGraph = null } = {}) {
     if (_built) return api;
     _built = true;
+    _barrierGraph = barrierGraph || null;
     _indexEdges(edges);
 
     /* 1) Interior dead-end edges (!e.out.length && !e.atSlab && !e.uTurn): give every dead-end a physical driveway throat! */

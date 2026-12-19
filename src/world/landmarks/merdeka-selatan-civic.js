@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mkOfficialLogoMat, mountLogoOnFrame } from './official-logos.js';
 import { civicKit } from './civic-kit.js';
 import * as SP from './merdeka-selatan-plan.js';
+import { getFloralMats, makeBotanicalBushGeo } from '../vegetation/floral-props.js';
 
 export function initMerdekaSelatanCivic(ctx) {
   const { LMK, LMSKIP, REC, addDet, box, cyl, edges, ext, goldM, lampLM, matAndesite, matSolar, orient, pts2, stoneLM, w1Pool } = ctx;
@@ -12,7 +13,8 @@ export function initMerdekaSelatanCivic(ctx) {
   const site = (m, g) => LMK.put(m, g, -1);
   const slab = (m, x0, x1, z0, z1, y0, y1, fid = -1) => LMK.put(m, box(frame((x0 + x1) / 2, (z0 + z1) / 2, 0), 0, 0, y0, x1 - x0, y1 - y0, z1 - z0), fid);
   const north = (x, z) => outFrame(x, z, 0, -1);
-  const bush = (x, z, y, r = 0.55) => site(hedge, new THREE.SphereGeometry(r, 9, 7).scale(1, 0.85, 1).translate(x, y + r * 0.7, z));
+  const { bushMat } = getFloralMats(ctx);
+  const bush = (x, z, y, r = 0.55) => site(bushMat, makeBotanicalBushGeo(x, y, z, r * 1.15, r * 1.45, 0, ((Math.abs(Math.round(x + z)) % 3) === 0 ? 4 : 2), Math.abs(Math.round(x * 7 + z * 13))));
   const flag = (x, z, h, kind = 'id') => {
     const f = frame(x, z, 0.2);
     site(stoneLM, cyl(x, z, 0, 0.6, 0.9, 0.75, 8)); site(lattice, cyl(x, z, 0.6, h, 0.11, 0.06, 8)); site(gold, new THREE.SphereGeometry(0.16, 8, 6).translate(x, h + 0.72, z));

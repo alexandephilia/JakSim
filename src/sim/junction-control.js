@@ -344,12 +344,39 @@ export function synthesizeSignalPlan(junction) {
         });
       }
     } else {
-      /* Standard 2- or 3-axis opposing-through phasing with permissive right turns (yielding via foe matrix) */
+      /* Standard 2- or 3-axis opposing-through phasing with leading protected right-turn on major multi-lane arterials */
       for (let g = 0; g < Math.min(axisGroups.length, 4); g++) {
         const grp = axisGroups[g];
         const isMajor = grp.armIndices.some(i => arms[i].priority >= 4);
         const otherArms = [];
         for (let i = 0; i < nArms; i++) if (!grp.armIndices.includes(i)) otherArms.push(i);
+
+        // Leading Protected Right-Turn phase (ATCS Dishub DKI) on major >=3-lane opposing arterials
+        if (g === 0 && axisGroups.length >= 2 && grp.armIndices.length >= 2) {
+          const majorWideArms = grp.armIndices.filter(i => arms[i].priority >= 5 && arms[i].lanes >= 3);
+          const hasRightTurn = majorWideArms.length >= 2 && Array.isArray(junction.movements)
+            && junction.movements.some(m => majorWideArms.includes(m.armIdx) && m.turnKind === TURN_RIGHT);
+          if (hasRightTurn) {
+            phases.push({
+              id: phases.length,
+              kind: 'protected_right',
+              protectedArms: majorWideArms.slice(),
+              protectedRightOnly: true,
+              allowStraight: false,
+              allowLeft: false,
+              allowRight: true,
+              permissiveRight: false,
+              pedSafe: false,
+              pedSafeArms: otherArms,
+              minGreen: 5,
+              baseGreen: 8,
+              maxGreen: 13,
+              yellowSec: Math.max(2.5, yellowSec - 0.5),
+              allRedSec,
+            });
+          }
+        }
+
         phases.push({
           id: phases.length,
           kind: 'axis',
@@ -1082,8 +1109,25 @@ export function buildJunctionTopology({
     const nonTollArms = j.arms.filter(a => !a.isToll);
     if (j.control === CTRL_SIGNALIZED && nonTollArms.length >= 1 && (j.roadCount >= 2 || j.osmSigNodes.some(s => s.crossing))) {
       j.plan = synthesizeSignalPlan(j);
-      const phaseOffset = hj(Math.round(j.x), Math.round(j.z)) * j.plan.totalCycle;
-      /* Deterministic initial phase state from spatial hash (zero Math.random!) */
+      /* ATCS Jakarta Corridor Green-Wave Progression: coordinate arterial spines by travel time
+         (coordAlongCorridor / designCruiseSpeed) instead of isolated random spatial hashes! */
+      let atcsCorridor = null;
+      let phaseOffset = hj(Math.round(j.x), Math.round(j.z)) * j.plan.totalCycle;
+      if (j.maxPriority >= 4) {
+        if (j.x >= -950 && j.x <= -320 && j.z >= -1800 && j.z <= 5200) {
+          atcsCorridor = 'thamrin_sudirman';
+          phaseOffset = ((j.z + 2000) / 11.5) % Math.max(1, j.plan.totalCycle);
+        } else if (j.x >= -950 && j.x <= 950 && j.z >= -1920 && j.z <= -180) {
+          atcsCorridor = 'merdeka_gambir';
+          phaseOffset = ((j.x + 1200) / 10.5) % Math.max(1, j.plan.totalCycle);
+        } else if ((j.z >= 2200 && j.z <= 4400) || (j.x >= -4450 && j.x <= -1750)) {
+          atcsCorridor = 'gatsu_sparman';
+          phaseOffset = ((j.x + 4500) / 12.0) % Math.max(1, j.plan.totalCycle);
+        }
+      }
+      j.atcsCorridor = atcsCorridor;
+      j.atcsOffsetSec = +phaseOffset.toFixed(2);
+      /* Deterministic initial phase state (ATCS green-wave coordinated on arterial spines!) */
       let rem = phaseOffset % Math.max(1, j.plan.totalCycle);
       for (let p = 0; p < j.plan.phases.length; p++) {
         const ph = j.plan.phases[p];
@@ -1605,9 +1649,77 @@ export class UnifiedJunctionController {
     if (j.subState === 'R') return 'r'; // Strict All-Red clearance!
     const ph = j.plan.phases[j.phaseIdx];
     if (!ph || !ph.protectedArms.includes(armIdx)) return 'r';
+    if (ph.protectedRightOnly) {
+      const isRightOrU = turnKind === TURN_RIGHT || turnKind === TURN_UTURN;
+      if (!isRightOrU) return 'r';
+      return j.subState === 'y' ? 'y' : 'G';
+    }
     if (j.subState === 'y') return 'y';
     if ((turnKind === TURN_RIGHT || turnKind === TURN_UTURN) && ph.permissiveRight) return 'g';
     return 'G';
+  }
+
+  /**
+   * Safe world-coordinate pedestrian signal query (`(x, z) -> { found, signal, junctionId, armIdx }`).
+   * Prevents coordinate-vs-ID mismatches and automatically locates the nearest signalized crosswalk/arm.
+   */
+  queryPedestrianSignalAt(x, z, maxDistM = 18, out = null) {
+    const res = out || { found: false, signal: 'G', remainingSec: 99, isAmber: false, junctionId: -1, armIdx: -1 };
+    res.found = false;
+    res.signal = 'G';
+    res.remainingSec = 99;
+    res.isAmber = false;
+    res.junctionId = -1;
+    res.armIdx = -1;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return res;
+    let bestD2 = maxDistM * maxDistM;
+    let bestJ = -1, bestArm = -1;
+    for (let i = 0; i < this.signalized.length; i++) {
+      const j = this.signalized[i];
+      const dxJ = j.x - x, dzJ = j.z - z;
+      const rad = (j.boxRadius || 16) + maxDistM + 8;
+      if (dxJ * dxJ + dzJ * dzJ > rad * rad) continue;
+      if (j.crosswalks && j.crosswalks.length) {
+        for (let ci = 0; ci < j.crosswalks.length; ci++) {
+          const cw = j.crosswalks[ci];
+          const mx = cw.xw?.mid?.[0] ?? cw.xw?.x;
+          const mz = cw.xw?.mid?.[1] ?? cw.xw?.z;
+          if (!Number.isFinite(mx) || !Number.isFinite(mz)) continue;
+          const d2 = (mx - x) * (mx - x) + (mz - z) * (mz - z);
+          if (d2 < bestD2) { bestD2 = d2; bestJ = j.id; bestArm = cw.armIdx; }
+        }
+      }
+      if (bestJ < 0 && j.arms) {
+        for (let ai = 0; ai < j.arms.length; ai++) {
+          const arm = j.arms[ai];
+          const d2 = (arm.stopX - x) * (arm.stopX - x) + (arm.stopZ - z) * (arm.stopZ - z);
+          if (d2 < bestD2) { bestD2 = d2; bestJ = j.id; bestArm = ai; }
+        }
+      }
+    }
+    if (bestJ >= 0) {
+      res.found = true;
+      res.junctionId = bestJ;
+      res.armIdx = bestArm;
+      const sig = this.getPedestrianSignal(bestJ, bestArm);
+      res.signal = sig;
+      res.isAmber = sig === 'y';
+      const j = this.junctions[bestJ];
+      if (sig === 'r') {
+        res.remainingSec = 0;
+      } else if (j) {
+        const remG = Math.max(0, (j.curGreenTarget || 0) - (j.phaseElapsed || 0));
+        const remY = j.subState === 'y' ? Math.max(0, (j.yellowDur || 3.0) - (j.subElapsed || 0)) : 0;
+        res.remainingSec = j.subState === 'y' ? remY : remG;
+      }
+    }
+    return res;
+  }
+
+  recordPedestrianDemandAt(x, z, count = 1, maxDistM = 18) {
+    const q = this.queryPedestrianSignalAt(x, z, maxDistM);
+    if (q.found) this.recordPedestrianDemand(q.junctionId, q.armIdx, count);
+    return q.found;
   }
 
   /**
@@ -2106,9 +2218,16 @@ export class UnifiedJunctionController {
     for (const list of this.reservations.values()) activeRes += list.length;
     let totalDischarge = 0;
     let apillBoundArms = 0, totalSigArms = 0;
+    let atcsCoordinatedJunctions = 0, protectedRightPhases = 0;
     for (let i = 0; i < this.signalized.length; i++) {
       const j = this.signalized[i];
       totalDischarge += j.dischargeCount;
+      if (j.atcsCorridor) atcsCoordinatedJunctions++;
+      if (j.plan?.phases) {
+        for (let pi = 0; pi < j.plan.phases.length; pi++) {
+          if (j.plan.phases[pi].protectedRightOnly) protectedRightPhases++;
+        }
+      }
       for (let a = 0; a < j.arms.length; a++) {
         if (j.arms[a].isToll || j.arms[a].demotedUnbound) continue;
         totalSigArms++;
@@ -2118,6 +2237,8 @@ export class UnifiedJunctionController {
     return {
       ...this.topology.audit,
       ...this.stats,
+      atcsCoordinatedJunctions,
+      protectedRightPhases,
       activeReservations: activeRes,
       totalQueueDischarge: totalDischarge,
       totalSignalizedArms: totalSigArms,

@@ -4,6 +4,7 @@
 // vapour jet and ballistic curtain of the first seconds.
 export const meteorFieldGLSL = /* glsl */`
 uniform sampler2D tMeteorVol;
+uniform vec4 uSweepEvent, uMushEvent;
 uniform vec4 uMeteorVolGrid;
 // x opacity, y unused, z dust brightness, w detail noise (meteor-volume.js METEOR_LOOK).
 uniform vec4 uMeteorLook;
@@ -207,11 +208,13 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
     vec3 nukeFc = box.xyz;
     float nukeFs2 = 1., nukeFk = 0.;
     vec3 nukeCol = vec3(1., .52, .14);
-    if (info.x > .5 && uMushCount > 0 && thermBounce > .001) {
+    float nukeAsh = 1.;
+    if (info.x == 1. && uMushCount > 0 && thermBounce > .001) {
       for (int m = 0; m < 4; m++) {
         if (m >= uMushCount) break;
         int mk = m * 11;
-        if (distance(box.xz, uMush[mk].xz) > box.w * .25) continue;
+        // Fluid slots and camera-sorted mushrooms have independent ordering.
+        if (uSweepEvent[i] != uMushEvent[m]) continue;
         float mAlpha = uMush[mk + 4].x;
         float mAge = uMush[mk + 5].w;
         float mDome = uMush[mk + 10].w;
@@ -221,13 +224,15 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
         nukeFs2 = mSpan * mSpan * mix(.62, .95, mDome);
         float mFlash = nukeFlash(mAge), mPulse = nukePulse(mAge);
         nukeFk = mAlpha * (2.2 * mFlash + 1.65 * mPulse + 1.25 * mDome + .95 * mGlow);
-        nukeCol = mix(vec3(1., .44, .10), vec3(1., .88, .66), clamp(mFlash + .55 * mPulse + .35 * mDome, 0., 1.));
+        nukeCol = mushLight(uMushTint[m].rgb, mFlash + .55 * mPulse + .35 * mDome);
+        nukeAsh = mix(1., uMushTint[m].w, mAlpha * min(1., mGlow + mDome));
         break;
       }
     }
     vec2 dirH = fDir.xy;
     float skew = fDir.z, raySeed = fDir.w;
     float age = info.z, crater = info.w;
+    vec3 mineral = info.x == 1. ? burstDust(age, .5) : vec3(0.);
     float contactY = uMeteorContactY[i];
     // info.x == 2: rift Phase 3-4 hollow aftermath (shares exact meteor raymarch/dither/bisection/6-tap shadow, zero kinetic jet/curtain).
     // info.y == 1: alien active inward vortex; info.y == 2: colossal stride dust; info.y == 3: tripod death aftermath.
@@ -557,9 +562,7 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
       float temp = 1. - exp(-V.b * MC.w);
       float gritShare = V.g / max(1e-4, V.r + V.g);
       float sootShare = clamp((V.a * sootExt) / max(1e-5, .05 * V.r + .028 * V.g + sootExt * V.a), 0., 1.);
-      // Nuclear starts as pulverized concrete grey across the whole fresh blast
-      // ring before evolving smoothly into weathered mineral ash; meteor cools
-      // radially outward from its incandescent excavation core.
+      // Only the nuclear slot uses the settling palette shared with the skirt.
       float rNorm = clamp(rDist / max(45., box.w * .52), 0., 1.4);
       float spatialCool = info.x > .5
         ? exp(-age / max(.5, VI.w) * (.85 + .22 * rNorm))
@@ -576,6 +579,10 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
           ? mix(isDeath > .5 ? MD.rgb : mix(MD.rgb, MC.rgb, .72), MC.rgb, smoothstep(.002, .022, sigma))
           : mix(MC.rgb, MD.rgb, clamp(smoothstep(0., .75, 1. - warm) + (nMix - .5) * 2. * ME.w, 0., 1.));
       if (isAlien < .5) dustAlbedo = mix(dustAlbedo, ME.rgb, gritShare * (isStride > .5 ? .55 : .8));
+      if (info.x == 1.) {
+        float relief = clamp(.83 + .38 * nMix - .20 * gritShare, .62, 1.18);
+        dustAlbedo = mineral * relief;
+      }
       // Unify aging tripod-death dust toward the same weathered pale-ash palette as drifting rift-rebound clouds.
       if (isDeath > .5 && MG.w > .005) {
         vec3 ashUni = mix(vec3(.56, .55, .53), vec3(.75, .76, .77), smoothstep(.002, .026, sigma));
@@ -588,6 +595,7 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
       }
       vec3 skyTint = uSkyHorColG / max(1e-3, dot(uSkyHorColG, vec3(.3, .59, .11))) * dot(dustAlbedo, vec3(.3, .59, .11));
       float atmosK = (isStride > .5 && isDeath < .5) ? MD.w * .28 : MD.w;
+      if (info.x == 1.) atmosK = MD.w * .28;
       dustAlbedo = mix(dustAlbedo, skyTint, (1. - smoothstep(.0015, .02, sigma)) * atmosK * (1. - .6 * sootShare));
       // Wet-surface optical coupling during rain: damp mineral dust darkens and
       // shifts slightly toward cool muted wet slate instead of staying dry-pale.
@@ -598,12 +606,13 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
       // Absorbing soot species pulls albedo deep dark and cuts multiple scattering (clears out as rebound smoke turns white!).
       float sootVis = sootShare * (isAlien > .5 ? .62 : .88) * (1.0 - 0.86 * alienWhiten);
       dustAlbedo = mix(dustAlbedo, MF.rgb, sootVis);
-      dustAlbedo *= uMeteorLook.z;
+      dustAlbedo *= uMeteorLook.z * nukeAsh;
       float scatterEff = 1. - .48 * sootShare;
       float dustGlow = MA.w * exp(-age / max(.1, MB.w)) * smoothstep(.26, .92, temp) * temp;
       vec3 dustEmit = isAlien > .5
         ? mix(vec3(1.05, 0.0, 0.22), vec3(1.95, 0.03, 0.42), smoothstep(.35, 1., temp)) * smoothstep(.18, .82, temp) * MA.w * (.26 / (1. + 1.05 * nightBoost)) * uAlienDbgA.z * uAlienOpt2.z
         : mix(MB.rgb, MA.rgb, smoothstep(.50, 1., temp)) * dustGlow;
+      if (nukeFk > .005) dustEmit = mix(dustEmit, nukeCol * dustGlow, min(1., nukeFk));
       vec3 curtAlbedo = mix(vec3(.24, .21, .18), vec3(.48, .43, .37), clamp((p.y - contactY) / max(8., curtCurH), 0., 1.));
       float curtShare = curtSigma / max(1e-6, curtSigma + dust);
       vec3 albedo = mix(dustAlbedo, curtAlbedo, curtShare);
@@ -637,9 +646,11 @@ vec3 meteorField(vec3 hdr, vec3 surface, vec3 ray, float limit) {
         vec3 dfN = wp - nukeFc;
         float fbAtten = nukeFs2 / (nukeFs2 + dot(dfN, dfN));
         float inward = .55 + .45 * max(0., dot(normalize(nukeFc - wp + vec3(0., 1e-4, 0.)), -ray));
-        // Subtle in daylight (competing with sun so early sweep stays crisp concrete grey),
-        // dramatic localized inner-wall glow at night while outer sweep stays dark indigo.
-        float fbDayNight = mix(.22, 1.05, nightBoost);
+        // Keep reflected heat anchored below the rising fireball.
+        float baseAtten = nukeFs2 / (nukeFs2 + 5. * rDist * rDist + 12. * hRel * hRel);
+        fbAtten = fbAtten * mix(.08, 1., smoothstep(.04, .52, baseAtten))
+                + baseAtten * (.45 + .55 * (1. - gritShare));
+        float fbDayNight = mix(.42, 1.05, nightBoost);
         lit += nukeCol * nukeFk * thermBounce * fbAtten * inward * (1. - .38 * sootShare) * fbDayNight * min(1., ext * 28.) * wind.z;
       }
       if (thermBounce > .001 && ext > 1e-4 && uFireLights[0].w > 0.) {

@@ -83,34 +83,64 @@ vec3 bldWallBase(vec4 inf, float packed, vec3 bpos, out vec4 win) {
       bool marbleS = inf.y > 3.5 && inf.y < 4.5, ruko = inf.y > 6.5;
       if ((inf.y < 0.5 || (inf.y > 2.5 && inf.y < 3.5) || (inf.y > 4.5 && inf.y < 5.5)) && packed < 0.0 && inf.z < 0.5) {
         float hp = hash11(seed * 23.9);
-        /* DISTRICT ARCHITECTURAL GRAMMAR v2: 8 palet arsitektur Jakarta CBD (alabaster, champagne travertine, glacier silver, safir, zamrud teal, perunggu-pewter, terakota-batu, grafit baja) + mid-rise tropis hangat! */
+        /* DISTRICT ARCHITECTURAL GRAMMAR v3: distinct material/hue separation across adjacent blocks (no clustered beige soup, zero chalk white). */
         if (inf.w > 34.0) {
-          bCol = hp < 0.16 ? vec3(0.86, 0.83, 0.77)
-               : hp < 0.30 ? vec3(0.81, 0.75, 0.65)
-               : hp < 0.44 ? vec3(0.77, 0.81, 0.86)
-               : hp < 0.58 ? vec3(0.24, 0.38, 0.54)
-               : hp < 0.71 ? vec3(0.20, 0.40, 0.44)
-               : hp < 0.82 ? vec3(0.50, 0.46, 0.41)
-               : hp < 0.91 ? vec3(0.73, 0.58, 0.46)
-               : vec3(0.32, 0.36, 0.42);
+          bCol = hp < 0.14 ? vec3(0.70, 0.67, 0.62)
+               : hp < 0.27 ? vec3(0.68, 0.56, 0.40)
+               : hp < 0.41 ? vec3(0.50, 0.57, 0.65)
+               : hp < 0.56 ? vec3(0.16, 0.34, 0.54)
+               : hp < 0.70 ? vec3(0.14, 0.40, 0.44)
+               : hp < 0.81 ? vec3(0.42, 0.36, 0.31)
+               : hp < 0.91 ? vec3(0.65, 0.40, 0.27)
+               : vec3(0.22, 0.26, 0.33);
         } else {
-          bCol = hp < 0.24 ? vec3(0.87, 0.82, 0.73)
-               : hp < 0.44 ? vec3(0.81, 0.75, 0.65)
-               : hp < 0.60 ? vec3(0.74, 0.66, 0.56)
-               : hp < 0.74 ? vec3(0.68, 0.73, 0.78)
-               : hp < 0.86 ? vec3(0.54, 0.66, 0.74)
-               : vec3(0.76, 0.52, 0.39);
+          bCol = hp < 0.18 ? vec3(0.72, 0.68, 0.61)
+               : hp < 0.34 ? vec3(0.69, 0.56, 0.39)
+               : hp < 0.49 ? vec3(0.48, 0.56, 0.65)
+               : hp < 0.64 ? vec3(0.44, 0.58, 0.50)
+               : hp < 0.80 ? vec3(0.66, 0.35, 0.24)
+               : vec3(0.36, 0.40, 0.46);
         }
       }
-      if (inf.y > 5.5 && inf.y < 6.5 && packed < 0.0 && inf.z < 0.5) { float hp = hash11(seed * 31.7); /* hunian & kampung kohesif hangat ala maket miniatur */
-        bCol = hp < 0.36 ? vec3(0.86,0.80,0.70) : hp < 0.58 ? vec3(0.82,0.72,0.58) : hp < 0.74 ? vec3(0.62,0.74,0.82) : hp < 0.88 ? vec3(0.66,0.76,0.66) : vec3(0.80,0.58,0.46); }
-      if (ruko && packed < 0.0) { float hp = hash11(seed * 17.3); /* deret ruko rapi & cerah */
-        bCol = hp < 0.35 ? vec3(0.85,0.80,0.71) : hp < 0.60 ? vec3(0.80,0.69,0.56) : hp < 0.78 ? vec3(0.60,0.72,0.66) : hp < 0.90 ? vec3(0.58,0.68,0.78) : vec3(0.79,0.56,0.44); }
+      if (inf.y > 5.5 && inf.y < 6.5 && packed < 0.0 && inf.z < 0.5) { float hp = hash11(seed * 31.7); /* hunian & kampung: variasi kuat bata, okar, sage, slate-biru, beton abu */
+        bCol = hp < 0.22 ? vec3(0.71,0.66,0.58) : hp < 0.40 ? vec3(0.68,0.54,0.38) : hp < 0.58 ? vec3(0.44,0.57,0.68) : hp < 0.74 ? vec3(0.44,0.59,0.47) : hp < 0.88 ? vec3(0.67,0.36,0.25) : vec3(0.42,0.45,0.48); }
+      if (ruko && packed < 0.0) { float hp = hash11(seed * 17.3); /* deret ruko: kontras antar kavling (krem batu, okar, teal/sage, biru-baja, terakota) */
+        bCol = hp < 0.22 ? vec3(0.71,0.66,0.58) : hp < 0.42 ? vec3(0.67,0.53,0.37) : hp < 0.62 ? vec3(0.37,0.56,0.50) : hp < 0.80 ? vec3(0.41,0.53,0.66) : vec3(0.66,0.36,0.25); }
       bCol = srgb(marbleS ? bCol * vec3(0.98, 0.985, 1.0) * (0.97 + 0.04 * vnoise(bpos.xz * 0.3 + bpos.y * 0.2)) : bCol * hueJ);
   return bCol;
 }
+/* Remap flat baked AO/roughness channels in wall-pbr.webp & roof-tile-pbr.webp directly in GLSL (0 KB extra). */
+float bldWallAO(vec4 wp) {
+  return clamp((wp.b - 0.58) * 1.95 + 0.50, 0.42, 1.0) * mix(0.80, 1.0, smoothstep(0.32, 0.58, wp.r));
+}
+float bldWallRough(vec4 wp) {
+  return clamp(wp.a + (wp.a - 0.55) * 0.65 + (0.52 - wp.r) * 0.65, 0.14, 0.98);
+}
+float bldWallBlotch(vec2 uv, float seed, float fwU) {
+  float fade = 1.0 - smoothstep(0.18, 0.55, fwU);
+  if (fade <= 0.005) return 1.0;
+  float n1 = vnoise(uv * 0.11 + vec2(seed * 2.3, seed * 1.1));
+  float n2 = vnoise(uv * 0.31 + vec2(seed * 5.7, seed * 3.9));
+  return mix(1.0, 0.84 + 0.24 * (n1 * 0.64 + n2 * 0.36), fade);
+}
+/* 2x2 wall-pbr.webp cell selector: 0 = precast travertine, 1 = running-bond brick, 2 = brushed ACP, 3 = tropical stucco */
+float bldWallCell(float seed, float sty, float H, bool ruko) {
+  if ((sty > 6.04 && sty < 6.12) || (sty > 0.5 && sty < 1.5)) return 1.0;
+  if (!ruko && H > 8.0 && (sty < 0.5 || (sty > 2.5 && sty < 3.5)) && hash11(seed * 59.3) >= 0.58 && H <= 42.0) return 2.0;
+  if (ruko || (sty > 5.5 && sty < 6.5)) return 3.0;
+  return 0.0;
+}
 void bldRoofSurf(float seed, float sty, float isRoof, float glass, bool marbleS, vec3 bpos, float fwW, float ribAA, float seamAA, float roofNoiseAA, float closeK,
-                 inout vec3 bCol, inout float bumpH, inout float pbrAO, inout float pbrR, inout float isZincR) {
+                 inout vec3 bCol, inout float bumpH, inout float pbrAO, inout float pbrR, inout float isZincR, vec3 roofN) {
+  vec3 _rNw = dot(roofN, roofN) > 1e-6 ? normalize(roofN) : vec3(0.0, 1.0, 0.0);
+  float _rSl = length(_rNw.xz);
+  vec2 roofUv = bpos.xz;
+  if (_rSl > 0.08) {
+    vec2 _rDn2 = _rNw.xz / _rSl;
+    vec2 _rEv2 = vec2(-_rDn2.y, _rDn2.x);
+    vec3 _rDn3 = normalize(vec3(_rDn2.x * _rNw.y, -_rSl, _rDn2.y * _rNw.y));
+    roofUv = vec2(dot(bpos, vec3(_rEv2.x, 0.0, _rEv2.y)), dot(bpos, _rDn3));
+  }
   if (isRoof > 1.5) {
         /* 7 MATERIAL ATAP RUMAH INDONESIA 2025-2026 (memecah dominasi genteng merah oranye!):
            - 6.00 (<6.05): Genteng tanah liat terakota klasik (Jatiwangi/Karang Pilang, natural variasi bata-kopi-slate)
@@ -127,40 +157,41 @@ void bldRoofSurf(float seed, float sty, float isRoof, float glass, bool marbleS,
           : rtI < 0.88
             ? mix(vec3(0.32, 0.22, 0.17), vec3(0.42, 0.28, 0.20), hash11(seed * 4.7))
             : mix(vec3(0.22, 0.24, 0.27), vec3(0.34, 0.35, 0.37), hash11(seed * 5.1));
+        float _rCell = (sty > 6.48 || (sty > 6.29 && sty < 6.48 && hash11(seed * 13.3) >= (sty > 6.35 ? 0.08 : 0.03) && hash11(seed * 13.3) < (sty > 6.35 ? 0.85 : 0.66))) ? 2.0 : ((sty > 6.05 && sty <= 6.29) ? 1.0 : 0.0);
         #ifdef MOBILE_SHADER
-        vec4 tp = texture2D(uWallPBR, bpos.xz * 0.26 + vec2(seed * 0.13, 0.0));
+        vec4 tp = sampleWallPBR(roofUv * 0.26 + vec2(seed * 0.13, 0.0), 0.0);
         vec4 tp2 = tp;
         #else
-        vec4 tp = texture2D(uTilePBR, bpos.xz * 0.24 + vec2(seed * 0.13, 0.0));
-        vec4 tp2 = texture2D(uTilePBR, bpos.xz * 0.68 + vec2(0.0, seed * 0.09));
+        vec4 tp = sampleTilePBR(roofUv * 0.24 + vec2(seed * 0.13, 0.0), _rCell);
+        vec4 tp2 = sampleTilePBR(roofUv * 0.68 + vec2(0.0, seed * 0.09), _rCell);
         #endif
         if (sty > 6.56 && sty < 6.72) {
           /* kanopi terbuka (gaya 6.6): atap spandek/baja bergelombang rapi (Nyquist AA) */
           isZincR = 1.0;
-          float rib = mix(0.5, 0.5 + 0.5 * sin(dot(bpos.xz, vec2(0.7071, 0.7071)) * 18.0 + seed), ribAA);
-          float seam = (1.0 - smoothstep(0.0, 0.04, abs(fract(dot(bpos.xz, vec2(-0.7071, 0.7071)) * 0.22) - 0.5))) * seamAA;
+          float rib = mix(0.5, 0.5 + 0.5 * sin(dot(roofUv, vec2(1.0, 0.0)) * 18.0 + seed), ribAA);
+          float seam = (1.0 - smoothstep(0.0, 0.04, abs(fract(roofUv.y * 0.22) - 0.5))) * seamAA;
           float weath = smoothstep(0.55, 0.88, fbm(bpos.xz * 0.14 + seed));
-          vec3 cBase = mix(vec3(0.52,0.56,0.60), vec3(0.42,0.47,0.52), hash11(seed * 5.3));
-          tile = mix(cBase, vec3(0.45,0.44,0.42), weath * 0.35) * (0.88 + 0.16 * rib) * (1.0 - 0.22 * seam);
-          bumpH = rib * 0.65 + tp2.g * 0.25; pbrAO = (0.9 + 0.1 * rib) * (1.0 - 0.15 * seam); pbrR = mix(0.32, 0.58, weath);
+          vec3 cBase = mix(vec3(0.54,0.58,0.62), vec3(0.42,0.47,0.52), hash11(seed * 5.3));
+          tile = mix(cBase, vec3(0.45,0.44,0.42), weath * 0.35) * (0.68 + 0.32 * tp.b) * (0.90 + 0.12 * rib) * (1.0 - 0.20 * seam);
+          bumpH = tp.r * 1.0 + tp2.g * 0.28 * closeK; pbrAO = (0.72 + 0.28 * tp.b) * (1.0 - 0.14 * seam); pbrR = mix(0.30, 0.54, weath);
         } else if (sty > 6.48 && sty <= 6.56) {
           /* atap spandek / standing-seam baja hitam-grafit (Nyquist AA) */
           isZincR = 1.0;
-          float rib = mix(0.5, 0.5 + 0.5 * sin(dot(bpos.xz, vec2(0.7071, 0.7071)) * 22.0 + seed * 1.7), ribAA);
-          float seam = (1.0 - smoothstep(0.0, 0.035, abs(fract(dot(bpos.xz, vec2(-0.7071, 0.7071)) * 0.28) - 0.5))) * seamAA;
-          vec3 cDark = mix(vec3(0.18, 0.20, 0.23), vec3(0.27, 0.29, 0.33), hash11(seed * 6.3));
-          tile = cDark * (0.90 + 0.14 * rib) * (1.0 - 0.20 * seam);
-          bumpH = rib * 0.72 + tp2.g * 0.18; pbrAO = (0.88 + 0.12 * rib) * (1.0 - 0.14 * seam); pbrR = mix(0.34, 0.48, hash11(seed * 8.9));
+          float rib = mix(0.5, 0.5 + 0.5 * sin(roofUv.x * 20.0 + seed * 1.7), ribAA);
+          float seam = (1.0 - smoothstep(0.0, 0.035, abs(fract(roofUv.y * 0.28) - 0.5))) * seamAA;
+          vec3 cDark = mix(vec3(0.20, 0.22, 0.26), vec3(0.30, 0.33, 0.38), hash11(seed * 6.3));
+          tile = cDark * (0.68 + 0.32 * tp.b) * (0.90 + 0.12 * rib) * (1.0 - 0.18 * seam);
+          bumpH = tp.r * 1.0 + tp2.g * 0.28 * closeK; pbrAO = (0.72 + 0.28 * tp.b) * (1.0 - 0.14 * seam); pbrR = mix(0.30, 0.46, hash11(seed * 8.9));
         } else if (sty >= 6.72) {
           /* atap metal berpasir / spandek pasir modern (Nyquist AA) */
           isZincR = 1.0;
-          float rib = mix(0.5, 0.5 + 0.5 * sin(dot(bpos.xz, vec2(0.7071, 0.7071)) * 20.0 + seed * 2.3), ribAA);
+          float rib = mix(0.5, 0.5 + 0.5 * sin(roofUv.x * 19.0 + seed * 2.3), ribAA);
           float sh = hash11(seed * 11.7);
-          vec3 mCol = sh < 0.40 ? mix(vec3(0.25, 0.35, 0.31), vec3(0.32, 0.42, 0.36), hash11(seed * 4.1))
-                    : sh < 0.72 ? mix(vec3(0.21, 0.33, 0.39), vec3(0.28, 0.39, 0.46), hash11(seed * 4.1))
-                    : mix(vec3(0.33, 0.36, 0.41), vec3(0.42, 0.44, 0.48), hash11(seed * 4.1));
-          tile = mCol * (0.88 + 0.16 * rib);
-          bumpH = rib * 0.55 + tp2.g * 0.35; pbrAO = 0.90 + 0.10 * rib; pbrR = mix(0.56, 0.72, tp2.a);
+          vec3 mCol = sh < 0.40 ? mix(vec3(0.25, 0.36, 0.32), vec3(0.34, 0.45, 0.38), hash11(seed * 4.1))
+                    : sh < 0.72 ? mix(vec3(0.21, 0.34, 0.41), vec3(0.30, 0.42, 0.49), hash11(seed * 4.1))
+                    : mix(vec3(0.34, 0.37, 0.42), vec3(0.45, 0.47, 0.52), hash11(seed * 4.1));
+          tile = mCol * (0.68 + 0.32 * tp.b) * (0.90 + 0.12 * rib);
+          bumpH = tp.r * 1.0 + tp2.g * 0.28 * closeK; pbrAO = 0.74 + 0.26 * tp.b; pbrR = mix(0.50, 0.68, tp2.a);
         } else if (sty > 6.29 && sty < 6.48) {
           bool isSlumR = sty > 6.35;
           float kh = hash11(seed * 13.3);
@@ -192,67 +223,70 @@ void bldRoofSurf(float seed, float sty, float isRoof, float glass, bool marbleS,
             vec3 pCol = hash11(seed * 41.9) < 0.65 ? vec3(0.18, 0.35, 0.56) : vec3(0.68, 0.38, 0.19);
             float wtF = max(fwW * 0.6, 0.02);
             float wt = step(0.82, hash12(floor(bpos.xz * 0.6) + seed)) * (1.0 - smoothstep(0.15 - wtF, 0.32 + wtF, length(fract(bpos.xz * 0.6) - 0.5))) * seamAA;
-            tile = mix(tile * (0.84 + 0.2 * rib), pCol * (0.88 + 0.15 * vnoise(bpos.xz * 1.6)), hasPatch * 0.92);
+            tile = mix(tile * (0.68 + 0.32 * tp.b) * (0.90 + 0.12 * rib), pCol * (0.88 + 0.15 * vnoise(bpos.xz * 1.6)), hasPatch * 0.92);
             tile *= (1.0 - 0.42 * wt);
-            bumpH = mix(rib * 0.65 + tp2.g * 0.35, 0.3, hasPatch); pbrAO = (0.86 + 0.14 * rib) * (1.0 - 0.3 * wt); pbrR = mix(mix(0.32, 0.90, rust), 0.42, hasPatch);
+            bumpH = mix(tp.r * 0.92 + tp2.g * 0.30 * closeK, 0.3, hasPatch); pbrAO = (0.74 + 0.26 * tp.b) * (1.0 - 0.3 * wt); pbrR = mix(mix(0.32, 0.90, rust), 0.42, hasPatch);
             bCol = srgb(tile);
           } else {
             /* genteng tua kampung: variasi terakota berlumut + genteng coklat-abu gelap */
             float moss = smoothstep(0.48, 0.84, vnoise(bpos.xz * 0.32 + seed * 2.1) * 0.68 + vnoise(bpos.xz * 0.70 + seed) * 0.32);
             vec3 oldTile = hash11(seed * 9.3) < 0.62
-              ? mix(vec3(0.52, 0.26, 0.16), vec3(0.37, 0.21, 0.14), hash11(seed * 6.7))
-              : mix(vec3(0.31, 0.28, 0.26), vec3(0.38, 0.33, 0.29), hash11(seed * 6.7));
-            oldTile = mix(oldTile, vec3(0.30, 0.30, 0.25), moss * 0.52);
-            float rows = 0.80 + 0.20 * tp.b;
-            bCol = srgb(oldTile) * rows * mix(0.96, 0.82 + 0.28 * vnoise(bpos.xz * 0.72), roofNoiseAA);
-            bumpH = tp.r * 0.8 + tp2.g * 0.32 * closeK; pbrAO = mix(0.88, tp.b, 0.85); pbrR = mix(tp.a, 0.94, moss * 0.55);
+              ? mix(vec3(0.54, 0.27, 0.17), vec3(0.38, 0.21, 0.14), hash11(seed * 6.7))
+              : mix(vec3(0.31, 0.28, 0.26), vec3(0.39, 0.34, 0.30), hash11(seed * 6.7));
+            oldTile = mix(oldTile, vec3(0.30, 0.30, 0.25), moss * 0.50);
+            float rows = 0.62 + 0.38 * tp.b;
+            bCol = srgb(oldTile) * rows * mix(0.96, 0.84 + 0.26 * vnoise(bpos.xz * 0.72), roofNoiseAA);
+            bumpH = tp.r * 1.05 + tp2.g * 0.34 * closeK; pbrAO = mix(0.76, tp.b, 0.90); pbrR = mix(tp.a, 0.94, moss * 0.55);
           }
         } else if (sty > 6.05 && sty <= 6.29) {
           /* genteng modern Indonesia: 6.10 charcoal/bitumen hitam doff | 6.18 abu slate Japandi/Scandi | 6.26 keramik glazur coklat espresso */
           bool isFlatDark = sty < 6.14;
           bool isSlate = sty >= 6.14 && sty < 6.23;
           vec3 mTile = isFlatDark
-            ? mix(vec3(0.18, 0.19, 0.22), vec3(0.28, 0.29, 0.32), hash11(seed * 5.9))
+            ? mix(vec3(0.20, 0.22, 0.25), vec3(0.30, 0.32, 0.36), hash11(seed * 5.9))
             : isSlate
-              ? mix(vec3(0.42, 0.45, 0.49), vec3(0.55, 0.57, 0.60), hash11(seed * 5.9))
-              : mix(vec3(0.28, 0.20, 0.16), vec3(0.41, 0.28, 0.20), hash11(seed * 5.9));
-          float rows = isFlatDark || isSlate ? (0.88 + 0.12 * tp.b) : (0.83 + 0.17 * tp.b);
-          bCol = srgb(mTile) * rows * mix(0.98, 0.88 + 0.20 * vnoise(bpos.xz * 0.55), roofNoiseAA);
-          bumpH = (isFlatDark || isSlate ? tp.r * 0.48 : tp.r * 0.72) + tp2.g * 0.26 * closeK;
-          pbrAO = mix(0.92, tp.b, isFlatDark || isSlate ? 0.65 : 0.82);
-          pbrR = isFlatDark ? mix(0.62, 0.78, tp.a) : isSlate ? mix(0.60, 0.76, tp.a) : mix(0.36, 0.54, tp.a);
+              ? mix(vec3(0.42, 0.45, 0.50), vec3(0.56, 0.59, 0.63), hash11(seed * 5.9))
+              : mix(vec3(0.31, 0.22, 0.17), vec3(0.44, 0.30, 0.21), hash11(seed * 5.9));
+          float rows = 0.66 + 0.34 * tp.b;
+          bCol = srgb(mTile) * rows * mix(0.98, 0.90 + 0.18 * vnoise(bpos.xz * 0.55), roofNoiseAA);
+          bumpH = (isFlatDark || isSlate ? tp.r * 0.85 : tp.r * 0.98) + tp2.g * 0.30 * closeK;
+          pbrAO = mix(0.80, tp.b, isFlatDark || isSlate ? 0.85 : 0.90);
+          pbrR = isFlatDark ? mix(0.54, 0.74, tp.a) : isSlate ? mix(0.52, 0.72, tp.a) : mix(0.34, 0.52, tp.a);
         } else {
-          float rows = 0.84 + 0.16 * tp.b;
-          bCol = srgb(tile) * rows * mix(0.98, 0.86 + 0.24 * vnoise(bpos.xz * 0.65), roofNoiseAA);
-          bumpH = tp.r * 0.75 + tp2.g * 0.28 * closeK; pbrAO = mix(0.92, tp.b, 0.85); pbrR = tp.a;
+          float rows = 0.62 + 0.38 * tp.b;
+          bCol = srgb(tile) * rows * mix(0.98, 0.90 + 0.20 * vnoise(bpos.xz * 0.65), roofNoiseAA);
+          bumpH = tp.r * 1.05 + tp2.g * 0.34 * closeK; pbrAO = mix(0.76, tp.b, 0.92); pbrR = tp.a;
         }
-        if (isZincR > 0.5) bCol = srgb(tile) * mix(0.99, 0.9 + 0.18 * vnoise(bpos.xz * 0.8), roofNoiseAA);
+        if (isZincR > 0.5) bCol = srgb(tile) * mix(0.99, 0.92 + 0.16 * vnoise(bpos.xz * 0.8), roofNoiseAA);
         } else if (marbleS) {
-        vec4 wpm = texture2D(uWallPBR, bpos.xz * 0.16 + seed * 0.1);
-        bCol = srgb(mix(vec3(0.5,0.5,0.48), vec3(0.58,0.57,0.54), vnoise(bpos.xz * 0.2))) * (0.88 + 0.16 * wpm.b) * (1.0 - 0.18 * smoothstep(0.5, 0.8, vnoise(bpos.xz * 0.05 + seed)));
-        bumpH = wpm.r * 0.4 + wpm.g * 0.35 * closeK; pbrR = wpm.a;
+        vec4 wpm = sampleWallPBR(bpos.xz * 0.14 + seed * 0.1, 0.0);
+        bCol = srgb(mix(vec3(0.58,0.57,0.54), vec3(0.66,0.65,0.61), vnoise(bpos.xz * 0.2))) * (0.82 + 0.20 * wpm.b) * (1.0 - 0.16 * smoothstep(0.5, 0.8, vnoise(bpos.xz * 0.05 + seed)));
+        bumpH = wpm.r * 0.55 + wpm.g * 0.38 * closeK; pbrR = wpm.a;
         } else {
-        /* atap datar arsitektural v2: membran kedap air berpanel sambungan ekspansi 4.2m, variasi pelat, noda drainase, & mikro-agregat (Nyquist AA!) */
-        vec4 wp1 = texture2D(uWallPBR, bpos.xz * 0.14 + vec2(seed * 0.07));
-        // Only bump and roughness consume this tap, both weighted by uniform closeK.
-        vec4 wp2 = wp1;
-        if (closeK > 0.0) wp2 = texture2D(uWallPBR, bpos.xz * 0.65 + vec2(seed * 0.19));
+        /* atap datar arsitektural v4: deck beton & membran ballast 4x4 dari sampleTilePBR cell 3 + sambungan ekspansi 4.2m */
+        #ifdef MOBILE_SHADER
+        vec4 wp1 = sampleWallPBR(bpos.xz * 0.11 + vec2(seed * 0.07), 0.0);
+        vec4 wp2 = closeK > 0.0 ? sampleWallPBR(bpos.xz * 0.38 + vec2(seed * 0.19), 0.0) : wp1;
+        #else
+        vec4 wp1 = sampleTilePBR(bpos.xz * 0.11 + vec2(seed * 0.07), 3.0);
+        vec4 wp2 = closeK > 0.0 ? sampleTilePBR(bpos.xz * 0.38 + vec2(seed * 0.19), 3.0) : wp1;
+        #endif
         vec2 _rnP = bpos.xz * 0.15 + seed, _rsP = bpos.xz * 0.06 + seed * 2.0;
         float n = vnoise(_rnP) * 0.68 + vnoise(_rnP * 2.1) * 0.32;
-        float stain = smoothstep(0.44, 0.76, vnoise(_rsP) * 0.68 + vnoise(_rsP * 2.1) * 0.32);
+        float stain = smoothstep(0.46, 0.78, vnoise(_rsP) * 0.68 + vnoise(_rsP * 2.1) * 0.32);
         vec2 rGrid = bpos.xz / 4.2 + vec2(seed * 0.31, seed * 0.17);
         vec2 rF = abs(fract(rGrid) - 0.5);
         float rFw = max(fwW / 4.2, 1e-4);
         float rSeam = max(smoothstep(0.47 - rFw * 1.4, 0.5, rF.x), smoothstep(0.47 - rFw * 1.4, 0.5, rF.y)) * (1.0 - smoothstep(0.16, 0.42, rFw));
         float rTileV = mix(0.99, 0.94 + 0.10 * hash12(floor(rGrid) + seed * 1.7), roofNoiseAA);
         float rt = hash11(seed*8.1);
-        vec3 rc = rt < 0.45 ? mix(vec3(0.31,0.32,0.31), vec3(0.43,0.42,0.40), n)
-                : rt < 0.72 ? mix(vec3(0.24,0.27,0.31), vec3(0.35,0.38,0.42), n)
-                : rt < 0.88 ? mix(vec3(0.38,0.35,0.30), vec3(0.48,0.44,0.38), n)
-                : mix(vec3(0.22,0.23,0.25), vec3(0.30,0.31,0.34), n);
-        bCol = srgb(rc) * rTileV * (1.0 - 0.16 * rSeam) * (1.0 - 0.26 * stain) * mix(0.92, wp1.b, 0.65 + 0.35 * closeK);
-        if (glass > 0.5) bCol = srgb(vec3(0.19,0.22,0.27)) * rTileV * (1.0 - 0.14 * rSeam) * (0.9 + 0.14 * wp1.b);
-        bumpH = wp1.r * 0.45 + wp2.g * 0.4 * closeK - rSeam * 0.35; pbrR = mix(wp1.a, wp2.a, 0.4 * closeK);
+        vec3 rc = rt < 0.45 ? mix(vec3(0.46,0.47,0.46), vec3(0.58,0.57,0.54), n)
+                : rt < 0.72 ? mix(vec3(0.38,0.41,0.45), vec3(0.50,0.53,0.57), n)
+                : rt < 0.88 ? mix(vec3(0.48,0.45,0.40), vec3(0.58,0.55,0.49), n)
+                : mix(vec3(0.32,0.34,0.37), vec3(0.42,0.44,0.48), n);
+        bCol = srgb(rc) * rTileV * (1.0 - 0.26 * rSeam) * (1.0 - 0.28 * stain) * mix(0.66, 1.0, bldWallAO(wp1));
+        if (glass > 0.5) bCol = srgb(vec3(0.28,0.32,0.38)) * rTileV * (1.0 - 0.20 * rSeam) * mix(0.72, 1.0, bldWallAO(wp1));
+        bumpH = wp1.r * 0.98 + wp2.g * 0.48 * closeK - rSeam * 0.48; pbrR = bldWallRough(mix(wp1, wp2, 0.4 * closeK));
   }
 }
 /* Tile/zinc roof sun glint and sky-specular gain (building-mat.js lighting), shared so the proxy roof
@@ -376,22 +410,26 @@ void bldWallTypology(float seed, float sty, float yTop, float yBase, vec2 uvw, f
 }
 vec3 bldGlassTint(float seed, float glass) {
       float gt = hash11(seed * 41.3);
-      vec3 cwTint = gt < 0.22 ? vec3(0.05,0.14,0.26)
-                  : gt < 0.42 ? vec3(0.05,0.19,0.21)
-                  : gt < 0.58 ? vec3(0.14,0.20,0.26)
-                  : gt < 0.74 ? vec3(0.17,0.13,0.09)
-                  : gt < 0.88 ? vec3(0.08,0.15,0.28)
-                  : vec3(0.13,0.15,0.18);
-      vec3 glassC = mix(vec3(0.04,0.055,0.075), cwTint, glass);
+      vec3 cwTint = gt < 0.22 ? vec3(0.08,0.22,0.36)
+                  : gt < 0.42 ? vec3(0.07,0.26,0.29)
+                  : gt < 0.58 ? vec3(0.17,0.26,0.34)
+                  : gt < 0.74 ? vec3(0.19,0.16,0.12)
+                  : gt < 0.88 ? vec3(0.10,0.20,0.36)
+                  : vec3(0.15,0.20,0.25);
+      vec3 glassC = mix(vec3(0.032,0.044,0.062), cwTint, glass);
   return glassC;
 }
 /* Opaque-surface sun response of building-mat.js (roof glint + rim + wall sheen), raking light on
    sunlit walls, and the far-limit daytime window interior: one source for near and proxy. */
 float bldOpaqueSpec(float isRoof, bool marbleS, float mMetal, float winMask, float spR, float fresRim, float hTop, float ndH,
                     float sunSide, float matSmooth, float lowSun, float spZ, float varDamp) {
-  float rimK = fresRim * sunSide * matSmooth * (isRoof > 0.5 ? 0.22 : (0.24 + 0.32 * hTop)) * (1.0 + lowSun * 0.75) * (0.60 + 0.40 * spZ) * (1.0 - uCel * 0.80) * varDamp;
-  float wallSheen = pow(ndH, mix(8.0, 28.0, matSmooth)) * (0.06 + 0.22 * matSmooth + 0.16 * mMetal + (marbleS ? 0.18 : 0.0)) * (1.0 + lowSun * 0.55) * (1.0 - winMask) * (1.0 - step(0.5, isRoof)) * sunSide * (0.64 + 0.36 * spZ) * (1.0 - uMoonK * 0.58) * (1.0 - uCel) * varDamp;
-  return spR + rimK * 0.52 + wallSheen;
+  float rimK = fresRim * sunSide * matSmooth * (isRoof > 0.5 ? 0.22 : (0.24 + 0.34 * hTop)) * (1.0 + lowSun * 0.75) * (0.60 + 0.40 * spZ) * (1.0 - uCel * 0.80) * varDamp;
+  float wallSheen = pow(ndH, mix(8.0, 28.0, matSmooth)) * (0.06 + 0.24 * matSmooth + 0.22 * mMetal + (marbleS ? 0.20 : 0.0)) * (1.0 + lowSun * 0.55) * (1.0 - winMask) * (1.0 - step(0.5, isRoof)) * sunSide * (0.64 + 0.36 * spZ) * (1.0 - uMoonK * 0.58) * (1.0 - uCel) * varDamp;
+  /* Selective HDR metallic/ACP & polished marble sun hotspot (crosses Kawase bloom uThr cleanly; zero bloom on matte concrete!) */
+  float metMask = clamp(mMetal * 1.15 + (marbleS ? 0.45 : 0.0), 0.0, 1.0) * (1.0 - winMask) * (1.0 - step(0.5, isRoof));
+  float metGlint = metMask > 0.05 ? (pow(ndH, mix(48.0, 118.0, matSmooth)) * 1.95 + pow(ndH, 20.0) * 0.36) * metMask * matSmooth * sunSide * (0.55 + 0.45 * spZ) * (1.0 - uMoonK * 0.65) * (1.0 - uCel) * varDamp : 0.0;
+  float sheen = mix(.38, 1., max(metMask, smoothstep(.18, .64, matSmooth)));
+  return spR + (rimK * .54 + wallSheen) * sheen + metGlint;
 }
 float bldRakingK(float isRoof, float winMask, float sunSide, float lowSun) {
   return sunSide * (1.0 - step(0.5, isRoof)) * (1.0 - winMask * 0.62) * (0.045 + 0.115 * lowSun) * (1.0 - uCel);

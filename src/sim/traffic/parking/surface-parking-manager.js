@@ -41,10 +41,12 @@ export function createSurfaceParkingManager(deps) {
     portalVehAdd,
     markParkMeshDirty,
     getVehicleLedger,
+    barrierGraph = null,
   } = deps;
 
   const _bayPortalCache = [];
   const _bayByEdge = new Map();
+  const _bayEdgeGrid = new Map();
   const _bayArrivals = [];
   const _bayColPool = Array.from({ length: 64 }, () => new THREE.Color(0.72, 0.74, 0.76));
   let _bayColPtr = 0;
@@ -147,7 +149,10 @@ export function createSurfaceParkingManager(deps) {
     if (!pk || pk.isOjolStand || isHeavyParkingKind(pk.kind) || !Number.isFinite(pk.x) || !Number.isFinite(pk.z)) return false;
     const vehicleLedger = getVehicleLedger();
     const pkY = pk.y ?? 0;
-    let bestE = null, bestS = 0, bestX = 0, bestZ = 0, bestTx = 1, bestTz = 0, bestD2 = 26 * 26;
+    const bg = barrierGraph || ctx.barrierGraph || null;
+    const isMotoBay = isMotoParkingKind(pk.kind);
+    const barPad = isMotoBay ? 0.20 : 0.26;
+    let bestE = null, bestS = 0, bestX = 0, bestZ = 0, bestTx = 1, bestTz = 0, bestEffD2 = 26 * 26, bestRawD2 = 26 * 26;
     const tgx = Math.floor((pk.x - SX0) / EDGE_TILE_SZ);
     const tgz = Math.floor((pk.z - SZ0) / EDGE_TILE_SZ);
     for (let tdxI = -1; tdxI <= 1; tdxI++) for (let tdzI = -1; tdzI <= 1; tdzI++) {
@@ -161,19 +166,32 @@ export function createSurfaceParkingManager(deps) {
         const eyB = Number.isFinite(e.yB) ? e.yB : eyA;
         if (Math.abs(pkY - eyA) > 1.25 && Math.abs(pkY - eyB) > 1.25) continue;
         if (Math.abs(e.midX - pk.x) > e.pl.L * 0.55 + 28 || Math.abs(e.midZ - pk.z) > e.pl.L * 0.55 + 28) continue;
+        const isServiceAisle = e.r?.c === 'service';
         const nSamp = Math.min(7, Math.max(2, Math.ceil(e.pl.L / 12)));
+        let eBestEffD2 = bestEffD2, eBestRawD2 = 0, eBestS = 0, eBestX = 0, eBestZ = 0, eBestTx = 1, eBestTz = 0, eHit = false;
         for (let k = 0; k <= nSamp; k++) {
           const s = 2.0 + ((e.pl.L - 4.0) * k) / nSamp;
           if (Math.abs(pkY - e.yat(s)) > 1.25) continue;
           e.lanes[0].atInto(s, _bayProjTmp);
           const dx = _bayProjTmp[0] - pk.x, dz = _bayProjTmp[1] - pk.z;
           const d2 = dx * dx + dz * dz;
-          if (d2 >= 2.6 * 2.6 && d2 < bestD2) {
-            bestD2 = d2;
-            bestE = e; bestS = s;
-            bestX = _bayProjTmp[0]; bestZ = _bayProjTmp[1];
-            bestTx = _bayProjTmp[2]; bestTz = _bayProjTmp[3];
-          }
+          if (d2 < 2.6 * 2.6 || d2 >= 26 * 26) continue;
+          const effD2 = isServiceAisle ? d2 * 0.68 : d2;
+          if (effD2 >= eBestEffD2) continue;
+          eBestEffD2 = effD2;
+          eBestRawD2 = d2;
+          eBestS = s;
+          eBestX = _bayProjTmp[0]; eBestZ = _bayProjTmp[1];
+          eBestTx = _bayProjTmp[2]; eBestTz = _bayProjTmp[3];
+          eHit = true;
+        }
+        // Test fence/barrier intersection ONCE per edge at its closest sample (7x fewer queries!)
+        if (eHit && (!bg || !bg.segmentCrossesBarrier(pk.x, pk.z, eBestX, eBestZ, barPad))) {
+          bestEffD2 = eBestEffD2;
+          bestRawD2 = eBestRawD2;
+          bestE = e; bestS = eBestS;
+          bestX = eBestX; bestZ = eBestZ;
+          bestTx = eBestTx; bestTz = eBestTz;
         }
       }
     }
@@ -181,12 +199,11 @@ export function createSurfaceParkingManager(deps) {
       _syncLayer0Bay(bi, pk, false);
       return false;
     }
-    const dist = Math.sqrt(bestD2);
+    const dist = Math.sqrt(bestRawD2);
     const yaw = pk.yaw || 0;
     const fx = Math.cos(yaw), fz = -Math.sin(yaw);
     const toX = (bestX - pk.x) / dist, toZ = (bestZ - pk.z) / dist;
     const dotF = toX * fx + toZ * fz;
-    const isMotoBay = isMotoParkingKind(pk.kind);
     let isParallel = false;
     let outX, outZ;
     let curbX = bestX, curbZ = bestZ, curbS = bestS, curbTx = bestTx, curbTz = bestTz;
@@ -273,6 +290,10 @@ export function createSurfaceParkingManager(deps) {
     const gxA = Math.floor(pk.x / 240), gzA = Math.floor(pk.z / 240);
     for (let dir = 0; dir < 2; dir++) {
       const isEnt = dir === 1;
+      if (bg && bg.curveCrossesBarrier(bp, isEnt, evalPortalPathInto, 8, barPad)) {
+        _syncLayer0Bay(bi, pk, false);
+        return false;
+      }
       for (let ui = 1; ui <= 3; ui++) {
         const uS = ui * 0.25;
         const ay = evalPortalPathInto(bp, uS, isEnt, _bayArcTmp);
@@ -293,7 +314,15 @@ export function createSurfaceParkingManager(deps) {
       }
     }
     let list = _bayByEdge.get(bestE.i);
-    if (!list) { list = []; _bayByEdge.set(bestE.i, list); }
+    if (!list) {
+      list = [];
+      _bayByEdge.set(bestE.i, list);
+      const bgx = Math.floor(curbX / 240), bgz = Math.floor(curbZ / 240);
+      const gKey = ((bgx + 1024) << 12) | (bgz + 1024);
+      let gBucket = _bayEdgeGrid.get(gKey);
+      if (!gBucket) { gBucket = []; _bayEdgeGrid.set(gKey, gBucket); }
+      gBucket.push(bestE.i);
+    }
     list.push(bi);
     _bayStats.accessibleBays++;
     _bayVersion++;
@@ -581,7 +610,7 @@ export function createSurfaceParkingManager(deps) {
       const bp = _bayPortalCache[bi];
       if (!bp) continue;
       const ds = bp.edgeS - vS;
-      if (ds >= -0.35 && ds <= lookM && ds < bestDs) {
+      if (ds >= -1.10 && ds <= lookM && ds < bestDs) {
         bestDs = ds;
         best = bp;
       }
@@ -657,6 +686,75 @@ export function createSurfaceParkingManager(deps) {
     return out;
   }
 
+  function findNearestVacantBayEdge(x, z, vehType, maxDistM = 260, simTNow = 0, out = null) {
+    const parkList = ctx.WORLD_ANCHORS?.parkedVehicles;
+    if (!parkList || !_bayVacatedCount || !_bayEdgeGrid.size) return null;
+    const wantMoto = vehType === 'moto';
+    const maxD2 = maxDistM * maxDistM;
+    let bestEId = -1, bestEdge = null, bestBi = -1, bestX = 0, bestZ = 0;
+    let bestScore = maxD2;
+    const gx0 = Math.floor(x / 240), gz0 = Math.floor(z / 240);
+    for (let dxG = -1; dxG <= 1; dxG++) {
+      for (let dzG = -1; dzG <= 1; dzG++) {
+        const bucket = _bayEdgeGrid.get(((gx0 + dxG + 1024) << 12) | (gz0 + dzG + 1024));
+        if (!bucket) continue;
+        for (let ei = 0; ei < bucket.length; ei++) {
+          const edgeId = bucket[ei];
+          const arr = _bayByEdge.get(edgeId);
+          if (!arr || !arr.length) continue;
+          for (let i = 0; i < arr.length; i++) {
+            const bi = arr[i];
+            const pk = parkList[bi];
+            if (!pk || !pk._vacated || pk._wreck || pk._inFlightEnter) continue;
+            if (pk._reservedByPed >= 0 && (pk._reservedUntil || 0) > simTNow) continue;
+            if (isMotoParkingKind(pk.kind) !== wantMoto) continue;
+            const bp = _bayPortalCache[bi];
+            if (!bp || !bp.edge || bp.edge._cut) continue;
+            const dx = bp.curbX - x, dz = bp.curbZ - z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 >= maxD2) continue;
+            const sc = bp.edge.r?.c === 'service' ? d2 * 0.55 : d2;
+            if (sc < bestScore) {
+              bestScore = sc;
+              bestEId = edgeId;
+              bestEdge = bp.edge;
+              bestBi = bi;
+              bestX = bp.curbX;
+              bestZ = bp.curbZ;
+            }
+            break;
+          }
+        }
+      }
+    }
+    if (bestEId < 0) return null;
+    const res = out || { edgeId: -1, edge: null, bayIdx: -1, x: 0, z: 0, dist: 0 };
+    res.edgeId = bestEId;
+    res.edge = bestEdge;
+    res.bayIdx = bestBi;
+    res.x = bestX;
+    res.z = bestZ;
+    res.dist = Math.sqrt(Math.max(0, (bestX - x) * (bestX - x) + (bestZ - z) * (bestZ - z)));
+    return res;
+  }
+
+  function hasVacantBayOnEdge(edgeId, vehType = 'car', simTNow = 0) {
+    const arr = _bayByEdge.get(edgeId);
+    if (!arr || !arr.length) return false;
+    const parkList = ctx.WORLD_ANCHORS?.parkedVehicles;
+    if (!parkList) return false;
+    const wantMoto = vehType === 'moto';
+    for (let i = 0; i < arr.length; i++) {
+      const bi = arr[i];
+      const pk = parkList[bi];
+      if (!pk || !pk._vacated || pk._wreck || pk._inFlightEnter) continue;
+      if (pk._reservedByPed >= 0 && (pk._reservedUntil || 0) > simTNow) continue;
+      if (isMotoParkingKind(pk.kind) !== wantMoto) continue;
+      if (_bayPortalCache[bi]) return true;
+    }
+    return false;
+  }
+
   function getParkingStats() {
     return { ..._bayStats, vacatedBays: _bayVacatedCount };
   }
@@ -670,10 +768,12 @@ export function createSurfaceParkingManager(deps) {
     onLedgerBayDirty,
     getEdgeParkedIntrusion,
     findNearestOccupiedBay,
+    findNearestVacantBayEdge,
     reserveBayForDriver,
     releaseBayReservation,
     launchVehicleFromBay,
     findFreeBayAhead,
+    hasVacantBayOnEdge,
     completeBayArrival,
     pushArrival,
     recordAbortedExit,
