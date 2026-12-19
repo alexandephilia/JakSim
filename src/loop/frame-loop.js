@@ -1,4 +1,3 @@
-import { stepCitizenJourneys } from '../sim/citizen-journey.js';
 import { displaceCloud } from '../atmosphere/plume-response.js';
 import { stepCameraMotion } from '../core/camera-motion.js';
 import * as THREE from 'three';
@@ -32,6 +31,8 @@ function renderWaterReflection() {
   U.uWaterReflOn.value = 0;
 }
 const cadence = createFrameCadence();
+const _fpsEl = $('#fps'), _svEl = $('#sv');
+let _lastFpsTxt = -1, _lastSvN = -1, _cloudSkipDt = 0;
 let _rafId = 0, _lastRafT = 0, _dispMs = 16.67, _dispN = 0, _airHiddenInCel = false, _wbIdleStartMs = 0;
 let _faultBurst = 0, _faultWindowStart = 0, _lastFaultMsg = '';
 const _sim = {
@@ -522,7 +523,7 @@ function tickBody(rafNow) {
     const sunY = CELESTIAL.sunDir.y;
     const horizK = THREE.MathUtils.smoothstep(sunY, -0.015, 0.045);
     const lowK = 1 - THREE.MathUtils.smoothstep(sunY, 0.04, 0.58);
-    const goldenK = horizK * (0.30 + 0.70 * lowK) * (1 - THREE.MathUtils.smoothstep(sunY, 0.44, 0.72));
+    const goldenK = horizK * (0.30 + 0.70 * lowK) * (1 - THREE.MathUtils.smoothstep(sunY, 0.38, 0.56));
     /* Use viewport-local ENV.camRain (plus explicit Rain/Storm modes) so a distant cloud cell 4 km away never forces rain-mist at dry midday! */
     const localRain = Math.max(ENV.camRain || 0, ENV.wxMode >= 2 ? (ENV.rainT || 0) : 0);
     const rainVol = THREE.MathUtils.clamp(Math.max(localRain * 0.95, (ENV.stormT || 0) * 1.15), 0, 1.25);
@@ -530,11 +531,12 @@ function tickBody(rafNow) {
       * (1 - Math.min(1, (SA.cov || 0) * 6))
       * (1 - THREE.MathUtils.smoothstep(U.uSmog.value || 0, 0.08, 0.25))
       * (1 - Math.min(1, rainVol * 4));
-    const middayShaft = (0.12 * (1 - clearHighSun * 0.72) + 0.30 * Math.min(1, (SA.cov || 0) * 2.4)) * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06);
+    const middayShaft = (0.12 * (1 - clearHighSun) + 0.30 * Math.min(1, (SA.cov || 0) * 2.4) * (1 - clearHighSun * 0.85)) * THREE.MathUtils.smoothstep(sunY, -0.015, 0.06);
     const moonVolK = THREE.MathUtils.smoothstep(U.uNight.value, 0.58, 0.92);
     const vk = Math.max(day * Math.max(goldenK, middayShaft), twVol * 0.14 * horizK, moonVolK * 0.28) * (1 - ENV.rainT * 0.28) * (1 - U.uCel.value);
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
     U.uVolOn.value = !ctx.state._archBypassVol && !fullCel && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.045) ? 1 : 0;
+    if (!U.uVolOn.value && SA.cov > 0) SA.cov *= Math.max(0, 1 - dt * 1.2);
     if (U.uSmogTex.value) U.uSmogP.value.w = GPU.tier >= 2 && U.uVolOn.value > 0.5 && AQ.lvl < 3 ? 2 : 1; /* [SMOG v2] stabil di AQ L0..L2 */
     U.uShadowBlend.value = 0;
     if (U.uVolOn.value) { U.uVolDir.value.copy(U.uCamBack.value).negate();
@@ -782,9 +784,6 @@ function tickBody(rafNow) {
       _sim.pedAlpha = 0;
       _sim.lastPedCamX = CAM.cur.x || 0;
       _sim.lastPedCamZ = CAM.cur.z || 0;
-      ctx.stepStationCommuters?.(sDt, ENV.hour, t);
-      ctx.stepSpbuSim?.(sDt, ENV.hour, t);
-      if (!ctx.pedestrianSystem) stepCitizenJourneys(ctx, sDt);
       ctx.stepPeds(sDt);
     }
     if (ctx.pedMesh?.visible && ctx.interpolatePeds) {
@@ -854,7 +853,11 @@ function tickBody(rafNow) {
      - Laju & shear awan terhubung ke angin diurnal Jakarta (U.uWind.z) × CLOUD_P.windSpeed lewat kurva kompresi non-linear
        (tenang ~0.7 m/s di subuh -> angin laut ~1.8 m/s siang -> mantap ~3.0 m/s saat hujan/badai; noise internal tetap terkendali!)
      - Siklus hidup penuh: condensing -> mature -> dissipating (density menipis + erosi tepi) -> respawn upwind tanpa pop! */
-  { const P = CLOUD_P, W = U.uWind.value;
+  const _skipCloudCpu = z > 3.35 && (ENV.rainT || 0) < 0.01 && (ENV.stormT || 0) < 0.01 && CL_PTR.w < 0.01;
+  _cloudSkipDt += dt;
+  if (!_skipCloudCpu || (ctx.state.frame % 15 === 0)) {
+    const dt = Math.min(0.25, _cloudSkipDt); _cloudSkipDt = 0;
+    const P = CLOUD_P, W = U.uWind.value;
     const baseAn = P.windDir == null ? (Math.atan2(W.y, W.x) + 0.12) : THREE.MathUtils.degToRad(P.windDir);
     const wCos = Math.cos(baseAn), wSin = Math.sin(baseAn);
     const rawSpd = Number.isFinite(P.windSpeed) ? P.windSpeed : 0.24;
@@ -1240,7 +1243,8 @@ function tickBody(rafNow) {
   U.uSrcMode.value += (ctx.state.SRC_GOAL - U.uSrcMode.value) * Math.min(1, dt * 6); GRADE.uniforms.uNight.value = U.uNight.value; GRADE.uniforms.uHour.value = U.uHour.value; GRADE.uniforms.uWet.value = U.uWet.value;
   /* Bloom threshold/strength owned by sky-weather.js; only guard GRADE uBloomStr against debug-disabled bloom so stale tBloom never leaks. */
   if (bloom && (!bloom.enabled || bloom.supported === false)) GRADE.uniforms.uBloomStr.value = 0.0;
-  animeWorld.update({
+  const celLive = CEL.cur > 0.001 || CEL.on || CEL.loading || CEL.wipe > 0.001;
+  if (celLive) animeWorld.update({
     t, dt, CEL, cam: ctx.state.cam, ortho, D, CAM, z, pProj, viewH,
     warm: GRADE.uniforms.uWarm.value, dpr: CFG.dpr, innerHeight: vpH
   });
@@ -1263,8 +1267,8 @@ function tickBody(rafNow) {
     cloudOvlPass.enabled = cloudMesh.visible || cloudVeilMesh.visible || contrailMesh.visible || rain.visible || boltMesh.visible || flashBeam.visible;
     if (!cloudOvlPass.enabled && GRADE?.uniforms?.uFuseCloud) GRADE.uniforms.uFuseCloud.value = 0;
     if (ctx.steamMesh) ctx.steamMesh.visible = !inCel && U.uSteam.value > 0.015;
-    const wbArchSt = worldBArch.update({ active: inCel, z, camX: CAM.cur.x, camZ: CAM.cur.z });
-    const wbCelSt = celWorldGeo.update({ active: inCel, dt, t, z, camX: CAM.cur.x, camZ: CAM.cur.z, camYaw: CAM.cur.yaw });
+    const wbArchSt = celLive ? worldBArch.update({ active: inCel, z, camX: CAM.cur.x, camZ: CAM.cur.z }) : 0;
+    const wbCelSt = celLive ? celWorldGeo.update({ active: inCel, dt, t, z, camX: CAM.cur.x, camZ: CAM.cur.z, camYaw: CAM.cur.yaw }) : false;
     if (wbArchSt > 0 || wbCelSt) {
       ctx.state._staticVisDirty = true;
       ctx.shadowRegistry?.markDirty?.();
@@ -1627,7 +1631,7 @@ function tickBody(rafNow) {
   const _frameMs = ctx.state.__warming ? 0 : cadence.record(_submittedAt);
   if (_frameMs > 0) {
     const _curFps = Math.round(1000 / _frameMs);
-    if ($('#fps')) $('#fps').textContent = _curFps; /* fps nyata dari performance.now; dt simulasi di-clamp */ if ($('#sv')) $('#sv').textContent = nv.toLocaleString('id-ID'); const _rtS = ctx.getRtSummary ? ctx.getRtSummary() : null; const _bS = ctx.mobileBldgStreamer?.getStats?.() || null; const _heapMB = performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null; document.documentElement.dataset.perf = JSON.stringify({ fps: _curFps, frameMs: +_frameMs.toFixed(1), cpuMs: +AQ.cpuMs.toFixed(1), gpuMs: +AQ.gpuMs.toFixed(1), shadowMs: +AQ.shadowGpuMs.toFixed(1), postMs: +AQ.postGpuMs.toFixed(1), aqLvl: AQ.lvl, cpuLvl: AQ.cpuLvl, dpr: CFG.dpr, mobileLite: !!CFG.mobileLite, mobileUltra: !!CFG.mobileUltra, mobileShader: !!CFG.mobileShader, revZ: !!REV_Z, rtCount: _rtS?.rtCount ?? null, rtMB: _rtS?.totalRtMB ?? null, bldgStream: _bS, heapMB: _heapMB, calls: ctx.renderPass?.lastCalls ?? renderer.info.render.calls, tris: ctx.renderPass?.lastTris ?? renderer.info.render.triangles, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries, progs: renderer.info.programs?.length || 0, veh: nv, stage1Trees: window.__stage1TreesFlushed || null, hydratedMs: window.__bootProfile?.hydratedMs || null, totalMs: window.__bootProfile?.totalMs || null });
+    if (_fpsEl && _curFps !== _lastFpsTxt) { _lastFpsTxt = _curFps; _fpsEl.textContent = _curFps; } /* fps nyata dari performance.now; dt simulasi di-clamp */ if (_svEl && nv !== _lastSvN) { _lastSvN = nv; _svEl.textContent = nv.toLocaleString('id-ID'); } const _rtS = ctx.getRtSummary ? ctx.getRtSummary() : null; const _bS = ctx.mobileBldgStreamer?.getStats?.() || null; const _heapMB = performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null; document.documentElement.dataset.perf = JSON.stringify({ fps: _curFps, frameMs: +_frameMs.toFixed(1), cpuMs: +AQ.cpuMs.toFixed(1), gpuMs: +AQ.gpuMs.toFixed(1), shadowMs: +AQ.shadowGpuMs.toFixed(1), postMs: +AQ.postGpuMs.toFixed(1), aqLvl: AQ.lvl, cpuLvl: AQ.cpuLvl, dpr: CFG.dpr, mobileLite: !!CFG.mobileLite, mobileUltra: !!CFG.mobileUltra, mobileShader: !!CFG.mobileShader, revZ: !!REV_Z, rtCount: _rtS?.rtCount ?? null, rtMB: _rtS?.totalRtMB ?? null, bldgStream: _bS, heapMB: _heapMB, calls: ctx.renderPass?.lastCalls ?? renderer.info.render.calls, tris: ctx.renderPass?.lastTris ?? renderer.info.render.triangles, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries, progs: renderer.info.programs?.length || 0, veh: nv, stage1Trees: window.__stage1TreesFlushed || null, hydratedMs: window.__bootProfile?.hydratedMs || null, totalMs: window.__bootProfile?.totalMs || null });
   }
 }
 

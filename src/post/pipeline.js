@@ -375,6 +375,9 @@ const sscsPass = CFG.fastMobile ? {
           col *= mix(vec3(1.0), shTint, occ * str);
         }
       }
+      uvec3 _cb = floatBitsToUint(col) & 0x7f800000u;
+      if (any(equal(_cb, uvec3(0x7f800000u))) || max(col.r, max(col.g, col.b)) > 6e4) col = vec3(0.0);
+      col = clamp(col, 0.0, 48.0);
       gl_FragColor = vec4(col, base.a);
     }
   `
@@ -1007,7 +1010,7 @@ class VolumetricPass extends Pass {
   }
   render(renderer, writeBuffer, readBuffer) {
     if (U.uVolOn.value < 0.5) {
-      this.needsSwap = false; this.hValid = 0; SANE.enabled = !JIT.on;
+      this.needsSwap = false; this.hValid = 0; SANE.enabled = false;
       /* Keep desktop VolumetricPass RTs warm so panning in/out of rain cells causes ZERO 5-RT allocation stalls! */
       if (CFG.mobileLite && ++this._idleFrames >= 600 && this.rt) this._releaseRTs();
       return;
@@ -2762,10 +2765,10 @@ class CloudOverlayPass extends Pass {
         if (viewMask) this.lobeTex.needsUpdate = true;
         }
         vu.uCloudViewMask.value = viewMask;
-        const baseSteps = CFG.mobileLite ? (CFG.cloudSteps || 24) : Math.max(28, CFG.cloudSteps || 38);
-        /* Keep volumetric march steps high & preserve 2-tap self-shadowing on desktop during camera motion so billows stay silky! */
+        const baseSteps = CFG.mobileLite ? (CFG.cloudSteps || 22) : Math.max(22, CFG.cloudSteps || 30);
+        /* Keep volumetric march steps balanced & preserve 2-tap self-shadowing on desktop during camera motion so billows stay silky! */
         const motionStepTrim = (!CFG.mobileLite && camMoved) ? (aqHi ? 4 : 2) : 0;
-        vu.uClSteps.value = Math.max(CFG.mobileLite ? 18 : 28, baseSteps - motionStepTrim);
+        vu.uClSteps.value = Math.max(CFG.mobileLite ? 18 : 22, baseSteps - motionStepTrim);
         vu.uClMaxHit.value = Math.min(CFG.cloudMaxPerPx || 2, 2);
         vu.uClShSteps.value = CFG.mobileLite ? 1 : Math.min(CFG.cloudShadowSteps || 2, 2);
         const isO = ctx.state.cam.isOrthographicCamera;
@@ -2984,16 +2987,8 @@ if (gtao) {
   if (sscsPass?.uniforms?.tGtao) sscsPass.uniforms.tGtao.value = gtao.pdRenderTarget.texture;
   gtao.setSize(innerWidth * CFG.dpr, innerHeight * CFG.dpr);
 }
-// sanitasi HDR sebelum bloom (skip ShaderPass allocation on fastMobile where GRADE already sanitizes IEEE NaN/Inf!)
-const SANE = CFG.fastMobile ? { enabled: false, setSize() {} } : new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  /* cek NaN/Inf lewat pola bit IEEE (eksponen semua 1). "x == x" bisa dioptimasi compiler jadi selalu benar (terbukti di
-     SwiftShader/ANGLE): NaN di kanal G/B lolos, layar menampilkannya 0 → bintik MERAH di batang Monas saat transisi perspektif */
-  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; bool bad(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u || abs(x) > 6e4; } void main(){ vec4 c = texture2D(tDiffuse, vUv); if (bad(c.r) || bad(c.g) || bad(c.b)) c.rgb = vec3(0.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 48.0), bad(c.a) ? 1.0 : c.a); }' });
-if (!CFG.fastMobile) {
-  SANE.material.depthTest = SANE.material.depthWrite = false;
-  SANE.enabled = !CFG.taa; /* quad layar penuh tidak boleh menulis depth; saat TAA aktif sanitasi IEEE NaN/Inf sudah menyatu di TAAPass.res */
-  composer.addPass(SANE);
-}
+// IEEE NaN/Inf sanitization is fused directly into sscsPass, KawaseBloomPass.preMat, TAAPass.res, and GRADE (saves 1 full-res RGBA16F pass/frame!).
+const SANE = { enabled: false, setSize() {} };
 /* ---------- TAA: kamera ortho digeser sub-piksel tiap frame (Halton 2,3), history direproyeksi lalu dijepit ke varians tetangga.
    Pada ortho dengan arah pandang yang sama, geser & zoom = transformasi afin layar yang tak bergantung kedalaman, jadi
    reproyeksi eksak tanpa velocity buffer. Saat rotasi (Q/E) bobot history diturunkan. History disimpan dalam ruang
@@ -3134,7 +3129,9 @@ class KawaseBloomPass extends Pass {
         uniform sampler2D tSrc; uniform vec2 uTx; uniform float uThr, uExp; varying vec2 vUv;
         float _kl(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
         vec3 _knee(vec3 raw){
-          vec3 c = max(raw, vec3(0.0)) * uExp;
+          uvec3 _rb = floatBitsToUint(raw) & 0x7f800000u;
+          if (any(equal(_rb, uvec3(0x7f800000u))) || max(raw.r, max(raw.g, raw.b)) > 6e4) raw = vec3(0.0);
+          vec3 c = clamp(raw, 0.0, 48.0) * uExp;
           float br = max(max(c.r, c.g), c.b);
           /* Creamy optical soft-knee lets sharp specular glass/metal/water glints & lamps bloom cleanly without washing out matte concrete! */
           float kn = max(uThr * 0.33, 0.22);

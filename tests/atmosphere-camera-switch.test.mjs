@@ -84,9 +84,9 @@ test('Cumulus and cirrostratus preserve high-resolution RT scales, full raymarch
   const pipeline = read('src/post/pipeline.js');
   const aq = read('src/loop/shadows-wind-aq.js');
 
-  assert.match(cap, /cloudScale:.*T4\(0\.54,\s*0\.62,\s*0\.68,\s*0\.75\)/, 'Desktop cloudScale must remain high-res (0.75x on T3, never crushed to 0.38x)');
-  assert.match(cap, /cirrusScale:.*T4\(0\.68,\s*0\.78,\s*0\.88,\s*1\.0\)/, 'Desktop cirrusScale must render at retina 1.0x on T3 (never 0.33x)');
-  assert.match(cap, /cloudSteps:.*T4\(28,\s*34,\s*40,\s*44\)/, 'Desktop cloudSteps must keep 28..44 volumetric raymarch steps');
+  assert.match(cap, /cloudScale:.*T4\(0\.42,\s*0\.46,\s*0\.50,\s*0\.54\)/, 'Desktop cloudScale must remain balanced (0.42..0.54x, never crushed below 0.38x)');
+  assert.match(cap, /cirrusScale:.*T4\(0\.45,\s*0\.50,\s*0\.54,\s*0\.58\)/, 'Desktop cirrusScale must stay crisp without 1.0x native-res waste (0.45..0.58x)');
+  assert.match(cap, /cloudSteps:.*T4\(22,\s*26,\s*28,\s*30\)/, 'Desktop cloudSteps must keep 22..30 volumetric raymarch steps');
   assert.match(pipeline, /bakeCloudNoise3D\(renderer,\s*CFG\.mobileLite \? 32 : 96\)/, 'Desktop 3D cloud noise must stay at 96^3');
   assert.doesNotMatch(pipeline, /Math\.min\(CFG\.cloudScale[^)]*0\.38\)/, 'CloudOverlayPass must not hard-clamp cloudScale to 0.38');
   assert.doesNotMatch(pipeline, /Math\.min\(CFG\.cloudSteps \|\| 24,\s*aqHi \? 18 : 24\)/, 'CloudOverlayPass must not chop desktop raymarch steps to 18..24');

@@ -1166,8 +1166,8 @@ function applyQ(l) {
   const bq = (CFG.mobileLite || l >= 2) ? 0.5 : 1.0;
   TILTS.forEach(p => { if (p?.uniforms?.uBokehQuality) p.uniforms.uBokehQuality.value = bq; });
   CFG.dynEvery = AQ.base.dynEvery + Math.max(l >= 2 ? 2 : l >= 1 ? 1 : 0, AQ.cpuLvl || 0);
-  /* Keep cloud march steps >= 28 on desktop (or >= 16 on mobileLite) and preserve both cirrus layers on desktop! */
-  const clFloor = CFG.mobileLite ? 16 : 28;
+  /* Keep cloud march steps >= 22 on desktop (or >= 16 on mobileLite) and preserve both cirrus layers on desktop! */
+  const clFloor = CFG.mobileLite ? 16 : 22;
   CFG.cloudSteps = Math.min(
     AQ.base.cloudSteps,
     l >= 3 ? Math.max(clFloor, Math.round(AQ.base.cloudSteps * 0.88))

@@ -2154,7 +2154,10 @@ function updateHere() {
   _hereTxt = txt; hereEl.textContent = txt;
   if (!REDUCED) hereEl?.animate?.([{ opacity: 0.55 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
 }
-let LABELS_ON = true, _lblKey = '', _hudKey = '', _miniKey = '';
+let LABELS_ON = true;
+let _lOn = -1, _lPx = 0, _lPy = 0, _lPz = 0, _lQx = 0, _lQy = 0, _lQz = 0, _lZm = 0, _lPr = 0, _lW = -1, _lH = -1;
+let _mX = 0, _mZ = 0, _mZm = 0, _mYw = 0, _mPr = 0, _mW = -1, _mH = -1;
+let _hX = 0, _hZ = 0, _hZm = 0, _hYw = 0, _hPr = 0, _hIn = -1, _hMx = 0, _hMy = 0, _hW = -1, _hH = -1;
 const _lblAccepted = [];
 const _cmpLbl = (a, b) => (b.prio - a.prio) || ((b.shown ? 1 : 0) - (a.shown ? 1 : 0)) || (a.i - b.i);
 /* Tata letak satu tier: proyeksi -> buang yang di luar layar/HUD -> greedy collision (prioritas, lalu yang sudah tampil menang = histeresis anti-kedip) */
@@ -2198,10 +2201,12 @@ function layoutTier(list, vis, vpW, vpH, isMacro) {
 }
 function updateLabels() {
   const c = CAM.cur, cam = ctx.state.cam, vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
-  const p = cam.position, q = cam.quaternion;
-  const key = `${LABELS_ON ? 1 : 0}|${p.x.toFixed(2)}|${p.y.toFixed(2)}|${p.z.toFixed(2)}|${q.x.toFixed(4)}|${q.y.toFixed(4)}|${q.z.toFixed(4)}|${c.zoom.toFixed(5)}|${c.proj.toFixed(4)}|${vpW}x${vpH}`;
-  if (key === _lblKey) return;
-  _lblKey = key;
+  const p = cam.position, q = cam.quaternion, on = LABELS_ON ? 1 : 0;
+  if (on === _lOn && vpW === _lW && vpH === _lH
+      && Math.abs(p.x - _lPx) < 0.01 && Math.abs(p.y - _lPy) < 0.01 && Math.abs(p.z - _lPz) < 0.01
+      && Math.abs(q.x - _lQx) < 1e-4 && Math.abs(q.y - _lQy) < 1e-4 && Math.abs(q.z - _lQz) < 1e-4
+      && Math.abs(c.zoom - _lZm) < 1e-5 && Math.abs(c.proj - _lPr) < 1e-4) return;
+  _lOn = on; _lPx = p.x; _lPy = p.y; _lPz = p.z; _lQx = q.x; _lQy = q.y; _lQz = q.z; _lZm = c.zoom; _lPr = c.proj; _lW = vpW; _lH = vpH;
   updateHere();
   const z = c.zoom, T = LBL_TIER, ss = THREE.MathUtils.smoothstep;
   const vMacro = LABELS_ON ? 1 - ss(z, T.macroOut0, T.macroOut1) : 0;
@@ -2209,7 +2214,7 @@ function updateLabels() {
 }
 addEventListener('resize', () => {
   for (const M of MACROS) M.w = 0;
-  _lblKey = '';
+  _lW = -1; _mW = -1; _hW = -1;
   const rw = Math.max(1, innerWidth), rh = Math.max(1, innerHeight);
   _entRing.front.material.resolution.set(rw, rh);
   _entRing.back.material.resolution.set(rw, rh);
@@ -2245,9 +2250,10 @@ const mmBase = document.createElement('canvas'); mmBase.width = MMW; mmBase.heig
   for (const { pl } of RAILPL) { c.beginPath(); pl.p.forEach((q, i) => { const [x, yy] = mmP(q[0], q[1]); i ? c.lineTo(x, yy) : c.moveTo(x, yy); }); c.strokeStyle = 'rgba(201,242,59,.7)'; c.lineWidth = 1; c.stroke(); } }
 function drawMini() {
   const c = CAM.cur, vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
-  const mKey = `${c.x.toFixed(1)}|${c.z.toFixed(1)}|${c.zoom.toFixed(3)}|${c.yaw.toFixed(3)}|${c.proj.toFixed(3)}|${vpW}x${vpH}`;
-  if (mKey === _miniKey) return;
-  _miniKey = mKey;
+  if (vpW === _mW && vpH === _mH
+      && Math.abs(c.x - _mX) < 0.1 && Math.abs(c.z - _mZ) < 0.1
+      && Math.abs(c.zoom - _mZm) < 1e-3 && Math.abs(c.yaw - _mYw) < 1e-3 && Math.abs(c.proj - _mPr) < 1e-3) return;
+  _mX = c.x; _mZ = c.z; _mZm = c.zoom; _mYw = c.yaw; _mPr = c.proj; _mW = vpW; _mH = vpH;
   mx.clearRect(0, 0, MMW, MMH); mx.drawImage(mmBase, 0, 0);
   const cs = [[0, 0], [vpW, 0], [vpW, vpH], [0, vpH]].map(([a, b]) => groundAt(a, b)).filter(Boolean);
   if (cs.length === 4) { mx.beginPath(); cs.forEach((p, i) => { const [x, y] = mmP(p.x, p.z); i ? mx.lineTo(x, y) : mx.moveTo(x, y); }); mx.closePath(); mx.fillStyle = 'rgba(201,242,59,.12)'; mx.fill(); mx.strokeStyle = '#c9f23b'; mx.lineWidth = 2; mx.stroke(); } }
@@ -2257,9 +2263,11 @@ mm.addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); const r = mm
 const needle = $('#needle'), sbar = $('#sbar'), sval = $('#sval'), llEl = $('#ll');
 function updateHUD() {
   const c = CAM.cur, vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight);
-  const hKey = `${c.x.toFixed(1)}|${c.z.toFixed(1)}|${c.zoom.toFixed(3)}|${c.yaw.toFixed(3)}|${c.proj.toFixed(3)}|${MOUSE.in ? Math.round(MOUSE.x) + ',' + Math.round(MOUSE.y) : 'out'}|${vpW}x${vpH}`;
-  if (hKey === _hudKey) return;
-  _hudKey = hKey;
+  const mIn = MOUSE.in ? 1 : 0, mxR = mIn ? Math.round(MOUSE.x) : 0, myR = mIn ? Math.round(MOUSE.y) : 0;
+  if (vpW === _hW && vpH === _hH && mIn === _hIn && mxR === _hMx && myR === _hMy
+      && Math.abs(c.x - _hX) < 0.1 && Math.abs(c.z - _hZ) < 0.1
+      && Math.abs(c.zoom - _hZm) < 1e-3 && Math.abs(c.yaw - _hYw) < 1e-3 && Math.abs(c.proj - _hPr) < 1e-3) return;
+  _hX = c.x; _hZ = c.z; _hZm = c.zoom; _hYw = c.yaw; _hPr = c.proj; _hIn = mIn; _hMx = mxR; _hMy = myR; _hW = vpW; _hH = vpH;
   const [ax, ay] = project(c.x, 0, c.z), [bx, by] = project(c.x, 0, c.z - 100);
   needle.setAttribute('transform', `rotate(${(Math.atan2(bx - ax, -(by - ay)) * 180 / Math.PI).toFixed(1)} 22 22)`);
   const pOp = 1 - c.proj;

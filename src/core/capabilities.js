@@ -283,7 +283,7 @@ export function createConfig(gpu) {
      keeps 1.0 with 2x MSAA. pxBudget caps total device pixels so tablets, 5K/4K monitors and zoomed-out pages
      cannot multiply fill-rate past what the tier sustains. */
   /* Source-Level AA + Selective Spatial AA (Default across Desktop & Mobile):
-     - Primary geometric AA: Hardware 4x MSAA on desktop tier >= 1 (2x mobile / tier 0, clamped to WebGL2 msaaMax) directly on sceneRT.
+     - Primary geometric AA: Hardware 2x MSAA on RGBA16F + Depth32F (tier >= 0, 0 on mobileUltra, clamped to WebGL2 msaaMax) directly on sceneRT.
      - Secondary selective spatial AA: Restrained organic fused FXAA-lite in GRADE (zero extra FBO/pass) for shader/specular/alpha edges.
      - TAA, SMAA, projection jitter, and CAS sharpening: OFF by default (TAA strictly opt-in via ?taa).
      - Internal DPR: Desktop filmic sweet spot 0.90 (0.85/0.88 low tiers; override via ?dpr=1.25), Mobile 1.00 (mobileUltra 0.85).
@@ -295,7 +295,7 @@ export function createConfig(gpu) {
   const rtHalfFloat = !mobileUltra && gpu.colorBufferHalfFloat;
   const msaaMax = Math.max(0, Math.min(rtHalfFloat ? gpu.msaaHalfFloat : gpu.msaaRgba8, gpu.msaaDepth));
   const useTaa = !fastMobile && _qs.has('taa');
-  const msaaWant = mobileUltra ? 0 : (mobileLite || MOBILE || gpu.tier <= 0) ? 2 : 4;
+  const msaaWant = mobileUltra ? 0 : 2;
   const anisotropy = 4;
 
   const qDpr = parseFloat(_qs.get('dpr') || '0');
@@ -322,10 +322,10 @@ export function createConfig(gpu) {
     start: [106.82714, -6.17539],
     yaw: Math.PI / 4,
     hour: 8,
-    shadow: mobileLite ? (mobileUltra ? 1024 : (gpu.isIPad ? 1536 : 1024)) : T4(1536, 2048, 2048, 3072),
-    dynShadow: mobileLite ? 0 : T4(512, 512, 768, 1024),
+    shadow: mobileLite ? (mobileUltra ? 1024 : (gpu.isIPad ? 1536 : 1024)) : T4(1024, 1536, 2048, 2048),
+    dynShadow: mobileLite ? 0 : T4(512, 512, 512, 768),
     cityShadow: mobileLite ? 0 : T4(1024, 1536, 2048, 2048),
-    dynEvery: mobileLite ? 6 : T4(4, 3, 3, 3),
+    dynEvery: mobileLite ? 6 : T4(5, 4, 3, 3),
     taa: useTaa,
     fxaaLite: !useTaa,
     projectionJitter: false,
@@ -334,7 +334,7 @@ export function createConfig(gpu) {
     msaa: qMsaa >= 0 ? qMsaa : Math.min(msaaWant, msaaMax),
     bloomMips: mobileUltra ? 0 : (mobileLite ? 2 : T4(3, 3, 4, 4)),
     bokeh: !mobileUltra,
-    bokehMode: mobileUltra ? 'off' : (mobileLite ? 'lite' : 'full'),
+    bokehMode: mobileUltra ? 'off' : 'lite',
     gtaoSamples: mobileLite ? 0 : T4(0, 4, 5, 6),
     dprMax,
     dprFloor,
@@ -344,11 +344,11 @@ export function createConfig(gpu) {
     vol: fastMobile ? false : !gpu.isSoftware,
     volN: mobileLite ? 0 : T4(8, 12, 14, 16),
     volScale: mobileLite ? 0.22 : T4(0.24, 0.28, 0.32, 0.36),
-    cloudScale: mobileUltra ? 0.30 : (mobileLite ? 0.42 : T4(0.54, 0.62, 0.68, 0.75)),
-    cirrusScale: mobileUltra ? 0.35 : (mobileLite ? 0.55 : T4(0.68, 0.78, 0.88, 1.0)),
-    cloudSteps: mobileUltra ? 20 : (mobileLite ? 26 : T4(28, 34, 40, 44)),
+    cloudScale: mobileUltra ? 0.30 : (mobileLite ? 0.40 : T4(0.42, 0.46, 0.50, 0.54)),
+    cirrusScale: mobileUltra ? 0.35 : (mobileLite ? 0.45 : T4(0.45, 0.50, 0.54, 0.58)),
+    cloudSteps: mobileUltra ? 18 : (mobileLite ? 22 : T4(22, 26, 28, 30)),
     cloudMaxPerPx: T4(2, 2, 2, 2),
-    cloudShadowSteps: mobileLite ? 1 : T4(1, 2, 2, 2),
+    cloudShadowSteps: mobileLite ? 1 : T4(1, 1, 2, 2),
     cirrusLayers: mobileLite ? 1 : T4(1, 2, 2, 2),
     surfCell: mobileUltra ? 8 : (mobileLite ? 6 : ((isLowRamMobile && gpu.tier <= 1) ? 4 : 2)),
     bakeMaxRes: mobileUltra ? 512 : (mobileLite ? 768 : (isLowRamMobile ? 1024 : T4(1024, 1536, 2048, 2048))),
@@ -359,7 +359,7 @@ export function createConfig(gpu) {
     wind: [0.86, 0.5, 1.0],
     leaves: mobileUltra ? 12 : (mobileLite ? 18 : T4(24, 34, 42, 48)),
     falling: mobileUltra ? 24 : (mobileLite ? 48 : T4(80, 180, 260, 340)),
-    grass: mobileUltra ? 900 : (mobileLite ? 1800 : T4(3500, 7500, 11000, 15000)),
+    grass: mobileUltra ? 900 : (mobileLite ? 1800 : T4(2400, 4500, 6500, 8500)),
     birds: mobileUltra ? 8 : (mobileLite ? 16 : T4(24, 42, 60, 72)),
     traffic: mobileLite ? {
       car: mobileUltra ? 360 : 680,
@@ -373,16 +373,16 @@ export function createConfig(gpu) {
       bajaj: mobileUltra ? 30 : 56,
       mikro: mobileUltra ? 30 : 60,
     } : {
-      car: T4(1500, 2300, 3100, 3800),
-      taxi: T4(240, 380, 500, 620),
-      boxvan: T4(140, 220, 300, 360),
-      truck: T4(110, 180, 240, 300),
-      container: T4(70, 115, 155, 195),
-      moto: T4(1850, 2900, 3800, 4600),
-      bus: T4(190, 240, 290, 330),
-      coach: T4(70, 105, 140, 175),
-      bajaj: T4(100, 160, 210, 260),
-      mikro: T4(110, 175, 235, 285),
+      car: T4(900, 1300, 1650, 2000),
+      taxi: T4(140, 210, 260, 320),
+      boxvan: T4(90, 130, 165, 200),
+      truck: T4(70, 105, 135, 165),
+      container: T4(45, 70, 95, 120),
+      moto: T4(1000, 1450, 1850, 2250),
+      bus: T4(130, 165, 200, 230),
+      coach: T4(45, 65, 85, 110),
+      bajaj: T4(60, 90, 120, 150),
+      mikro: T4(70, 105, 135, 165),
     },
     peds: mobileUltra ? 200 : (mobileLite ? 400 : T4(700, 1400, 2100, 2700)),
     cam: { smooth: 7.5 },

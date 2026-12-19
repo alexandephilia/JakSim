@@ -149,7 +149,7 @@ export async function initTrainsPedsLife(ctx) {
 
   /* ---- Layer 1: Unified Cross-Domain Spatial Substrate ---- */
   const localCrowdNav = createLocalCrowdNavigator({
-    maxAgents: CFG.mobileLite ? 256 : 512,
+    maxAgents: 1,
     useWorker: false,
   });
   localCrowdNav.obstacles.sampleHazardField = (x, y, z, out) => wCtx.sampleHazard(x, y, z, out);
