@@ -114,6 +114,7 @@ for (const depFile of [
   'src/world/buildings/rdtr-zoning.js',
   'src/world/buildings/evidence-codes.js',
   'src/world/buildings/regional-grammars/jakarta-districts.js',
+  'src/world/arch/zone-policy.js',
   OWNERSHIP_LIB_PATH,
   'scripts/world-compiler/site-ownership.mjs',
   'scripts/world-compiler/site-retail.mjs',

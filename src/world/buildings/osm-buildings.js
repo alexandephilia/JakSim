@@ -19,6 +19,7 @@ import { DUKUH_PINGGIR_CURATION } from '../landmarks/dukuh-pinggir-plan.js?curat
 import { SENOPATI_KANO_CURATION } from '../landmarks/senopati-kano-plan.js?curation-only';
 import { ashtaOverlaps } from '../landmarks/ashta-podium-plan.js';
 import { petojoRoadTrimTarget } from '../arch/petojo-road-clearance.js';
+import { enforceZonePolicyOnRecord, RESTRICTED_COMPOUNDS } from '../arch/zone-policy.js';
 import { STREET_LOTS } from '../../data/street-lots.js';
 import { blockFinish, planMassing } from './massing-variants.js';
 import * as THREE from 'three';
@@ -1858,6 +1859,20 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const MR = new Map(); for (const rd of REC.r) { if (!/^(primary|secondary|tertiary)/.test(rd.c || '') || !rd.p) continue; for (let i = 0; i + 1 < rd.p.length; i += 2) { const x = rd.p[i] * Qd, z = rd.p[i + 1] * Qd, k = Math.floor(x / 30) + ',' + Math.floor(z / 30); if (!MR.has(k)) MR.set(k, []); MR.get(k).push([x, z]); } }
     const nearMain = b => { const R1 = Math.sqrt(b.A) / 2 + 14; for (let a = -1; a <= 1; a++) for (let c2 = -1; c2 <= 1; c2++) for (const [x, z] of MR.get((Math.floor(b.c[0] / 30) + a) + ',' + (Math.floor(b.c[1] / 30) + c2)) || []) if (Math.hypot(x - b.c[0], z - b.c[1]) < R1) return true; return false; };
     const _parcelStore = ctx.PARCEL_STORE || null;
+    const _zonePolicyStats = {
+      compounds: RESTRICTED_COMPOUNDS.length,
+      reclassified: 0,
+      roofNormalized: 0,
+      styleNormalized: 0,
+      quarantined: 0,
+      byCompound: {},
+    };
+    if (typeof window !== 'undefined') {
+      window.__zonePolicyAudit = () => ({
+        ..._zonePolicyStats,
+        byCompound: { ..._zonePolicyStats.byCompound },
+      });
+    }
     const _tmpPr = {};
     const B0 = []; for (const P of PRE) { const { r, ring, c, A } = P, seed = idSeed(r.id);
       const pr = _parcelStore ? _parcelStore.readInto(r.id, _tmpPr) : null;
@@ -1908,6 +1923,23 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         : (!r.t && pr && pr.inferredTypName) ? pr.inferredTypName
         : ARCH.classify(r, A, seed);
       if (r.typHint && typ !== 'ruko' && !r.t) typ = r.typHint;
+      const zpRes = enforceZonePolicyOnRecord(r, c[0], c[1], A, typ);
+      if (zpRes.policy) {
+        r._zonePolicy = zpRes;
+        if (zpRes.quarantined) r._zoneQuarantined = true;
+        if (zpRes.enforced) {
+          typ = zpRes.typ;
+          if (zpRes.roofNormalized) r.rf = 0;
+          if (zpRes.styleNormalized) r.st = 3;
+          if (r.typHint) r.typHint = '';
+          const cid = zpRes.policy.id;
+          const bc = _zonePolicyStats.byCompound[cid] || (_zonePolicyStats.byCompound[cid] = { reclassified: 0, roofNormalized: 0, styleNormalized: 0, quarantined: 0 });
+          if (zpRes.quarantined) { _zonePolicyStats.quarantined++; bc.quarantined++; }
+          if (zpRes.reason === 'compound_typology_veto') { _zonePolicyStats.reclassified++; bc.reclassified++; }
+          if (zpRes.roofNormalized) { _zonePolicyStats.roofNormalized++; bc.roofNormalized++; }
+          if (zpRes.styleNormalized) { _zonePolicyStats.styleNormalized++; bc.styleNormalized++; }
+        }
+      }
       B0.push({ r, ring, c, A, typ }); const k = key(...c); if (!cell.has(k)) cell.set(k, K()); const q = cell.get(k);
       q.A += A; q.hA += r.h * A; q.n++; if (r.h >= 30 || pr?.inferredLu === INFERRED_LU.COM_CBD) q.tall += A;
       if (typ === 'kampung' || pr?.inferredLu === INFERRED_LU.RES_KAMPUNG) { q.kamp += A; q.kN++; }
@@ -1961,8 +1993,14 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
   const RETAIL_CHAIN_RE = /alfamart|alfamidi|indomaret|starbucks|mcdonald|\bmcd\b|\bkfc\b|kopi kenangan|janji jiwa|fore coffee|kopi tuku|kopi nako|anomali|tanamera|bakoel|monsieur spoon|hokben|hoka hoka bento|burger king|gacoan|bakmi gm|sederhana|pagi sore|chatime|haus!|solaria|richeese|mixue|lawson|familymart|apotek|kimia farma|ahass|bengkel|holland bakery|warteg|subway|pizza hut|j\.?co|marugame|pegadaian|\bbca\b|mandiri|\bbri\b|\bbni\b|\bbtn\b|\bbsi\b|cimb/i;
   const zoneTyp = (r, typ, A, district = '') => {
     if (r.siteRole === 'ancillary') {
+      if (r.rf === 1 && (!r.t || r.t === 'yes')) r.rf = 0;
       r.st = 3;
       return 'ancillary';
+    }
+    if (r._zonePolicy?.enforced) {
+      if (r._zonePolicy.roofNormalized) r.rf = 0;
+      if (r._zonePolicy.styleNormalized) r.st = 3;
+      return r._zonePolicy.typ;
     }
     const effN = r.retail?.name || r.n || r._parcelPlaceName || '';
     if (!r.lm && !r.retail?.interior && (r.retail?.name || ((r.h || 7) <= 16.5 && A <= 2000 && RETAIL_CHAIN_RE.test(effN)))) {
@@ -2251,7 +2289,7 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
   let _bi = 0, _bt0 = performance.now();
   for (const r of REC.b) {
     if ((++_bi & 1023) === 0 && performance.now() - _bt0 > 24) { loaderSet('Mengekstrusi bangunan OSM…', 0.40 + 0.04 * Math.min(1, _bi / Math.max(1, REC.b.length))); await tick0(); _bt0 = performance.now(); }
-    if (r._skipOverlap || (hasGambirHall && r.id==='w28702844')) continue;
+    if (r._skipOverlap || r._zoneQuarantined || (hasGambirHall && r.id==='w28702844')) continue;
     const rings = r._rings ? r._rings.slice() : orient(r.r.map(pts2));
     let c = r._c || centroid(rings[0]);
     if (!r.siteClip && !r.lm && !r.hp && (r.h || 6) <= 14 && (r.mh || 0) === 0 && rings.length === 1 && !/train_station|transportation|bridge|roof/.test(r.t || '')) {

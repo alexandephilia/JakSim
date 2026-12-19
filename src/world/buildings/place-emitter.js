@@ -59,6 +59,7 @@ import {
   buildMotoShelterBay,
 } from '../arch/component-builders.js';
 import { registerWorldInteraction } from '../../sim/citywide-world-intelligence.js';
+import { queryRestrictedCompound } from '../arch/zone-policy.js';
 
 /**
  * 2-Tier 6-Layer Jakarta Building & Place Emitter:
@@ -778,7 +779,7 @@ function _emitBuildingDetailInner(B, bld, env) {
             sgKit: r.sgKit || null,
             verified: !!r.retail?.verified,
             namedPlace: !!(effectiveName || r.retail),
-            noSimulated: !!(r._parcelIsBespoke || frame?.isBespokeOwned),
+            noSimulated: !!(r._parcelIsBespoke || frame?.isBespokeOwned || (B.c && queryRestrictedCompound(B.c[0], B.c[1])?.allowSimulatedRetail === false)),
             ktSide: r.ktSide || null,
             district: resolvedDistrict,
             roadClass: frame ? frame.roadClass : 1,
@@ -1430,7 +1431,7 @@ function _emitBuildingDetailInner(B, bld, env) {
             sgKit: r.sgKit || null,
             verified: !!r.retail?.verified,
             namedPlace: !!(effectiveName || r.retail),
-            noSimulated: !!(r._parcelIsBespoke || frame?.isBespokeOwned),
+            noSimulated: !!(r._parcelIsBespoke || frame?.isBespokeOwned || (B.c && queryRestrictedCompound(B.c[0], B.c[1])?.allowSimulatedRetail === false)),
             ktSide: r.ktSide || null,
             district: resolvedDistrict,
             roadClass: frame ? frame.roadClass : 1,
